@@ -190,7 +190,6 @@ jobs:
         shard: [1, 2, 3, 4]
     env:
       API_SHARD: ${{ matrix.shard }}
-      API_RESULTS: ${{ runner.temp }}/api-test-results
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -207,22 +206,22 @@ jobs:
           DOTNET_CLI_UI_LANGUAGE: en-US
           VSLANG: '1033'
         run: |
-          mkdir -p "$API_RESULTS"
+          mkdir -p "$RUNNER_TEMP/api-test-results"
           dotnet vstest tests/Monetail.Api.Tests/bin/Release/net10.0/Monetail.Api.Tests.dll \
-            --ListTests > "$API_RESULTS/inventory.txt"
+            --ListTests > "$RUNNER_TEMP/api-test-results/inventory.txt"
       - name: Run API cases assigned to this shard
         run: |
           filter=$(python3 .github/scripts/api_test_results.py filter "$API_SHARD")
           dotnet test tests/Monetail.Api.Tests/Monetail.Api.Tests.csproj --configuration Release --no-build \
-            --filter "$filter" --logger "trx;LogFileName=api-$API_SHARD.trx" --results-directory "$API_RESULTS"
+            --filter "$filter" --logger "trx;LogFileName=api-$API_SHARD.trx" --results-directory "$RUNNER_TEMP/api-test-results"
       - name: Summarize API test timings
         if: ${{ !cancelled() }}
-        run: python3 .github/scripts/api_test_results.py summary "$API_RESULTS/api-$API_SHARD.trx" >> "$GITHUB_STEP_SUMMARY"
+        run: python3 .github/scripts/api_test_results.py summary "$RUNNER_TEMP/api-test-results/api-$API_SHARD.trx" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
           name: api-test-results-${{ matrix.shard }}
-          path: ${{ env.API_RESULTS }}/*
+          path: ${{ runner.temp }}/api-test-results/*
           if-no-files-found: error
 
   api-foundation:
