@@ -13,7 +13,9 @@ jobs:
       fingerprints: ${{ steps.input.outputs.fingerprints }}
     steps:
       - id: input
-        run: echo 'fingerprints={"api":"${{ github.sha }}${{ github.run_id }}"}' >> "$GITHUB_OUTPUT"
+        run: |
+          fingerprint=$(printf '%s' "$GITHUB_SHA:$GITHUB_RUN_ID" | sha256sum | cut -d ' ' -f 1)
+          printf 'fingerprints={"api":"%s"}\n' "$fingerprint" >> "$GITHUB_OUTPUT"
   api-foundation:
     runs-on: ubuntu-latest
     steps:
