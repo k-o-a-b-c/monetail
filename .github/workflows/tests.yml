@@ -223,6 +223,7 @@ jobs:
           name: api-test-results-${{ matrix.shard }}
           path: ${{ runner.temp }}/api-test-results/*
           if-no-files-found: error
+          overwrite: true
 
   api-foundation:
     needs: changes

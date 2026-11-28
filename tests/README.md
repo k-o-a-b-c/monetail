@@ -905,6 +905,8 @@ CIでは[固定分割表](Monetail.Api.Tests/api-shards.json)からフィルタ�
 
 実行概要に分割別件数・経過時間と、クラス別の累積時間・最遅20ケースを表示する。ローカルでも `--logger "trx;LogFileName=api.trx" --results-directory /tmp/monetail-api-tests` をAPIテストコマンドに追加し、`python3 .github/scripts/api_test_results.py summary /tmp/monetail-api-tests/api.trx` で集計できる。ケース時間の合計、各ジョブの経過時間、CI全体の経過時間は区別する。
 
+失敗ジョブの再実行では、再実行した分割の成果物だけを同名で上書きする。`api-success`は再実行で得たTRXと、再実行が不要だった分割のTRXを使って全ケースを照合する。
+
 ### APIテスト分割のCI計測
 
 [第1段階のCI](https://github.com/k-o-a-b-c/monetail/actions/runs/46150146246)のクラス別TRX時間を使い、固定4ジョブへ配分した。[第2段階のCI](https://github.com/k-o-a-b-c/monetail/actions/runs/46186609179)で全2,204ケースが第1段階の列挙・今回の全件列挙・4つのTRXの間で一致し、すべて成功した。照合はその実行の列挙結果を使い、2,204を固定の成功条件にしない。分割1の性能計測2件は、同じrunnerの他ケースと実行時間が重ならなかった。CI回帰99件も成功した。
