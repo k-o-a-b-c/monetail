@@ -42,6 +42,9 @@ class FingerprintTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assert_changed(path, "api", "docker", "windows_client", "windows_storage", "winui")
 
+    def test_api_shard_table_invalidates_only_api_proof(self):
+        self.assert_changed("tests/Monetail.Api.Tests/api-shards.json", "api")
+
     def test_legacy_comparison_inputs_invalidate_api_proof(self):
         self.assert_changed("tests/CalculationTests/CalculationTests.vbproj", "api", "calculations")
 
@@ -132,6 +135,17 @@ class PlanningTests(unittest.TestCase):
         self.assertFalse(current["required"]["winui"])
         self.assertTrue(resolve(current, {})["api"])
         self.assertFalse(resolve(current, {"api": "true"})["api"])
+
+    def test_api_shards_are_selected_only_when_api_verification_is_needed(self):
+        for path, reused, expected in (
+            ("src/Monetail.Api/Program.cs", {}, True),
+            ("src/Monetail.Api/Program.cs", {"api": "true"}, False),
+            ("tests/README.md", {}, False),
+        ):
+            with self.subTest(path=path, reused=reused):
+                with patch("ci_plan.changed_files", return_value=[path]):
+                    current = plan({}, "pull_request", self.records)
+                self.assertEqual(expected, resolve(current, reused)["api"])
 
     def test_failed_or_canceled_checks_without_success_record_are_retried(self):
         reused = dict.fromkeys(FLAGS, "true")
