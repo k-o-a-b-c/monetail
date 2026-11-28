@@ -115,7 +115,7 @@ CREATE UNIQUE INDEX ux_ledger_receipt_groups_category
 
 ### 所在地・メモのNULL正規化
 
-- 所在地・親・グループ・明細のメモは未入力（空文字を含む）を`null`で保存し、空白のみの文字列は保持する。入力・応答・同値判定の契約は[レシートAPI](specs/api/features/receipts.md)に従う。
+- 所在地・親・グループ・明細のメモは任意値として[保存用フリーテキストの共通契約](ledger-core-api.md#保存用フリーテキストの共通契約)に従って保存する。入力・応答・同値判定の契約は[レシートAPI](specs/api/features/receipts.md)に従う。
 - **DBの補助制約**：親／グループ／明細の各`memo`は`TEXT NULL`を維持し、`CHECK (memo IS NULL OR length(memo) > 0)`を備える。100文字の補助CHECKを設ける場合、SQLiteの`length(TEXT)`はUTF-16コード単位ではなくコードポイントを数えるため、**厳密な100 UTF-16単位検証はAPI/Clientで実施**する。
 - **旧データ**：読み取りだけでDBを自動更新しない。保存済み空文字の物理的な是正は既存DB確認後に別途明示的に実施する。正式リリース前はMigrationを追加せず、新規`initialize-db`に最新の制約を適用する。
 

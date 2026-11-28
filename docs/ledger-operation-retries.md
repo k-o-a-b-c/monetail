@@ -19,7 +19,7 @@
 | `request_id` | TEXT（UUID・主キー） | クライアントが対象操作ごとに発行し、同じ操作の再送では同じ値を送る。人物そのもののUUIDとは別 |
 | `operation_type` | TEXT | `ledger.create`・`person.create`等で処理の種類を区別する |
 | `actor_auth_user_id` | TEXT | サーバーが検証済みログイン情報から設定し、誰の要求かを照合する |
-| `request_hash` | TEXT | 正規化した要求内容から作るSHA-256の照合値。処理の対象範囲と、前後空白除去後の名前・期間等を含め、同じ要求IDで別内容が送られたことを識別する |
+| `request_hash` | TEXT | 正規化した要求内容から作るSHA-256の照合値。処理の対象範囲と、各機能の契約に従って正規化した名前・期間等を含め、同じ要求IDで別内容が送られたことを識別する |
 | `result_id` | TEXT | 作成結果または更新・削除対象のIDを保持し、各機能が現在の権限で結果を判断する |
 | `created_at_utc` | TEXT（UTC日時） | 要求のUTC記録日時。自動削除の期限には使わない |
 
@@ -52,6 +52,8 @@
 
 操作ごとの成功応答、権限・版の検証、同一要求再送の条件は[レシートAPI第7節](specs/api/features/receipts.md#7-整合性再送)を参照する。共通再送記録の物理契約は本書に従う。
 
-## 振替POST・PUT・DELETEの再送保証（API実装済み）
+<a id="振替postputdeleteの再送保証api実装済み"></a>
 
-振替新規登録は`transfer.create`として既存6列の記録表を共用し、成功記録と本体を同一トランザクションで保存する。正規化済み業務値と家計簿・操作・操作者を照合し、現在の権限確認を経て201/空本文/元のLocationを再現する。記録は自動削除しない。更新は`transfer.update`として、旧版と正規化業務値を含めて照合し、現在の必要な権限の下で204/空本文を再現する。無変更PUTも振替行の版一致を条件とする成功記録INSERTを同じトランザクション内で行い、振替行・版・監査値を変更しない。削除は`transfer.delete`として家計簿/振替ID/要求版を照合し、削除と成功記録を同時に確定する。成功済み同一要求の再送は現在の認証/参加/AdminまたはEditorだけを確認し、削除済み対象の所有権を再検証せず204を再現する。新規削除では両所有権を厳密に確認する。入力・権限・再送条件の正本は[振替API](ledger-transfer-api.md#実装範囲)、検証は[POST](../tests/README.md#振替post新規登録)・[PUT](../tests/README.md#振替put更新)・[DELETE](../tests/README.md#振替delete削除)を参照。
+## 振替POST・PUT・DELETEの再送保証
+
+操作ごとの成功応答、権限・版の検証、同一要求再送の条件は[振替API第7節](specs/api/features/transfers.md#7-整合性再送)を参照する。共通再送記録の物理契約は本書に従う。実装差分は[API実装台帳](specs/api/README.md)、検証結果は[POST](../tests/README.md#振替post新規登録)・[PUT](../tests/README.md#振替put更新)・[DELETE](../tests/README.md#振替delete削除)を参照する。
