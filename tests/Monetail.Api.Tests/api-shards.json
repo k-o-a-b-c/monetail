@@ -1,0 +1,62 @@
+{
+  "1": [
+    "Monetail.Api.Tests.AuthenticationCommandTests",
+    "Monetail.Api.Tests.CategoryApiTests",
+    "Monetail.Api.Tests.CategoryTaxSchemaTests",
+    "Monetail.Api.Tests.LedgerNavigationTests",
+    "Monetail.Api.Tests.PasskeyNamingFlowTests",
+    "Monetail.Api.Tests.PasskeyNamingTests",
+    "Monetail.Api.Tests.PasskeyReauthenticationTests",
+    "Monetail.Api.Tests.RecordQueryPerformanceTests",
+    "Monetail.Api.Tests.SelfRegistrationStorageTests",
+    "Monetail.Api.Tests.SelfRegistrationTests",
+    "Monetail.Api.Tests.SessionLifetimeTests",
+    "Monetail.Api.Tests.TransferDeleteApiTests",
+    "Monetail.Api.Tests.TransferDetailApiTests"
+  ],
+  "2": [
+    "Monetail.Api.Tests.AdminEnrollmentCodeReissueTests",
+    "Monetail.Api.Tests.AuthenticationRevocationTests",
+    "Monetail.Api.Tests.DatabaseSchemaTests",
+    "Monetail.Api.Tests.DesktopOAuthTests",
+    "Monetail.Api.Tests.LedgerManagementTests",
+    "Monetail.Api.Tests.LedgerRateLimitTests",
+    "Monetail.Api.Tests.PasskeySettingsTests",
+    "Monetail.Api.Tests.PaymentMethodApiTests",
+    "Monetail.Api.Tests.ReceiptValidationTests",
+    "Monetail.Api.Tests.TransferAutofillApiTests",
+    "Monetail.Api.Tests.TransferCreateApiTests",
+    "Monetail.Api.Tests.WebAdminAccountTests"
+  ],
+  "3": [
+    "Monetail.Api.Tests.AccountIdentityTests",
+    "Monetail.Api.Tests.AdminAccountCreationTests",
+    "Monetail.Api.Tests.EnrollmentLinkTests",
+    "Monetail.Api.Tests.LedgerInvitationPageTests",
+    "Monetail.Api.Tests.PasskeyEnrollmentTests",
+    "Monetail.Api.Tests.PasskeyManagementTests",
+    "Monetail.Api.Tests.ReceiptCalculationTests",
+    "Monetail.Api.Tests.ReceiptListApiTests",
+    "Monetail.Api.Tests.ReceiptParityTests",
+    "Monetail.Api.Tests.ReceiptSchemaTests",
+    "Monetail.Api.Tests.RegistrationSettingsTests",
+    "Monetail.Api.Tests.SharedReceiptCalculationTests",
+    "Monetail.Api.Tests.TransferListApiTests",
+    "Monetail.Api.Tests.TransferUpdateApiTests"
+  ],
+  "4": [
+    "Monetail.Api.Tests.AdminAccountTests",
+    "Monetail.Api.Tests.AdminProvisioningTests",
+    "Monetail.Api.Tests.AuthDatabaseTests",
+    "Monetail.Api.Tests.HealthTests",
+    "Monetail.Api.Tests.InitialMasterValidationTests",
+    "Monetail.Api.Tests.LedgerApiTests",
+    "Monetail.Api.Tests.MasterPeriodApiTests",
+    "Monetail.Api.Tests.PasskeyLoginTests",
+    "Monetail.Api.Tests.PasskeyRenameTests",
+    "Monetail.Api.Tests.PaymentMethodSchemaTests",
+    "Monetail.Api.Tests.ReceiptSuggestionsApiTests",
+    "Monetail.Api.Tests.ReceiptWriteApiTests",
+    "Monetail.Api.Tests.TransferSuggestionsApiTests"
+  ]
+}

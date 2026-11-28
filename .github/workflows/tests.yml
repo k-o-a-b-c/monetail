@@ -180,34 +180,57 @@ jobs:
           check: windows_storage
           fingerprint: ${{ fromJSON(needs.changes.outputs.fingerprints).windows_storage }}
 
+  api-tests:
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      API_SHARD: ${{ matrix.shard }}
+      API_RESULTS: ${{ runner.temp }}/api-test-results
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: ./.github/actions/nuget-cache
+        with:
+          scope: api-shard-${{ matrix.shard }}
+      - name: Build API tests
+        run: dotnet build tests/Monetail.Api.Tests/Monetail.Api.Tests.csproj --configuration Release
+      - name: Discover all API cases
+        if: matrix.shard == 1
+        env:
+          DOTNET_CLI_UI_LANGUAGE: en-US
+          VSLANG: '1033'
+        run: |
+          mkdir -p "$API_RESULTS"
+          dotnet vstest tests/Monetail.Api.Tests/bin/Release/net10.0/Monetail.Api.Tests.dll \
+            --ListTests > "$API_RESULTS/inventory.txt"
+      - name: Run API cases assigned to this shard
+        run: |
+          filter=$(python3 .github/scripts/api_test_results.py filter "$API_SHARD")
+          dotnet test tests/Monetail.Api.Tests/Monetail.Api.Tests.csproj --configuration Release --no-build \
+            --filter "$filter" --logger "trx;LogFileName=api-$API_SHARD.trx" --results-directory "$API_RESULTS"
+      - name: Summarize API test timings
+        if: ${{ !cancelled() }}
+        run: python3 .github/scripts/api_test_results.py summary "$API_RESULTS/api-$API_SHARD.trx" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: api-test-results-${{ matrix.shard }}
+          path: ${{ env.API_RESULTS }}/*
+          if-no-files-found: error
+
   api-foundation:
     needs: changes
     if: needs.changes.outputs.api == 'true' || needs.changes.outputs.docker == 'true' || needs.changes.outputs.compose == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        if: needs.changes.outputs.api == 'true'
-        with:
-          dotnet-version: 10.0.x
-      - uses: ./.github/actions/nuget-cache
-        if: needs.changes.outputs.api == 'true'
-        with:
-          scope: api
-      - name: Run API tests and record timings
-        if: needs.changes.outputs.api == 'true'
-        run: >-
-          dotnet test tests/Monetail.Api.Tests/Monetail.Api.Tests.csproj --configuration Release
-          --logger "trx;LogFileName=api.trx" --results-directory "$RUNNER_TEMP/api-test-results"
-      - name: Summarize API test timings
-        if: ${{ !cancelled() && needs.changes.outputs.api == 'true' }}
-        run: python3 tests/Monetail.Api.Tests/summarize-trx.py "$RUNNER_TEMP/api-test-results/api.trx" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && needs.changes.outputs.api == 'true' }}
-        with:
-          name: api-test-results
-          path: ${{ runner.temp }}/api-test-results/api.trx
-          if-no-files-found: error
       - run: node --test tests/Monetail.Api.Tests/registration-ui.test.js
         if: needs.changes.outputs.api == 'true'
       - run: |
@@ -315,11 +338,28 @@ jobs:
           MONETAIL_LEGACY_PARITY_RESULTS: ${{ runner.temp }}/receipt-parity.json
 
   api-success:
-    needs: [changes, api-foundation, receipt-calculation-parity]
-    if: needs.changes.outputs.api == 'true'
+    needs: [changes, api-tests, api-foundation, receipt-calculation-parity]
+    if: ${{ !cancelled() && needs.changes.outputs.api == 'true' }}
     runs-on: ubuntu-latest
     steps:
+      - name: Require every API verification job
+        env:
+          API_TESTS_RESULT: ${{ needs.api-tests.result }}
+          API_FOUNDATION_RESULT: ${{ needs.api-foundation.result }}
+          API_PARITY_RESULT: ${{ needs.receipt-calculation-parity.result }}
+        run: |
+          printf 'API tests: %s\nFoundation: %s\nLegacy parity: %s\n' \
+            "$API_TESTS_RESULT" "$API_FOUNDATION_RESULT" "$API_PARITY_RESULT"
+          test "$API_TESTS_RESULT" = success
+          test "$API_FOUNDATION_RESULT" = success
+          test "$API_PARITY_RESULT" = success
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: api-test-results-*
+          path: ${{ runner.temp }}/api-test-results
+      - name: Verify and summarize all API cases
+        run: python3 .github/scripts/api_test_results.py verify "$RUNNER_TEMP/api-test-results" >> "$GITHUB_STEP_SUMMARY"
       - uses: ./.github/actions/ci-proof
         with:
           mode: save
