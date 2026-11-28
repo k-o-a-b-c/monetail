@@ -905,6 +905,19 @@ CIでは[固定分割表](Monetail.Api.Tests/api-shards.json)からフィルタ�
 
 実行概要に分割別件数・経過時間と、クラス別の累積時間・最遅20ケースを表示する。ローカルでも `--logger "trx;LogFileName=api.trx" --results-directory /tmp/monetail-api-tests` をAPIテストコマンドに追加し、`python3 .github/scripts/api_test_results.py summary /tmp/monetail-api-tests/api.trx` で集計できる。ケース時間の合計、各ジョブの経過時間、CI全体の経過時間は区別する。
 
+### APIテスト分割のCI計測
+
+[第1段階のCI](https://github.com/k-o-a-b-c/monetail/actions/runs/46150146246)のクラス別TRX時間を使い、固定4ジョブへ配分した。[第2段階のCI](https://github.com/k-o-a-b-c/monetail/actions/runs/46186609179)で全2,204ケースが第1段階の列挙・今回の全件列挙・4つのTRXの間で一致し、すべて成功した。照合はその実行の列挙結果を使い、2,204を固定の成功条件にしない。分割1の性能計測2件は、同じrunnerの他ケースと実行時間が重ならなかった。CI回帰99件も成功した。
+
+| 分割 | ケース数 | テストステップ | ジョブ全体 |
+| --- | ---: | ---: | ---: |
+| 1 | 574 | 3分49秒 | 4分32秒 |
+| 2 | 552 | 4分09秒 | 4分47秒 |
+| 3 | 614 | 3分50秒 | 4分34秒 |
+| 4 | 464 | 4分11秒 | 4分48秒 |
+
+API経路は、CI開始からAPI成功記録まで24分57秒→5分21秒。API関連の合計runner時間は25分50秒→20分52秒。今回はワークフロー変更に伴う全製品再検証からAPI経路を切り出した計測で、API変更だけの独立実行とは区別する。全体の初回は9分36秒・37分05秒 runnerだったが、WinUIの振替一覧復帰アサーションで失敗した。WinUIのみ同一コミットで再実行して成功し、全成功までの経過は15分53秒、再実行も含む合計runner時間は42分28秒。第1段階の全体は24分57秒・44分41秒 runnerだった。
+
 WinUI 3の製品起動と画面スモークは[専用ワークフロー](../.github/workflows/winui.yml)と[run.ps1](Monetail.WinUI.Smoke/run.ps1)で確認する。通常CIでは画像を取らない。撮影はActionsの「WinUI 3 foundation」を手動実行し、対象ブランチと`capture=true`を指定する。撮影専用ブランチへのpushは不要。 参加者の認証復帰だけを5回反復する調査は、Windowsで`run.ps1`へ`-RepeatParticipantRecovery`を指定する（検証用Appの`--repeat-participant-recovery`）。全画面を反復せず、通常CIは1セットとする。`ui-invoke.txt`の同じinvoke番号で`target/create_peer/get_pattern/invoke_provider/returned`を追跡し、ダイアログのOpened/Closing/Closedと照合する。Invoke方式は[公式のButtonAutomationPeer](https://learn.microsoft.com/en-us/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.automation.peers.buttonautomationpeer?view=windows-app-sdk-1.8)のInvokeパターンを使用する。
 
 旧Windowsでは`dotnet run --project tests/PersistenceTests/PersistenceTests.vbproj`で画面・実SQLiteを確認する。性能計測は同コマンドに`--measure-receipt-reads CSVのパス`を渡し、通常テストと区別する（[測定条件](../docs/34-receipt-read-performance.md)）。APIのDocker確認は[起動・運用](../docs/42-api-foundation.md)を参照する。
