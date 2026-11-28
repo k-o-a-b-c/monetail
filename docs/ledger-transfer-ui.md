@@ -34,7 +34,7 @@
 
 - 同一家計簿の保存済み振替履歴から[振替履歴API](specs/api/features/transfer-history.md)の検索規則で振替名の部分一致候補を出す。自由入力可能。
 - 候補の重複除去・並び順・件数は[振替履歴API](specs/api/features/transfer-history.md#51-振替名候補検索)に従う。候補の表示だけでは確定・保存しない。
-- 候補検索と自動補完の同名判定は[振替履歴API](specs/api/features/transfer-history.md)に従う。
+- 候補検索と自動補完の同名判定は[振替履歴API](specs/api/features/transfer-history.md)に従う。振替名の確定・変更判定と補完要求には[共通入力規則](59-input-controls-design.md#保存用フリーテキストの入力)による確定値を使用する。
 
 ### 支払方法の段階補完
 
