@@ -554,6 +554,7 @@
 | DEC-387 | **利用者確認済み（2026-11-29）** | 残高一括書込の再送と配列エラー | requestId単位で204再送保証、balance.batch・result_id=家計簿ID、配列順を照合。共通4項目エラーのfieldで配列要素を示す。正本は[残高API](specs/api/features/balances.md)・[残高DB](ledger-balance-db.md)。 |
 | DEC-388 | **利用者確認済み（2026-11-29）** | 推算残高の計算順・URL・UUID応答を確定 | 直前非NULL基準から保存済みレシート合計減算、振替元減算・先加算。取引日時昇順・同日時レシート先・同種類ID昇順、途中Int64超過もoverflow。DEC-341の出力D形式をN形式へ変更し、推算GETのパスを`/ledgers/{ledgerId}/balances/estimates`に変更する。DEC-341〜344に記録された旧パスは採用しない。正本は[推算残高API](specs/api/features/balance-estimates.md)。 |
 | DEC-389 | **利用者確認済み（2026-11-29）** | 残高メモに共通契約を適用しメモのみの要求を拒否 | DEC-327・328の両金額空欄でメモありの削除／無視を400拒否へ変更。DEC-383を残高メモにも適用し正規化後の値で判定。正本は[残高API](specs/api/features/balances.md)・[残高画面](ledger-balance-ui.md)。 |
+| DEC-390 | **利用者確認済み（2026-11-29）** | 残高のマスタ不整合と無操作行を単純化する | 既存残高と不整合になるマスタ変更を禁止するため、残高書込のマスタ不整合は通常の400 invalid_inputとし、master_changedを設けない。ID・版・両金額・正規化後メモがnullの無操作行は入力形式・基本書込権限のみ検証し、個別マスタ照合を省略する。正本は[残高API](specs/api/features/balances.md)。 |
 
 ## 4. 仕様変更の原則（提案）
 

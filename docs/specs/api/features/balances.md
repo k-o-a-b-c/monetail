@@ -80,7 +80,7 @@ GETには要求本文を必要としない。PATCHはJSONオブジェクトを�
 | null | あり | 任意 | 400 invalid_input |
 | 不存在ID | あり | 任意 | 404（認可に従う） |
 
-両金額nullのときは正規化後のmemoもnullでなければならない。削除はbalanceId・revision・保存済み支払方法で判定し、dateとpaymentMethodIdは形式だけ検証する（送信値との一致や送信されたマスタの実在は要求しない）。同一の非null残高IDの複数指定は400。配列に含まれない行は変更しない。
+両金額nullのときは正規化後のmemoもnullでなければならない。削除はbalanceId・revision・保存済み支払方法で判定し、dateとpaymentMethodIdは形式だけ検証する（送信値との一致や送信されたマスタの実在は要求しない）。ID・更新版・両金額・正規化後のメモがすべてnullの無操作行では、必須キー・型・日付・UUID等の入力形式と基本書込権限を検証するが、支払方法の実在・個別所有者権限・有効期間・評価額属性は検証せず、行を作成・変更・削除しない。同一の非null残高IDの複数指定は400。配列に含まれない行は変更しない。
 
 ## 5. 成功応答・識別と並び順
 
@@ -123,7 +123,7 @@ GETは `balances`（配列）、`nextCursor`（文字列またはnull）の2項�
 | 409 | `request_conflict` | 要求IDの不一致再使用 | null |
 | 503 | `store_unavailable` | 保存先障害等 | （キーなし） |
 
-内部例外・DBの詳細を応答に公開しない。
+内部例外・DBの詳細を応答に公開しない。登録・更新時の支払方法・所有人物の有効期間不整合は400 `invalid_input`（`field=balances[i].paymentMethodId`）、評価額の登録不可は400 `invalid_input`（`field=balances[i].valuationAmount`）とする。
 
 ### 検証の優先順位
 
