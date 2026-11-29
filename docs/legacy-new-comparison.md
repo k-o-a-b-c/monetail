@@ -60,7 +60,7 @@
 | --- | --- | --- | --- | --- |
 | 振替の登録・流用・削除 | 専用WinForms画面・入力検証・トランザクション保存 | 新版DB・API・Windows Client書込／編集状態モデルは実装済み。WinUI専用画面の登録・更新・流用・削除は後続で、旧データ移行も別工程 | **API/Client実装・WinUI後続** | [振替入口](ledger-transfer.md)、[振替API](ledger-transfer-api.md)、[振替WinUI](ledger-transfer-ui.md) |
 | 残高・支払方法別残高 | 残高・評価額・メモ・全体タグ、残高登録・削除・推算 | 新版は親表・全体メモなしの独立レコード、評価額のみ許可、行版・一括PATCH | **仕様確定／未実装** | [残高API](specs/api/features/balances.md)、[残高DB](ledger-balance-db.md) |
-| 支払メモ | 複数支払方法のメモ／確認日を単一トランザクションで一括保存 | 新版での同等機能・保存単位は未確認。移植時に明示して判断 | 保留／未確認 | [旧版機能](01-features.md)、[旧処理](architecture-legacy.md) |
+| 支払メモ | 複数支払方法のメモ／確認日を単一トランザクションで一括保存 | 新版は[支払メモAPI](specs/api/features/payment-memos.md)の変更分一括PATCHを採用 | 仕様確定・未実装 | [旧版機能](01-features.md)、[旧処理](architecture-legacy.md) |
 | 分類・収支・残高の年次集計／内訳 | 年別・月別表、対象人物絞り込み、残高グラフ・USD換算、内訳画面 | 新版の集計仕様・UIは別工程。旧版の金額範囲超過・絞り込みと照合して決定する | 保留／業務接続は後続 | [旧版機能](01-features.md)、[旧計算](12-calculation-contract.md)、[ロードマップ](07-roadmap.md) |
 | ポイント | DB表・データクラスはあるが旧画面イベント・保存読込は未完成 | 新版で採用するか未決定。旧版の実装済み機能として継承対象に数えない | 保留／採否未決定 | [旧版機能](01-features.md)、[ロードマップ](07-roadmap.md) |
 | Web・スマートフォン入力 | 旧版にはアプリ認証・スマホ入力・同期機能なし | APIを共用するWeb業務画面は後続。Windows入力を先行 | 追加／Web業務入力は後続 | [旧版](01-features.md)、[ロードマップ](07-roadmap.md) |
@@ -190,7 +190,7 @@
 
 **根拠**：[旧残高一覧](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/ViewForm_Balances.vb)／[旧残高入力](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/RegisterBalanceForm.vb)／[旧支払メモ](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/RegisterPaymentMemoForm.vb)／[旧振替入力](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/RegisterTransferForm.vb)／[旧科目統合](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/RegisterForm.vb)／[旧年次残高](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/ViewForm_BalanceStatistics.vb)／[旧SQL](../HouseholdAccountsBeta/HouseholdAccountsBeta/DataAccess/DataAccess.vb)／[旧為替SQL](../HouseholdAccountsBeta/HouseholdAccountsBeta/DataAccess/DataAccessList.vb)／[旧残高推算](../HouseholdAccountsBeta/HouseholdAccountsBeta/Logic/Calculation.vb)／[新版の支払方法順](ledger-core-schema.md)／[新版レシート画面](ledger-receipt-ui.md)。
 
-**設計に戻すべき大きな差**：①USD換算の端数・為替欠損・月計、②支払メモの本人順・閉じる確認・再取得、③残高表の全体上限月と欠測口座、④旧グループ統合で消えるメモ。**旧DB移行調査・本体改修・業務API設計はこの監査では着手しない**。
+**設計に戻すべき大きな差**：①USD換算の端数・為替欠損・月計、②支払メモの本人順・閉じる確認・再取得（[支払メモ画面](ledger-payment-memo-ui.md)で確定）、③残高表の全体上限月と欠測口座、④旧グループ統合で消えるメモ。**旧DB移行調査・本体改修・業務API設計はこの監査では着手しない**。
 
 ### 店舗マスタ・入力補完・税率初期選択の実コード照合
 

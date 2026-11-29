@@ -23,11 +23,11 @@
 - CHECK (check_date IS NOT NULL OR memo IS NOT NULL)。日付・文字列の厳密な検証はAPI契約に従う。独自DB関数は導入しない。
 - 推算残高、所有人物、表示順は保存しない。人物・支払方法の有効期間は保存制限にしない。
 
-## 原子性・更新版・再送
+## 監査列・再送記録
 
-認可・存在・版・業務制約を同一書込トランザクション内で照合し、全件成功または全件ロールバックとする。新規は作成者＝更新者、作成日時＝更新日時。実変更時は版と更新監査を変更し、無変更時は保持する。削除後の再登録は新しい版・監査情報を設定する。
+原子性・更新版・再送の外部契約は[支払メモAPI第7節](specs/api/features/payment-memos.md#7-整合性再送)に従う。新規は作成者＝更新者、作成日時＝更新日時。更新では作成者・作成日時を保持する。削除後の再登録では新規と同じく監査4列を設定する。
 
-共通 `operation_requests` を使用し、成功要求につき1行、operation_type=payment_memo.batch、result_id=家計簿ID、request_hashは対象家計簿と正規化した要求内容（全配列要素・配列順を含む）のSHA-256照合値。応答本文・専用再送表・履歴表は設けない。保存・再送・一覧応答は[支払メモAPI第7節](specs/api/features/payment-memos.md#7-整合性再送)・[共通再送](ledger-operation-retries.md)に従う。
+共通 `operation_requests` を使用し、成功要求につき1行、operation_type=payment_memo.batch、result_id=家計簿ID、request_hashは対象家計簿と正規化した要求内容（全配列要素・配列順を含む）のSHA-256照合値。応答本文・専用再送表・履歴表は設けない。共通表の物理契約は[共通再送](ledger-operation-retries.md)に従う。
 
 ## 索引・初期化
 
