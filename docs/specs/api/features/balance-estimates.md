@@ -5,7 +5,7 @@
 ## 1. 対象・関連契約
 
 - [残高API](balances.md)の登録残高と[レシートAPI](receipts.md)・[振替API](transfers.md)の保存済み取引から推算する。参照のみで保存値は変更しない。
-- [共通HTTP境界・認可・検証・回数制限](../../../ledger-core-api.md)、[認証API](../../../auth-api-contract.md)、[セッション保護](../../../auth-session-security.md)、[Windows認証](../../../auth-windows-oauth.md)、[残高DB](../../../ledger-balance-db.md)、[残高画面](../../../ledger-balance-ui.md)、[支払メモ画面](../../../ledger-payment-memo-ui.md)。
+- [共通HTTP境界・認可・検証・回数制限](../common/http.md)、[認証API](../../../auth-api-contract.md)、[セッション保護](../../../auth-session-security.md)、[Windows認証](../../../auth-windows-oauth.md)、[残高DB](../../../ledger-balance-db.md)、[残高画面](../../../ledger-balance-ui.md)、[支払メモ画面](../../../ledger-payment-memo-ui.md)。
 
 ## 2. エンドポイントと権限
 
@@ -26,13 +26,15 @@
 
 ## 4. リクエスト
 
+UUID・JSON・クエリの共通形式は[共通入力・検証](../common/validation.md)に従う。
+
 `GET /ledgers/{ledgerId}/balances/estimates?date=YYYY-MM-DD`
 
-パスの `ledgerId` のUUID形式・照合・全桁ゼロの扱いは[残高API第4節](balances.md#4-リクエスト)に従う。必須クエリ `date` は[残高API第3節](balances.md#3-残高の値業務制約)と同じ実在する暦日 `YYYY-MM-DD`（0001〜9999年）。時刻・オフセットなし。クエリ名は大小文字を区別し1値のみ。未知・重複クエリを拒否する。本文不要。
+パスの `ledgerId` のUUID形式・照合・全桁ゼロの扱いは[共通入力・検証](../common/validation.md#uuid)に従う。必須クエリ `date` は[残高API第3節](balances.md#3-残高の値業務制約)と同じ実在する暦日 `YYYY-MM-DD`（0001〜9999年）。時刻・オフセットなし。本文不要。
 
 ## 5. 成功応答・並び順
 
-200 OK応答の各JSONオブジェクトは列挙した項目のみで構成し、すべて必須キーとする。`null` は明記した項目だけに許す。UUIDの応答形式は小文字のN形式（ハイフンなし32桁）。トップレベルは次の2項目。
+200 OK応答の各JSONオブジェクトは列挙した項目のみで構成し、すべて必須キーとする。`null` は明記した項目だけに許す。UUIDの応答形式は[共通形式](../common/validation.md#uuid)に従う。トップレベルは次の2項目。
 
 | 項目 | 型 | 内容 |
 | --- | --- | --- |
@@ -51,14 +53,10 @@
 
 ### エラー本文
 
-推算残高APIの業務エラーは以下の4項目のみで構成するJSONオブジェクトを返す。ただし、保存障害の503 `store_unavailable` は `code`・`message` の2項目とする。
+[共通エラー応答](../common/errors.md)に従う。本APIの項目の意味は次のとおり。
 
-| 項目 | 型 | 内容 |
-| --- | --- | --- |
-| `code` | 文字列 | エラーコード |
-| `message` | 文字列 | 利用者向けの説明。具体的な文言は実装側で管理し、処理分岐には使用しない |
-| `field` | 文字列または`null` | 対象のクエリ名。特定しない場合は`null` |
-| `latest` | `null` | 更新版競合は対象外 |
+- `field`：対象のクエリ名。特定しない場合は`null`。
+- `latest`：更新版競合は対象外。
 
 受付時の認証・認証ストア障害・回数制限等の拒否、およびルーティング段階のエラーは共通HTTP境界に従う。業務エラー本文を一律には要求しない。共有参照枠を使用する。
 
@@ -75,7 +73,7 @@
 
 ### 検証の優先順位
 
-[共通の検証原則](../../../ledger-core-api.md#共通の検証原則)に従う。受付時の認証を含む共通HTTP境界を適用してから、下表の業務処理に進む。
+[共通の検証原則](../common/validation.md#共通の検証原則)に従う。受付時の認証を含む共通HTTP境界を適用してから、下表の業務処理に進む。
 
 矢印はエラーの優先順位を示す。同一段階の項目は列挙順を要求しない。業務処理は受付時に認証済みのアカウントを使用する。内部処理やクラス構成は指定しない。
 

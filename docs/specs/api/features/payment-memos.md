@@ -5,7 +5,7 @@
 ## 1. 対象・関連契約
 
 - 対象は支払方法ごとの最新の確認日・メモ。全パスは `/ledgers/{ledgerId}` の下。登録残高・評価額・推算は[残高API](balances.md)・[推算残高API](balance-estimates.md)に従う。
-- 共通契約：[認証API](../../../auth-api-contract.md)、[セッション保護](../../../auth-session-security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・認可・検証・回数制限・フリーテキスト](../../../ledger-core-api.md)、[共通再送](../../../ledger-operation-retries.md)。
+- 共通契約：[認証API](../../../auth-api-contract.md)、[セッション保護](../../../auth-session-security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・認可・回数制限](../common/http.md)、[共通入力・検証](../common/validation.md)、[共通再送](../common/retries.md)。
 - 関連：[支払メモDB](../../../ledger-payment-memo-db.md)、[支払メモ画面](../../../ledger-payment-memo-ui.md)、[支払方法API](payment-methods.md)、[人物API](persons.md)、[家計簿API](ledgers.md)。
 
 ## 2. エンドポイントと権限
@@ -24,18 +24,18 @@
 | 識別子 | 同一家計簿・同一支払方法につき最大1件。独立した支払メモIDや変更履歴は設けない |
 | `paymentMethodId` | 同一家計簿に実在する支払方法ID |
 | `checkDate` | 実在する暦日 `YYYY-MM-DD`（0001〜9999年）またはnull。時刻・オフセットなし。未来日も許可 |
-| `memo` | 任意文字列またはnull。[保存用フリーテキストの共通契約](../../../ledger-core-api.md#保存用フリーテキストの共通契約)に従う |
+| `memo` | 任意文字列またはnull。[保存用フリーテキストの共通契約](../common/validation.md#保存用フリーテキストの共通契約)に従う |
 | `revision` | UUID v4。保存内容の実変更時に新しい値を発行する |
 
 確認日・正規化後のメモの少なくとも一方が非nullの行だけ保存する。両方nullなら既存行を削除する。人物・支払方法の有効期間は確認日の有無にかかわらず保存制限としない。期間変更でもメモを自動削除しない。参照が残る支払方法・家計簿の削除制限は[支払方法API](payment-methods.md)・[家計簿API](ledgers.md)に従う。
 
 ## 4. リクエスト
 
-パスの `ledgerId` はUUID（N・D・B・P・X形式。URL上で適切にエンコードする）。UUID値として照合し、UUIDとして解釈できないパスはルーティングの404とする。全桁ゼロのUUIDもパスではUUIDとして扱い、第6節の認可・存在確認に従う。
+UUID・JSON・クエリの共通形式は[共通入力・検証](../common/validation.md)に従う。
 
-本文のUUID文字列は.NET `Guid.TryParse` で解釈できる形式（N・D・B・P・X）を受け付け、同じUUID値として照合する。全桁ゼロのUUIDは不正とする。UUIDのバージョンによる入力制限は設けない。
+パスの `ledgerId` はUUID。
 
-GETに本文は不要。GET・PATCHともクエリは定義しない。PATCHはJSONオブジェクトを送る。Content-Typeは `application/json` または `+json` サフィックスを持つJSONメディアタイプを受け付ける。キー名は大文字・小文字を区別し、全階層の未知・重複キーを拒否する。
+GETに本文は不要。GET・PATCHともクエリは定義しない。PATCHはJSONオブジェクトを送る。
 
 | トップレベル項目 | 型 | 必須 |
 | --- | --- | --- |
@@ -66,7 +66,7 @@ GETに本文は不要。GET・PATCHともクエリは定義しない。PATCHはJ
 
 ## 5. 成功応答・並び順
 
-GET・PATCHとも200 OKで共通の一覧JSONオブジェクトを返す。PATCHは書込後の一覧、成功済み同一要求の再送は現在の一覧を返す。各JSONオブジェクトは列挙した項目のみで構成し、すべて必須キーとする。`null` は明記した項目だけに許す。UUIDの応答形式は小文字のN形式（ハイフンなし32桁）。
+GET・PATCHとも200 OKで共通の一覧JSONオブジェクトを返す。PATCHは書込後の一覧、成功済み同一要求の再送は現在の一覧を返す。各JSONオブジェクトは列挙した項目のみで構成し、すべて必須キーとする。`null` は明記した項目だけに許す。UUIDの応答形式は[共通形式](../common/validation.md#uuid)に従う。
 
 | トップレベル項目 | 型 | 内容 |
 | --- | --- | --- |
@@ -85,14 +85,10 @@ GET・PATCHとも200 OKで共通の一覧JSONオブジェクトを返す。PATCH
 
 ### エラー本文
 
-業務エラーは次の4項目のみのJSONオブジェクト。503 `store_unavailable` はcode・messageの2項目。
+[共通エラー応答](../common/errors.md)に従う。本APIの項目の意味は次のとおり。
 
-| 項目 | 型 | 内容 |
-| --- | --- | --- |
-| `code` | 文字列 | エラーコード |
-| `message` | 文字列 | 利用者向け説明。処理分岐には使用しない |
-| `field` | 文字列またはnull | 対象のJSON項目パスまたはクエリ名。配列要素の特定には0始まりの `paymentMemos[2].memo` 等を使用する。特定しない場合は`null` |
-| `latest` | オブジェクトまたはnull | 版競合の最新行（第5節の4項目）、対象行がなければnull。他のエラーではnull |
+- `field`：対象のJSON項目パスまたはクエリ名。配列要素の特定には0始まりの `paymentMemos[2].memo` 等を使用する。特定しない場合は`null`。
+- `latest`：版競合の最新行（第5節の4項目）、対象行がなければnull。他のエラーではnull。
 
 受付時の認証・認証ストア障害・Origin／CSRF・本文上限・回数制限等の拒否、およびルーティング段階のエラーは第1節の共通HTTP境界に従う。業務エラー本文を一律には要求しない。GETは共有参照枠、PATCHは共有書込枠を使用する。
 
@@ -114,7 +110,7 @@ GET・PATCHとも200 OKで共通の一覧JSONオブジェクトを返す。PATCH
 
 ### 検証の優先順位
 
-[共通の検証原則](../../../ledger-core-api.md#共通の検証原則)に従う。矢印はエラーの優先順位を示す。同一段階の項目は列挙順を要求しない。業務処理は受付時に認証済みのアカウントを使用する。最初に該当する段階のエラーを1件返す。内部処理やクラス構成は指定しない。
+[共通の検証原則](../common/validation.md#共通の検証原則)に従う。矢印はエラーの優先順位を示す。同一段階の項目は列挙順を要求しない。業務処理は受付時に認証済みのアカウントを使用する。最初に該当する段階のエラーを1件返す。内部処理やクラス構成は指定しない。
 
 | 操作 | 検証・処理の流れ |
 | --- | --- |
