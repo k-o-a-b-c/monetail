@@ -8,7 +8,7 @@
 
 ## 2. 一括GETと応答フィールド（DEC-341・確定／未実装）
 
-[正本を参照](specs/api/features/balance-estimates.md#5-成功応答識別と並び順)。
+[正本を参照](specs/api/features/balance-estimates.md#5-成功応答並び順)。
 
 ## 3. 参照権限（DEC-342・確定／未実装）
 
@@ -16,11 +16,11 @@
 
 ## 4. HTTPエラー（DEC-343・確定／未実装）
 
-[正本を参照](specs/api/features/balance-estimates.md#6-競合失敗応答)。
+[正本を参照](specs/api/features/balance-estimates.md#6-失敗応答)。
 
 ## 5. 一括推算時のDB読み取り一貫性（DEC-344・確定／未実装）
 
-[正本を参照](specs/api/features/balance-estimates.md#7-整合性再送)。
+[正本を参照](specs/api/features/balance-estimates.md#7-整合性認可)。
 
 ## 6. 推算結果の配列順序と画面表示順（DEC-345・確定／未実装）
 
