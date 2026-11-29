@@ -552,7 +552,7 @@
 | DEC-385 | **利用者確認済み（2026-11-29）** | 残高は異なる日付を含む一括PATCHで書き込む | ID・版・両金額から新規／更新／削除／無変更を判定。配列順、途中重複409、全件原子性、指定外の行は不変更。Admin全件、Editor本人所有分のみ、全参加者閲覧可。日付全体の制約・確認は画面側。DEC-313〜316のAPI側の日付単位制約を変更。正本は[残高API](specs/api/features/balances.md)・[残高画面](ledger-balance-ui.md)。 |
 | DEC-386 | **利用者確認済み（2026-11-29）** | 残高の一覧と日付指定取得を共通7項目とする | 月指定全件、全期間最大100登録日で同日分割なし、日付指定は全支払方法、個別ID GETなし。正本は[残高API](specs/api/features/balances.md)。 |
 | DEC-387 | **利用者確認済み（2026-11-29）** | 残高一括書込の再送と配列エラー | requestId単位で204再送保証、balance.batch・result_id=家計簿ID、配列順を照合。共通4項目エラーのfieldで配列要素を示す。正本は[残高API](specs/api/features/balances.md)・[残高DB](ledger-balance-db.md)。 |
-| DEC-388 | **利用者確認済み（2026-11-29）** | 推算残高の計算順とUUID応答を確定 | 直前非NULL基準から保存済みレシート合計減算、振替元減算・先加算。取引日時昇順・同日時レシート先・同種類ID昇順、途中Int64超過もoverflow。DEC-341の出力D形式をN形式へ変更。正本は[推算残高API](specs/api/features/balance-estimates.md)。 |
+| DEC-388 | **利用者確認済み（2026-11-29）** | 推算残高の計算順・URL・UUID応答を確定 | 直前非NULL基準から保存済みレシート合計減算、振替元減算・先加算。取引日時昇順・同日時レシート先・同種類ID昇順、途中Int64超過もoverflow。DEC-341の出力D形式をN形式へ変更し、推算GETのパスを`/ledgers/{ledgerId}/balances/estimates`に変更する。DEC-341〜344に記録された旧パスは採用しない。正本は[推算残高API](specs/api/features/balance-estimates.md)。 |
 | DEC-389 | **利用者確認済み（2026-11-29）** | 残高メモに共通契約を適用しメモのみの要求を拒否 | DEC-327・328の両金額空欄でメモありの削除／無視を400拒否へ変更。DEC-383を残高メモにも適用し正規化後の値で判定。正本は[残高API](specs/api/features/balances.md)・[残高画面](ledger-balance-ui.md)。 |
 
 ## 4. 仕様変更の原則（提案）

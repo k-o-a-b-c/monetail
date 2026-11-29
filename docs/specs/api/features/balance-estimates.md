@@ -11,7 +11,7 @@
 
 | メソッド・パス（家計簿相対） | 動作 | 権限 | HTTP成功コード |
 | --- | --- | --- | --- |
-| GET /balance-estimates | 指定日の一括推算 | Admin・Editor・Viewer | 200 |
+| GET /balances/estimates | 指定日の一括推算 | Admin・Editor・Viewer | 200 |
 
 現在の家計簿参加者は本人対応人物・所有者・作成者による制限なく取得可能。全体管理者も参加を迂回できない。
 
@@ -26,7 +26,7 @@
 
 ## 4. リクエスト
 
-`GET /ledgers/{ledgerId}/balance-estimates?date=YYYY-MM-DD`
+`GET /ledgers/{ledgerId}/balances/estimates?date=YYYY-MM-DD`
 
 ledgerIdのパスUUIDはN・D・B・P・X形式を許容（解釈不能ならルーティング404）。必須クエリdateは実在する暦日。時刻・オフセットなし。クエリ名は大小文字を区別し1値のみ。未知・重複クエリを拒否する。本文不要。
 
