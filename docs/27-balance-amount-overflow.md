@@ -1,5 +1,7 @@
 # 27 残高推算・残高集計の金額範囲超過
 
+**対象：旧Windows版の実装・検証記録。新版の正本は[推算残高API](specs/api/features/balance-estimates.md)・[残高API](specs/api/features/balances.md)・[残高画面](ledger-balance-ui.md)とする。旧版の数値型・日付境界・操作仕様をそのまま新版へ適用しない。**
+
 更新: 2026-10-20。利用者承認に基づき、残高の推算や集計が範囲外になっても、画面の操作を継続できるようにする。
 
 ## 推算の計算と表示

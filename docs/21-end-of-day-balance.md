@@ -1,5 +1,7 @@
 # 21 日末残高に基づく推算期間
 
+**対象：旧Windows版の実装・検証記録。新版の正本は[推算残高API](specs/api/features/balance-estimates.md)・[残高API](specs/api/features/balances.md)・[残高画面](ledger-balance-ui.md)とする。旧版の数値型・日付境界・操作仕様をそのまま新版へ適用しない。**
+
 更新: 2026-10-19 / LEG-029・CAL-005。利用者が「登録残高は、その日の終了時点の金額」と確認した仕様を実装した。[PR #12の修正前の再現記録](20-balance-date-boundaries.md)を基に期待値を更新する。
 
 ## 確定した仕様
