@@ -20,7 +20,7 @@
 | `operation_type` | TEXT | `ledger.create`・`person.create`等で処理の種類を区別する |
 | `actor_auth_user_id` | TEXT | サーバーが検証済みログイン情報から設定し、誰の要求かを照合する |
 | `request_hash` | TEXT | 正規化した要求内容から作るSHA-256の照合値。処理の対象範囲と、各機能の契約に従って正規化した名前・期間等を含め、同じ要求IDで別内容が送られたことを識別する |
-| `result_id` | TEXT | 作成結果または更新・削除対象のIDを保持し、各機能が現在の権限で結果を判断する |
+| `result_id` | TEXT | 作成結果または更新・削除対象のID。残高一括書込では家計簿IDを保持する。各機能が現在の権限で結果を判断する |
 | `created_at_utc` | TEXT（UTC日時） | 要求のUTC記録日時。自動削除の期限には使わない |
 
 要求IDを主キーにして同じIDの別行を作らず、既存行の処理種類・操作者・要求内容も照合する。対象家計簿等の範囲は各機能が渡す正規化済み要求に含め、同じ内容を別家計簿へ送る要求を取り違えない。人物名や日付等を機能別の列として増やす代わりに照合値を使い、結果のHTTP本文全体を記録する前提にはしない。
@@ -57,3 +57,7 @@
 ## 振替POST・PUT・DELETEの再送保証
 
 操作ごとの成功応答、権限・版の検証、同一要求再送の条件は[振替API第7節](specs/api/features/transfers.md#7-整合性再送)を参照する。共通再送記録の物理契約は本書に従う。実装差分は[API実装台帳](specs/api/README.md)、検証結果は[POST](../tests/README.md#振替post新規登録)・[PUT](../tests/README.md#振替put更新)・[DELETE](../tests/README.md#振替delete削除)を参照する。
+
+## 残高一括書込の再送
+
+[残高API第7節](specs/api/features/balances.md#7-整合性再送)を外部契約、[残高DB](ledger-balance-db.md)を物理保存の正本とする。既存6列を使用し、個別残高IDを格納する専用表は設けない。状態は[API実装台帳](specs/api/README.md)。
