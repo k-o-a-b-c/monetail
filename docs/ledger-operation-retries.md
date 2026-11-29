@@ -61,3 +61,7 @@
 ## 残高一括書込の再送
 
 [残高API第7節](specs/api/features/balances.md#7-整合性再送)を外部契約、[残高DB](ledger-balance-db.md)を物理保存の正本とする。既存6列を使用し、個別残高IDを格納する専用表は設けない。状態は[API実装台帳](specs/api/README.md)。
+
+## 支払メモ一括書込の再送
+
+[支払メモAPI第7節](specs/api/features/payment-memos.md#7-整合性再送)を外部契約、[支払メモDB](ledger-payment-memo-db.md)を物理保存の正本とする。既存6列を使用し、状態は[API実装台帳](specs/api/README.md)。

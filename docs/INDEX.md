@@ -30,6 +30,9 @@
 | 推算残高の計算・一括取得 | [推算残高API](specs/api/features/balance-estimates.md) |
 | 残高の物理DB・更新版・原子性 | [残高DB](ledger-balance-db.md) |
 | 残高一覧・専用入力・推算表示・復旧 | [残高画面](ledger-balance-ui.md) |
+| 支払メモの全件取得・一括書込 | [支払メモAPI](specs/api/features/payment-memos.md) |
+| 支払メモの物理DB・再送 | [支払メモDB](ledger-payment-memo-db.md) |
+| 支払メモ右パネル・編集・推算連携 | [支払メモ画面](ledger-payment-memo-ui.md) |
 | 振替入力とホーム3一覧・画面動作・状態復旧 | [振替WinUI 3画面](ledger-transfer-ui.md) |
 | 旧振替との機能差分・旧DB移行方針 | [振替旧版比較・移行](ledger-transfer-legacy.md) |
 | 履歴候補検索・基本情報自動補完と候補UI | [履歴API](specs/api/features/receipt-history.md)、[候補画面](ledger-receipt-suggestions.md) |
