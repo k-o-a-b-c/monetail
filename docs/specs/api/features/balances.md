@@ -104,7 +104,7 @@ GETは `balances`（配列）、`nextCursor`（文字列またはnull）の2項�
 | 403 | forbidden | 書込ロール／所有者権限不足 | null |
 | 404 | not_found | 家計簿不存在・非参加・対象ID不存在（他家計簿含む） | null |
 | 409 | revision_conflict | 現行版不一致 | balances[i].revision |
-| 409 | balance_conflict | 追加・更新時点で日付と支払方法が重複 | 該当要素 |
+| 409 | balance_conflict | 追加・更新時点で日付と支払方法が重複 | balances[i] |
 | 409 | request_conflict | 要求IDの不一致再使用 | null |
 | 503 | 共通障害契約 | DB等の取得・保存障害 | 共通契約 |
 
