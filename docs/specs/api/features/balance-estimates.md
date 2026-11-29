@@ -28,7 +28,7 @@
 
 `GET /ledgers/{ledgerId}/balances/estimates?date=YYYY-MM-DD`
 
-パスの `ledgerId` のUUID形式・照合・全桁ゼロの扱いは[残高API第4節](balances.md#4-リクエスト)に従う。必須クエリdateは実在する暦日。時刻・オフセットなし。クエリ名は大小文字を区別し1値のみ。未知・重複クエリを拒否する。本文不要。
+パスの `ledgerId` のUUID形式・照合・全桁ゼロの扱いは[残高API第4節](balances.md#4-リクエスト)に従う。必須クエリ `date` は[残高API第3節](balances.md#3-残高の値業務制約)と同じ実在する暦日 `YYYY-MM-DD`（0001〜9999年）。時刻・オフセットなし。クエリ名は大小文字を区別し1値のみ。未知・重複クエリを拒否する。本文不要。
 
 ## 5. 成功応答・並び順
 
