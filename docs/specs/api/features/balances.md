@@ -4,7 +4,7 @@
 
 ## 1. 対象・関連契約
 
-- 登録残高・評価額・支払方法別メモを対象とする。推算は[推算残高API](balance-estimates.md)、集計・分析と支払メモは別契約。
+- 登録残高・評価額・支払方法別メモを対象とする。推算は[推算残高API](balance-estimates.md)、集計・分析と[支払メモ](payment-memos.md)は別契約。
 - 共通契約：[認証API](../../../auth-api-contract.md)、[セッション保護](../../../auth-session-security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・認可・検証・回数制限・フリーテキスト](../../../ledger-core-api.md)、[共通再送](../../../ledger-operation-retries.md)。
 - 関連：[残高DB](../../../ledger-balance-db.md)、[残高画面](../../../ledger-balance-ui.md)、[支払方法API](payment-methods.md)、[人物API](persons.md)。
 

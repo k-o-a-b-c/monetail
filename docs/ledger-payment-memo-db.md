@@ -27,7 +27,7 @@
 
 認可・存在・版・業務制約を同一書込トランザクション内で照合し、全件成功または全件ロールバックとする。新規は作成者＝更新者、作成日時＝更新日時。実変更時は版と更新監査を変更し、無変更時は保持する。削除後の再登録は新しい版・監査情報を設定する。
 
-共通 `operation_requests` を使用し、成功要求につき1行、operation_type=payment_memo.batch、result_id=家計簿ID、request_hashは正規化した要求全体（配列順を含む）のSHA-256照合値。応答本文・専用再送表・履歴表は設けない。保存・再送・一覧応答は[支払メモAPI第7節](specs/api/features/payment-memos.md#7-整合性再送)・[共通再送](ledger-operation-retries.md)に従う。
+共通 `operation_requests` を使用し、成功要求につき1行、operation_type=payment_memo.batch、result_id=家計簿ID、request_hashは対象家計簿と正規化した要求内容（全配列要素・配列順を含む）のSHA-256照合値。応答本文・専用再送表・履歴表は設けない。保存・再送・一覧応答は[支払メモAPI第7節](specs/api/features/payment-memos.md#7-整合性再送)・[共通再送](ledger-operation-retries.md)に従う。
 
 ## 索引・初期化
 
