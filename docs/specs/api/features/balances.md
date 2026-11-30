@@ -53,7 +53,7 @@ GETには要求本文を必要としない。PATCHはJSONオブジェクトを�
 
 表に列挙したクエリのみを各1値で受け付ける。`date` が指定された場合は日付指定取得とし、`month`・`ownerPersonId`・`paymentMethodId`・`cursor` を併用できない。`date` が省略された場合は一覧取得とし、`month` を必須とする。一覧の全検索条件はANDで適用する。UUIDとして有効でも不存在・他家計簿の人物／支払方法IDは一致なしとして扱う。
 
-`cursor` は `month=all` の場合に限り指定可能。省略時は先頭から取得する。全期間で空文字の `cursor` を指定した場合も400 `invalid_cursor`（`field=cursor`）とする。月指定では空文字を含め `cursor` の指定を400 `invalid_input`（`field=cursor`）で拒否する。
+`cursor` の指定条件・検証は[共通ページング契約](../common/pagination.md)に従う。
 
 ### 4.2 PATCH
 
