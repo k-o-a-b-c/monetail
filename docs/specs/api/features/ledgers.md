@@ -123,7 +123,7 @@ UUIDの応答形式は[共通形式](../common/validation.md#uuid)に従う。�
 | 404 | `not_found` | 指定家計簿の不存在・未参加、作成再送時に現在の参加がない | `null` |
 | 409 | `request_conflict` | 成功記録のある要求IDの再利用で第7節の同一性条件を満たさない | `null` |
 | 409 | `revision_conflict` | 更新版の不一致 | `null` |
-| 409 | `ledger_referenced` | 業務記録が残る家計簿の削除 | `null` |
+| 409 | `referenced` | 業務記録が残る家計簿の削除 | `null` |
 | 503 | `store_unavailable` | 業務処理の保存先障害等 | （キーなし） |
 
 参照制約による削除拒否と保存先障害を区別し、家計簿の不存在と未参加を区別する情報、内部例外・DBの詳細を応答に公開しない。
