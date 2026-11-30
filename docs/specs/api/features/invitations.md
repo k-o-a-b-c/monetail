@@ -25,7 +25,7 @@
 
 | 項目 | 契約 |
 | --- | --- |
-| 招待ID | APIが生成するUUID v4 |
+| 招待ID | APIが[共通UUID契約](../common/validation.md#uuid)に従って生成 |
 | 招待先 | 発行時にアカウントを固定せず、リンクを受け取った登録・ログイン済みアカウントが参加できる |
 | 有効期限 | 発行から7日間。現在のUTC日時が期限未満で、未使用・未取消の招待を有効とする |
 | 招待トークン | APIが暗号学的に安全な32バイト（256ビット）の乱数を生成し、パディングなしのBase64URLで符号化する。43文字のASCII文字列（`A-Z`・`a-z`・`0-9`・`-`・`_`）とし、家計簿をまたいで全招待で一意とする。[招待DB](../../../ledger-core-schema.md#ledger-invitations-storage)で一意性を保証する |
@@ -58,7 +58,7 @@ GET・DELETEには要求本文を必要としない。3つのPOSTはJSONオブ�
 
 ## 5. 成功応答・識別と並び順
 
-各JSONオブジェクトは以下の表に列挙した項目のみで構成し、すべて必須キーとする。`null`は参照先の家計簿オブジェクトで明記した項目だけに許す。読み取りの整合性・再送時の応答は第7節に従う。
+[成功応答のJSON形式](../common/validation.md#jsonクエリ)に従う。`null`は参照先の家計簿オブジェクトで明記した項目だけに許す。読み取りの整合性・再送時の応答は第7節に従う。
 
 ### 管理3操作の共通応答
 
@@ -108,7 +108,7 @@ GET・previewは共有参照枠、発行・取消・acceptは共有書込枠を�
 | HTTP | `code` | 条件 | `field` |
 | --- | --- | --- | --- |
 | 400 | `invalid_input` | 本文不要の操作に非空本文を送信（[共通入力・検証](../common/validation.md#jsonクエリ)） | `null` |
-| 400 | `invalid_input` | Content-Typeの欠落・JSON非対応、JSON形式・オブジェクト形式の不備、未知・重複キー | `null` |
+| 400 | `invalid_input` | Content-Typeの欠落・JSON非対応、文字エンコーディング不正、JSON形式・オブジェクト形式の不備、未知・重複キー | `null` |
 | 400 | `invalid_input` | 未知・重複クエリ | 該当クエリ名 |
 | 400 | `invalid_input` | 個別項目の型・値・必須キーの欠落、空UUIDなどの不備 | 該当項目名 |
 | 400 | `invalid_input` | 新規参加の末尾追加で[DBの表示順管理](../../../ledger-core-schema.md#master-order-storage)の順位値上限を超える | `null` |

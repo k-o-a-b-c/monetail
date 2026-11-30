@@ -25,7 +25,7 @@
 | `paymentMethodId` | 同一家計簿に実在する支払方法ID |
 | `checkDate` | 暦日（[共通の日付・日時形式](../common/validation.md#日付日時)）またはnull。未来日も許可 |
 | `memo` | 任意文字列またはnull。[保存用フリーテキストの共通契約](../common/validation.md#保存用フリーテキストの共通契約)に従う |
-| `revision` | UUID v4。保存内容の実変更時に新しい値を発行する |
+| `revision` | [共通UUID契約](../common/validation.md#uuid)に従い、保存内容の実変更時に新しい値を発行する |
 
 確認日・正規化後のメモの少なくとも一方が非nullの行だけ保存する。両方nullなら既存行を削除する。人物・支払方法の有効期間は確認日の有無にかかわらず保存制限としない。期間変更でもメモを自動削除しない。参照が残る支払方法・家計簿の削除制限は[支払方法API](payment-methods.md)・[家計簿API](ledgers.md)に従う。
 
@@ -66,7 +66,7 @@ GETに本文は不要。GET・PATCHともクエリは定義しない。PATCHはJ
 
 ## 5. 成功応答・並び順
 
-GET・PATCHとも200 OKで共通の一覧JSONオブジェクトを返す。PATCHは書込後の一覧、成功済み同一要求の再送は現在の一覧を返す。各JSONオブジェクトは列挙した項目のみで構成し、すべて必須キーとする。`null` は明記した項目だけに許す。UUIDの応答形式は[共通形式](../common/validation.md#uuid)に従う。
+GET・PATCHとも200 OKで共通の一覧JSONオブジェクトを返す。PATCHは書込後の一覧、成功済み同一要求の再送は現在の一覧を返す。[成功応答のJSON形式](../common/validation.md#jsonクエリ)に従う。UUIDの応答形式は[共通形式](../common/validation.md#uuid)に従う。
 
 | トップレベル項目 | 型 | 内容 |
 | --- | --- | --- |
@@ -96,7 +96,7 @@ GETは共有参照枠、PATCHは共有書込枠を使用する。
 | HTTP | `code` | 条件 | `field` |
 | --- | --- | --- | --- |
 | 400 | `invalid_input` | 本文不要の操作に非空本文を送信（[共通入力・検証](../common/validation.md#jsonクエリ)） | `null` |
-| 400 | `invalid_input` | Content-Typeの欠落・JSON非対応、JSON構文・トップレベルのオブジェクト形式の不備、全階層の未知・重複JSONキー | `null` |
+| 400 | `invalid_input` | Content-Typeの欠落・JSON非対応、文字エンコーディング不正、JSON構文・トップレベルのオブジェクト形式の不備、全階層の未知・重複JSONキー | `null` |
 | 400 | `invalid_input` | 必須キー・型・値・構造の不備、未知・重複クエリ | 該当項目パスまたはクエリ名 |
 | 400 | `invalid_input` | 空配列 | `paymentMemos` |
 | 400 | `invalid_input` | 同一支払方法IDの重複 | 重複要素の `paymentMemos[i].paymentMethodId` |
@@ -106,7 +106,7 @@ GETは共有参照枠、PATCHは共有書込枠を使用する。
 | 409 | `request_conflict` | 要求IDの不一致再使用 | `null` |
 | 503 | `store_unavailable` | 保存先障害等 | （キーなし） |
 
-支払方法IDは支払メモの操作対象を識別するIDであり、対象支払方法と未登録のメモ行は区別する。[対象・参照先・検索条件の不存在](../common/errors.md#対象参照先検索条件の不存在)に従う。内部例外・DB詳細は公開しない。版競合のlatestは同一書込トランザクション内の認可が確認できる場合のみ返し、未確定の書込を含めない。
+支払方法IDは支払メモの操作対象を識別するIDであり、対象支払方法と未登録のメモ行は区別する。[対象・参照先・検索条件の不存在](../common/errors.md#対象参照先検索条件の不存在)に従う。内部例外・DB詳細は公開しない。[更新版競合時の認可](../common/concurrency.md#原子性認可)に従う。
 
 ### 検証の優先順位
 

@@ -34,7 +34,7 @@ UUID・JSON・クエリの共通形式は[共通入力・検証](../common/valid
 
 ## 5. 成功応答・並び順
 
-200 OK応答の各JSONオブジェクトは列挙した項目のみで構成し、すべて必須キーとする。`null` は明記した項目だけに許す。UUIDの応答形式は[共通形式](../common/validation.md#uuid)に従う。トップレベルは次の2項目。
+200 OKの成功応答は次の2項目。[成功応答のJSON形式](../common/validation.md#jsonクエリ)に従う。UUIDの応答形式は[共通形式](../common/validation.md#uuid)に従う。
 
 | 項目 | 型 | 内容 |
 | --- | --- | --- |
