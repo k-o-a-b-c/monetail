@@ -70,7 +70,7 @@ public sealed partial class LedgerManagementService
             if (!changed)
             {
                 // 親をUPDATEせず、版一致を条件に成功記録だけを原子的にINSERTする。
-                var count = await context.Database.ExecuteSqlInterpolatedAsync($"""
+                var count = await context.Database.ExecuteSqlAsync($"""
                     INSERT INTO operation_requests(request_id,operation_type,actor_auth_user_id,request_hash,result_id,created_at_utc)
                     SELECT {input.RequestId},{operation},{actor.Session.AuthUserId},{hash},{key},{Now}
                     WHERE EXISTS(SELECT 1 FROM ledger_receipts WHERE ledger_id={ledger} AND receipt_id={key} AND revision={input.Revision})
