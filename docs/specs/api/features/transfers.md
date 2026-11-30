@@ -93,7 +93,7 @@ UUIDの応答形式は[共通形式](../common/validation.md#uuid)に従う。�
 | `name` | 文字列 |
 | `fromPaymentMethodId` | UUID文字列 |
 | `toPaymentMethodId` | UUID文字列 |
-| `amount` | 整数 |
+| `amount` | Int32整数 |
 | `memo` | 文字列または`null` |
 
 全件に条件を適用し、取引日時降順・同日時は振替IDのBINARY降順で返す。月指定では件数を制限せず該当全件を返す。全期間では最大100件とし、カーソル指定時は直前ページの末尾より後方を取得する。全期間で後続が存在する場合のみ `nextCursor` を発行する。0件は `{"transfers":[],"nextCursor":null}`。
@@ -137,7 +137,7 @@ HTTP境界での拒否と業務エラー本文の適用範囲は[共通エラー
 
 内部例外・DBの詳細を応答に公開しない。同一支払方法の指定は `invalid_input`（`field=toPaymentMethodId`）。支払方法または所有人物の期間不整合は該当する `fromPaymentMethodId` または `toPaymentMethodId` を返す。
 
-`master_changed` はPUTで取引日の日付部分と該当支払方法IDが保存済みと同じで、現行マスタとの期間不整合を確認できる場合に限る。取引日や該当IDを変更した場合、判断不能、参照先の不存在、POSTは通常の `invalid_input`。マスタ版の送信は要求しない。画面でのマスタ再取得は[振替画面](../../../ledger-transfer-ui.md)に従う。
+`master_changed` は[共通エラー契約](../common/errors.md#master_changedの成立条件)に従い、該当支払方法IDに関する現行マスタとの期間不整合を対象とする。画面でのマスタ再取得は[振替画面](../../../ledger-transfer-ui.md)に従う。
 
 ### 検証の優先順位
 

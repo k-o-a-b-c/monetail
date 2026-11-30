@@ -49,9 +49,9 @@ GETに本文は不要。GET・PATCHともクエリは定義しない。PATCHはJ
 | `paymentMemos[]` の項目 | 型 |
 | --- | --- |
 | `paymentMethodId` | UUID文字列 |
-| `checkDate` | 日付文字列またはnull |
-| `memo` | 文字列またはnull |
-| `revision` | UUID文字列またはnull |
+| `checkDate` | 日付文字列または`null` |
+| `memo` | 文字列または`null` |
+| `revision` | UUID文字列または`null` |
 
 | 保存済み行 | revision | 確認日・正規化後メモ | 操作 |
 | --- | --- | --- | --- |
@@ -75,8 +75,8 @@ GET・PATCHとも200 OKで共通の一覧JSONオブジェクトを返す。PATCH
 | `paymentMemos[]` の項目 | 型 |
 | --- | --- |
 | `paymentMethodId` | UUID文字列 |
-| `checkDate` | 日付文字列またはnull |
-| `memo` | 文字列またはnull |
+| `checkDate` | 日付文字列または`null` |
+| `memo` | 文字列または`null` |
 | `revision` | UUID文字列 |
 
 日付・メモの形式は第3節に従う。有効期間による絞り込み、ページング、配列順の保証は設けない。未登録行は返さない。該当なしは `{"paymentMemos":[]}`。表示名・順序はマスタから解決する。

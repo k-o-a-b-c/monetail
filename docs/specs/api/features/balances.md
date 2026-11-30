@@ -68,13 +68,13 @@ GETには要求本文を必要としない。PATCHはJSONオブジェクトを�
 
 | `balances[]` のJSON項目 | 型 |
 | --- | --- |
-| `balanceId` | UUID文字列またはnull |
+| `balanceId` | UUID文字列または`null` |
 | `date` | 日付文字列 |
 | `paymentMethodId` | UUID文字列 |
-| `balance` | 金額文字列またはnull |
-| `valuationAmount` | 金額文字列またはnull |
-| `memo` | 文字列またはnull |
-| `revision` | UUID文字列またはnull |
+| `balance` | Int64金額文字列または`null` |
+| `valuationAmount` | Int64金額文字列または`null` |
+| `memo` | 文字列または`null` |
+| `revision` | UUID文字列または`null` |
 
 | balanceId | revision | 金額 | 操作 |
 | --- | --- | --- | --- |
