@@ -1,4 +1,4 @@
-# 推算残高API
+# 推算残高API・業務契約
 
 **指定日における支払方法別推算残高の外部契約の正本。**
 
@@ -47,7 +47,7 @@ UUID・JSON・クエリの共通形式は[共通入力・検証](../common/valid
 | `status` | 文字列 | `calculated` / `no_data` / `overflow` |
 | `amount` | Int64金額文字列または`null` | `calculated` では第3節の金額文字列（`"0"` も可）、`no_data`・`overflow` では `null` |
 
-配列の順序は保証しない。ページングなし。行単位のno_data・overflowは他行の返却を妨げない。表示名・表示順はクライアントがマスタで解決する。
+配列の順序は保証しない。ページングなし。行単位のno_data・overflowは他行の返却を妨げない。表示名・表示順はClientがマスタで解決する。
 
 ## 6. 失敗応答
 
@@ -63,7 +63,7 @@ UUID・JSON・クエリの共通形式は[共通入力・検証](../common/valid
 | --- | --- | --- | --- |
 | 400 | `invalid_input` | 本文不要の操作に非空本文を送信（[共通入力・検証](../common/validation.md#jsonクエリ)） | `null` |
 | 400 | `invalid_input` | date欠落・型／書式・実在日不正 | `date` |
-| 400 | `invalid_input` | 未知・重複クエリ | 該当クエリ |
+| 400 | `invalid_input` | 未知・重複クエリ | 該当クエリ名 |
 | 404 | `not_found` | 家計簿不存在・非参加 | `null` |
 | 503 | `store_unavailable` | 保存先障害等 | （キーなし） |
 

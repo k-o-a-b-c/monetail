@@ -225,7 +225,7 @@ GETは共有参照枠、書込は共有書込枠を使用する。
 
 内部例外・DBの詳細を応答に公開しない。
 
-`master_changed` の成立条件は[共通エラー契約](../common/errors.md#master_changedの成立条件)に従う。対象の `field` は `paymentMethodId`（支払方法または所有人物の期間不整合）、`groups[i].categoryId`（科目の期間不整合）、`groups[i].details[j].expenseType`（科目との費用区分の不整合）、`groups[i].details[j].taxRate`（税率の不整合）、`groups[i].details[j].personIds[k]`（対象人物の期間不整合）とする。クライアントの再取得対象は[マスタ不整合による保存拒否](../../../ledger-receipt-ui.md#マスタ不整合による保存拒否)に従う（DEC-376）。
+`master_changed` の成立条件は[共通エラー契約](../common/errors.md#master_changedの成立条件)に従う。対象の `field` は `paymentMethodId`（支払方法または所有人物の期間不整合）、`groups[i].categoryId`（科目の期間不整合）、`groups[i].details[j].expenseType`（科目との費用区分の不整合）、`groups[i].details[j].taxRate`（税率の不整合）、`groups[i].details[j].personIds[k]`（対象人物の期間不整合）とする。Clientの再取得対象は[マスタ不整合による保存拒否](../../../ledger-receipt-ui.md#マスタ不整合による保存拒否)に従う（DEC-376）。
 
 未知・重複JSONキーの検証段階と `field` の指定は[JSON・クエリ](../common/validation.md#jsonクエリ)に従う。
 
