@@ -30,7 +30,7 @@ UUID・JSON・クエリの共通形式は[共通入力・検証](../common/valid
 
 `GET /ledgers/{ledgerId}/balances/estimates?date=YYYY-MM-DD`
 
-パスの `ledgerId` のUUID形式・照合・全桁ゼロの扱いは[共通入力・検証](../common/validation.md#uuid)に従う。必須クエリ `date` は[残高API第3節](balances.md#3-残高の値業務制約)と同じ実在する暦日 `YYYY-MM-DD`（0001〜9999年）。時刻・オフセットなし。本文不要。
+パスの `ledgerId` のUUID形式・照合・全桁ゼロの扱いは[共通入力・検証](../common/validation.md#uuid)に従う。必須クエリ `date` は[残高API第3節](balances.md#3-残高の値業務制約)と同じ暦日（[共通の日付・日時形式](../common/validation.md#日付日時)）。本文不要。
 
 ## 5. 成功応答・並び順
 

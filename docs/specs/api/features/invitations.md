@@ -93,7 +93,7 @@ GET・発行POST・DELETEの成功応答は共通の招待一覧JSONオブジェ
 | `status` | 文字列 | `joined` |
 | `ledger` | オブジェクト | 参加先の[家計簿オブジェクト](ledgers.md#家計簿オブジェクト)。新規参加時の `role` はViewer、`myPersonId` は `null` |
 
-UUIDの応答形式は[共通形式](../common/validation.md#uuid)に従う。日時はISO 8601のUTC表記とする。
+UUIDの応答形式は[共通形式](../common/validation.md#uuid)に従う。日時はUTC日時（[共通の日付・日時形式](../common/validation.md#日付日時)）とする。
 
 ## 6. 競合・失敗応答
 
