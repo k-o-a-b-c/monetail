@@ -156,7 +156,7 @@ GETは共有参照枠、PATCHは共有書込枠を使用する。
 
 内部例外・DBの詳細を応答に公開しない。登録・更新時の支払方法・所有人物の有効期間不整合は400 `invalid_input`（`field=balances[i].paymentMethodId`）、評価額の登録不可は400 `invalid_input`（`field=balances[i].valuationAmount`）とする。
 
-トップレベルの未知・重複JSONキーは共通の検証原則の段階2、`balances[]` の各オブジェクトの未知・重複キーは段階4で検証する。いずれも `field=null` とする。定義済み項目の型不正・必須キー欠落は具体的な項目パスを返す。
+未知・重複JSONキーの検証段階と `field` の指定は[JSON・クエリ](../common/validation.md#jsonクエリ)に従う。
 
 ### 検証の優先順位
 
