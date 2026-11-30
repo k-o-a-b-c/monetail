@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0-resolute AS build
 WORKDIR /source
 COPY src/Monetail.Api/Monetail.Api.csproj src/Monetail.Api/
 COPY src/Monetail.Calculations/Monetail.Calculations.csproj src/Monetail.Calculations/
@@ -8,7 +8,7 @@ COPY src/Monetail.Calculations/ src/Monetail.Calculations/
 RUN dotnet publish src/Monetail.Api/Monetail.Api.csproj \
     --configuration Release --no-restore --output /app/publish /p:UseAppHost=false
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute AS final
 WORKDIR /app
 COPY --from=build --chown=app:app /app/publish .
 ENV ASPNETCORE_HTTP_PORTS=8080

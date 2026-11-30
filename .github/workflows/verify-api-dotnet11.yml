@@ -1,0 +1,32 @@
+name: API .NET 11 container verification
+
+on:
+  push:
+    branches: [verify/api-dotnet-11-containers]
+
+permissions:
+  contents: read
+
+jobs:
+  containers:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: amd64
+            runner: ubuntu-latest
+          - architecture: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run the API image
+        env:
+          EXPECTED_ARCHITECTURE: ${{ matrix.architecture }}
+        run: |
+          set -euo pipefail
+          docker build --tag monetail-api:verify .
+          test "$(docker image inspect --format '{{.Architecture}}' monetail-api:verify)" = "$EXPECTED_ARCHITECTURE"
+          bash tests/Monetail.Api.Tests/docker-smoke.sh monetail-api:verify
+          bash tests/Monetail.Api.Tests/server-smoke.sh monetail-api:verify
+          bash tests/Monetail.Api.Tests/release-smoke.sh monetail-api:verify
