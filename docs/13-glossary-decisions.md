@@ -573,6 +573,13 @@
 | DEC-406 | **利用者確認済み（2026-11-30）** | ClientのHTTP境界エラー処理 | 圧縮データ不正400・406・415は通信形式エラー、413は送信データ量超過を通知。業務JSON本文不要、自動再送・非圧縮への自動切替なし、認証状態・入力を維持し過去の結果不明要求と区別する。正本は[共通再送](specs/api/common/retries.md#clientの再送通信失敗)。 |
 | DEC-407 | **利用者確認済み（2026-11-30）** | 406時の業務DB非変更 | HTTPメソッドを問わず業務DBを変更せず、家計簿一覧GETの管理行の必要時初期化も行わない。正常応答時の初期化を維持。正本は[応答形式](specs/api/common/http.md#応答形式が受理されない場合)。 |
 | DEC-408 | **利用者確認済み（2026-11-30）** | 業務JSON本文の文字エンコーディング | BOMなしUTF-8のみ。要求不正は段階2の400 invalid_input、応答不正はClientの応答異常。圧縮時は展開後に適用し、不正文字を置換しない。正本は[JSON・クエリ](specs/api/common/validation.md#jsonクエリ)。 |
+| DEC-409 | **利用者確認済み（2026-11-30）** | HTTP 400の識別 | 圧縮データ不正は本文なし400。Clientは正常な業務エラーJSONならcode・fieldに従い、本文なし・非業務形式なら通信形式エラーとする。独自ヘッダー・新規コードなし。[共通再送](specs/api/common/retries.md#clientの再送通信失敗)。 |
+| DEC-410 | **利用者確認済み（2026-11-30）** | 406とHTTP境界拒否の優先順位 | HTTP境界の拒否を優先し、必要なら本文を省略する。境界通過後の本文ありの成功・業務エラーの応答形式不一致は406。[HTTP圧縮](specs/api/common/http.md#応答形式が受理されない場合)。 |
+| DEC-411 | **利用者確認済み（2026-11-30）** | 応答圧縮の選択 | 許容形式・優先度を先に判定し、同順位で1 KiB未満なら非圧縮、それ以外はzstd。Clientは圧縮対象でAccept-Encoding: zstd, identityを送信。[HTTP圧縮](specs/api/common/http.md#形式と選択)。 |
+| DEC-412 | **利用者確認済み（2026-11-30）** | 想定外HTTPエラー・不正応答 | 参照は取得失敗、書込は結果不明。認証状態・入力・元の再送情報を保持し自動再試行しない。[共通再送](specs/api/common/retries.md#clientの再送通信失敗)。 |
+| DEC-413 | **利用者確認済み（2026-11-30）** | 本文不要GETの非空本文拒否 | 非空と判明した時点で400。本文全体は読み込まず、GET専用上限は追加しない。既存HTTP境界・圧縮要求415を優先。[JSON・クエリ](specs/api/common/validation.md#jsonクエリ)。 |
+| DEC-414 | **利用者確認済み（2026-11-30）** | JSON応答のContent-Type | 成功・業務エラーともapplication/json、charsetは省略またはutf-8。本文なしは指定不要、圧縮で変更しない。[JSON・クエリ](specs/api/common/validation.md#jsonクエリ)。 |
+| DEC-415 | **利用者確認済み（2026-11-30）** | JSON内の不正Unicode文字 | 単独サロゲート等は段階2の400 invalid_input、応答では応答異常。置換・補正なし、標準JSON処理を優先。[JSON・クエリ](specs/api/common/validation.md#jsonクエリ)。 |
 
 ## 4. 仕様変更の原則（提案）
 
