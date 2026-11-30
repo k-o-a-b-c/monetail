@@ -309,12 +309,12 @@ GET・POST・PATCH・DELETE・所有者別順PUTのHTTP・JSON・再送・競合
 | `ledger_people` | `ledger_id`, `person_id`, `name`, `valid_from`, `valid_to`, `display_order`, `revision` | 人物IDはAPI側で生成するUUID。家計簿ID＋人物IDが主キー。家計簿へFK。同一家計簿内の人物名は共通契約による正規化後の完全一致で重複を禁止。日付はYYYY-MM-DDのTEXT/NULLに確定。更新版は名前・有効期間を対象とするUUID。アカウントIDは持たない |
 | `operation_requests` | [共通再送管理表](ledger-operation-retries.md#共通の再送管理表apidb実装済み)の6列 | 要求IDを主キーとする共通の処理履歴。家計簿・人物・招待の作成で共有し、結果IDに削除制限FKを設けない |
 | `ledger_invitations` | [招待テーブル](#ledger-invitations-storage)の9列 | 招待IDが主キー、トークンを一意とし、家計簿・発行者・使用者へRESTRICTのFK |
-| `ledger_navigation` | `auth_user_id`, `last_opened_ledger_id` | アカウントIDが主キー。アカウントと家計簿へRESTRICTのFK。参加行へのFKは設けず、参照・開く時に現在の参加を検証 |
+| `ledger_navigation` | `auth_user_id`, `order_revision`, `last_opened_ledger_id` | アカウント別の家計簿管理情報。詳細は[家計簿一覧順序・最終選択の保存構成](#ledger-navigation-storage) |
 
 - 実装済みの家計簿IDはサーバー生成のランダムなUUIDをTEXTで保持し、作成・参加・要求記録の日時はUTC。家計簿名の制約は[家計簿API](specs/api/features/ledgers.md#3-家計簿の値業務制約)に従う。未実装の業務データの採番は上記の設計方針で別途検討する。
 - 表の列は原則NOT NULL。参加者の人物IDと人物の有効期間の空欄はNULLを認める。人物未対応の参加者は`person_id`がNULLの参加者行、アカウントに対応しない人物はどの参加者からも参照されない人物行として扱う。
 - FKは原則RESTRICTとし、人物や参加者への操作から業務データ・認証アカウントを連鎖削除しない。参加者の退会履歴・過去入力者の表示は後続設計。人物削除では参加者との対応を含む参照を自動解除せず、参照が残っている間は削除を拒否する。詳細は[人物の管理](ledger-persons.md#人物の管理dec-055未実装)を参照する。
-- 家計簿一覧のアカウント別順序・順序版と削除時の関連データの扱いは[家計簿API](specs/api/features/ledgers.md)に従う。物理構成の追加設計・実装状況は[API実装台帳](specs/api/README.md)を参照する。
+- 家計簿一覧のアカウント別順序・順序版と削除時の関連データの扱いは[家計簿API](specs/api/features/ledgers.md)に従う。物理構成は下記、実装状況は[API実装台帳](specs/api/README.md)を参照する。
 - `ledger_members(auth_user_id, ledger_id)`に一覧用索引を設ける。家計簿内の役割変更等は`revision`を照合し、更新成功時に新しい値を保存する。
 - 再送の記録は共通の`operation_requests`へ移す方針。家計簿専用だった`ledger_creation_requests`を共通表へ置き換え、要求内容の照合値を使い、同じ要求IDで異なる内容を送っても別の家計簿・人物を作らない。
 - 業務マスタ・取引の新スキーマは別途設計する。支払方法等は所属を複合FKで検証できるようにし、親レシートと明細・対象者等にも他家計簿を参照させない。現行Windows用テーブルへ今回の列を直接追加する案ではない。
@@ -328,6 +328,23 @@ erDiagram
 ```
 
 図の任意の1対1は利用者確認済み。FKは家計簿をまたぐ対応を拒否できるが、「管理者1人以上」は単純なFKで表せないため書込時に確認する。
+
+<a id="ledger-navigation-storage"></a>
+
+### 家計簿一覧順序・最終選択の保存構成
+
+`ledger_navigation` を家計簿側のアカウント別管理テーブルとする。
+
+| 列 | SQLite型 | NULL | 制約・内容 |
+| --- | --- | --- | --- |
+| `auth_user_id` | TEXT | 不可 | 主キー。認証アカウントへのRESTRICTのFK |
+| `order_revision` | TEXT | 不可 | API発行UUID v4、小文字N形式。本人の家計簿一覧の構成・順序の版 |
+| `last_opened_ledger_id` | TEXT | 可 | 最後に開いた家計簿ID。家計簿へのRESTRICTのFK。参加行へのFKは設けない |
+
+- `ledger_members.display_order` に本人の各参加家計簿の順位値を非負のInt32（INTEGER NOT NULL、範囲CHECK）として保持する。並び順の採番・欠番・同順位の扱いは[表示順管理](#master-order-storage)に従う。別の並び順テーブルは設けない。
+- 管理行は認証アカウント作成時には生成しない。家計簿側で、一覧順序版または最終選択の保存に管理行が必要となった最初の処理で、初期UUID v4と最終選択NULLを設定して生成する。初回の一覧GETも必要時の初期化を含む。初期化済みの行を上書きせず、同時初期化でも主キーとトランザクションにより一つの管理行・一つの初期版に収束させる。初期化と一覧取得または業務変更を整合させ、応答には確定した版を使用する。
+- 参加家計簿の追加・除外・並び替えによる版更新は参加行の変更と原子的に確定する。参加0件になっても管理行・順序版は保持する。家計簿自体の削除では対象家計簿を指す `last_opened_ledger_id` をNULLにし、管理行は削除しない。参加構成が変わるアカウントだけ順序版を更新する。通常の参加解除では最終選択を維持する。最終選択の取得・更新条件はAPI正本に従う。
+- 認証側のテーブル・アカウント作成処理に家計簿用の列や初期化処理を追加しない。認証基盤は家計簿側を参照せず、家計簿側が認証済みアカウントIDを使用する。認証アカウントへの既存の参照整合性は維持する。
 
 <a id="ledger-invitations-storage"></a>
 
