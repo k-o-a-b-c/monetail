@@ -11,13 +11,13 @@
 
 ## 2. エンドポイントと権限
 
-| メソッド・パス（家計簿相対） | 動作 | 権限 | HTTP成功コード |
+| メソッド・パス | 動作 | 権限 | HTTP成功コード |
 | --- | --- | --- | --- |
-| `GET /payment-methods` | 支払方法一覧を取得 | 現在の家計簿参加者（Admin・Editor・Viewer） | 200 |
-| `POST /payment-methods` | 支払方法1件を作成 | Adminは任意の同一家計簿人物、Editorは本人対応人物を所有者とする場合のみ | 初回201、同一の成功要求の再送200 |
-| `PATCH /payment-methods/{paymentMethodId}` | 名前・有効期間・評価額の登録可否を更新 | Adminは全所有者分、Editorは本人所有分のみ | 200 |
-| `DELETE /payment-methods/{paymentMethodId}` | 支払方法を削除 | Adminは全所有者分、Editorは本人所有分のみ | 200 |
-| `PUT /payment-methods/order` | 1人物の全支払方法の共通順を一括保存 | Adminは任意の同一家計簿人物、Editorは本人対応人物の所有分のみ | 200 |
+| `GET /ledgers/{ledgerId}/payment-methods` | 支払方法一覧を取得 | 現在の家計簿参加者（Admin・Editor・Viewer） | 200 |
+| `POST /ledgers/{ledgerId}/payment-methods` | 支払方法1件を作成 | Adminは任意の同一家計簿人物、Editorは本人対応人物を所有者とする場合のみ | 初回201、同一の成功要求の再送200 |
+| `PATCH /ledgers/{ledgerId}/payment-methods/{paymentMethodId}` | 名前・有効期間・評価額の登録可否を更新 | Adminは全所有者分、Editorは本人所有分のみ | 200 |
+| `DELETE /ledgers/{ledgerId}/payment-methods/{paymentMethodId}` | 支払方法を削除 | Adminは全所有者分、Editorは本人所有分のみ | 200 |
+| `PUT /ledgers/{ledgerId}/payment-methods/order` | 1人物の全支払方法の共通順を一括保存 | Adminは任意の同一家計簿人物、Editorは本人対応人物の所有分のみ | 200 |
 
 - APIは各要求で認証・対象家計簿への現在の参加と操作権限を検証する。全体管理者の権限は家計簿Adminの権限を代替しない。家計簿に参加しない全体管理者にもアクセスを認めない。書込時の整合性は第7節に従う。
 - 本人判定はログインアカウントがその家計簿で対応付けられた人物IDで行う。人物未対応のEditorには書込権限を認めない。Viewerは人物対応の有無にかかわらず書込不可とする。Admin自身の人物対応は不要。
@@ -69,7 +69,7 @@ GETには要求本文を必要としない。書込4操作（DELETEを含む）�
 | `name` | 文字列 | 必須 | 任意 | — | — |
 | `validFrom` | 日付文字列または`null` | 任意 | 任意 | — | — |
 | `validTo` | 日付文字列または`null` | 任意 | 任意 | — | — |
-| `hasValuation` | boolean | 任意 | 任意 | — | — |
+| `hasValuation` | 真偽値 | 任意 | 任意 | — | — |
 | `revision` | UUID文字列 | — | 必須 | 必須 | 必須 |
 | `paymentMethodIds` | UUID文字列の配列 | — | — | — | 必須 |
 
@@ -94,7 +94,7 @@ GETには要求本文を必要としない。書込4操作（DELETEを含む）�
 | `name` | 文字列 | 保存済みの支払方法名 |
 | `validFrom` | 日付文字列または`null` | 有効開始日 |
 | `validTo` | 日付文字列または`null` | 有効終了日 |
-| `hasValuation` | boolean | 評価額の登録可否 |
+| `hasValuation` | 真偽値 | 評価額の登録可否 |
 | `revision` | UUID文字列 | 支払方法単位の更新版 |
 
 | `ownerOrderRevisions[]` の項目 | 型 | 内容 |
@@ -125,7 +125,7 @@ UUIDの応答形式は[共通形式](../common/validation.md#uuid)に従う。�
 | HTTP | `code` | 条件 | `field` |
 | --- | --- | --- | --- |
 | 400 | `invalid_input` | Content-Typeの欠落・JSON非対応、JSON形式・オブジェクト形式の不備、未知・重複キー | `null` |
-| 400 | `invalid_input` | 未知クエリ | 該当クエリ名 |
+| 400 | `invalid_input` | 未知・重複クエリ | 該当クエリ名 |
 | 400 | `invalid_input` | 個別項目の型・値・必須キーの欠落、空UUID、存在しない日付などの不備 | 該当項目名 |
 | 400 | `invalid_input` | POSTの新規要求で同一家計簿の所有者が存在しない | `ownerPersonId` |
 | 400 | `invalid_input` | 開始日が終了日より後 | `validTo` |
@@ -152,11 +152,11 @@ UUIDの応答形式は[共通形式](../common/validation.md#uuid)に従う。�
 
 | 操作 | 検証・処理の流れ |
 | --- | --- |
-| GET | 家計簿参加 → 未知クエリの検証 → 支払方法一覧・所有者別順序版の取得 → 応答 |
-| POST | 家計簿参加・書込ロール → `ownerPersonId` の型／UUID・所有者に対する操作権限 → 未知クエリの検証・必須項目・型・UUID・日付形式の検証・名前／期間／評価額属性の入力検証・正規化 → 再送照合（第7節） → 同一成功要求なら作成結果の存在、新規要求なら所有者の実在・同名・表示順上限を検証して作成 → 原子的な確定・応答 |
-| PATCH | 家計簿参加・書込ロール → 未知クエリの検証・必須項目・型・UUID・日付形式の検証 → 対象支払方法の存在・所有者に対する権限 → 更新版の一致 → 名前・期間・評価額属性・同名・評価額属性の変更制限・既存参照との期間衝突の検証 → 更新 → 原子的な確定・応答 |
-| DELETE | 家計簿参加・書込ロール → 未知クエリの検証・`revision` の型／形式 → 対象支払方法の存在・所有者に対する権限 → 更新版の一致 → 参照による削除制限 → 削除 → 原子的な確定・応答 |
-| 所有者別順PUT | 家計簿参加・書込ロール → 未知クエリの検証・`ownerPersonId`・`revision`・`paymentMethodIds` の型／形式・UUIDの検証（所有者権限の判定に必要な入力は先に確認可） → 所有者への権限・対象人物の存在 → 所有者別順序版の一致 → 当該所有者の全支払方法ID集合の検証 → 順序保存 → 原子的な確定・応答 |
+| GET | 家計簿参加 → 未知・重複クエリの検証 → 支払方法一覧・所有者別順序版の取得 → 応答 |
+| POST | 家計簿参加・書込ロール → `ownerPersonId` の型／UUID・所有者に対する操作権限 → 未知・重複クエリの検証・必須項目・型・UUID・日付形式の検証・名前／期間／評価額属性の入力検証・正規化 → 再送照合（第7節） → 同一成功要求なら作成結果の存在、新規要求なら所有者の実在・同名・表示順上限を検証して作成 → 原子的な確定・応答 |
+| PATCH | 家計簿参加・書込ロール → 未知・重複クエリの検証・必須項目・型・UUID・日付形式の検証 → 対象支払方法の存在・所有者に対する権限 → 更新版の一致 → 名前・期間・評価額属性・同名・評価額属性の変更制限・既存参照との期間衝突の検証 → 更新 → 原子的な確定・応答 |
+| DELETE | 家計簿参加・書込ロール → 未知・重複クエリの検証・`revision` の型／形式 → 対象支払方法の存在・所有者に対する権限 → 更新版の一致 → 参照による削除制限 → 削除 → 原子的な確定・応答 |
+| 所有者別順PUT | 家計簿参加・書込ロール → 未知・重複クエリの検証・`ownerPersonId`・`revision`・`paymentMethodIds` の型／形式・UUIDの検証（所有者権限の判定に必要な入力は先に確認可） → 所有者への権限・対象人物の存在 → 所有者別順序版の一致 → 当該所有者の全支払方法ID集合の検証 → 順序保存 → 原子的な確定・応答 |
 
 作成の同一成功要求では所有者の実在確認・同名判定・採番を繰り返さない。作成結果が削除済みなら、所有者が削除済みでも `created_result_deleted` とする。PATCHで評価額属性の変更制限と期間競合が同時に成立する場合は `payment_method_valuation_conflict` を優先する。
 
@@ -164,7 +164,7 @@ UUIDの応答形式は[共通形式](../common/validation.md#uuid)に従う。�
 
 - 更新版・順序版の照合・一覧構成変更は[マスタと家計簿一覧の変更・並び順](../common/concurrency.md#マスタと家計簿一覧の変更並び順)に従う。所有者別順PUTは対象所有者の支払方法の `orderRevision` を照合する。
 - 支払方法単位の `revision` は名前・期間・評価額の登録可否の実値変更時だけ更新する。[マスタと家計簿一覧の変更・並び順](../common/concurrency.md#マスタと家計簿一覧の変更並び順)に従う。
-- PATCHの無変更判定・版の維持は[マスタと家計簿一覧の変更・並び順](../common/concurrency.md#マスタと家計簿一覧の変更並び順)に従う。
+- PATCHの無変更判定・版の維持は[行属性のPATCHと無変更](../common/concurrency.md#行属性のpatchと無変更)に従う。
 - `orderRevision` は対象所有者の支払方法の追加・削除・共通順の変更時に更新する。並び替えは支払方法の行版や属性を変えない。
 - 所有者別順PUTの無変更判定・版の維持は[マスタと家計簿一覧の変更・並び順](../common/concurrency.md#マスタと家計簿一覧の変更並び順)に従う。
 - 409 `revision_conflict` の `latest` は行版競合なら最新の支払方法1件（第5節の `paymentMethods[]` と同じ項目）、所有者別順PUTの版競合なら以下の3項目を返す。

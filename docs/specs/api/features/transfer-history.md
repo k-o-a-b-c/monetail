@@ -11,10 +11,10 @@
 
 ## 2. エンドポイントと権限
 
-| メソッド・パス（家計簿相対） | 動作 | 権限 | HTTP成功コード |
+| メソッド・パス | 動作 | 権限 | HTTP成功コード |
 | --- | --- | --- | --- |
-| `GET /transfers/suggestions` | 振替名候補検索 | Admin・Editor・Viewer | 200 |
-| `GET /transfers/autofill` | 支払方法自動補完 | Admin・Editor | 200 |
+| `GET /ledgers/{ledgerId}/transfers/suggestions` | 振替名候補検索 | Admin・Editor・Viewer | 200 |
+| `GET /ledgers/{ledgerId}/transfers/autofill` | 支払方法自動補完 | Admin・Editor | 200 |
 
 各要求で現在の認証・対象家計簿への参加を検証する。全体管理者でも未参加の家計簿へアクセスできない。自動補完では第5節の本人所有・書込権限を適用する。Viewerは403。
 
@@ -85,7 +85,7 @@ HTTP 200は下表の項目のみで構成するJSONオブジェクト。全項�
 | HTTP | `code` | 条件 | `field` |
 | --- | --- | --- | --- |
 | 400 | `invalid_input` | 必須項目欠落、空の振替名、不正UUID、未知・重複クエリ | 該当クエリ名 |
-| 400 | `invalid_input` | 本人対応人物があり、同一家計簿に存在しない指定元ID（他家計簿を含む） | fromPaymentMethodId |
+| 400 | `invalid_input` | 本人対応人物があり、同一家計簿に存在しない指定元ID（他家計簿を含む） | `fromPaymentMethodId` |
 | 403 | `forbidden` | Viewerによる自動補完、または本人対応人物があるEditorの指定元の所有者権限不足 | `null` |
 | 404 | `not_found` | 家計簿不存在・未参加 | `null` |
 | 503 | `store_unavailable` | 保存先障害等 | （キーなし） |
@@ -94,7 +94,7 @@ HTTP 200は下表の項目のみで構成するJSONオブジェクト。全項�
 
 ### 検証の優先順位
 
-[共通の検証原則](../common/validation.md#共通の検証原則)に従う。両操作で受付時の認証を含む共通HTTP境界を適用してから、下表の業務処理に進む。
+[共通の検証原則](../common/validation.md#共通の検証原則)に従う。全操作で受付時の認証を含む共通HTTP境界を適用してから、下表の業務処理に進む。
 
 矢印はエラーの優先順位を示す。同一段階の項目は列挙順を要求しない。業務処理は受付時に認証済みのアカウントを使用する。内部処理やクラス構成は指定しない。
 

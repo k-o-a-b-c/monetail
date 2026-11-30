@@ -11,13 +11,13 @@
 
 ## 2. エンドポイントと権限
 
-| メソッド・パス（家計簿相対） | 動作 | 権限 | HTTP成功コード |
+| メソッド・パス | 動作 | 権限 | HTTP成功コード |
 | --- | --- | --- | --- |
-| `GET /categories` | 科目一覧を取得 | 現在の家計簿参加者（Admin・Editor・Viewer） | 200 |
-| `POST /categories` | 科目1件を作成 | Admin | 初回201、同一の成功要求の再送200 |
-| `PATCH /categories/{categoryId}` | 名前・有効期間・収支区分・初期税区分を更新 | Admin | 200 |
-| `DELETE /categories/{categoryId}` | 科目を削除 | Admin | 200 |
-| `PUT /categories/order` | 全科目の共通順を一括保存 | Admin | 200 |
+| `GET /ledgers/{ledgerId}/categories` | 科目一覧を取得 | 現在の家計簿参加者（Admin・Editor・Viewer） | 200 |
+| `POST /ledgers/{ledgerId}/categories` | 科目1件を作成 | Admin | 初回201、同一の成功要求の再送200 |
+| `PATCH /ledgers/{ledgerId}/categories/{categoryId}` | 名前・有効期間・収支区分・初期税区分を更新 | Admin | 200 |
+| `DELETE /ledgers/{ledgerId}/categories/{categoryId}` | 科目を削除 | Admin | 200 |
+| `PUT /ledgers/{ledgerId}/categories/order` | 全科目の共通順を一括保存 | Admin | 200 |
 
 - APIは各要求で認証・対象家計簿への現在の参加と操作権限を検証する。全体管理者の権限は家計簿Adminの権限を代替しない。家計簿に参加しない全体管理者にもアクセスを認めない。書込時の整合性は第7節に従う。
 
@@ -113,7 +113,7 @@ UUIDの応答形式は[共通形式](../common/validation.md#uuid)に従う。�
 | HTTP | `code` | 条件 | `field` |
 | --- | --- | --- | --- |
 | 400 | `invalid_input` | Content-Typeの欠落・JSON非対応、JSON形式・オブジェクト形式の不備、未知・重複キー | `null` |
-| 400 | `invalid_input` | 未知クエリ | 該当クエリ名 |
+| 400 | `invalid_input` | 未知・重複クエリ | 該当クエリ名 |
 | 400 | `invalid_input` | 個別項目の型・値・必須キーの欠落、空UUID、存在しない日付などの不備 | 該当項目名 |
 | 400 | `invalid_input` | 開始日が終了日より後 | `validTo` |
 | 400 | `invalid_input` | 共通順の配列・要素・全科目ID集合の不備 | `categoryIds` |
@@ -139,11 +139,11 @@ UUIDの応答形式は[共通形式](../common/validation.md#uuid)に従う。�
 
 | 操作 | 検証・処理の流れ |
 | --- | --- |
-| GET | 家計簿参加 → 未知クエリの検証 → 科目一覧・順序版の取得 → 応答 |
-| POST | 家計簿参加・Admin権限 → 未知クエリの検証・必須項目・型・UUID・日付形式の検証・名前／期間／収支区分／初期税区分の入力検証・正規化 → 再送照合（第7節） → 同一成功要求なら作成結果の存在、新規要求なら同名・表示順上限を検証して作成 → 原子的な確定・応答 |
-| PATCH | 家計簿参加・Admin権限 → 未知クエリの検証・必須項目・型・UUID・日付形式の検証 → 対象科目の存在 → 更新版の一致 → 名前・期間・収支区分・初期税区分・同名・使用済み科目の収支変更制限・既存参照との期間衝突の検証 → 更新 → 原子的な確定・応答 |
-| DELETE | 家計簿参加・Admin権限 → 未知クエリの検証・`revision` の型／形式 → 対象科目の存在 → 更新版の一致 → 参照による削除制限 → 削除 → 原子的な確定・応答 |
-| 共通順PUT | 家計簿参加・Admin権限 → 未知クエリの検証・`revision`・`categoryIds` の型／形式・UUIDの検証 → 順序版の一致 → 全科目ID集合の検証 → 順序保存 → 原子的な確定・応答 |
+| GET | 家計簿参加 → 未知・重複クエリの検証 → 科目一覧・順序版の取得 → 応答 |
+| POST | 家計簿参加・Admin権限 → 未知・重複クエリの検証・必須項目・型・UUID・日付形式の検証・名前／期間／収支区分／初期税区分の入力検証・正規化 → 再送照合（第7節） → 同一成功要求なら作成結果の存在、新規要求なら同名・表示順上限を検証して作成 → 原子的な確定・応答 |
+| PATCH | 家計簿参加・Admin権限 → 未知・重複クエリの検証・必須項目・型・UUID・日付形式の検証 → 対象科目の存在 → 更新版の一致 → 名前・期間・収支区分・初期税区分・同名・使用済み科目の収支変更制限・既存参照との期間衝突の検証 → 更新 → 原子的な確定・応答 |
+| DELETE | 家計簿参加・Admin権限 → 未知・重複クエリの検証・`revision` の型／形式 → 対象科目の存在 → 更新版の一致 → 参照による削除制限 → 削除 → 原子的な確定・応答 |
+| 共通順PUT | 家計簿参加・Admin権限 → 未知・重複クエリの検証・`revision`・`categoryIds` の型／形式・UUIDの検証 → 順序版の一致 → 全科目ID集合の検証 → 順序保存 → 原子的な確定・応答 |
 
 作成の同一成功要求では新規作成の同名判定・採番を行わず、作成結果が削除済みなら `created_result_deleted` とする。PATCHで使用済み科目の収支区分の変更制限と期間競合が同時に成立する場合は `category_income_expense_conflict` を優先する。
 
@@ -151,7 +151,7 @@ UUIDの応答形式は[共通形式](../common/validation.md#uuid)に従う。�
 
 - 更新版・順序版の照合・一覧構成変更は[マスタと家計簿一覧の変更・並び順](../common/concurrency.md#マスタと家計簿一覧の変更並び順)に従う。共通順PUTは共通順全体の `orderRevision` を照合する。
 - 科目単位の `revision` は名前・期間・収支区分・初期税区分の実値変更時だけ更新する。[マスタと家計簿一覧の変更・並び順](../common/concurrency.md#マスタと家計簿一覧の変更並び順)に従う。
-- PATCHの無変更判定・版の維持は[マスタと家計簿一覧の変更・並び順](../common/concurrency.md#マスタと家計簿一覧の変更並び順)に従う。
+- PATCHの無変更判定・版の維持は[行属性のPATCHと無変更](../common/concurrency.md#行属性のpatchと無変更)に従う。
 - `orderRevision` は科目の追加・削除・共通順の変更時に更新する。並び替えは科目の行版や属性を変えない。
 - 共通順PUTの無変更判定・版の維持は[マスタと家計簿一覧の変更・並び順](../common/concurrency.md#マスタと家計簿一覧の変更並び順)に従う。
 - 409 `revision_conflict` の `latest` は行版競合なら最新の科目1件（第5節の `categories[]` と同じ項目）、共通順PUTの版競合なら以下の2項目を返す。
