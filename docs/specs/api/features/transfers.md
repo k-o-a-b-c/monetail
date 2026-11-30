@@ -112,17 +112,17 @@ POSTは201 Created、本文なし。必須の `Location: /ledgers/{ledgerId}/tra
 
 ### エラー本文
 
-[共通エラー応答](../common/errors.md)に従う。本APIの項目の意味は次のとおり。
+本文形式・`field`・HTTP境界での拒否は[共通エラー応答](../common/errors.md#業務エラー本文)に従う。
 
-- `field`：対象のJSON項目名またはクエリ名。特定しない場合は`null`。
-- `latest`：更新版競合時の最新振替。それ以外は`null`。
+版競合時の `latest`：更新版競合時の最新振替。
 
-HTTP境界での拒否と業務エラー本文の適用範囲は[共通エラー応答](../common/errors.md#業務エラー本文)に従う。GETは共有参照枠、書込は共有書込枠を使用する。
+GETは共有参照枠、書込は共有書込枠を使用する。
 
 ### HTTP状態・エラーコード
 
 | HTTP | `code` | 条件 | `field` |
 | --- | --- | --- | --- |
+| 400 | `invalid_input` | 本文不要の操作に非空本文を送信（[共通入力・検証](../common/validation.md#jsonクエリ)） | `null` |
 | 400 | `invalid_input` | Content-Typeの欠落・JSON非対応、JSON構文・トップレベルのオブジェクト形式の不備、未知・重複JSONキー | `null` |
 | 400 | `invalid_input` | 個別項目の型・必須キー・値・入力制約の不備 | 該当項目名 |
 | 400 | `invalid_input` | POST・PUTの新規要求の本文で指定した支払方法IDが同一家計簿に存在しない（他家計簿を含む） | `fromPaymentMethodId` または `toPaymentMethodId` |
@@ -141,7 +141,7 @@ HTTP境界での拒否と業務エラー本文の適用範囲は[共通エラー
 
 ### 検証の優先順位
 
-[共通の検証原則](../common/validation.md#共通の検証原則)に従う。全操作で受付時の認証を含む共通HTTP境界を適用し、第4節でJSON本文を定義した操作ではJSONメディアタイプ・構文・トップレベルのオブジェクト／許可キーを検証してから、下表の業務処理に進む。
+[共通の検証原則](../common/validation.md#共通の検証原則)に従う。全操作で段階1（受付時の認証を含む共通HTTP境界）・段階2（JSON本文の共通検証または本文不要操作の空本文確認）を適用してから、下表の業務処理に進む。
 
 矢印は共通の検証原則における優先順位を示す。書込・競合時の認可と整合性は[書込の原子性](../common/concurrency.md#原子性認可)に従う。
 
