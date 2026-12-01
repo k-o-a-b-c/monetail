@@ -615,6 +615,7 @@
 | DEC-444 | **利用者確認済み（2026-12-02）** | 認証・業務APIのエラーをProblem Detailsへ統一 | RFC 9457のtype・title・status・detail、必要なfield、競合時latest（nullを含む）を用い、不要拡張は省略する。Clientは未知拡張を無視。HTTP状態・認可・検証順序・競合解消・再送・OAuth固有エラー・HTTP境界の本文なし拒否を維持する。正本は[業務エラー](specs/api/common/errors.md#業務エラー本文)・[認証共通](specs/api/auth/security.md#検証順序とエラー応答)。 |
 | DEC-445 | **利用者確認済み（2026-12-02）** | 要求IDの不一致再使用を422に分類 | 認証・業務APIで成功記録のある要求IDを異なる操作者・操作・対象・内容（個別契約に従う）で再使用した場合は422。業務のrequest_conflict識別子は維持。その他の409・同一成功再送・認可・保存・結果不明処理を維持する。正本は[共通再送](specs/api/common/retries.md#要求の識別再送)・[認証アカウント](specs/api/auth/accounts.md#作成再送と招待管理)。 |
 | DEC-446 | **利用者確認済み（2026-12-02）** | 要求IDをIdempotency-Keyヘッダーへ統一 | 再送対象の認証・業務APIで単一のStructured Field StringとしてUUIDを指定する。JSON本文・クエリから要求IDを除く。必須・UUID値・空UUID拒否・検証順・同一成功再送・422・認可・DB保存・保持期間は維持。正本は[Idempotency-Keyヘッダー](specs/api/common/retries.md#idempotency-keyヘッダー)。 |
+| DEC-447 | **利用者確認済み（2026-12-02）** | HTTP圧縮開始サイズを実装上の最適化に委ねる | 要求・応答の1 KiB固定閾値を外部契約から除く。DEC-394・411の閾値部分を置換し、zstd・Fastest・適用範囲・安全性・サイズ上限・優先度・406等は維持する。正本は[形式と選択](specs/api/common/http.md#形式と選択)。 |
 
 ## 4. 仕様変更の原則（提案）
 
