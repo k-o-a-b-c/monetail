@@ -20,6 +20,8 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Build and run the API image
         env:
           EXPECTED_ARCHITECTURE: ${{ matrix.architecture }}
@@ -30,3 +32,20 @@ jobs:
           bash tests/Monetail.Api.Tests/docker-smoke.sh monetail-api:verify
           bash tests/Monetail.Api.Tests/server-smoke.sh monetail-api:verify
           bash tests/Monetail.Api.Tests/release-smoke.sh monetail-api:verify
+      - name: Verify a shared test database with both versions
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/api-net10" 546629aa38d3e9da4e5bcb9d674db96760843db1
+          docker build --tag monetail-api:net10 "$RUNNER_TEMP/api-net10"
+          volume=$(docker volume create)
+          trap 'docker volume rm "$volume" >/dev/null' EXIT
+          docker run --rm --user 0 --entrypoint sh -v "$volume:/data" monetail-api:verify -c 'chown app:app /data'
+          run_cli() {
+            docker run --rm --network none -v "$volume:/data" \
+              -e 'ConnectionStrings__Monetail=Data Source=/data/compat.db' \
+              -e 'Passkeys__Origin=https://monetail.example.test' "$@"
+          }
+          run_cli monetail-api:net10 initialize-db
+          run_cli monetail-api:verify initialize-db
+          run_cli monetail-api:verify initialize-admin >/dev/null
+          run_cli monetail-api:net10 initialize-db
