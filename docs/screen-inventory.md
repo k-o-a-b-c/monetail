@@ -81,7 +81,7 @@
 | M09 | 支払方法の並び順変更（右側専用領域） | 支払方法一覧 → 一覧 | 画面あり | [支払方法](ledger-core-schema.md#windows版の支払方法管理画面dec-136winui実装済み) |
 | M10 | 参加者一覧（右側領域） | 管理者の「参加者管理」 | 画面あり | [参加者](ledger-participants.md) |
 | M11 | 参加者の編集・除外確認（ContentDialog） | 参加者一覧 → 一覧 | 画面あり | [参加者](ledger-participants.md) |
-| M12 | 家計簿招待管理（右側専用領域） | 参加者一覧の「招待」 → 参加者一覧 | 画面あり | [招待](ledger-invitations.md) |
+| M12 | 家計簿招待管理（右側専用領域） | 参加者一覧の「招待」 → 参加者一覧 | 画面あり・再発行／一回限り表示は未対応 | [招待](ledger-invitations.md) |
 | M13 | 招待取消確認（ContentDialog） | 招待管理 → 招待管理 | 画面あり | [招待](ledger-invitations.md) |
 | M14 | 接続先の設定（右側領域） | 「接続先の設定」 | 画面あり | [Windows接続](ledger-windows.md) |
 | M15 | ログイン情報（右側領域） | 「ログイン情報」 | 画面あり（機能・到達条件は別途確認） | [新規利用](ledger-onboarding.md)、[現行XAML](../src/Monetail.WinUI/MainWindow.xaml) |
