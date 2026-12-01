@@ -138,4 +138,4 @@ Web版の導入設計は新規利用を基本とする。既存DBからの移行
 
 ## Web版について
 
-優先順位は[07](07-roadmap.md)、認証は[43](43-passkey-authentication-design.md)、導入・家計簿・人物対応・未確定事項は[58](58-ledger-foundation-design.md)を参照する。この文書ではWindows版の要件だけを管理し、Web仕様・進捗を複製しない。
+優先順位は[07](07-roadmap.md)、認証は[43](specs/api/README.md#auth-api)、導入・家計簿・人物対応・未確定事項は[58](58-ledger-foundation-design.md)を参照する。この文書ではWindows版の要件だけを管理し、Web仕様・進捗を複製しない。

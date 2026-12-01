@@ -1,6 +1,6 @@
 # 42 APIの起動・設定・運用
 
-起動・配備設定・管理コマンドの正本。認証仕様は[43](43-passkey-authentication-design.md)、家計簿のAPIと後続設計は[58](58-ledger-foundation-design.md)、検証結果は[tests/README.md](../tests/README.md)を参照する。
+起動・配備設定・管理コマンドの正本。認証仕様は[認証API](specs/api/README.md#auth-api)、家計簿のAPIと後続設計は[58](58-ledger-foundation-design.md)、検証結果は[tests/README.md](../tests/README.md)を参照する。
 
 ## 実装した範囲
 
@@ -52,7 +52,7 @@ curl http://127.0.0.1:8080/health
 docker compose down
 ```
 
-既定の公開先は同じ端末からの確認または将来のリバースプロキシ向けであり、この設定では他端末からLAN経由で接続できない。登録時の固定HTTPS・既知プロキシ設定は[認証契約](43-passkey-authentication-design.md)を参照する。ログインは[認証契約](43-passkey-authentication-design.md)まで実装し、実環境のLAN公開・HTTPS終端は未実施。
+既定の公開先は同じ端末からの確認または将来のリバースプロキシ向けであり、この設定では他端末からLAN経由で接続できない。登録時の固定HTTPS・既知プロキシ設定は[認証契約](specs/api/README.md#auth-api)を参照する。現在のAPIとの差分は[認証の実装台帳](specs/api/README.md#auth-implementation)を参照する。実環境のLAN公開・HTTPS終端は未実施。
 
 CIでは変更対象に応じてAPIテスト・Compose設定・Dockerビルドと起動を選択する。APIテストだけの変更ではDockerをビルドせず、Markdownだけの変更ではこれらを省略する。選択規則は[自動テスト](../tests/README.md)を参照する。
 
@@ -77,7 +77,9 @@ bash tests/Monetail.Api.Tests/docker-smoke.sh monetail-api:ci
 | `ConnectionStrings:Monetail` | 永続SQLiteファイル。通常接続はReadWrite・FK有効、新規作成はinitialize-dbだけ |
 | `TZ` | Dockerの既定はEtc/UTC。Composeで変更し、.NETが解決した地域を起動ログで確認 |
 
-Docker Composeの`Registration__Mode: "InvitationOnly"`は維持する。`Public`へ変更してAPIコンテナを再作成すると、匿名自己登録APIが直ちに有効になる。停止時は`InvitationOnly`へ戻して再作成し、未完了チャレンジを破棄する。設定を変更できる権限は運営者に限定する。登録画面は実装済み。CAPTCHA・退会・全パスキー喪失時の自己復旧は未実装であり、不特定多数への本番一般公開を開始しない。設定と単一APIプロセスの運用条件は[認証・パスキー](auth-passkeys.md#登録モードの設定dec-111設定読込と検証は実装)を参照する。
+Docker Composeの`Registration__Mode: "InvitationOnly"`は維持する。`Public`へ変更してAPIコンテナを再作成すると、匿名自己登録APIが直ちに有効になる。停止時は`InvitationOnly`へ戻して再作成し、未完了チャレンジを破棄する。設定を変更できる権限は運営者に限定する。登録画面は実装済み。CAPTCHA・退会・全パスキー喪失時の自己復旧は未実装であり、不特定多数への本番一般公開を開始しない。登録モードの契約は[登録API](specs/api/auth/registration.md#登録モード)を参照する。
+
+チャレンジとIP単位の回数枠をプロセス内で管理する構成は単一APIプロセスを前提とする。複数プロセス・複数ホストでの共有制御は別途設計する。CLIは登録モードの検証を要求しない。
 
 固定HTTPS・証明書・HTTPS終端とサーバー上の実配置は運用で用意する。既定のComposeはループバック公開用で、認証設定・DBマウント・HTTPSを自動準備しない。DBの親フォルダとData Protectionキーを永続化する。
 
@@ -94,7 +96,7 @@ Docker Composeの`Registration__Mode: "InvitationOnly"`は維持する。`Public
 
 証明書はRSA 2048ビット以上、署名と暗号化で別々の鍵とする。HTTPS用証明書とは別に用意し、OpenIddict公式の[証明書生成例](https://documentation.openiddict.com/configuration/encryption-and-signing-credentials.html#registering-a-certificate-recommended-for-production)を参考にできる。自己署名でもよく、認証サーバー用の鍵として外部の永続化領域へ保存する。非rootアプリだけが読めるファイル権限にし、秘密鍵・パスワードをGitや通常ログへ残さない。証明書が不備なら起動時に拒否する。
 
-DB・Data Protectionキーと併せて、この2つのPFXもバックアップ・再起動後の復元対象とする。単一の署名／暗号化鍵を別の鍵へ置き換える場合、以前のWindows用トークンを検証できなくなるため再取得が必要。HTTPの期限・失効・コールバック等の契約は[43](auth-windows-oauth.md#windows版のoauth認証dec-051)を参照する。新版Windowsの接続・認証基盤は[04](architecture-winui.md#新版windows版の構成)の独立プロジェクトで扱い、既存Windows版のSQLite接続は維持する。
+DB・Data Protectionキーと併せて、この2つのPFXもバックアップ・再起動後の復元対象とする。単一の署名／暗号化鍵を別の鍵へ置き換える場合、以前のWindows用トークンを検証できなくなるため再取得が必要。HTTPの期限・失効・コールバック等の契約は[OAuth API](specs/api/auth/oauth.md)を参照する。新版Windowsの接続・認証基盤は[04](architecture-winui.md#新版windows版の構成)の独立プロジェクトで扱い、既存Windows版のSQLite接続は維持する。
 
 <a id="db移行登録復旧コマンド"></a>
 
@@ -130,6 +132,8 @@ dotnet run --project src/Monetail.Api -- sync-tax-rates --file /path/to/tax-hist
 - `issue-enrollment-invitation --account-id ID`は無効・鍵なし・未登録の対象だけ。一般は7日、未登録の初期管理者は30分。登録済み停止者へのWeb/API再発行は拒否する。
 - `issue-recovery-link --account-id ID`は、運営者が全失効または復元後リセット済みの登録済み・無効・鍵なしの対象に明示する緊急復旧。未登録者への発行は拒否し、`issue-enrollment-invitation`を使用する。**既存の10分間を暫定維持**し、認証ID・表示名・ロールを変えず、パスキー再登録と明示ログインを要求する。新アカウントを作成しない。本人向けの自己復旧・一般公開の本人確認条件は未実装。
 - URL発行コマンドは`Passkeys:Origin`だけを必須のWeb設定とし、正しい固定HTTPS Originがなければ状態を変更せず失敗する。RpId・Data Protection・OAuth証明書等の通常API設定はCLI発行には要求しない。DB初期化・全失効・復元リセットにはOriginを要求しない。
+- `revoke-account` は同じ認証IDを停止し、パスキー・全セッション・未使用登録リンクを一括で失効させる。認証ID・表示名・ロール、人物・家計簿・業務値は保持する。最後にログインできる全体管理者の通常停止は拒否し、必要な緊急復旧時だけ `--emergency-recovery` を明示する。成功によって復旧リンクを自動発行しない。
+- `reset-authentication` は復元後の全アカウントを対象に既存の認証情報を失効させる。DB構成や永続化の条件は[認証DB](auth-db.md)を参照する。
 - 発行成功時の標準出力は`https://固定ホスト/auth/enroll#token=...`の1行だけ。診断・監査は標準エラーへ出し、URL・生トークンをログへ含めない。URL出力は管理者だけの一時端末で扱い、共有ログ・teeへ流さない。旧`issue-enrollment-code`は受け付けない。
 - `sync-tax-rates`（D4-CLI実装済み）は既存DBだけを対象とする。JSON配置・API/Docker起動・初期化で自動投入しない。削除を含む適用には`--apply --allow-delete`が必要。引数は`--file`と操作フラグだけを受け付け、接続先は既存の設定ファイル/環境変数から取得する。Origin/OAuth証明書等のWeb設定を要求しない。契約と安全な書込順序は[共通税率履歴](ledger-core-schema.md#税率履歴の全履歴同期clid4-cli実装済み)、運用は[配備例](deployment-examples/docker-tailscale.md#税率履歴の手動同期d4-cli実装済み)を参照。
 - 管理コマンドはWeb待受けを行わず、成功0・失敗1。30秒でキャンセルを要求する。通常起動はDBを作成・変更せず、認証APIと管理操作では必要な現行構造・初期マスタを検証して未準備のDBを拒否する。更新・復元で`initialize-db`を追加移行として使わない。

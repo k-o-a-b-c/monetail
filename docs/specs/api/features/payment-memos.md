@@ -5,7 +5,7 @@
 ## 1. 対象・関連契約
 
 - 対象は支払方法ごとの最新の確認日・メモ。全パスは `/ledgers/{ledgerId}` の下。登録残高・評価額・推算は[残高API](balances.md)・[推算残高API](balance-estimates.md)に従う。
-- 共通契約：[認証API](../../../auth-api-contract.md)、[セッション保護](../../../auth-session-security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・認可・回数制限](../common/http.md)、[共通入力・検証](../common/validation.md)、[共通再送](../common/retries.md)。
+- 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・認可・回数制限](../common/http.md)、[共通入力・検証](../common/validation.md)、[共通再送](../common/retries.md)。
 - 関連：[支払メモDB](../../../ledger-payment-memo-db.md)、[支払メモ画面](../../../ledger-payment-memo-ui.md)、[支払方法API](payment-methods.md)、[人物API](persons.md)、[家計簿API](ledgers.md)。
 
 ## 2. エンドポイントと権限

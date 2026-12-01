@@ -7,7 +7,7 @@
 - 対象：保存済み振替からの振替名候補検索と支払方法自動補完の2操作。全パスは `/ledgers/{ledgerId}` の下。
 - 対象外：振替の保存・削除、マスタ管理、候補表示・補完値の画面適用。
 - 関連契約：[振替API](transfers.md)、[家計簿API](ledgers.md)、[人物API](persons.md)、[支払方法API](payment-methods.md)、[振替DB](../../../ledger-transfer-db.md)、[振替画面](../../../ledger-transfer-ui.md)。
-- 共通契約：[認証API](../../../auth-api-contract.md)、[セッション保護](../../../auth-session-security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[Clientの再送・通信失敗](../common/retries.md#clientの再送通信失敗)。
+- 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[Clientの再送・通信失敗](../common/retries.md#clientの再送通信失敗)。
 
 ## 2. エンドポイントと権限
 

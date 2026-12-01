@@ -4,7 +4,7 @@
 
 - 旧Windows版: VB.NET / WinForms / .NET Framework 4.8 / SQLite
 - 新Windows版: Windows 11 / C# / .NET 10 / WinUI 3。構成と実装範囲は[04](docs/04-architecture.md#新版windows版の構成)を参照
-- API: C# / ASP.NET Core / .NET 11。実装範囲は[認証契約](docs/43-passkey-authentication-design.md)と[家計簿設計](docs/58-ledger-foundation-design.md)を参照
+- API: C# / ASP.NET Core / .NET 11。実装範囲は[認証契約](docs/specs/api/README.md#auth-api)と[家計簿設計](docs/58-ledger-foundation-design.md)を参照
 
 ## まず読むもの
 
@@ -13,7 +13,7 @@
 | 用途 | 文書 |
 | --- | --- |
 | 次に進めること | [ロードマップ](docs/07-roadmap.md) |
-| APIの認証仕様 | [認証・アカウント管理](docs/43-passkey-authentication-design.md) |
+| APIの認証仕様 | [認証・アカウント管理](docs/specs/api/README.md#auth-api) |
 | 新規利用・家計簿の設計 | [家計簿設計](docs/58-ledger-foundation-design.md) |
 | APIを起動・運用する | [起動・設定・管理コマンド](docs/42-api-foundation.md)・[配備共通要件](docs/deployment.md) |
 | Docker対応サーバーでAPIを動かす（構成例） | [DockerとHTTPS転送のセットアップ例](docs/deployment-examples/docker-tailscale.md) |

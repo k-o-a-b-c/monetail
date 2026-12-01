@@ -7,7 +7,7 @@
 - 対象：家計簿の参加者一覧取得・役割と人物対応の更新・除外。全パスは `/ledgers/{ledgerId}` の下。
 - 対象外：認証アカウント自体、人物マスタの操作、招待による参加、家計簿自体の操作。
 - 関連契約：[家計簿API](ledgers.md)、[人物API](persons.md)、[参加者管理](../../../ledger-participants.md)、[人物・参加者DB](../../../ledger-person-db.md)、[招待API](invitations.md)。
-- 共通契約：[認証API](../../../auth-api-contract.md)、[セッション保護](../../../auth-session-security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
+- 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
 
 ## 2. エンドポイントと権限
 
@@ -25,7 +25,7 @@
 | 項目 | 契約 |
 | --- | --- |
 | `accountId` | 参加者の認証アカウントID |
-| `displayName` | 登録済みアカウントの表示名（[認証仕様](../../../auth-passkeys.md)に従う） |
+| `displayName` | 登録済みアカウントの表示名（[認証仕様](../README.md#auth-api)に従う） |
 | `role` | `Admin`・`Editor`・`Viewer` のいずれかと完全一致する |
 | `personId` | 同一家計簿の人物IDまたは`null`。人物対応は任意で、1アカウントにつき最大1人物、1人物につき最大1アカウント。他の参加者に対応済みの人物を奪わない。有効期間外の人物も対応候補とする |
 | 人物対応の変更 | 旧対応の解除と新対応の設定を原子的に行う。アカウント表示名と人物名は同期せず、人物の業務記録・支払方法の所有者を移さない。人物対応の変更は本人判定・本人所有分の操作権限に反映される |
@@ -70,7 +70,7 @@ DELETEの要求クエリは次のとおり。本文は[共通入力・検証](..
 | `members[]` の項目 | 型 | 内容 |
 | --- | --- | --- |
 | `accountId` | UUID文字列 | 参加者の認証アカウントID |
-| `displayName` | 文字列 | 登録済みアカウントの表示名（[認証仕様](../../../auth-passkeys.md)に従う） |
+| `displayName` | 文字列 | 登録済みアカウントの表示名（[認証仕様](../README.md#auth-api)に従う） |
 | `role` | 文字列 | 家計簿内の役割 |
 | `personId` | UUID文字列または`null` | 対応する人物ID。未対応なら`null` |
 | `revision` | UUID文字列 | 参加者単位の更新版 |

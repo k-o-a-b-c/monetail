@@ -16,7 +16,7 @@
 | --- | --- | --- | --- | --- |
 | UI・データアクセス | WinFormsの`DataAccess`がローカルSQLiteへ直接SQLを発行 | WinUI 3 → 型付きWindows Client → ASP.NET Core API → SQLite。Windowsから業務SQLを直接発行しない | 変更／基盤実装 | [旧構成](architecture-legacy.md)、[新構成](architecture-winui.md) |
 | 起動・DB準備 | 設定XMLで既存DBを選び、存在・構造を検査。不正時に停止し自動生成しない | サーバー運営者が`initialize-db`で**新規の空DB**を明示作成。通常起動で旧DBを変更しない | 変更／基盤実装 | [旧起動](architecture-legacy.md)、[新初期化](42-api-foundation.md) |
-| 認証と本人判定 | Windows利用者名`Environment.UserName`を一部の本人判定に使用。アプリ用ログイン・家計簿権限はない | パスキーによる認証アカウント＋家計簿参加と任意の人物対応で判定。人物名の一致は使用しない | 変更・追加／認証・人物対応実装 | [旧構成](architecture-legacy.md)、[認証](auth-passkeys.md)、[人物対応](ledger-participants.md) |
+| 認証と本人判定 | Windows利用者名`Environment.UserName`を一部の本人判定に使用。アプリ用ログイン・家計簿権限はない | パスキーによる認証アカウント＋家計簿参加と任意の人物対応で判定。人物名の一致は使用しない | 変更・追加／認証・人物対応実装 | [旧構成](architecture-legacy.md)、[認証](specs/api/README.md#auth-api)、[人物対応](ledger-participants.md) |
 | 家計簿・権限 | DBファイルと旧画面のデータを使用 | API上の家計簿作成／選択／切替、参加者ごとの管理者・編集者・閲覧者等の権限を導入 | 追加／API・基本画面実装 | [新規利用](ledger-onboarding.md)、[参加者](ledger-participants.md) |
 | ID・更新競合 | 業務レコードの`seq`等の整数識別子と旧版独自の更新版・競合確認 | 家計簿スコープを持つUUID、レシート単位のrevision、再送用requestId、サーバーでの権限・競合検証 | 変更／レシートAPI・Client実装 | [旧版](architecture-legacy.md)、[レシートDB](ledger-receipt-schema.md)、[レシートAPI](ledger-receipt-api.md) |
 | 旧DBの業務データ移行 | 旧スキーマ・実データが存在 | `initialize-db`では移行しない。別工程でコピー・照合・一度きりの移行SQLを検討。既存の保存額やNULLを推測で補正しない | 保留／実DB移行未実施 | [移行](ledger-core-transition.md) |

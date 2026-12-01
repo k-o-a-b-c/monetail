@@ -7,7 +7,7 @@
 - 対象：家計簿に属する支払方法の5操作。全パスは `/ledgers/{ledgerId}` の下。
 - 対象外：人物・参加者の管理、レシート・振替・残高・支払メモの固有操作。
 - 関連契約：[支払方法DB・評価額](../../../ledger-core-schema.md)、[人物API](persons.md)、[レシートAPI](receipts.md)、[振替API](../../../ledger-transfer-api.md)、[残高API](balances.md)、[支払メモAPI](payment-memos.md)。
-- 共通契約：[認証API](../../../auth-api-contract.md)、[セッション保護](../../../auth-session-security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
+- 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
 
 ## 2. エンドポイントと権限
 

@@ -2,7 +2,7 @@
 
 [← 04 全体構成の入口](04-architecture.md)
 
-同じリポジトリの`src/Monetail.Api/`にC#／ASP.NET Core／.NET 11 STSの独立プロジェクトを置く。Windows版のプロジェクト・モデルは参照しない。API専用SQLiteの初期化と初期管理者・登録コード発行を専用コマンドで行い、通常起動ではDBを自動作成・移行しない。既存Windows版DBの一度きりのSQL引継ぎと、Windows版を先にAPIへ接続する方針は[58](58-ledger-foundation-design.md)を参照する。リポジトリ直下にSDKを固定する`global.json`は置かず、API用CIでは.NET 11 SDK、Windows ClientとWinUIでは.NET 10 SDK、旧VB版の検証では.NET 8ランタイムを使う。認証の現行契約は[43](43-passkey-authentication-design.md)、起動・DB準備は[42](42-api-foundation.md)を正本とする。
+同じリポジトリの`src/Monetail.Api/`にC#／ASP.NET Core／.NET 11 STSの独立プロジェクトを置く。Windows版のプロジェクト・モデルは参照しない。API専用SQLiteの初期化と初期管理者・登録コード発行を専用コマンドで行い、通常起動ではDBを自動作成・移行しない。既存Windows版DBの一度きりのSQL引継ぎと、Windows版を先にAPIへ接続する方針は[58](58-ledger-foundation-design.md)を参照する。リポジトリ直下にSDKを固定する`global.json`は置かず、API用CIでは.NET 11 SDK、Windows ClientとWinUIでは.NET 10 SDK、旧VB版の検証では.NET 8ランタイムを使う。認証の現行契約は[43](specs/api/README.md#auth-api)、起動・DB準備は[42](42-api-foundation.md)を正本とする。
 
 
 ## 共通計算の参照関係（工程6-D4-B実装済み）
@@ -17,6 +17,10 @@ flowchart LR
 `Monetail.Calculations`は入力/解析/結果/例外モデル、入力単独の検証、レシート計算を保持する。BCL以外のパッケージやAPI/Client/DB/認証/HTTP/WinUIへの依存を持たない。APIとClientは同じプロジェクトを参照し、計算式を複製しない。計算契約は[レシートAPI](ledger-receipt-api.md#金額計算参考額dec-156157)を参照。
 
 APIの`ReceiptCalculator`/`ReceiptValidation`は薄いアダプターとして既存の呼出しを維持する。計算用の型は`Monetail.Calculations.Receipts`へ移動し、API内部では型エイリアスを使う（HTTP DTOではない）。`ReceiptMasterData`と`IncomeExpenseKind`に基づく科目/費用区分/取引日の税率照合はAPI側に残し、共通の`IReceiptValidationChecks`で基本検証の元の位置から呼ぶ。マスタ検証を最後へ移すことで最初のエラーが変わることを避ける。最新マスタの取得・有効期間/所属・認証/参加/権限・トランザクション・HTTPエラー変換は既存APIの責務のままとする。
+
+## パスキー表示名の保守
+
+Identityの登録検証後に、保存対象のattestationのCBORからAAGUIDを取得して名前を決める。ATフラグと最小長を確認し、ネットワーク順の16バイトをUUIDとして読む。表示用の[対応表](../src/Monetail.Api/Authentication/PasskeyNames.cs)と[同梱NOTICE・ライセンス](../src/Monetail.Api/Authentication/PasskeyNames.NOTICE)を同時に保守する。対応表はMITの `passwordless-id/webauthn` の固定コミットから抽出している。更新時は出典・ライセンス、既知・未知・バイト順のテストを確認する。実行時に外部照会は行わない。初期名の外部契約は[パスキーAPI](specs/api/auth/passkeys.md#初期名と改名)を参照する。
 
 ## HTTP圧縮の実現方針
 
@@ -35,7 +39,7 @@ APIの`ReceiptCalculator`/`ReceiptValidation`は薄いアダプターとして�
 
 別アプリは独立したアカウントを持ち、流用するのは認証コードとする。アカウント・鍵・セッション・権限の共有やSSOは採用しない。認証ライブラリの別プロジェクト化は必要時に検討する。
 
-現行API契約は[認証API](auth-api-contract.md)、起動・運用は[42](42-api-foundation.md)、家計簿のAPIと後続設計は[58](58-ledger-foundation-design.md)。優先順位は[07](07-roadmap.md)だけに記載する。
+現行API契約は[認証API](specs/api/README.md#auth-api)、起動・運用は[42](42-api-foundation.md)、家計簿のAPIと後続設計は[58](58-ledger-foundation-design.md)。優先順位は[07](07-roadmap.md)だけに記載する。
 
 ### 後続の責務分離案（未了承・未実装）
 

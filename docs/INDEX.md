@@ -6,12 +6,11 @@
 | --- | --- |
 | monetailの目的・主要概念・機能の全体像 | [製品概要](product-overview.md) |
 | 次の優先順位・残る作業 | [07 ロードマップ](07-roadmap.md) |
-| 認証設計の入口・旧見出し | [43 認証](43-passkey-authentication-design.md) |
-| アカウント・パスキー・登録・全失効と復旧 | [認証・パスキー](auth-passkeys.md) |
-| セッション期限・Cookie・CSRF | [セッション保護](auth-session-security.md) |
-| WindowsのOAuth・DPAPI・トークン保存 | [Windows認証](auth-windows-oauth.md) |
-| APIの機能別実装状況・未対応差分・契約参照先・正本移行状況 | [API実装・移行台帳](specs/api/README.md) |
-| 認証・管理APIの入出力と再送 | [認証API](auth-api-contract.md) |
+| 認証・全体アカウント管理APIの6正本 | [認証API](specs/api/README.md#auth-api) |
+| 認証の物理保存・アカウント作成の再送記録 | [認証DB](auth-db.md) |
+| Windows Clientの認証・DPAPI・保存・復元・排他 | [Windows認証](auth-windows-oauth.md) |
+| Webの登録・ログイン・パスキー・全体アカウント管理 | [登録と管理の画面](ledger-onboarding.md) |
+| APIの機能別実装状況・未対応差分・契約参照先 | [API実装・移行台帳](specs/api/README.md) |
 | 家計簿設計の入口・旧リンク | [58 家計簿設計](58-ledger-foundation-design.md) |
 | 家計簿共通設計の入口・旧見出し | [共通仕様](ledger-foundation-core.md) |
 | 家計簿の前提・確定済みの基本ルール | [共通前提](ledger-core-principles.md) |
