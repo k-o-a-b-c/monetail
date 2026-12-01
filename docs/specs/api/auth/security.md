@@ -44,7 +44,7 @@
 
 ## 本文と入力
 
-- Monetail独自のJSON要求は `application/json`、BOMなしUTF-8。charsetは省略またはUTF-8。キーの大小文字を区別し、未知キー、重複キー、不正な型、必須キーの欠落、不正なUnicode（単独サロゲートを含む）は400。項目ごとのnull・省略は個別仕様に従う。JSON本文を要求する操作ではContent-Typeの欠落は400、未対応のContent-Typeは415。
+- Monetail独自のJSON要求は `application/json`、BOMなしUTF-8。charsetは省略またはUTF-8。キーの大小文字を区別し、未知キー、重複キー、不正な型、必須キーの欠落、不正なUnicode（単独サロゲートを含む）は400。項目ごとのnull・省略は個別仕様に従う。JSON本文を要求する操作ではContent-Typeの欠落・未対応はいずれも415。
 - 本文不要の操作は本文なしまたは0バイトを受け付け、非空本文は400。POST・PATCH・DELETEの上限は64 KiBで、超過は413。OAuthのフォームは個別契約に従う。
 - 認証・全体アカウント管理・OAuth・Discovery・healthには圧縮応答と406の判定を適用しない。圧縮した要求は415。単独の `Content-Encoding: identity` と圧縮理由の415に付ける通知は[共通HTTPの圧縮境界](../common/http.md#本文上限と拒否)に従う。
 - `displayName`、パスキーの `name`、`adminNote` の保存用正規化は[DEC-383のフリーテキスト契約](../common/validation.md#正規化と文字数)に従う。トークン・識別子・地域ID・WebAuthn資格情報は対象外。
