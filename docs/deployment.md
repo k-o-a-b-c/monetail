@@ -1,6 +1,6 @@
 # APIの配備・運用（共通要件）
 
-monetail APIは特定のVPN、DNSサービス、サーバー製品、コンテナ構成に依存しない。接続手段は運用環境で選択する。APIの起動設定と管理コマンドの正本は[42 APIの起動・設定・運用](42-api-foundation.md)、認証仕様は[認証・パスキー](auth-passkeys.md)および[Windows OAuth](auth-windows-oauth.md)を参照する。
+monetail APIは特定のVPN、DNSサービス、サーバー製品、コンテナ構成に依存しない。接続手段は運用環境で選択する。APIの起動設定と管理コマンドの正本は[42 APIの起動・設定・運用](42-api-foundation.md)、認証仕様は[認証・パスキー](specs/api/README.md#auth-api)および[Windows OAuth](auth-windows-oauth.md)を参照する。
 
 ## 通信・認証
 

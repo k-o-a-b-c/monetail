@@ -1,0 +1,92 @@
+# 認証・全体アカウント管理APIの共通セキュリティ
+
+[API仕様の入口](../README.md) · [配備・運用](../../../42-api-foundation.md#認証の必須設定)
+
+## 認証方式と適用範囲
+
+認証・全体アカウント管理は家計簿の認可から独立する。アカウント登録、ログイン、復旧に人物や家計簿との対応を要求しない。認証ID、セッション、パスキーの所有関係から本人を確認する。表示名や人物名を本人確認、ロール判定、自動対応付けに使わない。家計簿の参加・ロール・人物対応は[業務APIのHTTP境界](../common/http.md#共通http境界認可)に従う。
+
+| 経路 | 利用できる認証 |
+| --- | --- |
+| 本人情報、ログアウト | CookieまたはBearer |
+| 本人再確認、パスキー管理、全体アカウント管理 | Cookieのみ |
+| CSRF取得、ログイン開始・完了、招待登録開始・完了、自己登録開始・完了 | ログイン前にブラウザーから利用可能 |
+| 家計簿の業務API | CookieまたはBearer。家計簿ごとの認可を別に確認 |
+| OAuth認可・交換・メタデータ | [OAuth固有の契約](oauth.md) |
+
+- 保護要求では有効なセッション・アカウントと現在の全体ロールを確認する。Cookie専用APIでは未認証、期限切れ、失効、権限・本人確認不足、Authorizationヘッダーありを403で拒否する。ログイン前に使う上記APIもAuthorizationヘッダーがあれば403とする。値が無効でもCookieへの切替は行わない。
+- Cookie・Bearer両対応の経路ではAuthorizationヘッダーがあればBearerの経路を選び、認証失敗からCookieに切り替えない。未認証・期限切れ・失効・利用停止は401、権限不足は403、認証DBの障害は503。APIの認証拒否をログインHTMLへのリダイレクトに変換しない。
+- Windows版からCookie専用の管理機能を使う場合は外部ブラウザーを使う。
+
+### 401応答の認証ヘッダー
+
+両方式に対応する保護APIの401では、[RFC 9110 §15.5.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.2)・[RFC 6750 §3](https://www.rfc-editor.org/rfc/rfc6750.html#section-3)に従い、本文を省略する場合も `WWW-Authenticate` を付ける。
+
+| 401の原因 | `WWW-Authenticate` |
+| --- | --- |
+| 認証情報なし、Cookieの期限切れ・失効・その他のCookie認証失敗 | `Bearer` |
+| 送信されたBearerトークンの無効・期限切れ・失効。対応セッションの失効や利用停止を含む | `Bearer error="invalid_token"` |
+
+403の権限不足、503の認証DB障害、Cookie専用API、OAuth固有のエラー応答にこのヘッダー契約を適用しない。
+
+## HTTPS・Origin・CSRF
+
+- 固定HTTPSオリジンとHostを検証し、信頼するプロキシの転送情報だけを使用する。認証・管理の応答は `Cache-Control: no-store`。資格情報付きの任意CORSは許可しない。
+- Cookieで実行するPOST・PATCH・DELETEと、ログイン前に使うブラウザー専用POSTは、同一OriginとCSRFを検証する。Origin不一致は403、CSRF不正は400。有効なBearerの両対応APIではCookie用のOrigin・CSRF検証を行わない。OAuthのトークン交換は[標準の検証](oauth.md#トークン交換)を使用する。
+- セッションCookieは `__Host-Monetail.Session`。Secure、HttpOnly、SameSite=Lax、Path=/、Domainなしとし、[固定期限](sessions.md#固定期限と失効)で失効する。一時チャレンジも用途ごとに独立した `__Host-`・Secure・HttpOnly・SameSite=Lax・Path=/・DomainなしのCookieで結び付ける。
+- 生トークン、Cookie、WebAuthn応答を通常ログ・監査ログ・エラーに出さない。利用者に秘密鍵・生体情報・端末のPINを送信させない。
+
+### CSRFトークン取得
+
+`GET /auth/csrf` は同一Originのブラウザー向け。操作用クエリと要求本文は不要。成功200ではCSRF Cookie `__Host-Monetail.Csrf` を必要に応じて設定し、必須・非nullの文字列 `token` をJSONで返す。ブラウザーは対応するCookieと `X-CSRF-TOKEN` ヘッダーを後続の要求に送る。Authorizationヘッダーがあれば403。
+
+## 本文と入力
+
+- Monetail独自のJSON要求は `application/json`、BOMなしUTF-8。charsetは省略またはUTF-8。キーの大小文字を区別し、未知キー、重複キー、不正な型、必須キーの欠落、不正なUnicode（単独サロゲートを含む）は400。項目ごとのnull・省略は個別仕様に従う。JSON操作で未対応のContent-Typeは415。
+- 本文不要の操作は本文なしまたは0バイトを受け付け、非空本文は400。POST・PATCH・DELETEの上限は64 KiBで、超過は413。OAuthのフォームは個別契約に従う。
+- 認証・全体アカウント管理・OAuth・Discovery・healthには圧縮応答と406の判定を適用しない。圧縮した要求は415。単独の `Content-Encoding: identity` と圧縮理由の415に付ける通知は[共通HTTPの圧縮境界](../common/http.md#本文上限と拒否)に従う。
+- `displayName`、パスキーの `name`、`adminNote` の保存用正規化は[DEC-383のフリーテキスト契約](../common/validation.md#正規化と文字数)に従う。トークン・識別子・地域ID・WebAuthn資格情報は対象外。
+
+## WebAuthnとチャレンジ
+
+[WebAuthn Level 3](https://www.w3.org/TR/webauthn-3/)とASP.NET Core Identity標準の検証を使う。登録はdiscoverable credential（ResidentKey=Required）、登録と認証はUserVerification=Required。署名、チャレンジ、固定OriginとRP ID、本人確認、資格情報の所有者を該当フローで検証する。パスワードへの代替や端末側の同期保証は設けない。登録オプションのattestation指定は `none`。Monetail独自のJSON境界は外側の項目に適用し、`credential` 内の標準フィールドは標準と採用ライブラリで検証する。開始応答はいずれも標準のWebAuthnオプションを直接返す。
+
+チャレンジは全用途で5分。Cookieは開始時に設定し、完了では同じ用途のCookieを使用する。
+
+| 用途 | Cookie名 | 同時保持容量 |
+| --- | --- | --- |
+| ログイン | `__Host-Monetail.Login` | 1,024件 |
+| 本人再確認 | `__Host-Monetail.Reauthentication` | 1,024件 |
+| パスキー追加 | `__Host-Monetail.PasskeyAddition` | 1,024件 |
+| 招待登録 | `__Host-Monetail.Enrollment` | 1,024件 |
+| 自己登録 | `__Host-Monetail.SelfRegistration` | 128件 |
+
+- 同じブラウザーと用途に固定する。同じブラウザー・用途の再開始では前のチャレンジを無効化し、再起動で未完了分を破棄する。本人再確認・パスキー追加はアカウントと開始セッションにも固定する。招待登録は対象アカウントと招待、自己登録は候補アカウントと表示名に結び付ける。
+- 検証に入ると原子的に単回消費する。成功、WebAuthn検証失敗、JSONや資格情報の形式不正、検証開始後の保存先障害でも再利用を認めない。Origin・CSRF・回数制限の事前拒否では消費しない。検証を再試行する場合は新しいチャレンジを取得する。
+- 期限切れ・再利用・不一致は400。保持容量超過はすべて429。チャレンジの消費と、招待トークンの登録成功時の消費は別に扱う。
+
+## 回数制限
+
+IP単位で固定1分20回の共通枠を使い、待ち行列なしで超過を429にする。
+
+| 対象 | 操作 |
+| --- | --- |
+| 共通枠を使う | ログイン、招待登録、自己登録、本人再確認、パスキー追加・改名・削除、全体アカウント管理の書込、OAuth認可・トークン交換 |
+| 共通枠を使わない | ログアウト、本人情報、一覧、CSRF取得、OAuthメタデータ |
+
+[自己登録の追加枠](registration.md#自己登録の追加制限dec-112)と[業務APIのアカウント単位枠](../common/http.md#アカウント単位の回数制限)は独立する。
+
+## 検証順序とエラー応答
+
+- HTTP・認証／認可・Origin／CSRF・回数の事前検証を通してから、各操作の入力と状態を検証する。チャレンジ検証処理では、消費を済ませてからJSON・資格情報を検証する。書込操作は必要な認証・認可・直近本人確認と対象の状態を確定前にも照合し、失敗時に書込を確定しない。
+- 認証系のJSONエラー本文は必須の文字列 `message` と、個別入力を指定する必要がある場合のみ文字列 `field`。列挙・検証内容の推測に使える詳細は返さない。HTTP境界の拒否は本文なしも許容する。呼出側はHTTPステータスを使用する。OAuthのエラーは[標準形式](oauth.md#失敗応答)に従う。
+
+| HTTP | 共通の区分 |
+| --- | --- |
+| 400 | 入力不正、CSRF不正、チャレンジ不成立、パスキー検証失敗 |
+| 401 | Cookie・Bearer両対応の保護APIで認証不成立 |
+| 403 | 許可されない認証方式、Cookie専用の認証不成立、権限・本人確認不足・処理中の条件喪失、Origin拒否 |
+| 404／409 | 対象・状態・再送等の区分は個別契約に従う |
+| 413／415 | 本文上限・未対応の本文形式 |
+| 429 | IP回数、チャレンジ保持容量、自己登録の個別枠の超過 |
+| 503 | 認証・保存先障害。HTTP要求によるDB作成・修復は行わない |

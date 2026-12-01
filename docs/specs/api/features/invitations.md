@@ -5,9 +5,9 @@
 ## 1. 対象・関連契約
 
 - 対象：家計簿招待の一覧・発行・再発行・取消、招待のプレビュー・参加受諾。
-- アカウント登録招待は[認証API](../../../auth-api-contract.md)の独立した契約に従う。
+- アカウント登録招待は[認証API](../README.md#auth-api)の独立した契約に従う。
 - 関連契約：[家計簿API](ledgers.md)、[参加者API](members.md)、[招待DB](../../../ledger-core-schema.md#ledger-invitations-storage)、[招待画面](../../../ledger-invitations.md)。
-- 共通契約：[セッション保護](../../../auth-session-security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
+- 共通契約：[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
 
 ## 2. エンドポイントと権限
 

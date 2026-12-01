@@ -32,6 +32,7 @@ docs/specs/api/
     pagination.md              # ページング・カーソル
     concurrency.md             # 更新版・排他・原子性
     retries.md                 # 共通再送契約
+  auth/                        # 認証・全体アカウント管理APIの正本（6ファイル）
   features/
     ledgers.md                 # 家計簿API（正本）
     persons.md                 # 人物API（正本）
@@ -50,7 +51,22 @@ docs/specs/api/
     ...                        # 機能の移行時だけ追加
 ```
 
-共通契約は[HTTP境界・認可](common/http.md)、[入力・検証](common/validation.md)、[エラー](common/errors.md)、[ページング](common/pagination.md)、[更新版・原子性](common/concurrency.md)、[再送](common/retries.md)を正本とする。物理保存は[共通再送DB](../../ledger-operation-retries.md)、認証固有契約は既存の認証仕様に従う。旧共通API文書は案内のみを残す。存在しないファイルへのリンクは作らない。機能の契約が短ければ1ファイルとし、メソッド単位・DTO単位・実装クラス単位で機械的に分割しない。
+共通契約は[HTTP境界・認可](common/http.md)、[入力・検証](common/validation.md)、[エラー](common/errors.md)、[ページング](common/pagination.md)、[更新版・原子性](common/concurrency.md)、[再送](common/retries.md)を正本とする。物理保存は[共通再送DB](../../ledger-operation-retries.md)、認証固有契約は下記の正本に従う。旧共通API文書は案内のみを残す。存在しないファイルへのリンクは作らない。機能の契約が短ければ1ファイルとし、メソッド単位・DTO単位・実装クラス単位で機械的に分割しない。
+
+<a id="auth-api"></a>
+
+### 認証・全体アカウント管理API
+
+| 正本 | 契約 |
+| --- | --- |
+| [セキュリティ](auth/security.md) | 認証方式、HTTP、入力、エラー、回数制限、WebAuthnチャレンジ |
+| [セッション](auth/sessions.md) | ログイン、本人情報、再確認、ログアウト、期限・失効 |
+| [登録](auth/registration.md) | 招待登録・自己登録 |
+| [パスキー](auth/passkeys.md) | 一覧・追加・改名・削除 |
+| [OAuth](auth/oauth.md) | Windows向け認可・トークン交換・失効 |
+| [全体アカウント管理](auth/accounts.md) | 一覧・作成・招待再発行／取消・管理メモ |
+
+[認証DB](../../auth-db.md)、[Windows Client](../../auth-windows-oauth.md)、[Web画面](../../ledger-onboarding.md)、[運用CLIと配備](../../42-api-foundation.md)をそれぞれ正本とする。認証は業務から独立し、[フリーテキストの正規化](common/validation.md#正規化と文字数)など参照を明示した契約だけを共用する。
 
 ## 3. 機能別の実装状況・契約参照先
 
@@ -58,8 +74,8 @@ docs/specs/api/
 
 | API機能 | API実装状況 | 実装範囲・残る差分 | 契約の参照先 | 文書移行 |
 | --- | --- | --- | --- | --- |
-| 認証・セッション・パスキー | 一部実装済み | 登録・自己登録・ログイン・本人再確認・ログアウト・鍵管理・デスクトップOAuth。更新トークンの再利用防止契約（DEC-424）は適合未検証。公開運用の準備や未確定の復旧・退会は別途 | [認証API](../../auth-api-contract.md)、[セッション](../../auth-session-security.md)、[パスキー](../../auth-passkeys.md) | 既存正本維持 |
-| 全体アカウント管理 | 実装済み | 一覧・作成・登録招待の発行／取消・管理メモ。全失効・緊急復旧はCLI。管理者の全失効HTTP経路・権限変更は未実装で、追加契約は未確定 | [認証API](../../auth-api-contract.md) | 既存正本維持 |
+| 認証・セッション・パスキー・OAuth | 一部実装済み | 既存の全経路あり。認証方式、本文境界・チャレンジ、エラー区分、鍵数上限と更新トークン即時再利用拒否に差分 | [認証API](#auth-api)・[未対応差分](#auth-implementation) | 移行済み |
+| 全体アカウント管理 | 一部実装済み | 一覧・作成・招待再発行・取消・管理メモあり。Cookie専用化・本文境界と初回入力ハッシュによる再送照合に差分。全失効・緊急復旧はCLI | [管理API](auth/accounts.md)・[未対応差分](#auth-implementation) | 移行済み |
 | 家計簿 | 一部実装済み | 作成・一覧・個別参照・指定／最後の家計簿を開く。操作者情報の集約、JSON・業務エラーの統一、アカウント別順序PUT・管理行の必要時初期化、一覧の応答変更、作成と開く処理の分離、名前変更・削除APIが未対応。詳細は下記。保存用フリーテキストの共通契約への切替も未対応（DEC-383）。 | [家計簿API](features/ledgers.md)、[共通前提](../../ledger-core-principles.md)、[DB](../../ledger-core-schema.md) | 移行済み |
 | 人物 | 一部実装済み | CRUD・共通順PUT・既存レシート／振替の期間検証。操作者情報の集約（上記）、表示順上限の400応答・非負のDB制約、追加・削除時の順序版の旧値条件の廃止が未対応。残高・評価額等の期間検証は各業務API実装時。保存用フリーテキストの共通契約への切替も未対応（DEC-383）。 | [人物API](features/persons.md)、[人物の画面仕様](../../ledger-persons.md)、[DB](../../ledger-person-db.md)、[共通再送](../../ledger-operation-retries.md) | 移行済み |
 | 参加者・人物対応 | 一部実装済み | 一覧・役割／人物対応の更新・除外。編集専用GET廃止、一覧／競合／業務エラー応答の統一、UUID照合、一覧順、PATCHの人物不在エラー・検証順、除外時の家計簿一覧順序版更新が未対応。詳細は下記 | [参加者API](features/members.md)、[参加者管理](../../ledger-participants.md) | 移行済み |
@@ -103,6 +119,35 @@ docs/specs/api/
 
 物理DBの正本は、[共通DB](../../ledger-core-schema.md)、[人物DB](../../ledger-person-db.md)、[レシートDB](../../ledger-receipt-schema.md)、[振替DB](../../ledger-transfer-db.md)、[残高DB](../../ledger-balance-db.md)を参照する。
 
+<a id="auth-implementation"></a>
+
+### 認証・全体アカウント管理の実装台帳
+
+以下は確定契約と現行コード・既存テストの照合。状態はサーバーAPIの実装に対するものとし、Client・Webの差分は別記する。
+
+| 契約 | 現行と未対応差分 | 後続の検証 |
+| --- | --- | --- |
+| [認証方式とHTTP境界](auth/security.md) | 固定HTTPS・Host、信頼プロキシ、Cookie属性、Origin・CSRF、IP枠、圧縮要求415と応答圧縮／406の除外は実装済み。Cookie専用ポリシーと匿名ブラウザー専用APIのAuthorizationヘッダー拒否は未対応。既定ポリシーが有効Bearerも扱い、Cookie未認証で401を返す。自己登録・招待登録の現行Bearer経路はOrigin・CSRFを要求するがヘッダーを一律403にしない。両対応の `WWW-Authenticate` は現行のCookieチャレンジにはなく、Bearer側も汎用の `Bearer` を返す | 未認証・失効・権限不足・DB障害、Bearer＋Cookie併送、空・不正なAuthorization、401の2種類のヘッダー。根拠は `PasskeyWeb`・`AuthRequestFilter`・`SessionCookieEvents`・`DesktopTokenHandler`、`DesktopOAuthTests`・`SelfRegistrationTests` |
+| [独自JSON・本文](auth/security.md#本文と入力) | バインディングや個別のJSON検証は実装済み。全経路での大小文字、未知・重複キー、欠落・型、厳密なUTF-8／Unicodeの統一は未対応。改名は単一の `name` を個別に検査。自己登録verifyの未対応メディア型は現行400。本文不要のログアウト等には非空本文の共通拒否がない。3項目のDEC-383は現行のTrim等から、改行除去→Trim→長さ検証への変更が必要 | 3項目の改行・Unicode・同名・境界、回復時の保存済み表示名保持、本文不要の全経路、405の `Allow` と本文拒否の優先順位。根拠は各 `*Endpoints`、`PasskeyRenameTests`・`PasskeyEnrollmentTests`・`WebAdminAccountTests` |
+| [ログイン・本人再確認・チャレンジ](auth/sessions.md) | 固定期限・地域補完と夏時間、本人確認5分未満、現セッションのログアウト、用途別の5分と容量は実装済み。ログインの現行401、本人再確認・追加の現行403を、検証失敗の400と途中条件喪失の403に区別する必要がある。自己登録の容量超過429は実装済み。他用途では拒否が400／401／403に畳み込まれる。自己登録verifyは消費後にJSON解析する。他のverifyは外側JSONのバインディングや `credential` 型の拒否が消費より前。有効なブラウザーセッションでのログイン・招待登録・自己登録の開始／完了409の共通制御は未対応 | 期限・容量・競合とDB障害、形式不正での消費と、Origin／CSRF／429の事前拒否での不消費、既存セッション維持。根拠は `*Challenges`、`PasskeyLoginTests`・`PasskeyReauthenticationTests`・`PasskeyEnrollmentTests`・`SelfRegistrationTests`・`SessionLifetimeTests` |
+| [招待・自己登録](auth/registration.md) | 2モード、招待の用途・期限・成功時の消費、復旧時の認証ID／表示名／ロール保持、登録成功後の明示ログイン、DEC-112の開始IP枠と永続24時間枠、原子的な保存は実装済み。処理中のセッション・認可条件喪失と無効な開始入力の新しい応答区分は全経路で未統一 | 既存の `SelfRegistrationStorageTests`・`PasskeyEnrollmentTests`・`AuthenticationRevocationTests` の隔離DB・ロールバック検証を利用し、本文の厳密化と新エラー区分を追加 |
+| [パスキー管理](auth/passkeys.md) | 一覧、追加・改名・削除、最後の鍵の削除拒否、削除時の全セッション失効、AAGUIDによる初期名は実装済み。20個の上限、開始・確定時の上限検証、上限超過の409は未対応 | 19→20、20での追加拒否、並行追加、上限での改名・削除。既存根拠は `PasskeyManagementTests`・`PasskeyRenameTests`・`PasskeyNamingFlowTests` |
+| [全体アカウント管理](auth/accounts.md) | 一覧・登録状態4種類、招待の再発行・取消、メモ、作成での二重保存防止と初回だけのURL公開は実装済み。同一管理者の異なるメモでも現行200を返す。認証用成功記録に初回入力ハッシュがなく、同一入力のみ200、異内容409の判定は未対応。別管理者の409は実装済み | 正規化等価、異内容、メモ編集後の元の入力による再送、権限の喪失、同時実行とDB非変更。根拠は `AccountCreationRequest`・`AdminAccountProvisioningService`、`AdminAccountCreationTests` と `WebAdminAccountTests.CreationReplayDoesNotOverwriteNoteOrRedisplayUrlAndRejectsOversizedNote` |
+| [OAuth](auth/oauth.md) | 公開クライアント、S256、ループバック、独立セッション、固定期限、認可コードと更新トークンのローテーションは実装済み。OpenIddict 7.10.0は使用済み更新トークンに既定30秒の猶予を持つ。Monetailは既定値を上書きしていない。隔離HTTP確認でも更新直後の旧トークンが200になり、0秒の確定契約には未対応。猶予外では標準処理が認可と関連トークンを失効させる。出典は [7.10.0の設定](https://github.com/openiddict/openiddict-core/blob/7.10.0/src/OpenIddict.Server/OpenIddictServerOptions.cs#L298-L302)・[標準検証ハンドラー](https://github.com/openiddict/openiddict-core/blob/7.10.0/src/OpenIddict.Server/OpenIddictServerHandlers.Protection.cs#L1249-L1295)・`DesktopOAuth.cs` | `DesktopOAuthTests.RefreshTokenReuseRevokesTheAuthorizationWithoutSigningOutTheBrowser` は1分経過後の拒否・同じ認可の失効と元ブラウザー維持を確認。猶予のない即時・同時再利用、別Windowsセッションの保持、更新喪失からの再認可は追加検証が必要。猶予を無効化する標準設定を優先する |
+
+**Windows Clientの別差分**。[Clientの正本](../../auth-windows-oauth.md)に対し、`ClientSession` にインスタンス内の排他、保存値の照合、DPAPIファイルの原子的置換がある。プロセス間を含めた同一認証情報の排他は未対応。現行の更新処理は新しい更新トークンの欠落時に旧トークンを引き継ぎ、使用済みと同一の値を拒否しない。プロセス間の競合、置換・失効時の再照合、欠落・同一値の拒否を後続のClient検証とする。
+
+**Web画面の別差分**。運用中の入出力と表示は[登録・管理画面の正本](../../ledger-onboarding.md)を参照。現行の `Login.js`・`AdminAccounts.js` は401で失効を案内し、管理画面は入力ダイアログの要求IDを保持する。400／403／409と本文不要操作への接続、入力修正と再送時のIDの使い分けを後続で確認する。実ブラウザー／実パスキーデバイスは本文書整理で再検証していない。
+
+**未決定事項**。利用者自身の全鍵紛失からの復旧、退会と共有家計簿の管理者・履歴、全体のロール変更や停止・削除のHTTP経路、一般公開時の追加濫用対策と複数プロセスでのチャレンジ／IP枠は別設計。運営者のCLI復旧と区別する。
+
+### 認証仕様の外部標準との照合
+
+- **規範要件**。[RFC 9110 §§12.5.3、15.5.2](https://www.rfc-editor.org/rfc/rfc9110.html)・[RFC 6750 §3](https://www.rfc-editor.org/rfc/rfc6750.html#section-3) の415／401通知を該当するHTTP境界に適用。[RFC 8259 §§4、8](https://www.rfc-editor.org/rfc/rfc8259.html#section-8) はUTF-8・送信時のBOM禁止を規定し、重複拒否・大小文字の区別・受信BOMの拒否はMonetailの明示契約。OAuthフォームへ独自JSON検証を適用しない。
+- **WebAuthn・OAuth**。[WebAuthn Level 3 §§7.1、7.2](https://www.w3.org/TR/2026/REC-webauthn-3-20260825/#sctn-registering-a-new-credential) と [ASP.NET Core 11 Identityのパスキー](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/passkeys?view=aspnetcore-11.0) で、チャレンジ、Origin／RP ID、UV、標準の作成・検証の境界を照合。[RFC 8252 §§7.3、8.1](https://www.rfc-editor.org/rfc/rfc8252.html#section-7.3)、[RFC 7636 §4](https://www.rfc-editor.org/rfc/rfc7636.html#section-4)、[RFC 6749 §§4.1、5、6](https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1)、[RFC 9700 §4.14.2](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14.2) に照らし、ループバックのポート例外、S256、標準エラー、固定期限とローテーションを確認。0秒はMonetailの確定値で、現行との差分は上表。
+- **設計上の参照**。[Microsoft API設計指針](https://learn.microsoft.com/en-us/azure/architecture/best-practices/api-design) のHTTP状態と操作境界、[ASP.NET Core 11 CSRF対策](https://learn.microsoft.com/en-us/aspnet/core/security/anti-request-forgery?view=aspnetcore-11.0) のCookie＋ヘッダー検証を確認。業務APIの再送・エラー形式を認証に一律適用しない。
+- **セキュリティ評価**。[OWASP API Security Top 10 2023](https://github.com/OWASP/API-Security/blob/master/editions/2023/en/0x11-t10.md) のAPI1・API2・API4・API5を、鍵の所有者、認証、制限、全体Adminの境界に対応付けた。ASVS **5.0.0**はLevel 2を目安とし、[V2 2.2.1](https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x11-V2-Validation-and-Business-Logic.md)（入力）、[V3 3.3.1–3.3.4・3.5.1](https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x12-V3-Web-Frontend-Security.md)（Cookie・CSRF）、[V7 7.2.1・7.3.2・7.4.1–7.4.2・7.5.1](https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x16-V7-Session-Management.md)（サーバー照合・固定期限・失効・本人再確認）、[V10 10.1.2・10.2.1・10.4.1–10.4.6・10.4.8](https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x19-V10-OAuth-and-OIDC.md)（相関、復帰先、コード、再利用、PKCE、固定期限）を仕様・現行コード・参照テストで点検した。7.3.1の無操作タイムアウトはDEC-433の確定方針と異なり、適合とは扱わない。7.5.2の個別セッション一覧・選択失効は本契約外。実機の認証器構成、実配備のTLS設定・ログ、全ASVS要件の実証は対象外であり、全面適合を示さない。
+
 ### 参加者APIの未対応差分
 
 利用者確認済み（2026-11-26）の確定契約は[参加者API](features/members.md)を参照する。
@@ -111,7 +156,7 @@ docs/specs/api/
 - `LedgerApiSupport.cs` の参加者一覧トップレベル`currentAccountId`・`currentRole`、参加者行の`personDisplayOrder`・`personName`・`joinedAtUtc`、業務エラーの`permissions`を廃止する。内部の順位値とDBの参加日時は配列順の判定に引き続き使用する。対応済み参加者の同順位時は現行の参加日時・アカウントID順から人物ID順に変更する。未対応者の参加日時・アカウントID順と本人先頭は維持する。パスの`accountId`を文字列一致からUUID値照合へ変更する。
 - PATCHで本文の`personId`が同一家計簿に存在しない場合は、現行の404 `not_found`から400 `invalid_input`（`field=personId`）へ変更する。役割・人物IDの入力検証を本人の役割変更禁止より先に行うことも利用者確認済み（2026-11-26）。PATCHの型・必須項目検証は共通検証原則に従って対象の存在・版一致より先に行う。本人の役割変更禁止、人物の存在・重複対応の固有条件とDELETEの本人除外禁止優先・専用コードは維持する。DELETEは本人除外とrevisionの形式不備が重なる場合も403 self_exclusionとなることを検証する。
 - 除外時の対象アカウントの家計簿一覧順序版更新は未実装。[家計簿API](features/ledgers.md)に従い同じトランザクションで実装する。
-- 参加者の`displayName`はNULL不可とすることを利用者確認済み（2026-11-26）。一覧・競合応答の現行nullable DTOとClientの読み取り・表示名未設定の表示処理を確定契約に整合させ、正常な登録済み参加者の表示名が返ること、ClientがNULLを正常応答として受理しないことを検証する。未登録アカウントのNULL許容や認証DBの契約は変更しない。正式リリース前の新規DBでは初回登録時に表示名を設定する。[認証仕様](../../auth-passkeys.md)が保持対象とする表示名未設定の旧アカウントが参加者となる場合の扱いは未決定であり、旧DB移行の検討時に確認する。NULL不可の成功応答契約は維持し、未承認の補完・除外・認証制限を導入しない。
+- 参加者の`displayName`はNULL不可とすることを利用者確認済み（2026-11-26）。一覧・競合応答の現行nullable DTOとClientの読み取り・表示名未設定の表示処理を確定契約に整合させ、正常な登録済み参加者の表示名が返ること、ClientがNULLを正常応答として受理しないことを検証する。未登録アカウントのNULL許容や認証DBの契約は変更しない。正式リリース前の新規DBでは初回登録時に表示名を設定する。[認証仕様](README.md#auth-api)が保持対象とする表示名未設定の旧アカウントが参加者となる場合の扱いは未決定であり、旧DB移行の検討時に確認する。NULL不可の成功応答契約は維持し、未承認の補完・除外・認証制限を導入しない。
 - `ParticipantTransport.cs`・`ParticipantsWorkspace.cs`・`ParticipantsManagementViewModel.cs`等を新契約に整合させる。認証済みアカウントID（`ManagementContext.AccountId`）による本人判定、既存の人物APIと参加者一覧の照合による対応人物名の表示・候補生成、家計簿APIによる操作者情報の再取得、最新参加者1件の競合表示へ切り替える。PATCH・DELETEの404ではAdmin権限が残る場合に参加者一覧を再取得する（利用者確認済み）。[共通画面処理](../../ledger-person-conflicts.md#編集削除対象不在時の処理)に従う。編集入力保持・明示的な最新情報への切替・401復帰・自動保存なしを維持する。既存コードの維持を前提とせず、不要になるDTO・ルート・処理は削除する。
 - `LedgerManagementTests.cs`・`ParticipantsWorkspaceTests.cs`・関連Presentation／WinUIテストを整合させる。旧ルート廃止、成功と競合のJSON項目（参加者行5項目）、人物マスタを用いた対応人物名の表示、UUID表記差、本人先頭・人物同順位・未割当同日時、選択候補（未対応・本人対応・他者対応・有効期間外）、403/404時の操作者情報取得、PATCH・DELETEの404後にAdmin権限が残る場合の参加者一覧再取得・対象不在時の選択解除と操作停止、再取得失敗・権限喪失時の処理、同一家計簿に存在しない人物IDの400（他家計簿のIDを含む）、複数不備時の検証優先順位、本人操作禁止の403、更新版と重複割当の競合、無変更版保持、除外時の順序版・ロールバック、同時除外・権限喪失時の情報非公開を検証する。DB構造・招待API自体は変更対象外。文書移行時点ではコード・テストは変更しない。
 
@@ -235,7 +280,7 @@ docs/specs/api/
 
 **HTTP境界・応答処理の補足（DEC-409〜415）**：正本は[HTTP圧縮](common/http.md#http本文の圧縮)・[JSON・クエリ](common/validation.md#jsonクエリ)・[共通エラー本文](common/errors.md#業務エラー本文)・[Clientの再送・通信失敗](common/retries.md#clientの再送通信失敗)。圧縮データ不正の本文なし400と正常な業務400・不正な400応答の識別、認証／回数制限／要求圧縮／本文上限等の境界拒否と406の優先順位、業務エラーと406、本文なし成功、Accept-Encodingの優先度・拒否・同順位の1 KiB境界とサイズ不明、Clientのzstd/identity指定、想定外HTTPエラー・未定義の成功状態・不正JSON／展開失敗時の入力保持と結果不明・同一再送を検証する。本文不要GETの既知／不明長の非空本文の早期拒否、既存境界との優先順位、JSON成功・業務エラーのapplication/json、charset、圧縮時のContent-Type保持、正しいUnicodeエスケープ・絵文字・単独／不正サロゲート（キー・値、入れ子を含む）の段階2拒否と置換なし、応答異常を検証する。独自JSONパーサー・独自ヘッダー・新規エラーコード・GET専用本文上限は追加しない。機能別の業務契約は維持する。APIの圧縮・形式選択と今回の本文不要操作の検証は上記の実装記録を参照。その他の差分は実装照合・実行テスト未実施。
 
-**401の認証ヘッダー（DEC-416）**：正本は[認証共通契約](../../auth-session-security.md#401応答の認証ヘッダー)。現行 `DesktopTokenHandler.HandleChallengeAsync` は一律 `Bearer` を返し、`SessionCookieEvents.RedirectToLogin` と `PasskeyWeb` の認証失敗による早期401経路はヘッダーを付けていない。Cookie・Bearer両対応の保護APIで、認証情報なし・Cookie失効・無効／期限切れ／失効Bearerの401、認証DB障害503、権限不足403、Cookieへのフォールバック禁止、本文省略時のヘッダー維持、既存Clientの認証復帰を照合・検証する。Cookie専用経路・OAuth固有応答は対象外。コード照合は上記経路のみ、実行テスト未実施。
+**401の認証ヘッダー（DEC-416）**：正本は[認証共通契約](auth/security.md#401応答の認証ヘッダー)。現行 `DesktopTokenHandler.HandleChallengeAsync` は一律 `Bearer` を返し、`SessionCookieEvents.RedirectToLogin` と `PasskeyWeb` の認証失敗による早期401経路はヘッダーを付けていない。Cookie・Bearer両対応の保護APIで、認証情報なし・Cookie失効・無効／期限切れ／失効Bearerの401、認証DB障害503、権限不足403、Cookieへのフォールバック禁止、本文省略時のヘッダー維持、既存Clientの認証復帰を照合・検証する。Cookie専用経路・OAuth固有応答は対象外。コード照合は上記経路のみ、実行テスト未実施。
 
 **405のAllowヘッダー（DEC-417）**：正本は[共通HTTP境界・認可](common/http.md#共通http境界認可)。現行 `PasskeyWeb` は標準の `UseRouting` を使用し、振替APIテストに未対応メソッドの405・非変更確認がある。標準ルーティングの405に正しい `Allow` が付くこと、既存の認証・認可・404・非変更が維持されることを確認する。現行のヘッダー出力・全経路の照合・実行テストは未確認。独自メソッド管理や業務エラーコードは追加しない。
 
@@ -249,7 +294,7 @@ docs/specs/api/
 
 **DELETE要求のクエリ化（DEC-422）**：正本は[共通入力・検証](common/validation.md#delete要求)および対象7機能別API。現行の `LedgerManagementEndpoints`・`ReceiptEndpoints`・`TransferEndpoints` は削除の入力をJSON本文から読み取る。API・Clientの対象経路を本文なしのクエリ指定へ揃え、旧JSON本文を受け付けない。家計簿DELETEは未実装。認可・空本文の段階2・クエリの段階4・本人除外禁止の優先順位・UUID同値・版競合・同一成功再送・異内容再送・非変更・応答圧縮の独立性を検証する。招待取消DELETE・認証固有契約・DBの再送記録は維持。全実装照合・実行テスト未実施。
 
-**OAuth更新トークンの再利用防止（DEC-424）**：正本は[Windows認証](../../auth-windows-oauth.md#更新トークンのローテーション)。現行 `DesktopOAuth` は更新フロー、固定期限、トークン・認可エントリーの検証を有効化している。OpenIddict 7.10.0のローテーション・使用済みトークン再利用時の失効範囲・再利用猶予の既定動作は未確認。採用版の標準機能と本番／テスト設定を照合し、更新成功時の新トークン発行・旧トークン無効化、旧トークン再利用後の関連アクセストークン／更新トークンの拒否、別Windowsセッション・ブラウザーの維持、固定期限、同時更新・応答喪失・保存競合時のClient復元を検証する。猶予・並行更新の扱いに追加の仕様判断が必要な場合は利用者確認を得る。独自のトークン管理は追加しない。実行テスト未実施。
+**OAuth更新トークンの再利用防止（DEC-424）**：正本は[Windows認証](auth/oauth.md#更新トークンのローテーション)。現行 `DesktopOAuth` は更新フロー、固定期限、トークン・認可エントリーの検証を有効化している。OpenIddict 7.10.0のローテーション・使用済みトークン再利用時の失効範囲・再利用猶予の既定動作は未確認。採用版の標準機能と本番／テスト設定を照合し、更新成功時の新トークン発行・旧トークン無効化、旧トークン再利用後の関連アクセストークン／更新トークンの拒否、別Windowsセッション・ブラウザーの維持、固定期限、同時更新・応答喪失・保存競合時のClient復元を検証する。猶予・並行更新の扱いに追加の仕様判断が必要な場合は利用者確認を得る。独自のトークン管理は追加しない。実行テスト未実施。
 
 **家計簿招待トークンの保存保護（DEC-426〜432）**：正本は[DB保存構成](../../ledger-core-schema.md#ledger-invitations-storage)。現行の平文 `token` をSHA-256の `token_hash` に置き換え、平文・復元可能な暗号文を保存しない。発行時のみリンクを返し、再コピーは廃止する。旧招待の取消と新規発行を原子的に行う再発行、同一成功要求の再送による二重発行防止とURL非返却を利用者確認済み。再発行は既存の発行POSTへの任意の `replaceInvitationId`（UUID）追加で行い、他の招待を変更しない。既存の要求ID再送管理を利用し、再発行対象を要求同一性に含める。再発行対象は有効招待のみ。不存在・他家計簿は404、使用済み・取消済み・期限切れは既存の状態別409とする。同一成功要求の再送照合は旧招待の状態検証に先行する。API正本は[招待API](features/invitations.md)。一覧GET・取消DELETEは `invitations` のみ、発行POSTは `invitations`・`invitationId`・`url` を返し、URLは初回201のみ、同一成功要求の再送200はnull。一覧要素からURLを除く。[画面正本](../../ledger-invitations.md#winui-3の招待管理画面)に従い、初回発行・再発行成功時のみURL表示用ContentDialogを開き、明示コピー・閉じる操作と閉じた後のURL破棄、一覧の再発行・取消、旧リンク失効の事前確認を検証する。結果不明時は同じ要求ID・対象で明示再送し、200・url=nullなら一覧を更新しURL取得不能を通知する。発行済み招待を利用者が指定して再発行し、自動再発行・専用復旧画面・URL再表示を行わないことを検証する。ハッシュによる照合・一意制約、秘密値非保存、期限・取消・使用済み・権限、発行／再発行と成功記録の原子性を検証する。正式リリース前のMigration不要方針とアカウント登録招待の契約は維持する。実装・実行テスト未実施。
 
@@ -288,7 +333,7 @@ docs/specs/api/
 4. 承認後に**対象機能の正本だけ切り替える**。[文書INDEX](../../INDEX.md)の契約参照先を更新し、旧文書の当該API契約の重複を案内に置き換える。
 5. 第3節の文書移行列を更新する。実装状況は実際のAPI実装と確定契約の差分が変わった場合だけ更新する。API/DBの実装変更を伴わない文書整理では、ビルドやAPIテストの未実施を未実施と報告する。
 
-**家計簿API**（8操作）、**人物API・科目API・支払方法API**（GET/POST/PATCH/DELETE・順序PUT）、**共通税区分・税率履歴API**（全件GET）は移行済み。**参加者API**（3操作）、**招待・参加受諾API**（5操作）、**レシートAPI**（5操作）、**レシート履歴API**（2操作）、**振替API**（5操作）、**振替履歴API**（2操作）、**残高API**（GETの2モード・PATCH）、**推算残高API**（一括GET）、**支払メモAPI**（GET・一括PATCH）も移行済み。共通業務API契約は第4節の6正本へ移行済み。認証固有契約・物理DBは各正本を維持する。
+**家計簿API**（8操作）、**人物API・科目API・支払方法API**（GET/POST/PATCH/DELETE・順序PUT）、**共通税区分・税率履歴API**（全件GET）は移行済み。**参加者API**（3操作）、**招待・参加受諾API**（5操作）、**レシートAPI**（5操作）、**レシート履歴API**（2操作）、**振替API**（5操作）、**振替履歴API**（2操作）、**残高API**（GETの2モード・PATCH）、**推算残高API**（一括GET）、**支払メモAPI**（GET・一括PATCH）も移行済み。共通業務API契約は第4節の6正本へ移行済み。認証固有契約は[認証APIの6正本](#auth-api)へ移行済み。物理DBは[認証DB](../../auth-db.md)を参照する。
 
 
 ### 共通契約の文書整理で維持する未確定事項

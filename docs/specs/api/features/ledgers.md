@@ -7,7 +7,7 @@
 - 対象：参加中の家計簿の一覧・個別参照、作成、指定／最後の家計簿を開く、家計簿名の変更、アカウント別並び順の保存、家計簿の削除。
 - Clientの操作者情報の再取得：[画面共通処理](../../../ledger-person-conflicts.md)。
 - 関連契約：[家計簿共通前提](../../../ledger-core-principles.md)、[家計簿DB](../../../ledger-core-schema.md)、[参加者API](members.md)、[招待API](invitations.md)、[人物API](persons.md)、[科目API](categories.md)、[支払方法API](payment-methods.md)、[支払メモAPI](payment-memos.md)。
-- 共通契約：[認証API](../../../auth-api-contract.md)、[セッション保護](../../../auth-session-security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
+- 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
 
 ## 2. エンドポイントと権限
 

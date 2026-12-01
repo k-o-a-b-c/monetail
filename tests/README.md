@@ -907,6 +907,10 @@ CIでは[固定分割表](Monetail.Api.Tests/api-shards.json)からフィルタ�
 
 失敗ジョブの再実行では、再実行した分割の成果物だけを同名で上書きする。`api-success`は再実行で得たTRXと、再実行が不要だった分割のTRXを使って全ケースを照合する。
 
+### 認証・全体アカウント管理APIの文書照合
+
+[認証APIの実装台帳](../docs/specs/api/README.md#auth-implementation)で、確定契約と現行コード・関連テストを照合した。文書整理時の基点は `96a26a6`。同じ製品・テストソースの既存OAuth再利用テストと管理メモ再送テストを再実行し、2件が成功した。実Identity・隔離SQLiteを使う追加の手元HTTP確認では、OpenIddict 7.10.0の既定設定で最初の更新と直後の旧更新トークンの再利用がいずれも200。既存テストで確認した1分後の拒否と区別する。0秒への変更は後続の実装・回帰検証で扱う。
+
 ### APIのHTTP圧縮
 
 [DesktopOAuthCompressionTests.cs](Monetail.Api.Tests/DesktopOAuthCompressionTests.cs)で、既存のOAuth経路から取得したBearerと隔離SQLiteを使用する。zstdと非圧縮の応答選択、q値と重複、対象外の通信、415の受理形式通知、エラーの優先順位、受信・展開後の64 KiBと最大8 MiBウィンドウ、破損・途中切断を確認する。406における家計簿・順序版・成功再送記録の非変更、圧縮／非圧縮をまたぐ再送、201／204本文なし成功も検証する。Kestrelでは直接HTTPSと、信頼プロキシからのHTTPS転送ヘッダーを通す場合を確認する。
@@ -969,7 +973,7 @@ NuGetパッケージは[共通アクション](../.github/actions/nuget-cache/ac
 
 ## 新版Windowsの手動確認（未実施）
 
-製品起動から接続・ログイン復元・家計簿の行き先へ進む処理を画面へ接続した。人物・科目・支払方法の追加・編集・削除確認・日付入力と共通Enter操作は接続済み。共通順の設定と同一アカウントでの認証後復元も接続済み。時刻入力のUIは未接続。実装後は[43](../docs/43-passkey-authentication-design.md)・[58](../docs/58-ledger-foundation-design.md)・[59](../docs/59-input-controls-design.md)の契約に沿って確認する。ARM64、100／125／150／200%の物理端末、モニター間移動・ハイコントラスト・日本語IME・実キー入力、実ブラウザーのパスキー、本番配備・実DB移行は未検証。
+製品起動から接続・ログイン復元・家計簿の行き先へ進む処理を画面へ接続した。人物・科目・支払方法の追加・編集・削除確認・日付入力と共通Enter操作は接続済み。共通順の設定と同一アカウントでの認証後復元も接続済み。時刻入力のUIは未接続。実装後は[43](../docs/specs/api/README.md#auth-api)・[58](../docs/58-ledger-foundation-design.md)・[59](../docs/59-input-controls-design.md)の契約に沿って確認する。ARM64、100／125／150／200%の物理端末、モニター間移動・ハイコントラスト・日本語IME・実キー入力、実ブラウザーのパスキー、本番配備・実DB移行は未検証。
 
 ## 旧Windowsで画面を手動確認する手順（利用者環境では未実施）
 

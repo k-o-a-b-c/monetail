@@ -19,7 +19,7 @@
 - 人物対応の保存構成は[人物DB](ledger-person-db.md)、対応のAPIは[参加者API](specs/api/features/members.md)に従う（DEC-059）。
 - 名前変更後は過去の記録も現在の人物名で表示する。各取引に変更前の人物名を複製しない。
 - 使用済みの人物は残し、過去の表示・集計を維持したまま、今後の選択候補から外せるようにする。本当に未使用の人物は削除可能にする。
-- 人物の有効期間・人物対応と登録・ログインの関係は[認証API](auth-api-contract.md)と[人物API](specs/api/features/persons.md)に従う。
+- 人物の有効期間・人物対応と登録・ログインの関係は[認証API](specs/api/README.md#auth-api)と[人物API](specs/api/features/persons.md)に従う。
 - 有効期間の選択候補・画面内検証は[人物APIの値・業務制約](specs/api/features/persons.md#3-人物の値業務制約)に従う。入力欄の空欄はその側の制限なしを表す。
 - 参加者との対応を解除してから人物を削除する場合は、管理者が先に参加者編集で人物を「未設定」にして保存する。その後の人物削除は[人物APIの削除制限](specs/api/features/persons.md#3-人物の値業務制約)に従う（DEC-060・061）。
 
