@@ -51,6 +51,8 @@
 
 [WebAuthn Level 3](https://www.w3.org/TR/webauthn-3/)とASP.NET Core Identity標準の検証を使う。登録はdiscoverable credential（ResidentKey=Required）、登録と認証はUserVerification=Required。署名、チャレンジ、固定OriginとRP ID、本人確認、資格情報の所有者を該当フローで検証する。パスワードへの代替や端末側の同期保証は設けない。登録オプションのattestation指定は `none`。Monetail独自のJSON境界は外側の項目に適用し、`credential` 内の標準フィールドは標準と採用ライブラリで検証する。開始応答はいずれも標準のWebAuthnオプションを直接返す。
 
+登録（初回招待・初期管理者・CLI復旧・自己登録・追加）では、同一アカウントか他のアカウントかを問わず、既に登録済みの資格情報IDを拒否する。保存確定時にも一意性を保証し、既存の資格情報・所有者・登録情報を上書きしない。検証失敗として400を返し、所有者や登録済みかどうかの詳細は開示しない。根拠は[WebAuthn Level 3 §7.1](https://www.w3.org/TR/webauthn-3/#sctn-registering-a-new-credential)。
+
 チャレンジは全用途で5分。Cookieは開始時に設定し、完了では同じ用途のCookieを使用する。
 
 | 用途 | Cookie名 | 同時保持容量 |
