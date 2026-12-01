@@ -235,6 +235,8 @@ docs/specs/api/
 
 **HTTP境界・応答処理の補足（DEC-409〜415）**：正本は[HTTP圧縮](common/http.md#http本文の圧縮)・[JSON・クエリ](common/validation.md#jsonクエリ)・[共通エラー本文](common/errors.md#業務エラー本文)・[Clientの再送・通信失敗](common/retries.md#clientの再送通信失敗)。圧縮データ不正の本文なし400と正常な業務400・不正な400応答の識別、認証／回数制限／要求圧縮／本文上限等の境界拒否と406の優先順位、業務エラーと406、本文なし成功、Accept-Encodingの優先度・拒否・同順位の1 KiB境界とサイズ不明、Clientのzstd/identity指定、想定外HTTPエラー・未定義の成功状態・不正JSON／展開失敗時の入力保持と結果不明・同一再送を検証する。本文不要GETの既知／不明長の非空本文の早期拒否、既存境界との優先順位、JSON成功・業務エラーのapplication/json、charset、圧縮時のContent-Type保持、正しいUnicodeエスケープ・絵文字・単独／不正サロゲート（キー・値、入れ子を含む）の段階2拒否と置換なし、応答異常を検証する。独自JSONパーサー・独自ヘッダー・新規エラーコード・GET専用本文上限は追加しない。機能別の業務契約は維持する。実装照合・実行テスト未実施。
 
+**401の認証ヘッダー（DEC-416）**：正本は[認証共通契約](../../auth-session-security.md#401応答の認証ヘッダー)。現行 `DesktopTokenHandler.HandleChallengeAsync` は一律 `Bearer` を返し、`SessionCookieEvents.RedirectToLogin` と `PasskeyWeb` の認証失敗による早期401経路はヘッダーを付けていない。Cookie・Bearer両対応の保護APIで、認証情報なし・Cookie失効・無効／期限切れ／失効Bearerの401、認証DB障害503、権限不足403、Cookieへのフォールバック禁止、本文省略時のヘッダー維持、既存Clientの認証復帰を照合・検証する。Cookie専用経路・OAuth固有応答は対象外。コード照合は上記経路のみ、実行テスト未実施。
+
 ## 4. 共通契約の整理結果
 
 共通契約は次の6文書を正本とする。機能固有の条件・応答・例外は各機能別APIに残す。認証・アカウント管理APIの固有契約とDB・画面の責務は既存の各正本に従う。
