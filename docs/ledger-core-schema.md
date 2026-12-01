@@ -308,7 +308,7 @@ GET・POST・PATCH・DELETE・所有者別順PUTのHTTP・JSON・再送・競合
 | `ledger_members` | `ledger_id`, `auth_user_id`, `role`, `joined_at_utc`, `revision`, `person_id` | 家計簿ID＋認証IDが主キー。家計簿・認証アカウントへFK。roleはViewer / Editor / AdminのCHECK。NULL許容の人物IDを保存する。家計簿ID＋人物IDをUNIQUEとし、同じ家計簿の人物へのRESTRICTの複合FKを設ける |
 | `ledger_people` | `ledger_id`, `person_id`, `name`, `valid_from`, `valid_to`, `display_order`, `revision` | 人物IDはAPI側で生成するUUID。家計簿ID＋人物IDが主キー。家計簿へFK。同一家計簿内の人物名は共通契約による正規化後の完全一致で重複を禁止。日付はYYYY-MM-DDのTEXT/NULLに確定。更新版は名前・有効期間を対象とするUUID。アカウントIDは持たない |
 | `operation_requests` | [共通再送管理表](ledger-operation-retries.md#共通の再送管理表apidb実装済み)の6列 | 要求IDを主キーとする共通の処理履歴。家計簿・人物・招待の作成で共有し、結果IDに削除制限FKを設けない |
-| `ledger_invitations` | [招待テーブル](#ledger-invitations-storage)の9列 | 招待IDが主キー、トークンを一意とし、家計簿・発行者・使用者へRESTRICTのFK |
+| `ledger_invitations` | [招待テーブル](#ledger-invitations-storage)の10列 | 招待IDが主キー、トークンのハッシュを一意とし、家計簿・発行者・使用者へRESTRICTのFK |
 | `ledger_navigation` | `auth_user_id`, `order_revision`, `last_opened_ledger_id` | アカウント別の家計簿管理情報。詳細は[家計簿一覧順序・最終選択の保存構成](#ledger-navigation-storage) |
 
 - 実装済みの家計簿IDはサーバー生成のランダムなUUIDをTEXTで保持し、作成・参加・要求記録の日時はUTC。家計簿名の制約は[家計簿API](specs/api/features/ledgers.md#3-家計簿の値業務制約)に従う。未実装の業務データの採番は上記の設計方針で別途検討する。
@@ -354,7 +354,8 @@ erDiagram
 | --- | --- |
 | `id` | API生成の招待UUID・主キー |
 | `ledger_id` | 参加先の家計簿ID |
-| `token` | [招待API](specs/api/features/invitations.md#3-招待の値業務制約)のトークン。平文で保持し、照合とリンクの再コピーに使う |
+| `token_hash` | [招待API](specs/api/features/invitations.md#3-招待の値業務制約)のトークン文字列のSHA-256ハッシュ。NOT NULL、UNIQUE。検索・照合・一意性保証に使う |
+| `token_encrypted` | 同一トークン文字列をASP.NET Core Data Protectionで保護した暗号文。NOT NULL。招待URLの再取得・再コピーに使う |
 | `created_by_auth_user_id` | 発行したアカウントID |
 | `created_at_utc` | 発行日時 |
 | `expires_at_utc` | 有効期限 |
@@ -362,7 +363,9 @@ erDiagram
 | `used_at_utc` | 使用日時。未使用はNULL |
 | `revoked_at_utc` | 取消日時。未取消はNULL |
 
-`used_by_auth_user_id` と `used_at_utc` は未使用時はともにNULLとし、招待消費時に参加者追加と同じトランザクションで設定する。状態は使用・取消日時と現在のUTC日時から判定する。期限切れ・使用済み・取消済みの行も保持し、自動削除しない。家計簿自体の削除は[家計簿API](specs/api/features/ledgers.md)に従う。家計簿・発行者・使用者にRESTRICTのFK、トークンに一意制約、家計簿IDと期限の複合索引を設ける。発行の成功記録は共通の `operation_requests` に `ledger-invitation.create` として保存する。外部契約は[招待API](specs/api/features/invitations.md)を参照する。
+`used_by_auth_user_id` と `used_at_utc` は未使用時はともにNULLとし、招待消費時に参加者追加と同じトランザクションで設定する。状態は使用・取消日時と現在のUTC日時から判定する。期限切れ・使用済み・取消済みの行も保持し、自動削除しない。家計簿自体の削除は[家計簿API](specs/api/features/ledgers.md)に従う。家計簿・発行者・使用者にRESTRICTのFK、`token_hash` に一意制約、家計簿IDと期限の複合索引を設ける。発行の成功記録は共通の `operation_requests` に `ledger-invitation.create` として保存する。外部契約は[招待API](specs/api/features/invitations.md)を参照する。
+
+トークンは平文で保存しない。発行時にハッシュと暗号文を同じ招待行へ原子的に保存する。preview・acceptの照合は入力トークンのハッシュを用い、照合自体に復号を要求しない。ハッシュはトークン文字列を大文字・小文字の変換や空白除去をせずに計算する。管理者への有効招待URLの返却には暗号文を復号し、発行済みの同一トークンを使用する。[既存のData Protection鍵管理](auth-session-security.md#保存と移行)を利用する。アカウント登録招待の保存契約とは分離する。
 
 <a id="支払方法の有効期間dec-119基本仕様確定未実装"></a>
 <a id="支払方法の候補表示dec-120仕様確定未実装"></a>
