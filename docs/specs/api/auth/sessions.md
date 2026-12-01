@@ -31,7 +31,7 @@
 
 | キー | 型・意味 |
 | --- | --- |
-| `authUserId` | 文字列。本人の認証ID |
+| `authUserId` | UUID文字列。本人の認証ID（[認証共通契約](security.md#json応答とクエリ)） |
 | `displayName` | 非nullの文字列。本人が登録した表示名 |
 | `isGlobalAdmin` | 真偽値。現在の全体Adminロール |
 | `expiresAtUtc` | UTCの日時文字列。固定のセッション期限 |

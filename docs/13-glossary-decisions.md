@@ -606,6 +606,7 @@
 | DEC-436 | **利用者確認済み（2026-12-01）** | Cookie専用APIの403からの画面復帰 | `GET /auth/me` で認証・本人・権限・本人確認状態を再確認し、画面で復帰を案内する。書込は自動再送しない。新しいAPI・エラーコードは設けない。正本は[Web画面の403復帰](ledger-onboarding.md#cookie専用apiの403からの復帰)。 |
 
 | DEC-437 | **利用者確認済み（2026-12-01）** | JSON要求のContent-Type拒否を統一 | DEC-419・DEC-434の欠落400を変更し、業務・認証の独自JSON本文必須操作ではContent-Type欠落・未対応とも415とする。既存の許容メディアタイプ、文字エンコーディング、本文不要操作、認証・検証順序、OAuth標準フォームの契約は維持する。正本は[業務JSON](specs/api/common/validation.md#jsonクエリ)・[認証JSON](specs/api/auth/security.md#本文と入力)。 |
+| DEC-438 | **利用者確認済み（2026-12-01）** | UUID通信形式の標準化 | 認証・業務APIの独自UUID項目を標準Guid解析・小文字D形式出力へ変更する。DB・生成版・値照合・空UUID・認証固有契約は維持する。正本は[UUID](specs/api/common/validation.md#uuid)。 |
 
 ## 4. 仕様変更の原則（提案）
 

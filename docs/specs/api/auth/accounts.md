@@ -15,7 +15,7 @@
 | メソッド・パス | 要求 | 成功 |
 | --- | --- | --- |
 | `GET /admin/accounts` | 本文なし | 200、管理用一覧 |
-| `POST /admin/accounts` | 必須・非nullで空UUIDでない `requestId` 文字列。任意の `adminNote` は文字列、nullまたは省略可 | 新規201／同一再送200、発行結果 |
+| `POST /admin/accounts` | 必須・非nullで空UUIDでない `requestId` UUID文字列。任意の `adminNote` は文字列、nullまたは省略可 | 新規201／同一再送200、発行結果 |
 | `POST /admin/accounts/{id}/enrollment-invitation` | 本文なし | 200、発行結果 |
 | `DELETE /admin/accounts/{id}/enrollment-invitation` | 本文なし | 204、本文なし |
 | `PATCH /admin/accounts/{id}/admin-note` | 必須キー `adminNote` は文字列またはnull | 204、本文なし |
@@ -24,7 +24,7 @@
 
 作成・管理メモ更新の要求はJSONオブジェクト。日時・JSONの型は[認証共通契約](security.md#json応答とクエリ)に従う。
 
-`{id}` は一覧の `authUserId`。操作入力として定義するクエリはない。`adminNote` は[保存用正規化](../common/validation.md#正規化と文字数)後に最大100 UTF-16コード単位。空欄はnull。同名・同一内容を許容する。メモは登録前・登録後・停止中のアカウントに設定でき、管理者にだけ返す。表示名、本人確認、ロール、招待、家計簿や人物に影響しない。PATCHでnull・正規化後の空欄を指定するとメモを解除する。
+`{id}` は一覧の `authUserId`（UUID）。UUIDの入出力形式と値照合は[認証共通契約](security.md#json応答とクエリ)に従う。操作入力として定義するクエリはない。`adminNote` は[保存用正規化](../common/validation.md#正規化と文字数)後に最大100 UTF-16コード単位。空欄はnull。同名・同一内容を許容する。メモは登録前・登録後・停止中のアカウントに設定でき、管理者にだけ返す。表示名、本人確認、ロール、招待、家計簿や人物に影響しない。PATCHでnull・正規化後の空欄を指定するとメモを解除する。
 
 ### 管理用一覧
 
@@ -32,7 +32,7 @@
 
 | キー | 型・意味 |
 | --- | --- |
-| `authUserId` | 文字列。認証ID |
+| `authUserId` | UUID文字列。認証ID |
 | `displayName` | 登録済みは非nullの文字列、未登録はnull |
 | `isEnabled` | 真偽値。利用可否 |
 | `adminNote` | 文字列またはnull。管理者専用メモ |
@@ -55,7 +55,7 @@
 
 | キー | 型・意味 |
 | --- | --- |
-| `authUserId` | 非nullの文字列。作成・再発行対象の認証ID |
+| `authUserId` | 非nullのUUID文字列。作成・再発行対象の認証ID |
 | `enrollmentUrl` | 初回作成・再発行では非nullのHTTPS URL文字列、作成成功の再送ではnull |
 | `expiresAtUtc` | 初回作成・再発行では非nullのUTC日時文字列、作成成功の再送ではnull |
 
