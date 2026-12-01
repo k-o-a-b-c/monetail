@@ -194,7 +194,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 11.0.x
       - uses: ./.github/actions/nuget-cache
         with:
           scope: api-shard-${{ matrix.shard }}
@@ -207,7 +207,7 @@ jobs:
           VSLANG: '1033'
         run: |
           mkdir -p "$RUNNER_TEMP/api-test-results"
-          dotnet vstest tests/Monetail.Api.Tests/bin/Release/net10.0/Monetail.Api.Tests.dll \
+          dotnet vstest tests/Monetail.Api.Tests/bin/Release/net11.0/Monetail.Api.Tests.dll \
             --ListTests > "$RUNNER_TEMP/api-test-results/inventory.txt"
       - name: Run API cases assigned to this shard
         run: |
@@ -326,7 +326,7 @@ jobs:
         with:
           dotnet-version: |
             8.0.x
-            10.0.x
+            11.0.x
       - uses: ./.github/actions/nuget-cache
         with:
           scope: api

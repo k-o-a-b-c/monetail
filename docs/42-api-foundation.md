@@ -4,9 +4,9 @@
 
 ## 実装した範囲
 
-同じリポジトリの`src/Monetail.Api/`に、C#／ASP.NET Core／.NET 10 LTSの独立したAPIを追加した。Minimal APIや今後の認証部品・資料を使いやすい構成とする。.NET 10は[公式サポート方針](https://dotnet.microsoft.com/en-us/platform/support/policy)のLTSを採用する。
+同じリポジトリの`src/Monetail.Api/`に、C#／ASP.NET Core／.NET 11の独立したAPIを置く。DEC-394に基づく移行で、[公式サポート方針](https://dotnet.microsoft.com/en-us/platform/support/policy)のSTSを採用する。
 
-Windows版は従来のVB／WinForms／.NET Framework 4.8と直接SQLite接続を維持する。APIは既存Windowsプロジェクトを参照せず、起動やテストに実データを必要としない。新規API用SQLiteの初期設定を明示コマンドで行い、通常起動では接続や移行を行わない。リポジトリ直下に`global.json`を置かず、既存の.NET 8テスト用CIからAPI用の.NET 10 SDKを分けている。
+Windows版は従来のVB／WinForms／.NET Framework 4.8と直接SQLite接続を維持する。APIは既存Windowsプロジェクトを参照せず、起動やテストに実データを必要としない。新規API用SQLiteの初期設定を明示コマンドで行い、通常起動では接続や移行を行わない。リポジトリ直下に`global.json`を置かず、既存の.NET 8テスト用CIからAPI用の.NET 11 SDKを分けている。
 
 | 対象 | 内容 |
 | --- | --- |
@@ -22,7 +22,7 @@ Windows版は従来のVB／WinForms／.NET Framework 4.8と直接SQLite接続を
 
 ## ローカル起動
 
-.NET 10 SDKを用意し、下記の[必須設定](#認証の必須設定)を外部設定で指定してから、リポジトリ直下で実行する。
+.NET 11 SDKを用意し、下記の[必須設定](#認証の必須設定)を外部設定で指定してから、リポジトリ直下で実行する。
 
 ```sh
 dotnet run --project src/Monetail.Api --urls http://127.0.0.1:5080

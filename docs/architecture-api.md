@@ -2,7 +2,7 @@
 
 [← 04 全体構成の入口](04-architecture.md)
 
-同じリポジトリの`src/Monetail.Api/`にC#／ASP.NET Core／.NET 10 LTSの独立プロジェクトを置く。Windows版のプロジェクト・モデルは参照しない。API専用SQLiteの初期化と初期管理者・登録コード発行を専用コマンドで行い、通常起動ではDBを自動作成・移行しない。既存Windows版DBの一度きりのSQL引継ぎと、Windows版を先にAPIへ接続する方針は[58](58-ledger-foundation-design.md)を参照する。リポジトリ直下にSDKを固定する`global.json`は置かず、API用CIでは.NET 10 SDK、既存テスト用CIでは従来の.NET 8 SDKを使う。認証の現行契約は[43](43-passkey-authentication-design.md)、起動・DB準備は[42](42-api-foundation.md)を正本とする。
+同じリポジトリの`src/Monetail.Api/`にC#／ASP.NET Core／.NET 11 STSの独立プロジェクトを置く。Windows版のプロジェクト・モデルは参照しない。API専用SQLiteの初期化と初期管理者・登録コード発行を専用コマンドで行い、通常起動ではDBを自動作成・移行しない。既存Windows版DBの一度きりのSQL引継ぎと、Windows版を先にAPIへ接続する方針は[58](58-ledger-foundation-design.md)を参照する。リポジトリ直下にSDKを固定する`global.json`は置かず、API用CIでは.NET 11 SDK、Windows ClientとWinUIでは.NET 10 SDK、旧VB版の検証では.NET 8ランタイムを使う。認証の現行契約は[43](43-passkey-authentication-design.md)、起動・DB準備は[42](42-api-foundation.md)を正本とする。
 
 
 ## 共通計算の参照関係（工程6-D4-B実装済み）
@@ -20,7 +20,7 @@ APIの`ReceiptCalculator`/`ReceiptValidation`は薄いアダプターとして�
 
 ## HTTP圧縮の実現方針
 
-外部契約は[HTTP本文の圧縮](specs/api/common/http.md#http本文の圧縮)を正本とする。実装の前提として現行.NET 10から.NET 11への移行を行う（DEC-394、未実装）。.NET 11のASP.NET Core標準の[要求圧縮解除](https://learn.microsoft.com/ja-jp/aspnet/core/fundamentals/middleware/request-decompression?view=aspnetcore-11.0)・[応答圧縮](https://learn.microsoft.com/ja-jp/aspnet/core/performance/response-compression?view=aspnetcore-11.0)を使用し、zstdのみを有効にする。圧縮形式の制限・適用範囲・展開上限・必要なエラー変換を通信境界で扱う。Clientは.NET標準のZstandard圧縮・HTTP展開機能を利用し、圧縮レベルはAPI・Clientともに`CompressionLevel.Fastest`とする。追加の外部ライブラリ・機能別圧縮処理・独自圧縮プロトコルは設けない。HTTPS圧縮の安全性は対象を限定して確保する。実装時は秘密情報と入力値が同じ圧縮本文に混在しないこと、およびHTTP zstdのウィンドウ制限への適合を確認する。
+外部契約は[HTTP本文の圧縮](specs/api/common/http.md#http本文の圧縮)を正本とする。DEC-394に基づき、APIを.NET 11へ移行した。HTTP圧縮は後続工程で実装する。.NET 11のASP.NET Core標準の[要求圧縮解除](https://learn.microsoft.com/ja-jp/aspnet/core/fundamentals/middleware/request-decompression?view=aspnetcore-11.0)・[応答圧縮](https://learn.microsoft.com/ja-jp/aspnet/core/performance/response-compression?view=aspnetcore-11.0)を使用し、zstdのみを有効にする。圧縮形式の制限・適用範囲・展開上限・必要なエラー変換を通信境界で扱う。Clientは.NET標準のZstandard圧縮・HTTP展開機能を利用し、圧縮レベルはAPI・Clientともに`CompressionLevel.Fastest`とする。追加の外部ライブラリ・機能別圧縮処理・独自圧縮プロトコルは設けない。HTTPS圧縮の安全性は対象を限定して確保する。実装時は秘密情報と入力値が同じ圧縮本文に混在しないこと、およびHTTP zstdのウィンドウ制限への適合を確認する。
 
 ## APIの責務と依存
 

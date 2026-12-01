@@ -278,6 +278,41 @@ public class DesktopOAuthTests
     }
 
     [Fact]
+    public async Task RefreshTokenReuseRevokesTheAuthorizationWithoutSigningOutTheBrowser()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var browser = app.Client();
+        await app.LoginAsync(browser);
+        using var native = Native(app);
+        var issued = await IssueAsync(app, browser, native);
+        var originalRefresh = issued.GetProperty("refresh_token").GetString()!;
+        using var firstRefresh = await RefreshAsync(native, originalRefresh);
+        Assert.Equal(HttpStatusCode.OK, firstRefresh.StatusCode);
+        var rotated = await firstRefresh.Content.ReadFromJsonAsync<JsonElement>();
+        var rotatedRefresh = rotated.GetProperty("refresh_token").GetString()!;
+        Assert.NotEqual(originalRefresh, rotatedRefresh);
+        native.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", rotated.GetProperty("access_token").GetString());
+
+        app.Time.Advance(TimeSpan.FromMinutes(1));
+        using var replay = await RefreshAsync(native, originalRefresh);
+        Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
+        Assert.Equal("invalid_grant", (await replay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
+        Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM OpenIddictAuthorizations WHERE Status='revoked'"));
+
+        using var access = await native.GetAsync("/auth/me");
+        Assert.Equal(HttpStatusCode.Unauthorized, access.StatusCode);
+        using var refresh = await RefreshAsync(native, rotatedRefresh);
+        Assert.Equal(HttpStatusCode.BadRequest, refresh.StatusCode);
+        Assert.Equal("invalid_grant", (await refresh.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
+        using var browserAccess = await browser.GetAsync("/auth/me");
+        Assert.Equal(HttpStatusCode.OK, browserAccess.StatusCode);
+
+        await IssueAsync(app, browser, native);
+        using var newAccess = await native.GetAsync("/auth/me");
+        Assert.Equal(HttpStatusCode.OK, newAccess.StatusCode);
+    }
+
+    [Fact]
     public async Task NativeLogoutRevokesOnlyItsOwnSessionAndDoesNotSignOutBrowser()
     {
         await using var app = await LoginTestApp.CreateAsync();

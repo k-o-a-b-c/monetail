@@ -47,7 +47,7 @@ public sealed partial class LedgerManagementService
             else
             {
                 // 行をUPDATEせず、保存済み版が一致するときだけ成功記録を挿入する。
-                var count = await context.Database.ExecuteSqlInterpolatedAsync($"""
+                var count = await context.Database.ExecuteSqlAsync($"""
                     INSERT INTO operation_requests(request_id,operation_type,actor_auth_user_id,request_hash,result_id,created_at_utc)
                     SELECT {input.RequestId},{"transfer.update"},{actor.Session.AuthUserId},{hash},{id},{Now}
                     WHERE EXISTS(SELECT 1 FROM ledger_transfers WHERE ledger_id={ledger} AND transfer_id={id} AND revision={update.Revision})

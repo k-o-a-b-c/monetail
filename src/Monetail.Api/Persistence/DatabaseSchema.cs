@@ -1,6 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Monetail.Api.Persistence;
 
@@ -9,8 +7,24 @@ internal static class DatabaseSchema
 {
     public static async Task CreateAsync(ApiDbContext context, CancellationToken token)
     {
+        var script = context.Database.GenerateCreateScript();
+        // EF Core 11で引用符が付く3列だけ、厳密な構造照合と.NET 10への切り戻しに使う従来のDDL表記を維持する。
+        // Migration導入時に、初回作成DDLと既存DBの互換性の扱いを見直す。
+        const string quoted = "\n" + """    "name" TEXT COLLATE "BINARY" NOT NULL,""";
+        const string legacy = "\n" + """    "name" TEXT COLLATE BINARY NOT NULL,""";
+        foreach (var table in new[] { "ledger_people", "ledger_categories", "ledger_payment_methods" })
+        {
+            var start = script.IndexOf($"CREATE TABLE \"{table}\" (", StringComparison.Ordinal);
+            if (start < 0) continue;
+            var end = script.IndexOf("\n);", start, StringComparison.Ordinal);
+            if (end < 0) continue;
+            var column = script.IndexOf(quoted, start, end - start, StringComparison.Ordinal);
+            if (column >= 0)
+                script = script[..column] + legacy + script[(column + quoted.Length)..];
+        }
+
         // 呼び出し元のSQLiteトランザクションを使用し、HasDataの初期値も同時に保存する。
-        await context.GetService<IRelationalDatabaseCreator>().CreateTablesAsync(token);
+        await context.Database.ExecuteSqlRawAsync(script, token);
         await context.Database.ExecuteSqlRawAsync(Triggers, token);
     }
 

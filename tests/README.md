@@ -886,7 +886,7 @@ Docker NAS配備はソース`3f5bd7d249d70580e5d2de7464b3dcbe7c364a81`の[CI 416
 ブラウザーのスクリプト検証はNode.jsで`node --test tests/Monetail.Api.Tests/registration-ui.test.js`を実行する。DOM・WebAuthn・通信だけを合成し、製品のスクリプト本体を実行する。CIではAPIテストと同じ検証入力に含める。API全件・Node検証・旧VB実計算照合と、同じAPI検証ジョブで必要になったDocker/Compose検証の成功後にだけ、api成功記録を保存する。旧VB実計算照合の入力もapiの指紋に含める。
 
 ```sh
-# .NET 10 / LinuxまたはWindows
+# .NET 11 / LinuxまたはWindows
 dotnet test tests/Monetail.Api.Tests/Monetail.Api.Tests.csproj --configuration Release
 dotnet test tests/Monetail.Windows.Client.Tests/Monetail.Windows.Client.Tests.csproj --configuration Release
 # .NET 10 / Windows

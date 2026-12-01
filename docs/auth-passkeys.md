@@ -44,7 +44,7 @@ discoverable credential（ResidentKey=Required）とUserVerification=Requiredを
 
 初回登録・一般公開の自己登録・追加登録・CLI復旧後の登録は、**Identityの登録検証成功後だけ**共通の`PasskeyNames.ForVerifiedRegistration`で初期名を決め、`UserPasskeyInfo.Name`へ保存する。登録時のパスキー名入力欄は設けず、従来のアカウント本人表示名の入力とは区別する。既存の鍵を起動・参照・ログイン時に自動改名しない。
 
-- 現行.NET 10の`UserPasskeyInfo`に`Aaguid`はないため、承認済みの代替方式として保存対象の`AttestationObject`から取得する。既存ASP.NET Core共有フレームワークの`System.Formats.Cbor.CborReader`でルートのCBORマップを構造的に読み、`authData`内のATフラグ・最小長を確認してネットワーク順の16バイトをUUIDへ変換する。独自CBORパーサー・反射による内部API利用・追加ライブラリは使わない。資格情報の検証はIdentityへ委ねる。
+- 初期名に使うAAGUIDは、従来と同じく保存対象の`AttestationObject`から取得する。既存ASP.NET Core共有フレームワークの`System.Formats.Cbor.CborReader`でルートのCBORマップを構造的に読み、`authData`内のATフラグ・最小長を確認してネットワーク順の16バイトをUUIDへ変換する。独自CBORパーサー・反射による内部API利用・追加ライブラリは使わない。資格情報の検証はIdentityへ委ねる。
 - 主要対応はGoogle パスワード マネージャー・1Password・Windows Hello・Bitwarden・Dashlane・Apple パスワード・iCloud キーチェーン（管理対象）の9 AAGUID。[実装内の対応表](../src/Monetail.Api/Authentication/PasskeyNames.cs)を使用し、未取得・未知・ゼロ・解析失敗は「パスキー」にする。任意の命名解析が失敗しても正常な登録を失敗させない。
 - AAGUIDは**編集可能な表示名だけ**に使い、プロバイダー・同期先・機種・所有者・真正性や安全性を保証しない。匿名化されたゼロ値、未収録や将来のAAGUIDからは判別できない。認証・認可・署名/Origin/UV等の判定へ流用しない。
 - 対応表はMITの[`passwordless-id/webauthn`内蔵メタデータ](https://github.com/passwordless-id/webauthn/blob/41842c401f8dd8cb40b53be6eef4bb9ee30913ee/src/authenticatorMetadata.ts)の主要項目を抽出し、日本語表示名を付けた。出典コミットと全文ライセンスは[同梱NOTICE](../src/Monetail.Api/Authentication/PasskeyNames.NOTICE)に記載し、publish/コンテナにも含める。元データはFIDO MDS・コミュニティ表を参照した表示用メタデータであり、信頼判定用の署名検証等を実装した意味ではない。
@@ -208,7 +208,7 @@ DEC-110の自己登録方式とDEC-111の設定を前提に、以下をAPIとDB�
 ## 根拠
 
 - [ASP.NET Core 10のパスキー](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/passkeys?view=aspnetcore-10.0)
-- [Identity APIとブラウザー認証](https://learn.microsoft.com/en-us/aspnet/core/security/identity-api-authorization?view=aspnetcore-10.0)、[MapIdentityApi v10.0.13](https://github.com/dotnet/aspnetcore/blob/v10.0.13/src/Identity/Core/src/IdentityApiEndpointRouteBuilderExtensions.cs)
+- [Identity APIとブラウザー認証](https://learn.microsoft.com/en-us/aspnet/core/security/identity-api-authorization?view=aspnetcore-11.0)、[MapIdentityApi v10.0.13](https://github.com/dotnet/aspnetcore/blob/v10.0.13/src/Identity/Core/src/IdentityApiEndpointRouteBuilderExtensions.cs)
 - [CSRF対策](https://learn.microsoft.com/en-us/aspnet/core/security/anti-request-forgery?view=aspnetcore-10.0)、[Data Protectionの永続化](https://learn.microsoft.com/en-us/aspnet/core/security/data-protection/configuration/overview?view=aspnetcore-10.0)
 - [WebAuthn仕様](https://www.w3.org/TR/webauthn-3/)
 
