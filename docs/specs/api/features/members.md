@@ -97,18 +97,18 @@ GETは共有参照枠、PATCH・DELETEは共有書込枠を使用する。
 
 ### HTTP状態・エラーコード
 
-| HTTP | `code` | 条件 | `field` |
+| HTTP | typeの末尾識別子 | 条件 | `field` |
 | --- | --- | --- | --- |
-| 400 | `invalid_input` | Content-Typeの欠落、文字エンコーディング不正、JSON形式・オブジェクト形式の不備、未知・重複キー | `null` |
+| 400 | `invalid_input` | 文字エンコーディング不正、JSON形式・オブジェクト形式の不備、未知・重複キー | 省略 |
 | 400 | `invalid_input` | 未知・重複クエリ、DELETEの必須クエリ欠落・UUID不正 | 該当クエリ名 |
 | 400 | `invalid_input` | 個別項目の型・値・必須キーの欠落、空UUIDなどの不備 | 該当項目名 |
 | 400 | `invalid_input` | PATCHで指定した人物が同一家計簿に存在しない（他家計簿の人物を含む） | `personId` |
-| 403 | `forbidden` | Admin権限がない | `null` |
-| 403 | `self_role_change` | 本人の役割の実値変更 | `null` |
-| 403 | `self_exclusion` | 本人の除外 | `null` |
-| 404 | `not_found` | 家計簿不在・未参加、または権限確認後の対象参加者不在 | `null` |
+| 403 | `forbidden` | Admin権限がない | 省略 |
+| 403 | `self_role_change` | 本人の役割の実値変更 | 省略 |
+| 403 | `self_exclusion` | 本人の除外 | 省略 |
+| 404 | `not_found` | 家計簿不在・未参加、または権限確認後の対象参加者不在 | 省略 |
 | 409 | `person_already_assigned` | 別の参加者に対応済みの人物を指定 | `personId` |
-| 409 | `revision_conflict` | 更新版の不一致 | `null` |
+| 409 | `revision_conflict` | 更新版の不一致 | 省略 |
 | 503 | `store_unavailable` | 業務処理の保存先障害等 | （キーなし） |
 
 対象参加者と対応人物の不存在の区別は[対象・参照先・検索条件の不存在](../common/errors.md#対象参照先検索条件の不存在)に従う。家計簿の不存在と未参加を区別する情報、内部例外・DBの詳細を応答に公開しない。

@@ -59,11 +59,11 @@ UUID・JSON・クエリの共通形式は[共通入力・検証](../common/valid
 
 ### HTTP状態・エラーコード
 
-| HTTP | `code` | 条件 | `field` |
+| HTTP | typeの末尾識別子 | 条件 | `field` |
 | --- | --- | --- | --- |
 | 400 | `invalid_input` | date欠落・型／書式・実在日不正 | `date` |
 | 400 | `invalid_input` | 未知・重複クエリ | 該当クエリ名 |
-| 404 | `not_found` | 家計簿不存在・非参加 | `null` |
+| 404 | `not_found` | 家計簿不存在・非参加 | 省略 |
 | 503 | `store_unavailable` | 保存先障害等 | （キーなし） |
 
 内部例外・DBの詳細を公開しない。全体障害を200・空配列・行単位の `no_data`／`overflow` に変換しない。

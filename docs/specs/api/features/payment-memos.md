@@ -93,16 +93,16 @@ GETは共有参照枠、PATCHは共有書込枠を使用する。
 
 ### HTTP状態・エラーコード
 
-| HTTP | `code` | 条件 | `field` |
+| HTTP | typeの末尾識別子 | 条件 | `field` |
 | --- | --- | --- | --- |
-| 400 | `invalid_input` | Content-Typeの欠落、文字エンコーディング不正、JSON構文・トップレベルのオブジェクト形式の不備、全階層の未知・重複JSONキー | `null` |
+| 400 | `invalid_input` | 文字エンコーディング不正、JSON構文・トップレベルのオブジェクト形式の不備、全階層の未知・重複JSONキー | 省略 |
 | 400 | `invalid_input` | 必須キー・型・値・構造の不備、未知・重複クエリ | 該当項目パスまたはクエリ名 |
 | 400 | `invalid_input` | 空配列 | `paymentMemos` |
 | 400 | `invalid_input` | 同一支払方法IDの重複 | 重複要素の `paymentMemos[i].paymentMethodId` |
-| 403 | `forbidden` | 書込ロール・個別権限不足 | `null` |
-| 404 | `not_found` | 家計簿不存在・非参加・対象支払方法不存在（他家計簿含む） | `null` |
+| 403 | `forbidden` | 書込ロール・個別権限不足 | 省略 |
+| 404 | `not_found` | 家計簿不存在・非参加・対象支払方法不存在（他家計簿含む） | 省略 |
 | 409 | `revision_conflict` | 第4節の版競合 | `paymentMemos[i].revision` |
-| 409 | `request_conflict` | 要求IDの不一致再使用 | `null` |
+| 409 | `request_conflict` | 要求IDの不一致再使用 | 省略 |
 | 503 | `store_unavailable` | 保存先障害等 | （キーなし） |
 
 支払方法IDは支払メモの操作対象を識別するIDであり、対象支払方法と未登録のメモ行は区別する。[対象・参照先・検索条件の不存在](../common/errors.md#対象参照先検索条件の不存在)に従う。内部例外・DB詳細は公開しない。[更新版競合時の認可](../common/concurrency.md#原子性認可)に従う。

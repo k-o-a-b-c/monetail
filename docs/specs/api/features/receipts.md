@@ -220,17 +220,17 @@ GETは共有参照枠、書込は共有書込枠を使用する。
 
 ### HTTP状態・エラーコード
 
-| HTTP | `code` | 条件 | `field` |
+| HTTP | typeの末尾識別子 | 条件 | `field` |
 | --- | --- | --- | --- |
-| 400 | `invalid_input` | Content-Typeの欠落、文字エンコーディング不正、JSON構文・トップレベルのオブジェクト形式の不備、全階層の未知・重複JSONキー | `null` |
+| 400 | `invalid_input` | 文字エンコーディング不正、JSON構文・トップレベルのオブジェクト形式の不備、全階層の未知・重複JSONキー | 省略 |
 | 400 | `invalid_input` | 個別項目の型・値・必須キー・配列／要素の構造・入力制約の不備（未知・重複キーを除く）、同一家計簿に存在しない指定マスタID（他家計簿を含む） | 該当項目パス |
 | 400 | `invalid_input` | 未知・重複クエリ、DELETEの必須クエリ欠落・UUID不正、不正な検索条件、月指定でのcursor指定 | 該当クエリ名 |
 | 400 | `invalid_cursor` | カーソルが不正・改ざん・検証不能または家計簿・条件不一致 | `cursor` |
 | 400 | `master_changed` | 下記のマスタ不整合 | 該当項目パス |
-| 403 | `forbidden` | 書込権限不足 | `null` |
-| 404 | `not_found` | 家計簿不存在・未参加、対象レシート・既存子IDの不在（他家計簿・別レシートを含む） | `null` |
-| 409 | `revision_conflict` | 更新版不一致 | `null` |
-| 409 | `request_conflict` | 要求IDの不一致再使用 | `null` |
+| 403 | `forbidden` | 書込権限不足 | 省略 |
+| 404 | `not_found` | 家計簿不存在・未参加、対象レシート・既存子IDの不在（他家計簿・別レシートを含む） | 省略 |
+| 409 | `revision_conflict` | 更新版不一致 | 省略 |
+| 409 | `request_conflict` | 要求IDの不一致再使用 | 省略 |
 | 503 | `store_unavailable` | 保存先障害等 | （キーなし） |
 
 内部例外・DBの詳細を応答に公開しない。
@@ -241,7 +241,7 @@ GETは共有参照枠、書込は共有書込枠を使用する。
 
 個別項目の`field`は0始まりの配列パス（例：`groups[0].details[2].personIds[0]`）。複数の入力エラーの扱いは共通の検証原則に従う。科目0件は`groups`、明細0件の科目は`groups[i].details`を返す。
 
-操作対象・既存子ID・参照先マスタ・検索条件の不存在の区別は[対象・参照先・検索条件の不存在](../common/errors.md#対象参照先検索条件の不存在)に従う。PUTで既存子IDを指定した場合、対象レシート内にそのグループまたは明細が存在しなければ404 `not_found`（`field=null`）とする。対象レシート内に存在する既存 `groupId` に対して保存済みと異なる `categoryId` を指定した場合は400 `invalid_input`（`field=groups[i].categoryId`）。同じ科目の既存グループに別の有効な既存 `groupId` を指定する、またはそのIDを省略する場合も400 `invalid_input`（`field=groups[i].groupId`）。これらの子ID・科目の業務制約は更新版照合後に検証する。別の既存グループに属する科目を既存 `groupId` に指定して両方の400条件に該当する場合は、`groups[i].categoryId` または `groups[i].groupId` のいずれかを返せばよく、優先順位は規定しない。他の複数不備も共通の検証原則に従う。
+操作対象・既存子ID・参照先マスタ・検索条件の不存在の区別は[対象・参照先・検索条件の不存在](../common/errors.md#対象参照先検索条件の不存在)に従う。PUTで既存子IDを指定した場合、対象レシート内にそのグループまたは明細が存在しなければ404 `not_found`（`field` 省略）とする。対象レシート内に存在する既存 `groupId` に対して保存済みと異なる `categoryId` を指定した場合は400 `invalid_input`（`field=groups[i].categoryId`）。同じ科目の既存グループに別の有効な既存 `groupId` を指定する、またはそのIDを省略する場合も400 `invalid_input`（`field=groups[i].groupId`）。これらの子ID・科目の業務制約は更新版照合後に検証する。別の既存グループに属する科目を既存 `groupId` に指定して両方の400条件に該当する場合は、`groups[i].categoryId` または `groups[i].groupId` のいずれかを返せばよく、優先順位は規定しない。他の複数不備も共通の検証原則に従う。
 
 金額の範囲超過・Decimal演算のオーバーフローは400 `invalid_input` とし、明細単位の計算は `groups[i].details[j]`、科目グループ単位の計算は `groups[i]`、レシート全体の計算は `groups` を `field` として返す。
 

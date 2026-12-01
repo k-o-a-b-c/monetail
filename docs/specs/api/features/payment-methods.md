@@ -129,24 +129,24 @@ GETは共有参照枠、POST・PATCH・DELETE・PUTは共有書込枠を使用�
 
 ### HTTP状態・エラーコード
 
-| HTTP | `code` | 条件 | `field` |
+| HTTP | typeの末尾識別子 | 条件 | `field` |
 | --- | --- | --- | --- |
-| 400 | `invalid_input` | Content-Typeの欠落、文字エンコーディング不正、JSON形式・オブジェクト形式の不備、未知・重複キー | `null` |
+| 400 | `invalid_input` | 文字エンコーディング不正、JSON形式・オブジェクト形式の不備、未知・重複キー | 省略 |
 | 400 | `invalid_input` | 未知・重複クエリ、DELETEの必須クエリ欠落・UUID不正 | 該当クエリ名 |
 | 400 | `invalid_input` | 個別項目の型・値・必須キーの欠落、空UUID、存在しない日付などの不備 | 該当項目名 |
 | 400 | `invalid_input` | POSTの新規要求で同一家計簿の所有者が存在しない | `ownerPersonId` |
 | 400 | `invalid_input` | 開始日が終了日より後 | `validTo` |
 | 400 | `invalid_input` | 所有者別順の配列・要素・全支払方法ID集合の不備 | `paymentMethodIds` |
-| 400 | `invalid_input` | 新規支払方法を末尾に追加する際、[DBの表示順管理](../../../ledger-core-schema.md#master-order-storage)で定める順位値の上限を超える | `null` |
-| 403 | `forbidden` | 操作に必要な権限がない | `null` |
-| 404 | `not_found` | 家計簿不在・未参加、または権限確認後の対象支払方法・PUT対象人物不在 | `null` |
+| 400 | `invalid_input` | 新規支払方法を末尾に追加する際、[DBの表示順管理](../../../ledger-core-schema.md#master-order-storage)で定める順位値の上限を超える | 省略 |
+| 403 | `forbidden` | 操作に必要な権限がない | 省略 |
+| 404 | `not_found` | 家計簿不在・未参加、または権限確認後の対象支払方法・PUT対象人物不在 | 省略 |
 | 409 | `duplicate_name` | 同一所有者内の同名登録・更新 | `name` |
-| 409 | `referenced` | 参照が残る支払方法の削除 | `null` |
+| 409 | `referenced` | 参照が残る支払方法の削除 | 省略 |
 | 409 | `payment_method_valuation_conflict` | 非NULL評価額の保存済み記録がある支払方法の`true`→`false`変更 | `hasValuation` |
 | 409 | `period_conflict` | PATCH適用後の有効期間外に期間検証対象の既存記録がある（第7節） | `validFrom` または `validTo` |
-| 409 | `revision_conflict` | 更新版の不一致 | `null` |
-| 409 | `request_conflict` | 成功記録のある要求IDの再利用で、第7節の同一性条件を満たさない | `null` |
-| 409 | `created_result_deleted` | 第7節の同一作成要求の再送で、作成結果の支払方法が削除済み | `null` |
+| 409 | `revision_conflict` | 更新版の不一致 | 省略 |
+| 409 | `request_conflict` | 成功記録のある要求IDの再利用で、第7節の同一性条件を満たさない | 省略 |
+| 409 | `created_result_deleted` | 第7節の同一作成要求の再送で、作成結果の支払方法が削除済み | 省略 |
 | 503 | `store_unavailable` | 業務処理の保存先障害等 | （キーなし） |
 
 期間競合時の `field` は[マスタの共通業務制約](../common/validation.md#マスタの共通業務制約)に従う。参照制約による削除拒否と保存先障害を区別し、内部例外・DBの詳細を応答に公開しない。

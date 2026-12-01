@@ -88,10 +88,10 @@ HTTP 200の成功応答はJSONオブジェクトを返す。[成功応答のJSON
 
 ### HTTP状態・エラーコード
 
-| HTTP | `code` | 条件 | `field` |
+| HTTP | typeの末尾識別子 | 条件 | `field` |
 | --- | --- | --- | --- |
 | 400 | `invalid_input` | `kind`不正、必須項目欠落、空の店名、不正UUID、未知・重複クエリ | 該当クエリ名 |
-| 404 | `not_found` | 家計簿不存在・未参加 | `null` |
+| 404 | `not_found` | 家計簿不存在・未参加 | 省略 |
 | 503 | `store_unavailable` | 保存先障害等 | （キーなし） |
 
 内部例外・DBの詳細を応答に公開しない。

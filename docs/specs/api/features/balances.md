@@ -133,9 +133,9 @@ GETは共有参照枠、PATCHは共有書込枠を使用する。
 
 ### HTTP状態・エラーコード
 
-| HTTP | `code` | 条件 | `field` |
+| HTTP | typeの末尾識別子 | 条件 | `field` |
 | --- | --- | --- | --- |
-| 400 | `invalid_input` | Content-Typeの欠落、文字エンコーディング不正、JSON構文・トップレベルのオブジェクト形式の不備、全階層の未知・重複JSONキー | `null` |
+| 400 | `invalid_input` | 文字エンコーディング不正、JSON構文・トップレベルのオブジェクト形式の不備、全階層の未知・重複JSONキー | 省略 |
 | 400 | `invalid_input` | 個別項目の型・値・必須キー・配列／要素の構造・入力制約の不備（未知・重複キーを除く）、同一家計簿に存在しない指定マスタID（他家計簿を含む） | 該当項目パス |
 | 400 | `invalid_input` | 未知・重複クエリ、年月・日付・UUID等の不正 | 該当クエリ名 |
 | 400 | `invalid_input` | `date` と `month` の両方が省略された | `month` |
@@ -146,11 +146,11 @@ GETは共有参照枠、PATCHは共有書込枠を使用する。
 | 400 | `invalid_input` | 同一の非null残高IDの重複 | 重複要素の `balances[i].balanceId` |
 | 400 | `invalid_input` | 両金額がnullで正規化後のメモが非null | `balances[i].memo` |
 | 400 | `invalid_cursor` | 全期間のcursor不正・改ざん・条件不一致等 | `cursor` |
-| 403 | `forbidden` | 書込ロール／所有者権限不足 | `null` |
-| 404 | `not_found` | 家計簿不存在・非参加・対象ID不存在（他家計簿含む） | `null` |
+| 403 | `forbidden` | 書込ロール／所有者権限不足 | 省略 |
+| 404 | `not_found` | 家計簿不存在・非参加・対象ID不存在（他家計簿含む） | 省略 |
 | 409 | `revision_conflict` | 現行版不一致 | `balances[i].revision` |
 | 409 | `duplicate_balance` | 追加・更新時点で日付と支払方法が重複 | `balances[i]` |
-| 409 | `request_conflict` | 要求IDの不一致再使用 | `null` |
+| 409 | `request_conflict` | 要求IDの不一致再使用 | 省略 |
 | 503 | `store_unavailable` | 保存先障害等 | （キーなし） |
 
 内部例外・DBの詳細を応答に公開しない。登録・更新時の支払方法・所有人物の有効期間不整合は400 `invalid_input`（`field=balances[i].paymentMethodId`）、評価額の登録不可は400 `invalid_input`（`field=balances[i].valuationAmount`）とする。

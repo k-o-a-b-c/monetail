@@ -63,7 +63,7 @@ HTTP 200の成功応答はJSONオブジェクトを返す。[成功応答のJSON
 
 ### HTTP状態・エラーコード
 
-| HTTP | `code` | 条件 | `field` |
+| HTTP | typeの末尾識別子 | 条件 | `field` |
 | --- | --- | --- | --- |
 | 400 | `invalid_input` | 未知・重複クエリ | 該当クエリ名 |
 | 503 | `store_unavailable` | 業務処理の保存先障害等 | （キーなし） |

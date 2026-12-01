@@ -131,18 +131,18 @@ GETは共有参照枠、書込は共有書込枠を使用する。
 
 ### HTTP状態・エラーコード
 
-| HTTP | `code` | 条件 | `field` |
+| HTTP | typeの末尾識別子 | 条件 | `field` |
 | --- | --- | --- | --- |
-| 400 | `invalid_input` | Content-Typeの欠落、文字エンコーディング不正、JSON構文・トップレベルのオブジェクト形式の不備、未知・重複JSONキー | `null` |
+| 400 | `invalid_input` | 文字エンコーディング不正、JSON構文・トップレベルのオブジェクト形式の不備、未知・重複JSONキー | 省略 |
 | 400 | `invalid_input` | 個別項目の型・必須キー・値・入力制約の不備 | 該当項目名 |
 | 400 | `invalid_input` | POST・PUTの新規要求の本文で指定した支払方法IDが同一家計簿に存在しない（他家計簿を含む） | `fromPaymentMethodId` または `toPaymentMethodId` |
 | 400 | `invalid_input` | 未知・重複クエリ、DELETEの必須クエリ欠落・UUID不正、不正な検索条件、月指定でのcursor指定 | 該当クエリ名 |
 | 400 | `invalid_cursor` | カーソル不正・改ざん・検証不能または家計簿・条件不一致 | `cursor` |
 | 400 | `master_changed` | 下記のマスタ不整合 | 該当する支払方法ID項目名 |
-| 403 | `forbidden` | 書込権限不足 | `null` |
-| 404 | `not_found` | 家計簿不存在・未参加、対象振替の不在（他家計簿を含む） | `null` |
-| 409 | `revision_conflict` | 更新版不一致 | `null` |
-| 409 | `request_conflict` | 要求IDの不一致再使用 | `null` |
+| 403 | `forbidden` | 書込権限不足 | 省略 |
+| 404 | `not_found` | 家計簿不存在・未参加、対象振替の不在（他家計簿を含む） | 省略 |
+| 409 | `revision_conflict` | 更新版不一致 | 省略 |
+| 409 | `request_conflict` | 要求IDの不一致再使用 | 省略 |
 | 503 | `store_unavailable` | 保存先障害等 | （キーなし） |
 
 内部例外・DBの詳細を応答に公開しない。同一支払方法の指定は `invalid_input`（`field=toPaymentMethodId`）。支払方法または所有人物の期間不整合は該当する `fromPaymentMethodId` または `toPaymentMethodId` を返す。

@@ -74,12 +74,12 @@ HTTP 200の成功応答はJSONオブジェクトを返す。[成功応答のJSON
 
 ### HTTP状態・エラーコード
 
-| HTTP | `code` | 条件 | `field` |
+| HTTP | typeの末尾識別子 | 条件 | `field` |
 | --- | --- | --- | --- |
 | 400 | `invalid_input` | 必須項目欠落、空の振替名、不正UUID、未知・重複クエリ | 該当クエリ名 |
 | 400 | `invalid_input` | 本人対応人物があり、同一家計簿に存在しない指定元ID（他家計簿を含む） | `fromPaymentMethodId` |
-| 403 | `forbidden` | Viewerによる自動補完、または本人対応人物があるEditorの指定元の所有者権限不足 | `null` |
-| 404 | `not_found` | 家計簿不存在・未参加 | `null` |
+| 403 | `forbidden` | Viewerによる自動補完、または本人対応人物があるEditorの指定元の所有者権限不足 | 省略 |
+| 404 | `not_found` | 家計簿不存在・未参加 | 省略 |
 | 503 | `store_unavailable` | 保存先障害等 | （キーなし） |
 
 内部例外・DBの詳細を公開しない。

@@ -118,19 +118,19 @@ GET・previewは共有参照枠、発行・取消・acceptは共有書込枠を�
 
 ### HTTP状態・エラーコード
 
-| HTTP | `code` | 条件 | `field` |
+| HTTP | typeの末尾識別子 | 条件 | `field` |
 | --- | --- | --- | --- |
-| 400 | `invalid_input` | Content-Typeの欠落、文字エンコーディング不正、JSON形式・オブジェクト形式の不備、未知・重複キー | `null` |
+| 400 | `invalid_input` | 文字エンコーディング不正、JSON形式・オブジェクト形式の不備、未知・重複キー | 省略 |
 | 400 | `invalid_input` | 未知・重複クエリ | 該当クエリ名 |
 | 400 | `invalid_input` | 個別項目の型・値・必須キーの欠落、空UUIDなどの不備 | 該当項目名 |
-| 400 | `invalid_input` | 新規参加の末尾追加で[DBの表示順管理](../../../ledger-core-schema.md#master-order-storage)の順位値上限を超える | `null` |
-| 403 | `forbidden` | 管理操作に必要な家計簿Admin権限がない | `null` |
-| 404 | `not_found` | 管理対象家計簿の不存在・未参加、対象招待の不存在（他家計簿のIDを含む）、発行再送の結果不在 | `null` |
-| 404 | `invitation_invalid` | preview・acceptでトークンが見つからない | `null` |
-| 409 | `request_conflict` | 成功記録のある要求IDの再利用で第7節の同一性条件を満たさない | `null` |
-| 409 | `invitation_used` | preview・accept・発行再送の結果または再発行対象が使用済み | `null` |
-| 409 | `invitation_revoked` | preview・accept・発行再送の結果または再発行対象が取消済み | `null` |
-| 409 | `invitation_expired` | preview・accept・発行再送の結果または再発行対象が期限切れ | `null` |
+| 400 | `invalid_input` | 新規参加の末尾追加で[DBの表示順管理](../../../ledger-core-schema.md#master-order-storage)の順位値上限を超える | 省略 |
+| 403 | `forbidden` | 管理操作に必要な家計簿Admin権限がない | 省略 |
+| 404 | `not_found` | 管理対象家計簿の不存在・未参加、対象招待の不存在（他家計簿のIDを含む）、発行再送の結果不在 | 省略 |
+| 404 | `invitation_invalid` | preview・acceptでトークンが見つからない | 省略 |
+| 409 | `request_conflict` | 成功記録のある要求IDの再利用で第7節の同一性条件を満たさない | 省略 |
+| 409 | `invitation_used` | preview・accept・発行再送の結果または再発行対象が使用済み | 省略 |
+| 409 | `invitation_revoked` | preview・accept・発行再送の結果または再発行対象が取消済み | 省略 |
+| 409 | `invitation_expired` | preview・accept・発行再送の結果または再発行対象が期限切れ | 省略 |
 | 503 | `store_unavailable` | 業務処理の保存先障害等 | （キーなし） |
 
 管理対象の不存在と未参加を区別する情報、内部例外・DBの詳細・失効招待の秘密値をエラー応答に公開しない。
