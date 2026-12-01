@@ -584,6 +584,7 @@
 | DEC-417 | **利用者確認済み（2026-12-01）** | 405のAllowヘッダー | 405では対応メソッドをAllowで通知する。標準ルーティングを利用し、認証・認可・404を維持。[共通HTTP境界・認可](specs/api/common/http.md#共通http境界認可)。 |
 | DEC-418 | **利用者確認済み（2026-12-01）** | 作成成功のLocation | 家計簿・レシート・振替の201では個別GETのURLを返す。人物・科目・支払方法・招待では必須とせず、既存応答・再送契約を維持。[共通HTTP契約](specs/api/common/http.md#作成成功のlocation)。 |
 | DEC-419 | **利用者確認済み（2026-12-01）** | 要求Content-Type | 業務JSON要求はapplication/jsonに限定。欠落400、他のメディアタイプ415。既存の文字コード検証と認証固有契約を維持。[共通入力・検証](specs/api/common/validation.md#jsonクエリ)。 |
+| DEC-420 | **利用者確認済み（2026-12-01）** | 415のAccept-Encoding | 要求圧縮の拒否時に受理可能形式を通知する。Content-Type不適合の415には付与しない。自動再送・自動切替なし。[HTTP圧縮](specs/api/common/http.md#本文上限と拒否)。 |
 
 ## 4. 仕様変更の原則（提案）
 
