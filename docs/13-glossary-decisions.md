@@ -613,6 +613,7 @@
 | DEC-442 | **利用者確認済み（2026-12-01）** | 本文不要APIの本文を操作入力に使用しない | DEC-402・413およびDEC-404の非圧縮非空本文拒否を廃止し、認証・業務APIの本文不要操作でClientは本文を送らず、APIは解析・検証・使用せず、未読本文はHTTPサーバー標準処理に委ねる。HTTP境界・サイズ制限・圧縮制限・認証認可・OAuth固有契約を維持。正本は[JSON・クエリ](specs/api/common/validation.md#jsonクエリ)・[認証共通](specs/api/auth/security.md#本文と入力)。 |
 | DEC-443 | **利用者確認済み（2026-12-02）** | JSON列挙値の入力名照合の標準化 | 役割・収支区分・税設定・周期の入力名称は大小文字非区別、応答は定義名称。文字列型・未定義値の拒否・値域・null・版照合順序・再送同一性・DB・認証固有契約を維持する。正本は[JSON列挙値](specs/api/common/validation.md#json列挙値)。 |
 | DEC-444 | **利用者確認済み（2026-12-02）** | 認証・業務APIのエラーをProblem Detailsへ統一 | RFC 9457のtype・title・status・detail、必要なfield、競合時latest（nullを含む）を用い、不要拡張は省略する。Clientは未知拡張を無視。HTTP状態・認可・検証順序・競合解消・再送・OAuth固有エラー・HTTP境界の本文なし拒否を維持する。正本は[業務エラー](specs/api/common/errors.md#業務エラー本文)・[認証共通](specs/api/auth/security.md#検証順序とエラー応答)。 |
+| DEC-445 | **利用者確認済み（2026-12-02）** | 要求IDの不一致再使用を422に分類 | 認証・業務APIで成功記録のある要求IDを異なる操作者・操作・対象・内容（個別契約に従う）で再使用した場合は422。業務のrequest_conflict識別子は維持。その他の409・同一成功再送・認可・保存・結果不明処理を維持する。正本は[共通再送](specs/api/common/retries.md#要求の識別再送)・[認証アカウント](specs/api/auth/accounts.md#作成再送と招待管理)。 |
 
 ## 4. 仕様変更の原則（提案）
 

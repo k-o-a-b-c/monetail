@@ -145,7 +145,7 @@ GETは共有参照枠、POST・PATCH・DELETE・PUTは共有書込枠を使用�
 | 409 | `payment_method_valuation_conflict` | 非NULL評価額の保存済み記録がある支払方法の`true`→`false`変更 | `hasValuation` |
 | 409 | `period_conflict` | PATCH適用後の有効期間外に期間検証対象の既存記録がある（第7節） | `validFrom` または `validTo` |
 | 409 | `revision_conflict` | 更新版の不一致 | 省略 |
-| 409 | `request_conflict` | 成功記録のある要求IDの再利用で、第7節の同一性条件を満たさない | 省略 |
+| 422 | `request_conflict` | 成功記録のある要求IDの再利用で、第7節の同一性条件を満たさない | 省略 |
 | 409 | `created_result_deleted` | 第7節の同一作成要求の再送で、作成結果の支払方法が削除済み | 省略 |
 | 503 | `store_unavailable` | 業務処理の保存先障害等 | （キーなし） |
 
