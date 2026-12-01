@@ -582,6 +582,7 @@
 | DEC-415 | **利用者確認済み（2026-11-30）** | JSON内の不正Unicode文字 | 単独サロゲート等は段階2の400 invalid_input、応答では応答異常。置換・補正なし、標準JSON処理を優先。[JSON・クエリ](specs/api/common/validation.md#jsonクエリ)。 |
 | DEC-416 | **利用者確認済み（2026-12-01）** | 401の認証ヘッダー | Cookie・Bearer両対応の保護APIで401にWWW-Authenticateを付与。無効・期限切れ・失効Bearerはinvalid_token、認証情報なし・Cookie認証失敗はBearer。[認証共通契約](auth-session-security.md#401応答の認証ヘッダー)。 |
 | DEC-417 | **利用者確認済み（2026-12-01）** | 405のAllowヘッダー | 405では対応メソッドをAllowで通知する。標準ルーティングを利用し、認証・認可・404を維持。[共通HTTP境界・認可](specs/api/common/http.md#共通http境界認可)。 |
+| DEC-418 | **利用者確認済み（2026-12-01）** | 作成成功のLocation | 家計簿・レシート・振替の201では個別GETのURLを返す。人物・科目・支払方法・招待では必須とせず、既存応答・再送契約を維持。[共通HTTP契約](specs/api/common/http.md#作成成功のlocation)。 |
 
 ## 4. 仕様変更の原則（提案）
 
