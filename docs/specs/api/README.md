@@ -273,6 +273,8 @@ docs/specs/api/
 
 **更新版の方式の見直し（既存契約維持）**：[RFC 9110 §§8.8.3、13.1.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.1)のETag・If-Matchと比較し、行ごとの更新版・独立した順序版・一括更新の全対象版照合・圧縮形式からの独立性を優先して、[更新版](common/concurrency.md#更新版)の既存契約を維持する。If-Matchの複数タグは代替条件であり、複数行の全版一致とは異なる。ETag／If-Matchへの置換や併用は行わない。UUID v4のrevision／orderRevision、JSON・クエリによる指定、409 revision_conflictとlatest、認可・再送・版の原子的照合・無変更時の版保持を維持し、必要なDBトランザクションと版照合処理を共通化できる範囲で簡素化する。全経路の実装照合・実行検証は未実施。
 
+**PATCH形式の見直し（既存契約維持）**：[RFC 5789 §2](https://www.rfc-editor.org/rfc/rfc5789.html#section-2)の部分更新・原子性に従い、[行属性のPATCHと無変更](common/concurrency.md#行属性のpatchと無変更)と機能別契約のJSONオブジェクト形式（application/json）を維持する。[RFC 7396 §2](https://www.rfc-editor.org/rfc/rfc7396.html#section-2)のJSON Merge Patchはnullによるメンバー削除・配列全体の置換を基本とするため、明示nullを未設定値として保持する行属性や、残高・支払メモの変更分一括処理に適さない。RFC 6902のJSON Patchも導入しない。必須revision、項目の省略と明示nullの区別、項目単位の認可、既存の検証順・無変更判定・版照合・全件の原子性を維持する。標準JSON処理と型付き入力を優先し、汎用パッチ処理基盤を追加しない。実装の全経路照合・実行検証は未実施。
+
 **マスタの共通契約**：既存の確定契約を[マスタの共通業務制約](common/validation.md#マスタの共通業務制約)と[マスタと家計簿一覧の変更・並び順](common/concurrency.md#マスタと家計簿一覧の変更並び順)へ集約。新しい業務仕様は追加しない。個別の同名判定範囲・参照元・権限・固有属性・応答・再送・実装差分は機能別契約と既存台帳記載を維持する。
 
 **カーソル共通契約**：既存の厳密な条件照合（検索語の大小文字・全半角・省略／空文字を区別）を維持し、[ページング](common/pagination.md)に集約。保護方式は[API構成](../../architecture-api.md#一覧カーソルの保護)。現行レシート・振替のData Protection・SHA-256・機能別purposeを確認済み。月指定のcursor拒否を400 invalid_inputへ揃える変更は既存台帳のとおり未対応。残高の実装を含め、UUID表記差・クエリ順・検索語表記差・省略／空文字・別機能／家計簿・改ざん・永続鍵・境界行削除・認可・月指定拒否を検証する。実行テスト未実施。
