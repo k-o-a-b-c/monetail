@@ -599,7 +599,7 @@
 | DEC-432 | **利用者確認済み（2026-12-01）** | 家計簿招待の通信失敗後の再送 | 同じ要求ID・対象で明示再送し、200・url=nullなら発行済みと判断して一覧を更新しURL取得不能を通知する。必要なら利用者が一覧から再発行する。自動再発行・専用復旧画面なし。[招待画面](ledger-invitations.md#winui-3の招待管理画面)。 |
 | DEC-433 | **利用者確認済み（2026-12-01）** | 無操作によるセッション失効は追加しない | 現行の固定期限・滑動延長なし・重要操作の本人再確認を維持する。無操作時間による追加失効は現時点では導入しない。第三者が利用可能な端末でのリスクは残る。[セッションの固定期限](specs/api/auth/sessions.md#固定期限と失効)。 |
 
-| DEC-434 | **利用者確認済み（2026-12-01）** | 認証・全体アカウント管理APIの境界と入力契約 | Cookie専用API・管理HTML／JSの拒否、独自JSON・本文・エラー、IP枠、チャレンジの消費・容量、保存用正規化は[認証共通契約](specs/api/auth/security.md)。ログイン済みのログイン／登録拒否は[セッション](specs/api/auth/sessions.md)・[登録](specs/api/auth/registration.md)、鍵数上限・改名は[パスキー](specs/api/auth/passkeys.md)、作成再送の同一入力照合は[全体アカウント管理](specs/api/auth/accounts.md)。OAuthとClientの更新契約はDEC-424、固定期限はDEC-433を参照。 |
+| DEC-434 | **利用者確認済み（2026-12-01）** | 認証・全体アカウント管理APIの境界と入力契約 | Cookie専用API・管理HTML／JSの拒否、独自JSON・本文・エラー、IP枠、チャレンジの消費・容量、保存用正規化は[認証共通契約](specs/api/auth/security.md)。自己登録では招待制による403をログイン済み状態による409より優先する。ログイン済みのログイン／登録拒否は[セッション](specs/api/auth/sessions.md)・[登録](specs/api/auth/registration.md)、鍵数上限・改名は[パスキー](specs/api/auth/passkeys.md)、作成再送の同一入力照合は[全体アカウント管理](specs/api/auth/accounts.md)。OAuthとClientの更新契約はDEC-424、固定期限はDEC-433を参照。 |
 
 | DEC-435 | **利用者確認済み（2026-12-01）** | 正式リリース前の認証データ・旧契約の互換性を廃止する | 初回登録後の表示名は必須とし、未登録のみnull。復旧時の表示名未設定例外、名前未設定の既存パスキーの補完、登録履歴による旧データ向け判定を維持しない。旧Windows版の業務データ引継ぎと通常の認証復旧・データ保護は変更しない。正本は[認証API](specs/api/README.md#auth-api)・[認証DB](auth-db.md)。 |
 
