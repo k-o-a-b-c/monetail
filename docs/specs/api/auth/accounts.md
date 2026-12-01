@@ -15,7 +15,7 @@
 | メソッド・パス | 要求 | 成功 |
 | --- | --- | --- |
 | `GET /admin/accounts` | 本文なし | 200、管理用一覧 |
-| `POST /admin/accounts` | 必須・非nullで空UUIDでない `requestId` UUID文字列。任意の `adminNote` は文字列、nullまたは省略可 | 新規201／同一再送200、発行結果 |
+| `POST /admin/accounts` | 必須の[Idempotency-Keyヘッダー](../common/retries.md#idempotency-keyヘッダー)。JSONオブジェクトの任意の `adminNote` は文字列、nullまたは省略可 | 新規201／同一再送200、発行結果 |
 | `POST /admin/accounts/{id}/enrollment-invitation` | 本文なし | 200、発行結果 |
 | `DELETE /admin/accounts/{id}/enrollment-invitation` | 本文なし | 204、本文なし |
 | `PATCH /admin/accounts/{id}/admin-note` | 必須キー `adminNote` は文字列またはnull | 204、本文なし |
@@ -77,7 +77,7 @@ URLの公開は発行成功時の1回に限る。
 | 操作 | 共通事前検証後の処理・確定条件 |
 | --- | --- |
 | 一覧 | 現在の全体Admin権限で対象一覧を取得・状態判定 → 応答 |
-| 作成 | 入力・正規化 → 要求IDと初回入力の照合 → 同一再送は200、不一致再使用は422、新規はアカウント・招待・メモ・成功記録を原子的に確定 → 201 |
+| 作成 | Idempotency-Key・入力の検証・正規化 → 要求IDと初回入力の照合 → 同一再送は200、不一致再使用は422、新規はアカウント・招待・メモ・成功記録を原子的に確定 → 201 |
 | 招待再発行 | 対象の存在・登録状態・鍵の有無を確認 → 既存招待の失効と新規発行を原子的に確定 → 応答 |
 | 招待取消 | 対象となる有効な招待を確認 → 該当する場合だけ失効 → 204 |
 | メモ更新 | 入力・正規化・対象の存在を確認 → 管理メモの確定 → 204 |

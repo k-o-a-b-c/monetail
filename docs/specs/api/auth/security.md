@@ -51,7 +51,7 @@
 
 ### JSON応答とクエリ
 
-- Monetail独自の認証ID・要求IDのUUID入出力形式と値照合は[共通UUID契約](../common/validation.md#uuid)に従う。認証固有の検証順序・失敗応答・OAuth／WebAuthnの値の形式は各固有契約に従う。
+- Monetail独自の認証ID・要求IDのUUID入出力形式と値照合は[共通UUID契約](../common/validation.md#uuid)に従う。アカウント作成の要求IDは[Idempotency-Keyヘッダー](../common/retries.md#idempotency-keyヘッダー)で送信する。認証固有の検証順序・失敗応答・OAuth／WebAuthnの値の形式は各固有契約に従う。
 
 - Monetail独自の成功JSONでは、各機能別の応答項目を返す。nullableと明記した項目はnullで返せる。文字列・真偽値・整数・オブジェクト・配列はJSONの型として区別する。
 - `message` のみを返す成功応答は `{"message":"…"}` のJSONオブジェクト。`message` は必須・非nullの文字列。案内文言そのものを機械判定に使用しない。
