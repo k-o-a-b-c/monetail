@@ -593,6 +593,7 @@
 | DEC-426 | **利用者確認済み（2026-12-01）** | 家計簿招待リンクの一回限り返却と再発行 | 発行成功時のみURLを返す。有効招待一覧にURLを含めず再コピーを廃止する。再発行は旧招待の取消と新規発行を原子的に行う。同一成功要求の再送では二重発行せずURLを返さない。具体的なAPI・画面契約は別途確定。[招待API](specs/api/features/invitations.md)。DEC-094・095の該当部分を変更。 |
 | DEC-427 | **利用者確認済み（2026-12-01）** | 家計簿招待トークンのDB構成 | `token` をSHA-256の `token_hash` に置き換える。平文・復元可能な暗号文は保存せず、ハッシュで照合・一意性を保証する。[DB保存構成](ledger-core-schema.md#ledger-invitations-storage)。DEC-097の保存内容を変更。 |
 | DEC-428 | **利用者確認済み（2026-12-01）** | 家計簿招待の再発行経路 | 既存の `POST /ledgers/{ledgerId}/invitations` に任意の `replaceInvitationId`（UUID）を追加する。省略時は新規発行、指定時は対象招待の取消と新規発行を原子的に実行し、他の招待は変更しない。既存の `requestId` による再送管理を利用し、再発行対象も要求同一性の判定に含める。状態別処理・応答・画面は別途確定。[招待API](specs/api/features/invitations.md)。 |
+| DEC-429 | **利用者確認済み（2026-12-01）** | 家計簿招待の再発行対象の状態 | 有効招待のみ再発行可能。使用済み・取消済み・期限切れはそれぞれ409 `invitation_used`・`invitation_revoked`・`invitation_expired`、不存在・他家計簿は404 `not_found`。同一成功要求の再送照合を旧招待の状態検証より先に行い、二重発行しない。[招待API](specs/api/features/invitations.md)。 |
 
 ## 4. 仕様変更の原則（提案）
 
