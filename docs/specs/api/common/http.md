@@ -16,6 +16,10 @@
 - 既存の全失効コマンドに家計簿参照を追加しない。
 - 業務APIは共通HTTP境界に従う。家計簿に依存しない共通税区分・税率履歴の認証・認可は[共通税区分・税率履歴API](../features/tax-rates.md)に従う。ログイン、固定HTTPS・ホスト検証・no-store、認証／保存障害時503を適用する。POST・PATCH・PUT・DELETEには本文64 KiB上限を適用し、Cookie認証ではOrigin・CSRFを検証する。有効なBearer認証の業務API要求はCookie用のOrigin・CSRF検証の対象外とする。認証方式ごとの詳細は[セッション保護](../../../auth-session-security.md)・[Windows認証](../../../auth-windows-oauth.md)に従う。GETは追加の本人再確認を要求しない。認証APIの既存のIP単位の回数制限は維持する。
 
+### 作成成功のLocation
+
+[RFC 9110 §15.3.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.3.2)に従い、個別GETを提供する家計簿・レシート・振替の201作成応答では作成されたリソースのURLを `Location` ヘッダーで返す。具体的なURL・本文・再送時のHTTP状態は機能別契約に従う。人物・科目・支払方法・招待では `Location` を必須とせず、一覧応答を維持する。ヘッダーのためだけに個別GETを追加しない。
+
 ## HTTP本文の圧縮
 
 ### 適用範囲
