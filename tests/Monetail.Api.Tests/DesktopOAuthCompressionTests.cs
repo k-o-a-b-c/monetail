@@ -320,6 +320,40 @@ public partial class DesktopOAuthTests
     }
 
     [Fact]
+    public async Task BusinessForbiddenAndNotFoundWithJsonBecomeEmpty406WhenNoFormatIsAllowed()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var browser = app.Client();
+        await app.LoginAsync(browser);
+        using var native = Native(app);
+        await IssueAsync(app, browser, native);
+        using var created = await native.PostAsJsonAsync("/ledgers", new { name = "権限確認", requestId = Guid.NewGuid() });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var ledger = await created.Content.ReadFromJsonAsync<JsonElement>();
+        var id = ledger.GetProperty("ledgerId").GetString();
+        app.Database.Execute($"UPDATE ledger_members SET role='Viewer' WHERE ledger_id='{id}'");
+
+        var missing = Guid.NewGuid();
+        var before = app.Database.Snapshot(app.Database.Tables());
+        foreach (var (path, status, code) in new[]
+        {
+            ($"/ledgers/{id}/invitations", HttpStatusCode.Forbidden, "forbidden"),
+            ($"/ledgers/{missing:D}/people", HttpStatusCode.NotFound, "not_found"),
+        })
+        {
+            using var normal = await SendBodyCodingAsync(native, HttpMethod.Get, path, "identity");
+            Assert.Equal(status, normal.StatusCode);
+            Assert.Equal(code, (await normal.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+            using var refused = await SendBodyCodingAsync(native, HttpMethod.Get, path, "*;q=0");
+            await AssertEmptyStatusAsync(refused, 406);
+        }
+
+        using var emptyNotFound = await SendBodyCodingAsync(native, HttpMethod.Get, $"/ledgers/{missing:D}", "*;q=0");
+        await AssertEmptyStatusAsync(emptyNotFound, 404);
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+    }
+
+    [Fact]
     public async Task KestrelCodingWorksOverHttpsAndTrustedForwardedHttps()
     {
         await using var app = await LoginTestApp.CreateAsync();
