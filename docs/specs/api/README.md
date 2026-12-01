@@ -237,6 +237,8 @@ docs/specs/api/
 
 **401の認証ヘッダー（DEC-416）**：正本は[認証共通契約](../../auth-session-security.md#401応答の認証ヘッダー)。現行 `DesktopTokenHandler.HandleChallengeAsync` は一律 `Bearer` を返し、`SessionCookieEvents.RedirectToLogin` と `PasskeyWeb` の認証失敗による早期401経路はヘッダーを付けていない。Cookie・Bearer両対応の保護APIで、認証情報なし・Cookie失効・無効／期限切れ／失効Bearerの401、認証DB障害503、権限不足403、Cookieへのフォールバック禁止、本文省略時のヘッダー維持、既存Clientの認証復帰を照合・検証する。Cookie専用経路・OAuth固有応答は対象外。コード照合は上記経路のみ、実行テスト未実施。
 
+**405のAllowヘッダー（DEC-417）**：正本は[共通HTTP境界・認可](common/http.md#共通http境界認可)。現行 `PasskeyWeb` は標準の `UseRouting` を使用し、振替APIテストに未対応メソッドの405・非変更確認がある。標準ルーティングの405に正しい `Allow` が付くこと、既存の認証・認可・404・非変更が維持されることを確認する。現行のヘッダー出力・全経路の照合・実行テストは未確認。独自メソッド管理や業務エラーコードは追加しない。
+
 ## 4. 共通契約の整理結果
 
 共通契約は次の6文書を正本とする。機能固有の条件・応答・例外は各機能別APIに残す。認証・アカウント管理APIの固有契約とDB・画面の責務は既存の各正本に従う。
