@@ -309,6 +309,48 @@ public sealed class LedgerManagementTests
         Assert.Null(app.Database.Scalar($"SELECT person_id FROM ledger_members WHERE auth_user_id='{account.UserId}'") as string);
     }
 
+    [Fact]
+    public async Task InvitationAcceptAndRevokeWithNoAcceptableResponseRollBackEntireTransaction()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var owner = await LoginAsync(app);
+        var id = await LedgerAsync(owner);
+        var route = $"/ledgers/{id}/invitations";
+        var invitation = (await Call(owner, "POST", route, new { requestId = Guid.NewGuid() }, HttpStatusCode.Created))
+            .GetProperty("invitation");
+        var cancellation = (await Call(owner, "POST", route, new { requestId = Guid.NewGuid() }, HttpStatusCode.Created))
+            .GetProperty("invitation");
+        var account = await app.AddAccountAsync();
+        using var guest = await LoginAsync(app, account);
+        var before = app.Database.Snapshot(app.Database.Tables());
+
+        var acceptInput = new { token = InviteToken(invitation) };
+        var revokePath = $"{route}/{cancellation.GetProperty("invitationId").GetString()}";
+        using var accept = new HttpRequestMessage(HttpMethod.Post, "/ledger-invitations/accept")
+        {
+            Content = JsonContent.Create(acceptInput)
+        };
+        using var revoke = new HttpRequestMessage(HttpMethod.Delete, revokePath);
+        accept.Headers.AcceptEncoding.ParseAdd("identity;q=0,zstd");
+        revoke.Headers.AcceptEncoding.ParseAdd("identity;q=0,zstd");
+
+        using var refusedJoin = await guest.SendAsync(accept);
+        Assert.Equal(HttpStatusCode.NotAcceptable, refusedJoin.StatusCode);
+        Assert.Empty(await refusedJoin.Content.ReadAsByteArrayAsync());
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+
+        using var refusedRevoke = await owner.SendAsync(revoke);
+        Assert.Equal(HttpStatusCode.NotAcceptable, refusedRevoke.StatusCode);
+        Assert.Empty(await refusedRevoke.Content.ReadAsByteArrayAsync());
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+
+        var joined = await Call(guest, "POST", "/ledger-invitations/accept", acceptInput);
+        Assert.Equal("joined", joined.GetProperty("status").GetString());
+        Assert.Equal(id, app.Database.Scalar($"SELECT last_opened_ledger_id FROM ledger_navigation WHERE auth_user_id='{account.UserId}'"));
+        var afterRevoke = await Call(owner, "DELETE", revokePath);
+        Assert.Empty(afterRevoke.GetProperty("invitations").EnumerateArray());
+    }
+
     [Theory]
     [InlineData("ledger_members")]
     [InlineData("ledger_invitations")]

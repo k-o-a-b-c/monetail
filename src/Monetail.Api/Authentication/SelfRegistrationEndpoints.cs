@@ -36,11 +36,11 @@ public static class SelfRegistrationEndpoints
         group.MapPost("/options", async (SelfRegistrationRequest request, HttpContext http, SelfRegistrationService service) =>
             Response(await service.BeginAsync(request.DisplayName, http)))
             .WithMetadata(new RegistrationOperation(true))
-            .AddEndpointFilter<AuthRequestFilter>().RequireRateLimiting("passkey-authentication");
+            .AddAuthRequestFilter().RequireRateLimiting("passkey-authentication");
         group.MapPost("/verify", async (HttpContext http, SelfRegistrationService service) =>
             Response(await service.CompleteAsync(http, http.RequestAborted)))
             .WithMetadata(new RegistrationOperation(false))
-            .AddEndpointFilter<AuthRequestFilter>().RequireRateLimiting("passkey-authentication");
+            .AddAuthRequestFilter().RequireRateLimiting("passkey-authentication");
     }
 
     /// <summary>URL表記の違いでも、実際に選択された登録経路を識別する。</summary>

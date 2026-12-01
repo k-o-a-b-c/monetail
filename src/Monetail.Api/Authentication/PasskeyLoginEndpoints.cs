@@ -20,13 +20,13 @@ public static class PasskeyLoginEndpoints
         {
             var json = await service.BeginAsync(request.TimeZone, http);
             return json is null ? Rejected() : Results.Content(json, "application/json");
-        }).AllowAnonymous().AddEndpointFilter<AuthRequestFilter>().RequireRateLimiting("passkey-authentication");
+        }).AllowAnonymous().AddAuthRequestFilter().RequireRateLimiting("passkey-authentication");
         group.MapPost("/login/verify", async (AssertionRequest request, HttpContext http, PasskeyLoginService service) =>
         {
             if (request.Credential.ValueKind != JsonValueKind.Object) return Rejected();
             return await service.CompleteAsync(request.Credential.GetRawText(), http, http.RequestAborted)
                 ? Results.Ok(new { message = "ログインしました。" }) : Rejected();
-        }).AllowAnonymous().AddEndpointFilter<AuthRequestFilter>().RequireRateLimiting("passkey-authentication");
+        }).AllowAnonymous().AddAuthRequestFilter().RequireRateLimiting("passkey-authentication");
         group.MapGet("/me", (HttpContext http) =>
         {
             var current = (CurrentSession)http.Items[typeof(CurrentSession)]!;
@@ -37,12 +37,12 @@ public static class PasskeyLoginEndpoints
                 expiresAtUtc = DateTime.SpecifyKind(current.Session.ExpiresAtUtc, DateTimeKind.Utc),
                 verifiedAtUtc = DateTime.SpecifyKind(current.Session.VerifiedAtUtc, DateTimeKind.Utc)
             });
-        }).RequireAuthorization().AddEndpointFilter<AuthRequestFilter>();
+        }).RequireAuthorization().AddAuthRequestFilter();
         group.MapPost("/logout", async (HttpContext http, PasskeyLoginService service) =>
         {
             await service.LogoutAsync(http, http.RequestAborted);
             return Results.NoContent();
-        }).RequireAuthorization().AddEndpointFilter<AuthRequestFilter>();
+        }).RequireAuthorization().AddAuthRequestFilter();
     }
 
     /// <summary>アカウントやパスキーの有無を明かさず、ログイン失敗を同じ401にする。</summary>

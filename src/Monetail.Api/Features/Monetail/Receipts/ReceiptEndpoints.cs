@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.DataProtection;
 using Monetail.Api.Authentication;
+using Monetail.Api.Http;
 using Monetail.Api.Features.Monetail.Ledgers;
 
 namespace Monetail.Api.Features.Monetail.Receipts;
@@ -9,7 +10,7 @@ public static class ReceiptEndpoints
     public static void Map(WebApplication app)
     {
         var routes = app.MapGroup("/ledgers/{ledgerId}/receipts").RequireAuthorization()
-            .AddEndpointFilter<AuthRequestFilter>().AddEndpointFilter<LedgerApiFilter>()
+            .WithBusinessFormat().AddAuthRequestFilter().AddEndpointFilter<LedgerApiFilter>()
             .AddEndpointFilter(async (invocation, next) =>
             {
                 try { return await next(invocation); }
@@ -29,13 +30,13 @@ public static class ReceiptEndpoints
             .RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         routes.MapPost("", async (string ledgerId, HttpContext http, LedgerManagementService service) =>
             Reply(http, ledgerId, await service.WriteReceiptAsync(ReceiptPayload.Uuid(ledgerId, "ledgerId"), null, await ReceiptPayload.ReadAsync(http), Current(http), http.RequestAborted)))
-            .RequireRateLimiting(LedgerRateLimits.WritePolicy);
+            .WithMetadata(new BusinessBodyPolicy(BusinessBody.NoSuccess)).RequireRateLimiting(LedgerRateLimits.WritePolicy);
         routes.MapPut("/{receiptId}", async (string ledgerId, string receiptId, HttpContext http, LedgerManagementService service) =>
             Reply(http, ledgerId, await service.WriteReceiptAsync(ReceiptPayload.Uuid(ledgerId, "ledgerId"), ReceiptPayload.Uuid(receiptId, "receiptId"), await ReceiptPayload.ReadAsync(http), Current(http), http.RequestAborted)))
-            .RequireRateLimiting(LedgerRateLimits.WritePolicy);
+            .WithMetadata(new BusinessBodyPolicy(BusinessBody.NoSuccess)).RequireRateLimiting(LedgerRateLimits.WritePolicy);
         routes.MapDelete("/{receiptId}", async (string ledgerId, string receiptId, HttpContext http, LedgerManagementService service) =>
             Reply(http, ledgerId, await service.DeleteReceiptAsync(ReceiptPayload.Uuid(ledgerId, "ledgerId"), ReceiptPayload.Uuid(receiptId, "receiptId"), await ReceiptPayload.ReadAsync(http), Current(http), http.RequestAborted)))
-            .RequireRateLimiting(LedgerRateLimits.WritePolicy);
+            .WithMetadata(new BusinessBodyPolicy(BusinessBody.NoSuccess)).RequireRateLimiting(LedgerRateLimits.WritePolicy);
     }
     private static CurrentSession Current(HttpContext http) => (CurrentSession)http.Items[typeof(CurrentSession)]!;
     private static IResult Reply(HttpContext http, string ledger, object result)

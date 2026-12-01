@@ -9,7 +9,7 @@ public static class PasskeyReauthenticationEndpoints
     public static void MapPasskeyReauthentication(this WebApplication app)
     {
         var group = app.MapGroup("/auth/reauthentication").RequireAuthorization()
-            .AddEndpointFilter<AuthRequestFilter>().RequireRateLimiting("passkey-authentication");
+            .AddAuthRequestFilter().RequireRateLimiting("passkey-authentication");
         group.MapPost("/options", async (HttpContext http, PasskeyReauthenticationService service) =>
         {
             var json = await service.BeginAsync(http, http.RequestAborted);

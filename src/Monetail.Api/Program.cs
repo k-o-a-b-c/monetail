@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Monetail.Api.Authentication;
 using Monetail.Api.Features.Accounts;
 using Monetail.Api.Features.Monetail.Ledgers;
+using Monetail.Api.Http;
 using Monetail.Api.Persistence;
 
 var command = args.FirstOrDefault();
@@ -89,6 +90,7 @@ try
         builder.Services.AddScoped<LedgerService>();
         builder.Services.AddScoped<LedgerManagementService>();
         builder.Services.AddLedgerRateLimits();
+        builder.Services.AddApiBodyCoding();
     }
 
     app = builder.Build();
@@ -164,6 +166,7 @@ if (isAuthCommand)
 }
 app.Logger.LogInformation("セッション期限の既定地域={TimeZone}", TimeZoneInfo.Local.Id);
 app.MapPasskeyWeb(app.Services.GetRequiredService<PasskeySettings>(), "/ledgers", "/ledger-invitations", "/ledger-invitation", "/ledger-invitation.js", "/connect", "/.well-known");
+app.UseApiBodyCoding();
 app.MapDesktopOAuth();
 app.MapAdminAccounts();
 app.MapLedgers();
