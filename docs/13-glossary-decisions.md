@@ -595,6 +595,7 @@
 | DEC-428 | **利用者確認済み（2026-12-01）** | 家計簿招待の再発行経路 | 既存の `POST /ledgers/{ledgerId}/invitations` に任意の `replaceInvitationId`（UUID）を追加する。省略時は新規発行、指定時は対象招待の取消と新規発行を原子的に実行し、他の招待は変更しない。既存の `requestId` による再送管理を利用し、再発行対象も要求同一性の判定に含める。状態別処理・応答・画面は別途確定。[招待API](specs/api/features/invitations.md)。 |
 | DEC-429 | **利用者確認済み（2026-12-01）** | 家計簿招待の再発行対象の状態 | 有効招待のみ再発行可能。使用済み・取消済み・期限切れはそれぞれ409 `invitation_used`・`invitation_revoked`・`invitation_expired`、不存在・他家計簿は404 `not_found`。同一成功要求の再送照合を旧招待の状態検証より先に行い、二重発行しない。[招待API](specs/api/features/invitations.md)。 |
 | DEC-430 | **利用者確認済み（2026-12-01）** | 家計簿招待の発行・再発行の成功応答 | GET・取消は `invitations` のみ。発行POSTの初回201・同一成功要求再送200は `invitations`・`invitationId`・`url` を返す。初回だけURL文字列、再送はnull。全一覧要素は招待ID・発行日時・有効期限の3項目。失効済み発行結果の再送拒否を維持する。DEC-353の成功応答の該当部分を変更。[招待API](specs/api/features/invitations.md#5-成功応答識別と並び順)。 |
+| DEC-431 | **利用者確認済み（2026-12-01）** | 家計簿招待の発行結果画面 | 初回発行・再発行成功時にのみContentDialogでURLを表示し、［コピー］［閉じる］を配置する。閉じたらURLを破棄。一覧には［再発行］［取消］を置き、再発行前に旧リンク失効を確認する。[招待画面](ledger-invitations.md#winui-3の招待管理画面)。 |
 
 ## 4. 仕様変更の原則（提案）
 
