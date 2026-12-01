@@ -123,7 +123,7 @@ GETは共有参照枠、書込は共有書込枠を使用する。
 | HTTP | `code` | 条件 | `field` |
 | --- | --- | --- | --- |
 | 400 | `invalid_input` | 本文不要の操作に非空本文を送信（[共通入力・検証](../common/validation.md#jsonクエリ)） | `null` |
-| 400 | `invalid_input` | Content-Typeの欠落・JSON非対応、文字エンコーディング不正、JSON構文・トップレベルのオブジェクト形式の不備、未知・重複JSONキー | `null` |
+| 400 | `invalid_input` | Content-Typeの欠落、文字エンコーディング不正、JSON構文・トップレベルのオブジェクト形式の不備、未知・重複JSONキー | `null` |
 | 400 | `invalid_input` | 個別項目の型・必須キー・値・入力制約の不備 | 該当項目名 |
 | 400 | `invalid_input` | POST・PUTの新規要求の本文で指定した支払方法IDが同一家計簿に存在しない（他家計簿を含む） | `fromPaymentMethodId` または `toPaymentMethodId` |
 | 400 | `invalid_input` | 未知・重複クエリ、不正な検索条件、月指定でのcursor指定 | 該当クエリ名 |

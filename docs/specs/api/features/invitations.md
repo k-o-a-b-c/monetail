@@ -108,7 +108,7 @@ GET・previewは共有参照枠、発行・取消・acceptは共有書込枠を�
 | HTTP | `code` | 条件 | `field` |
 | --- | --- | --- | --- |
 | 400 | `invalid_input` | 本文不要の操作に非空本文を送信（[共通入力・検証](../common/validation.md#jsonクエリ)） | `null` |
-| 400 | `invalid_input` | Content-Typeの欠落・JSON非対応、文字エンコーディング不正、JSON形式・オブジェクト形式の不備、未知・重複キー | `null` |
+| 400 | `invalid_input` | Content-Typeの欠落、文字エンコーディング不正、JSON形式・オブジェクト形式の不備、未知・重複キー | `null` |
 | 400 | `invalid_input` | 未知・重複クエリ | 該当クエリ名 |
 | 400 | `invalid_input` | 個別項目の型・値・必須キーの欠落、空UUIDなどの不備 | 該当項目名 |
 | 400 | `invalid_input` | 新規参加の末尾追加で[DBの表示順管理](../../../ledger-core-schema.md#master-order-storage)の順位値上限を超える | `null` |

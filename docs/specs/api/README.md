@@ -241,6 +241,8 @@ docs/specs/api/
 
 **作成成功のLocation（DEC-418）**：正本は[共通HTTP契約](common/http.md#作成成功のlocation)・[家計簿API第5節](features/ledgers.md#5-成功応答識別と並び順)。現行 `LedgerEndpoints` は初回作成で `Results.Created` に個別URLを指定しており、再送は `Results.Ok`。既存ヘッダーを維持し、家計簿一覧JSONへの応答変更後も新規作成IDとLocationの一致、UUID小文字N形式、個別GETの取得、再送200と非変更を検証する。レシート・振替の既存Location契約も維持する。人物・科目・支払方法・招待への個別GET追加は不要。実行テスト未実施。
 
+**要求Content-Type（DEC-419）**：正本は[共通入力・検証](common/validation.md#jsonクエリ)。現行 `LedgerApiSupport`・`ReceiptPayload` の `HasJsonContentType` は `+json` も受理し、不適合時に入力エラーを返す。業務APIのJSON本文をapplication/jsonに限定し、欠落400・他のメディアタイプ415・既存の文字エンコーディング不正400を区別する。既存の圧縮境界・本文不要操作・認証固有の契約を維持する。全業務書込の受付処理、Clientの415通知、非変更を照合・検証する。現行コード照合は上記箇所のみ、実行テスト未実施。
+
 ## 4. 共通契約の整理結果
 
 共通契約は次の6文書を正本とする。機能固有の条件・応答・例外は各機能別APIに残す。認証・アカウント管理APIの固有契約とDB・画面の責務は既存の各正本に従う。
