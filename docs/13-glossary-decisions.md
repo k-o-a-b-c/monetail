@@ -601,6 +601,8 @@
 
 | DEC-434 | **利用者確認済み（2026-12-01）** | 認証・全体アカウント管理APIの境界と入力契約 | Cookie専用API・管理HTML／JSの拒否、独自JSON・本文・エラー、IP枠、チャレンジの消費・容量、保存用正規化は[認証共通契約](specs/api/auth/security.md)。ログイン済みのログイン／登録拒否は[セッション](specs/api/auth/sessions.md)・[登録](specs/api/auth/registration.md)、鍵数上限・改名は[パスキー](specs/api/auth/passkeys.md)、作成再送の同一入力照合は[全体アカウント管理](specs/api/auth/accounts.md)。OAuthとClientの更新契約はDEC-424、固定期限はDEC-433を参照。 |
 
+| DEC-435 | **利用者確認済み（2026-12-01）** | 正式リリース前の認証データ・旧契約の互換性を廃止する | 初回登録後の表示名は必須とし、未登録のみnull。復旧時の表示名未設定例外、名前未設定の既存パスキーの補完、登録履歴による旧データ向け判定を維持しない。旧Windows版の業務データ引継ぎと通常の認証復旧・データ保護は変更しない。正本は[認証API](specs/api/README.md#auth-api)・[認証DB](auth-db.md)。 |
+
 ## 4. 仕様変更の原則（提案）
 
 2026-10時点の検討メモ。**現在の実装承認やDB運用のルールではありません**。事実と要件の区別、計算変更時の過去金額の保護、テストと実データ検証の区別などを重視した提案です。現在は[AGENTS.md](../AGENTS.md)と[API起動・DB初期化](42-api-foundation.md)を優先し、**正式リリース前にEF Core Migrationを追加せず、既存DBの自動更新も行いません**。検証の現在の正本は[tests/README](../tests/README.md)。
