@@ -605,6 +605,8 @@
 
 | DEC-436 | **利用者確認済み（2026-12-01）** | Cookie専用APIの403からの画面復帰 | `GET /auth/me` で認証・本人・権限・本人確認状態を再確認し、画面で復帰を案内する。書込は自動再送しない。新しいAPI・エラーコードは設けない。正本は[Web画面の403復帰](ledger-onboarding.md#cookie専用apiの403からの復帰)。 |
 
+| DEC-437 | **利用者確認済み（2026-12-01）** | JSON要求のContent-Type拒否を統一 | DEC-419・DEC-434の欠落400を変更し、業務・認証の独自JSON本文必須操作ではContent-Type欠落・未対応とも415とする。既存の許容メディアタイプ、文字エンコーディング、本文不要操作、認証・検証順序、OAuth標準フォームの契約は維持する。正本は[業務JSON](specs/api/common/validation.md#jsonクエリ)・[認証JSON](specs/api/auth/security.md#本文と入力)。 |
+
 ## 4. 仕様変更の原則（提案）
 
 2026-10時点の検討メモ。**現在の実装承認やDB運用のルールではありません**。事実と要件の区別、計算変更時の過去金額の保護、テストと実データ検証の区別などを重視した提案です。現在は[AGENTS.md](../AGENTS.md)と[API起動・DB初期化](42-api-foundation.md)を優先し、**正式リリース前にEF Core Migrationを追加せず、既存DBの自動更新も行いません**。検証の現在の正本は[tests/README](../tests/README.md)。
