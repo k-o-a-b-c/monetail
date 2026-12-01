@@ -56,27 +56,35 @@
 
 UUID・JSON・クエリの共通形式は[共通入力・検証](../common/validation.md)に従う。
 
-全操作でクエリパラメーターは定義しない。[共通の検証原則](../common/validation.md#共通の検証原則)に従う。
+DELETE以外の操作にクエリパラメーターは定義しない。[共通の検証原則](../common/validation.md#共通の検証原則)に従う。
 
 パスの `ledgerId`・`paymentMethodId` はUUID。
 
-GETには要求本文を必要としない。書込4操作（DELETEを含む）はJSONオブジェクトを送る。
+GET・DELETEには要求本文を必要としない。POST・PATCH・PUTはJSONオブジェクトを送る。
 
-| JSON項目 | 型 | POST | PATCH | DELETE | 所有者別順PUT |
-| --- | --- | --- | --- | --- | --- |
-| `requestId` | UUID文字列 | 必須 | — | — | — |
-| `ownerPersonId` | UUID文字列 | 必須 | — | — | 必須 |
-| `name` | 文字列 | 必須 | 任意 | — | — |
-| `validFrom` | 日付文字列または`null` | 任意 | 任意 | — | — |
-| `validTo` | 日付文字列または`null` | 任意 | 任意 | — | — |
-| `hasValuation` | 真偽値 | 任意 | 任意 | — | — |
-| `revision` | UUID文字列 | — | 必須 | 必須 | 必須 |
-| `paymentMethodIds` | UUID文字列の配列 | — | — | — | 必須 |
+| JSON項目 | 型 | POST | PATCH | 所有者別順PUT |
+| --- | --- | --- | --- | --- |
+| `requestId` | UUID文字列 | 必須 | — | — |
+| `ownerPersonId` | UUID文字列 | 必須 | — | 必須 |
+| `name` | 文字列 | 必須 | 任意 | — |
+| `validFrom` | 日付文字列または`null` | 任意 | 任意 | — |
+| `validTo` | 日付文字列または`null` | 任意 | 任意 | — |
+| `hasValuation` | 真偽値 | 任意 | 任意 | — |
+| `revision` | UUID文字列 | — | 必須 | 必須 |
+| `paymentMethodIds` | UUID文字列の配列 | — | — | 必須 |
 
 - 「任意」はキーの省略を許す。「—」は送信不可。`null`は表で明記した日付項目だけに許す。入力不備のエラーと検証の優先順位は第6節に従う。
 - POST・PATCHの日付項目の省略・null・期間検証は[マスタの共通業務制約](../common/validation.md#マスタの共通業務制約)に従う。
 - POSTの省略された`hasValuation`は`false`と同じ。`hasValuation`はJSONの`true`/`false`のみ受け付け、`null`・数値・文字列は不正とする。
 - 所有者別順PUTの `paymentMethodIds` は指定人物が所有する有効期間外を含む全支払方法IDを各1回、保存する順に並べる。他家計簿・他所有者・未知ID・重複・欠落を認めず、対象人物の支払方法0件の場合は空配列を指定する。複数人物を一括で並び替えたり所有者間で移動させたりしない。
+
+DELETEの要求クエリは次のとおり。本文は[共通入力・検証](../common/validation.md#jsonクエリ)に従い空とする。
+
+| クエリ | 必須 | 値・意味 |
+| --- | --- | --- |
+| `revision` | 必須 | 対象行の更新版（UUID） |
+
+[共通のDELETE要求契約](../common/validation.md#delete要求)に従う。
 
 ## 5. 成功応答・識別と並び順
 
@@ -125,7 +133,7 @@ GETは共有参照枠、POST・PATCH・DELETE・PUTは共有書込枠を使用�
 | --- | --- | --- | --- |
 | 400 | `invalid_input` | 本文不要の操作に非空本文を送信（[共通入力・検証](../common/validation.md#jsonクエリ)） | `null` |
 | 400 | `invalid_input` | Content-Typeの欠落、文字エンコーディング不正、JSON形式・オブジェクト形式の不備、未知・重複キー | `null` |
-| 400 | `invalid_input` | 未知・重複クエリ | 該当クエリ名 |
+| 400 | `invalid_input` | 未知・重複クエリ、DELETEの必須クエリ欠落・UUID不正 | 該当クエリ名 |
 | 400 | `invalid_input` | 個別項目の型・値・必須キーの欠落、空UUID、存在しない日付などの不備 | 該当項目名 |
 | 400 | `invalid_input` | POSTの新規要求で同一家計簿の所有者が存在しない | `ownerPersonId` |
 | 400 | `invalid_input` | 開始日が終了日より後 | `validTo` |
@@ -155,7 +163,7 @@ GETは共有参照枠、POST・PATCH・DELETE・PUTは共有書込枠を使用�
 | GET | 家計簿参加 → 未知・重複クエリの検証 → 支払方法一覧・所有者別順序版の取得 → 応答 |
 | POST | 家計簿参加・書込ロール → `ownerPersonId` の型／UUID・所有者に対する操作権限 → 未知・重複クエリの検証・必須項目・型・UUID・日付形式の検証・名前／期間／評価額属性の入力検証・正規化 → 再送照合（第7節） → 同一成功要求なら作成結果の存在、新規要求なら所有者の実在・同名・表示順上限を検証して作成 → 原子的な確定・応答 |
 | PATCH | 家計簿参加・書込ロール → 未知・重複クエリの検証・必須項目・型・UUID・日付形式の検証 → 対象支払方法の存在・所有者に対する権限 → 更新版の一致 → 名前・期間・評価額属性・同名・評価額属性の変更制限・既存参照との期間衝突の検証 → 更新 → 原子的な確定・応答 |
-| DELETE | 家計簿参加・書込ロール → 未知・重複クエリの検証・`revision` の型／形式 → 対象支払方法の存在・所有者に対する権限 → 更新版の一致 → 参照による削除制限 → 削除 → 原子的な確定・応答 |
+| DELETE | 家計簿参加・書込ロール → 未知・重複クエリの検証・`revision` の必須・UUID形式の検証 → 対象支払方法の存在・所有者に対する権限 → 更新版の一致 → 参照による削除制限 → 削除 → 原子的な確定・応答 |
 | 所有者別順PUT | 家計簿参加・書込ロール → 未知・重複クエリの検証・`ownerPersonId`・`revision`・`paymentMethodIds` の型／形式・UUIDの検証（所有者権限の判定に必要な入力は先に確認可） → 所有者への権限・対象人物の存在 → 所有者別順序版の一致 → 当該所有者の全支払方法ID集合の検証 → 順序保存 → 原子的な確定・応答 |
 
 所有者IDは作成POSTでは入力参照先、所有者別順PUTでは操作対象を識別するIDであり、不存在時は[対象・参照先・検索条件の不存在](../common/errors.md#対象参照先検索条件の不存在)に従う。作成の同一成功要求では所有者の実在確認・同名判定・採番を繰り返さない。作成結果が削除済みなら、所有者が削除済みでも `created_result_deleted` とする。PATCHで評価額属性の変更制限と期間競合が同時に成立する場合は `payment_method_valuation_conflict` を優先する。
