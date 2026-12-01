@@ -43,24 +43,32 @@
 
 UUID・JSON・クエリの共通形式は[共通入力・検証](../common/validation.md)に従う。
 
-全操作でクエリパラメーターは定義しない。[共通の検証原則](../common/validation.md#共通の検証原則)に従う。
+DELETE以外の操作にクエリパラメーターは定義しない。[共通の検証原則](../common/validation.md#共通の検証原則)に従う。
 
 パスの `ledgerId` はUUID。
 
-GETおよび2つの開くPOSTには要求本文を必要としない。開くPOSTの対象はパスまたは認証中のアカウントの最終選択から決まる。本文不要操作の扱いは[共通入力・検証](../common/validation.md#jsonクエリ)に従う。
+GET・DELETEおよび2つの開くPOSTには要求本文を必要としない。開くPOSTの対象はパスまたは認証中のアカウントの最終選択から決まる。本文不要操作の扱いは[共通入力・検証](../common/validation.md#jsonクエリ)に従う。
 
-作成POST・PATCH・並び順PUT・DELETEはJSONオブジェクトを送る。
+作成POST・PATCH・並び順PUTはJSONオブジェクトを送る。
 
-| JSON項目 | 型 | 作成POST | PATCH | DELETE | 並び順PUT |
-| --- | --- | --- | --- | --- | --- |
-| `requestId` | UUID文字列 | 必須 | — | — | — |
-| `name` | 文字列 | 必須 | 任意 | — | — |
-| `revision` | UUID文字列 | — | 必須 | 必須 | 必須 |
-| `ledgerIds` | UUID文字列の配列 | — | — | — | 必須 |
+| JSON項目 | 型 | 作成POST | PATCH | 並び順PUT |
+| --- | --- | --- | --- | --- |
+| `requestId` | UUID文字列 | 必須 | — | — |
+| `name` | 文字列 | 必須 | 任意 | — |
+| `revision` | UUID文字列 | — | 必須 | 必須 |
+| `ledgerIds` | UUID文字列の配列 | — | — | 必須 |
 
 - 「任意」はキーの省略を許す。「—」は送信不可。`null`は認めない。入力不備のエラーと検証の優先順位は第6節に従う。
 - PATCHの省略項目は変更しない。
 - 並び順PUTの `ledgerIds` は現在参加している全家計簿のIDを保存する順に各1回指定する。未参加・未知ID、重複・欠落を認めない。0件の場合は空配列。
+
+DELETEの要求クエリは次のとおり。本文は[共通入力・検証](../common/validation.md#jsonクエリ)に従い空とする。
+
+| クエリ | 必須 | 値・意味 |
+| --- | --- | --- |
+| `revision` | 必須 | 対象行の更新版（UUID） |
+
+[共通のDELETE要求契約](../common/validation.md#delete要求)に従う。
 
 ## 5. 成功応答・識別と並び順
 
@@ -71,6 +79,8 @@ GETおよび2つの開くPOSTには要求本文を必要としない。開くPOS
 | 一覧GET・作成POST・PATCH・並び順PUT・DELETE | 家計簿一覧JSONオブジェクト |
 | 個別GET・指定して開くPOST | 家計簿オブジェクト |
 | 最後の家計簿を開くPOST | 最終選択JSONオブジェクト |
+
+作成POSTの初回201では、作成された家計簿の個別GETのURL（`/ledgers/{ledgerId}`）を `Location` ヘッダーで返す。UUIDは[共通UUID契約](../common/validation.md#uuid)に従う。同一成功要求の再送は200とし、第7節に従う。
 
 家計簿一覧の保存順は[DBの表示順管理](../../../ledger-core-schema.md#master-order-storage)に従う。
 
@@ -114,8 +124,8 @@ GETと2つの開くPOSTは共有参照枠、作成POST・PATCH・DELETE・並び
 | HTTP | `code` | 条件 | `field` |
 | --- | --- | --- | --- |
 | 400 | `invalid_input` | 本文不要の操作に非空本文を送信（[共通入力・検証](../common/validation.md#jsonクエリ)） | `null` |
-| 400 | `invalid_input` | Content-Typeの欠落・JSON非対応、文字エンコーディング不正、JSON形式・オブジェクト形式の不備、未知・重複キー | `null` |
-| 400 | `invalid_input` | 未知・重複クエリ | 該当クエリ名 |
+| 400 | `invalid_input` | Content-Typeの欠落、文字エンコーディング不正、JSON形式・オブジェクト形式の不備、未知・重複キー | `null` |
+| 400 | `invalid_input` | 未知・重複クエリ、DELETEの必須クエリ欠落・UUID不正 | 該当クエリ名 |
 | 400 | `invalid_input` | 個別項目の型・値・必須キーの欠落、空UUIDなどの不備 | 該当項目名 |
 | 400 | `invalid_input` | 並び順の配列・要素・全家計簿ID集合の不備 | `ledgerIds` |
 | 400 | `invalid_input` | 新規家計簿を末尾に追加する際、[DBの表示順管理](../../../ledger-core-schema.md#master-order-storage)で定める順位値の上限を超える | `null` |
@@ -143,7 +153,7 @@ GETと2つの開くPOSTは共有参照枠、作成POST・PATCH・DELETE・並び
 | 最後を開くPOST | 未知・重複クエリの検証 → 本人の最終選択の確認 → 選択先の現在の参加確認（履歴なし・未参加なら `ledger:null`） → 有効な選択先のみ最終選択を更新 → 確定・応答 |
 | PATCH | 家計簿参加・Admin権限 → 未知・重複クエリの検証・`revision`・名前の型／形式 → 更新版の一致 → 名前の業務制約 → 更新 → 原子的な確定・応答 |
 | 並び順PUT | 未知・重複クエリの検証・`revision`・`ledgerIds` の型／形式・UUIDの検証 → 一覧の順序版の一致 → 本人の全家計簿ID集合の検証 → 順序保存 → 原子的な確定・応答 |
-| DELETE | 家計簿参加・Admin権限 → 未知・重複クエリの検証・`revision` の型／形式 → 更新版の一致 → 削除制約 → 削除・関連情報の更新 → 確定・応答（第7節に従い、削除前に参加・Admin権限を確認） |
+| DELETE | 家計簿参加・Admin権限 → 未知・重複クエリの検証・`revision` の必須・UUID形式の検証 → 更新版の一致 → 削除制約 → 削除・関連情報の更新 → 確定・応答（第7節に従い、削除前に参加・Admin権限を確認） |
 
 作成の成功再送では再作成しない。最後を開くPOSTで履歴がない場合、書込トランザクション内の参加確認で未参加の場合は200・`{"ledger":null}` とし、最終選択を変更しない。指定して開くPOSTで未参加の場合は404。削除時の自身の処理による参加行の消滅は権限喪失と扱わない（第7節）。
 

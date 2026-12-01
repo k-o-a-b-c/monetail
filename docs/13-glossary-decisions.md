@@ -580,6 +580,24 @@
 | DEC-413 | **利用者確認済み（2026-11-30）** | 本文不要GETの非空本文拒否 | 非空と判明した時点で400。本文全体は読み込まず、GET専用上限は追加しない。既存HTTP境界・圧縮要求415を優先。[JSON・クエリ](specs/api/common/validation.md#jsonクエリ)。 |
 | DEC-414 | **利用者確認済み（2026-11-30）** | JSON応答のContent-Type | 成功・業務エラーともapplication/json、charsetは省略またはutf-8。本文なしは指定不要、圧縮で変更しない。[JSON・クエリ](specs/api/common/validation.md#jsonクエリ)。 |
 | DEC-415 | **利用者確認済み（2026-11-30）** | JSON内の不正Unicode文字 | 単独サロゲート等は段階2の400 invalid_input、応答では応答異常。置換・補正なし、標準JSON処理を優先。[JSON・クエリ](specs/api/common/validation.md#jsonクエリ)。 |
+| DEC-416 | **利用者確認済み（2026-12-01）** | 401の認証ヘッダー | Cookie・Bearer両対応の保護APIで401にWWW-Authenticateを付与。無効・期限切れ・失効Bearerはinvalid_token、認証情報なし・Cookie認証失敗はBearer。[認証共通契約](auth-session-security.md#401応答の認証ヘッダー)。 |
+| DEC-417 | **利用者確認済み（2026-12-01）** | 405のAllowヘッダー | 405では対応メソッドをAllowで通知する。標準ルーティングを利用し、認証・認可・404を維持。[共通HTTP境界・認可](specs/api/common/http.md#共通http境界認可)。 |
+| DEC-418 | **利用者確認済み（2026-12-01）** | 作成成功のLocation | 家計簿・レシート・振替の201では個別GETのURLを返す。人物・科目・支払方法・招待では必須とせず、既存応答・再送契約を維持。[共通HTTP契約](specs/api/common/http.md#作成成功のlocation)。 |
+| DEC-419 | **利用者確認済み（2026-12-01）** | 要求Content-Type | 業務JSON要求はapplication/jsonに限定。欠落400、他のメディアタイプ415。既存の文字コード検証と認証固有契約を維持。[共通入力・検証](specs/api/common/validation.md#jsonクエリ)。 |
+| DEC-420 | **利用者確認済み（2026-12-01）** | 415のAccept-Encoding | 要求圧縮の拒否時に受理可能形式を通知する。Content-Type不適合の415には付与しない。自動再送・自動切替なし。[HTTP圧縮](specs/api/common/http.md#本文上限と拒否)。 |
+| DEC-421 | **利用者確認済み（2026-12-01）** | 429・503のRetry-After | 業務APIの429では制限解除までの残り秒数を切り上げて通知。保存先障害503は付与しない。自動再試行・カウントダウンなし。[共通HTTP契約](specs/api/common/http.md#retry-after)。 |
+| DEC-422 | **利用者確認済み（2026-12-01）** | 業務DELETEの本文廃止 | `revision`・`requestId` は各操作の既存必須条件を維持し、クエリへ移す。全業務DELETEは本文なし。認可・排他・再送・応答は維持。[共通入力・検証](specs/api/common/validation.md#delete要求)。 |
+| DEC-423 | **利用者確認済み（2026-12-01）** | 全件取得と追加の負荷対策 | 小規模利用を前提に、現行の全件取得・ページング・回数制限・Client通信上限を維持する。一律ページング化・業務データ件数制限・追加の同時実行数／処理時間制限は導入しない。全件取得の追加負荷試験・対策は問題発生時に検討する。既存の機能・境界・セキュリティ検証とHTTP圧縮の個別検証は維持する。[共通HTTP契約](specs/api/common/http.md#clientの通信制限)。 |
+| DEC-424 | **利用者確認済み（2026-12-01）** | OAuth更新トークンの再利用防止 | 更新成功ごとに新トークンを発行し、使用済み更新トークンの再利用検出時は該当Windowsセッションの関連トークンを失効させる。他セッションを維持し標準機能を優先。[Windows認証](auth-windows-oauth.md#更新トークンのローテーション)。 |
+| DEC-425 | **利用者確認済み（2026-12-01）** | 認証系参照APIの回数制限 | 小規模利用を前提に、既存の認証・自己登録・OAuthの制限を維持し、認証系参照APIに追加の回数制限を設けない。負荷・濫用の問題発生時に再検討する。[セッション保護](auth-session-security.md)。 |
+| DEC-426 | **利用者確認済み（2026-12-01）** | 家計簿招待リンクの一回限り返却と再発行 | 発行成功時のみURLを返す。有効招待一覧にURLを含めず再コピーを廃止する。再発行は旧招待の取消と新規発行を原子的に行う。同一成功要求の再送では二重発行せずURLを返さない。具体的なAPI・画面契約は別途確定。[招待API](specs/api/features/invitations.md)。DEC-094・095の該当部分を変更。 |
+| DEC-427 | **利用者確認済み（2026-12-01）** | 家計簿招待トークンのDB構成 | `token` をSHA-256の `token_hash` に置き換える。平文・復元可能な暗号文は保存せず、ハッシュで照合・一意性を保証する。[DB保存構成](ledger-core-schema.md#ledger-invitations-storage)。DEC-097の保存内容を変更。 |
+| DEC-428 | **利用者確認済み（2026-12-01）** | 家計簿招待の再発行経路 | 既存の `POST /ledgers/{ledgerId}/invitations` に任意の `replaceInvitationId`（UUID）を追加する。省略時は新規発行、指定時は対象招待の取消と新規発行を原子的に実行し、他の招待は変更しない。既存の `requestId` による再送管理を利用し、再発行対象も要求同一性の判定に含める。状態別処理・応答・画面は別途確定。[招待API](specs/api/features/invitations.md)。 |
+| DEC-429 | **利用者確認済み（2026-12-01）** | 家計簿招待の再発行対象の状態 | 有効招待のみ再発行可能。使用済み・取消済み・期限切れはそれぞれ409 `invitation_used`・`invitation_revoked`・`invitation_expired`、不存在・他家計簿は404 `not_found`。同一成功要求の再送照合を旧招待の状態検証より先に行い、二重発行しない。[招待API](specs/api/features/invitations.md)。 |
+| DEC-430 | **利用者確認済み（2026-12-01）** | 家計簿招待の発行・再発行の成功応答 | GET・取消は `invitations` のみ。発行POSTの初回201・同一成功要求再送200は `invitations`・`invitationId`・`url` を返す。初回だけURL文字列、再送はnull。全一覧要素は招待ID・発行日時・有効期限の3項目。失効済み発行結果の再送拒否を維持する。DEC-353の成功応答の該当部分を変更。[招待API](specs/api/features/invitations.md#5-成功応答識別と並び順)。 |
+| DEC-431 | **利用者確認済み（2026-12-01）** | 家計簿招待の発行結果画面 | 初回発行・再発行成功時にのみContentDialogでURLを表示し、［コピー］［閉じる］を配置する。閉じたらURLを破棄。一覧には［再発行］［取消］を置き、再発行前に旧リンク失効を確認する。[招待画面](ledger-invitations.md#winui-3の招待管理画面)。 |
+| DEC-432 | **利用者確認済み（2026-12-01）** | 家計簿招待の通信失敗後の再送 | 同じ要求ID・対象で明示再送し、200・url=nullなら発行済みと判断して一覧を更新しURL取得不能を通知する。必要なら利用者が一覧から再発行する。自動再発行・専用復旧画面なし。[招待画面](ledger-invitations.md#winui-3の招待管理画面)。 |
+| DEC-433 | **利用者確認済み（2026-12-01）** | 無操作によるセッション失効は追加しない | 現行の固定期限・滑動延長なし・重要操作の本人再確認を維持する。無操作時間による追加失効は現時点では導入しない。第三者が利用可能な端末でのリスクは残る。[セッション保護](auth-session-security.md)。 |
 
 ## 4. 仕様変更の原則（提案）
 
