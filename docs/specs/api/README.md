@@ -254,6 +254,8 @@ docs/specs/api/
 
 **日付・日時の共通形式（DEC-395・439）**：正本は[日付・日時](common/validation.md#日付日時)。業務・認証APIのUTC日時は標準JSON日時処理を優先し、秒精度・末尾Zへの固定変換を不要とする。現行招待API・認証API・ClientのUTC日時のシリアライズと読取を照合し、`Z`／`+00:00`、小数秒あり／なしのUTC値を扱えること、既存の保存精度、期限判定と境界条件を維持することを検証する。暦日・年月・ローカル取引日時の確定契約は維持し、年の両端、閏日、実在しない日付・時刻、固定桁、取引日時のオフセット・小数秒拒否、エラー優先順位を検証する。現行実装・テストとの全件照合・実行検証は未実施。
 
+**JSONキー検証の標準機能優先**：認証・業務APIの大小文字区別・未知／重複キー拒否は既存契約を維持する。 [.NET 10の厳密なJSON設定](https://learn.microsoft.com/ja-jp/dotnet/core/whats-new/dotnet-10/libraries#strict-json-serialization-options)（`PropertyNameCaseInsensitive=false`、`UnmappedMemberHandling=Disallow`、`AllowDuplicateProperties=false`）を優先し、必要に応じて `JsonDocumentOptions` の標準機能も比較する。`Strict` プリセットはnull許容注釈と必須コンストラクタ引数にも影響するため、camelCase、必須／省略／null、PATCHの項目存在判定、認証固有のWebAuthn標準オブジェクト等を確認して、適合する設定のみ採用する。トップレベル段階2・子オブジェクト段階4、既存field／失敗応答・認可・再送契約を維持し、必要な個別検証以外の重複処理を削除する。全経路の置換可能性と実行検証は未確認。
+
 **数値の共通形式（DEC-396）**：正本は[数値](common/validation.md#数値)。Int32整数・Int64金額文字列・Decimal文字列の既存契約を集約し、JSON整数の小数・指数表記の拒否を明示する。既存の保存範囲・金額単位・計算精度・同値判定・再送照合は変更しない。API／Clientの現行実装を照合し、JSON型・整数表記（100／100.0／1e2／文字列）、Int32／Int64境界、Int64金額文字列の正規形式、Decimalの同値表記・表現不能値、0とnull、古い版とのエラー優先順位、再送同一性を検証する。実装・テストとの全件照合は未実施。
 
 **共通エラーコード（DEC-397・コード名の変更は実装未対応）**：正本は[共通エラーコード](common/errors.md#共通エラーコード)。既存9種類と以下の統一後3種類を共通定義とする。API／Client／WinUIの分岐・関連テストを旧コードから切り替え、旧コードを最終契約として残さない。旧コードの互換動作は新設しない。HTTP状態・成立条件・認可・field・latest・エラー優先順位は維持する。旧コードの使用箇所は実装時に検索・照合する。
