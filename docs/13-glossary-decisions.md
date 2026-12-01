@@ -580,7 +580,6 @@
 | DEC-413 | **利用者確認済み（2026-11-30）** | 本文不要GETの非空本文拒否 | 非空と判明した時点で400。本文全体は読み込まず、GET専用上限は追加しない。既存HTTP境界・圧縮要求415を優先。[JSON・クエリ](specs/api/common/validation.md#jsonクエリ)。 |
 | DEC-414 | **利用者確認済み（2026-11-30）** | JSON応答のContent-Type | 成功・業務エラーともapplication/json、charsetは省略またはutf-8。本文なしは指定不要、圧縮で変更しない。[JSON・クエリ](specs/api/common/validation.md#jsonクエリ)。 |
 | DEC-415 | **利用者確認済み（2026-11-30）** | JSON内の不正Unicode文字 | 単独サロゲート等は段階2の400 invalid_input、応答では応答異常。置換・補正なし、標準JSON処理を優先。[JSON・クエリ](specs/api/common/validation.md#jsonクエリ)。 |
-
 | DEC-416 | **利用者確認済み（2026-12-01）** | 401の認証ヘッダー | Cookie・Bearer両対応の保護APIで401にWWW-Authenticateを付与。無効・期限切れ・失効Bearerはinvalid_token、認証情報なし・Cookie認証失敗はBearer。[認証共通契約](auth-session-security.md#401応答の認証ヘッダー)。 |
 
 ## 4. 仕様変更の原則（提案）
