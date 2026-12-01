@@ -2,11 +2,11 @@
 
 [API契約](specs/api/README.md#auth-api) · [初期化・復元と運用](42-api-foundation.md#db初期化登録復旧コマンド)
 
-認証・全体アカウント管理はAPI専用SQLiteを使用する。認証ストアから家計簿・人物・旧人物リンクへの外部キーは持たない。認証ID、パスキー、ロールはASP.NET Core Identity、OAuthはOpenIddictの標準モデルを使用する。登録時に利用者のパスワード・メールアドレスを要求しない。
+認証・全体アカウント管理はAPI専用SQLiteを使用する。認証ストアから家計簿・人物への外部キーは持たない。認証ID、パスキー、ロールはASP.NET Core Identity、OAuthはOpenIddictの標準モデルを使用する。登録時に利用者のパスワード・メールアドレスを要求しない。
 
 | 保存先 | 列・キーと制約 |
 | --- | --- |
-| Identity標準表 | `AspNetUsers` の `Id` を認証IDとし、`IsEnabled`（既定false）とnullableな `DisplayName` を保持。ロール・パスキーは標準のアカウント参照で保持 |
+| Identity標準表 | `AspNetUsers` の `Id` を認証IDとし、`IsEnabled`（既定false）とnullableな `DisplayName` を保持。未登録時はnull、初回登録成功時に非nullの表示名を保存し停止・復旧でも保持する。ロール・パスキーは標準のアカウント参照で保持し、登録済みパスキーの名前は非null |
 | `auth_sessions` | PK `IdHash`（セッション識別子のハッシュ）、`AuthUserId`（必須FK、削除制限）、`CreatedAtUtc`、`ExpiresAtUtc`、`VerifiedAtUtc`、nullableな `RevokedAtUtc`。地域IDは保存しない |
 | `auth_enrollment_codes` | PK `CodeHash`（SHA-256）、`AuthUserId`（必須FK、削除制限）、必須 `Purpose`、`CreatedAtUtc`、`ExpiresAtUtc`、nullableな `ConsumedAtUtc` と `RevokedAtUtc`。`AuthUserId` の部分一意索引は消費・失効の両方がnullの行を対象とする |
 | `auth_account_admin_notes` | `AuthUserId` がPK・FK（アカウント削除に連動）、nullableな `AdminNote`。行がなければ未設定 |
