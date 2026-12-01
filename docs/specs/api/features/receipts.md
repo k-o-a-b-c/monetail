@@ -29,9 +29,9 @@ APIは各要求で認証・対象家計簿への現在の参加と操作権限�
 | 取引日時 | ローカル日時（[共通の日付・日時形式](../common/validation.md#日付日時)）。税率・マスタ期間照合は日付部分を使用 |
 | 店名・所在地・品名 | 店名・品名は必須値、所在地は任意値。[保存用フリーテキストの共通契約](../common/validation.md#保存用フリーテキストの共通契約)に従う |
 | メモ | レシート・科目グループ・明細の各メモは任意値。[保存用フリーテキストの共通契約](../common/validation.md#保存用フリーテキストの共通契約)に従う |
-| 税設定 | `taxInclusionMode` は文字列 `Inclusive`（税込）・`Exclusive`（税抜）、`taxRoundingMode` は文字列 `Floor`（切り捨て）・`HalfUp`（四捨五入）のいずれかと完全一致する |
+| 税設定 | `taxInclusionMode` は文字列 `Inclusive`（税込）・`Exclusive`（税抜）、`taxRoundingMode` は文字列 `Floor`（切り捨て）・`HalfUp`（四捨五入）のいずれか（[共通のJSON列挙値](../common/validation.md#json列挙値)） |
 | 仮登録 | レシート単位の `isProvisional` は真偽値。後から確認・修正するための目印で、仮登録でも通常登録と同じ権限・必須項目・入力検証・保存条件を適用し、残高・収支・各種集計に通常どおり含める。更新で設定・解除できる |
-| 周期 | 間隔は1以上のInt32、単位は `Week`・`Month`・`Year`。両方設定または両方`null`。設定する場合は定期明細が1件以上必要 |
+| 周期 | 間隔は1以上のInt32、単位は `Week`・`Month`・`Year`（[共通のJSON列挙値](../common/validation.md#json列挙値)）。両方設定または両方`null`。設定する場合は定期明細が1件以上必要 |
 | 科目グループ | 1件以上、同一科目の重複不可。各グループに明細1件以上 |
 | 明細順 | `displayOrder` は0以上のInt32。同順位を許容 |
 | 単価・単位値引額 | 符号付きInt32 |

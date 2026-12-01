@@ -29,7 +29,7 @@
 | `name` | 必須。[保存用フリーテキストの共通契約](../common/validation.md#保存用フリーテキストの共通契約)に従う |
 | 同名判定 | 同一家計簿内の別科目（収支区分で分けない）を対象に[マスタの共通業務制約](../common/validation.md#マスタの共通業務制約)に従う |
 | `validFrom` / `validTo` | [マスタの共通業務制約](../common/validation.md#マスタの共通業務制約)の有効期間に従う |
-| `incomeExpense` | `Income`（収入）または `Expense`（支出）の完全一致。レシートグループから参照されている科目では実値の変更を禁止する |
+| `incomeExpense` | `Income`（収入）または `Expense`（支出）（[共通のJSON列挙値](../common/validation.md#json列挙値)）。レシートグループから参照されている科目では実値の変更を禁止する |
 | `taxCategoryCode` | [共通税区分・税率履歴API第3節](tax-rates.md#3-税区分税率履歴の値業務制約)の税区分コードのいずれかと完全一致する。新規明細の税率初期選択に使用する |
 | 有効期間の意味 | [マスタの共通業務制約](../common/validation.md#マスタの共通業務制約)に従う |
 | 既存データとの整合 | 以下の期間検証対象について[マスタの共通業務制約](../common/validation.md#マスタの共通業務制約)に従う |
