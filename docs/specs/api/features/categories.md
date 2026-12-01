@@ -51,26 +51,34 @@
 
 UUID・JSON・クエリの共通形式は[共通入力・検証](../common/validation.md)に従う。
 
-全操作でクエリパラメーターは定義しない。[共通の検証原則](../common/validation.md#共通の検証原則)に従う。
+DELETE以外の操作にクエリパラメーターは定義しない。[共通の検証原則](../common/validation.md#共通の検証原則)に従う。
 
 パスの `ledgerId`・`categoryId` はUUID。
 
-GETには要求本文を必要としない。書込4操作（DELETEを含む）はJSONオブジェクトを送る。
+GET・DELETEには要求本文を必要としない。POST・PATCH・PUTはJSONオブジェクトを送る。
 
-| JSON項目 | 型 | POST | PATCH | DELETE | 共通順PUT |
-| --- | --- | --- | --- | --- | --- |
-| `requestId` | UUID文字列 | 必須 | — | — | — |
-| `name` | 文字列 | 必須 | 任意 | — | — |
-| `validFrom` | 日付文字列または`null` | 任意 | 任意 | — | — |
-| `validTo` | 日付文字列または`null` | 任意 | 任意 | — | — |
-| `incomeExpense` | 文字列 | 必須 | 任意 | — | — |
-| `taxCategoryCode` | 文字列 | 必須 | 任意 | — | — |
-| `revision` | UUID文字列 | — | 必須 | 必須 | 必須 |
-| `categoryIds` | UUID文字列の配列 | — | — | — | 必須 |
+| JSON項目 | 型 | POST | PATCH | 共通順PUT |
+| --- | --- | --- | --- | --- |
+| `requestId` | UUID文字列 | 必須 | — | — |
+| `name` | 文字列 | 必須 | 任意 | — |
+| `validFrom` | 日付文字列または`null` | 任意 | 任意 | — |
+| `validTo` | 日付文字列または`null` | 任意 | 任意 | — |
+| `incomeExpense` | 文字列 | 必須 | 任意 | — |
+| `taxCategoryCode` | 文字列 | 必須 | 任意 | — |
+| `revision` | UUID文字列 | — | 必須 | 必須 |
+| `categoryIds` | UUID文字列の配列 | — | — | 必須 |
 
 - 「任意」はキーの省略を許す。「—」は送信不可。`null`は表で明記した日付項目だけに許す。入力不備のエラーと検証の優先順位は第6節に従う。
 - POST・PATCHの日付項目の省略・null・期間検証は[マスタの共通業務制約](../common/validation.md#マスタの共通業務制約)に従う。
 - 共通順PUTの `categoryIds` は有効期間外・収入・支出を含む当該家計簿の全科目IDを各1回、保存する順に並べる。他家計簿の科目ID・未知ID・重複・欠落を認めず、科目0件の場合は空配列を指定する。
+
+DELETEの要求クエリは次のとおり。本文は[共通入力・検証](../common/validation.md#jsonクエリ)に従い空とする。
+
+| クエリ | 必須 | 値・意味 |
+| --- | --- | --- |
+| `revision` | 必須 | 対象行の更新版（UUID） |
+
+[共通のDELETE要求契約](../common/validation.md#delete要求)に従う。
 
 ## 5. 成功応答・識別と並び順
 
@@ -113,7 +121,7 @@ GETは共有参照枠、POST・PATCH・DELETE・PUTは共有書込枠を使用�
 | --- | --- | --- | --- |
 | 400 | `invalid_input` | 本文不要の操作に非空本文を送信（[共通入力・検証](../common/validation.md#jsonクエリ)） | `null` |
 | 400 | `invalid_input` | Content-Typeの欠落、文字エンコーディング不正、JSON形式・オブジェクト形式の不備、未知・重複キー | `null` |
-| 400 | `invalid_input` | 未知・重複クエリ | 該当クエリ名 |
+| 400 | `invalid_input` | 未知・重複クエリ、DELETEの必須クエリ欠落・UUID不正 | 該当クエリ名 |
 | 400 | `invalid_input` | 個別項目の型・値・必須キーの欠落、空UUID、存在しない日付などの不備 | 該当項目名 |
 | 400 | `invalid_input` | 開始日が終了日より後 | `validTo` |
 | 400 | `invalid_input` | 共通順の配列・要素・全科目ID集合の不備 | `categoryIds` |
@@ -142,7 +150,7 @@ GETは共有参照枠、POST・PATCH・DELETE・PUTは共有書込枠を使用�
 | GET | 家計簿参加 → 未知・重複クエリの検証 → 科目一覧・順序版の取得 → 応答 |
 | POST | 家計簿参加・Admin権限 → 未知・重複クエリの検証・必須項目・型・UUID・日付形式の検証・名前／期間／収支区分／初期税区分の入力検証・正規化 → 再送照合（第7節） → 同一成功要求なら作成結果の存在、新規要求なら同名・表示順上限を検証して作成 → 原子的な確定・応答 |
 | PATCH | 家計簿参加・Admin権限 → 未知・重複クエリの検証・必須項目・型・UUID・日付形式の検証 → 対象科目の存在 → 更新版の一致 → 名前・期間・収支区分・初期税区分・同名・使用済み科目の収支変更制限・既存参照との期間衝突の検証 → 更新 → 原子的な確定・応答 |
-| DELETE | 家計簿参加・Admin権限 → 未知・重複クエリの検証・`revision` の型／形式 → 対象科目の存在 → 更新版の一致 → 参照による削除制限 → 削除 → 原子的な確定・応答 |
+| DELETE | 家計簿参加・Admin権限 → 未知・重複クエリの検証・`revision` の必須・UUID形式の検証 → 対象科目の存在 → 更新版の一致 → 参照による削除制限 → 削除 → 原子的な確定・応答 |
 | 共通順PUT | 家計簿参加・Admin権限 → 未知・重複クエリの検証・`revision`・`categoryIds` の型／形式・UUIDの検証 → 順序版の一致 → 全科目ID集合の検証 → 順序保存 → 原子的な確定・応答 |
 
 作成の同一成功要求では新規作成の同名判定・採番を行わず、作成結果が削除済みなら `created_result_deleted` とする。PATCHで使用済み科目の収支区分の変更制限と期間競合が同時に成立する場合は `category_income_expense_conflict` を優先する。
