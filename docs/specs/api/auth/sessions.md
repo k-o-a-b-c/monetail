@@ -22,7 +22,7 @@
 | キー | 型・意味 |
 | --- | --- |
 | `authUserId` | 文字列。本人の認証ID |
-| `displayName` | 文字列またはnull。本人が登録した表示名 |
+| `displayName` | 非nullの文字列。本人が登録した表示名 |
 | `isGlobalAdmin` | boolean。現在の全体Adminロール |
 | `expiresAtUtc` | UTCの日時文字列。固定のセッション期限 |
 | `verifiedAtUtc` | UTCの日時文字列。直近のパスキー本人確認 |
