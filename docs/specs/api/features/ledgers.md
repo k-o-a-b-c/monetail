@@ -114,7 +114,7 @@ UUIDの応答形式は[共通形式](../common/validation.md#uuid)に従う。�
 
 ### エラー本文
 
-本文形式・`field`・HTTP境界での拒否は[共通エラー応答](../common/errors.md#業務エラー本文)に従う。
+本文形式・エラー箇所・HTTP境界での拒否は[共通エラー応答](../common/errors.md#業務エラー本文)に従う。
 
 版競合時の `latest`：更新版競合時の最新情報。形式は後述。
 
@@ -122,7 +122,9 @@ GETと2つの開くPOSTは共有参照枠、作成POST・PATCH・DELETE・並び
 
 ### HTTP状態・エラーコード
 
-| HTTP | typeの末尾識別子 | 条件 | `field` |
+表のエラー箇所は `invalid_input` では `errors` のキー、それ以外の問題種別では `field` を表す。
+
+| HTTP | typeの末尾識別子 | 条件 | エラー箇所 |
 | --- | --- | --- | --- |
 | 400 | `invalid_input` | 文字エンコーディング不正、JSON形式・オブジェクト形式の不備、未知・重複キー | 省略 |
 | 400 | `invalid_input` | 未知・重複クエリ、DELETEの必須クエリ欠落・UUID不正 | 該当クエリ名 |

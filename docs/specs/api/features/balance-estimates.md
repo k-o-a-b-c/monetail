@@ -53,13 +53,15 @@ UUID・JSON・クエリの共通形式は[共通入力・検証](../common/valid
 
 ### エラー本文
 
-本文形式・`field`・HTTP境界での拒否は[共通エラー応答](../common/errors.md#業務エラー本文)に従う。
+本文形式・エラー箇所・HTTP境界での拒否は[共通エラー応答](../common/errors.md#業務エラー本文)に従う。
 
 共有参照枠を使用する。
 
 ### HTTP状態・エラーコード
 
-| HTTP | typeの末尾識別子 | 条件 | `field` |
+表のエラー箇所は `invalid_input` では `errors` のキー、それ以外の問題種別では `field` を表す。
+
+| HTTP | typeの末尾識別子 | 条件 | エラー箇所 |
 | --- | --- | --- | --- |
 | 400 | `invalid_input` | date欠落・型／書式・実在日不正 | `date` |
 | 400 | `invalid_input` | 未知・重複クエリ | 該当クエリ名 |

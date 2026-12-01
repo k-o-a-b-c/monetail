@@ -212,7 +212,7 @@ POSTは201 Created・本文なし、作成した詳細リソースのURL（`/led
 
 ### エラー本文
 
-本文形式・`field`・HTTP境界での拒否は[共通エラー応答](../common/errors.md#業務エラー本文)に従う。
+本文形式・エラー箇所・HTTP境界での拒否は[共通エラー応答](../common/errors.md#業務エラー本文)に従う。
 
 版競合時の `latest`：更新版競合時の最新レシート。形式は後述。
 
@@ -220,7 +220,9 @@ GETは共有参照枠、書込は共有書込枠を使用する。
 
 ### HTTP状態・エラーコード
 
-| HTTP | typeの末尾識別子 | 条件 | `field` |
+表のエラー箇所は `invalid_input` では `errors` のキー、それ以外の問題種別では `field` を表す。
+
+| HTTP | typeの末尾識別子 | 条件 | エラー箇所 |
 | --- | --- | --- | --- |
 | 400 | `invalid_input` | 文字エンコーディング不正、JSON構文・トップレベルのオブジェクト形式の不備、全階層の未知・重複JSONキー | 省略 |
 | 400 | `invalid_input` | 個別項目の型・値・必須キー・配列／要素の構造・入力制約の不備（未知・重複キーを除く）、同一家計簿に存在しない指定マスタID（他家計簿を含む） | 該当項目パス |
@@ -237,13 +239,13 @@ GETは共有参照枠、書込は共有書込枠を使用する。
 
 `master_changed` の成立条件は[共通エラー契約](../common/errors.md#master_changedの成立条件)に従う。対象の `field` は `paymentMethodId`（支払方法または所有人物の期間不整合）、`groups[i].categoryId`（科目の期間不整合）、`groups[i].details[j].expenseType`（科目との費用区分の不整合）、`groups[i].details[j].taxRate`（税率の不整合）、`groups[i].details[j].personIds[k]`（対象人物の期間不整合）とする。Clientの再取得対象は[マスタ不整合による保存拒否](../../../ledger-receipt-ui.md#マスタ不整合による保存拒否)に従う（DEC-376）。
 
-未知・重複JSONキーの検証段階と `field` の指定は[JSON・クエリ](../common/validation.md#jsonクエリ)に従う。
+未知・重複JSONキーの検証段階とエラー箇所の扱いは[JSON・クエリ](../common/validation.md#jsonクエリ)に従う。
 
-個別項目の`field`は0始まりの配列パス（例：`groups[0].details[2].personIds[0]`）。複数の入力エラーの扱いは共通の検証原則に従う。科目0件は`groups`、明細0件の科目は`groups[i].details`を返す。
+`invalid_input` の `errors` のキーは0始まりの配列パス（例：`groups[0].details[2].personIds[0]`）。複数の入力エラーの扱いは共通の検証原則に従う。科目0件は`groups`、明細0件の科目は`groups[i].details`を返す。
 
-操作対象・既存子ID・参照先マスタ・検索条件の不存在の区別は[対象・参照先・検索条件の不存在](../common/errors.md#対象参照先検索条件の不存在)に従う。PUTで既存子IDを指定した場合、対象レシート内にそのグループまたは明細が存在しなければ404 `not_found`（`field` 省略）とする。対象レシート内に存在する既存 `groupId` に対して保存済みと異なる `categoryId` を指定した場合は400 `invalid_input`（`field=groups[i].categoryId`）。同じ科目の既存グループに別の有効な既存 `groupId` を指定する、またはそのIDを省略する場合も400 `invalid_input`（`field=groups[i].groupId`）。これらの子ID・科目の業務制約は更新版照合後に検証する。別の既存グループに属する科目を既存 `groupId` に指定して両方の400条件に該当する場合は、`groups[i].categoryId` または `groups[i].groupId` のいずれかを返せばよく、優先順位は規定しない。他の複数不備も共通の検証原則に従う。
+操作対象・既存子ID・参照先マスタ・検索条件の不存在の区別は[対象・参照先・検索条件の不存在](../common/errors.md#対象参照先検索条件の不存在)に従う。PUTで既存子IDを指定した場合、対象レシート内にそのグループまたは明細が存在しなければ404 `not_found`（`field` 省略）とする。対象レシート内に存在する既存 `groupId` に対して保存済みと異なる `categoryId` を指定した場合は400 `invalid_input`（`errors` のキーは `groups[i].categoryId`）。同じ科目の既存グループに別の有効な既存 `groupId` を指定する、またはそのIDを省略する場合も400 `invalid_input`（`errors` のキーは `groups[i].groupId`）。これらの子ID・科目の業務制約は更新版照合後に検証する。別の既存グループに属する科目を既存 `groupId` に指定して両方の400条件に該当する場合は、`groups[i].categoryId` または `groups[i].groupId` の一方または両方を `errors` のキーとして返せばよく、優先順位は規定しない。他の複数不備も共通の検証原則に従う。
 
-金額の範囲超過・Decimal演算のオーバーフローは400 `invalid_input` とし、明細単位の計算は `groups[i].details[j]`、科目グループ単位の計算は `groups[i]`、レシート全体の計算は `groups` を `field` として返す。
+金額の範囲超過・Decimal演算のオーバーフローは400 `invalid_input` とし、明細単位の計算は `groups[i].details[j]`、科目グループ単位の計算は `groups[i]`、レシート全体の計算は `groups` を `errors` のキーとして返す。
 
 ### 検証の優先順位
 
@@ -261,7 +263,7 @@ GETは共有参照枠、書込は共有書込枠を使用する。
 
 整数入力はJSON整数としてInt64で解釈できることを先に検証する。この入力表現の範囲を超える値、Decimal文字列の不正形式・丸めなしでDecimalに表現できない値は再送照合・版照合前に400 `invalid_input` とする。単価・数量・単位値引額・表示順・周期間隔等の保存値のInt32範囲、正値・非負・列挙値・率の許容範囲等は成功再送の照合と新規要求の個別認可後、版照合前に検証する。実税率の有効性・DBに依存する計算結果は版照合後に検証する。古い版と数量 `2147483648` が重なっても400とする。版照合のないPOSTでは版照合段階を省略する。
 
-成功済み要求の再送は第7節に従い、上表の新規要求の処理へ進まない。新規POST・PUTの入力支払方法IDが存在しなければ400 `invalid_input`（`field=paymentMethodId`）。その他の業務制約は第3節・第4節に従う。
+成功済み要求の再送は第7節に従い、上表の新規要求の処理へ進まない。新規POST・PUTの入力支払方法IDが存在しなければ400 `invalid_input`（`errors` のキーは `paymentMethodId`）。その他の業務制約は第3節・第4節に従う。
 
 ### 更新版競合
 

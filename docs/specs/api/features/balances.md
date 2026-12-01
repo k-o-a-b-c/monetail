@@ -88,7 +88,7 @@ GETには要求本文を必要としない。PATCHはJSONオブジェクトを�
 | null | あり | 任意 | 400 invalid_input |
 | 不存在ID | あり | 任意 | 404（認可に従う） |
 
-両金額nullのときは正規化後のmemoもnullでなければならない。削除はbalanceId・revision・保存済み支払方法で判定し、dateとpaymentMethodIdは形式だけ検証する（送信値との一致や送信されたマスタの実在は要求しない）。ID・更新版・両金額がすべてnullの行では、必須キー・型・日付・UUID等の入力形式と新規書込に必要な基本権限（Admin、または本人対応人物のあるEditor）を検証するが、支払方法の実在・個別所有者権限・有効期間・評価額属性は検証しない。正規化後のメモがnullなら無操作行として扱い、行を作成・変更・削除しない。非nullなら業務値検証で400 `invalid_input`（`field=balances[i].memo`）とする。同一の非null残高IDの複数指定は400。配列に含まれない行は変更しない。
+両金額nullのときは正規化後のmemoもnullでなければならない。削除はbalanceId・revision・保存済み支払方法で判定し、dateとpaymentMethodIdは形式だけ検証する（送信値との一致や送信されたマスタの実在は要求しない）。ID・更新版・両金額がすべてnullの行では、必須キー・型・日付・UUID等の入力形式と新規書込に必要な基本権限（Admin、または本人対応人物のあるEditor）を検証するが、支払方法の実在・個別所有者権限・有効期間・評価額属性は検証しない。正規化後のメモがnullなら無操作行として扱い、行を作成・変更・削除しない。非nullなら業務値検証で400 `invalid_input`（`errors` のキーは `balances[i].memo`）とする。同一の非null残高IDの複数指定は400。配列に含まれない行は変更しない。
 
 ## 5. 成功応答・識別と並び順
 
@@ -126,7 +126,7 @@ PATCHは204 No Content、本文なし。成功済み同一要求の再送も同�
 
 ### エラー本文
 
-本文形式・`field`・HTTP境界での拒否は[共通エラー応答](../common/errors.md#業務エラー本文)に従う。
+本文形式・エラー箇所・HTTP境界での拒否は[共通エラー応答](../common/errors.md#業務エラー本文)に従う。
 
 版競合時の `latest`：更新版競合時の最新残高レコード（第5節と同じ7項目）。
 
@@ -134,13 +134,15 @@ GETは共有参照枠、PATCHは共有書込枠を使用する。
 
 ### HTTP状態・エラーコード
 
-| HTTP | typeの末尾識別子 | 条件 | `field` |
+表のエラー箇所は `invalid_input` では `errors` のキー、それ以外の問題種別では `field` を表す。
+
+| HTTP | typeの末尾識別子 | 条件 | エラー箇所 |
 | --- | --- | --- | --- |
 | 400 | `invalid_input` | 文字エンコーディング不正、JSON構文・トップレベルのオブジェクト形式の不備、全階層の未知・重複JSONキー | 省略 |
 | 400 | `invalid_input` | 個別項目の型・値・必須キー・配列／要素の構造・入力制約の不備（未知・重複キーを除く）、同一家計簿に存在しない指定マスタID（他家計簿を含む） | 該当項目パス |
 | 400 | `invalid_input` | 未知・重複クエリ、年月・日付・UUID等の不正 | 該当クエリ名 |
 | 400 | `invalid_input` | `date` と `month` の両方が省略された | `month` |
-| 400 | `invalid_input` | 日付指定時の他クエリ併用、月指定時のcursor指定 | 併用不可のクエリ名（複数ある場合はいずれか1件） |
+| 400 | `invalid_input` | 日付指定時の他クエリ併用、月指定時のcursor指定 | 併用不可のクエリ名（複数ある場合は1件以上） |
 | 400 | `invalid_input` | `balanceId` 非nullかつ `revision` がnull | `balances[i].revision` |
 | 400 | `invalid_input` | `balanceId` がnullかつ `revision` 非null | `balances[i].balanceId` |
 | 400 | `invalid_input` | 配列の件数が0 | `balances` |
@@ -154,9 +156,9 @@ GETは共有参照枠、PATCHは共有書込枠を使用する。
 | 422 | `request_conflict` | 要求IDの不一致再使用 | 省略 |
 | 503 | `store_unavailable` | 保存先障害等 | （キーなし） |
 
-内部例外・DBの詳細を応答に公開しない。登録・更新時の支払方法・所有人物の有効期間不整合は400 `invalid_input`（`field=balances[i].paymentMethodId`）、評価額の登録不可は400 `invalid_input`（`field=balances[i].valuationAmount`）とする。
+内部例外・DBの詳細を応答に公開しない。登録・更新時の支払方法・所有人物の有効期間不整合は400 `invalid_input`（`errors` のキーは `balances[i].paymentMethodId`）、評価額の登録不可は400 `invalid_input`（`errors` のキーは `balances[i].valuationAmount`）とする。
 
-未知・重複JSONキーの検証段階と `field` の指定は[JSON・クエリ](../common/validation.md#jsonクエリ)に従う。
+未知・重複JSONキーの検証段階とエラー箇所の扱いは[JSON・クエリ](../common/validation.md#jsonクエリ)に従う。
 
 ### 検証の優先順位
 

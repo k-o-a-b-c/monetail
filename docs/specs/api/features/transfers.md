@@ -123,7 +123,7 @@ POSTは201 Created、本文なし。必須の `Location: /ledgers/{ledgerId}/tra
 
 ### エラー本文
 
-本文形式・`field`・HTTP境界での拒否は[共通エラー応答](../common/errors.md#業務エラー本文)に従う。
+本文形式・エラー箇所・HTTP境界での拒否は[共通エラー応答](../common/errors.md#業務エラー本文)に従う。
 
 版競合時の `latest`：更新版競合時の最新振替。
 
@@ -131,7 +131,9 @@ GETは共有参照枠、書込は共有書込枠を使用する。
 
 ### HTTP状態・エラーコード
 
-| HTTP | typeの末尾識別子 | 条件 | `field` |
+表のエラー箇所は `invalid_input` では `errors` のキー、それ以外の問題種別では `field` を表す。
+
+| HTTP | typeの末尾識別子 | 条件 | エラー箇所 |
 | --- | --- | --- | --- |
 | 400 | `invalid_input` | 文字エンコーディング不正、JSON構文・トップレベルのオブジェクト形式の不備、未知・重複JSONキー | 省略 |
 | 400 | `invalid_input` | 個別項目の型・必須キー・値・入力制約の不備 | 該当項目名 |
@@ -145,7 +147,7 @@ GETは共有参照枠、書込は共有書込枠を使用する。
 | 422 | `request_conflict` | 要求IDの不一致再使用 | 省略 |
 | 503 | `store_unavailable` | 保存先障害等 | （キーなし） |
 
-内部例外・DBの詳細を応答に公開しない。同一支払方法の指定は `invalid_input`（`field=toPaymentMethodId`）。支払方法または所有人物の期間不整合は該当する `fromPaymentMethodId` または `toPaymentMethodId` を返す。
+内部例外・DBの詳細を応答に公開しない。同一支払方法の指定は `invalid_input`（`errors` のキーは `toPaymentMethodId`）。支払方法または所有人物の期間不整合は該当する `fromPaymentMethodId` または `toPaymentMethodId` を返す。
 
 `master_changed` は[共通エラー契約](../common/errors.md#master_changedの成立条件)に従い、該当支払方法IDに関する現行マスタとの期間不整合を対象とする。画面でのマスタ再取得は[振替画面](../../../ledger-transfer-ui.md)に従う。
 
