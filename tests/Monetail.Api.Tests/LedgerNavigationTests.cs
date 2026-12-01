@@ -85,20 +85,25 @@ public sealed class LedgerNavigationTests
     }
 
     [Fact]
-    public async Task BodyCannotSelectAnotherAccountOrLedger()
+    public async Task OpenRequestsRejectUnexpectedBodyWithoutChangingEitherAccountSelection()
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var client = await LoginAsync(app);
         var mine = await CreateAsync(client, "自分");
+        var selected = await CreateAsync(client, "選択済み");
         var otherAccount = await app.AddAccountAsync();
         using var other = await LoginAsync(app, otherAccount);
         var hidden = await CreateAsync(other, "秘密");
-        using var response = await client.PostAsJsonAsync($"/ledgers/{mine.LedgerId}/open",
-            new { authUserId = otherAccount.UserId, ledgerId = hidden.LedgerId });
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(mine, await response.Content.ReadFromJsonAsync<LedgerResponse>());
-        Assert.Equal(2L, app.Database.Scalar("SELECT COUNT(*) FROM ledger_navigation"));
-        Assert.Equal(mine.LedgerId, app.Database.Scalar($"SELECT last_opened_ledger_id FROM ledger_navigation WHERE auth_user_id='{app.UserId}'"));
+        var before = app.Database.Snapshot(app.Database.Tables());
+        foreach (var path in new[] { $"/ledgers/{mine.LedgerId}/open", "/ledgers/open-last" })
+        {
+            using var response = await client.PostAsJsonAsync(path,
+                new { authUserId = otherAccount.UserId, ledgerId = hidden.LedgerId });
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal("invalid_input", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        }
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(selected.LedgerId, app.Database.Scalar($"SELECT last_opened_ledger_id FROM ledger_navigation WHERE auth_user_id='{app.UserId}'"));
         Assert.Equal(hidden.LedgerId, app.Database.Scalar($"SELECT last_opened_ledger_id FROM ledger_navigation WHERE auth_user_id='{otherAccount.UserId}'"));
     }
 
