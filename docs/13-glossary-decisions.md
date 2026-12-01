@@ -591,6 +591,7 @@
 | DEC-424 | **利用者確認済み（2026-12-01）** | OAuth更新トークンの再利用防止 | 更新成功ごとに新トークンを発行し、使用済み更新トークンの再利用検出時は該当Windowsセッションの関連トークンを失効させる。他セッションを維持し標準機能を優先。[Windows認証](auth-windows-oauth.md#更新トークンのローテーション)。 |
 | DEC-425 | **利用者確認済み（2026-12-01）** | 認証系参照APIの回数制限 | 小規模利用を前提に、既存の認証・自己登録・OAuthの制限を維持し、認証系参照APIに追加の回数制限を設けない。負荷・濫用の問題発生時に再検討する。[セッション保護](auth-session-security.md)。 |
 | DEC-426 | **利用者確認済み（2026-12-01）** | 家計簿招待トークンの暗号化保存 | ASP.NET Core Data Protectionと既存の永続鍵管理を利用し、平文保存を廃止する。リンク再コピー・照合・期限・取消・再送契約を維持。具体的なDB構成・照合方式は別途確定。[DB保存構成](ledger-core-schema.md#ledger-invitations-storage)。 |
+| DEC-427 | **利用者確認済み（2026-12-01）** | 家計簿招待トークンのDB構成 | `token` をSHA-256の `token_hash` とData Protectionの `token_encrypted` に置き換える。前者は照合・一意制約、後者は同一URLの再取得に使用する。API・画面契約は維持。[DB保存構成](ledger-core-schema.md#ledger-invitations-storage)。 |
 
 ## 4. 仕様変更の原則（提案）
 
