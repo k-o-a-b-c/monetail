@@ -19,13 +19,13 @@ public static class PasskeyEnrollmentEndpoints
         {
             var json = await service.BeginAsync(request.Token, request.DisplayName, http, http.RequestAborted);
             return json is null ? Rejected() : Results.Content(json, "application/json");
-        }).WithMetadata(new BrowserEnrollment()).AddEndpointFilter<AuthRequestFilter>().RequireRateLimiting("passkey-authentication");
+        }).WithMetadata(new BrowserEnrollment()).AddAuthRequestFilter().RequireRateLimiting("passkey-authentication");
         group.MapPost("/enrollment/verify", async (AttestationRequest request, HttpContext http, PasskeyEnrollmentService service) =>
         {
             if (request.Credential.ValueKind != JsonValueKind.Object) return Rejected();
             return await service.CompleteAsync(request.Credential.GetRawText(), http, http.RequestAborted)
                 ? Results.Ok(new { message = "パスキーを登録しました。" }) : Rejected();
-        }).WithMetadata(new BrowserEnrollment()).AddEndpointFilter<AuthRequestFilter>().RequireRateLimiting("passkey-authentication");
+        }).WithMetadata(new BrowserEnrollment()).AddAuthRequestFilter().RequireRateLimiting("passkey-authentication");
     }
 
     public static bool IsEndpoint(HttpContext http) => http.GetEndpoint()?.Metadata.GetMetadata<BrowserEnrollment>() is not null;

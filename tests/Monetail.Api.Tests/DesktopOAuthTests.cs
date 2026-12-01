@@ -14,7 +14,7 @@ using Xunit;
 namespace Monetail.Api.Tests;
 
 /// <summary>実パスキー署名と標準OAuth処理を通して、期限・失効・PKCEを検証する。</summary>
-public class DesktopOAuthTests
+public partial class DesktopOAuthTests
 {
     private const string Callback = "http://127.0.0.1:49152/callback/";
 

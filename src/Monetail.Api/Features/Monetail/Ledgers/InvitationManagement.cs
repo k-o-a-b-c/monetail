@@ -78,6 +78,7 @@ public sealed partial class LedgerManagementService
         var member = await context.Set<LedgerMember>().AnyAsync(row => row.LedgerId == invite.LedgerId && row.AuthUserId == actor.Session.AuthUserId, token);
         var ledger = await context.Set<Ledger>().AsNoTracking().SingleAsync(row => row.Id == invite.LedgerId, token);
         await RequireLoginAsync(actor, token);
+        responseFormat.RequireSuccessfulResponse();
         await transaction.CommitAsync(token);
         return new InvitationPreview(member ? "already_member" : "valid", ledger.Id, ledger.Name, DateTime.SpecifyKind(invite.ExpiresAtUtc, DateTimeKind.Utc));
     }
@@ -93,6 +94,7 @@ public sealed partial class LedgerManagementService
         {
             var ledgerName = await context.Set<Ledger>().Where(row => row.Id == invite.LedgerId).Select(row => row.Name).SingleAsync(token);
             await RequireLoginAsync(actor, token);
+            responseFormat.RequireSuccessfulResponse();
             await transaction.CommitAsync(token);
             return new InvitationPreview("already_member", invite.LedgerId, ledgerName, DateTime.SpecifyKind(invite.ExpiresAtUtc, DateTimeKind.Utc));
         }
@@ -113,6 +115,7 @@ public sealed partial class LedgerManagementService
         if (saved.UsedByAuthUserId != accountId || saved.UsedAtUtc is null || saved.RevokedAtUtc is not null)
             throw new InvalidOperationException("招待の使用状態を確認できません。");
         var ledger = await ledgers.VisibleLedgers(actor, invite.LedgerId).SingleAsync(token);
+        responseFormat.RequireSuccessfulResponse();
         await transaction.CommitAsync(token);
         return new { status = "joined", ledger };
     }

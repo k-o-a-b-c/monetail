@@ -907,6 +907,12 @@ CIでは[固定分割表](Monetail.Api.Tests/api-shards.json)からフィルタ�
 
 失敗ジョブの再実行では、再実行した分割の成果物だけを同名で上書きする。`api-success`は再実行で得たTRXと、再実行が不要だった分割のTRXを使って全ケースを照合する。
 
+### APIのHTTP圧縮
+
+[DesktopOAuthCompressionTests.cs](Monetail.Api.Tests/DesktopOAuthCompressionTests.cs)で、既存のOAuth経路から取得したBearerと隔離SQLiteを使用する。zstdと非圧縮の応答選択、q値と重複、対象外の通信、エラーの優先順位、受信・展開後の64 KiBと最大8 MiBウィンドウ、破損・途中切断を確認する。406における家計簿・順序版・成功再送記録の非変更、圧縮／非圧縮をまたぐ再送、201／204本文なし成功も検証する。Kestrelでは直接HTTPSと、信頼プロキシからのHTTPS転送ヘッダーを通す場合を確認する。
+
+合成JSONを対象に、.NET 11のzstd（品質1・最大8 MiB）で各400回計測した。圧縮後はレシート明細約14%、残高の想定データ約21%、マスタ約20%。1回あたりの経過時間はそれぞれ約0.8 ms、0.09 ms、0.22 ms、プロセスCPU時間は約0.9 ms、0.09 ms、0.22 ms。JSON整形・DB・HTTP転送を含まないローカルの参考値。
+
 ### APIテスト分割のCI計測
 
 [第1段階のCI](https://github.com/k-o-a-b-c/monetail/actions/runs/46150146246)のクラス別TRX時間を使い、固定4ジョブへ配分した。[第2段階のCI](https://github.com/k-o-a-b-c/monetail/actions/runs/46186609179)で全2,204ケースが第1段階の列挙・今回の全件列挙・4つのTRXの間で一致し、すべて成功した。照合はその実行の列挙結果を使い、2,204を固定の成功条件にしない。分割1の性能計測2件は、同じrunnerの他ケースと実行時間が重ならなかった。CI回帰99件も成功した。

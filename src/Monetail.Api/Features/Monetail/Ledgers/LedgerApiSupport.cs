@@ -4,6 +4,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Api.Authentication;
 using Monetail.Api.Features.Monetail.Operations;
+using Monetail.Api.Http;
 using Monetail.Api.Persistence;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
@@ -95,7 +96,8 @@ public sealed record PersonCandidate(string PersonId, string Name, bool IsSelect
 public sealed record MemberEditResponse(MemberInfo Member, PersonCandidate[] PersonCandidates);
 
 /// <summary>現在の参加・権限を前後で照合し、要求ごとに保存を原子的に確定する。</summary>
-public sealed partial class LedgerManagementService(ApiDbContext context, LedgerService ledgers, TimeProvider time, PasskeySettings settings)
+public sealed partial class LedgerManagementService(ApiDbContext context, LedgerService ledgers, TimeProvider time, PasskeySettings settings,
+    BusinessResponseFormat responseFormat)
 {
     private static string Version() => Guid.NewGuid().ToString("N");
     private DateTime Now => time.GetUtcNow().UtcDateTime;
@@ -134,6 +136,7 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
             throw;
         }
         await RequireMemberAsync(ledgerId, actor, permission, token);
+        responseFormat.RequireSuccessfulResponse();
         await transaction.CommitAsync(token);
         return result;
     }

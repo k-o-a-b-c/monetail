@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
+using Monetail.Api.Http;
 
 namespace Monetail.Api.Authentication;
 
@@ -123,13 +124,16 @@ public static class PasskeyWeb
                         http.Response.StatusCode = 403;
                         return;
                     }
-                    if (http.Request.ContentLength > 65536)
+                    if (!ApiBodyCoding.IsEncoded(http.Request))
                     {
-                        http.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
-                        return;
+                        if (http.Request.ContentLength > ApiBodyCoding.RequestLimit)
+                        {
+                            http.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+                            return;
+                        }
+                        var size = http.Features.Get<IHttpMaxRequestBodySizeFeature>();
+                        if (size is { IsReadOnly: false }) size.MaxRequestBodySize = ApiBodyCoding.RequestLimit;
                     }
-                    var size = http.Features.Get<IHttpMaxRequestBodySizeFeature>();
-                    if (size is { IsReadOnly: false }) size.MaxRequestBodySize = 65536;
                 }
             }
             await next(http);
@@ -141,6 +145,7 @@ public static class PasskeyWeb
         app.UseWhen(http => DesktopOAuth.IsPath(http.Request.Path), branch =>
         {
             branch.Use(DesktopOAuth.StoreBoundary);
+            branch.Use(ApiBodyCoding.RejectEncodedOAuthAsync);
         });
         app.UseAuthentication();
         app.Use(async (http, next) =>
