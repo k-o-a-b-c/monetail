@@ -72,6 +72,8 @@ GETおよび2つの開くPOSTには要求本文を必要としない。開くPOS
 | 個別GET・指定して開くPOST | 家計簿オブジェクト |
 | 最後の家計簿を開くPOST | 最終選択JSONオブジェクト |
 
+作成POSTの初回201では、作成された家計簿の個別GETのURL（`/ledgers/{ledgerId}`）を `Location` ヘッダーで返す。UUIDは[共通UUID契約](../common/validation.md#uuid)に従う。同一成功要求の再送は200とし、第7節に従う。
+
 家計簿一覧の保存順は[DBの表示順管理](../../../ledger-core-schema.md#master-order-storage)に従う。
 
 ### 家計簿一覧JSONオブジェクト
