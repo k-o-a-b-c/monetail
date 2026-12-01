@@ -29,6 +29,9 @@
 - 画面の追加・遷移・生成/解放・MainWindow分離・レビューでは[monetail-winui-architecture](.agents/skills/monetail-winui-architecture/SKILL.md)、XAML・コントロール選定前は[winui-design](.agents/skills/winui-design/SKILL.md)、コードレビューでは[winui-code-review](.agents/skills/winui-code-review/SKILL.md)、業務UIでは[windows-lob-xaml](.agents/skills/windows-lob-xaml/SKILL.md)を必ず参照する。画面・操作は[UI_DESIGN.md](UI_DESIGN.md)、入力・キー操作は[59](docs/59-input-controls-design.md)、業務契約は対象機能の正本を優先する。
 - **MVVM・責務分離と必要時生成を基本とする**。業務・編集状態の正本はClientに置き、View/VM間で重複させない。複雑な画面はPresentationのViewModelへ表示状態・Commandを分離し、ViewにはUI固有処理を残せる。単純な画面に不要なVM・独自基盤を作らない。標準の`Frame`/`Page`、Fluent、遅延生成・解放を優先し、新規の構造違反を作らない。未保存保護・401復帰等の例外契約を維持し、WinUI PRでは画面寿命・認証復帰・イベント解放などを影響範囲で確認する。未検証事項を明示し、未導入の自動構造検査を成功扱いしない。詳細は同Skill。
 
+## APIの設計・実装・レビュー
+- APIの設計・仕様整理・実装・レビュー・Codex向け指示では[monetail-api-design](.agents/skills/monetail-api-design/SKILL.md)を必ず参照する。適用するプロトコル標準・Microsoftの設計指針・OWASPの検証基準を区別し、確定契約との不整合やセキュリティ上の問題は承認前に解決方針を確認する。外部ガイドラインだけを理由に既存契約を無断で変更しない。
+
 ## 文書の正本と履歴
 - **機能別API正本には確定した最終契約だけを書く。** 旧仕様との差分、変更経緯、実装状況、移行手順、提案・未決定事項は正本の外で管理する。要求・応答の確定項目を列挙し、廃止項目の不在を重ねて説明しない。作成・変更・レビューは[API仕様の記載ルール](docs/specs/api/README.md#1-api仕様書の記載範囲)に従う。
 - APIの実装状況は[API実装台帳](docs/specs/api/README.md#3-機能別の実装状況契約参照先)で管理する。確定契約または実装変更により未対応差分・状態が変わるときは、同じPRで該当行だけを更新する。WinUIの実装状況は[画面台帳](docs/screen-inventory.md)を参照する。
