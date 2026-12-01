@@ -96,7 +96,7 @@ GETは共有参照枠、PATCHは共有書込枠を使用する。
 | HTTP | `code` | 条件 | `field` |
 | --- | --- | --- | --- |
 | 400 | `invalid_input` | 本文不要の操作に非空本文を送信（[共通入力・検証](../common/validation.md#jsonクエリ)） | `null` |
-| 400 | `invalid_input` | Content-Typeの欠落・JSON非対応、文字エンコーディング不正、JSON構文・トップレベルのオブジェクト形式の不備、全階層の未知・重複JSONキー | `null` |
+| 400 | `invalid_input` | Content-Typeの欠落、文字エンコーディング不正、JSON構文・トップレベルのオブジェクト形式の不備、全階層の未知・重複JSONキー | `null` |
 | 400 | `invalid_input` | 必須キー・型・値・構造の不備、未知・重複クエリ | 該当項目パスまたはクエリ名 |
 | 400 | `invalid_input` | 空配列 | `paymentMemos` |
 | 400 | `invalid_input` | 同一支払方法IDの重複 | 重複要素の `paymentMemos[i].paymentMethodId` |

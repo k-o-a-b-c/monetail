@@ -63,8 +63,14 @@ internal static class ApiBodyCoding
                 http.Request.Path == (uri.IsAbsoluteUri ? uri.AbsolutePath : "/" + uri.OriginalString.TrimStart('/')));
         if (http.GetEndpoint() is not RouteEndpoint && !metadata) return next(http);
 
-        http.Response.StatusCode = 415;
+        RejectRequestEncoding(http.Response, acceptsZstd: false);
         return Task.CompletedTask;
+    }
+
+    private static void RejectRequestEncoding(HttpResponse response, bool acceptsZstd)
+    {
+        response.Headers.AcceptEncoding = acceptsZstd ? "zstd, identity" : "identity";
+        response.StatusCode = 415;
     }
 
     private static async Task ReceiveAsync(HttpContext http, RequestDelegate next)
@@ -114,10 +120,12 @@ internal static class ApiBodyCoding
         if (encoded)
         {
             var codings = request.Headers.ContentEncoding;
-            if (!canCompress || noRequest || codings.Count != 1 ||
+            // DELETEの現行JSON契約は維持し、要求圧縮の適用範囲だけを制限する。
+            var acceptsZstd = canCompress && !noRequest && !HttpMethods.IsDelete(request.Method);
+            if (!acceptsZstd || codings.Count != 1 ||
                 !string.Equals(codings[0]?.Trim(' ', '\t'), "zstd", StringComparison.OrdinalIgnoreCase))
             {
-                http.Response.StatusCode = 415;
+                RejectRequestEncoding(http.Response, acceptsZstd);
                 return;
             }
 

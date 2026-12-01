@@ -125,7 +125,13 @@ public partial class DesktopOAuthTests
         {
             using var response = await SendBodyCodingAsync(native, HttpMethod.Post, "/ledgers", "*;q=0", content);
             await AssertEmptyStatusAsync(response, status);
+            if (status == 415) AssertRequestFormats(response, "zstd", "identity");
         }
+
+        using var unsupportedMedia = await SendBodyCodingAsync(native, HttpMethod.Post, "/ledgers", "zstd",
+            new StringContent("plain text"));
+        await AssertEmptyStatusAsync(unsupportedMedia, 415);
+        Assert.False(unsupportedMedia.Headers.Contains("Accept-Encoding"));
 
         // ストリーミングフレームのWindow_Descriptorを8 MiBと16 MiBに設定する。
         Assert.Equal(0, compressed[4] & 0x20);
@@ -203,8 +209,14 @@ public partial class DesktopOAuthTests
         Assert.Equal(savedSnapshot, fixture.Snapshot());
 
         var detail = await native.GetFromJsonAsync<JsonElement>(saved.Headers.Location);
-        using var deleted = await SendBodyCodingAsync(native, HttpMethod.Delete, saved.Headers.Location!.OriginalString, noEncoding,
-            JsonContent.Create(new { requestId = Guid.NewGuid(), revision = detail.GetProperty("revision").GetString() }));
+        var deletion = new { requestId = Guid.NewGuid(), revision = detail.GetProperty("revision").GetString() };
+        using var compressedDeletion = await SendBodyCodingAsync(native, HttpMethod.Delete, saved.Headers.Location!.OriginalString, noEncoding,
+            EncodedContent(Compress(JsonSerializer.SerializeToUtf8Bytes(deletion))));
+        await AssertEmptyStatusAsync(compressedDeletion, 415);
+        AssertRequestFormats(compressedDeletion, "identity");
+        Assert.Equal(savedSnapshot, fixture.Snapshot());
+        using var deleted = await SendBodyCodingAsync(native, HttpMethod.Delete, saved.Headers.Location.OriginalString,
+            noEncoding, JsonContent.Create(deletion));
         await AssertEmptyStatusAsync(deleted, 204);
     }
 
@@ -228,8 +240,10 @@ public partial class DesktopOAuthTests
         Assert.Equal("invalid_input", (await bodylessGet.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
         using var encodedGet = await SendBodyCodingAsync(native, HttpMethod.Get, "/ledgers", "*;q=0", EncodedContent(content));
         await AssertEmptyStatusAsync(encodedGet, 415);
+        AssertRequestFormats(encodedGet, "identity");
         using var encodedOpen = await SendBodyCodingAsync(native, HttpMethod.Post, "/ledgers/open-last", "*;q=0", EncodedContent(content));
         await AssertEmptyStatusAsync(encodedOpen, 415);
+        AssertRequestFormats(encodedOpen, "identity");
 
         using var cookieResponse = await SendBodyCodingAsync(browser, HttpMethod.Get, "/ledgers", "zstd");
         Assert.Equal(HttpStatusCode.OK, cookieResponse.StatusCode);
@@ -238,6 +252,7 @@ public partial class DesktopOAuthTests
         await AssertEmptyStatusAsync(cookieRefused, 406);
         using var cookieEncoded = await SendBodyCodingAsync(browser, HttpMethod.Post, "/ledgers", "*;q=0", EncodedContent(content));
         await AssertEmptyStatusAsync(cookieEncoded, 415);
+        AssertRequestFormats(cookieEncoded, "identity");
         browser.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
         using var csrf = await SendBodyCodingAsync(browser, HttpMethod.Post, "/ledgers", "*;q=0", EncodedContent(content));
         await AssertEmptyStatusAsync(csrf, 400);
@@ -251,9 +266,11 @@ public partial class DesktopOAuthTests
             Assert.DoesNotContain("Accept-Encoding", uncompressed.Headers.Vary, StringComparer.OrdinalIgnoreCase);
             using var excluded = await SendBodyCodingAsync(native, HttpMethod.Get, route, "zstd;q=42", EncodedContent(content));
             await AssertEmptyStatusAsync(excluded, 415);
+            AssertRequestFormats(excluded, "identity");
         }
         using var token = await SendBodyCodingAsync(native, HttpMethod.Post, "/connect/token", "identity;q=0", EncodedContent(content));
         await AssertEmptyStatusAsync(token, 415);
+        AssertRequestFormats(token, "identity");
 
         using var created = await native.PostAsJsonAsync("/ledgers", new { name = "招待", requestId = Guid.NewGuid() });
         var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("ledgerId").GetString();
@@ -264,6 +281,7 @@ public partial class DesktopOAuthTests
         await AssertEmptyStatusAsync(refusedInvite, 406);
         using var encodedInvite = await SendBodyCodingAsync(native, HttpMethod.Post, inviteRoute, "zstd", EncodedContent(Compress(JsonSerializer.SerializeToUtf8Bytes(invite))));
         await AssertEmptyStatusAsync(encodedInvite, 415);
+        AssertRequestFormats(encodedInvite, "identity");
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
         using var acceptedInvite = await SendBodyCodingAsync(native, HttpMethod.Post, inviteRoute, "zstd", JsonContent.Create(invite));
         Assert.Equal(HttpStatusCode.Created, acceptedInvite.StatusCode);
@@ -385,6 +403,10 @@ public partial class DesktopOAuthTests
         Assert.Empty(await response.Content.ReadAsByteArrayAsync());
         Assert.Empty(response.Content.Headers.ContentEncoding);
     }
+
+    private static void AssertRequestFormats(HttpResponseMessage response, params string[] encodings) =>
+        Assert.Equal(encodings, response.Headers.GetValues("Accept-Encoding")
+            .SelectMany(value => value.Split(',', StringSplitOptions.TrimEntries)));
 
     private static HttpContent EncodedContent(byte[] bytes, string coding = "zstd")
     {

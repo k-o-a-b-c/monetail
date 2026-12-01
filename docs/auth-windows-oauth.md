@@ -24,6 +24,10 @@ Windowsの接続確認は上記メタデータの取得1回で行い、事前の
 - `OpenIddictApplications`・`OpenIddictAuthorizations`・`OpenIddictScopes`・`OpenIddictTokens`は標準ライブラリの保存モデル。既存の初回EF定義に含め、Windowsクライアントの公開登録だけを初期データにする。アカウント・家計簿・人物は自動作成しない。
 - 認可コード・更新／アクセストークンを通常ログへ残さない。OpenIddictの詳細ログを抑制し、ブラウザーの戻り先も同じオリジンの認可エンドポイントに限定する。
 
+### 更新トークンのローテーション
+
+公開クライアントの更新トークンは[RFC 9700 §4.14.2](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14.2)に従い、更新成功ごとに新しい更新トークンを発行して使用済みのものを無効化する。使用済み更新トークンの再利用を検出した場合は、該当するWindowsセッションに関連するトークンを失効させ、それ以降のAPI利用・更新を拒否する。更新を再開するには新たな認可が必要となる。ブラウザーや別のWindowsセッションには失効を波及させない。既存の絶対期限・本人確認時刻・スコープ・Clientの認証復元契約を維持する。OpenIddictの標準機能を優先し、独自のトークン管理機構は設けない。
+
 ### Windows版の認証情報保存
 
 Windows版のアクセス／更新トークンは、WindowsのDPAPI（`DataProtectionScope.CurrentUser`）で暗号化し、`%LOCALAPPDATA%\Monetail`内の専用ファイルへ保存する。接続先URLの`settings.json`とは分け、平文のトークンを設定ファイル・一時ファイル・通常ログへ残さない。暗号鍵の管理はWindowsに任せ、復号用パスワードの入力は追加しない。認証情報を別PC・別Windowsユーザーへ持ち運んで使う運用は前提にしない。

@@ -36,20 +36,28 @@
 
 UUID・JSON・クエリの共通形式は[共通入力・検証](../common/validation.md)に従う。
 
-全操作でクエリパラメーターは定義しない。[共通の検証原則](../common/validation.md#共通の検証原則)に従う。
+DELETE以外の操作にクエリパラメーターは定義しない。[共通の検証原則](../common/validation.md#共通の検証原則)に従う。
 
 パスの `ledgerId`・`accountId` はUUID。
 
-GETには要求本文を必要としない。書込2操作（PATCH・DELETE）はJSONオブジェクトを送る。
+GET・DELETEには要求本文を必要としない。PATCHはJSONオブジェクトを送る。
 
-| JSON項目 | 型 | PATCH | DELETE |
-| --- | --- | --- | --- |
-| `role` | 文字列 | 任意 | — |
-| `personId` | UUID文字列または`null` | 任意 | — |
-| `revision` | UUID文字列 | 必須 | 必須 |
+| JSON項目 | 型 | PATCH |
+| --- | --- | --- |
+| `role` | 文字列 | 任意 |
+| `personId` | UUID文字列または`null` | 任意 |
+| `revision` | UUID文字列 | 必須 |
 
 - 「任意」はキーの省略を許す。「—」は送信不可。`null`は表で明記した`personId`だけに許す。入力不備のエラーと検証の優先順位は第6節に従う。
 - PATCHの省略項目は変更しない。`personId`の明示的な`null`は対応解除を表す。
+
+DELETEの要求クエリは次のとおり。本文は[共通入力・検証](../common/validation.md#jsonクエリ)に従い空とする。
+
+| クエリ | 必須 | 値・意味 |
+| --- | --- | --- |
+| `revision` | 必須 | 対象行の更新版（UUID） |
+
+[共通のDELETE要求契約](../common/validation.md#delete要求)に従う。
 
 ## 5. 成功応答・識別と並び順
 
@@ -92,8 +100,8 @@ GETは共有参照枠、PATCH・DELETEは共有書込枠を使用する。
 | HTTP | `code` | 条件 | `field` |
 | --- | --- | --- | --- |
 | 400 | `invalid_input` | 本文不要の操作に非空本文を送信（[共通入力・検証](../common/validation.md#jsonクエリ)） | `null` |
-| 400 | `invalid_input` | Content-Typeの欠落・JSON非対応、文字エンコーディング不正、JSON形式・オブジェクト形式の不備、未知・重複キー | `null` |
-| 400 | `invalid_input` | 未知・重複クエリ | 該当クエリ名 |
+| 400 | `invalid_input` | Content-Typeの欠落、文字エンコーディング不正、JSON形式・オブジェクト形式の不備、未知・重複キー | `null` |
+| 400 | `invalid_input` | 未知・重複クエリ、DELETEの必須クエリ欠落・UUID不正 | 該当クエリ名 |
 | 400 | `invalid_input` | 個別項目の型・値・必須キーの欠落、空UUIDなどの不備 | 該当項目名 |
 | 400 | `invalid_input` | PATCHで指定した人物が同一家計簿に存在しない（他家計簿の人物を含む） | `personId` |
 | 403 | `forbidden` | Admin権限がない | `null` |
@@ -116,9 +124,9 @@ GETは共有参照枠、PATCH・DELETEは共有書込枠を使用する。
 | --- | --- |
 | GET | 家計簿参加・Admin権限 → 未知・重複クエリの検証 → 参加者一覧取得 → 応答 |
 | PATCH | 家計簿参加・Admin権限 → 未知・重複クエリの検証・必須の `revision` と指定された任意項目 `role`・`personId` の型／UUID形式（空UUIDの拒否を含む） → 対象参加者の存在 → 更新版の一致 → 役割の許容値 → 本人の役割の実値変更禁止 → 対応人物の実在 → 重複対応 → 更新 → 原子的な確定・応答 |
-| DELETE | 家計簿参加・Admin権限 → 本人の除外禁止 → 未知・重複クエリの検証・`revision` の型／形式 → 対象参加者の存在 → 更新版の一致 → 除外・一覧順序版の更新 → 原子的な確定・応答 |
+| DELETE | 家計簿参加・Admin権限 → 本人の除外禁止 → 未知・重複クエリの検証・`revision` の必須・UUID形式の検証 → 対象参加者の存在 → 更新版の一致 → 除外・一覧順序版の更新 → 原子的な確定・応答 |
 
-DELETEの本人除外禁止は認可条件であり、トップレベルのJSON構造・許可キーの検証とAdmin権限確認後、`revision` の必須・型・UUID形式、対象参加者の存在、版の一致より先に確認する。本人除外と `revision` の形式不備が重なる場合は403 `self_exclusion` とする。PATCHの本人役割変更禁止は役割の許容値の検証後とし、対応人物の実在・重複対応より先に確認する。
+DELETEの本人除外禁止は認可条件であり、空本文の確認とAdmin権限確認後、クエリの許可名・重複、`revision` の必須・UUID形式、対象参加者の存在、版の一致より先に確認する。本人除外と `revision` の形式不備が重なる場合は403 `self_exclusion` とする。PATCHの本人役割変更禁止は役割の許容値の検証後とし、対応人物の実在・重複対応より先に確認する。
 
 ### 更新版競合
 
