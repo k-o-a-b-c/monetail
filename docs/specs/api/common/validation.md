@@ -50,7 +50,7 @@
 
 ## JSON・クエリ
 
-- JSON本文を定義する業務操作はJSONオブジェクトを送る。Content-Typeは `application/json` に限定し、charsetの省略または `utf-8` を許容する。段階2でContent-Typeの欠落は400 `invalid_input`（`field=null`、`latest=null`）、未対応のメディアタイプ（`+json` サフィックスの形式を含む）は[RFC 9110 §15.5.16](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.16)に従い415とする。本文不要の操作・文字エンコーディング・認証固有の契約は変更しない。
+- JSON本文を定義する業務操作はJSONオブジェクトを送る。Content-Typeは `application/json` に限定し、charsetの省略または `utf-8` を許容する。段階2でContent-Typeの欠落または未対応のメディアタイプ（`+json` サフィックスの形式を含む）は[RFC 9110 §15.5.16](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.16)に従い415とする。本文不要の操作・文字エンコーディング・認証固有の契約は変更しない。
 - JSON成功応答・JSON業務エラー応答のContent-Typeは `application/json` とする。charsetは省略または `utf-8`（大小文字を区別しない）。本文なしの応答ではContent-Typeの指定を要求しない。圧縮によってContent-Typeを変更せず、Content-Encodingで圧縮形式を通知する。
 - 要求・応答のJSON本文はBOMなしのUTF-8とする。charsetを明示する場合はUTF-8のみを許容する（大小文字は区別しない）。UTF-16・Shift_JIS等の他の文字コード、BOM付き要求、不正なUTF-8は拒否し、文字コードの自動判定・変換・不正文字の置換は行わない。圧縮時は展開後のJSON本文に適用する。要求の文字エンコーディング不正は段階2の400 `invalid_input`（`field=null`、`latest=null`）とする。Clientは契約に反するJSON応答を正常な応答として採用せず、[共通再送契約](retries.md#clientの再送通信失敗)に従う。
 - JSON文字列（キー名・値を含む）は正しいUnicode文字列でなければならない。Unicodeエスケープの単独サロゲート・不正なサロゲートペア等は拒否し、置換・補正しない。要求では段階2のJSON形式不正として400 `invalid_input`（`field=null`、`latest=null`）を返す。応答ではClientが応答異常として扱う。標準のJSON処理機能を優先し、独自JSONパーサーは作らない。
