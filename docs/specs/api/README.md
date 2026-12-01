@@ -247,6 +247,8 @@ docs/specs/api/
 
 **429・503のRetry-After（DEC-421）**：正本は[共通HTTP契約](common/http.md#retry-after)・[共通再送](common/retries.md#clientの再送通信失敗)。現行 `LedgerRateLimits` は標準の固定窓リミッターを使うが、Retry-After付与処理は当該コードにない。標準の拒否時メタデータを利用し、書込・参照の独立した枠で残り秒数の切り上げ、429の本文省略時の付与、保存先・認証DB障害503での非付与、既存の制限・非変更・明示再試行を検証する。認証固有の回数制限は対象外。コード照合は上記経路のみ、実行テスト未実施。
 
+**DELETE要求のクエリ化（DEC-422）**：正本は[共通入力・検証](common/validation.md#delete要求)および対象7機能別API。現行の `LedgerManagementEndpoints`・`ReceiptEndpoints`・`TransferEndpoints` は削除の入力をJSON本文から読み取る。API・Clientの対象経路を本文なしのクエリ指定へ揃え、旧JSON本文を受け付けない。家計簿DELETEは未実装。認可・空本文の段階2・クエリの段階4・本人除外禁止の優先順位・UUID同値・版競合・同一成功再送・異内容再送・非変更・応答圧縮の独立性を検証する。招待取消DELETE・認証固有契約・DBの再送記録は維持。全実装照合・実行テスト未実施。
+
 ## 4. 共通契約の整理結果
 
 共通契約は次の6文書を正本とする。機能固有の条件・応答・例外は各機能別APIに残す。認証・アカウント管理APIの固有契約とDB・画面の責務は既存の各正本に従う。
