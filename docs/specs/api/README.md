@@ -140,7 +140,7 @@ docs/specs/api/
 
 **Windows Clientの別差分**。[Clientの正本](../../auth-windows-oauth.md)に対し、`ClientSession` にインスタンス内の排他、保存値の照合、DPAPIファイルの原子的置換がある。プロセス間を含めた同一認証情報の排他は未対応。現行の更新処理は新しい更新トークンの欠落時に旧トークンを引き継ぎ、使用済みと同一の値を拒否しない。プロセス間の競合、置換・失効時の再照合、欠落・同一値の拒否を後続のClient検証とする。
 
-**Web画面の別差分**。運用中の入出力と表示は[登録・管理画面の正本](../../ledger-onboarding.md)を参照。現行の `Login.js`・`AdminAccounts.js` は401で失効を案内し、管理画面は入力ダイアログの要求IDを保持する。管理HTML・JSの現行認可は既定のCookie・Bearer対応で、未認証401（`WebAdminAccountTests.HtmlScriptAndListRequireCurrentGlobalAdminWithoutRecentVerification`）。確定契約のCookie専用・未認証403、Authorizationヘッダー拒否への切替は未対応。招待制の自己登録画面への直接アクセス拒否も回帰検証する。400／403／409と本文不要操作への接続、入力修正と再送時のIDの使い分けを後続で確認する。実ブラウザー／実パスキーデバイスは本文書整理で再検証していない。
+**Web画面の別差分**。運用中の入出力と表示は[登録・管理画面の正本](../../ledger-onboarding.md)を参照。現行の `Login.js`・`AdminAccounts.js` は401で失効を案内し、管理画面は入力ダイアログの要求IDを保持する。管理HTML・JSの現行認可は既定のCookie・Bearer対応で、未認証401（`WebAdminAccountTests.HtmlScriptAndListRequireCurrentGlobalAdminWithoutRecentVerification`）。確定契約のCookie専用・未認証403、Authorizationヘッダー拒否への切替は未対応。招待制の自己登録画面への直接アクセス拒否も回帰検証する。400／403／409と本文不要操作への接続、入力修正と再送時のIDの使い分けを後続で確認する。[Cookie専用APIの403からの復帰](../../ledger-onboarding.md#cookie専用apiの403からの復帰)に従い、本人情報の401、200での本人変更・権限不足・本人確認期限切れ・その他の拒否、503／通信障害を区別し、書込を自動再送しないことを検証する。実ブラウザー／実パスキーデバイスは本文書整理で再検証していない。
 
 **未決定事項**。利用者自身の全鍵紛失からの復旧、退会と共有家計簿の管理者・履歴、全体のロール変更や停止・削除のHTTP経路、一般公開時の追加濫用対策と複数プロセスでのチャレンジ／IP枠は別設計。運営者のCLI復旧と区別する。
 
