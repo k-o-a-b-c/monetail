@@ -41,6 +41,30 @@ public sealed class DatabaseSchemaTests
         Assert.Contains("ft:pkce",(string)db.Scalar("SELECT Requirements FROM OpenIddictApplications")!);
     }
 
+    [Theory]
+    [InlineData("ledger_people")]
+    [InlineData("ledger_categories")]
+    [InlineData("ledger_payment_methods")]
+    public async Task ExistingDatabaseWithDifferentNameCollationIsRejected(string table)
+    {
+        using var db = new AuthDatabaseFixture();
+        await db.InitializeAsync();
+        var query = $"SELECT sql FROM sqlite_schema WHERE type='table' AND name='{table}'";
+        var sql = Assert.IsType<string>(db.Scalar(query));
+        Assert.Contains("\"name\" TEXT COLLATE BINARY NOT NULL", sql);
+
+        db.Execute($"""
+            PRAGMA writable_schema=ON;
+            UPDATE sqlite_schema SET sql=replace(sql, 'COLLATE BINARY', 'COLLATE NOCASE')
+                WHERE type='table' AND name='{table}';
+            PRAGMA writable_schema=OFF;
+            """);
+        Assert.Equal(sql.Replace("COLLATE BINARY", "COLLATE NOCASE", StringComparison.Ordinal), db.Scalar(query));
+        var before = db.Snapshot(db.Tables());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => db.InitializeAsync());
+        Assert.Equal(before, db.Snapshot(db.Tables()));
+    }
+
     [Fact]
     public async Task ReinitializationRefusesForeignKeyDamageWithoutDeletingOrRepairingRows()
     {
