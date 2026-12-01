@@ -24,7 +24,7 @@ Identityの登録検証後に、保存対象のattestationのCBORからAAGUIDを
 
 ## HTTP圧縮の実現方針
 
-外部契約は[HTTP本文の圧縮](specs/api/common/http.md#http本文の圧縮)を正本とする。DEC-394に基づき、APIを.NET 11へ移行した。APIのHTTP圧縮を共通HTTP境界で実装した。.NET 11のASP.NET Core標準の[要求圧縮解除](https://learn.microsoft.com/ja-jp/aspnet/core/fundamentals/middleware/request-decompression?view=aspnetcore-11.0)・[応答圧縮](https://learn.microsoft.com/ja-jp/aspnet/core/performance/response-compression?view=aspnetcore-11.0)を使用し、zstdのみを有効にする。圧縮形式の制限・適用範囲・展開上限・必要なエラー変換を通信境界で扱う。Clientは.NET標準のZstandard圧縮・HTTP展開機能を利用し、圧縮レベルはAPI・Clientともに`CompressionLevel.Fastest`とする。追加の外部ライブラリ・機能別圧縮処理・独自圧縮プロトコルは設けない。HTTPS圧縮の安全性は対象を限定して確保する。圧縮は有効なBearerで秘密の招待情報を含まない業務APIに限定する。要求の受信・展開はそれぞれサイズを制限し、応答はストリーム出力する。本文付きの成功応答が成立しない場合は、書込を確定する直前の共通チェックで既存トランザクションを中断する。業務サービスはヘッダーを参照しない。Windows Clientの圧縮対応は後続工程とする。
+外部契約は[HTTP本文の圧縮](specs/api/common/http.md#http本文の圧縮)を正本とする。DEC-394に基づき、APIを.NET 11へ移行した。APIのHTTP圧縮を共通HTTP境界で実装した。.NET 11のASP.NET Core標準の[要求圧縮解除](https://learn.microsoft.com/ja-jp/aspnet/core/fundamentals/middleware/request-decompression?view=aspnetcore-11.0)・[応答圧縮](https://learn.microsoft.com/ja-jp/aspnet/core/performance/response-compression?view=aspnetcore-11.0)を使用し、zstdのみを有効にする。圧縮形式の制限・適用範囲・展開上限・必要なエラー変換を通信境界で扱う。Clientは.NET標準のZstandard圧縮・HTTP展開機能を利用し、圧縮レベルはAPI・Clientともに`CompressionLevel.Fastest`とする。追加の外部ライブラリ・機能別圧縮処理・独自圧縮プロトコルは設けない。HTTPS圧縮の安全性は対象を限定して確保する。圧縮は有効なBearerで秘密の招待情報を含まない業務APIに限定する。要求の受信・展開はそれぞれサイズを制限し、応答はストリーム出力する。応答圧縮の形式選択は標準ミドルウェアに委ね、Accept-Encodingに起因する独自の応答可否チェックを業務トランザクションに組み込まない。業務サービスはヘッダーを参照しない。Windows Clientの圧縮対応は後続工程とする。
 
 ## APIの責務と依存
 
