@@ -8,7 +8,7 @@
 
 新設する業務テーブルの主キーと採番も、整数・UUID等の候補、キーの一意性の範囲、同時登録・再送・親子参照の要件から検討する。旧版のSeq／Codeや、実装済みAPIのUUIDを一律に引き継ぐ前提にはしない。人物IDと支払方法IDは比較・確認を経てサーバー発行UUIDの採用を確定した（支払方法はDEC-124）。それ以外の未確定の列名・キーは設計案として見直す。実装済みの認証・家計簿APIの現行契約と、新たに検討する業務構造を区別する。
 
-構造の再設計と機能の変更を分け、旧版と異なる操作・計算・保存内容が必要になった場合は実装前に確認する。既存データの引継ぎと保存時合計の保持は[新規利用と既存DBの境界](ledger-core-transition.md#新規利用と既存dbの境界)に従い、新スキーマ確定後に旧列・旧キーとの対応を整理する。科目・共通税履歴の構成は以下で定義し、それ以外の未決定の業務テーブル・採番方式は後続で確定する。
+構造の再設計と機能の変更を分け、旧版と異なる操作・計算・保存内容が必要になった場合は実装前に確認する。既存データの引継ぎと保存時合計の保持は[新規利用と既存DBの境界](ledger-core-transition.md#新規利用と既存dbの境界)に従い、新スキーマ確定後に旧列・旧キーとの対応を整理する。確定した物理仕様・採番の参照先は[DB仕様の入口](specs/db/README.md)に集約する。
 
 
 <a id="master-order-storage"></a>
@@ -23,7 +23,7 @@
 
 <a id="category-master"></a>
 
-科目の外部契約（権限・入力・業務制約・一覧・書込・競合・再送）は[科目API](specs/api/features/categories.md)を正本とする。本節は管理画面と物理DBの仕様を扱う。実装状況は[API実装台帳](specs/api/README.md)・[画面台帳](screen-inventory.md)を参照する。[Client・WinUI接続](architecture-winui.md#科目のclient接続画面)を参照する。
+科目の外部契約（権限・入力・業務制約・一覧・書込・競合・再送）は[科目API](specs/api/features/categories.md)を正本とする。本節は管理画面・業務上の接続と物理DB正本への案内を扱う。実装状況は[API実装台帳](specs/api/README.md)・[画面台帳](screen-inventory.md)を参照する。[Client・WinUI接続](architecture-winui.md#科目のclient接続画面)を参照する。
 
 ### 科目管理画面
 
@@ -111,7 +111,7 @@ HTTP・JSON・認証・認可・失敗応答の正本は[共通税区分・税�
 
 <a id="category-receipt-handoff"></a>
 
-この節は**科目・共通税率履歴とレシートの接続点**。レシート4表の列・FK・索引・周期等は[レシート物理設計](ledger-receipt-schema.md)、HTTP/JSON・保存時の入力検証・権限は[レシートAPI](specs/api/features/receipts.md)、計算は[計算契約](12-calculation-contract.md#新レシートの明細別税率と計算境界)、初期値・下書き・流用は[レシート画面](ledger-receipt-ui.md)を正本とする。実装状況は[API実装台帳](specs/api/README.md)・[画面台帳](screen-inventory.md)を参照する。
+この節は**科目・共通税率履歴とレシートの接続点**。レシート4表の列・FK・索引・周期等は[レシートDB](specs/db/features/receipts.md)、HTTP/JSON・保存時の入力検証・権限は[レシートAPI](specs/api/features/receipts.md)、計算は[計算契約](12-calculation-contract.md#新レシートの明細別税率と計算境界)、初期値・下書き・流用は[レシート画面](ledger-receipt-ui.md)を正本とする。実装状況は[API実装台帳](specs/api/README.md)・[画面台帳](screen-inventory.md)を参照する。
 
 - 科目とグループの物理的な関係は[レシートDB](ledger-receipt-schema.md#3-ledger_receipt_groups科目グループ)、科目収支区分の変更制約は[科目API](specs/api/features/categories.md)に従う。
 - 税率の初期選択・明細・周期・人物の入力操作および金額計算は上記の各正本を参照する。
@@ -124,7 +124,7 @@ HTTP・JSON・認証・認可・失敗応答の正本は[共通税区分・税�
 
 ## 支払方法の評価額と残高連携（DEC-305〜347・未実装）
 
-支払方法の評価額属性・期間・参照制約は[支払方法API](specs/api/features/payment-methods.md)と下記の支払方法DBを参照する。通常集計は残高、評価額モードでは評価額ありの支払方法は評価額のみ、なしは残高を参照し、相互に転記・代用しない。残高・評価額の物理保存と推算は[残高DB](ledger-balance-db.md)、外部契約は[残高API](specs/api/features/balances.md)・[推算残高API](specs/api/features/balance-estimates.md)、画面は[残高画面](ledger-balance-ui.md)を正本とする。実装状況は[API実装台帳](specs/api/README.md)。正式リリース前の初期化方針は維持する。
+支払方法の評価額属性・期間・参照制約は[支払方法API](specs/api/features/payment-methods.md)と[支払方法DB](specs/db/features/payment-methods.md)を参照する。通常集計は残高、評価額モードでは評価額ありの支払方法は評価額のみ、なしは残高を参照し、相互に転記・代用しない。残高・評価額の物理保存と推算は[残高DB](specs/db/features/balances.md)、外部契約は[残高API](specs/api/features/balances.md)・[推算残高API](specs/api/features/balance-estimates.md)、画面は[残高画面](ledger-balance-ui.md)を正本とする。実装状況は[API実装台帳](specs/api/README.md)。正式リリース前の初期化方針は維持する。
 
 
 <a id="支払方法の所有者表示順dec-118dec-130で所有者必須へ変更未実装"></a>
@@ -143,7 +143,7 @@ HTTP・JSON・認証・認可・失敗応答の正本は[共通税区分・税�
 
 ## 支払方法の業務・API契約
 
-所有者・名前・有効期間・評価額属性・削除制約・権限・採番・所有者別順序・更新版の外部契約は[支払方法API](specs/api/features/payment-methods.md)を正本とする。物理DBと画面は以下の各節に従う。旧版データの取込み時、所有者を判定できない支払方法に対し推測で人物を割り当てない。
+所有者・名前・有効期間・評価額属性・削除制約・権限・採番・所有者別順序・更新版の外部契約は[支払方法API](specs/api/features/payment-methods.md)を正本とする。物理DBは[支払方法DB](specs/db/features/payment-methods.md)、画面は以下の各節に従う。旧版データの取込み時、所有者を判定できない支払方法に対し推測で人物を割り当てない。
 
 <a id="支払方法マスタの物理db構成dec-133モデルとmigration実装済業務api未実装"></a>
 

@@ -6,13 +6,13 @@
 
 - [家計簿DB](../features/ledgers.md)・[参加者DB](../features/members.md)：現行LedgerModelでは `ledger_navigation.last_opened_ledger_id` が必須で、`order_revision` と `ledger_members.display_order` の明示マッピングがない。確定済みのNULL許容、管理行の必要時初期化、参加0件時の保持、順位値、一覧順序版の原子的な更新、家計簿削除時の最終選択NULL化を実装する。既存LedgerNavigationTestsの作成時選択更新等の期待値を確定APIに整合させる。APIの差分と検証条件は[家計簿API実装台帳](../../api/implementation/ledger-management.md#家計簿apiの未対応差分)を参照する。
 - [人物DB](../features/persons.md)：現行LedgerModelの人物表には表示順の非負CHECKがなく、その構成を維持する。C#の採番時に上限を確認し、上限時の書込拒否・ロールバックを検証する。[API実装台帳](../../api/implementation/masters.md)を参照する。人物・参加者の複合FK、一意性、NULL許容、参照中削除制限と版の独立性を維持する。
-- 家計簿招待の保存差分は次節を参照する。上記は現行EFマッピング・既存仕様・API実装台帳の静的照合であり、生成スキーマ・実行テストは未実施。
+- 家計簿招待のハッシュ保存差分は[ハッシュの保存形式](#ハッシュの保存形式)を参照する。上記は現行EFマッピング・既存仕様・API実装台帳の静的照合であり、生成スキーマ・実行テストは未実施。
 
 ## 科目・支払方法・共通税率
 
-- [科目DB](../features/categories.md)：現行LedgerCategoryModelの自身ID列category_idをidに変更し、名前長CHECKと明示BINARY設定を除去する。収支区分・期間・表示順の業務契約・一意性・FKを維持する。
+- [科目DB](../features/categories.md)：現行LedgerCategoryModelの自身ID列・名前長CHECK・明示BINARY設定は後述の共通差分に従う。収支区分・期間・表示順の業務契約・一意性・FKを維持する。
 - [支払方法DB](../features/payment-methods.md)：has_valuation列と真偽値CHECKを追加する。自身ID列の統一、明示BINARY・所有者不変トリガーの廃止は共通差分に従う。所有者別順序版・参照制約を維持する。
-- [共通税率DB](../features/tax-rates.md)：現行TaxModelの初期4区分、期間CHECK、ExemptのNULL制約、期間索引を維持する。日付形式CHECKと重複防止トリガーを廃止する。全履歴同期の整合性・NULLと0の区別・無変更時の版保持を検証する。
+- [共通税率DB](../features/tax-rates.md)：現行TaxModelの初期4区分、期間CHECK、ExemptのNULL制約、期間索引を維持する。日付形式CHECKと重複防止トリガーは後述の共通差分に従う。全履歴同期の整合性・NULLと0の区別・無変更時の版保持を検証する。
 - API差分は[マスタAPI実装台帳](../../api/implementation/masters.md)を参照する。静的照合のみで、生成スキーマ・実行検証は未実施。
 
 ## レシート
@@ -25,7 +25,7 @@
 
 ## 振替
 
-[振替DB](../features/transfers.md)に従い、現行LedgerTransferModelの13列・複合PK・5本のRESTRICT FK・一覧索引、元先相違と正整数金額のCHECKを維持する。自身ID列transfer_idをidに変更し、共通UUID・日時マッピング・制約名に揃え、名称・メモの入力形式CHECKを除去する。入力検証は振替APIで維持する。
+[振替DB](../features/transfers.md)に従い、現行LedgerTransferModelの13列・複合PK・5本のRESTRICT FK・一覧索引、元先相違と正整数金額のCHECKを維持する。自身ID列・UUID・日時マッピング・制約名・入力形式CHECKは後述の共通差分に従う。入力検証は振替APIで維持する。
 
 - TransferSchemaTestsの列・型・PK・NULL・金額境界・FK・元先相違・一覧の降順実行計画・初期化・ロールバック・構造検証を確定契約に合わせる。旧文字列CHECKの直接SQL拒否を期待する検証はAPI側の入力検証に整合させる。APIの版・監査・成功再送記録の原子性と無変更時の維持は[振替API実装台帳](../../api/implementation/transactions.md)を参照する。
 - 人物・支払方法・名称候補・補完検索のための追加索引は未採用。必要性は実行計画と代表データでの測定後に判断する。金額のInt64化、追加列・型・制約の変更は未承認であり、現行確定範囲に含めない。

@@ -15,9 +15,9 @@
 | 家計簿設計の入口・旧リンク | [58 家計簿設計](58-ledger-foundation-design.md) |
 | 家計簿共通設計の入口・旧見出し | [共通仕様](ledger-foundation-core.md) |
 | 家計簿の前提・確定済みの基本ルール | [共通前提](ledger-core-principles.md) |
-| 業務モデル・家計簿DBの構成 | [家計簿DB](specs/db/features/ledgers.md)・[未移行のDB・モデル](ledger-core-schema.md) |
+| 業務モデル・家計簿DBの構成 | [家計簿DB](specs/db/features/ledgers.md)・[業務モデル・画面・CLIの補足](ledger-core-schema.md) |
 | 共通税区分・税率履歴の全件取得・HTTP・JSON・業務契約 | [共通税区分・税率履歴API](specs/api/features/tax-rates.md) |
-| 共通税率履歴のDB・同期CLI・Clientメモリキャッシュ | [共通税履歴](ledger-core-schema.md#shared-tax-history) |
+| 共通税率履歴のDB・同期CLI・Clientメモリキャッシュ | [税率履歴DB](specs/db/features/tax-rates.md)・[同期CLI・キャッシュ](ledger-core-schema.md#shared-tax-history) |
 | レシート4表の列・複合FK・CHECK・索引 | [レシートDB](specs/db/features/receipts.md) |
 | レシート一覧・詳細・書込・競合・再送API | [レシートAPI](specs/api/features/receipts.md) |
 | レシート専用入力・一覧・保存不可時のWinUI | [レシート画面](ledger-receipt-ui.md) |
@@ -42,7 +42,7 @@
 | 既存DB移行・後続の確認事項 | [移行と後続](ledger-core-transition.md) |
 | 科目5操作のHTTP・JSON・業務契約 | [科目API](specs/api/features/categories.md) |
 | 支払方法5操作のHTTP・JSON・業務契約 | [支払方法API](specs/api/features/payment-methods.md) |
-| 科目のDB・管理画面 | [科目管理](ledger-core-schema.md#category-master) |
+| 科目のDB・管理画面 | [科目DB](specs/db/features/categories.md)・[科目管理画面](ledger-core-schema.md#category-master) |
 | 人物仕様・人物画面 | [人物管理](ledger-persons.md) |
 | 参加者・人物対応 | [参加者管理](ledger-participants.md) |
 | 人物管理API・DBの入口・旧リンク | [人物API](ledger-person-api.md) |
