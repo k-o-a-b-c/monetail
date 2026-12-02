@@ -17,6 +17,22 @@ Monetail独自の認証・業務テーブル名と列名は小文字のsnake_cas
 
 独自エンティティ自身のID列は `id` とし、参照先のID列は `<参照対象>_id` とする（例: `ledger_id`、`person_id`、`payment_method_id`）。同じ参照先に複数の役割がある場合は `owner_person_id`、`from_payment_method_id`、`created_by_auth_user_id` 等の役割を示す名前とする。家計簿単位のエンティティでは既存の複合主キーを `(ledger_id, id)` とし、参照元の `(ledger_id, <参照対象>_id)` から参照先の `(ledger_id, id)` へ複合外部キーを設定する。既存の単独キー・複合キーの構成、一意性の範囲、削除動作を変更しない。関連表、アカウント単位の管理行、要求IDをキーとする再送記録、ハッシュキー、税区分コード等は既存の意味を示すキー名を維持し、不要な `id` 列を追加しない。標準ライブラリの表・列は標準のままとする。
 
+### 制約名・索引名・トリガー名
+
+EF Coreや標準ライブラリが自動生成する名前は標準のままとし、命名だけを目的とする明示設定を追加しない。Monetailが明示的に付ける名前はASCIIの小文字snake_case、63バイト以内とし、対象テーブルと条件・用途が識別できる名前を用いる。
+
+| 種類 | 命名規則 | 例 |
+| --- | --- | --- |
+| 主キー | `pk_<table>` | `pk_ledgers` |
+| 外部キー | `fk_<table>_<reference>` | `fk_ledger_people_ledger` |
+| 一意制約 | `uq_<table>_<target>` | `uq_ledger_people_name` |
+| 通常索引 | `ix_<table>_<purpose>` | `ix_ledger_receipts_transaction` |
+| 一意索引 | `ux_<table>_<target>` | `ux_ledger_categories_name` |
+| CHECK制約 | `ck_<table>_<condition>` | `ck_ledger_transfers_amount` |
+| トリガー | `trg_<table>_<purpose>` | `trg_ledger_payment_methods_owner_immutable` |
+
+制約と索引の種類・列構成・条件・一意性・削除動作は各DB正本に従う。名前の統一を理由とする制約や索引の追加・削除は行わない。
+
 ## UUIDの保存
 
 Monetail独自のUUID（認証ID、業務ID、参照ID、要求ID、更新版・順序版）はSQLiteのTEXTにハイフン付き36文字の標準D形式で保存する。C#ではGuidを基本とし、[Microsoft.Data.Sqliteの標準マッピング](https://learn.microsoft.com/ja-jp/dotnet/standard/data/sqlite/types)を優先する。NULL許容は各列の仕様に従う。UUIDの大文字・小文字は採用版の標準マッピングに揃え、同じキーのPK・FK・照合パラメーターで表記が混在しないようにする。Identity・OpenIddictの標準モデルと非UUIDの識別子・トークン等の固有形式は維持する。文字列型の認証IDを参照する場合も参照元・参照先で同じ保存表記を使用する。
