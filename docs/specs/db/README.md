@@ -33,7 +33,7 @@
 | 科目 | [categories](features/categories.md) | 移行済み |
 | 支払方法 | [payment-methods](features/payment-methods.md) | 移行済み |
 | 共通税区分・税率履歴 | [tax-rates](features/tax-rates.md) | 移行済み |
-| レシート | [レシートDB](../../ledger-receipt-schema.md) | receipts.md |
+| レシート | [receipts](features/receipts.md) | 移行済み |
 | 振替 | [振替DB](../../ledger-transfer-db.md) | transfers.md |
 | 残高 | [残高DB](../../ledger-balance-db.md) | balances.md |
 | 支払メモ | [支払メモDB](../../ledger-payment-memo-db.md) | payment-memos.md |

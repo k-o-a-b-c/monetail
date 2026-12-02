@@ -6,7 +6,7 @@
 
 - 対象：レシート全体の参照・作成・更新・削除の5操作。全パスは `/ledgers/{ledgerId}` の下。
 - 対象外：履歴候補・基本情報自動補完（[履歴API](receipt-history.md)）、個別の科目グループ・明細の書込、マスタの管理、画面操作。
-- 関連契約：[家計簿API](ledgers.md)、[人物API](persons.md)、[科目API](categories.md)、[支払方法API](payment-methods.md)、[共通税区分・税率履歴API](tax-rates.md)、[レシートDB](../../../ledger-receipt-schema.md)、[計算契約](../../../12-calculation-contract.md)、[レシート画面](../../../ledger-receipt-ui.md)。
+- 関連契約：[家計簿API](ledgers.md)、[人物API](persons.md)、[科目API](categories.md)、[支払方法API](payment-methods.md)、[共通税区分・税率履歴API](tax-rates.md)、[レシートDB](../../db/features/receipts.md)、[計算契約](../../../12-calculation-contract.md)、[レシート画面](../../../ledger-receipt-ui.md)。
 - 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
 
 ## 2. エンドポイントと権限

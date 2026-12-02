@@ -6,7 +6,7 @@
 
 | 実装対象 | 主な正本 | 追加で確認 |
 | --- | --- | --- |
-| DB4表・SQLiteモデル | [レシートDB](ledger-receipt-schema.md) | [既存の初期化方式](42-api-foundation.md#db初期化登録復旧コマンド)、[科目・支払方法モデル](ledger-core-schema.md) |
+| DB4表・SQLiteモデル | [レシートDB](specs/db/features/receipts.md) | [既存の初期化方式](42-api-foundation.md#db初期化登録復旧コマンド)、[科目・支払方法モデル](ledger-core-schema.md) |
 | 計算・保存/読取API | [レシートAPI](specs/api/features/receipts.md) | [計算契約](12-calculation-contract.md)、[再送契約](ledger-operation-retries.md) |
 | 一覧GET・カーソル | [レシートAPI](specs/api/features/receipts.md) | [画面の一覧操作](ledger-receipt-ui.md) |
 | 候補GET・店名補完 | [履歴API](specs/api/features/receipt-history.md) | [レシートAPI](specs/api/features/receipts.md) |
@@ -75,12 +75,12 @@ PR #189の遷移構造を利用し、[DEC-268・269・267](ledger-receipt-ui.md#
 
 ## DB実装の判断境界
 
-**初回DB実装PRに着手する際は、既存文書の「提案」をユーザー承認済みと推定しない。** [DB4表の物理設計](ledger-receipt-schema.md)に含まれる規則を次のように分ける。
+[DB4表の物理設計](specs/db/features/receipts.md)を確定仕様とし、未決定事項・実装差分は[業務DB実装台帳](specs/db/implementation/business.md#レシート)で扱う。未承認の仕様は独断で追加しない。
 
 | 区分 | 例と対応 |
 | --- | --- |
-| **確定済み・必須** | 家計簿単位の複合PK/FK・家計簿間参照禁止、子ID維持、同一レシート内の同一科目1グループ、監査アカウント・マスタ参照のRESTRICT FK、レシート内部のCASCADE FK（[DB正本](ledger-receipt-schema.md#6-fk保存読取の原則)）、周期・金額・列挙値の検証、明細ごとの実税率、**初期DB作成は最新モデルで行いMigrationを使わない**。既存の決定と文書の要件として実装 |
-| **物理設計案・承認確認** | DB文書で確定と明示されていない**列・列型・CHECK/FKの物理詳細**。業務挙動に影響する変更・新制限は独断で追加しない。必要ならDB実装前に採用可否を確認 |
+| **確定済み・必須** | 家計簿単位の複合PK/FK・家計簿間参照禁止、子ID維持、同一レシート内の同一科目1グループ、監査アカウント・マスタ参照のRESTRICT FK、レシート内部のCASCADE FK（[DB正本](specs/db/features/receipts.md#保存削除時の整合性)）、周期・金額・列挙値の検証、明細ごとの実税率、**初期DB作成は最新モデルで行いMigrationを使わない**。既存の決定と文書の要件として実装 |
+| **物理設計案・承認確認** | 確定DB正本にない列・制約・業務挙動に影響する変更は独断で追加しない。必要なら実装前に採用可否を確認 |
 | **性能・内部実装の選択** | キーセット一覧の`(ledger_id,transaction_at,id)`索引はDEC-231との整合を必須とする。支払方法条件に対する追加複合索引は**候補**であり、正しさの仕様とは別。実行計画・回帰テストで必要性を示し、追加する場合はPRに理由を記載。独自のユーザー向け制限やDB列は増やさない |
 
 ## PR工程別・実装前確認と受入検証
