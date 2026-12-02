@@ -641,6 +641,7 @@
 | DEC-470 | **利用者確認済み（2026-12-02）** | JSON要求のキー名は大小文字区別を維持 | ASP.NET CoreのWeb向け既定の大小文字非区別には変更せず、System.Text.Jsonの標準設定（PropertyNameCaseInsensitive=false）を優先する。定義済みキーの正確な照合、未知・重複キー拒否、型・必須・null、検証順序と再送契約を維持し、独自のJSONパーサーを追加しない。認証固有の標準プロトコルとClient応答検証は既存契約に従う。正本は[業務JSON](specs/api/common/validation.md#jsonクエリ)・[認証JSON](specs/api/auth/security.md#本文と入力)。 |
 | DEC-471 | **利用者確認済み（2026-12-02）** | 業務APIの未知・重複クエリ拒否を維持 | 標準モデルバインディングの未知項目無視には変更しない。検索条件等の指定誤り・曖昧な複数値を検出するため、DEC-372・441の未知・重複クエリ拒否を維持する。標準IQueryCollectionによる名前の大小文字非区別と値の個数確認を優先し、定義名・値・検証順・カーソル・再送・認証固有契約を変更しない。正本は[JSON・クエリ](specs/api/common/validation.md#jsonクエリ)。 |
 | DEC-472 | **利用者確認済み（2026-12-02）** | OpenAPIの導入は実装が揃ってから再検討 | 当面はMarkdownをAPI仕様の正本とし、手書きOpenAPIによる二重管理を行わない。将来導入する場合はASP.NET Core標準のコードからの自動生成を優先する。生成文書は実装を表す成果物とし、確定契約の正本を重複させない。今回の標準化では導入しない。参照は[API設計Skill](../.agents/skills/monetail-api-design/SKILL.md)。 |
+| DEC-473 | **利用者確認済み（2026-12-02）** | 認証JSONのHTTP境界とチャレンジ消費を明確化 | JSON本文必須の認証操作はContent-Type欠落・未対応メディアタイプで415とし、チャレンジを消費しない。適合メディアタイプの非UTF-8 charset、BOM付き本文、不正UTF-8、JSON構文不正は400。verifyでは既存の事前条件を満たした後に単回消費してからこれらを検証する。本文不要操作・OAuth固有契約・既存の認証認可・回数制限・その他の事前拒否条件を維持する。正本は[認証共通契約](specs/api/auth/security.md#本文と入力)・[WebAuthnとチャレンジ](specs/api/auth/security.md#webauthnとチャレンジ)。 |
 
 ## 4. 仕様変更の原則（提案）
 
