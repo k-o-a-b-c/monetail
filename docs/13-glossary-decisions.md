@@ -633,6 +633,7 @@
 | DEC-462 | **利用者確認済み（2026-12-02）** | パスキー登録数の上限を維持 | Identity標準の登録・検証機能にはアカウント別の登録数を制限する設定がないため、資源消費の抑制と管理上の必要性からDEC-434の有効アカウント1〜20個、追加開始・保存確定時の上限確認、超過409、並行追加による超過防止、最後の鍵の削除拒否を維持する。上限時の改名・削除は可能。正本は[パスキー管理](specs/api/auth/passkeys.md#追加と登録数)。実装差分は[実装台帳](specs/api/README.md#auth-implementation)で管理する。 |
 | DEC-463 | **利用者確認済み（2026-12-02）** | HTTPクロスオリジンCSRF保護をASP.NET Core標準へ変更 | 独自のHTTP Origin完全一致判定をASP.NET Core 11の `ICsrfProtection` に置換する。Fetch Metadata優先・OriginとHostの照合・両ヘッダーなしの許可という標準動作を採用する。不許可403、`IAntiforgery` のCSRFトークン不正400、適用条件・認証認可・事前拒否条件・固定HTTPS／Host・信頼プロキシ・CORS非拡張・WebAuthn固有Origin／RP ID検証は維持する。正本は[HTTPS・Origin・CSRF](specs/api/auth/security.md#httpsorigincsrf)。 |
 | DEC-464 | **利用者確認済み（2026-12-02）** | 認証APIの項目別入力エラーを標準errors形式へ統一 | 認証・全体アカウント管理の入力エラーで安全に項目特定できる場合は、DEC-450と同じ標準 `HttpValidationProblemDetails` の `errors` を使用し、独自の `field` を廃止する。`type=about:blank`、安全なdetail、HTTP状態、項目を特定できない場合のerrors省略、本文なし拒否、成功応答、OAuth固有エラー、認証・認可・情報非開示を維持する。正本は[認証共通のエラー応答](specs/api/auth/security.md#検証順序とエラー応答)。 |
+| DEC-465 | **利用者確認済み（2026-12-02）** | 認証のIP回数制限にもRetry-Afterを適用 | DEC-421の業務回数制限と同様に、認証共通IP枠（OAuthを含む）・自己登録開始IP追加枠の429に標準リミッターの拒否時メタデータによる残り秒数を通知する。本文省略時も付与し、チャレンジ容量429・保存先障害503には付与しない。制限値・枠・検証順序・OAuth固有応答を維持し、自動再送は追加しない。正本は[認証共通](specs/api/auth/security.md#retry-after)。 |
 
 ## 4. 仕様変更の原則（提案）
 

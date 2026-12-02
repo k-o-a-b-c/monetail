@@ -327,7 +327,7 @@ docs/specs/api/
 
 **415のAccept-Encoding（DEC-420）**：正本は[HTTP本文の圧縮](common/http.md#本文上限と拒否)。HTTP圧縮実装時に、未対応・多重圧縮と圧縮対象外の415で要求の受理可能形式を通知し、Content-Type不適合の415には付与しないことを検証する。本文省略時の通知、既存の検証順序、Clientの自動再送・自動切替禁止を維持する。圧縮理由の415のヘッダーを実装し、対象内外・多重圧縮およびContent-Type不適合との区別をHTTPテストで検証する。
 
-**429・503のRetry-After（DEC-421）**：正本は[共通HTTP契約](common/http.md#retry-after)・[共通再送](common/retries.md#clientの再送通信失敗)。現行 `LedgerRateLimits` は標準の固定窓リミッターを使うが、Retry-After付与処理は当該コードにない。標準の拒否時メタデータを利用し、書込・参照の独立した枠で残り秒数の切り上げ、429の本文省略時の付与、保存先・認証DB障害503での非付与、既存の制限・非変更・明示再試行を検証する。認証固有の回数制限は対象外。コード照合は上記経路のみ、実行テスト未実施。
+**429・503のRetry-After（DEC-421）**：正本は[共通HTTP契約](common/http.md#retry-after)・[共通再送](common/retries.md#clientの再送通信失敗)。現行 `LedgerRateLimits` は標準の固定窓リミッターを使うが、Retry-After付与処理は当該コードにない。標準の拒否時メタデータを利用し、書込・参照の独立した枠で残り秒数の切り上げ、429の本文省略時の付与、保存先・認証DB障害503での非付与、既存の制限・非変更・明示再試行を検証する。DEC-465により[認証共通契約](auth/security.md#retry-after)にも適用する。現行 `AuthenticationAttemptLimiter` の拒否時は429のみであり、`SelfRegistrationEndpoints.Boundary` の追加枠拒否も同様。DEC-455の標準固定窓への置換と合わせ、拒否した `RateLimitLease` の `MetadataName.RetryAfter` 等の標準メタデータを用いて非負秒数（端数切り上げ）を付与する。独自の時刻計算・新規カウンターは追加しない。認証共通20回／分、自己登録開始5回／10分、OAuth認可・交換の早期拒否、独立枠・既存計数順序、本文なしでもヘッダー付与、チャレンジ容量429・保存先障害503では非付与、チャレンジ非消費・DB非変更、Client自動再送なしを検証する。コード照合は上記経路のみ、実行テスト未実施。
 
 **DELETE要求のクエリ化（DEC-422）**：正本は[共通入力・検証](common/validation.md#delete要求)および対象7機能別API。現行の `LedgerManagementEndpoints`・`ReceiptEndpoints`・`TransferEndpoints` は削除の入力をJSON本文から読み取る。API・Clientの対象経路をクエリ指定へ揃え、本文を操作入力に用いない。家計簿DELETEは未実装。認可・クエリの段階4・本人除外禁止の優先順位・UUID同値・版競合・同一成功再送・異内容再送・非変更・応答圧縮の独立性を検証する。招待取消DELETE・認証固有契約・DBの再送記録は維持。全実装照合・実行テスト未実施。
 
