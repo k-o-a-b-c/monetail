@@ -638,6 +638,7 @@
 | DEC-467 | **利用者確認済み（2026-12-02）** | 認証完了の成功応答を204へ統一 | ログイン・本人再確認・招待登録・自己登録・パスキー追加の各verify成功は204（本文なし）とする。成功案内は既存画面側で管理し、Cookie発行・本人確認日時・登録後の明示ログイン・追加時のセッション保持・保存・チャレンジ・失敗応答を維持する。データを返す開始・参照・招待発行・OAuth等の応答は変更しない。正本は[認証共通](specs/api/auth/security.md#json応答とクエリ)と各機能別API。 |
 | DEC-468 | **利用者確認済み（2026-12-02）** | JSON要求のメディアタイプはapplication/json限定を維持 | ASP.NET Coreの標準JSON判定は+jsonも受理するが、JSON Merge Patch等の別の意味を持つメディアタイプは採用せず、DEC-419・437のapplication/json限定を維持する。標準のHTTPメディアタイプ解析を優先し、UTF-8・415・本文不要操作・OAuth固有契約は変更しない。正本は[業務JSON](specs/api/common/validation.md#jsonクエリ)・[認証JSON](specs/api/auth/security.md#本文と入力)。 |
 | DEC-469 | **利用者確認済み（2026-12-02）** | Cookie専用APIの認証不成立は403を維持 | ASP.NET CoreのCookie認証の既定の401への変更は行わない。利用できないBearer認証をWWW-Authenticateで案内したり、独自の認証チャレンジを追加したりしない。Cookie専用APIの403、認証DB障害の503、両対応APIの401・403と認証ヘッダー、GET /auth/meによる画面復帰（DEC-436）を維持する。正本は[認証共通](specs/api/auth/security.md#認証方式と適用範囲)。 |
+| DEC-470 | **利用者確認済み（2026-12-02）** | JSON要求のキー名は大小文字区別を維持 | ASP.NET CoreのWeb向け既定の大小文字非区別には変更せず、System.Text.Jsonの標準設定（PropertyNameCaseInsensitive=false）を優先する。定義済みキーの正確な照合、未知・重複キー拒否、型・必須・null、検証順序と再送契約を維持し、独自のJSONパーサーを追加しない。認証固有の標準プロトコルとClient応答検証は既存契約に従う。正本は[業務JSON](specs/api/common/validation.md#jsonクエリ)・[認証JSON](specs/api/auth/security.md#本文と入力)。 |
 
 ## 4. 仕様変更の原則（提案）
 
