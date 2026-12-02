@@ -74,7 +74,7 @@ bash tests/Monetail.Api.Tests/docker-smoke.sh monetail-api:ci
 | `Passkeys:DataProtectionKeysPath` | 永続化するキー保存先の絶対パス |
 | `Passkeys:TrustedProxies` | 信頼するプロキシIPの配列。未指定なら転送ヘッダーを信用しない |
 | `Registration:Mode` | 任意。`InvitationOnly`（既定）または`Public`。空文字・未知の値は通常API起動を拒否。`Public`は匿名自己登録APIを有効にする |
-| `ConnectionStrings:Monetail` | 永続SQLiteファイル。通常接続はReadWrite・FK有効、新規作成はinitialize-dbだけ |
+| `ConnectionStrings:Monetail` | 永続SQLiteファイル。通常接続はReadWrite・Foreign Keys=True、新規作成はinitialize-dbだけ。接続プール・接続／コマンドのタイムアウトは採用プロバイダーの既定値を基本とする |
 | `TZ` | Dockerの既定はEtc/UTC。Composeで変更し、.NETが解決した地域を起動ログで確認 |
 
 Docker Composeの`Registration__Mode: "InvitationOnly"`は維持する。`Public`へ変更してAPIコンテナを再作成すると、匿名自己登録APIが直ちに有効になる。停止時は`InvitationOnly`へ戻して再作成し、未完了チャレンジを破棄する。設定を変更できる権限は運営者に限定する。登録画面は実装済み。CAPTCHA・退会・全パスキー喪失時の自己復旧は未実装であり、不特定多数への本番一般公開を開始しない。登録モードの契約は[登録API](specs/api/auth/registration.md#登録モード)を参照する。
@@ -122,7 +122,7 @@ dotnet run --project src/Monetail.Api -- sync-tax-rates --file /path/to/tax-hist
 dotnet run --project src/Monetail.Api -- sync-tax-rates --file /path/to/tax-history.json --apply
 ```
 
-- `initialize-db`は空のDBにだけ、`ApiDbContext`の現行モデルから表・NOT NULL/CHECK/FK/UNIQUE・索引・モデルの初期値を生成する。[共通DB仕様](specs/db/common.md#独自トリガー)に従い独自トリガーは作成しない。全DDL・初期値は1つのSQLiteトランザクションで確定する。
+- `initialize-db`は空のDBにだけ、`ApiDbContext`の現行モデルからEF Core標準のスキーマ生成機能を用いて表・NOT NULL/CHECK/FK/UNIQUE・索引・モデルの初期データを生成する。生成DDLの独自書換や[独自トリガー](specs/db/common.md#独自トリガー)の追加は行わない。全DDL・初期データ・確定前の検証は1つのSQLite書込トランザクションで扱い、失敗時はロールバックする。`EnsureCreatedAsync`等の標準機能を用いる場合も、既存DBの検証を代替できるとはみなさず、既存の非変更・原子性・直列化の契約を維持する。
 - 初期値は全家計簿共通の税区分4件とWindows OAuth公開クライアント。税率履歴・管理者・登録リンク・家計簿・人物・科目は自動生成しない。パスキーを含む実行時のIdentity設定を使ったEFモデルを構造照合にも使用する。
 - 既存ファイルは書込前にReadOnlyで、現行モデルのDDL・初期マスタ・FK整合性を照合する。正しければ保存値・更新版・認証情報を変更せず終了。不足/余分な表・列・索引・トリガー、旧履歴表や不整合は明確なエラーで拒否する。
 - 初期マスタは既存モデルの`HasData`を期待値とし、税区分4件のコード/正式名称、Windows OAuth公開クライアントのClientId・種別・ConsentType・秘密/クライアント鍵/個別Settingsの不在・リダイレクト先・権限・PKCE要件を照合する。JSON配列は順序/重複を無視した集合の完全一致、nullの任意配列は空集合として扱う。ConcurrencyToken・表示名/翻訳・運用Propertiesや認証状態は固定比較しない。通常APIの準備検証でも同じ照合を行い、不一致は書込・正規化・修復せず拒否する。
