@@ -354,7 +354,7 @@ erDiagram
 | --- | --- |
 | `id` | API生成の招待UUID・主キー |
 | `ledger_id` | 参加先の家計簿ID |
-| `token_hash` | [招待API](specs/api/features/invitations.md#3-招待の値業務制約)のトークン文字列のSHA-256ハッシュ。NOT NULL、UNIQUE。検索・照合・一意性保証に使う |
+| `token_hash` | [招待API](specs/api/features/invitations.md#3-招待の値業務制約)のトークン文字列のSHA-256ハッシュ。[共通DB仕様](specs/db/common.md#ハッシュの保存)に従うBLOB NOT NULL、UNIQUE。検索・照合・一意性保証に使う |
 | `created_by_auth_user_id` | 発行したアカウントID |
 | `created_at_utc` | 発行日時 |
 | `expires_at_utc` | 有効期限 |

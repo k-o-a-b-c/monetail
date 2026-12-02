@@ -38,4 +38,4 @@
 | 支払メモ | [支払メモDB](../../ledger-payment-memo-db.md) | payment-memos.md |
 | 業務成功再送記録 | [再送DB](../../ledger-operation-retries.md) | operations.md |
 
-業務DBの詳細な実装差分の照合は未実施。既存の[API実装台帳](../api/README.md#3-機能別の実装状況契約参照先)を参照し、DB実装台帳は業務DBの照合時に作成する。
+業務DBの差分は[業務DB実装台帳](implementation/business.md)を参照する。業務DB全体の詳細照合は後続作業とし、外部契約の差分は[API実装台帳](../api/README.md)を参照する。
