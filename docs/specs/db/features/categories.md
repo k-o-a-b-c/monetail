@@ -16,11 +16,13 @@
 | `income_expense` | TEXT | 不可 | 収支区分 |
 | `revision` | TEXT | 不可 | 行更新版 |
 
-- PK: (ledger_id, id)。
-- FK: ledger_id → ledgers(id)、tax_category_code → tax_categories(code)。ON DELETE RESTRICT。
-- UNIQUE: (ledger_id, name)。有効期間による部分索引にはしない。
-- CHECK: 両日が非NULLならvalid_from ≦ valid_to、income_expenseはIncome / Expenseのみ。
-- 索引: (ledger_id, display_order, id)。[共通DB](../common.md#索引の構成)に従う。
+- PK: `(ledger_id, id)`。
+- FK: `ledger_id` → `ledgers(id)`、ON DELETE RESTRICT。
+- FK: `tax_category_code` → `tax_categories(code)`、ON DELETE RESTRICT。
+- UNIQUE: `(ledger_id, name)`。有効期間による部分索引にはしない。
+- CHECK: `valid_from IS NULL OR valid_to IS NULL OR valid_from <= valid_to`。
+- CHECK: `income_expense IN ('Income', 'Expense')`。
+- 索引: `(ledger_id, display_order, id)`。
 
 ## 保存・削除時の整合性
 

@@ -24,16 +24,22 @@
 | `total_amount` | INTEGER | 不可 | 保存時に計算した合計（Int32） |
 | `memo` | TEXT | 可 | レシートメモ |
 | `revision` | TEXT | 不可 | レシート全体の更新版 |
-| `created_by_auth_user_id` | TEXT | 不可 | 作成者の認証ID |
+| `created_by_auth_user_id` | TEXT | 不可 | 作成者の認証アカウントID |
 | `created_at_utc` | TEXT | 不可 | 作成UTC日時 |
-| `updated_by_auth_user_id` | TEXT | 不可 | 最終更新者の認証ID |
+| `updated_by_auth_user_id` | TEXT | 不可 | 最終更新者の認証アカウントID |
 | `updated_at_utc` | TEXT | 不可 | 最終更新UTC日時 |
 
-- PK: (ledger_id, id)。
-- FK: ledger_id → ledgers(id)、(ledger_id, payment_method_id) → ledger_payment_methods(ledger_id, id)、created_by_auth_user_id・updated_by_auth_user_id → AspNetUsers(Id)。すべてON DELETE RESTRICT。
-- CHECK: tax_inclusion_modeはInclusive / Exclusive、tax_rounding_modeはFloor / HalfUpのみ。is_provisionalは0 / 1のみ。total_amountはSQLite整数かつ符号付きInt32範囲内。
-- CHECK: recurrence_interval・recurrence_unitは両方NULLまたは両方非NULL。非NULLの場合、recurrence_intervalはSQLite整数かつ1〜2147483647、recurrence_unitはWeek / Month / Yearのみ。
-- 索引: (ledger_id, transaction_at, id)。一覧の取引日時降順・同日時のID降順に使用する。
+- PK: `(ledger_id, id)`。
+- FK: `ledger_id` → `ledgers(id)`、ON DELETE RESTRICT。
+- FK: `(ledger_id, payment_method_id)` → `ledger_payment_methods(ledger_id, id)`、ON DELETE RESTRICT。
+- FK: `created_by_auth_user_id` → `AspNetUsers(Id)`、ON DELETE RESTRICT。
+- FK: `updated_by_auth_user_id` → `AspNetUsers(Id)`、ON DELETE RESTRICT。
+- CHECK: `tax_inclusion_mode IN ('Inclusive', 'Exclusive')`。
+- CHECK: `tax_rounding_mode IN ('Floor', 'HalfUp')`。
+- CHECK: `is_provisional IN (0, 1)`。
+- CHECK: `typeof(total_amount) = 'integer' AND total_amount BETWEEN -2147483648 AND 2147483647`。
+- CHECK: `(recurrence_interval IS NULL AND recurrence_unit IS NULL) OR (recurrence_interval IS NOT NULL AND recurrence_unit IS NOT NULL AND typeof(recurrence_interval) = 'integer' AND recurrence_interval BETWEEN 1 AND 2147483647 AND recurrence_unit IN ('Week', 'Month', 'Year'))`。
+- 索引: `(ledger_id, transaction_at, id)`。一覧の取引日時降順・同日時のID降順に使用する。
 
 店舗マスタへのFKは設けない。周期を設定する場合はRegularの明細が1件以上必要であり、APIの一括保存時に検証する。周期なしでも定期明細を許容する。
 
@@ -47,10 +53,10 @@
 | `category_id` | TEXT | 不可 | 科目ID |
 | `memo` | TEXT | 可 | グループメモ |
 
-- PK: (ledger_id, id)。
-- FK: (ledger_id, receipt_id) → ledger_receipts(ledger_id, id)、ON DELETE CASCADE。
-- FK: (ledger_id, category_id) → ledger_categories(ledger_id, id)、ON DELETE RESTRICT。
-- UNIQUE: (ledger_id, receipt_id, category_id)。
+- PK: `(ledger_id, id)`。
+- FK: `(ledger_id, receipt_id)` → `ledger_receipts(ledger_id, id)`、ON DELETE CASCADE。
+- FK: `(ledger_id, category_id)` → `ledger_categories(ledger_id, id)`、ON DELETE RESTRICT。
+- UNIQUE: `(ledger_id, receipt_id, category_id)`。
 
 同一レシートの同一科目は1グループとし、異なる税率でも分割しない。グループに税区分・税率・課税対象フラグ・独自の表示順は保持しない。表示順は科目の順位・ID昇順に従う。既存グループの科目は変更せず、変更先グループへ明細を移動する（レシートAPI参照）。
 
@@ -72,11 +78,14 @@
 | `occurrence_type` | TEXT | 不可 | 発生区分 |
 | `memo` | TEXT | 可 | 明細メモ |
 
-- PK: (ledger_id, id)。
-- FK: (ledger_id, group_id) → ledger_receipt_groups(ledger_id, id)、ON DELETE CASCADE。
-- CHECK: quantityはSQLite整数かつ1〜2147483647。unit_price・unit_discount_amountはSQLite整数かつ符号付きInt32範囲内。
-- CHECK: expense_typeはFixed / Variable / Excluded、occurrence_typeはRegular / Irregular / Temporaryのみ。
-- 索引: (ledger_id, group_id, display_order, id)。順位昇順・同順位のID昇順に使用し、同順位を許容する。
+- PK: `(ledger_id, id)`。
+- FK: `(ledger_id, group_id)` → `ledger_receipt_groups(ledger_id, id)`、ON DELETE CASCADE。
+- CHECK: `typeof(quantity) = 'integer' AND quantity BETWEEN 1 AND 2147483647`。
+- CHECK: `typeof(unit_price) = 'integer' AND unit_price BETWEEN -2147483648 AND 2147483647`。
+- CHECK: `typeof(unit_discount_amount) = 'integer' AND unit_discount_amount BETWEEN -2147483648 AND 2147483647`。
+- CHECK: `expense_type IN ('Fixed', 'Variable', 'Excluded')`。
+- CHECK: `occurrence_type IN ('Regular', 'Irregular', 'Temporary')`。
+- 索引: `(ledger_id, group_id, display_order, id)`。順位昇順・同順位のID昇順に使用し、同順位を許容する。
 
 税率は明細の実税率のみを保存し、非課税NULLと課税0%を区別する。税区分・税率履歴へのFKは持たない。率値引・実税率のDecimal解析と許容値、科目と費用区分の整合性、取引日に有効な税率・マスタの検証はAPIが担当する。
 
@@ -88,9 +97,9 @@
 | `detail_id` | TEXT | 不可 | 明細ID |
 | `person_id` | TEXT | 不可 | 対象人物ID |
 
-- PK: (ledger_id, detail_id, person_id)。
-- FK: (ledger_id, detail_id) → ledger_receipt_details(ledger_id, id)、ON DELETE CASCADE。
-- FK: (ledger_id, person_id) → ledger_people(ledger_id, id)、ON DELETE RESTRICT。
+- PK: `(ledger_id, detail_id, person_id)`。
+- FK: `(ledger_id, detail_id)` → `ledger_receipt_details(ledger_id, id)`、ON DELETE CASCADE。
+- FK: `(ledger_id, person_id)` → `ledger_people(ledger_id, id)`、ON DELETE RESTRICT。
 
 対象人物は0人以上。重複はPKで防ぐ。人別按分額は保存せず、計算契約に従う。
 

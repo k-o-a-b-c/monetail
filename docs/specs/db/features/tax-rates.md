@@ -11,7 +11,7 @@
 | `code` | TEXT | 不可 | 税区分コード・PK |
 | `name` | TEXT | 不可 | 表示名 |
 
-CHECK: codeはStandard、ReducedFood、ReducedNewspaper、Exemptのみ。
+- CHECK: `code IN ('Standard', 'ReducedFood', 'ReducedNewspaper', 'Exempt')`。
 
 初期マスタはStandard（標準）、ReducedFood（食品軽減）、ReducedNewspaper（新聞軽減）、Exempt（非課税）の4件。
 
@@ -26,9 +26,10 @@ CHECK: codeはStandard、ReducedFood、ReducedNewspaper、Exemptのみ。
 | `rate` | TEXT | 可 | Decimal百分率（8は8%） |
 | `revision` | TEXT | 不可 | 行更新版 |
 
-- FK: tax_category_code → tax_categories(code)、ON DELETE RESTRICT。
-- CHECK: valid_toが非NULLならvalid_from ≦ valid_to。ExemptはrateがNULL。
-- 索引: (tax_category_code, valid_from, valid_to)（非一意）。履歴IDのPK以外にUNIQUE制約は設けない。
+- FK: `tax_category_code` → `tax_categories(code)`、ON DELETE RESTRICT。
+- CHECK: `valid_to IS NULL OR valid_from <= valid_to`。
+- CHECK: `tax_category_code <> 'Exempt' OR rate IS NULL`。
+- 索引: `(tax_category_code, valid_from, valid_to)`（非一意）。履歴IDのPK以外にUNIQUE制約は設けない。
 
 ## 保存・削除時の整合性
 

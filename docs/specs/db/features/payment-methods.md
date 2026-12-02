@@ -16,11 +16,13 @@
 | `has_valuation` | INTEGER | 不可 | 評価額属性 |
 | `revision` | TEXT | 不可 | 行更新版 |
 
-- PK: (ledger_id, id)。
-- FK: ledger_id → ledgers(id)、(ledger_id, owner_person_id) → ledger_people(ledger_id, id)。ON DELETE RESTRICT。
-- UNIQUE: (ledger_id, owner_person_id, name)。
-- CHECK: 両日が非NULLならvalid_from ≦ valid_to、has_valuation IN (0, 1)。
-- 索引: (ledger_id, owner_person_id, display_order, id)。[共通DB](../common.md#索引の構成)に従う。
+- PK: `(ledger_id, id)`。
+- FK: `ledger_id` → `ledgers(id)`、ON DELETE RESTRICT。
+- FK: `(ledger_id, owner_person_id)` → `ledger_people(ledger_id, id)`、ON DELETE RESTRICT。
+- UNIQUE: `(ledger_id, owner_person_id, name)`。
+- CHECK: `valid_from IS NULL OR valid_to IS NULL OR valid_from <= valid_to`。
+- CHECK: `has_valuation IN (0, 1)`。
+- 索引: `(ledger_id, owner_person_id, display_order, id)`。
 
 ## 保存・削除時の整合性
 

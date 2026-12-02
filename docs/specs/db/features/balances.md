@@ -14,20 +14,23 @@
 | `payment_method_id` | TEXT | 不可 | 支払方法ID |
 | `balance` | INTEGER | 可 | 残高（符号付きInt64） |
 | `valuation_amount` | INTEGER | 可 | 評価額（符号付きInt64） |
-| `memo` | TEXT | 可 | 正規化済み任意メモ |
+| `memo` | TEXT | 可 | 正規化済みメモ |
 | `revision` | TEXT | 不可 | 行更新版 |
-| `created_by_auth_user_id` | TEXT | 不可 | 作成者の認証ID |
+| `created_by_auth_user_id` | TEXT | 不可 | 作成者の認証アカウントID |
 | `created_at_utc` | TEXT | 不可 | 作成UTC日時 |
-| `updated_by_auth_user_id` | TEXT | 不可 | 最終更新者の認証ID |
+| `updated_by_auth_user_id` | TEXT | 不可 | 最終更新者の認証アカウントID |
 | `updated_at_utc` | TEXT | 不可 | 最終更新UTC日時 |
 
-- PK: (ledger_id, id)。
-- UNIQUE: (ledger_id, date, payment_method_id)。
-- FK: ledger_id → ledgers(id)、(ledger_id, payment_method_id) → ledger_payment_methods(ledger_id, id)、created_by_auth_user_id・updated_by_auth_user_id → AspNetUsers(Id)。すべてON DELETE RESTRICT。
-- CHECK: balance IS NOT NULL OR valuation_amount IS NOT NULL。
-- CHECK: balance IS NULL OR typeof(balance) = 'integer'。
-- CHECK: valuation_amount IS NULL OR typeof(valuation_amount) = 'integer'。
-- 索引: PK・UNIQUE・FKに必要な構成を基本とし、日付単位一覧はUNIQUE索引の家計簿・日付を活用する。追加索引の採否は[共通DB](../common.md#索引の構成)に従う。
+- PK: `(ledger_id, id)`。
+- FK: `ledger_id` → `ledgers(id)`、ON DELETE RESTRICT。
+- FK: `(ledger_id, payment_method_id)` → `ledger_payment_methods(ledger_id, id)`、ON DELETE RESTRICT。
+- FK: `created_by_auth_user_id` → `AspNetUsers(Id)`、ON DELETE RESTRICT。
+- FK: `updated_by_auth_user_id` → `AspNetUsers(Id)`、ON DELETE RESTRICT。
+- UNIQUE: `(ledger_id, date, payment_method_id)`。
+- CHECK: `balance IS NOT NULL OR valuation_amount IS NOT NULL`。
+- CHECK: `balance IS NULL OR typeof(balance) = 'integer'`。
+- CHECK: `valuation_amount IS NULL OR typeof(valuation_amount) = 'integer'`。
+- 索引: PK・UNIQUE・FKに必要な構成を基本とし、日付単位一覧はUNIQUE索引の家計簿・日付を活用する。
 
 残高・評価額は独立して保存し、0とNULLを区別する。評価額属性および人物・支払方法の有効期間との相互整合性は[支払方法API](../../api/features/payment-methods.md)・[人物API](../../api/features/persons.md)・残高APIに従いAPIが保証する。日付とメモの入力形式はAPIで検証する。
 

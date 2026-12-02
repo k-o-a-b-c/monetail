@@ -15,16 +15,20 @@
 | `amount` | INTEGER | 不可 | 金額（正のInt32） |
 | `memo` | TEXT | 可 | メモ |
 | `revision` | TEXT | 不可 | 行更新版 |
-| `created_by_auth_user_id` | TEXT | 不可 | 作成者の認証ID |
+| `created_by_auth_user_id` | TEXT | 不可 | 作成者の認証アカウントID |
 | `created_at_utc` | TEXT | 不可 | 作成UTC日時 |
-| `updated_by_auth_user_id` | TEXT | 不可 | 最終更新者の認証ID |
+| `updated_by_auth_user_id` | TEXT | 不可 | 最終更新者の認証アカウントID |
 | `updated_at_utc` | TEXT | 不可 | 最終更新UTC日時 |
 
-- PK: (ledger_id, id)。
-- FK: ledger_id → ledgers(id)、(ledger_id, from_payment_method_id)・(ledger_id, to_payment_method_id) → ledger_payment_methods(ledger_id, id)、created_by_auth_user_id・updated_by_auth_user_id → AspNetUsers(Id)。すべてON DELETE RESTRICT。
-- CHECK: from_payment_method_id <> to_payment_method_id。
-- CHECK: typeof(amount) = 'integer' AND amount BETWEEN 1 AND 2147483647。
-- 索引: (ledger_id, transaction_at, id)。一覧の取引日時降順・同日時のID降順に使用する。FK索引および追加索引の採否は[共通DB](../common.md#索引の構成)に従う。
+- PK: `(ledger_id, id)`。
+- FK: `ledger_id` → `ledgers(id)`、ON DELETE RESTRICT。
+- FK: `(ledger_id, from_payment_method_id)` → `ledger_payment_methods(ledger_id, id)`、ON DELETE RESTRICT。
+- FK: `(ledger_id, to_payment_method_id)` → `ledger_payment_methods(ledger_id, id)`、ON DELETE RESTRICT。
+- FK: `created_by_auth_user_id` → `AspNetUsers(Id)`、ON DELETE RESTRICT。
+- FK: `updated_by_auth_user_id` → `AspNetUsers(Id)`、ON DELETE RESTRICT。
+- CHECK: `from_payment_method_id <> to_payment_method_id`。
+- CHECK: `typeof(amount) = 'integer' AND amount BETWEEN 1 AND 2147483647`。
+- 索引: `(ledger_id, transaction_at, id)`。一覧の取引日時降順・同日時のID降順に使用する。
 
 振替名のマスタ・一意制約は設けない。所有人物IDは重複保存せず、各支払方法の所有者を参照する。取引日による有効期間の照合はAPIが担当する。メモの未設定はNULLとし、文字列・日時の入力形式CHECKは設けない。
 

@@ -8,17 +8,17 @@
 
 | 列 | SQLite型 | NULL | 用途 |
 | --- | --- | --- | --- |
-| `request_id` | TEXT | 不可 | Client発行の要求UUID |
+| `request_id` | TEXT | 不可 | Client発行の要求UUID・PK |
 | `operation_type` | TEXT | 不可 | 操作種別 |
-| `actor_auth_user_id` | TEXT | 不可 | 操作者の認証ID |
+| `actor_auth_user_id` | TEXT | 不可 | 操作者の認証アカウントID |
 | `request_hash` | BLOB | 不可 | 正規化済み要求のSHA-256照合値（32バイト） |
 | `result_id` | TEXT | 不可 | 作成結果・更新削除対象等のID |
 | `created_at_utc` | TEXT | 不可 | 成功記録UTC日時 |
 
-- PK: (request_id)。同一要求IDの別行を作らない。
-- FK: actor_auth_user_id → AspNetUsers(Id)、ON DELETE RESTRICT。
-- result_idにはFKを設定せず、処理対象の削除を妨げない。
-- 索引: PK・FKに必要な構成を基本とし、[共通DB](../common.md#索引の構成)に従う。
+- FK: `actor_auth_user_id` → `AspNetUsers(Id)`、ON DELETE RESTRICT。
+- 索引: PK・FKに必要な索引のみ。
+
+`result_id` にはFKを設定せず、処理対象の削除を妨げない。同一要求IDの別行を作らない。
 
 ハッシュの保存・比較は[共通DB](../common.md#ハッシュの保存)に従う。対象範囲（家計簿等）・各機能の契約に従って正規化した入力を照合値に含める。操作者と操作種別も照合する。操作種別、正規化、再送対象と応答は共通再送契約および個別APIを参照する。
 

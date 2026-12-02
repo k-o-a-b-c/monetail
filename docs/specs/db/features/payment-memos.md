@@ -11,16 +11,19 @@
 | `ledger_id` | TEXT | 不可 | 家計簿ID |
 | `payment_method_id` | TEXT | 不可 | 支払方法ID |
 | `check_date` | TEXT | 可 | 確認日 |
-| `memo` | TEXT | 可 | 正規化済み任意メモ |
+| `memo` | TEXT | 可 | 正規化済みメモ |
 | `revision` | TEXT | 不可 | 行更新版 |
-| `created_by_auth_user_id` | TEXT | 不可 | 作成者の認証ID |
+| `created_by_auth_user_id` | TEXT | 不可 | 作成者の認証アカウントID |
 | `created_at_utc` | TEXT | 不可 | 作成UTC日時 |
-| `updated_by_auth_user_id` | TEXT | 不可 | 最終更新者の認証ID |
+| `updated_by_auth_user_id` | TEXT | 不可 | 最終更新者の認証アカウントID |
 | `updated_at_utc` | TEXT | 不可 | 最終更新UTC日時 |
 
-- PK: (ledger_id, payment_method_id)。
-- FK: ledger_id → ledgers(id)、(ledger_id, payment_method_id) → ledger_payment_methods(ledger_id, id)、created_by_auth_user_id・updated_by_auth_user_id → AspNetUsers(Id)。すべてON DELETE RESTRICT。
-- CHECK: check_date IS NOT NULL OR memo IS NOT NULL。
+- PK: `(ledger_id, payment_method_id)`。
+- FK: `ledger_id` → `ledgers(id)`、ON DELETE RESTRICT。
+- FK: `(ledger_id, payment_method_id)` → `ledger_payment_methods(ledger_id, id)`、ON DELETE RESTRICT。
+- FK: `created_by_auth_user_id` → `AspNetUsers(Id)`、ON DELETE RESTRICT。
+- FK: `updated_by_auth_user_id` → `AspNetUsers(Id)`、ON DELETE RESTRICT。
+- CHECK: `check_date IS NOT NULL OR memo IS NOT NULL`。
 - 索引: PK・FKに必要な構成を基本とし、[共通DB](../common.md#索引の構成)に従う。先回りした追加索引は設けない。
 
 確認日の未来日は許容する。人物・支払方法の有効期間は保存制限にせず、期間変更で支払メモを自動削除しない。日付・文字列の入力形式はAPIが検証する。
