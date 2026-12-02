@@ -36,7 +36,7 @@
 | レシート | [receipts](features/receipts.md) | 移行済み |
 | 振替 | [transfers](features/transfers.md) | 移行済み |
 | 残高 | [balances](features/balances.md) | 移行済み |
-| 支払メモ | [支払メモDB](../../ledger-payment-memo-db.md) | payment-memos.md |
+| 支払メモ | [payment-memos](features/payment-memos.md) | 移行済み |
 | 業務成功再送記録 | [再送DB](../../ledger-operation-retries.md) | operations.md |
 
 業務DBの差分は[業務DB実装台帳](implementation/business.md)を参照する。業務DB全体の詳細照合は後続作業とし、外部契約の差分は[API実装台帳](../api/README.md)を参照する。

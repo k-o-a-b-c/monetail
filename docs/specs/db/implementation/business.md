@@ -39,6 +39,14 @@
 - 一意制約の配列順適用、全件ロールバック、同一要求再送、無変更時の版・監査保持、同じ読取スナップショット、Int64境界、NULLと0、推算時の途中オーバーフロー、FK・CHECK・初期化・構造検証を実SQLiteで確認する。API・性能検証の詳細は[残高・推算残高API実装台帳](../../api/implementation/balances.md#残高推算残高の実装工程と検証)を参照する。
 - 旧版データから評価額属性を推定しない。実データの引継ぎは別工程とする。既存DBの自動更新・Migration追加は行わない。現行モデル登録の静的確認のみで、実行検証は未実施。
 
+## 支払メモ
+
+[支払メモDB](../features/payment-memos.md)のledger_payment_memosは未実装。現行ApiDbContextには対応モデル登録がない。9列・複合PK・4本のRESTRICT FK・確認日とメモの両NULLを拒否するCHECK・版・監査・初期化を実装する。
+
+- 同一家計簿内の参照、参照中削除の拒否、未来日・有効期間外の保存と期間変更時の保持、両NULLによる削除、削除後の再登録、実変更・無変更の版と監査、複数行の原子性、同一要求再送と現在一覧、他の保存データ・版・順序の非変更を実SQLiteで確認する。
+- PK・FKに必要な索引を基本とし、追加索引は代表データと実行計画で必要性を確認する。API側の検証詳細は[支払メモAPI実装台帳](../../api/implementation/balances.md#支払メモの実装工程と検証)を参照する。
+- 現行モデル登録の静的確認のみで、生成スキーマ・実行検証は未実施。
+
 ## ハッシュの保存形式
 
 - [業務再送記録](../../../ledger-operation-retries.md)の `operation_requests.request_hash` は[OperationRequest](../../../../src/Monetail.Api/Features/Monetail/Operations/OperationRequest.cs)と[LedgerModel](../../../../src/Monetail.Api/Features/Monetail/Ledgers/LedgerModel.cs)で現在string/TEXT。SHA-256の16進数化を廃止し、[共通DB仕様](../common.md#ハッシュの保存)の32バイトBLOBに変更する。照合時は参照同一性ではなくバイト列の値の一致を使う。成功再送の同一性・不一致再使用・原子性のテストを維持する。
