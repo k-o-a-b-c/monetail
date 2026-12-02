@@ -2,17 +2,26 @@
 
 [API仕様の入口](../README.md)。各操作のエラー条件・固有コード・`latest` の具体的な形は機能別APIを正本とする。
 
-## 業務エラー本文
+## Problem Detailsの共通構造
 
-業務エラーは[RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457.html)のJSONオブジェクトを `application/problem+json` で返す。個別エラー表の識別子（例：`invalid_input`）は `type` の末尾を表し、実際のURIは `https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#<識別子>` とする。URI全体を機械判定に用いる。各識別子は本書の固定アンカーに対応する。API・ClientはURIを識別子として使用し、通信中にGitHubへアクセスしない。配備先URLに依存させない。問題種別URIは文書の移動やリポジトリの移行だけを理由に変更しない。
+認証・全体アカウント管理・業務APIのMonetail独自JSONエラーは[RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457.html)のJSONオブジェクトを `application/problem+json` で返す。HTTP境界の本文なし拒否・OAuth固有の応答は個別契約に従う。
 
 | 項目 | 型 | 内容 |
 | --- | --- | --- |
-| `type` | 必須文字列 | 問題種別URI（例：`https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input`） |
+| `type` | 必須文字列 | 問題種別URI。具体値は各契約に従う |
 | `title` | 必須文字列 | 問題種別の短い説明 |
 | `status` | 必須整数 | 実際のHTTP状態と一致 |
-| `detail` | 必須文字列 | 利用者向けの説明。具体的な文言は実装側で管理し、Clientの処理分岐には使用しない |
-| `errors` | 文字列キーと文字列配列のオブジェクト（条件付き） | `invalid_input` の項目別エラー。項目名・パスごとに1件以上の安全な説明を返す。項目を特定しない入力不備では省略可。それ以外の問題種別では省略 |
+| `detail` | 必須文字列 | 安全な利用者向けの説明。具体的な文言は実装側で管理し、Clientの処理分岐には使用しない |
+
+入力エラーの項目を特定する場合はASP.NET Core標準の `HttpValidationProblemDetails` の `errors` 形式を使用する。項目名・パス・クエリ名・ヘッダー名等をキー、非nullの説明文字列の配列を値とするオブジェクトで、1項目以上・各項目1件以上の説明を返す。項目を特定しない入力不備は `errors` を省略して `detail` で説明できる。複数の入力エラーを返してよいが全件収集は不要。内部例外・DBの詳細を公開しない。認証固有の意味・条件は[認証共通契約](../auth/security.md#検証順序とエラー応答)に従う。
+
+## 業務エラー本文
+
+業務エラーは[Problem Detailsの共通構造](#problem-detailsの共通構造)に従う。個別エラー表の識別子（例：`invalid_input`）は `type` の末尾を表し、実際のURIは `https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#<識別子>` とする。URI全体を機械判定に用いる。各識別子は本書の固定アンカーに対応する。API・ClientはURIを識別子として使用し、通信中にGitHubへアクセスしない。配備先URLに依存させない。問題種別URIは文書の移動やリポジトリの移行だけを理由に変更しない。
+
+| 項目 | 型 | 内容 |
+| --- | --- | --- |
+| `errors` | 共通構造のオブジェクト（条件付き） | `invalid_input` の項目別エラー。詳細は[エラー箇所の指定](#エラー箇所の指定)。それ以外の問題種別では省略 |
 | `field` | 文字列（条件付き） | `invalid_input` 以外の問題種別で個別契約が特定する対象項目。該当しない場合は省略 |
 | `latest` | オブジェクトまたは`null`（条件付き） | 更新版競合では必須。形・null条件は個別契約に従う。それ以外では省略 |
 
@@ -24,7 +33,7 @@
 
 機能別仕様書のエラー表におけるエラー箇所は、`invalid_input` では `errors` のキー、それ以外の問題種別では `field` を表す。
 
-- `invalid_input` はASP.NET Core標準の `HttpValidationProblemDetails` の `errors` 形式を用いる。項目を特定する場合は `errors` を必須とし、1項目以上・各項目1件以上の説明を返す。項目を特定できない構文・文字コード・未知／重複JSONキー等は従来どおり箇所の特定を要求せず、`detail` で説明できる。`invalid_input` では `field` を使用しない。`errors` のキーは機能別契約の項目名・項目パス・クエリ名・ヘッダー名とする。全件収集は必須とせず、同一段階・同一問題種別のエラーを複数返してよい。個別の優先条件と認可・再送・版の順序は維持する。
+- `invalid_input` は[共通構造](#problem-detailsの共通構造)の `errors` 形式を用い、項目を特定する場合は必須とする。項目を特定できない構文・文字コード・未知／重複JSONキー等は従来どおり箇所の特定を要求せず、`detail` で説明できる。`invalid_input` では `field` を使用しない。`errors` のキーは機能別契約の項目名・項目パス・クエリ名・ヘッダー名とする。全件収集は必須とせず、同一段階・同一問題種別のエラーを複数返してよい。個別の優先条件と認可・再送・版の順序は維持する。
 
 - 項目を特定する場合は項目名・クエリ名とし、複数階層は0始まりの配列添字を含む項目パスを用いる（例：`balances[2].valuationAmount`）。未知・重複JSONキーでは階層を問わず項目の特定を要求しない（[入力・検証](validation.md#jsonクエリ)）。
 - 並び順PUTのID配列・要素・全ID集合の不備は、機能別契約に定める配列名（`ledgerIds`・`personIds`・`categoryIds`・`paymentMethodIds`）を返す。一括PATCH等の行・項目を特定する不備は機能別契約に定める具体的な項目パスを返す。空配列など配列全体の不備は配列名を返す。個別エラー表で定めた値を維持する。

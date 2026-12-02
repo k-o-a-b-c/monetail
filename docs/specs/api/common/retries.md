@@ -11,14 +11,14 @@
 | レシート・振替のPOST・PUT・DELETE | [レシート](../features/receipts.md)・[振替](../features/transfers.md) |
 | 残高・支払メモの一括PATCH | [残高](../features/balances.md)・[支払メモ](../features/payment-memos.md) |
 
-上表は業務APIの対象操作を示す。業務APIの対象以外の操作には `Idempotency-Key` を要求しない。個別契約の版照合・再送条件に従う。
+業務APIのうち上表にない操作には `Idempotency-Key` を要求しない。認証の対象操作は[下記のヘッダー契約](#idempotency-keyヘッダー)に従う。個別契約の版照合・再送条件に従う。
 
 [家計簿を開く2つのPOST](../features/ledgers.md#最終選択)は、[回数制限](http.md#アカウント単位の回数制限)では参照枠を使用するが、最終選択の保存には[書込の原子性](concurrency.md#原子性認可)を適用する。共通成功再送記録の対象外であり、明示的な再試行も通常の要求として扱う。対象の決定・応答は家計簿APIの個別契約に従う。[Clientの再送・通信失敗](#clientの再送通信失敗)も適用する。
 
 ## Idempotency-Keyヘッダー
 
 - 対象操作と[認証のアカウント作成POST](../auth/accounts.md)は、要求IDをHTTPヘッダー `Idempotency-Key` に1値だけ指定する。値は[IETF Idempotency-Key草案](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/)のStructured Field String形式とする。Clientは小文字D形式のUUID v4を二重引用符で囲んで送信する（例：`Idempotency-Key: "8e03978e-40d5-43e8-bc93-6894a57f9324"`）。ヘッダー名はHTTP標準に従い大小文字を区別しない。
-- APIは単一の文字列として解析した値を標準の `Guid.TryParse` で解釈し、空UUIDは拒否する。欠落、空値、複数値、構文不正、UUID形式不正は業務APIの段階4で400 `invalid_input`（`errors` のキーは `Idempotency-Key`、`latest` 省略）。認証APIは個別の入力検証段階で400とする。対象操作の認証・基本操作権限・JSON本文の共通検証を優先する。対象外の操作では当該ヘッダーを再送判定に使用しない。
+- APIは単一の文字列として解析した値を標準の `Guid.TryParse` で解釈し、空UUIDは拒否する。欠落、空値、複数値、構文不正、UUID形式不正は業務APIの原則段階4（支払方法POSTは[個別認可後](../features/payment-methods.md#検証の優先順位)）で400 `invalid_input`（`errors` のキーは `Idempotency-Key`、`latest` 省略）。認証APIは個別の入力検証段階で400とする。対象操作の認証・基本操作権限・JSON本文の共通検証を優先する。対象外の操作では当該ヘッダーを再送判定に使用しない。
 - 要求IDの送信場所はヘッダーのみとし、JSON本文・クエリの許可項目は機能別契約に従う。再送の照合・成功記録・保存の原子性は以下の契約に従う。草案は参考とし、成功応答・保持期間・同時再送の処理は個別契約に従う。
 
 ## 要求の識別・再送

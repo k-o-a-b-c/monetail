@@ -46,7 +46,7 @@
 
 ### HTTP境界・応答処理の補足（DEC-409〜415）
 
-正本は[HTTP圧縮](../common/http.md#http本文の圧縮)・[JSON・クエリ](../common/validation.md#jsonクエリ)・[共通エラー本文](../common/errors.md#業務エラー本文)・[Clientの再送・通信失敗](../common/retries.md#clientの再送通信失敗)。圧縮データ不正の本文なし400と正常な業務400・不正な400応答の識別、認証／回数制限／要求圧縮／本文上限等の境界拒否、業務エラー、本文なし成功、Accept-Encodingの標準動作（DEC-448）、Clientのzstd/identity指定、想定外HTTPエラー・未定義の成功状態・不正JSON／展開失敗時の入力保持と結果不明・同一再送を検証する。本文不要操作で既知／不明長の本文を操作に使用しないこと（DEC-442）、既存HTTP境界の維持、JSON成功のapplication/json・Problem Detailsのapplication/problem+json、charset、圧縮時のContent-Type保持、正しいUnicodeエスケープ・絵文字・単独／不正サロゲート（キー・値、入れ子を含む）の段階4拒否と置換なし、応答異常を検証する。独自JSONパーサー・独自ヘッダー・新規エラーコード・GET専用本文上限は追加しない。機能別の業務契約は維持する。APIの圧縮・形式選択の検証は上記の実装記録を参照。本文不要操作の新契約を含む差分は実装照合・実行テスト未実施。
+正本は[HTTP圧縮](../common/http.md#http本文の圧縮)・[JSON・クエリ](../common/validation.md#jsonクエリ)・[共通エラー本文](../common/errors.md#業務エラー本文)・[Clientの再送・通信失敗](../common/retries.md#clientの再送通信失敗)。圧縮データ不正の本文なし400と正常な業務400・不正な400応答の識別、認証／回数制限／要求圧縮／本文上限等の境界拒否、業務エラー、本文なし成功、Accept-Encodingの標準動作（DEC-448）、Clientのzstd/identity指定、想定外HTTPエラー・未定義の成功状態・不正JSON／展開失敗時の入力保持と結果不明・同一再送を検証する。本文不要操作で既知／不明長の本文を操作に使用しないこと（DEC-442）、既存HTTP境界の維持、JSON成功のapplication/json・Problem Detailsのapplication/problem+json、charset、圧縮時のContent-Type保持、正しいUnicodeエスケープ・絵文字・単独／不正サロゲート（キー・値、入れ子を含む）の段階4拒否と置換なし、応答異常を検証する。独自JSONパーサー・独自ヘッダー・新規エラーコード・GET専用本文上限は追加しない。現行の64 KiB制限は `PasskeyWeb.cs` のPOST・PATCH・PUT・DELETEおよび対象圧縮要求に適用されており、GETは標準サーバー制限に委ねる。`LedgerRateLimits.cs` は `CurrentSession` がないCookie・Bearer要求をアカウント枠に計上しない。既存条件の回帰を確認する。機能別の業務契約は維持する。APIの圧縮・形式選択の検証は上記の実装記録を参照。本文不要操作の新契約を含む差分は実装照合・実行テスト未実施。
 
 ### 401の認証ヘッダー（DEC-416）
 

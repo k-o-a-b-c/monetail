@@ -182,6 +182,6 @@ PUT・DELETEの `revision` は対象振替の現行版と原子的に照合す�
 
 ### 書込の再送
 
-- POST・PUT・DELETEの要求IDの生成・受理は[共通の要求ID・再送規則](../common/retries.md#要求の識別再送)に従う。共通再送記録は無期限保持し、操作者・操作種別（transfer.create／transfer.update／transfer.delete）・家計簿・対象振替・版・正規化した入力を照合する。JSONキー順・UUID表記差・保存用フリーテキストの共通契約による正規化後の同値表記の差は同じ内容として扱う。
+- POST・PUT・DELETEの要求IDの生成・受理は[共通の要求ID・再送規則](../common/retries.md#要求の識別再送)に従う。成功記録の保持は[共通契約](../common/retries.md#成功記録保持)に従い、操作者・操作種別（transfer.create／transfer.update／transfer.delete）・家計簿・対象振替・版・正規化した入力を照合する。JSONキー順・UUID表記差・保存用フリーテキストの共通契約による正規化後の同値表記の差は同じ内容として扱う。
 - 成功済み同一要求は現在の認証・参加・AdminまたはEditorロールを確認して元の成功応答を返す。POSTは同じ振替IDのLocationを再現する。支払方法の所有人物・マスタ・対象行の存在・版を再検証せず、業務処理も再実行しない。異なる操作者・操作・内容での同一ID再使用は422。現在の未参加は404、Viewerは403。
 - 結果不明時の再送・確定エラー修正後の新規操作は[共通の要求ID・再送規則](../common/retries.md#要求の識別再送)に従う。

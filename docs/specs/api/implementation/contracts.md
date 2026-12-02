@@ -123,7 +123,7 @@
 
 ### 要求IDのヘッダー化（DEC-446）
 
-正本は[Idempotency-Keyヘッダー](../common/retries.md#idempotency-keyヘッダー)。再送対象の9業務機能と認証アカウント作成POSTで、要求IDをJSON・クエリではなくHTTPヘッダーに指定する。IETF草案の単一Structured Field Stringを使用し、標準ヘッダー取得・Guid解析を優先する。認証・基本権限・JSON共通検証と段階4の入力検証、欠落／複数値／不正構文／空UUID、`errors` のキー `Idempotency-Key`、同値UUID・同一成功再送・422の不一致再使用・同時再送・書込原子性・Client／Webの送信処理を検証する。成功記録の物理保存、保持期間、対象操作、認可、応答契約は維持する。全経路の実装照合・実行検証は未実施。
+正本は[Idempotency-Keyヘッダー](../common/retries.md#idempotency-keyヘッダー)。再送対象の9業務機能と認証アカウント作成POSTで、要求IDをJSON・クエリではなくHTTPヘッダーに指定する。IETF草案の単一Structured Field Stringを使用し、標準ヘッダー取得・Guid解析を優先する。認証・基本権限・JSON共通検証と原則段階4の入力検証（支払方法POSTは個別認可後）、欠落／複数値／不正構文／空UUID、`errors` のキー `Idempotency-Key`、同値UUID・同一成功再送・422の不一致再使用・同時再送・書込原子性・Client／Webの送信処理を検証する。成功記録の物理保存、保持期間、対象操作、認可、応答契約は維持する。全経路の実装照合・実行検証は未実施。
 
 ### 要求IDの生成・新規操作（DEC-401）
 
