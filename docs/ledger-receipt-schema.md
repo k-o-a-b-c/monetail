@@ -4,9 +4,9 @@
 本書は**承認済みの業務・保存要件**と、**実装前に確認する物理列・索引・制約の設計案**を区別する。表に示す列や索引のうち明示的に確定していない物理仕様は、設計候補のまま扱う（Codexが独断で採用しない）。採用状況は[実装ガイド](ledger-receipt-implementation.md#db実装の判断境界)を参照。
 関連: [科目・税・権限](ledger-core-schema.md#category-receipt-handoff)、[計算・集計](12-calculation-contract.md)、[旧DB](02-database.md)、[既存の再送契約](ledger-operation-retries.md)。
 
-**DBの実装状態：** 4表のEF Coreモデル、複合PK/FK、RESTRICT、科目グループのUNIQUE、行内CHECKと索引を実装済み。現行4表は新規DB作成・既存DB構造照合に含まれる。税設定・明細等の列挙型のTEXT統一（DEC-493）、入力形式CHECKの整理（DEC-497）とDEC-371の仮登録列追加は未実装であり、対応・検証は[DB実装台帳](specs/db/implementation/business.md)・[API実装台帳](specs/api/README.md)で管理する。既存DBの自動更新・Migration追加は行わない。APIの外部契約は[レシートAPI](specs/api/features/receipts.md)・[履歴API](specs/api/features/receipt-history.md)、APIの実装状況は[API実装台帳](specs/api/README.md)、画面の実装状況は[画面台帳](screen-inventory.md)を参照する。
+**DBの実装状態：** 4表のEF Coreモデル、複合PK/FK、RESTRICT、科目グループのUNIQUE、行内CHECKと索引を実装済み。現行4表は新規DB作成・既存DB構造照合に含まれる。税設定・明細等の列挙型のTEXT統一（DEC-493）、入力形式CHECKの整理（DEC-497）、レシート内部のCASCADE化（DEC-498）とDEC-371の仮登録列追加は未実装であり、対応・検証は[DB実装台帳](specs/db/implementation/business.md)・[API実装台帳](specs/api/README.md)で管理する。既存DBの自動更新・Migration追加は行わない。APIの外部契約は[レシートAPI](specs/api/features/receipts.md)・[履歴API](specs/api/features/receipt-history.md)、APIの実装状況は[API実装台帳](specs/api/README.md)、画面の実装状況は[画面台帳](screen-inventory.md)を参照する。
 
-取引日時・UTC監査日時の保存形式は[共通DB仕様](specs/db/common.md#日付時刻日時の保存)に従う。FKは親子もRESTRICTとし、必要なFK列索引はEFの規約と複合PK/索引の先頭列を利用する。一覧の必須索引は昇順B-treeの逆走査で日時・IDのBINARY降順を処理できることを実行計画で検証した。追加候補の支払方法・日時複合索引は今回追加していない。
+取引日時・UTC監査日時の保存形式は[共通DB仕様](specs/db/common.md#日付時刻日時の保存)に従う。FKの削除動作は[共通DB仕様](specs/db/common.md#外部キーの削除動作)に従い、レシート内部の親子はCASCADE、それ以外はRESTRICTとする。必要なFK列索引はEFの規約と複合PK/索引の先頭列を利用する。一覧の必須索引は昇順B-treeの逆走査で日時・IDのBINARY降順を処理できることを実行計画で検証した。追加候補の支払方法・日時複合索引は今回追加していない。
 
 ## 1. 全体構造とキー
 
@@ -19,7 +19,7 @@
 
 - **確定方針:** 家計簿をまたぐ参照は禁止。業務IDはサーバー発行の**UUID v7**、更新版はUUID v4。保存形式は[共通DB仕様](specs/db/common.md#uuidの保存)に従う。要求IDの発行・再送は[レシートAPI第7節](specs/api/features/receipts.md#書込の再送)に従う。IDの採番順を一覧表示順に流用しない。現在のマスタAPIはv7化前のため、業務ID全体の切り替えは既存データ・既存認証との整合性を別途確認する。
 - **確定方針:** 既存マスタと同じく**`ledger_id`を含む複合PK**とし、レシート・グループ・明細の**ID単独にUNIQUE索引を追加しない**。UUID v7はサーバーが発行するが、DBで保証する一意性は各家計簿内の複合キー単位。これは既存の科目・人物・支払方法と同じ設計であり、家計簿をまたぐID単独の一意性をDB要件にしない。グループの「同じレシート内に同科目を重複させない」複合UNIQUE索引は別途設ける。
-- 子テーブルには`ledger_id`を必ず持ち、すべてのFKは**同一家計簿内の複合FK**とする。参照中のマスタ・認証アカウントの削除はRESTRICT。**レシート削除は、子の対象人物→明細→グループ→親を単一トランザクションで削除する**保存契約に従う。SQLite FKのCASCADEに頼ることを必須としない。
+- 子テーブルには`ledger_id`を必ず持ち、すべてのFKは**同一家計簿内の複合FK**とする。参照中のマスタ・認証アカウントの削除はRESTRICT。**レシート内部の親子FKはCASCADE**とし、親の削除によりグループ・明細・対象人物の関連行を単一トランザクションで削除する。人物・科目・支払方法・家計簿・認証アカウント自体は削除しない。
 - 新規レシートのヘッダーから明細・対象人物まで一括確定する。部分保存や親だけのコミットは行わない。
 
 ## 2. `ledger_receipts`（レシート親）
@@ -49,7 +49,7 @@
 
 **業務上必要な制約と検索用索引候補**
 
-- `FK(ledger_id)→ledgers(id)`、`FK(ledger_id,payment_method_id)→ledger_payment_methods(ledger_id,id)`を設ける。**作成者・更新者の両IDはそれぞれ`AspNetUsers(Id)`へのRESTRICT FKを設定する（確定）**。レシート監査情報に参照されている認証アカウントは物理削除不可とし、無効化しても履歴と認証IDを残す。アカウント退会・削除機能は現時点で未実装であり、将来の退会仕様は別途検討する。
+- `FK(ledger_id)→ledgers(id)`、`FK(ledger_id,payment_method_id)→ledger_payment_methods(ledger_id,id)`を設ける（いずれもRESTRICT）。**作成者・更新者の両IDはそれぞれ`AspNetUsers(Id)`へのRESTRICT FKを設定する（確定）**。レシート監査情報に参照されている認証アカウントは物理削除不可とし、無効化しても履歴と認証IDを残す。アカウント退会・削除機能は現時点で未実装であり、将来の退会仕様は別途検討する。
 - `CHECK(is_provisional IN (0, 1))`。
 - 税設定は[共通DB仕様](specs/db/common.md#列挙型の保存)に従い、`CHECK(tax_inclusion_mode IN ('Inclusive','Exclusive'))`、`CHECK(tax_rounding_mode IN ('Floor','HalfUp'))`を設ける。`total_amount`はNOT NULLかつ符号付きInt32範囲内。
 - 周期は**両列NULL（初期値：なし）または両列非NULL**。非NULL時は`typeof(recurrence_interval) = 'integer'`かつ`recurrence_interval BETWEEN 1 AND 2147483647`、`recurrence_unit IN ('Week','Month','Year')`をDBで検証し、APIでも同じ値域を検証する。隔週は2+Week、3か月ごとは3+Month。曜日・営業日などの規則列は持たない。
@@ -65,7 +65,7 @@
 | --- | --- | --- |
 | `ledger_id` | TEXT NOT NULL | 家計簿ID、PKの一部 |
 | `id` | TEXT NOT NULL | UUID v7、PKの一部 |
-| `receipt_id` | TEXT NOT NULL | 同一家計簿レシートへのFK |
+| `receipt_id` | TEXT NOT NULL | 同一家計簿レシートへの複合FK（CASCADE） |
 | `category_id` | TEXT NOT NULL | 同一家計簿科目へのFK。既存グループでは変更不可（[レシートAPI](specs/api/features/receipts.md)） |
 | `memo` | TEXT NULL | グループ自由記述。空欄は`null`、上限100 UTF-16コード単位 |
 
@@ -89,7 +89,7 @@ CREATE UNIQUE INDEX ux_ledger_receipt_groups_category
 | --- | --- | --- |
 | `ledger_id` | TEXT NOT NULL | 家計簿ID、PKの一部 |
 | `id` | TEXT NOT NULL | UUID v7、PKの一部 |
-| `group_id` | TEXT NOT NULL | 同一家計簿グループへのFK |
+| `group_id` | TEXT NOT NULL | 同一家計簿グループへの複合FK（CASCADE） |
 | `display_order` | INTEGER NOT NULL | グループ内の並び順。`typeof()`で整数かつ0〜2,147,483,647（Int32）を検証 |
 | `name` | TEXT NOT NULL | 明細名。空文字不可。**上限100 UTF-16コード単位（DEC-211）** |
 | `unit_price` | INTEGER NOT NULL | 単価、符号付きInt32（旧版`fee`） |
@@ -125,7 +125,7 @@ CREATE UNIQUE INDEX ux_ledger_receipt_groups_category
 | 列 | SQLite型・NULL | 内容 |
 | --- | --- | --- |
 | `ledger_id` | TEXT NOT NULL | 家計簿ID、PKの一部 |
-| `detail_id` | TEXT NOT NULL | 同一家計簿明細へのFK、PKの一部 |
+| `detail_id` | TEXT NOT NULL | 同一家計簿明細への複合FK（CASCADE）、PKの一部 |
 | `person_id` | TEXT NOT NULL | 同一家計簿人物へのFK、PKの一部 |
 
 - 明細に紐づく人物は**0人以上**。同じ人物の重複をPKで防ぐ。人物は家計簿の人物IDであり、認証ユーザーIDではない。
@@ -137,7 +137,7 @@ CREATE UNIQUE INDEX ux_ledger_receipt_groups_category
 - 必須の複合FK：グループ→レシート、グループ→科目、明細→グループ、明細対象者→明細/人物、親→支払方法。いずれも`ledger_id`を含む。必要な親の`(ledger_id,id)`キーと子FK列索引を用意する。
 - 基本的な`CHECK`：各列の列挙値、Int32範囲、数量正値、周期2列のNULL一致、表示順非負。Decimalの解析、**明細ごとの税率と取引日の適合性**、科目別費用区分、周期に対応する定期明細の有無、取引日に有効な科目・支払方法・人物などの条件はAPIの保存トランザクションで検証する。
 
-- レシート削除は子の対応人物→明細→グループ→親の順に実施し、失敗時は全取消。読込だけでは保存済み合計・税率・明細・履歴を補正しない。
+- レシート削除は認可・更新版照合・再送契約に従って親を削除し、CASCADEにより子を削除する。PUTで既存明細を移動する場合は、移動先のグループを確定し、明細IDを維持したFKの変更をDBに反映してから不要な元グループを削除する。移動した明細と維持する対象人物の関連行は削除しない。これらと成功再送記録を同一トランザクションで確定し、失敗時は全取消。読込だけでは保存済み合計・税率・明細・履歴を補正しない。
 - 同じ数値税率の課税**明細**は科目やグループが異なってもレシート全体で合算し税端数処理。非課税は別集計し課税0%と区別する。グループ/明細/人別の参考額が親合計と1円以上ずれる場合があることを保持する。
 
 ## 実装境界
