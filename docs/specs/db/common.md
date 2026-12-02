@@ -7,7 +7,11 @@
 - [API構成](../../architecture-api.md#認証ライブラリとdb)に従い、アプリごとに独立した単一SQLite DBを用いる。認証から家計簿・人物への外部キーを設けない。業務側からの認証ID参照は各物理仕様に従う。
 - 認証・OAuthの標準モデルは採用版のIdentity・OpenIddictを使用する。認証用の独自表と業務表は別に管理する。
 - SQLiteのTEXT・INTEGER・BLOB等の物理型、NULL許容、比較、値域は各表の定義に従う。API通信のUUID・日時・金額の表現を、そのままDBの表記に変更することは要求しない。
-- 認証IDや既存の認証モデルの列名を、業務表の命名へ機械的に置換しない。
+- Identity・OpenIddictの標準表・標準列は採用版の命名を維持する。
+
+## 命名規則
+
+Monetail独自の認証・業務テーブル名と列名は小文字のsnake_caseとする（例: `auth_sessions`、`ledger_receipts`、`auth_user_id`、`created_at_utc`）。標準ライブラリが定義する表・列はそのままとし、標準表に追加するMonetail独自の列はsnake_caseとする。独自表から標準表への外部キーは参照先の標準列名を維持する。C#の型・プロパティ名はPascalCase、APIのJSONプロパティ名はcamelCaseとし、DBの物理名とは区別する。EF Core標準のマッピング設定を用い、命名変換だけを目的とした外部ライブラリを追加しない。既存の表・列の意味、キー、参照関係、制約は変更しない。
 
 ## UUIDの保存
 

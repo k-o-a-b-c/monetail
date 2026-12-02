@@ -9,7 +9,7 @@
 | 保存先・列 | SQLite型 | NULL | 既定値・用途 |
 | --- | --- | --- | --- |
 | `AspNetUsers.Id` | TEXT | 不可 | 認証ID・PK |
-| `AspNetUsers.IsEnabled` | INTEGER | 不可 | false（0）、利用可否 |
-| `AspNetUsers.DisplayName` | TEXT | 可 | 初回登録成功時に保存する本人表示名 |
+| `AspNetUsers.is_enabled` | INTEGER | 不可 | false（0）、利用可否 |
+| `AspNetUsers.display_name` | TEXT | 可 | 初回登録成功時に保存する本人表示名 |
 
 ロール・パスキーは標準のアカウント参照で保持する。登録済みパスキーの名前は非NULLとする。登録・利用停止・復旧における表示名と認証IDの保持条件は[登録API](../../api/auth/registration.md)、パスキー数・所有者・確定前照合は[パスキーAPI](../../api/auth/passkeys.md)に従う。表示名・鍵名の検証はAPIが担当する。

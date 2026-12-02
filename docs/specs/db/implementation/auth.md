@@ -13,6 +13,10 @@
 | 自己登録成功件数 | DEC-456で永続成功件数枠・専用表の廃止が確定しているが、現行SelfRegistrationCompletionとApiDbContextにauth_self_registration_completionsが残る。空DBの初期化・構造検証から除外する実装が必要。 |
 
 
+## 命名規則
+
+[共通DB仕様](../common.md#命名規則)に従い、現行の独自認証表のPascalCase列をsnake_caseに揃える。AspNetUsersの標準列は維持し、Monetail拡張のIsEnabled・DisplayNameのみ `is_enabled`・`display_name` にマッピングする。独自表のキー・参照先・部分一意索引（現在のConsumedAtUtc・RevokedAtUtcのフィルターを含む）、生SQL、初期化・構造検証・認証関連テストを新しい物理名に整合させる。C#名やAPI名、用途・値の意味、認証・認可契約は変更しない。既存DBの自動変換は行わない。実生成スキーマと動作の検証は未実施。
+
 ## UUIDの保存形式
 
 [共通DB仕様](../common.md#uuidの保存)に合わせる。Identity等の標準モデルは維持し、認証IDの生成・検索、認証側の外部キー・要求ID、業務側の認証ID参照を一貫した表記にする。文字列IDとGuidの標準マッピングで大小文字が異なる場合を含め、PK/FK・パラメーター・認証復帰・OAuth等の照合を確認する。現行の全経路、採用版の実生成スキーマ・実DB動作は未検証。
