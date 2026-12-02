@@ -6,7 +6,7 @@
 
 - 対象：家計簿に属する人物の5操作。全パスは `/ledgers/{ledgerId}` の下。
 - 対象外：参加者の役割と人物IDの対応付け、認証アカウント自体、科目・支払方法・レシートの固有操作。
-- 関連契約：[参加者API](members.md)、[参加者仕様](../../../ledger-participants.md)、[人物DB](../../../ledger-person-db.md)、[レシートAPI](receipts.md)、[振替API](../../../ledger-transfer-api.md)、[残高API](balances.md)。
+- 関連契約：[参加者API](members.md)、[参加者仕様](../../../ledger-participants.md)、[人物DB](../../db/features/persons.md)、[レシートAPI](receipts.md)、[振替API](../../../ledger-transfer-api.md)、[残高API](balances.md)。
 - 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
 
 ## 2. エンドポイントと権限
@@ -98,7 +98,7 @@ DELETEの要求クエリは次のとおり。本文は[共通入力・検証](..
 
 UUIDの応答形式は[共通形式](../common/validation.md#uuid)に従う。更新版は[共通の更新版契約](../common/concurrency.md#更新版)に従う。日付は第3節の形式に従う。
 
-- `people` は人物の共通順で返す。共通順の判定は[DBの表示順管理](../../../ledger-core-schema.md#master-order-storage)に従う。
+- `people` は人物の共通順で返す。共通順の判定は[DBの表示順管理](../../db/common.md#表示順管理)に従う。
 - 新規人物は、有効期間外を含む全人物の共通順の末尾に追加する。
 - 並び替えの成功後は要求のID配列順を保存順とし、削除時は残った人物の相対順を維持する。
 
@@ -123,7 +123,7 @@ GETは共有参照枠、POST・PATCH・DELETE・PUTは共有書込枠を使用�
 | 400 | `invalid_input` | 個別項目の型・値・必須キーの欠落、空UUID、存在しない日付などの不備 | 該当項目名 |
 | 400 | `invalid_input` | 開始日が終了日より後 | `validTo` |
 | 400 | `invalid_input` | 共通順の配列・要素・全人物ID集合の不備 | `personIds` |
-| 400 | `invalid_input` | 新規人物を末尾に追加する際、[DBの表示順管理](../../../ledger-core-schema.md#master-order-storage)で定める順位値の上限を超える | 省略 |
+| 400 | `invalid_input` | 新規人物を末尾に追加する際、[DBの表示順管理](../../db/common.md#表示順管理)で定める順位値の上限を超える | 省略 |
 | 403 | `forbidden` | 操作に必要な権限がない | 省略 |
 | 404 | `not_found` | 家計簿不在・未参加、または権限確認後の対象人物不在 | 省略 |
 | 409 | `duplicate_name` | 同名人物の登録・更新 | `name` |
@@ -177,7 +177,7 @@ PATCHの本人対応・日付項目の送信可否は、全階層のJSON共通�
 - GETでは取得前に当該操作に必要な参加・権限を確認する。取得障害時も一覧・順序版を返さない。
 - 変更された権限でも当該操作が許可される場合は拒否しない。
 - PATCHと並行する業務記録の書込の期間整合性は[マスタの共通業務制約](../common/validation.md#マスタの共通業務制約)に従う。
-- 人物の操作は家計簿編集版、他家計簿、共通税率履歴を変更しない。人物の名前・期間・共通順の変更は、科目・支払方法の行版・順序版、参加者の役割・人物対応、既存業務記録そのものを変更しない。支払方法の所有者別順序版は[支払方法API第5節](payment-methods.md#5-成功応答識別と並び順)、保存構成は[人物DB](../../../ledger-person-db.md)に従う。
+- 人物の操作は家計簿編集版、他家計簿、共通税率履歴を変更しない。人物の名前・期間・共通順の変更は、科目・支払方法の行版・順序版、参加者の役割・人物対応、既存業務記録そのものを変更しない。支払方法の所有者別順序版は[支払方法API第5節](payment-methods.md#5-成功応答識別と並び順)、保存構成は[人物DB](../../db/features/persons.md)に従う。
 
 ### 作成の再送
 

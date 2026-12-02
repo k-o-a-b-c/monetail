@@ -6,7 +6,7 @@
 
 - 対象：家計簿招待の一覧・発行・再発行・取消、招待のプレビュー・参加受諾。
 - アカウント登録招待は[認証API](../README.md#auth-api)の独立した契約に従う。
-- 関連契約：[家計簿API](ledgers.md)、[参加者API](members.md)、[招待DB](../../../ledger-core-schema.md#ledger-invitations-storage)、[招待画面](../../../ledger-invitations.md)。
+- 関連契約：[家計簿API](ledgers.md)、[参加者API](members.md)、[招待DB](../../db/features/invitations.md)、[招待画面](../../../ledger-invitations.md)。
 - 共通契約：[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
 
 ## 2. エンドポイントと権限
@@ -28,7 +28,7 @@
 | 招待ID | APIが[共通UUID契約](../common/validation.md#uuid)に従って生成 |
 | 招待先 | 発行時にアカウントを固定せず、リンクを受け取った登録・ログイン済みアカウントが参加できる |
 | 有効期限 | 発行から7日間。現在のUTC日時が期限未満で、未使用・未取消の招待を有効とする |
-| 招待トークン | APIが暗号学的に安全な32バイト（256ビット）の乱数を生成し、パディングなしのBase64URLで符号化する。43文字のASCII文字列（`A-Z`・`a-z`・`0-9`・`-`・`_`）とし、家計簿をまたいで全招待で一意とする。[招待DB](../../../ledger-core-schema.md#ledger-invitations-storage)で一意性を保証する |
+| 招待トークン | APIが暗号学的に安全な32バイト（256ビット）の乱数を生成し、パディングなしのBase64URLで符号化する。43文字のASCII文字列（`A-Z`・`a-z`・`0-9`・`-`・`_`）とし、家計簿をまたいで全招待で一意とする。[招待DB](../../db/features/invitations.md)で一意性を保証する |
 | リンク | 固定HTTPSオリジンの `/ledger-invitation#token=...`。新規発行・再発行の初回成功応答でのみ返す。再取得・再コピーは行わない |
 | 発行 | 他の有効招待を失効させず、新しい招待を追加する |
 | 再発行 | 同一家計簿の有効招待を1件指定し、旧招待を取り消して新規招待を発行する。他の招待は変更しない |
@@ -126,7 +126,7 @@ GET・previewは共有参照枠、発行・取消・acceptは共有書込枠を�
 | 400 | `invalid_input` | 文字エンコーディング不正、JSON形式・オブジェクト形式の不備、未知・重複キー | 省略 |
 | 400 | `invalid_input` | 未知・重複クエリ | 該当クエリ名 |
 | 400 | `invalid_input` | 個別項目の型・値・必須キーの欠落、空UUIDなどの不備 | 該当項目名 |
-| 400 | `invalid_input` | 新規参加の末尾追加で[DBの表示順管理](../../../ledger-core-schema.md#master-order-storage)の順位値上限を超える | 省略 |
+| 400 | `invalid_input` | 新規参加の末尾追加で[DBの表示順管理](../../db/common.md#表示順管理)の順位値上限を超える | 省略 |
 | 403 | `forbidden` | 管理操作に必要な家計簿Admin権限がない | 省略 |
 | 404 | `not_found` | 管理対象家計簿の不存在・未参加、対象招待の不存在（他家計簿のIDを含む）、発行再送の結果不在 | 省略 |
 | 404 | `invitation_invalid` | preview・acceptでトークンが見つからない | 省略 |
