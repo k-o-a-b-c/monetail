@@ -118,4 +118,6 @@ Monetail独自表のCHECKは保存データの整合性を保護するために�
 
 ## 初期化
 
+WAL・同期・チェックポイントの設定は[SQLite接続・耐障害性](../../42-api-foundation.md#sqlite接続耐障害性)に従う。
+
 正式リリース前の新規DB作成・接続設定・既存DBの検証は[DB初期化・運用](../../42-api-foundation.md#db初期化登録復旧コマンド)を正本とし、EF Coreの標準スキーマ生成機能を優先する。旧Windows版のデータ引継ぎは[移行と後続](../../ledger-core-transition.md#新規利用と既存dbの境界)を参照する。既存DBの自動変換を行わない。

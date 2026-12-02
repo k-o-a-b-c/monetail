@@ -74,7 +74,7 @@ bash tests/Monetail.Api.Tests/docker-smoke.sh monetail-api:ci
 | `Passkeys:DataProtectionKeysPath` | 永続化するキー保存先の絶対パス |
 | `Passkeys:TrustedProxies` | 信頼するプロキシIPの配列。未指定なら転送ヘッダーを信用しない |
 | `Registration:Mode` | 任意。`InvitationOnly`（既定）または`Public`。空文字・未知の値は通常API起動を拒否。`Public`は匿名自己登録APIを有効にする |
-| `ConnectionStrings:Monetail` | 永続SQLiteファイル。通常接続はReadWrite・Foreign Keys=True、新規作成はinitialize-dbだけ。接続プール・接続／コマンドのタイムアウトは採用プロバイダーの既定値を基本とする |
+| `ConnectionStrings:Monetail` | 永続SQLiteファイル。通常接続はReadWrite・Foreign Keys=True、新規作成はinitialize-dbだけ。接続プール・接続／コマンドのタイムアウトは採用プロバイダーの既定値を基本とする。ジャーナルと同期設定は下記の[SQLite接続・耐障害性](#sqlite接続耐障害性)に従う |
 | `TZ` | Dockerの既定はEtc/UTC。Composeで変更し、.NETが解決した地域を起動ログで確認 |
 
 Docker Composeの`Registration__Mode: "InvitationOnly"`は維持する。`Public`へ変更してAPIコンテナを再作成すると、匿名自己登録APIが直ちに有効になる。停止時は`InvitationOnly`へ戻して再作成し、未完了チャレンジを破棄する。設定を変更できる権限は運営者に限定する。登録画面は実装済み。CAPTCHA・退会・全パスキー喪失時の自己復旧は未実装であり、不特定多数への本番一般公開を開始しない。登録モードの契約は[登録API](specs/api/auth/registration.md#登録モード)を参照する。
@@ -99,6 +99,12 @@ Docker Composeの`Registration__Mode: "InvitationOnly"`は維持する。`Public
 DB・Data Protectionキーと併せて、この2つのPFXもバックアップ・再起動後の復元対象とする。単一の署名／暗号化鍵を別の鍵へ置き換える場合、以前のWindows用トークンを検証できなくなるため再取得が必要。HTTPの期限・失効・コールバック等の契約は[OAuth API](specs/api/auth/oauth.md)を参照する。新版Windowsの接続・認証基盤は[04](architecture-winui.md#新版windows版の構成)の独立プロジェクトで扱い、既存Windows版のSQLite接続は維持する。
 
 <a id="db移行登録復旧コマンド"></a>
+
+### SQLite接続・耐障害性
+
+新規API用DBは `journal_mode=WAL` とし、新規初期化時にSQLite/EF Core標準機能で設定する。ジャーナルモード設定はDDL・初期データ作成のトランザクションの外で行い、実際の設定値を確認する。既存の非空DBを初期化・通常起動時に自動変換しない。認証・業務APIと管理CLIの書込接続では `synchronous=FULL` を用い、接続ごとに有効であることを保証する。採用プロバイダーの既定値で満たせる場合は冗長な設定を追加しない。チェックポイントはSQLite標準の自動処理に委ね、独自の定期処理を設けない。
+
+DBファイルはAPIと同一ホストのSQLiteがサポートするローカルファイルシステムに配置する。SMB/NFS等のネットワークファイルシステム上でWAL DBを開かない。NASをAPIホストとして使用する場合も同じ条件を適用する。詳細は[SQLite WAL](https://www.sqlite.org/wal.html)・[PRAGMA synchronous](https://www.sqlite.org/pragma.html#pragma_synchronous)を参照する。
 
 ## DB初期化・登録・復旧コマンド
 
@@ -139,4 +145,4 @@ dotnet run --project src/Monetail.Api -- sync-tax-rates --file /path/to/tax-hist
 - 通常API起動時はHTTP待受けの開始前に、既存DBの現行モデルに必要な構造・初期マスタ（OAuth公開クライアントの固定設定を含む）を一度検証する。未存在・未初期化・不適合・接続失敗の場合は起動を拒否し、DBを作成・修復・更新しない。認証API・業務APIの要求ごとや稼働中の定期的な構造検証は行わない。初期化コマンドの厳密な構造・FK整合性の検証は維持する。DBファイルの交換・構造変更・初期マスタの管理作業はAPIを停止して行い、再起動時に検証する。稼働中の手動変更を即時検出することは保証しない。認証・認可・セッション・業務整合性・通常のDB障害応答は各API契約に従う。
 
 
-バックアップは停止・全接続終了後のコピー、またはSQLiteのBackup APIで取得する。稼働中のDB本体だけをコピーしない。復元後の全体リセットは手動で行い、まず管理者、次に他利用者へ`issue-recovery-link`で復旧リンクを発行する。バックアップ取得だけではリセットしない。同じRP ID・DB・Data Protectionキーを保つ通常移設は再登録不要。RP ID変更時は再登録を計画する。DB自体の暗号化は今回対象外。
+バックアップは停止・全接続終了後のコピー、またはSQLiteのBackup APIで取得する。停止コピーでは残存するWAL/SHM等の関連ファイルも一緒に保全し、WALを手動削除しない。稼働中のDB本体だけをコピーしない。復元後の全体リセットは手動で行い、まず管理者、次に他利用者へ`issue-recovery-link`で復旧リンクを発行する。バックアップ取得だけではリセットしない。同じRP ID・DB・Data Protectionキーを保つ通常移設は再登録不要。RP ID変更時は再登録を計画する。DB自体の暗号化は今回対象外。

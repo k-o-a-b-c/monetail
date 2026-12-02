@@ -31,6 +31,7 @@ HTTP圧縮は[業務APIの共通HTTP契約](specs/api/common/http.md#http本文�
 
 - SQLiteのDB、Data Protectionキー、OAuthの署名・暗号化PFXと読込設定をコンテナ外に永続化し、秘密値をリポジトリや通常ログへ入れない。SQLiteファイルにはロック可能なローカルストレージを使う。
 - `initialize-db`は**空の新規API用DBの初回作成時に明示実行**する。正しい現行DBの再実行は検証のみで、旧DBの追加移行は行わない。通常のAPI起動でDBを自動作成・変更しない。`initialize-admin`は初回管理者の作成時だけ実行する。
+- SQLiteの配置・WAL・同期設定は[SQLite接続・耐障害性](42-api-foundation.md#sqlite接続耐障害性)に従う。
 - 更新前はAPIを停止してDB・キー・PFXを一貫してバックアップする。更新先イメージが既存DB形式に対応することを確認する。旧API用DBの自動変換はなく、新規導入は旧データを残した別保存先で行う。復元にはバックアップのDB形式に対応する固定イメージを使う。
 - `GET /health`の`200 Healthy`はHTTP応答の確認にとどまる。HTTPSの認証メタデータ、パスキー登録・ログイン、WinUIのOAuth接続、データ保持は別途検証する。
 

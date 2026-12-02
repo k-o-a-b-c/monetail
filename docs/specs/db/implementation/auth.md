@@ -23,6 +23,10 @@
 
 [DB初期化・運用](../../../42-api-foundation.md#db初期化登録復旧コマンド)に従い、現行DatabaseInitializer・DatabaseSchemaの生成DDL書換と独自トリガー作成を廃止し、EF Core標準のスキーマ生成に集約する。認証ライブラリと業務ホストの共通DB初期化経路を整理し、通常接続のReadWrite・Foreign Keys=Trueと初期化時のみの新規ファイル作成を維持する。接続プール・タイムアウトはプロバイダー既定値を基本とし、既存CLIの30秒キャンセル契約を変更しない。EnsureCreatedAsyncを既存DBの互換性検証の代替にしない。具体的な標準APIの選択は採用版でトランザクションとの組合せを検証して決める。空／未存在DBの作成、初期データとDDLの原子性・失敗時ロールバック、再実行・並行初期化、旧形式・不正DBの非変更、標準Identity・OpenIddictの初期データと既存構造検証を維持する。実DB検証は未実施。
 
+## ジャーナルモード・同期設定
+
+[SQLite接続・耐障害性](../../../42-api-foundation.md#sqlite接続耐障害性)に従い、新規初期化のWAL設定と、認証・業務・管理CLIの各書込接続のFULL同期を採用する。現行ApiDbContext.Configure・AuthDatabaseServices・DatabaseInitializerに明示的なjournal_mode/synchronous設定はない。EF Core標準のDB作成経路と採用SQLiteの既定値を確認し、必要な最小限の設定だけを追加する。ジャーナル設定をDDLトランザクション外で行う必要性と初期化の並行性・失敗時の空DB再開、既存非空DBの非変換、接続プールの再利用を含む各書込経路のPRAGMA実値、標準チェックポイント、停止バックアップとSQLite Backup APIによる復元を確認する。実DB・実ストレージの耐障害性検証は未実施。
+
 ## 初期化の排他制御
 
 [DB初期化・運用](../../../42-api-foundation.md#db初期化登録復旧コマンド)に従い、DatabaseInitializer.AcquireLockAsyncと`.initialize.lock`による独自排他・再試行を廃止する。既存の非空DBのReadOnly検証を維持し、新規作成経路ではSQLiteの書込権取得後に空/正規構造を再確認し、DDL・初期データ・確定前検証を同一トランザクションで扱う。新規ファイル・空ファイルへの別接続・別プロセスからの同時初期化、先行成功後の再実行、ロック競合時のタイムアウトとキャンセル、失敗時のロールバックと再開、既存DB・親ディレクトリの非変更を実SQLiteで検証する。独自ロックファイルを前提とするテストは標準排他制御の検証へ置換する。実行検証は未実施。
