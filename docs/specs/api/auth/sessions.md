@@ -10,7 +10,7 @@
 
 ## エンドポイント
 
-操作入力として定義するクエリはない。ブラウザー向けPOSTは[Origin・CSRF](security.md#httpsorigincsrf)を適用する。
+操作入力として定義するクエリはない。ブラウザー向けPOSTは[共通のCSRF保護](security.md#httpsorigincsrf)を適用する。
 
 | メソッド・パス | 認証条件 | 要求 | 成功 |
 | --- | --- | --- | --- |
