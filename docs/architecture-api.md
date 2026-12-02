@@ -24,7 +24,7 @@ Identityの登録検証後に、保存対象のattestationのCBORからAAGUIDを
 
 ## HTTP圧縮の実現方針
 
-外部契約は[HTTP本文の圧縮](specs/api/common/http.md#http本文の圧縮)を正本とする。DEC-394に基づき、APIを.NET 11へ移行した。APIのHTTP圧縮を共通HTTP境界で実装した。.NET 11のASP.NET Core標準の[要求圧縮解除](https://learn.microsoft.com/ja-jp/aspnet/core/fundamentals/middleware/request-decompression?view=aspnetcore-11.0)・[応答圧縮](https://learn.microsoft.com/ja-jp/aspnet/core/performance/response-compression?view=aspnetcore-11.0)を使用し、zstdのみを有効にする。圧縮形式の制限・適用範囲・展開上限・必要なエラー変換を通信境界で扱う。Clientは.NET標準のZstandard圧縮・HTTP展開機能を利用し、圧縮レベルはAPI・Clientともに`CompressionLevel.Fastest`とする。追加の外部ライブラリ・機能別圧縮処理・独自圧縮プロトコルは設けない。HTTPS圧縮の安全性は対象を限定して確保する。圧縮は有効なBearerで秘密の招待情報を含まない業務APIに限定する。要求の受信・展開はそれぞれサイズを制限し、応答はストリーム出力する。応答圧縮の形式選択は標準ミドルウェアに委ね、Accept-Encodingに起因する独自の応答可否チェックを業務トランザクションに組み込まない。業務サービスはヘッダーを参照しない。Windows Clientの圧縮対応は後続工程とする。
+外部契約は[HTTP本文の圧縮](specs/api/common/http.md#http本文の圧縮)を正本とする。DEC-394に基づき、APIを.NET 11へ移行した。APIのHTTP圧縮を共通HTTP境界で実装した。.NET 11のASP.NET Core標準の[要求圧縮解除](https://learn.microsoft.com/ja-jp/aspnet/core/fundamentals/middleware/request-decompression?view=aspnetcore-11.0)・[応答圧縮](https://learn.microsoft.com/ja-jp/aspnet/core/performance/response-compression?view=aspnetcore-11.0)を使用し、zstdのみを有効にする。圧縮形式の制限・適用範囲・展開上限・必要なエラー変換を通信境界で扱う。Clientは.NET標準のZstandard圧縮・HTTP展開機能を利用し、圧縮レベルはAPI・Clientともに`CompressionLevel.Fastest`とする。追加の外部ライブラリ・機能別圧縮処理・独自圧縮プロトコルは設けない。HTTPS圧縮の安全性は対象を限定して確保する。圧縮は有効なBearerで秘密の招待情報を含まない業務APIに限定する。要求の受信・展開はそれぞれサイズを制限し、応答はストリーム出力する。応答圧縮の形式選択は標準ミドルウェアに委ね、Accept-Encodingに起因する独自の応答可否チェックを業務トランザクションに組み込まない（確定方針・未対応差分は[HTTP実装台帳](specs/api/implementation/http.md)）。業務サービスはヘッダーを参照しない。Windows Clientの圧縮対応は後続工程とする。
 
 ## APIの責務と依存
 
@@ -61,7 +61,7 @@ flowchart LR
 
 - 共通認証はMonetailのプロジェクト、業務モデル、家計簿用の認可・エラー・HTTP処理を参照しない。参加・招待・家計簿内の役割・人物対応・最終家計簿選択は業務側に残す。業務側は検証済みアカウント情報を利用する。
 - 認証API・Web画面・全体アカウント管理・認証固有ルールはライブラリが提供し、アプリ名・画面名称、Cookie名、RP ID・Origin、Data Protectionのアプリ識別子、DB接続・業務モデル等、アプリによって異なる必要がある値はホスト側から指定する。将来用途のためだけの設定項目は増やさない。認証鍵・アカウント・セッション・DBはアプリごとに独立させる。
-- 認証ライブラリに認証用DbContext基底（概念名 `AuthDbContext`）を置き、各アプリの業務DbContextが継承する。Monetailは単一SQLite DBと単一Scoped DbContext実体を共有し、認証・業務の外部キー制約、認証再検証と業務保存の原子性を維持する。
+- 認証ライブラリに認証用DbContext基底（概念名 `AuthDbContext`）を置き、各アプリの業務DbContextが継承する。Monetailは単一SQLite DBと単一Scoped DbContext実体を共有し、認証・業務の外部キー制約と、各操作に必要なDB整合性・原子性を維持する。DbContextの共有を理由に業務処理中の認証再検証を追加しない。認可の確認時点は[共通HTTP境界・認可](specs/api/common/http.md#共通http境界認可)、認証固有の確定前照合は[認証共通契約](specs/api/auth/security.md#検証順序とエラー応答)に従う。
 - 認証側のEFモデル設定とホスト側の業務モデル設定を合成し、ホストの実体をIdentity・OpenIddict・認証サービス・業務サービスが使用する。初期化と構造検証はアプリ全体のモデルに対して行う。正式リリース前のMigration禁止・明示初期化は[起動・DB準備](42-api-foundation.md)に従う。
 - 具体的なDI登録・認証DB準備チェックの境界・画面リソースの取得・共通セキュリティ経路の設定は実装設計で決める。現行のCookie名・Data Protection・OAuth等の外部契約を維持し、認証プロトコルや業務エラーの統一を目的に挙動を変更しない。
 
