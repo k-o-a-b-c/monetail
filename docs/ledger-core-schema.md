@@ -55,7 +55,7 @@
 | `valid_from`・`valid_to` | TEXT・可 | `YYYY-MM-DD`。CHECKで開始日≦終了日を保護 |
 | `display_order` | INTEGER・不可 | 非負。家計簿ID・順序・科目IDの索引 |
 | `tax_category_code` | TEXT・不可 | 共通税区分へのRESTRICT FK |
-| `income_expense` | INTEGER・不可 | [共通DB仕様](specs/db/common.md#列挙型の保存)に従い、CHECKで`Income`/`Expense`に対応する値のみ。変更制約は[科目API](specs/api/features/categories.md#3-科目の値業務制約)に従う |
+| `income_expense` | TEXT・不可 | [共通DB仕様](specs/db/common.md#列挙型の保存)に従い、CHECKで`Income`/`Expense`のみ。変更制約は[科目API](specs/api/features/categories.md#3-科目の値業務制約)に従う |
 | `revision` | TEXT・不可 | 行編集用UUID版・EF同時実行トークン |
 
 家計簿へのFKはRESTRICT。将来の使用先は`(ledger_id, category_id)`へRESTRICT FKと索引を設け、家計簿間の参照と連鎖削除を防ぐ。使用済みの判定は[科目API](specs/api/features/categories.md#3-科目の値業務制約)に従い、専用の「使用済み」フラグを保存しない。
@@ -305,7 +305,7 @@ GET・POST・PATCH・DELETE・所有者別順PUTのHTTP・JSON・再送・競合
 | テーブル | 主な列 | 主キー・制約 |
 | --- | --- | --- |
 | `ledgers` | `id`, `name`, `created_by_auth_user_id`, `created_at_utc`, `revision`, `people_order_revision` | `id`が主キー。作成者は認証アカウントへRESTRICTのFK。人物順全体の更新版を保存する |
-| `ledger_members` | `ledger_id`, `auth_user_id`, `role`, `joined_at_utc`, `revision`, `person_id` | 家計簿ID＋認証IDが主キー。家計簿・認証アカウントへFK。roleはINTEGER、Viewer / Editor / Adminに対応する値のCHECK（[共通DB仕様](specs/db/common.md#列挙型の保存)）。NULL許容の人物IDを保存する。家計簿ID＋人物IDをUNIQUEとし、同じ家計簿の人物へのRESTRICTの複合FKを設ける |
+| `ledger_members` | `ledger_id`, `auth_user_id`, `role`, `joined_at_utc`, `revision`, `person_id` | 家計簿ID＋認証IDが主キー。家計簿・認証アカウントへFK。roleはTEXT、Viewer / Editor / AdminのCHECK（[共通DB仕様](specs/db/common.md#列挙型の保存)）。NULL許容の人物IDを保存する。家計簿ID＋人物IDをUNIQUEとし、同じ家計簿の人物へのRESTRICTの複合FKを設ける |
 | `ledger_people` | `ledger_id`, `person_id`, `name`, `valid_from`, `valid_to`, `display_order`, `revision` | 人物IDはAPI側で生成するUUID。家計簿ID＋人物IDが主キー。家計簿へFK。同一家計簿内の人物名は共通契約による正規化後の完全一致で重複を禁止。日付はYYYY-MM-DDのTEXT/NULLに確定。更新版は名前・有効期間を対象とするUUID。アカウントIDは持たない |
 | `operation_requests` | [共通再送管理表](ledger-operation-retries.md#共通の再送管理表apidb実装済み)の6列 | 要求IDを主キーとする共通の処理履歴。家計簿・人物・招待の作成で共有し、結果IDに削除制限FKを設けない |
 | `ledger_invitations` | [招待テーブル](#ledger-invitations-storage)の9列 | 招待IDが主キー、トークンのハッシュを一意とし、家計簿・発行者・使用者へRESTRICTのFK |
