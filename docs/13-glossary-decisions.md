@@ -634,6 +634,7 @@
 | DEC-463 | **利用者確認済み（2026-12-02）** | HTTPクロスオリジンCSRF保護をASP.NET Core標準へ変更 | 独自のHTTP Origin完全一致判定をASP.NET Core 11の `ICsrfProtection` に置換する。Fetch Metadata優先・OriginとHostの照合・両ヘッダーなしの許可という標準動作を採用する。不許可403、`IAntiforgery` のCSRFトークン不正400、適用条件・認証認可・事前拒否条件・固定HTTPS／Host・信頼プロキシ・CORS非拡張・WebAuthn固有Origin／RP ID検証は維持する。正本は[HTTPS・Origin・CSRF](specs/api/auth/security.md#httpsorigincsrf)。 |
 | DEC-464 | **利用者確認済み（2026-12-02）** | 認証APIの項目別入力エラーを標準errors形式へ統一 | 認証・全体アカウント管理の入力エラーで安全に項目特定できる場合は、DEC-450と同じ標準 `HttpValidationProblemDetails` の `errors` を使用し、独自の `field` を廃止する。`type=about:blank`、安全なdetail、HTTP状態、項目を特定できない場合のerrors省略、本文なし拒否、成功応答、OAuth固有エラー、認証・認可・情報非開示を維持する。正本は[認証共通のエラー応答](specs/api/auth/security.md#検証順序とエラー応答)。 |
 | DEC-465 | **利用者確認済み（2026-12-02）** | 認証のIP回数制限にもRetry-Afterを適用 | DEC-421の業務回数制限と同様に、認証共通IP枠（OAuthを含む）・自己登録開始IP追加枠の429に標準リミッターの拒否時メタデータによる残り秒数を通知する。本文省略時も付与し、チャレンジ容量429・保存先障害503には付与しない。制限値・枠・検証順序・OAuth固有応答を維持し、自動再送は追加しない。正本は[認証共通](specs/api/auth/security.md#retry-after)。 |
+| DEC-466 | **利用者確認済み（2026-12-02）** | Int64金額文字列の入力を標準整数解析へ変更 | DEC-338の入力正規表記限定を置換し、標準long解析で先頭プラス符号・前ゼロ・負のゼロを許容する。空白・桁区切り・小数・指数・全角数字・制御文字・JSON数値・範囲外の拒否、文字列での無損失送受信、正規出力、0とnullの区別、解析後の整数値による無変更・再送判定、検証順・計算・DBを維持する。正本は[数値](specs/api/common/validation.md#数値)。 |
 
 ## 4. 仕様変更の原則（提案）
 
