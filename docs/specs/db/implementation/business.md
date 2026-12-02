@@ -47,9 +47,17 @@
 - PK・FKに必要な索引を基本とし、追加索引は代表データと実行計画で必要性を確認する。API側の検証詳細は[支払メモAPI実装台帳](../../api/implementation/balances.md#支払メモの実装工程と検証)を参照する。
 - 現行モデル登録の静的確認のみで、生成スキーマ・実行検証は未実施。
 
+## 業務成功再送記録
+
+[業務成功再送記録DB](../features/operations.md)に従い、現行OperationRequest・LedgerModelの6列、要求IDの単独PK、操作者の認証FK（RESTRICT）、結果IDの非FKを維持する。要求ハッシュのBLOB化は次節に従う。ReceiptManagement等の生SQL、EF経由の照合・登録、初期化と構造検証も対象とする。
+
+- 操作者・操作種別・対象範囲・正規化済み入力の照合、同一要求の並行再送、不一致再使用、無変更成功、対象削除後の再送、認可、業務変更との原子的確定・ロールバックを関連APIテストで検証する。対象操作と再送応答は[共通再送契約](../../api/common/retries.md)および個別APIに従う。
+- 未実装の残高・支払メモ一括書込も共通表を使用し、家計簿IDを結果IDに保持する。認証側の再送表は統合しない。
+- 現行モデル・照合処理の静的確認のみで、生成スキーマ・実行検証は未実施。
+
 ## ハッシュの保存形式
 
-- [業務再送記録](../../../ledger-operation-retries.md)の `operation_requests.request_hash` は[OperationRequest](../../../../src/Monetail.Api/Features/Monetail/Operations/OperationRequest.cs)と[LedgerModel](../../../../src/Monetail.Api/Features/Monetail/Ledgers/LedgerModel.cs)で現在string/TEXT。SHA-256の16進数化を廃止し、[共通DB仕様](../common.md#ハッシュの保存)の32バイトBLOBに変更する。照合時は参照同一性ではなくバイト列の値の一致を使う。成功再送の同一性・不一致再使用・原子性のテストを維持する。
+- [業務再送記録](../features/operations.md)の `operation_requests.request_hash` は[OperationRequest](../../../../src/Monetail.Api/Features/Monetail/Operations/OperationRequest.cs)と[LedgerModel](../../../../src/Monetail.Api/Features/Monetail/Ledgers/LedgerModel.cs)で現在string/TEXT。SHA-256の16進数化を廃止し、[共通DB仕様](../common.md#ハッシュの保存)の32バイトBLOBに変更する。照合時は参照同一性ではなくバイト列の値の一致を使う。成功再送の同一性・不一致再使用・原子性のテストを維持する。
 - [家計簿招待DB](../features/invitations.md)の `ledger_invitations.token_hash` も同じ形式に従う。現行LedgerModelは平文 `token` の一意索引を使用しているため、BLOBハッシュへの変更、発行時のみURL返却、照合・再送・再発行の整合を確認する。API・Client側の差分は[招待トークンの保存保護](../../api/implementation/ledger-management.md#家計簿招待トークンの保存保護dec-426432)を参照する。関連実装の全経路・実DB検証は未実施。
 - 初期化・構造検証・関連テストを新しい物理仕様に整合させる。正式リリース前のMigrationや既存DBの自動変換は行わない。
 

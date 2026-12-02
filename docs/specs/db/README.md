@@ -22,21 +22,21 @@
 
 ## 業務DB
 
-機能単位で照合・移行する。移行済みは新正本、未移行は既存正本を参照する。未移行のファイル名だけの空文書は作らない。
+機能単位の物理仕様は以下の12正本を参照する。旧文書は互換リンクとして残す。
 
-| 対象 | 正本 | 移行状況・移行先（features/配下） |
-| --- | --- | --- |
-| 家計簿・アカウント別順序・最終選択 | [ledgers](features/ledgers.md) | 移行済み |
-| 人物 | [persons](features/persons.md) | 移行済み |
-| 参加者 | [members](features/members.md) | 移行済み |
-| 招待 | [invitations](features/invitations.md) | 移行済み |
-| 科目 | [categories](features/categories.md) | 移行済み |
-| 支払方法 | [payment-methods](features/payment-methods.md) | 移行済み |
-| 共通税区分・税率履歴 | [tax-rates](features/tax-rates.md) | 移行済み |
-| レシート | [receipts](features/receipts.md) | 移行済み |
-| 振替 | [transfers](features/transfers.md) | 移行済み |
-| 残高 | [balances](features/balances.md) | 移行済み |
-| 支払メモ | [payment-memos](features/payment-memos.md) | 移行済み |
-| 業務成功再送記録 | [再送DB](../../ledger-operation-retries.md) | operations.md |
+| 対象 | 正本 |
+| --- | --- |
+| 家計簿・アカウント別順序・最終選択 | [ledgers](features/ledgers.md) |
+| 人物 | [persons](features/persons.md) |
+| 参加者 | [members](features/members.md) |
+| 招待 | [invitations](features/invitations.md) |
+| 科目 | [categories](features/categories.md) |
+| 支払方法 | [payment-methods](features/payment-methods.md) |
+| 共通税区分・税率履歴 | [tax-rates](features/tax-rates.md) |
+| レシート | [receipts](features/receipts.md) |
+| 振替 | [transfers](features/transfers.md) |
+| 残高 | [balances](features/balances.md) |
+| 支払メモ | [payment-memos](features/payment-memos.md) |
+| 業務成功再送記録 | [operations](features/operations.md) |
 
-業務DBの差分は[業務DB実装台帳](implementation/business.md)を参照する。業務DB全体の詳細照合は後続作業とし、外部契約の差分は[API実装台帳](../api/README.md)を参照する。
+業務DBの差分は[業務DB実装台帳](implementation/business.md)を参照する。業務DB全体の横断照合・実行検証は別途行い、外部契約の差分は[API実装台帳](../api/README.md)を参照する。
