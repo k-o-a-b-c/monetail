@@ -632,6 +632,7 @@
 | DEC-461 | **利用者確認済み（2026-12-02）** | 招待トークンの標準プリミティブ利用と共通化 | 認証招待と家計簿招待の32バイト乱数生成・Base64URL符号化・SHA-256ハッシュ計算を.NET標準機能による共通処理へ集約する。個別の期限・取消・再発行・単回消費・対象・保存の原子性のため用途別DB管理を維持し、Identityの保護トークンに置換しない。家計簿招待のハッシュのみ保存は既決契約に従う。正本は[認証招待](specs/api/auth/registration.md#招待リンクと登録)・[家計簿招待](specs/api/features/invitations.md)・[招待DB](ledger-core-schema.md#ledger-invitations-storage)。 |
 | DEC-462 | **利用者確認済み（2026-12-02）** | パスキー登録数の上限を維持 | Identity標準の登録・検証機能にはアカウント別の登録数を制限する設定がないため、資源消費の抑制と管理上の必要性からDEC-434の有効アカウント1〜20個、追加開始・保存確定時の上限確認、超過409、並行追加による超過防止、最後の鍵の削除拒否を維持する。上限時の改名・削除は可能。正本は[パスキー管理](specs/api/auth/passkeys.md#追加と登録数)。実装差分は[実装台帳](specs/api/README.md#auth-implementation)で管理する。 |
 | DEC-463 | **利用者確認済み（2026-12-02）** | HTTPクロスオリジンCSRF保護をASP.NET Core標準へ変更 | 独自のHTTP Origin完全一致判定をASP.NET Core 11の `ICsrfProtection` に置換する。Fetch Metadata優先・OriginとHostの照合・両ヘッダーなしの許可という標準動作を採用する。不許可403、`IAntiforgery` のCSRFトークン不正400、適用条件・認証認可・事前拒否条件・固定HTTPS／Host・信頼プロキシ・CORS非拡張・WebAuthn固有Origin／RP ID検証は維持する。正本は[HTTPS・Origin・CSRF](specs/api/auth/security.md#httpsorigincsrf)。 |
+| DEC-464 | **利用者確認済み（2026-12-02）** | 認証APIの項目別入力エラーを標準errors形式へ統一 | 認証・全体アカウント管理の入力エラーで安全に項目特定できる場合は、DEC-450と同じ標準 `HttpValidationProblemDetails` の `errors` を使用し、独自の `field` を廃止する。`type=about:blank`、安全なdetail、HTTP状態、項目を特定できない場合のerrors省略、本文なし拒否、成功応答、OAuth固有エラー、認証・認可・情報非開示を維持する。正本は[認証共通のエラー応答](specs/api/auth/security.md#検証順序とエラー応答)。 |
 
 ## 4. 仕様変更の原則（提案）
 
