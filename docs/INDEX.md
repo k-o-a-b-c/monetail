@@ -7,7 +7,8 @@
 | monetailの目的・主要概念・機能の全体像 | [製品概要](product-overview.md) |
 | 次の優先順位・残る作業 | [07 ロードマップ](07-roadmap.md) |
 | 認証・全体アカウント管理APIの6正本 | [認証API](specs/api/README.md#auth-api) |
-| 認証の物理保存・アカウント作成の再送記録 | [認証DB](auth-db.md) |
+| 新APIのDB共通・機能別仕様・実装台帳 | [DB仕様の入口](specs/db/README.md) |
+| 認証の物理保存・アカウント作成の再送記録 | [認証DB](specs/db/README.md#認証db) |
 | Windows Clientの認証・DPAPI・保存・復元・排他 | [Windows認証](auth-windows-oauth.md) |
 | Webの登録・ログイン・パスキー・全体アカウント管理 | [登録と管理の画面](ledger-onboarding.md) |
 | APIの機能別実装状況・未対応差分・契約参照先 | [API実装・移行台帳](specs/api/README.md) |

@@ -1,0 +1,41 @@
+# 新APIのDB仕様・実装台帳
+
+新APIのSQLite物理設計の入口。外部API契約は[API仕様](../api/README.md)、画面は[文書INDEX](../../INDEX.md)、運用・初期化は[42](../../42-api-foundation.md)、実装の責務は[API構成](../../architecture-api.md)、検証記録は[テスト台帳](../../../tests/README.md)を正本とする。旧Windows版は[旧DB仕様](../../02-database.md)を参照する。
+
+## DB仕様書の記載ルール
+
+- 対象・関連仕様、テーブルと関係、物理列（型、NULL、既定値、用途）、PK・FK・UNIQUE・CHECK、索引・トリガー、保存・削除時のDB整合性を必要な粒度で記載する。
+- 確定した最終物理仕様だけを正本に記載する。実装差分・未決定事項は実装台帳に分離する。Identity/OpenIddictの標準表は標準モデルを参照し、アプリ独自の拡張・設定・保存要件を中心に記載する。
+- 共通規則は[共通DB仕様](common.md)に集約する。JSON・HTTP・操作手順・CLI・実装クラス・検証履歴はそれぞれの正本を参照する。専用テーブルのない履歴候補・推算・集計等のためだけにDB文書を増やさない。
+- DB設計・レビューは[DB設計Skill](../../../.agents/skills/monetail-db-design/SKILL.md)を参照する。承認済みのAPI契約とDB仕様の差分は推測で解消せず、必要に応じて利用者に確認する。
+- 旧文書から移行した物理仕様は旧文書に重複記載せず、互換リンクを残す。未移行の物理仕様は下表の既存文書を参照する。
+
+## 認証DB
+
+| 対象 | 正本 | 実装台帳 |
+| --- | --- | --- |
+| アカウント・ロール・パスキー | [identity](auth/identity.md) | [認証DB](implementation/auth.md) |
+| セッション | [sessions](auth/sessions.md) | 同上 |
+| 招待登録・復旧用コード | [enrollment](auth/enrollment.md) | 同上 |
+| OAuth標準ストア | [oauth](auth/oauth.md) | 同上 |
+| 管理メモ・アカウント作成成功記録 | [accounts](auth/accounts.md) | 同上 |
+
+## 業務DB
+
+現時点では以下の既存文書が正本。機能単位で照合後に移行する。未移行のファイル名だけの空文書は作らない。
+
+| 対象 | 現在の正本 | 移行先ファイル名（features/配下） |
+| --- | --- | --- |
+| 家計簿・アカウント別順序・最終選択 | [DB・モデル](../../ledger-core-schema.md) | ledgers.md |
+| 人物・参加者 | [人物DB](../../ledger-person-db.md)、[DB・モデル](../../ledger-core-schema.md) | persons.md / members.md |
+| 招待 | [招待DB](../../ledger-core-schema.md#ledger-invitations-storage) | invitations.md |
+| 科目 | [DB・モデル](../../ledger-core-schema.md#category-master) | categories.md |
+| 支払方法 | [DB・モデル](../../ledger-core-schema.md) | payment-methods.md |
+| 共通税区分・税率履歴 | [共通税履歴](../../ledger-core-schema.md#shared-tax-history) | tax-rates.md |
+| レシート | [レシートDB](../../ledger-receipt-schema.md) | receipts.md |
+| 振替 | [振替DB](../../ledger-transfer-db.md) | transfers.md |
+| 残高 | [残高DB](../../ledger-balance-db.md) | balances.md |
+| 支払メモ | [支払メモDB](../../ledger-payment-memo-db.md) | payment-memos.md |
+| 業務成功再送記録 | [再送DB](../../ledger-operation-retries.md) | operations.md |
+
+業務DBの詳細な実装差分の照合は未実施。既存の[API実装台帳](../api/README.md#3-機能別の実装状況契約参照先)を参照し、DB実装台帳は業務DBの照合時に作成する。

@@ -34,6 +34,9 @@
 - APIの設計・仕様整理・実装・レビュー・Codex向け指示では[monetail-api-design](.agents/skills/monetail-api-design/SKILL.md)を必ず参照する。適用するプロトコル標準・Microsoftの設計指針・OWASPの検証基準を区別し、確定契約との不整合やセキュリティ上の問題は承認前に解決方針を確認する。外部ガイドラインだけを理由に既存契約を無断で変更しない。
 - **APIは機能別構成と責務分離を基本とする**。内部設計・実装・リファクタリング・構造レビュー・Codex向け指示では[monetail-api-architecture](.agents/skills/monetail-api-architecture/SKILL.md)も必ず参照する。認証の独立ライブラリ化と業務APIの目標構成は[API構成](docs/architecture-api.md)、検証方針は[tests/README.md](tests/README.md#apiの構造変更と検証)を正本とする。
 
+## DBの設計・実装・レビュー
+- 新APIのDB仕様整理・設計・実装・レビュー・Codex向け指示では[monetail-db-design](.agents/skills/monetail-db-design/SKILL.md)を必ず参照する。[DB仕様の入口](docs/specs/db/README.md)から対象の正本を選び、外部API契約・実装・テストを照合する。確定した物理仕様のみを正本に記載し、未対応差分・未決定事項はDB実装台帳に分離する。未移行の既存DB仕様は入口の参照先を正本とする。
+
 ## 文書の正本と履歴
 - **機能別API正本には確定した最終契約だけを書く。** 旧仕様との差分、変更経緯、実装状況、移行手順、提案・未決定事項は正本の外で管理する。要求・応答の確定項目を列挙し、廃止項目の不在を重ねて説明しない。作成・変更・レビューは[API仕様の記載ルール](docs/specs/api/README.md#1-api仕様書の記載範囲)に従う。
 - APIの実装状況は[API実装台帳](docs/specs/api/README.md#3-機能別の実装状況契約参照先)で管理する。確定契約または実装変更により未対応差分・状態が変わるときは、同じPRで該当する分割台帳と、状態等が変わる場合は入口の該当行だけを更新する。WinUIの実装状況は[画面台帳](docs/screen-inventory.md)を参照する。
