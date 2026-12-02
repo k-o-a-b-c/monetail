@@ -28,7 +28,7 @@
 | 支払方法の評価額属性・残高保存条件（未実装） | [家計簿DB・モデル](ledger-core-schema.md#支払方法の評価額と残高連携dec-305347未実装) |
 | 残高の一覧・日付指定取得・一括書込 | [残高API](specs/api/features/balances.md) |
 | 推算残高の計算・一括取得 | [推算残高API](specs/api/features/balance-estimates.md) |
-| 残高の物理DB・更新版・原子性 | [残高DB](ledger-balance-db.md) |
+| 残高の物理DB・更新版・原子性 | [残高DB](specs/db/features/balances.md) |
 | 残高一覧・専用入力・推算表示・復旧 | [残高画面](ledger-balance-ui.md) |
 | 支払メモの全件取得・一括書込 | [支払メモAPI](specs/api/features/payment-memos.md) |
 | 支払メモの物理DB・再送 | [支払メモDB](ledger-payment-memo-db.md) |

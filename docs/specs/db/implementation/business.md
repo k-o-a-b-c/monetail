@@ -31,6 +31,14 @@
 - 人物・支払方法・名称候補・補完検索のための追加索引は未採用。必要性は実行計画と代表データでの測定後に判断する。金額のInt64化、追加列・型・制約の変更は未承認であり、現行確定範囲に含めない。
 - 旧データの変換・保存済み空文字の物理的な是正は別途確認する。既存DBを読取・起動時に自動変換しない。現行モデル・関連テストの静的照合のみで、生成スキーマ・実行検証は未実施。
 
+## 残高・推算残高
+
+[残高DB](../features/balances.md)のledger_balancesは未実装。現行ApiDbContextには対応モデル登録がない。12列、複合PK、4本のRESTRICT FK、日付・支払方法の一意制約、NULLと整数格納のCHECK、版・監査・初期化を実装する。支払方法の評価額属性、人物・支払方法との相互整合性も対象とする。
+
+- 追加索引は先回りせず、日付単位一覧、支払方法別の基準残高検索、取引一括取得の実行計画・代表データで判断する。
+- 一意制約の配列順適用、全件ロールバック、同一要求再送、無変更時の版・監査保持、同じ読取スナップショット、Int64境界、NULLと0、推算時の途中オーバーフロー、FK・CHECK・初期化・構造検証を実SQLiteで確認する。API・性能検証の詳細は[残高・推算残高API実装台帳](../../api/implementation/balances.md#残高推算残高の実装工程と検証)を参照する。
+- 旧版データから評価額属性を推定しない。実データの引継ぎは別工程とする。既存DBの自動更新・Migration追加は行わない。現行モデル登録の静的確認のみで、実行検証は未実施。
+
 ## ハッシュの保存形式
 
 - [業務再送記録](../../../ledger-operation-retries.md)の `operation_requests.request_hash` は[OperationRequest](../../../../src/Monetail.Api/Features/Monetail/Operations/OperationRequest.cs)と[LedgerModel](../../../../src/Monetail.Api/Features/Monetail/Ledgers/LedgerModel.cs)で現在string/TEXT。SHA-256の16進数化を廃止し、[共通DB仕様](../common.md#ハッシュの保存)の32バイトBLOBに変更する。照合時は参照同一性ではなくバイト列の値の一致を使う。成功再送の同一性・不一致再使用・原子性のテストを維持する。

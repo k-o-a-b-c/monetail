@@ -5,7 +5,7 @@
 ## 1. 対象・関連契約
 
 - [残高API](balances.md)の登録残高と[レシートAPI](receipts.md)・[振替API](transfers.md)の保存済み取引から推算する。参照のみで保存値は変更しない。
-- [共通HTTP境界・認可・検証・回数制限](../common/http.md)、[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[残高DB](../../../ledger-balance-db.md)、[残高画面](../../../ledger-balance-ui.md)、[支払メモ画面](../../../ledger-payment-memo-ui.md)、[Clientの再送・通信失敗](../common/retries.md#clientの再送通信失敗)。
+- [共通HTTP境界・認可・検証・回数制限](../common/http.md)、[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[残高DB](../../db/features/balances.md)、[残高画面](../../../ledger-balance-ui.md)、[支払メモ画面](../../../ledger-payment-memo-ui.md)、[Clientの再送・通信失敗](../common/retries.md#clientの再送通信失敗)。
 
 ## 2. エンドポイントと権限
 

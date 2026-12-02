@@ -35,7 +35,7 @@
 | 共通税区分・税率履歴 | [tax-rates](features/tax-rates.md) | 移行済み |
 | レシート | [receipts](features/receipts.md) | 移行済み |
 | 振替 | [transfers](features/transfers.md) | 移行済み |
-| 残高 | [残高DB](../../ledger-balance-db.md) | balances.md |
+| 残高 | [balances](features/balances.md) | 移行済み |
 | 支払メモ | [支払メモDB](../../ledger-payment-memo-db.md) | payment-memos.md |
 | 業務成功再送記録 | [再送DB](../../ledger-operation-retries.md) | operations.md |
 

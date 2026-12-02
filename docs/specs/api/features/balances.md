@@ -6,7 +6,7 @@
 
 - 登録残高・評価額・支払方法別メモを対象とする。推算は[推算残高API](balance-estimates.md)、集計・分析と[支払メモ](payment-memos.md)は別契約。
 - 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・認可・回数制限](../common/http.md)、[共通入力・検証](../common/validation.md)、[共通再送](../common/retries.md)。
-- 関連：[残高DB](../../../ledger-balance-db.md)、[残高画面](../../../ledger-balance-ui.md)、[支払方法API](payment-methods.md)、[人物API](persons.md)。
+- 関連：[残高DB](../../db/features/balances.md)、[残高画面](../../../ledger-balance-ui.md)、[支払方法API](payment-methods.md)、[人物API](persons.md)。
 
 ## 2. エンドポイントと権限
 
