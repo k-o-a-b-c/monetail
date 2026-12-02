@@ -90,7 +90,7 @@ Monetail独自の列では、UUID・更新版・順序版、作成・更新日�
 
 ### 更新版・順序版の生成と照合
 
-Monetail独自の更新版・順序版は、[更新版・原子性のAPI契約](../api/common/concurrency.md)と各機能の変更条件に従い、対象操作を担当するC#処理でUUID v4を明示的に生成・設定する。DB DEFAULT・トリガー・SaveChangesの一律自動生成処理（Interceptor等）は設けない。属性版と順序版の独立性、子データの変更に伴う親の版更新、無変更時の版保持、監査列の更新条件を維持する。楽観的排他にはEF CoreのConcurrency Tokenを優先し、集合・複数行に必要な書込トランザクション内の要求版照合・条件更新を代替しない。Identity・OpenIddict固有のConcurrencyStamp等の標準動作は変更しない。
+Monetail独自の更新版・順序版は、[更新版・原子性のAPI契約](../api/common/concurrency.md)と各機能の変更条件に従い、対象操作を担当するC#処理でUUID v4を明示的に生成・設定する。DB DEFAULT・トリガー・SaveChangesの一律自動生成処理（Interceptor等）は設けない。属性版と順序版の独立性、子データの変更に伴う親の版更新、無変更時の版保持、監査列の更新条件を維持する。楽観的排他にはEF Core標準のConcurrency Tokenを優先し、行更新版を照合する操作に使用する。順序版はエンティティ全体のConcurrency Tokenとして一律に設定せず、対象操作が要求する版だけを書込トランザクション内で個別に照合する。順序変更・一覧構成変更・最終選択保存など、行更新版の照合を要求しない操作では、その版を更新条件に加えない。標準の変更追跡・SaveChangesで契約を満たせない場合は、必要な条件と変更列だけを指定したEF Core標準のExecuteUpdate等を用い、影響行数を確認する。集合・複数行の更新、版照合、認可、再送記録は同一書込トランザクション内で保証する。Identity・OpenIddict固有のConcurrencyStamp等の標準動作は変更しない。
 
 ### 表示順管理
 
