@@ -16,9 +16,9 @@
 | `field` | 文字列（条件付き） | `invalid_input` 以外の問題種別で個別契約が特定する対象項目。該当しない場合は省略 |
 | `latest` | オブジェクトまたは`null`（条件付き） | 更新版競合では必須。形・null条件は個別契約に従う。それ以外では省略 |
 
-保存先障害の503 `store_unavailable` も同じ標準形式とし、`field`・`latest` は省略する。ClientはRFC 9457 §3.2に従い未知の拡張項目を無視する。既知項目・個別契約の妥当性は検証する。認証独自エラーは[認証共通契約](../auth/security.md#検証順序とエラー応答)に従う。
+保存先障害の503 `store_unavailable` も同じ標準形式とし、`field`・`latest` は省略する。ClientはRFC 9457 §3.2および[Clientの応答検証](validation.md#clientの応答検証)に従う。認証独自エラーは[認証共通契約](../auth/security.md#検証順序とエラー応答)に従う。
 
-受付前の認証・認証ストア障害・Origin／CSRF・本文上限・回数制限等の拒否、およびルーティング段階のエラーは[共通HTTP境界](http.md)に従い、上記の業務エラー本文を一律には要求しない。要求Content-Typeの欠落・未対応のメディアタイプによる415も上記の業務エラー本文を一律には要求しない。[JSON・クエリ](validation.md#jsonクエリ)に従う。要求圧縮の拒否は[HTTP本文の圧縮](http.md#http本文の圧縮)に従う。JSON業務エラー応答のContent-Type・文字コードは[JSON・クエリ](validation.md#jsonクエリ)に従う。Clientでの業務エラー本文の識別・不正応答の処理は[共通再送](retries.md#clientの再送通信失敗)に従う。内部例外・DBの詳細を公開しない。
+受付前の認証・認証ストア障害・クロスオリジンCSRF保護・CSRFトークン検証・本文上限・回数制限等の拒否、およびルーティング段階のエラーは[共通HTTP境界](http.md)に従い、上記の業務エラー本文を一律には要求しない。要求Content-Typeの欠落・未対応のメディアタイプによる415も上記の業務エラー本文を一律には要求しない。[JSON・クエリ](validation.md#jsonクエリ)に従う。要求圧縮の拒否は[HTTP本文の圧縮](http.md#http本文の圧縮)に従う。JSON業務エラー応答のContent-Type・文字コードは[JSON・クエリ](validation.md#jsonクエリ)に従う。Clientでの業務エラー本文の識別・不正応答の処理は[共通再送](retries.md#clientの再送通信失敗)に従う。内部例外・DBの詳細を公開しない。
 
 ## エラー箇所の指定
 
