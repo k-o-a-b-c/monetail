@@ -1,6 +1,6 @@
 # セッションDB
 
-[共通DB](../common.md) · [セッションAPI](../../api/auth/sessions.md)
+[共通DB](../common.md) · [セッションAPI](../../api/auth/sessions.md) · [認証DB実装台帳](../implementation/auth.md)
 
 ## auth_sessions
 
@@ -13,4 +13,6 @@
 | `verified_at_utc` | TEXT | 不可 | 本人確認UTC日時 |
 | `revoked_at_utc` | TEXT | 可 | 失効UTC日時 |
 
-FK: auth_user_id → AspNetUsers(Id)、削除制限（RESTRICT）。地域IDは保存しない。期限・本人再確認・ログアウト・失効の契約は[セッションAPI](../../api/auth/sessions.md)に従う。
+- FK: `auth_user_id` → `AspNetUsers(Id)`、ON DELETE RESTRICT。
+
+地域IDは保存しない。期限・本人再確認・ログアウト・失効の契約は[セッションAPI](../../api/auth/sessions.md)に従う。

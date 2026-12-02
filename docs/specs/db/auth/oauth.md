@@ -1,6 +1,6 @@
 # OAuth標準ストア
 
-[共通DB](../common.md) · [OAuth API](../../api/auth/oauth.md) · [起動・運用](../../../42-api-foundation.md#windows版向けoauthの有効化)
+[共通DB](../common.md) · [OAuth API](../../api/auth/oauth.md) · [起動・運用](../../../42-api-foundation.md#windows版向けoauthの有効化) · [認証DB実装台帳](../implementation/auth.md)
 
 採用版のOpenIddict標準モデルを使用する。
 

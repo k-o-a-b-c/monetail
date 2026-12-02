@@ -6,7 +6,7 @@
 
 | 列 | SQLite型 | NULL | 用途 |
 | --- | --- | --- | --- |
-| `ledger_id` | TEXT | 不可 | 所属家計簿ID |
+| `ledger_id` | TEXT | 不可 | 家計簿ID |
 | `id` | TEXT | 不可 | サーバー生成の人物UUID |
 | `name` | TEXT | 不可 | 正規化後の人物名 |
 | `valid_from` | TEXT | 可 | 有効開始日 |
@@ -15,11 +15,11 @@
 | `revision` | TEXT | 不可 | 人物属性の更新版 |
 | `payment_order_revision` | TEXT | 不可 | 所有者別支払方法一覧の構成・順序版 |
 
-- PK: (ledger_id, id)。
-- FK: ledger_id → ledgers(id)、ON DELETE RESTRICT。
-- UNIQUE: (ledger_id, name)。[共通DB](../common.md#文字列の照合順序)に従う。
-- CHECK: 両日が非NULLならvalid_from ≦ valid_to。
-- 索引: (ledger_id, display_order)。追加・削減の判断は[共通DB](../common.md#索引の構成)に従う。
+- PK: `(ledger_id, id)`。
+- FK: `ledger_id` → `ledgers(id)`、ON DELETE RESTRICT。
+- UNIQUE: `(ledger_id, name)`。
+- CHECK: `valid_from IS NULL OR valid_to IS NULL OR valid_from <= valid_to`。
+- 索引: `(ledger_id, display_order)`。
 
 ## 保存・削除時の整合性
 

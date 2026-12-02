@@ -9,16 +9,18 @@
 | `id` | TEXT | 不可 | サーバー生成の招待UUID・PK |
 | `ledger_id` | TEXT | 不可 | 参加先の家計簿ID |
 | `token_hash` | BLOB | 不可 | トークン文字列のSHA-256ハッシュ |
-| `created_by_auth_user_id` | TEXT | 不可 | 発行者の認証ID |
+| `created_by_auth_user_id` | TEXT | 不可 | 発行者の認証アカウントID |
 | `created_at_utc` | TEXT | 不可 | 発行UTC日時 |
 | `expires_at_utc` | TEXT | 不可 | 有効期限UTC日時 |
-| `used_by_auth_user_id` | TEXT | 可 | 使用者の認証ID |
+| `used_by_auth_user_id` | TEXT | 可 | 使用者の認証アカウントID |
 | `used_at_utc` | TEXT | 可 | 使用UTC日時 |
 | `revoked_at_utc` | TEXT | 可 | 取消UTC日時 |
 
-- FK: ledger_id → ledgers(id)、created_by_auth_user_id・used_by_auth_user_id → AspNetUsers(Id)。すべてON DELETE RESTRICT。
-- UNIQUE: token_hash。
-- 索引: (ledger_id, expires_at_utc)。
+- FK: `ledger_id` → `ledgers(id)`、ON DELETE RESTRICT。
+- FK: `created_by_auth_user_id` → `AspNetUsers(Id)`、ON DELETE RESTRICT。
+- FK: `used_by_auth_user_id` → `AspNetUsers(Id)`、ON DELETE RESTRICT。
+- UNIQUE: `(token_hash)`。
+- 索引: `(ledger_id, expires_at_utc)`。
 
 ## 保存・削除時の整合性
 

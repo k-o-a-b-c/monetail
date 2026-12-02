@@ -1,6 +1,6 @@
 # アカウント・ロール・パスキーDB
 
-[共通DB](../common.md) · [登録API](../../api/auth/registration.md) · [パスキーAPI](../../api/auth/passkeys.md)
+[共通DB](../common.md) · [登録API](../../api/auth/registration.md) · [パスキーAPI](../../api/auth/passkeys.md) · [認証DB実装台帳](../implementation/auth.md)
 
 ## 標準モデルと独自拡張
 
@@ -8,7 +8,7 @@
 
 | 列 | SQLite型 | NULL | 用途 |
 | --- | --- | --- | --- |
-| `AspNetUsers.Id` | TEXT | 不可 | 認証ID・PK |
+| `AspNetUsers.Id` | TEXT | 不可 | 認証アカウントID・PK |
 | `AspNetUsers.is_enabled` | INTEGER | 不可 | 利用可否。C#のbool初期値false、DB `DEFAULT 0` |
 | `AspNetUsers.display_name` | TEXT | 可 | 初回登録成功時に保存する本人表示名 |
 

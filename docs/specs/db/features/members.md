@@ -6,19 +6,21 @@
 
 | 列 | SQLite型 | NULL | 用途 |
 | --- | --- | --- | --- |
-| `ledger_id` | TEXT | 不可 | 所属家計簿ID |
-| `auth_user_id` | TEXT | 不可 | 参加アカウントの認証ID |
+| `ledger_id` | TEXT | 不可 | 家計簿ID |
+| `auth_user_id` | TEXT | 不可 | 参加アカウントの認証アカウントID |
 | `role` | TEXT | 不可 | 家計簿内の役割 |
 | `joined_at_utc` | TEXT | 不可 | 参加UTC日時 |
 | `revision` | TEXT | 不可 | 参加者属性の更新版 |
 | `person_id` | TEXT | 可 | 同一家計簿の対応人物ID |
 | `display_order` | INTEGER | 不可 | アカウント別家計簿一覧の順位（Int32） |
 
-- PK: (ledger_id, auth_user_id)。
-- FK: ledger_id → ledgers(id)、auth_user_id → AspNetUsers(Id)、(ledger_id, person_id) → ledger_people(ledger_id, id)。すべてON DELETE RESTRICT。
-- UNIQUE: (ledger_id, person_id)。NULLの人物未対応行は複数許容する。
-- CHECK: roleは `Viewer` / `Editor` / `Admin` のみ。
-- 索引: (auth_user_id, ledger_id)。追加・削減の判断は[共通DB](../common.md#索引の構成)に従う。
+- PK: `(ledger_id, auth_user_id)`。
+- FK: `ledger_id` → `ledgers(id)`、ON DELETE RESTRICT。
+- FK: `auth_user_id` → `AspNetUsers(Id)`、ON DELETE RESTRICT。
+- FK: `(ledger_id, person_id)` → `ledger_people(ledger_id, id)`、ON DELETE RESTRICT。
+- UNIQUE: `(ledger_id, person_id)`。NULLの人物未対応行は複数許容する。
+- CHECK: `role IN ('Viewer', 'Editor', 'Admin')`。
+- 索引: `(auth_user_id, ledger_id)`。
 
 ## 保存・削除時の整合性
 
