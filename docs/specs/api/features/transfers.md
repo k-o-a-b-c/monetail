@@ -107,7 +107,7 @@ UUIDの応答形式は[共通形式](../common/validation.md#uuid)に従う。[�
 | `amount` | Int32整数 |
 | `memo` | 文字列または`null` |
 
-全件に条件を適用し、取引日時降順・同日時は振替IDのBINARY降順で返す。月指定では件数を制限せず該当全件を返す。全期間では最大100件とし、カーソル指定時は直前ページの末尾より後方を取得する。全期間で後続が存在する場合のみ `nextCursor` を発行する。0件は `{"transfers":[],"nextCursor":null}`。
+全件に条件を適用し、取引日時降順・同日時は振替IDのBINARY降順で返す。全期間のページ単位は最大100件とし、月指定・カーソル・`nextCursor` は[共通ページング](../common/pagination.md)に従う。0件は `{"transfers":[],"nextCursor":null}`。
 
 全期間のカーソルは[共通ページング契約](../common/pagination.md)に従い、家計簿・検索条件（`month=all`・所有人物ID・支払方法ID・検索語 `q`）に結び付ける。レシート用カーソルは使用できない。
 
