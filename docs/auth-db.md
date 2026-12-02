@@ -15,6 +15,6 @@
 
 SQLiteでは認証ID・要求ID・用途・文字列とUTC日時をTEXT、既存のセッション識別子・招待トークンのハッシュをBLOBで保存する。各表で明記したnullable項目以外は必須。表示名と管理メモの長さはAPIで検証する。
 
-招待用途は `passkey-invitation`（通常）、`passkey-initial-admin`（初期管理者）、`passkey-recovery`（復旧）。生トークンは認証DBに保存しない。アカウント作成の成功記録は業務側の再送記録と分ける。作成要求の入力比較用ハッシュの物理列名・型・格納方式は採用するEFモデルの設計で扱う。現行の物理モデルは[ApiDbContext](../src/Monetail.Api/Persistence/ApiDbContext.cs)、承認済み契約との差分は[実装台帳](specs/api/README.md#auth-implementation)を参照する。
+招待用途は `passkey-invitation`（通常）、`passkey-initial-admin`（初期管理者）、`passkey-recovery`（復旧）。生トークンは認証DBに保存しない。アカウント作成の成功記録の分離・保持条件は[アカウント作成・再送の契約](specs/api/auth/accounts.md#作成再送と招待管理)に従う。作成要求の入力比較用ハッシュの物理列名・型・格納方式は採用するEFモデルの設計で扱う。現行の物理モデルは[ApiDbContext](../src/Monetail.Api/Persistence/ApiDbContext.cs)、承認済み契約との差分は[実装台帳](specs/api/README.md#auth-implementation)を参照する。
 
 Data ProtectionキーはDB外の永続化フォルダーに置き、アプリ識別子を固定する。OAuth署名・暗号化鍵の保管、読み取り権限、バックアップは[配備](42-api-foundation.md#windows版向けoauthの有効化)に従う。正式リリース前はEF Core Migrationを使用せず、空DBを現行EFモデルから初期化する。既存DBを通常起動で変更しない。旧Windowsの業務データ引継ぎは[別の移行計画](ledger-core-transition.md#新規利用と既存dbの境界)に従う。
