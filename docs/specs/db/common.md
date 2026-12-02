@@ -13,6 +13,10 @@
 
 Monetail独自の認証・業務テーブル名と列名は小文字のsnake_caseとする（例: `auth_sessions`、`ledger_receipts`、`auth_user_id`、`created_at_utc`）。標準ライブラリが定義する表・列はそのままとし、標準表に追加するMonetail独自の列はsnake_caseとする。独自表から標準表への外部キーは参照先の標準列名を維持する。C#の型・プロパティ名はPascalCase、APIのJSONプロパティ名はcamelCaseとし、DBの物理名とは区別する。EF Core標準のマッピング設定を用い、命名変換だけを目的とした外部ライブラリを追加しない。既存の表・列の意味、キー、参照関係、制約は変更しない。
 
+### 主キー・外部キーの列名
+
+独自エンティティ自身のID列は `id` とし、参照先のID列は `<参照対象>_id` とする（例: `ledger_id`、`person_id`、`payment_method_id`）。同じ参照先に複数の役割がある場合は `owner_person_id`、`from_payment_method_id`、`created_by_auth_user_id` 等の役割を示す名前とする。家計簿単位のエンティティでは既存の複合主キーを `(ledger_id, id)` とし、参照元の `(ledger_id, <参照対象>_id)` から参照先の `(ledger_id, id)` へ複合外部キーを設定する。既存の単独キー・複合キーの構成、一意性の範囲、削除動作を変更しない。関連表、アカウント単位の管理行、要求IDをキーとする再送記録、ハッシュキー、税区分コード等は既存の意味を示すキー名を維持し、不要な `id` 列を追加しない。標準ライブラリの表・列は標準のままとする。
+
 ## UUIDの保存
 
 Monetail独自のUUID（認証ID、業務ID、参照ID、要求ID、更新版・順序版）はSQLiteのTEXTにハイフン付き36文字の標準D形式で保存する。C#ではGuidを基本とし、[Microsoft.Data.Sqliteの標準マッピング](https://learn.microsoft.com/ja-jp/dotnet/standard/data/sqlite/types)を優先する。NULL許容は各列の仕様に従う。UUIDの大文字・小文字は採用版の標準マッピングに揃え、同じキーのPK・FK・照合パラメーターで表記が混在しないようにする。Identity・OpenIddictの標準モデルと非UUIDの識別子・トークン等の固有形式は維持する。文字列型の認証IDを参照する場合も参照元・参照先で同じ保存表記を使用する。

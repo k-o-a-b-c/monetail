@@ -46,11 +46,11 @@
 
 ### 科目の物理モデルと制約
 
-`ledger_categories`は次の9列。PKは`(ledger_id, category_id)`。ID/更新版は[共通DBのUUID保存形式](specs/db/common.md#uuidの保存)に従う。
+`ledger_categories`は次の9列。PKは`(ledger_id, id)`。ID/更新版は[共通DBのUUID保存形式](specs/db/common.md#uuidの保存)に従う。
 
 | 列 | 型・NULL | 用途 |
 | --- | --- | --- |
-| `ledger_id`・`category_id` | TEXT・不可 | 所属家計簿ID・科目ID |
+| `ledger_id`・`id` | TEXT・不可 | 所属家計簿ID・科目ID |
 | `name` | TEXT BINARY・不可 | 家計簿IDとの複合UNIQUE。期間による部分索引にしない |
 | `valid_from`・`valid_to` | TEXT・可 | `YYYY-MM-DD`。CHECKで開始日≦終了日を保護 |
 | `display_order` | INTEGER・不可 | 非負。家計簿ID・順序・科目IDの索引 |
@@ -58,7 +58,7 @@
 | `income_expense` | TEXT・不可 | [共通DB仕様](specs/db/common.md#列挙型の保存)に従い、CHECKで`Income`/`Expense`のみ。変更制約は[科目API](specs/api/features/categories.md#3-科目の値業務制約)に従う |
 | `revision` | TEXT・不可 | 行編集用UUID版・EF同時実行トークン |
 
-家計簿へのFKはRESTRICT。将来の使用先は`(ledger_id, category_id)`へRESTRICT FKと索引を設け、家計簿間の参照と連鎖削除を防ぐ。使用済みの判定は[科目API](specs/api/features/categories.md#3-科目の値業務制約)に従い、専用の「使用済み」フラグを保存しない。
+家計簿へのFKはRESTRICT。使用先は`(ledger_id, category_id)`から科目の`(ledger_id, id)`へのRESTRICT FKと索引を設け、家計簿間の参照と連鎖削除を防ぐ。使用済みの判定は[科目API](specs/api/features/categories.md#3-科目の値業務制約)に従い、専用の「使用済み」フラグを保存しない。
 
 `ledgers.category_order_revision`は家計簿共通の構成・順序用UUID版で、家計簿編集版・人物/支払方法の版から独立する。新しい家計簿はUUIDを初期化し、既存行の補正や空文字デフォルトは設けない。DB初期化は[現行モデル方式](42-api-foundation.md#db初期化登録復旧コマンド)を正本とする。
 
@@ -192,7 +192,7 @@ DEC-123〜132とDEC-305〜311の確定仕様に従い、SQLite/EF Coreの**物�
 | 保存先・列 | SQLite型 | NULL | 用途 |
 | --- | --- | --- | --- |
 | `ledger_payment_methods.ledger_id` | TEXT | 不可 | 所属家計簿ID |
-| `payment_method_id` | TEXT | 不可 | APIが発行するUUID、名前等と独立 |
+| `id` | TEXT | 不可 | APIが発行するUUID、名前等と独立 |
 | `owner_person_id` | TEXT | 不可 | 同じ家計簿の所有者人物ID。作成後変更不可（DEC-130・131） |
 | `name` | TEXT COLLATE BINARY | 不可 | 共通契約による正規化後の名前（必須値） |
 | `display_order` | INTEGER | 不可 | その所有者内の並び順。0以上、欠番・同順位は許容（DEC-132） |
@@ -207,7 +207,7 @@ DEC-123〜132とDEC-305〜311の確定仕様に従い、SQLite/EF Coreの**物�
 ```sql
 CREATE TABLE ledger_payment_methods (
     ledger_id TEXT NOT NULL,
-    payment_method_id TEXT NOT NULL,
+    id TEXT NOT NULL,
     owner_person_id TEXT NOT NULL,
     name TEXT NOT NULL COLLATE BINARY,
     display_order INTEGER NOT NULL CHECK (display_order >= 0),
@@ -215,24 +215,24 @@ CREATE TABLE ledger_payment_methods (
     valid_to TEXT NULL,
     has_valuation INTEGER NOT NULL CHECK (has_valuation IN (0, 1)),
     revision TEXT NOT NULL,
-    PRIMARY KEY (ledger_id, payment_method_id),
+    PRIMARY KEY (ledger_id, id),
     FOREIGN KEY (ledger_id) REFERENCES ledgers(id) ON DELETE RESTRICT,
     FOREIGN KEY (ledger_id, owner_person_id)
-        REFERENCES ledger_people(ledger_id, person_id) ON DELETE RESTRICT,
+        REFERENCES ledger_people(ledger_id, id) ON DELETE RESTRICT,
     CHECK (valid_from IS NULL OR valid_to IS NULL OR valid_from <= valid_to)
 );
 CREATE UNIQUE INDEX ux_ledger_payment_methods_owner_name
     ON ledger_payment_methods(ledger_id, owner_person_id, name);
 CREATE INDEX ix_ledger_payment_methods_owner_order
     ON ledger_payment_methods(ledger_id, owner_person_id,
-                              display_order, payment_method_id);
+                              display_order, id);
 ```
 
-- **主キー・外部キー：** `(ledger_id, payment_method_id)`を主キーとし、支払方法を参照する今後のレシート・振替両側・残高・支払メモ等も**家計簿IDを含む複合FK**で参照する。`ON DELETE CASCADE`は使わずRESTRICT（DEC-125）。同一家計簿の人物しか所有者にできず、その人物に支払方法があれば人物削除は不可。
+- **主キー・外部キー：** `(ledger_id, id)`を主キーとし、支払方法を参照する今後のレシート・振替両側・残高・支払メモ等も**家計簿IDを含む複合FK**で参照する。`ON DELETE CASCADE`は使わずRESTRICT（DEC-125）。同一家計簿の人物しか所有者にできず、その人物に支払方法があれば人物削除は不可。
 - **名前の一意性：** 所有者必須なので`(ledger_id, owner_person_id, name)`の通常のUNIQUEでよい。APIは保存用フリーテキストの共通契約に従って正規化・検証する。**SQLiteの`length()`はUTF-16コード単位と一致しない場合がある**ため、同じ100文字チェックを単純なSQLite `length(name)`制約で重ねない。SQLの`BINARY`照合を一意制約にも適用する。
 - **有効期間：** `DateOnly?`をISO固定桁`YYYY-MM-DD`で保存する。日付の実在・形式はAPIで検証し、DB CHECKで両端の前後関係を守る（DEC-119〜122）。既存のレシート・振替・残高・評価額等が期間外となる変更は[支払方法API](specs/api/features/payment-methods.md)に従い同一書込処理で拒否する（DEC-121）。
 - **所有者の不変性：** API編集DTOには所有者変更を含めず、DBでも`BEFORE UPDATE OF owner_person_id`トリガーにより実際に値が変わる更新を拒否する（DEC-134）。通常操作での誤作成訂正は未使用なら削除→新規（DEC-131）。
-- **並び順：** 1人物内で`display_order ASC, payment_method_id ASC`を使用。順序のUNIQUEは設けない。0件の人物でも`payment_order_revision`は人物行に残る。ポイント関連列は旧版に`default_point_code`があるが、新版のポイントモデル未確定のため**支払方法の確定列へは含めない**。採用する場合はポイントマスタと整合したFK・列を別途設計する。
+- **並び順：** 1人物内で`display_order ASC, id ASC`を使用。順序のUNIQUEは設けない。0件の人物でも`payment_order_revision`は人物行に残る。ポイント関連列は旧版に`default_point_code`があるが、新版のポイントモデル未確定のため**支払方法の確定列へは含めない**。採用する場合はポイントマスタと整合したFK・列を別途設計する。
 - **更新版・競合：** 所有者別順序版は対象人物の`payment_order_revision`に保持し、人物編集用`ledger_people.revision`や人物共通順版と独立させる。`payment_order_revision`を人物エンティティ全更新のEF Core同時実行トークンにしない。支払方法自体の`revision`は属性編集用とする。版の照合・更新条件・原子性は[支払方法API第6・7節](specs/api/features/payment-methods.md#6-競合失敗応答)に従う。
 - **人物の順序版初期化：** 新規人物はAPIで`payment_order_revision`へ個別のUUID v4を指定する。空文字デフォルトや既存行のバックフィルは行わない。旧版整数IDや所有者不明行を自動推測で割り当てない。既存API DBの扱いは[現行DB初期化](42-api-foundation.md#db初期化登録復旧コマンド)に従う。
 
@@ -306,7 +306,7 @@ GET・POST・PATCH・DELETE・所有者別順PUTのHTTP・JSON・再送・競合
 | --- | --- | --- |
 | `ledgers` | `id`, `name`, `created_by_auth_user_id`, `created_at_utc`, `revision`, `people_order_revision` | `id`が主キー。作成者は認証アカウントへRESTRICTのFK。人物順全体の更新版を保存する |
 | `ledger_members` | `ledger_id`, `auth_user_id`, `role`, `joined_at_utc`, `revision`, `person_id` | 家計簿ID＋認証IDが主キー。家計簿・認証アカウントへFK。roleはTEXT、Viewer / Editor / AdminのCHECK（[共通DB仕様](specs/db/common.md#列挙型の保存)）。NULL許容の人物IDを保存する。家計簿ID＋人物IDをUNIQUEとし、同じ家計簿の人物へのRESTRICTの複合FKを設ける |
-| `ledger_people` | `ledger_id`, `person_id`, `name`, `valid_from`, `valid_to`, `display_order`, `revision` | 人物IDはAPI側で生成するUUID。家計簿ID＋人物IDが主キー。家計簿へFK。同一家計簿内の人物名は共通契約による正規化後の完全一致で重複を禁止。日付はYYYY-MM-DDのTEXT/NULLに確定。更新版は名前・有効期間を対象とするUUID。アカウントIDは持たない |
+| `ledger_people` | `ledger_id`, `id`, `name`, `valid_from`, `valid_to`, `display_order`, `revision` | 人物IDはAPI側で生成するUUID。家計簿ID＋人物IDが主キー。家計簿へFK。同一家計簿内の人物名は共通契約による正規化後の完全一致で重複を禁止。日付はYYYY-MM-DDのTEXT/NULLに確定。更新版は名前・有効期間を対象とするUUID。アカウントIDは持たない |
 | `operation_requests` | [共通再送管理表](ledger-operation-retries.md#共通の再送管理表apidb実装済み)の6列 | 要求IDを主キーとする共通の処理履歴。家計簿・人物・招待の作成で共有し、結果IDに削除制限FKを設けない |
 | `ledger_invitations` | [招待テーブル](#ledger-invitations-storage)の9列 | 招待IDが主キー、トークンのハッシュを一意とし、家計簿・発行者・使用者へRESTRICTのFK |
 | `ledger_navigation` | `auth_user_id`, `order_revision`, `last_opened_ledger_id` | アカウント別の家計簿管理情報。詳細は[家計簿一覧順序・最終選択の保存構成](#ledger-navigation-storage) |

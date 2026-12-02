@@ -12,9 +12,9 @@
 
 | テーブル | 粒度 | 主キー（確定） | 親 |
 | --- | --- | --- | --- |
-| `ledger_receipts` | レシート1件 | (`ledger_id`, `receipt_id`) | 家計簿・支払方法 |
-| `ledger_receipt_groups` | 科目ごとのグループ | (`ledger_id`, `group_id`) | レシート・科目 |
-| `ledger_receipt_details` | 購入・収支明細1行 | (`ledger_id`, `detail_id`) | グループ |
+| `ledger_receipts` | レシート1件 | (`ledger_id`, `id`) | 家計簿・支払方法 |
+| `ledger_receipt_groups` | 科目ごとのグループ | (`ledger_id`, `id`) | レシート・科目 |
+| `ledger_receipt_details` | 購入・収支明細1行 | (`ledger_id`, `id`) | グループ |
 | `ledger_receipt_detail_people` | 明細に対応する人物1人 | (`ledger_id`, `detail_id`, `person_id`) | 明細・人物 |
 
 - **確定方針:** 家計簿をまたぐ参照は禁止。業務IDはサーバー発行の**UUID v7**、更新版はUUID v4。保存形式は[共通DB仕様](specs/db/common.md#uuidの保存)に従う。要求IDの発行・再送は[レシートAPI第7節](specs/api/features/receipts.md#書込の再送)に従う。IDの採番順を一覧表示順に流用しない。現在のマスタAPIはv7化前のため、業務ID全体の切り替えは既存データ・既存認証との整合性を別途確認する。
@@ -29,7 +29,7 @@
 | 列 | SQLite型・NULL | 内容 |
 | --- | --- | --- |
 | `ledger_id` | TEXT NOT NULL | 家計簿ID、PKの一部 |
-| `receipt_id` | TEXT NOT NULL | UUID v7、PKの一部 |
+| `id` | TEXT NOT NULL | UUID v7、PKの一部 |
 | `transaction_at` | TEXT NOT NULL | **取引日時を時刻まで保持**。旧版のローカル日時をUTCへ読み替えず、日付部分を税率履歴・有効期間の照合に使う。日時TEXTは[共通DB仕様](specs/db/common.md#日付時刻日時の保存)に従う。APIの`transactionAt`は秒精度・タイムゾーンなしの確定契約に従う |
 | `shop_name` | TEXT NOT NULL | 店名。マスタFKは設けず、自由入力。**上限100 UTF-16コード単位（DEC-211）** |
 | `shop_location` | TEXT NULL | 店舗所在地。未入力は`NULL`で保存する。**上限100 UTF-16コード単位（DEC-211）** |
@@ -49,12 +49,12 @@
 
 **業務上必要な制約と検索用索引候補**
 
-- `FK(ledger_id)→ledgers(id)`、`FK(ledger_id,payment_method_id)→ledger_payment_methods(ledger_id,payment_method_id)`を設ける。**作成者・更新者の両IDはそれぞれ`AspNetUsers(Id)`へのRESTRICT FKを設定する（確定）**。レシート監査情報に参照されている認証アカウントは物理削除不可とし、無効化しても履歴と認証IDを残す。アカウント退会・削除機能は現時点で未実装であり、将来の退会仕様は別途検討する。
+- `FK(ledger_id)→ledgers(id)`、`FK(ledger_id,payment_method_id)→ledger_payment_methods(ledger_id,id)`を設ける。**作成者・更新者の両IDはそれぞれ`AspNetUsers(Id)`へのRESTRICT FKを設定する（確定）**。レシート監査情報に参照されている認証アカウントは物理削除不可とし、無効化しても履歴と認証IDを残す。アカウント退会・削除機能は現時点で未実装であり、将来の退会仕様は別途検討する。
 - `CHECK(is_provisional IN (0, 1))`。
 - 税設定は[共通DB仕様](specs/db/common.md#列挙型の保存)に従い、`CHECK(tax_inclusion_mode IN ('Inclusive','Exclusive'))`、`CHECK(tax_rounding_mode IN ('Floor','HalfUp'))`を設ける。`total_amount`はNOT NULLかつ符号付きInt32範囲内。
 - 周期は**両列NULL（初期値：なし）または両列非NULL**。非NULL時は`typeof(recurrence_interval) = 'integer'`かつ`recurrence_interval BETWEEN 1 AND 2147483647`、`recurrence_unit IN ('Week','Month','Year')`をDBで検証し、APIでも同じ値域を検証する。隔週は2+Week、3か月ごとは3+Month。曜日・営業日などの規則列は持たない。
 - 周期がある場合、レシート内に`occurrence_type='Regular'`の明細が**1件以上必須**。周期なしでも定期明細を認める。これは行をまたぐためAPIの一括保存トランザクションで検証する。
-- **一覧GETのキーセットページングに用いる索引**：`(ledger_id, transaction_at, receipt_id)`はDEC-231で参照する検索順序に合わせて整備する（時刻降順・IDのBINARY降順を検証）。**追加最適化の候補**：支払方法絞り込み用の`(ledger_id, payment_method_id, transaction_at, receipt_id)`は、検索の実行計画・計測で必要性を確認して採否を判断する。両者を無条件に「確定済み索引2本」と扱わない。日時TEXTは[共通DB仕様](specs/db/common.md#日付時刻日時の保存)に従い、字句順が時系列順と一致する。
+- **一覧GETのキーセットページングに用いる索引**：`(ledger_id, transaction_at, id)`はDEC-231で参照する検索順序に合わせて整備する（時刻降順・IDのBINARY降順を検証）。**追加最適化の候補**：支払方法絞り込み用の`(ledger_id, payment_method_id, transaction_at, id)`は、検索の実行計画・計測で必要性を確認して採否を判断する。両者を無条件に「確定済み索引2本」と扱わない。日時TEXTは[共通DB仕様](specs/db/common.md#日付時刻日時の保存)に従い、字句順が時系列順と一致する。
 - `revision`はレシート親のみ。明細・グループ単位の更新版は持たない。
 
 ## 3. `ledger_receipt_groups`（科目グループ）
@@ -64,7 +64,7 @@
 | 列 | SQLite型・NULL | 内容 |
 | --- | --- | --- |
 | `ledger_id` | TEXT NOT NULL | 家計簿ID、PKの一部 |
-| `group_id` | TEXT NOT NULL | UUID v7、PKの一部 |
+| `id` | TEXT NOT NULL | UUID v7、PKの一部 |
 | `receipt_id` | TEXT NOT NULL | 同一家計簿レシートへのFK |
 | `category_id` | TEXT NOT NULL | 同一家計簿科目へのFK。既存グループでは変更不可（[レシートAPI](specs/api/features/receipts.md)） |
 | `memo` | TEXT NULL | グループ自由記述。空欄は`null`、上限100 UTF-16コード単位 |
@@ -77,7 +77,7 @@ CREATE UNIQUE INDEX ux_ledger_receipt_groups_category
   ON ledger_receipt_groups(ledger_id, receipt_id, category_id);
 ```
 
-- **グループの表示順列はなし**。科目の`display_order ASC, category_id ASC`に従う。グループ自体は税率で並べ替えない。
+- **グループの表示順列はなし**。科目の`display_order ASC, id ASC`に従う。グループ自体は税率で並べ替えない。
 - 科目の`tax_category_code`は明細作成時の税率初期選択だけに用いる。グループに税区分・税率・課税対象フラグを持たせない。
 - 使用済み科目の`income_expense`変更は拒否。名前・初期税区分など他の編集は可能。参照中の科目削除はRESTRICT。
 
@@ -88,7 +88,7 @@ CREATE UNIQUE INDEX ux_ledger_receipt_groups_category
 | 列 | SQLite型・NULL | 内容 |
 | --- | --- | --- |
 | `ledger_id` | TEXT NOT NULL | 家計簿ID、PKの一部 |
-| `detail_id` | TEXT NOT NULL | UUID v7、PKの一部 |
+| `id` | TEXT NOT NULL | UUID v7、PKの一部 |
 | `group_id` | TEXT NOT NULL | 同一家計簿グループへのFK |
 | `display_order` | INTEGER NOT NULL | グループ内の並び順。`typeof()`で整数かつ0〜2,147,483,647（Int32）を検証 |
 | `name` | TEXT NOT NULL | 明細名。空文字不可。**上限100 UTF-16コード単位（DEC-211）** |
@@ -106,7 +106,7 @@ CREATE UNIQUE INDEX ux_ledger_receipt_groups_category
 - 税率は明細ごとに保存し、同じグループに非課税・課税0%・複数税率を混在させられる。税率の候補・初期選択は[画面仕様](ledger-receipt-ui.md)（非課税科目は履歴なしでも非課税）、保存時の有効性検証は[レシートAPI](specs/api/features/receipts.md)に従う。
 - 税込・税抜と端数方式はレシート単位に保持する。合計・参考額の計算規則は[計算契約](12-calculation-contract.md)に従う。
 - 費用区分・発生区分・周期の業務制約は[レシートAPI](specs/api/features/receipts.md)、初期値は[画面仕様](ledger-receipt-ui.md)に従う。
-- 明細は`display_order ASC, detail_id ASC`で表示。順序は非負、同順序は許容しIDで安定ソートする。
+- 明細は`display_order ASC, id ASC`で表示。順序は非負、同順序は許容しIDで安定ソートする。
 - 名称・メモの文字数制約は[レシートAPI](specs/api/features/receipts.md)に従う。
 
 レシート書込・読取の詳細なHTTP/JSON契約は[レシートAPI](ledger-receipt-api.md)、画面・履歴候補は[WinUI](ledger-receipt-ui.md)・[候補](ledger-receipt-suggestions.md)を参照。

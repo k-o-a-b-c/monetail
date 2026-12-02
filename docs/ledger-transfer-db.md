@@ -19,12 +19,12 @@ DB工程はEFマッピング・物理制約・新規DB初期化まで。DBに追
 - 振替の業務上の意味・所有者権限・入力制約は[振替API](specs/api/features/transfers.md)を参照する。
 
 - **振替テーブル名は`ledger_transfers`とする**。レシートと同じ家計簿別の業務テーブルとし、未決定の物理列・制約・索引は[入口の残課題](ledger-transfer.md)で管理する。
-- **家計簿参照は`FK(ledger_id) → ledgers(id)`とし、`ON DELETE RESTRICT`を指定する**（2026-11-15確定）。振替が存在する家計簿を物理削除できず、振替を連鎖削除しない。振替の複合主キー`(ledger_id, transfer_id)`は維持する。
-- **振替一覧のキーセットページング用複合索引**は`ledger_transfers(ledger_id, transaction_at, transfer_id)`とする。同一家計簿の取引日時・振替IDによる降順走査にSQLiteの昇順B-tree逆走査を活用可能とする。外部契約は[振替API](specs/api/features/transfers.md#51-一覧get)を参照する。追加索引は下記の方針に従う。
+- **家計簿参照は`FK(ledger_id) → ledgers(id)`とし、`ON DELETE RESTRICT`を指定する**（2026-11-15確定）。振替が存在する家計簿を物理削除できず、振替を連鎖削除しない。振替の複合主キー`(ledger_id, id)`は維持する。
+- **振替一覧のキーセットページング用複合索引**は`ledger_transfers(ledger_id, transaction_at, id)`とする。同一家計簿の取引日時・振替IDによる降順走査にSQLiteの昇順B-tree逆走査を活用可能とする。外部契約は[振替API](specs/api/features/transfers.md#51-一覧get)を参照する。追加索引は下記の方針に従う。
 
-- **`ledger_id`・`transfer_id`・`revision`のDB型はすべてSQLite `TEXT NOT NULL`**とする（2026-11-15確定）。`ledger_id`と`transfer_id`は複合主キーを構成し、`transfer_id`はサーバー発行UUID v7、`revision`はUUID v4。UUIDのDB表記は[共通DB仕様](specs/db/common.md#uuidの保存)に従う。
+- **`ledger_id`・`id`・`revision`のDB型はすべてSQLite `TEXT NOT NULL`**とする（2026-11-15確定）。`ledger_id`と`id`は複合主キーを構成し、`id`はサーバー発行UUID v7、`revision`はUUID v4。UUIDのDB表記は[共通DB仕様](specs/db/common.md#uuidの保存)に従う。
 
-- **振替元・振替先の物理列名はそれぞれ`from_payment_method_id`、`to_payment_method_id`**とし、**どちらもSQLite `TEXT NOT NULL`**とする（2026-11-15確定）。保存時は両方必須で、未選択（NULL）のまま保存できない。両列は、それぞれ`ledger_id`を含む複合FKで`ledger_payment_methods(ledger_id, payment_method_id)`へ接続する。別家計簿の支払方法は参照不可。どちらかの側からでも振替に参照されている支払方法の物理削除は**`ON DELETE RESTRICT`**で禁止し、振替を連鎖削除しない。人物IDは振替行へ重複保存せず、支払方法の所有人物を参照する。
+- **振替元・振替先の物理列名はそれぞれ`from_payment_method_id`、`to_payment_method_id`**とし、**どちらもSQLite `TEXT NOT NULL`**とする（2026-11-15確定）。保存時は両方必須で、未選択（NULL）のまま保存できない。両列は、それぞれ`ledger_id`を含む複合FKで`ledger_payment_methods(ledger_id, id)`へ接続する。別家計簿の支払方法は参照不可。どちらかの側からでも振替に参照されている支払方法の物理削除は**`ON DELETE RESTRICT`**で禁止し、振替を連鎖削除しない。人物IDは振替行へ重複保存せず、支払方法の所有人物を参照する。
 - **振替元と振替先の同一IDをDBでも禁止**するため、`ledger_transfers`に`CHECK (from_payment_method_id <> to_payment_method_id)`を設ける（2026-11-15確定）。両列の`NOT NULL`と組み合わせ、NULLと同一IDのいずれも保存させない。API側の同一ID検証も維持する。
 - 振替名マスタは設けない。
 
@@ -40,5 +40,5 @@ DB工程はEFマッピング・物理制約・新規DB初期化まで。DBに追
 
 - **原子性**：POST（流用登録を含む）・PUT・DELETEは、振替本体の業務変更・`revision`／監査列の更新・`operation_requests`への成功再送記録を**同じSQLiteトランザクション**で確定する。バリデーション・権限照合・版照合・再送記録の作成を含む処理の途中で失敗した場合は**全体をロールバック**し、振替だけ保存／削除されて再送記録が残らない状態、または再送記録だけ残る状態を作らない。更新・削除の`revision`照合は保存処理と原子的に行い、競合時は変更を確定しない。
 - **更新版・監査値の保存**：更新版の発行・無変更判定・再送の外部契約は[振替API第7節](specs/api/features/transfers.md#7-整合性再送)に従う。無変更PUTでは振替行へのUPDATEを行わず、成功再送記録のみを同一トランザクション内で保存する。更新・削除は現行`revision`との照合を原子的に行う。
-- **索引の最小構成**：確定済みの`(ledger_id, transaction_at, transfer_id)`一覧キーセット用複合索引を基本とし、主キー・FK・一意制約の実現に必要な構造を除いて**先回りした追加索引は採用しない**。人物・振替元／先の検索、振替名候補・補完等に追加索引が必要かどうかは、実装時の`EXPLAIN QUERY PLAN`と代表的データ量での性能測定を根拠に判断する。必要性が確認されたものだけ、別途設計・検証して追加する。
+- **索引の最小構成**：確定済みの`(ledger_id, transaction_at, id)`一覧キーセット用複合索引を基本とし、主キー・FK・一意制約の実現に必要な構造を除いて**先回りした追加索引は採用しない**。人物・振替元／先の検索、振替名候補・補完等に追加索引が必要かどうかは、実装時の`EXPLAIN QUERY PLAN`と代表的データ量での性能測定を根拠に判断する。必要性が確認されたものだけ、別途設計・検証して追加する。
 - API実装状況は[API実装台帳](specs/api/README.md)を参照。**実運用DBでの検証は未実施**。

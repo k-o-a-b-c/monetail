@@ -9,7 +9,7 @@
 | 列 | SQLite型 | NULL許容 | 内容 |
 | --- | --- | --- | --- |
 | ledger_id | TEXT | 不可 | 家計簿ID |
-| balance_id | TEXT | 不可 | UUID v7 |
+| id | TEXT | 不可 | UUID v7 |
 | date | TEXT | 不可 | YYYY-MM-DD |
 | payment_method_id | TEXT | 不可 | 支払方法ID |
 | balance | INTEGER | 可 | Int64 |
@@ -21,8 +21,8 @@
 | updated_by_auth_user_id | TEXT | 不可 | 更新者 |
 | updated_at_utc | TEXT | 不可 | 更新UTC日時 |
 
-- PK (ledger_id, balance_id)。UNIQUE (ledger_id, date, payment_method_id)。UUIDは[共通DB仕様](specs/db/common.md#uuidの保存)に従い、日付はDateOnlyの固定桁ISO形式。文字列照合はBINARY。
-- FK ledger_id → ledgers(id)、(ledger_id, payment_method_id) → ledger_payment_methods(ledger_id, payment_method_id)、作成者・更新者 → AspNetUsers(Id)。すべてON DELETE RESTRICT。連鎖削除なし。
+- PK (ledger_id, id)。UNIQUE (ledger_id, date, payment_method_id)。UUIDは[共通DB仕様](specs/db/common.md#uuidの保存)に従い、日付はDateOnlyの固定桁ISO形式。文字列照合はBINARY。
+- FK ledger_id → ledgers(id)、(ledger_id, payment_method_id) → ledger_payment_methods(ledger_id, id)、作成者・更新者 → AspNetUsers(Id)。すべてON DELETE RESTRICT。連鎖削除なし。
 - CHECK (balance IS NOT NULL OR valuation_amount IS NOT NULL)、CHECK (balance IS NULL OR typeof(balance) = 'integer')、CHECK (valuation_amount IS NULL OR typeof(valuation_amount) = 'integer')。SQLite INTEGERのInt64値域を用いる。日付・メモの厳密な検証はAPI契約に従い、独自DB関数は導入しない。
 - 支払方法のhas_valuationおよび人物・支払方法の期間と保存済み残高との相互整合性は[支払方法API](specs/api/features/payment-methods.md)・[人物API](specs/api/features/persons.md)・[残高API](specs/api/features/balances.md)に従う。
 
