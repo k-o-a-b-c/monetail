@@ -16,6 +16,10 @@
 
 [共通DB仕様](../common.md#制約名索引名トリガー名)に従い、現行の明示的な `CK_` 名を `ck_` に揃え、その他の明示名も同規則で照合する。LedgerModel・LedgerCategoryModel・LedgerReceiptModel・LedgerTransferModel・TaxModel等のCHECK、明示索引、初期化時のトリガー、構造検証・生SQL・関連テストを整合させる。自動生成名は維持し、制約・索引・トリガーの意味・構成は変更しない。実DB検証は未実施。
 
+## 既定値と初期値
+
+[共通DB仕様](../common.md#既定値と初期値)に従い、業務列の初期値・採番をC#の作成処理で設定し、重複するDB DEFAULTを設けない。現行の主要EFモデルには独自列の明示的なDEFAULTを確認していない。未実装の仮登録・評価額属性を含む各列の初期値、NULL、UUID生成版・更新版・順序版、日時、API省略時の意味、確定済み初期マスタデータを照合し、生成スキーマと登録・更新時の保存値を検証する。実DB検証は未実施。
+
 ## 文字列の照合順序
 
 [共通DB仕様](../common.md#文字列の照合順序)に従い、LedgerModelの人物・支払方法とLedgerCategoryModelの科目の `UseCollation("BINARY")` を廃止し、その他の冗長な明示設定も照合する。DatabaseSchema.CreateAsyncのEF生成DDL中のBINARYの引用符を置換する互換処理を除去し、初期化・構造検証・関連テストを整合させる。既存DBの自動変換は行わない。生成スキーマ・索引の照合順序、同名登録の拒否・大小文字／全半角／Unicode正規化差の区別、検索用正規化、履歴の完全一致・重複除去、ID・日時の並び順・カーソルを実SQLiteで検証する。標準認証モデルは変更しない。実DB検証は未実施。
