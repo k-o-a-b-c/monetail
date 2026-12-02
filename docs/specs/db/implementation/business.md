@@ -23,6 +23,14 @@
 - ReceiptSchemaTestsの4表・列一覧、家計簿間FK拒否、一意性、NULL・金額・列挙・周期、旧形式CHECK、子の削除制約、Decimal精度、版競合、原子性、初期化・構造検証を確定契約に合わせる。CASCADE化後は明細移動時のID・対象人物保持とマスタ削除制限も検証する。
 - 旧版からの業務データ引継ぎ、旧totalのNULLの個別対応、保存済み空文字の物理的な是正は別途確認する。既存DBを読取・起動時に自動変換しない。現行モデルと関連テストの静的照合のみで、実DB検証は未実施。
 
+## 振替
+
+[振替DB](../features/transfers.md)に従い、現行LedgerTransferModelの13列・複合PK・5本のRESTRICT FK・一覧索引、元先相違と正整数金額のCHECKを維持する。自身ID列transfer_idをidに変更し、共通UUID・日時マッピング・制約名に揃え、名称・メモの入力形式CHECKを除去する。入力検証は振替APIで維持する。
+
+- TransferSchemaTestsの列・型・PK・NULL・金額境界・FK・元先相違・一覧の降順実行計画・初期化・ロールバック・構造検証を確定契約に合わせる。旧文字列CHECKの直接SQL拒否を期待する検証はAPI側の入力検証に整合させる。APIの版・監査・成功再送記録の原子性と無変更時の維持は[振替API実装台帳](../../api/implementation/transactions.md)を参照する。
+- 人物・支払方法・名称候補・補完検索のための追加索引は未採用。必要性は実行計画と代表データでの測定後に判断する。金額のInt64化、追加列・型・制約の変更は未承認であり、現行確定範囲に含めない。
+- 旧データの変換・保存済み空文字の物理的な是正は別途確認する。既存DBを読取・起動時に自動変換しない。現行モデル・関連テストの静的照合のみで、生成スキーマ・実行検証は未実施。
+
 ## ハッシュの保存形式
 
 - [業務再送記録](../../../ledger-operation-retries.md)の `operation_requests.request_hash` は[OperationRequest](../../../../src/Monetail.Api/Features/Monetail/Operations/OperationRequest.cs)と[LedgerModel](../../../../src/Monetail.Api/Features/Monetail/Ledgers/LedgerModel.cs)で現在string/TEXT。SHA-256の16進数化を廃止し、[共通DB仕様](../common.md#ハッシュの保存)の32バイトBLOBに変更する。照合時は参照同一性ではなくバイト列の値の一致を使う。成功再送の同一性・不一致再使用・原子性のテストを維持する。
