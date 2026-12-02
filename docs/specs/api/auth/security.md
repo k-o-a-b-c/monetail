@@ -66,15 +66,15 @@
 
 登録（初回招待・初期管理者・CLI復旧・自己登録・追加）では、同一アカウントか他のアカウントかを問わず、既に登録済みの資格情報IDを拒否する。保存確定時にも一意性を保証し、既存の資格情報・所有者・登録情報を上書きしない。検証失敗として400を返し、所有者や登録済みかどうかの詳細は開示しない。根拠は[WebAuthn Level 3 §7.1](https://www.w3.org/TR/webauthn-3/#sctn-registering-a-new-credential)。
 
-チャレンジは全用途で5分。Cookieは開始時に設定し、完了では同じ用途のCookieを使用する。
+チャレンジは全用途で5分、同時保持容量は各用途1,024件とする。容量は用途間で共有しない。Cookieは開始時に設定し、完了では同じ用途のCookieを使用する。
 
-| 用途 | Cookie名 | 同時保持容量 |
-| --- | --- | --- |
-| ログイン | `__Host-Monetail.Login` | 1,024件 |
-| 本人再確認 | `__Host-Monetail.Reauthentication` | 1,024件 |
-| パスキー追加 | `__Host-Monetail.PasskeyAddition` | 1,024件 |
-| 招待登録 | `__Host-Monetail.Enrollment` | 1,024件 |
-| 自己登録 | `__Host-Monetail.SelfRegistration` | 128件 |
+| 用途 | Cookie名 |
+| --- | --- |
+| ログイン | `__Host-Monetail.Login` |
+| 本人再確認 | `__Host-Monetail.Reauthentication` |
+| パスキー追加 | `__Host-Monetail.PasskeyAddition` |
+| 招待登録 | `__Host-Monetail.Enrollment` |
+| 自己登録 | `__Host-Monetail.SelfRegistration` |
 
 - 同じブラウザーと用途に固定する。同じブラウザー・用途の再開始では前のチャレンジを無効化し、再起動で未完了分を破棄する。本人再確認・パスキー追加はアカウントと開始セッションにも固定する。招待登録は対象アカウントと招待、自己登録は候補アカウントと表示名に結び付ける。
 - 検証に入ると原子的に単回消費する。成功、WebAuthn検証失敗、JSONや資格情報の形式不正、検証開始後の保存先障害でも再利用を認めない。認証・認可（直近本人確認を含む）、Origin・CSRF、回数制限、ログイン済み状態・登録モードによる事前拒否では消費しない。これらの事前条件を満たしてチャレンジ検証に進んだ後は、成否にかかわらず再利用を認めない。検証を再試行する場合は新しいチャレンジを取得する。
