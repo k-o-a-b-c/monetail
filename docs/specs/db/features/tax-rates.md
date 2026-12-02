@@ -28,7 +28,7 @@ CHECK: codeはStandard、ReducedFood、ReducedNewspaper、Exemptのみ。
 
 - FK: tax_category_code → tax_categories(code)、ON DELETE RESTRICT。
 - CHECK: valid_toが非NULLならvalid_from ≦ valid_to。ExemptはrateがNULL。
-- 索引: (tax_category_code, valid_from, valid_to)。
+- 索引: (tax_category_code, valid_from, valid_to)（非一意）。履歴IDのPK以外にUNIQUE制約は設けない。
 
 ## 保存・削除時の整合性
 
