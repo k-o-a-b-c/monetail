@@ -82,6 +82,12 @@ APIの列挙値の文字列表現は[共通API契約](../api/common/validation.m
 - 更新版・監査列・成功再送記録の保存範囲・変更時点は対象機能のDB仕様と[原子性](../api/common/concurrency.md)・[再送](../api/common/retries.md)に従う。認証固有の条件は[認証API](../api/README.md#auth-api)を適用する。
 - DB実装規約は[DB設計Skill](../../../.agents/skills/monetail-db-design/SKILL.md)を参照する。
 
+### 文字列の照合順序
+
+Monetail独自表の文字列照合はSQLiteの既定のBINARYを用い、同じ動作を得るだけの `COLLATE BINARY`・`UseCollation("BINARY")` の明示設定は行わない。名前の一意性は保存用フリーテキストの共通契約で正規化した値の完全一致で判定し、大小文字・全半角・Unicode正規化の差を同一視しない。一意性の範囲は各DB正本に従う。履歴の完全一致・重複除去・IDや日時等の順序も各API契約に従う。
+
+部分一致検索には[検索用正規化](../api/common/validation.md#検索用正規化)を適用し、保存値や一意性判定には適用しない。SQLiteのNOCASE・独自照合関数を導入しない。標準認証モデルの照合・正規化設定は維持する。BINARY指定の表記を維持するためのDB初期化時のDDL書換処理は設けない。
+
 ### 索引の構成
 
 PK・UNIQUEの実現に必要な索引と、EF CoreのFK索引生成規約を基本とする。確定済みの一意性、登録コードの部分一意索引とその適用条件、各DB正本のレシート・振替の日時順検索、マスタ・明細の表示順に必要な索引を維持する。標準ライブラリの索引は変更しない。

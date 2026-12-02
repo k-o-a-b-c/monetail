@@ -51,7 +51,7 @@
 | 列 | 型・NULL | 用途 |
 | --- | --- | --- |
 | `ledger_id`・`id` | TEXT・不可 | 所属家計簿ID・科目ID |
-| `name` | TEXT BINARY・不可 | 家計簿IDとの複合UNIQUE。期間による部分索引にしない |
+| `name` | TEXT・不可 | 家計簿IDとの複合UNIQUE。期間による部分索引にしない |
 | `valid_from`・`valid_to` | TEXT・可 | `YYYY-MM-DD`。CHECKで開始日≦終了日を保護 |
 | `display_order` | INTEGER・不可 | 非負。家計簿ID・順序・科目IDの索引 |
 | `tax_category_code` | TEXT・不可 | 共通税区分へのRESTRICT FK |
@@ -194,7 +194,7 @@ DEC-123〜132とDEC-305〜311の確定仕様に従い、SQLite/EF Coreの**物�
 | `ledger_payment_methods.ledger_id` | TEXT | 不可 | 所属家計簿ID |
 | `id` | TEXT | 不可 | APIが発行するUUID、名前等と独立 |
 | `owner_person_id` | TEXT | 不可 | 同じ家計簿の所有者人物ID。作成後変更不可（DEC-130・131） |
-| `name` | TEXT COLLATE BINARY | 不可 | 共通契約による正規化後の名前（必須値） |
+| `name` | TEXT | 不可 | 共通契約による正規化後の名前（必須値） |
 | `display_order` | INTEGER | 不可 | その所有者内の並び順。0以上、欠番・同順位は許容（DEC-132） |
 | `valid_from` | TEXT | 可 | 有効開始日。制限なしならNULL（`YYYY-MM-DD`） |
 | `valid_to` | TEXT | 可 | 有効終了日。制限なしならNULL（`YYYY-MM-DD`） |
@@ -209,7 +209,7 @@ CREATE TABLE ledger_payment_methods (
     ledger_id TEXT NOT NULL,
     id TEXT NOT NULL,
     owner_person_id TEXT NOT NULL,
-    name TEXT NOT NULL COLLATE BINARY,
+    name TEXT NOT NULL,
     display_order INTEGER NOT NULL CHECK (display_order >= 0),
     valid_from TEXT NULL,
     valid_to TEXT NULL,
@@ -229,7 +229,7 @@ CREATE INDEX ix_ledger_payment_methods_owner_order
 ```
 
 - **主キー・外部キー：** `(ledger_id, id)`を主キーとし、支払方法を参照する今後のレシート・振替両側・残高・支払メモ等も**家計簿IDを含む複合FK**で参照する。`ON DELETE CASCADE`は使わずRESTRICT（DEC-125）。同一家計簿の人物しか所有者にできず、その人物に支払方法があれば人物削除は不可。
-- **名前の一意性：** 所有者必須なので`(ledger_id, owner_person_id, name)`の通常のUNIQUEでよい。APIは保存用フリーテキストの共通契約に従って正規化・検証する。**SQLiteの`length()`はUTF-16コード単位と一致しない場合がある**ため、同じ100文字チェックを単純なSQLite `length(name)`制約で重ねない。SQLの`BINARY`照合を一意制約にも適用する。
+- **名前の一意性：** 所有者必須なので`(ledger_id, owner_person_id, name)`の通常のUNIQUEでよい。APIは保存用フリーテキストの共通契約に従って正規化・検証する。**SQLiteの`length()`はUTF-16コード単位と一致しない場合がある**ため、同じ100文字チェックを単純なSQLite `length(name)`制約で重ねない。[共通DB仕様](specs/db/common.md#文字列の照合順序)に従い、既定のBINARY照合を一意性判定にも用いる。
 - **有効期間：** `DateOnly?`をISO固定桁`YYYY-MM-DD`で保存する。日付の実在・形式はAPIで検証し、DB CHECKで両端の前後関係を守る（DEC-119〜122）。既存のレシート・振替・残高・評価額等が期間外となる変更は[支払方法API](specs/api/features/payment-methods.md)に従い同一書込処理で拒否する（DEC-121）。
 - **所有者の不変性：** API編集DTOには所有者変更を含めず、C#の更新処理でも変更しない。DBトリガーは設けない（DEC-499）。通常操作での誤作成訂正は未使用なら削除→新規（DEC-131）。
 - **並び順：** 1人物内で`display_order ASC, id ASC`を使用。順序のUNIQUEは設けない。0件の人物でも`payment_order_revision`は人物行に残る。ポイント関連列は旧版に`default_point_code`があるが、新版のポイントモデル未確定のため**支払方法の確定列へは含めない**。採用する場合はポイントマスタと整合したFK・列を別途設計する。

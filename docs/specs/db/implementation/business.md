@@ -16,6 +16,10 @@
 
 [共通DB仕様](../common.md#制約名索引名トリガー名)に従い、現行の明示的な `CK_` 名を `ck_` に揃え、その他の明示名も同規則で照合する。LedgerModel・LedgerCategoryModel・LedgerReceiptModel・LedgerTransferModel・TaxModel等のCHECK、明示索引、初期化時のトリガー、構造検証・生SQL・関連テストを整合させる。自動生成名は維持し、制約・索引・トリガーの意味・構成は変更しない。実DB検証は未実施。
 
+## 文字列の照合順序
+
+[共通DB仕様](../common.md#文字列の照合順序)に従い、LedgerModelの人物・支払方法とLedgerCategoryModelの科目の `UseCollation("BINARY")` を廃止し、その他の冗長な明示設定も照合する。DatabaseSchema.CreateAsyncのEF生成DDL中のBINARYの引用符を置換する互換処理を除去し、初期化・構造検証・関連テストを整合させる。既存DBの自動変換は行わない。生成スキーマ・索引の照合順序、同名登録の拒否・大小文字／全半角／Unicode正規化差の区別、検索用正規化、履歴の完全一致・重複除去、ID・日時の並び順・カーソルを実SQLiteで検証する。標準認証モデルは変更しない。実DB検証は未実施。
+
 ## 索引の構成
 
 [共通DB仕様](../common.md#索引の構成)に従い、現行LedgerModel・LedgerCategoryModel・LedgerReceiptModel・LedgerTransferModel・TaxModelの明示索引とEF規約・PK/UNIQUEによる生成索引を実SQLiteで照合する。家計簿単位・所有者単位・子FK・明細の表示順・日時順・税率期間・参照中削除の検索、残高・支払メモの未実装テーブルを含め、実際のクエリに対する重複・不足を評価する。確定済み一意性と一覧順・カーソルの契約を維持する。個別の追加・削減は実行計画と代表データでの測定後に決定する。生成スキーマ・性能測定は未実施。
