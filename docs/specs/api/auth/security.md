@@ -34,7 +34,8 @@
 ## HTTPS・Origin・CSRF
 
 - 固定HTTPSオリジンとHostを検証し、信頼するプロキシの転送情報だけを使用する。認証・管理の応答は `Cache-Control: no-store`。資格情報付きの任意CORSは許可しない。
-- Cookieで実行するPOST・PATCH・DELETEと、ログイン前に使うブラウザー専用POSTは、同一OriginとCSRFを検証する。Origin不一致は403、CSRF不正は400。有効なBearerの両対応APIではCookie用のOrigin・CSRF検証を行わない。OAuthのトークン交換は[標準の検証](oauth.md#トークン交換)を使用する。
+- Cookieで実行するPOST・PATCH・PUT・DELETEと、ログイン前に使うブラウザー専用POSTは、ASP.NET Core標準のクロスオリジンCSRF保護（`ICsrfProtection`）とCSRFトークン検証（`IAntiforgery`）の両方を通過する必要がある。クロスオリジン保護の不許可は403、CSRFトークン不正は400。有効なBearerの両対応APIではCookie用の両検証を行わない。OAuthのトークン交換は[標準の検証](oauth.md#トークン交換)を使用する。
+- クロスオリジン判定は[ASP.NET Core 11.0.0の標準実装](https://github.com/dotnet/aspnetcore/blob/v11.0.0/src/DefaultBuilder/src/Internal/DefaultCsrfProtection.cs)に従う。`Sec-Fetch-Site` を優先し、`same-origin` または `none` は許可、その他の非空値は原則拒否する。ヘッダーがなければ `Origin` と要求のscheme・Hostを照合し、両ヘッダーがなければ許可する。これらの許可はCSRFトークン検証や認証・認可を省略する理由としない。資格情報付きクロスオリジンCORSの信頼先は追加しない。固定HTTPS・Host検証とWebAuthn固有のOrigin／RP ID検証は別の境界として維持する。
 - セッションCookieは `__Host-Monetail.Session`。Secure、HttpOnly、SameSite=Lax、Path=/、Domainなしとし、[固定期限](sessions.md#固定期限と失効)で失効する。一時チャレンジも用途ごとに独立した `__Host-`・Secure・HttpOnly・SameSite=Lax・Path=/・DomainなしのCookieで結び付ける。
 - 生トークン、Cookie、WebAuthn応答を通常ログ・監査ログ・エラーに出さない。利用者に秘密鍵・生体情報・端末のPINを送信させない。
 
@@ -101,7 +102,7 @@ IP単位で固定1分20回の共通枠を使い、待ち行列なしで超過を
 | --- | --- |
 | 400 | 入力不正、CSRF不正、チャレンジ不成立、パスキー検証失敗 |
 | 401 | Cookie・Bearer両対応の保護APIで認証不成立 |
-| 403 | 許可されない認証方式、Cookie専用の認証不成立、権限・本人確認不足・処理中の条件喪失、Origin拒否 |
+| 403 | 許可されない認証方式、Cookie専用の認証不成立、権限・本人確認不足・処理中の条件喪失、クロスオリジンCSRF保護の不許可 |
 | 404／409 | 対象・状態の区分は個別契約に従う |
 | 422 | 成功記録のあるアカウント作成要求IDの不一致再使用 |
 | 413／415 | 本文上限・未対応の本文形式 |
