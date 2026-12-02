@@ -59,7 +59,7 @@
 
 ## 本文と入力
 
-- Monetail独自のJSON要求は `application/json`、BOMなしUTF-8。charsetは省略またはUTF-8。文字コード・Unicodeの受付条件は[共通JSONの形式](../common/validation.md#jsonクエリ)に従い、認証固有の検証順序を適用する。キーの大小文字を区別し、未知キー、重複キー、不正な型、必須キーの欠落、不正なUnicode（単独サロゲートを含む）は400。項目ごとのnull・省略は個別仕様に従う。JSON本文を要求する操作ではContent-Typeの欠落・未対応のメディアタイプはHTTP境界で415とする。メディアタイプが適合していても、UTF-8以外のcharset指定、BOM付き本文、不正なUTF-8、JSON構文不正は入力不正として400とする。不正文字の置換・文字コード変換は行わない。
+- Monetail独自のJSON要求は `application/json`、BOMなしUTF-8。charsetは省略またはUTF-8。文字コード・Unicodeの受付条件は[共通JSONの形式](../common/validation.md#jsonクエリ)に従い、認証固有の検証順序を適用する。キーの大小文字を区別し、未知キー、重複キー、不正な型、必須キーの欠落、不正なUnicode（単独サロゲートを含む）は400。項目ごとのnull・省略は個別仕様に従う。JSON本文を要求する操作ではContent-Typeの欠落・未対応のメディアタイプはHTTP境界で415とする。PATCHのメディアタイプ不適合による415では[共通の対応形式通知](../common/http.md#patchの対応形式通知)を適用する。メディアタイプが適合していても、UTF-8以外のcharset指定、BOM付き本文、不正なUTF-8、JSON構文不正は入力不正として400とする。不正文字の置換・文字コード変換は行わない。
 - 本文不要の操作ではClientは要求本文を送信せず、APIは本文を解析・検証・使用しない。本文の存在だけを理由に拒否せず、未読本文の処理はHTTPサーバーの標準機能に委ねる。HTTP境界の不正要求・認証・認可・回数制限・圧縮制限は維持する。POST・PATCH・DELETEの上限は64 KiBで、超過は413。OAuthのフォームは個別契約に従う。
 - 認証・全体アカウント管理・OAuth・Discovery・healthには圧縮応答を適用しない。圧縮した要求は415。単独の `Content-Encoding: identity` と圧縮理由の415に付ける通知は[共通HTTPの圧縮境界](../common/http.md#本文上限と拒否)に従う。
 - `displayName`、パスキーの `name`、`adminNote` の保存用正規化は[DEC-383のフリーテキスト契約](../common/validation.md#正規化と文字数)に従う。トークン・識別子・地域ID・WebAuthn資格情報は対象外。

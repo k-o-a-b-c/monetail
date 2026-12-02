@@ -300,7 +300,9 @@ docs/specs/api/
 
 **リソース消費対策の実装時検証（DEC-478）**： [OWASP API Security Top 10 2023 API4](https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/) を参照し、認証・業務APIの既存の本文サイズ、展開上限、回数、全件取得・ページング、Client受信上限・タイムアウトを維持する。実装時に大量データの全件取得・月指定一覧・一括書込・推算残高計算、同時要求について負荷試験を行い、応答時間・CPU・メモリ・DB負荷・既存制限の有効性を確認する。必要な追加制限は測定結果に基づき利用者に確認し、ASP.NET Core標準の要求タイムアウト・同時実行数制限を優先する。現時点では新たな制限値やページングを確定しない。負荷試験は未実施。
 
-**PATCH形式の見直し（既存契約維持）**：[RFC 5789 §2](https://www.rfc-editor.org/rfc/rfc5789.html#section-2)の部分更新・原子性に従い、[行属性のPATCHと無変更](common/concurrency.md#行属性のpatchと無変更)と機能別契約のJSONオブジェクト形式（application/json）を維持する。[RFC 7396 §2](https://www.rfc-editor.org/rfc/rfc7396.html#section-2)のJSON Merge Patchはnullによるメンバー削除・配列全体の置換を基本とするため、明示nullを未設定値として保持する行属性や、残高・支払メモの変更分一括処理に適さない。RFC 6902のJSON Patchも導入しない。必須revision、項目の省略と明示nullの区別、項目単位の認可、既存の検証順・無変更判定・版照合・全件の原子性を維持する。標準JSON処理と型付き入力を優先し、汎用パッチ処理基盤を追加しない。実装の全経路照合・実行検証は未実施。
+**PATCH対応形式の通知（DEC-479）**：認証・全体アカウント管理・業務APIのPATCHのContent-Type欠落／未対応メディアタイプによる415に `Accept-Patch: application/json` を追加する。正本は[共通HTTP](common/http.md#patchの対応形式通知)。全PATCH経路で共通のHTTP境界を優先し、圧縮形式拒否の415の `Accept-Encoding` との区別、他メソッドへの非適用、既存の認可・検証順・正常応答・DB非変更を検証する。通知専用OPTIONS・新規パッチ形式・Client自動再送は追加しない。現行実装の全経路照合・コード変更・実行検証は未実施。
+
+**PATCH形式の見直し（既存契約維持）**：[RFC 5789 §2](https://www.rfc-editor.org/rfc/rfc5789.html#section-2)の部分更新・原子性に従い、[行属性のPATCHと無変更](common/concurrency.md#行属性のpatchと無変更)と機能別契約のJSON形式（application/json）を維持する。[RFC 7396 §2](https://www.rfc-editor.org/rfc/rfc7396.html#section-2)のJSON Merge Patchはnullによるメンバー削除・配列全体の置換を基本とするため、明示nullを未設定値として保持する行属性や、残高・支払メモの変更分一括処理に適さない。RFC 6902のJSON Patchも導入しない。必須revision、項目の省略と明示nullの区別、項目単位の認可、既存の検証順・無変更判定・版照合・全件の原子性を維持する。標準JSON処理と型付き入力を優先し、汎用パッチ処理基盤を追加しない。実装の全経路照合・実行検証は未実施。
 
 **マスタの共通契約**：既存の確定契約を[マスタの共通業務制約](common/validation.md#マスタの共通業務制約)と[マスタと家計簿一覧の変更・並び順](common/concurrency.md#マスタと家計簿一覧の変更並び順)へ集約。新しい業務仕様は追加しない。個別の同名判定範囲・参照元・権限・固有属性・応答・再送・実装差分は機能別契約と既存台帳記載を維持する。
 

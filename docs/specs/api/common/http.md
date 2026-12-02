@@ -16,6 +16,10 @@
 - 既存の全失効コマンドに家計簿参照を追加しない。
 - 業務APIは共通HTTP境界に従う。家計簿に依存しない共通税区分・税率履歴の認証・認可は[共通税区分・税率履歴API](../features/tax-rates.md)に従う。ログイン、固定HTTPS・ホスト検証・no-store、認証／保存障害時503を適用する。POST・PATCH・PUT・DELETEには本文64 KiB上限を適用し、Cookie認証では[標準クロスオリジンCSRF保護とCSRFトークン検証](../auth/security.md#httpsorigincsrf)を適用する。有効なBearer認証の業務API要求はCookie用の両検証の対象外とする。認証方式ごとの詳細は[セッション保護](../auth/security.md)・[Windows認証](../../../auth-windows-oauth.md)に従う。GETは追加の本人再確認を要求しない。認証APIの既存のIP単位の回数制限は維持する。
 
+### PATCHの対応形式通知
+
+[RFC 5789 §§2.2、3.1](https://www.rfc-editor.org/rfc/rfc5789.html#section-2.2)に従い、認証・全体アカウント管理・業務APIのPATCHで要求のContent-Typeの欠落または未対応メディアタイプを理由として415を返す場合は `Accept-Patch: application/json` を付ける。本文の有無にかかわらず通知する。要求圧縮形式を理由とする415には[圧縮形式の通知](#本文上限と拒否)を適用する。通知専用のOPTIONS経路は追加しない。既存の受理形式・検証順・認可・部分更新・更新版・原子性を維持し、Clientは通知を理由に自動再送や形式変更を行わない。
+
 ### 作成成功のLocation
 
 [RFC 9110 §15.3.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.3.2)に従い、個別GETを提供する家計簿・レシート・振替の201作成応答では作成されたリソースのURLを `Location` ヘッダーで返す。具体的なURL・本文・再送時のHTTP状態は機能別契約に従う。人物・科目・支払方法・招待では `Location` を必須とせず、一覧応答を維持する。ヘッダーのためだけに個別GETを追加しない。
