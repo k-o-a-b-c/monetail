@@ -57,4 +57,4 @@ Identityの登録検証後に、保存対象のattestationのCBORからAAGUIDを
 
 ## 一覧カーソルの保護
 
-外部契約は[共通ページング](specs/api/common/pagination.md)を正本とする。現行レシート・振替と同じASP.NET Core Data ProtectionのProtect／Unprotectを利用し、継続位置・家計簿・検索条件を保護する。機能ごとにpurposeを分離し、解析済み検索条件のSHA-256フィンガープリントで照合する。独自暗号化・カーソル単位のDB保存は不要。独自有効期限は設けず、既存の永続Data Protectionキーを利用する。鍵が失われた場合など復号・検証できないカーソルは個別契約に従い拒否する。キーの配備は[配備](deployment.md)に従う。
+外部契約は[共通ページング](specs/api/common/pagination.md)を正本とする。現行レシート・振替と同じASP.NET Core Data ProtectionのProtect／Unprotectを利用し、継続位置・家計簿・検索条件を保護する。機能ごとにpurposeを分離し、[共通ページング](specs/api/common/pagination.md)に従う正規化済み検索条件のSHA-256フィンガープリントで照合する。独自暗号化・カーソル単位のDB保存は不要。独自有効期限は設けず、既存の永続Data Protectionキーを利用する。鍵が失われた場合など復号・検証できないカーソルは個別契約に従い拒否する。キーの配備は[配備](deployment.md)に従う。
