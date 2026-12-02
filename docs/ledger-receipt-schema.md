@@ -4,7 +4,7 @@
 本書は**承認済みの業務・保存要件**と、**実装前に確認する物理列・索引・制約の設計案**を区別する。表に示す列や索引のうち明示的に確定していない物理仕様は、設計候補のまま扱う（Codexが独断で採用しない）。採用状況は[実装ガイド](ledger-receipt-implementation.md#db実装の判断境界)を参照。
 関連: [科目・税・権限](ledger-core-schema.md#category-receipt-handoff)、[計算・集計](12-calculation-contract.md)、[旧DB](02-database.md)、[既存の再送契約](ledger-operation-retries.md)。
 
-**DBの実装状態：** 4表のEF Coreモデル、複合PK/FK、RESTRICT、科目グループのUNIQUE、行内CHECKと索引を実装済み。現行4表は新規DB作成・既存DB構造照合に含まれる。税設定・明細等の列挙型のTEXT統一（DEC-493）とDEC-371の仮登録列追加は未実装であり、対応・検証は[DB実装台帳](specs/db/implementation/business.md)・[API実装台帳](specs/api/README.md)で管理する。既存DBの自動更新・Migration追加は行わない。APIの外部契約は[レシートAPI](specs/api/features/receipts.md)・[履歴API](specs/api/features/receipt-history.md)、APIの実装状況は[API実装台帳](specs/api/README.md)、画面の実装状況は[画面台帳](screen-inventory.md)を参照する。
+**DBの実装状態：** 4表のEF Coreモデル、複合PK/FK、RESTRICT、科目グループのUNIQUE、行内CHECKと索引を実装済み。現行4表は新規DB作成・既存DB構造照合に含まれる。税設定・明細等の列挙型のTEXT統一（DEC-493）、入力形式CHECKの整理（DEC-497）とDEC-371の仮登録列追加は未実装であり、対応・検証は[DB実装台帳](specs/db/implementation/business.md)・[API実装台帳](specs/api/README.md)で管理する。既存DBの自動更新・Migration追加は行わない。APIの外部契約は[レシートAPI](specs/api/features/receipts.md)・[履歴API](specs/api/features/receipt-history.md)、APIの実装状況は[API実装台帳](specs/api/README.md)、画面の実装状況は[画面台帳](screen-inventory.md)を参照する。
 
 取引日時・UTC監査日時の保存形式は[共通DB仕様](specs/db/common.md#日付時刻日時の保存)に従う。FKは親子もRESTRICTとし、必要なFK列索引はEFの規約と複合PK/索引の先頭列を利用する。一覧の必須索引は昇順B-treeの逆走査で日時・IDのBINARY降順を処理できることを実行計画で検証した。追加候補の支払方法・日時複合索引は今回追加していない。
 
@@ -116,7 +116,7 @@ CREATE UNIQUE INDEX ux_ledger_receipt_groups_category
 ### 所在地・メモのNULL正規化
 
 - 所在地・親・グループ・明細のメモは任意値として[保存用フリーテキストの共通契約](ledger-core-api.md#保存用フリーテキストの共通契約)に従って保存する。入力・応答・同値判定の契約は[レシートAPI](specs/api/features/receipts.md)に従う。
-- **DBの補助制約**：親／グループ／明細の各`memo`は`TEXT NULL`を維持し、`CHECK (memo IS NULL OR length(memo) > 0)`を備える。100文字の補助CHECKを設ける場合、SQLiteの`length(TEXT)`はUTF-16コード単位ではなくコードポイントを数えるため、**厳密な100 UTF-16単位検証はAPI/Clientで実施**する。
+- 親／グループ／明細の各`memo`は`TEXT NULL`とし、文字数・空文字・空白・改行の検証は[共通DB仕様](specs/db/common.md#check制約と入力検証)に従いAPIで行う。入力形式のCHECKは設けない。
 - **旧データ**：読み取りだけでDBを自動更新しない。保存済み空文字の物理的な是正は既存DB確認後に別途明示的に実施する。正式リリース前はMigrationを追加せず、新規`initialize-db`に最新の制約を適用する。
 
 ## 5. `ledger_receipt_detail_people`（対象人物）

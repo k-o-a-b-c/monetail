@@ -1,16 +1,16 @@
 # 振替DB仕様（DB実装済み）
 
-振替の**DB物理制約・トランザクション・更新版の保存**の正本。入力値・業務制約・HTTP応答・再送の外部契約は[振替API](specs/api/features/transfers.md)、実装差分は[API実装台帳](specs/api/README.md)を参照する。振替DBの確定範囲は実装済み。正式リリース前はMigrationを追加せず、`initialize-db`で新規DBの最新スキーマを作る。
+振替の**DB物理制約・トランザクション・更新版の保存**の正本。入力値・業務制約・HTTP応答・再送の外部契約は[振替API](specs/api/features/transfers.md)、実装差分は[API実装台帳](specs/api/README.md)を参照する。振替DBの現行実装との差分は[業務DB実装台帳](specs/db/implementation/business.md)で管理する。正式リリース前はMigrationを追加せず、`initialize-db`で新規DBの最新スキーマを作る。
 
 参照：[入口・残課題](ledger-transfer.md)／[振替API](specs/api/features/transfers.md)／[振替履歴API](specs/api/features/transfer-history.md)／[WinUI画面](ledger-transfer-ui.md)／[既存レシートDB](ledger-receipt-schema.md)／[家計簿DBモデル](ledger-core-schema.md)。
 
 ## DB実装の範囲
 
-`Features/Monetail/Transfers/LedgerTransfer`・`LedgerTransferModel`を`ApiDbContext`へ登録し、既存のモデル連動`initialize-db`が空の新規DBに13列・複合PK・5本のRESTRICT FK・下記4件のCHECK・一覧索引`ix_ledger_transfers_transaction`を作成する。既存EF規約のFK用索引を維持し、追加の検索索引・独自トリガー・Migrationは設けない。
+`Features/Monetail/Transfers/LedgerTransfer`・`LedgerTransferModel`を`ApiDbContext`へ登録し、既存のモデル連動`initialize-db`が空の新規DBに13列・複合PK・5本のRESTRICT FK・現行4件のCHECK・一覧索引`ix_ledger_transfers_transaction`を作成する。既存EF規約のFK用索引を維持し、追加の検索索引・独自トリガー・Migrationは設けない。
 
 通常起動や再初期化で既存DBを変更しない。振替表・索引がない旧構造は既存の構造検証で拒否するため、既存ファイルを保持して別の新規DBを準備する。[初期化手順](42-api-foundation.md#db初期化登録復旧コマンド)に従い、手動削除・自動修復で検査を回避しない。
 
-DB工程はEFマッピング・物理制約・新規DB初期化まで。DBに追加のUUID/日時CHECKは設けていない。SQLite標準CHECKの文字列検証の限界は下記の確定仕様を維持する。APIの実装範囲は[API実装台帳](specs/api/README.md)、DBの検証範囲と結果は[tests/README.md](../tests/README.md#振替db確定範囲の実装)を参照する。
+DB工程はEFマッピング・物理制約・新規DB初期化まで。入力形式のCHECKは[共通DB仕様](specs/db/common.md#check制約と入力検証)に従う。APIの実装範囲は[API実装台帳](specs/api/README.md)、DBの検証範囲と結果は[tests/README.md](../tests/README.md#振替db確定範囲の実装)を参照する。
 
 <a id="業務と入力値確定"></a>
 
@@ -28,8 +28,8 @@ DB工程はEFマッピング・物理制約・新規DB初期化まで。DBに追
 - **振替元と振替先の同一IDをDBでも禁止**するため、`ledger_transfers`に`CHECK (from_payment_method_id <> to_payment_method_id)`を設ける（2026-11-15確定）。両列の`NOT NULL`と組み合わせ、NULLと同一IDのいずれも保存させない。API側の同一ID検証も維持する。
 - 振替名マスタは設けない。
 
-- **`ledger_transfers`の保存型**：`amount`はSQLite `INTEGER NOT NULL`、`name`は`TEXT NOT NULL`、`memo`は`TEXT NULL`。入力値の検証は[振替API](specs/api/features/transfers.md#3-振替の値業務制約)を正本とする。**DBの文字列検証はSQLite標準CHECKによる基本検証に限定し、Unicode全体にわたる厳密な文字数・空白・改行の一致は保証しない**（2026-11-15 B案採用）。独自SQLite関数・全接続への関数登録は導入しない。
-- **SQLite標準CHECKによる文字列の基本検証**（2026-11-15確定）：`name`は`CHECK (length(name) BETWEEN 1 AND 100 AND length(trim(name)) > 0)`とし、`memo`は`CHECK (memo IS NULL OR (length(memo) BETWEEN 1 AND 100 AND instr(memo, char(10)) = 0 AND instr(memo, char(13)) = 0))`とする。`name TEXT NOT NULL`、`memo TEXT NULL`を維持。SQLiteの`length(TEXT)`はUnicodeコードポイント単位、`trim()`は既定でASCIIスペースのみ、改行CHECKはCR/LFのみを検査する。したがってUTF-16コード単位数の上限やUnicodeの空白・改行に関する厳密な検証はAPIの値・業務制約に従う。**APIを介さない直接SQL書込には文字列仕様に反する値が入り得る**ことを運用上の制約として明記する。文字列検証のための独自DB関数を設けず、DBの制約をAPIと同等と表現しない。
+- **`ledger_transfers`の保存型**：`amount`はSQLite `INTEGER NOT NULL`、`name`は`TEXT NOT NULL`、`memo`は`TEXT NULL`。入力値の検証は[振替API](specs/api/features/transfers.md#3-振替の値業務制約)を正本とする。文字列の入力形式に対するCHECKは設けず、APIで検証する。独自SQLite関数・全接続への関数登録は導入しない。
+- `name TEXT NOT NULL`、`memo TEXT NULL`を維持する。文字数・空文字・空白・改行の入力検証は[共通DB仕様](specs/db/common.md#check制約と入力検証)に従う。
 - **既存の空文字データ**：メモの論理的なNULL正規化・読取・無変更比較・再送同一性は[振替API](specs/api/features/transfers.md)に従う。既存DB全体を読取時に自動更新しない。正式リリース前の既存DBは初期化・確認済みの明示的なデータ整備を別途実施し、保存済み振替ID・監査情報・更新版を黙って書き換えない。
 - **振替金額のDB CHECK**（2026-11-15確定）：`CHECK (typeof(amount) = 'integer' AND amount BETWEEN 1 AND 2147483647)`を`ledger_transfers`に設ける。レシートのInt32型チェックと同じくSQLiteの`typeof()`と範囲判定を併用し、振替では正整数のみ許可する。`NOT NULL`も維持し、API側の同値域検証も併用する。Int64化は[未決定事項](ledger-transfer.md)の将来検討事項のまま。
 
