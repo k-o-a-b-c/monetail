@@ -4,13 +4,13 @@
 
 ## 家計簿・人物・参加者・招待
 
-- [家計簿DB](../features/ledgers.md)・[参加者DB](../features/members.md)：現行LedgerModelでは `ledger_navigation.last_opened_ledger_id` が必須で、`order_revision` と `ledger_members.display_order` の明示マッピングがない。確定済みのNULL許容、管理行の必要時初期化、参加0件時の保持、順位値と範囲CHECK、一覧順序版の原子的な更新、家計簿削除時の最終選択NULL化を実装する。既存LedgerNavigationTestsの作成時選択更新等の期待値を確定APIに整合させる。APIの差分と検証条件は[家計簿API実装台帳](../../api/implementation/ledger-management.md#家計簿apiの未対応差分)を参照する。
-- [人物DB](../features/persons.md)：現行LedgerModelの人物表には表示順の非負CHECKがない。確定済み制約を実装し、上限時の書込拒否・ロールバックを検証する。[API実装台帳](../../api/implementation/masters.md)を参照する。人物・参加者の複合FK、一意性、NULL許容、参照中削除制限と版の独立性を維持する。
+- [家計簿DB](../features/ledgers.md)・[参加者DB](../features/members.md)：現行LedgerModelでは `ledger_navigation.last_opened_ledger_id` が必須で、`order_revision` と `ledger_members.display_order` の明示マッピングがない。確定済みのNULL許容、管理行の必要時初期化、参加0件時の保持、順位値、一覧順序版の原子的な更新、家計簿削除時の最終選択NULL化を実装する。既存LedgerNavigationTestsの作成時選択更新等の期待値を確定APIに整合させる。APIの差分と検証条件は[家計簿API実装台帳](../../api/implementation/ledger-management.md#家計簿apiの未対応差分)を参照する。
+- [人物DB](../features/persons.md)：現行LedgerModelの人物表には表示順の非負CHECKがなく、その構成を維持する。C#の採番時に上限を確認し、上限時の書込拒否・ロールバックを検証する。[API実装台帳](../../api/implementation/masters.md)を参照する。人物・参加者の複合FK、一意性、NULL許容、参照中削除制限と版の独立性を維持する。
 - 家計簿招待の保存差分は次節を参照する。上記は現行EFマッピング・既存仕様・API実装台帳の静的照合であり、生成スキーマ・実行テストは未実施。
 
 ## 科目・支払方法・共通税率
 
-- [科目DB](../features/categories.md)：現行LedgerCategoryModelの自身ID列category_idをidに変更し、名前長CHECKと明示BINARY設定を除去する。収支区分・期間・表示順・一意性・FKを維持する。
+- [科目DB](../features/categories.md)：現行LedgerCategoryModelの自身ID列category_idをidに変更し、名前長CHECKと明示BINARY設定を除去する。収支区分・期間・表示順の業務契約・一意性・FKを維持する。
 - [支払方法DB](../features/payment-methods.md)：has_valuation列と真偽値CHECKを追加する。自身ID列の統一、明示BINARY・所有者不変トリガーの廃止は共通差分に従う。所有者別順序版・参照制約を維持する。
 - [共通税率DB](../features/tax-rates.md)：現行TaxModelの初期4区分、期間CHECK、ExemptのNULL制約、期間索引を維持する。日付形式CHECKと重複防止トリガーを廃止する。全履歴同期の整合性・NULLと0の区別・無変更時の版保持を検証する。
 - API差分は[マスタAPI実装台帳](../../api/implementation/masters.md)を参照する。静的照合のみで、生成スキーマ・実行検証は未実施。
@@ -20,7 +20,7 @@
 [レシートDB](../features/receipts.md)に従い、現行LedgerReceiptModelの4表、複合PK/FK、グループの一意性、整数・周期制約、日時・明細順索引を維持する。仮登録列と0/1 CHECKを追加し、自身ID列、列挙値、日時マッピング、入力形式CHECK、親子FKの削除動作を後述の共通差分に従って変更する。[レシートAPI実装台帳](../../api/implementation/transactions.md)の確定契約との差分も確認する。
 
 - 追加索引候補 (ledger_id, payment_method_id, transaction_at, id) は未採用。現行ReceiptSchemaTestsの日時・ID降順の実行計画確認を維持し、月指定全件取得と全期間ページング、支払方法等の絞り込みで必要性を計測後に判断する。追加を確定扱いしない。
-- ReceiptSchemaTestsの4表・列一覧、家計簿間FK拒否、一意性、NULL・金額・列挙・周期、旧形式CHECK、子の削除制約、Decimal精度、版競合、原子性、初期化・構造検証を確定契約に合わせる。CASCADE化後は明細移動時のID・対象人物保持とマスタ削除制限も検証する。
+- ReceiptSchemaTestsの4表・列一覧、家計簿間FK拒否、一意性、NULL・金額・列挙・周期、旧形式CHECK・表示順CHECKの廃止、子の削除制約、Decimal精度、版競合、原子性、初期化・構造検証を確定契約に合わせる。CASCADE化後は明細移動時のID・対象人物保持とマスタ削除制限も検証する。
 - 旧版からの業務データ引継ぎ、旧totalのNULLの個別対応、保存済み空文字の物理的な是正は別途確認する。既存DBを読取・起動時に自動変換しない。現行モデルと関連テストの静的照合のみで、実DB検証は未実施。
 
 ## 振替
@@ -111,7 +111,7 @@
 
 ## CHECK制約と入力検証
 
-[共通DB仕様](../common.md#check制約と入力検証)に従い、LedgerCategoryModelの名前長、LedgerReceiptModelの取引日時書式・実在日（T区切りのGLOB/strftimeを含む）と親・グループ・明細のメモ、LedgerTransferModelの名前・メモ、TaxModelの開始日・終了日の書式・実在日を検証するCHECKを除去する。その他のモデル・初期化・構造検証も照合する。既存の整合性CHECKは維持し、未実装の確定済みCHECKも各DB正本に従う。API・CLIの入力形式の拒否、NULL・値域・列挙値・期間・組み合わせ・FK等のDB制約、標準日時マッピングでの保存、初期化・構造検証・関連テストを確認する。現行の直接SQLによる入力形式拒否を期待するテストは新しい責務に整合させる。実DB検証は未実施。
+[共通DB仕様](../common.md#check制約と入力検証)に従い、LedgerCategoryModelの名前長、LedgerReceiptModelの取引日時書式・実在日（T区切りのGLOB/strftimeを含む）と親・グループ・明細のメモ、LedgerTransferModelの名前・メモ、TaxModelの開始日・終了日の書式・実在日を検証するCHECKを除去する。その他のモデル・初期化・構造検証も照合する。表示順のCHECK（LedgerCategoryModelの CK_ledger_categories_order、LedgerModelの CK_ledger_payment_methods_display_order、LedgerReceiptModelの CK_ledger_receipt_details_order）を廃止し、人物・参加者にも追加しない。順位値の型マッピング・採番・上限時の拒否・並び順・索引・順序版は維持する。表示順以外の確定済み整合性CHECKは維持し、未実装の確定済みCHECKも各DB正本に従う。API・CLIの入力形式の拒否、NULL・値域・列挙値・期間・組み合わせ・FK等のDB制約、標準日時マッピングでの保存、初期化・構造検証・関連テストを確認する。現行の直接SQLによる入力形式拒否を期待するテストは新しい責務に整合させる。実DB検証は未実施。
 
 ## 数値・真偽値の保存
 

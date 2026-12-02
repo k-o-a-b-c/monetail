@@ -18,7 +18,7 @@
 - PK: (ledger_id, id)。
 - FK: ledger_id → ledgers(id)、ON DELETE RESTRICT。
 - UNIQUE: (ledger_id, name)。[共通DB](../common.md#文字列の照合順序)に従う。
-- CHECK: 両日が非NULLならvalid_from ≦ valid_to。display_orderは非負のInt32。
+- CHECK: 両日が非NULLならvalid_from ≦ valid_to。
 - 索引: (ledger_id, display_order)。追加・削減の判断は[共通DB](../common.md#索引の構成)に従う。
 
 ## 保存・削除時の整合性

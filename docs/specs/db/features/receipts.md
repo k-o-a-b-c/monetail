@@ -74,7 +74,7 @@
 
 - PK: (ledger_id, id)。
 - FK: (ledger_id, group_id) → ledger_receipt_groups(ledger_id, id)、ON DELETE CASCADE。
-- CHECK: display_orderはSQLite整数かつ0〜2147483647、quantityはSQLite整数かつ1〜2147483647。unit_price・unit_discount_amountはSQLite整数かつ符号付きInt32範囲内。
+- CHECK: quantityはSQLite整数かつ1〜2147483647。unit_price・unit_discount_amountはSQLite整数かつ符号付きInt32範囲内。
 - CHECK: expense_typeはFixed / Variable / Excluded、occurrence_typeはRegular / Irregular / Temporaryのみ。
 - 索引: (ledger_id, group_id, display_order, id)。順位昇順・同順位のID昇順に使用し、同順位を許容する。
 

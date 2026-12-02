@@ -17,7 +17,7 @@
 - PK: (ledger_id, auth_user_id)。
 - FK: ledger_id → ledgers(id)、auth_user_id → AspNetUsers(Id)、(ledger_id, person_id) → ledger_people(ledger_id, id)。すべてON DELETE RESTRICT。
 - UNIQUE: (ledger_id, person_id)。NULLの人物未対応行は複数許容する。
-- CHECK: roleは `Viewer` / `Editor` / `Admin` のみ。display_orderは非負のInt32。
+- CHECK: roleは `Viewer` / `Editor` / `Admin` のみ。
 - 索引: (auth_user_id, ledger_id)。追加・削減の判断は[共通DB](../common.md#索引の構成)に従う。
 
 ## 保存・削除時の整合性

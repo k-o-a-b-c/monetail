@@ -19,7 +19,7 @@
 - PK: (ledger_id, id)。
 - FK: ledger_id → ledgers(id)、tax_category_code → tax_categories(code)。ON DELETE RESTRICT。
 - UNIQUE: (ledger_id, name)。有効期間による部分索引にはしない。
-- CHECK: 両日が非NULLならvalid_from ≦ valid_to、display_order ≧ 0、income_expenseはIncome / Expenseのみ。
+- CHECK: 両日が非NULLならvalid_from ≦ valid_to、income_expenseはIncome / Expenseのみ。
 - 索引: (ledger_id, display_order, id)。[共通DB](../common.md#索引の構成)に従う。
 
 ## 保存・削除時の整合性
