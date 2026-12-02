@@ -16,13 +16,13 @@
 | --- | --- | --- |
 | `GET /auth/passkeys` | 本文なし | 200、現在の本人のパスキー一覧 |
 | `POST /auth/passkeys/options` | 本文なし | 200、WebAuthn作成オプションと追加用チャレンジCookie |
-| `POST /auth/passkeys/verify` | 必須・非nullの `credential` オブジェクト（WebAuthn attestation） | 200、`message` 文字列 |
+| `POST /auth/passkeys/verify` | 必須・非nullの `credential` オブジェクト（WebAuthn attestation） | 204、本文なし |
 | `PATCH /auth/passkeys/{id}` | `{"name":"…"}`。必須・非nullの文字列 | 204、本文なし |
 | `DELETE /auth/passkeys/{id}` | 本文なし | 204、本文なし |
 
 ## 要求・成功応答
 
-追加完了と改名の要求はJSONオブジェクト。日時・成功時の `message` は[認証共通契約](security.md#json応答とクエリ)に従う。
+追加完了と改名の要求はJSONオブジェクト。日時は[認証共通契約](security.md#json応答とクエリ)に従う。
 
 一覧は登録日時の昇順、同一日時では資格情報ID（応答の `id` の文字列）の序数昇順のJSON配列。各要素は次のキーを返す。
 

@@ -71,7 +71,7 @@ docs/specs/api/
 
 ## 3. 機能別の実装状況・契約参照先
 
-**実装時の参照順**：第2節の共通・認証正本と対象機能の正本 → 第3節の該当機能の未対応差分 → 対応するDB・画面正本・テスト。DEC-438〜466の標準化に関する横断差分は本節後半の個別項目を併せて確認する。外部契約は正本、現行コードの挙動と未対応差分は本台帳、決定経緯は[決定履歴](../../13-glossary-decisions.md)を参照する。実装・検証済みとは扱わない。正式リリース前はMigrationを追加しない。
+**実装時の参照順**：第2節の共通・認証正本と対象機能の正本 → 第3節の該当機能の未対応差分 → 対応するDB・画面正本・テスト。DEC-438〜467の標準化に関する横断差分は本節後半の個別項目を併せて確認する。外部契約は正本、現行コードの挙動と未対応差分は本台帳、決定経緯は[決定履歴](../../13-glossary-decisions.md)を参照する。実装・検証済みとは扱わない。正式リリース前はMigrationを追加しない。
 
 **判定基準（APIのみ）**：実装済み＝対象範囲の確定API契約に対応するコードがある。一部実装済み＝実装済みのAPIがあり、確定契約への未対応部分が残る。未実装＝対象APIがない。未決定の仕様を実装済みと数えず、文書移行・WinUI接続・運用環境での検証とは区別する。状態は現行コード・関連テストと確定契約を照合して判断する。
 
@@ -276,7 +276,9 @@ docs/specs/api/
 
 **問題種別URI（DEC-451）**：正本は[業務エラー本文](common/errors.md#業務エラー本文)。RFC 9457 §3.1.1に従い共通エラー仕様書の固定HTTPS URIを使用する。共通・機能固有の全問題種別のアンカー、API・ClientのURI全体の照合、認証のabout:blank、実行時にGitHubアクセスを行わないことを確認する。HTTP状態・エラー内容・認可・原子性・再送は維持する。GitHub上のアンカー表示と実行検証は未実施。
 
-**Problem Details（DEC-444）**：正本は[業務エラー](common/errors.md#業務エラー本文)・[認証共通](auth/security.md#検証順序とエラー応答)。`LedgerApiSupport.cs` の業務例外、障害応答、認証独自JSON、Client／Webのエラー解析をRFC 9457へ整合させる。ASP.NET Coreの `Results.Problem`／`IProblemDetailsService` 等を優先し、`type` のURI、HTTP状態とstatusの一致、title/detail、DEC-450・464の入力エラー用errors、業務の他の問題種別で必要なfield、競合時必須latest（個別契約のnull含む）、未知拡張の無視、異常応答、圧縮・401認証ヘッダー・HTTP境界の本文なし応答を検証する。認証はHTTP状態による分岐と安全な説明を維持し、OAuthには適用しない。DEC-464：認証・全体アカウント管理の項目別入力エラーも標準 `HttpValidationProblemDetails`／`Results.ValidationProblem` 等に統一し、旧契約の `field` を `errors` に置き換える。`type=about:blank`、必須4項目、項目を安全に特定できない場合のerrors省略、HTTP状態・本文なし拒否・WWW-Authenticate・成功応答を維持する。アカウント列挙、パスキー／招待検証結果などの詳細を開示しない。Web・Client・テストで旧message依存、detail表示、項目単位の説明、複数エラー、未知拡張、標準の既定typeやtitleとの整合、入力保持、OAuth非変更を検証する。成功応答・認可・再送・競合解消・データ整合性を維持する。全経路の実装照合・実行検証は未実施。
+**Problem Details（DEC-444）**：正本は[業務エラー](common/errors.md#業務エラー本文)・[認証共通](auth/security.md#検証順序とエラー応答)。`LedgerApiSupport.cs` の業務例外、障害応答、認証独自JSON、Client／Webのエラー解析をRFC 9457へ整合させる。ASP.NET Coreの `Results.Problem`／`IProblemDetailsService` 等を優先し、`type` のURI、HTTP状態とstatusの一致、title/detail、DEC-450・464の入力エラー用errors、業務の他の問題種別で必要なfield、競合時必須latest（個別契約のnull含む）、未知拡張の無視、異常応答、圧縮・401認証ヘッダー・HTTP境界の本文なし応答を検証する。認証はHTTP状態による分岐と安全な説明を維持し、OAuthには適用しない。DEC-464：認証・全体アカウント管理の項目別入力エラーも標準 `HttpValidationProblemDetails`／`Results.ValidationProblem` 等に統一し、旧契約の `field` を `errors` に置き換える。`type=about:blank`、必須4項目、項目を安全に特定できない場合のerrors省略、HTTP状態・本文なし拒否・WWW-Authenticateを維持する。成功応答はDEC-467を含む個別契約に従う。アカウント列挙、パスキー／招待検証結果などの詳細を開示しない。Web・Client・テストで旧message依存、detail表示、項目単位の説明、複数エラー、未知拡張、標準の既定typeやtitleとの整合、入力保持、OAuth非変更を検証する。個別の成功応答契約・認可・再送・競合解消・データ整合性を維持する。全経路の実装照合・実行検証は未実施。
+
+**認証完了の成功応答（DEC-467）**：正本は[認証共通](auth/security.md#json応答とクエリ)・[セッション](auth/sessions.md)・[登録](auth/registration.md)・[パスキー](auth/passkeys.md)。現行の `PasskeyLoginEndpoints`・`PasskeyReauthenticationEndpoints`・`PasskeyEnrollmentEndpoints`・`SelfRegistrationEndpoints`・`PasskeyManagementEndpoints` の各完了成功は200＋message。5つのverify成功を標準 `Results.NoContent()` に変更する。`PasskeyClient.js` の `send` は既に204を本文解析なしで扱い、`Login.js`・`Enrollment.js` と共通の `authenticate` はverifyの戻り値に依存しない。既存の画面案内と遷移、ログインのCookie発行、本人再確認日時、登録後の明示ログイン、追加時のセッション保持、チャレンジ消費、保存・エラー条件を維持する。開始オプション・本人情報・一覧・招待発行・OAuthのデータ付き応答は変更しない。全5経路の204・空本文・必要なCookie・既存成功副作用、拒否時の非変更、Webの204処理と関連テストを照合する。コード変更・実行検証未実施。
 
 **JSON列挙値（DEC-443）**：正本は[JSON列挙値](common/validation.md#json列挙値)。役割・収支区分・税設定・周期の入力は大小文字非区別、出力は定義名称に統一する。標準 `JsonStringEnumConverter`（`allowIntegerValues: false`）を優先して利用可能な範囲を確認する。標準変換が数値文字列・前後空白・複数名称・未定義値を受理する場合や、名称検証を版照合前に移す場合には、標準の名前照合などを使用して個別契約を維持する。入力型・名称の許容値を版照合前に検証し、権限の実値変更・無変更・同一要求・不正値・古い版との優先順位を検証する。税区分コードはマスタ識別子であり対象外。認証固有の値・DB契約・既存の計算を維持する。全経路の実装照合、採用版での変換動作・実行検証は未実施。
 

@@ -15,15 +15,15 @@
 | メソッド・パス | 認証条件 | 要求 | 成功 |
 | --- | --- | --- | --- |
 | `POST /auth/login/options` | ログイン前のブラウザー | JSONオブジェクト。任意の `timeZone` は文字列、nullまたは省略可 | 200、WebAuthn認証オプションとログインチャレンジCookie |
-| `POST /auth/login/verify` | ログイン前の同じブラウザー | 必須・非nullの `credential` オブジェクト（WebAuthn assertion） | 200、`message` 文字列とセッションCookie |
+| `POST /auth/login/verify` | ログイン前の同じブラウザー | 必須・非nullの `credential` オブジェクト（WebAuthn assertion） | 204、本文なし、セッションCookie |
 | `GET /auth/me` | CookieまたはBearer | 本文なし | 200、本人情報 |
 | `POST /auth/reauthentication/options` | 有効なCookieセッション | 本文なし | 200、本人のWebAuthn認証オプションと再確認チャレンジCookie |
-| `POST /auth/reauthentication/verify` | 開始時と同じCookieセッション | 必須・非nullの `credential` オブジェクト（WebAuthn assertion） | 200、`message` 文字列 |
+| `POST /auth/reauthentication/verify` | 開始時と同じCookieセッション | 必須・非nullの `credential` オブジェクト（WebAuthn assertion） | 204、本文なし |
 | `POST /auth/logout` | CookieまたはBearer | 本文なし | 204、本文なし |
 
 ## 要求・成功応答
 
-操作表のJSON要求はオブジェクトとし、`credential` はWebAuthn標準の資格情報オブジェクトを格納する。日時・成功時の `message` は[認証共通契約](security.md#json応答とクエリ)に従う。
+操作表のJSON要求はオブジェクトとし、`credential` はWebAuthn標準の資格情報オブジェクトを格納する。日時は[認証共通契約](security.md#json応答とクエリ)に従う。
 
 ### 本人情報
 
@@ -53,10 +53,10 @@
 | 操作 | 検証・処理 |
 | --- | --- |
 | ログイン開始 | ログイン可能状態・入力 → 地域ID解決 → 認証オプション・チャレンジ発行 |
-| ログイン完了 | ログイン可能状態 → チャレンジ消費 → 入力・標準認証検証 → 本人・アカウントの有効性確認 → 鍵状態とセッションの原子的な確定 → Cookie発行・応答 |
+| ログイン完了 | ログイン可能状態 → チャレンジ消費 → 入力・標準認証検証 → 本人・アカウントの有効性確認 → 鍵状態とセッションの原子的な確定 → Cookie発行・204 |
 | 本人情報 | 認証済みの現在セッション・本人情報から応答 |
 | 本人再確認開始 | 現在の本人とセッションに固定したオプション・チャレンジ発行 |
-| 本人再確認完了 | チャレンジ消費 → 入力・標準認証検証 → 同一本人・セッション・期限の確認 → 鍵状態と確認日時の原子的な確定 → 応答 |
+| 本人再確認完了 | チャレンジ消費 → 入力・標準認証検証 → 同一本人・セッション・期限の確認 → 鍵状態と確認日時の原子的な確定 → 204 |
 | ログアウト | 現在セッションの失効 → Cookie認証の場合はCookie失効 → 204 |
 
 ## 固定期限と失効
