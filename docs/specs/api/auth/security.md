@@ -39,6 +39,20 @@
 - セッションCookieは `__Host-Monetail.Session`。Secure、HttpOnly、SameSite=Lax、Path=/、Domainなしとし、[固定期限](sessions.md#固定期限と失効)で失効する。一時チャレンジも用途ごとに独立した `__Host-`・Secure・HttpOnly・SameSite=Lax・Path=/・DomainなしのCookieで結び付ける。
 - 生トークン、Cookie、WebAuthn応答を通常ログ・監査ログ・エラーに出さない。利用者に秘密鍵・生体情報・端末のPINを送信させない。
 
+### Webセキュリティヘッダー
+
+固定HTTPSオリジンの応答にHSTSを適用する。`Strict-Transport-Security: max-age=2592000`（30日）とし、`includeSubDomains`・`preload` は付けない。信頼するプロキシ経由のHTTPS終端にも適用する。[配備・運用](../../../deployment.md#通信認証)を参照。
+
+認証・管理、業務API・招待画面、OAuth・Discoveryの保護経路では、成功・失敗を問わず次の既存ヘッダーを返す。
+
+| ヘッダー | 値 |
+| --- | --- |
+| `Cache-Control` | `no-store` |
+| `Referrer-Policy` | `no-referrer` |
+| `X-Content-Type-Options` | `nosniff` |
+| `Content-Security-Policy` | `default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` |
+| `Permissions-Policy` | `publickey-credentials-create=(self), publickey-credentials-get=(self)` |
+
 ### CSRFトークン取得
 
 `GET /auth/csrf` は同一Originのブラウザー向け。操作用クエリと要求本文は不要。成功200ではCSRF Cookie `__Host-Monetail.Csrf` を必要に応じて設定し、必須・非nullの文字列 `token` をJSONで返す。ブラウザーは対応するCookieと `X-CSRF-TOKEN` ヘッダーを後続の要求に送る。Authorizationヘッダーがあれば403。
