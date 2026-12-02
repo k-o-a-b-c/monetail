@@ -32,6 +32,7 @@
 
 ## APIの設計・実装・レビュー
 - APIの設計・仕様整理・実装・レビュー・Codex向け指示では[monetail-api-design](.agents/skills/monetail-api-design/SKILL.md)を必ず参照する。適用するプロトコル標準・Microsoftの設計指針・OWASPの検証基準を区別し、確定契約との不整合やセキュリティ上の問題は承認前に解決方針を確認する。外部ガイドラインだけを理由に既存契約を無断で変更しない。
+- **APIは機能別構成と責務分離を基本とする**。内部設計・実装・リファクタリング・構造レビュー・Codex向け指示では[monetail-api-architecture](.agents/skills/monetail-api-architecture/SKILL.md)も必ず参照する。認証の独立ライブラリ化と業務APIの目標構成は[API構成](docs/architecture-api.md)、検証方針は[tests/README.md](tests/README.md#apiの構造変更と検証)を正本とする。
 
 ## 文書の正本と履歴
 - **機能別API正本には確定した最終契約だけを書く。** 旧仕様との差分、変更経緯、実装状況、移行手順、提案・未決定事項は正本の外で管理する。要求・応答の確定項目を列挙し、廃止項目の不在を重ねて説明しない。作成・変更・レビューは[API仕様の記載ルール](docs/specs/api/README.md#1-api仕様書の記載範囲)に従う。

@@ -1,0 +1,58 @@
+---
+name: monetail-api-architecture
+description: "monetail APIの機能別構成、Endpoint・Service/Handler・EF Coreの責務、認証ライブラリの境界、実装設計・構造レビュー用。外部契約はmonetail-api-designを参照する。"
+---
+
+# monetail APIの内部設計と責務分離
+
+## 1. 適用範囲
+
+APIの内部設計・実装・リファクタリング・構造レビュー・Codex向け指示に適用する。[AGENTS.md](../../../AGENTS.md)と[karpathy-guidelines](../karpathy-guidelines/SKILL.md)に従う。外部契約・標準規格・認証セキュリティの検証は[monetail-api-design](../monetail-api-design/SKILL.md)、プロジェクト・機能の目標構成は[API構成](../../../docs/architecture-api.md)、テスト方針・実行結果は[tests/README.md](../../../tests/README.md#apiの構造変更と検証)を参照する。目標構成を実装済みとみなさない。
+
+## 2. 基本構造
+
+機能別アーキテクチャ（Vertical Slice Architectureを基礎とする）を基本とし、機能内でHTTP・業務処理・永続化の責務を分ける。
+
+| 責務 | 担当 |
+| --- | --- |
+| Endpoint | Minimal APIのルーティング・バインド・認証ポリシー・HTTP応答への変換。標準のRoute Group・Middleware・Endpoint Filterを優先する |
+| Service / Handler | 業務ルール、対象単位の認可、入力内容の検証、再送・版照合、トランザクションと操作の調停 |
+| DbContext / Entity | EF Coreによる取得・変更追跡・永続化・DB制約。業務サービスから直接利用できる |
+| Program.cs | 起動・DI・ルート登録・管理コマンドの組み立て。業務処理を持たせない |
+
+- 単純な機能は機能単位のServiceにまとめ、複雑な機能は操作単位のHandlerや必要な補助クラスへ分ける。読取・書込の分離（CQRS）は必要な範囲に限る。一操作一クラス・一DTO一ファイルなどの形式を強制しない。
+- ASP.NET Core標準のDIを使う。Repository、独自Unit of Work、汎用CRUD基底クラス、MediatR等の仲介ライブラリを原則導入しない。Interface・抽象クラスは具体的な必要性がある場合だけ設ける。
+- HTTP固有の入力形式・応答の変換は境界で扱う。業務処理にHttpContextやIResult、HTTPヘッダーを伝搬させない。認証プロトコル固有の処理もHTTP境界と認証内部の責務を区別する。
+- 他機能の保存モデルへの参照・DbContextからの直接取得は許可し、他機能のServiceは必要な場合だけ利用する。他機能のEndpointを呼び出さず、循環依存を作らない。共通の業務ルールは重複させない。
+
+## 3. 共通処理とモデル
+
+- 共通処理は原則DIによる合成で利用する。認証・セッションは独立認証ライブラリ、家計簿の参加・権限は業務側、エラーのHTTP変換はHTTP境界、業務再送は業務共通サービスで扱う。認証固有の再送と業務再送を統合しない。
+- 共通入力・エラー処理には標準機能を優先する。標準バインド・検証によって、認証・基本認可・JSON検証・個別認可等の確定済み優先順位やエラー形式が変わらないことを確認する。必要な手動処理は契約を維持できる最小限に限る。
+- Request/Response DTOは原則型付きとし、Entityと分離する。明示的なC#変換とLINQによる読取DTOへの投影を優先する。DTOとEntityを継承関係にせず、AutoMapper等を導入しない。objectやJsonElementは契約上必要な箇所に限定し、置換時にnull・省略・不正入力・検証順序を保持する。
+- カーソル保護はASP.NET Core Data Protection、共通金額計算は既存Calculationsを優先する。個別の具体的契約と配置は各正本に従う。
+
+## 4. DBとトランザクション
+
+- HTTP要求単位のScoped DbContextを基本とし、非同期DB操作とCancellationTokenの伝達を原則とする。読取専用クエリは原則AsNoTrackingを使用する。
+- 操作を担当するService/Handlerが確定範囲を管理する。共通実行処理を用いる場合も、必要な認可・再検証、再送照合・記録、複数表の書込、版照合を確定契約に従い同一トランザクションで保証する。EF Core標準のSaveChanges・トランザクションを優先し、必要な場合のみ明示的に開始する。呼出先が独自に確定して原子性を損なわない。
+- 楽観的排他はEF CoreのConcurrency Tokenを優先する。SQLiteではアプリケーション管理の更新版を用い、要求版・最新情報・無変更時・競合判定などの外部契約を維持する。標準機能だけでは複数行や集合の保証を満たせない場合は必要な制約・条件更新等を残す。
+- 認証用DbContext基底を業務DbContextが継承し、同じScoped実体を認証サービス・Identity・OpenIddict・業務処理に供給する。基底と派生を別々に生成しない。DI登録、モデル構築、DB初期化・検証・トランザクション共有は採用版で実証してから確定する。具体的な構成は[API構成](../../../docs/architecture-api.md#認証ライブラリとdb)を参照する。
+
+## 5. 設計・レビュー
+
+実装前に対象コード・テスト・契約を照合し、責務・主要クラスと依存方向、再利用／置換の比較、維持する契約、検証可能な完了条件を示す。[AGENTS.md](../../../AGENTS.md)の設計レビュー・了承に従い、変更範囲を限定する。既存の巨大クラスをpartialで分けただけでは責務分離と扱わない。
+
+- 機能間の循環依存、認証から業務への依存、HTTP/業務/DBの責務混在、共通ルールの重複、不必要な汎用化・中間層を確認する。
+- 認証・認可・再送・排他・原子性・例外応答の変更がないか、契約の優先順位と異常系を含めて検証する。認証と業務のDI実体が同じであることを実行時・テスト時の双方で確認する。
+- 検証方法は[テスト台帳](../../../tests/README.md#apiの構造変更と検証)に従う。構造検査が未導入なら成功扱いしない。具体的な未対応契約はAPI実装台帳、構造上の未移行は構成正本と区別する。
+
+## 6. 標準実装の参照
+
+採用版の実際の動作・パッケージ・DI構成を確認する。以下は設計・実装上の参考であり、外部契約の変更根拠にはしない。
+
+- [ASP.NET Core Minimal API — Route handlers / Route groups](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/minimal-apis/route-handlers)
+- [EF Core — DbContextの寿命・構成・継承](https://learn.microsoft.com/en-us/ef/core/dbcontext-configuration/)
+- [EF Core — トランザクション](https://learn.microsoft.com/en-us/ef/core/saving/transactions)
+- [EF Core — 楽観的排他制御・アプリケーション管理トークン](https://learn.microsoft.com/en-us/ef/core/saving/concurrency)
+- [ASP.NET Core — 統合テスト](https://learn.microsoft.com/en-us/aspnet/core/test/integration-tests)
