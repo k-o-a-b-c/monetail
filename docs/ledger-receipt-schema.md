@@ -6,7 +6,7 @@
 
 **DBの実装状態：** 4表のEF Coreモデル、複合PK/FK、RESTRICT、科目グループのUNIQUE、行内CHECKと索引を実装済み。現行4表は新規DB作成・既存DB構造照合に含まれる。DEC-369の税設定の文字列列挙値への統一とDEC-371の仮登録列追加は未実装であり、対応・検証は[API実装台帳](specs/api/README.md)で管理する。既存DBの自動更新・Migration追加は行わない。APIの外部契約は[レシートAPI](specs/api/features/receipts.md)・[履歴API](specs/api/features/receipt-history.md)、APIの実装状況は[API実装台帳](specs/api/README.md)、画面の実装状況は[画面台帳](screen-inventory.md)を参照する。
 
-実装上の選択は、取引日時を`DateTime`と固定書式のTEXT変換（読込時は`Unspecified`）で保持し、監査日時は既存家計簿と同じUTC用`DateTime`とした。FKは親子もRESTRICTとし、必要なFK列索引はEFの規約と複合PK/索引の先頭列を利用する。一覧の必須索引は昇順B-treeの逆走査で日時・IDのBINARY降順を処理できることを実行計画で検証した。追加候補の支払方法・日時複合索引は今回追加していない。
+取引日時・UTC監査日時の保存形式は[共通DB仕様](specs/db/common.md#日付時刻日時の保存)に従う。FKは親子もRESTRICTとし、必要なFK列索引はEFの規約と複合PK/索引の先頭列を利用する。一覧の必須索引は昇順B-treeの逆走査で日時・IDのBINARY降順を処理できることを実行計画で検証した。追加候補の支払方法・日時複合索引は今回追加していない。
 
 ## 1. 全体構造とキー
 
@@ -30,7 +30,7 @@
 | --- | --- | --- |
 | `ledger_id` | TEXT NOT NULL | 家計簿ID、PKの一部 |
 | `receipt_id` | TEXT NOT NULL | UUID v7、PKの一部 |
-| `transaction_at` | TEXT NOT NULL | **取引日時を時刻まで保持**。旧版のローカル日時をUTCへ読み替えず、日付部分を税率履歴・有効期間の照合に使う。**日時TEXTは`yyyy-MM-ddTHH:mm:ss`（ISO 8601、タイムゾーンなし、秒精度、小数秒なし）とし、APIの`transactionAt`も同じ文字列（DEC-253）** |
+| `transaction_at` | TEXT NOT NULL | **取引日時を時刻まで保持**。旧版のローカル日時をUTCへ読み替えず、日付部分を税率履歴・有効期間の照合に使う。日時TEXTは[共通DB仕様](specs/db/common.md#日付時刻日時の保存)に従う。APIの`transactionAt`は秒精度・タイムゾーンなしの確定契約に従う |
 | `shop_name` | TEXT NOT NULL | 店名。マスタFKは設けず、自由入力。**上限100 UTF-16コード単位（DEC-211）** |
 | `shop_location` | TEXT NULL | 店舗所在地。未入力は`NULL`で保存する。**上限100 UTF-16コード単位（DEC-211）** |
 | `payment_method_id` | TEXT NOT NULL | `(ledger_id, payment_method_id)`で支払方法FK |
@@ -54,7 +54,7 @@
 - `CHECK(tax_inclusion_mode IN ('Inclusive','Exclusive'))`、`CHECK(tax_rounding_mode IN ('Floor','HalfUp'))`、`total_amount`はNOT NULLかつ符号付きInt32範囲内。
 - 周期は**両列NULL（初期値：なし）または両列非NULL**。非NULL時は`typeof(recurrence_interval) = 'integer'`かつ`recurrence_interval BETWEEN 1 AND 2147483647`、`recurrence_unit IN ('Week','Month','Year')`をDBで検証し、APIでも同じ値域を検証する。隔週は2+Week、3か月ごとは3+Month。曜日・営業日などの規則列は持たない。
 - 周期がある場合、レシート内に`occurrence_type='Regular'`の明細が**1件以上必須**。周期なしでも定期明細を認める。これは行をまたぐためAPIの一括保存トランザクションで検証する。
-- **一覧GETのキーセットページングに用いる索引**：`(ledger_id, transaction_at, receipt_id)`はDEC-231で参照する検索順序に合わせて整備する（時刻降順・IDのBINARY降順を検証）。**追加最適化の候補**：支払方法絞り込み用の`(ledger_id, payment_method_id, transaction_at, receipt_id)`は、検索の実行計画・計測で必要性を確認して採否を判断する。両者を無条件に「確定済み索引2本」と扱わない。日時TEXTは**DEC-253の`yyyy-MM-ddTHH:mm:ss`（小数秒なし・オフセットなし）**に統一し、字句順が時系列順と一致する。
+- **一覧GETのキーセットページングに用いる索引**：`(ledger_id, transaction_at, receipt_id)`はDEC-231で参照する検索順序に合わせて整備する（時刻降順・IDのBINARY降順を検証）。**追加最適化の候補**：支払方法絞り込み用の`(ledger_id, payment_method_id, transaction_at, receipt_id)`は、検索の実行計画・計測で必要性を確認して採否を判断する。両者を無条件に「確定済み索引2本」と扱わない。日時TEXTは[共通DB仕様](specs/db/common.md#日付時刻日時の保存)に従い、字句順が時系列順と一致する。
 - `revision`はレシート親のみ。明細・グループ単位の更新版は持たない。
 
 ## 3. `ledger_receipt_groups`（科目グループ）

@@ -33,7 +33,7 @@ DB工程はEFマッピング・物理制約・新規DB初期化まで。DBに追
 - **既存の空文字データ**：メモの論理的なNULL正規化・読取・無変更比較・再送同一性は[振替API](specs/api/features/transfers.md)に従う。既存DB全体を読取時に自動更新しない。正式リリース前の既存DBは初期化・確認済みの明示的なデータ整備を別途実施し、保存済み振替ID・監査情報・更新版を黙って書き換えない。
 - **振替金額のDB CHECK**（2026-11-15確定）：`CHECK (typeof(amount) = 'integer' AND amount BETWEEN 1 AND 2147483647)`を`ledger_transfers`に設ける。レシートのInt32型チェックと同じくSQLiteの`typeof()`と範囲判定を併用し、振替では正整数のみ許可する。`NOT NULL`も維持し、API側の同値域検証も併用する。Int64化は[未決定事項](ledger-transfer.md)の将来検討事項のまま。
 
-- **取引日時`transaction_at`はSQLite `TEXT NOT NULL`、`yyyy-MM-ddTHH:mm:ss`（タイムゾーン・UTCオフセットなし、小数秒なし、秒精度）**とし、入力された日時を時差変換せず保存する（2026-11-15確定）。APIの日時表現は振替APIに従う。取引日を用いる月次集計・支払方法の有効期間などの判定は、この日時のカレンダー日付を基準とする。**作成・更新の監査日時は取引日時と分離し、UTCで記録**する。
+- **取引日時`transaction_at`はSQLite `TEXT NOT NULL`**とし、[共通DB仕様](specs/db/common.md#日付時刻日時の保存)に従って秒精度・タイムゾーンなしで保存する。APIの日時表現は振替APIに従う。取引日を用いる月次集計・支払方法の有効期間などの判定は、この日時のカレンダー日付を基準とする。**作成・更新の監査日時は取引日時と分離し、UTCで記録**する。
 - **監査情報はレシート親と同じ4列を`ledger_transfers`に設ける**（2026-11-15確定）。`created_by_auth_user_id`・`updated_by_auth_user_id`（いずれも`TEXT NOT NULL`、認証アカウントID）、`created_at_utc`・`updated_at_utc`（いずれも`TEXT NOT NULL`、UTC日時）をサーバーで記録する。新規登録時は作成者＝更新者、作成日時＝更新日時。通常の実変更時は作成側2列を保持し、更新者・更新日時を更新する。**両認証アカウントIDはそれぞれ`AspNetUsers(Id)`への`ON DELETE RESTRICT` FK**を設ける。無変更PUTではいずれの監査列も更新しない。
 
 ## 振替DB保存の原子性・更新版・索引（2026-11-15確定）

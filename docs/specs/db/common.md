@@ -7,13 +7,26 @@
 - [API構成](../../architecture-api.md#認証ライブラリとdb)に従い、アプリごとに独立した単一SQLite DBを用いる。認証から家計簿・人物への外部キーを設けない。業務側からの認証ID参照は各物理仕様に従う。
 - 認証・OAuthの標準モデルは採用版のIdentity・OpenIddictを使用する。認証用の独自表と業務表は別に管理する。
 - SQLiteのTEXT・INTEGER・BLOB等の物理型、NULL許容、比較、値域は各表の定義に従う。API通信のUUID・日時・金額の表現を、そのままDBの表記に変更することは要求しない。
-- UTCの監査日時と、タイムゾーンなしの取引日時・暦日を区別して保存する。取引日時の秒精度・固定書式、暦日の固定桁ISO書式等は該当表に従う。認証IDや既存の認証モデルの列名を、業務表の命名へ機械的に置換しない。
+- 認証IDや既存の認証モデルの列名を、業務表の命名へ機械的に置換しない。
 
 ## UUIDの保存
 
 Monetail独自のUUID（認証ID、業務ID、参照ID、要求ID、更新版・順序版）はSQLiteのTEXTにハイフン付き36文字の標準D形式で保存する。C#ではGuidを基本とし、[Microsoft.Data.Sqliteの標準マッピング](https://learn.microsoft.com/ja-jp/dotnet/standard/data/sqlite/types)を優先する。NULL許容は各列の仕様に従う。UUIDの大文字・小文字は採用版の標準マッピングに揃え、同じキーのPK・FK・照合パラメーターで表記が混在しないようにする。Identity・OpenIddictの標準モデルと非UUIDの識別子・トークン等の固有形式は維持する。文字列型の認証IDを参照する場合も参照元・参照先で同じ保存表記を使用する。
 
 UUID値と生成バージョン、DBの一意性・参照制約、IDによる順序・ページングの契約を維持する。APIの入出力は[共通UUID契約](../api/common/validation.md#uuid)に従い、出力の小文字D形式はDBの表記と区別する。
+
+## 日付・時刻・日時の保存
+
+[Microsoft.Data.Sqliteの標準マッピング](https://learn.microsoft.com/ja-jp/dotnet/standard/data/sqlite/types)を使用し、独自の文字列形式への変換は行わない。NULL許容は各列に従う。
+
+| 意味 | C#型 | SQLite型 | 保存形式 |
+| --- | --- | --- | --- |
+| 暦日 | DateOnly | TEXT | yyyy-MM-dd |
+| 取引日時 | DateTime（Unspecified） | TEXT | yyyy-MM-dd HH:mm:ss（秒精度） |
+| UTC日時（監査・認証等） | DateTime（Utc） | TEXT | yyyy-MM-dd HH:mm:ss.FFFFFFF（標準の可変小数秒） |
+| 時刻のみ（必要な列がある場合） | TimeOnly | TEXT | HH:mm:ss.fffffff |
+
+取引日時は時差変換せず、入力日時の暦日部分を業務上の日付とする。秒精度・オフセットなしという業務契約を維持する。UTC日時はUTCで保存し、読取時もUTCとして扱う。SQLiteのTEXTはDateTime.Kindを保持しないため、UTC列の読取で必要なKindの設定は行うが、保存文字列の独自形式は設けない。標準ライブラリ固有の保存モデルは維持する。APIの日時表現は[共通API契約](../api/common/validation.md#日付日時)に従い、DBの形式と区別する。
 
 ## ハッシュの保存
 
