@@ -18,7 +18,7 @@
 | updated_by_auth_user_id | TEXT | 不可 | 更新者 |
 | updated_at_utc | TEXT | 不可 | 更新UTC日時 |
 
-- PK (ledger_id, payment_method_id)。UUIDは小文字N形式、日付はDateOnlyの固定桁ISO形式。文字列照合はBINARY。
+- PK (ledger_id, payment_method_id)。UUIDは[共通DB仕様](specs/db/common.md#uuidの保存)に従い、日付はDateOnlyの固定桁ISO形式。文字列照合はBINARY。
 - FK ledger_id → ledgers(id)、(ledger_id, payment_method_id) → ledger_payment_methods(ledger_id, payment_method_id)、作成者・更新者 → AspNetUsers(Id)。すべてON DELETE RESTRICT。連鎖削除なし。
 - CHECK (check_date IS NOT NULL OR memo IS NOT NULL)。日付・文字列の厳密な検証はAPI契約に従う。独自DB関数は導入しない。
 - 推算残高、所有人物、表示順は保存しない。人物・支払方法の有効期間は保存制限にしない。

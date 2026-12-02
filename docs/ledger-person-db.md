@@ -29,5 +29,5 @@
 
 人物IDの採番契約は[人物API](specs/api/features/persons.md)に従う（DEC-062）。
 
-主キーは家計簿ID＋人物ID、人物IDはUUIDのN形式のTEXTとする。同じ家計簿の人物への参照には複合FKを使用する。再送記録の保存構成は[共通再送](ledger-operation-retries.md)に従う。
+主キーは家計簿ID＋人物ID、人物IDは[共通DBのUUID保存形式](specs/db/common.md#uuidの保存)に従う。同じ家計簿の人物への参照には複合FKを使用する。再送記録の保存構成は[共通再送](ledger-operation-retries.md)に従う。
 

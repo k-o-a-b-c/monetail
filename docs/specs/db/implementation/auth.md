@@ -13,4 +13,8 @@
 | 自己登録成功件数 | DEC-456で永続成功件数枠・専用表の廃止が確定しているが、現行SelfRegistrationCompletionとApiDbContextにauth_self_registration_completionsが残る。空DBの初期化・構造検証から除外する実装が必要。 |
 
 
+## UUIDの保存形式
+
+[共通DB仕様](../common.md#uuidの保存)に合わせる。Identity等の標準モデルは維持し、認証IDの生成・検索、認証側の外部キー・要求ID、業務側の認証ID参照を一貫した表記にする。文字列IDとGuidの標準マッピングで大小文字が異なる場合を含め、PK/FK・パラメーター・認証復帰・OAuth等の照合を確認する。現行の全経路、採用版の実生成スキーマ・実DB動作は未検証。
+
 参照コード: [ApiDbContext](../../../../src/Monetail.Api/Persistence/ApiDbContext.cs)、[認証モデル](../../../../src/Monetail.Api/Authentication)、[管理メモ](../../../../src/Monetail.Api/Features/Accounts/AccountAdminNote.cs)。認証ライブラリへの移行は[API構成](../../../architecture-api.md#認証ライブラリとdb)を参照する。実DBの生成・検査・テストは本整理では未実施。

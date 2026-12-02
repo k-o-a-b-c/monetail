@@ -7,7 +7,7 @@
 - 通信上のUUIDは[RFC 9562 §4](https://www.rfc-editor.org/rfc/rfc9562.html#section-4)の標準文字列表現（D形式）を基本とする。Monetail Clientの送信・JSON応答・Location内のUUIDは小文字D形式とする。この形式契約は認証・全体アカウント管理APIのMonetail独自のUUID項目にも適用する。OAuth・WebAuthnの標準プロトコル内の値、資格情報ID、各種トークン等は固有契約に従う。
 - パス・クエリのUUID入力は.NETの標準Guid解析（`Guid.TryParse`）に従う。JSON本文のUUID入力は`System.Text.Json`の標準Guid解析に従う。入力経路間の受理形式を揃えるための独自処理は追加しない。UUID値として照合し、入力UUIDのバージョンは制限しない。
 - 業務APIおよび全体アカウント管理APIの認証IDのパスは標準のUUIDルート制約を適用し、UUIDとして解釈できないパスはルーティングの404。全桁ゼロもパスではUUIDとして扱い、認可・存在確認は各操作の契約に従う。業務APIの本文・クエリの形式不正・全桁ゼロは段階4の400 `invalid_input`（該当項目を `errors` のキーとする）。認証API固有の認証・認可・検証順序・失敗応答は各認証契約に従う。
-- APIが生成するIDのバージョンは対象別の確定契約に従う（入力UUIDの受理バージョンとは別）。DBの保存形式、既存のUUID値、要求同一性・更新版・カーソルの照合契約は維持する。
+- APIが生成するIDのバージョンは対象別の確定契約に従う（入力UUIDの受理バージョンとは別）。DBの保存形式は[共通DB仕様](../../db/common.md#uuidの保存)に従う。UUID値、要求同一性・更新版・カーソルの照合契約は維持する。
 
 | API生成の識別子 | UUID |
 | --- | --- |

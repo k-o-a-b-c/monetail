@@ -22,7 +22,7 @@ DB工程はEFマッピング・物理制約・新規DB初期化まで。DBに追
 - **家計簿参照は`FK(ledger_id) → ledgers(id)`とし、`ON DELETE RESTRICT`を指定する**（2026-11-15確定）。振替が存在する家計簿を物理削除できず、振替を連鎖削除しない。振替の複合主キー`(ledger_id, transfer_id)`は維持する。
 - **振替一覧のキーセットページング用複合索引**は`ledger_transfers(ledger_id, transaction_at, transfer_id)`とする。同一家計簿の取引日時・振替IDによる降順走査にSQLiteの昇順B-tree逆走査を活用可能とする。外部契約は[振替API](specs/api/features/transfers.md#51-一覧get)を参照する。追加索引は下記の方針に従う。
 
-- **`ledger_id`・`transfer_id`・`revision`のDB型はすべてSQLite `TEXT NOT NULL`**とする（2026-11-15確定）。`ledger_id`と`transfer_id`は複合主キーを構成し、`transfer_id`はサーバー発行UUID v7、`revision`はUUID v4。UUIDのDB表記はハイフンなしの32文字N形式とする。
+- **`ledger_id`・`transfer_id`・`revision`のDB型はすべてSQLite `TEXT NOT NULL`**とする（2026-11-15確定）。`ledger_id`と`transfer_id`は複合主キーを構成し、`transfer_id`はサーバー発行UUID v7、`revision`はUUID v4。UUIDのDB表記は[共通DB仕様](specs/db/common.md#uuidの保存)に従う。
 
 - **振替元・振替先の物理列名はそれぞれ`from_payment_method_id`、`to_payment_method_id`**とし、**どちらもSQLite `TEXT NOT NULL`**とする（2026-11-15確定）。保存時は両方必須で、未選択（NULL）のまま保存できない。両列は、それぞれ`ledger_id`を含む複合FKで`ledger_payment_methods(ledger_id, payment_method_id)`へ接続する。別家計簿の支払方法は参照不可。どちらかの側からでも振替に参照されている支払方法の物理削除は**`ON DELETE RESTRICT`**で禁止し、振替を連鎖削除しない。人物IDは振替行へ重複保存せず、支払方法の所有人物を参照する。
 - **振替元と振替先の同一IDをDBでも禁止**するため、`ledger_transfers`に`CHECK (from_payment_method_id <> to_payment_method_id)`を設ける（2026-11-15確定）。両列の`NOT NULL`と組み合わせ、NULLと同一IDのいずれも保存させない。API側の同一ID検証も維持する。

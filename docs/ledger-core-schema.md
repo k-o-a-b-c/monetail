@@ -15,7 +15,7 @@
 
 ## マスタの表示順管理
 
-- 家計簿はアカウント単位、人物・科目は家計簿単位、支払方法は所有者単位で、DBの順位値 `display_order` を非負のInt32として保持する。取得時は各単位内で `display_order` 昇順、同値の場合は対象IDの小文字N形式の文字列昇順とする。欠番・同順位は許容する。
+- 家計簿はアカウント単位、人物・科目は家計簿単位、支払方法は所有者単位で、DBの順位値 `display_order` を非負のInt32として保持する。取得時は各単位内で `display_order` 昇順、同値の場合は対象IDの[共通DBのUUID保存形式](specs/db/common.md#uuidの保存)による文字列昇順とする。欠番・同順位は許容する。
 - 新規行は書込トランザクション内で、有効期間外を含む対象単位の全行の最大値に1を加えた値（0件なら0）を設定する。最大値がInt32上限なら末尾への追加を拒否する。家計簿の新規作成・招待による新規参加も同じ規則に従う。成功済みの作成要求の再送には新規採番を行わない。
 - 実際にIDの順序を変更する場合は要求配列の順に0から連番を設定する。削除・参加解除時は残った行の順位値を詰めず、同順の保存や属性編集では順位値を変更しない。順序版の照合・更新は各機能のAPI正本に従う。
 
@@ -46,7 +46,7 @@
 
 ### 科目の物理モデルと制約
 
-`ledger_categories`は次の9列。PKは`(ledger_id, category_id)`。ID/更新版はUUID N形式のTEXT。
+`ledger_categories`は次の9列。PKは`(ledger_id, category_id)`。ID/更新版は[共通DBのUUID保存形式](specs/db/common.md#uuidの保存)に従う。
 
 | 列 | 型・NULL | 用途 |
 | --- | --- | --- |
@@ -90,7 +90,7 @@
 
 | 列 | 型・NULL | 用途 |
 | --- | --- | --- |
-| `id` | TEXT・不可 | UUID N形式の履歴行ID・PK |
+| `id` | TEXT・不可 | UUIDの履歴行ID・PK |
 | `tax_category_code` | TEXT・不可 | `tax_categories.code`へのRESTRICT FK |
 | `valid_from` | TEXT・不可 | 適用開始日 `YYYY-MM-DD`、当日を含む |
 | `valid_to` | TEXT・可 | 適用終了日、当日を含む。NULLは終了なし |
@@ -192,7 +192,7 @@ DEC-123〜132とDEC-305〜311の確定仕様に従い、SQLite/EF Coreの**物�
 | 保存先・列 | SQLite型 | NULL | 用途 |
 | --- | --- | --- | --- |
 | `ledger_payment_methods.ledger_id` | TEXT | 不可 | 所属家計簿ID |
-| `payment_method_id` | TEXT | 不可 | APIが発行するUUID（N形式）、名前等と独立 |
+| `payment_method_id` | TEXT | 不可 | APIが発行するUUID、名前等と独立 |
 | `owner_person_id` | TEXT | 不可 | 同じ家計簿の所有者人物ID。作成後変更不可（DEC-130・131） |
 | `name` | TEXT COLLATE BINARY | 不可 | 共通契約による正規化後の名前（必須値） |
 | `display_order` | INTEGER | 不可 | その所有者内の並び順。0以上、欠番・同順位は許容（DEC-132） |
@@ -234,7 +234,7 @@ CREATE INDEX ix_ledger_payment_methods_owner_order
 - **所有者の不変性：** API編集DTOには所有者変更を含めず、DBでも`BEFORE UPDATE OF owner_person_id`トリガーにより実際に値が変わる更新を拒否する（DEC-134）。通常操作での誤作成訂正は未使用なら削除→新規（DEC-131）。
 - **並び順：** 1人物内で`display_order ASC, payment_method_id ASC`を使用。順序のUNIQUEは設けない。0件の人物でも`payment_order_revision`は人物行に残る。ポイント関連列は旧版に`default_point_code`があるが、新版のポイントモデル未確定のため**支払方法の確定列へは含めない**。採用する場合はポイントマスタと整合したFK・列を別途設計する。
 - **更新版・競合：** 所有者別順序版は対象人物の`payment_order_revision`に保持し、人物編集用`ledger_people.revision`や人物共通順版と独立させる。`payment_order_revision`を人物エンティティ全更新のEF Core同時実行トークンにしない。支払方法自体の`revision`は属性編集用とする。版の照合・更新条件・原子性は[支払方法API第6・7節](specs/api/features/payment-methods.md#6-競合失敗応答)に従う。
-- **人物の順序版初期化：** 新規人物はAPIで`payment_order_revision`へ個別のUUID v4（N形式）を指定する。空文字デフォルトや既存行のバックフィルは行わない。旧版整数IDや所有者不明行を自動推測で割り当てない。既存API DBの扱いは[現行DB初期化](42-api-foundation.md#db初期化登録復旧コマンド)に従う。
+- **人物の順序版初期化：** 新規人物はAPIで`payment_order_revision`へ個別のUUID v4を指定する。空文字デフォルトや既存行のバックフィルは行わない。旧版整数IDや所有者不明行を自動推測で割り当てない。既存API DBの扱いは[現行DB初期化](42-api-foundation.md#db初期化登録復旧コマンド)に従う。
 
 **実装範囲：** EFマッピング・人物順序版・支払方法のPK/FK/UNIQUE/索引/CHECKと制約テストを実装済み。新規DBは現行モデルから作成する。CRUD・並び替え・WinUIは接続済み。評価額属性のDB・API・WinUIは未実装。ポイント機能・旧版データ移行は後続。
 
@@ -338,7 +338,7 @@ erDiagram
 | 列 | SQLite型 | NULL | 制約・内容 |
 | --- | --- | --- | --- |
 | `auth_user_id` | TEXT | 不可 | 主キー。認証アカウントへのRESTRICTのFK |
-| `order_revision` | TEXT | 不可 | API発行UUID v4、小文字N形式。本人の家計簿一覧の構成・順序の版 |
+| `order_revision` | TEXT | 不可 | API発行UUID v4。本人の家計簿一覧の構成・順序の版 |
 | `last_opened_ledger_id` | TEXT | 可 | 最後に開いた家計簿ID。家計簿へのRESTRICTのFK。参加行へのFKは設けない |
 
 - `ledger_members.display_order` に本人の各参加家計簿の順位値を非負のInt32（INTEGER NOT NULL、範囲CHECK）として保持する。並び順の採番・欠番・同順位の扱いは[表示順管理](#master-order-storage)に従う。別の並び順テーブルは設けない。
