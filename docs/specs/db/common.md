@@ -88,6 +88,10 @@ Monetail独自の列では、UUID・更新版・順序版、作成・更新日�
 - 更新版・監査列・成功再送記録の保存範囲・変更時点は対象機能のDB仕様と[原子性](../api/common/concurrency.md)・[再送](../api/common/retries.md)に従う。認証固有の条件は[認証API](../api/README.md#auth-api)を適用する。
 - DB実装規約は[DB設計Skill](../../../.agents/skills/monetail-db-design/SKILL.md)を参照する。
 
+### 更新版・順序版の生成と照合
+
+Monetail独自の更新版・順序版は、[更新版・原子性のAPI契約](../api/common/concurrency.md)と各機能の変更条件に従い、対象操作を担当するC#処理でUUID v4を明示的に生成・設定する。DB DEFAULT・トリガー・SaveChangesの一律自動生成処理（Interceptor等）は設けない。属性版と順序版の独立性、子データの変更に伴う親の版更新、無変更時の版保持、監査列の更新条件を維持する。楽観的排他にはEF CoreのConcurrency Tokenを優先し、集合・複数行に必要な書込トランザクション内の要求版照合・条件更新を代替しない。Identity・OpenIddict固有のConcurrencyStamp等の標準動作は変更しない。
+
 ### 文字列の照合順序
 
 Monetail独自表の文字列照合はSQLiteの既定のBINARYを用い、同じ動作を得るだけの `COLLATE BINARY`・`UseCollation("BINARY")` の明示設定は行わない。名前の一意性は保存用フリーテキストの共通契約で正規化した値の完全一致で判定し、大小文字・全半角・Unicode正規化の差を同一視しない。一意性の範囲は各DB正本に従う。履歴の完全一致・重複除去・IDや日時等の順序も各API契約に従う。
