@@ -45,7 +45,7 @@
 
 ## 本文と入力
 
-- Monetail独自のJSON要求は `application/json`、BOMなしUTF-8。charsetは省略またはUTF-8。キーの大小文字を区別し、未知キー、重複キー、不正な型、必須キーの欠落、不正なUnicode（単独サロゲートを含む）は400。項目ごとのnull・省略は個別仕様に従う。JSON本文を要求する操作ではContent-Typeの欠落・未対応はいずれも415。
+- Monetail独自のJSON要求は `application/json`、BOMなしUTF-8。charsetは省略またはUTF-8。文字コード・Unicodeの受付条件は[共通JSONの形式](../common/validation.md#jsonクエリ)に従い、認証固有の検証順序を適用する。キーの大小文字を区別し、未知キー、重複キー、不正な型、必須キーの欠落、不正なUnicode（単独サロゲートを含む）は400。項目ごとのnull・省略は個別仕様に従う。JSON本文を要求する操作ではContent-Typeの欠落・未対応はいずれも415。
 - 本文不要の操作ではClientは要求本文を送信せず、APIは本文を解析・検証・使用しない。本文の存在だけを理由に拒否せず、未読本文の処理はHTTPサーバーの標準機能に委ねる。HTTP境界の不正要求・認証・認可・回数制限・圧縮制限は維持する。POST・PATCH・DELETEの上限は64 KiBで、超過は413。OAuthのフォームは個別契約に従う。
 - 認証・全体アカウント管理・OAuth・Discovery・healthには圧縮応答を適用しない。圧縮した要求は415。単独の `Content-Encoding: identity` と圧縮理由の415に付ける通知は[共通HTTPの圧縮境界](../common/http.md#本文上限と拒否)に従う。
 - `displayName`、パスキーの `name`、`adminNote` の保存用正規化は[DEC-383のフリーテキスト契約](../common/validation.md#正規化と文字数)に従う。トークン・識別子・地域ID・WebAuthn資格情報は対象外。
@@ -57,7 +57,7 @@
 - Monetail独自の認証ID・要求IDのUUID入出力形式と値照合は[共通UUID契約](../common/validation.md#uuid)に従う。アカウント作成の要求IDは[Idempotency-Keyヘッダー](../common/retries.md#idempotency-keyヘッダー)で送信する。認証固有の検証順序・失敗応答・OAuth／WebAuthnの値の形式は各固有契約に従う。
 
 - Monetail独自の成功JSONでは、各機能別の応答項目を返す。nullableと明記した項目はnullで返せる。文字列・真偽値・整数・オブジェクト・配列はJSONの型として区別する。
-- ログイン・本人再確認・招待登録・自己登録・パスキー追加の完了は204（本文なし）を返す。成功時の案内文は画面側で管理する。セッションCookieの発行等は各操作の契約に従う。
+- 成功時の案内文は画面側で管理する。成功ステータス・本文の有無・Cookieの発行等は各操作の契約に従う。
 - `Utc` が付く日時のJSON項目は[共通UTC日時形式](../common/validation.md#日付日時)に従う。期限・回数等の判定精度と認証固有の検証・失敗応答は変更しない。
 - OAuth以外の認証・全体アカウント管理APIでは操作入力としてクエリを使用しない。送られたクエリ値は処理に使用せず、特に本人・認可対象の切替には用いない。OAuth標準エンドポイントとWeb画面のクエリはそれぞれの契約に従う。
 
@@ -100,7 +100,7 @@ IP単位で固定1分20回の共通枠を使い、待ち行列なしで超過を
 
 - HTTP・認証／認可・Origin／CSRF・回数の事前検証を通してから、各操作の入力と状態を検証する。チャレンジ検証処理では、消費を済ませてからJSON・資格情報を検証する。書込操作は必要な認証・認可・直近本人確認と対象の状態を確定前にも照合し、失敗時に書込を確定しない。
 - 操作別の検証と確定条件は各機能別仕様の表に従う。表の流れは上記の共通事前検証を通過した後を表し、同一段階内の未規定の順序を新設しない。
-- 認証・全体アカウント管理APIの独自JSONエラーは[RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457.html)（`application/problem+json`）。個別の問題種別を必要としないため `type` は `about:blank`、`title` はHTTP状態に対応する短い説明、`status` は実際のHTTP状態と一致する整数、`detail` は安全な利用者向け説明とし、4項目は必須。入力エラーの項目を特定する場合は標準の `HttpValidationProblemDetails` の `errors` 形式を用いる。`errors` は入力項目名・項目パス・ヘッダー名等をキー、非nullの説明文字列の配列を値とするオブジェクトで、1項目以上・各項目1件以上の説明を返す。安全に項目を特定できない場合は `errors` を省略し、`detail` だけで説明する。複数エラーを返してよいが全件収集は要求しない。列挙・検証内容の推測に使える詳細は返さない。HTTP境界および個別契約の本文なし拒否は維持する。呼出側はHTTPステータスを使用し、未知の拡張項目を無視する。成功応答とOAuthの[標準エラー形式](oauth.md#失敗応答)は変更しない。
+- 認証・全体アカウント管理APIの独自JSONエラーは[RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457.html)（`application/problem+json`）。個別の問題種別を必要としないため `type` は `about:blank`、`title` はHTTP状態に対応する短い説明、`status` は実際のHTTP状態と一致する整数、`detail` は安全な利用者向け説明とし、4項目は必須。入力エラーの項目を特定する場合は標準の `HttpValidationProblemDetails` の `errors` 形式を用いる。`errors` は入力項目名・項目パス・ヘッダー名等をキー、非nullの説明文字列の配列を値とするオブジェクトで、1項目以上・各項目1件以上の説明を返す。安全に項目を特定できない場合は `errors` を省略し、`detail` だけで説明する。複数エラーを返してよいが全件収集は要求しない。列挙・検証内容の推測に使える詳細は返さない。HTTP境界および個別契約の本文なし拒否は維持する。呼出側はHTTPステータスを使用し、未知の拡張項目を無視する。成功応答は各操作の契約、OAuthは[標準エラー形式](oauth.md#失敗応答)に従う。
 
 | HTTP | 共通の区分 |
 | --- | --- |

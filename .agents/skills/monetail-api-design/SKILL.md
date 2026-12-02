@@ -23,6 +23,7 @@ description: "Design, organize, implement, and review monetail server API contra
 | --- | --- |
 | [RFC 9110: HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110.html) | HTTPメソッドの意味、安全性・冪等性、ステータスコード、ヘッダー、コンテンツネゴシエーション |
 | [RFC 8259: JSON](https://www.rfc-editor.org/rfc/rfc8259.html) | JSONの構文・型・文字列・数値・相互運用性。未知・重複キー、null・省略、精度などの具体的な受付契約はmonetail正本に従う |
+| [RFC 9457: Problem Details](https://www.rfc-editor.org/rfc/rfc9457.html) | 認証・業務APIの独自エラー。OAuth固有の標準応答・HTTP境界の本文なし拒否は個別契約に従う |
 | [RFC 5789: PATCH](https://www.rfc-editor.org/rfc/rfc5789.html) | 部分更新の意味と原子性。具体的なパッチ形式は個別契約に従う |
 | [RFC 9700: OAuth 2.0 Security BCP](https://www.rfc-editor.org/rfc/rfc9700.html) | OAuthの認可コード、PKCE、リダイレクト、トークン漏洩・再利用防止 |
 | [RFC 8252: OAuth 2.0 for Native Apps](https://www.rfc-editor.org/rfc/rfc8252.html) | Windowsの外部ブラウザー、公開クライアント、ループバック復帰、PKCE |
@@ -34,7 +35,7 @@ description: "Design, organize, implement, and review monetail server API contra
 
 - [Microsoft Web API設計ベストプラクティス](https://learn.microsoft.com/ja-jp/azure/architecture/best-practices/api-design)：リソース、URI、HTTP操作、応答、検索・ページング等の基本指針。
 - [Microsoft REST API Guidelines](https://github.com/microsoft/api-guidelines)：命名、競合、長時間処理等の関連する設計判断の参考。Azure・Microsoft Graph固有の規約を要求しない。
-- [ASP.NET Core 10公式資料](https://learn.microsoft.com/ja-jp/aspnet/core/?view=aspnetcore-10.0)：実装時のフレームワークの動作・認証認可・JSON・検証・エラー処理を確認する。実際のパッケージ版と本番・テストの設定も確認する。
+- [ASP.NET Core 11公式資料](https://learn.microsoft.com/ja-jp/aspnet/core/?view=aspnetcore-11.0)：実装時のフレームワークの動作・認証認可・JSON・検証・エラー処理を確認する。実際のパッケージ版と本番・テストの設定も確認する。
 
 ### セキュリティレビュー基準
 
@@ -43,7 +44,6 @@ description: "Design, organize, implement, and review monetail server API contra
 
 ### 現時点で導入を必須としないもの
 
-- [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457.html)：認証・業務APIの独自エラーに適用する。OAuth固有の標準応答・HTTP境界の本文なし拒否を維持する。
 - ETag/If-Match：既存のrevisionによる排他を置き換えない。HTTP条件付き要求を新設する場合はRFC 9110に従う。
 - [OpenAPI](https://spec.openapis.org/oas/latest.html)：実装が揃ってから導入を再検討する。当面はMarkdownを仕様の正本とし、手書き仕様の二重管理を行わない。導入時はASP.NET Core標準のコードからの自動生成を優先する。
 - 外部ガイドラインへの形式的な統一のみを目的としたURL・JSONキー・エラーコード・版・再送契約の変更は行わない。

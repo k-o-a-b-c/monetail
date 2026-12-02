@@ -1,6 +1,6 @@
 # 業務APIの共通再送契約
 
-[API仕様の入口](../README.md)。認証・アカウント管理APIの再送契約とは分離する。
+[API仕様の入口](../README.md)。認証・アカウント管理APIとは再送記録・照合・応答を分離し、[Idempotency-Keyヘッダー](#idempotency-keyヘッダー)の通信形式を共通とする。
 
 ## 対象操作
 
@@ -11,7 +11,7 @@
 | レシート・振替のPOST・PUT・DELETE | [レシート](../features/receipts.md)・[振替](../features/transfers.md) |
 | 残高・支払メモの一括PATCH | [残高](../features/balances.md)・[支払メモ](../features/payment-memos.md) |
 
-対象以外の操作には `Idempotency-Key` を要求しない。個別契約の版照合・再送条件に従う。
+上表は業務APIの対象操作を示す。業務APIの対象以外の操作には `Idempotency-Key` を要求しない。個別契約の版照合・再送条件に従う。
 
 [家計簿を開く2つのPOST](../features/ledgers.md#最終選択)は、[回数制限](http.md#アカウント単位の回数制限)では参照枠を使用するが、最終選択の保存には[書込の原子性](concurrency.md#原子性認可)を適用する。共通成功再送記録の対象外であり、明示的な再試行も通常の要求として扱う。対象の決定・応答は家計簿APIの個別契約に従う。[Clientの再送・通信失敗](#clientの再送通信失敗)も適用する。
 
