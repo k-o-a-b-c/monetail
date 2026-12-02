@@ -30,9 +30,9 @@
 | 人物 | [persons](features/persons.md) | 移行済み |
 | 参加者 | [members](features/members.md) | 移行済み |
 | 招待 | [invitations](features/invitations.md) | 移行済み |
-| 科目 | [DB・モデル](../../ledger-core-schema.md#category-master) | categories.md |
-| 支払方法 | [DB・モデル](../../ledger-core-schema.md) | payment-methods.md |
-| 共通税区分・税率履歴 | [共通税履歴](../../ledger-core-schema.md#shared-tax-history) | tax-rates.md |
+| 科目 | [categories](features/categories.md) | 移行済み |
+| 支払方法 | [payment-methods](features/payment-methods.md) | 移行済み |
+| 共通税区分・税率履歴 | [tax-rates](features/tax-rates.md) | 移行済み |
 | レシート | [レシートDB](../../ledger-receipt-schema.md) | receipts.md |
 | 振替 | [振替DB](../../ledger-transfer-db.md) | transfers.md |
 | 残高 | [残高DB](../../ledger-balance-db.md) | balances.md |

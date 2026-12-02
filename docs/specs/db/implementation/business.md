@@ -8,6 +8,13 @@
 - [人物DB](../features/persons.md)：現行LedgerModelの人物表には表示順の非負CHECKがない。確定済み制約を実装し、上限時の書込拒否・ロールバックを検証する。[API実装台帳](../../api/implementation/masters.md)を参照する。人物・参加者の複合FK、一意性、NULL許容、参照中削除制限と版の独立性を維持する。
 - 家計簿招待の保存差分は次節を参照する。上記は現行EFマッピング・既存仕様・API実装台帳の静的照合であり、生成スキーマ・実行テストは未実施。
 
+## 科目・支払方法・共通税率
+
+- [科目DB](../features/categories.md)：現行LedgerCategoryModelの自身ID列category_idをidに変更し、名前長CHECKと明示BINARY設定を除去する。収支区分・期間・表示順・一意性・FKを維持する。
+- [支払方法DB](../features/payment-methods.md)：has_valuation列と真偽値CHECKを追加する。自身ID列の統一、明示BINARY・所有者不変トリガーの廃止は共通差分に従う。所有者別順序版・参照制約を維持する。
+- [共通税率DB](../features/tax-rates.md)：現行TaxModelの初期4区分、期間CHECK、ExemptのNULL制約、期間索引を維持する。日付形式CHECKと重複防止トリガーを廃止する。全履歴同期の整合性・NULLと0の区別・無変更時の版保持を検証する。
+- API差分は[マスタAPI実装台帳](../../api/implementation/masters.md)を参照する。静的照合のみで、生成スキーマ・実行検証は未実施。
+
 ## ハッシュの保存形式
 
 - [業務再送記録](../../../ledger-operation-retries.md)の `operation_requests.request_hash` は[OperationRequest](../../../../src/Monetail.Api/Features/Monetail/Operations/OperationRequest.cs)と[LedgerModel](../../../../src/Monetail.Api/Features/Monetail/Ledgers/LedgerModel.cs)で現在string/TEXT。SHA-256の16進数化を廃止し、[共通DB仕様](../common.md#ハッシュの保存)の32バイトBLOBに変更する。照合時は参照同一性ではなくバイト列の値の一致を使う。成功再送の同一性・不一致再使用・原子性のテストを維持する。
