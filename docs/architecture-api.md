@@ -24,36 +24,52 @@ Identityの登録検証後に、保存対象のattestationのCBORからAAGUIDを
 
 ## HTTP圧縮の実現方針
 
-外部契約は[HTTP本文の圧縮](specs/api/common/http.md#http本文の圧縮)を正本とする。DEC-394に基づき、APIを.NET 11へ移行した。APIのHTTP圧縮を共通HTTP境界で実装した。.NET 11のASP.NET Core標準の[要求圧縮解除](https://learn.microsoft.com/ja-jp/aspnet/core/fundamentals/middleware/request-decompression?view=aspnetcore-11.0)・[応答圧縮](https://learn.microsoft.com/ja-jp/aspnet/core/performance/response-compression?view=aspnetcore-11.0)を使用し、zstdのみを有効にする。圧縮形式の制限・適用範囲・展開上限・必要なエラー変換を通信境界で扱う。Clientは.NET標準のZstandard圧縮・HTTP展開機能を利用し、圧縮レベルはAPI・Clientともに`CompressionLevel.Fastest`とする。追加の外部ライブラリ・機能別圧縮処理・独自圧縮プロトコルは設けない。HTTPS圧縮の安全性は対象を限定して確保する。圧縮は有効なBearerで秘密の招待情報を含まない業務APIに限定する。要求の受信・展開はそれぞれサイズを制限し、応答はストリーム出力する。応答圧縮の形式選択は標準ミドルウェアに委ね、Accept-Encodingに起因する独自の応答可否チェックを業務トランザクションに組み込まない。業務サービスはヘッダーを参照しない。Windows Clientの圧縮対応は後続工程とする。
+外部契約は[HTTP本文の圧縮](specs/api/common/http.md#http本文の圧縮)を正本とする。DEC-394に基づき、APIを.NET 11へ移行した。APIのHTTP圧縮を共通HTTP境界で実装した。.NET 11のASP.NET Core標準の[要求圧縮解除](https://learn.microsoft.com/ja-jp/aspnet/core/fundamentals/middleware/request-decompression?view=aspnetcore-11.0)・[応答圧縮](https://learn.microsoft.com/ja-jp/aspnet/core/performance/response-compression?view=aspnetcore-11.0)を使用し、zstdのみを有効にする。圧縮形式の制限・適用範囲・展開上限・必要なエラー変換を通信境界で扱う。Clientは.NET標準のZstandard圧縮・HTTP展開機能を利用し、圧縮レベルはAPI・Clientともに`CompressionLevel.Fastest`とする。追加の外部ライブラリ・機能別圧縮処理・独自圧縮プロトコルは設けない。HTTPS圧縮の安全性は対象を限定して確保する。圧縮は有効なBearerで秘密の招待情報を含まない業務APIに限定する。要求の受信・展開はそれぞれサイズを制限し、応答はストリーム出力する。応答圧縮の形式選択は標準ミドルウェアに委ね、Accept-Encodingに起因する独自の応答可否チェックを業務トランザクションに組み込まない（確定方針・未対応差分は[HTTP実装台帳](specs/api/implementation/http.md)）。業務サービスはヘッダーを参照しない。Windows Clientの圧縮対応は後続工程とする。
 
 ## APIの責務と依存
 
-| 配置 | 責務 |
+**以下は利用者了承済みの目標構成であり、現時点では未移行。** 具体的な実装規約・レビューは[内部設計Skill](../.agents/skills/monetail-api-architecture/SKILL.md)、外部契約は[API仕様](specs/api/README.md)、検証は[テスト台帳](../tests/README.md#apiの構造変更と検証)を参照する。内部構造の再編を理由に確定済みのHTTP・JSON・認証・DB・業務契約を変更しない。
+
+<a id="後続の責務分離案未了承未実装"></a>
+
+### プロジェクトと機能の目標構成
+
+```mermaid
+flowchart LR
+  Api[Monetail.Api] --> Auth[共通認証ライブラリ]
+  Api --> Calc[Monetail.Calculations]
+  Client[Monetail.Windows.Client] --> Calc
+  Other[他アプリ API] --> Auth
+  Auth --> Standard[ASP.NET Core Identity / OpenIddict / EF Core]
+```
+
+業務APIは単一プロジェクトの機能別構成とする。認証・全体アカウント管理は再利用のための独立クラスライブラリとする。別認証サーバー、SSO、業務機能ごとのプロジェクトやDB分離は採用しない。共通認証の具体的なプロジェクト名・公開パッケージ名は実装設計時に決める。NuGet化・別リポジトリ化は必要時に検討する。
+
+| 配置（目標） | 責務 |
 | --- | --- |
-| `Authentication` | パスキー・Cookie／OAuth・セッション・失効と認証用保存モデル。家計簿の機能フォルダを参照しない |
-| `Features/Accounts` | 全体のアカウント一覧・初回発行・再発行。認証基盤を使う |
-| `Features/Monetail/Ledgers` | 家計簿の作成・参照・開く、人物・参加者・人物対応・招待のAPIと保存モデル・制約。業務取引と各管理画面は後続 |
-| `Features/Monetail/Operations` | 家計簿・人物・招待の成功した作成要求を、共通6列で照合・保存する。結果IDへの削除制限FKを持たない |
-| `Persistence` | API全体のDbContext・明示初期化と構造検証（正式リリース前はMigration/履歴なし、空DBを現行モデルから作成。リリース後からMigration導入）。認証・家計簿のモデルを構成し、同じ初回定義で管理 |
-| `Program.cs` | 認証と各機能の登録・起動・管理コマンドの受付。家計簿の保護経路を認証のHTTP境界へ指定する |
+| 共通認証ライブラリ | パスキー、ログイン・登録・管理画面、OAuth/PKCE、Cookie/Bearer、セッション、全体アカウント管理・復旧・認証用保存モデル・認証固有のセキュリティ |
+| `Monetail.Api/Features/Monetail` | 家計簿・参加者・招待・人物・科目・支払方法・税率・レシート・振替・残高・推算残高・支払メモ・集計等を機能別に配置する |
+| `Features/Monetail/Operations` 等の業務共通処理 | 家計簿単位の認可・トランザクション調停・業務再送など必要な共通処理。認証ライブラリには置かない |
+| `Monetail.Api/Http` | 業務APIの共通HTTP境界、エラー変換・本文処理等 |
+| `Monetail.Api/Persistence` | 業務DbContext、全体のモデル構成・明示的DB初期化・構造検証 |
+| `Monetail.Api/Pages` | 家計簿招待等の業務固有Web画面 |
+| `Monetail.Api/Program.cs` | アプリ固有設定、登録・起動・管理コマンドの組み立て |
 
-別アプリは独立したアカウントを持ち、流用するのは認証コードとする。アカウント・鍵・セッション・権限の共有やSSOは採用しない。認証ライブラリの別プロジェクト化は必要時に検討する。
+機能内のEndpoint・Service/Handler・DTO・Entityの分割は複雑さに応じて行う。機能間の依存ルールは内部設計Skillを参照する。上表は目標の責務を示すもので、未実装機能のクラス名・ファイル数を確定するものではない。
 
-現行API契約は[認証API](specs/api/README.md#auth-api)、起動・運用は[42](42-api-foundation.md)、家計簿のAPIと後続設計は[58](58-ledger-foundation-design.md)。優先順位は[07](07-roadmap.md)だけに記載する。
+### 認証ライブラリとDB
 
-### 後続の責務分離案（未了承・未実装）
+- 共通認証はMonetailのプロジェクト、業務モデル、家計簿用の認可・エラー・HTTP処理を参照しない。参加・招待・家計簿内の役割・人物対応・最終家計簿選択は業務側に残す。業務側は検証済みアカウント情報を利用する。
+- 認証API・Web画面・全体アカウント管理・認証固有ルールはライブラリが提供し、アプリ名・画面名称、Cookie名、RP ID・Origin、Data Protectionのアプリ識別子、DB接続・業務モデル等、アプリによって異なる必要がある値はホスト側から指定する。将来用途のためだけの設定項目は増やさない。認証鍵・アカウント・セッション・DBはアプリごとに独立させる。
+- 認証ライブラリに認証用DbContext基底（概念名 `AuthDbContext`）を置き、各アプリの業務DbContextが継承する。Monetailは単一SQLite DBと単一Scoped DbContext実体を共有し、認証・業務の外部キー制約と、各操作に必要なDB整合性・原子性を維持する。DbContextの共有を理由に業務処理中の認証再検証を追加しない。認可の確認時点は[共通HTTP境界・認可](specs/api/common/http.md#共通http境界認可)、認証固有の確定前照合は[認証共通契約](specs/api/auth/security.md#検証順序とエラー応答)に従う。
+- 認証側のEFモデル設定とホスト側の業務モデル設定を合成し、ホストの実体をIdentity・OpenIddict・認証サービス・業務サービスが使用する。初期化と構造検証はアプリ全体のモデルに対して行う。正式リリース前のMigration禁止・明示初期化は[起動・DB準備](42-api-foundation.md)に従う。
+- 具体的なDI登録・認証DB準備チェックの境界・画面リソースの取得・共通セキュリティ経路の設定は実装設計で決める。現行のCookie名・Data Protection・OAuth等の外部契約を維持し、認証プロトコルや業務エラーの統一を目的に挙動を変更しない。
 
-アカウント・家計簿内の業務・両者を結ぶ処理を、コードの責務として明示的に分ける案。現行の配置は上表のとおり。今回はLedgers内に各操作のファイル、Operationsに共通要求記録を追加した。以下の案による既存クラスの全面的な移動・プロジェクト分割は実施していない。
+### 現行実装との差分
 
-| 責務の区分案 | 主な内容 |
-| --- | --- |
-| 認証・アカウント | アカウントの登録・表示名・パスキー・ログイン・セッション・利用停止。家計簿や人物を参照しなくても成立する |
-| 家計簿内の業務 | 人物・支払方法・分類・レシート・振替・残高・集計。家計簿に属する記録と業務ルールを管理する |
-| アカウントと家計簿を結ぶ処理 | 参加・招待・家計簿内の役割・操作権限・人物との任意の対応・最終家計簿の選択。検証済みアカウントIDを使い、対象家計簿での操作を判断する |
+認証・全体アカウント管理は現在 `Monetail.Api/Authentication` と `Features/Accounts` にあり、`ApiDbContext`、DB初期化・検証、HTTP処理、固定のアプリ識別子、Webリソースの依存を分離する必要がある。業務側では `Features/Monetail/Ledgers` の `LedgerManagementService` が複数機能のpartialクラスとして業務処理と共通処理を持つ。レシート・振替等はEndpointやモデルの一部が別フォルダにある。機能単位のService/Handlerと共通処理へ再編する。
 
-認証基盤から家計簿へ依存させない方針は維持する。家計簿側は認証済みのアカウント情報を受け取り、参加・権限を確認して操作する。人物情報は人物編集、人物との対応は家計簿内の参加者編集で保存する。各画面の保存要求に対応する処理の中で、必要な検証・変更を同じトランザクションで完了する案とする。
-
-この責務分離はDBの表数やHTTP要求の分割とは別に設計する。参加者表に人物IDを持つ採用方針と、編集を一括保存する契約は[58](ledger-persons.md#人物の管理dec-055未実装)を正本とし、コード上の責務を分けるためだけに対応表や追加のHTTP要求を作らない。具体的な配置・呼出し方向は、相互依存や中身の曖昧な共通処理を増やさない形で提案してから確定する。
+現状からのクラス移動・再構成・不要コードの置換を許容する。作業範囲と完了条件を実装前レビューで決め、既存コード全体を一括で移動することを必須にしない。外部契約の未対応差分は[API実装台帳](specs/api/README.md)で管理する。認証ライブラリ分離・DbContext共有・機能別再構成はこの設計承認時点では未実装・未検証。
 
 ## 一覧カーソルの保護
 

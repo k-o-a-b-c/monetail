@@ -65,7 +65,7 @@
 | 旧WinFormsと現WinUI／Clientの実装差・テスト・未接続機能 | [旧版／新WinUIの実コード監査](legacy-new-winui-implementation-audit.md) |
 | 旧版全機能と新版の最終対応58項目・実装状況・未決定・検証条件 | [新旧機能横断・最終比較台帳](legacy-new-final-parity-matrix.md) |
 | 新Windows版の構成・WinUI 3・Client | [新Windows版](architecture-winui.md) |
-| APIの責務・依存・後続分離案 | [API構成](architecture-api.md) |
+| APIの責務・依存・承認済み目標構成 | [API構成](architecture-api.md) |
 | リポジトリ配置・CI・関連資料 | [配置とCI](architecture-repository.md) |
 | 新WinUI 3の機能別仕様の分割・正本移行状況 | [機能別仕様の移行台帳](specs/winui/README.md) |
 | 新Windows版の画面一覧・遷移・実装状況・ナビゲーション見直し論点 | [画面台帳](screen-inventory.md) |
