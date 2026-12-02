@@ -266,6 +266,8 @@ docs/specs/api/
 
 **JSONキー検証の標準機能優先**：認証・業務APIの大小文字区別・未知／重複キー拒否は既存契約を維持する。 [.NET 10の厳密なJSON設定](https://learn.microsoft.com/ja-jp/dotnet/core/whats-new/dotnet-10/libraries#strict-json-serialization-options)（`PropertyNameCaseInsensitive=false`、`UnmappedMemberHandling=Disallow`、`AllowDuplicateProperties=false`）を優先し、必要に応じて `JsonDocumentOptions` の標準機能も比較する。`Strict` プリセットはnull許容注釈と必須コンストラクタ引数にも影響するため、camelCase、必須／省略／null、PATCHの項目存在判定、認証固有のWebAuthn標準オブジェクト等を確認して、適合する設定のみ採用する。トップレベル段階2・子オブジェクト段階4、既存field／失敗応答・認可・再送契約を維持し、必要な個別検証以外の重複処理を削除する。全経路の置換可能性と実行検証は未確認。
 
+**問題種別URI（DEC-451）**：正本は[業務エラー本文](common/errors.md#業務エラー本文)。RFC 9457 §3.1.1に従い共通エラー仕様書の固定HTTPS URIを使用する。共通・機能固有の全問題種別のアンカー、API・ClientのURI全体の照合、認証のabout:blank、実行時にGitHubアクセスを行わないことを確認する。HTTP状態・エラー内容・認可・原子性・再送は維持する。GitHub上のアンカー表示と実行検証は未実施。
+
 **Problem Details（DEC-444）**：正本は[業務エラー](common/errors.md#業務エラー本文)・[認証共通](auth/security.md#検証順序とエラー応答)。`LedgerApiSupport.cs` の業務例外、障害応答、認証独自JSON、Client／Webのエラー解析をRFC 9457へ整合させる。ASP.NET Coreの `Results.Problem`／`IProblemDetailsService` 等を優先し、`type` のURI、HTTP状態とstatusの一致、title/detail、必要なfield、競合時必須latest（個別契約のnull含む）、未知拡張の無視、異常応答、圧縮・401認証ヘッダー・HTTP境界の本文なし応答を検証する。認証はHTTP状態による分岐と安全な説明を維持し、OAuthには適用しない。成功応答・認可・再送・競合解消・データ整合性を維持する。全経路の実装照合・実行検証は未実施。
 
 **JSON列挙値（DEC-443）**：正本は[JSON列挙値](common/validation.md#json列挙値)。役割・収支区分・税設定・周期の入力は大小文字非区別、出力は定義名称に統一する。標準 `JsonStringEnumConverter`（`allowIntegerValues: false`）を優先して利用可能な範囲を確認する。標準変換が数値文字列・前後空白・複数名称・未定義値を受理する場合や、名称検証を版照合前に移す場合には、標準の名前照合などを使用して個別契約を維持する。入力型・名称の許容値を版照合前に検証し、権限の実値変更・無変更・同一要求・不正値・古い版との優先順位を検証する。税区分コードはマスタ識別子であり対象外。認証固有の値・DB契約・既存の計算を維持する。全経路の実装照合、採用版での変換動作・実行検証は未実施。
@@ -295,7 +297,7 @@ docs/specs/api/
 
 **検索用正規化の共通化**：既存確定契約を[検索用正規化](common/validation.md#検索用正規化)に集約し、レシート・振替の一覧／履歴候補／自動補完から参照する。検索語の空白保持、独自文字数上限なし、元文字列の完全一致・重複除去・空候補除外、ページング前の条件適用、保存・再送・カーソルの照合との分離を維持する。現行のReceiptSearchText.Normalizeを確認済み。振替への共通方式適用・旧履歴クエリ100文字制限・空候補除外などの既存実装差分は各台帳記載に従う。新規業務仕様は追加しない。実行テスト未実施。
 
-**要求IDの不一致再使用（DEC-445）**：正本は[共通再送](common/retries.md#要求の識別再送)・[業務エラー](common/errors.md#共通エラーコード)・[認証アカウント](auth/accounts.md#作成再送と招待管理)。成功記録のある要求IDの不一致再使用は422とし、業務エラーのtypeは `urn:monetail:problem:request_conflict` を維持する。認証側は既存の安全な説明とHTTP状態による分岐を維持する。RFC 9110 §15.5.21およびIETF Idempotency-Key草案の分類を参考とする。API・Client・Web・テストの409依存箇所を照合し、異なる操作者・操作・対象・正規化済み内容、既存の認可・同一成功再送・原子性・元要求情報の非開示・結果不明要求の保持を検証する。その他の409・保存・保持期間は変更しない。全経路の実装照合・実行検証は未実施。
+**要求IDの不一致再使用（DEC-445）**：正本は[共通再送](common/retries.md#要求の識別再送)・[業務エラー](common/errors.md#共通エラーコード)・[認証アカウント](auth/accounts.md#作成再送と招待管理)。成功記録のある要求IDの不一致再使用は422とし、業務エラーのtypeは `https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#request_conflict` を維持する。認証側は既存の安全な説明とHTTP状態による分岐を維持する。RFC 9110 §15.5.21およびIETF Idempotency-Key草案の分類を参考とする。API・Client・Web・テストの409依存箇所を照合し、異なる操作者・操作・対象・正規化済み内容、既存の認可・同一成功再送・原子性・元要求情報の非開示・結果不明要求の保持を検証する。その他の409・保存・保持期間は変更しない。全経路の実装照合・実行検証は未実施。
 
 **要求IDのヘッダー化（DEC-446）**：正本は[Idempotency-Keyヘッダー](common/retries.md#idempotency-keyヘッダー)。再送対象の9業務機能と認証アカウント作成POSTで、要求IDをJSON・クエリではなくHTTPヘッダーに指定する。IETF草案の単一Structured Field Stringを使用し、標準ヘッダー取得・Guid解析を優先する。認証・基本権限・JSON共通検証と段階4の入力検証、欠落／複数値／不正構文／空UUID、field、同値UUID・同一成功再送・422の不一致再使用・同時再送・書込原子性・Client／Webの送信処理を検証する。成功記録の物理保存、保持期間、対象操作、認可、応答契約は維持する。全経路の実装照合・実行検証は未実施。
 

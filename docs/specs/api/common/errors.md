@@ -4,11 +4,11 @@
 
 ## 業務エラー本文
 
-業務エラーは[RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457.html)のJSONオブジェクトを `application/problem+json` で返す。個別エラー表の識別子（例：`invalid_input`）は `type` の末尾を表し、実際のURIは `urn:monetail:problem:<識別子>` とする。URI全体を機械判定に用いる。
+業務エラーは[RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457.html)のJSONオブジェクトを `application/problem+json` で返す。個別エラー表の識別子（例：`invalid_input`）は `type` の末尾を表し、実際のURIは `https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#<識別子>` とする。URI全体を機械判定に用いる。各識別子は本書の固定アンカーに対応する。API・ClientはURIを識別子として使用し、通信中にGitHubへアクセスしない。配備先URLに依存させない。問題種別URIは文書の移動やリポジトリの移行だけを理由に変更しない。
 
 | 項目 | 型 | 内容 |
 | --- | --- | --- |
-| `type` | 必須文字列 | 問題種別URI（例：`urn:monetail:problem:invalid_input`） |
+| `type` | 必須文字列 | 問題種別URI（例：`https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input`） |
 | `title` | 必須文字列 | 問題種別の短い説明 |
 | `status` | 必須整数 | 実際のHTTP状態と一致 |
 | `detail` | 必須文字列 | 利用者向けの説明。具体的な文言は実装側で管理し、Clientの処理分岐には使用しない |
@@ -34,20 +34,37 @@
 
 | HTTP状態 | typeの末尾識別子 | 意味 |
 | --- | --- | --- |
-| 400 | `invalid_input` | 要求形式・入力値・業務入力制約の不備 |
-| 400 | `invalid_cursor` | カーソル不正・改ざん・検証不能・検索条件等の不一致（[ページング](pagination.md)） |
-| 400 | `master_changed` | レシート・振替の個別契約で定める保存済みの参照値と現行マスタとの不整合 |
-| 403 | `forbidden` | 操作に必要な権限がない |
-| 404 | `not_found` | 家計簿不存在・未参加、または個別契約で定める対象不存在 |
-| 409 | `revision_conflict` | 更新版の競合（[更新版・原子性](concurrency.md)） |
-| 422 | `request_conflict` | 成功記録がある要求IDの不一致再使用（[再送](retries.md)） |
-| 409 | `created_result_deleted` | 個別契約で定める同一作成要求の再送で、作成結果が削除済み |
-| 409 | `duplicate_name` | 人物・科目・支払方法の個別契約で定める同名登録・更新 |
-| 409 | `referenced` | 家計簿・人物・科目・支払方法の削除を妨げる業務記録・参照が残る |
-| 409 | `period_conflict` | 人物・科目・支払方法の期間変更により、期間検証対象の既存記録が有効期間外となる |
-| 503 | `store_unavailable` | 業務処理の保存先障害等 |
+| 400 | <a name="invalid_input"></a>`invalid_input` | 要求形式・入力値・業務入力制約の不備 |
+| 400 | <a name="invalid_cursor"></a>`invalid_cursor` | カーソル不正・改ざん・検証不能・検索条件等の不一致（[ページング](pagination.md)） |
+| 400 | <a name="master_changed"></a>`master_changed` | レシート・振替の個別契約で定める保存済みの参照値と現行マスタとの不整合 |
+| 403 | <a name="forbidden"></a>`forbidden` | 操作に必要な権限がない |
+| 404 | <a name="not_found"></a>`not_found` | 家計簿不存在・未参加、または個別契約で定める対象不存在 |
+| 409 | <a name="revision_conflict"></a>`revision_conflict` | 更新版の競合（[更新版・原子性](concurrency.md)） |
+| 422 | <a name="request_conflict"></a>`request_conflict` | 成功記録がある要求IDの不一致再使用（[再送](retries.md)） |
+| 409 | <a name="created_result_deleted"></a>`created_result_deleted` | 個別契約で定める同一作成要求の再送で、作成結果が削除済み |
+| 409 | <a name="duplicate_name"></a>`duplicate_name` | 人物・科目・支払方法の個別契約で定める同名登録・更新 |
+| 409 | <a name="referenced"></a>`referenced` | 家計簿・人物・科目・支払方法の削除を妨げる業務記録・参照が残る |
+| 409 | <a name="period_conflict"></a>`period_conflict` | 人物・科目・支払方法の期間変更により、期間検証対象の既存記録が有効期間外となる |
+| 503 | <a name="store_unavailable"></a>`store_unavailable` | 業務処理の保存先障害等 |
 
 共通コードの意味を対象の種類によって分けない。同一のHTTP状態でも異なる意味のコードは統合しない。機能固有のコードは機能別APIで定義する。Clientは呼出先・操作・HTTP状態と、Problem Detailsの `type`・`status`・`errors`・`field`・`latest` の共通／個別契約に従って処理し、`title`・`detail` の文言には依存しない。操作に定義されていないtype、HTTP状態とtype／statusの不一致、必須キーの欠落、既知項目の許容されない型・null・項目構成等は正常な業務エラーとして採用せず、[Clientの再送・通信失敗](retries.md#clientの再送通信失敗)に従う。認証・回数制限・圧縮等のHTTP境界エラーは[共通HTTP境界](http.md)に従い、業務エラーコードを新設しない。
+
+## 機能固有の問題種別
+
+固有の成立条件・HTTP状態・エラー箇所はリンク先を正本とする。本表は固定URIの参照先を提供する。
+
+| typeの末尾識別子 | 定義 |
+| --- | --- |
+| <a name="category_income_expense_conflict"></a>`category_income_expense_conflict` | [科目API](../features/categories.md#6-競合失敗応答) |
+| <a name="payment_method_valuation_conflict"></a>`payment_method_valuation_conflict` | [支払方法API](../features/payment-methods.md#6-競合失敗応答) |
+| <a name="self_role_change"></a>`self_role_change` | [参加者API](../features/members.md#6-競合失敗応答) |
+| <a name="self_exclusion"></a>`self_exclusion` | [参加者API](../features/members.md#6-競合失敗応答) |
+| <a name="person_already_assigned"></a>`person_already_assigned` | [参加者API](../features/members.md#6-競合失敗応答) |
+| <a name="invitation_invalid"></a>`invitation_invalid` | [招待API](../features/invitations.md#6-競合失敗応答) |
+| <a name="invitation_used"></a>`invitation_used` | [招待API](../features/invitations.md#6-競合失敗応答) |
+| <a name="invitation_revoked"></a>`invitation_revoked` | [招待API](../features/invitations.md#6-競合失敗応答) |
+| <a name="invitation_expired"></a>`invitation_expired` | [招待API](../features/invitations.md#6-競合失敗応答) |
+| <a name="duplicate_balance"></a>`duplicate_balance` | [残高API](../features/balances.md#6-競合失敗応答) |
 
 ## master_changedの成立条件
 
