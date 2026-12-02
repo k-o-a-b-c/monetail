@@ -28,6 +28,19 @@ UUID値と生成バージョン、DBの一意性・参照制約、IDによる順
 
 取引日時は時差変換せず、入力日時の暦日部分を業務上の日付とする。秒精度・オフセットなしという業務契約を維持する。UTC日時はUTCで保存し、読取時もUTCとして扱う。SQLiteのTEXTはDateTime.Kindを保持しないため、UTC列の読取で必要なKindの設定は行うが、保存文字列の独自形式は設けない。標準ライブラリ固有の保存モデルは維持する。APIの日時表現は[共通API契約](../api/common/validation.md#日付日時)に従い、DBの形式と区別する。
 
+## 数値・真偽値の保存
+
+[Microsoft.Data.Sqliteの標準マッピング](https://learn.microsoft.com/ja-jp/dotnet/standard/data/sqlite/types)に従う。列ごとの値域・NULL許容・既定値・物理制約は各DB正本に従う。
+
+| 用途 | C#型 | SQLite型 | 保存方法 |
+| --- | --- | --- | --- |
+| レシート・振替の金額、数量、表示順等 | int（Int32） | INTEGER | 整数 |
+| 残高・評価額等 | long（Int64） | INTEGER | 整数 |
+| 税率・率値引等 | decimal（Decimal） | TEXT | 標準の十進表記 |
+| 真偽値 | bool | INTEGER | false=0、true=1 |
+
+Decimalの精度を保持し、REALへの変換・保存のための丸め・小数部末尾ゼロ除去等の独自変換を行わない。比較・計算はDecimal値として扱い、TEXTの字句順や表記の一致に依存しない。数値の0とNULLは区別する。Int32・Int64の使い分け・業務上の値域・既存の確定済み物理制約を維持する。SQLiteの型アフィニティだけではC#型の値域・業務制約を保証しない。APIの数値表現・入力検証・同値判定は[共通API契約](../api/common/validation.md)に従う。
+
 ## ハッシュの保存
 
 アプリ独自のセッション識別子・認証招待コード・家計簿招待トークン・認証／業務の成功再送記録に用いるSHA-256ハッシュは、32バイトの生のダイジェストを `BLOB NOT NULL`（C# `byte[]`）で保持する。16進数やBase64への文字列変換を保存のために行わない。照合はバイト列の値で行う。ハッシュの入力と正規化、秘密値の扱いは各契約に従う。Identity・OpenIddictの標準保存モデルやDBに保存しないカーソル、HTTP上の表現は変更対象としない。

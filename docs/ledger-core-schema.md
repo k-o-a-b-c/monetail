@@ -94,7 +94,7 @@
 | `tax_category_code` | TEXT・不可 | `tax_categories.code`へのRESTRICT FK |
 | `valid_from` | TEXT・不可 | 適用開始日 `YYYY-MM-DD`、当日を含む |
 | `valid_to` | TEXT・可 | 適用終了日、当日を含む。NULLは終了なし |
-| `rate` | TEXT・可 | 百分率のDecimal（8は8%）。REALに変換せず精度を保持 |
+| `rate` | TEXT・可 | 百分率のDecimal（8は8%）。[共通DB仕様](specs/db/common.md#数値真偽値の保存)に従う |
 | `revision` | TEXT・不可 | 履歴行の編集用UUID版・EF同時実行トークン |
 
 - 実在する日付、開始≦終了をCHECK。税区分・開始日・終了日の索引を持つ。

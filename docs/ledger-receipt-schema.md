@@ -96,13 +96,13 @@ CREATE UNIQUE INDEX ux_ledger_receipt_groups_category
 | `quantity` | INTEGER NOT NULL | 数量、1以上・Int32上限以下 |
 | `unit_discount_amount` | INTEGER NOT NULL | 1単位の値引額、符号付きInt32（旧版`discount_fee`） |
 | `discount_rate` | TEXT NOT NULL | 率値引（%）、Decimal、0～100、小数可 |
-| `tax_rate` | TEXT NULL | **実税率（%）、Decimal。NULL=非課税、'0'=課税0%** |
+| `tax_rate` | TEXT NULL | **実税率（%）、Decimal。NULL=非課税、数値0=課税0%** |
 | `expense_type` | TEXT NOT NULL | `Fixed` / `Variable` / `Excluded` |
 | `occurrence_type` | TEXT NOT NULL | `Regular` / `Irregular` / `Temporary` |
 | `memo` | TEXT NULL | 明細自由記述。空欄は`null`、上限100 UTF-16コード単位 |
 
 - 明細・レシート合計の計算は[計算契約](12-calculation-contract.md)、入力値の検証は[レシートAPI](specs/api/features/receipts.md)を正本とする。
-- `discount_rate` と `tax_rate` はDecimal文字列のTEXT保存。非課税NULLと課税0%を区別し、TEXTの辞書順で税率を比較しない。APIの形式・同値判定は[レシートAPI](specs/api/features/receipts.md)に従う。
+- `discount_rate` と `tax_rate` は[共通DB仕様](specs/db/common.md#数値真偽値の保存)に従うDecimalのTEXT保存。非課税NULLと課税0%を区別する。APIの形式・同値判定は[レシートAPI](specs/api/features/receipts.md)に従う。
 - 税率は明細ごとに保存し、同じグループに非課税・課税0%・複数税率を混在させられる。税率の候補・初期選択は[画面仕様](ledger-receipt-ui.md)（非課税科目は履歴なしでも非課税）、保存時の有効性検証は[レシートAPI](specs/api/features/receipts.md)に従う。
 - 税込・税抜と端数方式はレシート単位に保持する。合計・参考額の計算規則は[計算契約](12-calculation-contract.md)に従う。
 - 費用区分・発生区分・周期の業務制約は[レシートAPI](specs/api/features/receipts.md)、初期値は[画面仕様](ledger-receipt-ui.md)に従う。
