@@ -41,7 +41,7 @@
 
 ### Webセキュリティヘッダー
 
-固定HTTPSオリジンの応答にHSTSを適用する。`Strict-Transport-Security: max-age=2592000`（30日）とし、`includeSubDomains`・`preload` は付けない。信頼するプロキシ経由のHTTPS終端にも適用する。[配備・運用](../../../deployment.md#通信認証)を参照。
+固定HTTPSオリジンの応答にHSTSを適用する。`Strict-Transport-Security: max-age=31536000`（365日）とし、`includeSubDomains`・`preload` は付けない。信頼するプロキシ経由のHTTPS終端にも適用する。[配備・運用](../../../deployment.md#通信認証)を参照。
 
 認証・管理、業務API・招待画面、OAuth・Discoveryの保護経路では、成功・失敗を問わず次の既存ヘッダーを返す。
 
