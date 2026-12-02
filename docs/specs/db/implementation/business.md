@@ -20,4 +20,12 @@
 
 [共通DB仕様](../common.md#数値真偽値の保存)の標準マッピングを使用する。現行のLedgerReceiptModel・TaxModel・LedgerTransferModelで税率・率値引のTEXT、整数値の制約等を確認した。数値型・値域、非課税NULLと課税0%、無変更判定・要求同一性・計算精度を維持し、独自のDecimal表記変換が残る場合は整理する。採用版の標準マッピング、生成スキーマ、Decimalの同値比較・精度境界・末尾ゼロ、Int32/Int64境界と真偽値、確定済みDB制約の実行検証は未実施。残高・評価額等の未実装項目も同じ共通仕様に従う。
 
+## 列挙型の保存
+
+[共通DB仕様](../common.md#列挙型の保存)に従い、参加者のrole、科目のincome_expense、レシートのtax_inclusion_mode・tax_rounding_mode・recurrence_unit、明細のexpense_type・occurrence_typeを型付きenum/INTEGERに揃える。現行LedgerCategoryModelはIncomeExpenseKindの文字列変換、LedgerModelはroleの文字列CHECK、LedgerReceiptModelは税込税抜の整数および他の文字列CHECKを持つ。物理CHECKとクエリを整数へ整合させ、APIの文字列契約・認可・計算・NULL規則・並び順・再送を維持する。採用版のマッピングと実DB検証は未実施。
+
+### 未決定事項
+
+- 各列挙型の永続化数値割当の確定。既存コードにはIncomeExpenseKindの暗黙値 Income=0・Expense=1、および現行税設定の税込0・税抜1がある。その他の型の数値割当も含め、承認後に対象DB正本へ記載する。推測による数値割当で実装しない。
+
 業務DB全体の詳細照合、生成スキーマ・実行検証は未実施。
