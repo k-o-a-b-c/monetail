@@ -16,6 +16,10 @@
 
 [共通DB仕様](../common.md#制約名索引名トリガー名)に従い、現行の明示的な `CK_` 名を `ck_` に揃え、その他の明示名も同規則で照合する。LedgerModel・LedgerCategoryModel・LedgerReceiptModel・LedgerTransferModel・TaxModel等のCHECK、明示索引、初期化時のトリガー、構造検証・生SQL・関連テストを整合させる。自動生成名は維持し、制約・索引・トリガーの意味・構成は変更しない。実DB検証は未実施。
 
+## 索引の構成
+
+[共通DB仕様](../common.md#索引の構成)に従い、現行LedgerModel・LedgerCategoryModel・LedgerReceiptModel・LedgerTransferModel・TaxModelの明示索引とEF規約・PK/UNIQUEによる生成索引を実SQLiteで照合する。家計簿単位・所有者単位・子FK・明細の表示順・日時順・税率期間・参照中削除の検索、残高・支払メモの未実装テーブルを含め、実際のクエリに対する重複・不足を評価する。確定済み一意性と一覧順・カーソルの契約を維持する。個別の追加・削減は実行計画と代表データでの測定後に決定する。生成スキーマ・性能測定は未実施。
+
 ## UUIDの保存形式
 
 現行のN形式等を[共通DB仕様](../common.md#uuidの保存)のTEXT・D形式へ統一する。業務ID・更新版・順序版・要求ID・結果ID（UUIDを保持する場合）・認証ID参照を対象とする。PK/FKと照合パラメーターの大小文字を一致させ、標準Guidマッピング、SQLiteの文字列比較・索引を利用する。UUID値・生成版・同値入力・再送・更新版照合・同日時/同順位のID順・キーセットページングを維持し、実生成スキーマとSQL・実行計画で検証する。既存DBの自動変換やMigrationは追加しない。
