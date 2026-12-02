@@ -25,4 +25,4 @@
 
 人物行に認証IDは保存しない。[参加者DB](members.md)で対応を管理する。人物を参照する参加者・支払方法・明細対象者等の参照元は、家計簿IDを含む複合FK（RESTRICT）で保護する。参照が残る場合は人物を削除せず、対応を自動解除しない。
 
-人物一覧の順序版は[ledgers](ledgers.md#ledgers)に保持する。順位は[表示順管理](../common.md#表示順管理)に従う。payment_order_revisionは人物作成時に独立したUUID v4を初期化し、支払方法が0件でも保持する。人物属性の更新版・人物一覧の順序版と独立させる。各版の照合・更新条件は[共通DB](../common.md#更新版順序版の生成と照合)と[人物API](../../api/features/persons.md)・[支払方法API](../../api/features/payment-methods.md)に従い、人物属性の編集に支払方法順序版の一致を一律要求しない。
+人物一覧の順序版は[ledgers](ledgers.md#ledgers)に保持する。順位は[表示順管理](../common.md#表示順管理)に従う。payment_order_revisionは人物作成時に独立した順序版を初期化し、支払方法が0件でも保持する。人物属性の更新版・人物一覧の順序版と独立させる。各版の照合・更新条件は[共通DB](../common.md#更新版順序版の生成と照合)と[人物API](../../api/features/persons.md)・[支払方法API](../../api/features/payment-methods.md)に従い、人物属性の編集に支払方法順序版の一致を一律要求しない。

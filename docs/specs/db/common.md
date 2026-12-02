@@ -37,7 +37,7 @@ EF Coreや標準ライブラリが自動生成する名前は標準のままと�
 
 Monetail独自のUUID（認証ID、業務ID、参照ID、要求ID、更新版・順序版）はSQLiteのTEXTにハイフン付き36文字の標準D形式で保存する。C#ではGuidを基本とし、[Microsoft.Data.Sqliteの標準マッピング](https://learn.microsoft.com/ja-jp/dotnet/standard/data/sqlite/types)を優先する。NULL許容は各列の仕様に従う。UUIDの大文字・小文字は採用版の標準マッピングに揃え、同じキーのPK・FK・照合パラメーターで表記が混在しないようにする。Identity・OpenIddictの標準モデルと非UUIDの識別子・トークン等の固有形式は維持する。文字列型の認証IDを参照する場合も参照元・参照先で同じ保存表記を使用する。
 
-UUID値と生成バージョン、DBの一意性・参照制約、IDによる順序・ページングの契約を維持する。APIの入出力は[共通UUID契約](../api/common/validation.md#uuid)に従い、出力の小文字D形式はDBの表記と区別する。
+APIが生成する識別子・行更新版・順序版の生成バージョンおよびAPI入出力は[共通UUID契約](../api/common/validation.md#uuid)を正本とする。DB固有の識別子の生成条件は対象DB仕様に従う。UUID値、DBの一意性・参照制約、IDによる順序・ページングの契約を維持し、API出力の小文字D形式はDBの表記と区別する。
 
 ## 日付・時刻・日時の保存
 
@@ -90,7 +90,7 @@ Monetail独自の列では、UUID・更新版・順序版、作成・更新日�
 
 ### 更新版・順序版の生成と照合
 
-Monetail独自の更新版・順序版は、[更新版・原子性のAPI契約](../api/common/concurrency.md)と各機能の変更条件に従い、対象操作を担当するC#処理でUUID v4を明示的に生成・設定する。DB DEFAULT・トリガー・SaveChangesの一律自動生成処理（Interceptor等）は設けない。属性版と順序版の独立性、子データの変更に伴う親の版更新、無変更時の版保持、監査列の更新条件を維持する。楽観的排他にはEF Core標準のConcurrency Tokenを優先し、行更新版を照合する操作に使用する。順序版はエンティティ全体のConcurrency Tokenとして一律に設定せず、対象操作が要求する版だけを書込トランザクション内で個別に照合する。順序変更・一覧構成変更・最終選択保存など、行更新版の照合を要求しない操作では、その版を更新条件に加えない。標準の変更追跡・SaveChangesで契約を満たせない場合は、必要な条件と変更列だけを指定したEF Core標準のExecuteUpdate等を用い、影響行数を確認する。集合・複数行の更新、版照合、認可、再送記録は同一書込トランザクション内で保証する。Identity・OpenIddict固有のConcurrencyStamp等の標準動作は変更しない。
+Monetail独自の更新版・順序版は、[更新版・原子性のAPI契約](../api/common/concurrency.md)と各機能の変更条件に従い、対象操作を担当するC#処理で[共通UUID契約](../api/common/validation.md#uuid)に従うUUIDを明示的に生成・設定する。DB DEFAULT・トリガー・SaveChangesの一律自動生成処理（Interceptor等）は設けない。属性版と順序版の独立性、子データの変更に伴う親の版更新、無変更時の版保持、監査列の更新条件を維持する。楽観的排他にはEF Core標準のConcurrency Tokenを優先し、行更新版を照合する操作に使用する。順序版はエンティティ全体のConcurrency Tokenとして一律に設定せず、対象操作が要求する版だけを書込トランザクション内で個別に照合する。順序変更・一覧構成変更・最終選択保存など、行更新版の照合を要求しない操作では、その版を更新条件に加えない。標準の変更追跡・SaveChangesで契約を満たせない場合は、必要な条件と変更列だけを指定したEF Core標準のExecuteUpdate等を用い、影響行数を確認する。集合・複数行の更新、版照合、認可、再送記録は同一書込トランザクション内で保証する。Identity・OpenIddict固有のConcurrencyStamp等の標準動作は変更しない。
 
 ### 表示順管理
 
