@@ -77,9 +77,9 @@ APIの列挙値の文字列表現は[共通API契約](../api/common/validation.m
 
 ## 既定値と初期値
 
-Monetail独自の列では、UUID・更新版・順序版、作成・更新日時、表示順、仮登録フラグ、評価額属性等の初期値をC#の作成処理で設定し、同じ値のDB DEFAULTを重複して設けない。業務契約で定義された値・採番・設定時点を維持する。任意項目を未設定とする場合はNULLを使用し、冗長な `DEFAULT NULL` は指定しない。必須列のNOT NULLを維持する。
+Monetail独自の列では、UUID・更新版・順序版、作成・更新日時、表示順、仮登録フラグ、評価額属性等の初期値をC#の作成処理で設定し、DB DEFAULTは個別仕様で明記した例外を除き設けない。業務契約で定義された値・採番・設定時点を維持する。任意項目を未設定とする場合はNULLを使用し、冗長な `DEFAULT NULL` は指定しない。必須列のNOT NULLを維持する。
 
-セキュリティ上の例外として、独自のアカウント有効状態 `AspNetUsers.is_enabled` はC#のbool初期値falseとDBの `DEFAULT 0` を維持する。有効化は認証APIの確定契約に従う。Identity・OpenIddictの標準モデル・既定値と、確定済みの初期マスタデータは変更しない。画面の入力初期値・APIの必須項目・省略時の意味は各仕様に従い、DB DEFAULTでAPIの入力検証を代替しない。
+セキュリティ上の例外は[認証アカウントDB](auth/identity.md#標準モデルと独自拡張)の `AspNetUsers.is_enabled` とする。有効化は認証APIの確定契約に従う。Identity・OpenIddictの標準モデル・既定値と、確定済みの初期マスタデータは変更しない。画面の入力初期値・APIの必須項目・省略時の意味は各仕様に従い、DB DEFAULTでAPIの入力検証を代替しない。
 
 ## 整合性
 
