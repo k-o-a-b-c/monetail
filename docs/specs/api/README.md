@@ -264,9 +264,11 @@ docs/specs/api/
 
 **日付・日時の共通形式（DEC-395・439）**：正本は[日付・日時](common/validation.md#日付日時)。業務・認証APIのUTC日時は標準JSON日時処理を優先し、秒精度・末尾Zへの固定変換を不要とする。現行招待API・認証API・ClientのUTC日時のシリアライズと読取を照合し、`Z`／`+00:00`、小数秒あり／なしのUTC値を扱えること、既存の保存精度、期限判定と境界条件を維持することを検証する。暦日・年月・ローカル取引日時の確定契約は維持し、年の両端、閏日、実在しない日付・時刻、固定桁、取引日時のオフセット・小数秒拒否、エラー優先順位を検証する。現行実装・テストとの全件照合・実行検証は未実施。
 
+**Clientの応答検証（DEC-453）**：正本は[Clientの応答検証](common/validation.md#clientの応答検証)・[共通再送](common/retries.md#clientの再送通信失敗)。APIの出力・入力制約は変更せず、ClientのMonetail独自JSON応答は標準デシリアライズと未知項目の無視を優先する。必須キー、型、null、重複キー、数値精度、不正Unicode、HTTP状態・問題種別、要求対象の対応、必要な整合性・本文上限・書込結果不明時の保持を検証する。Clientでは `UnmappedMemberHandling=Skip`、`AllowDuplicateProperties=false`、必須項目・null許容設定等の標準機能を優先し、API要求用設定と区別する。標準機能で保証できない配列内null等の必要な検証は残す。既存の全応答経路・業務再検証を照合し、安全性に不要な重複処理を整理する。認証固有プロトコルは維持。全経路の実装照合・実行検証は未実施。
+
 **JSON本文の検証順序（DEC-452）**：正本は[共通の検証原則](common/validation.md#共通の検証原則)。基本認可後の段階4にJSON構文・文字コード・Unicode・全階層の構造／キー・型・必須項目の検証を集約する。Content-Typeの415・圧縮・本文上限・受付時認証のHTTP境界は維持する。標準デシリアライズを優先し、基本認可をバインディングより前に保証する。書込トランザクション内の認可、認証固有のチャレンジ消費、再送・個別認可・版・入力制約は維持する。未参加と構文不正の404、基本権限不足と未知キーの403、認可済み要求の400、書込非変更を確認する。実装経路・採用版での動作・実行検証は未確認。
 
-**JSONキー検証の標準機能優先**：認証・業務APIの大小文字区別・未知／重複キー拒否は既存契約を維持する。 [.NET 10の厳密なJSON設定](https://learn.microsoft.com/ja-jp/dotnet/core/whats-new/dotnet-10/libraries#strict-json-serialization-options)（`PropertyNameCaseInsensitive=false`、`UnmappedMemberHandling=Disallow`、`AllowDuplicateProperties=false`）を優先し、必要に応じて `JsonDocumentOptions` の標準機能も比較する。`Strict` プリセットはnull許容注釈と必須コンストラクタ引数にも影響するため、camelCase、必須／省略／null、PATCHの項目存在判定、認証固有のWebAuthn標準オブジェクト等を確認して、適合する設定のみ採用する。DEC-452に従い全階層の本文検証を段階4に集約し、既存の入力制約・失敗応答・認可・再送契約を維持し、必要な個別検証以外の重複処理を削除する。全経路の置換可能性と実行検証は未確認。
+**JSONキー検証の標準機能優先**：認証・業務APIの要求側の大小文字区別・未知／重複キー拒否は既存契約を維持する。Clientの応答側はDEC-453に従う。 [.NET 10の厳密なJSON設定](https://learn.microsoft.com/ja-jp/dotnet/core/whats-new/dotnet-10/libraries#strict-json-serialization-options)（`PropertyNameCaseInsensitive=false`、`UnmappedMemberHandling=Disallow`、`AllowDuplicateProperties=false`）を優先し、必要に応じて `JsonDocumentOptions` の標準機能も比較する。`Strict` プリセットはnull許容注釈と必須コンストラクタ引数にも影響するため、camelCase、必須／省略／null、PATCHの項目存在判定、認証固有のWebAuthn標準オブジェクト等を確認して、適合する設定のみ採用する。DEC-452に従い全階層の本文検証を段階4に集約し、既存の入力制約・失敗応答・認可・再送契約を維持し、必要な個別検証以外の重複処理を削除する。全経路の置換可能性と実行検証は未確認。
 
 **問題種別URI（DEC-451）**：正本は[業務エラー本文](common/errors.md#業務エラー本文)。RFC 9457 §3.1.1に従い共通エラー仕様書の固定HTTPS URIを使用する。共通・機能固有の全問題種別のアンカー、API・ClientのURI全体の照合、認証のabout:blank、実行時にGitHubアクセスを行わないことを確認する。HTTP状態・エラー内容・認可・原子性・再送は維持する。GitHub上のアンカー表示と実行検証は未実施。
 

@@ -51,6 +51,8 @@
 
 ### JSON応答とクエリ
 
+- Monetail独自JSON応答の呼出側は[Clientの応答検証](../common/validation.md#clientの応答検証)に従い未知項目を無視し、必須項目・既知の型・認証状態等に必要な検証を維持する。OAuth・WebAuthn固有の応答契約とセキュリティ検証は変更しない。
+
 - Monetail独自の認証ID・要求IDのUUID入出力形式と値照合は[共通UUID契約](../common/validation.md#uuid)に従う。アカウント作成の要求IDは[Idempotency-Keyヘッダー](../common/retries.md#idempotency-keyヘッダー)で送信する。認証固有の検証順序・失敗応答・OAuth／WebAuthnの値の形式は各固有契約に従う。
 
 - Monetail独自の成功JSONでは、各機能別の応答項目を返す。nullableと明記した項目はnullで返せる。文字列・真偽値・整数・オブジェクト・配列はJSONの型として区別する。

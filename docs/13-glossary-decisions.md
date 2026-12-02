@@ -621,6 +621,7 @@
 | DEC-450 | **利用者確認済み（2026-12-02）** | 業務入力エラーを標準errors形式に変更 | invalid_inputの項目特定はHttpValidationProblemDetailsのerrorsとし、同一段階で1件以上を許容する。全件収集不要。問題種別・認可・再送・版の優先条件、他種別のfield・latest、認証固有応答を維持。正本は[共通エラー](specs/api/common/errors.md#エラー箇所の指定)。 |
 | DEC-451 | **利用者確認済み（2026-12-02）** | 業務Problem Detailsの問題種別URIを共通エラー仕様書に統一 | 共通エラー仕様書の固定HTTPS URIと問題種別識別子のアンカーを使用する。未登録の独自URNは使用しない。実行時の外部アクセス・配備先依存は不要。既存の問題種別・HTTP状態・認証のabout:blankは維持。正本は[業務エラー本文](specs/api/common/errors.md#業務エラー本文)。 |
 | DEC-452 | **利用者確認済み（2026-12-02）** | 業務JSON本文の検証を基本認可後に集約 | JSON文字コード・構文・Unicode・全階層の構造と許可キー・型・必須項目等を段階4に集約する。Content-Type・圧縮・本文上限・受付時認証のHTTP境界、認証固有の検証順序、入力制約・再送・個別認可・原子性は維持。正本は[共通の検証原則](specs/api/common/validation.md#共通の検証原則)。 |
+| DEC-453 | **利用者確認済み（2026-12-02）** | Clientの応答検証を標準機能優先に整理 | Monetail独自JSON応答の未知項目を無視する。既知の必須キー・型・null・重複・不正JSON、値の正確性、HTTP状態・対象・問題種別・後続処理に必要な整合性を維持し、API業務制約の一律再検証は不要とする。APIの出力・入力契約・認証固有プロトコル・結果不明処理は維持。正本は[Clientの応答検証](specs/api/common/validation.md#clientの応答検証)。 |
 
 ## 4. 仕様変更の原則（提案）
 
