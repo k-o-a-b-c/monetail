@@ -98,7 +98,7 @@
 | `revision` | TEXT・不可 | 履歴行の編集用UUID版・EF同時実行トークン |
 
 - 開始≦終了をCHECK。日付の書式・実在日は取込処理で検証する。税区分・開始日・終了日の索引を持つ。
-- 同じ税区分で期間を重複させない。INSERT/UPDATEのSQLiteトリガーで、両端を含む区間と終了なしを照合する。更新では自分の旧行だけを除外し、税区分変更時も移動先を照合する。同時書込みもSQLiteの書込直列化と同じトリガーで保護する。
+- 同じ税区分で期間を重複させない。両端を含む区間と終了なしの重複は全履歴同期CLIで検証する。[共通DB仕様](specs/db/common.md#独自トリガー)に従いINSERT/UPDATEの重複防止トリガーは設けない。書込権を確保したトランザクションで最新状態と希望状態を検証し、同時更新を直列化する。
 - 例：4/1〜9/30の次は10/1から設定できる。9/30からの別履歴は重複。期間の隙間は許可し、日付に対応する履歴がなければ、別の日付や別区分の税率を勝手に代用しない。
 - **税率履歴の`rate`は、`Standard`・`ReducedFood`・`ReducedNewspaper`を含めてNULLを許可する**（D4-0でDB制約・回帰テスト実装済み）。`Exempt`は引き続きNULL必須とする。課税区分のNULLは当該期間に税を加算しないことを示し、課税`0%`（Decimalの`0`）とは別値。**「該当する履歴行あり・rate=NULL」と「該当する履歴行なし」は区別**する。前者は新規明細の非課税（実税率NULL）を初期選択でき、後者は課税区分の初期税率未選択。数値の読書きは.NET Decimalを使用し、数値の解析・入力検証はアプリ側の責務とする（生SQLも同様）。**`TaxModel`のCHECK緩和と`CategoryTaxSchemaTests`の境界・NULL回帰はD4-0で実装済み。**
 - **境界日を含む履歴の例**：`Standard`の`validFrom=0001-01-01`〜`validTo=1989-03-31`を`rate=NULL`とし、`1989-04-01`〜`1997-03-31`を`rate=3`とすれば、各日の初期税率を正しく選択できる。入力日と率の具体例は独立の履歴行で表す。前者と後者の日付に重なりがないことを検証する。これらを`initialize-db`で自動投入するものではない。
@@ -111,9 +111,9 @@
 - `sync-tax-rates --file PATH --dry-run`で希望状態とDB現状の差分を検証・表示し、**DBを変更しない**。実際の更新は`sync-tax-rates --file PATH --apply`を明示する。運営者がAPIサービスを停止し、SQLiteの正しいバックアップを取得した上で実行する。既存DB接続設定を使用し、コマンドから新規DBを作成しない。
 - 入力JSONは[共通税区分・税率履歴API第5節](specs/api/features/tax-rates.md#5-成功応答並び順)のGET成功応答と同じ項目・型で、全税区分・全期間の**希望する完全な履歴集合**を指定する。抜粋ファイルを部分追加の指示と扱わない。 `Exempt`の率はnull必須、他の3区分のnullも有効。率nullは削除ではない。
 - 同一税区分の期間重複・無効日付・数値書式・区分外コード・NULL規則を検証してから反映する。既存行は`(taxCategoryCode,validFrom)`を基準に照合し、値が不変ならID・revisionを維持、終了日・率の変更時だけ更新、新しい開始日は行を追加する。存在しなくなった行は削除候補とし、**通常の`--apply`は削除候補があれば拒否**。削除を許す場合のみ`--apply --allow-delete`を明示する。
-- `--apply`時も最新DBを**書込トランザクション内で再照合**して同じ入力ファイルの全差分を検証する。削除許可の有無・期間重複などを判定した後、終了日の短縮・必要な削除・新規追加を**トリガーが有効なまま安全な順序**で処理する。全件成功時だけコミット、失敗時はロールバック。変更のない再適用はID・revision・保存値を変更しない。
+- `--apply`時も最新DBを**書込トランザクション内で再照合**して同じ入力ファイルの全差分を検証する。削除許可の有無・期間重複などを判定した後、必要な削除・保持行の更新・新規追加を同一トランザクションで処理する。全件成功時だけコミット、失敗時はロールバック。変更のない再適用はID・revision・保存値を変更しない。
 - 実装は`TaxRateSyncCommand`/`TaxRateSync`。引数は上記の操作オプションだけを受け付け、DB接続は他の管理CLIと同じ設定ファイル/環境変数を使用する。未知・重複・矛盾オプション、必須項目の欠落、余分/重複JSONプロパティ、不正なDecimalの丸めを拒否する。空の`rates`も完全な希望状態であり、既存行は全件削除候補となる。
-- dry-runはSQLiteのReadOnly接続、applyはReadWrite接続の`BEGIN IMMEDIATE`で書込権を確保してから現行構造/初期マスタ・全履歴・差分を読み直す。削除→保持行の更新→新規行の追加の順で重複トリガーを維持する。開始日は照合キーとして不変のため、保持行間で開始日をまたぐ拡張は希望状態の重複検証で拒否される。Decimalの数値が同じ表記差だけでは更新せず、保存済み文字列も保持する。
+- dry-runはSQLiteのReadOnly接続、applyはReadWrite接続の`BEGIN IMMEDIATE`で書込権を確保してから現行構造/初期マスタ・全履歴・差分を読み直す。削除・保持行の更新・新規行の追加を原子的に処理し、確定状態で期間の重複がないことを保証する。開始日は照合キーとして不変のため、保持行間で開始日をまたぐ拡張は希望状態の重複検証で拒否される。Decimalの数値が同じ表記差だけでは更新せず、保存済み文字列も保持する。
 - 差分は区分コードのOrdinal昇順・開始日昇順で、追加/変更/削除件数と行ごとの終了日/率の変更前後を標準出力へ表示する。失敗は標準エラーと終了1、成功は0。DB接続文字列や秘密は出力しない。運用手順は[Docker/Tailscale構成例](deployment-examples/docker-tailscale.md#税率履歴の手動同期d4-cli実装済み)を参照。
 - `initialize-db`は履歴0件のまま。正式リリース前にMigrationや既存スキーマの自動変換を行わない。DB制約緩和後の最新スキーマで新規DBを作成する。CLIによる履歴変更は保存済みレシートを自動書換えしない。
 
@@ -187,7 +187,7 @@ HTTP・JSON・認証・認可・失敗応答の正本は[共通税区分・税�
 
 ## 支払方法マスタの物理DB構成（DEC-133・実装済み）
 
-DEC-123〜132とDEC-305〜311の確定仕様に従い、SQLite/EF Coreの**物理テーブル・9列（現行8列に評価額属性を追加）＋人物表1列・PK・FK・UNIQUE・索引・CHECKを採用する**。評価額属性は未実装。旧版の`m_payment_classification`をそのまま再利用せず、家計簿単位の新テーブル`ledger_payment_methods`を設ける。所有者変更はDEC-131で禁止され、**DBトリガーでの強制はDEC-134で確定**した。
+DEC-123〜132とDEC-305〜311の確定仕様に従い、SQLite/EF Coreの**物理テーブル・9列（現行8列に評価額属性を追加）＋人物表1列・PK・FK・UNIQUE・索引・CHECKを採用する**。評価額属性は未実装。旧版の`m_payment_classification`をそのまま再利用せず、家計簿単位の新テーブル`ledger_payment_methods`を設ける。所有者変更はDEC-131で禁止し、API・C#の更新処理で保証する（DEC-499）。
 
 | 保存先・列 | SQLite型 | NULL | 用途 |
 | --- | --- | --- | --- |
@@ -231,7 +231,7 @@ CREATE INDEX ix_ledger_payment_methods_owner_order
 - **主キー・外部キー：** `(ledger_id, id)`を主キーとし、支払方法を参照する今後のレシート・振替両側・残高・支払メモ等も**家計簿IDを含む複合FK**で参照する。`ON DELETE CASCADE`は使わずRESTRICT（DEC-125）。同一家計簿の人物しか所有者にできず、その人物に支払方法があれば人物削除は不可。
 - **名前の一意性：** 所有者必須なので`(ledger_id, owner_person_id, name)`の通常のUNIQUEでよい。APIは保存用フリーテキストの共通契約に従って正規化・検証する。**SQLiteの`length()`はUTF-16コード単位と一致しない場合がある**ため、同じ100文字チェックを単純なSQLite `length(name)`制約で重ねない。SQLの`BINARY`照合を一意制約にも適用する。
 - **有効期間：** `DateOnly?`をISO固定桁`YYYY-MM-DD`で保存する。日付の実在・形式はAPIで検証し、DB CHECKで両端の前後関係を守る（DEC-119〜122）。既存のレシート・振替・残高・評価額等が期間外となる変更は[支払方法API](specs/api/features/payment-methods.md)に従い同一書込処理で拒否する（DEC-121）。
-- **所有者の不変性：** API編集DTOには所有者変更を含めず、DBでも`BEFORE UPDATE OF owner_person_id`トリガーにより実際に値が変わる更新を拒否する（DEC-134）。通常操作での誤作成訂正は未使用なら削除→新規（DEC-131）。
+- **所有者の不変性：** API編集DTOには所有者変更を含めず、C#の更新処理でも変更しない。DBトリガーは設けない（DEC-499）。通常操作での誤作成訂正は未使用なら削除→新規（DEC-131）。
 - **並び順：** 1人物内で`display_order ASC, id ASC`を使用。順序のUNIQUEは設けない。0件の人物でも`payment_order_revision`は人物行に残る。ポイント関連列は旧版に`default_point_code`があるが、新版のポイントモデル未確定のため**支払方法の確定列へは含めない**。採用する場合はポイントマスタと整合したFK・列を別途設計する。
 - **更新版・競合：** 所有者別順序版は対象人物の`payment_order_revision`に保持し、人物編集用`ledger_people.revision`や人物共通順版と独立させる。`payment_order_revision`を人物エンティティ全更新のEF Core同時実行トークンにしない。支払方法自体の`revision`は属性編集用とする。版の照合・更新条件・原子性は[支払方法API第6・7節](specs/api/features/payment-methods.md#6-競合失敗応答)に従う。
 - **人物の順序版初期化：** 新規人物はAPIで`payment_order_revision`へ個別のUUID v4を指定する。空文字デフォルトや既存行のバックフィルは行わない。旧版整数IDや所有者不明行を自動推測で割り当てない。既存API DBの扱いは[現行DB初期化](42-api-foundation.md#db初期化登録復旧コマンド)に従う。
@@ -240,28 +240,11 @@ CREATE INDEX ix_ledger_payment_methods_owner_order
 
 <a id="支払方法の所有者変更をdbトリガーで禁止dec-134migration実装済業務api未実装"></a>
 
-## 支払方法の所有者変更をDBトリガーで禁止（DEC-134・実装済み）
+<a id="支払方法の所有者変更をdbトリガーで禁止dec-134実装済み"></a>
 
-支払方法の所有者`owner_person_id`はDEC-131により作成後変更不可。**APIの入力拒否だけでなく、SQLiteのBEFORE UPDATEトリガーを採用してDBでも変更を拒否する**。家計簿管理者の操作やAPI側の誤実装によっても変更させない。
+## 支払方法の所有者の不変性
 
-```sql
-CREATE TRIGGER trg_ledger_payment_methods_owner_immutable
-BEFORE UPDATE OF owner_person_id ON ledger_payment_methods
-FOR EACH ROW
-WHEN OLD.owner_person_id IS NOT NEW.owner_person_id
-BEGIN
-    SELECT RAISE(ABORT, 'payment_method_owner_immutable');
-END;
-```
-
-- `OLD.owner_person_id`と`NEW.owner_person_id`が**異なるときだけ**更新SQLを中止。同じ所有者を再指定するUPDATEや、名前・有効期間・表示順など他列の更新には影響させない。
-- 所有者必須（`NOT NULL`）および同一家計簿の人物への複合FK（RESTRICT）はDEC-133のまま維持する。
-- 誤作成時は未使用の支払方法を削除して正しい所有者で新規作成する。新しい支払方法IDを発行する（DEC-124・125・131）。トリガーはINSERT／DELETEを禁止しない。
-- `RAISE(ABORT)`は当該SQL文の変更を取り消す。既存トランザクション全体を自動で取り消すわけではないので、API側では例外を検知して業務トランザクション全体をロールバックし、保存失敗として扱う。
-- 所有者変更禁止トリガーは`Persistence/DatabaseSchema`で明示定義し、新規DBの表/索引/初期値と同一トランザクションで作成する。Migration/Downによる適用・削除は行わない。
-- `PaymentMethodSchemaTests`で所有者変更の拒否、同じ所有者へのUPDATEの許容、他列更新の許容、未使用削除→別所有者での新規作成、トリガー失敗時のトランザクション全体のロールバックを検証する。
-
-**後続作業：** DBトリガーとテストはPRへ実装済み。CRUD APIはDEC-135で実装し、更新要求は所有者列を受け付けない。トリガーを直接発火させる所有者変更APIは設けず、並び替えAPIも接続済み。WinUIへの接続は後続とする。
+支払方法の所有者 `owner_person_id` はDEC-131により作成後変更不可。APIは所有者変更を受け付けず、C#モデル・更新処理でも作成後の変更を防ぐ。所有者必須（NOT NULL）および同一家計簿の人物への複合FK（RESTRICT）は維持する。誤作成時は未使用の支払方法を削除して新規IDで作り直す。独自トリガーによる強制はDEC-499で廃止し、[共通DB仕様](specs/db/common.md#独自トリガー)に従う。直接SQLでは所有者の不変性を保証しない。
 
 <a id="支払方法の作成編集削除apidec-135crud実装済み"></a>
 <a id="エンドポイント確定"></a>

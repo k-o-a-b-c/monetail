@@ -29,7 +29,7 @@ EF Coreや標準ライブラリが自動生成する名前は標準のままと�
 | 通常索引 | `ix_<table>_<purpose>` | `ix_ledger_receipts_transaction` |
 | 一意索引 | `ux_<table>_<target>` | `ux_ledger_categories_name` |
 | CHECK制約 | `ck_<table>_<condition>` | `ck_ledger_transfers_amount` |
-| トリガー | `trg_<table>_<purpose>` | `trg_ledger_payment_methods_owner_immutable` |
+| トリガー（将来明示承認された場合） | `trg_<table>_<purpose>` | `trg_example_purpose` |
 
 制約と索引の種類・列構成・条件・一意性・削除動作は各DB正本に従う。名前の統一を理由とする制約や索引の追加・削除は行わない。
 
@@ -87,6 +87,10 @@ APIの列挙値の文字列表現は[共通API契約](../api/common/validation.m
 独立した業務・認証データへの参照は `ON DELETE RESTRICT` を原則とし、参照が残る間の削除を禁止する。親と一体で独立した保存寿命を持たない子には `ON DELETE CASCADE` を用いる。Monetail独自表では、レシート内部のグループ→レシート、明細→グループ、明細対象人物の関連行→明細、および既存の認証管理メモ→アカウントがCASCADEの対象。その他の確定済みFKの削除動作は維持し、新たなSET NULLは採用しない。Identity・OpenIddictの標準設定も維持する。
 
 CASCADEはAPIによる認可、更新版照合、業務上の削除可否、成功再送記録・トランザクション等を代替しない。レシート内で明細を移動するときは移動先を作成または確定し、明細の参照先変更をDB上で完了してから不要となった元グループを削除する。これらは同じ書込トランザクション内で実施する。個別契約は各DB正本に従う。
+
+### 独自トリガー
+
+Monetail独自のDBトリガーは設けない。支払方法の所有者変更禁止はAPI・C#の更新処理で保証し、税率履歴の同一区分内の期間重複禁止は全履歴同期CLIで、書込権を確保したトランザクション内の最新状態と希望状態の検証により保証する。所有者の必須性・複合FK、税率履歴のFK・一意性・期間の前後関係等の確定済みDB制約は維持する。直接SQLによる書込や正規の更新処理を迂回する実装では、これらのアプリケーション側の制約をDBだけで保証しない。標準ライブラリの保存モデルは変更しない。
 
 ### CHECK制約と入力検証
 
