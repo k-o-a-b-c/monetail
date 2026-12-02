@@ -45,7 +45,7 @@ description: "Design, organize, implement, and review monetail server API contra
 
 - [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457.html)：認証・業務APIの独自エラーに適用する。OAuth固有の標準応答・HTTP境界の本文なし拒否を維持する。
 - ETag/If-Match：既存のrevisionによる排他を置き換えない。HTTP条件付き要求を新設する場合はRFC 9110に従う。
-- [OpenAPI](https://spec.openapis.org/oas/latest.html)：将来の導入候補。現段階でMarkdown正本と並行する手書き仕様を増やさない。
+- [OpenAPI](https://spec.openapis.org/oas/latest.html)：実装が揃ってから導入を再検討する。当面はMarkdownを仕様の正本とし、手書き仕様の二重管理を行わない。導入時はASP.NET Core標準のコードからの自動生成を優先する。
 - 外部ガイドラインへの形式的な統一のみを目的としたURL・JSONキー・エラーコード・版・再送契約の変更は行わない。
 
 ## 3. 仕様整理と実装の手順
