@@ -44,3 +44,7 @@
 ### 認証完了の成功応答（DEC-467）
 
 正本は[認証共通](../auth/security.md#json応答とクエリ)・[セッション](../auth/sessions.md)・[登録](../auth/registration.md)・[パスキー](../auth/passkeys.md)。現行の `PasskeyLoginEndpoints`・`PasskeyReauthenticationEndpoints`・`PasskeyEnrollmentEndpoints`・`SelfRegistrationEndpoints`・`PasskeyManagementEndpoints` の各完了成功は200＋message。5つのverify成功を標準 `Results.NoContent()` に変更する。`PasskeyClient.js` の `send` は既に204を本文解析なしで扱い、`Login.js`・`Enrollment.js` と共通の `authenticate` はverifyの戻り値に依存しない。既存の画面案内と遷移、ログインのCookie発行、本人再確認日時、登録後の明示ログイン、追加時のセッション保持、チャレンジ消費、保存・エラー条件を維持する。開始オプション・本人情報・一覧・招待発行・OAuthのデータ付き応答は変更しない。全5経路の204・空本文・必要なCookie・既存成功副作用、拒否時の非変更、Webの204処理と関連テストを照合する。コード変更・実行検証未実施。
+
+### DB構造検証の実行時点
+
+[DB初期化・運用](../../../42-api-foundation.md#db初期化登録復旧コマンド)・[認証DB実装差分](../../db/implementation/auth.md#構造検証の実行時点)に従い、要求単位の構造検証を起動時検証へ移す。認証・認可・セッション・操作確定前の固有照合と稼働中のDB障害応答は変更しない。

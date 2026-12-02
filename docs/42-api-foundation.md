@@ -6,7 +6,7 @@
 
 同じリポジトリの`src/Monetail.Api/`に、C#／ASP.NET Core／.NET 11の独立したAPIを置く。DEC-394に基づく移行で、[公式サポート方針](https://dotnet.microsoft.com/en-us/platform/support/policy)のSTSを採用する。
 
-Windows版は従来のVB／WinForms／.NET Framework 4.8と直接SQLite接続を維持する。APIは既存Windowsプロジェクトを参照せず、起動やテストに実データを必要としない。新規API用SQLiteの初期設定を明示コマンドで行い、通常起動では接続や移行を行わない。リポジトリ直下に`global.json`を置かず、既存の.NET 8テスト用CIからAPI用の.NET 11 SDKを分けている。
+Windows版は従来のVB／WinForms／.NET Framework 4.8と直接SQLite接続を維持する。APIは既存Windowsプロジェクトを参照せず、起動やテストに実データを必要としない。新規API用SQLiteの初期設定を明示コマンドで行い、通常起動では既存DBの構造と初期データを検証するが、作成・移行は行わない。リポジトリ直下に`global.json`を置かず、既存の.NET 8テスト用CIからAPI用の.NET 11 SDKを分けている。
 
 | 対象 | 内容 |
 | --- | --- |
@@ -136,7 +136,8 @@ dotnet run --project src/Monetail.Api -- sync-tax-rates --file /path/to/tax-hist
 - `reset-authentication` は復元後の全アカウントを対象に既存の認証情報を失効させる。DB構成や永続化の条件は[認証DB](auth-db.md)を参照する。
 - 発行成功時の標準出力は`https://固定ホスト/auth/enroll#token=...`の1行だけ。診断・監査は標準エラーへ出し、URL・生トークンをログへ含めない。URL出力は管理者だけの一時端末で扱い、共有ログ・teeへ流さない。旧`issue-enrollment-code`は受け付けない。
 - `sync-tax-rates`（D4-CLI実装済み）は既存DBだけを対象とする。JSON配置・API/Docker起動・初期化で自動投入しない。削除を含む適用には`--apply --allow-delete`が必要。引数は`--file`と操作フラグだけを受け付け、接続先は既存の設定ファイル/環境変数から取得する。Origin/OAuth証明書等のWeb設定を要求しない。契約と安全な書込順序は[共通税率履歴](ledger-core-schema.md#税率履歴の全履歴同期clid4-cli実装済み)、運用は[配備例](deployment-examples/docker-tailscale.md#税率履歴の手動同期d4-cli実装済み)を参照。
-- 管理コマンドはWeb待受けを行わず、成功0・失敗1。30秒でキャンセルを要求する。通常起動はDBを作成・変更せず、認証APIと管理操作では必要な現行構造・初期マスタを検証して未準備のDBを拒否する。更新・復元で`initialize-db`を追加移行として使わない。
+- 管理コマンドはWeb待受けを行わず、成功0・失敗1。30秒でキャンセルを要求する。管理CLIでは対象DBに必要な現行構造・初期マスタの検証を維持する。更新・復元で`initialize-db`を追加移行として使わない。
+- 通常API起動時はHTTP待受けの開始前に、既存DBの現行モデルに必要な構造・初期マスタ（OAuth公開クライアントの固定設定を含む）を一度検証する。未存在・未初期化・不適合・接続失敗の場合は起動を拒否し、DBを作成・修復・更新しない。認証API・業務APIの要求ごとや稼働中の定期的な構造検証は行わない。初期化コマンドの厳密な構造・FK整合性の検証は維持する。DBファイルの交換・構造変更・初期マスタの管理作業はAPIを停止して行い、再起動時に検証する。稼働中の手動変更を即時検出することは保証しない。認証・認可・セッション・業務整合性・通常のDB障害応答は各API契約に従う。
 
 
 バックアップは停止・全接続終了後のコピー、またはSQLiteのBackup APIで取得する。稼働中のDB本体だけをコピーしない。復元後の全体リセットは手動で行い、まず管理者、次に他利用者へ`issue-recovery-link`で復旧リンクを発行する。バックアップ取得だけではリセットしない。同じRP ID・DB・Data Protectionキーを保つ通常移設は再登録不要。RP ID変更時は再登録を計画する。DB自体の暗号化は今回対象外。

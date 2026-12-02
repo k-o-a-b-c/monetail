@@ -23,6 +23,10 @@
 
 [DB初期化・運用](../../../42-api-foundation.md#db初期化登録復旧コマンド)に従い、現行DatabaseInitializer・DatabaseSchemaの生成DDL書換と独自トリガー作成を廃止し、EF Core標準のスキーマ生成に集約する。認証ライブラリと業務ホストの共通DB初期化経路を整理し、通常接続のReadWrite・Foreign Keys=Trueと初期化時のみの新規ファイル作成を維持する。接続プール・タイムアウトはプロバイダー既定値を基本とし、既存CLIの30秒キャンセル契約を変更しない。EnsureCreatedAsyncを既存DBの互換性検証の代替にしない。具体的な標準APIの選択は採用版でトランザクションとの組合せを検証して決める。空／未存在DBの作成、初期データとDDLの原子性・失敗時ロールバック、再実行・並行初期化、旧形式・不正DBの非変更、標準Identity・OpenIddictの初期データと既存構造検証を維持する。実DB検証は未実施。
 
+## 構造検証の実行時点
+
+[DB初期化・運用](../../../42-api-foundation.md#db初期化登録復旧コマンド)に従い、DatabaseInitializer.EnsureReadyAsync相当の構造・初期データの検証をAPI起動時に集約する。認証ライブラリではホスト全体の起動時検証と管理CLIから利用できる構成とし、AuthRequestFilter・DesktopOAuth・AdminAccountProvisioningService等の要求内の重複検証を除去する。管理CLIの検証、初期化の厳密検証、OAuth固定設定の照合、認証・認可の固有の再確認・DB障害時の応答は維持する。未初期化・旧形式・構造不備・固定設定不備のDBではHTTP待受け前に起動を拒否し、DBを変更しないこと、正常DBで起動し要求ごとの構造照会がなくなること、CLI・初期化が引き続き異常DBを拒否することを確認する。現行の未準備DBに対するHTTP 503の期待値は起動拒否の検証へ変更する。稼働中に発生するDB障害の503等の契約は維持する。実行検証は未実施。
+
 ## 既定値と初期値
 
 [共通DB仕様](../common.md#既定値と初期値)に従い、AuthUser.IsEnabledのbool初期値falseとApiDbContextの `HasDefaultValue(false)` を維持し、物理名を `is_enabled` に揃える。未指定のアカウントが無効状態で保存されること、登録完了等の承認済み有効化処理が正しく保存されることを生成スキーマ・実SQLiteで確認する。その他の独自列の初期値はC#側で設定し、標準認証モデルの既定値・初期データは維持する。実DB検証は未実施。
