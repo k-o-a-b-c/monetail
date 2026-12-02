@@ -2,10 +2,16 @@
 
 [DB仕様の入口](../README.md#業務db) · [API実装台帳](../../api/README.md)
 
+## 家計簿・人物・参加者・招待
+
+- [家計簿DB](../features/ledgers.md)・[参加者DB](../features/members.md)：現行LedgerModelでは `ledger_navigation.last_opened_ledger_id` が必須で、`order_revision` と `ledger_members.display_order` の明示マッピングがない。確定済みのNULL許容、管理行の必要時初期化、参加0件時の保持、順位値と範囲CHECK、一覧順序版の原子的な更新、家計簿削除時の最終選択NULL化を実装する。既存LedgerNavigationTestsの作成時選択更新等の期待値を確定APIに整合させる。APIの差分と検証条件は[家計簿API実装台帳](../../api/implementation/ledger-management.md#家計簿apiの未対応差分)を参照する。
+- [人物DB](../features/persons.md)：現行LedgerModelの人物表には表示順の非負CHECKがない。確定済み制約を実装し、上限時の書込拒否・ロールバックを検証する。[API実装台帳](../../api/implementation/masters.md)を参照する。人物・参加者の複合FK、一意性、NULL許容、参照中削除制限と版の独立性を維持する。
+- 家計簿招待の保存差分は次節を参照する。上記は現行EFマッピング・既存仕様・API実装台帳の静的照合であり、生成スキーマ・実行テストは未実施。
+
 ## ハッシュの保存形式
 
 - [業務再送記録](../../../ledger-operation-retries.md)の `operation_requests.request_hash` は[OperationRequest](../../../../src/Monetail.Api/Features/Monetail/Operations/OperationRequest.cs)と[LedgerModel](../../../../src/Monetail.Api/Features/Monetail/Ledgers/LedgerModel.cs)で現在string/TEXT。SHA-256の16進数化を廃止し、[共通DB仕様](../common.md#ハッシュの保存)の32バイトBLOBに変更する。照合時は参照同一性ではなくバイト列の値の一致を使う。成功再送の同一性・不一致再使用・原子性のテストを維持する。
-- 家計簿招待の `ledger_invitations.token_hash` も同じ形式に従う。現行の物理型・関連実装の全経路は未照合。
+- [家計簿招待DB](../features/invitations.md)の `ledger_invitations.token_hash` も同じ形式に従う。現行LedgerModelは平文 `token` の一意索引を使用しているため、BLOBハッシュへの変更、発行時のみURL返却、照合・再送・再発行の整合を確認する。API・Client側の差分は[招待トークンの保存保護](../../api/implementation/ledger-management.md#家計簿招待トークンの保存保護dec-426432)を参照する。関連実装の全経路・実DB検証は未実施。
 - 初期化・構造検証・関連テストを新しい物理仕様に整合させる。正式リリース前のMigrationや既存DBの自動変換は行わない。
 
 ## 主キー・外部キーの列名

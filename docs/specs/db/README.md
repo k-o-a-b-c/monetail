@@ -22,13 +22,14 @@
 
 ## 業務DB
 
-現時点では以下の既存文書が正本。機能単位で照合後に移行する。未移行のファイル名だけの空文書は作らない。
+機能単位で照合・移行する。移行済みは新正本、未移行は既存正本を参照する。未移行のファイル名だけの空文書は作らない。
 
-| 対象 | 現在の正本 | 移行先ファイル名（features/配下） |
+| 対象 | 正本 | 移行状況・移行先（features/配下） |
 | --- | --- | --- |
-| 家計簿・アカウント別順序・最終選択 | [DB・モデル](../../ledger-core-schema.md) | ledgers.md |
-| 人物・参加者 | [人物DB](../../ledger-person-db.md)、[DB・モデル](../../ledger-core-schema.md) | persons.md / members.md |
-| 招待 | [招待DB](../../ledger-core-schema.md#ledger-invitations-storage) | invitations.md |
+| 家計簿・アカウント別順序・最終選択 | [ledgers](features/ledgers.md) | 移行済み |
+| 人物 | [persons](features/persons.md) | 移行済み |
+| 参加者 | [members](features/members.md) | 移行済み |
+| 招待 | [invitations](features/invitations.md) | 移行済み |
 | 科目 | [DB・モデル](../../ledger-core-schema.md#category-master) | categories.md |
 | 支払方法 | [DB・モデル](../../ledger-core-schema.md) | payment-methods.md |
 | 共通税区分・税率履歴 | [共通税履歴](../../ledger-core-schema.md#shared-tax-history) | tax-rates.md |

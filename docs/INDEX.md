@@ -15,7 +15,7 @@
 | 家計簿設計の入口・旧リンク | [58 家計簿設計](58-ledger-foundation-design.md) |
 | 家計簿共通設計の入口・旧見出し | [共通仕様](ledger-foundation-core.md) |
 | 家計簿の前提・確定済みの基本ルール | [共通前提](ledger-core-principles.md) |
-| 業務モデル・家計簿DBの構成 | [DB・モデル](ledger-core-schema.md) |
+| 業務モデル・家計簿DBの構成 | [家計簿DB](specs/db/features/ledgers.md)・[未移行のDB・モデル](ledger-core-schema.md) |
 | 共通税区分・税率履歴の全件取得・HTTP・JSON・業務契約 | [共通税区分・税率履歴API](specs/api/features/tax-rates.md) |
 | 共通税率履歴のDB・同期CLI・Clientメモリキャッシュ | [共通税履歴](ledger-core-schema.md#shared-tax-history) |
 | レシート4表の列・複合FK・CHECK・索引 | [レシートDB](ledger-receipt-schema.md) |
@@ -48,12 +48,12 @@
 | 人物管理API・DBの入口・旧リンク | [人物API](ledger-person-api.md) |
 | 人物5操作のHTTP・JSON・業務契約 | [人物API](specs/api/features/persons.md) |
 | 参加者3操作のAPI・JSON契約 | [参加者API](specs/api/features/members.md) |
-| 人物・参加者のテーブルと更新版 | [人物DB](ledger-person-db.md) |
+| 人物・参加者のテーブルと更新版 | [人物DB](specs/db/features/persons.md)・[参加者DB](specs/db/features/members.md) |
 | 共通再送の外部契約・物理保存 | [共通再送](specs/api/common/retries.md)・[再送DB](ledger-operation-retries.md) |
 | 人物・参加者の競合・権限喪失・後続画面 | [競合と後続](ledger-person-conflicts.md) |
 | 登録・ログイン・家計簿ホーム | [新規利用](ledger-onboarding.md) |
 | 家計簿への招待・参加受諾の5操作・HTTP・JSON・業務契約 | [招待API](specs/api/features/invitations.md) |
-| 家計簿招待の保存構成 | [招待DB](ledger-core-schema.md#ledger-invitations-storage) |
+| 家計簿招待の保存構成 | [招待DB](specs/db/features/invitations.md) |
 | 家計簿への招待・参加のWinUI・Web画面 | [招待画面](ledger-invitations.md) |
 | Windows版の接続・画面遷移 | [Windows接続](ledger-windows.md) |
 | API起動・設定・DB初期化・復旧の操作 | [42 起動・運用](42-api-foundation.md) |
