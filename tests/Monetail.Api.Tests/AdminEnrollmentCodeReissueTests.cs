@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 using Monetail.Api.Persistence;
 using Xunit;
 

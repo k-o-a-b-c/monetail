@@ -7,14 +7,14 @@
 | 旧版の計算 | 35 |
 | SQLite移行（税端数・更新版） | 10 |
 | 旧版Windowsの実SQLite・画面・起動設定 | 98 |
-| ASP.NET Core API | 2204 |
-| 登録・ログイン・管理・家計簿招待画面のJavaScript（Node・合成DOM/WebAuthn） | 63 |
+| ASP.NET Core API | 2224 |
+| 登録・ログイン・管理・家計簿招待画面のJavaScript（Node・合成DOM/WebAuthn） | 65 |
 | Windows Client（接続・認証・保存・家計簿・人物・参加者・招待・支払方法・科目・税率履歴・レシート読取/書込・補完・編集モデル・共通計算/税率表示・振替読取/書込/編集モデル・スモーク実行制御） | 1210 |
 | Windows Presentation（接続先設定VM・記録ホーム/管理メニューVM・レシート/振替一覧VM・振替編集VM・レシート編集VM・管理4機能VM・投影・Command・共通ページング・復帰） | 205 |
 | Windowsの実DPAPI・保存 | 3 |
 | WinUI 3の製品起動・画面スモーク（専用入力／既存全画面の2プロセス・39シナリオ） | 2 |
-| CIの実行対象選択・成功結果の再利用・配布条件・税率JSON検証・WinUI構造検査（Python） | 99 |
-| 合計 | 3929 |
+| CIの実行対象選択・成功結果の再利用・配布条件・税率JSON検証・WinUI構造検査（Python） | 101 |
+| 合計 | 3953 |
 
 ## APIの構造変更と検証
 
@@ -23,6 +23,14 @@
 - APIの外部契約・業務上の振る舞いを中心に、ASP.NET Core標準のWebApplicationFactoryによる統合テストと本番と同じSQLiteプロバイダーを優先する。実際の認証基盤を使う試験、認可・排他・再送・ロールバック・DB制約の実DBによる試験を維持する。計算・複雑な業務ルールは必要に応じ単体テストを追加する。Mockは最小限とする。
 - 実行時とテスト時のDI・EFモデル・DB初期化・構造検証を照合する。認証サービス・Identity・OpenIddict・業務処理が同一Scoped DbContextを利用し、各操作に必要なトランザクションを共有できることを確認する。業務APIの受付時認証・認可と書込の原子性は[共通HTTP](../docs/specs/api/common/http.md#共通http境界認可)・[更新版・原子性](../docs/specs/api/common/concurrency.md)に従って検証し、受付後の失効だけによる中断・同じ認可条件の重複照会・応答圧縮形式を理由とする書込中断を要求しない。認証固有の確定前照合は[認証共通契約](../docs/specs/api/auth/security.md#検証順序とエラー応答)に従って検証する。アプリ固有設定の分離と認証ライブラリの業務非依存を、業務機能を参照しないテスト用ホストでも確認する。
 - 既存の検証範囲・期待値を維持する。確定済みAPI契約との未対応差分を実装する場合のみ対応する期待値を更新する。構造検査は必要性に応じて導入を検討し、未導入・未実施は報告する。影響範囲にはプロジェクト参照、CI入力・Dockerビルド、Webリソース、管理コマンド、Client契約を含める。
+
+## 認証ライブラリの独立化（工程1-A）
+
+[AuthLibraryTests](Monetail.Api.Tests/AuthLibraryTests.cs)は、APIホストとCLI相当の登録の両方で基底・具象DbContextとOpenIddictの同一Scoped実体、別scopeの分離、Identityと業務の書込を含む実SQLiteの一括ロールバックを検証する。業務モデルを持たないホストでは、認証テーブル、管理者招待、認証画面、CSRF、OAuth Discoveryに加え、合成パスキーによる招待登録とログイン、本人情報取得、ログアウト後の旧セッションCookieの拒否までを同じホストで検証する。
+
+[AuthDatabaseTests](Monetail.Api.Tests/AuthDatabaseTests.cs)・[HealthTests](Monetail.Api.Tests/HealthTests.cs)・[InitialMasterValidationTests](Monetail.Api.Tests/InitialMasterValidationTests.cs)・[DesktopOAuthTests](Monetail.Api.Tests/DesktopOAuthTests.cs)は、正常DBと未準備・不整合DBの起動条件、待受け開始後に構造照会を繰り返さないこと、稼働中に必要な保存先が失われた場合の503を確認する。Dockerスモークは未作成DBの起動拒否、明示初期化後の非root起動、発行されたライブラリとNOTICEを検査する。家計簿招待の許可された戻り先、別Origin・資格情報付き・クエリ付き・フラグメント付きの拒否はWebテストで確認する。
+
+変更前のAPI（`3e029807`）と変更後が生成したSQLiteを比較し、`sqlite_schema` の114項目と固定初期データが一致した。変更前のAPIで発行した検証用CookieとOAuthトークンを使い、変更後で本人確認、トークン更新、業務データ読取・更新、再起動後の再利用、変更前APIへの切り戻しを確認した。`integrity_check` と `foreign_key_check` は各段階で成功した。Nodeの65件とCI補助のPython 101件も成功。CIの結果は[PR #275](https://github.com/k-o-a-b-c/monetail/pull/275)を参照する。
 
 <a id="record-home-ownership"></a>
 

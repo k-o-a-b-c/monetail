@@ -7,8 +7,8 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
-using Monetail.Api.Authentication;
-using Monetail.Api.Features.Accounts;
+using Monetail.Authentication;
+using Monetail.Authentication.Accounts;
 using Monetail.Api.Persistence;
 using Xunit;
 

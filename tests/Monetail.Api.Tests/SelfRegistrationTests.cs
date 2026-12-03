@@ -11,7 +11,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 using Monetail.Api.Persistence;
 using Xunit;
 using static Monetail.Api.Tests.SelfRegistrationTestApp;
@@ -34,7 +34,7 @@ public sealed class SelfRegistrationTests
         Assert.Equal("required", options.GetProperty("authenticatorSelection").GetProperty("userVerification").GetString());
         using var response = await VerifyAsync(client, PasskeyEnrollmentTests.Credential(options));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.DoesNotContain(response.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith(SessionCookieEvents.CookieName + "="));
+        Assert.DoesNotContain(response.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith("__Host-Monetail.Session" + "="));
         Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers WHERE IsEnabled=1 AND DisplayName='表示名' AND Email IS NULL AND PasswordHash IS NULL"));
         Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
         Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM auth_self_registration_completions"));
@@ -157,7 +157,7 @@ public sealed class SelfRegistrationTests
         var invite = challenge.Add(new("unwritten", "name", [], "synthetic", app.Time.GetUtcNow().AddMinutes(5)), null)!;
         using var wrongPurpose = app.Client();
         await LoginTestApp.CsrfAsync(wrongPurpose);
-        wrongPurpose.DefaultRequestHeaders.Add("Cookie", SelfRegistrationChallenges.CookieName + "=" + invite);
+        wrongPurpose.DefaultRequestHeaders.Add("Cookie", "__Host-Monetail.SelfRegistration" + "=" + invite);
         using var wrong = await VerifyAsync(wrongPurpose, PasskeyEnrollmentTests.Credential(options));
         Assert.Equal(HttpStatusCode.BadRequest, wrong.StatusCode);
         Assert.NotNull(challenge.Take(invite));
@@ -279,7 +279,7 @@ public sealed class SelfRegistrationTests
         await app.RestartAsync();
         using var restarted = app.Client();
         await LoginTestApp.CsrfAsync(restarted);
-        restarted.DefaultRequestHeaders.Add("Cookie", SelfRegistrationChallenges.CookieName + "=" + id);
+        restarted.DefaultRequestHeaders.Add("Cookie", "__Host-Monetail.SelfRegistration" + "=" + id);
         using var lost = await VerifyAsync(restarted, PasskeyEnrollmentTests.Credential(options));
         Assert.Equal(HttpStatusCode.BadRequest, lost.StatusCode);
         await app.RestartAsync("InvitationOnly");

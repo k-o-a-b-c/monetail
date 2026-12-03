@@ -3,21 +3,19 @@ using Microsoft.AspNetCore.RequestDecompression;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Options;
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 using Monetail.Api.Features.Monetail.Ledgers;
-using OpenIddict.Server;
 
 namespace Monetail.Api.Http;
 
 /// <summary>本文を読む前に、操作・認証方式・圧縮形式を確認する。</summary>
 internal static class ApiBodyCoding
 {
-    internal const int RequestLimit = 64 * 1024;
+    private const int RequestLimit = AuthHttpBoundary.RequestLimit;
 
     internal static void AddApiBodyCoding(this IServiceCollection services)
     {
         services.AddScoped<BusinessResponseFormat>();
-        services.AddScoped<AuthRequestFilter>();
         services.AddRequestDecompression(options =>
         {
             var zstd = options.DecompressionProviders["zstd"];
@@ -45,28 +43,6 @@ internal static class ApiBodyCoding
         app.Use(ReceiveAsync);
     }
 
-    internal static bool IsEncoded(HttpRequest request)
-    {
-        var values = request.Headers.ContentEncoding;
-        return values.Count != 0 &&
-            !(values.Count == 1 && string.Equals(values[0]?.Trim(' ', '\t'), "identity", StringComparison.OrdinalIgnoreCase));
-    }
-
-    // OAuthはUseAuthentication内で先に本文を読むため、保存先確認の直後に拒否する。
-    internal static Task RejectEncodedOAuthAsync(HttpContext http, RequestDelegate next)
-    {
-        if (!IsEncoded(http.Request)) return next(http);
-
-        var oauth = http.RequestServices.GetRequiredService<IOptionsMonitor<OpenIddictServerOptions>>().CurrentValue;
-        var metadata = HttpMethods.IsGet(http.Request.Method) && oauth.ConfigurationEndpointUris
-            .Concat(oauth.JsonWebKeySetEndpointUris).Any(uri =>
-                http.Request.Path == (uri.IsAbsoluteUri ? uri.AbsolutePath : "/" + uri.OriginalString.TrimStart('/')));
-        if (http.GetEndpoint() is not RouteEndpoint && !metadata) return next(http);
-
-        RejectRequestEncoding(http.Response, acceptsZstd: false);
-        return Task.CompletedTask;
-    }
-
     private static void RejectRequestEncoding(HttpResponse response, bool acceptsZstd)
     {
         response.Headers.AcceptEncoding = acceptsZstd ? "zstd, identity" : "identity";
@@ -82,7 +58,7 @@ internal static class ApiBodyCoding
         }
 
         var request = http.Request;
-        var encoded = IsEncoded(request);
+        var encoded = AuthHttpBoundary.IsEncoded(request);
         var policy = endpoint.Metadata.GetMetadata<BusinessBodyPolicy>()?.Body;
         if (policy is null && !encoded)
         {
@@ -93,8 +69,7 @@ internal static class ApiBodyCoding
         var format = http.RequestServices.GetRequiredService<BusinessResponseFormat>();
         var noRequest = policy is { } body && (HttpMethods.IsGet(request.Method) || body.HasFlag(BusinessBody.NoRequest));
         var canCompress = policy is { } supported && !supported.HasFlag(BusinessBody.Secret) &&
-            http.User.Identity is { IsAuthenticated: true, AuthenticationType: DesktopTokenHandler.SchemeName } &&
-            http.Items.ContainsKey(typeof(CurrentSession));
+            http.RequestServices.GetRequiredService<AuthApplication>().IsAuthenticatedBearer(http);
         var validAccept = policy is not { } business ||
             format.SetPreferences(request, canCompress, !business.HasFlag(BusinessBody.NoSuccess));
         if (policy is not null)
@@ -254,4 +229,16 @@ internal static class ApiBodyCoding
             context.RequestServices.GetRequiredService<BusinessResponseFormat>().Compress(context.Response.ContentLength)
                 ? provider : null;
     }
+}
+
+
+internal static class BusinessAuthEndpoints
+{
+    internal static TBuilder AddBusinessAuthRequestFilter<TBuilder>(this TBuilder builder) where TBuilder : IEndpointConventionBuilder =>
+        builder.WithMetadata(typeof(AuthRequestFilter)).AddEndpointFilter((invocation, next) =>
+        {
+            var services = invocation.HttpContext.RequestServices;
+            return services.GetRequiredService<AuthRequestFilter>().InvokeAsync(
+                invocation, next, services.GetRequiredService<BusinessResponseFormat>().BoundaryResult);
+        });
 }

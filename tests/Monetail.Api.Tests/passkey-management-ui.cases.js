@@ -1,6 +1,6 @@
 "use strict";
 const test = require("node:test"), assert = require("node:assert/strict"), vm = require("node:vm"), fs = require("node:fs"), path = require("node:path");
-const pages = path.resolve(__dirname, "../../src/Monetail.Api/Pages");
+const pages = path.resolve(__dirname, "../../src/Monetail.Authentication/Pages");
 function browser({ onlyOne = false, failRename = 0, cancelVerification = false } = {}) {
     const all = [], elements = new Map(), calls = [];
     let gets = 0;

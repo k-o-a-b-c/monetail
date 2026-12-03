@@ -1,5 +1,5 @@
 using Microsoft.AspNetCore.DataProtection;
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 using Monetail.Api.Http;
 using Monetail.Api.Features.Monetail.Ledgers;
 using Monetail.Api.Features.Monetail.Receipts;
@@ -13,15 +13,15 @@ public static class TransferEndpoints
         app.MapGet("/ledgers/{ledgerId}/transfer-suggestions", async (string ledgerId, HttpContext http, LedgerManagementService service) =>
             Results.Ok(await service.TransferSuggestionsAsync(ReceiptPayload.Uuid(ledgerId, "ledgerId"), http.Request.Query,
                 (CurrentSession)http.Items[typeof(CurrentSession)]!, http.RequestAborted)))
-            .RequireAuthorization().WithBusinessFormat().AddAuthRequestFilter().AddEndpointFilter<LedgerApiFilter>()
+            .RequireAuthorization().WithBusinessFormat().AddBusinessAuthRequestFilter().AddEndpointFilter<LedgerApiFilter>()
             .RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         app.MapGet("/ledgers/{ledgerId}/transfer-autofill", async (string ledgerId, HttpContext http, LedgerManagementService service) =>
             Results.Ok(await service.TransferAutofillAsync(ReceiptPayload.Uuid(ledgerId, "ledgerId"), http.Request.Query,
                 (CurrentSession)http.Items[typeof(CurrentSession)]!, http.RequestAborted)))
-            .RequireAuthorization().WithBusinessFormat().AddAuthRequestFilter().AddEndpointFilter<LedgerApiFilter>()
+            .RequireAuthorization().WithBusinessFormat().AddBusinessAuthRequestFilter().AddEndpointFilter<LedgerApiFilter>()
             .AddEndpointFilter(WithPublicPermissionIdsAsync).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         var routes = app.MapGroup("/ledgers/{ledgerId}/transfers").RequireAuthorization()
-            .WithBusinessFormat().AddAuthRequestFilter().AddEndpointFilter<LedgerApiFilter>()
+            .WithBusinessFormat().AddBusinessAuthRequestFilter().AddEndpointFilter<LedgerApiFilter>()
             .AddEndpointFilter(WithPublicPermissionIdsAsync);
         routes.MapGet("", async (string ledgerId, HttpContext http, LedgerManagementService service, IDataProtectionProvider protection) =>
             Results.Ok(await service.ListTransfersAsync(ReceiptPayload.Uuid(ledgerId, "ledgerId"), http.Request.Query, protection,

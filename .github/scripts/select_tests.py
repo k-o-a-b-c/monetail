@@ -106,7 +106,7 @@ def selected_inputs(paths, *, strict=True):
 
         if path.startswith("src/Monetail.Calculations/"):
             enable("api", "docker", "windows_client", "windows_storage", "winui")
-        if path.startswith("src/Monetail.Api/"):
+        if path.startswith(("src/Monetail.Api/", "src/Monetail.Authentication/")):
             enable("api", "docker")
         if path == "tests/Monetail.Api.Tests/docker-smoke.sh":
             enable("docker")

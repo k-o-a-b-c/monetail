@@ -1,5 +1,5 @@
 using Microsoft.AspNetCore.DataProtection;
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 using Monetail.Api.Http;
 using Monetail.Api.Features.Monetail.Ledgers;
 
@@ -10,7 +10,7 @@ public static class ReceiptEndpoints
     public static void Map(WebApplication app)
     {
         var routes = app.MapGroup("/ledgers/{ledgerId}/receipts").RequireAuthorization()
-            .WithBusinessFormat().AddAuthRequestFilter().AddEndpointFilter<LedgerApiFilter>()
+            .WithBusinessFormat().AddBusinessAuthRequestFilter().AddEndpointFilter<LedgerApiFilter>()
             .AddEndpointFilter(async (invocation, next) =>
             {
                 try { return await next(invocation); }

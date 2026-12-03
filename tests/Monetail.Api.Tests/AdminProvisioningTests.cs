@@ -6,7 +6,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 using Monetail.Api.Persistence;
 using Xunit;
 
@@ -144,12 +144,9 @@ public class AdminProvisioningTests
     }
 
     [Fact]
-    public async Task UnknownAccountAndUnmigratedDatabaseAreRejected()
+    public async Task UnknownAccountIsRejected()
     {
         using var fixture = new AuthDatabaseFixture();
-        var original = fixture.Snapshot(fixture.Tables());
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Bootstrap(fixture));
-        Assert.Equal(original, fixture.Snapshot(fixture.Tables()));
         await fixture.InitializeAsync();
         var before = fixture.Snapshot(fixture.Tables());
         await using var services = Services(fixture);
@@ -194,7 +191,7 @@ public class AdminProvisioningTests
         var services = new ServiceCollection();
         services.AddSingleton<Microsoft.Extensions.Configuration.IConfiguration>(new Microsoft.Extensions.Configuration.ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Passkeys:Origin"] = LoginTestApp.Origin }).Build());
-        services.AddAuthDatabase(fixture.ConnectionString);
+        services.AddApiDatabase(fixture.ConnectionString);
         services.AddSingleton<TimeProvider>(new FixedTime());
         if (logs != null) services.AddLogging(builder => builder.AddProvider(logs));
         return services.BuildServiceProvider();

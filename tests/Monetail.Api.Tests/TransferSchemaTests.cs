@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 using Monetail.Api.Features.Monetail.Ledgers;
 using Monetail.Api.Features.Monetail.Transfers;
 using Monetail.Api.Persistence;
@@ -288,12 +288,13 @@ public sealed partial class ReceiptSchemaTests
     }
 
     [Fact]
-    public async Task TransferPreimplementationDatabaseIsRejectedByNormalApiWithoutChangingData()
+    public async Task TransferPreimplementationDatabaseIsRejectedAtStartupWithoutChangingData()
     {
-        await using var app = await LoginTestApp.CreateAsync(); using var client = app.Client(); await LoginTestApp.CsrfAsync(client);
+        await using var app = await LoginTestApp.CreateAsync();
         app.Database.Execute("DROP TABLE ledger_transfers"); var before = app.Database.Snapshot(app.Database.Tables());
-        using var response = await client.PostAsync("/auth/login/options", new StringContent("{}", System.Text.Encoding.UTF8, "application/json"));
-        Assert.Equal(System.Net.HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        await using var restarted = app.NewFactory();
+        var error = Assert.Throws<InvalidOperationException>(() => restarted.CreateClient());
+        Assert.Contains("DB構造", error.Message);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 

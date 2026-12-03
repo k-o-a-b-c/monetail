@@ -6,11 +6,11 @@
 
 | 対象 | 静的照合結果・未対応事項 |
 | --- | --- |
-| アカウント・ロール・パスキー | ApiDbContextがIdentityDbContextを継承し、IsEnabled既定false、DisplayNameの長さ設定を持つ。標準表の全列・索引・実生成スキーマは未照合。 |
-| セッション・登録コード | AuthSession / EnrollmentCode / ApiDbContextで表名、キー、必須性、削除制限、登録コードの部分一意索引を照合。実DBの物理列・索引の実行検証は未実施。 |
-| OAuth | DesktopOAuthModelのUseOpenIddictと公開クライアントの初期データ設定を照合。標準表の全列・索引・実生成スキーマは未照合。 |
-| 管理メモ・作成再送 | AccountAdminNote / AccountCreationRequest / ApiDbContextの既存列・キー・削除動作・作成先IDの一意性を照合。初回入力ハッシュ `RequestHash`（BLOB）が未実装。認証・業務で共通の32バイト形式を使用し、初回入力の正規化・再送照合、成功記録の原子性を検証する。 |
-| 自己登録成功件数 | DEC-456で永続成功件数枠・専用表の廃止が確定しているが、現行SelfRegistrationCompletionとApiDbContextにauth_self_registration_completionsが残る。空DBの初期化・構造検証から除外する実装が必要。 |
+| アカウント・ロール・パスキー | ApiDbContextが認証ライブラリのAuthDbContextを通してIdentityDbContextを継承し、IsEnabled既定false、DisplayNameの長さ設定を持つ。標準表の全列・索引・実生成スキーマは未照合。 |
+| セッション・登録コード | AuthSession / EnrollmentCode / AuthDbContextで表名、キー、必須性、削除制限、登録コードの部分一意索引を照合。実DBの物理列・索引の実行検証は未実施。 |
+| OAuth | AuthDbContextのUseOpenIddictとホストのDesktopOAuthModelの公開クライアント初期データ設定を照合。標準表の全列・索引・実生成スキーマは未照合。 |
+| 管理メモ・作成再送 | AccountAdminNote / AccountCreationRequest / AuthDbContextの既存列・キー・削除動作・作成先IDの一意性を照合。初回入力ハッシュ `RequestHash`（BLOB）が未実装。認証・業務で共通の32バイト形式を使用し、初回入力の正規化・再送照合、成功記録の原子性を検証する。 |
+| 自己登録成功件数 | DEC-456で永続成功件数枠・専用表の廃止が確定しているが、現行SelfRegistrationCompletionとAuthDbContextにauth_self_registration_completionsが残る。空DBの初期化・構造検証から除外する実装が必要。 |
 
 
 ## 命名規則
@@ -37,11 +37,11 @@
 
 ## 構造検証の実行時点
 
-[DB初期化・運用](../../../42-api-foundation.md#db初期化登録復旧コマンド)に従い、DatabaseInitializer.EnsureReadyAsync相当の構造・初期データの検証をAPI起動時に集約する。認証ライブラリではホスト全体の起動時検証と管理CLIから利用できる構成とし、AuthRequestFilter・DesktopOAuth・AdminAccountProvisioningService等の要求内の重複検証を除去する。管理CLIの検証、初期化の厳密検証、OAuth固定設定の照合、認証・認可の固有の再確認・DB障害時の応答は維持する。未初期化・旧形式・構造不備・固定設定不備のDBではHTTP待受け前に起動を拒否し、DBを変更しないこと、正常DBで起動し要求ごとの構造照会がなくなること、CLI・初期化が引き続き異常DBを拒否することを確認する。現行の未準備DBに対するHTTP 503の期待値は起動拒否の検証へ変更する。稼働中に発生するDB障害の503等の契約は維持する。実行検証は未実施。
+工程1-Aで実装。ホストの `DatabaseInitializer.ValidateStartupAsync` が読み取り専用接続で必要な構造・初期マスタをHTTP待受け前に検証する。管理CLIの準備検証と `initialize-db` の厳密検証を維持する。認証ルートの要求内構造照会を廃止し、認証・認可・DB障害時の操作別応答を維持する。確認内容は[テスト台帳](../../../../tests/README.md#認証ライブラリの独立化工程1-a)を参照。
 
 ## 既定値と初期値
 
-[共通DB仕様](../common.md#既定値と初期値)に従い、AuthUser.IsEnabledのbool初期値falseとApiDbContextの `HasDefaultValue(false)` を維持し、物理名を `is_enabled` に揃える。未指定のアカウントが無効状態で保存されること、登録完了等の承認済み有効化処理が正しく保存されることを生成スキーマ・実SQLiteで確認する。その他の独自列の初期値はC#側で設定し、標準認証モデルの既定値・初期データは維持する。実DB検証は未実施。
+[共通DB仕様](../common.md#既定値と初期値)に従い、AuthUser.IsEnabledのbool初期値falseとAuthDbContextの `HasDefaultValue(false)` を維持し、物理名を `is_enabled` に揃える。未指定のアカウントが無効状態で保存されること、登録完了等の承認済み有効化処理が正しく保存されることを生成スキーマ・実SQLiteで確認する。その他の独自列の初期値はC#側で設定し、標準認証モデルの既定値・初期データは維持する。実DB検証は未実施。
 
 ## 索引の構成
 
@@ -55,4 +55,4 @@
 
 [共通DB仕様](../common.md#日付時刻日時の保存)に従う。セッション・登録コード・作成成功記録等のUTC日時の保存と読取時のKind、期限判定・本人確認・失効・OAuthとの整合を採用版で検証する。Identity・OpenIddict固有の標準モデルは維持する。
 
-参照コード: [ApiDbContext](../../../../src/Monetail.Api/Persistence/ApiDbContext.cs)、[認証モデル](../../../../src/Monetail.Api/Authentication)、[管理メモ](../../../../src/Monetail.Api/Features/Accounts/AccountAdminNote.cs)。認証ライブラリへの移行は[API構成](../../../architecture-api.md#認証ライブラリとdb)を参照する。実DBの生成・検査・テストは本整理では未実施。
+参照コード: [ApiDbContext](../../../../src/Monetail.Api/Persistence/ApiDbContext.cs)、[認証モデル](../../../../src/Monetail.Authentication)、[管理メモ](../../../../src/Monetail.Authentication/Accounts/AccountAdminNote.cs)。認証ライブラリへの移行は[API構成](../../../architecture-api.md#認証ライブラリとdb)を参照する。実DBの生成・検査・テストは本整理では未実施。

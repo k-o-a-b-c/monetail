@@ -79,7 +79,6 @@ public sealed class DatabaseSchemaTests
     public async Task PreviousCategorySchemaIsRefusedWithoutTransformingItsValues()
     {
         await using var app=await LoginTestApp.CreateAsync();
-        using var client=app.Client(); await LoginTestApp.CsrfAsync(client);
         app.Database.Execute("""
             DROP TABLE ledger_categories;
             CREATE TABLE ledger_categories(ledger_id TEXT,category_id TEXT,name TEXT,is_enabled INTEGER,display_order INTEGER,tax_category_code TEXT,income_expense TEXT,revision TEXT,PRIMARY KEY(ledger_id,category_id));
@@ -90,8 +89,9 @@ public sealed class DatabaseSchemaTests
         var before=app.Database.Snapshot(app.Database.Tables());
         await Assert.ThrowsAsync<InvalidOperationException>(()=>app.Database.InitializeAsync());
         Assert.Equal(before,app.Database.Snapshot(app.Database.Tables()));
-        using var response=await client.PostAsync("/auth/login/options", new StringContent("{}",System.Text.Encoding.UTF8,"application/json"));
-        Assert.Equal(System.Net.HttpStatusCode.ServiceUnavailable,response.StatusCode);
+        await using var restarted = app.NewFactory();
+        var error = Assert.Throws<InvalidOperationException>(() => restarted.CreateClient());
+        Assert.Contains("DB構造", error.Message);
         Assert.Equal(before,app.Database.Snapshot(app.Database.Tables()));
     }
 }

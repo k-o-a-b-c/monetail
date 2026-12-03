@@ -18,4 +18,15 @@ public sealed class LedgerInvitationPageTests
         using var invalid = await client.GetAsync("http://monetail.example.test"+path);
         Assert.Equal(HttpStatusCode.BadRequest,invalid.StatusCode);
     }
+
+    [Fact]
+    public async Task AuthScriptReceivesTheConfiguredInvitationReturnPath()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var client = app.Client();
+        using var response = await client.GetAsync("/auth/passkey-client.js");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("text/javascript", response.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("const additionalReturnPath = \"/ledger-invitation\";", await response.Content.ReadAsStringAsync());
+    }
 }
