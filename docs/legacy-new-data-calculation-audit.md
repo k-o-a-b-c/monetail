@@ -2,6 +2,8 @@
 
 [← 機能・画面比較](legacy-new-comparison.md) | [旧版計算契約](12-calculation-contract.md) | [新版レシート計算／API](specs/business/features/receipts.md#5-計算集計) | [旧DB](02-database.md) | [新版レシートDB](specs/db/features/receipts.md)
 
+この文書は比較・監査時点の記録（後続の追記を含む）。現行の契約・進捗・優先順位は[文書索引](INDEX.md)の正本・実装台帳・ロードマップを参照する。
+
 ## 照合の範囲と判定方法
 
 2026-11-12時点の`main`を基点に、旧VB.NETの`Receipt`／`ReceiptDetail`／`Calculation`／`DataAccess`と、新C#の`ReceiptCalculator`／`ReceiptValidation`／`ReceiptManagement`、両DB定義を**静的照合**した。加えて、PR #154では**旧VBと新APIの実計算コードを同一の24ケースで別プロセス実行して結果を直接比較**した。金額の一部の互換性検証と、実DBの移行可否は区別する。

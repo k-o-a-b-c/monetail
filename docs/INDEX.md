@@ -33,10 +33,7 @@
 | Git不要のGHCR配布とDockerサーバーの具体的な接続手順 | [Docker配備例](deployment-examples/docker-tailscale.md) |
 | 構成の入口・旧見出しリンク | [04 構成](04-architecture.md) |
 | 旧VB.NET・Windows Forms・SQLite・旧版の処理 | [旧Windows版](architecture-legacy.md) |
-| 旧Windows版と新版の操作・機能差異と未決定事項 | [旧版／新版の比較](legacy-new-comparison.md) |
-| 旧版／新版の計算・DB・移行時の値域と非互換点の監査 | [計算・DB・移行境界の照合](legacy-new-data-calculation-audit.md) |
-| 旧WinFormsと現WinUI／Clientの実装差・テスト・未接続機能 | [旧版／新WinUIの実コード監査](legacy-new-winui-implementation-audit.md) |
-| 旧版全機能と新版の最終対応58項目・実装状況・未決定・検証条件 | [新旧機能横断・最終比較台帳](legacy-new-final-parity-matrix.md) |
+| 旧Windows版と新版の比較・未決定・計算／DB／実コードの監査記録 | [新旧比較の入口](legacy-new-comparison.md) |
 | 新Windows版の構成・WinUI 3・Client | [新Windows版](architecture-winui.md) |
 | APIの責務・依存・承認済み目標構成 | [API構成](architecture-api.md) |
 | リポジトリ配置・CI・関連資料 | [配置とCI](architecture-repository.md) |
