@@ -12,7 +12,7 @@
 | 候補GET・店名補完 | [履歴API](specs/api/features/receipt-history.md) | [レシートAPI](specs/api/features/receipts.md) |
 | Windows Client・WinUI | [レシート画面](ledger-receipt-ui.md) | [共通UI](../UI_DESIGN.md)、[入力コントロール](59-input-controls-design.md)、[履歴候補](ledger-receipt-suggestions.md) |
 
-**重要：DBの運用境界は[API起動・DB初期化](42-api-foundation.md#db初期化登録復旧コマンド)に従う。正式リリース前は設計時実行環境のみ整備し、Migrationの生成・適用は行わない。**
+**重要：DB初期化・Migrationの運用境界は[API起動・DB初期化](42-api-foundation.md#db初期化登録復旧コマンド)に従う。**
 
 ## 実装PRの推奨分割
 
@@ -108,4 +108,4 @@ PR #135の「実装前に残る確認事項」を工程別に整理した一覧�
 - 物理設計で未承認の列・制約の採用可否は、上記**DB実装の判断境界**に従う。性能索引はユーザー向け仕様と区別し、必要性を計測してPRで説明する。
 - API・計算・旧データ移行に関する未決定事項は[API実装台帳](specs/api/README.md)および上記の工程別参照先に従う。画面上の標準コントロール差異やIME／フォーカスは実機で検証する。
 - 旧Windows版DBの実データ移行（`total=NULL`等）。**新API DBの現行モデル初期化**と**旧Windows版からの業務データ移行**は別工程。
-- Migrationの初回導入・アップグレード／ロールバック方針はリリース準備時に設計する。設計時実行環境の事前整備は[DB初期化](42-api-foundation.md#db初期化登録復旧コマンド)に従う。
+- Migrationの設計時実行環境の実装差分は[共通の実装台帳](specs/db/implementation/auth.md#migrationの設計時実行環境認証業務共通)を参照する。

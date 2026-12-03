@@ -25,7 +25,7 @@
 
 ## Migrationの設計時実行環境（認証・業務共通）
 
-[DB初期化・Migration](../../../42-api-foundation.md#db初期化登録復旧コマンド)に従い、業務ホストの単一DbContextに対する設計時実行環境を整備する。現行Monetail.Api.csprojはEF Core Sqliteを参照するがDesignパッケージの参照がなく、リポジトリのツールマニフェストも未整備。採用EF Coreと版を揃えたローカルdotnet-ef・Design参照（PrivateAssets等で開発時依存に限定）を整備し、認証・業務のモデル構成が実行時と一致する設計時DbContext生成経路を用意する。必要な場合だけ標準の設計時ファクトリーを追加する。`dotnet tool restore`、`dotnet ef dbcontext info` 等で生成経路を確認し、実DBへ接続・書込せずにモデルを参照できること、Migrationファイル・Snapshot・履歴表が生成されないこと、通常起動・初期化・Docker配布の契約が変わらないことを検証する。Migrationの生成・適用・初回切替手順の実装は対象外。コード変更・実行検証は未実施。
+[DB初期化・Migration](../../../42-api-foundation.md#db初期化登録復旧コマンド)に従い、業務ホストの単一DbContextに対する設計時実行環境を整備する。現行Monetail.Api.csprojはEF Core Sqliteを参照するがDesignパッケージの参照がなく、リポジトリのツールマニフェストも未整備。同正本の設計時実行環境を整備する。Design参照はPrivateAssets等で開発時依存に限定する。認証・業務のモデル構成と実行時設定の一致を確認する。`dotnet tool restore`、`dotnet ef dbcontext info` 等で生成経路を確認し、実DBへ接続・書込せずにモデルを参照できること、Migrationファイル・Snapshot・履歴表が生成されないこと、通常起動・初期化・Docker配布の契約が変わらないことを検証する。Migrationの生成・適用・初回切替手順の実装は対象外。コード変更・実行検証は未実施。
 
 ## ジャーナルモード・同期設定
 

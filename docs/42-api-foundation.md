@@ -108,12 +108,14 @@ DBファイルはAPIと同一ホストのSQLiteがサポートするローカル
 
 ## DB初期化・登録・復旧コマンド
 
-**正式リリース前のAPI用DBは現在のEFモデルから新規作成する（DEC-141・DEC-511）。** `initialize-db`で空の新規DBにその時点の最新スキーマを一括生成し、既存API用DBは通常起動や初期化コマンドで追加移行・自動変換しない。旧Windows版DBとその業務データの移行は別工程。
+**初回の正式リリース準備に着手するまでは、API用DBを現在のEFモデルから新規作成する（DEC-141・DEC-511）。** `initialize-db`で空の新規DBにその時点の最新スキーマを一括生成し、既存API用DBは通常起動や初期化コマンドで追加移行・自動変換しない。旧Windows版DBとその業務データの移行は別工程。
 
 **Migrationの準備・運用境界（DEC-511）**
 
-- 正式リリース前に、採用EF Coreの版に揃えたリポジトリローカルの `dotnet-ef` と開発時用の `Microsoft.EntityFrameworkCore.Design`、設計時の業務ホストDbContext生成経路を整備する。実行時と同一のモデル・プロバイダー設定を再利用し、標準の設計時生成で足りない場合のみ `IDesignTimeDbContextFactory<TContext>` を用いる。設計時のモデル参照は本番設定・秘密情報・既存DBの接続や更新を必要としない。独自Migration機構や専用プロジェクトは設けない。
-- 正式リリース準備まではMigrationファイル（Designerを含む）・Model Snapshotを生成せず、Migrationを適用しない。Migration履歴表 `__EFMigrationsHistory` も作成しない。ツールの準備によって `initialize-db`、起動時検証、既存DBの非変更契約を変えない。
+ここでいう「正式リリース時」は、初回の正式リリースに向けた準備工程で最終モデルを確定し、初回Migrationを導入する段階を指す。それ以前の通常開発と区別する。
+
+- 通常のリリース前開発で、採用EF Coreの版に揃えたリポジトリローカルの `dotnet-ef` と開発時用の `Microsoft.EntityFrameworkCore.Design`、設計時の業務ホストDbContext生成経路を整備する。実行時と同一のモデル・プロバイダー設定を再利用し、標準の設計時生成で足りない場合のみ `IDesignTimeDbContextFactory<TContext>` を用いる。設計時のモデル参照は本番設定・秘密情報・既存DBの接続や更新を必要としない。独自Migration機構や専用プロジェクトは設けない。
+- 初回の正式リリース準備に着手するまではMigrationファイル（Designerを含む）・Model Snapshotを生成せず、Migrationを適用しない。Migration履歴表 `__EFMigrationsHistory` も作成しない。ツールの準備によって `initialize-db`、起動時検証、既存DBの非変更契約を変えない。
 - 正式リリース時に確定したEFモデルから初回Migrationを生成し、新規DB作成をMigration管理に切り替える。以降の変更はMigrationで管理し、既存DBへの適用は明示的な運用操作に限る。API起動時の自動Migrationは行わない。開発用DBは新規DB作成を基本とし、既存DBを無断で削除・上書きしない。初回切替、既存データを引き継ぐ場合の手順、バックアップ・アップグレード・ロールバック、生成物の検査と適用方法はリリース準備時に確定する。現行モデルによる初期化とMigrationを同じDBで無計画に併用しない。
 
 公式資料：[EF Core CLI](https://learn.microsoft.com/en-us/ef/core/cli/dotnet)・[設計時DbContext](https://learn.microsoft.com/en-us/ef/core/cli/dbcontext-creation)・[初期化とMigrationの境界](https://learn.microsoft.com/en-us/ef/core/managing-schemas/ensure-created)・[Migrationの適用](https://learn.microsoft.com/en-us/ef/core/managing-schemas/migrations/applying)。

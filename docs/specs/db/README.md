@@ -1,6 +1,6 @@
 # 新APIのDB仕様・実装台帳
 
-新APIのSQLite物理設計の入口。外部API契約は[API仕様](../api/README.md)、画面は[文書INDEX](../../INDEX.md)、運用・初期化は[42](../../42-api-foundation.md)、実装の責務は[API構成](../../architecture-api.md)、検証記録は[テスト台帳](../../../tests/README.md)を正本とする。旧Windows版は[旧DB仕様](../../02-database.md)を参照する。
+新APIのSQLite物理設計の入口。外部API契約は[API仕様](../api/README.md)、画面は[文書INDEX](../../INDEX.md)、運用・初期化・Migrationは[42](../../42-api-foundation.md#db初期化登録復旧コマンド)、実装の責務は[API構成](../../architecture-api.md)、検証記録は[テスト台帳](../../../tests/README.md)を正本とする。旧Windows版は[旧DB仕様](../../02-database.md)を参照する。
 
 ## DB仕様書の記載ルール
 
@@ -40,4 +40,4 @@
 | 支払メモ | [payment-memos](features/payment-memos.md) |
 | 業務成功再送記録 | [operations](features/operations.md) |
 
-業務DBの差分は[業務DB実装台帳](implementation/business.md)を参照する。実生成スキーマ・実行検証の状況は実装台帳に記載し、外部契約の差分は[API実装台帳](../api/README.md)を参照する。
+業務DBの差分は[業務DB実装台帳](implementation/business.md)、認証・業務共通のMigration先行整備は[設計時実行環境の実装差分](implementation/auth.md#migrationの設計時実行環境認証業務共通)を参照する。実生成スキーマ・実行検証の状況は実装台帳に記載し、外部契約の差分は[API実装台帳](../api/README.md)を参照する。
