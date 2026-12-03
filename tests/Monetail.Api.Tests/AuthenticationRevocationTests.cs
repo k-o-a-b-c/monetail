@@ -187,20 +187,6 @@ public class AuthenticationRevocationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task UninitializedDatabaseIsRejectedWithoutChangingStoredData(bool all)
-    {
-        using var fixture = new AuthDatabaseFixture();
-        var before = fixture.Snapshot(fixture.Tables());
-        await using var services = fixture.CreateServices();
-        await using var scope = services.CreateAsyncScope();
-        var service = scope.ServiceProvider.GetRequiredService<AuthenticationRevocationService>();
-        await Assert.ThrowsAsync<InvalidOperationException>(() => all ? service.ResetAfterRestoreAsync() : service.RevokeAccountAsync("missing", true));
-        Assert.Equal(before, fixture.Snapshot(fixture.Tables()));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
     public async Task ConcurrentAuthenticationCannotSurviveCompletedRevocation(bool reauthentication)
     {
         await using var app = await LoginTestApp.CreateAsync();

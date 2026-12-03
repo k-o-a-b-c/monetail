@@ -44,9 +44,11 @@ public sealed class RegistrationSettingsTests
     }
 
     [Fact]
-    public async Task StartupWithoutModeUsesInvitationOnlyAndDoesNotInitializeDatabase()
+    public async Task StartupWithoutModeUsesInvitationOnlyAndKeepsDatabaseUnchanged()
     {
         using var database = new AuthDatabaseFixture(createFile: false);
+        await database.InitializeAsync();
+        var before = database.Snapshot(database.Tables());
         await using var factory = NewFactory(database);
         using var client = factory.CreateClient(
             new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://monetail.example.test") });
@@ -57,7 +59,7 @@ public sealed class RegistrationSettingsTests
         client.DefaultRequestHeaders.Add("Origin", LoginTestApp.Origin);
         using var selfRegistration = await client.PostAsJsonAsync("/auth/self-registration/options", new { displayName = "new" });
         Assert.Equal(HttpStatusCode.Forbidden, selfRegistration.StatusCode);
-        Assert.False(File.Exists(database.DatabasePath));
+        Assert.Equal(before, database.Snapshot(database.Tables()));
     }
 
     [Theory]
@@ -66,13 +68,15 @@ public sealed class RegistrationSettingsTests
     public async Task StartupRegistersExplicitModeWithoutChangingExistingEnrollment(string value, RegistrationMode expected)
     {
         using var database = new AuthDatabaseFixture(createFile: false);
+        await database.InitializeAsync();
+        var before = database.Snapshot(database.Tables());
         await using var factory = NewFactory(database, value);
         using var client = factory.CreateClient(
             new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://monetail.example.test") });
         using var response = await client.GetAsync("/auth/enroll");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(expected, factory.Services.GetRequiredService<RegistrationSettings>().Mode);
-        Assert.False(File.Exists(database.DatabasePath));
+        Assert.Equal(before, database.Snapshot(database.Tables()));
     }
 
     [Theory]

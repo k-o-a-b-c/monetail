@@ -144,12 +144,9 @@ public class AdminProvisioningTests
     }
 
     [Fact]
-    public async Task UnknownAccountAndUnmigratedDatabaseAreRejected()
+    public async Task UnknownAccountIsRejected()
     {
         using var fixture = new AuthDatabaseFixture();
-        var original = fixture.Snapshot(fixture.Tables());
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Bootstrap(fixture));
-        Assert.Equal(original, fixture.Snapshot(fixture.Tables()));
         await fixture.InitializeAsync();
         var before = fixture.Snapshot(fixture.Tables());
         await using var services = Services(fixture);

@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -27,13 +26,16 @@ public sealed class SelfRegistrationStorageTests
     public async Task MissingStorageFailsClosedAndNeverCreatesTheTableOnHttpRequests()
     {
         await using var app = await SelfRegistrationTestApp.CreateAsync();
-        app.Database.Execute("DROP TABLE auth_self_registration_completions");
         using var client = app.Client();
-        await LoginTestApp.CsrfAsync(client);
-        using var response = await client.PostAsJsonAsync(SelfRegistrationTestApp.Root + "/options", new { displayName = "name" });
+        var options = await SelfRegistrationTestApp.BeginAsync(client);
+        app.Database.Execute("DROP TABLE auth_self_registration_completions");
+        using var response = await SelfRegistrationTestApp.VerifyAsync(client, PasskeyEnrollmentTests.Credential(options));
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         Assert.DoesNotContain("auth_self_registration_completions", app.Database.Tables());
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers"));
+        await using var restarted = app.NewFactory();
+        var error = Assert.Throws<InvalidOperationException>(() => restarted.CreateClient());
+        Assert.Contains("DB構造", error.Message);
     }
 
     [Fact]
