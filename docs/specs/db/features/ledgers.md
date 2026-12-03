@@ -8,11 +8,11 @@
 | --- | --- | --- | --- |
 | `id` | TEXT | 不可 | 家計簿ID・PK |
 | `name` | TEXT | 不可 | 家計簿名。同名を許容 |
-| `created_by_auth_user_id` | TEXT | 不可 | 作成者の認証アカウントID |
-| `created_at_utc` | TEXT | 不可 | 作成UTC日時 |
 | `revision` | TEXT | 不可 | 家計簿属性の更新版 |
 | `people_order_revision` | TEXT | 不可 | 人物一覧の構成・順序版 |
 | `category_order_revision` | TEXT | 不可 | 科目一覧の構成・順序版 |
+| `created_by_auth_user_id` | TEXT | 不可 | 作成者の認証アカウントID |
+| `created_at_utc` | TEXT | 不可 | 作成UTC日時 |
 
 - FK: `created_by_auth_user_id` → `AspNetUsers(Id)`、ON DELETE RESTRICT。
 
@@ -23,8 +23,8 @@
 | 列 | SQLite型 | NULL | 用途 |
 | --- | --- | --- | --- |
 | `auth_user_id` | TEXT | 不可 | 認証アカウントID・PK |
-| `order_revision` | TEXT | 不可 | アカウント別家計簿一覧の構成・順序版 |
 | `last_opened_ledger_id` | TEXT | 可 | 最後に開いた家計簿ID |
+| `order_revision` | TEXT | 不可 | アカウント別家計簿一覧の構成・順序版 |
 
 - FK: `auth_user_id` → `AspNetUsers(Id)`、ON DELETE RESTRICT。
 - FK: `last_opened_ledger_id` → `ledgers(id)`、ON DELETE RESTRICT。

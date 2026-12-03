@@ -66,9 +66,9 @@
 | --- | --- | --- | --- |
 | `ledger_id` | TEXT | 不可 | 家計簿ID |
 | `id` | TEXT | 不可 | 明細UUID |
-| `group_id` | TEXT | 不可 | 親グループID |
-| `display_order` | INTEGER | 不可 | グループ内の順位（Int32） |
 | `name` | TEXT | 不可 | 明細名 |
+| `display_order` | INTEGER | 不可 | グループ内の順位（Int32） |
+| `group_id` | TEXT | 不可 | 親グループID |
 | `unit_price` | INTEGER | 不可 | 単価（Int32） |
 | `quantity` | INTEGER | 不可 | 数量（Int32） |
 | `unit_discount_amount` | INTEGER | 不可 | 1単位の値引額（Int32） |

@@ -18,9 +18,9 @@
 | 列 | SQLite型 | NULL | 用途 |
 | --- | --- | --- | --- |
 | `request_id` | TEXT | 不可 | 要求ID・PK |
-| `created_by_auth_user_id` | TEXT | 不可 | 作成した管理者の認証アカウントID |
 | `auth_user_id` | TEXT | 不可 | 作成された認証アカウントID |
 | `request_hash` | BLOB | 不可 | 初回の正規化済み入力のSHA-256ハッシュ（[共通DB](../common.md#ハッシュの保存)） |
+| `created_by_auth_user_id` | TEXT | 不可 | 作成した管理者の認証アカウントID |
 | `created_at_utc` | TEXT | 不可 | 成功記録UTC日時 |
 
 - FK: `created_by_auth_user_id` → `AspNetUsers(Id)`、ON DELETE RESTRICT。

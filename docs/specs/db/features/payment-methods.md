@@ -8,11 +8,11 @@
 | --- | --- | --- | --- |
 | `ledger_id` | TEXT | 不可 | 家計簿ID |
 | `id` | TEXT | 不可 | 支払方法UUID |
-| `owner_person_id` | TEXT | 不可 | 所有者人物ID |
 | `name` | TEXT | 不可 | 正規化後の名称 |
-| `display_order` | INTEGER | 不可 | 所有者内の順位（Int32） |
 | `valid_from` | TEXT | 可 | 有効開始日 |
 | `valid_to` | TEXT | 可 | 有効終了日 |
+| `display_order` | INTEGER | 不可 | 所有者内の順位（Int32） |
+| `owner_person_id` | TEXT | 不可 | 所有者人物ID |
 | `has_valuation` | INTEGER | 不可 | 評価額属性 |
 | `revision` | TEXT | 不可 | 行更新版 |
 
