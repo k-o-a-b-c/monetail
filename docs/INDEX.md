@@ -19,7 +19,6 @@
 | レシート4表の列・複合FK・CHECK・索引 | [レシートDB](specs/db/features/receipts.md) |
 | レシート一覧・詳細・書込・競合・再送API | [レシートAPI](specs/api/features/receipts.md) |
 | レシート専用入力・一覧・保存不可時のWinUI | [レシート画面](ledger-receipt-ui.md) |
-| 振替の入口・実装順序・未決定事項 | [振替仕様の入口](ledger-transfer.md) |
 | 振替の物理DB・入力値・CHECK・更新版・原子性 | [振替DB](specs/db/features/transfers.md) |
 | 振替の権限・HTTP・JSON・カーソル・再送 | [振替API](specs/api/features/transfers.md) |
 | 振替名候補・支払方法自動補完 | [振替履歴API](specs/api/features/transfer-history.md) |
@@ -34,7 +33,7 @@
 | 振替入力とホーム3一覧・画面動作・状態復旧 | [振替WinUI 3画面](ledger-transfer-ui.md) |
 | 旧振替との機能差分・旧DB移行方針 | [振替旧版比較・移行](ledger-transfer-legacy.md) |
 | 履歴候補検索・基本情報自動補完と候補UI | [履歴API](specs/api/features/receipt-history.md)、[候補画面](ledger-receipt-suggestions.md) |
-| Codex向け実装工程・参照文書・受入確認 | [レシート実装の入口](ledger-receipt-implementation.md) |
+| レシート実装時の参照先・補足回帰条件 | [レシート実装の入口](ledger-receipt-implementation.md) |
 | 家計簿の作成・参照・開く・名前変更・並び順・削除 | [家計簿API](specs/api/features/ledgers.md) |
 | 業務APIの共通契約（HTTP・入力検証・エラー・カーソル・排他・再送） | [API仕様の入口](specs/api/README.md#2-配置と共通契約) |
 | 旧Windows版DBの一度きりの引継ぎ | [旧DB引継ぎ](ledger-core-transition.md) |
