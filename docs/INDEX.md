@@ -15,7 +15,7 @@
 | APIの機能別実装状況・未対応差分・契約参照先 | [API実装・移行台帳](specs/api/README.md) |
 | 家計簿DBの構成 | [家計簿DB](specs/db/features/ledgers.md) |
 | 業務モデルの設計方針 | [DB仕様の設計方針](specs/db/README.md#業務モデルの設計方針) |
-| 共通税区分・税率履歴の全件取得・HTTP・JSON・業務契約 | [共通税区分・税率履歴API](specs/api/features/tax-rates.md) |
+| 共通税区分・税率履歴の業務規則・全件取得契約 | [業務仕様](specs/business/features/tax-rates.md)・[API仕様](specs/api/features/tax-rates.md) |
 | 共通税率履歴のDB・同期CLI・Clientメモリキャッシュ | [税率履歴DB](specs/db/features/tax-rates.md)・[同期CLI](ledger-core-schema.md#税率履歴の全履歴同期clid4-cli実装済み)・[Clientキャッシュ](ledger-receipt-ui.md#全家計簿共通の税率履歴キャッシュ方針確定d4-aで実装) |
 | レシート4表の列・複合FK・CHECK・索引 | [レシートDB](specs/db/features/receipts.md) |
 | レシート一覧・詳細・書込・競合・再送API | [レシートAPI](specs/api/features/receipts.md) |

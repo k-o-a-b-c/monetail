@@ -52,7 +52,7 @@
 
 <a id="shared-tax-history"></a>
 
-税区分の意味・初期税率への利用は[共通税区分・税率履歴API](specs/api/features/tax-rates.md)、画面での税率選択は[レシート画面](ledger-receipt-ui.md#税率候補正式計算の画面接続工程6-d4-c実装済み)を参照する。
+税区分の意味・初期税率への利用は[共通税区分・税率履歴の業務仕様](specs/business/features/tax-rates.md)、画面での税率選択は[レシート画面](ledger-receipt-ui.md#税率候補正式計算の画面接続工程6-d4-c実装済み)を参照する。
 
 物理仕様・初期マスタ・期間整合性は[共通税区分・税率履歴DB](specs/db/features/tax-rates.md)を参照する。
 
