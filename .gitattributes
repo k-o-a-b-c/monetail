@@ -1,0 +1,23 @@
+# テキストはLFで管理する。バイナリは自動判定に加えて明示する。
+* text=auto eol=lf
+
+# 旧Windows版の既存バイト列・改行を維持する（段階的な整形の対象外）。
+/HouseholdAccountsBeta/** -text !eol
+
+# Linuxで実行するスクリプトはLFを必須とする。
+*.sh text eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.zip binary
+*.dll binary
+*.exe binary
+*.otf binary
+*.ttf binary
+*.db binary
+*.sqlite binary
+*.sqlite3 binary

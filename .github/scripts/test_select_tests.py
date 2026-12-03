@@ -41,6 +41,15 @@ class SelectionTests(unittest.TestCase):
         self.assert_flags(["AGENTS.md", "README.md", "docs/specs/api/auth/security.md",
                            "tests/README.md", "src/Monetail.Api/README.md"])
 
+    def test_repository_metadata_does_not_start_product_checks(self):
+        self.assert_flags([".gitignore", ".github/pull_request_template.md", ".github/dependabot.yml"])
+        self.assert_flags([".github/dependabot.yml", "src/Monetail.Api/Monetail.Api.csproj"], "api", "docker")
+        with self.assertRaisesRegex(ValueError, "未分類"):
+            select([".github/other.yml"])
+
+    def test_gitattributes_selects_all_jobs(self):
+        self.assert_flags([".gitattributes"], *FLAGS)
+
     def test_editorconfig_selects_csharp_consumers_only(self):
         self.assert_flags([".editorconfig"], "api", "docker", "windows_client", "windows_storage", "winui")
         self.assert_flags([".editorconfig", "AGENTS.md"], "api", "docker", "windows_client", "windows_storage", "winui")

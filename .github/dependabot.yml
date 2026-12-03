@@ -1,0 +1,35 @@
+version: 2
+updates:
+  # 新版の製品とテスト。旧Windows版の依存更新は別途判断する。
+  - package-ecosystem: "nuget"
+    directories:
+      - "/src/Monetail.*"
+      - "/tests/Monetail.*"
+    schedule:
+      interval: "weekly"
+    groups:
+      shared-dependencies:
+        patterns:
+          - "*"
+        group-by: "dependency-name"
+
+  - package-ecosystem: "github-actions"
+    directories:
+      - "/"
+      - "/.github/actions/ci-proof"
+      - "/.github/actions/nuget-cache"
+    schedule:
+      interval: "weekly"
+    groups:
+      actions:
+        patterns:
+          - "*"
+
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      dotnet-images:
+        patterns:
+          - "*"

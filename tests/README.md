@@ -13,8 +13,8 @@
 | Windows Presentation（接続先設定VM・記録ホーム/管理メニューVM・レシート/振替一覧VM・振替編集VM・レシート編集VM・管理4機能VM・投影・Command・共通ページング・復帰） | 205 |
 | Windowsの実DPAPI・保存 | 3 |
 | WinUI 3の製品起動・画面スモーク（専用入力／既存全画面の2プロセス・39シナリオ） | 2 |
-| CIの実行対象選択・成功結果の再利用・配布条件・税率JSON検証・WinUI構造検査（Python） | 102 |
-| 合計 | 3954 |
+| CIの実行対象選択・成功結果の再利用・配布条件・税率JSON検証・WinUI構造検査（Python） | 104 |
+| 合計 | 3956 |
 
 SQLite移行・旧DB照合テストは[旧版の元DDLと更新SQL](../docs/legacy/README.md#旧windows版の資料)を読み込む。税端数・新旧計算照合の共有JSONは [`tests/fixtures/`](fixtures/) に置く。MSBuildのコピー先ファイル名は従来と同じ。
 
