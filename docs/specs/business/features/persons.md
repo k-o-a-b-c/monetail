@@ -4,7 +4,7 @@
 
 家計簿内でお金の利用者・記録の対象となる人物を管理する。アカウントとは別の概念で、対応付けは任意。
 
-[マスタの共通業務仕様](../common/masters.md)・[API](../../api/features/persons.md)・[DB](../../db/features/persons.md)・[参加者](../../api/features/members.md)
+[マスタの共通業務仕様](../common/masters.md)・[API](../../api/features/persons.md)・[DB](../../db/features/persons.md)・[参加者](members.md)
 
 ## 2. 業務項目・値の制約
 

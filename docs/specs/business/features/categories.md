@@ -4,7 +4,7 @@
 
 家計簿内で収入・支出を分類する科目を管理する。
 
-[マスタの共通業務仕様](../common/masters.md)・[税区分・税率履歴](tax-rates.md)・[API](../../api/features/categories.md)・[DB](../../db/features/categories.md)・[レシート](../../api/features/receipts.md)
+[マスタの共通業務仕様](../common/masters.md)・[税区分・税率履歴](tax-rates.md)・[API](../../api/features/categories.md)・[DB](../../db/features/categories.md)・[レシート](receipts.md)
 
 ## 2. 業務項目・値の制約
 

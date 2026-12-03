@@ -2,7 +2,7 @@
 
 更新: 2026-10-18 / 現行VBコードと実装済み税端数処理・自動回帰テストに基づく契約。全項目がテスト済みではなく、実施範囲は第8節と [06](06-test-cases.md) を参照。実データでの検証・手動E2Eは未実施。
 
-新版の正式レシート計算は工程6-D4-Bで`Monetail.Calculations`へ移動し、API/Windows Clientが同じDLLを使用する。新版の計算は[レシート業務仕様](specs/business/features/receipts.md#5-計算集計)に従う。検証順序・最終変換境界は維持する。旧VBの計算ソースは変更しない。新旧の比較テストと固定期待値による検証は[API実装台帳](specs/api/implementation/transactions.md#レシート履歴候補の確定契約との差分利用者確認済み2026-11-27以降)を参照。構成は[APIの参照関係](architecture-api.md#共通計算の参照関係工程6-d4-b実装済み)、新版固有の保存検証は[レシートAPI](ledger-receipt-api.md#金額計算参考額dec-156157)を参照。
+新版の正式レシート計算は工程6-D4-Bで`Monetail.Calculations`へ移動し、API/Windows Clientが同じDLLを使用する。新版の計算は[レシート業務仕様](specs/business/features/receipts.md#5-計算集計)に従う。検証順序・最終変換境界は維持する。旧VBの計算ソースは変更しない。新旧の比較テストと固定期待値による検証は[API実装台帳](specs/api/implementation/transactions.md#レシート履歴候補の確定契約との差分利用者確認済み2026-11-27以降)を参照。構成は[APIの参照関係](architecture-api.md#共通計算の参照関係工程6-d4-b実装済み)、新版固有の保存検証は[レシートAPI](specs/api/features/receipts.md#3-レシートの値業務制約)を参照。
 
 **適用範囲**：旧Windows版の式・引数・入力補正・実行済み回帰記録は旧版の契約である。新版の明細計算は[レシート業務仕様](specs/business/features/receipts.md#5-計算集計)を正本とする。
 
@@ -96,7 +96,7 @@ DBの`discount_rate`は元DDLの`INTEGER NOT NULL`を維持し、小数率はSQL
 
 ### 合算・丸め境界
 
-[新版の合算・丸め境界](specs/business/features/receipts.md#合算丸め境界)を参照。人物按分の新版最終丸め・人物別期間合計の未決定事項は[API実装台帳](specs/api/implementation/transactions.md)を参照。
+[新版の合算・丸め境界](specs/business/features/receipts.md#合算丸め境界)を参照。人物按分の新版の小数・負額の厳密な最終丸めと、人物別レシート全体・期間合計の集約単位の未決定事項は[API実装台帳](specs/api/implementation/transactions.md)を参照。
 
 
 ## 3. 収入・支出の分離とその差

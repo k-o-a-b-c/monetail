@@ -7,7 +7,7 @@
 | 実装対象 | 主な正本 | 追加で確認 |
 | --- | --- | --- |
 | DB4表・SQLiteモデル | [レシートDB](specs/db/features/receipts.md) | [既存の初期化方式](42-api-foundation.md#db初期化登録復旧コマンド)、[科目DB](specs/db/features/categories.md)、[支払方法DB](specs/db/features/payment-methods.md) |
-| 計算・保存/読取API | [レシートAPI](specs/api/features/receipts.md) | [計算契約](12-calculation-contract.md)、[再送契約](specs/api/common/retries.md) |
+| 計算・保存/読取API | [レシートAPI](specs/api/features/receipts.md) | [計算契約](specs/business/features/receipts.md#5-計算集計)、[再送契約](specs/api/common/retries.md) |
 | 一覧GET・カーソル | [レシートAPI](specs/api/features/receipts.md) | [画面の一覧操作](ledger-receipt-ui.md) |
 | 候補GET・店名補完 | [履歴API](specs/api/features/receipt-history.md) | [レシートAPI](specs/api/features/receipts.md) |
 | Windows Client・WinUI | [レシート画面](ledger-receipt-ui.md) | [共通UI](../UI_DESIGN.md)、[入力コントロール](59-input-controls-design.md)、[履歴候補](ledger-receipt-suggestions.md) |
@@ -30,7 +30,7 @@
 <a id="推奨する小prの境界d4-0d4-ad4-clid4-bd4-c実装済み"></a>
 <a id="d4着手前の実装境界確認済み後続"></a>
 
-税率履歴の読取・正式計算・画面接続の確定契約は[共通税区分・税率履歴API](specs/api/features/tax-rates.md)、[税率履歴DB](specs/db/features/tax-rates.md)、[計算契約](12-calculation-contract.md)、[レシートUI](ledger-receipt-ui.md)を参照する。現在の未対応差分は[マスタAPI実装台帳](specs/api/implementation/masters.md)と画面台帳で管理する。
+税率履歴の読取・正式計算・画面接続の確定契約は[共通税区分・税率履歴API](specs/api/features/tax-rates.md)、[税率履歴DB](specs/db/features/tax-rates.md)、[計算契約](specs/business/features/receipts.md#5-計算集計)、[レシートUI](ledger-receipt-ui.md)を参照する。現在の未対応差分は[マスタAPI実装台帳](specs/api/implementation/masters.md)と画面台帳で管理する。
 
 ### 税率履歴：全件GETと全履歴同期CLI（仕様確定）
 
@@ -54,11 +54,11 @@
 
 API・DBの受入条件は上記の実装台帳、旧データの引継ぎは[旧DB引継ぎ](ledger-core-transition.md)・[移行前監査](legacy-new-data-calculation-audit.md)を参照する。補足の回帰条件：
 
-- 金額計算・人物按分は[計算契約](12-calculation-contract.md#新レシートの明細別税率と計算境界)に従い、0～3人、正負、税率混在、税込／税抜、端数方式の固定例で検証する。
+- 金額計算・人物按分は[計算契約](specs/business/features/receipts.md#5-計算集計)に従い、0～3人、正負、税率混在、税込／税抜、端数方式の固定例で検証する。
 - 候補の矢印・Tab・Esc・Enter、プレビューと業務値確定の分離、自由入力復元、次欄移動、IME・二重イベントは[履歴候補画面](ledger-receipt-suggestions.md)と[入力仕様](59-input-controls-design.md)に従い実画面で検証する。ComboBoxとAutoSuggestBoxのEnterの挙動を混同しない。[MicrosoftのAutoSuggestBox仕様](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.autosuggestbox)を参照。
 - 履歴候補の検索計画・索引・負荷、キャンセル・古い応答の破棄を確認する。通信サイズ制限は[共通HTTP](specs/api/common/http.md#clientの通信制限)を参照する。
 
-**現行の対象外（将来の別判断）**：必須の店舗マスタ、明細の税区分コード・別の課税対象フラグ、グループ専用表示順、明細の周期列、旧ポイント明細（`t_receipt_points`）、週/月/年から次回入力候補を計算する月末・曜日・営業日ルール。現時点では周期を保存するだけ。これらの機能を先取りしてDBに追加しない。
+**現行の対象外（将来の別判断）**：必須の店舗マスタ、明細の税区分コード・別の課税対象フラグ、グループ専用表示順、明細の周期列、旧ポイント明細（`t_receipt_points`）、週/月/年から次回入力候補を計算する月末・曜日・営業日ルール。周期の現行確定契約は[レシートの業務仕様](specs/business/features/receipts.md#4-業務ルール)を参照。これらの機能を先取りしてDBに追加しない。
 
 ## 未決定・後続検証（独断で確定しない）
 

@@ -9,49 +9,24 @@
 | 次の優先順位・残る作業 | [07 ロードマップ](07-roadmap.md) |
 | 認証・全体アカウント管理APIの6正本 | [認証API](specs/api/README.md#auth-api) |
 | 新APIのDB共通・機能別仕様・実装台帳 | [DB仕様の入口](specs/db/README.md) |
-| 認証の物理保存・アカウント作成の再送記録 | [認証DB](specs/db/README.md#認証db) |
 | Windows Clientの認証・DPAPI・保存・復元・排他 | [Windows認証](auth-windows-oauth.md) |
 | Webの登録・ログイン・パスキー・全体アカウント管理 | [登録と管理の画面](ledger-onboarding.md) |
-| APIの機能別実装状況・未対応差分・契約参照先 | [API実装・移行台帳](specs/api/README.md) |
-| 家計簿DBの構成 | [家計簿DB](specs/db/features/ledgers.md) |
-| 業務モデルの設計方針 | [DB仕様の設計方針](specs/db/README.md#業務モデルの設計方針) |
-| 共通税区分・税率履歴の業務規則・全件取得契約 | [業務仕様](specs/business/features/tax-rates.md)・[API仕様](specs/api/features/tax-rates.md) |
-| 共通税率履歴のDB・同期CLI・Clientメモリキャッシュ | [税率履歴DB](specs/db/features/tax-rates.md)・[同期CLI](ledger-core-schema.md#税率履歴の全履歴同期clid4-cli実装済み)・[Clientキャッシュ](ledger-receipt-ui.md#全家計簿共通の税率履歴キャッシュ方針確定d4-aで実装) |
-| レシート4表の列・複合FK・CHECK・索引 | [レシートDB](specs/db/features/receipts.md) |
-| レシートの業務規則・計算・API契約 | [業務仕様](specs/business/features/receipts.md)・[API](specs/api/features/receipts.md) |
+| 新APIの共通・機能別仕様・実装台帳 | [API仕様の入口](specs/api/README.md) |
+| 共通税率履歴の同期CLI・Clientメモリキャッシュ | [同期CLI](ledger-core-schema.md#税率履歴の全履歴同期clid4-cli実装済み)・[Clientキャッシュ](ledger-receipt-ui.md#全家計簿共通の税率履歴キャッシュ方針確定d4-aで実装) |
 | レシート専用入力・一覧・保存不可時のWinUI | [レシート画面](ledger-receipt-ui.md) |
-| 振替の物理DB・入力値・CHECK・更新版・原子性 | [振替DB](specs/db/features/transfers.md) |
-| 振替の業務規則・API契約 | [業務仕様](specs/business/features/transfers.md)・[API](specs/api/features/transfers.md) |
-| 振替名候補・支払方法自動補完 | [業務仕様](specs/business/features/transfers.md#履歴候補自動補完)・[振替履歴API](specs/api/features/transfer-history.md) |
-| 支払方法の評価額属性・残高保存条件 | [支払方法API](specs/api/features/payment-methods.md)・[残高API](specs/api/features/balances.md)・[残高DB](specs/db/features/balances.md) |
-| 残高の業務規則・一覧・日付指定取得・一括書込 | [業務仕様](specs/business/features/balances.md)・[残高API](specs/api/features/balances.md) |
-| 推算残高の計算・一括取得 | [計算仕様](specs/business/features/balances.md#5-計算集計)・[推算残高API](specs/api/features/balance-estimates.md) |
-| 残高の物理DB・更新版・原子性 | [残高DB](specs/db/features/balances.md) |
 | 残高一覧・専用入力・推算表示・復旧 | [残高画面](ledger-balance-ui.md) |
-| 支払メモの業務規則・全件取得・一括書込 | [業務仕様](specs/business/features/payment-memos.md)・[支払メモAPI](specs/api/features/payment-memos.md) |
-| 支払メモの物理DB・再送 | [支払メモDB](specs/db/features/payment-memos.md) |
 | 支払メモ右パネル・編集・推算連携 | [支払メモ画面](ledger-payment-memo-ui.md) |
 | 振替入力とホーム3一覧・画面動作・状態復旧 | [振替WinUI 3画面](ledger-transfer-ui.md) |
 | 旧振替との機能差分・旧DB移行方針 | [振替旧版比較・移行](ledger-transfer-legacy.md) |
-| レシート履歴候補検索・基本情報自動補完と候補UI | [業務仕様](specs/business/features/receipts.md#履歴候補自動補完)・[履歴API](specs/api/features/receipt-history.md)・[候補画面](ledger-receipt-suggestions.md) |
+| レシートの候補入力・自動補完画面 | [候補画面](ledger-receipt-suggestions.md) |
 | レシート実装時の参照先・補足回帰条件 | [レシート実装の入口](ledger-receipt-implementation.md) |
-| 家計簿の作成・参照・開く・名前変更・並び順・削除 | [業務仕様](specs/business/features/ledgers.md)・[API](specs/api/features/ledgers.md) |
-| 業務APIの共通契約（HTTP・入力検証・エラー・カーソル・排他・再送） | [API仕様の入口](specs/api/README.md#2-配置と共通契約) |
 | 旧Windows版DBの一度きりの引継ぎ | [旧DB引継ぎ](ledger-core-transition.md) |
-| 科目5操作のHTTP・JSON・業務契約 | [科目API](specs/api/features/categories.md) |
-| 支払方法5操作のHTTP・JSON・業務契約 | [支払方法API](specs/api/features/payment-methods.md) |
-| 科目のDB・管理画面 | [科目DB](specs/db/features/categories.md)・[科目管理画面](specs/winui/features/category/README.md) |
-| 支払方法のDB・管理画面 | [支払方法DB](specs/db/features/payment-methods.md)・[支払方法管理画面](specs/winui/features/payment-method/README.md)・[画面台帳](screen-inventory.md) |
+| 科目管理画面 | [科目管理画面](specs/winui/features/category/README.md) |
+| 支払方法管理画面 | [支払方法管理画面](specs/winui/features/payment-method/README.md)・[画面台帳](screen-inventory.md) |
 | 人物仕様・人物画面 | [人物管理](ledger-persons.md) |
 | 参加者・人物対応 | [参加者管理](ledger-participants.md) |
-| 人物5操作のHTTP・JSON・業務契約 | [人物API](specs/api/features/persons.md) |
-| 参加者の業務規則・3操作のAPI契約 | [業務仕様](specs/business/features/members.md)・[API](specs/api/features/members.md) |
-| 人物・参加者のテーブルと更新版 | [人物DB](specs/db/features/persons.md)・[参加者DB](specs/db/features/members.md) |
-| 共通再送の外部契約・物理保存 | [共通再送](specs/api/common/retries.md)・[再送DB](specs/db/features/operations.md) |
 | 管理画面の共通エラー処理・操作者情報の更新 | [共通画面処理](specs/winui/common/management-errors.md) |
 | 登録・ログイン・家計簿ホーム | [新規利用](ledger-onboarding.md) |
-| 家計簿への招待・参加受諾の業務規則・API契約 | [業務仕様](specs/business/features/invitations.md)・[API](specs/api/features/invitations.md) |
-| 家計簿招待の保存構成 | [招待DB](specs/db/features/invitations.md) |
 | 家計簿への招待・参加のWinUI・Web画面 | [招待画面](ledger-invitations.md) |
 | Windows版の接続・画面遷移 | [Windows接続](ledger-windows.md) |
 | API起動・設定・DB初期化・復旧の操作 | [42 起動・運用](42-api-foundation.md) |
