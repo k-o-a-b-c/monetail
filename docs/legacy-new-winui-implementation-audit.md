@@ -1,6 +1,6 @@
 # 旧WinFormsと現WinUI・Windows Clientの実装照合
 
-[← 文書の入口](INDEX.md) | [旧版／新版の機能比較](legacy-new-comparison.md) | [最終比較台帳](legacy-new-final-parity-matrix.md) | [新版レシートUIの正本](ledger-receipt-ui.md) | [実装工程](ledger-receipt-implementation.md)
+[← 文書の入口](INDEX.md) | [旧版／新版の機能比較](legacy-new-comparison.md) | [最終比較台帳](legacy-new-final-parity-matrix.md) | [新版レシートUIの正本](ledger-receipt-ui.md) | [レシート実装台帳](specs/api/implementation/transactions.md)
 
 ## 対象・判定の意味
 
@@ -54,7 +54,7 @@
 | マスタの並び替えと保存レコード | 旧版は`m_user.seq`・`m_payment_classification.seq`・`m_group_classification.seq`で並び順を決め、操作用管理画面は未完成 | 新版の専用順序画面では行IDの並びを送信し、**人物は共通順・支払方法は人物別順・科目は家計簿全体順**として区別。表示だけの本人優先順は保存順へ書き戻さない | **新版追加・実装確認** |
 | 既存レシート編集時のマスタ更新反映 | 旧マスタはSQLite接続の生存期間中キャッシュされ、別画面更新での鮮度保証がない | 新`ReceiptMasterChanged`は**レシートの支払方法・科目追加候補、一覧の口座表示名**を再描画するが、**開いているレシートの登録済み科目行・明細人物チェック欄までは再描画しない**。同画面を開いたままマスタが更新された場合の表示鮮度は実画面／キャッシュ通知で検証が必要 | **新版の更新境界・未再現の検証候補** |
 
-**根拠**：[旧マスタSQL](../HouseholdAccountsBeta/HouseholdAccountsBeta/DataAccess/DataAccess.vb)／[旧科目入力](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/RegisterForm.vb)／[新版人物一覧](../src/Monetail.WinUI/MainWindow.xaml.cs)／[新版人物権限](../src/Monetail.WinUI/MainWindow.Persons.cs)／[新版支払方法管理](../src/Monetail.WinUI/MainWindow.Payments.cs)／[新版科目管理](../src/Monetail.WinUI/MainWindow.Categories.cs)／[新版人物順序](../src/Monetail.WinUI/MainWindow.PersonOrder.cs)／[新版支払方法順序](../src/Monetail.WinUI/MainWindow.PaymentOrder.cs)／[新版科目順序](../src/Monetail.WinUI/MainWindow.CategoryOrder.cs)／[新版編集候補・マスタ通知](../src/Monetail.WinUI/MainWindow.ReceiptEditor.cs)／[新版通知・一覧](../src/Monetail.WinUI/MainWindow.Receipts.cs)／[科目マスタ仕様](ledger-core-schema.md)／[レシートAPI仕様](specs/api/features/receipts.md)。
+**根拠**：[旧マスタSQL](../HouseholdAccountsBeta/HouseholdAccountsBeta/DataAccess/DataAccess.vb)／[旧科目入力](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/RegisterForm.vb)／[新版人物一覧](../src/Monetail.WinUI/MainWindow.xaml.cs)／[新版人物権限](../src/Monetail.WinUI/MainWindow.Persons.cs)／[新版支払方法管理](../src/Monetail.WinUI/MainWindow.Payments.cs)／[新版科目管理](../src/Monetail.WinUI/MainWindow.Categories.cs)／[新版人物順序](../src/Monetail.WinUI/MainWindow.PersonOrder.cs)／[新版支払方法順序](../src/Monetail.WinUI/MainWindow.PaymentOrder.cs)／[新版科目順序](../src/Monetail.WinUI/MainWindow.CategoryOrder.cs)／[新版編集候補・マスタ通知](../src/Monetail.WinUI/MainWindow.ReceiptEditor.cs)／[新版通知・一覧](../src/Monetail.WinUI/MainWindow.Receipts.cs)／[科目マスタ仕様](specs/business/features/categories.md)／[レシートAPI仕様](specs/api/features/receipts.md)。
 
 **優先判断**：マスタ管理画面の「今日有効」とレシート入力の「取引日に有効」を同一フィルタと誤解しない。**実装上の検証候補**（人物チェック欄・登録済み科目行の表示鮮度）は、該当イベントの発生条件を再現したテストで確認してから改修する。
 
@@ -114,7 +114,7 @@
 
 **テスト総数は同等性の証拠ではない**：テスト件数は[tests/README](../tests/README.md)を正とし、API・Client・WinUI Smokeで新実装が動くことと、旧Windows版との同一入力・同一操作の対照を分ける。CIは変更ファイルに応じて過去の成功結果を再利用することがあるので、「全ジョブを最新コードで旧新両方再実行した」と読み替えない。旧DB移行はユーザー判断どおり後回し。
 
-**根拠**：[旧版機能一覧](01-features.md)／[新版実装工程](ledger-receipt-implementation.md)／[新WinUI主要操作](../src/Monetail.WinUI/MainWindow.ReceiptEditor.cs)／[新検索状態](../src/Monetail.Windows.Client/Receipts/ReceiptSearchState.cs)／[新検索イベント](../src/Monetail.WinUI/MainWindow.Receipts.cs)／[計算の直接照合](legacy-new-data-calculation-audit.md)／[WinUIテスト範囲](../tests/README.md)／[現行レシートUI契約](ledger-receipt-ui.md)。
+**根拠**：[旧版機能一覧](01-features.md)／[レシート実装台帳](specs/api/implementation/transactions.md)／[新WinUI主要操作](../src/Monetail.WinUI/MainWindow.ReceiptEditor.cs)／[新検索状態](../src/Monetail.Windows.Client/Receipts/ReceiptSearchState.cs)／[新検索イベント](../src/Monetail.WinUI/MainWindow.Receipts.cs)／[計算の直接照合](legacy-new-data-calculation-audit.md)／[WinUIテスト範囲](../tests/README.md)／[現行レシートUI契約](ledger-receipt-ui.md)。
 
 ### 優先対応
 

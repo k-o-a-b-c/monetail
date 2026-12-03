@@ -1,6 +1,6 @@
 # 旧WinForms → 新WinUI／API：機能横断・最終比較台帳
 
-[文書索引](INDEX.md) | [旧版との機能・イベント比較](legacy-new-comparison.md) | [現行WinUI実コード監査](legacy-new-winui-implementation-audit.md) | [計算直接比較・DB境界](legacy-new-data-calculation-audit.md) | [レシート実装工程](ledger-receipt-implementation.md)
+[文書索引](INDEX.md) | [旧版との機能・イベント比較](legacy-new-comparison.md) | [現行WinUI実コード監査](legacy-new-winui-implementation-audit.md) | [計算直接比較・DB境界](legacy-new-data-calculation-audit.md) | [レシート実装台帳](specs/api/implementation/transactions.md)
 
 ## 結論と比較の「終了」の意味
 
@@ -108,7 +108,7 @@
 - 共通入力・静的UI：旧`Control`配下7 Designer、[日付時刻](../HouseholdAccountsBeta/OriginalControls/OriginalDateTimeTextBox.vb)、[旧ComboBox](../HouseholdAccountsBeta/OriginalControls/OriginalComboBox.vb)、[旧Textbox](../HouseholdAccountsBeta/OriginalControls/OriginalTextBox.vb)、[旧ListBox](../HouseholdAccountsBeta/OriginalControls/OriginalListBox.vb)、[旧Radio](../HouseholdAccountsBeta/OriginalControls/OriginalRadioButton.vb)、[旧Check](../HouseholdAccountsBeta/OriginalControls/OriginalCheckBox.vb)。旧モデル（レシート・振替・残高・確認日・為替・マスタ・統計）と税マスタXMLも参照
 - 新UI：[MainWindow.xaml](../src/Monetail.WinUI/MainWindow.xaml)、[レシート一覧](../src/Monetail.WinUI/MainWindow.Receipts.cs)、[編集](../src/Monetail.WinUI/MainWindow.ReceiptEditor.cs)、[明細](../src/Monetail.WinUI/MainWindow.ReceiptDetails.cs)、[人物](../src/Monetail.WinUI/MainWindow.Persons.cs)、[支払方法](../src/Monetail.WinUI/MainWindow.Payments.cs)、[科目](../src/Monetail.WinUI/MainWindow.Categories.cs)、[接続](../src/Monetail.WinUI/MainWindow.Connection.cs)
 - 新API／Client：[レシート保存](../src/Monetail.Api/Features/Monetail/Ledgers/ReceiptManagement.cs)、[子保存](../src/Monetail.Api/Features/Monetail/Ledgers/ReceiptPersistence.cs)、[検証](../src/Monetail.Api/Features/Monetail/Receipts/ReceiptValidation.cs)、[マスタ照合](../src/Monetail.Api/Features/Monetail/Ledgers/ReceiptMasterValidation.cs)、[Client書込](../src/Monetail.Windows.Client/Ledgers/ReceiptWriteRequest.cs)、[Client通信](../src/Monetail.Windows.Client/Transport/ReceiptWriteTransport.cs)、[一覧検索](../src/Monetail.Windows.Client/Receipts/ReceiptSearchState.cs)
-- 証拠レベル：[計算24件の直接比較](legacy-new-data-calculation-audit.md)、[API・Client・Smokeの自動テスト範囲](../tests/README.md)、[旧版マニュアル](01-features.md)、[新版の実装入口](ledger-receipt-implementation.md)
+- 証拠レベル：[計算24件の直接比較](legacy-new-data-calculation-audit.md)、[API・Client・Smokeの自動テスト範囲](../tests/README.md)、[旧版マニュアル](01-features.md)、[レシート実装台帳](specs/api/implementation/transactions.md)
 
 **静的照合での補足**：旧日付コントロール`StringToDateValue`には`ElseIf isMonthComplement AndAlso parsedDate > DateTime.Today`が**2回連続して現れる**ため、後の`AddYears(-100)`分岐は到達不能。新版の2桁年の世紀補完・過去日判定は承認済みの新ルールとし、旧版の実装上の取りこぼしまで再現しない。
 
