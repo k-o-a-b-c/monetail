@@ -47,6 +47,8 @@
 | 科目 | [科目](features/categories.md) |
 | 支払方法 | [支払方法](features/payment-methods.md) |
 | 共通税区分・税率履歴 | [税区分・税率履歴](features/tax-rates.md) |
+| レシート・計算 | [レシート](features/receipts.md) |
+| 振替 | [振替](features/transfers.md) |
 
 その他の機能は[文書索引](../../INDEX.md)の既存正本を参照する。
 

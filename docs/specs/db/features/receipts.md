@@ -1,6 +1,6 @@
 # レシートDB
 
-[共通DB](../common.md) · [レシートAPI](../../api/features/receipts.md) · [履歴API](../../api/features/receipt-history.md) · [計算契約](../../../12-calculation-contract.md) · [業務DB実装台帳](../implementation/business.md)
+[共通DB](../common.md) · [レシートAPI](../../api/features/receipts.md) · [履歴API](../../api/features/receipt-history.md) · [業務仕様・計算](../../business/features/receipts.md) · [業務DB実装台帳](../implementation/business.md)
 
 ## 全体構造
 

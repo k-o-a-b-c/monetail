@@ -18,10 +18,10 @@
 | 共通税区分・税率履歴の業務規則・全件取得契約 | [業務仕様](specs/business/features/tax-rates.md)・[API仕様](specs/api/features/tax-rates.md) |
 | 共通税率履歴のDB・同期CLI・Clientメモリキャッシュ | [税率履歴DB](specs/db/features/tax-rates.md)・[同期CLI](ledger-core-schema.md#税率履歴の全履歴同期clid4-cli実装済み)・[Clientキャッシュ](ledger-receipt-ui.md#全家計簿共通の税率履歴キャッシュ方針確定d4-aで実装) |
 | レシート4表の列・複合FK・CHECK・索引 | [レシートDB](specs/db/features/receipts.md) |
-| レシート一覧・詳細・書込・競合・再送API | [レシートAPI](specs/api/features/receipts.md) |
+| レシートの業務規則・計算・API契約 | [業務仕様](specs/business/features/receipts.md)・[API](specs/api/features/receipts.md) |
 | レシート専用入力・一覧・保存不可時のWinUI | [レシート画面](ledger-receipt-ui.md) |
 | 振替の物理DB・入力値・CHECK・更新版・原子性 | [振替DB](specs/db/features/transfers.md) |
-| 振替の権限・HTTP・JSON・カーソル・再送 | [振替API](specs/api/features/transfers.md) |
+| 振替の業務規則・API契約 | [業務仕様](specs/business/features/transfers.md)・[API](specs/api/features/transfers.md) |
 | 振替名候補・支払方法自動補完 | [振替履歴API](specs/api/features/transfer-history.md) |
 | 支払方法の評価額属性・残高保存条件 | [支払方法API](specs/api/features/payment-methods.md)・[残高API](specs/api/features/balances.md)・[残高DB](specs/db/features/balances.md) |
 | 残高の一覧・日付指定取得・一括書込 | [残高API](specs/api/features/balances.md) |

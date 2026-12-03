@@ -1,4 +1,4 @@
-# 振替API・業務契約
+# 振替API
 
 **振替の一覧・詳細取得・保存・削除APIの外部契約の正本。**
 
@@ -6,7 +6,7 @@
 
 - 対象：振替の参照・作成・更新・削除の5操作。全パスは `/ledgers/{ledgerId}` の下。
 - 対象外：履歴候補・自動補完（[振替履歴API](transfer-history.md)）、マスタ管理、画面操作、残高API。
-- 関連契約：[家計簿API](ledgers.md)、[人物API](persons.md)、[支払方法API](payment-methods.md)、[振替DB](../../db/features/transfers.md)、[振替画面](../../../ledger-transfer-ui.md)。
+- 関連契約：[振替の業務仕様](../../business/features/transfers.md)、[家計簿API](ledgers.md)、[人物API](persons.md)、[支払方法API](payment-methods.md)、[振替DB](../../db/features/transfers.md)、[振替画面](../../../ledger-transfer-ui.md)。
 - 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
 
 ## 2. エンドポイントと権限
@@ -19,22 +19,19 @@
 | `PUT /ledgers/{ledgerId}/transfers/{transferId}` | 更新 | Admin・Editor（下記） | 204 |
 | `DELETE /ledgers/{ledgerId}/transfers/{transferId}` | 削除 | Admin・Editor（下記） | 204 |
 
-各要求で現在の認証と対象家計簿への参加・操作権限を検証する。全体管理者の権限は家計簿Adminを代替しない。参加者は家計簿内の全振替を閲覧できる。新規書込要求ではAdminは家計簿内の全振替を書き込める。Editorは振替元・振替先の両方が本人対応人物の所有する支払方法の場合のみ書込可。PUTでは変更前と変更後の両側について検証する。本人対応がないEditorは新規書込不可。Adminは本人対応なしでも書込可。作成者で権限を判定しない。成功済み要求の再送は第7節に従う。
+各要求で現在の認証と対象家計簿への参加・操作権限を検証する。全体管理者の権限は家計簿Adminを代替しない。参照・新規書込要求の所有者権限は[業務仕様](../../business/features/transfers.md#3-権限)に従う。成功済み要求の再送は第7節に従う。
 
 ## 3. 振替の値・業務制約
 
-振替は同一家計簿内の異なる支払方法間の資金移動。振替元の残高から金額を減算し、振替先に加算する。収入・支出には計上しない。
+値域・必須条件・参照制約・計算は[振替の業務仕様](../../business/features/transfers.md)に従う。
 
-| 項目 | 契約 |
+| 項目 | API契約 |
 | --- | --- |
-| ID・更新版 | 振替IDと更新版はAPIが[共通UUID契約](../common/validation.md#uuid)に従って生成。削除済みIDは再利用しない |
-| 取引日時 | ローカル日時（[共通の日付・日時形式](../common/validation.md#日付日時)）。期間照合は日付部分を使用 |
-| 振替名 | 必須値。[保存用フリーテキストの共通契約](../common/validation.md#保存用フリーテキストの共通契約)に従う |
-| 振替元・振替先 | 両方必須、異なる支払方法ID。同一家計簿内に存在すること |
-| 金額 | 1以上のInt32（最大2,147,483,647）のJSON整数 |
-| メモ | 任意値。[保存用フリーテキストの共通契約](../common/validation.md#保存用フリーテキストの共通契約)に従う |
+| ID・更新版 | 振替IDと更新版はAPIが[共通UUID契約](../common/validation.md#uuid)に従って生成 |
+| 取引日時 | [共通のローカル日時形式](../common/validation.md#日付日時) |
+| 振替名・メモ | [保存用フリーテキストの共通契約](../common/validation.md#保存用フリーテキストの共通契約) |
+| 金額 | JSON整数 |
 
-保存時、両支払方法とそれぞれの所有人物は同一家計簿に存在し、取引日が各有効期間内（両端含む、`null` の端は制限なし）であることを検証する。保存済みの値が未変更でも検証し、自動で代替値に変更しない。
 
 ## 4. リクエスト
 
