@@ -30,6 +30,8 @@
 
 [AuthDatabaseTests](Monetail.Api.Tests/AuthDatabaseTests.cs)・[HealthTests](Monetail.Api.Tests/HealthTests.cs)・[InitialMasterValidationTests](Monetail.Api.Tests/InitialMasterValidationTests.cs)・[DesktopOAuthTests](Monetail.Api.Tests/DesktopOAuthTests.cs)は、正常DBと未準備・不整合DBの起動条件、待受け開始後に構造照会を繰り返さないこと、稼働中に必要な保存先が失われた場合の503を確認する。Dockerスモークは未作成DBの起動拒否、明示初期化後の非root起動、発行されたライブラリとNOTICEを検査する。家計簿招待の許可された戻り先、別Origin・資格情報付き・クエリ付き・フラグメント付きの拒否はWebテストで確認する。
 
+変更前のAPI（`3e029807`）と変更後が生成したSQLiteを比較し、`sqlite_schema` の114項目と固定初期データが一致した。変更前のAPIで発行した検証用CookieとOAuthトークンを使い、変更後で本人確認、トークン更新、業務データ読取・更新、再起動後の再利用、変更前APIへの切り戻しを確認した。`integrity_check` と `foreign_key_check` は各段階で成功した。Nodeの65件とCI補助のPython 101件も成功。CIの結果は[PR #275](https://github.com/k-o-a-b-c/monetail/pull/275)を参照する。
+
 <a id="record-home-ownership"></a>
 
 ## 記録ホームの取得・マスタ更新の責務分離
