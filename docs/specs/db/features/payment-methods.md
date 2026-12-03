@@ -1,6 +1,6 @@
 # 支払方法DB
 
-[共通DB](../common.md) · [API仕様](../../api/features/payment-methods.md) · [業務DB実装台帳](../implementation/business.md)
+[共通DB](../common.md) · [業務仕様](../../business/features/payment-methods.md) · [API仕様](../../api/features/payment-methods.md) · [業務DB実装台帳](../implementation/business.md)
 
 ## ledger_payment_methods
 
@@ -26,6 +26,6 @@
 
 ## 保存・削除時の整合性
 
-所有者は作成後変更不可とし、[支払方法API](../../api/features/payment-methods.md)・C#で保証する。参照元は家計簿IDを含む複合FK（RESTRICT）で保護する。有効期間・評価額属性の変更制限は支払方法APIに従う。評価額属性の省略時の初期値は[支払方法API](../../api/features/payment-methods.md)に従い、C#の作成処理で設定する。
+所有者・有効期間・評価額属性の変更制限は[業務仕様](../../business/features/payment-methods.md)に従いAPIが保証する。参照元は家計簿IDを含む複合FK（RESTRICT）で保護する。評価額属性の省略時の初期値は[支払方法API](../../api/features/payment-methods.md)に従い、C#の作成処理で設定する。
 
 順位は[共通DB](../common.md#表示順管理)、所有者別順序版は[人物DB](persons.md#ledger_people)を参照する。人物編集版・人物一覧順序版・支払方法行版とは独立する。

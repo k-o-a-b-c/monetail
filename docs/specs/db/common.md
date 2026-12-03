@@ -115,7 +115,7 @@ Monetail独自表の監査列は業務上の利用目的に応じて採用し、
 
 ### 文字列の照合順序
 
-Monetail独自表の文字列照合はSQLiteの既定のBINARYを用い、同じ動作を得るだけの `COLLATE BINARY`・`UseCollation("BINARY")` の明示設定は行わない。名前の一意性は保存用フリーテキストの共通契約で正規化した値の完全一致で判定し、大小文字・全半角・Unicode正規化の差を同一視しない。一意性の範囲は各DB正本に従う。履歴の完全一致・重複除去・IDや日時等の順序も各API契約に従う。
+Monetail独自表の文字列照合はSQLiteの既定のBINARYを用い、同じ動作を得るだけの `COLLATE BINARY`・`UseCollation("BINARY")` の明示設定は行わない。名前の同名判定は[マスタの共通業務仕様](../business/common/masters.md)に従い、一意性の範囲は各DB正本のUNIQUE制約で保証する。履歴の完全一致・重複除去・IDや日時等の順序も各API契約に従う。
 
 [APIの検索用正規化](../api/common/validation.md#検索用正規化)は保存値や一意性判定には適用しない。SQLiteのNOCASE・独自照合関数を導入しない。標準認証モデルの照合・正規化設定は維持する。BINARY指定の表記を維持するためのDB初期化時のDDL書換処理は設けない。
 
