@@ -38,16 +38,16 @@ docs/specs/winui/
 | --- | --- | --- | --- |
 | `connection` 接続先・接続失敗 | A01〜A03、M14 | [Windows接続](../../ledger-windows.md)、[Windows認証](../../auth-windows-oauth.md) | 未移行 |
 | `authentication` ログイン・ログイン情報 | A04〜A05、M15 | [Windows接続](../../ledger-windows.md)、[Windows認証](../../auth-windows-oauth.md)、[新規利用](../../ledger-onboarding.md) | 未移行 |
-| `ledger` 家計簿選択・作成・切替 | A06〜A08 | [新規利用](../../ledger-onboarding.md)、[家計簿API](../../ledger-core-api.md) | 未移行 |
+| `ledger` 家計簿選択・作成・切替 | A06〜A08 | [新規利用](../../ledger-onboarding.md)、[家計簿API](../api/features/ledgers.md) | 未移行 |
 | `record-home` 記録ホーム・共通フィルター | R01 | [振替WinUI](../../ledger-transfer-ui.md)、[共通UI](../../../UI_DESIGN.md) | 未移行 |
-| `receipt` レシート一覧・登録・編集 | R02〜R03 | [レシートWinUI](../../ledger-receipt-ui.md)、[候補](../../ledger-receipt-suggestions.md)、[レシートAPI](../../ledger-receipt-api.md) | 未移行 |
-| `transfer` 振替一覧・登録・編集 | R04〜R05 | [振替WinUI](../../ledger-transfer-ui.md)、[振替API](../../ledger-transfer-api.md) | 未移行 |
-| `balance` 残高一覧・登録・編集 | R06〜R07 | [共通UIの残高仕様](../../../UI_DESIGN.md)、[残高API](../../ledger-balance-api.md)、[画面台帳](../../screen-inventory.md) | 未移行 |
-| `payment-memo` 支払メモ | 記録画面内の共通パネル（独立画面IDなし） | [共通UIの支払メモ](../../../UI_DESIGN.md)、[画面台帳](../../screen-inventory.md) | 未移行 |
+| `receipt` レシート一覧・登録・編集 | R02〜R03 | [レシートWinUI](../../ledger-receipt-ui.md)、[候補](../../ledger-receipt-suggestions.md)、[レシートAPI](../api/features/receipts.md) | 未移行 |
+| `transfer` 振替一覧・登録・編集 | R04〜R05 | [振替WinUI](../../ledger-transfer-ui.md)、[振替API](../api/features/transfers.md) | 未移行 |
+| `balance` 残高一覧・登録・編集 | R06〜R07 | [残高画面](../../ledger-balance-ui.md)、[残高API](../api/features/balances.md)、[推算残高API](../api/features/balance-estimates.md)、[画面台帳](../../screen-inventory.md) | 未移行 |
+| `payment-memo` 支払メモ | 記録画面内の共通パネル（独立画面IDなし） | [支払メモ画面](../../ledger-payment-memo-ui.md)、[画面台帳](../../screen-inventory.md) | 未移行 |
 | `analytics` 科目別・収支・残高集計と内訳 | R08〜R09 | [共通UIの集計](../../../UI_DESIGN.md)、[画面台帳](../../screen-inventory.md)、[旧版／新版の比較](../../legacy-new-final-parity-matrix.md) | 未移行 |
 | `person` 人物管理 | M01〜M03 | [人物](../../ledger-persons.md)、[競合と後続](../../ledger-person-conflicts.md) | 未移行 |
-| `category` 科目管理 | M04〜M06 | [家計簿DB・モデル](../../ledger-core-schema.md)、[共通UI](../../../UI_DESIGN.md) | 未移行 |
-| `payment-method` 支払方法管理 | M07〜M09 | [家計簿DB・モデル](../../ledger-core-schema.md)、[共通UI](../../../UI_DESIGN.md) | 未移行 |
+| `category` 科目管理 | M04〜M06 | [科目管理画面](../../ledger-core-schema.md#科目管理画面)、[科目API](../api/features/categories.md)、[共通UI](../../../UI_DESIGN.md) | 未移行 |
+| `payment-method` 支払方法管理 | M07〜M09 | [支払方法管理画面](../../ledger-core-schema.md#一覧操作利用者確認済み)、[支払方法API](../api/features/payment-methods.md)、[共通UI](../../../UI_DESIGN.md) | 未移行 |
 | `participant` 参加者管理 | M10〜M11 | [参加者](../../ledger-participants.md)、[参加者API契約](../api/features/members.md) | 未移行 |
 | `invitation` 招待管理 | M12〜M13 | [招待](../../ledger-invitations.md)、[共通UI](../../../UI_DESIGN.md) | 未移行 |
 

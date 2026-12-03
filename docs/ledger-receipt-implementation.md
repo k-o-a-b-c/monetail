@@ -7,7 +7,7 @@
 | 実装対象 | 主な正本 | 追加で確認 |
 | --- | --- | --- |
 | DB4表・SQLiteモデル | [レシートDB](specs/db/features/receipts.md) | [既存の初期化方式](42-api-foundation.md#db初期化登録復旧コマンド)、[科目・支払方法モデル](ledger-core-schema.md) |
-| 計算・保存/読取API | [レシートAPI](specs/api/features/receipts.md) | [計算契約](12-calculation-contract.md)、[再送契約](ledger-operation-retries.md) |
+| 計算・保存/読取API | [レシートAPI](specs/api/features/receipts.md) | [計算契約](12-calculation-contract.md)、[再送契約](specs/api/common/retries.md) |
 | 一覧GET・カーソル | [レシートAPI](specs/api/features/receipts.md) | [画面の一覧操作](ledger-receipt-ui.md) |
 | 候補GET・店名補完 | [履歴API](specs/api/features/receipt-history.md) | [レシートAPI](specs/api/features/receipts.md) |
 | Windows Client・WinUI | [レシート画面](ledger-receipt-ui.md) | [共通UI](../UI_DESIGN.md)、[入力コントロール](59-input-controls-design.md)、[履歴候補](ledger-receipt-suggestions.md) |

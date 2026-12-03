@@ -53,7 +53,7 @@ docs/specs/api/
     ...                        # 機能の移行時だけ追加
 ```
 
-共通契約は[HTTP境界・認可](common/http.md)、[入力・検証](common/validation.md)、[エラー](common/errors.md)、[ページング](common/pagination.md)、[更新版・原子性](common/concurrency.md)、[再送](common/retries.md)を正本とする。物理保存は[共通再送DB](../../ledger-operation-retries.md)、認証固有契約は下記の正本に従う。旧共通API文書は案内のみを残す。存在しないファイルへのリンクは作らない。機能の契約が短ければ1ファイルとし、メソッド単位・DTO単位・実装クラス単位で機械的に分割しない。
+共通契約は[HTTP境界・認可](common/http.md)、[入力・検証](common/validation.md)、[エラー](common/errors.md)、[ページング](common/pagination.md)、[更新版・原子性](common/concurrency.md)、[再送](common/retries.md)を正本とする。物理保存は[共通再送DB](../db/features/operations.md)、認証固有契約は下記の正本に従う。旧共通API文書は案内のみを残す。存在しないファイルへのリンクは作らない。機能の契約が短ければ1ファイルとし、メソッド単位・DTO単位・実装クラス単位で機械的に分割しない。
 
 <a id="auth-api"></a>
 
@@ -68,7 +68,7 @@ docs/specs/api/
 | [OAuth](auth/oauth.md) | Windows向け認可・トークン交換・失効 |
 | [全体アカウント管理](auth/accounts.md) | 一覧・作成・招待再発行／取消・管理メモ |
 
-[認証DB](../../auth-db.md)、[Windows Client](../../auth-windows-oauth.md)、[Web画面](../../ledger-onboarding.md)、[運用CLIと配備](../../42-api-foundation.md)をそれぞれ正本とする。認証は業務から独立し、[フリーテキストの正規化](common/validation.md#正規化と文字数)など参照を明示した契約だけを共用する。
+[認証DB](../db/README.md#認証db)、[Windows Client](../../auth-windows-oauth.md)、[Web画面](../../ledger-onboarding.md)、[運用CLIと配備](../../42-api-foundation.md)をそれぞれ正本とする。認証は業務から独立し、[フリーテキストの正規化](common/validation.md#正規化と文字数)など参照を明示した契約だけを共用する。
 
 ## 3. 機能別の実装状況・契約参照先
 
@@ -81,15 +81,15 @@ docs/specs/api/
 | 認証・セッション・パスキー・OAuth | 一部実装済み | [認証・全体アカウント管理](implementation/auth.md) | [認証API](#auth-api) | 移行済み |
 | 全体アカウント管理 | 一部実装済み | [認証・全体アカウント管理](implementation/auth.md) | [管理API](auth/accounts.md) | 移行済み |
 | 家計簿 | 一部実装済み | [家計簿・参加者・招待](implementation/ledger-management.md) | [家計簿API](features/ledgers.md)、[共通前提](../../ledger-core-principles.md)、[DB](../../ledger-core-schema.md) | 移行済み |
-| 人物 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [人物API](features/persons.md)、[人物の画面仕様](../../ledger-persons.md)、[DB](../../ledger-person-db.md)、[共通再送](../../ledger-operation-retries.md) | 移行済み |
+| 人物 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [人物API](features/persons.md)、[人物の画面仕様](../../ledger-persons.md)、[DB](../db/features/persons.md)、[共通再送](common/retries.md) | 移行済み |
 | 参加者・人物対応 | 一部実装済み | [家計簿・参加者・招待](implementation/ledger-management.md) | [参加者API](features/members.md)、[参加者管理](../../ledger-participants.md) | 移行済み |
 | 招待・参加受諾 | 一部実装済み | [家計簿・参加者・招待](implementation/ledger-management.md) | [招待API](features/invitations.md)、[招待画面](../../ledger-invitations.md)、[DB](../../ledger-core-schema.md#ledger-invitations-storage) | 移行済み |
 | 科目 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [科目API](features/categories.md)、[DB・管理画面](../../ledger-core-schema.md#category-master) | 移行済み |
-| 支払方法 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [支払方法API](features/payment-methods.md)、[DB・管理画面](../../ledger-core-schema.md)、[共通再送](../../ledger-operation-retries.md) | 移行済み |
+| 支払方法 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [支払方法API](features/payment-methods.md)、[DB](../db/features/payment-methods.md)、[管理画面](../../ledger-core-schema.md#一覧操作利用者確認済み)、[共通再送](common/retries.md) | 移行済み |
 | 共通税区分・税率履歴 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [共通税区分・税率履歴API](features/tax-rates.md)、[DB・同期CLI](../../ledger-core-schema.md#shared-tax-history) | 移行済み |
-| レシート | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [レシートAPI](features/receipts.md)、[DB](../../ledger-receipt-schema.md)、[画面](../../ledger-receipt-ui.md) | 移行済み |
+| レシート | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [レシートAPI](features/receipts.md)、[DB](../db/features/receipts.md)、[画面](../../ledger-receipt-ui.md) | 移行済み |
 | レシート履歴候補・自動補完 | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [履歴API](features/receipt-history.md)、[候補画面](../../ledger-receipt-suggestions.md) | 移行済み |
-| 振替 | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [振替API](features/transfers.md)、[DB](../../ledger-transfer-db.md) | 移行済み |
+| 振替 | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [振替API](features/transfers.md)、[DB](../db/features/transfers.md) | 移行済み |
 | 振替履歴 | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [振替履歴API](features/transfer-history.md) | 移行済み |
 | 残高 | 未実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [残高API](features/balances.md)、[残高DB](../db/features/balances.md)、[残高画面](../../ledger-balance-ui.md) | 移行済み |
 | 推算残高 | 未実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [推算残高API](features/balance-estimates.md)、[残高DB](../db/features/balances.md)、[残高画面](../../ledger-balance-ui.md) | 移行済み |
@@ -156,7 +156,7 @@ docs/specs/api/
 4. 承認後に**対象機能の正本だけ切り替える**。[文書INDEX](../../INDEX.md)の契約参照先を更新し、旧文書の当該API契約の重複を案内に置き換える。
 5. 第3節の文書移行列を更新する。実装状況は実際のAPI実装と確定契約の差分が変わった場合だけ更新する。API/DBの実装変更を伴わない文書整理では、ビルドやAPIテストの未実施を未実施と報告する。
 
-**家計簿API**（8操作）、**人物API・科目API・支払方法API**（GET/POST/PATCH/DELETE・順序PUT）、**共通税区分・税率履歴API**（全件GET）は移行済み。**参加者API**（3操作）、**招待・参加受諾API**（5操作）、**レシートAPI**（5操作）、**レシート履歴API**（2操作）、**振替API**（5操作）、**振替履歴API**（2操作）、**残高API**（GETの2モード・PATCH）、**推算残高API**（一括GET）、**支払メモAPI**（GET・一括PATCH）も移行済み。共通業務API契約は第4節の6正本へ移行済み。認証固有契約は[認証APIの6正本](#auth-api)へ移行済み。物理DBは[認証DB](../../auth-db.md)を参照する。
+**家計簿API**（8操作）、**人物API・科目API・支払方法API**（GET/POST/PATCH/DELETE・順序PUT）、**共通税区分・税率履歴API**（全件GET）は移行済み。**参加者API**（3操作）、**招待・参加受諾API**（5操作）、**レシートAPI**（5操作）、**レシート履歴API**（2操作）、**振替API**（5操作）、**振替履歴API**（2操作）、**残高API**（GETの2モード・PATCH）、**推算残高API**（一括GET）、**支払メモAPI**（GET・一括PATCH）も移行済み。共通業務API契約は第4節の6正本へ移行済み。認証固有契約は[認証APIの6正本](#auth-api)へ移行済み。物理DBは[認証DB](../db/README.md#認証db)を参照する。
 
 
 ### 共通契約の文書整理で維持する未確定事項

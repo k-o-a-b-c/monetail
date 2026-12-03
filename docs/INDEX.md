@@ -12,10 +12,9 @@
 | Windows Clientの認証・DPAPI・保存・復元・排他 | [Windows認証](auth-windows-oauth.md) |
 | Webの登録・ログイン・パスキー・全体アカウント管理 | [登録と管理の画面](ledger-onboarding.md) |
 | APIの機能別実装状況・未対応差分・契約参照先 | [API実装・移行台帳](specs/api/README.md) |
-| 家計簿設計の入口・旧リンク | [58 家計簿設計](58-ledger-foundation-design.md) |
-| 家計簿共通設計の入口・旧見出し | [共通仕様](ledger-foundation-core.md) |
 | 家計簿の前提・確定済みの基本ルール | [共通前提](ledger-core-principles.md) |
-| 業務モデル・家計簿DBの構成 | [家計簿DB](specs/db/features/ledgers.md)・[業務モデル・画面・CLIの補足](ledger-core-schema.md) |
+| 家計簿DBの構成 | [家計簿DB](specs/db/features/ledgers.md) |
+| 業務モデルの設計方針・画面／CLI補足 | [業務モデル・補足仕様](ledger-core-schema.md) |
 | 共通税区分・税率履歴の全件取得・HTTP・JSON・業務契約 | [共通税区分・税率履歴API](specs/api/features/tax-rates.md) |
 | 共通税率履歴のDB・同期CLI・Clientメモリキャッシュ | [税率履歴DB](specs/db/features/tax-rates.md)・[同期CLI・キャッシュ](ledger-core-schema.md#shared-tax-history) |
 | レシート4表の列・複合FK・CHECK・索引 | [レシートDB](specs/db/features/receipts.md) |
@@ -25,7 +24,7 @@
 | 振替の物理DB・入力値・CHECK・更新版・原子性 | [振替DB](specs/db/features/transfers.md) |
 | 振替の権限・HTTP・JSON・カーソル・再送 | [振替API](specs/api/features/transfers.md) |
 | 振替名候補・支払方法自動補完 | [振替履歴API](specs/api/features/transfer-history.md) |
-| 支払方法の評価額属性・残高保存条件（未実装） | [家計簿DB・モデル](ledger-core-schema.md#支払方法の評価額と残高連携dec-305347未実装) |
+| 支払方法の評価額属性・残高保存条件 | [支払方法API](specs/api/features/payment-methods.md)・[残高API](specs/api/features/balances.md)・[残高DB](specs/db/features/balances.md) |
 | 残高の一覧・日付指定取得・一括書込 | [残高API](specs/api/features/balances.md) |
 | 推算残高の計算・一括取得 | [推算残高API](specs/api/features/balance-estimates.md) |
 | 残高の物理DB・更新版・原子性 | [残高DB](specs/db/features/balances.md) |
@@ -42,10 +41,10 @@
 | 既存DB移行・後続の確認事項 | [移行と後続](ledger-core-transition.md) |
 | 科目5操作のHTTP・JSON・業務契約 | [科目API](specs/api/features/categories.md) |
 | 支払方法5操作のHTTP・JSON・業務契約 | [支払方法API](specs/api/features/payment-methods.md) |
-| 科目のDB・管理画面 | [科目DB](specs/db/features/categories.md)・[科目管理画面](ledger-core-schema.md#category-master) |
+| 科目のDB・管理画面 | [科目DB](specs/db/features/categories.md)・[科目管理画面](ledger-core-schema.md#科目管理画面) |
+| 支払方法のDB・管理画面 | [支払方法DB](specs/db/features/payment-methods.md)・[支払方法管理画面](ledger-core-schema.md#一覧操作利用者確認済み)・[画面台帳](screen-inventory.md) |
 | 人物仕様・人物画面 | [人物管理](ledger-persons.md) |
 | 参加者・人物対応 | [参加者管理](ledger-participants.md) |
-| 人物管理API・DBの入口・旧リンク | [人物API](ledger-person-api.md) |
 | 人物5操作のHTTP・JSON・業務契約 | [人物API](specs/api/features/persons.md) |
 | 参加者3操作のAPI・JSON契約 | [参加者API](specs/api/features/members.md) |
 | 人物・参加者のテーブルと更新版 | [人物DB](specs/db/features/persons.md)・[参加者DB](specs/db/features/members.md) |

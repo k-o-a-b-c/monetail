@@ -1,6 +1,6 @@
 # 旧DB引継ぎ・今後の実装・未決定事項
 
-[← 家計簿共通設計の入口](ledger-foundation-core.md)
+[← 文書の入口](INDEX.md)
 
 ## 新規利用と既存DBの境界
 
@@ -36,6 +36,6 @@
 
 ## 科目・税DB基盤の後続
 
-[科目と共通税履歴](ledger-core-schema.md#category-master)の現行モデル・新規DB初期化、科目CRUD・並び替えAPI/Clientは実装済み。科目管理のWinUI画面も実装済み。税率履歴の投入・管理運用は当面CLIとし、具体的なコマンドと実行権限は別途設計する。API契約は[科目CRUD](ledger-core-schema.md#category-crud-api)・[並び替え](ledger-core-schema.md#category-order-api)を正本とする。レシートの金額符号と科目収支分類の独立、支払方法所有者に基づく操作権限、**明細ごとの税率保存**、取引日に有効な税率候補と日付変更時の**各明細の再選択**は確認済み。**レシート4表の物理設計は[DB案](ledger-receipt-schema.md)（未承認箇所あり）、一覧・保存等のAPI契約は[確定仕様](ledger-receipt-api.md)、画面は[WinUI仕様](ledger-receipt-ui.md)で整理済み**。[レシートの業務ルール](ledger-core-schema.md#category-receipt-handoff)と区別して後続で確定する。明細の費用・発生区分、レシートの繰り返し周期は正本の初期値と流用方針に従う。新規明細の税率は科目と取引日で自動補完し、連続入力・複製・切替操作は[レシート画面仕様](ledger-receipt-ui.md)に従う。実データの旧版移行は行わず、税率改定を保存済み取引の更新に使わない。詳細仕様と保存構成はリンク先のみを正本とする。
+[科目と共通税履歴](ledger-core-schema.md#category-master)の現行モデル・新規DB初期化、科目CRUD・並び替えAPI/Clientは実装済み。科目管理のWinUI画面も実装済み。税率履歴の投入・管理運用は当面CLIとし、具体的なコマンドと実行権限は別途設計する。API契約は[科目API](specs/api/features/categories.md)を正本とする。レシートの金額符号と科目収支分類の独立、支払方法所有者に基づく操作権限、**明細ごとの税率保存**、取引日に有効な税率候補と日付変更時の**各明細の再選択**は確認済み。**レシート4表の物理設計は[DB正本](specs/db/features/receipts.md)（未対応差分・未決定事項は[DB実装台帳](specs/db/implementation/business.md)）、一覧・保存等のAPI契約は[確定仕様](specs/api/features/receipts.md)、画面は[WinUI仕様](ledger-receipt-ui.md)で整理済み**。[レシートの業務ルール](ledger-core-schema.md#category-receipt-handoff)と区別して後続で確定する。明細の費用・発生区分、レシートの繰り返し周期は正本の初期値と流用方針に従う。新規明細の税率は科目と取引日で自動補完し、連続入力・複製・切替操作は[レシート画面仕様](ledger-receipt-ui.md)に従う。実データの旧版移行は行わず、税率改定を保存済み取引の更新に使わない。詳細仕様と保存構成はリンク先のみを正本とする。
 
 新規API DBの作成、既存DBの非変更、Migrationの準備・運用境界は[DB初期化](42-api-foundation.md#db初期化登録復旧コマンド)に従う。実DBの変換・初期化は本変更では行わない。
