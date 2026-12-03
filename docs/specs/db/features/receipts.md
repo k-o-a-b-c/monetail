@@ -71,7 +71,7 @@
 | `group_id` | TEXT | 不可 | 親グループID |
 | `unit_price` | INTEGER | 不可 | 単価（Int32） |
 | `quantity` | INTEGER | 不可 | 数量（Int32） |
-| `unit_discount_amount` | INTEGER | 不可 | 1単位の値引額（Int32） |
+| `discount_amount` | INTEGER | 不可 | 明細全体の金額値引額（Int32） |
 | `discount_rate` | TEXT | 不可 | 率値引（Decimal百分率、0〜100） |
 | `tax_rate` | TEXT | 可 | 実税率（Decimal百分率） |
 | `expense_type` | TEXT | 不可 | 費用区分 |
@@ -82,7 +82,7 @@
 - FK: `(ledger_id, group_id)` → `ledger_receipt_groups(ledger_id, id)`、ON DELETE CASCADE。
 - CHECK: `typeof(quantity) = 'integer' AND quantity BETWEEN 1 AND 2147483647`。
 - CHECK: `typeof(unit_price) = 'integer' AND unit_price BETWEEN -2147483648 AND 2147483647`。
-- CHECK: `typeof(unit_discount_amount) = 'integer' AND unit_discount_amount BETWEEN -2147483648 AND 2147483647`。
+- CHECK: `typeof(discount_amount) = 'integer' AND discount_amount BETWEEN -2147483648 AND 2147483647`。
 - CHECK: `expense_type IN ('Fixed', 'Variable', 'Excluded')`。
 - CHECK: `occurrence_type IN ('Regular', 'Irregular', 'Temporary')`。
 - 索引: `(ledger_id, group_id, display_order, id)`。順位昇順・同順位のID昇順に使用し、同順位を許容する。

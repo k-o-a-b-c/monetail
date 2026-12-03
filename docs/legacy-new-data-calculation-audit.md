@@ -17,9 +17,11 @@
 
 ## 1. 金額計算の処理順と固定例
 
+以下の既存照合結果は監査時の単価値引方式による記録。DEC-512の新版仕様・再検証は[計算契約](12-calculation-contract.md#明細の値引計算)・[API実装台帳](specs/api/implementation/transactions.md)を参照する。
+
 | 項目 | 旧VB.NET | 新C# | 照合結果 |
 | --- | --- | --- | --- |
-| 単価・単価値引・数量・率値引 | `(fee-discount_fee)*quantity`を先に計算し、`Ceiling(基礎額*率/100)`を引く。Decimal | `ReceiptCalculator`が同じ順序・Decimalを使用 | **対応**。正負・小数率の既存固定例あり |
+| 単価・単価値引・数量・率値引 | `(fee-discount_fee)*quantity`を先に計算し、`Ceiling(基礎額*率/100)`を引く。Decimal | 監査時の `ReceiptCalculator` は同じ式。新版の確定仕様は[明細の値引計算](12-calculation-contract.md#明細の値引計算)に変更 | **確定変更（DEC-512・未実装）**。監査時の一致結果は変更後の検証結果ではない |
 | 税抜`floor` | 同率課税額を**レシート全体**で合算して`Floor(T*(1+r/100)+N)` | 同じ率の明細を科目をまたいで合算し`decimal.Floor` | **対応**。旧`TaxTarget=False`は新版`tax_rate=null`へ意味を変換 |
 | 税抜`half_up` | 合算後の税額を`AwayFromZero`で丸めて加算。負の税も同じ規則 | `decimal.Round(..., AwayFromZero)` | **対応** |
 | 税込 | 明細の値引後額を合算し、外税を加算しない | 同じ。内部の課税／非課税バケットは別でも会計合計は同額 | **対応** |
@@ -108,6 +110,10 @@ GROUP BY tax_target;
 ```
 
 日付の異種形式と小数秒の検出はSQLiteの`typeof(date)`・`length(date)`・`substr(date,...)`等を**実際の保存例に合わせて**設計する。旧`System.Data.SQLite`の日付保存表現を、根拠なく全件ISO文字列と仮定しない。
+
+### 金額値引への変更に伴う移行境界（DEC-512）
+
+旧単価値引額と数量の積が符号付きInt32に収まる場合、明細全体の金額値引額として表現すれば旧式と代数的に等価になる。積が範囲外となる場合は同じ値を新しい列に格納できない。旧Windows版DBと旧形式の開発中API用DBの既存データについて、この境界・成功再送記録の扱いは移行が必要になった段階で別途確認・承認する。切り詰め・丸め・分割等の扱いは未決定であり、移行処理は今回の対象外。[DB初期化・Migrationの運用境界](42-api-foundation.md#db初期化登録復旧コマンド)に従う。実データの該当件数は未確認。
 
 ## 4. 次の検証順序・未完了判定
 
