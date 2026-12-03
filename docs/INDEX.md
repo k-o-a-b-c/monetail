@@ -5,6 +5,7 @@
 | 内容 | 正本・更新先 |
 | --- | --- |
 | monetailの目的・主要概念・機能の全体像 | [製品概要](product-overview.md) |
+| 新版の業務規則・計算・権限（段階的に移行） | [業務仕様の入口](specs/business/README.md) |
 | 次の優先順位・残る作業 | [07 ロードマップ](07-roadmap.md) |
 | 認証・全体アカウント管理APIの6正本 | [認証API](specs/api/README.md#auth-api) |
 | 新APIのDB共通・機能別仕様・実装台帳 | [DB仕様の入口](specs/db/README.md) |
