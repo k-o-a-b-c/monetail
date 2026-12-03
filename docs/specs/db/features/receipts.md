@@ -1,6 +1,6 @@
 # レシートDB
 
-[共通DB](../common.md) · [レシートAPI](../../api/features/receipts.md) · [履歴API](../../api/features/receipt-history.md) · [計算契約](../../../12-calculation-contract.md) · [業務DB実装台帳](../implementation/business.md)
+[共通DB](../common.md) · [レシートAPI](../../api/features/receipts.md) · [履歴API](../../api/features/receipt-history.md) · [業務仕様・計算](../../business/features/receipts.md) · [業務DB実装台帳](../implementation/business.md)
 
 ## 全体構造
 
@@ -58,7 +58,7 @@
 - FK: `(ledger_id, category_id)` → `ledger_categories(ledger_id, id)`、ON DELETE RESTRICT。
 - UNIQUE: `(ledger_id, receipt_id, category_id)`。
 
-同一レシートの同一科目は1グループとし、異なる税率でも分割しない。グループに税区分・税率・課税対象フラグ・独自の表示順は保持しない。表示順は科目の順位・ID昇順に従う。既存グループの科目は変更せず、変更先グループへ明細を移動する（レシートAPI参照）。
+同一レシートの科目の重複はUNIQUEで防ぐ。グループに税区分・税率・課税対象フラグ・独自の表示順は保持しない。[レシート内の順序](../../business/features/receipts.md#レシート内の順序)と既存グループの科目変更制限は業務仕様に従う。明細移動の保存方法は下記の整合性に従う。
 
 ## ledger_receipt_details
 
@@ -109,5 +109,5 @@
 - 削除時は認可・版照合を経て親を削除し、内部の子だけをCASCADEで削除する。参照先のマスタ・認証アカウントは維持する。
 - PUTの既存明細移動では移動先を作成または確定し、明細IDを維持してFK変更をDBに反映した後に不要な元グループを削除する。維持対象人物の関連行を失わない。全変更は原子的に確定する。
 - 所在地・各階層のメモは任意項目とし、未設定はNULLとする。文字列・日付・日時の入力形式CHECKは設けず、[共通DB](../common.md#check制約と入力検証)とAPIの入力検証に従う。
-- 読取だけで保存済み合計・税率・明細・履歴を補正しない。合計・参考額・按分の計算は計算契約を参照する。
+- 読取だけで保存済み合計・税率・明細・履歴を補正しない。合計・参考額・按分の計算は[レシートの業務仕様](../../business/features/receipts.md#5-計算集計)を参照する。
 - FK索引と追加の性能索引の採否は[共通DBの索引構成](../common.md#索引の構成)に従う。

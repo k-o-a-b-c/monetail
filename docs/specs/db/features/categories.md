@@ -1,6 +1,6 @@
 # 科目DB
 
-[共通DB](../common.md) · [API仕様](../../api/features/categories.md) · [業務DB実装台帳](../implementation/business.md)
+[共通DB](../common.md) · [業務仕様](../../business/features/categories.md) · [API仕様](../../api/features/categories.md) · [業務DB実装台帳](../implementation/business.md)
 
 ## ledger_categories
 
@@ -26,4 +26,4 @@
 
 ## 保存・削除時の整合性
 
-参照元は家計簿IDを含む複合FK（RESTRICT）で保護する。使用済みフラグは保存しない。収支区分・有効期間の変更制限は科目APIに従う。順位は[共通DB](../common.md#表示順管理)、順序版の保存先は[家計簿DB](ledgers.md#ledgers)を参照する。行版と順序版は独立する。名前・日付の入力形式はAPIが検証する。
+参照元は家計簿IDを含む複合FK（RESTRICT）で保護する。使用済みフラグは保存しない。収支区分・有効期間の変更制限は[業務仕様](../../business/features/categories.md)に従いAPIが保証する。順位は[共通DB](../common.md#表示順管理)、順序版の保存先は[家計簿DB](ledgers.md#ledgers)を参照する。行版と順序版は独立する。名前・日付の入力形式はAPIが検証する。

@@ -177,7 +177,7 @@ dc start api
 dc ps
 ```
 
-起動後、家計簿に参加済みのアカウントで認証し、`GET /ledgers/{ledgerId}/tax-rates`の`rates`を入力JSONと照合する（[読取契約](../ledger-receipt-implementation.md#税率履歴全件getと全履歴同期cli仕様確定)）。CLIにはWebログイン不要だが、GETは通常の認証/参加確認が必要。トークンやCookieを共有ログへ出さない。Windows Clientの既存キャッシュはCLI実行だけでは更新されないため、再ログイン等で認証コンテキストを作り直して確認する。運用記録には使用したJSONのコミットと差分・実行結果を残す。将来の改定でも、全履歴JSONのレビュー→停止/バックアップ→ファイル配置→dry-run→apply→起動/GET確認の順を繰り返す。
+起動後、配備したAPIの税率履歴取得で`rates`を入力JSONと照合する。現行実装では家計簿に参加済みのアカウントで認証し、`GET /ledgers/{ledgerId}/tax-rates`を使用する。確定契約への切替後は[共通税率履歴API](../specs/api/features/tax-rates.md)の`GET /tax-rates`を使用し、家計簿への参加確認は不要となる（[実装差分](../specs/api/implementation/masters.md#共通税区分税率履歴の確定契約と現行との差分)）。CLIにはWebログイン不要だが、GETは通常の認証が必要。トークンやCookieを共有ログへ出さない。Windows Clientの既存キャッシュはCLI実行だけでは更新されないため、再ログイン等で認証コンテキストを作り直して確認する。運用記録には使用したJSONのコミットと差分・実行結果を残す。将来の改定でも、全履歴JSONのレビュー→停止/バックアップ→ファイル配置→dry-run→apply→起動/GET確認の順を繰り返す。
 
 CLIの隔離SQLite・実プロセス検証と実NASでの運用確認は区別する。実NASの権限/マウント・実データでの同期・Tailscale経由のGET確認は未検証。
 

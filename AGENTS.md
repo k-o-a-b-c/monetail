@@ -23,7 +23,7 @@
 - **確定済み契約を維持**する。業務仕様、API/DB、認証・セキュリティ、データ整合性、入力・画面遷移、401復帰などを設計都合で変更しない。Codex向け指示にも再設計・置換の許容、維持する契約、検証可能な完了条件を明示する。並列作業は独立部分に限って範囲・成果物を分け、重要箇所は独立レビューする。
 - **実装前の設計レビュー**：新機能、複数層の変更、責務再編、大規模リファクタリングでは、Codexが責務・主要クラスと依存関係・再利用と置換の比較・維持する契約・検証方針を簡潔に提示する。ChatGPTが仕様適合、責務混在、状態重複、循環依存、過剰な抽象化・クラス分割、テスト容易性、保守性をレビューし、利用者の了承後に実装する。軽微な変更は省略可。
 - DB・認証・DI変更前に実行時とテスト時のサービス登録・EFモデル・初期設定の差を確認し、テスト用構成から本番を推測しない。
-- **DB初期化・Migrationの運用境界**は[DB初期化・Migration](docs/42-api-foundation.md#db初期化登録復旧コマンド)に従う。通常のリリース前開発では設計時実行環境のみ整備し、Migrationの生成・適用は行わない。レシート実装は[工程別入口](docs/ledger-receipt-implementation.md)を参照する。
+- **DB初期化・Migrationの運用境界**は[DB初期化・Migration](docs/42-api-foundation.md#db初期化登録復旧コマンド)に従う。通常のリリース前開発では設計時実行環境のみ整備し、Migrationの生成・適用は行わない。レシート実装は[API実装台帳](docs/specs/api/implementation/transactions.md)・[DB実装台帳](docs/specs/db/implementation/business.md#レシート)・[画面台帳](docs/screen-inventory.md)を参照する。
 - `.env`を変更・コミットせず、秘密情報や実データもコミットしない。
 
 ## WinUIの構造
@@ -38,6 +38,7 @@
 - 新APIのDB仕様整理・設計・実装・レビュー・Codex向け指示では[monetail-db-design](.agents/skills/monetail-db-design/SKILL.md)を必ず参照する。[DB仕様の入口](docs/specs/db/README.md)から対象の正本を選び、外部API契約・実装・テストを照合する。確定した物理仕様のみを正本に記載し、未対応差分・未決定事項はDB実装台帳に分離する。未移行の既存DB仕様は入口の参照先を正本とする。
 
 ## 文書の正本と履歴
+- **技術に依存しない業務規則は[業務仕様](docs/specs/business/README.md)へ機能単位で移行し、[記載ルール](docs/specs/business/README.md#記載範囲記載ルール)に従う。** 移行済みの業務規則はAPI・DB・画面で再定義せず、各層の入出力・検証順序・保証・操作はそれぞれの正本に残す。未移行の規則は既存正本を維持する。
 - **機能別API正本には確定した最終契約だけを書く。** 旧仕様との差分、変更経緯、実装状況、移行手順、提案・未決定事項は正本の外で管理する。要求・応答の確定項目を列挙し、廃止項目の不在を重ねて説明しない。作成・変更・レビューは[API仕様の記載ルール](docs/specs/api/README.md#1-api仕様書の記載範囲)に従う。
 - APIの実装状況は[API実装台帳](docs/specs/api/README.md#3-機能別の実装状況契約参照先)で管理する。確定契約または実装変更により未対応差分・状態が変わるときは、同じPRで該当する分割台帳と、状態等が変わる場合は入口の該当行だけを更新する。WinUIの実装状況は[画面台帳](docs/screen-inventory.md)を参照する。
 - 仕様は正本1か所で管理し、他文書はリンクで参照する。変更対象の正本だけ更新し、新しい改修ごとに文書を増やさない。[07](docs/07-roadmap.md)は優先順位、[13](docs/13-glossary-decisions.md)は重要な決定、[tests/README.md](tests/README.md)はテスト・CIの正本。`docs/history.md`と`tests/history.md`は凍結済みで変更しない。

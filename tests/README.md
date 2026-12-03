@@ -16,6 +16,15 @@
 | CIの実行対象選択・成功結果の再利用・配布条件・税率JSON検証・WinUI構造検査（Python） | 101 |
 | 合計 | 3953 |
 
+## レシート・税率履歴の後続回帰検証
+
+以下は実装変更時に維持・確認する条件であり、今回の文書整理で新たに実行した結果ではない。
+
+- 税率履歴同期CLI：[運用契約](../docs/42-api-foundation.md#税率履歴の全履歴同期cli)に従い、dry-runの非変更、削除ガード、同値再適用時のID・revision保持、全件ロールバックを確認する。
+- 税率候補・正式計算：[レシート画面](../docs/ledger-receipt-ui.md#税率候補正式計算の画面接続工程6-d4-c実装済み)に従い、履歴0件のExempt初期非課税、履歴NULL・行欠落・課税0%の区別、期間端点・間隙・同率異区分、保存済み税率と下書き保持を確認する。履歴NULLの起源は明細の実税率に保存しない。
+- 金額計算・人物按分：[業務計算契約](../docs/specs/business/features/receipts.md#5-計算集計)に従い、0～3人、正負、税率混在、税込／税抜、端数方式の固定例で検証する。未決定の人物按分最終丸め等は確定しない。
+- 候補操作：[履歴候補画面](../docs/ledger-receipt-suggestions.md)・[入力仕様](../docs/59-input-controls-design.md)に従い、矢印・Tab・Esc・Enter、プレビューと業務値確定の分離、自由入力復元、次欄移動、IME・二重イベントを実画面で検証する。ComboBoxと[AutoSuggestBox](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.autosuggestbox)のEnterの挙動を混同しない。
+
 ## APIの構造変更と検証
 
 [API構成](../docs/architecture-api.md)の目標構成に移行する際の検証方針（未実施の検証を含む）。既存のテスト件数・採用結果を変更するものではない。
@@ -870,7 +879,7 @@ DEC-050・113の招待リンク/登録画面と利用者確認済みのCLI緊急
 
 DEC-112自己登録はソース`e64a7164acccccc1a791eddd4ea77315530f76b1`の[CI 41731192843](https://github.com/k-o-a-b-c/monetail/actions/runs/41731192843)でAPI484件・判定42件が成功した。新規38ケースに加え、既存の招待登録・管理CLI・ログイン・Windows OAuth・家計簿APIを回帰確認した。製品APIは先行ソース`46ad9b6`と同一で、Dockerビルド・既存/NASスモークは[CI 41730305252](https://github.com/k-o-a-b-c/monetail/actions/runs/41730305252)の成功を再利用した。ローカルは新規37件、全API483件、その後追加したBearer境界と既存テストの補強を含む重点15件が成功。APIのReleaseビルド、文書リンクと差分検査も成功した。旧版・Client・Storage・WinUI等は変更がなく再実行していない。899件は構成合計であり今回の実行件数とは区別する。実ブラウザー・実パスキーデバイス・実配備は未検証。登録画面・CAPTCHA・退会・全パスキー喪失時の自己復旧は未実装のまま。
 
-Docker NAS配備はソース`3f5bd7d249d70580e5d2de7464b3dcbe7c364a81`の[CI 41643374059](https://github.com/k-o-a-b-c/monetail/actions/runs/41643374059)で、構成848件、Compose設定、APIのDockerビルドと既存/NASスモーク、旧版ビルド・性能計測が成功した。今回は共通CIと判定処理の変更に伴い全対象を実行した。ローカルでもAPI433件・判定42件・Compose・actionlint・Bash構文と両Dockerスモークが成功。ローカルのDockerビルドには作業環境の公開プロキシCAをBuildKit secretでビルド段階だけへ渡したが、配布用Dockerfileは変更せず、CIではそのまま成功した。Tailscale公式イメージv1.104.4の取得とCLIも確認した。実NAS、実tailnet/Serveの証明書取得更新、実パスキー/Windows接続、実バックアップ復元は未検証。[NAS手順](../docs/deployment-docker-nas.md)の実機確認を行う。
+Docker NAS配備はソース`3f5bd7d249d70580e5d2de7464b3dcbe7c364a81`の[CI 41643374059](https://github.com/k-o-a-b-c/monetail/actions/runs/41643374059)で、構成848件、Compose設定、APIのDockerビルドと既存/NASスモーク、旧版ビルド・性能計測が成功した。今回は共通CIと判定処理の変更に伴い全対象を実行した。ローカルでもAPI433件・判定42件・Compose・actionlint・Bash構文と両Dockerスモークが成功。ローカルのDockerビルドには作業環境の公開プロキシCAをBuildKit secretでビルド段階だけへ渡したが、配布用Dockerfileは変更せず、CIではそのまま成功した。Tailscale公式イメージv1.104.4の取得とCLIも確認した。実NAS、実tailnet/Serveの証明書取得更新、実パスキー/Windows接続、実バックアップ復元は未検証。[NAS手順](../docs/deployment-examples/docker-tailscale.md)の実機確認を行う。
 
 人物の共通順設定と認証後の復元はソース`de2e0aebec793c5d8f5d60e90c69295bedf217e2`を[CI 41605779743](https://github.com/k-o-a-b-c/monetail/actions/runs/41605779743)で確認。判定41件とWinUIスモーク1シナリオが成功し、製品/スモークのReleaseビルドは警告・エラー0。共通順と通常の本人先頭表示、移動と取消の通信なし、全IDの一括保存、競合時の最新一覧への直接置換、通信失敗/応答喪失、権限変更を検証した。さらに同じ本人での再ログイン後の未保存順・元の全体版の維持と非自動保存、認証待ち中の人物増減、降格/除外後の保存禁止、未参加時のGET抑止、別アカウント/接続先への非引き継ぎも成功。API・Client・Storage・旧版等は変更がなく再実行していない。構成合計847件は変わらず、スモーク内の確認項目を個別のテスト件数に加算しない。実キー・IME・実端末DPI・実ブラウザーのパスキーは未検証。
 

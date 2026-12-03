@@ -1,6 +1,6 @@
 # 人物DB
 
-[共通DB](../common.md) · [人物API](../../api/features/persons.md) · [参加者DB](members.md) · [家計簿DB](ledgers.md) · [業務DB実装台帳](../implementation/business.md)
+[共通DB](../common.md) · [業務仕様](../../business/features/persons.md) · [人物API](../../api/features/persons.md) · [参加者DB](members.md) · [家計簿DB](ledgers.md) · [業務DB実装台帳](../implementation/business.md)
 
 ## ledger_people
 

@@ -1,6 +1,8 @@
 # 旧WinForms → 新WinUI／API：機能横断・最終比較台帳
 
-[文書索引](INDEX.md) | [旧版との機能・イベント比較](legacy-new-comparison.md) | [現行WinUI実コード監査](legacy-new-winui-implementation-audit.md) | [計算直接比較・DB境界](legacy-new-data-calculation-audit.md) | [レシート実装工程](ledger-receipt-implementation.md)
+[文書索引](INDEX.md) | [旧版との機能・イベント比較](legacy-new-comparison.md) | [現行WinUI実コード監査](legacy-new-winui-implementation-audit.md) | [計算直接比較・DB境界](legacy-new-data-calculation-audit.md) | [レシート実装台帳](specs/api/implementation/transactions.md)
+
+この文書は比較・監査時点の記録（後続の追記を含む）。現行の契約・進捗・優先順位は[文書索引](INDEX.md)の正本・実装台帳・ロードマップを参照する。 現行ツリーから移動・削除された根拠コードは[2026-11-12の比較記録コミット](https://github.com/k-o-a-b-c/monetail/commit/0953fc20252571b10145c0df8c030d2a02ce9232)に固定して参照する。
 
 ## 結論と比較の「終了」の意味
 
@@ -14,7 +16,7 @@
 - **要判断**：旧機能の採否・参照API・端数／表示の正しさについて、承認済みの新版契約がない。無断で旧版を移植しない。
 - **要再現**：コード上で問題が生じ得る経路があるが、実行で発生を確定していない。まず既存テストへ小さい再現ケースを加える。
 
-**網羅の単位は画面／入力操作／集計式／読み書き・障害経路。** PR内の他の3つの監査文書と重複する数を足して「合計何件の不具合」とは呼ばない。具体的なDECとAPI外形は正本優先。**振替の現状は2026-11-16時点の[振替入口](ledger-transfer.md)・[振替画面](ledger-transfer-ui.md)・[Windows Client構成](architecture-winui.md)を優先**し、当初の比較時点の「未実装」を現在の実装状況と混同しない。
+**網羅の単位は画面／入力操作／集計式／読み書き・障害経路。** PR内の他の3つの監査文書と重複する数を足して「合計何件の不具合」とは呼ばない。具体的なDECとAPI外形は正本優先。現在の実装状態は各実装台帳を参照し、比較時点の「未実装」を現在の状態と混同しない。
 
 ## A. 全業務機能の機能別対応表
 
@@ -60,7 +62,7 @@
 | A38 振替名と移動元／先補完 | 旧同名履歴で移動元・移動先を段階補完、更新日降順。本人の関与条件は旧SQL個別 | 名称候補GET・権限付き完全一致自動補完GETとClient編集状態モデルを実装済み。手動選択は保護。WinUIの候補表示・確定イベントは未接続 | **API/Client実装・WinUI後続** |
 | A39 振替の符号と残高 | 旧0円／負額も許可、元から減算・先へ加算。負額は方向逆転 | 新振替は正整数Int32（1～2,147,483,647円）・同口座不可をAPI/DBで実装済み。元から減算・先へ加算。旧0/負額データの移行規則は未決定、残高推算API・画面は後続 | **金額制約実装・残高連動後続** |
 | A40 振替一覧と人物フィルタ | 旧一覧はレシートと別Grid、振替は元／先の双方を絞り込み対象 | 振替一覧GETは年月・人物・支払方法・名前検索・カーソル・focusTransferIdを実装済み。人物／支払方法はそれぞれ元・先どちらかに一致しAND結合。WinUI一覧・3一覧共通フィルターは実装済み（残高はプレースホルダー）。保存後focusや入力画面は後続 | **API/Client/一覧WinUI実装・保存画面後続** |
-| A41 残高スナップショット | 旧日付単位1件、支払方法別に残高・評価額・メモ、残高未入力行は保存しない | 新版は親表なしの独立行・評価額のみ許可・一括PATCHを[残高API](specs/api/features/balances.md)・[残高DB](ledger-balance-db.md)に確定。未実装 | **仕様確定・実行対照不可** |
+| A41 残高スナップショット | 旧日付単位1件、支払方法別に残高・評価額・メモ、残高未入力行は保存しない | 新版は親表なしの独立行・評価額のみ許可・一括PATCHを[残高API](specs/api/features/balances.md)・[残高DB](specs/db/features/balances.md)に確定。未実装 | **仕様確定・実行対照不可** |
 | A42 残高入力の検証 | 旧評価額のみ拒否／1口座以上必須／整数入力。日付重複は失焦時と保存時に確認 | 新版はDBで日付一意性と競合保証を決める必要がある。旧UIだけの事前確認では原子性不足 | **後続・要判断** |
 | A43 残高推算・反映 | 旧は最終日末残高を基準に翌日〜対象日末のレシート・振替を合算。口座ごとに推算額と手入力を比較し反映可能 | 新版の計算契約は[推算残高API](specs/api/features/balance-estimates.md)、表示・反映は[残高画面](ledger-balance-ui.md)に確定。実装・検証は後続 | **仕様確定・直接対照不可** |
 | A44 支払メモ一括入力 | 旧全口座を列挙、推算残高・確認日・［本日反映］・メモ。未記録の口座も表示 | [支払メモAPI](specs/api/features/payment-memos.md)・[支払メモ画面](ledger-payment-memo-ui.md)で確定、未実装 | **仕様確定・実行対照不可** |
@@ -90,7 +92,7 @@
 | **P1・仕様判断** | 旧グループの**科目変更→別グループへ統合**は新WinUIにない。旧版では統合元メモ・税率を失い得た | 旧操作を廃止するか、安全な明細移動機能として提供するか決める。新DBでは明細の実税率を維持できるので単純な旧統合は避ける |
 | **P1・未接続** | 正式税率履歴GET／CLI、税率初期値／候補／会計額共通計算をWinUIへ接続できていない | D4で実装し、制度導入前NULLと3/5/8/10等の端点、非課税と課税0、表示差額・金額超過を新旧固定例と照合 |
 | **P1・未接続** | 既存の新API/Clientの原子保存・同一`requestId`再送・`409 latest`をWinUIから行えない | D5で入力保持・結果不明・再認証・競合／削除・再取得を実API／WinUIでシナリオテスト |
-| **P2・後続** | 振替DB・API・Windows Client・WinUIの振替一覧／共通フィルターは実装済み。振替入力／保存・残高／支払メモの業務API／画面は後続 | 振替の確定仕様は[入口](ledger-transfer.md)を優先。日末残高・評価額・メモの残業務は各正本に従って段階実装 |
+| **P2・後続** | 振替DB・API・Windows Client・WinUIの振替一覧／共通フィルターは実装済み。振替入力／保存・残高／支払メモの業務API／画面は後続 | 振替の確定仕様は[振替業務仕様](specs/business/features/transfers.md)を優先。日末残高・評価額・メモの残業務は各正本に従って段階実装 |
 | **P2・旧版のゼロ為替レート境界** | 旧為替SQLは`middle_rate`が0でも月の換算行に採用し得る。旧`ViewForm_BalanceStatistics`は**円額／中値**を実行し、共通`UpdateStatistics`の例外処理は`OverflowException`のみなので、**中値0は除算エラーで表示できない経路**となる | 新版でUSD換算を採用するとき、**レートは正値必須・0/欠損は「換算不可」**として扱うか仕様決定。旧不具合を互換対象にしない。実機でゼロレートを投入した再現は未実施 |
 | **P2・旧版の最小年境界** | 旧残高年次表は**対象年に残高記録が0件だと前年を参照**するが、年0001では`YearMonth.Year - 1 = 0`となり、`GetBalanceStatistics(0)`内の`New Date(0,1,1)`は無効。外側の`Catch`の内側、前年の取得が`Try`開始前なので例外が伝播する | 新版の年次集計には**西暦0001年の前年取得ガード**を設けるか日付範囲を明示。こちらも静的に導出した旧版の不具合候補で、実機未再現 |
 
@@ -106,9 +108,9 @@
 - 3年次集計＋共通例外・内訳：[分類](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/ViewForm_ListStatistics.vb)、[収支](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/ViewForm_Expenses.vb)、[残高・USD](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/ViewForm_BalanceStatistics.vb)、[共通](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/ViewForm_Statistics.vb)、[内訳](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/DetailViewForm.vb)
 - 算出／DB：[Receipt](../HouseholdAccountsBeta/HouseholdAccountsBeta/Data/Data/Receipt.vb)、[ReceiptDetail](../HouseholdAccountsBeta/HouseholdAccountsBeta/Data/Data/ReceiptDetail.vb)、[Calculation](../HouseholdAccountsBeta/HouseholdAccountsBeta/Logic/Calculation.vb)、[DataAccess](../HouseholdAccountsBeta/HouseholdAccountsBeta/DataAccess/DataAccess.vb)、[集計／為替SQL](../HouseholdAccountsBeta/HouseholdAccountsBeta/DataAccess/DataAccessList.vb)、[起動DB検証](../HouseholdAccountsBeta/HouseholdAccountsBeta/DataAccess/DatabaseStartup.vb)
 - 共通入力・静的UI：旧`Control`配下7 Designer、[日付時刻](../HouseholdAccountsBeta/OriginalControls/OriginalDateTimeTextBox.vb)、[旧ComboBox](../HouseholdAccountsBeta/OriginalControls/OriginalComboBox.vb)、[旧Textbox](../HouseholdAccountsBeta/OriginalControls/OriginalTextBox.vb)、[旧ListBox](../HouseholdAccountsBeta/OriginalControls/OriginalListBox.vb)、[旧Radio](../HouseholdAccountsBeta/OriginalControls/OriginalRadioButton.vb)、[旧Check](../HouseholdAccountsBeta/OriginalControls/OriginalCheckBox.vb)。旧モデル（レシート・振替・残高・確認日・為替・マスタ・統計）と税マスタXMLも参照
-- 新UI：[MainWindow.xaml](../src/Monetail.WinUI/MainWindow.xaml)、[レシート一覧](../src/Monetail.WinUI/MainWindow.Receipts.cs)、[編集](../src/Monetail.WinUI/MainWindow.ReceiptEditor.cs)、[明細](../src/Monetail.WinUI/MainWindow.ReceiptDetails.cs)、[人物](../src/Monetail.WinUI/MainWindow.Persons.cs)、[支払方法](../src/Monetail.WinUI/MainWindow.Payments.cs)、[科目](../src/Monetail.WinUI/MainWindow.Categories.cs)、[接続](../src/Monetail.WinUI/MainWindow.Connection.cs)
+- 新UI：[MainWindow.xaml](../src/Monetail.WinUI/MainWindow.xaml)、[レシート一覧](../src/Monetail.WinUI/MainWindow.Receipts.cs)、[編集](https://github.com/k-o-a-b-c/monetail/blob/0953fc20252571b10145c0df8c030d2a02ce9232/src/Monetail.WinUI/MainWindow.ReceiptEditor.cs)、[明細](https://github.com/k-o-a-b-c/monetail/blob/0953fc20252571b10145c0df8c030d2a02ce9232/src/Monetail.WinUI/MainWindow.ReceiptDetails.cs)、[人物](https://github.com/k-o-a-b-c/monetail/blob/0953fc20252571b10145c0df8c030d2a02ce9232/src/Monetail.WinUI/MainWindow.Persons.cs)、[支払方法](https://github.com/k-o-a-b-c/monetail/blob/0953fc20252571b10145c0df8c030d2a02ce9232/src/Monetail.WinUI/MainWindow.Payments.cs)、[科目](https://github.com/k-o-a-b-c/monetail/blob/0953fc20252571b10145c0df8c030d2a02ce9232/src/Monetail.WinUI/MainWindow.Categories.cs)、[接続](../src/Monetail.WinUI/MainWindow.Connection.cs)
 - 新API／Client：[レシート保存](../src/Monetail.Api/Features/Monetail/Ledgers/ReceiptManagement.cs)、[子保存](../src/Monetail.Api/Features/Monetail/Ledgers/ReceiptPersistence.cs)、[検証](../src/Monetail.Api/Features/Monetail/Receipts/ReceiptValidation.cs)、[マスタ照合](../src/Monetail.Api/Features/Monetail/Ledgers/ReceiptMasterValidation.cs)、[Client書込](../src/Monetail.Windows.Client/Ledgers/ReceiptWriteRequest.cs)、[Client通信](../src/Monetail.Windows.Client/Transport/ReceiptWriteTransport.cs)、[一覧検索](../src/Monetail.Windows.Client/Receipts/ReceiptSearchState.cs)
-- 証拠レベル：[計算24件の直接比較](legacy-new-data-calculation-audit.md)、[API・Client・Smokeの自動テスト範囲](../tests/README.md)、[旧版マニュアル](01-features.md)、[新版の実装入口](ledger-receipt-implementation.md)
+- 証拠レベル：[計算24件の直接比較](legacy-new-data-calculation-audit.md)、[API・Client・Smokeの自動テスト範囲](../tests/README.md)、[旧版マニュアル](01-features.md)、[レシート実装台帳](specs/api/implementation/transactions.md)
 
 **静的照合での補足**：旧日付コントロール`StringToDateValue`には`ElseIf isMonthComplement AndAlso parsedDate > DateTime.Today`が**2回連続して現れる**ため、後の`AddYears(-100)`分岐は到達不能。新版の2桁年の世紀補完・過去日判定は承認済みの新ルールとし、旧版の実装上の取りこぼしまで再現しない。
 
@@ -116,8 +118,5 @@
 
 ## D. この比較をどう使うか
 
-1. **次の新実装（D4/D5）**にはA17〜A36の「未接続」を受入チェックとして添付し、P0/P1の再現テストと画面接続を先に行う。
-2. **振替／残高／メモ／集計へ進むとき**にはA37〜A53をその機能の設計入口にし、採否が必要な項目だけ利用者に確認。元ソースの丸め・符号・日付・表示条件をCodexへ渡せる状態にする。
-3. 仕様・実装の変更が確定したら**正本へ記載し、この台帳の判定列だけ更新**。この比較台帳で新API外形や税率・移行の既存決定を上書きしない。
+対象機能のA表・B表と[詳細比較](legacy-new-comparison.md)を調査の入口にし、現行正本・実装・テストを確認して確定済みの変更と未決定の採否を区別する。比較時点の工程番号・優先度を現在の実装指示にしない。実装順は[ロードマップ](07-roadmap.md)、検証は[テスト台帳](../tests/README.md)に従う。
 
-**静的な旧新機能の棚卸しと比較台帳の作成はここで一区切り。** 未実装機能の実行一致／人の操作／運用DBの一致については、実装と検証が済むまで「未検証」を明示する。

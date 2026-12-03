@@ -1,4 +1,4 @@
-# レシートAPI・業務契約
+# レシートAPI
 
 **レシートの一覧・詳細取得・保存・削除APIの外部契約の正本。**
 
@@ -6,7 +6,7 @@
 
 - 対象：レシート全体の参照・作成・更新・削除の5操作。全パスは `/ledgers/{ledgerId}` の下。
 - 対象外：履歴候補・基本情報自動補完（[履歴API](receipt-history.md)）、個別の科目グループ・明細の書込、マスタの管理、画面操作。
-- 関連契約：[家計簿API](ledgers.md)、[人物API](persons.md)、[科目API](categories.md)、[支払方法API](payment-methods.md)、[共通税区分・税率履歴API](tax-rates.md)、[レシートDB](../../db/features/receipts.md)、[計算契約](../../../12-calculation-contract.md)、[レシート画面](../../../ledger-receipt-ui.md)。
+- 関連契約：[レシートの業務仕様](../../business/features/receipts.md)、[家計簿API](ledgers.md)、[人物API](persons.md)、[科目API](categories.md)、[支払方法API](payment-methods.md)、[共通税区分・税率履歴API](tax-rates.md)、[レシートDB](../../db/features/receipts.md)、[レシート画面](../../../ledger-receipt-ui.md)。
 - 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
 
 ## 2. エンドポイントと権限
@@ -19,34 +19,25 @@
 | `PUT /ledgers/{ledgerId}/receipts/{receiptId}` | 全体更新 | Admin・Editor（下記） | 204 |
 | `DELETE /ledgers/{ledgerId}/receipts/{receiptId}` | 全体削除 | Admin・Editor（下記） | 204 |
 
-APIは各要求で認証・対象家計簿への現在の参加と操作権限を検証する。全体管理者の権限は家計簿Adminの権限を代替しない。家計簿に参加しない全体管理者にもアクセスを認めない。新規書込要求ではAdminは家計簿内の全レシートを書き込める。Editorは本人対応人物が所有する支払方法のレシートに限り書込可。PUTは変更前と変更後の両方の支払方法について検証する。作成者で権限を判定しない。成功済み要求の再送は第7節に従う。
+APIは各要求で認証・対象家計簿への現在の参加と操作権限を検証する。全体管理者の権限は家計簿Adminの権限を代替しない。家計簿に参加しない全体管理者にもアクセスを認めない。新規書込要求の所有者権限は[業務仕様](../../business/features/receipts.md#3-権限)に従う。成功済み要求の再送は第7節に従う。
 
 ## 3. レシートの値・業務制約
 
-| 項目 | 契約 |
+値域・必須条件・参照制約・税率・計算は[レシートの業務仕様](../../business/features/receipts.md)に従う。
+
+| 項目 | API契約 |
 | --- | --- |
-| ID・更新版 | レシート・グループ・明細IDと更新版はAPIが[共通UUID契約](../common/validation.md#uuid)に従って生成。削除済みIDは再利用しない |
-| 取引日時 | ローカル日時（[共通の日付・日時形式](../common/validation.md#日付日時)）。税率・マスタ期間照合は日付部分を使用 |
-| 店名・所在地・品名 | 店名・品名は必須値、所在地は任意値。[保存用フリーテキストの共通契約](../common/validation.md#保存用フリーテキストの共通契約)に従う |
-| メモ | レシート・科目グループ・明細の各メモは任意値。[保存用フリーテキストの共通契約](../common/validation.md#保存用フリーテキストの共通契約)に従う |
-| 税設定 | `taxInclusionMode` は文字列 `Inclusive`（税込）・`Exclusive`（税抜）、`taxRoundingMode` は文字列 `Floor`（切り捨て）・`HalfUp`（四捨五入）のいずれか（[共通のJSON列挙値](../common/validation.md#json列挙値)） |
-| 仮登録 | レシート単位の `isProvisional` は真偽値。後から確認・修正するための目印で、仮登録でも通常登録と同じ権限・必須項目・入力検証・保存条件を適用し、残高・収支・各種集計に通常どおり含める。更新で設定・解除できる |
-| 周期 | 間隔は1以上のInt32、単位は `Week`・`Month`・`Year`（[共通のJSON列挙値](../common/validation.md#json列挙値)）。両方設定または両方`null`。設定する場合は定期明細が1件以上必要 |
-| 科目グループ | 1件以上、同一科目の重複不可。各グループに明細1件以上 |
-| 明細順 | `displayOrder` は0以上のInt32。同順位を許容 |
-| 単価・金額値引額 | 符号付きInt32 |
-| 数量 | 1以上のInt32 |
-| 率値引 | 正確にDecimalで表現できる0〜100の十進文字列 |
-| 実税率 | 正確にDecimalで表現できる十進文字列または非課税の`null`。課税0%と非課税を区別する |
-| 費用区分 | 支出科目は `Fixed`・`Variable`・`Excluded`、収入科目は `Excluded` のみ |
-| 発生区分 | `Regular`・`Irregular`・`Temporary` |
-| 対象人物 | 0人以上、人物IDの重複不可。集合として扱う |
+| ID・更新版 | レシート・グループ・明細IDと更新版はAPIが[共通UUID契約](../common/validation.md#uuid)に従って生成 |
+| 取引日時 | [共通のローカル日時形式](../common/validation.md#日付日時) |
+| 店名・所在地・品名・メモ | [保存用フリーテキストの共通契約](../common/validation.md#保存用フリーテキストの共通契約) |
+| 税設定 | `taxInclusionMode` は `Inclusive`・`Exclusive`、`taxRoundingMode` は `Floor`・`HalfUp` |
+| 仮登録 | `isProvisional` は真偽値 |
+| 周期 | 単位は `Week`・`Month`・`Year`。未設定は両項目とも`null` |
+| 率値引・実税率 | Decimal文字列。非課税は`null` |
 
-JSON整数・Decimal文字列は[共通の数値形式](../common/validation.md#数値)に従う。率は百分率とし、`null`と課税0%は区別する。
+列挙値は[共通のJSON列挙値](../common/validation.md#json列挙値)、JSON整数・Decimal文字列は[共通の数値形式](../common/validation.md#数値)に従う。
 
-保存時、支払方法とその所有人物、科目、対象人物は同一家計簿に存在し、取引日が各有効期間内（両端含む、`null`の端は制限なし）であることを検証する。全明細の税率は取引日に有効な全税区分の履歴から得た税率（同値重複除去）または非課税であることを検証する。保存済みの設定・税率が未変更でも例外は設けず、代替値への自動変更は行わない。費用区分も現在の科目で検証する。
-
-合計は[計算契約](../../../12-calculation-contract.md)に従ってAPIが計算する。各最終額のInt32超過・Decimal演算のオーバーフローは保存拒否とし、途中額がInt32を超えることだけを理由には拒否しない。
+合計は業務仕様に従ってAPIが計算する。保存条件に違反する場合は第6節の失敗応答に従う。
 
 ## 4. リクエスト
 
@@ -68,7 +59,7 @@ GET・DELETEには要求本文を必要としない。POST・PUTはJSONオブジ
 | `q` | 任意 | 店名の部分一致検索語。省略・空文字は絞り込みなし |
 | `cursor` | 全期間の場合のみ任意 | APIが発行した不透明な継続位置 |
 
-表に列挙したクエリのみを各1値で受け付ける。全検索条件をANDで適用する。所有人物・支払方法IDがUUIDとして有効でも一致するレシートがなければ0件とする。店名の照合・検索語の文字数は[検索用正規化の共通契約](../common/validation.md#検索用正規化)に従う。
+表に列挙したクエリのみを各1値で受け付ける。抽出条件は[記録一覧の業務仕様](../../business/common/search.md#記録一覧の検索条件)に従う。店名の照合・検索語の文字数は[検索用正規化の共通契約](../common/validation.md#検索用正規化)に従う。
 
 `cursor` の指定条件・検証は[共通ページング契約](../common/pagination.md)に従う。一覧GET・DELETE以外の操作にクエリは定義しない。
 
@@ -202,7 +193,7 @@ HTTP 200の成功応答のトップレベル項目は次のとおり。
 | `memo` | 文字列または`null` | メモ。未入力は`null` |
 | `personIds` | UUID文字列の配列 | 対象人物IDの配列。0人なら空配列 |
 
-グループは科目マスタ順（同順位は科目IDのBINARY昇順）、明細は表示順昇順（同順位は明細IDのBINARY昇順）。対象人物は人物マスタ順（同順位は人物IDのBINARY昇順）で返すが、集合として比較する。空配列は `[]`。旧保存空文字の扱いは一覧GETと同じ。
+グループ・明細・対象人物の配列順と対象人物の集合比較は[レシート内の順序](../../business/features/receipts.md#レシート内の順序)に従う。空配列は `[]`。旧保存空文字の扱いは一覧GETと同じ。
 
 ### 5.3 書込
 

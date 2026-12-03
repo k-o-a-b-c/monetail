@@ -1,6 +1,6 @@
 # 残高DB
 
-[共通DB](../common.md) · [残高API](../../api/features/balances.md) · [推算残高API](../../api/features/balance-estimates.md) · [業務DB実装台帳](../implementation/business.md)
+[共通DB](../common.md) · [残高・推算残高の業務仕様](../../business/features/balances.md) · [残高API](../../api/features/balances.md) · [推算残高API](../../api/features/balance-estimates.md) · [業務DB実装台帳](../implementation/business.md)
 
 ## ledger_balances
 
@@ -43,4 +43,4 @@
 
 ## 読取・推算
 
-残高一覧の対象日選定とレコード取得、および推算に使用する基準残高・取引・対象マスタは、それぞれ同じ読取スナップショットから取得する。推算結果を保持する専用テーブルは設けず、読取によって保存値を変更しない。計算・取得範囲は推算残高APIに従う。
+残高一覧の対象日選定とレコード取得、および推算に使用する基準残高・取引・対象マスタは、それぞれ同じ読取スナップショットから取得する。推算結果を保持する専用テーブルは設けず、読取によって保存値を変更しない。計算・取得範囲は[業務仕様](../../business/features/balances.md#5-計算集計)と推算残高APIに従う。

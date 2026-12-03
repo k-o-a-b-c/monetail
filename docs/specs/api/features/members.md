@@ -1,4 +1,4 @@
-# 参加者API・業務契約
+# 参加者API
 
 **参加者APIの外部契約の正本。**
 
@@ -6,7 +6,7 @@
 
 - 対象：家計簿の参加者一覧取得・役割と人物対応の更新・除外。全パスは `/ledgers/{ledgerId}` の下。
 - 対象外：認証アカウント自体、人物マスタの操作、招待による参加、家計簿自体の操作。
-- 関連契約：[家計簿API](ledgers.md)、[人物API](persons.md)、[参加者管理](../../../ledger-participants.md)、[人物DB](../../db/features/persons.md)・[参加者DB](../../db/features/members.md)、[招待API](invitations.md)。
+- 関連契約：[参加者の業務仕様](../../business/features/members.md)、[家計簿API](ledgers.md)、[人物API](persons.md)、[参加者管理](../../../ledger-participants.md)、[人物DB](../../db/features/persons.md)・[参加者DB](../../db/features/members.md)、[招待API](invitations.md)。
 - 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
 
 ## 2. エンドポイントと権限
@@ -18,19 +18,20 @@
 | `DELETE /ledgers/{ledgerId}/members/{accountId}` | 参加者を除外 | Admin | 200 |
 
 - APIは各要求で認証・対象家計簿への現在の参加・Admin権限を検証する。全体管理者の権限は家計簿Adminの権限を代替しない。家計簿に参加しない全体管理者にもアクセスを認めない。
-- 本人は認証済みアカウントIDで判定する。本人の役割の実値変更・除外は禁止し、本人の人物対応の編集は許可する。書込時の整合性は第7節に従う。
+- 本人判定と本人操作の制限は[参加者の業務仕様](../../business/features/members.md)に従う。書込時の整合性は第7節に従う。
 
 ## 3. 参加者の値・業務制約
 
-| 項目 | 契約 |
+[参加者の業務仕様](../../business/features/members.md)に従う。
+
+| 項目 | API契約 |
 | --- | --- |
 | `accountId` | 参加者の認証アカウントID |
-| `displayName` | 登録済みアカウントの表示名（[認証仕様](../README.md#auth-api)に従う） |
+| `displayName` | 登録済みアカウントの表示名（[認証仕様](../README.md#auth-api)） |
 | `role` | `Admin`・`Editor`・`Viewer` のいずれか（[共通のJSON列挙値](../common/validation.md#json列挙値)） |
-| `personId` | 同一家計簿の人物IDまたは`null`。人物対応は任意で、1アカウントにつき最大1人物、1人物につき最大1アカウント。他の参加者に対応済みの人物を奪わない。有効期間外の人物も対応候補とする |
-| 人物対応の変更 | 旧対応の解除と新対応の設定を原子的に行う。アカウント表示名と人物名は同期せず、人物の業務記録・支払方法の所有者を移さない。人物対応の変更は本人判定・本人所有分の操作権限に反映される |
-| 除外 | 参加者行と人物対応を取り除き、アカウント・人物・過去の業務記録を保持する。本人の退会操作は設けず、他のAdminによる除外に統一する。本人操作禁止と第7節の認可によりAdminを保護する |
-| 追加・再参加 | 家計簿作成時は作成者がAdminとして参加する。それ以外の参加者の追加は招待で行い、Viewer・人物未設定とする。再参加も同様とし、以前の役割・人物対応は復活させない。参加者行の新規作成時（再参加を含む）は新しい `revision` を発行する |
+| `personId` | 同一家計簿の人物IDまたは`null` |
+
+人物対応の変更は原子的に行う。新規参加（再参加を含む）では新しい `revision` を発行する。
 
 ## 4. リクエスト
 

@@ -47,7 +47,7 @@ class SelectionTests(unittest.TestCase):
 
     def test_tax_history_data_is_validated_without_product_rebuild(self):
         self.assert_flags(["config/tax-history.json"])
-        self.assert_flags(["config/tax-history.json", "docs/ledger-core-schema.md"])
+        self.assert_flags(["config/tax-history.json", "docs/42-api-foundation.md"])
         with self.assertRaisesRegex(ValueError, "未分類"):
             select(["config/other.json"])
 

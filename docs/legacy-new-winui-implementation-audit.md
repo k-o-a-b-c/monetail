@@ -1,6 +1,8 @@
 # 旧WinFormsと現WinUI・Windows Clientの実装照合
 
-[← 文書の入口](INDEX.md) | [旧版／新版の機能比較](legacy-new-comparison.md) | [最終比較台帳](legacy-new-final-parity-matrix.md) | [新版レシートUIの正本](ledger-receipt-ui.md) | [実装工程](ledger-receipt-implementation.md)
+[← 文書の入口](INDEX.md) | [旧版／新版の機能比較](legacy-new-comparison.md) | [最終比較台帳](legacy-new-final-parity-matrix.md) | [新版レシートUIの正本](ledger-receipt-ui.md) | [レシート実装台帳](specs/api/implementation/transactions.md)
+
+この文書は比較・監査時点の記録（後続の追記を含む）。現行の契約・進捗・優先順位は[文書索引](INDEX.md)の正本・実装台帳・ロードマップを参照する。 現行ツリーから移動・削除された根拠コードは[2026-11-12の比較記録コミット](https://github.com/k-o-a-b-c/monetail/commit/0953fc20252571b10145c0df8c030d2a02ce9232)に固定して参照する。
 
 ## 対象・判定の意味
 
@@ -8,7 +10,7 @@
 
 - **実装確認**：旧版との継承／改善をコード・既存テストで確認。両製品の実機UI同等性を保証しない。
 - **承認済み差異**：新版の既存DEC/正本で決まっている改善。旧版へ戻す理由にしない。
-- **後続接続**：新APIやClientの部品があっても現WinUIの操作へ未接続。既存工程6-D4／D5を優先。
+- **後続接続**：新APIやClientの部品があっても現WinUIの操作へ未接続。比較時点の状態を示す。
 - **実装上の検証候補**：新版コードに条件付きの予期せぬ動作を見つけたもの。再現テスト前に断定した不具合とは呼ばない。
 
 ## 旧UIの実処理 ↔ 新UI/Clientの直接対照
@@ -54,7 +56,7 @@
 | マスタの並び替えと保存レコード | 旧版は`m_user.seq`・`m_payment_classification.seq`・`m_group_classification.seq`で並び順を決め、操作用管理画面は未完成 | 新版の専用順序画面では行IDの並びを送信し、**人物は共通順・支払方法は人物別順・科目は家計簿全体順**として区別。表示だけの本人優先順は保存順へ書き戻さない | **新版追加・実装確認** |
 | 既存レシート編集時のマスタ更新反映 | 旧マスタはSQLite接続の生存期間中キャッシュされ、別画面更新での鮮度保証がない | 新`ReceiptMasterChanged`は**レシートの支払方法・科目追加候補、一覧の口座表示名**を再描画するが、**開いているレシートの登録済み科目行・明細人物チェック欄までは再描画しない**。同画面を開いたままマスタが更新された場合の表示鮮度は実画面／キャッシュ通知で検証が必要 | **新版の更新境界・未再現の検証候補** |
 
-**根拠**：[旧マスタSQL](../HouseholdAccountsBeta/HouseholdAccountsBeta/DataAccess/DataAccess.vb)／[旧科目入力](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/RegisterForm.vb)／[新版人物一覧](../src/Monetail.WinUI/MainWindow.xaml.cs)／[新版人物権限](../src/Monetail.WinUI/MainWindow.Persons.cs)／[新版支払方法管理](../src/Monetail.WinUI/MainWindow.Payments.cs)／[新版科目管理](../src/Monetail.WinUI/MainWindow.Categories.cs)／[新版人物順序](../src/Monetail.WinUI/MainWindow.PersonOrder.cs)／[新版支払方法順序](../src/Monetail.WinUI/MainWindow.PaymentOrder.cs)／[新版科目順序](../src/Monetail.WinUI/MainWindow.CategoryOrder.cs)／[新版編集候補・マスタ通知](../src/Monetail.WinUI/MainWindow.ReceiptEditor.cs)／[新版通知・一覧](../src/Monetail.WinUI/MainWindow.Receipts.cs)／[科目マスタ仕様](ledger-core-schema.md)／[レシートAPI仕様](ledger-receipt-api.md)。
+**根拠**：[旧マスタSQL](../HouseholdAccountsBeta/HouseholdAccountsBeta/DataAccess/DataAccess.vb)／[旧科目入力](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/RegisterForm.vb)／[新版人物一覧](../src/Monetail.WinUI/MainWindow.xaml.cs)／[新版人物権限](https://github.com/k-o-a-b-c/monetail/blob/0953fc20252571b10145c0df8c030d2a02ce9232/src/Monetail.WinUI/MainWindow.Persons.cs)／[新版支払方法管理](https://github.com/k-o-a-b-c/monetail/blob/0953fc20252571b10145c0df8c030d2a02ce9232/src/Monetail.WinUI/MainWindow.Payments.cs)／[新版科目管理](https://github.com/k-o-a-b-c/monetail/blob/0953fc20252571b10145c0df8c030d2a02ce9232/src/Monetail.WinUI/MainWindow.Categories.cs)／[新版人物順序](https://github.com/k-o-a-b-c/monetail/blob/0953fc20252571b10145c0df8c030d2a02ce9232/src/Monetail.WinUI/MainWindow.PersonOrder.cs)／[新版支払方法順序](https://github.com/k-o-a-b-c/monetail/blob/0953fc20252571b10145c0df8c030d2a02ce9232/src/Monetail.WinUI/MainWindow.PaymentOrder.cs)／[新版科目順序](https://github.com/k-o-a-b-c/monetail/blob/0953fc20252571b10145c0df8c030d2a02ce9232/src/Monetail.WinUI/MainWindow.CategoryOrder.cs)／[新版編集候補・マスタ通知](https://github.com/k-o-a-b-c/monetail/blob/0953fc20252571b10145c0df8c030d2a02ce9232/src/Monetail.WinUI/MainWindow.ReceiptEditor.cs)／[新版通知・一覧](../src/Monetail.WinUI/MainWindow.Receipts.cs)／[科目マスタ仕様](specs/business/features/categories.md)／[レシートAPI仕様](specs/api/features/receipts.md)。
 
 **優先判断**：マスタ管理画面の「今日有効」とレシート入力の「取引日に有効」を同一フィルタと誤解しない。**実装上の検証候補**（人物チェック欄・登録済み科目行の表示鮮度）は、該当イベントの発生条件を再現したテストで確認してから改修する。
 
@@ -87,7 +89,7 @@
 | 認証更新を伴う書込再試行 | 旧直結DBは認証アクセストークン・401後の再認証がない | 新Clientは認証トークン更新時に**Bearerだけ変更して同じ操作ID・同じJSON本文**で通信する。結果不明の手動再送とも区別し、Clientテストで確認 | **分散システム特有・実装済み** |
 | ドキュメント実装状態の不一致 | 旧版にはHTTPの`requestId`仕様がない | `ledger-operation-retries.md`にレシートPUT／DELETE再送が**「未実装」**と残っていたが、新API／Client／API結合テストで実装済みと確認。**今回、実装状態ラベルとAPI正本リンクを修正**（再送契約は変更なし） | **文書の不整合を修正済み** |
 
-**根拠**：[旧レシート入力](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/RegisterForm.vb)／[旧レシート一覧](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/ViewForm_List.vb)／[旧レシート永続化](../HouseholdAccountsBeta/HouseholdAccountsBeta/DataAccess/DataAccess.vb)／[新API書込](../src/Monetail.Api/Features/Monetail/Ledgers/ReceiptManagement.cs)／[新API子保存](../src/Monetail.Api/Features/Monetail/Ledgers/ReceiptPersistence.cs)／[新要求検証](../src/Monetail.Api/Features/Monetail/Receipts/ReceiptPayload.cs)／[新APIエンドポイント](../src/Monetail.Api/Features/Monetail/Receipts/ReceiptEndpoints.cs)／[新Client要求](../src/Monetail.Windows.Client/Ledgers/ReceiptWriteRequest.cs)／[新Client通信](../src/Monetail.Windows.Client/Transport/ReceiptWriteTransport.cs)／[新Clientサービス](../src/Monetail.Windows.Client/Ledgers/ReceiptsWorkspace.cs)／[新UI編集状態](../src/Monetail.Windows.Client/Receipts/ReceiptEditorState.cs)／[新API結合テスト](../tests/Monetail.Api.Tests/ReceiptApiTests.cs)／[新API競合・再送テスト](../tests/Monetail.Api.Tests/ReceiptApiScenarios.cs)／[新Client通信テスト](../tests/Monetail.Windows.Client.Tests/ReceiptWriteTests.cs)／[新Client流用テスト](../tests/Monetail.Windows.Client.Tests/ReceiptEditorSaveTests.cs)／[API契約](ledger-receipt-api.md)／[再送契約](ledger-operation-retries.md)。
+**根拠**：[旧レシート入力](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/RegisterForm.vb)／[旧レシート一覧](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/ViewForm_List.vb)／[旧レシート永続化](../HouseholdAccountsBeta/HouseholdAccountsBeta/DataAccess/DataAccess.vb)／[新API書込](../src/Monetail.Api/Features/Monetail/Ledgers/ReceiptManagement.cs)／[新API子保存](../src/Monetail.Api/Features/Monetail/Ledgers/ReceiptPersistence.cs)／[新要求検証](../src/Monetail.Api/Features/Monetail/Receipts/ReceiptPayload.cs)／[新APIエンドポイント](../src/Monetail.Api/Features/Monetail/Receipts/ReceiptEndpoints.cs)／[新Client要求](../src/Monetail.Windows.Client/Ledgers/ReceiptWriteRequest.cs)／[新Client通信](../src/Monetail.Windows.Client/Transport/ReceiptWriteTransport.cs)／[新Clientサービス](../src/Monetail.Windows.Client/Ledgers/ReceiptsWorkspace.cs)／[新UI編集状態](../src/Monetail.Windows.Client/Receipts/ReceiptEditorState.cs)／[新API結合テスト](../tests/Monetail.Api.Tests/ReceiptApiTests.cs)／[新API競合・再送テスト](../tests/Monetail.Api.Tests/ReceiptApiScenarios.cs)／[新Client通信テスト](../tests/Monetail.Windows.Client.Tests/ReceiptWriteTests.cs)／[新Client流用テスト](../tests/Monetail.Windows.Client.Tests/ReceiptEditorSaveTests.cs)／[API契約](specs/api/features/receipts.md)／[再送契約](specs/api/common/retries.md)。
 
 **優先度**：API・Clientの再設計を先行しない。①工程6-D5で既存`requestId`・最新レスポンス・結果不明をWinUIへ接続、②既存の旧版と同様の保存成功後の月表示・一覧行選択の採否を受入確認、③削除成功と再送成功を区別して一覧を再読込、④有効期間・認可競合・通信失敗を明細下書き破棄と混同しない。実機操作のE2E実行、旧運用DB移行、製品コード変更は**対象外**。
 
@@ -114,20 +116,19 @@
 
 **テスト総数は同等性の証拠ではない**：テスト件数は[tests/README](../tests/README.md)を正とし、API・Client・WinUI Smokeで新実装が動くことと、旧Windows版との同一入力・同一操作の対照を分ける。CIは変更ファイルに応じて過去の成功結果を再利用することがあるので、「全ジョブを最新コードで旧新両方再実行した」と読み替えない。旧DB移行はユーザー判断どおり後回し。
 
-**根拠**：[旧版機能一覧](01-features.md)／[新版実装工程](ledger-receipt-implementation.md)／[新WinUI主要操作](../src/Monetail.WinUI/MainWindow.ReceiptEditor.cs)／[新検索状態](../src/Monetail.Windows.Client/Receipts/ReceiptSearchState.cs)／[新検索イベント](../src/Monetail.WinUI/MainWindow.Receipts.cs)／[計算の直接照合](legacy-new-data-calculation-audit.md)／[WinUIテスト範囲](../tests/README.md)／[現行レシートUI契約](ledger-receipt-ui.md)。
+**根拠**：[旧版機能一覧](01-features.md)／[レシート実装台帳](specs/api/implementation/transactions.md)／[新WinUI主要操作](https://github.com/k-o-a-b-c/monetail/blob/0953fc20252571b10145c0df8c030d2a02ce9232/src/Monetail.WinUI/MainWindow.ReceiptEditor.cs)／[新検索状態](../src/Monetail.Windows.Client/Receipts/ReceiptSearchState.cs)／[新検索イベント](../src/Monetail.WinUI/MainWindow.Receipts.cs)／[計算の直接照合](legacy-new-data-calculation-audit.md)／[WinUIテスト範囲](../tests/README.md)／[現行レシートUI契約](ledger-receipt-ui.md)。
 
 ### 優先対応
 
-1. **現コード上の再現候補**：全期間ON時の不正年月下書き＋店名検索をWindows ClientテストおよびWinUI Smokeで再現してから、**AllPeriodsでは年月を適用条件にしない**など既存確定仕様と整合する修正を判断する。既存の`ReceiptSearchStateTests`には「不正年月から全期間へ切替えて`Query().Month == all`」のテストはあるが、**その状態で`ApplyText`して店名を確定するテストはない**。
-2. **工程6-D4**：税率履歴を全件取得・キャッシュし、非課税科目を履歴なしでも非課税選択、当日有効率・保存済み率の保持、正式計算の参考額表示を接続する。固定8/10%や未選択でごまかさない。
-3. **工程6-D5**：店名・所在地・品名のAPI候補・入力確定と、店名変更による所在地クリア・手動設定保護付き自動補完、保存／競合／再送を接続する。
-4. **後続判断**：旧グループ統合の採否と、人物の有効期間外チェックのUIフィードバック。旧版の問題を自動的に再現しない。
+比較時点の再現候補・採否は[機能横断台帳B](legacy-new-final-parity-matrix.md#b-実装コードから確定できた優先的な検証候補)へ集約する。全期間検索の再現候補について、当時のReceiptSearchStateTestsには不正年月から全期間へ切替えるテストはあったが、その状態でApplyTextにより店名を確定するテストはなかった。人物の有効期間外チェックのUIフィードバックも比較時点の検証候補であり、現在の実装を確認する。
 
-**スコープ外**：旧運用DBへのアクセス・移行テスト、まだ存在しない振替／残高／支払メモの新画面、旧WinFormsと新WinUIの実機UI同時実行。**本書は監査文書のみ**で、製品コード・仕様の正本・テストは変更しない。
+税率履歴・正式計算・候補操作の回帰条件は[テスト台帳](../tests/README.md#レシート税率履歴の後続回帰検証)、保存・競合・再送の差分は[API実装台帳](specs/api/implementation/transactions.md)と[画面台帳](screen-inventory.md)を参照する。
+
+**スコープ外**：旧運用DBへのアクセス・移行テスト、当時未実装の業務画面、旧WinFormsと新WinUIの実機UI同時実行。
 
 ## 根拠コード・テスト
 
 - 旧入力：[レシート画面](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/RegisterForm.vb)、[旧一覧](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/ViewForm_List.vb)、[旧マスタSQL](../HouseholdAccountsBeta/HouseholdAccountsBeta/DataAccess/DataAccess.vb)、[旧式評価](../HouseholdAccountsBeta/HouseholdAccountsBeta/Logic/IntegerExpression.vb)
-- 新WinUI：[編集・親入力](../src/Monetail.WinUI/MainWindow.ReceiptEditor.cs)、[明細・人物](../src/Monetail.WinUI/MainWindow.ReceiptDetails.cs)、[レシート検索](../src/Monetail.WinUI/MainWindow.Receipts.cs)、[XAML](../src/Monetail.WinUI/MainWindow.xaml)
-- 新Client：[編集遷移](../src/Monetail.Windows.Client/Receipts/ReceiptEditorState.cs)、[明細入力](../src/Monetail.Windows.Client/Receipts/ReceiptDetailInput.cs)、[親の自動値由来](../src/Monetail.Windows.Client/Receipts/ReceiptParentInputState.cs)、[一覧・カーソル](../src/Monetail.Windows.Client/Receipts/ReceiptListState.cs)、[検索フォーム](../src/Monetail.Windows.Client/Receipts/ReceiptSearchState.cs)
-- 検証済み：[編集中の3択xUnit](../tests/Monetail.Windows.Client.Tests/ReceiptEditorTransitionsTests.cs)、[入力xUnit](../tests/Monetail.Windows.Client.Tests/ReceiptListStateTests.cs)、[明細操作Smoke](../tests/Monetail.WinUI.Smoke/ReceiptDetailsScenario.cs)、[キーボードSmoke](../tests/Monetail.WinUI.Smoke/ReceiptDetailKeyboardScenario.cs)、[科目・親情報Smoke](../tests/Monetail.WinUI.Smoke/ReceiptEditorOperationsScenario.cs)
+- 新WinUI：[編集・親入力](https://github.com/k-o-a-b-c/monetail/blob/0953fc20252571b10145c0df8c030d2a02ce9232/src/Monetail.WinUI/MainWindow.ReceiptEditor.cs)、[明細・人物](https://github.com/k-o-a-b-c/monetail/blob/0953fc20252571b10145c0df8c030d2a02ce9232/src/Monetail.WinUI/MainWindow.ReceiptDetails.cs)、[レシート検索](../src/Monetail.WinUI/MainWindow.Receipts.cs)、[XAML](../src/Monetail.WinUI/MainWindow.xaml)
+- 新Client：[編集遷移](../src/Monetail.Windows.Client/Receipts/ReceiptEditorState.cs)、[明細入力](../src/Monetail.Windows.Client/Receipts/ReceiptDetailInput.cs)、[親の自動値由来](../src/Monetail.Windows.Client/Receipts/ReceiptParentInputState.cs)、[一覧・カーソル](https://github.com/k-o-a-b-c/monetail/blob/0953fc20252571b10145c0df8c030d2a02ce9232/src/Monetail.Windows.Client/Receipts/ReceiptListState.cs)、[検索フォーム](../src/Monetail.Windows.Client/Receipts/ReceiptSearchState.cs)
+- 検証済み：[編集中の3択xUnit](../tests/Monetail.Windows.Client.Tests/ReceiptEditorTransitionsTests.cs)、[入力xUnit](https://github.com/k-o-a-b-c/monetail/blob/0953fc20252571b10145c0df8c030d2a02ce9232/tests/Monetail.Windows.Client.Tests/ReceiptListStateTests.cs)、[明細操作Smoke](../tests/Monetail.WinUI.Smoke/ReceiptDetailsScenario.cs)、[キーボードSmoke](../tests/Monetail.WinUI.Smoke/ReceiptDetailKeyboardScenario.cs)、[科目・親情報Smoke](../tests/Monetail.WinUI.Smoke/ReceiptEditorOperationsScenario.cs)

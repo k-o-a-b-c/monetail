@@ -1,6 +1,6 @@
 # 家計簿DB
 
-[共通DB](../common.md) · [家計簿API](../../api/features/ledgers.md) · [参加者DB](members.md) · [業務DB実装台帳](../implementation/business.md)
+[共通DB](../common.md) · [業務仕様](../../business/features/ledgers.md) · [家計簿API](../../api/features/ledgers.md) · [参加者DB](members.md) · [業務DB実装台帳](../implementation/business.md)
 
 ## ledgers
 
@@ -37,4 +37,4 @@
 
 ## 保存・削除時の整合性
 
-新規家計簿、作成者のAdmin参加、一覧順序版、[業務成功再送記録](operations.md)を同じ書込トランザクションで確定する。家計簿削除は業務記録が残る場合に拒否し、許容される場合のみ関連するマスタ・参加者・招待・最終選択・一覧順序版を家計簿APIに従って原子的に処理する。RESTRICTの参照整合性を維持し、認証アカウント、共通税率履歴、成功再送記録、他家計簿の業務データを保持する。削除済みIDは再利用しない。
+新規家計簿、作成者のAdmin参加、一覧順序版、[業務成功再送記録](operations.md)を同じ書込トランザクションで確定する。家計簿削除の可否・削除範囲・保持対象は[業務仕様](../../business/features/ledgers.md#5-データ整合性)に従う。関連する行・最終選択・一覧順序版を家計簿APIに従って原子的に処理し、RESTRICTの参照整合性を維持する。削除済みIDは再利用しない。

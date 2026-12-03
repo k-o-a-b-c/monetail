@@ -1,4 +1,4 @@
-# レシート履歴候補・基本情報自動補完API・業務契約
+# レシート履歴候補・基本情報自動補完API
 
 **レシート履歴候補検索・基本情報自動補完APIの外部契約の正本。**
 
@@ -6,7 +6,7 @@
 
 - 対象：保存済みレシートからの店名・所在地・品名候補の検索、および店名確定時のレシート基本情報の取得の2操作。全パスは `/ledgers/{ledgerId}` の下。
 - 対象外：レシートの保存・削除、マスタの管理、画面での候補表示・補完値の適用。
-- 関連契約：[レシートAPI](receipts.md)、[人物API](persons.md)、[科目API](categories.md)、[支払方法API](payment-methods.md)、[家計簿API](ledgers.md)、[レシートDB](../../../ledger-receipt-schema.md)、[候補入力・自動補完画面](../../../ledger-receipt-suggestions.md)。
+- 関連契約：[レシートAPI](receipts.md)、[人物API](persons.md)、[科目API](categories.md)、[支払方法API](payment-methods.md)、[家計簿API](ledgers.md)、[レシートDB](../../db/features/receipts.md)、[候補入力・自動補完画面](../../../ledger-receipt-suggestions.md)。
 - 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[Clientの再送・通信失敗](../common/retries.md#clientの再送通信失敗)。
 
 ## 2. エンドポイントと権限
@@ -22,9 +22,7 @@
 
 ## 3. 履歴候補・自動補完の値・業務制約
 
-- 同一家計簿の保存済みレシート（仮登録を含む）のみを、履歴候補検索・基本情報自動補完の対象とする。画面の未保存入力・他家計簿は含めない。
-- 部分一致検索は[検索用正規化の共通契約](../common/validation.md#検索用正規化)に従う。
-- 検索範囲の店名・自動補完の店名の完全一致、候補の重複除去・空候補除外・元文字列保持は[検索用正規化の共通契約](../common/validation.md#検索用正規化)に従う。
+対象履歴・検索範囲・補完履歴の選定は[レシートの業務仕様](../../business/features/receipts.md#履歴候補自動補完)に従う。検索語・完全一致キー・候補応答は[検索用正規化の共通契約](../common/validation.md#検索用正規化)に従う。
 
 ## 4. リクエスト
 
@@ -60,7 +58,7 @@ HTTP 200の成功応答はJSONオブジェクトを返す。[成功応答のJSON
 
 ### 5.1 履歴候補検索
 
-[履歴候補検索の共通契約](../common/validation.md#履歴候補検索)に従い、レシートの最終更新UTC日時を使用する。品名も明細ではなく親レシートの更新日時を使用する。金額やメモの変更でも候補順位は上がり得る。条件指定の `categoryId` がUUIDとして有効でも一致する履歴がなければ[対象・参照先・検索条件の不存在](../common/errors.md#対象参照先検索条件の不存在)に従って同じ0件応答とする。
+[履歴候補検索の共通契約](../common/validation.md#履歴候補検索)および[業務仕様](../../business/features/receipts.md#履歴候補自動補完)に従う。条件指定の `categoryId` がUUIDとして有効でも一致する履歴がなければ[対象・参照先・検索条件の不存在](../common/errors.md#対象参照先検索条件の不存在)に従って同じ0件応答とする。
 
 ### 5.2 基本情報自動補完
 
@@ -71,12 +69,7 @@ HTTP 200の成功応答はJSONオブジェクトを返す。[成功応答のJSON
 | `taxInclusionMode` | 文字列または`null` | `Inclusive`（税込）・`Exclusive`（税抜） |
 | `taxRoundingMode` | 文字列または`null` | `Floor`（切り捨て）・`HalfUp`（四捨五入） |
 
-店名の完全一致履歴から、次の2集合それぞれで最終更新UTC日時降順、同日時はレシートIDのBINARY降順の最新1件を選ぶ。有効期間による絞り込みは行わない。
-
-- 所在地・支払方法：本人対応人物が所有する支払方法を使用したレシートの最新1件から取得する。本人対応なしの場合は両項目を`null`とする。所在地は[レシートAPIの値の契約](receipts.md#3-レシートの値業務制約)に従う。支払方法IDはAdmin・Editorの場合のみ返し、Viewerの場合は`null`とする。
-- 税込／税抜・税端数方式：同一家計簿の全人物のレシートの最新1件から取得する。
-
-該当履歴がない場合はその集合の全項目を`null`とする。取得した値が空欄または利用不可でも、古い履歴・他人物の履歴（本人所有履歴の取得時）・別表記や部分一致の店名へフォールバックしない。画面での適用・有効期間判定・手動値保護は[候補入力・自動補完画面](../../../ledger-receipt-suggestions.md)に従う。
+[業務仕様](../../business/features/receipts.md#履歴候補自動補完)で選定した値を返す。所在地の値は[保存用フリーテキストの共通契約](../common/validation.md#保存用フリーテキストの共通契約)に従う（旧保存空文字の扱いを含む）。未設定の項目はJSONの `null` を返す。画面での適用は[候補入力・自動補完画面](../../../ledger-receipt-suggestions.md)に従う。
 
 ## 6. 失敗応答
 

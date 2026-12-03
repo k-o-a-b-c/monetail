@@ -8,7 +8,7 @@
 
 ## 人物とアカウントの対応付け
 
-家計簿内の参加者編集で対応する人物を設定する。人物編集や全体のアカウント編集には対応欄を設けない（DEC-061）。役割・人物対応・除外・再参加の業務制約とAPI契約は[参加者API](specs/api/features/members.md)を正本とする。実装状況は[API実装台帳](specs/api/README.md)・[画面台帳](screen-inventory.md)を参照する。
+家計簿内の参加者編集で対応する人物を設定する。人物編集や全体のアカウント編集には対応欄を設けない（DEC-061）。役割・人物対応・除外・再参加の業務制約は[参加者の業務仕様](specs/business/features/members.md)、通信契約は[参加者API](specs/api/features/members.md)に従う。実装状況は[API実装台帳](specs/api/README.md)・[画面台帳](screen-inventory.md)を参照する。
 
 **参加者管理画面**
 

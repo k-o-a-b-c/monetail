@@ -1,4 +1,4 @@
-# 支払方法API・業務契約
+# 支払方法API
 
 **支払方法APIの外部契約の正本。**
 
@@ -6,7 +6,7 @@
 
 - 対象：家計簿に属する支払方法の5操作。全パスは `/ledgers/{ledgerId}` の下。
 - 対象外：人物・参加者の管理、レシート・振替・残高・支払メモの固有操作。
-- 関連契約：[支払方法DB](../../db/features/payment-methods.md)、[人物API](persons.md)、[レシートAPI](receipts.md)、[振替API](transfers.md)、[残高API](balances.md)、[支払メモAPI](payment-memos.md)。
+- 関連契約：[支払方法の業務仕様](../../business/features/payment-methods.md)、[支払方法DB](../../db/features/payment-methods.md)、[人物API](persons.md)、[レシートAPI](receipts.md)、[振替API](transfers.md)、[残高API](balances.md)、[支払メモAPI](payment-memos.md)。
 - 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
 
 ## 2. エンドポイントと権限
@@ -20,37 +20,22 @@
 | `PUT /ledgers/{ledgerId}/payment-methods/order` | 1人物の全支払方法の共通順を一括保存 | Adminは任意の同一家計簿人物、Editorは本人対応人物の所有分のみ | 200 |
 
 - [共通HTTP境界・認可](../common/http.md#共通http境界認可)に従い、対象家計簿への参加と上表の操作権限を確認する。全体管理者の権限は家計簿Adminの権限を代替しない。書込時の整合性は第7節に従う。
-- 本人判定はログインアカウントがその家計簿で対応付けられた人物IDで行う。人物未対応のEditorには書込権限を認めない。Viewerは人物対応の有無にかかわらず書込不可とする。Admin自身の人物対応は不要。
+- 本人判定と所有者への権限は[支払方法の業務仕様](../../business/features/payment-methods.md)に従う。
 - 支払方法の管理権限と、レシートなどでの利用権限は別とし、各業務APIの契約に従う。
 
 ## 3. 支払方法の値・業務制約
 
-| 項目 | 契約 |
+[支払方法の業務仕様](../../business/features/payment-methods.md)および[マスタの共通業務制約](../common/validation.md#マスタの共通業務制約)に従う。期間検証・削除制限・個別属性の変更条件は業務仕様を参照する。
+
+| 項目 | API契約 |
 | --- | --- |
-| `paymentMethodId` | APIが[共通UUID契約](../common/validation.md#uuid)に従って生成。名前・順序・期間から独立し、編集しても変わらない |
-| `ownerPersonId` | 同一家計簿に存在する人物1人のID。必須かつ作成後変更不可。アカウント対応の有無を問わない |
+| `paymentMethodId` | APIが[共通UUID契約](../common/validation.md#uuid)に従って生成 |
 | `name` | 必須。[保存用フリーテキストの共通契約](../common/validation.md#保存用フリーテキストの共通契約)に従う |
-| 同名判定 | 同一家計簿・同一所有者内の別支払方法（所有者が異なる場合は同名可）を対象に[マスタの共通業務制約](../common/validation.md#マスタの共通業務制約)に従う |
 | `validFrom` / `validTo` | [マスタの共通業務制約](../common/validation.md#マスタの共通業務制約)の有効期間に従う |
-| `hasValuation` | 評価額の登録可否。`true`なら評価額のみの登録も可能、`false`なら評価額の登録不可。残高履歴の有無に関係なく`false`→`true`を許可する。`true`→`false`は非NULL評価額の保存済み記録（0円を含む）が1件でもあれば拒否する。残高のみの記録は拒否理由としない |
-| 有効期間の意味 | [マスタの共通業務制約](../common/validation.md#マスタの共通業務制約)に従う |
-| 既存データとの整合 | 以下の期間検証対象について[マスタの共通業務制約](../common/validation.md#マスタの共通業務制約)に従う |
-| 削除 | [マスタの共通業務制約](../common/validation.md#マスタの共通業務制約)に従う |
+| `ownerPersonId` | 所有者の人物ID。必須、作成後変更不可 |
+| `hasValuation` | 評価額の登録可否を表す真偽値 |
 
-対象家計簿における期間検証の参照元・基準日は次のとおり。
-
-| 業務 | 対象支払方法 | 基準日 |
-| --- | --- | --- |
-| レシート | レシートの支払方法 | レシートの取引日 |
-| 振替 | 移動元・移動先の支払方法 | 振替の取引日 |
-| 残高・評価額 | 残高または評価額の記録の支払方法（どちらか一方だけの登録、両方の登録、0円を含む） | 記録の登録日 |
-
-操作日・登録処理時刻では判定しない。支払メモは確認日の有無にかかわらず期間検証の対象外とする。支払メモからの参照による削除制限は維持する。
-
-- 過去の表示・集計では支払方法IDから現在の名前を参照する。
-- 所有者の誤登録は、削除制限に該当しない場合に限り、削除して正しい人物を所有者とする新規作成で訂正する。
-- 解約等は有効終了日で管理する。
-- 評価額の登録可否を変更しても残高・評価額を転記・代用・自動削除しない。集計・残高入力の仕様は[集計・分析](../../../../UI_DESIGN.md#集計分析の画面切替dec-2852026-11-15確定winui画面業務api未実装)・[残高画面](../../../ledger-balance-ui.md)に従う。
+集計・残高入力の仕様は[集計・分析](../../../../UI_DESIGN.md#集計分析の画面切替dec-2852026-11-15確定winui画面業務api未実装)・[残高画面](../../../ledger-balance-ui.md)に従う。
 
 ## 4. リクエスト
 

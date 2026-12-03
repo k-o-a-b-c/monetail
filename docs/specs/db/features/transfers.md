@@ -1,6 +1,6 @@
 # 振替DB
 
-[共通DB](../common.md) · [振替API](../../api/features/transfers.md) · [履歴API](../../api/features/transfer-history.md) · [業務DB実装台帳](../implementation/business.md)
+[共通DB](../common.md) · [振替の業務仕様](../../business/features/transfers.md) · [振替API](../../api/features/transfers.md) · [履歴API](../../api/features/transfer-history.md) · [業務DB実装台帳](../implementation/business.md)
 
 ## ledger_transfers
 

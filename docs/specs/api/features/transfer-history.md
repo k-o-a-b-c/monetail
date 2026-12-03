@@ -1,4 +1,4 @@
-# 振替履歴候補・自動補完API・業務契約
+# 振替履歴候補・自動補完API
 
 **振替名候補検索・支払方法自動補完APIの外部契約の正本。**
 
@@ -6,7 +6,7 @@
 
 - 対象：保存済み振替からの振替名候補検索と支払方法自動補完の2操作。全パスは `/ledgers/{ledgerId}` の下。
 - 対象外：振替の保存・削除、マスタ管理、候補表示・補完値の画面適用。
-- 関連契約：[振替API](transfers.md)、[家計簿API](ledgers.md)、[人物API](persons.md)、[支払方法API](payment-methods.md)、[振替DB](../../../ledger-transfer-db.md)、[振替画面](../../../ledger-transfer-ui.md)。
+- 関連契約：[振替API](transfers.md)、[家計簿API](ledgers.md)、[人物API](persons.md)、[支払方法API](payment-methods.md)、[振替DB](../../db/features/transfers.md)、[振替画面](../../../ledger-transfer-ui.md)。
 - 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[Clientの再送・通信失敗](../common/retries.md#clientの再送通信失敗)。
 
 ## 2. エンドポイントと権限
@@ -20,9 +20,7 @@
 
 ## 3. 履歴候補・自動補完の値・業務制約
 
-- 同一家計簿の保存済み振替のみを対象とし、未保存入力・他家計簿を含めない。
-- 振替名の部分一致検索（振替一覧・振替名候補）は、[検索用正規化の共通契約](../common/validation.md#検索用正規化)に従う。検索語と振替名の双方に同じ検索用正規化を適用する。
-- 自動補完の振替名の完全一致、候補の重複除去・空候補除外・元文字列保持は[検索用正規化の共通契約](../common/validation.md#検索用正規化)に従う。
+対象履歴・検索範囲・補完履歴の選定は[振替の業務仕様](../../business/features/transfers.md#履歴候補自動補完)に従う。検索語・完全一致キー・候補応答は[検索用正規化の共通契約](../common/validation.md#検索用正規化)に従う。
 
 ## 4. リクエスト
 
@@ -51,7 +49,7 @@ HTTP 200の成功応答はJSONオブジェクトを返す。[成功応答のJSON
 
 ### 5.1 振替名候補検索
 
-[履歴候補検索の共通契約](../common/validation.md#履歴候補検索)に従い、振替の最終更新UTC日時を使用する。
+[履歴候補検索の共通契約](../common/validation.md#履歴候補検索)および[業務仕様](../../business/features/transfers.md#履歴候補自動補完)に従う。
 
 ### 5.2 支払方法自動補完
 
@@ -60,9 +58,7 @@ HTTP 200の成功応答はJSONオブジェクトを返す。[成功応答のJSON
 | `fromPaymentMethodId` | UUID文字列または`null` | 振替元 |
 | `toPaymentMethodId` | UUID文字列または`null` | 振替先 |
 
-同名の完全一致履歴のうち、現在の権限で利用可能で、振替元・先の少なくとも一方が本人対応人物の所有する支払方法である履歴を対象とする。Adminは片側または両側が本人所有、Editorは両側が本人所有の履歴に限る。指定元がある場合は振替元がそのIDと一致する履歴だけを対象とする。
-
-対象の最終更新UTC日時降順、同日時は振替IDのBINARY降順の最新1件から両IDを返す。別々の履歴を組み合わせない。取引日・有効期間による絞り込みは行わない。本人対応人物なし、または該当履歴なしの場合は両項目を`null`とし、指定元だけを応答に写さない。画面での適用・有効期間判定・手動値保護は[振替画面](../../../ledger-transfer-ui.md)に従う。
+[業務仕様](../../business/features/transfers.md#履歴候補自動補完)で選定した同一履歴の両IDを返す。本人対応なし・該当履歴なしは両項目を `null` とする。指定元の検証は第6節に従う。画面での適用は[振替画面](../../../ledger-transfer-ui.md)に従う。
 
 ## 6. 失敗応答
 

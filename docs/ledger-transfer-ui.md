@@ -2,7 +2,7 @@
 
 振替の入力・履歴候補・操作・競合復旧およびホーム3一覧・共通フィルターの画面仕様。APIの確定契約と現行実装との差分は[API実装台帳](specs/api/README.md)、画面の実装状況は[画面台帳](screen-inventory.md)を参照する。WinUI 3標準コントロールと[共通UI](../UI_DESIGN.md)・[共通入力](59-input-controls-design.md)を使用する。
 
-参照：[入口・残課題](ledger-transfer.md)／[DB・入力値](ledger-transfer-db.md)／[API・権限](ledger-transfer-api.md)／[レシート画面](ledger-receipt-ui.md)／[履歴候補共通仕様](ledger-receipt-suggestions.md)。
+参照：[業務仕様](specs/business/features/transfers.md)・[API実装台帳](specs/api/implementation/transactions.md#振替api振替履歴apiの未対応差分)／[DB・入力値](specs/db/features/transfers.md)／[API・権限](specs/api/features/transfers.md)／[レシート画面](ledger-receipt-ui.md)／[履歴候補共通仕様](ledger-receipt-suggestions.md)。
 
 ## 第3工程の実装境界
 
@@ -26,7 +26,7 @@
 - 両支払方法が同じ場合は選択を保持し、振替先欄の直下に赤いエラー「振替元と振替先は異なる支払方法を選択してください。」を表示して保存不可とする。修正で解除する。入れ替え専用ボタンは設けない。
 - Viewerおよび書込権限外のEditorは同じ画面を読み取り専用とし、［更新］［流用登録］［削除］は表示しない。左上［←］で戻れる。
 - 新規の振替元・先は初期状態で未選択（履歴補完が適用された場合を除く）。金額やメモを履歴から自動入力しない。
-- **振替名・メモの入力**：振替名は必須、メモは任意。[保存用フリーテキストの共通契約](ledger-core-api.md#保存用フリーテキストの共通契約)と[共通入力規則](59-input-controls-design.md#保存用フリーテキストの入力)に従う。表示・フォーカス移動・再描画だけで未保存変更としない。入力不備は入力を保持して対象欄へ表示する。保存済み空文字メモはnullと同じ空欄で表示し、読取だけでDBを変更しない。無変更PUTは振替APIに従う。
+- **振替名・メモの入力**：振替名は必須、メモは任意。[保存用フリーテキストの共通契約](specs/api/common/validation.md#保存用フリーテキストの共通契約)と[共通入力規則](59-input-controls-design.md#保存用フリーテキストの入力)に従う。表示・フォーカス移動・再描画だけで未保存変更としない。入力不備は入力を保持して対象欄へ表示する。保存済み空文字メモはnullと同じ空欄で表示し、読取だけでDBを変更しない。無変更PUTは振替APIに従う。
 
 ## 振替名履歴・入力補完（確定範囲）
 
