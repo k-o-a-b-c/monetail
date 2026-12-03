@@ -2,7 +2,7 @@
 
 更新: 2026-11-15。旧版からの継承・変更点と、将来の**読み取り専用の旧DB棚卸し／移行方針**を確認する資料。旧実運用DBの検証・移行作業は未実施。
 
-参照：[振替仕様入口](ledger-transfer.md)／[DB契約](specs/db/features/transfers.md)／[API契約](specs/api/features/transfers.md)／[WinUI画面](ledger-transfer-ui.md)。
+参照：[振替業務仕様](specs/business/features/transfers.md)／[DB契約](specs/db/features/transfers.md)／[API契約](specs/api/features/transfers.md)／[WinUI画面](ledger-transfer-ui.md)。
 
 ## 旧WinForms版 → 新版の機能別比較（実コード照合）
 

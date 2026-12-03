@@ -8,7 +8,7 @@
 
 - **比較基準**：2026-11-12の`main`を対象に、[旧版機能一覧](01-features.md)・[旧版処理](architecture-legacy.md)・旧版ソース、[新版WinUI構成](architecture-winui.md)・各機能の新版正本を照合。実画面・実運用DBでの同等性確認は完了を意味しない。
 - **分類**：**継承**＝維持を意図する仕様、**変更**＝新版で承認した相違（旧方式の不採用を含む）、**追加**＝新版固有の機能、**保留**＝仕様確定・移行・確認がまだ必要な範囲。「未実装」は**実装進捗**であり、機能廃止を意味しない。
-- **状態**は比較時点の目安（APIのみ／WinUIまで等）であり、各正本・ソース・CIの最新結果を優先する。古い決定履歴の「未実装」見出しだけを現在の状態として引用しない。**振替については2026-11-16時点でDB・CRUD／候補／補完API・Windows ClientおよびWinUI一覧・共通フィルターは実装済み、入力／保存画面は未実装**。以降の過去時点の「未設計」「後続」記述と現在の差がある場合は[振替仕様入口](ledger-transfer.md)および各正本を優先する。旧版の挙動がコードから確認できない場合、継承や変更済みと推測しない。
+- **状態**は比較時点の目安（APIのみ／WinUIまで等）であり、各正本・ソース・CIの最新結果を優先する。古い決定履歴の「未実装」見出しだけを現在の状態として引用しない。**振替については2026-11-16時点でDB・CRUD／候補／補完API・Windows ClientおよびWinUI一覧・共通フィルターは実装済み、入力／保存画面は未実装**。以降の過去時点の「未設計」「後続」記述と現在の差がある場合は[振替業務仕様](specs/business/features/transfers.md)・[API実装台帳](specs/api/implementation/transactions.md#振替api振替履歴apiの未対応差分)および各正本を優先する。旧版の挙動がコードから確認できない場合、継承や変更済みと推測しない。
 
 ## 構成・認証・共通データ
 
@@ -58,7 +58,7 @@
 
 | 対象 | 旧Windows版 | 新版での扱い | 分類／状態 | 詳細 |
 | --- | --- | --- | --- | --- |
-| 振替の登録・流用・削除 | 専用WinForms画面・入力検証・トランザクション保存 | 新版DB・API・Windows Client書込／編集状態モデルは実装済み。WinUI専用画面の登録・更新・流用・削除は後続で、旧データ移行も別工程 | **API/Client実装・WinUI後続** | [振替入口](ledger-transfer.md)、[振替API](specs/api/features/transfers.md)、[振替WinUI](ledger-transfer-ui.md) |
+| 振替の登録・流用・削除 | 専用WinForms画面・入力検証・トランザクション保存 | 新版DB・API・Windows Client書込／編集状態モデルは実装済み。WinUI専用画面の登録・更新・流用・削除は後続で、旧データ移行も別工程 | **API/Client実装・WinUI後続** | [振替業務仕様](specs/business/features/transfers.md)、[振替API](specs/api/features/transfers.md)、[振替WinUI](ledger-transfer-ui.md) |
 | 残高・支払方法別残高 | 残高・評価額・メモ・全体タグ、残高登録・削除・推算 | 新版は親表・全体メモなしの独立レコード、評価額のみ許可、行版・一括PATCH | **仕様確定／未実装** | [残高API](specs/api/features/balances.md)、[残高DB](specs/db/features/balances.md) |
 | 支払メモ | 複数支払方法のメモ／確認日を単一トランザクションで一括保存 | 新版は[支払メモAPI](specs/api/features/payment-memos.md)の変更分一括PATCHを採用 | 仕様確定・未実装 | [旧版機能](01-features.md)、[旧処理](architecture-legacy.md) |
 | 分類・収支・残高の年次集計／内訳 | 年別・月別表、対象人物絞り込み、残高グラフ・USD換算、内訳画面 | 新版の集計仕様・UIは別工程。旧版の金額範囲超過・絞り込みと照合して決定する | 保留／業務接続は後続 | [旧版機能](01-features.md)、[旧計算](12-calculation-contract.md)、[ロードマップ](07-roadmap.md) |

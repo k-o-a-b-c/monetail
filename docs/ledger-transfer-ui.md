@@ -2,7 +2,7 @@
 
 振替の入力・履歴候補・操作・競合復旧およびホーム3一覧・共通フィルターの画面仕様。APIの確定契約と現行実装との差分は[API実装台帳](specs/api/README.md)、画面の実装状況は[画面台帳](screen-inventory.md)を参照する。WinUI 3標準コントロールと[共通UI](../UI_DESIGN.md)・[共通入力](59-input-controls-design.md)を使用する。
 
-参照：[入口・残課題](ledger-transfer.md)／[DB・入力値](specs/db/features/transfers.md)／[API・権限](specs/api/features/transfers.md)／[レシート画面](ledger-receipt-ui.md)／[履歴候補共通仕様](ledger-receipt-suggestions.md)。
+参照：[業務仕様](specs/business/features/transfers.md)・[API実装台帳](specs/api/implementation/transactions.md#振替api振替履歴apiの未対応差分)／[DB・入力値](specs/db/features/transfers.md)／[API・権限](specs/api/features/transfers.md)／[レシート画面](ledger-receipt-ui.md)／[履歴候補共通仕様](ledger-receipt-suggestions.md)。
 
 ## 第3工程の実装境界
 
