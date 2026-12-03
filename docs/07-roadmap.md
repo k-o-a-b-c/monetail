@@ -13,7 +13,7 @@ Windows版の操作とデータ保全を尊重し、Webでの業務入力より�
 3. 家計簿内の人物・任意対応・マスタと業務データのAPIを実装し、Windows版の参照・レシート入力から順に接続する。振替・残高・集計等も段階的に移す。
 4. 同じAPIへWebの業務画面を接続する。登録・ログイン・招待・家計簿切替の実装済み範囲と未実装範囲を区別する。
 
-設計と未決定事項の正本は[58](58-ledger-foundation-design.md)。通常の起動・運用は[42](42-api-foundation.md)、認証は[43](specs/api/README.md#auth-api)。
+設計の正本は[文書INDEX](INDEX.md)、未対応差分・未決定事項は[API実装台帳](specs/api/README.md)・[DB仕様と実装台帳](specs/db/README.md)・[画面台帳](screen-inventory.md)を参照する。通常の起動・運用は[42](42-api-foundation.md)、認証は[43](specs/api/README.md#auth-api)。
 
 ## 残る確認・保留
 
