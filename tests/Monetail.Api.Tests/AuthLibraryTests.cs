@@ -1,6 +1,10 @@
 using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -73,18 +77,22 @@ public sealed class AuthLibraryTests
         await using var app = builder.Build();
         app.MapAuthenticationWeb();
 
+        IssuedEnrollmentInvitation invite;
         await using (var scope = app.Services.CreateAsyncScope())
         {
             var context = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
             Assert.True(await context.Database.EnsureCreatedAsync());
             Assert.DoesNotContain(context.Model.GetEntityTypes(), type => type.GetTableName() is "ledgers" or "tax_categories");
-            var invite = await scope.ServiceProvider.GetRequiredService<AdminProvisioningService>().InitializeAdminAsync();
-            Assert.NotNull(invite);
+            var provisioning = scope.ServiceProvider.GetRequiredService<AdminProvisioningService>();
+            invite = Assert.IsType<IssuedEnrollmentInvitation>(await provisioning.InitializeAdminAsync());
         }
 
         await app.StartAsync();
-        using var client = app.GetTestClient();
-        client.BaseAddress = new Uri(LoginTestApp.Origin);
+        using var client = new HttpClient(new CookieContainerHandler { InnerHandler = app.GetTestServer().CreateHandler() })
+        {
+            BaseAddress = new Uri(LoginTestApp.Origin)
+        };
+        client.DefaultRequestHeaders.Add("Origin", LoginTestApp.Origin);
         using var login = await client.GetAsync("/auth/login");
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
         var html = await login.Content.ReadAsStringAsync();
@@ -98,6 +106,48 @@ public sealed class AuthLibraryTests
         using var discovery = await client.GetAsync("/.well-known/openid-configuration");
         Assert.Equal(HttpStatusCode.OK, discovery.StatusCode);
         Assert.Contains("standalone-api", await discovery.Content.ReadAsStringAsync());
+
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var credentialId = RandomNumberGenerator.GetBytes(32);
+        const string displayName = "独立ホスト利用者";
+        await LoginTestApp.CsrfAsync(client);
+        using var enrollment = await client.PostAsJsonAsync("/auth/enrollment/options",
+            new { token = invite.Token(), displayName });
+        Assert.Equal(HttpStatusCode.OK, enrollment.StatusCode);
+        var enrollmentOptions = await enrollment.Content.ReadFromJsonAsync<JsonElement>();
+        var attestation = PasskeyEnrollmentTests.Credential(enrollmentOptions, id: credentialId,
+            publicParameters: key.ExportParameters(false));
+        using var registered = await client.PostAsJsonAsync("/auth/enrollment/verify", new { credential = attestation });
+        Assert.Equal(HttpStatusCode.OK, registered.StatusCode);
+        using var beforeLogin = await client.GetAsync("/auth/me");
+        Assert.Equal(HttpStatusCode.Unauthorized, beforeLogin.StatusCode);
+
+        await LoginTestApp.CsrfAsync(client);
+        using var loginOptions = await client.PostAsJsonAsync("/auth/login/options", new { timeZone = "Asia/Tokyo" });
+        Assert.Equal(HttpStatusCode.OK, loginOptions.StatusCode);
+        var assertion = LoginTestApp.SignAssertion(key, await loginOptions.Content.ReadFromJsonAsync<JsonElement>(),
+            invite.AuthUserId, credentialId, count: 1);
+        using var signedIn = await client.PostAsJsonAsync("/auth/login/verify", new { credential = assertion });
+        Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+        var sessionCookie = Assert.Single(signedIn.Headers.GetValues("Set-Cookie"),
+            cookie => cookie.StartsWith("__Host-Standalone.Session=", StringComparison.Ordinal)).Split(';')[0];
+        using var me = await client.GetAsync("/auth/me");
+        Assert.Equal(HttpStatusCode.OK, me.StatusCode);
+        var account = await me.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(invite.AuthUserId, account.GetProperty("authUserId").GetString());
+        Assert.Equal(displayName, account.GetProperty("displayName").GetString());
+        Assert.True(account.GetProperty("isGlobalAdmin").GetBoolean());
+
+        await LoginTestApp.CsrfAsync(client);
+        using var logout = await client.PostAsync("/auth/logout", null);
+        Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
+        using var afterLogout = await client.GetAsync("/auth/me");
+        Assert.Equal(HttpStatusCode.Unauthorized, afterLogout.StatusCode);
+        using var replayClient = app.GetTestClient();
+        replayClient.BaseAddress = new Uri(LoginTestApp.Origin);
+        replayClient.DefaultRequestHeaders.Add("Cookie", sessionCookie);
+        using var replay = await replayClient.GetAsync("/auth/me");
+        Assert.Equal(HttpStatusCode.Unauthorized, replay.StatusCode);
     }
 
     private sealed class StandaloneAuthDbContext(DbContextOptions<StandaloneAuthDbContext> options) : AuthDbContext(options);

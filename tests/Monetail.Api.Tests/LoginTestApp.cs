@@ -99,6 +99,10 @@ internal sealed class LoginTestApp : IAsyncDisposable
 
     /// <summary>指定アカウントの資格情報で署名し、別アカウントの再確認拒否も検証する。</summary>
     public object AssertionFor(JsonElement options, string userId, byte[] credentialId, string? corruption = null, uint count = 0)
+        => SignAssertion(key, options, userId, credentialId, corruption, count);
+
+    internal static object SignAssertion(ECDsa key, JsonElement options, string userId, byte[] credentialId,
+        string? corruption = null, uint count = 0)
     {
         var clientData = JsonSerializer.SerializeToUtf8Bytes(new
         {
