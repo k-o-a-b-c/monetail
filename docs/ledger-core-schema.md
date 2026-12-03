@@ -167,6 +167,8 @@ HTTP・JSON・認証・認可・失敗応答の正本は[共通税区分・税�
 
 GET・POST・PATCH・DELETE・所有者別順PUTのHTTP・JSON・再送・競合契約は[支払方法API](specs/api/features/payment-methods.md)に従う。APIの実装状況は[API実装台帳](specs/api/README.md)で管理する。
 
+<a id="payment-method-management"></a>
+
 ## Windows版の支払方法管理画面（DEC-136・WinUI実装済み）
 
 新Windows版（WinUI 3）の「管理・設定 → 支払方法」で扱う。操作条件・API契約は[支払方法API](specs/api/features/payment-methods.md)、画面の共通レイアウトは[UI_DESIGN.md](../UI_DESIGN.md)、日付入力・キー操作は[59](59-input-controls-design.md)、認証・編集競合の共通契約は[人物管理](ledger-persons.md)に従う。API・Windows Client・このWinUI画面を実装済み。製品と同じXAML/partialを合成APIで検証し、実API接続・実Windows手動操作・実IME・モニター間DPI移動は未検証。

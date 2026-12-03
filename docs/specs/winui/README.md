@@ -47,7 +47,7 @@ docs/specs/winui/
 | `analytics` 科目別・収支・残高集計と内訳 | R08〜R09 | [共通UIの集計](../../../UI_DESIGN.md)、[画面台帳](../../screen-inventory.md)、[旧版／新版の比較](../../legacy-new-final-parity-matrix.md) | 未移行 |
 | `person` 人物管理 | M01〜M03 | [人物](../../ledger-persons.md)、[競合と後続](../../ledger-person-conflicts.md) | 未移行 |
 | `category` 科目管理 | M04〜M06 | [科目管理画面](../../ledger-core-schema.md#科目管理画面)、[科目API](../api/features/categories.md)、[共通UI](../../../UI_DESIGN.md) | 未移行 |
-| `payment-method` 支払方法管理 | M07〜M09 | [支払方法管理画面](../../ledger-core-schema.md#一覧操作利用者確認済み)、[支払方法API](../api/features/payment-methods.md)、[共通UI](../../../UI_DESIGN.md) | 未移行 |
+| `payment-method` 支払方法管理 | M07〜M09 | [支払方法管理画面](../../ledger-core-schema.md#payment-method-management)、[支払方法API](../api/features/payment-methods.md)、[共通UI](../../../UI_DESIGN.md) | 未移行 |
 | `participant` 参加者管理 | M10〜M11 | [参加者](../../ledger-participants.md)、[参加者API契約](../api/features/members.md) | 未移行 |
 | `invitation` 招待管理 | M12〜M13 | [招待](../../ledger-invitations.md)、[共通UI](../../../UI_DESIGN.md) | 未移行 |
 

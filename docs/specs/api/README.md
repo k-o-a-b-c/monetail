@@ -80,13 +80,13 @@ docs/specs/api/
 | --- | --- | --- | --- | --- |
 | 認証・セッション・パスキー・OAuth | 一部実装済み | [認証・全体アカウント管理](implementation/auth.md) | [認証API](#auth-api) | 移行済み |
 | 全体アカウント管理 | 一部実装済み | [認証・全体アカウント管理](implementation/auth.md) | [管理API](auth/accounts.md) | 移行済み |
-| 家計簿 | 一部実装済み | [家計簿・参加者・招待](implementation/ledger-management.md) | [家計簿API](features/ledgers.md)、[共通前提](../../ledger-core-principles.md)、[DB](../../ledger-core-schema.md) | 移行済み |
+| 家計簿 | 一部実装済み | [家計簿・参加者・招待](implementation/ledger-management.md) | [家計簿API](features/ledgers.md)、[共通前提](../../ledger-core-principles.md)、[DB](../db/features/ledgers.md) | 移行済み |
 | 人物 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [人物API](features/persons.md)、[人物の画面仕様](../../ledger-persons.md)、[DB](../db/features/persons.md)、[共通再送](common/retries.md) | 移行済み |
-| 参加者・人物対応 | 一部実装済み | [家計簿・参加者・招待](implementation/ledger-management.md) | [参加者API](features/members.md)、[参加者管理](../../ledger-participants.md) | 移行済み |
-| 招待・参加受諾 | 一部実装済み | [家計簿・参加者・招待](implementation/ledger-management.md) | [招待API](features/invitations.md)、[招待画面](../../ledger-invitations.md)、[DB](../../ledger-core-schema.md#ledger-invitations-storage) | 移行済み |
-| 科目 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [科目API](features/categories.md)、[DB・管理画面](../../ledger-core-schema.md#category-master) | 移行済み |
-| 支払方法 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [支払方法API](features/payment-methods.md)、[DB](../db/features/payment-methods.md)、[管理画面](../../ledger-core-schema.md#一覧操作利用者確認済み)、[共通再送](common/retries.md) | 移行済み |
-| 共通税区分・税率履歴 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [共通税区分・税率履歴API](features/tax-rates.md)、[DB・同期CLI](../../ledger-core-schema.md#shared-tax-history) | 移行済み |
+| 参加者・人物対応 | 一部実装済み | [家計簿・参加者・招待](implementation/ledger-management.md) | [参加者API](features/members.md)、[参加者管理](../../ledger-participants.md)、[DB](../db/features/members.md) | 移行済み |
+| 招待・参加受諾 | 一部実装済み | [家計簿・参加者・招待](implementation/ledger-management.md) | [招待API](features/invitations.md)、[招待画面](../../ledger-invitations.md)、[DB](../db/features/invitations.md) | 移行済み |
+| 科目 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [科目API](features/categories.md)、[DB](../db/features/categories.md)、[管理画面](../../ledger-core-schema.md#科目管理画面) | 移行済み |
+| 支払方法 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [支払方法API](features/payment-methods.md)、[DB](../db/features/payment-methods.md)、[管理画面](../../ledger-core-schema.md#payment-method-management)、[共通再送](common/retries.md) | 移行済み |
+| 共通税区分・税率履歴 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [共通税区分・税率履歴API](features/tax-rates.md)、[DB](../db/features/tax-rates.md)、[同期CLI・キャッシュ](../../ledger-core-schema.md#shared-tax-history) | 移行済み |
 | レシート | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [レシートAPI](features/receipts.md)、[DB](../db/features/receipts.md)、[画面](../../ledger-receipt-ui.md) | 移行済み |
 | レシート履歴候補・自動補完 | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [履歴API](features/receipt-history.md)、[候補画面](../../ledger-receipt-suggestions.md) | 移行済み |
 | 振替 | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [振替API](features/transfers.md)、[DB](../db/features/transfers.md) | 移行済み |
@@ -141,8 +141,8 @@ docs/specs/api/
 | [旧参加者API](../../ledger-person-api-contract.md) | 参加者3操作は[正本](features/members.md)へ移行済み。旧文書は参照案内 |
 | [人物の画面仕様](../../ledger-persons.md) | APIの名前・期間・削除制限・権限は[正本](features/persons.md)を参照し、本書は画面・後続業務の判断を維持 |
 | [人物の競合](../../ledger-person-conflicts.md) | 画面の競合・権限喪失・再送時の動作。API契約は[人物API](features/persons.md)・[参加者API](features/members.md)・[家計簿API](features/ledgers.md)を参照 |
-| [家計簿DB・モデル](../../ledger-core-schema.md) | 科目APIは[正本](features/categories.md)、支払方法APIは[正本](features/payment-methods.md)へ移行済み。税率履歴APIも[正本](features/tax-rates.md)へ移行済み。物理DB・管理画面は既存正本に残す |
-| [家計簿招待](../../ledger-invitations.md) | 招待5操作は[正本](features/invitations.md)へ移行済み。画面は既存文書、招待テーブルは[DB正本](../../ledger-core-schema.md#ledger-invitations-storage)を参照 |
+| [家計簿DB・モデル](../../ledger-core-schema.md) | 科目APIは[正本](features/categories.md)、支払方法APIは[正本](features/payment-methods.md)へ移行済み。税率履歴APIも[正本](features/tax-rates.md)へ移行済み。物理DBは[DB仕様](../db/README.md#業務db)へ移行済み。管理画面・同期CLI・キャッシュは既存文書を参照 |
+| [家計簿招待](../../ledger-invitations.md) | 招待5操作は[正本](features/invitations.md)へ移行済み。画面は既存文書、招待テーブルは[DB正本](../db/features/invitations.md)を参照 |
 | [旧レシートAPI](../../ledger-receipt-api.md) | [正本](features/receipts.md)へ移行済み。旧見出しは参照案内、計算は計算契約 |
 | [履歴候補画面](../../ledger-receipt-suggestions.md) | [履歴API](features/receipt-history.md)へ移行済み。候補入力・自動補完の画面操作を維持 |
 | [旧振替API](../../ledger-transfer-api.md) | [振替API](features/transfers.md)・[振替履歴API](features/transfer-history.md)へ移行済み。旧見出しは参照案内 |

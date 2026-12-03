@@ -42,7 +42,7 @@
 | 科目5操作のHTTP・JSON・業務契約 | [科目API](specs/api/features/categories.md) |
 | 支払方法5操作のHTTP・JSON・業務契約 | [支払方法API](specs/api/features/payment-methods.md) |
 | 科目のDB・管理画面 | [科目DB](specs/db/features/categories.md)・[科目管理画面](ledger-core-schema.md#科目管理画面) |
-| 支払方法のDB・管理画面 | [支払方法DB](specs/db/features/payment-methods.md)・[支払方法管理画面](ledger-core-schema.md#一覧操作利用者確認済み)・[画面台帳](screen-inventory.md) |
+| 支払方法のDB・管理画面 | [支払方法DB](specs/db/features/payment-methods.md)・[支払方法管理画面](ledger-core-schema.md#payment-method-management)・[画面台帳](screen-inventory.md) |
 | 人物仕様・人物画面 | [人物管理](ledger-persons.md) |
 | 参加者・人物対応 | [参加者管理](ledger-participants.md) |
 | 人物5操作のHTTP・JSON・業務契約 | [人物API](specs/api/features/persons.md) |
