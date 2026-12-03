@@ -40,7 +40,7 @@ curl http://127.0.0.1:8080/health
 docker compose down
 ```
 
-既定の公開先は同じ端末からの確認または将来のリバースプロキシ向けであり、この設定では他端末からLAN経由で接続できない。登録時の固定HTTPS・既知プロキシ設定は[認証契約](../specs/api/README.md#auth-api)を参照する。現在のAPIとの差分は[認証の実装台帳](../specs/api/README.md#auth-implementation)を参照する。実環境のLAN公開・HTTPS終端は未実施。
+既定の公開先は同じ端末からの確認または将来のリバースプロキシ向けであり、この設定では他端末からLAN経由で接続できない。登録時の固定HTTPS・既知プロキシ設定は[認証契約](../specs/api/README.md#auth-api)を参照する。現在のAPIとの差分は[認証の実装台帳](../specs/api/implementation/auth.md#auth-implementation)を参照する。実環境のLAN公開・HTTPS終端は未実施。
 
 CIでは変更対象に応じてAPIテスト・Compose設定・Dockerビルドと起動を選択する。APIテストだけの変更ではDockerをビルドせず、Markdownだけの変更ではこれらを省略する。選択規則は[自動テスト](../../tests/README.md)を参照する。
 

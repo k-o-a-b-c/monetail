@@ -35,7 +35,7 @@
 | `ownerPersonId` | 所有者の人物ID。必須、作成後変更不可 |
 | `hasValuation` | 評価額の登録可否を表す真偽値 |
 
-集計・残高入力の仕様は[集計・分析](../../../../UI_DESIGN.md#集計分析の画面切替dec-2852026-11-15確定winui画面業務api未実装)・[残高画面](../../winui/features/balances.md)に従う。
+集計・残高入力の仕様は[集計・分析](../../winui/features/payment-methods.md#評価額の設定dec-308310)・[残高画面](../../winui/features/balances.md)に従う。
 
 ## 4. リクエスト
 

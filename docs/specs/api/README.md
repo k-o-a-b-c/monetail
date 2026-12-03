@@ -76,28 +76,28 @@ docs/specs/api/
 
 **判定基準（APIのみ）**：実装済み＝対象範囲の確定API契約に対応するコードがある。一部実装済み＝実装済みのAPIがあり、確定契約への未対応部分が残る。未実装＝対象APIがない。未決定の仕様を実装済みと数えず、文書移行・WinUI接続・運用環境での検証とは区別する。状態は現行コード・関連テストと確定契約を照合して判断する。
 
-| API機能 | API実装状況 | 実装台帳・検証事項 | 契約の参照先 | 文書移行 |
-| --- | --- | --- | --- | --- |
-| 認証・セッション・パスキー・OAuth | 一部実装済み | [認証・全体アカウント管理](implementation/auth.md) | [認証API](#auth-api) | 移行済み |
-| 全体アカウント管理 | 一部実装済み | [認証・全体アカウント管理](implementation/auth.md) | [管理API](auth/accounts.md) | 移行済み |
-| 家計簿 | 一部実装済み | [家計簿・参加者・招待](implementation/ledger-management.md) | [家計簿API](features/ledgers.md)、[DB](../db/features/ledgers.md) | 移行済み |
-| 人物 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [人物API](features/persons.md)、[人物の画面仕様](../winui/features/persons.md)、[DB](../db/features/persons.md)、[共通再送](common/retries.md) | 移行済み |
-| 参加者・人物対応 | 一部実装済み | [家計簿・参加者・招待](implementation/ledger-management.md) | [参加者API](features/members.md)、[参加者管理](../winui/features/members.md)、[DB](../db/features/members.md) | 移行済み |
-| 招待・参加受諾 | 一部実装済み | [家計簿・参加者・招待](implementation/ledger-management.md) | [招待API](features/invitations.md)、[WinUIの招待管理](../winui/features/invitations.md)、[Webの参加確認](../web/ledger-invitations.md)、[DB](../db/features/invitations.md) | 移行済み |
-| 科目 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [科目API](features/categories.md)、[DB](../db/features/categories.md)、[管理画面](../winui/features/category/README.md) | 移行済み |
-| 支払方法 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [支払方法API](features/payment-methods.md)、[DB](../db/features/payment-methods.md)、[管理画面](../winui/features/payment-method/README.md)、[共通再送](common/retries.md) | 移行済み |
-| 共通税区分・税率履歴 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [共通税区分・税率履歴API](features/tax-rates.md)、[DB](../db/features/tax-rates.md)、[同期CLI](../../deployment/api-operations.md#税率履歴の全履歴同期cli)、[Clientキャッシュ](../winui/features/receipts.md#全家計簿共通の税率履歴キャッシュ方針確定d4-aで実装) | 移行済み |
-| レシート | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [レシートAPI](features/receipts.md)、[DB](../db/features/receipts.md)、[画面](../winui/features/receipts.md) | 移行済み |
-| レシート履歴候補・自動補完 | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [履歴API](features/receipt-history.md)、[候補画面](../winui/features/receipt-history.md) | 移行済み |
-| 振替 | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [振替API](features/transfers.md)、[DB](../db/features/transfers.md) | 移行済み |
-| 振替履歴 | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [振替履歴API](features/transfer-history.md) | 移行済み |
-| 残高 | 未実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [残高API](features/balances.md)、[残高DB](../db/features/balances.md)、[残高画面](../winui/features/balances.md) | 移行済み |
-| 推算残高 | 未実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [推算残高API](features/balance-estimates.md)、[残高DB](../db/features/balances.md)、[残高画面](../winui/features/balances.md) | 移行済み |
-| 支払メモ | 未実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [支払メモAPI](features/payment-memos.md)、[支払メモDB](../db/features/payment-memos.md)、[支払メモ画面](../winui/features/payment-memos.md) | 移行済み |
-| 集計・分析 | 未実装 | 科目別・収支・残高の集計と内訳。[未決定事項](#集計分析の未決定事項) | [業務仕様](../business/features/analytics.md)、[画面](../../../UI_DESIGN.md#集計分析の画面切替dec-2852026-11-15確定winui画面業務api未実装)、[新旧比較台帳](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/legacy-new-final-parity-matrix.md) | API契約未整理 |
-| ポイント | 未実装 | ポイント設定・取引。採用範囲・API詳細は後続設計 | [ロードマップ](../../INDEX.md#ロードマップ) | 契約未整理 |
+| API機能 | API実装状況 | 実装台帳・検証事項 | 契約の参照先 |
+| --- | --- | --- | --- |
+| 認証・セッション・パスキー・OAuth | 一部実装済み | [認証・全体アカウント管理](implementation/auth.md) | [認証API](#auth-api) |
+| 全体アカウント管理 | 一部実装済み | [認証・全体アカウント管理](implementation/auth.md) | [管理API](auth/accounts.md) |
+| 家計簿 | 一部実装済み | [家計簿・参加者・招待](implementation/ledger-management.md) | [家計簿API](features/ledgers.md)、[DB](../db/features/ledgers.md) |
+| 人物 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [人物API](features/persons.md)、[人物の画面仕様](../winui/features/persons.md)、[DB](../db/features/persons.md)、[共通再送](common/retries.md) |
+| 参加者・人物対応 | 一部実装済み | [家計簿・参加者・招待](implementation/ledger-management.md) | [参加者API](features/members.md)、[参加者管理](../winui/features/members.md)、[DB](../db/features/members.md) |
+| 招待・参加受諾 | 一部実装済み | [家計簿・参加者・招待](implementation/ledger-management.md) | [招待API](features/invitations.md)、[WinUIの招待管理](../winui/features/invitations.md)、[Webの参加確認](../web/ledger-invitations.md)、[DB](../db/features/invitations.md) |
+| 科目 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [科目API](features/categories.md)、[DB](../db/features/categories.md)、[管理画面](../winui/features/categories.md) |
+| 支払方法 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [支払方法API](features/payment-methods.md)、[DB](../db/features/payment-methods.md)、[管理画面](../winui/features/payment-methods.md)、[共通再送](common/retries.md) |
+| 共通税区分・税率履歴 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [共通税区分・税率履歴API](features/tax-rates.md)、[DB](../db/features/tax-rates.md)、[同期CLI](../../deployment/api-operations.md#税率履歴の全履歴同期cli)、[Clientキャッシュ](../../architecture/winui.md#共通税率履歴キャッシュ) |
+| レシート | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [レシートAPI](features/receipts.md)、[DB](../db/features/receipts.md)、[画面](../winui/features/receipts.md) |
+| レシート履歴候補・自動補完 | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [履歴API](features/receipt-history.md)、[候補画面](../winui/features/receipt-history.md) |
+| 振替 | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [振替API](features/transfers.md)、[DB](../db/features/transfers.md) |
+| 振替履歴 | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [振替履歴API](features/transfer-history.md) |
+| 残高 | 未実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [残高API](features/balances.md)、[残高DB](../db/features/balances.md)、[残高画面](../winui/features/balances.md) |
+| 推算残高 | 未実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [推算残高API](features/balance-estimates.md)、[残高DB](../db/features/balances.md)、[残高画面](../winui/features/balances.md) |
+| 支払メモ | 未実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [支払メモAPI](features/payment-memos.md)、[支払メモDB](../db/features/payment-memos.md)、[支払メモ画面](../winui/features/payment-memos.md) |
+| 集計・分析 | 未実装 | 科目別・収支・残高の集計と内訳。[未決定事項](#集計分析の未決定事項) | [業務仕様](../business/features/analytics.md)、[画面](../../../UI_DESIGN.md#集計分析の画面切替dec-285) |
+| ポイント | 未実装 | ポイント設定・取引。採用範囲・API詳細は後続設計 | [ロードマップ](../../INDEX.md#ロードマップ) |
 
-**更新ルール**：API契約または実装の変更で状態／未対応差分が変わるとき、同じPRで該当する分割台帳と、状態等が変わる場合は本表の該当行だけを更新する。実装変更がなく文書だけ移行した場合は文書移行列だけを更新する。実装済みの判定はコードと必要なテストを確認し、未確認事項を完了扱いしない。検証件数・実行ログはテスト台帳で管理し、重複転記しない。
+**更新ルール**：API契約または実装の変更で状態／未対応差分が変わるとき、同じPRで該当する分割台帳と、状態等が変わる場合は本表の該当行だけを更新する。実装済みの判定はコードと必要なテストを確認し、未確認事項を完了扱いしない。検証件数・実行ログはテスト台帳で管理し、重複転記しない。
 
 
 ### 共通の実装差分
@@ -106,44 +106,6 @@ docs/specs/api/
 | --- | --- |
 | [HTTP境界・通信](implementation/http.md) | 認証認可・圧縮・Content-Type・回数制限・通知ヘッダー・通信上限・リソース消費 |
 | [JSON・業務契約・再送](implementation/contracts.md) | UUID・日時・数値・JSON・Problem Details・検証順・カーソル・排他・原子性・再送・Client検証 |
-
-### 旧見出しの参照先
-
-<a id="auth-implementation"></a>
-- [認証・全体アカウント管理の実装台帳](implementation/auth.md#auth-implementation)
-<a id="認証全体アカウント管理の実装台帳"></a>
-- [認証・全体アカウント管理の実装台帳](implementation/auth.md#認証全体アカウント管理の実装台帳)
-<a id="認証仕様の外部標準との照合"></a>
-- [認証仕様の外部標準との照合](implementation/auth.md#認証仕様の外部標準との照合)
-<a id="参加者apiの未対応差分"></a>
-- [参加者APIの未対応差分](implementation/ledger-management.md#参加者apiの未対応差分)
-<a id="招待参加受諾apiの未対応差分"></a>
-- [招待・参加受諾APIの未対応差分](implementation/ledger-management.md#招待参加受諾apiの未対応差分)
-<a id="家計簿apiの未対応差分"></a>
-- [家計簿APIの未対応差分](implementation/ledger-management.md#家計簿apiの未対応差分)
-<a id="マスタapiの配列順と表示順値の責務"></a>
-- [マスタAPIの配列順と表示順値の責務](implementation/masters.md#マスタapiの配列順と表示順値の責務)
-<a id="振替api振替履歴apiの未対応差分"></a>
-- [振替API・振替履歴APIの未対応差分](implementation/transactions.md#振替api振替履歴apiの未対応差分)
-<a id="残高推算残高の実装工程と検証"></a>
-- [残高・推算残高の実装工程と検証](implementation/balances.md#残高推算残高の実装工程と検証)
-<a id="支払メモの実装工程と検証"></a>
-- [支払メモの実装工程と検証](implementation/balances.md#支払メモの実装工程と検証)
-
-## 4. 共通契約の整理結果
-
-共通契約の6正本は[第2節](#2-配置と共通契約)に一覧化している。機能固有の条件・応答・例外は各機能別API、認証固有契約とDB・画面の責務は各正本に従う。
-
-## 5. 機能単位の移行
-
-1. 既存正本と現行API実装・APIテストを照合し、メソッド・パス・要求・応答・制約・権限・エラー・更新版・再送・原子性の欠落を探す。確定/提案/未決定、実装/未実装を分ける。
-2. 機能別正本に確定した最終API契約だけを整理する。共通の外部契約はリンクし、推測で新しい値や規則を追加しない。現行との差分や実装状況は本台帳へ記載する。
-3. 旧文書の節と新文書の節との対応を確認し、未移行の契約や食い違いを台帳に記録する。正本のレビューでは、確定事項の欠落・意味の変更・重複・旧仕様や実装状況の混入・参照切れがないことを確認する。
-4. 承認後に**対象機能の正本だけ切り替える**。[文書INDEX](../../INDEX.md)の契約参照先を更新し、旧文書の当該API契約の重複を案内に置き換える。
-5. 第3節の文書移行列を更新する。実装状況は実際のAPI実装と確定契約の差分が変わった場合だけ更新する。API/DBの実装変更を伴わない文書整理では、ビルドやAPIテストの未実施を未実施と報告する。
-
-**家計簿API**（8操作）、**人物API・科目API・支払方法API**（GET/POST/PATCH/DELETE・順序PUT）、**共通税区分・税率履歴API**（全件GET）は移行済み。**参加者API**（3操作）、**招待・参加受諾API**（5操作）、**レシートAPI**（5操作）、**レシート履歴API**（2操作）、**振替API**（5操作）、**振替履歴API**（2操作）、**残高API**（GETの2モード・PATCH）、**推算残高API**（一括GET）、**支払メモAPI**（GET・一括PATCH）も移行済み。共通業務API契約は第4節の6正本へ移行済み。認証固有契約は[認証APIの6正本](#auth-api)へ移行済み。物理DBは[認証DB](../db/README.md#認証db)を参照する。
-
 
 ### 集計・分析の未決定事項
 

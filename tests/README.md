@@ -23,7 +23,7 @@ SQLite移行・旧DB照合テストは[旧版の元DDLと更新SQL](../docs/lega
 以下は実装変更時に維持・確認する条件であり、今回の文書整理で新たに実行した結果ではない。
 
 - 税率履歴同期CLI：[運用契約](../docs/deployment/api-operations.md#税率履歴の全履歴同期cli)に従い、dry-runの非変更、削除ガード、同値再適用時のID・revision保持、全件ロールバックを確認する。
-- 税率候補・正式計算：[レシート画面](../docs/specs/winui/features/receipts.md#税率候補正式計算の画面接続工程6-d4-c実装済み)に従い、履歴0件のExempt初期非課税、履歴NULL・行欠落・課税0%の区別、期間端点・間隙・同率異区分、保存済み税率と下書き保持を確認する。履歴NULLの起源は明細の実税率に保存しない。
+- 税率候補・正式計算：[レシート画面](../docs/specs/winui/features/receipts.md#税率候補正式計算の表示)に従い、履歴0件のExempt初期非課税、履歴NULL・行欠落・課税0%の区別、期間端点・間隙・同率異区分、保存済み税率と下書き保持を確認する。履歴NULLの起源は明細の実税率に保存しない。
 - 金額計算・人物按分：[業務計算契約](../docs/specs/business/features/receipts.md#5-計算集計)に従い、0～3人、正負、税率混在、税込／税抜、端数方式の固定例で検証する。未決定の人物按分最終丸め等は確定しない。
 - 候補操作：[履歴候補画面](../docs/specs/winui/features/receipt-history.md)・[入力仕様](../docs/specs/winui/common/input.md)に従い、矢印・Tab・Esc・Enter、プレビューと業務値確定の分離、自由入力復元、次欄移動、IME・二重イベントを実画面で検証する。ComboBoxと[AutoSuggestBox](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.autosuggestbox)のEnterの挙動を混同しない。
 
@@ -516,7 +516,7 @@ API/DB/Client契約・外部ライブラリの変更なし。当該第4-Aの対�
 
 変更前は基点main `6958ae9a5ed242fcf6eb3f52111b354ca1e21f70`の[push Tests 43828563302](https://github.com/k-o-a-b-c/monetail/actions/runs/43828563302)成功を採用。Clientと影響外のAPI/Docker/旧Windows/性能等はCIの選択/fingerprintに従って成功記録を再利用し、影響外の全件をローカルで再実行していない。API/DB/Migration・外部ライブラリは変更していない。
 
-実API/NAS、実Windowsの物理IME・タッチ・高DPI/ハイコントラスト等の手動確認は未実施。実キー/マウス注入は合成CIの確認であり、実機手動の受入済みとは扱わない。LinuxではWinAppCLIを使用できず、[公式GalleryのAutoSuggestBox](https://github.com/microsoft/WinUI-Gallery/blob/main/WinUIGallery/Samples/AutoSuggestBox/AutoSuggestBoxPage.xaml.cs)のイベントと既存SDKによるWindowsビルドで照合。残高連動は[実装境界](../docs/specs/winui/features/transfers.md#第3工程の実装境界)のとおり次工程。
+実API/NAS、実Windowsの物理IME・タッチ・高DPI/ハイコントラスト等の手動確認は未実施。実キー/マウス注入は合成CIの確認であり、実機手動の受入済みとは扱わない。LinuxではWinAppCLIを使用できず、[公式GalleryのAutoSuggestBox](https://github.com/microsoft/WinUI-Gallery/blob/main/WinUIGallery/Samples/AutoSuggestBox/AutoSuggestBoxPage.xaml.cs)のイベントと既存SDKによるWindowsビルドで照合。残高連動は[実装境界](../docs/specs/winui/screen-inventory.md#記録集計)のとおり次工程。
 
 ### PR #185のレビュー対応
 
@@ -936,7 +936,7 @@ CIでは[固定分割表](Monetail.Api.Tests/api-shards.json)からフィルタ�
 
 ### 認証・全体アカウント管理APIの文書照合
 
-[認証APIの実装台帳](../docs/specs/api/README.md#auth-implementation)で、確定契約と現行コード・関連テストを照合した。文書整理時の基点は `96a26a6`。同じ製品・テストソースの既存OAuth再利用テストと管理メモ再送テストを再実行し、2件が成功した。実Identity・隔離SQLiteを使う追加の手元HTTP確認では、OpenIddict 7.10.0の既定設定で最初の更新と直後の旧更新トークンの再利用がいずれも200。既存テストで確認した1分後の拒否と区別する。0秒への変更は後続の実装・回帰検証で扱う。
+[認証APIの実装台帳](../docs/specs/api/implementation/auth.md#auth-implementation)で、確定契約と現行コード・関連テストを照合した。文書整理時の基点は `96a26a6`。同じ製品・テストソースの既存OAuth再利用テストと管理メモ再送テストを再実行し、2件が成功した。実Identity・隔離SQLiteを使う追加の手元HTTP確認では、OpenIddict 7.10.0の既定設定で最初の更新と直後の旧更新トークンの再利用がいずれも200。既存テストで確認した1分後の拒否と区別する。0秒への変更は後続の実装・回帰検証で扱う。
 
 ### APIのHTTP圧縮
 
