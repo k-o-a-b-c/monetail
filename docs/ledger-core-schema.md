@@ -4,12 +4,9 @@
 
 ## 新版の業務モデル・DB設計方針（一部実装）
 
-新版は、旧版と基本的に同じ機能を実現できることを基準に、業務モデルとDB構造を一から設計する。レシート・振替・残高・支払メモ・マスタ・集計について、操作・記録内容・計算結果を整理してから、必要な表・列・型・NULL許容・関連・制約・索引を決める。旧版の表名・列名・列の存在を、そのまま新版の要件としない。ソースの命名方針は[04](architecture-winui.md#新版windows版の構成)を正本とする。
+[DB仕様の設計方針](specs/db/README.md#業務モデルの設計方針)・[旧DB引継ぎ](ledger-core-transition.md#新規利用と既存dbの境界)を参照する。
 
-業務テーブルの列名・主キー・参照関係・一意性・採番の確定仕様は[DB仕様の入口](specs/db/README.md)および各機能別正本に従う。旧版のSeq／Codeをそのまま新版の要件とせず、実装との差分はDB実装台帳で管理する。
-
-構造の再設計と機能の変更を分け、旧版と異なる操作・計算・保存内容が必要になった場合は実装前に確認する。既存データの引継ぎと保存時合計の保持は[新規利用と既存DBの境界](ledger-core-transition.md#新規利用と既存dbの境界)に従い、新スキーマ確定後に旧列・旧キーとの対応を整理する。確定した物理仕様・採番の参照先は[DB仕様の入口](specs/db/README.md)に集約する。
-
+<a id="新版の業務モデルdb設計方針未実装"></a>
 
 <a id="master-order-storage"></a>
 
@@ -31,7 +28,7 @@
 
 ### 科目固有の収支区分と初期税区分（DEC-139・140）
 
-科目の値・名称・用途・変更制約は[科目API](specs/api/features/categories.md#3-科目の値業務制約)を正本とする。収支区分はグループ単位では変更せず、グループ・明細に税区分コードは保存せず、明細には選択した実税率を保持する。明細・周期・計算との接続は[科目とレシート](#category-receipt-handoff)を参照する。
+科目の値・名称・用途・変更制約は[科目API](specs/api/features/categories.md#3-科目の値業務制約)を正本とする。グループ・明細の保存構成は[レシートDB](specs/db/features/receipts.md)、入力・計算との接続は[科目とレシート](#category-receipt-handoff)を参照する。
 
 ### 科目の物理モデルと制約
 
@@ -55,7 +52,7 @@
 
 <a id="shared-tax-history"></a>
 
-ここでの税区分（`TaxCategory`）は標準・軽減・非課税の分類であり、従来の税込/税抜設定（`TaxType`）とは別の概念。**税区分は科目の初期税率を決めるためだけに使用**し、レシート入力画面では税区分を選択せず、グループにも税区分を保存しない。税込/税抜設定や既存計算は変更しない。
+税区分の意味・初期税率への利用は[共通税区分・税率履歴API](specs/api/features/tax-rates.md)、画面での税率選択は[レシート画面](ledger-receipt-ui.md#税率候補正式計算の画面接続工程6-d4-c実装済み)を参照する。
 
 物理仕様・初期マスタ・期間整合性は[共通税区分・税率履歴DB](specs/db/features/tax-rates.md)を参照する。
 
@@ -99,7 +96,7 @@
 
 この節は**科目・共通税率履歴とレシートの接続点**。レシート4表の列・FK・索引・周期等は[レシートDB](specs/db/features/receipts.md)、HTTP/JSON・保存時の入力検証・権限は[レシートAPI](specs/api/features/receipts.md)、計算は[計算契約](12-calculation-contract.md#新レシートの明細別税率と計算境界)、初期値・下書き・流用は[レシート画面](ledger-receipt-ui.md)を正本とする。実装状況は[API実装台帳](specs/api/README.md)・[画面台帳](screen-inventory.md)を参照する。
 
-- 科目とグループの物理的な関係は[レシートDB](ledger-receipt-schema.md#3-ledger_receipt_groups科目グループ)、科目収支区分の変更制約は[科目API](specs/api/features/categories.md)に従う。
+- 科目とグループの物理的な関係は[レシートDB](specs/db/features/receipts.md#ledger_receipt_groups)、科目収支区分の変更制約は[科目API](specs/api/features/categories.md)に従う。
 - 税率の初期選択・明細・周期・人物の入力操作および金額計算は上記の各正本を参照する。
 
 <a id="レシート操作の権限利用者確認済みapi未実装"></a>
@@ -110,7 +107,7 @@
 
 ## 支払方法の評価額と残高連携（DEC-305〜347・未実装）
 
-支払方法の評価額属性・期間・参照制約は[支払方法API](specs/api/features/payment-methods.md)と[支払方法DB](specs/db/features/payment-methods.md)を参照する。通常集計は残高、評価額モードでは評価額ありの支払方法は評価額のみ、なしは残高を参照し、相互に転記・代用しない。残高・評価額の物理保存と推算は[残高DB](specs/db/features/balances.md)、外部契約は[残高API](specs/api/features/balances.md)・[推算残高API](specs/api/features/balance-estimates.md)、画面は[残高画面](ledger-balance-ui.md)を正本とする。実装状況は[API実装台帳](specs/api/README.md)。正式リリース前の初期化方針は維持する。
+支払方法の評価額属性・期間・参照制約は[支払方法API](specs/api/features/payment-methods.md)と[支払方法DB](specs/db/features/payment-methods.md)を参照する。集計時の参照値は[集計・分析の仕様](../UI_DESIGN.md#集計分析の画面切替dec-2852026-11-15確定winui画面業務api未実装)に従う。残高・評価額の物理保存と推算は[残高DB](specs/db/features/balances.md)、外部契約は[残高API](specs/api/features/balances.md)・[推算残高API](specs/api/features/balance-estimates.md)、画面は[残高画面](ledger-balance-ui.md)を正本とする。実装状況は[API実装台帳](specs/api/README.md)。正式リリース前の初期化方針は維持する。
 
 
 <a id="支払方法の所有者表示順dec-118dec-130で所有者必須へ変更未実装"></a>
@@ -129,7 +126,7 @@
 
 ## 支払方法の業務・API契約
 
-所有者・名前・有効期間・評価額属性・削除制約・権限・採番・所有者別順序・更新版の外部契約は[支払方法API](specs/api/features/payment-methods.md)を正本とする。物理DBは[支払方法DB](specs/db/features/payment-methods.md)、画面は以下の各節に従う。旧版データの取込み時、所有者を判定できない支払方法に対し推測で人物を割り当てない。
+所有者・名前・有効期間・評価額属性・削除制約・権限・採番・所有者別順序・更新版の外部契約は[支払方法API](specs/api/features/payment-methods.md)を正本とする。物理DBは[支払方法DB](specs/db/features/payment-methods.md)、画面は以下の各節に従う。旧版データの取込みは[旧DB引継ぎ](ledger-core-transition.md#新規利用と既存dbの境界)を参照する。
 
 <a id="支払方法マスタの物理db構成dec-133モデルとmigration実装済業務api未実装"></a>
 
@@ -181,7 +178,7 @@ GET・POST・PATCH・DELETE・所有者別順PUTのHTTP・JSON・再送・競合
 | ledger_members | [参加者DB](specs/db/features/members.md) |
 | ledger_people | [人物DB](specs/db/features/persons.md) |
 | ledger_invitations | [招待DB](specs/db/features/invitations.md) |
-| operation_requests | [業務成功再送記録](ledger-operation-retries.md) |
+| operation_requests | [業務成功再送記録](specs/db/features/operations.md) |
 
 <a id="ledger-navigation-storage"></a>
 
@@ -202,7 +199,4 @@ GET・POST・PATCH・DELETE・所有者別順PUTのHTTP・JSON・再送・競合
 
 ## 支払方法の候補表示・集計
 
-- 管理画面は本日有効な支払方法を初期表示とし、有効期間外も表示する切替を持つ。詳細は上記の支払方法管理画面に従う。
-- 新規レシート・振替・残高の入力候補は現在日ではなく入力対象日で判定する。過去日でもその日に有効なら選択可能。対象日変更時は候補を新しい日付で判定する。保存済みの支払方法は元の対象日が期間内なら保持して編集できる。期間外となる保存は拒否し、自動削除・置換を行わない。
-- 集計対象期間と支払方法の有効期間が1日以上重なる場合に表示対象とする。両端を含み、開始日・終了日がNULLならその側は無制限。本日有効かどうかは判定に使わない。集計金額は集計対象期間内の記録で計算し、別期間の記録を加算しない。データ0件時の表現等は集計の設計に従う。
-- 有効期間の保存・削除・業務記録との整合性は[支払方法API第3節](specs/api/features/payment-methods.md#3-支払方法の値業務制約)と各業務APIの契約に従う。
+[支払方法管理画面](specs/winui/features/payment-method/README.md)・[入力候補と集計対象](../UI_DESIGN.md#支払方法の有効期間による入力候補集計対象)・[支払方法API](specs/api/features/payment-methods.md#3-支払方法の値業務制約)を参照する。
