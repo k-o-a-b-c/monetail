@@ -1,7 +1,7 @@
 # 43 パスキー認証の設計
 
 - [認証APIの6正本](specs/api/README.md#auth-api)
-- [認証DB](auth-db.md)
+- [認証DB](specs/db/README.md#認証db)
 - [Windows Clientの認証](auth-windows-oauth.md)
 - [Webの登録・ログイン](ledger-onboarding.md)
 - [CLI・配備](42-api-foundation.md)
@@ -30,7 +30,7 @@
 [招待リンクと登録](specs/api/auth/registration.md#招待リンクと登録)
 
 <a id="保存と移行"></a>
-[認証DB](auth-db.md)
+[認証DB](specs/db/README.md#認証db)
 
 <a id="セッションとhttpの境界"></a>
 [認証共通セキュリティ](specs/api/auth/security.md)
