@@ -22,7 +22,7 @@
 | レシート専用入力・一覧・保存不可時のWinUI | [レシート画面](ledger-receipt-ui.md) |
 | 振替の物理DB・入力値・CHECK・更新版・原子性 | [振替DB](specs/db/features/transfers.md) |
 | 振替の業務規則・API契約 | [業務仕様](specs/business/features/transfers.md)・[API](specs/api/features/transfers.md) |
-| 振替名候補・支払方法自動補完 | [振替履歴API](specs/api/features/transfer-history.md) |
+| 振替名候補・支払方法自動補完 | [業務仕様](specs/business/features/transfers.md#履歴候補自動補完)・[振替履歴API](specs/api/features/transfer-history.md) |
 | 支払方法の評価額属性・残高保存条件 | [支払方法API](specs/api/features/payment-methods.md)・[残高API](specs/api/features/balances.md)・[残高DB](specs/db/features/balances.md) |
 | 残高の業務規則・一覧・日付指定取得・一括書込 | [業務仕様](specs/business/features/balances.md)・[残高API](specs/api/features/balances.md) |
 | 推算残高の計算・一括取得 | [計算仕様](specs/business/features/balances.md#5-計算集計)・[推算残高API](specs/api/features/balance-estimates.md) |
@@ -33,7 +33,7 @@
 | 支払メモ右パネル・編集・推算連携 | [支払メモ画面](ledger-payment-memo-ui.md) |
 | 振替入力とホーム3一覧・画面動作・状態復旧 | [振替WinUI 3画面](ledger-transfer-ui.md) |
 | 旧振替との機能差分・旧DB移行方針 | [振替旧版比較・移行](ledger-transfer-legacy.md) |
-| 履歴候補検索・基本情報自動補完と候補UI | [履歴API](specs/api/features/receipt-history.md)、[候補画面](ledger-receipt-suggestions.md) |
+| レシート履歴候補検索・基本情報自動補完と候補UI | [業務仕様](specs/business/features/receipts.md#履歴候補自動補完)・[履歴API](specs/api/features/receipt-history.md)・[候補画面](ledger-receipt-suggestions.md) |
 | レシート実装時の参照先・補足回帰条件 | [レシート実装の入口](ledger-receipt-implementation.md) |
 | 家計簿の作成・参照・開く・名前変更・並び順・削除 | [業務仕様](specs/business/features/ledgers.md)・[API](specs/api/features/ledgers.md) |
 | 業務APIの共通契約（HTTP・入力検証・エラー・カーソル・排他・再送） | [API仕様の入口](specs/api/README.md#2-配置と共通契約) |

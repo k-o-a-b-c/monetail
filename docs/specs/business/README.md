@@ -47,8 +47,8 @@
 | 科目 | [科目](features/categories.md) |
 | 支払方法 | [支払方法](features/payment-methods.md) |
 | 共通税区分・税率履歴 | [税区分・税率履歴](features/tax-rates.md) |
-| レシート・計算 | [レシート](features/receipts.md) |
-| 振替 | [振替](features/transfers.md) |
+| レシート・計算・履歴候補・自動補完 | [レシート](features/receipts.md) |
+| 振替・履歴候補・自動補完 | [振替](features/transfers.md) |
 | 残高・推算残高 | [残高・推算残高](features/balances.md) |
 | 支払メモ | [支払メモ](features/payment-memos.md) |
 
