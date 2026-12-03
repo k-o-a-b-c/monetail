@@ -2,7 +2,7 @@
 
 ## 技術・参照先
 - 旧Windows版: VB.NET / WinForms / .NET Framework 4.8 / SQLite。新Windows版: C# / .NET 10 / WinUI 3（Windows 11のみ・高DPI対応）。API: C# / ASP.NET Core / .NET 11（Windows版とは独立ビルド）。詳細は[構成](docs/04-architecture.md)。
-- 識別子は英語、コメントは日本語。
+- 識別子は英語、コメントは日本語。C#の型・プロパティ名はPascalCase、APIのJSONプロパティ名はcamelCaseとする。DB物理名は[共通DB仕様](docs/specs/db/common.md#命名規則)に従う。
 - 設計・実装・レビューには[karpathy-guidelines](.agents/skills/karpathy-guidelines/SKILL.md)の4原則を適用する。仕様承認・既存テストのルールは本書に従う。
 
 ## C#の書式

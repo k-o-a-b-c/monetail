@@ -41,7 +41,7 @@
 - CHECK: `(recurrence_interval IS NULL AND recurrence_unit IS NULL) OR (recurrence_interval IS NOT NULL AND recurrence_unit IS NOT NULL AND typeof(recurrence_interval) = 'integer' AND recurrence_interval BETWEEN 1 AND 2147483647 AND recurrence_unit IN ('Week', 'Month', 'Year'))`。
 - 索引: `(ledger_id, transaction_at, id)`。一覧の取引日時降順・同日時のID降順に使用する。
 
-店舗マスタへのFKは設けない。周期を設定する場合はRegularの明細が1件以上必要であり、APIの一括保存時に検証する。周期なしでも定期明細を許容する。
+店舗マスタへのFKは設けない。周期設定の明細との相互整合性は[レシートAPI](../../api/features/receipts.md)の一括保存時に検証する。
 
 ## ledger_receipt_groups
 

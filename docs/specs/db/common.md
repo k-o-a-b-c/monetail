@@ -11,7 +11,7 @@
 
 ## 命名規則
 
-Monetail独自の認証・業務テーブル名と列名は小文字のsnake_caseとする（例: `auth_sessions`、`ledger_receipts`、`auth_user_id`、`created_at_utc`）。標準ライブラリが定義する表・列はそのままとし、標準表に追加するMonetail独自の列はsnake_caseとする。独自表から標準表への外部キーは参照先の標準列名を維持する。C#の型・プロパティ名はPascalCase、APIのJSONプロパティ名はcamelCaseとし、DBの物理名とは区別する。EF Core標準のマッピング設定を用い、命名変換だけを目的とした外部ライブラリを追加しない。既存の表・列の意味、キー、参照関係、制約は変更しない。
+Monetail独自の認証・業務テーブル名と列名は小文字のsnake_caseとする（例: `auth_sessions`、`ledger_receipts`、`auth_user_id`、`created_at_utc`）。標準ライブラリが定義する表・列はそのままとし、標準表に追加するMonetail独自の列はsnake_caseとする。独自表から標準表への外部キーは参照先の標準列名を維持する。C#・JSONの命名規則は[開発規約](../../../AGENTS.md)に従う。EF Core標準のマッピング設定を用い、命名変換だけを目的とした外部ライブラリを追加しない。既存の表・列の意味、キー、参照関係、制約は変更しない。
 
 ### 主キー・外部キーの列名
 
@@ -107,7 +107,7 @@ Monetail独自の更新版・順序版は、[更新版・原子性のAPI契約](
 
 Monetail独自表の文字列照合はSQLiteの既定のBINARYを用い、同じ動作を得るだけの `COLLATE BINARY`・`UseCollation("BINARY")` の明示設定は行わない。名前の一意性は保存用フリーテキストの共通契約で正規化した値の完全一致で判定し、大小文字・全半角・Unicode正規化の差を同一視しない。一意性の範囲は各DB正本に従う。履歴の完全一致・重複除去・IDや日時等の順序も各API契約に従う。
 
-部分一致検索には[検索用正規化](../api/common/validation.md#検索用正規化)を適用し、保存値や一意性判定には適用しない。SQLiteのNOCASE・独自照合関数を導入しない。標準認証モデルの照合・正規化設定は維持する。BINARY指定の表記を維持するためのDB初期化時のDDL書換処理は設けない。
+[APIの検索用正規化](../api/common/validation.md#検索用正規化)は保存値や一意性判定には適用しない。SQLiteのNOCASE・独自照合関数を導入しない。標準認証モデルの照合・正規化設定は維持する。BINARY指定の表記を維持するためのDB初期化時のDDL書換処理は設けない。
 
 ### 索引の構成
 
