@@ -6,7 +6,7 @@
 
 - 対象：家計簿に属する支払方法の5操作。全パスは `/ledgers/{ledgerId}` の下。
 - 対象外：人物・参加者の管理、レシート・振替・残高・支払メモの固有操作。
-- 関連契約：[支払方法DB・評価額](../../../ledger-core-schema.md)、[人物API](persons.md)、[レシートAPI](receipts.md)、[振替API](../../../ledger-transfer-api.md)、[残高API](balances.md)、[支払メモAPI](payment-memos.md)。
+- 関連契約：[支払方法DB](../../db/features/payment-methods.md)、[人物API](persons.md)、[レシートAPI](receipts.md)、[振替API](../../../ledger-transfer-api.md)、[残高API](balances.md)、[支払メモAPI](payment-memos.md)。
 - 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
 
 ## 2. エンドポイントと権限
@@ -113,7 +113,7 @@ DELETEの要求クエリは次のとおり。本文は[共通入力・検証](..
 
 UUIDの応答形式は[共通形式](../common/validation.md#uuid)に従う。更新版は[共通の更新版契約](../common/concurrency.md#更新版)に従う。日付は第3節の形式に従う。
 
-- `paymentMethods` は `ownerPersonId` の文字列昇順でまとめ、同一所有者内では支払方法の共通順で返す。共通順の判定は[DBの表示順管理](../../../ledger-core-schema.md#master-order-storage)に従う。
+- `paymentMethods` は `ownerPersonId` の文字列昇順でまとめ、同一所有者内では支払方法の共通順で返す。共通順の判定は[DBの表示順管理](../../db/common.md#表示順管理)に従う。
 - `ownerOrderRevisions` は `ownerPersonId` の文字列昇順で返す。人物作成時に所有者別順序版を初期化し、支払方法0件でも保持する。
 - 新規支払方法は、対象所有者の有効期間外を含む全支払方法の共通順の末尾に追加する。
 - 並び替えの成功後は要求のID配列順を保存順とし、削除時は残った支払方法の相対順を維持する。
@@ -140,7 +140,7 @@ GETは共有参照枠、POST・PATCH・DELETE・PUTは共有書込枠を使用�
 | 400 | `invalid_input` | POSTの新規要求で同一家計簿の所有者が存在しない | `ownerPersonId` |
 | 400 | `invalid_input` | 開始日が終了日より後 | `validTo` |
 | 400 | `invalid_input` | 所有者別順の配列・要素・全支払方法ID集合の不備 | `paymentMethodIds` |
-| 400 | `invalid_input` | 新規支払方法を末尾に追加する際、[DBの表示順管理](../../../ledger-core-schema.md#master-order-storage)で定める順位値の上限を超える | 省略 |
+| 400 | `invalid_input` | 新規支払方法を末尾に追加する際、[DBの表示順管理](../../db/common.md#表示順管理)で定める順位値の上限を超える | 省略 |
 | 403 | `forbidden` | 操作に必要な権限がない | 省略 |
 | 404 | `not_found` | 家計簿不在・未参加、または権限確認後の対象支払方法・PUT対象人物不在 | 省略 |
 | 409 | `duplicate_name` | 同一所有者内の同名登録・更新 | `name` |

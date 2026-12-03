@@ -6,7 +6,7 @@
 
 - 対象：全家計簿共通の日付別税率履歴の取得。
 - 対象外：税率履歴の登録・更新・削除（運営者の同期CLIで管理し、HTTP書込APIは設けない）、科目の編集、レシートの入力・保存・計算、Clientキャッシュ。
-- 関連契約：[税区分・税率履歴DBと同期CLI](../../../ledger-core-schema.md#shared-tax-history)、[科目API](categories.md)、[レシートAPI](receipts.md)。
+- 関連契約：[税区分・税率履歴DB](../../db/features/tax-rates.md)・[同期CLI](../../../ledger-core-schema.md#税率履歴の全履歴同期clid4-cli実装済み)、[科目API](categories.md)、[レシートAPI](receipts.md)。
 - 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[Clientの再送・通信失敗](../common/retries.md#clientの再送通信失敗)。
 
 ## 2. エンドポイントと権限

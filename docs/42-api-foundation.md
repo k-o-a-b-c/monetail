@@ -6,7 +6,7 @@
 
 同じリポジトリの`src/Monetail.Api/`に、C#／ASP.NET Core／.NET 11の独立したAPIを置く。DEC-394に基づく移行で、[公式サポート方針](https://dotnet.microsoft.com/en-us/platform/support/policy)のSTSを採用する。
 
-Windows版は従来のVB／WinForms／.NET Framework 4.8と直接SQLite接続を維持する。APIは既存Windowsプロジェクトを参照せず、起動やテストに実データを必要としない。新規API用SQLiteの初期設定を明示コマンドで行い、通常起動では接続や移行を行わない。リポジトリ直下に`global.json`を置かず、既存の.NET 8テスト用CIからAPI用の.NET 11 SDKを分けている。
+Windows版は従来のVB／WinForms／.NET Framework 4.8と直接SQLite接続を維持する。APIは既存Windowsプロジェクトを参照せず、起動やテストに実データを必要としない。新規API用SQLiteの初期設定を明示コマンドで行い、通常起動では既存DBの構造と初期データを検証するが、作成・移行は行わない。リポジトリ直下に`global.json`を置かず、既存の.NET 8テスト用CIからAPI用の.NET 11 SDKを分けている。
 
 | 対象 | 内容 |
 | --- | --- |
@@ -74,7 +74,7 @@ bash tests/Monetail.Api.Tests/docker-smoke.sh monetail-api:ci
 | `Passkeys:DataProtectionKeysPath` | 永続化するキー保存先の絶対パス |
 | `Passkeys:TrustedProxies` | 信頼するプロキシIPの配列。未指定なら転送ヘッダーを信用しない |
 | `Registration:Mode` | 任意。`InvitationOnly`（既定）または`Public`。空文字・未知の値は通常API起動を拒否。`Public`は匿名自己登録APIを有効にする |
-| `ConnectionStrings:Monetail` | 永続SQLiteファイル。通常接続はReadWrite・FK有効、新規作成はinitialize-dbだけ |
+| `ConnectionStrings:Monetail` | 永続SQLiteファイル。通常接続はReadWrite・Foreign Keys=True、新規作成はinitialize-dbだけ。接続プール・接続／コマンドのタイムアウトは採用プロバイダーの既定値を基本とする。ジャーナルと同期設定は下記の[SQLite接続・耐障害性](#sqlite接続耐障害性)に従う |
 | `TZ` | Dockerの既定はEtc/UTC。Composeで変更し、.NETが解決した地域を起動ログで確認 |
 
 Docker Composeの`Registration__Mode: "InvitationOnly"`は維持する。`Public`へ変更してAPIコンテナを再作成すると、匿名自己登録APIが直ちに有効になる。停止時は`InvitationOnly`へ戻して再作成し、未完了チャレンジを破棄する。設定を変更できる権限は運営者に限定する。登録画面は実装済み。CAPTCHA・退会・全パスキー喪失時の自己復旧は未実装であり、不特定多数への本番一般公開を開始しない。登録モードの契約は[登録API](specs/api/auth/registration.md#登録モード)を参照する。
@@ -100,9 +100,25 @@ DB・Data Protectionキーと併せて、この2つのPFXもバックアップ�
 
 <a id="db移行登録復旧コマンド"></a>
 
+### SQLite接続・耐障害性
+
+新規API用DBは `journal_mode=WAL` とし、新規初期化時にSQLite/EF Core標準機能で設定する。ジャーナルモード設定はDDL・初期データ作成のトランザクションの外で行い、実際の設定値を確認する。既存の非空DBを初期化・通常起動時に自動変換しない。認証・業務APIと管理CLIの書込接続では `synchronous=FULL` を用い、接続ごとに有効であることを保証する。採用プロバイダーの既定値で満たせる場合は冗長な設定を追加しない。チェックポイントはSQLite標準の自動処理に委ね、独自の定期処理を設けない。
+
+DBファイルはAPIと同一ホストのSQLiteがサポートするローカルファイルシステムに配置する。SMB/NFS等のネットワークファイルシステム上でWAL DBを開かない。NASをAPIホストとして使用する場合も同じ条件を適用する。詳細は[SQLite WAL](https://www.sqlite.org/wal.html)・[PRAGMA synchronous](https://www.sqlite.org/pragma.html#pragma_synchronous)を参照する。
+
 ## DB初期化・登録・復旧コマンド
 
-**正式リリース前のAPI用DBは現在のEFモデルから新規作成する（DEC-141）。** 正式リリースまではEF Core Migration・Designer・Snapshot・適用履歴を使用せず、`initialize-db`で**空の新規DBにその時点の最新スキーマを一括生成**する。既存API用DBは通常起動や初期化コマンドで追加移行・自動変換しない。**正式リリース後はEF Core Migrationを導入する方針**とし、初回導入・バックアップ・アップグレード・ロールバック手順はリリース準備時に別途設計する。旧Windows版DBとその業務データの移行SQLは別工程。
+**初回の正式リリース準備に着手するまでは、API用DBを現在のEFモデルから新規作成する（DEC-141・DEC-511）。** `initialize-db`で空の新規DBにその時点の最新スキーマを一括生成し、既存API用DBは通常起動や初期化コマンドで追加移行・自動変換しない。旧Windows版DBとその業務データの移行は別工程。
+
+**Migrationの準備・運用境界（DEC-511）**
+
+ここでいう「正式リリース時」は、初回の正式リリースに向けた準備工程で最終モデルを確定し、初回Migrationを導入する段階を指す。それ以前の通常開発と区別する。
+
+- 通常のリリース前開発で、採用EF Coreの版に揃えたリポジトリローカルの `dotnet-ef` と開発時用の `Microsoft.EntityFrameworkCore.Design`、設計時の業務ホストDbContext生成経路を整備する。実行時と同一のモデル・プロバイダー設定を再利用し、標準の設計時生成で足りない場合のみ `IDesignTimeDbContextFactory<TContext>` を用いる。設計時のモデル参照は本番設定・秘密情報・既存DBの接続や更新を必要としない。独自Migration機構や専用プロジェクトは設けない。
+- 初回の正式リリース準備に着手するまではMigrationファイル（Designerを含む）・Model Snapshotを生成せず、Migrationを適用しない。Migration履歴表 `__EFMigrationsHistory` も作成しない。ツールの準備によって `initialize-db`、起動時検証、既存DBの非変更契約を変えない。
+- 正式リリース時に確定したEFモデルから初回Migrationを生成し、新規DB作成をMigration管理に切り替える。以降の変更はMigrationで管理し、既存DBへの適用は明示的な運用操作に限る。API起動時の自動Migrationは行わない。開発用DBは新規DB作成を基本とし、既存DBを無断で削除・上書きしない。初回切替、既存データを引き継ぐ場合の手順、バックアップ・アップグレード・ロールバック、生成物の検査と適用方法はリリース準備時に確定する。現行モデルによる初期化とMigrationを同じDBで無計画に併用しない。
+
+公式資料：[EF Core CLI](https://learn.microsoft.com/en-us/ef/core/cli/dotnet)・[設計時DbContext](https://learn.microsoft.com/en-us/ef/core/cli/dbcontext-creation)・[初期化とMigrationの境界](https://learn.microsoft.com/en-us/ef/core/managing-schemas/ensure-created)・[Migrationの適用](https://learn.microsoft.com/en-us/ef/core/managing-schemas/migrations/applying)。
 
 新規導入は空または未存在のSQLiteファイルを指定する。親ディレクトリを事前に用意し、APIを停止して実行する。**既存形式・旧API用・別用途・不正構造のDBは拒否し、初期化・修復・削除しない。** 旧DBとバックアップを保持し、別の新規ファイル/保存先で準備する。履歴表や列を手で消して検査を回避しない。今回は旧API用DBのデータ移行を提供しない。旧Windows版の将来の引継ぎ方針は[58](ledger-core-transition.md#新規利用と既存dbの境界)を参照する。
 
@@ -122,12 +138,11 @@ dotnet run --project src/Monetail.Api -- sync-tax-rates --file /path/to/tax-hist
 dotnet run --project src/Monetail.Api -- sync-tax-rates --file /path/to/tax-history.json --apply
 ```
 
-- `initialize-db`は空のDBにだけ、`ApiDbContext`の現行モデルから表・NOT NULL/CHECK/FK/UNIQUE・索引・モデルの初期値を生成する。モデルだけでは作られない支払方法所有者変更禁止・税率期間重複禁止の3トリガーは`DatabaseSchema`で明示的に作成する。全DDL・初期値・トリガーは1つのSQLiteトランザクションで確定する。
+- `initialize-db`は空のDBにだけ、`ApiDbContext`の現行モデルからEF Core標準のスキーマ生成機能を用いて表・NOT NULL/CHECK/FK/UNIQUE・索引・モデルの初期データを生成する。生成DDLの独自書換や[独自トリガー](specs/db/common.md#独自トリガー)の追加は行わない。全DDL・初期データ・確定前の検証は1つのSQLite書込トランザクションで扱い、失敗時はロールバックする。`EnsureCreatedAsync`等の標準機能を用いる場合も、既存DBの検証を代替できるとはみなさず、既存の非変更・原子性・直列化の契約を維持する。
 - 初期値は全家計簿共通の税区分4件とWindows OAuth公開クライアント。税率履歴・管理者・登録リンク・家計簿・人物・科目は自動生成しない。パスキーを含む実行時のIdentity設定を使ったEFモデルを構造照合にも使用する。
-- 既存ファイルは書込前にReadOnlyで、現行モデル/追加トリガーのDDL・初期マスタ・FK整合性を照合する。正しければ保存値・更新版・認証情報を変更せず終了。不足/余分な表・列・索引・トリガー、旧履歴表や不整合は明確なエラーで拒否する。
+- 既存ファイルは書込前にReadOnlyで、現行モデルのDDL・初期マスタ・FK整合性を照合する。正しければ保存値・更新版・認証情報を変更せず終了。不足/余分な表・列・索引・トリガー、旧履歴表や不整合は明確なエラーで拒否する。
 - 初期マスタは既存モデルの`HasData`を期待値とし、税区分4件のコード/正式名称、Windows OAuth公開クライアントのClientId・種別・ConsentType・秘密/クライアント鍵/個別Settingsの不在・リダイレクト先・権限・PKCE要件を照合する。JSON配列は順序/重複を無視した集合の完全一致、nullの任意配列は空集合として扱う。ConcurrencyToken・表示名/翻訳・運用Propertiesや認証状態は固定比較しない。通常APIの準備検証でも同じ照合を行い、不一致は書込・正規化・修復せず拒否する。
-- 同時実行は直列化し、SQLiteの書込トランザクション内でも空/正規構造を再確認する。作成途中の失敗は全体をロールバックし、空DBなら再実行できる。残った旧管理表・不明な構造を削除して再開する動作はない。実ファイルや親ディレクトリを自動削除・置換しない。
-- 初期化はDB横の空の`.initialize.lock`ファイルを排他オープンして直列化し、取得後にDBを検査する。ファイルは残るがプロセス終了でOSが排他を解放する。実行中に削除・置換しない。DBと親ディレクトリへの書込権限が必要で、親ディレクトリや既存ファイルを自動削除・置換しない。
+- 同時初期化はSQLite標準の書込トランザクションによって直列化し、独自ロックファイルは作成しない。新規作成が必要な場合は書込権を確保した後に空/正規構造を再確認し、空の場合だけDDL・初期データを作成する。先行処理によって既に正規構造が作成された場合は検証のみで終了する。作成途中の失敗は全体をロールバックし、空DBなら再実行できる。残った旧管理表・不明な構造を削除して再開する動作はない。DBと親ディレクトリへの書込権限が必要で、実ファイルや親ディレクトリを自動削除・置換しない。
 - `initialize-admin`は人物指定なしで初期管理者を作り、30分のリンクを発行する。管理者が既にいれば変更せず、標準エラーに既存IDと案内だけを出し、URLを再表示しない。
 - `issue-enrollment-invitation --account-id ID`は無効・鍵なし・未登録の対象だけ。一般は7日、未登録の初期管理者は30分。登録済み停止者へのWeb/API再発行は拒否する。
 - `issue-recovery-link --account-id ID`は、運営者が全失効または復元後リセット済みの登録済み・無効・鍵なしの対象に明示する緊急復旧。未登録者への発行は拒否し、`issue-enrollment-invitation`を使用する。**既存の10分間を暫定維持**し、認証ID・表示名・ロールを変えず、パスキー再登録と明示ログインを要求する。新アカウントを作成しない。本人向けの自己復旧・一般公開の本人確認条件は未実装。
@@ -136,7 +151,8 @@ dotnet run --project src/Monetail.Api -- sync-tax-rates --file /path/to/tax-hist
 - `reset-authentication` は復元後の全アカウントを対象に既存の認証情報を失効させる。DB構成や永続化の条件は[認証DB](auth-db.md)を参照する。
 - 発行成功時の標準出力は`https://固定ホスト/auth/enroll#token=...`の1行だけ。診断・監査は標準エラーへ出し、URL・生トークンをログへ含めない。URL出力は管理者だけの一時端末で扱い、共有ログ・teeへ流さない。旧`issue-enrollment-code`は受け付けない。
 - `sync-tax-rates`（D4-CLI実装済み）は既存DBだけを対象とする。JSON配置・API/Docker起動・初期化で自動投入しない。削除を含む適用には`--apply --allow-delete`が必要。引数は`--file`と操作フラグだけを受け付け、接続先は既存の設定ファイル/環境変数から取得する。Origin/OAuth証明書等のWeb設定を要求しない。契約と安全な書込順序は[共通税率履歴](ledger-core-schema.md#税率履歴の全履歴同期clid4-cli実装済み)、運用は[配備例](deployment-examples/docker-tailscale.md#税率履歴の手動同期d4-cli実装済み)を参照。
-- 管理コマンドはWeb待受けを行わず、成功0・失敗1。30秒でキャンセルを要求する。通常起動はDBを作成・変更せず、認証APIと管理操作では必要な現行構造・初期マスタを検証して未準備のDBを拒否する。更新・復元で`initialize-db`を追加移行として使わない。
+- 管理コマンドはWeb待受けを行わず、成功0・失敗1。30秒でキャンセルを要求する。管理CLIでは対象DBに必要な現行構造・初期マスタの検証を維持する。更新・復元で`initialize-db`を追加移行として使わない。
+- 通常API起動時はHTTP待受けの開始前に、既存DBの現行モデルに必要な構造・初期マスタ（OAuth公開クライアントの固定設定を含む）を一度検証する。未存在・未初期化・不適合・接続失敗の場合は起動を拒否し、DBを作成・修復・更新しない。認証API・業務APIの要求ごとや稼働中の定期的な構造検証は行わない。初期化コマンドの厳密な構造・FK整合性の検証は維持する。DBファイルの交換・構造変更・初期マスタの管理作業はAPIを停止して行い、再起動時に検証する。稼働中の手動変更を即時検出することは保証しない。認証・認可・セッション・業務整合性・通常のDB障害応答は各API契約に従う。
 
 
-バックアップは停止・全接続終了後のコピー、またはSQLiteのBackup APIで取得する。稼働中のDB本体だけをコピーしない。復元後の全体リセットは手動で行い、まず管理者、次に他利用者へ`issue-recovery-link`で復旧リンクを発行する。バックアップ取得だけではリセットしない。同じRP ID・DB・Data Protectionキーを保つ通常移設は再登録不要。RP ID変更時は再登録を計画する。DB自体の暗号化は今回対象外。
+バックアップは停止・全接続終了後のコピー、またはSQLiteのBackup APIで取得する。停止コピーでは残存するWAL/SHM等の関連ファイルも一緒に保全し、WALを手動削除しない。稼働中のDB本体だけをコピーしない。復元後の全体リセットは手動で行い、まず管理者、次に他利用者へ`issue-recovery-link`で復旧リンクを発行する。バックアップ取得だけではリセットしない。同じRP ID・DB・Data Protectionキーを保つ通常移設は再登録不要。RP ID変更時は再登録を計画する。DB自体の暗号化は今回対象外。

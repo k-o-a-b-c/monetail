@@ -6,18 +6,16 @@
 
 新版は、旧版と基本的に同じ機能を実現できることを基準に、業務モデルとDB構造を一から設計する。レシート・振替・残高・支払メモ・マスタ・集計について、操作・記録内容・計算結果を整理してから、必要な表・列・型・NULL許容・関連・制約・索引を決める。旧版の表名・列名・列の存在を、そのまま新版の要件としない。ソースの命名方針は[04](architecture-winui.md#新版windows版の構成)を正本とする。
 
-新設する業務テーブルの主キーと採番も、整数・UUID等の候補、キーの一意性の範囲、同時登録・再送・親子参照の要件から検討する。旧版のSeq／Codeや、実装済みAPIのUUIDを一律に引き継ぐ前提にはしない。人物IDと支払方法IDは比較・確認を経てサーバー発行UUIDの採用を確定した（支払方法はDEC-124）。それ以外の未確定の列名・キーは設計案として見直す。実装済みの認証・家計簿APIの現行契約と、新たに検討する業務構造を区別する。
+業務テーブルの列名・主キー・参照関係・一意性・採番の確定仕様は[DB仕様の入口](specs/db/README.md)および各機能別正本に従う。旧版のSeq／Codeをそのまま新版の要件とせず、実装との差分はDB実装台帳で管理する。
 
-構造の再設計と機能の変更を分け、旧版と異なる操作・計算・保存内容が必要になった場合は実装前に確認する。既存データの引継ぎと保存時合計の保持は[新規利用と既存DBの境界](ledger-core-transition.md#新規利用と既存dbの境界)に従い、新スキーマ確定後に旧列・旧キーとの対応を整理する。科目・共通税履歴の構成は以下で定義し、それ以外の未決定の業務テーブル・採番方式は後続で確定する。
+構造の再設計と機能の変更を分け、旧版と異なる操作・計算・保存内容が必要になった場合は実装前に確認する。既存データの引継ぎと保存時合計の保持は[新規利用と既存DBの境界](ledger-core-transition.md#新規利用と既存dbの境界)に従い、新スキーマ確定後に旧列・旧キーとの対応を整理する。確定した物理仕様・採番の参照先は[DB仕様の入口](specs/db/README.md)に集約する。
 
 
 <a id="master-order-storage"></a>
 
 ## マスタの表示順管理
 
-- 家計簿はアカウント単位、人物・科目は家計簿単位、支払方法は所有者単位で、DBの順位値 `display_order` を非負のInt32として保持する。取得時は各単位内で `display_order` 昇順、同値の場合は対象IDの小文字N形式の文字列昇順とする。欠番・同順位は許容する。
-- 新規行は書込トランザクション内で、有効期間外を含む対象単位の全行の最大値に1を加えた値（0件なら0）を設定する。最大値がInt32上限なら末尾への追加を拒否する。家計簿の新規作成・招待による新規参加も同じ規則に従う。成功済みの作成要求の再送には新規採番を行わない。
-- 実際にIDの順序を変更する場合は要求配列の順に0から連番を設定する。削除・参加解除時は残った行の順位値を詰めず、同順の保存や属性編集では順位値を変更しない。順序版の照合・更新は各機能のAPI正本に従う。
+[共通DB仕様の表示順管理](specs/db/common.md#表示順管理)を参照する。
 
 ## 科目マスタ（DEC-137・139・140）
 
@@ -25,7 +23,7 @@
 
 <a id="category-master"></a>
 
-科目の外部契約（権限・入力・業務制約・一覧・書込・競合・再送）は[科目API](specs/api/features/categories.md)を正本とする。本節は管理画面と物理DBの仕様を扱う。実装状況は[API実装台帳](specs/api/README.md)・[画面台帳](screen-inventory.md)を参照する。[Client・WinUI接続](architecture-winui.md#科目のclient接続画面)を参照する。
+科目の外部契約（権限・入力・業務制約・一覧・書込・競合・再送）は[科目API](specs/api/features/categories.md)を正本とする。本節は管理画面・業務上の接続と物理DB正本への案内を扱う。実装状況は[API実装台帳](specs/api/README.md)・[画面台帳](screen-inventory.md)を参照する。[Client・WinUI接続](architecture-winui.md#科目のclient接続画面)を参照する。
 
 ### 科目管理画面
 
@@ -46,23 +44,7 @@
 
 ### 科目の物理モデルと制約
 
-`ledger_categories`は次の9列。PKは`(ledger_id, category_id)`。ID/更新版はUUID N形式のTEXT。
-
-| 列 | 型・NULL | 用途 |
-| --- | --- | --- |
-| `ledger_id`・`category_id` | TEXT・不可 | 所属家計簿ID・科目ID |
-| `name` | TEXT BINARY・不可 | 家計簿IDとの複合UNIQUE。期間による部分索引にしない |
-| `valid_from`・`valid_to` | TEXT・可 | `YYYY-MM-DD`。CHECKで開始日≦終了日を保護 |
-| `display_order` | INTEGER・不可 | 非負。家計簿ID・順序・科目IDの索引 |
-| `tax_category_code` | TEXT・不可 | 共通税区分へのRESTRICT FK |
-| `income_expense` | TEXT・不可 | CHECKで`Income`/`Expense`のみ。変更制約は[科目API](specs/api/features/categories.md#3-科目の値業務制約)に従う |
-| `revision` | TEXT・不可 | 行編集用UUID版・EF同時実行トークン |
-
-家計簿へのFKはRESTRICT。将来の使用先は`(ledger_id, category_id)`へRESTRICT FKと索引を設け、家計簿間の参照と連鎖削除を防ぐ。使用済みの判定は[科目API](specs/api/features/categories.md#3-科目の値業務制約)に従い、専用の「使用済み」フラグを保存しない。
-
-`ledgers.category_order_revision`は家計簿共通の構成・順序用UUID版で、家計簿編集版・人物/支払方法の版から独立する。新しい家計簿はUUIDを初期化し、既存行の補正や空文字デフォルトは設けない。DB初期化は[現行モデル方式](42-api-foundation.md#db初期化登録復旧コマンド)を正本とする。
-
-**責務：** DBはNOT NULL・UNIQUE・FK・非負順序・収支許容値・期間の前後関係を保護する。名前の正規化・長さは[保存用フリーテキストの共通契約](ledger-core-api.md#保存用フリーテキストの共通契約)、日付の厳密な書式/実在日はAPIで検証する。名前の長さCHECKは補助的なUnicode文字数検証。Admin再検証・条件付き更新・順序版・再送記録の同時確定はAPIの責務。
+[科目DB](specs/db/features/categories.md)を参照する。
 
 ## 科目CRUD API
 
@@ -84,36 +66,16 @@
 
 ここでの税区分（`TaxCategory`）は標準・軽減・非課税の分類であり、従来の税込/税抜設定（`TaxType`）とは別の概念。**税区分は科目の初期税率を決めるためだけに使用**し、レシート入力画面では税区分を選択せず、グループにも税区分を保存しない。税込/税抜設定や既存計算は変更しない。
 
-税区分・税率履歴は**全家計簿で共有**する。家計簿ごとの業務マスタとは分離し、`ledger_id`を持たない。標準・食品軽減・新聞軽減・非課税の4区分を`tax_categories(code PK, name)`へ登録する。食品と新聞は同じ税率でも異なるコードで保持する。確定していない税率履歴は自動投入せず、新規DB初期化では税率履歴を0件で作成する。
-
-`tax_rate_history`は次を保持する。
-
-| 列 | 型・NULL | 用途 |
-| --- | --- | --- |
-| `id` | TEXT・不可 | UUID N形式の履歴行ID・PK |
-| `tax_category_code` | TEXT・不可 | `tax_categories.code`へのRESTRICT FK |
-| `valid_from` | TEXT・不可 | 適用開始日 `YYYY-MM-DD`、当日を含む |
-| `valid_to` | TEXT・可 | 適用終了日、当日を含む。NULLは終了なし |
-| `rate` | TEXT・可 | 百分率のDecimal（8は8%）。REALに変換せず精度を保持 |
-| `revision` | TEXT・不可 | 履歴行の編集用UUID版・EF同時実行トークン |
-
-- 実在する日付、開始≦終了をCHECK。税区分・開始日・終了日の索引を持つ。
-- 同じ税区分で期間を重複させない。INSERT/UPDATEのSQLiteトリガーで、両端を含む区間と終了なしを照合する。更新では自分の旧行だけを除外し、税区分変更時も移動先を照合する。同時書込みもSQLiteの書込直列化と同じトリガーで保護する。
-- 例：4/1〜9/30の次は10/1から設定できる。9/30からの別履歴は重複。期間の隙間は許可し、日付に対応する履歴がなければ、別の日付や別区分の税率を勝手に代用しない。
-- **税率履歴の`rate`は、`Standard`・`ReducedFood`・`ReducedNewspaper`を含めてNULLを許可する**（D4-0でDB制約・回帰テスト実装済み）。`Exempt`は引き続きNULL必須とする。課税区分のNULLは当該期間に税を加算しないことを示し、課税`0%`（Decimalの`0`）とは別値。**「該当する履歴行あり・rate=NULL」と「該当する履歴行なし」は区別**する。前者は新規明細の非課税（実税率NULL）を初期選択でき、後者は課税区分の初期税率未選択。数値の読書きは.NET Decimalを使用し、数値の解析・入力検証はアプリ側の責務とする（生SQLも同様）。**`TaxModel`のCHECK緩和と`CategoryTaxSchemaTests`の境界・NULL回帰はD4-0で実装済み。**
-- **境界日を含む履歴の例**：`Standard`の`validFrom=0001-01-01`〜`validTo=1989-03-31`を`rate=NULL`とし、`1989-04-01`〜`1997-03-31`を`rate=3`とすれば、各日の初期税率を正しく選択できる。入力日と率の具体例は独立の履歴行で表す。前者と後者の日付に重なりがないことを検証する。これらを`initialize-db`で自動投入するものではない。
-- **保存する明細は実税率のみ**なので、`Standard`の履歴`rate=NULL`から選ばれた「制度導入前の税なし」と、`Exempt`科目などの「非課税」はどちらも明細`tax_rate=NULL`であり、**保存後の明細単独では起源を区別できない**。現行の税額計算ではいずれも税を加算しない。起源の区別が必要な将来要件は別設計とする。
-- 食品軽減だけ8%→1%→8%、新聞軽減は8%を維持する履歴を表現できる。**1%と日付は仮定の例であり、法令・施行日・初期データではない**。試験データ以外には投入しない。
-- 税率履歴の投入・管理は**当面CLI**とし、管理画面・HTTP書込APIは作らない。**全履歴同期CLI（D4-CLI）とJSON4項目は実装済み**。税率・施行日データ自体は自動投入せず、運営者が明示する。
+物理仕様・初期マスタ・期間整合性は[共通税区分・税率履歴DB](specs/db/features/tax-rates.md)を参照する。
 
 ### 税率履歴の全履歴同期CLI（D4-CLI実装済み）
 
 - `sync-tax-rates --file PATH --dry-run`で希望状態とDB現状の差分を検証・表示し、**DBを変更しない**。実際の更新は`sync-tax-rates --file PATH --apply`を明示する。運営者がAPIサービスを停止し、SQLiteの正しいバックアップを取得した上で実行する。既存DB接続設定を使用し、コマンドから新規DBを作成しない。
 - 入力JSONは[共通税区分・税率履歴API第5節](specs/api/features/tax-rates.md#5-成功応答並び順)のGET成功応答と同じ項目・型で、全税区分・全期間の**希望する完全な履歴集合**を指定する。抜粋ファイルを部分追加の指示と扱わない。 `Exempt`の率はnull必須、他の3区分のnullも有効。率nullは削除ではない。
 - 同一税区分の期間重複・無効日付・数値書式・区分外コード・NULL規則を検証してから反映する。既存行は`(taxCategoryCode,validFrom)`を基準に照合し、値が不変ならID・revisionを維持、終了日・率の変更時だけ更新、新しい開始日は行を追加する。存在しなくなった行は削除候補とし、**通常の`--apply`は削除候補があれば拒否**。削除を許す場合のみ`--apply --allow-delete`を明示する。
-- `--apply`時も最新DBを**書込トランザクション内で再照合**して同じ入力ファイルの全差分を検証する。削除許可の有無・期間重複などを判定した後、終了日の短縮・必要な削除・新規追加を**トリガーが有効なまま安全な順序**で処理する。全件成功時だけコミット、失敗時はロールバック。変更のない再適用はID・revision・保存値を変更しない。
+- `--apply`時も最新DBを**書込トランザクション内で再照合**して同じ入力ファイルの全差分を検証する。削除許可の有無・期間重複などを判定した後、必要な削除・保持行の更新・新規追加を同一トランザクションで処理する。全件成功時だけコミット、失敗時はロールバック。変更のない再適用はID・revision・保存値を変更しない。
 - 実装は`TaxRateSyncCommand`/`TaxRateSync`。引数は上記の操作オプションだけを受け付け、DB接続は他の管理CLIと同じ設定ファイル/環境変数を使用する。未知・重複・矛盾オプション、必須項目の欠落、余分/重複JSONプロパティ、不正なDecimalの丸めを拒否する。空の`rates`も完全な希望状態であり、既存行は全件削除候補となる。
-- dry-runはSQLiteのReadOnly接続、applyはReadWrite接続の`BEGIN IMMEDIATE`で書込権を確保してから現行構造/初期マスタ・全履歴・差分を読み直す。削除→保持行の更新→新規行の追加の順で重複トリガーを維持する。開始日は照合キーとして不変のため、保持行間で開始日をまたぐ拡張は希望状態の重複検証で拒否される。Decimalの数値が同じ表記差だけでは更新せず、保存済み文字列も保持する。
+- dry-runはSQLiteのReadOnly接続、applyはReadWrite接続の`BEGIN IMMEDIATE`で書込権を確保してから現行構造/初期マスタ・全履歴・差分を読み直す。削除・保持行の更新・新規行の追加を原子的に処理し、確定状態で期間の重複がないことを保証する。開始日は照合キーとして不変のため、保持行間で開始日をまたぐ拡張は希望状態の重複検証で拒否される。Decimalの数値が同じ表記差だけでは更新せず、保存済み文字列も保持する。
 - 差分は区分コードのOrdinal昇順・開始日昇順で、追加/変更/削除件数と行ごとの終了日/率の変更前後を標準出力へ表示する。失敗は標準エラーと終了1、成功は0。DB接続文字列や秘密は出力しない。運用手順は[Docker/Tailscale構成例](deployment-examples/docker-tailscale.md#税率履歴の手動同期d4-cli実装済み)を参照。
 - `initialize-db`は履歴0件のまま。正式リリース前にMigrationや既存スキーマの自動変換を行わない。DB制約緩和後の最新スキーマで新規DBを作成する。CLIによる履歴変更は保存済みレシートを自動書換えしない。
 
@@ -143,13 +105,13 @@ HTTP・JSON・認証・認可・失敗応答の正本は[共通税区分・税�
 
 <a id="category-master-development-databases"></a>
 
-**正式リリース前は**DEC-141に従ってMigration・Snapshot・履歴を使わず、最新EFモデルから新規API DBを作成する。旧11列・8列を含む既存API用DBを自動変換せず、保持したうえで別の新規DBを明示的に準備する。**リリース後にはMigrationを導入**し、その具体的な初回手順はリリース準備時に定める。既存ファイルや認証データを本変更で削除・初期化しない。現行の正しいDBは再初期化で保存値を変えない。手順と拒否条件は[DB初期化](42-api-foundation.md#db初期化登録復旧コマンド)に集約する。
+既存API用DBの非変更、新規DB作成、Migrationの準備・運用境界は[DB初期化](42-api-foundation.md#db初期化登録復旧コマンド)に従う。
 
 ### 後続レシート実装への引き継ぎ（DEC-139以降・DB基盤実装済み）
 
 <a id="category-receipt-handoff"></a>
 
-この節は**科目・共通税率履歴とレシートの接続点**。レシート4表の列・FK・索引・周期等は[レシート物理設計](ledger-receipt-schema.md)、HTTP/JSON・保存時の入力検証・権限は[レシートAPI](specs/api/features/receipts.md)、計算は[計算契約](12-calculation-contract.md#新レシートの明細別税率と計算境界)、初期値・下書き・流用は[レシート画面](ledger-receipt-ui.md)を正本とする。実装状況は[API実装台帳](specs/api/README.md)・[画面台帳](screen-inventory.md)を参照する。
+この節は**科目・共通税率履歴とレシートの接続点**。レシート4表の列・FK・索引・周期等は[レシートDB](specs/db/features/receipts.md)、HTTP/JSON・保存時の入力検証・権限は[レシートAPI](specs/api/features/receipts.md)、計算は[計算契約](12-calculation-contract.md#新レシートの明細別税率と計算境界)、初期値・下書き・流用は[レシート画面](ledger-receipt-ui.md)を正本とする。実装状況は[API実装台帳](specs/api/README.md)・[画面台帳](screen-inventory.md)を参照する。
 
 - 科目とグループの物理的な関係は[レシートDB](ledger-receipt-schema.md#3-ledger_receipt_groups科目グループ)、科目収支区分の変更制約は[科目API](specs/api/features/categories.md)に従う。
 - 税率の初期選択・明細・周期・人物の入力操作および金額計算は上記の各正本を参照する。
@@ -162,7 +124,7 @@ HTTP・JSON・認証・認可・失敗応答の正本は[共通税区分・税�
 
 ## 支払方法の評価額と残高連携（DEC-305〜347・未実装）
 
-支払方法の評価額属性・期間・参照制約は[支払方法API](specs/api/features/payment-methods.md)と下記の支払方法DBを参照する。通常集計は残高、評価額モードでは評価額ありの支払方法は評価額のみ、なしは残高を参照し、相互に転記・代用しない。残高・評価額の物理保存と推算は[残高DB](ledger-balance-db.md)、外部契約は[残高API](specs/api/features/balances.md)・[推算残高API](specs/api/features/balance-estimates.md)、画面は[残高画面](ledger-balance-ui.md)を正本とする。実装状況は[API実装台帳](specs/api/README.md)。正式リリース前の初期化方針は維持する。
+支払方法の評価額属性・期間・参照制約は[支払方法API](specs/api/features/payment-methods.md)と[支払方法DB](specs/db/features/payment-methods.md)を参照する。通常集計は残高、評価額モードでは評価額ありの支払方法は評価額のみ、なしは残高を参照し、相互に転記・代用しない。残高・評価額の物理保存と推算は[残高DB](specs/db/features/balances.md)、外部契約は[残高API](specs/api/features/balances.md)・[推算残高API](specs/api/features/balance-estimates.md)、画面は[残高画面](ledger-balance-ui.md)を正本とする。実装状況は[API実装台帳](specs/api/README.md)。正式リリース前の初期化方針は維持する。
 
 
 <a id="支払方法の所有者表示順dec-118dec-130で所有者必須へ変更未実装"></a>
@@ -181,87 +143,21 @@ HTTP・JSON・認証・認可・失敗応答の正本は[共通税区分・税�
 
 ## 支払方法の業務・API契約
 
-所有者・名前・有効期間・評価額属性・削除制約・権限・採番・所有者別順序・更新版の外部契約は[支払方法API](specs/api/features/payment-methods.md)を正本とする。物理DBと画面は以下の各節に従う。旧版データの取込み時、所有者を判定できない支払方法に対し推測で人物を割り当てない。
+所有者・名前・有効期間・評価額属性・削除制約・権限・採番・所有者別順序・更新版の外部契約は[支払方法API](specs/api/features/payment-methods.md)を正本とする。物理DBは[支払方法DB](specs/db/features/payment-methods.md)、画面は以下の各節に従う。旧版データの取込み時、所有者を判定できない支払方法に対し推測で人物を割り当てない。
 
 <a id="支払方法マスタの物理db構成dec-133モデルとmigration実装済業務api未実装"></a>
 
 ## 支払方法マスタの物理DB構成（DEC-133・実装済み）
 
-DEC-123〜132とDEC-305〜311の確定仕様に従い、SQLite/EF Coreの**物理テーブル・9列（現行8列に評価額属性を追加）＋人物表1列・PK・FK・UNIQUE・索引・CHECKを採用する**。評価額属性は未実装。旧版の`m_payment_classification`をそのまま再利用せず、家計簿単位の新テーブル`ledger_payment_methods`を設ける。所有者変更はDEC-131で禁止され、**DBトリガーでの強制はDEC-134で確定**した。
-
-| 保存先・列 | SQLite型 | NULL | 用途 |
-| --- | --- | --- | --- |
-| `ledger_payment_methods.ledger_id` | TEXT | 不可 | 所属家計簿ID |
-| `payment_method_id` | TEXT | 不可 | APIが発行するUUID（N形式）、名前等と独立 |
-| `owner_person_id` | TEXT | 不可 | 同じ家計簿の所有者人物ID。作成後変更不可（DEC-130・131） |
-| `name` | TEXT COLLATE BINARY | 不可 | 共通契約による正規化後の名前（必須値） |
-| `display_order` | INTEGER | 不可 | その所有者内の並び順。0以上、欠番・同順位は許容（DEC-132） |
-| `valid_from` | TEXT | 可 | 有効開始日。制限なしならNULL（`YYYY-MM-DD`） |
-| `valid_to` | TEXT | 可 | 有効終了日。制限なしならNULL（`YYYY-MM-DD`） |
-| `has_valuation` | INTEGER | 不可 | 評価額属性。0=false、1=trueのみ許容（未実装）。APIの新規作成時の省略値はfalse |
-| `revision` | TEXT | 不可 | この支払方法の名前・有効期間・評価額属性の編集用UUID更新版 |
-| `ledger_people.payment_order_revision`（追加列） | TEXT | 不可 | **人物ごとの支払方法並び順更新版**。人物作成時に初期化（DEC-129・130） |
-
-**確定したSQLite DDLの基本構造**（評価額属性を除き実装済み。評価額属性は最新EF Coreモデルと新規DB初期化へ直接追加する。以下は構成の説明であり、既存DBへ手動で直接実行するSQLではない）：
-
-```sql
-CREATE TABLE ledger_payment_methods (
-    ledger_id TEXT NOT NULL,
-    payment_method_id TEXT NOT NULL,
-    owner_person_id TEXT NOT NULL,
-    name TEXT NOT NULL COLLATE BINARY,
-    display_order INTEGER NOT NULL CHECK (display_order >= 0),
-    valid_from TEXT NULL,
-    valid_to TEXT NULL,
-    has_valuation INTEGER NOT NULL CHECK (has_valuation IN (0, 1)),
-    revision TEXT NOT NULL,
-    PRIMARY KEY (ledger_id, payment_method_id),
-    FOREIGN KEY (ledger_id) REFERENCES ledgers(id) ON DELETE RESTRICT,
-    FOREIGN KEY (ledger_id, owner_person_id)
-        REFERENCES ledger_people(ledger_id, person_id) ON DELETE RESTRICT,
-    CHECK (valid_from IS NULL OR valid_to IS NULL OR valid_from <= valid_to)
-);
-CREATE UNIQUE INDEX ux_ledger_payment_methods_owner_name
-    ON ledger_payment_methods(ledger_id, owner_person_id, name);
-CREATE INDEX ix_ledger_payment_methods_owner_order
-    ON ledger_payment_methods(ledger_id, owner_person_id,
-                              display_order, payment_method_id);
-```
-
-- **主キー・外部キー：** `(ledger_id, payment_method_id)`を主キーとし、支払方法を参照する今後のレシート・振替両側・残高・支払メモ等も**家計簿IDを含む複合FK**で参照する。`ON DELETE CASCADE`は使わずRESTRICT（DEC-125）。同一家計簿の人物しか所有者にできず、その人物に支払方法があれば人物削除は不可。
-- **名前の一意性：** 所有者必須なので`(ledger_id, owner_person_id, name)`の通常のUNIQUEでよい。APIは保存用フリーテキストの共通契約に従って正規化・検証する。**SQLiteの`length()`はUTF-16コード単位と一致しない場合がある**ため、同じ100文字チェックを単純なSQLite `length(name)`制約で重ねない。SQLの`BINARY`照合を一意制約にも適用する。
-- **有効期間：** `DateOnly?`をISO固定桁`YYYY-MM-DD`で保存する。日付の実在・形式はAPIで検証し、DB CHECKで両端の前後関係を守る（DEC-119〜122）。既存のレシート・振替・残高・評価額等が期間外となる変更は[支払方法API](specs/api/features/payment-methods.md)に従い同一書込処理で拒否する（DEC-121）。
-- **所有者の不変性：** API編集DTOには所有者変更を含めず、DBでも`BEFORE UPDATE OF owner_person_id`トリガーにより実際に値が変わる更新を拒否する（DEC-134）。通常操作での誤作成訂正は未使用なら削除→新規（DEC-131）。
-- **並び順：** 1人物内で`display_order ASC, payment_method_id ASC`を使用。順序のUNIQUEは設けない。0件の人物でも`payment_order_revision`は人物行に残る。ポイント関連列は旧版に`default_point_code`があるが、新版のポイントモデル未確定のため**支払方法の確定列へは含めない**。採用する場合はポイントマスタと整合したFK・列を別途設計する。
-- **更新版・競合：** 所有者別順序版は対象人物の`payment_order_revision`に保持し、人物編集用`ledger_people.revision`や人物共通順版と独立させる。`payment_order_revision`を人物エンティティ全更新のEF Core同時実行トークンにしない。支払方法自体の`revision`は属性編集用とする。版の照合・更新条件・原子性は[支払方法API第6・7節](specs/api/features/payment-methods.md#6-競合失敗応答)に従う。
-- **人物の順序版初期化：** 新規人物はAPIで`payment_order_revision`へ個別のUUID v4（N形式）を指定する。空文字デフォルトや既存行のバックフィルは行わない。旧版整数IDや所有者不明行を自動推測で割り当てない。既存API DBの扱いは[現行DB初期化](42-api-foundation.md#db初期化登録復旧コマンド)に従う。
-
-**実装範囲：** EFマッピング・人物順序版・支払方法のPK/FK/UNIQUE/索引/CHECKと制約テストを実装済み。新規DBは現行モデルから作成する。CRUD・並び替え・WinUIは接続済み。評価額属性のDB・API・WinUIは未実装。ポイント機能・旧版データ移行は後続。
+[支払方法DB](specs/db/features/payment-methods.md)を参照する。
 
 <a id="支払方法の所有者変更をdbトリガーで禁止dec-134migration実装済業務api未実装"></a>
 
-## 支払方法の所有者変更をDBトリガーで禁止（DEC-134・実装済み）
+<a id="支払方法の所有者変更をdbトリガーで禁止dec-134実装済み"></a>
 
-支払方法の所有者`owner_person_id`はDEC-131により作成後変更不可。**APIの入力拒否だけでなく、SQLiteのBEFORE UPDATEトリガーを採用してDBでも変更を拒否する**。家計簿管理者の操作やAPI側の誤実装によっても変更させない。
+## 支払方法の所有者の不変性
 
-```sql
-CREATE TRIGGER trg_ledger_payment_methods_owner_immutable
-BEFORE UPDATE OF owner_person_id ON ledger_payment_methods
-FOR EACH ROW
-WHEN OLD.owner_person_id IS NOT NEW.owner_person_id
-BEGIN
-    SELECT RAISE(ABORT, 'payment_method_owner_immutable');
-END;
-```
-
-- `OLD.owner_person_id`と`NEW.owner_person_id`が**異なるときだけ**更新SQLを中止。同じ所有者を再指定するUPDATEや、名前・有効期間・表示順など他列の更新には影響させない。
-- 所有者必須（`NOT NULL`）および同一家計簿の人物への複合FK（RESTRICT）はDEC-133のまま維持する。
-- 誤作成時は未使用の支払方法を削除して正しい所有者で新規作成する。新しい支払方法IDを発行する（DEC-124・125・131）。トリガーはINSERT／DELETEを禁止しない。
-- `RAISE(ABORT)`は当該SQL文の変更を取り消す。既存トランザクション全体を自動で取り消すわけではないので、API側では例外を検知して業務トランザクション全体をロールバックし、保存失敗として扱う。
-- 所有者変更禁止トリガーは`Persistence/DatabaseSchema`で明示定義し、新規DBの表/索引/初期値と同一トランザクションで作成する。Migration/Downによる適用・削除は行わない。
-- `PaymentMethodSchemaTests`で所有者変更の拒否、同じ所有者へのUPDATEの許容、他列更新の許容、未使用削除→別所有者での新規作成、トリガー失敗時のトランザクション全体のロールバックを検証する。
-
-**後続作業：** DBトリガーとテストはPRへ実装済み。CRUD APIはDEC-135で実装し、更新要求は所有者列を受け付けない。トリガーを直接発火させる所有者変更APIは設けず、並び替えAPIも接続済み。WinUIへの接続は後続とする。
+[支払方法DB](specs/db/features/payment-methods.md#保存削除時の整合性)を参照する。
 
 <a id="支払方法の作成編集削除apidec-135crud実装済み"></a>
 <a id="エンドポイント確定"></a>
@@ -300,71 +196,27 @@ GET・POST・PATCH・DELETE・所有者別順PUTのHTTP・JSON・再送・競合
 
 ## 保存構成（APIの初回定義へ実装済み）
 
-認証ストアは引き続きアカウント・鍵・セッションを保存する。家計簿用のモデルと権限確認は`Features/Monetail`へ配置し、認証基盤から家計簿の参加者・人物を参照しない。SQLiteの接続と初回定義はPersistence/ApiDbContextでまとめ、家計簿モデルの制約はLedgerModelで設定する。これらのAPI用テーブルは未リリースAPIの初回定義へ組み込む。以前の開発用DBを更新する互換経路は作らない。
+物理仕様は[DB仕様の入口](specs/db/README.md#業務db)から参照する。
 
-| テーブル | 主な列 | 主キー・制約 |
-| --- | --- | --- |
-| `ledgers` | `id`, `name`, `created_by_auth_user_id`, `created_at_utc`, `revision`, `people_order_revision` | `id`が主キー。作成者は認証アカウントへRESTRICTのFK。人物順全体の更新版を保存する |
-| `ledger_members` | `ledger_id`, `auth_user_id`, `role`, `joined_at_utc`, `revision`, `person_id` | 家計簿ID＋認証IDが主キー。家計簿・認証アカウントへFK。roleはViewer / Editor / AdminのCHECK。NULL許容の人物IDを保存する。家計簿ID＋人物IDをUNIQUEとし、同じ家計簿の人物へのRESTRICTの複合FKを設ける |
-| `ledger_people` | `ledger_id`, `person_id`, `name`, `valid_from`, `valid_to`, `display_order`, `revision` | 人物IDはAPI側で生成するUUID。家計簿ID＋人物IDが主キー。家計簿へFK。同一家計簿内の人物名は共通契約による正規化後の完全一致で重複を禁止。日付はYYYY-MM-DDのTEXT/NULLに確定。更新版は名前・有効期間を対象とするUUID。アカウントIDは持たない |
-| `operation_requests` | [共通再送管理表](ledger-operation-retries.md#共通の再送管理表apidb実装済み)の6列 | 要求IDを主キーとする共通の処理履歴。家計簿・人物・招待の作成で共有し、結果IDに削除制限FKを設けない |
-| `ledger_invitations` | [招待テーブル](#ledger-invitations-storage)の9列 | 招待IDが主キー、トークンのハッシュを一意とし、家計簿・発行者・使用者へRESTRICTのFK |
-| `ledger_navigation` | `auth_user_id`, `order_revision`, `last_opened_ledger_id` | アカウント別の家計簿管理情報。詳細は[家計簿一覧順序・最終選択の保存構成](#ledger-navigation-storage) |
-
-- 実装済みの家計簿IDはサーバー生成のランダムなUUIDをTEXTで保持し、作成・参加・要求記録の日時はUTC。家計簿名の制約は[家計簿API](specs/api/features/ledgers.md#3-家計簿の値業務制約)に従う。未実装の業務データの採番は上記の設計方針で別途検討する。
-- 表の列は原則NOT NULL。参加者の人物IDと人物の有効期間の空欄はNULLを認める。人物未対応の参加者は`person_id`がNULLの参加者行、アカウントに対応しない人物はどの参加者からも参照されない人物行として扱う。
-- FKは原則RESTRICTとし、人物や参加者への操作から業務データ・認証アカウントを連鎖削除しない。参加者の退会履歴・過去入力者の表示は後続設計。人物削除では参加者との対応を含む参照を自動解除せず、参照が残っている間は削除を拒否する。詳細は[人物の管理](ledger-persons.md#人物の管理dec-055未実装)を参照する。
-- 家計簿一覧のアカウント別順序・順序版と削除時の関連データの扱いは[家計簿API](specs/api/features/ledgers.md)に従う。物理構成は下記、実装状況は[API実装台帳](specs/api/README.md)を参照する。
-- `ledger_members(auth_user_id, ledger_id)`に一覧用索引を設ける。家計簿内の役割変更等は`revision`を照合し、更新成功時に新しい値を保存する。
-- 再送の記録は共通の`operation_requests`へ移す方針。家計簿専用だった`ledger_creation_requests`を共通表へ置き換え、要求内容の照合値を使い、同じ要求IDで異なる内容を送っても別の家計簿・人物を作らない。
-- 業務マスタ・取引の新スキーマは別途設計する。支払方法等は所属を複合FKで検証できるようにし、親レシートと明細・対象者等にも他家計簿を参照させない。現行Windows用テーブルへ今回の列を直接追加する案ではない。
-
-```mermaid
-erDiagram
-    ACCOUNT ||--o{ MEMBERSHIP : joins
-    LEDGER ||--|{ MEMBERSHIP : contains
-    LEDGER ||--o{ PERSON : contains
-    MEMBERSHIP |o--o| PERSON : maps
-```
-
-図の任意の1対1は利用者確認済み。FKは家計簿をまたぐ対応を拒否できるが、「管理者1人以上」は単純なFKで表せないため書込時に確認する。
+| テーブル | 正本 |
+| --- | --- |
+| ledgers・ledger_navigation | [家計簿DB](specs/db/features/ledgers.md) |
+| ledger_members | [参加者DB](specs/db/features/members.md) |
+| ledger_people | [人物DB](specs/db/features/persons.md) |
+| ledger_invitations | [招待DB](specs/db/features/invitations.md) |
+| operation_requests | [業務成功再送記録](ledger-operation-retries.md) |
 
 <a id="ledger-navigation-storage"></a>
 
 ### 家計簿一覧順序・最終選択の保存構成
 
-`ledger_navigation` を家計簿側のアカウント別管理テーブルとする。
-
-| 列 | SQLite型 | NULL | 制約・内容 |
-| --- | --- | --- | --- |
-| `auth_user_id` | TEXT | 不可 | 主キー。認証アカウントへのRESTRICTのFK |
-| `order_revision` | TEXT | 不可 | API発行UUID v4、小文字N形式。本人の家計簿一覧の構成・順序の版 |
-| `last_opened_ledger_id` | TEXT | 可 | 最後に開いた家計簿ID。家計簿へのRESTRICTのFK。参加行へのFKは設けない |
-
-- `ledger_members.display_order` に本人の各参加家計簿の順位値を非負のInt32（INTEGER NOT NULL、範囲CHECK）として保持する。並び順の採番・欠番・同順位の扱いは[表示順管理](#master-order-storage)に従う。別の並び順テーブルは設けない。
-- 管理行は認証アカウント作成時には生成しない。家計簿側で、一覧順序版または最終選択の保存に管理行が必要となった最初の処理で、初期UUID v4と最終選択NULLを設定して生成する。初回の一覧GETも必要時の初期化を含む。初期化済みの行を上書きせず、同時初期化でも主キーとトランザクションにより一つの管理行・一つの初期版に収束させる。初期化と一覧取得または業務変更を整合させ、応答には確定した版を使用する。
-- 参加家計簿の追加・除外・並び替えによる版更新は参加行の変更と原子的に確定する。参加0件になっても管理行・順序版は保持する。家計簿自体の削除では対象家計簿を指す `last_opened_ledger_id` をNULLにし、管理行は削除しない。参加構成が変わるアカウントだけ順序版を更新する。通常の参加解除では最終選択を維持する。最終選択の取得・更新条件はAPI正本に従う。
-- 認証側のテーブル・アカウント作成処理に家計簿用の列や初期化処理を追加しない。認証基盤は家計簿側を参照せず、家計簿側が認証済みアカウントIDを使用する。認証アカウントへの既存の参照整合性は維持する。
+[家計簿DB](specs/db/features/ledgers.md#ledger_navigation)を参照する。
 
 <a id="ledger-invitations-storage"></a>
 
 ### 家計簿招待の保存構成
 
-| 列名 | 内容 |
-| --- | --- |
-| `id` | API生成の招待UUID・主キー |
-| `ledger_id` | 参加先の家計簿ID |
-| `token_hash` | [招待API](specs/api/features/invitations.md#3-招待の値業務制約)のトークン文字列のSHA-256ハッシュ。NOT NULL、UNIQUE。検索・照合・一意性保証に使う |
-| `created_by_auth_user_id` | 発行したアカウントID |
-| `created_at_utc` | 発行日時 |
-| `expires_at_utc` | 有効期限 |
-| `used_by_auth_user_id` | 使用したアカウントID。未使用はNULL |
-| `used_at_utc` | 使用日時。未使用はNULL |
-| `revoked_at_utc` | 取消日時。未取消はNULL |
-
-`used_by_auth_user_id` と `used_at_utc` は未使用時はともにNULLとし、招待消費時に参加者追加と同じトランザクションで設定する。状態は使用・取消日時と現在のUTC日時から判定する。期限切れ・使用済み・取消済みの行も保持し、自動削除しない。家計簿自体の削除は[家計簿API](specs/api/features/ledgers.md)に従う。家計簿・発行者・使用者にRESTRICTのFK、`token_hash` に一意制約、家計簿IDと期限の複合索引を設ける。発行の成功記録は共通の `operation_requests` に `ledger-invitation.create` として保存する。外部契約は[招待API](specs/api/features/invitations.md)を参照する。
-
-招待トークンはハッシュのみ保存し、平文・復元可能な暗号文を保存しない。preview・acceptの照合は入力トークンのハッシュを用いる。ハッシュはトークン文字列を大文字・小文字の変換や空白除去をせずに計算する。アカウント登録招待の保存契約とは分離する。
+[招待DB](specs/db/features/invitations.md)を参照する。
 
 <a id="支払方法の有効期間dec-119基本仕様確定未実装"></a>
 <a id="支払方法の候補表示dec-120仕様確定未実装"></a>

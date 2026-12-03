@@ -72,7 +72,7 @@ docs/specs/api/
 
 ## 3. 機能別の実装状況・契約参照先
 
-**実装時の参照順**：第2節の共通・認証正本と対象機能の正本 → 下表の対象機能の実装台帳 → 共通差分の必要箇所 → 対応するDB・画面正本・テスト。DEC-438〜487の横断変更は[HTTP境界・通信](implementation/http.md)・[JSON・業務契約・再送](implementation/contracts.md)を参照する。決定経緯は[決定履歴](../../13-glossary-decisions.md)にあり、実装・検証済みとは扱わない。正式リリース前はMigrationを追加しない。
+**実装時の参照順**：第2節の共通・認証正本と対象機能の正本 → 下表の対象機能の実装台帳 → 共通差分の必要箇所 → 対応するDB・画面正本・テスト。DEC-438〜487の横断変更は[HTTP境界・通信](implementation/http.md)・[JSON・業務契約・再送](implementation/contracts.md)を参照する。決定経緯は[決定履歴](../../13-glossary-decisions.md)にあり、実装・検証済みとは扱わない。DB初期化・Migrationの運用境界は[DB初期化](../../42-api-foundation.md#db初期化登録復旧コマンド)に従う。
 
 **判定基準（APIのみ）**：実装済み＝対象範囲の確定API契約に対応するコードがある。一部実装済み＝実装済みのAPIがあり、確定契約への未対応部分が残る。未実装＝対象APIがない。未決定の仕様を実装済みと数えず、文書移行・WinUI接続・運用環境での検証とは区別する。状態は現行コード・関連テストと確定契約を照合して判断する。
 
@@ -91,9 +91,9 @@ docs/specs/api/
 | レシート履歴候補・自動補完 | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [履歴API](features/receipt-history.md)、[候補画面](../../ledger-receipt-suggestions.md) | 移行済み |
 | 振替 | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [振替API](features/transfers.md)、[DB](../../ledger-transfer-db.md) | 移行済み |
 | 振替履歴 | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [振替履歴API](features/transfer-history.md) | 移行済み |
-| 残高 | 未実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [残高API](features/balances.md)、[残高DB](../../ledger-balance-db.md)、[残高画面](../../ledger-balance-ui.md) | 移行済み |
-| 推算残高 | 未実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [推算残高API](features/balance-estimates.md)、[残高DB](../../ledger-balance-db.md)、[残高画面](../../ledger-balance-ui.md) | 移行済み |
-| 支払メモ | 未実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [支払メモAPI](features/payment-memos.md)、[支払メモDB](../../ledger-payment-memo-db.md)、[支払メモ画面](../../ledger-payment-memo-ui.md) | 移行済み |
+| 残高 | 未実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [残高API](features/balances.md)、[残高DB](../db/features/balances.md)、[残高画面](../../ledger-balance-ui.md) | 移行済み |
+| 推算残高 | 未実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [推算残高API](features/balance-estimates.md)、[残高DB](../db/features/balances.md)、[残高画面](../../ledger-balance-ui.md) | 移行済み |
+| 支払メモ | 未実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [支払メモAPI](features/payment-memos.md)、[支払メモDB](../db/features/payment-memos.md)、[支払メモ画面](../../ledger-payment-memo-ui.md) | 移行済み |
 | 集計・分析 | 未実装 | 科目別・収支・残高の集計と内訳。API詳細は後続設計 | [共通UI](../../../UI_DESIGN.md)、[新旧比較台帳](../../legacy-new-final-parity-matrix.md) | 契約未整理 |
 | ポイント | 未実装 | ポイント設定・取引。採用範囲・API詳細は後続設計 | [家計簿DB・モデル](../../ledger-core-schema.md) | 契約未整理 |
 

@@ -6,7 +6,7 @@
 
 - 対象：参加中の家計簿の一覧・個別参照、作成、指定／最後の家計簿を開く、家計簿名の変更、アカウント別並び順の保存、家計簿の削除。
 - Clientの操作者情報の再取得：[画面共通処理](../../../ledger-person-conflicts.md)。
-- 関連契約：[家計簿共通前提](../../../ledger-core-principles.md)、[家計簿DB](../../../ledger-core-schema.md)、[参加者API](members.md)、[招待API](invitations.md)、[人物API](persons.md)、[科目API](categories.md)、[支払方法API](payment-methods.md)、[支払メモAPI](payment-memos.md)。
+- 関連契約：[家計簿共通前提](../../../ledger-core-principles.md)、[家計簿DB](../../db/features/ledgers.md)、[参加者API](members.md)、[招待API](invitations.md)、[人物API](persons.md)、[科目API](categories.md)、[支払方法API](payment-methods.md)、[支払メモAPI](payment-memos.md)。
 - 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
 
 ## 2. エンドポイントと権限
@@ -83,7 +83,7 @@ DELETEの要求クエリは次のとおり。本文は[共通入力・検証](..
 
 作成POSTの初回201では、作成された家計簿の個別GETのURL（`/ledgers/{ledgerId}`）を `Location` ヘッダーで返す。UUIDは[共通UUID契約](../common/validation.md#uuid)に従う。同一成功要求の再送は200とし、第7節に従う。
 
-家計簿一覧の保存順は[DBの表示順管理](../../../ledger-core-schema.md#master-order-storage)に従う。
+家計簿一覧の保存順は[DBの表示順管理](../../db/common.md#表示順管理)に従う。
 
 ### 家計簿一覧JSONオブジェクト
 
@@ -130,7 +130,7 @@ GETと2つの開くPOSTは共有参照枠、作成POST・PATCH・DELETE・並び
 | 400 | `invalid_input` | 未知・重複クエリ、DELETEの必須クエリ欠落・UUID不正 | 該当クエリ名 |
 | 400 | `invalid_input` | 個別項目の型・値・必須キーの欠落、空UUIDなどの不備 | 該当項目名 |
 | 400 | `invalid_input` | 並び順の配列・要素・全家計簿ID集合の不備 | `ledgerIds` |
-| 400 | `invalid_input` | 新規家計簿を末尾に追加する際、[DBの表示順管理](../../../ledger-core-schema.md#master-order-storage)で定める順位値の上限を超える | 省略 |
+| 400 | `invalid_input` | 新規家計簿を末尾に追加する際、[DBの表示順管理](../../db/common.md#表示順管理)で定める順位値の上限を超える | 省略 |
 | 403 | `forbidden` | 名前変更・削除に必要な家計簿Admin権限がない | 省略 |
 | 404 | `not_found` | 指定家計簿の不存在・未参加、作成再送時に現在の参加がない | 省略 |
 | 422 | `request_conflict` | 成功記録のある要求IDの再利用で第7節の同一性条件を満たさない | 省略 |
@@ -175,7 +175,7 @@ GETと2つの開くPOSTは共有参照枠、作成POST・PATCH・DELETE・並び
 ### 原子性と認可
 
 - 個別GETでは取得前に対象家計簿への参加・必要な権限を確認する。取得に失敗したときは取得済みのデータを返さない。
-- 成功応答の家計簿一覧と順序版は[共通の読取整合性](../common/concurrency.md#読取整合性)と[書込の原子性](../common/concurrency.md#原子性認可)に従い、書込時は変更後の状態を返す。順序版は家計簿側で必要時に初期化・管理し、参加0件でも保持する。同時初期化でも確定した同じ版を返す（その間に順序版を変更する業務操作がない場合）。初期化は[DB保存構成](../../../ledger-core-schema.md#ledger-navigation-storage)に従い、認証側のアカウント作成には依存しない。
+- 成功応答の家計簿一覧と順序版は[共通の読取整合性](../common/concurrency.md#読取整合性)と[書込の原子性](../common/concurrency.md#原子性認可)に従い、書込時は変更後の状態を返す。順序版は家計簿側で必要時に初期化・管理し、参加0件でも保持する。同時初期化でも確定した同じ版を返す（その間に順序版を変更する業務操作がない場合）。初期化は[DB保存構成](../../db/features/ledgers.md#ledger_navigation)に従い、認証側のアカウント作成には依存しない。
 - 作成POST・PATCH・並び順PUT・DELETEおよび最終選択を保存する2つの開くPOSTは[書込の原子性](../common/concurrency.md#原子性認可)に従う。DELETEでは関連データ削除前に同一書込トランザクション内で参加・Admin権限を確認し、自身の削除処理による参加者行の消滅を権限喪失と扱わない。
 - 家計簿作成・招待参加・参加解除による構成変更と順序版の更新も当該操作と原子的に確定する。
 

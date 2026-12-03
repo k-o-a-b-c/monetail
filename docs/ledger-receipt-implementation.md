@@ -6,13 +6,13 @@
 
 | 実装対象 | 主な正本 | 追加で確認 |
 | --- | --- | --- |
-| DB4表・SQLiteモデル | [レシートDB](ledger-receipt-schema.md) | [既存の初期化方式](42-api-foundation.md#db初期化登録復旧コマンド)、[科目・支払方法モデル](ledger-core-schema.md) |
+| DB4表・SQLiteモデル | [レシートDB](specs/db/features/receipts.md) | [既存の初期化方式](42-api-foundation.md#db初期化登録復旧コマンド)、[科目・支払方法モデル](ledger-core-schema.md) |
 | 計算・保存/読取API | [レシートAPI](specs/api/features/receipts.md) | [計算契約](12-calculation-contract.md)、[再送契約](ledger-operation-retries.md) |
 | 一覧GET・カーソル | [レシートAPI](specs/api/features/receipts.md) | [画面の一覧操作](ledger-receipt-ui.md) |
 | 候補GET・店名補完 | [履歴API](specs/api/features/receipt-history.md) | [レシートAPI](specs/api/features/receipts.md) |
 | Windows Client・WinUI | [レシート画面](ledger-receipt-ui.md) | [共通UI](../UI_DESIGN.md)、[入力コントロール](59-input-controls-design.md)、[履歴候補](ledger-receipt-suggestions.md) |
 
-**重要：DBの運用境界。正式リリース前はEF Core Migrationを追加・適用せず、`initialize-db`が現在のEFモデルから新規・空DBへ最新スキーマを一括作成する。既存API DBを通常起動で自動改造しない。正式リリース後はMigrationを導入する（初回移行方式・運用手順はリリース準備時に確定）。** 正本は[API起動・DB初期化](42-api-foundation.md)。
+**重要：DB初期化・Migrationの運用境界は[API起動・DB初期化](42-api-foundation.md#db初期化登録復旧コマンド)に従う。**
 
 ## 実装PRの推奨分割
 
@@ -75,13 +75,13 @@ PR #189の遷移構造を利用し、[DEC-268・269・267](ledger-receipt-ui.md#
 
 ## DB実装の判断境界
 
-**初回DB実装PRに着手する際は、既存文書の「提案」をユーザー承認済みと推定しない。** [DB4表の物理設計](ledger-receipt-schema.md)に含まれる規則を次のように分ける。
+[DB4表の物理設計](specs/db/features/receipts.md)を確定仕様とし、未決定事項・実装差分は[業務DB実装台帳](specs/db/implementation/business.md#レシート)で扱う。未承認の仕様は独断で追加しない。
 
 | 区分 | 例と対応 |
 | --- | --- |
-| **確定済み・必須** | 家計簿単位の複合PK/FK・家計簿間参照禁止、子ID維持、同一レシート内の同一科目1グループ、監査アカウントRESTRICT FK、周期・金額・列挙値の検証、明細ごとの実税率、**初期DB作成は最新モデルで行いMigrationを使わない**。既存の決定と文書の要件として実装 |
-| **物理設計案・承認確認** | DB文書で確定と明示されていない**列・列型・CHECK/FKの物理詳細**。業務挙動に影響する変更・新制限は独断で追加しない。必要ならDB実装前に採用可否を確認 |
-| **性能・内部実装の選択** | キーセット一覧の`(ledger_id,transaction_at,receipt_id)`索引はDEC-231との整合を必須とする。支払方法条件に対する追加複合索引は**候補**であり、正しさの仕様とは別。実行計画・回帰テストで必要性を示し、追加する場合はPRに理由を記載。独自のユーザー向け制限やDB列は増やさない |
+| **確定済み・必須** | 家計簿単位の複合PK/FK・家計簿間参照禁止、子ID維持、同一レシート内の同一科目1グループ、監査アカウント・マスタ参照のRESTRICT FK、レシート内部のCASCADE FK（[DB正本](specs/db/features/receipts.md#保存削除時の整合性)）、周期・金額・列挙値の検証、明細ごとの実税率、**初期DB作成は最新モデルで行いMigrationを使わない**。既存の決定と文書の要件として実装 |
+| **物理設計案・承認確認** | 確定DB正本にない列・制約・業務挙動に影響する変更は独断で追加しない。必要なら実装前に採用可否を確認 |
+| **性能・内部実装の選択** | キーセット一覧の`(ledger_id,transaction_at,id)`索引はDEC-231との整合を必須とする。支払方法条件に対する追加複合索引は**候補**であり、正しさの仕様とは別。実行計画・回帰テストで必要性を示し、追加する場合はPRに理由を記載。独自のユーザー向け制限やDB列は増やさない |
 
 ## PR工程別・実装前確認と受入検証
 
@@ -89,7 +89,7 @@ PR #135の「実装前に残る確認事項」を工程別に整理した一覧�
 
 | 元の論点 | 実装時期と必要な確認 |
 | --- | --- |
-| 取引日時の詳細書式 | **DB・詳細/一覧API（PR1・3・4）**：DEC-253のローカル日時`yyyy-MM-ddTHH:mm:ss`をDB/API全体で統一。監査日時UTCと区別。旧データの秒未満精度は移行時に検証 |
+| 取引日時の詳細書式 | **DB・詳細/一覧API（PR1・3・4）**：APIはDEC-253のローカル日時`yyyy-MM-ddTHH:mm:ss`、DBは[共通DB仕様](specs/db/common.md#日付時刻日時の保存)の標準マッピング。入力形式はAPIで検証し、監査日時UTCと区別する |
 | 旧版`total`がNULLのデータ | **旧DB引継ぎ時**：新DBの`total_amount INTEGER NOT NULL`は確定。旧実データのNULLを**自動0変換しない**。個別対応を要する |
 | 主キーとID一意性 | **DB（PR1）**：全4表が`ledger_id`を含む複合PK。レシート・グループ・明細のID単独UNIQUEは設けず、複合FKによる家計簿分離をテスト |
 | 監査アカウント参照と削除 | **DB（PR1）**：作成者・更新者を認証アカウントへRESTRICT FK。将来のアカウント物理削除/退会の業務設計は対象外 |
@@ -108,4 +108,4 @@ PR #135の「実装前に残る確認事項」を工程別に整理した一覧�
 - 物理設計で未承認の列・制約の採用可否は、上記**DB実装の判断境界**に従う。性能索引はユーザー向け仕様と区別し、必要性を計測してPRで説明する。
 - API・計算・旧データ移行に関する未決定事項は[API実装台帳](specs/api/README.md)および上記の工程別参照先に従う。画面上の標準コントロール差異やIME／フォーカスは実機で検証する。
 - 旧Windows版DBの実データ移行（`total=NULL`等）。**新API DBの現行モデル初期化**と**旧Windows版からの業務データ移行**は別工程。
-- リリース後のMigrationの初回導入・アップグレード／ロールバック方針はリリース準備時に設計し、正式リリース前の実装PRへ先取りしない。
+- Migrationの設計時実行環境の実装差分は[共通の実装台帳](specs/db/implementation/auth.md#migrationの設計時実行環境認証業務共通)を参照する。
