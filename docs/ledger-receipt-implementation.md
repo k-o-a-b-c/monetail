@@ -12,7 +12,7 @@
 | 候補GET・店名補完 | [履歴API](specs/api/features/receipt-history.md) | [レシートAPI](specs/api/features/receipts.md) |
 | Windows Client・WinUI | [レシート画面](ledger-receipt-ui.md) | [共通UI](../UI_DESIGN.md)、[入力コントロール](59-input-controls-design.md)、[履歴候補](ledger-receipt-suggestions.md) |
 
-**重要：DBの運用境界。正式リリース前はEF Core Migrationを追加・適用せず、`initialize-db`が現在のEFモデルから新規・空DBへ最新スキーマを一括作成する。既存API DBを通常起動で自動改造しない。正式リリース後はMigrationを導入する（初回移行方式・運用手順はリリース準備時に確定）。** 正本は[API起動・DB初期化](42-api-foundation.md)。
+**重要：DBの運用境界は[API起動・DB初期化](42-api-foundation.md#db初期化登録復旧コマンド)に従う。正式リリース前は設計時実行環境のみ整備し、Migrationの生成・適用は行わない。**
 
 ## 実装PRの推奨分割
 
@@ -108,4 +108,4 @@ PR #135の「実装前に残る確認事項」を工程別に整理した一覧�
 - 物理設計で未承認の列・制約の採用可否は、上記**DB実装の判断境界**に従う。性能索引はユーザー向け仕様と区別し、必要性を計測してPRで説明する。
 - API・計算・旧データ移行に関する未決定事項は[API実装台帳](specs/api/README.md)および上記の工程別参照先に従う。画面上の標準コントロール差異やIME／フォーカスは実機で検証する。
 - 旧Windows版DBの実データ移行（`total=NULL`等）。**新API DBの現行モデル初期化**と**旧Windows版からの業務データ移行**は別工程。
-- リリース後のMigrationの初回導入・アップグレード／ロールバック方針はリリース準備時に設計し、正式リリース前の実装PRへ先取りしない。
+- Migrationの初回導入・アップグレード／ロールバック方針はリリース準備時に設計する。設計時実行環境の事前整備は[DB初期化](42-api-foundation.md#db初期化登録復旧コマンド)に従う。

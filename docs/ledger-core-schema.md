@@ -105,7 +105,7 @@ HTTP・JSON・認証・認可・失敗応答の正本は[共通税区分・税�
 
 <a id="category-master-development-databases"></a>
 
-**正式リリース前は**DEC-141に従ってMigration・Snapshot・履歴を使わず、最新EFモデルから新規API DBを作成する。旧11列・8列を含む既存API用DBを自動変換せず、保持したうえで別の新規DBを明示的に準備する。**リリース後にはMigrationを導入**し、その具体的な初回手順はリリース準備時に定める。既存ファイルや認証データを本変更で削除・初期化しない。現行の正しいDBは再初期化で保存値を変えない。手順と拒否条件は[DB初期化](42-api-foundation.md#db初期化登録復旧コマンド)に集約する。
+既存API用DBの非変更、新規DB作成、Migrationの準備・運用境界は[DB初期化](42-api-foundation.md#db初期化登録復旧コマンド)に従う。
 
 ### 後続レシート実装への引き継ぎ（DEC-139以降・DB基盤実装済み）
 
