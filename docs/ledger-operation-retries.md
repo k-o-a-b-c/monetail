@@ -1,6 +1,6 @@
 # 共通再送記録のDB仕様（operation_requests）
 
-[← 人物API・DBの入口](ledger-person-api.md)
+[文書INDEX](INDEX.md)
 
 外部契約は[業務APIの共通再送契約](specs/api/common/retries.md)、実装状況は[API実装台帳](specs/api/README.md)を正本とする。
 
