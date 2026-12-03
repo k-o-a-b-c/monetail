@@ -1,62 +1,63 @@
 # 文書の入口と更新先
 
-**機能を変えるときは、対応する正本だけを更新する。** README・ロードマップ・決定履歴へ同じ仕様を転記しない。API実装状況・未対応差分はAPI実装・移行台帳、WinUIの実装状況は画面台帳で管理し、他文書への重複転記を避ける。リンク先が正しければ整合性は保てる。
+変更対象の正本を選び、他の文書からは正本へ直接リンクする。API・DB・WinUIの実装状況、未対応差分、検証結果は各台帳で管理する。
+
+## 新版の仕様
 
 | 内容 | 正本・更新先 |
 | --- | --- |
-| monetailの目的・主要概念・機能の全体像 | [製品概要](product-overview.md) |
-| 新版の業務規則・計算・権限（段階的に移行） | [業務仕様の入口](specs/business/README.md) |
-| 次の優先順位・残る作業 | [07 ロードマップ](07-roadmap.md) |
-| 認証・全体アカウント管理APIの6正本 | [認証API](specs/api/README.md#auth-api) |
-| 新APIのDB共通・機能別仕様・実装台帳 | [DB仕様の入口](specs/db/README.md) |
-| Windows Clientの認証・DPAPI・保存・復元・排他 | [Windows認証](auth-windows-oauth.md) |
-| Webの登録・ログイン・パスキー・全体アカウント管理 | [登録と管理の画面](ledger-onboarding.md) |
-| 新APIの共通・機能別仕様・実装台帳 | [API仕様の入口](specs/api/README.md) |
-| 共通税率履歴の同期CLI・Clientメモリキャッシュ | [同期CLI](42-api-foundation.md#税率履歴の全履歴同期cli)・[Clientキャッシュ](ledger-receipt-ui.md#全家計簿共通の税率履歴キャッシュ方針確定d4-aで実装) |
-| レシート専用入力・一覧・保存不可時のWinUI | [レシート画面](ledger-receipt-ui.md) |
-| 残高一覧・専用入力・推算表示・復旧 | [残高画面](ledger-balance-ui.md) |
-| 支払メモ右パネル・編集・推算連携 | [支払メモ画面](ledger-payment-memo-ui.md) |
-| 振替入力とホーム3一覧・画面動作・状態復旧 | [振替WinUI 3画面](ledger-transfer-ui.md) |
-| 旧振替との機能差分・旧DB移行方針 | [振替旧版比較・移行](ledger-transfer-legacy.md) |
-| レシートの候補入力・自動補完画面 | [候補画面](ledger-receipt-suggestions.md) |
-| 旧Windows版DBの一度きりの引継ぎ | [旧DB引継ぎ](ledger-core-transition.md) |
-| 科目管理画面 | [科目管理画面](specs/winui/features/category/README.md) |
-| 支払方法管理画面 | [支払方法管理画面](specs/winui/features/payment-method/README.md)・[画面台帳](screen-inventory.md) |
-| 人物仕様・人物画面 | [人物管理](ledger-persons.md) |
-| 参加者・人物対応 | [参加者管理](ledger-participants.md) |
-| 管理画面の共通エラー処理・操作者情報の更新 | [共通画面処理](specs/winui/common/management-errors.md) |
-| 登録・ログイン・家計簿ホーム | [新規利用](ledger-onboarding.md) |
-| 家計簿への招待・参加のWinUI・Web画面 | [招待画面](ledger-invitations.md) |
-| Windows版の接続・画面遷移 | [Windows接続](ledger-windows.md) |
-| API起動・設定・DB初期化・復旧の操作 | [42 起動・運用](42-api-foundation.md) |
-| 通信・認証・永続化・更新に関する配備共通要件 | [API配備・運用](deployment.md) |
-| Git不要のGHCR配布とDockerサーバーの具体的な接続手順 | [Docker配備例](deployment-examples/docker-tailscale.md) |
-| 構成の入口・旧見出しリンク | [04 構成](04-architecture.md) |
-| 旧VB.NET・Windows Forms・SQLite・旧版の処理 | [旧Windows版](architecture-legacy.md) |
-| 旧Windows版と新版の比較・未決定・計算／DB／実コードの監査記録 | [新旧比較の入口](legacy-new-comparison.md) |
-| 新Windows版の構成・WinUI 3・Client | [新Windows版](architecture-winui.md) |
-| APIの責務・依存・承認済み目標構成 | [API構成](architecture-api.md) |
-| リポジトリ配置・CI・関連資料 | [配置とCI](architecture-repository.md) |
-| 新WinUI 3の機能別仕様の分割・正本移行状況 | [機能別仕様の移行台帳](specs/winui/README.md) |
-| 新Windows版の画面一覧・遷移・実装状況・ナビゲーション見直し論点 | [画面台帳](screen-inventory.md) |
-| 新Windows版の共通UI・配置・フォント・高DPI基準 | [UI_DESIGN.md](../UI_DESIGN.md) |
-| 新Windows版のキー操作・日付と時刻の入力形式・補完 | [59 入力コントロール設計](59-input-controls-design.md) |
-| 検証件数・実行方法・採用する結果 | [tests/README](../tests/README.md) |
+| 製品概要 | [目的・基本概念・機能](specs/business/product-overview.md) |
+| 業務規則・計算・権限 | [業務仕様](specs/business/README.md) |
+| 認証・アカウント管理、業務API、実装台帳 | [API仕様](specs/api/README.md) |
+| DB共通・機能別仕様、実装台帳 | [DB仕様](specs/db/README.md) |
+| WinUIの機能別仕様・画面台帳 | [WinUI仕様](specs/winui/README.md)・[画面台帳・未決定事項](specs/winui/screen-inventory.md) |
+| WinUI共通のレイアウト・高DPI・入力操作 | [UI設計](../UI_DESIGN.md)・[ホームと共通フィルター](../UI_DESIGN.md#ホーム)・[入力コントロール](specs/winui/common/input.md) |
+| Webでの登録・ログイン・パスキー・アカウント管理 | [Webの認証画面](specs/web/onboarding.md#ブラウザーでの登録モード) |
+| Webでの家計簿への参加・招待エラー | [Webの参加確認](specs/web/ledger-invitations.md#家計簿の参加確認結果) |
 
-仕様を変更したら該当の正本、テスト構成や採用結果が変わったらtests/READMEを更新する。優先順位が変わらなければ07を更新しない。重要な新しい仕様判断だけ[13 決定履歴](13-glossary-decisions.md)へ追記し、過去の状態を遡って直さない。新しい改修ごとに番号付き文書を増やさない。
+## 新版のアーキテクチャ
 
-## Windows版を調べる場合
+- [APIの責務・依存・目標構成](architecture/api.md)
+- [WinUI 3とWindows Clientの構成](architecture/winui.md)・[Windows Clientの認証・保存・復元](architecture/windows-authentication.md)
+- [リポジトリ配置とCI](architecture/repository.md)
 
-- 操作: [09 ガイド](09-user-guide.md)／[01 機能](01-features.md)
-- DB: [02 定義](02-database.md)／[10 データフロー](10-data-flow.md)／[11 検査・バックアップ](11-db-audit.md)
-- 計算: [12 計算契約](12-calculation-contract.md)／[03 計算の説明](03-calculations.md)
-- 要望・課題: [08 Windows要件](08-requested-enhancements.md)／[05 課題](05-issues.md)
-- 個別仕様: 税端数[15](15-shop-tax-rounding-design.md)、入力[23](23-detail-input-validation.md)・[24](24-integer-money-expressions.md)、設定[19](19-database-startup-settings.md)、保存競合[18](18-stale-edit-protection.md)、保存時合計[39](39-receipt-saved-total-comparison.md)、Decimal[40](40-decimal-tax-calculation.md)・[41](41-decimal-discount-calculation.md)。その他は検索で必要な箇所だけ読む。
+## 配備と運用
 
-Windowsの個別仕様も、該当の契約・詳細だけを更新し、概要文書全てへの転記は不要。
+- [配備共通要件](deployment/README.md)・[DockerとTailscale Serveの構成例](deployment/docker-tailscale.md)
+- [API起動・DB初期化・管理CLI・復旧](deployment/api-operations.md)
 
-## 必要なときだけ読む履歴
+## 旧Windows版とデータ引継ぎ
 
-[決定履歴13](13-glossary-decisions.md)／[当初の判断14](14-decisions-2026-10-16.md)／[文書照合16](16-documentation-audit.md)／[実装・設計履歴](history.md)／[検証履歴](../tests/history.md)。**DEC番号は必要な行だけ検索し、決定履歴の全文を通常の実装時に読まない。** 当時の実装状態・件数・未決定を現在の契約と混同せず、現行仕様は上の正本を参照する。
+旧Windows版の資料はVB.NET／WinForms版の動作・DB・検証記録を調べるために使う。新版の仕様は上記の各正本を参照する。
 
-旧33・44〜57は互換リンクを残す案内文に置き換えた。元の実装記録や設計は履歴へ保持し、今後の通常の改修では更新しない。
+- [旧版資料の入口](legacy/README.md)
+- [新旧比較の入口](migration/feature-comparison.md)・[旧DBから新版への引継ぎ](migration/legacy-database.md)
+
+引継ぎに必要な差分は上記で確認できる。過去の比較・監査の原文と当時の実装状況は[固定リンク](history/README.md#新旧比較と新版の検証)を参照する。
+
+## 検証と判断履歴
+
+- [テスト・CIの正本](../tests/README.md)
+- [決定記録](history/decisions.md)・[設計・検証の履歴](history/README.md)
+
+DEC番号は必要な判断を探す識別子として使う。過去の判断を参照する際は判断時点の条件を確認する。
+
+## ロードマップ
+
+### 進め方
+
+Windows版の操作とデータ保全を尊重し、Webでの業務入力より先にWindows版をAPIへ接続する。Web化は必須とし、Web入力はレシート、次に振替を優先する（DEC-024）。
+
+### 現在地と次の作業
+
+- 認証は招待制を既定とし、設定で有効にする自己登録もAPIとWeb画面に対応済み。認証ライブラリの独立化は工程1-Aで実装した。認証契約への未対応差分は[認証の実装台帳](specs/api/implementation/auth.md)、構成の後続工程は[API構成](architecture/api.md#apiの責務と依存)を参照する。
+- WinUIは接続・ログイン・家計簿選択／作成／切替と、人物・科目・支払方法・参加者・招待の管理画面を実装している。記録ホームではレシートと振替の一覧が接続済みで、振替は入力・保存・削除にも対応する。レシートの画面からの全体保存、残高一覧・入力、支払メモ、集計・分析は後続。確定契約への差分と進捗は[画面台帳](specs/winui/screen-inventory.md)・[API実装台帳](specs/api/README.md#3-機能別の実装状況契約参照先)・[DB実装台帳](specs/db/README.md)を参照する。
+- Webは登録・ログイン・アカウント管理と家計簿招待の受領・参加確認を提供する。通常の家計簿作成・記録ホームや業務入力のWeb画面への接続は後続。
+
+### 残る確認・保留
+
+- 実Windowsでの操作、実レシート・実DBとの照合、実配備の切替・ロールバックとバックアップ復旧の確認。自動検証の範囲は[テスト・CI](../tests/README.md)を参照する。
+- 旧Windows版DBからの一度きりの[データ引継ぎ](migration/legacy-database.md)と、そのリハーサル。
+- ポイントの採用範囲と、WebのPC／スマートフォンでの業務画面。
+
+完了済みの作業や過去の候補は[履歴](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/history.md#note-07)へ保存した。履歴に残る未実施確認を完了済みとみなさない。検証結果は[tests/README.md](../tests/README.md)だけを更新する。

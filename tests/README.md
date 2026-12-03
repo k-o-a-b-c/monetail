@@ -1,6 +1,6 @@
 # テストの構成・実行と結果
 
-件数・実行方法・採用結果の正本。旧VB.NET版の検証と、新版WinUI 3・Clientの検証を区別する。過去の詳細は[CI検証記録](ci-verification-records.md)と凍結済みの[履歴](history.md)、旧Windows版の手動確認は[専用チェックリスト](legacy-manual-checks.md)を参照する。実装のない画面を検証済みとは扱わない。
+件数・実行方法・採用結果の正本。旧VB.NET版の検証と、新版WinUI 3・Clientの検証を区別する。過去の詳細は[CI検証記録](ci-verification-records.md)と凍結済みの[履歴](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/tests/history.md)、旧Windows版の手動確認は[専用チェックリスト](legacy-manual-checks.md)を参照する。実装のない画面を検証済みとは扱わない。
 
 | 対象 | 件数 |
 | --- | ---: |
@@ -13,21 +13,23 @@
 | Windows Presentation（接続先設定VM・記録ホーム/管理メニューVM・レシート/振替一覧VM・振替編集VM・レシート編集VM・管理4機能VM・投影・Command・共通ページング・復帰） | 205 |
 | Windowsの実DPAPI・保存 | 3 |
 | WinUI 3の製品起動・画面スモーク（専用入力／既存全画面の2プロセス・39シナリオ） | 2 |
-| CIの実行対象選択・成功結果の再利用・配布条件・税率JSON検証・WinUI構造検査（Python） | 103 |
-| 合計 | 3955 |
+| CIの実行対象選択・成功結果の再利用・配布条件・税率JSON検証・WinUI構造検査（Python） | 104 |
+| 合計 | 3956 |
+
+SQLite移行・旧DB照合テストは[旧版の元DDLと更新SQL](../docs/legacy/README.md#旧windows版の資料)を読み込む。税端数・新旧計算照合の共有JSONは [`tests/fixtures/`](fixtures/) に置く。MSBuildのコピー先ファイル名は従来と同じ。
 
 ## レシート・税率履歴の後続回帰検証
 
 以下は実装変更時に維持・確認する条件であり、今回の文書整理で新たに実行した結果ではない。
 
-- 税率履歴同期CLI：[運用契約](../docs/42-api-foundation.md#税率履歴の全履歴同期cli)に従い、dry-runの非変更、削除ガード、同値再適用時のID・revision保持、全件ロールバックを確認する。
-- 税率候補・正式計算：[レシート画面](../docs/ledger-receipt-ui.md#税率候補正式計算の画面接続工程6-d4-c実装済み)に従い、履歴0件のExempt初期非課税、履歴NULL・行欠落・課税0%の区別、期間端点・間隙・同率異区分、保存済み税率と下書き保持を確認する。履歴NULLの起源は明細の実税率に保存しない。
+- 税率履歴同期CLI：[運用契約](../docs/deployment/api-operations.md#税率履歴の全履歴同期cli)に従い、dry-runの非変更、削除ガード、同値再適用時のID・revision保持、全件ロールバックを確認する。
+- 税率候補・正式計算：[レシート画面](../docs/specs/winui/features/receipts.md#税率候補正式計算の表示)に従い、履歴0件のExempt初期非課税、履歴NULL・行欠落・課税0%の区別、期間端点・間隙・同率異区分、保存済み税率と下書き保持を確認する。履歴NULLの起源は明細の実税率に保存しない。
 - 金額計算・人物按分：[業務計算契約](../docs/specs/business/features/receipts.md#5-計算集計)に従い、0～3人、正負、税率混在、税込／税抜、端数方式の固定例で検証する。未決定の人物按分最終丸め等は確定しない。
-- 候補操作：[履歴候補画面](../docs/ledger-receipt-suggestions.md)・[入力仕様](../docs/59-input-controls-design.md)に従い、矢印・Tab・Esc・Enter、プレビューと業務値確定の分離、自由入力復元、次欄移動、IME・二重イベントを実画面で検証する。ComboBoxと[AutoSuggestBox](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.autosuggestbox)のEnterの挙動を混同しない。
+- 候補操作：[履歴候補画面](../docs/specs/winui/features/receipt-history.md)・[入力仕様](../docs/specs/winui/common/input.md)に従い、矢印・Tab・Esc・Enter、プレビューと業務値確定の分離、自由入力復元、次欄移動、IME・二重イベントを実画面で検証する。ComboBoxと[AutoSuggestBox](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.autosuggestbox)のEnterの挙動を混同しない。
 
 ## APIの構造変更と検証
 
-[API構成](../docs/architecture-api.md)の目標構成に移行する際の検証方針（未実施の検証を含む）。既存のテスト件数・採用結果を変更するものではない。
+[API構成](../docs/architecture/api.md)の目標構成に移行する際の検証方針（未実施の検証を含む）。既存のテスト件数・採用結果を変更するものではない。
 
 - APIの外部契約・業務上の振る舞いを中心に、ASP.NET Core標準のWebApplicationFactoryによる統合テストと本番と同じSQLiteプロバイダーを優先する。実際の認証基盤を使う試験、認可・排他・再送・ロールバック・DB制約の実DBによる試験を維持する。計算・複雑な業務ルールは必要に応じ単体テストを追加する。Mockは最小限とする。
 - 実行時とテスト時のDI・EFモデル・DB初期化・構造検証を照合する。認証サービス・Identity・OpenIddict・業務処理が同一Scoped DbContextを利用し、各操作に必要なトランザクションを共有できることを確認する。業務APIの受付時認証・認可と書込の原子性は[共通HTTP](../docs/specs/api/common/http.md#共通http境界認可)・[更新版・原子性](../docs/specs/api/common/concurrency.md)に従って検証し、受付後の失効だけによる中断・同じ認可条件の重複照会・応答圧縮形式を理由とする書込中断を要求しない。認証固有の確定前照合は[認証共通契約](../docs/specs/api/auth/security.md#検証順序とエラー応答)に従って検証する。アプリ固有設定の分離と認証ライブラリの業務非依存を、業務機能を参照しないテスト用ホストでも確認する。
@@ -51,13 +53,13 @@
 
 ローカルClient全1,210件・Presentation全205件（追加8件を含む）が成功。基点main `b61b773`の既存Windows全39シナリオ/995確認の成功を変更前結果として用いる。ソース`5eba367`の[Tests 45128332075](https://github.com/k-o-a-b-c/monetail/actions/runs/45128332075)が成功し、製品/検証用WinUI x64 Release・製品実起動、全39シナリオ/999確認（前半14/458、後半25/541）、個別3シナリオ、全件登録順照合・不正指定拒否・計測/撮影検証が成功した。両ビルド各5件の既存WUI2011を維持し、新規コンパイラー警告/エラーなし。今回の全件実行で既知のネイティブ停止/IME断続失敗は再発していないが、原因解消とは扱わない。git diff --check・C#構文・WinUI構造検査・文書内のローカル参照先検査も成功。以降は検証文書だけを更新し、同一入力の成功fingerprintを再利用する。最終CIは[PR #248](https://github.com/k-o-a-b-c/monetail/pull/248)へ記録する。途中の新規単体試験では、合成ストアがLoadごとに有効期限を変えて認証変更を起こしたことと、同じセッションの中断不能応答を待つテスト内の順序で失敗/停止した。固定の合成トークンと、旧応答の解放順を修正した。製品の認証判定・期待値・タイムアウトは緩和していない。最初のWindows CI [45128090496](https://github.com/k-o-a-b-c/monetail/actions/runs/45128090496)はClient全1,210件・Presentation全205件が成功し、WinUIビルドはRecordSearchStateにも必要なusingの削除でCS0246（続いてXAML WMC1509/9999）となった。該当usingを戻し、上記の再実行が成功した。
 
-Linux環境から実WindowsのIME/高DPI/タッチを手動検証していない。既知の断続的なネイティブ停止0xC000027B/0xC0000005とIME失敗は対象外・原因未解決のままとし、再実行成功だけで解決済みとしない。責務・状態・依存・コード量の比較は[構成正本](../docs/architecture-winui.md#記録ホームの取得マスタ更新の所有者)を参照する。
+Linux環境から実WindowsのIME/高DPI/タッチを手動検証していない。既知の断続的なネイティブ停止0xC000027B/0xC0000005とIME失敗は対象外・原因未解決のままとし、再実行成功だけで解決済みとしない。責務・状態・依存・コード量の比較は[構成正本](../docs/architecture/winui.md#記録ホームの取得マスタ更新の所有者)を参照する。
 
 <a id="management-mvvm-pr2"></a>
 
 ## 入力画面の標準Page化（Draft PR #246 / PR3）
 
-既存EditorViewをReceiptEditorPage/TransferEditorPageへ直接置換し、同じVM/Client編集状態を利用する。レシート全体保存は引き続き無効。責務・状態・行数の比較は[構成正本](../docs/architecture-winui.md#pr3入力pageへの移管)を参照する。
+既存EditorViewをReceiptEditorPage/TransferEditorPageへ直接置換し、同じVM/Client編集状態を利用する。レシート全体保存は引き続き無効。責務・状態・行数の比較は[構成正本](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md#pr3入力pageへの移管)を参照する。
 
 [RecordEditorLifecycleTests](Monetail.Windows.Presentation.Tests/RecordEditorLifecycleTests.cs)の追加8件で、既存ClientによるPOST/PUT/DELETE、不変要求と送信内容の明示再試行、409の区別・入力/旧revision保持、認証後の同じDraft/要求、レシートのマスタ失敗/再試行と未反映入力の保持、追加詳細GET/自動書込なし、二重解放を確認する。ローカルPresentation全197件と追加8件が成功し、Windowsの[Tests 45085891146](https://github.com/k-o-a-b-c/monetail/actions/runs/45085891146)でもClient全1,210件・Presentation197件が成功した。以降の同一入力はCIの成功fingerprintを再利用する。変更前はPR #244採用の[45021485046](https://github.com/k-o-a-b-c/monetail/actions/runs/45021485046)の成功結果を用いる。API/DB/Docker/旧Windows等の非変更対象も同じ既存CI選択に従い、構成合計3,882件を今回同時に全件実行した意味ではない。
 
@@ -105,7 +107,7 @@ WinApp CLIはこのLinux環境にないため未実行。Windows CIの製品/ス
 
 既存36シナリオは維持する。Receipt/TransferNavigationScenarioは、非表示旧PageのNameScopeを検索する代わりに離脱前のリング/通知を捕捉し、Pageが存在しない間は既存VMの行/選択、復帰後は新Pageの実ListViewと縦横位置を検証する。未訪問の非表示ログアウトメニューを直接選ぶ試験は、既存LogoutAsyncによる同じ未保存確認の取消を検証する。アカウント操作可否は編集離脱後に実際の管理Pageで確認する。ReceiptRecoveryScenarioは既存401復帰の同一入力/モデル/コントロール確認に、同じRecordHomePageの保持を加える。全画面の競合・再送・結果不明・管理401・IME/キーボード・保存後focusの条件/タイムアウトは緩和しない。
 
-構成・計測・PR2/3の未実装境界は[構成正本](../docs/architecture-winui.md#shellpagemvvm統合の3pr計画pr1--draft-pr-231)を参照する。管理詳細/入力Viewと既存ダイアログはWindow所有が残り、全画面の必要時生成/MVVM完了とは扱わない。
+構成・計測・PR2/3の未実装境界は[構成正本](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md#shellpagemvvm統合の3pr計画pr1--draft-pr-231)を参照する。管理詳細/入力Viewと既存ダイアログはWindow所有が残り、全画面の必要時生成/MVVM完了とは扱わない。
 
 ローカルReleaseでClient全1,210件・Presentation全168件（追加4、失敗/skipなし）が成功。Windows上のClient/Presentationは同一fingerprintの[成功ジョブ136970208928](https://github.com/k-o-a-b-c/monetail/actions/runs/44944967852/job/136970208928)を再利用する（当該実行全体は後続のpushで取消されたが、このジョブは完了・成功）。変更前はmain `e74c241`の[Tests 44940338238](https://github.com/k-o-a-b-c/monetail/actions/runs/44940338238)成功を採用し、API/DB/Docker/旧Windows/Windows実保存等の非変更部分はCI選択と成功fingerprintに従う。
 
@@ -129,7 +131,7 @@ WinApp CLIはこのLinux環境にないため未実行。Windows CIの製品/ス
 
 最終ソース`c895074`の[CI 44904312534・再実行](https://github.com/k-o-a-b-c/monetail/actions/runs/44904312534/attempts/2)は成功。製品/検証用WinUI x64 Release（各29件の既存WUI2011警告・0エラー）、製品起動、全36シナリオ/905確認（connection-flow163、追加5確認）、個別3シナリオ・全件照合・撮影・不正指定拒否・計測が成功した。成功実行では既存IME確認も通過し、0xC0000005/0xC000027Bは記録されていないが、過去の原因解決とは扱わない。ビルド後のWinUIレビューで、共通catch順・文言・認可反映/401退避とbusy/finally、フローの終了/取消・Page同一性を維持し、ShowError/SetOperationsEnabledの処理本体、API/DB/Client契約を変更していないことを確認した。
 
-責務・コールバック/公開面/状態/コード量と案の比較は[構成正本](../docs/architecture-winui.md#runasyncと認証失敗の責務pr-230)を参照する。XAML/新しいUI API・外部ライブラリは追加していない。WinApp CLIは環境にないため未実行。実API、実ブラウザーのパスキー、物理Windows手動IME/タッチ・高DPI・スクリーンリーダーは未検証。既存の断続的なIME/ネイティブ停止の原因を解決したとは扱わない。
+責務・コールバック/公開面/状態/コード量と案の比較は[構成正本](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md#runasyncと認証失敗の責務pr-230)を参照する。XAML/新しいUI API・外部ライブラリは追加していない。WinApp CLIは環境にないため未実行。実API、実ブラウザーのパスキー、物理Windows手動IME/タッチ・高DPI・スクリーンリーダーは未検証。既存の断続的なIME/ネイティブ停止の原因を解決したとは扱わない。
 
 ## ShowPageのホーム復帰Task（PR #229）
 
@@ -145,7 +147,7 @@ WinApp CLIはこのLinux環境にないため未実行。Windows CIの製品/ス
 
 ソース`4dc0705`の[CI 44894452227・初回](https://github.com/k-o-a-b-c/monetail/actions/runs/44894452227/attempts/1)は両Releaseビルド（各29件の既存WUI2011警告・0エラー）が成功した後、新規navigation試験の前に既存レシート一覧試験で0xC000027B（-1073741189）により停止した。直前のui-invokeはReceiptViewportScenario:155のReceiptBack（UIスレッド、Loaded/Root/Host/Enabled=True、Size=False、InvokeはReturnedまで記録）で、runtime-errorは空。原因未特定のため、製品/試験条件は変えず失敗Windowsジョブだけを同一コミットで再実行した。この停止と既存IME失敗は、新規試験の不備による失敗と区別する。同じソースの再実行では追加した遅延競合4確認が成功した後、新規503試験が読込中用InitialNoticeを失敗表示と誤認して失敗した。既存XAMLどおりInitialFailureを検証するよう取得先を訂正し、製品表示や期待するエラー状態は変更しない。続く`d34c396`の[CI 44895326713](https://github.com/k-o-a-b-c/monetail/actions/runs/44895326713)では新規競合/503/予期しない例外/即時401の7確認が成功した後、終了試験が閉鎖後に消去されたNameScopeからErrorNoticeを検索して失敗した。終了前に通知コントロールを取得し、同じ参照で表示不変を確認する方式へ訂正した。
 
-WinApp CLIは環境にないため未実行。今回新しいWinUI API/XAMLは追加せず、既存VM/Viewの復帰・標準の.NET Taskを使用する。実API、物理Windowsでの手動IME/タッチ・高DPI・スクリーンリーダーは未検証。過去の断続的IME/ネイティブ停止の原因解決とは扱わない。責務・状態/コード量の比較は[構成正本](../docs/architecture-winui.md#showpageのホーム復帰taskpr-229)を参照する。
+WinApp CLIは環境にないため未実行。今回新しいWinUI API/XAMLは追加せず、既存VM/Viewの復帰・標準の.NET Taskを使用する。実API、物理Windowsでの手動IME/タッチ・高DPI・スクリーンリーダーは未検証。過去の断続的IME/ネイティブ停止の原因解決とは扱わない。責務・状態/コード量の比較は[構成正本](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md#showpageのホーム復帰taskpr-229)を参照する。
 
 ## 起動・認証フローの寿命分離（PR #228）
 
@@ -153,7 +155,7 @@ WinApp CLIは環境にないため未実行。今回新しいWinUI API/XAMLは�
 
 ローカルReleaseの関連Client82件（家計簿・セッション・OAuth・保存、失敗/skipなし）、構造検査・git diff --checkは成功。最終ソース`a667711`の[Tests 44872802755](https://github.com/k-o-a-b-c/monetail/actions/runs/44872802755)は初回で成功し、製品/検証用WinUI x64 Release（各29件の既存WUI2011警告・0エラー）、製品起動、全36シナリオ/884確認（connection-flow158）、個別3シナリオ・全件照合・撮影・不正指定拒否・計測が成功した。初期ソース`97e71e7`の[Tests 44872241846](https://github.com/k-o-a-b-c/monetail/actions/runs/44872241846)も成功。その後、接続先保存後の認証確認をフローの読取寿命へ統一して回帰試験を追加し、最終ソースを確認した。今回のCIは失敗/再実行なし。
 
-変更前はmain `3c9da94`の[push Tests 44865122243](https://github.com/k-o-a-b-c/monetail/actions/runs/44865122243)成功を採用する。非変更のClient/Presentation/API/DB/Docker/旧Windows/Windows実保存等はCI選択・同じfingerprintの成功結果を再利用し、今回の新規実行件数へ加算しない。責務・状態/依存/コード量と増分の理由は[構成正本](../docs/architecture-winui.md#起動認証フローの寿命分離pr-228)を参照する。RunAsyncの通常業務エラー分類、OpenDestinationAsyncの家計簿/編集復帰順、Clientの認証/保存形式、API/DB/タイムアウトの契約を維持する。
+変更前はmain `3c9da94`の[push Tests 44865122243](https://github.com/k-o-a-b-c/monetail/actions/runs/44865122243)成功を採用する。非変更のClient/Presentation/API/DB/Docker/旧Windows/Windows実保存等はCI選択・同じfingerprintの成功結果を再利用し、今回の新規実行件数へ加算しない。責務・状態/依存/コード量と増分の理由は[構成正本](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md#起動認証フローの寿命分離pr-228)を参照する。RunAsyncの通常業務エラー分類、OpenDestinationAsyncの家計簿/編集復帰順、Clientの認証/保存形式、API/DB/タイムアウトの契約を維持する。
 
 今回の成功実行では既存IME確認を含めて通過し、0xC0000005/0xC000027Bは記録されていない。過去の断続的なIME/ネイティブ停止の原因解決とは扱わない。WinApp CLIは環境にないため未実行。実API接続、実ブラウザーのパスキー、物理Windowsでの手動IME/タッチ・高DPI・スクリーンリーダーは未検証。既存レシート保存APIの画面接続は未実装のままで、401復帰も今回の画面・合成HTTP経路の確認と区別する。
 
@@ -161,7 +163,7 @@ WinApp CLIは環境にないため未実行。今回新しいWinUI API/XAMLは�
 
 [LedgerCreatePageScenario](Monetail.WinUI.Smoke/LedgerCreatePageScenario.cs)を既存connection-flowへ追加し、未訪問Page/旧Grid/内部入力の未生成、所属0件/追加の表示差、名前Enterは作成せずフォーカス移動・Shift+Tab・Tab・Ctrl+Enter、所属確認0件の同一Page/入力/作成draft保持と補足結果、所属確認通信失敗時の認証/入力保持、更新中の二重操作拒否、ログアウト成功/失敗、同名再試行requestId保持と作成後の直接ホーム、更新後1件/複数/有効な最終家計簿への遷移、実メニューからの追加/キャンセル/再訪、更新中のPage離脱/Window終了と遅延応答拒否・4購読/Frame解放を検証する。既存connection-flowの作成入力検証/通信失敗/再試行と、既存36シナリオの401編集復帰・未保存保護・IME確認は維持する。
 
-ローカルReleaseの関連Client77件（家計簿・セッション・OAuth・保存）、XML・構造検査・git diff --checkは成功。訂正ソース`bee2788`の[Tests 44851502962・再実行](https://github.com/k-o-a-b-c/monetail/actions/runs/44851502962/attempts/2)が成功。製品/検証用WinUI x64 Release（各29件の既存WUI2011警告・0エラー）、製品起動、全36シナリオ/866確認（connection-flow140、追加21）、個別3シナリオ・全件照合・撮影・不正指定拒否・計測が成功した。変更前はmain `fdcb28a`の[push Tests 44847274137](https://github.com/k-o-a-b-c/monetail/actions/runs/44847274137)成功を採用し、Client/Presentation/API/DB/Docker/旧Windows/Windows実保存等の非変更部分はCI選択・同じfingerprintの成功結果を再利用する。画面契約は[所属0件の正本](../docs/ledger-onboarding.md#所属0件の家計簿作成画面)、責務・状態/コード量の比較は[WinUI構成](../docs/architecture-winui.md#家計簿作成pageと所属更新)を参照する。
+ローカルReleaseの関連Client77件（家計簿・セッション・OAuth・保存）、XML・構造検査・git diff --checkは成功。訂正ソース`bee2788`の[Tests 44851502962・再実行](https://github.com/k-o-a-b-c/monetail/actions/runs/44851502962/attempts/2)が成功。製品/検証用WinUI x64 Release（各29件の既存WUI2011警告・0エラー）、製品起動、全36シナリオ/866確認（connection-flow140、追加21）、個別3シナリオ・全件照合・撮影・不正指定拒否・計測が成功した。変更前はmain `fdcb28a`の[push Tests 44847274137](https://github.com/k-o-a-b-c/monetail/actions/runs/44847274137)成功を採用し、Client/Presentation/API/DB/Docker/旧Windows/Windows実保存等の非変更部分はCI選択・同じfingerprintの成功結果を再利用する。画面契約は[所属0件の正本](../docs/specs/winui/features/ledger-onboarding.md#所属0件の家計簿作成画面)、責務・状態/コード量の比較は[WinUI構成](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md#家計簿作成pageと所属更新)を参照する。
 
 初回の[Tests 44850991661](https://github.com/k-o-a-b-c/monetail/actions/runs/44850991661)は、新規試験で作成ボタン上のShift+Enterが前の欄へ移動すると誤認し、待機に失敗した。既存FormKeyboardはボタン上のEnterを標準の実行操作へ委ねるため、製品動作は変えず試験をShift+Tabへ訂正した。訂正ソース`bee2788`の[Tests 44851502962・初回](https://github.com/k-o-a-b-c/monetail/actions/runs/44851502962/attempts/1)では追加のPageケースを含むconnection-flow140確認と先行プロセス343確認が成功したが、既存の後続プロセスがレシート一覧試験中に終了コード0xC000027B（-1073741189）で停止した。直前のui-invoke診断はReceiptViewportScenarioのReceiptBack操作（UIスレッド、Loaded/Root/Host/Enabled=True、Size=False、InvokeはReturnedまで記録）で、runtime-errorは空。原因未特定のため無関係な製品・試験条件は変更せず、失敗Windowsジョブだけを同一コミットで1回再実行して成功した。再実行成功だけで原因解決とは扱わない。
 
@@ -169,7 +171,7 @@ WinApp CLIは環境にないため未実行。今回新しいWinUI API/XAMLは�
 
 ### PR #227の最終表示・検証仕様
 
-更新された[正本](../docs/ledger-onboarding.md#所属0件の家計簿作成画面)に合わせ、[LedgerCreatePresentationScenario](Monetail.WinUI.Smoke/LedgerCreatePresentationScenario.cs)を既存作成Page試験へ追加する。確定文言と2モードの表示、空白のみ/101文字の欄下エラーとInfoBar非使用、100文字への修正によるエラー解除・requestId未生成、共通IME合成ガード、狭幅/2倍文字サイズの模擬表示と縦スクロール、入力ラベル/HelpText/LiveSettingを確認する。既存[ConnectionScenario](Monetail.WinUI.Smoke/ConnectionScenario.cs)も欄下エラーを期待し、APIエラーは引き続き共有InfoBarを確認する。[LedgerCreatePageScenario](Monetail.WinUI.Smoke/LedgerCreatePageScenario.cs)は所属確認0件の補足結果、通信失敗/再確認開始時の結果クリア、右上24pxの共通ProgressRing・Page無効化・Page内Ringなしを追加確認する。
+更新された[正本](../docs/specs/winui/features/ledger-onboarding.md#所属0件の家計簿作成画面)に合わせ、[LedgerCreatePresentationScenario](Monetail.WinUI.Smoke/LedgerCreatePresentationScenario.cs)を既存作成Page試験へ追加する。確定文言と2モードの表示、空白のみ/101文字の欄下エラーとInfoBar非使用、100文字への修正によるエラー解除・requestId未生成、共通IME合成ガード、狭幅/2倍文字サイズの模擬表示と縦スクロール、入力ラベル/HelpText/LiveSettingを確認する。既存[ConnectionScenario](Monetail.WinUI.Smoke/ConnectionScenario.cs)も欄下エラーを期待し、APIエラーは引き続き共有InfoBarを確認する。[LedgerCreatePageScenario](Monetail.WinUI.Smoke/LedgerCreatePageScenario.cs)は所属確認0件の補足結果、通信失敗/再確認開始時の結果クリア、右上24pxの共通ProgressRing・Page無効化・Page内Ringなしを追加確認する。
 
 [LedgerWorkspaceTests](Monetail.Windows.Client.Tests/LedgerWorkspaceTests.cs)へ純粋な名前検証と既存draftの0/1/100/101文字での一致、Unicode空白/UTF-16境界を追加。入力検証はLedgerCreationDraft.ValidateNameへ一本化し、正規化・メッセージ・requestId・HTTP契約は変更しない。ローカルReleaseの関連Client82件（失敗/skipなし）、XML・構造検査・文書リンク・git diff --checkは成功。最終仕様ソース`f0bed95`の[Tests 44860332070](https://github.com/k-o-a-b-c/monetail/actions/runs/44860332070)は初回で成功。製品/検証用WinUI x64 Release（各29件の既存WUI2011警告・0エラー）、製品起動、全36シナリオ/874確認（connection-flow148）、個別3シナリオ・全件照合・撮影・不正指定拒否・計測が成功した。[Client/Presentationジョブ136712050636](https://github.com/k-o-a-b-c/monetail/actions/runs/44860332070/job/136712050636)でClient全1,210件・Presentation全164件が成功した。変更前は仕様文書コミット`422dd6b`の[Tests 44856943175](https://github.com/k-o-a-b-c/monetail/actions/runs/44856943175)成功を採用する。
 
@@ -181,7 +183,7 @@ PR #225統合後の正本に従い、[LedgerWorkspaceTests](Monetail.Windows.Cli
 
 [StartupBoundaryScenario](Monetail.WinUI.Smoke/StartupBoundaryScenario.cs)は0件は作成・1件以上は選択を確認し、所属1件でも未選択・開く無効で開始し、選択だけでは通信せず、開くの明示操作で1回だけ送信することを検証する。[LedgerChoiceScenario](Monetail.WinUI.Smoke/LedgerChoiceScenario.cs)の明示オープン404/認証失効を所属1件にも拡張し、404で一覧を自動再取得せず、選択と再操作可能状態を維持する。既存の401編集保持・通信失敗/再試行・10秒期限・Window/Page寿命の確認は維持する。
 
-ローカルReleaseの関連Client77件（家計簿・セッション・OAuth・保存）、構造検査・git diff --checkは成功。ソース`184f871`の[Tests 44844043974・再実行](https://github.com/k-o-a-b-c/monetail/actions/runs/44844043974/attempts/2)が成功。Client全1,205件・Presentation全164件（失敗/skipなし）、製品/検証用WinUI x64 Release（各29件の既存WUI2011警告・0エラー）、製品起動、全36シナリオ/845確認（connection-flow119）、個別3シナリオ・全件照合・撮影・不正指定拒否・計測が成功した。変更前はmain `ecbeaaa`の[push Tests 44843593510](https://github.com/k-o-a-b-c/monetail/actions/runs/44843593510)成功を採用する。API/DB/Docker/旧Windows/Windows実保存等の非変更部分はCI選択・同一fingerprintの成功結果を再利用する。選定仕様の正本は[新規利用](../docs/ledger-onboarding.md#所属1件以上で開く家計簿)、実装構成は[WinUI構成](../docs/architecture-winui.md#起動認証復帰の調停と通常業務の失敗通知)を参照する。
+ローカルReleaseの関連Client77件（家計簿・セッション・OAuth・保存）、構造検査・git diff --checkは成功。ソース`184f871`の[Tests 44844043974・再実行](https://github.com/k-o-a-b-c/monetail/actions/runs/44844043974/attempts/2)が成功。Client全1,205件・Presentation全164件（失敗/skipなし）、製品/検証用WinUI x64 Release（各29件の既存WUI2011警告・0エラー）、製品起動、全36シナリオ/845確認（connection-flow119）、個別3シナリオ・全件照合・撮影・不正指定拒否・計測が成功した。変更前はmain `ecbeaaa`の[push Tests 44843593510](https://github.com/k-o-a-b-c/monetail/actions/runs/44843593510)成功を採用する。API/DB/Docker/旧Windows/Windows実保存等の非変更部分はCI選択・同一fingerprintの成功結果を再利用する。選定仕様の正本は[新規利用](../docs/specs/winui/features/ledger-onboarding.md#所属1件以上で開く家計簿)、実装構成は[WinUI構成](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md#起動認証復帰の調停と通常業務の失敗通知)を参照する。
 
 [初回のWindows CI](https://github.com/k-o-a-b-c/monetail/actions/runs/44844043974/attempts/1)は、家計簿選択を含むconnection-flow119確認が成功した後、既存receipt-memosのReceiptMemoでIME確定Enter後のフォーカス移動を検出して失敗した（focus=ReceiptCategoryChoice、composing=False、保存済みメモ不変）。同じ診断は過去にも発生しており、今回メモ/IMEの製品・試験コードは変更していない。失敗Windowsジョブだけを同一コミットで1回再実行して成功した。期待値・タイムアウトは変更せず、原因は未特定で、再実行成功だけで解決とは扱わない。
 
@@ -193,7 +195,7 @@ PR #225統合後の正本に従い、[LedgerWorkspaceTests](Monetail.Windows.Cli
 
 PR #224時点の所属1件自動選択・404再取得の3ケースは、PR #225の確定仕様変更により廃止した。現在の[LedgerWorkspaceTests](Monetail.Windows.Client.Tests/LedgerWorkspaceTests.cs)は、下記PR #226の明示選択と取得失敗/認証失効を検証する。
 
-ローカルReleaseの関連Client77件（家計簿・セッション・OAuth・保存）、構造検査・文書リンク・git diff --checkは成功。ソース`6258d73`の[Tests 44829690209](https://github.com/k-o-a-b-c/monetail/actions/runs/44829690209)は初回で成功した。製品/検証用WinUI x64 Release（各29件の既存WUI2011警告・0エラー）、製品起動、全36シナリオ/840確認（connection-flow114）、個別3シナリオ・全件照合・撮影・不正指定拒否・計測が成功。ソース`6258d73`の[Client/Presentationジョブ136611302672](https://github.com/k-o-a-b-c/monetail/actions/runs/44829690209/job/136611302672)でClient全1,205件・Presentation全164件が成功（失敗/skipなし）。基点main `5afcee1`の[push Tests 44820225020](https://github.com/k-o-a-b-c/monetail/actions/runs/44820225020)を変更前成功記録として採用し、API/DB/Docker/旧Windows/Windows実保存等の非変更部分はCI選択・同一fingerprintの成功結果を再利用する。責務・依存/メソッド/フィールド/コード量の比較は[構成正本](../docs/architecture-winui.md#起動認証復帰の調停と通常業務の失敗通知)を参照する。
+ローカルReleaseの関連Client77件（家計簿・セッション・OAuth・保存）、構造検査・文書リンク・git diff --checkは成功。ソース`6258d73`の[Tests 44829690209](https://github.com/k-o-a-b-c/monetail/actions/runs/44829690209)は初回で成功した。製品/検証用WinUI x64 Release（各29件の既存WUI2011警告・0エラー）、製品起動、全36シナリオ/840確認（connection-flow114）、個別3シナリオ・全件照合・撮影・不正指定拒否・計測が成功。ソース`6258d73`の[Client/Presentationジョブ136611302672](https://github.com/k-o-a-b-c/monetail/actions/runs/44829690209/job/136611302672)でClient全1,205件・Presentation全164件が成功（失敗/skipなし）。基点main `5afcee1`の[push Tests 44820225020](https://github.com/k-o-a-b-c/monetail/actions/runs/44820225020)を変更前成功記録として採用し、API/DB/Docker/旧Windows/Windows実保存等の非変更部分はCI選択・同一fingerprintの成功結果を再利用する。責務・依存/メソッド/フィールド/コード量の比較は[構成正本](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md#起動認証復帰の調停と通常業務の失敗通知)を参照する。
 
 今回のCIは再実行なし。既存receipt-memosを含むIME確認も成功し、0xC0000005の記録はない。過去の断続的なIME/アクセス違反の原因解決とは扱わず、それらの対策・期待値/タイムアウト変更は混ぜていない。WinUIレビューでは通常業務7 partialの差分が未使用引数の除去のみで処理本体が不変であること、認証/権限のcatch順・通知文・busy/finally・取消/Frame同一性・復帰順と編集保持処理が不変であることを確認した。
 
@@ -201,7 +203,7 @@ WinApp CLIはこの環境にないため未実行。XAML・新しいUI APIは変
 
 ## 接続失敗画面のPage化（PR #223）
 
-[FailurePageScenario](Monetail.WinUI.Smoke/FailurePageScenario.cs)を既存connection-flowへ追加し、未訪問Page/旧Gridの未生成、表示と3操作/AutomationId、Tab/Shift+Tab、連続失敗と再試行成功、二重再試行防止、接続先変更・取消後の再訪・終了時のイベント/Frame解放、通信失敗時の保存認証保持を検証する。[StartupScenario](Monetail.WinUI.Smoke/StartupScenario.cs)は振替/レシート双方の401退避中に接続失敗を挟み、同一モデル・実コントロール・未確定入力を保って再試行し、マスタ取得後に復帰することと詳細GET/自動保存がないことを確認する。未承認の編集中Page遷移は引き続き拒否する。既存36シナリオ・10秒期限・認証失効/通信障害の区別・401復帰・選択/スクロール・IMEの確認を維持する。責務・状態/直接参照/コード量の比較は[構成正本](../docs/architecture-winui.md#接続失敗pageの生成解放)を参照する。
+[FailurePageScenario](Monetail.WinUI.Smoke/FailurePageScenario.cs)を既存connection-flowへ追加し、未訪問Page/旧Gridの未生成、表示と3操作/AutomationId、Tab/Shift+Tab、連続失敗と再試行成功、二重再試行防止、接続先変更・取消後の再訪・終了時のイベント/Frame解放、通信失敗時の保存認証保持を検証する。[StartupScenario](Monetail.WinUI.Smoke/StartupScenario.cs)は振替/レシート双方の401退避中に接続失敗を挟み、同一モデル・実コントロール・未確定入力を保って再試行し、マスタ取得後に復帰することと詳細GET/自動保存がないことを確認する。未承認の編集中Page遷移は引き続き拒否する。既存36シナリオ・10秒期限・認証失効/通信障害の区別・401復帰・選択/スクロール・IMEの確認を維持する。責務・状態/直接参照/コード量の比較は[構成正本](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md#接続失敗pageの生成解放)を参照する。
 
 ローカルReleaseのOAuth/セッション/保存の関連Client56件、構造検査・XML・git diff --checkは成功。最終ソース`46f05e1`の[Tests 44807453835・再実行](https://github.com/k-o-a-b-c/monetail/actions/runs/44807453835/attempts/2)が成功。製品/検証用WinUI x64 Release（各29件の既存WUI2011警告・0エラー）、製品起動、全36シナリオ/827確認（connection-flow101）、個別3シナリオ・全件照合・撮影・不正指定拒否・計測が成功した。基点main `6a6c0c8`の[push Tests 44804115524](https://github.com/k-o-a-b-c/monetail/actions/runs/44804115524)成功を基準とし、非変更のClient全1,202件・Presentation全164件・Windows保存/API/DB等はCIのfingerprintによる成功記録を再利用する。
 
@@ -213,7 +215,7 @@ WinApp CLIは環境にないため未実行。Microsoft LearnのFrame/PageとSDK
 
 ## LoginPage内へのブラウザー認証待ち統合（PR #222）
 
-[LoginPageScenario](Monetail.WinUI.Smoke/LoginPageScenario.cs)と既存connection-flowで、同一Pageの認証前/待機切替、表示対象と待機Tab/Enter、busy中の再オープン/取消、同じ要求URL、二重ログイン防止、取消/OAuth拒否からの再試行、確定中の操作禁止、待機/確定中のWindow終了・取得済み認証保持を確認する。通常離脱では4通知とPage参照を解放し、同じPage内の状態切替では解放しない。旧待機画面/操作列の製品・テスト参照は残っていない。既存36シナリオと401の編集モデル/実コントロール保持を維持する。責務・コード量・状態/依存の比較は[構成正本](../docs/architecture-winui.md#同一loginpage内のブラウザー認証待ち)を参照する。
+[LoginPageScenario](Monetail.WinUI.Smoke/LoginPageScenario.cs)と既存connection-flowで、同一Pageの認証前/待機切替、表示対象と待機Tab/Enter、busy中の再オープン/取消、同じ要求URL、二重ログイン防止、取消/OAuth拒否からの再試行、確定中の操作禁止、待機/確定中のWindow終了・取得済み認証保持を確認する。通常離脱では4通知とPage参照を解放し、同じPage内の状態切替では解放しない。旧待機画面/操作列の製品・テスト参照は残っていない。既存36シナリオと401の編集モデル/実コントロール保持を維持する。責務・コード量・状態/依存の比較は[構成正本](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md#同一loginpage内のブラウザー認証待ち)を参照する。
 
 ローカルReleaseはOAuth/セッション/保存の関連Client56件が成功。最終ソース`742faa2`の[Tests 44799874018](https://github.com/k-o-a-b-c/monetail/actions/runs/44799874018)が成功した。製品/検証用WinUI x64 Release（各29件の既存WUI2011警告・0エラー）、製品起動、全36シナリオ/815確認（connection-flow89）、個別3シナリオ・全件照合・撮影・不正指定拒否・計測が成功。変更前main `2c6cbf7`の[push Tests 44796338522](https://github.com/k-o-a-b-c/monetail/actions/runs/44796338522)成功を基準に、非変更のClient全1,202件・Presentation全164件・Windows保存/API/DB等はCIのfingerprintによる成功記録を再利用する。
 
@@ -223,7 +225,7 @@ WinApp CLIは環境にないため未実行。Microsoft LearnのFrame/PageとSDK
 
 ## ログイン画面のPage化（PR #221）
 
-[LoginPageScenario](Monetail.WinUI.Smoke/LoginPageScenario.cs)を既存connection-flowへ追加し、未訪問Page/旧Gridの未生成、Activate前の認証なし/通信0、標準Tab/Shift+Tab、通常再訪、共有InfoBar、2通知の購読/解放、認証取消とWindow終了を検証する。[StartupScenario](Monetail.WinUI.Smoke/StartupScenario.cs)の振替/レシート両方へ未承認のPage遷移を拒否する確認を追加した。既存の36シナリオ、ブラウザー成功/失効/ログアウト/接続先変更、同一モデル/コントロールを保つ401復帰と全件照合は維持する。責務・生成/解放・状態/コード量の比較は[構成正本](../docs/architecture-winui.md#ログインpageと認証前画面の責務)を参照する。
+[LoginPageScenario](Monetail.WinUI.Smoke/LoginPageScenario.cs)を既存connection-flowへ追加し、未訪問Page/旧Gridの未生成、Activate前の認証なし/通信0、標準Tab/Shift+Tab、通常再訪、共有InfoBar、2通知の購読/解放、認証取消とWindow終了を検証する。[StartupScenario](Monetail.WinUI.Smoke/StartupScenario.cs)の振替/レシート両方へ未承認のPage遷移を拒否する確認を追加した。既存の36シナリオ、ブラウザー成功/失効/ログアウト/接続先変更、同一モデル/コントロールを保つ401復帰と全件照合は維持する。責務・生成/解放・状態/コード量の比較は[構成正本](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md#ログインpageと認証前画面の責務)を参照する。
 
 ローカルReleaseはClientの認証/保存43件と接続先設定VM10件が成功。Windowsの最終ソース`07ea78f`の[Tests 44741503496](https://github.com/k-o-a-b-c/monetail/actions/runs/44741503496)も成功した。製品/検証用WinUI x64 Release（各29件の既存WUI2011警告・0エラー）、製品起動、全36シナリオ/807確認（connection-flow81）、個別3シナリオ、全件照合・撮影・不正指定拒否・計測が成功。新しい警告・期待値/タイムアウト緩和・テスト削減はない。
 
@@ -235,7 +237,7 @@ WinUI構造検査・XAML/XML・文書リンク・git diff --checkを確認した
 
 [SessionTests](Monetail.Windows.Client.Tests/SessionTests.cs)へ存在判定の通信なし/有効性と存在の区別/期限切れ/キャッシュなし/外部変更/保存先障害を5ケース、[StorageTests](Monetail.Windows.Client.Tests/StorageTests.cs)へ破損・復号不能・別接続先の保持を3ケース追加した。既存のトークン更新・拒否・失効・通信失敗時の保持は変更しない。ローカルReleaseは関連43件→Client全1,202件・Presentation全164件が成功。通常サンドボックスではMSBuildのIPCが拒否されたため、ローカルテストを追加権限で実行した。ローカルのNuGet脆弱性情報取得は接続不能によるNU1900が残り、Windows CIの復元/ビルド結果と区別する。
 
-[StartupScenario](Monetail.WinUI.Smoke/StartupScenario.cs)を既存connection-flowへ接続し、Activate前の認証なし/通信0/起動Pageなし、期限切れ更新→本人確認→家計簿取得の要求順、初回判定後の認証削除、離脱時のPage解放と遅延応答/保存先障害の拒否、Window終了の取消を追加する。保持中の振替/レシート編集へ接続エラーの再試行から戻る経路でも、同じモデル/未確定日付を保ち、Page解放でマスタ再取得を中断せず、詳細GET・自動保存をしないことを確認する。既存の未設定/初回接続/有効・無効認証/通信失敗/明示再試行/接続先変更/10秒タイムアウト/ブラウザー認証を維持し、承認済みの起動仕様に合わせて1秒遅延の期待値を即時ProgressRingへ置き換えた。Frame/Pageの所有者と通信数・コード/状態比較は[構成正本](../docs/architecture-winui.md#接続先設定のpageusercontrolmvvm)を参照する。
+[StartupScenario](Monetail.WinUI.Smoke/StartupScenario.cs)を既存connection-flowへ接続し、Activate前の認証なし/通信0/起動Pageなし、期限切れ更新→本人確認→家計簿取得の要求順、初回判定後の認証削除、離脱時のPage解放と遅延応答/保存先障害の拒否、Window終了の取消を追加する。保持中の振替/レシート編集へ接続エラーの再試行から戻る経路でも、同じモデル/未確定日付を保ち、Page解放でマスタ再取得を中断せず、詳細GET・自動保存をしないことを確認する。既存の未設定/初回接続/有効・無効認証/通信失敗/明示再試行/接続先変更/10秒タイムアウト/ブラウザー認証を維持し、承認済みの起動仕様に合わせて1秒遅延の期待値を即時ProgressRingへ置き換えた。Frame/Pageの所有者と通信数・コード/状態比較は[構成正本](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md#接続先設定のpageusercontrolmvvm)を参照する。
 
 最初のWindows実行は追加した終了テストで、閉じたWindowから名前検索したことによる取得エラーを検出した。終了前に保持したホスト参照で同じ解放条件を確認するよう修正した。次の実行は既存画面スイートの120秒上限に達した。診断JSONではconnection-flow全62確認を含む26シナリオ/580確認が成功し、合計118,863 msで最後のreceipt-tax-loadingが未実行だった。独立したconnection-flowを先行プロセスへ配分し、2プロセス/36シナリオ・各120秒・全期待値は維持する。カタログ全件照合も引き続きCIで行う。明示Captureでは両プロセスへ撮影指定を渡し、接続画面の画像は先行プロセスの出力先`transfer-editor/`へ保存する。停止/アクセス違反の根本解決と解釈せず、記録された時間超過への検証配分として扱う。
 
@@ -247,7 +249,7 @@ WinUI構造検査・XAML/XML・文書リンク・git diff --checkを確認した
 
 [ConnectionSettingsViewModelTests](Monetail.Windows.Presentation.Tests/ConnectionSettingsViewModelTests.cs)の10ケースで、通信しない初期化、既存ApiEndpointと同じ不正URL5種の拒否/原文保持、URL修正、処理状態/Command可否、解析済み候補、明示再試行、キャンセル通知、画面解放/二重破棄/進行中確認の中断を確認する。最小10件→Presentation全164件がローカルReleaseで成功。
 
-既存connection-flowと振替401の参照先を新しい共有View/初回ホストへ変更し、表示判定は祖先の可視状態も確認する。期待値・タイムアウトを緩和せず、Activate前の初回対象/通信なし、管理Viewの必要時生成、双方向URLバインド、通常離脱・再訪、Enter、接続失敗時の設定/認証保持、同じ候補による再試行、変更先へ旧Bearerを送らないこと、キャンセル、Window終了による確認中断を追加する。新旧URLフォームの併存はなく、Window内部参照/寿命は[構成正本](../docs/architecture-winui.md#接続先設定のpageusercontrolmvvm)を参照する。
+既存connection-flowと振替401の参照先を新しい共有View/初回ホストへ変更し、表示判定は祖先の可視状態も確認する。期待値・タイムアウトを緩和せず、Activate前の初回対象/通信なし、管理Viewの必要時生成、双方向URLバインド、通常離脱・再訪、Enter、接続失敗時の設定/認証保持、同じ候補による再試行、変更先へ旧Bearerを送らないこと、キャンセル、Window終了による確認中断を追加する。新旧URLフォームの併存はなく、Window内部参照/寿命は[構成正本](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md#接続先設定のpageusercontrolmvvm)を参照する。
 
 基点main ef4f043の[Tests 44656381917](https://github.com/k-o-a-b-c/monetail/actions/runs/44656381917)ではClient等が成功、WinUIは未変更transfer-listの保存行表示待機（TransferViewSimplificationScenario.cs:172）で失敗していた。選択・ロード済みの行が可視領域外で、原因未特定。今回の変更前からの問題として区別し、直前main 85fc7ffの[Tests 44647726436](https://github.com/k-o-a-b-c/monetail/actions/runs/44647726436)成功と影響外のCI成功記録を利用する。
 
@@ -267,13 +269,13 @@ WinUI構造検査・XAML/XML・文書リンク・git diff --checkを確認した
 
 変更前は基点main `cac9ddd`の[push Tests 44493242124](https://github.com/k-o-a-b-c/monetail/actions/runs/44493242124)成功を採用。初回ソース`d69d879`の[Tests 44517046907](https://github.com/k-o-a-b-c/monetail/actions/runs/44517046907)でClient全1,194件・Presentation全154件が成功。Windowsビルドで移管先のReceiptMemoValue用using不足を修正した。続く`4f67379`の[Tests 44517536277](https://github.com/k-o-a-b-c/monetail/actions/runs/44517536277)は製品Releaseが成功し、スモークに残った旧Windowの科目選択メソッド参照1件を修正。`af7ff1a`の[Tests 44518128989](https://github.com/k-o-a-b-c/monetail/actions/runs/44518128989)は両ビルド成功後、メモ試験の削除済みprivate未保存プロパティ参照で失敗し、製品と同じViewの判定へ変更した。これらは移管時の参照漏れで、期待値/件数/タイムアウトを変えず修正している。`e6c5d8c`の[Tests 44519060370](https://github.com/k-o-a-b-c/monetail/actions/runs/44519060370)では明細の破棄移動後、モデルの選択先変更とViewのフォーム反映の間の非同期境界で既存確認が失敗した。DetailInput変更の同期通知へ切り替え、操作状態や入力のコピーを追加せず修正した。通知時の選択/入力が確定済みであることを既存単体テストへ追加し、関連11件が成功。ローカル再検証ではMSBuildの名前付きパイプがサンドボックスで拒否されたため、許可環境で実行した。`cfd56d6`の[Tests 44520397756・attempt 1](https://github.com/k-o-a-b-c/monetail/actions/runs/44520397756/attempts/1)ではClient/Presentationが成功し、Windowsは未変更の`transfer-suggestions`（TransferSuggestionScenario.cs:43/TypeTransferName）で実キー入力が反映されず失敗した（focused/foreground=True、text/draft一致=False）。振替側のコード・共通入力・テストには変更がなく、原因は未特定。条件/上限を変えず同一ソースの失敗Windowsジョブだけ再実行し、根本解決とは扱わない。同じソースの[attempt 2](https://github.com/k-o-a-b-c/monetail/actions/runs/44520397756/attempts/2)と[Windowsジョブ135549809168](https://github.com/k-o-a-b-c/monetail/actions/runs/44520397756/job/135549809168)で、製品/検証用x64 Release（各29件の既存WUI2011警告・0エラー）、製品起動、全36シナリオ/765確認、個別3シナリオ・不正指定/計測/スクリーンショットが成功。明細33・メモ26・税計算18・レシート401復帰30と、振替/管理画面の既存確認も維持し、Tests全体が成功した。新規警告なし。変更文書のローカルリンク220件・git diff --checkも成功。最後に新規単体テストの複数文ラムダを改行しただけで、期待値/実装は変えていない。影響外のAPI/DB/Docker/旧Windows等は既存CIの選択/fingerprintに従い成功結果を再利用する。
 
-実Windowsの手動操作、物理IME/タッチ/高DPI/スクリーンリーダーと実API接続は未検証。レシート全体の保存API・新しい履歴候補UI・左上［戻る］へのUI変更は追加しない。構造計測・状態の数え方・残るWindow調整は[構成正本](../docs/architecture-winui.md#レシート親情報のmvvm分離)を参照。
+実Windowsの手動操作、物理IME/タッチ/高DPI/スクリーンリーダーと実API接続は未検証。レシート全体の保存API・新しい履歴候補UI・左上［戻る］へのUI変更は追加しない。構造計測・状態の数え方・残るWindow調整は[構成正本](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md#レシート親情報のmvvm分離)を参照。
 
 ## レシート親情報・画面枠のMVVM分離 第1段階（PR #213）
 
 [ReceiptEditorViewModelTests](Monetail.Windows.Presentation.Tests/ReceiptEditorViewModelTests.cs)へ10ケースを追加。元Editor/Headerの参照・未変更初期値、保存済みID/revision/税由来、同じRadioButton値の手動設定、未確定日時/不正周期の保護、周期なし、所在地のnull/空文字、検証通知、支払方法の順序/期限外・不明選択保持、読み取り専用と2 Command、既存計算結果の表示/null通知を確認する。科目/明細の下書きと既存Clientモデル/検証はそのまま使う。
 
-WinUIでは親情報コントロールの検索を新Viewの名前スコープへ、FormKeyboard/ParentInputの検査を同じ新所有者へ変更する。2確認を追加し、同じEditor・科目/明細Content・余分なTab停止なし・Command接続を確認。連続401では同じViewModel/ParentInputも保持することを既存の同一モデル検証へ加える。既存の期待値/タイムアウトは緩和しない。構造計測・親情報だけに限定した理由・科目/明細の残る依存は[構成正本](../docs/architecture-winui.md#レシート親情報のmvvm分離)を参照。
+WinUIでは親情報コントロールの検索を新Viewの名前スコープへ、FormKeyboard/ParentInputの検査を同じ新所有者へ変更する。2確認を追加し、同じEditor・科目/明細Content・余分なTab停止なし・Command接続を確認。連続401では同じViewModel/ParentInputも保持することを既存の同一モデル検証へ加える。既存の期待値/タイムアウトは緩和しない。構造計測・親情報だけに限定した理由・科目/明細の残る依存は[構成正本](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md#レシート親情報のmvvm分離)を参照。
 
 基点main `4bfd30e`の[Tests 44483049258](https://github.com/k-o-a-b-c/monetail/actions/runs/44483049258)成功を変更前の根拠に利用。ローカルReleaseはPresentationビルド・追加最小10件→全143件が成功し、計算通知のnull/空文字を旧条件と照合した追加境界も最小10件で確認した。新規C#対象書式検査はネストしたforeachと追加テストのwith式を整え、終了コード0で確認した。XML解析・git diff --checkも確認した。
 
@@ -291,7 +293,7 @@ WinUIでは親情報コントロールの検索を新Viewの名前スコープ�
 
 [TransferEditorWriteStateTests](Monetail.Windows.Presentation.Tests/TransferEditorWriteStateTests.cs)へ11ケースを追加。保留要求/スナップショットの同一参照、requestId/旧revision、送信中/結果不明/確定401・連続401/明示再試行、確定エラー後の別要求、request_conflictの書込停止、409 latest非自動採用、成功後の一覧調整用値、削除要求、二重破棄、Windowコンテキストによる抑止と状態通知/Command実行可否を確認する。入力値やEditor/Draftをコピーせず、通知/認証復帰だけでは操作要求やAPI読取/送信を発生させない。
 
-既存VM10ケースは書込状態の操作先をVMへ、AvailabilityはWindowコンテキスト5項目へ変更。WinUIの安全性/401復帰/通常離脱では、移管した状態の検査先だけを同じViewModelへ変更し、終了検証では閉じる前に取得したVMの保留要求も消去されることを確認する。既存の判定/件数/待機・タイムアウトは維持し、テスト不安定性の対策は混ぜない。構造計測と残る責務は[構成正本](../docs/architecture-winui.md#振替編集画面のmvvm分離)を参照する。
+既存VM10ケースは書込状態の操作先をVMへ、AvailabilityはWindowコンテキスト5項目へ変更。WinUIの安全性/401復帰/通常離脱では、移管した状態の検査先だけを同じViewModelへ変更し、終了検証では閉じる前に取得したVMの保留要求も消去されることを確認する。既存の判定/件数/待機・タイムアウトは維持し、テスト不安定性の対策は混ぜない。構造計測と残る責務は[構成正本](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md#振替編集画面のmvvm分離)を参照する。
 
 ローカルReleaseは既存VM最小10件→新規11件を含む関連21件→Presentation全133件が成功。最初の実行はMSBuildの名前付きパイプがサンドボックスで拒否され、権限付き実行で確認した。追加テストの初回コンパイルではDTO名前空間と既存Draftの書換メソッドを修正した。NuGet監査情報の取得にNU1900が出ており、CI上のビルド警告とは区別する。変更前は最新main `d37e20e`の[Tests 44477879954](https://github.com/k-o-a-b-c/monetail/actions/runs/44477879954)成功を採用する。
 
@@ -303,7 +305,7 @@ WinUIでは親情報コントロールの検索を新Viewの名前スコープ�
 
 [TransferEditorViewModelTests](Monetail.Windows.Presentation.Tests/TransferEditorViewModelTests.cs)の新規10件で、同一Editor/Draft・初期未変更、未確定文字列/旧ID・版、保存可否/同一支払方法エラー、期間/権限付き候補と選択保持、マスタ不在時の入力保護、読み取り専用/競合latest非自動採用、7操作の通知、Window状態のライブ参照を確認する。新規ライブラリ/汎用基盤、Client/API/DBの変更はない。
 
-WinUIは既存期待値を維持し、移管したコントロールの取得を新Viewの名前スコープへ、UI専用のprivate診断と支払方法候補型を新所有者へ変更する。transfer-editorへ名前スコープ/同一正本とCommandの接続の2確認を追加。連続401では同じViewModelも保持すること、終了時には閉じる前に保持した同じViewのVM参照が解除されることを追加検証する。入力・保存・流用・削除・結果不明・409・401・フォーカス/表示位置・IME/Enterの既存シナリオは全件対象のまま。責務・状態・依存/行数と後続範囲は[構成正本](../docs/architecture-winui.md#振替編集画面のmvvm分離)を参照する。
+WinUIは既存期待値を維持し、移管したコントロールの取得を新Viewの名前スコープへ、UI専用のprivate診断と支払方法候補型を新所有者へ変更する。transfer-editorへ名前スコープ/同一正本とCommandの接続の2確認を追加。連続401では同じViewModelも保持すること、終了時には閉じる前に保持した同じViewのVM参照が解除されることを追加検証する。入力・保存・流用・削除・結果不明・409・401・フォーカス/表示位置・IME/Enterの既存シナリオは全件対象のまま。責務・状態・依存/行数と後続範囲は[構成正本](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md#振替編集画面のmvvm分離)を参照する。
 
 ローカルReleaseは新規VM10件→Presentation全122件が成功。新規C#の対象書式検査、XAML/XML解析、文書ローカルリンク、`git diff --check`も確認した。Client全1,194件・Presentation全122件は[成功ジョブ135311795904](https://github.com/k-o-a-b-c/monetail/actions/runs/44450117251/job/135311795904)で確認し、以後のWinUI専用変更では同じfingerprintの成功を再利用した（親run全体はWinUIのコンパイル失敗）。非変更のAPI/DB/Docker/旧Windows等もCI選択に従って既存成功を再利用する。
 
@@ -315,7 +317,7 @@ WinUIは既存期待値を維持し、移管したコントロールの取得を
 
 [ListDisposalTests](Monetail.Windows.Presentation.Tests/ListDisposalTests.cs)の新規8ケースで、レシート/振替の初回・追加取得中のDispose、通信取消、同じ行コレクションの消去/選択解除、遅延した成功/失敗、新VM再生成、二重Disposeを確認する。[共通基底](Monetail.Windows.Presentation.Tests/CursorListViewModelTests.cs)へキャンセル通知中に旧応答が完了する1ケースも追加した。既存のSuspend/Resume・失敗後手動再試行・保存行探索/復帰の期待値は維持する。
 
-旧個別検索Command/下書き通知のテストは整理し、共通ApplySharedText→各VM.StartAsyncで確定値・検索中の再検索・旧応答破棄を検証する。Clientの年月/人物/支払方法・保存後条件調整も同じ共通検索で初期設定する。WinUIはVMの削除済みプロパティの代わりに共通キーワードTextBoxと実際のHTTPクエリを使い、各一覧に二重Dispose後の実ListView表示/選択解除の1確認を追加する。構成と変更範囲は[構成正本](../docs/architecture-winui.md#一覧の破棄と共通検索の入口)を参照する。
+旧個別検索Command/下書き通知のテストは整理し、共通ApplySharedText→各VM.StartAsyncで確定値・検索中の再検索・旧応答破棄を検証する。Clientの年月/人物/支払方法・保存後条件調整も同じ共通検索で初期設定する。WinUIはVMの削除済みプロパティの代わりに共通キーワードTextBoxと実際のHTTPクエリを使い、各一覧に二重Dispose後の実ListView表示/選択解除の1確認を追加する。構成と変更範囲は[構成正本](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md#一覧の破棄と共通検索の入口)を参照する。
 
 基点main `b85fb49`の[push Tests 44440371384](https://github.com/k-o-a-b-c/monetail/actions/runs/44440371384)成功を利用。ローカルReleaseは破棄/共通検索の最小12件→Presentation全111件、Client関連17件、追加したキャンセル通知中の応答完了1件が成功（段階間の重複あり）。新規ファイルの対象書式検査・文書ローカルリンク196件・git diff --checkと、旧個別検索メンバーのコード参照が残っていないことも確認した。
 
@@ -325,7 +327,7 @@ WinUIは既存期待値を維持し、移管したコントロールの取得を
 
 [RecordListStateTests](Monetail.Windows.Presentation.Tests/RecordListStateTests.cs)の新規2件で、共通表示契約が既存の両VMそのものを参照し、通知/Command/固有エラー/focusを複製しないことを確認する。[RecordListPanelScenario](Monetail.WinUI.Smoke/RecordListPanelScenario.cs)を既存receipt-listへ接続し、仮の残高表示状態でも初期読込・0件・失敗/再試行・登録可否・編集開始通知・追加読込/失敗/続行、状態参照交換/解除を検証する。ListViewの高さ制約/ItemsStackPanel仮想化とFooterが同じScrollViewer内にあることも確認する。残高のAPI/画面/業務機能は追加しない。
 
-既存レシート・振替スモークの期待値は維持し、共通部品へ移した要素の取得を新NameScope＋元のAutomationId照合へ変更する。既存の100/300件補充・20行先読み、キーボード/IME、保存行focus/先頭復帰、縦横位置復元、401復帰も全件実行の対象。列見出し・型付きDataTemplateの構造/属性/表示内容は基点mainと一致する。構成と行数/公開境界は[構成正本](../docs/architecture-winui.md#記録一覧の共通表示枠実装済み)を参照する。
+既存レシート・振替スモークの期待値は維持し、共通部品へ移した要素の取得を新NameScope＋元のAutomationId照合へ変更する。既存の100/300件補充・20行先読み、キーボード/IME、保存行focus/先頭復帰、縦横位置復元、401復帰も全件実行の対象。列見出し・型付きDataTemplateの構造/属性/表示内容は基点mainと一致する。構成と行数/公開境界は[構成正本](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md#記録一覧の共通表示枠実装済み)を参照する。
 
 基点main `da86c3d`の[push Tests 44430826263](https://github.com/k-o-a-b-c/monetail/actions/runs/44430826263)成功を再利用。ローカルReleaseは既存両VMの最小6件→新規2件込みPresentation全103件が成功した。Client/Presentationが同じ入力の[成功ジョブ135264532911](https://github.com/k-o-a-b-c/monetail/actions/runs/44435860096/job/135264532911)でClient1,194件・Presentation103件を確認し、以後のWinUI専用修正では成功記録を再利用した。Client件数は基点mainも1,194件だったため冒頭の旧記載1,193を訂正した。
 
@@ -351,7 +353,7 @@ WinUIは既存期待値を維持し、移管したコントロールの取得を
 
 API/テストが同じソース`eeb77ea`の[APIジョブ134751871074](https://github.com/k-o-a-b-c/monetail/actions/runs/44289794988/job/134751871074)でAPI2175件（19分24秒）、Node検証・Dockerビルド・既存/サーバー/配布アーカイブの起動・データ保全スモークが成功した。親run全体は既存input-controlsのEnter後フォーカス試験で失敗。API全件を中断/重複実行しないため単独の[WinUI 44290766908](https://github.com/k-o-a-b-c/monetail/actions/runs/44290766908)も実行したが、既存transfer-suggestionsの実キー入力待ちで失敗し、どちらも追加のレシート探索試験には未到達だった。
 
-両既存失敗には、期待値・待機上限・製品入力処理を変えず、失敗時のフォーカス/値一致/前面Windowだけを示す診断を追加した。実データや入力全文は記録しない。これらの原因は未特定であり、再実行成功だけで解決扱いにしない。成功したAPIジョブの完走を待って追加差分をpushし、同じAPI入力の成功記録を再利用した。最終ソース`ad36cde`の[Tests 44293296944](https://github.com/k-o-a-b-c/monetail/actions/runs/44293296944)は成功し、Client1193件・Presentation99件・実DPAPI3件、製品/検証用WinUI x64 Release（各29件の既存WUI2011警告/0エラー）、製品起動、全36シナリオ/745確認が成功。receipt-listは追加8確認込み36確認、transfer-list50確認、レシート/振替401復帰・保存後focus・通常画面回帰を含む。個別3シナリオ・全件照合・PNG4枚・不正指定拒否/計測も成功した。API/Docker/計算照合は同じ入力の先行成功を再利用し、影響外の旧Windows等は既存CIの選択規則に従う。文書ローカルリンク621件とgit diff --checkも確認した。保存UI・保存後条件解除・DB/Migration・外部ライブラリは対象外。実Windows手動操作・物理IME/タッチ/高DPI・実API接続は未検証。構造/計測は[構成正本](../docs/architecture-winui.md#レシート保存行探索の追加と振替との共通化)を参照する。
+両既存失敗には、期待値・待機上限・製品入力処理を変えず、失敗時のフォーカス/値一致/前面Windowだけを示す診断を追加した。実データや入力全文は記録しない。これらの原因は未特定であり、再実行成功だけで解決扱いにしない。成功したAPIジョブの完走を待って追加差分をpushし、同じAPI入力の成功記録を再利用した。最終ソース`ad36cde`の[Tests 44293296944](https://github.com/k-o-a-b-c/monetail/actions/runs/44293296944)は成功し、Client1193件・Presentation99件・実DPAPI3件、製品/検証用WinUI x64 Release（各29件の既存WUI2011警告/0エラー）、製品起動、全36シナリオ/745確認が成功。receipt-listは追加8確認込み36確認、transfer-list50確認、レシート/振替401復帰・保存後focus・通常画面回帰を含む。個別3シナリオ・全件照合・PNG4枚・不正指定拒否/計測も成功した。API/Docker/計算照合は同じ入力の先行成功を再利用し、影響外の旧Windows等は既存CIの選択規則に従う。文書ローカルリンク621件とgit diff --checkも確認した。保存UI・保存後条件解除・DB/Migration・外部ライブラリは対象外。実Windows手動操作・物理IME/タッチ/高DPI・実API接続は未検証。構造/計測は[構成正本](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md#レシート保存行探索の追加と振替との共通化)を参照する。
 
 最終書式検査で新規APIテスト2行のインデントの取りこぼしが判明し、`43a7147`で先頭空白だけを修正した。コード・文字列・期待値の不変と、対象書式検査の終了コード0を確認。[Tests 44294924196](https://github.com/k-o-a-b-c/monetail/actions/runs/44294924196)でAPI2175件（25分）を再実行して成功し、変更のないClient/WinUI等の成功は再利用した。書式確認を長いCI開始前に完了できなかったため、API全件の追加実行が必要になった。
 
@@ -359,7 +361,7 @@ API/テストが同じソース`eeb77ea`の[APIジョブ134751871074](https://gi
 
 既存Presentation73件の期待値・検証条件を維持し、[CursorListViewModelTests](Monetail.Windows.Presentation.Tests/CursorListViewModelTests.cs)6件と[PagingAdapterTests](Monetail.Windows.Presentation.Tests/PagingAdapterTests.cs)3件を追加した。単一の行/選択・100/300/20の境界、予算、Continue/Retry Command、中断したカーソルの再開、旧世代の遅延成功/失敗、1回だけのカーソル復旧、未知例外の伝播、両VMで古い応答を名称投影前に拒否すること、focus後の通常カーソル404の非再検索を検証する。振替の保存行探索/再試行/認証/中断復帰とレシートのページング/中断復帰/破棄は既存テストをそのまま使用する。
 
-ローカルReleaseは最小6件→既存73件→追加9件込みの全82件が成功（段階間の重複あり、失敗/skipなし）。最初の最小実行はサンドボックスのMSBuild名前付きパイプが拒否され、権限付き実行で成功した。ローカルNuGet監査情報の取得にNU1900が出たため、Windows CIの警告と区別する。構造の数え方と共通化しない責務は[構成正本](../docs/architecture-winui.md#レシート振替のviewmodelページング共通化実装済み)を参照する。
+ローカルReleaseは最小6件→既存73件→追加9件込みの全82件が成功（段階間の重複あり、失敗/skipなし）。最初の最小実行はサンドボックスのMSBuild名前付きパイプが拒否され、権限付き実行で成功した。ローカルNuGet監査情報の取得にNU1900が出たため、Windows CIの警告と区別する。構造の数え方と共通化しない責務は[構成正本](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md#レシート振替のviewmodelページング共通化実装済み)を参照する。
 
 基点main `a7c3dc5`の[push Tests 44279501605](https://github.com/k-o-a-b-c/monetail/actions/runs/44279501605)は既存receipt-listのホイール追加取得待機で失敗し、変更前全件成功とは扱わない。PR #204先端の[Tests 44277468709](https://github.com/k-o-a-b-c/monetail/actions/runs/44277468709)は成功している。共通化ソース`7991449`の[Clientジョブ134721865763](https://github.com/k-o-a-b-c/monetail/actions/runs/44281116739/job/134721865763)でClient1183件・Presentation82件が成功した（親run全体は同じホイール試験で失敗）。失敗時だけ操作直前の位置/可視行/読込状態を出す診断を追加し、期待値・タイムアウト・製品スクロール処理は変更していない。
 
@@ -377,7 +379,7 @@ WinUIは既存の期待値を維持して新NameScope/投影型/VMの取得元�
 
 最終製品/スモークソース`8ab909c`の[Tests 44263469744](https://github.com/k-o-a-b-c/monetail/actions/runs/44263469744)が成功。製品/検証用x64 Release（各29件の既存WUI2011警告/0エラー）・製品起動・全36シナリオ/737確認（従来722＋新15）、単独3シナリオ/選択一覧・計測・不正指定拒否・PNG4枚生成が成功した。レシート一覧は28確認/5.935秒、401復帰30確認、メモ26確認。今回ネイティブアクセス違反は観測していない。対象限定の書式検査と`git diff --check`も成功。橋渡し部分は変更した複数文の行だけを改行し、非空白のトークン列が同じことを照合した。
 
-追加スモークで、VMをnullにするだけではx:Bind先の古い行が残るケースを検出した。旧Windowの行クリアをVM.Disposeへ移し、Suspendによる入力退避/画面往復とは区別した。途中には既存401復帰の縦位置差15px、メモIMEのフォーカス確認でも失敗があり、別実行では通過している。両者の原因は未特定であり、解決済みとはしない。入力値を含めない診断を追加し、既存の判定/タイムアウトは維持した。新しい実入力試験は座標だけで送らずPointerMovedの到達を観測し、ホイールを1回送る。レシート全体の保存UIは未接続・無効のままで、保存ボタンからの実POST/PUT/DELETEを検証済みとは扱わない。Windows CIの自動検証と、未実施の実Windows手動操作（物理IME/実タッチ/高DPI/支援技術）を区別する。構造比較と共通Pager候補/残る差異は[構成資料](../docs/architecture-winui.md#レシート一覧のmvvm移行実装済み)を参照。
+追加スモークで、VMをnullにするだけではx:Bind先の古い行が残るケースを検出した。旧Windowの行クリアをVM.Disposeへ移し、Suspendによる入力退避/画面往復とは区別した。途中には既存401復帰の縦位置差15px、メモIMEのフォーカス確認でも失敗があり、別実行では通過している。両者の原因は未特定であり、解決済みとはしない。入力値を含めない診断を追加し、既存の判定/タイムアウトは維持した。新しい実入力試験は座標だけで送らずPointerMovedの到達を観測し、ホイールを1回送る。レシート全体の保存UIは未接続・無効のままで、保存ボタンからの実POST/PUT/DELETEを検証済みとは扱わない。Windows CIの自動検証と、未実施の実Windows手動操作（物理IME/実タッチ/高DPI/支援技術）を区別する。構造比較と共通Pager候補/残る差異は[構成資料](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md#レシート一覧のmvvm移行実装済み)を参照。
 
 ## 振替一覧のPresentation MVVM移行
 
@@ -396,7 +398,7 @@ CIは既存`windows-client-tests`内で両プロジェクトを実行する。Pr
 
 基点main `f7fb0e8`の[push Tests 44204197511](https://github.com/k-o-a-b-c/monetail/actions/runs/44204197511)成功を変更前の根拠とする。ローカルClient1,206件、Presentation40件、Python81件が成功。初回のローカル復元/IPCはサンドボックスで拒否されたため許可された実行で再試行し、通信可能な復元後のログにNU1900等の追加警告はない。初回Windowsビルドはx:Bind関数のstatic呼出不一致で失敗し、インスタンスメソッド化で修正した。Viewの継承メンバーとの同名警告も解消した。
 
-ソース`654306d`の[Tests 44207601522](https://github.com/k-o-a-b-c/monetail/actions/runs/44207601522)で製品/検証用x64 Release・起動・全36シナリオ/702確認（旧697＋新5）と単独3シナリオ/選択一覧/計測/不正指定拒否/PNG4枚生成が成功。両ビルドは各29件の既存WUI2011警告/0エラー、ネイティブアクセス違反は観測していない。保存行探索/検索Commandの境界補足後、MVVM移行時の製品/テストソース`0f19853`の[Tests 44210963664](https://github.com/k-o-a-b-c/monetail/actions/runs/44210963664)も成功。Client1,206件/Presentation40件とWindows全件を再確認し、非変更API/DB・Docker・旧Windows/性能/計算照合は同じ指紋の成功記録を再利用した。前の全体CIではAPI2,140件・Node・Docker/配備スモーク・旧Windows等も成功している。`git diff --check`と対象の書式検査も成功。構造比較は[構成資料](../docs/architecture-winui.md#実装の所有者と構造比較)を参照する。WinApp CLI/WinUIを実行できないLinuxのためWindows CIを使用し、実Windowsでの物理IME・タッチ・高DPI/支援技術等の手動操作は未検証。
+ソース`654306d`の[Tests 44207601522](https://github.com/k-o-a-b-c/monetail/actions/runs/44207601522)で製品/検証用x64 Release・起動・全36シナリオ/702確認（旧697＋新5）と単独3シナリオ/選択一覧/計測/不正指定拒否/PNG4枚生成が成功。両ビルドは各29件の既存WUI2011警告/0エラー、ネイティブアクセス違反は観測していない。保存行探索/検索Commandの境界補足後、MVVM移行時の製品/テストソース`0f19853`の[Tests 44210963664](https://github.com/k-o-a-b-c/monetail/actions/runs/44210963664)も成功。Client1,206件/Presentation40件とWindows全件を再確認し、非変更API/DB・Docker・旧Windows/性能/計算照合は同じ指紋の成功記録を再利用した。前の全体CIではAPI2,140件・Node・Docker/配備スモーク・旧Windows等も成功している。`git diff --check`と対象の書式検査も成功。構造比較は[構成資料](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md#実装の所有者と構造比較)を参照する。WinApp CLI/WinUIを実行できないLinuxのためWindows CIを使用し、実Windowsでの物理IME・タッチ・高DPI/支援技術等の手動操作は未検証。
 
 ### TransferListViewの観測・表示要求の簡素化
 
@@ -412,13 +414,13 @@ CIは既存`windows-client-tests`内で両プロジェクトを実行する。Pr
 
 基点main `aeb1a18`の[push Tests 44028991687](https://github.com/k-o-a-b-c/monetail/actions/runs/44028991687)成功を変更前の根拠とする。ソース`1c88272`の[Tests 44047430871](https://github.com/k-o-a-b-c/monetail/actions/runs/44047430871)で製品/検証用x64 Release（各29件の既存WUI2011警告/0エラー）、製品起動、全36シナリオ/697確認（今回3確認追加）、単独3シナリオ、一覧/全件照合、PNG4枚生成、不正指定拒否・計測が成功した。科目は48確認/6.894秒で、CRUD・並び順・競合・401復帰を含む。既存の画面遷移・他画面の認証復帰も維持する。
 
-[初回CI 44046570118](https://github.com/k-o-a-b-c/monetail/actions/runs/44046570118)は追加試験の全件数を3件と誤指定して待機失敗した。架空データは4件のため実際の全件数へ修正し、再検証で成功した。製品コード/既存期待値/タイムアウトの変更はない。Client/API/DBなど非変更部分は既存CI選択/fingerprintで成功結果を再利用し、ローカル`git diff --check`も成功。構造の集計条件は[構成資料](../docs/architecture-winui.md#科目一覧の分離一覧だけ)。LinuxでWinApp CLI/WinUI実行不可のためWindows CIを使い、実Windows手動操作/物理IME/タッチ/高DPI等は未検証。
+[初回CI 44046570118](https://github.com/k-o-a-b-c/monetail/actions/runs/44046570118)は追加試験の全件数を3件と誤指定して待機失敗した。架空データは4件のため実際の全件数へ修正し、再検証で成功した。製品コード/既存期待値/タイムアウトの変更はない。Client/API/DBなど非変更部分は既存CI選択/fingerprintで成功結果を再利用し、ローカル`git diff --check`も成功。構造の集計条件は[構成資料](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md#科目一覧の分離一覧だけ)。LinuxでWinApp CLI/WinUI実行不可のためWindows CIを使い、実Windows手動操作/物理IME/タッチ/高DPI等は未検証。
 
 ## WinUI：家計簿選択UserControlの分離
 
 [LedgerChoiceScenario.cs](Monetail.WinUI.Smoke/LedgerChoiceScenario.cs)を既存`connection-flow`へ接続する。未選択/ボタン無効、元のAutomationId/単一選択、一覧クリアと再設定、実上下キー・Tab/Shift+Tab・Enter、ID通知と家計簿openが各1回、同一Window、開く失敗時の選択保持、401時の一覧/選択解除を実Workspace/合成HTTPで確認する。既存の選択→ボタンクリックによる起動も維持する。テストはUserControl自身のNameScopeから内側を取得し、表示確認の型をFrameworkElementへ一般化する（同じVisibility条件を維持）。製品と同じUserControl XAML/コードを検証用プロジェクトへリンクする。
 
-基点main `0e246d2`の[push Tests 44011743170](https://github.com/k-o-a-b-c/monetail/actions/runs/44011743170)成功を変更前の根拠とし、非変更Client/API/DB等は既存CI選択/fingerprintに従って再実行を避ける。ソース`023497b`の[Tests 44015105260](https://github.com/k-o-a-b-c/monetail/actions/runs/44015105260)は初回で成功。製品/検証用x64 Release（各29件の既存WUI2011警告/0エラー）、製品起動、全36シナリオ/694確認（専用入力201＋既存493、今回10確認追加）、単独3シナリオ、一覧/全件照合、PNG4枚生成、不正指定拒否・計測が成功した。`connection-flow`は39確認。既存のレシート/振替401、競合・未保存保護、管理画面の回帰も含む。検証条件/タイムアウトの変更や失敗後の再実行はなく、ローカル`git diff --check`も成功。構造の比較値・集計定義は[構成資料](../docs/architecture-winui.md#家計簿選択画面の分離第1段階)を参照する。LinuxではWinApp CLI/WinUI実行不可のためWindows CIを使用し、実Windowsの手動操作・物理IME/タッチ/高DPI等は未検証。
+基点main `0e246d2`の[push Tests 44011743170](https://github.com/k-o-a-b-c/monetail/actions/runs/44011743170)成功を変更前の根拠とし、非変更Client/API/DB等は既存CI選択/fingerprintに従って再実行を避ける。ソース`023497b`の[Tests 44015105260](https://github.com/k-o-a-b-c/monetail/actions/runs/44015105260)は初回で成功。製品/検証用x64 Release（各29件の既存WUI2011警告/0エラー）、製品起動、全36シナリオ/694確認（専用入力201＋既存493、今回10確認追加）、単独3シナリオ、一覧/全件照合、PNG4枚生成、不正指定拒否・計測が成功した。`connection-flow`は39確認。既存のレシート/振替401、競合・未保存保護、管理画面の回帰も含む。検証条件/タイムアウトの変更や失敗後の再実行はなく、ローカル`git diff --check`も成功。構造の比較値・集計定義は[構成資料](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md#家計簿選択画面の分離第1段階)を参照する。LinuxではWinApp CLI/WinUI実行不可のためWindows CIを使用し、実Windowsの手動操作・物理IME/タッチ/高DPI等は未検証。
 
 ## WinUIスモークの選択実行・計測
 
@@ -514,13 +516,13 @@ API/DB/Client契約・外部ライブラリの変更なし。当該第4-Aの対�
 
 変更前は基点main `6958ae9a5ed242fcf6eb3f52111b354ca1e21f70`の[push Tests 43828563302](https://github.com/k-o-a-b-c/monetail/actions/runs/43828563302)成功を採用。Clientと影響外のAPI/Docker/旧Windows/性能等はCIの選択/fingerprintに従って成功記録を再利用し、影響外の全件をローカルで再実行していない。API/DB/Migration・外部ライブラリは変更していない。
 
-実API/NAS、実Windowsの物理IME・タッチ・高DPI/ハイコントラスト等の手動確認は未実施。実キー/マウス注入は合成CIの確認であり、実機手動の受入済みとは扱わない。LinuxではWinAppCLIを使用できず、[公式GalleryのAutoSuggestBox](https://github.com/microsoft/WinUI-Gallery/blob/main/WinUIGallery/Samples/AutoSuggestBox/AutoSuggestBoxPage.xaml.cs)のイベントと既存SDKによるWindowsビルドで照合。残高連動は[実装境界](../docs/ledger-transfer-ui.md#第3工程の実装境界)のとおり次工程。
+実API/NAS、実Windowsの物理IME・タッチ・高DPI/ハイコントラスト等の手動確認は未実施。実キー/マウス注入は合成CIの確認であり、実機手動の受入済みとは扱わない。LinuxではWinAppCLIを使用できず、[公式GalleryのAutoSuggestBox](https://github.com/microsoft/WinUI-Gallery/blob/main/WinUIGallery/Samples/AutoSuggestBox/AutoSuggestBoxPage.xaml.cs)のイベントと既存SDKによるWindowsビルドで照合。残高連動は[実装境界](../docs/specs/winui/screen-inventory.md#記録集計)のとおり次工程。
 
 ### PR #185のレビュー対応
 
 同一支払方法のエラーを振替先直下へ分離し、選択保持・指定文言・修正時解除・保存ボタン/Ctrl+Enterの禁止を実画面で検証する。Windowの明示的なnull検証でCS8602を解消し、API正本と旧版比較資料の実装状態を同期した。
 
-メモは実クリップボード/Ctrl+VでCR・LF・CRLFを検証する。当初の全文保持要求に対し、標準1行TextBoxは1行目に切り詰め、Paste捕捉後のText設定でも同じ結果となった（[初回](https://github.com/k-o-a-b-c/monetail/actions/runs/43853482727)、[捕捉後](https://github.com/k-o-a-b-c/monetail/actions/runs/43854108283)の失敗）。2026-11-16の利用者承認に従い独自Paste処理を撤去し、標準動作・元クリップボード不変・貼り付けだけで送信しないこと・全削除時のnullを検証する期待値へ変更した。追加試験は明示破棄で編集離脱を完了し、次の合成Windowへ閉鎖確認を持ち越さない。既存の実ダブルクリック試験はWindowをOSの作業領域内へ配置し、対象の画面座標も確認する（待機上限・成功条件は維持）。TextBox全体の改行除去方式は[保留](../docs/59-input-controls-design.md#貼り付け時の改行処理保留)。API/Clientへ直接渡す改行入りメモは引き続き拒否する。
+メモは実クリップボード/Ctrl+VでCR・LF・CRLFを検証する。当初の全文保持要求に対し、標準1行TextBoxは1行目に切り詰め、Paste捕捉後のText設定でも同じ結果となった（[初回](https://github.com/k-o-a-b-c/monetail/actions/runs/43853482727)、[捕捉後](https://github.com/k-o-a-b-c/monetail/actions/runs/43854108283)の失敗）。2026-11-16の利用者承認に従い独自Paste処理を撤去し、標準動作・元クリップボード不変・貼り付けだけで送信しないこと・全削除時のnullを検証する期待値へ変更した。追加試験は明示破棄で編集離脱を完了し、次の合成Windowへ閉鎖確認を持ち越さない。既存の実ダブルクリック試験はWindowをOSの作業領域内へ配置し、対象の画面座標も確認する（待機上限・成功条件は維持）。TextBox全体の改行除去方式は[保留](../docs/specs/winui/common/input.md#貼り付け時の改行処理保留)。API/Clientへ直接渡す改行入りメモは引き続き拒否する。
 
 Clientには同一IDとCR/LF/CRLFの入力/保存済みID/版の保全4件を追加。ローカルは最小4件と関連144件が成功（重複あり）。Clientソース/テストが同じ`06effd34464062ebb185f42dd8f05371627049e4`の[Clientジョブ133253929662](https://github.com/k-o-a-b-c/monetail/actions/runs/43854108283/job/133253929662)で全1222件が成功（親run全体は当時の貼り付け試験で失敗）。
 
@@ -705,7 +707,7 @@ WinUIの金額/税率候補表示・保存ボタンは未接続（D4-C以降）�
 
 ## 旧VBと新版APIの計算結果の直接照合（PR #154）
 
-[共通24ケース](../docs/tests/receipt-parity-cases.json)を`tests/CalculationTests/LegacyParityExporter.vb`で**旧VBの本物の計算コード**へ流し、JSONで金額を出力する。別プロセスの`tests/Monetail.Api.Tests/ReceiptParityTests.cs`が、同じ各グループ・明細の値を新版`ReceiptCalculator`へ流し、**会計合計・収入・支出・グループ参考額・明細参考額・値引後額**を突き合わせる。共通JSONを一方で別の計算式に写経して比べる方式ではない。
+[共通24ケース](fixtures/receipt-parity-cases.json)を`tests/CalculationTests/LegacyParityExporter.vb`で**旧VBの本物の計算コード**へ流し、JSONで金額を出力する。別プロセスの`tests/Monetail.Api.Tests/ReceiptParityTests.cs`が、同じ各グループ・明細の値を新版`ReceiptCalculator`へ流し、**会計合計・収入・支出・グループ参考額・明細参考額・値引後額**を突き合わせる。共通JSONを一方で別の計算式に写経して比べる方式ではない。
 
 CIの`receipt-calculation-parity`ジョブは、APIまたは旧計算のコードに変更があったら実行する。[成功実行](https://github.com/k-o-a-b-c/monetail/actions/runs/43187316579)で、旧VBから24件出力、比較xUnitは**1件成功・失敗0**。通常のAPIテストでは旧結果ファイルが存在しないため、入力JSONの基本検査のみ実行し、**対照比較を済ませたとみなさない**。
 
@@ -716,7 +718,7 @@ dotnet run --project tests/CalculationTests/CalculationTests.vbproj --configurat
 MONETAIL_LEGACY_PARITY_RESULTS=/tmp/receipt-parity.json dotnet test tests/Monetail.Api.Tests/Monetail.Api.Tests.csproj --configuration Release --filter 'FullyQualifiedName~ReceiptParityTests'
 ```
 
-この比較は**正常値24ケースの金額**に限定する。実際の旧DB内容、日付文字列表現、NULL保存額、対象人物按分、保存時マスタ期間検証、エラー境界や例外種類の完全一致は**未検証**。[照合と移行時の論点](../docs/legacy-new-data-calculation-audit.md)を参照する。
+この比較は**正常値24ケースの金額**に限定する。実際の旧DB内容、日付文字列表現、NULL保存額、対象人物按分、保存時マスタ期間検証、エラー境界や例外種類の完全一致は**未検証**。[照合と移行時の論点](../docs/migration/data-calculation-audit.md)を参照する。
 
 ## 工程6-D3：レシート明細フォーム・一覧
 
@@ -879,7 +881,7 @@ DEC-050・113の招待リンク/登録画面と利用者確認済みのCLI緊急
 
 DEC-112自己登録はソース`e64a7164acccccc1a791eddd4ea77315530f76b1`の[CI 41731192843](https://github.com/k-o-a-b-c/monetail/actions/runs/41731192843)でAPI484件・判定42件が成功した。新規38ケースに加え、既存の招待登録・管理CLI・ログイン・Windows OAuth・家計簿APIを回帰確認した。製品APIは先行ソース`46ad9b6`と同一で、Dockerビルド・既存/NASスモークは[CI 41730305252](https://github.com/k-o-a-b-c/monetail/actions/runs/41730305252)の成功を再利用した。ローカルは新規37件、全API483件、その後追加したBearer境界と既存テストの補強を含む重点15件が成功。APIのReleaseビルド、文書リンクと差分検査も成功した。旧版・Client・Storage・WinUI等は変更がなく再実行していない。899件は構成合計であり今回の実行件数とは区別する。実ブラウザー・実パスキーデバイス・実配備は未検証。登録画面・CAPTCHA・退会・全パスキー喪失時の自己復旧は未実装のまま。
 
-Docker NAS配備はソース`3f5bd7d249d70580e5d2de7464b3dcbe7c364a81`の[CI 41643374059](https://github.com/k-o-a-b-c/monetail/actions/runs/41643374059)で、構成848件、Compose設定、APIのDockerビルドと既存/NASスモーク、旧版ビルド・性能計測が成功した。今回は共通CIと判定処理の変更に伴い全対象を実行した。ローカルでもAPI433件・判定42件・Compose・actionlint・Bash構文と両Dockerスモークが成功。ローカルのDockerビルドには作業環境の公開プロキシCAをBuildKit secretでビルド段階だけへ渡したが、配布用Dockerfileは変更せず、CIではそのまま成功した。Tailscale公式イメージv1.104.4の取得とCLIも確認した。実NAS、実tailnet/Serveの証明書取得更新、実パスキー/Windows接続、実バックアップ復元は未検証。[NAS手順](../docs/deployment-examples/docker-tailscale.md)の実機確認を行う。
+Docker NAS配備はソース`3f5bd7d249d70580e5d2de7464b3dcbe7c364a81`の[CI 41643374059](https://github.com/k-o-a-b-c/monetail/actions/runs/41643374059)で、構成848件、Compose設定、APIのDockerビルドと既存/NASスモーク、旧版ビルド・性能計測が成功した。今回は共通CIと判定処理の変更に伴い全対象を実行した。ローカルでもAPI433件・判定42件・Compose・actionlint・Bash構文と両Dockerスモークが成功。ローカルのDockerビルドには作業環境の公開プロキシCAをBuildKit secretでビルド段階だけへ渡したが、配布用Dockerfileは変更せず、CIではそのまま成功した。Tailscale公式イメージv1.104.4の取得とCLIも確認した。実NAS、実tailnet/Serveの証明書取得更新、実パスキー/Windows接続、実バックアップ復元は未検証。[NAS手順](../docs/deployment/docker-tailscale.md)の実機確認を行う。
 
 人物の共通順設定と認証後の復元はソース`de2e0aebec793c5d8f5d60e90c69295bedf217e2`を[CI 41605779743](https://github.com/k-o-a-b-c/monetail/actions/runs/41605779743)で確認。判定41件とWinUIスモーク1シナリオが成功し、製品/スモークのReleaseビルドは警告・エラー0。共通順と通常の本人先頭表示、移動と取消の通信なし、全IDの一括保存、競合時の最新一覧への直接置換、通信失敗/応答喪失、権限変更を検証した。さらに同じ本人での再ログイン後の未保存順・元の全体版の維持と非自動保存、認証待ち中の人物増減、降格/除外後の保存禁止、未参加時のGET抑止、別アカウント/接続先への非引き継ぎも成功。API・Client・Storage・旧版等は変更がなく再実行していない。構成合計847件は変わらず、スモーク内の確認項目を個別のテスト件数に加算しない。実キー・IME・実端末DPI・実ブラウザーのパスキーは未検証。
 
@@ -934,7 +936,7 @@ CIでは[固定分割表](Monetail.Api.Tests/api-shards.json)からフィルタ�
 
 ### 認証・全体アカウント管理APIの文書照合
 
-[認証APIの実装台帳](../docs/specs/api/README.md#auth-implementation)で、確定契約と現行コード・関連テストを照合した。文書整理時の基点は `96a26a6`。同じ製品・テストソースの既存OAuth再利用テストと管理メモ再送テストを再実行し、2件が成功した。実Identity・隔離SQLiteを使う追加の手元HTTP確認では、OpenIddict 7.10.0の既定設定で最初の更新と直後の旧更新トークンの再利用がいずれも200。既存テストで確認した1分後の拒否と区別する。0秒への変更は後続の実装・回帰検証で扱う。
+[認証APIの実装台帳](../docs/specs/api/implementation/auth.md#auth-implementation)で、確定契約と現行コード・関連テストを照合した。文書整理時の基点は `96a26a6`。同じ製品・テストソースの既存OAuth再利用テストと管理メモ再送テストを再実行し、2件が成功した。実Identity・隔離SQLiteを使う追加の手元HTTP確認では、OpenIddict 7.10.0の既定設定で最初の更新と直後の旧更新トークンの再利用がいずれも200。既存テストで確認した1分後の拒否と区別する。0秒への変更は後続の実装・回帰検証で扱う。
 
 ### APIのHTTP圧縮
 
@@ -961,7 +963,7 @@ API経路は、CI開始からAPI成功記録まで24分57秒→5分21秒。API�
 
 WinUI 3の製品起動と画面スモークは[専用ワークフロー](../.github/workflows/winui.yml)と[run.ps1](Monetail.WinUI.Smoke/run.ps1)で確認する。通常CIでは画像を取らない。撮影はActionsの「WinUI 3 foundation」を手動実行し、対象ブランチと`capture=true`を指定する。撮影専用ブランチへのpushは不要。 参加者の認証復帰だけを5回反復する調査は、Windowsで`run.ps1`へ`-RepeatParticipantRecovery`を指定する（検証用Appの`--repeat-participant-recovery`）。全画面を反復せず、通常CIは1セットとする。`ui-invoke.txt`の同じinvoke番号で`target/create_peer/get_pattern/invoke_provider/returned`を追跡し、ダイアログのOpened/Closing/Closedと照合する。Invoke方式は[公式のButtonAutomationPeer](https://learn.microsoft.com/en-us/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.automation.peers.buttonautomationpeer?view=windows-app-sdk-1.8)のInvokeパターンを使用する。
 
-旧Windowsでは`dotnet run --project tests/PersistenceTests/PersistenceTests.vbproj`で画面・実SQLiteを確認する。性能計測は同コマンドに`--measure-receipt-reads CSVのパス`を渡し、通常テストと区別する（[測定条件](../docs/34-receipt-read-performance.md)）。APIのDocker確認は[起動・運用](../docs/42-api-foundation.md)を参照する。
+旧Windowsでは`dotnet run --project tests/PersistenceTests/PersistenceTests.vbproj`で画面・実SQLiteを確認する。性能計測は同コマンドに`--measure-receipt-reads CSVのパス`を渡し、通常テストと区別する（[測定条件](../docs/legacy/receipt-read-performance.md)）。APIのDocker確認は[起動・運用](../docs/deployment/api-operations.md)を参照する。
 
 NAS構成の確認はLinux上のDocker・Bash・OpenSSL・Python 3・curlを使い、APIイメージをビルドしてから`bash tests/Monetail.Api.Tests/nas-smoke.sh monetail-api:ci`を実行する。隔離したDB・秘密ファイルとComposeプロジェクトは終了時に削除し、実Tailscaleサービスは起動しない。
 
@@ -998,7 +1000,7 @@ NuGetパッケージは[共通アクション](../.github/actions/nuget-cache/ac
 
 ## 新版Windowsの手動確認（未実施）
 
-製品起動から接続・ログイン復元・家計簿の行き先へ進む処理を画面へ接続した。人物・科目・支払方法の追加・編集・削除確認・日付入力と共通Enter操作は接続済み。共通順の設定と同一アカウントでの認証後復元も接続済み。時刻入力のUIは未接続。実装後は[43](../docs/specs/api/README.md#auth-api)・[58](../docs/58-ledger-foundation-design.md)・[59](../docs/59-input-controls-design.md)の契約に沿って確認する。ARM64、100／125／150／200%の物理端末、モニター間移動・ハイコントラスト・日本語IME・実キー入力、実ブラウザーのパスキー、本番配備・実DB移行は未検証。
+製品起動から接続・ログイン復元・家計簿の行き先へ進む処理を画面へ接続した。人物・科目・支払方法の追加・編集・削除確認・日付入力と共通Enter操作は接続済み。共通順の設定と同一アカウントでの認証後復元も接続済み。時刻入力のUIは未接続。実装後は[認証API](../docs/specs/api/README.md#auth-api)・[文書の入口](../docs/INDEX.md#新版の仕様)・[入力コントロール設計](../docs/specs/winui/common/input.md)の契約に沿って確認する。ARM64、100／125／150／200%の物理端末、モニター間移動・ハイコントラスト・日本語IME・実キー入力、実ブラウザーのパスキー、本番配備・実DB移行は未検証。
 
 ## 旧Windowsで画面を手動確認する手順（利用者環境では未実施）
 

@@ -5,7 +5,7 @@
 ## 1. 対象・関連契約
 
 - [残高API](balances.md)の登録残高と[レシートAPI](receipts.md)・[振替API](transfers.md)の保存済み取引から推算する。参照のみで保存値は変更しない。
-- [共通HTTP境界・認可・検証・回数制限](../common/http.md)、[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[残高DB](../../db/features/balances.md)、[残高画面](../../../ledger-balance-ui.md)、[支払メモ画面](../../../ledger-payment-memo-ui.md)、[Clientの再送・通信失敗](../common/retries.md#clientの再送通信失敗)。
+- [共通HTTP境界・認可・検証・回数制限](../common/http.md)、[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../architecture/windows-authentication.md)、[残高DB](../../db/features/balances.md)、[残高画面](../../winui/features/balances.md)、[支払メモ画面](../../winui/features/payment-memos.md)、[Clientの再送・通信失敗](../common/retries.md#clientの再送通信失敗)。
 
 ## 2. エンドポイントと権限
 
@@ -80,4 +80,4 @@ UUID・JSON・クエリの共通形式は[共通入力・検証](../common/valid
 
 ## 7. 整合性・認可
 
-対象支払方法と所有人物の期間・基準残高・レシート・振替の全件を[共通の読取整合性](../common/concurrency.md#読取整合性)に従って同じDB読取スナップショットで取得し、そのデータで計算する。GETは参照のみで、書込再送記録は作成しない。取得失敗の画面復旧は[残高画面](../../../ledger-balance-ui.md)に従う。
+対象支払方法と所有人物の期間・基準残高・レシート・振替の全件を[共通の読取整合性](../common/concurrency.md#読取整合性)に従って同じDB読取スナップショットで取得し、そのデータで計算する。GETは参照のみで、書込再送記録は作成しない。取得失敗の画面復旧は[残高画面](../../winui/features/balances.md)に従う。

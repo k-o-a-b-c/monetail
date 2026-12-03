@@ -1,0 +1,118 @@
+# 新Windows版 WinUI 3・Clientの構成
+
+[全体構成](../INDEX.md#新版のアーキテクチャ)・[画面仕様](../specs/winui/README.md)・[テスト台帳](../../tests/README.md)
+
+## 新版Windows版の構成
+
+新版はWindows 11のみを対象に、C#・.NET 10 LTS・WinUI 3（Windows App SDKの安定版1.8系列）を使う。`Monetail.WinUI`は`net10.0-windows10.0.26100.0`、最小OSは`10.0.22000.0`。WinUIに依存しない`Monetail.Windows.Presentation`と`Monetail.Windows.Client`は.NET 10。旧VB.NET／.NET Framework 4.8のアプリとは独立し、旧版の実行ファイル・プロジェクトを参照しない。
+
+開発・CIでは非パッケージの自己完結配置とし、Windows App SDKと.NETランタイムを出力先に含める。検証はx64。製品の配布形式・更新方式・対象CPU・アンインストール時のデータの扱いは未決定。
+
+### 配布の検討案
+
+**未承認。** インストーラー形式で配布し、アンインストール時に当該Windowsユーザーのローカル設定・認証情報の削除有無を選べるようにする案がある。サーバー上のアカウント・家計簿データを削除対象とせず、アプリ内の専用データ削除操作を初期実装の必須機能としない案も含め、いずれも採否は未決定とする。配布設計時に利用者の承認を得る。
+
+現行のビルド・起動・スモークと画像取得条件は[テスト台帳](../../tests/README.md)に従う。
+
+業務の読み書きはAPIへ委譲し、画面からSQLiteへ接続しない。必要なデータと処理を一操作でまとめ、認証・認可を維持したうえで不要な通信を避ける。新しい名前・型はC#の命名慣習と責務で決める。旧版のフォームとコントロールは操作・配置・計算の[比較資料](../migration/feature-comparison.md)として使う。
+
+## Shell・Page・ViewModelの責務
+
+| 所有者 | 責務 |
+| --- | --- |
+| `MainWindow` | 共通ヘッダーと画面遷移の許可、Window寿命、家計簿・本人・接続先、横断の未保存確認、認証復帰、共通操作状態と通知 |
+| Page／UserControl | XAML・フォーカス・IME・表示位置・画面内ダイアログ。Page内のコントロールはShellへ公開しない |
+| `Monetail.Windows.Presentation` | 表示投影、通知、検証表示、選択・取得の画面状態、CommunityToolkit.MvvmのCommand |
+| `Monetail.Windows.Client` | API通信・認証・権限情報・マスタキャッシュ・業務下書き・保存版と不変の書込要求。表示層は同じ編集モデルを再利用する |
+
+主遷移は`WorkspaceHost`の標準Frameで行う。家計簿選択・記録ホーム・管理・両入力Pageを必要時に生成する。通常離脱は読取・購読を終了してPageを解放する。401での一時退避では元の業務PageをNavigateせず非表示で保持し、別の認証Frameへ切り替える。共通の起動・認証の状態は[接続と認証](#接続と認証)、入力の保持は[入力Page](#レシート振替の入力page)を参照する。
+
+単純な家計簿選択・作成・起動・ログイン・接続失敗の各Pageには専用VMを設けない。作成は認証後の`LedgerPageHost`を使い、認証前Pageと寿命を分ける。`LedgerWorkspace.StartAsync`が前回家計簿・所属一覧を取得し、`LedgerCreationDraft`が作成要求を保持する。作成画面の入力エラーは欄の近傍、通信失敗は共通通知へ出す。[家計簿の画面仕様](../specs/winui/features/ledger-onboarding.md)
+
+## 接続と認証
+
+初回の`ConnectionSetupPage`と管理内の接続設定は、共通の`ConnectionSettingsView`を使う。双方向のx:Bind、Enter・IME・フォーカスはView、URLの生入力と検証・Commandは`ConnectionSettingsViewModel`が保持する。URLの解析・検証と確定後の保存は既存Clientに委譲する。`ClientConnection`がメタデータ確認、設定保存、接続先が変わった場合の認証情報消去の順で処理する。保存先はユーザーごとの`%LOCALAPPDATA%\Monetail\settings.json`。トークン保存は[Windows Clientの認証](windows-authentication.md)を参照する。
+
+`AuthenticationFlow`が認証前のFrame、Page購読、接続設定・認証復元、OAuthの待機・取消、失敗と再試行を所有する。`PrepareInitialDestination`でWindow.Activate前に、接続先と`ClientSession.HasSavedAuthentication`をローカルで確認する。実際に復元するときはトークンを再読込してサーバーで検証する。Windowへトークンを渡さない。[接続・起動の画面仕様](../specs/winui/features/connection.md)
+
+- `StartupPage`は保存認証を検証するときだけ生成する表示専用Page。`LoginPage`は認証待ちへ切り替えても同じ実体を使い、ブラウザー再表示と取消を通知する。`FailurePage`は失敗時だけ生成し、操作をフローへ通知する。
+- 接続・認証確認の読取期限は10秒、OAuthの利用者待機にはその上限を適用しない。Pageの離脱とWindowの寿命で取消し、遅延応答の適用前にも現在のPageを照合する。認証完了後の家計簿取得と編集復帰の調停はShellが行い、編集復帰で必要なマスタ取得はPage解放の取消から切り離す。
+- フローを解放するとPage購読とFrame参照、ブラウザー待受、取消・再試行の保持を解く。次の401やログアウトでは必要時に新しいフローを生成する。通常業務の`RunAsync`は共通の例外分類・busy・401退避を所有する。接続・認証の失敗通知はフローで扱い、通常業務は該当画面で通知する。
+
+## 記録ホームと一覧
+
+`RecordHomePage`が共通検索と各一覧の入力・フォーカス・IMEを扱う。家計簿単位の`RecordHomeViewModel`が共通検索の`RecordSearchState`と両一覧VMを持ち、Viewの再生成でも確定条件・下書き・行・選択・縦横位置を再利用する。共通キーワードは同じ入口から店名・振替名へ適用する。表示位置は一覧VMが保持し、Viewの`ListViewportController`が測定と適用を行う。
+
+### 記録ホームの取得・マスタ更新の所有者
+
+`RecordHomeViewModel`が`RecordSearchState`と両一覧VMを生成し、既存Clientの4 Workspace（人物・支払方法・レシート・振替）を接続する。共有マスタの取得寿命もホームVMが所有する。一覧ごとの取消は共有取得の待機だけを中断し、もう一方が使う取得を取り消さない。通常のPage離脱はSuspendで行・選択・検索・表示位置を保持し、家計簿文脈の破棄ではDisposeで取得・両一覧を終了する。共有キャッシュの全消去は引き続きShell/Clientのコンテキスト破棄が担当し、ホーム単体のDisposeでは他画面のキャッシュを消さない。
+
+`LedgerMasterCache.Changed`の購読はShellの1か所を維持する。Shellは現在の家計簿/Window寿命を確認して、ホームの`MastersChanged`と編集中Pageへ通知する。人物・支払方法の選択肢と一覧名称の再投影はホームが担当し、検索下書き・適用条件・行選択・表示位置を変更しない。ホームに新しい購読や中継イベントを作らず、破棄済み/他家計簿の通知は無視する。登録可否・認証エラーの遷移・画面間の通知はShellに残す。
+
+401で入力PageとホームVMを保持したまま接続設定を再読込すると、API/セッションが同じ接続先でも再生成される。Shellが本人・家計簿・接続先の一致を確認した後、ホームにも`Rebind`で現在のAPI/セッションを渡す。変更前の共有取得を中断し、既存一覧の取得世代で遅延応答を無効化する。行・選択・検索は作り直さず、再接続だけでは一覧GET/書込を始めない。入力Pageが復帰時に再取得したマスタを、後続の明示的な一覧取得でも共有する。別本人/接続先では従来どおり破棄する。
+
+### 一覧の取得・表示境界
+
+- `CursorListViewModel<TItem>`が行・選択、取得状態、カーソル、世代・取消・補充予算、失敗と再試行を保持する。各VMは型付き検索、表示行の投影、HTTPエラー分類と操作通知を持つ。共通基底はWinUIやHTTPに依存しない。カーソル／focusから月全件取得への確定仕様と実装の差は[一覧API](../specs/api/common/pagination.md)と[実装台帳](../specs/api/README.md)に従う。
+- 現行のカーソル経路では追加取得・中断再開・不正カーソルの一度の復旧を共通基底が扱う。保存行探索も同じ基底で行い、固有のID照合・focusクエリと404の分類だけを各VMに置く。保存行の選択・表示は`ListViewportController.ShowSavedSelection`が予約実行時にVMと選択を再確認する。業務契約の保存後条件調整は`RecordSearchState`を使う。
+- Page離脱は`Suspend`で行と選択を保持する。復帰処理はPageの読取寿命に従い、異なるPageへ古い結果を適用しない。家計簿の破棄は`Dispose`で通信停止・世代の無効化・行と選択の消去を行う。想定外の例外を取得失敗に変換して続行しない。
+- `RecordListPanel`は初回読込・0件・失敗・再試行・操作通知など、`RecordListFooter`は追加ページの状態を表示する。Footerは`ListView.Footer`の内部に置き、一覧外にScrollViewerを重ねない。x:Bindは同じ`IRecordListState`を参照し、別の状態を持たない。型付きDataTemplate、列、選択、登録・編集Commandは各一覧Viewが所有する。残高一覧に共通枠を利用できるが、画面の接続状況は[画面台帳](../specs/winui/screen-inventory.md)を参照する。
+
+## 管理機能のPage・ViewModel境界
+
+管理内の遷移は`ManagementPage`の内側Frameが担当する。Shellは共通ナビゲーション、画面横断の未保存確認、認証/家計簿/接続先、共通busyと例外分類、Window寿命だけを調停する。管理内のコントロールや各編集値をWindowへ転送しない。
+
+| 機能 | View | Presentationの所有者 | 維持するClient契約 |
+| --- | --- | --- | --- |
+| 人物・共通順 | `PeoplePage`・`PersonEditorDialog` | `PeopleManagementViewModel` | 本人の名前とAdminの期間/削除/順序、行版と全体順序版、`PersonCreationDraft` |
+| 科目・共通順 | `CategoriesPage`・`CategoryEditorDialog` | `CategoriesManagementViewModel` | 収支/税区分/全期間、Admin操作、行競合の明示採用と順序409の最新切替、`CategoryCreationDraft` |
+| 支払方法・所有者別順 | `PaymentMethodsPage`・`PaymentEditorDialog` | `PaymentMethodsManagementViewModel` | 所有者固定、Admin/本人Editor、所有者別の全件順序と版、`PaymentMethodCreationDraft` |
+| 参加者・招待 | `ParticipantsPage`・`ParticipantEditorDialog`・`InvitationCancellationDialog` | `ParticipantsManagementViewModel` | 本人役割の固定、人物候補、明示的な最新採用、`LedgerInvitationDraft`と同じrequestIdによる再送 |
+
+一覧行・選択・フィルター・操作可否・通知/検証結果・Commandは各VM、フォーカス/IME・ダイアログの生成/deferral/表示/解放はViewに置く。対応人物の候補可否はVMの値を正本とし、Viewで標準ComboBoxItemのIsEnabledへ反映する。候補の作り直し中は選択イベントを外し、UI再生成で選択値を消さない。保存値・旧revision・作成要求は既存Client DTO/Draftの**同じ参照**を用い、業務編集モデルやHTTPエラー分類を複製しない。名前/期間/選択値の生入力はUI用の値として保持し、正規化・検証は既存Clientへ委ねる。検証のfield/メッセージは一組から各近傍表示へ投影し、元の入力欄へフォーカスを戻す。
+
+`ManagementContext`は現在の本人/家計簿/接続先、共有の現在権限、既存Workspace、Windowの操作実行コールバックをまとめる。busyはWindowの表示用投影であり、別の保存処理を開始する状態機械にはしない。401再試行でClientが再構成されても、本人/接続先を照合した後にWorkspaceだけを再接続し、入力・版・作成要求を置き換えない。`IManagementFeature`はViewの読取/ダイアログ寿命を管理Pageへ渡す小さな契約に限定する。CRUDの認可・競合形式・順序保存が異なるため、汎用CRUD基底VMやService/DI/イベントバスは設けない。
+
+通常の管理内移動と記録への復帰ではPage・購読・読取取消元を解放する。家計簿を開いている間はVMの一覧設定と必要な再送Draftを保持し、家計簿/本人/接続先の破棄時にまとめて解放する。**招待の未完了発行Draftは通常の一覧移動だけで消さない**。ダイアログの通常終了は入力と対象/要求参照を解放し、並び順のキャンセルは未保存順だけを破棄する。401では元の管理Page・実ダイアログ・VMを一時非表示で保持し、4種類の全入力Snapshotを作らない。初回の退避で従来どおり記録一覧とマスタを解除し、連続401では保持中の管理入力を上書きしない。
+
+復帰はWindowが同じ本人/家計簿/接続先を確認して元の家計簿を開き、当該VMが現在の一覧/権限を取得する。旧revision・入力・未保存順・requestIdは維持し、自動保存・自動再送をしない。参加解除時に権限のない最新情報を追加取得しない。編集行の409は明示採用まで別保持し、共通順/所有者順の409は既存仕様どおりその順序だけを最新へ切り替える。削除・除外・招待取消の確認を自動再開しない。未完了の招待発行を保持した取消中の401でも、取消ダイアログだけを解放し、発行Draftは同じ参照で保持する。通常の通信失敗はViewへ渡したfailed通知先に表示し、Windowの`ShowError`は管理詳細の分岐を持たない。
+
+`ContentDialog.Hide()`時の401処理内では、PrimaryButtonのdeferralが待っている`ShowAsync`の完了を待たない。次回の復帰で閉じたTaskの完了を確認してから同じダイアログを表示する。画面を外した読取の取消/遅延401は新画面へ適用せず、書込には読取用の取消元を流用しない。Popupが非表示になった時点と、Task/参照の通常解放が終わる時点を区別する。
+
+管理内の接続設定は`ConnectionSettingsPage`から既存の共通`ConnectionSettingsView`/VMを使用する。ログイン情報は単純な`AccountPage`で表示し、専用VMは増やさない。
+
+
+共有ヘッダーの家計簿メニューは記録/管理の双方で利用する。別家計簿への切替前の未保存並び順確認はWindowが所有し、各機能VMの`HasOrderChanges`を管理VMから参照する。人物/科目/支払方法の開始時ID配列を基準に比較し、画面を開いただけ・元の順序へ戻した場合は未変更とする。認証復帰の最新マスタ取得で基準を置き換えない。メニューを開く/閉じる・現家計簿の選択では確認せず、確認取消・切替API失敗では元のPage/並び順/選択を保持する。成功時だけ既存の破棄経路へ進む。確認文言・操作の正本は[DEC-348](../../UI_DESIGN.md)を参照する。新規VM/Service/汎用遷移基盤は追加しない。
+
+## レシート・振替の入力Page
+
+`ReceiptEditorPage`と`TransferEditorPage`を必要時に生成する。Pageは確認ダイアログ、フォーカス・選択・スクロール、未確定文字列、候補の表示を所有する。既存EditorViewModelは操作可能状態、検証表示、通信・復帰の調整を行う。`RecordEditorContext`は現在のApi/Session/Masters、本人・家計簿・接続先、Window寿命を渡し、入力の複製を持たない。
+
+通常離脱の確認を取り消したらNavigateせず、元のPageを維持する。確定した離脱ではPage・購読・読取を解放して、保持中の一覧VMへ戻る。401ではPageを再生成せず同じPageとVMに現在のコンテキストを再接続し、Pageが入力位置を復元する。破棄条件・再取得・再試行は[認証復帰の画面仕様](../specs/winui/features/connection.md#編集中の認証失効と復帰)に従う。終了確認はShellで一度だけ行う。
+
+- **レシート**：`ReceiptEditorState`と親・明細Draft、反映済みGroupsを使う。Local Keyと保存済みIDを区別し、保留中の切替は`PendingTransition`／`ResolveTransition`で適用・破棄・取消を扱う。`ReceiptDetailInput`が入力中の数値文字列を保持する。マスタ・税率の再取得と表示だけで保存済み実税率や版を変えない。計算は`ReceiptCalculationDisplay`／`ReceiptCalculations`を介して[共通計算](api.md#共通計算の参照関係工程6-d4-b実装済み)を使い、反映済み明細を対象とする。画面からの全体保存は[画面台帳](../specs/winui/screen-inventory.md)を参照。
+- **振替**：`TransferEditorState`と`TransferDraft`は、支払方法の既存・手動・自動補完の由来を区別する。名前・日付・指定元と処理寿命を照合して遅延補完を拒否する。VMは`TransferWriteRequest`を同じ参照で保持し、結果不明時は利用者の明示操作で再送する。401からの復帰では自動書込・詳細再取得を行わない。409の最新内容は利用者確認後だけ採用する。書込結果不明と読取取消を区別し、保存後は保持した一覧VMへ検索条件と保存行を渡す。
+
+[レシート画面](../specs/winui/features/receipts.md)・[振替画面](../specs/winui/features/transfers.md)・[入力コントロール](../specs/winui/common/input.md)
+
+## Clientの通信とキャッシュ
+
+- `ClientSession.ExecuteAuthenticatedAsync`が認証更新・コンテキスト検証を共用する。WorkspacesとTransportが型付き契約を検証する。レシート・振替の一覧・詳細と全件税率履歴の成功本文はストリームで読み、候補・自動補完・エラー応答には既存の64 KiB上限を使う。権限情報や競合の最新データは型付きで返し、サーバー内部メッセージは画面へ渡さない。
+- `ReceiptWriteRequest`・`TransferWriteRequest`は対象・操作・家計簿・requestId・更新版・送信JSONを固定する。認証更新後も同一要求を使用する。通信断・タイムアウト・異常な成功応答は確定失敗にしない。POSTのLocationから発行済みIDを得る。未取得の更新版は作らず、Clientから自動詳細GETや業務再送を行わない。
+
+### 家計簿別マスタキャッシュ（DEC-255）
+- 人物・支払方法・科目は**家計簿別のメモリキャッシュ**とする。初回利用時に必要なマスタを取得し、各マスタ管理画面を開くたびに当該一覧を再取得、自分の更新成功時はAPI応答で更新。通常のレシート表示・編集では再取得しない。
+- 家計簿・アカウント・接続先の切替とログアウト時に破棄。TTL、定期確認、ディスク永続化、版確認専用APIは設けない。税区分・税率履歴の共通マスタは家計簿単位の管理対象と区別。
+- 他端末の変更の反映は次の取得時まで遅れ得る。マスタ由来の保存エラーだけは例外的に該当マスタを再取得し、レシート入力の自動変更・自動再保存は行わない。APIの権限・有効期間・参照整合性チェックは省略しない。
+
+
+### 共通税率履歴キャッシュ
+
+HTTP・JSON・認証・認可・失敗応答の正本は[共通税区分・税率履歴API](../specs/api/features/tax-rates.md)を参照する。以下はClientキャッシュとレシート入力への接続契約。
+
+- Windows Clientは取得した全履歴を**接続先・認証アカウントのコンテキスト単位のメモリキャッシュ**に保持する。家計簿単位の人物・科目・支払方法キャッシュとは区別し、キャッシュヒット・同一コンテキストの家計簿切替・日付変更では追加GETしない。キャッシュ利用時も認証更新と前後のログインコンテキスト確認を行う。
+- 接続先変更・接続の破棄、明示的な再ログイン／復元、ログアウト成功、認証失効・別ログイン検出でキャッシュを破棄し、次の利用時に取得する。通常のトークン更新と通信障害によるログアウト失敗では破棄しない。破棄前の旧応答は返却・キャッシュ保存しない。取得失敗はキャッシュせず、自動再取得しない。ディスク永続化・TTL・定期確認は設けない。
+- キャッシュを用いた税率候補・初期選択・日付変更の規則は[レシート画面仕様](../specs/winui/features/receipts.md#税率候補正式計算の表示)を参照する。
+- **キャッシュは保存可否の保証ではない**。保存時の最新マスタによる検証は[レシートAPI](../specs/api/features/receipts.md)に従う。保存拒否時の再取得・入力値保持・再選択は[レシート画面](../specs/winui/features/receipts.md#競合権限喪失認証復帰)に従う。
+
+各画面の実装状況は[画面台帳](../specs/winui/screen-inventory.md)、外部契約は[API仕様](../specs/api/README.md)を参照する。実装経緯と変更前後の数値は[凍結した旧構成資料](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md)で参照できる。

@@ -1,6 +1,6 @@
 # 認証・全体アカウント管理APIの共通セキュリティ
 
-[API仕様の入口](../README.md) · [配備・運用](../../../42-api-foundation.md#認証の必須設定)
+[API仕様の入口](../README.md) · [配備・運用](../../../deployment/api-operations.md#認証の必須設定)
 
 **認証・全体アカウント管理APIの共通契約の正本。**
 
@@ -17,7 +17,7 @@
 | 家計簿の業務API | CookieまたはBearer。家計簿ごとの認可を別に確認 |
 | OAuth認可・交換・メタデータ | [OAuth固有の契約](oauth.md) |
 
-- 保護要求では有効なセッション・アカウントと現在の全体ロールを確認する。Cookie専用APIおよび上表の管理HTML・JSでは未認証、期限切れ、失効、権限不足、要求される操作での直近本人確認不足、Authorizationヘッダーありを403で拒否する。管理HTML・JSの参照には直近本人確認を要求しない。ログイン前に使う上記APIもAuthorizationヘッダーがあれば403とする。値が無効でもCookieへの切替は行わない。管理HTML・JSの拒否では管理画面・スクリプト・画面データを返さず、認証DB障害は503とする。画面の操作は[全体アカウント管理画面](../../../ledger-onboarding.md#全体アカウント管理画面dec-115利用者確認済み未実装)に従う。
+- 保護要求では有効なセッション・アカウントと現在の全体ロールを確認する。Cookie専用APIおよび上表の管理HTML・JSでは未認証、期限切れ、失効、権限不足、要求される操作での直近本人確認不足、Authorizationヘッダーありを403で拒否する。管理HTML・JSの参照には直近本人確認を要求しない。ログイン前に使う上記APIもAuthorizationヘッダーがあれば403とする。値が無効でもCookieへの切替は行わない。管理HTML・JSの拒否では管理画面・スクリプト・画面データを返さず、認証DB障害は503とする。画面の操作は[全体アカウント管理画面](../../web/onboarding.md#全体アカウント管理画面dec-115利用者確認済み未実装)に従う。
 - Cookie・Bearer両対応の経路ではAuthorizationヘッダーの存在（空の値を含む）によってBearerの経路を選び、認証失敗からCookieに切り替えない。未認証・期限切れ・失効・利用停止は401、権限不足は403、認証DBの障害は503。APIの認証拒否をログインHTMLへのリダイレクトに変換しない。
 - Windows版からCookie専用の管理機能を使う場合は外部ブラウザーを使う。
 
@@ -42,7 +42,7 @@
 
 ### Webセキュリティヘッダー
 
-固定HTTPSオリジンの全応答（HTTPSの `/health` を含む）にHSTSを適用する。HTTPの `/health` は引き続き利用可能とし、HSTSを付けない。`Strict-Transport-Security: max-age=31536000`（365日）とし、`includeSubDomains`・`preload` は付けない。信頼するプロキシ経由のHTTPS終端にも適用する。[配備・運用](../../../deployment.md#通信認証)を参照。
+固定HTTPSオリジンの全応答（HTTPSの `/health` を含む）にHSTSを適用する。HTTPの `/health` は引き続き利用可能とし、HSTSを付けない。`Strict-Transport-Security: max-age=31536000`（365日）とし、`includeSubDomains`・`preload` は付けない。信頼するプロキシ経由のHTTPS終端にも適用する。[配備・運用](../../../deployment/README.md#通信認証)を参照。
 
 認証・全体アカウント管理APIおよびWeb画面、全業務API（共通税区分・税率履歴の `/tax-rates` を含む）、招待画面、OAuth・Discoveryでは、成功・失敗を問わず次の5ヘッダーを返す。`/health` にはこの5ヘッダーを要求しない。
 
@@ -115,7 +115,7 @@ IP単位で固定1分20回の共通枠を使い、待ち行列なしで超過を
 
 - HTTP・認証／認可・クロスオリジンCSRF保護・CSRFトークン・回数の事前検証を通してから、各操作の入力と状態を検証する。チャレンジ検証処理では、上記の事前拒否条件を検証し、チャレンジの単回消費を済ませてから文字エンコーディング・JSON・資格情報を検証する。書込操作は必要な認証・認可・直近本人確認と対象の状態を確定前にも照合し、失敗時に書込を確定しない。
 - 操作別の検証と確定条件は各機能別仕様の表に従う。表の流れは上記の共通事前検証を通過した後を表し、同一段階内の未規定の順序を新設しない。
-- 認証・全体アカウント管理APIの独自JSONエラーは[Problem Detailsの共通構造](../common/errors.md#problem-detailsの共通構造)に従う。個別の問題種別を必要としないため `type` は `about:blank`、`title` はHTTP状態に対応する短い説明とする。業務API固有の問題種別・`field`・`latest` は適用しない。安全に項目を特定できない場合は `errors` を省略する。列挙・検証内容の推測に使える詳細は返さない。HTTP境界および個別契約の本文なし拒否は維持する。呼出側はHTTPステータスを使用し、独自JSONエラー本文の妥当性は[Clientの応答検証](../common/validation.md#clientの応答検証)に従って確認する。HTTP境界等で本文が要求されない拒否は、本文の省略だけを理由に応答異常としない。復帰・入力保持は[Web画面の契約](../../../ledger-onboarding.md#cookie専用apiの403からの復帰)および[Windows Clientの認証契約](../../../auth-windows-oauth.md)に従う。成功応答は各操作の契約、OAuthは[標準エラー形式](oauth.md#失敗応答)に従う。
+- 認証・全体アカウント管理APIの独自JSONエラーは[Problem Detailsの共通構造](../common/errors.md#problem-detailsの共通構造)に従う。個別の問題種別を必要としないため `type` は `about:blank`、`title` はHTTP状態に対応する短い説明とする。業務API固有の問題種別・`field`・`latest` は適用しない。安全に項目を特定できない場合は `errors` を省略する。列挙・検証内容の推測に使える詳細は返さない。HTTP境界および個別契約の本文なし拒否は維持する。呼出側はHTTPステータスを使用し、独自JSONエラー本文の妥当性は[Clientの応答検証](../common/validation.md#clientの応答検証)に従って確認する。HTTP境界等で本文が要求されない拒否は、本文の省略だけを理由に応答異常としない。復帰・入力保持は[Web画面の契約](../../web/onboarding.md#cookie専用apiの403からの復帰)および[Windows Clientの認証契約](../../../architecture/windows-authentication.md)に従う。成功応答は各操作の契約、OAuthは[標準エラー形式](oauth.md#失敗応答)に従う。
 
 | HTTP | 共通の区分 |
 | --- | --- |

@@ -14,7 +14,7 @@ from test_migration import (
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = (
-    ROOT / "docs/migrations/20261019_01_revision_tokens.sql"
+    ROOT / "docs/legacy/database/migrations/20261019_01_revision_tokens.sql"
 ).read_text(encoding="utf-8")
 HEADERS = ("t_receipts", "t_transfers", "t_balances")
 

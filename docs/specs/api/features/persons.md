@@ -6,8 +6,8 @@
 
 - 対象：家計簿に属する人物の5操作。全パスは `/ledgers/{ledgerId}` の下。
 - 対象外：参加者の役割と人物IDの対応付け、認証アカウント自体、科目・支払方法・レシートの固有操作。
-- 関連契約：[人物の業務仕様](../../business/features/persons.md)、[参加者API](members.md)、[参加者仕様](../../../ledger-participants.md)、[人物DB](../../db/features/persons.md)、[レシートAPI](receipts.md)、[振替API](transfers.md)、[残高API](balances.md)。
-- 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
+- 関連契約：[人物の業務仕様](../../business/features/persons.md)、[参加者API](members.md)、[参加者仕様](../../winui/features/members.md)、[人物DB](../../db/features/persons.md)、[レシートAPI](receipts.md)、[振替API](transfers.md)、[残高API](balances.md)。
+- 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../architecture/windows-authentication.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
 
 ## 2. エンドポイントと権限
 

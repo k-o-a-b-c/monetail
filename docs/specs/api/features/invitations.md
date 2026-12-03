@@ -6,8 +6,8 @@
 
 - 対象：家計簿招待の一覧・発行・再発行・取消、招待のプレビュー・参加受諾。
 - アカウント登録招待は[認証API](../README.md#auth-api)の独立した契約に従う。
-- 関連契約：[家計簿招待の業務仕様](../../business/features/invitations.md)、[家計簿API](ledgers.md)、[参加者API](members.md)、[招待DB](../../db/features/invitations.md)、[招待画面](../../../ledger-invitations.md)。
-- 共通契約：[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
+- 関連契約：[家計簿招待の業務仕様](../../business/features/invitations.md)、[家計簿API](ledgers.md)、[参加者API](members.md)、[招待DB](../../db/features/invitations.md)、[WinUIの招待管理](../../winui/features/invitations.md)、[Webの招待受領・参加確認](../../web/ledger-invitations.md)。
+- 共通契約：[セッション保護](../auth/security.md)、[Windows認証](../../../architecture/windows-authentication.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
 
 ## 2. エンドポイントと権限
 
@@ -51,7 +51,7 @@ GET・DELETEには要求本文を必要としない。3つのPOSTはJSONオブ�
 | `token` | 文字列 | — | 必須 | 必須 |
 
 - `replaceInvitationId` の省略は新規発行、指定は再発行を表す。「—」は送信不可。`null`は認めない。入力不備のエラーと検証の優先順位は第6節に従う。
-- preview・acceptはいずれも招待URLのフラグメントから取得した `token` をそのまま本文で送信し、大文字・小文字を区別して完全一致で照合する。前後空白の除去や大文字・小文字の変換は行わない。第3節の形式は発行するトークンの契約であり、APIの入力は文字列として検証する。欠落・`null`・文字列以外は400 `invalid_input`（`errors` のキーは `token`）、空文字列を含め対応する招待が存在しない文字列は404 `invitation_invalid` とする。acceptは事前のpreviewの実行履歴を要求せず、当該要求で招待の有効性を検証する。ブラウザーでの取得・一時保存・削除は[招待画面](../../../ledger-invitations.md#ブラウザーへの招待情報の受け渡し)に従う。
+- preview・acceptはいずれも招待URLのフラグメントから取得した `token` をそのまま本文で送信し、大文字・小文字を区別して完全一致で照合する。前後空白の除去や大文字・小文字の変換は行わない。第3節の形式は発行するトークンの契約であり、APIの入力は文字列として検証する。欠落・`null`・文字列以外は400 `invalid_input`（`errors` のキーは `token`）、空文字列を含め対応する招待が存在しない文字列は404 `invitation_invalid` とする。acceptは事前のpreviewの実行履歴を要求せず、当該要求で招待の有効性を検証する。ブラウザーでの取得・一時保存・削除は[招待画面](../../web/ledger-invitations.md#ブラウザーへの招待情報の受け渡し)に従う。
 
 ## 5. 成功応答・識別と並び順
 
@@ -71,7 +71,7 @@ GET・発行POST・DELETEの成功応答は共通の招待一覧 `invitations` �
 | `createdAtUtc` | UTC日時文字列 | 発行日時 |
 | `expiresAtUtc` | UTC日時文字列 | 有効期限 |
 
-発行日時昇順、同日時なら招待ID昇順とする。画面上の並び順は[招待画面](../../../ledger-invitations.md)に従う。発行・再発行・取消時は変更後の一覧を返し、再送時も現在の一覧を返す。一覧には秘密トークン・URLを含めない。
+発行日時昇順、同日時なら招待ID昇順とする。画面上の並び順は[招待画面](../../winui/features/invitations.md)に従う。発行・再発行・取消時は変更後の一覧を返し、再送時も現在の一覧を返す。一覧には秘密トークン・URLを含めない。
 
 ### 発行POSTの成功応答
 
@@ -169,4 +169,4 @@ preview・acceptは家計簿未参加でも利用可能であり、トークン�
 ### 取消・参加受諾の再送
 
 - 取消・acceptはその時点の招待状態で判定し、専用の成功再送記録を作成しない。取消は未使用・未取消の招待を期限切れでも失効させる。使用済み・取消済みの場合は初回・再送を問わず無変更成功（200）とし、参加や状態を戻さず現在の一覧を返す。対象招待が不在なら404 `not_found` とする。acceptの失効済み招待は第6節に従い拒否する。
-- 参加受諾の結果不明時は、同一アカウントの現在の参加状況を[家計簿APIの個別GET](ledgers.md)で確認できる。404は現在の未参加（家計簿不在を含む）を示し、元の受諾の処理結果を特定するものではない。招待の利用不能が確定した後の個別GETによる参加結果の判定・一時保存の削除、および再確認・再試行の操作は[招待画面](../../../ledger-invitations.md#家計簿の参加確認結果未実装)に従う。
+- 参加受諾の結果不明時は、同一アカウントの現在の参加状況を[家計簿APIの個別GET](ledgers.md)で確認できる。404は現在の未参加（家計簿不在を含む）を示し、元の受諾の処理結果を特定するものではない。招待の利用不能が確定した後の個別GETによる参加結果の判定・一時保存の削除、および再確認・再試行の操作は[招待画面](../../web/ledger-invitations.md#家計簿の参加確認結果未実装)に従う。

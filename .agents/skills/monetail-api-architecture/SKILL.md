@@ -7,7 +7,7 @@ description: "monetail APIの機能別構成、Endpoint・Service/Handler・EF C
 
 ## 1. 適用範囲
 
-APIの内部設計・実装・リファクタリング・構造レビュー・Codex向け指示に適用する。[AGENTS.md](../../../AGENTS.md)と[karpathy-guidelines](../karpathy-guidelines/SKILL.md)に従う。外部契約・標準規格・認証セキュリティの検証は[monetail-api-design](../monetail-api-design/SKILL.md)、プロジェクト・機能の目標構成は[API構成](../../../docs/architecture-api.md)、テスト方針・実行結果は[tests/README.md](../../../tests/README.md#apiの構造変更と検証)を参照する。目標構成を実装済みとみなさない。
+APIの内部設計・実装・リファクタリング・構造レビュー・Codex向け指示に適用する。[AGENTS.md](../../../AGENTS.md)と[karpathy-guidelines](../karpathy-guidelines/SKILL.md)に従う。外部契約・標準規格・認証セキュリティの検証は[monetail-api-design](../monetail-api-design/SKILL.md)、プロジェクト・機能の目標構成は[API構成](../../../docs/architecture/api.md)、テスト方針・実行結果は[tests/README.md](../../../tests/README.md#apiの構造変更と検証)を参照する。目標構成を実装済みとみなさない。
 
 ## 2. 基本構造
 
@@ -38,7 +38,7 @@ APIの内部設計・実装・リファクタリング・構造レビュー・Co
 - 操作を担当するService/Handlerが確定範囲を管理する。共通実行処理を用いる場合も、業務書込に必要な参加・権限・対象所属・参照整合性・再送照合／記録・版照合を[更新版・原子性](../../../docs/specs/api/common/concurrency.md)に従い同一書込トランザクションで確定まで保証する。EF Core標準のSaveChanges・トランザクションを優先し、必要な場合のみ明示的に開始する。呼出先が独自に確定して原子性を損なわない。
 - 業務APIの受付時認証・認可の確認時点は[共通HTTP境界・認可](../../../docs/specs/api/common/http.md#共通http境界認可)に従う。処理中の認証再検証・同じ認可条件の重複照会は設けず、認証・全体アカウント管理の固有の確定前照合は[認証共通契約](../../../docs/specs/api/auth/security.md#検証順序とエラー応答)に従う。応答圧縮の形式選択を業務書込の確定条件にしない。
 - 楽観的排他はEF CoreのConcurrency Tokenを優先する。SQLiteでは[共通DB仕様](../../../docs/specs/db/common.md#更新版順序版の生成と照合)に従って操作単位で更新版・順序版を明示的に生成する。要求版・最新情報・無変更時・競合判定などの外部契約を維持する。照合対象は操作に必要な版に限定し、行更新版と順序版の独立性を維持する。具体的なConcurrency Tokenの適用・条件更新は同共通DB仕様に従う。
-- 認証用DbContext基底を業務DbContextが継承し、同じScoped実体を認証サービス・Identity・OpenIddict・業務処理に供給する。基底と派生を別々に生成しない。DI登録、モデル構築、DB初期化・検証・トランザクション共有は採用版で実証してから確定する。具体的な構成は[API構成](../../../docs/architecture-api.md#認証ライブラリとdb)を参照する。
+- 認証用DbContext基底を業務DbContextが継承し、同じScoped実体を認証サービス・Identity・OpenIddict・業務処理に供給する。基底と派生を別々に生成しない。DI登録、モデル構築、DB初期化・検証・トランザクション共有は採用版で実証してから確定する。具体的な構成は[API構成](../../../docs/architecture/api.md#認証ライブラリとdb)を参照する。
 
 ## 5. 設計・レビュー
 
