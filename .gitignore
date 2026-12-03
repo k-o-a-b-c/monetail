@@ -20,3 +20,24 @@ __pycache__/
 **/oauth/appsettings.Production.json
 **/tailscale/authkey
 **/tailscale/state/
+
+# IDEの個人設定
+.vs/
+*.user
+*.suo
+
+# ローカル設定・配備時の環境変数（配布用サンプルを除く）
+.env
+.env.*
+*.env
+*.env.*
+!.env.example
+!*.env.example
+
+# SQLiteの実データとジャーナル
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
