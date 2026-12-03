@@ -1,12 +1,12 @@
 # APIの起動・設定・運用
 
-起動・配備設定・管理コマンドの正本。認証仕様は[認証API](../specs/api/README.md#auth-api)、家計簿のAPIと後続設計は[文書の入口](../INDEX.md#新版の仕様)、検証結果は[tests/README.md](../../tests/README.md)を参照する。
+起動・配備設定・管理コマンドの正本。認証仕様は[認証API](../specs/api/README.md#auth-api)、家計簿の外部契約は[家計簿API](../specs/api/features/ledgers.md)、検証結果は[tests/README.md](../../tests/README.md)を参照する。
 
 ## 実装した範囲
 
 同じリポジトリの`src/Monetail.Api/`に、C#／ASP.NET Core／.NET 11の独立したAPIを置く。DEC-394に基づく移行で、[公式サポート方針](https://dotnet.microsoft.com/en-us/platform/support/policy)のSTSを採用する。
 
-Windows版は従来のVB／WinForms／.NET Framework 4.8と直接SQLite接続を維持する。APIは既存Windowsプロジェクトを参照せず、起動やテストに実データを必要としない。新規API用SQLiteの初期設定を明示コマンドで行い、通常起動では既存DBの構造と初期データを検証するが、作成・移行は行わない。リポジトリ直下に`global.json`を置かず、既存の.NET 8テスト用CIからAPI用の.NET 11 SDKを分けている。
+旧Windows版はVB／WinForms／.NET Framework 4.8と直接SQLite接続を維持する。APIは既存Windowsプロジェクトを参照せず、起動やテストに実データを必要としない。新規API用SQLiteの初期設定を明示コマンドで行い、通常起動では既存DBの構造と初期データを検証するが、作成・移行は行わない。リポジトリ直下に`global.json`を置かず、既存の.NET 8テスト用CIからAPI用の.NET 11 SDKを分けている。
 
 | 対象 | 内容 |
 | --- | --- |
@@ -16,7 +16,7 @@ Windows版は従来のVB／WinForms／.NET Framework 4.8と直接SQLite接続を
 | API統合テスト | `tests/Monetail.Api.Tests/`。本番モードで応答を確認 |
 | コンテナ | ルートの`Dockerfile`でRelease発行し、ASP.NETランタイム上の非rootユーザーで8080番を待受け |
 | 起動設定 | ルートの`compose.yaml`から`127.0.0.1:8080`へ公開 |
-| CI | 独立した`api-foundation`ジョブで統合テスト、Compose設定、Dockerビルド、HTTP応答・非root実行を確認 |
+| CI | `api-tests`でAPI統合テスト、`api-foundation`でWebのJavaScriptテスト、Compose設定、Dockerビルド、起動・配布スモークを確認 |
 
 `/health`はプロセスがHTTPに応答できることを確認する。DBのヘルスチェックは登録していないため、DB接続や業務機能が正常であることを示すものではない。
 

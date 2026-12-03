@@ -1,6 +1,6 @@
 # Webの家計簿招待受領・参加確認
 
-[WinUIの招待管理とブラウザーへの受け渡し](../winui/features/invitations.md#家計簿への招待の発行一覧取消)
+[WinUIの招待管理](../winui/features/invitations.md#winui-3の招待管理画面)
 
 ## ブラウザーへの招待情報の受け渡し
 

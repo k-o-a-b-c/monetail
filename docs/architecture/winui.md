@@ -76,7 +76,7 @@ WinApp CLIは実行環境にないため未実行。Microsoft Learnの[WinUI 3 F
 
 ## Shell・Page・MVVM統合の3PR計画（PR1 #231マージ済み）
 
-PR1は[PR #231](https://github.com/k-o-a-b-c/monetail/pull/231)でマージ済み。PR2は[PR #244](https://github.com/k-o-a-b-c/monetail/pull/244)で管理機能を移管・マージ済み。PR3は[Draft PR #246](https://github.com/k-o-a-b-c/monetail/pull/246)で入力Page化を実装・検証済み（レビュー待ち）。レシート全体保存などの未実装業務はこの3PRの完了対象に含めない。
+PR1は[PR #231](https://github.com/k-o-a-b-c/monetail/pull/231)でマージ済み。PR2は[PR #244](https://github.com/k-o-a-b-c/monetail/pull/244)で管理機能を移管・マージ済み。PR3は[PR #246](https://github.com/k-o-a-b-c/monetail/pull/246)で入力Page化を実装・マージ済み。レシート全体保存などの未実装業務はこの3PRの完了対象に含めない。
 
 最終構成はMainWindowを共通Shell（ナビゲーション許可、家計簿/本人/接続先、認証フロー、横断未保存確認、全体操作状態/通知、Window寿命）とし、主画面は標準Frame/Page、複雑な表示/CommandはPresentation、業務下書き/通信/版/再送はClientを正本とする。全面MVVM化のための基盤や独自ルーターは作らない。
 
@@ -84,7 +84,7 @@ PR1は[PR #231](https://github.com/k-o-a-b-c/monetail/pull/231)でマージ済�
 | --- | --- | --- |
 | PR1 | WorkspaceHostのFrame、記録RecordHomePage/RecordHomeViewModel、管理ManagementPage/ManagementViewModel。共通ヘッダーはShell、検索/選択と表示用投影はVM、IME/フォーカス/表示位置はView。既存の2一覧VM/RecordSearchStateを再利用 | **PR #231で実装・マージ済み** |
 | PR2 | 人物/科目/支払方法/参加者/招待と順序・ダイアログを機能View/VMへ移管。各取得寿命、権限投影、競合/401/再送と画面通知を維持し、Windowの管理詳細Grid・条件付きShowErrorを除去。ダイアログは必要時生成 | **PR #244で実装・マージ済み** |
-| PR3 | 既存レシート/振替EditorView/VMを各入力Pageへ統合。Windowの入力View所有とAPI調整を整理し、401の実コントロール保持・フォーカス/未確定入力/要求保持を維持して旧partial/ホストを撤去 | **Draft PR #246で実装・検証済み** |
+| PR3 | 既存レシート/振替EditorView/VMを各入力Pageへ統合。Windowの入力View所有とAPI調整を整理し、401の実コントロール保持・フォーカス/未確定入力/要求保持を維持して旧partial/ホストを撤去 | **PR #246で実装・マージ済み** |
 
 最終の主遷移はShellのWorkspaceHostとし、記録ホーム・管理コンテナー・家計簿選択・レシート入力・振替入力を標準Pageとして必要時に開く。既に必要時Pageである家計簿作成と認証前画面は、それぞれ既存のLedgerPageHost/AuthenticationFlowのFrameを再利用する。管理コンテナー内の人物/科目/支払方法/参加者・招待は機能単位のPage/Viewと既存PresentationのVMへ分け、標準Frame/NavigationViewで選択する。単純な家計簿選択/作成と認証前Pageには専用VMを増やさない。PR2の機能内部の所有者は次節に示す。
 
@@ -100,7 +100,7 @@ PR1はRecordHomePageとManagementPageを必要時にFrame.Navigateで生成し�
 
 旧Windows版のViewForm_List.vb（登録/編集後の選択行復元）とViewForm.vb（年月/設定への操作）、MasterMaintenanceFormの対応部分を照合した。選択保持は継承し、別WindowのShowDialogや旧ショートカットを新設せず、新版の同一Window・共通検索/キー仕様を維持する。今回の構造変更による操作仕様の追加はない。
 
-PR1実装時には管理詳細と入力Viewの業務移管をPR2/3へ残し、Windowが既存の2つの内容領域（管理詳細/入力）を所有してPageへ内容単位で接続していた。Page内部のコントロールをWindowへ公開する転送層は設けない。管理詳細と管理ダイアログの先行生成・Windowの管理固有エラー分岐はPR2で除去した。入力領域はPR3で下記のPageへ移管する。ページ境界を作るだけの案より検索・選択/操作の正本をVMへ移す案を採用し、入力業務を同時に移す大規模案は後続へ分割する。
+PR1実装時には管理詳細と入力Viewの業務移管をPR2/3へ残し、Windowが既存の2つの内容領域（管理詳細/入力）を所有してPageへ内容単位で接続していた。Page内部のコントロールをWindowへ公開する転送層は設けない。管理詳細と管理ダイアログの先行生成・Windowの管理固有エラー分岐はPR2で除去した。入力領域はPR3で下記のPageへ移管した。ページ境界を作るだけの案より検索・選択/操作の正本をVMへ移す案を採用し、入力業務を同時に移す大規模案は後続へ分割する。
 
 ### PR3：入力Pageへの移管
 

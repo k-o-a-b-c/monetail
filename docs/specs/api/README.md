@@ -53,7 +53,7 @@ docs/specs/api/
     ...                        # 機能の移行時だけ追加
 ```
 
-共通契約は[HTTP境界・認可](common/http.md)、[入力・検証](common/validation.md)、[エラー](common/errors.md)、[ページング](common/pagination.md)、[更新版・原子性](common/concurrency.md)、[再送](common/retries.md)を正本とする。物理保存は[共通再送DB](../db/features/operations.md)、認証固有契約は下記の正本に従う。旧共通API文書は案内のみを残す。存在しないファイルへのリンクは作らない。機能の契約が短ければ1ファイルとし、メソッド単位・DTO単位・実装クラス単位で機械的に分割しない。
+共通契約は[HTTP境界・認可](common/http.md)、[入力・検証](common/validation.md)、[エラー](common/errors.md)、[ページング](common/pagination.md)、[更新版・原子性](common/concurrency.md)、[再送](common/retries.md)を正本とする。物理保存は[共通再送DB](../db/features/operations.md)、認証固有契約は下記の正本に従う。存在しないファイルへのリンクは作らない。機能の契約が短ければ1ファイルとし、メソッド単位・DTO単位・実装クラス単位で機械的に分割しない。
 
 <a id="auth-api"></a>
 
@@ -83,7 +83,7 @@ docs/specs/api/
 | 家計簿 | 一部実装済み | [家計簿・参加者・招待](implementation/ledger-management.md) | [家計簿API](features/ledgers.md)、[DB](../db/features/ledgers.md) | 移行済み |
 | 人物 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [人物API](features/persons.md)、[人物の画面仕様](../winui/features/persons.md)、[DB](../db/features/persons.md)、[共通再送](common/retries.md) | 移行済み |
 | 参加者・人物対応 | 一部実装済み | [家計簿・参加者・招待](implementation/ledger-management.md) | [参加者API](features/members.md)、[参加者管理](../winui/features/members.md)、[DB](../db/features/members.md) | 移行済み |
-| 招待・参加受諾 | 一部実装済み | [家計簿・参加者・招待](implementation/ledger-management.md) | [招待API](features/invitations.md)、[招待画面](../winui/features/invitations.md)、[DB](../db/features/invitations.md) | 移行済み |
+| 招待・参加受諾 | 一部実装済み | [家計簿・参加者・招待](implementation/ledger-management.md) | [招待API](features/invitations.md)、[WinUIの招待管理](../winui/features/invitations.md)、[Webの参加確認](../web/ledger-invitations.md)、[DB](../db/features/invitations.md) | 移行済み |
 | 科目 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [科目API](features/categories.md)、[DB](../db/features/categories.md)、[管理画面](../winui/features/category/README.md) | 移行済み |
 | 支払方法 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [支払方法API](features/payment-methods.md)、[DB](../db/features/payment-methods.md)、[管理画面](../winui/features/payment-method/README.md)、[共通再送](common/retries.md) | 移行済み |
 | 共通税区分・税率履歴 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [共通税区分・税率履歴API](features/tax-rates.md)、[DB](../db/features/tax-rates.md)、[同期CLI](../../deployment/api-operations.md#税率履歴の全履歴同期cli)、[Clientキャッシュ](../winui/features/receipts.md#全家計簿共通の税率履歴キャッシュ方針確定d4-aで実装) | 移行済み |
@@ -134,17 +134,7 @@ docs/specs/api/
 
 共通契約の6正本は[第2節](#2-配置と共通契約)に一覧化している。機能固有の条件・応答・例外は各機能別API、認証固有契約とDB・画面の責務は各正本に従う。
 
-## 5. 既存の重複と整理先
-
-| 既存文書 | API契約として移行する項目 |
-| --- | --- |
-| 参加者API | 参加者3操作は[正本](features/members.md)へ移行済み |
-| [人物の画面仕様](../winui/features/persons.md) | APIの名前・期間・削除制限・権限は[正本](features/persons.md)を参照し、本書は画面・後続業務の判断を維持 |
-| [管理画面の共通エラー処理](../winui/common/management-errors.md) | 画面の競合・権限喪失・再送時の動作。API契約は[人物API](features/persons.md)・[参加者API](features/members.md)・[家計簿API](features/ledgers.md)を参照 |
-| [家計簿招待](../winui/features/invitations.md) | 招待5操作は[正本](features/invitations.md)へ移行済み。画面は既存文書、招待テーブルは[DB正本](../db/features/invitations.md)を参照 |
-| [履歴候補画面](../winui/features/receipt-history.md) | [履歴API](features/receipt-history.md)へ移行済み。候補入力・自動補完の画面操作を維持 |
-
-## 6. 機能単位の移行
+## 5. 機能単位の移行
 
 1. 既存正本と現行API実装・APIテストを照合し、メソッド・パス・要求・応答・制約・権限・エラー・更新版・再送・原子性の欠落を探す。確定/提案/未決定、実装/未実装を分ける。
 2. 機能別正本に確定した最終API契約だけを整理する。共通の外部契約はリンクし、推測で新しい値や規則を追加しない。現行との差分や実装状況は本台帳へ記載する。
