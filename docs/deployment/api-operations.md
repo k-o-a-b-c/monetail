@@ -2,23 +2,11 @@
 
 起動・配備設定・管理コマンドの正本。認証仕様は[認証API](../specs/api/README.md#auth-api)、家計簿の外部契約は[家計簿API](../specs/api/features/ledgers.md)、検証結果は[tests/README.md](../../tests/README.md)を参照する。
 
-## 実装した範囲
+## 稼働確認
 
-同じリポジトリの`src/Monetail.Api/`に、C#／ASP.NET Core／.NET 11の独立したAPIを置く。DEC-394に基づく移行で、[公式サポート方針](https://dotnet.microsoft.com/en-us/platform/support/policy)のSTSを採用する。
+APIは.NET 11 STSを使用する。リポジトリ内のプロジェクトと検証構成は[APIの構成](../architecture/api.md)、サポート期間は[.NET公式サポート方針](https://dotnet.microsoft.com/en-us/platform/support/policy)を参照する。
 
-旧Windows版はVB／WinForms／.NET Framework 4.8と直接SQLite接続を維持する。APIは既存Windowsプロジェクトを参照せず、起動やテストに実データを必要としない。新規API用SQLiteの初期設定を明示コマンドで行い、通常起動では既存DBの構造と初期データを検証するが、作成・移行は行わない。リポジトリ直下に`global.json`を置かず、既存の.NET 8テスト用CIからAPI用の.NET 11 SDKを分けている。
-
-| 対象 | 内容 |
-| --- | --- |
-| API | `src/Monetail.Api/Monetail.Api.csproj`、`Program.cs` |
-| 稼働確認 | ASP.NET Core標準のHealth Checksを`/health`に公開 |
-| 応答 | HTTP 200、`text/plain`、本文`Healthy`、キャッシュ抑止の`no-store` |
-| API統合テスト | `tests/Monetail.Api.Tests/`。本番モードで応答を確認 |
-| コンテナ | ルートの`Dockerfile`でRelease発行し、ASP.NETランタイム上の非rootユーザーで8080番を待受け |
-| 起動設定 | ルートの`compose.yaml`から`127.0.0.1:8080`へ公開 |
-| CI | `api-tests`でAPI統合テスト、`api-foundation`でWebのJavaScriptテスト、Compose設定、Dockerビルド、起動・配布スモークを確認 |
-
-`/health`はプロセスがHTTPに応答できることを確認する。DBのヘルスチェックは登録していないため、DB接続や業務機能が正常であることを示すものではない。
+`/health`はASP.NET Core Health Checksの`200`、`text/plain`、本文`Healthy`、`Cache-Control: no-store`で、プロセスがHTTPに応答できることを確認する。DBヘルスチェックは登録していない。業務・認証の動作は別途確認する。
 
 ## ローカル起動
 
@@ -175,7 +163,7 @@ dotnet run --project src/Monetail.Api -- sync-tax-rates --file /path/to/tax-hist
 - `Standard`は**1989-03-31までNULL、1989-04-01から3%、1997-04-01から5%、2014-04-01から8%、2019-10-01から10%**。2019-10-01以降は終了日を設けず、後の法改正時にJSONを改定する。
 - `ReducedFood`・`ReducedNewspaper`は、**2019-09-30以前にはMonetailの科目初期値として同日の標準税率を採用**する。2019-10-01以降は8%。軽減税率制度そのものは2019-10-01導入であり、それ以前に法律上の軽減区分があったという意味ではない。取引の個別例外は実税率を手動選択する。
 - `Exempt`は最初の日付`0001-01-01`から終了なし、`rate:null`の1行。過去の消費税未導入期間は他の3区分でも`rate:null`を登録するため、履歴の欠落と区別できる。
-- **2027-04-01から食品1%を2年間とする法案は、2026-11-12時点で衆院通過・参院審議中（未成立）**。確定した施行データではないのでファイルに反映しない。法律が成立して改定内容と日付を確認した後、JSONをPRで更新し、CLIのdry-run→明示applyを行う。ファイル変更だけではDB値は変わらない。
+- 税率が改定されるときは、成立した法令・改定内容と施行日を確認してからJSONをPRで更新し、CLIのdry-runと明示applyを行う。ファイル変更だけではDB値は変わらない。審議時点の記録は[整理前の登録用データの説明](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/42-api-foundation.md#登録用の税率履歴json)を参照する。
 
 照合資料：[国税庁：消費税と地方消費税の税率](https://www.nta.go.jp/taxes/shiraberu/taxanswer/shohi/6303.htm)、[財務省：軽減税率制度](https://www.mof.go.jp/tax_information/qanda023.html)、[国立国会図書館レファレンス：1989～2019年の税率変遷](https://crd.ndl.go.jp/reference/entry/index.php?id=1000339322&page=ref_view)、[衆議院：2027年食品税率引下げ法案の審議経過](https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE342E.htm)。**将来の適用前には改めて法令・附則・経過措置を確認する。** サーバー側の配置例は[Dockerサーバー配備例](docker-tailscale.md#税率履歴の手動同期d4-cli実装済み)を参照。
 

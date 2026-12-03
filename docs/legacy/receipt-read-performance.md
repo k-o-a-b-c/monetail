@@ -1,10 +1,10 @@
 # レシート階層読込の性能計測（LEG-026）
 
-更新: 2026-10-21。Windows版の改善判断に使う再現可能な計測を追加する。製品のSQL・計算・画面操作は変更しない。
+旧Windows版の読込経路を同一条件で比較する計測手順。
 
 ## 対象とデータ
 
-`tests/PersistenceTests/ReceiptReadMeasurements.vb`から、製品と同じ.NET Framework 4.8・System.Data.SQLiteで実際の`DataAccess.GetReceipts(2026, month)`を呼ぶ。月次は10月、年次は`month=0`。各ケースで新しい一時DBとDataAccessを作る。後続の[支払方法別の一括読込](batch-payment-receipt-reads.md)で支払方法別の改修前参照／改修後も追加し、CSVの`reader`列で3経路×4データケースを識別する。支払方法別は翌月初／翌年初を上端除外で指定し、Seq昇順で固定期待値と比較する。
+`tests/PersistenceTests/ReceiptReadMeasurements.vb`から、製品と同じ.NET Framework 4.8・System.Data.SQLiteで実際の`DataAccess.GetReceipts(2026, month)`を呼ぶ。月次は10月、年次は`month=0`。各ケースで新しい一時DBとDataAccessを作る。一覧、支払方法別の旧参照読込、一括読込の3経路を比較し、CSVの`reader`列で3経路×4データケースを識別する。支払方法別は翌月初／翌年初を上端除外で指定し、Seq昇順で固定期待値と比較する。
 
 | 月あたり件数 | 読込範囲 | レシート | グループ | 明細 | 対象者割当 |
 | ---: | --- | ---: | ---: | ---: | ---: |
@@ -21,12 +21,10 @@
 2. Traceを外し、同じ接続で5回読み、`Stopwatch`で読込だけの最小・中央値・最大ミリ秒を記録する。DB準備・結果の検証・スナップショット比較は時間に含めない。
 3. 毎回、取得レシートの集合と日時順、子の件数・順序・所属、分類・税率・対象者、単価・数量・値引・税端数・合計を固定期待値と比較する。全保存値・SQLite型・更新版・スキーマ・PRAGMAの前後一致と、製品接続の書込イベント0回も確認する。
 
-SQL数と時間は観測値として保存し、固定しきい値で成功／失敗を判定しない。一括読込でSQLが減っても、固定値との一致検証を維持して比較できる。一括化前のPR #27では、マスタキャッシュがある場合、親1回＋レシートごとのグループ読込＋グループごとの明細読込＋明細ごとの対象者読込だった。現在の`GetReceipts`は[一括読込](batch-receipt-reads.md)で階層1 SELECTへ変更する。
+SQL数と時間は観測値として保存し、固定しきい値では判定しない。結合SELECTはFROMにある親テーブルへ計上する。読込の条件と現在の実装は[データフロー](data-flow.md#3-レシートの読み込みフロー)を参照する。
 
 ## 実行と結果
 
 Windowsでのコマンド・CI・検証結果の正本は[tests/README.md](../../tests/README.md)。CIの`receipt-read-performance`ジョブはCSVをログと同名artifactへ保存する。OS・CLR・プロバイダー・SQLiteのバージョンとCPU論理数も記録する。CSVにDB本体・SQL文・利用者名は含めない。
 
-具体的な測定値は[計測追加PR](https://github.com/k-o-a-b-c/monetail-legacy/pulls?q=is%3Apr+head%3Ameasure%2Freceipt-read-performance)本文に、実行コミット・CIとともに記録する。共有CI環境の小規模な合成データによる基準であり、利用者端末・実データの速度、画面描画を含む応答時間、ネットワークDBやWeb版の性能を示すものではない。
-
-この基準を用いた一覧の一括読込は[レシートの一括読込](batch-receipt-reads.md)、同一CI内での支払方法別の改修前／後比較は[支払方法別の一括読込](batch-payment-receipt-reads.md)に記録する。計測データ・5回の計測方法は維持し、CSVの結合SELECTはFROMの親テーブルへ分類する。
+共有CIの合成データによる値であり、利用者端末・実データの速度や、画面描画を含む応答時間の測定値ではない。過去の実測は[記録時点の計測資料](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/34-receipt-read-performance.md)を参照する。

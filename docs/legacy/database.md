@@ -4,7 +4,7 @@
 
 > **一次資料**: 利用者が実SQLiteから抽出した `monetail_schema.sql`。[元のDDL](database/schema/monetail_schema.sql) を保存した。ここで「確定」とするのは提出されたDDLに記載された宣言である。**実レコード、実行時PRAGMA、データ整合性、SQLiteの物理ファイル内の追加構造は未検証**。宣言型と実値の格納型はSQLiteでは必ずしも同じではない。
 
-> **提出時DDLと実装後の区別**: 第1～3節は提出時のDDLスナップショット（16表・90列・17外部キー）を記録しており、原本は変更していない。現在のアプリには税端数2列と更新版3列が必要で、両移行後のテストDBは16表・95列・17外部キーとなる。追加列は第6節以降と[保存契約](stale-edit-protection.md)に記載する。利用者の実DBへの適用状況は未確認。
+> **提出時DDLと実装後の区別**: 第1～3節は提出時のDDLスナップショット（16表・90列・17外部キー）を記録しており、原本は変更していない。現在のアプリには税端数2列と更新版3列が必要で、両移行後のテストDBは16表・95列・17外部キーとなる。追加列は第6節以降と[保存契約](data-flow.md#5-採番と編集競合)に記載する。利用者の実DBへの適用状況は未確認。
 
 ## 1. 全体
 
@@ -308,7 +308,7 @@
 | 総数 | 15表 → **16表** | `t_receipt_points` は提出DDLに存在する。`ReceiptPoint` モデルもあるが、DataAccessでの保存・読込は未実装 |
 | `t_receipt_points` | `receipt_seq` はNOT NULL、**主キーは `seq` 単独**、ポイント種別へのFKのみ | **`t_receipts(seq)` へのFKなし**。孤児行・連番使用方法を調べる |
 | `m_payment_classification` | `valid_from DATE`、`valid_to DATE` はNULL許容 | 支払い方法の有効期間機能が使われているか確認する |
-| `t_receipt_details.discount_rate` | **INTEGER NOT NULL** | VBの`ReceiptDetail.DiscountRate`はDecimal。GetDecimalで整数／小数率を読み込む。INTEGER宣言と保存SQLは維持し、小数の格納クラスは従来どおりREAL。初回の小数読込修正はLEG-005、現行は[Decimal値引計算](decimal-discount-calculation.md) |
+| `t_receipt_details.discount_rate` | **INTEGER NOT NULL** | VBの`ReceiptDetail.DiscountRate`はDecimal。GetDecimalで整数／小数率を読み込む。INTEGER宣言と保存SQLは維持し、小数の格納クラスは従来どおりREAL。初回の小数読込修正はLEG-005、現行は[Decimal値引計算](calculation-contract.md) |
 | `t_receipt_groups.tax` | **INTEGER NOT NULL DEFAULT 8**、`m_tax_rate` へのFKなし | VB側は税率マスタの**コード**として解釈。実データのコード対応を確認 |
 | `t_receipts` | 店名・店舗は文字列。`shop_code` なし。`total INTEGER` はNULL許容 | **丸め方式をレシート自体へ保存するため店舗マスタへのFKは不要**。保存合計と明細再計算の一致も検証 |
 | 削除の整合性 | レシート→グループ→明細→対象者、残高→支払方法別残高にFKがあるがCASCADEなし | レシート更新・削除（LEG-004）と残高削除（LEG-027）を子から削除する順序へ修正。FK ON/OFFで成功・失敗時の巻き戻しを自動テスト |
@@ -316,34 +316,28 @@
 
 ## 5. 現行コードとの整合性・リスク
 
-- レシート・振替・残高の`seq`は、`BEGIN IMMEDIATE`の後に`MAX(seq)+1`で採番する。ローカル2接続での採番の直列化とロック失敗後の全行保持・再試行は[PR #9の検証記録](concurrent-persistence-validation.md)を参照する。現行は親3表へ`revision_token`を追加し、更新・削除時に`seq`と読込時の版を照合する。古い編集・削除済み・ID再利用時は保存を拒否する。採番と接続設定は維持する。[現行の保存契約](stale-edit-protection.md)参照。
+- レシート・振替・残高の`seq`は、`BEGIN IMMEDIATE`の後に`MAX(seq)+1`で採番する。ローカル2接続での採番の直列化とロック失敗後の全行保持・再試行は[PR #9の検証記録](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/17-concurrent-persistence-validation.md)を参照する。現行は親3表へ`revision_token`を追加し、更新・削除時に`seq`と読込時の版を照合する。古い編集・削除済み・ID再利用時は保存を拒否する。採番と接続設定は維持する。[現行の保存契約](data-flow.md#5-採番と編集競合)参照。
 - 親子データはレシート登録時にトランザクションを用いる。**レシート更新では子データを削除・再登録**。
 - `DataAccess.DeleteReceiptGroups` は **明細対象者 → 明細 → グループ** の順で削除し、`DeleteReceipt` はその後にレシート親を削除する。2026-10-18に旧来の親からの削除順を修正した。既存のトランザクション内で更新・削除し、途中失敗時はDBの変更全体を戻す。接続時のFK設定とDB定義は変更しない。
 - `DataAccess.DeleteBalance` は **`t_balance_groups` → `t_balances`** の順に削除する（LEG-027）。FK ON/OFFで削除成功（子0／2件）と、既存トランザクション内の親削除失敗からの復元・同じDataAccessでの再削除（子2件）を検証済み。製品の接続設定・DDL・画面操作は維持する。
 - レシートのNULL許容文字列4列（`t_receipts.shop_location`、`t_receipts.tag`、`t_receipt_groups.tag`、`t_receipt_details.tag`）は、`IsDBNull`で空文字へ正規化して読み込む。一覧・残高用の両読込経路と子データ再読込を対応済み。読込・画面の取消だけではDBのNULLや金額・対象者割当を変更せず、明示保存時は既存処理に従い空文字を保存する（LEG-024）。
 - 残高・支払方法別残高・振替の`tag`3列も、NULLだけを空文字として読み込む（LEG-028）。`GetBalances`・`GetLastBalance`・`GetLastValuationAmount`のヘッダー3箇所と共通の`LoadBalanceGroupData`、振替の`GetTransfers`・`GetPaymentTransfers`の計6箇所に限定する。DBのNULLや日時・金額・NULLを含む評価額・支払方法は読込で変更せず、既存の非NULL文字列・保存SQL・DDL・計算式・画面操作を維持する。全表・全列のNULL対応ではない。
-- 小数割引率の旧`GetInt32`読込は、製品と同じSQLiteプロバイダーで`InvalidCastException`になることを再現した。初回はGetDoubleへ修正し、現在は共通読込・子再読込ともGetDecimalでDecimalモデルへ取得する（[Decimal値引計算](decimal-discount-calculation.md)）。DDLの`INTEGER`は変更せず、既存DBの移行や率・保存合計の一括更新は行わない。[検証範囲](test-cases.md)参照。
+- 小数割引率の旧`GetInt32`読込は、製品と同じSQLiteプロバイダーで`InvalidCastException`になることを再現した。初回はGetDoubleへ修正し、現在は共通読込・子再読込ともGetDecimalでDecimalモデルへ取得する（[Decimal値引計算](calculation-contract.md)）。DDLの`INTEGER`は変更せず、既存DBの移行や率・保存合計の一括更新は行わない。[検証範囲](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/06-test-cases.md)参照。
 - `RegisterPaymentMemo`は、入力リスト全体の既存UPSERTを1つのトランザクションで処理し、全件成功時にCommit、失敗時にRollbackして例外を再送出する。空リストでは開始前に戻る。FK ON/OFFで成功・末尾INSERT／UPDATE失敗時の全件復元・同じDataAccessでの再保存・空リストを自動検証済み。`t_payment_memo`のDDL、保存順、日付・タグのNULL保存仕様は維持する。
-- `t_receipts.total`は仕様変更前後の照合用の保存時合計。共通の階層SELECTでNULLを保って`Receipt.SavedTotal`へ読み込み、一覧では`Receipt.Total`との不一致を表示する。表示・集計には従来どおり再計算値を使い、読込・比較による保存値の補正は行わない。明示的な登録・更新時に現在の合計を保存する既存SQLは維持する。[仕様](receipt-saved-total-comparison.md)。
+- `t_receipts.total`は仕様変更前後の照合用の保存時合計。共通の階層SELECTでNULLを保って`Receipt.SavedTotal`へ読み込み、一覧では`Receipt.Total`との不一致を表示する。表示・集計には従来どおり再計算値を使い、読込・比較による保存値の補正は行わない。明示的な登録・更新時に現在の合計を保存する既存SQLは維持する。[仕様](input.md#保存時合計との差額)。
 - `t_receipt_points.receipt_seq` にFKがなく、`t_receipt_groups.tax` に税率マスタのFKがない点は、移行前の整合性検証対象。
 - `DataAccess`は`DatabaseStartup.OpenConnection`で既存ファイルと必須のテーブル／列・両移行を確認する。`FailIfMissing=True`とexe基準のパス解決を適用し、FK等の他の接続オプションは維持する。構造確認はデータ整合性検査ではなく、実運用時のFK有効状態は別途確認する。[接続設定](database-startup-settings.md)参照。
 
-## 6. 店舗別の消費税端数処理（実装済み）とオーケーの現行運用
+## 6. 税端数の列追加
 
-アプリ実装と自動テストは完了している。提出時DDL原本は維持し、次の2列を移行SQLで追加する。利用者の実DBでの移行・動作確認は未確認。
+元DDLを維持し、旧Windows版の[税端数追加SQL](database/migrations/20261017_01_shop_tax_rounding.sql)で次の2列を追加する。
 
 | 追加列 | 宣言・既定値 | 現在の用途 |
 | --- | --- | --- |
 | `t_receipts.tax_rounding_mode` | `TEXT NOT NULL DEFAULT 'floor' CHECK (tax_rounding_mode IN ('floor', 'half_up'))` | 保存済みレシートの税額計算方式の正本 |
 | `m_shop.tax_rounding_mode` | 同上 | 既存の移行設計との互換性のため保持。モデルへ読み込むが、入力の初期選択には使用しない |
 
-- 税抜レシートは**税率ごとに課税額を合算してから**、レシートの方式で税額を切り捨て／四捨五入する。税込入力の合計は方式に依存しない。floorの合算・税計算もDecimalに統一して境界誤差を修正し、保存済みtotalは比較用に維持する。`half_up`の負の税額は`AwayFromZero`で丸める。
-- 新規入力の初期選択は、**同じ店舗名・現在の利用者の直近レシート**から取得する。支払方法の利用者を`Environment.UserName`で絞り、`date DESC, seq DESC`の先頭を採用する。履歴がなければ`floor`。店舗マスタ未登録の自由入力でも同じ動作とし、手動選択後や既存レシートの編集では自動上書きしない。マスタメンテナンス画面は追加していない。
-- 内税／外税・端数方式は画面側で編集中の値を保持し、合計のプレビューへ渡す。登録確認後だけReceiptへ転記し、キャンセルでは元の両設定を変更しない。流用は従来どおり確認後に即時保存して閉じ、追加の登録操作なしで画面の選択値を引き継ぐ。
-- 旧レシートは`floor`を保持し、移行SQLで保存`total`・既存明細・対象者割当を更新しない。店舗コードの自動付与や`t_receipts.shop_code`、店舗マスタへのFKも追加しない。`foreign_keys`・`user_version`も変更しない。[詳細設計](shop-tax-rounding-design.md)、[移行SQL](database/migrations/20261017_01_shop_tax_rounding.sql)、[自動テストと画面確認手順](../../tests/README.md)参照。
-- **オーケー3/103割引の新しいDB列や子テーブルは追加しない**。今までどおり`t_receipt_details.discount_fee`相当の既存「割引額」を手入力する。これは単価あたりの割引なので、割引合計をまとめて入れる明細は原則`quantity=1`とする。
-
-関連: [要件と具体例](requested-enhancements.md) / [課題](issues.md) / [テスト](test-cases.md)。
+旧レシートは既定値の`floor`を使う。保存時合計・明細・対象者割当・`foreign_keys`・`user_version`は書き換えず、店舗コードやFK、オーケー割引の列も追加しない。SQLiteの`ALTER TABLE ADD COLUMN`による一度限りの更新のため、適用前にテスト用コピーと`PRAGMA table_info`で確認する。端数の[初期選択](input.md#レシート別税端数方式の初期値)と[計算](calculation-contract.md)は各文書を参照する。
 
 ## 7. 更新版の照合（LEG-016）
 
@@ -355,7 +349,7 @@
 | `t_transfers.revision_token` | 同上 | 振替の更新・削除を保護 |
 | `t_balances.revision_token` | 同上 | 残高親と子の更新・削除を保護 |
 
-既存行は初期版`'0'`、新アプリの登録・更新はGUIDを保存する。照合と親子操作は同じトランザクション内で行い、版をモデルへ反映するのはCommit後だけとする。旧アプリとの同時更新は行わない。[競合時の動作と検証](stale-edit-protection.md)を参照。
+既存行は初期版`'0'`、新アプリの登録・更新はGUIDを保存する。照合と親子操作は同じトランザクション内で行い、版をモデルへ反映するのはCommit後だけとする。適用はアプリを停止し、バックアップと復元手順を確認したうえで一度だけ行う。更新版対応前の旧アプリや直接SQLによる書込みと併用しない。[競合時の動作](data-flow.md#5-採番と編集競合)を参照。
 
 ## 8. 今回のスキーマだけでは確定できないこと
 

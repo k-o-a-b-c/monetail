@@ -11,19 +11,7 @@
 - 既存レシートの`t_receipts.total`と表示額の差は、SQLだけで正確には計算できない（割引・税・端数の業務ロジックが必要）。
 - 提出時の[DDL原本](database/schema/monetail_schema.sql)は16表・90列・17外部キーのスナップショット。税端数の[移行SQL](database/migrations/20261017_01_shop_tax_rounding.sql)適用後は92列、[更新版移行](database/migrations/20261019_01_revision_tokens.sql)後は95列となる。更新版は親3表のrevision_tokenが未追加のコピーへ一度だけ適用する。利用者の実DBへの適用状況は未確認のため、まず列の有無を調べ、追加済みDBへ再適用しない。
 
-## 実装・自動検証済みの範囲
-
-- **税端数**: 税率別合算後の`floor`／`half_up`をレシート単位で保存する。新規入力は同じ店舗・現在の利用者の直近レシートを初期値とし、店舗マスタ列は互換性のため残すが初期選択に使わない。移行テストでは既存行・金額・対象者割当、既定値・制約、PRAGMAの保持と再実行拒否を確認済み。
-- **外部キー**: 更新・削除は明細対象者 → 明細 → グループ → レシートの順で削除する（更新ではレシート親を削除せず子を再登録）。既存トランザクション内で処理し、テスト用接続のFK ON/OFF双方で成功と途中失敗時のDB復元を確認済み。製品接続のFK設定やDB定義を一律変更したものではない。`t_receipt_points.receipt_seq`へのFK追加・ポイント保存読込は未対応。
-- **残高削除**: `t_balance_groups` → `t_balances`の順へ変更し、既存トランザクション・製品のFK設定・DDL・画面操作は維持する。FK ON/OFFで削除成功（子0／2件）、親DELETE失敗時の復元と同じDataAccessでの再削除（子2件）、他の残高と無関係な全テーブルの保持を一時DBで確認済み（LEG-027）。
-- **レシートのNULL文字列**: 所在地・レシートタグ・グループタグ・明細タグはNULLを空文字として読み込む。一覧・残高の両経路、子の再読込、編集取消・再表示で、DBのNULL・金額・対象者割当を変えないことを確認済み。明示保存では従来の保存処理に従い空文字を保存する（LEG-024）。
-- **残高・振替のNULLタグ**: `t_balances.tag`・`t_balance_groups.tag`・`t_transfers.tag`の3列・6読込箇所もNULLだけを空文字として読み込む（LEG-028）。非NULLの空文字・通常文字・日本語／引用符・空白、日時・金額・NULLを含む評価額・支払方法と保存済みNULLを保持し、全NULL時の両AutoBalanceも比較する。保存SQL・DDL・計算・画面操作は維持し、DBの一括更新は行わない。全表・全列のNULL対応や実データ全体の健全性確認ではない。
-- **小数割引率**: REAL値の旧`GetInt32`読込例外を実SQLiteで再現し、初回は共通処理をGetDoubleへ修正し、現在は入力・モデル・明細計算をDecimalへ統一してGetDecimalで取得する（[Decimal値引計算](decimal-discount-calculation.md)）。新規・更新、整数率・小数率、両端数方式と一覧・残高・子再読込で率と合計の保持、読込によるDB不変を自動検証済み。INTEGER宣言や保存値を一括変更する移行は不要。
-- **支払メモ一括保存**: 既存UPSERT全体を1つのトランザクションで処理し、全件成功時だけ確定、失敗時は先行する追加・更新も巻き戻して例外を再送出する。FK ON/OFFの一時DBで、成功・末尾INSERT／UPDATE失敗時の全件復元と同じDataAccessでの再保存・空リストを確認済み。NULL日付／タグと空文字、対象外行、読込時の保存値も保持する。保存SQL・DDL・画面の確認操作は変更していない。
-
-- **採番・更新競合**: ローカル2接続・FK ON/OFFで採番の直列化とロック失敗時の全行保持・再試行を確認した。現在は更新版照合で古い編集の更新・削除を中止する。移行は3列追加だけで既存の業務値を変更しない。[保存契約・移行手順](stale-edit-protection.md)参照。
-
-これらは合成したテストDBでの自動検証であり、利用者の実DBの移行状況・整合性を確認したものではない。[自動テストと実行方法](../../tests/README.md)参照。
+現行旧版の更新SQLは[DB定義](database.md)、読込・保存の挙動は[データフロー](data-flow.md)、合成DBでのテスト範囲は[テスト台帳](../../tests/README.md)を参照する。検査結果を実DBの確認済み事項として扱わない。
 
 ## 1. スキーマと整合性の検査
 
@@ -132,4 +120,4 @@ UNION ALL SELECT 't_transfers.tag', COUNT(*) FROM t_transfers WHERE tag IS NULL;
 - レシート更新・削除と残高削除の順序は修正済みだが、FKの有効化だけを先に本番へ投入しない。実DBの既存違反やポイント孤児の扱い、他の保存経路を確認してから段階的に試験する。
 - `m_shop`と`t_receipts`の店舗名同一性を確認して、安易な名前一致JOINによる誤紐付けを避ける。
 
-**元資料**: [実DDL](database/schema/monetail_schema.sql)、[DB仕様書](database.md)、[ソースと課題](issues.md)
+**元資料**: [実DDL](database/schema/monetail_schema.sql)、[DB仕様書](database.md)、[ソースと課題](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/05-issues.md)

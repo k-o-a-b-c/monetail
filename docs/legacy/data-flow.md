@@ -1,6 +1,6 @@
 # DBリレーション・データフロー・更新境界
 
-更新: 2026-10-19 / **元のスキーマDDL・実装済み移行SQL・現在のVBコードを区別して記述**。図は説明用で、DDLを置き換えるものではない。
+旧Windows版の保存・読込の境界。列と旧版DB内の更新SQLは[DB定義](database.md)を参照する。
 
 ## 1. 物理外部キー（DDLで確認済み）
 
@@ -65,45 +65,35 @@ flowchart TD
     F --> I
 ```
 
-- 内税／外税と端数方式は、編集中はコントロールだけで保持する。合計プレビューは `Receipt.GetTotal(taxType, taxRoundingMode)` を呼び、元の `Receipt.TaxType`・`TaxRoundingMode`・`Total` は変更しない。登録確認前の代入やキャンセル時の復元処理はない。
-- 店名・所在地・支払方法・タグ等と同じく、必要な確認がすべて済んでから両税設定を転記する。グループ・明細は既存の共有オブジェクトを編集し、既存レシートを開く際に子をDBから再読込する。レシート全体のディープコピーは導入していない。
-- 流用は従来どおり、確認後に `Seq = 0` として画面上の値を転記し、そのまま新規保存・画面終了する。追加の登録操作はなく、店舗履歴による再初期化もしない。元レシートのDB行は保持する。
+- 必須項目と金額は[入力検証](input.md)に従う。保存確認後に画面のヘッダーを転記する。流用は確認後に`Seq = 0`として新規登録し、元DB行を保持する。
 
-**物理削除順（2026-10-18修正）**:
+### 親子の更新・削除順
 
 - `UpdateReceipt`: 親UPDATE → `DeleteReceiptGroups`（**対象者割当 → 明細 → グループ**）→ グループ・明細・対象者割当を再INSERT。
 - `DeleteReceipt`: `DeleteReceiptGroups`（上記の順）→ **レシート親DELETE**。
 - 更新・削除とも既存のトランザクション内で行い、途中のDELETE・INSERTや親DELETEが失敗すると、そのトランザクション内のDB変更をすべてRollbackする。物理FK制約に `CASCADE` は追加しない。
-- テスト用DBではFK ON/OFFの両方で成功・巻き戻し・別レシートの保持を検証済み。アプリの接続設定や `PRAGMA foreign_keys` の既定値は変更しない。既存の実データ整合性や、他の更新経路のFK対応を検証済みとは扱わない。
 - `t_receipt_points` はこれらの削除処理に登場しない。実データがあれば別途取り扱いが必要。
 
 ## 3. レシートの読み込みフロー
 
-```text
-ViewForm → DataAccess.GetReceipts(年月/年)
-          └── t_receipts: 日付・支払方法で抽出
-              └── t_receipt_groups: receipt_seqで抽出
-                  └── t_receipt_details: receipt_seq + group_seqで抽出
-                      └── t_receipt_detail_users: receipt_seq + group_seq + detail_seq
-                          └── m_user と結びつく対象者リスト
-```
+### 一覧・残高推算の階層一括読込
 
-- ソース上は親を取得した後、各子階層を別々に取得する。
-- 残高推算用の `GetPaymentReceipts(dateFrom, dateTo, payment)` も、ヘッダーから同じ子読込へ進む。一覧・残高の両経路で `tax_rounding_mode` を取得し、保存された方式で再計算する。
-- `t_receipts.total`は`Receipt.SavedTotal`（NULL許容のLong）へ読み込み、一覧で再計算値との差を表示する。計算・集計には`Receipt.Total`を用い、読込・比較だけではDBを書き換えない。[仕様](receipt-saved-total-comparison.md)。
-- グループと明細はそれぞれの `seq` で表示順が決まる。
-- 年次集計ではこの読込を1年分について行うため、将来的な件数増加時にSQL発行回数を計測したい。
+`GetReceipts`（月次・年次・分類別詳細）と`GetPaymentReceipts`（残高推算等）は共通の`ReceiptHierarchySelect`／`ReadReceiptHierarchy`を通る（LEG-026）。親、グループ、明細、対象者を4表のLEFT JOINでまとめ、複合キーと並び順に従って各要素を一度だけ生成する。Seq=0も有効。マスタ未読の場合だけ別途取得し、同じDataAccess内のマスタ参照を使う。
 
-**任意文字列のNULL対応（2026-10-18）**:
+| 読込 | 絞り込みと順序 |
+| --- | --- |
+| `GetReceipts` | 月初／年初から最終日の23:59:59まで（同秒の小数部は範囲外）。支払方法は親で絞り、-1は全口座。分類条件はグループのJOINに置く。親は日時・Seq降順 |
+| `GetPaymentReceipts` | 支払方法コードは-1を含め完全一致。通常の期間指定は両端包含、`endExclusive=True`は上端を除外する。親はSeq昇順で読み、残高推算の整数加算順を保つ |
 
-- 両ヘッダー読込の `shop_location`・`tag`、グループの `tag`、明細の `tag` の計6箇所で、`IsDBNull` によりSQLのNULLだけを `String.Empty` に変換する。既存の空文字・日本語・空白はそのまま保持する。
-- 読込、子の再読込、画面取消・再表示では、DBのNULL、金額、対象者割当を更新しないことを一時DBで自動検証済み。明示的な登録／更新時は既存保存SQLが画面上の空文字を保存する。
-- このNULL対応では、必須の店名・品名等や数値列の読込、DB定義は変更していない。
+子のない親・グループ、対象者なしの明細も保持する。グループ・明細はSeq昇順、対象者はコード昇順。税端数方式・更新版と`t_receipts.total`を読み、後者はNULLを含む`SavedTotal As Long?`へ保持する。一覧では[再計算値と比較](input.md#保存時合計との差額)し、読込だけでDBを変更しない。
 
-**小数割引率の読込（LEG-005）**:
+### 編集開始時の子再読込
 
-- 一覧／支払方法別の共通階層読込と子再読込は、DiscountRateをGetDecimalでDecimalモデルへ取得する。初回のGetInt32→GetDoubleによる小数読込修正に続き、率値引の誤差対策として入力・モデル・計算もDecimalへ統一した。[明細のDecimal計算](decimal-discount-calculation.md)。
-- `discount_rate INTEGER NOT NULL`の宣言と保存SQLは維持する。小数率はREAL、整数率はINTEGERとして格納できる。新規・更新と3読込経路の回帰で、率と合計が保持され、読込で保存済みの率・単価値引・数量・合計等を更新しないことを自動検証済み。
+`LoadReceiptChildData`は既存の個別SELECTで別の一時Receiptへ全グループ・明細・対象者を読み込む（LEG-040）。成功後だけ元のGroupsをClear／AddRangeで入れ替え、コレクション参照を保つ。該当する子が0件なら空へ更新する。失敗時は例外を返し、子の値と参照を保持する。成功・失敗ともヘッダー、税設定、更新版、ポイント、読込時合計は変更しない。
+
+### 読込時のNULL・小数率
+
+両ヘッダー読込の所在地とタグ、グループと明細のタグはSQL NULLだけを空文字に変換する。明示的な登録・更新では画面の空欄を空文字として保存する。必須の店名・品名や数値列には適用しない。両階層読込と子再読込は値引率を`GetDecimal`で取得する（LEG-005）。格納可能な型は[計算契約](calculation-contract.md#1-買い物明細の金額旧windows版)を参照する。
 
 ## 4. 振替・残高のフロー
 
@@ -123,29 +113,18 @@ RegisterPaymentMemoForm → DataAccess.RegisterPaymentMemo
 
 **残高削除（LEG-027）**: `DataAccess.DeleteBalance`は既存トランザクション内で**`t_balance_groups` → `t_balances`**の順に対象残高の子・親を削除する。親DELETEが失敗した場合は先行する子DELETEもRollbackし、例外を呼出元へ伝える。変更はDELETE順だけで、製品のFK設定・DDL・画面操作は維持する。
 
-実際のDataAccessと製品と同じSQLiteの一時DBで、FK ON/OFFの削除成功（子0／2件）、テスト専用トリガーによる親削除失敗からの全件復元と同じDataAccessでの再削除（子2件）を自動検証済み。他の残高と無関係な全テーブルが不変であることも確認する。残高の登録・更新や画面の確認操作を網羅したという意味ではない。
 
 **支払メモ一括保存（LEG-012）**: 入力リストが空なら処理を終える。既存のUPSERTをリスト順に1つのトランザクションで実行し、全件成功時にCommitする。末尾行などで失敗した場合は、その一括保存の先行する追加・更新もRollbackして例外を呼出元へ伝え、トランザクションを破棄する。保存SQL・パラメーター・NULLの日付／タグの扱い、画面の終了時確認は変更しない。画面から空のメモを渡す場合は従来どおり空文字となる。
 
-一時DBのFK ON/OFFで、成功・末尾INSERT／UPDATE失敗時の全件復元と同じDataAccessでの再保存・空リストを自動検証済み。対象外行の保持と読込によるDB不変も確認する。支払メモ画面の確認操作や、エラー後の画面状態を自動検証したという意味ではない。
 
-### 残高推算
-
-`Calculation.AutoBalance`の内部3引数オーバーロードが、最新の登録残高を起点として期間判定と`-レシートTotal -出金振替 +入金振替`を計算する。公開2引数版は`Calculation.DataAccess`を渡し、`DataAccess.GetAutoBalance`は`Me`を渡す。既存の入口を保ち、インスタンス側の推算は共有DataAccessを参照・変更しない。
+推算期間・出金と入金の加減算は[計算契約](calculation-contract.md#5-残高推算の契約)を参照する。
 
 ## 5. 採番と編集競合
 
-レシート・振替・残高は`BEGIN IMMEDIATE`後に`MAX(seq)+1`を取得する。ローカル2接続では先行の保存完了まで次の採番が待機し、ロック失敗時の全行保持と同じ接続での再試行も検証済み。更新は`seq`と読込時の`revision_token`が一致した1行だけを変更してから子を入れ替える。削除も同じ書込トランザクション内で子削除前に版を確認する。新しいGUIDはCommit後にモデルへ反映し、競合は全体を中止する。[保存契約](stale-edit-protection.md)。
+レシート・振替・残高は`BEGIN IMMEDIATE`後に`MAX(seq)+1`を取得する（LEG-003）。ロック失敗時は変更を戻し、ロック解放後に同じ接続で再試行できる。
 
-## 6. レシート別税端数と店舗履歴・オーケーの継続運用
+親3表の`revision_token`を内部プロパティ`RevisionToken`へ読み込む（LEG-016）。登録・更新は新しいN形式のGUIDを発行し、Commit成功後だけモデルへ反映する。更新は`seq`と読込時の版が一致した1行を変更してから子を入れ替える。削除では同じ書込トランザクション内で子を消す前に照合し、親DELETEにも版条件を付ける。版の不明・相違・削除済み行は`DBConcurrencyException`とし、親子・監査情報・モデルの版を保持する。流用は元の版を持ち越さず、Seqが再利用されても古い編集は通らない。
 
-以下のDB拡張・アプリ処理は実装済みで、移行SQLを含め自動テスト済み。利用者の実DBへの適用状況と、実レシートとの照合結果は未確認。
+競合時は警告して入力・画面を保持し、成功扱いにしない。閉じて一覧から開き直すと最新内容を読み込む。自動マージ・強制上書き・自動再保存は行わない。DBへの適用と併用の制約は[更新版の照合](database.md#7-更新版の照合leg-016)を参照する。
 
-- **`t_receipts.tax_rounding_mode`は各レシートで選択・保存する正本**。税率ごとに合算した後に切捨／四捨五入。
-- 新規入力の初期方式は、店名と支払方法の所有者の `account_name = Environment.UserName` で履歴を絞り、`date DESC, seq DESC LIMIT 1` で取得する。候補選択・自由入力確定の両方に適用し、履歴なしは `floor`。手動選択後と既存レシートの編集では上書きしない。
-- `m_shop.tax_rounding_mode` は移行互換性のため列・読込モデルを残すが、**現在の初期選択では使用せず、編集画面も追加しない**。店舗マスタ未登録でもレシートで方式を選べる。
-- **店舗マスタとのFK・`shop_code`は追加しない**。履歴だけの店・自由入力の店でも使用可能。
-- [移行SQL](database/migrations/20261017_01_shop_tax_rounding.sql)は2列を追加し、旧レシートの方式を既定値 `floor` として旧計算を維持する。既存の `total` や対象者割当は更新せず、接続の外部キー設定も変更しない。バックアップしたDBのコピーに一度だけ適用する。[詳細設計](shop-tax-rounding-design.md)参照。
-- **オーケー割引は新しい計算機能・DB列を設けず、既存の`discount_fee`への手入力を継続**。まとめ明細で合計割引を入れる場合は`quantity=1`に注意。[旧版の改修要件](requested-enhancements.md)参照。
-
-**根拠**: [実SQLite DDL](database/schema/monetail_schema.sql)、[DataAccess.vb](../../HouseholdAccountsBeta/HouseholdAccountsBeta/DataAccess/DataAccess.vb)、[Receipt.vb](../../HouseholdAccountsBeta/HouseholdAccountsBeta/Data/Data/Receipt.vb)、[Calculation.vb](../../HouseholdAccountsBeta/HouseholdAccountsBeta/Logic/Calculation.vb)、[RegisterForm.vb](../../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/RegisterForm.vb)、[自動テスト](../../tests/README.md)
+[DataAccess.vb](../../HouseholdAccountsBeta/HouseholdAccountsBeta/DataAccess/DataAccess.vb)・[実SQLite DDL](database/schema/monetail_schema.sql)・[テスト台帳](../../tests/README.md)

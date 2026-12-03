@@ -25,7 +25,7 @@ Windows 11／WinUI 3の画面と操作を対象とする。[画面台帳](screen
 | `transfer` 振替一覧・登録・編集 | R04〜R05 | [振替WinUI](features/transfers.md)、[振替API](../api/features/transfers.md) |
 | `balance` 残高一覧・登録・編集 | R06〜R07 | [残高画面](features/balances.md)、[残高API](../api/features/balances.md)、[推算残高API](../api/features/balance-estimates.md)、[画面台帳](screen-inventory.md) |
 | `payment-memo` 支払メモ | 記録画面内の共通パネル（独立画面IDなし） | [支払メモ画面](features/payment-memos.md)、[画面台帳](screen-inventory.md) |
-| `analytics` 科目別・収支・残高集計と内訳 | R08〜R09 | [共通UIの集計](../../../UI_DESIGN.md)、[画面台帳](screen-inventory.md)、[旧版／新版の比較](../../migration/parity-matrix.md) |
+| `analytics` 科目別・収支・残高集計と内訳 | R08〜R09 | [共通UIの集計](../../../UI_DESIGN.md)、[画面台帳](screen-inventory.md)、[旧版／新版の比較](../../migration/feature-comparison.md) |
 | `person` 人物管理 | M01〜M03 | [人物](features/persons.md)、[共通画面処理](common/management-errors.md) |
 | `category` 科目管理 | M04〜M06 | [科目管理画面](features/category/README.md)、[科目API](../api/features/categories.md)、[共通UI](../../../UI_DESIGN.md) |
 | `payment-method` 支払方法管理 | M07〜M09 | [支払方法管理画面](features/payment-method/README.md)、[支払方法API](../api/features/payment-methods.md)、[共通UI](../../../UI_DESIGN.md) |

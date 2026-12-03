@@ -33,7 +33,7 @@
 - [旧版資料の入口](legacy/README.md)
 - [新旧比較の入口](migration/feature-comparison.md)・[旧DBから新版への引継ぎ](migration/legacy-database.md)
 
-比較資料は照合時点の記録。現在の仕様・実装状況・未決定事項は新版の正本と各実装台帳を参照する。
+引継ぎに必要な差分は上記で確認できる。過去の比較・監査の原文と当時の実装状況は[固定リンク](history/README.md#新旧比較と新版の検証)を参照する。
 
 ## 検証と判断履歴
 

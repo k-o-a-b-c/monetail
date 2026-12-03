@@ -331,7 +331,7 @@ Privateを選ぶ場合はサーバーでもGHCR認証が必要。専用アカウ
 
 ## 検証範囲と公式資料
 
-自動検証はダミー設定と隔離DBを使う。既存の開発用構成に加え、ソースなしのアーカイブ内からimage専用Composeを起動し、初回再実行拒否、DB・DPキー・PFXの再作成前後の一致、停止バックアップと隔離復元を検証する。実際のGHCR公開・匿名pull・GitHubの可視性設定は、マージ後の初回リリースで確認する。実ARM64検証はタグ配布ワークフローで行い、未実行なら検証済みとしない。実際のTailscale参加・ServeのHTTPS証明書取得更新、サーバーのACL／再起動、実ブラウザーのパスキー、Windowsアプリとの実接続、実バックアップの復元は**実機で確認が必要**。採用した検証結果は[tests/README](https://github.com/k-o-a-b-c/monetail/blob/main/tests/README.md)に集約する。
+実環境ではGHCRの公開範囲と匿名pull、Tailscale参加・ServeのHTTPS証明書取得更新、サーバーのACLと再起動、実ブラウザーのパスキー、Windowsアプリの接続、バックアップの復元を確認する。自動検証の範囲、CPU別の検証と結果は[テスト台帳](https://github.com/k-o-a-b-c/monetail/blob/main/tests/README.md)を参照する。
 
 - [Docker Compose secrets](https://docs.docker.com/compose/how-tos/use-secrets/)／[servicesのsecretsとファイル権限の制約](https://docs.docker.com/reference/compose-file/services/#secrets)
 - [Tailscale Docker設定](https://tailscale.com/docs/features/containers/docker/docker-params)（別管理のhostネットワークコンテナ向け）
