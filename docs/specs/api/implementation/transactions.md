@@ -13,7 +13,7 @@
 
 ### レシート・履歴候補の確定契約との差分（利用者確認済み・2026-11-27以降）
 
-- DEC-512：単価値引を明細全体の金額値引に置き換える。[レシートAPI](../features/receipts.md)・[計算契約](../../../12-calculation-contract.md#明細の値引計算)・[レシート画面](../../../ledger-receipt-ui.md)に従い、共有計算・APIの要求／詳細応答／競合時latest・再送照合・無変更判定・Client送受信と編集状態・WinUIを整合させる。DB差分は[業務DB実装台帳](../../db/implementation/business.md#レシート)を参照する。3個100円引き、1個50円引き×3の等価入力、率値引との併用・端数・正負・0・Int32境界・途中額と最終額の範囲、明細／グループ／会計／収支／按分・推算への反映、同値PUT・競合・再送・入力保持・流用・整数式を検証する。旧Windows版の式・DB・テストは変更しない。旧DB・旧成功再送記録の扱いは実装前に確認し、既存DBの自動更新は行わない。
+- DEC-512：単価値引を明細全体の金額値引に置き換える。[レシートAPI](../features/receipts.md)・[計算契約](../../../12-calculation-contract.md#明細の値引計算)・[レシート画面](../../../ledger-receipt-ui.md)に従い、共有計算・APIの要求／詳細応答／競合時latest・再送照合・無変更判定・Client送受信と編集状態・WinUIを整合させる。DB差分は[業務DB実装台帳](../../db/implementation/business.md#レシート)を参照する。3個100円引き、1個50円引き×3の等価入力、率値引との併用・端数・正負・0・Int32境界・途中額と最終額の範囲、明細／グループ／会計／収支／按分・推算への反映、同値PUT・競合・再送・入力保持・流用・整数式を検証する。旧Windows版の式・DB・テストは変更しない。既存24ケースの共通入力JSON（`docs/tests/receipt-parity-cases.json`）の `discount` は旧単価値引の意味を維持する。`ReceiptParityTests` とClientの `ReceiptCalculationTests` の新版入力側だけで `discount * quantity` を範囲確認したうえで金額値引へ換算する（24ケースすべてInt32範囲内と静的確認済み）。旧VB出力・既存期待値を維持し、API/Client双方の対照を再実行する。新版専用の固定期待値で3個100円引き等を追加検証する。これはテスト入力の換算であり、実データ移行ではない。既存DB・成功再送記録の扱いは[移行境界](../../../legacy-new-data-calculation-audit.md#金額値引への変更に伴う移行境界dec-512)を参照。
 
 
 
