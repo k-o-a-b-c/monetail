@@ -49,6 +49,8 @@
 | 共通税区分・税率履歴 | [税区分・税率履歴](features/tax-rates.md) |
 | レシート・計算 | [レシート](features/receipts.md) |
 | 振替 | [振替](features/transfers.md) |
+| 残高・推算残高 | [残高・推算残高](features/balances.md) |
+| 支払メモ | [支払メモ](features/payment-memos.md) |
 
 その他の機能は[文書索引](../../INDEX.md)の既存正本を参照する。
 

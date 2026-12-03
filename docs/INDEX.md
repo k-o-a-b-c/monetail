@@ -24,11 +24,11 @@
 | 振替の業務規則・API契約 | [業務仕様](specs/business/features/transfers.md)・[API](specs/api/features/transfers.md) |
 | 振替名候補・支払方法自動補完 | [振替履歴API](specs/api/features/transfer-history.md) |
 | 支払方法の評価額属性・残高保存条件 | [支払方法API](specs/api/features/payment-methods.md)・[残高API](specs/api/features/balances.md)・[残高DB](specs/db/features/balances.md) |
-| 残高の一覧・日付指定取得・一括書込 | [残高API](specs/api/features/balances.md) |
-| 推算残高の計算・一括取得 | [推算残高API](specs/api/features/balance-estimates.md) |
+| 残高の業務規則・一覧・日付指定取得・一括書込 | [業務仕様](specs/business/features/balances.md)・[残高API](specs/api/features/balances.md) |
+| 推算残高の計算・一括取得 | [計算仕様](specs/business/features/balances.md#5-計算集計)・[推算残高API](specs/api/features/balance-estimates.md) |
 | 残高の物理DB・更新版・原子性 | [残高DB](specs/db/features/balances.md) |
 | 残高一覧・専用入力・推算表示・復旧 | [残高画面](ledger-balance-ui.md) |
-| 支払メモの全件取得・一括書込 | [支払メモAPI](specs/api/features/payment-memos.md) |
+| 支払メモの業務規則・全件取得・一括書込 | [業務仕様](specs/business/features/payment-memos.md)・[支払メモAPI](specs/api/features/payment-memos.md) |
 | 支払メモの物理DB・再送 | [支払メモDB](specs/db/features/payment-memos.md) |
 | 支払メモ右パネル・編集・推算連携 | [支払メモ画面](ledger-payment-memo-ui.md) |
 | 振替入力とホーム3一覧・画面動作・状態復旧 | [振替WinUI 3画面](ledger-transfer-ui.md) |

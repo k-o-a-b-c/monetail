@@ -1,4 +1,4 @@
-# 支払メモAPI・業務契約
+# 支払メモAPI
 
 **支払方法別の確認日・メモの全件取得と変更分一括書込の外部契約の正本。**
 
@@ -15,19 +15,18 @@
 | `GET /ledgers/{ledgerId}/payment-memos` | 保存済み支払メモ全件取得 | Admin・Editor・Viewer | 200 |
 | `PATCH /ledgers/{ledgerId}/payment-memos` | 変更分の一括登録・更新・削除 | Admin・Editor（下記） | 200 |
 
-全参加者は所有人物・作成者によらず全件参照できる。Adminは全支払方法、Editorは本人対応人物の所有分のみ書込可。本人対応のないEditorは新規要求の書込不可。Adminは本人対応なしでも書込可。Viewerは書込不可。全体管理者による参加・権限の迂回は認めない。成功済み要求の再送は第7節に従う。
+参照・新規書込の権限は[支払メモの業務仕様](../../business/features/payment-memos.md#3-権限)に従う。各要求で現在の認証・参加・操作権限を確認する。成功済み要求の再送は第7節に従う。
 
 ## 3. 支払メモの値・業務制約
 
-| 項目 | 契約 |
-| --- | --- |
-| 識別子 | 同一家計簿・同一支払方法につき最大1件。独立した支払メモIDや変更履歴は設けない |
-| `paymentMethodId` | 同一家計簿に実在する支払方法ID |
-| `checkDate` | 暦日（[共通の日付・日時形式](../common/validation.md#日付日時)）またはnull。未来日も許可 |
-| `memo` | 任意文字列またはnull。[保存用フリーテキストの共通契約](../common/validation.md#保存用フリーテキストの共通契約)に従う |
-| `revision` | [共通UUID契約](../common/validation.md#uuid)に従い、保存内容の実変更時に新しい値を発行する |
+[支払メモの業務仕様](../../business/features/payment-memos.md)に従う。
 
-確認日・正規化後のメモの少なくとも一方が非nullの行だけ保存する。両方nullなら既存行を削除する。人物・支払方法の有効期間は確認日の有無にかかわらず保存制限としない。期間変更でもメモを自動削除しない。参照が残る支払方法・家計簿の削除制限は[支払方法API](payment-methods.md)・[家計簿API](ledgers.md)に従う。
+| 項目 | API契約 |
+| --- | --- |
+| `paymentMethodId` | 支払方法ID（UUID） |
+| `checkDate` | 暦日（[共通の日付・日時形式](../common/validation.md#日付日時)）またはnull |
+| `memo` | 文字列またはnull。[保存用フリーテキストの共通契約](../common/validation.md#保存用フリーテキストの共通契約)に従う |
+| `revision` | [共通UUID契約](../common/validation.md#uuid)に従い、保存内容の実変更時に新しい値を発行する |
 
 ## 4. リクエスト
 

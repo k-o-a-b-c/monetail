@@ -1,6 +1,6 @@
 # 支払メモDB
 
-[共通DB](../common.md) · [支払メモAPI](../../api/features/payment-memos.md) · [推算残高API](../../api/features/balance-estimates.md) · [業務DB実装台帳](../implementation/business.md)
+[共通DB](../common.md) · [支払メモの業務仕様](../../business/features/payment-memos.md) · [支払メモAPI](../../api/features/payment-memos.md) · [推算残高API](../../api/features/balance-estimates.md) · [業務DB実装台帳](../implementation/business.md)
 
 ## ledger_payment_memos
 
