@@ -12,7 +12,6 @@
 | Windows Clientの認証・DPAPI・保存・復元・排他 | [Windows認証](auth-windows-oauth.md) |
 | Webの登録・ログイン・パスキー・全体アカウント管理 | [登録と管理の画面](ledger-onboarding.md) |
 | APIの機能別実装状況・未対応差分・契約参照先 | [API実装・移行台帳](specs/api/README.md) |
-| 家計簿の前提・確定済みの基本ルール | [共通前提](ledger-core-principles.md) |
 | 家計簿DBの構成 | [家計簿DB](specs/db/features/ledgers.md) |
 | 業務モデルの設計方針 | [DB仕様の設計方針](specs/db/README.md#業務モデルの設計方針) |
 | 共通税区分・税率履歴の全件取得・HTTP・JSON・業務契約 | [共通税区分・税率履歴API](specs/api/features/tax-rates.md) |

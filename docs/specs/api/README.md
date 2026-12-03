@@ -80,7 +80,7 @@ docs/specs/api/
 | --- | --- | --- | --- | --- |
 | 認証・セッション・パスキー・OAuth | 一部実装済み | [認証・全体アカウント管理](implementation/auth.md) | [認証API](#auth-api) | 移行済み |
 | 全体アカウント管理 | 一部実装済み | [認証・全体アカウント管理](implementation/auth.md) | [管理API](auth/accounts.md) | 移行済み |
-| 家計簿 | 一部実装済み | [家計簿・参加者・招待](implementation/ledger-management.md) | [家計簿API](features/ledgers.md)、[共通前提](../../ledger-core-principles.md)、[DB](../db/features/ledgers.md) | 移行済み |
+| 家計簿 | 一部実装済み | [家計簿・参加者・招待](implementation/ledger-management.md) | [家計簿API](features/ledgers.md)、[DB](../db/features/ledgers.md) | 移行済み |
 | 人物 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [人物API](features/persons.md)、[人物の画面仕様](../../ledger-persons.md)、[DB](../db/features/persons.md)、[共通再送](common/retries.md) | 移行済み |
 | 参加者・人物対応 | 一部実装済み | [家計簿・参加者・招待](implementation/ledger-management.md) | [参加者API](features/members.md)、[参加者管理](../../ledger-participants.md)、[DB](../db/features/members.md) | 移行済み |
 | 招待・参加受諾 | 一部実装済み | [家計簿・参加者・招待](implementation/ledger-management.md) | [招待API](features/invitations.md)、[招待画面](../../ledger-invitations.md)、[DB](../db/features/invitations.md) | 移行済み |
@@ -161,6 +161,6 @@ docs/specs/api/
 
 ### 共通契約の文書整理で維持する未確定事項
 
-- 全体のアカウント停止と家計簿管理者保護の関係、緊急時の家計簿管理者復旧は別途具体化する。既存の全失効コマンドに家計簿参照を追加しない。
+- 紛失・復元等の緊急復旧中は、ログイン可能な家計簿管理者が一時的に0人でもよい（既存の確定方針）。全体のアカウント停止と家計簿管理者保護の関係、緊急時の家計簿管理者復旧の具体的な方法は別途確定する。既存の全失効コマンドに家計簿参照を追加しない。通常の参加者の降格・除外は[参加者API](features/members.md)、家計簿自体の削除は[家計簿API](features/ledgers.md)に従う。
 - 認証アカウント作成用 `auth_account_creation_requests` との統合は未決定であり、今回の業務再送契約の対象外。共通化による認証から家計簿への依存は作らない。
 - 再送記録の有限保持への変更は未決定。記録が増える場合は保証期間・期限後の要求の扱いと併せて再評価する。現在の無期限保持は維持する。

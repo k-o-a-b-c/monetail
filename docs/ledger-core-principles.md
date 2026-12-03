@@ -1,25 +1,16 @@
-# 家計簿共通前提と確定済み仕様
+# 家計簿共通前提（旧文書の参照案内）
 
-[← 家計簿共通設計の入口](ledger-foundation-core.md)
+[文書INDEX](INDEX.md)
+
+旧文書の内容は製品概要・API・DBの各正本へ集約した。既存リンクのため、この案内を残す。
 
 ## 確定済みの前提
 
-- SQLiteは1ファイル。認証アカウントは全体、家計簿・人物・業務マスタ・取引は家計簿ごとに管理する。同じアカウントの複数参加を認める。例外として[税区分・税率履歴](specs/api/features/tax-rates.md)は全家計簿で共有する。
-- 全登録利用者が家計簿を作成できる。家計簿の参加招待と、全体管理者によるアカウント登録招待は別の操作。
-- 家計簿の権限は閲覧者・編集者・管理者。招待を受けて参加した人は閲覧者。全体のAdminロールを家計簿の権限へ読み替えない。
-- アカウントと人物は別管理。家計簿管理者が任意に対応を設定する。人物だけの登録、人物との対応なしでの登録・ログインを認め、名前一致で自動対応しない。
-- 編集者は自分の支払方法を編集でき、管理者は他人のものも編集できる。**レシートでは**管理者は全支払方法を利用して全件の登録・編集・削除が可能、編集者は自分の対応人物が所有する支払方法を使用するレシートだけ登録・編集・削除可能（登録者が他人でも可）、閲覧者は閲覧のみ。振替は両側の編集権限を確認する。他の業務操作へこの権限を自動拡張しない。
-- 通常の参加者の降格・除外では最後の有効な家計簿管理者を保護する。[家計簿自体の削除](specs/api/features/ledgers.md)はこの制限の対象外とする。紛失・復元等の緊急復旧中はログイン可能な管理者が一時的に0人でもよい。
+- 家計簿・アカウント・人物の関係：[製品概要](product-overview.md#基本となる概念)、[家計簿API](specs/api/features/ledgers.md)、[参加者API](specs/api/features/members.md)。
+- DBの構成：[共通DB仕様](specs/db/common.md)、[DB仕様の入口](specs/db/README.md)。共通税率は[税率履歴API](specs/api/features/tax-rates.md)。
+- 認証と業務の権限：[共通HTTP境界・認可](specs/api/common/http.md)、[全体アカウント管理](specs/api/auth/accounts.md)、[家計簿招待API](specs/api/features/invitations.md)。各業務の操作権限は[支払方法API](specs/api/features/payment-methods.md)、[レシートAPI](specs/api/features/receipts.md)、[振替API](specs/api/features/transfers.md)等の個別正本に従う。
+- 管理者の保護は[参加者API](specs/api/features/members.md)と[家計簿API](specs/api/features/ledgers.md)、緊急復旧時の扱いと未確定事項は[API仕様の入口](specs/api/README.md#共通契約の文書整理で維持する未確定事項)を参照する。
 
 ## 確定した仕様（DEC-046・048）
 
-| 項目 | 仕様 | 状態 |
-| --- | --- | --- |
-| 家計簿作成 | [家計簿API](specs/api/features/ledgers.md)を正本とする | [API実装台帳](specs/api/README.md) |
-| 任意の人物対応 | 同じ家計簿では1アカウント0〜1人物、1人物0〜1アカウント。家計簿ごとに独立 | API実装・管理画面は未実装 |
-
-家計簿名・作成条件・並び順・削除条件は[家計簿API](specs/api/features/ledgers.md)を参照する。人物名は[人物管理](ledger-persons.md)、参加者一覧等の未確定事項は[参加者管理](ledger-participants.md)・[今後の実装](ledger-core-transition.md#後続で確定すること)を参照する。
-
-親のアカウントだけが家計簿管理者として参加し、人物は子供だけを登録する構成も認める。親自身の人物登録・紐づけや、子供のアカウント作成は不要。家計簿を操作するアカウントと記録対象の人物を分け、人物対応の有無を管理権限の条件にしない。
-
-
+家計簿の作成・名前・並び順・削除は[家計簿API](specs/api/features/ledgers.md)、任意の人物対応は[参加者API](specs/api/features/members.md)、人物名等は[人物API](specs/api/features/persons.md)を参照する。実装状況・未確定事項は[API実装台帳](specs/api/README.md)と[画面台帳](screen-inventory.md)を参照する。
