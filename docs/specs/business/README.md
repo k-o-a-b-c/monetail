@@ -51,6 +51,7 @@
 | 振替・履歴候補・自動補完 | [振替](features/transfers.md) |
 | 残高・推算残高 | [残高・推算残高](features/balances.md) |
 | 支払メモ | [支払メモ](features/payment-memos.md) |
+| 集計・分析 | [集計・分析](features/analytics.md) |
 
 その他の機能は[文書索引](../../INDEX.md)の既存正本を参照する。
 

@@ -94,7 +94,7 @@ docs/specs/api/
 | 残高 | 未実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [残高API](features/balances.md)、[残高DB](../db/features/balances.md)、[残高画面](../../ledger-balance-ui.md) | 移行済み |
 | 推算残高 | 未実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [推算残高API](features/balance-estimates.md)、[残高DB](../db/features/balances.md)、[残高画面](../../ledger-balance-ui.md) | 移行済み |
 | 支払メモ | 未実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [支払メモAPI](features/payment-memos.md)、[支払メモDB](../db/features/payment-memos.md)、[支払メモ画面](../../ledger-payment-memo-ui.md) | 移行済み |
-| 集計・分析 | 未実装 | 科目別・収支・残高の集計と内訳。API詳細は後続設計 | [共通UI](../../../UI_DESIGN.md)、[新旧比較台帳](../../legacy-new-final-parity-matrix.md) | 契約未整理 |
+| 集計・分析 | 未実装 | 科目別・収支・残高の集計と内訳。[未決定事項](#集計分析の未決定事項) | [業務仕様](../business/features/analytics.md)、[画面](../../../UI_DESIGN.md#集計分析の画面切替dec-2852026-11-15確定winui画面業務api未実装)、[新旧比較台帳](../../legacy-new-final-parity-matrix.md) | API契約未整理 |
 | ポイント | 未実装 | ポイント設定・取引。採用範囲・API詳細は後続設計 | [ロードマップ](../../07-roadmap.md) | 契約未整理 |
 
 **更新ルール**：API契約または実装の変更で状態／未対応差分が変わるとき、同じPRで該当する分割台帳と、状態等が変わる場合は本表の該当行だけを更新する。実装変更がなく文書だけ移行した場合は文書移行列だけを更新する。実装済みの判定はコードと必要なテストを確認し、未確認事項を完了扱いしない。検証件数・実行ログはテスト台帳で管理し、重複転記しない。
@@ -154,6 +154,12 @@ docs/specs/api/
 
 **家計簿API**（8操作）、**人物API・科目API・支払方法API**（GET/POST/PATCH/DELETE・順序PUT）、**共通税区分・税率履歴API**（全件GET）は移行済み。**参加者API**（3操作）、**招待・参加受諾API**（5操作）、**レシートAPI**（5操作）、**レシート履歴API**（2操作）、**振替API**（5操作）、**振替履歴API**（2操作）、**残高API**（GETの2モード・PATCH）、**推算残高API**（一括GET）、**支払メモAPI**（GET・一括PATCH）も移行済み。共通業務API契約は第4節の6正本へ移行済み。認証固有契約は[認証APIの6正本](#auth-api)へ移行済み。物理DBは[認証DB](../db/README.md#認証db)を参照する。
 
+
+### 集計・分析の未決定事項
+
+- APIの取得単位・要求／応答・権限、対象年の許容範囲、各集計の詳細条件・金額範囲・丸め・0件の表現は後続設計。人物按分の新版最終丸めと人物別期間合計は未決定のまま維持する。
+- 残高集計の月別残高・評価額の取得・推算方法と端点、共通比較月の最終選定手順（12月末到来済みだが算出不能の場合を含む）、対象支払方法の詳細範囲、前年12月の最終行が評価額のみで通常モードの残高がない場合の参照方法、欠測理由・USD換算は確定しない。
+- 内訳対象セルの範囲、内訳API・条件の受渡し・取得単位、画面への復帰時の選択／スクロールは後続設計。旧版の観察は[比較資料](../../legacy-new-comparison.md)・[旧計算契約](../../12-calculation-contract.md#4-人別分類集計)を参照し、そのまま新版の確定契約とは扱わない。
 
 ### 共通契約の文書整理で維持する未確定事項
 
