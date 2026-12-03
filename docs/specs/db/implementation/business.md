@@ -17,6 +17,8 @@
 
 ## レシート
 
+- DEC-512：明細の `unit_discount_amount` を[レシートDB](../features/receipts.md#ledger_receipt_details)の `discount_amount` へ置き換え、INTEGER NOT NULL・符号付きInt32のCHECKを維持する。EFモデル・構造検証・新規DB初期化・スキーマテストを整合させる。既存DBは自動更新せず、保存済み値の扱いは別途確認する。
+
 [レシートDB](../features/receipts.md)に従い、現行LedgerReceiptModelの4表、複合PK/FK、グループの一意性、整数・周期制約、日時・明細順索引を維持する。仮登録列と0/1 CHECKを追加し、自身ID列、列挙値、日時マッピング、入力形式CHECK、親子FKの削除動作を後述の共通差分に従って変更する。[レシートAPI実装台帳](../../api/implementation/transactions.md)の確定契約との差分も確認する。
 
 - 追加索引候補 (ledger_id, payment_method_id, transaction_at, id) は未採用。現行ReceiptSchemaTestsの日時・ID降順の実行計画確認を維持し、月指定全件取得と全期間ページング、支払方法等の絞り込みで必要性を計測後に判断する。追加を確定扱いしない。
