@@ -12,14 +12,13 @@
 | Windows Clientの認証・DPAPI・保存・復元・排他 | [Windows認証](auth-windows-oauth.md) |
 | Webの登録・ログイン・パスキー・全体アカウント管理 | [登録と管理の画面](ledger-onboarding.md) |
 | 新APIの共通・機能別仕様・実装台帳 | [API仕様の入口](specs/api/README.md) |
-| 共通税率履歴の同期CLI・Clientメモリキャッシュ | [同期CLI](ledger-core-schema.md#税率履歴の全履歴同期clid4-cli実装済み)・[Clientキャッシュ](ledger-receipt-ui.md#全家計簿共通の税率履歴キャッシュ方針確定d4-aで実装) |
+| 共通税率履歴の同期CLI・Clientメモリキャッシュ | [同期CLI](42-api-foundation.md#税率履歴の全履歴同期cli)・[Clientキャッシュ](ledger-receipt-ui.md#全家計簿共通の税率履歴キャッシュ方針確定d4-aで実装) |
 | レシート専用入力・一覧・保存不可時のWinUI | [レシート画面](ledger-receipt-ui.md) |
 | 残高一覧・専用入力・推算表示・復旧 | [残高画面](ledger-balance-ui.md) |
 | 支払メモ右パネル・編集・推算連携 | [支払メモ画面](ledger-payment-memo-ui.md) |
 | 振替入力とホーム3一覧・画面動作・状態復旧 | [振替WinUI 3画面](ledger-transfer-ui.md) |
 | 旧振替との機能差分・旧DB移行方針 | [振替旧版比較・移行](ledger-transfer-legacy.md) |
 | レシートの候補入力・自動補完画面 | [候補画面](ledger-receipt-suggestions.md) |
-| レシート実装時の参照先・補足回帰条件 | [レシート実装の入口](ledger-receipt-implementation.md) |
 | 旧Windows版DBの一度きりの引継ぎ | [旧DB引継ぎ](ledger-core-transition.md) |
 | 科目管理画面 | [科目管理画面](specs/winui/features/category/README.md) |
 | 支払方法管理画面 | [支払方法管理画面](specs/winui/features/payment-method/README.md)・[画面台帳](screen-inventory.md) |

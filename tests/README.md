@@ -16,6 +16,15 @@
 | CIの実行対象選択・成功結果の再利用・配布条件・税率JSON検証・WinUI構造検査（Python） | 101 |
 | 合計 | 3953 |
 
+## レシート・税率履歴の後続回帰検証
+
+以下は実装変更時に維持・確認する条件であり、今回の文書整理で新たに実行した結果ではない。
+
+- 税率履歴同期CLI：[運用契約](../docs/42-api-foundation.md#税率履歴の全履歴同期cli)に従い、dry-runの非変更、削除ガード、同値再適用時のID・revision保持、全件ロールバックを確認する。
+- 税率候補・正式計算：[レシート画面](../docs/ledger-receipt-ui.md#税率候補正式計算の画面接続工程6-d4-c実装済み)に従い、履歴0件のExempt初期非課税、履歴NULL・行欠落・課税0%の区別、期間端点・間隙・同率異区分、保存済み税率と下書き保持を確認する。履歴NULLの起源は明細の実税率に保存しない。
+- 金額計算・人物按分：[業務計算契約](../docs/specs/business/features/receipts.md#5-計算集計)に従い、0～3人、正負、税率混在、税込／税抜、端数方式の固定例で検証する。未決定の人物按分最終丸め等は確定しない。
+- 候補操作：[履歴候補画面](../docs/ledger-receipt-suggestions.md)・[入力仕様](../docs/59-input-controls-design.md)に従い、矢印・Tab・Esc・Enter、プレビューと業務値確定の分離、自由入力復元、次欄移動、IME・二重イベントを実画面で検証する。ComboBoxと[AutoSuggestBox](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.autosuggestbox)のEnterの挙動を混同しない。
+
 ## APIの構造変更と検証
 
 [API構成](../docs/architecture-api.md)の目標構成に移行する際の検証方針（未実施の検証を含む）。既存のテスト件数・採用結果を変更するものではない。
