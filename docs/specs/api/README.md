@@ -86,7 +86,7 @@ docs/specs/api/
 | 招待・参加受諾 | 一部実装済み | [家計簿・参加者・招待](implementation/ledger-management.md) | [招待API](features/invitations.md)、[招待画面](../../ledger-invitations.md)、[DB](../db/features/invitations.md) | 移行済み |
 | 科目 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [科目API](features/categories.md)、[DB](../db/features/categories.md)、[管理画面](../winui/features/category/README.md) | 移行済み |
 | 支払方法 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [支払方法API](features/payment-methods.md)、[DB](../db/features/payment-methods.md)、[管理画面](../winui/features/payment-method/README.md)、[共通再送](common/retries.md) | 移行済み |
-| 共通税区分・税率履歴 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [共通税区分・税率履歴API](features/tax-rates.md)、[DB](../db/features/tax-rates.md)、[同期CLI](../../ledger-core-schema.md#税率履歴の全履歴同期clid4-cli実装済み)、[Clientキャッシュ](../../ledger-receipt-ui.md#全家計簿共通の税率履歴キャッシュ方針確定d4-aで実装) | 移行済み |
+| 共通税区分・税率履歴 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [共通税区分・税率履歴API](features/tax-rates.md)、[DB](../db/features/tax-rates.md)、[同期CLI](../../42-api-foundation.md#税率履歴の全履歴同期cli)、[Clientキャッシュ](../../ledger-receipt-ui.md#全家計簿共通の税率履歴キャッシュ方針確定d4-aで実装) | 移行済み |
 | レシート | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [レシートAPI](features/receipts.md)、[DB](../db/features/receipts.md)、[画面](../../ledger-receipt-ui.md) | 移行済み |
 | レシート履歴候補・自動補完 | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [履歴API](features/receipt-history.md)、[候補画面](../../ledger-receipt-suggestions.md) | 移行済み |
 | 振替 | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [振替API](features/transfers.md)、[DB](../db/features/transfers.md) | 移行済み |

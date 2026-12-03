@@ -33,4 +33,4 @@ SQL移行を済ませるまではWindows版DBを新APIへ接続しない。移�
 
 <a id="科目税db基盤の後続"></a>
 
-- 科目・税率・レシートの確定契約：[科目API](specs/api/features/categories.md)、[税率履歴API](specs/api/features/tax-rates.md)、[レシートAPI](specs/api/features/receipts.md)、[レシートDB](specs/db/features/receipts.md)、[レシート画面](ledger-receipt-ui.md)。税率同期によって保存済みレシートを自動変更しない条件は[税率履歴同期CLI](ledger-core-schema.md#税率履歴の全履歴同期clid4-cli実装済み)に従う。
+- 科目・税率・レシートの確定契約：[科目API](specs/api/features/categories.md)、[税率履歴API](specs/api/features/tax-rates.md)、[レシートAPI](specs/api/features/receipts.md)、[レシートDB](specs/db/features/receipts.md)、[レシート画面](ledger-receipt-ui.md)。税率同期によって保存済みレシートを自動変更しない条件は[税率履歴同期CLI](42-api-foundation.md#税率履歴の全履歴同期cli)に従う。
