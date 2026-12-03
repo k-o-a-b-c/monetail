@@ -51,7 +51,7 @@ GETには要求本文を必要としない。PATCHはJSONオブジェクトを�
 | `cursor` | 全期間の場合のみ任意 | APIが発行した不透明な継続位置 |
 | `date` | 日付指定取得時必須 | 第3節の日付形式 |
 
-表に列挙したクエリのみを各1値で受け付ける。`date` が指定された場合は日付指定取得とし、`month`・`ownerPersonId`・`paymentMethodId`・`cursor` を併用できない。`date` が省略された場合は一覧取得とし、`month` を必須とする。一覧の全検索条件はANDで適用する。UUIDとして有効でも不存在・他家計簿の人物／支払方法IDは一致なしとして扱う。
+表に列挙したクエリのみを各1値で受け付ける。`date` が指定された場合は日付指定取得とし、`month`・`ownerPersonId`・`paymentMethodId`・`cursor` を併用できない。`date` が省略された場合は一覧取得とし、`month` を必須とする。抽出条件は[記録一覧の業務仕様](../../business/common/search.md#記録一覧の検索条件)に従う。
 
 `cursor` の指定条件・検証は[共通ページング契約](../common/pagination.md)に従う。
 
