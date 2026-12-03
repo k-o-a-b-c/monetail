@@ -1,6 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 using Monetail.Api.Features.Monetail.Transfers;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;

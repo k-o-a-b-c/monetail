@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 using Monetail.Api.Persistence;
 using Xunit;
 
@@ -180,14 +180,15 @@ public class AuthDatabaseTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task NormalStartupAndHealthNeverCreateOrMigrateDatabase(bool missing)
+    public async Task NormalStartupRejectsUnpreparedDatabaseWithoutCreatingOrMigrating(bool missing)
     {
         using var db = new AuthDatabaseFixture(createFile: !missing);
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             builder.UseApiTestSettings(db));
-        using var client = factory.CreateClient();
-        using var response = await client.GetAsync("/health");
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        if (missing)
+            Assert.Throws<SqliteException>(() => factory.CreateClient());
+        else
+            Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
         Assert.Equal(!missing, File.Exists(db.DatabasePath));
         if (!missing) Assert.Empty(db.Tables());
     }

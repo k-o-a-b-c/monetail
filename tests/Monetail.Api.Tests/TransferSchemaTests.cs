@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 using Monetail.Api.Features.Monetail.Ledgers;
 using Monetail.Api.Features.Monetail.Transfers;
 using Monetail.Api.Persistence;

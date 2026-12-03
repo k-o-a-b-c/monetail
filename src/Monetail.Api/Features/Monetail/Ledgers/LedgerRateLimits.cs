@@ -1,5 +1,5 @@
 using System.Threading.RateLimiting;
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
 

@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 using Monetail.Api.Http;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
@@ -11,7 +11,7 @@ public static class LedgerEndpoints
     /// <summary>ログイン・CSRF・DB準備確認を共通に要求する家計簿APIを登録する。</summary>
     public static void MapLedgers(this WebApplication app)
     {
-        var routes = app.MapGroup("/ledgers").RequireAuthorization().WithBusinessFormat().AddAuthRequestFilter();
+        var routes = app.MapGroup("/ledgers").RequireAuthorization().WithBusinessFormat().AddBusinessAuthRequestFilter();
         routes.MapPost("/open-last", async Task<IResult> (HttpContext http, LedgerService service) =>
         {
             var opened = await service.OpenLastAsync(Current(http), http.RequestAborted);

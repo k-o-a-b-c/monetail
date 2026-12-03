@@ -4,7 +4,7 @@ using System.Text.Json;
 using System.Text;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 using Monetail.Api.Persistence;
 
 namespace Monetail.Api.Tests;
@@ -59,7 +59,7 @@ internal sealed class AuthDatabaseFixture : IDisposable
         var services = new ServiceCollection();
         services.AddSingleton<Microsoft.Extensions.Configuration.IConfiguration>(new Microsoft.Extensions.Configuration.ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Passkeys:Origin"] = LoginTestApp.Origin }).Build());
-        services.AddAuthDatabase(ConnectionString);
+        services.AddApiDatabase(ConnectionString);
         return services.BuildServiceProvider();
     }
 

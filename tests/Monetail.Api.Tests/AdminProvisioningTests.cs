@@ -6,7 +6,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 using Monetail.Api.Persistence;
 using Xunit;
 
@@ -194,7 +194,7 @@ public class AdminProvisioningTests
         var services = new ServiceCollection();
         services.AddSingleton<Microsoft.Extensions.Configuration.IConfiguration>(new Microsoft.Extensions.Configuration.ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Passkeys:Origin"] = LoginTestApp.Origin }).Build());
-        services.AddAuthDatabase(fixture.ConnectionString);
+        services.AddApiDatabase(fixture.ConnectionString);
         services.AddSingleton<TimeProvider>(new FixedTime());
         if (logs != null) services.AddLogging(builder => builder.AddProvider(logs));
         return services.BuildServiceProvider();

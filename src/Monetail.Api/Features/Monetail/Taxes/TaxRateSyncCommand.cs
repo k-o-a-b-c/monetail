@@ -1,5 +1,5 @@
 using Microsoft.Data.Sqlite;
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 using Monetail.Api.Persistence;
 
 namespace Monetail.Api.Features.Monetail.Taxes;
@@ -32,7 +32,7 @@ internal static class TaxRateSyncCommand
             builder.Logging.ClearProviders();
             var connection = builder.Configuration.GetConnectionString("Monetail");
             if (string.IsNullOrWhiteSpace(connection)) throw new InvalidOperationException("ConnectionStrings:Monetailを設定してください。");
-            builder.Services.AddAuthDatabase(connection);
+            builder.Services.AddApiDatabase(connection);
             await using var app = builder.Build();
             await using var scope = app.Services.CreateAsyncScope();
             await TaxRateSync.RunAsync(scope.ServiceProvider.GetRequiredService<ApiDbContext>(), desired, apply, allowDelete, Console.Out, timeout.Token);

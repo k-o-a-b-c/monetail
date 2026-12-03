@@ -9,9 +9,11 @@ namespace Monetail.Api.Tests;
 public class HealthTests
 {
     [Fact]
-    public async Task HealthReturnsHealthyWithoutDatabaseOrLogin()
+    public async Task HealthReturnsHealthyWithInitializedDatabaseAndWithoutLogin()
     {
         using var database = new AuthDatabaseFixture(createFile: false);
+        await database.InitializeAsync();
+        var before = database.Snapshot(database.Tables());
         await using var factory = new WebApplicationFactory<Program>()
             .WithWebHostBuilder(builder => builder.UseApiTestSettings(database));
         using var client = factory.CreateClient();
@@ -22,6 +24,6 @@ public class HealthTests
         Assert.Equal("text/plain", response.Content.Headers.ContentType?.MediaType);
         Assert.Equal("Healthy", await response.Content.ReadAsStringAsync());
         Assert.True(response.Headers.CacheControl?.NoStore);
-        Assert.False(File.Exists(database.DatabasePath));
+        Assert.Equal(before, database.Snapshot(database.Tables()));
     }
 }

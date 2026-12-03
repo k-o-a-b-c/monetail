@@ -1,4 +1,4 @@
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 using Monetail.Api.Http;
 using Monetail.Api.Features.Monetail.Ledgers;
 
@@ -9,7 +9,7 @@ public static class ReceiptHistoryEndpoints
     public static void Map(WebApplication app)
     {
         var routes = app.MapGroup("/ledgers/{ledgerId}").RequireAuthorization()
-            .WithBusinessFormat().AddAuthRequestFilter().AddEndpointFilter<LedgerApiFilter>();
+            .WithBusinessFormat().AddBusinessAuthRequestFilter().AddEndpointFilter<LedgerApiFilter>();
         routes.MapGet("/receipt-suggestions", async (string ledgerId, HttpContext http, LedgerManagementService service) =>
             Results.Ok(await service.ReceiptSuggestionsAsync(ReceiptPayload.Uuid(ledgerId, "ledgerId"), http.Request.Query, Current(http), http.RequestAborted)))
             .RequireRateLimiting(LedgerRateLimits.ReadPolicy);

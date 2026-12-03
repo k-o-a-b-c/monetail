@@ -56,6 +56,12 @@ class SelectionTests(unittest.TestCase):
         self.assert_flags(["tests/Monetail.Api.Tests/HealthTests.cs"], "api")
         self.assert_flags(["tests/Monetail.Api.Tests/docker-smoke.sh"], "docker")
 
+    def test_authentication_library_selects_api_and_container(self):
+        for path in ("AuthDbContext.cs", "Monetail.Authentication.csproj", "Pages/Login.html",
+                     "Pages/PasskeyClient.js", "PasskeyNames.NOTICE"):
+            with self.subTest(path=path):
+                self.assert_flags(["src/Monetail.Authentication/" + path], "api", "docker")
+
     def test_new_windows_client_source_validates_portable_and_desktop_without_legacy(self):
         self.assert_flags(["src/Monetail.Windows.Client/Authentication/BrowserOAuthLogin.cs"],
                           "windows_client", "windows_storage", "winui")

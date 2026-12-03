@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const vm = require("node:vm");
 const fs = require("node:fs");
 const path = require("node:path");
-const pages = path.resolve(__dirname, "../../src/Monetail.Api/Pages");
+const pages = path.resolve(__dirname, "../../src/Monetail.Authentication/Pages");
 const token = "S".repeat(43); // 実際の招待情報を使わない。
 
 // 製品スクリプトをそのまま実行し、DOM・WebAuthn・HTTPの境界だけを置き換える。

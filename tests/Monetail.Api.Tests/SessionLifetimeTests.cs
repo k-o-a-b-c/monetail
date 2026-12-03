@@ -1,5 +1,5 @@
 using System.Globalization;
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 using Xunit;
 
 namespace Monetail.Api.Tests;

@@ -7,7 +7,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 using OpenIddict.Abstractions;
 using Xunit;
 
@@ -445,13 +445,13 @@ public partial class DesktopOAuthTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task CurrentAccountRejectsUnreadyDatabaseForCookieAndBearerAndRecovers(bool missingTrigger)
+    public async Task StructuralChecksRunBeforeListeningAndNotDuringAuthenticatedRequests(bool missingTrigger)
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var browser = app.Client();
         await app.LoginAsync(browser);
         using var native = Native(app);
-        var tokens = await IssueAsync(app, browser, native);
+        await IssueAsync(app, browser, native);
         var objectName = missingTrigger ? "trg_tax_rate_history_overlap_update" : "UserNameIndex";
         var definition = (string)app.Database.Scalar($"SELECT sql FROM sqlite_schema WHERE name='{objectName}'")!;
         app.Database.Execute($"DROP {(missingTrigger ? "TRIGGER" : "INDEX")} {objectName}");
@@ -459,11 +459,13 @@ public partial class DesktopOAuthTests
         foreach (var client in new[] { browser, native })
         {
             using var response = await client.GetAsync("/auth/me");
-            Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
-            var body = await response.Content.ReadAsStringAsync();
-            Assert.DoesNotContain(app.UserId, body);
-            Assert.DoesNotContain(tokens.GetProperty("access_token").GetString()!, body);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             Assert.False(response.Headers.Contains("Set-Cookie"));
+        }
+        await using (var restarted = app.NewFactory())
+        {
+            var error = Assert.Throws<InvalidOperationException>(() => restarted.CreateClient());
+            Assert.Contains("DB構造", error.Message);
         }
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
         app.Database.Execute(definition);
@@ -487,8 +489,8 @@ public partial class DesktopOAuthTests
     /// <summary>公式公開クライアント・S256・ループバックの認可要求を構成する。</summary>
     private static Dictionary<string, string?> Parameters(string verifier) => new()
     {
-        ["client_id"] = DesktopOAuthModel.ClientId, ["redirect_uri"] = Callback,
-        ["response_type"] = "code", ["scope"] = DesktopOAuthModel.Scope + " offline_access",
+        ["client_id"] = "monetail-windows", ["redirect_uri"] = Callback,
+        ["response_type"] = "code", ["scope"] = "monetail-api offline_access",
         ["code_challenge"] = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier))),
         ["code_challenge_method"] = "S256", ["state"] = "synthetic-state"
     };
@@ -517,7 +519,7 @@ public partial class DesktopOAuthTests
     private static Task<HttpResponseMessage> ExchangeAsync(HttpClient native, string code, string verifier) =>
         native.PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
         {
-            ["grant_type"] = "authorization_code", ["client_id"] = DesktopOAuthModel.ClientId,
+            ["grant_type"] = "authorization_code", ["client_id"] = "monetail-windows",
             ["redirect_uri"] = Callback, ["code"] = code, ["code_verifier"] = verifier
         }));
 
@@ -525,7 +527,7 @@ public partial class DesktopOAuthTests
     private static Task<HttpResponseMessage> RefreshAsync(HttpClient native, string refresh) =>
         native.PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
         {
-            ["grant_type"] = "refresh_token", ["client_id"] = DesktopOAuthModel.ClientId, ["refresh_token"] = refresh
+            ["grant_type"] = "refresh_token", ["client_id"] = "monetail-windows", ["refresh_token"] = refresh
         }));
 
     /// <summary>ブラウザー認証からWindows版相当クライアントへAPI利用権限を引き継ぐ。</summary>

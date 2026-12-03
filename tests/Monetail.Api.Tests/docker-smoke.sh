@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# 非root起動と、.NETが解決した既定地域・DB未接続での稼働確認を検証する。
+# 非root起動、未初期化DBでの起動拒否と、初期化後の稼働確認を検証する。
 image_name="${1:-monetail-api:ci}"
 container_id=""
 test_key_dir="$(mktemp -d)"
@@ -16,17 +16,38 @@ for purpose in signing encryption; do
     chmod 444 "$test_key_dir/$purpose.pfx"
 done
 chmod 755 "$test_key_dir"
+mkdir "$test_key_dir/database"
+# 隔離した空ディレクトリをコンテナの非rootユーザーにも書込可能にする。
+chmod 777 "$test_key_dir/database"
+database_args=(
+    --mount "type=bind,src=$test_key_dir/database,dst=/test-db"
+    --env "ConnectionStrings__Monetail=Data Source=/test-db/api.db"
+)
+auth_args=(
+    --env 'Passkeys__Origin=https://monetail.example.test'
+    --env 'Passkeys__RpId=monetail.example.test'
+    --env 'Passkeys__DataProtectionKeysPath=/tmp/monetail-test-keys'
+    --mount "type=bind,src=$test_key_dir,dst=/test-oauth,readonly"
+    --env 'DesktopOAuth__SigningCertificatePath=/test-oauth/signing.pfx'
+    --env 'DesktopOAuth__EncryptionCertificatePath=/test-oauth/encryption.pfx'
+)
+container_id="$(docker create "${database_args[@]}" "${auth_args[@]}" "$image_name")"
+if timeout 15s docker start -a "$container_id" > "$test_key_dir/startup.log" 2>&1; then
+    printf 'Docker accepted an uninitialized database.\n' >&2
+    exit 1
+fi
+grep -q 'SQLite Error' "$test_key_dir/startup.log"
+if grep -q 'Now listening' "$test_key_dir/startup.log"; then
+    exit 1
+fi
+test ! -e "$test_key_dir/database/api.db"
+docker rm --force "$container_id" >/dev/null
+container_id=""
+docker run --rm "${database_args[@]}" "$image_name" initialize-db
 
 for test_zone in Etc/UTC America/New_York; do
     container_id="$(docker run --detach --publish 127.0.0.1::8080 \
-        --env "TZ=$test_zone" \
-        --env 'Passkeys__Origin=https://monetail.example.test' \
-        --env 'Passkeys__RpId=monetail.example.test' \
-        --env 'Passkeys__DataProtectionKeysPath=/tmp/monetail-test-keys' \
-        --mount "type=bind,src=$test_key_dir,dst=/test-oauth,readonly" \
-        --env 'DesktopOAuth__SigningCertificatePath=/test-oauth/signing.pfx' \
-        --env 'DesktopOAuth__EncryptionCertificatePath=/test-oauth/encryption.pfx' \
-        --env 'ConnectionStrings__Monetail=Data Source=/tmp/unused-test.db' "$image_name")"
+        --env "TZ=$test_zone" "${database_args[@]}" "${auth_args[@]}" "$image_name")"
     host_port="$(docker inspect --format '{{(index (index .NetworkSettings.Ports "8080/tcp") 0).HostPort}}' "$container_id")"
     healthy=false
     for attempt in {1..30}; do
@@ -35,8 +56,8 @@ for test_zone in Etc/UTC America/New_York; do
             [ "$container_user" -ne 0 ]
             startup_log="$(docker logs "$container_id" 2>&1)"
             [[ "$startup_log" == *"セッション期限の既定地域=$test_zone"* ]]
-            docker exec "$container_id" sh -c 'test ! -e /tmp/unused-test.db'
-            printf 'Docker /health: Healthy; non-root UID: %s; .NET timezone: %s; DB not created\n' "$container_user" "$test_zone"
+            docker exec "$container_id" sh -c 'test -f /app/Monetail.Authentication.dll && test -f /app/PasskeyNames.NOTICE'
+            printf 'Docker /health: Healthy; non-root UID: %s; .NET timezone: %s; initialized DB\n' "$container_user" "$test_zone"
             healthy=true
             break
         fi

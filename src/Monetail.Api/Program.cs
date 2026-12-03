@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
-using Monetail.Api.Authentication;
-using Monetail.Api.Features.Accounts;
+using Monetail.Authentication;
+using Monetail.Api.Pages;
 using Monetail.Api.Features.Monetail.Ledgers;
 using Monetail.Api.Http;
 using Monetail.Api.Persistence;
@@ -74,7 +74,7 @@ try
     builder.Services.AddHealthChecks();
     connectionString = builder.Configuration.GetConnectionString("Monetail");
     if (!string.IsNullOrWhiteSpace(connectionString))
-        builder.Services.AddAuthDatabase(connectionString);
+        builder.Services.AddApiDatabase(connectionString);
     if (!isAuthCommand)
     {
         var registrationSettings = RegistrationSettings.Read(builder.Configuration);
@@ -82,11 +82,9 @@ try
         var desktopOAuth = DesktopOAuthSettings.Read(builder.Configuration);
         if (string.IsNullOrWhiteSpace(connectionString))
             throw new InvalidOperationException("パスキー登録にはConnectionStrings:Monetailを指定してください。");
-        builder.Services.AddSingleton(registrationSettings);
-        builder.Services.AddPasskeyWeb(passkeySettings);
-        builder.Services.AddDesktopOAuth(desktopOAuth, passkeySettings);
-        builder.Services.AddScoped<AdminAccountService>();
-        builder.Services.AddScoped<AdminAccountProvisioningService>();
+        var authApplication = new AuthApplication("Monetail", "Monetail", "Monetail.Api", "monetail:session",
+            DesktopOAuthModel.Scope, "/ledger-invitation");
+        builder.Services.AddAuthenticationWeb(passkeySettings, registrationSettings, desktopOAuth, authApplication);
         builder.Services.AddScoped<LedgerService>();
         builder.Services.AddScoped<LedgerManagementService>();
         builder.Services.AddLedgerRateLimits();
@@ -117,6 +115,8 @@ if (isAuthCommand)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await using var scope = app.Services.CreateAsyncScope();
+        if (command != "initialize-db")
+            await DatabaseInitializer.EnsureReadyAsync(scope.ServiceProvider.GetRequiredService<ApiDbContext>(), timeout.Token);
         if (command == "initialize-db")
         {
             await scope.ServiceProvider.GetRequiredService<DatabaseInitializer>().InitializeAsync(timeout.Token);
@@ -164,11 +164,22 @@ if (isAuthCommand)
     await app.DisposeAsync();
     return;
 }
+// 不適合なDBはHTTP待受け前に拒否する。要求中のDB障害は各操作の境界で扱う。
+try
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    await DatabaseInitializer.ValidateStartupAsync(scope.ServiceProvider.GetRequiredService<ApiDbContext>());
+}
+catch
+{
+    await app.DisposeAsync();
+    throw;
+}
+
 app.Logger.LogInformation("セッション期限の既定地域={TimeZone}", TimeZoneInfo.Local.Id);
-app.MapPasskeyWeb(app.Services.GetRequiredService<PasskeySettings>(), "/ledgers", "/ledger-invitations", "/ledger-invitation", "/ledger-invitation.js", "/connect", "/.well-known");
+app.MapAuthenticationWeb("/ledgers", "/ledger-invitations", "/ledger-invitation", "/ledger-invitation.js");
 app.UseApiBodyCoding();
-app.MapDesktopOAuth();
-app.MapAdminAccounts();
+app.MapLedgerInvitationPage();
 app.MapLedgers();
 app.MapLedgerManagement();
 app.MapHealthChecks("/health").AllowAnonymous();

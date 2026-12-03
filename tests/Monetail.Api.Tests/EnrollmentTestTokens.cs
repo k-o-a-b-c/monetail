@@ -1,4 +1,4 @@
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 
 namespace Monetail.Api.Tests;
 

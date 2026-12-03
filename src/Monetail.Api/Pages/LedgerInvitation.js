@@ -38,7 +38,7 @@ async function showPreview() {
     if (!state || state.pending) { if (state?.pending) unknown(); return; }
     const viewer = await me(); if (!viewer) return;
     try {
-        const result = await window.MonetailPasskeys.send("/ledger-invitations/preview", { token: state.token });
+        const result = await window.AuthPasskeys.send("/ledger-invitations/preview", { token: state.token });
         if (!uuid(result.ledgerId) || typeof result.ledgerName !== "string" || !["valid", "already_member"].includes(result.status)) throw new Error();
         previewAccount = viewer.authUserId; preview = result; el("ledger-name").textContent = result.ledgerName;
         if (result.status === "already_member") { clear(); buttons(); message("この家計簿には参加済みです。"); }
@@ -58,7 +58,7 @@ async function accept() {
     try { save(); } catch { buttons(); message("一時保存できないため参加処理を進められません。"); return; }
     unknown();
     try {
-        const result = await window.MonetailPasskeys.send("/ledger-invitations/accept", { token: state.token });
+        const result = await window.AuthPasskeys.send("/ledger-invitations/accept", { token: state.token });
         if (result.status === "joined" && same(result.ledger?.ledgerId, state.pending.ledgerId)) complete();
         else if (result.status === "already_member" && same(result.ledgerId, state.pending.ledgerId)) complete();
         else unknown();

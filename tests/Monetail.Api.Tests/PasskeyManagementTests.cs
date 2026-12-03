@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 using Monetail.Api.Persistence;
 using Xunit;
 
@@ -54,7 +54,7 @@ public class PasskeyManagementTests
         var id = RandomNumberGenerator.GetBytes(32);
         using var added = await VerifyAsync(client, app.Attestation(options, id));
         Assert.Equal(HttpStatusCode.OK, added.StatusCode);
-        Assert.DoesNotContain(added.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith(SessionCookieEvents.CookieName + "=", StringComparison.Ordinal));
+        Assert.DoesNotContain(added.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith("__Host-Monetail.Session" + "=", StringComparison.Ordinal));
         Assert.Equal(2L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
         Assert.Equal(1L, app.Database.Scalar("SELECT IsEnabled FROM AspNetUsers"));
         Assert.Equal(before, app.Database.Snapshot(tables));
@@ -231,7 +231,7 @@ public class PasskeyManagementTests
         await LoginTestApp.CsrfAsync(first);
         using var removed = await RemoveAsync(first, app.CredentialId);
         Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
-        Assert.Contains(removed.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith(SessionCookieEvents.CookieName + "=;", StringComparison.Ordinal));
+        Assert.Contains(removed.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith("__Host-Monetail.Session" + "=;", StringComparison.Ordinal));
         Assert.Equal(0L, app.Database.Scalar($"SELECT COUNT(*) FROM auth_sessions WHERE AuthUserId='{app.UserId}' AND RevokedAtUtc IS NULL"));
         Assert.Equal(1L, app.Database.Scalar($"SELECT COUNT(*) FROM AspNetUserPasskeys WHERE UserId='{app.UserId}'"));
         Assert.Equal(1L, app.Database.Scalar($"SELECT IsEnabled FROM AspNetUsers WHERE Id='{app.UserId}'"));

@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 using Monetail.Api.Persistence;
 using Xunit;
 
@@ -39,7 +39,7 @@ public class PasskeyReauthenticationTests
         Assert.Equal(WebEncoders.Base64UrlEncode(app.CredentialId), allowed[0].GetProperty("id").GetString());
         using var response = await VerifyAsync(first, app.Assertion(options, count: 1));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.DoesNotContain(response.Headers.GetValues("Set-Cookie"), value => value.StartsWith(SessionCookieEvents.CookieName + "=", StringComparison.Ordinal));
+        Assert.DoesNotContain(response.Headers.GetValues("Set-Cookie"), value => value.StartsWith("__Host-Monetail.Session" + "=", StringComparison.Ordinal));
         var me = await first.GetFromJsonAsync<JsonElement>("/auth/me");
         Assert.Equal(original.GetProperty("authUserId").GetString(), me.GetProperty("authUserId").GetString());
         Assert.Equal(original.GetProperty("expiresAtUtc").GetDateTimeOffset(), me.GetProperty("expiresAtUtc").GetDateTimeOffset());

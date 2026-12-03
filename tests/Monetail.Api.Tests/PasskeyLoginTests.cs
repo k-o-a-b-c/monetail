@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 using Xunit;
 
 namespace Monetail.Api.Tests;
@@ -29,14 +29,14 @@ public class PasskeyLoginTests
         Assert.Equal("required", options.GetProperty("userVerification").GetString());
         using var response = await app.VerifyAsync(client, app.Assertion(options, count: 1));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var cookie = response.Headers.GetValues("Set-Cookie").Single(value => value.StartsWith(SessionCookieEvents.CookieName + "=", StringComparison.Ordinal));
+        var cookie = response.Headers.GetValues("Set-Cookie").Single(value => value.StartsWith("__Host-Monetail.Session" + "=", StringComparison.Ordinal));
         Assert.Contains("secure", cookie);
         Assert.Contains("httponly", cookie);
         Assert.Contains("samesite=lax", cookie);
         Assert.Contains("path=/", cookie);
         Assert.DoesNotContain("domain=", cookie);
         var protectedValue = cookie.Split(';')[0].Split('=', 2)[1];
-        var cookieOptions = app.Factory.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(SessionCookieEvents.Scheme);
+        var cookieOptions = app.Factory.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get("Monetail.Session");
         var ticket = cookieOptions.TicketDataFormat.Unprotect(Uri.UnescapeDataString(protectedValue))!;
         Assert.NotNull(ticket);
         Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(app.Time.GetUtcNow().ToUnixTimeSeconds()), ticket.Properties.IssuedUtc);
@@ -48,7 +48,7 @@ public class PasskeyLoginTests
         Assert.DoesNotContain(ticket.Principal.Claims, claim => claim.Value.Contains("Asia/Tokyo", StringComparison.Ordinal));
         Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions"));
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM pragma_table_info('auth_sessions') WHERE lower(name) LIKE '%zone%'"));
-        var rawId = ticket.Principal.FindFirst(SessionCookieEvents.IdClaim)!.Value;
+        var rawId = ticket.Principal.FindFirst("monetail:session")!.Value;
         Assert.Equal(32, WebEncoders.Base64UrlDecode(rawId).Length);
         Assert.Equal(0L, app.Database.Scalar($"SELECT COUNT(*) FROM auth_sessions WHERE CAST(IdHash AS TEXT)='{rawId}'"));
         var sessionBefore = app.Database.Snapshot(["auth_sessions"]);
@@ -168,7 +168,7 @@ public class PasskeyLoginTests
         await LoginTestApp.CsrfAsync(first);
         using var logout = await first.PostAsJsonAsync("/auth/logout", new { });
         Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
-        Assert.Contains(logout.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith(SessionCookieEvents.CookieName + "=;", StringComparison.Ordinal));
+        Assert.Contains(logout.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith("__Host-Monetail.Session" + "=;", StringComparison.Ordinal));
         using var me = await first.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.Unauthorized, me.StatusCode);
         using var otherMe = await second.GetAsync("/auth/me");
@@ -355,7 +355,7 @@ public class PasskeyLoginTests
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var client = app.Client();
-        client.DefaultRequestHeaders.Add("Cookie", SessionCookieEvents.CookieName + "=tampered");
+        client.DefaultRequestHeaders.Add("Cookie", "__Host-Monetail.Session" + "=tampered");
         using var invalid = await client.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.Unauthorized, invalid.StatusCode);
         await LoginTestApp.CsrfAsync(client);

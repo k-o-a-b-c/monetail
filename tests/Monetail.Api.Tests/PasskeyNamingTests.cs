@@ -1,6 +1,6 @@
 using System.Formats.Cbor;
 using Microsoft.AspNetCore.Identity;
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 using Xunit;
 
 namespace Monetail.Api.Tests;

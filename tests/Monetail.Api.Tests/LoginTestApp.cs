@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 using Monetail.Api.Persistence;
 using Xunit;
 
@@ -155,7 +155,7 @@ internal sealed class LoginTestApp : IAsyncDisposable
         var options = await BeginAsync(client, zone);
         using var response = await VerifyAsync(client, Assertion(options, count: count));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        SessionCookie = response.Headers.GetValues("Set-Cookie").Single(value => value.StartsWith(SessionCookieEvents.CookieName + "=", StringComparison.Ordinal));
+        SessionCookie = response.Headers.GetValues("Set-Cookie").Single(value => value.StartsWith("__Host-Monetail.Session" + "=", StringComparison.Ordinal));
     }
 
     public async ValueTask DisposeAsync()

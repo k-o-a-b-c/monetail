@@ -42,6 +42,12 @@ class FingerprintTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assert_changed(path, "api", "docker", "windows_client", "windows_storage", "winui")
 
+    def test_authentication_library_invalidates_api_and_container_proofs(self):
+        for path in ("AuthDbContext.cs", "Monetail.Authentication.csproj", "Pages/Login.html",
+                     "Pages/PasskeyClient.js", "PasskeyNames.NOTICE"):
+            with self.subTest(path=path):
+                self.assert_changed("src/Monetail.Authentication/" + path, "api", "docker")
+
     def test_api_shard_table_invalidates_only_api_proof(self):
         self.assert_changed("tests/Monetail.Api.Tests/api-shards.json", "api")
 
