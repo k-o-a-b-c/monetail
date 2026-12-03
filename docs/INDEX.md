@@ -38,7 +38,7 @@
 | Codex向け実装工程・参照文書・受入確認 | [レシート実装の入口](ledger-receipt-implementation.md) |
 | 家計簿の作成・参照・開く・名前変更・並び順・削除 | [家計簿API](specs/api/features/ledgers.md) |
 | 業務APIの共通契約（HTTP・入力検証・エラー・カーソル・排他・再送） | [API仕様の入口](specs/api/README.md#2-配置と共通契約) |
-| 既存DB移行・後続の確認事項 | [移行と後続](ledger-core-transition.md) |
+| 旧Windows版DBの一度きりの引継ぎ | [旧DB引継ぎ](ledger-core-transition.md) |
 | 科目5操作のHTTP・JSON・業務契約 | [科目API](specs/api/features/categories.md) |
 | 支払方法5操作のHTTP・JSON・業務契約 | [支払方法API](specs/api/features/payment-methods.md) |
 | 科目のDB・管理画面 | [科目DB](specs/db/features/categories.md)・[科目管理画面](specs/winui/features/category/README.md) |
