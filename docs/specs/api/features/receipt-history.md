@@ -6,7 +6,7 @@
 
 - 対象：保存済みレシートからの店名・所在地・品名候補の検索、および店名確定時のレシート基本情報の取得の2操作。全パスは `/ledgers/{ledgerId}` の下。
 - 対象外：レシートの保存・削除、マスタの管理、画面での候補表示・補完値の適用。
-- 関連契約：[レシートAPI](receipts.md)、[人物API](persons.md)、[科目API](categories.md)、[支払方法API](payment-methods.md)、[家計簿API](ledgers.md)、[レシートDB](../../../ledger-receipt-schema.md)、[候補入力・自動補完画面](../../../ledger-receipt-suggestions.md)。
+- 関連契約：[レシートAPI](receipts.md)、[人物API](persons.md)、[科目API](categories.md)、[支払方法API](payment-methods.md)、[家計簿API](ledgers.md)、[レシートDB](../../db/features/receipts.md)、[候補入力・自動補完画面](../../../ledger-receipt-suggestions.md)。
 - 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[Clientの再送・通信失敗](../common/retries.md#clientの再送通信失敗)。
 
 ## 2. エンドポイントと権限

@@ -1,6 +1,6 @@
 # 旧版／新版の計算・DBアクセス・移行境界照合
 
-[← 機能・画面比較](legacy-new-comparison.md) | [旧版計算契約](12-calculation-contract.md) | [新版レシート計算／API](ledger-receipt-api.md) | [旧DB](02-database.md) | [新版レシートDB](ledger-receipt-schema.md)
+[← 機能・画面比較](legacy-new-comparison.md) | [旧版計算契約](12-calculation-contract.md) | [新版レシート計算／API](ledger-receipt-api.md) | [旧DB](02-database.md) | [新版レシートDB](specs/db/features/receipts.md)
 
 ## 照合の範囲と判定方法
 
@@ -62,7 +62,7 @@
 | 人物・所有者 | 旧`m_user.account_name`とWindows利用者名を一部の参照・表示に使う | 認証アカウントと家計簿の**人物ID対応**・支払方法所有者を検証 | **移行時に明示的対応表**が必要。名前の自動照合は禁止 |
 | 振替・残高・支払メモ | 旧版にSQLとトランザクションあり。残高は指定日終了時点、支払メモは全行の一括UPSERT | 新版で対応する業務テーブル/API/集計経路は後続 | **後続**。旧データの変換可否と計算互換はまだ断定不可 |
 
-**参照ソース**：[旧SQL](../HouseholdAccountsBeta/HouseholdAccountsBeta/DataAccess/DataAccess.vb)／[新版レシート保存](../src/Monetail.Api/Features/Monetail/Ledgers/ReceiptManagement.cs)／[旧DDLと危険箇所](02-database.md)／[新版DB](ledger-receipt-schema.md)／[新版API](ledger-receipt-api.md)。
+**参照ソース**：[旧SQL](../HouseholdAccountsBeta/HouseholdAccountsBeta/DataAccess/DataAccess.vb)／[新版レシート保存](../src/Monetail.Api/Features/Monetail/Ledgers/ReceiptManagement.cs)／[旧DDLと危険箇所](02-database.md)／[新版DB](specs/db/features/receipts.md)／[新版API](ledger-receipt-api.md)。
 
 ## 3. 新たに見つかった移行時の重要差異と事前検査
 

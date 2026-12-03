@@ -1,6 +1,6 @@
 # レシートAPIの参照案内
 
-APIの正本は[レシートAPI](specs/api/features/receipts.md)へ移行した。履歴候補と基本情報自動補完は[履歴API](specs/api/features/receipt-history.md)、物理DBは[レシートDB](ledger-receipt-schema.md)、画面操作は[レシート画面](ledger-receipt-ui.md)、実装状況は[API実装台帳](specs/api/README.md)を参照する。以下の旧見出しは既存リンク用の参照案内。
+APIの正本は[レシートAPI](specs/api/features/receipts.md)へ移行した。履歴候補と基本情報自動補完は[履歴API](specs/api/features/receipt-history.md)、物理DBは[レシートDB](specs/db/features/receipts.md)、画面操作は[レシート画面](ledger-receipt-ui.md)、実装状況は[API実装台帳](specs/api/README.md)を参照する。以下の旧見出しは既存リンク用の参照案内。
 
 ## 保存・取得・一覧の基本契約（DEC-224〜254）
 

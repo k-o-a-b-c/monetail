@@ -145,8 +145,6 @@ docs/specs/api/
 | [家計簿招待](../../ledger-invitations.md) | 招待5操作は[正本](features/invitations.md)へ移行済み。画面は既存文書、招待テーブルは[DB正本](../db/features/invitations.md)を参照 |
 | [旧レシートAPI](../../ledger-receipt-api.md) | [正本](features/receipts.md)へ移行済み。旧見出しは参照案内、計算は計算契約 |
 | [履歴候補画面](../../ledger-receipt-suggestions.md) | [履歴API](features/receipt-history.md)へ移行済み。候補入力・自動補完の画面操作を維持 |
-| [旧振替API](../../ledger-transfer-api.md) | [振替API](features/transfers.md)・[振替履歴API](features/transfer-history.md)へ移行済み。旧見出しは参照案内 |
-| [旧残高API](../../ledger-balance-api.md) | [残高API](features/balances.md)・[推算残高API](features/balance-estimates.md)へ移行。旧見出しは参照案内 |
 
 ## 6. 機能単位の移行
 
