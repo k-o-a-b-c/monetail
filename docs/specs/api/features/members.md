@@ -6,8 +6,8 @@
 
 - 対象：家計簿の参加者一覧取得・役割と人物対応の更新・除外。全パスは `/ledgers/{ledgerId}` の下。
 - 対象外：認証アカウント自体、人物マスタの操作、招待による参加、家計簿自体の操作。
-- 関連契約：[参加者の業務仕様](../../business/features/members.md)、[家計簿API](ledgers.md)、[人物API](persons.md)、[参加者管理](../../../ledger-participants.md)、[人物DB](../../db/features/persons.md)・[参加者DB](../../db/features/members.md)、[招待API](invitations.md)。
-- 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
+- 関連契約：[参加者の業務仕様](../../business/features/members.md)、[家計簿API](ledgers.md)、[人物API](persons.md)、[参加者管理](../../winui/features/members.md)、[人物DB](../../db/features/persons.md)・[参加者DB](../../db/features/members.md)、[招待API](invitations.md)。
+- 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../architecture/windows-authentication.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
 
 ## 2. エンドポイントと権限
 
@@ -84,7 +84,7 @@ UUIDの応答形式は[共通形式](../common/validation.md#uuid)に従う。�
 2. 本人以外の人物対応済み参加者を[人物マスタの共通順](persons.md#5-成功応答識別と並び順)で並べる（順位値が同じ場合は人物ID昇順）。
 3. 本人以外の人物未対応参加者を参加日時昇順、同日時ならアカウントID昇順で並べる。
 
-Clientは認証済みアカウントIDで本人を識別し、操作者の権限・本人対応は[家計簿API](ledgers.md)で管理する。対応人物名と選択候補は人物APIの全人物と参加者一覧を人物IDで照合して求める。画面操作は[参加者管理](../../../ledger-participants.md)に従う。
+Clientは認証済みアカウントIDで本人を識別し、操作者の権限・本人対応は[家計簿API](ledgers.md)で管理する。対応人物名と選択候補は人物APIの全人物と参加者一覧を人物IDで照合して求める。画面操作は[参加者管理](../../winui/features/members.md)に従う。
 
 ## 6. 競合・失敗応答
 

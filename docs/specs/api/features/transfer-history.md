@@ -6,8 +6,8 @@
 
 - 対象：保存済み振替からの振替名候補検索と支払方法自動補完の2操作。全パスは `/ledgers/{ledgerId}` の下。
 - 対象外：振替の保存・削除、マスタ管理、候補表示・補完値の画面適用。
-- 関連契約：[振替API](transfers.md)、[家計簿API](ledgers.md)、[人物API](persons.md)、[支払方法API](payment-methods.md)、[振替DB](../../db/features/transfers.md)、[振替画面](../../../ledger-transfer-ui.md)。
-- 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[Clientの再送・通信失敗](../common/retries.md#clientの再送通信失敗)。
+- 関連契約：[振替API](transfers.md)、[家計簿API](ledgers.md)、[人物API](persons.md)、[支払方法API](payment-methods.md)、[振替DB](../../db/features/transfers.md)、[振替画面](../../winui/features/transfers.md)。
+- 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../architecture/windows-authentication.md)、[共通HTTP境界・回数制限](../common/http.md)、[Clientの再送・通信失敗](../common/retries.md#clientの再送通信失敗)。
 
 ## 2. エンドポイントと権限
 
@@ -58,7 +58,7 @@ HTTP 200の成功応答はJSONオブジェクトを返す。[成功応答のJSON
 | `fromPaymentMethodId` | UUID文字列または`null` | 振替元 |
 | `toPaymentMethodId` | UUID文字列または`null` | 振替先 |
 
-[業務仕様](../../business/features/transfers.md#履歴候補自動補完)で選定した同一履歴の両IDを返す。本人対応なし・該当履歴なしは両項目を `null` とする。指定元の検証は第6節に従う。画面での適用は[振替画面](../../../ledger-transfer-ui.md)に従う。
+[業務仕様](../../business/features/transfers.md#履歴候補自動補完)で選定した同一履歴の両IDを返す。本人対応なし・該当履歴なしは両項目を `null` とする。指定元の検証は第6節に従う。画面での適用は[振替画面](../../winui/features/transfers.md)に従う。
 
 ## 6. 失敗応答
 

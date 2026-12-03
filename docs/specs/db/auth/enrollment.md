@@ -1,6 +1,6 @@
 # 招待登録・復旧用コードDB
 
-[共通DB](../common.md) · [登録API](../../api/auth/registration.md) · [運用CLI](../../../42-api-foundation.md#db初期化登録復旧コマンド) · [認証DB実装台帳](../implementation/auth.md)
+[共通DB](../common.md) · [登録API](../../api/auth/registration.md) · [運用CLI](../../../deployment/api-operations.md#db初期化登録復旧コマンド) · [認証DB実装台帳](../implementation/auth.md)
 
 ## auth_enrollment_codes
 

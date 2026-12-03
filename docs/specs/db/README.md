@@ -1,12 +1,12 @@
 # 新APIのDB仕様・実装台帳
 
-新APIのSQLite物理設計の入口。外部API契約は[API仕様](../api/README.md)、画面は[文書INDEX](../../INDEX.md)、運用・初期化・Migrationは[42](../../42-api-foundation.md#db初期化登録復旧コマンド)、実装の責務は[API構成](../../architecture-api.md)、検証記録は[テスト台帳](../../../tests/README.md)を正本とする。旧Windows版は[旧DB仕様](../../02-database.md)を参照する。
+新APIのSQLite物理設計の入口。外部API契約は[API仕様](../api/README.md)、画面は[文書INDEX](../../INDEX.md)、運用・初期化・Migrationは[API起動・運用](../../deployment/api-operations.md#db初期化登録復旧コマンド)、実装の責務は[API構成](../../architecture/api.md)、検証記録は[テスト台帳](../../../tests/README.md)を正本とする。旧Windows版は[旧DB仕様](../../legacy/database.md)を参照する。
 
 ## 業務モデルの設計方針
 
 新版は旧版の基本機能を維持しつつ、業務モデルとDB構造を一から設計する。レシート・振替・残高・支払メモ・マスタ・集計の操作・記録内容・計算結果を整理し、必要な表・列・型・NULL許容・関連・制約・索引を選ぶ。旧版の表名・列名・Seq／Code・列の存在をそのまま新版の要件としない。
 
-構造の再設計と機能変更は分け、旧版と異なる操作・計算・保存内容を採用する場合は[開発規約](../../../AGENTS.md)に従い事前に確認する。既存データの引継ぎ・保存時合計の保持は[旧DB引継ぎ](../../ledger-core-transition.md#新規利用と既存dbの境界)、実装の命名は[構成](../../architecture-winui.md#新版windows版の構成)を参照する。
+構造の再設計と機能変更は分け、旧版と異なる操作・計算・保存内容を採用する場合は[開発規約](../../../AGENTS.md)に従い事前に確認する。既存データの引継ぎ・保存時合計の保持は[旧DB引継ぎ](../../migration/legacy-database.md#新規利用と既存dbの境界)、実装の命名は[構成](../../architecture/winui.md#新版windows版の構成)を参照する。
 
 ## DB仕様書の記載ルール
 

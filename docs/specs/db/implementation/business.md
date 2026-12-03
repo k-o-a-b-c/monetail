@@ -17,7 +17,7 @@
 
 ## レシート
 
-- DEC-512：明細の `unit_discount_amount` を[レシートDB](../features/receipts.md#ledger_receipt_details)の `discount_amount` へ置き換え、INTEGER NOT NULL・符号付きInt32のCHECKを維持する。EFモデル・構造検証・新規DB初期化・スキーマテストを整合させる。既存データと再送記録の扱いは[移行境界](../../../legacy-new-data-calculation-audit.md#金額値引への変更に伴う移行境界dec-512)を参照。
+- DEC-512：明細の `unit_discount_amount` を[レシートDB](../features/receipts.md#ledger_receipt_details)の `discount_amount` へ置き換え、INTEGER NOT NULL・符号付きInt32のCHECKを維持する。EFモデル・構造検証・新規DB初期化・スキーマテストを整合させる。既存データと再送記録の扱いは[移行境界](../../../migration/data-calculation-audit.md#金額値引への変更に伴う移行境界dec-512)を参照。
 
 [レシートDB](../features/receipts.md)に従い、現行LedgerReceiptModelの4表、複合PK/FK、グループの一意性、整数・周期制約、日時・明細順索引を維持する。仮登録列と0/1 CHECKを追加し、自身ID列、列挙値、日時マッピング、入力形式CHECK、親子FKの削除動作を後述の共通差分に従って変更する。[レシートAPI実装台帳](../../api/implementation/transactions.md)の確定契約との差分も確認する。
 
@@ -75,11 +75,11 @@
 
 Migrationの先行整備と検証は、認証・業務で共有する[設計時実行環境の実装差分](auth.md#migrationの設計時実行環境認証業務共通)に集約する。
 
-[DB初期化・運用](../../../42-api-foundation.md#db初期化登録復旧コマンド)に従い、認証側と共通の標準スキーマ生成経路で業務表・確定済み初期マスタを作成する。税区分の初期データと税率履歴0件、FK有効、独自トリガーなし、初期化・再実行・並行実行・失敗時ロールバック、既存DBの非変更と構造検証を確認する。具体的な初期化方式の検証は[認証DB実装差分](auth.md#db初期化接続設定)を参照する。実DB検証は未実施。
+[DB初期化・運用](../../../deployment/api-operations.md#db初期化登録復旧コマンド)に従い、認証側と共通の標準スキーマ生成経路で業務表・確定済み初期マスタを作成する。税区分の初期データと税率履歴0件、FK有効、独自トリガーなし、初期化・再実行・並行実行・失敗時ロールバック、既存DBの非変更と構造検証を確認する。具体的な初期化方式の検証は[認証DB実装差分](auth.md#db初期化接続設定)を参照する。実DB検証は未実施。
 
 ## 構造検証の実行時点
 
-[DB初期化・運用](../../../42-api-foundation.md#db初期化登録復旧コマンド)に従い、業務表・税区分の初期マスタもホストの起動時検証に含める。税率同期CLIのトランザクション内の検証は維持し、通常APIの要求内で構造を再検証しない。起動・初期化の検証方式は[認証DB実装差分](auth.md#構造検証の実行時点)を参照する。実行検証は未実施。
+[DB初期化・運用](../../../deployment/api-operations.md#db初期化登録復旧コマンド)に従い、業務表・税区分の初期マスタもホストの起動時検証に含める。税率同期CLIのトランザクション内の検証は維持し、通常APIの要求内で構造を再検証しない。起動・初期化の検証方式は[認証DB実装差分](auth.md#構造検証の実行時点)を参照する。実行検証は未実施。
 
 ## 既定値と初期値
 

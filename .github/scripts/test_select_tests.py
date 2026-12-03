@@ -38,7 +38,7 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(set(expected), actual)
 
     def test_markdown_never_starts_product_tests(self):
-        self.assert_flags(["AGENTS.md", "README.md", "docs/43-passkey-authentication-design.md",
+        self.assert_flags(["AGENTS.md", "README.md", "docs/specs/api/auth/security.md",
                            "tests/README.md", "src/Monetail.Api/README.md"])
 
     def test_editorconfig_selects_csharp_consumers_only(self):
@@ -47,7 +47,7 @@ class SelectionTests(unittest.TestCase):
 
     def test_tax_history_data_is_validated_without_product_rebuild(self):
         self.assert_flags(["config/tax-history.json"])
-        self.assert_flags(["config/tax-history.json", "docs/42-api-foundation.md"])
+        self.assert_flags(["config/tax-history.json", "docs/deployment/api-operations.md"])
         with self.assertRaisesRegex(ValueError, "未分類"):
             select(["config/other.json"])
 
@@ -122,13 +122,18 @@ class SelectionTests(unittest.TestCase):
         self.assert_flags([PRODUCT + "DataAccess/DataAccess.vb"],
                           "windows_tests", "windows_build", "performance")
 
-    def test_schema_and_json_in_docs_are_test_inputs(self):
-        for path in ["docs/schema/monetail_schema.sql", "docs/migrations/20261019_01_revision_tokens.sql"]:
+    def test_legacy_schema_and_shared_fixtures_are_test_inputs(self):
+        for path in ["docs/legacy/database/schema/monetail_schema.sql", "docs/legacy/database/migrations/20261019_01_revision_tokens.sql"]:
             with self.subTest(path=path):
                 self.assert_flags([path], "api", "migrations", "windows_tests", "performance")
-        self.assert_flags(["docs/tests/tax-rounding-cases.json"], "api", "calculations")
+        self.assert_flags(["tests/fixtures/tax-rounding-cases.json"], "api", "calculations")
+        self.assert_flags(["tests/fixtures/receipt-parity-cases.json"], "api", "calculations", "windows_client")
         self.assert_flags(["tests/test_revision_migration.py"], "migrations")
-        self.assert_flags(["docs/migrations/future.sql"], "migrations")
+        self.assert_flags(["docs/legacy/database/migrations/future.sql"], "migrations")
+
+    def test_removed_input_paths_in_a_diff_across_the_documentation_move(self):
+        self.assert_flags(["docs/migrations/20261019_01_revision_tokens.sql"], "migrations")
+        self.assert_flags(["docs/tests/tax-rounding-cases.json"], "calculations")
 
     def test_ui_test_change_does_not_rebuild_product_or_measure_reads(self):
         self.assert_flags(["tests/PersistenceTests/ReceiptInputTests.vb"], "windows_tests")

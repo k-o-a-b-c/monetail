@@ -14,16 +14,16 @@ name="monetail-docker-$version"
 [ ! -e "$output/$name.tar.gz" ] && [ ! -e "$output/SHA256SUMS" ] || { printf '既存の配布物は上書きしません。\n' >&2; exit 1; }
 staging="$(mktemp -d)"
 trap 'rm -rf -- "$staging"' EXIT
-mkdir -p "$staging/$name/deploy/docker" "$staging/$name/docs/deployment-examples"
+mkdir -p "$staging/$name/deploy/docker" "$staging/$name/docs/deployment"
 cp "$root/deploy/docker/compose.image.yaml" "$staging/$name/compose.yaml"
 for file in compose.server.yaml server.env.example create-oauth-certificates.sh initialize-files.sh; do
     cp "$root/deploy/docker/$file" "$staging/$name/deploy/docker/$file"
 done
-cp "$root/docs/deployment.md" "$staging/$name/docs/"
-cp "$root/docs/deployment-examples/docker-tailscale.md" "$staging/$name/docs/deployment-examples/"
+cp "$root/docs/deployment/README.md" "$staging/$name/docs/deployment/"
+cp "$root/docs/deployment/docker-tailscale.md" "$staging/$name/docs/deployment/"
 printf 'MONETAIL_IMAGE=%s\n' "$image" > "$staging/$name/images.env"
 printf '%s\n%s\n' "$version" "$image" > "$staging/$name/VERSION"
-printf '# monetail API Docker package\n\n手順: [Docker配備例](docs/deployment-examples/docker-tailscale.md)／[配備共通要件](docs/deployment.md)\n\n固定イメージ: `%s`\n' "$image" > "$staging/$name/README.md"
+printf '# monetail API Docker package\n\n手順: [Docker配備例](docs/deployment/docker-tailscale.md)／[配備共通要件](docs/deployment/README.md)\n\n固定イメージ: `%s`\n' "$image" > "$staging/$name/README.md"
 tar --create --gzip --file "$output/$name.tar.gz" --directory "$staging" "$name"
 (cd -- "$output" && sha256sum "$name.tar.gz" > SHA256SUMS)
 printf '%s\n' "$output/$name.tar.gz"

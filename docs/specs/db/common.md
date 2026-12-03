@@ -4,7 +4,7 @@
 
 ## 保存構成
 
-- [API構成](../../architecture-api.md#認証ライブラリとdb)に従い、アプリごとに独立した単一SQLite DBを用いる。認証から家計簿・人物への外部キーを設けない。業務側からの認証ID参照は各物理仕様に従う。
+- [API構成](../../architecture/api.md#認証ライブラリとdb)に従い、アプリごとに独立した単一SQLite DBを用いる。認証から家計簿・人物への外部キーを設けない。業務側からの認証ID参照は各物理仕様に従う。
 - 認証・OAuthの標準モデルは採用版のIdentity・OpenIddictを使用する。認証用の独自表と業務表は別に管理する。
 - SQLiteのTEXT・INTEGER・BLOB等の物理型、NULL許容、比較、値域は各表の定義に従う。API通信のUUID・日時・金額の表現を、そのままDBの表記に変更することは要求しない。
 - Identity・OpenIddictの標準表・標準列は採用版の命名を維持する。
@@ -143,6 +143,6 @@ Monetail独自表のCHECKは保存データの整合性を保護するために�
 
 ## 初期化
 
-WAL・同期・チェックポイントの設定は[SQLite接続・耐障害性](../../42-api-foundation.md#sqlite接続耐障害性)に従う。
+WAL・同期・チェックポイントの設定は[SQLite接続・耐障害性](../../deployment/api-operations.md#sqlite接続耐障害性)に従う。
 
-正式リリース前の新規DB作成・接続設定・既存DBの検証は[DB初期化・運用](../../42-api-foundation.md#db初期化登録復旧コマンド)を正本とし、EF Coreの標準スキーマ生成機能を優先する。旧Windows版のデータ引継ぎは[移行と後続](../../ledger-core-transition.md#新規利用と既存dbの境界)を参照する。既存DBの自動変換を行わない。
+正式リリース前の新規DB作成・接続設定・既存DBの検証は[DB初期化・運用](../../deployment/api-operations.md#db初期化登録復旧コマンド)を正本とし、EF Coreの標準スキーマ生成機能を優先する。旧Windows版のデータ引継ぎは[移行と後続](../../migration/legacy-database.md#新規利用と既存dbの境界)を参照する。既存DBの自動変換を行わない。

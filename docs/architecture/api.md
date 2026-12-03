@@ -1,0 +1,75 @@
+# APIの構成・責務と依存
+
+[← 全体構成の入口](../INDEX.md#新版のアーキテクチャ)
+
+同じリポジトリの`src/Monetail.Api/`にC#／ASP.NET Core／.NET 11 STSの独立プロジェクトを置く。Windows版のプロジェクト・モデルは参照しない。API専用SQLiteの初期化と初期管理者・登録コード発行を専用コマンドで行い、通常起動ではDBを自動作成・移行しない。既存Windows版DBの一度きりのSQL引継ぎと、Windows版を先にAPIへ接続する方針は[文書の入口](../INDEX.md#新版の仕様)を参照する。リポジトリ直下にSDKを固定する`global.json`は置かず、API用CIでは.NET 11 SDK、Windows ClientとWinUIでは.NET 10 SDK、旧VB版の検証では.NET 8ランタイムを使う。認証の現行契約は[認証API](../specs/api/README.md#auth-api)、起動・DB準備は[API起動・運用](../deployment/api-operations.md)を正本とする。
+
+
+## 共通計算の参照関係（工程6-D4-B実装済み）
+
+```mermaid
+flowchart LR
+  UI[Monetail.WinUI] --> Client[Monetail.Windows.Client]
+  Client --> Calc[Monetail.Calculations / net10.0]
+  API[Monetail.Api] --> Calc
+```
+
+`Monetail.Calculations`は入力/解析/結果/例外モデル、入力単独の検証、レシート計算を保持する。BCL以外のパッケージやAPI/Client/DB/認証/HTTP/WinUIへの依存を持たない。APIとClientは同じプロジェクトを参照し、計算式を複製しない。計算契約は[レシートAPI](../specs/business/features/receipts.md#5-計算集計)を参照。
+
+APIの`ReceiptCalculator`/`ReceiptValidation`は薄いアダプターとして既存の呼出しを維持する。計算用の型は`Monetail.Calculations.Receipts`へ移動し、API内部では型エイリアスを使う（HTTP DTOではない）。`ReceiptMasterData`と`IncomeExpenseKind`に基づく科目/費用区分/取引日の税率照合はAPI側に残し、共通の`IReceiptValidationChecks`で基本検証の元の位置から呼ぶ。マスタ検証を最後へ移すことで最初のエラーが変わることを避ける。最新マスタの取得・有効期間/所属・認証/参加/権限・トランザクション・HTTPエラー変換は既存APIの責務のままとする。
+
+## パスキー表示名の保守
+
+Identityの登録検証後に、保存対象のattestationのCBORからAAGUIDを取得して名前を決める。ATフラグと最小長を確認し、ネットワーク順の16バイトをUUIDとして読む。表示用の[対応表](../../src/Monetail.Authentication/PasskeyNames.cs)と[同梱NOTICE・ライセンス](../../src/Monetail.Authentication/PasskeyNames.NOTICE)を同時に保守する。対応表はMITの `passwordless-id/webauthn` の固定コミットから抽出している。更新時は出典・ライセンス、既知・未知・バイト順のテストを確認する。実行時に外部照会は行わない。初期名の外部契約は[パスキーAPI](../specs/api/auth/passkeys.md#初期名と改名)を参照する。
+
+## HTTP圧縮の実現方針
+
+外部契約は[HTTP本文の圧縮](../specs/api/common/http.md#http本文の圧縮)を正本とする。DEC-394に基づき、APIを.NET 11へ移行した。APIのHTTP圧縮を共通HTTP境界で実装した。.NET 11のASP.NET Core標準の[要求圧縮解除](https://learn.microsoft.com/ja-jp/aspnet/core/fundamentals/middleware/request-decompression?view=aspnetcore-11.0)・[応答圧縮](https://learn.microsoft.com/ja-jp/aspnet/core/performance/response-compression?view=aspnetcore-11.0)を使用し、zstdのみを有効にする。圧縮形式の制限・適用範囲・展開上限・必要なエラー変換を通信境界で扱う。Clientは.NET標準のZstandard圧縮・HTTP展開機能を利用し、圧縮レベルはAPI・Clientともに`CompressionLevel.Fastest`とする。追加の外部ライブラリ・機能別圧縮処理・独自圧縮プロトコルは設けない。HTTPS圧縮の安全性は対象を限定して確保する。圧縮は有効なBearerで秘密の招待情報を含まない業務APIに限定する。要求の受信・展開はそれぞれサイズを制限し、応答はストリーム出力する。応答圧縮の形式選択は標準ミドルウェアに委ね、Accept-Encodingに起因する独自の応答可否チェックを業務トランザクションに組み込まない（確定方針・未対応差分は[HTTP実装台帳](../specs/api/implementation/http.md)）。業務サービスはヘッダーを参照しない。Windows Clientの圧縮対応は後続工程とする。
+
+## APIの責務と依存
+
+**工程1-Aで認証・全体アカウント管理の独立化を実装した。業務API内の機能別再編は後続工程。** 具体的な実装規約・レビューは[内部設計Skill](../../.agents/skills/monetail-api-architecture/SKILL.md)、外部契約は[API仕様](../specs/api/README.md)、検証は[テスト台帳](../../tests/README.md#apiの構造変更と検証)を参照する。内部構造の再編を理由に確定済みのHTTP・JSON・認証・DB・業務契約を変更しない。
+
+<a id="後続の責務分離案未了承未実装"></a>
+
+### プロジェクトと機能の目標構成
+
+```mermaid
+flowchart LR
+  Api[Monetail.Api] --> Auth[Monetail.Authentication / net11.0]
+  Api --> Calc[Monetail.Calculations]
+  Client[Monetail.Windows.Client] --> Calc
+  Other[他アプリ API] --> Auth
+  Auth --> Standard[ASP.NET Core Identity / OpenIddict / EF Core]
+```
+
+業務APIは単一プロジェクトの機能別構成とする。認証・全体アカウント管理は再利用のための独立クラスライブラリとする。別認証サーバー、SSO、業務機能ごとのプロジェクトやDB分離は採用しない。共通認証はリポジトリ内の Monetail.Authentication プロジェクトとして配布成果物に含める。NuGet化・別リポジトリ化は必要時に検討する。
+
+| 配置（目標） | 責務 |
+| --- | --- |
+| Monetail.Authentication | パスキー、ログイン・登録・管理画面、OAuth/PKCE、Cookie/Bearer、セッション、全体アカウント管理・復旧・認証用保存モデル・認証固有のセキュリティ |
+| `Monetail.Api/Features/Monetail` | 家計簿・参加者・招待・人物・科目・支払方法・税率・レシート・振替・残高・推算残高・支払メモ・集計等を機能別に配置する |
+| `Features/Monetail/Operations` 等の業務共通処理 | 家計簿単位の認可・トランザクション調停・業務再送など必要な共通処理。認証ライブラリには置かない |
+| `Monetail.Api/Http` | 業務APIの共通HTTP境界、エラー変換・本文処理等 |
+| `Monetail.Api/Persistence` | 業務DbContext、全体のモデル構成・明示的DB初期化・構造検証 |
+| `Monetail.Api/Pages` | 家計簿招待等の業務固有Web画面 |
+| `Monetail.Api/Program.cs` | アプリ固有設定、登録・起動・管理コマンドの組み立て |
+
+機能内のEndpoint・Service/Handler・DTO・Entityの分割は複雑さに応じて行う。機能間の依存ルールは内部設計Skillを参照する。上表は目標の責務を示すもので、未実装機能のクラス名・ファイル数を確定するものではない。
+
+### 認証ライブラリとDB
+
+- 共通認証はMonetailのプロジェクト、業務モデル、家計簿用の認可・エラー・HTTP処理を参照しない。参加・招待・家計簿内の役割・人物対応・最終家計簿選択は業務側に残す。業務側は検証済みアカウント情報を利用する。
+- 認証API・Web画面・全体アカウント管理・認証固有ルールはライブラリが提供し、アプリ名・画面名称、Cookie名、RP ID・Origin、Data Protectionのアプリ識別子、DB接続・業務モデル等、アプリによって異なる必要がある値はホスト側から指定する。将来用途のためだけの設定項目は増やさない。認証鍵・アカウント・セッション・DBはアプリごとに独立させる。
+- 認証ライブラリに認証用DbContext基底 `AuthDbContext` を置き、各アプリの業務DbContextが継承する。Monetailは単一SQLite DBと単一Scoped DbContext実体を共有し、認証・業務の外部キー制約と、各操作に必要なDB整合性・原子性を維持する。DbContextの共有を理由に業務処理中の認証再検証を追加しない。認可の確認時点は[共通HTTP境界・認可](../specs/api/common/http.md#共通http境界認可)、認証固有の確定前照合は[認証共通契約](../specs/api/auth/security.md#検証順序とエラー応答)に従う。
+- 認証側のEFモデル設定とホスト側の業務モデル設定を合成し、ホストの実体をIdentity・OpenIddict・認証サービス・業務サービスが使用する。初期化と構造検証はアプリ全体のモデルに対して行う。DB初期化・Migrationの準備と運用境界は[起動・DB準備](../deployment/api-operations.md#db初期化登録復旧コマンド)に従う。
+- ホストは `AddDbContext<AuthDbContext, ApiDbContext>` で単一Scoped実体を登録する。IdentityとOpenIddictは基底型で同じ実体を解決する。`ApiDbContext` が同じEFモデルに業務テーブルと公開OAuthクライアントの初期データを加える。`DatabaseInitializer` が待受け前に読取専用接続で構造と初期マスタを確認し、管理CLIは対象DBを操作前に検証する。稼働中のDB障害への応答と、確定前の認証・認可の責務は各操作に残す。
+- `AuthApplication` はアプリ名、Cookie・認証スキームの識別子、Data Protection識別子、セッションクレーム、OAuthスコープとホスト固有の固定戻り先を受け取る。認証画面・JSは認証アセンブリの埋め込みリソースから配信し、家計簿招待のHTML・JSはAPI側から配信する。ホスト側で業務の保護経路を加え、業務HTTP境界が既存の応答整形を担当する。
+
+### 現行実装との差分
+
+業務側の `Features/Monetail/Ledgers` の `LedgerManagementService` は複数機能の業務処理と共通処理を持つ。レシート・振替等はEndpointやモデルの一部が別フォルダにある。機能単位のService/Handlerと共通処理への再編は後続工程で扱う。外部契約の未対応差分は[API実装台帳](../specs/api/README.md)、物理DBの差分は[DB実装台帳](../specs/db/README.md)で管理する。
+
+## 一覧カーソルの保護
+
+外部契約は[共通ページング](../specs/api/common/pagination.md)を正本とする。現行レシート・振替と同じASP.NET Core Data ProtectionのProtect／Unprotectを利用し、継続位置・家計簿・検索条件を保護する。機能ごとにpurposeを分離し、[共通ページング](../specs/api/common/pagination.md)に従う正規化済み検索条件のSHA-256フィンガープリントで照合する。独自暗号化・カーソル単位のDB保存は不要。独自有効期限は設けず、既存の永続Data Protectionキーを利用する。鍵が失われた場合など復号・検証できないカーソルは個別契約に従い拒否する。キーの配備は[配備](../deployment/README.md)に従う。

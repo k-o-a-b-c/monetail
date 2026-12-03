@@ -145,13 +145,19 @@ def selected_inputs(paths, *, strict=True):
         if any(matches(path, pattern) for pattern in windows_inputs):
             enable("windows_tests")
         if (path.startswith("tests/CalculationTests/") or
-                path.startswith("docs/tests/") and path.endswith(".json")):
+                path.startswith("tests/fixtures/") and path.endswith(".json")):
             enable("calculations")
         if path.startswith(("tests/PersistenceTests/", "tests/OriginalControls.TestBuild/")):
             enable("windows_tests")
-        if (path.startswith(("docs/schema/", "docs/migrations/")) and path.endswith(".sql") or
+        if (path.startswith("docs/legacy/database/") and path.endswith(".sql") or
                 fnmatch.fnmatchcase(path, "tests/test_*migration.py")):
             enable("migrations")
+        # 文書再編をまたぐ差分には旧配置の削除も含まれる。現行の入力は上の新配置から判定する。
+        if not (ROOT / path).exists():
+            if path.startswith(("docs/schema/", "docs/migrations/")) and path.endswith(".sql"):
+                enable("migrations")
+            if path.startswith("docs/tests/") and path.endswith(".json"):
+                enable("calculations")
         if (path.startswith((PRODUCT + "Data/", PRODUCT + "DataAccess/")) and path.endswith(".vb") or
                 path in {PRODUCT + "Logic/Calculation.vb", "tests/Shared/Assertions.vb"} or
                 path.startswith("tests/PersistenceTests/") and path.rsplit("/", 1)[-1] in performance_helpers or

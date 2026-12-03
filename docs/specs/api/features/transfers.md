@@ -6,8 +6,8 @@
 
 - 対象：振替の参照・作成・更新・削除の5操作。全パスは `/ledgers/{ledgerId}` の下。
 - 対象外：履歴候補・自動補完（[振替履歴API](transfer-history.md)）、マスタ管理、画面操作、残高API。
-- 関連契約：[振替の業務仕様](../../business/features/transfers.md)、[家計簿API](ledgers.md)、[人物API](persons.md)、[支払方法API](payment-methods.md)、[振替DB](../../db/features/transfers.md)、[振替画面](../../../ledger-transfer-ui.md)。
-- 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
+- 関連契約：[振替の業務仕様](../../business/features/transfers.md)、[家計簿API](ledgers.md)、[人物API](persons.md)、[支払方法API](payment-methods.md)、[振替DB](../../db/features/transfers.md)、[振替画面](../../winui/features/transfers.md)。
+- 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../architecture/windows-authentication.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
 
 ## 2. エンドポイントと権限
 
@@ -146,7 +146,7 @@ GETは共有参照枠、書込は共有書込枠を使用する。
 
 内部例外・DBの詳細を応答に公開しない。同一支払方法の指定は `invalid_input`（`errors` のキーは `toPaymentMethodId`）。支払方法または所有人物の期間不整合は該当する `fromPaymentMethodId` または `toPaymentMethodId` を返す。
 
-`master_changed` は[共通エラー契約](../common/errors.md#master_changedの成立条件)に従い、該当支払方法IDに関する現行マスタとの期間不整合を対象とする。画面でのマスタ再取得は[振替画面](../../../ledger-transfer-ui.md)に従う。
+`master_changed` は[共通エラー契約](../common/errors.md#master_changedの成立条件)に従い、該当支払方法IDに関する現行マスタとの期間不整合を対象とする。画面でのマスタ再取得は[振替画面](../../winui/features/transfers.md)に従う。
 
 ### 検証の優先順位
 
@@ -166,7 +166,7 @@ GETは共有参照枠、書込は共有書込枠を使用する。
 
 ### 更新版競合
 
-PUT・DELETEの `revision` は対象振替の現行版と原子的に照合する。一致のみで判定する。409 `revision_conflict` の `latest` は詳細GETと同じ8項目。[更新版競合時の認可](../common/concurrency.md#原子性認可)に従う。画面での権限再取得・入力保持・競合処理は[振替画面](../../../ledger-transfer-ui.md)に従う。
+PUT・DELETEの `revision` は対象振替の現行版と原子的に照合する。一致のみで判定する。409 `revision_conflict` の `latest` は詳細GETと同じ8項目。[更新版競合時の認可](../common/concurrency.md#原子性認可)に従う。画面での権限再取得・入力保持・競合処理は[振替画面](../../winui/features/transfers.md)に従う。
 
 ## 7. 整合性・再送
 

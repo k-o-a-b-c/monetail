@@ -6,8 +6,8 @@
 
 - 対象：家計簿に属する科目の5操作。全パスは `/ledgers/{ledgerId}` の下。
 - 対象外：共通税区分・税率履歴の取得、レシートの入力・保存・計算。
-- 関連契約：[科目の業務仕様](../../business/features/categories.md)、[科目DB](../../db/features/categories.md)、[共通税区分・税率履歴API](tax-rates.md)、[レシートAPI](receipts.md)、[レシートDB](../../db/features/receipts.md)、[レシート画面](../../../ledger-receipt-ui.md)。
-- 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
+- 関連契約：[科目の業務仕様](../../business/features/categories.md)、[科目DB](../../db/features/categories.md)、[共通税区分・税率履歴API](tax-rates.md)、[レシートAPI](receipts.md)、[レシートDB](../../db/features/receipts.md)、[レシート画面](../../winui/features/receipts.md)。
+- 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../architecture/windows-authentication.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
 
 ## 2. エンドポイントと権限
 

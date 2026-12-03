@@ -6,8 +6,8 @@
 
 - 対象：レシート全体の参照・作成・更新・削除の5操作。全パスは `/ledgers/{ledgerId}` の下。
 - 対象外：履歴候補・基本情報自動補完（[履歴API](receipt-history.md)）、個別の科目グループ・明細の書込、マスタの管理、画面操作。
-- 関連契約：[レシートの業務仕様](../../business/features/receipts.md)、[家計簿API](ledgers.md)、[人物API](persons.md)、[科目API](categories.md)、[支払方法API](payment-methods.md)、[共通税区分・税率履歴API](tax-rates.md)、[レシートDB](../../db/features/receipts.md)、[レシート画面](../../../ledger-receipt-ui.md)。
-- 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
+- 関連契約：[レシートの業務仕様](../../business/features/receipts.md)、[家計簿API](ledgers.md)、[人物API](persons.md)、[科目API](categories.md)、[支払方法API](payment-methods.md)、[共通税区分・税率履歴API](tax-rates.md)、[レシートDB](../../db/features/receipts.md)、[レシート画面](../../winui/features/receipts.md)。
+- 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../architecture/windows-authentication.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
 
 ## 2. エンドポイントと権限
 
@@ -228,7 +228,7 @@ GETは共有参照枠、書込は共有書込枠を使用する。
 
 内部例外・DBの詳細を応答に公開しない。
 
-`master_changed` の成立条件は[共通エラー契約](../common/errors.md#master_changedの成立条件)に従う。対象の `field` は `paymentMethodId`（支払方法または所有人物の期間不整合）、`groups[i].categoryId`（科目の期間不整合）、`groups[i].details[j].expenseType`（科目との費用区分の不整合）、`groups[i].details[j].taxRate`（税率の不整合）、`groups[i].details[j].personIds[k]`（対象人物の期間不整合）とする。Clientの再取得対象は[マスタ不整合による保存拒否](../../../ledger-receipt-ui.md#マスタ不整合による保存拒否)に従う（DEC-376）。
+`master_changed` の成立条件は[共通エラー契約](../common/errors.md#master_changedの成立条件)に従う。対象の `field` は `paymentMethodId`（支払方法または所有人物の期間不整合）、`groups[i].categoryId`（科目の期間不整合）、`groups[i].details[j].expenseType`（科目との費用区分の不整合）、`groups[i].details[j].taxRate`（税率の不整合）、`groups[i].details[j].personIds[k]`（対象人物の期間不整合）とする。Clientの再取得対象は[マスタ不整合による保存拒否](../../winui/features/receipts.md#マスタ不整合による保存拒否)に従う（DEC-376）。
 
 未知・重複JSONキーの検証段階とエラー箇所の扱いは[JSON・クエリ](../common/validation.md#jsonクエリ)に従う。
 
@@ -262,7 +262,7 @@ GETは共有参照枠、書込は共有書込枠を使用する。
 - 409 `revision_conflict` の `latest` は最新の対象レシート1件（第5節の詳細GETと同じ項目）を返す。
 - [更新版競合時の認可](../common/concurrency.md#原子性認可)に従う。
 
-画面での入力保持・権限再取得・競合処理は[画面仕様](../../../ledger-receipt-ui.md)に従う。
+画面での入力保持・権限再取得・競合処理は[画面仕様](../../winui/features/receipts.md)に従う。
 
 ## 7. 整合性・再送
 

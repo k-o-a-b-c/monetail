@@ -17,6 +17,6 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../Monetail.WinUI.Smoke/SmokeScenarioExecution.cs" Link="SmokeScenarioExecution.cs" />
-    <None Include="../../docs/tests/receipt-parity-cases.json" Link="receipt-parity-cases.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../tests/fixtures/receipt-parity-cases.json" Link="receipt-parity-cases.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -1,6 +1,6 @@
 # Windows向けOAuth認可・トークン交換・失効
 
-[認証共通セキュリティ](security.md) · [Windows Clientの認証情報管理](../../../auth-windows-oauth.md) · [証明書と配備](../../../42-api-foundation.md#windows版向けoauthの有効化)
+[認証共通セキュリティ](security.md) · [Windows Clientの認証情報管理](../../../architecture/windows-authentication.md) · [証明書と配備](../../../deployment/api-operations.md#windows版向けoauthの有効化)
 
 **Windows向けOAuth APIの外部契約の正本。**
 

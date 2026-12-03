@@ -14,7 +14,7 @@
 - 認可は各操作に必要な条件を一度ずつ確認する。対象データの所属・所有者等による個別権限は対象取得時に確認する。参照・自動補完ともに確認済みの参加・ロール・本人対応・個別権限を使用し、応答直前の再確認は行わない。認可確認後の他要求による変更だけを理由に応答を変更せず、次の要求で新しい状態を確認する。
 - 書込の認可・整合性は[更新版・原子性](concurrency.md)に従う。
 - 既存の全失効コマンドに家計簿参照を追加しない。
-- 業務APIは共通HTTP境界に従う。家計簿に依存しない共通税区分・税率履歴の認証・認可は[共通税区分・税率履歴API](../features/tax-rates.md)に従う。ログイン、固定HTTPS・ホスト検証、[共通のセキュリティヘッダー](../auth/security.md#webセキュリティヘッダー)、認証／保存障害時503を適用する。POST・PATCH・PUT・DELETEには本文64 KiB上限を適用する。本文不要のGETにはMonetail独自の64 KiB上限を追加せず、非圧縮本文の未読処理・HTTPサーバー側の制限は[共通の本文契約](validation.md#jsonクエリ)と標準処理に従う。Cookie認証のPOST・PATCH・PUT・DELETEでは[標準クロスオリジンCSRF保護とCSRFトークン検証](../auth/security.md#httpsorigincsrf)を適用する。有効なBearer認証の業務API要求はCookie用の両検証の対象外とする。認証方式ごとの詳細は[セッション保護](../auth/security.md)・[Windows認証](../../../auth-windows-oauth.md)に従う。GETは追加の本人再確認を要求しない。認証APIの既存のIP単位の回数制限は維持する。
+- 業務APIは共通HTTP境界に従う。家計簿に依存しない共通税区分・税率履歴の認証・認可は[共通税区分・税率履歴API](../features/tax-rates.md)に従う。ログイン、固定HTTPS・ホスト検証、[共通のセキュリティヘッダー](../auth/security.md#webセキュリティヘッダー)、認証／保存障害時503を適用する。POST・PATCH・PUT・DELETEには本文64 KiB上限を適用する。本文不要のGETにはMonetail独自の64 KiB上限を追加せず、非圧縮本文の未読処理・HTTPサーバー側の制限は[共通の本文契約](validation.md#jsonクエリ)と標準処理に従う。Cookie認証のPOST・PATCH・PUT・DELETEでは[標準クロスオリジンCSRF保護とCSRFトークン検証](../auth/security.md#httpsorigincsrf)を適用する。有効なBearer認証の業務API要求はCookie用の両検証の対象外とする。認証方式ごとの詳細は[セッション保護](../auth/security.md)・[Windows認証](../../../architecture/windows-authentication.md)に従う。GETは追加の本人再確認を要求しない。認証APIの既存のIP単位の回数制限は維持する。
 
 ### PATCHの対応形式通知
 
@@ -45,7 +45,7 @@
 | 応答圧縮 | ASP.NET Coreの標準応答圧縮機能に委ねる。圧縮対象の通信でzstdのみ有効にする |
 | 応答の通知 | 圧縮時は対応する`Content-Encoding`を返す。応答形式の選択は標準HTTPヘッダーで行う |
 | 複数の要求形式 | `Content-Encoding`が複数指定された場合は、`identity`や同一形式の重複を含めて415 |
-| 圧縮レベル | API・Clientともに[API構成のHTTP圧縮方式](../../../architecture-api.md#http圧縮の実現方針)に従う（`CompressionLevel.Fastest`） |
+| 圧縮レベル | API・Clientともに[API構成のHTTP圧縮方式](../../../architecture/api.md#http圧縮の実現方針)に従う（`CompressionLevel.Fastest`） |
 
 応答圧縮は標準ミドルウェアによる `Accept-Encoding` の解釈と形式選択に委ねる。独自のq値・重複指定・優先度の検証や400判定は行わない。圧縮対象外の応答は非圧縮とする。
 

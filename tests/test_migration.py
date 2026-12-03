@@ -6,9 +6,9 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SCHEMA = (ROOT / "docs/schema/monetail_schema.sql").read_text(encoding="utf-8")
+SCHEMA = (ROOT / "docs/legacy/database/schema/monetail_schema.sql").read_text(encoding="utf-8")
 MIGRATION = (
-    ROOT / "docs/migrations/20261017_01_shop_tax_rounding.sql"
+    ROOT / "docs/legacy/database/migrations/20261017_01_shop_tax_rounding.sql"
 ).read_text(encoding="utf-8")
 
 # Seed every existing table, including discounts and the original user assignments.
