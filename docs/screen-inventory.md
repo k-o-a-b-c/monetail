@@ -73,12 +73,12 @@
 | M01 | 人物一覧（右側領域） | 「人物管理」 | 画面あり | [人物](ledger-persons.md) |
 | M02 | 人物の追加・編集・削除確認（ContentDialog） | 人物一覧 → 一覧 | 画面あり | [人物](ledger-persons.md)、[共通UI](../UI_DESIGN.md) |
 | M03 | 人物の並び順変更（右側専用領域） | 人物一覧 → 一覧 | 画面あり | [人物](ledger-persons.md) |
-| M04 | 科目一覧（右側領域） | 「科目管理」 | 画面あり | [科目](ledger-core-schema.md#科目管理画面) |
-| M05 | 科目の追加・編集・削除確認（ContentDialog） | 科目一覧 → 一覧 | 画面あり | [科目](ledger-core-schema.md#科目管理画面) |
-| M06 | 科目の並び順変更（右側専用領域） | 科目一覧 → 一覧 | 画面あり | [科目](ledger-core-schema.md#科目管理画面) |
-| M07 | 支払方法一覧（右側領域） | 「支払方法管理」 | 画面あり | [支払方法](ledger-core-schema.md#windows版の支払方法管理画面dec-136winui実装済み) |
-| M08 | 支払方法の追加・編集・削除確認（ContentDialog） | 支払方法一覧 → 一覧 | 画面あり | [支払方法](ledger-core-schema.md#windows版の支払方法管理画面dec-136winui実装済み) |
-| M09 | 支払方法の並び順変更（右側専用領域） | 支払方法一覧 → 一覧 | 画面あり | [支払方法](ledger-core-schema.md#windows版の支払方法管理画面dec-136winui実装済み) |
+| M04 | 科目一覧（右側領域） | 「科目管理」 | 画面あり | [科目](specs/winui/features/category/README.md) |
+| M05 | 科目の追加・編集・削除確認（ContentDialog） | 科目一覧 → 一覧 | 画面あり | [科目](specs/winui/features/category/README.md) |
+| M06 | 科目の並び順変更（右側専用領域） | 科目一覧 → 一覧 | 画面あり | [科目](specs/winui/features/category/README.md) |
+| M07 | 支払方法一覧（右側領域） | 「支払方法管理」 | 画面あり | [支払方法](specs/winui/features/payment-method/README.md) |
+| M08 | 支払方法の追加・編集・削除確認（ContentDialog） | 支払方法一覧 → 一覧 | 画面あり | [支払方法](specs/winui/features/payment-method/README.md) |
+| M09 | 支払方法の並び順変更（右側専用領域） | 支払方法一覧 → 一覧 | 画面あり | [支払方法](specs/winui/features/payment-method/README.md) |
 | M10 | 参加者一覧（右側領域） | 管理者の「参加者管理」 | 画面あり | [参加者](ledger-participants.md) |
 | M11 | 参加者の編集・除外確認（ContentDialog） | 参加者一覧 → 一覧 | 画面あり | [参加者](ledger-participants.md) |
 | M12 | 家計簿招待管理（右側専用領域） | 参加者一覧の「招待」 → 参加者一覧 | 画面あり・再発行／一回限り表示は未対応 | [招待](ledger-invitations.md) |

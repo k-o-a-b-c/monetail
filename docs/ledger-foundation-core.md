@@ -1,39 +1,39 @@
 # 58 家計簿のDB・APIと後続設計
 
-更新: 2026-11-03。**家計簿・人物・参加者・家計簿招待のAPIと共通再送記録を実装。Windows 11向けWinUI 3はホームと人物一覧に加えて接続・認証・家計簿操作の画面を実装し、製品起動から接続・保存ログインの復元を開始する。Clientは実装済み。人物の追加・編集・削除を接続済み。共通順の表示・移動・一括保存・競合処理を接続済み。並び順保存中の認証失効後の同一アカウントでの復元も接続済み。参加者・招待の管理画面、ブラウザーの招待受領、レシート等の業務入力は未実装。** 現行契約と後続の設計案を区別し、未確定事項は実装時に推測で埋めない。
+本書は旧リンクの互換案内です。現在の仕様・実装状況は[文書INDEX](INDEX.md)、[API実装台帳](specs/api/README.md)、[DB仕様・実装台帳](specs/db/README.md)、[画面台帳](screen-inventory.md)を参照してください。
 
 ## 分野別の正本
 
-本書は家計簿共通設計の**入口**です。Codexは変更対象に必要な分野だけ読み、全体を一度に読み込まないでください。実装済み・未実装・未決定の区別はリンク先の正本を参照します。
+新規参照は文書INDEXまたは担当する正本に直接リンクしてください。
 
 | 内容 | 正本 |
 | --- | --- |
-| 共通前提、家計簿名、人物対応、確定済みの基本ルール | [共通前提](ledger-core-principles.md) |
-| 業務モデル方針、家計簿・人物・参加者等のDB構成 | [DB・モデル](ledger-core-schema.md) |
+| 家計簿・アカウント・人物の関係 | [製品概要](product-overview.md)・[参加者API](specs/api/features/members.md) |
+| 業務モデル方針・DB構成 | [DB仕様](specs/db/README.md) |
 | 家計簿の作成／再送、参照・開く、名前変更・並び順・削除 | [家計簿API](specs/api/features/ledgers.md) |
-| 業務APIの共通HTTP境界・認可・回数制限 | [共通契約](ledger-core-api.md) |
-| 旧版DBの一度きりの移行、今後の実装と未決定事項 | [移行と後続](ledger-core-transition.md) |
+| 業務APIの共通契約 | [API仕様](specs/api/README.md#2-配置と共通契約) |
+| 旧版DBの一度きりの引継ぎ | [旧DB引継ぎ](ledger-core-transition.md) |
 
 ## 旧見出しへの案内
 
 既存の `ledger-foundation-core.md#...` はこの見出しから各正本を参照できます。新規リンクは分割先へ直接張ってください。
 
-<a id="確定済みの前提"></a> [確定済みの前提](ledger-core-principles.md#確定済みの前提)
+<a id="確定済みの前提"></a> [確定済みの前提](product-overview.md#基本となる概念)
 
-<a id="確定した仕様dec-046048"></a> [確定した仕様（DEC-046・048）](ledger-core-principles.md#確定した仕様dec-046048)
+<a id="確定した仕様dec-046048"></a> [確定した仕様（DEC-046・048）](specs/api/features/ledgers.md)
 
-<a id="新版の業務モデルdb設計方針未実装"></a> [新版の業務モデル・DB設計方針（未実装）](ledger-core-schema.md#新版の業務モデルdb設計方針未実装)
+<a id="新版の業務モデルdb設計方針未実装"></a> [新版の業務モデル・DB設計方針](specs/db/README.md#業務モデルの設計方針)
 
-<a id="保存構成apiの初回定義へ実装済み"></a> [保存構成（APIの初回定義へ実装済み）](ledger-core-schema.md#保存構成apiの初回定義へ実装済み)
+<a id="保存構成apiの初回定義へ実装済み"></a> [保存構成](specs/db/README.md#業務db)
 
-<a id="家計簿作成と再送"></a> [家計簿作成と再送](ledger-core-api.md#家計簿作成と再送)
+<a id="家計簿作成と再送"></a> [家計簿作成と再送](specs/api/features/ledgers.md#7-整合性作成の再送)
 
-<a id="作成参照apiと後続案"></a> [作成・参照APIと後続案](ledger-core-api.md#作成参照apiと後続案)
+<a id="作成参照apiと後続案"></a> [作成・参照APIと後続案](specs/api/features/ledgers.md#2-エンドポイントと権限)
 
-<a id="アカウント単位の回数制限dec-049"></a> [アカウント単位の回数制限（DEC-049）](ledger-core-api.md#アカウント単位の回数制限dec-049)
+<a id="アカウント単位の回数制限dec-049"></a> [アカウント単位の回数制限（DEC-049）](specs/api/common/http.md#アカウント単位の回数制限)
 
 <a id="新規利用と既存dbの境界"></a> [新規利用と既存DBの境界](ledger-core-transition.md#新規利用と既存dbの境界)
 
-<a id="次の実装と確認"></a> [次の実装と確認](ledger-core-transition.md#次の実装と確認)
+<a id="次の実装と確認"></a> [次の実装と確認](specs/api/README.md#3-機能別の実装状況契約参照先)
 
-<a id="後続で確定すること"></a> [後続で確定すること](ledger-core-transition.md#後続で確定すること)
+<a id="後続で確定すること"></a> [後続で確定すること](specs/api/README.md#共通契約の文書整理で維持する未確定事項)
