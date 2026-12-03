@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | `ledger_id` | TEXT | 不可 | 家計簿ID |
 | `auth_user_id` | TEXT | 不可 | 参加アカウントの認証アカウントID |
-| `display_order` | INTEGER | 不可 | アカウント別家計簿一覧の順位（Int32） |
+| `display_order` | INTEGER | 不可 | 参加アカウントの家計簿一覧における当該家計簿の表示順（Int32） |
 | `role` | TEXT | 不可 | 家計簿内の役割 |
 | `person_id` | TEXT | 可 | 同一家計簿の対応人物ID |
 | `joined_at_utc` | TEXT | 不可 | 参加UTC日時 |
