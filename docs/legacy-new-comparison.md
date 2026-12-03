@@ -6,73 +6,32 @@
 
 ### 比較資料の読み分け
 
-- 本書：機能・操作差異の入口。旧版と新版の比較観点と関連正本を参照する。
-- [機能横断台帳](legacy-new-final-parity-matrix.md)：比較時点の58項目の網羅性・判定・検証候補。
-- [計算・DB監査](legacy-new-data-calculation-audit.md)：24ケースの直接比較、DB・移行の非互換境界と未検証事項。
-- [WinUI・Client実コード監査](legacy-new-winui-implementation-audit.md)：比較時点の実処理・イベント・テストの根拠。
+| 資料 | 役割 |
+| --- | --- |
+| [機能横断台帳](legacy-new-final-parity-matrix.md) | 旧版の58機能の対応・比較時点の判定・再現候補 |
+| 本書 | 旧版の具体的なイベント・Designer・SQL・計算境界の追加調査 |
+| [計算・DB監査](legacy-new-data-calculation-audit.md) | 24ケースの直接比較、移行の非互換条件・事前検査 |
+| [WinUI・Client実コード監査](legacy-new-winui-implementation-audit.md) | 比較時点の実装・テストの根拠と未検証条件 |
 
-比較・監査資料は当時の調査記録であり、現在の実装状況・優先順位・確定仕様は[文書索引](INDEX.md)の業務・API・DB・画面正本、実装台帳とロードマップで確認する。過去の「後続」「未実装」「次工程」は現在の作業指示ではない。
+比較基準は2026-11-12のmain（後続の追記を含む）。旧版の[機能一覧](01-features.md)・[処理構成](architecture-legacy.md)・ソースと新版の仕様・実装を照合した記録であり、現在の仕様・実装状況・優先順位は[文書索引](INDEX.md)の各正本・実装台帳・ロードマップを優先する。旧版の未完成機能や不具合を新版の互換要件とせず、未決定の採否を推測しない。
 
-旧VB.NET／WinForms版からC#／WinUI 3＋API版へ移る際に、**維持する振る舞い、承認済みの変更、新設機能、未決定・未移行の範囲**を機能単位で見つけるための索引。旧版の操作仕様や新版のAPI契約をここで再定義しない。根拠・詳細・最新版の実装状態はリンク先の正本を優先する。
-
-- **比較基準**：2026-11-12の`main`を対象に、[旧版機能一覧](01-features.md)・[旧版処理](architecture-legacy.md)・旧版ソース、[新版WinUI構成](architecture-winui.md)・各機能の新版正本を照合。実画面・実運用DBでの同等性確認は完了を意味しない。
-- **分類**：**継承**＝維持を意図する仕様、**変更**＝新版で承認した相違（旧方式の不採用を含む）、**追加**＝新版固有の機能、**保留**＝仕様確定・移行・確認がまだ必要な範囲。「未実装」は**実装進捗**であり、機能廃止を意味しない。
-- **状態**は比較時点の目安（APIのみ／WinUIまで等）であり、各正本・ソース・CIの最新結果を優先する。古い決定履歴の「未実装」見出しだけを現在の状態として引用しない。**振替については2026-11-16時点でDB・CRUD／候補／補完API・Windows ClientおよびWinUI一覧・共通フィルターは実装済み、入力／保存画面は未実装**。以降の過去時点の「未設計」「後続」記述と現在の差がある場合は[振替業務仕様](specs/business/features/transfers.md)・[API実装台帳](specs/api/implementation/transactions.md#振替api振替履歴apiの未対応差分)および各正本を優先する。旧版の挙動がコードから確認できない場合、継承や変更済みと推測しない。
+機能横断台帳と重複する概要表は統合した。旧表の詳細・当時の参照先は[整理前の比較記録](https://github.com/k-o-a-b-c/monetail/blob/5be731cba03d31378d68c7de3746bc2cc30c7dfc/docs/legacy-new-comparison.md)で確認できる。
 
 ## 構成・認証・共通データ
 
-| 対象 | 旧Windows版 | 新版での扱い | 分類／状態 | 詳細 |
-| --- | --- | --- | --- | --- |
-| UI・データアクセス | WinFormsの`DataAccess`がローカルSQLiteへ直接SQLを発行 | WinUI 3 → 型付きWindows Client → ASP.NET Core API → SQLite。Windowsから業務SQLを直接発行しない | 変更／基盤実装 | [旧構成](architecture-legacy.md)、[新構成](architecture-winui.md) |
-| 起動・DB準備 | 設定XMLで既存DBを選び、存在・構造を検査。不正時に停止し自動生成しない | サーバー運営者が`initialize-db`で**新規の空DB**を明示作成。通常起動で旧DBを変更しない | 変更／基盤実装 | [旧起動](architecture-legacy.md)、[新初期化](42-api-foundation.md) |
-| 認証と本人判定 | Windows利用者名`Environment.UserName`を一部の本人判定に使用。アプリ用ログイン・家計簿権限はない | パスキーによる認証アカウント＋家計簿参加と任意の人物対応で判定。人物名の一致は使用しない | 変更・追加／認証・人物対応実装 | [旧構成](architecture-legacy.md)、[認証](specs/api/README.md#auth-api)、[人物対応](ledger-participants.md) |
-| 家計簿・権限 | DBファイルと旧画面のデータを使用 | API上の家計簿作成／選択／切替、参加者ごとの管理者・編集者・閲覧者等の権限を導入 | 追加／API・基本画面実装 | [新規利用](ledger-onboarding.md)、[参加者](ledger-participants.md) |
-| ID・更新競合 | 業務レコードの`seq`等の整数識別子と旧版独自の更新版・競合確認 | 家計簿スコープを持つUUID、レシート単位のrevision、再送用requestId、サーバーでの権限・競合検証 | 変更／レシートAPI・Client実装 | [旧版](architecture-legacy.md)、[レシートDB](specs/db/features/receipts.md)、[レシートAPI](specs/api/features/receipts.md) |
-| 旧DBの業務データ移行 | 旧スキーマ・実データが存在 | `initialize-db`では移行しない。別工程でコピー・照合・一度きりの移行SQLを検討。既存の保存額やNULLを推測で補正しない | 保留／実DB移行未実施 | [移行](ledger-core-transition.md) |
+機能横断台帳の[A01～A03・A56～A58](legacy-new-final-parity-matrix.md#a-全業務機能の機能別対応表)を参照。確定契約は[認証API](specs/api/README.md#auth-api)・[業務仕様](specs/business/README.md)・[DB仕様](specs/db/README.md)・[運用](42-api-foundation.md)、旧データ引継ぎは[移行方針](ledger-core-transition.md)に従う。
 
 ## マスタ・入力の共通操作
 
-| 対象 | 旧Windows版 | 新版での扱い | 分類／状態 | 詳細 |
-| --- | --- | --- | --- | --- |
-| マスタ管理画面 | `MasterMaintenanceForm`は空の雛形で、設定入口は非表示。マスタはDBから読み込んで利用 | 人物・支払方法・科目などの専用管理画面、API CRUD・並び順を導入。旧雛形が完成していたとは扱わない | 追加／主要管理画面実装 | [旧版機能](01-features.md)、[人物](ledger-persons.md)、[支払方法・科目](specs/business/README.md) |
-| 人物・支払方法の利用可能期間 | 旧DBの支払方法には`valid_from`／`valid_to`列があるが、実際の期間フィルタ利用は未確認。旧人物マスタの期間仕様とは区別する | 新版は取引日現在の人物／支払方法期間で候補とレシート・振替の保存を検証する。振替APIで両側の期間検証を実装済み。残高側の保存接続は後続 | **追加・再設計／振替API実装済み** | [旧DB](02-database.md)、[振替API](specs/api/features/transfers.md)、[支払方法](specs/business/features/payment-methods.md) |
-| 人物・支払方法の並び順 | 旧マスタ・一覧の順序を利用 | 家計簿の共通順、本人優先表示、人物別の支払方法順を明示的に管理 | 変更／管理UI実装 | [人物](ledger-persons.md)、[支払方法](specs/business/features/payment-methods.md) |
-| 支払方法の表示名 | 本人以外は人物名を括弧付きで表示 | 表示の`（人物名）支払方法名`を**継承**。本人判定はWindows利用者名でなく対応人物ID | 継承＋判定変更／レシート一覧実装 | [新版の一覧](ledger-receipt-ui.md)、[旧版](01-features.md) |
-| 科目・税区分 | 旧分類マスタは初期課税対象などを持ち、**レシートグループに税率、各明細に課税対象フラグ**を保存 | 新版の科目は固定の収支区分と**初期税区分**を持ち、実税率は明細側へ保存 | 変更／科目UI・DB・API実装 | [旧DB](02-database.md)、[科目・税](specs/business/features/categories.md)、[レシートDB](specs/db/features/receipts.md) |
-| 日付・時刻の省略入力 | 旧版にも日付補完があるが、すべての入力境界の一致は未確認 | 日付は区切りなしの**1〜2／3〜4／6／8桁**を受理（5・7桁は不正）。過去の暦上の補完範囲、時刻補完、IME・空欄・不正値の扱いを新版仕様として確定 | 変更／Client補完・主要管理UI接続済み。実IMEは要検証 | [入力正本](59-input-controls-design.md)、[旧登録画面](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/RegisterForm.vb) |
-| Enter・Tab・IME | 旧版はWinFormsのイベント／フォーカス移動 | Enterで次、Shift+Enterで前、Ctrl+Enterで保存等を共通化。ただしIME変換・候補展開等の例外を優先。**レシート全体保存は未接続で、現段階のCtrl+Enterでは保存しない** | 変更／対応画面へ段階接続、実機確認は別 | [入力正本](59-input-controls-design.md)、[レシートUI](ledger-receipt-ui.md) |
+機能横断台帳のA04～A09・A19・A54～A55を参照。固有の入力・表示契約は[共通入力仕様](59-input-controls-design.md)・[WinUI仕様](specs/winui/README.md)を参照する。
 
 ## レシート一覧・入力・保存
 
-| 対象 | 旧Windows版 | 新版での扱い | 分類／状態 | 詳細 |
-| --- | --- | --- | --- | --- |
-| レシート一覧 | 月別表示・選択／ダブルクリック編集、旧SQLite読込 | APIによる検索（年月・所有人物・支払方法・店名）と100件ごとのカーソル追加取得。単一クリックは選択、ダブルクリックで編集 | 変更／WinUI一覧実装 | [旧版](01-features.md)、[一覧・検索](ledger-receipt-ui.md) |
-| 入力画面の位置 | WinFormsの専用登録フォーム | 家計簿ヘッダー下の**主領域を専用レシート入力画面に切替**。一覧を背後に残すContentDialogにしない | 変更／WinUI基本入力実装 | [入力画面](ledger-receipt-ui.md) |
-| 明細フォームと一覧 | 入力フォームで明細を追加し、一覧から選んでフォームへ戻す | **フォーム入力＋読取専用一覧**とキーボード中心の連続入力を継承。1行選択で編集へ、選択解除で追加モード | 継承／WinUI画面内編集実装 | [旧版イベント](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/RegisterForm.vb)、[明細UI](ledger-receipt-ui.md) |
-| 人物の連続入力 | 明細追加・科目切替では選択人物を消さない。初回表示の実際の初期選択は不明 | 明細追加後と科目切替後も人物選択を保持。**新規最初の明細は未選択**を明示。既存編集は保存値を復元 | 継承＋明確化／明細UI実装 | [対象人物](ledger-receipt-ui.md) |
-| 明細切替の未反映入力 | 一覧の選択変更でフォームが即切替、未反映値の破棄確認なし | 変更がある場合だけ「追加／更新して移動・破棄して移動・戻る」の3択。変更なしは即切替 | 変更／明細UI実装、実操作の確認継続 | [下書き](ledger-receipt-ui.md)、[DEC-160](13-glossary-decisions.md) |
-| 科目メモ編集 | 科目・メモを設定して［更新］ | 選択中の科目の下にメモ欄を配置し、全体の下書きへ反映。科目削除・選択解除も新版ルールで保護 | 変更／基本UI実装、全体保存は後続 | [科目UI](ledger-receipt-ui.md) |
-| 3種のメモ欄 | レシート／科目／明細のテキスト欄は1行 | 新版も**1行TextBox**。WinUIの既定複数行化や改行可能化を無承認で行わない | 継承／WinUI修正済み | [入力画面](ledger-receipt-ui.md)、[UI比較原則](../UI_DESIGN.md) |
-| 初期値と店名補完 | 同店の履歴から支払方法・税設定などを候補化。店舗マスタの税端数設定は初期値に使わない | 新規は税込・切り捨てを初期選択。**店名の確定後**だけ本人支払方法・税込／税抜・端数の履歴補完を行い、手動値を保護 | 継承＋変更／補完API実装、UI自動補完は後続 | [候補・補完](ledger-receipt-suggestions.md)、[旧版](01-features.md) |
-| 店名・所在地・品名候補 | 旧版はローカルの過去の店舗・品名等を候補化 | 新版はAPI部分一致・表記ゆれ吸収・元文字列保持・候補100件。IME/矢印/Enterの画面操作は別途実装・検証 | 変更／API・Client実装、候補UIは後続 | [候補仕様](ledger-receipt-suggestions.md)、[レシート実装台帳](specs/api/implementation/transactions.md) |
-| 税率の保持単位 | **グループに税率、明細に課税対象フラグ**。同じグループ内の明細は同じ税率を参照 | **明細ごとに実税率**（非課税NULL／課税0%を区別）。同科目1グループに複数税率を持てる | 変更／DB・API・編集モデル実装、候補UI後続 | [旧DB](02-database.md)、[新DB](specs/db/features/receipts.md)、[税率と初期選択](ledger-receipt-ui.md) |
-| 税率候補の履歴 | 旧版の税率・グループ選択に依存 | 税率履歴を全期間GETしてClientにメモリ保持、取引日により候補と科目初期値を決定。非課税科目は履歴0件でも非課税を初期選択 | 変更／履歴DB・JSON準備済み、同期CLI／GET／WinUIは後続 | [共通税率履歴](specs/business/features/tax-rates.md)、[税率同期・回帰検証](42-api-foundation.md#税率履歴の全履歴同期cli) |
-| 税込／税抜・端数方式 | レシート単位で保持、同率の明細額を集約後に端数処理 | **レシート単位を継承**。APIの正式計算とWinUIの参考額表示を共通化する方針。個人別の最終端数は一部未決定 | 継承／API計算済み、WinUI正式計算表示は後続 | [計算契約](12-calculation-contract.md)、[レシート実装台帳](specs/api/implementation/transactions.md) |
-| 費用区分・発生区分・周期 | 旧版には新版と同一の項目契約を確認できない | **費用区分・発生区分は明細単位、繰返し周期はレシート単位**。周期を指定してもレシートは自動生成しない | 追加／DB・API・編集UIモデル実装 | [業務・初期値](specs/business/features/receipts.md)、[レシートDB](specs/db/features/receipts.md) |
-| 保存・再送・競合 | 旧版はアプリからSQLiteに親子をトランザクション保存。旧版独自の競合確認 | APIで親子・対象人物を原子的に保存し、requestIdで結果不明の再送を識別。revision／権限・マスタを保存時再検証 | 変更／API・Client実装、WinUI保存ボタン接続は後続 | [API保存](specs/api/features/receipts.md)、[レシート実装台帳](specs/api/implementation/transactions.md) |
-| 流用登録 | 既存編集から確認後に**即新規保存して閉じる** | 既存編集で現在の入力から［更新］と［流用登録］を選択。流用POSTから元のID・revisionを除き、元データを変更しない | 変更／編集状態モデルあり、WinUI保存接続は後続 | [旧版](01-features.md)、[編集開始・流用](ledger-receipt-ui.md) |
-| 保存済み合計・差異 | 旧版は保存合計と再計算額の不一致を強調表示し、保存値を自動補正しない | 新版DBは保存済み`total_amount`を保持し、一覧GETは`totalAmount`を返す。一方、**詳細GETは保存済み合計を返さない**ため、旧版と同じ「保存額と再計算額の差異表示」ができるかは未決定。表示だけで保存値を書き換えない | 保留／DB・APIに保存額あり、差異表示は未設計 | [旧版機能](01-features.md)、[レシートAPI](specs/api/features/receipts.md) |
+機能横断台帳のA10～A36を参照。旧版の3種のメモ欄（レシート／科目／明細）は1行入力で、一覧とフォームを分けた入力構造だった。新版の確定仕様は[レシート業務](specs/business/features/receipts.md)・[画面](ledger-receipt-ui.md)・[候補画面](ledger-receipt-suggestions.md)を参照する。旧版の個別挙動は以下の追加精査に残す。
 
 ## 振替・残高・集計・周辺機能
 
-| 対象 | 旧Windows版 | 新版での扱い | 分類／状態 | 詳細 |
-| --- | --- | --- | --- | --- |
-| 振替の登録・流用・削除 | 専用WinForms画面・入力検証・トランザクション保存 | 新版DB・API・Windows Client書込／編集状態モデルは実装済み。WinUI専用画面の登録・更新・流用・削除は後続で、旧データ移行も別工程 | **API/Client実装・WinUI後続** | [振替業務仕様](specs/business/features/transfers.md)、[振替API](specs/api/features/transfers.md)、[振替WinUI](ledger-transfer-ui.md) |
-| 残高・支払方法別残高 | 残高・評価額・メモ・全体タグ、残高登録・削除・推算 | 新版は親表・全体メモなしの独立レコード、評価額のみ許可、行版・一括PATCH | **仕様確定／未実装** | [残高API](specs/api/features/balances.md)、[残高DB](specs/db/features/balances.md) |
-| 支払メモ | 複数支払方法のメモ／確認日を単一トランザクションで一括保存 | 新版は[支払メモAPI](specs/api/features/payment-memos.md)の変更分一括PATCHを採用 | 仕様確定・未実装 | [旧版機能](01-features.md)、[旧処理](architecture-legacy.md) |
-| 分類・収支・残高の年次集計／内訳 | 年別・月別表、対象人物絞り込み、残高グラフ・USD換算、内訳画面 | 新版の集計仕様・UIは別工程。旧版の金額範囲超過・絞り込みと照合して決定する | 保留／業務接続は後続 | [旧版機能](01-features.md)、[旧計算](12-calculation-contract.md)、[ロードマップ](07-roadmap.md) |
-| ポイント | DB表・データクラスはあるが旧画面イベント・保存読込は未完成 | 新版で採用するか未決定。旧版の実装済み機能として継承対象に数えない | 保留／採否未決定 | [旧版機能](01-features.md)、[ロードマップ](07-roadmap.md) |
-| Web・スマートフォン入力 | 旧版にはアプリ認証・スマホ入力・同期機能なし | APIを共用するWeb業務画面は後続。Windows入力を先行 | 追加／Web業務入力は後続 | [旧版](01-features.md)、[ロードマップ](07-roadmap.md) |
+機能横断台帳のA37～A53・A58を参照。現在の契約は[業務仕様](specs/business/README.md)、未移行の集計・画面は[文書索引](INDEX.md)の既存正本に従う。
 
 ## 画面別の追加精査（旧版イベント・操作の詳細）
 
@@ -250,12 +209,9 @@
 
 ### 追加点検後の判断待ち（優先度順）
 
-1. **レシート一覧**：対象人物0人の警告、保存額と再計算額の差異、再計算の範囲超過は、現行の親7フィールド一覧GETだけでは判定できない。表示の採否と必要なデータ取得設計を**別途承認**する。保存済み金額・既存APIの7フィールドをこの表だけで変更しない。
-2. **レシート入力**：旧版のグループ統合、空グループの品名初期値、`Ctrl+T/G`、時刻0／日付変更確認の採否を決める。**率値引の連続入力時リセットと数値エラーの扱いは既存新版仕様を正本**とし、旧版へ無断で戻さない。
-3. **振替・残高・支払メモ**：移動元／先の履歴補完、残高の指定日終了時点、支払メモの終了保護を、API設計前に仕様として定義する。
-4. **集計・内訳**：明細対象者の部分／完全一致・按分、参考額と会計額の丸め粒度、年度／月／USD／ドリルダウン、範囲超過表示を旧版の固定例で照合する。
+比較時点の判断候補・再現候補は[機能横断台帳B](legacy-new-final-parity-matrix.md#b-実装コードから確定できた優先的な検証候補)を参照する。追加の画面操作候補は、空グループの品名初期値、旧Ctrl+T/G、時刻0・日付変更時の確認。現行正本で確定済みのものは再判断せず、未確定部分だけ相談する。
 
-**検証境界**：上記は旧VBイベント処理／既存の旧版仕様書／新版正本の**静的照合**。全フォームのDesigner属性・Tab順・全メッセージ文言・実IME/実DB・すべての隠れた分岐を動作保証するものではない。移植時は[旧版操作ガイド](09-user-guide.md)の手動確認項目と各旧フォームのDesignerも個別確認する。未決定項目の実装や既存APIの仕様変更を、この比較表を根拠に先行しない。
+静的照合は全Designer属性・Tab順・実IME・実DB・全分岐の実行保証ではない。実装時は該当する旧フォームのDesignerと[旧版操作ガイド](09-user-guide.md)の手動確認項目を照合する。
 
 ## 計算・DB・移行の追加照合
 
@@ -263,17 +219,9 @@
 
 ## 実装前の旧版照合チェック（Codex・レビュー用）
 
-対応する旧画面がある変更では、[AGENTS.md](../AGENTS.md)・[UI_DESIGN.md](../UI_DESIGN.md)に従い**旧Designer／イベント処理 → 新版正本 → 現行WinUI XAML・処理・テスト**を比較する。
-
-1. **表示と値**：入力コントロール種別、単一行／複数行、NULL・空文字、既存値、手動選択・自動補完、初期フォーカス。
-2. **キーと編集**：Enter／Shift+Enter／Tab／IME、単一クリック／ダブルクリック、選択解除、追加・更新・流用・削除、連続入力。
-3. **移動・取消**：未反映明細下書きとレシート全体の未保存変更を分離。3択・2択等の適用条件と操作後の選択・入力保持。
-4. **保存と金額**：親子の原子的保存、税率ごとの集計、端数・負額・Decimal／Int32境界、保存済み合計と再計算額の扱い、旧データを無断で補正しない。
-5. **権限・通信**：旧版にはない認証・所属・revision・requestId、結果不明／409／401／403、キャッシュの失効を新版正本で確認。
-6. **判定方法**：それぞれの差を「継承／承認済み変更／新版追加／未決定」に分類し、変更なら承認根拠、未決定なら未実装のまま残す理由をPRへ示す。自動テスト成功と旧版の実機同等性を混同しない。
+[AGENTS.md](../AGENTS.md)・[UI_DESIGN.md](../UI_DESIGN.md#4-実装検証)の旧版照合規則に従う。業務計算・保存・競合の比較は対象正本と[計算・DB監査](legacy-new-data-calculation-audit.md)、WinUI実処理の根拠は[実コード監査](legacy-new-winui-implementation-audit.md)を参照する。
 
 ## 文書の保守方針
 
-- 本表は**比較用の道案内**。変更先の仕様本文は[INDEX](INDEX.md)の正本でだけ更新する。決定理由は必要時のみ[決定履歴](13-glossary-decisions.md)に記録し、本表に過去の判断経緯を転記しない。
-- 旧版と違う操作・データ意味・廃止の判断が新たに確定したとき、**その差と参照先だけ**を本表で更新する。実装状況が変わった場合は、矛盾が生じる行の状態も更新する。
-- 「仕様を継承」と書かれていても、旧版のソース・テスト未確認の挙動は未確認。特に**残高・振替・集計・支払メモ・実DB移行**は、開発着手時に機能別の追加調査が必要。網羅済み・移行済みと主張しない。
+現行の業務仕様・API・DB・画面・実装状況は[文書索引](INDEX.md)の各正本だけ更新する。比較資料には旧版の固有の観察・比較根拠を残し、現行契約・進捗を転記しない。
+
