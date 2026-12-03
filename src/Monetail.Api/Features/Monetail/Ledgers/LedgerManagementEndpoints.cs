@@ -1,4 +1,4 @@
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 using Monetail.Api.Http;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
@@ -12,7 +12,7 @@ public static class LedgerManagementEndpoints
         global::Monetail.Api.Features.Monetail.Transfers.TransferEndpoints.Map(app);
         global::Monetail.Api.Features.Monetail.Receipts.ReceiptHistoryEndpoints.Map(app);
         var routes = app.MapGroup("/ledgers/{ledgerId:guid}").RequireAuthorization()
-            .WithBusinessFormat().AddAuthRequestFilter().AddEndpointFilter<LedgerApiFilter>();
+            .WithBusinessFormat().AddBusinessAuthRequestFilter().AddEndpointFilter<LedgerApiFilter>();
         routes.MapGet("/tax-rates", async (Guid ledgerId, HttpContext http, LedgerManagementService service) =>
             Reply(await service.GetTaxRatesAsync(Key(ledgerId), Current(http), http.RequestAborted))).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         routes.MapGet("/categories", async (Guid ledgerId, HttpContext http, LedgerManagementService service) =>
@@ -69,7 +69,7 @@ public static class LedgerManagementEndpoints
             .WithMetadata(new BusinessBodyPolicy(BusinessBody.Secret | BusinessBody.NoRequest)).RequireRateLimiting(LedgerRateLimits.WritePolicy);
 
         var receive = app.MapGroup("/ledger-invitations").RequireAuthorization()
-            .WithBusinessFormat().WithMetadata(new BusinessBodyPolicy(BusinessBody.Secret)).AddAuthRequestFilter().AddEndpointFilter<LedgerApiFilter>();
+            .WithBusinessFormat().WithMetadata(new BusinessBodyPolicy(BusinessBody.Secret)).AddBusinessAuthRequestFilter().AddEndpointFilter<LedgerApiFilter>();
         receive.MapPost("/preview", async (HttpContext http, LedgerManagementService service) =>
             Reply(await service.PreviewInvitationAsync((await LedgerPayload.ReadAsync(http, "token")).Text("token"), Current(http), http.RequestAborted)))
             .RequireRateLimiting(LedgerRateLimits.ReadPolicy);

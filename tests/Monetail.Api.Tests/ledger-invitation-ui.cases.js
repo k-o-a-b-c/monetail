@@ -1,6 +1,8 @@
 "use strict";
 const test=require('node:test'), assert=require('node:assert/strict'), vm=require('node:vm'), fs=require('node:fs'), path=require('node:path');
 const pages=path.resolve(__dirname,'../../src/Monetail.Api/Pages');
+const authPages=path.resolve(__dirname,'../../src/Monetail.Authentication/Pages');
+const passkeyClient=fs.readFileSync(path.join(authPages,'PasskeyClient.js'),'utf8');
 const account='11111111-1111-4111-8111-111111111111', ledger='22222222-2222-4222-8222-222222222222', token='S'.repeat(43);
 const flush=()=>new Promise(setImmediate);
 async function page({storage=new Map(),hash='#token='+token,pending=false,preview='valid',fail=false,logged=true,broken=false,previewFail=false,previewCode=null}={}) {
@@ -19,7 +21,8 @@ async function page({storage=new Map(),hash='#token='+token,pending=false,previe
  if(url.endsWith('/preview'))return reply(typeof preview==='number'?preview:200,{code:previewCode,status:preview,ledgerId:ledger,ledgerName:'<家計簿>'});
  if(url.endsWith('/accept')){if(fail)throw Error('lost');return reply(200,{status:'joined',ledger:{ledgerId:ledger}});}
  return reply(checkStatus,{ledgerId:ledger});}});
- for(const file of ['PasskeyClient.js','LedgerInvitation.js'])vm.runInContext(fs.readFileSync(path.join(pages,file),'utf8'),ctx);
+ vm.runInContext(passkeyClient,ctx);
+ vm.runInContext(fs.readFileSync(path.join(pages,'LedgerInvitation.js'),'utf8'),ctx);
  await flush();return {el,calls,moves,storage,click:async id=>{await el(id).handlers.click();await flush();},account(v){who=v;},check(v){checkStatus=v;}};
 }
 test('参加は明示操作だけ、完了は同じ画面に継続表示しトークンを消す',async()=>{const p=await page();assert.equal(p.el('ledger-name').textContent,'<家計簿>');assert.equal(p.calls.filter(c=>c.url.endsWith('/accept')).length,0);await p.click('accept');assert.match(p.el('message').textContent,/Windows版/);assert.equal(p.storage.size,0);assert.equal(p.moves.length,0);});
@@ -32,7 +35,7 @@ test('別アカウントは元のGET・acceptを送らない',async()=>{const p=
 test('preview後の別アカウントにも参加操作を引き継がない',async()=>{const p=await page();p.account(ledger);await p.click('accept');assert.equal(p.calls.filter(c=>c.url.endsWith('/accept')).length,0);});
 test('保存不能ならAPIを呼ばずURLから秘密を除去',async()=>{const p=await page({broken:true});assert.equal(p.calls.length,0);assert.equal(p.el('accept').hidden,true);});
 test('戻るは一時情報を消す',async()=>{const p=await page();await p.click('back');assert.equal(p.storage.size,0);assert.deepEqual(p.moves,['/auth/login']);});
-for(const target of ['/ledger-invitation','/ledger-invitation?token=secret','https://wrong.example/ledger-invitation'])test('固定の招待戻り先だけを追加:'+target,async()=>{let assigned;const ctx=vm.createContext({window:{},location:{origin:'https://monetail.example.test',search:'?returnUrl='+encodeURIComponent(target),assign(v){assigned=v;}},URL,URLSearchParams,Uint8Array,atob,btoa});vm.runInContext(fs.readFileSync(path.join(pages,'PasskeyClient.js'),'utf8'),ctx);assert.equal(ctx.window.MonetailPasskeys.continueAuthorization(),target==='/ledger-invitation');if(assigned)assert.equal(assigned,'https://monetail.example.test/ledger-invitation');});
+for(const target of ['/ledger-invitation','/ledger-invitation?token=secret','https://wrong.example/ledger-invitation','/ledger-invitation#token','https://username@monetail.example.test/ledger-invitation'])test('固定の招待戻り先だけを追加:'+target,async()=>{let assigned;const ctx=vm.createContext({window:{},location:{origin:'https://monetail.example.test',search:'?returnUrl='+encodeURIComponent(target),assign(v){assigned=v;}},URL,URLSearchParams,Uint8Array,atob,btoa});vm.runInContext(passkeyClient.replace('/* additional-return-path */ null',JSON.stringify('/ledger-invitation')),ctx);assert.equal(ctx.window.AuthPasskeys.continueAuthorization(),target==='/ledger-invitation');if(assigned)assert.equal(assigned,'https://monetail.example.test/ledger-invitation');});
 
 for(const logged of [true,false])test('通常の戻るはログイン状態別の文言で一時情報を削除:'+logged,async()=>{
  const p=await page({logged});assert.equal(p.el('back').hidden,false);

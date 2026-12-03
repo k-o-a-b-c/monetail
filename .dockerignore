@@ -1,9 +1,11 @@
-# APIと依存する共通計算のソースだけをビルドへ送る。
+# APIと参照プロジェクトのソースだけをビルドへ送る。
 **
 !Dockerfile
 !src/
 !src/Monetail.Api/
 !src/Monetail.Api/**
+!src/Monetail.Authentication/
+!src/Monetail.Authentication/**
 !src/Monetail.Calculations/
 !src/Monetail.Calculations/**
 **/bin/

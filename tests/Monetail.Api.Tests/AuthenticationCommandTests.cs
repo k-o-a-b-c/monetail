@@ -5,7 +5,7 @@ using System.Text.Json;
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 using Xunit;
 
 namespace Monetail.Api.Tests;
@@ -49,6 +49,30 @@ public partial class AuthenticationCommandTests
         Assert.Equal(1, result.ExitCode);
         Assert.False(File.Exists(fixture.DatabasePath));
         Assert.DoesNotContain("Now listening", result.Output);
+    }
+
+    [Theory]
+    [InlineData("initialize-admin")]
+    [InlineData("revoke-account")]
+    [InlineData("reset-authentication")]
+    public async Task AuthenticationCommandRejectsAnUnpreparedDatabaseWithoutWriting(string command)
+    {
+        using var fixture = new AuthDatabaseFixture();
+        var before = fixture.Snapshot(fixture.Tables());
+        string[] arguments = command switch
+        {
+            "revoke-account" => [command, "--account-id", "missing", "--emergency-recovery"],
+            "reset-authentication" => [command, "--after-restore"],
+            _ => [command]
+        };
+        var result = await RunAsync(fixture.ConnectionString, arguments);
+        Assert.Equal(1, result.ExitCode);
+        if (command == "initialize-admin") Assert.Empty(result.StandardOutput);
+        Assert.DoesNotContain("#token=", result.Output);
+        Assert.DoesNotContain("認証情報を全失効しました。", result.Output);
+        Assert.Contains("initialize-db", result.StandardError);
+        Assert.DoesNotContain("Now listening", result.Output);
+        Assert.Equal(before, fixture.Snapshot(fixture.Tables()));
     }
 
     [Fact]

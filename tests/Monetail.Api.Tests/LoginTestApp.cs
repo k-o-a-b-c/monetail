@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 using Monetail.Api.Persistence;
 using Xunit;
 
@@ -99,6 +99,10 @@ internal sealed class LoginTestApp : IAsyncDisposable
 
     /// <summary>指定アカウントの資格情報で署名し、別アカウントの再確認拒否も検証する。</summary>
     public object AssertionFor(JsonElement options, string userId, byte[] credentialId, string? corruption = null, uint count = 0)
+        => SignAssertion(key, options, userId, credentialId, corruption, count);
+
+    internal static object SignAssertion(ECDsa key, JsonElement options, string userId, byte[] credentialId,
+        string? corruption = null, uint count = 0)
     {
         var clientData = JsonSerializer.SerializeToUtf8Bytes(new
         {
@@ -155,7 +159,7 @@ internal sealed class LoginTestApp : IAsyncDisposable
         var options = await BeginAsync(client, zone);
         using var response = await VerifyAsync(client, Assertion(options, count: count));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        SessionCookie = response.Headers.GetValues("Set-Cookie").Single(value => value.StartsWith(SessionCookieEvents.CookieName + "=", StringComparison.Ordinal));
+        SessionCookie = response.Headers.GetValues("Set-Cookie").Single(value => value.StartsWith("__Host-Monetail.Session" + "=", StringComparison.Ordinal));
     }
 
     public async ValueTask DisposeAsync()

@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 using Xunit;
 
 namespace Monetail.Api.Tests;
@@ -31,6 +31,7 @@ public class PasskeySettingsTests
     public async Task ConfiguredStartupDoesNotMigrateDatabase()
     {
         using var database = new AuthDatabaseFixture();
+        await database.InitializeAsync();
         var before = database.Snapshot(database.Tables());
         await using var configured = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
@@ -69,16 +70,18 @@ public class PasskeySettingsTests
     [Theory]
     [InlineData("signing")]
     [InlineData("encryption")]
-    public async Task InvalidOAuthCertificateRejectsStartupWithoutCreatingDatabase(string name)
+    public async Task InvalidOAuthCertificateRejectsStartupWithoutChangingDatabase(string name)
     {
         using var database = new AuthDatabaseFixture(createFile: false);
+        await database.InitializeAsync();
+        var before = database.Snapshot(database.Tables());
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseApiTestSettings(database);
             File.WriteAllText(Path.Combine(Path.GetDirectoryName(database.DatabasePath)!, name + ".pfx"), "invalid-test-certificate");
         });
         Assert.ThrowsAny<CryptographicException>(() => factory.CreateClient());
-        Assert.False(File.Exists(database.DatabasePath));
+        Assert.Equal(before, database.Snapshot(database.Tables()));
     }
 
     [Theory]
@@ -87,6 +90,7 @@ public class PasskeySettingsTests
     public async Task ForwardedHostAndHttpsAreAcceptedOnlyFromConfiguredProxy(bool trusted)
     {
         using var database = new AuthDatabaseFixture();
+        await database.InitializeAsync();
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseApiTestSettings(database);

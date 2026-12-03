@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 using Monetail.Api.Features.Monetail.Receipts;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;

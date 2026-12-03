@@ -15,7 +15,7 @@ public sealed class InitialMasterValidationTests
     [InlineData("pkceMissing")] [InlineData("requirementChanged")] [InlineData("permissionsMissing")]
     [InlineData("permissionMissing")] [InlineData("permissionChanged")] [InlineData("permissionExtra")]
     [InlineData("invalidJson")] [InlineData("jsonObject")] [InlineData("jsonNull")] [InlineData("nonStringItem")] [InlineData("blob")]
-    public async Task FixedMasterMismatchRejectsInitializationAndHttpWithoutWritingOrLeakingValues(string change)
+    public async Task FixedMasterMismatchRejectsInitializationAndStartupWithoutWritingOrLeakingValues(string change)
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var client = app.Client(); await app.LoginAsync(client); await LoginTestApp.CsrfAsync(client);
@@ -27,13 +27,9 @@ public sealed class InitialMasterValidationTests
         Assert.Contains(change.StartsWith("tax-", StringComparison.Ordinal) || change == "missingTax" ? "税区分" : "OAuth", error.Message);
         Assert.Contains("DBは変更していません", error.Message); Assert.DoesNotContain("synthetic-secret", error.Message);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
-        foreach (var path in new[] { "/auth/me", "/ledgers" })
-        {
-            using var response = await client.GetAsync(path);
-            Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
-            var body = await response.Content.ReadAsStringAsync();
-            Assert.DoesNotContain(app.UserId, body); Assert.DoesNotContain("synthetic-secret", body);
-        }
+        await using var restarted = app.NewFactory();
+        var startupError = Assert.Throws<InvalidOperationException>(() => restarted.CreateClient());
+        Assert.Equal(error.Message, startupError.Message);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 

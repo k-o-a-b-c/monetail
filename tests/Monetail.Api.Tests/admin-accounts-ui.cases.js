@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test"), assert = require("node:assert/strict"), vm = require("node:vm");
 const fs = require("node:fs"), path = require("node:path");
-const pages = path.resolve(__dirname, "../../src/Monetail.Api/Pages");
+const pages = path.resolve(__dirname, "../../src/Monetail.Authentication/Pages");
 const url = "https://monetail.example.test/auth/enroll#token=" + "S".repeat(43);
 const row = (authUserId, registrationStatus = "active", adminNote = null, displayName = null) =>
     ({ authUserId, registrationStatus, adminNote, displayName, isGlobalAdmin: false, invitationExpiresAtUtc: null });

@@ -20,7 +20,7 @@ APIの`ReceiptCalculator`/`ReceiptValidation`は薄いアダプターとして�
 
 ## パスキー表示名の保守
 
-Identityの登録検証後に、保存対象のattestationのCBORからAAGUIDを取得して名前を決める。ATフラグと最小長を確認し、ネットワーク順の16バイトをUUIDとして読む。表示用の[対応表](../src/Monetail.Api/Authentication/PasskeyNames.cs)と[同梱NOTICE・ライセンス](../src/Monetail.Api/Authentication/PasskeyNames.NOTICE)を同時に保守する。対応表はMITの `passwordless-id/webauthn` の固定コミットから抽出している。更新時は出典・ライセンス、既知・未知・バイト順のテストを確認する。実行時に外部照会は行わない。初期名の外部契約は[パスキーAPI](specs/api/auth/passkeys.md#初期名と改名)を参照する。
+Identityの登録検証後に、保存対象のattestationのCBORからAAGUIDを取得して名前を決める。ATフラグと最小長を確認し、ネットワーク順の16バイトをUUIDとして読む。表示用の[対応表](../src/Monetail.Authentication/PasskeyNames.cs)と[同梱NOTICE・ライセンス](../src/Monetail.Authentication/PasskeyNames.NOTICE)を同時に保守する。対応表はMITの `passwordless-id/webauthn` の固定コミットから抽出している。更新時は出典・ライセンス、既知・未知・バイト順のテストを確認する。実行時に外部照会は行わない。初期名の外部契約は[パスキーAPI](specs/api/auth/passkeys.md#初期名と改名)を参照する。
 
 ## HTTP圧縮の実現方針
 
@@ -28,7 +28,7 @@ Identityの登録検証後に、保存対象のattestationのCBORからAAGUIDを
 
 ## APIの責務と依存
 
-**以下は利用者了承済みの目標構成であり、現時点では未移行。** 具体的な実装規約・レビューは[内部設計Skill](../.agents/skills/monetail-api-architecture/SKILL.md)、外部契約は[API仕様](specs/api/README.md)、検証は[テスト台帳](../tests/README.md#apiの構造変更と検証)を参照する。内部構造の再編を理由に確定済みのHTTP・JSON・認証・DB・業務契約を変更しない。
+**工程1-Aで認証・全体アカウント管理の独立化を実装した。業務API内の機能別再編は後続工程。** 具体的な実装規約・レビューは[内部設計Skill](../.agents/skills/monetail-api-architecture/SKILL.md)、外部契約は[API仕様](specs/api/README.md)、検証は[テスト台帳](../tests/README.md#apiの構造変更と検証)を参照する。内部構造の再編を理由に確定済みのHTTP・JSON・認証・DB・業務契約を変更しない。
 
 <a id="後続の責務分離案未了承未実装"></a>
 
@@ -36,18 +36,18 @@ Identityの登録検証後に、保存対象のattestationのCBORからAAGUIDを
 
 ```mermaid
 flowchart LR
-  Api[Monetail.Api] --> Auth[共通認証ライブラリ]
+  Api[Monetail.Api] --> Auth[Monetail.Authentication / net11.0]
   Api --> Calc[Monetail.Calculations]
   Client[Monetail.Windows.Client] --> Calc
   Other[他アプリ API] --> Auth
   Auth --> Standard[ASP.NET Core Identity / OpenIddict / EF Core]
 ```
 
-業務APIは単一プロジェクトの機能別構成とする。認証・全体アカウント管理は再利用のための独立クラスライブラリとする。別認証サーバー、SSO、業務機能ごとのプロジェクトやDB分離は採用しない。共通認証の具体的なプロジェクト名・公開パッケージ名は実装設計時に決める。NuGet化・別リポジトリ化は必要時に検討する。
+業務APIは単一プロジェクトの機能別構成とする。認証・全体アカウント管理は再利用のための独立クラスライブラリとする。別認証サーバー、SSO、業務機能ごとのプロジェクトやDB分離は採用しない。共通認証はリポジトリ内の Monetail.Authentication プロジェクトとして配布成果物に含める。NuGet化・別リポジトリ化は必要時に検討する。
 
 | 配置（目標） | 責務 |
 | --- | --- |
-| 共通認証ライブラリ | パスキー、ログイン・登録・管理画面、OAuth/PKCE、Cookie/Bearer、セッション、全体アカウント管理・復旧・認証用保存モデル・認証固有のセキュリティ |
+| Monetail.Authentication | パスキー、ログイン・登録・管理画面、OAuth/PKCE、Cookie/Bearer、セッション、全体アカウント管理・復旧・認証用保存モデル・認証固有のセキュリティ |
 | `Monetail.Api/Features/Monetail` | 家計簿・参加者・招待・人物・科目・支払方法・税率・レシート・振替・残高・推算残高・支払メモ・集計等を機能別に配置する |
 | `Features/Monetail/Operations` 等の業務共通処理 | 家計簿単位の認可・トランザクション調停・業務再送など必要な共通処理。認証ライブラリには置かない |
 | `Monetail.Api/Http` | 業務APIの共通HTTP境界、エラー変換・本文処理等 |
@@ -61,15 +61,14 @@ flowchart LR
 
 - 共通認証はMonetailのプロジェクト、業務モデル、家計簿用の認可・エラー・HTTP処理を参照しない。参加・招待・家計簿内の役割・人物対応・最終家計簿選択は業務側に残す。業務側は検証済みアカウント情報を利用する。
 - 認証API・Web画面・全体アカウント管理・認証固有ルールはライブラリが提供し、アプリ名・画面名称、Cookie名、RP ID・Origin、Data Protectionのアプリ識別子、DB接続・業務モデル等、アプリによって異なる必要がある値はホスト側から指定する。将来用途のためだけの設定項目は増やさない。認証鍵・アカウント・セッション・DBはアプリごとに独立させる。
-- 認証ライブラリに認証用DbContext基底（概念名 `AuthDbContext`）を置き、各アプリの業務DbContextが継承する。Monetailは単一SQLite DBと単一Scoped DbContext実体を共有し、認証・業務の外部キー制約と、各操作に必要なDB整合性・原子性を維持する。DbContextの共有を理由に業務処理中の認証再検証を追加しない。認可の確認時点は[共通HTTP境界・認可](specs/api/common/http.md#共通http境界認可)、認証固有の確定前照合は[認証共通契約](specs/api/auth/security.md#検証順序とエラー応答)に従う。
+- 認証ライブラリに認証用DbContext基底 `AuthDbContext` を置き、各アプリの業務DbContextが継承する。Monetailは単一SQLite DBと単一Scoped DbContext実体を共有し、認証・業務の外部キー制約と、各操作に必要なDB整合性・原子性を維持する。DbContextの共有を理由に業務処理中の認証再検証を追加しない。認可の確認時点は[共通HTTP境界・認可](specs/api/common/http.md#共通http境界認可)、認証固有の確定前照合は[認証共通契約](specs/api/auth/security.md#検証順序とエラー応答)に従う。
 - 認証側のEFモデル設定とホスト側の業務モデル設定を合成し、ホストの実体をIdentity・OpenIddict・認証サービス・業務サービスが使用する。初期化と構造検証はアプリ全体のモデルに対して行う。DB初期化・Migrationの準備と運用境界は[起動・DB準備](42-api-foundation.md#db初期化登録復旧コマンド)に従う。
-- 具体的なDI登録・認証DB準備チェックの境界・画面リソースの取得・共通セキュリティ経路の設定は実装設計で決める。現行のCookie名・Data Protection・OAuth等の外部契約を維持し、認証プロトコルや業務エラーの統一を目的に挙動を変更しない。
+- ホストは `AddDbContext<AuthDbContext, ApiDbContext>` で単一Scoped実体を登録する。IdentityとOpenIddictは基底型で同じ実体を解決する。`ApiDbContext` が同じEFモデルに業務テーブルと公開OAuthクライアントの初期データを加える。`DatabaseInitializer` が待受け前に読取専用接続で構造と初期マスタを確認し、管理CLIは対象DBを操作前に検証する。稼働中のDB障害への応答と、確定前の認証・認可の責務は各操作に残す。
+- `AuthApplication` はアプリ名、Cookie・認証スキームの識別子、Data Protection識別子、セッションクレーム、OAuthスコープとホスト固有の固定戻り先を受け取る。認証画面・JSは認証アセンブリの埋め込みリソースから配信し、家計簿招待のHTML・JSはAPI側から配信する。ホスト側で業務の保護経路を加え、業務HTTP境界が既存の応答整形を担当する。
 
 ### 現行実装との差分
 
-認証・全体アカウント管理は現在 `Monetail.Api/Authentication` と `Features/Accounts` にあり、`ApiDbContext`、DB初期化・検証、HTTP処理、固定のアプリ識別子、Webリソースの依存を分離する必要がある。業務側では `Features/Monetail/Ledgers` の `LedgerManagementService` が複数機能のpartialクラスとして業務処理と共通処理を持つ。レシート・振替等はEndpointやモデルの一部が別フォルダにある。機能単位のService/Handlerと共通処理へ再編する。
-
-現状からのクラス移動・再構成・不要コードの置換を許容する。作業範囲と完了条件を実装前レビューで決め、既存コード全体を一括で移動することを必須にしない。外部契約の未対応差分は[API実装台帳](specs/api/README.md)で管理する。認証ライブラリ分離・DbContext共有・機能別再構成はこの設計承認時点では未実装・未検証。
+業務側の `Features/Monetail/Ledgers` の `LedgerManagementService` は複数機能の業務処理と共通処理を持つ。レシート・振替等はEndpointやモデルの一部が別フォルダにある。機能単位のService/Handlerと共通処理への再編は後続工程で扱う。外部契約の未対応差分は[API実装台帳](specs/api/README.md)、物理DBの差分は[DB実装台帳](specs/db/README.md)で管理する。
 
 ## 一覧カーソルの保護
 

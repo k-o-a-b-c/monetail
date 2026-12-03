@@ -5,7 +5,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 using Monetail.Api.Persistence;
 using Xunit;
 
@@ -182,20 +182,6 @@ public class AuthenticationRevocationTests
         var before = app.Database.Snapshot(app.Database.Tables());
         await Assert.ThrowsAsync<InvalidOperationException>(() => RevokeAsync(app, authUserId, emergency: true));
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task UninitializedDatabaseIsRejectedWithoutChangingStoredData(bool all)
-    {
-        using var fixture = new AuthDatabaseFixture();
-        var before = fixture.Snapshot(fixture.Tables());
-        await using var services = fixture.CreateServices();
-        await using var scope = services.CreateAsyncScope();
-        var service = scope.ServiceProvider.GetRequiredService<AuthenticationRevocationService>();
-        await Assert.ThrowsAsync<InvalidOperationException>(() => all ? service.ResetAfterRestoreAsync() : service.RevokeAccountAsync("missing", true));
-        Assert.Equal(before, fixture.Snapshot(fixture.Tables()));
     }
 
     [Theory]

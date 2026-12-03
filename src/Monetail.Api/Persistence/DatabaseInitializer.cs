@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
-using Monetail.Api.Authentication;
+using Monetail.Authentication;
 using Monetail.Api.Features.Monetail.Taxes;
 using OpenIddict.EntityFrameworkCore.Models;
 
@@ -47,7 +47,19 @@ public sealed class DatabaseInitializer(ApiDbContext context)
         await transaction.CommitAsync(token);
     }
 
-    /// <summary>認証/管理操作は現在の必須構造を検証するだけで、DBを作成・更新しない。</summary>
+    /// <summary>HTTP待受け前に、読取専用接続で既存DBの構造と初期マスタを確認する。</summary>
+    public static async Task ValidateStartupAsync(ApiDbContext database, CancellationToken token = default)
+    {
+        var settings = new SqliteConnectionStringBuilder(database.Database.GetConnectionString())
+        {
+            Mode = SqliteOpenMode.ReadOnly
+        };
+        await using var connection = new SqliteConnection(settings.ToString());
+        await connection.OpenAsync(token);
+        await ValidateAsync(database, connection, transaction: null, strict: false, token);
+    }
+
+    /// <summary>管理操作は現在の必須構造を検証するだけで、DBを作成・更新しない。</summary>
     public static async Task EnsureReadyAsync(ApiDbContext database, CancellationToken token = default)
     {
         var connection = (SqliteConnection)database.Database.GetDbConnection();
