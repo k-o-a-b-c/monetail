@@ -40,6 +40,9 @@
 
 | 機能 | 業務正本 |
 | --- | --- |
+| 家計簿 | [家計簿](features/ledgers.md) |
+| 参加者 | [参加者](features/members.md) |
+| 家計簿招待 | [家計簿招待](features/invitations.md) |
 | 人物 | [人物](features/persons.md) |
 | 科目 | [科目](features/categories.md) |
 | 支払方法 | [支払方法](features/payment-methods.md) |

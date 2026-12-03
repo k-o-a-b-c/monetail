@@ -35,7 +35,7 @@
 | 旧振替との機能差分・旧DB移行方針 | [振替旧版比較・移行](ledger-transfer-legacy.md) |
 | 履歴候補検索・基本情報自動補完と候補UI | [履歴API](specs/api/features/receipt-history.md)、[候補画面](ledger-receipt-suggestions.md) |
 | レシート実装時の参照先・補足回帰条件 | [レシート実装の入口](ledger-receipt-implementation.md) |
-| 家計簿の作成・参照・開く・名前変更・並び順・削除 | [家計簿API](specs/api/features/ledgers.md) |
+| 家計簿の作成・参照・開く・名前変更・並び順・削除 | [業務仕様](specs/business/features/ledgers.md)・[API](specs/api/features/ledgers.md) |
 | 業務APIの共通契約（HTTP・入力検証・エラー・カーソル・排他・再送） | [API仕様の入口](specs/api/README.md#2-配置と共通契約) |
 | 旧Windows版DBの一度きりの引継ぎ | [旧DB引継ぎ](ledger-core-transition.md) |
 | 科目5操作のHTTP・JSON・業務契約 | [科目API](specs/api/features/categories.md) |
@@ -45,12 +45,12 @@
 | 人物仕様・人物画面 | [人物管理](ledger-persons.md) |
 | 参加者・人物対応 | [参加者管理](ledger-participants.md) |
 | 人物5操作のHTTP・JSON・業務契約 | [人物API](specs/api/features/persons.md) |
-| 参加者3操作のAPI・JSON契約 | [参加者API](specs/api/features/members.md) |
+| 参加者の業務規則・3操作のAPI契約 | [業務仕様](specs/business/features/members.md)・[API](specs/api/features/members.md) |
 | 人物・参加者のテーブルと更新版 | [人物DB](specs/db/features/persons.md)・[参加者DB](specs/db/features/members.md) |
 | 共通再送の外部契約・物理保存 | [共通再送](specs/api/common/retries.md)・[再送DB](specs/db/features/operations.md) |
 | 管理画面の共通エラー処理・操作者情報の更新 | [共通画面処理](specs/winui/common/management-errors.md) |
 | 登録・ログイン・家計簿ホーム | [新規利用](ledger-onboarding.md) |
-| 家計簿への招待・参加受諾の5操作・HTTP・JSON・業務契約 | [招待API](specs/api/features/invitations.md) |
+| 家計簿への招待・参加受諾の業務規則・API契約 | [業務仕様](specs/business/features/invitations.md)・[API](specs/api/features/invitations.md) |
 | 家計簿招待の保存構成 | [招待DB](specs/db/features/invitations.md) |
 | 家計簿への招待・参加のWinUI・Web画面 | [招待画面](ledger-invitations.md) |
 | Windows版の接続・画面遷移 | [Windows接続](ledger-windows.md) |

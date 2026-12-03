@@ -2,7 +2,7 @@
 
 [← 58 家計簿設計・文書案内](58-ledger-foundation-design.md)
 
-APIの外部契約は[招待・参加受諾API](specs/api/features/invitations.md)、保存構成は[招待DB](ledger-core-schema.md#ledger-invitations-storage)、実装状況は[API実装台帳](specs/api/README.md)・[画面台帳](screen-inventory.md)を参照する。
+業務規則は[家計簿招待の業務仕様](specs/business/features/invitations.md)、通信契約は[招待・参加受諾API](specs/api/features/invitations.md)、保存構成は[招待DB](specs/db/features/invitations.md)、実装状況は[API実装台帳](specs/api/README.md)・[画面台帳](screen-inventory.md)を参照する。
 
 <a id="家計簿への招待の発行一覧取消未実装"></a>
 
