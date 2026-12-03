@@ -65,7 +65,8 @@ def selected_inputs(paths, *, strict=True):
     }
     unknown = []
     for path in paths:
-        if path.endswith(".md") or path in {".gitignore", ".gitattributes"}:
+        # Dependabotの設定自体は製品の入力ではない。実際の依存更新は通常のCIで検証する。
+        if path.endswith(".md") or path in {".gitignore", ".github/dependabot.yml"}:
             continue
         # 運営者が明示実行するCLIの入力データ。アプリのビルドには含めない。
         # 値と期間の妥当性はchangesジョブのtest_tax_history_data.pyで検証する。
@@ -76,7 +77,7 @@ def selected_inputs(paths, *, strict=True):
         if path in {".github/scripts/registry_image.py", ".github/scripts/test_registry_image.py"}:
             continue
         if path == ".github/workflows/tests.yml" or path.startswith((".github/scripts/", ".github/actions/ci-proof/", ".github/actions/nuget-cache/")) or path in {
-            "global.json", "NuGet.config", "nuget.config", "Directory.Build.props",
+            ".gitattributes", "global.json", "NuGet.config", "nuget.config", "Directory.Build.props",
             "Directory.Build.targets", "Directory.Packages.props",
         }:
             for inputs in result.values():
