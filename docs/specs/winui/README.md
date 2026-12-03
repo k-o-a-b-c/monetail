@@ -18,7 +18,7 @@
 ```text
 docs/specs/winui/
   README.md                  # この移行台帳
-  common/                    # 共通仕様の移行先（後続）
+  common/                    # 共通仕様（段階的に移行）
     ui.md                    # 共通の見た目・アクセシビリティ
     input.md                 # 日付・時刻・Enter・IME
     navigation.md            # 画面の共通遷移・シェル
@@ -45,11 +45,13 @@ docs/specs/winui/
 | `balance` 残高一覧・登録・編集 | R06〜R07 | [残高画面](../../ledger-balance-ui.md)、[残高API](../api/features/balances.md)、[推算残高API](../api/features/balance-estimates.md)、[画面台帳](../../screen-inventory.md) | 未移行 |
 | `payment-memo` 支払メモ | 記録画面内の共通パネル（独立画面IDなし） | [支払メモ画面](../../ledger-payment-memo-ui.md)、[画面台帳](../../screen-inventory.md) | 未移行 |
 | `analytics` 科目別・収支・残高集計と内訳 | R08〜R09 | [共通UIの集計](../../../UI_DESIGN.md)、[画面台帳](../../screen-inventory.md)、[旧版／新版の比較](../../legacy-new-final-parity-matrix.md) | 未移行 |
-| `person` 人物管理 | M01〜M03 | [人物](../../ledger-persons.md)、[競合と後続](../../ledger-person-conflicts.md) | 未移行 |
+| `person` 人物管理 | M01〜M03 | [人物](../../ledger-persons.md)、[共通画面処理](common/management-errors.md) | 未移行 |
 | `category` 科目管理 | M04〜M06 | [科目管理画面](features/category/README.md)、[科目API](../api/features/categories.md)、[共通UI](../../../UI_DESIGN.md) | 部分移行 |
 | `payment-method` 支払方法管理 | M07〜M09 | [支払方法管理画面](features/payment-method/README.md)、[支払方法API](../api/features/payment-methods.md)、[共通UI](../../../UI_DESIGN.md) | 部分移行 |
 | `participant` 参加者管理 | M10〜M11 | [参加者](../../ledger-participants.md)、[参加者API契約](../api/features/members.md) | 未移行 |
 | `invitation` 招待管理 | M12〜M13 | [招待](../../ledger-invitations.md)、[共通UI](../../../UI_DESIGN.md) | 未移行 |
+
+管理画面の共通エラー処理・操作者情報の更新は[共通画面処理](common/management-errors.md)を正本とする（部分移行）。
 
 共通仕様の移行元は[UI_DESIGN.md](../../../UI_DESIGN.md)、[入力コントロール設計](../../59-input-controls-design.md)、[画面台帳](../../screen-inventory.md)。WinUIの実装上の責務は[構成](../../architecture-winui.md)と[monetail WinUI architecture Skill](../../../.agents/skills/monetail-winui-architecture/SKILL.md)を参照する。
 

@@ -48,7 +48,7 @@
 | 参加者3操作のAPI・JSON契約 | [参加者API](specs/api/features/members.md) |
 | 人物・参加者のテーブルと更新版 | [人物DB](specs/db/features/persons.md)・[参加者DB](specs/db/features/members.md) |
 | 共通再送の外部契約・物理保存 | [共通再送](specs/api/common/retries.md)・[再送DB](specs/db/features/operations.md) |
-| 人物・参加者の競合・権限喪失・後続画面 | [競合と後続](ledger-person-conflicts.md) |
+| 管理画面の共通エラー処理・操作者情報の更新 | [共通画面処理](specs/winui/common/management-errors.md) |
 | 登録・ログイン・家計簿ホーム | [新規利用](ledger-onboarding.md) |
 | 家計簿への招待・参加受諾の5操作・HTTP・JSON・業務契約 | [招待API](specs/api/features/invitations.md) |
 | 家計簿招待の保存構成 | [招待DB](specs/db/features/invitations.md) |
