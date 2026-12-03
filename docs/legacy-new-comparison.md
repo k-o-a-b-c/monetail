@@ -18,7 +18,7 @@
 | 起動・DB準備 | 設定XMLで既存DBを選び、存在・構造を検査。不正時に停止し自動生成しない | サーバー運営者が`initialize-db`で**新規の空DB**を明示作成。通常起動で旧DBを変更しない | 変更／基盤実装 | [旧起動](architecture-legacy.md)、[新初期化](42-api-foundation.md) |
 | 認証と本人判定 | Windows利用者名`Environment.UserName`を一部の本人判定に使用。アプリ用ログイン・家計簿権限はない | パスキーによる認証アカウント＋家計簿参加と任意の人物対応で判定。人物名の一致は使用しない | 変更・追加／認証・人物対応実装 | [旧構成](architecture-legacy.md)、[認証](specs/api/README.md#auth-api)、[人物対応](ledger-participants.md) |
 | 家計簿・権限 | DBファイルと旧画面のデータを使用 | API上の家計簿作成／選択／切替、参加者ごとの管理者・編集者・閲覧者等の権限を導入 | 追加／API・基本画面実装 | [新規利用](ledger-onboarding.md)、[参加者](ledger-participants.md) |
-| ID・更新競合 | 業務レコードの`seq`等の整数識別子と旧版独自の更新版・競合確認 | 家計簿スコープを持つUUID、レシート単位のrevision、再送用requestId、サーバーでの権限・競合検証 | 変更／レシートAPI・Client実装 | [旧版](architecture-legacy.md)、[レシートDB](specs/db/features/receipts.md)、[レシートAPI](ledger-receipt-api.md) |
+| ID・更新競合 | 業務レコードの`seq`等の整数識別子と旧版独自の更新版・競合確認 | 家計簿スコープを持つUUID、レシート単位のrevision、再送用requestId、サーバーでの権限・競合検証 | 変更／レシートAPI・Client実装 | [旧版](architecture-legacy.md)、[レシートDB](specs/db/features/receipts.md)、[レシートAPI](specs/api/features/receipts.md) |
 | 旧DBの業務データ移行 | 旧スキーマ・実データが存在 | `initialize-db`では移行しない。別工程でコピー・照合・一度きりの移行SQLを検討。既存の保存額やNULLを推測で補正しない | 保留／実DB移行未実施 | [移行](ledger-core-transition.md) |
 
 ## マスタ・入力の共通操作
@@ -50,9 +50,9 @@
 | 税率候補の履歴 | 旧版の税率・グループ選択に依存 | 税率履歴を全期間GETしてClientにメモリ保持、取引日により候補と科目初期値を決定。非課税科目は履歴0件でも非課税を初期選択 | 変更／履歴DB・JSON準備済み、同期CLI／GET／WinUIは後続 | [共通税率履歴](ledger-core-schema.md)、[工程6-D4](ledger-receipt-implementation.md) |
 | 税込／税抜・端数方式 | レシート単位で保持、同率の明細額を集約後に端数処理 | **レシート単位を継承**。APIの正式計算とWinUIの参考額表示を共通化する方針。個人別の最終端数は一部未決定 | 継承／API計算済み、WinUI正式計算表示は後続 | [計算契約](12-calculation-contract.md)、[工程](ledger-receipt-implementation.md) |
 | 費用区分・発生区分・周期 | 旧版には新版と同一の項目契約を確認できない | **費用区分・発生区分は明細単位、繰返し周期はレシート単位**。周期を指定してもレシートは自動生成しない | 追加／DB・API・編集UIモデル実装 | [業務・初期値](ledger-core-schema.md)、[レシートDB](specs/db/features/receipts.md) |
-| 保存・再送・競合 | 旧版はアプリからSQLiteに親子をトランザクション保存。旧版独自の競合確認 | APIで親子・対象人物を原子的に保存し、requestIdで結果不明の再送を識別。revision／権限・マスタを保存時再検証 | 変更／API・Client実装、WinUI保存ボタン接続は後続 | [API保存](ledger-receipt-api.md)、[実装工程](ledger-receipt-implementation.md) |
+| 保存・再送・競合 | 旧版はアプリからSQLiteに親子をトランザクション保存。旧版独自の競合確認 | APIで親子・対象人物を原子的に保存し、requestIdで結果不明の再送を識別。revision／権限・マスタを保存時再検証 | 変更／API・Client実装、WinUI保存ボタン接続は後続 | [API保存](specs/api/features/receipts.md)、[実装工程](ledger-receipt-implementation.md) |
 | 流用登録 | 既存編集から確認後に**即新規保存して閉じる** | 既存編集で現在の入力から［更新］と［流用登録］を選択。流用POSTから元のID・revisionを除き、元データを変更しない | 変更／編集状態モデルあり、WinUI保存接続は後続 | [旧版](01-features.md)、[編集開始・流用](ledger-receipt-ui.md) |
-| 保存済み合計・差異 | 旧版は保存合計と再計算額の不一致を強調表示し、保存値を自動補正しない | 新版DBは保存済み`total_amount`を保持し、一覧GETは`totalAmount`を返す。一方、**詳細GETは保存済み合計を返さない**ため、旧版と同じ「保存額と再計算額の差異表示」ができるかは未決定。表示だけで保存値を書き換えない | 保留／DB・APIに保存額あり、差異表示は未設計 | [旧版機能](01-features.md)、[レシートAPI](ledger-receipt-api.md) |
+| 保存済み合計・差異 | 旧版は保存合計と再計算額の不一致を強調表示し、保存値を自動補正しない | 新版DBは保存済み`total_amount`を保持し、一覧GETは`totalAmount`を返す。一方、**詳細GETは保存済み合計を返さない**ため、旧版と同じ「保存額と再計算額の差異表示」ができるかは未決定。表示だけで保存値を書き換えない | 保留／DB・APIに保存額あり、差異表示は未設計 | [旧版機能](01-features.md)、[レシートAPI](specs/api/features/receipts.md) |
 
 ## 振替・残高・集計・周辺機能
 
@@ -75,7 +75,7 @@
 | --- | --- | --- | --- | --- |
 | 年月・タブ・ショートカット | 一覧タブでは月移動、3種の集計タブでは年移動。メイン画面で`Alt+←/→`が前後移動、一覧で`Ctrl+N`が新規レシート | 新版レシート一覧は月／全期間と前後移動を確定。**旧キー割当の継承は未確認**。年次集計画面は後続 | 一部変更・キー要判断 | [旧メイン](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/ViewForm.vb)、[新一覧](ledger-receipt-ui.md) |
 | 一覧の二系列と絞り込み | 旧一覧はレシートと振替を別々に表示。人物・支払方法で絞る際、振替は**移動元または移動先**の一致を採用 | 新版も振替は元／先の両側を対象とし、人物・支払方法の条件は独立AND。振替一覧GETと共通年月／人物／支払方法フィルターのWinUIを接続済み。残高履歴の実装は後続 | **振替API・一覧WinUI実装済み** | [振替API](specs/api/features/transfers.md)、[振替UI](ledger-transfer-ui.md) |
-| 対象人物0人の視覚警告 | 旧一覧は**対象人物が0人の明細を1件でも含むレシート行**を薄桃色にする | 新版の明細0人保存は認めるが、**一覧GETは親7フィールドのみで、明細対象人物の情報は含まれない**。旧版同等の一覧警告を採用するか／取得方式は未決定 | 要判断・現行一覧APIでは情報不足 | [旧一覧](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/ViewForm_List.vb)、[一覧契約](ledger-receipt-api.md)、[明細UI](ledger-receipt-ui.md) |
+| 対象人物0人の視覚警告 | 旧一覧は**対象人物が0人の明細を1件でも含むレシート行**を薄桃色にする | 新版の明細0人保存は認めるが、**一覧GETは親7フィールドのみで、明細対象人物の情報は含まれない**。旧版同等の一覧警告を採用するか／取得方式は未決定 | 要判断・現行一覧APIでは情報不足 | [旧一覧](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/ViewForm_List.vb)、[一覧契約](specs/api/features/receipts.md#41-一覧get)、[明細UI](ledger-receipt-ui.md) |
 | 登録・変更後の一覧復帰 | 旧版は登録・更新成功で取引年月へ表示を切替え、保存した行を再選択・スクロール。閉じる場合も競合時は一覧を再読込 | 新版は元一覧の検索条件・スクロール・選択を可能な限り維持する方針。**異なる月への登録成功・競合後の復帰先／選択結果は保存UI接続時に照合** | 一部変更・保存UI後続 | [旧一覧](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/ViewForm_List.vb)、[新版UI](ledger-receipt-ui.md) |
 | 更新競合の対象 | 旧版はレシートだけでなく振替・残高の編集／削除でも古い更新状態を検出し、警告して中止 | 新版のレシート・振替はrevisionを照合し、振替PUT/DELETEの409最新データ返却とWindows Clientの保護は実装済み。WinUIの競合復旧・残高の実装は後続 | **振替API/Client実装・WinUI後続** | [振替API](specs/api/features/transfers.md)、[振替UI](ledger-transfer-ui.md) |
 
@@ -90,7 +90,7 @@
 | 数値入力の補正 | 旧版は数量の不正値を1、値引率の不正値を0／100%超を100に補正。単価・単価値引の式（`+ - *`）が不正なら0を表示 | 新版の画面内明細編集では**不正文字列を保持してエラーとし、0/1へ黙って補正しない**。単価・値引額の整数式はClientで解析するが、失敗時の破棄規則は同一ではない | **変更**・回帰試験対象 | [旧入力](23-detail-input-validation.md)、[旧式](24-integer-money-expressions.md)、[新UI](ledger-receipt-ui.md)、[Client](../src/Monetail.Windows.Client/Receipts/ReceiptDetailInput.cs) |
 | ショートカットの置換 | 旧版レシートフォームには`Ctrl+Enter`で保存、`Ctrl+T`でレシートメモへ、`Ctrl+G`でグループ選択解除・分類へフォーカスする操作がある | 新版は`Alt+Enter`で画面内明細反映、`Ctrl+Enter`でレシート全体保存、通常Enter/Shift+Enterのフォーカス移動を確定。**Ctrl+T/Gの継承は未決定**。レシート全体保存は現時点では未接続 | 一部変更・旧補助キー要判断 | [旧登録](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/RegisterForm.vb)、[新版UI](ledger-receipt-ui.md) |
 | 確認ダイアログの条件 | 旧版は**時刻00:00:00**で保存前確認、既存レシートの**日付変更**で追加確認。流用・通常登録の保存確認、削除確認も個別に行う | 新版は新規時刻00:00:00を初期表示とするが、**時刻0／日付変更時の旧確認を残すかは未確定**。新版の未保存離脱・競合・削除の確定契約とは混同しない | 要判断・全体保存UI後続 | [旧登録](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/RegisterForm.vb)、[新版UI](ledger-receipt-ui.md) |
-| 保存・流用ボタンの必須条件 | 旧版は店名・税込／税抜・支払方法・明細1件以上がないと登録／流用ボタンを無効化し、実行時にも再検証 | 新版はAPIで正式検証、画面の全体保存は後続。**無効状態・入力エラー・最初の明細なしを保存UIで再照合** | 保存UI後続 | [旧登録](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/RegisterForm.vb)、[旧詳細](30-receipt-input-validation.md)、[新版API](ledger-receipt-api.md) |
+| 保存・流用ボタンの必須条件 | 旧版は店名・税込／税抜・支払方法・明細1件以上がないと登録／流用ボタンを無効化し、実行時にも再検証 | 新版はAPIで正式検証、画面の全体保存は後続。**無効状態・入力エラー・最初の明細なしを保存UIで再照合** | 保存UI後続 | [旧登録](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/RegisterForm.vb)、[旧詳細](30-receipt-input-validation.md)、[新版API](specs/api/features/receipts.md) |
 | 明細・グループ一覧の列 | 旧グループ一覧は分類名・メモ等、旧明細一覧は**品名・単価・明細メモ**を表示 | 新版明細一覧は**6列（品名・単価・数量・値引・税率・参考額）**で、明細メモはフォームで見る。グループメモも別欄で編集する | **変更**・画面仕様確定 | [旧登録](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/RegisterForm.vb)、[新版UI](ledger-receipt-ui.md) |
 
 ### 振替・残高・支払メモ
@@ -117,8 +117,8 @@
 | 年次の分類・収支集計 | 旧版は**12か月＋年計**。分類集計では明細対象者の部分一致／完全一致・1人のみ按分、収支集計では収入／支出／差額の表示を切り替え | 新版の期間集計API・人物按分の最終端数・表示UIは後続。**分類と明細対象者の集計条件を混同せず**決定する | 保留・計算契約要確認 | [旧ガイド](09-user-guide.md)、[旧収支](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/ViewForm_Expenses.vb)、[計算](12-calculation-contract.md) |
 | 残高集計の切替と強調 | 旧版は**評価額の表示／USD換算／グラフ表示**を切替。自動推算のセルを着色・ツールチップ説明し、条件変更後も選択・スクロールを可能な範囲で復元 | 新版の残高集計UIと通貨換算は未設計。実データの為替レート・欠損時の扱いも移植前に照合する | 保留・集計後続 | [旧残高集計](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/ViewForm_BalanceStatistics.vb)、[旧ガイド](09-user-guide.md) |
 | 集計表から内訳への移動 | 旧版は集計の**月セル／年計セルをダブルクリック**して、分類別または支払方法別・月または年通期の内訳画面を開く | 新版のドリルダウン入口・条件引継ぎ・明細表示切替は未決定 | 保留・集計後続 | [旧分類](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/ViewForm_ListStatistics.vb)、[旧収支](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/ViewForm_Expenses.vb)、[旧内訳](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/DetailViewForm.vb) |
-| 内訳画面の粒度と金額エラー | 旧版は［明細表示］チェックで**科目グループ別／明細別**を切替。金額の範囲超過時は途中一覧を消して「集計不可／範囲超過」とし、別条件で再計算 | 新版の内訳API・切替UI・グループ参考額と明細参考額の丸め差の扱いは後続。**旧会計合計を単純な参考額合計に置換しない** | 保留・重要計算 | [旧内訳](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/DetailViewForm.vb)、[旧範囲](31-detail-view-amount-overflow.md)、[新版計算](ledger-receipt-api.md) |
-| レシート一覧の範囲超過 | 旧版は一覧の再計算で範囲超過になった**該当行だけ**「範囲超過」を表示し、他行の閲覧・編集を維持 | 新版一覧GETは**保存済み合計**を返し、一覧読込では金額を再計算しない。旧版同等の一覧警告を採用するかは未決定 | 保留・一覧設計 | [旧範囲](32-receipt-list-amount-overflow.md)、[新一覧API](ledger-receipt-api.md) |
+| 内訳画面の粒度と金額エラー | 旧版は［明細表示］チェックで**科目グループ別／明細別**を切替。金額の範囲超過時は途中一覧を消して「集計不可／範囲超過」とし、別条件で再計算 | 新版の内訳API・切替UI・グループ参考額と明細参考額の丸め差の扱いは後続。**旧会計合計を単純な参考額合計に置換しない** | 保留・重要計算 | [旧内訳](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/DetailViewForm.vb)、[旧範囲](31-detail-view-amount-overflow.md)、[新版計算](specs/business/features/receipts.md#5-計算集計) |
+| レシート一覧の範囲超過 | 旧版は一覧の再計算で範囲超過になった**該当行だけ**「範囲超過」を表示し、他行の閲覧・編集を維持 | 新版一覧GETは**保存済み合計**を返し、一覧読込では金額を再計算しない。旧版同等の一覧警告を採用するかは未決定 | 保留・一覧設計 | [旧範囲](32-receipt-list-amount-overflow.md)、[新一覧API](specs/api/features/receipts.md#41-一覧get) |
 
 ### Designer・共通入力コントロールの静的照合
 
@@ -234,7 +234,7 @@
 | 支払メモの同時更新保護 | 旧`RegisterPaymentMemo`は**支払方法をPKとして全行UPSERTする単一トランザクション**で、レシート等にある`revision_token`の照合は**ない**。全口座分の画面を開いたまま別画面で変更しても、保存時に同じ行を上書きできる | 新版は[支払メモAPI](specs/api/features/payment-memos.md)の行版照合と一括原子性・再送保証。 | 仕様確定・未実装 |
 | 旧内訳の分類SQLでの親・子の絞り込み | `GetReceipts(Year,Month,GroupCode)`の分類条件は**親の`WHERE`でなく`LEFT JOIN`のグループ`ON`句**に置く。該当分類を持たない同期間の親レシートも空の子リスト付きで読み込まれるが、`DetailViewForm`は子を列挙するため画面には通常行が出ない | 新版の分類別内訳APIでは**該当科目のあるレシートのみを効率的に取得**するか決定し、親の件数と画面の明細行数を混同しない。旧SQL方式の不要な親読込を再現しない | **DB読取の実装差・後続** |
 
-**根拠**：[旧人物別集計](../HouseholdAccountsBeta/HouseholdAccountsBeta/Data/Data/Receipt.vb)／[旧年次分類](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/ViewForm_ListStatistics.vb)／[旧年次収支](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/ViewForm_Expenses.vb)／[旧集計例外処理](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/ViewForm_Statistics.vb)／[旧レシート一覧・振替後通知](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/ViewForm_List.vb)／[旧レシート入力](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/RegisterForm.vb)／[旧振替フォーム](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/RegisterTransferForm.vb)／[旧支払メモ再計算](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/RegisterPaymentMemoForm.vb)／[旧取引SQL／保存](../HouseholdAccountsBeta/HouseholdAccountsBeta/DataAccess/DataAccess.vb)／[旧残高推算](../HouseholdAccountsBeta/HouseholdAccountsBeta/Logic/Calculation.vb)／[旧計算契約](12-calculation-contract.md)／[新版入力下書き](ledger-receipt-ui.md)／[新版API](ledger-receipt-api.md)。
+**根拠**：[旧人物別集計](../HouseholdAccountsBeta/HouseholdAccountsBeta/Data/Data/Receipt.vb)／[旧年次分類](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/ViewForm_ListStatistics.vb)／[旧年次収支](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/ViewForm_Expenses.vb)／[旧集計例外処理](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/ViewForm_Statistics.vb)／[旧レシート一覧・振替後通知](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/ViewForm_List.vb)／[旧レシート入力](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/RegisterForm.vb)／[旧振替フォーム](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/RegisterTransferForm.vb)／[旧支払メモ再計算](../HouseholdAccountsBeta/HouseholdAccountsBeta/Control/RegisterPaymentMemoForm.vb)／[旧取引SQL／保存](../HouseholdAccountsBeta/HouseholdAccountsBeta/DataAccess/DataAccess.vb)／[旧残高推算](../HouseholdAccountsBeta/HouseholdAccountsBeta/Logic/Calculation.vb)／[旧計算契約](12-calculation-contract.md)／[新版入力下書き](ledger-receipt-ui.md)／[新版API](specs/api/features/receipts.md)。
 
 **今後の重点**：①分類／収支集計を実装するとき、4種の「合計」（会計合計・符号別収支・グループ参考額・按分参考額）の定義をAPI/画面の共通契約にする、②支払メモの推算額を振替の**編集前後の全関係口座**で更新する、③旧レシート画面の保存せず閉じる操作が新版の画面下書きへ影響しないことを確認する。**旧データ移行作業は行わない**。
 

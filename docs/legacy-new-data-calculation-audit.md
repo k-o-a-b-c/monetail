@@ -1,6 +1,6 @@
 # 旧版／新版の計算・DBアクセス・移行境界照合
 
-[← 機能・画面比較](legacy-new-comparison.md) | [旧版計算契約](12-calculation-contract.md) | [新版レシート計算／API](ledger-receipt-api.md) | [旧DB](02-database.md) | [新版レシートDB](specs/db/features/receipts.md)
+[← 機能・画面比較](legacy-new-comparison.md) | [旧版計算契約](12-calculation-contract.md) | [新版レシート計算／API](specs/business/features/receipts.md#5-計算集計) | [旧DB](02-database.md) | [新版レシートDB](specs/db/features/receipts.md)
 
 ## 照合の範囲と判定方法
 
@@ -62,7 +62,7 @@
 | 人物・所有者 | 旧`m_user.account_name`とWindows利用者名を一部の参照・表示に使う | 認証アカウントと家計簿の**人物ID対応**・支払方法所有者を検証 | **移行時に明示的対応表**が必要。名前の自動照合は禁止 |
 | 振替・残高・支払メモ | 旧版にSQLとトランザクションあり。残高は指定日終了時点、支払メモは全行の一括UPSERT | 新版で対応する業務テーブル/API/集計経路は後続 | **後続**。旧データの変換可否と計算互換はまだ断定不可 |
 
-**参照ソース**：[旧SQL](../HouseholdAccountsBeta/HouseholdAccountsBeta/DataAccess/DataAccess.vb)／[新版レシート保存](../src/Monetail.Api/Features/Monetail/Ledgers/ReceiptManagement.cs)／[旧DDLと危険箇所](02-database.md)／[新版DB](specs/db/features/receipts.md)／[新版API](ledger-receipt-api.md)。
+**参照ソース**：[旧SQL](../HouseholdAccountsBeta/HouseholdAccountsBeta/DataAccess/DataAccess.vb)／[新版レシート保存](../src/Monetail.Api/Features/Monetail/Ledgers/ReceiptManagement.cs)／[旧DDLと危険箇所](02-database.md)／[新版DB](specs/db/features/receipts.md)／[新版API](specs/api/features/receipts.md)。
 
 ## 3. 新たに見つかった移行時の重要差異と事前検査
 
@@ -123,4 +123,4 @@ GROUP BY tax_target;
 4. **振替・残高・為替**：旧日末境界・税後レシート額と振替の加減算、基準残高なし／取引なしの`Nothing`、月末・閏日・最大日・USD中値と欠損を固定例化。新版業務API未実装時点で同等性を宣言しない。
 5. **移行試験**：旧DBの**コピー**と新空DBで件数・親子ID対応・NULL・金額・日付・FK・再計算差額・画面表示を照合。**正式リリース前は通常のDB Migrationを導入しない**。一度きりの旧データ移行SQLは別工程、`initialize-db`を旧DB変換に流用しない。
 
-**完了条件**：正常値24ケースの直接対照は完了。ただし旧データの値域を確認し、**高優先度の非互換の扱いを確定**し、例外／入力境界・人物按分を含む追加の対照テストと移行コピーの差分結果を記録して初めて「計算・DB・移行も照合済み」とする。本書は静的監査と限定した直接対照の記録。詳細な正本は[旧計算](12-calculation-contract.md)、[新版レシート](ledger-receipt-api.md)、[移行方針](ledger-core-transition.md)、[検証記録](../tests/README.md)とし、本書からこれらの仕様を変更しない。
+**完了条件**：正常値24ケースの直接対照は完了。ただし旧データの値域を確認し、**高優先度の非互換の扱いを確定**し、例外／入力境界・人物按分を含む追加の対照テストと移行コピーの差分結果を記録して初めて「計算・DB・移行も照合済み」とする。本書は静的監査と限定した直接対照の記録。詳細な正本は[旧計算](12-calculation-contract.md)、[新版レシート](specs/api/features/receipts.md)、[移行方針](ledger-core-transition.md)、[検証記録](../tests/README.md)とし、本書からこれらの仕様を変更しない。

@@ -1,6 +1,6 @@
 # レシートWinUI 3画面仕様（一覧・基本入力・画面内明細編集実装済み／保存接続は後続）
 
-対象: 新Windows版。以下は確定した画面仕様を示す。実装状況は[画面台帳のR03](screen-inventory.md)を参照し、既存の画面内編集・一覧実装の記録とDEC-512の金額値引への変更を区別する。共通のXAML/入力/フォーカス規則は[UI_DESIGN.md](../UI_DESIGN.md)と[59 入力コントロール](59-input-controls-design.md)。画面固有の操作・状態遷移を本書の正本とする。保存のHTTP/JSON契約は[レシートAPI](ledger-receipt-api.md)、候補・店名自動補完は[履歴候補](ledger-receipt-suggestions.md)。
+対象: 新Windows版。以下は確定した画面仕様を示す。実装状況は[画面台帳のR03](screen-inventory.md)を参照し、既存の画面内編集・一覧実装の記録とDEC-512の金額値引への変更を区別する。共通のXAML/入力/フォーカス規則は[UI_DESIGN.md](../UI_DESIGN.md)と[59 入力コントロール](59-input-controls-design.md)。画面固有の操作・状態遷移を本書の正本とする。保存のHTTP/JSON契約は[レシートAPI](specs/api/features/receipts.md)、候補・店名自動補完は[履歴候補](ledger-receipt-suggestions.md)。
 
 ## 入力画面・科目・明細（DEC-158〜181）
 
