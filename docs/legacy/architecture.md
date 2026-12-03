@@ -74,7 +74,7 @@ Windows デスクトップアプリ
 1. WindowsとVisual Studio（.NET Framework 4.8用の開発機能）が必要。
 2. `.sln` を開きNuGetパッケージを復元してビルドする。GitHub Actionsでは `nuget restore` と `msbuild`（Debug / Any CPU）による既存ソリューションのビルドを確認済み。
 3. `My.Settings.ConnectionString`の既定値は`App.config`・`Settings.settings`・生成コードでEドライブへ統一。配布先はexe横のXMLを編集する。相対パスはexe基準。不在時は自動作成せず、構造・移行不足でも起動を中止する。利用するDBの指定は必要。[設定手順](database-startup-settings.md)参照。
-4. SQLiteの実データファイルはレポジトリにない。ユーザー提供の実DDLを [docs/schema/monetail_schema.sql](database/schema/monetail_schema.sql) に保存済み。これは移行前の16テーブル・90列・17外部キーの定義であり、現行アプリには[税端数の移行SQL](database/migrations/20261017_01_shop_tax_rounding.sql)による2列追加（合計92列）が必要。バックアップしたDBのコピーへ一度だけ適用して確認し、新旧アプリで同じDBを共有しない。新規環境で必要な**マスタ初期データ**は別途用意する。
+4. SQLiteの実データファイルはレポジトリにない。ユーザー提供の実DDLを [元DDL](database/schema/monetail_schema.sql) に保存済み。これは移行前の16テーブル・90列・17外部キーの定義であり、現行アプリには[税端数の移行SQL](database/migrations/20261017_01_shop_tax_rounding.sql)による2列追加（合計92列）が必要。バックアップしたDBのコピーへ一度だけ適用して確認し、税端数対応前後のWinForms版で同じDBを共有しない。新規環境で必要な**マスタ初期データ**は別途用意する。
 5. 実データはGitHubにコミットしない。設定の汎用化・サンプルDBの匿名化が必要。
 6. Windowsログイン名 `Environment.UserName` で個人識別を一部行う。アプリ認証・家計ごとの権限チェックとは異なる。
 7. 利用者の実DBへのマイグレーション適用状況は未確認。CI成功は、既存データ全件の整合性や運用環境での画面表示を検証したことを意味しない。
