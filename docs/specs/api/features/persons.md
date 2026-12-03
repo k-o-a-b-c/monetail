@@ -1,4 +1,4 @@
-# 人物API・業務契約
+# 人物API
 
 **人物APIの外部契約の正本。**
 
@@ -6,7 +6,7 @@
 
 - 対象：家計簿に属する人物の5操作。全パスは `/ledgers/{ledgerId}` の下。
 - 対象外：参加者の役割と人物IDの対応付け、認証アカウント自体、科目・支払方法・レシートの固有操作。
-- 関連契約：[参加者API](members.md)、[参加者仕様](../../../ledger-participants.md)、[人物DB](../../db/features/persons.md)、[レシートAPI](receipts.md)、[振替API](../../../ledger-transfer-api.md)、[残高API](balances.md)。
+- 関連契約：[人物の業務仕様](../../business/features/persons.md)、[参加者API](members.md)、[参加者仕様](../../../ledger-participants.md)、[人物DB](../../db/features/persons.md)、[レシートAPI](receipts.md)、[振替API](../../../ledger-transfer-api.md)、[残高API](balances.md)。
 - 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
 
 ## 2. エンドポイントと権限
@@ -20,32 +20,18 @@
 | `PUT /ledgers/{ledgerId}/people/order` | 全人物の共通順を一括保存 | Admin | 200 |
 
 - [共通HTTP境界・認可](../common/http.md#共通http境界認可)に従い、対象家計簿への参加と上表の操作権限を確認する。全体管理者の権限は家計簿Adminの権限を代替しない。書込時の整合性は第7節に従う。
-- 本人判定はログインアカウントがその家計簿で対応付けられた人物IDで行う。人物名で同一人物と判定しない。対応なしでも人物閲覧は可能だが、Admin以外は本人に該当する名前変更の権限を得ない。
+- 本人判定は[人物の業務仕様](../../business/features/persons.md)に従う。
 - Admin以外が本人をPATCHするときは、日付項目を省略する。JSON共通検証を通過した要求で日付項目を送信した場合は、`null`や現在値と同じ値であっても403 `forbidden` とする。検証の優先順位は第6節に従う。
 
 ## 3. 人物の値・業務制約
 
-| 項目 | 契約 |
+[人物の業務仕様](../../business/features/persons.md)および[マスタの共通業務制約](../common/validation.md#マスタの共通業務制約)に従う。期間検証・削除制限・個別属性の変更条件は業務仕様を参照する。
+
+| 項目 | API契約 |
 | --- | --- |
-| `personId` | APIが[共通UUID契約](../common/validation.md#uuid)に従って生成。名前・順序・期間から独立し、編集しても変わらない |
+| `personId` | APIが[共通UUID契約](../common/validation.md#uuid)に従って生成 |
 | `name` | 必須。[保存用フリーテキストの共通契約](../common/validation.md#保存用フリーテキストの共通契約)に従う |
-| 同名判定 | 同一家計簿内の別人物を対象に[マスタの共通業務制約](../common/validation.md#マスタの共通業務制約)に従う |
 | `validFrom` / `validTo` | [マスタの共通業務制約](../common/validation.md#マスタの共通業務制約)の有効期間に従う |
-| 有効期間の意味 | [マスタの共通業務制約](../common/validation.md#マスタの共通業務制約)に従う |
-| 既存データとの整合 | 以下の期間検証対象について[マスタの共通業務制約](../common/validation.md#マスタの共通業務制約)に従う |
-| 削除 | [マスタの共通業務制約](../common/validation.md#マスタの共通業務制約)に従う |
-
-対象家計簿における期間検証の参照元・基準日は次のとおり。
-
-| 業務 | 対象人物 | 基準日 |
-| --- | --- | --- |
-| レシート | 支払方法の所有者、明細の対象人物 | レシートの取引日 |
-| 振替 | 移動元・移動先の支払方法の所有者 | 振替の取引日 |
-| 残高・評価額 | 残高または評価額の記録の支払方法の所有者（どちらか一方だけの登録、両方の登録、0円を含む） | 記録の登録日 |
-
-操作日・登録処理時刻では判定しない。支払メモは確認日の有無にかかわらず期間検証の対象外とする。支払方法の所有や参加者との対応自体は日付付きの業務記録ではないが、削除制限の対象となる。
-
-- 過去の表示・集計では人物IDから現在の名前を参照する。
 
 ## 4. リクエスト
 

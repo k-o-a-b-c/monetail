@@ -30,7 +30,9 @@
 
 ## 共通仕様
 
-- [マスタの共通業務仕様](common/masters.md)：名前・有効期間・既存記録との整合・削除。
+- [保存用フリーテキスト](common/text.md)：正規化・文字数・比較。
+- [検索・履歴候補](common/search.md)：検索・候補の正規化・抽出・並び順。
+- [マスタ](common/masters.md)：名前・有効期間・既存記録との整合・削除。
 
 ## 機能別正本
 
@@ -38,6 +40,9 @@
 
 | 機能 | 業務正本 |
 | --- | --- |
+| 人物 | [人物](features/persons.md) |
+| 科目 | [科目](features/categories.md) |
+| 支払方法 | [支払方法](features/payment-methods.md) |
 | 共通税区分・税率履歴 | [税区分・税率履歴](features/tax-rates.md) |
 
 その他の機能は[文書索引](../../INDEX.md)の既存正本を参照する。

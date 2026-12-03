@@ -138,7 +138,7 @@ docs/specs/api/
 
 | 既存文書 | API契約として移行する項目 |
 | --- | --- |
-| [旧参加者API](../../ledger-person-api-contract.md) | 参加者3操作は[正本](features/members.md)へ移行済み。旧文書は参照案内 |
+| 参加者API | 参加者3操作は[正本](features/members.md)へ移行済み |
 | [人物の画面仕様](../../ledger-persons.md) | APIの名前・期間・削除制限・権限は[正本](features/persons.md)を参照し、本書は画面・後続業務の判断を維持 |
 | [管理画面の共通エラー処理](../winui/common/management-errors.md) | 画面の競合・権限喪失・再送時の動作。API契約は[人物API](features/persons.md)・[参加者API](features/members.md)・[家計簿API](features/ledgers.md)を参照 |
 | [家計簿DB・モデル](../../ledger-core-schema.md) | 科目APIは[正本](features/categories.md)、支払方法APIは[正本](features/payment-methods.md)へ移行済み。税率履歴APIも[正本](features/tax-rates.md)へ移行済み。物理DBは[DB仕様](../db/README.md#業務db)へ移行済み。管理画面・同期CLI・キャッシュは既存文書を参照 |

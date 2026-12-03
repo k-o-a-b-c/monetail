@@ -1,4 +1,4 @@
-# 科目API・業務契約
+# 科目API
 
 **科目APIの外部契約の正本。**
 
@@ -6,7 +6,7 @@
 
 - 対象：家計簿に属する科目の5操作。全パスは `/ledgers/{ledgerId}` の下。
 - 対象外：共通税区分・税率履歴の取得、レシートの入力・保存・計算。
-- 関連契約：[科目DB](../../db/features/categories.md)、[共通税区分・税率履歴API](tax-rates.md)、[レシートAPI](receipts.md)、[レシートDB](../../db/features/receipts.md)、[レシート画面](../../../ledger-receipt-ui.md)。
+- 関連契約：[科目の業務仕様](../../business/features/categories.md)、[科目DB](../../db/features/categories.md)、[共通税区分・税率履歴API](tax-rates.md)、[レシートAPI](receipts.md)、[レシートDB](../../db/features/receipts.md)、[レシート画面](../../../ledger-receipt-ui.md)。
 - 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../auth-windows-oauth.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
 
 ## 2. エンドポイントと権限
@@ -23,29 +23,15 @@
 
 ## 3. 科目の値・業務制約
 
-| 項目 | 契約 |
+[科目の業務仕様](../../business/features/categories.md)および[マスタの共通業務制約](../common/validation.md#マスタの共通業務制約)に従う。期間検証・削除制限・個別属性の変更条件は業務仕様を参照する。
+
+| 項目 | API契約 |
 | --- | --- |
-| `categoryId` | APIが[共通UUID契約](../common/validation.md#uuid)に従って生成。名前・順序・期間から独立し、編集しても変わらない |
+| `categoryId` | APIが[共通UUID契約](../common/validation.md#uuid)に従って生成 |
 | `name` | 必須。[保存用フリーテキストの共通契約](../common/validation.md#保存用フリーテキストの共通契約)に従う |
-| 同名判定 | 同一家計簿内の別科目（収支区分で分けない）を対象に[マスタの共通業務制約](../common/validation.md#マスタの共通業務制約)に従う |
 | `validFrom` / `validTo` | [マスタの共通業務制約](../common/validation.md#マスタの共通業務制約)の有効期間に従う |
-| `incomeExpense` | `Income`（収入）または `Expense`（支出）（[共通のJSON列挙値](../common/validation.md#json列挙値)）。レシートグループから参照されている科目では実値の変更を禁止する |
-| `taxCategoryCode` | [共通税区分・税率履歴API第3節](tax-rates.md#3-税区分税率履歴の値業務制約)の税区分コードのいずれかと完全一致する。新規明細の税率初期選択に使用する |
-| 有効期間の意味 | [マスタの共通業務制約](../common/validation.md#マスタの共通業務制約)に従う |
-| 既存データとの整合 | 以下の期間検証対象について[マスタの共通業務制約](../common/validation.md#マスタの共通業務制約)に従う |
-| 削除 | [マスタの共通業務制約](../common/validation.md#マスタの共通業務制約)に従う |
-
-対象家計簿における期間検証の参照元・基準日は次のとおり。
-
-| 業務 | 対象科目 | 基準日 |
-| --- | --- | --- |
-| レシート | レシートグループの科目 | レシートの取引日 |
-
-操作日・登録処理時刻では判定しない。
-
-- 過去の表示・集計では科目IDから現在の名前を参照する。
-- 使用済み科目とは、同一家計簿の保存済みレシートグループに当該科目の参照が1件以上ある科目をいう。収支区分を同じ値で指定すること、名前・初期税区分を変更することは許可する。
-- 科目別の収支分類は科目の収支区分を使用し、実際の収入・支出の金額符号とは独立する。レシート側の詳細は第1節の関連契約に従う。
+| `incomeExpense` | `Income` または `Expense`（[共通のJSON列挙値](../common/validation.md#json列挙値)） |
+| `taxCategoryCode` | [共通税区分](../../business/features/tax-rates.md#税区分適用期間税率)のコードと完全一致 |
 
 ## 4. リクエスト
 
