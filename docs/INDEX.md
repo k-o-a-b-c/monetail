@@ -16,7 +16,7 @@
 | 家計簿DBの構成 | [家計簿DB](specs/db/features/ledgers.md) |
 | 業務モデルの設計方針・画面／CLI補足 | [業務モデル・補足仕様](ledger-core-schema.md) |
 | 共通税区分・税率履歴の全件取得・HTTP・JSON・業務契約 | [共通税区分・税率履歴API](specs/api/features/tax-rates.md) |
-| 共通税率履歴のDB・同期CLI・Clientメモリキャッシュ | [税率履歴DB](specs/db/features/tax-rates.md)・[同期CLI・キャッシュ](ledger-core-schema.md#shared-tax-history) |
+| 共通税率履歴のDB・同期CLI・Clientメモリキャッシュ | [税率履歴DB](specs/db/features/tax-rates.md)・[同期CLI](ledger-core-schema.md#税率履歴の全履歴同期clid4-cli実装済み)・[Clientキャッシュ](ledger-receipt-ui.md#全家計簿共通の税率履歴キャッシュ方針確定d4-aで実装) |
 | レシート4表の列・複合FK・CHECK・索引 | [レシートDB](specs/db/features/receipts.md) |
 | レシート一覧・詳細・書込・競合・再送API | [レシートAPI](specs/api/features/receipts.md) |
 | レシート専用入力・一覧・保存不可時のWinUI | [レシート画面](ledger-receipt-ui.md) |
@@ -41,8 +41,8 @@
 | 既存DB移行・後続の確認事項 | [移行と後続](ledger-core-transition.md) |
 | 科目5操作のHTTP・JSON・業務契約 | [科目API](specs/api/features/categories.md) |
 | 支払方法5操作のHTTP・JSON・業務契約 | [支払方法API](specs/api/features/payment-methods.md) |
-| 科目のDB・管理画面 | [科目DB](specs/db/features/categories.md)・[科目管理画面](ledger-core-schema.md#科目管理画面) |
-| 支払方法のDB・管理画面 | [支払方法DB](specs/db/features/payment-methods.md)・[支払方法管理画面](ledger-core-schema.md#payment-method-management)・[画面台帳](screen-inventory.md) |
+| 科目のDB・管理画面 | [科目DB](specs/db/features/categories.md)・[科目管理画面](specs/winui/features/category/README.md) |
+| 支払方法のDB・管理画面 | [支払方法DB](specs/db/features/payment-methods.md)・[支払方法管理画面](specs/winui/features/payment-method/README.md)・[画面台帳](screen-inventory.md) |
 | 人物仕様・人物画面 | [人物管理](ledger-persons.md) |
 | 参加者・人物対応 | [参加者管理](ledger-participants.md) |
 | 人物5操作のHTTP・JSON・業務契約 | [人物API](specs/api/features/persons.md) |

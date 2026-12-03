@@ -6,7 +6,7 @@
 
 | 実装対象 | 主な正本 | 追加で確認 |
 | --- | --- | --- |
-| DB4表・SQLiteモデル | [レシートDB](specs/db/features/receipts.md) | [既存の初期化方式](42-api-foundation.md#db初期化登録復旧コマンド)、[科目・支払方法モデル](ledger-core-schema.md) |
+| DB4表・SQLiteモデル | [レシートDB](specs/db/features/receipts.md) | [既存の初期化方式](42-api-foundation.md#db初期化登録復旧コマンド)、[科目DB](specs/db/features/categories.md)、[支払方法DB](specs/db/features/payment-methods.md) |
 | 計算・保存/読取API | [レシートAPI](specs/api/features/receipts.md) | [計算契約](12-calculation-contract.md)、[再送契約](specs/api/common/retries.md) |
 | 一覧GET・カーソル | [レシートAPI](specs/api/features/receipts.md) | [画面の一覧操作](ledger-receipt-ui.md) |
 | 候補GET・店名補完 | [履歴API](specs/api/features/receipt-history.md) | [レシートAPI](specs/api/features/receipts.md) |
@@ -42,7 +42,7 @@ PR #189の遷移構造を利用し、[DEC-268・269・267](ledger-receipt-ui.md#
 
 ## 工程6-D4の実装前整理（調査済み事実と分割案）
 
-**D4-0・D4-A・D4-CLI・D4-B・D4-Cは実装済み。** 税率履歴APIの正本は[共通税区分・税率履歴API](specs/api/features/tax-rates.md)、DB・CLI・キャッシュは[共通税率履歴](ledger-core-schema.md#shared-tax-history)、計算は[計算契約](12-calculation-contract.md)、画面は[レシートUI](ledger-receipt-ui.md)を参照する。登録用の全期間JSONは[`config/tax-history.json`](../config/tax-history.json)にあるが、初期DBへ自動投入しない。
+**D4-0・D4-A・D4-CLI・D4-B・D4-Cは実装済み。** 税率履歴APIの正本は[共通税区分・税率履歴API](specs/api/features/tax-rates.md)、DBは[税率履歴DB](specs/db/features/tax-rates.md)、CLIは[全履歴同期CLI](ledger-core-schema.md#税率履歴の全履歴同期clid4-cli実装済み)、キャッシュは[Clientキャッシュ](ledger-receipt-ui.md#全家計簿共通の税率履歴キャッシュ方針確定d4-aで実装)、計算は[計算契約](12-calculation-contract.md)、画面は[レシートUI](ledger-receipt-ui.md)を参照する。登録用の全期間JSONは[`config/tax-history.json`](../config/tax-history.json)にあるが、初期DBへ自動投入しない。
 
 ### 現状確認（工程6-D4-Cまで）
 
@@ -71,7 +71,7 @@ PR #189の遷移構造を利用し、[DEC-268・269・267](ledger-receipt-ui.md#
 
 #### 3. Clientキャッシュ・受入条件（仕様確定）
 
-キャッシュの取得・保持・破棄・再取得は[Clientキャッシュ契約](ledger-core-schema.md#共通税率履歴の全件getメモリキャッシュ)、税率候補・入力保持は[レシート画面](ledger-receipt-ui.md#税率候補正式計算の画面接続工程6-d4-c実装済み)を参照する。履歴NULLの起源は明細`taxRate:null`に保存しない。
+キャッシュの取得・保持・破棄・再取得は[Clientキャッシュ契約](ledger-receipt-ui.md#全家計簿共通の税率履歴キャッシュ方針確定d4-aで実装)、税率候補・入力保持は[レシート画面](ledger-receipt-ui.md#税率候補正式計算の画面接続工程6-d4-c実装済み)を参照する。履歴NULLの起源は明細`taxRate:null`に保存しない。
 
 ## DB実装の判断境界
 

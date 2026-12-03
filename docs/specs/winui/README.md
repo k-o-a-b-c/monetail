@@ -2,7 +2,7 @@
 
 対象は **Windows 11 / WinUI 3 の画面とWindowsクライアントの操作**。既存の仕様を機能単位で読みやすくするための移行台帳であり、**このファイル自体は機能仕様の正本ではない**。
 
-**現在は移行準備段階**。下表の機能別新仕様書はまだ作成しておらず、既存文書が引き続き正本である。「未移行」は文書の状態であり、機能が未実装という意味ではない。実装状態と画面IDは[画面台帳](../../screen-inventory.md)で確認する。
+**現在は段階的な移行中**。科目・支払方法の管理画面本文を機能別文書へ移管した。その他の既存文書は該当する範囲の正本として残す。「未移行」は文書の状態であり、機能が未実装という意味ではない。実装状態と画面IDは[画面台帳](../../screen-inventory.md)で確認する。
 
 ## 分割の原則
 
@@ -34,7 +34,7 @@ docs/specs/winui/
 
 ## 機能別の移行一覧
 
-| 新しい機能の単位 | 対応画面（[画面台帳](../../screen-inventory.md)） | 移行前に照合する主な既存正本 | 文書移行 |
+| 新しい機能の単位 | 対応画面（[画面台帳](../../screen-inventory.md)） | 主な正本・照合先 | 文書移行 |
 | --- | --- | --- | --- |
 | `connection` 接続先・接続失敗 | A01〜A03、M14 | [Windows接続](../../ledger-windows.md)、[Windows認証](../../auth-windows-oauth.md) | 未移行 |
 | `authentication` ログイン・ログイン情報 | A04〜A05、M15 | [Windows接続](../../ledger-windows.md)、[Windows認証](../../auth-windows-oauth.md)、[新規利用](../../ledger-onboarding.md) | 未移行 |
@@ -46,8 +46,8 @@ docs/specs/winui/
 | `payment-memo` 支払メモ | 記録画面内の共通パネル（独立画面IDなし） | [支払メモ画面](../../ledger-payment-memo-ui.md)、[画面台帳](../../screen-inventory.md) | 未移行 |
 | `analytics` 科目別・収支・残高集計と内訳 | R08〜R09 | [共通UIの集計](../../../UI_DESIGN.md)、[画面台帳](../../screen-inventory.md)、[旧版／新版の比較](../../legacy-new-final-parity-matrix.md) | 未移行 |
 | `person` 人物管理 | M01〜M03 | [人物](../../ledger-persons.md)、[競合と後続](../../ledger-person-conflicts.md) | 未移行 |
-| `category` 科目管理 | M04〜M06 | [科目管理画面](../../ledger-core-schema.md#科目管理画面)、[科目API](../api/features/categories.md)、[共通UI](../../../UI_DESIGN.md) | 未移行 |
-| `payment-method` 支払方法管理 | M07〜M09 | [支払方法管理画面](../../ledger-core-schema.md#payment-method-management)、[支払方法API](../api/features/payment-methods.md)、[共通UI](../../../UI_DESIGN.md) | 未移行 |
+| `category` 科目管理 | M04〜M06 | [科目管理画面](features/category/README.md)、[科目API](../api/features/categories.md)、[共通UI](../../../UI_DESIGN.md) | 部分移行 |
+| `payment-method` 支払方法管理 | M07〜M09 | [支払方法管理画面](features/payment-method/README.md)、[支払方法API](../api/features/payment-methods.md)、[共通UI](../../../UI_DESIGN.md) | 部分移行 |
 | `participant` 参加者管理 | M10〜M11 | [参加者](../../ledger-participants.md)、[参加者API契約](../api/features/members.md) | 未移行 |
 | `invitation` 招待管理 | M12〜M13 | [招待](../../ledger-invitations.md)、[共通UI](../../../UI_DESIGN.md) | 未移行 |
 
@@ -68,4 +68,4 @@ docs/specs/winui/
 - 提案・未決定は確定事項に混入せず、受入条件から実装・テスト範囲を判断できる。
 - 文書整理だけのPRで、WinUI・Client・APIコードや業務契約を暗黙に変更しない。
 
-最初の移行候補は**人物管理**（一覧・編集・並び替えが一機能内で完結し、文書形式の試行に向く）。この候補は作業順序の提案であり、本文移行や正本切替を承認済みとみなさない。
+科目・支払方法は旧DB文書から管理画面本文を移管済み。共通UI・Clientの契約や実装との横断照合は後続とし、全面移行済みとは扱わない。人物管理など残りの機能は個別に移行する。
