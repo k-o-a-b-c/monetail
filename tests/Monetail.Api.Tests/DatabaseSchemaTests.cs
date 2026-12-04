@@ -100,6 +100,7 @@ public sealed class DatabaseSchemaTests
     {
         await using var app=await LoginTestApp.CreateAsync();
         app.Database.Execute("""
+            ALTER TABLE ledger_categories RENAME COLUMN id TO category_id;
             DROP TABLE ledger_categories;
             CREATE TABLE ledger_categories(ledger_id TEXT,category_id TEXT,name TEXT,is_enabled INTEGER,display_order INTEGER,tax_category_code TEXT,income_expense TEXT,revision TEXT,PRIMARY KEY(ledger_id,category_id));
             INSERT INTO ledger_categories VALUES('old-ledger','old-category','保持する旧科目',0,7,'Standard','Expense','old-revision');
