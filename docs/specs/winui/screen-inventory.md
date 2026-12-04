@@ -68,7 +68,7 @@
 | ID | 画面／表示方式 | 主な入口・戻り先 | WinUIの状況 | 正本 |
 | --- | --- | --- | --- | --- |
 | M01 | 人物一覧（右側領域） | 「人物管理」 | 画面あり | [人物](features/persons.md) |
-| M02 | 人物の追加・編集・削除確認（ContentDialog） | 人物一覧 → 一覧 | 画面あり | [人物](features/persons.md)、[共通UI](README.md) |
+| M02 | 人物の追加・編集・削除確認（ContentDialog） | 人物一覧 → 一覧 | 画面あり。人物編集の競合時の最新情報表示を実装済み | [人物](features/persons.md)、[共通UI](README.md) |
 | M03 | 人物の並び順変更（右側専用領域） | 人物一覧 → 一覧 | 画面あり | [人物](features/persons.md) |
 | M04 | 科目一覧（右側領域） | 「科目管理」 | 画面あり | [科目](features/categories.md) |
 | M05 | 科目の追加・編集・削除確認（ContentDialog） | 科目一覧 → 一覧 | 画面あり | [科目](features/categories.md) |
