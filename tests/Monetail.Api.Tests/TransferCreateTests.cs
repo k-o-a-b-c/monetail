@@ -23,7 +23,7 @@ public sealed partial class TransferCreateApiTests
         Assert.Equal(input["name"]!.GetValue<string>(), detail["name"]!.GetValue<string>()); Assert.Equal(int.MaxValue, detail["amount"]!.GetValue<int>());
         Assert.Equal("2026-11-10T12:34:56", detail["transactionAt"]!.GetValue<string>()); Assert.Null(detail["memo"]);
         await using var services = f.App.Database.CreateServices(); await using var scope = services.CreateAsyncScope(); var db = scope.ServiceProvider.GetRequiredService<ApiDbContext>();
-        var stored = await db.Set<LedgerTransfer>().SingleAsync(); Assert.Equal(Guid.Parse(id).ToString("N"), stored.Id);
+        var stored = await db.Set<LedgerTransfer>().SingleAsync(); Assert.Equal(Guid.Parse(id), stored.Id);
         Assert.Equal(DateTimeKind.Unspecified, stored.TransactionAt.Kind); Assert.Equal(f.App.UserId, stored.CreatedByAuthUserId); Assert.Equal(stored.CreatedByAuthUserId, stored.UpdatedByAuthUserId);
         Assert.Equal(f.App.Time.GetUtcNow().UtcDateTime.Ticks, stored.CreatedAtUtc.Ticks); Assert.Equal(stored.CreatedAtUtc, stored.UpdatedAtUtc);
         Assert.Equal(1L, f.App.Database.Scalar("SELECT count(*) FROM operation_requests WHERE operation_type='transfer.create'")); Assert.Equal(before, f.App.Database.Snapshot(other));

@@ -67,7 +67,7 @@ public sealed partial class TransferListApiTests
                     change.CommandText = kind == "member" ? "DELETE FROM ledger_members" : "DELETE FROM ledger_transfers WHERE id=$target";
                     if (kind == "deleted")
                     {
-                        var parameter = change.CreateParameter(); parameter.ParameterName = "$target"; parameter.Value = target; change.Parameters.Add(parameter);
+                        var parameter = change.CreateParameter(); parameter.ParameterName = "$target"; parameter.Value = Guid.Parse(target); change.Parameters.Add(parameter);
                     }
                     await change.ExecuteNonQueryAsync(token);
                 }

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Xunit;
 using static Monetail.Api.Tests.RecordApiTestData;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -58,7 +59,7 @@ public sealed partial class TransferDeleteApiTests
     public async Task TransferDeleteRequestIdCannotBeReusedByAnotherActor()
     {
         await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var input = await TransferDeleteInput(f, path); await DeleteTransfer(f, path, input); var account = await f.App.AddAccountAsync();
-        f.App.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id,role,joined_at_utc,revision) VALUES('{f.Ledger}','{account.UserId}','Admin','2026-11-10','{Guid.NewGuid():N}')");
+        f.App.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id,role,joined_at_utc,revision) VALUES('{DbUuid(f.Ledger)}','{account.UserId}','Admin','2026-11-10','{DbUuid(Guid.NewGuid())}')");
         using var client = f.App.Client(); var options = await f.App.BeginAsync(client); using var login = await f.App.VerifyAsync(client, f.App.AssertionFor(options, account.UserId, account.CredentialId)); Assert.Equal(HttpStatusCode.OK, login.StatusCode); await LoginTestApp.CsrfAsync(client); var before = f.Snapshot();
         Assert.Equal("request_conflict", (await TransferDeleteError(f, path, input, 409, client))["code"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
     }

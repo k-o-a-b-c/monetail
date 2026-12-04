@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;
@@ -8,17 +7,17 @@ namespace Monetail.Api.Features.Monetail.Ledgers;
 
 public sealed partial class LedgerManagementService
 {
-    public async Task<object> TransferAutofillAsync(string ledger, IQueryCollection query, CurrentSession actor, CancellationToken token)
+    public async Task<object> TransferAutofillAsync(Guid ledger, IQueryCollection query, CurrentSession actor, CancellationToken token)
     {
         // マスタ・候補の参照と最後の認証/参加/役割照合を、既存補完APIと同じTxで行う。
         await using var transaction = await context.Database.BeginTransactionAsync(token);
-        static bool CanWrite(LedgerMember member) => member.Role == "Admin" || member.Role == "Editor" && member.PersonId is not null;
+        static bool CanWrite(LedgerMember member) => member.Role == LedgerRole.Admin || member.Role == LedgerRole.Editor && member.PersonId is not null;
         var initial = await RequireMemberAsync(ledger, actor, CanWrite, token);
         var filter = TransferAutofillQuery.Read(query); var validSource = true;
         if (filter.FromPaymentMethodId is not null)
         {
             var payment = await context.Set<LedgerPaymentMethod>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == filter.FromPaymentMethodId, token) ?? throw Missing();
-            if (initial.Role == "Editor" && payment.OwnerPersonId != initial.PersonId) throw Forbidden().WithPermissions(new(initial.Role, initial.PersonId));
+            if (initial.Role == LedgerRole.Editor && payment.OwnerPersonId != initial.PersonId) throw Forbidden().WithPermissions(new(initial.Role.ToString(), initial.PersonId?.ToString("N")));
             var person = await context.Set<LedgerPerson>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == payment.OwnerPersonId, token) ?? throw Missing();
             validSource = InPeriod(filter.Date, payment.ValidFrom, payment.ValidTo) && InPeriod(filter.Date, person.ValidFrom, person.ValidTo);
         }
@@ -26,10 +25,10 @@ public sealed partial class LedgerManagementService
         if (validSource)
         {
             var conditions = new List<string> { "t.ledger_id=@ledger", "t.name COLLATE BINARY=@name", "f.id<>p.id" };
-            var parameters = new List<object> { new SqliteParameter("@ledger", ledger), new SqliteParameter("@name", filter.Name), new SqliteParameter("@date", filter.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)) };
+            var parameters = new List<object> { new SqliteParameter("@ledger", ledger), new SqliteParameter("@name", filter.Name), new SqliteParameter("@date", filter.Date) };
             foreach (var alias in new[] { "f", "fp", "p", "pp" })
                 conditions.Add($"({alias}.valid_from IS NULL OR {alias}.valid_from<=@date) AND ({alias}.valid_to IS NULL OR {alias}.valid_to>=@date)");
-            if (initial.Role == "Editor")
+            if (initial.Role == LedgerRole.Editor)
             {
                 conditions.Add("f.owner_person_id=@person AND p.owner_person_id=@person"); parameters.Add(new SqliteParameter("@person", initial.PersonId));
             }
@@ -61,6 +60,6 @@ public sealed partial class LedgerManagementService
 
 internal sealed class TransferAutofillRow
 {
-    public required string FromPaymentMethodId { get; init; }
-    public required string ToPaymentMethodId { get; init; }
+    public required Guid FromPaymentMethodId { get; init; }
+    public required Guid ToPaymentMethodId { get; init; }
 }

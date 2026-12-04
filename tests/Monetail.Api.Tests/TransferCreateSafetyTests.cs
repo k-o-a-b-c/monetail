@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Monetail.Api.Persistence;
 using Xunit;
 using static Monetail.Api.Tests.RecordApiTestData;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -42,7 +43,7 @@ public sealed partial class TransferCreateApiTests
     public async Task TransferCreateDifferentActorCannotReuseSuccessRecord()
     {
         await using var f = await RecordApiFixture.Create(); var input = TransferInput(f); await CreateTransfer(f, input); var account = await f.App.AddAccountAsync();
-        f.App.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id,role,joined_at_utc,revision) VALUES('{f.Ledger}','{account.UserId}','Admin','2026-11-10','{Guid.NewGuid():N}')");
+        f.App.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id,role,joined_at_utc,revision) VALUES('{DbUuid(f.Ledger)}','{account.UserId}','Admin','2026-11-10','{DbUuid(Guid.NewGuid())}')");
         using var client = f.App.Client(); var options = await f.App.BeginAsync(client); using var login = await f.App.VerifyAsync(client, f.App.AssertionFor(options, account.UserId, account.CredentialId)); Assert.Equal(HttpStatusCode.OK, login.StatusCode);
         await LoginTestApp.CsrfAsync(client); var before = f.Snapshot();
         Assert.Equal("request_conflict", (await TransferCreateError(f, input, 409, client))["code"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
@@ -77,7 +78,7 @@ public sealed partial class TransferCreateApiTests
     public async Task TransferCreateReplaySurvivesRestartAndDoesNotRecreateDeletedResult()
     {
         await using var f = await RecordApiFixture.Create(); var input = TransferInput(f); var location = await CreateTransfer(f, input); var id = Guid.Parse(location.Split('/').Last()).ToString("N");
-        f.App.Database.Execute($"DELETE FROM ledger_transfers WHERE id='{id}'");
+        f.App.Database.Execute($"DELETE FROM ledger_transfers WHERE id='{DbUuid(id)}'");
         using var host = f.App.NewFactory(); using var client = f.App.Client(host); await f.App.LoginAsync(client); await LoginTestApp.CsrfAsync(client); var before = f.Snapshot();
         Assert.Equal(location, await CreateTransfer(f, input, client)); Assert.Equal(before, f.Snapshot()); Assert.Equal(0L, f.App.Database.Scalar("SELECT count(*) FROM ledger_transfers"));
     }
@@ -87,7 +88,7 @@ public sealed partial class TransferCreateApiTests
     public async Task TransferCreateReplayStillRequiresCurrentPermission(string change, int status)
     {
         await using var f = await RecordApiFixture.Create(); var input = TransferInput(f); input["toPaymentMethodId"] = D(await OwnTransferPayment(f)); f.Role("Editor", f.Owner); await CreateTransfer(f, input);
-        f.App.Database.Execute(change switch { "role" => "UPDATE ledger_members SET role='Viewer'", "mapping" => $"UPDATE ledger_members SET person_id='{f.Other}'", "member" => "DELETE FROM ledger_members", _ => "UPDATE auth_sessions SET revoked_at_utc=created_at_utc" });
+        f.App.Database.Execute(change switch { "role" => "UPDATE ledger_members SET role='Viewer'", "mapping" => $"UPDATE ledger_members SET person_id='{DbUuid(f.Other)}'", "member" => "DELETE FROM ledger_members", _ => "UPDATE auth_sessions SET revoked_at_utc=created_at_utc" });
         var before = f.Snapshot(); using var response = await f.Client.PostAsJsonAsync(TransferRoot(f), input); Assert.Equal(status, (int)response.StatusCode); Assert.Null(response.Headers.Location); Assert.Equal(before, f.Snapshot());
     }
 
@@ -111,11 +112,11 @@ public sealed partial class TransferCreateApiTests
         await using var f = await RecordApiFixture.Create(); var input = TransferInput(f); input["toPaymentMethodId"] = D(await OwnTransferPayment(f)); f.Role("Editor", f.Owner);
         var mutation = change switch
         {
-            "role" => "UPDATE ledger_members SET role='Viewer'", "mapping" => $"UPDATE ledger_members SET person_id='{f.Other}'", "member" => "DELETE FROM ledger_members",
+            "role" => "UPDATE ledger_members SET role='Viewer'", "mapping" => $"UPDATE ledger_members SET person_id='{DbUuid(f.Other)}'", "member" => "DELETE FROM ledger_members",
             "session" => "UPDATE auth_sessions SET revoked_at_utc=created_at_utc",
-            "payment-from" => $"UPDATE ledger_payment_methods SET valid_to='2026-11-09' WHERE id='{f.Payment}'",
-            "payment-to" => $"UPDATE ledger_payment_methods SET valid_to='2026-11-09' WHERE id='{Guid.Parse(input["toPaymentMethodId"]!.GetValue<string>()):N}'",
-            _ => $"UPDATE ledger_people SET valid_to='2026-11-09' WHERE id='{f.Owner}'"
+            "payment-from" => $"UPDATE ledger_payment_methods SET valid_to='2026-11-09' WHERE id='{DbUuid(f.Payment)}'",
+            "payment-to" => $"UPDATE ledger_payment_methods SET valid_to='2026-11-09' WHERE id='{DbUuid(input["toPaymentMethodId"]!.GetValue<string>())}'",
+            _ => $"UPDATE ledger_people SET valid_to='2026-11-09' WHERE id='{DbUuid(f.Owner)}'"
         };
         f.App.Database.Execute($"CREATE TRIGGER transfer_mutate AFTER INSERT ON {table} BEGIN {mutation}; END"); var before = f.Snapshot();
         var error = await TransferCreateError(f, input, status); Assert.Null(error["latest"]); Assert.False(error.ContainsKey("reason")); Assert.Equal(before, f.Snapshot());

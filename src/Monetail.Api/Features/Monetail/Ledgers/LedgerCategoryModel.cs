@@ -12,9 +12,7 @@ public static class LedgerCategoryModel
         {
             category.ToTable("ledger_categories", table =>
             {
-                table.HasCheckConstraint("ck_ledger_categories_name", "length(name) BETWEEN 1 AND 100");
                 table.HasCheckConstraint("ck_ledger_categories_period", "valid_from IS NULL OR valid_to IS NULL OR valid_from <= valid_to");
-                table.HasCheckConstraint("ck_ledger_categories_order", "display_order >= 0");
                 table.HasCheckConstraint("ck_ledger_categories_income_expense", "income_expense IN ('Income','Expense')");
             });
             category.HasKey(row => new { row.LedgerId, row.Id });

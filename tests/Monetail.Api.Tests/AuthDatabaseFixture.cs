@@ -72,6 +72,10 @@ internal sealed class AuthDatabaseFixture : IDisposable
     }
 
     /// <summary>認証接続とは独立した旧接続でSQLを実行する。</summary>
+    // SQLiteプロバイダーがGuidをTEXTにバインドするときの表記を補助SQLにも使う。
+    internal static string DbUuid(string? value) => DbUuid(Guid.Parse(value ?? throw new ArgumentNullException(nameof(value))));
+    internal static string DbUuid(Guid value) => value.ToString("D").ToUpperInvariant();
+
     public void Execute(string sql) => Execute(Connection, sql);
 
     public static void Execute(SqliteConnection connection, string sql)

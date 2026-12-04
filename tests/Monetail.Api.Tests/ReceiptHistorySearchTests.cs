@@ -33,9 +33,9 @@ public sealed partial class ReceiptSuggestionsApiTests
         for (var i = 0; i < values.Length; i++) HistoryCandidate(f, kind, i + 1, values[i]);
         Assert.Equal(values, Names(await HistoryGet(f, "suggestions", HistoryScope(f, kind))));
         HistoryCandidate(f, kind, 10, "a", "2026-11-12 00:00:00");
-        f.App.Database.Execute("UPDATE ledger_receipts SET transaction_at='2020-01-01T00:00:00' WHERE id='0000000000000000000000000000000a'");
+        f.App.Database.Execute("UPDATE ledger_receipts SET transaction_at='2020-01-01 00:00:00' WHERE id='00000000-0000-0000-0000-00000000000A'");
         Assert.Equal(new[] { "a", "Z", "あ", "\ue000", "😀" }, Names(await HistoryGet(f, "suggestions", HistoryScope(f, kind))));
-        f.App.Database.Execute("UPDATE ledger_receipts SET memo='親のメモだけ変更',updated_at_utc='2026-11-13 00:00:00' WHERE id='00000000000000000000000000000001'");
+        f.App.Database.Execute("UPDATE ledger_receipts SET memo='親のメモだけ変更',updated_at_utc='2026-11-13 00:00:00' WHERE id='00000000-0000-0000-0000-000000000001'");
         var before = f.Snapshot(); Assert.Equal(values, Names(await HistoryGet(f, "suggestions", HistoryScope(f, kind)))); Assert.Equal(before, f.Snapshot());
     }
 

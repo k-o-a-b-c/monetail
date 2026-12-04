@@ -70,7 +70,7 @@ internal sealed record TaxRateSyncRow(string TaxCategoryCode, DateOnly ValidFrom
 /// <summary>同一区分の期間重複を検証し、全履歴を明示的に同期する。</summary>
 internal static class TaxRateSync
 {
-    private sealed record Stored(string Id, TaxRateSyncRow Row);
+    private sealed record Stored(Guid Id, TaxRateSyncRow Row);
     private sealed record Change(Stored? Before, TaxRateSyncRow? After);
     public static async Task RunAsync(ApiDbContext database, TaxRateSyncRow[] desired, bool apply, bool allowDelete,
         TextWriter output, CancellationToken token)
@@ -92,7 +92,7 @@ internal static class TaxRateSync
             command.CommandText = "SELECT id,tax_category_code,valid_from,valid_to,rate FROM tax_rate_history";
             await using var reader = await command.ExecuteReaderAsync(token);
             while (await reader.ReadAsync(token))
-                current.Add(new(reader.GetString(0), new(reader.GetString(1), TaxRateSyncRow.Date(reader.GetString(2)),
+                current.Add(new(reader.GetGuid(0), new(reader.GetString(1), TaxRateSyncRow.Date(reader.GetString(2)),
                     reader.IsDBNull(3) ? null : TaxRateSyncRow.Date(reader.GetString(3)), reader.IsDBNull(4) ? null : TaxRateSyncRow.Decimal(reader.GetString(4)))));
         }
         _ = TaxRateSyncRow.Validate(current.Select(r => r.Row));
@@ -124,13 +124,13 @@ internal static class TaxRateSync
                 command.CommandText = change.Before is null
                     ? "INSERT INTO tax_rate_history(id,revision,tax_category_code,valid_from,valid_to,rate) VALUES($id,$revision,$code,$from,$to,$rate)"
                     : "UPDATE tax_rate_history SET revision=$revision,valid_to=$to,rate=$rate WHERE id=$id";
-                command.Parameters.AddWithValue("$revision", Guid.NewGuid().ToString("N"));
+                command.Parameters.AddWithValue("$revision", Guid.NewGuid());
                 command.Parameters.AddWithValue("$code", change.After.TaxCategoryCode);
-                command.Parameters.AddWithValue("$from", change.After.ValidFrom.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-                command.Parameters.AddWithValue("$to", (object?)change.After.ValidTo?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? DBNull.Value);
-                command.Parameters.AddWithValue("$rate", (object?)change.After.Rate?.ToString(CultureInfo.InvariantCulture) ?? DBNull.Value);
+                command.Parameters.AddWithValue("$from", change.After.ValidFrom);
+                command.Parameters.AddWithValue("$to", (object?)change.After.ValidTo ?? DBNull.Value);
+                command.Parameters.AddWithValue("$rate", (object?)change.After.Rate ?? DBNull.Value);
             }
-            command.Parameters.AddWithValue("$id", change.Before?.Id ?? Guid.NewGuid().ToString("N"));
+            command.Parameters.AddWithValue("$id", change.Before?.Id ?? Guid.NewGuid());
             await command.ExecuteNonQueryAsync(token);
         }
         await transaction.CommitAsync(token);

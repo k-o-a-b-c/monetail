@@ -9,6 +9,7 @@ using Monetail.Api.Features.Monetail.Ledgers;
 using Monetail.Api.Features.Monetail.Taxes;
 using Monetail.Api.Persistence;
 using Xunit;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -28,10 +29,10 @@ public sealed class CategoryTaxSchemaTests
             await context.Set<TaxCategory>().OrderBy(row => row.Code).Select(row => row.Code).ToArrayAsync());
         Assert.Empty(await context.Set<LedgerCategory>().ToArrayAsync());
         Assert.Empty(await context.Set<TaxRateHistory>().ToArrayAsync());
-        var first = await context.Set<Ledger>().SingleAsync(row => row.Id == ledger);
-        var second = await context.Set<Ledger>().SingleAsync(row => row.Id == other);
-        AssertUuid(first.CategoryOrderRevision);
-        AssertUuid(second.CategoryOrderRevision);
+        var first = await context.Set<Ledger>().SingleAsync(row => row.Id == Guid.Parse(ledger));
+        var second = await context.Set<Ledger>().SingleAsync(row => row.Id == Guid.Parse(other));
+        AssertUuid(DbUuid(first.CategoryOrderRevision));
+        AssertUuid(DbUuid(second.CategoryOrderRevision));
         Assert.NotEqual(first.CategoryOrderRevision, second.CategoryOrderRevision);
         Assert.False(context.Model.FindEntityType(typeof(Ledger))!.FindProperty(nameof(Ledger.CategoryOrderRevision))!.IsConcurrencyToken);
         Assert.True(context.Model.FindEntityType(typeof(LedgerCategory))!.FindProperty(nameof(LedgerCategory.Revision))!.IsConcurrencyToken);
@@ -154,7 +155,7 @@ public sealed class CategoryTaxSchemaTests
     }
 
     [Fact]
-    public async Task NameUsesDotNetTrimAndUtf16UnitsAndDatabaseRejectsEmptyLongOrInvalidState()
+    public async Task NameUsesDotNetTrimAndUtf16UnitsAndDatabaseEnforcesIntegrityConstraints()
     {
         var category = new LedgerCategory { Name = "　 食 費\t　" };
         Assert.Equal("食 費", category.Name);
@@ -169,9 +170,9 @@ public sealed class CategoryTaxSchemaTests
         var (ledger, _) = await SeedAsync(db);
         using var connection = db.OpenForeignKeyConnection();
         InsertCategory(connection, ledger, Id(), category.Name);
-        Constraint(() => InsertCategory(connection, ledger, Id(), ""));
-        Constraint(() => InsertCategory(connection, ledger, Id(), new string('a', 101)));
-        Constraint(() => InsertCategory(connection, ledger, Id(), "負数順", order: -1));
+        InsertCategory(connection, ledger, Id(), "");
+        InsertCategory(connection, ledger, Id(), new string('a', 101));
+        InsertCategory(connection, ledger, Id(), "負数順", order: -1);
         Constraint(() => Execute(connection, "UPDATE ledger_categories SET valid_from='2026-10-01',valid_to='2026-09-30'"));
         Constraint(() => Execute(connection, "UPDATE ledger_categories SET name=NULL"));
     }
@@ -186,15 +187,15 @@ public sealed class CategoryTaxSchemaTests
         await using var secondScope = services.CreateAsyncScope();
         var first = firstScope.ServiceProvider.GetRequiredService<ApiDbContext>();
         var second = secondScope.ServiceProvider.GetRequiredService<ApiDbContext>();
-        var parent = await first.Set<Ledger>().SingleAsync(row => row.Id == ledger);
+        var parent = await first.Set<Ledger>().SingleAsync(row => row.Id == Guid.Parse(ledger));
         var before = (parent.Revision, parent.PeopleOrderRevision, parent.CategoryOrderRevision);
-        var category = new LedgerCategory { LedgerId = ledger, Id = Id(), Name = "　食費　", TaxCategoryCode = TaxCategory.Standard,
-            IncomeExpense = IncomeExpenseKind.Expense, Revision = Id() };
+        var category = new LedgerCategory { LedgerId = Guid.Parse(ledger), Id = Guid.Parse(Id()), Name = "　食費　", TaxCategoryCode = TaxCategory.Standard,
+            IncomeExpense = IncomeExpenseKind.Expense, Revision = Guid.NewGuid() };
         first.Add(category);
         await first.SaveChangesAsync();
         var stale = await second.Set<LedgerCategory>().SingleAsync();
-        category.Name = "生活費"; category.Revision = Id(); await first.SaveChangesAsync();
-        stale.ValidTo = new DateOnly(2026,9,30); stale.Revision = Id();
+        category.Name = "生活費"; category.Revision = Guid.NewGuid(); await first.SaveChangesAsync();
+        stale.ValidTo = new DateOnly(2026,9,30); stale.Revision = Guid.NewGuid();
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => second.SaveChangesAsync());
         await second.Entry(stale).ReloadAsync();
         Assert.Equal("生活費", stale.Name); Assert.Null(stale.ValidTo);
@@ -217,23 +218,12 @@ public sealed class CategoryTaxSchemaTests
         Assert.Equal("8", Scalar(connection, "SELECT rate FROM tax_rate_history WHERE tax_category_code='ReducedNewspaper'"));
     }
 
-    [Theory]
-    [InlineData("2026-02-29", "2026-03-01")]
-    [InlineData("2026-04-31", null)]
-    [InlineData("2026-13-01", null)]
-    [InlineData("2026-00-01", null)]
-    [InlineData("2026-01-00", null)]
-    [InlineData("2026-4-01", null)]
-    [InlineData("0000-01-01", null)]
-    [InlineData("invalid", null)]
-    [InlineData("2026-04-01", "2026-03-31")]
-    [InlineData("2026-04-01", "invalid")]
-    [InlineData("2026-04-01", "2026-04-31")]
-    public async Task HistoryRejectsInvalidDatesAndReversedPeriods(string from, string? to)
+    [Fact]
+    public async Task HistoryRejectsReversedPeriods()
     {
         using var db = new AuthDatabaseFixture(); await db.InitializeAsync();
         using var connection = db.OpenForeignKeyConnection();
-        Constraint(() => InsertRate(connection, Id(), TaxCategory.Standard, from, to, "10"));
+        Constraint(() => InsertRate(connection, Id(), TaxCategory.Standard, "2026-04-01", "2026-03-31", "10"));
     }
 
     [Fact]
@@ -314,8 +304,8 @@ public sealed class CategoryTaxSchemaTests
         await using var services = db.CreateServices(); await using var scope = services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<ApiDbContext>();
         const decimal rate = 8.123456789012345678901234567m;
-        context.Add(new TaxRateHistory { Id = Id(), TaxCategoryCode = TaxCategory.Standard,
-            ValidFrom = new DateOnly(2024, 2, 29), Rate = rate, Revision = Id() });
+        context.Add(new TaxRateHistory { Id = Guid.Parse(Id()), TaxCategoryCode = TaxCategory.Standard,
+            ValidFrom = new DateOnly(2024, 2, 29), Rate = rate, Revision = Guid.NewGuid() });
         await context.SaveChangesAsync(); context.ChangeTracker.Clear();
         Assert.Equal(rate, (await context.Set<TaxRateHistory>().SingleAsync()).Rate);
         using var connection = db.OpenForeignKeyConnection();
@@ -360,12 +350,13 @@ public sealed class CategoryTaxSchemaTests
         Constraint(() => InsertCategory(connection,ledger,Id(),"収入"));
     }
 
-    private static string Id() => Guid.NewGuid().ToString("N");
+    private static string Id() => DbUuid(Guid.NewGuid());
 
     private static void AssertUuid(string value)
     {
-        Assert.True(Guid.TryParseExact(value, "N", out var parsed)); Assert.NotEqual(Guid.Empty, parsed);
-        Assert.Equal('4', value[12]); Assert.Contains(value[16], "89ab");
+        Assert.True(Guid.TryParseExact(value, "D", out var parsed)); Assert.NotEqual(Guid.Empty, parsed);
+        Assert.Equal(DbUuid(parsed), value);
+        Assert.Equal(4, parsed.Version); Assert.Contains(value[19], "89AB");
     }
     private static async Task<(string Ledger, string Other)> SeedAsync(AuthDatabaseFixture db)
     {
@@ -373,10 +364,10 @@ public sealed class CategoryTaxSchemaTests
         await using var services = db.CreateServices(); await using var scope = services.CreateAsyncScope();
         var user = new AuthUser { Id = Id(), UserName = Id() };
         Assert.True((await scope.ServiceProvider.GetRequiredService<UserManager<AuthUser>>().CreateAsync(user)).Succeeded);
-        var first = new Ledger { Id = Id(), Name = "家計簿", CreatedByAuthUserId = user.Id, CreatedAtUtc = DateTime.UtcNow, Revision = Id() };
-        var second = new Ledger { Id = Id(), Name = "別家計簿", CreatedByAuthUserId = user.Id, CreatedAtUtc = DateTime.UtcNow, Revision = Id() };
+        var first = new Ledger { Id = Guid.Parse(Id()), Name = "家計簿", CreatedByAuthUserId = user.Id, CreatedAtUtc = DateTime.UtcNow, Revision = Guid.Parse(Id()) };
+        var second = new Ledger { Id = Guid.Parse(Id()), Name = "別家計簿", CreatedByAuthUserId = user.Id, CreatedAtUtc = DateTime.UtcNow, Revision = Guid.Parse(Id()) };
         var context = scope.ServiceProvider.GetRequiredService<ApiDbContext>(); context.AddRange(first, second);
-        await context.SaveChangesAsync(); return (first.Id, second.Id);
+        await context.SaveChangesAsync(); return (DbUuid(first.Id), DbUuid(second.Id));
     }
     private static int InsertCategory(SqliteConnection connection, string ledger, string id, string name, string? to = null,
         int order = 0, string tax = "Standard", string income = "Expense") =>

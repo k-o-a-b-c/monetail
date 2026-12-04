@@ -47,6 +47,12 @@ SQLite移行・旧DB照合テストは[旧版の元DDLと更新SQL](../docs/lega
 - 管理者の検証データを含む基点のDBに変更後の初期化CLIを実行し、終了コード1とDB本体のSHA-256の一致を確認した。[DatabaseSchemaTests](Monetail.Api.Tests/DatabaseSchemaTests.cs)でも、旧列名を持つ認証・業務DBを初期化・ホスト起動時に拒否し、構造と保存値を保持することを確認する。
 - [AuthDatabaseTests](Monetail.Api.Tests/AuthDatabaseTests.cs)と[AdminEnrollmentCodeReissueTests](Monetail.Api.Tests/AdminEnrollmentCodeReissueTests.cs)で認証参照・再送・招待コードの部分一意索引を検証する。既存の科目・支払方法・レシート・振替の実SQLiteテストで複合参照、CHECK・一意違反、一覧・履歴の実行計画とカーソル、書込再送・排他を検証する。実運用DBでの操作は検証範囲外。
 
+## DB保存形式の標準化（工程1-B3）
+
+- [実SQLiteの保存・再送](Monetail.Api.Tests/DatabaseSchemaTests.cs)で、業務IDと参照列の大文字D表記、標準の取引日時と公開APIの日時、enum/TEXT、数値と真偽値の型、SHA-256の32バイトBLOBを検証する。無変更PUTの条件付きINSERTと再送でも元の業務行・監査・成功記録を維持し、整合性・外部キーを確認する。
+- [レシート一覧](Monetail.Api.Tests/ReceiptListFocusSecurityTests.cs)と[振替一覧](Monetail.Api.Tests/TransferListQueryPlanTests.cs)で、実SQLのGuid・ローカルDateTimeパラメーターと `EXPLAIN QUERY PLAN` の索引利用を確認する。月境界・同日時・フォーカス・継続カーソルは既存APIテストで検証する。
+- [明細・振替のDB制約](Monetail.Api.Tests/ReceiptSchemaTests.cs)、[科目と税率のDB制約](Monetail.Api.Tests/CategoryTaxSchemaTests.cs)、[税率同期CLI](Monetail.Api.Tests/TaxRateSyncCommandTests.cs)で、確定済みの値域・期間・FK・列挙値とDecimal精度・NULLと0の区別を確認する。形式検証は各API・CLIの異常系で確認する。工程1-B2の構造のDBは非変更で拒否する。実運用DBでの操作は検証範囲外。
+
 ## 認証ライブラリの独立化（工程1-A）
 
 [AuthLibraryTests](Monetail.Api.Tests/AuthLibraryTests.cs)は、APIホストとCLI相当の登録の両方で基底・具象DbContextとOpenIddictの同一Scoped実体、別scopeの分離、Identityと業務の書込を含む実SQLiteの一括ロールバックを検証する。業務モデルを持たないホストでは、認証テーブル、管理者招待、認証画面、CSRF、OAuth Discoveryに加え、合成パスキーによる招待登録とログイン、本人情報取得、ログアウト後の旧セッションCookieの拒否までを同じホストで検証する。

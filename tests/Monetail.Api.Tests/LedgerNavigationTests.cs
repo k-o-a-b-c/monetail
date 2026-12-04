@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Monetail.Api.Features.Monetail.Ledgers;
 using Xunit;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -32,7 +33,7 @@ public sealed class LedgerNavigationTests
         await using var app = await LoginTestApp.CreateAsync();
         using var first = await LoginAsync(app);
         var ledger = await CreateAsync(first, "家計簿");
-        app.Database.Execute($"UPDATE ledger_members SET role='{role}' WHERE ledger_id='{ledger.LedgerId}'");
+        app.Database.Execute($"UPDATE ledger_members SET role='{role}' WHERE ledger_id='{DbUuid(ledger.LedgerId)}'");
         using var saved = await first.PostAsync($"/ledgers/{ledger.LedgerId}/open", null);
         Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
         using var second = await LoginAsync(app);
@@ -55,14 +56,14 @@ public sealed class LedgerNavigationTests
         var old = await CreateAsync(client, "前回");
         var next = await CreateAsync(client, "今回");
         await client.PostAsync($"/ledgers/{old.LedgerId}/open", null);
-        app.Database.Execute($"DELETE FROM ledger_members WHERE ledger_id='{old.LedgerId}'");
+        app.Database.Execute($"DELETE FROM ledger_members WHERE ledger_id='{DbUuid(old.LedgerId)}'");
         var before = app.Database.Snapshot(app.Database.Tables());
         var response = await OpenLastAsync(client);
         Assert.Equal(JsonValueKind.Null, response.GetProperty("ledger").ValueKind);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
         using var saved = await client.PostAsync($"/ledgers/{next.LedgerId}/open", null);
         Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
-        Assert.Equal(next.LedgerId, app.Database.Scalar("SELECT last_opened_ledger_id FROM ledger_navigation"));
+        Assert.Equal(DbUuid(next.LedgerId), app.Database.Scalar("SELECT last_opened_ledger_id FROM ledger_navigation"));
     }
 
     [Fact]
@@ -103,8 +104,8 @@ public sealed class LedgerNavigationTests
             Assert.Equal("invalid_input", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
         }
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
-        Assert.Equal(selected.LedgerId, app.Database.Scalar($"SELECT last_opened_ledger_id FROM ledger_navigation WHERE auth_user_id='{app.UserId}'"));
-        Assert.Equal(hidden.LedgerId, app.Database.Scalar($"SELECT last_opened_ledger_id FROM ledger_navigation WHERE auth_user_id='{otherAccount.UserId}'"));
+        Assert.Equal(DbUuid(selected.LedgerId), app.Database.Scalar($"SELECT last_opened_ledger_id FROM ledger_navigation WHERE auth_user_id='{app.UserId}'"));
+        Assert.Equal(DbUuid(hidden.LedgerId), app.Database.Scalar($"SELECT last_opened_ledger_id FROM ledger_navigation WHERE auth_user_id='{otherAccount.UserId}'"));
     }
 
     [Theory]
@@ -178,14 +179,14 @@ public sealed class LedgerNavigationTests
         using var first = await client.PostAsJsonAsync("/ledgers", new { name = "家計簿A", requestId });
         Assert.Equal(HttpStatusCode.Created, first.StatusCode);
         var ledger = (await first.Content.ReadFromJsonAsync<LedgerResponse>())!;
-        Assert.Equal(ledger.LedgerId, app.Database.Scalar("SELECT last_opened_ledger_id FROM ledger_navigation"));
+        Assert.Equal(DbUuid(ledger.LedgerId), app.Database.Scalar("SELECT last_opened_ledger_id FROM ledger_navigation"));
         await CreateAsync(client, "家計簿B");
         var preserved = app.Database.Tables().Where(table => table != "ledger_navigation").ToArray();
         var before = app.Database.Snapshot(preserved);
         using var replay = await client.PostAsJsonAsync("/ledgers", new { name = "家計簿A", requestId });
         Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
         Assert.Equal(ledger, await replay.Content.ReadFromJsonAsync<LedgerResponse>());
-        Assert.Equal(ledger.LedgerId, app.Database.Scalar("SELECT last_opened_ledger_id FROM ledger_navigation"));
+        Assert.Equal(DbUuid(ledger.LedgerId), app.Database.Scalar("SELECT last_opened_ledger_id FROM ledger_navigation"));
         Assert.Equal(before, app.Database.Snapshot(preserved));
     }
 
@@ -213,7 +214,7 @@ public sealed class LedgerNavigationTests
         using var retry = await client.PostAsJsonAsync("/ledgers", new { name = "対象", requestId });
         Assert.Equal(replay ? HttpStatusCode.OK : HttpStatusCode.Created, retry.StatusCode);
         var ledger = (await retry.Content.ReadFromJsonAsync<LedgerResponse>())!;
-        Assert.Equal(ledger.LedgerId, app.Database.Scalar("SELECT last_opened_ledger_id FROM ledger_navigation"));
+        Assert.Equal(DbUuid(ledger.LedgerId), app.Database.Scalar("SELECT last_opened_ledger_id FROM ledger_navigation"));
         Assert.Equal(2L, app.Database.Scalar("SELECT COUNT(*) FROM ledgers"));
     }
 
@@ -281,7 +282,7 @@ public sealed class LedgerNavigationTests
         {
             Assert.All(responses, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
             Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM ledger_navigation"));
-            Assert.Contains(app.Database.Scalar("SELECT last_opened_ledger_id FROM ledger_navigation"), new object[] { first.LedgerId, second.LedgerId });
+            Assert.Contains(app.Database.Scalar("SELECT last_opened_ledger_id FROM ledger_navigation"), new object[] { DbUuid(first.LedgerId), DbUuid(second.LedgerId) });
         }
         finally { foreach (var response in responses) response.Dispose(); }
     }

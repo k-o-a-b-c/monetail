@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Xunit;
 using static Monetail.Api.Tests.RecordApiTestData;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -39,7 +40,7 @@ public sealed partial class TransferUpdateApiTests
     public async Task TransferUpdateReplayRequiresCurrentPermission(string change, int status)
     {
         await using var f = await RecordApiFixture.Create(); var own = await OwnTransferPayment(f); var create = TransferInput(f); create["toPaymentMethodId"] = D(own); var path = await CreateTransfer(f, create); var input = await TransferUpdateInput(f, path); input["amount"] = 2; f.Role("Editor", f.Owner); await UpdateTransfer(f, path, input);
-        f.App.Database.Execute(change switch { "role" => "UPDATE ledger_members SET role='Viewer'", "mapping" => $"UPDATE ledger_members SET person_id='{f.Other}'", "member" => "DELETE FROM ledger_members", _ => "UPDATE auth_sessions SET revoked_at_utc=created_at_utc" }); var before = f.Snapshot();
+        f.App.Database.Execute(change switch { "role" => "UPDATE ledger_members SET role='Viewer'", "mapping" => $"UPDATE ledger_members SET person_id='{DbUuid(f.Other)}'", "member" => "DELETE FROM ledger_members", _ => "UPDATE auth_sessions SET revoked_at_utc=created_at_utc" }); var before = f.Snapshot();
         using var response = await f.Client.PutAsJsonAsync(path, input); Assert.Equal(status, (int)response.StatusCode); Assert.Equal(before, f.Snapshot());
     }
 
@@ -47,7 +48,7 @@ public sealed partial class TransferUpdateApiTests
     public async Task TransferUpdateAnotherActorCannotReuseRequestAndCreationAuditIsPreserved()
     {
         await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var initial = await StoredTransfer(f); var input = await TransferUpdateInput(f, path); input["amount"] = 2; await UpdateTransfer(f, path, input);
-        var account = await f.App.AddAccountAsync(); f.App.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id,role,joined_at_utc,revision) VALUES('{f.Ledger}','{account.UserId}','Admin','2026-11-10','{Guid.NewGuid():N}')");
+        var account = await f.App.AddAccountAsync(); f.App.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id,role,joined_at_utc,revision) VALUES('{DbUuid(f.Ledger)}','{account.UserId}','Admin','2026-11-10','{DbUuid(Guid.NewGuid())}')");
         using var client = f.App.Client(); var options = await f.App.BeginAsync(client); using var login = await f.App.VerifyAsync(client, f.App.AssertionFor(options, account.UserId, account.CredentialId)); Assert.Equal(HttpStatusCode.OK, login.StatusCode); await LoginTestApp.CsrfAsync(client);
         var before = f.Snapshot(); Assert.Equal("request_conflict", (await TransferUpdateError(f, path, input, 409, client))["code"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
         var next = await TransferUpdateInput(f, path); next["amount"] = 3; f.App.Time.Advance(TimeSpan.FromSeconds(5)); await UpdateTransfer(f, path, next, client); var actual = await StoredTransfer(f);

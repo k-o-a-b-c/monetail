@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Xunit;
 using static Monetail.Api.Tests.RecordApiTestData;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -76,7 +77,7 @@ public sealed partial class TransferListApiTests
         await using var f = await RecordApiFixture.Create(); var id = SeedTransferList(f, 2, name: "ＡＢＣ振替")[1];
         var query = kind switch { "month" => "month=2026-12", "owner" => "month=all&ownerPersonId=" + Guid.NewGuid().ToString("D"),
             "payment" => "month=all&paymentMethodId=" + Guid.NewGuid().ToString("D"), "name" => "month=all&q=xyz", _ => "month=all" };
-        if (kind == "deleted") f.App.Database.Execute($"DELETE FROM ledger_transfers WHERE id='{id}'");
+        if (kind == "deleted") f.App.Database.Execute($"DELETE FROM ledger_transfers WHERE id='{DbUuid(id)}'");
         var before = f.Snapshot(); var denied = await TransferPage(f, query + "&focusTransferId=" + D(id), 404);
         var missing = await TransferPage(f, query + "&focusTransferId=" + Guid.NewGuid().ToString("D"), 404);
         Assert.Equal("not_found", denied["code"]!.GetValue<string>()); Assert.Equal(missing.ToJsonString(), denied.ToJsonString());
@@ -89,8 +90,8 @@ public sealed partial class TransferListApiTests
         await using var f = await RecordApiFixture.Create(); SeedTransferList(f, 1);
         using var create = await f.Client.PostAsJsonAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }); Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         var other = (await create.Content.ReadFromJsonAsync<JsonObject>())!["ledgerId"]!.GetValue<string>();
-        f.App.Database.Execute($"INSERT INTO ledger_people(ledger_id,id,name,display_order,revision,payment_order_revision) SELECT '{other}',id,name,display_order,revision,payment_order_revision FROM ledger_people WHERE ledger_id='{f.Ledger}'");
-        f.App.Database.Execute($"INSERT INTO ledger_payment_methods(ledger_id,id,owner_person_id,name,display_order,revision) SELECT '{other}',id,owner_person_id,name,display_order,revision FROM ledger_payment_methods WHERE ledger_id='{f.Ledger}'");
+        f.App.Database.Execute($"INSERT INTO ledger_people(ledger_id,id,name,display_order,revision,payment_order_revision) SELECT '{DbUuid(other)}',id,name,display_order,revision,payment_order_revision FROM ledger_people WHERE ledger_id='{DbUuid(f.Ledger)}'");
+        f.App.Database.Execute($"INSERT INTO ledger_payment_methods(ledger_id,id,owner_person_id,name,display_order,revision) SELECT '{DbUuid(other)}',id,owner_person_id,name,display_order,revision FROM ledger_payment_methods WHERE ledger_id='{DbUuid(f.Ledger)}'");
         var foreign = SeedTransferList(f, 1, ledger: other, start: 1000, name: "他家計簿の非公開名")[0]; var before = f.Snapshot();
         var denied = await TransferPage(f, "month=all&focusTransferId=" + D(foreign), 404);
         var missing = await TransferPage(f, "month=all&focusTransferId=" + Guid.NewGuid().ToString("D"), 404);

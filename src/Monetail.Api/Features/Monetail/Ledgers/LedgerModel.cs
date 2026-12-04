@@ -38,7 +38,7 @@ public static class LedgerModel
             member.HasKey(row => new { row.LedgerId, row.AuthUserId });
             member.Property(row => row.LedgerId).HasColumnName("ledger_id");
             member.Property(row => row.AuthUserId).HasColumnName("auth_user_id");
-            member.Property(row => row.Role).HasColumnName("role").IsRequired();
+            member.Property(row => row.Role).HasColumnName("role").HasConversion<string>().IsRequired();
             member.Property(row => row.JoinedAtUtc).HasColumnName("joined_at_utc");
             member.Property(row => row.Revision).HasColumnName("revision").IsRequired().IsConcurrencyToken();
             member.Property(row => row.PersonId).HasColumnName("person_id");
@@ -69,12 +69,8 @@ public static class LedgerModel
         });
         builder.Entity<LedgerPaymentMethod>(payment =>
         {
-            payment.ToTable("ledger_payment_methods", table =>
-            {
-                table.HasCheckConstraint("ck_ledger_payment_methods_display_order", "display_order >= 0");
-                table.HasCheckConstraint("ck_ledger_payment_methods_period",
-                    "valid_from IS NULL OR valid_to IS NULL OR valid_from <= valid_to");
-            });
+            payment.ToTable("ledger_payment_methods", table => table.HasCheckConstraint("ck_ledger_payment_methods_period",
+                "valid_from IS NULL OR valid_to IS NULL OR valid_from <= valid_to"));
             payment.HasKey(row => new { row.LedgerId, row.Id });
             payment.Property(row => row.LedgerId).HasColumnName("ledger_id");
             payment.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();

@@ -1,14 +1,56 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
 using Monetail.Api.Persistence;
 using Xunit;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
 public sealed class DatabaseSchemaTests
 {
+    [Fact]
+    public async Task ReceiptSaveAndNoOpReplayUseStandardSqliteValues()
+    {
+        await using var fixture = await RecordApiFixture.Create();
+        var db = fixture.App.Database;
+        var input = fixture.Input();
+        var id = await fixture.CreateReceipt(input);
+        var detail = await fixture.Get(id);
+        Assert.Equal("2026-11-10T12:34:56", detail["transactionAt"]!.GetValue<string>());
+        Assert.Equal(1, detail["taxInclusionMode"]!.GetValue<int>());
+        Assert.Equal("floor", detail["taxRoundingMode"]!.GetValue<string>());
+        Assert.Equal(DbUuid(id), db.Scalar("SELECT id FROM ledger_receipts"));
+        Assert.Equal(DbUuid(fixture.Ledger), db.Scalar("SELECT ledger_id FROM ledger_receipts"));
+        Assert.Equal(DbUuid(fixture.Payment), db.Scalar("SELECT payment_method_id FROM ledger_receipts"));
+        Assert.Equal("2026-11-10 12:34:56", db.Scalar("SELECT transaction_at FROM ledger_receipts"));
+        Assert.Equal("Exclusive:Floor", db.Scalar("SELECT tax_inclusion_mode || ':' || tax_rounding_mode FROM ledger_receipts"));
+        Assert.Equal("text", db.Scalar("SELECT typeof(discount_rate) FROM ledger_receipt_details"));
+        Assert.Equal("integer", db.Scalar("SELECT typeof(quantity) FROM ledger_receipt_details"));
+        Assert.Equal("integer", db.Scalar("SELECT typeof(is_enabled) FROM AspNetUsers"));
+        Assert.Equal("Admin", db.Scalar("SELECT role FROM ledger_members"));
+        Assert.Equal("BLOB", db.Scalar("SELECT type FROM pragma_table_info('operation_requests') WHERE name='request_hash'"));
+
+        var update = fixture.Update(detail);
+        var before = fixture.BusinessSnapshot();
+        await fixture.Call("PUT", update, 204, "/" + id);
+        Assert.Equal(before, fixture.BusinessSnapshot());
+        var after = fixture.Snapshot();
+        await fixture.Call("PUT", update, 204, "/" + id);
+        Assert.Equal(after, fixture.Snapshot());
+        Assert.Equal(2L, db.Scalar("SELECT COUNT(*) FROM operation_requests WHERE operation_type IN ('receipt.create','receipt.update') AND typeof(request_hash)='blob' AND length(request_hash)=32"));
+        Assert.Equal(DbUuid(update["requestId"]!.GetValue<string>()),
+            db.Scalar("SELECT request_id FROM operation_requests WHERE operation_type='receipt.update'"));
+        Assert.Equal(DbUuid(id), db.Scalar("SELECT result_id FROM operation_requests WHERE operation_type='receipt.update'"));
+        Assert.Equal(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new[] { "家計簿" })),
+            Assert.IsType<byte[]>(db.Scalar("SELECT request_hash FROM operation_requests WHERE operation_type='ledger.create'")));
+        Assert.Equal("ok", db.Scalar("PRAGMA integrity_check"));
+        Assert.Null(db.Scalar("PRAGMA foreign_key_check"));
+    }
+
     [Fact]
     public async Task EveryModelTableKeyIndexForeignKeyAndCheckIsCreatedAndSeedsWithoutCustomTriggers()
     {

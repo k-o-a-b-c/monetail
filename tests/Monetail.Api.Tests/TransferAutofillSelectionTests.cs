@@ -1,5 +1,6 @@
 using Xunit;
 using static Monetail.Api.Tests.RecordApiTestData;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -21,7 +22,7 @@ public sealed partial class TransferAutofillApiTests
         await using var f = await RecordApiFixture.Create(); AutofillTransfer(f, 1, f.Payment, f.OtherPayment, updated: "2026-11-11 00:00:00");
         AutofillTransfer(f, 2, f.OtherPayment, f.Payment, updated: "2026-11-12 00:00:00"); AssertTransferPair(await TransferAutofill(f), f.OtherPayment, f.Payment);
         var latest = AutofillTransfer(f, 3, f.Payment, f.OtherPayment, updated: "2026-11-12 00:00:00");
-        f.App.Database.Execute($"UPDATE ledger_transfers SET transaction_at='9999-12-31T23:59:59',created_at_utc='2026-11-13 00:00:00' WHERE id<>'{latest}'; UPDATE ledger_transfers SET transaction_at='1900-01-01T00:00:00' WHERE id='{latest}'");
+        f.App.Database.Execute($"UPDATE ledger_transfers SET transaction_at='9999-12-31 23:59:59',created_at_utc='2026-11-13 00:00:00' WHERE id<>'{DbUuid(latest)}'; UPDATE ledger_transfers SET transaction_at='1900-01-01 00:00:00' WHERE id='{DbUuid(latest)}'");
         var before = f.Snapshot(); AssertTransferPair(await TransferAutofill(f), f.Payment, f.OtherPayment); Assert.Equal(before, f.Snapshot());
     }
 
@@ -37,7 +38,7 @@ public sealed partial class TransferAutofillApiTests
     {
         await using var f = await RecordApiFixture.Create(); var own = await OwnTransferPayment(f);
         AutofillTransfer(f, 1, f.Payment, own); AutofillTransfer(f, 2, f.OtherPayment, f.Payment, updated: "2026-11-11 00:00:00"); AutofillTransfer(f, 3, own, f.OtherPayment, updated: "2026-11-12 00:00:00");
-        f.App.Database.Execute($"UPDATE ledger_payment_methods SET valid_to='2026-11-09' WHERE id='{f.OtherPayment}'"); var before = f.Snapshot();
+        f.App.Database.Execute($"UPDATE ledger_payment_methods SET valid_to='2026-11-09' WHERE id='{DbUuid(f.OtherPayment)}'"); var before = f.Snapshot();
         AssertTransferPair(await TransferAutofill(f), f.Payment, own); Assert.Equal(before, f.Snapshot());
     }
 
@@ -76,6 +77,6 @@ public sealed partial class TransferAutofillApiTests
     private static string AutofillTransfer(RecordApiFixture f, int number, string from, string to, string name = "振替", string updated = "2026-11-10 12:00:00")
     {
         var id = SeedTransferList(f, 1, from, to, name: name, start: number - 1)[0]; using var connection = f.App.Database.OpenForeignKeyConnection(); using var command = connection.CreateCommand();
-        command.CommandText = "UPDATE ledger_transfers SET updated_at_utc=@updated WHERE ledger_id=@ledger AND id=@id"; command.Parameters.AddWithValue("@updated", updated); command.Parameters.AddWithValue("@ledger", f.Ledger); command.Parameters.AddWithValue("@id", id); command.ExecuteNonQuery(); return id;
+        command.CommandText = "UPDATE ledger_transfers SET updated_at_utc=@updated WHERE ledger_id=@ledger AND id=@id"; command.Parameters.AddWithValue("@updated", updated); command.Parameters.AddWithValue("@ledger", Guid.Parse(f.Ledger)); command.Parameters.AddWithValue("@id", Guid.Parse(id)); command.ExecuteNonQuery(); return id;
     }
 }

@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Monetail.Api.Persistence;
 using Xunit;
 using static Monetail.Api.Tests.RecordApiTestData;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -24,7 +25,7 @@ public sealed partial class TransferDeleteApiTests
     public async Task TransferDeleteMatchesRevisionAtActualDeleteAndRollsBackOnZeroAffectedRows(string kind, int status)
     {
         await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var input = await TransferDeleteInput(f, path);
-        var mutation = new TransferUpdateWriteMutation("DELETE FROM \"ledger_transfers\"", kind == "revision" ? $"UPDATE ledger_transfers SET revision='{Guid.NewGuid():N}'" : "DELETE FROM ledger_transfers");
+        var mutation = new TransferUpdateWriteMutation("DELETE FROM \"ledger_transfers\"", kind == "revision" ? $"UPDATE ledger_transfers SET revision='{DbUuid(Guid.NewGuid())}'" : "DELETE FROM ledger_transfers");
         using var host = f.App.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddDbContext<ApiDbContext>(options => options.AddInterceptors(mutation))));
         using var client = f.App.Client(host); await f.App.LoginAsync(client); await LoginTestApp.CsrfAsync(client); var before = f.Snapshot(); mutation.Armed = true;
         Assert.Equal(kind == "revision" ? "revision_conflict" : "not_found", (await TransferDeleteError(f, path, input, status, client))["code"]!.GetValue<string>()); Assert.False(mutation.Armed); Assert.Equal(before, f.Snapshot());
@@ -47,7 +48,7 @@ public sealed partial class TransferDeleteApiTests
     public async Task TransferDeleteRechecksCurrentRightsAtBothWritesAndRollsBack(string where, string change, int status)
     {
         await using var f = await RecordApiFixture.Create(); var own = await OwnTransferPayment(f); var create = TransferInput(f); create["toPaymentMethodId"] = D(own); var path = await CreateTransfer(f, create); var input = await TransferDeleteInput(f, path); f.Role("Editor", f.Owner);
-        var sql = change switch { "role" => "UPDATE ledger_members SET role='Viewer'", "mapping" => $"UPDATE ledger_members SET person_id='{f.Other}'", "member" => "DELETE FROM ledger_members", _ => "UPDATE auth_sessions SET revoked_at_utc=created_at_utc" };
+        var sql = change switch { "role" => "UPDATE ledger_members SET role='Viewer'", "mapping" => $"UPDATE ledger_members SET person_id='{DbUuid(f.Other)}'", "member" => "DELETE FROM ledger_members", _ => "UPDATE auth_sessions SET revoked_at_utc=created_at_utc" };
         f.App.Database.Execute($"CREATE TRIGGER change_delete AFTER {(where == "row" ? "DELETE ON ledger_transfers" : "INSERT ON operation_requests WHEN NEW.operation_type='transfer.delete'")} BEGIN {sql}; END"); var before = f.Snapshot();
         var error = await TransferDeleteError(f, path, input, status); Assert.Null(error["latest"]); Assert.Equal(before, f.Snapshot());
     }
@@ -70,8 +71,8 @@ public sealed partial class TransferDeleteApiTests
         await using var f = await RecordApiFixture.Create(); var own = await OwnTransferPayment(f); var create = TransferInput(f); create["toPaymentMethodId"] = D(own); var path = await CreateTransfer(f, create); var input = await TransferDeleteInput(f, path); input["revision"] = Guid.NewGuid().ToString("D"); f.Role("Editor", f.Owner);
         var sql = change switch
         {
-            "role" => "UPDATE ledger_members SET role='Viewer'", "mapping" => $"UPDATE ledger_members SET person_id='{f.Other}'", "member" => "DELETE FROM ledger_members", "session" => "UPDATE auth_sessions SET revoked_at_utc=created_at_utc",
-            _ => $"UPDATE ledger_payment_methods SET owner_person_id='{f.Other}',name='所有者変更検証' WHERE id='{f.Payment}'"
+            "role" => "UPDATE ledger_members SET role='Viewer'", "mapping" => $"UPDATE ledger_members SET person_id='{DbUuid(f.Other)}'", "member" => "DELETE FROM ledger_members", "session" => "UPDATE auth_sessions SET revoked_at_utc=created_at_utc",
+            _ => $"UPDATE ledger_payment_methods SET owner_person_id='{DbUuid(f.Other)}',name='所有者変更検証' WHERE id='{DbUuid(f.Payment)}'"
         };
         var mutation = new TransferUpdateReadMutation(sql);
         using var host = f.App.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddDbContext<ApiDbContext>(options => options.AddInterceptors(mutation))));

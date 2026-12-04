@@ -4,5 +4,5 @@ namespace Monetail.Api.Features.Monetail.Ledgers;
 public sealed class LedgerNavigation
 {
     public string AuthUserId { get; set; } = null!;
-    public string LastOpenedLedgerId { get; set; } = null!;
+    public Guid LastOpenedLedgerId { get; set; }
 }

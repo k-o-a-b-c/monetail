@@ -1,6 +1,7 @@
 using System.Globalization;
 using Xunit;
 using static Monetail.Api.Tests.RecordApiTestData;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -22,7 +23,7 @@ public sealed partial class TransferSuggestionsApiTests
     public async Task TransferSuggestionsSearchAndGroupAllRowsBeforeLimitingResults()
     {
         await using var f = await RecordApiFixture.Create(); SeedTransferList(f, 201, name: "同名", start: 1000); SeedTransferList(f, 101, start: 2000);
-        f.App.Database.Execute("UPDATE ledger_transfers SET updated_at_utc='2026-11-12 00:00:00' WHERE name='同名'; UPDATE ledger_transfers SET name=printf('候補%03d',amount) WHERE id>='000000000000000000000000000007d1'");
+        f.App.Database.Execute("UPDATE ledger_transfers SET updated_at_utc='2026-11-12 00:00:00' WHERE name='同名'; UPDATE ledger_transfers SET name=printf('候補%03d',amount) WHERE id>='00000000-0000-0000-0000-0000000007D1'");
         TransferCandidate(f, 1, "古い一致", "2020-01-01 00:00:00"); var before = f.Snapshot();
         var all = await TransferSuggestions(f); Assert.Equal(100, Names(all).Length); Assert.Equal("同名", Names(all)[0]); Assert.True(all["hasMore"]!.GetValue<bool>());
         var old = await TransferSuggestions(f, "q=" + Uri.EscapeDataString("古い一致")); Assert.Equal(new[] { "古い一致" }, Names(old)); Assert.False(old["hasMore"]!.GetValue<bool>());
@@ -35,7 +36,7 @@ public sealed partial class TransferSuggestionsApiTests
         await using var f = await RecordApiFixture.Create(); var values = new[] { "Z", "a", "あ", "\ue000", "😀" };
         for (var i = 0; i < values.Length; i++) TransferCandidate(f, i + 1, values[i]);
         Assert.Equal(values, Names(await TransferSuggestions(f)));
-        var latest = TransferCandidate(f, 10, "a", "2026-11-12 00:00:00"); f.App.Database.Execute($"UPDATE ledger_transfers SET transaction_at='1900-01-01T00:00:00' WHERE id='{latest}'");
+        var latest = TransferCandidate(f, 10, "a", "2026-11-12 00:00:00"); f.App.Database.Execute($"UPDATE ledger_transfers SET transaction_at='1900-01-01 00:00:00' WHERE id='{DbUuid(latest)}'");
         var before = f.Snapshot(); Assert.Equal(new[] { "a", "Z", "あ", "\ue000", "😀" }, Names(await TransferSuggestions(f))); Assert.Equal(before, f.Snapshot());
     }
 

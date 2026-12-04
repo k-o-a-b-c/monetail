@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Monetail.Api.Persistence;
 using Xunit;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -23,7 +24,7 @@ public sealed partial class CategoryApiTests
         await using var f = await Fixture.Create();
         var a = await f.Category("給与", "Income", "Exempt"); var b = await f.Category("食費", tax: "ReducedFood"); var c = await f.Category("新聞", tax: "ReducedNewspaper");
         await f.Call("PATCH", new { revision = Revision(b), validTo = "2000-01-01" }, suffix: Path(b));
-        f.App.Database.Execute($"UPDATE ledger_categories SET display_order=7 WHERE id='{Id(a)}'; UPDATE ledger_categories SET display_order=7 WHERE id='{Id(b)}'; UPDATE ledger_categories SET display_order=12 WHERE id='{Id(c)}'");
+        f.App.Database.Execute($"UPDATE ledger_categories SET display_order=7 WHERE id='{DbUuid(Id(a))}'; UPDATE ledger_categories SET display_order=7 WHERE id='{DbUuid(Id(b))}'; UPDATE ledger_categories SET display_order=12 WHERE id='{DbUuid(Id(c))}'");
         var other = (await Send(f.Client, "POST", "/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }, 201)).GetProperty("ledgerId").GetString()!;
         await Send(f.Client, "POST", $"/ledgers/{other}/categories", CreateInput("別科目"), 201);
         var person = (await Send(f.Client, "POST", $"/ledgers/{f.Ledger}/people", new { requestId = Guid.NewGuid(), name = "人物" }, 201)).GetProperty("people")[0].GetProperty("personId").GetString();

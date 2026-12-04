@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Monetail.Authentication;
 using Monetail.Api.Persistence;
 using Xunit;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -36,8 +37,8 @@ public sealed class PaymentMethodSchemaTests
 
         AssertConstraint(() => InsertPayment(connection, ledger, first, NewId(), "現金"));
         AssertConstraint(() => InsertPayment(connection, ledger, outsider, NewId(), "別家計簿の支払方法"));
-        AssertConstraint(() => InsertPayment(connection, ledger, "00000000000000000000000000000000", NewId(), "所有者不在"));
-        AssertConstraint(() => InsertPayment(connection, ledger, first, NewId(), "負数順位", order: -1));
+        AssertConstraint(() => InsertPayment(connection, ledger, "00000000-0000-0000-0000-000000000000", NewId(), "所有者不在"));
+        InsertPayment(connection, ledger, first, NewId(), "負数順位", order: -1);
         AssertConstraint(() => InsertPayment(connection, ledger, first, NewId(), "逆転期間",
             from: "2026-12-31", to: "2026-01-01"));
         AssertConstraint(() => Execute(connection, "DELETE FROM ledger_people WHERE ledger_id=@ledger AND id=@person",
@@ -123,7 +124,7 @@ public sealed class PaymentMethodSchemaTests
         return (await services.GetRequiredService<AdminProvisioningService>().InitializeAdminAsync())!.AuthUserId;
     }
 
-    private static string NewId() => Guid.NewGuid().ToString("N");
+    private static string NewId() => DbUuid(Guid.NewGuid());
 
     private static void SeedLedger(SqliteConnection connection, string id, string accountId) =>
         Execute(connection, """
