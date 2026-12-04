@@ -60,7 +60,7 @@ public sealed partial class TransferListApiTests
     {
         await using var f = await RecordApiFixture.Create(); var ids = SeedTransferList(f, 101); var page = await TransferPage(f, "month=all");
         var cursor = page["nextCursor"]!.GetValue<string>();
-        f.App.Database.Execute($"DELETE FROM ledger_transfers WHERE transfer_id='{ids[1]}'"); // 前ページの末尾が消えても、位置自体で続ける。
+        f.App.Database.Execute($"DELETE FROM ledger_transfers WHERE id='{ids[1]}'"); // 前ページの末尾が消えても、位置自体で続ける。
         using var host = f.App.NewFactory(); using var client = f.App.Client(host); await f.App.LoginAsync(client);
         var next = await TransferPage(f, "month=all&cursor=" + Uri.EscapeDataString(cursor), client: client);
         Assert.Single(next["transfers"]!.AsArray()); Assert.Equal(D(ids[0]), next["transfers"]![0]!["transferId"]!.GetValue<string>()); Assert.Null(next["nextCursor"]);

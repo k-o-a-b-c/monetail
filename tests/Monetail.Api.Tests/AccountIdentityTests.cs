@@ -18,7 +18,7 @@ public class AccountIdentityTests
         await using var app = await LoginTestApp.CreateAsync();
         Assert.DoesNotContain("m_user", app.Database.Tables());
         Assert.DoesNotContain("auth_user_links", app.Database.Tables());
-        app.Database.Execute("UPDATE AspNetUsers SET DisplayName='アカウント自身の名前'");
+        app.Database.Execute("UPDATE AspNetUsers SET display_name='アカウント自身の名前'");
         using var client = app.Client();
         var options = await app.BeginAsync(client);
         using var login = await app.VerifyAsync(client, app.Assertion(options));
@@ -106,12 +106,12 @@ public class AccountIdentityTests
             await LoginTestApp.CsrfAsync(client);
             using var begin = await client.PostAsJsonAsync("/auth/enrollment/options", new { token = issued.Token(), displayName = maximumLength ? name : $"  {name}  " });
             Assert.Equal(HttpStatusCode.OK, begin.StatusCode);
-            Assert.Equal(1L, app.Database.Scalar($"SELECT COUNT(*) FROM AspNetUsers WHERE Id='{issued.AuthUserId}' AND DisplayName IS NULL"));
+            Assert.Equal(1L, app.Database.Scalar($"SELECT COUNT(*) FROM AspNetUsers WHERE Id='{issued.AuthUserId}' AND display_name IS NULL"));
             var options = await begin.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Equal(name, options.GetProperty("user").GetProperty("displayName").GetString());
             using var completed = await client.PostAsJsonAsync("/auth/enrollment/verify", new { credential = app.Attestation(options, RandomNumberGenerator.GetBytes(32)) });
             Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
-            Assert.Equal(name, app.Database.Scalar($"SELECT DisplayName FROM AspNetUsers WHERE Id='{issued.AuthUserId}'"));
+            Assert.Equal(name, app.Database.Scalar($"SELECT display_name FROM AspNetUsers WHERE Id='{issued.AuthUserId}'"));
             using var anonymous = await client.GetAsync("/auth/me");
             Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
         }
@@ -139,7 +139,7 @@ public class AccountIdentityTests
         Assert.Equal("本人が決めた名前", options.GetProperty("user").GetProperty("displayName").GetString());
         using var completed = await client.PostAsJsonAsync("/auth/enrollment/verify", new { credential = app.Attestation(options, RandomNumberGenerator.GetBytes(32)) });
         Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
-        Assert.Equal("本人が決めた名前", app.Database.Scalar($"SELECT DisplayName FROM AspNetUsers WHERE Id='{issued.AuthUserId}'"));
+        Assert.Equal("本人が決めた名前", app.Database.Scalar($"SELECT display_name FROM AspNetUsers WHERE Id='{issued.AuthUserId}'"));
     }
 
     /// <summary>初回登録待ちのアカウントと有効な登録コードを用意する。</summary>

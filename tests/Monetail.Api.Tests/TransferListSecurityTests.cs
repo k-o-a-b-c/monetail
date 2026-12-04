@@ -72,7 +72,7 @@ public sealed partial class TransferListApiTests
             payments.Add((await payment.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonObject>())!["paymentMethodId"]!.GetValue<string>());
         }
         // 支払方法IDも家計簿間で同じ値を許す。EXISTSの家計簿条件が欠けると、この別所有者が漏れる。
-        f.App.Database.Execute($"INSERT INTO ledger_payment_methods(ledger_id,payment_method_id,owner_person_id,name,display_order,revision) VALUES('{otherLedger}','{f.Payment}','{otherPerson}','同一ID別所有',2,'{Guid.NewGuid():N}')");
+        f.App.Database.Execute($"INSERT INTO ledger_payment_methods(ledger_id,id,owner_person_id,name,display_order,revision) VALUES('{otherLedger}','{f.Payment}','{otherPerson}','同一ID別所有',2,'{Guid.NewGuid():N}')");
         SeedTransferList(f, 1, payments[0], payments[1], name: "別家計簿の非公開名", ledger: otherLedger); var before = f.Snapshot();
         var page = await TransferPage(f, "month=all"); Assert.Equal("振替", Assert.Single(page["transfers"]!.AsArray())!["name"]!.GetValue<string>());
         Assert.Empty((await TransferPage(f, "month=all&ownerPersonId=" + D(otherPerson)))["transfers"]!.AsArray());

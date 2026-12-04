@@ -21,10 +21,10 @@ public sealed partial class PaymentMethodApiTests
         f.App.Database.Execute($"UPDATE ledger_payment_methods SET display_order=display_order+7 WHERE owner_person_id='{f.Owner}'");
         f.App.Database.Execute($"UPDATE ledger_payment_methods SET display_order=9 WHERE owner_person_id='{f.Other}'");
         var before = f.OwnerVersion(); var other = f.OwnerVersion(f.Other);
-        var personData = f.App.Database.Scalar("SELECT group_concat(revision || ':' || payment_order_revision) FROM ledger_people WHERE person_id='" + f.Other + "'");
-        var personRevision = f.App.Database.Scalar($"SELECT revision FROM ledger_people WHERE person_id='{f.Owner}'");
+        var personData = f.App.Database.Scalar("SELECT group_concat(revision || ':' || payment_order_revision) FROM ledger_people WHERE id='" + f.Other + "'");
+        var personRevision = f.App.Database.Scalar($"SELECT revision FROM ledger_people WHERE id='{f.Owner}'");
         var peopleOrder = f.App.Database.Scalar($"SELECT people_order_revision FROM ledgers WHERE id='{f.Ledger}'");
-        var paymentData = f.App.Database.Scalar("SELECT group_concat(payment_method_id || ':' || revision || ':' || name || ':' || coalesce(valid_to,'')) FROM ledger_payment_methods");
+        var paymentData = f.App.Database.Scalar("SELECT group_concat(id || ':' || revision || ':' || name || ':' || coalesce(valid_to,'')) FROM ledger_payment_methods");
         var result = await Order(f, [PaymentId(second), PaymentId(first)]);
         var rows = result.GetProperty("paymentMethods").EnumerateArray().Where(r => r.GetProperty("ownerPersonId").GetString() == f.Owner).ToArray();
         Assert.Equal(new[] { PaymentId(second), PaymentId(first) }, rows.Select(PaymentId));
@@ -32,10 +32,10 @@ public sealed partial class PaymentMethodApiTests
         Assert.Equal("2000-01-01", rows[1].GetProperty("validTo").GetString());
         Assert.NotEqual(before, f.OwnerVersion()); Assert.Equal(other, f.OwnerVersion(f.Other));
         Assert.Equal(9, result.GetProperty("paymentMethods").EnumerateArray().Single(r => r.GetProperty("ownerPersonId").GetString() == f.Other).GetProperty("displayOrder").GetInt32());
-        Assert.Equal(personRevision, f.App.Database.Scalar($"SELECT revision FROM ledger_people WHERE person_id='{f.Owner}'"));
+        Assert.Equal(personRevision, f.App.Database.Scalar($"SELECT revision FROM ledger_people WHERE id='{f.Owner}'"));
         Assert.Equal(peopleOrder, f.App.Database.Scalar($"SELECT people_order_revision FROM ledgers WHERE id='{f.Ledger}'"));
-        Assert.Equal(personData, f.App.Database.Scalar("SELECT group_concat(revision || ':' || payment_order_revision) FROM ledger_people WHERE person_id='" + f.Other + "'"));
-        Assert.Equal(paymentData, f.App.Database.Scalar("SELECT group_concat(payment_method_id || ':' || revision || ':' || name || ':' || coalesce(valid_to,'')) FROM ledger_payment_methods"));
+        Assert.Equal(personData, f.App.Database.Scalar("SELECT group_concat(revision || ':' || payment_order_revision) FROM ledger_people WHERE id='" + f.Other + "'"));
+        Assert.Equal(paymentData, f.App.Database.Scalar("SELECT group_concat(id || ':' || revision || ':' || name || ':' || coalesce(valid_to,'')) FROM ledger_payment_methods"));
         Assert.Equal(f.OwnerVersion(), result.GetProperty("ownerOrderRevisions").EnumerateArray().Single(p => p.GetProperty("personId").GetString() == f.Owner).GetProperty("orderRevision").GetString());
     }
 
@@ -159,7 +159,7 @@ public sealed partial class PaymentMethodApiTests
     public async Task OrderFinalAuthorizationRecheckRollsBackChanges(string change)
     {
         await using var f = await Fixture.Create(); var a = PaymentId(await f.Payment()); var b = PaymentId(await f.Payment("カード")); f.Role("Editor", true);
-        var mutation = change switch { "role" => "UPDATE ledger_members SET role='Viewer'", "person" => $"UPDATE ledger_members SET person_id='{f.Other}'", "session" => "UPDATE auth_sessions SET RevokedAtUtc=CreatedAtUtc", _ => "DELETE FROM ledger_members" };
+        var mutation = change switch { "role" => "UPDATE ledger_members SET role='Viewer'", "person" => $"UPDATE ledger_members SET person_id='{f.Other}'", "session" => "UPDATE auth_sessions SET revoked_at_utc=created_at_utc", _ => "DELETE FROM ledger_members" };
         f.App.Database.Execute($"CREATE TRIGGER change_actor AFTER UPDATE OF payment_order_revision ON ledger_people BEGIN {mutation}; END");
         var before = f.Snapshot(); await Order(f, [b, a], status: change == "session" ? 401 : change == "membership" ? 404 : 403); Assert.Equal(before, f.Snapshot());
     }

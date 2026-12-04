@@ -50,7 +50,7 @@ public sealed partial class LedgerManagementService
                 var count = await context.Database.ExecuteSqlAsync($"""
                     INSERT INTO operation_requests(request_id,operation_type,actor_auth_user_id,request_hash,result_id,created_at_utc)
                     SELECT {input.RequestId},{"transfer.update"},{actor.Session.AuthUserId},{hash},{id},{Now}
-                    WHERE EXISTS(SELECT 1 FROM ledger_transfers WHERE ledger_id={ledger} AND transfer_id={id} AND revision={update.Revision})
+                    WHERE EXISTS(SELECT 1 FROM ledger_transfers WHERE ledger_id={ledger} AND id={id} AND revision={update.Revision})
                     """, token);
                 if (count != 1) throw await TransferConflictAsync(ledger, id, owners, actor, token);
             }

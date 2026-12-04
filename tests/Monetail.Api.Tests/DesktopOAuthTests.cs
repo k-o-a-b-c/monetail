@@ -138,7 +138,7 @@ public partial class DesktopOAuthTests
         Assert.Equal(original.GetProperty("expiresAtUtc").GetString(), current.GetProperty("expiresAtUtc").GetString());
         Assert.Equal(original.GetProperty("verifiedAtUtc").GetString(), current.GetProperty("verifiedAtUtc").GetString());
         Assert.Equal(2L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions"));
-        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE RevokedAtUtc IS NOT NULL"));
+        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE revoked_at_utc IS NOT NULL"));
         using var create = await native.PostAsJsonAsync("/ledgers", new { name = "Windowsからの家計簿", requestId = Guid.NewGuid() });
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         var list = await native.GetFromJsonAsync<JsonElement>("/ledgers");
@@ -243,9 +243,9 @@ public partial class DesktopOAuthTests
         var tokens = await IssueAsync(app, browser, native);
         switch (change)
         {
-            case "disabled": app.Database.Execute("UPDATE AspNetUsers SET IsEnabled=0"); break;
-            case "session": app.Database.Execute("UPDATE auth_sessions SET RevokedAtUtc='2026-10-28'"); break;
-            case "expired": app.Database.Execute("UPDATE auth_sessions SET ExpiresAtUtc='2000-01-01'"); break;
+            case "disabled": app.Database.Execute("UPDATE AspNetUsers SET is_enabled=0"); break;
+            case "session": app.Database.Execute("UPDATE auth_sessions SET revoked_at_utc='2026-10-28'"); break;
+            case "expired": app.Database.Execute("UPDATE auth_sessions SET expires_at_utc='2000-01-01'"); break;
         }
         using var read = await native.GetAsync("/ledgers");
         Assert.Equal(HttpStatusCode.Unauthorized, read.StatusCode);

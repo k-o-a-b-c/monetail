@@ -78,7 +78,7 @@ public class LedgerRateLimitTests
         using var anonymousRead = await anonymous.GetAsync("/ledgers");
         Assert.Equal(HttpStatusCode.Unauthorized, anonymousRead.StatusCode);
 
-        app.Database.Execute($"UPDATE auth_sessions SET RevokedAtUtc=CreatedAtUtc WHERE AuthUserId='{app.UserId}'");
+        app.Database.Execute($"UPDATE auth_sessions SET revoked_at_utc=created_at_utc WHERE auth_user_id='{app.UserId}'");
         using var revokedRead = await first.GetAsync("/ledgers");
         Assert.Equal(HttpStatusCode.Unauthorized, revokedRead.StatusCode);
     }

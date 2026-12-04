@@ -71,17 +71,17 @@ public sealed class CategoryTaxSchemaTests
         // 後続テーブルの複合FKだけを模擬する。レシート機能の仮実装ではない。
         Execute(connection, """
             CREATE TABLE category_reference_probe(ledger_id TEXT NOT NULL, category_id TEXT NOT NULL,
-                FOREIGN KEY(ledger_id,category_id) REFERENCES ledger_categories(ledger_id,category_id) ON DELETE RESTRICT)
+                FOREIGN KEY(ledger_id,category_id) REFERENCES ledger_categories(ledger_id,id) ON DELETE RESTRICT)
             """);
         Constraint(() => Execute(connection, "INSERT INTO category_reference_probe VALUES(@ledger,@id)", ("@ledger", other), ("@id", id)));
         Execute(connection, "INSERT INTO category_reference_probe VALUES(@ledger,@id)", ("@ledger", ledger), ("@id", id));
-        Constraint(() => Execute(connection, "DELETE FROM ledger_categories WHERE ledger_id=@ledger AND category_id=@id", ("@ledger", ledger), ("@id", id)));
-        Execute(connection, "UPDATE ledger_categories SET name='新名', income_expense='Income', valid_to='2026-09-30' WHERE ledger_id=@ledger AND category_id=@id", ("@ledger", ledger), ("@id", id));
-        Assert.Equal("新名", Scalar(connection, "SELECT c.name FROM category_reference_probe r JOIN ledger_categories c USING(ledger_id,category_id)"));
-        Execute(connection, "UPDATE ledger_categories SET valid_to=NULL WHERE ledger_id=@ledger AND category_id=@id", ("@ledger", ledger), ("@id", id));
-        Assert.Equal(7L, Scalar(connection, "SELECT display_order FROM ledger_categories WHERE category_id=@id", ("@id", id)));
+        Constraint(() => Execute(connection, "DELETE FROM ledger_categories WHERE ledger_id=@ledger AND id=@id", ("@ledger", ledger), ("@id", id)));
+        Execute(connection, "UPDATE ledger_categories SET name='新名', income_expense='Income', valid_to='2026-09-30' WHERE ledger_id=@ledger AND id=@id", ("@ledger", ledger), ("@id", id));
+        Assert.Equal("新名", Scalar(connection, "SELECT c.name FROM category_reference_probe r JOIN ledger_categories c ON c.ledger_id=r.ledger_id AND c.id=r.category_id"));
+        Execute(connection, "UPDATE ledger_categories SET valid_to=NULL WHERE ledger_id=@ledger AND id=@id", ("@ledger", ledger), ("@id", id));
+        Assert.Equal(7L, Scalar(connection, "SELECT display_order FROM ledger_categories WHERE id=@id", ("@id", id)));
         Execute(connection, "DELETE FROM category_reference_probe");
-        Assert.Equal(1, Execute(connection, "DELETE FROM ledger_categories WHERE ledger_id=@ledger AND category_id=@id", ("@ledger", ledger), ("@id", id)));
+        Assert.Equal(1, Execute(connection, "DELETE FROM ledger_categories WHERE ledger_id=@ledger AND id=@id", ("@ledger", ledger), ("@id", id)));
     }
 
     [Theory]
@@ -119,7 +119,7 @@ public sealed class CategoryTaxSchemaTests
     {
         using var db = new AuthDatabaseFixture(); await db.InitializeAsync();
         using var connection = db.OpenForeignKeyConnection();
-        var expectedColumns = new[] { "category_id", "display_order", "income_expense", "ledger_id", "name", "revision", "tax_category_code", "valid_from", "valid_to" };
+        var expectedColumns = new[] { "display_order", "id", "income_expense", "ledger_id", "name", "revision", "tax_category_code", "valid_from", "valid_to" };
         using (var command = connection.CreateCommand())
         {
             command.CommandText = "SELECT name FROM pragma_table_info('ledger_categories') ORDER BY name";
@@ -129,7 +129,7 @@ public sealed class CategoryTaxSchemaTests
         }
         var ddl = (string)Scalar(connection, "SELECT sql FROM sqlite_schema WHERE name='ledger_categories'")!;
         foreach (var removed in new[] { "cost", "occurrence", "recurrence_months" }) Assert.DoesNotContain(removed, ddl);
-        Assert.Contains("CK_ledger_categories_income_expense", ddl);
+        Assert.Contains("ck_ledger_categories_income_expense", ddl);
         await using var services = db.CreateServices(); await using var scope = services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<ApiDbContext>();
         var expectedProperties = new[] { "DisplayOrder", "Id", "IncomeExpense", "LedgerId", "Name", "Revision", "TaxCategoryCode", "ValidFrom", "ValidTo" };
@@ -145,11 +145,11 @@ public sealed class CategoryTaxSchemaTests
         var id = Id(); InsertCategory(connection, ledger, id, "科目", order: 7);
         foreach (var income in new[] { "Income", "Expense" })
         {
-            Assert.Equal(1, Execute(connection, "UPDATE ledger_categories SET income_expense=@income WHERE ledger_id=@ledger AND category_id=@id",
+            Assert.Equal(1, Execute(connection, "UPDATE ledger_categories SET income_expense=@income WHERE ledger_id=@ledger AND id=@id",
                 ("@income", income), ("@ledger", ledger), ("@id", id)));
             Assert.Equal(income, Scalar(connection, "SELECT income_expense FROM ledger_categories"));
             Assert.Equal(7L, Scalar(connection, "SELECT display_order FROM ledger_categories"));
-            Assert.Equal(id, Scalar(connection, "SELECT category_id FROM ledger_categories"));
+            Assert.Equal(id, Scalar(connection, "SELECT id FROM ledger_categories"));
         }
     }
 
@@ -333,7 +333,7 @@ public sealed class CategoryTaxSchemaTests
         {
             ExecuteIn(connection, transaction, "UPDATE ledgers SET category_order_revision=@revision WHERE id=@ledger", ("@revision", Id()), ("@ledger", ledger));
             ExecuteIn(connection, transaction, """
-                INSERT INTO ledger_categories(ledger_id,category_id,name,valid_to,display_order,tax_category_code,income_expense,revision)
+                INSERT INTO ledger_categories(ledger_id,id,name,valid_to,display_order,tax_category_code,income_expense,revision)
                 VALUES(@ledger,@id,'ロールバック対象',NULL,0,'Standard','Expense',@revision)
                 """, ("@ledger", ledger), ("@id", Id()), ("@revision", Id()));
             Constraint(() => ExecuteIn(connection, transaction, """
@@ -381,7 +381,7 @@ public sealed class CategoryTaxSchemaTests
     private static int InsertCategory(SqliteConnection connection, string ledger, string id, string name, string? to = null,
         int order = 0, string tax = "Standard", string income = "Expense") =>
         Execute(connection, """
-            INSERT INTO ledger_categories(ledger_id,category_id,name,valid_to,display_order,tax_category_code,income_expense,revision)
+            INSERT INTO ledger_categories(ledger_id,id,name,valid_to,display_order,tax_category_code,income_expense,revision)
             VALUES(@ledger,@id,@name,@to,@order,@tax,@income,@revision)
             """, ("@ledger", ledger), ("@id", id), ("@name", name), ("@to", to), ("@order", order), ("@tax", tax),
             ("@income", income), ("@revision", Id()));

@@ -134,7 +134,7 @@ public sealed partial class ReceiptListApiTests
             _ => "month=all"
         };
         if (kind == "deleted")
-            f.App.Database.Execute($"DELETE FROM ledger_receipts WHERE receipt_id='{id}'");
+            f.App.Database.Execute($"DELETE FROM ledger_receipts WHERE id='{id}'");
         var before = f.Snapshot();
         var denied = await ListPage(f, query + "&focusReceiptId=" + D(id), 404);
         var missing = await ListPage(f, query + "&focusReceiptId=" + Guid.NewGuid().ToString("D"), 404);
@@ -157,8 +157,8 @@ public sealed partial class ReceiptListApiTests
         });
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         var other = (await create.Content.ReadFromJsonAsync<JsonObject>())!["ledgerId"]!.GetValue<string>();
-        f.App.Database.Execute($"INSERT INTO ledger_people(ledger_id,person_id,name,display_order,revision,payment_order_revision) SELECT '{other}',person_id,name,display_order,revision,payment_order_revision FROM ledger_people WHERE ledger_id='{f.Ledger}'");
-        f.App.Database.Execute($"INSERT INTO ledger_payment_methods(ledger_id,payment_method_id,owner_person_id,name,display_order,revision) SELECT '{other}',payment_method_id,owner_person_id,name,display_order,revision FROM ledger_payment_methods WHERE ledger_id='{f.Ledger}'");
+        f.App.Database.Execute($"INSERT INTO ledger_people(ledger_id,id,name,display_order,revision,payment_order_revision) SELECT '{other}',id,name,display_order,revision,payment_order_revision FROM ledger_people WHERE ledger_id='{f.Ledger}'");
+        f.App.Database.Execute($"INSERT INTO ledger_payment_methods(ledger_id,id,owner_person_id,name,display_order,revision) SELECT '{other}',id,owner_person_id,name,display_order,revision FROM ledger_payment_methods WHERE ledger_id='{f.Ledger}'");
         var original = f.Ledger;
         f.Ledger = other;
         var foreign = SeedList(f, 1, start: 1000, shop: "他家計簿の非公開名")[0];

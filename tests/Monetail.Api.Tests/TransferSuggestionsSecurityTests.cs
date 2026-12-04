@@ -89,7 +89,7 @@ public sealed partial class TransferSuggestionsApiTests
                 else
                 {
                     using var mutate = command.Connection!.CreateCommand(); mutate.Transaction = command.Transaction;
-                    mutate.CommandText = change switch { "member" => "DELETE FROM ledger_members", "session" => "UPDATE auth_sessions SET RevokedAtUtc=CreatedAtUtc", "role" => "UPDATE ledger_members SET role='Viewer'", _ => $"UPDATE ledger_members SET person_id='{person}'" }; await mutate.ExecuteNonQueryAsync(token);
+                    mutate.CommandText = change switch { "member" => "DELETE FROM ledger_members", "session" => "UPDATE auth_sessions SET revoked_at_utc=created_at_utc", "role" => "UPDATE ledger_members SET role='Viewer'", _ => $"UPDATE ledger_members SET person_id='{person}'" }; await mutate.ExecuteNonQueryAsync(token);
                 }
             }
             return result;

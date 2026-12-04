@@ -29,7 +29,7 @@ public sealed partial class ReceiptWriteApiTests
                 case "expense": Line(input)["expenseType"] = "Fixed"; break;
                 case "person":
                     person = Guid.NewGuid().ToString("N");
-                    f.App.Database.Execute($"INSERT INTO ledger_people(ledger_id,person_id,name,display_order,revision,payment_order_revision) VALUES('{f.Ledger}','{person}','子',2,'{Guid.NewGuid():N}','{Guid.NewGuid():N}')");
+                    f.App.Database.Execute($"INSERT INTO ledger_people(ledger_id,id,name,display_order,revision,payment_order_revision) VALUES('{f.Ledger}','{person}','子',2,'{Guid.NewGuid():N}','{Guid.NewGuid():N}')");
                     Line(input)["personIds"] = new JsonArray(D(person)); break;
                 default: payment = f.OtherPayment; person = f.Other; input["paymentMethodId"] = D(payment); break;
             }
@@ -37,10 +37,10 @@ public sealed partial class ReceiptWriteApiTests
         f.App.Database.Execute(kind switch
         {
             "tax" => "DELETE FROM tax_rate_history",
-            "category" => $"UPDATE ledger_categories SET valid_to='2026-10-31' WHERE category_id='{category}'",
-            "payment" => $"UPDATE ledger_payment_methods SET valid_to='2026-10-31' WHERE payment_method_id='{payment}'",
-            "expense" => $"UPDATE ledger_categories SET income_expense='Income' WHERE category_id='{category}'",
-            _ => $"UPDATE ledger_people SET valid_to='2026-10-31' WHERE person_id='{person}'"
+            "category" => $"UPDATE ledger_categories SET valid_to='2026-10-31' WHERE id='{category}'",
+            "payment" => $"UPDATE ledger_payment_methods SET valid_to='2026-10-31' WHERE id='{payment}'",
+            "expense" => $"UPDATE ledger_categories SET income_expense='Income' WHERE id='{category}'",
+            _ => $"UPDATE ledger_people SET valid_to='2026-10-31' WHERE id='{person}'"
         });
         var before = f.Snapshot(); var error = (await f.Call(mode == "POST" ? "POST" : "PUT", input, 400, mode == "POST" ? "" : "/" + id))!;
         Assert.Equal("invalid_input", error["code"]!.GetValue<string>()); Assert.NotNull(error["field"]);
@@ -75,7 +75,7 @@ public sealed partial class ReceiptWriteApiTests
         var mutation = change switch
         {
             "role" => "UPDATE ledger_members SET role='Viewer'", "owner" => $"UPDATE ledger_members SET person_id='{f.Other}'",
-            "member" => "DELETE FROM ledger_members", _ => "UPDATE auth_sessions SET RevokedAtUtc=CreatedAtUtc"
+            "member" => "DELETE FROM ledger_members", _ => "UPDATE auth_sessions SET revoked_at_utc=created_at_utc"
         };
         var action = method == "POST" ? "INSERT" : method == "PUT" ? "UPDATE" : "DELETE";
         f.App.Database.Execute($"CREATE TRIGGER mutate_actor AFTER {action} ON ledger_receipts BEGIN {mutation}; END");
@@ -139,15 +139,15 @@ public sealed partial class ReceiptWriteApiTests
             }
             Assert.Equal(before, f.Snapshot());
         }
-        var personRevision = (string)f.App.Database.Scalar($"SELECT revision FROM ledger_people WHERE person_id='{f.Other}'")!;
+        var personRevision = (string)f.App.Database.Scalar($"SELECT revision FROM ledger_people WHERE id='{f.Other}'")!;
         await Check($"/ledgers/{f.Ledger}/people/{f.Other}", new JsonObject { ["revision"] = personRevision, ["validTo"] = "2026-10-31" },
             HttpStatusCode.Conflict, "person_period_conflict", "validTo");
-        personRevision = (string)f.App.Database.Scalar($"SELECT revision FROM ledger_people WHERE person_id='{f.Owner}'")!;
+        personRevision = (string)f.App.Database.Scalar($"SELECT revision FROM ledger_people WHERE id='{f.Owner}'")!;
         await Check($"/ledgers/{f.Ledger}/people/{f.Owner}", new JsonObject { ["revision"] = personRevision, ["validFrom"] = "2026-11-11" },
             HttpStatusCode.Conflict, "person_period_conflict", "validFrom");
-        var payRevision = (string)f.App.Database.Scalar($"SELECT revision FROM ledger_payment_methods WHERE payment_method_id='{f.Payment}'")!;
+        var payRevision = (string)f.App.Database.Scalar($"SELECT revision FROM ledger_payment_methods WHERE id='{f.Payment}'")!;
         await Check($"/ledgers/{f.Ledger}/payment-methods/{f.Payment}", new JsonObject { ["revision"] = payRevision, ["validTo"] = "2026-10-31" }, HttpStatusCode.BadRequest);
-        var catRevision = (string)f.App.Database.Scalar($"SELECT revision FROM ledger_categories WHERE category_id='{f.Category}'")!;
+        var catRevision = (string)f.App.Database.Scalar($"SELECT revision FROM ledger_categories WHERE id='{f.Category}'")!;
         await Check($"/ledgers/{f.Ledger}/categories/{f.Category}", new JsonObject { ["revision"] = catRevision, ["incomeExpense"] = "Income" }, HttpStatusCode.BadRequest);
     }
 

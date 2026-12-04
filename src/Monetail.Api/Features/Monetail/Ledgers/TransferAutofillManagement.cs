@@ -25,7 +25,7 @@ public sealed partial class LedgerManagementService
         TransferAutofillRow? selected = null;
         if (validSource)
         {
-            var conditions = new List<string> { "t.ledger_id=@ledger", "t.name COLLATE BINARY=@name", "f.payment_method_id<>p.payment_method_id" };
+            var conditions = new List<string> { "t.ledger_id=@ledger", "t.name COLLATE BINARY=@name", "f.id<>p.id" };
             var parameters = new List<object> { new SqliteParameter("@ledger", ledger), new SqliteParameter("@name", filter.Name), new SqliteParameter("@date", filter.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)) };
             foreach (var alias in new[] { "f", "fp", "p", "pp" })
                 conditions.Add($"({alias}.valid_from IS NULL OR {alias}.valid_from<=@date) AND ({alias}.valid_to IS NULL OR {alias}.valid_to>=@date)");
@@ -41,12 +41,12 @@ public sealed partial class LedgerManagementService
             var sql = $"""
                 SELECT t.from_payment_method_id AS FromPaymentMethodId,t.to_payment_method_id AS ToPaymentMethodId
                 FROM ledger_transfers t
-                JOIN ledger_payment_methods f ON f.ledger_id=t.ledger_id AND f.payment_method_id=t.from_payment_method_id
-                JOIN ledger_people fp ON fp.ledger_id=f.ledger_id AND fp.person_id=f.owner_person_id
-                JOIN ledger_payment_methods p ON p.ledger_id=t.ledger_id AND p.payment_method_id=t.to_payment_method_id
-                JOIN ledger_people pp ON pp.ledger_id=p.ledger_id AND pp.person_id=p.owner_person_id
+                JOIN ledger_payment_methods f ON f.ledger_id=t.ledger_id AND f.id=t.from_payment_method_id
+                JOIN ledger_people fp ON fp.ledger_id=f.ledger_id AND fp.id=f.owner_person_id
+                JOIN ledger_payment_methods p ON p.ledger_id=t.ledger_id AND p.id=t.to_payment_method_id
+                JOIN ledger_people pp ON pp.ledger_id=p.ledger_id AND pp.id=p.owner_person_id
                 WHERE {string.Join(" AND ", conditions)}
-                ORDER BY t.updated_at_utc DESC,t.transfer_id COLLATE BINARY DESC LIMIT 1
+                ORDER BY t.updated_at_utc DESC,t.id COLLATE BINARY DESC LIMIT 1
                 """;
             selected = (await context.Database.SqlQueryRaw<TransferAutofillRow>(sql, parameters.ToArray()).ToArrayAsync(token)).FirstOrDefault();
         }

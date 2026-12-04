@@ -17,21 +17,21 @@ public static class LedgerReceiptModel
         {
             receipt.ToTable("ledger_receipts", table =>
             {
-                table.HasCheckConstraint("CK_ledger_receipts_transaction_at",
+                table.HasCheckConstraint("ck_ledger_receipts_transaction_at",
                     "length(transaction_at) = 19 AND transaction_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]' " +
                     "AND transaction_at >= '0001-01-01T00:00:00' AND COALESCE(strftime('%Y-%m-%dT%H:%M:%S', transaction_at, '+0 seconds') = transaction_at, 0)");
-                table.HasCheckConstraint("CK_ledger_receipts_tax_inclusion", "tax_inclusion_mode IN (0,1)");
-                table.HasCheckConstraint("CK_ledger_receipts_tax_rounding", "tax_rounding_mode IN ('floor','half_up')");
-                table.HasCheckConstraint("CK_ledger_receipts_total", Int32("total_amount"));
-                table.HasCheckConstraint("CK_ledger_receipts_memo", "memo IS NULL OR length(memo) BETWEEN 1 AND 100");
-                table.HasCheckConstraint("CK_ledger_receipts_recurrence",
+                table.HasCheckConstraint("ck_ledger_receipts_tax_inclusion", "tax_inclusion_mode IN (0,1)");
+                table.HasCheckConstraint("ck_ledger_receipts_tax_rounding", "tax_rounding_mode IN ('floor','half_up')");
+                table.HasCheckConstraint("ck_ledger_receipts_total", Int32("total_amount"));
+                table.HasCheckConstraint("ck_ledger_receipts_memo", "memo IS NULL OR length(memo) BETWEEN 1 AND 100");
+                table.HasCheckConstraint("ck_ledger_receipts_recurrence",
                     "(recurrence_interval IS NULL AND recurrence_unit IS NULL) OR " +
                     "(recurrence_interval IS NOT NULL AND recurrence_unit IS NOT NULL AND " +
                     "typeof(recurrence_interval) = 'integer' AND recurrence_interval BETWEEN 1 AND 2147483647 AND recurrence_unit IN ('Week','Month','Year'))");
             });
             receipt.HasKey(row => new { row.LedgerId, row.Id });
             receipt.Property(row => row.LedgerId).HasColumnName("ledger_id");
-            receipt.Property(row => row.Id).HasColumnName("receipt_id").ValueGeneratedNever();
+            receipt.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();
             receipt.Property(row => row.TransactionAt).HasColumnName("transaction_at").HasColumnType("TEXT")
                 .HasConversion(value => value.ToString(LocalTimestampFormat, CultureInfo.InvariantCulture),
                     value => DateTime.ParseExact(value, LocalTimestampFormat, CultureInfo.InvariantCulture, DateTimeStyles.None));
@@ -58,10 +58,10 @@ public static class LedgerReceiptModel
         builder.Entity<LedgerReceiptGroup>(group =>
         {
             group.ToTable("ledger_receipt_groups", table =>
-                table.HasCheckConstraint("CK_ledger_receipt_groups_memo", "memo IS NULL OR length(memo) > 0"));
+                table.HasCheckConstraint("ck_ledger_receipt_groups_memo", "memo IS NULL OR length(memo) > 0"));
             group.HasKey(row => new { row.LedgerId, row.Id });
             group.Property(row => row.LedgerId).HasColumnName("ledger_id");
-            group.Property(row => row.Id).HasColumnName("group_id").ValueGeneratedNever();
+            group.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();
             group.Property(row => row.ReceiptId).HasColumnName("receipt_id").IsRequired();
             group.Property(row => row.CategoryId).HasColumnName("category_id").IsRequired();
             group.Property(row => row.Memo).HasColumnName("memo");
@@ -73,17 +73,17 @@ public static class LedgerReceiptModel
         {
             detail.ToTable("ledger_receipt_details", table =>
             {
-                table.HasCheckConstraint("CK_ledger_receipt_details_order", "typeof(display_order) = 'integer' AND display_order BETWEEN 0 AND 2147483647");
-                table.HasCheckConstraint("CK_ledger_receipt_details_memo", "memo IS NULL OR length(memo) > 0");
-                table.HasCheckConstraint("CK_ledger_receipt_details_price", Int32("unit_price"));
-                table.HasCheckConstraint("CK_ledger_receipt_details_discount_amount", Int32("unit_discount_amount"));
-                table.HasCheckConstraint("CK_ledger_receipt_details_quantity", "typeof(quantity) = 'integer' AND quantity BETWEEN 1 AND 2147483647");
-                table.HasCheckConstraint("CK_ledger_receipt_details_expense", "expense_type IN ('Fixed','Variable','Excluded')");
-                table.HasCheckConstraint("CK_ledger_receipt_details_occurrence", "occurrence_type IN ('Regular','Irregular','Temporary')");
+                table.HasCheckConstraint("ck_ledger_receipt_details_order", "typeof(display_order) = 'integer' AND display_order BETWEEN 0 AND 2147483647");
+                table.HasCheckConstraint("ck_ledger_receipt_details_memo", "memo IS NULL OR length(memo) > 0");
+                table.HasCheckConstraint("ck_ledger_receipt_details_price", Int32("unit_price"));
+                table.HasCheckConstraint("ck_ledger_receipt_details_discount_amount", Int32("unit_discount_amount"));
+                table.HasCheckConstraint("ck_ledger_receipt_details_quantity", "typeof(quantity) = 'integer' AND quantity BETWEEN 1 AND 2147483647");
+                table.HasCheckConstraint("ck_ledger_receipt_details_expense", "expense_type IN ('Fixed','Variable','Excluded')");
+                table.HasCheckConstraint("ck_ledger_receipt_details_occurrence", "occurrence_type IN ('Regular','Irregular','Temporary')");
             });
             detail.HasKey(row => new { row.LedgerId, row.Id });
             detail.Property(row => row.LedgerId).HasColumnName("ledger_id");
-            detail.Property(row => row.Id).HasColumnName("detail_id").ValueGeneratedNever();
+            detail.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();
             detail.Property(row => row.GroupId).HasColumnName("group_id").IsRequired();
             detail.Property(row => row.DisplayOrder).HasColumnName("display_order");
             detail.Property(row => row.Name).HasColumnName("name").HasMaxLength(100).IsRequired();

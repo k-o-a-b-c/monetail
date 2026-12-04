@@ -34,11 +34,11 @@ public class PasskeyEnrollmentTests
         using var response = await app.VerifyAsync(client, Credential(options));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.DoesNotContain(response.Headers.GetValues("Set-Cookie"), cookie => cookie.Contains("Identity.Application"));
-        Assert.Equal(1L, app.Database.Scalar("SELECT IsEnabled FROM AspNetUsers"));
+        Assert.Equal(1L, app.Database.Scalar("SELECT is_enabled FROM AspNetUsers"));
         Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_self_registration_completions"));
-        Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM auth_enrollment_codes WHERE ConsumedAtUtc IS NOT NULL"));
-        Assert.Equal("同じ名前", app.Database.Scalar("SELECT DisplayName FROM AspNetUsers"));
+        Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM auth_enrollment_codes WHERE consumed_at_utc IS NOT NULL"));
+        Assert.Equal("同じ名前", app.Database.Scalar("SELECT display_name FROM AspNetUsers"));
         Assert.Equal(before, app.Database.Snapshot(tables));
         using var replay = await app.VerifyAsync(client, Credential(options));
         Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
@@ -73,9 +73,9 @@ public class PasskeyEnrollmentTests
         switch (mode)
         {
             case "expired": app.Time.Advance(TimeSpan.FromMinutes(30)); break;
-            case "revoked": app.Database.Execute("UPDATE auth_enrollment_codes SET RevokedAtUtc=CreatedAtUtc"); break;
-            case "consumed": app.Database.Execute("UPDATE auth_enrollment_codes SET ConsumedAtUtc=CreatedAtUtc"); break;
-            case "purpose": app.Database.Execute("UPDATE auth_enrollment_codes SET Purpose='other'"); break;
+            case "revoked": app.Database.Execute("UPDATE auth_enrollment_codes SET revoked_at_utc=created_at_utc"); break;
+            case "consumed": app.Database.Execute("UPDATE auth_enrollment_codes SET consumed_at_utc=created_at_utc"); break;
+            case "purpose": app.Database.Execute("UPDATE auth_enrollment_codes SET purpose='other'"); break;
         }
         var before = app.Database.Snapshot(app.Database.Tables());
         using var client = app.Client();
@@ -128,8 +128,8 @@ public class PasskeyEnrollmentTests
                 break;
             case "expired": app.Time.Advance(TimeSpan.FromMinutes(1)); break;
             case "challenge-expired": app.Time.Advance(TimeSpan.FromMinutes(5)); break;
-            case "disabled-code": app.Database.Execute("UPDATE auth_enrollment_codes SET RevokedAtUtc=CreatedAtUtc"); break;
-            case "enabled": app.Database.Execute("UPDATE AspNetUsers SET IsEnabled=1"); break;
+            case "disabled-code": app.Database.Execute("UPDATE auth_enrollment_codes SET revoked_at_utc=created_at_utc"); break;
+            case "enabled": app.Database.Execute("UPDATE AspNetUsers SET is_enabled=1"); break;
         }
         var before = app.Database.Snapshot(app.Database.Tables());
         using var response = await app.VerifyAsync(client, Credential(options));
@@ -194,7 +194,7 @@ public class PasskeyEnrollmentTests
             Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
             Assert.Single(responses, response => response.StatusCode == HttpStatusCode.BadRequest);
             Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
-            Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM auth_enrollment_codes WHERE ConsumedAtUtc IS NOT NULL"));
+            Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM auth_enrollment_codes WHERE consumed_at_utc IS NOT NULL"));
         }
         finally { foreach (var response in responses) response.Dispose(); }
     }
@@ -310,10 +310,10 @@ public class PasskeyEnrollmentTests
     /// <summary>登録失敗でアカウント・パスキー・コードを変更していないことを確認する。</summary>
     private static void AssertUnregistered(EnrollmentApp app)
     {
-        Assert.Equal(0L, app.Database.Scalar("SELECT IsEnabled FROM AspNetUsers"));
-        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers WHERE DisplayName IS NOT NULL"));
+        Assert.Equal(0L, app.Database.Scalar("SELECT is_enabled FROM AspNetUsers"));
+        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers WHERE display_name IS NOT NULL"));
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
-        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_enrollment_codes WHERE ConsumedAtUtc IS NOT NULL"));
+        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_enrollment_codes WHERE consumed_at_utc IS NOT NULL"));
     }
 
     /// <summary>合成EC公開鍵のWebAuthn応答を作り、本番と同じIdentity検証へ渡す。</summary>

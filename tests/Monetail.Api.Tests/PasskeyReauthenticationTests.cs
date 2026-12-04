@@ -145,9 +145,9 @@ public class PasskeyReauthenticationTests
         var options = await BeginAsync(client);
         switch (change)
         {
-            case "disabled": app.Database.Execute("UPDATE AspNetUsers SET IsEnabled=0"); break;
-            case "revoked": app.Database.Execute("UPDATE auth_sessions SET RevokedAtUtc=CreatedAtUtc"); break;
-            case "expired": app.Database.Execute("UPDATE auth_sessions SET ExpiresAtUtc=CreatedAtUtc"); break;
+            case "disabled": app.Database.Execute("UPDATE AspNetUsers SET is_enabled=0"); break;
+            case "revoked": app.Database.Execute("UPDATE auth_sessions SET revoked_at_utc=created_at_utc"); break;
+            case "expired": app.Database.Execute("UPDATE auth_sessions SET expires_at_utc=created_at_utc"); break;
             case "key": app.Database.Execute("DELETE FROM AspNetUserPasskeys"); break;
             case "challenge": app.Time.Advance(TimeSpan.FromMinutes(5)); break;
             case "store": app.Database.Execute("ALTER TABLE auth_sessions RENAME TO inaccessible_sessions"); break;
@@ -245,7 +245,7 @@ public class PasskeyReauthenticationTests
         {
             "key" => "BEFORE UPDATE ON AspNetUserPasskeys BEGIN SELECT RAISE(ABORT,'injected'); END",
             "verification" => "BEFORE UPDATE ON auth_sessions BEGIN SELECT RAISE(ABORT,'injected'); END",
-            _ => "AFTER UPDATE ON AspNetUserPasskeys BEGIN UPDATE auth_sessions SET RevokedAtUtc=CreatedAtUtc; END"
+            _ => "AFTER UPDATE ON AspNetUserPasskeys BEGIN UPDATE auth_sessions SET revoked_at_utc=created_at_utc; END"
         };
         app.Database.Execute("CREATE TRIGGER fail_reauthentication " + trigger);
         var before = app.Database.Snapshot(app.Database.Tables());

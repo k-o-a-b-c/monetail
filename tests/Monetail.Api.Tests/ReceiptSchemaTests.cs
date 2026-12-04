@@ -371,10 +371,10 @@ public sealed partial class ReceiptSchemaTests
         {
             using var command = connection.CreateCommand(); command.Transaction = transaction;
             command.CommandText = """
-                INSERT INTO ledger_receipts(ledger_id,receipt_id,transaction_at,shop_name,payment_method_id,tax_inclusion_mode,tax_rounding_mode,total_amount,revision,created_by_auth_user_id,created_at_utc,updated_by_auth_user_id,updated_at_utc)
+                INSERT INTO ledger_receipts(ledger_id,id,transaction_at,shop_name,payment_method_id,tax_inclusion_mode,tax_rounding_mode,total_amount,revision,created_by_auth_user_id,created_at_utc,updated_by_auth_user_id,updated_at_utc)
                 VALUES($ledger,$receipt,'2026-11-10T12:34:56','店舗',$payment,0,'floor',100,$revision,$user,'2026-11-10 03:34:56',$user,'2026-11-10 03:34:56');
-                INSERT INTO ledger_receipt_groups(ledger_id,group_id,receipt_id,category_id) VALUES($ledger,$group,$receipt,$category);
-                INSERT INTO ledger_receipt_details(ledger_id,detail_id,group_id,display_order,name,unit_price,quantity,unit_discount_amount,discount_rate,expense_type,occurrence_type)
+                INSERT INTO ledger_receipt_groups(ledger_id,id,receipt_id,category_id) VALUES($ledger,$group,$receipt,$category);
+                INSERT INTO ledger_receipt_details(ledger_id,id,group_id,display_order,name,unit_price,quantity,unit_discount_amount,discount_rate,expense_type,occurrence_type)
                 VALUES($ledger,$detail,$group,0,'明細',100,1,0,'0','Variable','Irregular');
                 INSERT INTO ledger_receipt_detail_people(ledger_id,detail_id,person_id) VALUES($ledger,$detail,'missing');
                 """;
@@ -397,7 +397,7 @@ public sealed partial class ReceiptSchemaTests
         var ids = Enumerable.Range(0, 4).Select(_ => Id()).Order(StringComparer.Ordinal).ToArray();
         foreach (var id in ids.Reverse()) InsertReceipt(connection, seed, seed.Ledger, id);
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT receipt_id FROM ledger_receipts WHERE ledger_id=$ledger ORDER BY transaction_at DESC,receipt_id COLLATE BINARY DESC LIMIT 2";
+        command.CommandText = "SELECT id FROM ledger_receipts WHERE ledger_id=$ledger ORDER BY transaction_at DESC,id COLLATE BINARY DESC LIMIT 2";
         command.Parameters.AddWithValue("$ledger", seed.Ledger);
         var found = new List<string>();
         using (var reader = command.ExecuteReader()) while (reader.Read()) found.Add(reader.GetString(0));
@@ -443,14 +443,14 @@ public sealed partial class ReceiptSchemaTests
     }
 
     private static void InsertReceipt(SqliteConnection connection, Seed seed, string ledger, string id, string? payment = null) => Execute(connection, """
-        INSERT INTO ledger_receipts(ledger_id,receipt_id,transaction_at,shop_name,payment_method_id,tax_inclusion_mode,tax_rounding_mode,total_amount,revision,created_by_auth_user_id,created_at_utc,updated_by_auth_user_id,updated_at_utc)
+        INSERT INTO ledger_receipts(ledger_id,id,transaction_at,shop_name,payment_method_id,tax_inclusion_mode,tax_rounding_mode,total_amount,revision,created_by_auth_user_id,created_at_utc,updated_by_auth_user_id,updated_at_utc)
         VALUES($ledger,$id,'2026-11-10T12:34:56','店舗',$payment,0,'floor',100,$revision,$user,'2026-11-10 03:34:56',$editor,'2026-11-10 03:34:56')
         """, ("$ledger", ledger), ("$id", id), ("$payment", payment ?? seed.Payment), ("$revision", Guid.NewGuid().ToString("N")), ("$user", seed.User), ("$editor", seed.Editor));
     private static void InsertGroup(SqliteConnection connection, string ledger, string id, string receipt, string category) => Execute(connection,
-        "INSERT INTO ledger_receipt_groups(ledger_id,group_id,receipt_id,category_id) VALUES($ledger,$id,$receipt,$category)",
+        "INSERT INTO ledger_receipt_groups(ledger_id,id,receipt_id,category_id) VALUES($ledger,$id,$receipt,$category)",
         ("$ledger", ledger), ("$id", id), ("$receipt", receipt), ("$category", category));
     private static void InsertDetail(SqliteConnection connection, string ledger, string id, string group, string? tax = "10") => Execute(connection, """
-        INSERT INTO ledger_receipt_details(ledger_id,detail_id,group_id,display_order,name,unit_price,quantity,unit_discount_amount,discount_rate,tax_rate,expense_type,occurrence_type)
+        INSERT INTO ledger_receipt_details(ledger_id,id,group_id,display_order,name,unit_price,quantity,unit_discount_amount,discount_rate,tax_rate,expense_type,occurrence_type)
         VALUES($ledger,$id,$group,0,'明細',100,1,0,'0',$tax,'Variable','Irregular')
         """, ("$ledger", ledger), ("$id", id), ("$group", group), ("$tax", tax));
     private static void InsertPerson(SqliteConnection connection, string ledger, string detail, string person) => Execute(connection,

@@ -141,8 +141,8 @@ public sealed class LedgerNavigationTests
     }
 
     [Theory]
-    [InlineData("UPDATE auth_sessions SET RevokedAtUtc=CreatedAtUtc WHERE AuthUserId=NEW.auth_user_id", HttpStatusCode.Unauthorized)]
-    [InlineData("UPDATE AspNetUsers SET IsEnabled=0 WHERE Id=NEW.auth_user_id", HttpStatusCode.Unauthorized)]
+    [InlineData("UPDATE auth_sessions SET revoked_at_utc=created_at_utc WHERE auth_user_id=NEW.auth_user_id", HttpStatusCode.Unauthorized)]
+    [InlineData("UPDATE AspNetUsers SET is_enabled=0 WHERE Id=NEW.auth_user_id", HttpStatusCode.Unauthorized)]
     [InlineData("DELETE FROM ledger_members WHERE ledger_id=NEW.last_opened_ledger_id AND auth_user_id=NEW.auth_user_id", HttpStatusCode.NotFound)]
     [InlineData("SELECT RAISE(ABORT,'synthetic-private-error')", HttpStatusCode.ServiceUnavailable)]
     public async Task SaveFailuresAndLostAuthorizationRollBackTheWholeTransaction(string mutation, HttpStatusCode expected)
@@ -231,7 +231,7 @@ public sealed class LedgerNavigationTests
             Assert.Equal(HttpStatusCode.Created, first.StatusCode);
         }
         await CreateAsync(client, "前回");
-        app.Database.Execute("CREATE TRIGGER revoke_on_navigation AFTER UPDATE ON ledger_navigation BEGIN UPDATE auth_sessions SET RevokedAtUtc=CreatedAtUtc WHERE AuthUserId=NEW.auth_user_id; END");
+        app.Database.Execute("CREATE TRIGGER revoke_on_navigation AFTER UPDATE ON ledger_navigation BEGIN UPDATE auth_sessions SET revoked_at_utc=created_at_utc WHERE auth_user_id=NEW.auth_user_id; END");
         var before = app.Database.Snapshot(app.Database.Tables());
         using var failed = await client.PostAsJsonAsync("/ledgers", new { name = "対象", requestId });
         Assert.Equal(HttpStatusCode.Unauthorized, failed.StatusCode);

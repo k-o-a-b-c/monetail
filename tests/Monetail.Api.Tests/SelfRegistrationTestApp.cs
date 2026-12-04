@@ -71,7 +71,7 @@ internal sealed class SelfRegistrationTestApp : IAsyncDisposable
         {
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = "INSERT INTO auth_self_registration_completions(CompletedAtUtc) VALUES($at)";
+            command.CommandText = "INSERT INTO auth_self_registration_completions(completed_at_utc) VALUES($at)";
             command.Parameters.AddWithValue("$at", at.UtcDateTime);
             await command.ExecuteNonQueryAsync();
         }

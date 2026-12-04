@@ -63,7 +63,7 @@ public sealed partial class ReceiptListApiTests
         var before = f.Snapshot();
         await ListPage(f, "month=all&focusReceiptId=" + D(id), client: client);
         Assert.NotNull(capture.Sql);
-        Assert.Contains("(r.transaction_at, r.receipt_id COLLATE BINARY) <= (@at, @id)", capture.Sql);
+        Assert.Contains("(r.transaction_at, r.id COLLATE BINARY) <= (@at, @id)", capture.Sql);
         Assert.DoesNotContain("OFFSET", capture.Sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("LIMIT 101", capture.Sql);
         using var connection = f.App.Database.OpenForeignKeyConnection();
@@ -100,7 +100,7 @@ public sealed partial class ReceiptListApiTests
                 {
                     using var change = command.Connection!.CreateCommand();
                     change.Transaction = command.Transaction;
-                    change.CommandText = kind == "member" ? "DELETE FROM ledger_members" : "DELETE FROM ledger_receipts WHERE receipt_id=$target";
+                    change.CommandText = kind == "member" ? "DELETE FROM ledger_members" : "DELETE FROM ledger_receipts WHERE id=$target";
                     if (kind == "deleted")
                     {
                         var parameter = change.CreateParameter();

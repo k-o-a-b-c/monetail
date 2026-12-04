@@ -173,7 +173,7 @@ public partial class AuthenticationCommandTests
         Assert.StartsWith(LoginTestApp.Origin + "/auth/enroll#token=", created.StandardOutput);
         Assert.Equal(1, created.Output.Split('\n').Count(line => line.StartsWith(LoginTestApp.Origin + "/auth/enroll#token=", StringComparison.Ordinal)));
         Assert.DoesNotContain("Now listening", created.Output);
-        Assert.Equal(1L, fixture.Scalar("SELECT COUNT(*) FROM AspNetUsers WHERE IsEnabled=0 AND DisplayName IS NULL"));
+        Assert.Equal(1L, fixture.Scalar("SELECT COUNT(*) FROM AspNetUsers WHERE is_enabled=0 AND display_name IS NULL"));
         Assert.Equal(before, fixture.Snapshot(tables));
         var all = fixture.Tables();
         var createdState = fixture.Snapshot(all);
@@ -199,7 +199,7 @@ public partial class AuthenticationCommandTests
         Assert.DoesNotContain("登録コード:", revoked.Output);
         Assert.DoesNotContain("Now listening", revoked.Output);
         Assert.Equal(codeCount, app.Database.Scalar("SELECT COUNT(*) FROM auth_enrollment_codes"));
-        Assert.Equal(0L, app.Database.Scalar("SELECT IsEnabled FROM AspNetUsers"));
+        Assert.Equal(0L, app.Database.Scalar("SELECT is_enabled FROM AspNetUsers"));
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
         using var me = await client.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.Unauthorized, me.StatusCode);
@@ -207,7 +207,7 @@ public partial class AuthenticationCommandTests
         Assert.Equal(0, issued.ExitCode);
         Assert.Equal(1, issued.Output.Split('\n').Count(line => line.StartsWith(LoginTestApp.Origin + "/auth/enroll#token=", StringComparison.Ordinal)));
         Assert.DoesNotContain("Now listening", issued.Output);
-        Assert.Equal(0L, app.Database.Scalar("SELECT IsEnabled FROM AspNetUsers"));
+        Assert.Equal(0L, app.Database.Scalar("SELECT is_enabled FROM AspNetUsers"));
         Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserRoles"));
         var url = issued.StandardOutput.Trim();
         Assert.StartsWith(LoginTestApp.Origin + "/auth/enroll#token=", url);
@@ -229,7 +229,7 @@ public partial class AuthenticationCommandTests
         var key = RandomNumberGenerator.GetBytes(32);
         using var registered = await recovered.PostAsJsonAsync("/auth/enrollment/verify", new { credential = app.Attestation(options, key) });
         Assert.Equal(HttpStatusCode.OK, registered.StatusCode);
-        Assert.Equal("同じ名前", app.Database.Scalar("SELECT DisplayName FROM AspNetUsers"));
+        Assert.Equal("同じ名前", app.Database.Scalar("SELECT display_name FROM AspNetUsers"));
         using var notSignedIn = await recovered.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.Unauthorized, notSignedIn.StatusCode);
         options = await app.BeginAsync(recovered);
@@ -249,7 +249,7 @@ public partial class AuthenticationCommandTests
         Assert.Equal(0, result.ExitCode);
         Assert.DoesNotContain("登録コード:", result.Output);
         Assert.DoesNotContain("Now listening", result.Output);
-        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers WHERE IsEnabled<>0"));
+        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers WHERE is_enabled<>0"));
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
         Assert.Equal(before, app.Database.Snapshot(tables));
     }
@@ -345,7 +345,7 @@ public partial class AuthenticationCommandTests
         var target = await app.AddAccountAsync();
         app.Database.Execute(enabled
             ? $"DELETE FROM AspNetUserPasskeys WHERE UserId='{target.UserId}'"
-            : $"UPDATE AspNetUsers SET IsEnabled=0 WHERE Id='{target.UserId}'");
+            : $"UPDATE AspNetUsers SET is_enabled=0 WHERE Id='{target.UserId}'");
         var before = app.Database.Snapshot(app.Database.Tables());
         var result = await RunAsync(app.Database.ConnectionString, ["issue-recovery-link", "--account-id", target.UserId]);
         Assert.Equal(1, result.ExitCode);

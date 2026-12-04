@@ -21,7 +21,7 @@ public sealed partial class TransferAutofillApiTests
         await using var f = await RecordApiFixture.Create(); AutofillTransfer(f, 1, f.Payment, f.OtherPayment, updated: "2026-11-11 00:00:00");
         AutofillTransfer(f, 2, f.OtherPayment, f.Payment, updated: "2026-11-12 00:00:00"); AssertTransferPair(await TransferAutofill(f), f.OtherPayment, f.Payment);
         var latest = AutofillTransfer(f, 3, f.Payment, f.OtherPayment, updated: "2026-11-12 00:00:00");
-        f.App.Database.Execute($"UPDATE ledger_transfers SET transaction_at='9999-12-31T23:59:59',created_at_utc='2026-11-13 00:00:00' WHERE transfer_id<>'{latest}'; UPDATE ledger_transfers SET transaction_at='1900-01-01T00:00:00' WHERE transfer_id='{latest}'");
+        f.App.Database.Execute($"UPDATE ledger_transfers SET transaction_at='9999-12-31T23:59:59',created_at_utc='2026-11-13 00:00:00' WHERE id<>'{latest}'; UPDATE ledger_transfers SET transaction_at='1900-01-01T00:00:00' WHERE id='{latest}'");
         var before = f.Snapshot(); AssertTransferPair(await TransferAutofill(f), f.Payment, f.OtherPayment); Assert.Equal(before, f.Snapshot());
     }
 
@@ -37,7 +37,7 @@ public sealed partial class TransferAutofillApiTests
     {
         await using var f = await RecordApiFixture.Create(); var own = await OwnTransferPayment(f);
         AutofillTransfer(f, 1, f.Payment, own); AutofillTransfer(f, 2, f.OtherPayment, f.Payment, updated: "2026-11-11 00:00:00"); AutofillTransfer(f, 3, own, f.OtherPayment, updated: "2026-11-12 00:00:00");
-        f.App.Database.Execute($"UPDATE ledger_payment_methods SET valid_to='2026-11-09' WHERE payment_method_id='{f.OtherPayment}'"); var before = f.Snapshot();
+        f.App.Database.Execute($"UPDATE ledger_payment_methods SET valid_to='2026-11-09' WHERE id='{f.OtherPayment}'"); var before = f.Snapshot();
         AssertTransferPair(await TransferAutofill(f), f.Payment, own); Assert.Equal(before, f.Snapshot());
     }
 
@@ -47,11 +47,11 @@ public sealed partial class TransferAutofillApiTests
     public async Task TransferAutofillChecksBothPaymentAndPersonPeriodsWithInclusiveBoundaries(string side, string kind, bool specified)
     {
         await using var f = await RecordApiFixture.Create(); TransferCandidate(f, 1, "振替"); var id = kind == "payment" ? (side == "from" ? f.Payment : f.OtherPayment) : (side == "from" ? f.Owner : f.Other);
-        var table = kind == "payment" ? "ledger_payment_methods" : "ledger_people"; var column = kind == "payment" ? "payment_method_id" : "person_id";
-        f.App.Database.Execute($"UPDATE {table} SET valid_from='2026-11-10',valid_to='2026-11-10' WHERE {column}='{id}'"); var before = f.Snapshot(); var from = specified ? D(f.Payment) : null;
+        var table = kind == "payment" ? "ledger_payment_methods" : "ledger_people";
+        f.App.Database.Execute($"UPDATE {table} SET valid_from='2026-11-10',valid_to='2026-11-10' WHERE id='{id}'"); var before = f.Snapshot(); var from = specified ? D(f.Payment) : null;
         AssertTransferPair(await TransferAutofill(f, TransferAutofillQuery(from: from)), f.Payment, f.OtherPayment);
         foreach (var day in new[] { "2026-11-09", "2026-11-11" }) AssertTransferPair(await TransferAutofill(f, TransferAutofillQuery(date: day, from: from)), null, null);
-        Assert.Equal(before, f.Snapshot()); f.App.Database.Execute($"UPDATE {table} SET valid_from=NULL,valid_to=NULL WHERE {column}='{id}'"); before = f.Snapshot();
+        Assert.Equal(before, f.Snapshot()); f.App.Database.Execute($"UPDATE {table} SET valid_from=NULL,valid_to=NULL WHERE id='{id}'"); before = f.Snapshot();
         AssertTransferPair(await TransferAutofill(f, TransferAutofillQuery(date: "1900-01-01", from: from)), f.Payment, f.OtherPayment); Assert.Equal(before, f.Snapshot());
     }
 
@@ -76,6 +76,6 @@ public sealed partial class TransferAutofillApiTests
     private static string AutofillTransfer(RecordApiFixture f, int number, string from, string to, string name = "振替", string updated = "2026-11-10 12:00:00")
     {
         var id = SeedTransferList(f, 1, from, to, name: name, start: number - 1)[0]; using var connection = f.App.Database.OpenForeignKeyConnection(); using var command = connection.CreateCommand();
-        command.CommandText = "UPDATE ledger_transfers SET updated_at_utc=@updated WHERE ledger_id=@ledger AND transfer_id=@id"; command.Parameters.AddWithValue("@updated", updated); command.Parameters.AddWithValue("@ledger", f.Ledger); command.Parameters.AddWithValue("@id", id); command.ExecuteNonQuery(); return id;
+        command.CommandText = "UPDATE ledger_transfers SET updated_at_utc=@updated WHERE ledger_id=@ledger AND id=@id"; command.Parameters.AddWithValue("@updated", updated); command.Parameters.AddWithValue("@ledger", f.Ledger); command.Parameters.AddWithValue("@id", id); command.ExecuteNonQuery(); return id;
     }
 }

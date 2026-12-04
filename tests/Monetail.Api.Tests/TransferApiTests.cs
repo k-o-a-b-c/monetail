@@ -91,8 +91,8 @@ public sealed partial class TransferDetailApiTests
         await using var f = await RecordApiFixture.Create(); var row = await SeedTransferDetail(f);
         using var create = await f.Client.PostAsJsonAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }); Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         var other = (await create.Content.ReadFromJsonAsync<JsonObject>())!["ledgerId"]!.GetValue<string>(); var otherN = Guid.Parse(other).ToString("N");
-        f.App.Database.Execute($"INSERT INTO ledger_people(ledger_id,person_id,name,display_order,revision,payment_order_revision) SELECT '{otherN}',person_id,name,display_order,revision,payment_order_revision FROM ledger_people WHERE ledger_id='{f.Ledger}'");
-        f.App.Database.Execute($"INSERT INTO ledger_payment_methods(ledger_id,payment_method_id,owner_person_id,name,display_order,revision) SELECT '{otherN}',payment_method_id,owner_person_id,name,display_order,revision FROM ledger_payment_methods WHERE ledger_id='{f.Ledger}'");
+        f.App.Database.Execute($"INSERT INTO ledger_people(ledger_id,id,name,display_order,revision,payment_order_revision) SELECT '{otherN}',id,name,display_order,revision,payment_order_revision FROM ledger_people WHERE ledger_id='{f.Ledger}'");
+        f.App.Database.Execute($"INSERT INTO ledger_payment_methods(ledger_id,id,owner_person_id,name,display_order,revision) SELECT '{otherN}',id,owner_person_id,name,display_order,revision FROM ledger_payment_methods WHERE ledger_id='{f.Ledger}'");
         await SeedTransferDetail(f, otherN, row.Id, "別家計簿だけの名称");
         var before = f.Snapshot(); Assert.Equal(row.Name, (await ReadTransfer(f.Client, TransferPath(f, row.Id)))["name"]!.GetValue<string>());
         var otherPath = $"/ledgers/{D(otherN)}/transfers/{D(row.Id)}";
@@ -108,7 +108,7 @@ public sealed partial class TransferDetailApiTests
     {
         await using var f = await RecordApiFixture.Create(); var row = await SeedTransferDetail(f); using var anonymous = f.App.Client();
         if (kind == "expired") f.App.Time.Advance(TimeSpan.FromDays(15));
-        if (kind == "revoked") f.App.Database.Execute("UPDATE auth_sessions SET RevokedAtUtc=CreatedAtUtc");
+        if (kind == "revoked") f.App.Database.Execute("UPDATE auth_sessions SET revoked_at_utc=created_at_utc");
         var before = f.Snapshot(); using var response = await (kind == "anonymous" ? anonymous : f.Client).GetAsync(TransferPath(f, row.Id));
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode); var body = await response.Content.ReadAsStringAsync();
         Assert.DoesNotContain("transferId", body); Assert.DoesNotContain(row.Name, body); Assert.Equal(before, f.Snapshot());

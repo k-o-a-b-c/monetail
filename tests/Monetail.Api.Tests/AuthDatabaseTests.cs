@@ -81,7 +81,7 @@ public class AuthDatabaseTests
         {
             "future" => "CREATE TABLE __MonetailMigrationsHistory(MigrationId TEXT, ProductVersion TEXT); INSERT INTO __MonetailMigrationsHistory VALUES('old','10')",
             "missing-seed" => "DELETE FROM tax_categories WHERE code='Standard'",
-            "missing-column" => "ALTER TABLE AspNetUsers DROP COLUMN DisplayName",
+            "missing-column" => "ALTER TABLE AspNetUsers DROP COLUMN display_name",
             "missing-index" => "DROP INDEX UserNameIndex",
             "old-trigger" => "CREATE TRIGGER trg_tax_rate_history_overlap_insert BEFORE INSERT ON tax_rate_history BEGIN SELECT 1; END",
             "extra-column" => "ALTER TABLE ledger_categories ADD COLUMN is_enabled INTEGER",
@@ -101,12 +101,12 @@ public class AuthDatabaseTests
         await using var services = db.CreateServices();
         var issued = (await services.GetRequiredService<AdminProvisioningService>().InitializeAdminAsync())!;
         using var connection = db.OpenForeignKeyConnection();
-        var insert = $"INSERT INTO auth_account_creation_requests(RequestId,CreatedByAuthUserId,AuthUserId,CreatedAtUtc) VALUES('request','{issued.AuthUserId}','{issued.AuthUserId}','2026-10-27')";
+        var insert = $"INSERT INTO auth_account_creation_requests(request_id,created_by_auth_user_id,auth_user_id,created_at_utc) VALUES('request','{issued.AuthUserId}','{issued.AuthUserId}','2026-10-27')";
         foreach (var sql in new[]
         {
             insert.Replace("'request'", "NULL"),
             insert.Replace(issued.AuthUserId, "missing"),
-            "INSERT INTO auth_sessions(IdHash,AuthUserId,CreatedAtUtc,ExpiresAtUtc,VerifiedAtUtc,RevokedAtUtc) VALUES(NULL,'missing','2026-10-27','2026-11-01','2026-10-27',NULL)",
+            "INSERT INTO auth_sessions(id_hash,auth_user_id,created_at_utc,expires_at_utc,verified_at_utc,revoked_at_utc) VALUES(NULL,'missing','2026-10-27','2026-11-01','2026-10-27',NULL)",
             $"DELETE FROM AspNetUsers WHERE Id='{issued.AuthUserId}'"
         }) Assert.Equal(19, Assert.Throws<SqliteException>(() => AuthDatabaseFixture.Execute(connection, sql)).SqliteErrorCode);
         AuthDatabaseFixture.Execute(connection, insert);

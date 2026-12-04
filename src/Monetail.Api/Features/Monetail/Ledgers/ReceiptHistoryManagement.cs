@@ -14,7 +14,7 @@ public sealed partial class LedgerManagementService
             var name = kind switch { "shopName" => "r.shop_name", "shopLocation" => "r.shop_location", _ => "d.name" };
             var from = "ledger_receipts r";
             // CROSS JOINでループ順を固定し、店名/科目で絞る前に全明細を正規化する計画を避ける。
-            if (kind == "itemName") from += " CROSS JOIN ledger_receipt_groups g ON g.ledger_id=r.ledger_id AND g.receipt_id=r.receipt_id CROSS JOIN ledger_receipt_details d ON d.ledger_id=g.ledger_id AND d.group_id=g.group_id";
+            if (kind == "itemName") from += " CROSS JOIN ledger_receipt_groups g ON g.ledger_id=r.ledger_id AND g.receipt_id=r.id CROSS JOIN ledger_receipt_details d ON d.ledger_id=g.ledger_id AND d.group_id=g.id";
             var conditions = new List<string> { "r.ledger_id=@ledger", name + " IS NOT NULL" };
             var parameters = new List<object> { new SqliteParameter("@ledger", ledger) };
             if (shop is not null) { conditions.Add("r.shop_name COLLATE BINARY=@shop"); parameters.Add(new SqliteParameter("@shop", shop)); }
@@ -43,19 +43,19 @@ public sealed partial class LedgerManagementService
         var tax = await context.Database.SqlQueryRaw<ReceiptAutofillTaxRow>("""
             SELECT r.tax_inclusion_mode AS TaxInclusionMode,r.tax_rounding_mode AS TaxRoundingMode
             FROM ledger_receipts r WHERE r.ledger_id=@ledger AND r.shop_name COLLATE BINARY=@shop
-            ORDER BY r.updated_at_utc DESC,r.receipt_id COLLATE BINARY DESC LIMIT 1
+            ORDER BY r.updated_at_utc DESC,r.id COLLATE BINARY DESC LIMIT 1
             """, new SqliteParameter("@ledger", ledger), new SqliteParameter("@shop", shop)).ToArrayAsync(token);
         string? payment = null;
         if (initial.PersonId is not null && initial.Role is "Admin" or "Editor")
         {
             var rows = await context.Database.SqlQueryRaw<ReceiptAutofillPaymentRow>("""
                 SELECT r.payment_method_id AS PaymentMethodId FROM ledger_receipts r
-                JOIN ledger_payment_methods p ON p.ledger_id=r.ledger_id AND p.payment_method_id=r.payment_method_id
-                JOIN ledger_people person ON person.ledger_id=p.ledger_id AND person.person_id=p.owner_person_id
+                JOIN ledger_payment_methods p ON p.ledger_id=r.ledger_id AND p.id=r.payment_method_id
+                JOIN ledger_people person ON person.ledger_id=p.ledger_id AND person.id=p.owner_person_id
                 WHERE r.ledger_id=@ledger AND r.shop_name COLLATE BINARY=@shop AND p.owner_person_id=@person
                   AND (p.valid_from IS NULL OR p.valid_from<=@date) AND (p.valid_to IS NULL OR p.valid_to>=@date)
                   AND (person.valid_from IS NULL OR person.valid_from<=@date) AND (person.valid_to IS NULL OR person.valid_to>=@date)
-                ORDER BY r.updated_at_utc DESC,r.receipt_id COLLATE BINARY DESC LIMIT 1
+                ORDER BY r.updated_at_utc DESC,r.id COLLATE BINARY DESC LIMIT 1
                 """, new SqliteParameter("@ledger", ledger), new SqliteParameter("@shop", shop),
                 new SqliteParameter("@person", initial.PersonId), new SqliteParameter("@date", date)).ToArrayAsync(token);
             if (rows.Length > 0) payment = D(rows[0].PaymentMethodId);
