@@ -656,6 +656,8 @@
 | DEC-511 | **利用者確認済み（2026-12-03）** | Migration設計時実行環境の先行整備 | DEC-272の設計時ツール未使用方針と初回導入時点を変更する。通常のリリース前開発では設計時実行環境のみ整備し、正式リリース時からMigrationを管理する。運用境界・生成と適用の条件は[DB初期化・Migration](../deployment/api-operations.md#db初期化登録復旧コマンド)を正本とする。 |
 | DEC-512 | **利用者確認済み（2026-12-03）** | 新版の単価値引を明細全体の金額値引に置換 | [計算契約](../specs/business/features/receipts.md#明細の値引計算)・[レシートAPI](../specs/api/features/receipts.md)・[レシートDB](../specs/db/features/receipts.md)・[画面](../specs/winui/features/receipts.md)に従う。DEC-154・159・170・180・181・257の単価値引に関する部分を置き換える。旧Windows版の仕様・コードは維持する。 |
 
+| DEC-513 | **利用者確認済み（2026-12-04）** | WinUIの家計簿一覧を共用し、操作と復帰を統一する | 起動時と管理・設定で一覧を共用し、所属0件専用画面と作成専用Pageを廃止する。DEC-348の上部家計簿メニューは切替専用とする。操作・競合・認証復帰は[家計簿の画面仕様](../specs/winui/features/ledger-onboarding.md)を正本とする。 |
+
 ## 4. 仕様変更の原則（提案）
 
 2026-10時点の検討メモ。**現在の実装承認やDB運用のルールではありません**。事実と要件の区別、計算変更時の過去金額の保護、テストと実データ検証の区別などを重視した提案です。現在は[AGENTS.md](../../AGENTS.md)と[API起動・DB初期化](../deployment/api-operations.md)を優先し、**正式リリース前にEF Core Migrationを追加せず、既存DBの自動更新も行いません**。検証の現在の正本は[tests/README](../../tests/README.md)。
