@@ -1,6 +1,6 @@
 # 支払方法管理画面（DEC-136）
 
-新Windows版（WinUI 3）の「管理・設定 → 支払方法」で扱う。操作条件・API契約は[支払方法API](../../api/features/payment-methods.md)、画面の共通レイアウトは[UI_DESIGN.md](../../../../UI_DESIGN.md)、日付入力・キー操作は[入力コントロール設計](../common/input.md)、認証・編集競合の共通契約は[人物管理](persons.md)に従う。実装状況は[画面台帳](../screen-inventory.md)を参照する。
+新Windows版（WinUI 3）の「管理・設定 → 支払方法」で扱う。操作条件・API契約は[支払方法API](../../api/features/payment-methods.md)、画面の共通レイアウトは[共通レイアウト](../common/layout.md)、日付入力・キー操作は[入力コントロール設計](../common/input.md)、認証・編集競合の共通契約は[人物管理](persons.md)に従う。実装状況は[画面台帳](../screen-inventory.md)を参照する。
 
 ## 一覧・操作
 

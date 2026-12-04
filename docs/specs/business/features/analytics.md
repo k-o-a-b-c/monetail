@@ -4,7 +4,7 @@
 
 科目別集計・収支集計・残高集計とその内訳を扱う。
 
-[科目](categories.md)・[人物](persons.md)・[支払方法](payment-methods.md)・[レシート](receipts.md)・[振替](transfers.md)・[残高・推算残高](balances.md)・[集計画面](../../../../UI_DESIGN.md#集計分析の画面切替dec-285)
+[科目](categories.md)・[人物](persons.md)・[支払方法](payment-methods.md)・[レシート](receipts.md)・[振替](transfers.md)・[残高・推算残高](balances.md)・[集計画面](../../winui/features/analytics.md#画面切替dec-285)
 
 ## 2. 業務項目・値の制約
 
