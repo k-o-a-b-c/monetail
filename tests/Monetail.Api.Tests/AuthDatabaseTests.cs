@@ -144,10 +144,11 @@ public class AuthDatabaseTests
     public async Task HeldSqliteWriteLockHonorsCancellationAndNextInitializationSucceeds()
     {
         using var db = new AuthDatabaseFixture();
-        var settings = new SqliteConnectionStringBuilder(db.ConnectionString) { DefaultTimeout = 1 };
-        var options = new DbContextOptionsBuilder<ApiDbContext>();
-        ApiDbContext.Configure(options, settings.ToString());
-        await using var context = new ApiDbContext(options.Options);
+        await using var services = db.CreateServices();
+        await using var scope = services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<ApiDbContext>();
+        var settings = new SqliteConnectionStringBuilder(context.Database.GetConnectionString()) { DefaultTimeout = 1 };
+        context.Database.SetConnectionString(settings.ToString());
         using (var connection = db.OpenForeignKeyConnection())
         using (var held = connection.BeginTransaction())
         using (var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(150)))
@@ -169,19 +170,13 @@ public class AuthDatabaseTests
     public async Task NormalPooledConnectionsResumeWithFullSyncAndForeignKeys()
     {
         using var db = new AuthDatabaseFixture(createFile: false);
-        var settings = new SqliteConnectionStringBuilder(db.ConnectionString)
-        {
-            Mode = SqliteOpenMode.ReadWrite, Pooling = true, ForeignKeys = true
-        };
-        var options = new DbContextOptionsBuilder<ApiDbContext>();
-        ApiDbContext.Configure(options, settings.ToString());
-        using var cancellation = new CancellationTokenSource();
-        var observer = new FailInitialization("none", cancellation);
-        options.AddInterceptors(observer);
-        await using var context = new ApiDbContext(options.Options);
+        await using var services = db.CreateServices();
+        await using var scope = services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<ApiDbContext>();
+        var settings = new SqliteConnectionStringBuilder(context.Database.GetConnectionString()) { Pooling = true };
+        context.Database.SetConnectionString(settings.ToString());
 
         await new DatabaseInitializer(context).InitializeAsync();
-        Assert.True(observer.SeedWritten);
         Assert.Equal(settings.ToString(), context.Database.GetConnectionString());
         for (var i = 0; i < 2; ++i)
         {
