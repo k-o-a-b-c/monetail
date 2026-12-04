@@ -24,7 +24,7 @@ public static class LedgerEndpoints
         }).WithMetadata(new BusinessBodyPolicy(BusinessBody.NoRequest)).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         routes.MapPost("/{id:guid}/open", async Task<IResult> (Guid id, HttpContext http, LedgerService service) =>
         {
-            var opened = await service.OpenAsync(id.ToString("N"), Current(http), http.RequestAborted);
+            var opened = await service.OpenAsync(id, Current(http), http.RequestAborted);
             return opened.Status switch
             {
                 LedgerOpenStatus.Opened => Results.Ok(opened.Response),
@@ -58,7 +58,7 @@ public static class LedgerEndpoints
         {
             var current = Current(http);
             if (!await service.IsCurrentAsync(current, http.RequestAborted)) return Results.Unauthorized();
-            var key = id.ToString("N");
+            var key = id;
             var row = await service.VisibleLedgers(current, key).SingleOrDefaultAsync(http.RequestAborted);
             if (!await service.IsCurrentAsync(current, http.RequestAborted)) return Results.Unauthorized();
             return row is null ? Results.NotFound() : Results.Ok(row);

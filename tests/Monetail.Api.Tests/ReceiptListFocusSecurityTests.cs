@@ -66,6 +66,9 @@ public sealed partial class ReceiptListApiTests
         Assert.Contains("(r.transaction_at, r.id COLLATE BINARY) <= (@at, @id)", capture.Sql);
         Assert.DoesNotContain("OFFSET", capture.Sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("LIMIT 101", capture.Sql);
+        Assert.IsType<Guid>(capture.Parameters.Single(parameter => parameter.Name == "@ledger").Value);
+        Assert.Equal(Guid.Parse(id), Assert.IsType<Guid>(capture.Parameters.Single(parameter => parameter.Name == "@id").Value));
+        Assert.Equal(DateTimeKind.Unspecified, Assert.IsType<DateTime>(capture.Parameters.Single(parameter => parameter.Name == "@at").Value).Kind);
         using var connection = f.App.Database.OpenForeignKeyConnection();
         using var command = connection.CreateCommand();
         command.CommandText = "EXPLAIN QUERY PLAN " + capture.Sql;
@@ -105,7 +108,7 @@ public sealed partial class ReceiptListApiTests
                     {
                         var parameter = change.CreateParameter();
                         parameter.ParameterName = "$target";
-                        parameter.Value = target;
+                        parameter.Value = Guid.Parse(target);
                         change.Parameters.Add(parameter);
                     }
                     await change.ExecuteNonQueryAsync(token);

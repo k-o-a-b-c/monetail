@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Monetail.Api.Persistence;
 using Xunit;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -27,7 +28,7 @@ public sealed partial class CategoryApiTests
         Assert.Equal(JsonValueKind.Null, row.GetProperty("validFrom").ValueKind); Assert.Equal(JsonValueKind.Null,row.GetProperty("validTo").ValueKind); Assert.Equal(0, row.GetProperty("displayOrder").GetInt32());
         AssertUuid(Id(row)); AssertUuid(Revision(row)); Assert.NotEqual(requestId.ToString("N"), Id(row));
         Assert.NotEqual(order, f.Order()); Assert.Equal(header, f.Header()); order = f.Order();
-        var record = f.App.Database.Scalar("SELECT operation_type FROM operation_requests WHERE request_id='" + requestId.ToString("N") + "'");
+        var record = f.App.Database.Scalar("SELECT operation_type FROM operation_requests WHERE request_id='" + DbUuid(requestId) + "'");
         Assert.Equal("category.create", record);
         var replay = await f.Call("POST", new { requestId = requestId.ToString("N"), name = "食費", incomeExpense = "Expense", taxCategoryCode = "ReducedFood" });
         Assert.Equal(Id(row), replay.GetProperty("categoryId").GetString()); Assert.Equal(order, f.Order());
@@ -86,9 +87,9 @@ public sealed partial class CategoryApiTests
     {
         await using var f = await Fixture.Create(); var a = await f.Category("A"); var b = await f.Category("B"); var c = await f.Category("C");
         await f.Call("PATCH", new { revision = Revision(a), validTo = "2000-01-01" }, suffix: Path(a));
-        f.App.Database.Execute($"UPDATE ledger_categories SET id='00000000000040008000000000000003',display_order=0 WHERE id='{Id(a)}';" +
-            $"UPDATE ledger_categories SET id='00000000000040008000000000000001',display_order=0 WHERE id='{Id(b)}';" +
-            $"UPDATE ledger_categories SET id='00000000000040008000000000000002',display_order=7 WHERE id='{Id(c)}'");
+        f.App.Database.Execute($"UPDATE ledger_categories SET id='00000000-0000-4000-8000-000000000003',display_order=0 WHERE id='{DbUuid(Id(a))}';" +
+            $"UPDATE ledger_categories SET id='00000000-0000-4000-8000-000000000001',display_order=0 WHERE id='{DbUuid(Id(b))}';" +
+            $"UPDATE ledger_categories SET id='00000000-0000-4000-8000-000000000002',display_order=7 WHERE id='{DbUuid(Id(c))}'");
         f.Role(role); var before = f.Snapshot(); var result = await f.Call("GET");
         Assert.Equal(role, result.GetProperty("currentRole").GetString()); Assert.Equal(f.Order(), result.GetProperty("orderRevision").GetString());
         Assert.Equal(new[] { "B", "A", "C" }, result.GetProperty("categories").EnumerateArray().Select(row => row.GetProperty("name").GetString()));
@@ -212,7 +213,7 @@ public sealed partial class CategoryApiTests
         var conflict = await Send(f.Client, "POST", $"/ledgers/{other}/categories", CreateInput("同名", ownRequest), 409);
         Assert.Equal("request_conflict", Code(conflict)); Assert.Equal(before, f.Snapshot());
         Assert.Equal(Id(own), Id(Row(await f.Call("GET"))));
-        f.App.Database.Execute($"DELETE FROM ledger_members WHERE ledger_id='{other}'"); before = f.Snapshot();
+        f.App.Database.Execute($"DELETE FROM ledger_members WHERE ledger_id='{DbUuid(other)}'"); before = f.Snapshot();
         await Send(f.Client, "GET", $"/ledgers/{other}/categories", status: 404);
         await Send(f.Client, "POST", $"/ledgers/{other}/categories", CreateInput(), 404);
         Assert.Equal(before, f.Snapshot());
@@ -226,7 +227,7 @@ public sealed partial class CategoryApiTests
             Assert.Equal("request_conflict", Code(await f.Call("POST", input, 409)));
         Assert.Equal("request_conflict", Code(await Send(f.Client, "POST", $"/ledgers/{f.Ledger}/people", new { requestId = request, name = "A" }, 409)));
         var account = await f.App.AddAccountAsync();
-        f.App.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id,role,joined_at_utc,revision) VALUES('{f.Ledger}','{account.UserId}','Admin','2026-01-01','{Guid.NewGuid():N}')");
+        f.App.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id,role,joined_at_utc,revision) VALUES('{DbUuid(f.Ledger)}','{account.UserId}','Admin','2026-01-01','{DbUuid(Guid.NewGuid())}')");
         using var other = f.App.Client(); var options = await f.App.BeginAsync(other);
         using var login = await f.App.VerifyAsync(other, f.App.AssertionFor(options, account.UserId, account.CredentialId));
         Assert.Equal(HttpStatusCode.OK, login.StatusCode); await LoginTestApp.CsrfAsync(other);
@@ -282,14 +283,14 @@ public sealed partial class CategoryApiTests
         var person = (await Send(f.Client, "POST", $"/ledgers/{f.Ledger}/people", new { requestId = Guid.NewGuid(), name = "本人" }, 201)).GetProperty("people")[0];
         await Send(f.Client, "POST", $"/ledgers/{f.Ledger}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = person.GetProperty("personId").GetString(), name = "現金" }, 201);
         var fixedData = f.App.Database.Snapshot(new[] { "ledger_people", "ledger_payment_methods", "tax_categories", "tax_rate_history" });
-        var otherOrder = f.App.Database.Scalar($"SELECT category_order_revision FROM ledgers WHERE id='{other}'"); var header = f.Header();
+        var otherOrder = f.App.Database.Scalar($"SELECT category_order_revision FROM ledgers WHERE id='{DbUuid(other)}'"); var header = f.Header();
         var first = await f.Category("先"); var disabled = await f.Category("無効");
         await f.Call("PATCH", new { revision = Revision(disabled), validTo = "2000-01-01" }, suffix: Path(disabled));
-        f.App.Database.Execute($"UPDATE ledger_categories SET display_order=7 WHERE id='{Id(disabled)}'");
+        f.App.Database.Execute($"UPDATE ledger_categories SET display_order=7 WHERE id='{DbUuid(Id(disabled))}'");
         await f.Call("DELETE", new { revision = Revision(first) }, suffix: Path(first));
         var next = await f.Category("後"); Assert.Equal(8, next.GetProperty("displayOrder").GetInt32());
         Assert.Equal(fixedData, f.App.Database.Snapshot(new[] { "ledger_people", "ledger_payment_methods", "tax_categories", "tax_rate_history" }));
-        Assert.Equal(otherOrder, f.App.Database.Scalar($"SELECT category_order_revision FROM ledgers WHERE id='{other}'")); Assert.Equal(header, f.Header());
+        Assert.Equal(otherOrder, f.App.Database.Scalar($"SELECT category_order_revision FROM ledgers WHERE id='{DbUuid(other)}'")); Assert.Equal(header, f.Header());
     }
 
     [Fact]
@@ -297,7 +298,7 @@ public sealed partial class CategoryApiTests
     {
         await using var f = await Fixture.Create(); var row = await f.Category();
         // 将来の参照FKと保存済み税値だけをテスト表で再現。レシート機能は仮実装しない。
-        f.App.Database.Execute($"CREATE TABLE category_reference_probe(ledger_id TEXT NOT NULL,category_id TEXT NOT NULL,applied_tax TEXT,rate TEXT,FOREIGN KEY(ledger_id,category_id) REFERENCES ledger_categories(ledger_id,id) ON DELETE RESTRICT); INSERT INTO category_reference_probe VALUES('{f.Ledger}','{Id(row)}','Standard','10')");
+        f.App.Database.Execute($"CREATE TABLE category_reference_probe(ledger_id TEXT NOT NULL,category_id TEXT NOT NULL,applied_tax TEXT,rate TEXT,FOREIGN KEY(ledger_id,category_id) REFERENCES ledger_categories(ledger_id,id) ON DELETE RESTRICT); INSERT INTO category_reference_probe VALUES('{DbUuid(f.Ledger)}','{DbUuid(Id(row))}','Standard','10')");
         var saved = f.App.Database.Snapshot(new[] { "category_reference_probe" });
         row = Row(await f.Call("PATCH", new { revision = Revision(row), name = "新名称", taxCategoryCode = "Exempt" }, suffix: Path(row)));
         Assert.Equal(saved, f.App.Database.Snapshot(new[] { "category_reference_probe" }));
@@ -492,9 +493,9 @@ public sealed partial class CategoryApiTests
             return result.GetProperty("categories").EnumerateArray().Single(row => Id(row) == result.GetProperty("categoryId").GetString());
         }
         public string Snapshot() => App.Database.Snapshot(App.Database.Tables());
-        public string Order() => (string)App.Database.Scalar($"SELECT category_order_revision FROM ledgers WHERE id='{Ledger}'")!;
-        public object? Header() => App.Database.Scalar($"SELECT revision || ':' || people_order_revision FROM ledgers WHERE id='{Ledger}'");
-        public void Role(string role) => App.Database.Execute($"UPDATE ledger_members SET role='{role}' WHERE ledger_id='{Ledger}' AND auth_user_id='{App.UserId}'");
+        public string Order() => Guid.Parse((string)App.Database.Scalar($"SELECT category_order_revision FROM ledgers WHERE id='{DbUuid(Ledger)}'")!).ToString("N");
+        public object? Header() => App.Database.Scalar($"SELECT revision || ':' || people_order_revision FROM ledgers WHERE id='{DbUuid(Ledger)}'");
+        public void Role(string role) => App.Database.Execute($"UPDATE ledger_members SET role='{role}' WHERE ledger_id='{DbUuid(Ledger)}' AND auth_user_id='{App.UserId}'");
         public async ValueTask DisposeAsync() { Client.Dispose(); await App.DisposeAsync(); }
     }
 }

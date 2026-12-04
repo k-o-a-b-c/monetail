@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Monetail.Api.Persistence;
 using Xunit;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -17,7 +18,7 @@ public sealed partial class CategoryApiTests
     private static void TaxRow(Fixture f, string code, string start, string? end, string? rate)
     {
         var to = end is null ? "NULL" : $"'{end}'"; var value = rate is null ? "NULL" : $"'{rate}'";
-        f.App.Database.Execute($"INSERT INTO tax_rate_history (id,tax_category_code,valid_from,valid_to,rate,revision) VALUES ('{Guid.NewGuid():N}','{code}','{start}',{to},{value},'{Guid.NewGuid():N}')");
+        f.App.Database.Execute($"INSERT INTO tax_rate_history (id,tax_category_code,valid_from,valid_to,rate,revision) VALUES ('{DbUuid(Guid.NewGuid())}','{code}','{start}',{to},{value},'{DbUuid(Guid.NewGuid())}')");
     }
     [Fact]
     public async Task TaxRatesEmptyDatabaseDoesNotSeedHistory()
@@ -58,7 +59,7 @@ public sealed partial class CategoryApiTests
         var otherId = other.GetProperty("ledgerId").GetString();
         var a = await Send(f.Client, "GET", TaxPath(f)); var b = await Send(f.Client, "GET", $"/ledgers/{otherId}/tax-rates");
         Assert.Equal(a.GetRawText(), b.GetRawText());
-        f.App.Database.Execute($"DELETE FROM ledger_members WHERE ledger_id='{f.Ledger}'");
+        f.App.Database.Execute($"DELETE FROM ledger_members WHERE ledger_id='{DbUuid(f.Ledger)}'");
         var denied = await Send(f.Client, "GET", TaxPath(f), status: 404); Assert.False(denied.TryGetProperty("rates", out _));
         await Send(f.Client, "GET", $"/ledgers/{Guid.NewGuid():D}/tax-rates", status: 404);
         await Send(f.Client, "GET", $"/ledgers/{otherId}/tax-rates");

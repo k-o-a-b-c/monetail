@@ -8,7 +8,7 @@ using Monetail.Api.Features.Monetail.Receipts;
 namespace Monetail.Api.Features.Monetail.Transfers;
 
 /// <summary>共通の5項目検証にフォーカス指定を加え、振替専用purposeで継続位置を保護する。</summary>
-internal sealed record TransferListQuery(ReceiptListQuery Filter, string? FocusTransferId)
+internal sealed record TransferListQuery(ReceiptListQuery Filter, Guid? FocusTransferId)
 {
     internal static TransferListQuery Read(IQueryCollection query)
     {
@@ -24,24 +24,24 @@ internal sealed record TransferListQuery(ReceiptListQuery Filter, string? FocusT
         return new(ReceiptListQuery.Read(remaining), id);
     }
 
-    private string Fingerprint(string ledger) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { LedgerId = ledger, Filter.Month, Filter.OwnerPersonId, Filter.PaymentMethodId, Filter.Search })));
+    private string Fingerprint(Guid ledger) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { LedgerId = ledger.ToString("N"), Filter.Month, OwnerPersonId = Filter.OwnerPersonId?.ToString("N"), PaymentMethodId = Filter.PaymentMethodId?.ToString("N"), Filter.Search })));
     private static IDataProtector Protector(IDataProtectionProvider provider) => provider.CreateProtector("Monetail.TransferList.Cursor.v1");
-    internal TransferListPosition? Position(string ledger, IDataProtectionProvider provider)
+    internal (DateTime TransactionAt, Guid TransferId)? Position(Guid ledger, IDataProtectionProvider provider)
     {
         if (Filter.Cursor is null) return null;
         try
         {
             var value = JsonSerializer.Deserialize<TransferListPosition>(Protector(provider).Unprotect(Filter.Cursor));
-            if (value is null || value.LedgerId != ledger || value.Conditions != Fingerprint(ledger) ||
-                !DateTime.TryParseExact(value.TransactionAt, "yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out _) ||
+            if (value is null || value.LedgerId != ledger.ToString("N") || value.Conditions != Fingerprint(ledger) ||
+                !DateTime.TryParseExact(value.TransactionAt, "yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var at) ||
                 !Guid.TryParseExact(value.TransferId, "N", out var id) || id == Guid.Empty) throw InvalidCursor();
-            return value;
+            return (at, id);
         }
         catch (Exception error) when (error is CryptographicException or JsonException or FormatException or ArgumentException)
         { throw InvalidCursor(); }
     }
-    internal string Next(string ledger, string at, string id, IDataProtectionProvider provider) =>
-        Protector(provider).Protect(JsonSerializer.Serialize(new TransferListPosition(ledger, Fingerprint(ledger), at, id)));
+    internal string Next(Guid ledger, DateTime at, Guid id, IDataProtectionProvider provider) =>
+        Protector(provider).Protect(JsonSerializer.Serialize(new TransferListPosition(ledger.ToString("N"), Fingerprint(ledger), at.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture), id.ToString("N"))));
     private static LedgerApiFault InvalidCursor() => new(400, "invalid_cursor", "続きの取得位置を確認できません。検索条件を指定し直してください。", "cursor");
 }
 

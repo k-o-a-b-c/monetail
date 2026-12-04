@@ -33,7 +33,7 @@ public partial class AuthenticationCommandTests
         Assert.DoesNotContain("Now listening", applied.Output); Assert.Contains("同期しました", applied.StandardOutput);
         Assert.Equal(4L, db.Scalar("SELECT count(*) FROM tax_rate_history"));
         Assert.Equal(2L, db.Scalar("SELECT count(*) FROM tax_rate_history WHERE rate IS NULL"));
-        Assert.Equal(2L, db.Scalar("SELECT count(*) FROM tax_rate_history WHERE rate='0'"));
+        Assert.Equal(2L, db.Scalar("SELECT count(*) FROM tax_rate_history WHERE rate='0.0'"));
         db.Execute("UPDATE tax_rate_history SET rate='0.00' WHERE tax_category_code='ReducedFood'");
         before = db.Snapshot(db.Tables());
         var repeated = await Sync(db, file, "--apply");
@@ -58,7 +58,7 @@ public partial class AuthenticationCommandTests
         Assert.Equal(nextId, db.Scalar("SELECT id FROM tax_rate_history WHERE valid_from='2030-01-01'"));
         Assert.NotEqual(revision, db.Scalar("SELECT revision FROM tax_rate_history WHERE valid_from='2030-01-01'"));
         Assert.Equal("8.125000000000000000000000001", db.Scalar("SELECT rate FROM tax_rate_history WHERE valid_from='2030-01-01'"));
-        Assert.True(Guid.TryParseExact((string)nextId!, "N", out _));
+        Assert.True(Guid.TryParseExact((string)nextId!, "D", out _));
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public partial class AuthenticationCommandTests
         var denied = await Sync(db, file, "--apply"); Assert.Equal(1, denied.ExitCode);
         Assert.Contains("--allow-delete", denied.StandardError); Assert.Equal(before, db.Snapshot(db.Tables()));
         Assert.Equal(0, (await Sync(db, file, "--apply", "--allow-delete")).ExitCode);
-        Assert.Equal(1L, db.Scalar("SELECT count(*) FROM tax_rate_history")); Assert.Equal("1", db.Scalar("SELECT rate FROM tax_rate_history"));
+        Assert.Equal(1L, db.Scalar("SELECT count(*) FROM tax_rate_history")); Assert.Equal("1.0", db.Scalar("SELECT rate FROM tax_rate_history"));
         file = SyncFile(db); before = db.Snapshot(db.Tables());
         Assert.Equal(0, (await Sync(db, file, "--dry-run")).ExitCode); Assert.Equal(before, db.Snapshot(db.Tables()));
         Assert.Equal(1, (await Sync(db, file, "--apply")).ExitCode); Assert.Equal(before, db.Snapshot(db.Tables()));
@@ -254,6 +254,37 @@ public partial class AuthenticationCommandTests
         var snapshot = app.Database.Snapshot(app.Database.Tables());
         Assert.Equal(0, (await RunAsync(app.Database.ConnectionString, ["initialize-db"], origin: null)).ExitCode);
         Assert.Equal(snapshot, app.Database.Snapshot(app.Database.Tables()));
+    }
+
+    [Theory]
+    [InlineData("2026-02-29", "2026-03-01")]
+    [InlineData("2026-04-31", null)]
+    [InlineData("2026-13-01", null)]
+    [InlineData("2026-00-01", null)]
+    [InlineData("2026-01-00", null)]
+    [InlineData("2026-4-01", null)]
+    [InlineData("0000-01-01", null)]
+    [InlineData("invalid", null)]
+    [InlineData("2026-04-01", "invalid")]
+    [InlineData("2026-04-01", "2026-04-31")]
+    public async Task TaxSyncRejectsInvalidStoredDatesWithoutRepair(string from, string? to)
+    {
+        using var db = new AuthDatabaseFixture();
+        await db.InitializeAsync();
+        var file = SyncFile(db, SyncRow());
+        Assert.Equal(0, (await Sync(db, file, "--apply")).ExitCode);
+        using var connection = db.OpenForeignKeyConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE tax_rate_history SET valid_from=$from, valid_to=$to";
+        command.Parameters.AddWithValue("$from", from);
+        command.Parameters.AddWithValue("$to", (object?)to ?? DBNull.Value);
+        command.ExecuteNonQuery();
+        var before = db.Snapshot(db.Tables());
+
+        var result = await Sync(db, file, "--apply", "--allow-delete");
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains("日付", result.StandardError);
+        Assert.Equal(before, db.Snapshot(db.Tables()));
     }
 
     [Theory]

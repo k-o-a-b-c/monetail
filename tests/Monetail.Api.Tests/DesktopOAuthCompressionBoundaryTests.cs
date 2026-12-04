@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Xunit;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -43,7 +44,7 @@ public partial class DesktopOAuthTests
             {
                 var extra = Math.Min(padding, 99);
                 var name = new string('a', 1 + extra);
-                app.Database.Execute($"UPDATE ledgers SET name='{name}' WHERE id='{id}'");
+                app.Database.Execute($"UPDATE ledgers SET name='{name}' WHERE id='{DbUuid(id)}'");
                 padding -= extra;
             }
             Assert.Equal(0, padding);

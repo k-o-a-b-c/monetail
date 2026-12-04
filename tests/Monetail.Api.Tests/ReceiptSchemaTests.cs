@@ -9,6 +9,7 @@ using Monetail.Api.Features.Monetail.Ledgers;
 using Monetail.Api.Features.Monetail.Receipts;
 using Monetail.Api.Persistence;
 using Xunit;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -119,13 +120,7 @@ public sealed partial class ReceiptSchemaTests
     [InlineData("total_amount", "-2147483649")]
     [InlineData("total_amount", "0.5")]
     [InlineData("total_amount", "NULL")]
-    [InlineData("transaction_at", "'2026-02-30T12:00:00'")]
-    [InlineData("transaction_at", "'2026-04-01T24:00:00'")]
-    [InlineData("transaction_at", "'0000-01-01T00:00:00'")]
-    [InlineData("transaction_at", "'2026-04-01 12:00:00'")]
-    [InlineData("transaction_at", "'2026-04-01T12:00:00Z'")]
-    [InlineData("transaction_at", "'2026-04-01T12:00:00.1'")]
-    public async Task ReceiptChecksRejectInvalidEnumsAmountsAndLocalTimestamps(string column, string value)
+    public async Task ReceiptChecksRejectInvalidEnumsAndAmounts(string column, string value)
     {
         using var db = new AuthDatabaseFixture(); var seed = await SeedAsync(db);
         using var connection = db.OpenForeignKeyConnection(); InsertReceipt(connection, seed, seed.Ledger, Id());
@@ -154,12 +149,6 @@ public sealed partial class ReceiptSchemaTests
     }
 
     [Theory]
-    [InlineData("display_order", "-1")]
-    [InlineData("display_order", "0.5")]
-    [InlineData("display_order", "2147483648")]
-    [InlineData("display_order", "9223372036854775807")]
-    [InlineData("display_order", "'not-an-integer'")]
-    [InlineData("display_order", "X'01'")]
     [InlineData("display_order", "NULL")]
     [InlineData("unit_price", "2147483648")]
     [InlineData("unit_price", "-2147483649")]
@@ -172,7 +161,7 @@ public sealed partial class ReceiptSchemaTests
     [InlineData("quantity", "1.5")]
     [InlineData("expense_type", "'Unknown'")]
     [InlineData("occurrence_type", "'Unknown'")]
-    public async Task DetailChecksRejectInvalidAmountsQuantityOrderAndEnums(string column, string value)
+    public async Task DetailChecksRejectInvalidAmountsQuantityAndEnums(string column, string value)
     {
         using var db = new AuthDatabaseFixture(); var seed = await SeedAsync(db);
         using var connection = db.OpenForeignKeyConnection(); InsertTree(connection, seed);
@@ -198,8 +187,8 @@ public sealed partial class ReceiptSchemaTests
             var context = scope.ServiceProvider.GetRequiredService<ApiDbContext>();
             Assert.Equal(order, (await context.Set<LedgerReceiptDetail>().SingleAsync()).DisplayOrder);
             var receipt = await context.Set<LedgerReceipt>().SingleAsync();
-            Assert.Equal(interval, receipt.RecurrenceInterval); Assert.Equal(unit, receipt.RecurrenceUnit);
-            Assert.Equal(revision, receipt.Revision);
+            Assert.Equal(interval, receipt.RecurrenceInterval); Assert.Equal(Enum.Parse<RecurrenceUnit>(unit), receipt.RecurrenceUnit);
+            Assert.Equal(revision, DbUuid(receipt.Revision));
         }
         Execute(connection, "UPDATE ledger_receipts SET recurrence_interval=NULL,recurrence_unit=NULL");
         var before = db.Snapshot(db.Tables());
@@ -214,11 +203,11 @@ public sealed partial class ReceiptSchemaTests
         using var connection = db.OpenForeignKeyConnection(); var tree = InsertTree(connection, seed);
         foreach (var total in new[] { int.MinValue, 0, int.MaxValue })
             Execute(connection, "UPDATE ledger_receipts SET total_amount=$value", ("$value", total));
-        foreach (var at in new[] { "0001-01-01T00:00:00", "2024-02-29T23:59:59", "9999-12-31T23:59:59" })
+        foreach (var at in new[] { DateTime.MinValue, new DateTime(2024, 2, 29, 23, 59, 59), new DateTime(9999, 12, 31, 23, 59, 59) })
             Execute(connection, "UPDATE ledger_receipts SET transaction_at=$at", ("$at", at));
         foreach (var unit in new[] { "Week", "Month", "Year" })
             Execute(connection, "UPDATE ledger_receipts SET recurrence_interval=3,recurrence_unit=$unit", ("$unit", unit));
-        Execute(connection, "UPDATE ledger_receipts SET recurrence_interval=NULL,recurrence_unit=NULL,tax_inclusion_mode=1,tax_rounding_mode='half_up'");
+        Execute(connection, "UPDATE ledger_receipts SET recurrence_interval=NULL,recurrence_unit=NULL,tax_inclusion_mode='Exclusive',tax_rounding_mode='HalfUp'");
         foreach (var expense in new[] { "Fixed", "Variable", "Excluded" })
         foreach (var occurrence in new[] { "Regular", "Irregular", "Temporary" })
             Execute(connection, "UPDATE ledger_receipt_details SET expense_type=$expense,occurrence_type=$occurrence,unit_price=-2147483648,unit_discount_amount=2147483647,quantity=2147483647",
@@ -280,7 +269,7 @@ public sealed partial class ReceiptSchemaTests
         Assert.Equal(exact, (await context.Set<LedgerReceiptDetail>().SingleAsync()).DiscountRate);
         Assert.Equal("text", db.Scalar("SELECT typeof(tax_rate) FROM ledger_receipt_details"));
         Assert.Equal("text", db.Scalar("SELECT typeof(discount_rate) FROM ledger_receipt_details"));
-        Assert.Equal("2026-11-10T23:59:58", db.Scalar("SELECT transaction_at FROM ledger_receipts"));
+        Assert.Equal("2026-11-10 23:59:58", db.Scalar("SELECT transaction_at FROM ledger_receipts"));
         Assert.Equal(DateTimeKind.Unspecified, (await context.Set<LedgerReceipt>().SingleAsync()).TransactionAt.Kind);
         InsertDetail(connection, seed.Ledger, Id(), tree.Group, "0");
         InsertDetail(connection, seed.Ledger, Id(), tree.Group, null);
@@ -305,8 +294,8 @@ public sealed partial class ReceiptSchemaTests
     [InlineData("DROP INDEX ix_ledger_receipt_details_order")]
     [InlineData("DROP TABLE ledger_receipt_detail_people")]
     [InlineData("PRAGMA writable_schema=ON; UPDATE sqlite_master SET sql=replace(sql, 'ON DELETE RESTRICT', 'ON DELETE CASCADE') WHERE name='ledger_receipts'; PRAGMA writable_schema=OFF;")]
-    [InlineData("PRAGMA writable_schema=ON; UPDATE sqlite_master SET sql=replace(sql, 'display_order BETWEEN 0 AND 2147483647', 'display_order BETWEEN -1 AND 2147483647') WHERE name='ledger_receipt_details'; PRAGMA writable_schema=OFF;")]
-    [InlineData("PRAGMA writable_schema=ON; UPDATE sqlite_master SET sql=replace(sql, 'typeof(display_order) = ''integer'' AND display_order BETWEEN 0 AND 2147483647', 'display_order >= 0') WHERE name='ledger_receipt_details'; PRAGMA writable_schema=OFF;")]
+    [InlineData("PRAGMA writable_schema=ON; UPDATE sqlite_master SET sql=replace(sql, 'quantity BETWEEN 1 AND 2147483647', 'quantity BETWEEN 0 AND 2147483647') WHERE name='ledger_receipt_details'; PRAGMA writable_schema=OFF;")]
+    [InlineData("PRAGMA writable_schema=ON; UPDATE sqlite_master SET sql=replace(sql, 'typeof(quantity) = ''integer'' AND quantity BETWEEN 1 AND 2147483647', 'quantity >= 1') WHERE name='ledger_receipt_details'; PRAGMA writable_schema=OFF;")]
     [InlineData("PRAGMA writable_schema=ON; UPDATE sqlite_master SET sql=replace(sql, 'recurrence_interval BETWEEN 1 AND 2147483647', 'recurrence_interval >= 1') WHERE name='ledger_receipts'; PRAGMA writable_schema=OFF;")]
     public async Task MissingOrChangedReceiptStructureIsRefusedWithoutRepairOnInitializationAndNormalUse(string damage)
     {
@@ -352,12 +341,12 @@ public sealed partial class ReceiptSchemaTests
         var winner = await context.Set<LedgerReceipt>().SingleAsync();
         var loser = await stale.Set<LedgerReceipt>().SingleAsync();
         var children = db.Snapshot(["ledger_receipt_groups", "ledger_receipt_details", "ledger_receipt_detail_people", "ledgers", "ledger_categories", "ledger_people", "ledger_payment_methods"]);
-        winner.Memo = "保存済み"; winner.Revision = Guid.NewGuid().ToString("N");
+        winner.Memo = "保存済み"; winner.Revision = Guid.NewGuid();
         await context.SaveChangesAsync();
-        loser.Memo = "古い編集"; loser.Revision = Guid.NewGuid().ToString("N");
+        loser.Memo = "古い編集"; loser.Revision = Guid.NewGuid();
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => stale.SaveChangesAsync());
         Assert.Equal("保存済み", db.Scalar("SELECT memo FROM ledger_receipts"));
-        Assert.Equal(winner.Revision, db.Scalar("SELECT revision FROM ledger_receipts"));
+        Assert.Equal(DbUuid(winner.Revision), db.Scalar("SELECT revision FROM ledger_receipts"));
         Assert.Equal(children, db.Snapshot(["ledger_receipt_groups", "ledger_receipt_details", "ledger_receipt_detail_people", "ledgers", "ledger_categories", "ledger_people", "ledger_payment_methods"]));
     }
 
@@ -372,7 +361,7 @@ public sealed partial class ReceiptSchemaTests
             using var command = connection.CreateCommand(); command.Transaction = transaction;
             command.CommandText = """
                 INSERT INTO ledger_receipts(ledger_id,id,transaction_at,shop_name,payment_method_id,tax_inclusion_mode,tax_rounding_mode,total_amount,revision,created_by_auth_user_id,created_at_utc,updated_by_auth_user_id,updated_at_utc)
-                VALUES($ledger,$receipt,'2026-11-10T12:34:56','店舗',$payment,0,'floor',100,$revision,$user,'2026-11-10 03:34:56',$user,'2026-11-10 03:34:56');
+                VALUES($ledger,$receipt,'2026-11-10 12:34:56','店舗',$payment,'Inclusive','Floor',100,$revision,$user,'2026-11-10 03:34:56',$user,'2026-11-10 03:34:56');
                 INSERT INTO ledger_receipt_groups(ledger_id,id,receipt_id,category_id) VALUES($ledger,$group,$receipt,$category);
                 INSERT INTO ledger_receipt_details(ledger_id,id,group_id,display_order,name,unit_price,quantity,unit_discount_amount,discount_rate,expense_type,occurrence_type)
                 VALUES($ledger,$detail,$group,0,'明細',100,1,0,'0','Variable','Irregular');
@@ -423,14 +412,14 @@ public sealed partial class ReceiptSchemaTests
         var context = scope.ServiceProvider.GetRequiredService<ApiDbContext>();
         foreach (var ledger in new[] { seed.Ledger, seed.OtherLedger })
         {
-            context.Add(new Ledger { Id = ledger, Name = "家計簿", CreatedByAuthUserId = user.Id, CreatedAtUtc = DateTime.UtcNow, Revision = Id() });
-            context.Add(new LedgerPerson { LedgerId = ledger, Id = seed.Person, Name = "本人", Revision = Id(), PaymentOrderRevision = Id() });
-            context.Add(new LedgerPaymentMethod { LedgerId = ledger, Id = seed.Payment, OwnerPersonId = seed.Person, Name = "現金", Revision = Id() });
-            context.Add(new LedgerCategory { LedgerId = ledger, Id = seed.Category, Name = "食費", IncomeExpense = IncomeExpenseKind.Expense, TaxCategoryCode = "Standard", Revision = Id() });
+            context.Add(new Ledger { Id = Guid.Parse(ledger), Name = "家計簿", CreatedByAuthUserId = user.Id, CreatedAtUtc = DateTime.UtcNow, Revision = Guid.Parse(Id()) });
+            context.Add(new LedgerPerson { LedgerId = Guid.Parse(ledger), Id = Guid.Parse(seed.Person), Name = "本人", Revision = Guid.Parse(Id()), PaymentOrderRevision = Guid.Parse(Id()) });
+            context.Add(new LedgerPaymentMethod { LedgerId = Guid.Parse(ledger), Id = Guid.Parse(seed.Payment), OwnerPersonId = Guid.Parse(seed.Person), Name = "現金", Revision = Guid.Parse(Id()) });
+            context.Add(new LedgerCategory { LedgerId = Guid.Parse(ledger), Id = Guid.Parse(seed.Category), Name = "食費", IncomeExpense = IncomeExpenseKind.Expense, TaxCategoryCode = "Standard", Revision = Guid.Parse(Id()) });
         }
-        context.Add(new LedgerPerson { LedgerId = seed.OtherLedger, Id = seed.OtherPerson, Name = "別人物", Revision = Id(), PaymentOrderRevision = Id() });
-        context.Add(new LedgerPaymentMethod { LedgerId = seed.OtherLedger, Id = seed.OtherPayment, OwnerPersonId = seed.OtherPerson, Name = "別口座", Revision = Id() });
-        context.Add(new LedgerCategory { LedgerId = seed.OtherLedger, Id = seed.OtherCategory, Name = "別科目", IncomeExpense = IncomeExpenseKind.Expense, TaxCategoryCode = "Standard", Revision = Id() });
+        context.Add(new LedgerPerson { LedgerId = Guid.Parse(seed.OtherLedger), Id = Guid.Parse(seed.OtherPerson), Name = "別人物", Revision = Guid.Parse(Id()), PaymentOrderRevision = Guid.Parse(Id()) });
+        context.Add(new LedgerPaymentMethod { LedgerId = Guid.Parse(seed.OtherLedger), Id = Guid.Parse(seed.OtherPayment), OwnerPersonId = Guid.Parse(seed.OtherPerson), Name = "別口座", Revision = Guid.Parse(Id()) });
+        context.Add(new LedgerCategory { LedgerId = Guid.Parse(seed.OtherLedger), Id = Guid.Parse(seed.OtherCategory), Name = "別科目", IncomeExpense = IncomeExpenseKind.Expense, TaxCategoryCode = "Standard", Revision = Guid.Parse(Id()) });
         await context.SaveChangesAsync(); return seed;
     }
 
@@ -444,8 +433,8 @@ public sealed partial class ReceiptSchemaTests
 
     private static void InsertReceipt(SqliteConnection connection, Seed seed, string ledger, string id, string? payment = null) => Execute(connection, """
         INSERT INTO ledger_receipts(ledger_id,id,transaction_at,shop_name,payment_method_id,tax_inclusion_mode,tax_rounding_mode,total_amount,revision,created_by_auth_user_id,created_at_utc,updated_by_auth_user_id,updated_at_utc)
-        VALUES($ledger,$id,'2026-11-10T12:34:56','店舗',$payment,0,'floor',100,$revision,$user,'2026-11-10 03:34:56',$editor,'2026-11-10 03:34:56')
-        """, ("$ledger", ledger), ("$id", id), ("$payment", payment ?? seed.Payment), ("$revision", Guid.NewGuid().ToString("N")), ("$user", seed.User), ("$editor", seed.Editor));
+        VALUES($ledger,$id,'2026-11-10 12:34:56','店舗',$payment,'Inclusive','Floor',100,$revision,$user,'2026-11-10 03:34:56',$editor,'2026-11-10 03:34:56')
+        """, ("$ledger", ledger), ("$id", id), ("$payment", payment ?? seed.Payment), ("$revision", Guid.NewGuid()), ("$user", seed.User), ("$editor", seed.Editor));
     private static void InsertGroup(SqliteConnection connection, string ledger, string id, string receipt, string category) => Execute(connection,
         "INSERT INTO ledger_receipt_groups(ledger_id,id,receipt_id,category_id) VALUES($ledger,$id,$receipt,$category)",
         ("$ledger", ledger), ("$id", id), ("$receipt", receipt), ("$category", category));
@@ -456,7 +445,7 @@ public sealed partial class ReceiptSchemaTests
     private static void InsertPerson(SqliteConnection connection, string ledger, string detail, string person) => Execute(connection,
         "INSERT INTO ledger_receipt_detail_people(ledger_id,detail_id,person_id) VALUES($ledger,$detail,$person)",
         ("$ledger", ledger), ("$detail", detail), ("$person", person));
-    private static string Id() => Guid.CreateVersion7().ToString("N");
+    private static string Id() => DbUuid(Guid.CreateVersion7());
     private static void Execute(SqliteConnection connection, string sql, params (string Name, object? Value)[] parameters)
     {
         using var command = connection.CreateCommand(); command.CommandText = sql;

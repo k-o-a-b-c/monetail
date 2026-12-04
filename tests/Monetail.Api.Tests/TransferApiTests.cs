@@ -10,6 +10,7 @@ using Monetail.Api.Features.Monetail.Transfers;
 using Monetail.Api.Persistence;
 using Xunit;
 using static Monetail.Api.Tests.RecordApiTestData;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -75,7 +76,7 @@ public sealed partial class TransferDetailApiTests
     public async Task TransferDetailNotFoundDoesNotExposeTransferOrAuditData(string kind)
     {
         await using var f = await RecordApiFixture.Create(); var row = await SeedTransferDetail(f); f.Role("Editor", f.Owner);
-        var path = kind == "missing-ledger" ? $"/ledgers/{Guid.NewGuid():D}/transfers/{D(row.Id)}" : TransferPath(f, kind == "missing-transfer" ? Guid.NewGuid().ToString("N") : row.Id);
+        var path = kind == "missing-ledger" ? $"/ledgers/{Guid.NewGuid():D}/transfers/{D(row.Id)}" : TransferPath(f, kind == "missing-transfer" ? Guid.NewGuid() : row.Id);
         if (kind == "not-member") f.App.Database.Execute("DELETE FROM ledger_members");
         var before = f.Snapshot(); var error = await ReadTransfer(f.Client, path, 404);
         Keys(error, "code", "message", "field", "latest", "permissions"); Assert.Equal("not_found", error["code"]!.GetValue<string>());
@@ -91,13 +92,13 @@ public sealed partial class TransferDetailApiTests
         await using var f = await RecordApiFixture.Create(); var row = await SeedTransferDetail(f);
         using var create = await f.Client.PostAsJsonAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }); Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         var other = (await create.Content.ReadFromJsonAsync<JsonObject>())!["ledgerId"]!.GetValue<string>(); var otherN = Guid.Parse(other).ToString("N");
-        f.App.Database.Execute($"INSERT INTO ledger_people(ledger_id,id,name,display_order,revision,payment_order_revision) SELECT '{otherN}',id,name,display_order,revision,payment_order_revision FROM ledger_people WHERE ledger_id='{f.Ledger}'");
-        f.App.Database.Execute($"INSERT INTO ledger_payment_methods(ledger_id,id,owner_person_id,name,display_order,revision) SELECT '{otherN}',id,owner_person_id,name,display_order,revision FROM ledger_payment_methods WHERE ledger_id='{f.Ledger}'");
-        await SeedTransferDetail(f, otherN, row.Id, "別家計簿だけの名称");
+        f.App.Database.Execute($"INSERT INTO ledger_people(ledger_id,id,name,display_order,revision,payment_order_revision) SELECT '{DbUuid(otherN)}',id,name,display_order,revision,payment_order_revision FROM ledger_people WHERE ledger_id='{DbUuid(f.Ledger)}'");
+        f.App.Database.Execute($"INSERT INTO ledger_payment_methods(ledger_id,id,owner_person_id,name,display_order,revision) SELECT '{DbUuid(otherN)}',id,owner_person_id,name,display_order,revision FROM ledger_payment_methods WHERE ledger_id='{DbUuid(f.Ledger)}'");
+        await SeedTransferDetail(f, otherN, D(row.Id), "別家計簿だけの名称");
         var before = f.Snapshot(); Assert.Equal(row.Name, (await ReadTransfer(f.Client, TransferPath(f, row.Id)))["name"]!.GetValue<string>());
         var otherPath = $"/ledgers/{D(otherN)}/transfers/{D(row.Id)}";
         Assert.Equal("別家計簿だけの名称", (await ReadTransfer(f.Client, otherPath))["name"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
-        f.App.Database.Execute($"DELETE FROM ledger_members WHERE ledger_id='{otherN}'"); before = f.Snapshot();
+        f.App.Database.Execute($"DELETE FROM ledger_members WHERE ledger_id='{DbUuid(otherN)}'"); before = f.Snapshot();
         var denied = await ReadTransfer(f.Client, otherPath, 404); var absent = await ReadTransfer(f.Client, $"/ledgers/{D(otherN)}/transfers/{Guid.NewGuid():D}", 404);
         Assert.Equal(denied.ToJsonString(), absent.ToJsonString()); Assert.Equal(before, f.Snapshot());
     }
@@ -164,5 +165,5 @@ public sealed partial class TransferDetailApiTests
         }
     }
 
-    private static string TransferPath(RecordApiFixture f, string id) => $"/ledgers/{D(f.Ledger)}/transfers/{D(id)}";
+    private static string TransferPath(RecordApiFixture f, Guid id) => $"/ledgers/{D(f.Ledger)}/transfers/{D(id)}";
 }

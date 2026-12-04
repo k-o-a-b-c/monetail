@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Monetail.Authentication;
 using OpenIddict.Abstractions;
 using Xunit;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -97,7 +98,7 @@ public partial class DesktopOAuthTests
         using var opened = await native.PostAsync($"/ledgers/{ledger.LedgerId}/open", null);
         Assert.Equal(HttpStatusCode.OK, opened.StatusCode);
         Assert.Equal(ledger, await opened.Content.ReadFromJsonAsync<Monetail.Api.Features.Monetail.Ledgers.LedgerResponse>());
-        Assert.Equal(ledger.LedgerId, app.Database.Scalar("SELECT last_opened_ledger_id FROM ledger_navigation"));
+        Assert.Equal(DbUuid(ledger.LedgerId), app.Database.Scalar("SELECT last_opened_ledger_id FROM ledger_navigation"));
         using var resumed = await native.PostAsync("/ledgers/open-last", null);
         Assert.Equal(HttpStatusCode.OK, resumed.StatusCode);
         var previous = await resumed.Content.ReadFromJsonAsync<JsonElement>();

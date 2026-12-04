@@ -15,6 +15,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.TestHost;
 using Xunit;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -332,7 +333,7 @@ public partial class DesktopOAuthTests
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var ledger = await created.Content.ReadFromJsonAsync<JsonElement>();
         var id = ledger.GetProperty("ledgerId").GetString();
-        app.Database.Execute($"UPDATE ledger_members SET role='Viewer' WHERE ledger_id='{id}'");
+        app.Database.Execute($"UPDATE ledger_members SET role='Viewer' WHERE ledger_id='{DbUuid(id)}'");
 
         var missing = Guid.NewGuid();
         var before = app.Database.Snapshot(app.Database.Tables());

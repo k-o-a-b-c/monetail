@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Monetail.Api.Features.Monetail.Ledgers;
 using Monetail.Api.Persistence;
 using Xunit;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -36,7 +37,7 @@ public class LedgerApiTests
         Assert.NotEqual(ledger.LedgerId, (await second.Content.ReadFromJsonAsync<LedgerResponse>())!.LedgerId);
         Assert.Equal(2L, app.Database.Scalar("SELECT COUNT(*) FROM ledgers"));
         Assert.Equal(2L, app.Database.Scalar("SELECT COUNT(*) FROM ledger_members WHERE role='Admin'"));
-        Assert.Equal(account.UserId, app.Database.Scalar($"SELECT created_by_auth_user_id FROM ledgers WHERE id='{ledger.LedgerId}'"));
+        Assert.Equal(account.UserId, app.Database.Scalar($"SELECT created_by_auth_user_id FROM ledgers WHERE id='{DbUuid(ledger.LedgerId)}'"));
         Assert.Equal(0L, app.Database.Scalar($"SELECT COUNT(*) FROM AspNetUserRoles WHERE UserId='{account.UserId}'"));
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM ledger_people"));
         Assert.DoesNotContain("m_payment_classification", app.Database.Tables());
@@ -149,7 +150,7 @@ public class LedgerApiTests
         Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
         Assert.Equal(hidden.StatusCode, absent.StatusCode);
         Assert.Equal(await hidden.Content.ReadAsStringAsync(), await absent.Content.ReadAsStringAsync());
-        app.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id,role,joined_at_utc,revision) VALUES('{ledger.LedgerId}','{app.UserId}','{role}','2026-10-27','revision')");
+        app.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id,role,joined_at_utc,revision) VALUES('{DbUuid(ledger.LedgerId)}','{app.UserId}','{role}','2026-10-27','{DbUuid(Guid.NewGuid())}')");
         var before = app.Database.Snapshot(app.Database.Tables());
         var visible = Assert.Single((await admin.GetFromJsonAsync<LedgerResponse[]>("/ledgers"))!);
         Assert.Equal(role, visible.Role);
@@ -157,7 +158,7 @@ public class LedgerApiTests
         Assert.Equal(visible, await details.Content.ReadFromJsonAsync<LedgerResponse>());
         Assert.Equal("no-store", details.Headers.CacheControl!.ToString());
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
-        app.Database.Execute($"DELETE FROM ledger_members WHERE ledger_id='{ledger.LedgerId}' AND auth_user_id='{app.UserId}'");
+        app.Database.Execute($"DELETE FROM ledger_members WHERE ledger_id='{DbUuid(ledger.LedgerId)}' AND auth_user_id='{app.UserId}'");
         using var removed = await admin.GetAsync($"/ledgers/{ledger.LedgerId}");
         Assert.Equal(HttpStatusCode.NotFound, removed.StatusCode);
     }
@@ -285,7 +286,7 @@ public class LedgerApiTests
         using var created = await CreateAsync(client, "家計簿");
         var ledger = (await created.Content.ReadFromJsonAsync<LedgerResponse>())!;
         using var connection = app.Database.OpenForeignKeyConnection();
-        var insert = $"INSERT INTO ledger_members(ledger_id,auth_user_id,role,joined_at_utc,revision) VALUES('{ledger.LedgerId}','{app.UserId}','Admin','2026-10-27','version')";
+        var insert = $"INSERT INTO ledger_members(ledger_id,auth_user_id,role,joined_at_utc,revision) VALUES('{DbUuid(ledger.LedgerId)}','{app.UserId}','Admin','2026-10-27','{DbUuid(Guid.NewGuid())}')";
         foreach (var sql in new[]
         {
             insert,

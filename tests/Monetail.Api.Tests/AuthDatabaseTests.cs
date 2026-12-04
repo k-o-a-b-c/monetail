@@ -128,10 +128,51 @@ public class AuthDatabaseTests
     }
 
     [Fact]
-    public async Task ConcurrentInitializationCreatesOnlyOneAdministrator()
+    public async Task AuthenticationUtcDatesKeepKindTicksAndNullAfterReload()
     {
-        using var db = new AuthDatabaseFixture(createFile: false);
-        await Task.WhenAll(Task.Run(db.InitializeAsync), Task.Run(db.InitializeAsync));
+        await using var app = await LoginTestApp.CreateAsync();
+        using var client = app.Client();
+        await app.LoginAsync(client);
+
+        await using var scope = app.Factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<ApiDbContext>();
+        var session = await context.Sessions.AsNoTracking().SingleAsync();
+        Assert.Equal(DateTimeKind.Utc, session.CreatedAtUtc.Kind);
+        Assert.Equal(DateTimeKind.Utc, session.ExpiresAtUtc.Kind);
+        Assert.Equal(DateTimeKind.Utc, session.VerifiedAtUtc.Kind);
+        Assert.Equal(app.Time.GetUtcNow().UtcTicks, session.CreatedAtUtc.Ticks);
+        Assert.Null(session.RevokedAtUtc);
+
+        var revocation = new DateTime(2026, 11, 20, 1, 2, 3, DateTimeKind.Utc).AddTicks(1234567);
+        await context.Sessions.ExecuteUpdateAsync(update => update.SetProperty(row => row.RevokedAtUtc, revocation));
+        var reloaded = await context.Sessions.SingleAsync();
+        Assert.Equal(DateTimeKind.Utc, reloaded.RevokedAtUtc?.Kind);
+        Assert.Equal(revocation.Ticks, reloaded.RevokedAtUtc?.Ticks);
+        Assert.Equal("2026-11-20 01:02:03.1234567", app.Database.Scalar("SELECT revoked_at_utc FROM auth_sessions"));
+
+        var enrollment = await context.EnrollmentCodes.SingleAsync();
+        Assert.Equal(DateTimeKind.Utc, enrollment.CreatedAtUtc.Kind);
+        Assert.Equal(DateTimeKind.Utc, enrollment.ExpiresAtUtc.Kind);
+        Assert.Null(enrollment.ConsumedAtUtc);
+        Assert.Null(enrollment.RevokedAtUtc);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConcurrentInitializationCreatesOnlyOneAdministrator(bool createFile)
+    {
+        using var db = new AuthDatabaseFixture(createFile: createFile);
+        using var start = new Barrier(4);
+        var initializers = Enumerable.Range(0, start.ParticipantCount).Select(_ => Task.Factory.StartNew(async () =>
+        {
+            Assert.True(start.SignalAndWait(TimeSpan.FromSeconds(10)));
+            await db.InitializeAsync();
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap()).ToArray();
+        await Task.WhenAll(initializers);
+        Assert.Equal("wal", db.JournalMode());
+        Assert.Equal("ok", db.Scalar("PRAGMA integrity_check"));
+        Assert.Null(db.Scalar("PRAGMA foreign_key_check"));
         await using var first = db.CreateServices();
         await using var second = db.CreateServices();
         var results = await Task.WhenAll(

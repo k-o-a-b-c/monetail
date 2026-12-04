@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Monetail.Authentication.Accounts;
 
 namespace Monetail.Authentication;
@@ -7,6 +8,10 @@ namespace Monetail.Authentication;
 /// <summary>ホストのDbContextに認証の保存モデルを合成する。</summary>
 public abstract class AuthDbContext(DbContextOptions options) : IdentityDbContext<AuthUser>(options)
 {
+    // SQLiteの日時TEXTはKindを保持しない。読取時だけUTCを設定し、保存値は変えない。
+    private static readonly ValueConverter<DateTime, DateTime> UtcDateTime =
+        new(value => value, value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
+
     public DbSet<EnrollmentCode> EnrollmentCodes => Set<EnrollmentCode>();
     public DbSet<AuthSession> Sessions => Set<AuthSession>();
     internal DbSet<SelfRegistrationCompletion> SelfRegistrationCompletions => Set<SelfRegistrationCompletion>();
@@ -20,7 +25,7 @@ public abstract class AuthDbContext(DbContextOptions options) : IdentityDbContex
             completion.ToTable("auth_self_registration_completions");
             completion.HasKey(row => row.Id);
             completion.Property(row => row.Id).HasColumnName("id");
-            completion.Property(row => row.CompletedAtUtc).HasColumnName("completed_at_utc");
+            completion.Property(row => row.CompletedAtUtc).HasColumnName("completed_at_utc").HasConversion(UtcDateTime);
             completion.HasIndex(row => row.CompletedAtUtc);
         });
         builder.Entity<AuthUser>(user =>
@@ -35,10 +40,10 @@ public abstract class AuthDbContext(DbContextOptions options) : IdentityDbContex
             code.Property(row => row.CodeHash).HasColumnName("code_hash").IsRequired().ValueGeneratedNever();
             code.Property(row => row.AuthUserId).HasColumnName("auth_user_id").IsRequired();
             code.Property(row => row.Purpose).HasColumnName("purpose").IsRequired();
-            code.Property(row => row.CreatedAtUtc).HasColumnName("created_at_utc");
-            code.Property(row => row.ExpiresAtUtc).HasColumnName("expires_at_utc");
-            code.Property(row => row.ConsumedAtUtc).HasColumnName("consumed_at_utc");
-            code.Property(row => row.RevokedAtUtc).HasColumnName("revoked_at_utc");
+            code.Property(row => row.CreatedAtUtc).HasColumnName("created_at_utc").HasConversion(UtcDateTime);
+            code.Property(row => row.ExpiresAtUtc).HasColumnName("expires_at_utc").HasConversion(UtcDateTime);
+            code.Property(row => row.ConsumedAtUtc).HasColumnName("consumed_at_utc").HasConversion(UtcDateTime);
+            code.Property(row => row.RevokedAtUtc).HasColumnName("revoked_at_utc").HasConversion(UtcDateTime);
             code.HasOne<AuthUser>().WithMany().HasForeignKey(row => row.AuthUserId)
                 .OnDelete(DeleteBehavior.Restrict);
             code.HasIndex(row => row.AuthUserId).IsUnique()
@@ -50,10 +55,10 @@ public abstract class AuthDbContext(DbContextOptions options) : IdentityDbContex
             session.HasKey(row => row.IdHash);
             session.Property(row => row.IdHash).HasColumnName("id_hash").IsRequired().ValueGeneratedNever();
             session.Property(row => row.AuthUserId).HasColumnName("auth_user_id").IsRequired();
-            session.Property(row => row.CreatedAtUtc).HasColumnName("created_at_utc");
-            session.Property(row => row.ExpiresAtUtc).HasColumnName("expires_at_utc");
-            session.Property(row => row.VerifiedAtUtc).HasColumnName("verified_at_utc");
-            session.Property(row => row.RevokedAtUtc).HasColumnName("revoked_at_utc");
+            session.Property(row => row.CreatedAtUtc).HasColumnName("created_at_utc").HasConversion(UtcDateTime);
+            session.Property(row => row.ExpiresAtUtc).HasColumnName("expires_at_utc").HasConversion(UtcDateTime);
+            session.Property(row => row.VerifiedAtUtc).HasColumnName("verified_at_utc").HasConversion(UtcDateTime);
+            session.Property(row => row.RevokedAtUtc).HasColumnName("revoked_at_utc").HasConversion(UtcDateTime);
             session.HasOne<AuthUser>().WithMany().HasForeignKey(row => row.AuthUserId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
@@ -72,7 +77,7 @@ public abstract class AuthDbContext(DbContextOptions options) : IdentityDbContex
             request.Property(row => row.RequestId).HasColumnName("request_id").ValueGeneratedNever();
             request.Property(row => row.CreatedByAuthUserId).HasColumnName("created_by_auth_user_id");
             request.Property(row => row.AuthUserId).HasColumnName("auth_user_id");
-            request.Property(row => row.CreatedAtUtc).HasColumnName("created_at_utc");
+            request.Property(row => row.CreatedAtUtc).HasColumnName("created_at_utc").HasConversion(UtcDateTime);
             request.HasOne<AuthUser>().WithMany().HasForeignKey(row => row.CreatedByAuthUserId).OnDelete(DeleteBehavior.Restrict);
             request.HasOne<AuthUser>().WithMany().HasForeignKey(row => row.AuthUserId).OnDelete(DeleteBehavior.Restrict);
             request.HasIndex(row => row.AuthUserId).IsUnique();

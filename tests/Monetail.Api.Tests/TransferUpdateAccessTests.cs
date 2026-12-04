@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using Xunit;
 using static Monetail.Api.Tests.RecordApiTestData;
 
+using static Monetail.Api.Tests.AuthDatabaseFixture;
+
 namespace Monetail.Api.Tests;
 
 public sealed partial class TransferUpdateApiTests
@@ -34,7 +36,7 @@ public sealed partial class TransferUpdateApiTests
         await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var input = await TransferUpdateInput(f, path); input["amount"] = 2;
         var id = person ? (side == "from" ? f.Owner : f.Other) : (side == "from" ? f.Payment : f.OtherPayment);
         var table = person ? "ledger_people" : "ledger_payment_methods";
-        f.App.Database.Execute($"UPDATE {table} SET valid_from='{(boundary ? "2026-11-10" : "2026-11-11")}',valid_to='2026-11-11' WHERE id='{id}'"); var before = f.Snapshot();
+        f.App.Database.Execute($"UPDATE {table} SET valid_from='{(boundary ? "2026-11-10" : "2026-11-11")}',valid_to='2026-11-11' WHERE id='{DbUuid(id)}'"); var before = f.Snapshot();
         if (!boundary) { Assert.Equal(side + "PaymentMethodId", (await TransferUpdateError(f, path, input, 400))["field"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot()); return; }
         await UpdateTransfer(f, path, input); input = await TransferUpdateInput(f, path); input["transactionAt"] = "2026-11-11T23:59:59"; await UpdateTransfer(f, path, input);
         input = await TransferUpdateInput(f, path); input["transactionAt"] = "2026-11-12T00:00:00"; before = f.Snapshot();

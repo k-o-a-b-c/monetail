@@ -7,7 +7,7 @@ namespace Monetail.Api.Features.Monetail.Ledgers;
 
 public sealed partial class LedgerManagementService
 {
-    public Task<object> ReceiptSuggestionsAsync(string ledger, IQueryCollection query, CurrentSession actor, CancellationToken token) =>
+    public Task<object> ReceiptSuggestionsAsync(Guid ledger, IQueryCollection query, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(ledger, actor, _ => true, async _ =>
         {
             var (kind, shop, category, search) = ReceiptHistoryQuery.Suggestions(query);
@@ -18,7 +18,7 @@ public sealed partial class LedgerManagementService
             var conditions = new List<string> { "r.ledger_id=@ledger", name + " IS NOT NULL" };
             var parameters = new List<object> { new SqliteParameter("@ledger", ledger) };
             if (shop is not null) { conditions.Add("r.shop_name COLLATE BINARY=@shop"); parameters.Add(new SqliteParameter("@shop", shop)); }
-            if (category is not null) { conditions.Add("g.category_id=@category"); parameters.Add(new SqliteParameter("@category", category)); }
+            if (category is not null) { conditions.Add("g.category_id=@category"); parameters.Add(new SqliteParameter("@category", category.Value)); }
             if (search.Length > 0)
             {
                 ((SqliteConnection)context.Database.GetDbConnection()).CreateFunction<string?, string, bool>("monetail_history_contains", (value, q) =>
@@ -34,7 +34,7 @@ public sealed partial class LedgerManagementService
             return new { suggestions = rows.Take(100).Select(row => row.Value).ToArray(), hasMore = rows.Length > 100 };
         }, token);
 
-    public async Task<object> ReceiptAutofillAsync(string ledger, IQueryCollection query, CurrentSession actor, CancellationToken token)
+    public async Task<object> ReceiptAutofillAsync(Guid ledger, IQueryCollection query, CurrentSession actor, CancellationToken token)
     {
         // 最後の参加照合の結果で支払方法だけを破棄するため、ここで応答を確定する。共通APIの契約は変えない。
         await using var transaction = await context.Database.BeginTransactionAsync(token);
@@ -46,7 +46,7 @@ public sealed partial class LedgerManagementService
             ORDER BY r.updated_at_utc DESC,r.id COLLATE BINARY DESC LIMIT 1
             """, new SqliteParameter("@ledger", ledger), new SqliteParameter("@shop", shop)).ToArrayAsync(token);
         string? payment = null;
-        if (initial.PersonId is not null && initial.Role is "Admin" or "Editor")
+        if (initial.PersonId is not null && initial.Role is LedgerRole.Admin or LedgerRole.Editor)
         {
             var rows = await context.Database.SqlQueryRaw<ReceiptAutofillPaymentRow>("""
                 SELECT r.payment_method_id AS PaymentMethodId FROM ledger_receipts r
@@ -62,7 +62,13 @@ public sealed partial class LedgerManagementService
         }
         var current = await RequireMemberAsync(ledger, actor, _ => true, token);
         if (current.PersonId != initial.PersonId || current.Role != initial.Role) payment = null;
-        var result = new { paymentMethodId = payment, taxInclusionMode = tax.FirstOrDefault()?.TaxInclusionMode, taxRoundingMode = tax.FirstOrDefault()?.TaxRoundingMode };
+        var previousTax = tax.SingleOrDefault();
+        var result = new
+        {
+            paymentMethodId = payment,
+            taxInclusionMode = previousTax is null ? (int?)null : PublicTaxInclusion(Enum.Parse<TaxInclusionMode>(previousTax.TaxInclusionMode)),
+            taxRoundingMode = previousTax is null ? null : PublicTaxRounding(Enum.Parse<TaxRoundingMode>(previousTax.TaxRoundingMode))
+        };
         await transaction.CommitAsync(token);
         return result;
     }
@@ -71,7 +77,7 @@ public sealed partial class LedgerManagementService
 internal sealed class ReceiptSuggestionRow { public required string Value { get; init; } }
 internal sealed class ReceiptAutofillTaxRow
 {
-    public int TaxInclusionMode { get; init; }
+    public required string TaxInclusionMode { get; init; }
     public required string TaxRoundingMode { get; init; }
 }
-internal sealed class ReceiptAutofillPaymentRow { public required string PaymentMethodId { get; init; } }
+internal sealed class ReceiptAutofillPaymentRow { public required Guid PaymentMethodId { get; init; } }

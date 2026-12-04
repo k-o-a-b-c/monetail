@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
 using Xunit;
 using static Monetail.Api.Tests.RecordApiTestData;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -42,7 +43,7 @@ public sealed partial class ReceiptSuggestionsApiTests
         var id = SeedList(f, 1, payment, shop: shop, start: number - 1)[0];
         using var connection = f.App.Database.OpenForeignKeyConnection(); using var command = connection.CreateCommand();
         command.CommandText = "UPDATE ledger_receipts SET shop_location=@location,updated_at_utc=@updated,tax_inclusion_mode=@inclusion,tax_rounding_mode=@rounding WHERE ledger_id=@ledger AND id=@id";
-        foreach (var (key, value) in new (string, object)[] { ("@location", (object?)location ?? DBNull.Value), ("@updated", updated), ("@inclusion", inclusion), ("@rounding", rounding), ("@ledger", f.Ledger), ("@id", id) }) command.Parameters.AddWithValue(key, value);
+        foreach (var (key, value) in new (string, object)[] { ("@location", (object?)location ?? DBNull.Value), ("@updated", updated), ("@inclusion", inclusion == 0 ? "Inclusive" : "Exclusive"), ("@rounding", rounding == "floor" ? "Floor" : "HalfUp"), ("@ledger", Guid.Parse(f.Ledger)), ("@id", Guid.Parse(id)) }) command.Parameters.AddWithValue(key, value);
         command.ExecuteNonQuery(); return id;
     }
     private static void HistoryDetail(RecordApiFixture f, string receipt, string category, string name)
@@ -55,8 +56,8 @@ public sealed partial class ReceiptSuggestionsApiTests
             SELECT @ledger,@detail,id,0,@name,100,1,0,'0',NULL,'Variable','Irregular',NULL FROM ledger_receipt_groups
             WHERE ledger_id=@ledger AND receipt_id=@receipt AND category_id=@category
             """;
-        foreach (var (key, value) in new[] { ("@ledger", f.Ledger), ("@group", Guid.NewGuid().ToString("N")), ("@receipt", receipt), ("@category", category),
-            ("@detail", Guid.NewGuid().ToString("N")), ("@name", name) }) command.Parameters.AddWithValue(key, value);
+        foreach (var (key, value) in new[] { ("@ledger", DbUuid(f.Ledger)), ("@group", DbUuid(Guid.NewGuid())), ("@receipt", DbUuid(receipt)), ("@category", DbUuid(category)),
+            ("@detail", DbUuid(Guid.NewGuid())), ("@name", name) }) command.Parameters.AddWithValue(key, value);
         command.ExecuteNonQuery();
     }
 }

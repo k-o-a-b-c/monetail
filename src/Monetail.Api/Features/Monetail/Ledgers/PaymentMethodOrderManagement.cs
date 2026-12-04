@@ -8,7 +8,7 @@ public sealed record PaymentMethodOrderInfo(string OwnerPersonId, string OrderRe
 
 public sealed partial class LedgerManagementService
 {
-    public Task<object> SavePaymentOrderAsync(string id, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
+    public Task<object> SavePaymentOrderAsync(Guid id, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, PaymentWriter, async _ =>
         {
             var owner = input.Uuid("ownerPersonId");
@@ -19,16 +19,16 @@ public sealed partial class LedgerManagementService
             if (person.PaymentOrderRevision != revision) throw Conflict(await PaymentOrderAsync(id, owner, actor, token));
             if (input.Value("paymentMethodIds").ValueKind != JsonValueKind.Array)
                 throw LedgerPayload.Bad("支払方法の一覧を指定してください。", "paymentMethodIds");
-            var ids = new List<string>();
+            var ids = new List<Guid>();
             foreach (var value in input.Value("paymentMethodIds").EnumerateArray())
             {
                 if (value.ValueKind != JsonValueKind.String || !Guid.TryParse(value.GetString(), out var key) || key == Guid.Empty)
                     throw LedgerPayload.Bad("支払方法の一覧を確認してください。", "paymentMethodIds");
-                ids.Add(key.ToString("N"));
+                ids.Add(key);
             }
             var rows = await context.Set<LedgerPaymentMethod>().Where(row => row.LedgerId == id && row.OwnerPersonId == owner).ToArrayAsync(token);
-            if (ids.Count != rows.Length || ids.Distinct(StringComparer.Ordinal).Count() != ids.Count ||
-                !ids.ToHashSet(StringComparer.Ordinal).SetEquals(rows.Select(row => row.Id)))
+            if (ids.Count != rows.Length || ids.Distinct().Count() != ids.Count ||
+                !ids.ToHashSet().SetEquals(rows.Select(row => row.Id)))
                 throw LedgerPayload.Bad("対象人物の全支払方法を重複なく指定してください。", "paymentMethodIds");
             // 人物編集版・支払方法の行版と独立した、対象所有者の順序版だけを原子的に更新する。
             var count = await context.Set<LedgerPerson>()
@@ -43,14 +43,14 @@ public sealed partial class LedgerManagementService
             return result;
         }, token);
 
-    private async Task<PaymentMethodOrderInfo> PaymentOrderAsync(string id, string owner, CurrentSession actor, CancellationToken token)
+    private async Task<PaymentMethodOrderInfo> PaymentOrderAsync(Guid id, Guid owner, CurrentSession actor, CancellationToken token)
     {
         await PaymentAccessAsync(id, owner, actor, token);
         var revision = await context.Set<LedgerPerson>().AsNoTracking().Where(row => row.LedgerId == id && row.Id == owner)
-            .Select(row => row.PaymentOrderRevision).SingleOrDefaultAsync(token) ?? throw Missing();
+            .Select(row => (Guid?)row.PaymentOrderRevision).SingleOrDefaultAsync(token) ?? throw Missing();
         var rows = await context.Set<LedgerPaymentMethod>().AsNoTracking().Where(row => row.LedgerId == id && row.OwnerPersonId == owner)
             .OrderBy(row => row.DisplayOrder).ThenBy(row => row.Id).ToArrayAsync(token);
         await PaymentAccessAsync(id, owner, actor, token);
-        return new(owner, revision, rows.Select(row => row.Id).ToArray(), rows.Select(PaymentInfo).ToArray());
+        return new(owner.ToString("N"), revision.ToString("N"), rows.Select(row => row.Id.ToString("N")).ToArray(), rows.Select(PaymentInfo).ToArray());
     }
 }

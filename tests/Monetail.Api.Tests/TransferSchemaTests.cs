@@ -10,6 +10,7 @@ using Monetail.Api.Features.Monetail.Ledgers;
 using Monetail.Api.Features.Monetail.Transfers;
 using Monetail.Api.Persistence;
 using Xunit;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -39,7 +40,8 @@ public sealed partial class ReceiptSchemaTests
         Assert.Equal(5, entity.GetForeignKeys().Count()); Assert.All(entity.GetForeignKeys(), fk => Assert.Equal(DeleteBehavior.Restrict, fk.DeleteBehavior));
         Assert.True(entity.FindProperty(nameof(LedgerTransfer.Revision))!.IsConcurrencyToken);
         Assert.Equal(ValueGenerated.Never, entity.FindProperty(nameof(LedgerTransfer.Id))!.ValueGenerated);
-        Assert.Equal(4, entity.GetCheckConstraints().Count());
+        Assert.Equal(new[] { "ck_ledger_transfers_amount", "ck_ledger_transfers_payment_methods" },
+            entity.GetCheckConstraints().Select(check => check.Name).Order());
         Assert.DoesNotContain(db.Tables(), name => name.Contains("Migration", StringComparison.Ordinal));
         Assert.Equal(0L, db.Scalar("SELECT count(*) FROM tax_rate_history"));
     }
@@ -48,16 +50,22 @@ public sealed partial class ReceiptSchemaTests
     public async Task TransferEfRoundTripPreservesLocalSecondsUtcAuditAndOriginalStrings()
     {
         using var db = new AuthDatabaseFixture(); var seed = await SeedTransferAsync(db);
-        var row = NewTransfer(seed); var otherTables = db.Tables().Except(["ledger_transfers"]).ToArray(); var before = db.Snapshot(otherTables);
+        var row = NewTransfer(seed);
+        row.CreatedAtUtc = row.CreatedAtUtc.AddTicks(1234567);
+        var otherTables = db.Tables().Except(["ledger_transfers"]).ToArray(); var before = db.Snapshot(otherTables);
         await using var services = db.CreateServices(); await using var scope = services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<ApiDbContext>(); context.Add(row); await context.SaveChangesAsync(); context.ChangeTracker.Clear();
         var actual = await context.Set<LedgerTransfer>().SingleAsync();
-        Assert.Equal("2026-11-15T12:34:56", db.Scalar("SELECT transaction_at FROM ledger_transfers"));
+        Assert.Equal("2026-11-15 12:34:56", db.Scalar("SELECT transaction_at FROM ledger_transfers"));
+        Assert.Equal("2026-11-15 03:34:56.1234567", db.Scalar("SELECT created_at_utc FROM ledger_transfers"));
         Assert.Equal(DateTimeKind.Unspecified, actual.TransactionAt.Kind); Assert.Equal(row.TransactionAt.Ticks, actual.TransactionAt.Ticks);
-        Assert.Equal(row.CreatedAtUtc.Ticks, actual.CreatedAtUtc.Ticks); Assert.Equal(row.UpdatedAtUtc.Ticks, actual.UpdatedAtUtc.Ticks);
+        Assert.Equal(DateTimeKind.Utc, actual.CreatedAtUtc.Kind);
+        Assert.Equal(DateTimeKind.Utc, actual.UpdatedAtUtc.Kind);
+        Assert.Equal(row.CreatedAtUtc.Ticks, actual.CreatedAtUtc.Ticks);
+        Assert.Equal(row.UpdatedAtUtc.Ticks, actual.UpdatedAtUtc.Ticks);
         Assert.Equal(row.Id, actual.Id); Assert.Equal(row.Revision, actual.Revision); Assert.Equal("  振替  ", actual.Name); Assert.Null(actual.Memo);
         Assert.Equal(before, db.Snapshot(otherTables));
-        var ownerCount = db.Scalar("SELECT count(DISTINCT owner_person_id) FROM ledger_payment_methods WHERE ledger_id='" + seed.Core.Ledger + "' AND id IN ('" + row.FromPaymentMethodId + "','" + row.ToPaymentMethodId + "')");
+        var ownerCount = db.Scalar("SELECT count(DISTINCT owner_person_id) FROM ledger_payment_methods WHERE ledger_id='" + seed.Core.Ledger + "' AND id IN ('" + DbUuid(row.FromPaymentMethodId) + "','" + DbUuid(row.ToPaymentMethodId) + "')");
         Assert.Equal(2L, ownerCount);
     }
 
@@ -66,10 +74,10 @@ public sealed partial class ReceiptSchemaTests
     {
         using var db = new AuthDatabaseFixture(); var seed = await SeedTransferAsync(db);
         var row = NewTransfer(seed); await SaveTransferAsync(db, row);
-        await SaveTransferAsync(db, NewTransfer(seed, seed.Core.OtherLedger, row.Id));
+        await SaveTransferAsync(db, NewTransfer(seed, seed.Core.OtherLedger, DbUuid(row.Id)));
         await SaveTransferAsync(db, NewTransfer(seed));
         var before = db.Snapshot(db.Tables());
-        await Assert.ThrowsAsync<DbUpdateException>(() => SaveTransferAsync(db, NewTransfer(seed, id: row.Id)));
+        await Assert.ThrowsAsync<DbUpdateException>(() => SaveTransferAsync(db, NewTransfer(seed, id: DbUuid(row.Id))));
         Assert.Equal(before, db.Snapshot(db.Tables())); Assert.Equal(3L, db.Scalar("SELECT count(*) FROM ledger_transfers"));
     }
 
@@ -129,17 +137,17 @@ public sealed partial class ReceiptSchemaTests
     [InlineData("memo", "a\nb")]
     [InlineData("memo", "a\rb")]
     [InlineData("memo", "a\r\nb")]
-    public async Task TransferBasicStringChecksRejectInvalidValuesWithoutChangingData(string column, string value)
+    public async Task TransferDatabaseDoesNotDuplicateApiTextFormatChecks(string column, string value)
     {
         using var db = new AuthDatabaseFixture(); var seed = await SeedTransferAsync(db); await SaveTransferAsync(db, NewTransfer(seed));
         if (value == "overlong") value = new string('あ', 101);
-        var before = db.Snapshot(db.Tables()); using var connection = db.OpenForeignKeyConnection();
-        Constraint(() => Execute(connection, $"UPDATE ledger_transfers SET {column}=$value", ("$value", value)), 275);
-        Assert.Equal(before, db.Snapshot(db.Tables()));
+        using var connection = db.OpenForeignKeyConnection();
+        Execute(connection, $"UPDATE ledger_transfers SET {column}=$value", ("$value", value));
+        Assert.Equal(value, db.Scalar($"SELECT {column} FROM ledger_transfers"));
     }
 
     [Fact]
-    public async Task TransferStringsPreserveBoundariesWhitespaceAndDocumentedSqliteUnicodeLimitations()
+    public async Task TransferStringsPreserveBoundariesAndWhitespace()
     {
         using var db = new AuthDatabaseFixture(); var seed = await SeedTransferAsync(db); var row = NewTransfer(seed);
         row.Name = new string('あ', 100); row.Memo = new string('い', 100); await SaveTransferAsync(db, row);
@@ -147,7 +155,6 @@ public sealed partial class ReceiptSchemaTests
         using var connection = db.OpenForeignKeyConnection();
         Execute(connection, "UPDATE ledger_transfers SET name=$name,memo=$memo", ("$name", "  名前  "), ("$memo", " "));
         Assert.Equal("  名前  ", db.Scalar("SELECT name FROM ledger_transfers")); Assert.Equal(" ", db.Scalar("SELECT memo FROM ledger_transfers"));
-        // DBはコードポイント/ASCII空白/CR・LFだけの基本検証。APIの厳密なUTF-16検証は後続工程。
         var surrogatePairs = string.Concat(Enumerable.Repeat("😀", 51)); Assert.Equal(102, surrogatePairs.Length);
         Execute(connection, "UPDATE ledger_transfers SET name=$name,memo=$memo", ("$name", surrogatePairs), ("$memo", "a\u2028b"));
         Assert.Equal(surrogatePairs, db.Scalar("SELECT name FROM ledger_transfers")); Assert.Equal("a\u2028b", db.Scalar("SELECT memo FROM ledger_transfers"));
@@ -231,7 +238,7 @@ public sealed partial class ReceiptSchemaTests
         await SaveTransferAsync(db, NewTransfer(seed, seed.Core.OtherLedger));
         using var connection = db.OpenForeignKeyConnection(); using var command = connection.CreateCommand();
         command.CommandText = "SELECT id FROM ledger_transfers WHERE ledger_id=$ledger AND (transaction_at<$time OR (transaction_at=$time AND id COLLATE BINARY<$id)) ORDER BY transaction_at DESC,id COLLATE BINARY DESC LIMIT 3";
-        command.Parameters.AddWithValue("$ledger", seed.Core.Ledger); command.Parameters.AddWithValue("$time", "2026-11-15T12:34:56"); command.Parameters.AddWithValue("$id", ids[^1]);
+        command.Parameters.AddWithValue("$ledger", seed.Core.Ledger); command.Parameters.AddWithValue("$time", new DateTime(2026, 11, 15, 12, 34, 56)); command.Parameters.AddWithValue("$id", ids[^1]);
         var found = new List<string>(); using (var reader = command.ExecuteReader()) while (reader.Read()) found.Add(reader.GetString(0));
         Assert.Equal(ids.Reverse().Skip(1), found);
         command.CommandText = "EXPLAIN QUERY PLAN " + command.CommandText;
@@ -306,15 +313,15 @@ public sealed partial class ReceiptSchemaTests
         var users = scope.ServiceProvider.GetRequiredService<UserManager<AuthUser>>(); var audit = new AuthUser { Id = Id(), UserName = Id() };
         Assert.True((await users.CreateAsync(audit)).Succeeded);
         var context = scope.ServiceProvider.GetRequiredService<ApiDbContext>();
-        context.Add(new LedgerPerson { LedgerId = seed.Ledger, Id = owner, Name = "別所有者", Revision = Id(), PaymentOrderRevision = Id() });
-        context.Add(new LedgerPaymentMethod { LedgerId = seed.Ledger, Id = target, OwnerPersonId = owner, Name = "振替先", Revision = Id() });
-        context.Add(new LedgerPaymentMethod { LedgerId = seed.OtherLedger, Id = target, OwnerPersonId = seed.OtherPerson, Name = "振替先", Revision = Id() });
+        context.Add(new LedgerPerson { LedgerId = Guid.Parse(seed.Ledger), Id = Guid.Parse(owner), Name = "別所有者", Revision = Guid.Parse(Id()), PaymentOrderRevision = Guid.Parse(Id()) });
+        context.Add(new LedgerPaymentMethod { LedgerId = Guid.Parse(seed.Ledger), Id = Guid.Parse(target), OwnerPersonId = Guid.Parse(owner), Name = "振替先", Revision = Guid.Parse(Id()) });
+        context.Add(new LedgerPaymentMethod { LedgerId = Guid.Parse(seed.OtherLedger), Id = Guid.Parse(target), OwnerPersonId = Guid.Parse(seed.OtherPerson), Name = "振替先", Revision = Guid.Parse(Id()) });
         await context.SaveChangesAsync(); return new(seed, target, audit.Id);
     }
     private static LedgerTransfer NewTransfer(TransferSeed seed, string? ledger = null, string? id = null) => new()
     {
-        LedgerId = ledger ?? seed.Core.Ledger, Id = id ?? Guid.CreateVersion7().ToString("N"), TransactionAt = new(2026, 11, 15, 12, 34, 56, DateTimeKind.Unspecified),
-        Name = "  振替  ", FromPaymentMethodId = seed.Core.Payment, ToPaymentMethodId = seed.ToPayment, Amount = 1, Revision = Guid.NewGuid().ToString("N"),
+        LedgerId = Guid.Parse(ledger ?? seed.Core.Ledger), Id = id is null ? Guid.CreateVersion7() : Guid.Parse(id), TransactionAt = new(2026, 11, 15, 12, 34, 56, DateTimeKind.Unspecified),
+        Name = "  振替  ", FromPaymentMethodId = Guid.Parse(seed.Core.Payment), ToPaymentMethodId = Guid.Parse(seed.ToPayment), Amount = 1, Revision = Guid.NewGuid(),
         CreatedByAuthUserId = seed.Core.Editor, UpdatedByAuthUserId = seed.AuditUser,
         CreatedAtUtc = new(2026, 11, 15, 3, 34, 56, DateTimeKind.Utc), UpdatedAtUtc = new(2026, 11, 15, 3, 34, 57, DateTimeKind.Utc)
     };

@@ -64,23 +64,35 @@ public sealed class DatabaseInitializer(ApiDbContext context)
             command.CommandText = "PRAGMA journal_mode";
             if (!IsWal(await command.ExecuteScalarAsync(token)))
             {
-                // WALへの切替はトランザクション外で行う。非プール接続の排他モードで、
-                // 空の判定からWAL設定、DDL確定までロックを保持する。
-                command.CommandText = "PRAGMA locking_mode=EXCLUSIVE";
-                await command.ExecuteNonQueryAsync(token);
+                // 通常モードで排他を取得する。先に排他モードにすると、競合に負けた接続が
+                // 共有ロックを保持し、先行接続の排他取得を妨げることがある。
                 command.CommandText = "BEGIN EXCLUSIVE";
                 await command.ExecuteNonQueryAsync(token);
                 var empty = (await ReadSchemaAsync(connection, null, token)).Count == 0;
                 if (!empty)
                     await ValidateAsync(context, connection, null, strict: true, token);
+
+                // 先行する初期化が、待機中にWALへの切替を済ませた場合がある。
+                command.CommandText = "PRAGMA journal_mode";
+                var enableWal = empty && !IsWal(await command.ExecuteScalarAsync(token));
+                if (enableWal)
+                {
+                    // トランザクション外でのWAL設定とDDL確定まで、取得済みロックを保持する。
+                    command.CommandText = "PRAGMA locking_mode=EXCLUSIVE";
+                    await command.ExecuteNonQueryAsync(token);
+                }
+
                 command.CommandText = "COMMIT";
                 await command.ExecuteNonQueryAsync(token);
                 if (!empty)
                     return;
 
-                command.CommandText = "PRAGMA journal_mode=WAL";
-                if (!IsWal(await command.ExecuteScalarAsync(token)))
-                    throw new InvalidOperationException("API用DBのWALを有効にできませんでした。");
+                if (enableWal)
+                {
+                    command.CommandText = "PRAGMA journal_mode=WAL";
+                    if (!IsWal(await command.ExecuteScalarAsync(token)))
+                        throw new InvalidOperationException("API用DBのWALを有効にできませんでした。");
+                }
             }
 
             // WAL設定済みの空DBは、読取接続を閉じさせず通常の書込ロックで再初期化できる。

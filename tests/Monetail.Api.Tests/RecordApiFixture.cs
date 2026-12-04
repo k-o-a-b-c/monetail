@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Xunit;
 using static Monetail.Api.Tests.RecordApiTestData;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -28,7 +29,7 @@ internal sealed class RecordApiFixture : IAsyncDisposable
         f.Payment = await Payment(f.Owner); f.OtherPayment = await Payment(f.Other);
         async Task<string> Category(string name) => (await Send($"/ledgers/{f.Ledger}/categories", new { requestId = Guid.NewGuid(), name, incomeExpense = "Expense", taxCategoryCode = "Standard" }))["categoryId"]!.GetValue<string>();
         f.Category = await Category("食費"); f.OtherCategory = await Category("日用品");
-        f.App.Database.Execute($"INSERT INTO tax_rate_history(id,tax_category_code,valid_from,rate,revision) VALUES('{Guid.NewGuid():N}','Standard','2026-01-01','10','{Guid.NewGuid():N}')");
+        f.App.Database.Execute($"INSERT INTO tax_rate_history(id,tax_category_code,valid_from,rate,revision) VALUES('{DbUuid(Guid.NewGuid())}','Standard','2026-01-01','10','{DbUuid(Guid.NewGuid())}')");
         return f;
     }
     public JsonObject Input() => JsonSerializer.SerializeToNode(new
@@ -62,6 +63,6 @@ internal sealed class RecordApiFixture : IAsyncDisposable
     }
     public string Snapshot() => App.Database.Snapshot(App.Database.Tables());
     public string BusinessSnapshot() => App.Database.Snapshot(new[] { "ledger_receipts", "ledger_receipt_groups", "ledger_receipt_details", "ledger_receipt_detail_people" });
-    public void Role(string role, string? person = null) => App.Database.Execute($"UPDATE ledger_members SET role='{role}',person_id={(person is null ? "NULL" : "'" + person + "'")} WHERE ledger_id='{Ledger}' AND auth_user_id='{App.UserId}'");
+    public void Role(string role, string? person = null) => App.Database.Execute($"UPDATE ledger_members SET role='{role}',person_id={(person is null ? "NULL" : "'" + DbUuid(person) + "'")} WHERE ledger_id='{DbUuid(Ledger)}' AND auth_user_id='{App.UserId}'");
     public async ValueTask DisposeAsync() { Client.Dispose(); await App.DisposeAsync(); }
 }

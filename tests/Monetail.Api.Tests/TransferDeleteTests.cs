@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Xunit;
 using static Monetail.Api.Tests.RecordApiTestData;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -25,7 +26,7 @@ public sealed partial class TransferDeleteApiTests
     {
         await using var f = await RecordApiFixture.Create(); var own = await OwnTransferPayment(f); var create = TransferInput(f); create["toPaymentMethodId"] = D(own); var path = await CreateTransfer(f, create); var input = await TransferDeleteInput(f, path);
         f.Role("Editor", f.Owner); await DeleteTransfer(f, path, input);
-        f.App.Database.Execute($"DELETE FROM ledger_payment_methods WHERE owner_person_id='{f.Owner}'; UPDATE ledger_members SET person_id=NULL");
+        f.App.Database.Execute($"DELETE FROM ledger_payment_methods WHERE owner_person_id='{DbUuid(f.Owner)}'; UPDATE ledger_members SET person_id=NULL");
         f.App.Database.Execute("CREATE TRIGGER forbid_delete BEFORE DELETE ON ledger_transfers BEGIN SELECT RAISE(ABORT,'unexpected_delete'); END; CREATE TRIGGER forbid_record BEFORE INSERT ON operation_requests BEGIN SELECT RAISE(ABORT,'unexpected_record'); END");
         var before = f.Snapshot(); await DeleteTransfer(f, path, input); Assert.Equal(before, f.Snapshot());
     }
