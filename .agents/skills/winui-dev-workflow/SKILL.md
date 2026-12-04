@@ -93,6 +93,12 @@ If WinApp CLI is missing or older than 0.7, install or upgrade it using `winui-s
 - Do not delete `Package.appxmanifest`.
 - ❌ NEVER use `AnyCPU` — always x64 or ARM64
 
+### Monetailの画面検証
+
+- 変更した画面のXAML・イベントを正本と照合し、変更前の成功済み検証を再利用する。
+- 変更に応じてビルド・起動・操作・リサイズ・フォーカス・選択・無効状態を検証する。スクリーンショットは必要時のみ単発取得し、合成データ・撮影環境・DPI・サイズ・フォント差を明記して実データを混ぜない。
+- 検証結果は[tests/README](../../../tests/README.md)に集約する。設計上の受入基準を検証済みの事実と混同しない。
+
 ### References
 
 - `winui-packaging` — release packaging directly from the project; no development registration required.

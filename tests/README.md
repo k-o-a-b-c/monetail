@@ -93,7 +93,7 @@ WinApp CLIはLinux環境にないため未実行。Windows CIのRelease/実起�
 
 ### 共通ヘッダーの家計簿切替・未保存順序（PR #244レビュー対応）
 
-管理画面でも家計簿メニューを表示する。[ManagementOrderChangesTests](Monetail.Windows.Presentation.Tests/ManagementOrderChangesTests.cs)の3件で人物/科目/支払方法の開始時ID順との差分、元へ戻す操作、取消/再開始、認証復帰で基準を変更しないことと通知を確認する。[ManagementLedgerSwitchScenario](Monetail.WinUI.Smoke/ManagementLedgerSwitchScenario.cs)の`management-ledger-switch`（38確認）で、管理からメニューを開く/閉じる、現家計簿選択、別家計簿選択時の確認・取消・明示破棄、未変更/元へ戻した順序の確認省略、同一Page/並び順/選択の保持、自動保存なしを確認する。人物編集ダイアログ中/処理中の切替禁止、確認中の別遷移抑止、切替API失敗の保持、家計簿追加の取消、離脱後の古いメニュー非表示も含む。承認仕様の正本はUI_DESIGN.mdのDEC-348補足とする。
+管理画面でも家計簿メニューを表示する。[ManagementOrderChangesTests](Monetail.Windows.Presentation.Tests/ManagementOrderChangesTests.cs)の3件で人物/科目/支払方法の開始時ID順との差分、元へ戻す操作、取消/再開始、認証復帰で基準を変更しないことと通知を確認する。[ManagementLedgerSwitchScenario](Monetail.WinUI.Smoke/ManagementLedgerSwitchScenario.cs)の`management-ledger-switch`（38確認）で、管理からメニューを開く/閉じる、現家計簿選択、別家計簿選択時の確認・取消・明示破棄、未変更/元へ戻した順序の確認省略、同一Page/並び順/選択の保持、自動保存なしを確認する。人物編集ダイアログ中/処理中の切替禁止、確認中の別遷移抑止、切替API失敗の保持、家計簿追加の取消、離脱後の古いメニュー非表示も含む。承認仕様の正本は[DEC-348補足](../docs/specs/winui/common/navigation.md#管理画面からの家計簿切替と未保存順序)とする。
 
 ソース`dc660b4`の[Tests 45021485046](https://github.com/k-o-a-b-c/monetail/actions/runs/45021485046)が成功した。Client全1,210件・Presentation全189件（失敗/skipなし）、製品/検証用WinUI x64 Release・製品起動、全38シナリオ/977確認、個別3シナリオ・一覧照合・不正指定拒否・計測/撮影が成功。新シナリオは約5.55秒。両ビルド各5件の既存WUI2011（ReceiptEditorView）、新規警告・エラーなし。ローカルPresentation全189件・構造検査・git diff --checkも成功。新テスト初回は人物対応のfixtureが存在しない人物IDを指して2件失敗し、実Clientの検証に合うfixtureへ修正後3件/全189件が成功した。製品条件・期待値・待機時間は緩和しない。
 
@@ -1000,7 +1000,7 @@ NuGetパッケージは[共通アクション](../.github/actions/nuget-cache/ac
 
 ## 新版Windowsの手動確認（未実施）
 
-製品起動から接続・ログイン復元・家計簿の行き先へ進む処理を画面へ接続した。人物・科目・支払方法の追加・編集・削除確認・日付入力と共通Enter操作は接続済み。共通順の設定と同一アカウントでの認証後復元も接続済み。時刻入力のUIは未接続。実装後は[認証API](../docs/specs/api/README.md#auth-api)・[文書の入口](../docs/INDEX.md#新版の仕様)・[入力コントロール設計](../docs/specs/winui/common/input.md)の契約に沿って確認する。ARM64、100／125／150／200%の物理端末、モニター間移動・ハイコントラスト・日本語IME・実キー入力、実ブラウザーのパスキー、本番配備・実DB移行は未検証。
+製品起動から接続・ログイン復元・家計簿の行き先へ進む処理を画面へ接続した。人物・科目・支払方法の追加・編集・削除確認・日付入力と共通Enter操作は接続済み。共通順の設定と同一アカウントでの認証後復元も接続済み。時刻入力はレシート・振替の入力画面へ接続済み。実機では[認証API](../docs/specs/api/README.md#auth-api)・[文書の入口](../docs/INDEX.md#新版の仕様)・[入力コントロール設計](../docs/specs/winui/common/input.md)の契約に沿って確認する。ARM64、100／125／150／200%の物理端末、モニター間移動・ハイコントラスト・日本語IME・実キー入力、実ブラウザーのパスキー、本番配備・実DB移行は未検証。
 
 ## 旧Windowsで画面を手動確認する手順（利用者環境では未実施）
 

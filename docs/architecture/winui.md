@@ -43,6 +43,10 @@
 
 `RecordHomePage`が共通検索と各一覧の入力・フォーカス・IMEを扱う。家計簿単位の`RecordHomeViewModel`が共通検索の`RecordSearchState`と両一覧VMを持ち、Viewの再生成でも確定条件・下書き・行・選択・縦横位置を再利用する。共通キーワードは同じ入口から店名・振替名へ適用する。表示位置は一覧VMが保持し、Viewの`ListViewportController`が測定と適用を行う。
 
+### 記録ホームのレイアウト設定
+
+[境界調整と復元の画面仕様](../specs/winui/features/record-home.md#配置と境界調整)に対応する保存先を定める。保存先は`%LOCALAPPDATA%\Monetail\layout.json`（既存のクライアント設定・トークンと同じアプリ専用ディレクトリ）。例：`{"homeTopRatio":0.6,"homeBottomLeftRatio":0.6666667}`。**家計簿・Monetailログインアカウントとは紐付けず、サーバーDB・APIには保存しない**。
+
 ### 記録ホームの取得・マスタ更新の所有者
 
 `RecordHomeViewModel`が`RecordSearchState`と両一覧VMを生成し、既存Clientの4 Workspace（人物・支払方法・レシート・振替）を接続する。共有マスタの取得寿命もホームVMが所有する。一覧ごとの取消は共有取得の待機だけを中断し、もう一方が使う取得を取り消さない。通常のPage離脱はSuspendで行・選択・検索・表示位置を保持し、家計簿文脈の破棄ではDisposeで取得・両一覧を終了する。共有キャッシュの全消去は引き続きShell/Clientのコンテキスト破棄が担当し、ホーム単体のDisposeでは他画面のキャッシュを消さない。
@@ -82,7 +86,7 @@
 管理内の接続設定は`ConnectionSettingsPage`から既存の共通`ConnectionSettingsView`/VMを使用する。ログイン情報は単純な`AccountPage`で表示し、専用VMは増やさない。
 
 
-共有ヘッダーの家計簿メニューは記録/管理の双方で利用する。別家計簿への切替前の未保存並び順確認はWindowが所有し、各機能VMの`HasOrderChanges`を管理VMから参照する。人物/科目/支払方法の開始時ID配列を基準に比較し、画面を開いただけ・元の順序へ戻した場合は未変更とする。認証復帰の最新マスタ取得で基準を置き換えない。メニューを開く/閉じる・現家計簿の選択では確認せず、確認取消・切替API失敗では元のPage/並び順/選択を保持する。成功時だけ既存の破棄経路へ進む。確認文言・操作の正本は[DEC-348](../../UI_DESIGN.md)を参照する。新規VM/Service/汎用遷移基盤は追加しない。
+共通ヘッダーの家計簿切替はWindowが調停する。Windowは管理VMを通じて各機能VMの `HasOrderChanges` を参照し、許可された切替が成功したときだけ既存の破棄経路へ進む。判定・確認と保持の条件は[家計簿切替の画面仕様（DEC-348）](../specs/winui/common/navigation.md#管理画面からの家計簿切替と未保存順序)に従う。
 
 ## レシート・振替の入力Page
 

@@ -1,6 +1,6 @@
 # 支払メモ画面仕様
 
-記録画面の右側支払メモパネルの正本。共通画面・入力は[共通UI](../../../../UI_DESIGN.md)・[共通入力](../common/input.md)、外部契約は[支払メモAPI](../../api/features/payment-memos.md)・[推算残高API](../../api/features/balance-estimates.md)、実装状態は[画面台帳](../screen-inventory.md)。
+記録画面の右側支払メモパネルの正本。パネルの配置先は[記録ホーム](record-home.md#画面構成)、共通入力は[入力仕様](../common/input.md)、外部契約は[支払メモAPI](../../api/features/payment-memos.md)・[推算残高API](../../api/features/balance-estimates.md)、実装状態は[画面台帳](../screen-inventory.md)。
 
 ## 配置・表示対象
 

@@ -82,6 +82,13 @@ Use the installed package's diagnostic help links for rule details. Check inheri
 - [ ] Layout supports RTL (`FlowDirection` inherited from root, no absolute positioning that breaks in RTL)
 - [ ] No string concatenation for user-facing messages — use `string.Format` or interpolation with resource strings
 
+### Monetailの画面契約の確認
+
+- 旧Windows版に対応画面がある場合は、該当するDesigner・イベント処理を確認し、旧版／新版正本／新WinUI実装の差分を点検する。**入力コントロールの種類・1行／複数行・初期値・未選択・Enter／Tab／IME・選択／解除・削除／保存後の状態**を優先して比較する。旧版と異なる場合は新版の承認済み根拠を確認し、未決定の変更は[AGENTS.md](../../../AGENTS.md#仕様判断と承認最優先)に従う。旧版が不明な挙動を同等と断定しない。
+- PRレビューではXAMLの`AcceptsReturn`・`TextWrapping`等の属性、イベントとテスト期待値まで確認する。見た目や既定動作による無承認の変更を拾い、確認済みの操作は必要に応じて回帰テストへ固定する。実機で未検証のIME・DPI等をテスト成功と混同しない。
+- Tab、矢印、Space、Enter、IME、フォーカス順を[共通の入力仕様](../../../docs/specs/winui/common/input.md)と照合する。
+- [高DPIの受入基準](../../../docs/specs/winui/common/layout.md#高dpiリサイズ)を参照する。設定値や96DPIの画像だけで、他の倍率やモニター間移動を検証済みとみなさない。[検証結果](../../../tests/README.md)に実施範囲と未検証項目を記録する。
+
 ### Review Report
 
 After reviewing, summarize:
