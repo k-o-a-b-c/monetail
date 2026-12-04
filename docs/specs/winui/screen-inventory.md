@@ -81,7 +81,7 @@
 | M12 | 家計簿招待管理（右側専用領域） | 参加者一覧の「招待」 → 参加者一覧 | 画面あり・再発行／一回限り表示は未対応 | [招待](features/invitations.md) |
 | M13 | 招待取消確認（ContentDialog） | 招待管理 → 招待管理 | 画面あり | [招待](features/invitations.md) |
 | M14 | 接続先の設定（右側領域） | 「接続先の設定」 | 画面あり | [Windows接続](features/connection.md) |
-| M15 | ログイン情報（右側領域） | 「管理・設定」→「ログイン情報」 | 画面あり。表示名・接続先を表示 | [ログイン情報のPage](../../../src/Monetail.WinUI/Views/Management/AccountPage.xaml) |
+| M15 | ログイン情報（右側領域） | 「管理・設定」→「ログイン情報」 | 画面あり。表示名・接続先を表示。管理・設定からWebのパスキー管理と全体アカウント管理を開く導線は未実装 | [ログイン情報のPage](../../../src/Monetail.WinUI/Views/Management/AccountPage.xaml) |
 
 「ログアウト」は管理メニューの操作。店舗管理・表示設定・入力時の初期値は[共通上部と管理メニューの仕様（DEC-281）](common/navigation.md#共通上部ナビゲーションdec-348)に従って非表示。
 
