@@ -82,7 +82,7 @@ public sealed partial class TransferUpdateApiTests
         var sql = change switch
         {
             "role" => "UPDATE ledger_members SET role='Viewer'", "mapping" => $"UPDATE ledger_members SET person_id='{f.Other}'", "member" => "DELETE FROM ledger_members", "session" => "UPDATE auth_sessions SET RevokedAtUtc=CreatedAtUtc",
-            _ => $"DROP TRIGGER trg_ledger_payment_methods_owner_immutable; UPDATE ledger_payment_methods SET owner_person_id='{f.Other}',name='所有者変更検証' WHERE payment_method_id='{f.Payment}'"
+            _ => $"UPDATE ledger_payment_methods SET owner_person_id='{f.Other}',name='所有者変更検証' WHERE payment_method_id='{f.Payment}'"
         };
         var mutation = new TransferUpdateReadMutation(sql);
         using var host = f.App.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddDbContext<ApiDbContext>(options => options.AddInterceptors(mutation))));

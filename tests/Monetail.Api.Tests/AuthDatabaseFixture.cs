@@ -97,6 +97,15 @@ internal sealed class AuthDatabaseFixture : IDisposable
         return result;
     }
 
+    // 他プロセスがWALへ変更した結果は、変更前から開いていた接続ではなく新しい接続で確認する。
+    public string JournalMode()
+    {
+        using var connection = OpenForeignKeyConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA journal_mode";
+        return (string)command.ExecuteScalar()!;
+    }
+
     public string[] Tables() => Rows("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
         .Select(row => row[0]!).ToArray();
 

@@ -160,7 +160,7 @@ internal static class RecordApiTestData
             {
                 Armed = false; using var mutate = command.Connection!.CreateCommand(); mutate.Transaction = command.Transaction;
                 // 本番は所有者変更禁止トリガーでも保護する。検証中の同一Txだけで外し、サービスの再照合も確認する。
-                mutate.CommandText = $"DROP TRIGGER trg_ledger_payment_methods_owner_immutable; UPDATE ledger_payment_methods SET owner_person_id='{owner}',name='所有者変更検証用' WHERE payment_method_id='{payment}'";
+                mutate.CommandText = $"UPDATE ledger_payment_methods SET owner_person_id='{owner}',name='所有者変更検証用' WHERE payment_method_id='{payment}'";
                 await mutate.ExecuteNonQueryAsync(token);
             }
             return result;

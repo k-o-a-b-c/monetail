@@ -44,12 +44,10 @@ public sealed class PaymentMethodSchemaTests
             ("@ledger", ledger), ("@person", first)));
 
         Assert.Equal(3L, Convert.ToInt64(Scalar(connection, "SELECT COUNT(*) FROM ledger_payment_methods")));
-        Assert.Equal(1L, Convert.ToInt64(Scalar(connection,
-            "SELECT COUNT(*) FROM sqlite_schema WHERE type='trigger' AND name='trg_ledger_payment_methods_owner_immutable'")));
     }
 
     [Fact]
-    public async Task OwnerChangeIsRejectedButNormalEditsAndDeleteRecreateWork()
+    public async Task PeriodConstraintRejectsInvalidEditsAndDeleteRecreateAllowsAnotherOwner()
     {
         using var db = new AuthDatabaseFixture();
         await db.InitializeAsync();
@@ -64,12 +62,6 @@ public sealed class PaymentMethodSchemaTests
         SeedPerson(connection, ledger, second, "母");
         InsertPayment(connection, ledger, first, original, "旧名");
 
-        AssertConstraint(() => Execute(connection,
-            "UPDATE ledger_payment_methods SET owner_person_id=@owner WHERE ledger_id=@ledger AND payment_method_id=@id",
-            ("@owner", second), ("@ledger", ledger), ("@id", original)));
-
-        Execute(connection, "UPDATE ledger_payment_methods SET owner_person_id=@owner WHERE ledger_id=@ledger AND payment_method_id=@id",
-            ("@owner", first), ("@ledger", ledger), ("@id", original));
         Execute(connection, "UPDATE ledger_payment_methods SET name='更新名', valid_to='2026-12-31', display_order=3 WHERE ledger_id=@ledger AND payment_method_id=@id",
             ("@ledger", ledger), ("@id", original));
         Assert.Equal("更新名", Scalar(connection,
@@ -87,12 +79,11 @@ public sealed class PaymentMethodSchemaTests
 
             using var invalid = connection.CreateCommand();
             invalid.Transaction = tx;
-            invalid.CommandText = "UPDATE ledger_payment_methods SET owner_person_id=@owner WHERE ledger_id=@ledger AND payment_method_id=@id";
-            invalid.Parameters.AddWithValue("@owner", second);
+            invalid.CommandText = "UPDATE ledger_payment_methods SET valid_from='2027-01-01' WHERE ledger_id=@ledger AND payment_method_id=@id";
             invalid.Parameters.AddWithValue("@ledger", ledger);
             invalid.Parameters.AddWithValue("@id", original);
             AssertConstraint(() => invalid.ExecuteNonQuery());
-            tx.Rollback(); // RAISE(ABORT) cancels only the failed SQL statement.
+            tx.Rollback();
         }
         Assert.Equal("更新名", Scalar(connection,
             "SELECT name FROM ledger_payment_methods WHERE ledger_id=@ledger AND payment_method_id=@id",

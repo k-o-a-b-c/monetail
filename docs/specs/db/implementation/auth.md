@@ -21,7 +21,7 @@
 
 ## DB初期化・接続設定
 
-[DB初期化・運用](../../../deployment/api-operations.md#db初期化登録復旧コマンド)に従い、現行DatabaseInitializer・DatabaseSchemaの生成DDL書換と独自トリガー作成を廃止し、EF Core標準のスキーマ生成に集約する。認証ライブラリと業務ホストの共通DB初期化経路を整理し、通常接続のReadWrite・Foreign Keys=Trueと初期化時のみの新規ファイル作成を維持する。接続プール・タイムアウトはプロバイダー既定値を基本とし、既存CLIの30秒キャンセル契約を変更しない。EnsureCreatedAsyncを既存DBの互換性検証の代替にしない。具体的な標準APIの選択は採用版でトランザクションとの組合せを検証して決める。空／未存在DBの作成、初期データとDDLの原子性・失敗時ロールバック、再実行・並行初期化、旧形式・不正DBの非変更、標準Identity・OpenIddictの初期データと既存構造検証を維持する。実DB検証は未実施。
+工程1-B1で実装。空／未存在のファイルに対し、EF Coreの `IRelationalDatabaseCreator.CreateTablesAsync` で表・制約・索引と `HasData` の初期データを同じトランザクションに作成し、構造・初期マスタ・外部キーの確定前検証後にコミットする。検証用の期待構造も同じ標準APIで作る。認証のIdentity・OpenIddictと業務モデルは単一の `ApiDbContext` を使用する。DDL書換・独自トリガーを生成していた `DatabaseSchema` は廃止した。既存非空DBは読取専用で検証し、旧DDL・不足・不正・余分な構造を修復または変換しない。[運用仕様](../../../deployment/api-operations.md#db初期化登録復旧コマンド)
 
 ## Migrationの設計時実行環境（認証・業務共通）
 
@@ -29,11 +29,11 @@
 
 ## ジャーナルモード・同期設定
 
-[SQLite接続・耐障害性](../../../deployment/api-operations.md#sqlite接続耐障害性)に従い、新規初期化のWAL設定と、認証・業務・管理CLIの各書込接続のFULL同期を採用する。現行ApiDbContext.Configure・AuthDatabaseServices・DatabaseInitializerに明示的なjournal_mode/synchronous設定はない。EF Core標準のDB作成経路と採用SQLiteの既定値を確認し、必要な最小限の設定だけを追加する。ジャーナル設定をDDLトランザクション外で行う必要性と初期化の並行性・失敗時の空DB再開、既存非空DBの非変換、接続プールの再利用を含む各書込経路のPRAGMA実値、標準チェックポイント、停止バックアップとSQLite Backup APIによる復元を確認する。実DB・実ストレージの耐障害性検証は未実施。
+工程1-B1で実装。空DBへのWAL設定はDDLトランザクション外で行い、設定結果を検証する。既存非空DBのモードは変更しない。採用SQLiteの書込接続は既定の `synchronous=FULL` を用い、通常の接続設定・自動チェックポイントを維持する。実ストレージでの停電・クラッシュ耐久性は未検証。[SQLite接続・耐障害性](../../../deployment/api-operations.md#sqlite接続耐障害性)
 
 ## 初期化の排他制御
 
-[DB初期化・運用](../../../deployment/api-operations.md#db初期化登録復旧コマンド)に従い、DatabaseInitializer.AcquireLockAsyncと`.initialize.lock`による独自排他・再試行を廃止する。既存の非空DBのReadOnly検証を維持し、新規作成経路ではSQLiteの書込権取得後に空/正規構造を再確認し、DDL・初期データ・確定前検証を同一トランザクションで扱う。新規ファイル・空ファイルへの別接続・別プロセスからの同時初期化、先行成功後の再実行、ロック競合時のタイムアウトとキャンセル、失敗時のロールバックと再開、既存DB・親ディレクトリの非変更を実SQLiteで検証する。独自ロックファイルを前提とするテストは標準排他制御の検証へ置換する。実行検証は未実施。
+工程1-B1で実装。初期化専用の非プール接続でSQLiteの排他ロックを確保し、空／既存を再判定する。WAL設定とDDLの間も同じ接続がロックを保持し、成功・失敗・取消で解放する。通常の認証・業務接続は従来どおりのReadWrite・外部キー有効で開く。空DBへの初期化に失敗した場合はDDL・初期データをロールバックし、WAL設定を保持した空DBを再初期化できる。SQLiteのネイティブなロック待ちはプロバイダーのタイムアウトで戻り、取消はその後も判定する。利用者のDBファイル・親ディレクトリの削除や、独自ロックファイルの作成は行わない。[検証](../../../../tests/README.md#db共通基盤の標準化工程1-b1)
 
 ## 構造検証の実行時点
 

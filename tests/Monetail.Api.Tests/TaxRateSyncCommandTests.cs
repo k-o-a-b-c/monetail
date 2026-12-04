@@ -92,8 +92,7 @@ public partial class AuthenticationCommandTests
         file = SyncFile(db, rows.Reverse().ToArray()); var second = await Sync(db, file, "--dry-run");
         Assert.Equal(0, first.ExitCode); Assert.Equal(0, second.ExitCode); Assert.Equal(first.StandardOutput, second.StandardOutput);
         Assert.Equal(0, (await Sync(db, file, "--apply")).ExitCode);
-        // DBの期間重複トリガーは同期後も有効。
-        Assert.Throws<SqliteException>(() => db.Execute("INSERT INTO tax_rate_history SELECT 'overlap',tax_category_code,valid_from,valid_to,rate,'revision' FROM tax_rate_history LIMIT 1"));
+        Assert.Equal(3L, db.Scalar("SELECT count(*) FROM tax_rate_history"));
     }
 
     public static IEnumerable<object[]> InvalidTaxSyncJson()
@@ -124,6 +123,46 @@ public partial class AuthenticationCommandTests
         var before = db.Snapshot(db.Tables()); File.WriteAllText(file, json);
         var result = await Sync(db, file, "--apply", "--allow-delete");
         Assert.Equal(1, result.ExitCode); Assert.NotEmpty(result.StandardError); Assert.Equal(before, db.Snapshot(db.Tables()));
+    }
+
+    [Theory]
+    [InlineData("2026-04-01", "2026-09-30")]
+    [InlineData("2026-04-01", "2026-04-01")]
+    [InlineData("2026-06-01", "2026-06-02")]
+    [InlineData("2026-01-01", "2026-12-31")]
+    [InlineData("2026-03-31", "2026-04-01")]
+    [InlineData("2026-09-30", "2026-10-01")]
+    [InlineData("2026-06-01", null)]
+    [InlineData("2020-01-01", null)]
+    public async Task TaxSyncRejectsEveryOverlappingInclusivePeriod(string from, string? to)
+    {
+        using var db = new AuthDatabaseFixture();
+        await db.InitializeAsync();
+        var original = SyncRow(from: "2026-04-01", to: "2026-09-30");
+        Assert.Equal(0, (await Sync(db, SyncFile(db, original), "--apply")).ExitCode);
+        var before = db.Snapshot(db.Tables());
+
+        var result = await Sync(db, SyncFile(db, original, SyncRow(from: from, to: to)), "--apply");
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains("期間が重複", result.StandardError);
+        Assert.Equal(before, db.Snapshot(db.Tables()));
+    }
+
+    [Fact]
+    public async Task TaxSyncRejectsOverlapAlreadyStoredWithoutMakingCorrections()
+    {
+        using var db = new AuthDatabaseFixture();
+        await db.InitializeAsync();
+        var file = SyncFile(db, SyncRow(), SyncRow("ReducedFood", from: "2020-01-01"));
+        Assert.Equal(0, (await Sync(db, file, "--apply")).ExitCode);
+
+        // 正規経路を通さず既存データを壊し、書込権取得後の検証を確認する。
+        db.Execute("UPDATE tax_rate_history SET tax_category_code='Standard' WHERE tax_category_code='ReducedFood'");
+        var before = db.Snapshot(db.Tables());
+        var result = await Sync(db, file, "--apply", "--allow-delete");
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains("期間が重複", result.StandardError);
+        Assert.Equal(before, db.Snapshot(db.Tables()));
     }
 
     [Theory]

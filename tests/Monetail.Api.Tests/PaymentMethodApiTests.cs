@@ -141,6 +141,24 @@ public sealed partial class PaymentMethodApiTests
         "name"=>new {revision=Revision(row),name=(string?)null},"none"=>new {revision=Revision(row)},_=>new {revision=Revision(row),validTo="2026/01/01"}};
         await f.Call("PATCH",input,400,Path(row));Assert.Equal(before,f.Snapshot());
     }
+    [Fact]
+    public async Task EditingCannotTransferOwnershipAndNormalEditsKeepOwner()
+    {
+        await using var fixture = await Fixture.Create();
+        var row = await fixture.Payment();
+        var snapshot = fixture.Snapshot();
+        var rejected = await fixture.Call("PATCH",
+            new { revision = Revision(row), ownerPersonId = fixture.Other, name = "変更" }, 400, Path(row));
+        Assert.Equal("invalid_input", rejected.GetProperty("code").GetString());
+        Assert.Equal(snapshot, fixture.Snapshot());
+
+        var updated = await fixture.Call("PATCH",
+            new { revision = Revision(row), name = "変更" }, suffix: Path(row));
+        var payment = updated.GetProperty("paymentMethods")[0];
+        Assert.Equal(fixture.Owner, payment.GetProperty("ownerPersonId").GetString());
+        Assert.Equal("変更", payment.GetProperty("name").GetString());
+    }
+
     [Theory]
     [InlineData("PATCH")] [InlineData("DELETE")]
     public async Task CompetingChangesOnlyOneOldRevisionSucceeds(string method)

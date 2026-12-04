@@ -20,31 +20,79 @@ public sealed class DatabaseInitializer(ApiDbContext context)
 
     public async Task InitializeAsync(CancellationToken token = default)
     {
-        var settings = new SqliteConnectionStringBuilder(context.Database.GetConnectionString());
+        token.ThrowIfCancellationRequested();
+        var settings = new SqliteConnectionStringBuilder(context.Database.GetConnectionString()) { Pooling = false };
         var path = Path.GetFullPath(settings.DataSource);
-        await using var operationLock = await AcquireLockAsync(path + ".initialize.lock", token);
-        if (File.Exists(path))
+        if (!Directory.Exists(Path.GetDirectoryName(path)))
+            throw new DirectoryNotFoundException("API用DBの親ディレクトリを用意してください。");
+
+        try
         {
-            settings.Mode = SqliteOpenMode.ReadOnly;
-            await using var probe = new SqliteConnection(settings.ToString());
-            await probe.OpenAsync(token);
-            if ((await ReadSchemaAsync(probe, null, token)).Count != 0)
+            if (File.Exists(path))
             {
-                await ValidateAsync(context, probe, null, strict: true, token);
-                return;
+                settings.Mode = SqliteOpenMode.ReadOnly;
+                await using var probe = new SqliteConnection(settings.ToString());
+                await probe.OpenAsync(token);
+                if ((await ReadSchemaAsync(probe, null, token)).Count != 0)
+                {
+                    await ValidateAsync(context, probe, null, strict: true, token);
+                    return;
+                }
             }
+
+            settings.Mode = SqliteOpenMode.ReadWriteCreate;
+            await CreateIfEmptyAsync(settings.ToString(), token);
         }
-        settings.Mode = SqliteOpenMode.ReadWriteCreate;
-        await using (var create = new SqliteConnection(settings.ToString())) await create.OpenAsync(token);
-        // 通常の認証/業務接続はReadWriteのまま。ファイル作成はこの明示コマンドだけで行う。
-        await using var transaction = await context.Database.BeginTransactionAsync(token);
+        catch (SqliteException) when (token.IsCancellationRequested)
+        {
+            // SQLiteのロック待ちがプロバイダーのタイムアウトで戻った場合も取消を優先する。
+            token.ThrowIfCancellationRequested();
+            throw;
+        }
+    }
+
+    private async Task CreateIfEmptyAsync(string connectionString, CancellationToken token)
+    {
+        var original = context.Database.GetConnectionString();
+        context.Database.SetConnectionString(connectionString);
         var connection = (SqliteConnection)context.Database.GetDbConnection();
-        var dbTransaction = transaction.GetDbTransaction();
-        if ((await ReadSchemaAsync(connection, dbTransaction, token)).Count == 0)
-            await DatabaseSchema.CreateAsync(context, token);
-        // 他プロセスが検証後にファイルを変えた場合も、構造を修復せず拒否する。
-        await ValidateAsync(context, connection, dbTransaction, strict: true, token);
-        await transaction.CommitAsync(token);
+        try
+        {
+            await connection.OpenAsync(token);
+            await using var command = connection.CreateCommand();
+
+            // WALはトランザクション外でしか設定できない。非プール接続の排他モードで、
+            // 空の判定からWAL設定、DDL確定までロックを保持し、接続を閉じて解放する。
+            command.CommandText = "PRAGMA locking_mode=EXCLUSIVE";
+            await command.ExecuteNonQueryAsync(token);
+            command.CommandText = "BEGIN EXCLUSIVE";
+            await command.ExecuteNonQueryAsync(token);
+            var empty = (await ReadSchemaAsync(connection, null, token)).Count == 0;
+            if (!empty)
+            {
+                // 先行プロセスが作成済み。現行構造の検証だけで終了する。
+                await ValidateAsync(context, connection, null, strict: true, token);
+            }
+            command.CommandText = "COMMIT";
+            await command.ExecuteNonQueryAsync(token);
+            if (!empty)
+                return;
+
+            command.CommandText = "PRAGMA journal_mode=WAL";
+            if (!string.Equals((string?)await command.ExecuteScalarAsync(token), "wal", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("API用DBのWALを有効にできませんでした。");
+
+            await using var transaction = await context.Database.BeginTransactionAsync(token);
+            await context.GetService<IRelationalDatabaseCreator>().CreateTablesAsync(token);
+            await ValidateAsync(context, connection, transaction.GetDbTransaction(), strict: true, token);
+            token.ThrowIfCancellationRequested();
+            await transaction.CommitAsync(token);
+        }
+        finally
+        {
+            await connection.CloseAsync();
+            context.Database.SetConnectionString(original);
+        }
     }
 
     /// <summary>HTTP待受け前に、読取専用接続で既存DBの構造と初期マスタを確認する。</summary>
@@ -52,7 +100,8 @@ public sealed class DatabaseInitializer(ApiDbContext context)
     {
         var settings = new SqliteConnectionStringBuilder(database.Database.GetConnectionString())
         {
-            Mode = SqliteOpenMode.ReadOnly
+            Mode = SqliteOpenMode.ReadOnly,
+            Pooling = false
         };
         await using var connection = new SqliteConnection(settings.ToString());
         await connection.OpenAsync(token);
@@ -147,32 +196,21 @@ public sealed class DatabaseInitializer(ApiDbContext context)
 
     private static async Task<Dictionary<string, string>> ExpectedSchemaAsync(IModel model)
     {
-        await using var connection = new SqliteConnection("Data Source=:memory:;Foreign Keys=True");
+        await using var connection = new SqliteConnection("Data Source=:memory:;Foreign Keys=True;Pooling=False");
         await connection.OpenAsync();
         var options = new DbContextOptionsBuilder<ApiDbContext>().UseSqlite(connection).UseModel(model);
         await using var expected = new ApiDbContext(options.Options);
-        await using var transaction = await expected.Database.BeginTransactionAsync();
-        await DatabaseSchema.CreateAsync(expected, CancellationToken.None);
-        return await ReadSchemaAsync(connection, transaction.GetDbTransaction(), CancellationToken.None);
+        await expected.GetService<IRelationalDatabaseCreator>().CreateTablesAsync();
+        return await ReadSchemaAsync(connection, null, CancellationToken.None);
     }
 
     private static async Task<Dictionary<string, string>> ReadSchemaAsync(SqliteConnection connection, DbTransaction? transaction, CancellationToken token)
     {
         await using var command = connection.CreateCommand(); command.Transaction = (SqliteTransaction?)transaction;
-        command.CommandText = "SELECT type,name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' AND sql IS NOT NULL ORDER BY type,name";
+        command.CommandText = "SELECT type,name,sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' AND sql IS NOT NULL ORDER BY type,name";
         await using var reader = await command.ExecuteReaderAsync(token);
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
         while (await reader.ReadAsync(token)) result.Add(reader.GetString(0) + ":" + reader.GetString(1), reader.GetString(2).Trim());
         return result;
-    }
-
-    private static async Task<FileStream> AcquireLockAsync(string path, CancellationToken token)
-    {
-        while (true)
-        {
-            token.ThrowIfCancellationRequested();
-            try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
-            catch (IOException) when (File.Exists(path)) { await Task.Delay(100, token); }
-        }
     }
 }

@@ -56,7 +56,7 @@ public static class LedgerModel
             person.HasKey(row => new { row.LedgerId, row.Id });
             person.Property(row => row.LedgerId).HasColumnName("ledger_id");
             person.Property(row => row.Id).HasColumnName("person_id").ValueGeneratedNever();
-            person.Property(row => row.Name).HasColumnName("name").IsRequired().UseCollation("BINARY");
+            person.Property(row => row.Name).HasColumnName("name").IsRequired();
             person.Property(row => row.ValidFrom).HasColumnName("valid_from");
             person.Property(row => row.ValidTo).HasColumnName("valid_to");
             person.Property(row => row.DisplayOrder).HasColumnName("display_order");
@@ -79,7 +79,7 @@ public static class LedgerModel
             payment.Property(row => row.LedgerId).HasColumnName("ledger_id");
             payment.Property(row => row.Id).HasColumnName("payment_method_id").ValueGeneratedNever();
             payment.Property(row => row.OwnerPersonId).HasColumnName("owner_person_id").IsRequired();
-            payment.Property(row => row.Name).HasColumnName("name").IsRequired().UseCollation("BINARY");
+            payment.Property(row => row.Name).HasColumnName("name").IsRequired();
             payment.Property(row => row.DisplayOrder).HasColumnName("display_order");
             payment.Property(row => row.ValidFrom).HasColumnName("valid_from");
             payment.Property(row => row.ValidTo).HasColumnName("valid_to");
