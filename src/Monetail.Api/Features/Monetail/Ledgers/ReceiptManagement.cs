@@ -35,7 +35,7 @@ public sealed partial class LedgerManagementService
                 throw await ReceiptConflictAsync(old, owners, actor, token);
             var amounts = await ValidateReceiptAsync(ledger, input, old, token);
             ValidateReceiptIds(input, old);
-            var inclusion = (TaxInclusionMode)input.Calculation.TaxInclusionMode;
+            var inclusion = input.Calculation.TaxInclusionMode == 0 ? TaxInclusionMode.Inclusive : TaxInclusionMode.Exclusive;
             var rounding = input.Calculation.TaxRoundingMode == "floor" ? TaxRoundingMode.Floor : TaxRoundingMode.HalfUp;
             var recurrence = input.Calculation.RecurrenceUnit is { } unit ? Enum.Parse<RecurrenceUnit>(unit) : (RecurrenceUnit?)null;
             var key = id ?? ReceiptId(); var changed = old is null || !ReceiptUnchanged(input, old, inclusion, rounding, recurrence);
@@ -150,8 +150,8 @@ public sealed partial class LedgerManagementService
         return new
         {
             receiptId = D(r.Id), transactionAt = r.TransactionAt.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture),
-            shopName = r.ShopName, shopLocation = r.ShopLocation, paymentMethodId = D(r.PaymentMethodId), taxInclusionMode = (int)r.TaxInclusionMode,
-            taxRoundingMode = r.TaxRoundingMode == TaxRoundingMode.Floor ? "floor" : "half_up", recurrenceInterval = r.RecurrenceInterval, recurrenceUnit = r.RecurrenceUnit?.ToString(),
+            shopName = r.ShopName, shopLocation = r.ShopLocation, paymentMethodId = D(r.PaymentMethodId), taxInclusionMode = PublicTaxInclusion(r.TaxInclusionMode),
+            taxRoundingMode = PublicTaxRounding(r.TaxRoundingMode), recurrenceInterval = r.RecurrenceInterval, recurrenceUnit = r.RecurrenceUnit?.ToString(),
             memo = ReceiptPayload.NormalizeMemo(r.Memo), revision = D(r.Revision), groups = graph.Groups.OrderBy(g => categories[g.CategoryId].DisplayOrder).ThenBy(g => g.CategoryId).Select(g => new
             {
                 groupId = D(g.Id), categoryId = D(g.CategoryId), memo = ReceiptPayload.NormalizeMemo(g.Memo),
@@ -165,6 +165,8 @@ public sealed partial class LedgerManagementService
             }).ToArray()
         };
     }
+    private static int PublicTaxInclusion(TaxInclusionMode mode) => mode == TaxInclusionMode.Inclusive ? 0 : 1;
+    private static string PublicTaxRounding(TaxRoundingMode mode) => mode == TaxRoundingMode.Floor ? "floor" : "half_up";
     private static string Number(decimal value) => value.ToString("0.############################", CultureInfo.InvariantCulture);
     private sealed record ReceiptGraph(LedgerReceipt Root, LedgerReceiptGroup[] Groups, LedgerReceiptDetail[] Details, LedgerReceiptDetailPerson[] People);
 }

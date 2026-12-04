@@ -49,6 +49,7 @@ SQLite移行・旧DB照合テストは[旧版の元DDLと更新SQL](../docs/lega
 
 ## DB保存形式の標準化（工程1-B3）
 
+- 基点 `02084a7` と変更後の実SQLiteで111スキーマ項目を照合した。8表で列型・列挙値CHECKの変更と12本の補助CHECKの廃止を確認し、PK・FK・索引・初期データは一致した。管理者・家計簿・再送記録を持つ旧構造のDBは初期化CLIが拒否し、DB本体のSHA-256は一致した。
 - [実SQLiteの保存・再送](Monetail.Api.Tests/DatabaseSchemaTests.cs)で、業務IDと参照列の大文字D表記、標準の取引日時と公開APIの日時、enum/TEXT、数値と真偽値の型、SHA-256の32バイトBLOBを検証する。無変更PUTの条件付きINSERTと再送でも元の業務行・監査・成功記録を維持し、整合性・外部キーを確認する。
 - [レシート一覧](Monetail.Api.Tests/ReceiptListFocusSecurityTests.cs)と[振替一覧](Monetail.Api.Tests/TransferListQueryPlanTests.cs)で、実SQLのGuid・ローカルDateTimeパラメーターと `EXPLAIN QUERY PLAN` の索引利用を確認する。月境界・同日時・フォーカス・継続カーソルは既存APIテストで検証する。
 - [明細・振替のDB制約](Monetail.Api.Tests/ReceiptSchemaTests.cs)、[科目と税率のDB制約](Monetail.Api.Tests/CategoryTaxSchemaTests.cs)、[税率同期CLI](Monetail.Api.Tests/TaxRateSyncCommandTests.cs)で、確定済みの値域・期間・FK・列挙値とDecimal精度・NULLと0の区別を確認する。形式検証は各API・CLIの異常系で確認する。工程1-B2の構造のDBは非変更で拒否する。実運用DBでの操作は検証範囲外。

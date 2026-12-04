@@ -66,8 +66,8 @@ public sealed partial class LedgerManagementService
         var result = new
         {
             paymentMethodId = payment,
-            taxInclusionMode = previousTax is null ? (int?)null : (int)Enum.Parse<TaxInclusionMode>(previousTax.TaxInclusionMode),
-            taxRoundingMode = previousTax is null ? null : previousTax.TaxRoundingMode == nameof(TaxRoundingMode.Floor) ? "floor" : "half_up"
+            taxInclusionMode = previousTax is null ? (int?)null : PublicTaxInclusion(Enum.Parse<TaxInclusionMode>(previousTax.TaxInclusionMode)),
+            taxRoundingMode = previousTax is null ? null : PublicTaxRounding(Enum.Parse<TaxRoundingMode>(previousTax.TaxRoundingMode))
         };
         await transaction.CommitAsync(token);
         return result;
