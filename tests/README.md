@@ -37,9 +37,9 @@ SQLite移行・旧DB照合テストは[旧版の元DDLと更新SQL](../docs/lega
 
 ## DB共通基盤の標準化（工程1-B1）
 
-- [初期化と認証DB](Monetail.Api.Tests/AuthDatabaseTests.cs)・[実CLI](Monetail.Api.Tests/AuthenticationCommandTests.cs)で、空／未存在DBへの複数プロセス同時初期化、SQLiteの書込ロック競合とタイムアウト・取消、途中失敗・構造不一致・取消のロールバック、再初期化、通常のプール接続への復帰を確認する。初期化接続は非プール。通常接続ではWAL・FULL・外部キー有効・通常のロックモードを確認する。既存の旧版・別用途・不正構造のDBは値とファイル内容を保持して拒否する。
+- [初期化と認証DB](Monetail.Api.Tests/AuthDatabaseTests.cs)・[実CLI](Monetail.Api.Tests/AuthenticationCommandTests.cs)で、空／未存在DBへの複数プロセス同時初期化、SQLiteの書込ロック競合とタイムアウト・取消、途中失敗・構造不一致・取消のロールバック、再初期化、通常のプール接続への復帰を確認する。WALに切替済みの空DBでは別の読取接続があっても再初期化できる。初期化接続は非プール。通常接続ではWAL・FULL・外部キー有効・通常のロックモードを確認する。既存の旧版・別用途・不正構造のDBは値とファイル内容を保持して拒否する。
 - [生成スキーマ](Monetail.Api.Tests/DatabaseSchemaTests.cs)でEFモデルのPK・FK・CHECK・索引、初期マスタと独自トリガーなしを確認する。名前索引のBINARYと、NOCASEに改変したDBの拒否を検証する。[支払方法API](Monetail.Api.Tests/PaymentMethodApiTests.cs)で所有者の変更拒否、[税率同期CLI](Monetail.Api.Tests/TaxRateSyncCommandTests.cs)で同一区分の期間重複・書込権取得後の既存データ検証・並行実行・ロールバックを確認する。
-- 既存の業務・認証のE2E、Docker、旧版計算照合はCIの検証範囲。電源断・実ストレージの耐久性と実運用DBでの操作は検証範囲外。
+- 既存の業務・認証のE2E、Docker、旧版計算照合はCIの検証範囲。不適合DBの拒否テストは標準のホスト起動処理を通して待受け前の失敗を確認する。電源断・実ストレージの耐久性と実運用DBでの操作は検証範囲外。
 
 ## 認証ライブラリの独立化（工程1-A）
 

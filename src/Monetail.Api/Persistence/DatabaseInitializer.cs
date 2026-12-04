@@ -61,29 +61,32 @@ public sealed class DatabaseInitializer(ApiDbContext context)
             await connection.OpenAsync(token);
             await using var command = connection.CreateCommand();
 
-            // WALはトランザクション外でしか設定できない。非プール接続の排他モードで、
-            // 空の判定からWAL設定、DDL確定までロックを保持し、接続を閉じて解放する。
-            command.CommandText = "PRAGMA locking_mode=EXCLUSIVE";
-            await command.ExecuteNonQueryAsync(token);
-            command.CommandText = "BEGIN EXCLUSIVE";
-            await command.ExecuteNonQueryAsync(token);
-            var empty = (await ReadSchemaAsync(connection, null, token)).Count == 0;
-            if (!empty)
+            command.CommandText = "PRAGMA journal_mode";
+            if (!IsWal(await command.ExecuteScalarAsync(token)))
             {
-                // 先行プロセスが作成済み。現行構造の検証だけで終了する。
-                await ValidateAsync(context, connection, null, strict: true, token);
+                // WALへの切替はトランザクション外で行う。非プール接続の排他モードで、
+                // 空の判定からWAL設定、DDL確定までロックを保持する。
+                command.CommandText = "PRAGMA locking_mode=EXCLUSIVE";
+                await command.ExecuteNonQueryAsync(token);
+                command.CommandText = "BEGIN EXCLUSIVE";
+                await command.ExecuteNonQueryAsync(token);
+                var empty = (await ReadSchemaAsync(connection, null, token)).Count == 0;
+                if (!empty)
+                    await ValidateAsync(context, connection, null, strict: true, token);
+                command.CommandText = "COMMIT";
+                await command.ExecuteNonQueryAsync(token);
+                if (!empty)
+                    return;
+
+                command.CommandText = "PRAGMA journal_mode=WAL";
+                if (!IsWal(await command.ExecuteScalarAsync(token)))
+                    throw new InvalidOperationException("API用DBのWALを有効にできませんでした。");
             }
-            command.CommandText = "COMMIT";
-            await command.ExecuteNonQueryAsync(token);
-            if (!empty)
-                return;
 
-            command.CommandText = "PRAGMA journal_mode=WAL";
-            if (!string.Equals((string?)await command.ExecuteScalarAsync(token), "wal", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("API用DBのWALを有効にできませんでした。");
-
+            // WAL設定済みの空DBは、読取接続を閉じさせず通常の書込ロックで再初期化できる。
             await using var transaction = await context.Database.BeginTransactionAsync(token);
-            await context.GetService<IRelationalDatabaseCreator>().CreateTablesAsync(token);
+            if ((await ReadSchemaAsync(connection, transaction.GetDbTransaction(), token)).Count == 0)
+                await context.GetService<IRelationalDatabaseCreator>().CreateTablesAsync(token);
             await ValidateAsync(context, connection, transaction.GetDbTransaction(), strict: true, token);
             token.ThrowIfCancellationRequested();
             await transaction.CommitAsync(token);
@@ -94,6 +97,9 @@ public sealed class DatabaseInitializer(ApiDbContext context)
             context.Database.SetConnectionString(original);
         }
     }
+
+    private static bool IsWal(object? mode) =>
+        mode is string name && string.Equals(name, "wal", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>HTTP待受け前に、読取専用接続で既存DBの構造と初期マスタを確認する。</summary>
     public static async Task ValidateStartupAsync(ApiDbContext database, CancellationToken token = default)
