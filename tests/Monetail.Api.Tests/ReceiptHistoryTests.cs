@@ -41,7 +41,7 @@ public sealed partial class ReceiptSuggestionsApiTests
     {
         var id = SeedList(f, 1, payment, shop: shop, start: number - 1)[0];
         using var connection = f.App.Database.OpenForeignKeyConnection(); using var command = connection.CreateCommand();
-        command.CommandText = "UPDATE ledger_receipts SET shop_location=@location,updated_at_utc=@updated,tax_inclusion_mode=@inclusion,tax_rounding_mode=@rounding WHERE ledger_id=@ledger AND receipt_id=@id";
+        command.CommandText = "UPDATE ledger_receipts SET shop_location=@location,updated_at_utc=@updated,tax_inclusion_mode=@inclusion,tax_rounding_mode=@rounding WHERE ledger_id=@ledger AND id=@id";
         foreach (var (key, value) in new (string, object)[] { ("@location", (object?)location ?? DBNull.Value), ("@updated", updated), ("@inclusion", inclusion), ("@rounding", rounding), ("@ledger", f.Ledger), ("@id", id) }) command.Parameters.AddWithValue(key, value);
         command.ExecuteNonQuery(); return id;
     }
@@ -49,10 +49,10 @@ public sealed partial class ReceiptSuggestionsApiTests
     {
         using var connection = f.App.Database.OpenForeignKeyConnection(); using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO ledger_receipt_groups(ledger_id,group_id,receipt_id,category_id,memo) VALUES(@ledger,@group,@receipt,@category,NULL)
+            INSERT INTO ledger_receipt_groups(ledger_id,id,receipt_id,category_id,memo) VALUES(@ledger,@group,@receipt,@category,NULL)
             ON CONFLICT(ledger_id,receipt_id,category_id) DO NOTHING;
-            INSERT INTO ledger_receipt_details(ledger_id,detail_id,group_id,display_order,name,unit_price,quantity,unit_discount_amount,discount_rate,tax_rate,expense_type,occurrence_type,memo)
-            SELECT @ledger,@detail,group_id,0,@name,100,1,0,'0',NULL,'Variable','Irregular',NULL FROM ledger_receipt_groups
+            INSERT INTO ledger_receipt_details(ledger_id,id,group_id,display_order,name,unit_price,quantity,unit_discount_amount,discount_rate,tax_rate,expense_type,occurrence_type,memo)
+            SELECT @ledger,@detail,id,0,@name,100,1,0,'0',NULL,'Variable','Irregular',NULL FROM ledger_receipt_groups
             WHERE ledger_id=@ledger AND receipt_id=@receipt AND category_id=@category
             """;
         foreach (var (key, value) in new[] { ("@ledger", f.Ledger), ("@group", Guid.NewGuid().ToString("N")), ("@receipt", receipt), ("@category", category),

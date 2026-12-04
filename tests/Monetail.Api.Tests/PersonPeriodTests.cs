@@ -18,7 +18,7 @@ public sealed partial class MasterPeriodApiTests
         await using var f = await RecordApiFixture.Create();
         await CreateTransfer(f, TransferInput(f));
         var person = side == "from" ? f.Owner : f.Other;
-        var revision = (string)f.App.Database.Scalar($"SELECT revision FROM ledger_people WHERE person_id='{person}'")!;
+        var revision = (string)f.App.Database.Scalar($"SELECT revision FROM ledger_people WHERE id='{person}'")!;
         var date = boundary ? "2026-11-10" : field == "validFrom" ? "2026-11-11" : "2026-11-09";
         var input = new JsonObject { ["revision"] = revision, [field] = date };
         var before = f.Snapshot();

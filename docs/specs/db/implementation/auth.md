@@ -15,9 +15,7 @@
 
 ## 命名規則
 
-[共通DB仕様](../common.md#命名規則)に従い、現行の独自認証表のPascalCase列をsnake_caseに揃える。AspNetUsersの標準列は維持し、Monetail拡張のIsEnabled・DisplayNameのみ `is_enabled`・`display_name` にマッピングする。独自表のキー・参照先・部分一意索引（現在のConsumedAtUtc・RevokedAtUtcのフィルターを含む）、生SQL、初期化・構造検証・認証関連テストを新しい物理名に整合させる。C#名やAPI名、用途・値の意味、認証・認可契約は変更しない。既存DBの自動変換は行わない。実生成スキーマと動作の検証は未実施。
-
-明示的な制約名・索引名は[共通DB仕様](../common.md#制約名索引名トリガー名)に従う。標準認証モデル・EF Coreの自動生成名は維持し、初期化・構造検証・テストと照合する。制約内容は変更しない。
+工程1-B2で、独自認証表の列をsnake_caseに、自己登録完了記録のIDを `id` に統一した。`AspNetUsers` の拡張列は `is_enabled` と `display_name`。認証コードの部分一意索引は新しい列名を参照する。ハッシュ・要求ID・アカウント単位のキー、Identity・OpenIddict標準名とEF Coreの自動命名規則を維持した。旧構造のDBは初期化とホスト起動時に拒否する。[共通DB仕様](../common.md#命名規則) · [検証](../../../../tests/README.md#db物理名の統一工程1-b2)
 
 ## DB初期化・接続設定
 
@@ -41,7 +39,7 @@
 
 ## 既定値と初期値
 
-[共通DB仕様](../common.md#既定値と初期値)に従い、AuthUser.IsEnabledのbool初期値falseとAuthDbContextの `HasDefaultValue(false)` を維持し、物理名を `is_enabled` に揃える。未指定のアカウントが無効状態で保存されること、登録完了等の承認済み有効化処理が正しく保存されることを生成スキーマ・実SQLiteで確認する。その他の独自列の初期値はC#側で設定し、標準認証モデルの既定値・初期データは維持する。実DB検証は未実施。
+工程1-B2で `AspNetUsers.is_enabled` にマッピングした。C#とDBの既定値falseを維持し、管理者の招待作成と登録完了による有効化を実SQLiteで検証する。その他の独自列の初期値はC#側で設定する。[共通DB仕様](../common.md#既定値と初期値)
 
 ## 索引の構成
 

@@ -39,7 +39,7 @@ public sealed partial class TransferUpdateApiTests
     public async Task TransferUpdateReplayRequiresCurrentPermission(string change, int status)
     {
         await using var f = await RecordApiFixture.Create(); var own = await OwnTransferPayment(f); var create = TransferInput(f); create["toPaymentMethodId"] = D(own); var path = await CreateTransfer(f, create); var input = await TransferUpdateInput(f, path); input["amount"] = 2; f.Role("Editor", f.Owner); await UpdateTransfer(f, path, input);
-        f.App.Database.Execute(change switch { "role" => "UPDATE ledger_members SET role='Viewer'", "mapping" => $"UPDATE ledger_members SET person_id='{f.Other}'", "member" => "DELETE FROM ledger_members", _ => "UPDATE auth_sessions SET RevokedAtUtc=CreatedAtUtc" }); var before = f.Snapshot();
+        f.App.Database.Execute(change switch { "role" => "UPDATE ledger_members SET role='Viewer'", "mapping" => $"UPDATE ledger_members SET person_id='{f.Other}'", "member" => "DELETE FROM ledger_members", _ => "UPDATE auth_sessions SET revoked_at_utc=created_at_utc" }); var before = f.Snapshot();
         using var response = await f.Client.PutAsJsonAsync(path, input); Assert.Equal(status, (int)response.StatusCode); Assert.Equal(before, f.Snapshot());
     }
 

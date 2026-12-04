@@ -265,7 +265,7 @@ public sealed class LedgerManagementTests
         await using var app = await LoginTestApp.CreateAsync();
         using var owner = await LoginAsync(app);
         var id = await LedgerAsync(owner);
-        var sql = mutation == "role" ? $"UPDATE ledger_members SET role='Viewer' WHERE auth_user_id='{app.UserId}'" : "UPDATE auth_sessions SET RevokedAtUtc='2020-01-01'";
+        var sql = mutation == "role" ? $"UPDATE ledger_members SET role='Viewer' WHERE auth_user_id='{app.UserId}'" : "UPDATE auth_sessions SET revoked_at_utc='2020-01-01'";
         app.Database.Execute($"CREATE TRIGGER change_actor AFTER INSERT ON ledger_people BEGIN {sql}; END");
         var before = app.Database.Snapshot(app.Database.Tables());
         await Call(owner, "POST", $"/ledgers/{id}/people", new { requestId = Guid.NewGuid(), name = "父" }, mutation == "role" ? HttpStatusCode.Forbidden : HttpStatusCode.Unauthorized);
@@ -586,7 +586,7 @@ public sealed class LedgerManagementTests
         var id = await LedgerAsync(owner);
         var person = await PersonAsync(owner, id, "父");
         if (referenced)
-            app.Database.Execute($"CREATE TABLE synthetic_reference(ledger_id TEXT,person_id TEXT,FOREIGN KEY(ledger_id,person_id) REFERENCES ledger_people(ledger_id,person_id) ON DELETE RESTRICT); INSERT INTO synthetic_reference VALUES('{id}','{person.GetProperty("personId").GetString()}')");
+            app.Database.Execute($"CREATE TABLE synthetic_reference(ledger_id TEXT,person_id TEXT,FOREIGN KEY(ledger_id,person_id) REFERENCES ledger_people(ledger_id,id) ON DELETE RESTRICT); INSERT INTO synthetic_reference VALUES('{id}','{person.GetProperty("personId").GetString()}')");
         else
             app.Database.Execute("CREATE TRIGGER fail_person_delete BEFORE DELETE ON ledger_people BEGIN SELECT RAISE(ABORT,'synthetic-private-error'); END");
         var before = app.Database.Snapshot(app.Database.Tables());

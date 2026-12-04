@@ -110,7 +110,7 @@ public sealed partial class ReceiptSuggestionsApiTests
                 mutation.CommandText = change switch
                 {
                     "member" => "DELETE FROM ledger_members",
-                    "revoke" => "UPDATE auth_sessions SET RevokedAtUtc='2026-11-10 12:00:00'",
+                    "revoke" => "UPDATE auth_sessions SET revoked_at_utc='2026-11-10 12:00:00'",
                     "person" => $"UPDATE ledger_members SET person_id='{other}'",
                     "unmap" => "UPDATE ledger_members SET person_id=NULL",
                     "map" => $"UPDATE ledger_members SET person_id='{owner}'",

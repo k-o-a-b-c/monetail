@@ -34,7 +34,7 @@ public static class LedgerModel
         });
         builder.Entity<LedgerMember>(member =>
         {
-            member.ToTable("ledger_members", table => table.HasCheckConstraint("CK_ledger_members_role", "role IN ('Viewer','Editor','Admin')"));
+            member.ToTable("ledger_members", table => table.HasCheckConstraint("ck_ledger_members_role", "role IN ('Viewer','Editor','Admin')"));
             member.HasKey(row => new { row.LedgerId, row.AuthUserId });
             member.Property(row => row.LedgerId).HasColumnName("ledger_id");
             member.Property(row => row.AuthUserId).HasColumnName("auth_user_id");
@@ -51,11 +51,11 @@ public static class LedgerModel
         });
         builder.Entity<LedgerPerson>(person =>
         {
-            person.ToTable("ledger_people", table => table.HasCheckConstraint("CK_ledger_people_period",
+            person.ToTable("ledger_people", table => table.HasCheckConstraint("ck_ledger_people_period",
                 "valid_from IS NULL OR valid_to IS NULL OR valid_from <= valid_to"));
             person.HasKey(row => new { row.LedgerId, row.Id });
             person.Property(row => row.LedgerId).HasColumnName("ledger_id");
-            person.Property(row => row.Id).HasColumnName("person_id").ValueGeneratedNever();
+            person.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();
             person.Property(row => row.Name).HasColumnName("name").IsRequired();
             person.Property(row => row.ValidFrom).HasColumnName("valid_from");
             person.Property(row => row.ValidTo).HasColumnName("valid_to");
@@ -71,13 +71,13 @@ public static class LedgerModel
         {
             payment.ToTable("ledger_payment_methods", table =>
             {
-                table.HasCheckConstraint("CK_ledger_payment_methods_display_order", "display_order >= 0");
-                table.HasCheckConstraint("CK_ledger_payment_methods_period",
+                table.HasCheckConstraint("ck_ledger_payment_methods_display_order", "display_order >= 0");
+                table.HasCheckConstraint("ck_ledger_payment_methods_period",
                     "valid_from IS NULL OR valid_to IS NULL OR valid_from <= valid_to");
             });
             payment.HasKey(row => new { row.LedgerId, row.Id });
             payment.Property(row => row.LedgerId).HasColumnName("ledger_id");
-            payment.Property(row => row.Id).HasColumnName("payment_method_id").ValueGeneratedNever();
+            payment.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();
             payment.Property(row => row.OwnerPersonId).HasColumnName("owner_person_id").IsRequired();
             payment.Property(row => row.Name).HasColumnName("name").IsRequired();
             payment.Property(row => row.DisplayOrder).HasColumnName("display_order");

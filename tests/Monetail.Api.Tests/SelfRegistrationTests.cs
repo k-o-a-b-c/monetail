@@ -35,7 +35,7 @@ public sealed class SelfRegistrationTests
         using var response = await VerifyAsync(client, PasskeyEnrollmentTests.Credential(options));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.DoesNotContain(response.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith("__Host-Monetail.Session" + "="));
-        Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers WHERE IsEnabled=1 AND DisplayName='表示名' AND Email IS NULL AND PasswordHash IS NULL"));
+        Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers WHERE is_enabled=1 AND display_name='表示名' AND Email IS NULL AND PasswordHash IS NULL"));
         Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
         Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM auth_self_registration_completions"));
         foreach (var table in new[] { "AspNetUserRoles", "auth_sessions", "auth_enrollment_codes", "auth_account_creation_requests", "ledgers", "ledger_members", "ledger_people" })
@@ -192,7 +192,7 @@ public sealed class SelfRegistrationTests
         {
             "account" => "BEFORE INSERT ON AspNetUsers",
             "passkey" => "BEFORE INSERT ON AspNetUserPasskeys",
-            "enable" => "BEFORE UPDATE OF IsEnabled ON AspNetUsers WHEN NEW.IsEnabled=1",
+            "enable" => "BEFORE UPDATE OF is_enabled ON AspNetUsers WHEN NEW.is_enabled=1",
             _ => "BEFORE INSERT ON auth_self_registration_completions"
         };
         if (stage != "commit") app.Database.Execute($"CREATE TRIGGER fail_registration {operation} BEGIN SELECT RAISE(ABORT,'synthetic failure'); END");

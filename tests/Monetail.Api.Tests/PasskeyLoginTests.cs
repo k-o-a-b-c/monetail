@@ -50,7 +50,7 @@ public class PasskeyLoginTests
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM pragma_table_info('auth_sessions') WHERE lower(name) LIKE '%zone%'"));
         var rawId = ticket.Principal.FindFirst("monetail:session")!.Value;
         Assert.Equal(32, WebEncoders.Base64UrlDecode(rawId).Length);
-        Assert.Equal(0L, app.Database.Scalar($"SELECT COUNT(*) FROM auth_sessions WHERE CAST(IdHash AS TEXT)='{rawId}'"));
+        Assert.Equal(0L, app.Database.Scalar($"SELECT COUNT(*) FROM auth_sessions WHERE CAST(id_hash AS TEXT)='{rawId}'"));
         var sessionBefore = app.Database.Snapshot(["auth_sessions"]);
         app.Time.Advance(TimeSpan.FromDays(12));
         using var me = await client.GetAsync("/auth/me?timeZone=Europe/Berlin&userCode=2");
@@ -99,7 +99,7 @@ public class PasskeyLoginTests
         var options = await app.BeginAsync(client);
         switch (change)
         {
-            case "disabled": app.Database.Execute("UPDATE AspNetUsers SET IsEnabled=0"); break;
+            case "disabled": app.Database.Execute("UPDATE AspNetUsers SET is_enabled=0"); break;
             case "key-deleted": app.Database.Execute("DELETE FROM AspNetUserPasskeys"); break;
             case "challenge-expired": app.Time.Advance(TimeSpan.FromMinutes(5)); break;
         }
@@ -177,8 +177,8 @@ public class PasskeyLoginTests
         replayClient.DefaultRequestHeaders.Add("Cookie", oldCookie);
         using var replay = await replayClient.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.Unauthorized, replay.StatusCode);
-        Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE RevokedAtUtc IS NOT NULL"));
-        Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE RevokedAtUtc IS NULL"));
+        Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE revoked_at_utc IS NOT NULL"));
+        Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE revoked_at_utc IS NULL"));
     }
 
     [Theory]
@@ -193,9 +193,9 @@ public class PasskeyLoginTests
         await app.LoginAsync(client);
         switch (change)
         {
-            case "revoked": app.Database.Execute("UPDATE auth_sessions SET RevokedAtUtc=CreatedAtUtc"); break;
-            case "expired": app.Database.Execute("UPDATE auth_sessions SET ExpiresAtUtc=CreatedAtUtc"); break;
-            case "disabled": app.Database.Execute("UPDATE AspNetUsers SET IsEnabled=0"); break;
+            case "revoked": app.Database.Execute("UPDATE auth_sessions SET revoked_at_utc=created_at_utc"); break;
+            case "expired": app.Database.Execute("UPDATE auth_sessions SET expires_at_utc=created_at_utc"); break;
+            case "disabled": app.Database.Execute("UPDATE AspNetUsers SET is_enabled=0"); break;
             case "store": app.Database.Execute("ALTER TABLE auth_sessions RENAME TO inaccessible_sessions"); break;
         }
         using var response = await client.GetAsync("/auth/me");
@@ -320,7 +320,7 @@ public class PasskeyLoginTests
         await using var app = await LoginTestApp.CreateAsync();
         using var first = app.Client();
         await app.LoginAsync(first, "Asia/Tokyo");
-        var firstExpiry = app.Database.Scalar("SELECT ExpiresAtUtc FROM auth_sessions");
+        var firstExpiry = app.Database.Scalar("SELECT expires_at_utc FROM auth_sessions");
         using var second = app.Client();
         await app.LoginAsync(second, zone);
         var me = await second.GetFromJsonAsync<JsonElement>("/auth/me");
@@ -329,7 +329,7 @@ public class PasskeyLoginTests
         var oldMe = await first.GetFromJsonAsync<JsonElement>("/auth/me");
         Assert.Equal(SessionLifetime.Calculate(app.Time.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById("Asia/Tokyo")),
             oldMe.GetProperty("expiresAtUtc").GetDateTimeOffset());
-        Assert.Equal(firstExpiry, app.Database.Scalar("SELECT ExpiresAtUtc FROM auth_sessions ORDER BY rowid LIMIT 1"));
+        Assert.Equal(firstExpiry, app.Database.Scalar("SELECT expires_at_utc FROM auth_sessions ORDER BY rowid LIMIT 1"));
     }
 
     [Fact]

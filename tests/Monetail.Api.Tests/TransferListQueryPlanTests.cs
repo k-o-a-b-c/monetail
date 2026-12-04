@@ -22,7 +22,7 @@ public sealed partial class TransferListApiTests
         await TransferPage(f, "month=all&cursor=" + Uri.EscapeDataString(first["nextCursor"]!.GetValue<string>()), client: client);
         Assert.NotNull(capture.Sql); Assert.Contains("LIMIT 101", capture.Sql);
         Assert.DoesNotContain("OFFSET", capture.Sql, StringComparison.OrdinalIgnoreCase); Assert.DoesNotContain("COUNT(", capture.Sql, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("(t.transaction_at, t.transfer_id COLLATE BINARY) < (@at, @id)", capture.Sql);
+        Assert.Contains("(t.transaction_at, t.id COLLATE BINARY) < (@at, @id)", capture.Sql);
         using var connection = f.App.Database.OpenForeignKeyConnection(); using var plan = connection.CreateCommand();
         plan.CommandText = "EXPLAIN QUERY PLAN " + capture.Sql;
         foreach (var (name, value) in capture.Parameters) plan.Parameters.AddWithValue(name, value);

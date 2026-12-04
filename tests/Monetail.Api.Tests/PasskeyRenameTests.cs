@@ -98,7 +98,7 @@ public sealed class PasskeyRenameTests
         if (mode == "csrf") client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
         if (mode == "origin") { client.DefaultRequestHeaders.Remove("Origin"); client.DefaultRequestHeaders.Add("Origin", "https://other.example.test"); }
         if (mode == "missing") id = [1, 2, 3];
-        if (mode == "revoked") app.Database.Execute("UPDATE auth_sessions SET RevokedAtUtc=VerifiedAtUtc");
+        if (mode == "revoked") app.Database.Execute("UPDATE auth_sessions SET revoked_at_utc=verified_at_utc");
         var before = app.Database.Snapshot(app.Database.Tables());
         using var response = await RenameAsync(client, id, "変更禁止");
         Assert.Equal(expected, response.StatusCode); Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
@@ -118,9 +118,9 @@ public sealed class PasskeyRenameTests
     }
 
     [Theory]
-    [InlineData("UPDATE auth_sessions SET RevokedAtUtc=VerifiedAtUtc")]
-    [InlineData("UPDATE auth_sessions SET VerifiedAtUtc='2000-01-01 00:00:00'")]
-    [InlineData("UPDATE AspNetUsers SET IsEnabled=0")]
+    [InlineData("UPDATE auth_sessions SET revoked_at_utc=verified_at_utc")]
+    [InlineData("UPDATE auth_sessions SET verified_at_utc='2000-01-01 00:00:00'")]
+    [InlineData("UPDATE AspNetUsers SET is_enabled=0")]
     public async Task AuthenticationChangedDuringSaveRollsBackEverything(string mutation)
     {
         await using var app = await LoginTestApp.CreateAsync(); using var client = app.Client(); await app.LoginAsync(client); await LoginTestApp.CsrfAsync(client);

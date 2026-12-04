@@ -16,7 +16,7 @@ public sealed class SelfRegistrationStorageTests
     public async Task InitializationCreatesIndependentSuccessBudgetAndKeepsItOnReexecution()
     {
         using var db = new AuthDatabaseFixture(); await db.InitializeAsync();
-        db.Execute("INSERT INTO auth_self_registration_completions(CompletedAtUtc) VALUES('2026-11-01')");
+        db.Execute("INSERT INTO auth_self_registration_completions(completed_at_utc) VALUES('2026-11-01')");
         var before = db.Snapshot(db.Tables()); await db.InitializeAsync();
         Assert.Equal(before,db.Snapshot(db.Tables()));
         Assert.Equal(0L,db.Scalar("SELECT COUNT(*) FROM pragma_foreign_key_list('auth_self_registration_completions')"));

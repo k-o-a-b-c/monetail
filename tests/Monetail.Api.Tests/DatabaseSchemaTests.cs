@@ -71,10 +71,28 @@ public sealed class DatabaseSchemaTests
     public async Task ReinitializationRefusesForeignKeyDamageWithoutDeletingOrRepairingRows()
     {
         using var db=new AuthDatabaseFixture(); await db.InitializeAsync();
-        db.Execute("INSERT INTO auth_account_admin_notes(AuthUserId,AdminNote) VALUES('missing','維持する値')");
+        db.Execute("INSERT INTO auth_account_admin_notes(auth_user_id,admin_note) VALUES('missing','維持する値')");
         var before=db.Snapshot(db.Tables());
         await Assert.ThrowsAsync<InvalidOperationException>(()=>db.InitializeAsync());
         Assert.Equal(before,db.Snapshot(db.Tables()));
+    }
+
+    [Fact]
+    public async Task PreviousPhysicalNamesAreRefusedWithoutRenamingColumnsOrChangingRows()
+    {
+        await using var fixture = await RecordApiFixture.Create();
+        var db = fixture.App.Database;
+        db.Execute("""
+            ALTER TABLE AspNetUsers RENAME COLUMN display_name TO DisplayName;
+            ALTER TABLE auth_sessions RENAME COLUMN id_hash TO IdHash;
+            ALTER TABLE ledger_categories RENAME COLUMN id TO category_id;
+            """);
+        var before = db.Snapshot(db.Tables());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => db.InitializeAsync());
+        await using var restarted = fixture.App.NewFactory();
+        var error = Assert.Throws<InvalidOperationException>(() => restarted.CreateClient());
+        Assert.Contains("DB構造", error.Message);
+        Assert.Equal(before, db.Snapshot(db.Tables()));
     }
 
     [Fact]

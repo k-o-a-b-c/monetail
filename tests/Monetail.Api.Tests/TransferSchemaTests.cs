@@ -23,12 +23,12 @@ public sealed partial class ReceiptSchemaTests
         Assert.Equal(0L, db.Scalar("SELECT count(*) FROM ledger_transfers"));
         var columns = TransferRows(db, "PRAGMA table_info(ledger_transfers)");
         Assert.Equal(13, columns.Count);
-        Assert.Equal(new[] { "amount", "created_at_utc", "created_by_auth_user_id", "from_payment_method_id", "ledger_id", "memo", "name", "revision", "to_payment_method_id", "transaction_at", "transfer_id", "updated_at_utc", "updated_by_auth_user_id" }, columns.Select(c => c[1]).Order());
+        Assert.Equal(new[] { "amount", "created_at_utc", "created_by_auth_user_id", "from_payment_method_id", "id", "ledger_id", "memo", "name", "revision", "to_payment_method_id", "transaction_at", "updated_at_utc", "updated_by_auth_user_id" }, columns.Select(c => c[1]).Order());
         foreach (var column in columns)
         {
             Assert.Equal(column[1] == "amount" ? "INTEGER" : "TEXT", column[2]);
             Assert.Equal(column[1] == "memo" ? "0" : "1", column[3]); Assert.Null(column[4]);
-            Assert.Equal(column[1] == "ledger_id" ? "1" : column[1] == "transfer_id" ? "2" : "0", column[5]);
+            Assert.Equal(column[1] == "ledger_id" ? "1" : column[1] == "id" ? "2" : "0", column[5]);
         }
         await using var services = db.CreateServices(); await using var scope = services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<ApiDbContext>();
@@ -57,7 +57,7 @@ public sealed partial class ReceiptSchemaTests
         Assert.Equal(row.CreatedAtUtc.Ticks, actual.CreatedAtUtc.Ticks); Assert.Equal(row.UpdatedAtUtc.Ticks, actual.UpdatedAtUtc.Ticks);
         Assert.Equal(row.Id, actual.Id); Assert.Equal(row.Revision, actual.Revision); Assert.Equal("  振替  ", actual.Name); Assert.Null(actual.Memo);
         Assert.Equal(before, db.Snapshot(otherTables));
-        var ownerCount = db.Scalar("SELECT count(DISTINCT owner_person_id) FROM ledger_payment_methods WHERE ledger_id='" + seed.Core.Ledger + "' AND payment_method_id IN ('" + row.FromPaymentMethodId + "','" + row.ToPaymentMethodId + "')");
+        var ownerCount = db.Scalar("SELECT count(DISTINCT owner_person_id) FROM ledger_payment_methods WHERE ledger_id='" + seed.Core.Ledger + "' AND id IN ('" + row.FromPaymentMethodId + "','" + row.ToPaymentMethodId + "')");
         Assert.Equal(2L, ownerCount);
     }
 
@@ -75,7 +75,7 @@ public sealed partial class ReceiptSchemaTests
 
     [Theory]
     [InlineData("ledger_id")]
-    [InlineData("transfer_id")]
+    [InlineData("id")]
     [InlineData("transaction_at")]
     [InlineData("name")]
     [InlineData("from_payment_method_id")]
@@ -189,7 +189,7 @@ public sealed partial class ReceiptSchemaTests
     {
         using var db = new AuthDatabaseFixture(); var seed = await SeedTransferAsync(db); await SaveTransferAsync(db, NewTransfer(seed));
         using var connection = db.OpenForeignKeyConnection(); var before = db.Snapshot(db.Tables());
-        var sql = target is "from" or "to" ? "DELETE FROM ledger_payment_methods WHERE ledger_id=$ledger AND payment_method_id=$id" : "DELETE FROM AspNetUsers WHERE Id=$id";
+        var sql = target is "from" or "to" ? "DELETE FROM ledger_payment_methods WHERE ledger_id=$ledger AND id=$id" : "DELETE FROM AspNetUsers WHERE Id=$id";
         var id = target switch { "from" => seed.Core.Payment, "to" => seed.ToPayment, "creator" => seed.Core.Editor, _ => seed.AuditUser };
         Constraint(() => Execute(connection, sql, ("$ledger", seed.Core.Ledger), ("$id", id)), 1811);
         Assert.Equal(before, db.Snapshot(db.Tables()));
@@ -208,12 +208,12 @@ public sealed partial class ReceiptSchemaTests
         {
             var columns = paymentKey.OrderBy(r => int.Parse(r[1]!, CultureInfo.InvariantCulture)).ToArray();
             Assert.Equal(2, columns.Length); Assert.Equal("ledger_id", columns[0][3]); Assert.Equal("ledger_id", columns[0][4]);
-            Assert.Contains(columns[1][3], new[] { "from_payment_method_id", "to_payment_method_id" }); Assert.Equal("payment_method_id", columns[1][4]);
+            Assert.Contains(columns[1][3], new[] { "from_payment_method_id", "to_payment_method_id" }); Assert.Equal("id", columns[1][4]);
         }
         Assert.All(foreignKeys, r => Assert.Equal("RESTRICT", r[6]));
-        Assert.Equal(new[] { "AspNetUsers:created_by_auth_user_id:Id", "AspNetUsers:updated_by_auth_user_id:Id", "ledger_payment_methods:from_payment_method_id:payment_method_id", "ledger_payment_methods:ledger_id:ledger_id", "ledger_payment_methods:ledger_id:ledger_id", "ledger_payment_methods:to_payment_method_id:payment_method_id", "ledgers:ledger_id:id" }, foreignKeys.Select(r => $"{r[2]}:{r[3]}:{r[4]}").Order());
+        Assert.Equal(new[] { "AspNetUsers:created_by_auth_user_id:Id", "AspNetUsers:updated_by_auth_user_id:Id", "ledger_payment_methods:from_payment_method_id:id", "ledger_payment_methods:ledger_id:ledger_id", "ledger_payment_methods:ledger_id:ledger_id", "ledger_payment_methods:to_payment_method_id:id", "ledgers:ledger_id:id" }, foreignKeys.Select(r => $"{r[2]}:{r[3]}:{r[4]}").Order());
         var index = TransferRows(db, "PRAGMA index_xinfo(ix_ledger_transfers_transaction)").Where(r => r[5] == "1").ToArray();
-        Assert.Equal(new[] { "ledger_id", "transaction_at", "transfer_id" }, index.Select(r => r[2]));
+        Assert.Equal(new[] { "ledger_id", "transaction_at", "id" }, index.Select(r => r[2]));
         Assert.All(index, r => { Assert.Equal("0", r[3]); Assert.Equal("BINARY", r[4]); });
         // EF既定のFK用索引4本と、確定済み一覧索引1本。追加の検索索引/一意制約は設けない。
         var indexes = TransferRows(db, "PRAGMA index_list(ledger_transfers)");
@@ -230,7 +230,7 @@ public sealed partial class ReceiptSchemaTests
         var older = NewTransfer(seed); older.TransactionAt = older.TransactionAt.AddSeconds(-1); await SaveTransferAsync(db, older);
         await SaveTransferAsync(db, NewTransfer(seed, seed.Core.OtherLedger));
         using var connection = db.OpenForeignKeyConnection(); using var command = connection.CreateCommand();
-        command.CommandText = "SELECT transfer_id FROM ledger_transfers WHERE ledger_id=$ledger AND (transaction_at<$time OR (transaction_at=$time AND transfer_id COLLATE BINARY<$id)) ORDER BY transaction_at DESC,transfer_id COLLATE BINARY DESC LIMIT 3";
+        command.CommandText = "SELECT id FROM ledger_transfers WHERE ledger_id=$ledger AND (transaction_at<$time OR (transaction_at=$time AND id COLLATE BINARY<$id)) ORDER BY transaction_at DESC,id COLLATE BINARY DESC LIMIT 3";
         command.Parameters.AddWithValue("$ledger", seed.Core.Ledger); command.Parameters.AddWithValue("$time", "2026-11-15T12:34:56"); command.Parameters.AddWithValue("$id", ids[^1]);
         var found = new List<string>(); using (var reader = command.ExecuteReader()) while (reader.Read()) found.Add(reader.GetString(0));
         Assert.Equal(ids.Reverse().Skip(1), found);

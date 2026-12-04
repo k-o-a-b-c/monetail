@@ -239,9 +239,9 @@ public class LedgerApiTests
     }
 
     [Theory]
-    [InlineData("UPDATE AspNetUsers SET IsEnabled=0 WHERE Id=NEW.actor_auth_user_id")]
-    [InlineData("UPDATE auth_sessions SET RevokedAtUtc=CreatedAtUtc WHERE AuthUserId=NEW.actor_auth_user_id")]
-    [InlineData("UPDATE auth_sessions SET ExpiresAtUtc=CreatedAtUtc WHERE AuthUserId=NEW.actor_auth_user_id")]
+    [InlineData("UPDATE AspNetUsers SET is_enabled=0 WHERE Id=NEW.actor_auth_user_id")]
+    [InlineData("UPDATE auth_sessions SET revoked_at_utc=created_at_utc WHERE auth_user_id=NEW.actor_auth_user_id")]
+    [InlineData("UPDATE auth_sessions SET expires_at_utc=created_at_utc WHERE auth_user_id=NEW.actor_auth_user_id")]
     public async Task AuthenticationChangesDuringSavingRollBackAllWrites(string mutation)
     {
         await using var app = await LoginTestApp.CreateAsync();

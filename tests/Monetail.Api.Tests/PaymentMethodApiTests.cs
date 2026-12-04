@@ -10,7 +10,7 @@ public sealed partial class PaymentMethodApiTests
     {
         await using var f = await Fixture.Create();
         var original = await f.Call("GET"); var version = f.OwnerVersion(); var otherVersion = f.OwnerVersion(f.Other);
-        var personRevision = f.App.Database.Scalar($"SELECT revision FROM ledger_people WHERE person_id='{f.Owner}'");
+        var personRevision = f.App.Database.Scalar($"SELECT revision FROM ledger_people WHERE id='{f.Owner}'");
         var request = Guid.NewGuid();
         var created = await f.Call("POST",new { requestId=request, ownerPersonId=f.Owner, name="  現金  ", validFrom="2000-01-01", validTo="2001-01-01" },201);
         Assert.Equal(2, original.GetProperty("ownerOrderRevisions").GetArrayLength());
@@ -25,7 +25,7 @@ public sealed partial class PaymentMethodApiTests
         var updated=await f.Call("PATCH",new {revision,validTo=(string?)null},suffix:path);
         var changed=updated.GetProperty("paymentMethods")[0]; Assert.NotEqual(revision,changed.GetProperty("revision").GetString());
         Assert.Equal("2000-01-01",changed.GetProperty("validFrom").GetString()); Assert.Equal(JsonValueKind.Null,changed.GetProperty("validTo").ValueKind);
-        Assert.Equal(version,f.OwnerVersion()); Assert.Equal(personRevision,f.App.Database.Scalar($"SELECT revision FROM ledger_people WHERE person_id='{f.Owner}'"));
+        Assert.Equal(version,f.OwnerVersion()); Assert.Equal(personRevision,f.App.Database.Scalar($"SELECT revision FROM ledger_people WHERE id='{f.Owner}'"));
         await f.Call("PATCH",new {revision,name="古い版"},409,path);
         await f.Call("DELETE",new {revision},409,path);
         await f.Call("DELETE",new {revision=changed.GetProperty("revision").GetString()},suffix:path);
@@ -73,7 +73,7 @@ public sealed partial class PaymentMethodApiTests
         var firstId="00000000000040008000000000000001";
         var myId="00000000000040008000000000000002";
         var lastId="00000000000040008000000000000003";
-        f.App.Database.Execute($"UPDATE ledger_people SET person_id='{lastId}' WHERE person_id='{f.Owner}'; UPDATE ledger_people SET person_id='{firstId}' WHERE person_id='{f.Other}'; UPDATE ledger_people SET person_id='{myId}' WHERE person_id='{third}'");
+        f.App.Database.Execute($"UPDATE ledger_people SET id='{lastId}' WHERE id='{f.Owner}'; UPDATE ledger_people SET id='{firstId}' WHERE id='{f.Other}'; UPDATE ledger_people SET id='{myId}' WHERE id='{third}'");
         f.Owner=lastId; f.Other=firstId;
         await f.Payment("先"); await f.Payment("後");
         foreach(var owner in new[]{firstId,myId})
@@ -206,7 +206,7 @@ public sealed partial class PaymentMethodApiTests
     {
         await using var f=await Fixture.Create();var row=await f.Payment();var id=row.GetProperty("paymentMethodId").GetString();
         // テスト専用の参照表で将来の業務FKを再現。本番モデルには業務表を追加しない。
-        f.App.Database.Execute($"CREATE TABLE test_payment_reference(ledger_id TEXT NOT NULL,payment_method_id TEXT NOT NULL,FOREIGN KEY(ledger_id,payment_method_id) REFERENCES ledger_payment_methods(ledger_id,payment_method_id) ON DELETE RESTRICT); INSERT INTO test_payment_reference VALUES('{f.Ledger}','{id}')");
+        f.App.Database.Execute($"CREATE TABLE test_payment_reference(ledger_id TEXT NOT NULL,payment_method_id TEXT NOT NULL,FOREIGN KEY(ledger_id,payment_method_id) REFERENCES ledger_payment_methods(ledger_id,id) ON DELETE RESTRICT); INSERT INTO test_payment_reference VALUES('{f.Ledger}','{id}')");
         var before=f.Snapshot();var result=await f.Call("DELETE",new {revision=Revision(row)},409,Path(row));
         Assert.Equal("payment_method_referenced",result.GetProperty("code").GetString());Assert.Equal(before,f.Snapshot());
     }
@@ -217,7 +217,7 @@ public sealed partial class PaymentMethodApiTests
     public async Task FinalAuthorizationRecheckRollsBackChanges(string method,string change)
     {
         await using var f=await Fixture.Create();var row=await f.Payment();f.Role("Editor",true);
-        var mutation=change switch {"owner"=>$"UPDATE ledger_members SET person_id='{f.Other}'", "role"=>"UPDATE ledger_members SET role='Viewer'",_=>"UPDATE auth_sessions SET RevokedAtUtc=CreatedAtUtc"};
+        var mutation=change switch {"owner"=>$"UPDATE ledger_members SET person_id='{f.Other}'", "role"=>"UPDATE ledger_members SET role='Viewer'",_=>"UPDATE auth_sessions SET revoked_at_utc=created_at_utc"};
         f.App.Database.Execute($"CREATE TRIGGER change_actor AFTER {(method=="PATCH"?"UPDATE":"DELETE")} ON ledger_payment_methods BEGIN {mutation}; END");var before=f.Snapshot();
         await f.Call(method,method=="PATCH"?new {revision=Revision(row),name="未保存"}:(object)new {revision=Revision(row)},change=="session"?401:403,Path(row));
         Assert.Equal(before,f.Snapshot());
@@ -283,7 +283,7 @@ public sealed partial class PaymentMethodApiTests
             var result=await Call("POST",new {requestId=Guid.NewGuid(),ownerPersonId=Owner,name},201);
             return result.GetProperty("paymentMethods").EnumerateArray().Single(row=>row.GetProperty("paymentMethodId").GetString()==result.GetProperty("paymentMethodId").GetString());
         }
-        public string OwnerVersion(string? owner=null)=>(string)App.Database.Scalar($"SELECT payment_order_revision FROM ledger_people WHERE person_id='{owner??Owner}'")!;
+        public string OwnerVersion(string? owner=null)=>(string)App.Database.Scalar($"SELECT payment_order_revision FROM ledger_people WHERE id='{owner??Owner}'")!;
         public string Snapshot()=>App.Database.Snapshot(App.Database.Tables());
         public void Role(string role,bool own)=>App.Database.Execute($"UPDATE ledger_members SET role='{role}',person_id={(own?$"'{Owner}'":"NULL")} WHERE ledger_id='{Ledger}' AND auth_user_id='{App.UserId}'");
         public async ValueTask DisposeAsync(){Client.Dispose();await App.DisposeAsync();}

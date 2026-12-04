@@ -16,14 +16,14 @@ public static class LedgerTransferModel
         {
             transfer.ToTable("ledger_transfers", table =>
             {
-                table.HasCheckConstraint("CK_ledger_transfers_payment_methods", "from_payment_method_id <> to_payment_method_id");
-                table.HasCheckConstraint("CK_ledger_transfers_amount", "typeof(amount) = 'integer' AND amount BETWEEN 1 AND 2147483647");
-                table.HasCheckConstraint("CK_ledger_transfers_name", "length(name) BETWEEN 1 AND 100 AND length(trim(name)) > 0");
-                table.HasCheckConstraint("CK_ledger_transfers_memo", "memo IS NULL OR (length(memo) BETWEEN 1 AND 100 AND instr(memo, char(10)) = 0 AND instr(memo, char(13)) = 0)");
+                table.HasCheckConstraint("ck_ledger_transfers_payment_methods", "from_payment_method_id <> to_payment_method_id");
+                table.HasCheckConstraint("ck_ledger_transfers_amount", "typeof(amount) = 'integer' AND amount BETWEEN 1 AND 2147483647");
+                table.HasCheckConstraint("ck_ledger_transfers_name", "length(name) BETWEEN 1 AND 100 AND length(trim(name)) > 0");
+                table.HasCheckConstraint("ck_ledger_transfers_memo", "memo IS NULL OR (length(memo) BETWEEN 1 AND 100 AND instr(memo, char(10)) = 0 AND instr(memo, char(13)) = 0)");
             });
             transfer.HasKey(row => new { row.LedgerId, row.Id });
             transfer.Property(row => row.LedgerId).HasColumnName("ledger_id").HasColumnType("TEXT");
-            transfer.Property(row => row.Id).HasColumnName("transfer_id").HasColumnType("TEXT").ValueGeneratedNever();
+            transfer.Property(row => row.Id).HasColumnName("id").HasColumnType("TEXT").ValueGeneratedNever();
             transfer.Property(row => row.TransactionAt).HasColumnName("transaction_at").HasColumnType("TEXT")
                 .HasConversion(value => value.ToString(LocalTimestampFormat, CultureInfo.InvariantCulture),
                     value => DateTime.ParseExact(value, LocalTimestampFormat, CultureInfo.InvariantCulture, DateTimeStyles.None));

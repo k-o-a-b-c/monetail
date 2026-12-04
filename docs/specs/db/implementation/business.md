@@ -10,8 +10,8 @@
 
 ## 科目・支払方法・共通税率
 
-- [科目DB](../features/categories.md)：現行LedgerCategoryModelの自身ID列・名前長CHECKは後述の共通差分に従う。収支区分・期間・表示順の業務契約・一意性・FKを維持する。
-- [支払方法DB](../features/payment-methods.md)：has_valuation列と真偽値CHECKを追加する。自身ID列の統一は共通差分に従う。所有者別順序版・参照制約を維持する。
+- [科目DB](../features/categories.md)：現行LedgerCategoryModelの名前長CHECKは後述の共通差分に従う。収支区分・期間・表示順の業務契約・一意性・FKを維持する。
+- [支払方法DB](../features/payment-methods.md)：has_valuation列と真偽値CHECKを追加する。自身ID列の統一は[実装済み](#主キー外部キーの列名)。所有者別順序版・参照制約を維持する。
 - [共通税率DB](../features/tax-rates.md)：現行TaxModelの初期4区分、期間CHECK、ExemptのNULL制約、期間索引を維持する。日付形式CHECKは後述の共通差分に従う。既存の重複防止トリガーの廃止は[実装済み](#独自トリガーの廃止)。全履歴同期の整合性・NULLと0の区別・無変更時の版保持を検証する。
 - API差分は[マスタAPI実装台帳](../../api/implementation/masters.md)を参照する。工程1-B1で実行した共通基盤の検証は[テスト台帳](../../../../tests/README.md#db共通基盤の標準化工程1-b1)を参照する。
 
@@ -19,7 +19,7 @@
 
 - DEC-512：明細の `unit_discount_amount` を[レシートDB](../features/receipts.md#ledger_receipt_details)の `discount_amount` へ置き換え、INTEGER NOT NULL・符号付きInt32のCHECKを維持する。EFモデル・構造検証・新規DB初期化・スキーマテストを整合させる。既存データと再送記録の扱いは[移行境界](../../../migration/data-calculation-audit.md#金額値引への変更に伴う移行境界dec-512)を参照。
 
-[レシートDB](../features/receipts.md)に従い、現行LedgerReceiptModelの4表、複合PK/FK、グループの一意性、整数・周期制約、日時・明細順索引を維持する。仮登録列と0/1 CHECKを追加し、自身ID列、列挙値、日時マッピング、入力形式CHECK、親子FKの削除動作を後述の共通差分に従って変更する。[レシートAPI実装台帳](../../api/implementation/transactions.md)の確定契約との差分も確認する。
+[レシートDB](../features/receipts.md)に従い、現行LedgerReceiptModelの4表、複合PK/FK、グループの一意性、整数・周期制約、日時・明細順索引を維持する。仮登録列と0/1 CHECKを追加し、列挙値、日時マッピング、入力形式CHECK、親子FKの削除動作を後述の共通差分に従って変更する。[レシートAPI実装台帳](../../api/implementation/transactions.md)の確定契約との差分も確認する。
 
 - 追加索引候補 (ledger_id, payment_method_id, transaction_at, id) は未採用。現行ReceiptSchemaTestsの日時・ID降順の実行計画確認を維持し、月指定全件取得と全期間ページング、支払方法等の絞り込みで必要性を計測後に判断する。追加を確定扱いしない。
 - ReceiptSchemaTestsの4表・列一覧、家計簿間FK拒否、一意性、NULL・金額・列挙・周期、旧形式CHECK・表示順CHECKの廃止、子の削除制約、Decimal精度、版競合、原子性、初期化・構造検証を確定契約に合わせる。CASCADE化後は明細移動時のID・対象人物保持とマスタ削除制限も検証する。
@@ -27,7 +27,7 @@
 
 ## 振替
 
-[振替DB](../features/transfers.md)に従い、現行LedgerTransferModelの13列・複合PK・5本のRESTRICT FK・一覧索引、元先相違と正整数金額のCHECKを維持する。自身ID列・UUID・日時マッピング・制約名・入力形式CHECKは後述の共通差分に従う。入力検証は振替APIで維持する。
+[振替DB](../features/transfers.md)に従い、現行LedgerTransferModelの13列・複合PK・5本のRESTRICT FK・一覧索引、元先相違と正整数金額のCHECKを維持する。UUID・日時マッピング・入力形式CHECKは後述の共通差分に従う。入力検証は振替APIで維持する。
 
 - TransferSchemaTestsの列・型・PK・NULL・金額境界・FK・元先相違・一覧の降順実行計画・初期化・ロールバック・構造検証を確定契約に合わせる。旧文字列CHECKの直接SQL拒否を期待する検証はAPI側の入力検証に整合させる。APIの版・監査・成功再送記録の原子性と無変更時の維持は[振替API実装台帳](../../api/implementation/transactions.md)を参照する。
 - 人物・支払方法・名称候補・補完検索のための追加索引は未採用。必要性は実行計画と代表データでの測定後に判断する。金額のInt64化、追加列・型・制約の変更は未承認であり、現行確定範囲に含めない。
@@ -65,11 +65,11 @@
 
 ## 主キー・外部キーの列名
 
-[共通DB仕様](../common.md#主キー外部キーの列名)に従い、人物・科目・支払方法・レシート・科目グループ・明細・振替・残高の自身のID列を `id` に揃える。参照元の列名は維持し、EFマッピング・複合PK/FK・索引・CHECK・トリガー・生SQL・初期化・構造検証・テストの参照先を照合する。APIのID項目、ID生成、一意性の範囲、家計簿分離、既存の参照制約・並び順を変更しない。要求IDや関連表の意味を示すキー名は維持する。実DB検証は未実施。
+工程1-B2で、人物・科目・支払方法・レシート・科目グループ・明細・振替の自身ID列を `id` に統一した。複合PKの構成と参照元の列名を維持し、複合FKの参照先と一覧・履歴検索・保存確認の生SQLを新しい物理名に揃えた。要求IDと関連表のキー名はその意味を維持する。残高は[未実装](#残高推算残高)。[共通DB仕様](../common.md#主キー外部キーの列名) · [検証](../../../../tests/README.md#db物理名の統一工程1-b2)
 
 ## 制約名・索引名・トリガー名
 
-[共通DB仕様](../common.md#制約名索引名トリガー名)に従い、現行の明示的な `CK_` 名を `ck_` に揃え、その他の明示名も同規則で照合する。LedgerModel・LedgerCategoryModel・LedgerReceiptModel・LedgerTransferModel・TaxModel等のCHECK、明示索引、初期化時のトリガー、構造検証・生SQL・関連テストを整合させる。自動生成名は維持し、制約・索引・トリガーの意味・構成は変更しない。実DB検証は未実施。
+工程1-B2で、明示的なCHECK制約の接頭辞を `ck_` に揃えた。明示索引は既存名で命名規則を満たす。EF Coreの自動命名規則と、制約・索引の列構成、条件、一意性を維持した。既存の科目・支払方法の一意違反識別が参照する表名・列名も維持した。[共通DB仕様](../common.md#制約名索引名トリガー名) · [検証](../../../../tests/README.md#db物理名の統一工程1-b2)
 
 ## DB初期化・接続設定
 
@@ -115,7 +115,7 @@ Migrationの先行整備と検証は、認証・業務で共有する[設計時�
 
 ## CHECK制約と入力検証
 
-[共通DB仕様](../common.md#check制約と入力検証)に従い、LedgerCategoryModelの名前長、LedgerReceiptModelの取引日時書式・実在日（T区切りのGLOB/strftimeを含む）と親・グループ・明細のメモ、LedgerTransferModelの名前・メモ、TaxModelの開始日・終了日の書式・実在日を検証するCHECKを除去する。その他のモデル・初期化・構造検証も照合する。表示順のCHECK（LedgerCategoryModelの CK_ledger_categories_order、LedgerModelの CK_ledger_payment_methods_display_order、LedgerReceiptModelの CK_ledger_receipt_details_order）を廃止し、人物・参加者にも追加しない。順位値の型マッピング・採番・上限時の拒否・並び順・索引・順序版は維持する。表示順以外の確定済み整合性CHECKは維持し、未実装の確定済みCHECKも各DB正本に従う。API・CLIの入力形式の拒否、NULL・値域・列挙値・期間・組み合わせ・FK等のDB制約、標準日時マッピングでの保存、初期化・構造検証・関連テストを確認する。現行の直接SQLによる入力形式拒否を期待するテストは新しい責務に整合させる。実DB検証は未実施。
+[共通DB仕様](../common.md#check制約と入力検証)に従い、LedgerCategoryModelの名前長、LedgerReceiptModelの取引日時書式・実在日（T区切りのGLOB/strftimeを含む）と親・グループ・明細のメモ、LedgerTransferModelの名前・メモ、TaxModelの開始日・終了日の書式・実在日を検証するCHECKを除去する。その他のモデル・初期化・構造検証も照合する。表示順のCHECK（LedgerCategoryModelの ck_ledger_categories_order、LedgerModelの ck_ledger_payment_methods_display_order、LedgerReceiptModelの ck_ledger_receipt_details_order）を廃止し、人物・参加者にも追加しない。順位値の型マッピング・採番・上限時の拒否・並び順・索引・順序版は維持する。表示順以外の確定済み整合性CHECKは維持し、未実装の確定済みCHECKも各DB正本に従う。API・CLIの入力形式の拒否、NULL・値域・列挙値・期間・組み合わせ・FK等のDB制約、標準日時マッピングでの保存、初期化・構造検証・関連テストを確認する。現行の直接SQLによる入力形式拒否を期待するテストは新しい責務に整合させる。実DB検証は未実施。
 
 ## 数値・真偽値の保存
 

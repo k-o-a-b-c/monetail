@@ -33,7 +33,7 @@ public class AdminAccountTests
             await context.SaveChangesAsync();
         }
         var stopped = await app.AddAccountAsync();
-        app.Database.Execute($"UPDATE AspNetUsers SET IsEnabled=0 WHERE Id='{stopped.UserId}'");
+        app.Database.Execute($"UPDATE AspNetUsers SET is_enabled=0 WHERE Id='{stopped.UserId}'");
         using var client = app.Client();
         await app.LoginAsync(client);
         app.Time.Advance(TimeSpan.FromMinutes(6));
@@ -121,9 +121,9 @@ public class AdminAccountTests
         await app.LoginAsync(client);
         switch (change)
         {
-            case "disabled": app.Database.Execute("UPDATE AspNetUsers SET IsEnabled=0"); break;
-            case "revoked": app.Database.Execute("UPDATE auth_sessions SET RevokedAtUtc=CreatedAtUtc"); break;
-            case "expired": app.Database.Execute("UPDATE auth_sessions SET ExpiresAtUtc=CreatedAtUtc"); break;
+            case "disabled": app.Database.Execute("UPDATE AspNetUsers SET is_enabled=0"); break;
+            case "revoked": app.Database.Execute("UPDATE auth_sessions SET revoked_at_utc=created_at_utc"); break;
+            case "expired": app.Database.Execute("UPDATE auth_sessions SET expires_at_utc=created_at_utc"); break;
             case "store": app.Database.Execute("ALTER TABLE auth_sessions RENAME TO unavailable_sessions"); break;
         }
         var before = app.Database.Snapshot(app.Database.Tables());

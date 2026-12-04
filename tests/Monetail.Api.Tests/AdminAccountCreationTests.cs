@@ -39,11 +39,11 @@ public class AdminAccountCreationTests
         Assert.False(body.TryGetProperty("userCode", out _));
         Assert.Equal(43, code.Length);
         Assert.Equal(app.Time.GetUtcNow().AddDays(7), body.GetProperty("expiresAtUtc").GetDateTimeOffset());
-        Assert.Equal(0L, app.Database.Scalar($"SELECT IsEnabled FROM AspNetUsers WHERE Id='{id}'"));
+        Assert.Equal(0L, app.Database.Scalar($"SELECT is_enabled FROM AspNetUsers WHERE Id='{id}'"));
         Assert.Equal(0L, app.Database.Scalar($"SELECT COUNT(*) FROM AspNetUserRoles WHERE UserId='{id}'"));
         Assert.Equal(0L, app.Database.Scalar($"SELECT COUNT(*) FROM AspNetUsers WHERE Id='{id}' AND (PasswordHash IS NOT NULL OR Email IS NOT NULL)"));
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(code)));
-        Assert.Equal(1L, app.Database.Scalar($"SELECT COUNT(*) FROM auth_enrollment_codes WHERE CodeHash=X'{hash}' AND AuthUserId='{id}'"));
+        Assert.Equal(1L, app.Database.Scalar($"SELECT COUNT(*) FROM auth_enrollment_codes WHERE code_hash=X'{hash}' AND auth_user_id='{id}'"));
         Assert.DoesNotContain(code, app.Database.Snapshot(app.Database.Tables()));
         Assert.DoesNotContain(code, new AccountCreationResponse(id, code, null).ToString());
         Assert.Equal(before, app.Database.Snapshot(tables));
@@ -62,7 +62,7 @@ public class AdminAccountCreationTests
         var me = await enrollee.GetFromJsonAsync<JsonElement>("/auth/me");
         Assert.False(me.TryGetProperty("userCode", out _));
         Assert.False(me.TryGetProperty("adminNote", out _));
-        Assert.Equal("招待先の管理メモ", app.Database.Scalar($"SELECT AdminNote FROM auth_account_admin_notes WHERE AuthUserId='{id}'"));
+        Assert.Equal("招待先の管理メモ", app.Database.Scalar($"SELECT admin_note FROM auth_account_admin_notes WHERE auth_user_id='{id}'"));
         Assert.Equal("新しいアカウント名", me.GetProperty("displayName").GetString());
         await LoginTestApp.CsrfAsync(enrollee);
         using var denied = await CreateAsync(enrollee, Guid.NewGuid());
@@ -79,7 +79,7 @@ public class AdminAccountCreationTests
         using var first = await CreateAsync(admin, request);
         var original = await first.Content.ReadFromJsonAsync<JsonElement>();
         var id = original.GetProperty("authUserId").GetString()!;
-        app.Database.Execute($"UPDATE auth_enrollment_codes SET RevokedAtUtc=CreatedAtUtc WHERE AuthUserId='{id}'");
+        app.Database.Execute($"UPDATE auth_enrollment_codes SET revoked_at_utc=created_at_utc WHERE auth_user_id='{id}'");
         var before = app.Database.Snapshot(app.Database.Tables());
         await using var restarted = app.NewFactory();
         using var retry = app.Client(restarted);
@@ -160,10 +160,10 @@ public class AdminAccountCreationTests
         {
             case "role": app.Database.Execute("DELETE FROM AspNetUserRoles"); break;
             case "stale": app.Time.Advance(TimeSpan.FromMinutes(5)); break;
-            case "future": app.Database.Execute("UPDATE auth_sessions SET VerifiedAtUtc=ExpiresAtUtc"); break;
-            case "disabled": app.Database.Execute("UPDATE AspNetUsers SET IsEnabled=0"); break;
-            case "revoked": app.Database.Execute("UPDATE auth_sessions SET RevokedAtUtc=CreatedAtUtc"); break;
-            case "expired": app.Database.Execute("UPDATE auth_sessions SET ExpiresAtUtc=CreatedAtUtc"); break;
+            case "future": app.Database.Execute("UPDATE auth_sessions SET verified_at_utc=expires_at_utc"); break;
+            case "disabled": app.Database.Execute("UPDATE AspNetUsers SET is_enabled=0"); break;
+            case "revoked": app.Database.Execute("UPDATE auth_sessions SET revoked_at_utc=created_at_utc"); break;
+            case "expired": app.Database.Execute("UPDATE auth_sessions SET expires_at_utc=created_at_utc"); break;
         }
         var before = app.Database.Snapshot(app.Database.Tables());
         using var result = await CreateAsync(admin, Guid.NewGuid());
@@ -194,9 +194,9 @@ public class AdminAccountCreationTests
     }
 
     [Theory]
-    [InlineData("DELETE FROM AspNetUserRoles WHERE UserId=NEW.CreatedByAuthUserId")]
-    [InlineData("UPDATE AspNetUsers SET IsEnabled=0 WHERE Id=NEW.CreatedByAuthUserId")]
-    [InlineData("UPDATE auth_sessions SET RevokedAtUtc=CreatedAtUtc WHERE AuthUserId=NEW.CreatedByAuthUserId")]
+    [InlineData("DELETE FROM AspNetUserRoles WHERE UserId=NEW.created_by_auth_user_id")]
+    [InlineData("UPDATE AspNetUsers SET is_enabled=0 WHERE Id=NEW.created_by_auth_user_id")]
+    [InlineData("UPDATE auth_sessions SET revoked_at_utc=created_at_utc WHERE auth_user_id=NEW.created_by_auth_user_id")]
     public async Task AdministratorChangesDuringSavingRollBackAllWrites(string mutation)
     {
         await using var app = await LoginTestApp.CreateAsync();
