@@ -9,6 +9,8 @@ using Monetail.Api.Persistence;
 using Xunit;
 using static Monetail.Api.Tests.RecordApiTestData;
 
+using static Monetail.Api.Tests.AuthDatabaseFixture;
+
 namespace Monetail.Api.Tests;
 
 public sealed partial class TransferCreateApiTests
@@ -57,7 +59,7 @@ public sealed partial class TransferCreateApiTests
     {
         await using var f = await RecordApiFixture.Create(); var input = TransferInput(f); var id = kind == "payment" ? (side == "from" ? f.Payment : f.OtherPayment) : (side == "from" ? f.Owner : f.Other);
         var table = kind == "payment" ? "ledger_payment_methods" : "ledger_people";
-        f.App.Database.Execute($"UPDATE {table} SET valid_from='{(boundary ? "2026-11-10" : "2026-11-11")}',valid_to='2026-11-11' WHERE id='{id}'");
+        f.App.Database.Execute($"UPDATE {table} SET valid_from='{(boundary ? "2026-11-10" : "2026-11-11")}',valid_to='2026-11-11' WHERE id='{DbUuid(id)}'");
         var before = f.Snapshot();
         if (boundary) await CreateTransfer(f, input);
         else { var error = await TransferCreateError(f, input, 400); Assert.Equal("invalid_input", error["code"]!.GetValue<string>()); Assert.Equal(side + "PaymentMethodId", error["field"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot()); }
@@ -69,7 +71,7 @@ public sealed partial class TransferCreateApiTests
     {
         await using var f = await RecordApiFixture.Create(); var input = TransferInput(f); var id = person ? (side == "from" ? f.Owner : f.Other) : (side == "from" ? f.Payment : f.OtherPayment);
         var table = person ? "ledger_people" : "ledger_payment_methods";
-        f.App.Database.Execute($"UPDATE {table} SET valid_to='2026-11-10' WHERE id='{id}'"); await CreateTransfer(f, input);
+        f.App.Database.Execute($"UPDATE {table} SET valid_to='2026-11-10' WHERE id='{DbUuid(id)}'"); await CreateTransfer(f, input);
         input["requestId"] = Guid.NewGuid().ToString("D"); input["transactionAt"] = "2026-11-11T00:00:00"; var before = f.Snapshot();
         var error = await TransferCreateError(f, input, 400); Assert.Equal(side + "PaymentMethodId", error["field"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
     }

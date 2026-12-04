@@ -131,11 +131,17 @@ public sealed partial class ReceiptWriteApiTests
     [InlineData("ledger_receipts")]
     [InlineData("ledger_receipt_groups")]
     [InlineData("ledger_receipt_details")]
-    public async Task MemoDatabaseConstraintsRejectEmptyText(string table)
+    public async Task ReceiptReadsNormalizeLegacyEmptyMemosWithoutChangingRows(string table)
     {
         await using var f = await RecordApiFixture.Create();
-        await f.CreateReceipt(f.Input());
-        Assert.Throws<Microsoft.Data.Sqlite.SqliteException>(() => f.App.Database.Execute($"UPDATE {table} SET memo=''"));
+        var id = await f.CreateReceipt(f.Input());
+        f.App.Database.Execute($"UPDATE {table} SET memo=''");
+        var before = f.Snapshot();
+        var detail = await f.Get(id);
+        Assert.Null(detail["memo"]);
+        Assert.Null(Group(detail)["memo"]);
+        Assert.Null(Line(detail)["memo"]);
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Fact]

@@ -49,10 +49,10 @@ public sealed partial class TransferAutofillApiTests
     {
         await using var f = await RecordApiFixture.Create(); TransferCandidate(f, 1, "振替"); var id = kind == "payment" ? (side == "from" ? f.Payment : f.OtherPayment) : (side == "from" ? f.Owner : f.Other);
         var table = kind == "payment" ? "ledger_payment_methods" : "ledger_people";
-        f.App.Database.Execute($"UPDATE {table} SET valid_from='2026-11-10',valid_to='2026-11-10' WHERE id='{id}'"); var before = f.Snapshot(); var from = specified ? D(f.Payment) : null;
+        f.App.Database.Execute($"UPDATE {table} SET valid_from='2026-11-10',valid_to='2026-11-10' WHERE id='{DbUuid(id)}'"); var before = f.Snapshot(); var from = specified ? D(f.Payment) : null;
         AssertTransferPair(await TransferAutofill(f, TransferAutofillQuery(from: from)), f.Payment, f.OtherPayment);
         foreach (var day in new[] { "2026-11-09", "2026-11-11" }) AssertTransferPair(await TransferAutofill(f, TransferAutofillQuery(date: day, from: from)), null, null);
-        Assert.Equal(before, f.Snapshot()); f.App.Database.Execute($"UPDATE {table} SET valid_from=NULL,valid_to=NULL WHERE id='{id}'"); before = f.Snapshot();
+        Assert.Equal(before, f.Snapshot()); f.App.Database.Execute($"UPDATE {table} SET valid_from=NULL,valid_to=NULL WHERE id='{DbUuid(id)}'"); before = f.Snapshot();
         AssertTransferPair(await TransferAutofill(f, TransferAutofillQuery(date: "1900-01-01", from: from)), f.Payment, f.OtherPayment); Assert.Equal(before, f.Snapshot());
     }
 

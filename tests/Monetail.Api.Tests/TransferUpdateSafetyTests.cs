@@ -68,7 +68,7 @@ public sealed partial class TransferUpdateApiTests
         var sql = change switch
         {
             "role" => "UPDATE ledger_members SET role='Viewer'", "mapping" => $"UPDATE ledger_members SET person_id='{DbUuid(f.Other)}'", "member" => "DELETE FROM ledger_members", "session" => "UPDATE auth_sessions SET revoked_at_utc=created_at_utc",
-            "payment-from" => $"UPDATE ledger_payment_methods SET valid_to='2026-11-09' WHERE id='{DbUuid(f.Payment)}'", "payment-to" => $"UPDATE ledger_payment_methods SET valid_to='2026-11-09' WHERE id='{own}'",
+            "payment-from" => $"UPDATE ledger_payment_methods SET valid_to='2026-11-09' WHERE id='{DbUuid(f.Payment)}'", "payment-to" => $"UPDATE ledger_payment_methods SET valid_to='2026-11-09' WHERE id='{DbUuid(own)}'",
             _ => $"UPDATE ledger_people SET valid_to='2026-11-09' WHERE id='{DbUuid(f.Owner)}'"
         };
         f.App.Database.Execute($"CREATE TRIGGER mutate_transfer AFTER INSERT ON operation_requests WHEN NEW.operation_type='transfer.update' BEGIN {sql}; END"); var before = f.Snapshot();
