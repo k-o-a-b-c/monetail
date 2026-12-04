@@ -44,7 +44,8 @@ public sealed class PaymentMethodSchemaTests
         AssertConstraint(() => Execute(connection, "DELETE FROM ledger_people WHERE ledger_id=@ledger AND id=@person",
             ("@ledger", ledger), ("@person", first)));
 
-        Assert.Equal(3L, Convert.ToInt64(Scalar(connection, "SELECT COUNT(*) FROM ledger_payment_methods")));
+        Assert.Equal(4L, Convert.ToInt64(Scalar(connection, "SELECT COUNT(*) FROM ledger_payment_methods")));
+        Assert.Equal(-1L, Scalar(connection, "SELECT display_order FROM ledger_payment_methods WHERE name='負数順位'"));
     }
 
     [Fact]

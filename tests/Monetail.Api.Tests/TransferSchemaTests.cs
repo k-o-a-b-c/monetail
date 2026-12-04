@@ -50,11 +50,14 @@ public sealed partial class ReceiptSchemaTests
     public async Task TransferEfRoundTripPreservesLocalSecondsUtcAuditAndOriginalStrings()
     {
         using var db = new AuthDatabaseFixture(); var seed = await SeedTransferAsync(db);
-        var row = NewTransfer(seed); var otherTables = db.Tables().Except(["ledger_transfers"]).ToArray(); var before = db.Snapshot(otherTables);
+        var row = NewTransfer(seed);
+        row.CreatedAtUtc = row.CreatedAtUtc.AddTicks(1234567);
+        var otherTables = db.Tables().Except(["ledger_transfers"]).ToArray(); var before = db.Snapshot(otherTables);
         await using var services = db.CreateServices(); await using var scope = services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<ApiDbContext>(); context.Add(row); await context.SaveChangesAsync(); context.ChangeTracker.Clear();
         var actual = await context.Set<LedgerTransfer>().SingleAsync();
         Assert.Equal("2026-11-15 12:34:56", db.Scalar("SELECT transaction_at FROM ledger_transfers"));
+        Assert.Equal("2026-11-15 03:34:56.1234567", db.Scalar("SELECT created_at_utc FROM ledger_transfers"));
         Assert.Equal(DateTimeKind.Unspecified, actual.TransactionAt.Kind); Assert.Equal(row.TransactionAt.Ticks, actual.TransactionAt.Ticks);
         Assert.Equal(row.CreatedAtUtc.Ticks, actual.CreatedAtUtc.Ticks); Assert.Equal(row.UpdatedAtUtc.Ticks, actual.UpdatedAtUtc.Ticks);
         Assert.Equal(row.Id, actual.Id); Assert.Equal(row.Revision, actual.Revision); Assert.Equal("  振替  ", actual.Name); Assert.Null(actual.Memo);
