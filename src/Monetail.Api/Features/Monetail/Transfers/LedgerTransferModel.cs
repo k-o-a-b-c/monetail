@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;
 using Monetail.Api.Features.Monetail.Ledgers;
+using Monetail.Api.Persistence;
 
 namespace Monetail.Api.Features.Monetail.Transfers;
 
@@ -28,9 +29,9 @@ public static class LedgerTransferModel
             transfer.Property(row => row.Memo).HasColumnName("memo").HasMaxLength(100);
             transfer.Property(row => row.Revision).HasColumnName("revision").IsRequired().IsConcurrencyToken();
             transfer.Property(row => row.CreatedByAuthUserId).HasColumnName("created_by_auth_user_id").IsRequired();
-            transfer.Property(row => row.CreatedAtUtc).HasColumnName("created_at_utc");
+            transfer.Property(row => row.CreatedAtUtc).HasColumnName("created_at_utc").HasConversion(ApiDbContext.UtcDateTime);
             transfer.Property(row => row.UpdatedByAuthUserId).HasColumnName("updated_by_auth_user_id").IsRequired();
-            transfer.Property(row => row.UpdatedAtUtc).HasColumnName("updated_at_utc");
+            transfer.Property(row => row.UpdatedAtUtc).HasColumnName("updated_at_utc").HasConversion(ApiDbContext.UtcDateTime);
             transfer.HasOne<Ledger>().WithMany().HasForeignKey(row => row.LedgerId).OnDelete(DeleteBehavior.Restrict);
             transfer.HasOne<LedgerPaymentMethod>().WithMany().HasForeignKey(row => new { row.LedgerId, row.FromPaymentMethodId }).OnDelete(DeleteBehavior.Restrict);
             transfer.HasOne<LedgerPaymentMethod>().WithMany().HasForeignKey(row => new { row.LedgerId, row.ToPaymentMethodId }).OnDelete(DeleteBehavior.Restrict);

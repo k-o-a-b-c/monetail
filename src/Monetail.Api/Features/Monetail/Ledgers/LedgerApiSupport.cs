@@ -174,7 +174,7 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
         where member.LedgerId == ledgerId && (accountId == null || member.AuthUserId == accountId)
         select new MemberInfo(member.AuthUserId, account.DisplayName, member.Role.ToString(), member.PersonId.HasValue ? member.PersonId.Value.ToString("N") : null,
             person == null ? null : person.Name, person == null ? null : person.DisplayOrder,
-            DateTime.SpecifyKind(member.JoinedAtUtc, DateTimeKind.Utc), member.Revision.ToString("N"));
+            member.JoinedAtUtc, member.Revision.ToString("N"));
 
     private async Task<MembersResponse> MembersAsync(Guid ledgerId, CurrentSession actor, CancellationToken token)
     {

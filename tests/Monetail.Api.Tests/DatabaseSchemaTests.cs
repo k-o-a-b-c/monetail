@@ -4,6 +4,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
+using Monetail.Api.Features.Monetail.Ledgers;
+using Monetail.Api.Features.Monetail.Operations;
+using Monetail.Api.Features.Monetail.Receipts;
 using Monetail.Api.Persistence;
 using Xunit;
 using static Monetail.Api.Tests.AuthDatabaseFixture;
@@ -47,6 +50,16 @@ public sealed class DatabaseSchemaTests
         Assert.Equal(DbUuid(id), db.Scalar("SELECT result_id FROM operation_requests WHERE operation_type='receipt.update'"));
         Assert.Equal(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new[] { "家計簿" })),
             Assert.IsType<byte[]>(db.Scalar("SELECT request_hash FROM operation_requests WHERE operation_type='ledger.create'")));
+        await using var scope = fixture.App.Factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<ApiDbContext>();
+        var receipt = await context.Set<LedgerReceipt>().SingleAsync();
+        Assert.Equal(DateTimeKind.Unspecified, receipt.TransactionAt.Kind);
+        Assert.Equal(DateTimeKind.Utc, receipt.CreatedAtUtc.Kind);
+        Assert.Equal(DateTimeKind.Utc, receipt.UpdatedAtUtc.Kind);
+        Assert.Equal(DateTimeKind.Utc, (await context.Set<Ledger>().Select(row => row.CreatedAtUtc).SingleAsync()).Kind);
+        Assert.Equal(DateTimeKind.Utc, (await context.Set<LedgerMember>().Select(row => row.JoinedAtUtc).SingleAsync()).Kind);
+        Assert.All(await context.Set<OperationRequest>().Select(row => row.CreatedAtUtc).ToArrayAsync(),
+            timestamp => Assert.Equal(DateTimeKind.Utc, timestamp.Kind));
         Assert.Equal("ok", db.Scalar("PRAGMA integrity_check"));
         Assert.Null(db.Scalar("PRAGMA foreign_key_check"));
     }

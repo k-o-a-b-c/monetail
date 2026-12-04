@@ -257,6 +257,37 @@ public partial class AuthenticationCommandTests
     }
 
     [Theory]
+    [InlineData("2026-02-29", "2026-03-01")]
+    [InlineData("2026-04-31", null)]
+    [InlineData("2026-13-01", null)]
+    [InlineData("2026-00-01", null)]
+    [InlineData("2026-01-00", null)]
+    [InlineData("2026-4-01", null)]
+    [InlineData("0000-01-01", null)]
+    [InlineData("invalid", null)]
+    [InlineData("2026-04-01", "invalid")]
+    [InlineData("2026-04-01", "2026-04-31")]
+    public async Task TaxSyncRejectsInvalidStoredDatesWithoutRepair(string from, string? to)
+    {
+        using var db = new AuthDatabaseFixture();
+        await db.InitializeAsync();
+        var file = SyncFile(db, SyncRow());
+        Assert.Equal(0, (await Sync(db, file, "--apply")).ExitCode);
+        using var connection = db.OpenForeignKeyConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE tax_rate_history SET valid_from=$from, valid_to=$to";
+        command.Parameters.AddWithValue("$from", from);
+        command.Parameters.AddWithValue("$to", (object?)to ?? DBNull.Value);
+        command.ExecuteNonQuery();
+        var before = db.Snapshot(db.Tables());
+
+        var result = await Sync(db, file, "--apply", "--allow-delete");
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains("日付", result.StandardError);
+        Assert.Equal(before, db.Snapshot(db.Tables()));
+    }
+
+    [Theory]
     [InlineData("'not-a-decimal'")] [InlineData("'0.12345678901234567890123456789'")] [InlineData("X'FF'")]
     public async Task TaxSyncRejectsInvalidExistingRatesWithoutRepair(string value)
     {

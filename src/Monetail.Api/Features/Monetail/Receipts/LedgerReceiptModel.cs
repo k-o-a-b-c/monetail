@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;
 using Monetail.Api.Features.Monetail.Ledgers;
+using Monetail.Api.Persistence;
 
 namespace Monetail.Api.Features.Monetail.Receipts;
 
@@ -38,9 +39,9 @@ public static class LedgerReceiptModel
             receipt.Property(row => row.Memo).HasColumnName("memo").HasMaxLength(100);
             receipt.Property(row => row.Revision).HasColumnName("revision").IsRequired().IsConcurrencyToken();
             receipt.Property(row => row.CreatedByAuthUserId).HasColumnName("created_by_auth_user_id").IsRequired();
-            receipt.Property(row => row.CreatedAtUtc).HasColumnName("created_at_utc");
+            receipt.Property(row => row.CreatedAtUtc).HasColumnName("created_at_utc").HasConversion(ApiDbContext.UtcDateTime);
             receipt.Property(row => row.UpdatedByAuthUserId).HasColumnName("updated_by_auth_user_id").IsRequired();
-            receipt.Property(row => row.UpdatedAtUtc).HasColumnName("updated_at_utc");
+            receipt.Property(row => row.UpdatedAtUtc).HasColumnName("updated_at_utc").HasConversion(ApiDbContext.UtcDateTime);
             receipt.HasOne<Ledger>().WithMany().HasForeignKey(row => row.LedgerId).OnDelete(DeleteBehavior.Restrict);
             receipt.HasOne<LedgerPaymentMethod>().WithMany().HasForeignKey(row => new { row.LedgerId, row.PaymentMethodId }).OnDelete(DeleteBehavior.Restrict);
             receipt.HasOne<AuthUser>().WithMany().HasForeignKey(row => row.CreatedByAuthUserId).OnDelete(DeleteBehavior.Restrict);

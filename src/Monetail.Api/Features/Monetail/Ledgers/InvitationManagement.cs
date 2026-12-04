@@ -17,7 +17,7 @@ public sealed partial class LedgerManagementService
 
     private InvitationInfo Invitation(LedgerInvitation row) => new(row.Id.ToString("N"),
         settings.Origin.GetLeftPart(UriPartial.Authority) + "/ledger-invitation#token=" + row.Token,
-        DateTime.SpecifyKind(row.CreatedAtUtc, DateTimeKind.Utc), DateTime.SpecifyKind(row.ExpiresAtUtc, DateTimeKind.Utc));
+        row.CreatedAtUtc, row.ExpiresAtUtc);
 
     private async Task<InvitationsResponse> InvitationsAsync(Guid id, CancellationToken token)
     {
@@ -80,7 +80,7 @@ public sealed partial class LedgerManagementService
         await RequireLoginAsync(actor, token);
         responseFormat.RequireSuccessfulResponse();
         await transaction.CommitAsync(token);
-        return new InvitationPreview(member ? "already_member" : "valid", ledger.Id.ToString("N"), ledger.Name, DateTime.SpecifyKind(invite.ExpiresAtUtc, DateTimeKind.Utc));
+        return new InvitationPreview(member ? "already_member" : "valid", ledger.Id.ToString("N"), ledger.Name, invite.ExpiresAtUtc);
     }
 
     public async Task<object> AcceptInvitationAsync(string value, CurrentSession actor, CancellationToken token)
@@ -96,7 +96,7 @@ public sealed partial class LedgerManagementService
             await RequireLoginAsync(actor, token);
             responseFormat.RequireSuccessfulResponse();
             await transaction.CommitAsync(token);
-            return new InvitationPreview("already_member", invite.LedgerId.ToString("N"), ledgerName, DateTime.SpecifyKind(invite.ExpiresAtUtc, DateTimeKind.Utc));
+            return new InvitationPreview("already_member", invite.LedgerId.ToString("N"), ledgerName, invite.ExpiresAtUtc);
         }
         context.Add(new LedgerMember
         {

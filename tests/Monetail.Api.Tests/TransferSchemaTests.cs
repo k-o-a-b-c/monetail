@@ -59,7 +59,10 @@ public sealed partial class ReceiptSchemaTests
         Assert.Equal("2026-11-15 12:34:56", db.Scalar("SELECT transaction_at FROM ledger_transfers"));
         Assert.Equal("2026-11-15 03:34:56.1234567", db.Scalar("SELECT created_at_utc FROM ledger_transfers"));
         Assert.Equal(DateTimeKind.Unspecified, actual.TransactionAt.Kind); Assert.Equal(row.TransactionAt.Ticks, actual.TransactionAt.Ticks);
-        Assert.Equal(row.CreatedAtUtc.Ticks, actual.CreatedAtUtc.Ticks); Assert.Equal(row.UpdatedAtUtc.Ticks, actual.UpdatedAtUtc.Ticks);
+        Assert.Equal(DateTimeKind.Utc, actual.CreatedAtUtc.Kind);
+        Assert.Equal(DateTimeKind.Utc, actual.UpdatedAtUtc.Kind);
+        Assert.Equal(row.CreatedAtUtc.Ticks, actual.CreatedAtUtc.Ticks);
+        Assert.Equal(row.UpdatedAtUtc.Ticks, actual.UpdatedAtUtc.Ticks);
         Assert.Equal(row.Id, actual.Id); Assert.Equal(row.Revision, actual.Revision); Assert.Equal("  振替  ", actual.Name); Assert.Null(actual.Memo);
         Assert.Equal(before, db.Snapshot(otherTables));
         var ownerCount = db.Scalar("SELECT count(DISTINCT owner_person_id) FROM ledger_payment_methods WHERE ledger_id='" + seed.Core.Ledger + "' AND id IN ('" + DbUuid(row.FromPaymentMethodId) + "','" + DbUuid(row.ToPaymentMethodId) + "')");
@@ -134,7 +137,7 @@ public sealed partial class ReceiptSchemaTests
     [InlineData("memo", "a\nb")]
     [InlineData("memo", "a\rb")]
     [InlineData("memo", "a\r\nb")]
-    public async Task TransferTextFormatIsValidatedAtApiBoundary(string column, string value)
+    public async Task TransferDatabaseDoesNotDuplicateApiTextFormatChecks(string column, string value)
     {
         using var db = new AuthDatabaseFixture(); var seed = await SeedTransferAsync(db); await SaveTransferAsync(db, NewTransfer(seed));
         if (value == "overlong") value = new string('あ', 101);
