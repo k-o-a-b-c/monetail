@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Monetail.Authentication;
 using OpenIddict.Abstractions;
 using Xunit;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -97,7 +98,7 @@ public partial class DesktopOAuthTests
         using var opened = await native.PostAsync($"/ledgers/{ledger.LedgerId}/open", null);
         Assert.Equal(HttpStatusCode.OK, opened.StatusCode);
         Assert.Equal(ledger, await opened.Content.ReadFromJsonAsync<Monetail.Api.Features.Monetail.Ledgers.LedgerResponse>());
-        Assert.Equal(ledger.LedgerId, app.Database.Scalar("SELECT last_opened_ledger_id FROM ledger_navigation"));
+        Assert.Equal(DbUuid(ledger.LedgerId), app.Database.Scalar("SELECT last_opened_ledger_id FROM ledger_navigation"));
         using var resumed = await native.PostAsync("/ledgers/open-last", null);
         Assert.Equal(HttpStatusCode.OK, resumed.StatusCode);
         var previous = await resumed.Content.ReadFromJsonAsync<JsonElement>();
@@ -138,7 +139,7 @@ public partial class DesktopOAuthTests
         Assert.Equal(original.GetProperty("expiresAtUtc").GetString(), current.GetProperty("expiresAtUtc").GetString());
         Assert.Equal(original.GetProperty("verifiedAtUtc").GetString(), current.GetProperty("verifiedAtUtc").GetString());
         Assert.Equal(2L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions"));
-        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE RevokedAtUtc IS NOT NULL"));
+        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE revoked_at_utc IS NOT NULL"));
         using var create = await native.PostAsJsonAsync("/ledgers", new { name = "Windowsからの家計簿", requestId = Guid.NewGuid() });
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         var list = await native.GetFromJsonAsync<JsonElement>("/ledgers");
@@ -243,9 +244,9 @@ public partial class DesktopOAuthTests
         var tokens = await IssueAsync(app, browser, native);
         switch (change)
         {
-            case "disabled": app.Database.Execute("UPDATE AspNetUsers SET IsEnabled=0"); break;
-            case "session": app.Database.Execute("UPDATE auth_sessions SET RevokedAtUtc='2026-10-28'"); break;
-            case "expired": app.Database.Execute("UPDATE auth_sessions SET ExpiresAtUtc='2000-01-01'"); break;
+            case "disabled": app.Database.Execute("UPDATE AspNetUsers SET is_enabled=0"); break;
+            case "session": app.Database.Execute("UPDATE auth_sessions SET revoked_at_utc='2026-10-28'"); break;
+            case "expired": app.Database.Execute("UPDATE auth_sessions SET expires_at_utc='2000-01-01'"); break;
         }
         using var read = await native.GetAsync("/ledgers");
         Assert.Equal(HttpStatusCode.Unauthorized, read.StatusCode);
@@ -445,16 +446,16 @@ public partial class DesktopOAuthTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task StructuralChecksRunBeforeListeningAndNotDuringAuthenticatedRequests(bool missingTrigger)
+    public async Task StructuralChecksRunBeforeListeningAndNotDuringAuthenticatedRequests(bool missingBusinessIndex)
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var browser = app.Client();
         await app.LoginAsync(browser);
         using var native = Native(app);
         await IssueAsync(app, browser, native);
-        var objectName = missingTrigger ? "trg_tax_rate_history_overlap_update" : "UserNameIndex";
+        var objectName = missingBusinessIndex ? "ix_tax_rate_history_category_period" : "UserNameIndex";
         var definition = (string)app.Database.Scalar($"SELECT sql FROM sqlite_schema WHERE name='{objectName}'")!;
-        app.Database.Execute($"DROP {(missingTrigger ? "TRIGGER" : "INDEX")} {objectName}");
+        app.Database.Execute($"DROP INDEX {objectName}");
         var before = app.Database.Snapshot(app.Database.Tables());
         foreach (var client in new[] { browser, native })
         {

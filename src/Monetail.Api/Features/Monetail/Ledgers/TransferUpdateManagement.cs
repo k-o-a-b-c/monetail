@@ -8,11 +8,11 @@ namespace Monetail.Api.Features.Monetail.Ledgers;
 
 public sealed partial class LedgerManagementService
 {
-    public Task<object> UpdateTransferAsync(string ledger, string id, LedgerPayload payload, CurrentSession actor, CancellationToken token)
+    public Task<object> UpdateTransferAsync(Guid ledger, Guid id, LedgerPayload payload, CurrentSession actor, CancellationToken token)
     {
-        var owners = new HashSet<string>(StringComparer.Ordinal);
-        bool Permission(LedgerMember member) => member.Role == "Admin" || member.Role == "Editor" && owners.All(owner => owner == member.PersonId);
-        async Task Access(string from, string to)
+        var owners = new HashSet<Guid>();
+        bool Permission(LedgerMember member) => member.Role == LedgerRole.Admin || member.Role == LedgerRole.Editor && owners.All(owner => owner == member.PersonId);
+        async Task Access(Guid from, Guid to)
         {
             await ReceiptPaymentAccessAsync(ledger, from, owners, actor, token);
             await ReceiptPaymentAccessAsync(ledger, to, owners, actor, token);
@@ -20,7 +20,7 @@ public sealed partial class LedgerManagementService
         return InLedgerAsync(ledger, actor, Permission, async _ =>
         {
             var update = TransferUpdateInput.Decode(payload); var input = update.Values;
-            var hash = OperationRequest.Hash(ledger, id, update.Revision, input.Canonical());
+            var hash = OperationRequest.Hash(ledger.ToString("N"), id.ToString("N"), update.Revision.ToString("N"), input.Canonical());
             var replay = await PreviousAsync(input.RequestId, "transfer.update", hash, actor, token);
             var old = await context.Set<LedgerTransfer>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == id, token);
             if (old is null && replay is null) throw Missing();
@@ -50,7 +50,7 @@ public sealed partial class LedgerManagementService
                 var count = await context.Database.ExecuteSqlAsync($"""
                     INSERT INTO operation_requests(request_id,operation_type,actor_auth_user_id,request_hash,result_id,created_at_utc)
                     SELECT {input.RequestId},{"transfer.update"},{actor.Session.AuthUserId},{hash},{id},{Now}
-                    WHERE EXISTS(SELECT 1 FROM ledger_transfers WHERE ledger_id={ledger} AND transfer_id={id} AND revision={update.Revision})
+                    WHERE EXISTS(SELECT 1 FROM ledger_transfers WHERE ledger_id={ledger} AND id={id} AND revision={update.Revision})
                     """, token);
                 if (count != 1) throw await TransferConflictAsync(ledger, id, owners, actor, token);
             }
@@ -61,7 +61,7 @@ public sealed partial class LedgerManagementService
         }, token);
     }
 
-    private async Task<LedgerApiFault> TransferConflictAsync(string ledger, string id, HashSet<string> owners, CurrentSession actor, CancellationToken token)
+    private async Task<LedgerApiFault> TransferConflictAsync(Guid ledger, Guid id, HashSet<Guid> owners, CurrentSession actor, CancellationToken token)
     {
         var latest = await context.Set<LedgerTransfer>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == id, token) ?? throw Missing();
         await ReceiptPaymentAccessAsync(ledger, latest.FromPaymentMethodId, owners, actor, token);

@@ -12,37 +12,37 @@ public sealed record PaymentMethodsResponse(PaymentMethodInfo[] PaymentMethods, 
 
 public sealed partial class LedgerManagementService
 {
-    private static bool PaymentWriter(LedgerMember member) => member.Role is "Admin" or "Editor";
-    private Task<LedgerMember> PaymentAccessAsync(string id, string owner, CurrentSession actor, CancellationToken token) =>
-        RequireMemberAsync(id, actor, member => member.Role == "Admin" || member.Role == "Editor" && member.PersonId == owner, token);
-    private static PaymentMethodInfo PaymentInfo(LedgerPaymentMethod row) => new(row.Id, row.OwnerPersonId, row.Name, row.DisplayOrder, row.ValidFrom, row.ValidTo, row.Revision);
-    private async Task<PaymentMethodsResponse> PaymentsAsync(string id, CurrentSession actor, CancellationToken token)
+    private static bool PaymentWriter(LedgerMember member) => member.Role is LedgerRole.Admin or LedgerRole.Editor;
+    private Task<LedgerMember> PaymentAccessAsync(Guid id, Guid owner, CurrentSession actor, CancellationToken token) =>
+        RequireMemberAsync(id, actor, member => member.Role == LedgerRole.Admin || member.Role == LedgerRole.Editor && member.PersonId == owner, token);
+    private static PaymentMethodInfo PaymentInfo(LedgerPaymentMethod row) => new(row.Id.ToString("N"), row.OwnerPersonId.ToString("N"), row.Name, row.DisplayOrder, row.ValidFrom, row.ValidTo, row.Revision.ToString("N"));
+    private async Task<PaymentMethodsResponse> PaymentsAsync(Guid id, CurrentSession actor, CancellationToken token)
     {
         var member = await RequireMemberAsync(id, actor, _ => true, token);
         var owners = await context.Set<LedgerPerson>().AsNoTracking().Where(row => row.LedgerId == id).OrderBy(row => row.DisplayOrder).ThenBy(row => row.Id)
-            .Select(row => new PaymentOwnerOrder(row.Id, row.PaymentOrderRevision)).ToArrayAsync(token);
+            .Select(row => new PaymentOwnerOrder(row.Id.ToString("N"), row.PaymentOrderRevision.ToString("N"))).ToArrayAsync(token);
         var rows = await context.Set<LedgerPaymentMethod>().AsNoTracking().Where(row => row.LedgerId == id)
             .OrderBy(row => row.OwnerPersonId).ThenBy(row => row.DisplayOrder).ThenBy(row => row.Id).ToArrayAsync(token);
-        return new(rows.Select(PaymentInfo).ToArray(), owners, member.PersonId, member.Role);
+        return new(rows.Select(PaymentInfo).ToArray(), owners, member.PersonId?.ToString("N"), member.Role.ToString());
     }
-    public Task<object> GetPaymentMethodsAsync(string id, CurrentSession actor, CancellationToken token) =>
+    public Task<object> GetPaymentMethodsAsync(Guid id, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, _ => true, async _ => await PaymentsAsync(id, actor, token), token);
 
-    public Task<object> CreatePaymentMethodAsync(string id, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
+    public Task<object> CreatePaymentMethodAsync(Guid id, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, PaymentWriter, async _ =>
         {
             var owner = input.Uuid("ownerPersonId");
             await PaymentAccessAsync(id, owner, actor, token);
             var name = PaymentName(input.Text("name")); var from = input.Date("validFrom"); var to = input.Date("validTo"); Period(from, to);
             var request = input.Uuid("requestId");
-            var hash = OperationRequest.Hash(id, owner, name, from?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), to?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            var hash = OperationRequest.Hash(id.ToString("N"), owner.ToString("N"), name, from?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), to?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
             var previous = await PreviousAsync(request, "payment_method.create", hash, actor, token);
             if (previous is not null)
             {
                 if (!await context.Set<LedgerPaymentMethod>().AnyAsync(row => row.LedgerId == id && row.Id == previous.ResultId, token))
                     throw new LedgerApiFault(409, "created_result_deleted", "作成した支払方法は削除されています。");
                 var replay = await PaymentsAsync(id, actor, token); await PaymentAccessAsync(id, owner, actor, token);
-                return new LedgerCreatedBody(new { paymentMethodId = previous.ResultId, replay.PaymentMethods, replay.OwnerOrderRevisions, replay.MyPersonId, replay.CurrentRole }, true);
+                return new LedgerCreatedBody(new { paymentMethodId = previous.ResultId.ToString("N"), replay.PaymentMethods, replay.OwnerOrderRevisions, replay.MyPersonId, replay.CurrentRole }, true);
             }
             var person = await context.Set<LedgerPerson>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == id && row.Id == owner, token)
                 ?? throw LedgerPayload.Bad("同じ家計簿の所有者を指定してください。", "ownerPersonId");
@@ -55,10 +55,10 @@ public sealed partial class LedgerManagementService
             try { await context.SaveChangesAsync(token); }
             catch (DbUpdateException error) when (PaymentNameCollision(error)) { throw DuplicatePaymentName(); }
             var result = await PaymentsAsync(id, actor, token); await PaymentAccessAsync(id, owner, actor, token);
-            return new LedgerCreatedBody(new { paymentMethodId = row.Id, result.PaymentMethods, result.OwnerOrderRevisions, result.MyPersonId, result.CurrentRole }, false);
+            return new LedgerCreatedBody(new { paymentMethodId = row.Id.ToString("N"), result.PaymentMethods, result.OwnerOrderRevisions, result.MyPersonId, result.CurrentRole }, false);
         }, token);
 
-    public Task<object> UpdatePaymentMethodAsync(string id, string key, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
+    public Task<object> UpdatePaymentMethodAsync(Guid id, Guid key, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, PaymentWriter, async _ =>
         {
             var row = await PaymentRowAsync(id, key, token); await PaymentAccessAsync(id, row.OwnerPersonId, actor, token);
@@ -86,7 +86,7 @@ public sealed partial class LedgerManagementService
             var result = await PaymentsAsync(id, actor, token); await PaymentAccessAsync(id, row.OwnerPersonId, actor, token); return result;
         }, token);
 
-    public Task<object> DeletePaymentMethodAsync(string id, string key, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
+    public Task<object> DeletePaymentMethodAsync(Guid id, Guid key, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, PaymentWriter, async _ =>
         {
             var row = await PaymentRowAsync(id, key, token); await PaymentAccessAsync(id, row.OwnerPersonId, actor, token);
@@ -104,7 +104,7 @@ public sealed partial class LedgerManagementService
             { throw new LedgerApiFault(409, "payment_method_referenced", "この支払方法は参照されているため削除できません。"); }
             var result = await PaymentsAsync(id, actor, token); await PaymentAccessAsync(id, row.OwnerPersonId, actor, token); return result;
         }, token);
-    private async Task<LedgerPaymentMethod> PaymentRowAsync(string id, string key, CancellationToken token) =>
+    private async Task<LedgerPaymentMethod> PaymentRowAsync(Guid id, Guid key, CancellationToken token) =>
         await context.Set<LedgerPaymentMethod>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == id && row.Id == key, token) ?? throw Missing();
     private async Task AdvancePaymentOrderAsync(LedgerPerson person, CurrentSession actor, CancellationToken token)
     {
@@ -119,7 +119,7 @@ public sealed partial class LedgerManagementService
         return name;
     }
     private static LedgerApiFault DuplicatePaymentName() => new(409, "duplicate_payment_method_name", "同じ所有者に同名の支払方法があります。", "name");
-    private async Task UniquePaymentNameAsync(string id, string owner, string? key, string name, CancellationToken token)
+    private async Task UniquePaymentNameAsync(Guid id, Guid owner, Guid? key, string name, CancellationToken token)
     {
         if (await context.Set<LedgerPaymentMethod>().AnyAsync(row => row.LedgerId == id && row.OwnerPersonId == owner && row.Id != key && row.Name == name, token)) throw DuplicatePaymentName();
     }

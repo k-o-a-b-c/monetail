@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Security.Cryptography;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Monetail.Authentication;
@@ -37,6 +38,48 @@ public partial class AuthenticationCommandTests
         var initializedAgain = await RunAsync(fixture.ConnectionString, ["initialize-db"]);
         Assert.Equal(0, initializedAgain.ExitCode);
         Assert.Equal(before,fixture.Snapshot(fixture.Tables()));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConcurrentInitializerProcessesPrepareAnEmptyOrMissingDatabaseOnce(bool missing)
+    {
+        using var fixture = new AuthDatabaseFixture(createFile: !missing);
+        var results = await Task.WhenAll(Enumerable.Range(0, 3)
+            .Select(_ => RunAsync(fixture.ConnectionString, ["initialize-db"], origin: null)));
+        Assert.All(results, result =>
+        {
+            Assert.True(result.ExitCode == 0, result.Output);
+            Assert.Contains("API用DBの初期設定・構造検証が完了しました。", result.StandardOutput);
+        });
+        Assert.Equal("wal", fixture.JournalMode());
+        Assert.Equal("ok", fixture.Scalar("PRAGMA integrity_check"));
+        Assert.Null(fixture.Scalar("PRAGMA foreign_key_check"));
+        Assert.Equal(4L, fixture.Scalar("SELECT COUNT(*) FROM tax_categories"));
+        Assert.Equal(1L, fixture.Scalar("SELECT COUNT(*) FROM OpenIddictApplications"));
+        Assert.Equal(0L, fixture.Scalar("SELECT COUNT(*) FROM AspNetUsers"));
+        Assert.False(File.Exists(fixture.DatabasePath + ".initialize.lock"));
+    }
+
+    [Fact]
+    public async Task InitializerProcessTimesOutBehindAnotherWriterAndCanBeRetried()
+    {
+        using var fixture = new AuthDatabaseFixture();
+        var options = new SqliteConnectionStringBuilder(fixture.ConnectionString) { DefaultTimeout = 1 };
+        using (var connection = fixture.OpenForeignKeyConnection())
+        using (var transaction = connection.BeginTransaction())
+        {
+            var blocked = await RunAsync(options.ToString(), ["initialize-db"], origin: null);
+            Assert.Equal(1, blocked.ExitCode);
+            Assert.NotEmpty(blocked.StandardError);
+            Assert.Empty(fixture.Tables());
+            Assert.Equal("delete", fixture.JournalMode());
+        }
+
+        var retry = await RunAsync(options.ToString(), ["initialize-db"], origin: null);
+        Assert.True(retry.ExitCode == 0, retry.Output);
+        Assert.Equal("wal", fixture.JournalMode());
     }
 
     [Theory]
@@ -130,7 +173,7 @@ public partial class AuthenticationCommandTests
         Assert.StartsWith(LoginTestApp.Origin + "/auth/enroll#token=", created.StandardOutput);
         Assert.Equal(1, created.Output.Split('\n').Count(line => line.StartsWith(LoginTestApp.Origin + "/auth/enroll#token=", StringComparison.Ordinal)));
         Assert.DoesNotContain("Now listening", created.Output);
-        Assert.Equal(1L, fixture.Scalar("SELECT COUNT(*) FROM AspNetUsers WHERE IsEnabled=0 AND DisplayName IS NULL"));
+        Assert.Equal(1L, fixture.Scalar("SELECT COUNT(*) FROM AspNetUsers WHERE is_enabled=0 AND display_name IS NULL"));
         Assert.Equal(before, fixture.Snapshot(tables));
         var all = fixture.Tables();
         var createdState = fixture.Snapshot(all);
@@ -156,7 +199,7 @@ public partial class AuthenticationCommandTests
         Assert.DoesNotContain("登録コード:", revoked.Output);
         Assert.DoesNotContain("Now listening", revoked.Output);
         Assert.Equal(codeCount, app.Database.Scalar("SELECT COUNT(*) FROM auth_enrollment_codes"));
-        Assert.Equal(0L, app.Database.Scalar("SELECT IsEnabled FROM AspNetUsers"));
+        Assert.Equal(0L, app.Database.Scalar("SELECT is_enabled FROM AspNetUsers"));
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
         using var me = await client.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.Unauthorized, me.StatusCode);
@@ -164,7 +207,7 @@ public partial class AuthenticationCommandTests
         Assert.Equal(0, issued.ExitCode);
         Assert.Equal(1, issued.Output.Split('\n').Count(line => line.StartsWith(LoginTestApp.Origin + "/auth/enroll#token=", StringComparison.Ordinal)));
         Assert.DoesNotContain("Now listening", issued.Output);
-        Assert.Equal(0L, app.Database.Scalar("SELECT IsEnabled FROM AspNetUsers"));
+        Assert.Equal(0L, app.Database.Scalar("SELECT is_enabled FROM AspNetUsers"));
         Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserRoles"));
         var url = issued.StandardOutput.Trim();
         Assert.StartsWith(LoginTestApp.Origin + "/auth/enroll#token=", url);
@@ -186,7 +229,7 @@ public partial class AuthenticationCommandTests
         var key = RandomNumberGenerator.GetBytes(32);
         using var registered = await recovered.PostAsJsonAsync("/auth/enrollment/verify", new { credential = app.Attestation(options, key) });
         Assert.Equal(HttpStatusCode.OK, registered.StatusCode);
-        Assert.Equal("同じ名前", app.Database.Scalar("SELECT DisplayName FROM AspNetUsers"));
+        Assert.Equal("同じ名前", app.Database.Scalar("SELECT display_name FROM AspNetUsers"));
         using var notSignedIn = await recovered.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.Unauthorized, notSignedIn.StatusCode);
         options = await app.BeginAsync(recovered);
@@ -206,7 +249,7 @@ public partial class AuthenticationCommandTests
         Assert.Equal(0, result.ExitCode);
         Assert.DoesNotContain("登録コード:", result.Output);
         Assert.DoesNotContain("Now listening", result.Output);
-        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers WHERE IsEnabled<>0"));
+        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers WHERE is_enabled<>0"));
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
         Assert.Equal(before, app.Database.Snapshot(tables));
     }
@@ -302,7 +345,7 @@ public partial class AuthenticationCommandTests
         var target = await app.AddAccountAsync();
         app.Database.Execute(enabled
             ? $"DELETE FROM AspNetUserPasskeys WHERE UserId='{target.UserId}'"
-            : $"UPDATE AspNetUsers SET IsEnabled=0 WHERE Id='{target.UserId}'");
+            : $"UPDATE AspNetUsers SET is_enabled=0 WHERE Id='{target.UserId}'");
         var before = app.Database.Snapshot(app.Database.Tables());
         var result = await RunAsync(app.Database.ConnectionString, ["issue-recovery-link", "--account-id", target.UserId]);
         Assert.Equal(1, result.ExitCode);

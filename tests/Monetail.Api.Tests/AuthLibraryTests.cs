@@ -29,7 +29,7 @@ public sealed class AuthLibraryTests
         await using var fixtureServices = database?.CreateServices();
         var services = app?.Factory.Services ?? fixtureServices!;
         var user = new AuthUser { UserName = Guid.NewGuid().ToString("N") };
-        var ledgerId = Guid.NewGuid().ToString("N");
+        var ledgerId = Guid.NewGuid();
         ApiDbContext context;
         await using (var scope = services.CreateAsyncScope())
         {
@@ -45,7 +45,7 @@ public sealed class AuthLibraryTests
             context.Add(new Ledger
             {
                 Id = ledgerId, Name = "ロールバック対象", CreatedByAuthUserId = user.Id,
-                CreatedAtUtc = DateTime.UtcNow, Revision = Guid.NewGuid().ToString("N")
+                CreatedAtUtc = DateTime.UtcNow, Revision = Guid.NewGuid()
             });
             Assert.Equal(1, await context.SaveChangesAsync());
             await transaction.RollbackAsync();

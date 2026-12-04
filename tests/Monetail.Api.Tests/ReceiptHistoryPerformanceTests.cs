@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Xunit;
 using static Monetail.Api.Tests.RecordApiTestData;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -16,12 +17,12 @@ public sealed partial class RecordQueryPerformanceTests
         f.App.Database.Execute($"""
             UPDATE ledger_receipts SET shop_name='店舗'||printf('%03d',rowid%100),shop_location='所在地'||printf('%03d',rowid%200),
               updated_at_utc=strftime('%Y-%m-%d %H:%M:%S','2026-01-01','+'||(rowid%3600)||' seconds');
-            INSERT INTO ledger_receipt_groups(ledger_id,group_id,receipt_id,category_id,memo)
-              SELECT ledger_id,printf('%032x',1000000+rowid*2),receipt_id,'{f.Category}',NULL FROM ledger_receipts
-              UNION ALL SELECT ledger_id,printf('%032x',1000001+rowid*2),receipt_id,'{f.OtherCategory}',NULL FROM ledger_receipts;
+            INSERT INTO ledger_receipt_groups(ledger_id,id,receipt_id,category_id,memo)
+              SELECT ledger_id,printf('00000000-0000-0000-0000-%012X',1000000+rowid*2),id,'{DbUuid(f.Category)}',NULL FROM ledger_receipts
+              UNION ALL SELECT ledger_id,printf('00000000-0000-0000-0000-%012X',1000001+rowid*2),id,'{DbUuid(f.OtherCategory)}',NULL FROM ledger_receipts;
             WITH RECURSIVE numbers(n) AS(SELECT 1 UNION ALL SELECT n+1 FROM numbers WHERE n<5)
-            INSERT INTO ledger_receipt_details(ledger_id,detail_id,group_id,display_order,name,unit_price,quantity,unit_discount_amount,discount_rate,tax_rate,expense_type,occurrence_type,memo)
-              SELECT g.ledger_id,printf('%032x',2000000+g.rowid*5+n),g.group_id,n-1,'品名'||printf('%03d',(g.rowid+n)%150),100,1,0,'0',NULL,'Variable','Irregular',NULL
+            INSERT INTO ledger_receipt_details(ledger_id,id,group_id,display_order,name,unit_price,quantity,unit_discount_amount,discount_rate,tax_rate,expense_type,occurrence_type,memo)
+              SELECT g.ledger_id,printf('00000000-0000-0000-0000-%012X',2000000+g.rowid*5+n),g.id,n-1,'品名'||printf('%03d',(g.rowid+n)%150),100,1,0,'0',NULL,'Variable','Irregular',NULL
               FROM ledger_receipt_groups g CROSS JOIN numbers;
             """);
         Assert.Equal(10000L, f.App.Database.Scalar("SELECT COUNT(*) FROM ledger_receipts")); Assert.Equal(100000L, f.App.Database.Scalar("SELECT COUNT(*) FROM ledger_receipt_details"));

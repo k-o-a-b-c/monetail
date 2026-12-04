@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Monetail.Api.Persistence;
 using Xunit;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -34,7 +35,7 @@ public sealed partial class ReceiptWriteApiTests
     public async Task NoChangePutStillRollsBackOperationRecordAfterLosingOwnerMapping()
     {
         await using var f = await RecordApiFixture.Create(); var id = await f.CreateReceipt(f.Input()); var input = f.Update(await f.Get(id)); f.Role("Editor", f.Owner);
-        f.App.Database.Execute($"CREATE TRIGGER revoke_noop AFTER INSERT ON operation_requests WHEN NEW.operation_type='receipt.update' BEGIN UPDATE ledger_members SET person_id='{f.Other}'; END");
+        f.App.Database.Execute($"CREATE TRIGGER revoke_noop AFTER INSERT ON operation_requests WHEN NEW.operation_type='receipt.update' BEGIN UPDATE ledger_members SET person_id='{DbUuid(f.Other)}'; END");
         var before = f.Snapshot(); await f.Call("PUT", input, 403, "/" + id); Assert.Equal(before, f.Snapshot());
     }
 
@@ -67,7 +68,7 @@ public sealed partial class ReceiptWriteApiTests
                 else
                 {
                     using var mutation = command.Connection!.CreateCommand(); mutation.Transaction = command.Transaction;
-                    mutation.CommandText = kind == "member" ? "DELETE FROM ledger_members" : $"UPDATE ledger_members SET person_id='{other}'";
+                    mutation.CommandText = kind == "member" ? "DELETE FROM ledger_members" : $"UPDATE ledger_members SET person_id='{DbUuid(other)}'";
                     await mutation.ExecuteNonQueryAsync(cancellationToken);
                 }
             }

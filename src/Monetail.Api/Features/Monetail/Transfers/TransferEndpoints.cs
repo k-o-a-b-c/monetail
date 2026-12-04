@@ -32,7 +32,7 @@ public static class TransferEndpoints
             var ledger = ReceiptPayload.Uuid(ledgerId, "ledgerId");
             var result = (TransferCreatedResult)await service.CreateTransferAsync(ledger,
                 await LedgerPayload.ReadAsync(http, TransferCreateInput.Fields), (CurrentSession)http.Items[typeof(CurrentSession)]!, http.RequestAborted);
-            http.Response.Headers.Location = $"/ledgers/{Guid.ParseExact(ledger, "N"):D}/transfers/{Guid.ParseExact(result.TransferId, "N"):D}";
+            http.Response.Headers.Location = $"/ledgers/{ledger:D}/transfers/{result.TransferId:D}";
             return Results.StatusCode(201);
         }).WithMetadata(new BusinessBodyPolicy(BusinessBody.NoSuccess)).RequireRateLimiting(LedgerRateLimits.WritePolicy);
         routes.MapPut("/{transferId}", async (string ledgerId, string transferId, HttpContext http, LedgerManagementService service) =>

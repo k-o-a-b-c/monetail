@@ -7,13 +7,13 @@ namespace Monetail.Api.Features.Monetail.Ledgers;
 
 public sealed partial class LedgerManagementService
 {
-    public Task<object> DeleteTransferAsync(string ledger, string id, LedgerPayload payload, CurrentSession actor, CancellationToken token)
+    public Task<object> DeleteTransferAsync(Guid ledger, Guid id, LedgerPayload payload, CurrentSession actor, CancellationToken token)
     {
-        var owners = new HashSet<string>(StringComparer.Ordinal);
-        bool Permission(LedgerMember member) => member.Role == "Admin" || member.Role == "Editor" && owners.All(owner => owner == member.PersonId);
+        var owners = new HashSet<Guid>();
+        bool Permission(LedgerMember member) => member.Role == LedgerRole.Admin || member.Role == LedgerRole.Editor && owners.All(owner => owner == member.PersonId);
         return InLedgerAsync(ledger, actor, Permission, async _ =>
         {
-            var input = TransferDeleteInput.Decode(payload); var hash = OperationRequest.Hash(ledger, id, input.Revision);
+            var input = TransferDeleteInput.Decode(payload); var hash = OperationRequest.Hash(ledger.ToString("N"), id.ToString("N"), input.Revision.ToString("N"));
             // 成功再送は、削除済み対象の所有権を根拠にせず現在の参加・ロールで確認する。
             if (await PreviousAsync(input.RequestId, "transfer.delete", hash, actor, token) is not null) return new object();
             var row = await context.Set<LedgerTransfer>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == id, token) ?? throw Missing();

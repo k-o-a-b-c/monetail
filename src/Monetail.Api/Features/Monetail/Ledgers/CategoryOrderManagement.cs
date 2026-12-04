@@ -6,7 +6,7 @@ namespace Monetail.Api.Features.Monetail.Ledgers;
 
 public sealed partial class LedgerManagementService
 {
-    public Task<object> SaveCategoryOrderAsync(string id, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
+    public Task<object> SaveCategoryOrderAsync(Guid id, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, CategoryAdmin, async _ =>
         {
             var revision = input.Uuid("revision");
@@ -15,20 +15,20 @@ public sealed partial class LedgerManagementService
             if (current != revision) throw Conflict(await CategoriesAsync(id, actor, token));
             if (input.Value("categoryIds").ValueKind != JsonValueKind.Array)
                 throw LedgerPayload.Bad("科目の一覧を指定してください。", "categoryIds");
-            var ids = new List<string>();
+            var ids = new List<Guid>();
             foreach (var value in input.Value("categoryIds").EnumerateArray())
             {
                 if (value.ValueKind != JsonValueKind.String || !Guid.TryParse(value.GetString(), out var key) || key == Guid.Empty)
                     throw LedgerPayload.Bad("科目の一覧を確認してください。", "categoryIds");
-                ids.Add(key.ToString("N"));
+                ids.Add(key);
             }
             var rows = await context.Set<LedgerCategory>().Where(row => row.LedgerId == id)
                 .OrderBy(row => row.DisplayOrder).ThenBy(row => row.Id).ToArrayAsync(token);
-            if (ids.Count != rows.Length || ids.Distinct(StringComparer.Ordinal).Count() != ids.Count ||
-                !ids.ToHashSet(StringComparer.Ordinal).SetEquals(rows.Select(row => row.Id)))
+            if (ids.Count != rows.Length || ids.Distinct().Count() != ids.Count ||
+                !ids.ToHashSet().SetEquals(rows.Select(row => row.Id)))
                 throw LedgerPayload.Bad("現在の全科目を重複なく指定してください。", "categoryIds");
             await RequireMemberAsync(id, actor, CategoryAdmin, token);
-            if (rows.Select(row => row.Id).SequenceEqual(ids, StringComparer.Ordinal))
+            if (rows.Select(row => row.Id).SequenceEqual(ids))
                 return await CategoriesAsync(id, actor, token);
             var count = await context.Set<Ledger>().Where(row => row.Id == id && row.CategoryOrderRevision == revision)
                 .ExecuteUpdateAsync(set => set.SetProperty(row => row.CategoryOrderRevision, Version()), token);

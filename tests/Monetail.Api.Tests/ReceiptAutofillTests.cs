@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Xunit;
 using static Monetail.Api.Tests.RecordApiTestData;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -27,7 +28,7 @@ public sealed partial class ReceiptSuggestionsApiTests
     {
         await using var f = await RecordApiFixture.Create(); f.Role("Editor", f.Owner); HistoryReceipt(f, 1, "店舗");
         var table = target == "person" ? "ledger_people" : "ledger_payment_methods";
-        f.App.Database.Execute($"UPDATE {table} SET valid_from='2026-04-01',valid_to='2026-09-30'; UPDATE ledger_receipts SET transaction_at='2026-06-01T00:00:00'");
+        f.App.Database.Execute($"UPDATE {table} SET valid_from='2026-04-01',valid_to='2026-09-30'; UPDATE ledger_receipts SET transaction_at='2026-06-01 00:00:00'");
         var result = await HistoryGet(f, "autofill", AutofillQuery(date));
         Assert.Equal(valid ? D(f.Payment) : null, result["paymentMethodId"]?.GetValue<string>()); Assert.Equal(0, result["taxInclusionMode"]!.GetValue<int>());
     }
@@ -49,9 +50,9 @@ public sealed partial class ReceiptSuggestionsApiTests
         var second = (await created.Content.ReadFromJsonAsync<JsonObject>())!["paymentMethodId"]!.GetValue<string>();
         HistoryReceipt(f, 1, "店舗", second); HistoryReceipt(f, 2, "店舗", inclusion: 1, rounding: "half_up");
         var initial = await HistoryGet(f, "autofill", AutofillQuery()); Assert.Equal(D(f.Payment), initial["paymentMethodId"]!.GetValue<string>()); Assert.Equal(1, initial["taxInclusionMode"]!.GetValue<int>());
-        f.App.Database.Execute($"UPDATE ledger_payment_methods SET valid_to='2025-01-01' WHERE payment_method_id='{f.Payment}'; UPDATE ledger_receipts SET transaction_at='2024-01-01T00:00:00' WHERE payment_method_id='{f.Payment}'");
+        f.App.Database.Execute($"UPDATE ledger_payment_methods SET valid_to='2025-01-01' WHERE id='{DbUuid(f.Payment)}'; UPDATE ledger_receipts SET transaction_at='2024-01-01 00:00:00' WHERE payment_method_id='{DbUuid(f.Payment)}'");
         var older = await HistoryGet(f, "autofill", AutofillQuery()); Assert.Equal(D(second), older["paymentMethodId"]!.GetValue<string>()); Assert.Equal(1, older["taxInclusionMode"]!.GetValue<int>());
-        f.App.Database.Execute("UPDATE ledger_receipts SET updated_at_utc='2026-11-11 00:00:00',transaction_at='2020-01-01T00:00:00' WHERE receipt_id='00000000000000000000000000000001'");
+        f.App.Database.Execute("UPDATE ledger_receipts SET updated_at_utc='2026-11-11 00:00:00',transaction_at='2020-01-01 00:00:00' WHERE id='00000000-0000-0000-0000-000000000001'");
         Assert.Equal(0, (await HistoryGet(f, "autofill", AutofillQuery()))["taxInclusionMode"]!.GetValue<int>());
     }
 

@@ -35,6 +35,27 @@ SQLite移行・旧DB照合テストは[旧版の元DDLと更新SQL](../docs/lega
 - 実行時とテスト時のDI・EFモデル・DB初期化・構造検証を照合する。認証サービス・Identity・OpenIddict・業務処理が同一Scoped DbContextを利用し、各操作に必要なトランザクションを共有できることを確認する。業務APIの受付時認証・認可と書込の原子性は[共通HTTP](../docs/specs/api/common/http.md#共通http境界認可)・[更新版・原子性](../docs/specs/api/common/concurrency.md)に従って検証し、受付後の失効だけによる中断・同じ認可条件の重複照会・応答圧縮形式を理由とする書込中断を要求しない。認証固有の確定前照合は[認証共通契約](../docs/specs/api/auth/security.md#検証順序とエラー応答)に従って検証する。アプリ固有設定の分離と認証ライブラリの業務非依存を、業務機能を参照しないテスト用ホストでも確認する。
 - 既存の検証範囲・期待値を維持する。確定済みAPI契約との未対応差分を実装する場合のみ対応する期待値を更新する。構造検査は必要性に応じて導入を検討し、未導入・未実施は報告する。影響範囲にはプロジェクト参照、CI入力・Dockerビルド、Webリソース、管理コマンド、Client契約を含める。
 
+## DB共通基盤の標準化（工程1-B1）
+
+- [初期化と認証DB](Monetail.Api.Tests/AuthDatabaseTests.cs)・[実CLI](Monetail.Api.Tests/AuthenticationCommandTests.cs)で、空／未存在DBへの複数プロセス同時初期化、SQLiteの書込ロック競合とタイムアウト・取消、途中失敗・構造不一致・取消のロールバック、再初期化、通常のプール接続への復帰を確認する。初期化の競合は、複数接続を同時に開始し、ファイル未存在と空ファイルの両方で確認する。WALに切替済みの空DBでは別の読取接続があっても再初期化できる。初期化接続は非プール。通常接続ではWAL・FULL・外部キー有効・通常のロックモードを確認する。既存の旧版・別用途・不正構造のDBは値とファイル内容を保持して拒否する。
+- [生成スキーマ](Monetail.Api.Tests/DatabaseSchemaTests.cs)でEFモデルのPK・FK・CHECK・索引、初期マスタと独自トリガーなしを確認する。名前索引のBINARYと、NOCASEに改変したDBの拒否を検証する。[支払方法API](Monetail.Api.Tests/PaymentMethodApiTests.cs)で所有者の変更拒否、[税率同期CLI](Monetail.Api.Tests/TaxRateSyncCommandTests.cs)で同一区分の期間重複・書込権取得後の既存データ検証・並行実行・ロールバックを確認する。
+- 既存の業務・認証のE2E、Docker、旧版計算照合はCIの検証範囲。不適合DBの拒否テストは標準のホスト起動処理を通して待受け前の失敗を確認する。電源断・実ストレージの耐久性と実運用DBでの操作は検証範囲外。
+
+## DB物理名の統一（工程1-B2）
+
+- 基点 `f300d7f` と変更後の `initialize-db` が生成したSQLiteを比較した。`sqlite_schema` の全111項目、30列の改名、明示CHECK名と列名から派生するEF規約名を照合した。想定した改名を反映したDDLは一致し、列型・NULL・既定値、PK・FK・削除動作、索引の列順・照合・一意性・部分条件、税区分・OAuth初期値を維持した。両DBの `integrity_check` と `foreign_key_check` が成功した。
+- 管理者の検証データを含む基点のDBに変更後の初期化CLIを実行し、終了コード1とDB本体のSHA-256の一致を確認した。[DatabaseSchemaTests](Monetail.Api.Tests/DatabaseSchemaTests.cs)でも、旧列名を持つ認証・業務DBを初期化・ホスト起動時に拒否し、構造と保存値を保持することを確認する。
+- [AuthDatabaseTests](Monetail.Api.Tests/AuthDatabaseTests.cs)と[AdminEnrollmentCodeReissueTests](Monetail.Api.Tests/AdminEnrollmentCodeReissueTests.cs)で認証参照・再送・招待コードの部分一意索引を検証する。既存の科目・支払方法・レシート・振替の実SQLiteテストで複合参照、CHECK・一意違反、一覧・履歴の実行計画とカーソル、書込再送・排他を検証する。実運用DBでの操作は検証範囲外。
+
+## DB保存形式の標準化（工程1-B3）
+
+- 基点 `02084a7` と変更後の実SQLiteで111スキーマ項目を照合した。8表で列型・列挙値CHECKの変更と12本の補助CHECKの廃止を確認し、PK・FK・索引・初期データは一致した。管理者・家計簿・再送記録を持つ旧構造のDBは初期化CLIが拒否し、DB本体のSHA-256は一致した。
+- [実SQLiteの保存・再送](Monetail.Api.Tests/DatabaseSchemaTests.cs)で、業務IDと参照列の大文字D表記、標準の取引日時と公開APIの日時、enum/TEXT、数値と真偽値の型、SHA-256の32バイトBLOBを検証する。無変更PUTの条件付きINSERTと再送でも元の業務行・監査・成功記録を維持し、整合性・外部キーを確認する。
+- [レシート一覧](Monetail.Api.Tests/ReceiptListFocusSecurityTests.cs)と[振替一覧](Monetail.Api.Tests/TransferListQueryPlanTests.cs)で、実SQLのGuid・ローカルDateTimeパラメーターと `EXPLAIN QUERY PLAN` の索引利用を確認する。月境界・同日時・フォーカス・継続カーソルは既存APIテストで検証する。
+- UTC列は[認証セッション・登録コード](Monetail.Api.Tests/AuthDatabaseTests.cs)と[業務監査・再送記録](Monetail.Api.Tests/DatabaseSchemaTests.cs)、[振替](Monetail.Api.Tests/TransferSchemaTests.cs)を実SQLiteから再読込し、UTCのKind、小数秒、NULLを確認する。取引日時のKindはUnspecified。
+- 2,232件と工程1-B3当初の2,211件の全列挙を、Theoryの引数と出現回数を含めて照合した。2,178件は表示名一致、32件は改名・承認済み制約に応じた期待値変更、22件は補助CHECKの廃止に伴う削除で、保存・再送検証を1件追加していた。削除した22件分の入力検証は[税率同期CLI](Monetail.Api.Tests/TaxRateSyncCommandTests.cs)の不正日付10件、[レシートAPI](Monetail.Api.Tests/ReceiptApiTests.cs)の取引日時6件・明細順位6件で確認する。非整数の順位はHTTPで指定できる不正型を使い、いずれも失敗時のDB非変更も検証する。
+- [明細・振替のDB制約](Monetail.Api.Tests/ReceiptSchemaTests.cs)、[科目と税率のDB制約](Monetail.Api.Tests/CategoryTaxSchemaTests.cs)、[税率同期CLI](Monetail.Api.Tests/TaxRateSyncCommandTests.cs)で、確定済みの値域・期間・FK・列挙値とDecimal精度・NULLと0の区別を確認する。形式検証は各API・CLIの異常系で確認する。工程1-B2の構造のDBは非変更で拒否する。実運用DBでの操作は検証範囲外。
+
 ## 認証ライブラリの独立化（工程1-A）
 
 [AuthLibraryTests](Monetail.Api.Tests/AuthLibraryTests.cs)は、APIホストとCLI相当の登録の両方で基底・具象DbContextとOpenIddictの同一Scoped実体、別scopeの分離、Identityと業務の書込を含む実SQLiteの一括ロールバックを検証する。業務モデルを持たないホストでは、認証テーブル、管理者招待、認証画面、CSRF、OAuth Discoveryに加え、合成パスキーによる招待登録とログイン、本人情報取得、ログアウト後の旧セッションCookieの拒否までを同じホストで検証する。

@@ -72,6 +72,10 @@ internal sealed class AuthDatabaseFixture : IDisposable
     }
 
     /// <summary>認証接続とは独立した旧接続でSQLを実行する。</summary>
+    // SQLiteプロバイダーがGuidをTEXTにバインドするときの表記を補助SQLにも使う。
+    internal static string DbUuid(string? value) => DbUuid(Guid.Parse(value ?? throw new ArgumentNullException(nameof(value))));
+    internal static string DbUuid(Guid value) => value.ToString("D").ToUpperInvariant();
+
     public void Execute(string sql) => Execute(Connection, sql);
 
     public static void Execute(SqliteConnection connection, string sql)
@@ -95,6 +99,15 @@ internal sealed class AuthDatabaseFixture : IDisposable
         var result = new SqliteConnection(options.ToString());
         result.Open();
         return result;
+    }
+
+    // 他プロセスがWALへ変更した結果は、変更前から開いていた接続ではなく新しい接続で確認する。
+    public string JournalMode()
+    {
+        using var connection = OpenForeignKeyConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA journal_mode";
+        return (string)command.ExecuteScalar()!;
     }
 
     public string[] Tables() => Rows("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")

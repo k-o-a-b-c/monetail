@@ -5,7 +5,7 @@ using Monetail.Api.Features.Monetail.Ledgers;
 namespace Monetail.Api.Features.Monetail.Receipts;
 
 /// <summary>HTTPの型・省略・重複項目とD形式IDを検証する。業務値の検証は工程2へ渡す。</summary>
-internal sealed record ReceiptPayload(string RequestId, string? Revision, string PaymentMethodId, string? Memo,
+internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid PaymentMethodId, string? Memo,
     ReceiptCalculationInput Calculation, ReceiptPayloadGroup[] Groups)
 {
     internal static async Task<JsonElement> ReadAsync(HttpContext http)
@@ -21,7 +21,7 @@ internal sealed record ReceiptPayload(string RequestId, string? Revision, string
             "taxRoundingMode", "recurrenceInterval", "recurrenceUnit", "memo", "groups" }.Concat(update ? ["revision"] : System.Array.Empty<string>()).ToArray();
         Object(root, "", allowed);
         var request = Uuid(Value(root, "requestId"), "requestId");
-        var revision = update ? Uuid(Value(root, "revision"), "revision") : null;
+        Guid? revision = update ? Uuid(Value(root, "revision"), "revision") : null;
         var at = Text(root, "transactionAt"); var shop = Text(root, "shopName"); var location = Text(root, "shopLocation", nullable: true);
         var payment = Uuid(Value(root, "paymentMethodId"), "paymentMethodId");
         var inclusion = Integer(Value(root, "taxInclusionMode"), "taxInclusionMode");
@@ -49,11 +49,11 @@ internal sealed record ReceiptPayload(string RequestId, string? Revision, string
                 var discount = Integer(Value(line, "unitDiscountAmount", field), field + ".unitDiscountAmount");
                 var discountRate = Text(line, "discountRate", field); var tax = Text(line, "taxRate", field, nullable: true);
                 var expense = Text(line, "expenseType", field); var occurrence = Text(line, "occurrenceType", field);
-                var detailMemo = MemoText(line, "memo", field); var people = new List<string>(); var k = 0;
+                var detailMemo = MemoText(line, "memo", field); var people = new List<Guid>(); var k = 0;
                 foreach (var person in Array(Value(line, "personIds", field), field + ".personIds"))
                 {
                     var personField = $"{field}.personIds[{k++}]"; var id = Uuid(person, personField);
-                    if (people.Contains(id, StringComparer.Ordinal)) throw Bad(personField);
+                    if (people.Contains(id)) throw Bad(personField);
                     people.Add(id);
                 }
                 details.Add(new(detailId, detailMemo, people.ToArray(), new(name!, price, quantity, discount, discountRate!, tax, expense!, occurrence!, order)));
@@ -62,21 +62,21 @@ internal sealed record ReceiptPayload(string RequestId, string? Revision, string
         }
         return new(request, revision, payment, memo,
             new(at!, shop!, location, (int)inclusion, rounding!, interval, unit,
-                groups.Select(g => new ReceiptCalculationGroup(Guid.ParseExact(g.CategoryId, "N"), g.Details.Select(d => d.Calculation).ToArray())).ToArray()), groups.ToArray());
+                groups.Select(g => new ReceiptCalculationGroup(g.CategoryId, g.Details.Select(d => d.Calculation).ToArray())).ToArray()), groups.ToArray());
     }
 
-    internal static (string RequestId, string Revision) Delete(JsonElement root)
+    internal static (Guid RequestId, Guid Revision) Delete(JsonElement root)
     {
         Object(root, "", "requestId", "revision");
         return (Uuid(Value(root, "requestId"), "requestId"), Uuid(Value(root, "revision"), "revision"));
     }
-    internal static string Uuid(string value, string field) => Uuid(JsonSerializer.SerializeToElement(value), field);
-    private static string Uuid(JsonElement value, string field)
+    internal static Guid Uuid(string value, string field) => Uuid(JsonSerializer.SerializeToElement(value), field);
+    private static Guid Uuid(JsonElement value, string field)
     {
         if (value.ValueKind != JsonValueKind.String || !Guid.TryParseExact(value.GetString(), "D", out var id) || id == Guid.Empty) throw Bad(field);
-        return id.ToString("N");
+        return id;
     }
-    private static string? OptionalId(JsonElement value, string key, string path, bool update)
+    private static Guid? OptionalId(JsonElement value, string key, string path, bool update)
     {
         if (!value.TryGetProperty(key, out var id)) return null;
         if (!update) throw Bad(path + "." + key);
@@ -106,16 +106,16 @@ internal sealed record ReceiptPayload(string RequestId, string? Revision, string
 
     internal string Canonical() => JsonSerializer.Serialize(new
     {
-        Calculation.TransactionAt, Calculation.ShopName, Calculation.ShopLocation, PaymentMethodId, Calculation.TaxInclusionMode,
+        Calculation.TransactionAt, Calculation.ShopName, Calculation.ShopLocation, PaymentMethodId = PaymentMethodId.ToString("N"), Calculation.TaxInclusionMode,
         Calculation.TaxRoundingMode, Calculation.RecurrenceInterval, Calculation.RecurrenceUnit, Memo,
-        Groups = Groups.OrderBy(g => g.CategoryId, StringComparer.Ordinal).Select(g => new
+        Groups = Groups.OrderBy(g => g.CategoryId).Select(g => new
         {
-            g.Id, g.CategoryId, g.Memo,
+            Id = g.Id?.ToString("N"), CategoryId = g.CategoryId.ToString("N"), g.Memo,
             Details = g.Details.Select(d => JsonSerializer.Serialize(new
             {
-                d.Id, d.Calculation.Name, d.Calculation.DisplayOrder, d.Calculation.UnitPrice, d.Calculation.Quantity, d.Calculation.UnitDiscountAmount,
+                Id = d.Id?.ToString("N"), d.Calculation.Name, d.Calculation.DisplayOrder, d.Calculation.UnitPrice, d.Calculation.Quantity, d.Calculation.UnitDiscountAmount,
                 DiscountRate = Numeric(d.Calculation.DiscountRate), TaxRate = d.Calculation.TaxRate is null ? null : Numeric(d.Calculation.TaxRate),
-                d.Calculation.ExpenseType, d.Calculation.OccurrenceType, d.Memo, PersonIds = d.PersonIds.Order(StringComparer.Ordinal)
+                d.Calculation.ExpenseType, d.Calculation.OccurrenceType, d.Memo, PersonIds = d.PersonIds.Order().Select(id => id.ToString("N"))
             })).Order(StringComparer.Ordinal)
         })
     });
@@ -126,6 +126,6 @@ internal sealed record ReceiptPayload(string RequestId, string? Revision, string
     }
 }
 
-internal sealed record ReceiptPayloadGroup(string? Id, string CategoryId, string? Memo, ReceiptPayloadDetail[] Details);
-internal sealed record ReceiptPayloadDetail(string? Id, string? Memo, string[] PersonIds, ReceiptCalculationDetail Calculation);
-public sealed record ReceiptWriteResult(int Status, string ReceiptId);
+internal sealed record ReceiptPayloadGroup(Guid? Id, Guid CategoryId, string? Memo, ReceiptPayloadDetail[] Details);
+internal sealed record ReceiptPayloadDetail(Guid? Id, string? Memo, Guid[] PersonIds, ReceiptCalculationDetail Calculation);
+public sealed record ReceiptWriteResult(int Status, Guid ReceiptId);

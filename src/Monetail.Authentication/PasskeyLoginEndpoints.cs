@@ -33,8 +33,8 @@ internal static class PasskeyLoginEndpoints
             {
                 authUserId = current.Session.AuthUserId, displayName = current.DisplayName,
                 isGlobalAdmin = http.User.IsInRole("Admin"),
-                expiresAtUtc = DateTime.SpecifyKind(current.Session.ExpiresAtUtc, DateTimeKind.Utc),
-                verifiedAtUtc = DateTime.SpecifyKind(current.Session.VerifiedAtUtc, DateTimeKind.Utc)
+                expiresAtUtc = current.Session.ExpiresAtUtc,
+                verifiedAtUtc = current.Session.VerifiedAtUtc
             });
         }).RequireAuthorization().AddAuthRequestFilter();
         group.MapPost("/logout", async (HttpContext http, PasskeyLoginService service) =>

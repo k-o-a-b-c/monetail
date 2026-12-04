@@ -37,8 +37,8 @@ public class AdminEnrollmentCodeReissueTests
         Assert.Equal(43, code.Length);
         Assert.NotEqual(target.Code, code);
         Assert.Equal(app.Time.GetUtcNow().AddDays(7), body.GetProperty("expiresAtUtc").GetDateTimeOffset());
-        Assert.Equal(1L, app.Database.Scalar($"SELECT COUNT(*) FROM auth_enrollment_codes WHERE CodeHash=X'{Hash(target.Code)}' AND RevokedAtUtc IS NOT NULL"));
-        Assert.Equal(1L, app.Database.Scalar($"SELECT COUNT(*) FROM auth_enrollment_codes WHERE CodeHash=X'{Hash(code)}' AND AuthUserId='{target.Id}' AND RevokedAtUtc IS NULL"));
+        Assert.Equal(1L, app.Database.Scalar($"SELECT COUNT(*) FROM auth_enrollment_codes WHERE code_hash=X'{Hash(target.Code)}' AND revoked_at_utc IS NOT NULL"));
+        Assert.Equal(1L, app.Database.Scalar($"SELECT COUNT(*) FROM auth_enrollment_codes WHERE code_hash=X'{Hash(code)}' AND auth_user_id='{target.Id}' AND revoked_at_utc IS NULL"));
         Assert.DoesNotContain(code, app.Database.Snapshot(app.Database.Tables()));
         Assert.Equal(before, app.Database.Snapshot(tables));
         using var enrollee = app.Client();
@@ -50,7 +50,7 @@ public class AdminEnrollmentCodeReissueTests
         var options = await begin.Content.ReadFromJsonAsync<JsonElement>();
         using var complete = await enrollee.PostAsJsonAsync("/auth/enrollment/verify", new { credential = app.Attestation(options, RandomNumberGenerator.GetBytes(32)) });
         Assert.Equal(HttpStatusCode.OK, complete.StatusCode);
-        Assert.Equal(1L, app.Database.Scalar($"SELECT IsEnabled FROM AspNetUsers WHERE Id='{target.Id}'"));
+        Assert.Equal(1L, app.Database.Scalar($"SELECT is_enabled FROM AspNetUsers WHERE Id='{target.Id}'"));
         using var anonymous = await enrollee.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
     }
@@ -120,14 +120,14 @@ public class AdminEnrollmentCodeReissueTests
         await using var app = await LoginTestApp.CreateAsync();
         using var admin = app.Client();
         var target = await PrepareAsync(app, admin);
-        app.Database.Execute($"UPDATE auth_enrollment_codes SET ExpiresAtUtc=CreatedAtUtc WHERE AuthUserId='{target.Id}'");
+        app.Database.Execute($"UPDATE auth_enrollment_codes SET expires_at_utc=created_at_utc WHERE auth_user_id='{target.Id}'");
         app.Database.Execute($"INSERT INTO auth_enrollment_codes VALUES(X'01','{app.UserId}','passkey-enrollment','2020-01-01','2020-01-02','2020-01-01',NULL)");
         app.Database.Execute($"INSERT INTO auth_enrollment_codes VALUES(X'02','{target.Id}','passkey-enrollment','2020-01-01','2020-01-02',NULL,'2020-01-01')");
         using var result = await ReissueAsync(admin, target.Id);
         Assert.Equal(HttpStatusCode.OK, result.StatusCode);
-        Assert.Equal("2020-01-01", app.Database.Scalar("SELECT ConsumedAtUtc FROM auth_enrollment_codes WHERE CodeHash=X'01'"));
-        Assert.Equal("2020-01-01", app.Database.Scalar("SELECT RevokedAtUtc FROM auth_enrollment_codes WHERE CodeHash=X'02'"));
-        Assert.Equal(1L, app.Database.Scalar($"SELECT COUNT(*) FROM auth_enrollment_codes WHERE AuthUserId='{target.Id}' AND ConsumedAtUtc IS NULL AND RevokedAtUtc IS NULL"));
+        Assert.Equal("2020-01-01", app.Database.Scalar("SELECT consumed_at_utc FROM auth_enrollment_codes WHERE code_hash=X'01'"));
+        Assert.Equal("2020-01-01", app.Database.Scalar("SELECT revoked_at_utc FROM auth_enrollment_codes WHERE code_hash=X'02'"));
+        Assert.Equal(1L, app.Database.Scalar($"SELECT COUNT(*) FROM auth_enrollment_codes WHERE auth_user_id='{target.Id}' AND consumed_at_utc IS NULL AND revoked_at_utc IS NULL"));
     }
 
     [Fact]
@@ -143,8 +143,8 @@ public class AdminEnrollmentCodeReissueTests
             var bodies = await Task.WhenAll(responses.Select(response => response.Content.ReadFromJsonAsync<JsonElement>()));
             var codes = bodies.Select(body => body.GetProperty("enrollmentUrl").GetString()!.EnrollmentToken()).ToArray();
             Assert.Equal(2, codes.Distinct().Count());
-            Assert.Single(codes, code => (long)app.Database.Scalar($"SELECT COUNT(*) FROM auth_enrollment_codes WHERE CodeHash=X'{Hash(code)}' AND RevokedAtUtc IS NULL")! == 1);
-            Assert.Equal(1L, app.Database.Scalar($"SELECT COUNT(*) FROM auth_enrollment_codes WHERE AuthUserId='{target.Id}' AND RevokedAtUtc IS NULL AND ConsumedAtUtc IS NULL"));
+            Assert.Single(codes, code => (long)app.Database.Scalar($"SELECT COUNT(*) FROM auth_enrollment_codes WHERE code_hash=X'{Hash(code)}' AND revoked_at_utc IS NULL")! == 1);
+            Assert.Equal(1L, app.Database.Scalar($"SELECT COUNT(*) FROM auth_enrollment_codes WHERE auth_user_id='{target.Id}' AND revoked_at_utc IS NULL AND consumed_at_utc IS NULL"));
         }
         finally { foreach (var response in responses) response.Dispose(); }
     }
@@ -185,13 +185,13 @@ public class AdminEnrollmentCodeReissueTests
         if (enrolled.StatusCode == HttpStatusCode.OK)
         {
             Assert.Equal(HttpStatusCode.Conflict, reissued.StatusCode);
-            Assert.Equal(1L, app.Database.Scalar($"SELECT IsEnabled FROM AspNetUsers WHERE Id='{target.Id}'"));
+            Assert.Equal(1L, app.Database.Scalar($"SELECT is_enabled FROM AspNetUsers WHERE Id='{target.Id}'"));
         }
         else
         {
             Assert.Equal(HttpStatusCode.BadRequest, enrolled.StatusCode);
             Assert.Equal(HttpStatusCode.OK, reissued.StatusCode);
-            Assert.Equal(0L, app.Database.Scalar($"SELECT IsEnabled FROM AspNetUsers WHERE Id='{target.Id}'"));
+            Assert.Equal(0L, app.Database.Scalar($"SELECT is_enabled FROM AspNetUsers WHERE Id='{target.Id}'"));
         }
     }
 
@@ -218,7 +218,7 @@ public class AdminEnrollmentCodeReissueTests
         switch (change)
         {
             case "enabled":
-            case "admin-enabled": app.Database.Execute($"UPDATE AspNetUsers SET IsEnabled=1 WHERE Id='{target.Id}'"); break;
+            case "admin-enabled": app.Database.Execute($"UPDATE AspNetUsers SET is_enabled=1 WHERE Id='{target.Id}'"); break;
         }
         var before = app.Database.Snapshot(app.Database.Tables());
         using var response = await ReissueAsync(admin, change switch { "missing" => "unknown-account", "self" => app.UserId, _ => target.Id });
@@ -244,10 +244,10 @@ public class AdminEnrollmentCodeReissueTests
         {
             case "role": app.Database.Execute($"DELETE FROM AspNetUserRoles WHERE UserId='{app.UserId}'"); break;
             case "stale": app.Time.Advance(TimeSpan.FromMinutes(5)); break;
-            case "future": app.Database.Execute("UPDATE auth_sessions SET VerifiedAtUtc=ExpiresAtUtc"); break;
-            case "disabled": app.Database.Execute($"UPDATE AspNetUsers SET IsEnabled=0 WHERE Id='{app.UserId}'"); break;
-            case "revoked": app.Database.Execute("UPDATE auth_sessions SET RevokedAtUtc=CreatedAtUtc"); break;
-            case "expired": app.Database.Execute("UPDATE auth_sessions SET ExpiresAtUtc=CreatedAtUtc"); break;
+            case "future": app.Database.Execute("UPDATE auth_sessions SET verified_at_utc=expires_at_utc"); break;
+            case "disabled": app.Database.Execute($"UPDATE AspNetUsers SET is_enabled=0 WHERE Id='{app.UserId}'"); break;
+            case "revoked": app.Database.Execute("UPDATE auth_sessions SET revoked_at_utc=created_at_utc"); break;
+            case "expired": app.Database.Execute("UPDATE auth_sessions SET expires_at_utc=created_at_utc"); break;
         }
         var before = app.Database.Snapshot(app.Database.Tables());
         using var result = await ReissueAsync(change == "anonymous" ? anonymous : admin, target.Id);
@@ -276,9 +276,9 @@ public class AdminEnrollmentCodeReissueTests
 
     [Theory]
     [InlineData("DELETE FROM AspNetUserRoles WHERE UserId='{actor}'", HttpStatusCode.Forbidden)]
-    [InlineData("UPDATE AspNetUsers SET IsEnabled=0 WHERE Id='{actor}'", HttpStatusCode.Forbidden)]
-    [InlineData("UPDATE auth_sessions SET RevokedAtUtc=CreatedAtUtc WHERE AuthUserId='{actor}'", HttpStatusCode.Forbidden)]
-    [InlineData("UPDATE AspNetUsers SET IsEnabled=1 WHERE Id=NEW.AuthUserId", HttpStatusCode.Conflict)]
+    [InlineData("UPDATE AspNetUsers SET is_enabled=0 WHERE Id='{actor}'", HttpStatusCode.Forbidden)]
+    [InlineData("UPDATE auth_sessions SET revoked_at_utc=created_at_utc WHERE auth_user_id='{actor}'", HttpStatusCode.Forbidden)]
+    [InlineData("UPDATE AspNetUsers SET is_enabled=1 WHERE Id=NEW.auth_user_id", HttpStatusCode.Conflict)]
     public async Task ActorOrTargetChangesDuringSavingRollBackTheWholeReissue(string mutation, HttpStatusCode expected)
     {
         await using var app = await LoginTestApp.CreateAsync();

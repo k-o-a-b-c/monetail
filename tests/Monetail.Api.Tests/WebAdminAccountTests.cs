@@ -112,7 +112,7 @@ public sealed class WebAdminAccountTests
         using var client = app.Client();
         await app.LoginAsync(client);
         var id = state == "pending" ? (await Create(client, "初期メモ")).GetProperty("authUserId").GetString()! : (await app.AddAccountAsync()).UserId;
-        if (state == "suspended") app.Database.Execute($"UPDATE AspNetUsers SET IsEnabled=0 WHERE Id='{id}'");
+        if (state == "suspended") app.Database.Execute($"UPDATE AspNetUsers SET is_enabled=0 WHERE Id='{id}'");
         var tables = app.Database.Tables().Where(table => table != "auth_account_admin_notes").ToArray();
         var before = app.Database.Snapshot(tables);
         foreach (var note in new[] { new string('あ', 100), "重複可", "", null })
@@ -197,8 +197,8 @@ public sealed class WebAdminAccountTests
             Assert.Equal(HttpStatusCode.NoContent, initial.StatusCode);
         }
         var mutation = change switch { "role" => "DELETE FROM AspNetUserRoles",
-            "session" => "UPDATE auth_sessions SET RevokedAtUtc=CreatedAtUtc",
-            _ => "UPDATE auth_sessions SET VerifiedAtUtc=datetime(VerifiedAtUtc,'-5 minutes')" };
+            "session" => "UPDATE auth_sessions SET revoked_at_utc=created_at_utc",
+            _ => "UPDATE auth_sessions SET verified_at_utc=datetime(verified_at_utc,'-5 minutes')" };
         app.Database.Execute($"CREATE TRIGGER change_admin AFTER {(existing ? "UPDATE" : "INSERT")} ON auth_account_admin_notes BEGIN {mutation}; END");
         var before = app.Database.Snapshot(app.Database.Tables());
         using var response = create ? await client.PostAsJsonAsync("/admin/accounts", new { requestId = Guid.NewGuid(), adminNote = "未保存" })
@@ -232,7 +232,7 @@ public sealed class WebAdminAccountTests
     public async Task ReinitializationPreservesNotesAndAllAuthenticationAndBusinessTables()
     {
         await using var app = await LoginTestApp.CreateAsync();
-        app.Database.Execute($"INSERT INTO auth_account_admin_notes(AuthUserId,AdminNote) VALUES('{app.UserId}','保持するメモ')");
+        app.Database.Execute($"INSERT INTO auth_account_admin_notes(auth_user_id,admin_note) VALUES('{app.UserId}','保持するメモ')");
         var before = app.Database.Snapshot(app.Database.Tables());
         await app.Database.InitializeAsync();
         Assert.Equal(before,app.Database.Snapshot(app.Database.Tables()));
@@ -252,7 +252,7 @@ public sealed class WebAdminAccountTests
         await Create(client, "同じ");
         using var saved = await Note(client, app.UserId, "同じ");
         Assert.Equal(HttpStatusCode.NoContent, saved.StatusCode);
-        Assert.Equal(2L, app.Database.Scalar("SELECT COUNT(*) FROM auth_account_admin_notes WHERE AdminNote='同じ'"));
+        Assert.Equal(2L, app.Database.Scalar("SELECT COUNT(*) FROM auth_account_admin_notes WHERE admin_note='同じ'"));
     }
 
     private static async Task<HttpResponseMessage> Note(HttpClient client, string id, string? note)

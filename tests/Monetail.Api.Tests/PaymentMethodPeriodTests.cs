@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Xunit;
 using static Monetail.Api.Tests.RecordApiTestData;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -18,7 +19,7 @@ public sealed partial class MasterPeriodApiTests
         await using var f = await RecordApiFixture.Create();
         await CreateTransfer(f, TransferInput(f));
         var payment = side == "from" ? f.Payment : f.OtherPayment;
-        var revision = (string)f.App.Database.Scalar($"SELECT revision FROM ledger_payment_methods WHERE payment_method_id='{payment}'")!;
+        var revision = (string)f.App.Database.Scalar($"SELECT revision FROM ledger_payment_methods WHERE id='{DbUuid(payment)}'")!;
         var date = boundary ? "2026-11-10" : field == "validFrom" ? "2026-11-11" : "2026-11-09";
         var input = new JsonObject { ["revision"] = revision, [field] = date };
         var before = f.Snapshot();
@@ -45,7 +46,7 @@ public sealed partial class MasterPeriodApiTests
         await using var f = await RecordApiFixture.Create();
         await CreateTransfer(f, TransferInput(f));
         var payment = await OwnTransferPayment(f);
-        var revision = (string)f.App.Database.Scalar($"SELECT revision FROM ledger_payment_methods WHERE payment_method_id='{Guid.Parse(payment):N}'")!;
+        var revision = (string)f.App.Database.Scalar($"SELECT revision FROM ledger_payment_methods WHERE id='{DbUuid(payment)}'")!;
         using var response = await f.Client.PatchAsJsonAsync($"/ledgers/{D(f.Ledger)}/payment-methods/{payment}",
             new { revision, validFrom = "2026-11-11" });
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);

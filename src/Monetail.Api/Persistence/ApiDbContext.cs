@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Monetail.Authentication;
 using Monetail.Api.Features.Monetail.Ledgers;
 
@@ -8,6 +9,10 @@ namespace Monetail.Api.Persistence;
 public sealed class ApiDbContext(DbContextOptions<ApiDbContext> options)
     : AuthDbContext(options)
 {
+    // SQLiteの日時TEXTはKindを保持しない。読取時だけUTCを設定し、保存値は変えない。
+    internal static readonly ValueConverter<DateTime, DateTime> UtcDateTime =
+        new(value => value, value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
+
     /// <summary>API専用のSQLite接続を構成する。</summary>
     public static void Configure(DbContextOptionsBuilder options, string connectionString) =>
         options.UseSqlite(connectionString);

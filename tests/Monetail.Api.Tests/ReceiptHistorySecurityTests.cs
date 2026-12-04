@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Monetail.Api.Persistence;
 using Xunit;
 using static Monetail.Api.Tests.RecordApiTestData;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -110,10 +111,10 @@ public sealed partial class ReceiptSuggestionsApiTests
                 mutation.CommandText = change switch
                 {
                     "member" => "DELETE FROM ledger_members",
-                    "revoke" => "UPDATE auth_sessions SET RevokedAtUtc='2026-11-10 12:00:00'",
-                    "person" => $"UPDATE ledger_members SET person_id='{other}'",
+                    "revoke" => "UPDATE auth_sessions SET revoked_at_utc='2026-11-10 12:00:00'",
+                    "person" => $"UPDATE ledger_members SET person_id='{DbUuid(other)}'",
                     "unmap" => "UPDATE ledger_members SET person_id=NULL",
-                    "map" => $"UPDATE ledger_members SET person_id='{owner}'",
+                    "map" => $"UPDATE ledger_members SET person_id='{DbUuid(owner)}'",
                     _ => $"UPDATE ledger_members SET role='{change}'"
                 };
                 await mutation.ExecuteNonQueryAsync(cancellationToken);
