@@ -5,7 +5,7 @@ public sealed class LedgerPaymentMethod
 {
     public string LedgerId { get; set; } = null!;
     public string Id { get; set; } = null!;
-    public string OwnerPersonId { get; set; } = null!;
+    public string OwnerPersonId { get; init; } = null!;
     public string Name { get; set; } = null!;
     public int DisplayOrder { get; set; }
     public DateOnly? ValidFrom { get; set; }

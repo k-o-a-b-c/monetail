@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Security.Cryptography;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Monetail.Authentication;
@@ -37,6 +38,48 @@ public partial class AuthenticationCommandTests
         var initializedAgain = await RunAsync(fixture.ConnectionString, ["initialize-db"]);
         Assert.Equal(0, initializedAgain.ExitCode);
         Assert.Equal(before,fixture.Snapshot(fixture.Tables()));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConcurrentInitializerProcessesPrepareAnEmptyOrMissingDatabaseOnce(bool missing)
+    {
+        using var fixture = new AuthDatabaseFixture(createFile: !missing);
+        var results = await Task.WhenAll(Enumerable.Range(0, 3)
+            .Select(_ => RunAsync(fixture.ConnectionString, ["initialize-db"], origin: null)));
+        Assert.All(results, result =>
+        {
+            Assert.True(result.ExitCode == 0, result.Output);
+            Assert.Contains("API用DBの初期設定・構造検証が完了しました。", result.StandardOutput);
+        });
+        Assert.Equal("wal", fixture.JournalMode());
+        Assert.Equal("ok", fixture.Scalar("PRAGMA integrity_check"));
+        Assert.Null(fixture.Scalar("PRAGMA foreign_key_check"));
+        Assert.Equal(4L, fixture.Scalar("SELECT COUNT(*) FROM tax_categories"));
+        Assert.Equal(1L, fixture.Scalar("SELECT COUNT(*) FROM OpenIddictApplications"));
+        Assert.Equal(0L, fixture.Scalar("SELECT COUNT(*) FROM AspNetUsers"));
+        Assert.False(File.Exists(fixture.DatabasePath + ".initialize.lock"));
+    }
+
+    [Fact]
+    public async Task InitializerProcessTimesOutBehindAnotherWriterAndCanBeRetried()
+    {
+        using var fixture = new AuthDatabaseFixture();
+        var options = new SqliteConnectionStringBuilder(fixture.ConnectionString) { DefaultTimeout = 1 };
+        using (var connection = fixture.OpenForeignKeyConnection())
+        using (var transaction = connection.BeginTransaction())
+        {
+            var blocked = await RunAsync(options.ToString(), ["initialize-db"], origin: null);
+            Assert.Equal(1, blocked.ExitCode);
+            Assert.NotEmpty(blocked.StandardError);
+            Assert.Empty(fixture.Tables());
+            Assert.Equal("delete", fixture.JournalMode());
+        }
+
+        var retry = await RunAsync(options.ToString(), ["initialize-db"], origin: null);
+        Assert.True(retry.ExitCode == 0, retry.Output);
+        Assert.Equal("wal", fixture.JournalMode());
     }
 
     [Theory]

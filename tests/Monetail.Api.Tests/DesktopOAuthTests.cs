@@ -445,16 +445,16 @@ public partial class DesktopOAuthTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task StructuralChecksRunBeforeListeningAndNotDuringAuthenticatedRequests(bool missingTrigger)
+    public async Task StructuralChecksRunBeforeListeningAndNotDuringAuthenticatedRequests(bool missingBusinessIndex)
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var browser = app.Client();
         await app.LoginAsync(browser);
         using var native = Native(app);
         await IssueAsync(app, browser, native);
-        var objectName = missingTrigger ? "trg_tax_rate_history_overlap_update" : "UserNameIndex";
+        var objectName = missingBusinessIndex ? "ix_tax_rate_history_category_period" : "UserNameIndex";
         var definition = (string)app.Database.Scalar($"SELECT sql FROM sqlite_schema WHERE name='{objectName}'")!;
-        app.Database.Execute($"DROP {(missingTrigger ? "TRIGGER" : "INDEX")} {objectName}");
+        app.Database.Execute($"DROP INDEX {objectName}");
         var before = app.Database.Snapshot(app.Database.Tables());
         foreach (var client in new[] { browser, native })
         {

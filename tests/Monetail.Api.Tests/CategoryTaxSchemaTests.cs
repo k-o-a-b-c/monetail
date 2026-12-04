@@ -202,25 +202,6 @@ public sealed class CategoryTaxSchemaTests
         Assert.Equal(before, (parent.Revision, parent.PeopleOrderRevision, parent.CategoryOrderRevision));
     }
 
-    [Theory]
-    [InlineData("2026-04-01", "2026-09-30")]
-    [InlineData("2026-04-01", "2026-04-01")]
-    [InlineData("2026-06-01", "2026-06-02")]
-    [InlineData("2026-01-01", "2026-12-31")]
-    [InlineData("2026-03-31", "2026-04-01")]
-    [InlineData("2026-09-30", "2026-10-01")]
-    [InlineData("2026-06-01", null)]
-    [InlineData("2020-01-01", null)]
-    public async Task EveryOverlappingInclusivePeriodIsRejected(string from, string? to)
-    {
-        using var db = new AuthDatabaseFixture();
-        await db.InitializeAsync();
-        using var connection = db.OpenForeignKeyConnection();
-        InsertRate(connection, Id(), TaxCategory.Standard, "2026-04-01", "2026-09-30", "10");
-        Constraint(() => InsertRate(connection, Id(), TaxCategory.Standard, from, to, "8"));
-        Assert.Equal(1L, Scalar(connection, "SELECT COUNT(*) FROM tax_rate_history"));
-    }
-
     [Fact]
     public async Task AdjacentPeriodsIndependentFoodNewspaperAndGapsDoNotCreateFallbackRates()
     {
@@ -233,7 +214,6 @@ public sealed class CategoryTaxSchemaTests
         foreach (var day in new[] { "2026-04-01", "2026-09-30", "2026-10-01", "2027-04-01" })
             Assert.Equal(1L, Scalar(connection, "SELECT COUNT(*) FROM tax_rate_history WHERE tax_category_code='ReducedFood' AND valid_from<=@day AND (valid_to IS NULL OR @day<=valid_to)", ("@day", day)));
         Assert.Equal(0L, Scalar(connection, "SELECT COUNT(*) FROM tax_rate_history WHERE tax_category_code='ReducedFood' AND valid_from<='2026-03-31'"));
-        Constraint(() => InsertRate(connection, Id(), TaxCategory.ReducedFood, "2027-05-01", null, "8"));
         Assert.Equal("8", Scalar(connection, "SELECT rate FROM tax_rate_history WHERE tax_category_code='ReducedNewspaper'"));
     }
 
@@ -281,7 +261,6 @@ public sealed class CategoryTaxSchemaTests
             "SELECT rate FROM tax_rate_history WHERE tax_category_code=@code AND valid_from='2026-01-01'", ("@code", code)));
         Assert.Equal(DBNull.Value, Scalar(connection,
             "SELECT rate FROM tax_rate_history WHERE tax_category_code=@code AND valid_from='2026-01-02'", ("@code", code)));
-        Constraint(() => InsertRate(connection, Id(), code, "2026-01-02", "2026-01-03", "5"));
         Assert.Equal(2L, Scalar(connection, "SELECT COUNT(*) FROM tax_rate_history"));
         Execute(connection,
             "UPDATE tax_rate_history SET rate=NULL WHERE tax_category_code=@code AND valid_from='2026-01-01'", ("@code", code));
@@ -312,7 +291,6 @@ public sealed class CategoryTaxSchemaTests
             SELECT COUNT(*) FROM tax_rate_history WHERE tax_category_code='Standard'
                 AND valid_from <= '1997-04-01' AND (valid_to IS NULL OR '1997-04-01' <= valid_to)
             """));
-        Constraint(() => InsertRate(connection, Id(), TaxCategory.Standard, "1989-03-31", "1989-04-01", null));
     }
 
     [Fact]
@@ -345,42 +323,6 @@ public sealed class CategoryTaxSchemaTests
     }
 
     [Fact]
-    public async Task UpdateChecksNewPeriodAndCategoryButDoesNotConflictWithItsOwnRow()
-    {
-        using var db = new AuthDatabaseFixture(); await db.InitializeAsync();
-        using var connection = db.OpenForeignKeyConnection();
-        var first = Id(); var second = Id(); var other = Id();
-        InsertRate(connection, first, TaxCategory.Standard, "2026-01-01", "2026-06-30", "8");
-        InsertRate(connection, second, TaxCategory.Standard, "2026-07-01", null, "10");
-        InsertRate(connection, other, TaxCategory.ReducedFood, "2026-07-01", null, "8");
-        Execute(connection, "UPDATE tax_rate_history SET rate='9' WHERE id=@id", ("@id", first));
-        Constraint(() => Execute(connection, "UPDATE tax_rate_history SET valid_to='2026-07-01' WHERE id=@id", ("@id", first)));
-        Constraint(() => Execute(connection, "UPDATE tax_rate_history SET valid_from='2026-06-30' WHERE id=@id", ("@id", second)));
-        Constraint(() => Execute(connection, "UPDATE tax_rate_history SET tax_category_code='Standard' WHERE id=@id", ("@id", other)));
-        Assert.Equal("2026-06-30", Scalar(connection, "SELECT valid_to FROM tax_rate_history WHERE id=@id", ("@id", first)));
-        Execute(connection, "DELETE FROM tax_rate_history WHERE id=@id", ("@id", second));
-        Execute(connection, "UPDATE tax_rate_history SET valid_to=NULL WHERE id=@id", ("@id", first));
-    }
-
-    [Fact]
-    public async Task ConcurrentOverlappingInsertsCannotBothSucceed()
-    {
-        using var db = new AuthDatabaseFixture(); await db.InitializeAsync();
-        using var start = new ManualResetEventSlim();
-        var tasks = Enumerable.Range(0, 2).Select(_ => Task.Run(() =>
-        {
-            using var connection = db.OpenForeignKeyConnection();
-            start.Wait();
-            try { InsertRate(connection, Id(), TaxCategory.Standard, "2026-01-01", null, "8"); return true; }
-            catch (SqliteException error) when (error.SqliteErrorCode == 19) { return false; }
-        })).ToArray();
-        start.Set();
-        Assert.Single(await Task.WhenAll(tasks), success => success);
-        using var check = db.OpenForeignKeyConnection();
-        Assert.Equal(1L, Scalar(check, "SELECT COUNT(*) FROM tax_rate_history"));
-    }
-
-    [Fact]
     public async Task FailedHistoryWriteCanRollBackCategoryAndIndependentOrderRevisionTogether()
     {
         using var db = new AuthDatabaseFixture(); var (ledger, _) = await SeedAsync(db);
@@ -395,8 +337,8 @@ public sealed class CategoryTaxSchemaTests
                 VALUES(@ledger,@id,'ロールバック対象',NULL,0,'Standard','Expense',@revision)
                 """, ("@ledger", ledger), ("@id", Id()), ("@revision", Id()));
             Constraint(() => ExecuteIn(connection, transaction, """
-                INSERT INTO tax_rate_history(id,tax_category_code,valid_from,rate,revision)
-                VALUES(@id,'Standard','2026-01-01','10',@revision)
+                INSERT INTO tax_rate_history(id,tax_category_code,valid_from,valid_to,rate,revision)
+                VALUES(@id,'Standard','2026-01-01','2025-12-31','10',@revision)
                 """, ("@id", Id()), ("@revision", Id())));
             transaction.Rollback();
         }
@@ -416,7 +358,6 @@ public sealed class CategoryTaxSchemaTests
         await db.InitializeAsync(); await db.InitializeAsync();
         Assert.Equal(before,db.Snapshot(db.Tables()));
         Constraint(() => InsertCategory(connection,ledger,Id(),"収入"));
-        Constraint(() => InsertRate(connection,Id(),"Standard","2026-09-30",null,"8"));
     }
 
     private static string Id() => Guid.NewGuid().ToString("N");

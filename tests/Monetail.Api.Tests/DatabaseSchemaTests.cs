@@ -10,7 +10,7 @@ namespace Monetail.Api.Tests;
 public sealed class DatabaseSchemaTests
 {
     [Fact]
-    public async Task EveryModelTableKeyIndexForeignKeyAndCheckIsCreatedAlongWithRequiredTriggersAndSeeds()
+    public async Task EveryModelTableKeyIndexForeignKeyAndCheckIsCreatedAndSeedsWithoutCustomTriggers()
     {
         using var db = new AuthDatabaseFixture(); await db.InitializeAsync();
         await using var services = db.CreateServices(); await using var scope = services.CreateAsyncScope();
@@ -28,9 +28,7 @@ public sealed class DatabaseSchemaTests
             Assert.Equal((long)table.ForeignKeyConstraints.Sum(fk=>fk.Columns.Count),db.Scalar($"SELECT COUNT(*) FROM pragma_foreign_key_list('{name}')"));
             Assert.Equal((long)table.PrimaryKey!.Columns.Count,db.Scalar($"SELECT COUNT(*) FROM pragma_table_info('{name}') WHERE pk>0"));
         }
-        foreach(var trigger in new[]{"trg_ledger_payment_methods_owner_immutable","trg_tax_rate_history_overlap_insert","trg_tax_rate_history_overlap_update"})
-            Assert.Equal(1L,db.Scalar($"SELECT COUNT(*) FROM sqlite_schema WHERE type='trigger' AND name='{trigger}'"));
-        Assert.Equal(3L,db.Scalar("SELECT COUNT(*) FROM sqlite_schema WHERE type='trigger'"));
+        Assert.Equal(0L, db.Scalar("SELECT COUNT(*) FROM sqlite_schema WHERE type='trigger'"));
         Assert.Equal("標準",db.Scalar("SELECT name FROM tax_categories WHERE code='Standard'"));
         Assert.Equal("食品軽減",db.Scalar("SELECT name FROM tax_categories WHERE code='ReducedFood'"));
         Assert.Equal("新聞軽減",db.Scalar("SELECT name FROM tax_categories WHERE code='ReducedNewspaper'"));
@@ -51,15 +49,19 @@ public sealed class DatabaseSchemaTests
         await db.InitializeAsync();
         var query = $"SELECT sql FROM sqlite_schema WHERE type='table' AND name='{table}'";
         var sql = Assert.IsType<string>(db.Scalar(query));
-        Assert.Contains("\"name\" TEXT COLLATE BINARY NOT NULL", sql);
+        Assert.DoesNotContain("COLLATE", sql);
+        Assert.Equal("BINARY", db.Scalar($"""
+            SELECT idxcol.coll FROM pragma_index_list('{table}') AS ix
+            JOIN pragma_index_xinfo(ix.name) AS idxcol WHERE idxcol.name='name'
+            """));
 
         db.Execute($"""
             PRAGMA writable_schema=ON;
-            UPDATE sqlite_schema SET sql=replace(sql, 'COLLATE BINARY', 'COLLATE NOCASE')
+            UPDATE sqlite_schema SET sql=replace(sql, '"name" TEXT NOT NULL', '"name" TEXT COLLATE NOCASE NOT NULL')
                 WHERE type='table' AND name='{table}';
             PRAGMA writable_schema=OFF;
             """);
-        Assert.Equal(sql.Replace("COLLATE BINARY", "COLLATE NOCASE", StringComparison.Ordinal), db.Scalar(query));
+        Assert.Equal(sql.Replace("\"name\" TEXT NOT NULL", "\"name\" TEXT COLLATE NOCASE NOT NULL", StringComparison.Ordinal), db.Scalar(query));
         var before = db.Snapshot(db.Tables());
         await Assert.ThrowsAsync<InvalidOperationException>(() => db.InitializeAsync());
         Assert.Equal(before, db.Snapshot(db.Tables()));

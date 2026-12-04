@@ -20,7 +20,7 @@ public static class LedgerCategoryModel
             category.HasKey(row => new { row.LedgerId, row.Id });
             category.Property(row => row.LedgerId).HasColumnName("ledger_id");
             category.Property(row => row.Id).HasColumnName("category_id").ValueGeneratedNever();
-            category.Property(row => row.Name).HasColumnName("name").HasMaxLength(LedgerCategory.NameMaxLength).IsRequired().UseCollation("BINARY");
+            category.Property(row => row.Name).HasColumnName("name").HasMaxLength(LedgerCategory.NameMaxLength).IsRequired();
             category.Property(row => row.ValidFrom).HasColumnName("valid_from");
             category.Property(row => row.ValidTo).HasColumnName("valid_to");
             category.Property(row => row.DisplayOrder).HasColumnName("display_order");

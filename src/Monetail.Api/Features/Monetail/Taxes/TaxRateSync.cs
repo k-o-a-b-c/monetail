@@ -67,7 +67,7 @@ internal sealed record TaxRateSyncRow(string TaxCategoryCode, DateOnly ValidFrom
     private static InvalidOperationException Invalid() => new("税率履歴JSONまたはDBの値が契約に適合しません。区分・必須4項目・日付・Decimal文字列・期間を確認してください。");
 }
 
-/// <summary>重複制約を有効に保ち、全履歴を明示的に同期する。</summary>
+/// <summary>同一区分の期間重複を検証し、全履歴を明示的に同期する。</summary>
 internal static class TaxRateSync
 {
     private sealed record Stored(string Id, TaxRateSyncRow Row);
