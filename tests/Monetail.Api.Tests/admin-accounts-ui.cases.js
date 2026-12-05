@@ -12,7 +12,7 @@ async function browser(rows = [], { stale = false } = {}) {
     const elements = new Map(), all = [], calls = [], copies = [];
     let count = 0, getCount = 0, failure = 0, loseResponse = false, cancel = false, created, uuid = 0;
     let current = { authUserId: "admin", isGlobalAdmin: true, verifiedAtUtc: new Date(Date.now() - (stale ? 360000 : 0)).toISOString() };
-    let recovery, meStatus = 200, rejectList = false, loseRoleOnVerification = false;
+    let recovery, meStatus = 200, listFailure, loseRoleOnVerification = false;
     function element(tag = "div") {
         const item = { tag, value: "", textContent: "", hidden: false, disabled: false, children: [], listeners: {},
             addEventListener(event, action) { this.listeners[event] = action; }, append(child) { this.children.push(child); },
@@ -53,7 +53,10 @@ async function browser(rows = [], { stale = false } = {}) {
                 return response(200, {});
             }
             if (endpoint === "/admin/accounts" && !options.method) {
-                if (rejectList) { meStatus = 401; return response(403, {}); }
+                if (listFailure) {
+                    meStatus = listFailure.identityStatus ?? meStatus;
+                    return response(listFailure.status, {});
+                }
                 return response(200, [...rows]);
             }
             if (failure) {
@@ -78,7 +81,7 @@ async function browser(rows = [], { stale = false } = {}) {
         open: () => el("invite").listeners.click(), submit: () => el("operation-form").listeners.submit({ preventDefault() {} }),
         retry: () => el("verify").listeners.click(),
         reload: () => el("reload").listeners.click(),
-        refuseList() { rejectList = true; return el("reload").listeners.click(); },
+        failList(status, identityStatus) { listFailure = { status, identityStatus }; },
         setIdentity(status, account) { meStatus = status; Object.assign(current, account); },
         loseRoleWhileVerifying() { loseRoleOnVerification = true; },
         close: () => el("close").listeners.click(),
@@ -249,10 +252,25 @@ test("認証失効後の同一利用者による明示再試行は元の入力�
 
 test("管理一覧の403は本人情報を再確認し、失効時に旧一覧を表示しない", async () => {
     const page = await browser([row("target")]);
-    await page.refuseList();
+    page.failList(403, 401);
+    await page.reload();
     assert.ok(page.el("message").textContent.includes("ログインが失効"));
     assert.equal(page.el("accounts").children.length, 0);
     assert.equal(page.el("invite").disabled, true);
+});
+
+test("書込成功後の一覧再取得が401なら旧一覧を消し、書込の成功表示を保持する", async () => {
+    const page = await browser([row("target", "active", "元のメモ")]);
+    page.action("target", "メモ編集");
+    page.el("note").value = "更新後のメモ";
+    page.failList(401);
+    await page.submit();
+    assert.equal(page.el("message").textContent.includes("ログインが失効"), true);
+    assert.equal(page.el("accounts").children.length, 0);
+    assert.equal(page.el("invite").disabled, true);
+    assert.equal(page.el("dialog-message").textContent, "保存しました。");
+    assert.equal(page.rows[0].adminNote, "更新後のメモ");
+    assert.equal(page.calls.filter(c => c.method === "PATCH").length, 1);
 });
 
 test("再発行と取消は対象確認後だけ実行し、取消でも一覧のアカウントは残す", async () => {

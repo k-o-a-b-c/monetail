@@ -38,6 +38,10 @@ async function load() {
     let rows;
     try { rows = await read("/admin/accounts"); }
     catch (error) {
+        if (error.status === 401) {
+            showOperationError(error, el("message"));
+            return;
+        }
         if (error.status !== 403) throw error;
         showForbidden(await explainForbidden(current.authUserId, { admin: true }),
             el(draft ? "dialog-message" : "message"));
