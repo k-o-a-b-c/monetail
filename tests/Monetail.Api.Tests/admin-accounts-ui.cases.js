@@ -12,7 +12,7 @@ async function browser(rows = [], { stale = false } = {}) {
     const elements = new Map(), all = [], calls = [], copies = [];
     let count = 0, getCount = 0, failure = 0, loseResponse = false, cancel = false, created, uuid = 0;
     let current = { authUserId: "admin", isGlobalAdmin: true, verifiedAtUtc: new Date(Date.now() - (stale ? 360000 : 0)).toISOString() };
-    let recovery, meStatus = 200;
+    let recovery, meStatus = 200, rejectList = false;
     function element(tag = "div") {
         const item = { tag, value: "", textContent: "", hidden: false, disabled: false, children: [], listeners: {},
             addEventListener(event, action) { this.listeners[event] = action; }, append(child) { this.children.push(child); },
@@ -48,7 +48,10 @@ async function browser(rows = [], { stale = false } = {}) {
             }
             if (endpoint === "/auth/reauthentication/options") return response(200, { challenge: "AQID", allowCredentials: [] });
             if (endpoint === "/auth/reauthentication/verify") { current.verifiedAtUtc = new Date().toISOString(); return response(200, {}); }
-            if (endpoint === "/admin/accounts" && !options.method) return response(200, [...rows]);
+            if (endpoint === "/admin/accounts" && !options.method) {
+                if (rejectList) { meStatus = 401; return response(403, {}); }
+                return response(200, [...rows]);
+            }
             if (failure) {
                 if (recovery) { meStatus = recovery.status; Object.assign(current, recovery.account); }
                 return response(failure, {});
@@ -69,7 +72,9 @@ async function browser(rows = [], { stale = false } = {}) {
     await flush();
     return { el, calls, copies, rows, count: () => count, getCount: () => getCount,
         open: () => el("invite").listeners.click(), submit: () => el("operation-form").listeners.submit({ preventDefault() {} }),
-        retry: () => el("verify").listeners.click(), close: () => el("close").listeners.click(),
+        retry: () => el("verify").listeners.click(),
+        refuseList() { rejectList = true; return el("reload").listeners.click(); },
+        close: () => el("close").listeners.click(),
         fail(status, afterWrite) { failure = status; recovery = afterWrite; },
         loseResponse() { loseResponse = true; }, cancel(value) { cancel = value; },
         action(id, label) { const tr = el("accounts").children.find(r => r.children[0].textContent === id);
@@ -131,6 +136,9 @@ test("管理APIの403で本人確認期限が過ぎた場合だけ再確認を�
     page.fail(403, { status: 200, account: { verifiedAtUtc: new Date(Date.now() - 360000).toISOString() } });
     await page.submit();
     assert.equal(page.el("verify").hidden, false);
+    assert.equal(page.el("confirm").hidden, true);
+    await page.submit();
+    assert.equal(page.calls.filter(c => c.method === "PATCH").length, 1);
     assert.equal(page.getCount(), 0);
     page.fail(0);
     await page.retry();
@@ -159,6 +167,14 @@ for (const [label, state, closes] of [
     assert.equal(page.el("note").value, closes ? "" : "未保存");
     assert.equal(page.el("verify").hidden, true);
     assert.equal(page.calls.filter(c => c.method === "PATCH").length, 1);
+});
+
+test("管理一覧の403は本人情報を再確認し、失効時に旧一覧を表示しない", async () => {
+    const page = await browser([row("target")]);
+    await page.refuseList();
+    assert.ok(page.el("message").textContent.includes("ログインが失効"));
+    assert.equal(page.el("accounts").children.length, 0);
+    assert.equal(page.el("invite").disabled, true);
 });
 
 test("再発行と取消は対象確認後だけ実行し、取消でも一覧のアカウントは残す", async () => {

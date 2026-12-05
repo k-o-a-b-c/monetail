@@ -31,7 +31,13 @@ async function identity() {
     return true;
 }
 async function load() {
-    const rows = await read("/admin/accounts");
+    let rows;
+    try { rows = await read("/admin/accounts"); }
+    catch (error) {
+        if (error.status !== 403) throw error;
+        showForbidden(await explainForbidden(current.authUserId, { admin: true }), el("message"));
+        return;
+    }
     el("accounts").replaceChildren();
     for (const account of rows.sort(compare)) {
         const row = document.createElement("tr");
@@ -83,13 +89,24 @@ function errorMessage(error) {
 }
 function discardChangedAccount(text) {
     draft = null;
-    el("operation").close();
+    if (el("operation").open) el("operation").close();
     current = null;
     el("accounts").replaceChildren();
     el("message").textContent = text;
 }
+function showForbidden(recovery, notice) {
+    if (recovery.reason === "differentAccount") {
+        discardChangedAccount(recovery.message);
+        return;
+    }
+    notice.textContent = recovery.message;
+    if (recovery.reason === "permission" || recovery.reason === "signedOut") {
+        current = null;
+        el("accounts").replaceChildren();
+    }
+}
 async function perform(verifyOnly = false) {
-    if (busy || !draft) return;
+    if (busy || !draft || (verifyOnly ? el("verify").hidden : el("confirm").hidden)) return;
     if (el("note").value.length > 100) { el("dialog-message").textContent = "招待先メモは100文字以内で入力してください。"; return; }
     setBusy(true); el("verify").hidden = true;
     let verifying = false;
@@ -102,6 +119,7 @@ async function perform(verifyOnly = false) {
             if (!await identity()) return;
             verifying = false;
             if (verifyOnly) {
+                el("confirm").hidden = false;
                 el("dialog-message").textContent = "本人確認が完了しました。入力内容を確認して操作してください。";
                 return;
             }
@@ -124,15 +142,9 @@ async function perform(verifyOnly = false) {
     } catch (error) {
         if (error.status === 403) {
             const recovery = await explainForbidden(draft.accountId, { admin: true, recent: !verifying });
-            if (recovery.reason === "differentAccount") discardChangedAccount(recovery.message);
-            else {
-                el("dialog-message").textContent = recovery.message;
-                el("verify").hidden = recovery.reason !== "verification";
-                if (recovery.reason === "permission" || recovery.reason === "signedOut") {
-                    current = null;
-                    el("accounts").replaceChildren();
-                }
-            }
+            showForbidden(recovery, el("dialog-message"));
+            el("verify").hidden = recovery.reason !== "verification";
+            if (recovery.reason === "verification") el("confirm").hidden = true;
         } else {
             el("dialog-message").textContent = errorMessage(error);
             if (!error.status && !verifying) await load().catch(() => {});

@@ -59,7 +59,8 @@ async function readCurrentAccount() {
     }
     const account = await response.json();
     if (!account || typeof account.authUserId !== "string" || !account.authUserId ||
-        typeof account.isGlobalAdmin !== "boolean" || !Number.isFinite(Date.parse(account.verifiedAtUtc)))
+        typeof account.isGlobalAdmin !== "boolean" || typeof account.verifiedAtUtc !== "string" ||
+        !Number.isFinite(Date.parse(account.verifiedAtUtc)))
         throw new Error("ログイン状態を確認できません。時間をおいてやり直してください。");
     return account;
 }

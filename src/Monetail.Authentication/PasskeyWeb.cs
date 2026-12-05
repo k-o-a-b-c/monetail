@@ -123,7 +123,12 @@ public static class PasskeyWeb
         {
             if (IsProtected(http.Request.Path))
             {
-                http.Response.Headers.CacheControl = "no-store";
+                // 標準認証処理が応答を作った後にも、保護対象のキャッシュ契約を適用する。
+                http.Response.OnStarting(static state =>
+                {
+                    ((HttpResponse)state).Headers.CacheControl = "no-store";
+                    return Task.CompletedTask;
+                }, http.Response);
                 http.Response.Headers["Referrer-Policy"] = "no-referrer";
                 http.Response.Headers["X-Content-Type-Options"] = "nosniff";
                 http.Response.Headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";

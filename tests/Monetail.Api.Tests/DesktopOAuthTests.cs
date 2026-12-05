@@ -60,11 +60,9 @@ public partial class DesktopOAuthTests
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
 
         browser.DefaultRequestHeaders.Authorization = null;
-        Assert.True(browser.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", ""));
-        using var empty = await browser.GetAsync("/auth/passkeys");
-        Assert.Equal(HttpStatusCode.Forbidden, empty.StatusCode);
-        Assert.Empty(empty.Headers.WwwAuthenticate);
-        browser.DefaultRequestHeaders.Remove("Authorization");
+        var empty = await SendWithEmptyAuthorizationAsync(factory, app.SessionCookie, "/auth/passkeys");
+        Assert.Equal(403, empty.Response.StatusCode);
+        Assert.False(empty.Response.Headers.ContainsKey("WWW-Authenticate"));
         using var session = await browser.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.OK, session.StatusCode);
     }
@@ -383,9 +381,13 @@ public partial class DesktopOAuthTests
 
         using var browser = app.Client();
         await app.LoginAsync(browser);
+        var empty = await SendWithEmptyAuthorizationAsync(app.Factory, app.SessionCookie, "/ledgers");
+        Assert.Equal(401, empty.Response.StatusCode);
+        Assert.Equal("Bearer", empty.Response.Headers.WWWAuthenticate.ToString());
+
         foreach (var (header, challenge) in new[]
         {
-            ("", "Bearer"), ("Basic value", "Bearer"), ("Bearer invalid", "Bearer error=\"invalid_token\"")
+            ("Basic value", "Bearer"), ("Bearer invalid", "Bearer error=\"invalid_token\"")
         })
         {
             Assert.True(browser.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", header));
@@ -402,6 +404,19 @@ public partial class DesktopOAuthTests
         using var cookie = await browser.GetAsync("/auth/me");
         AssertChallenge(cookie, "Bearer");
     }
+
+    // HttpClientの既定ヘッダーでは空の値が転送されないため、サーバーの要求に空のヘッダーを与える。
+    private static Task<Microsoft.AspNetCore.Http.HttpContext> SendWithEmptyAuthorizationAsync(
+        WebApplicationFactory<Program> factory, string sessionCookie, string path) =>
+        factory.Server.SendAsync(http =>
+        {
+            http.Request.Method = "GET";
+            http.Request.Scheme = "https";
+            http.Request.Host = new("monetail.example.test");
+            http.Request.Path = path;
+            http.Request.Headers.Cookie = sessionCookie.Split(';')[0];
+            http.Request.Headers.Authorization = "";
+        });
 
     private static void AssertChallenge(HttpResponseMessage response, string challenge)
     {
@@ -472,11 +487,18 @@ public partial class DesktopOAuthTests
         await app.LoginAsync(browser);
         using var native = Native(app);
         await IssueAsync(app, browser, native);
-        using var before = await native.GetAsync("/admin/accounts");
+        using var before = await native.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.OK, before.StatusCode);
+        Assert.True((await before.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("isGlobalAdmin").GetBoolean());
+        using var browserBefore = await browser.GetAsync("/admin/accounts");
+        Assert.Equal(HttpStatusCode.OK, browserBefore.StatusCode);
+
         app.Database.Execute("DELETE FROM AspNetUserRoles");
-        using var after = await native.GetAsync("/admin/accounts");
-        Assert.Equal(HttpStatusCode.Forbidden, after.StatusCode);
+        using var after = await native.GetAsync("/auth/me");
+        Assert.Equal(HttpStatusCode.OK, after.StatusCode);
+        Assert.False((await after.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("isGlobalAdmin").GetBoolean());
+        using var browserAfter = await browser.GetAsync("/admin/accounts");
+        Assert.Equal(HttpStatusCode.Forbidden, browserAfter.StatusCode);
         await using var scope = app.Factory.Services.CreateAsyncScope();
         var manager = scope.ServiceProvider.GetRequiredService<IOpenIddictTokenManager>();
         var revokedCount = 0;
@@ -507,6 +529,8 @@ public partial class DesktopOAuthTests
         app.Database.Execute("DROP TABLE auth_sessions");
         using var response = await native.GetAsync("/ledgers");
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Empty(response.Headers.WwwAuthenticate);
+        Assert.Null(response.Headers.RetryAfter);
         Assert.DoesNotContain("auth_sessions", await response.Content.ReadAsStringAsync());
         Assert.DoesNotContain(tokens.GetProperty("access_token").GetString()!, await response.Content.ReadAsStringAsync());
         Assert.DoesNotContain("auth_sessions", app.Database.Tables());
