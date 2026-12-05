@@ -7,7 +7,7 @@ description: "monetail APIの機能別構成、Endpoint・Service/Handler・EF C
 
 ## 1. 適用範囲
 
-APIの内部設計・実装・リファクタリング・構造レビュー・Codex向け指示に適用する。[AGENTS.md](../../../AGENTS.md)と[karpathy-guidelines](../karpathy-guidelines/SKILL.md)に従う。外部契約・標準規格・認証セキュリティの検証は[monetail-api-design](../monetail-api-design/SKILL.md)、プロジェクト・機能の目標構成は[API構成](../../../docs/architecture/api.md)、テスト方針・実行結果は[tests/README.md](../../../tests/README.md#apiの構造変更と検証)を参照する。目標構成を実装済みとみなさない。
+APIの内部設計・実装・リファクタリング・構造レビュー・Codex向け指示に適用する。[AGENTS.md](../../../AGENTS.md)と[karpathy-guidelines](../karpathy-guidelines/SKILL.md)に従う。外部契約・標準規格・認証セキュリティの検証は[monetail-api-design](../monetail-api-design/SKILL.md)、プロジェクト・機能の目標構成は[API構成](../../../docs/architecture/api.md)、テスト方針は[tests/README.md](../../../tests/README.md#apiの構造変更と検証)を参照する。目標構成を実装済みとみなさない。
 
 ## 2. 基本構造
 
@@ -42,15 +42,15 @@ APIの内部設計・実装・リファクタリング・構造レビュー・Co
 
 ## 5. 設計・レビュー
 
-実装前に対象コード・テスト・契約を照合し、責務・主要クラスと依存方向、再利用／置換の比較、維持する契約、検証可能な完了条件を示す。[AGENTS.md](../../../AGENTS.md)の設計レビュー・了承に従い、変更範囲を限定する。既存の巨大クラスをpartialで分けただけでは責務分離と扱わない。
+実装前の調査・設計提示・承認・変更範囲は[AGENTS.md](../../../AGENTS.md)に従う。巨大クラスをpartialで分けただけでは責務分離とみなさない。
 
 - 機能間の循環依存、認証から業務への依存、HTTP/業務/DBの責務混在、共通ルールの重複、不必要な汎用化・中間層を確認する。
-- 認証・認可・再送・排他・原子性・例外応答が最新の確定契約に適合するか、優先順位と異常系を含めて検証する。旧実装の未対応契約をそのまま維持しない。認証と業務のDI実体が同じであることを実行時・テスト時の双方で確認する。
+- 外部契約のレビューは[API設計Skillのチェックリスト](../monetail-api-design/SKILL.md#4-レビューチェックリスト)に従う。内部構造の変更でも優先順位・異常系・原子性を維持し、実装の未対応契約を確定契約と混同しない。認証・DB・DIへの影響がある場合は実行時・テスト時双方で同一Scoped実体を確認する。
 - 検証方法は[テスト台帳](../../../tests/README.md#apiの構造変更と検証)に従う。構造検査が未導入なら成功扱いしない。具体的な未対応契約はAPI実装台帳、構造上の未移行は構成正本と区別する。
 
 ## 6. 標準実装の参照
 
-採用版の実際の動作・パッケージ・DI構成を確認する。以下は設計・実装上の参考であり、外部契約の変更根拠にはしない。
+[公式資料の参照方針](../monetail-api-design/SKILL.md#2-外部資料の採用方針)に従い、採用版の動作・パッケージ・DI構成を対象範囲で確認する。以下は内部設計の参考であり、外部契約の変更根拠にはしない。
 
 - [ASP.NET Core Minimal API — Route handlers / Route groups](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/minimal-apis/route-handlers)
 - [EF Core — DbContextの寿命・構成・継承](https://learn.microsoft.com/en-us/ef/core/dbcontext-configuration/)

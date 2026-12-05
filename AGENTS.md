@@ -31,11 +31,13 @@
 - **MVVM・責務分離と必要時生成を基本とする**。業務・編集状態の正本はClientに置き、View/VM間で重複させない。複雑な画面はPresentationのViewModelへ表示状態・Commandを分離し、ViewにはUI固有処理を残せる。単純な画面に不要なVM・独自基盤を作らない。標準の`Frame`/`Page`、Fluent、遅延生成・解放を優先し、新規の構造違反を作らない。未保存保護・401復帰等の例外契約を維持し、WinUI PRでは画面寿命・認証復帰・イベント解放などを影響範囲で確認する。未検証事項を明示し、未導入の自動構造検査を成功扱いしない。詳細は同Skill。
 
 ## APIの設計・実装・レビュー
-- APIの設計・仕様整理・実装・レビュー・Codex向け指示では[monetail-api-design](.agents/skills/monetail-api-design/SKILL.md)を必ず参照する。適用するプロトコル標準・Microsoftの設計指針・OWASPの検証基準を区別し、確定契約との不整合やセキュリティ上の問題は承認前に解決方針を確認する。外部ガイドラインだけを理由に既存契約を無断で変更しない。
-- **APIは機能別構成と責務分離を基本とする**。内部設計・実装・リファクタリング・構造レビュー・Codex向け指示では[monetail-api-architecture](.agents/skills/monetail-api-architecture/SKILL.md)も必ず参照する。認証の独立ライブラリ化と業務APIの目標構成は[API構成](docs/architecture/api.md)、検証方針は[tests/README.md](tests/README.md#apiの構造変更と検証)を正本とする。
+
+- APIの設計・仕様整理・実装・レビュー・Codex向け指示では[monetail-api-design](.agents/skills/monetail-api-design/SKILL.md)、内部設計・実装・リファクタリング・構造レビュー・その指示では[monetail-api-architecture](.agents/skills/monetail-api-architecture/SKILL.md)も必ず参照する。
+- 外部契約は[API仕様](docs/specs/api/README.md)、機能別構成と責務分離は[API構成](docs/architecture/api.md)・内部設計Skill、検証は[テスト・CI](tests/README.md#apiの構造変更と検証)に従う。標準規格・公式指針・OWASPの適用はAPI設計Skillに集約する。
 
 ## DBの設計・実装・レビュー
-- 新APIのDB仕様整理・設計・実装・レビュー・Codex向け指示では[monetail-db-design](.agents/skills/monetail-db-design/SKILL.md)を必ず参照する。[DB仕様の入口](docs/specs/db/README.md)から対象の正本を選び、外部API契約・実装・テストを照合する。確定した物理仕様のみを正本に記載し、未対応差分・未決定事項はDB実装台帳に分離する。未移行の既存DB仕様は入口の参照先を正本とする。
+
+- 新APIのDB仕様整理・設計・実装・レビュー・Codex向け指示では[monetail-db-design](.agents/skills/monetail-db-design/SKILL.md)を必ず参照する。[DB仕様の入口](docs/specs/db/README.md)から対象正本と実装台帳を選び、外部契約・実装・テストと照合する。記載範囲・未移行仕様の扱いは同入口とSkillに従う。
 
 ## 文書の正本と履歴
 - **技術に依存しない業務規則は[業務仕様](docs/specs/business/README.md)へ機能単位で移行し、[記載ルール](docs/specs/business/README.md#記載範囲記載ルール)に従う。** 移行済みの業務規則はAPI・DB・画面で再定義せず、各層の入出力・検証順序・保証・操作はそれぞれの正本に残す。未移行の規則は既存正本を維持する。
