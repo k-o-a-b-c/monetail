@@ -12,7 +12,7 @@ runs:
       run: |
         echo "NUGET_PACKAGES=$RUNNER_TEMP/nuget-packages" >> "$GITHUB_ENV"
         echo "version=$(dotnet --version)" >> "$GITHUB_OUTPUT"
-    - uses: actions/cache@v4
+    - uses: actions/cache@v6
       continue-on-error: true
       with:
         path: |

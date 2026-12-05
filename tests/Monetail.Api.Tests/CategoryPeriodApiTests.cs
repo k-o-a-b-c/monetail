@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Xunit;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -28,7 +29,7 @@ public sealed partial class CategoryApiTests
     {
         await using var f=await Fixture.Create();
         var row=Row(await f.Call("POST",new{requestId=Guid.NewGuid(),name="使用済み",incomeExpense="Expense",taxCategoryCode="Standard",validFrom="2026-04-01",validTo="2026-09-30"},201));
-        f.App.Database.Execute($"CREATE TABLE category_use_probe(ledger_id TEXT,category_id TEXT,amount INTEGER,applied_tax TEXT,rate TEXT,FOREIGN KEY(ledger_id,category_id) REFERENCES ledger_categories(ledger_id,category_id) ON DELETE RESTRICT); INSERT INTO category_use_probe VALUES('{f.Ledger}','{Id(row)}',-100,'Standard','10')");
+        f.App.Database.Execute($"CREATE TABLE category_use_probe(ledger_id TEXT,category_id TEXT,amount INTEGER,applied_tax TEXT,rate TEXT,FOREIGN KEY(ledger_id,category_id) REFERENCES ledger_categories(ledger_id,id) ON DELETE RESTRICT); INSERT INTO category_use_probe VALUES('{DbUuid(f.Ledger)}','{DbUuid(Id(row))}',-100,'Standard','10')");
         var saved=f.App.Database.Snapshot(new[]{"category_use_probe"}); var order=f.Order(); var header=f.Header();
         var edited=Row(await f.Call("PATCH",new{revision=Revision(row),name="変更名"},suffix:Path(row)));
         Assert.Equal("2026-04-01",edited.GetProperty("validFrom").GetString()); Assert.Equal("2026-09-30",edited.GetProperty("validTo").GetString());

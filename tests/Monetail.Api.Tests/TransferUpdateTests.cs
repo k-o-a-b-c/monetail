@@ -20,7 +20,7 @@ public sealed partial class TransferUpdateApiTests
         var swap = input["fromPaymentMethodId"]!.GetValue<string>(); input["fromPaymentMethodId"] = input["toPaymentMethodId"]!.GetValue<string>(); input["toPaymentMethodId"] = swap;
         var others = f.App.Database.Tables().Except(["ledger_transfers", "operation_requests"]); var before = f.App.Database.Snapshot(others);
         await UpdateTransfer(f, location, input); var actual = await StoredTransfer(f);
-        Assert.Equal(initial.Id, actual.Id); Assert.NotEqual(initial.Revision, actual.Revision); Assert.Equal(4, Guid.Parse(actual.Revision).Version);
+        Assert.Equal(initial.Id, actual.Id); Assert.NotEqual(initial.Revision, actual.Revision); Assert.Equal(4, actual.Revision.Version);
         Assert.Equal(initial.CreatedAtUtc, actual.CreatedAtUtc); Assert.Equal(initial.CreatedByAuthUserId, actual.CreatedByAuthUserId);
         Assert.Equal(f.App.Time.GetUtcNow().UtcDateTime.Ticks, actual.UpdatedAtUtc.Ticks); Assert.Equal(f.App.UserId, actual.UpdatedByAuthUserId);
         Assert.Equal("  更新  ", actual.Name); Assert.Equal(123, actual.Amount); Assert.Equal("メモ", actual.Memo);

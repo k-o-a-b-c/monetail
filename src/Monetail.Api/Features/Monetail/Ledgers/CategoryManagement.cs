@@ -14,23 +14,23 @@ public sealed record CategoriesResponse(CategoryInfo[] Categories, string OrderR
 /// <summary>科目のCRUDを、共通の参加・認証再検証とSQLite書込トランザクション内で実行する。</summary>
 public sealed partial class LedgerManagementService
 {
-    private static bool CategoryAdmin(LedgerMember member) => member.Role == "Admin";
-    private static CategoryInfo Category(LedgerCategory row) => new(row.Id, row.Name, row.IncomeExpense.ToString(),
-        row.TaxCategoryCode, row.ValidFrom, row.ValidTo, row.DisplayOrder, row.Revision);
+    private static bool CategoryAdmin(LedgerMember member) => member.Role == LedgerRole.Admin;
+    private static CategoryInfo Category(LedgerCategory row) => new(row.Id.ToString("N"), row.Name, row.IncomeExpense.ToString(),
+        row.TaxCategoryCode, row.ValidFrom, row.ValidTo, row.DisplayOrder, row.Revision.ToString("N"));
 
-    private async Task<CategoriesResponse> CategoriesAsync(string id, CurrentSession actor, CancellationToken token)
+    private async Task<CategoriesResponse> CategoriesAsync(Guid id, CurrentSession actor, CancellationToken token)
     {
         var member = await RequireMemberAsync(id, actor, _ => true, token);
         var rows = await context.Set<LedgerCategory>().AsNoTracking().Where(row => row.LedgerId == id)
             .OrderBy(row => row.DisplayOrder).ThenBy(row => row.Id).ToArrayAsync(token);
         var revision = await context.Set<Ledger>().Where(row => row.Id == id).Select(row => row.CategoryOrderRevision).SingleAsync(token);
-        return new(rows.Select(Category).ToArray(), revision, member.Role);
+        return new(rows.Select(Category).ToArray(), revision.ToString("N"), member.Role.ToString());
     }
 
-    public Task<object> GetCategoriesAsync(string id, CurrentSession actor, CancellationToken token) =>
+    public Task<object> GetCategoriesAsync(Guid id, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, _ => true, async _ => await CategoriesAsync(id, actor, token), token);
 
-    public Task<object> CreateCategoryAsync(string id, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
+    public Task<object> CreateCategoryAsync(Guid id, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, CategoryAdmin, async _ =>
         {
             var name = CategoryName(input.Text("name"));
@@ -39,14 +39,14 @@ public sealed partial class LedgerManagementService
             var from = input.Date("validFrom"); var to = input.Date("validTo");
             CategoryPeriod(from, to);
             var request = input.Uuid("requestId");
-            var hash = OperationRequest.Hash(id, name, income.ToString(), tax, from?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), to?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            var hash = OperationRequest.Hash(id.ToString("N"), name, income.ToString(), tax, from?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), to?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
             var previous = await PreviousAsync(request, "category.create", hash, actor, token);
             if (previous is not null)
             {
                 if (!await context.Set<LedgerCategory>().AnyAsync(row => row.LedgerId == id && row.Id == previous.ResultId, token))
                     throw new LedgerApiFault(409, "created_result_deleted", "作成した科目は削除されています。");
                 var replay = await CategoriesAsync(id, actor, token);
-                return new LedgerCreatedBody(new { categoryId = previous.ResultId, replay.Categories, replay.OrderRevision, replay.CurrentRole }, true);
+                return new LedgerCreatedBody(new { categoryId = previous.ResultId.ToString("N"), replay.Categories, replay.OrderRevision, replay.CurrentRole }, true);
             }
             await UniqueCategoryNameAsync(id, null, name, token);
             var last = await context.Set<LedgerCategory>().Where(row => row.LedgerId == id).MaxAsync(row => (int?)row.DisplayOrder, token);
@@ -60,10 +60,10 @@ public sealed partial class LedgerManagementService
             try { await context.SaveChangesAsync(token); }
             catch (DbUpdateException error) when (CategoryNameCollision(error)) { throw DuplicateCategoryName(); }
             var result = await CategoriesAsync(id, actor, token);
-            return new LedgerCreatedBody(new { categoryId = row.Id, result.Categories, result.OrderRevision, result.CurrentRole }, false);
+            return new LedgerCreatedBody(new { categoryId = row.Id.ToString("N"), result.Categories, result.OrderRevision, result.CurrentRole }, false);
         }, token);
 
-    public Task<object> UpdateCategoryAsync(string id, string key, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
+    public Task<object> UpdateCategoryAsync(Guid id, Guid key, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, CategoryAdmin, async _ =>
         {
             var row = await CategoryRowAsync(id, key, token);
@@ -97,7 +97,7 @@ public sealed partial class LedgerManagementService
             return await CategoriesAsync(id, actor, token);
         }, token);
 
-    public Task<object> DeleteCategoryAsync(string id, string key, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
+    public Task<object> DeleteCategoryAsync(Guid id, Guid key, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, CategoryAdmin, async _ =>
         {
             var row = await CategoryRowAsync(id, key, token);
@@ -116,9 +116,9 @@ public sealed partial class LedgerManagementService
             return await CategoriesAsync(id, actor, token);
         }, token);
 
-    private async Task<LedgerCategory> CategoryRowAsync(string id, string key, CancellationToken token) =>
+    private async Task<LedgerCategory> CategoryRowAsync(Guid id, Guid key, CancellationToken token) =>
         await context.Set<LedgerCategory>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == id && row.Id == key, token) ?? throw Missing();
-    private async Task AdvanceCategoryOrderAsync(string id, CurrentSession actor, CancellationToken token)
+    private async Task AdvanceCategoryOrderAsync(Guid id, CurrentSession actor, CancellationToken token)
     {
         var revision = await context.Set<Ledger>().Where(row => row.Id == id).Select(row => row.CategoryOrderRevision).SingleAsync(token);
         await RequireMemberAsync(id, actor, CategoryAdmin, token);
@@ -144,7 +144,7 @@ public sealed partial class LedgerManagementService
         if (from > to) throw LedgerPayload.Bad("有効開始日は有効終了日以前の日付にしてください。", "validTo");
     }
     private static LedgerApiFault DuplicateCategoryName() => new(409, "duplicate_category_name", "この家計簿には同名の科目があります。", "name");
-    private async Task UniqueCategoryNameAsync(string id, string? key, string name, CancellationToken token)
+    private async Task UniqueCategoryNameAsync(Guid id, Guid? key, string name, CancellationToken token)
     {
         if (await context.Set<LedgerCategory>().AnyAsync(row => row.LedgerId == id && row.Id != key && row.Name == name, token)) throw DuplicateCategoryName();
     }

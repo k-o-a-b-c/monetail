@@ -94,7 +94,7 @@ docs/specs/api/
 | 残高 | 未実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [残高API](features/balances.md)、[残高DB](../db/features/balances.md)、[残高画面](../winui/features/balances.md) |
 | 推算残高 | 未実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [推算残高API](features/balance-estimates.md)、[残高DB](../db/features/balances.md)、[残高画面](../winui/features/balances.md) |
 | 支払メモ | 未実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [支払メモAPI](features/payment-memos.md)、[支払メモDB](../db/features/payment-memos.md)、[支払メモ画面](../winui/features/payment-memos.md) |
-| 集計・分析 | 未実装 | 科目別・収支・残高の集計と内訳。[未決定事項](#集計分析の未決定事項) | [業務仕様](../business/features/analytics.md)、[画面](../../../UI_DESIGN.md#集計分析の画面切替dec-285) |
+| 集計・分析 | 未実装 | 科目別・収支・残高の集計と内訳。[未決定事項](#集計分析の未決定事項) | [業務仕様](../business/features/analytics.md)、[画面](../winui/features/analytics.md#画面切替dec-285) |
 | ポイント | 未実装 | ポイント設定・取引。採用範囲・API詳細は後続設計 | [ロードマップ](../../INDEX.md#ロードマップ) |
 
 **更新ルール**：API契約または実装の変更で状態／未対応差分が変わるとき、同じPRで該当する分割台帳と、状態等が変わる場合は本表の該当行だけを更新する。実装済みの判定はコードと必要なテストを確認し、未確認事項を完了扱いしない。検証件数・実行ログはテスト台帳で管理し、重複転記しない。

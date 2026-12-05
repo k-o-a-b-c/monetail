@@ -35,7 +35,7 @@ jobs:
       winui: ${{ steps.select.outputs.winui }}
       fingerprints: ${{ steps.plan.outputs.fingerprints }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
@@ -144,8 +144,8 @@ jobs:
     if: needs.changes.outputs.windows_client == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
       - uses: ./.github/actions/nuget-cache
@@ -165,8 +165,8 @@ jobs:
     if: needs.changes.outputs.windows_storage == 'true'
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
       - uses: ./.github/actions/nuget-cache
@@ -191,8 +191,8 @@ jobs:
     env:
       API_SHARD: ${{ matrix.shard }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 11.0.x
       - uses: ./.github/actions/nuget-cache
@@ -217,7 +217,7 @@ jobs:
       - name: Summarize API test timings
         if: ${{ !cancelled() }}
         run: python3 .github/scripts/api_test_results.py summary "$RUNNER_TEMP/api-test-results/api-$API_SHARD.trx" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: api-test-results-${{ matrix.shard }}
@@ -230,7 +230,18 @@ jobs:
     if: needs.changes.outputs.api == 'true' || needs.changes.outputs.docker == 'true' || needs.changes.outputs.compose == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        if: needs.changes.outputs.api == 'true'
+        with:
+          dotnet-version: 11.0.x
+      - uses: ./.github/actions/nuget-cache
+        if: needs.changes.outputs.api == 'true'
+        with:
+          scope: api-foundation
+      - name: Verify EF Core design-time host
+        if: needs.changes.outputs.api == 'true'
+        run: bash tests/Monetail.Api.Tests/ef-design-time-smoke.sh
       - run: node --test tests/Monetail.Api.Tests/registration-ui.test.js
         if: needs.changes.outputs.api == 'true'
       - run: |
@@ -265,15 +276,15 @@ jobs:
     if: needs.changes.outputs.performance == 'true'
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 8.0.x
       - uses: ./.github/actions/nuget-cache
         with:
           scope: performance
       - run: dotnet run --project tests/PersistenceTests/PersistenceTests.vbproj -- --measure-receipt-reads "$env:RUNNER_TEMP/receipt-read-performance.csv"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: receipt-read-performance
           path: ${{ runner.temp }}/receipt-read-performance.csv
@@ -290,8 +301,8 @@ jobs:
     if: needs.changes.outputs.calculations == 'true' || needs.changes.outputs.migrations == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         if: needs.changes.outputs.calculations == 'true'
         with:
           dotnet-version: 8.0.x
@@ -321,8 +332,8 @@ jobs:
     if: needs.changes.outputs.api == 'true' || needs.changes.outputs.calculations == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: |
             8.0.x
@@ -353,8 +364,8 @@ jobs:
           test "$API_TESTS_RESULT" = success
           test "$API_FOUNDATION_RESULT" = success
           test "$API_PARITY_RESULT" = success
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: api-test-results-*
           path: ${{ runner.temp }}/api-test-results
@@ -371,8 +382,8 @@ jobs:
     if: needs.changes.outputs.windows_tests == 'true' || needs.changes.outputs.windows_build == 'true'
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         if: needs.changes.outputs.windows_tests == 'true'
         with:
           dotnet-version: 8.0.x
@@ -387,9 +398,9 @@ jobs:
           mode: save
           check: windows_tests
           fingerprint: ${{ fromJSON(needs.changes.outputs.fingerprints).windows_tests }}
-      - uses: NuGet/setup-nuget@v2
+      - uses: NuGet/setup-nuget@v4
         if: needs.changes.outputs.windows_build == 'true'
-      - uses: microsoft/setup-msbuild@v2
+      - uses: microsoft/setup-msbuild@v3
         if: needs.changes.outputs.windows_build == 'true'
       - run: nuget restore HouseholdAccountsBeta/HouseholdAccountsBeta.sln
         if: needs.changes.outputs.windows_build == 'true'

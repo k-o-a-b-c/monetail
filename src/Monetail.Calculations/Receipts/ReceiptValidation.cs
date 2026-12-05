@@ -49,7 +49,9 @@ public static class ReceiptValidation
     public static DateTime ParseHeader(ReceiptCalculationInput input)
     {
         ArgumentNullException.ThrowIfNull(input);
+        // .NET 11は24:00:00を翌日へ繰り越すため、入力の暦日が変わる表記は受理しない。
         if (input.TransactionAt is null || input.TransactionAt.Length != 19 ||
+            input.TransactionAt.AsSpan(11, 3).SequenceEqual("24:") ||
             !DateTime.TryParseExact(input.TransactionAt, "yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture,
                 DateTimeStyles.None, out var at))
             throw Invalid("transactionAt", "有効なローカル日時を秒まで指定してください。");

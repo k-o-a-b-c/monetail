@@ -24,24 +24,24 @@ public sealed class LedgerService(ApiDbContext context, TimeProvider time, ILogg
     BusinessResponseFormat responseFormat)
 {
     /// <summary>指定された家計簿を開く。</summary>
-    public Task<LedgerOpenResult> OpenAsync(string ledgerId, CurrentSession current, CancellationToken token) =>
+    public Task<LedgerOpenResult> OpenAsync(Guid ledgerId, CurrentSession current, CancellationToken token) =>
         OpenCoreAsync(ledgerId, current, token);
 
     /// <summary>記録されたIDの取得と開く処理を、同じ要求・トランザクションで行う。</summary>
     public Task<LedgerOpenResult> OpenLastAsync(CurrentSession current, CancellationToken token) =>
         OpenCoreAsync(null, current, token);
 
-    private async Task<LedgerOpenResult> OpenCoreAsync(string? ledgerId, CurrentSession current, CancellationToken token)
+    private async Task<LedgerOpenResult> OpenCoreAsync(Guid? ledgerId, CurrentSession current, CancellationToken token)
     {
         await using var transaction = await context.Database.BeginTransactionAsync(token);
         if (!await IsCurrentAsync(current, token)) return new(LedgerOpenStatus.AuthenticationChanged);
         ledgerId ??= await context.Set<LedgerNavigation>().AsNoTracking()
             .Where(row => row.AuthUserId == current.Session.AuthUserId)
-            .Select(row => row.LastOpenedLedgerId).SingleOrDefaultAsync(token);
+            .Select(row => (Guid?)row.LastOpenedLedgerId).SingleOrDefaultAsync(token);
         if (ledgerId is null) return new(LedgerOpenStatus.NotFound);
         var ledger = await VisibleLedgers(current, ledgerId).SingleOrDefaultAsync(token);
         if (ledger is null) return new(LedgerOpenStatus.NotFound);
-        await RememberOpenedAsync(ledgerId, current, token);
+        await RememberOpenedAsync(ledgerId.Value, current, token);
         if (!await IsCurrentAsync(current, token)) return new(LedgerOpenStatus.AuthenticationChanged);
         ledger = await VisibleLedgers(current, ledgerId).SingleOrDefaultAsync(token);
         if (ledger is null) return new(LedgerOpenStatus.NotFound);
@@ -51,7 +51,7 @@ public sealed class LedgerService(ApiDbContext context, TimeProvider time, ILogg
     }
 
     /// <summary>呼出元のトランザクション内で最終選択を保存する。ここでは確定しない。</summary>
-    internal async Task RememberOpenedAsync(string ledgerId, CurrentSession current, CancellationToken token)
+    internal async Task RememberOpenedAsync(Guid ledgerId, CurrentSession current, CancellationToken token)
     {
         var navigation = await context.Set<LedgerNavigation>().SingleOrDefaultAsync(
             row => row.AuthUserId == current.Session.AuthUserId, token);
@@ -66,7 +66,7 @@ public sealed class LedgerService(ApiDbContext context, TimeProvider time, ILogg
     {
         await using var transaction = await context.Database.BeginTransactionAsync(token);
         if (!await IsCurrentAsync(current, token)) return new(LedgerCreationStatus.AuthenticationChanged);
-        var key = requestId.ToString("N");
+        var key = requestId;
         var hash = OperationRequest.Hash(name);
         var previous = await context.Set<OperationRequest>().AsNoTracking()
             .SingleOrDefaultAsync(row => row.RequestId == key, token);
@@ -88,14 +88,14 @@ public sealed class LedgerService(ApiDbContext context, TimeProvider time, ILogg
         var now = time.GetUtcNow().UtcDateTime;
         var ledger = new Ledger
         {
-            Id = Guid.NewGuid().ToString("N"), Name = name, CreatedByAuthUserId = current.Session.AuthUserId,
-            CreatedAtUtc = now, Revision = Guid.NewGuid().ToString("N")
+            Id = Guid.NewGuid(), Name = name, CreatedByAuthUserId = current.Session.AuthUserId,
+            CreatedAtUtc = now, Revision = Guid.NewGuid()
         };
         context.Add(ledger);
         context.Add(new LedgerMember
         {
-            LedgerId = ledger.Id, AuthUserId = current.Session.AuthUserId, Role = "Admin",
-            JoinedAtUtc = now, Revision = Guid.NewGuid().ToString("N")
+            LedgerId = ledger.Id, AuthUserId = current.Session.AuthUserId, Role = LedgerRole.Admin,
+            JoinedAtUtc = now, Revision = Guid.NewGuid()
         });
         context.Add(new OperationRequest
         {
@@ -106,23 +106,23 @@ public sealed class LedgerService(ApiDbContext context, TimeProvider time, ILogg
         await RememberOpenedAsync(ledger.Id, current, token);
         // 最終選択の保存も含め、作成者が有効な管理者の家計簿だけを確定する。
         if (!await context.Set<LedgerMember>().AsNoTracking().AnyAsync(row => row.LedgerId == ledger.Id &&
-            row.AuthUserId == current.Session.AuthUserId && row.Role == "Admin", token))
+            row.AuthUserId == current.Session.AuthUserId && row.Role == LedgerRole.Admin, token))
             throw new InvalidOperationException("家計簿の作成者の参加状態を確認できません。");
         if (!await IsCurrentAsync(current, token)) return new(LedgerCreationStatus.AuthenticationChanged);
         responseFormat.RequireSuccessfulResponse();
         await transaction.CommitAsync(token);
         logger.LogInformation("家計簿を作成しました。実行者={ActorId} 家計簿ID={LedgerId} 日時={OccurredAtUtc}",
             current.Session.AuthUserId, ledger.Id, now);
-        return new(LedgerCreationStatus.Created, new(ledger.Id, ledger.Name, "Admin", ledger.Revision));
+        return new(LedgerCreationStatus.Created, new(ledger.Id.ToString("N"), ledger.Name, "Admin", ledger.Revision.ToString("N")));
     }
 
     /// <summary>現在のアカウントが参加する家計簿を選ぶ。</summary>
-    public IQueryable<LedgerResponse> VisibleLedgers(CurrentSession current, string? ledgerId = null) =>
+    public IQueryable<LedgerResponse> VisibleLedgers(CurrentSession current, Guid? ledgerId = null) =>
         from member in context.Set<LedgerMember>().AsNoTracking()
         join ledger in context.Set<Ledger>().AsNoTracking() on member.LedgerId equals ledger.Id
         where member.AuthUserId == current.Session.AuthUserId && (ledgerId == null || ledger.Id == ledgerId)
         orderby ledger.Name, ledger.Id
-        select new LedgerResponse(ledger.Id, ledger.Name, member.Role, ledger.Revision);
+        select new LedgerResponse(ledger.Id.ToString("N"), ledger.Name, member.Role.ToString(), ledger.Revision.ToString("N"));
 
     /// <summary>同じセッション・アカウントが現在も有効かDBの最新値で確認する。</summary>
     public Task<bool> IsCurrentAsync(CurrentSession current, CancellationToken token)

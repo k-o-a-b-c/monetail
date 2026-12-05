@@ -7,7 +7,7 @@ namespace Monetail.Api.Features.Monetail.Ledgers;
 
 public sealed partial class LedgerManagementService
 {
-    private async Task<ReceiptAmounts> ValidateReceiptAsync(string ledger, ReceiptPayload input, ReceiptGraph? old, CancellationToken token)
+    private async Task<ReceiptAmounts> ValidateReceiptAsync(Guid ledger, ReceiptPayload input, ReceiptGraph? old, CancellationToken token)
     {
         DateTime at;
         try { at = ReceiptValidation.ParseHeader(input.Calculation); }
@@ -20,7 +20,7 @@ public sealed partial class LedgerManagementService
         if (!InPeriod(day, payment.ValidFrom, payment.ValidTo) || !InPeriod(day, owner.ValidFrom, owner.ValidTo))
             throw ReceiptMasterError("paymentMethodId", input, old);
         var periods = await context.Set<TaxRateHistory>().AsNoTracking().Select(row => new ReceiptTaxPeriod(row.ValidFrom, row.ValidTo, row.Rate)).ToArrayAsync(token);
-        var master = new ReceiptMasterData(categories.ToDictionary(pair => Guid.ParseExact(pair.Key, "N"), pair => pair.Value.IncomeExpense), periods);
+        var master = new ReceiptMasterData(categories.ToDictionary(pair => pair.Key, pair => pair.Value.IncomeExpense), periods);
         // 金額・費用区分・税率の共通検証を使用し、DB参照の有効期間/所属と最初のfieldを統合する。
         ReceiptValidationException? common = null; ReceiptAmounts? amounts = null;
         try { amounts = ReceiptValidation.ValidateForSave(input.Calculation, master); }
@@ -76,7 +76,7 @@ public sealed partial class LedgerManagementService
                                 try { changed = saved.TaxRate == (d.Calculation.TaxRate is null ? null : ReceiptValidation.DecimalValue(d.Calculation.TaxRate, field)); }
                                 catch (ReceiptValidationException) { changed = false; }
                             }
-                            else if (field.EndsWith(".expenseType", StringComparison.Ordinal)) changed = saved.ExpenseType == d.Calculation.ExpenseType && old.Groups.Any(row => row.Id == saved.GroupId && row.CategoryId == g.CategoryId);
+                            else if (field.EndsWith(".expenseType", StringComparison.Ordinal)) changed = saved.ExpenseType.ToString() == d.Calculation.ExpenseType && old.Groups.Any(row => row.Id == saved.GroupId && row.CategoryId == g.CategoryId);
                             else if (match.Groups[3].Success) changed = old.People.Any(row => row.DetailId == saved.Id && row.PersonId == d.PersonIds[int.Parse(match.Groups[3].Value, System.Globalization.CultureInfo.InvariantCulture)]);
                         }
                     }

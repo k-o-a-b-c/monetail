@@ -50,7 +50,7 @@ public class PasskeyLoginTests
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM pragma_table_info('auth_sessions') WHERE lower(name) LIKE '%zone%'"));
         var rawId = ticket.Principal.FindFirst("monetail:session")!.Value;
         Assert.Equal(32, WebEncoders.Base64UrlDecode(rawId).Length);
-        Assert.Equal(0L, app.Database.Scalar($"SELECT COUNT(*) FROM auth_sessions WHERE CAST(IdHash AS TEXT)='{rawId}'"));
+        Assert.Equal(0L, app.Database.Scalar($"SELECT COUNT(*) FROM auth_sessions WHERE CAST(id_hash AS TEXT)='{rawId}'"));
         var sessionBefore = app.Database.Snapshot(["auth_sessions"]);
         app.Time.Advance(TimeSpan.FromDays(12));
         using var me = await client.GetAsync("/auth/me?timeZone=Europe/Berlin&userCode=2");
@@ -99,7 +99,7 @@ public class PasskeyLoginTests
         var options = await app.BeginAsync(client);
         switch (change)
         {
-            case "disabled": app.Database.Execute("UPDATE AspNetUsers SET IsEnabled=0"); break;
+            case "disabled": app.Database.Execute("UPDATE AspNetUsers SET is_enabled=0"); break;
             case "key-deleted": app.Database.Execute("DELETE FROM AspNetUserPasskeys"); break;
             case "challenge-expired": app.Time.Advance(TimeSpan.FromMinutes(5)); break;
         }
@@ -177,8 +177,8 @@ public class PasskeyLoginTests
         replayClient.DefaultRequestHeaders.Add("Cookie", oldCookie);
         using var replay = await replayClient.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.Unauthorized, replay.StatusCode);
-        Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE RevokedAtUtc IS NOT NULL"));
-        Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE RevokedAtUtc IS NULL"));
+        Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE revoked_at_utc IS NOT NULL"));
+        Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE revoked_at_utc IS NULL"));
     }
 
     [Theory]
@@ -193,9 +193,9 @@ public class PasskeyLoginTests
         await app.LoginAsync(client);
         switch (change)
         {
-            case "revoked": app.Database.Execute("UPDATE auth_sessions SET RevokedAtUtc=CreatedAtUtc"); break;
-            case "expired": app.Database.Execute("UPDATE auth_sessions SET ExpiresAtUtc=CreatedAtUtc"); break;
-            case "disabled": app.Database.Execute("UPDATE AspNetUsers SET IsEnabled=0"); break;
+            case "revoked": app.Database.Execute("UPDATE auth_sessions SET revoked_at_utc=created_at_utc"); break;
+            case "expired": app.Database.Execute("UPDATE auth_sessions SET expires_at_utc=created_at_utc"); break;
+            case "disabled": app.Database.Execute("UPDATE AspNetUsers SET is_enabled=0"); break;
             case "store": app.Database.Execute("ALTER TABLE auth_sessions RENAME TO inaccessible_sessions"); break;
         }
         using var response = await client.GetAsync("/auth/me");
@@ -292,6 +292,83 @@ public class PasskeyLoginTests
         Assert.Equal(HttpStatusCode.OK, stillLoggedIn.StatusCode);
     }
 
+    [Theory]
+    [InlineData(null, null, 200)]
+    [InlineData(null, LoginTestApp.Origin, 200)]
+    [InlineData(null, "https://other.example.test", 403)]
+    [InlineData("same-origin", "https://other.example.test", 200)]
+    [InlineData("none", null, 200)]
+    [InlineData("cross-site", LoginTestApp.Origin, 403)]
+    [InlineData("same-site", LoginTestApp.Origin, 403)]
+    [InlineData("unknown", null, 403)]
+    public async Task StandardFetchMetadataAndOriginApplyBeforePasskeyOptions(string? site, string? origin, int status)
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var client = app.Client();
+        await LoginTestApp.CsrfAsync(client);
+        client.DefaultRequestHeaders.Remove("Origin");
+        if (site is not null) client.DefaultRequestHeaders.Add("Sec-Fetch-Site", site);
+        if (origin is not null) client.DefaultRequestHeaders.Add("Origin", origin);
+        var before = app.Database.Snapshot(app.Database.Tables());
+        using var response = await client.PostAsJsonAsync("/auth/login/options", new { });
+        Assert.Equal((HttpStatusCode)status, response.StatusCode);
+        if (status == 403) Assert.False(response.Headers.Contains("Set-Cookie"));
+        else
+        {
+            client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
+            using var missingToken = await client.PostAsJsonAsync("/auth/login/options", new { });
+            Assert.Equal(HttpStatusCode.BadRequest, missingToken.StatusCode);
+        }
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+    }
+
+    [Fact]
+    public async Task ForbiddenOriginAndBadCsrfDoNotConsumeLoginChallenge()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var client = app.Client();
+        var options = await app.BeginAsync(client);
+        var assertion = app.Assertion(options);
+        var before = app.Database.Snapshot(app.Database.Tables());
+        client.DefaultRequestHeaders.Add("Sec-Fetch-Site", "cross-site");
+        using var forbidden = await app.VerifyAsync(client, assertion);
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        client.DefaultRequestHeaders.Remove("Sec-Fetch-Site");
+        client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
+        using var badToken = await app.VerifyAsync(client, assertion);
+        Assert.Equal(HttpStatusCode.BadRequest, badToken.StatusCode);
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        await LoginTestApp.CsrfAsync(client);
+        using var loggedIn = await app.VerifyAsync(client, assertion);
+        Assert.Equal(HttpStatusCode.OK, loggedIn.StatusCode);
+    }
+
+    [Fact]
+    public async Task SecurityHeadersCoverSuccessAndErrorsAndHstsIncludesOnlyHttpsHealth()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var client = app.Client();
+        foreach (var path in new[] { "/auth/login", "/auth/csrf", "/auth/me", "/admin/account-management",
+            "/ledgers", "/ledger-invitation", "/tax-rates", "/.well-known/openid-configuration", "/connect/authorize" })
+        {
+            using var response = await client.GetAsync(path);
+            Assert.Equal("max-age=31536000", Assert.Single(response.Headers.GetValues("Strict-Transport-Security")));
+            Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+            Assert.Equal("no-referrer", Assert.Single(response.Headers.GetValues("Referrer-Policy")));
+            Assert.Equal("nosniff", Assert.Single(response.Headers.GetValues("X-Content-Type-Options")));
+            Assert.Contains("frame-ancestors 'none'", Assert.Single(response.Headers.GetValues("Content-Security-Policy")));
+            Assert.Equal("publickey-credentials-create=(self), publickey-credentials-get=(self)",
+                Assert.Single(response.Headers.GetValues("Permissions-Policy")));
+        }
+        using var secure = await client.GetAsync("/health");
+        Assert.Equal(HttpStatusCode.OK, secure.StatusCode);
+        Assert.Equal("max-age=31536000", Assert.Single(secure.Headers.GetValues("Strict-Transport-Security")));
+        Assert.False(secure.Headers.Contains("Content-Security-Policy"));
+        using var plaintext = await client.GetAsync("http://monetail.example.test/health");
+        Assert.Equal(HttpStatusCode.OK, plaintext.StatusCode);
+        Assert.False(plaintext.Headers.Contains("Strict-Transport-Security"));
+    }
+
     [Fact]
     public async Task SeparateChallengesCannotReuseTheSameIncreasingSignatureCounter()
     {
@@ -320,7 +397,7 @@ public class PasskeyLoginTests
         await using var app = await LoginTestApp.CreateAsync();
         using var first = app.Client();
         await app.LoginAsync(first, "Asia/Tokyo");
-        var firstExpiry = app.Database.Scalar("SELECT ExpiresAtUtc FROM auth_sessions");
+        var firstExpiry = app.Database.Scalar("SELECT expires_at_utc FROM auth_sessions");
         using var second = app.Client();
         await app.LoginAsync(second, zone);
         var me = await second.GetFromJsonAsync<JsonElement>("/auth/me");
@@ -329,7 +406,7 @@ public class PasskeyLoginTests
         var oldMe = await first.GetFromJsonAsync<JsonElement>("/auth/me");
         Assert.Equal(SessionLifetime.Calculate(app.Time.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById("Asia/Tokyo")),
             oldMe.GetProperty("expiresAtUtc").GetDateTimeOffset());
-        Assert.Equal(firstExpiry, app.Database.Scalar("SELECT ExpiresAtUtc FROM auth_sessions ORDER BY rowid LIMIT 1"));
+        Assert.Equal(firstExpiry, app.Database.Scalar("SELECT expires_at_utc FROM auth_sessions ORDER BY rowid LIMIT 1"));
     }
 
     [Fact]

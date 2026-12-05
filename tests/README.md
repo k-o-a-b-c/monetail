@@ -35,6 +35,33 @@ SQLite移行・旧DB照合テストは[旧版の元DDLと更新SQL](../docs/lega
 - 実行時とテスト時のDI・EFモデル・DB初期化・構造検証を照合する。認証サービス・Identity・OpenIddict・業務処理が同一Scoped DbContextを利用し、各操作に必要なトランザクションを共有できることを確認する。業務APIの受付時認証・認可と書込の原子性は[共通HTTP](../docs/specs/api/common/http.md#共通http境界認可)・[更新版・原子性](../docs/specs/api/common/concurrency.md)に従って検証し、受付後の失効だけによる中断・同じ認可条件の重複照会・応答圧縮形式を理由とする書込中断を要求しない。認証固有の確定前照合は[認証共通契約](../docs/specs/api/auth/security.md#検証順序とエラー応答)に従って検証する。アプリ固有設定の分離と認証ライブラリの業務非依存を、業務機能を参照しないテスト用ホストでも確認する。
 - 既存の検証範囲・期待値を維持する。確定済みAPI契約との未対応差分を実装する場合のみ対応する期待値を更新する。構造検査は必要性に応じて導入を検討し、未導入・未実施は報告する。影響範囲にはプロジェクト参照、CI入力・Dockerビルド、Webリソース、管理コマンド、Client契約を含める。
 
+## DB共通基盤の標準化（工程1-B1）
+
+- [初期化と認証DB](Monetail.Api.Tests/AuthDatabaseTests.cs)・[実CLI](Monetail.Api.Tests/AuthenticationCommandTests.cs)で、空／未存在DBへの複数プロセス同時初期化、SQLiteの書込ロック競合とタイムアウト・取消、途中失敗・構造不一致・取消のロールバック、再初期化、通常のプール接続への復帰を確認する。初期化の競合は、複数接続を同時に開始し、ファイル未存在と空ファイルの両方で確認する。WALに切替済みの空DBでは別の読取接続があっても再初期化できる。初期化接続は非プール。通常接続ではWAL・FULL・外部キー有効・通常のロックモードを確認する。既存の旧版・別用途・不正構造のDBは値とファイル内容を保持して拒否する。
+- [生成スキーマ](Monetail.Api.Tests/DatabaseSchemaTests.cs)でEFモデルのPK・FK・CHECK・索引、初期マスタと独自トリガーなしを確認する。名前索引のBINARYと、NOCASEに改変したDBの拒否を検証する。[支払方法API](Monetail.Api.Tests/PaymentMethodApiTests.cs)で所有者の変更拒否、[税率同期CLI](Monetail.Api.Tests/TaxRateSyncCommandTests.cs)で同一区分の期間重複・書込権取得後の既存データ検証・並行実行・ロールバックを確認する。
+- 既存の業務・認証のE2E、Docker、旧版計算照合はCIの検証範囲。不適合DBの拒否テストは標準のホスト起動処理を通して待受け前の失敗を確認する。電源断・実ストレージの耐久性と実運用DBでの操作は検証範囲外。
+
+## DB物理名の統一（工程1-B2）
+
+- 基点 `f300d7f` と変更後の `initialize-db` が生成したSQLiteを比較した。`sqlite_schema` の全111項目、30列の改名、明示CHECK名と列名から派生するEF規約名を照合した。想定した改名を反映したDDLは一致し、列型・NULL・既定値、PK・FK・削除動作、索引の列順・照合・一意性・部分条件、税区分・OAuth初期値を維持した。両DBの `integrity_check` と `foreign_key_check` が成功した。
+- 管理者の検証データを含む基点のDBに変更後の初期化CLIを実行し、終了コード1とDB本体のSHA-256の一致を確認した。[DatabaseSchemaTests](Monetail.Api.Tests/DatabaseSchemaTests.cs)でも、旧列名を持つ認証・業務DBを初期化・ホスト起動時に拒否し、構造と保存値を保持することを確認する。
+- [AuthDatabaseTests](Monetail.Api.Tests/AuthDatabaseTests.cs)と[AdminEnrollmentCodeReissueTests](Monetail.Api.Tests/AdminEnrollmentCodeReissueTests.cs)で認証参照・再送・招待コードの部分一意索引を検証する。既存の科目・支払方法・レシート・振替の実SQLiteテストで複合参照、CHECK・一意違反、一覧・履歴の実行計画とカーソル、書込再送・排他を検証する。実運用DBでの操作は検証範囲外。
+
+## DB保存形式の標準化（工程1-B3）
+
+- 基点 `02084a7` と変更後の実SQLiteで111スキーマ項目を照合した。8表で列型・列挙値CHECKの変更と12本の補助CHECKの廃止を確認し、PK・FK・索引・初期データは一致した。管理者・家計簿・再送記録を持つ旧構造のDBは初期化CLIが拒否し、DB本体のSHA-256は一致した。
+- [実SQLiteの保存・再送](Monetail.Api.Tests/DatabaseSchemaTests.cs)で、業務IDと参照列の大文字D表記、標準の取引日時と公開APIの日時、enum/TEXT、数値と真偽値の型、SHA-256の32バイトBLOBを検証する。無変更PUTの条件付きINSERTと再送でも元の業務行・監査・成功記録を維持し、整合性・外部キーを確認する。
+- [レシート一覧](Monetail.Api.Tests/ReceiptListFocusSecurityTests.cs)と[振替一覧](Monetail.Api.Tests/TransferListQueryPlanTests.cs)で、実SQLのGuid・ローカルDateTimeパラメーターと `EXPLAIN QUERY PLAN` の索引利用を確認する。月境界・同日時・フォーカス・継続カーソルは既存APIテストで検証する。
+- UTC列は[認証セッション・登録コード](Monetail.Api.Tests/AuthDatabaseTests.cs)と[業務監査・再送記録](Monetail.Api.Tests/DatabaseSchemaTests.cs)、[振替](Monetail.Api.Tests/TransferSchemaTests.cs)を実SQLiteから再読込し、UTCのKind、小数秒、NULLを確認する。取引日時のKindはUnspecified。
+- 2,232件と工程1-B3当初の2,211件の全列挙を、Theoryの引数と出現回数を含めて照合した。2,178件は表示名一致、32件は改名・承認済み制約に応じた期待値変更、22件は補助CHECKの廃止に伴う削除で、保存・再送検証を1件追加していた。削除した22件分の入力検証は[税率同期CLI](Monetail.Api.Tests/TaxRateSyncCommandTests.cs)の不正日付10件、[レシートAPI](Monetail.Api.Tests/ReceiptApiTests.cs)の取引日時6件・明細順位6件で確認する。非整数の順位はHTTPで指定できる不正型を使い、いずれも失敗時のDB非変更も検証する。
+- [明細・振替のDB制約](Monetail.Api.Tests/ReceiptSchemaTests.cs)、[科目と税率のDB制約](Monetail.Api.Tests/CategoryTaxSchemaTests.cs)、[税率同期CLI](Monetail.Api.Tests/TaxRateSyncCommandTests.cs)で、確定済みの値域・期間・FK・列挙値とDecimal精度・NULLと0の区別を確認する。形式検証は各API・CLIの異常系で確認する。工程1-B2の構造のDBは非変更で拒否する。実運用DBでの操作は検証範囲外。
+
+## Migrationの設計時実行環境（工程1-C）
+
+[設計時ホストのスモーク](Monetail.Api.Tests/ef-design-time-smoke.sh)をLinuxでリポジトリのルートからBashで実行する（Python 3と `sha256sum` を使用）。CIの `api-foundation` でも実行する。ローカルツール復元・Debugビルド後に `dbcontext info` を実行し、接続設定なし・未存在ファイルの指定・既存の隔離SQLiteの指定で同じインメモリ設定を返すこと、DBの新規作成やファイルの変更がないことを確認する。
+
+`dbcontext script` が出力したモデルのSQLを検証用のメモリ内で評価し、通常の `initialize-db` が作成したSQLiteと全111スキーマ項目および初期データを照合する。Identityのパスキー表、OpenIddictの表・デスクトップ公開クライアント、業務表が含まれ、Migration履歴表がないことを検証する。通常起動と初期化の回帰は既存のAPIテストと[Dockerスモーク](Monetail.Api.Tests/docker-smoke.sh)で確認し、ReleaseイメージにDesignパッケージが含まれないことも検査する。
+
 ## 認証ライブラリの独立化（工程1-A）
 
 [AuthLibraryTests](Monetail.Api.Tests/AuthLibraryTests.cs)は、APIホストとCLI相当の登録の両方で基底・具象DbContextとOpenIddictの同一Scoped実体、別scopeの分離、Identityと業務の書込を含む実SQLiteの一括ロールバックを検証する。業務モデルを持たないホストでは、認証テーブル、管理者招待、認証画面、CSRF、OAuth Discoveryに加え、合成パスキーによる招待登録とログイン、本人情報取得、ログアウト後の旧セッションCookieの拒否までを同じホストで検証する。
@@ -42,6 +69,12 @@ SQLite移行・旧DB照合テストは[旧版の元DDLと更新SQL](../docs/lega
 [AuthDatabaseTests](Monetail.Api.Tests/AuthDatabaseTests.cs)・[HealthTests](Monetail.Api.Tests/HealthTests.cs)・[InitialMasterValidationTests](Monetail.Api.Tests/InitialMasterValidationTests.cs)・[DesktopOAuthTests](Monetail.Api.Tests/DesktopOAuthTests.cs)は、正常DBと未準備・不整合DBの起動条件、待受け開始後に構造照会を繰り返さないこと、稼働中に必要な保存先が失われた場合の503を確認する。Dockerスモークは未作成DBの起動拒否、明示初期化後の非root起動、発行されたライブラリとNOTICEを検査する。家計簿招待の許可された戻り先、別Origin・資格情報付き・クエリ付き・フラグメント付きの拒否はWebテストで確認する。
 
 変更前のAPI（`3e029807`）と変更後が生成したSQLiteを比較し、`sqlite_schema` の114項目と固定初期データが一致した。変更前のAPIで発行した検証用CookieとOAuthトークンを使い、変更後で本人確認、トークン更新、業務データ読取・更新、再起動後の再利用、変更前APIへの切り戻しを確認した。`integrity_check` と `foreign_key_check` は各段階で成功した。Nodeの65件とCI補助のPython 101件も成功。CIの結果は[PR #275](https://github.com/k-o-a-b-c/monetail/pull/275)を参照する。
+
+## 認証APIの共通HTTP境界（工程2-A）
+
+- [DesktopOAuthTests](Monetail.Api.Tests/DesktopOAuthTests.cs)でCookie・Bearerとその併送、空・未対応のAuthorization、招待登録・自己登録を含むブラウザー専用経路、401のチャレンジ、認証DB障害、OAuthと認証共通IP枠・`Retry-After` を実HTTP・隔離SQLiteで確認する。[独立認証ホスト](Monetail.Api.Tests/AuthLibraryTests.cs)と[圧縮境界](Monetail.Api.Tests/DesktopOAuthCompressionTests.cs)も回帰対象とする。
+- [PasskeyLoginTests](Monetail.Api.Tests/PasskeyLoginTests.cs)・[SelfRegistrationTests](Monetail.Api.Tests/SelfRegistrationTests.cs)でFetch Metadata・OriginとCSRFトークンの判定、事前拒否のチャレンジ非消費・DB非変更、固定HTTPSと信頼プロキシでのHSTS、HTTPのhealth、保護経路のセキュリティヘッダーを確認する。`/tax-rates` は保護対象として登録し、新規ルート自体の実装は後続とする。
+- [Webテスト](Monetail.Api.Tests/registration-ui.test.js)で403後の本人情報、入力保持、別アカウントへの非引き継ぎ、再確認後の明示実行を検証する。ブラウザーと認証器の入出力は合成する。実配備のTLS・リバースプロキシおよび実認証器での操作は検証範囲外。
 
 <a id="record-home-ownership"></a>
 
@@ -93,7 +126,7 @@ WinApp CLIはLinux環境にないため未実行。Windows CIのRelease/実起�
 
 ### 共通ヘッダーの家計簿切替・未保存順序（PR #244レビュー対応）
 
-管理画面でも家計簿メニューを表示する。[ManagementOrderChangesTests](Monetail.Windows.Presentation.Tests/ManagementOrderChangesTests.cs)の3件で人物/科目/支払方法の開始時ID順との差分、元へ戻す操作、取消/再開始、認証復帰で基準を変更しないことと通知を確認する。[ManagementLedgerSwitchScenario](Monetail.WinUI.Smoke/ManagementLedgerSwitchScenario.cs)の`management-ledger-switch`（38確認）で、管理からメニューを開く/閉じる、現家計簿選択、別家計簿選択時の確認・取消・明示破棄、未変更/元へ戻した順序の確認省略、同一Page/並び順/選択の保持、自動保存なしを確認する。人物編集ダイアログ中/処理中の切替禁止、確認中の別遷移抑止、切替API失敗の保持、家計簿追加の取消、離脱後の古いメニュー非表示も含む。承認仕様の正本はUI_DESIGN.mdのDEC-348補足とする。
+管理画面でも家計簿メニューを表示する。[ManagementOrderChangesTests](Monetail.Windows.Presentation.Tests/ManagementOrderChangesTests.cs)の3件で人物/科目/支払方法の開始時ID順との差分、元へ戻す操作、取消/再開始、認証復帰で基準を変更しないことと通知を確認する。[ManagementLedgerSwitchScenario](Monetail.WinUI.Smoke/ManagementLedgerSwitchScenario.cs)の`management-ledger-switch`（38確認）で、管理からメニューを開く/閉じる、現家計簿選択、別家計簿選択時の確認・取消・明示破棄、未変更/元へ戻した順序の確認省略、同一Page/並び順/選択の保持、自動保存なしを確認する。人物編集ダイアログ中/処理中の切替禁止、確認中の別遷移抑止、切替API失敗の保持、家計簿追加の取消、離脱後の古いメニュー非表示も含む。承認仕様の正本は[DEC-348補足](../docs/specs/winui/common/navigation.md#管理画面からの家計簿切替と未保存順序)とする。
 
 ソース`dc660b4`の[Tests 45021485046](https://github.com/k-o-a-b-c/monetail/actions/runs/45021485046)が成功した。Client全1,210件・Presentation全189件（失敗/skipなし）、製品/検証用WinUI x64 Release・製品起動、全38シナリオ/977確認、個別3シナリオ・一覧照合・不正指定拒否・計測/撮影が成功。新シナリオは約5.55秒。両ビルド各5件の既存WUI2011（ReceiptEditorView）、新規警告・エラーなし。ローカルPresentation全189件・構造検査・git diff --checkも成功。新テスト初回は人物対応のfixtureが存在しない人物IDを指して2件失敗し、実Clientの検証に合うfixtureへ修正後3件/全189件が成功した。製品条件・期待値・待機時間は緩和しない。
 
@@ -163,7 +196,7 @@ WinApp CLIは環境にないため未実行。今回新しいWinUI API/XAMLは�
 
 [LedgerCreatePageScenario](Monetail.WinUI.Smoke/LedgerCreatePageScenario.cs)を既存connection-flowへ追加し、未訪問Page/旧Grid/内部入力の未生成、所属0件/追加の表示差、名前Enterは作成せずフォーカス移動・Shift+Tab・Tab・Ctrl+Enter、所属確認0件の同一Page/入力/作成draft保持と補足結果、所属確認通信失敗時の認証/入力保持、更新中の二重操作拒否、ログアウト成功/失敗、同名再試行requestId保持と作成後の直接ホーム、更新後1件/複数/有効な最終家計簿への遷移、実メニューからの追加/キャンセル/再訪、更新中のPage離脱/Window終了と遅延応答拒否・4購読/Frame解放を検証する。既存connection-flowの作成入力検証/通信失敗/再試行と、既存36シナリオの401編集復帰・未保存保護・IME確認は維持する。
 
-ローカルReleaseの関連Client77件（家計簿・セッション・OAuth・保存）、XML・構造検査・git diff --checkは成功。訂正ソース`bee2788`の[Tests 44851502962・再実行](https://github.com/k-o-a-b-c/monetail/actions/runs/44851502962/attempts/2)が成功。製品/検証用WinUI x64 Release（各29件の既存WUI2011警告・0エラー）、製品起動、全36シナリオ/866確認（connection-flow140、追加21）、個別3シナリオ・全件照合・撮影・不正指定拒否・計測が成功した。変更前はmain `fdcb28a`の[push Tests 44847274137](https://github.com/k-o-a-b-c/monetail/actions/runs/44847274137)成功を採用し、Client/Presentation/API/DB/Docker/旧Windows/Windows実保存等の非変更部分はCI選択・同じfingerprintの成功結果を再利用する。画面契約は[所属0件の正本](../docs/specs/winui/features/ledger-onboarding.md#所属0件の家計簿作成画面)、責務・状態/コード量の比較は[WinUI構成](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md#家計簿作成pageと所属更新)を参照する。
+ローカルReleaseの関連Client77件（家計簿・セッション・OAuth・保存）、XML・構造検査・git diff --checkは成功。訂正ソース`bee2788`の[Tests 44851502962・再実行](https://github.com/k-o-a-b-c/monetail/actions/runs/44851502962/attempts/2)が成功。製品/検証用WinUI x64 Release（各29件の既存WUI2011警告・0エラー）、製品起動、全36シナリオ/866確認（connection-flow140、追加21）、個別3シナリオ・全件照合・撮影・不正指定拒否・計測が成功した。変更前はmain `fdcb28a`の[push Tests 44847274137](https://github.com/k-o-a-b-c/monetail/actions/runs/44847274137)成功を採用し、Client/Presentation/API/DB/Docker/旧Windows/Windows実保存等の非変更部分はCI選択・同じfingerprintの成功結果を再利用する。当時の画面契約は[所属0件の作成仕様](https://github.com/k-o-a-b-c/monetail/blob/89381ce9787bb9d9ef535ef8eaefa1192a89f071/docs/specs/winui/features/ledger-onboarding.md#所属0件の家計簿作成画面)、責務・状態/コード量の比較は[WinUI構成](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md#家計簿作成pageと所属更新)を参照する。
 
 初回の[Tests 44850991661](https://github.com/k-o-a-b-c/monetail/actions/runs/44850991661)は、新規試験で作成ボタン上のShift+Enterが前の欄へ移動すると誤認し、待機に失敗した。既存FormKeyboardはボタン上のEnterを標準の実行操作へ委ねるため、製品動作は変えず試験をShift+Tabへ訂正した。訂正ソース`bee2788`の[Tests 44851502962・初回](https://github.com/k-o-a-b-c/monetail/actions/runs/44851502962/attempts/1)では追加のPageケースを含むconnection-flow140確認と先行プロセス343確認が成功したが、既存の後続プロセスがレシート一覧試験中に終了コード0xC000027B（-1073741189）で停止した。直前のui-invoke診断はReceiptViewportScenarioのReceiptBack操作（UIスレッド、Loaded/Root/Host/Enabled=True、Size=False、InvokeはReturnedまで記録）で、runtime-errorは空。原因未特定のため無関係な製品・試験条件は変更せず、失敗Windowsジョブだけを同一コミットで1回再実行して成功した。再実行成功だけで原因解決とは扱わない。
 
@@ -171,7 +204,7 @@ WinApp CLIは環境にないため未実行。今回新しいWinUI API/XAMLは�
 
 ### PR #227の最終表示・検証仕様
 
-更新された[正本](../docs/specs/winui/features/ledger-onboarding.md#所属0件の家計簿作成画面)に合わせ、[LedgerCreatePresentationScenario](Monetail.WinUI.Smoke/LedgerCreatePresentationScenario.cs)を既存作成Page試験へ追加する。確定文言と2モードの表示、空白のみ/101文字の欄下エラーとInfoBar非使用、100文字への修正によるエラー解除・requestId未生成、共通IME合成ガード、狭幅/2倍文字サイズの模擬表示と縦スクロール、入力ラベル/HelpText/LiveSettingを確認する。既存[ConnectionScenario](Monetail.WinUI.Smoke/ConnectionScenario.cs)も欄下エラーを期待し、APIエラーは引き続き共有InfoBarを確認する。[LedgerCreatePageScenario](Monetail.WinUI.Smoke/LedgerCreatePageScenario.cs)は所属確認0件の補足結果、通信失敗/再確認開始時の結果クリア、右上24pxの共通ProgressRing・Page無効化・Page内Ringなしを追加確認する。
+[当時の作成仕様](https://github.com/k-o-a-b-c/monetail/blob/89381ce9787bb9d9ef535ef8eaefa1192a89f071/docs/specs/winui/features/ledger-onboarding.md#所属0件の家計簿作成画面)に合わせ、[LedgerCreatePresentationScenario](Monetail.WinUI.Smoke/LedgerCreatePresentationScenario.cs)を既存作成Page試験へ追加する。確定文言と2モードの表示、空白のみ/101文字の欄下エラーとInfoBar非使用、100文字への修正によるエラー解除・requestId未生成、共通IME合成ガード、狭幅/2倍文字サイズの模擬表示と縦スクロール、入力ラベル/HelpText/LiveSettingを確認する。既存[ConnectionScenario](Monetail.WinUI.Smoke/ConnectionScenario.cs)も欄下エラーを期待し、APIエラーは引き続き共有InfoBarを確認する。[LedgerCreatePageScenario](Monetail.WinUI.Smoke/LedgerCreatePageScenario.cs)は所属確認0件の補足結果、通信失敗/再確認開始時の結果クリア、右上24pxの共通ProgressRing・Page無効化・Page内Ringなしを追加確認する。
 
 [LedgerWorkspaceTests](Monetail.Windows.Client.Tests/LedgerWorkspaceTests.cs)へ純粋な名前検証と既存draftの0/1/100/101文字での一致、Unicode空白/UTF-16境界を追加。入力検証はLedgerCreationDraft.ValidateNameへ一本化し、正規化・メッセージ・requestId・HTTP契約は変更しない。ローカルReleaseの関連Client82件（失敗/skipなし）、XML・構造検査・文書リンク・git diff --checkは成功。最終仕様ソース`f0bed95`の[Tests 44860332070](https://github.com/k-o-a-b-c/monetail/actions/runs/44860332070)は初回で成功。製品/検証用WinUI x64 Release（各29件の既存WUI2011警告・0エラー）、製品起動、全36シナリオ/874確認（connection-flow148）、個別3シナリオ・全件照合・撮影・不正指定拒否・計測が成功した。[Client/Presentationジョブ136712050636](https://github.com/k-o-a-b-c/monetail/actions/runs/44860332070/job/136712050636)でClient全1,210件・Presentation全164件が成功した。変更前は仕様文書コミット`422dd6b`の[Tests 44856943175](https://github.com/k-o-a-b-c/monetail/actions/runs/44856943175)成功を採用する。
 
@@ -183,7 +216,7 @@ PR #225統合後の正本に従い、[LedgerWorkspaceTests](Monetail.Windows.Cli
 
 [StartupBoundaryScenario](Monetail.WinUI.Smoke/StartupBoundaryScenario.cs)は0件は作成・1件以上は選択を確認し、所属1件でも未選択・開く無効で開始し、選択だけでは通信せず、開くの明示操作で1回だけ送信することを検証する。[LedgerChoiceScenario](Monetail.WinUI.Smoke/LedgerChoiceScenario.cs)の明示オープン404/認証失効を所属1件にも拡張し、404で一覧を自動再取得せず、選択と再操作可能状態を維持する。既存の401編集保持・通信失敗/再試行・10秒期限・Window/Page寿命の確認は維持する。
 
-ローカルReleaseの関連Client77件（家計簿・セッション・OAuth・保存）、構造検査・git diff --checkは成功。ソース`184f871`の[Tests 44844043974・再実行](https://github.com/k-o-a-b-c/monetail/actions/runs/44844043974/attempts/2)が成功。Client全1,205件・Presentation全164件（失敗/skipなし）、製品/検証用WinUI x64 Release（各29件の既存WUI2011警告・0エラー）、製品起動、全36シナリオ/845確認（connection-flow119）、個別3シナリオ・全件照合・撮影・不正指定拒否・計測が成功した。変更前はmain `ecbeaaa`の[push Tests 44843593510](https://github.com/k-o-a-b-c/monetail/actions/runs/44843593510)成功を採用する。API/DB/Docker/旧Windows/Windows実保存等の非変更部分はCI選択・同一fingerprintの成功結果を再利用する。選定仕様の正本は[新規利用](../docs/specs/winui/features/ledger-onboarding.md#所属1件以上で開く家計簿)、実装構成は[WinUI構成](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md#起動認証復帰の調停と通常業務の失敗通知)を参照する。
+ローカルReleaseの関連Client77件（家計簿・セッション・OAuth・保存）、構造検査・git diff --checkは成功。ソース`184f871`の[Tests 44844043974・再実行](https://github.com/k-o-a-b-c/monetail/actions/runs/44844043974/attempts/2)が成功。Client全1,205件・Presentation全164件（失敗/skipなし）、製品/検証用WinUI x64 Release（各29件の既存WUI2011警告・0エラー）、製品起動、全36シナリオ/845確認（connection-flow119）、個別3シナリオ・全件照合・撮影・不正指定拒否・計測が成功した。変更前はmain `ecbeaaa`の[push Tests 44843593510](https://github.com/k-o-a-b-c/monetail/actions/runs/44843593510)成功を採用する。API/DB/Docker/旧Windows/Windows実保存等の非変更部分はCI選択・同一fingerprintの成功結果を再利用する。当時の選定仕様は[認証後の画面遷移](https://github.com/k-o-a-b-c/monetail/blob/89381ce9787bb9d9ef535ef8eaefa1192a89f071/docs/specs/winui/features/ledger-onboarding.md#認証後の画面遷移)、実装構成は[WinUI構成](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md#起動認証復帰の調停と通常業務の失敗通知)を参照する。
 
 [初回のWindows CI](https://github.com/k-o-a-b-c/monetail/actions/runs/44844043974/attempts/1)は、家計簿選択を含むconnection-flow119確認が成功した後、既存receipt-memosのReceiptMemoでIME確定Enter後のフォーカス移動を検出して失敗した（focus=ReceiptCategoryChoice、composing=False、保存済みメモ不変）。同じ診断は過去にも発生しており、今回メモ/IMEの製品・試験コードは変更していない。失敗Windowsジョブだけを同一コミットで1回再実行して成功した。期待値・タイムアウトは変更せず、原因は未特定で、再実行成功だけで解決とは扱わない。
 
@@ -1000,7 +1033,7 @@ NuGetパッケージは[共通アクション](../.github/actions/nuget-cache/ac
 
 ## 新版Windowsの手動確認（未実施）
 
-製品起動から接続・ログイン復元・家計簿の行き先へ進む処理を画面へ接続した。人物・科目・支払方法の追加・編集・削除確認・日付入力と共通Enter操作は接続済み。共通順の設定と同一アカウントでの認証後復元も接続済み。時刻入力のUIは未接続。実装後は[認証API](../docs/specs/api/README.md#auth-api)・[文書の入口](../docs/INDEX.md#新版の仕様)・[入力コントロール設計](../docs/specs/winui/common/input.md)の契約に沿って確認する。ARM64、100／125／150／200%の物理端末、モニター間移動・ハイコントラスト・日本語IME・実キー入力、実ブラウザーのパスキー、本番配備・実DB移行は未検証。
+製品起動から接続・ログイン復元・家計簿の行き先へ進む処理を画面へ接続した。人物・科目・支払方法の追加・編集・削除確認・日付入力と共通Enter操作は接続済み。共通順の設定と同一アカウントでの認証後復元も接続済み。時刻入力はレシート・振替の入力画面へ接続済み。実機では[認証API](../docs/specs/api/README.md#auth-api)・[文書の入口](../docs/INDEX.md#新版の仕様)・[入力コントロール設計](../docs/specs/winui/common/input.md)の契約に沿って確認する。ARM64、100／125／150／200%の物理端末、モニター間移動・ハイコントラスト・日本語IME・実キー入力、実ブラウザーのパスキー、本番配備・実DB移行は未検証。
 
 ## 旧Windowsで画面を手動確認する手順（利用者環境では未実施）
 

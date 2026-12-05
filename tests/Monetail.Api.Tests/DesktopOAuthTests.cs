@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Monetail.Authentication;
 using OpenIddict.Abstractions;
 using Xunit;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -19,29 +20,7 @@ public partial class DesktopOAuthTests
     private const string Callback = "http://127.0.0.1:49152/callback/";
 
     [Fact]
-    public async Task InvitationEnrollmentStillRequiresOriginAndCsrfWithBearer()
-    {
-        await using var app = await LoginTestApp.CreateAsync();
-        using var browser = app.Client();
-        await app.LoginAsync(browser);
-        using var native = Native(app);
-        await IssueAsync(app, browser, native);
-        using var noOrigin = await native.PostAsJsonAsync("/auth/enrollment/options", new { });
-        Assert.Equal(HttpStatusCode.Forbidden, noOrigin.StatusCode);
-        native.DefaultRequestHeaders.Add("Origin", LoginTestApp.Origin);
-        using var noCsrf = await native.PostAsJsonAsync("/auth/enrollment/options", new { });
-        Assert.Equal(HttpStatusCode.BadRequest, noCsrf.StatusCode);
-        await LoginTestApp.CsrfAsync(browser);
-        using var issued = await browser.PostAsJsonAsync("/admin/accounts", new { requestId = Guid.NewGuid() });
-        var token = (await issued.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("enrollmentUrl").GetString()!.EnrollmentToken();
-        browser.DefaultRequestHeaders.Authorization = native.DefaultRequestHeaders.Authorization;
-        await LoginTestApp.CsrfAsync(browser);
-        using var valid = await browser.PostAsJsonAsync("/auth/enrollment/options", new { token, displayName = "name" });
-        Assert.Equal(HttpStatusCode.OK, valid.StatusCode);
-    }
-
-    [Fact]
-    public async Task PublicSelfRegistrationStillRequiresOriginAndCsrfWithAValidBearer()
+    public async Task BrowserOnlyRoutesRejectBearerEvenWithACurrentCookieAndCsrf()
     {
         await using var app = await LoginTestApp.CreateAsync();
         await using var factory = app.NewFactory().WithWebHostBuilder(builder => builder.UseSetting("Registration:Mode", "Public"));
@@ -49,16 +28,64 @@ public partial class DesktopOAuthTests
         await app.LoginAsync(browser);
         using var native = Native(app, factory);
         await IssueAsync(app, browser, native);
-        using var noOrigin = await native.PostAsJsonAsync("/auth/self-registration/options", new { displayName = "new" });
-        Assert.Equal(HttpStatusCode.Forbidden, noOrigin.StatusCode);
-        native.DefaultRequestHeaders.Add("Origin", LoginTestApp.Origin);
-        using var noCsrf = await native.PostAsJsonAsync("/auth/self-registration/options", new { displayName = "new" });
-        Assert.Equal(HttpStatusCode.BadRequest, noCsrf.StatusCode);
-        browser.DefaultRequestHeaders.Authorization = native.DefaultRequestHeaders.Authorization;
         await LoginTestApp.CsrfAsync(browser);
-        using var both = await browser.PostAsJsonAsync("/auth/self-registration/options", new { displayName = "new" });
-        Assert.Equal(HttpStatusCode.OK, both.StatusCode);
-        Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers"));
+        var before = app.Database.Snapshot(app.Database.Tables());
+        var paths = new (HttpMethod Method, string Path)[]
+        {
+            (HttpMethod.Get, "/auth/csrf"), (HttpMethod.Get, "/auth/passkeys"),
+            (HttpMethod.Post, "/auth/login/options"), (HttpMethod.Post, "/auth/login/verify"),
+            (HttpMethod.Post, "/auth/enrollment/options"), (HttpMethod.Post, "/auth/enrollment/verify"),
+            (HttpMethod.Post, "/auth/self-registration/options"), (HttpMethod.Post, "/auth/self-registration/verify"),
+            (HttpMethod.Post, "/auth/reauthentication/options"), (HttpMethod.Post, "/auth/reauthentication/verify"),
+            (HttpMethod.Post, "/auth/passkeys/options"), (HttpMethod.Post, "/auth/passkeys/verify"),
+            (HttpMethod.Patch, "/auth/passkeys/key"), (HttpMethod.Delete, "/auth/passkeys/key"),
+            (HttpMethod.Get, "/admin/account-management"), (HttpMethod.Get, "/admin/account-management.js"),
+            (HttpMethod.Get, "/admin/accounts"), (HttpMethod.Post, "/admin/accounts"),
+            (HttpMethod.Post, "/admin/accounts/user/enrollment-invitation"),
+            (HttpMethod.Delete, "/admin/accounts/user/enrollment-invitation"), (HttpMethod.Patch, "/admin/accounts/user/admin-note")
+        };
+        foreach (var client in new[] { native, browser })
+        {
+            client.DefaultRequestHeaders.Authorization = native.DefaultRequestHeaders.Authorization;
+            foreach (var (method, path) in paths)
+            {
+                using var request = new HttpRequestMessage(method, path);
+                if (method != HttpMethod.Get) request.Content = JsonContent.Create(new { });
+                using var response = await client.SendAsync(request);
+                Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+                Assert.Empty(response.Headers.WwwAuthenticate);
+                Assert.Empty(await response.Content.ReadAsByteArrayAsync());
+            }
+        }
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+
+        browser.DefaultRequestHeaders.Authorization = null;
+        var empty = await SendWithEmptyAuthorizationAsync(factory, app.SessionCookie, "/auth/passkeys");
+        Assert.Equal(403, empty.Response.StatusCode);
+        Assert.False(empty.Response.Headers.ContainsKey("WWW-Authenticate"));
+        using var session = await browser.GetAsync("/auth/me");
+        Assert.Equal(HttpStatusCode.OK, session.StatusCode);
+    }
+
+    [Fact]
+    public async Task EnrollmentAndSelfRegistrationStillRequireBrowserCsrf()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        await using var factory = app.NewFactory().WithWebHostBuilder(builder => builder.UseSetting("Registration:Mode", "Public"));
+        using var admin = app.Client(factory);
+        await app.LoginAsync(admin);
+        await LoginTestApp.CsrfAsync(admin);
+        using var issued = await admin.PostAsJsonAsync("/admin/accounts", new { requestId = Guid.NewGuid() });
+        var token = (await issued.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("enrollmentUrl").GetString()!.EnrollmentToken();
+        using var browser = app.Client(factory);
+        using var noCsrf = await browser.PostAsJsonAsync("/auth/self-registration/options", new { displayName = "new" });
+        Assert.Equal(HttpStatusCode.BadRequest, noCsrf.StatusCode);
+        await LoginTestApp.CsrfAsync(browser);
+        using var valid = await browser.PostAsJsonAsync("/auth/enrollment/options", new { token, displayName = "name" });
+        Assert.Equal(HttpStatusCode.OK, valid.StatusCode);
+        using var self = await browser.PostAsJsonAsync("/auth/self-registration/options", new { displayName = "new" });
+        Assert.Equal(HttpStatusCode.OK, self.StatusCode);
+        Assert.Equal(2L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers"));
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_self_registration_completions"));
     }
 
@@ -97,7 +124,7 @@ public partial class DesktopOAuthTests
         using var opened = await native.PostAsync($"/ledgers/{ledger.LedgerId}/open", null);
         Assert.Equal(HttpStatusCode.OK, opened.StatusCode);
         Assert.Equal(ledger, await opened.Content.ReadFromJsonAsync<Monetail.Api.Features.Monetail.Ledgers.LedgerResponse>());
-        Assert.Equal(ledger.LedgerId, app.Database.Scalar("SELECT last_opened_ledger_id FROM ledger_navigation"));
+        Assert.Equal(DbUuid(ledger.LedgerId), app.Database.Scalar("SELECT last_opened_ledger_id FROM ledger_navigation"));
         using var resumed = await native.PostAsync("/ledgers/open-last", null);
         Assert.Equal(HttpStatusCode.OK, resumed.StatusCode);
         var previous = await resumed.Content.ReadFromJsonAsync<JsonElement>();
@@ -138,7 +165,7 @@ public partial class DesktopOAuthTests
         Assert.Equal(original.GetProperty("expiresAtUtc").GetString(), current.GetProperty("expiresAtUtc").GetString());
         Assert.Equal(original.GetProperty("verifiedAtUtc").GetString(), current.GetProperty("verifiedAtUtc").GetString());
         Assert.Equal(2L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions"));
-        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE RevokedAtUtc IS NOT NULL"));
+        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE revoked_at_utc IS NOT NULL"));
         using var create = await native.PostAsJsonAsync("/ledgers", new { name = "Windowsからの家計簿", requestId = Guid.NewGuid() });
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         var list = await native.GetFromJsonAsync<JsonElement>("/ledgers");
@@ -243,9 +270,9 @@ public partial class DesktopOAuthTests
         var tokens = await IssueAsync(app, browser, native);
         switch (change)
         {
-            case "disabled": app.Database.Execute("UPDATE AspNetUsers SET IsEnabled=0"); break;
-            case "session": app.Database.Execute("UPDATE auth_sessions SET RevokedAtUtc='2026-10-28'"); break;
-            case "expired": app.Database.Execute("UPDATE auth_sessions SET ExpiresAtUtc='2000-01-01'"); break;
+            case "disabled": app.Database.Execute("UPDATE AspNetUsers SET is_enabled=0"); break;
+            case "session": app.Database.Execute("UPDATE auth_sessions SET revoked_at_utc='2026-10-28'"); break;
+            case "expired": app.Database.Execute("UPDATE auth_sessions SET expires_at_utc='2000-01-01'"); break;
         }
         using var read = await native.GetAsync("/ledgers");
         Assert.Equal(HttpStatusCode.Unauthorized, read.StatusCode);
@@ -345,6 +372,60 @@ public partial class DesktopOAuthTests
     }
 
     [Fact]
+    public async Task DualSchemeChallengesDistinguishMissingCredentialsFromInvalidBearer()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var anonymous = app.Client();
+        using var missing = await anonymous.GetAsync("/auth/me");
+        AssertChallenge(missing, "Bearer");
+
+        using var browser = app.Client();
+        await app.LoginAsync(browser);
+        var empty = await SendWithEmptyAuthorizationAsync(app.Factory, app.SessionCookie, "/ledgers");
+        Assert.Equal(401, empty.Response.StatusCode);
+        Assert.Equal("Bearer", empty.Response.Headers.WWWAuthenticate.ToString());
+
+        foreach (var (header, challenge) in new[]
+        {
+            ("Basic value", "Bearer"), ("Bearer invalid", "Bearer error=\"invalid_token\"")
+        })
+        {
+            Assert.True(browser.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", header));
+            using var rejected = await browser.GetAsync("/ledgers");
+            AssertChallenge(rejected, challenge);
+            browser.DefaultRequestHeaders.Remove("Authorization");
+        }
+
+        using var native = Native(app);
+        await IssueAsync(app, browser, native);
+        app.Database.Execute("UPDATE auth_sessions SET revoked_at_utc=created_at_utc");
+        using var bearer = await native.GetAsync("/auth/me");
+        AssertChallenge(bearer, "Bearer error=\"invalid_token\"");
+        using var cookie = await browser.GetAsync("/auth/me");
+        AssertChallenge(cookie, "Bearer");
+    }
+
+    // HttpClientの既定ヘッダーでは空の値が転送されないため、サーバーの要求に空のヘッダーを与える。
+    private static Task<Microsoft.AspNetCore.Http.HttpContext> SendWithEmptyAuthorizationAsync(
+        WebApplicationFactory<Program> factory, string sessionCookie, string path) =>
+        factory.Server.SendAsync(http =>
+        {
+            http.Request.Method = "GET";
+            http.Request.Scheme = "https";
+            http.Request.Host = new("monetail.example.test");
+            http.Request.Path = path;
+            http.Request.Headers.Cookie = sessionCookie.Split(';')[0];
+            http.Request.Headers.Authorization = "";
+        });
+
+    private static void AssertChallenge(HttpResponseMessage response, string challenge)
+    {
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal(challenge, Assert.Single(response.Headers.WwwAuthenticate).ToString());
+        Assert.Null(response.Headers.Location);
+    }
+
+    [Fact]
     public async Task InvalidOAuthRequestsAndPasskeyRequestsShareOneIpQuota()
     {
         await using var app = await LoginTestApp.CreateAsync();
@@ -357,6 +438,10 @@ public partial class DesktopOAuthTests
         await LoginTestApp.CsrfAsync(browser);
         using var limited = await browser.PostAsJsonAsync("/auth/login/options", new { });
         Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        Assert.InRange(limited.Headers.RetryAfter!.Delta!.Value.TotalSeconds, 0, 60);
+        using var limitedOAuth = await browser.PostAsync("/connect/token", new FormUrlEncodedContent([]));
+        Assert.Equal(HttpStatusCode.TooManyRequests, limitedOAuth.StatusCode);
+        Assert.InRange(limitedOAuth.Headers.RetryAfter!.Delta!.Value.TotalSeconds, 0, 60);
     }
 
     [Fact]
@@ -402,11 +487,18 @@ public partial class DesktopOAuthTests
         await app.LoginAsync(browser);
         using var native = Native(app);
         await IssueAsync(app, browser, native);
-        using var before = await native.GetAsync("/admin/accounts");
+        using var before = await native.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.OK, before.StatusCode);
+        Assert.True((await before.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("isGlobalAdmin").GetBoolean());
+        using var browserBefore = await browser.GetAsync("/admin/accounts");
+        Assert.Equal(HttpStatusCode.OK, browserBefore.StatusCode);
+
         app.Database.Execute("DELETE FROM AspNetUserRoles");
-        using var after = await native.GetAsync("/admin/accounts");
-        Assert.Equal(HttpStatusCode.Forbidden, after.StatusCode);
+        using var after = await native.GetAsync("/auth/me");
+        Assert.Equal(HttpStatusCode.OK, after.StatusCode);
+        Assert.False((await after.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("isGlobalAdmin").GetBoolean());
+        using var browserAfter = await browser.GetAsync("/admin/accounts");
+        Assert.Equal(HttpStatusCode.Forbidden, browserAfter.StatusCode);
         await using var scope = app.Factory.Services.CreateAsyncScope();
         var manager = scope.ServiceProvider.GetRequiredService<IOpenIddictTokenManager>();
         var revokedCount = 0;
@@ -437,6 +529,8 @@ public partial class DesktopOAuthTests
         app.Database.Execute("DROP TABLE auth_sessions");
         using var response = await native.GetAsync("/ledgers");
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Empty(response.Headers.WwwAuthenticate);
+        Assert.Null(response.Headers.RetryAfter);
         Assert.DoesNotContain("auth_sessions", await response.Content.ReadAsStringAsync());
         Assert.DoesNotContain(tokens.GetProperty("access_token").GetString()!, await response.Content.ReadAsStringAsync());
         Assert.DoesNotContain("auth_sessions", app.Database.Tables());
@@ -445,16 +539,16 @@ public partial class DesktopOAuthTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task StructuralChecksRunBeforeListeningAndNotDuringAuthenticatedRequests(bool missingTrigger)
+    public async Task StructuralChecksRunBeforeListeningAndNotDuringAuthenticatedRequests(bool missingBusinessIndex)
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var browser = app.Client();
         await app.LoginAsync(browser);
         using var native = Native(app);
         await IssueAsync(app, browser, native);
-        var objectName = missingTrigger ? "trg_tax_rate_history_overlap_update" : "UserNameIndex";
+        var objectName = missingBusinessIndex ? "ix_tax_rate_history_category_period" : "UserNameIndex";
         var definition = (string)app.Database.Scalar($"SELECT sql FROM sqlite_schema WHERE name='{objectName}'")!;
-        app.Database.Execute($"DROP {(missingTrigger ? "TRIGGER" : "INDEX")} {objectName}");
+        app.Database.Execute($"DROP INDEX {objectName}");
         var before = app.Database.Snapshot(app.Database.Tables());
         foreach (var client in new[] { browser, native })
         {

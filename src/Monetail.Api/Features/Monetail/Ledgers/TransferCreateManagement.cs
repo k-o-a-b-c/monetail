@@ -7,13 +7,13 @@ namespace Monetail.Api.Features.Monetail.Ledgers;
 
 public sealed partial class LedgerManagementService
 {
-    public Task<object> CreateTransferAsync(string ledger, LedgerPayload payload, CurrentSession actor, CancellationToken token)
+    public Task<object> CreateTransferAsync(Guid ledger, LedgerPayload payload, CurrentSession actor, CancellationToken token)
     {
-        var owners = new HashSet<string>(StringComparer.Ordinal);
-        bool Permission(LedgerMember member) => member.Role == "Admin" || member.Role == "Editor" && owners.All(owner => owner == member.PersonId);
+        var owners = new HashSet<Guid>();
+        bool Permission(LedgerMember member) => member.Role == LedgerRole.Admin || member.Role == LedgerRole.Editor && owners.All(owner => owner == member.PersonId);
         return InLedgerAsync(ledger, actor, Permission, async _ =>
         {
-            var input = TransferCreateInput.Decode(payload); var hash = OperationRequest.Hash(ledger, input.Canonical());
+            var input = TransferCreateInput.Decode(payload); var hash = OperationRequest.Hash(ledger.ToString("N"), input.Canonical());
             var previous = await PreviousAsync(input.RequestId, "transfer.create", hash, actor, token);
             await ReceiptPaymentAccessAsync(ledger, input.FromPaymentMethodId, owners, actor, token);
             await ReceiptPaymentAccessAsync(ledger, input.ToPaymentMethodId, owners, actor, token);
@@ -21,7 +21,7 @@ public sealed partial class LedgerManagementService
             if (previous is not null) return new TransferCreatedResult(previous.ResultId);
             await ValidateTransferPeriodsAsync(ledger, input, token);
             await RequireMemberAsync(ledger, actor, Permission, token);
-            var id = Guid.CreateVersion7().ToString("N"); var now = Now;
+            var id = Guid.CreateVersion7(); var now = Now;
             context.Add(new LedgerTransfer
             {
                 LedgerId = ledger, Id = id, TransactionAt = input.TransactionAt, Name = input.Name,
@@ -40,7 +40,7 @@ public sealed partial class LedgerManagementService
         }, token);
     }
 
-    private async Task ValidateTransferPeriodsAsync(string ledger, TransferCreateInput input, CancellationToken token)
+    private async Task ValidateTransferPeriodsAsync(Guid ledger, TransferCreateInput input, CancellationToken token)
     {
         var day = DateOnly.FromDateTime(input.TransactionAt);
         foreach (var (id, field) in new[] { (input.FromPaymentMethodId, "fromPaymentMethodId"), (input.ToPaymentMethodId, "toPaymentMethodId") })

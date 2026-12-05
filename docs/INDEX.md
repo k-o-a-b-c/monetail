@@ -10,8 +10,7 @@
 | 業務規則・計算・権限 | [業務仕様](specs/business/README.md) |
 | 認証・アカウント管理、業務API、実装台帳 | [API仕様](specs/api/README.md) |
 | DB共通・機能別仕様、実装台帳 | [DB仕様](specs/db/README.md) |
-| WinUIの機能別仕様・画面台帳 | [WinUI仕様](specs/winui/README.md)・[画面台帳・未決定事項](specs/winui/screen-inventory.md) |
-| WinUI共通のレイアウト・高DPI・入力操作 | [UI設計](../UI_DESIGN.md)・[ホームと共通フィルター](../UI_DESIGN.md#ホーム)・[入力コントロール](specs/winui/common/input.md) |
+| WinUIの共通仕様・機能別仕様・画面台帳 | [WinUI仕様](specs/winui/README.md)・[画面台帳・未決定事項](specs/winui/screen-inventory.md) |
 | Webでの登録・ログイン・パスキー・アカウント管理 | [Webの認証画面](specs/web/onboarding.md#ブラウザーでの登録モード) |
 | Webでの家計簿への参加・招待エラー | [Webの参加確認](specs/web/ledger-invitations.md#家計簿の参加確認結果) |
 

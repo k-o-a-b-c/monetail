@@ -14,11 +14,11 @@ public sealed class TaxCategory
 /// <summary>両端を含む期間と、その期間の税率（百分率）。保存済み取引の参照先にはしない。</summary>
 public sealed class TaxRateHistory
 {
-    public string Id { get; set; } = null!;
+    public Guid Id { get; set; }
     public string TaxCategoryCode { get; set; } = null!;
     public DateOnly ValidFrom { get; set; }
     public DateOnly? ValidTo { get; set; }
     // DecimalをSQLiteのTEXTに保存し、REALへの変換による丸めを避ける。NULLは全区分で税なし（ExemptはNULL必須）。
     public decimal? Rate { get; set; }
-    public string Revision { get; set; } = null!;
+    public Guid Revision { get; set; }
 }

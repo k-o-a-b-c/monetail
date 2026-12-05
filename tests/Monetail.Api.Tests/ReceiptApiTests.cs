@@ -69,15 +69,9 @@ public sealed partial class ReceiptWriteApiTests
     {
         await using var f = await RecordApiFixture.Create();
         var id = await f.CreateReceipt(f.Input());
-        // 新しいCHECKを迂回して、旧DBに残り得る空文字のデータを再現する。
-        f.App.Database.Execute("PRAGMA ignore_check_constraints=ON");
-        try
-        {
-            f.App.Database.Execute("UPDATE ledger_receipts SET memo=''");
-            f.App.Database.Execute("UPDATE ledger_receipt_groups SET memo=''");
-            f.App.Database.Execute("UPDATE ledger_receipt_details SET memo=''");
-        }
-        finally { f.App.Database.Execute("PRAGMA ignore_check_constraints=OFF"); }
+        f.App.Database.Execute("UPDATE ledger_receipts SET memo=''");
+        f.App.Database.Execute("UPDATE ledger_receipt_groups SET memo=''");
+        f.App.Database.Execute("UPDATE ledger_receipt_details SET memo=''");
         var detail = await f.Get(id);
         Assert.Null(detail["memo"]); Assert.Null(Group(detail)["memo"]); Assert.Null(Line(detail)["memo"]);
         var listing = (await f.Call("GET", null, 200, "?month=2026-11"))!;
@@ -114,6 +108,62 @@ public sealed partial class ReceiptWriteApiTests
         }
     }
 
+    [Theory]
+    [InlineData("2026-02-30T12:00:00")]
+    [InlineData("2026-04-01T24:00:00")]
+    [InlineData("0000-01-01T00:00:00")]
+    [InlineData("2026-04-01 12:00:00")]
+    [InlineData("2026-04-01T12:00:00Z")]
+    [InlineData("2026-04-01T12:00:00.1")]
+    public async Task InvalidTransactionTimestampIsRejectedByPostAndPut(string timestamp)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var input = f.Input();
+        var id = await f.CreateReceipt(input);
+        var update = f.Update(await f.Get(id));
+        input["requestId"] = Guid.NewGuid().ToString("D");
+        input["transactionAt"] = timestamp;
+        update["transactionAt"] = timestamp;
+        var before = f.Snapshot();
+
+        var createError = (await f.Call("POST", input, 400))!;
+        Assert.Equal("invalid_input", createError["code"]!.GetValue<string>());
+        Assert.Equal("transactionAt", createError["field"]!.GetValue<string>());
+        Assert.Equal(before, f.Snapshot());
+        var updateError = (await f.Call("PUT", update, 400, "/" + id))!;
+        Assert.Equal("invalid_input", updateError["code"]!.GetValue<string>());
+        Assert.Equal("transactionAt", updateError["field"]!.GetValue<string>());
+        Assert.Equal(before, f.Snapshot());
+    }
+
+    [Theory]
+    [InlineData("-1")]
+    [InlineData("0.5")]
+    [InlineData("2147483648")]
+    [InlineData("9223372036854775807")]
+    [InlineData("\"not-an-integer\"")]
+    [InlineData("[1]")]
+    public async Task InvalidDetailOrderIsRejectedByPostAndPut(string value)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var input = f.Input();
+        var id = await f.CreateReceipt(input);
+        var update = f.Update(await f.Get(id));
+        input["requestId"] = Guid.NewGuid().ToString("D");
+        Line(input)["displayOrder"] = JsonNode.Parse(value);
+        Line(update)["displayOrder"] = JsonNode.Parse(value);
+        var before = f.Snapshot();
+
+        var createError = (await f.Call("POST", input, 400))!;
+        Assert.Equal("invalid_input", createError["code"]!.GetValue<string>());
+        Assert.Equal("groups[0].details[0].displayOrder", createError["field"]!.GetValue<string>());
+        Assert.Equal(before, f.Snapshot());
+        var updateError = (await f.Call("PUT", update, 400, "/" + id))!;
+        Assert.Equal("invalid_input", updateError["code"]!.GetValue<string>());
+        Assert.Equal("groups[0].details[0].displayOrder", updateError["field"]!.GetValue<string>());
+        Assert.Equal(before, f.Snapshot());
+    }
+
     [Fact]
     public async Task PutRejectsOversizeParentMemoWithoutMutatingExistingReceipt()
     {
@@ -131,11 +181,17 @@ public sealed partial class ReceiptWriteApiTests
     [InlineData("ledger_receipts")]
     [InlineData("ledger_receipt_groups")]
     [InlineData("ledger_receipt_details")]
-    public async Task MemoDatabaseConstraintsRejectEmptyText(string table)
+    public async Task ReceiptReadsNormalizeLegacyEmptyMemosWithoutChangingRows(string table)
     {
         await using var f = await RecordApiFixture.Create();
-        await f.CreateReceipt(f.Input());
-        Assert.Throws<Microsoft.Data.Sqlite.SqliteException>(() => f.App.Database.Execute($"UPDATE {table} SET memo=''"));
+        var id = await f.CreateReceipt(f.Input());
+        f.App.Database.Execute($"UPDATE {table} SET memo=''");
+        var before = f.Snapshot();
+        var detail = await f.Get(id);
+        Assert.Null(detail["memo"]);
+        Assert.Null(Group(detail)["memo"]);
+        Assert.Null(Line(detail)["memo"]);
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Fact]

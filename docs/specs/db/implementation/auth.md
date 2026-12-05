@@ -15,33 +15,31 @@
 
 ## 命名規則
 
-[共通DB仕様](../common.md#命名規則)に従い、現行の独自認証表のPascalCase列をsnake_caseに揃える。AspNetUsersの標準列は維持し、Monetail拡張のIsEnabled・DisplayNameのみ `is_enabled`・`display_name` にマッピングする。独自表のキー・参照先・部分一意索引（現在のConsumedAtUtc・RevokedAtUtcのフィルターを含む）、生SQL、初期化・構造検証・認証関連テストを新しい物理名に整合させる。C#名やAPI名、用途・値の意味、認証・認可契約は変更しない。既存DBの自動変換は行わない。実生成スキーマと動作の検証は未実施。
-
-明示的な制約名・索引名は[共通DB仕様](../common.md#制約名索引名トリガー名)に従う。標準認証モデル・EF Coreの自動生成名は維持し、初期化・構造検証・テストと照合する。制約内容は変更しない。
+工程1-B2で、独自認証表の列をsnake_caseに、自己登録完了記録のIDを `id` に統一した。`AspNetUsers` の拡張列は `is_enabled` と `display_name`。認証コードの部分一意索引は新しい列名を参照する。ハッシュ・要求ID・アカウント単位のキー、Identity・OpenIddict標準名とEF Coreの自動命名規則を維持した。旧構造のDBは初期化とホスト起動時に拒否する。[共通DB仕様](../common.md#命名規則) · [検証](../../../../tests/README.md#db物理名の統一工程1-b2)
 
 ## DB初期化・接続設定
 
-[DB初期化・運用](../../../deployment/api-operations.md#db初期化登録復旧コマンド)に従い、現行DatabaseInitializer・DatabaseSchemaの生成DDL書換と独自トリガー作成を廃止し、EF Core標準のスキーマ生成に集約する。認証ライブラリと業務ホストの共通DB初期化経路を整理し、通常接続のReadWrite・Foreign Keys=Trueと初期化時のみの新規ファイル作成を維持する。接続プール・タイムアウトはプロバイダー既定値を基本とし、既存CLIの30秒キャンセル契約を変更しない。EnsureCreatedAsyncを既存DBの互換性検証の代替にしない。具体的な標準APIの選択は採用版でトランザクションとの組合せを検証して決める。空／未存在DBの作成、初期データとDDLの原子性・失敗時ロールバック、再実行・並行初期化、旧形式・不正DBの非変更、標準Identity・OpenIddictの初期データと既存構造検証を維持する。実DB検証は未実施。
+工程1-B1で実装。空／未存在のファイルに対し、EF Coreの `IRelationalDatabaseCreator.CreateTablesAsync` で表・制約・索引と `HasData` の初期データを同じトランザクションに作成し、構造・初期マスタ・外部キーの確定前検証後にコミットする。検証用の期待構造も同じ標準APIで作る。認証のIdentity・OpenIddictと業務モデルは単一の `ApiDbContext` を使用する。DDL書換・独自トリガーを生成していた `DatabaseSchema` は廃止した。既存非空DBは読取専用で検証し、旧DDL・不足・不正・余分な構造を修復または変換しない。[運用仕様](../../../deployment/api-operations.md#db初期化登録復旧コマンド)
 
 ## Migrationの設計時実行環境（認証・業務共通）
 
-[DB初期化・Migration](../../../deployment/api-operations.md#db初期化登録復旧コマンド)に従い、業務ホストの単一DbContextに対する設計時実行環境を整備する。現行Monetail.Api.csprojはEF Core Sqliteを参照するがDesignパッケージの参照がなく、リポジトリのツールマニフェストも未整備。同正本の設計時実行環境を整備する。Design参照はPrivateAssets等で開発時依存に限定する。認証・業務のモデル構成と実行時設定の一致を確認する。`dotnet tool restore`、`dotnet ef dbcontext info` 等で生成経路を確認し、実DBへ接続・書込せずにモデルを参照できること、Migrationファイル・Snapshot・履歴表が生成されないこと、通常起動・初期化・Docker配布の契約が変わらないことを検証する。Migrationの生成・適用・初回切替手順の実装は対象外。コード変更・実行検証は未実施。
+工程1-Cで実装。ローカルの `dotnet-ef` とDebug限定のDesignパッケージはEF Core 11.0.0に揃える。EFツールは標準ホスト検出で `ApiDbContext` を生成する。設計時と通常実行時はSQLiteプロバイダーとストア登録を共用し、`AddAuthenticationStores` がIdentityのSchemaVersion 3とOpenIddictのEFストア設定を供給する。設計時ホストは固定のインメモリ接続を使い、HTTP待受けとDB初期化は行わない。DockerはRelease構成で復元・発行する。[操作手順](../../../deployment/api-operations.md#db初期化登録復旧コマンド)・[検証](../../../../tests/README.md#migrationの設計時実行環境工程1-c)
 
 ## ジャーナルモード・同期設定
 
-[SQLite接続・耐障害性](../../../deployment/api-operations.md#sqlite接続耐障害性)に従い、新規初期化のWAL設定と、認証・業務・管理CLIの各書込接続のFULL同期を採用する。現行ApiDbContext.Configure・AuthDatabaseServices・DatabaseInitializerに明示的なjournal_mode/synchronous設定はない。EF Core標準のDB作成経路と採用SQLiteの既定値を確認し、必要な最小限の設定だけを追加する。ジャーナル設定をDDLトランザクション外で行う必要性と初期化の並行性・失敗時の空DB再開、既存非空DBの非変換、接続プールの再利用を含む各書込経路のPRAGMA実値、標準チェックポイント、停止バックアップとSQLite Backup APIによる復元を確認する。実DB・実ストレージの耐障害性検証は未実施。
+工程1-B1で実装。空DBへのWAL設定はDDLトランザクション外で行い、設定結果を検証する。既存非空DBのモードは変更しない。採用SQLiteの書込接続は既定の `synchronous=FULL` を用い、通常の接続設定・自動チェックポイントを維持する。実ストレージでの停電・クラッシュ耐久性は未検証。[SQLite接続・耐障害性](../../../deployment/api-operations.md#sqlite接続耐障害性)
 
 ## 初期化の排他制御
 
-[DB初期化・運用](../../../deployment/api-operations.md#db初期化登録復旧コマンド)に従い、DatabaseInitializer.AcquireLockAsyncと`.initialize.lock`による独自排他・再試行を廃止する。既存の非空DBのReadOnly検証を維持し、新規作成経路ではSQLiteの書込権取得後に空/正規構造を再確認し、DDL・初期データ・確定前検証を同一トランザクションで扱う。新規ファイル・空ファイルへの別接続・別プロセスからの同時初期化、先行成功後の再実行、ロック競合時のタイムアウトとキャンセル、失敗時のロールバックと再開、既存DB・親ディレクトリの非変更を実SQLiteで検証する。独自ロックファイルを前提とするテストは標準排他制御の検証へ置換する。実行検証は未実施。
+工程1-B1で実装。初期化専用の非プール接続でSQLiteの書込権を確保し、空／既存を再判定する。WALへの切替が必要な場合は、通常ロックモードで排他トランザクションを開始する。空かつ非WALと再確認した接続だけを排他モードにし、WAL設定とDDLの間も取得済みロックを保持する。WAL設定済みの空DBは通常の書込トランザクションで再初期化できる。いずれも成功・失敗・取消でロックを解放する。通常の認証・業務接続は従来どおりのReadWrite・外部キー有効で開く。空DBへの初期化に失敗した場合はDDL・初期データをロールバックし、WAL設定を保持した空DBを再初期化できる。SQLiteのネイティブなロック待ちはプロバイダーのタイムアウトで戻り、取消はその後も判定する。利用者のDBファイル・親ディレクトリの削除や、独自ロックファイルの作成は行わない。[検証](../../../../tests/README.md#db共通基盤の標準化工程1-b1)
 
 ## 構造検証の実行時点
 
-工程1-Aで実装。ホストの `DatabaseInitializer.ValidateStartupAsync` が読み取り専用接続で必要な構造・初期マスタをHTTP待受け前に検証する。管理CLIの準備検証と `initialize-db` の厳密検証を維持する。認証ルートの要求内構造照会を廃止し、認証・認可・DB障害時の操作別応答を維持する。確認内容は[テスト台帳](../../../../tests/README.md#認証ライブラリの独立化工程1-a)を参照。
+工程1-Aで集約。工程1-B1では標準のホスト起動処理から `DatabaseInitializer.ValidateStartupAsync` を実行し、読み取り専用接続で必要な構造・初期マスタをHTTP待受け前に検証する。管理CLIの準備検証と `initialize-db` の厳密検証を維持する。認証ルートの要求内構造照会を廃止し、認証・認可・DB障害時の操作別応答を維持する。確認内容は[テスト台帳](../../../../tests/README.md#認証ライブラリの独立化工程1-a)を参照。
 
 ## 既定値と初期値
 
-[共通DB仕様](../common.md#既定値と初期値)に従い、AuthUser.IsEnabledのbool初期値falseとAuthDbContextの `HasDefaultValue(false)` を維持し、物理名を `is_enabled` に揃える。未指定のアカウントが無効状態で保存されること、登録完了等の承認済み有効化処理が正しく保存されることを生成スキーマ・実SQLiteで確認する。その他の独自列の初期値はC#側で設定し、標準認証モデルの既定値・初期データは維持する。実DB検証は未実施。
+工程1-B2で `AspNetUsers.is_enabled` にマッピングした。C#とDBの既定値falseを維持し、管理者の招待作成と登録完了による有効化を実SQLiteで検証する。その他の独自列の初期値はC#側で設定する。[共通DB仕様](../common.md#既定値と初期値)
 
 ## 索引の構成
 
@@ -49,10 +47,10 @@
 
 ## UUIDの保存形式
 
-[共通DB仕様](../common.md#uuidの保存)に合わせる。Identity等の標準モデルは維持し、認証IDの生成・検索、認証側の外部キー・要求ID、業務側の認証ID参照を一貫した表記にする。文字列IDとGuidの標準マッピングで大小文字が異なる場合を含め、PK/FK・パラメーター・認証復帰・OAuth等の照合を確認する。現行の全経路、採用版の実生成スキーマ・実DB動作は未検証。
+[共通DB仕様](../common.md#uuidの保存)に合わせる。Identity等の標準モデルは維持し、認証IDの生成・検索、認証側の外部キー・要求ID、業務側の認証ID参照を一貫した表記にする。文字列IDとGuidの標準マッピングで大小文字が異なる場合を含め、PK/FK・パラメーター・認証復帰・OAuth等の照合を確認する。DEC-515に従い、全発行経路でUUID v4とD形式へ統一する変更は工程2-Cで行う。標準の文字列キーを維持する。現行の全経路、採用版の実生成スキーマ・実DB動作は未検証。
 
 ## UTC日時の保存
 
-[共通DB仕様](../common.md#日付時刻日時の保存)に従う。セッション・登録コード・作成成功記録等のUTC日時の保存と読取時のKind、期限判定・本人確認・失効・OAuthとの整合を採用版で検証する。Identity・OpenIddict固有の標準モデルは維持する。
+工程1-B3で、独自認証モデルのUTC列はSQLite標準日時で保存し、EFで読み込むときに `DateTimeKind.Utc` を設定する。小数秒とNULLを保持する。Identity・OpenIddictの標準モデルおよびセッション期限・本人確認判定は維持する。[共通DB仕様](../common.md#日付時刻日時の保存)
 
 参照コード: [ApiDbContext](../../../../src/Monetail.Api/Persistence/ApiDbContext.cs)、[認証モデル](../../../../src/Monetail.Authentication)、[管理メモ](../../../../src/Monetail.Authentication/Accounts/AccountAdminNote.cs)。認証ライブラリへの移行は[API構成](../../../architecture/api.md#認証ライブラリとdb)を参照する。実DBの生成・検査・テストは本整理では未実施。

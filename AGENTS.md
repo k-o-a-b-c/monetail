@@ -17,7 +17,7 @@
 
 ## 調査・実装
 - 最初に[docs/INDEX.md](docs/INDEX.md)から対象の正本を選び、検索・差分を使って必要箇所だけ読む。履歴・統合済み案内・大量ログや確認済み全文の再取得は、変更・疑義がある場合に限る。
-- 旧版に対応する新WinUI機能は、着手前に旧版のDesigner・イベント、新版正本・現行実装を照合する。コントロール、行数、初期値・未選択、フォーカス・キー操作、編集・削除・保存を確認し、見た目から動作を推定しない。差分を「新版の確定変更・旧版継承・未決定」に分け、新版の確定仕様を優先する。未承認の入力・操作・初期値は追加しない。詳細は[UI_DESIGN.md](UI_DESIGN.md#4-実装検証)。
+- 旧版に対応する新WinUI機能は、着手前に旧版のDesigner・イベント、新版正本・現行実装を照合する。コントロール、行数、初期値・未選択、フォーカス・キー操作、編集・削除・保存を確認し、見た目から動作を推定しない。差分を「新版の確定変更・旧版継承・未決定」に分け、新版の確定仕様を優先する。未承認の入力・操作・初期値は追加しない。詳細は[WinUI画面契約の確認項目](.agents/skills/monetail-winui-architecture/SKILL.md#画面契約の確認)。
 - **標準機能・既定動作を優先する**。標準規格、フレームワーク、採用ライブラリで満たせる要件に独自仕様・独自実装を追加しない。独自化は業務要件・セキュリティ・データ整合性等の合理的な理由がある場合に限る。既存の独自仕様も見直し対象とするが、確定済み契約の変更は利用者の承認を得る。
 - **既存コードの維持を前提としない**。対象範囲で再利用と削除・再構成・置換を比較し、確定要件を満たす最も単純で保守しやすい構造を選ぶ。一方、変更は依頼対象と必要な境界に限定し、無関係なリファクタリング・一括整形・先回りの抽象化を避け、置換で不要になったコードは削除する。
 - **確定済み契約を維持**する。業務仕様、API/DB、認証・セキュリティ、データ整合性、入力・画面遷移、401復帰などを設計都合で変更しない。Codex向け指示にも再設計・置換の許容、維持する契約、検証可能な完了条件を明示する。並列作業は独立部分に限って範囲・成果物を分け、重要箇所は独立レビューする。
@@ -27,7 +27,7 @@
 - `.env`を変更・コミットせず、秘密情報や実データもコミットしない。
 
 ## WinUIの構造
-- 画面の追加・遷移・生成/解放・MainWindow分離・レビューでは[monetail-winui-architecture](.agents/skills/monetail-winui-architecture/SKILL.md)、XAML・コントロール選定前は[winui-design](.agents/skills/winui-design/SKILL.md)、コードレビューでは[winui-code-review](.agents/skills/winui-code-review/SKILL.md)、業務UIでは[windows-lob-xaml](.agents/skills/windows-lob-xaml/SKILL.md)を必ず参照する。画面・操作は[UI_DESIGN.md](UI_DESIGN.md)、入力・キー操作は[入力コントロール設計](docs/specs/winui/common/input.md)、業務契約は対象機能の正本を優先する。
+- 画面の追加・遷移・生成/解放・MainWindow分離・レビューでは[monetail-winui-architecture](.agents/skills/monetail-winui-architecture/SKILL.md)、XAML・コントロール選定前は[winui-design](.agents/skills/winui-design/SKILL.md)、コードレビューでは[winui-code-review](.agents/skills/winui-code-review/SKILL.md)、業務UIでは[windows-lob-xaml](.agents/skills/windows-lob-xaml/SKILL.md)を必ず参照する。画面・操作は[WinUI仕様](docs/specs/winui/README.md)、入力・キー操作は[入力コントロール設計](docs/specs/winui/common/input.md)、業務契約は対象機能の正本を優先する。
 - **MVVM・責務分離と必要時生成を基本とする**。業務・編集状態の正本はClientに置き、View/VM間で重複させない。複雑な画面はPresentationのViewModelへ表示状態・Commandを分離し、ViewにはUI固有処理を残せる。単純な画面に不要なVM・独自基盤を作らない。標準の`Frame`/`Page`、Fluent、遅延生成・解放を優先し、新規の構造違反を作らない。未保存保護・401復帰等の例外契約を維持し、WinUI PRでは画面寿命・認証復帰・イベント解放などを影響範囲で確認する。未検証事項を明示し、未導入の自動構造検査を成功扱いしない。詳細は同Skill。
 
 ## APIの設計・実装・レビュー
@@ -40,6 +40,7 @@
 ## 文書の正本と履歴
 - **技術に依存しない業務規則は[業務仕様](docs/specs/business/README.md)へ機能単位で移行し、[記載ルール](docs/specs/business/README.md#記載範囲記載ルール)に従う。** 移行済みの業務規則はAPI・DB・画面で再定義せず、各層の入出力・検証順序・保証・操作はそれぞれの正本に残す。未移行の規則は既存正本を維持する。
 - **機能別API正本には確定した最終契約だけを書く。** 旧仕様との差分、変更経緯、実装状況、移行手順、提案・未決定事項は正本の外で管理する。要求・応答の確定項目を列挙し、廃止項目の不在を重ねて説明しない。作成・変更・レビューは[API仕様の記載ルール](docs/specs/api/README.md#1-api仕様書の記載範囲)に従う。
+- **WinUIの画面契約は[共通仕様と機能別仕様](docs/specs/winui/README.md#記載範囲と記述形式)に置く。** 表示・操作・入力・画面復帰を記載し、実装の責務や寿命は構成文書、実装状況・未決定事項は画面台帳で管理する。
 - APIの実装状況は[API実装台帳](docs/specs/api/README.md#3-機能別の実装状況契約参照先)で管理する。確定契約または実装変更により未対応差分・状態が変わるときは、同じPRで該当する分割台帳と、状態等が変わる場合は入口の該当行だけを更新する。WinUIの実装状況は[画面台帳](docs/specs/winui/screen-inventory.md)を参照する。
 - [文書の入口](docs/INDEX.md)から参照する。新版の業務・API・DB・画面仕様は `docs/specs/`、構成は `docs/architecture/`、旧Windows版は `docs/legacy/`、新旧比較と引継ぎは `docs/migration/`、配備・運用は `docs/deployment/`、過去の判断と記録は `docs/history/` に置く。
 - 正本は1か所とし、他文書は直接リンクする。移管後の重複や案内専用文書は削除する。番号付き文書名を使わず、DEC等の判断識別子は維持する。[ロードマップ](docs/INDEX.md#ロードマップ)は優先順位、[tests/README.md](tests/README.md)はテスト・CIの正本。
