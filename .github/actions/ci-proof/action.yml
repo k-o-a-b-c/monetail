@@ -23,7 +23,7 @@ outputs:
 runs:
   using: composite
   steps:
-    - uses: actions/cache/restore@v4
+    - uses: actions/cache/restore@v6
       id: restore
       continue-on-error: true
       if: inputs.mode == 'restore' && inputs.needed == 'true' && inputs.force != 'true'
@@ -41,7 +41,7 @@ runs:
         CI_FORCE: ${{ inputs.force }}
         CI_CACHE_HIT: ${{ steps.restore.outputs.cache-hit }}
       run: python3 .github/scripts/ci_plan.py proof
-    - uses: actions/cache/save@v4
+    - uses: actions/cache/save@v6
       continue-on-error: true
       if: inputs.mode == 'save' && inputs.needed == 'true'
       with:
