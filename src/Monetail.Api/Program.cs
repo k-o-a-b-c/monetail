@@ -5,6 +5,15 @@ using Monetail.Api.Features.Monetail.Ledgers;
 using Monetail.Api.Http;
 using Monetail.Api.Persistence;
 
+if (EF.IsDesignTime)
+{
+    // 標準のホスト検出にモデルを渡す。設定を読まず、ファイルDBにも接続しない。
+    var designBuilder = Host.CreateEmptyApplicationBuilder(settings: null);
+    designBuilder.Services.AddApiDatabaseStores("Data Source=:memory:;Foreign Keys=True;Pooling=False");
+    using var designHost = designBuilder.Build();
+    return;
+}
+
 var command = args.FirstOrDefault();
 if (command == "sync-tax-rates")
 {

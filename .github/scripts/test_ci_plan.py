@@ -51,6 +51,9 @@ class FingerprintTests(unittest.TestCase):
     def test_api_shard_table_invalidates_only_api_proof(self):
         self.assert_changed("tests/Monetail.Api.Tests/api-shards.json", "api")
 
+    def test_ef_tool_manifest_invalidates_only_api_proof(self):
+        self.assert_changed(".config/dotnet-tools.json", "api")
+
     def test_legacy_comparison_inputs_invalidate_api_proof(self):
         self.assert_changed("tests/CalculationTests/CalculationTests.vbproj", "api", "calculations")
 

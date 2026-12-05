@@ -56,6 +56,12 @@ SQLite移行・旧DB照合テストは[旧版の元DDLと更新SQL](../docs/lega
 - 2,232件と工程1-B3当初の2,211件の全列挙を、Theoryの引数と出現回数を含めて照合した。2,178件は表示名一致、32件は改名・承認済み制約に応じた期待値変更、22件は補助CHECKの廃止に伴う削除で、保存・再送検証を1件追加していた。削除した22件分の入力検証は[税率同期CLI](Monetail.Api.Tests/TaxRateSyncCommandTests.cs)の不正日付10件、[レシートAPI](Monetail.Api.Tests/ReceiptApiTests.cs)の取引日時6件・明細順位6件で確認する。非整数の順位はHTTPで指定できる不正型を使い、いずれも失敗時のDB非変更も検証する。
 - [明細・振替のDB制約](Monetail.Api.Tests/ReceiptSchemaTests.cs)、[科目と税率のDB制約](Monetail.Api.Tests/CategoryTaxSchemaTests.cs)、[税率同期CLI](Monetail.Api.Tests/TaxRateSyncCommandTests.cs)で、確定済みの値域・期間・FK・列挙値とDecimal精度・NULLと0の区別を確認する。形式検証は各API・CLIの異常系で確認する。工程1-B2の構造のDBは非変更で拒否する。実運用DBでの操作は検証範囲外。
 
+## Migrationの設計時実行環境（工程1-C）
+
+[設計時ホストのスモーク](Monetail.Api.Tests/ef-design-time-smoke.sh)をLinuxでリポジトリのルートからBashで実行する（Python 3と `sha256sum` を使用）。CIの `api-foundation` でも実行する。ローカルツール復元・Debugビルド後に `dbcontext info` を実行し、接続設定なし・未存在ファイルの指定・既存の隔離SQLiteの指定で同じインメモリ設定を返すこと、DBの新規作成やファイルの変更がないことを確認する。
+
+`dbcontext script` が出力したモデルのSQLを検証用のメモリ内で評価し、通常の `initialize-db` が作成したSQLiteと全111スキーマ項目および初期データを照合する。Identityのパスキー表、OpenIddictの表・デスクトップ公開クライアント、業務表が含まれ、Migration履歴表がないことを検証する。通常起動と初期化の回帰は既存のAPIテストと[Dockerスモーク](Monetail.Api.Tests/docker-smoke.sh)で確認し、ReleaseイメージにDesignパッケージが含まれないことも検査する。
+
 ## 認証ライブラリの独立化（工程1-A）
 
 [AuthLibraryTests](Monetail.Api.Tests/AuthLibraryTests.cs)は、APIホストとCLI相当の登録の両方で基底・具象DbContextとOpenIddictの同一Scoped実体、別scopeの分離、Identityと業務の書込を含む実SQLiteの一括ロールバックを検証する。業務モデルを持たないホストでは、認証テーブル、管理者招待、認証画面、CSRF、OAuth Discoveryに加え、合成パスキーによる招待登録とログイン、本人情報取得、ログアウト後の旧セッションCookieの拒否までを同じホストで検証する。

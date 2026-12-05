@@ -14,8 +14,13 @@ public static class ApiDatabaseServices
         connection.Mode = SqliteOpenMode.ReadWrite;
         connection.ForeignKeys = true;
 
-        services.AddDbContext<AuthDbContext, ApiDbContext>(options => ApiDbContext.Configure(options, connection.ToString()));
-        services.AddAuthenticationStores();
+        services.AddApiDatabaseStores(connection.ToString());
         services.AddScoped<DatabaseInitializer>();
+    }
+
+    internal static void AddApiDatabaseStores(this IServiceCollection services, string connectionString)
+    {
+        services.AddDbContext<AuthDbContext, ApiDbContext>(options => ApiDbContext.Configure(options, connectionString));
+        services.AddAuthenticationStores();
     }
 }
