@@ -17,7 +17,7 @@ cd <AppName>
 Run `winapp new --list` to discover the currently installed template short names. Do not install the template pack separately and do not create the output directory first.
 
 **Existing app** — read the `.csproj` to understand:
-- `<TargetFramework>` (e.g., `net10.0-windows10.0.26100.0`)
+- `<TargetFramework>` (e.g., `net11.0-windows10.0.26100.0`)
 - `<PackageReference>` versions (WindowsAppSDK, CommunityToolkit)
 - Project structure and established patterns
 
@@ -62,7 +62,7 @@ Run attached with `--debug-output` and **invoke it with `mode: "async"`**, then 
 |-------|-----|
 | Developer Mode not enabled | Settings → System → For developers → On |
 | CS0234/CS0246 missing type | Add `using` or `dotnet add package` |
-| NETSDK1136 platform required | Target a Windows TFM (for example `net10.0-windows10.0.26100.0`); use `-f <windows-tfm>` when the project already multi-targets |
+| NETSDK1136 platform required | Target a Windows TFM (for example `net11.0-windows10.0.26100.0`); use `-f <windows-tfm>` when the project already multi-targets |
 | XLS0414 XAML type not found | Add `xmlns` declaration |
 | XDG0062 binding path missing | Check `x:Bind` property exists on ViewModel |
 | Dynamic bound value does not update | Check effective mode, including inherited `x:DefaultBindMode`; use `OneWay`/`TwoWay` and change notifications where needed |
@@ -80,7 +80,7 @@ Run attached with `--debug-output` and **invoke it with `mode: "async"`**, then 
 |-------------|----------------------------|
 | Windows | Windows 10 v1903+ and the app's OS requirements |
 | Developer Mode | Enabled for development deployment |
-| .NET SDK | 8.0.100 minimum **plus the SDK required by the app's TFM** (e.g., .NET 10 for `net10.0-windows…`) |
+| .NET SDK | 8.0.100 minimum **plus the SDK required by the app's TFM** (e.g., .NET 11 for `net11.0-windows…`) |
 | WinApp CLI | 0.7+ |
 | Native AOT only | MSVC C++ build tools (Visual Studio or Build Tools, **Desktop development with C++** workload, target-architecture tools); not needed for normal builds |
 

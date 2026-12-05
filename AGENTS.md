@@ -2,7 +2,7 @@
 
 ## 技術・参照先
 
-- 旧版: VB.NET / WinForms / .NET Framework 4.8 / SQLite。新版Windows: C# / .NET 10 / WinUI 3（Windows 11のみ・高DPI）。API: C# / ASP.NET Core / .NET 11（Windows版と独立ビルド）。詳細は[構成](docs/INDEX.md#新版のアーキテクチャ)。
+- 旧版: VB.NET / WinForms / .NET Framework 4.8 / SQLite。新版Windows: C# / .NET 11 / WinUI 3（Windows 11のみ・高DPI）。API: C# / ASP.NET Core / .NET 11（Windows版と独立ビルド）。詳細は[構成](docs/INDEX.md#新版のアーキテクチャ)。
 - 識別子は英語、コメントは日本語。C#の型・プロパティはPascalCase、JSONはcamelCase、DB物理名は[共通DB仕様](docs/specs/db/common.md#命名規則)に従う。
 - [.editorconfig](.editorconfig)に従い、独立した複数文を1行に詰めず、分岐・例外処理・複数文ラムダを適切に改行する。変更箇所だけ整形し、無関係な整形はテスト・差分を確認する別PRとする。段階的整形の完了まで全体書式検査をCI必須にしない。
 

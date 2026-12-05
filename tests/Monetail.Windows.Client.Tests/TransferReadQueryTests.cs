@@ -32,11 +32,20 @@ public sealed partial class TransfersWorkspaceTests
         await f.Workspace.ListAsync(new("0001-01", q: text)); Assert.Single(f.Requests);
     }
 
-    [Fact]
-    public async Task TransferSuggestionsPreserveOriginalNamesOrderHasMoreAndQueryEncoding()
+    [Theory]
+    [InlineData(" ＡＴＭ&+/ ")]
+    [InlineData(" ＡＴＭ&+/  ")]
+    [InlineData(" ATM&+/ ")]
+    public async Task TransferSuggestionsPreserveOriginalNamesOrderHasMoreAndQueryEncoding(string search)
     {
-        var values = Enumerable.Range(0, 100).Select(i => i.ToString("000") + new string('名', 97)).Reverse().ToArray(); var search = " ＡＴＭ&+/ ";
-        using var f = new Fixture(request => { Assert.EndsWith("/transfer-suggestions", request.RequestUri!.AbsolutePath); Assert.Equal(search, Query(request)["q"]); return Json(new { suggestions = values, hasMore = true }); });
+        var values = Enumerable.Range(0, 100).Select(i => i.ToString("000") + new string('名', 97)).Reverse().ToArray();
+        using var f = new Fixture(request =>
+        {
+            Assert.EndsWith("/transfer-suggestions", request.RequestUri!.AbsolutePath);
+            Assert.Equal("?q=" + Uri.EscapeDataString(search), request.RequestUri.Query);
+            Assert.Equal(search, Query(request)["q"]);
+            return Json(new { suggestions = values, hasMore = true });
+        });
         var result = await f.Workspace.SuggestAsync(new(search)); Assert.Equal(values, result.Suggestions); Assert.True(result.HasMore); Assert.Single(f.Requests);
     }
 

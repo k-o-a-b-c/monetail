@@ -2,14 +2,14 @@
 
 [← 全体構成の入口](../INDEX.md#新版のアーキテクチャ)
 
-同じリポジトリの`src/Monetail.Api/`にC#／ASP.NET Core／.NET 11 STSの独立プロジェクトを置く。Windows版のプロジェクト・モデルは参照しない。既存Windows版DBの一度きりのSQL引継ぎは[旧DBの引継ぎ](../migration/legacy-database.md)、Windows版を先にAPIへ接続する方針は[ロードマップ](../INDEX.md#ロードマップ)を参照する。リポジトリ直下にSDKを固定する`global.json`は置かず、API用CIでは.NET 11 SDK、Windows ClientとWinUIでは.NET 10 SDK、旧VB版の検証では.NET 8ランタイムを使う。認証の現行契約は[認証API](../specs/api/README.md#auth-api)、起動・DB準備は[API起動・運用](../deployment/api-operations.md)を正本とする。
+同じリポジトリの`src/Monetail.Api/`にC#／ASP.NET Core／.NET 11 STSの独立プロジェクトを置く。Windows版のプロジェクト・モデルは参照しない。既存Windows版DBの一度きりのSQL引継ぎは[旧DBの引継ぎ](../migration/legacy-database.md)、Windows版を先にAPIへ接続する方針は[ロードマップ](../INDEX.md#ロードマップ)を参照する。リポジトリ直下にSDKを固定する`global.json`は置かず、新版のAPI・Windows Client・WinUIのCIは.NET 11 SDKを使う。旧版の検証環境は[テストの実行手順](../../tests/README.md#実行方法リポジトリ直下)を参照する。認証の現行契約は[認証API](../specs/api/README.md#auth-api)、起動・DB準備は[API起動・運用](../deployment/api-operations.md)を正本とする。
 
 ## 共通計算の参照関係（工程6-D4-B実装済み）
 
 ```mermaid
 flowchart LR
   UI[Monetail.WinUI] --> Client[Monetail.Windows.Client]
-  Client --> Calc[Monetail.Calculations / net10.0]
+  Client --> Calc[Monetail.Calculations / net11.0]
   API[Monetail.Api] --> Calc
 ```
 

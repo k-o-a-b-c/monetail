@@ -3,7 +3,7 @@
 明細・分類・対象者を細かく記録するWindows向け家計簿と、Web化に向けたAPIのリポジトリです。
 
 - 旧Windows版: VB.NET / WinForms / .NET Framework 4.8 / SQLite
-- 新Windows版: Windows 11 / C# / .NET 10 / WinUI 3。構成と実装範囲は[構成](docs/architecture/winui.md#新版windows版の構成)を参照
+- 新Windows版: Windows 11 / C# / .NET 11 / WinUI 3。構成と実装範囲は[構成](docs/architecture/winui.md#新版windows版の構成)を参照
 - API: C# / ASP.NET Core / .NET 11。実装範囲は[認証契約](docs/specs/api/README.md#auth-api)と[家計簿設計](docs/INDEX.md#新版の仕様)を参照
 
 ## まず読むもの

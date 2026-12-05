@@ -126,7 +126,7 @@ $paths = @{
 
 ## 実行方法（リポジトリ直下）
 
-API・Windows Client・Windows Presentation・Windows Storageのテストは、実行ファイル形式のxUnit v3プロジェクトとして構成する。`IsTestingPlatformApplication=false` を指定し、.NET 10以降のSDKでも `dotnet test` とAPIの `dotnet vstest --ListTests` はVSTestアダプターを使用する。
+API・Windows Client・Windows Presentation・Windows Storageのテストは、実行ファイル形式のxUnit v3プロジェクトとして構成する。`IsTestingPlatformApplication=false` を指定し、.NET 11 SDKでも `dotnet test` とAPIの `dotnet vstest --ListTests` はVSTestアダプターを使用する。
 
 API・Windows Client・Windows Presentationでは、既存テストの取消条件を維持するため、テストランナーのトークンへの置換を求める `xUnit1051` をプロジェクト単位で無効にする。
 
@@ -135,10 +135,9 @@ API・Windows Client・Windows Presentationでは、既存テストの取消条�
 ```sh
 # .NET 11 / LinuxまたはWindows
 dotnet test tests/Monetail.Api.Tests/Monetail.Api.Tests.csproj --configuration Release
-# .NET 10 / LinuxまたはWindows
 dotnet test tests/Monetail.Windows.Client.Tests/Monetail.Windows.Client.Tests.csproj --configuration Release
 dotnet test tests/Monetail.Windows.Presentation.Tests/Monetail.Windows.Presentation.Tests.csproj --configuration Release
-# .NET 10 / Windows
+# .NET 11 / Windows
 dotnet test tests/Monetail.Windows.Storage.Tests/Monetail.Windows.Storage.Tests.csproj --configuration Release
 dotnet build src/Monetail.WinUI/Monetail.WinUI.csproj --configuration Release --runtime win-x64 -p:Platform=x64
 # 旧版の計算検証（.NET 11 SDK）
