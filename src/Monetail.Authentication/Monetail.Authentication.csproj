@@ -9,10 +9,10 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="11.0.0" />
     <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="11.0.0" />
-    <PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.10.0" />
-    <PackageReference Include="OpenIddict.Server.AspNetCore" Version="7.10.0" />
-    <PackageReference Include="OpenIddict.Validation.AspNetCore" Version="7.10.0" />
-    <PackageReference Include="OpenIddict.Validation.ServerIntegration" Version="7.10.0" />
+    <PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.10.1" />
+    <PackageReference Include="OpenIddict.Server.AspNetCore" Version="7.10.1" />
+    <PackageReference Include="OpenIddict.Validation.AspNetCore" Version="7.10.1" />
+    <PackageReference Include="OpenIddict.Validation.ServerIntegration" Version="7.10.1" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Microsoft.AspNetCore.Builder" />
