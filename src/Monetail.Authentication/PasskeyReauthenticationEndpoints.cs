@@ -8,7 +8,7 @@ internal static class PasskeyReauthenticationEndpoints
     /// <summary>再確認の開始・検証に、既存セッション・CSRF・共通の試行回数制限を要求する。</summary>
     public static void MapPasskeyReauthentication(this WebApplication app)
     {
-        var group = app.MapGroup("/auth/reauthentication").RequireAuthorization()
+        var group = app.MapGroup("/auth/reauthentication").RequireBrowserSession()
             .AddAuthRequestFilter().RequireRateLimiting("passkey-authentication");
         group.MapPost("/options", async (HttpContext http, PasskeyReauthenticationService service) =>
         {

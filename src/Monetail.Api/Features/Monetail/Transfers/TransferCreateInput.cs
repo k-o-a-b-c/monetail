@@ -5,8 +5,8 @@ using Monetail.Api.Features.Monetail.Receipts;
 
 namespace Monetail.Api.Features.Monetail.Transfers;
 
-internal sealed record TransferCreateInput(string RequestId, DateTime TransactionAt, string Name,
-    string FromPaymentMethodId, string ToPaymentMethodId, int Amount, string? Memo)
+internal sealed record TransferCreateInput(Guid RequestId, DateTime TransactionAt, string Name,
+    Guid FromPaymentMethodId, Guid ToPaymentMethodId, int Amount, string? Memo)
 {
     internal static readonly string[] Fields = ["requestId", "transactionAt", "name", "fromPaymentMethodId", "toPaymentMethodId", "amount", "memo"];
 
@@ -28,14 +28,14 @@ internal sealed record TransferCreateInput(string RequestId, DateTime Transactio
         return new(request, at, name, from, to, amount, memo);
     }
 
-    internal static string V4Uuid(LedgerPayload input, string name)
+    internal static Guid V4Uuid(LedgerPayload input, string name)
     {
-        var value = Uuid(input, name); var id = Guid.ParseExact(value, "N");
+        var id = Uuid(input, name);
         if (id.Version != 4 || (id.ToByteArray()[8] & 0xc0) != 0x80) throw Bad(name);
-        return value;
+        return id;
     }
 
-    private static string Uuid(LedgerPayload input, string name)
+    private static Guid Uuid(LedgerPayload input, string name)
     {
         var value = input.Text(name);
         if (value.Length != 36) throw Bad(name);
@@ -44,8 +44,8 @@ internal sealed record TransferCreateInput(string RequestId, DateTime Transactio
     private static LedgerApiFault Bad(string field) => LedgerPayload.Bad("入力項目・型・値を確認してください。", field);
     internal string Canonical() => JsonSerializer.Serialize(new
     {
-        TransactionAt = TransactionAt.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture), Name, FromPaymentMethodId, ToPaymentMethodId, Amount, Memo
+        TransactionAt = TransactionAt.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture), Name, FromPaymentMethodId = FromPaymentMethodId.ToString("N"), ToPaymentMethodId = ToPaymentMethodId.ToString("N"), Amount, Memo
     });
 }
 
-public sealed record TransferCreatedResult(string TransferId);
+public sealed record TransferCreatedResult(Guid TransferId);

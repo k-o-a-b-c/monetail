@@ -15,7 +15,7 @@ public sealed partial class LedgerManagementService
         return null;
     }
 
-    private Task<string?> FindPaymentMethodPeriodViolationAsync(string ledger, string paymentMethod, DateOnly? from, DateOnly? to, CancellationToken token)
+    private Task<string?> FindPaymentMethodPeriodViolationAsync(Guid ledger, Guid paymentMethod, DateOnly? from, DateOnly? to, CancellationToken token)
     {
         var receipts = context.Set<LedgerReceipt>()
             .Where(row => row.LedgerId == ledger && row.PaymentMethodId == paymentMethod)
@@ -26,7 +26,7 @@ public sealed partial class LedgerManagementService
         return FindPeriodViolationAsync(receipts.Union(transfers), from, to, token);
     }
 
-    private Task<string?> FindPersonPeriodViolationAsync(string ledger, string person, DateOnly? from, DateOnly? to, CancellationToken token)
+    private Task<string?> FindPersonPeriodViolationAsync(Guid ledger, Guid person, DateOnly? from, DateOnly? to, CancellationToken token)
     {
         var paying = from receipt in context.Set<LedgerReceipt>()
                      join payment in context.Set<LedgerPaymentMethod>() on new { receipt.LedgerId, Id = receipt.PaymentMethodId } equals new { payment.LedgerId, payment.Id }

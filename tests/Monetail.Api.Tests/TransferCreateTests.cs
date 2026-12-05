@@ -9,6 +9,8 @@ using Monetail.Api.Persistence;
 using Xunit;
 using static Monetail.Api.Tests.RecordApiTestData;
 
+using static Monetail.Api.Tests.AuthDatabaseFixture;
+
 namespace Monetail.Api.Tests;
 
 public sealed partial class TransferCreateApiTests
@@ -23,7 +25,7 @@ public sealed partial class TransferCreateApiTests
         Assert.Equal(input["name"]!.GetValue<string>(), detail["name"]!.GetValue<string>()); Assert.Equal(int.MaxValue, detail["amount"]!.GetValue<int>());
         Assert.Equal("2026-11-10T12:34:56", detail["transactionAt"]!.GetValue<string>()); Assert.Null(detail["memo"]);
         await using var services = f.App.Database.CreateServices(); await using var scope = services.CreateAsyncScope(); var db = scope.ServiceProvider.GetRequiredService<ApiDbContext>();
-        var stored = await db.Set<LedgerTransfer>().SingleAsync(); Assert.Equal(Guid.Parse(id).ToString("N"), stored.Id);
+        var stored = await db.Set<LedgerTransfer>().SingleAsync(); Assert.Equal(Guid.Parse(id), stored.Id);
         Assert.Equal(DateTimeKind.Unspecified, stored.TransactionAt.Kind); Assert.Equal(f.App.UserId, stored.CreatedByAuthUserId); Assert.Equal(stored.CreatedByAuthUserId, stored.UpdatedByAuthUserId);
         Assert.Equal(f.App.Time.GetUtcNow().UtcDateTime.Ticks, stored.CreatedAtUtc.Ticks); Assert.Equal(stored.CreatedAtUtc, stored.UpdatedAtUtc);
         Assert.Equal(1L, f.App.Database.Scalar("SELECT count(*) FROM operation_requests WHERE operation_type='transfer.create'")); Assert.Equal(before, f.App.Database.Snapshot(other));
@@ -56,8 +58,8 @@ public sealed partial class TransferCreateApiTests
     public async Task TransferCreateChecksBothPaymentAndPersonPeriodsWithInclusiveBoundaries(string side, string kind, bool boundary)
     {
         await using var f = await RecordApiFixture.Create(); var input = TransferInput(f); var id = kind == "payment" ? (side == "from" ? f.Payment : f.OtherPayment) : (side == "from" ? f.Owner : f.Other);
-        var table = kind == "payment" ? "ledger_payment_methods" : "ledger_people"; var column = kind == "payment" ? "payment_method_id" : "person_id";
-        f.App.Database.Execute($"UPDATE {table} SET valid_from='{(boundary ? "2026-11-10" : "2026-11-11")}',valid_to='2026-11-11' WHERE {column}='{id}'");
+        var table = kind == "payment" ? "ledger_payment_methods" : "ledger_people";
+        f.App.Database.Execute($"UPDATE {table} SET valid_from='{(boundary ? "2026-11-10" : "2026-11-11")}',valid_to='2026-11-11' WHERE id='{DbUuid(id)}'");
         var before = f.Snapshot();
         if (boundary) await CreateTransfer(f, input);
         else { var error = await TransferCreateError(f, input, 400); Assert.Equal("invalid_input", error["code"]!.GetValue<string>()); Assert.Equal(side + "PaymentMethodId", error["field"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot()); }
@@ -68,8 +70,8 @@ public sealed partial class TransferCreateApiTests
     public async Task TransferCreateIncludesEndDateAndRejectsFollowingDay(string side, bool person)
     {
         await using var f = await RecordApiFixture.Create(); var input = TransferInput(f); var id = person ? (side == "from" ? f.Owner : f.Other) : (side == "from" ? f.Payment : f.OtherPayment);
-        var table = person ? "ledger_people" : "ledger_payment_methods"; var column = person ? "person_id" : "payment_method_id";
-        f.App.Database.Execute($"UPDATE {table} SET valid_to='2026-11-10' WHERE {column}='{id}'"); await CreateTransfer(f, input);
+        var table = person ? "ledger_people" : "ledger_payment_methods";
+        f.App.Database.Execute($"UPDATE {table} SET valid_to='2026-11-10' WHERE id='{DbUuid(id)}'"); await CreateTransfer(f, input);
         input["requestId"] = Guid.NewGuid().ToString("D"); input["transactionAt"] = "2026-11-11T00:00:00"; var before = f.Snapshot();
         var error = await TransferCreateError(f, input, 400); Assert.Equal(side + "PaymentMethodId", error["field"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
     }

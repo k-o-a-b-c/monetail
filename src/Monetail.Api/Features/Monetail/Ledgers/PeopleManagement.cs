@@ -12,18 +12,18 @@ public sealed record LedgerCreatedBody(object Body, bool Replayed);
 
 public sealed partial class LedgerManagementService
 {
-    public Task<object> GetPeopleAsync(string id, CurrentSession actor, CancellationToken token) =>
+    public Task<object> GetPeopleAsync(Guid id, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, _ => true, async _ => await PeopleAsync(id, actor, token), token);
 
-    public Task<object> CreatePersonAsync(string id, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
-        InLedgerAsync(id, actor, member => member.Role == "Admin", async _ =>
+    public Task<object> CreatePersonAsync(Guid id, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
+        InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ =>
         {
             var name = PersonName(input.Text("name"));
             var from = input.Date("validFrom");
             var to = input.Date("validTo");
             Period(from, to);
             var requestId = input.Uuid("requestId");
-            var hash = OperationRequest.Hash(id, name, from?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), to?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            var hash = OperationRequest.Hash(id.ToString("N"), name, from?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), to?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
             var previous = await PreviousAsync(requestId, "person.create", hash, actor, token);
             if (previous is not null)
             {
@@ -45,8 +45,8 @@ public sealed partial class LedgerManagementService
             return new LedgerCreatedBody(await PeopleAsync(id, actor, token), false);
         }, token);
 
-    public Task<object> UpdatePersonAsync(string id, string personId, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
-        InLedgerAsync(id, actor, member => member.Role == "Admin" ||
+    public Task<object> UpdatePersonAsync(Guid id, Guid personId, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
+        InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin ||
             member.PersonId == personId && !input.Has("validFrom") && !input.Has("validTo"), async _ =>
         {
             var person = await context.Set<LedgerPerson>().SingleOrDefaultAsync(row => row.LedgerId == id && row.Id == personId, token) ?? throw Missing();
@@ -67,8 +67,8 @@ public sealed partial class LedgerManagementService
             return await PeopleAsync(id, actor, token);
         }, token);
 
-    public Task<object> DeletePersonAsync(string id, string personId, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
-        InLedgerAsync(id, actor, member => member.Role == "Admin", async _ =>
+    public Task<object> DeletePersonAsync(Guid id, Guid personId, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
+        InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ =>
         {
             var person = await context.Set<LedgerPerson>().SingleOrDefaultAsync(row => row.LedgerId == id && row.Id == personId, token) ?? throw Missing();
             if (person.Revision != input.Uuid("revision")) throw Conflict(Person(person));
@@ -85,25 +85,25 @@ public sealed partial class LedgerManagementService
             return await PeopleAsync(id, actor, token);
         }, token);
 
-    public Task<object> SaveOrderAsync(string id, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
-        InLedgerAsync(id, actor, member => member.Role == "Admin", async _ =>
+    public Task<object> SaveOrderAsync(Guid id, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
+        InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ =>
         {
             var ledger = await context.Set<Ledger>().SingleAsync(row => row.Id == id, token);
             if (ledger.PeopleOrderRevision != input.Uuid("revision")) throw Conflict(await PeopleAsync(id, actor, token));
             if (input.Value("personIds").ValueKind != JsonValueKind.Array) throw LedgerPayload.Bad("人物の一覧を指定してください。", "personIds");
-            var ids = new List<string>();
+            var ids = new List<Guid>();
             foreach (var value in input.Value("personIds").EnumerateArray())
             {
                 if (value.ValueKind != JsonValueKind.String || !Guid.TryParse(value.GetString(), out var key) || key == Guid.Empty)
                     throw LedgerPayload.Bad("人物の一覧を確認してください。", "personIds");
-                ids.Add(key.ToString("N"));
+                ids.Add(key);
             }
             var people = await context.Set<LedgerPerson>().Where(row => row.LedgerId == id).ToArrayAsync(token);
-            if (ids.Count != people.Length || ids.Distinct(StringComparer.Ordinal).Count() != ids.Count ||
-                !ids.ToHashSet(StringComparer.Ordinal).SetEquals(people.Select(row => row.Id)))
+            if (ids.Count != people.Length || ids.Distinct().Count() != ids.Count ||
+                !ids.ToHashSet().SetEquals(people.Select(row => row.Id)))
                 throw LedgerPayload.Bad("現在の全人物を重複なく指定してください。", "personIds");
             if (ids.SequenceEqual(people.OrderBy(person => person.DisplayOrder)
-                .ThenBy(person => person.Id, StringComparer.Ordinal).Select(person => person.Id)))
+                .ThenBy(person => person.Id).Select(person => person.Id)))
                 return await PeopleAsync(id, actor, token);
 
             var positions = ids.Select((key, index) => (key, index)).ToDictionary(value => value.key, value => value.index);
@@ -113,10 +113,10 @@ public sealed partial class LedgerManagementService
             return await PeopleAsync(id, actor, token);
         }, token);
 
-    private async Task ChangeOrderVersionAsync(string ledgerId, CancellationToken token) =>
+    private async Task ChangeOrderVersionAsync(Guid ledgerId, CancellationToken token) =>
         (await context.Set<Ledger>().SingleAsync(row => row.Id == ledgerId, token)).PeopleOrderRevision = Version();
 
-    private static PersonInfo Person(LedgerPerson person) => new(person.Id, person.Name, person.ValidFrom, person.ValidTo, person.DisplayOrder, person.Revision);
+    private static PersonInfo Person(LedgerPerson person) => new(person.Id.ToString("N"), person.Name, person.ValidFrom, person.ValidTo, person.DisplayOrder, person.Revision.ToString("N"));
     private static string PersonName(string value)
     {
         var name = value.Trim();
@@ -128,7 +128,7 @@ public sealed partial class LedgerManagementService
     {
         if (from > to) throw LedgerPayload.Bad("有効開始日は有効終了日以前の日付にしてください。", "validTo");
     }
-    private async Task UniqueNameAsync(string id, string? personId, string name, CancellationToken token)
+    private async Task UniqueNameAsync(Guid id, Guid? personId, string name, CancellationToken token)
     {
         if (await context.Set<LedgerPerson>().AnyAsync(row => row.LedgerId == id && row.Id != personId && row.Name == name, token))
             throw new LedgerApiFault(409, "duplicate_person_name", "同じ名前の人物が登録されています。", "name");

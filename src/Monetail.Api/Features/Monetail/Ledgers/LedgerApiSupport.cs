@@ -72,10 +72,10 @@ public sealed class LedgerPayload(JsonElement root)
         if (value.ValueKind != JsonValueKind.String) throw Bad("文字列を指定してください。", name);
         return value.GetString()!;
     }
-    public string Uuid(string name)
+    public Guid Uuid(string name)
     {
         if (!Guid.TryParse(Text(name), out var id) || id == Guid.Empty) throw Bad("有効な識別子を指定してください。", name);
-        return id.ToString("N");
+        return id;
     }
     public DateOnly? Date(string name)
     {
@@ -99,19 +99,19 @@ public sealed record MemberEditResponse(MemberInfo Member, PersonCandidate[] Per
 public sealed partial class LedgerManagementService(ApiDbContext context, LedgerService ledgers, TimeProvider time, PasskeySettings settings,
     BusinessResponseFormat responseFormat)
 {
-    private static string Version() => Guid.NewGuid().ToString("N");
+    private static Guid Version() => Guid.NewGuid();
     private DateTime Now => time.GetUtcNow().UtcDateTime;
     private static LedgerApiFault Missing() => new(404, "not_found", "対象が見つからないか、この家計簿に参加していません。");
     private static LedgerApiFault Forbidden() => new(403, "forbidden", "この操作を行う権限がありません。");
     private static LedgerApiFault Conflict(object latest) => new(409, "revision_conflict", "ほかの操作で変更されています。最新の内容を確認してください。", latest: latest);
 
-    private async Task<LedgerMember> RequireMemberAsync(string ledgerId, CurrentSession actor, Func<LedgerMember, bool> permission, CancellationToken token)
+    private async Task<LedgerMember> RequireMemberAsync(Guid ledgerId, CurrentSession actor, Func<LedgerMember, bool> permission, CancellationToken token)
     {
         await RequireLoginAsync(actor, token);
         var member = await context.Set<LedgerMember>().AsNoTracking().SingleOrDefaultAsync(
             row => row.LedgerId == ledgerId && row.AuthUserId == actor.Session.AuthUserId, token)
             ?? throw Missing().WithPermissions(new(null, null));
-        if (!permission(member)) throw Forbidden().WithPermissions(new(member.Role, member.PersonId));
+        if (!permission(member)) throw Forbidden().WithPermissions(new(member.Role.ToString(), member.PersonId?.ToString("N")));
         return member;
     }
 
@@ -120,7 +120,7 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
         if (!await ledgers.IsCurrentAsync(actor, token)) throw new LedgerApiFault(401, "authentication_changed", "ログインを継続できません。ログインし直してください。");
     }
 
-    private async Task<object> InLedgerAsync(string ledgerId, CurrentSession actor, Func<LedgerMember, bool> permission,
+    private async Task<object> InLedgerAsync(Guid ledgerId, CurrentSession actor, Func<LedgerMember, bool> permission,
         Func<LedgerMember, Task<object>> action, CancellationToken token)
     {
         await using var transaction = await context.Database.BeginTransactionAsync(token);
@@ -132,7 +132,7 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
             // 競合による早期応答でも、最新情報を読み込んだ後の本人・権限を確認する。
             if (error.HasLatest) await RequireMemberAsync(ledgerId, actor, permission, token);
             if (error.Status is 403 or 404 && error.Permissions is null)
-                error.WithPermissions(new(member.Role, member.PersonId));
+                error.WithPermissions(new(member.Role.ToString(), member.PersonId?.ToString("N")));
             throw;
         }
         await RequireMemberAsync(ledgerId, actor, permission, token);
@@ -141,7 +141,7 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
         return result;
     }
 
-    private async Task<OperationRequest?> PreviousAsync(string requestId, string operation, string hash, CurrentSession actor, CancellationToken token)
+    private async Task<OperationRequest?> PreviousAsync(Guid requestId, string operation, byte[] hash, CurrentSession actor, CancellationToken token)
     {
         var previous = await context.Set<OperationRequest>().AsNoTracking().SingleOrDefaultAsync(row => row.RequestId == requestId, token);
         if (previous is not null && !previous.Matches(operation, actor.Session.AuthUserId, hash))
@@ -149,39 +149,39 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
         return previous;
     }
 
-    private void Record(string requestId, string operation, string hash, string resultId, CurrentSession actor) => context.Add(new OperationRequest
+    private void Record(Guid requestId, string operation, byte[] hash, Guid resultId, CurrentSession actor) => context.Add(new OperationRequest
     {
         RequestId = requestId, OperationType = operation, RequestHash = hash, ResultId = resultId,
         ActorAuthUserId = actor.Session.AuthUserId, CreatedAtUtc = Now
     });
 
-    private async Task<PeopleResponse> PeopleAsync(string ledgerId, CurrentSession actor, CancellationToken token)
+    private async Task<PeopleResponse> PeopleAsync(Guid ledgerId, CurrentSession actor, CancellationToken token)
     {
         var people = await context.Set<LedgerPerson>().AsNoTracking().Where(row => row.LedgerId == ledgerId)
             .OrderBy(row => row.DisplayOrder).ThenBy(row => row.Id)
-            .Select(row => new PersonInfo(row.Id, row.Name, row.ValidFrom, row.ValidTo, row.DisplayOrder, row.Revision)).ToArrayAsync(token);
+            .Select(row => new PersonInfo(row.Id.ToString("N"), row.Name, row.ValidFrom, row.ValidTo, row.DisplayOrder, row.Revision.ToString("N"))).ToArrayAsync(token);
         var member = await RequireMemberAsync(ledgerId, actor, _ => true, token);
         var revision = await context.Set<Ledger>().AsNoTracking().Where(row => row.Id == ledgerId).Select(row => row.PeopleOrderRevision).SingleAsync(token);
-        return new(people, member.PersonId, member.Role, revision);
+        return new(people, member.PersonId?.ToString("N"), member.Role.ToString(), revision.ToString("N"));
     }
 
-    private IQueryable<MemberInfo> MemberRows(string ledgerId, string? accountId = null) =>
+    private IQueryable<MemberInfo> MemberRows(Guid ledgerId, string? accountId = null) =>
         from member in context.Set<LedgerMember>().AsNoTracking()
         join account in context.Users.AsNoTracking() on member.AuthUserId equals account.Id
         join person in context.Set<LedgerPerson>().AsNoTracking() on new { member.LedgerId, Id = member.PersonId }
-            equals new { person.LedgerId, Id = (string?)person.Id } into matches
+            equals new { person.LedgerId, Id = (Guid?)person.Id } into matches
         from person in matches.DefaultIfEmpty()
         where member.LedgerId == ledgerId && (accountId == null || member.AuthUserId == accountId)
-        select new MemberInfo(member.AuthUserId, account.DisplayName, member.Role, member.PersonId,
+        select new MemberInfo(member.AuthUserId, account.DisplayName, member.Role.ToString(), member.PersonId.HasValue ? member.PersonId.Value.ToString("N") : null,
             person == null ? null : person.Name, person == null ? null : person.DisplayOrder,
-            DateTime.SpecifyKind(member.JoinedAtUtc, DateTimeKind.Utc), member.Revision);
+            member.JoinedAtUtc, member.Revision.ToString("N"));
 
-    private async Task<MembersResponse> MembersAsync(string ledgerId, CurrentSession actor, CancellationToken token)
+    private async Task<MembersResponse> MembersAsync(Guid ledgerId, CurrentSession actor, CancellationToken token)
     {
-        var member = await RequireMemberAsync(ledgerId, actor, row => row.Role == "Admin", token);
+        var member = await RequireMemberAsync(ledgerId, actor, row => row.Role == LedgerRole.Admin, token);
         var rows = await MemberRows(ledgerId).ToArrayAsync(token);
         return new(rows.OrderByDescending(row => row.AccountId == member.AuthUserId)
             .ThenByDescending(row => row.PersonId != null).ThenBy(row => row.PersonDisplayOrder)
-            .ThenBy(row => row.JoinedAtUtc).ThenBy(row => row.AccountId, StringComparer.Ordinal).ToArray(), member.AuthUserId, member.Role);
+            .ThenBy(row => row.JoinedAtUtc).ThenBy(row => row.AccountId, StringComparer.Ordinal).ToArray(), member.AuthUserId, member.Role.ToString());
     }
 }

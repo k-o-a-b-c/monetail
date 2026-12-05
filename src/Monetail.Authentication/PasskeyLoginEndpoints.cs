@@ -19,13 +19,13 @@ internal static class PasskeyLoginEndpoints
         {
             var json = await service.BeginAsync(request.TimeZone, http);
             return json is null ? Rejected() : Results.Content(json, "application/json");
-        }).AllowAnonymous().AddAuthRequestFilter().RequireRateLimiting("passkey-authentication");
+        }).AllowBrowser().AddAuthRequestFilter().RequireRateLimiting("passkey-authentication");
         group.MapPost("/login/verify", async (AssertionRequest request, HttpContext http, PasskeyLoginService service) =>
         {
             if (request.Credential.ValueKind != JsonValueKind.Object) return Rejected();
             return await service.CompleteAsync(request.Credential.GetRawText(), http, http.RequestAborted)
                 ? Results.Ok(new { message = "ログインしました。" }) : Rejected();
-        }).AllowAnonymous().AddAuthRequestFilter().RequireRateLimiting("passkey-authentication");
+        }).AllowBrowser().AddAuthRequestFilter().RequireRateLimiting("passkey-authentication");
         group.MapGet("/me", (HttpContext http) =>
         {
             var current = (CurrentSession)http.Items[typeof(CurrentSession)]!;
@@ -33,8 +33,8 @@ internal static class PasskeyLoginEndpoints
             {
                 authUserId = current.Session.AuthUserId, displayName = current.DisplayName,
                 isGlobalAdmin = http.User.IsInRole("Admin"),
-                expiresAtUtc = DateTime.SpecifyKind(current.Session.ExpiresAtUtc, DateTimeKind.Utc),
-                verifiedAtUtc = DateTime.SpecifyKind(current.Session.VerifiedAtUtc, DateTimeKind.Utc)
+                expiresAtUtc = current.Session.ExpiresAtUtc,
+                verifiedAtUtc = current.Session.VerifiedAtUtc
             });
         }).RequireAuthorization().AddAuthRequestFilter();
         group.MapPost("/logout", async (HttpContext http, PasskeyLoginService service) =>

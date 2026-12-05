@@ -16,9 +16,8 @@ public sealed class AuthRequestFilter(IAntiforgery csrf, ILogger<AuthRequestFilt
         try
         {
             var method = http.Request.Method;
-            if ((SelfRegistrationEndpoints.IsEndpoint(http) || PasskeyEnrollmentEndpoints.IsEndpoint(http) ||
-                http.User.Identity?.AuthenticationType != application.BearerScheme) &&
-                !HttpMethods.IsGet(method) && !HttpMethods.IsHead(method) && !HttpMethods.IsOptions(method) && !HttpMethods.IsTrace(method))
+            if (!application.IsAuthenticatedBearer(http) &&
+                (HttpMethods.IsPost(method) || HttpMethods.IsPatch(method) || HttpMethods.IsPut(method) || HttpMethods.IsDelete(method)))
             {
                 // 圧縮対象外のフォーム本文からはトークンを読み取らない。
                 var header = options.Value.HeaderName;
@@ -74,6 +73,18 @@ public sealed class AuthRequestFilter(IAntiforgery csrf, ILogger<AuthRequestFilt
 
 internal static class AuthRequestEndpoints
 {
+    internal const string CookiePolicy = "BrowserSession";
+    internal const string GlobalAdminPolicy = "BrowserGlobalAdmin";
+
+    internal static TBuilder AllowBrowser<TBuilder>(this TBuilder builder) where TBuilder : IEndpointConventionBuilder =>
+        builder.WithMetadata(new BrowserOnly()).AllowAnonymous();
+
+    internal static TBuilder RequireBrowserSession<TBuilder>(this TBuilder builder, string policy = CookiePolicy)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.WithMetadata(new BrowserOnly()).RequireAuthorization(policy);
+
     internal static TBuilder AddAuthRequestFilter<TBuilder>(this TBuilder builder) where TBuilder : IEndpointConventionBuilder =>
         builder.WithMetadata(typeof(AuthRequestFilter)).AddEndpointFilter<TBuilder, AuthRequestFilter>();
 }
+
+internal sealed class BrowserOnly;

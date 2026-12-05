@@ -65,6 +65,9 @@ class SelectionTests(unittest.TestCase):
         self.assert_flags(["tests/Monetail.Api.Tests/HealthTests.cs"], "api")
         self.assert_flags(["tests/Monetail.Api.Tests/docker-smoke.sh"], "docker")
 
+    def test_ef_tool_manifest_selects_api(self):
+        self.assert_flags([".config/dotnet-tools.json"], "api")
+
     def test_authentication_library_selects_api_and_container(self):
         for path in ("AuthDbContext.cs", "Monetail.Authentication.csproj", "Pages/Login.html",
                      "Pages/PasskeyClient.js", "PasskeyNames.NOTICE"):

@@ -199,7 +199,7 @@ public sealed partial class ReceiptWriteApiTests
     {
         await using var f = await RecordApiFixture.Create(); using var anonymous = f.App.Client(); var client = kind == "anonymous" ? anonymous : f.Client;
         if (kind == "csrf") client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
-        if (kind == "origin") client.DefaultRequestHeaders.Remove("Origin");
+        if (kind == "origin") client.DefaultRequestHeaders.Add("Sec-Fetch-Site", "cross-site");
         if (kind == "member") f.App.Database.Execute("DELETE FROM ledger_members");
         var before = f.Snapshot(); using var response = await client.PostAsJsonAsync(f.Root, f.Input()); Assert.Equal(status, (int)response.StatusCode); Assert.Equal(before, f.Snapshot());
     }

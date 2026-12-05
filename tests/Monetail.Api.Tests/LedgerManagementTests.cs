@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Monetail.Api.Features.Monetail.Ledgers;
 using Monetail.Api.Persistence;
 using Xunit;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -265,7 +266,7 @@ public sealed class LedgerManagementTests
         await using var app = await LoginTestApp.CreateAsync();
         using var owner = await LoginAsync(app);
         var id = await LedgerAsync(owner);
-        var sql = mutation == "role" ? $"UPDATE ledger_members SET role='Viewer' WHERE auth_user_id='{app.UserId}'" : "UPDATE auth_sessions SET RevokedAtUtc='2020-01-01'";
+        var sql = mutation == "role" ? $"UPDATE ledger_members SET role='Viewer' WHERE auth_user_id='{app.UserId}'" : "UPDATE auth_sessions SET revoked_at_utc='2020-01-01'";
         app.Database.Execute($"CREATE TRIGGER change_actor AFTER INSERT ON ledger_people BEGIN {sql}; END");
         var before = app.Database.Snapshot(app.Database.Tables());
         await Call(owner, "POST", $"/ledgers/{id}/people", new { requestId = Guid.NewGuid(), name = "父" }, mutation == "role" ? HttpStatusCode.Forbidden : HttpStatusCode.Unauthorized);
@@ -296,7 +297,7 @@ public sealed class LedgerManagementTests
         Assert.Equal("valid", preview.GetProperty("status").GetString());
         var joined = await Call(guest, "POST", "/ledger-invitations/accept", new { token = value });
         Assert.Equal("Viewer", joined.GetProperty("ledger").GetProperty("role").GetString());
-        Assert.Equal(id, app.Database.Scalar($"SELECT last_opened_ledger_id FROM ledger_navigation WHERE auth_user_id='{account.UserId}'"));
+        Assert.Equal(DbUuid(id), app.Database.Scalar($"SELECT last_opened_ledger_id FROM ledger_navigation WHERE auth_user_id='{account.UserId}'"));
         var used = await Call(guest, "POST", "/ledger-invitations/accept", new { token = value }, HttpStatusCode.Conflict);
         Assert.Equal("invitation_used", Code(used));
         var member = Member(await Call(owner, "GET", $"/ledgers/{id}/members"), account.UserId);
@@ -346,7 +347,7 @@ public sealed class LedgerManagementTests
 
         var joined = await Call(guest, "POST", "/ledger-invitations/accept", acceptInput);
         Assert.Equal("joined", joined.GetProperty("status").GetString());
-        Assert.Equal(id, app.Database.Scalar($"SELECT last_opened_ledger_id FROM ledger_navigation WHERE auth_user_id='{account.UserId}'"));
+        Assert.Equal(DbUuid(id), app.Database.Scalar($"SELECT last_opened_ledger_id FROM ledger_navigation WHERE auth_user_id='{account.UserId}'"));
         var afterRevoke = await Call(owner, "DELETE", revokePath);
         Assert.Empty(afterRevoke.GetProperty("invitations").EnumerateArray());
     }
@@ -539,12 +540,12 @@ public sealed class LedgerManagementTests
         AddMember(app, first, account.UserId);
         using var connection = app.Database.OpenForeignKeyConnection();
         Assert.Equal(19, Assert.Throws<SqliteException>(() => AuthDatabaseFixture.Execute(connection,
-            $"UPDATE ledger_members SET person_id='{key}' WHERE ledger_id='{second}'")).SqliteErrorCode);
-        AuthDatabaseFixture.Execute(connection, $"UPDATE ledger_members SET person_id='{key}' WHERE ledger_id='{first}' AND auth_user_id='{account.UserId}'");
+            $"UPDATE ledger_members SET person_id='{DbUuid(key)}' WHERE ledger_id='{DbUuid(second)}'")).SqliteErrorCode);
+        AuthDatabaseFixture.Execute(connection, $"UPDATE ledger_members SET person_id='{DbUuid(key)}' WHERE ledger_id='{DbUuid(first)}' AND auth_user_id='{account.UserId}'");
         Assert.Equal(19, Assert.Throws<SqliteException>(() => AuthDatabaseFixture.Execute(connection,
-            $"UPDATE ledger_members SET person_id='{key}' WHERE ledger_id='{first}' AND auth_user_id='{app.UserId}'")).SqliteErrorCode);
+            $"UPDATE ledger_members SET person_id='{DbUuid(key)}' WHERE ledger_id='{DbUuid(first)}' AND auth_user_id='{app.UserId}'")).SqliteErrorCode);
         Assert.Equal(19, Assert.Throws<SqliteException>(() => AuthDatabaseFixture.Execute(connection,
-            $"UPDATE ledger_people SET valid_from='2026-10-01',valid_to='2026-09-30' WHERE ledger_id='{first}'")).SqliteErrorCode);
+            $"UPDATE ledger_people SET valid_from='2026-10-01',valid_to='2026-09-30' WHERE ledger_id='{DbUuid(first)}'")).SqliteErrorCode);
     }
 
     [Theory]
@@ -586,7 +587,7 @@ public sealed class LedgerManagementTests
         var id = await LedgerAsync(owner);
         var person = await PersonAsync(owner, id, "父");
         if (referenced)
-            app.Database.Execute($"CREATE TABLE synthetic_reference(ledger_id TEXT,person_id TEXT,FOREIGN KEY(ledger_id,person_id) REFERENCES ledger_people(ledger_id,person_id) ON DELETE RESTRICT); INSERT INTO synthetic_reference VALUES('{id}','{person.GetProperty("personId").GetString()}')");
+            app.Database.Execute($"CREATE TABLE synthetic_reference(ledger_id TEXT,person_id TEXT,FOREIGN KEY(ledger_id,person_id) REFERENCES ledger_people(ledger_id,id) ON DELETE RESTRICT); INSERT INTO synthetic_reference VALUES('{DbUuid(id)}','{DbUuid(person.GetProperty("personId").GetString()!)}')");
         else
             app.Database.Execute("CREATE TRIGGER fail_person_delete BEFORE DELETE ON ledger_people BEGIN SELECT RAISE(ABORT,'synthetic-private-error'); END");
         var before = app.Database.Snapshot(app.Database.Tables());
@@ -606,7 +607,7 @@ public sealed class LedgerManagementTests
         var self = Member(await Call(owner, "GET", $"/ledgers/{id}/members"), app.UserId);
         await Call(owner, "PATCH", $"/ledgers/{id}/members/{app.UserId}",
             new { revision = Revision(self), personId = person.GetProperty("personId").GetString() });
-        app.Database.Execute($"CREATE TRIGGER change_role_during_period AFTER UPDATE ON ledger_people BEGIN UPDATE ledger_members SET role='Viewer' WHERE ledger_id='{id}' AND auth_user_id='{app.UserId}'; END");
+        app.Database.Execute($"CREATE TRIGGER change_role_during_period AFTER UPDATE ON ledger_people BEGIN UPDATE ledger_members SET role='Viewer' WHERE ledger_id='{DbUuid(id)}' AND auth_user_id='{app.UserId}'; END");
         var before = app.Database.Snapshot(app.Database.Tables());
         await Call(owner, "PATCH", $"/ledgers/{id}/people/{person.GetProperty("personId").GetString()}",
             new { revision = Revision(person), name = "保存不可", validFrom = "2026-04-01" }, HttpStatusCode.Forbidden);
@@ -677,7 +678,7 @@ public sealed class LedgerManagementTests
         AddMember(app, id, account.UserId, "Admin", personId);
         using var member = await LoginAsync(app, account);
         await Call(member, "GET", $"/ledgers/{id}/people");
-        app.Database.Execute($"UPDATE ledger_members SET role='{role}' WHERE ledger_id='{id}' AND auth_user_id='{account.UserId}'");
+        app.Database.Execute($"UPDATE ledger_members SET role='{role}' WHERE ledger_id='{DbUuid(id)}' AND auth_user_id='{account.UserId}'");
 
         var refused = await Call(member, "PATCH", $"/ledgers/{id}/people/{personId}",
             new { revision = Revision(person), name = "未保存", validFrom = (string?)null }, HttpStatusCode.Forbidden);
@@ -706,7 +707,7 @@ public sealed class LedgerManagementTests
         AddMember(app, id, account.UserId);
         using var member = await LoginAsync(app, account);
         await Call(member, "GET", $"/ledgers/{id}/people");
-        app.Database.Execute($"DELETE FROM ledger_members WHERE ledger_id='{id}' AND auth_user_id='{account.UserId}'");
+        app.Database.Execute($"DELETE FROM ledger_members WHERE ledger_id='{DbUuid(id)}' AND auth_user_id='{account.UserId}'");
         foreach (var ledgerId in new[] { id, Guid.NewGuid().ToString("N") })
         {
             var refused = await Call(member, "GET", $"/ledgers/{ledgerId}/people", expected: HttpStatusCode.NotFound);
@@ -726,7 +727,7 @@ public sealed class LedgerManagementTests
     private static JsonElement Member(JsonElement value, string id) => value.GetProperty("members").EnumerateArray().Single(row => row.GetProperty("accountId").GetString() == id);
     private static string InviteToken(JsonElement value) => new Uri(value.GetProperty("url").GetString()!).Fragment["#token=".Length..];
     private static void AddMember(LoginTestApp app, string id, string accountId, string role = "Viewer", string? personId = null) =>
-        app.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id,role,joined_at_utc,revision,person_id) VALUES('{id}','{accountId}','{role}','2026-10-01','{Guid.NewGuid():N}',{(personId is null ? "NULL" : "'" + personId + "'")})");
+        app.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id,role,joined_at_utc,revision,person_id) VALUES('{DbUuid(id)}','{accountId}','{role}','2026-10-01','{DbUuid(Guid.NewGuid())}',{(personId is null ? "NULL" : "'" + DbUuid(personId) + "'")})");
     private static async Task<string> LedgerAsync(HttpClient client) =>
         (await Call(client, "POST", "/ledgers", new { requestId = Guid.NewGuid(), name = "家計簿" }, HttpStatusCode.Created)).GetProperty("ledgerId").GetString()!;
     private static async Task<JsonElement> PersonAsync(HttpClient client, string id, string name) =>

@@ -41,7 +41,7 @@ public sealed partial class TransferListApiTests
             services.AddDbContext<ApiDbContext>(options => options.AddInterceptors(capture))));
         using var client = f.App.Client(host); await f.App.LoginAsync(client); var before = f.Snapshot();
         await TransferPage(f, "month=all&focusTransferId=" + D(id), client: client);
-        Assert.NotNull(capture.Sql); Assert.Contains("(t.transaction_at, t.transfer_id COLLATE BINARY) <= (@at, @id)", capture.Sql);
+        Assert.NotNull(capture.Sql); Assert.Contains("(t.transaction_at, t.id COLLATE BINARY) <= (@at, @id)", capture.Sql);
         Assert.DoesNotContain("OFFSET", capture.Sql, StringComparison.OrdinalIgnoreCase); Assert.Contains("LIMIT 101", capture.Sql);
         using var connection = f.App.Database.OpenForeignKeyConnection(); using var command = connection.CreateCommand(); command.CommandText = "EXPLAIN QUERY PLAN " + capture.Sql;
         foreach (var (name, value) in capture.Parameters) command.Parameters.AddWithValue(name, value);
@@ -64,10 +64,10 @@ public sealed partial class TransferListApiTests
                 else
                 {
                     using var change = command.Connection!.CreateCommand(); change.Transaction = command.Transaction;
-                    change.CommandText = kind == "member" ? "DELETE FROM ledger_members" : "DELETE FROM ledger_transfers WHERE transfer_id=$target";
+                    change.CommandText = kind == "member" ? "DELETE FROM ledger_members" : "DELETE FROM ledger_transfers WHERE id=$target";
                     if (kind == "deleted")
                     {
-                        var parameter = change.CreateParameter(); parameter.ParameterName = "$target"; parameter.Value = target; change.Parameters.Add(parameter);
+                        var parameter = change.CreateParameter(); parameter.ParameterName = "$target"; parameter.Value = Guid.Parse(target); change.Parameters.Add(parameter);
                     }
                     await change.ExecuteNonQueryAsync(token);
                 }

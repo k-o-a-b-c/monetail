@@ -89,7 +89,7 @@ public sealed class EnrollmentLinkTests
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
         using var completed = await client.PostAsJsonAsync("/auth/enrollment/verify", new { credential = PasskeyEnrollmentTests.Credential(options) });
         Assert.Equal(HttpStatusCode.BadRequest, completed.StatusCode);
-        Assert.Equal(0L, app.Database.Scalar($"SELECT IsEnabled FROM AspNetUsers WHERE Id='{id}'"));
+        Assert.Equal(0L, app.Database.Scalar($"SELECT is_enabled FROM AspNetUsers WHERE Id='{id}'"));
         using var missing = await admin.DeleteAsync("/admin/accounts/unknown/enrollment-invitation");
         Assert.Equal(HttpStatusCode.NoContent, missing.StatusCode);
     }
@@ -119,7 +119,7 @@ public sealed class EnrollmentLinkTests
         await LoginTestApp.CsrfAsync(admin);
         using var response = await admin.DeleteAsync($"/admin/accounts/{target.UserId}/enrollment-invitation");
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
-        Assert.Equal(cancelled ? 1L : 0L, app.Database.Scalar($"SELECT COUNT(*) FROM auth_enrollment_codes WHERE AuthUserId='{target.UserId}' AND RevokedAtUtc IS NOT NULL"));
+        Assert.Equal(cancelled ? 1L : 0L, app.Database.Scalar($"SELECT COUNT(*) FROM auth_enrollment_codes WHERE auth_user_id='{target.UserId}' AND revoked_at_utc IS NOT NULL"));
         if (!cancelled) Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
         if (purpose == EnrollmentCode.RecoveryPurpose)
         {
@@ -142,8 +142,8 @@ public sealed class EnrollmentLinkTests
         using var admin = app.Client();
         await app.LoginAsync(admin);
         var target = await CreateAsync(admin);
-        var mutation = change == "session" ? "UPDATE auth_sessions SET RevokedAtUtc=CreatedAtUtc" : "DELETE FROM AspNetUserRoles";
-        app.Database.Execute($"CREATE TRIGGER change_admin AFTER UPDATE OF RevokedAtUtc ON auth_enrollment_codes BEGIN {mutation}; END");
+        var mutation = change == "session" ? "UPDATE auth_sessions SET revoked_at_utc=created_at_utc" : "DELETE FROM AspNetUserRoles";
+        app.Database.Execute($"CREATE TRIGGER change_admin AFTER UPDATE OF revoked_at_utc ON auth_enrollment_codes BEGIN {mutation}; END");
         var before = app.Database.Snapshot(app.Database.Tables());
         await LoginTestApp.CsrfAsync(admin);
         using var cancelled = await admin.DeleteAsync($"/admin/accounts/{target.GetProperty("authUserId").GetString()}/enrollment-invitation");
@@ -189,7 +189,7 @@ public sealed class EnrollmentLinkTests
     public async Task ReinitializationPreservesPendingConsumedAndRevokedLinksAccountsAndKeys()
     {
         await using var app = await LoginTestApp.CreateAsync();
-        app.Database.Execute($"INSERT INTO auth_enrollment_codes(CodeHash,AuthUserId,Purpose,CreatedAtUtc,ExpiresAtUtc,ConsumedAtUtc) VALUES(X'01','{app.UserId}','passkey-invitation','2026-01-01','2027-01-01','2026-02-01'); INSERT INTO auth_enrollment_codes(CodeHash,AuthUserId,Purpose,CreatedAtUtc,ExpiresAtUtc,RevokedAtUtc) VALUES(X'02','{app.UserId}','passkey-recovery','2026-01-01','2027-01-01','2026-03-01')");
+        app.Database.Execute($"INSERT INTO auth_enrollment_codes(code_hash,auth_user_id,purpose,created_at_utc,expires_at_utc,consumed_at_utc) VALUES(X'01','{app.UserId}','passkey-invitation','2026-01-01','2027-01-01','2026-02-01'); INSERT INTO auth_enrollment_codes(code_hash,auth_user_id,purpose,created_at_utc,expires_at_utc,revoked_at_utc) VALUES(X'02','{app.UserId}','passkey-recovery','2026-01-01','2027-01-01','2026-03-01')");
         var before = app.Database.Snapshot(app.Database.Tables());
         await app.Database.InitializeAsync();
         Assert.Equal(before,app.Database.Snapshot(app.Database.Tables()));
@@ -202,7 +202,7 @@ public sealed class EnrollmentLinkTests
     {
         await using var app = await LoginTestApp.CreateAsync();
         // 旧表示名がNULLでも、実際に登録済みだった履歴は保持する。
-        if (missingName) app.Database.Execute("UPDATE AspNetUsers SET DisplayName=NULL; UPDATE auth_enrollment_codes SET ConsumedAtUtc=CreatedAtUtc");
+        if (missingName) app.Database.Execute("UPDATE AspNetUsers SET display_name=NULL; UPDATE auth_enrollment_codes SET consumed_at_utc=created_at_utc");
         IssuedEnrollmentInvitation issued;
         await using (var scope = app.Factory.Services.CreateAsyncScope())
         {
@@ -216,7 +216,7 @@ public sealed class EnrollmentLinkTests
         using var verified = await client.PostAsJsonAsync("/auth/enrollment/verify", new
             { credential = PasskeyEnrollmentTests.Credential(await options.Content.ReadFromJsonAsync<JsonElement>()) });
         Assert.Equal(HttpStatusCode.OK, verified.StatusCode);
-        var name = app.Database.Scalar("SELECT DisplayName FROM AspNetUsers");
+        var name = app.Database.Scalar("SELECT display_name FROM AspNetUsers");
         if (missingName) Assert.IsType<DBNull>(name);
         else Assert.Equal("同じ名前", name);
         Assert.Equal(app.UserId, app.Database.Scalar("SELECT Id FROM AspNetUsers"));

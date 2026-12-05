@@ -32,16 +32,16 @@ public class AuthenticationRevocationTests
         var preserved = OtherAuthenticationSnapshot(app, app.UserId);
         var codeCount = app.Database.Scalar("SELECT COUNT(*) FROM auth_enrollment_codes");
         await RevokeAsync(app, other.UserId);
-        Assert.Equal(0L, app.Database.Scalar($"SELECT IsEnabled FROM AspNetUsers WHERE Id='{other.UserId}'"));
+        Assert.Equal(0L, app.Database.Scalar($"SELECT is_enabled FROM AspNetUsers WHERE Id='{other.UserId}'"));
         Assert.Equal(0L, app.Database.Scalar($"SELECT COUNT(*) FROM AspNetUserPasskeys WHERE UserId='{other.UserId}'"));
-        Assert.Equal(0L, app.Database.Scalar($"SELECT COUNT(*) FROM auth_sessions WHERE AuthUserId='{other.UserId}' AND RevokedAtUtc IS NULL"));
-        Assert.Equal(0L, app.Database.Scalar($"SELECT COUNT(*) FROM auth_enrollment_codes WHERE AuthUserId='{other.UserId}' AND ConsumedAtUtc IS NULL AND RevokedAtUtc IS NULL"));
+        Assert.Equal(0L, app.Database.Scalar($"SELECT COUNT(*) FROM auth_sessions WHERE auth_user_id='{other.UserId}' AND revoked_at_utc IS NULL"));
+        Assert.Equal(0L, app.Database.Scalar($"SELECT COUNT(*) FROM auth_enrollment_codes WHERE auth_user_id='{other.UserId}' AND consumed_at_utc IS NULL AND revoked_at_utc IS NULL"));
         Assert.Equal(codeCount, app.Database.Scalar("SELECT COUNT(*) FROM auth_enrollment_codes"));
         Assert.Equal(before, app.Database.Snapshot(protectedTables));
         Assert.Equal(accounts, await AccountSnapshotAsync(app));
         Assert.Equal(preserved, OtherAuthenticationSnapshot(app, app.UserId));
-        Assert.Equal(1L, app.Database.Scalar($"SELECT COUNT(*) FROM auth_enrollment_codes WHERE AuthUserId='{other.UserId}' AND ConsumedAtUtc IS NOT NULL AND RevokedAtUtc IS NULL"));
-        Assert.Equal(1L, app.Database.Scalar($"SELECT COUNT(*) FROM auth_sessions WHERE AuthUserId='{other.UserId}' AND RevokedAtUtc='2001-01-01 00:00:00'"));
+        Assert.Equal(1L, app.Database.Scalar($"SELECT COUNT(*) FROM auth_enrollment_codes WHERE auth_user_id='{other.UserId}' AND consumed_at_utc IS NOT NULL AND revoked_at_utc IS NULL"));
+        Assert.Equal(1L, app.Database.Scalar($"SELECT COUNT(*) FROM auth_sessions WHERE auth_user_id='{other.UserId}' AND revoked_at_utc='2001-01-01 00:00:00'"));
         using var revoked = await target.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.Unauthorized, revoked.StatusCode);
         using var unaffected = await admin.GetAsync("/auth/me");
@@ -63,7 +63,7 @@ public class AuthenticationRevocationTests
         var protectedTables = ProtectedTables(app);
         var before = app.Database.Snapshot(protectedTables);
         await RevokeAsync(app, app.UserId, emergency: true);
-        Assert.Equal(0L, app.Database.Scalar("SELECT IsEnabled FROM AspNetUsers"));
+        Assert.Equal(0L, app.Database.Scalar("SELECT is_enabled FROM AspNetUsers"));
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
         Assert.Equal(before, app.Database.Snapshot(protectedTables));
         var counts = app.Database.Snapshot(app.Database.Tables());
@@ -73,7 +73,7 @@ public class AuthenticationRevocationTests
         await using var scope = app.Factory.Services.CreateAsyncScope();
         var issued = await scope.ServiceProvider.GetRequiredService<AdminProvisioningService>().IssueRecoveryLinkAsync(app.UserId);
         Assert.Equal(app.UserId, issued.AuthUserId);
-        Assert.Equal(0L, app.Database.Scalar("SELECT IsEnabled FROM AspNetUsers"));
+        Assert.Equal(0L, app.Database.Scalar("SELECT is_enabled FROM AspNetUsers"));
         Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserRoles"));
         using var loggedOut = await client.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.Unauthorized, loggedOut.StatusCode);
@@ -99,15 +99,15 @@ public class AuthenticationRevocationTests
         }
         switch (state)
         {
-            case "disabled": app.Database.Execute($"UPDATE AspNetUsers SET IsEnabled=0 WHERE Id='{other.UserId}'"); break;
+            case "disabled": app.Database.Execute($"UPDATE AspNetUsers SET is_enabled=0 WHERE Id='{other.UserId}'"); break;
             case "no-key": app.Database.Execute($"DELETE FROM AspNetUserPasskeys WHERE UserId='{other.UserId}'"); break;
         }
         var before = app.Database.Snapshot(app.Database.Tables());
         if (allowed)
         {
             await RevokeAsync(app, app.UserId);
-            Assert.Equal(0L, app.Database.Scalar($"SELECT IsEnabled FROM AspNetUsers WHERE Id='{app.UserId}'"));
-            Assert.Equal(1L, app.Database.Scalar($"SELECT IsEnabled FROM AspNetUsers WHERE Id='{other.UserId}'"));
+            Assert.Equal(0L, app.Database.Scalar($"SELECT is_enabled FROM AspNetUsers WHERE Id='{app.UserId}'"));
+            Assert.Equal(1L, app.Database.Scalar($"SELECT is_enabled FROM AspNetUsers WHERE Id='{other.UserId}'"));
         }
         else
         {
@@ -125,16 +125,16 @@ public class AuthenticationRevocationTests
         await app.LoginAsync(admin);
         await SeedHistoryAsync(app, app.UserId);
         await SeedHistoryAsync(app, other.UserId);
-        app.Database.Execute($"UPDATE AspNetUsers SET IsEnabled=0 WHERE Id='{other.UserId}'");
+        app.Database.Execute($"UPDATE AspNetUsers SET is_enabled=0 WHERE Id='{other.UserId}'");
         var tables = ProtectedTables(app);
         var before = app.Database.Snapshot(tables);
         var accounts = await AccountSnapshotAsync(app, resetAll: true);
         var codeCount = app.Database.Scalar("SELECT COUNT(*) FROM auth_enrollment_codes");
         await ResetAsync(app);
-        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers WHERE IsEnabled<>0"));
+        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers WHERE is_enabled<>0"));
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
-        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE RevokedAtUtc IS NULL"));
-        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_enrollment_codes WHERE ConsumedAtUtc IS NULL AND RevokedAtUtc IS NULL"));
+        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE revoked_at_utc IS NULL"));
+        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_enrollment_codes WHERE consumed_at_utc IS NULL AND revoked_at_utc IS NULL"));
         Assert.Equal(codeCount, app.Database.Scalar("SELECT COUNT(*) FROM auth_enrollment_codes"));
         Assert.Equal(accounts, await AccountSnapshotAsync(app));
         Assert.Equal(before, app.Database.Snapshot(tables));
@@ -168,7 +168,7 @@ public class AuthenticationRevocationTests
         app.Database.Execute("DROP TRIGGER fail_revocation");
         if (all) await ResetAsync(app); else await RevokeAsync(app, app.UserId, emergency: true);
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
-        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE RevokedAtUtc IS NULL"));
+        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE revoked_at_utc IS NULL"));
     }
 
     [Theory]
@@ -207,9 +207,9 @@ public class AuthenticationRevocationTests
         await Task.WhenAll(verify, revoke);
         using var result = await verify;
         Assert.Contains(result.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden });
-        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers WHERE IsEnabled<>0"));
+        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers WHERE is_enabled<>0"));
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
-        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE RevokedAtUtc IS NULL"));
+        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE revoked_at_utc IS NULL"));
         using var me = await client.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.Unauthorized, me.StatusCode);
     }
@@ -230,7 +230,7 @@ public class AuthenticationRevocationTests
             catch (InvalidOperationException) { return false; }
         })));
         Assert.Single(results, succeeded => succeeded);
-        Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers WHERE IsEnabled=1"));
+        Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers WHERE is_enabled=1"));
         Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
         Assert.Equal(2L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserRoles"));
     }
@@ -271,8 +271,8 @@ public class AuthenticationRevocationTests
     private static string OtherAuthenticationSnapshot(LoginTestApp app, string userId) => string.Join("\n", new[]
     {
         app.Database.Scalar($"SELECT group_concat(hex(CredentialId)||Data) FROM AspNetUserPasskeys WHERE UserId='{userId}'"),
-        app.Database.Scalar($"SELECT group_concat(hex(IdHash)||CreatedAtUtc||ExpiresAtUtc||VerifiedAtUtc||ifnull(RevokedAtUtc,'')) FROM auth_sessions WHERE AuthUserId='{userId}'"),
-        app.Database.Scalar($"SELECT group_concat(hex(CodeHash)||CreatedAtUtc||ExpiresAtUtc||ifnull(ConsumedAtUtc,'')||ifnull(RevokedAtUtc,'')) FROM auth_enrollment_codes WHERE AuthUserId='{userId}'")
+        app.Database.Scalar($"SELECT group_concat(hex(id_hash)||created_at_utc||expires_at_utc||verified_at_utc||ifnull(revoked_at_utc,'')) FROM auth_sessions WHERE auth_user_id='{userId}'"),
+        app.Database.Scalar($"SELECT group_concat(hex(code_hash)||created_at_utc||expires_at_utc||ifnull(consumed_at_utc,'')||ifnull(revoked_at_utc,'')) FROM auth_enrollment_codes WHERE auth_user_id='{userId}'")
     });
 
     /// <summary>停止対象の利用可否だけを期待値へ変え、アカウントの他プロパティ保持を比較する。</summary>

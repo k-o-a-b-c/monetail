@@ -7,7 +7,7 @@ namespace Monetail.Api.Features.Monetail.Ledgers;
 
 public sealed partial class LedgerManagementService
 {
-    public Task<object> GetTransferAsync(string ledger, string id, CurrentSession actor, CancellationToken token) =>
+    public Task<object> GetTransferAsync(Guid ledger, Guid id, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(ledger, actor, _ => true, async _ =>
         {
             var row = await context.Set<LedgerTransfer>().AsNoTracking()

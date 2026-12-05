@@ -24,7 +24,7 @@ public class PasskeyManagementTests
         var other = await app.AddAccountAsync();
         using var anonymous = app.Client();
         using var denied = await anonymous.GetAsync("/auth/passkeys");
-        Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
         using var client = app.Client();
         await app.LoginAsync(client);
         app.Time.Advance(TimeSpan.FromMinutes(6));
@@ -56,7 +56,7 @@ public class PasskeyManagementTests
         Assert.Equal(HttpStatusCode.OK, added.StatusCode);
         Assert.DoesNotContain(added.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith("__Host-Monetail.Session" + "=", StringComparison.Ordinal));
         Assert.Equal(2L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
-        Assert.Equal(1L, app.Database.Scalar("SELECT IsEnabled FROM AspNetUsers"));
+        Assert.Equal(1L, app.Database.Scalar("SELECT is_enabled FROM AspNetUsers"));
         Assert.Equal(before, app.Database.Snapshot(tables));
         Assert.Equal(accountBefore, await AccountSnapshotAsync(app));
         using var another = app.Client();
@@ -89,9 +89,9 @@ public class PasskeyManagementTests
     }
 
     [Theory]
-    [InlineData("disabled", HttpStatusCode.Unauthorized)]
-    [InlineData("revoked", HttpStatusCode.Unauthorized)]
-    [InlineData("expired", HttpStatusCode.Unauthorized)]
+    [InlineData("disabled", HttpStatusCode.Forbidden)]
+    [InlineData("revoked", HttpStatusCode.Forbidden)]
+    [InlineData("expired", HttpStatusCode.Forbidden)]
     [InlineData("stale", HttpStatusCode.Forbidden)]
     [InlineData("store", HttpStatusCode.ServiceUnavailable)]
     public async Task PendingAdditionRechecksLiveIdentityAndSession(string change, HttpStatusCode expected)
@@ -102,9 +102,9 @@ public class PasskeyManagementTests
         var options = await BeginAsync(client);
         switch (change)
         {
-            case "disabled": app.Database.Execute("UPDATE AspNetUsers SET IsEnabled=0"); break;
-            case "revoked": app.Database.Execute("UPDATE auth_sessions SET RevokedAtUtc=CreatedAtUtc"); break;
-            case "expired": app.Database.Execute("UPDATE auth_sessions SET ExpiresAtUtc=CreatedAtUtc"); break;
+            case "disabled": app.Database.Execute("UPDATE AspNetUsers SET is_enabled=0"); break;
+            case "revoked": app.Database.Execute("UPDATE auth_sessions SET revoked_at_utc=created_at_utc"); break;
+            case "expired": app.Database.Execute("UPDATE auth_sessions SET expires_at_utc=created_at_utc"); break;
             case "stale": app.Time.Advance(TimeSpan.FromMinutes(5)); break;
             case "store": app.Database.Execute("ALTER TABLE auth_sessions RENAME TO unavailable_sessions"); break;
         }
@@ -196,7 +196,7 @@ public class PasskeyManagementTests
         {
             "insert" => "BEFORE INSERT ON AspNetUserPasskeys BEGIN SELECT RAISE(ABORT,'injected'); END",
             "account" => "BEFORE UPDATE ON AspNetUsers BEGIN SELECT RAISE(ABORT,'injected'); END",
-            _ => "AFTER INSERT ON AspNetUserPasskeys BEGIN UPDATE auth_sessions SET RevokedAtUtc=CreatedAtUtc; END"
+            _ => "AFTER INSERT ON AspNetUserPasskeys BEGIN UPDATE auth_sessions SET revoked_at_utc=created_at_utc; END"
         };
         app.Database.Execute("CREATE TRIGGER fail_addition " + trigger);
         var before = app.Database.Snapshot(app.Database.Tables());
@@ -232,9 +232,9 @@ public class PasskeyManagementTests
         using var removed = await RemoveAsync(first, app.CredentialId);
         Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
         Assert.Contains(removed.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith("__Host-Monetail.Session" + "=;", StringComparison.Ordinal));
-        Assert.Equal(0L, app.Database.Scalar($"SELECT COUNT(*) FROM auth_sessions WHERE AuthUserId='{app.UserId}' AND RevokedAtUtc IS NULL"));
+        Assert.Equal(0L, app.Database.Scalar($"SELECT COUNT(*) FROM auth_sessions WHERE auth_user_id='{app.UserId}' AND revoked_at_utc IS NULL"));
         Assert.Equal(1L, app.Database.Scalar($"SELECT COUNT(*) FROM AspNetUserPasskeys WHERE UserId='{app.UserId}'"));
-        Assert.Equal(1L, app.Database.Scalar($"SELECT IsEnabled FROM AspNetUsers WHERE Id='{app.UserId}'"));
+        Assert.Equal(1L, app.Database.Scalar($"SELECT is_enabled FROM AspNetUsers WHERE Id='{app.UserId}'"));
         Assert.Equal(before, app.Database.Snapshot(tables));
         using var secondMe = await second.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.Unauthorized, secondMe.StatusCode);
@@ -306,9 +306,9 @@ public class PasskeyManagementTests
         try
         {
             Assert.Single(results, response => response.StatusCode == HttpStatusCode.NoContent);
-            Assert.Single(results, response => response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.Conflict);
+            Assert.Single(results, response => response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Conflict);
             Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
-            Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE RevokedAtUtc IS NULL"));
+            Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE revoked_at_utc IS NULL"));
         }
         finally { foreach (var response in results) response.Dispose(); }
     }
@@ -319,7 +319,7 @@ public class PasskeyManagementTests
         await using var app = await LoginTestApp.CreateAsync();
         using var anonymous = app.Client();
         using var noLogin = await anonymous.PostAsJsonAsync("/auth/passkeys/options", new { });
-        Assert.Equal(HttpStatusCode.Unauthorized, noLogin.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, noLogin.StatusCode);
         using var client = app.Client();
         await app.LoginAsync(client);
         using var staleCsrf = await client.PostAsJsonAsync("/auth/passkeys/options", new { });
@@ -435,9 +435,9 @@ public class PasskeyManagementTests
         using var added = await add;
         using var removed = await remove;
         Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
-        Assert.Contains(added.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Forbidden, HttpStatusCode.Unauthorized });
+        Assert.Contains(added.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Forbidden });
         Assert.Contains((long)app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys")!, new[] { 1L, 2L });
-        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE RevokedAtUtc IS NULL"));
+        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE revoked_at_utc IS NULL"));
         using var me = await client.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.Unauthorized, me.StatusCode);
     }

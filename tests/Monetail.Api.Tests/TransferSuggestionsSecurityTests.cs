@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Xunit;
 using static Monetail.Api.Tests.RecordApiTestData;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -65,7 +66,7 @@ public sealed partial class TransferSuggestionsApiTests
         SeedTransferList(f, 1, payments[0], payments[1], name: "別家計簿の名前", ledger: other); var before = f.Snapshot();
         Assert.Equal(new[] { "公開名" }, Names(await TransferSuggestions(f))); Assert.Equal(new[] { "別家計簿の名前" }, Names(await TransferSuggestions(f, ledger: other)));
         Assert.Empty(Names(await TransferSuggestions(f, "q=" + Uri.EscapeDataString("別家計簿")))); Assert.Equal(before, f.Snapshot());
-        f.App.Database.Execute($"DELETE FROM ledger_members WHERE ledger_id='{other}'"); before = f.Snapshot();
+        f.App.Database.Execute($"DELETE FROM ledger_members WHERE ledger_id='{DbUuid(other)}'"); before = f.Snapshot();
         var denied = await TransferSuggestions(f, status: 404, ledger: other); Assert.False(denied.ContainsKey("suggestions")); Assert.Equal(before, f.Snapshot());
     }
 
@@ -89,7 +90,7 @@ public sealed partial class TransferSuggestionsApiTests
                 else
                 {
                     using var mutate = command.Connection!.CreateCommand(); mutate.Transaction = command.Transaction;
-                    mutate.CommandText = change switch { "member" => "DELETE FROM ledger_members", "session" => "UPDATE auth_sessions SET RevokedAtUtc=CreatedAtUtc", "role" => "UPDATE ledger_members SET role='Viewer'", _ => $"UPDATE ledger_members SET person_id='{person}'" }; await mutate.ExecuteNonQueryAsync(token);
+                    mutate.CommandText = change switch { "member" => "DELETE FROM ledger_members", "session" => "UPDATE auth_sessions SET revoked_at_utc=created_at_utc", "role" => "UPDATE ledger_members SET role='Viewer'", _ => $"UPDATE ledger_members SET person_id='{DbUuid(person)}'" }; await mutate.ExecuteNonQueryAsync(token);
                 }
             }
             return result;

@@ -42,7 +42,7 @@ public static class ReceiptEndpoints
     private static IResult Reply(HttpContext http, string ledger, object result)
     {
         var saved = (ReceiptWriteResult)result;
-        if (saved.Status == 201) http.Response.Headers.Location = $"/ledgers/{Guid.Parse(ledger):D}/receipts/{Guid.ParseExact(saved.ReceiptId, "N"):D}";
+        if (saved.Status == 201) http.Response.Headers.Location = $"/ledgers/{Guid.Parse(ledger):D}/receipts/{saved.ReceiptId:D}";
         return saved.Status == 201 ? Results.StatusCode(201) : Results.NoContent();
     }
 }

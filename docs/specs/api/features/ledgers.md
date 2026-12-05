@@ -5,7 +5,7 @@
 ## 1. 対象・関連契約
 
 - 対象：参加中の家計簿の一覧・個別参照、作成、指定／最後の家計簿を開く、家計簿名の変更、アカウント別並び順の保存、家計簿の削除。
-- Clientの操作者情報の再取得：[画面共通処理](../../winui/common/management-errors.md)。
+- Clientの操作者情報の再取得：[画面共通処理](../../winui/common/errors.md#権限喪失削除済み結果への再送)。
 - 関連契約：[家計簿の業務仕様](../../business/features/ledgers.md)、[製品概要](../../business/product-overview.md)、[家計簿DB](../../db/features/ledgers.md)、[参加者API](members.md)、[招待API](invitations.md)、[人物API](persons.md)、[科目API](categories.md)、[支払方法API](payment-methods.md)、[支払メモAPI](payment-memos.md)。
 - 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../architecture/windows-authentication.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
 

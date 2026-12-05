@@ -25,9 +25,9 @@
 | `Monetail.Windows.Presentation` | 表示投影、通知、検証表示、選択・取得の画面状態、CommunityToolkit.MvvmのCommand |
 | `Monetail.Windows.Client` | API通信・認証・権限情報・マスタキャッシュ・業務下書き・保存版と不変の書込要求。表示層は同じ編集モデルを再利用する |
 
-主遷移は`WorkspaceHost`の標準Frameで行う。家計簿選択・記録ホーム・管理・両入力Pageを必要時に生成する。通常離脱は読取・購読を終了してPageを解放する。401での一時退避では元の業務PageをNavigateせず非表示で保持し、別の認証Frameへ切り替える。共通の起動・認証の状態は[接続と認証](#接続と認証)、入力の保持は[入力Page](#レシート振替の入力page)を参照する。
+主遷移は`WorkspaceHost`の標準Frameで行う。家計簿一覧・記録ホーム・管理・両入力Pageを必要時に生成する。通常離脱は読取・購読を終了してPageを解放する。401での一時退避では元の業務PageをNavigateせず非表示で保持し、別の認証Frameへ切り替える。共通の起動・認証の状態は[接続と認証](#接続と認証)、入力の保持は[入力Page](#レシート振替の入力page)を参照する。
 
-単純な家計簿選択・作成・起動・ログイン・接続失敗の各Pageには専用VMを設けない。作成は認証後の`LedgerPageHost`を使い、認証前Pageと寿命を分ける。`LedgerWorkspace.StartAsync`が前回家計簿・所属一覧を取得し、`LedgerCreationDraft`が作成要求を保持する。作成画面の入力エラーは欄の近傍、通信失敗は共通通知へ出す。[家計簿の画面仕様](../specs/winui/features/ledger-onboarding.md)
+表示と操作通知だけを持つ起動・ログイン・接続失敗のPageには専用VMを設けない。
 
 ## 接続と認証
 
@@ -39,9 +39,19 @@
 - 接続・認証確認の読取期限は10秒、OAuthの利用者待機にはその上限を適用しない。Pageの離脱とWindowの寿命で取消し、遅延応答の適用前にも現在のPageを照合する。認証完了後の家計簿取得と編集復帰の調停はShellが行い、編集復帰で必要なマスタ取得はPage解放の取消から切り離す。
 - フローを解放するとPage購読とFrame参照、ブラウザー待受、取消・再試行の保持を解く。次の401やログアウトでは必要時に新しいフローを生成する。通常業務の`RunAsync`は共通の例外分類・busy・401退避を所有する。接続・認証の失敗通知はフローで扱い、通常業務は該当画面で通知する。
 
+### 認証後の家計簿一覧と認証復帰
+
+`LedgerWorkspace` は前回家計簿・所属一覧との通信を担当し、Shellは[認証後の画面遷移](../specs/winui/features/ledger-onboarding.md#認証後の画面遷移)と現在の家計簿を調停する。起動時と管理・設定で共用する一覧は表示・選択・操作通知を担当し、追加・編集のダイアログは必要時に生成する。作成の入力と要求IDはClientの下書きで扱う。
+
+家計簿一覧・管理の認証復帰は、Shellが本人・接続先を照合して元の画面へ引き渡す。退避する追加・編集と並び順変更の状態は、対象家計簿の現在の参加・権限の確認と分けて保持する。復帰の可否と操作条件は[家計簿画面の認証復帰](../specs/winui/features/ledger-onboarding.md#認証失効と復帰)を正本とする。現行実装との差は[画面台帳](../specs/winui/screen-inventory.md#起動認証家計簿)を参照する。
+
 ## 記録ホームと一覧
 
 `RecordHomePage`が共通検索と各一覧の入力・フォーカス・IMEを扱う。家計簿単位の`RecordHomeViewModel`が共通検索の`RecordSearchState`と両一覧VMを持ち、Viewの再生成でも確定条件・下書き・行・選択・縦横位置を再利用する。共通キーワードは同じ入口から店名・振替名へ適用する。表示位置は一覧VMが保持し、Viewの`ListViewportController`が測定と適用を行う。
+
+### 記録ホームのレイアウト設定
+
+[境界調整と復元の画面仕様](../specs/winui/features/record-home.md#配置と境界調整)に対応する保存先を定める。保存先は`%LOCALAPPDATA%\Monetail\layout.json`（既存のクライアント設定・トークンと同じアプリ専用ディレクトリ）。例：`{"homeTopRatio":0.6,"homeBottomLeftRatio":0.6666667}`。**家計簿・Monetailログインアカウントとは紐付けず、サーバーDB・APIには保存しない**。
 
 ### 記録ホームの取得・マスタ更新の所有者
 
@@ -82,13 +92,13 @@
 管理内の接続設定は`ConnectionSettingsPage`から既存の共通`ConnectionSettingsView`/VMを使用する。ログイン情報は単純な`AccountPage`で表示し、専用VMは増やさない。
 
 
-共有ヘッダーの家計簿メニューは記録/管理の双方で利用する。別家計簿への切替前の未保存並び順確認はWindowが所有し、各機能VMの`HasOrderChanges`を管理VMから参照する。人物/科目/支払方法の開始時ID配列を基準に比較し、画面を開いただけ・元の順序へ戻した場合は未変更とする。認証復帰の最新マスタ取得で基準を置き換えない。メニューを開く/閉じる・現家計簿の選択では確認せず、確認取消・切替API失敗では元のPage/並び順/選択を保持する。成功時だけ既存の破棄経路へ進む。確認文言・操作の正本は[DEC-348](../../UI_DESIGN.md)を参照する。新規VM/Service/汎用遷移基盤は追加しない。
+共通ヘッダーの家計簿切替はWindowが調停する。Windowは管理VMを通じて各機能VMの `HasOrderChanges` を参照し、許可された切替が成功したときだけ既存の破棄経路へ進む。判定・確認と保持の条件は[家計簿切替の画面仕様（DEC-348）](../specs/winui/common/navigation.md#管理画面からの家計簿切替と未保存順序)に従う。
 
 ## レシート・振替の入力Page
 
 `ReceiptEditorPage`と`TransferEditorPage`を必要時に生成する。Pageは確認ダイアログ、フォーカス・選択・スクロール、未確定文字列、候補の表示を所有する。既存EditorViewModelは操作可能状態、検証表示、通信・復帰の調整を行う。`RecordEditorContext`は現在のApi/Session/Masters、本人・家計簿・接続先、Window寿命を渡し、入力の複製を持たない。
 
-通常離脱の確認を取り消したらNavigateせず、元のPageを維持する。確定した離脱ではPage・購読・読取を解放して、保持中の一覧VMへ戻る。401ではPageを再生成せず同じPageとVMに現在のコンテキストを再接続し、Pageが入力位置を復元する。破棄条件・再取得・再試行は[認証復帰の画面仕様](../specs/winui/features/connection.md#編集中の認証失効と復帰)に従う。終了確認はShellで一度だけ行う。
+通常離脱の確認を取り消したらNavigateせず、元のPageを維持する。確定した離脱ではPage・購読・読取を解放して、保持中の一覧VMへ戻る。401では元のPage・VM・実入力コントロールを維持する。復帰時に現在のコンテキストを再接続し、Pageが入力位置を復元する。破棄条件・再取得・再試行は[認証復帰の画面仕様](../specs/winui/features/connection.md#編集中の認証失効と復帰)に従う。終了確認はShellで一度だけ行う。
 
 - **レシート**：`ReceiptEditorState`と親・明細Draft、反映済みGroupsを使う。Local Keyと保存済みIDを区別し、保留中の切替は`PendingTransition`／`ResolveTransition`で適用・破棄・取消を扱う。`ReceiptDetailInput`が入力中の数値文字列を保持する。マスタ・税率の再取得と表示だけで保存済み実税率や版を変えない。計算は`ReceiptCalculationDisplay`／`ReceiptCalculations`を介して[共通計算](api.md#共通計算の参照関係工程6-d4-b実装済み)を使い、反映済み明細を対象とする。画面からの全体保存は[画面台帳](../specs/winui/screen-inventory.md)を参照。
 - **振替**：`TransferEditorState`と`TransferDraft`は、支払方法の既存・手動・自動補完の由来を区別する。名前・日付・指定元と処理寿命を照合して遅延補完を拒否する。VMは`TransferWriteRequest`を同じ参照で保持し、結果不明時は利用者の明示操作で再送する。401からの復帰では自動書込・詳細再取得を行わない。409の最新内容は利用者確認後だけ採用する。書込結果不明と読取取消を区別し、保存後は保持した一覧VMへ検索条件と保存行を渡す。
