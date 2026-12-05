@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;
 using Monetail.Api.Features.Monetail.Operations;
+using Monetail.Api.Persistence;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
@@ -26,7 +27,7 @@ public static class LedgerModel
             ledger.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();
             ledger.Property(row => row.Name).HasColumnName("name").HasMaxLength(Ledger.NameMaxLength).IsRequired();
             ledger.Property(row => row.CreatedByAuthUserId).HasColumnName("created_by_auth_user_id").IsRequired();
-            ledger.Property(row => row.CreatedAtUtc).HasColumnName("created_at_utc");
+            ledger.Property(row => row.CreatedAtUtc).HasColumnName("created_at_utc").HasConversion(ApiDbContext.UtcDateTime);
             ledger.Property(row => row.Revision).HasColumnName("revision").IsRequired().IsConcurrencyToken();
             ledger.Property(row => row.PeopleOrderRevision).HasColumnName("people_order_revision").IsRequired().IsConcurrencyToken();
             ledger.Property(row => row.CategoryOrderRevision).HasColumnName("category_order_revision").IsRequired();
@@ -34,12 +35,12 @@ public static class LedgerModel
         });
         builder.Entity<LedgerMember>(member =>
         {
-            member.ToTable("ledger_members", table => table.HasCheckConstraint("CK_ledger_members_role", "role IN ('Viewer','Editor','Admin')"));
+            member.ToTable("ledger_members", table => table.HasCheckConstraint("ck_ledger_members_role", "role IN ('Viewer','Editor','Admin')"));
             member.HasKey(row => new { row.LedgerId, row.AuthUserId });
             member.Property(row => row.LedgerId).HasColumnName("ledger_id");
             member.Property(row => row.AuthUserId).HasColumnName("auth_user_id");
-            member.Property(row => row.Role).HasColumnName("role").IsRequired();
-            member.Property(row => row.JoinedAtUtc).HasColumnName("joined_at_utc");
+            member.Property(row => row.Role).HasColumnName("role").HasConversion<string>().IsRequired();
+            member.Property(row => row.JoinedAtUtc).HasColumnName("joined_at_utc").HasConversion(ApiDbContext.UtcDateTime);
             member.Property(row => row.Revision).HasColumnName("revision").IsRequired().IsConcurrencyToken();
             member.Property(row => row.PersonId).HasColumnName("person_id");
             member.HasIndex(row => new { row.LedgerId, row.PersonId }).IsUnique();
@@ -51,12 +52,12 @@ public static class LedgerModel
         });
         builder.Entity<LedgerPerson>(person =>
         {
-            person.ToTable("ledger_people", table => table.HasCheckConstraint("CK_ledger_people_period",
+            person.ToTable("ledger_people", table => table.HasCheckConstraint("ck_ledger_people_period",
                 "valid_from IS NULL OR valid_to IS NULL OR valid_from <= valid_to"));
             person.HasKey(row => new { row.LedgerId, row.Id });
             person.Property(row => row.LedgerId).HasColumnName("ledger_id");
-            person.Property(row => row.Id).HasColumnName("person_id").ValueGeneratedNever();
-            person.Property(row => row.Name).HasColumnName("name").IsRequired().UseCollation("BINARY");
+            person.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();
+            person.Property(row => row.Name).HasColumnName("name").IsRequired();
             person.Property(row => row.ValidFrom).HasColumnName("valid_from");
             person.Property(row => row.ValidTo).HasColumnName("valid_to");
             person.Property(row => row.DisplayOrder).HasColumnName("display_order");
@@ -69,17 +70,13 @@ public static class LedgerModel
         });
         builder.Entity<LedgerPaymentMethod>(payment =>
         {
-            payment.ToTable("ledger_payment_methods", table =>
-            {
-                table.HasCheckConstraint("CK_ledger_payment_methods_display_order", "display_order >= 0");
-                table.HasCheckConstraint("CK_ledger_payment_methods_period",
-                    "valid_from IS NULL OR valid_to IS NULL OR valid_from <= valid_to");
-            });
+            payment.ToTable("ledger_payment_methods", table => table.HasCheckConstraint("ck_ledger_payment_methods_period",
+                "valid_from IS NULL OR valid_to IS NULL OR valid_from <= valid_to"));
             payment.HasKey(row => new { row.LedgerId, row.Id });
             payment.Property(row => row.LedgerId).HasColumnName("ledger_id");
-            payment.Property(row => row.Id).HasColumnName("payment_method_id").ValueGeneratedNever();
+            payment.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();
             payment.Property(row => row.OwnerPersonId).HasColumnName("owner_person_id").IsRequired();
-            payment.Property(row => row.Name).HasColumnName("name").IsRequired().UseCollation("BINARY");
+            payment.Property(row => row.Name).HasColumnName("name").IsRequired();
             payment.Property(row => row.DisplayOrder).HasColumnName("display_order");
             payment.Property(row => row.ValidFrom).HasColumnName("valid_from");
             payment.Property(row => row.ValidTo).HasColumnName("valid_to");
@@ -103,7 +100,7 @@ public static class LedgerModel
             request.Property(row => row.OperationType).HasColumnName("operation_type").IsRequired();
             request.Property(row => row.RequestHash).HasColumnName("request_hash").IsRequired();
             request.Property(row => row.ResultId).HasColumnName("result_id").IsRequired();
-            request.Property(row => row.CreatedAtUtc).HasColumnName("created_at_utc");
+            request.Property(row => row.CreatedAtUtc).HasColumnName("created_at_utc").HasConversion(ApiDbContext.UtcDateTime);
             request.HasOne<AuthUser>().WithMany().HasForeignKey(row => row.ActorAuthUserId).OnDelete(DeleteBehavior.Restrict);
         });
         builder.Entity<LedgerInvitation>(invite =>
@@ -114,11 +111,11 @@ public static class LedgerModel
             invite.Property(row => row.LedgerId).HasColumnName("ledger_id");
             invite.Property(row => row.Token).HasColumnName("token").IsRequired();
             invite.Property(row => row.CreatedByAuthUserId).HasColumnName("created_by_auth_user_id");
-            invite.Property(row => row.CreatedAtUtc).HasColumnName("created_at_utc");
-            invite.Property(row => row.ExpiresAtUtc).HasColumnName("expires_at_utc");
+            invite.Property(row => row.CreatedAtUtc).HasColumnName("created_at_utc").HasConversion(ApiDbContext.UtcDateTime);
+            invite.Property(row => row.ExpiresAtUtc).HasColumnName("expires_at_utc").HasConversion(ApiDbContext.UtcDateTime);
             invite.Property(row => row.UsedByAuthUserId).HasColumnName("used_by_auth_user_id");
-            invite.Property(row => row.UsedAtUtc).HasColumnName("used_at_utc");
-            invite.Property(row => row.RevokedAtUtc).HasColumnName("revoked_at_utc");
+            invite.Property(row => row.UsedAtUtc).HasColumnName("used_at_utc").HasConversion(ApiDbContext.UtcDateTime);
+            invite.Property(row => row.RevokedAtUtc).HasColumnName("revoked_at_utc").HasConversion(ApiDbContext.UtcDateTime);
             invite.HasIndex(row => row.Token).IsUnique();
             invite.HasIndex(row => new { row.LedgerId, row.ExpiresAtUtc });
             invite.HasOne<Ledger>().WithMany().HasForeignKey(row => row.LedgerId).OnDelete(DeleteBehavior.Restrict);

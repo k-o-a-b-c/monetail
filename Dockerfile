@@ -3,7 +3,7 @@ WORKDIR /source
 COPY src/Monetail.Api/Monetail.Api.csproj src/Monetail.Api/
 COPY src/Monetail.Authentication/Monetail.Authentication.csproj src/Monetail.Authentication/
 COPY src/Monetail.Calculations/Monetail.Calculations.csproj src/Monetail.Calculations/
-RUN dotnet restore src/Monetail.Api/Monetail.Api.csproj
+RUN dotnet restore src/Monetail.Api/Monetail.Api.csproj -p:Configuration=Release
 COPY src/Monetail.Api/ src/Monetail.Api/
 COPY src/Monetail.Authentication/ src/Monetail.Authentication/
 COPY src/Monetail.Calculations/ src/Monetail.Calculations/

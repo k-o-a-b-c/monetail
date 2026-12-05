@@ -9,9 +9,9 @@ internal static class AdminAccountEndpoints
     public static void MapAdminAccounts(this WebApplication app)
     {
         app.MapGet("/admin/account-management", (AuthApplication application) => Results.Content(PasskeyWeb.ReadPage("AdminAccounts.html", application), "text/html; charset=utf-8"))
-            .RequireAuthorization(policy => policy.RequireAuthenticatedUser().RequireRole("Admin")).AddAuthRequestFilter();
+            .RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy).AddAuthRequestFilter();
         app.MapGet("/admin/account-management.js", () => Results.Content(PasskeyWeb.ReadPage("AdminAccounts.js"), "text/javascript; charset=utf-8"))
-            .RequireAuthorization(policy => policy.RequireAuthenticatedUser().RequireRole("Admin")).AddAuthRequestFilter();
+            .RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy).AddAuthRequestFilter();
         app.MapPatch("/admin/accounts/{id}/admin-note", async Task<IResult> (string id, UpdateNoteRequest request, HttpContext http, AdminAccountProvisioningService service) =>
         {
             if (request.AdminNote?.Length > AccountAdminNote.MaxLength) return InvalidNote();
@@ -21,7 +21,7 @@ internal static class AdminAccountEndpoints
                 AccountNoteUpdateStatus.NotFound => Results.NotFound(),
                 _ => Results.StatusCode(403)
             };
-        }).RequireAuthorization(policy => policy.RequireAuthenticatedUser().RequireRole("Admin"))
+        }).RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
             .RequireAuthorization(RecentPasskeyRequirement.PolicyName).AddAuthRequestFilter()
             .RequireRateLimiting("passkey-authentication");
         app.MapDelete("/admin/accounts/{id}/enrollment-invitation", async Task<IResult> (string id, HttpContext http, AdminAccountProvisioningService service) =>
@@ -32,11 +32,11 @@ internal static class AdminAccountEndpoints
                 EnrollmentInvitationReissueStatus.Issued => Results.NoContent(),
                 _ => Results.StatusCode(403)
             };
-        }).RequireAuthorization(policy => policy.RequireAuthenticatedUser().RequireRole("Admin"))
+        }).RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
             .RequireAuthorization(RecentPasskeyRequirement.PolicyName).AddAuthRequestFilter()
             .RequireRateLimiting("passkey-authentication");
         app.MapGet("/admin/accounts", (HttpContext http, AdminAccountService service) => service.ListAsync(http.RequestAborted))
-            .RequireAuthorization(policy => policy.RequireAuthenticatedUser().RequireRole("Admin"))
+            .RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
             .AddAuthRequestFilter();
         app.MapPost("/admin/accounts", async Task<IResult> (CreateAccountRequest request, HttpContext http, AdminAccountProvisioningService service) =>
         {
@@ -50,7 +50,7 @@ internal static class AdminAccountEndpoints
                 AccountCreationStatus.RequestConflict => Results.Conflict(new { message = "この要求IDは別の発行操作で使用済みです。" }),
                 _ => Results.Json(new { message = "操作を完了できませんでした。本人確認をやり直してください。" }, statusCode: 403)
             };
-        }).RequireAuthorization(policy => policy.RequireAuthenticatedUser().RequireRole("Admin"))
+        }).RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
             .RequireAuthorization(RecentPasskeyRequirement.PolicyName).AddAuthRequestFilter()
             .RequireRateLimiting("passkey-authentication");
         app.MapPost("/admin/accounts/{id}/enrollment-invitation", async Task<IResult> (string id, HttpContext http, AdminAccountProvisioningService service) =>
@@ -63,7 +63,7 @@ internal static class AdminAccountEndpoints
                 EnrollmentInvitationReissueStatus.NotEligible => Results.Conflict(new { message = "利用中または状態が変わったアカウントです。未登録・パスキーなしの場合だけ再発行できます。" }),
                 _ => Results.Json(new { message = "操作を完了できませんでした。本人確認をやり直してください。" }, statusCode: 403)
             };
-        }).RequireAuthorization(policy => policy.RequireAuthenticatedUser().RequireRole("Admin"))
+        }).RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
             .RequireAuthorization(RecentPasskeyRequirement.PolicyName).AddAuthRequestFilter()
             .RequireRateLimiting("passkey-authentication");
     }

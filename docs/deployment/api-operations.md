@@ -108,6 +108,14 @@ DBファイルはAPIと同一ホストのSQLiteがサポートするローカル
 
 公式資料：[EF Core CLI](https://learn.microsoft.com/en-us/ef/core/cli/dotnet)・[設計時DbContext](https://learn.microsoft.com/en-us/ef/core/cli/dbcontext-creation)・[初期化とMigrationの境界](https://learn.microsoft.com/en-us/ef/core/managing-schemas/ensure-created)・[Migrationの適用](https://learn.microsoft.com/en-us/ef/core/managing-schemas/migrations/applying)。
 
+モデルを確認するときは、リポジトリのルートでローカルツールを復元し、APIのDebug構成をビルドする。EFツールの設計時ホストは固定のインメモリSQLite設定でコンテキストを生成する。本番設定・認証用の秘密情報・既存DBは不要。
+
+```sh
+dotnet tool restore
+dotnet build src/Monetail.Api --configuration Debug
+dotnet ef dbcontext info --project src/Monetail.Api --context ApiDbContext --configuration Debug --no-build
+```
+
 新規導入は空または未存在のSQLiteファイルを指定する。親ディレクトリを事前に用意し、APIを停止して実行する。**既存形式・旧API用・別用途・不正構造のDBは拒否し、初期化・修復・削除しない。** 旧DBとバックアップを保持し、別の新規ファイル/保存先で準備する。履歴表や列を手で消して検査を回避しない。今回は旧API用DBのデータ移行を提供しない。旧Windows版の将来の引継ぎ方針は[文書の入口](../migration/legacy-database.md#新規利用と既存dbの境界)を参照する。
 
 ```sh

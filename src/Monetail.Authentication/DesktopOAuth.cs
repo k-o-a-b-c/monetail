@@ -104,7 +104,7 @@ internal static class DesktopOAuth
         var browser = await http.AuthenticateAsync(application.CookieScheme);
         if (!browser.Succeeded)
         {
-            if (http.Items.TryGetValue(SessionCookieEvents.FailureKey, out var failure) && (int)failure! == 503)
+            if (http.Items.ContainsKey(SessionCookieEvents.StoreFailureKey))
                 return Results.StatusCode(503);
             var target = http.Request.PathBase + http.Request.Path + http.Request.QueryString;
             return Results.Redirect(QueryHelpers.AddQueryString("/auth/login", "returnUrl", target));

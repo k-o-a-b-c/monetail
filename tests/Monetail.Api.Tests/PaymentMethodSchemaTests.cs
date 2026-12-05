@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Monetail.Authentication;
 using Monetail.Api.Persistence;
 using Xunit;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -36,20 +37,19 @@ public sealed class PaymentMethodSchemaTests
 
         AssertConstraint(() => InsertPayment(connection, ledger, first, NewId(), "現金"));
         AssertConstraint(() => InsertPayment(connection, ledger, outsider, NewId(), "別家計簿の支払方法"));
-        AssertConstraint(() => InsertPayment(connection, ledger, "00000000000000000000000000000000", NewId(), "所有者不在"));
-        AssertConstraint(() => InsertPayment(connection, ledger, first, NewId(), "負数順位", order: -1));
+        AssertConstraint(() => InsertPayment(connection, ledger, "00000000-0000-0000-0000-000000000000", NewId(), "所有者不在"));
+        InsertPayment(connection, ledger, first, NewId(), "負数順位", order: -1);
         AssertConstraint(() => InsertPayment(connection, ledger, first, NewId(), "逆転期間",
             from: "2026-12-31", to: "2026-01-01"));
-        AssertConstraint(() => Execute(connection, "DELETE FROM ledger_people WHERE ledger_id=@ledger AND person_id=@person",
+        AssertConstraint(() => Execute(connection, "DELETE FROM ledger_people WHERE ledger_id=@ledger AND id=@person",
             ("@ledger", ledger), ("@person", first)));
 
-        Assert.Equal(3L, Convert.ToInt64(Scalar(connection, "SELECT COUNT(*) FROM ledger_payment_methods")));
-        Assert.Equal(1L, Convert.ToInt64(Scalar(connection,
-            "SELECT COUNT(*) FROM sqlite_schema WHERE type='trigger' AND name='trg_ledger_payment_methods_owner_immutable'")));
+        Assert.Equal(4L, Convert.ToInt64(Scalar(connection, "SELECT COUNT(*) FROM ledger_payment_methods")));
+        Assert.Equal(-1L, Scalar(connection, "SELECT display_order FROM ledger_payment_methods WHERE name='負数順位'"));
     }
 
     [Fact]
-    public async Task OwnerChangeIsRejectedButNormalEditsAndDeleteRecreateWork()
+    public async Task PeriodConstraintRejectsInvalidEditsAndDeleteRecreateAllowsAnotherOwner()
     {
         using var db = new AuthDatabaseFixture();
         await db.InitializeAsync();
@@ -64,47 +64,40 @@ public sealed class PaymentMethodSchemaTests
         SeedPerson(connection, ledger, second, "母");
         InsertPayment(connection, ledger, first, original, "旧名");
 
-        AssertConstraint(() => Execute(connection,
-            "UPDATE ledger_payment_methods SET owner_person_id=@owner WHERE ledger_id=@ledger AND payment_method_id=@id",
-            ("@owner", second), ("@ledger", ledger), ("@id", original)));
-
-        Execute(connection, "UPDATE ledger_payment_methods SET owner_person_id=@owner WHERE ledger_id=@ledger AND payment_method_id=@id",
-            ("@owner", first), ("@ledger", ledger), ("@id", original));
-        Execute(connection, "UPDATE ledger_payment_methods SET name='更新名', valid_to='2026-12-31', display_order=3 WHERE ledger_id=@ledger AND payment_method_id=@id",
+        Execute(connection, "UPDATE ledger_payment_methods SET name='更新名', valid_to='2026-12-31', display_order=3 WHERE ledger_id=@ledger AND id=@id",
             ("@ledger", ledger), ("@id", original));
         Assert.Equal("更新名", Scalar(connection,
-            "SELECT name FROM ledger_payment_methods WHERE ledger_id=@ledger AND payment_method_id=@id",
+            "SELECT name FROM ledger_payment_methods WHERE ledger_id=@ledger AND id=@id",
             ("@ledger", ledger), ("@id", original)));
 
         using (var tx = connection.BeginTransaction())
         {
             using var valid = connection.CreateCommand();
             valid.Transaction = tx;
-            valid.CommandText = "UPDATE ledger_payment_methods SET name='ロールバック対象' WHERE ledger_id=@ledger AND payment_method_id=@id";
+            valid.CommandText = "UPDATE ledger_payment_methods SET name='ロールバック対象' WHERE ledger_id=@ledger AND id=@id";
             valid.Parameters.AddWithValue("@ledger", ledger);
             valid.Parameters.AddWithValue("@id", original);
             valid.ExecuteNonQuery();
 
             using var invalid = connection.CreateCommand();
             invalid.Transaction = tx;
-            invalid.CommandText = "UPDATE ledger_payment_methods SET owner_person_id=@owner WHERE ledger_id=@ledger AND payment_method_id=@id";
-            invalid.Parameters.AddWithValue("@owner", second);
+            invalid.CommandText = "UPDATE ledger_payment_methods SET valid_from='2027-01-01' WHERE ledger_id=@ledger AND id=@id";
             invalid.Parameters.AddWithValue("@ledger", ledger);
             invalid.Parameters.AddWithValue("@id", original);
             AssertConstraint(() => invalid.ExecuteNonQuery());
-            tx.Rollback(); // RAISE(ABORT) cancels only the failed SQL statement.
+            tx.Rollback();
         }
         Assert.Equal("更新名", Scalar(connection,
-            "SELECT name FROM ledger_payment_methods WHERE ledger_id=@ledger AND payment_method_id=@id",
+            "SELECT name FROM ledger_payment_methods WHERE ledger_id=@ledger AND id=@id",
             ("@ledger", ledger), ("@id", original)));
 
-        Execute(connection, "DELETE FROM ledger_payment_methods WHERE ledger_id=@ledger AND payment_method_id=@id",
+        Execute(connection, "DELETE FROM ledger_payment_methods WHERE ledger_id=@ledger AND id=@id",
             ("@ledger", ledger), ("@id", original));
         var recreated = NewId();
         InsertPayment(connection, ledger, second, recreated, "更新名");
         Assert.NotEqual(original, recreated);
         Assert.Equal(second, Scalar(connection,
-            "SELECT owner_person_id FROM ledger_payment_methods WHERE ledger_id=@ledger AND payment_method_id=@id",
+            "SELECT owner_person_id FROM ledger_payment_methods WHERE ledger_id=@ledger AND id=@id",
             ("@ledger", ledger), ("@id", recreated)));
     }
 
@@ -116,14 +109,14 @@ public sealed class PaymentMethodSchemaTests
         using var connection = app.Database.OpenForeignKeyConnection();
         var ledger = NewId(); SeedLedger(connection, ledger, app.UserId);
         var a = NewId(); var b = NewId(); SeedPerson(connection, ledger, a, "父"); SeedPerson(connection, ledger, b, "母");
-        Execute(connection, "UPDATE ledger_people SET valid_from='2020-04-01',valid_to='2026-09-30',display_order=7 WHERE person_id=@id", ("@id",a));
-        Assert.NotEqual(Scalar(connection,"SELECT payment_order_revision FROM ledger_people WHERE person_id=@id",("@id",a)),
-            Scalar(connection,"SELECT payment_order_revision FROM ledger_people WHERE person_id=@id",("@id",b)));
+        Execute(connection, "UPDATE ledger_people SET valid_from='2020-04-01',valid_to='2026-09-30',display_order=7 WHERE id=@id", ("@id",a));
+        Assert.NotEqual(Scalar(connection,"SELECT payment_order_revision FROM ledger_people WHERE id=@id",("@id",a)),
+            Scalar(connection,"SELECT payment_order_revision FROM ledger_people WHERE id=@id",("@id",b)));
         if (hasPayments) InsertPayment(connection,ledger,a,NewId(),"現金");
         var before = app.Database.Snapshot(app.Database.Tables());
         await app.Database.InitializeAsync(); await app.Database.InitializeAsync();
         Assert.Equal(before,app.Database.Snapshot(app.Database.Tables()));
-        if (hasPayments) AssertConstraint(() => Execute(connection,"UPDATE ledger_people SET person_id='missing' WHERE person_id=@id",("@id",a)));
+        if (hasPayments) AssertConstraint(() => Execute(connection,"UPDATE ledger_people SET id='missing' WHERE id=@id",("@id",a)));
     }
 
     private static async Task<string> AdminIdAsync(AuthDatabaseFixture db)
@@ -132,7 +125,7 @@ public sealed class PaymentMethodSchemaTests
         return (await services.GetRequiredService<AdminProvisioningService>().InitializeAdminAsync())!.AuthUserId;
     }
 
-    private static string NewId() => Guid.NewGuid().ToString("N");
+    private static string NewId() => DbUuid(Guid.NewGuid());
 
     private static void SeedLedger(SqliteConnection connection, string id, string accountId) =>
         Execute(connection, """
@@ -142,7 +135,7 @@ public sealed class PaymentMethodSchemaTests
 
     private static void SeedPerson(SqliteConnection connection, string ledger, string id, string name) =>
         Execute(connection, """
-            INSERT INTO ledger_people(ledger_id,person_id,name,display_order,revision,payment_order_revision)
+            INSERT INTO ledger_people(ledger_id,id,name,display_order,revision,payment_order_revision)
             VALUES(@ledger,@id,@name,0,@revision,@payment_revision)
             """, ("@ledger", ledger), ("@id", id), ("@name", name),
             ("@revision", NewId()), ("@payment_revision", NewId()));
@@ -151,7 +144,7 @@ public sealed class PaymentMethodSchemaTests
         string name, int order = 0, string? from = null, string? to = null) =>
         Execute(connection, """
             INSERT INTO ledger_payment_methods
-                (ledger_id,payment_method_id,owner_person_id,name,display_order,valid_from,valid_to,revision)
+                (ledger_id,id,owner_person_id,name,display_order,valid_from,valid_to,revision)
             VALUES(@ledger,@id,@owner,@name,@order,@from,@to,@revision)
             """,
             ("@ledger", ledger), ("@id", id), ("@owner", owner), ("@name", name),

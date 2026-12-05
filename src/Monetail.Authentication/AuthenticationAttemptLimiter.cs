@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 
@@ -18,7 +19,16 @@ internal sealed class AuthenticationAttemptLimiter : IDisposable
         if (http.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName == "passkey-authentication")
         {
             using var lease = limiter.AttemptAcquire(http.Connection.RemoteIpAddress?.ToString() ?? "unknown");
-            if (!lease.IsAcquired) { http.Response.StatusCode = 429; return; }
+            if (!lease.IsAcquired)
+            {
+                http.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+                if (lease.TryGetMetadata(MetadataName.RetryAfter, out var remaining))
+                {
+                    var seconds = Math.Max(0, Math.Ceiling(remaining.TotalSeconds));
+                    http.Response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
+                }
+                return;
+            }
         }
         await next(http);
     }

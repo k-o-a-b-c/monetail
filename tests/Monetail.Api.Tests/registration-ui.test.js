@@ -46,7 +46,7 @@ function browser({ mode = "invitation", hash = "#token=" + token, search = "", c
         calls.push({ url, ...options, body: options?.body ? JSON.parse(options.body) : undefined });
         assert.ok(!url.includes(token));
         if (url === "/auth/csrf") return response(200, { token: "synthetic-csrf" });
-        if (url === "/auth/me") return response(loggedIn ? 200 : 401, { isGlobalAdmin: globalAdmin, displayName: "名前", expiresAtUtc: "2030-01-01", verifiedAtUtc: "2026-01-01" });
+        if (url === "/auth/me") return response(loggedIn ? 200 : 401, { authUserId: "browser-user", isGlobalAdmin: globalAdmin, displayName: "名前", expiresAtUtc: "2030-01-01", verifiedAtUtc: "2026-01-01" });
         if (url === "/auth/passkeys") return response(200, []);
         if (invalid && url.includes("/options")) return response(400, {});
         if (!didFail && fail && url.endsWith(fail)) { didFail = true; throw new TypeError("synthetic network failure"); }

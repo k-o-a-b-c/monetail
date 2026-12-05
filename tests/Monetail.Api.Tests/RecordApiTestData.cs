@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Monetail.Api.Features.Monetail.Transfers;
 using Monetail.Api.Persistence;
 using Xunit;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -52,8 +53,8 @@ internal static class RecordApiTestData
     {
         var id = SeedTransferList(f, 1, name: name, start: number - 1)[0];
         using var connection = f.App.Database.OpenForeignKeyConnection(); using var command = connection.CreateCommand();
-        command.CommandText = "UPDATE ledger_transfers SET updated_at_utc=@updated WHERE ledger_id=@ledger AND transfer_id=@id";
-        command.Parameters.AddWithValue("@updated", updated); command.Parameters.AddWithValue("@ledger", f.Ledger); command.Parameters.AddWithValue("@id", id); command.ExecuteNonQuery(); return id;
+        command.CommandText = "UPDATE ledger_transfers SET updated_at_utc=@updated WHERE ledger_id=@ledger AND id=@id";
+        command.Parameters.AddWithValue("@updated", updated); command.Parameters.AddWithValue("@ledger", Guid.Parse(f.Ledger)); command.Parameters.AddWithValue("@id", Guid.Parse(id)); command.ExecuteNonQuery(); return id;
     }
 
     internal static async Task<JsonObject> TransferSuggestions(RecordApiFixture f, string? query = null, int status = 200, HttpClient? client = null, string? ledger = null)
@@ -107,15 +108,16 @@ internal static class RecordApiTestData
 
 
     internal static string D(string value) => Guid.Parse(value).ToString("D");
+    internal static string D(Guid value) => value.ToString("D");
 
 
     internal static async Task<LedgerTransfer> SeedTransferDetail(RecordApiFixture f, string? ledger = null, string? id = null, string? name = null)
     {
         var row = new LedgerTransfer
         {
-            LedgerId = ledger ?? Guid.Parse(f.Ledger).ToString("N"), Id = id ?? Guid.CreateVersion7().ToString("N"), Revision = Guid.NewGuid().ToString("N"),
+            LedgerId = Guid.Parse(ledger ?? f.Ledger), Id = id is null ? Guid.CreateVersion7() : Guid.Parse(id), Revision = Guid.NewGuid(),
             TransactionAt = new(2026, 11, 10, 12, 34, 56, DateTimeKind.Unspecified), Name = name ?? "  銀行 → 現金  ",
-            FromPaymentMethodId = Guid.Parse(f.Payment).ToString("N"), ToPaymentMethodId = Guid.Parse(f.OtherPayment).ToString("N"), Amount = int.MaxValue,
+            FromPaymentMethodId = Guid.Parse(f.Payment), ToPaymentMethodId = Guid.Parse(f.OtherPayment), Amount = int.MaxValue,
             CreatedByAuthUserId = f.App.UserId, UpdatedByAuthUserId = f.App.UserId,
             CreatedAtUtc = new(2026, 11, 10, 3, 34, 56, DateTimeKind.Utc), UpdatedAtUtc = new(2026, 11, 10, 3, 34, 56, DateTimeKind.Utc)
         };
@@ -137,12 +139,12 @@ internal static class RecordApiTestData
         using var connection = f.App.Database.OpenForeignKeyConnection(); using var command = connection.CreateCommand();
         command.CommandText = """
             WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM numbers WHERE n < @count)
-            INSERT INTO ledger_transfers(ledger_id,transfer_id,transaction_at,name,from_payment_method_id,to_payment_method_id,amount,memo,revision,
+            INSERT INTO ledger_transfers(ledger_id,id,transaction_at,name,from_payment_method_id,to_payment_method_id,amount,memo,revision,
                 created_by_auth_user_id,created_at_utc,updated_by_auth_user_id,updated_at_utc)
-            SELECT @ledger,printf('%032x',n+@start),@at,@name,@from,@to,n,NULL,@revision,@user,'2026-11-10 00:00:00',@user,'2026-11-10 00:00:00' FROM numbers
+            SELECT @ledger,printf('00000000-0000-0000-0000-%012X',n+@start),@at,@name,@from,@to,n,NULL,@revision,@user,'2026-11-10 00:00:00',@user,'2026-11-10 00:00:00' FROM numbers
             """;
-        foreach (var (key, value) in new (string, object)[] { ("@count", count), ("@start", start), ("@ledger", ledger ?? f.Ledger), ("@at", at),
-            ("@name", name), ("@from", from ?? f.Payment), ("@to", to ?? f.OtherPayment), ("@revision", Guid.NewGuid().ToString("N")), ("@user", f.App.UserId) }) command.Parameters.AddWithValue(key, value);
+        foreach (var (key, value) in new (string, object)[] { ("@count", count), ("@start", start), ("@ledger", Guid.Parse(ledger ?? f.Ledger)), ("@at", DateTime.ParseExact(at, "yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture)),
+            ("@name", name), ("@from", Guid.Parse(from ?? f.Payment)), ("@to", Guid.Parse(to ?? f.OtherPayment)), ("@revision", Guid.NewGuid()), ("@user", f.App.UserId) }) command.Parameters.AddWithValue(key, value);
         command.ExecuteNonQuery(); return Enumerable.Range(start + 1, count).Select(n => n.ToString("x32", CultureInfo.InvariantCulture)).ToArray();
     }
 
@@ -160,7 +162,7 @@ internal static class RecordApiTestData
             {
                 Armed = false; using var mutate = command.Connection!.CreateCommand(); mutate.Transaction = command.Transaction;
                 // 本番は所有者変更禁止トリガーでも保護する。検証中の同一Txだけで外し、サービスの再照合も確認する。
-                mutate.CommandText = $"DROP TRIGGER trg_ledger_payment_methods_owner_immutable; UPDATE ledger_payment_methods SET owner_person_id='{owner}',name='所有者変更検証用' WHERE payment_method_id='{payment}'";
+                mutate.CommandText = $"UPDATE ledger_payment_methods SET owner_person_id='{DbUuid(owner)}',name='所有者変更検証用' WHERE id='{DbUuid(payment)}'";
                 await mutate.ExecuteNonQueryAsync(token);
             }
             return result;
@@ -173,13 +175,13 @@ internal static class RecordApiTestData
         using var connection = f.App.Database.OpenForeignKeyConnection(); using var command = connection.CreateCommand();
         command.CommandText = """
             WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM numbers WHERE n < @count)
-            INSERT INTO ledger_receipts(ledger_id,receipt_id,transaction_at,shop_name,shop_location,payment_method_id,tax_inclusion_mode,tax_rounding_mode,
+            INSERT INTO ledger_receipts(ledger_id,id,transaction_at,shop_name,shop_location,payment_method_id,tax_inclusion_mode,tax_rounding_mode,
               recurrence_interval,recurrence_unit,total_amount,memo,revision,created_by_auth_user_id,created_at_utc,updated_by_auth_user_id,updated_at_utc)
-            SELECT @ledger,printf('%032x',n+@start),@at,@shop,NULL,@payment,0,'floor',NULL,NULL,n-101,NULL,@revision,@user,'2026-11-10 00:00:00',@user,'2026-11-10 00:00:00'
+            SELECT @ledger,printf('00000000-0000-0000-0000-%012X',n+@start),@at,@shop,NULL,@payment,'Inclusive','Floor',NULL,NULL,n-101,NULL,@revision,@user,'2026-11-10 00:00:00',@user,'2026-11-10 00:00:00'
             FROM numbers
             """;
-        foreach (var (key, value) in new (string, object)[] { ("@count", count), ("@start", start), ("@ledger", f.Ledger), ("@at", at),
-            ("@shop", shop), ("@payment", payment ?? f.Payment), ("@revision", Guid.NewGuid().ToString("N")), ("@user", f.App.UserId) }) command.Parameters.AddWithValue(key, value);
+        foreach (var (key, value) in new (string, object)[] { ("@count", count), ("@start", start), ("@ledger", Guid.Parse(f.Ledger)), ("@at", DateTime.ParseExact(at, "yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture)),
+            ("@shop", shop), ("@payment", Guid.Parse(payment ?? f.Payment)), ("@revision", Guid.NewGuid()), ("@user", f.App.UserId) }) command.Parameters.AddWithValue(key, value);
         command.ExecuteNonQuery(); return Enumerable.Range(start + 1, count).Select(n => n.ToString("x32", CultureInfo.InvariantCulture)).ToArray();
     }
 

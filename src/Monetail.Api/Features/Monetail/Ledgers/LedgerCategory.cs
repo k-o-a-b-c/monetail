@@ -5,8 +5,8 @@ public sealed class LedgerCategory
 {
     public const int NameMaxLength = 100;
     private string _name = null!;
-    public string LedgerId { get; set; } = null!;
-    public string Id { get; set; } = null!;
+    public Guid LedgerId { get; set; }
+    public Guid Id { get; set; }
     public string Name
     {
         get => _name;
@@ -23,7 +23,7 @@ public sealed class LedgerCategory
     public int DisplayOrder { get; set; }
     public string TaxCategoryCode { get; set; } = null!;
     public IncomeExpenseKind IncomeExpense { get; set; }
-    public string Revision { get; set; } = null!;
+    public Guid Revision { get; set; }
 }
 
 public enum IncomeExpenseKind { Income, Expense }

@@ -11,7 +11,8 @@ const flush = () => new Promise(setImmediate);
 async function browser(rows = [], { stale = false } = {}) {
     const elements = new Map(), all = [], calls = [], copies = [];
     let count = 0, getCount = 0, failure = 0, loseResponse = false, cancel = false, created, uuid = 0;
-    let current = { isGlobalAdmin: true, verifiedAtUtc: new Date(Date.now() - (stale ? 360000 : 0)).toISOString() };
+    let current = { authUserId: "admin", isGlobalAdmin: true, verifiedAtUtc: new Date(Date.now() - (stale ? 360000 : 0)).toISOString() };
+    let recovery, meStatus = 200, listFailure, loseRoleOnVerification = false;
     function element(tag = "div") {
         const item = { tag, value: "", textContent: "", hidden: false, disabled: false, children: [], listeners: {},
             addEventListener(event, action) { this.listeners[event] = action; }, append(child) { this.children.push(child); },
@@ -40,11 +41,28 @@ async function browser(rows = [], { stale = false } = {}) {
             calls.push({ endpoint, method: options.method || "GET", body });
             const response = (status, data) => ({ status, ok: status >= 200 && status < 300, json: async () => data });
             if (endpoint === "/auth/csrf") return response(200, { token: "csrf" });
-            if (endpoint === "/auth/me") return response(200, current);
+            if (endpoint === "/auth/me") {
+                assert.equal(options.headers?.Authorization, undefined);
+                if (meStatus === 0) throw new TypeError("offline");
+                return response(meStatus, { ...current });
+            }
             if (endpoint === "/auth/reauthentication/options") return response(200, { challenge: "AQID", allowCredentials: [] });
-            if (endpoint === "/auth/reauthentication/verify") { current.verifiedAtUtc = new Date().toISOString(); return response(200, {}); }
-            if (endpoint === "/admin/accounts" && !options.method) return response(200, [...rows]);
-            if (failure) return response(failure, {});
+            if (endpoint === "/auth/reauthentication/verify") {
+                current.verifiedAtUtc = new Date().toISOString();
+                if (loseRoleOnVerification) current.isGlobalAdmin = false;
+                return response(200, {});
+            }
+            if (endpoint === "/admin/accounts" && !options.method) {
+                if (listFailure) {
+                    meStatus = listFailure.identityStatus ?? meStatus;
+                    return response(listFailure.status, {});
+                }
+                return response(200, [...rows]);
+            }
+            if (failure) {
+                if (recovery) { meStatus = recovery.status; Object.assign(current, recovery.account); }
+                return response(failure, {});
+            }
             if (endpoint === "/admin/accounts") {
                 if (created) return response(200, { authUserId: created, enrollmentUrl: null });
                 created = "created"; rows.push(row(created, "invited", body.adminNote)); count++;
@@ -61,8 +79,14 @@ async function browser(rows = [], { stale = false } = {}) {
     await flush();
     return { el, calls, copies, rows, count: () => count, getCount: () => getCount,
         open: () => el("invite").listeners.click(), submit: () => el("operation-form").listeners.submit({ preventDefault() {} }),
-        retry: () => el("verify").listeners.click(), close: () => el("close").listeners.click(),
-        fail(status) { failure = status; }, loseResponse() { loseResponse = true; }, cancel(value) { cancel = value; },
+        retry: () => el("verify").listeners.click(),
+        reload: () => el("reload").listeners.click(),
+        failList(status, identityStatus) { listFailure = { status, identityStatus }; },
+        setIdentity(status, account) { meStatus = status; Object.assign(current, account); },
+        loseRoleWhileVerifying() { loseRoleOnVerification = true; },
+        close: () => el("close").listeners.click(),
+        fail(status, afterWrite) { failure = status; recovery = afterWrite; },
+        loseResponse() { loseResponse = true; }, cancel(value) { cancel = value; },
         action(id, label) { const tr = el("accounts").children.find(r => r.children[0].textContent === id);
             return tr.children.at(-1).children.find(b => b.textContent === label).listeners.click(); } };
 }
@@ -111,8 +135,142 @@ for (const status of [400, 401, 403, 404, 409]) test(`更新エラー${status}�
     page.el("note").value = "未保存"; page.fail(status); await page.submit();
     assert.equal(page.el("note").value, "未保存"); assert.equal(page.rows[0].adminNote, "元のメモ");
     assert.equal(page.el("operation").open, true); assert.equal(page.el("invitation-url").value, "");
-    assert.equal(page.el("verify").hidden, status !== 403);
-    if (status === 403) { page.fail(0); await page.retry(); assert.equal(page.getCount(), 1); assert.equal(page.rows[0].adminNote, "未保存"); }
+    assert.equal(page.el("verify").hidden, true);
+    assert.equal(page.calls.filter(c => c.method === "PATCH").length, 1);
+});
+
+test("管理APIの403で本人確認期限が過ぎた場合だけ再確認を案内し、自動送信しない", async () => {
+    const page = await browser([row("target", "active", "元のメモ")]);
+    page.action("target", "メモ編集");
+    page.el("note").value = "未保存";
+    page.fail(403, { status: 200, account: { verifiedAtUtc: new Date(Date.now() - 360000).toISOString() } });
+    await page.submit();
+    assert.equal(page.el("verify").hidden, false);
+    assert.equal(page.el("confirm").hidden, true);
+    await page.submit();
+    assert.equal(page.calls.filter(c => c.method === "PATCH").length, 1);
+    assert.equal(page.getCount(), 0);
+    page.fail(0);
+    await page.retry();
+    assert.equal(page.getCount(), 1);
+    assert.equal(page.calls.filter(c => c.method === "PATCH").length, 1);
+    assert.equal(page.el("note").value, "未保存");
+    assert.equal(page.rows[0].adminNote, "元のメモ");
+    await page.submit();
+    assert.equal(page.rows[0].adminNote, "未保存");
+});
+
+for (const [label, state, closes] of [
+    ["ログインが失効", { status: 401 }, false],
+    ["アカウントが変わった", { status: 200, account: { authUserId: "another-admin" } }, true],
+    ["全体管理者の権限", { status: 200, account: { isGlobalAdmin: false } }, false],
+    ["現在の認証状態を取得できません", { status: 503 }, false],
+    ["現在の認証状態を取得できません", { status: 0 }, false]
+]) test(`管理APIの403後に本人情報で復帰先を判定する:${label}/${state.status}`, async () => {
+    const page = await browser([row("target", "active", "元のメモ")]);
+    page.action("target", "メモ編集");
+    page.el("note").value = "未保存";
+    page.fail(403, state);
+    await page.submit();
+    assert.ok(page.el(closes ? "message" : "dialog-message").textContent.includes(label));
+    assert.equal(page.el("operation").open, !closes);
+    assert.equal(page.el("note").value, closes ? "" : "未保存");
+    assert.equal(page.el("verify").hidden, true);
+    assert.equal(page.calls.filter(c => c.method === "PATCH").length, 1);
+});
+
+test("書込の403で全体Admin権限を失った操作は権限が戻っても再送できない", async () => {
+    const page = await browser([row("target", "active", "元のメモ")]);
+    page.action("target", "メモ編集");
+    page.el("note").value = "未保存";
+    page.fail(403, { status: 200, account: { isGlobalAdmin: false } });
+    await page.submit();
+    assert.equal(page.el("accounts").children.length, 0);
+    assert.equal(page.el("invite").disabled, true);
+    assert.equal(page.el("operation").open, true);
+    assert.equal(page.el("note").value, "未保存");
+    assert.equal(page.el("confirm").hidden, true);
+    assert.equal(page.el("verify").hidden, true);
+
+    page.fail(0);
+    page.setIdentity(200, { isGlobalAdmin: true });
+    await page.submit();
+    await page.retry();
+    assert.equal(page.calls.filter(c => c.method === "PATCH").length, 1);
+    assert.equal(page.rows[0].adminNote, "元のメモ");
+});
+
+for (const duringVerification of [false, true]) test(
+    `全体Admin権限が送信前に失われたら入力を残して操作を中止する（本人確認中: ${duringVerification}）`, async () => {
+    const page = await browser([row("target", "active", "元のメモ")], { stale: duringVerification });
+    page.action("target", "メモ編集");
+    page.el("note").value = "未保存";
+    if (duringVerification) page.loseRoleWhileVerifying();
+    else page.setIdentity(200, { isGlobalAdmin: false });
+    await page.submit();
+    assert.equal(page.getCount(), duringVerification ? 1 : 0);
+    assert.equal(page.calls.filter(c => c.method === "PATCH").length, 0);
+    assert.equal(page.el("accounts").children.length, 0);
+    assert.ok(page.el("dialog-message").textContent.includes("全体管理者の権限"));
+    assert.equal(page.el("operation").open, true);
+    assert.equal(page.el("note").value, "未保存");
+    assert.equal(page.el("confirm").hidden, true);
+    assert.equal(page.el("verify").hidden, true);
+});
+
+for (const status of [401, 200]) test(
+    `再読込の本人情報で失効・全体Admin権限喪失を確認したら旧一覧を消す:${status}`, async () => {
+    const page = await browser([row("target")]);
+    assert.equal(page.el("accounts").children.length, 1);
+    page.setIdentity(status, { isGlobalAdmin: false });
+    await page.reload();
+    assert.ok(page.el("message").textContent.includes(status === 401 ? "ログインが失効" : "全体管理者の権限"));
+    assert.equal(page.el("accounts").children.length, 0);
+    assert.equal(page.el("invite").disabled, true);
+    assert.equal(page.calls.filter(c => c.endpoint === "/admin/accounts").length, 1);
+});
+
+test("認証失効後の同一利用者による明示再試行は元の入力と要求IDを使う", async () => {
+    const page = await browser([row("target")]);
+    page.open();
+    page.el("note").value = "未保存";
+    page.fail(403, { status: 401 });
+    await page.submit();
+    assert.equal(page.el("accounts").children.length, 0);
+    assert.equal(page.el("operation").open, true);
+    assert.equal(page.el("note").value, "未保存");
+    assert.equal(page.el("confirm").hidden, false);
+    assert.equal(page.count(), 0);
+    page.fail(0);
+    page.setIdentity(200);
+    await page.submit();
+    const writes = page.calls.filter(c => c.endpoint === "/admin/accounts" && c.method === "POST");
+    assert.equal(writes.length, 2);
+    assert.deepEqual(writes[1].body, writes[0].body);
+    assert.equal(page.count(), 1);
+});
+
+test("管理一覧の403は本人情報を再確認し、失効時に旧一覧を表示しない", async () => {
+    const page = await browser([row("target")]);
+    page.failList(403, 401);
+    await page.reload();
+    assert.ok(page.el("message").textContent.includes("ログインが失効"));
+    assert.equal(page.el("accounts").children.length, 0);
+    assert.equal(page.el("invite").disabled, true);
+});
+
+test("書込成功後の一覧再取得が401なら旧一覧を消し、書込の成功表示を保持する", async () => {
+    const page = await browser([row("target", "active", "元のメモ")]);
+    page.action("target", "メモ編集");
+    page.el("note").value = "更新後のメモ";
+    page.failList(401);
+    await page.submit();
+    assert.equal(page.el("message").textContent.includes("ログインが失効"), true);
+    assert.equal(page.el("accounts").children.length, 0);
+    assert.equal(page.el("invite").disabled, true);
+    assert.equal(page.el("dialog-message").textContent, "保存しました。");
+    assert.equal(page.rows[0].adminNote, "更新後のメモ");
+    assert.equal(page.calls.filter(c => c.method === "PATCH").length, 1);
 });
 
 test("再発行と取消は対象確認後だけ実行し、取消でも一覧のアカウントは残す", async () => {

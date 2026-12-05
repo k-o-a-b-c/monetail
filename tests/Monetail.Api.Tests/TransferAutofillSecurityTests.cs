@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Xunit;
 using static Monetail.Api.Tests.RecordApiTestData;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
@@ -71,7 +72,7 @@ public sealed partial class TransferAutofillApiTests
     [InlineData(false)] [InlineData(true)]
     public async Task TransferAutofillStillRechecksRoleWhenHistoryIsEmptyOrSpecifiedSourceIsExpired(bool invalidSource)
     {
-        await using var f = await RecordApiFixture.Create(); if (invalidSource) f.App.Database.Execute($"UPDATE ledger_payment_methods SET valid_to='2026-11-09' WHERE payment_method_id='{f.Payment}'");
+        await using var f = await RecordApiFixture.Create(); if (invalidSource) f.App.Database.Execute($"UPDATE ledger_payment_methods SET valid_to='2026-11-09' WHERE id='{DbUuid(f.Payment)}'");
         var mutation = new TransferAutofillReadMutation(f.App.Time, invalidSource ? "source" : "history", "viewer", f.Other);
         using var host = HistoryHost(f, mutation); using var client = f.App.Client(host); await f.App.LoginAsync(client); var before = f.Snapshot(); mutation.Armed = true;
         await TransferAutofill(f, TransferAutofillQuery(from: invalidSource ? D(f.Payment) : null), 403, client); Assert.False(mutation.Armed); Assert.Equal(invalidSource ? 0 : 1, mutation.HistoryQueries); Assert.Equal(before, f.Snapshot());
@@ -100,7 +101,7 @@ public sealed partial class TransferAutofillApiTests
                 else
                 {
                     using var mutate = command.Connection!.CreateCommand(); mutate.Transaction = command.Transaction;
-                    mutate.CommandText = change switch { "viewer" => "UPDATE ledger_members SET role='Viewer'", "editor" => "UPDATE ledger_members SET role='Editor'", "admin" => "UPDATE ledger_members SET role='Admin'", "unmap" => "UPDATE ledger_members SET person_id=NULL", "person" => $"UPDATE ledger_members SET person_id='{other}'", "member" => "DELETE FROM ledger_members", _ => "UPDATE auth_sessions SET RevokedAtUtc=CreatedAtUtc" }; await mutate.ExecuteNonQueryAsync(token);
+                    mutate.CommandText = change switch { "viewer" => "UPDATE ledger_members SET role='Viewer'", "editor" => "UPDATE ledger_members SET role='Editor'", "admin" => "UPDATE ledger_members SET role='Admin'", "unmap" => "UPDATE ledger_members SET person_id=NULL", "person" => $"UPDATE ledger_members SET person_id='{DbUuid(other)}'", "member" => "DELETE FROM ledger_members", _ => "UPDATE auth_sessions SET revoked_at_utc=created_at_utc" }; await mutate.ExecuteNonQueryAsync(token);
                 }
             }
             return result;

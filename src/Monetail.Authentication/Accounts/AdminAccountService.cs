@@ -26,6 +26,6 @@ internal sealed class AdminAccountService(AuthDbContext context, AdminProvisioni
         }).ToArrayAsync(token);
         return rows.Select(row => new AdminAccountSummary(row.Id, row.DisplayName, row.IsEnabled, row.AdminNote, row.Admin,
             row.IsEnabled ? "active" : row.Registered ? "suspended" : row.Expiry is not null ? "invited" : "unregistered",
-            !row.IsEnabled && !row.Registered && row.Expiry is { } expiry ? DateTime.SpecifyKind(expiry, DateTimeKind.Utc) : null)).ToArray();
+            !row.IsEnabled && !row.Registered ? row.Expiry : null)).ToArray();
     }
 }

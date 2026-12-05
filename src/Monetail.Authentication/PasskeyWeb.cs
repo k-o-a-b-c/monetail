@@ -42,7 +42,7 @@ public static class PasskeyWeb
         services.AddScoped<SessionValidator>();
         services.AddAuthentication(application.RequestScheme)
             .AddPolicyScheme(application.RequestScheme, null, options => options.ForwardDefaultSelector = http =>
-                !string.IsNullOrEmpty(http.Request.Headers.Authorization)
+                http.Request.Headers.ContainsKey("Authorization")
                     ? application.BearerScheme : application.CookieScheme)
             .AddCookie(application.CookieScheme, options =>
         {
@@ -58,11 +58,21 @@ public static class PasskeyWeb
             .Configure<TimeProvider>((options, time) => options.TimeProvider = time);
         services.AddAuthorizationBuilder().SetFallbackPolicy(new AuthorizationPolicyBuilder(application.RequestScheme)
             .RequireAuthenticatedUser().Build())
-            .AddPolicy(RecentPasskeyRequirement.PolicyName, policy => policy.AddAuthenticationSchemes(application.RequestScheme)
+            .AddPolicy(AuthRequestEndpoints.CookiePolicy, policy => policy.AddAuthenticationSchemes(application.CookieScheme)
+                .RequireAuthenticatedUser())
+            .AddPolicy(AuthRequestEndpoints.GlobalAdminPolicy, policy => policy.AddAuthenticationSchemes(application.CookieScheme)
+                .RequireAuthenticatedUser().RequireRole("Admin"))
+            .AddPolicy(RecentPasskeyRequirement.PolicyName, policy => policy.AddAuthenticationSchemes(application.CookieScheme)
                 .RequireAuthenticatedUser().AddRequirements(new RecentPasskeyRequirement()));
         services.AddScoped<IPasskeyHandler<AuthUser>, PasskeyHandler<AuthUser>>();
         services.AddDataProtection().SetApplicationName(application.DataProtectionName)
             .PersistKeysToFileSystem(new DirectoryInfo(settings.DataProtectionKeysPath));
+        services.AddHsts(options =>
+        {
+            options.MaxAge = TimeSpan.FromDays(365);
+            // 適用するホストは固定HTTPSオリジンの照合で限定する。
+            options.ExcludedHosts.Clear();
+        });
         services.AddAntiforgery(options =>
         {
             options.HeaderName = "X-CSRF-TOKEN";
@@ -105,15 +115,20 @@ public static class PasskeyWeb
     public static void MapAuthenticationWeb(this WebApplication app, params string[] additionalProtectedPaths)
     {
         var settings = app.Services.GetRequiredService<PasskeySettings>();
-        var application = app.Services.GetRequiredService<AuthApplication>();
         bool IsProtected(PathString path) => path.StartsWithSegments("/auth") || path.StartsWithSegments("/admin") ||
             DesktopOAuth.IsPath(path) || additionalProtectedPaths.Any(prefix => path.StartsWithSegments(prefix));
         app.UseForwardedHeaders();
+        app.UseWhen(http => settings.Matches(http.Request), branch => branch.UseHsts());
         app.Use(async (http, next) =>
         {
             if (IsProtected(http.Request.Path))
             {
-                http.Response.Headers.CacheControl = "no-store";
+                // 標準認証処理が応答を作った後にも、保護対象のキャッシュ契約を適用する。
+                http.Response.OnStarting(static state =>
+                {
+                    ((HttpResponse)state).Headers.CacheControl = "no-store";
+                    return Task.CompletedTask;
+                }, http.Response);
                 http.Response.Headers["Referrer-Policy"] = "no-referrer";
                 http.Response.Headers["X-Content-Type-Options"] = "nosniff";
                 http.Response.Headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
@@ -126,12 +141,11 @@ public static class PasskeyWeb
                 if (HttpMethods.IsPost(http.Request.Method) || HttpMethods.IsDelete(http.Request.Method) ||
                     HttpMethods.IsPut(http.Request.Method) || HttpMethods.IsPatch(http.Request.Method))
                 {
-                    // Cookie要求のOriginは従来どおり先に確認し、Bearer候補だけを認証後の判定へ回す。
-                    if (http.Request.Path != "/connect/token" &&
-                        string.IsNullOrEmpty(http.Request.Headers.Authorization) &&
-                        http.Request.Headers.Origin != settings.Origin.GetLeftPart(UriPartial.Authority))
+                    // Authorizationのある要求はCookie認証へ切り替わらない。OAuthは固有の検証を使う。
+                    if (!DesktopOAuth.IsPath(http.Request.Path) && !http.Request.Headers.ContainsKey("Authorization") &&
+                        !(await http.RequestServices.GetRequiredService<ICsrfProtection>().ValidateAsync(http)).IsAllowed)
                     {
-                        http.Response.StatusCode = 403;
+                        http.Response.StatusCode = StatusCodes.Status403Forbidden;
                         return;
                     }
                     if (!AuthHttpBoundary.IsEncoded(http.Request))
@@ -149,6 +163,15 @@ public static class PasskeyWeb
             await next(http);
         });
         app.UseRouting();
+        app.Use((http, next) =>
+        {
+            if (http.Request.Headers.ContainsKey("Authorization") && http.GetEndpoint()?.Metadata.GetMetadata<BrowserOnly>() is not null)
+            {
+                http.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return Task.CompletedTask;
+            }
+            return next(http);
+        });
         app.Use((http, next) => http.RequestServices.GetRequiredService<AuthenticationAttemptLimiter>().InvokeAsync(http, next));
         app.Use(SelfRegistrationEndpoints.Boundary);
         // OAuth標準処理が早期終了する要求も、認証API共通のIP枠と保存先の検証を通す。
@@ -158,36 +181,22 @@ public static class PasskeyWeb
             branch.Use(AuthHttpBoundary.RejectEncodedOAuthAsync);
         });
         app.UseAuthentication();
-        app.Use(async (http, next) =>
-        {
-            var protectedPath = IsProtected(http.Request.Path);
-            var write = HttpMethods.IsPost(http.Request.Method) || HttpMethods.IsDelete(http.Request.Method) ||
-                HttpMethods.IsPut(http.Request.Method) || HttpMethods.IsPatch(http.Request.Method);
-            if (protectedPath && write && http.Request.Path != "/connect/token" &&
-                (PasskeyEnrollmentEndpoints.IsEndpoint(http) || http.User.Identity?.AuthenticationType != application.BearerScheme) &&
-                http.Request.Headers.Origin != settings.Origin.GetLeftPart(UriPartial.Authority))
-            {
-                http.Response.StatusCode = 403;
-                return;
-            }
-            await next(http);
-        });
         // Cookie／Bearerを検証してから、確定したアカウント単位の回数制限を判定する。
         app.UseRateLimiter();
         app.Use(async (http, next) =>
         {
-            if (http.GetEndpoint()?.Metadata.GetMetadata<Microsoft.AspNetCore.Authorization.IAllowAnonymous>() is null &&
-                http.Items.TryGetValue(SessionCookieEvents.FailureKey, out var failure))
+            if (http.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() is null &&
+                http.Items.ContainsKey(SessionCookieEvents.StoreFailureKey))
             {
-                http.Response.StatusCode = (int)failure!;
+                http.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
                 return;
             }
             await next(http);
         });
         app.UseAuthorization();
-        app.Use(AuthHttpBoundary.RejectEncodedAuthAsync);
+        app.Use(AuthHttpBoundary.ValidateAuthAsync);
         app.MapGet("/auth/csrf", (HttpContext http, IAntiforgery csrf) =>
-            Results.Ok(new { token = csrf.GetAndStoreTokens(http).RequestToken })).AllowAnonymous();
+            Results.Ok(new { token = csrf.GetAndStoreTokens(http).RequestToken })).AllowBrowser();
         app.MapPasskeyEnrollment();
         app.MapSelfRegistration();
         app.MapPasskeyLogin();

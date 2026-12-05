@@ -1,9 +1,23 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;
 using Monetail.Api.Pages;
 using Monetail.Api.Features.Monetail.Ledgers;
 using Monetail.Api.Http;
 using Monetail.Api.Persistence;
+
+if (EF.IsDesignTime)
+{
+    // 標準のホスト検出にモデルを渡す。設定を読まず、ファイルDBにも接続しない。
+    var designBuilder = Host.CreateEmptyApplicationBuilder(settings: null);
+    designBuilder.Services.AddApiDatabaseStores(new SqliteConnectionStringBuilder
+    {
+        DataSource = ":memory:",
+        Pooling = false
+    });
+    using var designHost = designBuilder.Build();
+    return;
+}
 
 var command = args.FirstOrDefault();
 if (command == "sync-tax-rates")
@@ -84,6 +98,7 @@ try
             throw new InvalidOperationException("パスキー登録にはConnectionStrings:Monetailを指定してください。");
         var authApplication = new AuthApplication("Monetail", "Monetail", "Monetail.Api", "monetail:session",
             DesktopOAuthModel.Scope, "/ledger-invitation");
+        builder.Services.AddHostedService<DatabaseStartupValidation>();
         builder.Services.AddAuthenticationWeb(passkeySettings, registrationSettings, desktopOAuth, authApplication);
         builder.Services.AddScoped<LedgerService>();
         builder.Services.AddScoped<LedgerManagementService>();
@@ -164,20 +179,8 @@ if (isAuthCommand)
     await app.DisposeAsync();
     return;
 }
-// 不適合なDBはHTTP待受け前に拒否する。要求中のDB障害は各操作の境界で扱う。
-try
-{
-    await using var scope = app.Services.CreateAsyncScope();
-    await DatabaseInitializer.ValidateStartupAsync(scope.ServiceProvider.GetRequiredService<ApiDbContext>());
-}
-catch
-{
-    await app.DisposeAsync();
-    throw;
-}
-
 app.Logger.LogInformation("セッション期限の既定地域={TimeZone}", TimeZoneInfo.Local.Id);
-app.MapAuthenticationWeb("/ledgers", "/ledger-invitations", "/ledger-invitation", "/ledger-invitation.js");
+app.MapAuthenticationWeb("/ledgers", "/tax-rates", "/ledger-invitations", "/ledger-invitation", "/ledger-invitation.js");
 app.UseApiBodyCoding();
 app.MapLedgerInvitationPage();
 app.MapLedgers();

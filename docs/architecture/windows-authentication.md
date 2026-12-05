@@ -1,12 +1,12 @@
 # Windows Clientの認証・保存・復元
 
-[Windows向けOAuth API](../specs/api/auth/oauth.md) · [起動画面と認証復帰](../specs/winui/features/connection.md#windows版の起動表示接続失敗時の操作) · [配備](../deployment/api-operations.md#windows版向けoauthの有効化)
+[Windows向けOAuth API](../specs/api/auth/oauth.md) · [起動画面と認証復帰](../specs/winui/features/connection.md#起動) · [配備](../deployment/api-operations.md#windows版向けoauthの有効化)
 
 <a id="windows版のoauth認証dec-051"></a>
 
 ## OAuthを開始する
 
-接続先は正規化された固定HTTPSオリジン。パス・クエリ・フラグメント・ユーザー情報は受け付けない。接続確認が必要な場合は[Discovery](../specs/api/auth/oauth.md#エンドポイント)の1要求でissuer、同一オリジンの認可・交換先、認可コード方式とPKCE S256を確認する。本人情報の取得は別の処理とする。起動時の通信の要否は[Windows版の起動フロー](../specs/winui/features/connection.md#windows版の起動表示接続失敗時の操作)に従う。
+接続先は正規化された固定HTTPSオリジン。パス・クエリ・フラグメント・ユーザー情報は受け付けない。接続確認が必要な場合は[Discovery](../specs/api/auth/oauth.md#エンドポイント)の1要求でissuer、同一オリジンの認可・交換先、認可コード方式とPKCE S256を確認する。本人情報の取得は別の処理とする。起動時の通信の要否は[Windows版の起動フロー](../specs/winui/features/connection.md#起動)に従う。
 
 プラットフォーム既定の外部ブラウザーを開き、ランダムな `state`、PKCE S256、実行時ポートで待ち受けるループバックを使用する。該当要求の `state` と復帰先を照合して初めてコードを交換する。Cookie専用機能も外部ブラウザーで利用する。Client内にOAuthクライアント秘密やパスキー入力画面を持たせない。
 

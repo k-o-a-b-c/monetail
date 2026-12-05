@@ -65,6 +65,21 @@ flowchart LR
 - ホストは `AddDbContext<AuthDbContext, ApiDbContext>` で単一Scoped実体を登録する。IdentityとOpenIddictは基底型で同じ実体を解決する。`ApiDbContext` が同じEFモデルに業務テーブルと公開OAuthクライアントの初期データを加える。`DatabaseInitializer` が待受け前に読取専用接続で構造と初期マスタを確認し、管理CLIは対象DBを操作前に検証する。稼働中のDB障害への応答と、確定前の認証・認可の責務は各操作に残す。
 - `AuthApplication` はアプリ名、Cookie・認証スキームの識別子、Data Protection識別子、セッションクレーム、OAuthスコープとホスト固有の固定戻り先を受け取る。認証画面・JSは認証アセンブリの埋め込みリソースから配信し、家計簿招待のHTML・JSはAPI側から配信する。ホスト側で業務の保護経路を加え、業務HTTP境界が既存の応答整形を担当する。
 
+### 認証APIの適合順序
+
+認証APIの確定契約への適合は、次の作業単位で進める（DEC-515）。外部契約は[認証API](../specs/api/README.md#auth-api)、進捗・実装差分は[実装台帳](../specs/api/implementation/auth.md)を参照する。
+
+| 工程 | 責務と依存関係 |
+| --- | --- |
+| 2-A | 認証方式別のHTTP境界、標準CSRF保護、セキュリティヘッダー、認証共通IP枠、Webの403復帰 |
+| 2-B | 2-Aの境界の内側で、本文・応答の契約とWebAuthnチャレンジの消費を整える |
+| 2-C | 登録・パスキーの確定条件、自己登録制限と専用表の整理、認証IDの統一、旧認証データ向け互換処理の整理 |
+| 2-D | 共通の入力検証と認証IDの統一を用い、認証専用の作成再送を全体アカウント管理に適用 |
+| 2-E | Windows Clientで同一認証情報の更新のプロセス内・プロセス間排他と、更新応答の検証を整える |
+| 2-F | 2-Eの完了後、OpenIddict標準設定でOAuth更新トークンの再利用猶予を廃止し、関連する失効を検証 |
+
+ホストは転送ヘッダーを適用後、固定HTTPS・Hostを照合する。認証ライブラリはCookie専用の認可ポリシーとブラウザー専用のルートメタデータを持ち、両対応ではAuthorizationヘッダーの有無で方式を選ぶ。クロスオリジン判定は標準の `ICsrfProtection`、CSRFトークンは `IAntiforgery` が検証する。OAuthの処理は固有のプロトコル境界に委ねる。招待トークンの共通化は、家計簿招待の永続化契約を実装する工程で行う。
+
 ### 現行実装との差分
 
 業務側の `Features/Monetail/Ledgers` の `LedgerManagementService` は複数機能の業務処理と共通処理を持つ。レシート・振替等はEndpointやモデルの一部が別フォルダにある。機能単位のService/Handlerと共通処理への再編は後続工程で扱う。外部契約の未対応差分は[API実装台帳](../specs/api/README.md)、物理DBの差分は[DB実装台帳](../specs/db/README.md)で管理する。
