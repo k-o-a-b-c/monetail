@@ -1,13 +1,10 @@
 # monetail / 開発指示（Codex・ChatGPT）
 
 ## 技術・参照先
-- 旧Windows版: VB.NET / WinForms / .NET Framework 4.8 / SQLite。新Windows版: C# / .NET 10 / WinUI 3（Windows 11のみ・高DPI対応）。API: C# / ASP.NET Core / .NET 11（Windows版とは独立ビルド）。詳細は[構成](docs/INDEX.md#新版のアーキテクチャ)。
-- 識別子は英語、コメントは日本語。C#の型・プロパティ名はPascalCase、APIのJSONプロパティ名はcamelCaseとする。DB物理名は[共通DB仕様](docs/specs/db/common.md#命名規則)に従う。
-- 設計・実装・レビューには[karpathy-guidelines](.agents/skills/karpathy-guidelines/SKILL.md)の4原則を適用する。仕様承認・既存テストのルールは本書に従う。
 
-## C#の書式
-- [.editorconfig](.editorconfig)に従い、可読性を優先する。独立した複数文を1行に詰めず、分岐・例外処理・複数文ラムダを適切に改行する。
-- 変更箇所だけ整形する。既存の無関係な書式修正はテスト・差分を確認する別PRとし、段階的整形が終わるまで全体の書式検査をCI必須にしない。未導入の検査を実施済みと報告しない。
+- 旧版: VB.NET / WinForms / .NET Framework 4.8 / SQLite。新版Windows: C# / .NET 10 / WinUI 3（Windows 11のみ・高DPI）。API: C# / ASP.NET Core / .NET 11（Windows版と独立ビルド）。詳細は[構成](docs/INDEX.md#新版のアーキテクチャ)。
+- 識別子は英語、コメントは日本語。C#の型・プロパティはPascalCase、JSONはcamelCase、DB物理名は[共通DB仕様](docs/specs/db/common.md#命名規則)に従う。
+- [.editorconfig](.editorconfig)に従い、独立した複数文を1行に詰めず、分岐・例外処理・複数文ラムダを適切に改行する。変更箇所だけ整形し、無関係な整形はテスト・差分を確認する別PRとする。段階的整形の完了まで全体書式検査をCI必須にしない。
 
 ## 仕様判断と承認（最優先）
 - 実装前に振る舞いを「確定済み・提案・未決定」に分類する。確定事項は会話・正本で確認し、再質問しない。
@@ -16,39 +13,46 @@
 - 未承認案をコード・テスト期待値・正本に確定事項として取り込まない。混入したら未確認と訂正し、修正方針の了承を得る。重要な差分では制限・エラー分岐・保存条件の承認根拠を確認する。テスト成功は仕様承認の代わりにならない。
 
 ## 調査・実装
-- 最初に[docs/INDEX.md](docs/INDEX.md)から対象の正本を選び、検索・差分を使って必要箇所だけ読む。履歴・統合済み案内・大量ログや確認済み全文の再取得は、変更・疑義がある場合に限る。
-- 旧版に対応する新WinUI機能は、着手前に旧版のDesigner・イベント、新版正本・現行実装を照合する。コントロール、行数、初期値・未選択、フォーカス・キー操作、編集・削除・保存を確認し、見た目から動作を推定しない。差分を「新版の確定変更・旧版継承・未決定」に分け、新版の確定仕様を優先する。未承認の入力・操作・初期値は追加しない。詳細は[WinUI画面契約の確認項目](.agents/skills/monetail-winui-architecture/SKILL.md#画面契約の確認)。
-- **標準機能・既定動作を優先する**。標準規格、フレームワーク、採用ライブラリで満たせる要件に独自仕様・独自実装を追加しない。独自化は業務要件・セキュリティ・データ整合性等の合理的な理由がある場合に限る。既存の独自仕様も見直し対象とするが、確定済み契約の変更は利用者の承認を得る。
-- **既存コードの維持を前提としない**。対象範囲で再利用と削除・再構成・置換を比較し、確定要件を満たす最も単純で保守しやすい構造を選ぶ。一方、変更は依頼対象と必要な境界に限定し、無関係なリファクタリング・一括整形・先回りの抽象化を避け、置換で不要になったコードは削除する。
-- **確定済み契約を維持**する。業務仕様、API/DB、認証・セキュリティ、データ整合性、入力・画面遷移、401復帰などを設計都合で変更しない。Codex向け指示にも再設計・置換の許容、維持する契約、検証可能な完了条件を明示する。並列作業は独立部分に限って範囲・成果物を分け、重要箇所は独立レビューする。
-- **実装前の設計レビュー**：新機能、複数層の変更、責務再編、大規模リファクタリングでは、Codexが責務・主要クラスと依存関係・再利用と置換の比較・維持する契約・検証方針を簡潔に提示する。ChatGPTが仕様適合、責務混在、状態重複、循環依存、過剰な抽象化・クラス分割、テスト容易性、保守性をレビューし、利用者の了承後に実装する。軽微な変更は省略可。
-- DB・認証・DI変更前に実行時とテスト時のサービス登録・EFモデル・初期設定の差を確認し、テスト用構成から本番を推測しない。
-- **DB初期化・Migrationの運用境界**は[DB初期化・Migration](docs/deployment/api-operations.md#db初期化登録復旧コマンド)に従う。通常のリリース前開発では設計時実行環境のみ整備し、Migrationの生成・適用は行わない。レシート実装は[API実装台帳](docs/specs/api/implementation/transactions.md)・[DB実装台帳](docs/specs/db/implementation/business.md#レシート)・[画面台帳](docs/specs/winui/screen-inventory.md)を参照する。
-- `.env`を変更・コミットせず、秘密情報や実データもコミットしない。
 
-## WinUIの構造
-- 画面の追加・遷移・生成/解放・MainWindow分離・レビューでは[monetail-winui-architecture](.agents/skills/monetail-winui-architecture/SKILL.md)、XAML・コントロール選定前は[winui-design](.agents/skills/winui-design/SKILL.md)、コードレビューでは[winui-code-review](.agents/skills/winui-code-review/SKILL.md)、業務UIでは[windows-lob-xaml](.agents/skills/windows-lob-xaml/SKILL.md)を必ず参照する。画面・操作は[WinUI仕様](docs/specs/winui/README.md)、入力・キー操作は[入力コントロール設計](docs/specs/winui/common/input.md)、業務契約は対象機能の正本を優先する。
-- **MVVM・責務分離と必要時生成を基本とする**。業務・編集状態の正本はClientに置き、View/VM間で重複させない。複雑な画面はPresentationのViewModelへ表示状態・Commandを分離し、ViewにはUI固有処理を残せる。単純な画面に不要なVM・独自基盤を作らない。標準の`Frame`/`Page`、Fluent、遅延生成・解放を優先し、新規の構造違反を作らない。未保存保護・401復帰等の例外契約を維持し、WinUI PRでは画面寿命・認証復帰・イベント解放などを影響範囲で確認する。未検証事項を明示し、未導入の自動構造検査を成功扱いしない。詳細は同Skill。
+- [docs/INDEX.md](docs/INDEX.md)から対象正本と実装台帳を選ぶ。関連Skillを必ず参照し、検索・差分で必要な箇所だけ読む。確認済みの文書・同一版と使用条件の公式根拠を再利用し、変更・疑義・根拠不足の場合は再確認する。履歴・大量ログの全取得を避け、参照不能な資料・未実施の検証を明示する。
+- **標準機能・既定動作を優先**する。独自仕様・実装は業務、セキュリティ、データ整合性等の必要性がある場合に限る。既存の独自仕様も見直し、確定契約の変更には承認を得る。
+- **既存コードの維持を前提としない**。再利用・削除・再構成・置換を比較し、確定要件を満たす最も単純で保守しやすい構造を選ぶ。無関係な変更・先回りの抽象化を避け、置換で不要になったコードは削除する。
+- 業務・API/DB・認証・セキュリティ・整合性・入力・画面遷移・401復帰等の確定契約を維持する。Codex指示には再設計・置換の許容、維持する契約、検証可能な完了条件を明示する。並列作業は独立部分に限定して範囲・成果物を分け、重要箇所は独立レビューする。
+- **実装前の設計レビュー**：新機能、複数層の変更、責務再編、大規模リファクタリングではCodexが責務・主要クラスと依存・再利用/置換・維持契約・検証方針を提示する。ChatGPTが仕様適合、責務混在、状態重複、循環依存、過剰な抽象化・クラス分割、テスト容易性、保守性を確認し、利用者了承後に実装する。軽微な変更は省略可。
+- DB・認証・DIの変更前に実行時とテスト時の登録・EFモデル・初期設定を照合する。テスト用構成から本番を推測しない。[DB初期化・Migration](docs/deployment/api-operations.md#db初期化登録復旧コマンド)に従い、通常のリリース前開発ではMigrationの生成・適用を行わず設計時実行環境のみ整備する。
+- `.env`を変更・コミットせず、秘密情報・実データもコミットしない。
 
-## APIの設計・実装・レビュー
-- APIの設計・仕様整理・実装・レビュー・Codex向け指示では[monetail-api-design](.agents/skills/monetail-api-design/SKILL.md)を必ず参照する。適用するプロトコル標準・Microsoftの設計指針・OWASPの検証基準を区別し、確定契約との不整合やセキュリティ上の問題は承認前に解決方針を確認する。外部ガイドラインだけを理由に既存契約を無断で変更しない。
-- **APIは機能別構成と責務分離を基本とする**。内部設計・実装・リファクタリング・構造レビュー・Codex向け指示では[monetail-api-architecture](.agents/skills/monetail-api-architecture/SKILL.md)も必ず参照する。認証の独立ライブラリ化と業務APIの目標構成は[API構成](docs/architecture/api.md)、検証方針は[tests/README.md](tests/README.md#apiの構造変更と検証)を正本とする。
+## 適用するSkill
 
-## DBの設計・実装・レビュー
-- 新APIのDB仕様整理・設計・実装・レビュー・Codex向け指示では[monetail-db-design](.agents/skills/monetail-db-design/SKILL.md)を必ず参照する。[DB仕様の入口](docs/specs/db/README.md)から対象の正本を選び、外部API契約・実装・テストを照合する。確定した物理仕様のみを正本に記載し、未対応差分・未決定事項はDB実装台帳に分離する。未移行の既存DB仕様は入口の参照先を正本とする。
+設計・実装・レビューでは[karpathy-guidelines](.agents/skills/karpathy-guidelines/SKILL.md)の4原則を適用する。仕様承認・既存テストは本書を優先する。
+
+| 対象 | 必須Skill・正本 |
+| --- | --- |
+| WinUI画面構成・遷移・寿命・MVVM・レビュー | [monetail-winui-architecture](.agents/skills/monetail-winui-architecture/SKILL.md)・[画面仕様](docs/specs/winui/README.md)・[入力仕様](docs/specs/winui/common/input.md) |
+| XAML・コントロール選定 | [winui-design](.agents/skills/winui-design/SKILL.md) |
+| 業務UI | [windows-lob-xaml](.agents/skills/windows-lob-xaml/SKILL.md) |
+| WinUIコードレビュー | [winui-code-review](.agents/skills/winui-code-review/SKILL.md) |
+| API設計・仕様・実装・レビュー・Codex指示 | [monetail-api-design](.agents/skills/monetail-api-design/SKILL.md)・[API仕様](docs/specs/api/README.md) |
+| API内部設計・実装・リファクタリング・構造レビュー・Codex指示 | 上記に加え[monetail-api-architecture](.agents/skills/monetail-api-architecture/SKILL.md)・[API構成](docs/architecture/api.md) |
+| 新APIのDB仕様・設計・実装・レビュー・Codex指示 | [monetail-db-design](.agents/skills/monetail-db-design/SKILL.md)・[DB仕様](docs/specs/db/README.md) |
+
+- 複数に該当する場合は併用する。WinUIのその他のSkill・補足資料・レビュー範囲は[適用範囲](.agents/skills/README.md#winuiの適用範囲)に従う。無関係なSkillは読まない。
+- 旧版に対応する新WinUI機能は着手前に旧版Designer・イベント、新版正本・現行実装を[画面契約の確認](.agents/skills/monetail-winui-architecture/SKILL.md#画面契約の確認)に従い照合する。PRでもXAML属性・イベント・テスト期待値を照合し、意図した差分・承認根拠・未確認事項を記録する。CI成功だけで互換・承認を証明しない。
+- APIの規範標準・公式指針・OWASPはAPI設計Skill、内部の機能別構成・責務分離は内部設計Skill、実DBの整合性はDB設計Skillに従う。標準違反・脆弱性・確定契約との不整合は解決案を示し承認を得る。外部資料だけを根拠に契約を無断変更しない。
 
 ## 文書の正本と履歴
-- **技術に依存しない業務規則は[業務仕様](docs/specs/business/README.md)へ機能単位で移行し、[記載ルール](docs/specs/business/README.md#記載範囲記載ルール)に従う。** 移行済みの業務規則はAPI・DB・画面で再定義せず、各層の入出力・検証順序・保証・操作はそれぞれの正本に残す。未移行の規則は既存正本を維持する。
-- **機能別API正本には確定した最終契約だけを書く。** 旧仕様との差分、変更経緯、実装状況、移行手順、提案・未決定事項は正本の外で管理する。要求・応答の確定項目を列挙し、廃止項目の不在を重ねて説明しない。作成・変更・レビューは[API仕様の記載ルール](docs/specs/api/README.md#1-api仕様書の記載範囲)に従う。
-- **WinUIの画面契約は[共通仕様と機能別仕様](docs/specs/winui/README.md#記載範囲と記述形式)に置く。** 表示・操作・入力・画面復帰を記載し、実装の責務や寿命は構成文書、実装状況・未決定事項は画面台帳で管理する。
-- APIの実装状況は[API実装台帳](docs/specs/api/README.md#3-機能別の実装状況契約参照先)で管理する。確定契約または実装変更により未対応差分・状態が変わるときは、同じPRで該当する分割台帳と、状態等が変わる場合は入口の該当行だけを更新する。WinUIの実装状況は[画面台帳](docs/specs/winui/screen-inventory.md)を参照する。
-- [文書の入口](docs/INDEX.md)から参照する。新版の業務・API・DB・画面仕様は `docs/specs/`、構成は `docs/architecture/`、旧Windows版は `docs/legacy/`、新旧比較と引継ぎは `docs/migration/`、配備・運用は `docs/deployment/`、過去の判断と記録は `docs/history/` に置く。
-- 正本は1か所とし、他文書は直接リンクする。移管後の重複や案内専用文書は削除する。番号付き文書名を使わず、DEC等の判断識別子は維持する。[ロードマップ](docs/INDEX.md#ロードマップ)は優先順位、[tests/README.md](tests/README.md)はテスト・CIの正本。
-- 旧版・比較・履歴の記述は記録時点の資料として扱い、新版の現行契約は各正本で確認する。[凍結履歴](docs/history/README.md#凍結済み原文)は元のコミットを参照する。
-- 仕様・構成と実装を同期し、検証結果は作業の区切りにPR・CIで共有する。[テスト・CIの正本](tests/README.md)には実行方法・検証方針の変更だけを反映する。文書の途中経過の更新・コミット・再確認を増やさず、簡潔に保つ。同じ指摘が続く場合だけ本書へのルール追加を提案する。
+
+- 正本は1か所とし、他文書から直接リンクする。重複・移管済みの案内専用文書は削除する。番号付き文書名は使わず、DEC等の判断識別子は維持する。
+- 業務規則は[業務仕様](docs/specs/business/README.md#記載範囲記載ルール)へ機能単位で移行する。各層は固有の入出力・検証順序・保証・操作を記載し、移行済み業務規則を再定義しない。未移行の正本は維持する。
+- 確定仕様だけを正本に置く。記載ルールは[API](docs/specs/api/README.md#1-api仕様書の記載範囲)・[DB](docs/specs/db/README.md#db仕様書の記載ルール)・[WinUI](docs/specs/winui/README.md#記載範囲と記述形式)に従う。提案、実装差分、経緯は正本から分離する。
+- 実装・契約変更で差分や状態が変わる場合は同じPRで該当する[API](docs/specs/api/README.md#3-機能別の実装状況契約参照先)・[DB](docs/specs/db/README.md)・[画面](docs/specs/winui/screen-inventory.md)台帳を更新する。入口は変化した行だけ更新する。
+- 文書の配置・優先順位は[INDEX](docs/INDEX.md)に従う。旧版・比較・履歴は記録時点の資料とし、[凍結履歴](docs/history/README.md#凍結済み原文)は元コミットを参照する。
+- [テスト・CI](tests/README.md)には検証方針・実行方法の変更だけを反映し、実行結果はPR・CIで管理する。途中経過の文書更新・コミット・再確認を増やさない。同じ指摘が続く場合だけ本書への規約追加を提案する。
 
 ## 検証・共有・報告
-- 新WinUIのPRは旧版・新版正本・XAML属性/イベント・テスト期待値を照合し、意図しない差分を検査する。意図した差分、承認根拠、未確認事項をPRに記載する。CI成功だけで旧版互換や仕様承認を証明したことにしない。
-- 変更前の関連テスト結果を確認し、変更後は影響範囲と必須チェックを[tests/README.md](tests/README.md)に従って実施する。変更元コミットの成功済みCIは再利用できる。根拠のない全件再実行は避け、大きな変更は最小成立ケースから検証し、多数の失敗は代表的な根本原因を先に調べる。
-- CI待ちは原則45〜60秒ごとに状態だけ確認し、失敗箇所のログだけ読む。実行中に文書・PR説明を確認し、ログは対象・結果が追えるよう上書きを避ける。未実施の検証を成功扱いせず、仕様・データ保全のレビューは省略しない。
-- 承認済み設計の確定時と実装・必要テストの完了時にブランチをpushする。長い作業はDraft PRで共有し、`main`へのマージは利用者の明示依頼を待つ。報告は変更概要・検証結果・未解決事項に絞り、引継ぎはブランチ・コミット・PR・検証参照・未完了事項・利用者の制約だけにする。
+
+- 基点の関連テスト・成功済みCIを確認し、変更後は[テスト・CI](tests/README.md)に従い影響範囲と必須検証を実施する。全件の重複実行を避け、大きな変更は最小成立ケースから、多数の失敗は代表的な根本原因から調べる。
+- レビューは変更差分と影響範囲を基本とし、認証・データ保全・共有契約に波及する全経路と必要な回帰検証を省略しない。未導入・未実施・未検証を成功扱いしない。
+- CIは原則45〜60秒ごとに状態だけ確認し、失敗箇所のログだけ読む。待機中は文書・PR説明を確認し、ログの対象・結果を追跡できるよう上書きを避ける。
+- 承認済み設計確定時と実装・必要テスト完了時にpushする。長い作業はDraft PRで共有し、mainへのマージは利用者の明示依頼を待つ。
+- 報告は変更概要・検証結果・未解決事項に限定し、引継ぎはブランチ・コミット・PR・検証参照・未完了事項・利用者の制約に絞る。
