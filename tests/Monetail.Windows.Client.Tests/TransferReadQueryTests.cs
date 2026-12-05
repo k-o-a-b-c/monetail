@@ -1,3 +1,9 @@
+using System.Net;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
 using Xunit;
@@ -47,6 +53,55 @@ public sealed partial class TransfersWorkspaceTests
             return Json(new { suggestions = values, hasMore = true });
         });
         var result = await f.Workspace.SuggestAsync(new(search)); Assert.Equal(values, result.Suggestions); Assert.True(result.HasMore); Assert.Single(f.Requests);
+    }
+
+    [Fact]
+    public async Task TransferSuggestionsSendTrailingSpacesAndEscapedReservedCharactersToConfiguredHttpsOrigin()
+    {
+        const string search = " Ａ&+/?#@=% https://different.example/  ";
+        const string escaped = "%20%EF%BC%A1%26%2B%2F%3F%23%40%3D%25%20https%3A%2F%2Fdifferent.example%2F%20%20";
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        using var rsa = RSA.Create(2048);
+        using var certificate = new CertificateRequest("CN=monetail-loopback", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
+            .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var authority = $"127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}";
+        var endpoint = ApiEndpoint.Parse($"https://{authority}");
+        using var http = new HttpClient(new HttpClientHandler
+        {
+            UseProxy = false,
+            AllowAutoRedirect = false,
+            ServerCertificateCustomValidationCallback = (_, actual, _, _) => actual?.Thumbprint == certificate.Thumbprint
+        });
+        var api = new MonetailApiClient(endpoint, http);
+
+        var receive = ReadSuggestionRequestAsync(listener, certificate, timeout.Token);
+        var send = api.GetTransferSuggestionsAsync("synthetic-token", Ledger, new(search), timeout.Token);
+        await Task.WhenAll(receive, send);
+
+        var request = await receive;
+        Assert.Equal($"GET /ledgers/{Ledger:D}/transfer-suggestions?q={escaped} HTTP/1.1", request[0]);
+        Assert.Contains($"Host: {authority}", request, StringComparer.OrdinalIgnoreCase);
+        Assert.Contains("Authorization: Bearer synthetic-token", request);
+        Assert.Empty((await send).Suggestions);
+    }
+
+    private static async Task<List<string>> ReadSuggestionRequestAsync(TcpListener listener, X509Certificate2 certificate, CancellationToken token)
+    {
+        using var connection = await listener.AcceptTcpClientAsync(token);
+        await using var stream = new SslStream(connection.GetStream());
+        await stream.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificate = certificate }, token);
+        using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
+        var request = new List<string>();
+        while (await reader.ReadLineAsync(token) is { Length: > 0 } line)
+            request.Add(line);
+
+        const string body = "{\"suggestions\":[],\"hasMore\":false}";
+        var reply = Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n{body}");
+        await stream.WriteAsync(reply, token);
+        return request;
     }
 
     [Fact]

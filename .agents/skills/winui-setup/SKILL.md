@@ -82,7 +82,7 @@ winget install --id Microsoft.DotNet.SDK.10 --exact --silent --accept-package-ag
 
 Do not install another SDK when one already satisfies both the CLI minimum and
 the requested project's target framework / `global.json`. The CLI's minimum
-does not let an 8.x SDK build a `net11.0-windows` app.
+does not let an 8.x SDK build a `net10.0-windows` app.
 If the base check passed but the requested project needs another SDK, report
 that requirement and offer to install its matching SDK rather than declaring
 the project ready. If the user declines, print the command for later use.
