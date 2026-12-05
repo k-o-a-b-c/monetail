@@ -126,12 +126,18 @@ $paths = @{
 
 ## 実行方法（リポジトリ直下）
 
+API・Windows Client・Windows Presentation・Windows Storageのテストは、実行ファイル形式のxUnit v3プロジェクトとして構成する。`IsTestingPlatformApplication=false` を指定し、.NET 10以降のSDKでも `dotnet test` とAPIの `dotnet vstest --ListTests` はVSTestアダプターを使用する。
+
+API・Windows Client・Windows Presentationでは、既存テストの取消条件を維持するため、テストランナーのトークンへの置換を求める `xUnit1051` をプロジェクト単位で無効にする。
+
 ブラウザーのスクリプト検証はNode.jsで`node --test tests/Monetail.Api.Tests/registration-ui.test.js`を実行する。DOM・WebAuthn・通信だけを合成し、製品のスクリプト本体を実行する。CIではAPIテストと同じ検証入力に含める。API全件・Node検証・旧VB実計算照合と、同じAPI検証ジョブで必要になったDocker/Compose検証の成功後にだけ、api成功記録を保存する。旧VB実計算照合の入力もapiの指紋に含める。
 
 ```sh
 # .NET 11 / LinuxまたはWindows
 dotnet test tests/Monetail.Api.Tests/Monetail.Api.Tests.csproj --configuration Release
+# .NET 10 / LinuxまたはWindows
 dotnet test tests/Monetail.Windows.Client.Tests/Monetail.Windows.Client.Tests.csproj --configuration Release
+dotnet test tests/Monetail.Windows.Presentation.Tests/Monetail.Windows.Presentation.Tests.csproj --configuration Release
 # .NET 10 / Windows
 dotnet test tests/Monetail.Windows.Storage.Tests/Monetail.Windows.Storage.Tests.csproj --configuration Release
 dotnet build src/Monetail.WinUI/Monetail.WinUI.csproj --configuration Release --runtime win-x64 -p:Platform=x64
