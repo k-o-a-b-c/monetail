@@ -40,6 +40,12 @@ public sealed class ApiEndpointTests
     [InlineData("http://api.example/auth/me")]
     [InlineData("https://user@api.example/auth/me")]
     [InlineData("/auth/me#fragment")]
+    [InlineData("https://different.example/auth/me?q=%20&")]
+    [InlineData("//different.example/auth/me?q=%20&")]
+    [InlineData("https://api.example:8443/auth/me?q=%20&")]
+    [InlineData("http://api.example/auth/me?q=%20&")]
+    [InlineData("https://user@api.example/auth/me?q=%20&")]
+    [InlineData("/auth/me?q=%20#fragment%20&")]
     public void CannotResolveOutsideConfiguredOrigin(string path) =>
         Assert.Throws<ArgumentException>(() => ApiEndpoint.Parse("https://api.example").Resolve(path));
 }

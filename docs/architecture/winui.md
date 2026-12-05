@@ -4,9 +4,9 @@
 
 ## 新版Windows版の構成
 
-新版はWindows 11のみを対象に、C#・.NET 10 LTS・WinUI 3（Windows App SDKの安定版1.8系列）を使う。`Monetail.WinUI`は`net10.0-windows10.0.26100.0`、最小OSは`10.0.22000.0`。WinUIに依存しない`Monetail.Windows.Presentation`と`Monetail.Windows.Client`は.NET 10。旧VB.NET／.NET Framework 4.8のアプリとは独立し、旧版の実行ファイル・プロジェクトを参照しない。
+新版はWindows 11のみを対象に、C#・.NET 11 STS・WinUI 3（Windows App SDK 2.7.0）を使う。`Monetail.WinUI`は`net11.0-windows10.0.26100.0`、最小OSは`10.0.22000.0`。WinUIに依存しない`Monetail.Windows.Presentation`と`Monetail.Windows.Client`は.NET 11。旧VB.NET／.NET Framework 4.8のアプリとは独立し、旧版の実行ファイル・プロジェクトを参照しない。
 
-開発・CIでは非パッケージの自己完結配置とし、Windows App SDKと.NETランタイムを出力先に含める。検証はx64。製品の配布形式・更新方式・対象CPU・アンインストール時のデータの扱いは未決定。
+開発・CIでは.NET 11 SDKを使用する。非パッケージの自己完結配置とし、Windows App SDKと.NETランタイムを出力先に含める。検証はx64。製品の配布形式・更新方式・対象CPU・アンインストール時のデータの扱いは未決定。
 
 ### 配布の検討案
 

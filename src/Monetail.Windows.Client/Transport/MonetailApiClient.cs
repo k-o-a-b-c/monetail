@@ -100,7 +100,7 @@ public sealed partial class MonetailApiClient(ApiEndpoint endpoint, HttpClient h
         timeout.CancelAfter(ConnectionTimeout);
         try
         {
-            using var request = new HttpRequestMessage(method, endpoint.Resolve(path));
+            using var request = new HttpRequestMessage(method, ResolveRequestUri(path));
             if (bearer is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
             if (form is not null) request.Content = new FormUrlEncodedContent(form);
             else if (body is not null) request.Content = body;
@@ -134,6 +134,16 @@ public sealed partial class MonetailApiClient(ApiEndpoint endpoint, HttpClient h
         catch (HttpRequestException error) { throw connectionFailure?.Invoke(error) ?? new ApiConnectionException(); }
         catch (IOException error) { throw connectionFailure?.Invoke(error) ?? new ApiConnectionException(); }
         catch (FormatException error) { throw connectionFailure?.Invoke(error) ?? new ApiConnectionException(); }
+    }
+
+    private Uri ResolveRequestUri(string path)
+    {
+        if (!path.EndsWith("%20", StringComparison.Ordinal) || !path.Contains('?'))
+            return endpoint.Resolve(path);
+
+        // .NET 11のUriは国際化クエリ末尾の%20を落とす。正規化とオリジン確認の後で末尾の区切り文字だけを外す。
+        var canonical = endpoint.Resolve(path + "&").AbsoluteUri;
+        return new Uri(canonical[..^1], new UriCreationOptions { DangerousDisablePathAndQueryCanonicalization = true });
     }
 
     private static async Task<byte[]> ReadBoundedAsync(HttpContent content, CancellationToken cancellationToken)
