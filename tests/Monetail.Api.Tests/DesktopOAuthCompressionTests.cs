@@ -302,7 +302,7 @@ public partial class DesktopOAuthTests
         await AssertEmptyStatusAsync(noRoute, 404);
         using var badMethod = await SendBodyCodingAsync(native, HttpMethod.Put, "/ledgers", "*;q=0", EncodedContent([1]));
         await AssertEmptyStatusAsync(badMethod, 405);
-        browser.DefaultRequestHeaders.Remove("Origin");
+        browser.DefaultRequestHeaders.Add("Sec-Fetch-Site", "cross-site");
         using var badOrigin = await SendBodyCodingAsync(browser, HttpMethod.Post, "/ledgers", "*;q=0", EncodedContent([1]));
         await AssertEmptyStatusAsync(badOrigin, 403);
 

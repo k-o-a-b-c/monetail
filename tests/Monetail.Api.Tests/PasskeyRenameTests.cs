@@ -79,14 +79,14 @@ public sealed class PasskeyRenameTests
     }
 
     [Theory]
-    [InlineData("anonymous", HttpStatusCode.Unauthorized)]
+    [InlineData("anonymous", HttpStatusCode.Forbidden)]
     [InlineData("expired-verification", HttpStatusCode.Forbidden)]
     [InlineData("boundary", HttpStatusCode.Forbidden)]
     [InlineData("csrf", HttpStatusCode.BadRequest)]
     [InlineData("origin", HttpStatusCode.Forbidden)]
     [InlineData("foreign", HttpStatusCode.NotFound)]
     [InlineData("missing", HttpStatusCode.NotFound)]
-    [InlineData("revoked", HttpStatusCode.Unauthorized)]
+    [InlineData("revoked", HttpStatusCode.Forbidden)]
     public async Task SecurityBoundariesRejectWithoutChangingDatabase(string mode, HttpStatusCode expected)
     {
         await using var app = await LoginTestApp.CreateAsync(); using var client = app.Client();

@@ -63,7 +63,7 @@ public class AdminAccountTests
         var other = await app.AddAccountAsync();
         using var anonymous = app.Client();
         using var denied = await anonymous.GetAsync("/admin/accounts");
-        Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
         Assert.Null(denied.Headers.Location);
         Assert.Equal("no-store", denied.Headers.CacheControl!.ToString());
         Assert.Empty(await denied.Content.ReadAsStringAsync());
@@ -110,9 +110,9 @@ public class AdminAccountTests
     }
 
     [Theory]
-    [InlineData("disabled", HttpStatusCode.Unauthorized)]
-    [InlineData("revoked", HttpStatusCode.Unauthorized)]
-    [InlineData("expired", HttpStatusCode.Unauthorized)]
+    [InlineData("disabled", HttpStatusCode.Forbidden)]
+    [InlineData("revoked", HttpStatusCode.Forbidden)]
+    [InlineData("expired", HttpStatusCode.Forbidden)]
     [InlineData("store", HttpStatusCode.ServiceUnavailable)]
     public async Task LiveSessionFailuresRefuseTheListWithoutWritingData(string change, HttpStatusCode expected)
     {

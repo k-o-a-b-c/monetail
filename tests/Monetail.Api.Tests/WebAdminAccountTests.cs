@@ -31,7 +31,7 @@ public sealed class WebAdminAccountTests
     }
 
     [Theory]
-    [InlineData("anonymous", 401)]
+    [InlineData("anonymous", 403)]
     [InlineData("ordinary", 403)]
     [InlineData("admin", 200)]
     public async Task HtmlScriptAndListRequireCurrentGlobalAdminWithoutRecentVerification(string actor, int status)
@@ -154,7 +154,7 @@ public sealed class WebAdminAccountTests
     }
 
     [Theory]
-    [InlineData("anonymous", 401)]
+    [InlineData("anonymous", 403)]
     [InlineData("ordinary", 403)]
     [InlineData("stale", 403)]
     [InlineData("csrf", 400)]
@@ -170,7 +170,7 @@ public sealed class WebAdminAccountTests
         if (failure == "ordinary") app.Database.Execute("DELETE FROM AspNetUserRoles");
         if (failure == "stale") app.Time.Advance(TimeSpan.FromMinutes(5));
         if (failure == "csrf") client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
-        if (failure == "origin") client.DefaultRequestHeaders.Remove("Origin");
+        if (failure == "origin") client.DefaultRequestHeaders.Add("Sec-Fetch-Site", "cross-site");
         var before = app.Database.Snapshot(app.Database.Tables());
         using var response = failure == "fields"
             ? await client.PatchAsJsonAsync($"/admin/accounts/{app.UserId}/admin-note", new { adminNote = "メモ", role = "Admin" })
