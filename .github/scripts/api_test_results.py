@@ -11,7 +11,6 @@ import xml.etree.ElementTree as ET
 SHARDS = ("1", "2", "3", "4")
 NS = {"t": "http://microsoft.com/schemas/VisualStudio/TeamTest/2010"}
 TABLE = Path(__file__).resolve().parents[2] / "tests/Monetail.Api.Tests/api-shards.json"
-LIST_HEADER = "The following Tests are available:"
 
 
 def load_shards(path=TABLE):
@@ -27,13 +26,47 @@ def load_shards(path=TABLE):
     return shards
 
 
+def unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"APIテスト一覧のJSONに重複キーがあります: {key}")
+        result[key] = value
+    return result
+
+
+def reject_json_constant(value):
+    raise ValueError(f"APIテスト一覧のJSONに不正な値があります: {value}")
+
+
 def read_inventory(path):
-    # Theoryの引数にUnicodeの改行文字を含むため、splitlinesは使わない。
-    lines = path.read_text(encoding="utf-8-sig").split("\n")
-    cases = [line.strip() for line in lines[lines.index(LIST_HEADER) + 1:] if line.strip()]
-    if not cases:
-        raise ValueError("VSTestでAPIテストが列挙されませんでした。")
-    return Counter(cases)
+    document = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_json_object,
+                          parse_constant=reject_json_constant)
+    if not isinstance(document, dict) or document.get("version") != "1.0":
+        raise ValueError("APIテスト一覧のJSON形式が不正です。")
+    containers = document.get("testContainers")
+    if not isinstance(containers, list) or len(containers) != 1 or not isinstance(containers[0], dict):
+        raise ValueError("APIテスト一覧には1つのテストアセンブリが必要です。")
+    container = containers[0]
+    assembly = container.get("assemblyPath")
+    if not isinstance(assembly, str) or Path(assembly.replace("\\", "/")).name != "Monetail.Api.Tests.dll":
+        raise ValueError("APIテスト一覧のテストアセンブリが一致しません。")
+    tests = container.get("tests")
+    if not isinstance(tests, list) or not tests:
+        raise ValueError("APIテストが列挙されませんでした。")
+    names = Counter()
+    ids = set()
+    for test in tests:
+        if not isinstance(test, dict):
+            raise ValueError("APIテスト一覧のケース形式が不正です。")
+        name, uid = test.get("displayName"), test.get("uid")
+        if not isinstance(name, str) or not name.strip() or not isinstance(uid, str) or not uid.strip():
+            raise ValueError("APIテスト一覧の表示名またはケースIDが不正です。")
+        if uid in ids:
+            raise ValueError(f"APIテスト一覧に重複ケースIDがあります: {uid}")
+        ids.add(uid)
+        names[name] += 1
+    return names
 
 
 def case_class(name):
@@ -42,16 +75,23 @@ def case_class(name):
 
 def read_trx(path):
     root = ET.parse(path).getroot()
-    classes = {
-        test.attrib["id"]: test.find("t:TestMethod", NS).attrib["className"]
-        for test in root.findall("t:TestDefinitions/t:UnitTest", NS)
-    }
+    classes = {}
+    for test in root.findall("t:TestDefinitions/t:UnitTest", NS):
+        test_id = test.attrib["id"]
+        if test_id in classes:
+            raise ValueError(f"{path.name} のケース定義に重複IDがあります: {test_id}")
+        classes[test_id] = test.find("t:TestMethod", NS).attrib["className"]
     results = []
+    executed = set()
     for result in root.findall("t:Results/t:UnitTestResult", NS):
         attrs = result.attrib
+        test_id = attrs["testId"]
+        if test_id in executed:
+            raise ValueError(f"{path.name} の実行結果に重複IDがあります: {test_id}")
+        executed.add(test_id)
         hours, minutes, seconds = map(float, attrs["duration"].split(":"))
         duration = hours * 3600 + minutes * 60 + seconds
-        results.append((attrs["testName"], classes[attrs["testId"]], attrs["outcome"], duration))
+        results.append((attrs["testName"], classes[test_id], attrs["outcome"], duration))
     if not results:
         raise ValueError(f"{path.name} にAPIテスト結果がありません。")
     times = root.find("t:Times", NS).attrib
@@ -73,13 +113,13 @@ def verify(inventory, shards, reports):
         raise ValueError("API分割ジョブのTRXが揃っていません。")
     for shard, names in shards.items():
         classes = set(names)
-        expected = Counter({name: count for name, count in inventory.items() if case_class(name) in classes})
+        expected = Counter({(name, case_class(name)): count for name, count in inventory.items() if case_class(name) in classes})
         results, _ = reports[shard]
         if any(cls not in classes for _, cls, _, _ in results):
             raise ValueError(f"API分割{shard}に対象外クラスが含まれています。")
         if any(outcome != "Passed" for _, _, outcome, _ in results):
             raise ValueError(f"API分割{shard}に成功していないケースがあります。")
-        actual = Counter(name for name, _, _, _ in results)
+        actual = Counter((name, cls) for name, cls, _, _ in results)
         missing, extra = expected - actual, actual - expected
         if missing or extra:
             raise ValueError(f"API分割{shard}のケース不一致。未実行 {list(missing.items())[:5]}、余分 {list(extra.items())[:5]}")
@@ -117,7 +157,7 @@ def main():
     commands.add_parser("verify").add_argument("directory", type=Path)
     args = parser.parse_args()
     if args.command == "filter":
-        print("|".join(f"FullyQualifiedName~{name}." for name in load_shards()[args.shard]))
+        print("\n".join(load_shards()[args.shard]))
     elif args.command == "summary":
         summarize(read_trx(args.path)[0])
     else:
@@ -132,7 +172,7 @@ def main():
             results, elapsed = reports[shard] = read_trx(folder / f"api-{shard}.trx")
             print(f"| {shard} | {len(results)} | {elapsed:.2f} |")
         print()
-        inventory = read_inventory(directory / "api-test-results-1/inventory.txt")
+        inventory = read_inventory(directory / "api-test-results-1/inventory.json")
         summarize([case for results, _ in reports.values() for case in results])
         verify(inventory, shards, reports)
         print(f"\n全 {inventory.total()} ケースが分割前の一覧と一致しました。")

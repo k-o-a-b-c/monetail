@@ -62,7 +62,7 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 11.0.x
-      - run: dotnet test tests/Monetail.Api.Tests/Monetail.Api.Tests.csproj --configuration Release
+      - run: dotnet test --project tests/Monetail.Api.Tests/Monetail.Api.Tests.csproj --configuration Release
       - run: node --test tests/Monetail.Api.Tests/registration-ui.test.js
       - run: |
           docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \

@@ -4,23 +4,15 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
-    <IsTestProject>true</IsTestProject>
-    <IsTestingPlatformApplication>false</IsTestingPlatformApplication>
     <OutputType>Exe</OutputType>
     <NoWarn>$(NoWarn);xUnit1051</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="11.0.0" />
-    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
-    <PackageReference Include="xunit.v3" Version="4.0.3" />
-    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2">
-      <PrivateAssets>all</PrivateAssets>
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-    </PackageReference>
+    <PackageReference Include="xunit.v3.mtp-v2" Version="4.0.4" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Monetail.Api/Monetail.Api.csproj" />
-    <None Update="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../docs/legacy/database/schema/monetail_schema.sql" Link="monetail_schema.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../tests/fixtures/receipt-parity-cases.json" Link="receipt-parity-cases.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../docs/legacy/database/migrations/20261017_01_shop_tax_rounding.sql" Link="tax_rounding.sql" CopyToOutputDirectory="PreserveNewest" />

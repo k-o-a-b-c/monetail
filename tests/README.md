@@ -126,7 +126,7 @@ $paths = @{
 
 ## 実行方法（リポジトリ直下）
 
-API・Windows Client・Windows Presentation・Windows Storageのテストは、実行ファイル形式のxUnit v3プロジェクトとして構成する。`IsTestingPlatformApplication=false` を指定し、.NET 11 SDKでも `dotnet test` とAPIの `dotnet vstest --ListTests` はVSTestアダプターを使用する。
+API・Windows Client・Windows Presentation・Windows Storageのテストは、実行ファイル形式のxUnit v3プロジェクトとして構成する。リポジトリ直下の `global.json` は .NET 11 SDKの `dotnet test` に Microsoft Testing Platform v2を指定する。
 
 API・Windows Client・Windows Presentationでは、既存テストの取消条件を維持するため、テストランナーのトークンへの置換を求める `xUnit1051` をプロジェクト単位で無効にする。
 
@@ -134,11 +134,11 @@ API・Windows Client・Windows Presentationでは、既存テストの取消条�
 
 ```sh
 # .NET 11 / LinuxまたはWindows
-dotnet test tests/Monetail.Api.Tests/Monetail.Api.Tests.csproj --configuration Release
-dotnet test tests/Monetail.Windows.Client.Tests/Monetail.Windows.Client.Tests.csproj --configuration Release
-dotnet test tests/Monetail.Windows.Presentation.Tests/Monetail.Windows.Presentation.Tests.csproj --configuration Release
+dotnet test --project tests/Monetail.Api.Tests/Monetail.Api.Tests.csproj --configuration Release
+dotnet test --project tests/Monetail.Windows.Client.Tests/Monetail.Windows.Client.Tests.csproj --configuration Release
+dotnet test --project tests/Monetail.Windows.Presentation.Tests/Monetail.Windows.Presentation.Tests.csproj --configuration Release
 # .NET 11 / Windows
-dotnet test tests/Monetail.Windows.Storage.Tests/Monetail.Windows.Storage.Tests.csproj --configuration Release
+dotnet test --project tests/Monetail.Windows.Storage.Tests/Monetail.Windows.Storage.Tests.csproj --configuration Release
 dotnet build src/Monetail.WinUI/Monetail.WinUI.csproj --configuration Release --runtime win-x64 -p:Platform=x64
 # 旧版の計算検証（.NET 11 SDK）
 dotnet run --project tests/CalculationTests/CalculationTests.vbproj
@@ -149,9 +149,9 @@ python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
 
 APIのレシート・振替・マスタ期間のHTTPテストは機能別クラスで実行する。各ケースが独立した`RecordApiFixture`でDB・ホスト・認証状態を準備する。xUnitはクラス間で最大2並列とし、レシート一覧・履歴の性能計測2件は専用collectionで他のテストと並行させない。
 
-CIでは[固定分割表](Monetail.Api.Tests/api-shards.json)からフィルターを作り、4ジョブを別runnerで実行する。新しいAPIテストクラスを追加する場合は、実測時間を目安に分割表のいずれか1か所へ追記する。分割1がフィルターなしで全ケースを列挙し、分割ごとの`api-test-results-1`～`api-test-results-4`成果物に固有のTRXを保存する。`api-success`は全必須ジョブが成功し、4分割の実行結果が列挙と一致した場合だけ、APIの成功記録を保存する。同じ表示名のTheoryも出現回数で照合する。API検証が不要な場合と成功記録を再利用する場合は分割・集計を省略する。
+CIでは[固定分割表](Monetail.Api.Tests/api-shards.json)から `--filter-class` の引数を作り、4ジョブを別runnerで実行する。新しいAPIテストクラスを追加する場合は、実測時間を目安に分割表のいずれか1か所へ追記する。分割1が `--list-tests json` を使ってフィルターなしで全ケースを `inventory.json` に列挙し、分割ごとの`api-test-results-1`～`api-test-results-4`成果物に固有のTRXを保存する。`api-success`は全必須ジョブが成功し、4分割の実行結果が列挙と一致した場合だけ、APIの成功記録を保存する。失敗やスキップ、列挙や結果の欠落、重複IDは拒否し、同じ表示名のTheoryも出現回数で照合する。API検証が不要な場合と成功記録を再利用する場合は分割・集計を省略する。
 
-実行概要に分割別件数・経過時間と、クラス別の累積時間・最遅20ケースを表示する。ローカルでも `--logger "trx;LogFileName=api.trx" --results-directory /tmp/monetail-api-tests` をAPIテストコマンドに追加し、`python3 .github/scripts/api_test_results.py summary /tmp/monetail-api-tests/api.trx` で集計できる。ケース時間の合計、各ジョブの経過時間、CI全体の経過時間は区別する。
+実行概要に分割別件数・経過時間と、クラス別の累積時間・最遅20ケースを表示する。ローカルでも `--report-xunit-trx --report-xunit-trx-filename api.trx --results-directory /tmp/monetail-api-tests` をAPIテストコマンドに追加し、`python3 .github/scripts/api_test_results.py summary /tmp/monetail-api-tests/api.trx` で集計できる。ケース時間の合計、各ジョブの経過時間、CI全体の経過時間は区別する。
 
 失敗ジョブの再実行では、再実行した分割の成果物だけを同名で上書きする。`api-success`は再実行で得たTRXと、再実行が不要だった分割のTRXを使って全ケースを照合する。
 
