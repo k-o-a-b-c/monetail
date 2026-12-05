@@ -57,6 +57,9 @@ for test_zone in Etc/UTC America/New_York; do
             startup_log="$(docker logs "$container_id" 2>&1)"
             [[ "$startup_log" == *"セッション期限の既定地域=$test_zone"* ]]
             docker exec "$container_id" sh -c 'test -f /app/Monetail.Authentication.dll && test -f /app/PasskeyNames.NOTICE'
+            docker exec "$container_id" sh -c 'test -r /app/Monetail.Api.deps.json &&
+                test ! -e /app/Microsoft.EntityFrameworkCore.Design.dll &&
+                ! grep -Fq "\"Microsoft.EntityFrameworkCore.Design/" /app/Monetail.Api.deps.json'
             printf 'Docker /health: Healthy; non-root UID: %s; .NET timezone: %s; initialized DB\n' "$container_user" "$test_zone"
             healthy=true
             break

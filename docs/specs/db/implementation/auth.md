@@ -23,7 +23,7 @@
 
 ## Migrationの設計時実行環境（認証・業務共通）
 
-[DB初期化・Migration](../../../deployment/api-operations.md#db初期化登録復旧コマンド)に従い、業務ホストの単一DbContextに対する設計時実行環境を整備する。現行Monetail.Api.csprojはEF Core Sqliteを参照するがDesignパッケージの参照がなく、リポジトリのツールマニフェストも未整備。同正本の設計時実行環境を整備する。Design参照はPrivateAssets等で開発時依存に限定する。認証・業務のモデル構成と実行時設定の一致を確認する。`dotnet tool restore`、`dotnet ef dbcontext info` 等で生成経路を確認し、実DBへ接続・書込せずにモデルを参照できること、Migrationファイル・Snapshot・履歴表が生成されないこと、通常起動・初期化・Docker配布の契約が変わらないことを検証する。Migrationの生成・適用・初回切替手順の実装は対象外。コード変更・実行検証は未実施。
+工程1-Cで実装。ローカルの `dotnet-ef` とDebug限定のDesignパッケージはEF Core 11.0.0に揃える。EFツールは標準ホスト検出で `ApiDbContext` を生成する。設計時と通常実行時はSQLiteプロバイダーとストア登録を共用し、`AddAuthenticationStores` がIdentityのSchemaVersion 3とOpenIddictのEFストア設定を供給する。設計時ホストは固定のインメモリ接続を使い、HTTP待受けとDB初期化は行わない。DockerはRelease構成で復元・発行する。[操作手順](../../../deployment/api-operations.md#db初期化登録復旧コマンド)・[検証](../../../../tests/README.md#migrationの設計時実行環境工程1-c)
 
 ## ジャーナルモード・同期設定
 
