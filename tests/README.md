@@ -63,7 +63,7 @@ SQLite移行・旧DB照合テストは[旧版の元DDLと更新SQL](../docs/lega
 ## DB物理名の統一（工程1-B2）
 
 - [AuthDatabaseTests](Monetail.Api.Tests/AuthDatabaseTests.cs)と[AdminEnrollmentCodeReissueTests](Monetail.Api.Tests/AdminEnrollmentCodeReissueTests.cs)で認証参照・再送・招待コードの部分一意索引を検証する。既存の科目・支払方法・レシート・振替の実SQLiteテストで複合参照、CHECK・一意違反、一覧・履歴の実行計画とカーソル、書込再送・排他を検証する。実運用DBでの操作は検証範囲外。
-過去のスキーマ比較と非変更確認は[工程1-B2の検証記録](https://github.com/k-o-a-b-c/monetail/blob/9c038730291e5d946b5fe93ad518c5190c7ae143/tests/README.md#db物理名の統一工程1-b2)を参照する。
+[DatabaseSchemaTests](Monetail.Api.Tests/DatabaseSchemaTests.cs)で旧列名を持つ認証・業務DBを初期化・ホスト起動時に拒否し、構造と保存値を保持することを確認する。過去のスキーマ比較と非変更確認は[工程1-B2の検証記録](https://github.com/k-o-a-b-c/monetail/blob/9c038730291e5d946b5fe93ad518c5190c7ae143/tests/README.md#db物理名の統一工程1-b2)を参照する。
 
 ## DB保存形式の標準化（工程1-B3）
 
@@ -77,7 +77,7 @@ SQLite移行・旧DB照合テストは[旧版の元DDLと更新SQL](../docs/lega
 
 [設計時ホストのスモーク](Monetail.Api.Tests/ef-design-time-smoke.sh)をLinuxでリポジトリのルートからBashで実行する（Python 3と `sha256sum` を使用）。CIの `api-foundation` でも実行する。ローカルツール復元・Debugビルド後に `dbcontext info` を実行し、接続設定なし・未存在ファイルの指定・既存の隔離SQLiteの指定で同じインメモリ設定を返すこと、DBの新規作成やファイルの変更がないことを確認する。
 
-`dbcontext script` が出力したモデルのSQLを検証用のメモリ内で評価し、通常の `initialize-db` が作成したSQLiteと全111スキーマ項目および初期データを照合する。Identityのパスキー表、OpenIddictの表・デスクトップ公開クライアント、業務表が含まれ、Migration履歴表がないことを検証する。通常起動と初期化の回帰は既存のAPIテストと[Dockerスモーク](Monetail.Api.Tests/docker-smoke.sh)で確認し、ReleaseイメージにDesignパッケージが含まれないことも検査する。
+`dbcontext script` が出力したモデルのSQLを検証用のメモリ内で評価し、通常の `initialize-db` が作成したSQLiteと全スキーマ項目および初期データを照合する。Identityのパスキー表、OpenIddictの表・デスクトップ公開クライアント、業務表が含まれ、Migration履歴表がないことを検証する。通常起動と初期化の回帰は既存のAPIテストと[Dockerスモーク](Monetail.Api.Tests/docker-smoke.sh)で確認し、ReleaseイメージにDesignパッケージが含まれないことも検査する。
 
 ## 認証ライブラリの独立化（工程1-A）
 
@@ -85,7 +85,7 @@ SQLite移行・旧DB照合テストは[旧版の元DDLと更新SQL](../docs/lega
 
 [AuthDatabaseTests](Monetail.Api.Tests/AuthDatabaseTests.cs)・[HealthTests](Monetail.Api.Tests/HealthTests.cs)・[InitialMasterValidationTests](Monetail.Api.Tests/InitialMasterValidationTests.cs)・[DesktopOAuthTests](Monetail.Api.Tests/DesktopOAuthTests.cs)は、正常DBと未準備・不整合DBの起動条件、待受け開始後に構造照会を繰り返さないこと、稼働中に必要な保存先が失われた場合の503を確認する。Dockerスモークは未作成DBの起動拒否、明示初期化後の非root起動、発行されたライブラリとNOTICEを検査する。家計簿招待の許可された戻り先、別Origin・資格情報付き・クエリ付き・フラグメント付きの拒否はWebテストで確認する。
 
-旧版の生成DB・トークンとの当時の照合結果は[工程1-Aの検証記録](https://github.com/k-o-a-b-c/monetail/blob/9c038730291e5d946b5fe93ad518c5190c7ae143/tests/README.md#認証ライブラリの独立化工程1-a)を参照する。
+認証分離前の生成DB・トークンとの当時の照合結果は[工程1-Aの検証記録](https://github.com/k-o-a-b-c/monetail/blob/9c038730291e5d946b5fe93ad518c5190c7ae143/tests/README.md#認証ライブラリの独立化工程1-a)を参照する。
 
 ## 認証APIの共通HTTP境界（工程2-A）
 
@@ -142,7 +142,7 @@ python3 -m unittest discover -s tests -p 'test_*migration.py' -v
 python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
 ```
 
-APIのレシート・振替・マスタ期間のHTTPテストは12の機能別クラスで実行する。各ケースが独立した`RecordApiFixture`でDB・ホスト・認証状態を準備する。xUnitはクラス間で最大2並列とし、レシート一覧・履歴の性能計測2件は専用collectionで他のテストと並行させない。
+APIのレシート・振替・マスタ期間のHTTPテストは機能別クラスで実行する。各ケースが独立した`RecordApiFixture`でDB・ホスト・認証状態を準備する。xUnitはクラス間で最大2並列とし、レシート一覧・履歴の性能計測2件は専用collectionで他のテストと並行させない。
 
 CIでは[固定分割表](Monetail.Api.Tests/api-shards.json)からフィルターを作り、4ジョブを別runnerで実行する。新しいAPIテストクラスを追加する場合は、実測時間を目安に分割表のいずれか1か所へ追記する。分割1がフィルターなしで全ケースを列挙し、分割ごとの`api-test-results-1`～`api-test-results-4`成果物に固有のTRXを保存する。`api-success`は全必須ジョブが成功し、4分割の実行結果が列挙と一致した場合だけ、APIの成功記録を保存する。同じ表示名のTheoryも出現回数で照合する。API検証が不要な場合と成功記録を再利用する場合は分割・集計を省略する。
 
@@ -152,9 +152,11 @@ CIでは[固定分割表](Monetail.Api.Tests/api-shards.json)からフィルタ�
 
 ### APIのHTTP圧縮
 
+以下は既存テストの検証範囲。確定済み契約との差分は[HTTP実装台帳](../docs/specs/api/implementation/http.md)を参照する。
+
 [DesktopOAuthCompressionTests.cs](Monetail.Api.Tests/DesktopOAuthCompressionTests.cs)で、既存のOAuth経路から取得したBearerと隔離SQLiteを使用する。zstdと非圧縮の応答選択、q値と重複、対象外の通信、415の受理形式通知、エラーの優先順位、受信・展開後の64 KiBと最大8 MiBウィンドウ、破損・途中切断を確認する。406における家計簿・順序版・成功再送記録の非変更、圧縮／非圧縮をまたぐ再送、201／204本文なし成功も検証する。Kestrelでは直接HTTPSと、信頼プロキシからのHTTPS転送ヘッダーを通す場合を確認する。
 
-追加の回帰テストで、同じ優先度の既知長1,023／1,024バイトと長さ不明、実ルーティング上の全44業務ルートの圧縮メタデータ、招待参加・取消の406と全DB非変更を確認する。境界の403・404、および本文なしの404は状態を維持し、本文付き業務403・404は受理可能な形式がなければ本文なし406になる。[圧縮境界テスト](Monetail.Api.Tests/DesktopOAuthCompressionBoundaryTests.cs)・[招待の回帰テスト](Monetail.Api.Tests/LedgerManagementTests.cs)を参照。
+追加の回帰テストで、同じ優先度の既知長1,023／1,024バイトと長さ不明、実ルーティング上の全対象業務ルートの圧縮メタデータ、招待参加・取消の406と全DB非変更を確認する。境界の403・404、および本文なしの404は状態を維持し、本文付き業務403・404は受理可能な形式がなければ本文なし406になる。[圧縮境界テスト](Monetail.Api.Tests/DesktopOAuthCompressionBoundaryTests.cs)・[招待の回帰テスト](Monetail.Api.Tests/LedgerManagementTests.cs)を参照。
 
 WinUI 3の製品起動と画面スモークは[専用ワークフロー](../.github/workflows/winui.yml)と[run.ps1](Monetail.WinUI.Smoke/run.ps1)で確認する。通常CIでは画像を取らない。撮影はActionsの「WinUI 3 foundation」を手動実行し、対象ブランチと`capture=true`を指定する。撮影専用ブランチへのpushは不要。 参加者の認証復帰だけを5回反復する調査は、Windowsで`run.ps1`へ`-RepeatParticipantRecovery`を指定する（検証用Appの`--repeat-participant-recovery`）。全画面を反復せず、通常CIは1セットとする。`ui-invoke.txt`の同じinvoke番号で`target/create_peer/get_pattern/invoke_provider/returned`を追跡し、ダイアログのOpened/Closing/Closedと照合する。Invoke方式は[公式のButtonAutomationPeer](https://learn.microsoft.com/en-us/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.automation.peers.buttonautomationpeer?view=windows-app-sdk-1.8)のInvokeパターンを使用する。
 
