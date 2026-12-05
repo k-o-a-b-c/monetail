@@ -70,6 +70,12 @@ SQLite移行・旧DB照合テストは[旧版の元DDLと更新SQL](../docs/lega
 
 変更前のAPI（`3e029807`）と変更後が生成したSQLiteを比較し、`sqlite_schema` の114項目と固定初期データが一致した。変更前のAPIで発行した検証用CookieとOAuthトークンを使い、変更後で本人確認、トークン更新、業務データ読取・更新、再起動後の再利用、変更前APIへの切り戻しを確認した。`integrity_check` と `foreign_key_check` は各段階で成功した。Nodeの65件とCI補助のPython 101件も成功。CIの結果は[PR #275](https://github.com/k-o-a-b-c/monetail/pull/275)を参照する。
 
+## 認証APIの共通HTTP境界（工程2-A）
+
+- [DesktopOAuthTests](Monetail.Api.Tests/DesktopOAuthTests.cs)でCookie・Bearerとその併送、空・未対応のAuthorization、招待登録・自己登録を含むブラウザー専用経路、401のチャレンジ、認証DB障害、OAuthと認証共通IP枠・`Retry-After` を実HTTP・隔離SQLiteで確認する。[独立認証ホスト](Monetail.Api.Tests/AuthLibraryTests.cs)と[圧縮境界](Monetail.Api.Tests/DesktopOAuthCompressionTests.cs)も回帰対象とする。
+- [PasskeyLoginTests](Monetail.Api.Tests/PasskeyLoginTests.cs)・[SelfRegistrationTests](Monetail.Api.Tests/SelfRegistrationTests.cs)でFetch Metadata・OriginとCSRFトークンの判定、事前拒否のチャレンジ非消費・DB非変更、固定HTTPSと信頼プロキシでのHSTS、HTTPのhealth、保護経路のセキュリティヘッダーを確認する。`/tax-rates` は保護対象として登録し、新規ルート自体の実装は後続とする。
+- [Webテスト](Monetail.Api.Tests/registration-ui.test.js)で403後の本人情報、入力保持、別アカウントへの非引き継ぎ、再確認後の明示実行を検証する。ブラウザーと認証器の入出力は合成する。実配備のTLS・リバースプロキシおよび実認証器での操作は検証範囲外。
+
 <a id="record-home-ownership"></a>
 
 ## 記録ホームの取得・マスタ更新の責務分離

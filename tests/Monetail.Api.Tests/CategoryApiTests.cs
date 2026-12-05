@@ -408,7 +408,8 @@ public sealed partial class CategoryApiTests
     {
         await using var f = await Fixture.Create(); using var anonymous = f.App.Client(); var client = kind == "anonymous" ? anonymous : f.Client;
         if (kind == "csrf") client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
-        if (kind is "origin" or "wrongOrigin") { client.DefaultRequestHeaders.Remove("Origin"); if (kind == "wrongOrigin") client.DefaultRequestHeaders.Add("Origin", "https://other.example.test"); }
+        if (kind == "origin") client.DefaultRequestHeaders.Add("Sec-Fetch-Site", "cross-site");
+        if (kind == "wrongOrigin") { client.DefaultRequestHeaders.Remove("Origin"); client.DefaultRequestHeaders.Add("Origin", "https://other.example.test"); }
         if (kind == "notMember") f.App.Database.Execute("DELETE FROM ledger_members"); var before = f.Snapshot();
         await Send(client, "POST", f.Root, CreateInput(), status); Assert.Equal(before, f.Snapshot());
     }

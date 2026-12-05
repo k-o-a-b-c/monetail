@@ -8,7 +8,7 @@ internal static class PasskeyManagementEndpoints
     /// <summary>一覧にはログイン、追加・名前変更・削除には直近の本人確認とCSRFを要求する。</summary>
     public static void MapPasskeyManagement(this WebApplication app)
     {
-        var group = app.MapGroup("/auth/passkeys").RequireAuthorization();
+        var group = app.MapGroup("/auth/passkeys").RequireBrowserSession();
         group.MapGet("", (HttpContext http, PasskeyManagementService service) => service.ListAsync(http, http.RequestAborted))
             .AddAuthRequestFilter();
         group.MapPost("/options", async (HttpContext http, PasskeyManagementService service) =>

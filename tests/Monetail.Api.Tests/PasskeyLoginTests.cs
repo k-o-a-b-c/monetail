@@ -292,6 +292,83 @@ public class PasskeyLoginTests
         Assert.Equal(HttpStatusCode.OK, stillLoggedIn.StatusCode);
     }
 
+    [Theory]
+    [InlineData(null, null, 200)]
+    [InlineData(null, LoginTestApp.Origin, 200)]
+    [InlineData(null, "https://other.example.test", 403)]
+    [InlineData("same-origin", "https://other.example.test", 200)]
+    [InlineData("none", null, 200)]
+    [InlineData("cross-site", LoginTestApp.Origin, 403)]
+    [InlineData("same-site", LoginTestApp.Origin, 403)]
+    [InlineData("unknown", null, 403)]
+    public async Task StandardFetchMetadataAndOriginApplyBeforePasskeyOptions(string? site, string? origin, int status)
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var client = app.Client();
+        await LoginTestApp.CsrfAsync(client);
+        client.DefaultRequestHeaders.Remove("Origin");
+        if (site is not null) client.DefaultRequestHeaders.Add("Sec-Fetch-Site", site);
+        if (origin is not null) client.DefaultRequestHeaders.Add("Origin", origin);
+        var before = app.Database.Snapshot(app.Database.Tables());
+        using var response = await client.PostAsJsonAsync("/auth/login/options", new { });
+        Assert.Equal((HttpStatusCode)status, response.StatusCode);
+        if (status == 403) Assert.False(response.Headers.Contains("Set-Cookie"));
+        else
+        {
+            client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
+            using var missingToken = await client.PostAsJsonAsync("/auth/login/options", new { });
+            Assert.Equal(HttpStatusCode.BadRequest, missingToken.StatusCode);
+        }
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+    }
+
+    [Fact]
+    public async Task ForbiddenOriginAndBadCsrfDoNotConsumeLoginChallenge()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var client = app.Client();
+        var options = await app.BeginAsync(client);
+        var assertion = app.Assertion(options);
+        var before = app.Database.Snapshot(app.Database.Tables());
+        client.DefaultRequestHeaders.Add("Sec-Fetch-Site", "cross-site");
+        using var forbidden = await app.VerifyAsync(client, assertion);
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        client.DefaultRequestHeaders.Remove("Sec-Fetch-Site");
+        client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
+        using var badToken = await app.VerifyAsync(client, assertion);
+        Assert.Equal(HttpStatusCode.BadRequest, badToken.StatusCode);
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        await LoginTestApp.CsrfAsync(client);
+        using var loggedIn = await app.VerifyAsync(client, assertion);
+        Assert.Equal(HttpStatusCode.OK, loggedIn.StatusCode);
+    }
+
+    [Fact]
+    public async Task SecurityHeadersCoverSuccessAndErrorsAndHstsIncludesOnlyHttpsHealth()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var client = app.Client();
+        foreach (var path in new[] { "/auth/login", "/auth/csrf", "/auth/me", "/admin/account-management",
+            "/ledgers", "/ledger-invitation", "/tax-rates", "/.well-known/openid-configuration", "/connect/authorize" })
+        {
+            using var response = await client.GetAsync(path);
+            Assert.Equal("max-age=31536000", Assert.Single(response.Headers.GetValues("Strict-Transport-Security")));
+            Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+            Assert.Equal("no-referrer", Assert.Single(response.Headers.GetValues("Referrer-Policy")));
+            Assert.Equal("nosniff", Assert.Single(response.Headers.GetValues("X-Content-Type-Options")));
+            Assert.Contains("frame-ancestors 'none'", Assert.Single(response.Headers.GetValues("Content-Security-Policy")));
+            Assert.Equal("publickey-credentials-create=(self), publickey-credentials-get=(self)",
+                Assert.Single(response.Headers.GetValues("Permissions-Policy")));
+        }
+        using var secure = await client.GetAsync("/health");
+        Assert.Equal(HttpStatusCode.OK, secure.StatusCode);
+        Assert.Equal("max-age=31536000", Assert.Single(secure.Headers.GetValues("Strict-Transport-Security")));
+        Assert.False(secure.Headers.Contains("Content-Security-Policy"));
+        using var plaintext = await client.GetAsync("http://monetail.example.test/health");
+        Assert.Equal(HttpStatusCode.OK, plaintext.StatusCode);
+        Assert.False(plaintext.Headers.Contains("Strict-Transport-Security"));
+    }
+
     [Fact]
     public async Task SeparateChallengesCannotReuseTheSameIncreasingSignatureCounter()
     {

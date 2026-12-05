@@ -255,7 +255,7 @@ public sealed partial class PaymentMethodApiTests
         await using var f=await Fixture.Create();
         using var anonymous=f.App.Client();var client=kind=="anonymous"?anonymous:f.Client;
         if(kind=="csrf")client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
-        if(kind=="origin")client.DefaultRequestHeaders.Remove("Origin");
+        if (kind == "origin") client.DefaultRequestHeaders.Add("Sec-Fetch-Site", "cross-site");
         if(kind=="notMember")f.App.Database.Execute("DELETE FROM ledger_members");var before=f.Snapshot();
         using var response=await client.PostAsJsonAsync(f.Root,new {requestId=Guid.NewGuid(),ownerPersonId=f.Owner,name="不可"});
         Assert.Equal((HttpStatusCode)status,response.StatusCode);Assert.Equal(before,f.Snapshot());
