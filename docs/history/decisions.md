@@ -657,6 +657,7 @@
 | DEC-512 | **利用者確認済み（2026-12-03）** | 新版の単価値引を明細全体の金額値引に置換 | [計算契約](../specs/business/features/receipts.md#明細の値引計算)・[レシートAPI](../specs/api/features/receipts.md)・[レシートDB](../specs/db/features/receipts.md)・[画面](../specs/winui/features/receipts.md)に従う。DEC-154・159・170・180・181・257の単価値引に関する部分を置き換える。旧Windows版の仕様・コードは維持する。 |
 
 | DEC-513 | **利用者確認済み（2026-12-04）** | WinUIの家計簿一覧を共用し、操作と復帰を統一する | 起動時と管理・設定で一覧を共用し、所属0件専用画面と作成専用Pageを廃止する。DEC-348の上部家計簿メニューは切替専用とする。操作・競合・認証復帰は[家計簿の画面仕様](../specs/winui/features/ledger-onboarding.md)を正本とする。 |
+| DEC-514 | **利用者確認済み（2026-12-05）** | マスタ一覧の選択と並び順変更を統一 | 人物・科目・支払方法は書込成功後と有効期間表示切替後に未選択とする。家計簿を含む並び順変更の操作・画面移動時の未保存保護を統一する。左メニューへの移動で確認なく順序を破棄する従来の科目仕様を置き換える。正本は[共通一覧](../specs/winui/common/lists.md)・[共通ナビゲーション](../specs/winui/common/navigation.md)。支払方法の行版競合の表示項目は[支払方法画面仕様](../specs/winui/features/payment-methods.md#エラー復旧)に従う。 |
 
 ## 4. 仕様変更の原則（提案）
 
