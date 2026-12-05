@@ -744,7 +744,7 @@ WinUIの金額/税率候補表示・保存ボタンは未接続（D4-C以降）�
 
 CIの`receipt-calculation-parity`ジョブは、APIまたは旧計算のコードに変更があったら実行する。[成功実行](https://github.com/k-o-a-b-c/monetail/actions/runs/43187316579)で、旧VBから24件出力、比較xUnitは**1件成功・失敗0**。通常のAPIテストでは旧結果ファイルが存在しないため、入力JSONの基本検査のみ実行し、**対照比較を済ませたとみなさない**。
 
-ローカルでも両SDK（.NET 8/10）があれば、旧版の結果を生成してから新APIのテストを絞って実行できる：
+ローカルでも.NET 11 SDKがあれば、旧版の結果を生成してから新APIのテストを絞って実行できる：
 
 ```bash
 dotnet run --project tests/CalculationTests/CalculationTests.vbproj --configuration Release -- --export-parity /tmp/receipt-parity.json
@@ -952,7 +952,7 @@ dotnet test tests/Monetail.Windows.Client.Tests/Monetail.Windows.Client.Tests.cs
 # .NET 10 / Windows
 dotnet test tests/Monetail.Windows.Storage.Tests/Monetail.Windows.Storage.Tests.csproj --configuration Release
 dotnet build src/Monetail.WinUI/Monetail.WinUI.csproj --configuration Release --runtime win-x64 -p:Platform=x64
-# 旧版の.NET 8検証
+# 旧版の計算検証（.NET 11 SDK）
 dotnet run --project tests/CalculationTests/CalculationTests.vbproj
 python3 -m unittest discover -s tests -p 'test_*migration.py' -v
 # CI選択
