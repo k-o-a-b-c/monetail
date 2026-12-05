@@ -17,7 +17,7 @@
 
 ## 調査・実装
 - 最初に[docs/INDEX.md](docs/INDEX.md)から対象の正本を選び、検索・差分を使って必要箇所だけ読む。履歴・統合済み案内・大量ログや確認済み全文の再取得は、変更・疑義がある場合に限る。
-- 旧版に対応する新WinUI機能は、着手前に旧版のDesigner・イベント、新版正本・現行実装を照合する。コントロール、行数、初期値・未選択、フォーカス・キー操作、編集・削除・保存を確認し、見た目から動作を推定しない。差分を「新版の確定変更・旧版継承・未決定」に分け、新版の確定仕様を優先する。未承認の入力・操作・初期値は追加しない。詳細は[WinUI画面契約の確認項目](.agents/skills/monetail-winui-architecture/SKILL.md#画面契約の確認)。
+- 旧版に対応する新WinUI機能は、着手前に旧版Designer・イベント、新版正本・現行実装を[画面契約の確認](.agents/skills/monetail-winui-architecture/SKILL.md#画面契約の確認)に従って照合する。
 - **標準機能・既定動作を優先する**。標準規格、フレームワーク、採用ライブラリで満たせる要件に独自仕様・独自実装を追加しない。独自化は業務要件・セキュリティ・データ整合性等の合理的な理由がある場合に限る。既存の独自仕様も見直し対象とするが、確定済み契約の変更は利用者の承認を得る。
 - **既存コードの維持を前提としない**。対象範囲で再利用と削除・再構成・置換を比較し、確定要件を満たす最も単純で保守しやすい構造を選ぶ。一方、変更は依頼対象と必要な境界に限定し、無関係なリファクタリング・一括整形・先回りの抽象化を避け、置換で不要になったコードは削除する。
 - **確定済み契約を維持**する。業務仕様、API/DB、認証・セキュリティ、データ整合性、入力・画面遷移、401復帰などを設計都合で変更しない。Codex向け指示にも再設計・置換の許容、維持する契約、検証可能な完了条件を明示する。並列作業は独立部分に限って範囲・成果物を分け、重要箇所は独立レビューする。
@@ -27,8 +27,8 @@
 - `.env`を変更・コミットせず、秘密情報や実データもコミットしない。
 
 ## WinUIの構造
-- 画面の追加・遷移・生成/解放・MainWindow分離・レビューでは[monetail-winui-architecture](.agents/skills/monetail-winui-architecture/SKILL.md)、XAML・コントロール選定前は[winui-design](.agents/skills/winui-design/SKILL.md)、コードレビューでは[winui-code-review](.agents/skills/winui-code-review/SKILL.md)、業務UIでは[windows-lob-xaml](.agents/skills/windows-lob-xaml/SKILL.md)を必ず参照する。画面・操作は[WinUI仕様](docs/specs/winui/README.md)、入力・キー操作は[入力コントロール設計](docs/specs/winui/common/input.md)、業務契約は対象機能の正本を優先する。
-- **MVVM・責務分離と必要時生成を基本とする**。業務・編集状態の正本はClientに置き、View/VM間で重複させない。複雑な画面はPresentationのViewModelへ表示状態・Commandを分離し、ViewにはUI固有処理を残せる。単純な画面に不要なVM・独自基盤を作らない。標準の`Frame`/`Page`、Fluent、遅延生成・解放を優先し、新規の構造違反を作らない。未保存保護・401復帰等の例外契約を維持し、WinUI PRでは画面寿命・認証復帰・イベント解放などを影響範囲で確認する。未検証事項を明示し、未導入の自動構造検査を成功扱いしない。詳細は同Skill。
+- [monetail-winui-architecture](.agents/skills/monetail-winui-architecture/SKILL.md)を画面構成・遷移・生成/解放・責務分離・レビューで適用する。XAML・コントロール選定前は[winui-design](.agents/skills/winui-design/SKILL.md)、コードレビューでは[winui-code-review](.agents/skills/winui-code-review/SKILL.md)、業務UIでは[windows-lob-xaml](.agents/skills/windows-lob-xaml/SKILL.md)を必ず参照する。[Skillの適用範囲](.agents/skills/README.md#winuiの適用範囲)に従い、補足資料・調査・レビューは必要な箇所に限定する。
+- MVVM・責務分離・標準機能・必要時生成を基本とし、画面・操作は[WinUI仕様](docs/specs/winui/README.md)、入力は[共通入力仕様](docs/specs/winui/common/input.md)、業務契約は対象機能の正本を優先する。未保存保護・401復帰などの確定契約を維持する。具体的な構造・寿命・検証基準はmonetail-winui-architectureに集約する。
 
 ## APIの設計・実装・レビュー
 - APIの設計・仕様整理・実装・レビュー・Codex向け指示では[monetail-api-design](.agents/skills/monetail-api-design/SKILL.md)を必ず参照する。適用するプロトコル標準・Microsoftの設計指針・OWASPの検証基準を区別し、確定契約との不整合やセキュリティ上の問題は承認前に解決方針を確認する。外部ガイドラインだけを理由に既存契約を無断で変更しない。
@@ -48,7 +48,7 @@
 - 仕様・構成と実装を同期し、検証記録は作業の区切りにまとめる。文書の途中経過の更新・コミット・再確認を増やさず、簡潔に保つ。同じ指摘が続く場合だけ本書へのルール追加を提案する。
 
 ## 検証・共有・報告
-- 新WinUIのPRは旧版・新版正本・XAML属性/イベント・テスト期待値を照合し、意図しない差分を検査する。意図した差分、承認根拠、未確認事項をPRに記載する。CI成功だけで旧版互換や仕様承認を証明したことにしない。
+- 新WinUIのPRは[画面契約の確認](.agents/skills/monetail-winui-architecture/SKILL.md#画面契約の確認)に従い、変更差分と影響範囲の旧版・新版正本・XAML属性/イベント・テスト期待値を照合する。意図した差分・承認根拠・未確認事項を記載し、CI成功だけで旧版互換や仕様承認を証明したことにしない。
 - 変更前の関連テスト結果を確認し、変更後は影響範囲と必須チェックを[tests/README.md](tests/README.md)に従って実施する。変更元コミットの成功済みCIは再利用できる。根拠のない全件再実行は避け、大きな変更は最小成立ケースから検証し、多数の失敗は代表的な根本原因を先に調べる。
 - CI待ちは原則45〜60秒ごとに状態だけ確認し、失敗箇所のログだけ読む。実行中に文書・PR説明を確認し、ログは対象・結果が追えるよう上書きを避ける。未実施の検証を成功扱いせず、仕様・データ保全のレビューは省略しない。
 - 承認済み設計の確定時と実装・必要テストの完了時にブランチをpushする。長い作業はDraft PRで共有し、`main`へのマージは利用者の明示依頼を待つ。報告は変更概要・検証結果・未解決事項に絞り、引継ぎはブランチ・コミット・PR・検証参照・未完了事項・利用者の制約だけにする。
