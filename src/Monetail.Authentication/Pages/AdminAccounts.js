@@ -21,13 +21,17 @@ async function read(path) {
     if (!response.ok) { const error = new Error(); error.status = response.status; throw error; }
     return response.json();
 }
-async function identity() {
-    current = await readCurrentAccount();
-    if (draft && current.authUserId !== draft.accountId) {
+async function identity(notice) {
+    const account = await readCurrentAccount();
+    if (draft && account.authUserId !== draft.accountId) {
         discardChangedAccount("ログイン中のアカウントが変わったため、操作を中止しました。");
         return false;
     }
-    if (!current.isGlobalAdmin) { const error = new Error(); error.status = 403; throw error; }
+    if (!account.isGlobalAdmin) {
+        stopForPermissionLoss(notice);
+        return false;
+    }
+    current = account;
     return true;
 }
 async function load() {
@@ -35,7 +39,8 @@ async function load() {
     try { rows = await read("/admin/accounts"); }
     catch (error) {
         if (error.status !== 403) throw error;
-        showForbidden(await explainForbidden(current.authUserId, { admin: true }), el("message"));
+        showForbidden(await explainForbidden(current.authUserId, { admin: true }),
+            el(draft ? "dialog-message" : "message"));
         return;
     }
     el("accounts").replaceChildren();
@@ -87,36 +92,54 @@ function errorMessage(error) {
     if (error.name === "NotAllowedError" || error.name === "AbortError") return "本人確認を中止しました。入力は保持しています。もう一度お試しください。";
     return "通信または操作に失敗しました。処理済みの可能性があります。一覧を確認し、このダイアログから再試行してください。新規招待には同じ要求IDを使います。";
 }
+function clearAccountList() {
+    current = null;
+    el("accounts").replaceChildren();
+    el("message").textContent = "";
+}
 function discardChangedAccount(text) {
     draft = null;
     if (el("operation").open) el("operation").close();
-    current = null;
-    el("accounts").replaceChildren();
+    clearAccountList();
     el("message").textContent = text;
+}
+function stopForPermissionLoss(notice) {
+    // 入力はダイアログに残し、権限が戻ってもこの操作は再送できないようにする。
+    draft = null;
+    el("confirm").hidden = true;
+    el("verify").hidden = true;
+    clearAccountList();
+    notice.textContent = "全体管理者の権限がありません。";
+}
+function showOperationError(error, notice) {
+    if (error.status === 401) clearAccountList();
+    notice.textContent = errorMessage(error);
 }
 function showForbidden(recovery, notice) {
     if (recovery.reason === "differentAccount") {
         discardChangedAccount(recovery.message);
         return;
     }
-    notice.textContent = recovery.message;
-    if (recovery.reason === "permission" || recovery.reason === "signedOut") {
-        current = null;
-        el("accounts").replaceChildren();
+    if (recovery.reason === "permission") {
+        stopForPermissionLoss(notice);
+        return;
     }
+    if (recovery.reason === "signedOut") clearAccountList();
+    notice.textContent = recovery.message;
 }
 async function perform(verifyOnly = false) {
     if (busy || !draft || (verifyOnly ? el("verify").hidden : el("confirm").hidden)) return;
     if (el("note").value.length > 100) { el("dialog-message").textContent = "招待先メモは100文字以内で入力してください。"; return; }
     setBusy(true); el("verify").hidden = true;
+    const notice = el("dialog-message");
     let verifying = false;
     try {
-        if (!await identity()) return;
+        if (!await identity(notice)) return;
         if (verifyOnly || needsRecentVerification(current)) {
             verifying = true;
             el("dialog-message").textContent = "端末でパスキーを選んで本人確認してください。";
             await authenticate("/auth/reauthentication", {});
-            if (!await identity()) return;
+            if (!await identity(notice)) return;
             verifying = false;
             if (verifyOnly) {
                 el("confirm").hidden = false;
@@ -142,11 +165,13 @@ async function perform(verifyOnly = false) {
     } catch (error) {
         if (error.status === 403) {
             const recovery = await explainForbidden(draft.accountId, { admin: true, recent: !verifying });
-            showForbidden(recovery, el("dialog-message"));
-            el("verify").hidden = recovery.reason !== "verification";
-            if (recovery.reason === "verification") el("confirm").hidden = true;
+            showForbidden(recovery, notice);
+            if (recovery.reason === "verification") {
+                el("verify").hidden = false;
+                el("confirm").hidden = true;
+            }
         } else {
-            el("dialog-message").textContent = errorMessage(error);
+            showOperationError(error, notice);
             if (!error.status && !verifying) await load().catch(() => {});
         }
     } finally { setBusy(false); }
@@ -164,8 +189,9 @@ el("copy").addEventListener("click", async () => {
 el("reload").addEventListener("click", () => refresh());
 async function refresh() {
     setBusy(true);
-    try { if (await identity()) await load(); }
-    catch (error) { el("message").textContent = errorMessage(error); }
+    const notice = el("message");
+    try { if (await identity(notice)) await load(); }
+    catch (error) { showOperationError(error, notice); }
     finally { setBusy(false); }
 }
 refresh();

@@ -50,7 +50,10 @@
 
 ### 401の認証ヘッダー（DEC-416）
 
-正本は[認証共通契約](../auth/security.md#401応答の認証ヘッダー)。現行 `DesktopTokenHandler.HandleChallengeAsync` は一律 `Bearer` を返し、`SessionCookieEvents.RedirectToLogin` と `PasskeyWeb` の認証失敗による早期401経路はヘッダーを付けていない。Cookie・Bearer両対応の保護APIで、認証情報なし・Cookie失効・無効／期限切れ／失効Bearerの401、認証DB障害503、権限不足403、Cookieへのフォールバック禁止、本文省略時のヘッダー維持、既存Clientの認証復帰を照合・検証する。Cookie専用経路・OAuth固有応答は対象外。コード照合は上記経路のみ、実行テスト未実施。
+正本は[認証共通契約](../auth/security.md#401応答の認証ヘッダー)。
+
+- **工程2-Aで対応済み**。認証の受付時に、Cookie・Bearer両対応の保護APIは `WWW-Authenticate` に `Bearer` または `Bearer error="invalid_token"` を返す。業務APIの受付時認証も同じチャレンジを使う。空のAuthorizationや未対応方式からCookieに切り替えず、通常の権限不足403・認証DB障害503と区別する。Cookie専用経路とOAuthにはそれぞれの契約を適用する。[認証実装台帳](auth.md#auth-implementation) · [工程2-Aの検証](../../../../tests/README.md#認証apiの共通http境界工程2-a)
+- **業務処理中の未対応差分**。`LedgerApiSupport.RequireLoginAsync` の `authentication_changed` や、`LedgerEndpoints` の処理中の `Results.Unauthorized()` は、受付時の認証チャレンジを経由しない。これらは[業務APIの認証・認可の単純化](#業務apiの認証認可の単純化dec-362363利用者確認済み)で、セッション・アカウントの再検証を受付時に集約する際に整理する。その工程で残る401を棚卸しし、本文の有無にかかわらず所定のヘッダーが付くこととClientの認証復帰を検証する。
 
 ### 405のAllowヘッダー（DEC-417）
 
