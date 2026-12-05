@@ -18,7 +18,7 @@
 
 ### HTTP圧縮（DEC-394・API側実装済み）
 
-正本は[HTTP本文の圧縮](../common/http.md#http本文の圧縮)。APIは有効なBearerの対象JSONにzstdを適用し、応答形式の選択、認証などの境界拒否の優先順位、受信・展開後各64 KiB、RFC 9659の最大8 MiBウィンドウを共通HTTP境界で扱う。現行は本文付き成功を返せない書込の確定前チェックを持つが、DEC-448に従い廃止する。レシート・振替の本文なし成功は従来どおり返す。家計簿一覧GETの管理行の必要時初期化およびDELETE要求の本文からクエリへの移行（DEC-422）は別の未対応差分。現行DELETEの要求圧縮は拒否する。Windows Clientの圧縮・展開と受信上限は後続工程。検証は[テスト記録](../../../../tests/README.md#apiのhttp圧縮)を参照。
+正本は[HTTP本文の圧縮](../common/http.md#http本文の圧縮)。APIは有効なBearerの対象JSONにzstdを適用し、応答形式の選択、認証などの境界拒否の優先順位、受信・展開後各64 KiB、RFC 9659の最大8 MiBウィンドウを共通HTTP境界で扱う。現行は本文付き成功を返せない書込の確定前チェックを持つが、DEC-448に従い廃止する。レシート・振替の本文なし成功は従来どおり返す。家計簿一覧GETの管理行の必要時初期化およびDELETE要求の本文からクエリへの移行（DEC-422）は別の未対応差分。現行DELETEの要求圧縮は拒否する。Windows Clientの圧縮・展開と受信上限は後続工程。検証は[テスト記録](https://github.com/k-o-a-b-c/monetail/blob/9c038730291e5d946b5fe93ad518c5190c7ae143/tests/README.md#apiのhttp圧縮)を参照。
 
 ### Clientの通信制限（DEC-398・業務APIの受信上限変更は実装未対応）
 
@@ -52,7 +52,7 @@
 
 正本は[認証共通契約](../auth/security.md#401応答の認証ヘッダー)。
 
-- **工程2-Aで対応済み**。認証の受付時に、Cookie・Bearer両対応の保護APIは `WWW-Authenticate` に `Bearer` または `Bearer error="invalid_token"` を返す。業務APIの受付時認証も同じチャレンジを使う。空のAuthorizationや未対応方式からCookieに切り替えず、通常の権限不足403・認証DB障害503と区別する。Cookie専用経路とOAuthにはそれぞれの契約を適用する。[認証実装台帳](auth.md#auth-implementation) · [工程2-Aの検証](../../../../tests/README.md#認証apiの共通http境界工程2-a)
+- **工程2-Aで対応済み**。認証の受付時に、Cookie・Bearer両対応の保護APIは `WWW-Authenticate` に `Bearer` または `Bearer error="invalid_token"` を返す。業務APIの受付時認証も同じチャレンジを使う。空のAuthorizationや未対応方式からCookieに切り替えず、通常の権限不足403・認証DB障害503と区別する。Cookie専用経路とOAuthにはそれぞれの契約を適用する。[認証実装台帳](auth.md#auth-implementation) · [工程2-Aの検証](https://github.com/k-o-a-b-c/monetail/blob/9c038730291e5d946b5fe93ad518c5190c7ae143/tests/README.md#認証apiの共通http境界工程2-a)
 - **業務処理中の未対応差分**。`LedgerApiSupport.RequireLoginAsync` の `authentication_changed` や、`LedgerEndpoints` の処理中の `Results.Unauthorized()` は、受付時の認証チャレンジを経由しない。これらは[業務APIの認証・認可の単純化](#業務apiの認証認可の単純化dec-362363利用者確認済み)で、セッション・アカウントの再検証を受付時に集約する際に整理する。その工程で残る401を棚卸しし、本文の有無にかかわらず所定のヘッダーが付くこととClientの認証復帰を検証する。
 
 ### 405のAllowヘッダー（DEC-417）
@@ -73,7 +73,7 @@
 
 ### 429・503のRetry-After（DEC-421）
 
-正本は[共通HTTP契約](../common/http.md#retry-after)・[共通再送](../common/retries.md#clientの再送通信失敗)。現行 `LedgerRateLimits` は標準の固定窓リミッターを使うが、Retry-After付与処理は当該コードにない。標準の拒否時メタデータを利用し、書込・参照の独立した枠で残り秒数の切り上げ、429の本文省略時の付与、保存先・認証DB障害503での非付与、既存の制限・非変更・明示再試行を検証する。DEC-465により[認証共通契約](../auth/security.md#retry-after)にも適用する。工程2-Aで `AuthenticationAttemptLimiter` は標準の拒否メタデータから残り秒数を切り上げて通知する。OAuth認可・交換の早期拒否にも同じ枠を使う。自己登録開始の追加枠の通知は工程2-CでDEC-455の標準固定窓への置換と同時に行う。業務枠と独立させ、チャレンジ容量429・保存先障害503には付与しない。[工程2-Aの検証](../../../../tests/README.md#認証apiの共通http境界工程2-a)。
+正本は[共通HTTP契約](../common/http.md#retry-after)・[共通再送](../common/retries.md#clientの再送通信失敗)。現行 `LedgerRateLimits` は標準の固定窓リミッターを使うが、Retry-After付与処理は当該コードにない。標準の拒否時メタデータを利用し、書込・参照の独立した枠で残り秒数の切り上げ、429の本文省略時の付与、保存先・認証DB障害503での非付与、既存の制限・非変更・明示再試行を検証する。DEC-465により[認証共通契約](../auth/security.md#retry-after)にも適用する。工程2-Aで `AuthenticationAttemptLimiter` は標準の拒否メタデータから残り秒数を切り上げて通知する。OAuth認可・交換の早期拒否にも同じ枠を使う。自己登録開始の追加枠の通知は工程2-CでDEC-455の標準固定窓への置換と同時に行う。業務枠と独立させ、チャレンジ容量429・保存先障害503には付与しない。[工程2-Aの検証](https://github.com/k-o-a-b-c/monetail/blob/9c038730291e5d946b5fe93ad518c5190c7ae143/tests/README.md#認証apiの共通http境界工程2-a)。
 
 ### DELETE要求のクエリ化（DEC-422）
 

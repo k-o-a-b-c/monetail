@@ -1,6 +1,6 @@
 # 新APIのDB仕様・実装台帳
 
-新APIのSQLite物理設計の入口。外部API契約は[API仕様](../api/README.md)、画面は[文書INDEX](../../INDEX.md)、運用・初期化・Migrationは[API起動・運用](../../deployment/api-operations.md#db初期化登録復旧コマンド)、実装の責務は[API構成](../../architecture/api.md)、検証記録は[テスト台帳](../../../tests/README.md)を正本とする。旧Windows版は[旧DB仕様](../../legacy/database.md)を参照する。
+新APIのSQLite物理設計の入口。外部API契約は[API仕様](../api/README.md)、画面は[文書INDEX](../../INDEX.md)、運用・初期化・Migrationは[API起動・運用](../../deployment/api-operations.md#db初期化登録復旧コマンド)、実装の責務は[API構成](../../architecture/api.md)、検証方針と結果の参照先は[テスト台帳](../../../tests/README.md)を正本とする。旧Windows版は[旧DB仕様](../../legacy/database.md)を参照する。
 
 ## 業務モデルの設計方針
 

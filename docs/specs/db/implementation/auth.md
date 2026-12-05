@@ -15,7 +15,7 @@
 
 ## 命名規則
 
-工程1-B2で、独自認証表の列をsnake_caseに、自己登録完了記録のIDを `id` に統一した。`AspNetUsers` の拡張列は `is_enabled` と `display_name`。認証コードの部分一意索引は新しい列名を参照する。ハッシュ・要求ID・アカウント単位のキー、Identity・OpenIddict標準名とEF Coreの自動命名規則を維持した。旧構造のDBは初期化とホスト起動時に拒否する。[共通DB仕様](../common.md#命名規則) · [検証](../../../../tests/README.md#db物理名の統一工程1-b2)
+工程1-B2で、独自認証表の列をsnake_caseに、自己登録完了記録のIDを `id` に統一した。`AspNetUsers` の拡張列は `is_enabled` と `display_name`。認証コードの部分一意索引は新しい列名を参照する。ハッシュ・要求ID・アカウント単位のキー、Identity・OpenIddict標準名とEF Coreの自動命名規則を維持した。旧構造のDBは初期化とホスト起動時に拒否する。[共通DB仕様](../common.md#命名規則) · [検証](https://github.com/k-o-a-b-c/monetail/blob/9c038730291e5d946b5fe93ad518c5190c7ae143/tests/README.md#db物理名の統一工程1-b2)
 
 ## DB初期化・接続設定
 
@@ -23,7 +23,7 @@
 
 ## Migrationの設計時実行環境（認証・業務共通）
 
-工程1-Cで実装。ローカルの `dotnet-ef` とDebug限定のDesignパッケージはEF Core 11.0.0に揃える。EFツールは標準ホスト検出で `ApiDbContext` を生成する。設計時と通常実行時はSQLiteプロバイダーとストア登録を共用し、`AddAuthenticationStores` がIdentityのSchemaVersion 3とOpenIddictのEFストア設定を供給する。設計時ホストは固定のインメモリ接続を使い、HTTP待受けとDB初期化は行わない。DockerはRelease構成で復元・発行する。[操作手順](../../../deployment/api-operations.md#db初期化登録復旧コマンド)・[検証](../../../../tests/README.md#migrationの設計時実行環境工程1-c)
+工程1-Cで実装。ローカルの `dotnet-ef` とDebug限定のDesignパッケージはEF Core 11.0.0に揃える。EFツールは標準ホスト検出で `ApiDbContext` を生成する。設計時と通常実行時はSQLiteプロバイダーとストア登録を共用し、`AddAuthenticationStores` がIdentityのSchemaVersion 3とOpenIddictのEFストア設定を供給する。設計時ホストは固定のインメモリ接続を使い、HTTP待受けとDB初期化は行わない。DockerはRelease構成で復元・発行する。[操作手順](../../../deployment/api-operations.md#db初期化登録復旧コマンド)・[検証](https://github.com/k-o-a-b-c/monetail/blob/9c038730291e5d946b5fe93ad518c5190c7ae143/tests/README.md#migrationの設計時実行環境工程1-c)
 
 ## ジャーナルモード・同期設定
 
@@ -31,11 +31,11 @@
 
 ## 初期化の排他制御
 
-工程1-B1で実装。初期化専用の非プール接続でSQLiteの書込権を確保し、空／既存を再判定する。WALへの切替が必要な場合は、通常ロックモードで排他トランザクションを開始する。空かつ非WALと再確認した接続だけを排他モードにし、WAL設定とDDLの間も取得済みロックを保持する。WAL設定済みの空DBは通常の書込トランザクションで再初期化できる。いずれも成功・失敗・取消でロックを解放する。通常の認証・業務接続は従来どおりのReadWrite・外部キー有効で開く。空DBへの初期化に失敗した場合はDDL・初期データをロールバックし、WAL設定を保持した空DBを再初期化できる。SQLiteのネイティブなロック待ちはプロバイダーのタイムアウトで戻り、取消はその後も判定する。利用者のDBファイル・親ディレクトリの削除や、独自ロックファイルの作成は行わない。[検証](../../../../tests/README.md#db共通基盤の標準化工程1-b1)
+工程1-B1で実装。初期化専用の非プール接続でSQLiteの書込権を確保し、空／既存を再判定する。WALへの切替が必要な場合は、通常ロックモードで排他トランザクションを開始する。空かつ非WALと再確認した接続だけを排他モードにし、WAL設定とDDLの間も取得済みロックを保持する。WAL設定済みの空DBは通常の書込トランザクションで再初期化できる。いずれも成功・失敗・取消でロックを解放する。通常の認証・業務接続は従来どおりのReadWrite・外部キー有効で開く。空DBへの初期化に失敗した場合はDDL・初期データをロールバックし、WAL設定を保持した空DBを再初期化できる。SQLiteのネイティブなロック待ちはプロバイダーのタイムアウトで戻り、取消はその後も判定する。利用者のDBファイル・親ディレクトリの削除や、独自ロックファイルの作成は行わない。[検証](https://github.com/k-o-a-b-c/monetail/blob/9c038730291e5d946b5fe93ad518c5190c7ae143/tests/README.md#db共通基盤の標準化工程1-b1)
 
 ## 構造検証の実行時点
 
-工程1-Aで集約。工程1-B1では標準のホスト起動処理から `DatabaseInitializer.ValidateStartupAsync` を実行し、読み取り専用接続で必要な構造・初期マスタをHTTP待受け前に検証する。管理CLIの準備検証と `initialize-db` の厳密検証を維持する。認証ルートの要求内構造照会を廃止し、認証・認可・DB障害時の操作別応答を維持する。確認内容は[テスト台帳](../../../../tests/README.md#認証ライブラリの独立化工程1-a)を参照。
+工程1-Aで集約。工程1-B1では標準のホスト起動処理から `DatabaseInitializer.ValidateStartupAsync` を実行し、読み取り専用接続で必要な構造・初期マスタをHTTP待受け前に検証する。管理CLIの準備検証と `initialize-db` の厳密検証を維持する。認証ルートの要求内構造照会を廃止し、認証・認可・DB障害時の操作別応答を維持する。確認内容は[テスト台帳](https://github.com/k-o-a-b-c/monetail/blob/9c038730291e5d946b5fe93ad518c5190c7ae143/tests/README.md#認証ライブラリの独立化工程1-a)を参照。
 
 ## 既定値と初期値
 

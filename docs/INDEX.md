@@ -59,4 +59,4 @@ Windows版の操作とデータ保全を尊重し、Webでの業務入力より�
 - 旧Windows版DBからの一度きりの[データ引継ぎ](migration/legacy-database.md)と、そのリハーサル。
 - ポイントの採用範囲と、WebのPC／スマートフォンでの業務画面。
 
-完了済みの作業や過去の候補は[履歴](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/history.md#note-07)へ保存した。履歴に残る未実施確認を完了済みとみなさない。検証結果は[tests/README.md](../tests/README.md)だけを更新する。
+完了済みの作業や過去の候補は[履歴](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/history.md#note-07)へ保存した。履歴に残る未実施確認を完了済みとみなさない。検証方法・方針は[tests/README.md](../tests/README.md)、実行結果は対象PR・CIで管理する。
