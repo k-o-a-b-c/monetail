@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;
 using Monetail.Api.Pages;
@@ -9,7 +10,11 @@ if (EF.IsDesignTime)
 {
     // 標準のホスト検出にモデルを渡す。設定を読まず、ファイルDBにも接続しない。
     var designBuilder = Host.CreateEmptyApplicationBuilder(settings: null);
-    designBuilder.Services.AddApiDatabaseStores("Data Source=:memory:;Foreign Keys=True;Pooling=False");
+    designBuilder.Services.AddApiDatabaseStores(new SqliteConnectionStringBuilder
+    {
+        DataSource = ":memory:",
+        Pooling = false
+    });
     using var designHost = designBuilder.Build();
     return;
 }
