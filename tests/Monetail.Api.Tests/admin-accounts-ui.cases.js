@@ -11,7 +11,8 @@ const flush = () => new Promise(setImmediate);
 async function browser(rows = [], { stale = false } = {}) {
     const elements = new Map(), all = [], calls = [], copies = [];
     let count = 0, getCount = 0, failure = 0, loseResponse = false, cancel = false, created, uuid = 0;
-    let current = { isGlobalAdmin: true, verifiedAtUtc: new Date(Date.now() - (stale ? 360000 : 0)).toISOString() };
+    let current = { authUserId: "admin", isGlobalAdmin: true, verifiedAtUtc: new Date(Date.now() - (stale ? 360000 : 0)).toISOString() };
+    let recovery, meStatus = 200;
     function element(tag = "div") {
         const item = { tag, value: "", textContent: "", hidden: false, disabled: false, children: [], listeners: {},
             addEventListener(event, action) { this.listeners[event] = action; }, append(child) { this.children.push(child); },
@@ -40,11 +41,18 @@ async function browser(rows = [], { stale = false } = {}) {
             calls.push({ endpoint, method: options.method || "GET", body });
             const response = (status, data) => ({ status, ok: status >= 200 && status < 300, json: async () => data });
             if (endpoint === "/auth/csrf") return response(200, { token: "csrf" });
-            if (endpoint === "/auth/me") return response(200, current);
+            if (endpoint === "/auth/me") {
+                assert.equal(options.headers?.Authorization, undefined);
+                if (meStatus === 0) throw new TypeError("offline");
+                return response(meStatus, current);
+            }
             if (endpoint === "/auth/reauthentication/options") return response(200, { challenge: "AQID", allowCredentials: [] });
             if (endpoint === "/auth/reauthentication/verify") { current.verifiedAtUtc = new Date().toISOString(); return response(200, {}); }
             if (endpoint === "/admin/accounts" && !options.method) return response(200, [...rows]);
-            if (failure) return response(failure, {});
+            if (failure) {
+                if (recovery) { meStatus = recovery.status; Object.assign(current, recovery.account); }
+                return response(failure, {});
+            }
             if (endpoint === "/admin/accounts") {
                 if (created) return response(200, { authUserId: created, enrollmentUrl: null });
                 created = "created"; rows.push(row(created, "invited", body.adminNote)); count++;
@@ -62,7 +70,8 @@ async function browser(rows = [], { stale = false } = {}) {
     return { el, calls, copies, rows, count: () => count, getCount: () => getCount,
         open: () => el("invite").listeners.click(), submit: () => el("operation-form").listeners.submit({ preventDefault() {} }),
         retry: () => el("verify").listeners.click(), close: () => el("close").listeners.click(),
-        fail(status) { failure = status; }, loseResponse() { loseResponse = true; }, cancel(value) { cancel = value; },
+        fail(status, afterWrite) { failure = status; recovery = afterWrite; },
+        loseResponse() { loseResponse = true; }, cancel(value) { cancel = value; },
         action(id, label) { const tr = el("accounts").children.find(r => r.children[0].textContent === id);
             return tr.children.at(-1).children.find(b => b.textContent === label).listeners.click(); } };
 }
@@ -111,8 +120,45 @@ for (const status of [400, 401, 403, 404, 409]) test(`更新エラー${status}�
     page.el("note").value = "未保存"; page.fail(status); await page.submit();
     assert.equal(page.el("note").value, "未保存"); assert.equal(page.rows[0].adminNote, "元のメモ");
     assert.equal(page.el("operation").open, true); assert.equal(page.el("invitation-url").value, "");
-    assert.equal(page.el("verify").hidden, status !== 403);
-    if (status === 403) { page.fail(0); await page.retry(); assert.equal(page.getCount(), 1); assert.equal(page.rows[0].adminNote, "未保存"); }
+    assert.equal(page.el("verify").hidden, true);
+    assert.equal(page.calls.filter(c => c.method === "PATCH").length, 1);
+});
+
+test("管理APIの403で本人確認期限が過ぎた場合だけ再確認を案内し、自動送信しない", async () => {
+    const page = await browser([row("target", "active", "元のメモ")]);
+    page.action("target", "メモ編集");
+    page.el("note").value = "未保存";
+    page.fail(403, { status: 200, account: { verifiedAtUtc: new Date(Date.now() - 360000).toISOString() } });
+    await page.submit();
+    assert.equal(page.el("verify").hidden, false);
+    assert.equal(page.getCount(), 0);
+    page.fail(0);
+    await page.retry();
+    assert.equal(page.getCount(), 1);
+    assert.equal(page.calls.filter(c => c.method === "PATCH").length, 1);
+    assert.equal(page.el("note").value, "未保存");
+    assert.equal(page.rows[0].adminNote, "元のメモ");
+    await page.submit();
+    assert.equal(page.rows[0].adminNote, "未保存");
+});
+
+for (const [label, state, closes] of [
+    ["ログインが失効", { status: 401 }, false],
+    ["アカウントが変わった", { status: 200, account: { authUserId: "another-admin" } }, true],
+    ["全体管理者の権限", { status: 200, account: { isGlobalAdmin: false } }, false],
+    ["現在の認証状態を取得できません", { status: 503 }, false],
+    ["現在の認証状態を取得できません", { status: 0 }, false]
+]) test(`管理APIの403後に本人情報で復帰先を判定する:${label}/${state.status}`, async () => {
+    const page = await browser([row("target", "active", "元のメモ")]);
+    page.action("target", "メモ編集");
+    page.el("note").value = "未保存";
+    page.fail(403, state);
+    await page.submit();
+    assert.ok(page.el(closes ? "message" : "dialog-message").textContent.includes(label));
+    assert.equal(page.el("operation").open, !closes);
+    assert.equal(page.el("note").value, closes ? "" : "未保存");
+    assert.equal(page.el("verify").hidden, true);
+    assert.equal(page.calls.filter(c => c.method === "PATCH").length, 1);
 });
 
 test("再発行と取消は対象確認後だけ実行し、取消でも一覧のアカウントは残す", async () => {

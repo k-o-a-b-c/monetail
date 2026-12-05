@@ -16,6 +16,8 @@ internal sealed class DesktopTokenHandler(IOptionsMonitor<AuthenticationSchemeOp
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
 
+    private bool hasBearerToken;
+
     /// <summary>Bearerヘッダーだけを受け付け、Cookieへの認証切替を許さず失効を毎回確認する。</summary>
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
@@ -24,6 +26,7 @@ internal sealed class DesktopTokenHandler(IOptionsMonitor<AuthenticationSchemeOp
             if (!AuthenticationHeaderValue.TryParse(Request.Headers.Authorization, out var header) ||
                 !string.Equals(header.Scheme, "Bearer", StringComparison.OrdinalIgnoreCase) || string.IsNullOrEmpty(header.Parameter))
                 return AuthenticateResult.Fail("APIトークンを確認できません。");
+            hasBearerToken = true;
             var result = await Context.AuthenticateAsync(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme);
             if (!result.Succeeded || result.Principal is null || !result.Principal.HasScope(application.OAuthScope))
                 return AuthenticateResult.Fail("APIトークンを確認できません。");
@@ -38,7 +41,7 @@ internal sealed class DesktopTokenHandler(IOptionsMonitor<AuthenticationSchemeOp
         catch (Exception exception) when (exception is SqliteException or DbUpdateException or InvalidOperationException)
         {
             Logger.LogWarning("APIセッションを確認できません。エラー種類={ErrorType}", exception.GetType().Name);
-            Context.Items[SessionCookieEvents.FailureKey] = 503;
+            Context.Items[SessionCookieEvents.StoreFailureKey] = true;
             return AuthenticateResult.Fail("認証処理を利用できません。");
         }
     }
@@ -47,7 +50,7 @@ internal sealed class DesktopTokenHandler(IOptionsMonitor<AuthenticationSchemeOp
     protected override Task HandleChallengeAsync(AuthenticationProperties properties)
     {
         Response.StatusCode = 401;
-        Response.Headers.WWWAuthenticate = "Bearer";
+        Response.Headers.WWWAuthenticate = hasBearerToken ? "Bearer error=\"invalid_token\"" : "Bearer";
         return Task.CompletedTask;
     }
 }

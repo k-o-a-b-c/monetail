@@ -29,22 +29,28 @@ public static class AuthHttpBoundary
         return Task.CompletedTask;
     }
 
-    internal static async Task RejectEncodedAuthAsync(HttpContext http, RequestDelegate next)
+    internal static async Task ValidateAuthAsync(HttpContext http, RequestDelegate next)
     {
-        if (http.GetEndpoint() is not RouteEndpoint endpoint || !IsEncoded(http.Request) ||
+        if (http.GetEndpoint() is not RouteEndpoint endpoint ||
             !(http.Request.Path.StartsWithSegments("/auth") || http.Request.Path.StartsWithSegments("/admin")))
         {
             await next(http);
             return;
         }
 
+        var encoded = IsEncoded(http.Request);
         if (endpoint.Metadata.Contains(typeof(AuthRequestFilter)) &&
-            await http.RequestServices.GetRequiredService<AuthRequestFilter>().CheckAsync(http, encoded: true) is { } failure)
+            await http.RequestServices.GetRequiredService<AuthRequestFilter>().CheckAsync(http, encoded) is { } failure)
         {
             await failure.ExecuteAsync(http);
             return;
         }
-        RejectEncoding(http.Response);
+        if (encoded)
+        {
+            RejectEncoding(http.Response);
+            return;
+        }
+        await next(http);
     }
 
     private static void RejectEncoding(HttpResponse response)

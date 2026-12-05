@@ -1,6 +1,6 @@
 "use strict";
 (() => {
-const { send, authenticate } = window.AuthPasskeys;
+const { send, authenticate, readCurrentAccount, needsRecentVerification, explainForbidden } = window.AuthPasskeys;
 const el = id => document.getElementById(id);
 const labels = { invited: "招待中", unregistered: "未登録・招待なし", active: "利用中", suspended: "停止中" };
 const states = Object.keys(labels);
@@ -22,8 +22,13 @@ async function read(path) {
     return response.json();
 }
 async function identity() {
-    current = await read("/auth/me");
+    current = await readCurrentAccount();
+    if (draft && current.authUserId !== draft.accountId) {
+        discardChangedAccount("ログイン中のアカウントが変わったため、操作を中止しました。");
+        return false;
+    }
     if (!current.isGlobalAdmin) { const error = new Error(); error.status = 403; throw error; }
+    return true;
 }
 async function load() {
     const rows = await read("/admin/accounts");
@@ -51,9 +56,11 @@ function setBusy(value) {
     busy = value;
     for (const button of document.querySelectorAll("button")) button.disabled = value;
     el("note").disabled = value;
+    el("invite").disabled = value || !current?.isGlobalAdmin;
 }
 function open(mode, account) {
-    draft = { mode, id: account?.authUserId, requestId: mode === "create" ? crypto.randomUUID() : null };
+    if (!current?.isGlobalAdmin) return;
+    draft = { mode, id: account?.authUserId, accountId: current.authUserId, requestId: mode === "create" ? crypto.randomUUID() : null };
     el("dialog-title").textContent = { create: "新規招待", reissue: "招待を再発行", cancel: "招待を取り消す", note: "招待先メモを編集" }[mode];
     el("target").textContent = account ? `${account.adminNote || account.displayName || "名称未設定"}（${account.authUserId}）` : "一般ユーザーを招待します。招待の有効期間は7日間です。";
     el("note-field").hidden = mode !== "create" && mode !== "note";
@@ -68,24 +75,36 @@ function open(mode, account) {
 }
 function errorMessage(error) {
     if (error.status === 401) return "ログインが失効しました。別タブで同じアカウントにログインし直し、再試行してください。入力は保持しています。";
-    if (error.status === 403) return "権限または本人確認を確認できません。本人確認をやり直してください。入力は保持しています。";
     if (error.status === 409) return "対象の状態が変わったため操作できません。一覧を確認してください。入力は保持しています。";
     if (error.status === 404) return "対象アカウントを確認できません。入力は保持しています。";
     if (error.status === 400) return "入力を確認してください。招待先メモは100文字以内です。";
     if (error.name === "NotAllowedError" || error.name === "AbortError") return "本人確認を中止しました。入力は保持しています。もう一度お試しください。";
     return "通信または操作に失敗しました。処理済みの可能性があります。一覧を確認し、このダイアログから再試行してください。新規招待には同じ要求IDを使います。";
 }
-async function perform(forceVerification = false) {
+function discardChangedAccount(text) {
+    draft = null;
+    el("operation").close();
+    current = null;
+    el("accounts").replaceChildren();
+    el("message").textContent = text;
+}
+async function perform(verifyOnly = false) {
     if (busy || !draft) return;
     if (el("note").value.length > 100) { el("dialog-message").textContent = "招待先メモは100文字以内で入力してください。"; return; }
     setBusy(true); el("verify").hidden = true;
+    let verifying = false;
     try {
-        await identity();
-        const verified = new Date(current.verifiedAtUtc).getTime(), now = Date.now();
-        if (forceVerification || !Number.isFinite(verified) || verified > now || now - verified >= 300000) {
+        if (!await identity()) return;
+        if (verifyOnly || needsRecentVerification(current)) {
+            verifying = true;
             el("dialog-message").textContent = "端末でパスキーを選んで本人確認してください。";
             await authenticate("/auth/reauthentication", {});
-            await identity();
+            if (!await identity()) return;
+            verifying = false;
+            if (verifyOnly) {
+                el("dialog-message").textContent = "本人確認が完了しました。入力内容を確認して操作してください。";
+                return;
+            }
         }
         const base = "/admin/accounts", target = base + "/" + encodeURIComponent(draft.id);
         const result = draft.mode === "create" ? await send(base, { requestId: draft.requestId, adminNote: el("note").value })
@@ -103,9 +122,21 @@ async function perform(forceVerification = false) {
         draft = null;
         await load().catch(() => { el("message").textContent = "操作は成功しましたが一覧を取得できません。再読み込みしてください。"; });
     } catch (error) {
-        el("dialog-message").textContent = errorMessage(error);
-        el("verify").hidden = error.status !== 403;
-        await load().catch(() => {});
+        if (error.status === 403) {
+            const recovery = await explainForbidden(draft.accountId, { admin: true, recent: !verifying });
+            if (recovery.reason === "differentAccount") discardChangedAccount(recovery.message);
+            else {
+                el("dialog-message").textContent = recovery.message;
+                el("verify").hidden = recovery.reason !== "verification";
+                if (recovery.reason === "permission" || recovery.reason === "signedOut") {
+                    current = null;
+                    el("accounts").replaceChildren();
+                }
+            }
+        } else {
+            el("dialog-message").textContent = errorMessage(error);
+            if (!error.status && !verifying) await load().catch(() => {});
+        }
     } finally { setBusy(false); }
 }
 el("invite").addEventListener("click", () => open("create"));
@@ -121,7 +152,7 @@ el("copy").addEventListener("click", async () => {
 el("reload").addEventListener("click", () => refresh());
 async function refresh() {
     setBusy(true);
-    try { await identity(); await load(); }
+    try { if (await identity()) await load(); }
     catch (error) { el("message").textContent = errorMessage(error); }
     finally { setBusy(false); }
 }

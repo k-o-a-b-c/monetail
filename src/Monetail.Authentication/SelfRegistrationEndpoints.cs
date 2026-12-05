@@ -14,12 +14,6 @@ internal static class SelfRegistrationEndpoints
                 http.Response.StatusCode = StatusCodes.Status403Forbidden;
                 return;
             }
-            if (http.Request.Headers.Origin != http.RequestServices.GetRequiredService<PasskeySettings>()
-                .Origin.GetLeftPart(UriPartial.Authority))
-            {
-                http.Response.StatusCode = StatusCodes.Status403Forbidden;
-                return;
-            }
             if (operation.StartsRegistration && !http.RequestServices.GetRequiredService<SelfRegistrationAttemptLimiter>()
                 .TryAcquire(http.Connection.RemoteIpAddress?.ToString() ?? "unknown"))
             {
@@ -32,7 +26,7 @@ internal static class SelfRegistrationEndpoints
 
     public static void MapSelfRegistration(this WebApplication app)
     {
-        var group = app.MapGroup("/auth/self-registration").AllowAnonymous();
+        var group = app.MapGroup("/auth/self-registration").AllowBrowser();
         group.MapPost("/options", async (SelfRegistrationRequest request, HttpContext http, SelfRegistrationService service) =>
             Response(await service.BeginAsync(request.DisplayName, http)))
             .WithMetadata(new RegistrationOperation(true))
@@ -42,9 +36,6 @@ internal static class SelfRegistrationEndpoints
             .WithMetadata(new RegistrationOperation(false))
             .AddAuthRequestFilter().RequireRateLimiting("passkey-authentication");
     }
-
-    /// <summary>URL表記の違いでも、実際に選択された登録経路を識別する。</summary>
-    public static bool IsEndpoint(HttpContext http) => http.GetEndpoint()?.Metadata.GetMetadata<RegistrationOperation>() is not null;
 
     private sealed record RegistrationOperation(bool StartsRegistration);
 

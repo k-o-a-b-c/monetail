@@ -40,8 +40,6 @@ async function send(path, body, method = "POST") {
     });
     if (!response.ok) {
         if (response.status === 429) throw new Error("操作が続いています。時間をおいてやり直してください。");
-        if (path.startsWith("/auth/passkeys") && response.status === 403)
-            throw new Error("本人確認をやり直してから、もう一度操作してください。");
         if (path.startsWith("/auth/passkeys") && response.status === 409)
             throw new Error("最後のパスキーは削除できません。");
         const error = new Error("操作を完了できませんでした。もう一度お試しください。");
@@ -50,6 +48,43 @@ async function send(path, body, method = "POST") {
         throw error;
     }
     return response.status === 204 ? null : response.json();
+}
+
+async function readCurrentAccount() {
+    const response = await fetch("/auth/me", { credentials: "same-origin", cache: "no-store" });
+    if (!response.ok) {
+        const error = new Error("ログイン状態を確認できません。時間をおいてやり直してください。");
+        error.status = response.status;
+        throw error;
+    }
+    const account = await response.json();
+    if (!account || typeof account.authUserId !== "string" || !account.authUserId ||
+        typeof account.isGlobalAdmin !== "boolean" || !Number.isFinite(Date.parse(account.verifiedAtUtc)))
+        throw new Error("ログイン状態を確認できません。時間をおいてやり直してください。");
+    return account;
+}
+
+function needsRecentVerification(account) {
+    const verified = Date.parse(account.verifiedAtUtc), now = Date.now();
+    return Number.isFinite(verified) && (verified > now || now - verified >= 300000);
+}
+
+// 403の本文に依存せず、現在の本人・権限を読み取り専用で確認する。
+async function explainForbidden(accountId, { admin = false, recent = false } = {}) {
+    let account;
+    try { account = await readCurrentAccount(); }
+    catch (error) {
+        return error.status === 401
+            ? { reason: "signedOut", message: "ログインが失効しました。同じアカウントでログインし直してください。" }
+            : { reason: "unavailable", message: "現在の認証状態を取得できません。時間をおいてやり直してください。" };
+    }
+    if (account.authUserId !== accountId)
+        return { reason: "differentAccount", message: "ログイン中のアカウントが変わったため、操作を中止しました。" };
+    if (admin && !account.isGlobalAdmin)
+        return { reason: "permission", message: "全体管理者の権限がありません。" };
+    if (recent && needsRecentVerification(account))
+        return { reason: "verification", message: "本人確認の期限が切れました。本人確認をやり直してください。" };
+    return { reason: "denied", message: "現在の状態ではこの操作を行えません。" };
 }
 
 async function authenticate(path, body) {
@@ -72,5 +107,5 @@ async function authenticate(path, body) {
 }
 
 
-window.AuthPasskeys = Object.freeze({ decode, encode, send, authenticate, continueAuthorization, authorizationTarget });
+window.AuthPasskeys = Object.freeze({ decode, encode, send, authenticate, continueAuthorization, authorizationTarget, readCurrentAccount, needsRecentVerification, explainForbidden });
 })();

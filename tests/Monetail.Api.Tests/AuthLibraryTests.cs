@@ -148,6 +148,10 @@ public sealed class AuthLibraryTests
         replayClient.DefaultRequestHeaders.Add("Cookie", sessionCookie);
         using var replay = await replayClient.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.Unauthorized, replay.StatusCode);
+        Assert.Equal("Bearer", Assert.Single(replay.Headers.WwwAuthenticate).ToString());
+        using var passkeys = await replayClient.GetAsync("/auth/passkeys");
+        Assert.Equal(HttpStatusCode.Forbidden, passkeys.StatusCode);
+        Assert.Empty(passkeys.Headers.WwwAuthenticate);
     }
 
     private sealed class StandaloneAuthDbContext(DbContextOptions<StandaloneAuthDbContext> options) : AuthDbContext(options);

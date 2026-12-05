@@ -405,6 +405,23 @@ public sealed class SelfRegistrationTests
         AssertEmpty(app);
     }
 
+    [Theory]
+    [InlineData("127.0.0.1", true)]
+    [InlineData("192.0.2.1", false)]
+    public async Task OnlyATrustedProxyCanSupplyHttpsForHsts(string proxy, bool trusted)
+    {
+        await using var app = await CreateAsync(configure: builder => builder.UseSetting("Passkeys:TrustedProxies:0", "127.0.0.1"));
+        using var client = app.Client(proxy);
+        client.DefaultRequestHeaders.Add("X-Forwarded-Proto", "https");
+        client.DefaultRequestHeaders.Add("X-Forwarded-Host", "monetail.example.test");
+        using var health = await client.GetAsync("http://proxy.example.test/health");
+        Assert.Equal(HttpStatusCode.OK, health.StatusCode);
+        Assert.Equal(trusted, health.Headers.Contains("Strict-Transport-Security"));
+        using var auth = await client.GetAsync("http://proxy.example.test/auth/csrf");
+        Assert.Equal(trusted ? HttpStatusCode.OK : HttpStatusCode.BadRequest, auth.StatusCode);
+        Assert.Equal(trusted, auth.Headers.Contains("Strict-Transport-Security"));
+    }
+
     [Fact]
     public async Task OnlyTrustedProxyCanChooseTheEffectiveClientIp()
     {

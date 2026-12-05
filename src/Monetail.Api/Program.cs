@@ -180,7 +180,7 @@ if (isAuthCommand)
     return;
 }
 app.Logger.LogInformation("セッション期限の既定地域={TimeZone}", TimeZoneInfo.Local.Id);
-app.MapAuthenticationWeb("/ledgers", "/ledger-invitations", "/ledger-invitation", "/ledger-invitation.js");
+app.MapAuthenticationWeb("/ledgers", "/tax-rates", "/ledger-invitations", "/ledger-invitation", "/ledger-invitation.js");
 app.UseApiBodyCoding();
 app.MapLedgerInvitationPage();
 app.MapLedgers();

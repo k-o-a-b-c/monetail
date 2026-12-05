@@ -20,29 +20,7 @@ public partial class DesktopOAuthTests
     private const string Callback = "http://127.0.0.1:49152/callback/";
 
     [Fact]
-    public async Task InvitationEnrollmentStillRequiresOriginAndCsrfWithBearer()
-    {
-        await using var app = await LoginTestApp.CreateAsync();
-        using var browser = app.Client();
-        await app.LoginAsync(browser);
-        using var native = Native(app);
-        await IssueAsync(app, browser, native);
-        using var noOrigin = await native.PostAsJsonAsync("/auth/enrollment/options", new { });
-        Assert.Equal(HttpStatusCode.Forbidden, noOrigin.StatusCode);
-        native.DefaultRequestHeaders.Add("Origin", LoginTestApp.Origin);
-        using var noCsrf = await native.PostAsJsonAsync("/auth/enrollment/options", new { });
-        Assert.Equal(HttpStatusCode.BadRequest, noCsrf.StatusCode);
-        await LoginTestApp.CsrfAsync(browser);
-        using var issued = await browser.PostAsJsonAsync("/admin/accounts", new { requestId = Guid.NewGuid() });
-        var token = (await issued.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("enrollmentUrl").GetString()!.EnrollmentToken();
-        browser.DefaultRequestHeaders.Authorization = native.DefaultRequestHeaders.Authorization;
-        await LoginTestApp.CsrfAsync(browser);
-        using var valid = await browser.PostAsJsonAsync("/auth/enrollment/options", new { token, displayName = "name" });
-        Assert.Equal(HttpStatusCode.OK, valid.StatusCode);
-    }
-
-    [Fact]
-    public async Task PublicSelfRegistrationStillRequiresOriginAndCsrfWithAValidBearer()
+    public async Task BrowserOnlyRoutesRejectBearerEvenWithACurrentCookieAndCsrf()
     {
         await using var app = await LoginTestApp.CreateAsync();
         await using var factory = app.NewFactory().WithWebHostBuilder(builder => builder.UseSetting("Registration:Mode", "Public"));
@@ -50,16 +28,66 @@ public partial class DesktopOAuthTests
         await app.LoginAsync(browser);
         using var native = Native(app, factory);
         await IssueAsync(app, browser, native);
-        using var noOrigin = await native.PostAsJsonAsync("/auth/self-registration/options", new { displayName = "new" });
-        Assert.Equal(HttpStatusCode.Forbidden, noOrigin.StatusCode);
-        native.DefaultRequestHeaders.Add("Origin", LoginTestApp.Origin);
-        using var noCsrf = await native.PostAsJsonAsync("/auth/self-registration/options", new { displayName = "new" });
-        Assert.Equal(HttpStatusCode.BadRequest, noCsrf.StatusCode);
-        browser.DefaultRequestHeaders.Authorization = native.DefaultRequestHeaders.Authorization;
         await LoginTestApp.CsrfAsync(browser);
-        using var both = await browser.PostAsJsonAsync("/auth/self-registration/options", new { displayName = "new" });
-        Assert.Equal(HttpStatusCode.OK, both.StatusCode);
-        Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers"));
+        var before = app.Database.Snapshot(app.Database.Tables());
+        var paths = new (HttpMethod Method, string Path)[]
+        {
+            (HttpMethod.Get, "/auth/csrf"), (HttpMethod.Get, "/auth/passkeys"),
+            (HttpMethod.Post, "/auth/login/options"), (HttpMethod.Post, "/auth/login/verify"),
+            (HttpMethod.Post, "/auth/enrollment/options"), (HttpMethod.Post, "/auth/enrollment/verify"),
+            (HttpMethod.Post, "/auth/self-registration/options"), (HttpMethod.Post, "/auth/self-registration/verify"),
+            (HttpMethod.Post, "/auth/reauthentication/options"), (HttpMethod.Post, "/auth/reauthentication/verify"),
+            (HttpMethod.Post, "/auth/passkeys/options"), (HttpMethod.Post, "/auth/passkeys/verify"),
+            (HttpMethod.Patch, "/auth/passkeys/key"), (HttpMethod.Delete, "/auth/passkeys/key"),
+            (HttpMethod.Get, "/admin/account-management"), (HttpMethod.Get, "/admin/account-management.js"),
+            (HttpMethod.Get, "/admin/accounts"), (HttpMethod.Post, "/admin/accounts"),
+            (HttpMethod.Post, "/admin/accounts/user/enrollment-invitation"),
+            (HttpMethod.Delete, "/admin/accounts/user/enrollment-invitation"), (HttpMethod.Patch, "/admin/accounts/user/admin-note")
+        };
+        foreach (var client in new[] { native, browser })
+        {
+            client.DefaultRequestHeaders.Authorization = native.DefaultRequestHeaders.Authorization;
+            foreach (var (method, path) in paths)
+            {
+                using var request = new HttpRequestMessage(method, path);
+                if (method != HttpMethod.Get) request.Content = JsonContent.Create(new { });
+                using var response = await client.SendAsync(request);
+                Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+                Assert.Empty(response.Headers.WwwAuthenticate);
+                Assert.Empty(await response.Content.ReadAsByteArrayAsync());
+            }
+        }
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+
+        browser.DefaultRequestHeaders.Authorization = null;
+        Assert.True(browser.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", ""));
+        using var empty = await browser.GetAsync("/auth/passkeys");
+        Assert.Equal(HttpStatusCode.Forbidden, empty.StatusCode);
+        Assert.Empty(empty.Headers.WwwAuthenticate);
+        browser.DefaultRequestHeaders.Remove("Authorization");
+        using var session = await browser.GetAsync("/auth/me");
+        Assert.Equal(HttpStatusCode.OK, session.StatusCode);
+    }
+
+    [Fact]
+    public async Task EnrollmentAndSelfRegistrationStillRequireBrowserCsrf()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        await using var factory = app.NewFactory().WithWebHostBuilder(builder => builder.UseSetting("Registration:Mode", "Public"));
+        using var admin = app.Client(factory);
+        await app.LoginAsync(admin);
+        await LoginTestApp.CsrfAsync(admin);
+        using var issued = await admin.PostAsJsonAsync("/admin/accounts", new { requestId = Guid.NewGuid() });
+        var token = (await issued.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("enrollmentUrl").GetString()!.EnrollmentToken();
+        using var browser = app.Client(factory);
+        using var noCsrf = await browser.PostAsJsonAsync("/auth/self-registration/options", new { displayName = "new" });
+        Assert.Equal(HttpStatusCode.BadRequest, noCsrf.StatusCode);
+        await LoginTestApp.CsrfAsync(browser);
+        using var valid = await browser.PostAsJsonAsync("/auth/enrollment/options", new { token, displayName = "name" });
+        Assert.Equal(HttpStatusCode.OK, valid.StatusCode);
+        using var self = await browser.PostAsJsonAsync("/auth/self-registration/options", new { displayName = "new" });
+        Assert.Equal(HttpStatusCode.OK, self.StatusCode);
+        Assert.Equal(2L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers"));
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_self_registration_completions"));
     }
 
@@ -346,6 +374,43 @@ public partial class DesktopOAuthTests
     }
 
     [Fact]
+    public async Task DualSchemeChallengesDistinguishMissingCredentialsFromInvalidBearer()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var anonymous = app.Client();
+        using var missing = await anonymous.GetAsync("/auth/me");
+        AssertChallenge(missing, "Bearer");
+
+        using var browser = app.Client();
+        await app.LoginAsync(browser);
+        foreach (var (header, challenge) in new[]
+        {
+            ("", "Bearer"), ("Basic value", "Bearer"), ("Bearer invalid", "Bearer error=\"invalid_token\"")
+        })
+        {
+            Assert.True(browser.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", header));
+            using var rejected = await browser.GetAsync("/ledgers");
+            AssertChallenge(rejected, challenge);
+            browser.DefaultRequestHeaders.Remove("Authorization");
+        }
+
+        using var native = Native(app);
+        await IssueAsync(app, browser, native);
+        app.Database.Execute("UPDATE auth_sessions SET revoked_at_utc=created_at_utc");
+        using var bearer = await native.GetAsync("/auth/me");
+        AssertChallenge(bearer, "Bearer error=\"invalid_token\"");
+        using var cookie = await browser.GetAsync("/auth/me");
+        AssertChallenge(cookie, "Bearer");
+    }
+
+    private static void AssertChallenge(HttpResponseMessage response, string challenge)
+    {
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal(challenge, Assert.Single(response.Headers.WwwAuthenticate).ToString());
+        Assert.Null(response.Headers.Location);
+    }
+
+    [Fact]
     public async Task InvalidOAuthRequestsAndPasskeyRequestsShareOneIpQuota()
     {
         await using var app = await LoginTestApp.CreateAsync();
@@ -358,6 +423,10 @@ public partial class DesktopOAuthTests
         await LoginTestApp.CsrfAsync(browser);
         using var limited = await browser.PostAsJsonAsync("/auth/login/options", new { });
         Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        Assert.InRange(limited.Headers.RetryAfter!.Delta!.Value.TotalSeconds, 0, 60);
+        using var limitedOAuth = await browser.PostAsync("/connect/token", new FormUrlEncodedContent([]));
+        Assert.Equal(HttpStatusCode.TooManyRequests, limitedOAuth.StatusCode);
+        Assert.InRange(limitedOAuth.Headers.RetryAfter!.Delta!.Value.TotalSeconds, 0, 60);
     }
 
     [Fact]

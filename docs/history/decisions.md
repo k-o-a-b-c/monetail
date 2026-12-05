@@ -657,6 +657,7 @@
 | DEC-512 | **利用者確認済み（2026-12-03）** | 新版の単価値引を明細全体の金額値引に置換 | [計算契約](../specs/business/features/receipts.md#明細の値引計算)・[レシートAPI](../specs/api/features/receipts.md)・[レシートDB](../specs/db/features/receipts.md)・[画面](../specs/winui/features/receipts.md)に従う。DEC-154・159・170・180・181・257の単価値引に関する部分を置き換える。旧Windows版の仕様・コードは維持する。 |
 
 | DEC-513 | **利用者確認済み（2026-12-04）** | WinUIの家計簿一覧を共用し、操作と復帰を統一する | 起動時と管理・設定で一覧を共用し、所属0件専用画面と作成専用Pageを廃止する。DEC-348の上部家計簿メニューは切替専用とする。操作・競合・認証復帰は[家計簿の画面仕様](../specs/winui/features/ledger-onboarding.md)を正本とする。 |
+| DEC-514 | **利用者確認済み（2026-12-05）** | 認証API適合の工程分割と認証IDの統一 | 2-A〜2-Fは[API構成](../architecture/api.md#認証apiの適合順序)の順に進める。認証IDは2-Cで全発行経路をUUID v4に統一し、Identity標準の文字列キー、D形式のDB保存、[共通UUID通信形式](../specs/api/common/validation.md#uuid)を使用する。招待トークンの共通化は家計簿招待の実装工程で行う。OAuthの再利用猶予の廃止はWindows Clientのプロセス間排他の整備後とする。 |
 
 ## 4. 仕様変更の原則（提案）
 
