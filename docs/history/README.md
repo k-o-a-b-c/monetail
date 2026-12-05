@@ -9,6 +9,7 @@
 整理前のコミットを指定して、原文と相対リンクの参照先を同じ時点の状態で保存している。
 
 - [実装・設計の履歴](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/history.md)
+- [テスト・CIの個別検証記録（整理前の原文）](https://github.com/k-o-a-b-c/monetail/blob/9c038730291e5d946b5fe93ad518c5190c7ae143/tests/README.md)
 - [検証履歴](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/tests/history.md)
 
 ## 旧Windows版の調査・改修・検証
@@ -28,7 +29,7 @@
 
 ## 新旧比較と新版の検証
 
-現時点の差分確認は[新旧比較と引継ぎ](../migration/feature-comparison.md)、現在の検証結果は[テスト台帳](../../tests/README.md)を参照する。
+現時点の差分確認は[新旧比較と引継ぎ](../migration/feature-comparison.md)、現行の検証方針と結果の参照先は[テスト台帳](../../tests/README.md)を参照する。
 
 - [リポジトリ文書と実装の照合](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/16-documentation-audit.md)・[新規利用の初期設計](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/ledger-onboarding.md#新規利用の方針dec-037046)
 - [旧版との操作比較の原文](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/legacy-new-comparison.md)・[旧版との機能横断比較台帳](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/legacy-new-final-parity-matrix.md)

@@ -23,7 +23,7 @@
 
 ## 自動検証
 
-[Testsワークフロー](../../.github/workflows/tests.yml)は変更ファイルとテストの参照先に応じて、Linuxの計算・移行、Windowsの実SQLite／画面・既存ビルド、レシート読込性能、API・Dockerの検証を選んで実行する。Markdownだけの変更では重い検証を省略し、未分類の変更は選択処理で停止する。選択規則・自動テストの構成・件数・最新CI結果は[tests/README.md](../../tests/README.md)を参照する。
+[Testsワークフロー](../../.github/workflows/tests.yml)は変更ファイルとテストの参照先に応じて、Linuxの計算・移行、Windowsの実SQLite／画面・既存ビルド、レシート読込性能、API・Dockerの検証を選んで実行する。Markdownだけの変更では重い検証を省略し、未分類の変更は選択処理で停止する。選択規則・自動テストの構成・CI結果の参照先は[tests/README.md](../../tests/README.md)を参照する。
 
 旧Windows版の検証対象の詳細は[旧Windowsの構成](../../tests/README.md)を参照する。
 
