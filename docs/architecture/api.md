@@ -67,7 +67,7 @@ flowchart LR
 
 ### 認証APIの適合順序
 
-認証APIの確定契約への適合は、次の作業単位で進める（DEC-514）。外部契約は[認証API](../specs/api/README.md#auth-api)、進捗・実装差分は[実装台帳](../specs/api/implementation/auth.md)を参照する。
+認証APIの確定契約への適合は、次の作業単位で進める（DEC-515）。外部契約は[認証API](../specs/api/README.md#auth-api)、進捗・実装差分は[実装台帳](../specs/api/implementation/auth.md)を参照する。
 
 | 工程 | 責務と依存関係 |
 | --- | --- |
