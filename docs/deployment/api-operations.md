@@ -22,11 +22,7 @@ dotnet run --project src/Monetail.Api --urls http://127.0.0.1:5080
 curl http://127.0.0.1:5080/health
 ```
 
-APIテストだけを実行する場合:
-
-```sh
-dotnet test tests/Monetail.Api.Tests --configuration Release
-```
+APIテストの実行コマンドは[テストの実行手順](../../tests/README.md#実行方法リポジトリ直下)を参照する。
 
 ## Dockerで起動
 

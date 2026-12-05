@@ -1,0 +1,8 @@
+{
+  "xUnit": {
+    "preEnumerateTheories": true,
+    "parallelizeTestCollections": true,
+    "maxParallelThreads": 2,
+    "parallelAlgorithm": "conservative"
+  }
+}

@@ -151,8 +151,8 @@ jobs:
       - uses: ./.github/actions/nuget-cache
         with:
           scope: client
-      - run: dotnet test tests/Monetail.Windows.Client.Tests/Monetail.Windows.Client.Tests.csproj --configuration Release
-      - run: dotnet test tests/Monetail.Windows.Presentation.Tests/Monetail.Windows.Presentation.Tests.csproj --configuration Release
+      - run: dotnet test --project tests/Monetail.Windows.Client.Tests/Monetail.Windows.Client.Tests.csproj --configuration Release
+      - run: dotnet test --project tests/Monetail.Windows.Presentation.Tests/Monetail.Windows.Presentation.Tests.csproj --configuration Release
       - uses: ./.github/actions/ci-proof
         if: needs.changes.outputs.windows_client == 'true'
         with:
@@ -172,7 +172,7 @@ jobs:
       - uses: ./.github/actions/nuget-cache
         with:
           scope: storage
-      - run: dotnet test tests/Monetail.Windows.Storage.Tests/Monetail.Windows.Storage.Tests.csproj --configuration Release
+      - run: dotnet test --project tests/Monetail.Windows.Storage.Tests/Monetail.Windows.Storage.Tests.csproj --configuration Release
       - uses: ./.github/actions/ci-proof
         if: needs.changes.outputs.windows_storage == 'true'
         with:
@@ -202,18 +202,17 @@ jobs:
         run: dotnet build tests/Monetail.Api.Tests/Monetail.Api.Tests.csproj --configuration Release
       - name: Discover all API cases
         if: matrix.shard == 1
-        env:
-          DOTNET_CLI_UI_LANGUAGE: en-US
-          VSLANG: '1033'
         run: |
           mkdir -p "$RUNNER_TEMP/api-test-results"
-          dotnet vstest tests/Monetail.Api.Tests/bin/Release/net11.0/Monetail.Api.Tests.dll \
-            --ListTests > "$RUNNER_TEMP/api-test-results/inventory.txt"
+          dotnet test --project tests/Monetail.Api.Tests/Monetail.Api.Tests.csproj --configuration Release --no-build \
+            --list-tests json > "$RUNNER_TEMP/api-test-results/inventory.json"
       - name: Run API cases assigned to this shard
         run: |
           filter=$(python3 .github/scripts/api_test_results.py filter "$API_SHARD")
-          dotnet test tests/Monetail.Api.Tests/Monetail.Api.Tests.csproj --configuration Release --no-build \
-            --filter "$filter" --logger "trx;LogFileName=api-$API_SHARD.trx" --results-directory "$RUNNER_TEMP/api-test-results"
+          mapfile -t classes <<< "$filter"
+          dotnet test --project tests/Monetail.Api.Tests/Monetail.Api.Tests.csproj --configuration Release --no-build \
+            --filter-class "${classes[@]}" --report-xunit-trx --report-xunit-trx-filename "api-$API_SHARD.trx" \
+            --results-directory "$RUNNER_TEMP/api-test-results"
       - name: Summarize API test timings
         if: ${{ !cancelled() }}
         run: python3 .github/scripts/api_test_results.py summary "$RUNNER_TEMP/api-test-results/api-$API_SHARD.trx" >> "$GITHUB_STEP_SUMMARY"
@@ -342,7 +341,7 @@ jobs:
       - name: Export actual legacy VB calculation results
         run: dotnet run --project tests/CalculationTests/CalculationTests.vbproj --configuration Release -- --export-parity "$RUNNER_TEMP/receipt-parity.json"
       - name: Compare with actual API C# calculator
-        run: dotnet test tests/Monetail.Api.Tests/Monetail.Api.Tests.csproj --configuration Release --filter "FullyQualifiedName~ReceiptParityTests"
+        run: dotnet test --project tests/Monetail.Api.Tests/Monetail.Api.Tests.csproj --configuration Release --filter-class Monetail.Api.Tests.ReceiptParityTests
         env:
           MONETAIL_LEGACY_PARITY_RESULTS: ${{ runner.temp }}/receipt-parity.json
 
