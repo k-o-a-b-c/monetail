@@ -279,7 +279,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 11.0.x
       - uses: ./.github/actions/nuget-cache
         with:
           scope: performance
@@ -305,7 +305,7 @@ jobs:
       - uses: actions/setup-dotnet@v6
         if: needs.changes.outputs.calculations == 'true'
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 11.0.x
       - uses: ./.github/actions/nuget-cache
         if: needs.changes.outputs.calculations == 'true'
         with:
@@ -335,9 +335,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: |
-            8.0.x
-            11.0.x
+          dotnet-version: 11.0.x
       - uses: ./.github/actions/nuget-cache
         with:
           scope: api
@@ -386,7 +384,7 @@ jobs:
       - uses: actions/setup-dotnet@v6
         if: needs.changes.outputs.windows_tests == 'true'
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 11.0.x
       - uses: ./.github/actions/nuget-cache
         with:
           scope: legacy
