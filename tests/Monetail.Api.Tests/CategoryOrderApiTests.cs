@@ -280,14 +280,16 @@ public sealed partial class CategoryApiTests
     {
         await using var f = await Fixture.Create(); var a = await f.Category("最新の非公開科目A"); var b = await f.Category("B");
         var mutation = change switch { "role" => "UPDATE ledger_members SET role='Viewer'", "membership" => "DELETE FROM ledger_members", _ => "UPDATE auth_sessions SET revoked_at_utc=created_at_utc" };
+        var interceptor = new OrderReadMutation(f.App.Time, mutation, change == "expiry");
+        using var host = f.App.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddDbContext<ApiDbContext>(options => options.AddInterceptors(interceptor))));
+        using var client = f.App.Client(host);
+        await f.App.LoginAsync(client, count: 1);
+        await LoginTestApp.CsrfAsync(client);
         if (stage is "afterCas" or "afterRow")
             f.App.Database.Execute($"CREATE TRIGGER change_actor AFTER UPDATE OF {(stage == "afterCas" ? "category_order_revision ON ledgers" : "display_order ON ledger_categories")} BEGIN {mutation}; END");
         // 直前の検証を省略して書き込んだ場合は503になるよう、書込防止トリガーも置く。
         if (stage == "beforeCas") f.App.Database.Execute("CREATE TRIGGER must_not_write BEFORE UPDATE OF category_order_revision ON ledgers BEGIN SELECT RAISE(ABORT,'write_before_authorization'); END");
         if (stage == "afterCas") f.App.Database.Execute("CREATE TRIGGER must_not_write BEFORE UPDATE ON ledger_categories BEGIN SELECT RAISE(ABORT,'write_before_authorization'); END");
-        var interceptor = new OrderReadMutation(f.App.Time, mutation, change == "expiry");
-        using var host = f.App.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddDbContext<ApiDbContext>(options => options.AddInterceptors(interceptor))));
-        using var client = f.App.Client(host); await f.App.LoginAsync(client, count: 1); await LoginTestApp.CsrfAsync(client);
         var before = f.Snapshot(); interceptor.Armed = stage is "beforeCas" or "conflict";
         var error = await Send(client, "PUT", f.Root + "/order", new { revision = stage == "conflict" ? Guid.NewGuid().ToString("N") : f.Order(), categoryIds = new[] { Id(b), Id(a) } }, change is "session" or "expiry" ? 401 : change == "membership" ? 404 : 403);
         AssertNoLatest(error); Assert.Equal(before, f.Snapshot());

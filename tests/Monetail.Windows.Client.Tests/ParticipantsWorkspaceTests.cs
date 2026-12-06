@@ -37,7 +37,7 @@ public sealed class ParticipantsWorkspaceTests
         Assert.Equal(Other, edit.Member);
         Assert.False(edit.PersonCandidates[0].IsSelectable);
         Assert.True(edit.PersonCandidates[1].IsSelectable);
-        Assert.EndsWith($"/members/{Other.AccountId:N}/edit", Assert.Single(fixture.Requests).Path);
+        Assert.EndsWith($"/members/{Other.AccountId:D}/edit", Assert.Single(fixture.Requests).Path);
     }
     [Theory]
     [InlineData(false)]
@@ -53,7 +53,7 @@ public sealed class ParticipantsWorkspaceTests
         Assert.Equal(member.Revision, body.RootElement.GetProperty("revision").GetGuid());
         Assert.Equal(JsonValueKind.Null, body.RootElement.GetProperty("personId").ValueKind);
         Assert.Equal(!self, body.RootElement.TryGetProperty("role", out _));
-        Assert.EndsWith(member.AccountId.ToString("N"), request.Path);
+        Assert.EndsWith(member.AccountId.ToString("D"), request.Path);
     }
     [Fact]
     public async Task SelfRoleChangeAndExclusionNeverSendRequests()
@@ -82,6 +82,18 @@ public sealed class ParticipantsWorkspaceTests
         Assert.Equal(Edit.PersonCandidates, error.Latest.PersonCandidates);
         Assert.Single(fixture.Requests);
     }
+
+    [Fact]
+    public async Task RevisionConflictRejectsNullDisplayNameInsteadOfReturningAnEditableSnapshot()
+    {
+        var latest = JsonSerializer.SerializeToNode(Edit, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        latest["member"]!["displayName"] = null;
+        using var fixture = new Fixture(_ => Json(new { code = "revision_conflict", latest }, HttpStatusCode.Conflict));
+
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Workspace.SaveAsync(Other, "Editor", null, Me));
+        Assert.Single(fixture.Requests);
+    }
+
     [Theory]
     [InlineData(403, "Editor")]
     [InlineData(404, null)]
@@ -134,6 +146,8 @@ public sealed class ParticipantsWorkspaceTests
     [Theory]
     [InlineData("duplicate")]
     [InlineData("missingSelf")]
+    [InlineData("missingDisplayName")]
+    [InlineData("nullDisplayName")]
     [InlineData("role")]
     [InlineData("revision")]
     [InlineData("person")]
@@ -146,6 +160,8 @@ public sealed class ParticipantsWorkspaceTests
         {
             case "duplicate": json["members"]!.AsArray().Add(member.DeepClone()); break;
             case "missingSelf": json["currentAccountId"] = Guid.NewGuid(); break;
+            case "missingDisplayName": member.AsObject().Remove("displayName"); break;
+            case "nullDisplayName": member["displayName"] = null; break;
             case "role": member["role"] = "Owner"; break;
             case "revision": member["revision"] = Guid.Empty; break;
             case "person": member["personId"] = Guid.NewGuid(); break;

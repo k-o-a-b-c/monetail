@@ -69,10 +69,10 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     public bool EmptyInvitations => InvitationRows.Count == 0;
     public string Title => IsExcluding ? "参加者の除外" : "参加者の編集";
     public string PrimaryText => IsExcluding ? "除外する" : "保存";
-    public string Name => Editing?.Member.DisplayName ?? "表示名未設定";
+    public string Name => Editing is { } edit ? edit.Member.DisplayName : "";
     public string OwnRole => $"家計簿内の役割：{ParticipantRow.RoleName(Editing?.Member.Role ?? "Viewer")}（本人の役割は変更できません）";
     public string ExcludeNotice => $"「{Name}」をこの家計簿から除外しますか。アカウント・人物・過去の記録は削除しません。";
-    public string LatestText => Latest is not { } latest ? "" : $"アカウント：{latest.Member.DisplayName ?? "表示名未設定"}\n役割：{ParticipantRow.RoleName(latest.Member.Role)}\n対応する人物：{latest.Member.PersonName ?? "未設定"}\n参加日時：{latest.Member.JoinedAtUtc.ToLocalTime():yyyy/MM/dd HH:mm}\n人物候補：{string.Join("、", latest.PersonCandidates.Select(p => p.Name + (p.IsSelectable ? "" : "（設定不可）")))}";
+    public string LatestText => Latest is not { } latest ? "" : $"アカウント：{latest.Member.DisplayName}\n役割：{ParticipantRow.RoleName(latest.Member.Role)}\n対応する人物：{latest.Member.PersonName ?? "未設定"}\n参加日時：{latest.Member.JoinedAtUtc.ToLocalTime():yyyy/MM/dd HH:mm}\n人物候補：{string.Join("、", latest.PersonCandidates.Select(p => p.Name + (p.IsSelectable ? "" : "（設定不可）")))}";
     public string CancelTarget => $"有効期限が{Cancelling?.ExpiresAtUtc.ToLocalTime():yyyy/MM/dd HH:mm}の招待リンクを取り消しますか。既に参加した人は除外されません。";
 
     private bool CanOperate() => Context.CanOperate && CanManage && !HasEditor && Cancelling is null;

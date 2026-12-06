@@ -132,6 +132,12 @@ if (isAuthCommand)
         await using var scope = app.Services.CreateAsyncScope();
         if (command != "initialize-db")
             await DatabaseInitializer.EnsureReadyAsync(scope.ServiceProvider.GetRequiredService<ApiDbContext>(), timeout.Token);
+        if (authUserId is not null)
+        {
+            if (!Guid.TryParse(authUserId, out var accountId))
+                throw new InvalidOperationException("指定したアカウントを確認できません。");
+            authUserId = AuthAccountId.ForStorage(accountId);
+        }
         if (command == "initialize-db")
         {
             await scope.ServiceProvider.GetRequiredService<DatabaseInitializer>().InitializeAsync(timeout.Token);

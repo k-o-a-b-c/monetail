@@ -34,7 +34,7 @@ internal static class PasskeyLoginEndpoints
             var current = (CurrentSession)http.Items[typeof(CurrentSession)]!;
             return Results.Ok(new
             {
-                authUserId = current.Session.AuthUserId, displayName = current.DisplayName,
+                authUserId = AuthAccountId.ForApi(current.Session.AuthUserId), displayName = current.DisplayName,
                 isGlobalAdmin = http.User.IsInRole("Admin"),
                 expiresAtUtc = current.Session.ExpiresAtUtc,
                 verifiedAtUtc = current.Session.VerifiedAtUtc

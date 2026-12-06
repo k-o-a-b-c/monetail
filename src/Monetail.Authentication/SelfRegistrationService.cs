@@ -1,11 +1,9 @@
-using System.Security.Cryptography;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 
 namespace Monetail.Authentication;
 
-/// <summary>検証済みパスキーと一般アカウント・成功件数を、一つの書込で確定する。</summary>
+/// <summary>検証済みパスキーと一般アカウントを、一つの書込で確定する。</summary>
 internal sealed class SelfRegistrationService(AuthDbContext context, UserManager<AuthUser> users,
     IPasskeyHandler<AuthUser> passkeys, PasskeyChallenges<SelfRegistrationChallenge> challenges,
     RegistrationSettings settings, TimeProvider time, ILogger<SelfRegistrationService> logger)
@@ -17,7 +15,7 @@ internal sealed class SelfRegistrationService(AuthDbContext context, UserManager
         var name = AuthText.Normalize(displayName);
         if (name is null || name.Length > AuthUser.DisplayNameMaxLength)
             return new(PasskeyStatus.Invalid);
-        var id = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+        var id = AuthAccountId.New();
         var options = await passkeys.MakeCreationOptionsAsync(new PasskeyUserEntity
         {
             Id = id, Name = name, DisplayName = name
@@ -27,7 +25,7 @@ internal sealed class SelfRegistrationService(AuthDbContext context, UserManager
             ? new(PasskeyStatus.Succeeded, options.CreationOptionsJson) : new(PasskeyStatus.RateLimited);
     }
 
-    /// <summary>消費済みチャレンジで資格情報を検証し、排他的なSQLite書込で上限と保存を確定する。</summary>
+    /// <summary>消費済みチャレンジで資格情報を検証し、排他的なSQLite書込で資格情報の重複を防いで保存する。</summary>
     public async Task<PasskeyResult> CompleteAsync(PasskeyChallenges<SelfRegistrationChallenge>.Entry entry, string credentialJson,
         HttpContext http, CancellationToken token)
     {
@@ -39,13 +37,9 @@ internal sealed class SelfRegistrationService(AuthDbContext context, UserManager
         if (!result.Succeeded || result.UserEntity.Id != challenge.AuthUserId || expiresAt <= time.GetUtcNow())
             return new(PasskeyStatus.Invalid);
 
-        // Microsoft.Data.Sqliteの既定はBEGIN IMMEDIATE。件数の読取前に書込権を確保する。
+        // Microsoft.Data.Sqliteの既定はBEGIN IMMEDIATE。資格情報の重複確認前に書込権を確保する。
         await using var transaction = await context.Database.BeginTransactionAsync(token);
-        var now = time.GetUtcNow().UtcDateTime;
         if (expiresAt <= time.GetUtcNow()) return new(PasskeyStatus.Invalid);
-        var cutoff = now.AddHours(-24);
-        if (await context.SelfRegistrationCompletions.CountAsync(row => row.CompletedAtUtc > cutoff, token) >= 100)
-            return new(PasskeyStatus.RateLimited);
         // 標準検証後に別要求が同じ鍵を登録した場合も、他アカウントへ付け替えない。
         if (await users.FindByPasskeyIdAsync(result.Passkey.CredentialId) is not null)
             return new(PasskeyStatus.Invalid);
@@ -55,12 +49,8 @@ internal sealed class SelfRegistrationService(AuthDbContext context, UserManager
         RequireSuccess(await users.AddOrUpdatePasskeyAsync(user, result.Passkey));
         user.IsEnabled = true;
         RequireSuccess(await users.UpdateAsync(user));
-        var retention = now.AddHours(-48);
-        await context.SelfRegistrationCompletions.Where(row => row.CompletedAtUtc < retention).ExecuteDeleteAsync(token);
-        context.SelfRegistrationCompletions.Add(new() { CompletedAtUtc = now });
-        await context.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
-        logger.LogInformation("匿名自己登録が完了しました。認証ID={AuthUserId} 日時={OccurredAtUtc} 結果=成功", user.Id, now);
+        logger.LogInformation("匿名自己登録が完了しました。認証ID={AuthUserId} 日時={OccurredAtUtc} 結果=成功", user.Id, time.GetUtcNow());
         return new(PasskeyStatus.Succeeded);
     }
 

@@ -724,7 +724,7 @@ public sealed class LedgerManagementTests
 
     private static string Code(JsonElement value) => value.GetProperty("code").GetString()!;
     private static string Revision(JsonElement value) => value.GetProperty("revision").GetString()!;
-    private static JsonElement Member(JsonElement value, string id) => value.GetProperty("members").EnumerateArray().Single(row => row.GetProperty("accountId").GetString() == id);
+    private static JsonElement Member(JsonElement value, string id) => value.GetProperty("members").EnumerateArray().Single(row => row.GetProperty("accountId").GetString() == id.ToLowerInvariant());
     private static string InviteToken(JsonElement value) => new Uri(value.GetProperty("url").GetString()!).Fragment["#token=".Length..];
     private static void AddMember(LoginTestApp app, string id, string accountId, string role = "Viewer", string? personId = null) =>
         app.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id,role,joined_at_utc,revision,person_id) VALUES('{DbUuid(id)}','{accountId}','{role}','2026-10-01','{DbUuid(Guid.NewGuid())}',{(personId is null ? "NULL" : "'" + DbUuid(personId) + "'")})");

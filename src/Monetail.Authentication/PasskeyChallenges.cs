@@ -61,7 +61,7 @@ internal sealed class PasskeyChallenges<T>(TimeProvider time, string cookieName)
     };
 }
 
-internal enum PasskeyStatus { Succeeded, Invalid, Forbidden, RateLimited }
+internal enum PasskeyStatus { Succeeded, Invalid, Forbidden, LimitReached, RateLimited }
 
 internal readonly record struct PasskeyResult(PasskeyStatus Status, string? Options = null)
 {
@@ -69,6 +69,7 @@ internal readonly record struct PasskeyResult(PasskeyStatus Status, string? Opti
     {
         PasskeyStatus.Invalid => AuthProblems.Create(400, detail),
         PasskeyStatus.Forbidden => AuthProblems.Create(403, detail),
+        PasskeyStatus.LimitReached => AuthProblems.Create(409, "パスキーは20個まで登録できます。"),
         PasskeyStatus.RateLimited => Results.StatusCode(429),
         _ => Options is null ? Results.NoContent() : Results.Content(Options, "application/json")
     };

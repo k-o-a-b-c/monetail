@@ -125,7 +125,7 @@ public class PasskeyReauthenticationTests
         Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
         var me = await client.GetFromJsonAsync<JsonElement>("/auth/me");
-        Assert.Equal(app.UserId, me.GetProperty("authUserId").GetString());
+        Assert.Equal(app.UserId.ToLowerInvariant(), me.GetProperty("authUserId").GetString());
         using var stale = await client.GetAsync("/auth/test-recent");
         Assert.Equal(HttpStatusCode.Forbidden, stale.StatusCode);
     }

@@ -4,7 +4,6 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Monetail.Authentication;
 
@@ -62,21 +61,6 @@ internal sealed class SelfRegistrationTestApp : IAsyncDisposable
 
     public static Task<HttpResponseMessage> VerifyAsync(HttpClient client, object credential) =>
         client.PostAsJsonAsync(Root + "/verify", new { credential });
-
-    public async Task SeedCompletionsAsync(int count, DateTimeOffset at)
-    {
-        using var connection = Database.OpenForeignKeyConnection();
-        using var transaction = connection.BeginTransaction();
-        for (var i = 0; i < count; i++)
-        {
-            using var command = connection.CreateCommand();
-            command.Transaction = transaction;
-            command.CommandText = "INSERT INTO auth_self_registration_completions(completed_at_utc) VALUES($at)";
-            command.Parameters.AddWithValue("$at", at.UtcDateTime);
-            await command.ExecuteNonQueryAsync();
-        }
-        await transaction.CommitAsync();
-    }
 
     public async ValueTask DisposeAsync()
     {

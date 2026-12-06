@@ -46,11 +46,11 @@ public class AdminAccountTests
         Assert.Equal("no-store", response.Headers.CacheControl!.ToString());
         var list = await response.Content.ReadFromJsonAsync<JsonElement>();
         var rows = list.EnumerateArray().ToArray();
-        Assert.Equal(new[] { app.UserId, pendingId, stopped.UserId }.Order(), rows.Select(row => row.GetProperty("authUserId").GetString()));
-        AssertAccount(rows.Single(row => row.GetProperty("authUserId").GetString() == app.UserId), app.UserId, true);
-        AssertAccount(rows.Single(row => row.GetProperty("authUserId").GetString() == pendingId), pendingId, false);
-        AssertAccount(rows.Single(row => row.GetProperty("authUserId").GetString() == stopped.UserId), stopped.UserId, false);
-        Assert.Null(rows.Single(row => row.GetProperty("authUserId").GetString() == pendingId).GetProperty("displayName").GetString());
+        Assert.Equal(new[] { app.UserId, pendingId, stopped.UserId }.Select(id => id.ToLowerInvariant()).Order(), rows.Select(row => row.GetProperty("authUserId").GetString()));
+        AssertAccount(rows.Single(row => row.GetProperty("authUserId").GetString() == app.UserId.ToLowerInvariant()), app.UserId, true);
+        AssertAccount(rows.Single(row => row.GetProperty("authUserId").GetString() == pendingId.ToLowerInvariant()), pendingId, false);
+        AssertAccount(rows.Single(row => row.GetProperty("authUserId").GetString() == stopped.UserId.ToLowerInvariant()), stopped.UserId, false);
+        Assert.Null(rows.Single(row => row.GetProperty("authUserId").GetString() == pendingId.ToLowerInvariant()).GetProperty("displayName").GetString());
         foreach (var row in rows)
             Assert.Equal(new[] { "adminNote", "authUserId", "displayName", "invitationExpiresAtUtc", "isEnabled", "isGlobalAdmin", "registrationStatus" }, row.EnumerateObject().Select(property => property.Name).Order().ToArray());
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
@@ -185,7 +185,7 @@ public class AdminAccountTests
         var before = app.Database.Snapshot(app.Database.Tables());
         var rows = (await client.GetFromJsonAsync<JsonElement>("/admin/accounts")).EnumerateArray().ToArray();
         Assert.Equal(2, rows.Length);
-        AssertAccount(rows.Single(row => row.GetProperty("authUserId").GetString() == other.UserId), other.UserId, true);
+        AssertAccount(rows.Single(row => row.GetProperty("authUserId").GetString() == other.UserId.ToLowerInvariant()), other.UserId, true);
         Assert.All(rows, row => Assert.False(row.TryGetProperty("userCode", out _)));
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
@@ -194,7 +194,7 @@ public class AdminAccountTests
     private static void AssertAccount(JsonElement account, string id, bool enabled)
     {
         Assert.Equal(new[] { "adminNote", "authUserId", "displayName", "invitationExpiresAtUtc", "isEnabled", "isGlobalAdmin", "registrationStatus" }, account.EnumerateObject().Select(property => property.Name).Order().ToArray());
-        Assert.Equal(id, account.GetProperty("authUserId").GetString());
+        Assert.Equal(id.ToLowerInvariant(), account.GetProperty("authUserId").GetString());
         Assert.Equal(enabled, account.GetProperty("isEnabled").GetBoolean());
     }
 

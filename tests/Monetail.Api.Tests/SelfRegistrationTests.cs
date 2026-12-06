@@ -30,14 +30,17 @@ public sealed class SelfRegistrationTests
         var options = await BeginAsync(client, "  表示名  ");
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
         Assert.Equal("表示名", options.GetProperty("user").GetProperty("displayName").GetString());
+        var storedId = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(options.GetProperty("user").GetProperty("id").GetString()!));
+        Assert.Equal(4, Guid.ParseExact(storedId, "D").Version);
+        Assert.Equal(storedId.ToUpperInvariant(), storedId);
         Assert.Equal("required", options.GetProperty("authenticatorSelection").GetProperty("residentKey").GetString());
         Assert.Equal("required", options.GetProperty("authenticatorSelection").GetProperty("userVerification").GetString());
         using var response = await VerifyAsync(client, PasskeyEnrollmentTests.Credential(options));
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.DoesNotContain(response.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith("__Host-Monetail.Session" + "="));
         Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers WHERE is_enabled=1 AND display_name='表示名' AND Email IS NULL AND PasswordHash IS NULL"));
-        Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
-        Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM auth_self_registration_completions"));
+        Assert.Equal(storedId, app.Database.Scalar("SELECT Id FROM AspNetUsers"));
+        Assert.Equal(storedId, app.Database.Scalar("SELECT UserId FROM AspNetUserPasskeys"));
         foreach (var table in new[] { "AspNetUserRoles", "auth_sessions", "auth_enrollment_codes", "auth_account_creation_requests", "ledgers", "ledger_members", "ledger_people" })
             Assert.Equal(0L, app.Database.Scalar($"SELECT COUNT(*) FROM {table}"));
         using var me = await client.GetAsync("/auth/me");
@@ -174,7 +177,6 @@ public sealed class SelfRegistrationTests
         var responses = await Task.WhenAll(VerifyAsync(client, credential), VerifyAsync(client, credential));
         try { Assert.Equal(new[] { HttpStatusCode.NoContent, HttpStatusCode.BadRequest }, responses.Select(r => r.StatusCode).Order().ToArray()); }
         finally { foreach (var response in responses) response.Dispose(); }
-        Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM auth_self_registration_completions"));
         Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers"));
     }
 
@@ -182,7 +184,6 @@ public sealed class SelfRegistrationTests
     [InlineData("account")]
     [InlineData("passkey")]
     [InlineData("enable")]
-    [InlineData("completion")]
     [InlineData("commit")]
     public async Task FailureAtEveryWriteStageRollsBackEverything(string stage)
     {
@@ -193,11 +194,12 @@ public sealed class SelfRegistrationTests
             "account" => "BEFORE INSERT ON AspNetUsers",
             "passkey" => "BEFORE INSERT ON AspNetUserPasskeys",
             "enable" => "BEFORE UPDATE OF is_enabled ON AspNetUsers WHEN NEW.is_enabled=1",
-            _ => "BEFORE INSERT ON auth_self_registration_completions"
+            _ => ""
         };
-        if (stage != "commit") app.Database.Execute($"CREATE TRIGGER fail_registration {operation} BEGIN SELECT RAISE(ABORT,'synthetic failure'); END");
         using var client = app.Client();
         var options = await BeginAsync(client);
+        if (stage != "commit")
+            app.Database.Execute($"CREATE TRIGGER fail_registration {operation} BEGIN SELECT RAISE(ABORT,'synthetic failure'); END");
         var before = app.Database.Snapshot(app.Database.Tables());
         using var response = await VerifyAsync(client, PasskeyEnrollmentTests.Credential(options));
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
@@ -208,20 +210,20 @@ public sealed class SelfRegistrationTests
     }
 
     [Fact]
-    public async Task ConcurrentRegistrationsCannotExceedOneHundred()
+    public async Task ConcurrentDistinctRegistrationsCommitBothAccounts()
     {
         await using var app = await CreateAsync();
-        await app.SeedCompletionsAsync(99, app.Time.GetUtcNow());
         using var first = app.Client("192.0.2.1");
         using var second = app.Client("192.0.2.2");
         var a = await BeginAsync(first);
         var b = await BeginAsync(second);
-        var responses = await Task.WhenAll(VerifyAsync(first, PasskeyEnrollmentTests.Credential(a)), VerifyAsync(second, PasskeyEnrollmentTests.Credential(b)));
-        try { Assert.Equal(new[] { HttpStatusCode.NoContent, HttpStatusCode.TooManyRequests }, responses.Select(r => r.StatusCode).Order().ToArray()); }
+        var responses = await Task.WhenAll(
+            VerifyAsync(first, PasskeyEnrollmentTests.Credential(a)),
+            VerifyAsync(second, PasskeyEnrollmentTests.Credential(b)));
+        try { Assert.All(responses, response => Assert.Equal(HttpStatusCode.NoContent, response.StatusCode)); }
         finally { foreach (var response in responses) response.Dispose(); }
-        Assert.Equal(100L, app.Database.Scalar("SELECT COUNT(*) FROM auth_self_registration_completions"));
-        Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers"));
-        Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
+        Assert.Equal(2L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers WHERE is_enabled = 1"));
+        Assert.Equal(2L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
     }
 
     [Fact]
@@ -237,35 +239,25 @@ public sealed class SelfRegistrationTests
         try { Assert.Equal(new[] { HttpStatusCode.NoContent, HttpStatusCode.BadRequest }, responses.Select(r => r.StatusCode).Order().ToArray()); }
         finally { foreach (var response in responses) response.Dispose(); }
         Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers"));
-        Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM auth_self_registration_completions"));
     }
 
     [Fact]
-    public async Task SuccessWindowPersistsAcrossRestartAndResetAndDoesNotResetAtMidnight()
+    public async Task MoreThanOneHundredRegistrationsCanSucceedWithinTheSameDay()
     {
         await using var app = await CreateAsync();
-        var midnight = new DateTimeOffset(app.Time.GetUtcNow().UtcDateTime.Date.AddDays(1), TimeSpan.Zero);
-        app.Time.Advance(midnight - app.Time.GetUtcNow() - TimeSpan.FromMinutes(1));
-        await app.SeedCompletionsAsync(100, app.Time.GetUtcNow().AddHours(-23));
-        await app.SeedCompletionsAsync(1, app.Time.GetUtcNow().AddHours(-49));
-        await app.RestartAsync();
-        await using (var scope = app.Factory.Services.CreateAsyncScope())
-            await scope.ServiceProvider.GetRequiredService<AuthenticationRevocationService>().ResetAfterRestoreAsync();
-        using var client = app.Client();
-        var blocked = await BeginAsync(client);
-        using var limited = await VerifyAsync(client, PasskeyEnrollmentTests.Credential(blocked));
-        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
-        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers"));
-        app.Time.Advance(TimeSpan.FromMinutes(1));
-        var afterMidnight = await BeginAsync(client);
-        using var midnightLimited = await VerifyAsync(client, PasskeyEnrollmentTests.Credential(afterMidnight));
-        Assert.Equal(HttpStatusCode.TooManyRequests, midnightLimited.StatusCode);
-        app.Time.Advance(TimeSpan.FromMinutes(59));
-        var allowed = await BeginAsync(client);
-        using var created = await VerifyAsync(client, PasskeyEnrollmentTests.Credential(allowed));
-        Assert.Equal(HttpStatusCode.NoContent, created.StatusCode);
-        // 24時間ちょうどは窓外、48時間より古い行だけが掃除される。
-        Assert.Equal(101L, app.Database.Scalar("SELECT COUNT(*) FROM auth_self_registration_completions"));
+        for (var first = 0; first < 101; first += 5)
+        {
+            using var client = app.Client($"192.0.2.{first / 5 + 1}");
+            for (var index = first; index < Math.Min(first + 5, 101); index++)
+            {
+                var options = await BeginAsync(client);
+                using var verified = await VerifyAsync(client, PasskeyEnrollmentTests.Credential(options));
+                Assert.Equal(HttpStatusCode.NoContent, verified.StatusCode);
+            }
+        }
+        Assert.Equal(101L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers WHERE is_enabled = 1"));
+        Assert.Equal(101L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
+        Assert.DoesNotContain("auth_self_registration_completions", app.Database.Tables());
     }
 
     [Fact]
@@ -293,7 +285,7 @@ public sealed class SelfRegistrationTests
     }
 
     [Fact]
-    public async Task CommonAuthenticationBudgetAndSlidingStartBudgetBothApply()
+    public async Task CommonAuthenticationAndFixedStartBudgetsAreIndependent()
     {
         await using var app = await CreateAsync();
         using var client = app.Client();
@@ -307,9 +299,9 @@ public sealed class SelfRegistrationTests
         Assert.Equal(HttpStatusCode.BadRequest, malformed.StatusCode);
         using var sixth = await client.PostAsJsonAsync(Root + "/options", new { displayName = "name" });
         Assert.Equal(HttpStatusCode.TooManyRequests, sixth.StatusCode);
-        app.Time.Advance(TimeSpan.FromMinutes(10));
-        using var accepted = await client.PostAsJsonAsync(Root + "/options", new { displayName = "name" });
-        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        Assert.InRange(sixth.Headers.RetryAfter!.Delta!.Value.TotalSeconds, 1, 600);
+        using var completion = await VerifyAsync(client, new { });
+        Assert.Equal(HttpStatusCode.BadRequest, completion.StatusCode);
         using var shared = app.Client("192.0.2.2");
         await LoginTestApp.CsrfAsync(shared);
         for (var i = 0; i < 19; i++)
@@ -321,6 +313,7 @@ public sealed class SelfRegistrationTests
         Assert.Equal(HttpStatusCode.BadRequest, twentieth.StatusCode);
         using var next = await VerifyAsync(shared, new { });
         Assert.Equal(HttpStatusCode.TooManyRequests, next.StatusCode);
+        Assert.InRange(next.Headers.RetryAfter!.Delta!.Value.TotalSeconds, 1, 60);
         AssertEmpty(app);
     }
 
@@ -336,6 +329,7 @@ public sealed class SelfRegistrationTests
         await LoginTestApp.CsrfAsync(client);
         using var response = await client.PostAsJsonAsync(Root + "/options", new { displayName = "name" });
         Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+        Assert.Null(response.Headers.RetryAfter);
         app.Time.Advance(TimeSpan.FromMinutes(5));
         using var available = await client.PostAsJsonAsync(Root + "/options", new { displayName = "name" });
         Assert.Equal(HttpStatusCode.OK, available.StatusCode);
@@ -343,7 +337,7 @@ public sealed class SelfRegistrationTests
     }
 
     [Fact]
-    public async Task IpStateIsBoundedAndUntrustedForwardedAddressesCannotBypassIt()
+    public async Task UntrustedForwardedAddressesCannotBypassStartLimit()
     {
         await using var app = await CreateAsync();
         using var client = app.Client();
@@ -355,15 +349,11 @@ public sealed class SelfRegistrationTests
             using var response = await client.PostAsJsonAsync(Root + "/options", new { displayName = " " });
             Assert.Equal(i < 5 ? HttpStatusCode.BadRequest : HttpStatusCode.TooManyRequests, response.StatusCode);
         }
-        app.Time.Advance(TimeSpan.FromMinutes(10));
-        var limiter = app.Factory.Services.GetRequiredService<SelfRegistrationAttemptLimiter>();
-        for (var i = 0; i < 4096; i++) Assert.True(limiter.TryAcquire($"2001:db8::{i:x}"));
-        using var full = await client.PostAsJsonAsync(Root + "/options", new { displayName = "name" });
-        Assert.Equal(HttpStatusCode.TooManyRequests, full.StatusCode);
+        using var independent = app.Client("192.0.2.2");
+        var options = await BeginAsync(independent);
+        Assert.NotEqual(default, options);
         using var verify = await VerifyAsync(client, new { });
         Assert.Equal(HttpStatusCode.BadRequest, verify.StatusCode);
-        app.Time.Advance(TimeSpan.FromMinutes(10));
-        Assert.True(limiter.TryAcquire("192.0.2.1"));
         AssertEmpty(app);
     }
 
@@ -441,24 +431,22 @@ public sealed class SelfRegistrationTests
     }
 
     [Fact]
-    public void SlidingWindowReleasesOnlyExpiredAttemptsAndCapacityRecovers()
+    public async Task FixedWindowRestoresTheEntireAllowance()
     {
-        var time = new RegistrationTime();
-        var limiter = new SelfRegistrationAttemptLimiter(time);
-        Assert.True(limiter.TryAcquire("192.0.2.1"));
-        time.Advance(TimeSpan.FromMinutes(5));
-        for (var i = 0; i < 4; i++) Assert.True(limiter.TryAcquire("192.0.2.1"));
-        time.Advance(TimeSpan.FromMinutes(5) - TimeSpan.FromTicks(1));
-        Assert.False(limiter.TryAcquire("192.0.2.1"));
-        time.Advance(TimeSpan.FromTicks(1));
-        Assert.True(limiter.TryAcquire("192.0.2.1"));
-        Assert.False(limiter.TryAcquire("192.0.2.1"));
-        var fresh = new SelfRegistrationAttemptLimiter(time);
-        for (var i = 0; i < 4096; i++) Assert.True(fresh.TryAcquire($"2001:db8::{i:x}"));
-        Assert.False(fresh.TryAcquire("192.0.2.1"));
-        Assert.True(fresh.TryAcquire("2001:db8::0"));
-        time.Advance(TimeSpan.FromMinutes(10));
-        Assert.True(fresh.TryAcquire("192.0.2.1"));
+        using var limiter = AuthenticationAttemptLimiter.FixedWindow(5, TimeSpan.FromSeconds(1));
+        const string address = "192.0.2.1";
+        for (var index = 0; index < 5; index++) Assert.True(limiter.AttemptAcquire(address).IsAcquired);
+        using var denied = limiter.AttemptAcquire(address);
+        Assert.False(denied.IsAcquired);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (true)
+        {
+            using var first = limiter.AttemptAcquire(address);
+            if (first.IsAcquired) break;
+            await Task.Delay(25, timeout.Token);
+        }
+        for (var index = 0; index < 4; index++) Assert.True(limiter.AttemptAcquire(address).IsAcquired);
+        Assert.False(limiter.AttemptAcquire(address).IsAcquired);
     }
 
     [Fact]
@@ -483,7 +471,7 @@ public sealed class SelfRegistrationTests
 
     private static void AssertEmpty(SelfRegistrationTestApp app)
     {
-        foreach (var table in new[] { "AspNetUsers", "AspNetUserPasskeys", "auth_self_registration_completions", "auth_sessions" })
+        foreach (var table in new[] { "AspNetUsers", "AspNetUserPasskeys", "auth_sessions" })
             Assert.Equal(0L, app.Database.Scalar($"SELECT COUNT(*) FROM {table}"));
     }
 

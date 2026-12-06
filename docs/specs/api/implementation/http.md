@@ -73,7 +73,9 @@
 
 ### 429・503のRetry-After（DEC-421）
 
-正本は[共通HTTP契約](../common/http.md#retry-after)・[共通再送](../common/retries.md#clientの再送通信失敗)。現行 `LedgerRateLimits` は標準の固定窓リミッターを使うが、Retry-After付与処理は当該コードにない。標準の拒否時メタデータを利用し、書込・参照の独立した枠で残り秒数の切り上げ、429の本文省略時の付与、保存先・認証DB障害503での非付与、既存の制限・非変更・明示再試行を検証する。DEC-465により[認証共通契約](../auth/security.md#retry-after)にも適用する。工程2-Aで `AuthenticationAttemptLimiter` は標準の拒否メタデータから残り秒数を切り上げて通知する。OAuth認可・交換の早期拒否にも同じ枠を使う。自己登録開始の追加枠の通知は工程2-CでDEC-455の標準固定窓への置換と同時に行う。業務枠と独立させ、チャレンジ容量429・保存先障害503には付与しない。[工程2-Aの検証](https://github.com/k-o-a-b-c/monetail/blob/9c038730291e5d946b5fe93ad518c5190c7ae143/tests/README.md#認証apiの共通http境界工程2-a)。
+業務APIの正本は[共通HTTP契約](../common/http.md#retry-after)・[共通再送](../common/retries.md#clientの再送通信失敗)。現行 `LedgerRateLimits` は標準の固定窓を使用し、`Retry-After` の付与は未対応。書込・参照それぞれの枠での残り秒数の切り上げ、本文なし429での付与、保存先・認証DB障害503での非付与、既存の制限・非変更・明示再試行を検証する。
+
+[認証共通契約](../auth/security.md#retry-after)のDEC-465は対応済み。工程2-AでOAuth認可・交換を含む認証共通IP枠に、工程2-Cで自己登録開始の追加IP枠（DEC-455）に付与した。両枠は独立し、`AuthenticationAttemptLimiter` が標準の拒否メタデータから残り秒数を切り上げる。チャレンジ容量超過429・保存先障害503には付与しない。[認証の実装・検証](auth.md#auth-implementation)を参照する。
 
 ### DELETE要求のクエリ化（DEC-422）
 

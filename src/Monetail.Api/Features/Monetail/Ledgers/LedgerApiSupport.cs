@@ -182,6 +182,8 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
         var rows = await MemberRows(ledgerId).ToArrayAsync(token);
         return new(rows.OrderByDescending(row => row.AccountId == member.AuthUserId)
             .ThenByDescending(row => row.PersonId != null).ThenBy(row => row.PersonDisplayOrder)
-            .ThenBy(row => row.JoinedAtUtc).ThenBy(row => row.AccountId, StringComparer.Ordinal).ToArray(), member.AuthUserId, member.Role.ToString());
+            .ThenBy(row => row.JoinedAtUtc).ThenBy(row => row.AccountId, StringComparer.Ordinal)
+            .Select(row => row with { AccountId = AuthAccountId.ForApi(row.AccountId) }).ToArray(),
+            AuthAccountId.ForApi(member.AuthUserId), member.Role.ToString());
     }
 }

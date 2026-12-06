@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Monetail.Authentication;
 
 /// <summary>検証済みセッションとアカウント自身の表示名を、その要求だけに渡す。</summary>
-public sealed record CurrentSession(AuthSession Session, string? DisplayName);
+public sealed record CurrentSession(AuthSession Session, string DisplayName);
 
 /// <summary>Cookieの要求ごとに、セッション・アカウントの利用可否・現在の権限を確認する。</summary>
 internal sealed class SessionCookieEvents(SessionValidator validator, AuthApplication application,

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Monetail.Windows.Client;
 using Monetail.Windows.Client.Authentication;
 using Monetail.Windows.Client.Transport;
@@ -125,6 +126,26 @@ public sealed class TransportTests
         Assert.Equal(id, account.AuthUserId);
         Assert.Equal("合成アカウント", account.DisplayName);
         Assert.Equal(deadline, account.ExpiresAtUtc);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("null")]
+    [InlineData("42")]
+    public async Task CurrentUserRejectsMissingNullOrNonStringDisplayName(string? value)
+    {
+        var body = new JsonObject
+        {
+            ["authUserId"] = Guid.NewGuid().ToString("D"),
+            ["expiresAtUtc"] = "2026-11-01T02:00:00Z",
+            ["verifiedAtUtc"] = "2026-10-29T10:00:00Z"
+        };
+        if (value is not null)
+            body["displayName"] = JsonNode.Parse(value);
+        using var http = CreateHttp(_ => Json(body));
+        var api = new MonetailApiClient(Endpoint, http);
+
+        await Assert.ThrowsAsync<ApiConnectionException>(() => api.GetCurrentUserAsync("access-value", CancellationToken.None));
     }
 
     [Fact]

@@ -19,4 +19,7 @@
     <ProjectReference Include="../Monetail.Authentication/Monetail.Authentication.csproj" />
     <ProjectReference Include="../Monetail.Calculations/Monetail.Calculations.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Monetail.Api.Tests" />
+  </ItemGroup>
 </Project>

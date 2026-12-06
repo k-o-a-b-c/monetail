@@ -425,12 +425,84 @@ public class PasskeyManagementTests
     }
 
     [Fact]
-    public async Task PendingAdditionCannotRestoreSessionsRevokedByDeletion()
+    public async Task ParallelAdditionsRespectLimitAndTheRejectedChallengeCannotBeReused()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        await SeedAdditionalKeysAsync(app, 18);
+        using var first = app.Client();
+        using var second = app.Client();
+        await app.LoginAsync(first);
+        await app.LoginAsync(second);
+        await LoginTestApp.CsrfAsync(first);
+        await LoginTestApp.CsrfAsync(second);
+
+        using var firstOptions = await first.PostAsync("/auth/passkeys/options", null);
+        using var secondOptions = await second.PostAsync("/auth/passkeys/options", null);
+        Assert.Equal(HttpStatusCode.OK, firstOptions.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, secondOptions.StatusCode);
+        var firstKey = app.Attestation(await firstOptions.Content.ReadFromJsonAsync<JsonElement>(), RandomNumberGenerator.GetBytes(32));
+        var secondKey = app.Attestation(await secondOptions.Content.ReadFromJsonAsync<JsonElement>(), RandomNumberGenerator.GetBytes(32));
+        var addFirst = VerifyAsync(first, firstKey);
+        var addSecond = VerifyAsync(second, secondKey);
+        await Task.WhenAll(addFirst, addSecond);
+        using var firstResult = await addFirst;
+        using var secondResult = await addSecond;
+        Assert.Equal(new[] { HttpStatusCode.NoContent, HttpStatusCode.Conflict },
+            new[] { firstResult.StatusCode, secondResult.StatusCode }.Order());
+        Assert.Equal(20L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
+        var (rejectedClient, options, key) = firstResult.StatusCode == HttpStatusCode.Conflict
+            ? (first, firstOptions, firstKey) : (second, secondOptions, secondKey);
+        var before = app.Database.Snapshot(app.Database.Tables());
+        var oldCookie = Assert.Single(options.Headers.GetValues("Set-Cookie")).Split(';')[0];
+        using var retryRequest = new HttpRequestMessage(HttpMethod.Post, "/auth/passkeys/verify")
+        {
+            Content = JsonContent.Create(new { credential = key })
+        };
+        retryRequest.Headers.Add("Cookie", oldCookie);
+        using var retry = await rejectedClient.SendAsync(retryRequest);
+        Assert.Equal(HttpStatusCode.BadRequest, retry.StatusCode);
+        using var capped = await rejectedClient.PostAsync("/auth/passkeys/options", null);
+        Assert.Equal(HttpStatusCode.Conflict, capped.StatusCode);
+        Assert.False(capped.Headers.Contains("Set-Cookie"));
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+
+        var keys = await rejectedClient.GetFromJsonAsync<JsonElement[]>("/auth/passkeys");
+        Assert.NotNull(keys);
+        Assert.Equal(20, keys.Length);
+        var ordered = keys.Select(row => (row.GetProperty("createdAtUtc").GetDateTimeOffset(), row.GetProperty("id").GetString()!));
+        Assert.Equal(ordered.OrderBy(row => row.Item1).ThenBy(row => row.Item2, StringComparer.Ordinal), ordered);
+        var original = WebEncoders.Base64UrlEncode(app.CredentialId);
+        using var renamed = await rejectedClient.PatchAsJsonAsync("/auth/passkeys/" + original, new { name = "上限時の改名" });
+        Assert.Equal(HttpStatusCode.NoContent, renamed.StatusCode);
+        using var removed = await RemoveAsync(rejectedClient, app.CredentialId);
+        Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
+        Assert.Equal(19L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
+        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE revoked_at_utc IS NULL"));
+    }
+
+    private static async Task SeedAdditionalKeysAsync(LoginTestApp app, int count)
+    {
+        await using var scope = app.Factory.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<AuthUser>>();
+        var user = Assert.IsType<AuthUser>(await users.FindByIdAsync(app.UserId));
+        var original = Assert.Single(await users.GetPasskeysAsync(user));
+        for (var index = 0; index < count; index++)
+        {
+            var additional = new UserPasskeyInfo(RandomNumberGenerator.GetBytes(32), original.PublicKey, original.CreatedAt,
+                0, ["internal"], true, false, false, [], []) { Name = "追加テスト鍵" };
+            Assert.True((await users.AddOrUpdatePasskeyAsync(user, additional)).Succeeded);
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(18)]
+    public async Task PendingAdditionCannotRestoreSessionsRevokedByDeletion(int additionalKeys)
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var client = app.Client();
         await app.LoginAsync(client);
-        await AddAsync(app, client);
+        await SeedAdditionalKeysAsync(app, additionalKeys);
         var options = await BeginAsync(client);
         var add = VerifyAsync(client, app.Attestation(options, RandomNumberGenerator.GetBytes(32)));
         var remove = RemoveAsync(client, app.CredentialId);
@@ -439,7 +511,8 @@ public class PasskeyManagementTests
         using var removed = await remove;
         Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
         Assert.Contains(added.StatusCode, new[] { HttpStatusCode.NoContent, HttpStatusCode.Forbidden });
-        Assert.Contains((long)app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys")!, new[] { 1L, 2L });
+        var expected = (long)additionalKeys + (added.StatusCode == HttpStatusCode.NoContent ? 1 : 0);
+        Assert.Equal(expected, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE revoked_at_utc IS NULL"));
         using var me = await client.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.Unauthorized, me.StatusCode);

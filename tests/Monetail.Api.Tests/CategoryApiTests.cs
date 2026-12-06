@@ -394,10 +394,14 @@ public sealed partial class CategoryApiTests
     public async Task PatchRechecksAdminImmediatelyBeforeConditionalWrite()
     {
         await using var f = await Fixture.Create(); var row = await f.Category();
-        f.App.Database.Execute("CREATE TRIGGER must_not_write BEFORE UPDATE ON ledger_categories BEGIN SELECT RAISE(ABORT,'write_before_authorization'); END");
         var interceptor = new ReadMutation(f.App.Time, "demote");
         using var host = f.App.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddDbContext<ApiDbContext>(options => options.AddInterceptors(interceptor))));
-        using var client = f.App.Client(host); await f.App.LoginAsync(client, count: 1); await LoginTestApp.CsrfAsync(client); var before = f.Snapshot(); interceptor.Armed = true;
+        using var client = f.App.Client(host);
+        await f.App.LoginAsync(client, count: 1);
+        await LoginTestApp.CsrfAsync(client);
+        f.App.Database.Execute("CREATE TRIGGER must_not_write BEFORE UPDATE ON ledger_categories BEGIN SELECT RAISE(ABORT,'write_before_authorization'); END");
+        var before = f.Snapshot();
+        interceptor.Armed = true;
         await Send(client, "PATCH", f.Root + Path(row), new { revision = Revision(row), name = "変更" }, 403);
         Assert.Equal(before, f.Snapshot());
     }

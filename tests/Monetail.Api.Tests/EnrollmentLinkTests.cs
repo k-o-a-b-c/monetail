@@ -75,7 +75,7 @@ public sealed class EnrollmentLinkTests
         using var admin = app.Client();
         await app.LoginAsync(admin);
         var target = await CreateAsync(admin);
-        var id = target.GetProperty("authUserId").GetString();
+        var id = target.GetProperty("authUserId").GetString()!.ToUpperInvariant();
         using var client = app.Client();
         await LoginTestApp.CsrfAsync(client);
         using var begun = await client.PostAsJsonAsync("/auth/enrollment/options", new { token = target.GetProperty("enrollmentUrl").GetString()!.EnrollmentToken(), displayName = "name" });
@@ -90,7 +90,7 @@ public sealed class EnrollmentLinkTests
         using var completed = await client.PostAsJsonAsync("/auth/enrollment/verify", new { credential = PasskeyEnrollmentTests.Credential(options) });
         Assert.Equal(HttpStatusCode.BadRequest, completed.StatusCode);
         Assert.Equal(0L, app.Database.Scalar($"SELECT is_enabled FROM AspNetUsers WHERE Id='{id}'"));
-        using var missing = await admin.DeleteAsync("/admin/accounts/unknown/enrollment-invitation");
+        using var missing = await admin.DeleteAsync("/admin/accounts/00000000-0000-0000-0000-000000000000/enrollment-invitation");
         Assert.Equal(HttpStatusCode.NoContent, missing.StatusCode);
     }
 
@@ -198,16 +198,24 @@ public sealed class EnrollmentLinkTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task CliRecoveryPreservesDisplayNameIncludingLegacyNull(bool missingName)
+    public async Task CliRecoveryPreservesDisplayNameAndRefusesMissingName(bool missingName)
     {
         await using var app = await LoginTestApp.CreateAsync();
-        // 旧表示名がNULLでも、実際に登録済みだった履歴は保持する。
+        // 過去の招待消費記録では、欠落した保存表示名を補完しない。
         if (missingName) app.Database.Execute("UPDATE AspNetUsers SET display_name=NULL; UPDATE auth_enrollment_codes SET consumed_at_utc=created_at_utc");
         IssuedEnrollmentInvitation issued;
         await using (var scope = app.Factory.Services.CreateAsyncScope())
         {
             await scope.ServiceProvider.GetRequiredService<AuthenticationRevocationService>().RevokeAccountAsync(app.UserId, emergencyRecovery: true);
-            issued = await scope.ServiceProvider.GetRequiredService<AdminProvisioningService>().IssueRecoveryLinkAsync(app.UserId);
+            var provisioning = scope.ServiceProvider.GetRequiredService<AdminProvisioningService>();
+            if (missingName)
+            {
+                var before = app.Database.Snapshot(app.Database.Tables());
+                await Assert.ThrowsAsync<InvalidOperationException>(() => provisioning.IssueRecoveryLinkAsync(app.UserId));
+                Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+                return;
+            }
+            issued = await provisioning.IssueRecoveryLinkAsync(app.UserId);
         }
         using var client = app.Client();
         await LoginTestApp.CsrfAsync(client);
@@ -216,9 +224,7 @@ public sealed class EnrollmentLinkTests
         using var verified = await client.PostAsJsonAsync("/auth/enrollment/verify", new
             { credential = PasskeyEnrollmentTests.Credential(await options.Content.ReadFromJsonAsync<JsonElement>()) });
         Assert.Equal(HttpStatusCode.NoContent, verified.StatusCode);
-        var name = app.Database.Scalar("SELECT display_name FROM AspNetUsers");
-        if (missingName) Assert.IsType<DBNull>(name);
-        else Assert.Equal("同じ名前", name);
+        Assert.Equal("同じ名前", app.Database.Scalar("SELECT display_name FROM AspNetUsers"));
         Assert.Equal(app.UserId, app.Database.Scalar("SELECT Id FROM AspNetUsers"));
         Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserRoles"));
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions"));

@@ -16,12 +16,9 @@ internal static class SelfRegistrationEndpoints
                 http.Response.StatusCode = StatusCodes.Status403Forbidden;
                 return;
             }
-            if (operation.StartsRegistration && !http.RequestServices.GetRequiredService<SelfRegistrationAttemptLimiter>()
-                .TryAcquire(http.Connection.RemoteIpAddress?.ToString() ?? "unknown"))
-            {
-                http.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+            if (operation.StartsRegistration &&
+                !http.RequestServices.GetRequiredService<AuthenticationAttemptLimiter>().TryAcquireSelfRegistration(http))
                 return;
-            }
         }
         await next(http);
     }

@@ -34,7 +34,17 @@ public class AdminAccountCreationTests
         Assert.Equal("no-store", created.Headers.CacheControl!.ToString());
         var body = await created.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(new[] { "authUserId", "enrollmentUrl", "expiresAtUtc" }, body.EnumerateObject().Select(property => property.Name).Order().ToArray());
-        var id = body.GetProperty("authUserId").GetString()!;
+        var wireId = body.GetProperty("authUserId").GetString()!;
+        Assert.Equal(4, Guid.ParseExact(wireId, "D").Version);
+        Assert.Equal(wireId.ToLowerInvariant(), wireId);
+        var id = wireId.ToUpperInvariant();
+        using (var connection = app.Database.OpenForeignKeyConnection())
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "SELECT Id FROM AspNetUsers WHERE Id = $id";
+            command.Parameters.AddWithValue("$id", Guid.Parse(wireId));
+            Assert.Equal(id, command.ExecuteScalar());
+        }
         var code = body.GetProperty("enrollmentUrl").GetString()!.EnrollmentToken();
         Assert.False(body.TryGetProperty("userCode", out _));
         Assert.Equal(43, code.Length);
@@ -78,7 +88,7 @@ public class AdminAccountCreationTests
         var request = Guid.NewGuid();
         using var first = await CreateAsync(admin, request);
         var original = await first.Content.ReadFromJsonAsync<JsonElement>();
-        var id = original.GetProperty("authUserId").GetString()!;
+        var id = original.GetProperty("authUserId").GetString()!.ToUpperInvariant();
         app.Database.Execute($"UPDATE auth_enrollment_codes SET revoked_at_utc=created_at_utc WHERE auth_user_id='{id}'");
         var before = app.Database.Snapshot(app.Database.Tables());
         await using var restarted = app.NewFactory();
@@ -88,7 +98,7 @@ public class AdminAccountCreationTests
         using var response = await CreateAsync(retry, request);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(id, body.GetProperty("authUserId").GetString());
+        Assert.Equal(id.ToLowerInvariant(), body.GetProperty("authUserId").GetString());
         Assert.Equal(JsonValueKind.Null, body.GetProperty("enrollmentUrl").ValueKind);
         Assert.Equal(JsonValueKind.Null, body.GetProperty("expiresAtUtc").ValueKind);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));

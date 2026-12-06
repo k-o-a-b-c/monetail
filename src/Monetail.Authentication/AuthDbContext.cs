@@ -14,20 +14,11 @@ public abstract class AuthDbContext(DbContextOptions options) : IdentityDbContex
 
     public DbSet<EnrollmentCode> EnrollmentCodes => Set<EnrollmentCode>();
     public DbSet<AuthSession> Sessions => Set<AuthSession>();
-    internal DbSet<SelfRegistrationCompletion> SelfRegistrationCompletions => Set<SelfRegistrationCompletion>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
         builder.UseOpenIddict();
-        builder.Entity<SelfRegistrationCompletion>(completion =>
-        {
-            completion.ToTable("auth_self_registration_completions");
-            completion.HasKey(row => row.Id);
-            completion.Property(row => row.Id).HasColumnName("id");
-            completion.Property(row => row.CompletedAtUtc).HasColumnName("completed_at_utc").HasConversion(UtcDateTime);
-            completion.HasIndex(row => row.CompletedAtUtc);
-        });
         builder.Entity<AuthUser>(user =>
         {
             user.Property(row => row.IsEnabled).HasColumnName("is_enabled").HasDefaultValue(false);
