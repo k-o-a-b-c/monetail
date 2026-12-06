@@ -3,6 +3,9 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Monetail.Authentication;
 using Xunit;
@@ -76,6 +79,18 @@ public sealed class AuthJsonBoundaryTests
         Assert.False(unsupported.Headers.Contains("Set-Cookie"));
         using var oversized = await client.PostAsync(path + "/verify", new StringContent(new string('x', 65_537), Encoding.UTF8, "application/json"));
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, oversized.StatusCode);
+
+        client.DefaultRequestHeaders.Add("Sec-Fetch-Site", "cross-site");
+        using var crossOrigin = await client.PostAsJsonAsync(path + "/verify", new { credential = candidate.Credential });
+        Assert.Equal(HttpStatusCode.Forbidden, crossOrigin.StatusCode);
+        Assert.False(crossOrigin.Headers.Contains("Set-Cookie"));
+        client.DefaultRequestHeaders.Remove("Sec-Fetch-Site");
+        var csrf = client.DefaultRequestHeaders.GetValues("X-CSRF-TOKEN").Single();
+        client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
+        using var noToken = await client.PostAsJsonAsync(path + "/verify", new { credential = candidate.Credential });
+        await AssertProblemAsync(noToken, HttpStatusCode.BadRequest);
+        Assert.False(noToken.Headers.Contains("Set-Cookie"));
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", csrf);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
 
         var credentialWithExtension = JsonSerializer.Serialize(candidate.Credential)[..^1] + ",\"vendorExtension\":true}";
@@ -123,6 +138,42 @@ public sealed class AuthJsonBoundaryTests
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
         using var logout = await client.PostAsync("/auth/logout", new StringContent("任意の未読本文"));
         Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
+    }
+
+    [Fact]
+    public async Task KestrelAcceptsBodyFreeLogoutWithoutReadingAnUnknownLengthBody()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var browser = app.Client();
+        await app.LoginAsync(browser);
+        await using var hosting = app.NewFactory().WithWebHostBuilder(builder =>
+            builder.UseSetting("Passkeys:TrustedProxies:0", "127.0.0.1"));
+        hosting.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
+        var address = hosting.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+        using var client = new HttpClient { BaseAddress = new Uri(address) };
+        client.DefaultRequestHeaders.Add("X-Forwarded-Host", "monetail.example.test");
+        client.DefaultRequestHeaders.Add("X-Forwarded-Proto", "https");
+        client.DefaultRequestHeaders.Add("Origin", LoginTestApp.Origin);
+        var session = app.SessionCookie.Split(';')[0];
+        client.DefaultRequestHeaders.Add("Cookie", session);
+        using var csrf = await client.GetAsync("/auth/csrf");
+        csrf.EnsureSuccessStatusCode();
+        var csrfCookie = csrf.Headers.GetValues("Set-Cookie").Single().Split(';')[0];
+        var token = (await csrf.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString();
+
+        // 認証済みセッションに対応するトークンを取得してから、長さ不明の本文を送る。
+        client.DefaultRequestHeaders.Remove("Cookie");
+        client.DefaultRequestHeaders.Add("Cookie", session + "; " + csrfCookie);
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", token);
+        using var logout = new HttpRequestMessage(HttpMethod.Post, "/auth/logout")
+        {
+            Content = new StringContent(new string('x', 65_537))
+        };
+        logout.Headers.TransferEncodingChunked = true;
+        using var response = await client.SendAsync(logout);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        using var me = await client.GetAsync("/auth/me");
+        Assert.Equal(HttpStatusCode.Unauthorized, me.StatusCode);
     }
 
     [Fact]
