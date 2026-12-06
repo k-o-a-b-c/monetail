@@ -2,7 +2,7 @@
 
 ## 1. 対象・関連仕様
 
-記録ホームの振替一覧・専用入力画面（R04・R05）を扱う（DEC-520）。[共通画面仕様](../README.md)・[振替業務仕様](../../business/features/transfers.md)・[振替API](../../api/features/transfers.md)・[振替履歴API](../../api/features/transfer-history.md)を適用し、実装状況は[画面台帳](../screen-inventory.md)を参照する。
+記録ホームの振替一覧・専用入力画面（R04・R05）を扱う（DEC-521）。[共通画面仕様](../README.md)・[振替業務仕様](../../business/features/transfers.md)・[振替API](../../api/features/transfers.md)・[振替履歴API](../../api/features/transfer-history.md)を適用し、実装状況は[画面台帳](../screen-inventory.md)を参照する。
 
 ## 2. 画面構成
 
