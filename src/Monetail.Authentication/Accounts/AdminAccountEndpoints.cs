@@ -12,12 +12,12 @@ internal static class AdminAccountEndpoints
             .RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy).AddAuthRequestFilter();
         app.MapGet("/admin/account-management.js", () => Results.Content(PasskeyWeb.ReadPage("AdminAccounts.js"), "text/javascript; charset=utf-8"))
             .RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy).AddAuthRequestFilter();
-        app.MapPatch("/admin/accounts/{id}/admin-note", async Task<IResult> (string id, HttpContext http, AdminAccountProvisioningService service) =>
+        app.MapPatch("/admin/accounts/{id:guid}/admin-note", async Task<IResult> (Guid id, HttpContext http, AdminAccountProvisioningService service) =>
         {
             var request = await AuthJson.ReadAsync<UpdateNoteRequest>(http);
             var note = AuthText.Normalize(request.AdminNote);
             if (note?.Length > AccountAdminNote.MaxLength) return InvalidNote();
-            return await service.UpdateNoteAsync(id, note, http, http.RequestAborted) switch
+            return await service.UpdateNoteAsync(AuthAccountId.ForStorage(id), note, http, http.RequestAborted) switch
             {
                 AccountNoteUpdateStatus.Updated => Results.NoContent(),
                 AccountNoteUpdateStatus.NotFound => Results.NotFound(),
@@ -26,9 +26,9 @@ internal static class AdminAccountEndpoints
         }).WithMetadata(new AuthJsonBody()).RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
             .RequireAuthorization(RecentPasskeyRequirement.PolicyName).AddAuthRequestFilter()
             .RequireRateLimiting("passkey-authentication");
-        app.MapDelete("/admin/accounts/{id}/enrollment-invitation", async Task<IResult> (string id, HttpContext http, AdminAccountProvisioningService service) =>
+        app.MapDelete("/admin/accounts/{id:guid}/enrollment-invitation", async Task<IResult> (Guid id, HttpContext http, AdminAccountProvisioningService service) =>
         {
-            var status = await service.CancelInvitationAsync(id, http, http.RequestAborted);
+            var status = await service.CancelInvitationAsync(AuthAccountId.ForStorage(id), http, http.RequestAborted);
             return status switch
             {
                 EnrollmentInvitationReissueStatus.Issued => Results.NoContent(),
@@ -57,12 +57,12 @@ internal static class AdminAccountEndpoints
         }).WithMetadata(new AuthJsonBody()).RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
             .RequireAuthorization(RecentPasskeyRequirement.PolicyName).AddAuthRequestFilter()
             .RequireRateLimiting("passkey-authentication");
-        app.MapPost("/admin/accounts/{id}/enrollment-invitation", async Task<IResult> (string id, HttpContext http, AdminAccountProvisioningService service) =>
+        app.MapPost("/admin/accounts/{id:guid}/enrollment-invitation", async Task<IResult> (Guid id, HttpContext http, AdminAccountProvisioningService service) =>
         {
-            var result = await service.ReissueInvitationAsync(id, http, http.RequestAborted);
+            var result = await service.ReissueInvitationAsync(AuthAccountId.ForStorage(id), http, http.RequestAborted);
             return result.Status switch
             {
-                EnrollmentInvitationReissueStatus.Issued => Results.Ok(result.Invitation),
+                EnrollmentInvitationReissueStatus.Issued => Results.Ok(result.Invitation! with { AuthUserId = AuthAccountId.ForApi(result.Invitation!.AuthUserId) }),
                 EnrollmentInvitationReissueStatus.NotFound => AuthProblems.Create(404, "対象アカウントを確認できません。"),
                 EnrollmentInvitationReissueStatus.NotEligible => AuthProblems.Create(409, "利用中または状態が変わったアカウントです。未登録・パスキーなしの場合だけ再発行できます。"),
                 _ => AuthProblems.Create(403, "操作を完了できませんでした。本人確認をやり直してください。")
@@ -70,6 +70,11 @@ internal static class AdminAccountEndpoints
         }).RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
             .RequireAuthorization(RecentPasskeyRequirement.PolicyName).AddAuthRequestFilter()
             .RequireRateLimiting("passkey-authentication");
+
+        // 制約付きルートが優先される。不正なIDはこの操作の形に限り、フォールバック認可へ渡さず404にする。
+        app.MapPatch("/admin/accounts/{id}/admin-note", () => Results.NotFound()).AllowAnonymous();
+        app.MapMethods("/admin/accounts/{id}/enrollment-invitation", [HttpMethods.Post, HttpMethods.Delete], () => Results.NotFound())
+            .AllowAnonymous();
     }
 
     /// <summary>再送識別子だけを受け付け、未対応の項目の追加指定を拒否する。</summary>

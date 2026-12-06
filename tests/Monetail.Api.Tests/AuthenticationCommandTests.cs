@@ -194,7 +194,7 @@ public partial class AuthenticationCommandTests
         Assert.Equal(1, refused.ExitCode);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
         var codeCount = app.Database.Scalar("SELECT COUNT(*) FROM auth_enrollment_codes");
-        var revoked = await RunAsync(app.Database.ConnectionString, ["revoke-account", "--account-id", app.UserId, "--emergency-recovery"]);
+        var revoked = await RunAsync(app.Database.ConnectionString, ["revoke-account", "--account-id", app.UserId.ToLowerInvariant(), "--emergency-recovery"]);
         Assert.Equal(0, revoked.ExitCode);
         Assert.DoesNotContain("登録コード:", revoked.Output);
         Assert.DoesNotContain("Now listening", revoked.Output);
@@ -203,7 +203,7 @@ public partial class AuthenticationCommandTests
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
         using var me = await client.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.Unauthorized, me.StatusCode);
-        var issued = await RunAsync(app.Database.ConnectionString, ["issue-recovery-link", "--account-id", app.UserId]);
+        var issued = await RunAsync(app.Database.ConnectionString, ["issue-recovery-link", "--account-id", app.UserId.ToLowerInvariant()]);
         Assert.Equal(0, issued.ExitCode);
         Assert.Equal(1, issued.Output.Split('\n').Count(line => line.StartsWith(LoginTestApp.Origin + "/auth/enroll#token=", StringComparison.Ordinal)));
         Assert.DoesNotContain("Now listening", issued.Output);

@@ -28,7 +28,6 @@ public static class PasskeyWeb
         AddChallenges<EnrollmentChallenge>(services, application, "Enrollment");
         services.AddScoped<PasskeyEnrollmentService>();
         AddChallenges<SelfRegistrationChallenge>(services, application, "SelfRegistration");
-        services.AddSingleton<SelfRegistrationAttemptLimiter>();
         services.AddScoped<SelfRegistrationService>();
         AddChallenges<LoginChallenge>(services, application, "Login");
         services.AddScoped<PasskeyLoginService>();

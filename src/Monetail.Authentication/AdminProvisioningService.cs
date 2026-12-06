@@ -22,7 +22,7 @@ public sealed class AdminProvisioningService(AuthDbContext context, UserManager<
             return null;
         }
 
-        var user = new AuthUser { Id = Guid.NewGuid().ToString("N") };
+        var user = new AuthUser();
         user.UserName = user.Id;
         RequireSuccess(await users.CreateAsync(user));
         if (!await roles.RoleExistsAsync("Admin"))
@@ -51,7 +51,7 @@ public sealed class AdminProvisioningService(AuthDbContext context, UserManager<
             ?? throw new InvalidOperationException("指定したアカウントを確認できません。");
         if (user.IsEnabled || (await users.GetPasskeysAsync(user)).Count > 0)
             throw new InvalidOperationException("利用中またはパスキーが残るアカウントです。先に全失効が必要です。");
-        var registered = await WasRegisteredAsync(user, token);
+        var registered = user.DisplayName is not null;
         if (!recovery && registered)
             throw new InvalidOperationException("登録済みアカウントの復旧にはissue-recovery-linkを明示してください。");
         if (recovery && !registered)
@@ -84,14 +84,6 @@ public sealed class AdminProvisioningService(AuthDbContext context, UserManager<
         });
         return new IssuedEnrollmentInvitation(authUserId, origin + "/auth/enroll#token=" + rawCode, expires);
     }
-
-    /// <summary>表示名・消費済み登録・セッションの履歴から、登録待ちと登録済み停止を分ける。</summary>
-    internal IQueryable<AuthUser> RegisteredAccounts => context.Users.Where(user => user.DisplayName != null ||
-        context.EnrollmentCodes.Any(row => row.AuthUserId == user.Id && row.ConsumedAtUtc != null) ||
-        context.Sessions.Any(row => row.AuthUserId == user.Id));
-
-    internal Task<bool> WasRegisteredAsync(AuthUser user, CancellationToken token) =>
-        RegisteredAccounts.AnyAsync(row => row.Id == user.Id, token);
 
     /// <summary>Identityの保存失敗をトランザクション全体の失敗にする。</summary>
     private static void RequireSuccess(IdentityResult result)

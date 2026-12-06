@@ -41,8 +41,8 @@ public partial class DesktopOAuthTests
             (HttpMethod.Patch, "/auth/passkeys/key"), (HttpMethod.Delete, "/auth/passkeys/key"),
             (HttpMethod.Get, "/admin/account-management"), (HttpMethod.Get, "/admin/account-management.js"),
             (HttpMethod.Get, "/admin/accounts"), (HttpMethod.Post, "/admin/accounts"),
-            (HttpMethod.Post, "/admin/accounts/user/enrollment-invitation"),
-            (HttpMethod.Delete, "/admin/accounts/user/enrollment-invitation"), (HttpMethod.Patch, "/admin/accounts/user/admin-note")
+            (HttpMethod.Post, $"/admin/accounts/{app.UserId}/enrollment-invitation"),
+            (HttpMethod.Delete, $"/admin/accounts/{app.UserId}/enrollment-invitation"), (HttpMethod.Patch, $"/admin/accounts/{app.UserId}/admin-note")
         };
         foreach (var client in new[] { native, browser })
         {
@@ -86,7 +86,7 @@ public partial class DesktopOAuthTests
         using var self = await browser.PostAsJsonAsync("/auth/self-registration/options", new { displayName = "new" });
         Assert.Equal(HttpStatusCode.OK, self.StatusCode);
         Assert.Equal(2L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers"));
-        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_self_registration_completions"));
+        Assert.DoesNotContain("auth_self_registration_completions", app.Database.Tables());
     }
 
     [Fact]
@@ -161,7 +161,7 @@ public partial class DesktopOAuthTests
         Assert.Equal(HttpStatusCode.OK, me.StatusCode);
         Assert.False(me.Headers.Contains("Set-Cookie"));
         var current = await me.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(app.UserId, current.GetProperty("authUserId").GetString());
+        Assert.Equal(app.UserId.ToLowerInvariant(), current.GetProperty("authUserId").GetString());
         Assert.Equal(original.GetProperty("expiresAtUtc").GetString(), current.GetProperty("expiresAtUtc").GetString());
         Assert.Equal(original.GetProperty("verifiedAtUtc").GetString(), current.GetProperty("verifiedAtUtc").GetString());
         Assert.Equal(2L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions"));

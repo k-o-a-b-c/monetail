@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace Monetail.Windows.Client.Transport;
 
-public sealed record MemberInfo(Guid AccountId, string? DisplayName, string Role, Guid? PersonId,
+public sealed record MemberInfo(Guid AccountId, string DisplayName, string Role, Guid? PersonId,
     string? PersonName, int? PersonDisplayOrder, DateTimeOffset JoinedAtUtc, Guid Revision);
 public sealed record MembersInfo(MemberInfo[] Members, Guid CurrentAccountId, string CurrentRole);
 public sealed record MemberPersonCandidate(Guid PersonId, string Name, bool IsSelectable);
@@ -38,7 +38,7 @@ public sealed partial class MonetailApiClient
 
     public async Task<MemberEditInfo> GetMemberEditAsync(string access, Guid ledgerId, Guid accountId, CancellationToken token = default)
     {
-        using var json = await SendParticipantAsync(HttpMethod.Get, $"{MemberPath(ledgerId)}/{accountId:N}/edit", access, null, token);
+        using var json = await SendParticipantAsync(HttpMethod.Get, $"{MemberPath(ledgerId)}/{accountId:D}/edit", access, null, token);
         var result = ReadMemberEdit(json.RootElement);
         if (result.Member.AccountId != accountId) throw new ApiConnectionException();
         return result;
@@ -49,14 +49,14 @@ public sealed partial class MonetailApiClient
     {
         if (role is not ("Admin" or "Editor" or "Viewer") || isSelf && role != member.Role) throw new ArgumentException("自分の役割は変更できません。");
         // 本人の人物対応変更には役割を含めない。
-        using var json = await SendParticipantAsync(HttpMethod.Patch, $"{MemberPath(ledgerId)}/{member.AccountId:N}", access,
+        using var json = await SendParticipantAsync(HttpMethod.Patch, $"{MemberPath(ledgerId)}/{member.AccountId:D}", access,
             isSelf ? new { member.Revision, personId } : (object)new { member.Revision, role, personId }, token);
         return ReadMembers(json.RootElement);
     }
 
     public async Task<MembersInfo> ExcludeMemberAsync(string access, Guid ledgerId, MemberInfo member, CancellationToken token = default)
     {
-        using var json = await SendParticipantAsync(HttpMethod.Delete, $"{MemberPath(ledgerId)}/{member.AccountId:N}", access, new { member.Revision }, token);
+        using var json = await SendParticipantAsync(HttpMethod.Delete, $"{MemberPath(ledgerId)}/{member.AccountId:D}", access, new { member.Revision }, token);
         return ReadMembers(json.RootElement);
     }
 
@@ -129,7 +129,8 @@ public sealed partial class MonetailApiClient
         }
         if (personId is null && (personName is not null || order is not null) ||
             personId is not null && (string.IsNullOrWhiteSpace(personName) || order is null)) throw new ApiConnectionException();
-        return new(ReadUuidProperty(json, "accountId"), String(json, "displayName"), String(json, "role")!, personId,
+        if (String(json, "displayName") is not { Length: > 0 } displayName) throw new ApiConnectionException();
+        return new(ReadUuidProperty(json, "accountId"), displayName, String(json, "role")!, personId,
             personName, order, joined, ReadUuidProperty(json, "revision"));
     }
     private static MemberEditInfo ReadMemberEdit(JsonElement json)

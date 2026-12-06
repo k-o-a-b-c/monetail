@@ -36,7 +36,7 @@ public class PasskeyEnrollmentTests
         Assert.DoesNotContain(response.Headers.GetValues("Set-Cookie"), cookie => cookie.Contains("Identity.Application"));
         Assert.Equal(1L, app.Database.Scalar("SELECT is_enabled FROM AspNetUsers"));
         Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
-        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_self_registration_completions"));
+        Assert.DoesNotContain("auth_self_registration_completions", app.Database.Tables());
         Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM auth_enrollment_codes WHERE consumed_at_utc IS NOT NULL"));
         Assert.Equal("同じ名前", app.Database.Scalar("SELECT display_name FROM AspNetUsers"));
         Assert.Equal(before, app.Database.Snapshot(tables));
@@ -229,7 +229,7 @@ public class PasskeyEnrollmentTests
         await using (var scope = app.Factory.Services.CreateAsyncScope())
         {
             var users = scope.ServiceProvider.GetRequiredService<UserManager<AuthUser>>();
-            var user = new AuthUser { Id = "second-account", UserName = "second-account" };
+            var user = new AuthUser { UserName = "second-account" };
             Assert.True((await users.CreateAsync(user)).Succeeded);
             var context = scope.ServiceProvider.GetRequiredService<ApiDbContext>();
             await context.SaveChangesAsync();

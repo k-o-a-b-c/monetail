@@ -141,7 +141,10 @@ public sealed class DatabaseInitializer(ApiDbContext context)
         var actual = await ReadSchemaAsync(connection, transaction, token);
         var model = database.GetService<IDesignTimeModel>().Model;
         var expected = await schemas.GetOrAdd(model, value => new(() => ExpectedSchemaAsync(value))).Value.WaitAsync(token);
-        if (expected.Any(row => !actual.TryGetValue(row.Key, out var sql) || sql != row.Value) || strict && actual.Count != expected.Count)
+        // 2-Cより前の認証DBは旧IDのまま書き込めないよう、通常起動でも廃止表で識別して拒否する。
+        if (actual.ContainsKey("table:auth_self_registration_completions") ||
+            expected.Any(row => !actual.TryGetValue(row.Key, out var sql) || sql != row.Value) ||
+            strict && actual.Count != expected.Count)
             throw new InvalidOperationException("現在のAPI用DB構造と一致しません。新規DBにinitialize-dbを実行してください。既存DBは変更していません。");
         await ValidateInitialDataAsync(model, connection, transaction, token);
         if (strict)

@@ -18,9 +18,9 @@ internal sealed class PasskeyEnrollmentService(AuthDbContext context, UserManage
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(code));
         var stored = await context.EnrollmentCodes.SingleOrDefaultAsync(row => row.CodeHash == hash, token);
         if (!IsUsable(stored)) return new(PasskeyStatus.Invalid);
-        var target = await FindTargetAsync(stored!.AuthUserId, token);
+        var target = await FindTargetAsync(stored!, token);
         if (target is null) return new(PasskeyStatus.Invalid);
-        var name = target.DisplayName ?? AuthText.Normalize(displayName);
+        var name = stored!.Purpose == EnrollmentCode.RecoveryPurpose ? target.DisplayName : AuthText.Normalize(displayName);
         if (string.IsNullOrWhiteSpace(name) || name.Length > AuthUser.DisplayNameMaxLength) return new(PasskeyStatus.Invalid);
         var options = await passkeys.MakeCreationOptionsAsync(new PasskeyUserEntity
         {
@@ -39,7 +39,7 @@ internal sealed class PasskeyEnrollmentService(AuthDbContext context, UserManage
         await using var transaction = await context.Database.BeginTransactionAsync(token);
         var code = await context.EnrollmentCodes.SingleOrDefaultAsync(row => row.CodeHash == challenge.CodeHash, token);
         if (!IsUsable(code) || code!.AuthUserId != challenge.AuthUserId) return new(PasskeyStatus.Invalid);
-        var target = await FindTargetAsync(challenge.AuthUserId, token);
+        var target = await FindTargetAsync(code, token);
         if (target is null) return new(PasskeyStatus.Invalid);
         var result = await passkeys.PerformAttestationAsync(new PasskeyAttestationContext
         {
@@ -47,13 +47,13 @@ internal sealed class PasskeyEnrollmentService(AuthDbContext context, UserManage
         });
         if (!result.Succeeded || result.UserEntity.Id != challenge.AuthUserId ||
             expiresAt <= time.GetUtcNow()) return new(PasskeyStatus.Invalid);
-        if (!IsUsable(code) || await FindTargetAsync(challenge.AuthUserId, token) is null)
+        if (!IsUsable(code) || await FindTargetAsync(code, token) is null)
             return new(PasskeyStatus.Forbidden);
         result.Passkey.Name = PasskeyNames.ForVerifiedRegistration(result.Passkey);
         var user = target;
         if (!(await users.AddOrUpdatePasskeyAsync(user, result.Passkey)).Succeeded)
             throw new InvalidOperationException("パスキーの保存に失敗しました。");
-        if (code.Purpose != EnrollmentCode.RecoveryPurpose) user.DisplayName ??= challenge.DisplayName;
+        if (code.Purpose != EnrollmentCode.RecoveryPurpose) user.DisplayName = challenge.DisplayName;
         user.IsEnabled = true;
         code.ConsumedAtUtc = time.GetUtcNow().UtcDateTime;
         if (!(await users.UpdateAsync(user)).Succeeded)
@@ -65,12 +65,15 @@ internal sealed class PasskeyEnrollmentService(AuthDbContext context, UserManage
         return new(PasskeyStatus.Succeeded);
     }
 
-    /// <summary>登録待ちでパスキーのないアカウントを取得する。</summary>
-    private async Task<AuthUser?> FindTargetAsync(string id, CancellationToken token)
+    /// <summary>招待の用途に適合する停止中・鍵なしのアカウントを取得する。</summary>
+    private async Task<AuthUser?> FindTargetAsync(EnrollmentCode code, CancellationToken token)
     {
-        var user = await users.FindByIdAsync(id);
-        if (user is null || user.IsEnabled || (await users.GetPasskeysAsync(user)).Count > 0) return null;
-        return user;
+        var user = await context.Users.SingleOrDefaultAsync(row => row.Id == code.AuthUserId, token);
+        if (user is null || user.IsEnabled || !AuthAccountId.IsStored(user.Id) ||
+            (await users.GetPasskeysAsync(user)).Count > 0) return null;
+        var eligible = code.Purpose == EnrollmentCode.RecoveryPurpose
+            ? !string.IsNullOrWhiteSpace(user.DisplayName) : user.DisplayName is null;
+        return eligible ? user : null;
     }
 
     /// <summary>登録用途・未使用・未失効・期限内のコードだけを受け付ける。</summary>

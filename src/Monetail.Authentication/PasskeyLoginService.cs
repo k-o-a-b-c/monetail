@@ -31,7 +31,8 @@ internal sealed class PasskeyLoginService(AuthDbContext context, UserManager<Aut
             HttpContext = http, CredentialJson = credentialJson, AssertionState = challenge.AssertionState
         });
         if (!result.Succeeded || expiresAt <= time.GetUtcNow()) return new(PasskeyStatus.Invalid);
-        if (!result.User.IsEnabled) return new(PasskeyStatus.Forbidden);
+        if (!result.User.IsEnabled || string.IsNullOrWhiteSpace(result.User.DisplayName) || !AuthAccountId.IsStored(result.User.Id))
+            return new(PasskeyStatus.Forbidden);
         if (!(await users.AddOrUpdatePasskeyAsync(result.User, result.Passkey)).Succeeded)
             throw new InvalidOperationException("パスキーの認証状態を保存できません。");
         var now = time.GetUtcNow();
@@ -44,7 +45,7 @@ internal sealed class PasskeyLoginService(AuthDbContext context, UserManager<Aut
         });
         await context.SaveChangesAsync(token);
         if (expiresAt <= time.GetUtcNow()) return new(PasskeyStatus.Invalid);
-        if (!await context.Users.AnyAsync(row => row.Id == result.User.Id && row.IsEnabled, token))
+        if (!await context.Users.AnyAsync(row => row.Id == result.User.Id && row.IsEnabled && row.DisplayName != null, token))
             return new(PasskeyStatus.Forbidden);
         await transaction.CommitAsync(token);
         await http.SignInAsync(application.CookieScheme, SessionCookieEvents.Principal(application, result.User.Id, id),

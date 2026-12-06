@@ -101,6 +101,8 @@ public class AuthDatabaseTests
         await using var services = db.CreateServices();
         var issued = (await services.GetRequiredService<AdminProvisioningService>().InitializeAdminAsync())!;
         using var connection = db.OpenForeignKeyConnection();
+        Assert.Equal(4, Guid.ParseExact(issued.AuthUserId, "D").Version);
+        Assert.Equal(issued.AuthUserId.ToUpperInvariant(), issued.AuthUserId);
         var insert = $"INSERT INTO auth_account_creation_requests(request_id,created_by_auth_user_id,auth_user_id,created_at_utc) VALUES('request','{issued.AuthUserId}','{issued.AuthUserId}','2026-10-27')";
         foreach (var sql in new[]
         {

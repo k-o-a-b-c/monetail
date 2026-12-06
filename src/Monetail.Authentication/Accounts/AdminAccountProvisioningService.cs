@@ -37,9 +37,9 @@ internal sealed class AdminAccountProvisioningService(AuthDbContext context, Use
         var previous = await context.Set<AccountCreationRequest>().AsNoTracking().SingleOrDefaultAsync(row => row.RequestId == key, token);
         if (previous is not null)
             return previous.CreatedByAuthUserId == current.Session.AuthUserId
-                ? new(AccountCreationStatus.Replayed, new(previous.AuthUserId, null, null))
+                ? new(AccountCreationStatus.Replayed, new(AuthAccountId.ForApi(previous.AuthUserId), null, null))
                 : new(AccountCreationStatus.RequestConflict);
-        var user = new AuthUser { Id = Guid.NewGuid().ToString("N") };
+        var user = new AuthUser();
         user.UserName = user.Id;
         if (!(await users.CreateAsync(user)).Succeeded)
             throw new InvalidOperationException("認証アカウントを保存できません。");
@@ -55,7 +55,7 @@ internal sealed class AdminAccountProvisioningService(AuthDbContext context, Use
         await transaction.CommitAsync(token);
         logger.LogInformation("一般アカウントを発行しました。実行者={ActorId} 認証ID={AuthUserId} 日時={OccurredAtUtc} 結果=成功",
             current.Session.AuthUserId, user.Id, time.GetUtcNow());
-        return new(AccountCreationStatus.Created, new(user.Id, issued.EnrollmentUrl, issued.ExpiresAtUtc));
+        return new(AccountCreationStatus.Created, new(AuthAccountId.ForApi(user.Id), issued.EnrollmentUrl, issued.ExpiresAtUtc));
     }
 
     /// <summary>停止中・鍵なしのアカウントへ、古い未使用コードの失効と新コード保存を同時に行う。</summary>
@@ -85,7 +85,7 @@ internal sealed class AdminAccountProvisioningService(AuthDbContext context, Use
     {
         var user = await context.Users.AsNoTracking().SingleOrDefaultAsync(row => row.Id == id, token);
         if (user is null) return EnrollmentInvitationReissueStatus.NotFound;
-        if (user.IsEnabled || (await users.GetPasskeysAsync(user)).Count > 0 || await codes.WasRegisteredAsync(user, token)) return EnrollmentInvitationReissueStatus.NotEligible;
+        if (user.IsEnabled || (await users.GetPasskeysAsync(user)).Count > 0 || user.DisplayName is not null) return EnrollmentInvitationReissueStatus.NotEligible;
         return EnrollmentInvitationReissueStatus.Issued;
     }
 
