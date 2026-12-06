@@ -32,7 +32,7 @@ public class PasskeyEnrollmentTests
         Assert.Equal(app.Code.AuthUserId, Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(options.GetProperty("user").GetProperty("id").GetString()!)));
         Assert.Equal("同じ名前", options.GetProperty("user").GetProperty("displayName").GetString());
         using var response = await app.VerifyAsync(client, Credential(options));
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.DoesNotContain(response.Headers.GetValues("Set-Cookie"), cookie => cookie.Contains("Identity.Application"));
         Assert.Equal(1L, app.Database.Scalar("SELECT is_enabled FROM AspNetUsers"));
         Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
@@ -52,7 +52,7 @@ public class PasskeyEnrollmentTests
         await using var app = await EnrollmentApp.CreateAsync();
         using var client = app.Client(); var options = await app.BeginAsync(client);
         using var response = await app.VerifyAsync(client, Credential(options, aaguid: Guid.Parse(aaguid)));
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         await using var scope = app.Factory.Services.CreateAsyncScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<AuthUser>>();
         var key = Assert.Single(await users.GetPasskeysAsync((await users.FindByIdAsync(app.Code.AuthUserId))!));
@@ -105,7 +105,7 @@ public class PasskeyEnrollmentTests
         AssertUnregistered(app);
         var retry = await app.BeginAsync(client);
         using var valid = await app.VerifyAsync(client, Credential(retry));
-        Assert.Equal(HttpStatusCode.OK, valid.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, valid.StatusCode);
     }
 
     [Theory]
@@ -177,7 +177,7 @@ public class PasskeyEnrollmentTests
         app.Database.Execute("DROP TRIGGER fail_registration");
         options = await app.BeginAsync(client);
         using var retry = await app.VerifyAsync(client, Credential(options));
-        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, retry.StatusCode);
     }
 
     [Fact]
@@ -191,7 +191,7 @@ public class PasskeyEnrollmentTests
         var responses = await Task.WhenAll(app.VerifyAsync(first, Credential(firstOptions)), app.VerifyAsync(second, Credential(secondOptions)));
         try
         {
-            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
+            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.NoContent);
             Assert.Single(responses, response => response.StatusCode == HttpStatusCode.BadRequest);
             Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
             Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM auth_enrollment_codes WHERE consumed_at_utc IS NOT NULL"));
@@ -209,7 +209,7 @@ public class PasskeyEnrollmentTests
         var responses = await Task.WhenAll(app.VerifyAsync(client, credential), app.VerifyAsync(client, credential));
         try
         {
-            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
+            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.NoContent);
             Assert.Single(responses, response => response.StatusCode == HttpStatusCode.BadRequest);
             Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
         }
@@ -224,7 +224,7 @@ public class PasskeyEnrollmentTests
         var options = await app.BeginAsync(first);
         var credentialId = RandomNumberGenerator.GetBytes(32);
         using var registered = await app.VerifyAsync(first, Credential(options, id: credentialId));
-        Assert.Equal(HttpStatusCode.OK, registered.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, registered.StatusCode);
         IssuedEnrollmentInvitation secondCode;
         await using (var scope = app.Factory.Services.CreateAsyncScope())
         {

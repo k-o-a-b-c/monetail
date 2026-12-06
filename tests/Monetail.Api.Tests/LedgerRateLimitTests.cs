@@ -131,7 +131,7 @@ public class LedgerRateLimitTests
         var options = await app.BeginAsync(client);
         using var response = await app.VerifyAsync(client, account is { } user
             ? app.AssertionFor(options, user.UserId, user.CredentialId) : app.Assertion(options));
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         await LoginTestApp.CsrfAsync(client);
         return client;
     }

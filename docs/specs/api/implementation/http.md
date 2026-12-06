@@ -34,7 +34,7 @@
 
 ### PATCH対応形式の通知（DEC-479）
 
-認証・全体アカウント管理・業務APIのPATCHのContent-Type欠落／未対応メディアタイプによる415に `Accept-Patch: application/json` を追加する。正本は[共通HTTP](../common/http.md#patchの対応形式通知)。全PATCH経路で共通のHTTP境界を優先し、圧縮形式拒否の415の `Accept-Encoding` との区別、他メソッドへの非適用、既存の認可・検証順・正常応答・DB非変更を検証する。通知専用OPTIONS・新規パッチ形式・Client自動再送は追加しない。現行実装の全経路照合・コード変更・実行検証は未実施。
+認証・全体アカウント管理・業務APIのPATCHのContent-Type欠落／未対応メディアタイプによる415に `Accept-Patch: application/json` を追加する。正本は[共通HTTP](../common/http.md#patchの対応形式通知)。全PATCH経路で共通のHTTP境界を優先し、圧縮形式拒否の415の `Accept-Encoding` との区別、他メソッドへの非適用、既存の認可・検証順・正常応答・DB非変更を検証する。通知専用OPTIONS・新規パッチ形式・Client自動再送は追加しない。認証・全体アカウント管理は[工程2-B](auth.md#auth-implementation)で対応。業務APIの全経路照合・コード変更・実行検証は未実施。
 
 ### 本文不要操作・Decimal文字列（DEC-403・440・442）
 

@@ -183,7 +183,7 @@ public sealed partial class ReceiptWriteApiTests
         var account = await f.App.AddAccountAsync();
         f.App.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id,role,joined_at_utc,revision,person_id) VALUES('{DbUuid(f.Ledger)}','{account.UserId}','Admin','2026-11-10','{DbUuid(Guid.NewGuid())}',NULL)");
         using var other = f.App.Client(); var options = await f.App.BeginAsync(other);
-        using var login = await f.App.VerifyAsync(other, f.App.AssertionFor(options, account.UserId, account.CredentialId)); Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        using var login = await f.App.VerifyAsync(other, f.App.AssertionFor(options, account.UserId, account.CredentialId)); Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
         await LoginTestApp.CsrfAsync(other); var before = f.Snapshot(); using var response = await other.PostAsJsonAsync(f.Root, input);
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode); Assert.Equal("request_conflict", (await response.Content.ReadFromJsonAsync<JsonObject>())!["code"]!.GetValue<string>());
         Assert.Equal(before, f.Snapshot());

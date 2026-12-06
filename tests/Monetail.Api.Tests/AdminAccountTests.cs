@@ -70,7 +70,7 @@ public class AdminAccountTests
         using var ordinary = app.Client();
         var options = await app.BeginAsync(ordinary);
         using var login = await app.VerifyAsync(ordinary, app.AssertionFor(options, other.UserId, other.CredentialId));
-        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
         var before = app.Database.Snapshot(app.Database.Tables());
         using var forbidden = await ordinary.GetAsync("/admin/accounts?role=Admin&userCode=1");
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);

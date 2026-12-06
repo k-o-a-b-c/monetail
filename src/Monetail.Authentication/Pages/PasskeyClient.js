@@ -28,23 +28,34 @@ function encode(buffer) {
         .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+function normalizeSavedText(value) {
+    return value.replace(/[\r\n\v\f\u0085\u2028\u2029]/g, "").replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
+}
+
 // 匿名・ログイン後の本人に対応するCSRFトークンを、その操作直前に取得する。
 async function send(path, body, method = "POST") {
     const csrfResponse = await fetch("/auth/csrf", { credentials: "same-origin", cache: "no-store" });
     if (!csrfResponse.ok) throw new Error("認証処理を利用できません。時間をおいてやり直してください。");
     const { token } = await csrfResponse.json();
-    const response = await fetch(path, {
-        method, credentials: "same-origin", cache: "no-store",
-        headers: { "Content-Type": "application/json", "X-CSRF-TOKEN": token },
-        body: JSON.stringify(body)
-    });
+    const headers = { "X-CSRF-TOKEN": token };
+    const request = { method, credentials: "same-origin", cache: "no-store", headers };
+    if (body !== undefined) {
+        headers["Content-Type"] = "application/json";
+        request.body = JSON.stringify(body);
+    }
+    const response = await fetch(path, request);
     if (!response.ok) {
         if (response.status === 429) throw new Error("操作が続いています。時間をおいてやり直してください。");
-        if (path.startsWith("/auth/passkeys") && response.status === 409)
+        if (method === "DELETE" && path.startsWith("/auth/passkeys/") && response.status === 409)
             throw new Error("最後のパスキーは削除できません。");
-        const error = new Error("操作を完了できませんでした。もう一度お試しください。");
+        const signedOutRequired = response.status === 409 && /^(?:\/auth\/(?:login|enrollment|self-registration)\/)/.test(path);
+        const error = new Error(signedOutRequired
+            ? "既にログインしています。ログアウトしてからやり直してください。"
+            : "操作を完了できませんでした。もう一度お試しください。");
         error.status = response.status;
-        try { error.code = (await response.json()).code; } catch { /* 本文がない共通拒否も扱う。 */ }
+        if (!path.startsWith("/auth/") && !path.startsWith("/admin/")) {
+            try { error.code = (await response.json()).code; } catch { /* 業務APIでも本文なしの境界拒否を扱う。 */ }
+        }
         throw error;
     }
     return response.status === 204 ? null : response.json();
@@ -108,5 +119,5 @@ async function authenticate(path, body) {
 }
 
 
-window.AuthPasskeys = Object.freeze({ decode, encode, send, authenticate, continueAuthorization, authorizationTarget, readCurrentAccount, needsRecentVerification, explainForbidden });
+window.AuthPasskeys = Object.freeze({ normalizeSavedText, decode, encode, send, authenticate, continueAuthorization, authorizationTarget, readCurrentAccount, needsRecentVerification, explainForbidden });
 })();

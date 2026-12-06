@@ -43,7 +43,7 @@ public sealed class EnrollmentLinkTests
         Assert.Equal(HttpStatusCode.OK, options.StatusCode);
         using var registered = await enrollee.PostAsJsonAsync("/auth/enrollment/verify", new
             { credential = PasskeyEnrollmentTests.Credential(await options.Content.ReadFromJsonAsync<JsonElement>()) });
-        Assert.Equal(HttpStatusCode.OK, registered.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, registered.StatusCode);
     }
 
     [Fact]
@@ -129,7 +129,7 @@ public sealed class EnrollmentLinkTests
             Assert.Equal(HttpStatusCode.OK, options.StatusCode);
             using var verified = await client.PostAsJsonAsync("/auth/enrollment/verify", new
                 { credential = PasskeyEnrollmentTests.Credential(await options.Content.ReadFromJsonAsync<JsonElement>()) });
-            Assert.Equal(HttpStatusCode.OK, verified.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, verified.StatusCode);
         }
     }
 
@@ -215,7 +215,7 @@ public sealed class EnrollmentLinkTests
         Assert.Equal(HttpStatusCode.OK, options.StatusCode);
         using var verified = await client.PostAsJsonAsync("/auth/enrollment/verify", new
             { credential = PasskeyEnrollmentTests.Credential(await options.Content.ReadFromJsonAsync<JsonElement>()) });
-        Assert.Equal(HttpStatusCode.OK, verified.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, verified.StatusCode);
         var name = app.Database.Scalar("SELECT display_name FROM AspNetUsers");
         if (missingName) Assert.IsType<DBNull>(name);
         else Assert.Equal("同じ名前", name);

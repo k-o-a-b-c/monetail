@@ -95,6 +95,10 @@ SQLite移行・旧DB照合テストは[旧版の元DDLと更新SQL](../docs/lega
 - [PasskeyLoginTests](Monetail.Api.Tests/PasskeyLoginTests.cs)・[SelfRegistrationTests](Monetail.Api.Tests/SelfRegistrationTests.cs)でFetch Metadata・OriginとCSRFトークンの判定、事前拒否のチャレンジ非消費・DB非変更、固定HTTPSと信頼プロキシでのHSTS、HTTPのhealth、保護経路のセキュリティヘッダーを確認する。`/tax-rates` の現行実装状況は[API実装台帳](../docs/specs/api/README.md)を参照する。
 - [Webテスト](Monetail.Api.Tests/registration-ui.test.js)で403後の本人情報、入力保持、別アカウントへの非引き継ぎ、再確認後の明示実行を検証する。ブラウザーと認証器の入出力は合成する。実配備のTLS・リバースプロキシおよび実認証器での操作は検証範囲外。
 
+## 認証APIのJSON境界とチャレンジ（工程2-B）
+
+[AuthJsonBoundaryTests](Monetail.Api.Tests/AuthJsonBoundaryTests.cs)と既存のパスキー・管理APIテストで、HTTP境界の415・413と非消費、本文の検証に入った400と単回消費、全5用途の204、Problem Details・PATCHの対応形式通知、本文不要の処理とCSRFヘッダーを検証する。用途別状態・Cookie・同時消費・再起動・容量と、隔離SQLiteの確定条件・ロールバックを維持する。独立認証ホストとNodeによるWeb操作も回帰検証する。
+
 ## WinUI構造検査（新規違反のみ）
 
 `tests.yml` の全PR・main pushで`.github/scripts/check_winui_structure.py`を実行し、差分内の新しい旧画面切替呼出し・WPF/UWP UI参照と、`MainWindow.xaml`への新規画面/`ContentDialog`先行配置を拒否する。既存構造は移行完了まで許容し、Python単体テストで差分行番号・既存許容・正常な`Frame`追加を確認する。MVVM責務・画面寿命・UI動作はこの静的検査では保証せず、レビューとWinUIスモークで確認する。

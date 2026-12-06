@@ -118,7 +118,7 @@ public sealed class AuthLibraryTests
         var attestation = PasskeyEnrollmentTests.Credential(enrollmentOptions, id: credentialId,
             publicParameters: key.ExportParameters(false));
         using var registered = await client.PostAsJsonAsync("/auth/enrollment/verify", new { credential = attestation });
-        Assert.Equal(HttpStatusCode.OK, registered.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, registered.StatusCode);
         using var beforeLogin = await client.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.Unauthorized, beforeLogin.StatusCode);
 
@@ -128,7 +128,7 @@ public sealed class AuthLibraryTests
         var assertion = LoginTestApp.SignAssertion(key, await loginOptions.Content.ReadFromJsonAsync<JsonElement>(),
             invite.AuthUserId, credentialId, count: 1);
         using var signedIn = await client.PostAsJsonAsync("/auth/login/verify", new { credential = assertion });
-        Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, signedIn.StatusCode);
         var sessionCookie = Assert.Single(signedIn.Headers.GetValues("Set-Cookie"),
             cookie => cookie.StartsWith("__Host-Standalone.Session=", StringComparison.Ordinal)).Split(';')[0];
         using var me = await client.GetAsync("/auth/me");

@@ -223,7 +223,7 @@ public sealed class WebAdminAccountTests
         using var optionsResponse = await client.PostAsJsonAsync("/auth/reauthentication/options", new { });
         var options = await optionsResponse.Content.ReadFromJsonAsync<JsonElement>();
         using var verified = await client.PostAsJsonAsync("/auth/reauthentication/verify", new { credential = app.Assertion(options, count: 1) });
-        Assert.Equal(HttpStatusCode.OK, verified.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, verified.StatusCode);
         using var updated = await Note(client, app.UserId, "再確認後");
         Assert.Equal(HttpStatusCode.NoContent, updated.StatusCode);
     }

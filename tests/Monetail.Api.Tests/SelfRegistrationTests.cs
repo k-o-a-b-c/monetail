@@ -33,7 +33,7 @@ public sealed class SelfRegistrationTests
         Assert.Equal("required", options.GetProperty("authenticatorSelection").GetProperty("residentKey").GetString());
         Assert.Equal("required", options.GetProperty("authenticatorSelection").GetProperty("userVerification").GetString());
         using var response = await VerifyAsync(client, PasskeyEnrollmentTests.Credential(options));
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.DoesNotContain(response.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith("__Host-Monetail.Session" + "="));
         Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers WHERE is_enabled=1 AND display_name='表示名' AND Email IS NULL AND PasswordHash IS NULL"));
         Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
@@ -55,7 +55,7 @@ public sealed class SelfRegistrationTests
         var id = RandomNumberGenerator.GetBytes(32);
         var options = await BeginAsync(client);
         using var registered = await VerifyAsync(client, PasskeyEnrollmentTests.Credential(options, id: id, publicParameters: key.ExportParameters(false)));
-        Assert.Equal(HttpStatusCode.OK, registered.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, registered.StatusCode);
         await LoginTestApp.CsrfAsync(client);
         using var begin = await client.PostAsJsonAsync("/auth/login/options", new { timeZone = "Asia/Tokyo" });
         Assert.Equal(HttpStatusCode.OK, begin.StatusCode);
@@ -69,7 +69,7 @@ public sealed class SelfRegistrationTests
             response = new { authenticatorData = WebEncoders.Base64UrlEncode(authData), clientDataJSON = WebEncoders.Base64UrlEncode(clientData), signature = WebEncoders.Base64UrlEncode(signature), userHandle = options.GetProperty("user").GetProperty("id").GetString() },
             clientExtensionResults = new { }
         } });
-        Assert.Equal(HttpStatusCode.OK, loggedIn.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, loggedIn.StatusCode);
         Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions"));
     }
 
@@ -97,7 +97,7 @@ public sealed class SelfRegistrationTests
             using var client = app.Client(ip);
             var options = await BeginAsync(client, new string('名', 100));
             using var response = await VerifyAsync(client, PasskeyEnrollmentTests.Credential(options));
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         }
         Assert.Equal(2L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers"));
     }
@@ -153,8 +153,8 @@ public sealed class SelfRegistrationTests
         _ = await BeginAsync(client);
         using var replacement = await VerifyAsync(client, PasskeyEnrollmentTests.Credential(replaced));
         Assert.Equal(HttpStatusCode.BadRequest, replacement.StatusCode);
-        var challenge = app.Factory.Services.GetRequiredService<EnrollmentChallenges>();
-        var invite = challenge.Add(new("unwritten", "name", [], "synthetic", app.Time.GetUtcNow().AddMinutes(5)), null)!;
+        var challenge = app.Factory.Services.GetRequiredService<PasskeyChallenges<EnrollmentChallenge>>();
+        var invite = challenge.Add(new("unwritten", "name", [], "synthetic"), null, out _)!;
         using var wrongPurpose = app.Client();
         await LoginTestApp.CsrfAsync(wrongPurpose);
         wrongPurpose.DefaultRequestHeaders.Add("Cookie", "__Host-Monetail.SelfRegistration" + "=" + invite);
@@ -172,7 +172,7 @@ public sealed class SelfRegistrationTests
         var options = await BeginAsync(client);
         var credential = PasskeyEnrollmentTests.Credential(options);
         var responses = await Task.WhenAll(VerifyAsync(client, credential), VerifyAsync(client, credential));
-        try { Assert.Equal(new[] { HttpStatusCode.OK, HttpStatusCode.BadRequest }, responses.Select(r => r.StatusCode).Order().ToArray()); }
+        try { Assert.Equal(new[] { HttpStatusCode.NoContent, HttpStatusCode.BadRequest }, responses.Select(r => r.StatusCode).Order().ToArray()); }
         finally { foreach (var response in responses) response.Dispose(); }
         Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM auth_self_registration_completions"));
         Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers"));
@@ -217,7 +217,7 @@ public sealed class SelfRegistrationTests
         var a = await BeginAsync(first);
         var b = await BeginAsync(second);
         var responses = await Task.WhenAll(VerifyAsync(first, PasskeyEnrollmentTests.Credential(a)), VerifyAsync(second, PasskeyEnrollmentTests.Credential(b)));
-        try { Assert.Equal(new[] { HttpStatusCode.OK, HttpStatusCode.TooManyRequests }, responses.Select(r => r.StatusCode).Order().ToArray()); }
+        try { Assert.Equal(new[] { HttpStatusCode.NoContent, HttpStatusCode.TooManyRequests }, responses.Select(r => r.StatusCode).Order().ToArray()); }
         finally { foreach (var response in responses) response.Dispose(); }
         Assert.Equal(100L, app.Database.Scalar("SELECT COUNT(*) FROM auth_self_registration_completions"));
         Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers"));
@@ -234,7 +234,7 @@ public sealed class SelfRegistrationTests
         var second = await BeginAsync(b);
         var id = RandomNumberGenerator.GetBytes(32);
         var responses = await Task.WhenAll(VerifyAsync(a, PasskeyEnrollmentTests.Credential(first, id: id)), VerifyAsync(b, PasskeyEnrollmentTests.Credential(second, id: id)));
-        try { Assert.Equal(new[] { HttpStatusCode.OK, HttpStatusCode.BadRequest }, responses.Select(r => r.StatusCode).Order().ToArray()); }
+        try { Assert.Equal(new[] { HttpStatusCode.NoContent, HttpStatusCode.BadRequest }, responses.Select(r => r.StatusCode).Order().ToArray()); }
         finally { foreach (var response in responses) response.Dispose(); }
         Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers"));
         Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM auth_self_registration_completions"));
@@ -263,7 +263,7 @@ public sealed class SelfRegistrationTests
         app.Time.Advance(TimeSpan.FromMinutes(59));
         var allowed = await BeginAsync(client);
         using var created = await VerifyAsync(client, PasskeyEnrollmentTests.Credential(allowed));
-        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, created.StatusCode);
         // 24時間ちょうどは窓外、48時間より古い行だけが掃除される。
         Assert.Equal(101L, app.Database.Scalar("SELECT COUNT(*) FROM auth_self_registration_completions"));
     }
@@ -274,8 +274,8 @@ public sealed class SelfRegistrationTests
         await using var app = await CreateAsync();
         using var old = app.Client();
         var options = await BeginAsync(old);
-        var challenges = app.Factory.Services.GetRequiredService<SelfRegistrationChallenges>();
-        var id = challenges.Add(new("candidate", "name", "synthetic", app.Time.GetUtcNow().AddMinutes(5)), null)!;
+        var challenges = app.Factory.Services.GetRequiredService<PasskeyChallenges<SelfRegistrationChallenge>>();
+        var id = challenges.Add(new("candidate", "name", "synthetic"), null, out _)!;
         await app.RestartAsync();
         using var restarted = app.Client();
         await LoginTestApp.CsrfAsync(restarted);
@@ -315,7 +315,7 @@ public sealed class SelfRegistrationTests
         for (var i = 0; i < 19; i++)
         {
             using var login = await shared.PostAsJsonAsync("/auth/login/verify", new { credential = new { } });
-            Assert.Equal(HttpStatusCode.Unauthorized, login.StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, login.StatusCode);
         }
         using var twentieth = await shared.PostAsJsonAsync(Root + "/options", new { displayName = " " });
         Assert.Equal(HttpStatusCode.BadRequest, twentieth.StatusCode);
@@ -328,10 +328,10 @@ public sealed class SelfRegistrationTests
     public async Task CapacityIs429AndDoesNotAffectInvitationChallengeCapacity()
     {
         await using var app = await CreateAsync();
-        var self = app.Factory.Services.GetRequiredService<SelfRegistrationChallenges>();
-        var invite = app.Factory.Services.GetRequiredService<EnrollmentChallenges>();
-        for (var i = 0; i < 128; i++) Assert.NotNull(self.Add(new("id", "name", "synthetic", app.Time.GetUtcNow().AddMinutes(5)), null));
-        for (var i = 0; i < 1024; i++) Assert.NotNull(invite.Add(new("id", "name", [], "synthetic", app.Time.GetUtcNow().AddMinutes(5)), null));
+        var self = app.Factory.Services.GetRequiredService<PasskeyChallenges<SelfRegistrationChallenge>>();
+        var invite = app.Factory.Services.GetRequiredService<PasskeyChallenges<EnrollmentChallenge>>();
+        for (var i = 0; i < 1024; i++) Assert.NotNull(self.Add(new("id", "name", "synthetic"), null, out _));
+        for (var i = 0; i < 1024; i++) Assert.NotNull(invite.Add(new("id", "name", [], "synthetic"), null, out _));
         using var client = app.Client();
         await LoginTestApp.CsrfAsync(client);
         using var response = await client.PostAsJsonAsync(Root + "/options", new { displayName = "name" });

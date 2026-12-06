@@ -22,7 +22,7 @@ public class AccountIdentityTests
         using var client = app.Client();
         var options = await app.BeginAsync(client);
         using var login = await app.VerifyAsync(client, app.Assertion(options));
-        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
         var me = await client.GetFromJsonAsync<JsonElement>("/auth/me?userCode=999");
         Assert.Equal(app.UserId, me.GetProperty("authUserId").GetString());
         Assert.Equal("アカウント自身の名前", me.GetProperty("displayName").GetString());
@@ -34,7 +34,7 @@ public class AccountIdentityTests
         Assert.Equal(HttpStatusCode.OK, begin.StatusCode);
         options = await begin.Content.ReadFromJsonAsync<JsonElement>();
         using var verified = await client.PostAsJsonAsync("/auth/reauthentication/verify", new { credential = app.Assertion(options) });
-        Assert.Equal(HttpStatusCode.OK, verified.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, verified.StatusCode);
         me = await client.GetFromJsonAsync<JsonElement>("/auth/me");
         Assert.Equal(expiry, me.GetProperty("expiresAtUtc").GetDateTimeOffset());
         Assert.Equal("アカウント自身の名前", me.GetProperty("displayName").GetString());
@@ -52,7 +52,7 @@ public class AccountIdentityTests
         var options = await begin.Content.ReadFromJsonAsync<JsonElement>();
         var key = RandomNumberGenerator.GetBytes(32);
         using var added = await admin.PostAsJsonAsync("/auth/passkeys/verify", new { credential = app.Attestation(options, key) });
-        Assert.Equal(HttpStatusCode.OK, added.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, added.StatusCode);
         var keys = await admin.GetFromJsonAsync<JsonElement>("/auth/passkeys");
         Assert.Equal(2, keys.GetArrayLength());
         using var created = await admin.PostAsJsonAsync("/admin/accounts", new { requestId = Guid.NewGuid() });
@@ -110,7 +110,7 @@ public class AccountIdentityTests
             var options = await begin.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Equal(name, options.GetProperty("user").GetProperty("displayName").GetString());
             using var completed = await client.PostAsJsonAsync("/auth/enrollment/verify", new { credential = app.Attestation(options, RandomNumberGenerator.GetBytes(32)) });
-            Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, completed.StatusCode);
             Assert.Equal(name, app.Database.Scalar($"SELECT display_name FROM AspNetUsers WHERE Id='{issued.AuthUserId}'"));
             using var anonymous = await client.GetAsync("/auth/me");
             Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
@@ -127,7 +127,7 @@ public class AccountIdentityTests
         using var begin = await client.PostAsJsonAsync("/auth/enrollment/options", new { token = issued.Token(), displayName = "本人が決めた名前" });
         var options = await begin.Content.ReadFromJsonAsync<JsonElement>();
         using var enrolled = await client.PostAsJsonAsync("/auth/enrollment/verify", new { credential = app.Attestation(options, RandomNumberGenerator.GetBytes(32)) });
-        Assert.Equal(HttpStatusCode.OK, enrolled.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, enrolled.StatusCode);
         await using (var scope = app.Factory.Services.CreateAsyncScope())
         {
             await scope.ServiceProvider.GetRequiredService<AuthenticationRevocationService>().RevokeAccountAsync(issued.AuthUserId);
@@ -138,12 +138,12 @@ public class AccountIdentityTests
         options = await recovery.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("本人が決めた名前", options.GetProperty("user").GetProperty("displayName").GetString());
         using var completed = await client.PostAsJsonAsync("/auth/enrollment/verify", new { credential = app.Attestation(options, RandomNumberGenerator.GetBytes(32)) });
-        Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, completed.StatusCode);
         Assert.Equal("本人が決めた名前", app.Database.Scalar($"SELECT display_name FROM AspNetUsers WHERE Id='{issued.AuthUserId}'"));
     }
 
     /// <summary>初回登録待ちのアカウントと有効な登録コードを用意する。</summary>
-    private static async Task<IssuedEnrollmentInvitation> PendingAccountAsync(LoginTestApp app)
+    internal static async Task<IssuedEnrollmentInvitation> PendingAccountAsync(LoginTestApp app)
     {
         await using var scope = app.Factory.Services.CreateAsyncScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<AuthUser>>();

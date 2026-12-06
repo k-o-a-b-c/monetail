@@ -15,17 +15,15 @@ internal static class PasskeyLoginEndpoints
         group.MapGet("/passkey-client.js", (AuthApplication application) => Results.Content(PasskeyWeb.ReadPage("PasskeyClient.js")
             .Replace("/* additional-return-path */ null", JsonSerializer.Serialize(application.AdditionalReturnPath), StringComparison.Ordinal), "text/javascript; charset=utf-8")).AllowAnonymous();
         group.MapGet("/login.js", () => Results.Content(PasskeyWeb.ReadPage("Login.js"), "text/javascript; charset=utf-8")).AllowAnonymous();
-        group.MapPost("/login/options", async (LoginRequest request, HttpContext http, PasskeyLoginService service) =>
+        var login = group.MapGroup("/login").AllowBrowser().AddAuthRequestFilter()
+            .RequireRateLimiting("passkey-authentication").WithMetadata(new RequiresSignedOutBrowser(), new AuthJsonBody());
+        login.MapPost("/options", async (HttpContext http, PasskeyLoginService service) =>
         {
-            var json = await service.BeginAsync(request.TimeZone, http);
-            return json is null ? Rejected() : Results.Content(json, "application/json");
-        }).AllowBrowser().AddAuthRequestFilter().RequireRateLimiting("passkey-authentication");
-        group.MapPost("/login/verify", async (AssertionRequest request, HttpContext http, PasskeyLoginService service) =>
-        {
-            if (request.Credential.ValueKind != JsonValueKind.Object) return Rejected();
-            return await service.CompleteAsync(request.Credential.GetRawText(), http, http.RequestAborted)
-                ? Results.Ok(new { message = "ログインしました。" }) : Rejected();
-        }).AllowBrowser().AddAuthRequestFilter().RequireRateLimiting("passkey-authentication");
+            var request = await AuthJson.ReadAsync<LoginRequest>(http);
+            return (await service.BeginAsync(request.TimeZone, http)).ToResponse(FailureMessage);
+        });
+        login.MapPost("/verify", async (HttpContext http, PasskeyLoginService service) =>
+            (await service.CompleteAsync(http, http.RequestAborted)).ToResponse(FailureMessage));
         group.MapGet("/me", (HttpContext http) =>
         {
             var current = (CurrentSession)http.Items[typeof(CurrentSession)]!;
@@ -44,9 +42,7 @@ internal static class PasskeyLoginEndpoints
         }).RequireAuthorization().AddAuthRequestFilter();
     }
 
-    /// <summary>アカウントやパスキーの有無を明かさず、ログイン失敗を同じ401にする。</summary>
-    private static IResult Rejected() => Results.Json(new { message = "ログインできませんでした。パスキーでの操作をやり直してください。" }, statusCode: 401);
+    private const string FailureMessage = "ログインできませんでした。パスキーでの操作をやり直してください。";
 
-    public sealed record LoginRequest(string? TimeZone);
-    public sealed record AssertionRequest(JsonElement Credential);
+    private sealed record LoginRequest(string? TimeZone);
 }

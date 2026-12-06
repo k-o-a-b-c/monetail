@@ -737,7 +737,7 @@ public sealed class LedgerManagementTests
         var client = app.Client();
         var options = await app.BeginAsync(client);
         using var login = await app.VerifyAsync(client, account is { } user ? app.AssertionFor(options, user.UserId, user.CredentialId) : app.Assertion(options));
-        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
         await LoginTestApp.CsrfAsync(client);
         return client;
     }

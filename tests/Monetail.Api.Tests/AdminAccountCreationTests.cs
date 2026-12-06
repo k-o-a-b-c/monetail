@@ -53,12 +53,12 @@ public class AdminAccountCreationTests
         var options = await begin.Content.ReadFromJsonAsync<JsonElement>();
         var key = RandomNumberGenerator.GetBytes(32);
         using var enrolled = await enrollee.PostAsJsonAsync("/auth/enrollment/verify", new { credential = app.Attestation(options, key) });
-        Assert.Equal(HttpStatusCode.OK, enrolled.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, enrolled.StatusCode);
         using var notLoggedIn = await enrollee.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.Unauthorized, notLoggedIn.StatusCode);
         options = await app.BeginAsync(enrollee);
         using var loggedIn = await app.VerifyAsync(enrollee, app.AssertionFor(options, id, key));
-        Assert.Equal(HttpStatusCode.OK, loggedIn.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, loggedIn.StatusCode);
         var me = await enrollee.GetFromJsonAsync<JsonElement>("/auth/me");
         Assert.False(me.TryGetProperty("userCode", out _));
         Assert.False(me.TryGetProperty("adminNote", out _));
@@ -133,7 +133,7 @@ public class AdminAccountCreationTests
         using var another = app.Client();
         var options = await app.BeginAsync(another);
         using var login = await app.VerifyAsync(another, app.AssertionFor(options, other.UserId, other.CredentialId));
-        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
         await LoginTestApp.CsrfAsync(another);
         var before = app.Database.Snapshot(app.Database.Tables());
         using var wrongAdmin = await CreateAsync(another, request);

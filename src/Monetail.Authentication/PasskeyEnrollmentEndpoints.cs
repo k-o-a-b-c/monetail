@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Monetail.Authentication;
@@ -15,23 +14,18 @@ internal static class PasskeyEnrollmentEndpoints
             ? Results.Content(PasskeyWeb.ReadPage("Enrollment.html", application).Replace("data-registration=\"invitation\"", "data-registration=\"public\""), "text/html; charset=utf-8")
             : Results.StatusCode(403));
         group.MapGet("/enroll.js", () => Results.Content(PasskeyWeb.ReadPage("Enrollment.js"), "text/javascript; charset=utf-8"));
-        group.MapPost("/enrollment/options", async (EnrollmentRequest request, HttpContext http, PasskeyEnrollmentService service) =>
+        var enrollment = group.MapGroup("/enrollment").AllowBrowser().AddAuthRequestFilter()
+            .RequireRateLimiting("passkey-authentication").WithMetadata(new RequiresSignedOutBrowser(), new AuthJsonBody());
+        enrollment.MapPost("/options", async (HttpContext http, PasskeyEnrollmentService service) =>
         {
-            var json = await service.BeginAsync(request.Token, request.DisplayName, http, http.RequestAborted);
-            return json is null ? Rejected() : Results.Content(json, "application/json");
-        }).AllowBrowser().AddAuthRequestFilter().RequireRateLimiting("passkey-authentication");
-        group.MapPost("/enrollment/verify", async (AttestationRequest request, HttpContext http, PasskeyEnrollmentService service) =>
-        {
-            if (request.Credential.ValueKind != JsonValueKind.Object) return Rejected();
-            return await service.CompleteAsync(request.Credential.GetRawText(), http, http.RequestAborted)
-                ? Results.Ok(new { message = "パスキーを登録しました。" }) : Rejected();
-        }).AllowBrowser().AddAuthRequestFilter().RequireRateLimiting("passkey-authentication");
+            var request = await AuthJson.ReadAsync<EnrollmentRequest>(http);
+            return (await service.BeginAsync(request.Token, request.DisplayName, http, http.RequestAborted)).ToResponse(FailureMessage);
+        });
+        enrollment.MapPost("/verify", async (HttpContext http, PasskeyEnrollmentService service) =>
+            (await service.CompleteAsync(http, http.RequestAborted)).ToResponse(FailureMessage));
     }
 
-    /// <summary>対象アカウントの情報を明かさず、登録失敗を同じ応答にする。</summary>
-    private static IResult Rejected() => Results.BadRequest(new { message = "登録を完了できませんでした。招待リンクを確認し、必要なら発行者へ連絡してください。" });
+    private const string FailureMessage = "登録を完了できませんでした。招待リンクを確認し、必要なら発行者へ連絡してください。";
 
-    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-    public sealed record EnrollmentRequest(string? Token, string? DisplayName);
-    public sealed record AttestationRequest(JsonElement Credential);
+    private sealed record EnrollmentRequest([property: JsonRequired] string Token, string? DisplayName);
 }

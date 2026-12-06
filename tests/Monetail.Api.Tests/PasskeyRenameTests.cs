@@ -36,7 +36,7 @@ public sealed class PasskeyRenameTests
         using var me = await client.GetAsync("/auth/me"); Assert.Equal(HttpStatusCode.OK, me.StatusCode);
         using var next = app.Client(); var options = await app.BeginAsync(next);
         using var signedIn = await app.VerifyAsync(next, app.Assertion(options));
-        Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, signedIn.StatusCode);
         Assert.Equal("自宅のパスキー", (await KeyAsync(app)).Name);
     }
 
@@ -71,7 +71,7 @@ public sealed class PasskeyRenameTests
         using var edge = await RenameAsync(client, app.CredentialId, "  " + name + "  "); Assert.Equal(HttpStatusCode.NoContent, edge.StatusCode);
         var options = await client.PostAsJsonAsync("/auth/passkeys/options", new { });
         var creation = await options.Content.ReadFromJsonAsync<JsonElement>(); var id = RandomNumberGenerator.GetBytes(32);
-        using var added = await client.PostAsJsonAsync("/auth/passkeys/verify", new { credential = app.Attestation(creation, id) }); Assert.Equal(HttpStatusCode.OK, added.StatusCode);
+        using var added = await client.PostAsJsonAsync("/auth/passkeys/verify", new { credential = app.Attestation(creation, id) }); Assert.Equal(HttpStatusCode.NoContent, added.StatusCode);
         using var duplicate = await RenameAsync(client, id, name); Assert.Equal(HttpStatusCode.NoContent, duplicate.StatusCode);
         var before = app.Database.Snapshot(app.Database.Tables());
         using var unchanged = await RenameAsync(client, id, name); Assert.Equal(HttpStatusCode.NoContent, unchanged.StatusCode);
@@ -140,7 +140,7 @@ public sealed class PasskeyRenameTests
         var login = app.VerifyAsync(next, app.Assertion(challenge, count: 2));
         await Task.WhenAll(rename, login);
         using var renamed = await rename; using var loggedIn = await login;
-        Assert.Equal(HttpStatusCode.NoContent, renamed.StatusCode); Assert.Equal(HttpStatusCode.OK, loggedIn.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, renamed.StatusCode); Assert.Equal(HttpStatusCode.NoContent, loggedIn.StatusCode);
         var key = await KeyAsync(app); Assert.Equal("同時変更", key.Name); Assert.Equal(2u, key.SignCount);
     }
 
