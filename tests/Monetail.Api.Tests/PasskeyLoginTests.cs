@@ -31,6 +31,7 @@ public class PasskeyLoginTests
     [Theory]
     [InlineData("9D4E482F4DFE4C83A3CD5AAF6004F0E6")]
     [InlineData("9D4E482F-4DFE-7C83-A3CD-5AAF6004F0E6")]
+    [InlineData("9D4E482F-4DFE-4C83-73CD-5AAF6004F0E6")]
     public async Task InvalidStoredAccountIdCannotEstablishASession(string accountId)
     {
         await using var app = await LoginTestApp.CreateAsync();
