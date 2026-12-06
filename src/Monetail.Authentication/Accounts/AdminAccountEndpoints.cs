@@ -12,16 +12,18 @@ internal static class AdminAccountEndpoints
             .RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy).AddAuthRequestFilter();
         app.MapGet("/admin/account-management.js", () => Results.Content(PasskeyWeb.ReadPage("AdminAccounts.js"), "text/javascript; charset=utf-8"))
             .RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy).AddAuthRequestFilter();
-        app.MapPatch("/admin/accounts/{id}/admin-note", async Task<IResult> (string id, UpdateNoteRequest request, HttpContext http, AdminAccountProvisioningService service) =>
+        app.MapPatch("/admin/accounts/{id}/admin-note", async Task<IResult> (string id, HttpContext http, AdminAccountProvisioningService service) =>
         {
-            if (request.AdminNote?.Length > AccountAdminNote.MaxLength) return InvalidNote();
-            return await service.UpdateNoteAsync(id, request.AdminNote, http, http.RequestAborted) switch
+            var request = await AuthJson.ReadAsync<UpdateNoteRequest>(http);
+            var note = AuthText.Normalize(request.AdminNote);
+            if (note?.Length > AccountAdminNote.MaxLength) return InvalidNote();
+            return await service.UpdateNoteAsync(id, note, http, http.RequestAborted) switch
             {
                 AccountNoteUpdateStatus.Updated => Results.NoContent(),
                 AccountNoteUpdateStatus.NotFound => Results.NotFound(),
                 _ => Results.StatusCode(403)
             };
-        }).RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
+        }).WithMetadata(new AuthJsonBody()).RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
             .RequireAuthorization(RecentPasskeyRequirement.PolicyName).AddAuthRequestFilter()
             .RequireRateLimiting("passkey-authentication");
         app.MapDelete("/admin/accounts/{id}/enrollment-invitation", async Task<IResult> (string id, HttpContext http, AdminAccountProvisioningService service) =>
@@ -38,19 +40,21 @@ internal static class AdminAccountEndpoints
         app.MapGet("/admin/accounts", (HttpContext http, AdminAccountService service) => service.ListAsync(http.RequestAborted))
             .RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
             .AddAuthRequestFilter();
-        app.MapPost("/admin/accounts", async Task<IResult> (CreateAccountRequest request, HttpContext http, AdminAccountProvisioningService service) =>
+        app.MapPost("/admin/accounts", async Task<IResult> (HttpContext http, AdminAccountProvisioningService service) =>
         {
-            if (request.RequestId == Guid.Empty) return Results.BadRequest(new { message = "要求IDを指定してください。" });
-            if (request.AdminNote?.Length > AccountAdminNote.MaxLength) return InvalidNote();
-            var result = await service.CreateAsync(request.RequestId, http, http.RequestAborted, request.AdminNote);
+            var request = await AuthJson.ReadAsync<CreateAccountRequest>(http);
+            var note = AuthText.Normalize(request.AdminNote);
+            if (request.RequestId == Guid.Empty) return AuthProblems.Create(400, "要求IDを指定してください。");
+            if (note?.Length > AccountAdminNote.MaxLength) return InvalidNote();
+            var result = await service.CreateAsync(request.RequestId, http, http.RequestAborted, note);
             return result.Status switch
             {
                 AccountCreationStatus.Created => Results.Json(result.Response, statusCode: 201),
                 AccountCreationStatus.Replayed => Results.Ok(result.Response),
-                AccountCreationStatus.RequestConflict => Results.Conflict(new { message = "この要求IDは別の発行操作で使用済みです。" }),
-                _ => Results.Json(new { message = "操作を完了できませんでした。本人確認をやり直してください。" }, statusCode: 403)
+                AccountCreationStatus.RequestConflict => AuthProblems.Create(409, "この要求IDは別の発行操作で使用済みです。"),
+                _ => AuthProblems.Create(403, "操作を完了できませんでした。本人確認をやり直してください。")
             };
-        }).RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
+        }).WithMetadata(new AuthJsonBody()).RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
             .RequireAuthorization(RecentPasskeyRequirement.PolicyName).AddAuthRequestFilter()
             .RequireRateLimiting("passkey-authentication");
         app.MapPost("/admin/accounts/{id}/enrollment-invitation", async Task<IResult> (string id, HttpContext http, AdminAccountProvisioningService service) =>
@@ -59,9 +63,9 @@ internal static class AdminAccountEndpoints
             return result.Status switch
             {
                 EnrollmentInvitationReissueStatus.Issued => Results.Ok(result.Invitation),
-                EnrollmentInvitationReissueStatus.NotFound => Results.NotFound(new { message = "対象アカウントを確認できません。" }),
-                EnrollmentInvitationReissueStatus.NotEligible => Results.Conflict(new { message = "利用中または状態が変わったアカウントです。未登録・パスキーなしの場合だけ再発行できます。" }),
-                _ => Results.Json(new { message = "操作を完了できませんでした。本人確認をやり直してください。" }, statusCode: 403)
+                EnrollmentInvitationReissueStatus.NotFound => AuthProblems.Create(404, "対象アカウントを確認できません。"),
+                EnrollmentInvitationReissueStatus.NotEligible => AuthProblems.Create(409, "利用中または状態が変わったアカウントです。未登録・パスキーなしの場合だけ再発行できます。"),
+                _ => AuthProblems.Create(403, "操作を完了できませんでした。本人確認をやり直してください。")
             };
         }).RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
             .RequireAuthorization(RecentPasskeyRequirement.PolicyName).AddAuthRequestFilter()
@@ -69,11 +73,9 @@ internal static class AdminAccountEndpoints
     }
 
     /// <summary>再送識別子だけを受け付け、未対応の項目の追加指定を拒否する。</summary>
-    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-    public sealed record CreateAccountRequest([property: JsonRequired] Guid RequestId, string? AdminNote = null);
+    private sealed record CreateAccountRequest([property: JsonRequired] Guid RequestId, string? AdminNote = null);
 
-    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-    public sealed record UpdateNoteRequest([property: JsonRequired] string? AdminNote);
+    private sealed record UpdateNoteRequest([property: JsonRequired] string? AdminNote);
 
-    private static IResult InvalidNote() => Results.BadRequest(new { message = "招待先メモは100文字以内で入力してください。" });
+    private static IResult InvalidNote() => AuthProblems.Create(400, "招待先メモは100文字以内で入力してください。", "adminNote");
 }

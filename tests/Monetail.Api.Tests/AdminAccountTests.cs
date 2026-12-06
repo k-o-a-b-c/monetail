@@ -70,7 +70,7 @@ public class AdminAccountTests
         using var ordinary = app.Client();
         var options = await app.BeginAsync(ordinary);
         using var login = await app.VerifyAsync(ordinary, app.AssertionFor(options, other.UserId, other.CredentialId));
-        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
         var before = app.Database.Snapshot(app.Database.Tables());
         using var forbidden = await ordinary.GetAsync("/admin/accounts?role=Admin&userCode=1");
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
@@ -165,8 +165,12 @@ public class AdminAccountTests
         var before = app.Database.Snapshot(app.Database.Tables());
         using var result = await client.GetAsync("/admin/accounts");
         Assert.Equal(HttpStatusCode.ServiceUnavailable, result.StatusCode);
+        Assert.Equal("application/problem+json", result.Content.Headers.ContentType?.MediaType);
         var body = await result.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("認証処理を利用できません。時間をおいてやり直してください。", body.GetProperty("message").GetString());
+        Assert.Equal("about:blank", body.GetProperty("type").GetString());
+        Assert.Equal(503, body.GetProperty("status").GetInt32());
+        Assert.Equal("認証処理を利用できません。時間をおいてやり直してください。", body.GetProperty("detail").GetString());
+        Assert.False(body.TryGetProperty("message", out _));
         Assert.False(result.Headers.Contains("Set-Cookie"));
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }

@@ -25,16 +25,16 @@ public static class PasskeyWeb
         services.AddScoped<AuthRequestFilter>();
         services.AddScoped<AdminAccountService>();
         services.AddScoped<AdminAccountProvisioningService>();
-        services.AddSingleton<EnrollmentChallenges>();
+        AddChallenges<EnrollmentChallenge>(services, application, "Enrollment");
         services.AddScoped<PasskeyEnrollmentService>();
-        services.AddSingleton<SelfRegistrationChallenges>();
+        AddChallenges<SelfRegistrationChallenge>(services, application, "SelfRegistration");
         services.AddSingleton<SelfRegistrationAttemptLimiter>();
         services.AddScoped<SelfRegistrationService>();
-        services.AddSingleton<LoginChallenges>();
+        AddChallenges<LoginChallenge>(services, application, "Login");
         services.AddScoped<PasskeyLoginService>();
-        services.AddSingleton<ReauthenticationChallenges>();
+        AddChallenges<ReauthenticationChallenge>(services, application, "Reauthentication");
         services.AddScoped<PasskeyReauthenticationService>();
-        services.AddSingleton<PasskeyAdditionChallenges>();
+        AddChallenges<PasskeyAdditionChallenge>(services, application, "PasskeyAddition");
         services.AddSingleton<AuthenticationAttemptLimiter>();
         services.AddScoped<PasskeyManagementService>();
         services.AddScoped<IAuthorizationHandler, RecentPasskeyHandler>();
@@ -76,6 +76,7 @@ public static class PasskeyWeb
         services.AddAntiforgery(options =>
         {
             options.HeaderName = "X-CSRF-TOKEN";
+            options.SuppressReadingTokenFromFormBody = true;
             options.Cookie.Name = application.CookieName("Csrf");
             options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
             options.Cookie.HttpOnly = true;
@@ -110,6 +111,10 @@ public static class PasskeyWeb
         });
         services.AddDesktopOAuth(oauth, settings, application);
     }
+
+    private static void AddChallenges<T>(IServiceCollection services, AuthApplication application, string cookie) =>
+        services.AddSingleton(provider => new PasskeyChallenges<T>(provider.GetRequiredService<TimeProvider>(),
+            application.CookieName(cookie)));
 
     /// <summary>認証・管理・追加保護経路のHTTPS境界と、保護APIの既定認証を構成する。</summary>
     public static void MapAuthenticationWeb(this WebApplication app, params string[] additionalProtectedPaths)

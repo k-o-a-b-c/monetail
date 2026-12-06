@@ -29,11 +29,11 @@ internal sealed class LoginTestApp : IAsyncDisposable
     private readonly ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
 
     /// <summary>有効アカウントとテスト公開鍵を用意する。</summary>
-    public static async Task<LoginTestApp> CreateAsync()
+    public static async Task<LoginTestApp> CreateAsync(bool publicRegistration = false)
     {
         var app = new LoginTestApp();
         await app.Database.InitializeAsync();
-        app.Factory = app.NewFactory();
+        app.Factory = app.NewFactory(publicRegistration);
         await using var scope = app.Factory.Services.CreateAsyncScope();
         var issued = (await scope.ServiceProvider.GetRequiredService<AdminProvisioningService>().InitializeAdminAsync())!;
         app.UserId = issued.AuthUserId;
@@ -54,9 +54,10 @@ internal sealed class LoginTestApp : IAsyncDisposable
     }
 
     /// <summary>同じ永続キーとDBを使い、プロセス再起動相当のホストを構築する。</summary>
-    public WebApplicationFactory<Program> NewFactory() => new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+    public WebApplicationFactory<Program> NewFactory(bool publicRegistration = false) => new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
     {
         builder.UseApiTestSettings(Database);
+        if (publicRegistration) builder.UseSetting("Registration:Mode", "Public");
         builder.ConfigureServices(services =>
         {
             services.AddSingleton<TimeProvider>(Time);
@@ -158,7 +159,7 @@ internal sealed class LoginTestApp : IAsyncDisposable
     {
         var options = await BeginAsync(client, zone);
         using var response = await VerifyAsync(client, Assertion(options, count: count));
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         SessionCookie = response.Headers.GetValues("Set-Cookie").Single(value => value.StartsWith("__Host-Monetail.Session" + "=", StringComparison.Ordinal));
     }
 

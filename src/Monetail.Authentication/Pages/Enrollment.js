@@ -18,7 +18,7 @@
         const login = document.getElementById("login");
         const heading = document.getElementById("heading");
         const message = document.getElementById("message");
-        const { send, decode, encode, authenticate, continueAuthorization } = window.AuthPasskeys;
+        const { normalizeSavedText, send, decode, encode, authenticate, continueAuthorization } = window.AuthPasskeys;
         function invalidInvitation() {
             form.hidden = true;
             message.textContent = "この招待リンクでは登録できません。リンクを確認するか、発行者へ連絡してください。登録できたパスキーがある場合はログインをお試しください。";
@@ -30,7 +30,7 @@
             event.preventDefault();
             if (register.disabled) return;
             nameError.textContent = "";
-            const displayName = name.value.trim();
+            const displayName = normalizeSavedText(name.value);
             if (!displayName || displayName.length > 100) {
                 nameError.textContent = "表示名を100文字以内で入力してください。";
                 name.focus();

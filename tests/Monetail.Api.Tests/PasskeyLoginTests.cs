@@ -28,7 +28,7 @@ public class PasskeyLoginTests
         Assert.Empty(options.GetProperty("allowCredentials").EnumerateArray());
         Assert.Equal("required", options.GetProperty("userVerification").GetString());
         using var response = await app.VerifyAsync(client, app.Assertion(options, count: 1));
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         var cookie = response.Headers.GetValues("Set-Cookie").Single(value => value.StartsWith("__Host-Monetail.Session" + "=", StringComparison.Ordinal));
         Assert.Contains("secure", cookie);
         Assert.Contains("httponly", cookie);
@@ -81,9 +81,9 @@ public class PasskeyLoginTests
         var options = await app.BeginAsync(client);
         var before = app.Database.Snapshot(app.Database.Tables());
         using var response = await app.VerifyAsync(client, app.Assertion(options, corruption));
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         using var replay = await app.VerifyAsync(client, app.Assertion(options));
-        Assert.Equal(HttpStatusCode.Unauthorized, replay.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
         await app.LoginAsync(client);
     }
@@ -105,7 +105,7 @@ public class PasskeyLoginTests
         }
         var before = app.Database.Snapshot(app.Database.Tables());
         using var response = await app.VerifyAsync(client, app.Assertion(options));
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal(change == "disabled" ? HttpStatusCode.Forbidden : HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 
@@ -118,15 +118,15 @@ public class PasskeyLoginTests
         using var other = app.Client();
         await LoginTestApp.CsrfAsync(other);
         using var stolen = await app.VerifyAsync(other, app.Assertion(options));
-        Assert.Equal(HttpStatusCode.Unauthorized, stolen.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, stolen.StatusCode);
         using var wrongPurpose = await owner.PostAsJsonAsync("/auth/enrollment/verify", new { credential = app.Assertion(options) });
         Assert.Equal(HttpStatusCode.BadRequest, wrongPurpose.StatusCode);
         var assertion = app.Assertion(options);
         var responses = await Task.WhenAll(app.VerifyAsync(owner, assertion), app.VerifyAsync(owner, assertion));
         try
         {
-            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
-            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Unauthorized);
+            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.NoContent);
+            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.BadRequest);
             Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions"));
         }
         finally { foreach (var response in responses) response.Dispose(); }
@@ -150,7 +150,7 @@ public class PasskeyLoginTests
         unfinished.DefaultRequestHeaders.Add("Cookie", challengeCookie);
         await LoginTestApp.CsrfAsync(unfinished);
         using var verify = await app.VerifyAsync(unfinished, app.Assertion(options));
-        Assert.Equal(HttpStatusCode.Unauthorized, verify.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, verify.StatusCode);
         Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions"));
     }
 
@@ -340,7 +340,7 @@ public class PasskeyLoginTests
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
         await LoginTestApp.CsrfAsync(client);
         using var loggedIn = await app.VerifyAsync(client, assertion);
-        Assert.Equal(HttpStatusCode.OK, loggedIn.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, loggedIn.StatusCode);
     }
 
     [Fact]
@@ -381,8 +381,8 @@ public class PasskeyLoginTests
             app.VerifyAsync(second, app.Assertion(secondOptions, count: 1)));
         try
         {
-            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
-            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Unauthorized);
+            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.NoContent);
+            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.BadRequest);
             Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions"));
         }
         finally { foreach (var response in responses) response.Dispose(); }

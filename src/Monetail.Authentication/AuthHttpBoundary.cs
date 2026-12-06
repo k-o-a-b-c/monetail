@@ -42,13 +42,34 @@ public static class AuthHttpBoundary
         if (endpoint.Metadata.Contains(typeof(AuthRequestFilter)) &&
             await http.RequestServices.GetRequiredService<AuthRequestFilter>().CheckAsync(http, encoded) is { } failure)
         {
-            await failure.ExecuteAsync(http);
+            await AuthRequestFilter.AsAuthProblem(failure).ExecuteAsync(http);
             return;
         }
         if (encoded)
         {
             RejectEncoding(http.Response);
             return;
+        }
+        if (endpoint.Metadata.GetMetadata<AuthJsonBody>() is not null &&
+            !(http.Request.GetTypedHeaders().ContentType is { } contentType &&
+                contentType.MediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase)))
+        {
+            if (HttpMethods.IsPatch(http.Request.Method)) http.Response.Headers["Accept-Patch"] = "application/json";
+            http.Response.StatusCode = StatusCodes.Status415UnsupportedMediaType;
+            return;
+        }
+        if (endpoint.Metadata.GetMetadata<RequiresSignedOutBrowser>() is not null)
+        {
+            if (http.Items.ContainsKey(SessionCookieEvents.StoreFailureKey))
+            {
+                http.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                return;
+            }
+            if (http.Items.ContainsKey(typeof(CurrentSession)))
+            {
+                await AuthProblems.Create(409, "既にログインしています。ログアウトしてからやり直してください。").ExecuteAsync(http);
+                return;
+            }
         }
         await next(http);
     }
@@ -59,3 +80,6 @@ public static class AuthHttpBoundary
         response.StatusCode = StatusCodes.Status415UnsupportedMediaType;
     }
 }
+
+internal sealed class AuthJsonBody;
+internal sealed class RequiresSignedOutBrowser;

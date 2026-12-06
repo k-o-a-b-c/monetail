@@ -36,7 +36,7 @@
 
 - 固定HTTPSオリジンとHostを検証し、信頼するプロキシの転送情報だけを使用する。応答のセキュリティヘッダーは[下記の共通契約](#webセキュリティヘッダー)に従う。資格情報付きの任意CORSは許可しない。
 - Cookieで実行するPOST・PATCH・PUT・DELETEと、ログイン前に使うブラウザー専用POSTは、ASP.NET Core標準のクロスオリジンCSRF保護（`ICsrfProtection`）とCSRFトークン検証（`IAntiforgery`）の両方を通過する必要がある。クロスオリジン保護の不許可は403、CSRFトークン不正は400。有効なBearerの両対応APIではCookie用の両検証を行わない。OAuthのトークン交換は[標準の検証](oauth.md#トークン交換)を使用する。
-- クロスオリジン判定は[ASP.NET Core 11.0.0の標準実装](https://github.com/dotnet/aspnetcore/blob/v11.0.0/src/DefaultBuilder/src/Internal/DefaultCsrfProtection.cs)に従う。`Sec-Fetch-Site` を優先し、`same-origin` または `none` は許可、その他の非空値は原則拒否する。ヘッダーがなければ `Origin` と要求のscheme・Hostを照合し、両ヘッダーがなければ許可する。これらの許可はCSRFトークン検証や認証・認可を省略する理由としない。資格情報付きクロスオリジンCORSの信頼先は追加しない。固定HTTPS・Host検証とWebAuthn固有のOrigin／RP ID検証は別の境界として維持する。
+- クロスオリジン判定は[ASP.NET Core 11.0.0の標準実装](https://github.com/dotnet/aspnetcore/blob/v11.0.0/src/DefaultBuilder/src/Internal/DefaultCsrfProtection.cs)に従う。`Sec-Fetch-Site` を優先し、`same-origin` または `none` は許可、その他の非空値は原則拒否する。ヘッダーがなければ `Origin` と要求のscheme・Hostを照合し、両ヘッダーがなければ許可する。これらの許可はCSRFトークン検証や認証・認可を省略する理由としない。CSRFトークンは `X-CSRF-TOKEN` ヘッダーから検証し、フォーム本文からは取得しない。資格情報付きクロスオリジンCORSの信頼先は追加しない。固定HTTPS・Host検証とWebAuthn固有のOrigin／RP ID検証は別の境界として維持する。
 - セッションCookieは `__Host-Monetail.Session`。Secure、HttpOnly、SameSite=Lax、Path=/、Domainなしとし、[固定期限](sessions.md#固定期限と失効)で失効する。一時チャレンジも用途ごとに独立した `__Host-`・Secure・HttpOnly・SameSite=Lax・Path=/・DomainなしのCookieで結び付ける。
 - 生トークン、Cookie、WebAuthn応答を通常ログ・監査ログ・エラーに出さない。利用者に秘密鍵・生体情報・端末のPINを送信させない。
 
@@ -61,7 +61,7 @@
 ## 本文と入力
 
 - Monetail独自のJSON要求は `application/json`、BOMなしUTF-8。charsetは省略またはUTF-8。文字コード・Unicodeの受付条件は[共通JSONの形式](../common/validation.md#jsonクエリ)に従い、認証固有の検証順序を適用する。キーの大小文字を区別し、未知キー、重複キー、不正な型、必須キーの欠落、不正なUnicode（単独サロゲートを含む）は400。項目ごとのnull・省略は個別仕様に従う。JSON本文を要求する操作ではContent-Typeの欠落・未対応のメディアタイプはHTTP境界で415とする。PATCHのメディアタイプ不適合による415では[共通の対応形式通知](../common/http.md#patchの対応形式通知)を適用する。メディアタイプが適合していても、UTF-8以外のcharset指定、BOM付き本文、不正なUTF-8、JSON構文不正は入力不正として400とする。不正文字の置換・文字コード変換は行わない。
-- 本文不要の操作ではClientは要求本文を送信せず、APIは本文を解析・検証・使用しない。本文の存在だけを理由に拒否せず、未読本文の処理はHTTPサーバーの標準機能に委ねる。HTTP境界の不正要求・認証・認可・回数制限・圧縮制限は維持する。POST・PATCH・DELETEの上限は64 KiBで、超過は413。OAuthのフォームは個別契約に従う。
+- 本文不要の操作ではClientは要求本文を送信せず、APIは本文を解析・検証・使用しない。本文の存在だけを理由に拒否せず、未読本文の処理はHTTPサーバーの標準機能に委ねる。HTTP境界の不正要求・認証・認可・回数制限・圧縮制限は維持する。POST・PATCH・DELETEの上限は64 KiBで、超過は413。本文不要の操作では `Content-Length` で64 KiB超過が判明する場合に413とし、長さが不明な本文は標準HTTPサーバーの未読処理に委ねる。上限確認だけを目的に本文を読み捨てない。OAuthのフォームは個別契約に従う。
 - 圧縮の適用対象外となる経路、拒否状態・通知ヘッダー、HTTP境界エラー相互の優先順位は[共通HTTPの圧縮境界](../common/http.md#http本文の圧縮)に従う。
 - `displayName`、パスキーの `name`、`adminNote` の保存用正規化は[DEC-383のフリーテキスト契約](../common/validation.md#正規化と文字数)に従う。トークン・識別子・地域ID・WebAuthn資格情報は対象外。
 
@@ -92,7 +92,7 @@
 | 招待登録 | `__Host-Monetail.Enrollment` |
 | 自己登録 | `__Host-Monetail.SelfRegistration` |
 
-- 同じブラウザーと用途に固定する。同じブラウザー・用途の再開始では前のチャレンジを無効化し、再起動で未完了分を破棄する。本人再確認・パスキー追加はアカウントと開始セッションにも固定する。招待登録は対象アカウントと招待、自己登録は候補アカウントと表示名に結び付ける。
+- 同じブラウザーと用途に固定する。同じブラウザー・用途の再開始では要求のCookieに対応する旧チャレンジを無効化し、再起動で未完了分を破棄する。同時開始で複数のチャレンジが一時的に保持されることは許容し、新たなブラウザー識別子は設けない。本人再確認・パスキー追加はアカウントと開始セッションにも固定する。招待登録は対象アカウントと招待、自己登録は候補アカウントと表示名に結び付ける。
 - 検証に入ると原子的に単回消費する。成功、WebAuthn検証失敗、文字エンコーディング・JSON構文・資格情報の形式不正、検証開始後の保存先障害でも再利用を認めない。Content-Typeの欠落・未対応のメディアタイプによる415、その他のHTTP境界、認証・認可（直近本人確認を含む）、クロスオリジンCSRF保護・CSRFトークン検証、回数制限、ログイン済み状態・登録モードによる事前拒否では消費しない。これらの事前条件を満たしてチャレンジ検証に進んだ後は、成否にかかわらず再利用を認めない。検証を再試行する場合は新しいチャレンジを取得する。
 - 期限切れ・再利用・不一致は400。保持容量超過はすべて429。チャレンジの消費と、招待トークンの登録成功時の消費は別に扱う。
 

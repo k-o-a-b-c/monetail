@@ -1,6 +1,6 @@
 "use strict";
 (() => {
-const { send, authenticate, readCurrentAccount, needsRecentVerification, explainForbidden } = window.AuthPasskeys;
+const { normalizeSavedText, send, authenticate, readCurrentAccount, needsRecentVerification, explainForbidden } = window.AuthPasskeys;
 const el = id => document.getElementById(id);
 const labels = { invited: "招待中", unregistered: "未登録・招待なし", active: "利用中", suspended: "停止中" };
 const states = Object.keys(labels);
@@ -133,7 +133,7 @@ function showForbidden(recovery, notice) {
 }
 async function perform(verifyOnly = false) {
     if (busy || !draft || (verifyOnly ? el("verify").hidden : el("confirm").hidden)) return;
-    if (el("note").value.length > 100) { el("dialog-message").textContent = "招待先メモは100文字以内で入力してください。"; return; }
+    if (normalizeSavedText(el("note").value).length > 100) { el("dialog-message").textContent = "招待先メモは100文字以内で入力してください。"; return; }
     setBusy(true); el("verify").hidden = true;
     const notice = el("dialog-message");
     let verifying = false;
@@ -142,7 +142,7 @@ async function perform(verifyOnly = false) {
         if (verifyOnly || needsRecentVerification(current)) {
             verifying = true;
             el("dialog-message").textContent = "端末でパスキーを選んで本人確認してください。";
-            await authenticate("/auth/reauthentication", {});
+            await authenticate("/auth/reauthentication");
             if (!await identity(notice)) return;
             verifying = false;
             if (verifyOnly) {
@@ -154,7 +154,7 @@ async function perform(verifyOnly = false) {
         const base = "/admin/accounts", target = base + "/" + encodeURIComponent(draft.id);
         const result = draft.mode === "create" ? await send(base, { requestId: draft.requestId, adminNote: el("note").value })
             : draft.mode === "note" ? await send(target + "/admin-note", { adminNote: el("note").value }, "PATCH")
-            : await send(target + "/enrollment-invitation", {}, draft.mode === "cancel" ? "DELETE" : "POST");
+            : await send(target + "/enrollment-invitation", undefined, draft.mode === "cancel" ? "DELETE" : "POST");
         el("confirm").hidden = true; el("close").textContent = "閉じる";
         if (result?.enrollmentUrl) {
             el("invitation-url").value = result.enrollmentUrl; el("issued").hidden = false;

@@ -230,7 +230,7 @@ public sealed partial class CategoryApiTests
         f.App.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id,role,joined_at_utc,revision) VALUES('{DbUuid(f.Ledger)}','{account.UserId}','Admin','2026-01-01','{DbUuid(Guid.NewGuid())}')");
         using var other = f.App.Client(); var options = await f.App.BeginAsync(other);
         using var login = await f.App.VerifyAsync(other, f.App.AssertionFor(options, account.UserId, account.CredentialId));
-        Assert.Equal(HttpStatusCode.OK, login.StatusCode); await LoginTestApp.CsrfAsync(other);
+        Assert.Equal(HttpStatusCode.NoContent, login.StatusCode); await LoginTestApp.CsrfAsync(other);
         Assert.Equal("request_conflict", Code(await Send(other, "POST", f.Root, CreateInput("A", request), 409)));
         await f.Call("DELETE", new { revision = Revision(row) }, suffix: Path(row)); await f.Category("A"); var before = f.Snapshot();
         Assert.Equal("created_result_deleted", Code(await f.Call("POST", CreateInput("A", request), 409))); Assert.Equal(before, f.Snapshot());

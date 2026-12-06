@@ -38,7 +38,7 @@ public class PasskeyReauthenticationTests
         Assert.Single(allowed);
         Assert.Equal(WebEncoders.Base64UrlEncode(app.CredentialId), allowed[0].GetProperty("id").GetString());
         using var response = await VerifyAsync(first, app.Assertion(options, count: 1));
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.DoesNotContain(response.Headers.GetValues("Set-Cookie"), value => value.StartsWith("__Host-Monetail.Session" + "=", StringComparison.Ordinal));
         var me = await first.GetFromJsonAsync<JsonElement>("/auth/me");
         Assert.Equal(original.GetProperty("authUserId").GetString(), me.GetProperty("authUserId").GetString());
@@ -103,9 +103,9 @@ public class PasskeyReauthenticationTests
         var options = await BeginAsync(client);
         var before = app.Database.Snapshot(app.Database.Tables());
         using var invalid = await VerifyAsync(client, app.Assertion(options, corruption));
-        Assert.Equal(HttpStatusCode.Forbidden, invalid.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
         using var replay = await VerifyAsync(client, app.Assertion(options));
-        Assert.Equal(HttpStatusCode.Forbidden, replay.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
         using var stale = await client.GetAsync("/auth/test-recent");
         Assert.Equal(HttpStatusCode.Forbidden, stale.StatusCode);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
@@ -122,7 +122,7 @@ public class PasskeyReauthenticationTests
         var options = await BeginAsync(client);
         var before = app.Database.Snapshot(app.Database.Tables());
         using var rejected = await VerifyAsync(client, app.AssertionFor(options, other.UserId, other.CredentialId));
-        Assert.Equal(HttpStatusCode.Forbidden, rejected.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
         var me = await client.GetFromJsonAsync<JsonElement>("/auth/me");
         Assert.Equal(app.UserId, me.GetProperty("authUserId").GetString());
@@ -134,8 +134,8 @@ public class PasskeyReauthenticationTests
     [InlineData("disabled", HttpStatusCode.Forbidden)]
     [InlineData("revoked", HttpStatusCode.Forbidden)]
     [InlineData("expired", HttpStatusCode.Forbidden)]
-    [InlineData("key", HttpStatusCode.Forbidden)]
-    [InlineData("challenge", HttpStatusCode.Forbidden)]
+    [InlineData("key", HttpStatusCode.BadRequest)]
+    [InlineData("challenge", HttpStatusCode.BadRequest)]
     [InlineData("store", HttpStatusCode.ServiceUnavailable)]
     public async Task PendingConfirmationRechecksCurrentAuthenticationState(string change, HttpStatusCode expected)
     {
@@ -175,13 +175,13 @@ public class PasskeyReauthenticationTests
         var challengeCookie = begin.Headers.GetValues("Set-Cookie").Single().Split(';')[0];
         await LoginTestApp.CsrfAsync(second);
         using var wrongBrowser = await VerifyAsync(second, app.Assertion(options));
-        Assert.Equal(HttpStatusCode.Forbidden, wrongBrowser.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, wrongBrowser.StatusCode);
         using var copied = app.Client();
         copied.DefaultRequestHeaders.Add("Cookie", secondCookie + "; " + challengeCookie);
         await LoginTestApp.CsrfAsync(copied);
         var before = app.Database.Snapshot(app.Database.Tables());
         using var wrongSession = await VerifyAsync(copied, app.Assertion(options));
-        Assert.Equal(HttpStatusCode.Forbidden, wrongSession.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, wrongSession.StatusCode);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 
@@ -192,12 +192,13 @@ public class PasskeyReauthenticationTests
         using var client = app.Client();
         await app.LoginAsync(client);
         var reauthentication = await BeginAsync(client);
-        var login = await app.BeginAsync(client);
+        using var anonymous = app.Client();
+        var login = await app.BeginAsync(anonymous);
         var before = app.Database.Snapshot(app.Database.Tables());
-        using var wrongLogin = await app.VerifyAsync(client, app.Assertion(reauthentication));
-        Assert.Equal(HttpStatusCode.Unauthorized, wrongLogin.StatusCode);
+        using var wrongLogin = await app.VerifyAsync(anonymous, app.Assertion(reauthentication));
+        Assert.Equal(HttpStatusCode.BadRequest, wrongLogin.StatusCode);
         using var wrongReauthentication = await VerifyAsync(client, app.Assertion(login));
-        Assert.Equal(HttpStatusCode.Forbidden, wrongReauthentication.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, wrongReauthentication.StatusCode);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 
@@ -213,8 +214,8 @@ public class PasskeyReauthenticationTests
         var responses = await Task.WhenAll(VerifyAsync(client, credential), VerifyAsync(client, credential));
         try
         {
-            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
-            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Forbidden);
+            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.NoContent);
+            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.BadRequest);
         }
         finally { foreach (var response in responses) response.Dispose(); }
         using var other = app.Client();
@@ -225,8 +226,8 @@ public class PasskeyReauthenticationTests
             VerifyAsync(other, app.Assertion(otherOptions, count: 3)));
         try
         {
-            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
-            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Forbidden);
+            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.NoContent);
+            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.BadRequest);
         }
         finally { foreach (var response in responses) response.Dispose(); }
     }
@@ -256,7 +257,7 @@ public class PasskeyReauthenticationTests
         app.Database.Execute("DROP TRIGGER fail_reauthentication");
         var retryOptions = await BeginAsync(client);
         using var retry = await VerifyAsync(client, app.Assertion(retryOptions, count: 1));
-        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, retry.StatusCode);
     }
 
     [Fact]
@@ -268,7 +269,7 @@ public class PasskeyReauthenticationTests
         app.Time.Advance(TimeSpan.FromMinutes(6));
         var confirmedOptions = await BeginAsync(client);
         using var confirmed = await VerifyAsync(client, app.Assertion(confirmedOptions));
-        Assert.Equal(HttpStatusCode.OK, confirmed.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, confirmed.StatusCode);
         using var begin = await client.PostAsJsonAsync("/auth/reauthentication/options", new { });
         var options = await begin.Content.ReadFromJsonAsync<JsonElement>();
         var challengeCookie = begin.Headers.GetValues("Set-Cookie").Single().Split(';')[0];
@@ -280,7 +281,7 @@ public class PasskeyReauthenticationTests
         Assert.Equal(HttpStatusCode.OK, recent.StatusCode);
         var before = app.Database.Snapshot(app.Database.Tables());
         using var rejected = await VerifyAsync(restored, app.Assertion(options));
-        Assert.Equal(HttpStatusCode.Forbidden, rejected.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 
@@ -310,9 +311,11 @@ public class PasskeyReauthenticationTests
         using var bounded = app.Client(isolated);
         bounded.DefaultRequestHeaders.Add("Cookie", app.SessionCookie.Split(';')[0]);
         await LoginTestApp.CsrfAsync(bounded);
+        using var boundedAnonymous = app.Client(isolated);
+        await LoginTestApp.CsrfAsync(boundedAnonymous);
         for (var index = 0; index < 10; index++)
         {
-            using var login = await bounded.PostAsJsonAsync("/auth/login/options", new { });
+            using var login = await boundedAnonymous.PostAsJsonAsync("/auth/login/options", new { });
             using var confirmation = await bounded.PostAsJsonAsync("/auth/reauthentication/options", new { });
             Assert.Equal(HttpStatusCode.OK, login.StatusCode);
             Assert.Equal(HttpStatusCode.OK, confirmation.StatusCode);
@@ -334,7 +337,7 @@ public class PasskeyReauthenticationTests
         Assert.Equal(HttpStatusCode.Forbidden, revoked.StatusCode);
         var options = await BeginAsync(client);
         using var confirmed = await VerifyAsync(client, app.Assertion(options));
-        Assert.Equal(HttpStatusCode.OK, confirmed.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, confirmed.StatusCode);
         using var stillNotAdmin = await client.GetAsync("/auth/test-recent-admin");
         Assert.Equal(HttpStatusCode.Forbidden, stillNotAdmin.StatusCode);
         using var allowed = await client.GetAsync("/auth/test-recent");
@@ -367,7 +370,7 @@ public class PasskeyReauthenticationTests
         var options = await BeginAsync(current);
         var before = app.Database.Snapshot(app.Database.Tables());
         using var rejected = await VerifyAsync(current, app.Assertion(options, count: 1));
-        Assert.Equal(HttpStatusCode.Forbidden, rejected.StatusCode);
+        Assert.Equal(sessionExpires ? HttpStatusCode.Forbidden : HttpStatusCode.BadRequest, rejected.StatusCode);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 

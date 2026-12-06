@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace Monetail.Authentication;
 
 /// <summary>ログイン中の本人だけが使えるパスキー再確認のHTTP受付を構成する。</summary>
@@ -11,19 +9,16 @@ internal static class PasskeyReauthenticationEndpoints
         var group = app.MapGroup("/auth/reauthentication").RequireBrowserSession()
             .AddAuthRequestFilter().RequireRateLimiting("passkey-authentication");
         group.MapPost("/options", async (HttpContext http, PasskeyReauthenticationService service) =>
+            (await service.BeginAsync(http, http.RequestAborted)).ToResponse(FailureMessage));
+        group.MapPost("/verify", async Task<IResult> (HttpContext http, PasskeyChallenges<ReauthenticationChallenge> challenges, PasskeyReauthenticationService service) =>
         {
-            var json = await service.BeginAsync(http, http.RequestAborted);
-            return json is null ? Rejected() : Results.Content(json, "application/json");
-        });
-        group.MapPost("/verify", async (PasskeyLoginEndpoints.AssertionRequest request, HttpContext http,
-            PasskeyReauthenticationService service) =>
-        {
-            if (request.Credential.ValueKind != JsonValueKind.Object) return Rejected();
-            return await service.CompleteAsync(request.Credential.GetRawText(), http, http.RequestAborted)
-                ? Results.Ok(new { message = "本人を再確認しました。" }) : Rejected();
-        });
+            var attempt = await AuthJson.ReadVerificationAsync(http, challenges);
+            if (attempt is not { } verification) return AuthProblems.Create(400, FailureMessage);
+            return (await service.CompleteAsync(verification.Entry, verification.CredentialJson, http, http.RequestAborted))
+                .ToResponse(FailureMessage);
+        })
+            .WithMetadata(new AuthJsonBody());
     }
 
-    /// <summary>別人や無効なパスキーなどの再確認失敗を、同じ応答にする。</summary>
-    private static IResult Rejected() => Results.Json(new { message = "本人確認を完了できませんでした。もう一度お試しください。" }, statusCode: 403);
+    private const string FailureMessage = "本人確認を完了できませんでした。もう一度お試しください。";
 }

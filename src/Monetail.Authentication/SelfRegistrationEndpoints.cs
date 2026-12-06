@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Monetail.Authentication;
 
 /// <summary>既存認証境界の内側へ、公開モード限定の匿名自己登録だけを追加する。</summary>
@@ -26,27 +28,25 @@ internal static class SelfRegistrationEndpoints
 
     public static void MapSelfRegistration(this WebApplication app)
     {
-        var group = app.MapGroup("/auth/self-registration").AllowBrowser();
-        group.MapPost("/options", async (SelfRegistrationRequest request, HttpContext http, SelfRegistrationService service) =>
-            Response(await service.BeginAsync(request.DisplayName, http)))
-            .WithMetadata(new RegistrationOperation(true))
-            .AddAuthRequestFilter().RequireRateLimiting("passkey-authentication");
-        group.MapPost("/verify", async (HttpContext http, SelfRegistrationService service) =>
-            Response(await service.CompleteAsync(http, http.RequestAborted)))
-            .WithMetadata(new RegistrationOperation(false))
-            .AddAuthRequestFilter().RequireRateLimiting("passkey-authentication");
+        var group = app.MapGroup("/auth/self-registration").AllowBrowser().AddAuthRequestFilter()
+            .RequireRateLimiting("passkey-authentication").WithMetadata(new RequiresSignedOutBrowser(), new AuthJsonBody());
+        group.MapPost("/options", async (HttpContext http, SelfRegistrationService service) =>
+        {
+            var request = await AuthJson.ReadAsync<SelfRegistrationRequest>(http);
+            return (await service.BeginAsync(request.DisplayName, http)).ToResponse(FailureMessage);
+        }).WithMetadata(new RegistrationOperation(true));
+        group.MapPost("/verify", async Task<IResult> (HttpContext http, PasskeyChallenges<SelfRegistrationChallenge> challenges, SelfRegistrationService service) =>
+        {
+            var attempt = await AuthJson.ReadVerificationAsync(http, challenges);
+            if (attempt is not { } verification) return AuthProblems.Create(400, FailureMessage);
+            return (await service.CompleteAsync(verification.Entry, verification.CredentialJson, http, http.RequestAborted))
+                .ToResponse(FailureMessage);
+        })
+            .WithMetadata(new RegistrationOperation(false));
     }
 
     private sealed record RegistrationOperation(bool StartsRegistration);
+    private sealed record SelfRegistrationRequest([property: JsonRequired] string DisplayName);
 
-    private static IResult Response(SelfRegistrationResult result) => result.Status switch
-    {
-        SelfRegistrationStatus.Forbidden => Results.StatusCode(403),
-        SelfRegistrationStatus.RateLimited => Results.StatusCode(429),
-        SelfRegistrationStatus.Invalid => Results.BadRequest(new { message = "登録を完了できませんでした。入力を確認し、登録操作をやり直してください。" }),
-        _ => result.OptionsJson is { } json ? Results.Content(json, "application/json")
-            : Results.Ok(new { message = "登録が完了しました。通常のログインへ進んでください。" })
-    };
-
-    public sealed record SelfRegistrationRequest(string? DisplayName);
+    private const string FailureMessage = "登録を完了できませんでした。入力を確認し、登録操作をやり直してください。";
 }

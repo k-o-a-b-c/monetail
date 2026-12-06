@@ -19,7 +19,7 @@ public sealed class PasskeyNamingFlowTests
         await using var app = await SelfRegistrationTestApp.CreateAsync(); using var client = app.Client();
         var options = await SelfRegistrationTestApp.BeginAsync(client);
         using var response = await SelfRegistrationTestApp.VerifyAsync(client, PasskeyEnrollmentTests.Credential(options, aaguid: Provider));
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         await using var scope = app.Factory.Services.CreateAsyncScope(); var users = scope.ServiceProvider.GetRequiredService<UserManager<AuthUser>>();
         var user = Assert.Single(users.Users);
         Assert.Equal("Google パスワード マネージャー", Assert.Single(await users.GetPasskeysAsync(user)).Name);
@@ -49,7 +49,7 @@ public sealed class PasskeyNamingFlowTests
             Assert.Equal(HttpStatusCode.OK, begin.StatusCode); options = await begin.Content.ReadFromJsonAsync<JsonElement>();
         }
         using var complete = await client.PostAsJsonAsync(root + "/verify", new { credential = app.Attestation(options, RandomNumberGenerator.GetBytes(32), aaguid: Provider) });
-        Assert.Equal(HttpStatusCode.OK, complete.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, complete.StatusCode);
         await using var read = app.Factory.Services.CreateAsyncScope(); var users = read.ServiceProvider.GetRequiredService<UserManager<AuthUser>>();
         var keys = await users.GetPasskeysAsync((await users.FindByIdAsync(app.UserId))!);
         Assert.Single(keys, k => k.Name == "Google パスワード マネージャー");
@@ -69,7 +69,7 @@ public sealed class PasskeyNamingFlowTests
         using var begin = await current.PostAsJsonAsync("/auth/passkeys/options", new { });
         var options = await begin.Content.ReadFromJsonAsync<JsonElement>();
         using var complete = await current.PostAsJsonAsync("/auth/passkeys/verify", new { credential = app.Attestation(options, RandomNumberGenerator.GetBytes(32), aaguid: Provider) });
-        Assert.Equal(HttpStatusCode.OK, complete.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, complete.StatusCode);
         await using var scope = app.Factory.Services.CreateAsyncScope(); var users = scope.ServiceProvider.GetRequiredService<UserManager<AuthUser>>();
         Assert.Single(await users.GetPasskeysAsync((await users.FindByIdAsync(app.UserId))!), k => k.Name == "パスキー");
     }

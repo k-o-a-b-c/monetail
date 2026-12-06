@@ -48,6 +48,7 @@
     "Monetail.Api.Tests.AdminAccountTests",
     "Monetail.Api.Tests.AdminProvisioningTests",
     "Monetail.Api.Tests.AuthDatabaseTests",
+    "Monetail.Api.Tests.AuthJsonBoundaryTests",
     "Monetail.Api.Tests.AuthLibraryTests",
     "Monetail.Api.Tests.HealthTests",
     "Monetail.Api.Tests.InitialMasterValidationTests",

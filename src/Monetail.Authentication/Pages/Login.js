@@ -1,6 +1,6 @@
 "use strict";
 
-const { decode, encode, send, authenticate, continueAuthorization, authorizationTarget, readCurrentAccount, explainForbidden } = window.AuthPasskeys;
+const { normalizeSavedText, decode, encode, send, authenticate, continueAuthorization, authorizationTarget, readCurrentAccount, explainForbidden } = window.AuthPasskeys;
 const registrationLink = document.getElementById("registration-link");
 if (registrationLink && authorizationTarget())
     registrationLink.href = "/auth/register?returnUrl=" + encodeURIComponent(authorizationTarget());
@@ -76,7 +76,7 @@ async function verifyIdentity(reauthentication) {
     message.textContent = "端末でパスキーを選んで本人確認を行ってください。";
     try {
         if (reauthentication) {
-            await authenticate("/auth/reauthentication", {});
+            await authenticate("/auth/reauthentication");
         } else {
             let timeZone = null;
             try { timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { /* サーバーの地域へ補完する。 */ }
@@ -102,7 +102,7 @@ reauthenticationButton.addEventListener("click", () => verifyIdentity(true));
 logoutButton.addEventListener("click", async () => {
     setBusy(true);
     try {
-        await send("/auth/logout", {});
+        await send("/auth/logout");
         await refresh();
         message.textContent = "ログアウトしました。";
     } catch (error) {
@@ -161,7 +161,7 @@ addPasskeyButton.addEventListener("click", async () => {
     setBusy(true);
     message.textContent = "端末で新しいパスキーを作成してください。";
     try {
-        const options = await send("/auth/passkeys/options", {});
+        const options = await send("/auth/passkeys/options");
         options.challenge = decode(options.challenge);
         options.user.id = decode(options.user.id);
         for (const credential of options.excludeCredentials || []) credential.id = decode(credential.id);
@@ -192,7 +192,7 @@ async function removePasskey(id) {
     const accountId = currentAccount.authUserId;
     setBusy(true);
     try {
-        await send(`/auth/passkeys/${encodeURIComponent(id)}`, {}, "DELETE");
+        await send(`/auth/passkeys/${encodeURIComponent(id)}`, undefined, "DELETE");
         await refresh();
         message.textContent = "パスキーを削除しました。残っているパスキーでログインしてください。";
     } catch (error) {
@@ -211,7 +211,7 @@ refresh().catch(error => { message.textContent = error.message; });
 document.getElementById("passkey-name-form").addEventListener("submit", async event => {
     event.preventDefault();
     if (operationBusy || !nameEdit) return;
-    const name = nameInput.value.trim();
+    const name = normalizeSavedText(nameInput.value);
     if (!name || name.length > 100) {
         nameMessage.textContent = "パスキー名は1〜100文字で入力してください。";
         nameInput.focus();
@@ -247,7 +247,7 @@ nameVerify.addEventListener("click", async () => {
     nameMessage.textContent = "端末でパスキーを選んで本人確認を行ってください。";
     try {
         if (!await ensureRenameAccount()) return;
-        await authenticate("/auth/reauthentication", {});
+        await authenticate("/auth/reauthentication");
         if (!await ensureRenameAccount()) return;
         await refresh();
         nameVerify.hidden = true;

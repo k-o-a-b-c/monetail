@@ -16,7 +16,7 @@ public enum PasskeyRenameResult { Renamed, NotFound, AuthenticationChanged }
 
 /// <summary>現在の本人のパスキーを一覧・追加・名前変更・削除し、削除時は全セッションを失効させる。</summary>
 internal sealed class PasskeyManagementService(AuthDbContext context, UserManager<AuthUser> users,
-    IPasskeyHandler<AuthUser> passkeys, PasskeyAdditionChallenges challenges, TimeProvider time, AuthApplication application,
+    IPasskeyHandler<AuthUser> passkeys, PasskeyChallenges<PasskeyAdditionChallenge> challenges, TimeProvider time, AuthApplication application,
     ILogger<PasskeyManagementService> logger, IUserStore<AuthUser> store)
 {
     /// <summary>現在の本人のパスキーだけを、公開鍵や検証用データを含めず返す。</summary>
@@ -30,47 +30,45 @@ internal sealed class PasskeyManagementService(AuthDbContext context, UserManage
     }
 
     /// <summary>直近に確認した本人とセッションへ、新しいパスキーの作成を結び付ける。</summary>
-    public async Task<string?> BeginAsync(HttpContext http, CancellationToken token)
+    public async Task<PasskeyResult> BeginAsync(HttpContext http, CancellationToken token)
     {
         var current = (CurrentSession)http.Items[typeof(CurrentSession)]!;
         var user = await FindCurrentUserAsync(current, token);
-        if (user is null || user.DisplayName is null) return null;
+        if (user is null || user.DisplayName is null) return new(PasskeyStatus.Forbidden);
         var options = await passkeys.MakeCreationOptionsAsync(new PasskeyUserEntity
         {
             Id = user.Id, Name = user.DisplayName, DisplayName = user.DisplayName
         }, http);
-        if (options.AttestationState is null) return null;
-        var expires = time.GetUtcNow().AddMinutes(5);
-        var id = challenges.Add(new PasskeyAdditionChallenge(user.Id, current.Session.IdHash,
-            options.AttestationState, expires), http.Request.Cookies[application.CookieName("PasskeyAddition")]);
-        if (id is null) return null;
-        http.Response.Cookies.Append(application.CookieName("PasskeyAddition"), id, Cookie(expires));
-        return options.CreationOptionsJson;
+        if (options.AttestationState is null) return new(PasskeyStatus.Forbidden);
+        return challenges.Issue(http, new PasskeyAdditionChallenge(user.Id, current.Session.IdHash, options.AttestationState))
+            ? new(PasskeyStatus.Succeeded, options.CreationOptionsJson) : new(PasskeyStatus.RateLimited);
     }
 
     /// <summary>標準の登録検証後も本人・期限を確認し、同じアカウントへ鍵だけを追加する。</summary>
-    public async Task<bool> CompleteAsync(string credentialJson, HttpContext http, CancellationToken token)
+    public async Task<PasskeyResult> CompleteAsync(PasskeyChallenges<PasskeyAdditionChallenge>.Entry entry, string credentialJson,
+        HttpContext http, CancellationToken token)
     {
         var current = (CurrentSession)http.Items[typeof(CurrentSession)]!;
-        var challenge = challenges.Take(http.Request.Cookies[application.CookieName("PasskeyAddition")]);
-        http.Response.Cookies.Delete(application.CookieName("PasskeyAddition"), Cookie(null));
-        if (challenge is null || challenge.AuthUserId != current.Session.AuthUserId ||
-            !CryptographicOperations.FixedTimeEquals(challenge.SessionHash, current.Session.IdHash)) return false;
+        var (challenge, expiresAt) = entry;
+        if (challenge.AuthUserId != current.Session.AuthUserId ||
+            !CryptographicOperations.FixedTimeEquals(challenge.SessionHash, current.Session.IdHash))
+            return new(PasskeyStatus.Invalid);
         await using var transaction = await context.Database.BeginTransactionAsync(token);
         var user = await FindCurrentUserAsync(current, token);
-        if (user is null) return false;
+        if (user is null) return new(PasskeyStatus.Forbidden);
         var result = await passkeys.PerformAttestationAsync(new PasskeyAttestationContext
         {
             HttpContext = http, CredentialJson = credentialJson, AttestationState = challenge.AttestationState
         });
-        if (!result.Succeeded || result.UserEntity.Id != user.Id || challenge.ExpiresAtUtc <= time.GetUtcNow()) return false;
+        if (!result.Succeeded || result.UserEntity.Id != user.Id || expiresAt <= time.GetUtcNow()) return new(PasskeyStatus.Invalid);
         result.Passkey.Name = PasskeyNames.ForVerifiedRegistration(result.Passkey);
         if (!(await users.AddOrUpdatePasskeyAsync(user, result.Passkey)).Succeeded)
             throw new InvalidOperationException("パスキーを保存できません。");
-        if (challenge.ExpiresAtUtc <= time.GetUtcNow() || await FindCurrentUserAsync(current, token) is null) return false;
+        if (expiresAt <= time.GetUtcNow()) return new(PasskeyStatus.Invalid);
+        if (await FindCurrentUserAsync(current, token) is null) return new(PasskeyStatus.Forbidden);
         await transaction.CommitAsync(token);
         logger.LogInformation("パスキーを追加しました。認証ID={AuthUserId} 日時={OccurredAtUtc} 結果=成功", user.Id, time.GetUtcNow());
-        return true;
+        return new(PasskeyStatus.Succeeded);
     }
 
     /// <summary>SQLite書込トランザクション内で現在の本人の鍵を読み、表示名だけを変更する。</summary>
@@ -147,9 +145,4 @@ internal sealed class PasskeyManagementService(AuthDbContext context, UserManage
         catch (FormatException) { return null; }
     }
 
-    /// <summary>パスキー追加用の一時Cookieを同じHTTPSホストに限定する。</summary>
-    private static CookieOptions Cookie(DateTimeOffset? expires) => new()
-    {
-        Secure = true, HttpOnly = true, SameSite = SameSiteMode.Lax, Path = "/", Expires = expires
-    };
 }

@@ -228,13 +228,13 @@ public partial class AuthenticationCommandTests
         var options = await optionsResponse.Content.ReadFromJsonAsync<JsonElement>();
         var key = RandomNumberGenerator.GetBytes(32);
         using var registered = await recovered.PostAsJsonAsync("/auth/enrollment/verify", new { credential = app.Attestation(options, key) });
-        Assert.Equal(HttpStatusCode.OK, registered.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, registered.StatusCode);
         Assert.Equal("同じ名前", app.Database.Scalar("SELECT display_name FROM AspNetUsers"));
         using var notSignedIn = await recovered.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.Unauthorized, notSignedIn.StatusCode);
         options = await app.BeginAsync(recovered);
         using var signedIn = await app.VerifyAsync(recovered, app.AssertionFor(options, app.UserId, key));
-        Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, signedIn.StatusCode);
     }
 
     [Fact]

@@ -41,7 +41,27 @@ public sealed class AuthRequestFilter(IAntiforgery csrf, ILogger<AuthRequestFilt
 
     /// <summary>CSRFを確認して処理を呼び出し、認証ストア障害時は拒否する。</summary>
     ValueTask<object?> IEndpointFilter.InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next) =>
-        InvokeAsync(context, next, static result => result);
+        InvokeAuthAsync(context, next);
+
+    private async ValueTask<object?> InvokeAuthAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        try
+        {
+            return await InvokeAsync(context, next, AsAuthProblem);
+        }
+        catch (AuthInputException failure)
+        {
+            return failure.Boundary ? Results.StatusCode(failure.Status) : AuthProblems.InvalidInput();
+        }
+    }
+
+    internal static IResult AsAuthProblem(IResult result) => result is IStatusCodeHttpResult { StatusCode: int status }
+        ? status switch
+        {
+            400 => AuthProblems.Create(400, "操作を確認できません。画面を更新してやり直してください。"),
+            503 => AuthProblems.Create(503, "認証処理を利用できません。時間をおいてやり直してください。"),
+            _ => result
+        } : result;
 
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next,
         Func<IResult, IResult> boundaryResult)

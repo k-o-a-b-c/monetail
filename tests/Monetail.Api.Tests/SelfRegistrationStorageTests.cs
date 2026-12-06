@@ -45,7 +45,7 @@ public sealed class SelfRegistrationStorageTests
         using var client = app.Client();
         var options = await SelfRegistrationTestApp.BeginAsync(client);
         using var registered = await SelfRegistrationTestApp.VerifyAsync(client, PasskeyEnrollmentTests.Credential(options));
-        Assert.Equal(HttpStatusCode.OK, registered.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, registered.StatusCode);
         using var connection = app.Database.OpenForeignKeyConnection();
         AuthDatabaseFixture.Execute(connection, "DELETE FROM AspNetUsers");
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));

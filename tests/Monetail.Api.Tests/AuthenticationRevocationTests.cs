@@ -24,7 +24,7 @@ public class AuthenticationRevocationTests
         await app.LoginAsync(admin);
         var options = await app.BeginAsync(target);
         using var login = await app.VerifyAsync(target, app.AssertionFor(options, other.UserId, other.CredentialId));
-        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
         await SeedHistoryAsync(app, other.UserId);
         var protectedTables = ProtectedTables(app);
         var before = app.Database.Snapshot(protectedTables);
@@ -48,7 +48,7 @@ public class AuthenticationRevocationTests
         Assert.Equal(HttpStatusCode.OK, unaffected.StatusCode);
         var pending = await app.BeginAsync(target);
         using var oldKey = await app.VerifyAsync(target, app.AssertionFor(pending, other.UserId, other.CredentialId));
-        Assert.Equal(HttpStatusCode.Unauthorized, oldKey.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, oldKey.StatusCode);
     }
 
     [Fact]
@@ -206,7 +206,7 @@ public class AuthenticationRevocationTests
         var revoke = Task.Run(() => RevokeAsync(app, app.UserId, emergency: true));
         await Task.WhenAll(verify, revoke);
         using var result = await verify;
-        Assert.Contains(result.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden });
+        Assert.Contains(result.StatusCode, new[] { HttpStatusCode.NoContent, HttpStatusCode.BadRequest, HttpStatusCode.Forbidden });
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers WHERE is_enabled<>0"));
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE revoked_at_utc IS NULL"));

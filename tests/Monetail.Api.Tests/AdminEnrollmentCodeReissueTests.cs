@@ -49,7 +49,7 @@ public class AdminEnrollmentCodeReissueTests
         Assert.Equal(HttpStatusCode.OK, begin.StatusCode);
         var options = await begin.Content.ReadFromJsonAsync<JsonElement>();
         using var complete = await enrollee.PostAsJsonAsync("/auth/enrollment/verify", new { credential = app.Attestation(options, RandomNumberGenerator.GetBytes(32)) });
-        Assert.Equal(HttpStatusCode.OK, complete.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, complete.StatusCode);
         Assert.Equal(1L, app.Database.Scalar($"SELECT is_enabled FROM AspNetUsers WHERE Id='{target.Id}'"));
         using var anonymous = await enrollee.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
@@ -75,10 +75,10 @@ public class AdminEnrollmentCodeReissueTests
         var options = await begin.Content.ReadFromJsonAsync<JsonElement>();
         var key = RandomNumberGenerator.GetBytes(32);
         using var completed = await enrollee.PostAsJsonAsync("/auth/enrollment/verify", new { credential = app.Attestation(options, key) });
-        Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, completed.StatusCode);
         options = await app.BeginAsync(enrollee);
         using var login = await app.VerifyAsync(enrollee, app.AssertionFor(options, target.Id, key));
-        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
         await using (var scope = app.Factory.Services.CreateAsyncScope())
             await scope.ServiceProvider.GetRequiredService<AuthenticationRevocationService>().RevokeAccountAsync(target.Id);
         var tables = app.Database.Tables().Except(new[] { "auth_enrollment_codes" }).ToArray();
@@ -102,12 +102,12 @@ public class AdminEnrollmentCodeReissueTests
         options = await recoveryBegin.Content.ReadFromJsonAsync<JsonElement>();
         var newKey = RandomNumberGenerator.GetBytes(32);
         using var recoveryComplete = await recovered.PostAsJsonAsync("/auth/enrollment/verify", new { credential = app.Attestation(options, newKey) });
-        Assert.Equal(HttpStatusCode.OK, recoveryComplete.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, recoveryComplete.StatusCode);
         using var notLoggedIn = await recovered.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.Unauthorized, notLoggedIn.StatusCode);
         options = await app.BeginAsync(recovered);
         using var newLogin = await app.VerifyAsync(recovered, app.AssertionFor(options, target.Id, newKey));
-        Assert.Equal(HttpStatusCode.OK, newLogin.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, newLogin.StatusCode);
         using var accounts = await recovered.GetAsync("/admin/accounts");
         Assert.Equal(targetIsAdmin ? HttpStatusCode.OK : HttpStatusCode.Forbidden, accounts.StatusCode);
         using var oldSession = await enrollee.GetAsync("/auth/me");
@@ -182,7 +182,7 @@ public class AdminEnrollmentCodeReissueTests
         await Task.WhenAll(enrollment, reissue);
         using var enrolled = await enrollment;
         using var reissued = await reissue;
-        if (enrolled.StatusCode == HttpStatusCode.OK)
+        if (enrolled.StatusCode == HttpStatusCode.NoContent)
         {
             Assert.Equal(HttpStatusCode.Conflict, reissued.StatusCode);
             Assert.Equal(1L, app.Database.Scalar($"SELECT is_enabled FROM AspNetUsers WHERE Id='{target.Id}'"));
