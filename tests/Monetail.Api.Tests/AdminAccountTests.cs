@@ -165,8 +165,12 @@ public class AdminAccountTests
         var before = app.Database.Snapshot(app.Database.Tables());
         using var result = await client.GetAsync("/admin/accounts");
         Assert.Equal(HttpStatusCode.ServiceUnavailable, result.StatusCode);
+        Assert.Equal("application/problem+json", result.Content.Headers.ContentType?.MediaType);
         var body = await result.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("認証処理を利用できません。時間をおいてやり直してください。", body.GetProperty("message").GetString());
+        Assert.Equal("about:blank", body.GetProperty("type").GetString());
+        Assert.Equal(503, body.GetProperty("status").GetInt32());
+        Assert.Equal("認証処理を利用できません。時間をおいてやり直してください。", body.GetProperty("detail").GetString());
+        Assert.False(body.TryGetProperty("message", out _));
         Assert.False(result.Headers.Contains("Set-Cookie"));
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
