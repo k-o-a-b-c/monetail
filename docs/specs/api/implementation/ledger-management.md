@@ -5,7 +5,7 @@
 ## 現行実装の概要
 
 - **家計簿**：作成・一覧・個別参照・指定／最後の家計簿を開く。操作者情報の集約、JSON・業務エラーの統一、アカウント別順序PUT・管理行の必要時初期化、一覧の応答変更、作成と開く処理の分離、名前変更・削除APIが未対応。保存用フリーテキストの共通契約への切替も未対応（DEC-383）。
-- **参加者・人物対応**：一覧・役割／人物対応の更新・除外。編集専用GET廃止、一覧／競合／業務エラー応答の統一、UUID照合、一覧順、PATCHの人物不在エラー・検証順、除外時の家計簿一覧順序版更新が未対応。
+- **参加者・人物対応**：一覧・役割／人物対応の更新・除外。編集専用GET廃止、一覧／競合／業務エラー応答の統一、`accountId` の標準UUIDルート制約、一覧順、PATCHの人物不在エラー・検証順、除外時の家計簿一覧順序版更新が未対応。
 - **招待・参加受諾**：5操作を実装済み。成功・エラー応答の統一、再送期限判定、参加時の家計簿一覧・最終選択、受領画面の結果不明時のトークン削除・確認終了が未対応。
 
 ## 実装差分・検証事項
@@ -15,10 +15,11 @@
 利用者確認済み（2026-11-26）の確定契約は[参加者API](../features/members.md)を参照する。
 
 - `LedgerManagementEndpoints.cs`・`MemberManagement.cs` の編集専用GETを廃止し、`MemberEditResponse`・`PersonCandidate`の応答を整理する。PATCH・DELETEの版競合の`latest`は最新参加者1件に統一する。現行は編集情報と候補を返す。
-- `LedgerApiSupport.cs` の参加者一覧トップレベル`currentAccountId`・`currentRole`、参加者行の`personDisplayOrder`・`personName`・`joinedAtUtc`、業務エラーの`permissions`を廃止する。内部の順位値とDBの参加日時は配列順の判定に引き続き使用する。対応済み参加者の同順位時は現行の参加日時・アカウントID順から人物ID順に変更する。未対応者の参加日時・アカウントID順と本人先頭は維持する。パスの`accountId`を文字列一致からUUID値照合へ変更する。
+- `LedgerApiSupport.cs` の参加者一覧トップレベル`currentAccountId`・`currentRole`、参加者行の`personDisplayOrder`・`personName`・`joinedAtUtc`、業務エラーの`permissions`を廃止する。内部の順位値とDBの参加日時は配列順の判定に引き続き使用する。対応済み参加者の同順位時は現行の参加日時・アカウントID順から人物ID順に変更する。未対応者の参加日時・アカウントID順と本人先頭は維持する。
+- 工程2-Cで参加者の `accountId` をUUID値で照合し、Clientの送信とJSON応答を小文字D形式に揃えた。現行の `LedgerManagementEndpoints` は `accountId` を文字列として受け、認可後に `MemberManagement` が解析する。標準 `:guid` 制約と不正形式のルーティング404は、[共通UUID契約](../common/validation.md#uuid)に従って後続の参加者API適合で扱う。
 - PATCHで本文の`personId`が同一家計簿に存在しない場合は、現行の404 `not_found`から400 `invalid_input`（`errors` のキーは `personId`）へ変更する。役割・人物IDの入力検証を本人の役割変更禁止より先に行うことも利用者確認済み（2026-11-26）。PATCHの型・必須項目検証は共通検証原則に従って対象の存在・版一致より先に行う。本人の役割変更禁止は版照合後、人物の存在・重複対応の固有条件とDELETEの本人除外禁止優先・専用コードは維持する。本人の役割変更要求と古い版が重なる場合の409、および正しい版での403も検証する。DELETEは本人除外とrevisionの形式不備が重なる場合も403 self_exclusionとなることを検証する。
 - 除外時の対象アカウントの家計簿一覧順序版更新は未実装。[家計簿API](../features/ledgers.md)に従い同じトランザクションで実装する。
-- 参加者の`displayName`はNULL不可とすることを利用者確認済み（2026-11-26）。一覧・競合応答の現行nullable DTOとClientの読み取り・表示名未設定の表示処理を確定契約に整合させ、正常な登録済み参加者の表示名が返ること、ClientがNULLを正常応答として受理しないことを検証する。未登録アカウントのNULL許容は維持する。[認証仕様](../README.md#auth-api)に従い、登録済みアカウントの表示名は非nullとする。
+- 参加者の `displayName` は非null（[参加者API](../features/members.md#5-成功応答識別と並び順)）。工程2-CでClientは欠落・nullの応答を拒否し、Presentation・WinUIの表示名補完を廃止した。一覧・競合応答のサーバー側DTOにはnullable宣言が残るため、後続の参加者APIの応答整理で非null契約に揃える。全体アカウント管理の未登録者には[認証仕様](../auth/accounts.md)のnull許容を適用する。
 - `ParticipantTransport.cs`・`ParticipantsWorkspace.cs`・`ParticipantsManagementViewModel.cs`等を新契約に整合させる。認証済みアカウントID（`ManagementContext.AccountId`）による本人判定、既存の人物APIと参加者一覧の照合による対応人物名の表示・候補生成、家計簿APIによる操作者情報の再取得、最新参加者1件の競合表示へ切り替える。PATCH・DELETEの404ではAdmin権限が残る場合に参加者一覧を再取得する（利用者確認済み）。[共通画面処理](../../winui/common/errors.md#編集削除対象不在時の処理)に従う。編集入力保持・明示的な最新情報への切替・401復帰・自動保存なしを維持する。既存コードの維持を前提とせず、不要になるDTO・ルート・処理は削除する。
 - `LedgerManagementTests.cs`・`ParticipantsWorkspaceTests.cs`・関連Presentation／WinUIテストを整合させる。旧ルート廃止、成功と競合のJSON項目（参加者行5項目）、人物マスタを用いた対応人物名の表示、UUID表記差、本人先頭・人物同順位・未割当同日時、選択候補（未対応・本人対応・他者対応・有効期間外）、403/404時の操作者情報取得、PATCH・DELETEの404後にAdmin権限が残る場合の参加者一覧再取得・対象不在時の選択解除と操作停止、再取得失敗・権限喪失時の処理、同一家計簿に存在しない人物IDの400（他家計簿のIDを含む）、複数不備時の検証優先順位、本人操作禁止の403、更新版と重複割当の競合、無変更版保持、除外時の順序版・ロールバック、同時除外・権限喪失時の情報非公開を検証する。DEC-485では本人操作禁止と同一書込トランザクションの参加・Admin権限によって管理者を保護する。相互の降格・除外では片方だけ成功し、後の要求は参加喪失404またはAdmin権限喪失403となること、本人操作の既存403、認証受付後の失効契約・CLI停止／緊急復旧の維持を確認する。最後のAdmin専用の人数確認・エラーは追加しない。DB構造・招待API自体は変更対象外。文書移行時点ではコード・テストは変更しない。
 

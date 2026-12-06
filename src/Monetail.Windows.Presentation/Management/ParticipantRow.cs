@@ -5,7 +5,7 @@ namespace Monetail.Windows.Presentation.Management;
 public sealed class ParticipantRow(MemberInfo member, bool isMe)
 {
     public MemberInfo Member { get; } = member;
-    public string Name { get; } = (member.DisplayName ?? "表示名未設定") + (isMe ? "（本人）" : "");
+    public string Name { get; } = isMe ? $"{member.DisplayName}（本人）" : member.DisplayName;
     public string Role { get; } = RoleName(member.Role);
     public string Person { get; } = member.PersonName ?? "未設定";
     public bool CanExclude { get; } = !isMe;

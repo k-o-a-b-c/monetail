@@ -32,10 +32,12 @@ public partial class App
             await Settle();
             Check(All(list).OfType<TextBlock>().All(text => !text.Text.Contains(fixture.AccountId.ToString(), StringComparison.OrdinalIgnoreCase)), "一覧の同名アカウントに内部IDを表示しない");
             var own = (ParticipantRow)list.Items[1];
+            Check(own.Name == "同じ名前（本人）" && ((ParticipantRow)list.Items[0]).Name == "同じ名前", "一覧は受信した表示名を使い、本人だけに注記を付ける");
             Check(!own.CanExclude, "本人の除外ボタンを表示しない");
             await InvokeAsync(() => ParticipantActionButton(list, fixture.AccountId, "編集"));
             await Wait(() => ManagementDialogVisible(root, "ParticipantDialog"));
             await Settle();
+            Check(Find<TextBlock>(root, "ParticipantName").Text == "同じ名前", "編集ダイアログは受信した表示名を表示");
             Check(Find<ComboBox>(root, "ParticipantRole").Visibility == Visibility.Collapsed && Find<TextBlock>(root, "ParticipantOwnRole").Text.Contains("管理者"), "本人の役割は読み取り専用");
             await InvokeAsync(() => Find<Button>(root, "RecordButton"));
             Check(Find<FrameworkElement>(root, "ManagementPage").Visibility == Visibility.Visible, "参加者ダイアログ中は背後の遷移を抑止");
@@ -61,7 +63,8 @@ public partial class App
             await Wait(() => Find<Border>(root, "ParticipantConflict").Visibility == Visibility.Visible);
             Check(role().SelectedIndex == 2 && person().SelectedIndex == 0 && !ParticipantDialogAction(root, "ParticipantDialog", true).IsEnabled && server.ListReads == reads,
                 "更新版競合は未保存入力と元の版を保持し、追加GETや自動上書きをしない");
-            Check(Find<TextBlock>(root, "LatestParticipant").Text.Contains("編集者") && Find<TextBlock>(root, "LatestParticipant").Text.Contains("未使用の人物"), "競合の最新役割・人物・候補を読み取り専用で表示");
+            var latestText = Find<TextBlock>(root, "LatestParticipant").Text;
+            Check(latestText.Contains("アカウント：同じ名前") && latestText.Contains("編集者") && latestText.Contains("未使用の人物"), "競合の最新表示名・役割・人物・候補を読み取り専用で表示");
             await InvokeAsync(() => Find<Button>(root, "UseLatestParticipantButton"));
             Check(role().SelectedIndex == 1 && person().SelectedIndex == 2, "明示的な最新読込だけで入力と更新版を切替");
             var latestRevision = server.Other.Revision;

@@ -20,7 +20,7 @@ public sealed partial class MainWindow
         {
             IsBusy = busy
         };
-        management = new(context, () => !busy && !ManagementDialogOpen, ConnectAsync, LogoutAsync, account.DisplayName ?? "");
+        management = new(context, () => !busy && !ManagementDialogOpen, ConnectAsync, LogoutAsync, account.DisplayName);
     }
 
     private bool SuspendManagementForAuthentication()

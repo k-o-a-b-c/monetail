@@ -82,6 +82,18 @@ public sealed class ParticipantsWorkspaceTests
         Assert.Equal(Edit.PersonCandidates, error.Latest.PersonCandidates);
         Assert.Single(fixture.Requests);
     }
+
+    [Fact]
+    public async Task RevisionConflictRejectsNullDisplayNameInsteadOfReturningAnEditableSnapshot()
+    {
+        var latest = JsonSerializer.SerializeToNode(Edit, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        latest["member"]!["displayName"] = null;
+        using var fixture = new Fixture(_ => Json(new { code = "revision_conflict", latest }, HttpStatusCode.Conflict));
+
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Workspace.SaveAsync(Other, "Editor", null, Me));
+        Assert.Single(fixture.Requests);
+    }
+
     [Theory]
     [InlineData(403, "Editor")]
     [InlineData(404, null)]
