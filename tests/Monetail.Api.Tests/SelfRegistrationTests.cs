@@ -196,9 +196,10 @@ public sealed class SelfRegistrationTests
             "enable" => "BEFORE UPDATE OF is_enabled ON AspNetUsers WHEN NEW.is_enabled=1",
             _ => ""
         };
-        if (stage != "commit") app.Database.Execute($"CREATE TRIGGER fail_registration {operation} BEGIN SELECT RAISE(ABORT,'synthetic failure'); END");
         using var client = app.Client();
         var options = await BeginAsync(client);
+        if (stage != "commit")
+            app.Database.Execute($"CREATE TRIGGER fail_registration {operation} BEGIN SELECT RAISE(ABORT,'synthetic failure'); END");
         var before = app.Database.Snapshot(app.Database.Tables());
         using var response = await VerifyAsync(client, PasskeyEnrollmentTests.Credential(options));
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
