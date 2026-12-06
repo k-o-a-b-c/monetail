@@ -1,5 +1,6 @@
 FROM mcr.microsoft.com/dotnet/sdk:11.0-resolute AS build
 WORKDIR /source
+COPY Directory.Packages.props ./
 COPY src/Monetail.Api/Monetail.Api.csproj src/Monetail.Api/
 COPY src/Monetail.Authentication/Monetail.Authentication.csproj src/Monetail.Authentication/
 COPY src/Monetail.Calculations/Monetail.Calculations.csproj src/Monetail.Calculations/

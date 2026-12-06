@@ -7,12 +7,12 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Monetail.Api.Tests" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="11.0.0" />
-    <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="11.0.0" />
-    <PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.10.1" />
-    <PackageReference Include="OpenIddict.Server.AspNetCore" Version="7.10.1" />
-    <PackageReference Include="OpenIddict.Validation.AspNetCore" Version="7.10.1" />
-    <PackageReference Include="OpenIddict.Validation.ServerIntegration" Version="7.10.1" />
+    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
+    <PackageReference Include="Microsoft.Data.Sqlite.Core" />
+    <PackageReference Include="OpenIddict.EntityFrameworkCore" />
+    <PackageReference Include="OpenIddict.Server.AspNetCore" />
+    <PackageReference Include="OpenIddict.Validation.AspNetCore" />
+    <PackageReference Include="OpenIddict.Validation.ServerIntegration" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Microsoft.AspNetCore.Builder" />

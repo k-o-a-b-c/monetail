@@ -20,6 +20,9 @@
 | `.github/workflows/tests.yml` | Linux／Windowsのテストと既存ソリューションのWindowsビルド |
 | `.github/scripts/` | Git差分・テストの依存先からCI実行対象を選ぶ処理と回帰テスト |
 
+## NuGetパッケージ管理
+
+新版の `Monetail.*` プロジェクトが直接参照するNuGetパッケージのバージョンは、ルートの [Directory.Packages.props](../../Directory.Packages.props) で管理する。参照するパッケージと参照条件は、各プロジェクトまたは共有の `WinUI.props` に記載する。
 
 ## 自動検証
 
