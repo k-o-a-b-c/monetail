@@ -1,6 +1,11 @@
 using System.Text.Json;
 using System.Net.Http.Json;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.DependencyInjection;
+using Monetail.Api.Features.Monetail.Taxes;
+using Monetail.Api.Persistence;
 using Xunit;
 
 namespace Monetail.Api.Tests;
@@ -172,14 +177,47 @@ public partial class AuthenticationCommandTests
         using var db = new AuthDatabaseFixture(); await db.InitializeAsync();
         var file = SyncFile(db, SyncRow("Exempt", rate: null), SyncRow("ReducedFood"), SyncRow());
         Assert.Equal(0, (await Sync(db, file, "--apply")).ExitCode);
-        db.Execute(failure == "update"
-            ? "CREATE TRIGGER fail_sync BEFORE UPDATE ON tax_rate_history WHEN NEW.tax_category_code='Standard' BEGIN SELECT RAISE(ABORT,'injected'); END"
-            : "CREATE TRIGGER fail_sync BEFORE INSERT ON tax_rate_history WHEN NEW.valid_from='2030-01-01' BEGIN SELECT RAISE(ABORT,'injected'); END");
         var before = db.Snapshot(db.Tables());
         file = SyncFile(db, SyncRow("ReducedFood", rate: "8"), SyncRow(to: "2029-12-31", rate: "9"), SyncRow(from: "2030-01-01", rate: "1"));
-        var result = await Sync(db, file, "--apply", "--allow-delete"); Assert.Equal(1, result.ExitCode);
-        Assert.NotEmpty(result.StandardError); Assert.DoesNotContain("同期しました", result.StandardOutput);
+        await using var services = db.CreateServices();
+        await using var scope = services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<ApiDbContext>();
+        var desired = TaxRateSyncRow.Read(await File.ReadAllTextAsync(file));
+        using var output = new TaxSyncFaultWriter(context, failure);
+
+        var error = await Assert.ThrowsAsync<SqliteException>(() => TaxRateSync.RunAsync(context, desired, apply: true, allowDelete: true, output, CancellationToken.None));
+
+        Assert.Contains("injected_after_earlier_writes", error.Message);
+        Assert.DoesNotContain("同期しました", output.ToString());
         Assert.Equal(before, db.Snapshot(db.Tables()));
+    }
+
+    private sealed class TaxSyncFaultWriter(ApiDbContext context, string failure) : StringWriter
+    {
+        private bool installed;
+
+        public override Task WriteLineAsync(string? value)
+        {
+            if (!installed)
+            {
+                installed = true;
+                // 構造照合後の同期用接続だけに障害を注入し、先行する削除・更新が実行されたことも確認する。
+                using var command = context.Database.GetDbConnection().CreateCommand();
+                command.Transaction = context.Database.CurrentTransaction!.GetDbTransaction();
+                var operation = failure == "update" ? "UPDATE" : "INSERT";
+                var condition = failure == "update" ? "NEW.tax_category_code='Standard'" : "NEW.valid_from='2030-01-01'";
+                command.CommandText = $"""
+                    CREATE TEMP TRIGGER fail_sync BEFORE {operation} ON main.tax_rate_history WHEN {condition}
+                    BEGIN
+                        SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM tax_rate_history WHERE tax_category_code='Exempt')
+                            AND EXISTS (SELECT 1 FROM tax_rate_history WHERE tax_category_code='ReducedFood' AND CAST(rate AS NUMERIC)=8)
+                            THEN RAISE(ABORT,'injected_after_earlier_writes') ELSE RAISE(ABORT,'missing_earlier_writes') END;
+                    END
+                    """;
+                command.ExecuteNonQuery();
+            }
+            return base.WriteLineAsync(value);
+        }
     }
 
     [Theory]

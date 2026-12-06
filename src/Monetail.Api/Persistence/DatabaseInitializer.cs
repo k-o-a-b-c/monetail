@@ -35,7 +35,7 @@ public sealed class DatabaseInitializer(ApiDbContext context)
                 await probe.OpenAsync(token);
                 if ((await ReadSchemaAsync(probe, null, token)).Count != 0)
                 {
-                    await ValidateAsync(context, probe, null, strict: true, token);
+                    await ValidateAsync(context, probe, null, checkForeignKeys: true, token);
                     return;
                 }
             }
@@ -70,7 +70,7 @@ public sealed class DatabaseInitializer(ApiDbContext context)
                 await command.ExecuteNonQueryAsync(token);
                 var empty = (await ReadSchemaAsync(connection, null, token)).Count == 0;
                 if (!empty)
-                    await ValidateAsync(context, connection, null, strict: true, token);
+                    await ValidateAsync(context, connection, null, checkForeignKeys: true, token);
 
                 // 先行する初期化が、待機中にWALへの切替を済ませた場合がある。
                 command.CommandText = "PRAGMA journal_mode";
@@ -99,7 +99,7 @@ public sealed class DatabaseInitializer(ApiDbContext context)
             await using var transaction = await context.Database.BeginTransactionAsync(token);
             if ((await ReadSchemaAsync(connection, transaction.GetDbTransaction(), token)).Count == 0)
                 await context.GetService<IRelationalDatabaseCreator>().CreateTablesAsync(token);
-            await ValidateAsync(context, connection, transaction.GetDbTransaction(), strict: true, token);
+            await ValidateAsync(context, connection, transaction.GetDbTransaction(), checkForeignKeys: true, token);
             token.ThrowIfCancellationRequested();
             await transaction.CommitAsync(token);
         }
@@ -123,31 +123,28 @@ public sealed class DatabaseInitializer(ApiDbContext context)
         };
         await using var connection = new SqliteConnection(settings.ToString());
         await connection.OpenAsync(token);
-        await ValidateAsync(database, connection, transaction: null, strict: false, token);
+        await ValidateAsync(database, connection, transaction: null, checkForeignKeys: false, token);
     }
 
-    /// <summary>管理操作は現在の必須構造を検証するだけで、DBを作成・更新しない。</summary>
+    /// <summary>管理操作の前に現行モデルとの構造一致と初期マスタを検証する。</summary>
     public static async Task EnsureReadyAsync(ApiDbContext database, CancellationToken token = default)
     {
         var connection = (SqliteConnection)database.Database.GetDbConnection();
         var opened = connection.State != ConnectionState.Open;
         if (opened) await connection.OpenAsync(token);
-        try { await ValidateAsync(database, connection, database.Database.CurrentTransaction?.GetDbTransaction(), strict: false, token); }
+        try { await ValidateAsync(database, connection, database.Database.CurrentTransaction?.GetDbTransaction(), checkForeignKeys: false, token); }
         finally { if (opened) await connection.CloseAsync(); }
     }
 
-    private static async Task ValidateAsync(ApiDbContext database, SqliteConnection connection, DbTransaction? transaction, bool strict, CancellationToken token)
+    private static async Task ValidateAsync(ApiDbContext database, SqliteConnection connection, DbTransaction? transaction, bool checkForeignKeys, CancellationToken token)
     {
         var actual = await ReadSchemaAsync(connection, transaction, token);
         var model = database.GetService<IDesignTimeModel>().Model;
         var expected = await schemas.GetOrAdd(model, value => new(() => ExpectedSchemaAsync(value))).Value.WaitAsync(token);
-        // 2-Cより前の認証DBは旧IDのまま書き込めないよう、通常起動でも廃止表で識別して拒否する。
-        if (actual.ContainsKey("table:auth_self_registration_completions") ||
-            expected.Any(row => !actual.TryGetValue(row.Key, out var sql) || sql != row.Value) ||
-            strict && actual.Count != expected.Count)
+        if (actual.Count != expected.Count || expected.Any(row => !actual.TryGetValue(row.Key, out var sql) || sql != row.Value))
             throw new InvalidOperationException("現在のAPI用DB構造と一致しません。新規DBにinitialize-dbを実行してください。既存DBは変更していません。");
         await ValidateInitialDataAsync(model, connection, transaction, token);
-        if (strict)
+        if (checkForeignKeys)
         {
             await using var command = connection.CreateCommand(); command.Transaction = (SqliteTransaction?)transaction;
             command.CommandText = "PRAGMA foreign_key_check";

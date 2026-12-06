@@ -10,7 +10,7 @@
 | セッション・登録コード | AuthSession / EnrollmentCode / AuthDbContextで表名、キー、必須性、削除制限、登録コードの部分一意索引を照合。実DBの物理列・索引の実行検証は未実施。 |
 | OAuth | AuthDbContextのUseOpenIddictとホストのDesktopOAuthModelの公開クライアント初期データ設定を照合。標準表の全列・索引・実生成スキーマは未照合。 |
 | 管理メモ・作成再送 | AccountAdminNote / AccountCreationRequest / AuthDbContextの既存列・キー・削除動作・作成先IDの一意性を照合。初回入力ハッシュ `RequestHash`（BLOB）が未実装。認証・業務で共通の32バイト形式を使用し、初回入力の正規化・再送照合、成功記録の原子性を検証する。 |
-| 自己登録成功件数 | 工程2-Cで `auth_self_registration_completions` と付属索引をEFモデル・新規初期化の対象から除去した（DEC-456）。旧表を持つDBは構造照合時に拒否し、初期化・通常起動・管理CLIで自動変換しない。 |
+| 自己登録成功件数 | 工程2-Cで `auth_self_registration_completions` と付属索引をEFモデル・新規初期化の対象から除去した（DEC-456）。旧表が残るDBは共通の構造照合で余分な構造として拒否する。 |
 
 
 ## 命名規則
@@ -35,7 +35,7 @@
 
 ## 構造検証の実行時点
 
-工程1-Aで集約。工程1-B1では標準のホスト起動処理から `DatabaseInitializer.ValidateStartupAsync` を実行し、読み取り専用接続で必要な構造・初期マスタをHTTP待受け前に検証する。管理CLIの準備検証と `initialize-db` の厳密検証を維持する。認証ルートの要求内構造照会を廃止し、認証・認可・DB障害時の操作別応答を維持する。確認内容は[テスト台帳](https://github.com/k-o-a-b-c/monetail/blob/9c038730291e5d946b5fe93ad518c5190c7ae143/tests/README.md#認証ライブラリの独立化工程1-a)を参照。
+[運用仕様](../../../deployment/api-operations.md#db初期化登録復旧コマンド)に従い、`DatabaseInitializer` の共通処理が、現行EFモデルから生成した期待DDLと `sqlite_schema` のキー・定義を初期化・ホスト起動・管理CLIで照合する。余分な構造も同じ照合で検出する。起動時は読み取り専用接続でHTTP待受け前に検証し、`initialize-db` は外部キー整合性も確認する。認証ルートの要求内構造照会は行わない。[テスト台帳](../../../../tests/README.md#認証apiの登録条件と認証id工程2-c)を参照。
 
 ## 既定値と初期値
 
@@ -47,7 +47,7 @@
 
 ## UUIDの保存形式
 
-[共通DB仕様](../common.md#uuidの保存)とDEC-515に従い、工程2-Cで全発行経路をUUID v4へ統一した。Identityの認証ID・参照列・照合パラメーターはMicrosoft.Data.Sqlite 11.0.0のGuidバインドに揃えた大文字D形式。APIの小文字D形式とは境界で変換する。その他の標準識別子や既存DBの構造照合は維持する。
+[共通DB仕様](../common.md#uuidの保存)とDEC-515に従い、工程2-Cで全発行経路をUUID v4へ統一した。Identityの認証ID・参照列・照合パラメーターはMicrosoft.Data.Sqlite 11.0.0のGuidバインドに揃えた大文字D形式。APIの小文字D形式とは境界で変換する。その他の標準識別子は維持する。
 
 ## UTC日時の保存
 

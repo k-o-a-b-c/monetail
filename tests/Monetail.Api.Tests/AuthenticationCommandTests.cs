@@ -132,6 +132,36 @@ public partial class AuthenticationCommandTests
     }
 
     [Theory]
+    [InlineData("CREATE TABLE unexpected_table(value TEXT); INSERT INTO unexpected_table VALUES('keep')")]
+    [InlineData("CREATE INDEX unexpected_index ON AspNetUsers(display_name)")]
+    [InlineData("CREATE TRIGGER unexpected_trigger AFTER INSERT ON AspNetUsers BEGIN SELECT 1; END")]
+    public async Task InitializationStartupAndManagementCommandsRejectUnexpectedSchemaObjects(string sql)
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        var database = app.Database;
+        database.Execute(sql);
+        var before = database.Snapshot(database.Tables());
+
+        await using var restarted = app.NewFactory();
+        var failure = Assert.Throws<InvalidOperationException>(() => restarted.CreateClient());
+        Assert.Contains("DB構造", failure.Message);
+
+        foreach (var args in new[]
+        {
+            new[] { "initialize-db" },
+            ["initialize-admin"],
+            ["sync-tax-rates", "--file", SyncFile(database, SyncRow()), "--apply"]
+        })
+        {
+            var result = await RunAsync(database.ConnectionString, args);
+            Assert.Equal(1, result.ExitCode);
+            Assert.Contains("DB構造", result.StandardError);
+            Assert.DoesNotContain("Now listening", result.Output);
+            Assert.Equal(before, database.Snapshot(database.Tables()));
+        }
+    }
+
+    [Theory]
     [InlineData("missing-target")]
     [InlineData("invalid-target")]
     [InlineData("missing-restore-intent")]
