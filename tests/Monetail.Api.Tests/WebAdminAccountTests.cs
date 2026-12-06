@@ -174,7 +174,7 @@ public sealed class WebAdminAccountTests
         var before = app.Database.Snapshot(app.Database.Tables());
         using var response = failure == "fields"
             ? await client.PatchAsJsonAsync($"/admin/accounts/{app.UserId}/admin-note", new { adminNote = "メモ", role = "Admin" })
-            : await client.PatchAsJsonAsync($"/admin/accounts/{(failure == "unknown" ? "missing" : app.UserId)}/admin-note", new { adminNote = "メモ" });
+            : await client.PatchAsJsonAsync($"/admin/accounts/{(failure == "unknown" ? Guid.NewGuid().ToString("D") : app.UserId)}/admin-note", new { adminNote = "メモ" });
         Assert.Equal((HttpStatusCode)status, response.StatusCode);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }

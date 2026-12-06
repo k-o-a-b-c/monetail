@@ -142,6 +142,29 @@ public class AccountIdentityTests
         Assert.Equal("本人が決めた名前", app.Database.Scalar($"SELECT display_name FROM AspNetUsers WHERE Id='{issued.AuthUserId}'"));
     }
 
+    [Fact]
+    public async Task RecoveryCannotReplaceAnotherAccountsExistingCredential()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        var target = await app.AddAccountAsync();
+        IssuedEnrollmentInvitation recovery;
+        await using (var scope = app.Factory.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<AuthenticationRevocationService>().RevokeAccountAsync(target.UserId);
+            recovery = await scope.ServiceProvider.GetRequiredService<AdminProvisioningService>().IssueRecoveryLinkAsync(target.UserId);
+        }
+        using var client = app.Client();
+        await LoginTestApp.CsrfAsync(client);
+        using var begin = await client.PostAsJsonAsync("/auth/enrollment/options", new { token = recovery.Token() });
+        Assert.Equal(HttpStatusCode.OK, begin.StatusCode);
+        var options = await begin.Content.ReadFromJsonAsync<JsonElement>();
+        var before = app.Database.Snapshot(app.Database.Tables());
+        using var denied = await client.PostAsJsonAsync("/auth/enrollment/verify",
+            new { credential = app.Attestation(options, app.CredentialId) });
+        Assert.Equal(HttpStatusCode.BadRequest, denied.StatusCode);
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+    }
+
     /// <summary>初回登録待ちのアカウントと有効な登録コードを用意する。</summary>
     internal static async Task<IssuedEnrollmentInvitation> PendingAccountAsync(LoginTestApp app)
     {

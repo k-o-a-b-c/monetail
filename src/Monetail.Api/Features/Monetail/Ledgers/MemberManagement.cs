@@ -13,11 +13,10 @@ public sealed partial class LedgerManagementService
         InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ => await MembersAsync(id, actor, token), token);
 
     public Task<object> GetMemberEditAsync(Guid id, string accountId, CurrentSession actor, CancellationToken token) =>
-        InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ => await MemberEditAsync(id, accountId, token), token);
+        InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ => await MemberEditAsync(id, ReadMemberAccountId(accountId), token), token);
 
     private async Task<MemberEditResponse> MemberEditAsync(Guid id, string accountId, CancellationToken token)
     {
-        accountId = ReadMemberAccountId(accountId);
         var member = await MemberRows(id, accountId).SingleOrDefaultAsync(token) ?? throw Missing();
         var assigned = await context.Set<LedgerMember>().Where(row => row.LedgerId == id && row.AuthUserId != accountId && row.PersonId != null)
             .Select(row => row.PersonId!.Value).ToArrayAsync(token);

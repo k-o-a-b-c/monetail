@@ -282,7 +282,7 @@ public partial class App
                 {
                     if (path.EndsWith("/edit", StringComparison.Ordinal))
                     {
-                        EditReads++; var self = path.Contains(Account.ToString("N"), StringComparison.Ordinal);
+                        EditReads++; var self = path.EndsWith($"/{Account:D}/edit", StringComparison.Ordinal);
                         return Json(new MemberEditInfo(self ? own : Other, Candidates(self ? Account : Other.AccountId)));
                     }
                     ListReads++; return Json(Members);
@@ -301,7 +301,7 @@ public partial class App
                 else
                 {
                     var person = body.RootElement.GetProperty("personId");
-                    if (path.EndsWith(Account.ToString("N"), StringComparison.Ordinal))
+                    if (path.EndsWith($"/{Account:D}", StringComparison.Ordinal))
                     {
                         if (body.RootElement.TryGetProperty("role", out _)) throw new InvalidOperationException("本人の役割は送信しません。");
                         own = own with { PersonId = null, PersonName = null, PersonDisplayOrder = null, Revision = Guid.NewGuid() };

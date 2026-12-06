@@ -357,9 +357,10 @@ public class AdminEnrollmentCodeReissueTests
         using var limited = app.Client(isolated);
         limited.DefaultRequestHeaders.Add("Cookie", app.SessionCookie.Split(';')[0]);
         await LoginTestApp.CsrfAsync(limited);
+        var unknownAccountId = Guid.NewGuid().ToString("D");
         for (var index = 0; index < 20; index++)
         {
-            using var rejected = await ReissueAsync(limited, "missing");
+            using var rejected = await ReissueAsync(limited, unknownAccountId);
             Assert.Equal(HttpStatusCode.NotFound, rejected.StatusCode);
         }
         using var throttled = await limited.PostAsJsonAsync("/auth/login/options", new { });

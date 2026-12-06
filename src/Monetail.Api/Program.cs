@@ -35,13 +35,13 @@ var emergencyRecovery = false;
 if (command is "issue-enrollment-invitation" or "issue-recovery-link" or "revoke-account")
 {
     if (args.Length < 3 || args[1] != "--account-id" || string.IsNullOrWhiteSpace(args[2]) ||
-        !Guid.TryParse(args[2], out var accountId))
+        args[2].StartsWith("--", StringComparison.Ordinal))
     {
         Console.Error.WriteLine("アカウントIDを明示してください: issue-enrollment-invitation / issue-recovery-link / revoke-account --account-id ID");
         Environment.ExitCode = 1;
         return;
     }
-    authUserId = AuthAccountId.ForStorage(accountId);
+    authUserId = args[2];
     configurationArgs = args[3..];
     if (command == "revoke-account" && configurationArgs.FirstOrDefault() == "--emergency-recovery")
     {
@@ -132,6 +132,12 @@ if (isAuthCommand)
         await using var scope = app.Services.CreateAsyncScope();
         if (command != "initialize-db")
             await DatabaseInitializer.EnsureReadyAsync(scope.ServiceProvider.GetRequiredService<ApiDbContext>(), timeout.Token);
+        if (authUserId is not null)
+        {
+            if (!Guid.TryParse(authUserId, out var accountId))
+                throw new InvalidOperationException("指定したアカウントを確認できません。");
+            authUserId = AuthAccountId.ForStorage(accountId);
+        }
         if (command == "initialize-db")
         {
             await scope.ServiceProvider.GetRequiredService<DatabaseInitializer>().InitializeAsync(timeout.Token);
