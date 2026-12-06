@@ -92,10 +92,10 @@ public class LedgerRateLimitTests
         // ログイン2回のoptions／verifyで、共有IP枠を4回消費している。
         for (var index = 4; index < 20; index++)
         {
-            using var options = await first.PostAsJsonAsync("/auth/login/options", new { });
+            using var options = await first.PostAsync("/auth/reauthentication/options", null);
             Assert.Equal(HttpStatusCode.OK, options.StatusCode);
         }
-        using var blocked = await second.PostAsJsonAsync("/auth/login/options", new { });
+        using var blocked = await second.PostAsync("/auth/reauthentication/options", null);
         Assert.Equal(HttpStatusCode.TooManyRequests, blocked.StatusCode);
         using var creation = await CreateAsync(first, "家計簿");
         Assert.Equal(HttpStatusCode.Created, creation.StatusCode);

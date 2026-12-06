@@ -182,7 +182,7 @@ public class AdminEnrollmentCodeReissueTests
         await Task.WhenAll(enrollment, reissue);
         using var enrolled = await enrollment;
         using var reissued = await reissue;
-        if (enrolled.StatusCode == HttpStatusCode.OK)
+        if (enrolled.StatusCode == HttpStatusCode.NoContent)
         {
             Assert.Equal(HttpStatusCode.Conflict, reissued.StatusCode);
             Assert.Equal(1L, app.Database.Scalar($"SELECT is_enabled FROM AspNetUsers WHERE Id='{target.Id}'"));
