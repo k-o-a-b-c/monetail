@@ -32,11 +32,9 @@ internal sealed class PasskeyEnrollmentService(AuthDbContext context, UserManage
     }
 
     /// <summary>標準検証後に、表示名・パスキー・利用可否・コード消費を一つのトランザクションで確定する。</summary>
-    public async Task<PasskeyResult> CompleteAsync(HttpContext http, CancellationToken token)
+    public async Task<PasskeyResult> CompleteAsync(PasskeyChallenges<EnrollmentChallenge>.Entry entry, string credentialJson,
+        HttpContext http, CancellationToken token)
     {
-        var attempt = await AuthJson.ReadVerificationAsync(http, challenges);
-        if (attempt is null) return new(PasskeyStatus.Invalid);
-        var (entry, credentialJson) = attempt.Value;
         var (challenge, expiresAt) = entry;
         await using var transaction = await context.Database.BeginTransactionAsync(token);
         var code = await context.EnrollmentCodes.SingleOrDefaultAsync(row => row.CodeHash == challenge.CodeHash, token);

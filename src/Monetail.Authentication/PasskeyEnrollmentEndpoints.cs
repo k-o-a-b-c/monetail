@@ -21,8 +21,13 @@ internal static class PasskeyEnrollmentEndpoints
             var request = await AuthJson.ReadAsync<EnrollmentRequest>(http);
             return (await service.BeginAsync(request.Token, request.DisplayName, http, http.RequestAborted)).ToResponse(FailureMessage);
         });
-        enrollment.MapPost("/verify", async (HttpContext http, PasskeyEnrollmentService service) =>
-            (await service.CompleteAsync(http, http.RequestAborted)).ToResponse(FailureMessage));
+        enrollment.MapPost("/verify", async Task<IResult> (HttpContext http, PasskeyChallenges<EnrollmentChallenge> challenges, PasskeyEnrollmentService service) =>
+        {
+            var attempt = await AuthJson.ReadVerificationAsync(http, challenges);
+            if (attempt is not { } verification) return AuthProblems.Create(400, FailureMessage);
+            return (await service.CompleteAsync(verification.Entry, verification.CredentialJson, http, http.RequestAborted))
+                .ToResponse(FailureMessage);
+        });
     }
 
     private const string FailureMessage = "登録を完了できませんでした。招待リンクを確認し、必要なら発行者へ連絡してください。";

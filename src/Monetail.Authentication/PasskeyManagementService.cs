@@ -45,12 +45,10 @@ internal sealed class PasskeyManagementService(AuthDbContext context, UserManage
     }
 
     /// <summary>標準の登録検証後も本人・期限を確認し、同じアカウントへ鍵だけを追加する。</summary>
-    public async Task<PasskeyResult> CompleteAsync(HttpContext http, CancellationToken token)
+    public async Task<PasskeyResult> CompleteAsync(PasskeyChallenges<PasskeyAdditionChallenge>.Entry entry, string credentialJson,
+        HttpContext http, CancellationToken token)
     {
         var current = (CurrentSession)http.Items[typeof(CurrentSession)]!;
-        var attempt = await AuthJson.ReadVerificationAsync(http, challenges);
-        if (attempt is null) return new(PasskeyStatus.Invalid);
-        var (entry, credentialJson) = attempt.Value;
         var (challenge, expiresAt) = entry;
         if (challenge.AuthUserId != current.Session.AuthUserId ||
             !CryptographicOperations.FixedTimeEquals(challenge.SessionHash, current.Session.IdHash))

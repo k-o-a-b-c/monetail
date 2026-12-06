@@ -6,7 +6,9 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Net.Http.Headers;
 using Monetail.Authentication;
 using Xunit;
 
@@ -15,61 +17,68 @@ namespace Monetail.Api.Tests;
 public sealed class AuthJsonBoundaryTests
 {
     [Theory]
-    [InlineData("login", "syntax")]
-    [InlineData("reauthentication", "utf16")]
-    [InlineData("passkeys", "bom")]
-    [InlineData("enrollment", "utf8")]
-    [InlineData("self-registration", "surrogate")]
-    public async Task VerifyRejectsMediaTypeBeforeConsumptionAndMalformedJsonAfterConsumption(string purpose, string corruption)
+    [InlineData("login")]
+    [InlineData("reauthentication")]
+    [InlineData("passkeys")]
+    [InlineData("enrollment")]
+    [InlineData("self-registration")]
+    public async Task InvalidEncodingOrJsonConsumesTheChallengeWithoutChangingTheDatabase(string purpose)
     {
         await using var app = await LoginTestApp.CreateAsync(publicRegistration: purpose == "self-registration");
         using var client = app.Client();
-        if (purpose is "reauthentication" or "passkeys") await app.LoginAsync(client);
-        await LoginTestApp.CsrfAsync(client);
-        object? input = purpose switch
-        {
-            "enrollment" => new { token = (await AccountIdentityTests.PendingAccountAsync(app)).Token(), displayName = "登\u2028録" },
-            "self-registration" => new { displayName = "登\u2029録" },
-            "login" => new { },
-            _ => null
-        };
+        var input = await PrepareVerificationAsync(app, client, purpose);
         var path = $"/auth/{purpose}";
 
-        async Task<(object Credential, string Cookie)> StartAsync()
+        foreach (var corruption in new[] { "charset", "bom", "utf8", "syntax", "surrogate" })
         {
-            using var response = await client.PostAsync(path + "/options", input is null ? null : JsonContent.Create(input));
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-            var options = await response.Content.ReadFromJsonAsync<JsonElement>();
-            var credential = purpose is "login" or "reauthentication"
-                ? app.Assertion(options)
-                : app.Attestation(options, RandomNumberGenerator.GetBytes(32));
-            return (credential, response.Headers.GetValues("Set-Cookie").Single().Split(';')[0]);
+            var candidate = await StartVerificationAsync(app, client, purpose, input);
+            var before = app.Database.Snapshot(app.Database.Tables());
+            var json = JsonSerializer.Serialize(new { credential = candidate.Credential });
+            // 正常な資格情報に余分な項目を付け、文字列の不正自体が拒否されることを確認する。
+            var extension = json[..^2] + ",\"vendorExtension\":\"";
+            using var badBody = corruption switch
+            {
+                "charset" => new StringContent(json, Encoding.Unicode, "application/json"),
+                "bom" => new StringContent("\uFEFF" + json, Encoding.UTF8, "application/json"),
+                "utf8" => new ByteArrayContent([.. Encoding.UTF8.GetBytes(extension), 0xFF, .. "\"}}"u8]),
+                "syntax" => new StringContent(json[..^1], Encoding.UTF8, "application/json"),
+                "surrogate" => new StringContent(extension + "\\ud800\"}}", Encoding.UTF8, "application/json"),
+                _ => throw new InvalidOperationException(corruption)
+            };
+            if (corruption == "utf8") badBody.Headers.ContentType = new("application/json");
+            using var malformed = await client.PostAsync(path + "/verify", badBody);
+            await AssertProblemAsync(malformed, HttpStatusCode.BadRequest);
+            var expiredCookie = SetCookieHeaderValue.Parse(Assert.Single(malformed.Headers.GetValues("Set-Cookie")));
+            Assert.Equal(candidate.Cookie.Split('=')[0], expiredCookie.Name.Value);
+            Assert.True(expiredCookie.Expires < app.Time.GetUtcNow());
+            Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+
+            // ブラウザーのCookieが消えた後でも、消費前の値を直接送って再利用できないことを確認する。
+            using var replayRequest = new HttpRequestMessage(HttpMethod.Post, path + "/verify")
+            {
+                Content = JsonContent.Create(new { credential = candidate.Credential })
+            };
+            replayRequest.Headers.Add("Cookie", candidate.Cookie);
+            using var replay = await client.SendAsync(replayRequest);
+            await AssertProblemAsync(replay, HttpStatusCode.BadRequest);
+            Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
         }
+    }
 
-        var candidate = await StartAsync();
+    [Theory]
+    [InlineData("login")]
+    [InlineData("reauthentication")]
+    [InlineData("passkeys")]
+    [InlineData("enrollment")]
+    [InlineData("self-registration")]
+    public async Task VerificationPreconditionsFailWithoutConsumingTheChallenge(string purpose)
+    {
+        await using var app = await LoginTestApp.CreateAsync(publicRegistration: purpose == "self-registration");
+        using var client = app.Client();
+        var input = await PrepareVerificationAsync(app, client, purpose);
+        var path = $"/auth/{purpose}";
+        var candidate = await StartVerificationAsync(app, client, purpose, input);
         var before = app.Database.Snapshot(app.Database.Tables());
-        using var badBody = corruption switch
-        {
-            "utf16" => new StringContent("{}", Encoding.Unicode, "application/json"),
-            "bom" => new StringContent("\uFEFF{}", Encoding.UTF8, "application/json"),
-            "utf8" => new ByteArrayContent([.. """{"credential":{"x":"""u8, 0x22, 0xFF, 0x22, 0x7D, 0x7D]),
-            "surrogate" => new StringContent("""{"credential":{"x":"\ud800"}}""", Encoding.UTF8, "application/json"),
-            _ => new StringContent("{", Encoding.UTF8, "application/json")
-        };
-        if (corruption == "utf8") badBody.Headers.ContentType = new("application/json");
-        using var malformed = await client.PostAsync(path + "/verify", badBody);
-        await AssertProblemAsync(malformed, HttpStatusCode.BadRequest);
-        Assert.Contains(malformed.Headers.GetValues("Set-Cookie"), cookie => cookie.Contains("expires=", StringComparison.OrdinalIgnoreCase));
-        using var replayRequest = new HttpRequestMessage(HttpMethod.Post, path + "/verify")
-        {
-            Content = JsonContent.Create(new { credential = candidate.Credential })
-        };
-        replayRequest.Headers.Add("Cookie", candidate.Cookie);
-        using var replay = await client.SendAsync(replayRequest);
-        await AssertProblemAsync(replay, HttpStatusCode.BadRequest);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
-
-        candidate = await StartAsync();
         using var noMediaType = new ByteArrayContent("{}"u8.ToArray());
         using var missing = await client.PostAsync(path + "/verify", noMediaType);
         Assert.Equal(HttpStatusCode.UnsupportedMediaType, missing.StatusCode);
@@ -98,6 +107,31 @@ public sealed class AuthJsonBoundaryTests
             new StringContent("{\"credential\":" + credentialWithExtension + "}", Encoding.UTF8, "application/json"));
         Assert.Equal(HttpStatusCode.NoContent, completed.StatusCode);
         Assert.Empty(await completed.Content.ReadAsByteArrayAsync());
+    }
+
+    private static async Task<object?> PrepareVerificationAsync(LoginTestApp app, HttpClient client, string purpose)
+    {
+        if (purpose is "reauthentication" or "passkeys") await app.LoginAsync(client);
+        await LoginTestApp.CsrfAsync(client);
+        return purpose switch
+        {
+            "enrollment" => new { token = (await AccountIdentityTests.PendingAccountAsync(app)).Token(), displayName = "登\u2028録" },
+            "self-registration" => new { displayName = "登\u2029録" },
+            "login" => new { },
+            _ => null
+        };
+    }
+
+    private static async Task<(object Credential, string Cookie)> StartVerificationAsync(LoginTestApp app,
+        HttpClient client, string purpose, object? input)
+    {
+        using var response = await client.PostAsync($"/auth/{purpose}/options", input is null ? null : JsonContent.Create(input));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var options = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var credential = purpose is "login" or "reauthentication"
+            ? app.Assertion(options)
+            : app.Attestation(options, RandomNumberGenerator.GetBytes(32));
+        return (credential, Assert.Single(response.Headers.GetValues("Set-Cookie")).Split(';')[0]);
     }
 
     [Theory]
@@ -148,23 +182,14 @@ public sealed class AuthJsonBoundaryTests
         await app.LoginAsync(browser);
         await using var hosting = app.NewFactory().WithWebHostBuilder(builder =>
             builder.UseSetting("Passkeys:TrustedProxies:0", "127.0.0.1"));
-        hosting.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
-        var address = hosting.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
-        using var client = new HttpClient { BaseAddress = new Uri(address) };
-        client.DefaultRequestHeaders.Add("X-Forwarded-Host", "monetail.example.test");
-        client.DefaultRequestHeaders.Add("X-Forwarded-Proto", "https");
-        client.DefaultRequestHeaders.Add("Origin", LoginTestApp.Origin);
+        using var client = CreateForwardedKestrelClient(hosting);
         var session = app.SessionCookie.Split(';')[0];
         client.DefaultRequestHeaders.Add("Cookie", session);
-        using var csrf = await client.GetAsync("/auth/csrf");
-        csrf.EnsureSuccessStatusCode();
-        var csrfCookie = csrf.Headers.GetValues("Set-Cookie").Single().Split(';')[0];
-        var token = (await csrf.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString();
+        var csrfCookie = await FetchKestrelCsrfCookieAsync(client);
 
         // 認証済みセッションに対応するトークンを取得してから、長さ不明の本文を送る。
         client.DefaultRequestHeaders.Remove("Cookie");
         client.DefaultRequestHeaders.Add("Cookie", session + "; " + csrfCookie);
-        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", token);
         using var logout = new HttpRequestMessage(HttpMethod.Post, "/auth/logout")
         {
             Content = new StringContent(new string('x', 65_537))
@@ -174,6 +199,60 @@ public sealed class AuthJsonBoundaryTests
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         using var me = await client.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.Unauthorized, me.StatusCode);
+    }
+
+    [Fact]
+    public async Task KestrelRejectsAnOversizedChunkedVerificationWithoutConsumingTheChallenge()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        await using var hosting = app.NewFactory().WithWebHostBuilder(builder =>
+            builder.UseSetting("Passkeys:TrustedProxies:0", "127.0.0.1"));
+        using var client = CreateForwardedKestrelClient(hosting);
+        var csrfCookie = await FetchKestrelCsrfCookieAsync(client);
+        client.DefaultRequestHeaders.Add("Cookie", csrfCookie);
+        var candidate = await StartVerificationAsync(app, client, "login", new { });
+        client.DefaultRequestHeaders.Remove("Cookie");
+        client.DefaultRequestHeaders.Add("Cookie", csrfCookie + "; " + candidate.Cookie);
+        var before = app.Database.Snapshot(app.Database.Tables());
+
+        // HTTP/1.1のチャンク転送でContent-Lengthを送らず、正常なJSONの直後の空白で上限を1バイト超える。
+        const int limit = 65_536;
+        var json = JsonSerializer.Serialize(new { credential = candidate.Credential });
+        using var oversized = new HttpRequestMessage(HttpMethod.Post, "/auth/login/verify")
+        {
+            Version = HttpVersion.Version11,
+            Content = new StringContent(json.PadRight(limit + 1), Encoding.UTF8, "application/json")
+        };
+        oversized.Headers.TransferEncodingChunked = true;
+        using var rejected = await client.SendAsync(oversized);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, rejected.StatusCode);
+        Assert.False(rejected.Headers.Contains("Set-Cookie"));
+        Assert.Empty(await rejected.Content.ReadAsByteArrayAsync());
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+
+        using var completed = await client.PostAsync("/auth/login/verify",
+            new StringContent(json.PadRight(limit), Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.NoContent, completed.StatusCode);
+    }
+
+    private static HttpClient CreateForwardedKestrelClient(WebApplicationFactory<Program> hosting)
+    {
+        hosting.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
+        var address = hosting.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+        var client = new HttpClient(new HttpClientHandler { UseCookies = false }) { BaseAddress = new Uri(address) };
+        client.DefaultRequestHeaders.Add("X-Forwarded-Host", "monetail.example.test");
+        client.DefaultRequestHeaders.Add("X-Forwarded-Proto", "https");
+        client.DefaultRequestHeaders.Add("Origin", LoginTestApp.Origin);
+        return client;
+    }
+
+    private static async Task<string> FetchKestrelCsrfCookieAsync(HttpClient client)
+    {
+        using var response = await client.GetAsync("/auth/csrf");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var token = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString();
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", token);
+        return Assert.Single(response.Headers.GetValues("Set-Cookie")).Split(';')[0];
     }
 
     [Fact]

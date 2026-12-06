@@ -35,8 +35,13 @@ internal static class SelfRegistrationEndpoints
             var request = await AuthJson.ReadAsync<SelfRegistrationRequest>(http);
             return (await service.BeginAsync(request.DisplayName, http)).ToResponse(FailureMessage);
         }).WithMetadata(new RegistrationOperation(true));
-        group.MapPost("/verify", async (HttpContext http, SelfRegistrationService service) =>
-            (await service.CompleteAsync(http, http.RequestAborted)).ToResponse(FailureMessage))
+        group.MapPost("/verify", async Task<IResult> (HttpContext http, PasskeyChallenges<SelfRegistrationChallenge> challenges, SelfRegistrationService service) =>
+        {
+            var attempt = await AuthJson.ReadVerificationAsync(http, challenges);
+            if (attempt is not { } verification) return AuthProblems.Create(400, FailureMessage);
+            return (await service.CompleteAsync(verification.Entry, verification.CredentialJson, http, http.RequestAborted))
+                .ToResponse(FailureMessage);
+        })
             .WithMetadata(new RegistrationOperation(false));
     }
 

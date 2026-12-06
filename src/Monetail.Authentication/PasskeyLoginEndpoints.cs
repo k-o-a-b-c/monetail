@@ -22,8 +22,13 @@ internal static class PasskeyLoginEndpoints
             var request = await AuthJson.ReadAsync<LoginRequest>(http);
             return (await service.BeginAsync(request.TimeZone, http)).ToResponse(FailureMessage);
         });
-        login.MapPost("/verify", async (HttpContext http, PasskeyLoginService service) =>
-            (await service.CompleteAsync(http, http.RequestAborted)).ToResponse(FailureMessage));
+        login.MapPost("/verify", async Task<IResult> (HttpContext http, PasskeyChallenges<LoginChallenge> challenges, PasskeyLoginService service) =>
+        {
+            var attempt = await AuthJson.ReadVerificationAsync(http, challenges);
+            if (attempt is not { } verification) return AuthProblems.Create(400, FailureMessage);
+            return (await service.CompleteAsync(verification.Entry, verification.CredentialJson, http, http.RequestAborted))
+                .ToResponse(FailureMessage);
+        });
         group.MapGet("/me", (HttpContext http) =>
         {
             var current = (CurrentSession)http.Items[typeof(CurrentSession)]!;

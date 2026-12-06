@@ -21,11 +21,9 @@ internal sealed class PasskeyLoginService(AuthDbContext context, UserManager<Aut
     }
 
     /// <summary>標準の署名検証と鍵状態更新・セッション保存を同じ書込トランザクションで行う。</summary>
-    public async Task<PasskeyResult> CompleteAsync(HttpContext http, CancellationToken token)
+    public async Task<PasskeyResult> CompleteAsync(PasskeyChallenges<LoginChallenge>.Entry entry, string credentialJson,
+        HttpContext http, CancellationToken token)
     {
-        var attempt = await AuthJson.ReadVerificationAsync(http, challenges);
-        if (attempt is null) return new(PasskeyStatus.Invalid);
-        var (entry, credentialJson) = attempt.Value;
         var (challenge, expiresAt) = entry;
         await using var transaction = await context.Database.BeginTransactionAsync(token);
         var result = await passkeys.PerformAssertionAsync(new PasskeyAssertionContext

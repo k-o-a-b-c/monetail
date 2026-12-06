@@ -22,12 +22,10 @@ internal sealed class PasskeyReauthenticationService(AuthDbContext context, User
     }
 
     /// <summary>同じ本人・セッションの署名を検証し、鍵状態と確認日時を同じトランザクションで更新する。</summary>
-    public async Task<PasskeyResult> CompleteAsync(HttpContext http, CancellationToken token)
+    public async Task<PasskeyResult> CompleteAsync(PasskeyChallenges<ReauthenticationChallenge>.Entry entry, string credentialJson,
+        HttpContext http, CancellationToken token)
     {
         var current = (CurrentSession)http.Items[typeof(CurrentSession)]!;
-        var attempt = await AuthJson.ReadVerificationAsync(http, challenges);
-        if (attempt is null) return new(PasskeyStatus.Invalid);
-        var (entry, credentialJson) = attempt.Value;
         var (challenge, expiresAt) = entry;
         if (challenge.AuthUserId != current.Session.AuthUserId ||
             !CryptographicOperations.FixedTimeEquals(challenge.SessionHash, current.Session.IdHash))

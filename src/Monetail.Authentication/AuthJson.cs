@@ -29,7 +29,7 @@ internal static class AuthJson
         }
     }
 
-    internal static async Task<(PasskeyChallenges<T>.Entry Entry, string Credential)?> ReadVerificationAsync<T>(
+    internal static async Task<(PasskeyChallenges<T>.Entry Entry, string CredentialJson)?> ReadVerificationAsync<T>(
         HttpContext http, PasskeyChallenges<T> challenges)
     {
         // 受信上限はHTTP境界であり、JSONの検証と異なりチャレンジを消費しない。

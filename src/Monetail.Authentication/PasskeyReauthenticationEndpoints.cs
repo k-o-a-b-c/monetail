@@ -10,8 +10,13 @@ internal static class PasskeyReauthenticationEndpoints
             .AddAuthRequestFilter().RequireRateLimiting("passkey-authentication");
         group.MapPost("/options", async (HttpContext http, PasskeyReauthenticationService service) =>
             (await service.BeginAsync(http, http.RequestAborted)).ToResponse(FailureMessage));
-        group.MapPost("/verify", async (HttpContext http, PasskeyReauthenticationService service) =>
-            (await service.CompleteAsync(http, http.RequestAborted)).ToResponse(FailureMessage))
+        group.MapPost("/verify", async Task<IResult> (HttpContext http, PasskeyChallenges<ReauthenticationChallenge> challenges, PasskeyReauthenticationService service) =>
+        {
+            var attempt = await AuthJson.ReadVerificationAsync(http, challenges);
+            if (attempt is not { } verification) return AuthProblems.Create(400, FailureMessage);
+            return (await service.CompleteAsync(verification.Entry, verification.CredentialJson, http, http.RequestAborted))
+                .ToResponse(FailureMessage);
+        })
             .WithMetadata(new AuthJsonBody());
     }
 

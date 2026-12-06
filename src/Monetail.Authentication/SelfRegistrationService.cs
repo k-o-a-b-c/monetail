@@ -27,13 +27,10 @@ internal sealed class SelfRegistrationService(AuthDbContext context, UserManager
             ? new(PasskeyStatus.Succeeded, options.CreationOptionsJson) : new(PasskeyStatus.RateLimited);
     }
 
-    /// <summary>チャレンジを先に消費し、標準検証後に排他的なSQLite書込で上限と保存を確定する。</summary>
-    public async Task<PasskeyResult> CompleteAsync(HttpContext http, CancellationToken token)
+    /// <summary>消費済みチャレンジで資格情報を検証し、排他的なSQLite書込で上限と保存を確定する。</summary>
+    public async Task<PasskeyResult> CompleteAsync(PasskeyChallenges<SelfRegistrationChallenge>.Entry entry, string credentialJson,
+        HttpContext http, CancellationToken token)
     {
-        if (settings.Mode != RegistrationMode.Public) return new(PasskeyStatus.Forbidden);
-        var attempt = await AuthJson.ReadVerificationAsync(http, challenges);
-        if (attempt is null) return new(PasskeyStatus.Invalid);
-        var (entry, credentialJson) = attempt.Value;
         var (challenge, expiresAt) = entry;
         var result = await passkeys.PerformAttestationAsync(new PasskeyAttestationContext
         {

@@ -97,7 +97,7 @@ SQLite移行・旧DB照合テストは[旧版の元DDLと更新SQL](../docs/lega
 
 ## 認証APIのJSON境界とチャレンジ（工程2-B）
 
-[AuthJsonBoundaryTests](Monetail.Api.Tests/AuthJsonBoundaryTests.cs)と既存のパスキー・管理APIテストで、HTTP境界の415・413と非消費、本文の検証に入った400と単回消費、全5用途の204、Problem Details・PATCHの対応形式通知、本文不要の処理とCSRFヘッダーを検証する。用途別状態・Cookie・同時消費・再起動・容量と、隔離SQLiteの確定条件・ロールバックを維持する。独立認証ホストとNodeによるWeb操作も回帰検証する。
+[AuthJsonBoundaryTests](Monetail.Api.Tests/AuthJsonBoundaryTests.cs)と既存のパスキー・管理APIテストで、HTTP境界の415・413と非消費、全5用途の204、Problem Details・PATCHの対応形式通知、本文不要の処理とCSRFヘッダーを検証する。DEC-473の非UTF-8 charset、BOM、不正UTF-8、JSON構文不正は全5用途で400・旧Cookieの再利用拒否・隔離SQLiteの非変更を確認する。実Kestrelでは長さ不明のJSONが64 KiBを超えたときの413と、同一チャレンジでの再試行を確認する。用途別状態・Cookie・同時消費・再起動・容量と、隔離SQLiteの確定条件・ロールバックを維持する。独立認証ホストとNodeによるWeb操作も回帰検証する。
 
 ## WinUI構造検査（新規違反のみ）
 
