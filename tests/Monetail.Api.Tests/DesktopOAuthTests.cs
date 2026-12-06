@@ -41,8 +41,8 @@ public partial class DesktopOAuthTests
             (HttpMethod.Patch, "/auth/passkeys/key"), (HttpMethod.Delete, "/auth/passkeys/key"),
             (HttpMethod.Get, "/admin/account-management"), (HttpMethod.Get, "/admin/account-management.js"),
             (HttpMethod.Get, "/admin/accounts"), (HttpMethod.Post, "/admin/accounts"),
-            (HttpMethod.Post, "/admin/accounts/user/enrollment-invitation"),
-            (HttpMethod.Delete, "/admin/accounts/user/enrollment-invitation"), (HttpMethod.Patch, "/admin/accounts/user/admin-note")
+            (HttpMethod.Post, $"/admin/accounts/{app.UserId}/enrollment-invitation"),
+            (HttpMethod.Delete, $"/admin/accounts/{app.UserId}/enrollment-invitation"), (HttpMethod.Patch, $"/admin/accounts/{app.UserId}/admin-note")
         };
         foreach (var client in new[] { native, browser })
         {

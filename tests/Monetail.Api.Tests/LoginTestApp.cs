@@ -137,11 +137,12 @@ internal sealed class LoginTestApp : IAsyncDisposable
         PasskeyEnrollmentTests.Credential(options, corruption, id, key.ExportParameters(false), aaguid);
 
     /// <summary>同じ表示名の別アカウントと資格情報を作成する。</summary>
-    public async Task<(string UserId, byte[] CredentialId)> AddAccountAsync()
+    public async Task<(string UserId, byte[] CredentialId)> AddAccountAsync(string? accountId = null)
     {
         await using var scope = Factory.Services.CreateAsyncScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<AuthUser>>();
         var user = new AuthUser { UserName = Guid.NewGuid().ToString("N"), IsEnabled = true, DisplayName = "同じ名前" };
+        if (accountId is not null) user.Id = accountId;
         Assert.True((await users.CreateAsync(user)).Succeeded);
         var point = key.ExportParameters(false).Q;
         byte[] publicKey = [0xA5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20,

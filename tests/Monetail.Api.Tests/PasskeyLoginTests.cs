@@ -28,6 +28,21 @@ public class PasskeyLoginTests
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 
+    [Theory]
+    [InlineData("9D4E482F4DFE4C83A3CD5AAF6004F0E6")]
+    [InlineData("9D4E482F-4DFE-7C83-A3CD-5AAF6004F0E6")]
+    public async Task InvalidStoredAccountIdCannotEstablishASession(string accountId)
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        var account = await app.AddAccountAsync(accountId);
+        using var client = app.Client();
+        var options = await app.BeginAsync(client);
+        var before = app.Database.Snapshot(app.Database.Tables());
+        using var denied = await app.VerifyAsync(client, app.AssertionFor(options, account.UserId, account.CredentialId));
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+    }
+
     [Fact]
     public async Task LoginPersistsOnlyFixedUtcStateAndDoesNotModifyMigrationHistoryOrRenewCookie()
     {
