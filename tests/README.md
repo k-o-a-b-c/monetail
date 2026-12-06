@@ -99,6 +99,12 @@ SQLite移行・旧DB照合テストは[旧版の元DDLと更新SQL](../docs/lega
 
 [AuthJsonBoundaryTests](Monetail.Api.Tests/AuthJsonBoundaryTests.cs)と既存のパスキー・管理APIテストで、HTTP境界の415・413と非消費、全5用途の204、Problem Details・PATCHの対応形式通知、本文不要の処理とCSRFヘッダーを検証する。DEC-473の非UTF-8 charset、BOM、不正UTF-8、JSON構文不正は全5用途で400・旧Cookieの再利用拒否・隔離SQLiteの非変更を確認する。実Kestrelでは長さ不明のJSONが64 KiBを超えたときの413と、同一チャレンジでの再試行を確認する。用途別状態・Cookie・同時消費・再起動・容量と、隔離SQLiteの確定条件・ロールバックを維持する。独立認証ホストとNodeによるWeb操作も回帰検証する。
 
+## 認証APIの登録条件と認証ID（工程2-C）
+
+`PasskeyManagementTests`・`PasskeyEnrollmentTests`・`SelfRegistrationTests` で、登録用途と資格情報IDの一意性、20個上限と並行追加・削除、旧チャレンジ再送、原子的な保存を検証する。自己登録は実HTTPで開始IP枠、`Retry-After`、認証共通枠との独立、登録モード・Origin・CSRF、従来の全体100件枠の廃止を確認する。窓更新は同じ標準リミッターの短い窓を使う。
+
+管理API・初期管理者・自己登録で、認証IDのv4・保存表記・API表記とUUIDパスの照合を検証する。旧構造のDBを非変更で拒否すること、新規DBに専用表・索引が存在しないこと、Identity・OpenIddict・業務を含む設計時・実行時のモデルの一致を確認する。
+
 ## WinUI構造検査（新規違反のみ）
 
 `tests.yml` の全PR・main pushで`.github/scripts/check_winui_structure.py`を実行し、差分内の新しい旧画面切替呼出し・WPF/UWP UI参照と、`MainWindow.xaml`への新規画面/`ContentDialog`先行配置を拒否する。既存構造は移行完了まで許容し、Python単体テストで差分行番号・既存許容・正常な`Frame`追加を確認する。MVVM責務・画面寿命・UI動作はこの静的検査では保証せず、レビューとWinUIスモークで確認する。

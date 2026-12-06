@@ -134,6 +134,8 @@ public sealed class ParticipantsWorkspaceTests
     [Theory]
     [InlineData("duplicate")]
     [InlineData("missingSelf")]
+    [InlineData("missingDisplayName")]
+    [InlineData("nullDisplayName")]
     [InlineData("role")]
     [InlineData("revision")]
     [InlineData("person")]
@@ -146,6 +148,8 @@ public sealed class ParticipantsWorkspaceTests
         {
             case "duplicate": json["members"]!.AsArray().Add(member.DeepClone()); break;
             case "missingSelf": json["currentAccountId"] = Guid.NewGuid(); break;
+            case "missingDisplayName": member.AsObject().Remove("displayName"); break;
+            case "nullDisplayName": member["displayName"] = null; break;
             case "role": member["role"] = "Owner"; break;
             case "revision": member["revision"] = Guid.Empty; break;
             case "person": member["personId"] = Guid.NewGuid(); break;

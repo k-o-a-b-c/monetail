@@ -63,21 +63,21 @@ public sealed class WebAdminAccountTests
     [InlineData("unknown", "unregistered", false)]
     [InlineData("expired", "unregistered", false)]
     [InlineData("revoked", "unregistered", false)]
-    [InlineData("consumed", "suspended", false)]
-    [InlineData("session", "suspended", false)]
+    [InlineData("consumed", "unregistered", false)]
+    [InlineData("session", "invited", true)]
     [InlineData("named", "suspended", false)]
     [InlineData("active", "active", false)]
-    public async Task ListDerivesStateFromHistoryAndOnlyLiveInvitationPurposes(string scenario, string expected, bool expiry)
+    public async Task ListDerivesStateFromDisplayNameAndOnlyLiveInvitationPurposes(string scenario, string expected, bool expiry)
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var client = app.Client();
         await app.LoginAsync(client);
-        var id = Guid.NewGuid().ToString("N");
+        var id = AuthAccountId.New();
         await using (var scope = app.Factory.Services.CreateAsyncScope())
         {
             var users = scope.ServiceProvider.GetRequiredService<UserManager<AuthUser>>();
             Assert.True((await users.CreateAsync(new AuthUser { Id = id, UserName = id,
-                IsEnabled = scenario == "active", DisplayName = scenario == "named" ? "本人名" : null })).Succeeded);
+                IsEnabled = scenario == "active", DisplayName = scenario is "named" or "active" ? "本人名" : null })).Succeeded);
             var db = scope.ServiceProvider.GetRequiredService<ApiDbContext>();
             var now = app.Time.GetUtcNow().UtcDateTime;
             db.Set<AccountAdminNote>().Add(new() { AuthUserId = id, AdminNote = "招待先メモ" });
@@ -92,13 +92,13 @@ public sealed class WebAdminAccountTests
         }
         var before = app.Database.Snapshot(app.Database.Tables());
         var rows = await client.GetFromJsonAsync<JsonElement[]>("/admin/accounts");
-        var target = rows!.Single(row => row.GetProperty("authUserId").GetString() == id);
+        var target = rows!.Single(row => row.GetProperty("authUserId").GetString() == id.ToLowerInvariant());
         Assert.Equal(expected, target.GetProperty("registrationStatus").GetString());
         Assert.Equal("招待先メモ", target.GetProperty("adminNote").GetString());
         Assert.False(target.GetProperty("isGlobalAdmin").GetBoolean());
         if (expiry) Assert.Equal(app.Time.GetUtcNow().AddDays(7), target.GetProperty("invitationExpiresAtUtc").GetDateTimeOffset());
         else Assert.Equal(JsonValueKind.Null, target.GetProperty("invitationExpiresAtUtc").ValueKind);
-        Assert.True(rows!.Single(row => row.GetProperty("authUserId").GetString() == app.UserId).GetProperty("isGlobalAdmin").GetBoolean());
+        Assert.True(rows!.Single(row => row.GetProperty("authUserId").GetString() == app.UserId.ToLowerInvariant()).GetProperty("isGlobalAdmin").GetBoolean());
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 
@@ -120,7 +120,7 @@ public sealed class WebAdminAccountTests
             using var response = await Note(client, id, note);
             Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
             var rows = await client.GetFromJsonAsync<JsonElement[]>("/admin/accounts");
-            Assert.Equal(string.IsNullOrEmpty(note) ? null : note, rows!.Single(row => row.GetProperty("authUserId").GetString() == id).GetProperty("adminNote").GetString());
+            Assert.Equal(string.IsNullOrEmpty(note) ? null : note, rows!.Single(row => row.GetProperty("authUserId").GetString() == id.ToLowerInvariant()).GetProperty("adminNote").GetString());
             Assert.Equal(before, app.Database.Snapshot(tables));
         }
         var saved = app.Database.Snapshot(app.Database.Tables());

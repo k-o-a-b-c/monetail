@@ -24,7 +24,7 @@ public class AccountIdentityTests
         using var login = await app.VerifyAsync(client, app.Assertion(options));
         Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
         var me = await client.GetFromJsonAsync<JsonElement>("/auth/me?userCode=999");
-        Assert.Equal(app.UserId, me.GetProperty("authUserId").GetString());
+        Assert.Equal(app.UserId.ToLowerInvariant(), me.GetProperty("authUserId").GetString());
         Assert.Equal("アカウント自身の名前", me.GetProperty("displayName").GetString());
         Assert.False(me.TryGetProperty("userCode", out _));
         var expiry = me.GetProperty("expiresAtUtc").GetDateTimeOffset();
@@ -58,7 +58,7 @@ public class AccountIdentityTests
         using var created = await admin.PostAsJsonAsync("/admin/accounts", new { requestId = Guid.NewGuid() });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var account = await created.Content.ReadFromJsonAsync<JsonElement>();
-        var id = account.GetProperty("authUserId").GetString()!;
+        var id = account.GetProperty("authUserId").GetString()!.ToUpperInvariant();
         using var reissued = await admin.PostAsJsonAsync($"/admin/accounts/{id}/enrollment-invitation", new { });
         Assert.Equal(HttpStatusCode.OK, reissued.StatusCode);
         var rows = await admin.GetFromJsonAsync<JsonElement>("/admin/accounts");

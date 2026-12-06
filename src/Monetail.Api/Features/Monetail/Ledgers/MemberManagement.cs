@@ -6,6 +6,9 @@ namespace Monetail.Api.Features.Monetail.Ledgers;
 
 public sealed partial class LedgerManagementService
 {
+    private static string ReadMemberAccountId(string accountId) =>
+        Guid.TryParse(accountId, out var value) ? AuthAccountId.ForStorage(value) : throw Missing();
+
     public Task<object> GetMembersAsync(Guid id, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ => await MembersAsync(id, actor, token), token);
 
@@ -14,17 +17,19 @@ public sealed partial class LedgerManagementService
 
     private async Task<MemberEditResponse> MemberEditAsync(Guid id, string accountId, CancellationToken token)
     {
+        accountId = ReadMemberAccountId(accountId);
         var member = await MemberRows(id, accountId).SingleOrDefaultAsync(token) ?? throw Missing();
         var assigned = await context.Set<LedgerMember>().Where(row => row.LedgerId == id && row.AuthUserId != accountId && row.PersonId != null)
             .Select(row => row.PersonId!.Value).ToArrayAsync(token);
         var people = await context.Set<LedgerPerson>().AsNoTracking().Where(row => row.LedgerId == id)
             .OrderBy(row => row.DisplayOrder).ThenBy(row => row.Id).Select(row => new { row.Id, row.Name }).ToArrayAsync(token);
-        return new(member, people.Select(row => new PersonCandidate(row.Id.ToString("N"), row.Name, !assigned.Contains(row.Id))).ToArray());
+        return new(member with { AccountId = AuthAccountId.ForApi(member.AccountId) }, people.Select(row => new PersonCandidate(row.Id.ToString("N"), row.Name, !assigned.Contains(row.Id))).ToArray());
     }
 
     public Task<object> UpdateMemberAsync(Guid id, string accountId, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ =>
         {
+            accountId = ReadMemberAccountId(accountId);
             var member = await context.Set<LedgerMember>().SingleOrDefaultAsync(row => row.LedgerId == id && row.AuthUserId == accountId, token) ?? throw Missing();
             if (member.Revision != input.Uuid("revision")) throw Conflict(await MemberEditAsync(id, accountId, token));
             var role = member.Role;
@@ -56,6 +61,7 @@ public sealed partial class LedgerManagementService
     public Task<object> ExcludeMemberAsync(Guid id, string accountId, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ =>
         {
+            accountId = ReadMemberAccountId(accountId);
             if (accountId == actor.Session.AuthUserId)
                 throw new LedgerApiFault(403, "self_exclusion", "自分を除外できません。別の管理者に依頼してください。");
             var member = await context.Set<LedgerMember>().SingleOrDefaultAsync(row => row.LedgerId == id && row.AuthUserId == accountId, token) ?? throw Missing();

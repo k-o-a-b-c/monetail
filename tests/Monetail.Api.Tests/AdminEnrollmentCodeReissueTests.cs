@@ -18,6 +18,30 @@ namespace Monetail.Api.Tests;
 /// <summary>一般・管理者アカウントのコード再発行と、実行者・対象条件・原子的な失効を検証する。</summary>
 public class AdminEnrollmentCodeReissueTests
 {
+    [Theory]
+    [InlineData("PATCH", "admin-note")]
+    [InlineData("POST", "enrollment-invitation")]
+    [InlineData("DELETE", "enrollment-invitation")]
+    public async Task InvalidAccountIdHasRouting404WithOrWithoutACookie(string method, string suffix)
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var anonymous = app.Client();
+        using var admin = app.Client();
+        await app.LoginAsync(admin);
+        var before = app.Database.Snapshot(app.Database.Tables());
+        foreach (var client in new[] { anonymous, admin })
+        {
+            using var invalid = new HttpRequestMessage(new HttpMethod(method), $"/admin/accounts/not-a-uuid/{suffix}");
+            using var rejected = await client.SendAsync(invalid);
+            Assert.Equal(HttpStatusCode.NotFound, rejected.StatusCode);
+            Assert.Empty(await rejected.Content.ReadAsByteArrayAsync());
+        }
+        using var zero = new HttpRequestMessage(new HttpMethod(method), $"/admin/accounts/{Guid.Empty:D}/{suffix}");
+        using var forbidden = await anonymous.SendAsync(zero);
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+    }
+
     [Fact]
     public async Task ReissuePreservesAccountsAndSessionsAndTheNewCodeCanEnrollTheSameAccount()
     {
@@ -26,13 +50,13 @@ public class AdminEnrollmentCodeReissueTests
         var target = await PrepareAsync(app, admin);
         var tables = app.Database.Tables().Except(new[] { "auth_enrollment_codes" }).ToArray();
         var before = app.Database.Snapshot(tables);
-        using var issued = await ReissueAsync(admin, target.Id);
+        using var issued = await ReissueAsync(admin, Guid.Parse(target.Id).ToString("N"));
         Assert.Equal(HttpStatusCode.OK, issued.StatusCode);
         Assert.False(issued.Headers.Contains("Set-Cookie"));
         Assert.Equal("no-store", issued.Headers.CacheControl!.ToString());
         var body = await issued.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(new[] { "authUserId", "enrollmentUrl", "expiresAtUtc" }, body.EnumerateObject().Select(property => property.Name).Order().ToArray());
-        Assert.Equal(target.Id, body.GetProperty("authUserId").GetString());
+        Assert.Equal(target.Id.ToLowerInvariant(), body.GetProperty("authUserId").GetString());
         var code = body.GetProperty("enrollmentUrl").GetString()!.EnrollmentToken();
         Assert.Equal(43, code.Length);
         Assert.NotEqual(target.Code, code);
@@ -221,7 +245,7 @@ public class AdminEnrollmentCodeReissueTests
             case "admin-enabled": app.Database.Execute($"UPDATE AspNetUsers SET is_enabled=1 WHERE Id='{target.Id}'"); break;
         }
         var before = app.Database.Snapshot(app.Database.Tables());
-        using var response = await ReissueAsync(admin, change switch { "missing" => "unknown-account", "self" => app.UserId, _ => target.Id });
+        using var response = await ReissueAsync(admin, change switch { "missing" => Guid.NewGuid().ToString("D"), "self" => app.UserId, _ => target.Id });
         Assert.Equal(expected, response.StatusCode);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
@@ -351,7 +375,7 @@ public class AdminEnrollmentCodeReissueTests
         using var created = await admin.PostAsJsonAsync("/admin/accounts", new { requestId = Guid.NewGuid() });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var body = await created.Content.ReadFromJsonAsync<JsonElement>();
-        return (body.GetProperty("authUserId").GetString()!, body.GetProperty("enrollmentUrl").GetString()!.EnrollmentToken());
+        return (body.GetProperty("authUserId").GetString()!.ToUpperInvariant(), body.GetProperty("enrollmentUrl").GetString()!.EnrollmentToken());
     }
 
     /// <summary>URLに固定したアカウントへ、登録コード再発行を要求する。</summary>

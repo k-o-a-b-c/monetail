@@ -16,6 +16,19 @@ namespace Monetail.Api.Tests;
 public class PasskeyLoginTests
 {
     [Fact]
+    public async Task CorruptEnabledAccountWithoutDisplayNameCannotEstablishASession()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        app.Database.Execute("UPDATE AspNetUsers SET display_name=NULL");
+        using var client = app.Client();
+        var options = await app.BeginAsync(client);
+        var before = app.Database.Snapshot(app.Database.Tables());
+        using var denied = await app.VerifyAsync(client, app.Assertion(options));
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+    }
+
+    [Fact]
     public async Task LoginPersistsOnlyFixedUtcStateAndDoesNotModifyMigrationHistoryOrRenewCookie()
     {
         await using var app = await LoginTestApp.CreateAsync();
@@ -57,7 +70,7 @@ public class PasskeyLoginTests
         Assert.Equal(HttpStatusCode.OK, me.StatusCode);
         Assert.False(me.Headers.Contains("Set-Cookie"));
         var person = await me.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(app.UserId, person.GetProperty("authUserId").GetString());
+        Assert.Equal(app.UserId.ToLowerInvariant(), person.GetProperty("authUserId").GetString());
         Assert.False(person.TryGetProperty("userCode", out _));
         Assert.Equal("同じ名前", person.GetProperty("displayName").GetString());
         Assert.Equal(expected, person.GetProperty("expiresAtUtc").GetDateTimeOffset());

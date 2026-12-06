@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace Monetail.Windows.Client.Transport;
 
-public sealed record MemberInfo(Guid AccountId, string? DisplayName, string Role, Guid? PersonId,
+public sealed record MemberInfo(Guid AccountId, string DisplayName, string Role, Guid? PersonId,
     string? PersonName, int? PersonDisplayOrder, DateTimeOffset JoinedAtUtc, Guid Revision);
 public sealed record MembersInfo(MemberInfo[] Members, Guid CurrentAccountId, string CurrentRole);
 public sealed record MemberPersonCandidate(Guid PersonId, string Name, bool IsSelectable);
@@ -129,7 +129,8 @@ public sealed partial class MonetailApiClient
         }
         if (personId is null && (personName is not null || order is not null) ||
             personId is not null && (string.IsNullOrWhiteSpace(personName) || order is null)) throw new ApiConnectionException();
-        return new(ReadUuidProperty(json, "accountId"), String(json, "displayName"), String(json, "role")!, personId,
+        if (String(json, "displayName") is not { Length: > 0 } displayName) throw new ApiConnectionException();
+        return new(ReadUuidProperty(json, "accountId"), displayName, String(json, "role")!, personId,
             personName, order, joined, ReadUuidProperty(json, "revision"));
     }
     private static MemberEditInfo ReadMemberEdit(JsonElement json)

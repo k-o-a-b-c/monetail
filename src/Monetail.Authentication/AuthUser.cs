@@ -5,6 +5,8 @@ namespace Monetail.Authentication;
 /// <summary>ログイン用アカウントの情報を保持する。</summary>
 public sealed class AuthUser : IdentityUser
 {
+    public AuthUser() => Id = AuthAccountId.New();
+
     /// <summary>初回登録で受け付ける表示名の最大文字数を定める。</summary>
     public const int DisplayNameMaxLength = 100;
 

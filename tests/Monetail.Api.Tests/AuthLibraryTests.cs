@@ -134,7 +134,7 @@ public sealed class AuthLibraryTests
         using var me = await client.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.OK, me.StatusCode);
         var account = await me.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(invite.AuthUserId, account.GetProperty("authUserId").GetString());
+        Assert.Equal(invite.AuthUserId.ToLowerInvariant(), account.GetProperty("authUserId").GetString());
         Assert.Equal(displayName, account.GetProperty("displayName").GetString());
         Assert.True(account.GetProperty("isGlobalAdmin").GetBoolean());
 

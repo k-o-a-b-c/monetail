@@ -274,10 +274,12 @@ public sealed class AuthJsonBoundaryTests
         Assert.Equal("Ａ  B", keys[0].GetProperty("name").GetString());
     }
 
-    [Fact]
-    public async Task LiveSessionRejectsAnonymousOperationsWithoutReplacingSessionOrChallenge()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LiveSessionRejectsAnonymousOperationsWithoutReplacingSessionOrChallenge(bool publicRegistration)
     {
-        await using var app = await LoginTestApp.CreateAsync(publicRegistration: true);
+        await using var app = await LoginTestApp.CreateAsync(publicRegistration);
         using var client = app.Client();
         var pending = await app.BeginAsync(client);
         var challenge = app.ChallengeCookie;
@@ -291,7 +293,10 @@ public sealed class AuthJsonBoundaryTests
             foreach (var action in new[] { "options", "verify" })
             {
                 using var rejected = await other.PostAsJsonAsync($"/auth/{purpose}/{action}", new { });
-                await AssertProblemAsync(rejected, HttpStatusCode.Conflict);
+                if (!publicRegistration && purpose == "self-registration")
+                    Assert.Equal(HttpStatusCode.Forbidden, rejected.StatusCode);
+                else
+                    await AssertProblemAsync(rejected, HttpStatusCode.Conflict);
                 Assert.False(rejected.Headers.Contains("Set-Cookie"));
             }
         }

@@ -35,13 +35,13 @@ var emergencyRecovery = false;
 if (command is "issue-enrollment-invitation" or "issue-recovery-link" or "revoke-account")
 {
     if (args.Length < 3 || args[1] != "--account-id" || string.IsNullOrWhiteSpace(args[2]) ||
-        args[2].StartsWith("--", StringComparison.Ordinal))
+        !Guid.TryParse(args[2], out var accountId))
     {
         Console.Error.WriteLine("アカウントIDを明示してください: issue-enrollment-invitation / issue-recovery-link / revoke-account --account-id ID");
         Environment.ExitCode = 1;
         return;
     }
-    authUserId = args[2];
+    authUserId = AuthAccountId.ForStorage(accountId);
     configurationArgs = args[3..];
     if (command == "revoke-account" && configurationArgs.FirstOrDefault() == "--emergency-recovery")
     {
