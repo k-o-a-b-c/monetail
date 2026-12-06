@@ -53,9 +53,15 @@ function browser({ mode = "invitation", hash = "#token=" + token, search = "", c
         if (url.endsWith("/options")) return response(200, { challenge: "AQID", user: { id: "AQID" }, excludeCredentials: [] });
         if (url === "/auth/login/verify") loggedIn = true;
         if (url === "/auth/logout") loggedIn = false;
-        return response(200, { message: "ok" });
+        if (url.endsWith("/verify") || url === "/auth/logout") return response(204);
+        throw new Error("unexpected request: " + url);
     } });
-    function response(status, body) { return { status, ok: status === 200, json: async () => body }; }
+    function response(status, body) {
+        return { status, ok: status >= 200 && status < 300, json: async () => {
+            if (status === 204) throw new SyntaxError("no JSON body on 204");
+            return body;
+        } };
+    }
     const run = file => vm.runInContext(fs.readFileSync(path.join(pages, file), "utf8"), context, { filename: file });
     run("Enrollment.js");
     assert.equal(location.hash, "");
@@ -170,6 +176,10 @@ for (const globalAdmin of [false, true]) test(`ログイン後の管理入口は
     await page.element("login").listeners.click();
     assert.equal(page.element("account-management").hidden, !globalAdmin);
     await page.element("logout").listeners.click();
+    const logout = page.calls.find(call => call.url === "/auth/logout");
+    assert.equal(logout.body, undefined);
+    assert.equal(logout.headers["Content-Type"], undefined);
+    assert.equal(logout.headers["X-CSRF-TOKEN"], "synthetic-csrf");
     assert.equal(page.element("account-management").hidden, true);
 });
 
