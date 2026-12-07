@@ -100,9 +100,9 @@
 - 404後の権限確認と対象一覧の再取得（支払方法の所有人物不在、家計簿作成再送の404を含む）、確認失敗時の明示再試行、401復帰後の同一判定、結果不明要求の権限喪失による再送終了、通知を整合させる。
 - `PeopleWorkspaceTests`・`CategoriesWorkspaceTests`・`PaymentMethodsWorkspaceTests`・`ParticipantsWorkspaceTests` および `PersonDeletionScenario`・`ParticipantsScenario` 等に旧権限応答・追加GETなしの期待が残る。確定仕様に合わせ、閲覧可能な一覧の維持、Admin専用一覧の破棄、入力保持、取得順・回数、遷移、再送停止と権限回復を検証する。コード・実行テストは未変更・未実施。
 
-### WinUI横断契約の整理（DEC-527）
+### WinUI横断契約の実装差分（DEC-527）
 
-第15工程の確定契約と現行との差分は要追加照合。対象は[共通エラー](common/errors.md)の403・404権限確認、追加ContentDialogの結果不明・再試行・標準Esc、行版競合のボタン表記、[認証復帰](features/connection.md#認証失効復帰)、[並び順の離脱](common/navigation.md#管理画面からの家計簿切替と未保存順序)、[削除後の一覧復帰](features/record-home.md#削除後の一覧復帰)、[推算残高キャッシュ](../../architecture/winui.md#推算残高キャッシュ)。製品コードは未変更。追加された画面契約・共通の適用範囲は関連テストと実機で後続確認する。
+実装への反映・追加照合が必要。対象は[共通エラー](common/errors.md)の403・404権限確認、新規書込と再送の権限区別、参加解除時の入力保持と遷移、追加ContentDialogの結果不明・再試行・標準Esc・削除済み結果、行版競合のボタン表記、[認証復帰](features/connection.md#認証失効復帰)、[並び順の離脱](common/navigation.md#管理画面からの家計簿切替と未保存順序)、[削除後の一覧復帰](features/record-home.md#削除後の一覧復帰)、[推算残高キャッシュ](../../architecture/winui.md#推算残高キャッシュ)。実装段階は各画面行を参照し、確定契約との差分を関連テスト・実機で検証する。
 
 ## 共通入力の実装・検証状況
 
