@@ -10,18 +10,20 @@
 
 ### 製品配布・更新・削除（DEC-526）
 
-- 製品の最低OSはWindows 11 26H2相当のビルド `10.0.26300.0` とする（[Windowsリリース情報](https://learn.microsoft.com/windows/release-health/windows11-release-information)）。開発・検証用の現行設定との差は[画面台帳](../specs/winui/screen-inventory.md)で管理する。
+- 製品の最低OSはWindows 11 26H2（最低ビルド `10.0.26300.0`）とする（[Windowsリリース情報](https://learn.microsoft.com/windows/release-health/windows11-release-information)）。開発・検証用の現行設定との差は[画面台帳](../specs/winui/screen-inventory.md)で管理する。
 - Microsoft Storeを介さず、x64・Arm64をまとめた自己署名済みMSIX Bundleを配布する。.NETとWindows App SDKの両方を自己完結配置（`SelfContained=true`・`WindowsAppSDKSelfContained=true`）とし、ランタイムの更新もアプリの更新に含める。
-- GitHub Actionsでビルド・署名する。通常CIと署名処理を分離し、保護されたmainから手動で実行するリリース用の署名専用EnvironmentにPFXとパスワードをSecretsとして保管する。Environmentの利用ブランチをmainに制限し、PRの処理には署名Secretsを渡さない。外部ActionsはコミットSHAで固定し、秘密鍵をリポジトリ・ログ・成果物・キャッシュへ残さない。利用者には公開証明書（CER）のみを渡し、各PCで信頼設定を行う。
-- 署名済みの成果物をGitHub Releasesから取得し、配布サーバーに手動で配置する。現運用ではNASのHTTPS配布領域を利用する。GitHubにNASの接続情報を登録せず、アプリは特定のサーバー製品やVPNに依存しない。
+- パッケージ識別子は `Identity.Name=Monetail`、`Identity.Publisher=CN=Monetail`、`Application.Id=App` とし、アプリと発行者の表示名は `Monetail`。更新時も識別子を維持する。
+- GitHubのリリースタグ `vMAJOR.MINOR.PATCH` を版の正本とし、Actionsで `MAJOR.MINOR.PATCH.0` をMSIX Bundle・構成パッケージ・App Installerの対応する版に反映する（例：`v0.1.0` → `0.1.0.0`）。MSIXの数値範囲に従い、更新版は増加させ、同一識別子・同一版で異なる内容を配布しない。
+- GitHub Actionsでビルド・署名する。通常CIと署名処理を分離し、保護されたmainから手動で実行するリリース用の署名専用EnvironmentにPFXとパスワードをSecretsとして保管する。Environmentの利用ブランチをmainに制限し、PRの処理には署名Secretsを渡さない。外部ActionsはコミットSHAで固定し、秘密鍵をリポジトリ・ログ・成果物・キャッシュへ残さない。利用者には公開証明書（CER）のみを渡し、各PCで信頼設定を行う。自己署名証明書はコード署名用、有効期間5年とし、SubjectはPublisherと一致させる。配布物の署名にタイムスタンプを付与する。各PCでは正当性を確認したCERをローカルコンピューターの「信頼されたユーザー」（Trusted People）に登録する。期限前に同一Subjectの証明書を手動発行し、署名Secretsと公開証明書を更新、各PCで新証明書を信頼する。秘密鍵の流出時は配布を停止し、旧証明書の信頼解除と再発行・再設定を行う。
+- 署名済みの成果物をGitHubから取得し、配布サーバーに手動で配置する。現運用ではNASのHTTPS配布領域を利用する。GitHubにNASの接続情報を登録せず、アプリは特定のサーバー製品やVPNに依存しない。公開先ドメイン・サーバー上の保存先は環境ごとに定める。`Monetail.appinstaller` のHTTPS URLを固定し、版付き `Monetail_<Version>.msixbundle` と `Monetail.cer` を静的配信する。新Bundleを配置・確認してから、同じURLのApp Installerファイルを更新する。Webサーバーは標準のMIMEタイプ（`.appinstaller`: `application/appinstaller`、`.msixbundle`: `application/msixbundle`）とHTTPの範囲要求に対応させる。
 - 初回はWindows標準のApp Installerで `.appinstaller` からインストールする。更新はApp Installerの `OnLaunch` を使用し、`HoursBetweenUpdateChecks=0`、`ShowPrompt=false`、`UpdateBlocksActivation=false` とする。`AutomaticBackgroundTask` は設けない。配布先へ接続できない場合や更新未適用でも更新機能による起動制限を行わない。独自アップデーターは設けない。
 - 更新時はローカル設定・認証情報・レイアウトを保持する。アンインストールはWindows標準の操作とし、パッケージ専用データ領域内のアプリ独自のファイル・設定を削除する。残すかどうかの選択画面やアプリ内の専用データ削除操作は設けない。サーバー上のアカウント・家計簿データは削除しない。手動登録した証明書、ダウンロード済み配布ファイル、OSのログ等は標準アンインストールの削除対象外。
 
-公式資料：[MSIX署名](https://learn.microsoft.com/windows/msix/package/sign-msix-package-guide)・[自己完結配置](https://learn.microsoft.com/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)・[App Installer更新設定](https://learn.microsoft.com/windows/msix/app-installer/update-settings)・[MSIXデスクトップアプリのデータ分離](https://learn.microsoft.com/windows/msix/desktop/desktop-to-uwp-behind-the-scenes)・[GitHub Environment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)。
+公式資料：[パッケージ識別子・版](https://learn.microsoft.com/windows/apps/desktop/modernize/package-identity-overview)・[Web配布](https://learn.microsoft.com/windows/msix/app-installer/installing-windows10-apps-web)・[MSIX署名](https://learn.microsoft.com/windows/msix/package/sign-msix-package-guide)・[自己完結配置](https://learn.microsoft.com/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)・[App Installer更新設定](https://learn.microsoft.com/windows/msix/app-installer/update-settings)・[MSIXデスクトップアプリのデータ分離](https://learn.microsoft.com/windows/msix/desktop/desktop-to-uwp-behind-the-scenes)・[GitHub Environment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)。
 
 ### Windowsクライアントのローカル保存先
 
-製品版ではWindowsユーザーごとのMSIXパッケージ専用データ領域（`ApplicationData.Current.LocalFolder`）にアプリ独自の永続ファイルを保存し、パッケージ外へ独自の残存ファイルを作らない。認証情報のDPAPI保護・原子的な保存・排他等の契約は[Windows Clientの認証](windows-authentication.md#復元失効と排他)を維持する。現行の非パッケージ開発・検証版の保存先は `%LOCALAPPDATA%\\Monetail`。
+製品版ではWindowsユーザーごとのMSIXパッケージ専用データ領域（`ApplicationData.Current.LocalFolder`）にアプリ独自の永続ファイルを保存し、パッケージ外へ独自の残存ファイルを作らない。認証情報のDPAPI保護・原子的な保存・排他等の契約は[Windows Clientの認証](windows-authentication.md#復元失効と排他)を維持する。非パッケージ開発・検証版の保存先は `%LOCALAPPDATA%\Monetail`。製品版の初回インストールでは開発版の設定・認証情報・レイアウトを移行せず、新規インストールとして扱う。移行専用処理や開発版ファイルの自動削除は設けない。
 
 現行のビルド・起動・スモークと画像取得条件は[テスト台帳](../../tests/README.md)に従う。
 
