@@ -27,7 +27,7 @@ Windows 11／WinUI 3版の表示と利用者操作を定める。旧Windows版�
 | [ナビゲーション](common/navigation.md) | 共通ヘッダー、管理メニュー、家計簿切替と未保存保護、戻る操作 |
 | [入力](common/input.md) | ラベル、入力候補、日付・時刻、貼り付け、IME・キー操作 |
 | [一覧](common/lists.md) | マスタ一覧・管理操作・並び順変更、記録3一覧の読み込みと再試行 |
-| [エラー](common/errors.md) | 入力エラー、更新競合、保存結果不明、管理画面の認証復帰・権限喪失・対象不在 |
+| [エラー](common/errors.md) | 入力エラー、更新競合、保存結果不明、管理画面の認証復帰、全画面の権限確認・復旧、対象不在 |
 
 ## 機能別仕様
 
@@ -35,7 +35,7 @@ Windows 11／WinUI 3版の表示と利用者操作を定める。旧Windows版�
 | --- | --- |
 | [起動・接続・認証復帰](features/connection.md) | A01〜A05、M14〜M15 |
 | [家計簿一覧・管理・切替](features/ledger-onboarding.md) | A06〜A09 |
-| [記録ホームと共通フィルター](features/record-home.md) | R01 |
+| [記録ホームと共通フィルター](features/record-home.md)・[データ点検への入口](features/record-home.md#データ点検への入口dec-524) | R01、R10（入口・遷移のみ確定） |
 | [レシート一覧・編集](features/receipts.md)・[履歴候補・自動補完](features/receipt-history.md) | R02〜R03 |
 | [振替一覧・編集](features/transfers.md) | R04〜R05 |
 | [残高一覧・編集](features/balances.md) | R06〜R07 |
