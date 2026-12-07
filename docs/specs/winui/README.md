@@ -40,7 +40,7 @@ Windows 11／WinUI 3版の表示と利用者操作を定める。旧Windows版�
 | [振替一覧・編集](features/transfers.md) | R04〜R05 |
 | [残高一覧・編集](features/balances.md) | R06〜R07 |
 | [集計・分析と内訳](features/analytics.md) | R08〜R09 |
-| [支払メモ](features/payment-memos.md) | 記録ホームの右側パネル |
+| [支払メモ](features/payment-memos.md) | 記録ホーム・専用入力画面の共通右側パネル |
 | [人物管理](features/persons.md) | M01〜M03 |
 | [科目管理](features/categories.md) | M04〜M06 |
 | [支払方法管理](features/payment-methods.md) | M07〜M09 |

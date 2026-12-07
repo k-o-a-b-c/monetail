@@ -51,7 +51,7 @@
 
 ### 記録ホームのレイアウト設定
 
-[境界調整と復元の画面仕様](../specs/winui/features/record-home.md#配置と境界調整)に対応する保存先を定める。保存先は`%LOCALAPPDATA%\Monetail\layout.json`（既存のクライアント設定・トークンと同じアプリ専用ディレクトリ）。例：`{"homeTopRatio":0.6,"homeBottomLeftRatio":0.6666667}`。**家計簿・Monetailログインアカウントとは紐付けず、サーバーDB・APIには保存しない**。
+[境界調整と復元の画面仕様](../specs/winui/features/record-home.md#配置と境界調整)と[支払メモパネルの幅・開閉状態](../specs/winui/features/payment-memos.md#配置表示対象)に対応する保存先を定める。保存先は`%LOCALAPPDATA%\Monetail\layout.json`（既存のクライアント設定・トークンと同じアプリ専用ディレクトリ）。例：`{"homeTopRatio":0.6,"homeBottomLeftRatio":0.6666667}`。支払メモの設定も同じファイルに追加する。**Windowsユーザー単位で保存し、家計簿・Monetailログインアカウントとは紐付けず、サーバーDB・APIには保存しない**。
 
 ### 記録ホームの取得・マスタ更新の所有者
 
