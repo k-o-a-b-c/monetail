@@ -4,13 +4,26 @@
 
 ## 新版Windows版の構成
 
-新版はWindows 11のみを対象に、C#・.NET 11 STS・WinUI 3（Windows App SDK 2.7.0）を使う。`Monetail.WinUI`は`net11.0-windows10.0.26100.0`、最小OSは`10.0.22000.0`。WinUIに依存しない`Monetail.Windows.Presentation`と`Monetail.Windows.Client`は.NET 11。旧VB.NET／.NET Framework 4.8のアプリとは独立し、旧版の実行ファイル・プロジェクトを参照しない。
+新版はWindows 11のみを対象に、C#・.NET 11 STS・WinUI 3（Windows App SDK 2.7.0）を使う。`Monetail.WinUI`はWindows向け。WinUIに依存しない`Monetail.Windows.Presentation`と`Monetail.Windows.Client`は.NET 11。旧VB.NET／.NET Framework 4.8のアプリとは独立し、旧版の実行ファイル・プロジェクトを参照しない。
 
-開発・CIでは.NET 11 SDKを使用する。非パッケージの自己完結配置とし、Windows App SDKと.NETランタイムを出力先に含める。検証はx64。製品の配布形式・更新方式・対象CPU・アンインストール時のデータの扱いは未決定。
+開発・CIでは.NET 11 SDKを使用する。製品配布の仕様は以下、現行実装・検証との差分は[画面台帳](../specs/winui/screen-inventory.md#配布更新アンインストール)で管理する。
 
-### 配布の検討案
+### 製品配布・更新・削除（DEC-526）
 
-**未承認。** インストーラー形式で配布し、アンインストール時に当該Windowsユーザーのローカル設定・認証情報の削除有無を選べるようにする案がある。サーバー上のアカウント・家計簿データを削除対象とせず、アプリ内の専用データ削除操作を初期実装の必須機能としない案も含め、いずれも採否は未決定とする。配布設計時に利用者の承認を得る。
+- 製品のサポート対象はWindows 11 26H2以上とする。MSIXの最低ビルドは `10.0.26300.0` とする。26H1（ビルド28000）のようにビルド順とリリース名の順が異なる場合があるため、最低ビルドを満たすことだけでサポート対象とはみなさない（[Windowsリリース情報](https://learn.microsoft.com/windows/release-health/windows11-release-information)）。
+- Microsoft Storeを介さず、x64・Arm64をまとめた自己署名済みMSIX Bundleを配布する。.NETとWindows App SDKの両方を自己完結配置（`SelfContained=true`・`WindowsAppSDKSelfContained=true`）とし、ランタイムの更新もアプリの更新に含める。
+- パッケージ識別子は `Identity.Name=Monetail`、`Identity.Publisher=CN=Monetail`、`Application.Id=App` とし、アプリと発行者の表示名は `Monetail`。更新時も識別子を維持する。
+- GitHubのリリースタグ `vMAJOR.MINOR.PATCH` を版の正本とし、Actionsで `MAJOR.MINOR.PATCH.0` をMSIX Bundle・構成パッケージ・App Installerの対応する版に反映する。初回配布は `v1.0.0` → `1.0.0.0` とする。Majorは1以上とし、各要素はMSIXおよび[App Installerの版の制約](https://learn.microsoft.com/uwp/schemas/appinstallerschema/element-s4-appinstaller)に従う。更新版は増加させ、同一識別子・同一版で異なる内容を配布しない。
+- GitHub Actionsでビルド・署名する。通常CIと署名処理を分離し、保護されたmainから手動で実行するリリース用の署名専用EnvironmentにPFXとパスワードをSecretsとして保管する。Environmentの利用ブランチをmainに制限し、PRの処理には署名Secretsを渡さない。外部ActionsはコミットSHAで固定し、秘密鍵をリポジトリ・ログ・成果物・キャッシュへ残さない。利用者には公開証明書（CER）のみを渡し、各PCで信頼設定を行う。自己署名証明書はコード署名用、有効期間5年とし、SubjectはPublisherと一致させる。配布物の署名にタイムスタンプを付与する。GitHub Releasesへの公開前に、署名・署名者・タイムスタンプの検証を成功させる。初回インストール前に、各PCで正当性を確認したCERをローカルコンピューターの「信頼されたユーザー」（Trusted People）に登録する。期限前に同一Subjectの証明書を手動発行し、署名Secretsと公開証明書を更新、各PCで新証明書を信頼する。秘密鍵の流出時は配布を停止し、旧証明書の信頼解除と再発行・再設定を行う。
+- 署名済みMSIX Bundleは公開リポジトリのGitHub Releasesに公開し、そこから取得して配布サーバーに手動で配置する。公開されたBundleは誰でも取得できるが、家計簿へのアクセスには既存の認証・認可を必要とする。現運用ではNASのHTTPS配布領域を利用する。GitHubにNASの接続情報を登録せず、アプリは特定のサーバー製品やVPNに依存しない。公開先ドメイン・サーバー上の保存先は環境ごとに定める。`Monetail.appinstaller` のHTTPS URLを固定し、版付き `Monetail_<Version>.msixbundle` と `Monetail.cer` を静的配信する。配布環境側でApp Installerファイルの `Uri` に固定のHTTPS URLを、`MainBundle` の `Uri` に版付きBundleのHTTPS URLを設定し、`Name`・`Publisher`・`Version` を実際のBundleの識別子・版と一致させる。新Bundleを配置・確認してから、同じURLのApp Installerファイルを更新する。Webサーバーは標準のMIMEタイプ（`.appinstaller`: `application/appinstaller`、`.msixbundle`: `application/msixbundle`）とHTTPの範囲要求に対応させ、GET・HEAD応答で正しい `Content-Length` を返す（[App Installerの配信時の注意](https://learn.microsoft.com/windows/msix/app-installer/troubleshoot-appinstaller-issues)）。
+- 初回は配布先のHTTPS URLから `.appinstaller` をダウンロードし、開いてWindows標準のApp Installerでインストールする。既定で無効な `ms-appinstaller:` URI方式を必要としない（[App Installerファイル](https://learn.microsoft.com/windows/msix/app-installer/app-installer-file-overview)）。更新はApp Installerの `OnLaunch` を使用し、`HoursBetweenUpdateChecks=0`、`ShowPrompt=false`、`UpdateBlocksActivation=false` とする。`AutomaticBackgroundTask` は設けない。`ForceUpdateFromAnyVersion` も設定せず、標準の更新動作に従いダウングレードを許可しない。配布先へ接続できない場合や更新未適用でも更新機能による起動制限を行わない。独自アップデーターは設けない。
+- 更新時はローカル設定・認証情報・レイアウトを保持する。アンインストールはWindows標準の操作とし、パッケージ専用データ領域内のアプリ独自のファイル・設定を削除する。残すかどうかの選択画面やアプリ内の専用データ削除操作は設けない。サーバー上のアカウント・家計簿データは削除しない。手動登録した証明書、ダウンロード済み配布ファイル、OSのログ等は標準アンインストールの削除対象外。
+
+公式資料：[パッケージ識別子・版](https://learn.microsoft.com/windows/apps/desktop/modernize/package-identity-overview)・[Web配布](https://learn.microsoft.com/windows/msix/app-installer/installing-windows10-apps-web)・[MSIX署名](https://learn.microsoft.com/windows/msix/package/sign-msix-package-guide)・[自己完結配置](https://learn.microsoft.com/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)・[App Installer更新設定](https://learn.microsoft.com/windows/msix/app-installer/update-settings)・[MSIXデスクトップアプリのデータ分離](https://learn.microsoft.com/windows/msix/desktop/desktop-to-uwp-behind-the-scenes)・[GitHub Environment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)。
+
+### Windowsクライアントのローカル保存先
+
+製品版ではWindowsユーザーごとのMSIXパッケージ専用データ領域（`ApplicationData.Current.LocalFolder`）にアプリ独自の永続ファイルを保存し、パッケージ外へ独自の残存ファイルを作らない。認証情報のDPAPI保護・原子的な保存・排他等の契約は[Windows Clientの認証](windows-authentication.md#復元失効と排他)を維持する。製品版の初回インストールでは開発版の設定・認証情報・レイアウトを移行せず、新規インストールとして扱う。移行専用処理や開発版ファイルの自動削除は設けない。
 
 現行のビルド・起動・スモークと画像取得条件は[テスト台帳](../../tests/README.md)に従う。
 
@@ -31,7 +44,7 @@
 
 ## 接続と認証
 
-初回の`ConnectionSetupPage`と管理内の接続設定は、共通の`ConnectionSettingsView`を使う。双方向のx:Bind、Enter・IME・フォーカスはView、URLの生入力と検証・Commandは`ConnectionSettingsViewModel`が保持する。URLの解析・検証と確定後の保存は既存Clientに委譲する。`ClientConnection`がメタデータ確認、設定保存、接続先が変わった場合の認証情報消去の順で処理する。保存先はユーザーごとの`%LOCALAPPDATA%\Monetail\settings.json`。トークン保存は[Windows Clientの認証](windows-authentication.md)を参照する。
+初回の`ConnectionSetupPage`と管理内の接続設定は、共通の`ConnectionSettingsView`を使う。双方向のx:Bind、Enter・IME・フォーカスはView、URLの生入力と検証・Commandは`ConnectionSettingsViewModel`が保持する。URLの解析・検証と確定後の保存は既存Clientに委譲する。`ClientConnection`がメタデータ確認、設定保存、接続先が変わった場合の認証情報消去の順で処理する。保存ファイルは[ローカル保存先](#windowsクライアントのローカル保存先)の`settings.json`。トークン保存は[Windows Clientの認証](windows-authentication.md)を参照する。
 
 `AuthenticationFlow`が認証前のFrame、Page購読、接続設定・認証復元、OAuthの待機・取消、失敗と再試行を所有する。`PrepareInitialDestination`でWindow.Activate前に、接続先と`ClientSession.HasSavedAuthentication`をローカルで確認する。実際に復元するときはトークンを再読込してサーバーで検証する。Windowへトークンを渡さない。[接続・起動の画面仕様](../specs/winui/features/connection.md)
 
@@ -51,7 +64,7 @@
 
 ### 記録ホームのレイアウト設定
 
-[境界調整と復元の画面仕様](../specs/winui/features/record-home.md#配置と境界調整)と[支払メモパネルの幅・開閉状態](../specs/winui/features/payment-memos.md#配置表示対象)に対応する保存先を定める。保存先は`%LOCALAPPDATA%\Monetail\layout.json`（既存のクライアント設定・トークンと同じアプリ専用ディレクトリ）。例：`{"homeTopRatio":0.6,"homeBottomLeftRatio":0.6666667}`。支払メモの設定も同じファイルに追加する。**Windowsユーザー単位で保存し、家計簿・Monetailログインアカウントとは紐付けず、サーバーDB・APIには保存しない**。[表示レイアウトの一括リセット](../specs/winui/common/layout.md#表示レイアウトのリセットdec-525)では対象4項目の保存状態を初期化し、同じローカル設定に反映する。認証情報や他の設定の保存先を初期化しない。
+[境界調整と復元の画面仕様](../specs/winui/features/record-home.md#配置と境界調整)と[支払メモパネルの幅・開閉状態](../specs/winui/features/payment-memos.md#配置表示対象)に対応する保存先を定める。保存ファイルは[ローカル保存先](#windowsクライアントのローカル保存先)の`layout.json`（接続設定・認証情報と同じアプリ専用ディレクトリ）。例：`{"homeTopRatio":0.6,"homeBottomLeftRatio":0.6666667}`。支払メモの設定も同じファイルに追加する。**Windowsユーザー単位で保存し、家計簿・Monetailログインアカウントとは紐付けず、サーバーDB・APIには保存しない**。[表示レイアウトの一括リセット](../specs/winui/common/layout.md#表示レイアウトのリセットdec-525)では対象4項目の保存状態を初期化し、同じローカル設定に反映する。認証情報や他の設定の保存先を初期化しない。
 
 ### 記録ホームの取得・マスタ更新の所有者
 
