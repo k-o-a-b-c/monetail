@@ -137,7 +137,7 @@
 
 ### 推算残高キャッシュ
 
-推算の計算・対象期間は[残高・推算残高の業務仕様](../specs/business/features/balances.md#5-計算集計)、通信契約は[推算残高API](../specs/api/features/balance-estimates.md)を正本とする。Clientは計算や保存を行わない。支払メモの本日分だけを現在の家計簿・ローカル日付に対応するメモリ内キャッシュとして記録内で共有する。残高入力画面の確定日分の取得は[残高画面](../specs/winui/features/balances.md#推算残高の表示反映差異)の規則に従い、開き直し・登録日変更確定時に取得する。入力中の他画面・他端末の取引変更を理由とする自動再計算は行わない。
+推算の計算・対象期間は[残高・推算残高の業務仕様](../specs/business/features/balances.md#5-計算集計)、通信契約は[推算残高API](../specs/api/features/balance-estimates.md)を正本とする。Clientは計算や保存を行わない。支払メモの本日分だけを現在の家計簿・ローカル日付に対応するメモリ内キャッシュとして記録内で共有する。残高入力画面の確定日分の取得は[残高画面](../specs/winui/features/balances.md#推算残高の表示反映差異)、支払メモの本日分の取得条件は[支払メモ画面](../specs/winui/features/payment-memos.md#推算残高の表示と取得)を正本とする。
 
 書込成功時だけ、旧・新日付の影響も考慮し、次の範囲を失効させる（DEC-522・523）。
 
