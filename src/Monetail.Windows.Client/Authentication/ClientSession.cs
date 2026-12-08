@@ -11,6 +11,8 @@ public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, I
     private readonly TimeProvider time = timeProvider ?? TimeProvider.System;
     private readonly SemaphoreSlim gate = new(1, 1);
     private TokenSet? observedTokens;
+    // nullは終了済み。明示ログインで別の印に替え、以前から待つ操作を切り離す。
+    private object? sessionLifetime = new();
     private long refreshFailureVersion;
     public TaxRateHistoryCache TaxRates { get; } = new();
 
@@ -40,6 +42,7 @@ public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, I
     /// <summary>起動前に保存情報の有無を調べる。排他中の欠落・破損は復元処理に委ねる。</summary>
     public bool HasSavedAuthentication()
     {
+        if (Volatile.Read(ref sessionLifetime) is null) return false;
         EnsureEndpoint();
         if (tokens.Load(endpoint, out _) is not null) return true;
         using var lease = tokens.TryAcquire();
@@ -94,6 +97,7 @@ public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, I
                 // 認可コードは再利用できないので、本人確認より先に取得済みの値を保存する。
                 tokens.Save(endpoint, acquired);
                 observedTokens = acquired;
+                Volatile.Write(ref sessionLifetime, new object());
             }
 
             return await ValidateAsync(acquired, cancellationToken);
@@ -106,11 +110,13 @@ public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, I
         await EnterExistingSessionAsync(cancellationToken);
         try
         {
+            if (sessionLifetime is null) return;
             using var lease = await tokens.AcquireAsync(cancellationToken);
             var current = ReadLocked();
             if (current is null)
             {
                 TaxRates.Clear();
+                EndSession();
                 return;
             }
 
@@ -127,13 +133,16 @@ public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, I
 
     private async Task EnterExistingSessionAsync(CancellationToken token)
     {
+        var lifetime = Volatile.Read(ref sessionLifetime);
         var version = Volatile.Read(ref refreshFailureVersion);
         await gate.WaitAsync(token);
-        if (version == Volatile.Read(ref refreshFailureVersion)) return;
+        var sameSession = ReferenceEquals(lifetime, Volatile.Read(ref sessionLifetime));
+        if (sameSession && version == Volatile.Read(ref refreshFailureVersion)) return;
 
-        // 更新失敗より前から待っていた操作は、旧更新トークンを再送しない。
         gate.Release();
         token.ThrowIfCancellationRequested();
+        if (!sameSession) throw new AuthenticationContextChangedException();
+        // 更新失敗より前から待っていた操作は、旧更新トークンを再送しない。
         throw new ApiConnectionException();
     }
 
@@ -212,6 +221,7 @@ public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, I
 
     private async Task<TokenSet?> ReadCurrentAsync(CancellationToken token)
     {
+        if (sessionLifetime is null) return null;
         EnsureEndpoint();
         var current = tokens.Load(endpoint, out _);
         if (current is not null)
@@ -226,6 +236,7 @@ public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, I
 
     private TokenSet? ReadLocked()
     {
+        if (Volatile.Read(ref sessionLifetime) is null) return null;
         EnsureEndpoint();
         var current = tokens.Load(endpoint, out var corrupt);
         if (corrupt) tokens.Clear();
@@ -235,6 +246,7 @@ public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, I
 
     internal void EnsureCurrentContext()
     {
+        if (sessionLifetime is null) throw new AuthenticationContextChangedException();
         EnsureEndpoint();
         var current = tokens.Load(endpoint, out _);
         if (current is null)
@@ -288,6 +300,12 @@ public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, I
             EnsureSameContext(current);
             tokens.Clear();
         }
+        EndSession();
+    }
+
+    private void EndSession()
+    {
         observedTokens = null;
+        Volatile.Write(ref sessionLifetime, null);
     }
 }

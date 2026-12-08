@@ -110,6 +110,26 @@ public sealed class AuthenticationProcessTests : IDisposable
     }
 
     [Fact]
+    public async Task AnotherProcessCanLogInWithoutReactivatingALoggedOutSession()
+    {
+        var settings = Settings();
+        Store().Save(Endpoint, new TokenSet("original-access", "original-refresh", DateTimeOffset.UtcNow.AddMinutes(5)));
+        using var http = new HttpClient(new Server());
+        var session = new ClientSession(new MonetailApiClient(Endpoint, http), Endpoint, Store(), settings: settings);
+        var token = TestContext.Current.CancellationToken;
+        await session.LogoutAsync(token);
+
+        await using var replacement = new Worker(directory, "replace");
+        await replacement.ExpectAsync("locked");
+        await replacement.ContinueAsync();
+        await replacement.ExpectAsync("done");
+
+        Assert.Null(await session.RestoreAsync(token));
+        await session.LogoutAsync(token);
+        Assert.Equal("replacement-refresh", Store().Load(Endpoint)?.RefreshToken);
+    }
+
+    [Fact]
     public async Task ConnectionChangeCannotDiscardCredentialsSavedDuringDiscoveryByAnotherProcess()
     {
         var settings = Settings();
@@ -154,6 +174,11 @@ public sealed class AuthenticationProcessTests : IDisposable
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
+            if (request.RequestUri!.AbsolutePath == "/auth/logout")
+            {
+                Assert.Equal("original-access", request.Headers.Authorization?.Parameter);
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+            }
             Assert.Equal("/auth/me", request.RequestUri!.AbsolutePath);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {

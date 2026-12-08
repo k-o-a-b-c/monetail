@@ -440,6 +440,74 @@ public sealed class SessionTests
         Assert.Equal(1, store.ClearCount);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EndedSessionNeverUsesAnExternalLoginButCanAcceptAnExplicitLogin(bool logout)
+    {
+        var store = new MemoryTokenStore(Saved(logout ? 300 : -1));
+        var requests = 0;
+        using var http = Http(request =>
+        {
+            requests++;
+            return request.RequestUri!.AbsolutePath switch
+            {
+                "/connect/token" => Json(new { error = "invalid_grant" }, HttpStatusCode.BadRequest),
+                "/auth/logout" => new(HttpStatusCode.NoContent),
+                "/auth/me" => Account(),
+                _ => throw new InvalidOperationException("想定外の通信です。")
+            };
+        });
+        var session = Session(http, store);
+
+        if (logout) await session.LogoutAsync();
+        else Assert.Null(await session.RestoreAsync());
+        Assert.Null(store.Current);
+        Assert.Equal(1, store.ClearCount);
+        var endedRequests = requests;
+
+        var other = new TokenSet("other-access", "other-refresh", Now.AddMinutes(10));
+        store.Save(Endpoint, other);
+        await Assert.ThrowsAsync<AuthenticationRejectedException>(() =>
+            session.ExecuteAuthenticatedAsync((access, _) => Task.FromResult(access)));
+        Assert.Null(await session.RestoreAsync());
+        await session.LogoutAsync();
+        Assert.Equal(endedRequests, requests);
+        Assert.Same(other, store.Current);
+        Assert.Equal(1, store.ClearCount);
+
+        var acquired = new TokenSet("explicit-access", "explicit-refresh", Now.AddMinutes(10));
+        Assert.NotNull(await session.AcceptLoginAsync(await session.BeginLoginAsync(), acquired));
+        Assert.Equal(acquired.AccessToken, await session.ExecuteAuthenticatedAsync((access, _) => Task.FromResult(access)));
+        Assert.Equal(endedRequests + 1, requests);
+    }
+
+    [Fact]
+    public async Task OperationWaitingBeforeExplicitLoginCannotUseTheNewCredentials()
+    {
+        var store = new MemoryTokenStore(Saved());
+        using var http = Http(request => request.RequestUri!.AbsolutePath == "/auth/logout"
+            ? new(HttpStatusCode.NoContent) : Account());
+        var session = Session(http, store);
+        await session.LogoutAsync();
+        var attempt = await session.BeginLoginAsync();
+        var acquired = new TokenSet("explicit-access", "explicit-refresh", Now.AddMinutes(10));
+
+        Task<AuthenticatedAccount?> login;
+        Task<string> queued;
+        using (await ((ITokenStore)store).AcquireAsync(default))
+        {
+            login = session.AcceptLoginAsync(attempt, acquired);
+            queued = session.ExecuteAuthenticatedAsync((access, _) => Task.FromResult(access));
+            Assert.False(login.IsCompleted);
+            Assert.False(queued.IsCompleted);
+        }
+
+        Assert.NotNull(await login);
+        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => queued);
+        Assert.Equal(acquired.AccessToken, await session.ExecuteAuthenticatedAsync((access, _) => Task.FromResult(access)));
+    }
+
     [Fact]
     public async Task LogoutNetworkFailureKeepsLoginForRetry()
     {
