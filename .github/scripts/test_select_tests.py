@@ -75,7 +75,7 @@ class SelectionTests(unittest.TestCase):
                 self.assert_flags(["src/Monetail.Authentication/" + path], "api", "docker")
 
     def test_new_windows_client_source_validates_portable_and_desktop_without_legacy(self):
-        self.assert_flags(["src/Monetail.Windows.Client/Authentication/BrowserOAuthLogin.cs"],
+        self.assert_flags(["src/Monetail.Windows.Authentication/BrowserOAuthLogin.cs"],
                           "windows_client", "windows_storage", "winui")
         self.assert_flags(["src/Monetail.Windows.Client/Monetail.Windows.Client.csproj"],
                           "windows_client", "windows_storage", "winui")

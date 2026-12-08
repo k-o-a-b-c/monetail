@@ -43,7 +43,7 @@
 | A01 | 起動・接続確認待機（Page） | 保存認証の有効性確認 → 次の行き先 | 画面あり | [Windows接続](features/connection.md) |
 | A02 | 初回接続先設定（Page） | URL未設定・接続先変更 → ログイン等 | 画面あり | [Windows接続](features/connection.md) |
 | A03 | 接続失敗（Page） | 接続エラー → 再試行・設定・終了 | 画面あり | [Windows接続](features/connection.md) |
-| A04 | Windowsログイン（Page） | 未認証・ログアウト後 → ブラウザー認証 | 画面あり | [Windows接続](features/connection.md) |
+| A04 | Windowsログイン（Page） | 未認証・ログアウト後 → ブラウザー認証 | 画面あり | [Windows接続](features/connection.md)・[認証Clientの構成](../../architecture/windows-authentication.md#ライブラリとホスト) |
 | A05 | ブラウザーでのログイン待ち（ログインPage内） | ログイン操作 → 自動復帰・キャンセル | 画面あり | [Windows接続](features/connection.md) |
 | A06 | 家計簿一覧（起動時・管理／設定で共用） | 有効な前回の家計簿なし・管理の家計簿管理・現在の家計簿の削除後 | **一部**：現行は起動時の選択画面と所属0件の作成画面が別。共用一覧、更新、開く操作の404復旧は未対応 | [家計簿一覧](features/ledger-onboarding.md#家計簿一覧) |
 | A07 | 家計簿の追加・編集・削除確認（ContentDialog） | 家計簿一覧 → 一覧 | **一部**：現行は作成専用Pageから直接ホームへ進む。ダイアログ化、作成後の一覧反映と非切替、名前変更・削除、競合・認証復帰は未対応 | [追加・編集](features/ledger-onboarding.md#追加編集)、[削除](features/ledger-onboarding.md#家計簿削除)、[API実装台帳](../api/implementation/ledger-management.md#家計簿apiの未対応差分) |

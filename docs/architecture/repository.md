@@ -11,7 +11,8 @@
 | `src/Monetail.Calculations/` | API/Windows Clientが同じ実装を使う.NET 11のレシート計算・入力検証・結果モデル。BCL以外に依存しない |
 | `src/Monetail.WinUI/` | Windows 11向けアプリ。ホーム・左ナビゲーションと右側の人物一覧。ClientConnectionで既存Clientを構成し、MainWindowの接続・認証・家計簿操作を分担する |
 | `tests/Monetail.WinUI.Smoke/` | 製品の起動と、同じXAML・コードを使った合成データの画面スモーク。単発画像の取得も担当 |
-| `src/Monetail.Windows.Client/` | UIから独立したHTTPS通信・OAuth・セッション復元・設定とDPAPI保存・家計簿操作と起動先判定・人物管理の通信・画面に依存しない日付／時刻の補完 |
+| `src/Monetail.Windows.Client/` | UIから独立した業務API通信・家計簿操作・業務マスタキャッシュ・業務入力。認証は独立ライブラリを参照する |
+| `src/Monetail.Windows.Authentication/` | [Windows認証ライブラリ](windows-authentication.md#ライブラリとホスト)。OAuth・接続設定・DPAPI保存・排他・セッション。専用保存先とアプリ識別子はホストが指定する |
 | `tests/Monetail.Windows.Client.Tests/` / `tests/Monetail.Windows.Storage.Tests/` | クライアントの合成HTTP・ループバック・保存テストと、Windows上の実DPAPI検証 |
 | `src/Monetail.Authentication/` | 認証・全体アカウント管理の.NET 11ライブラリ。認証用DbContext基底、Identity・OpenIddict、認証ルートとWebリソース。ホストが接続・構成・全体DB初期化を担当する |
 | `tests/Monetail.Api.Tests/` | APIのHTTP統合テストとDocker起動確認 |

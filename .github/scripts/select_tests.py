@@ -122,7 +122,7 @@ def selected_inputs(paths, *, strict=True):
             enable("api")
         if any(matches(path, pattern) for pattern in api_inputs):
             enable("api")
-        if path.startswith("src/Monetail.Windows.Client/"):
+        if path.startswith(("src/Monetail.Windows.Client/", "src/Monetail.Windows.Authentication/")):
             enable("windows_client", "windows_storage", "winui")
         if path.startswith("src/Monetail.Windows.Presentation/"):
             enable("windows_client", "winui")

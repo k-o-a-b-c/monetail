@@ -32,7 +32,7 @@
 
 **認証ID（DEC-515）**。工程2-Cで全発行経路をUUID v4に統一した。Identity文字列キーは採用版のSQLite Guidバインドと同じ大文字D形式、APIの認証IDは小文字D形式。OAuthの主体、WebAuthn user handle、セッション・家計簿の参照には同じ保存表記を使う。招待トークンのプリミティブ共通化は家計簿招待の工程で行う。
 
-**Windows Client**。工程2-Eで、保存先単位のプロセス間排他と保存前後の照合を追加した。ログイン・復元・失効・ログアウト・破損削除・接続先保存が同じ排他を使う。更新成功時の新トークンを必須とし、旧値と同一の更新トークン、不正値、重複JSONキーを拒否する。[Clientの正本](../../../architecture/windows-authentication.md)・[工程2-Eの検証](../../../../tests/README.md#windows-clientの認証更新と排他工程2-e)を参照。工程2-Fでサーバー側の再利用猶予を廃止し、Clientの契約を維持した。
+**Windows Client**。工程2-Eで、保存先単位のプロセス間排他と保存前後の照合を追加した。ログイン・復元・失効・ログアウト・破損削除・接続先保存が同じ排他を使う。更新成功時の新トークンを必須とし、旧値と同一の更新トークン、不正値、重複JSONキーを拒否する。[Clientの正本](../../../architecture/windows-authentication.md)・[工程2-Eの検証](../../../../tests/README.md#windows-clientの認証更新と排他工程2-e)を参照。工程2-Fでサーバー側の再利用猶予を廃止し、Clientの契約を維持した。Windowsの接続・セッション・保存は [`Monetail.Windows.Authentication`](../../../architecture/windows-authentication.md#ライブラリとホスト) に分離し、業務APIと税率履歴は業務Clientに配置する。
 
 **Web画面の差分**。[Web画面台帳](../../web/screen-inventory.md#認証アカウント管理)を参照する。
 

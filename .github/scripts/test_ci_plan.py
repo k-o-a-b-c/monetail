@@ -26,7 +26,7 @@ class FingerprintTests(unittest.TestCase):
             ".github/workflows/winui.yml": "100644 blob ui-checks",
             "src/Monetail.Api/Program.cs": "100644 blob api",
             "tests/Monetail.Api.Tests/HealthTests.cs": "100644 blob api-test",
-            "src/Monetail.Windows.Client/Authentication/BrowserOAuthLogin.cs": "100644 blob client",
+            "src/Monetail.Windows.Authentication/BrowserOAuthLogin.cs": "100644 blob client",
             "src/Monetail.WinUI/MainWindow.xaml": "100644 blob ui",
         }
 
@@ -95,7 +95,7 @@ class FingerprintTests(unittest.TestCase):
         self.assert_changed("tests/Monetail.WinUI.Smoke/InputScenario.cs", "winui")
 
     def test_client_changes_include_the_ui_and_real_windows_storage(self):
-        self.assert_changed("src/Monetail.Windows.Client/Authentication/BrowserOAuthLogin.cs",
+        self.assert_changed("src/Monetail.Windows.Authentication/BrowserOAuthLogin.cs",
                             "windows_client", "windows_storage", "winui")
 
     def test_api_test_does_not_invalidate_the_container(self):

@@ -113,6 +113,12 @@ SQLite移行・旧DB照合テストは[旧版の元DDLと更新SQL](../docs/lega
 
 Clientの `SessionTests` と `TransportTests` で更新トークンの欠落・同値・不正型、重複JSONキー、コード交換との区別、401後の再確認、応答喪失・保存失敗、更新直後の保存順を検証する。[Windows Storageのプロセステスト](Monetail.Windows.Storage.Tests/AuthenticationProcessTests.cs)では実DPAPIと別プロセスを使用し、更新とログイン・ログアウト、接続先変更、破損削除、遅延応答、待機取消と異常終了後の解放を確認する。ネットワーク応答は制御用の合成応答を使う。WinUIスモークは従来の起動・401編集復帰も確認する。
 
+## Windows認証ライブラリの独立利用
+
+- Clientテストでは、同じ接続先でも差し替えたセッションの遅延成功・確定失敗を適用せず、書込結果不明の区分を維持すること、接続破棄後の更新応答を保存しないことを確認する。
+- Windows Storageの `ProcessWorker` は `Monetail.Windows.Authentication` のみを製品プロジェクトとして参照する。別々のクライアントID・スコープ・表示名・保存先を持つ2アプリを構成し、合成認証サーバー、実ループバック、実DPAPIでログイン・復元・更新・ログアウトと保存先の独立を確認する。版1の従来形式を直接作る互換テストでは、復元後の更新・ログアウトと設定ファイルの保持も確認する。
+- 認証ライブラリの変更は Windows Client・Presentation、Windows Storage、WinUI を検証対象とする。WinUIスモークでは画面遷移と税率キャッシュの差替え・破棄を検証する。
+
 ## OAuth標準設定（工程2-F）
 
 [DesktopOAuthTests](Monetail.Api.Tests/DesktopOAuthTests.cs)で、通常のトークン更新、認可コードと更新トークンの再利用拒否、関連認可の失効、独立したブラウザー・Windowsセッションの維持、再認可、固定期限、再起動相当ホストでの失効維持を確認する。隔離SQLiteとWebApplicationFactoryを使用する。通常の並行更新要求も確認する。実Kestrel HTTPSでは更新成功応答を採用しない状態を模擬して再認可を確認し、実際の通信切断や保存障害の注入とは区別する。
