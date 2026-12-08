@@ -94,9 +94,9 @@ class FingerprintTests(unittest.TestCase):
         self.assert_changed("src/Monetail.WinUI/MainWindow.xaml", "winui")
         self.assert_changed("tests/Monetail.WinUI.Smoke/InputScenario.cs", "winui")
 
-    def test_client_changes_include_the_ui_and_real_windows_storage(self):
+    def test_windows_authentication_changes_include_the_api_integration_test(self):
         self.assert_changed("src/Monetail.Windows.Authentication/BrowserOAuthLogin.cs",
-                            "windows_client", "windows_storage", "winui")
+                            "api", "windows_client", "windows_storage", "winui")
 
     def test_api_test_does_not_invalidate_the_container(self):
         self.assert_changed("tests/Monetail.Api.Tests/HealthTests.cs", "api")

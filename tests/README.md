@@ -117,7 +117,8 @@ Clientの `SessionTests` と `TransportTests` で更新トークンの欠落・�
 
 - Clientテストでは、同じ接続先でも差し替えたセッションの遅延成功・確定失敗を適用せず、書込結果不明の区分を維持すること、接続破棄後の更新応答を保存しないことを確認する。
 - Windows Storageの `ProcessWorker` は `Monetail.Windows.Authentication` のみを製品プロジェクトとして参照する。別々のクライアントID・スコープ・表示名・保存先を持つ2アプリを構成し、合成認証サーバー、実ループバック、実DPAPIでログイン・復元・更新・ログアウトと保存先の独立を確認する。版1の従来形式を直接作る互換テストでは、復元後の更新・ログアウトと設定ファイルの保持も確認する。
-- 認証ライブラリの変更は Windows Client・Presentation、Windows Storage、WinUI を検証対象とする。WinUIスモークでは画面遷移と税率キャッシュの差替え・破棄を検証する。
+- APIの [AuthLibraryTests](Monetail.Api.Tests/AuthLibraryTests.cs) は業務モデルのない実認証ホストへ別アプリを登録する。2つの認証ライブラリを組み合わせ、合成パスキーでのブラウザーログイン、実ループバックでの認可コード交換、保存・復元・更新・ログアウト、およびブラウザーセッションの維持を確認する。HTTPSの要求はTestServer、ファイル保護はテスト用の鍵を使用する。
+- Windows認証ライブラリの変更は APIの統合テスト、Windows Client・Presentation、Windows Storage、WinUI を検証対象とする。税率履歴は業務Clientの破棄で保留中の取得を無効化し、新しい取得を拒否することをClientテストで確認する。WinUIスモークでは画面遷移と税率キャッシュの差替え・破棄を検証する。
 
 ## OAuth標準設定（工程2-F）
 
