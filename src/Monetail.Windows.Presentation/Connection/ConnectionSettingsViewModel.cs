@@ -1,3 +1,4 @@
+using Monetail.Windows.Authentication;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Monetail.Windows.Client;

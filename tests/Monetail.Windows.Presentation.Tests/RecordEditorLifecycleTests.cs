@@ -1,7 +1,7 @@
+using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Http.Json;
 using Monetail.Windows.Client;
-using Monetail.Windows.Client.Authentication;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Receipts;
 using Monetail.Windows.Client.Transfers;
@@ -211,8 +211,8 @@ public sealed class RecordEditorLifecycleTests
                     });
                 throw new InvalidOperationException(path);
             }));
-            var api = new MonetailApiClient(endpoint, http);
-            Context = new(api, new(api, endpoint, new Tokens()), new(), ledger, Guid.NewGuid(), endpoint.Value, default);
+            var api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, new Tokens()), http);
+            Context = new(api, api.Session, new(), ledger, Guid.NewGuid(), endpoint.Value, default);
         }
         private PeopleInfo People() => new([new(Person, "本人", null, null, 0, Guid.NewGuid())], Person, "Admin", Guid.NewGuid());
         private PaymentMethodsInfo Payments() => new([new(From, Person, "現金", 0, null, null, Guid.NewGuid()), new(To, Person, "銀行", 1, null, null, Guid.NewGuid())], [new(Person, Guid.NewGuid())], Person, "Admin");

@@ -1,20 +1,55 @@
 using System.Security.Cryptography;
-using Monetail.Windows.Client.Transport;
-using Monetail.Windows.Client.Ledgers;
 
-namespace Monetail.Windows.Client.Authentication;
+namespace Monetail.Windows.Authentication;
 
 /// <summary>保存した認証をサーバーで確認し、必要な更新と失効時の削除を行う。</summary>
-public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, ITokenStore tokens,
-    TimeProvider? timeProvider = null, ClientSettingsStore? settings = null)
+public sealed class ClientSession
 {
-    private readonly TimeProvider time = timeProvider ?? TimeProvider.System;
+    private readonly AuthenticationApiClient api;
+    private readonly ITokenStore tokens;
+    private readonly ClientSettingsStore? settings;
+    private readonly TimeProvider time;
+    private readonly object contextGate = new();
+    // 現在の接続から外れたセッションは、明示ログインでも再利用できない。
+    private static readonly object Retired = new();
+
+    internal ClientSession(AuthenticationApiClient api, ApiEndpoint endpoint, ITokenStore tokens,
+        TimeProvider? timeProvider = null, ClientSettingsStore? settings = null)
+    {
+        this.api = api;
+        Endpoint = endpoint;
+        this.tokens = tokens;
+        this.settings = settings;
+        time = timeProvider ?? TimeProvider.System;
+    }
+
+    public ApiEndpoint Endpoint { get; }
+
+    /// <summary>キャッシュを同期的に無効化する通知。購読先から認証処理へ再入しない。</summary>
+    public event Action? AuthenticationInvalidated;
+
+    internal void Retire()
+    {
+        lock (contextGate)
+        {
+            Volatile.Write(ref sessionLifetime, Retired);
+            AuthenticationInvalidated?.Invoke();
+        }
+    }
+
+    private void Invalidate()
+    {
+        lock (contextGate)
+        {
+            if (!ReferenceEquals(sessionLifetime, Retired))
+                AuthenticationInvalidated?.Invoke();
+        }
+    }
     private readonly SemaphoreSlim gate = new(1, 1);
     private TokenSet? observedTokens;
-    // nullは終了済み。明示ログインで別の印に替え、以前から待つ操作を切り離す。
+    // nullはログアウト・失効済み。明示ログインで別の印に替え、以前から待つ操作を切り離す。
     private object? sessionLifetime = new();
     private long refreshFailureVersion;
-    public TaxRateHistoryCache TaxRates { get; } = new();
 
     public async Task<T> ExecuteAuthenticatedAsync<T>(Func<string, CancellationToken, Task<T>> operation,
         CancellationToken cancellationToken = default)
@@ -33,7 +68,7 @@ public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, I
         }
         catch (AuthenticationContextChangedException)
         {
-            TaxRates.Clear();
+            Invalidate();
             throw;
         }
         finally { gate.Release(); }
@@ -42,9 +77,10 @@ public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, I
     /// <summary>起動前に保存情報の有無を調べる。排他中の欠落・破損は復元処理に委ねる。</summary>
     public bool HasSavedAuthentication()
     {
+        EnsureNotRetired();
         if (Volatile.Read(ref sessionLifetime) is null) return false;
         EnsureEndpoint();
-        if (tokens.Load(endpoint, out _) is not null) return true;
+        if (tokens.Load(Endpoint, out _) is not null) return true;
         using var lease = tokens.TryAcquire();
         return lease is null || ReadLocked() is not null;
     }
@@ -54,14 +90,14 @@ public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, I
         await EnterExistingSessionAsync(cancellationToken);
         try
         {
-            TaxRates.Clear();
+            Invalidate();
             var current = await ReadCurrentAsync(cancellationToken);
             return current is null ? null : await ValidateAsync(current, cancellationToken);
         }
         finally { gate.Release(); }
     }
 
-    public sealed class LoginAttempt
+    internal sealed class LoginAttempt
     {
         internal LoginAttempt(ClientSession owner, object? stamp)
         {
@@ -73,29 +109,38 @@ public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, I
     }
 
     /// <summary>ブラウザーを開く前に、後で置換してよい保存値を確定する。</summary>
-    public async Task<LoginAttempt> BeginLoginAsync(CancellationToken cancellationToken = default)
+    internal async Task<BrowserOAuthLogin> BeginBrowserLoginAsync(AuthenticationApplication application, CancellationToken token)
+    {
+        var attempt = await BeginLoginAsync(token);
+        token.ThrowIfCancellationRequested();
+        return new BrowserOAuthLogin(api, Endpoint, application,
+            (acquired, cancellation) => AcceptLoginAsync(attempt, acquired, cancellation));
+    }
+
+    internal async Task<LoginAttempt> BeginLoginAsync(CancellationToken cancellationToken = default)
     {
         using var lease = await tokens.AcquireAsync(cancellationToken);
         EnsureEndpoint();
-        return new LoginAttempt(this, tokens.ReadStamp(endpoint));
+        return new LoginAttempt(this, tokens.ReadStamp(Endpoint));
     }
 
-    public async Task<AuthenticatedAccount?> AcceptLoginAsync(LoginAttempt attempt, TokenSet acquired,
+    internal async Task<AuthenticatedAccount?> AcceptLoginAsync(LoginAttempt attempt, TokenSet acquired,
         CancellationToken cancellationToken = default)
     {
         await gate.WaitAsync(cancellationToken);
         try
         {
             using (await tokens.AcquireAsync(cancellationToken))
+            lock (contextGate)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 EnsureEndpoint();
-                if (!ReferenceEquals(attempt.Owner, this) || !Equals(attempt.Stamp, tokens.ReadStamp(endpoint)))
+                if (!ReferenceEquals(attempt.Owner, this) || !Equals(attempt.Stamp, tokens.ReadStamp(Endpoint)))
                     throw new AuthenticationContextChangedException();
 
-                TaxRates.Clear();
+                Invalidate();
                 // 認可コードは再利用できないので、本人確認より先に取得済みの値を保存する。
-                tokens.Save(endpoint, acquired);
+                tokens.Save(Endpoint, acquired);
                 observedTokens = acquired;
                 Volatile.Write(ref sessionLifetime, new object());
             }
@@ -115,8 +160,12 @@ public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, I
             var current = ReadLocked();
             if (current is null)
             {
-                TaxRates.Clear();
-                EndSession();
+                lock (contextGate)
+                {
+                    EnsureNotRetired();
+                    Invalidate();
+                    EndSession();
+                }
                 return;
             }
 
@@ -137,11 +186,11 @@ public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, I
         var version = Volatile.Read(ref refreshFailureVersion);
         await gate.WaitAsync(token);
         var sameSession = ReferenceEquals(lifetime, Volatile.Read(ref sessionLifetime));
-        if (sameSession && version == Volatile.Read(ref refreshFailureVersion)) return;
+        if (sameSession && !ReferenceEquals(lifetime, Retired) && version == Volatile.Read(ref refreshFailureVersion)) return;
 
         gate.Release();
         token.ThrowIfCancellationRequested();
-        if (!sameSession) throw new AuthenticationContextChangedException();
+        if (!sameSession || ReferenceEquals(lifetime, Retired)) throw new AuthenticationContextChangedException();
         // 更新失敗より前から待っていた操作は、旧更新トークンを再送しない。
         throw new ApiConnectionException();
     }
@@ -179,9 +228,7 @@ public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, I
         EnsureCurrentContext();
         T result;
         try { result = await operation(current.AccessToken, token); }
-        catch (Exception error) when (error is AuthenticationRejectedException or LedgerRequestException or
-            CategoryRequestException or PeopleRequestException or PaymentMethodRequestException or ParticipantRequestException or
-            ReceiptRequestException or TaxRateRequestException or TransferRequestException)
+        catch (DefiniteApiResponseException)
         {
             // 確定応答の権限・競合情報も、応答を受け取った認証にだけ適用する。
             EnsureCurrentContext();
@@ -201,9 +248,12 @@ public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, I
         {
             var updated = await api.RefreshAsync(current.RefreshToken, token);
             // 応答を受け取れた場合は後続の本人確認や取消より先にローテーションを保存する。
-            EnsureCurrentContext();
-            tokens.Save(endpoint, updated);
-            observedTokens = updated;
+            lock (contextGate)
+            {
+                EnsureCurrentContext();
+                tokens.Save(Endpoint, updated);
+                observedTokens = updated;
+            }
             return updated;
         }
         catch (AuthenticationRejectedException)
@@ -223,7 +273,7 @@ public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, I
     {
         if (sessionLifetime is null) return null;
         EnsureEndpoint();
-        var current = tokens.Load(endpoint, out _);
+        var current = tokens.Load(Endpoint, out _);
         if (current is not null)
         {
             EnsureSameContext(current);
@@ -236,32 +286,45 @@ public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, I
 
     private TokenSet? ReadLocked()
     {
-        if (Volatile.Read(ref sessionLifetime) is null) return null;
-        EnsureEndpoint();
-        var current = tokens.Load(endpoint, out var corrupt);
-        if (corrupt) tokens.Clear();
-        if (current is not null) EnsureSameContext(current);
-        return current;
+        lock (contextGate)
+        {
+            EnsureNotRetired();
+            if (sessionLifetime is null) return null;
+            EnsureEndpoint();
+            var current = tokens.Load(Endpoint, out var corrupt);
+            if (corrupt) tokens.Clear();
+            if (current is not null) EnsureSameContext(current);
+            return current;
+        }
     }
 
-    internal void EnsureCurrentContext()
+    /// <summary>認証付き操作の中で、取得結果を共有状態へ反映する前に照合する。</summary>
+    public void EnsureCurrentContext()
     {
         if (sessionLifetime is null) throw new AuthenticationContextChangedException();
         EnsureEndpoint();
-        var current = tokens.Load(endpoint, out _);
+        var current = tokens.Load(Endpoint, out _);
         if (current is null)
         {
-            TaxRates.Clear();
+            Invalidate();
             throw new AuthenticationContextChangedException();
         }
         EnsureSameContext(current);
+        EnsureNotRetired();
+    }
+
+    private void EnsureNotRetired()
+    {
+        if (ReferenceEquals(Volatile.Read(ref sessionLifetime), Retired))
+            throw new AuthenticationContextChangedException();
     }
 
     private void EnsureEndpoint()
     {
-        if (settings is not null && !Equals(endpoint, settings.Load()))
+        EnsureNotRetired();
+        if (settings is not null && !Equals(Endpoint, settings.Load()))
         {
-            TaxRates.Clear();
+            Invalidate();
             throw new AuthenticationContextChangedException();
         }
     }
@@ -272,7 +335,7 @@ public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, I
             (observedTokens.AccessToken != current.AccessToken || observedTokens.RefreshToken != current.RefreshToken ||
                 observedTokens.AccessTokenExpiresAtUtc != current.AccessTokenExpiresAtUtc))
         {
-            TaxRates.Clear();
+            Invalidate();
             throw new AuthenticationContextChangedException();
         }
         observedTokens = current;
@@ -282,7 +345,7 @@ public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, I
     {
         if (observedTokens is null)
         {
-            TaxRates.Clear();
+            Invalidate();
             return;
         }
         using var lease = await tokens.AcquireAsync(token);
@@ -291,16 +354,20 @@ public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, I
 
     private void ClearObservedLocked()
     {
-        TaxRates.Clear();
-        if (observedTokens is null) return;
-        EnsureEndpoint();
-        var current = tokens.Load(endpoint, out _);
-        if (current is not null)
+        lock (contextGate)
         {
-            EnsureSameContext(current);
-            tokens.Clear();
+            EnsureNotRetired();
+            Invalidate();
+            if (observedTokens is null) return;
+            EnsureEndpoint();
+            var current = tokens.Load(Endpoint, out _);
+            if (current is not null)
+            {
+                EnsureSameContext(current);
+                tokens.Clear();
+            }
+            EndSession();
         }
-        EndSession();
     }
 
     private void EndSession()

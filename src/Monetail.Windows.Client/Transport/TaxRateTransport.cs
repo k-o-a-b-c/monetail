@@ -1,3 +1,4 @@
+using Monetail.Windows.Authentication;
 using System.Collections.ObjectModel;
 using System.Net;
 using Monetail.Windows.Client.Ledgers;
@@ -18,7 +19,7 @@ public sealed class TaxRatesInfo
 internal sealed record TaxRatesPayload(TaxRateInfo[] Rates);
 
 public sealed class TaxRateRequestException(HttpStatusCode status, string? code, string? field, PeoplePermissions? permissions)
-    : Exception("税率履歴を取得できませんでした。")
+    : DefiniteApiResponseException("税率履歴を取得できませんでした。")
 {
     public HttpStatusCode StatusCode { get; } = status;
     public string? Code { get; } = code;
@@ -33,7 +34,7 @@ public sealed partial class MonetailApiClient
         ReceiptQueries.Id(ledgerId, "ledgerId");
         // 全履歴に件数制限を作らない。Decimal文字列/NULLの厳密な読取を既存の逐次JSON処理と共用する。
         var result = await SendResponseAsync<TaxRatesPayload>(HttpMethod.Get, $"ledgers/{ledgerId:D}/tax-rates", access,
-            null, false, token, ReceiptJson.ReadAsync<TaxRatesPayload>, failure: (status, bytes) =>
+            token, ReceiptJson.ReadAsync<TaxRatesPayload>, failure: (status, bytes) =>
             {
                 if (status == HttpStatusCode.ServiceUnavailable && bytes.Length == 0) return new TaxRateRequestException(status, null, null, null);
                 var error = ReadPeopleFailure(status, bytes, false);

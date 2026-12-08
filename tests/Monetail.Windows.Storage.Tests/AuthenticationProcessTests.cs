@@ -1,9 +1,10 @@
+using Monetail.Windows.Authentication;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
-using Monetail.Windows.Client;
-using Monetail.Windows.Client.Authentication;
-using Monetail.Windows.Client.Transport;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using Xunit;
 
 namespace Monetail.Windows.Storage.Tests;
@@ -14,6 +15,50 @@ public sealed class AuthenticationProcessTests : IDisposable
     private readonly string directory = Path.Combine(Path.GetTempPath(), "monetail-auth-process-" + Guid.NewGuid().ToString("N"));
 
     [Fact]
+    public async Task IndependentWindowsAppsUseOnlyTheAuthenticationLibraryAndSeparateStorage()
+    {
+        await using var process = new Worker(directory, "independent");
+        await process.ExpectAsync("independent-authentication-complete");
+    }
+
+    [Fact]
+    public async Task ExistingVersionOneDpapiPayloadCanBeRestoredAndLoggedOut()
+    {
+        Directory.CreateDirectory(directory);
+        var settingsPath = Path.Combine(directory, "settings.json");
+        var authenticationPath = Path.Combine(directory, "authentication.dat");
+        var settings = JsonSerializer.SerializeToUtf8Bytes(new { version = 1, apiUrl = Endpoint.Value });
+        File.WriteAllBytes(settingsPath, settings);
+
+        // 分離前の保存形式とエントロピーで作り、現在のストアで書き直してから検証しない。
+        var plaintext = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Version = 1,
+            ApiUrl = Endpoint.Value,
+            AccessToken = "old-access",
+            RefreshToken = "old-refresh",
+            AccessTokenExpiresAtUtc = DateTimeOffset.UtcNow.AddMinutes(-1)
+        });
+        File.WriteAllBytes(authenticationPath, ProtectedData.Protect(plaintext,
+            Encoding.UTF8.GetBytes("Monetail.Windows.Authentication.v1"), DataProtectionScope.CurrentUser));
+
+        await using (var restoring = new Worker(directory, "refresh"))
+        {
+            await restoring.ExpectAsync("refresh");
+            await restoring.ContinueAsync();
+            await restoring.ExpectAsync("restored");
+            await restoring.ExpectAsync("done");
+        }
+        Assert.Equal("rotated-refresh", Store().Load(Endpoint)?.RefreshToken);
+
+        await using var logout = new Worker(directory, "logout");
+        await logout.ExpectAsync("logged-out");
+        await logout.ExpectAsync("done");
+        Assert.False(File.Exists(authenticationPath));
+        Assert.Equal(settings, File.ReadAllBytes(settingsPath));
+    }
+
+    [Fact]
     public async Task ConcurrentRefreshAndLogoutCannotReuseOrClearTokensRotatedByAnotherProcess()
     {
         var settings = Settings();
@@ -21,10 +66,10 @@ public sealed class AuthenticationProcessTests : IDisposable
         var expires = DateTimeOffset.UtcNow.AddMinutes(-1);
         store.Save(Endpoint, new TokenSet("old-access", "old-refresh", expires));
         using var http = new HttpClient(new Server());
-        var logout = new ClientSession(new MonetailApiClient(Endpoint, http), Endpoint, Store(),
+        var logout = new ClientSession(new AuthenticationApiClient(Endpoint, http, "monetail-windows"), Endpoint, Store(),
             new FixedTime(expires.AddMinutes(-10)), settings);
         Assert.NotNull(await logout.RestoreAsync(TestContext.Current.CancellationToken));
-        var contender = new ClientSession(new MonetailApiClient(Endpoint, http), Endpoint, Store(), settings: settings);
+        var contender = new ClientSession(new AuthenticationApiClient(Endpoint, http, "monetail-windows"), Endpoint, Store(), settings: settings);
         var login = await contender.BeginLoginAsync(TestContext.Current.CancellationToken);
         await using var process = new Worker(directory, "refresh");
         await process.ExpectAsync("refresh");
@@ -50,7 +95,7 @@ public sealed class AuthenticationProcessTests : IDisposable
     {
         var settings = Settings();
         using var http = new HttpClient(new Server());
-        var session = new ClientSession(new MonetailApiClient(Endpoint, http), Endpoint, Store(), settings: settings);
+        var session = new ClientSession(new AuthenticationApiClient(Endpoint, http, "monetail-windows"), Endpoint, Store(), settings: settings);
         await using var process = new Worker(directory, "hold");
         await process.ExpectAsync("locked");
         Assert.True(session.HasSavedAuthentication());
@@ -75,7 +120,7 @@ public sealed class AuthenticationProcessTests : IDisposable
         var settings = Settings();
         File.WriteAllBytes(Path.Combine(directory, "authentication.dat"), [1, 2, 3]);
         using var http = new HttpClient(new Server());
-        var session = new ClientSession(new MonetailApiClient(Endpoint, http), Endpoint, Store(), settings: settings);
+        var session = new ClientSession(new AuthenticationApiClient(Endpoint, http, "monetail-windows"), Endpoint, Store(), settings: settings);
         await using var process = new Worker(directory, "replace");
         await process.ExpectAsync("locked");
 
@@ -115,7 +160,7 @@ public sealed class AuthenticationProcessTests : IDisposable
         var settings = Settings();
         Store().Save(Endpoint, new TokenSet("original-access", "original-refresh", DateTimeOffset.UtcNow.AddMinutes(5)));
         using var http = new HttpClient(new Server());
-        var session = new ClientSession(new MonetailApiClient(Endpoint, http), Endpoint, Store(), settings: settings);
+        var session = new ClientSession(new AuthenticationApiClient(Endpoint, http, "monetail-windows"), Endpoint, Store(), settings: settings);
         var token = TestContext.Current.CancellationToken;
         await session.LogoutAsync(token);
 
@@ -137,7 +182,10 @@ public sealed class AuthenticationProcessTests : IDisposable
         var candidate = ApiEndpoint.Parse("https://other.example.test/");
         using var discovery = new Discovery(candidate);
         using var http = new HttpClient(discovery);
-        var changing = settings.ConnectAsync(Endpoint, candidate, http, Store(), TestContext.Current.CancellationToken);
+        using var connection = new AuthenticationConnection(
+            new("monetail-windows", "monetail-api", "Monetail", "Monetail.Windows.Authentication.v1"), directory, http);
+        Assert.True(connection.LoadSettings());
+        var changing = connection.ConnectAsync(candidate, TestContext.Current.CancellationToken);
         await discovery.Reached.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
         await using var replacement = new Worker(directory, "replace");
@@ -158,7 +206,7 @@ public sealed class AuthenticationProcessTests : IDisposable
         return settings;
     }
 
-    private FileTokenStore Store() => new(directory, new DpapiDataProtector());
+    private FileTokenStore Store() => new(directory, new DpapiDataProtector("Monetail.Windows.Authentication.v1"));
 
     public void Dispose()
     {

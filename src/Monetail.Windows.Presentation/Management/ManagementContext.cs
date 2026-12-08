@@ -1,5 +1,5 @@
+using Monetail.Windows.Authentication;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Monetail.Windows.Client.Authentication;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
 

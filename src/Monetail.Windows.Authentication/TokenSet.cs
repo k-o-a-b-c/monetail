@@ -1,4 +1,4 @@
-namespace Monetail.Windows.Client;
+namespace Monetail.Windows.Authentication;
 
 // recordの自動ToStringでトークンを表示しない。
 public sealed class TokenSet(string accessToken, string? refreshToken, DateTimeOffset accessTokenExpiresAtUtc)

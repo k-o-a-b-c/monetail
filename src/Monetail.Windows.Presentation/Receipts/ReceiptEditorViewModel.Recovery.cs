@@ -1,5 +1,5 @@
+using Monetail.Windows.Authentication;
 using System.Net;
-using Monetail.Windows.Client.Authentication;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Presentation.Records;
@@ -31,7 +31,7 @@ public sealed partial class ReceiptEditorViewModel
         recovery = RecoveryPhase.Login;
         recoveryLoading?.Cancel();
         Context?.Masters.Clear();
-        Context?.Session.TaxRates.Clear();
+        Context?.Api.TaxRates.Clear();
         TaxHistory = null;
         Refresh();
     }
@@ -44,7 +44,7 @@ public sealed partial class ReceiptEditorViewModel
         recovery = RecoveryPhase.Loading;
         bool Current() => !loading.IsCancellationRequested && ReferenceEquals(Context, context) && recovery == RecoveryPhase.Loading;
         context.Masters.Clear();
-        context.Session.TaxRates.Clear();
+        context.Api.TaxRates.Clear();
         TaxHistory = null;
         Refresh();
         try
@@ -58,7 +58,7 @@ public sealed partial class ReceiptEditorViewModel
             var categories = await new CategoriesWorkspace(context.Api, context.Session, context.LedgerId).ListAsync(loading.Token);
             if (!Current())
                 return null;
-            var taxes = await new TaxRatesWorkspace(context.Api, context.Session, context.LedgerId).ListAsync(loading.Token);
+            var taxes = await new TaxRatesWorkspace(context.Api, context.LedgerId).ListAsync(loading.Token);
             if (!Current())
                 return null;
             var payments = await new PaymentMethodsWorkspace(context.Api, context.Session, context.LedgerId).ListAsync(loading.Token);

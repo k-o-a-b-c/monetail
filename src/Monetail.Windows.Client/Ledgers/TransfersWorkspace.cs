@@ -1,5 +1,5 @@
+using Monetail.Windows.Authentication;
 using System.Globalization;
-using Monetail.Windows.Client.Authentication;
 using Monetail.Windows.Client.Transport;
 
 namespace Monetail.Windows.Client.Ledgers;

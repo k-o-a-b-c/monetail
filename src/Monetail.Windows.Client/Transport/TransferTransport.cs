@@ -1,3 +1,4 @@
+using Monetail.Windows.Authentication;
 using System.Net;
 using Monetail.Windows.Client.Ledgers;
 
@@ -10,7 +11,7 @@ public sealed record TransferSuggestionsInfo(string[] Suggestions, bool HasMore)
 public sealed record TransferAutofillInfo(Guid? FromPaymentMethodId, Guid? ToPaymentMethodId);
 
 public sealed class TransferRequestException(HttpStatusCode status, string? code, string? field, PeoplePermissions? permissions = null, TransferInfo? latestTransfer = null)
-    : Exception("振替の操作を完了できませんでした。")
+    : DefiniteApiResponseException("振替の操作を完了できませんでした。")
 {
     public HttpStatusCode StatusCode { get; } = status;
     public string? Code { get; } = code;
@@ -49,7 +50,7 @@ public sealed partial class MonetailApiClient
         return result;
     }
     private Task<T> SendTransferAsync<T>(string path, string access, CancellationToken token, bool stream = false) where T : class =>
-        SendResponseAsync<T>(HttpMethod.Get, path, access, null, false, token,
+        SendResponseAsync<T>(HttpMethod.Get, path, access, token,
             stream ? TransferJson.ReadAsync<T> : async (content, ct) => TransferJson.Read<T>(await ReadBoundedAsync(content, ct)),
             failure: ReadTransferFailure, includeStoreFailure: true, successStatus: HttpStatusCode.OK);
     private static string TransferPath(Guid ledgerId) { TransferQueries.Id(ledgerId, "ledgerId"); return $"ledgers/{ledgerId:D}"; }

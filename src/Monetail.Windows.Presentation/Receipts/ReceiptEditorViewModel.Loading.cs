@@ -27,7 +27,7 @@ public sealed partial class ReceiptEditorViewModel
         await context.Masters.GetPeopleAsync(ledger, ct => new PeopleWorkspace(context.Api, context.Session, ledger).ListAsync(ct), token);
         await context.Masters.GetPaymentsAsync(ledger, ct => new PaymentMethodsWorkspace(context.Api, context.Session, ledger).ListAsync(ct), token);
         await context.Masters.GetCategoriesAsync(ledger, ct => new CategoriesWorkspace(context.Api, context.Session, ledger).ListAsync(ct), token);
-        var taxes = await new TaxRatesWorkspace(context.Api, context.Session, ledger).ListAsync(token);
+        var taxes = await new TaxRatesWorkspace(context.Api, ledger).ListAsync(token);
         token.ThrowIfCancellationRequested();
         ReceiptEditorViewModel? model = null;
         ReceiptCategoryDefaults Defaults(Guid category, DateTime? date)

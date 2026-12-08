@@ -1,7 +1,7 @@
+using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Monetail.Windows.Client.Authentication;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
 using Xunit;
@@ -227,8 +227,8 @@ public sealed class LedgerWorkspaceTests
             return Json(new { authUserId = Guid.NewGuid(), displayName = "アカウントA",
                 expiresAtUtc = DateTimeOffset.UtcNow.AddDays(1), verifiedAtUtc = DateTimeOffset.UtcNow });
         }));
-        var api = new MonetailApiClient(endpoint, http);
-        var session = new ClientSession(api, endpoint, store);
+        var session = new ClientSession(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, store);
+        using var api = new MonetailApiClient(session, http);
         Assert.NotNull(await session.RestoreAsync());
         var other = new TokenSet("account-b-access", "account-b-refresh", DateTimeOffset.UtcNow.AddMinutes(10));
         store.Current = other;
@@ -252,8 +252,8 @@ public sealed class LedgerWorkspaceTests
                 return respond(request);
             }));
             var endpoint = ApiEndpoint.Parse("https://synthetic-api.example");
-            var api = new MonetailApiClient(endpoint, http);
-            Workspace = new LedgerWorkspace(api, new ClientSession(api, endpoint, Store));
+            var api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), http);
+            Workspace = new LedgerWorkspace(api, api.Session);
         }
         public void Dispose() => http.Dispose();
     }
@@ -281,8 +281,8 @@ public sealed class LedgerWorkspaceTests
             Assert.Equal("old-access", request.Headers.Authorization!.Parameter);
             return new(HttpStatusCode.Unauthorized);
         }));
-        var api = new MonetailApiClient(endpoint, http);
-        var session = new ClientSession(api, endpoint, store);
+        var session = new ClientSession(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, store);
+        using var api = new MonetailApiClient(session, http);
         Assert.NotNull(await session.RestoreAsync());
         await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => new LedgerWorkspace(api, session).OpenAsync(First.LedgerId));
         Assert.Same(other, store.Current);

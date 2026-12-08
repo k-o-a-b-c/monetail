@@ -54,6 +54,7 @@
     <Page Include="../../src/Monetail.WinUI/Views/Management/*.xaml" Link="Views/Management/%(Filename)%(Extension)" />
     <Compile Include="../../src/Monetail.WinUI/Views/Management/*.cs" Link="Views/Management/%(Filename)%(Extension)" />
     <Compile Include="../../src/Monetail.WinUI/MainWindow.Management.cs" Link="MainWindow.Management.cs" />
+    <ProjectReference Include="../../src/Monetail.Windows.Authentication/Monetail.Windows.Authentication.csproj" />
     <ProjectReference Include="../../src/Monetail.Windows.Client/Monetail.Windows.Client.csproj" />
     <Content Update="Assets/PreviewFont.otf" Condition="Exists('Assets/PreviewFont.otf')" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../src/Monetail.Windows.Presentation/Monetail.Windows.Presentation.csproj" />

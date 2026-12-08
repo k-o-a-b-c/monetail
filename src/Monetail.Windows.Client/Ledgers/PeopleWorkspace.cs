@@ -1,4 +1,4 @@
-using Monetail.Windows.Client.Authentication;
+using Monetail.Windows.Authentication;
 using Monetail.Windows.Client.Transport;
 
 namespace Monetail.Windows.Client.Ledgers;

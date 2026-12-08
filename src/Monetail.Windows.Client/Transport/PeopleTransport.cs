@@ -1,3 +1,4 @@
+using Monetail.Windows.Authentication;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
@@ -12,7 +13,7 @@ public sealed record PeoplePermissions(string? CurrentRole, Guid? MyPersonId);
 /// <summary>人物管理の業務エラー。最新情報だけを型付きで受け取り、表示文はクライアントで選ぶ。</summary>
 public sealed class PeopleRequestException(HttpStatusCode statusCode, string? code, string? field,
     PersonInfo? latestPerson = null, PeopleInfo? latestPeople = null, PeoplePermissions? permissions = null)
-    : Exception("人物の操作を完了できませんでした。")
+    : DefiniteApiResponseException("人物の操作を完了できませんでした。")
 {
     public HttpStatusCode StatusCode { get; } = statusCode;
     public string? Code { get; } = code;
@@ -52,7 +53,7 @@ public sealed partial class MonetailApiClient
         bool personConflict, CancellationToken token)
     {
         using var body = input is null ? null : JsonContent.Create(input);
-        var bytes = await SendAsync(method, path, access, null, false, token, body,
+        var bytes = await SendAsync(method, path, access, token, body,
             (status, bytes) => ReadPeopleFailure(status, bytes, personConflict));
         using var document = Parse(bytes);
         return ReadPeople(document.RootElement);

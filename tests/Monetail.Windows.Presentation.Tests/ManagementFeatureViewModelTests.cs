@@ -1,3 +1,4 @@
+using Monetail.Windows.Authentication;
 using System.Net;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
@@ -200,11 +201,11 @@ public sealed class ManagementFeatureViewModelTests
         using var cancelled = new CancellationTokenSource();
         cancelled.Cancel();
         var reported = false;
-        await fixture.Context.ReadAsync(() => throw new Monetail.Windows.Client.Authentication.AuthenticationRejectedException(),
+        await fixture.Context.ReadAsync(() => throw new AuthenticationRejectedException(),
             cancelled.Token, _ => reported = true);
         Assert.False(reported);
-        await Assert.ThrowsAsync<Monetail.Windows.Client.Authentication.AuthenticationRejectedException>(() =>
-            fixture.Context.ReadAsync(() => throw new Monetail.Windows.Client.Authentication.AuthenticationRejectedException(), default, _ => reported = true));
+        await Assert.ThrowsAsync<AuthenticationRejectedException>(() =>
+            fixture.Context.ReadAsync(() => throw new AuthenticationRejectedException(), default, _ => reported = true));
         fixture.Context.Dispose();
         fixture.Context.Dispose();
         Assert.True(fixture.Context.IsDisposed);

@@ -1,3 +1,4 @@
+using Monetail.Windows.Authentication;
 using System.Net;
 using System.Reflection;
 using Microsoft.UI.Xaml.Controls;

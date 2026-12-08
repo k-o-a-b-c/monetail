@@ -1,6 +1,6 @@
+using Monetail.Windows.Authentication;
 using System.Net;
 using System.Text;
-using Monetail.Windows.Client.Authentication;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
 using Xunit;
@@ -85,7 +85,7 @@ public sealed partial class TransfersWorkspaceTests
     [InlineData(TransferWriteOperation.Create, "timeout")] [InlineData(TransferWriteOperation.Update, "timeout")] [InlineData(TransferWriteOperation.Delete, "timeout")]
     public async Task TransferWriteNetworkFailureAndTimeoutNeverDeclareNotSavedOrRetry(TransferWriteOperation operation, string failure)
     {
-        Assert.Equal(TimeSpan.FromSeconds(10), MonetailApiClient.ConnectionTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(10), AuthenticationConnection.ConnectionTimeout);
         using var f = new TransferWriteFixture((_, _) => throw failure switch { "http" => new HttpRequestException(), "io" => new IOException(), _ => new TaskCanceledException() });
         var error = await Assert.ThrowsAsync<TransferWriteUncertainException>(() => TransferWrite(f, TransferRequest(operation)));
         Assert.Equal(failure == "timeout" ? TransferWriteFailureKind.Timeout : TransferWriteFailureKind.Connection, error.Kind); Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);

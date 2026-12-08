@@ -1,3 +1,4 @@
+using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
@@ -75,7 +76,8 @@ public sealed partial class TransfersWorkspaceTests
             AllowAutoRedirect = false,
             ServerCertificateCustomValidationCallback = (_, actual, _, _) => actual?.Thumbprint == certificate.Thumbprint
         });
-        var api = new MonetailApiClient(endpoint, http);
+        using var api = new MonetailApiClient(
+            new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, new PeopleWorkspaceTests.Store()), http);
 
         var receive = ReadSuggestionRequestAsync(listener, certificate, timeout.Token);
         var send = api.GetTransferSuggestionsAsync("synthetic-token", Ledger, new(search), timeout.Token);

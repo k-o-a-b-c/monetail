@@ -1,4 +1,4 @@
-namespace Monetail.Windows.Client;
+namespace Monetail.Windows.Authentication;
 
 /// <summary>認証情報を送信する、固定HTTPSオリジン。</summary>
 public sealed class ApiEndpoint : IEquatable<ApiEndpoint>

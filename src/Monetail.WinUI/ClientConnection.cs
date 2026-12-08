@@ -1,58 +1,77 @@
-using Monetail.Windows.Client;
-using Monetail.Windows.Client.Authentication;
+using Monetail.Windows.Authentication;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
 using Windows.System;
 
 namespace Monetail.WinUI;
 
-/// <summary>画面が使う既存Clientを構成する。トークンを表示用データへ渡さない。</summary>
-internal sealed class ClientConnection(ClientSettingsStore settings, ITokenStore tokens, HttpClient http,
+/// <summary>画面が使う認証と業務のClientを構成する。</summary>
+internal sealed class ClientConnection(AuthenticationConnection authentication, HttpClient http,
     Func<Uri, Task<bool>> openBrowser) : IDisposable
 {
+    internal static readonly AuthenticationApplication Application =
+        new("monetail-windows", "monetail-api", "Monetail", "Monetail.Windows.Authentication.v1");
+
+    public AuthenticationConnection Authentication => authentication;
     public LedgerMasterCache Masters { get; } = new();
-    public ApiEndpoint? Endpoint { get; private set; }
+    public ApiEndpoint? Endpoint => authentication.Session?.Endpoint;
     public MonetailApiClient Api { get; private set; } = null!;
-    public ClientSession Session { get; private set; } = null!;
+    public ClientSession Session => authentication.Session!;
     public LedgerWorkspace Ledgers { get; private set; } = null!;
     public Func<Uri, Task<bool>> OpenBrowser { get; } = openBrowser;
 
     public static ClientConnection CreateDefault()
     {
         var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Monetail");
-        return new(new ClientSettingsStore(directory), new FileTokenStore(directory, new DpapiDataProtector()),
-            MonetailApiClient.CreateHttpClient(), async uri => await Launcher.LaunchUriAsync(uri));
+        var http = AuthenticationConnection.CreateHttpClient();
+        return new(new AuthenticationConnection(Application, directory, http), http, async uri => await Launcher.LaunchUriAsync(uri));
     }
 
     public bool LoadSettings()
     {
-        var saved = settings.Load();
-        if (saved is null) return false;
-        SetEndpoint(saved);
-        return true;
+        var found = authentication.LoadSettings();
+        BindBusinessClient();
+        return found;
     }
 
     public async Task ConnectAsync(ApiEndpoint candidate, CancellationToken token)
     {
-        await settings.ConnectAsync(Endpoint, candidate, http, tokens, token);
-        SetEndpoint(candidate);
+        await authentication.ConnectAsync(candidate, token);
+        BindBusinessClient();
     }
 
     public void ReloadEndpointForLogin()
     {
-        var saved = settings.Load();
-        if (saved is not null && !Equals(Endpoint, saved))
-            SetEndpoint(saved);
+        authentication.ReloadEndpointForLogin();
+        BindBusinessClient();
     }
 
-    private void SetEndpoint(ApiEndpoint endpoint)
+    private void BindBusinessClient()
     {
-        Masters.Clear(); Session?.TaxRates.Clear();
-        Endpoint = endpoint;
-        Api = new(endpoint, http);
-        Session = new(Api, endpoint, tokens, settings: settings);
-        Ledgers = new(Api, Session);
+        var current = authentication.Session;
+        if (ReferenceEquals(current, Api?.Session))
+            return;
+
+        ReleaseBusinessClient();
+        if (current is null)
+            return;
+
+        Api = new(current, http);
+        Ledgers = new(Api, current);
     }
 
-    public void Dispose() { Masters.Clear(); Session?.TaxRates.Clear(); http.Dispose(); }
+    private void ReleaseBusinessClient()
+    {
+        Api?.Dispose();
+        Masters.Clear();
+        Api = null!;
+        Ledgers = null!;
+    }
+
+    public void Dispose()
+    {
+        authentication.Dispose();
+        ReleaseBusinessClient();
+        http.Dispose();
+    }
 }

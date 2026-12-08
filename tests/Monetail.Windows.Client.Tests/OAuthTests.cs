@@ -1,8 +1,8 @@
+using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
-using Monetail.Windows.Client.Authentication;
 using Monetail.Windows.Client.Transport;
 using Xunit;
 
@@ -10,7 +10,13 @@ namespace Monetail.Windows.Client.Tests;
 
 public sealed class OAuthTests
 {
+    private static readonly AuthenticationApplication Application = new("monetail-windows", "monetail-api", "Monetail", "test");
+
     private static readonly ApiEndpoint Endpoint = ApiEndpoint.Parse("https://api.example.test");
+
+    private static BrowserOAuthLogin CreateLogin(HttpClient http) =>
+        new(new AuthenticationApiClient(Endpoint, http, Application.ClientId), Endpoint, Application,
+            (_, _) => throw new InvalidOperationException("このテストはコード交換までを対象にしています。"));
 
     [Fact]
     public async Task SuccessfulCallbackExchangesMatchingPkceBeforeBrowserSuccess()
@@ -21,7 +27,7 @@ public sealed class OAuthTests
             exchange = Query(await request.Content!.ReadAsStringAsync());
             return TokenResponse();
         }));
-        await using var login = new BrowserOAuthLogin(new MonetailApiClient(Endpoint, http), Endpoint);
+        await using var login = CreateLogin(http);
         var authorization = Query(login.AuthorizationUri.Query[1..]);
         Assert.Equal("code", authorization["response_type"]);
         Assert.Equal("query", authorization["response_mode"]);
@@ -31,7 +37,7 @@ public sealed class OAuthTests
         Assert.Equal("127.0.0.1", login.RedirectUri.Host);
         Assert.Equal("/callback/", login.RedirectUri.AbsolutePath);
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var completion = login.CompleteAsync(cancellation.Token);
+        var completion = login.ExchangeAsync(cancellation.Token);
         var response = await Callback(login.RedirectUri, $"state={authorization["state"]}&code=one-use-code");
         var tokens = await completion;
         Assert.Equal("access", tokens.AccessToken);
@@ -64,10 +70,10 @@ public sealed class OAuthTests
             exchanges++;
             return Task.FromResult(TokenResponse());
         }));
-        await using var login = new BrowserOAuthLogin(new MonetailApiClient(Endpoint, http), Endpoint);
+        await using var login = CreateLogin(http);
         var state = Query(login.AuthorizationUri.Query[1..])["state"];
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var completion = login.CompleteAsync(cancellation.Token);
+        var completion = login.ExchangeAsync(cancellation.Token);
         var response = await Callback(login.RedirectUri, query.Replace("{state}", state), method, path);
         Assert.Contains("400 Bad Request", response);
         Assert.Equal(0, exchanges);
@@ -81,10 +87,10 @@ public sealed class OAuthTests
     public async Task MatchingOAuthDenialCompletesWithoutTokenExchange()
     {
         using var http = new HttpClient(new Handler(_ => throw new InvalidOperationException("交換を呼ばない")));
-        await using var login = new BrowserOAuthLogin(new MonetailApiClient(Endpoint, http), Endpoint);
+        await using var login = CreateLogin(http);
         var state = Query(login.AuthorizationUri.Query[1..])["state"];
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var completion = login.CompleteAsync(cancellation.Token);
+        var completion = login.ExchangeAsync(cancellation.Token);
         var response = await Callback(login.RedirectUri, $"state={state}&error=access_denied");
         await Assert.ThrowsAsync<AuthenticationRejectedException>(() => completion);
         Assert.DoesNotContain("認証が完了しました。", response);
@@ -94,10 +100,10 @@ public sealed class OAuthTests
     public async Task ExchangeFailureNeverDisplaysSuccessfulBrowserCompletion()
     {
         using var http = new HttpClient(new Handler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable))));
-        await using var login = new BrowserOAuthLogin(new MonetailApiClient(Endpoint, http), Endpoint);
+        await using var login = CreateLogin(http);
         var state = Query(login.AuthorizationUri.Query[1..])["state"];
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var completion = login.CompleteAsync(cancellation.Token);
+        var completion = login.ExchangeAsync(cancellation.Token);
         var response = await Callback(login.RedirectUri, $"state={state}&code=code");
         await Assert.ThrowsAsync<ApiConnectionException>(() => completion);
         Assert.DoesNotContain("認証が完了しました。", response);
@@ -107,10 +113,10 @@ public sealed class OAuthTests
     public async Task UserCancellationEndsWaitAndDisposedListenerReleasesPort()
     {
         using var http = new HttpClient(new Handler(_ => throw new InvalidOperationException("交換を呼ばない")));
-        var login = new BrowserOAuthLogin(new MonetailApiClient(Endpoint, http), Endpoint);
+        var login = CreateLogin(http);
         var port = login.RedirectUri.Port;
         using var cancellation = new CancellationTokenSource();
-        var completion = login.CompleteAsync(cancellation.Token);
+        var completion = login.ExchangeAsync(cancellation.Token);
         cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => completion);
         await login.DisposeAsync();
@@ -122,9 +128,8 @@ public sealed class OAuthTests
     public async Task EachAttemptHasIndependentStateChallengeAndListener()
     {
         using var http = new HttpClient(new Handler(_ => Task.FromResult(TokenResponse())));
-        var api = new MonetailApiClient(Endpoint, http);
-        await using var first = new BrowserOAuthLogin(api, Endpoint);
-        await using var second = new BrowserOAuthLogin(api, Endpoint);
+        await using var first = CreateLogin(http);
+        await using var second = CreateLogin(http);
         var firstQuery = Query(first.AuthorizationUri.Query[1..]);
         var secondQuery = Query(second.AuthorizationUri.Query[1..]);
         Assert.NotEqual(firstQuery["state"], secondQuery["state"]);

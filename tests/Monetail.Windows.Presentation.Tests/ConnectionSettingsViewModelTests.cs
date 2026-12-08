@@ -1,3 +1,4 @@
+using Monetail.Windows.Authentication;
 using Monetail.Windows.Client;
 using Monetail.Windows.Presentation.Connection;
 using Xunit;

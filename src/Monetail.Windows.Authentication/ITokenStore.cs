@@ -1,6 +1,6 @@
 using System.Runtime.CompilerServices;
 
-namespace Monetail.Windows.Client;
+namespace Monetail.Windows.Authentication;
 
 public interface ITokenStore
 {

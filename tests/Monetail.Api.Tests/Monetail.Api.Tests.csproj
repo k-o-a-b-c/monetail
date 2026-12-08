@@ -13,6 +13,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Monetail.Api/Monetail.Api.csproj" />
+    <ProjectReference Include="../../src/Monetail.Windows.Authentication/Monetail.Windows.Authentication.csproj" />
     <None Include="../../docs/legacy/database/schema/monetail_schema.sql" Link="monetail_schema.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../tests/fixtures/receipt-parity-cases.json" Link="receipt-parity-cases.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../docs/legacy/database/migrations/20261017_01_shop_tax_rounding.sql" Link="tax_rounding.sql" CopyToOutputDirectory="PreserveNewest" />

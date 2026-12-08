@@ -1,5 +1,5 @@
+using Monetail.Windows.Authentication;
 using System.Net;
-using Monetail.Windows.Client.Authentication;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
 using Xunit;
@@ -76,7 +76,7 @@ public sealed partial class TransfersWorkspaceTests
     [Fact]
     public async Task TransferActualSharedTenSecondTimeoutCancelsBlockedBodyRead()
     {
-        Assert.Equal(TimeSpan.FromSeconds(10), MonetailApiClient.ConnectionTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(10), AuthenticationConnection.ConnectionTimeout);
         using var f = new Fixture(_ => new(HttpStatusCode.OK) { Content = new StreamContent(new BlockedStream()) });
         await Assert.ThrowsAsync<ApiConnectionException>(() => f.Workspace.ListAsync(new("all"))); Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
     }

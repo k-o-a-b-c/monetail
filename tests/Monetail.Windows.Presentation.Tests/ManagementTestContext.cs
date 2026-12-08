@@ -1,7 +1,7 @@
+using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Http.Json;
 using Monetail.Windows.Client;
-using Monetail.Windows.Client.Authentication;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Presentation.Management;
@@ -21,8 +21,8 @@ internal sealed class ManagementTestContext : IDisposable
             Requests.Add((request.Method, request.RequestUri!.AbsolutePath, request.Content?.ReadAsStringAsync().GetAwaiter().GetResult()));
             return respond(request);
         }));
-        var api = new MonetailApiClient(endpoint, http);
-        Context = new(api, new(api, endpoint, new Store()), new(), new(Guid.NewGuid(), "家計簿", role, "r"),
+        var api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, new Store()), http);
+        Context = new(api, api.Session, new(), new(Guid.NewGuid(), "家計簿", role, "r"),
             Guid.NewGuid(), endpoint.Value, ExecuteAsync);
     }
     private async Task ExecuteAsync(Func<Task> action, Action<string>? failed)

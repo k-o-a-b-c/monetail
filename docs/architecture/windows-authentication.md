@@ -2,6 +2,14 @@
 
 [Windows向けOAuth API](../specs/api/auth/oauth.md) · [起動画面と認証復帰](../specs/winui/features/connection.md#起動) · [配備](../deployment/api-operations.md#windows版向けoauthの有効化)
 
+## ライブラリとホスト
+
+`Monetail.Windows.Authentication` は .NET 11 の独立ライブラリ。Windows上の実行ではDPAPIを使用する。WinUI、業務Client、計算、サーバーのプロジェクトへの参照を持たない。ホストは公開クライアントID、APIスコープ、表示名、DPAPI追加エントロピーの識別子と、他アプリと共有しない専用保存ディレクトリの絶対パスを渡す。Monetailの既存の識別子と保存先は維持する。
+
+`AuthenticationConnection` は保存済み接続先の読込と接続確認・確定、および接続先に対応する `ClientSession` の寿命を管理する。差替えや破棄を確定すると旧セッションを終了し、同じ接続先へ戻った場合も旧セッションの遅延応答・ログイン確定・保存を拒否する。業務Clientは認証付き実行の境界に操作を渡す。権限・競合等の確定応答を共通の `DefiniteApiResponseException` で識別し、成功と同様に認証コンテキストを照合する。通信障害・取消・書込結果不明は各操作の区分で扱う。
+
+`BrowserOAuthLogin` は認可URL、ループバック待受、コード交換、取得した値からのセッション確定を一試行として扱う。ホストは既定ブラウザーでURLを開き、表示と取消を調停する。認証情報を画面へ返さない。税率履歴などの業務キャッシュは[Windows業務Client](winui.md#接続と認証)に置く。
+
 <a id="windows版のoauth認証dec-051"></a>
 
 ## OAuthを開始する

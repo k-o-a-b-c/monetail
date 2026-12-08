@@ -1,3 +1,4 @@
+using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -12,7 +13,7 @@ public sealed record MemberEditInfo(MemberInfo Member, MemberPersonCandidate[] P
 
 /// <summary>参加者・家計簿招待の業務拒否。サーバーの任意の本文や秘密URLを表示しない。</summary>
 public sealed class ParticipantRequestException(HttpStatusCode status, string? code, string? field,
-    MemberEditInfo? latest = null, PeoplePermissions? permissions = null) : Exception("参加者・招待の操作を完了できませんでした。")
+    MemberEditInfo? latest = null, PeoplePermissions? permissions = null) : DefiniteApiResponseException("参加者・招待の操作を完了できませんでした。")
 {
     public HttpStatusCode StatusCode { get; } = status;
     public string? Code { get; } = code;
@@ -84,7 +85,7 @@ public sealed partial class MonetailApiClient
     private async Task<JsonDocument> SendParticipantAsync(HttpMethod method, string path, string access, object? input, CancellationToken token)
     {
         using var body = input is null ? null : JsonContent.Create(input);
-        return Parse(await SendAsync(method, path, access, null, false, token, body, ReadParticipantFailure));
+        return Parse(await SendAsync(method, path, access, token, body, ReadParticipantFailure));
     }
     private static ParticipantRequestException ReadParticipantFailure(HttpStatusCode status, byte[] bytes)
     {
@@ -156,7 +157,7 @@ public sealed partial class MonetailApiClient
     private LedgerInvitationInfo ReadInvitation(JsonElement json)
     {
         if (json.ValueKind != JsonValueKind.Object || !Uri.TryCreate(String(json, "url"), UriKind.Absolute, out var url) ||
-            url.GetLeftPart(UriPartial.Authority) != endpoint.BaseUri.GetLeftPart(UriPartial.Authority) ||
+            url.GetLeftPart(UriPartial.Authority) != Endpoint.BaseUri.GetLeftPart(UriPartial.Authority) ||
             url.AbsolutePath != "/ledger-invitation" || url.Query.Length != 0 || url.UserInfo.Length != 0 ||
             !url.Fragment.StartsWith("#token=", StringComparison.Ordinal) || url.Fragment.Length != 50 ||
             url.Fragment[7..].Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_')) ||

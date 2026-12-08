@@ -4,7 +4,7 @@
 
 ## 新版Windows版の構成
 
-新版はWindows 11のみを対象に、C#・.NET 11 STS・WinUI 3（Windows App SDK 2.7.0）を使う。`Monetail.WinUI`はWindows向け。WinUIに依存しない`Monetail.Windows.Presentation`と`Monetail.Windows.Client`は.NET 11。旧VB.NET／.NET Framework 4.8のアプリとは独立し、旧版の実行ファイル・プロジェクトを参照しない。
+新版はWindows 11のみを対象に、C#・.NET 11 STS・WinUI 3（Windows App SDK 2.7.0）を使う。`Monetail.WinUI`はWindows向け。WinUIに依存しない`Monetail.Windows.Presentation`・`Monetail.Windows.Client`・`Monetail.Windows.Authentication`は.NET 11。旧VB.NET／.NET Framework 4.8のアプリとは独立し、旧版の実行ファイル・プロジェクトを参照しない。
 
 開発・CIでは.NET 11 SDKを使用する。製品配布の仕様は以下、現行実装・検証との差分は[画面台帳](../specs/winui/screen-inventory.md#配布更新アンインストール)で管理する。
 
@@ -38,7 +38,8 @@
 | `MainWindow` | 共通ヘッダーと画面遷移の許可、Window寿命、家計簿・本人・接続先、横断の未保存確認、認証復帰、共通操作状態と通知 |
 | Page／UserControl | XAML・フォーカス・IME・表示位置・画面内ダイアログ。Page内のコントロールはShellへ公開しない |
 | `Monetail.Windows.Presentation` | 表示投影、通知、検証表示、選択・取得の画面状態、CommunityToolkit.MvvmのCommand |
-| `Monetail.Windows.Client` | API通信・認証・権限情報・マスタキャッシュ・業務下書き・保存版と不変の書込要求。表示層は同じ編集モデルを再利用する |
+| `Monetail.Windows.Client` | 業務API通信・業務権限情報・マスタキャッシュ・業務下書き・保存版と不変の書込要求。認証は `Monetail.Windows.Authentication` のセッションを使う。表示層は同じ編集モデルを再利用する |
+| `Monetail.Windows.Authentication` | [認証通信、ブラウザー認証、接続設定、DPAPI保存、排他、セッション](windows-authentication.md) |
 
 主遷移は`WorkspaceHost`の標準Frameで行う。家計簿一覧・記録ホーム・管理・専用入力Pageを必要時に生成する。通常離脱は読取・購読を終了してPageを解放する。401での一時退避では元の業務PageをNavigateせず非表示で保持し、別の認証Frameへ切り替える。共通の起動・認証の状態は[接続と認証](#接続と認証)、入力の保持は[入力Page](#レシート振替の入力page)を参照する。
 
@@ -46,7 +47,9 @@
 
 ## 接続と認証
 
-初回の`ConnectionSetupPage`と管理内の接続設定は、共通の`ConnectionSettingsView`を使う。双方向のx:Bind、Enter・IME・フォーカスはView、URLの生入力と検証・Commandは`ConnectionSettingsViewModel`が保持する。URLの解析・検証と確定後の保存は既存Clientに委譲する。`ClientConnection`がメタデータ確認、設定保存、接続先が変わった場合の認証情報消去の順で処理する。保存ファイルは[ローカル保存先](#windowsクライアントのローカル保存先)の`settings.json`。トークン保存は[Windows Clientの認証](windows-authentication.md)を参照する。
+初回の`ConnectionSetupPage`と管理内の接続設定は、共通の`ConnectionSettingsView`を使う。双方向のx:Bind、Enter・IME・フォーカスはView、URLの生入力と検証・Commandは`ConnectionSettingsViewModel`が保持する。URLの解析・検証と接続確認・保存は認証ライブラリに委譲する。`ClientConnection` はホスト固有の設定を渡し、認証ライブラリが所有する現セッションに業務API・ワークスペースを組み合わせる。開発版は `%LOCALAPPDATA%\Monetail` を渡す。製品版の確定方針は[ローカル保存先](#windowsクライアントのローカル保存先)、認証情報の保存・分離は[Windows Clientの認証](windows-authentication.md#ライブラリとホスト)に従う。
+
+税率履歴キャッシュと無効化通知の購読は、単一の認証セッションに対応する業務APIクライアントが所有する。認証の無効化通知ではそのキャッシュだけを同期的に消去し、認証処理へ再入しない。業務APIクライアントの破棄時に購読を解除し、取得中に認証が変わった場合や破棄後に届いた結果は採用しない。
 
 `AuthenticationFlow`が認証前のFrame、Page購読、接続設定・認証復元、OAuthの待機・取消、失敗と再試行を所有する。`PrepareInitialDestination`でWindow.Activate前に、接続先と`ClientSession.HasSavedAuthentication`をローカルで確認する。実際に復元するときはトークンを再読込してサーバーで検証する。Windowへトークンを渡さない。[接続・起動の画面仕様](../specs/winui/features/connection.md)
 

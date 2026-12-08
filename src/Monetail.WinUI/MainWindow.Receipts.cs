@@ -1,5 +1,5 @@
+using Monetail.Windows.Authentication;
 using System.ComponentModel;
-using Monetail.Windows.Client.Authentication;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Receipts;
 using Monetail.Windows.Presentation.Receipts;

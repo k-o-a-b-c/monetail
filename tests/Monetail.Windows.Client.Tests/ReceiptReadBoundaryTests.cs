@@ -1,3 +1,4 @@
+using Monetail.Windows.Authentication;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -42,12 +43,12 @@ public sealed partial class ReceiptsWorkspaceTests
     }
 
     [Theory]
-    [InlineData("auth")] [InlineData("categories")] [InlineData("receipt-error")]
+    [InlineData("categories")] [InlineData("receipt-error")]
     public async Task ExistingAndErrorResponsesRetain64KiBBound(string operation)
     {
         using var f = new Fixture(_ => new(operation == "receipt-error" ? HttpStatusCode.BadRequest : HttpStatusCode.OK) { Content = new StreamContent(new ChunkStream(new byte[65537])) });
         await Assert.ThrowsAsync<ApiConnectionException>(() => operation switch {
-            "auth" => (Task)f.Api.GetCurrentUserAsync("old"), "categories" => f.Api.ListCategoriesAsync("old", Ledger), _ => f.Workspace.ListAsync(new("all"))
+            "categories" => f.Api.ListCategoriesAsync("old", Ledger), _ => f.Workspace.ListAsync(new("all"))
         });
         Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
     }

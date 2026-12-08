@@ -1,3 +1,4 @@
+using Monetail.Windows.Authentication;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Monetail.Windows.Client;
@@ -44,7 +45,7 @@ public partial class App
             var reportFailure = typeof(MainWindow).GetMethod("RunAuthenticationAsync",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
                 ?? throw new InvalidOperationException("接続失敗への入口がありません。");
-            Func<Task> fail = () => Task.FromException(new Monetail.Windows.Client.Transport.ApiConnectionException());
+            Func<Task> fail = () => Task.FromException(new ApiConnectionException());
             Action<string> unapproved = _ => throw new InvalidOperationException("未承認の認証画面遷移");
             await (Task)(reportFailure.Invoke(window, [fail, unapproved]) ?? throw new InvalidOperationException("失敗処理がありません。"));
             Check(Visible(root, receipt ? "ReceiptEditorPage" : "TransferEditorPage") && LoginScreen(root) is null && FailureScreen(root) is null && date.Text == "2026/" &&

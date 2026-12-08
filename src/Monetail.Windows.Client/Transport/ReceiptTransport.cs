@@ -1,3 +1,4 @@
+using Monetail.Windows.Authentication;
 using System.Net;
 using Monetail.Windows.Client.Ledgers;
 
@@ -14,7 +15,7 @@ public sealed record ReceiptSuggestionsInfo(string[] Suggestions, bool HasMore);
 public sealed record ReceiptAutofillInfo(Guid? PaymentMethodId, int? TaxInclusionMode, string? TaxRoundingMode);
 
 public sealed class ReceiptRequestException(HttpStatusCode status, string? code, string? field, PeoplePermissions? permissions = null, string? reason = null, ReceiptInfo? latestReceipt = null)
-    : Exception("レシートの操作を完了できませんでした。")
+    : DefiniteApiResponseException("レシートの操作を完了できませんでした。")
 {
     public HttpStatusCode StatusCode { get; } = status;
     public string? Code { get; } = code;
@@ -79,7 +80,7 @@ public sealed partial class MonetailApiClient
         return result;
     }
     private Task<T> SendReceiptAsync<T>(string path, string access, CancellationToken token, bool stream = false) where T : class =>
-        SendResponseAsync<T>(HttpMethod.Get, path, access, null, false, token,
+        SendResponseAsync<T>(HttpMethod.Get, path, access, token,
             stream ? ReceiptJson.ReadAsync<T> : async (content, ct) => ReceiptJson.Read<T>(await ReadBoundedAsync(content, ct)),
             failure: ReadReceiptFailure, includeStoreFailure: true);
     private static string ReceiptPath(Guid ledgerId) { ReceiptQueries.Id(ledgerId, "ledgerId"); return $"ledgers/{ledgerId:D}"; }

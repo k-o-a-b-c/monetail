@@ -3,16 +3,21 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Monetail.Api.Features.Monetail.Ledgers;
 using Monetail.Api.Persistence;
 using Monetail.Authentication;
+using Monetail.Windows.Authentication;
+using OpenIddict.Abstractions;
 using OpenIddict.EntityFrameworkCore;
 using Xunit;
+using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace Monetail.Api.Tests;
 
@@ -72,6 +77,9 @@ public sealed class AuthLibraryTests
         const string applicationName = "別のアプリ <設定>";
         var application = new AuthApplication(applicationName, "Standalone", "Standalone.Auth",
             "standalone:session", "standalone-api");
+        var desktop = new AuthenticationApplication("standalone-desktop", application.OAuthScope,
+            application.Name, "Standalone.Desktop.Auth");
+        var cancellation = TestContext.Current.CancellationToken;
         builder.Services.AddAuthenticationWeb(PasskeySettings.Read(builder.Configuration),
             RegistrationSettings.Read(builder.Configuration), DesktopOAuthSettings.Read(builder.Configuration), application);
         await using var app = builder.Build();
@@ -83,6 +91,23 @@ public sealed class AuthLibraryTests
             var context = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
             Assert.True(await context.Database.EnsureCreatedAsync());
             Assert.DoesNotContain(context.Model.GetEntityTypes(), type => type.GetTableName() is "ledgers" or "tax_categories");
+            var oauth = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
+            await oauth.CreateAsync(new OpenIddictApplicationDescriptor
+            {
+                ClientId = desktop.ClientId,
+                DisplayName = desktop.DisplayName,
+                ApplicationType = ApplicationTypes.Native,
+                ClientType = ClientTypes.Public,
+                ConsentType = ConsentTypes.Implicit,
+                RedirectUris = { new Uri("http://127.0.0.1/callback/") },
+                Permissions =
+                {
+                    Permissions.Endpoints.Authorization, Permissions.Endpoints.Token,
+                    Permissions.GrantTypes.AuthorizationCode, Permissions.GrantTypes.RefreshToken,
+                    Permissions.ResponseTypes.Code, Permissions.Prefixes.Scope + desktop.ApiScope
+                },
+                Requirements = { Requirements.Features.ProofKeyForCodeExchange }
+            }, cancellation);
             var provisioning = scope.ServiceProvider.GetRequiredService<AdminProvisioningService>();
             invite = Assert.IsType<IssuedEnrollmentInvitation>(await provisioning.InitializeAdminAsync());
         }
@@ -138,6 +163,13 @@ public sealed class AuthLibraryTests
         Assert.Equal(displayName, account.GetProperty("displayName").GetString());
         Assert.True(account.GetProperty("isGlobalAdmin").GetBoolean());
 
+        using var desktopHttp = app.GetTestClient();
+        var directory = Path.Combine(Path.GetDirectoryName(database.DatabasePath)!, "Standalone.Desktop");
+        await RunDesktopSessionAsync(desktop, directory, desktopHttp, client, Guid.Parse(invite.AuthUserId),
+            displayName, cancellation);
+        using var browserStillSignedIn = await client.GetAsync("/auth/me", cancellation);
+        Assert.Equal(HttpStatusCode.OK, browserStillSignedIn.StatusCode);
+
         await LoginTestApp.CsrfAsync(client);
         using var logout = await client.PostAsync("/auth/logout", null);
         Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
@@ -152,6 +184,73 @@ public sealed class AuthLibraryTests
         using var passkeys = await replayClient.GetAsync("/auth/passkeys");
         Assert.Equal(HttpStatusCode.Forbidden, passkeys.StatusCode);
         Assert.Empty(passkeys.Headers.WwwAuthenticate);
+    }
+
+    private static async Task RunDesktopSessionAsync(AuthenticationApplication application, string directory,
+        HttpClient desktopHttp, HttpClient browser, Guid accountId, string displayName, CancellationToken token)
+    {
+        var endpoint = ApiEndpoint.Parse(browser.BaseAddress!.AbsoluteUri);
+        var settings = new ClientSettingsStore(directory);
+        var protection = new EphemeralDataProtectionProvider().CreateProtector(application.DataProtectionId);
+        var store = new FileTokenStore(directory, new TestProtector(protection));
+        using (var connection = new AuthenticationConnection(application, settings, store, desktopHttp))
+        {
+            await connection.ConnectAsync(endpoint, token);
+            await using var login = await connection.BeginLoginAsync(token);
+            var query = QueryHelpers.ParseQuery(login.AuthorizationUri.Query);
+            Assert.Equal(application.ClientId, query["client_id"].ToString());
+            Assert.Equal(application.ApiScope + " offline_access", query["scope"].ToString());
+
+            // Cookieを持つブラウザーで実認可し、受け取ったリダイレクトを実ループバックへ送る。
+            var cachedRequest = await ReadRedirectAsync(browser, login.AuthorizationUri, token);
+            Assert.Equal(endpoint.Resolve("connect/authorize").AbsoluteUri, cachedRequest.GetLeftPart(UriPartial.Path));
+            Assert.NotEmpty(QueryHelpers.ParseQuery(cachedRequest.Query)["request_uri"].ToString());
+            var callback = await ReadRedirectAsync(browser, cachedRequest, token);
+            Assert.Equal(login.RedirectUri.GetLeftPart(UriPartial.Path), callback.GetLeftPart(UriPartial.Path));
+            Assert.NotEmpty(QueryHelpers.ParseQuery(callback.Query)["code"].ToString());
+            var signingIn = login.CompleteAsync(cancellationToken: token);
+            using var loopback = new HttpClient(new HttpClientHandler { UseProxy = false });
+            var html = await loopback.GetStringAsync(callback, token);
+            Assert.Contains(WebUtility.HtmlEncode(application.DisplayName), html);
+            var signedIn = Assert.IsType<AuthenticatedAccount>(await signingIn);
+            Assert.Equal(accountId, signedIn.AuthUserId);
+            Assert.Equal(displayName, signedIn.DisplayName);
+        }
+
+        // 再起動相当の復元で、実サーバーが発行した更新トークンを使わせる。
+        var original = Assert.IsType<TokenSet>(store.Load(endpoint));
+        using (await store.AcquireAsync(token))
+            store.Save(endpoint, new TokenSet(original.AccessToken, original.RefreshToken, DateTimeOffset.UtcNow));
+        using var restoredConnection = new AuthenticationConnection(application, settings, store, desktopHttp);
+        Assert.True(restoredConnection.LoadSettings());
+        var session = Assert.IsType<ClientSession>(restoredConnection.Session);
+        Assert.Equal(accountId, (await session.RestoreAsync(token))?.AuthUserId);
+        var rotated = Assert.IsType<TokenSet>(store.Load(endpoint));
+        Assert.NotNull(rotated.RefreshToken);
+        Assert.NotEqual(original.RefreshToken, rotated.RefreshToken);
+
+        await session.LogoutAsync(token);
+        Assert.Null(store.Load(endpoint));
+        Assert.Equal(endpoint, settings.Load());
+        Assert.Null(await session.RestoreAsync(token));
+        using var replay = new HttpRequestMessage(HttpMethod.Get, endpoint.Resolve("auth/me"));
+        replay.Headers.Authorization = new("Bearer", rotated.AccessToken);
+        using var revoked = await desktopHttp.SendAsync(replay, token);
+        Assert.Equal(HttpStatusCode.Unauthorized, revoked.StatusCode);
+    }
+
+    private static async Task<Uri> ReadRedirectAsync(HttpClient browser, Uri target, CancellationToken token)
+    {
+        using var response = await browser.GetAsync(target, token);
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        return Assert.IsAssignableFrom<Uri>(response.Headers.Location);
+    }
+
+    // DPAPIの実機検証はWindows Storageで行う。ここではLinuxでも保存・復元できるテスト鍵を使う。
+    private sealed class TestProtector(Microsoft.AspNetCore.DataProtection.IDataProtector protector) : Monetail.Windows.Authentication.IDataProtector
+    {
+        public byte[] Protect(byte[] plaintext) => protector.Protect(plaintext);
+        public byte[] Unprotect(byte[] ciphertext) => protector.Unprotect(ciphertext);
     }
 
     private sealed class StandaloneAuthDbContext(DbContextOptions<StandaloneAuthDbContext> options) : AuthDbContext(options);
