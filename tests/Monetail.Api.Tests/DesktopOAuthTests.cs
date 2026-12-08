@@ -304,14 +304,19 @@ public partial class DesktopOAuthTests
         Assert.Equal(2L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions"));
     }
 
-    [Fact]
-    public async Task RefreshTokenReuseRevokesTheAuthorizationWithoutSigningOutTheBrowser()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(30)]
+    [InlineData(60)]
+    public async Task RefreshTokenReuseRevokesTheAuthorizationWithoutSigningOutTheBrowser(int elapsedSeconds)
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var browser = app.Client();
         await app.LoginAsync(browser);
         using var native = Native(app);
         var issued = await IssueAsync(app, browser, native);
+        using var otherNative = Native(app);
+        var otherTokens = await IssueAsync(app, browser, otherNative);
         var originalRefresh = issued.GetProperty("refresh_token").GetString()!;
         using var firstRefresh = await RefreshAsync(native, originalRefresh);
         Assert.Equal(HttpStatusCode.OK, firstRefresh.StatusCode);
@@ -320,7 +325,7 @@ public partial class DesktopOAuthTests
         Assert.NotEqual(originalRefresh, rotatedRefresh);
         native.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", rotated.GetProperty("access_token").GetString());
 
-        app.Time.Advance(TimeSpan.FromMinutes(1));
+        app.Time.Advance(TimeSpan.FromSeconds(elapsedSeconds));
         using var replay = await RefreshAsync(native, originalRefresh);
         Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
         Assert.Equal("invalid_grant", (await replay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
@@ -333,6 +338,10 @@ public partial class DesktopOAuthTests
         Assert.Equal("invalid_grant", (await refresh.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
         using var browserAccess = await browser.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.OK, browserAccess.StatusCode);
+        using var otherAccess = await otherNative.GetAsync("/auth/me");
+        Assert.Equal(HttpStatusCode.OK, otherAccess.StatusCode);
+        using var otherRefresh = await RefreshAsync(otherNative, otherTokens.GetProperty("refresh_token").GetString()!);
+        Assert.Equal(HttpStatusCode.OK, otherRefresh.StatusCode);
 
         await IssueAsync(app, browser, native);
         using var newAccess = await native.GetAsync("/auth/me");
