@@ -36,6 +36,7 @@ internal static class DesktopOAuth
             options.SetAuthorizationCodeLifetime(TimeSpan.FromMinutes(1));
             options.SetAccessTokenLifetime(AccessLifetime);
             options.DisableSlidingRefreshTokenExpiration();
+            options.SetRefreshTokenReuseLeeway(null);
             options.EnableAuthorizationRequestCaching();
             options.UseAspNetCore().EnableAuthorizationEndpointPassthrough().EnableTokenEndpointPassthrough();
             options.Configure(server =>
