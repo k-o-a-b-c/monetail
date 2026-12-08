@@ -253,8 +253,28 @@ public partial class DesktopOAuthTests
         Assert.Equal(HttpStatusCode.BadRequest, wrong.StatusCode);
         using var correct = await ExchangeAsync(native, code, verifier);
         Assert.Equal(HttpStatusCode.OK, correct.StatusCode);
+        var tokens = await correct.Content.ReadFromJsonAsync<JsonElement>();
+        native.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens.GetProperty("access_token").GetString());
+        using var before = await native.GetAsync("/auth/me");
+        Assert.Equal(HttpStatusCode.OK, before.StatusCode);
+        using var otherNative = Native(app);
+        var otherTokens = await IssueAsync(app, browser, otherNative);
+
         using var replay = await ExchangeAsync(native, code, verifier);
         Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
+        Assert.Equal("invalid_grant", (await replay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
+
+        using var access = await native.GetAsync("/auth/me");
+        Assert.Equal(HttpStatusCode.Unauthorized, access.StatusCode);
+        using var refresh = await RefreshAsync(native, tokens.GetProperty("refresh_token").GetString()!);
+        Assert.Equal(HttpStatusCode.BadRequest, refresh.StatusCode);
+        Assert.Equal("invalid_grant", (await refresh.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
+        using var browserAccess = await browser.GetAsync("/auth/me");
+        Assert.Equal(HttpStatusCode.OK, browserAccess.StatusCode);
+        using var otherAccess = await otherNative.GetAsync("/auth/me");
+        Assert.Equal(HttpStatusCode.OK, otherAccess.StatusCode);
+        using var otherRefresh = await RefreshAsync(otherNative, otherTokens.GetProperty("refresh_token").GetString()!);
+        Assert.Equal(HttpStatusCode.OK, otherRefresh.StatusCode);
     }
 
     [Theory]
@@ -324,6 +344,8 @@ public partial class DesktopOAuthTests
         var rotatedRefresh = rotated.GetProperty("refresh_token").GetString()!;
         Assert.NotEqual(originalRefresh, rotatedRefresh);
         native.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", rotated.GetProperty("access_token").GetString());
+        using var renewedAccess = await native.GetAsync("/auth/me");
+        Assert.Equal(HttpStatusCode.OK, renewedAccess.StatusCode);
 
         app.Time.Advance(TimeSpan.FromSeconds(elapsedSeconds));
         using var replay = await RefreshAsync(native, originalRefresh);
@@ -342,6 +364,15 @@ public partial class DesktopOAuthTests
         Assert.Equal(HttpStatusCode.OK, otherAccess.StatusCode);
         using var otherRefresh = await RefreshAsync(otherNative, otherTokens.GetProperty("refresh_token").GetString()!);
         Assert.Equal(HttpStatusCode.OK, otherRefresh.StatusCode);
+
+        await using var restarted = app.NewFactory();
+        using var afterRestart = Native(app, restarted);
+        afterRestart.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", issued.GetProperty("access_token").GetString());
+        using var originalAccess = await afterRestart.GetAsync("/auth/me");
+        Assert.Equal(HttpStatusCode.Unauthorized, originalAccess.StatusCode);
+        afterRestart.DefaultRequestHeaders.Authorization = native.DefaultRequestHeaders.Authorization;
+        using var rotatedAccess = await afterRestart.GetAsync("/auth/me");
+        Assert.Equal(HttpStatusCode.Unauthorized, rotatedAccess.StatusCode);
 
         await IssueAsync(app, browser, native);
         using var newAccess = await native.GetAsync("/auth/me");
