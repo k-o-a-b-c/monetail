@@ -6,7 +6,7 @@
 
 | 画面・機能 | 仕様 | 現行の主なHTML・JS | 関連テスト（tests/Monetail.Api.Tests） |
 | --- | --- | --- | --- |
-| 招待登録・自己登録・登録完了 | [登録](onboarding.md#登録ログインの3画面dec-050113) | Enrollment | registration-ui.test.js |
+| 招待登録・自己登録・登録完了 | [登録](onboarding.md#登録ログインの3画面dec-050113) | Enrollment | registration-ui.test.js、PasskeyEnrollmentTests |
 | ログイン・認証済み表示・ログアウト | [ログイン](onboarding.md#登録ログインの3画面dec-050113) | Login、PasskeyClient | registration-ui.test.js、PasskeyLoginTests、DesktopOAuthTests |
 | パスキー管理・本人再確認 | [パスキー管理](onboarding.md#パスキー管理画面)、[復帰](common/errors.md#cookie専用apiの403からの復帰) | Login、PasskeyClient | passkey-management-ui.cases.js、PasskeyManagementTests、PasskeyRenameTests、PasskeyReauthenticationTests |
 | 全体アカウント管理 | [全体アカウント管理](onboarding.md#全体アカウント管理画面dec-115) | AdminAccounts | admin-accounts-ui.cases.js、WebAdminAccountTests、AdminAccountCreationTests |
@@ -42,4 +42,6 @@
 
 ## 未決定事項・対象外
 
+- 招待制で招待リンクなしに `/auth/enroll` を開いた場合の案内は登録画面の詳細整理で確定する。自己登録 `/auth/register` の直接アクセスを403とする既存API契約とは区別する。
+- 登録・ログイン・パスキー管理・全体アカウント管理・家計簿招待の機能別仕様の6章構成への整理と現行実装・テストとの照合は後続。
 - 将来の家計簿作成・記録ホーム・Web業務入力画面の詳細設計は後続。既存の確定方針は[登録・ログイン](onboarding.md)と[参加確認](ledger-invitations.md)を参照する。
