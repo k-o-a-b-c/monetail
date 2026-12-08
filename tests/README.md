@@ -115,7 +115,7 @@ Clientの `SessionTests` と `TransportTests` で更新トークンの欠落・�
 
 ## OAuth標準設定（工程2-F）
 
-[DesktopOAuthTests](Monetail.Api.Tests/DesktopOAuthTests.cs)で、通常のトークン更新、認可コードと更新トークンの再利用拒否、関連認可の失効、独立したブラウザー・Windowsセッションの維持、再認可、固定期限、再起動相当ホストでの失効維持を確認する。隔離SQLiteとWebApplicationFactoryを使用し、保存障害や実Kestrelでの追加検証とは区別する。
+[DesktopOAuthTests](Monetail.Api.Tests/DesktopOAuthTests.cs)で、通常のトークン更新、認可コードと更新トークンの再利用拒否、関連認可の失効、独立したブラウザー・Windowsセッションの維持、再認可、固定期限、再起動相当ホストでの失効維持を確認する。隔離SQLiteとWebApplicationFactoryを使用する。通常の並行更新要求も確認する。実Kestrel HTTPSでは更新成功応答を採用しない状態を模擬して再認可を確認し、実際の通信切断や保存障害の注入とは区別する。
 
 ## WinUI構造検査（新規違反のみ）
 
