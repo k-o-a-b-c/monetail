@@ -79,7 +79,7 @@ docs/specs/api/
 | API機能 | API実装状況 | 実装台帳・検証事項 | 契約の参照先 |
 | --- | --- | --- | --- |
 | 認証・セッション・パスキー・OAuth | 一部実装済み | [認証・全体アカウント管理](implementation/auth.md) | [認証API](#auth-api) |
-| 全体アカウント管理 | 一部実装済み | [認証・全体アカウント管理](implementation/auth.md) | [管理API](auth/accounts.md) |
+| 全体アカウント管理 | 実装済み | [認証・全体アカウント管理](implementation/auth.md) | [管理API](auth/accounts.md) |
 | 家計簿 | 一部実装済み | [家計簿・参加者・招待](implementation/ledger-management.md) | [家計簿API](features/ledgers.md)、[DB](../db/features/ledgers.md) |
 | 人物 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [人物API](features/persons.md)、[人物の画面仕様](../winui/features/persons.md)、[DB](../db/features/persons.md)、[共通再送](common/retries.md) |
 | 参加者・人物対応 | 一部実装済み | [家計簿・参加者・招待](implementation/ledger-management.md) | [参加者API](features/members.md)、[参加者管理](../winui/features/members.md)、[DB](../db/features/members.md) |

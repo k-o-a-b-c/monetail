@@ -66,6 +66,7 @@ public abstract class AuthDbContext(DbContextOptions options) : IdentityDbContex
             request.ToTable("auth_account_creation_requests");
             request.HasKey(row => row.RequestId);
             request.Property(row => row.RequestId).HasColumnName("request_id").ValueGeneratedNever();
+            request.Property(row => row.RequestHash).HasColumnName("request_hash").IsRequired();
             request.Property(row => row.CreatedByAuthUserId).HasColumnName("created_by_auth_user_id");
             request.Property(row => row.AuthUserId).HasColumnName("auth_user_id");
             request.Property(row => row.CreatedAtUtc).HasColumnName("created_at_utc").HasConversion(UtcDateTime);

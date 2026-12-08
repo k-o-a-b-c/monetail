@@ -147,8 +147,83 @@ public class AdminAccountCreationTests
         await LoginTestApp.CsrfAsync(another);
         var before = app.Database.Snapshot(app.Database.Tables());
         using var wrongAdmin = await CreateAsync(another, request);
-        Assert.Equal(HttpStatusCode.Conflict, wrongAdmin.StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableContent, wrongAdmin.StatusCode);
         Assert.False((await wrongAdmin.Content.ReadFromJsonAsync<JsonElement>()).TryGetProperty("enrollmentUrl", out _));
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+    }
+
+    [Fact]
+    public async Task ConcurrentDifferentNotesWithTheSameKeyCreateOnlyOneAccount()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var admin = app.Client();
+        await LoginAsync(app, admin);
+        var request = Guid.NewGuid();
+        var responses = await Task.WhenAll(CreateAsync(admin, request, "先方A"), CreateAsync(admin, request, "先方B"));
+        try
+        {
+            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Created);
+            var conflict = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.UnprocessableContent);
+            var problem = await conflict.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("about:blank", problem.GetProperty("type").GetString());
+            Assert.False(problem.TryGetProperty("authUserId", out _));
+            Assert.False(problem.TryGetProperty("enrollmentUrl", out _));
+            Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM auth_account_creation_requests"));
+            Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM auth_account_admin_notes"));
+            Assert.Equal(2L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers"));
+        }
+        finally { foreach (var response in responses) response.Dispose(); }
+    }
+
+    [Fact]
+    public async Task ReplayComparesTheOriginalNormalizedNoteAfterTheCurrentNoteChanges()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var admin = app.Client();
+        await LoginAsync(app, admin);
+        var request = Guid.NewGuid();
+        const string original = "Ａb c";
+        using var first = await CreateAsync(admin, request, " \tＡb\u2028 c\r\n  ");
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        var created = await first.Content.ReadFromJsonAsync<JsonElement>();
+        var user = created.GetProperty("authUserId").GetGuid();
+        Assert.Equal("blob", app.Database.Scalar("SELECT typeof(request_hash) FROM auth_account_creation_requests"));
+        Assert.Equal(32L, app.Database.Scalar("SELECT length(request_hash) FROM auth_account_creation_requests"));
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(original))),
+            app.Database.Scalar("SELECT hex(request_hash) FROM auth_account_creation_requests"));
+
+        using var patch = await admin.PatchAsJsonAsync($"/admin/accounts/{user:D}/admin-note", new { adminNote = "更新後" });
+        Assert.Equal(HttpStatusCode.NoContent, patch.StatusCode);
+        var before = app.Database.Snapshot(app.Database.Tables());
+        using var replay = await CreateAsync(admin, request, original);
+        Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+        var replayed = await replay.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(user, replayed.GetProperty("authUserId").GetGuid());
+        Assert.Equal(JsonValueKind.Null, replayed.GetProperty("enrollmentUrl").ValueKind);
+        Assert.Equal(JsonValueKind.Null, replayed.GetProperty("expiresAtUtc").ValueKind);
+        foreach (var note in new[] { "更新後", "Ab c", "ＡB c", "Ａb  c" })
+        {
+            using var mismatch = await CreateAsync(admin, request, note);
+            Assert.Equal(HttpStatusCode.UnprocessableContent, mismatch.StatusCode);
+        }
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+    }
+
+    [Fact]
+    public async Task OmittedNullAndBlankNotesAndUuidSpellingsAreEquivalent()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var admin = app.Client();
+        await LoginAsync(app, admin);
+        var request = Guid.CreateVersion7();
+        using var first = await SendAsync(admin, JsonContent.Create(new { }), $"\"{request:D}\"");
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.Equal(request.ToString("D").ToUpperInvariant(), app.Database.Scalar("SELECT request_id FROM auth_account_creation_requests"));
+        var before = app.Database.Snapshot(app.Database.Tables());
+        using var nullNote = await SendAsync(admin, JsonContent.Create(new { adminNote = (string?)null }), $"\"{request:N}\"");
+        using var emptyNote = await SendAsync(admin, JsonContent.Create(new { adminNote = " \u0085 \t" }), $"\"{request:X}\"");
+        Assert.Equal(HttpStatusCode.OK, nullNote.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, emptyNote.StatusCode);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 
@@ -237,7 +312,36 @@ public class AdminAccountCreationTests
     }
 
     [Theory]
-    [InlineData("{}")]
+    [InlineData("初回")]
+    [InlineData("変更後")]
+    public async Task VerificationExpiringWhileReadingTheRecordPreventsReplayOrConflictDisclosure(string note)
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var owner = app.Client();
+        await LoginAsync(app, owner);
+        var key = Guid.NewGuid();
+        using var first = await CreateAsync(owner, key, "初回");
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        await using var delayed = app.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.ConfigureDbContext<ApiDbContext>(options => options.AddInterceptors(new DelayCreation(app.Time, reading: true)))));
+        using var admin = app.Client(delayed);
+        admin.DefaultRequestHeaders.Add("Cookie", app.SessionCookie.Split(';')[0]);
+        await LoginTestApp.CsrfAsync(admin);
+        var before = app.Database.Snapshot(app.Database.Tables());
+
+        using var result = await CreateAsync(admin, key, note);
+
+        Assert.Equal(HttpStatusCode.Forbidden, result.StatusCode);
+        Assert.DoesNotContain("authUserId", await result.Content.ReadAsStringAsync());
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("{\"requestId\":\"11111111-1111-4111-8111-111111111111\"}")]
+    [InlineData("{\"adminNote\":\"first\",\"adminNote\":\"second\"}")]
+    [InlineData("{\"AdminNote\":null}")]
+    [InlineData("{\"adminNote\":123}")]
     [InlineData("{\"requestId\":\"00000000-0000-0000-0000-000000000000\",\"userCode\":3}")]
     [InlineData("{\"requestId\":\"invalid\",\"userCode\":3}")]
     [InlineData("{\"requestId\":\"11111111-1111-1111-1111-111111111111\",\"userCode\":3,\"role\":\"Admin\"}")]
@@ -248,8 +352,50 @@ public class AdminAccountCreationTests
         using var admin = app.Client();
         await LoginAsync(app, admin);
         var before = app.Database.Snapshot(app.Database.Tables());
-        using var result = await admin.PostAsync("/admin/accounts", new StringContent(body, Encoding.UTF8, "application/json"));
+        using var result = await SendAsync(admin, new StringContent(body, Encoding.UTF8, "application/json"), $"\"{Guid.NewGuid():D}\"");
         Assert.Equal(HttpStatusCode.BadRequest, result.StatusCode);
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("", null)]
+    [InlineData("\"\"", null)]
+    [InlineData("11111111-1111-4111-8111-111111111111", null)]
+    [InlineData("\"00000000-0000-0000-0000-000000000000\"", null)]
+    [InlineData("\"bad\"", null)]
+    [InlineData("\"11111111-1111-4111-8111-111111111111\";p=1", null)]
+    [InlineData("\"11111111-1111-4111-8111-111111111111\", \"11111111-1111-4111-8111-111111111111\"", null)]
+    [InlineData("\"11111111-1111-4111-8111-111111111111\"", "\"11111111-1111-4111-8111-111111111111\"")]
+    public async Task InvalidHeaderIsRejectedWithoutWrites(string? first, string? second)
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var admin = app.Client();
+        await LoginAsync(app, admin);
+        var before = app.Database.Snapshot(app.Database.Tables());
+        string[] keys = first is null ? [] : second is null ? [first] : [first, second];
+        using var denied = await SendAsync(admin, JsonContent.Create(new { }), keys);
+        Assert.Equal(HttpStatusCode.BadRequest, denied.StatusCode);
+        var problem = await denied.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(problem.GetProperty("errors").TryGetProperty("Idempotency-Key", out _));
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+    }
+
+    [Fact]
+    public async Task JsonEncodingValidationPrecedesHeaderValidation()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var admin = app.Client();
+        await LoginAsync(app, admin);
+        var before = app.Database.Snapshot(app.Database.Tables());
+        using var body = new ByteArrayContent([.. "{\"adminNote\":\""u8, 0xff, .. "\"}"u8]);
+        body.Headers.ContentType = new("application/json");
+
+        using var denied = await SendAsync(admin, body);
+
+        Assert.Equal(HttpStatusCode.BadRequest, denied.StatusCode);
+        var problem = await denied.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(problem.TryGetProperty("errors", out _));
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 
@@ -309,17 +455,24 @@ public class AdminAccountCreationTests
         await LoginTestApp.CsrfAsync(client);
     }
 
-    /// <summary>再送識別子だけを一般アカウント発行APIへ送る。</summary>
-    private static Task<HttpResponseMessage> CreateAsync(HttpClient client, Guid requestId, string? adminNote = null) =>
-        client.PostAsJsonAsync("/admin/accounts", new { requestId, adminNote });
+    internal static Task<HttpResponseMessage> CreateAsync(HttpClient client, Guid requestId, string? adminNote = null) =>
+        SendAsync(client, JsonContent.Create(new { adminNote }), $"\"{requestId:D}\"");
 
-    /// <summary>要求記録の保存中に本人確認の有効期間を超過させる。</summary>
-    private sealed class DelayCreation(LoginTestApp.LoginTime time) : DbCommandInterceptor
+    private static async Task<HttpResponseMessage> SendAsync(HttpClient client, HttpContent body, params string[] keys)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/admin/accounts") { Content = body };
+        if (keys.Length != 0) Assert.True(request.Headers.TryAddWithoutValidation("Idempotency-Key", keys));
+        return await client.SendAsync(request);
+    }
+
+    /// <summary>要求記録の保存・取得中に本人確認の有効期間を超過させる。</summary>
+    private sealed class DelayCreation(LoginTestApp.LoginTime time, bool reading = false) : DbCommandInterceptor
     {
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData,
             InterceptionResult<DbDataReader> result, CancellationToken token = default)
         {
-            if (command.CommandText.StartsWith("INSERT INTO \"auth_account_creation_requests\"", StringComparison.Ordinal))
+            if (reading ? command.CommandText.Contains("FROM \"auth_account_creation_requests\"", StringComparison.Ordinal) :
+                command.CommandText.StartsWith("INSERT INTO \"auth_account_creation_requests\"", StringComparison.Ordinal))
                 time.Advance(TimeSpan.FromMinutes(5));
             return base.ReaderExecutingAsync(command, eventData, result, token);
         }

@@ -137,18 +137,18 @@ public sealed class WebAdminAccountTests
         await app.LoginAsync(client);
         await LoginTestApp.CsrfAsync(client);
         var requestId = Guid.NewGuid();
-        using var first = await client.PostAsJsonAsync("/admin/accounts", new { requestId, adminNote = new string('あ', 100) });
+        using var first = await AdminAccountCreationTests.CreateAsync(client, requestId, new string('あ', 100));
         Assert.Equal(HttpStatusCode.Created, first.StatusCode);
         var original = await first.Content.ReadFromJsonAsync<JsonElement>();
         Assert.NotNull(original.GetProperty("enrollmentUrl").GetString());
         var before = app.Database.Snapshot(app.Database.Tables());
-        using var replay = await client.PostAsJsonAsync("/admin/accounts", new { requestId, adminNote = "変更しない" });
+        using var replay = await AdminAccountCreationTests.CreateAsync(client, requestId, new string('あ', 100));
         Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
         var body = await replay.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(original.GetProperty("authUserId").GetString(), body.GetProperty("authUserId").GetString());
         Assert.Equal(JsonValueKind.Null, body.GetProperty("enrollmentUrl").ValueKind);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
-        using var invalid = await client.PostAsJsonAsync("/admin/accounts", new { requestId = Guid.NewGuid(), adminNote = new string('a', 101) });
+        using var invalid = await AdminAccountCreationTests.CreateAsync(client, Guid.NewGuid(), new string('a', 101));
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
@@ -201,7 +201,7 @@ public sealed class WebAdminAccountTests
             _ => "UPDATE auth_sessions SET verified_at_utc=datetime(verified_at_utc,'-5 minutes')" };
         app.Database.Execute($"CREATE TRIGGER change_admin AFTER {(existing ? "UPDATE" : "INSERT")} ON auth_account_admin_notes BEGIN {mutation}; END");
         var before = app.Database.Snapshot(app.Database.Tables());
-        using var response = create ? await client.PostAsJsonAsync("/admin/accounts", new { requestId = Guid.NewGuid(), adminNote = "未保存" })
+        using var response = create ? await AdminAccountCreationTests.CreateAsync(client, Guid.NewGuid(), "未保存")
             : await client.PatchAsJsonAsync($"/admin/accounts/{app.UserId}/admin-note", new { adminNote = "未保存" });
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
@@ -263,7 +263,7 @@ public sealed class WebAdminAccountTests
     private static async Task<JsonElement> Create(HttpClient client, string note)
     {
         await LoginTestApp.CsrfAsync(client);
-        using var response = await client.PostAsJsonAsync("/admin/accounts", new { requestId = Guid.NewGuid(), adminNote = note });
+        using var response = await AdminAccountCreationTests.CreateAsync(client, Guid.NewGuid(), note);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         return await response.Content.ReadFromJsonAsync<JsonElement>();
     }

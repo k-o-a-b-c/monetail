@@ -233,7 +233,7 @@ public sealed class EnrollmentLinkTests
     private static async Task<JsonElement> CreateAsync(HttpClient admin)
     {
         await LoginTestApp.CsrfAsync(admin);
-        using var response = await admin.PostAsJsonAsync("/admin/accounts", new { requestId = Guid.NewGuid() });
+        using var response = await AdminAccountCreationTests.CreateAsync(admin, Guid.NewGuid());
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         return await response.Content.ReadFromJsonAsync<JsonElement>();
     }

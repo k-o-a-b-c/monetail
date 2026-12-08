@@ -33,11 +33,12 @@ function normalizeSavedText(value) {
 }
 
 // 匿名・ログイン後の本人に対応するCSRFトークンを、その操作直前に取得する。
-async function send(path, body, method = "POST") {
+async function send(path, body, method = "POST", { idempotencyKey, readSuccess } = {}) {
     const csrfResponse = await fetch("/auth/csrf", { credentials: "same-origin", cache: "no-store" });
     if (!csrfResponse.ok) throw new Error("認証処理を利用できません。時間をおいてやり直してください。");
     const { token } = await csrfResponse.json();
     const headers = { "X-CSRF-TOKEN": token };
+    if (idempotencyKey !== undefined) headers["Idempotency-Key"] = `"${idempotencyKey}"`;
     const request = { method, credentials: "same-origin", cache: "no-store", headers };
     if (body !== undefined) {
         headers["Content-Type"] = "application/json";
@@ -45,7 +46,11 @@ async function send(path, body, method = "POST") {
     }
     const response = await fetch(path, request);
     if (!response.ok) {
-        if (response.status === 429) throw new Error("操作が続いています。時間をおいてやり直してください。");
+        if (response.status === 429) {
+            const error = new Error("操作が続いています。時間をおいてやり直してください。");
+            if (idempotencyKey !== undefined) error.status = 429;
+            throw error;
+        }
         if (method === "DELETE" && path.startsWith("/auth/passkeys/") && response.status === 409)
             throw new Error("最後のパスキーは削除できません。");
         const signedOutRequired = response.status === 409 && /^(?:\/auth\/(?:login|enrollment|self-registration)\/)/.test(path);
@@ -58,6 +63,7 @@ async function send(path, body, method = "POST") {
         }
         throw error;
     }
+    if (readSuccess) return readSuccess(response);
     return response.status === 204 ? null : response.json();
 }
 

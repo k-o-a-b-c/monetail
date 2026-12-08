@@ -103,17 +103,20 @@ public class AuthDatabaseTests
         using var connection = db.OpenForeignKeyConnection();
         Assert.Equal(4, Guid.ParseExact(issued.AuthUserId, "D").Version);
         Assert.Equal(issued.AuthUserId.ToUpperInvariant(), issued.AuthUserId);
-        var insert = $"INSERT INTO auth_account_creation_requests(request_id,created_by_auth_user_id,auth_user_id,created_at_utc) VALUES('request','{issued.AuthUserId}','{issued.AuthUserId}','2026-10-27')";
+        var request = AuthDatabaseFixture.DbUuid(Guid.NewGuid());
+        var hash = $"X'{new string('A', 64)}'";
+        var insert = $"INSERT INTO auth_account_creation_requests(request_id,request_hash,created_by_auth_user_id,auth_user_id,created_at_utc) VALUES('{request}',{hash},'{issued.AuthUserId}','{issued.AuthUserId}','2026-10-27')";
         foreach (var sql in new[]
         {
-            insert.Replace("'request'", "NULL"),
+            insert.Replace($"'{request}'", "NULL"),
+            insert.Replace(hash, "NULL"),
             insert.Replace(issued.AuthUserId, "missing"),
             "INSERT INTO auth_sessions(id_hash,auth_user_id,created_at_utc,expires_at_utc,verified_at_utc,revoked_at_utc) VALUES(NULL,'missing','2026-10-27','2026-11-01','2026-10-27',NULL)",
             $"DELETE FROM AspNetUsers WHERE Id='{issued.AuthUserId}'"
         }) Assert.Equal(19, Assert.Throws<SqliteException>(() => AuthDatabaseFixture.Execute(connection, sql)).SqliteErrorCode);
         AuthDatabaseFixture.Execute(connection, insert);
         Assert.Equal(19, Assert.Throws<SqliteException>(() => AuthDatabaseFixture.Execute(connection, insert)).SqliteErrorCode);
-        Assert.Equal(19, Assert.Throws<SqliteException>(() => AuthDatabaseFixture.Execute(connection, insert.Replace("'request'", "'another'"))).SqliteErrorCode);
+        Assert.Equal(19, Assert.Throws<SqliteException>(() => AuthDatabaseFixture.Execute(connection, insert.Replace(request, AuthDatabaseFixture.DbUuid(Guid.NewGuid())))).SqliteErrorCode);
     }
 
     [Fact]
@@ -127,6 +130,20 @@ public class AuthDatabaseTests
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
         using var me = await client.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.OK, me.StatusCode);
+    }
+
+    [Fact]
+    public async Task SchemaWithoutTheCreationHashIsRejectedWithoutChangingRows()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        var db = app.Database;
+        db.Execute("ALTER TABLE auth_account_creation_requests DROP COLUMN request_hash");
+        var before = db.Snapshot(db.Tables());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => db.InitializeAsync());
+        await using var restarted = app.NewFactory();
+        var error = Assert.Throws<InvalidOperationException>(() => restarted.CreateClient());
+        Assert.Contains("DB構造", error.Message);
+        Assert.Equal(before, db.Snapshot(db.Tables()));
     }
 
     [Fact]

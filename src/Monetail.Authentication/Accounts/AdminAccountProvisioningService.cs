@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -28,26 +30,29 @@ internal sealed class AdminAccountProvisioningService(AuthDbContext context, Use
     ILogger<AdminAccountProvisioningService> logger)
 {
     /// <summary>現在の全体管理者を再確認し、新規アカウント・初回コード・要求記録を同時に保存する。</summary>
-    public async Task<AccountCreationResult> CreateAsync(Guid requestId, HttpContext http, CancellationToken token, string? adminNote = null)
+    public async Task<AccountCreationResult> CreateAsync(Guid requestId, string? adminNote, CurrentSession current, CancellationToken token)
     {
-        var current = (CurrentSession)http.Items[typeof(CurrentSession)]!;
+        // 管理メモだけが作成入力。正規化済みの値なしは空のバイト列で表す。
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(adminNote ?? ""));
         await using var transaction = await context.Database.BeginTransactionAsync(token);
         if (!await IsCurrentAdminAsync(current, token)) return new(AccountCreationStatus.AuthenticationChanged);
-        var key = requestId.ToString("N");
-        var previous = await context.Set<AccountCreationRequest>().AsNoTracking().SingleOrDefaultAsync(row => row.RequestId == key, token);
+        var previous = await context.Set<AccountCreationRequest>().AsNoTracking().SingleOrDefaultAsync(row => row.RequestId == requestId, token);
         if (previous is not null)
-            return previous.CreatedByAuthUserId == current.Session.AuthUserId
+        {
+            if (!await IsCurrentAdminAsync(current, token)) return new(AccountCreationStatus.AuthenticationChanged);
+            return previous.CreatedByAuthUserId == current.Session.AuthUserId && previous.RequestHash.AsSpan().SequenceEqual(hash)
                 ? new(AccountCreationStatus.Replayed, new(AuthAccountId.ForApi(previous.AuthUserId), null, null))
                 : new(AccountCreationStatus.RequestConflict);
+        }
         var user = new AuthUser();
         user.UserName = user.Id;
         if (!(await users.CreateAsync(user)).Succeeded)
             throw new InvalidOperationException("認証アカウントを保存できません。");
-        context.Set<AccountAdminNote>().Add(new AccountAdminNote { AuthUserId = user.Id, AdminNote = string.IsNullOrEmpty(adminNote) ? null : adminNote });
+        context.Set<AccountAdminNote>().Add(new AccountAdminNote { AuthUserId = user.Id, AdminNote = adminNote });
         var issued = await codes.AddInvitationAsync(user.Id, TimeSpan.FromDays(7), EnrollmentCode.InvitationPurpose, token);
         context.Set<AccountCreationRequest>().Add(new AccountCreationRequest
         {
-            RequestId = key, CreatedByAuthUserId = current.Session.AuthUserId, AuthUserId = user.Id,
+            RequestId = requestId, RequestHash = hash, CreatedByAuthUserId = current.Session.AuthUserId, AuthUserId = user.Id,
             CreatedAtUtc = time.GetUtcNow().UtcDateTime
         });
         await context.SaveChangesAsync(token);

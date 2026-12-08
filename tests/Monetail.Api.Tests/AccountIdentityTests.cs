@@ -55,7 +55,7 @@ public class AccountIdentityTests
         Assert.Equal(HttpStatusCode.NoContent, added.StatusCode);
         var keys = await admin.GetFromJsonAsync<JsonElement>("/auth/passkeys");
         Assert.Equal(2, keys.GetArrayLength());
-        using var created = await admin.PostAsJsonAsync("/admin/accounts", new { requestId = Guid.NewGuid() });
+        using var created = await AdminAccountCreationTests.CreateAsync(admin, Guid.NewGuid());
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var account = await created.Content.ReadFromJsonAsync<JsonElement>();
         var id = account.GetProperty("authUserId").GetString()!.ToUpperInvariant();

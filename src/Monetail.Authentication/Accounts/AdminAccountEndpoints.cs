@@ -5,6 +5,8 @@ namespace Monetail.Authentication.Accounts;
 /// <summary>全体管理者によるアカウント一覧・新規発行・登録リンク再発行を受け付ける。</summary>
 internal static class AdminAccountEndpoints
 {
+    private const string IdempotencyKey = "Idempotency-Key";
+
     /// <summary>現在のAdminロールを要求し、発行には直近の本人確認とCSRFも要求する。</summary>
     public static void MapAdminAccounts(this WebApplication app)
     {
@@ -44,14 +46,16 @@ internal static class AdminAccountEndpoints
         {
             var request = await AuthJson.ReadAsync<CreateAccountRequest>(http);
             var note = AuthText.Normalize(request.AdminNote);
-            if (request.RequestId == Guid.Empty) return AuthProblems.Create(400, "要求IDを指定してください。");
+            if (!TryReadRequestId(http.Request.Headers, out var requestId))
+                return AuthProblems.Create(400, "有効な要求IDを1つ指定してください。", IdempotencyKey);
             if (note?.Length > AccountAdminNote.MaxLength) return InvalidNote();
-            var result = await service.CreateAsync(request.RequestId, http, http.RequestAborted, note);
+            var current = (CurrentSession)http.Items[typeof(CurrentSession)]!;
+            var result = await service.CreateAsync(requestId, note, current, http.RequestAborted);
             return result.Status switch
             {
                 AccountCreationStatus.Created => Results.Json(result.Response, statusCode: 201),
                 AccountCreationStatus.Replayed => Results.Ok(result.Response),
-                AccountCreationStatus.RequestConflict => AuthProblems.Create(409, "この要求IDは別の発行操作で使用済みです。"),
+                AccountCreationStatus.RequestConflict => AuthProblems.Create(422, "この要求IDは別の発行操作で使用済みです。"),
                 _ => AuthProblems.Create(403, "操作を完了できませんでした。本人確認をやり直してください。")
             };
         }).WithMetadata(new AuthJsonBody()).RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
@@ -77,8 +81,20 @@ internal static class AdminAccountEndpoints
             .AllowAnonymous();
     }
 
-    /// <summary>再送識別子だけを受け付け、未対応の項目の追加指定を拒否する。</summary>
-    private sealed record CreateAccountRequest([property: JsonRequired] Guid RequestId, string? AdminNote = null);
+    private static bool TryReadRequestId(IHeaderDictionary headers, out Guid id)
+    {
+        id = default;
+        if (!headers.TryGetValue(IdempotencyKey, out var values) || values.Count != 1) return false;
+        var value = values[0].AsSpan().Trim(' ');
+        if (value.Length < 2 || value[0] != '"' || value[^1] != '"') return false;
+        var uuid = value[1..^1];
+        // Structured Fieldのエスケープが表現する引用符と逆斜線は、UUID値に含まれない。
+        foreach (var c in uuid)
+            if (c is < ' ' or > '~' or '"' or '\\') return false;
+        return Guid.TryParse(uuid, out id) && id != Guid.Empty;
+    }
+
+    private sealed record CreateAccountRequest(string? AdminNote = null);
 
     private sealed record UpdateNoteRequest([property: JsonRequired] string? AdminNote);
 

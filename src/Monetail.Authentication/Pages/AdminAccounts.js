@@ -6,6 +6,7 @@ const labels = { invited: "招待中", unregistered: "未登録・招待なし",
 const states = Object.keys(labels);
 const collator = new Intl.Collator("ja");
 let current, draft, busy = false;
+let creationOutcomeUnknown = false;
 
 // 状態はAPIの判定を使い、メモ優先の五十音順とIDで表示順を安定させる。
 function compare(a, b) {
@@ -40,12 +41,12 @@ async function load() {
     catch (error) {
         if (error.status === 401) {
             showOperationError(error, el("message"));
-            return;
+            return false;
         }
         if (error.status !== 403) throw error;
         showForbidden(await explainForbidden(current.authUserId, { admin: true }),
             el(draft ? "dialog-message" : "message"));
-        return;
+        return false;
     }
     el("accounts").replaceChildren();
     for (const account of rows.sort(compare)) {
@@ -66,11 +67,13 @@ async function load() {
         row.append(actions); el("accounts").append(row);
     }
     el("message").textContent = `${rows.length}件のアカウント`;
+    return true;
 }
 function setBusy(value) {
     busy = value;
     for (const button of document.querySelectorAll("button")) button.disabled = value;
     el("note").disabled = value;
+    el("note").readOnly = creationOutcomeUnknown || draft?.submission !== undefined;
     el("invite").disabled = value || !current?.isGlobalAdmin;
 }
 function open(mode, account) {
@@ -79,6 +82,7 @@ function open(mode, account) {
     el("dialog-title").textContent = { create: "新規招待", reissue: "招待を再発行", cancel: "招待を取り消す", note: "招待先メモを編集" }[mode];
     el("target").textContent = account ? `${account.adminNote || account.displayName || "名称未設定"}（${account.authUserId}）` : "一般ユーザーを招待します。招待の有効期間は7日間です。";
     el("note-field").hidden = mode !== "create" && mode !== "note";
+    el("note").readOnly = false;
     el("note").value = account?.adminNote ?? "";
     el("dialog-message").textContent = mode === "reissue" ? "以前の招待リンクは使えなくなります。再発行しますか？"
         : mode === "cancel" ? "招待リンクを取り消しますか？ アカウントは削除されません。" : "";
@@ -91,6 +95,13 @@ function open(mode, account) {
 function errorMessage(error) {
     if (error.status === 401) return "ログインが失効しました。別タブで同じアカウントにログインし直し、再試行してください。入力は保持しています。";
     if (error.status === 409) return "対象の状態が変わったため操作できません。一覧を確認してください。入力は保持しています。";
+    if (error.status === 422) {
+        const guidance = "この要求IDでは操作できません。一覧を確認してください。新規作成する場合はダイアログを開き直してください。";
+        return creationOutcomeUnknown
+            ? "先の作成要求の結果は未確定です。既に作成されている可能性があります。" + guidance
+            : guidance;
+    }
+    if (error.status === 429) return "操作が続いています。時間をおいてやり直してください。";
     if (error.status === 404) return "対象アカウントを確認できません。入力は保持しています。";
     if (error.status === 400) return "入力を確認してください。招待先メモは100文字以内です。";
     if (error.name === "NotAllowedError" || error.name === "AbortError") return "本人確認を中止しました。入力は保持しています。もう一度お試しください。";
@@ -131,9 +142,48 @@ function showForbidden(recovery, notice) {
     if (recovery.reason === "signedOut") clearAccountList();
     notice.textContent = recovery.message;
 }
+
+async function readCreationResult(response) {
+    const result = await response.json();
+    if (typeof result?.authUserId !== "string" ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(result.authUserId))
+        throw new Error();
+    if (response.status === 200 && result.enrollmentUrl === null && result.expiresAtUtc === null) return result;
+    if (response.status !== 201 || typeof result.enrollmentUrl !== "string" || typeof result.expiresAtUtc !== "string" ||
+        !Number.isFinite(Date.parse(result.expiresAtUtc))) throw new Error();
+    const url = new URL(result.enrollmentUrl);
+    if (url.origin !== location.origin || url.pathname !== "/auth/enroll" || url.username || url.password || url.search ||
+        !/^#token=[A-Za-z0-9_-]{43}$/.test(url.hash)) throw new Error();
+    return result;
+}
+
+function isUncertainCreationFailure(status) {
+    return ![400, 401, 403, 413, 415, 422, 429].includes(status);
+}
+
+async function createAccount(note) {
+    draft.submission ??= { adminNote: note };
+    try {
+        return await send("/admin/accounts", draft.submission, "POST", {
+            idempotencyKey: draft.requestId, readSuccess: readCreationResult
+        });
+    } catch (error) {
+        if (error.status === 422) {
+            el("confirm").hidden = true;
+        } else if (isUncertainCreationFailure(error.status)) {
+            creationOutcomeUnknown = true;
+            el("confirm").textContent = "同じ内容で再試行";
+        } else if (!creationOutcomeUnknown) {
+            delete draft.submission;
+        }
+        throw error;
+    }
+}
+
 async function perform(verifyOnly = false) {
     if (busy || !draft || (verifyOnly ? el("verify").hidden : el("confirm").hidden)) return;
-    if (normalizeSavedText(el("note").value).length > 100) { el("dialog-message").textContent = "招待先メモは100文字以内で入力してください。"; return; }
+    const note = el("note").value;
+    if (!draft.submission && normalizeSavedText(note).length > 100) { el("dialog-message").textContent = "招待先メモは100文字以内で入力してください。"; return; }
     setBusy(true); el("verify").hidden = true;
     const notice = el("dialog-message");
     let verifying = false;
@@ -152,8 +202,8 @@ async function perform(verifyOnly = false) {
             }
         }
         const base = "/admin/accounts", target = base + "/" + encodeURIComponent(draft.id);
-        const result = draft.mode === "create" ? await send(base, { requestId: draft.requestId, adminNote: el("note").value })
-            : draft.mode === "note" ? await send(target + "/admin-note", { adminNote: el("note").value }, "PATCH")
+        const result = draft.mode === "create" ? await createAccount(note)
+            : draft.mode === "note" ? await send(target + "/admin-note", { adminNote: note }, "PATCH")
             : await send(target + "/enrollment-invitation", undefined, draft.mode === "cancel" ? "DELETE" : "POST");
         el("confirm").hidden = true; el("close").textContent = "閉じる";
         if (result?.enrollmentUrl) {
@@ -165,6 +215,7 @@ async function perform(verifyOnly = false) {
                 : "保存しました。";
         }
         draft = null;
+        creationOutcomeUnknown = false;
         await load().catch(() => { el("message").textContent = "操作は成功しましたが一覧を取得できません。再読み込みしてください。"; });
     } catch (error) {
         if (error.status === 403) {
@@ -176,16 +227,32 @@ async function perform(verifyOnly = false) {
             }
         } else {
             showOperationError(error, notice);
-            if (!error.status && !verifying) await load().catch(() => {});
+            const uncertainCreation = creationOutcomeUnknown && isUncertainCreationFailure(error.status);
+            if (!verifying && (!error.status || error.status >= 500 || uncertainCreation)) {
+                if (!await load().catch(() => false)) {
+                    const guidance = "一覧を取得できませんでした。再読み込みしてください。";
+                    if (current) el("message").textContent = guidance;
+                    if (el("operation").open) notice.textContent += " " + guidance;
+                }
+            }
         }
     } finally { setBusy(false); }
 }
 el("invite").addEventListener("click", () => open("create"));
 el("operation-form").addEventListener("submit", event => { event.preventDefault(); return perform(); });
 el("verify").addEventListener("click", () => perform(true));
-el("close").addEventListener("click", () => { if (!busy) el("operation").close(); });
-el("operation").addEventListener("cancel", event => { if (busy) event.preventDefault(); });
-el("operation").addEventListener("close", () => { draft = null; el("invitation-url").value = ""; el("issued").hidden = true; el("note").value = ""; });
+function canCloseOperation() {
+    return !busy && (!creationOutcomeUnknown || window.confirm("既にアカウントが作成されている可能性があります。閉じるとこの要求は再試行できなくなります。閉じますか？"));
+}
+el("close").addEventListener("click", () => { if (canCloseOperation()) el("operation").close(); });
+el("operation").addEventListener("cancel", event => { if (!canCloseOperation()) event.preventDefault(); });
+el("operation").addEventListener("close", () => {
+    draft = null;
+    creationOutcomeUnknown = false;
+    el("invitation-url").value = "";
+    el("issued").hidden = true;
+    el("note").value = "";
+});
 el("copy").addEventListener("click", async () => {
     try { await navigator.clipboard.writeText(el("invitation-url").value); el("dialog-message").textContent = "コピーしました。送付先を限定してください。"; }
     catch { el("dialog-message").textContent = "コピーできませんでした。招待URLを選択してコピーしてください。"; }
