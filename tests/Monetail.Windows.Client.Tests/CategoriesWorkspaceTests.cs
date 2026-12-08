@@ -334,7 +334,10 @@ public sealed class CategoriesWorkspaceTests
             return authenticated ? Json(Payload()) : new(HttpStatusCode.Unauthorized) { Content = new StringContent("不正な非公開latest") };
         });
         var draft = Draft(); await Assert.ThrowsAsync<AuthenticationRejectedException>(() => f.Workspace.CreateAsync(draft)); Assert.Null(f.Store.Current);
-        authenticated = true; Assert.Equal(user, (await f.Session.AcceptLoginAsync(new("new-login", "new-refresh", DateTimeOffset.UtcNow.AddMinutes(10))))!.AuthUserId);
+        authenticated = true;
+        var login = await f.Session.BeginLoginAsync();
+        var account = await f.Session.AcceptLoginAsync(login, new("new-login", "new-refresh", DateTimeOffset.UtcNow.AddMinutes(10)));
+        Assert.Equal(user, account!.AuthUserId);
         await f.Workspace.CreateAsync(draft); Assert.Equal(bodies[0], bodies[1]); Assert.Equal(draft.RequestId, JsonSerializer.Deserialize<JsonElement>(bodies[1]).GetProperty("requestId").GetGuid());
     }
 

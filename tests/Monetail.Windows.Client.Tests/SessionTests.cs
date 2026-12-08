@@ -123,16 +123,16 @@ public sealed class SessionTests
     }
 
     [Fact]
-    public async Task RefreshResponseWithoutReplacementKeepsExistingRefreshToken()
+    public async Task RefreshResponseWithoutReplacementIsRejectedAndPreservesSavedAuthentication()
     {
         var store = new MemoryTokenStore(Saved(-1));
         using var http = Http(request => request.RequestUri!.AbsolutePath == "/connect/token"
             ? Json(new { access_token = "new-access", token_type = "Bearer", expires_in = 900 }) : Account());
 
-        Assert.NotNull(await Session(http, store).RestoreAsync());
-
-        Assert.Equal("new-access", store.Current!.AccessToken);
-        Assert.Equal("old-refresh", store.Current.RefreshToken);
+        await Assert.ThrowsAsync<ApiConnectionException>(() => Session(http, store).RestoreAsync());
+        Assert.Equal(0, store.SaveCount);
+        Assert.Equal(0, store.ClearCount);
+        Assert.Equal("old-refresh", Assert.IsType<TokenSet>(store.Current).RefreshToken);
     }
 
     [Fact]
@@ -201,6 +201,60 @@ public sealed class SessionTests
     }
 
     [Fact]
+    public async Task LostRefreshResponseLeavesTheFileAndOnlyAnExplicitRetryCanReachRejection()
+    {
+        var saved = Saved(-1);
+        var store = new MemoryTokenStore(saved);
+        var requests = 0;
+        using var http = Http(request =>
+        {
+            Assert.Equal("/connect/token", request.RequestUri!.AbsolutePath);
+            if (++requests == 1) throw new HttpRequestException("合成の応答喪失");
+            return Json(new { error = "invalid_grant" }, HttpStatusCode.BadRequest);
+        });
+        var session = Session(http, store);
+
+        await Assert.ThrowsAsync<ApiConnectionException>(() => session.RestoreAsync());
+        Assert.Same(saved, store.Current);
+        Assert.Equal(1, requests);
+        Assert.Null(await session.RestoreAsync());
+        Assert.Equal(2, requests);
+        Assert.Equal(1, store.ClearCount);
+    }
+
+    [Fact]
+    public async Task ConcurrentCallsOnOneSessionSendOnlyOneRefresh()
+    {
+        var store = new MemoryTokenStore(Saved(-1));
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var respond = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requests = 0;
+        using var http = new HttpClient(new AsyncHandler(async (request, token) =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/connect/token")
+            {
+                requests++;
+                reached.TrySetResult();
+                await respond.Task.WaitAsync(token);
+                return Rotated();
+            }
+            AssertBearer(request, "/auth/me", "new-access");
+            return Account();
+        }));
+        var session = Session(http, store);
+        var first = session.RestoreAsync();
+        await reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var second = session.RestoreAsync();
+        Assert.False(second.IsCompleted);
+        respond.TrySetResult();
+
+        Assert.NotNull(await first);
+        Assert.NotNull(await second);
+        Assert.Equal(1, requests);
+        Assert.Equal(1, store.SaveCount);
+    }
+
+    [Fact]
     public async Task TimeoutPreservesSavedAuthentication()
     {
         var saved = Saved();
@@ -237,7 +291,9 @@ public sealed class SessionTests
             return new(HttpStatusCode.ServiceUnavailable);
         });
 
-        await Assert.ThrowsAsync<ApiConnectionException>(() => Session(http, store).AcceptLoginAsync(acquired));
+        var session = Session(http, store);
+        var attempt = await session.BeginLoginAsync();
+        await Assert.ThrowsAsync<ApiConnectionException>(() => session.AcceptLoginAsync(attempt, acquired));
 
         Assert.Same(acquired, store.Current);
         Assert.Equal(0, store.ClearCount);
@@ -358,6 +414,13 @@ public sealed class SessionTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromResult(respond(request));
+    }
+
+    private sealed class AsyncHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond)
+        : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+            respond(request, token);
     }
 
     private sealed class FixedTime : TimeProvider

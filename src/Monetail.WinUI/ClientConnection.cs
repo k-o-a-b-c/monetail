@@ -34,13 +34,15 @@ internal sealed class ClientConnection(ClientSettingsStore settings, ITokenStore
 
     public async Task ConnectAsync(ApiEndpoint candidate, CancellationToken token)
     {
-        var candidateApi = new MonetailApiClient(candidate, http);
-        await candidateApi.CheckConnectionAsync(token);
-        token.ThrowIfCancellationRequested();
-        // 接続を確認するまでは設定・認証を変更しない。変更先へ元のトークンを送らない。
-        settings.Save(candidate);
-        if (!Equals(Endpoint, candidate)) tokens.Clear();
+        await settings.ConnectAsync(Endpoint, candidate, http, tokens, token);
         SetEndpoint(candidate);
+    }
+
+    public void ReloadEndpointForLogin()
+    {
+        var saved = settings.Load();
+        if (saved is not null && !Equals(Endpoint, saved))
+            SetEndpoint(saved);
     }
 
     private void SetEndpoint(ApiEndpoint endpoint)
@@ -48,7 +50,7 @@ internal sealed class ClientConnection(ClientSettingsStore settings, ITokenStore
         Masters.Clear(); Session?.TaxRates.Clear();
         Endpoint = endpoint;
         Api = new(endpoint, http);
-        Session = new(Api, endpoint, tokens);
+        Session = new(Api, endpoint, tokens, settings: settings);
         Ledgers = new(Api, Session);
     }
 

@@ -96,7 +96,10 @@ public sealed class TaxRatesWorkspaceTests
         using var f = new Fixture(request => request.RequestUri!.AbsolutePath == "/auth/me" ? Json(new { authUserId = Guid.NewGuid(), displayName = "テスト", expiresAtUtc = DateTimeOffset.UtcNow.AddDays(1), verifiedAtUtc = DateTimeOffset.UtcNow })
             : request.RequestUri.AbsolutePath == "/auth/logout" ? new(HttpStatusCode.NoContent) : Json(new { rates = new[] { Row() } }));
         await f.Workspace.ListAsync();
-        if (relogin) await f.Session.AcceptLoginAsync(new("another", "r2", DateTimeOffset.UtcNow.AddMinutes(10))); else await f.Session.LogoutAsync();
+        if (relogin)
+            await f.Session.AcceptLoginAsync(await f.Session.BeginLoginAsync(), new("another", "r2", DateTimeOffset.UtcNow.AddMinutes(10)));
+        else
+            await f.Session.LogoutAsync();
         Assert.Null(f.Session.TaxRates.Current);
         if (relogin) { await f.Workspace.ListAsync(); Assert.Equal(2, f.Requests.Count(r => r.Path.EndsWith("/tax-rates"))); }
     }

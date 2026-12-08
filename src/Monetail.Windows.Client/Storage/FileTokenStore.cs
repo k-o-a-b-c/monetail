@@ -6,36 +6,80 @@ namespace Monetail.Windows.Client;
 
 public sealed class FileTokenStore(string directory, IDataProtector protector) : ITokenStore
 {
-    private readonly string path = Path.Combine(directory, "authentication.dat");
+    private readonly string path = Path.GetFullPath(Path.Combine(directory, "authentication.dat"));
 
     public TokenSet? Load(ApiEndpoint endpoint)
     {
+        var loaded = Load(endpoint, out var corrupt);
+        if (!corrupt) return loaded;
+        using var lease = TryAcquire() ?? throw new IOException("認証情報を別の処理が使用しています。");
+        loaded = Load(endpoint, out corrupt);
+        if (corrupt) Clear();
+        return loaded;
+    }
+
+    public TokenSet? Load(ApiEndpoint endpoint, out bool corrupt)
+    {
+        corrupt = false;
         ArgumentNullException.ThrowIfNull(endpoint);
-        byte[] encrypted;
-        try { encrypted = File.ReadAllBytes(path); }
-        catch (FileNotFoundException) { return null; }
-        catch (DirectoryNotFoundException) { return null; }
+        var encrypted = AtomicFile.Read(path);
+        if (encrypted is null) return null;
 
         byte[]? plaintext = null;
         try
         {
             plaintext = protector.Unprotect(encrypted);
             var payload = JsonSerializer.Deserialize<Payload>(plaintext);
-            if (payload is not { Version: 1 } || string.IsNullOrWhiteSpace(payload.ApiUrl) ||
-                string.IsNullOrWhiteSpace(payload.AccessToken) ||
-                payload.AccessTokenExpiresAtUtc == default)
-                return Discard();
-            // 別ウィンドウが保存した接続先の認証を、古い接続先の読込で消さない。
-            if (payload.ApiUrl != endpoint.Value) throw new AuthenticationContextChangedException();
-            return new TokenSet(payload.AccessToken, payload.RefreshToken, payload.AccessTokenExpiresAtUtc);
+            if (payload is { Version: 1 } && payload.AccessTokenExpiresAtUtc != default &&
+                !string.IsNullOrWhiteSpace(payload.ApiUrl) && !string.IsNullOrWhiteSpace(payload.AccessToken))
+            {
+                if (payload.ApiUrl != endpoint.Value) throw new AuthenticationContextChangedException();
+                return new TokenSet(payload.AccessToken, payload.RefreshToken, payload.AccessTokenExpiresAtUtc);
+            }
         }
-        catch (CryptographicException) { return Discard(); }
-        catch (JsonException) { return Discard(); }
+        catch (CryptographicException) { }
+        catch (JsonException) { }
         finally
         {
             if (plaintext is not null) CryptographicOperations.ZeroMemory(plaintext);
         }
+        corrupt = true;
+        return null;
     }
+
+    public object? ReadStamp(ApiEndpoint endpoint)
+    {
+        // 読取開始時点との照合にのみ使う。認証トークンや照合値は記録しない。
+        var encrypted = AtomicFile.Read(path);
+        return encrypted is null ? null : Convert.ToHexString(SHA256.HashData(encrypted));
+    }
+
+    public IDisposable? TryAcquire()
+    {
+        var directory = Path.GetDirectoryName(path)!;
+        Directory.CreateDirectory(directory);
+        try
+        {
+            // ファイルは残してハンドルだけを閉じる。置換や削除で別のロックを作らない。
+            return new FileStream(Path.Combine(directory, "authentication.lock"), FileMode.OpenOrCreate,
+                FileAccess.ReadWrite, FileShare.None);
+        }
+        catch (IOException error) when (IsSharingViolation(error)) { return null; }
+    }
+
+    public async ValueTask<IDisposable> AcquireAsync(CancellationToken token)
+    {
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            if (TryAcquire() is { } lease) return lease;
+            await Task.Delay(TimeSpan.FromMilliseconds(25), token).ConfigureAwait(false);
+        }
+    }
+
+    private static bool IsSharingViolation(IOException error) =>
+        (error.HResult & 0xffff) == 32 ||
+        (OperatingSystem.IsLinux() && (error.HResult & 0xffff) == 11);
 
     public void Save(ApiEndpoint endpoint, TokenSet tokens)
     {
@@ -56,12 +100,6 @@ public sealed class FileTokenStore(string directory, IDataProtector protector) :
     {
         try { File.Delete(path); }
         catch (DirectoryNotFoundException) { }
-    }
-
-    private TokenSet? Discard()
-    {
-        Clear();
-        return null;
     }
 
     private sealed class Payload(int version, string apiUrl, string accessToken,

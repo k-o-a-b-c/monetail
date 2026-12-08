@@ -224,6 +224,51 @@ public sealed class TransportTests
         await Assert.ThrowsAsync<ApiConnectionException>(() => api.RefreshAsync("existing-refresh", CancellationToken.None));
     }
 
+    [Theory]
+    [InlineData("", false)]
+    [InlineData(",\"refresh_token\":null", false)]
+    [InlineData(",\"refresh_token\":123", false)]
+    [InlineData(",\"refresh_token\":\"\"", false)]
+    [InlineData(",\"refresh_token\":\" \\t\"", false)]
+    [InlineData(",\"refresh_token\":\"existing-refresh\"", false)]
+    [InlineData(",\"refresh_token\":\"new\",\"refresh_token\":\"new\"", false)]
+    [InlineData(",\"refresh_token\":\"new\",\"access_token\":\"value\"", false)]
+    [InlineData(",\"refresh_token\":\"new\",\"expires_in\":900", false)]
+    [InlineData(",\"refresh_token\":\"new\",\"token_type\":\"bearer\"", false)]
+    [InlineData(",\"refresh_token\":null", true)]
+    [InlineData(",\"refresh_token\":\" \"", true)]
+    [InlineData(",\"scope\":\"read\",\"scope\":\"write\"", true)]
+    public async Task TokenGrantRejectsInvalidOrDuplicateFields(string suffix, bool codeExchange)
+    {
+        var payload = "{\"access_token\":\"value\",\"token_type\":\"bearer\",\"expires_in\":900" + suffix + "}";
+        using var http = CreateHttp(_ => new(HttpStatusCode.OK) { Content = new StringContent(payload, Encoding.UTF8, "application/json") });
+        var api = new MonetailApiClient(Endpoint, http);
+        await Assert.ThrowsAsync<ApiConnectionException>(() => codeExchange
+            ? api.ExchangeCodeAsync("code", "verifier", new Uri("http://127.0.0.1:45678/callback/"))
+            : api.RefreshAsync("existing-refresh"));
+    }
+
+    [Fact]
+    public async Task CodeGrantCanOmitRefreshAndIgnoreUnknownFields()
+    {
+        using var http = CreateHttp(_ => Json(new { access_token = "value", token_type = "bEaReR", expires_in = 900, extension = true }));
+        var tokens = await new MonetailApiClient(Endpoint, http)
+            .ExchangeCodeAsync("code", "verifier", new Uri("http://127.0.0.1:45678/callback/"));
+        Assert.Equal("value", tokens.AccessToken);
+        Assert.Null(tokens.RefreshToken);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Created, "{\"access_token\":\"value\",\"token_type\":\"Bearer\",\"expires_in\":900,\"refresh_token\":\"new\"}")]
+    [InlineData(HttpStatusCode.OK, "{\"access_token\":\"bad token\",\"token_type\":\"Bearer\",\"expires_in\":900,\"refresh_token\":\"new\"}")]
+    [InlineData(HttpStatusCode.BadRequest, "{\"error\":\"invalid_grant\",\"error\":\"invalid_grant\"}")]
+    [InlineData(HttpStatusCode.OK, "{\"access_token\":")]
+    public async Task InvalidHttpOrJsonDoesNotBecomeSuccessOrDefinitiveRejection(HttpStatusCode status, string payload)
+    {
+        using var http = CreateHttp(_ => new(status) { Content = new StringContent(payload, Encoding.UTF8, "application/json") });
+        await Assert.ThrowsAsync<ApiConnectionException>(() => new MonetailApiClient(Endpoint, http).RefreshAsync("original"));
+    }
+
     [Fact]
     public async Task UnauthorizedConnectionCheckIsNotEvidenceOfExpiredCredentials()
     {
