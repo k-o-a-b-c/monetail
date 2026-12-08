@@ -68,7 +68,7 @@ docs/specs/api/
 | [OAuth](auth/oauth.md) | Windows向け認可・トークン交換・失効 |
 | [全体アカウント管理](auth/accounts.md) | 一覧・作成・招待再発行／取消・管理メモ |
 
-[認証DB](../db/README.md#認証db)、[Windows Client](../../architecture/windows-authentication.md)、[Web画面](../web/onboarding.md)、[運用CLIと配備](../../deployment/api-operations.md)をそれぞれ正本とする。認証は業務から独立し、[フリーテキストの正規化](common/validation.md#正規化と文字数)など参照を明示した契約だけを共用する。
+[認証DB](../db/README.md#認証db)、[Windows Client](../../architecture/windows-authentication.md)、[Web画面](../web/README.md)、[運用CLIと配備](../../deployment/api-operations.md)をそれぞれ正本とする。認証は業務から独立し、[フリーテキストの正規化](common/validation.md#正規化と文字数)など参照を明示した契約だけを共用する。
 
 ## 3. 機能別の実装状況・契約参照先
 

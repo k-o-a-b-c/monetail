@@ -1,6 +1,6 @@
 # 文書の入口と更新先
 
-変更対象の正本を選び、他の文書からは正本へ直接リンクする。API・DB・WinUIの実装状況、未対応差分、検証結果は各台帳で管理する。
+変更対象の正本を選び、他の文書からは正本へ直接リンクする。API・DB・WinUI・Webの実装状況、未対応差分、検証結果は各台帳で管理する。
 
 ## 新版の仕様
 
@@ -11,8 +11,7 @@
 | 認証・アカウント管理、業務API、実装台帳 | [API仕様](specs/api/README.md) |
 | DB共通・機能別仕様、実装台帳 | [DB仕様](specs/db/README.md) |
 | WinUIの共通仕様・機能別仕様・画面台帳 | [WinUI仕様](specs/winui/README.md)・[画面台帳・未決定事項](specs/winui/screen-inventory.md) |
-| Webでの登録・ログイン・パスキー・アカウント管理 | [Webの認証画面](specs/web/onboarding.md#ブラウザーでの登録モード) |
-| Webでの家計簿への参加・招待エラー | [Webの参加確認](specs/web/ledger-invitations.md#家計簿の参加確認結果) |
+| Webの共通仕様・機能別仕様・画面台帳 | [Web仕様](specs/web/README.md)・[画面台帳](specs/web/screen-inventory.md) |
 
 ## 新版のアーキテクチャ
 

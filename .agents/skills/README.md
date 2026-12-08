@@ -6,11 +6,17 @@ This directory contains Microsoft WinUI guidance, monetail architecture rules, a
 - **Windows LOB XAML (1 skill):** Taken from the [Microsoft Learn Windows LOB XAML skill](https://learn.microsoft.com/en-us/windows/apps/get-started/line-of-business/windows-lob-xaml-skill) published example (consulted on 2026-11-15).
 - **monetail WinUI architecture (1 skill):** Project-specific rules for screen ownership, incremental MainWindow separation, and dependency/state review. [SKILL.md](monetail-winui-architecture/SKILL.md) is maintained locally and is not part of the Microsoft upstream copy.
 - **monetail API / DB (3 skills):** [API contract design](monetail-api-design/SKILL.md), [API internal architecture](monetail-api-architecture/SKILL.md), [DB physical design](monetail-db-design/SKILL.md). Apply the relevant skills under AGENTS.md; combine them when a change crosses those boundaries.
+- **Modern Web Guidance (1 skill):** Unmodified [SKILL.md](https://github.com/GoogleChrome/modern-web-guidance/blob/583b65a74d801452949eee62242c1e432b804b1e/skills/modern-web-guidance/SKILL.md) from [v1.0.4](https://github.com/GoogleChrome/modern-web-guidance/releases/tag/v1.0.4), with the upstream [Apache 2.0 license](modern-web-guidance/LICENSE.md). The CLI retrieves the guides; do not copy the guide catalog into this repository. The upstream guides use CC BY 4.0. See the [upstream licensing and attribution](https://github.com/GoogleChrome/modern-web-guidance/blob/583b65a74d801452949eee62242c1e432b804b1e/README.md).
+- **monetail Web design (1 skill):** [SKILL.md](monetail-web-design/SKILL.md) defines project-specific Web design and review rules, including how to use Modern Web Guidance in ChatGPT and Codex.
 - **Karpathy guidelines (1 skill):** Unmodified [community SKILL.md](https://github.com/multica-ai/andrej-karpathy-skills/blob/main/skills/karpathy-guidelines/SKILL.md) (MIT), inspired by Karpathy's observations, not an official Karpathy release. Applies to coding tasks across the project.
 
 Skills are discovered from `.agents/skills/<name>/SKILL.md`. WinUI skills apply to relevant Windows UI tasks; `karpathy-guidelines` applies to design, implementation, and review across the project. They supplement, not supersede, `AGENTS.md`, [WinUI specifications](../../docs/specs/winui/README.md), and canonical specifications.
 
 To update the WinUI skills, compare against a newer upstream commit and copy the complete skill directories (including references). Review changes before merging. For the LOB skill, compare against the Microsoft Learn example.
+
+## Webの適用範囲
+
+Web画面の仕様整理・設計・実装・レビューは [monetail-web-design](monetail-web-design/SKILL.md) と [modern-web-guidance](modern-web-guidance/SKILL.md) を併用する。認証・API契約が関係する場合はAPI設計Skillも適用する。上流Skillは原文のまま管理し、更新時は上流の版・コミット・ライセンス・変更内容を確認する。Monetail固有の運用はWeb設計Skillに記載する。
 
 ## WinUIの適用範囲
 

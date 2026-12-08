@@ -1,0 +1,28 @@
+# Web画面台帳
+
+確定契約は[Web仕様](README.md)、API自体の実装状況は[API実装台帳](../api/README.md)を参照する。実行結果は対象PR・CIで管理する。
+
+## 画面一覧
+
+| 画面・機能 | 仕様 | 現行の主なHTML・JS | 関連テスト（tests/Monetail.Api.Tests） |
+| --- | --- | --- | --- |
+| 招待登録・自己登録・登録完了 | [登録](onboarding.md#登録ログインの3画面dec-050113) | Enrollment | registration-ui.test.js |
+| ログイン・認証済み表示・ログアウト | [ログイン](onboarding.md#登録ログインの3画面dec-050113) | Login、PasskeyClient | registration-ui.test.js、PasskeyLoginTests、DesktopOAuthTests |
+| パスキー管理・本人再確認 | [パスキー管理](onboarding.md#パスキー管理画面)、[復帰](common/errors.md#cookie専用apiの403からの復帰) | Login、PasskeyClient | passkey-management-ui.cases.js、PasskeyManagementTests、PasskeyRenameTests、PasskeyReauthenticationTests |
+| 全体アカウント管理 | [全体アカウント管理](onboarding.md#全体アカウント管理画面dec-115) | AdminAccounts | admin-accounts-ui.cases.js、WebAdminAccountTests、AdminAccountCreationTests |
+| 家計簿招待の受領・参加確認 | [参加確認](ledger-invitations.md#家計簿の参加確認結果) | LedgerInvitation | ledger-invitation-ui.cases.js、LedgerInvitationPageTests |
+
+認証画面のソースは [Monetail.Authentication/Pages](../../../src/Monetail.Authentication/Pages/)、家計簿招待は [Monetail.Api/Pages](../../../src/Monetail.Api/Pages/) に置く。上表は実装の存在を示すもので、確定仕様への全面適合を示さない。
+
+## 認証・アカウント管理
+
+[Cookie専用APIの403からの復帰](common/errors.md#cookie専用apiの403からの復帰)を工程2-Aで接続した。本人情報の読取りで失効、別アカウント、権限不足、本人確認期限、通信障害を区別し、再確認操作から書込を自動送信しない。工程2-Bで本文不要の送信と204・HTTP状態による処理を整合した。工程2-Dで作成のヘッダー送信、結果不明時の送信内容と要求IDの保持・離脱確認、422時の再試行停止を接続した。実機のブラウザー・認証器での確認は未実施。
+
+## 家計簿招待・参加確認
+
+- DEC-355で利用者確認済み（2026-11-26）：[招待画面](ledger-invitations.md#家計簿の参加確認結果)に従い、結果不明時でも招待が利用不能と確定したらトークンのみ削除し、本人・家計簿の確認用IDを保持する。現行 `LedgerInvitation.js` はトークンを必須として復元し、acceptの失効エラーでも保持する。DEC-356で利用者確認済み（2026-11-27）：利用不能の確定後に同一アカウントで実行した家計簿個別GETが200なら参加成功、404なら参加失敗として確認を終了し、一時保存をすべて削除する。トークン保持中の404では確認を継続する。トークンなしの結果不明記録の復元、accept再送の抑止、利用不能確定前後の404の区別、確定後の200・404での全削除と画面表示、401・503・通信障害時の保持、確認終了前の別リンク・別アカウントによる上書き防止、確認終了後の新しい招待の受付を関連ページ／Nodeテストで確認する。この受領画面の確認処理に伴う追加のDB・API変更は行わない。
+
+## 未決定事項・対象外
+
+- 対応ブラウザー・最低版とフォールバック方針は未決定。
+- 将来の家計簿作成・記録ホーム・Web業務入力画面の詳細設計は後続。既存の確定方針は[登録・ログイン](onboarding.md)と[参加確認](ledger-invitations.md)を参照する。
