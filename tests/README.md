@@ -113,6 +113,10 @@ SQLite移行・旧DB照合テストは[旧版の元DDLと更新SQL](../docs/lega
 
 Clientの `SessionTests` と `TransportTests` で更新トークンの欠落・同値・不正型、重複JSONキー、コード交換との区別、401後の再確認、応答喪失・保存失敗、更新直後の保存順を検証する。[Windows Storageのプロセステスト](Monetail.Windows.Storage.Tests/AuthenticationProcessTests.cs)では実DPAPIと別プロセスを使用し、更新とログイン・ログアウト、接続先変更、破損削除、遅延応答、待機取消と異常終了後の解放を確認する。ネットワーク応答は制御用の合成応答を使う。WinUIスモークは従来の起動・401編集復帰も確認する。
 
+## OAuth標準設定（工程2-F）
+
+[DesktopOAuthTests](Monetail.Api.Tests/DesktopOAuthTests.cs)で、通常のトークン更新、再利用猶予なし、関連認可の失効、独立したブラウザー・Windowsセッションの維持、再認可、固定期限を確認する。隔離SQLiteとWebApplicationFactoryを使用し、保存障害や実Kestrelでの追加検証とは区別する。
+
 ## WinUI構造検査（新規違反のみ）
 
 `tests.yml` の全PR・main pushで`.github/scripts/check_winui_structure.py`を実行し、差分内の新しい旧画面切替呼出し・WPF/UWP UI参照と、`MainWindow.xaml`への新規画面/`ContentDialog`先行配置を拒否する。既存構造は移行完了まで許容し、Python単体テストで差分行番号・既存許容・正常な`Frame`追加を確認する。MVVM責務・画面寿命・UI動作はこの静的検査では保証せず、レビューとWinUIスモークで確認する。
