@@ -98,6 +98,7 @@
 - 403・404の旧エラー本文の `permissions` 依存を家計簿個別GETに置換し、操作者情報を共通状態に反映する。API側の差分は[家計簿・参加者・招待](../api/implementation/ledger-management.md)・[マスタ](../api/implementation/masters.md)を参照する。
 - 降格・参加解除・本人対応変更時の閲覧と操作制御、非公開一覧・キャッシュ・古い応答の破棄、参加中の権限喪失時の入力保持と閉じた後の遷移、参加解除確定時の即時破棄・遷移、権限回復後の旧操作再開禁止を共通化する。
 - 404後の権限確認と対象一覧の再取得（支払方法の所有人物不在、家計簿作成再送の404を含む）、確認失敗時の明示再試行、401復帰後の同一判定、結果不明要求の権限喪失による再送終了、通知を整合させる。
+- 支払方法の追加再送は[再送権限](common/errors.md#保存結果不明時の権限喪失)に合わせ、Editorの本人所有分、AdminからEditorへの降格、本人対応の変更・解除、権限を維持した場合の削除済み結果の通知を関連テストで照合する。
 - `PeopleWorkspaceTests`・`CategoriesWorkspaceTests`・`PaymentMethodsWorkspaceTests`・`ParticipantsWorkspaceTests` および `PersonDeletionScenario`・`ParticipantsScenario` 等に旧権限応答・追加GETなしの期待が残る。確定仕様に合わせ、閲覧可能な一覧の維持、Admin専用一覧の破棄、入力保持、取得順・回数、遷移、再送停止と権限回復を検証する。コード・実行テストは未変更・未実施。
 
 ### WinUI横断契約の実装差分（DEC-527）
