@@ -109,6 +109,10 @@ SQLite移行・旧DB照合テストは[旧版の元DDLと更新SQL](../docs/lega
 
 [AdminAccountCreationTests](Monetail.Api.Tests/AdminAccountCreationTests.cs)でヘッダーと独自JSONの検証、UUID値照合、初回入力ハッシュとメモ変更後の照合、同一／不一致の並行要求、現在の認可、SQLiteでの原子的な保存・ロールバック、再起動後の同一再送とURLの非再公開を確認する。Nodeの[管理画面テスト](Monetail.Api.Tests/admin-accounts-ui.cases.js)で、結果不明時の編集停止・離脱確認、明示再試行のキーと本文、422と開き直し、認証復帰を確認する。
 
+## Windows Clientの認証更新と排他（工程2-E）
+
+Clientの `SessionTests` と `TransportTests` で更新トークンの欠落・同値・不正型、重複JSONキー、コード交換との区別、401後の再確認、応答喪失・保存失敗、更新直後の保存順を検証する。[Windows Storageのプロセステスト](Monetail.Windows.Storage.Tests/AuthenticationProcessTests.cs)では実DPAPIと別プロセスを使用し、更新とログイン・ログアウト、接続先変更、破損削除、遅延応答、待機取消と異常終了後の解放を確認する。ネットワーク応答は制御用の合成応答を使う。WinUIスモークは従来の起動・401編集復帰も確認する。
+
 ## WinUI構造検査（新規違反のみ）
 
 `tests.yml` の全PR・main pushで`.github/scripts/check_winui_structure.py`を実行し、差分内の新しい旧画面切替呼出し・WPF/UWP UI参照と、`MainWindow.xaml`への新規画面/`ContentDialog`先行配置を拒否する。既存構造は移行完了まで許容し、Python単体テストで差分行番号・既存許容・正常な`Frame`追加を確認する。MVVM責務・画面寿命・UI動作はこの静的検査では保証せず、レビューとWinUIスモークで確認する。

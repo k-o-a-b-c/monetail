@@ -374,11 +374,19 @@ public partial class App
                 token_endpoint = origin.Resolve("connect/token"), response_types_supported = new[] { "code" },
                 code_challenge_methods_supported = new[] { "S256" }
             });
-            if (path == "/connect/token") return RejectAuthentication || RejectSession ?
-                new(HttpStatusCode.BadRequest) { Content = JsonContent.Create(new { error = "invalid_grant" }) } : Json(new
+            if (path == "/connect/token")
             {
-                access_token = "synthetic-access", refresh_token = "synthetic-refresh", token_type = "Bearer", expires_in = 900
-            });
+                if (RejectAuthentication || RejectSession)
+                    return new(HttpStatusCode.BadRequest) { Content = JsonContent.Create(new { error = "invalid_grant" }) };
+                var form = await request.Content!.ReadAsStringAsync(token);
+                return Json(new
+                {
+                    access_token = "synthetic-access",
+                    refresh_token = form.Contains("grant_type=refresh_token", StringComparison.Ordinal)
+                        ? "synthetic-refresh-" + Guid.NewGuid().ToString("N") : "synthetic-refresh",
+                    token_type = "Bearer", expires_in = 900
+                });
+            }
             if (request.Headers.Authorization?.Parameter != "synthetic-access") throw new InvalidOperationException("合成Bearerが必要です。");
             if (RejectSession)
             {

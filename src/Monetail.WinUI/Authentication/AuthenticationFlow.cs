@@ -238,6 +238,10 @@ internal sealed class AuthenticationFlow(
             browserCancellation = cancellation;
             try
             {
+                connection.ReloadEndpointForLogin();
+                var session = connection.Session;
+                var attempt = await session.BeginLoginAsync(cancellation.Token);
+                cancellation.Token.ThrowIfCancellationRequested();
                 AuthenticatedAccount? account;
                 await using (var login = new BrowserOAuthLogin(connection.Api, connection.Endpoint!))
                 {
@@ -250,7 +254,9 @@ internal sealed class AuthenticationFlow(
                     // URL再表示/利用者取消は止めるが、Page離脱/Window終了の取消は検証完了まで保持する。
                     browserLogin = null;
                     RenderLogin();
-                    account = await connection.Session.AcceptLoginAsync(acquired, cancellation.Token);
+                    if (!ReferenceEquals(session, connection.Session))
+                        throw new AuthenticationContextChangedException();
+                    account = await session.AcceptLoginAsync(attempt, acquired, cancellation.Token);
                     cancellation.Token.ThrowIfCancellationRequested();
                 }
                 browserLogin = null;

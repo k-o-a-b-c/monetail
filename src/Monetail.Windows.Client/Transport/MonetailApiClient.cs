@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
 using Monetail.Windows.Client.Authentication;
 
@@ -11,6 +12,7 @@ public sealed partial class MonetailApiClient(ApiEndpoint endpoint, HttpClient h
     public const string ClientId = "monetail-windows";
     public static readonly TimeSpan ConnectionTimeout = TimeSpan.FromSeconds(10);
     private const int MaximumResponseBytes = 65_536;
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private readonly TimeProvider time = timeProvider ?? TimeProvider.System;
 
     public static HttpClient CreateHttpClient() => new(new HttpClientHandler
@@ -57,30 +59,49 @@ public sealed partial class MonetailApiClient(ApiEndpoint endpoint, HttpClient h
         {
             ["grant_type"] = "authorization_code", ["code"] = code, ["code_verifier"] = verifier,
             ["redirect_uri"] = redirectUri.AbsoluteUri, ["client_id"] = ClientId
-        }, cancellationToken);
+        }, null, cancellationToken);
 
     public Task<TokenSet> RefreshAsync(string refreshToken, CancellationToken cancellationToken = default) =>
         ExchangeAsync(new Dictionary<string, string>
         {
             ["grant_type"] = "refresh_token", ["refresh_token"] = refreshToken, ["client_id"] = ClientId
-        }, cancellationToken);
+        }, refreshToken, cancellationToken);
 
     public async Task LogoutAsync(string accessToken, CancellationToken cancellationToken = default) =>
         await SendAsync(HttpMethod.Post, "auth/logout", accessToken, null, false, cancellationToken);
 
-    private async Task<TokenSet> ExchangeAsync(Dictionary<string, string> form, CancellationToken cancellationToken)
+    private async Task<TokenSet> ExchangeAsync(Dictionary<string, string> form, string? usedRefreshToken,
+        CancellationToken cancellationToken)
     {
         // 応答到着時刻を起点にしてサーバーの期限を過大評価しないよう、送信前に記録する。
         var requestedAt = time.GetUtcNow();
-        var response = await SendAsync(HttpMethod.Post, "connect/token", null, form, true, cancellationToken);
-        using var document = Parse(response);
-        var json = document.RootElement;
+        var response = await SendResponseAsync(HttpMethod.Post, "connect/token", null, form, true, cancellationToken,
+            ReadBoundedAsync, successStatus: HttpStatusCode.OK);
+        using var document = Parse(response, tokenExchange: true);
+        try { return ReadTokens(document.RootElement, usedRefreshToken, requestedAt); }
+        catch (InvalidOperationException) { throw new ApiConnectionException(); }
+    }
+
+    private static TokenSet ReadTokens(JsonElement json, string? usedRefreshToken, DateTimeOffset requestedAt)
+    {
         if (!string.Equals(String(json, "token_type"), "Bearer", StringComparison.OrdinalIgnoreCase) ||
-            String(json, "access_token") is not { Length: > 0 } accessToken ||
+            String(json, "access_token") is not { } accessToken || !IsBearerToken(accessToken) ||
             !json.TryGetProperty("expires_in", out var lifetime) || lifetime.ValueKind != JsonValueKind.Number || !lifetime.TryGetInt32(out var seconds) || seconds <= 0 || seconds > 900)
             throw new ApiConnectionException();
         var refresh = String(json, "refresh_token");
-        return new TokenSet(accessToken, string.IsNullOrEmpty(refresh) ? null : refresh, requestedAt.AddSeconds(seconds));
+        if (json.TryGetProperty("refresh_token", out _) &&
+            (string.IsNullOrWhiteSpace(refresh) || refresh.Any(c => c is < ' ' or > '~')))
+            throw new ApiConnectionException();
+        if (usedRefreshToken is not null && (refresh is null || string.Equals(refresh, usedRefreshToken, StringComparison.Ordinal)))
+            throw new ApiConnectionException();
+        return new TokenSet(accessToken, refresh, requestedAt.AddSeconds(seconds));
+    }
+
+    private static bool IsBearerToken(string value)
+    {
+        var unpadded = value.AsSpan().TrimEnd('=');
+        const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~+/";
+        return !unpadded.IsEmpty && unpadded.IndexOfAnyExcept(alphabet) < 0;
     }
 
     private Task<byte[]> SendAsync(HttpMethod method, string path, string? bearer,
@@ -125,8 +146,12 @@ public sealed partial class MonetailApiClient(ApiEndpoint endpoint, HttpClient h
                 throw new LedgerRequestException(response.StatusCode);
             if (tokenExchange && response.StatusCode == HttpStatusCode.BadRequest)
             {
-                using var error = Parse(bytes);
-                if (String(error.RootElement, "error") == "invalid_grant") throw new AuthenticationRejectedException();
+                using var error = Parse(bytes, tokenExchange: true);
+                try
+                {
+                    if (String(error.RootElement, "error") == "invalid_grant") throw new AuthenticationRejectedException();
+                }
+                catch (InvalidOperationException) { throw new ApiConnectionException(); }
             }
             throw new ApiConnectionException();
         }
@@ -161,15 +186,17 @@ public sealed partial class MonetailApiClient(ApiEndpoint endpoint, HttpClient h
         return destination.ToArray();
     }
 
-    private static JsonDocument Parse(byte[] bytes)
+    private static JsonDocument Parse(byte[] bytes, bool tokenExchange = false)
     {
         try
         {
-            var document = JsonDocument.Parse(bytes);
+            if (tokenExchange) StrictUtf8.GetCharCount(bytes);
+            var document = JsonDocument.Parse(bytes, new JsonDocumentOptions { AllowDuplicateProperties = !tokenExchange });
             if (document.RootElement.ValueKind == JsonValueKind.Object) return document;
             document.Dispose();
         }
         catch (JsonException) { }
+        catch (DecoderFallbackException) { }
         throw new ApiConnectionException();
     }
 

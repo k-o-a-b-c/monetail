@@ -174,6 +174,31 @@ public sealed class StorageTests : IDisposable
         Assert.Equal(before, File.ReadAllBytes(TokenPath));
     }
 
+    [Fact]
+    public async Task SeparateFileStoreInstancesWaitForTheSamePathAndCanCancel()
+    {
+        using var protector = new TestProtector();
+        var first = new FileTokenStore(directory, protector);
+        var second = new FileTokenStore(Path.Combine(directory, "."), protector);
+        using var http = new HttpClient();
+        var session = new Monetail.Windows.Client.Authentication.ClientSession(
+            new Monetail.Windows.Client.Transport.MonetailApiClient(endpoint, http), endpoint, second);
+
+        using (await first.AcquireAsync(default))
+        {
+            Assert.Null(second.TryAcquire());
+            Assert.True(session.HasSavedAuthentication());
+            using var cancellation = new CancellationTokenSource();
+            var waiting = second.AcquireAsync(cancellation.Token).AsTask();
+            Assert.False(waiting.IsCompleted);
+            await cancellation.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+        }
+
+        Assert.False(session.HasSavedAuthentication());
+        Assert.Equal(0, new FileInfo(Path.Combine(directory, "authentication.lock")).Length);
+    }
+
     private string TokenPath => Path.Combine(directory, "authentication.dat");
 
     public void Dispose()

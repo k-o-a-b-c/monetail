@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Monetail.Windows.Client.Authentication;
+using Monetail.Windows.Client.Transport;
 
 namespace Monetail.Windows.Client;
 
@@ -9,10 +11,8 @@ public sealed class ClientSettingsStore(string directory)
 
     public ApiEndpoint? Load()
     {
-        byte[] contents;
-        try { contents = File.ReadAllBytes(path); }
-        catch (FileNotFoundException) { return null; }
-        catch (DirectoryNotFoundException) { return null; }
+        var contents = AtomicFile.Read(path);
+        if (contents is null) return null;
 
         try
         {
@@ -27,6 +27,30 @@ public sealed class ClientSettingsStore(string directory)
     {
         ArgumentNullException.ThrowIfNull(endpoint);
         AtomicFile.Write(path, JsonSerializer.SerializeToUtf8Bytes(new Settings(1, endpoint.Value), JsonOptions));
+    }
+
+    public async Task ConnectAsync(ApiEndpoint? previous, ApiEndpoint candidate, HttpClient http, ITokenStore tokens,
+        CancellationToken token)
+    {
+        object? stamp;
+        using (await tokens.AcquireAsync(token))
+        {
+            if (!Equals(previous, Load())) throw new AuthenticationContextChangedException();
+            stamp = tokens.ReadStamp(previous ?? candidate);
+        }
+
+        await new MonetailApiClient(candidate, http).CheckConnectionAsync(token);
+
+        using (await tokens.AcquireAsync(token))
+        {
+            token.ThrowIfCancellationRequested();
+            if (!Equals(previous, Load()) || !Equals(stamp, tokens.ReadStamp(previous ?? candidate)))
+                throw new AuthenticationContextChangedException();
+
+            // 接続確認と対象の照合後に、従来の順序で設定を保存して旧認証を消去する。
+            Save(candidate);
+            if (!Equals(previous, candidate)) tokens.Clear();
+        }
     }
 
     private sealed record Settings(int Version, string ApiUrl);
