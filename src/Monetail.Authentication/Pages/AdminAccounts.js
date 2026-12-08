@@ -41,12 +41,12 @@ async function load() {
     catch (error) {
         if (error.status === 401) {
             showOperationError(error, el("message"));
-            return;
+            return false;
         }
         if (error.status !== 403) throw error;
         showForbidden(await explainForbidden(current.authUserId, { admin: true }),
             el(draft ? "dialog-message" : "message"));
-        return;
+        return false;
     }
     el("accounts").replaceChildren();
     for (const account of rows.sort(compare)) {
@@ -67,6 +67,7 @@ async function load() {
         row.append(actions); el("accounts").append(row);
     }
     el("message").textContent = `${rows.length}件のアカウント`;
+    return true;
 }
 function setBusy(value) {
     busy = value;
@@ -94,7 +95,12 @@ function open(mode, account) {
 function errorMessage(error) {
     if (error.status === 401) return "ログインが失効しました。別タブで同じアカウントにログインし直し、再試行してください。入力は保持しています。";
     if (error.status === 409) return "対象の状態が変わったため操作できません。一覧を確認してください。入力は保持しています。";
-    if (error.status === 422) return "この要求IDでは操作できません。一覧を確認してください。新規作成する場合はダイアログを開き直してください。";
+    if (error.status === 422) {
+        const guidance = "この要求IDでは操作できません。一覧を確認してください。新規作成する場合はダイアログを開き直してください。";
+        return creationOutcomeUnknown
+            ? "先の作成要求の結果は未確定です。既に作成されている可能性があります。" + guidance
+            : guidance;
+    }
     if (error.status === 429) return "操作が続いています。時間をおいてやり直してください。";
     if (error.status === 404) return "対象アカウントを確認できません。入力は保持しています。";
     if (error.status === 400) return "入力を確認してください。招待先メモは100文字以内です。";
@@ -139,7 +145,8 @@ function showForbidden(recovery, notice) {
 
 async function readCreationResult(response) {
     const result = await response.json();
-    if (typeof result?.authUserId !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(result.authUserId))
+    if (typeof result?.authUserId !== "string" ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(result.authUserId))
         throw new Error();
     if (response.status === 200 && result.enrollmentUrl === null && result.expiresAtUtc === null) return result;
     if (response.status !== 201 || typeof result.enrollmentUrl !== "string" || typeof result.expiresAtUtc !== "string" ||
@@ -148,6 +155,10 @@ async function readCreationResult(response) {
     if (url.origin !== location.origin || url.pathname !== "/auth/enroll" || url.username || url.password || url.search ||
         !/^#token=[A-Za-z0-9_-]{43}$/.test(url.hash)) throw new Error();
     return result;
+}
+
+function isUncertainCreationFailure(status) {
+    return ![400, 401, 403, 413, 415, 422, 429].includes(status);
 }
 
 async function createAccount(note) {
@@ -159,7 +170,7 @@ async function createAccount(note) {
     } catch (error) {
         if (error.status === 422) {
             el("confirm").hidden = true;
-        } else if (![400, 401, 403, 413, 415, 429].includes(error.status)) {
+        } else if (isUncertainCreationFailure(error.status)) {
             creationOutcomeUnknown = true;
             el("confirm").textContent = "同じ内容で再試行";
         } else if (!creationOutcomeUnknown) {
@@ -216,7 +227,14 @@ async function perform(verifyOnly = false) {
             }
         } else {
             showOperationError(error, notice);
-            if (!error.status && !verifying) await load().catch(() => {});
+            const uncertainCreation = creationOutcomeUnknown && isUncertainCreationFailure(error.status);
+            if (!verifying && (!error.status || error.status >= 500 || uncertainCreation)) {
+                if (!await load().catch(() => false)) {
+                    const guidance = "一覧を取得できませんでした。再読み込みしてください。";
+                    if (current) el("message").textContent = guidance;
+                    if (el("operation").open) notice.textContent += " " + guidance;
+                }
+            }
         }
     } finally { setBusy(false); }
 }

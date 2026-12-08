@@ -145,6 +145,26 @@ test("作成成功後の応答喪失は同じヘッダーと送信済みの本�
     assert.equal(page.el("invitation-url").value, "");
 });
 
+for (const listFails of [false, true]) test(`作成の503後に一覧を1回再取得する（一覧取得失敗=${listFails}）`, async () => {
+    const page = await browser([row("old")]);
+    page.open();
+    page.el("note").value = "送付先";
+    page.rows.push(row("another"));
+    page.fail(503);
+    if (listFails) page.failList(503);
+    await page.submit();
+    assert.deepEqual(page.calls.filter(c => c.endpoint === "/admin/accounts").map(c => c.method), ["GET", "POST", "GET"]);
+    assert.equal(page.el("note").value, "送付先");
+    assert.equal(page.el("note").readOnly, true);
+    assert.equal(page.el("confirm").textContent, "同じ内容で再試行");
+    assert.equal(page.el("accounts").children.length, listFails ? 1 : 2);
+    assert.match(page.el("dialog-message").textContent, /処理済みの可能性/);
+    if (listFails) {
+        assert.match(page.el("dialog-message").textContent, /一覧を取得できませんでした。再読み込み/);
+        assert.match(page.el("message").textContent, /一覧を取得できませんでした。再読み込み/);
+    }
+});
+
 test("結果不明時の閉じるボタンとEscは作成済みの可能性を通知して確認する", async () => {
     const page = await browser();
     page.open(); page.el("note").value = "未確定"; page.loseResponse();
@@ -172,12 +192,37 @@ test("422では入力を保持し再試行を止め、開き直すまで別の�
     assert.equal(page.el("note").value, "保持するメモ");
     assert.equal(page.el("confirm").hidden, true);
     assert.match(page.el("dialog-message").textContent, /一覧を確認/);
+    assert.doesNotMatch(page.el("dialog-message").textContent, /先の作成要求の結果は未確定/);
     await page.submit(); await page.retry();
     assert.equal(page.calls.filter(c => c.endpoint === "/admin/accounts" && c.method === "POST").length, 1);
     page.close(); page.fail(0); page.open(); await page.submit();
     const writes = page.calls.filter(c => c.endpoint === "/admin/accounts" && c.method === "POST");
     assert.notEqual(writes[0].key, writes[1].key);
     assert.equal(page.count(), 1);
+});
+
+test("結果不明後の422は先の作成結果が未確定であることを案内する", async () => {
+    const page = await browser();
+    page.open();
+    page.el("note").value = "保持するメモ";
+    page.loseResponse();
+    await page.submit();
+    page.fail(422);
+    await page.submit();
+    assert.match(page.el("dialog-message").textContent, /先の作成要求の結果は未確定/);
+    assert.match(page.el("dialog-message").textContent, /一覧を確認/);
+    assert.equal(page.el("confirm").hidden, true);
+    assert.equal(page.el("note").value, "保持するメモ");
+    assert.equal(page.el("note").readOnly, true);
+    await page.submit();
+    await page.retry();
+    const writes = page.calls.filter(c => c.endpoint === "/admin/accounts" && c.method === "POST");
+    assert.equal(writes.length, 2);
+    assert.deepEqual(writes[0], writes[1]);
+    page.allowClose(false);
+    page.close();
+    assert.equal(page.el("operation").open, true);
+    assert.match(page.closePrompts[0], /作成されている可能性/);
 });
 
 test("契約外の成功応答では招待URLを表示せず、同じ要求の再試行を待つ", async () => {
@@ -192,6 +237,31 @@ test("契約外の成功応答では招待URLを表示せず、同じ要求の�
     assert.equal(page.count(), 1);
     assert.equal(page.el("invitation-url").value, "");
     assert.match(page.el("dialog-message").textContent, /再発行/);
+});
+
+for (const [status, authUserId] of [
+    [200, "00000000-0000-0000-0000-000000000000"],
+    [201, "00000000-0000-0000-0000-000000000000"],
+    [201, "11111111-1111-7111-8111-111111111111"],
+    [201, "11111111-1111-4111-1111-111111111111"]
+]) test(`作成の${status}で不正な認証IDを成功扱いしない（${authUserId}）`, async () => {
+    const page = await browser();
+    page.open();
+    page.el("note").value = "送付先";
+    page.invalidCreation(status, { authUserId, enrollmentUrl: status === 201 ? url : null,
+        expiresAtUtc: status === 201 ? "2026-12-15T00:00:00Z" : null });
+    await page.submit();
+    assert.equal(page.el("invitation-url").value, "");
+    assert.equal(page.el("issued").hidden, true);
+    assert.equal(page.el("confirm").hidden, false);
+    assert.equal(page.el("confirm").textContent, "同じ内容で再試行");
+    assert.equal(page.el("note").readOnly, true);
+    assert.match(page.el("dialog-message").textContent, /処理済みの可能性/);
+    await page.submit();
+    const writes = page.calls.filter(c => c.endpoint === "/admin/accounts" && c.method === "POST");
+    assert.equal(writes.length, 2);
+    assert.deepEqual(writes[0], writes[1]);
+    assert.equal(page.count(), 1);
 });
 
 test("本人確認をキャンセルしてもメモを保持し、再試行まで更新しない", async () => {
