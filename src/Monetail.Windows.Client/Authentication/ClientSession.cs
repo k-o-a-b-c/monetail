@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Client.Ledgers;
 
@@ -10,12 +11,13 @@ public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, I
     private readonly TimeProvider time = timeProvider ?? TimeProvider.System;
     private readonly SemaphoreSlim gate = new(1, 1);
     private TokenSet? observedTokens;
+    private long refreshFailureVersion;
     public TaxRateHistoryCache TaxRates { get; } = new();
 
     public async Task<T> ExecuteAuthenticatedAsync<T>(Func<string, CancellationToken, Task<T>> operation,
         CancellationToken cancellationToken = default)
     {
-        await gate.WaitAsync(cancellationToken);
+        await EnterExistingSessionAsync(cancellationToken);
         try
         {
             var current = await ReadCurrentAsync(cancellationToken);
@@ -46,7 +48,7 @@ public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, I
 
     public async Task<AuthenticatedAccount?> RestoreAsync(CancellationToken cancellationToken = default)
     {
-        await gate.WaitAsync(cancellationToken);
+        await EnterExistingSessionAsync(cancellationToken);
         try
         {
             TaxRates.Clear();
@@ -101,7 +103,7 @@ public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, I
 
     public async Task LogoutAsync(CancellationToken cancellationToken = default)
     {
-        await gate.WaitAsync(cancellationToken);
+        await EnterExistingSessionAsync(cancellationToken);
         try
         {
             using var lease = await tokens.AcquireAsync(cancellationToken);
@@ -121,6 +123,18 @@ public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, I
             ClearObservedLocked();
         }
         finally { gate.Release(); }
+    }
+
+    private async Task EnterExistingSessionAsync(CancellationToken token)
+    {
+        var version = Volatile.Read(ref refreshFailureVersion);
+        await gate.WaitAsync(token);
+        if (version == Volatile.Read(ref refreshFailureVersion)) return;
+
+        // 更新失敗より前から待っていた操作は、旧更新トークンを再送しない。
+        gate.Release();
+        token.ThrowIfCancellationRequested();
+        throw new ApiConnectionException();
     }
 
     private async Task<AuthenticatedAccount?> ValidateAsync(TokenSet current, CancellationToken token)
@@ -154,7 +168,16 @@ public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, I
     {
         token.ThrowIfCancellationRequested();
         EnsureCurrentContext();
-        var result = await operation(current.AccessToken, token);
+        T result;
+        try { result = await operation(current.AccessToken, token); }
+        catch (Exception error) when (error is AuthenticationRejectedException or LedgerRequestException or
+            CategoryRequestException or PeopleRequestException or PaymentMethodRequestException or ParticipantRequestException or
+            ReceiptRequestException or TaxRateRequestException or TransferRequestException)
+        {
+            // 確定応答の権限・競合情報も、応答を受け取った認証にだけ適用する。
+            EnsureCurrentContext();
+            throw;
+        }
         EnsureCurrentContext();
         return result;
     }
@@ -165,12 +188,26 @@ public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, I
         token.ThrowIfCancellationRequested();
         EnsureCurrentContext();
         if (string.IsNullOrWhiteSpace(current.RefreshToken)) throw new AuthenticationRejectedException();
-        var updated = await api.RefreshAsync(current.RefreshToken, token);
-        // 応答を受け取れた場合は後続の本人確認や取消より先にローテーションを保存する。
-        EnsureCurrentContext();
-        tokens.Save(endpoint, updated);
-        observedTokens = updated;
-        return updated;
+        try
+        {
+            var updated = await api.RefreshAsync(current.RefreshToken, token);
+            // 応答を受け取れた場合は後続の本人確認や取消より先にローテーションを保存する。
+            EnsureCurrentContext();
+            tokens.Save(endpoint, updated);
+            observedTokens = updated;
+            return updated;
+        }
+        catch (AuthenticationRejectedException)
+        {
+            ClearObservedLocked();
+            throw;
+        }
+        catch (Exception error) when (error is ApiConnectionException or OperationCanceledException or
+            IOException or UnauthorizedAccessException or CryptographicException)
+        {
+            Interlocked.Increment(ref refreshFailureVersion);
+            throw;
+        }
     }
 
     private async Task<TokenSet?> ReadCurrentAsync(CancellationToken token)
@@ -231,6 +268,11 @@ public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, I
 
     private async Task ClearObservedAsync(CancellationToken token)
     {
+        if (observedTokens is null)
+        {
+            TaxRates.Clear();
+            return;
+        }
         using var lease = await tokens.AcquireAsync(token);
         ClearObservedLocked();
     }
@@ -238,8 +280,8 @@ public sealed class ClientSession(MonetailApiClient api, ApiEndpoint endpoint, I
     private void ClearObservedLocked()
     {
         TaxRates.Clear();
-        EnsureEndpoint();
         if (observedTokens is null) return;
+        EnsureEndpoint();
         var current = tokens.Load(endpoint, out _);
         if (current is not null)
         {

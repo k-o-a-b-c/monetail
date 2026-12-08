@@ -222,6 +222,127 @@ public sealed class SessionTests
         Assert.Equal(1, store.ClearCount);
     }
 
+    [Theory]
+    [InlineData("lost")]
+    [InlineData("malformed")]
+    [InlineData("save")]
+    public async Task FailedRefreshStopsCallsAlreadyWaitingButAllowsAFreshRetry(string failure)
+    {
+        var saved = Saved(-1);
+        var store = new MemoryTokenStore(saved);
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var respond = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var refreshRequests = 0;
+        using var http = new HttpClient(new AsyncHandler(async (request, token) =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/auth/me")
+            {
+                AssertBearer(request, "/auth/me", "new-access");
+                return Account();
+            }
+
+            Assert.Equal("/connect/token", request.RequestUri.AbsolutePath);
+            if (++refreshRequests != 1) return Rotated();
+            reached.SetResult();
+            await respond.Task.WaitAsync(token);
+            if (failure == "lost") throw new HttpRequestException("合成の応答喪失");
+            if (failure == "malformed") return Json(new { access_token = "incomplete" });
+            store.SaveFailure = new IOException("合成の保存失敗");
+            return Rotated();
+        }));
+        var session = Session(http, store);
+        var first = session.RestoreAsync();
+        await reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var restore = session.RestoreAsync();
+        var logout = session.LogoutAsync();
+        var business = session.ExecuteAuthenticatedAsync<string>((_, _) => throw new InvalidOperationException("待機中の業務要求を送信しました。"));
+        Assert.False(restore.IsCompleted);
+        Assert.False(logout.IsCompleted);
+        Assert.False(business.IsCompleted);
+        respond.SetResult();
+
+        if (failure == "save") await Assert.ThrowsAsync<IOException>(() => first);
+        else await Assert.ThrowsAsync<ApiConnectionException>(() => first);
+        await Assert.ThrowsAsync<ApiConnectionException>(() => restore);
+        await Assert.ThrowsAsync<ApiConnectionException>(() => logout);
+        await Assert.ThrowsAsync<ApiConnectionException>(() => business);
+        Assert.Equal(1, refreshRequests);
+        Assert.Same(saved, store.Current);
+        Assert.Equal(0, store.ClearCount);
+
+        store.SaveFailure = null;
+        Assert.NotNull(await session.RestoreAsync());
+        Assert.Equal(2, refreshRequests);
+        Assert.Equal("new-refresh", store.Current?.RefreshToken);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InvalidGrantClearsUnderTheExistingRefreshLease(bool logout)
+    {
+        var store = new TrackingTokenStore(Saved(-1));
+        using var http = Http(request =>
+        {
+            Assert.Equal("/connect/token", request.RequestUri!.AbsolutePath);
+            Assert.Equal(1, store.Acquisitions);
+            return Json(new { error = "invalid_grant" }, HttpStatusCode.BadRequest);
+        });
+        var session = Session(http, store);
+
+        if (logout) await session.LogoutAsync();
+        else Assert.Null(await session.RestoreAsync());
+        Assert.Equal(1, store.Acquisitions);
+        Assert.Equal(1, store.ClearedAtAcquisition);
+        Assert.Null(store.Load(Endpoint));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.Conflict)]
+    public async Task LateBusinessRejectionCannotUpdateAChangedAuthenticationContext(HttpStatusCode status)
+    {
+        var store = new MemoryTokenStore(Saved());
+        using var http = Http(_ => throw new InvalidOperationException("認証の再送は不要です。"));
+        var session = Session(http, store);
+        var response = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = session.ExecuteAuthenticatedAsync((_, _) => response.Task);
+        var other = new TokenSet("other-access", "other-refresh", Now.AddMinutes(10));
+        store.Save(Endpoint, other);
+        response.SetException(new TransferRequestException(status, null, null));
+
+        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => pending);
+        Assert.Same(other, store.Current);
+        Assert.Equal(0, store.ClearCount);
+    }
+
+    [Theory]
+    [InlineData("uncertain")]
+    [InlineData("connection")]
+    [InlineData("cancel")]
+    public async Task LateUnconfirmedOperationKeepsItsOriginalFailureAfterAContextChange(string kind)
+    {
+        var store = new MemoryTokenStore(Saved());
+        using var http = Http(_ => throw new InvalidOperationException("認証の再送は不要です。"));
+        var session = Session(http, store);
+        var response = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = session.ExecuteAuthenticatedAsync((_, _) => response.Task);
+        var other = new TokenSet("other-access", "other-refresh", Now.AddMinutes(10));
+        store.Save(Endpoint, other);
+        Exception failure = kind switch
+        {
+            "uncertain" => new TransferWriteUncertainException(TransferWriteFailureKind.Connection),
+            "connection" => new ApiConnectionException(),
+            _ => new OperationCanceledException()
+        };
+        response.SetException(failure);
+
+        Assert.Same(failure, await Record.ExceptionAsync(() => pending));
+        Assert.Same(other, store.Current);
+        Assert.Equal(0, store.ClearCount);
+    }
+
     [Fact]
     public async Task ConcurrentCallsOnOneSessionSendOnlyOneRefresh()
     {
@@ -381,7 +502,7 @@ public sealed class SessionTests
         Assert.Equal(0, store.ClearCount);
     }
 
-    private static ClientSession Session(HttpClient http, MemoryTokenStore store) =>
+    private static ClientSession Session(HttpClient http, ITokenStore store) =>
         new(new MonetailApiClient(Endpoint, http, new FixedTime()), Endpoint, store, new FixedTime());
 
     private static TokenSet Saved(int remainingSeconds = 300) => new("old-access", "old-refresh", Now.AddSeconds(remainingSeconds));
@@ -434,7 +555,7 @@ public sealed class SessionTests
         public int SaveCount { get; private set; }
         public int ClearCount { get; private set; }
         public IOException? LoadFailure { get; init; }
-        public IOException? SaveFailure { get; init; }
+        public IOException? SaveFailure { get; set; }
         public TokenSet? Load(ApiEndpoint endpoint)
         {
             Assert.Equal(Endpoint, endpoint);
@@ -449,5 +570,29 @@ public sealed class SessionTests
             SaveCount++;
         }
         public void Clear() { Current = null; ClearCount++; }
+    }
+
+    private sealed class TrackingTokenStore(TokenSet saved) : ITokenStore
+    {
+        private readonly ITokenStore store = new MemoryTokenStore(saved);
+        public int Acquisitions { get; private set; }
+        public int ClearedAtAcquisition { get; private set; }
+
+        public ValueTask<IDisposable> AcquireAsync(CancellationToken token)
+        {
+            Acquisitions++;
+            return store.AcquireAsync(token);
+        }
+
+        public TokenSet? Load(ApiEndpoint endpoint) => store.Load(endpoint);
+        public void Save(ApiEndpoint endpoint, TokenSet tokens) => store.Save(endpoint, tokens);
+
+        public void Clear()
+        {
+            using var extra = store.TryAcquire();
+            Assert.Null(extra);
+            ClearedAtAcquisition = Acquisitions;
+            store.Clear();
+        }
     }
 }
