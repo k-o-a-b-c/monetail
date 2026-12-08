@@ -1,6 +1,6 @@
 # 新Windows版 画面台帳（画面一覧・遷移・実装状況）
 
-対象はWindows 11／WinUI 3版。画面の仕様は各行の参照先、共通配置と操作は[UI設計](README.md)と[入力仕様](common/input.md)を参照する。旧版との照合は[新旧比較](../../migration/feature-comparison.md)、ブラウザーの画面仕様は[Web認証](../web/onboarding.md)と[Webの招待受領・参加確認](../web/ledger-invitations.md)を参照する。
+対象はWindows 11／WinUI 3版。画面の仕様は各行の参照先、共通配置と操作は[UI設計](README.md)と[入力仕様](common/input.md)を参照する。旧版との照合は[新旧比較](../../migration/feature-comparison.md)、ブラウザーの画面仕様は[Web仕様](../web/README.md)を参照する。
 
 ## 判定基準
 

@@ -1,6 +1,6 @@
 # WinUIの画面仕様
 
-Windows 11／WinUI 3版の表示と利用者操作を定める。旧Windows版との比較は[新旧比較](../../migration/feature-comparison.md)、ブラウザーの操作は[Web仕様](../web/onboarding.md)を参照する。
+Windows 11／WinUI 3版の表示と利用者操作を定める。旧Windows版との比較は[新旧比較](../../migration/feature-comparison.md)、ブラウザーの操作は[Web仕様](../web/README.md)を参照する。
 
 ## 記載範囲と記述形式
 

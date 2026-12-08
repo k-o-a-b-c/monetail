@@ -115,7 +115,7 @@ IP単位で固定1分20回の共通枠を使い、待ち行列なしで超過を
 
 - HTTP・認証／認可・クロスオリジンCSRF保護・CSRFトークン・回数の事前検証を通してから、各操作の入力と状態を検証する。チャレンジ検証処理では、上記の事前拒否条件を検証し、チャレンジの単回消費を済ませてから文字エンコーディング・JSON・資格情報を検証する。書込操作は必要な認証・認可・直近本人確認と対象の状態を確定前にも照合し、失敗時に書込を確定しない。
 - 操作別の検証と確定条件は各機能別仕様の表に従う。表の流れは上記の共通事前検証を通過した後を表し、同一段階内の未規定の順序を新設しない。
-- 認証・全体アカウント管理APIの独自JSONエラーは[Problem Detailsの共通構造](../common/errors.md#problem-detailsの共通構造)に従う。個別の問題種別を必要としないため `type` は `about:blank`、`title` はHTTP状態に対応する短い説明とする。業務API固有の問題種別・`field`・`latest` は適用しない。安全に項目を特定できない場合は `errors` を省略する。列挙・検証内容の推測に使える詳細は返さない。HTTP境界および個別契約の本文なし拒否は維持する。呼出側はHTTPステータスを使用し、独自JSONエラー本文の妥当性は[Clientの応答検証](../common/validation.md#clientの応答検証)に従って確認する。HTTP境界等で本文が要求されない拒否は、本文の省略だけを理由に応答異常としない。復帰・入力保持は[Web画面の契約](../../web/onboarding.md#cookie専用apiの403からの復帰)および[Windows Clientの認証契約](../../../architecture/windows-authentication.md)に従う。成功応答は各操作の契約、OAuthは[標準エラー形式](oauth.md#失敗応答)に従う。
+- 認証・全体アカウント管理APIの独自JSONエラーは[Problem Detailsの共通構造](../common/errors.md#problem-detailsの共通構造)に従う。個別の問題種別を必要としないため `type` は `about:blank`、`title` はHTTP状態に対応する短い説明とする。業務API固有の問題種別・`field`・`latest` は適用しない。安全に項目を特定できない場合は `errors` を省略する。列挙・検証内容の推測に使える詳細は返さない。HTTP境界および個別契約の本文なし拒否は維持する。呼出側はHTTPステータスを使用し、独自JSONエラー本文の妥当性は[Clientの応答検証](../common/validation.md#clientの応答検証)に従って確認する。HTTP境界等で本文が要求されない拒否は、本文の省略だけを理由に応答異常としない。復帰・入力保持は[Web画面の契約](../../web/common/errors.md#cookie専用apiの403からの復帰)および[Windows Clientの認証契約](../../../architecture/windows-authentication.md)に従う。成功応答は各操作の契約、OAuthは[標準エラー形式](oauth.md#失敗応答)に従う。
 
 | HTTP | 共通の区分 |
 | --- | --- |

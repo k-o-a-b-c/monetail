@@ -40,6 +40,7 @@
 | XAML・コントロール選定 | [winui-design](.agents/skills/winui-design/SKILL.md) |
 | 業務UI | [windows-lob-xaml](.agents/skills/windows-lob-xaml/SKILL.md) |
 | WinUIコードレビュー | [winui-code-review](.agents/skills/winui-code-review/SKILL.md) |
+| Web画面設計・仕様整理・実装・レビュー | [monetail-web-design](.agents/skills/monetail-web-design/SKILL.md)・[modern-web-guidance](.agents/skills/modern-web-guidance/SKILL.md)・[Web画面仕様](docs/specs/web/README.md) |
 | API設計・仕様・実装・レビュー・Codex指示 | [monetail-api-design](.agents/skills/monetail-api-design/SKILL.md)・[API仕様](docs/specs/api/README.md) |
 | API内部設計・実装・リファクタリング・構造レビュー・Codex指示 | 上記に加え[monetail-api-architecture](.agents/skills/monetail-api-architecture/SKILL.md)・[API構成](docs/architecture/api.md) |
 | 新APIのDB仕様・設計・実装・レビュー・Codex指示 | [monetail-db-design](.agents/skills/monetail-db-design/SKILL.md)・[DB仕様](docs/specs/db/README.md) |
@@ -52,8 +53,8 @@
 
 - 正本は1か所とし、他文書から直接リンクする。重複・移管済みの案内専用文書は削除する。番号付き文書名は使わず、DEC等の判断識別子は維持する。
 - 業務規則は[業務仕様](docs/specs/business/README.md#記載範囲記載ルール)へ機能単位で移行する。各層は固有の入出力・検証順序・保証・操作を記載し、移行済み業務規則を再定義しない。未移行の正本は維持する。
-- 確定仕様だけを正本に置く。記載ルールは[API](docs/specs/api/README.md#1-api仕様書の記載範囲)・[DB](docs/specs/db/README.md#db仕様書の記載ルール)・[WinUI](docs/specs/winui/README.md#記載範囲と記述形式)に従う。提案、実装差分、経緯は正本から分離する。
-- 実装・契約変更で差分や状態が変わる場合は同じPRで該当する[API](docs/specs/api/README.md#3-機能別の実装状況契約参照先)・[DB](docs/specs/db/README.md)・[画面](docs/specs/winui/screen-inventory.md)台帳を更新する。入口は変化した行だけ更新する。
+- 確定仕様だけを正本に置く。記載ルールは[API](docs/specs/api/README.md#1-api仕様書の記載範囲)・[DB](docs/specs/db/README.md#db仕様書の記載ルール)・[WinUI](docs/specs/winui/README.md#記載範囲と記述形式)・[Web](docs/specs/web/README.md#記載範囲と記述形式)に従う。提案、実装差分、経緯は正本から分離する。
+- 実装・契約変更で差分や状態が変わる場合は同じPRで該当する[API](docs/specs/api/README.md#3-機能別の実装状況契約参照先)・[DB](docs/specs/db/README.md)・[WinUI画面](docs/specs/winui/screen-inventory.md)・[Web画面](docs/specs/web/screen-inventory.md)台帳を更新する。入口は変化した行だけ更新する。
 - 文書の配置・優先順位は[INDEX](docs/INDEX.md)に従う。旧版・比較・履歴は記録時点の資料とし、[凍結履歴](docs/history/README.md#凍結済み原文)は元コミットを参照する。
 - [テスト・CI](tests/README.md)には検証方針・実行方法の変更だけを反映し、実行結果はPR・CIで管理する。途中経過の文書更新・コミット・再確認を増やさない。同じ指摘が続く場合だけ本書への規約追加を提案する。
 
@@ -62,5 +63,6 @@
 - 基点の関連テスト・成功済みCIを確認し、変更後は[テスト・CI](tests/README.md)に従い影響範囲と必須検証を実施する。全件の重複実行を避け、大きな変更は最小成立ケースから、多数の失敗は代表的な根本原因から調べる。
 - レビューは変更差分と影響範囲を基本とし、認証・データ保全・共有契約に波及する全経路と必要な回帰検証を省略しない。未導入・未実施・未検証を成功扱いしない。
 - CIは原則45〜60秒ごとに状態だけ確認し、失敗箇所のログだけ読む。待機中は文書・PR説明を確認し、ログの対象・結果を追跡できるよう上書きを避ける。
+- コミットは独立した変更目的・責務・レビュー単位で分け、同じ目的の複数ファイルはまとめる。1ファイル1コミットや1PR1コミットを機械的な方針にしない。不要な分割・集約を避ける。
 - 承認済み設計確定時と実装・必要テスト完了時にpushする。長い作業はDraft PRで共有し、mainへのマージは利用者の明示依頼を待つ。
 - 報告は変更概要・検証結果・未解決事項に限定し、引継ぎはブランチ・コミット・PR・検証参照・未完了事項・利用者の制約に絞る。
