@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Monetail.Windows.Client.Tests" />
+    <InternalsVisibleTo Include="Monetail.Windows.Presentation.Tests" />
+    <InternalsVisibleTo Include="Monetail.Windows.Storage.Tests" />
+  </ItemGroup>
+</Project>

@@ -1,9 +1,9 @@
+using Monetail.Windows.Authentication;
 using System.Net;
 using System.Reflection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Monetail.Windows.Client.Transport;
-using Monetail.Windows.Client.Authentication;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Presentation.Receipts;
 using Monetail.Windows.Presentation.Transfers;

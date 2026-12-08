@@ -1,9 +1,9 @@
+using Monetail.Windows.Authentication;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Monetail.Windows.Client;
-using Monetail.Windows.Client.Authentication;
 using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Presentation.Connection;
 using Monetail.WinUI.Views.Authentication;
@@ -103,7 +103,7 @@ internal sealed class AuthenticationFlow(
     private CancellationTokenSource ConnectionTimeout()
     {
         var timeout = CancellationTokenSource.CreateLinkedTokenSource(windowLifetime);
-        timeout.CancelAfter(MonetailApiClient.ConnectionTimeout);
+        timeout.CancelAfter(AuthenticationConnection.ConnectionTimeout);
         return timeout;
     }
 
@@ -239,24 +239,19 @@ internal sealed class AuthenticationFlow(
             try
             {
                 connection.ReloadEndpointForLogin();
-                var session = connection.Session;
-                var attempt = await session.BeginLoginAsync(cancellation.Token);
-                cancellation.Token.ThrowIfCancellationRequested();
                 AuthenticatedAccount? account;
-                await using (var login = new BrowserOAuthLogin(connection.Api, connection.Endpoint!))
+                await using (var login = await connection.Authentication.BeginLoginAsync(cancellation.Token))
                 {
                     browserLogin = login;
                     RenderLogin();
                     await OpenBrowserAsync();
-                    // 利用者のブラウザー操作待ちには10秒の接続期限を適用しない。
-                    var acquired = await login.CompleteAsync(cancellation.Token);
-                    cancellation.Token.ThrowIfCancellationRequested();
-                    // URL再表示/利用者取消は止めるが、Page離脱/Window終了の取消は検証完了まで保持する。
-                    browserLogin = null;
-                    RenderLogin();
-                    if (!ReferenceEquals(session, connection.Session))
-                        throw new AuthenticationContextChangedException();
-                    account = await session.AcceptLoginAsync(attempt, acquired, cancellation.Token);
+                    // ブラウザー操作の待機中は接続期限を適用しない。
+                    account = await login.CompleteAsync(() =>
+                    {
+                        // コード交換後は、Page離脱/Window終了の取消だけを残す。
+                        browserLogin = null;
+                        RenderLogin();
+                    }, cancellation.Token);
                     cancellation.Token.ThrowIfCancellationRequested();
                 }
                 browserLogin = null;

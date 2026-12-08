@@ -5,6 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../Monetail.Windows.Authentication/Monetail.Windows.Authentication.csproj" />
     <ProjectReference Include="../Monetail.Windows.Client/Monetail.Windows.Client.csproj" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
   </ItemGroup>

@@ -1,3 +1,4 @@
+using Monetail.Windows.Authentication;
 using System.Globalization;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
@@ -6,7 +7,6 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
 using Monetail.WinUI.Input;
-using Monetail.Windows.Client.Authentication;
 using Monetail.Windows.Client.Input;
 using Monetail.Windows.Client.Transfers;
 using Monetail.Windows.Client.Transport;

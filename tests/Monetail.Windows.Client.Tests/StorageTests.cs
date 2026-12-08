@@ -1,3 +1,4 @@
+using Monetail.Windows.Authentication;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -70,7 +71,7 @@ public sealed class StorageTests : IDisposable
         using var protector = new TestProtector();
         var store = new FileTokenStore(directory, protector);
         store.Save(endpoint, tokens);
-        Assert.Throws<Monetail.Windows.Client.Authentication.AuthenticationContextChangedException>(
+        Assert.Throws<AuthenticationContextChangedException>(
             () => store.Load(ApiEndpoint.Parse("https://different.example")));
         Assert.True(File.Exists(TokenPath));
         Assert.Equal(tokens.AccessToken, store.Load(endpoint)!.AccessToken);
@@ -149,8 +150,8 @@ public sealed class StorageTests : IDisposable
         File.WriteAllBytes(TokenPath, original.Protect(Encoding.UTF8.GetBytes("{bad-json}")));
         using var http = new HttpClient();
         var store = new FileTokenStore(directory, undecryptable ? other : original);
-        var session = new Monetail.Windows.Client.Authentication.ClientSession(
-            new Monetail.Windows.Client.Transport.MonetailApiClient(endpoint, http), endpoint, store);
+        var session = new ClientSession(
+            new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, store);
 
         Assert.False(session.HasSavedAuthentication());
         Assert.False(File.Exists(TokenPath));
@@ -166,10 +167,10 @@ public sealed class StorageTests : IDisposable
         var before = File.ReadAllBytes(TokenPath);
         using var http = new HttpClient();
         var other = ApiEndpoint.Parse("https://other.example");
-        var session = new Monetail.Windows.Client.Authentication.ClientSession(
-            new Monetail.Windows.Client.Transport.MonetailApiClient(other, http), other, store);
+        var session = new ClientSession(
+            new AuthenticationApiClient(other, http, "monetail-windows"), other, store);
 
-        Assert.Throws<Monetail.Windows.Client.Authentication.AuthenticationContextChangedException>(
+        Assert.Throws<AuthenticationContextChangedException>(
             () => session.HasSavedAuthentication());
         Assert.Equal(before, File.ReadAllBytes(TokenPath));
     }
@@ -181,8 +182,8 @@ public sealed class StorageTests : IDisposable
         var first = new FileTokenStore(directory, protector);
         var second = new FileTokenStore(Path.Combine(directory, "."), protector);
         using var http = new HttpClient();
-        var session = new Monetail.Windows.Client.Authentication.ClientSession(
-            new Monetail.Windows.Client.Transport.MonetailApiClient(endpoint, http), endpoint, second);
+        var session = new ClientSession(
+            new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, second);
 
         using (await first.AcquireAsync(default))
         {

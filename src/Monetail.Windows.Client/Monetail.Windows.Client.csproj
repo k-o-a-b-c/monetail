@@ -5,9 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="System.Security.Cryptography.ProtectedData" />
-  </ItemGroup>
-  <ItemGroup>
+    <ProjectReference Include="../Monetail.Windows.Authentication/Monetail.Windows.Authentication.csproj" />
     <ProjectReference Include="../Monetail.Calculations/Monetail.Calculations.csproj" />
   </ItemGroup>
 </Project>

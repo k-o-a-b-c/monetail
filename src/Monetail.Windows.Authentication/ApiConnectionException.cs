@@ -1,4 +1,4 @@
-namespace Monetail.Windows.Client.Transport;
+namespace Monetail.Windows.Authentication;
 
 /// <summary>通信障害と不正な応答。保存済み認証の失効とは区別する。</summary>
 public sealed class ApiConnectionException : Exception

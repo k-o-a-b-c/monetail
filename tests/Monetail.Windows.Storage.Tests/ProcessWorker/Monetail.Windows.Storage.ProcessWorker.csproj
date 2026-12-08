@@ -8,6 +8,6 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../../src/Monetail.Windows.Client/Monetail.Windows.Client.csproj" />
+    <ProjectReference Include="../../../src/Monetail.Windows.Authentication/Monetail.Windows.Authentication.csproj" />
   </ItemGroup>
 </Project>

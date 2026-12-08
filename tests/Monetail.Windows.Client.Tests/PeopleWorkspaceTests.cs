@@ -1,9 +1,9 @@
+using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Monetail.Windows.Client;
-using Monetail.Windows.Client.Authentication;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
 using Xunit;
@@ -232,7 +232,7 @@ public sealed class PeopleWorkspaceTests
                 return respond(request);
             }));
             var api = new MonetailApiClient(endpoint, http);
-            Workspace = new(api, new(api, endpoint, Store), LedgerId);
+            Workspace = new(api, new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), LedgerId);
         }
         public void Dispose() => http.Dispose();
     }

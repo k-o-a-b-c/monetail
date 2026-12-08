@@ -1,7 +1,7 @@
+using Monetail.Windows.Authentication;
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
-using Monetail.Windows.Client.Authentication;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
 using Xunit;

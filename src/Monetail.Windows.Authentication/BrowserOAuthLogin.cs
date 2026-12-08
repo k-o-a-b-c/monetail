@@ -2,15 +2,16 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
-using Monetail.Windows.Client.Transport;
 
-namespace Monetail.Windows.Client.Authentication;
+namespace Monetail.Windows.Authentication;
 
 /// <summary>外部ブラウザーと、実行中だけ開くIPv4ループバックで認可コードを受け取る。</summary>
 public sealed class BrowserOAuthLogin : IAsyncDisposable
 {
-    private readonly MonetailApiClient api;
+    private readonly AuthenticationApiClient api;
     private readonly TcpListener listener;
+    private readonly string displayName;
+    private readonly Func<TokenSet, CancellationToken, Task<AuthenticatedAccount?>> acceptLogin;
     private readonly string verifier = Base64Url(RandomNumberGenerator.GetBytes(32));
     private readonly string state = Base64Url(RandomNumberGenerator.GetBytes(32));
     private int started;
@@ -19,9 +20,12 @@ public sealed class BrowserOAuthLogin : IAsyncDisposable
     public Uri AuthorizationUri { get; }
     public Uri RedirectUri { get; }
 
-    public BrowserOAuthLogin(MonetailApiClient api, ApiEndpoint endpoint)
+    internal BrowserOAuthLogin(AuthenticationApiClient api, ApiEndpoint endpoint, AuthenticationApplication application,
+        Func<TokenSet, CancellationToken, Task<AuthenticatedAccount?>> acceptLogin)
     {
         this.api = api;
+        this.acceptLogin = acceptLogin;
+        displayName = WebUtility.HtmlEncode(application.DisplayName);
         listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Server.ExclusiveAddressUse = true;
         listener.Start();
@@ -29,15 +33,24 @@ public sealed class BrowserOAuthLogin : IAsyncDisposable
         var challenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
         var query = new Dictionary<string, string>
         {
-            ["client_id"] = MonetailApiClient.ClientId, ["response_type"] = "code", ["response_mode"] = "query",
-            ["redirect_uri"] = RedirectUri.AbsoluteUri, ["scope"] = "monetail-api offline_access",
+            ["client_id"] = application.ClientId, ["response_type"] = "code", ["response_mode"] = "query",
+            ["redirect_uri"] = RedirectUri.AbsoluteUri, ["scope"] = application.ApiScope + " offline_access",
             ["code_challenge"] = challenge, ["code_challenge_method"] = "S256", ["state"] = state
         };
         AuthorizationUri = new Uri(endpoint.Resolve("connect/authorize").AbsoluteUri + "?" +
             string.Join("&", query.Select(pair => Uri.EscapeDataString(pair.Key) + "=" + Uri.EscapeDataString(pair.Value))));
     }
 
-    public async Task<TokenSet> CompleteAsync(CancellationToken cancellationToken = default)
+    public async Task<AuthenticatedAccount?> CompleteAsync(Action? exchangeCompleted = null,
+        CancellationToken cancellationToken = default)
+    {
+        var tokens = await ExchangeAsync(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        exchangeCompleted?.Invoke();
+        return await acceptLogin(tokens, cancellationToken);
+    }
+
+    internal async Task<TokenSet> ExchangeAsync(CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (Interlocked.Exchange(ref started, 1) != 0) throw new InvalidOperationException("認証待ちは一度だけ開始できます。");
@@ -123,12 +136,12 @@ public sealed class BrowserOAuthLogin : IAsyncDisposable
         return true;
     }
 
-    private static async Task ReplySafelyAsync(NetworkStream stream, bool success, bool accepted, CancellationToken cancellationToken)
+    private async Task ReplySafelyAsync(NetworkStream stream, bool success, bool accepted, CancellationToken cancellationToken)
     {
         const string script = "window.close();";
-        var message = success ? "認証が完了しました。このタブを閉じて、Monetailに戻ってください。" :
-            accepted ? "認証を完了できませんでした。Monetailに戻って、もう一度ログインしてください。" : "この認証要求を受け付けられません。";
-        var body = Encoding.UTF8.GetBytes("<!doctype html><html lang=\"ja\"><meta charset=\"utf-8\"><title>Monetail</title>" +
+        var message = success ? $"認証が完了しました。このタブを閉じて、{displayName}に戻ってください。" :
+            accepted ? $"認証を完了できませんでした。{displayName}に戻って、もう一度ログインしてください。" : "この認証要求を受け付けられません。";
+        var body = Encoding.UTF8.GetBytes($"<!doctype html><html lang=\"ja\"><meta charset=\"utf-8\"><title>{displayName}</title>" +
             "<p>" + message + "</p>" + (success ? "<script>" + script + "</script>" : "") + "</html>");
         var scriptHash = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(script)));
         var headers = Encoding.ASCII.GetBytes($"HTTP/1.1 {(accepted ? "200 OK" : "400 Bad Request")}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {body.Length}\r\nConnection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; script-src 'sha256-{scriptHash}'; base-uri 'none'; frame-ancestors 'none'\r\n\r\n");

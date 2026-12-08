@@ -1,3 +1,4 @@
+using Monetail.Windows.Authentication;
 using Monetail.Windows.Presentation.Management;
 using Monetail.Windows.Presentation.Receipts;
 using System.Net;

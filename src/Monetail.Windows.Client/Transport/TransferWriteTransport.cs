@@ -1,3 +1,4 @@
+using Monetail.Windows.Authentication;
 using System.Net;
 using System.Text.Json.Serialization;
 using Monetail.Windows.Client.Ledgers;
@@ -34,7 +35,7 @@ public sealed partial class MonetailApiClient
         Guid? createdId = null;
         try
         {
-            await SendResponseAsync(method, path, access, null, false, token, async (content, ct) =>
+            await SendResponseAsync(method, path, access, token, async (content, ct) =>
             {
                 await using var stream = await content.ReadAsStreamAsync(ct);
                 if (await stream.ReadAsync(new byte[1], ct) != 0) throw new ApiConnectionException();

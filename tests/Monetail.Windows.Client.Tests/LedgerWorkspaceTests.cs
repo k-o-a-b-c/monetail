@@ -1,7 +1,7 @@
+using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Monetail.Windows.Client.Authentication;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
 using Xunit;
@@ -228,7 +228,7 @@ public sealed class LedgerWorkspaceTests
                 expiresAtUtc = DateTimeOffset.UtcNow.AddDays(1), verifiedAtUtc = DateTimeOffset.UtcNow });
         }));
         var api = new MonetailApiClient(endpoint, http);
-        var session = new ClientSession(api, endpoint, store);
+        var session = new ClientSession(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, store);
         Assert.NotNull(await session.RestoreAsync());
         var other = new TokenSet("account-b-access", "account-b-refresh", DateTimeOffset.UtcNow.AddMinutes(10));
         store.Current = other;
@@ -253,7 +253,7 @@ public sealed class LedgerWorkspaceTests
             }));
             var endpoint = ApiEndpoint.Parse("https://synthetic-api.example");
             var api = new MonetailApiClient(endpoint, http);
-            Workspace = new LedgerWorkspace(api, new ClientSession(api, endpoint, Store));
+            Workspace = new LedgerWorkspace(api, new ClientSession(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store));
         }
         public void Dispose() => http.Dispose();
     }
@@ -282,7 +282,7 @@ public sealed class LedgerWorkspaceTests
             return new(HttpStatusCode.Unauthorized);
         }));
         var api = new MonetailApiClient(endpoint, http);
-        var session = new ClientSession(api, endpoint, store);
+        var session = new ClientSession(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, store);
         Assert.NotNull(await session.RestoreAsync());
         await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => new LedgerWorkspace(api, session).OpenAsync(First.LedgerId));
         Assert.Same(other, store.Current);

@@ -1,5 +1,5 @@
+using Monetail.Windows.Authentication;
 using System.Net;
-using Monetail.Windows.Client.Authentication;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Presentation.Records;
@@ -31,7 +31,7 @@ public sealed partial class ReceiptEditorViewModel
         recovery = RecoveryPhase.Login;
         recoveryLoading?.Cancel();
         Context?.Masters.Clear();
-        Context?.Session.TaxRates.Clear();
+        Context?.Api.TaxRates.Clear();
         TaxHistory = null;
         Refresh();
     }
@@ -44,7 +44,7 @@ public sealed partial class ReceiptEditorViewModel
         recovery = RecoveryPhase.Loading;
         bool Current() => !loading.IsCancellationRequested && ReferenceEquals(Context, context) && recovery == RecoveryPhase.Loading;
         context.Masters.Clear();
-        context.Session.TaxRates.Clear();
+        context.Api.TaxRates.Clear();
         TaxHistory = null;
         Refresh();
         try

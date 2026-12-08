@@ -1,14 +1,20 @@
+using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Http.Json;
-using Monetail.Windows.Client;
-using Monetail.Windows.Client.Authentication;
-using Monetail.Windows.Client.Transport;
 
 var directory = args[0];
 var mode = args[1];
+if (mode == "independent")
+{
+    await IndependentAuthenticationScenario.RunAsync(directory);
+    Console.WriteLine("independent-authentication-complete");
+    return;
+}
+
+var application = new AuthenticationApplication("monetail-windows", "monetail-api", "Monetail", "Monetail.Windows.Authentication.v1");
 var settings = new ClientSettingsStore(directory);
 var endpoint = settings.Load() ?? throw new InvalidOperationException("接続先を保存してください。");
-var store = new FileTokenStore(directory, new DpapiDataProtector());
+var store = new FileTokenStore(directory, new DpapiDataProtector(application.DataProtectionId));
 if (mode is "hold" or "replace")
 {
     using var lease = await store.AcquireAsync(default);
@@ -20,10 +26,20 @@ if (mode is "hold" or "replace")
 else
 {
     using var http = new HttpClient(new Server(mode));
-    var session = new ClientSession(new MonetailApiClient(endpoint, http), endpoint, store, settings: settings);
+    using var connection = new AuthenticationConnection(application, directory, http);
+    connection.LoadSettings();
+    var session = connection.Session!;
     try
     {
-        Console.WriteLine(await session.RestoreAsync() is not null ? "restored" : "missing");
+        if (mode == "logout")
+        {
+            await session.LogoutAsync();
+            Console.WriteLine("logged-out");
+        }
+        else
+        {
+            Console.WriteLine(await session.RestoreAsync() is not null ? "restored" : "missing");
+        }
     }
     catch (AuthenticationContextChangedException)
     {
@@ -65,6 +81,8 @@ file sealed class Server(string mode) : HttpMessageHandler
                         verifiedAtUtc = DateTimeOffset.UtcNow
                     })
                 };
+            case "/auth/logout":
+                return new(HttpStatusCode.NoContent);
             default:
                 throw new InvalidOperationException("想定外の通信です。");
         }

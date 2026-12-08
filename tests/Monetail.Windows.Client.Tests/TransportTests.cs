@@ -1,9 +1,9 @@
+using Monetail.Windows.Authentication;
 using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Monetail.Windows.Client;
-using Monetail.Windows.Client.Authentication;
 using Monetail.Windows.Client.Transport;
 using Xunit;
 
@@ -23,7 +23,7 @@ public sealed class TransportTests
             Assert.Null(request.Headers.Authorization);
             return Metadata();
         });
-        var api = new MonetailApiClient(Endpoint, http);
+        var api = new AuthenticationApiClient(Endpoint, http, "monetail-windows");
 
         await api.CheckConnectionAsync(CancellationToken.None);
 
@@ -41,7 +41,7 @@ public sealed class TransportTests
     public async Task ConnectionRejectsMetadataThatWouldChangeOAuthDestination(string field, string value)
     {
         using var http = CreateHttp(_ => Metadata(field, value));
-        var api = new MonetailApiClient(Endpoint, http);
+        var api = new AuthenticationApiClient(Endpoint, http, "monetail-windows");
 
         await Assert.ThrowsAsync<ApiConnectionException>(() => api.CheckConnectionAsync(CancellationToken.None));
     }
@@ -52,7 +52,7 @@ public sealed class TransportTests
     public async Task ConnectionRequiresAuthorizationCodeAndS256Capabilities(string field)
     {
         using var http = CreateHttp(_ => Metadata(field, Array.Empty<string>()));
-        var api = new MonetailApiClient(Endpoint, http);
+        var api = new AuthenticationApiClient(Endpoint, http, "monetail-windows");
 
         await Assert.ThrowsAsync<ApiConnectionException>(() => api.CheckConnectionAsync(CancellationToken.None));
     }
@@ -70,7 +70,7 @@ public sealed class TransportTests
             form = ParseForm(await request.Content.ReadAsStringAsync());
             return TokenResponse();
         });
-        var api = new MonetailApiClient(Endpoint, http);
+        var api = new AuthenticationApiClient(Endpoint, http, "monetail-windows");
         var callback = new Uri("http://127.0.0.1:45678/callback/");
 
         var tokens = await api.ExchangeCodeAsync("single-use-code", "verifier-value", callback, CancellationToken.None);
@@ -95,7 +95,7 @@ public sealed class TransportTests
             form = ParseForm(await request.Content!.ReadAsStringAsync());
             return TokenResponse();
         });
-        var api = new MonetailApiClient(Endpoint, http);
+        var api = new AuthenticationApiClient(Endpoint, http, "monetail-windows");
 
         await api.RefreshAsync("existing-refresh", CancellationToken.None);
 
@@ -119,13 +119,25 @@ public sealed class TransportTests
             return Json(new { authUserId = id, displayName = "合成アカウント", expiresAtUtc = deadline,
                 verifiedAtUtc = DateTimeOffset.Parse("2026-10-29T10:00:00Z") });
         });
-        var api = new MonetailApiClient(Endpoint, http);
+        var api = new AuthenticationApiClient(Endpoint, http, "monetail-windows");
 
         var account = await api.GetCurrentUserAsync("access-value", CancellationToken.None);
 
         Assert.Equal(id, account.AuthUserId);
         Assert.Equal("合成アカウント", account.DisplayName);
         Assert.Equal(deadline, account.ExpiresAtUtc);
+    }
+
+    [Fact]
+    public async Task AccountResponseRetainsThe64KiBStreamingLimit()
+    {
+        using var http = CreateHttp(_ => new(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(new byte[65537])
+        });
+        var api = new AuthenticationApiClient(Endpoint, http, "monetail-windows");
+
+        await Assert.ThrowsAsync<ApiConnectionException>(() => api.GetCurrentUserAsync("access-value"));
     }
 
     [Theory]
@@ -143,7 +155,7 @@ public sealed class TransportTests
         if (value is not null)
             body["displayName"] = JsonNode.Parse(value);
         using var http = CreateHttp(_ => Json(body));
-        var api = new MonetailApiClient(Endpoint, http);
+        var api = new AuthenticationApiClient(Endpoint, http, "monetail-windows");
 
         await Assert.ThrowsAsync<ApiConnectionException>(() => api.GetCurrentUserAsync("access-value", CancellationToken.None));
     }
@@ -159,7 +171,7 @@ public sealed class TransportTests
             Assert.Equal("access-value", request.Headers.Authorization.Parameter);
             return new(HttpStatusCode.NoContent);
         });
-        var api = new MonetailApiClient(Endpoint, http);
+        var api = new AuthenticationApiClient(Endpoint, http, "monetail-windows");
 
         await api.LogoutAsync("access-value", CancellationToken.None);
     }
@@ -168,7 +180,7 @@ public sealed class TransportTests
     public async Task UnauthorizedSessionIsAuthenticationRejection()
     {
         using var http = CreateHttp(_ => new(HttpStatusCode.Unauthorized));
-        var api = new MonetailApiClient(Endpoint, http);
+        var api = new AuthenticationApiClient(Endpoint, http, "monetail-windows");
 
         await Assert.ThrowsAsync<AuthenticationRejectedException>(() => api.GetCurrentUserAsync("expired", CancellationToken.None));
     }
@@ -177,7 +189,7 @@ public sealed class TransportTests
     public async Task InvalidRefreshGrantIsAuthenticationRejection()
     {
         using var http = CreateHttp(_ => Json(new { error = "invalid_grant" }, HttpStatusCode.BadRequest));
-        var api = new MonetailApiClient(Endpoint, http);
+        var api = new AuthenticationApiClient(Endpoint, http, "monetail-windows");
 
         await Assert.ThrowsAsync<AuthenticationRejectedException>(() => api.RefreshAsync("revoked", CancellationToken.None));
     }
@@ -186,7 +198,7 @@ public sealed class TransportTests
     public async Task ServerFailureDoesNotBecomeAuthenticationRejection()
     {
         using var http = CreateHttp(_ => Json(new { error = "invalid_grant" }, HttpStatusCode.ServiceUnavailable));
-        var api = new MonetailApiClient(Endpoint, http);
+        var api = new AuthenticationApiClient(Endpoint, http, "monetail-windows");
 
         await Assert.ThrowsAsync<ApiConnectionException>(() => api.RefreshAsync("keep-this-refresh", CancellationToken.None));
     }
@@ -202,7 +214,7 @@ public sealed class TransportTests
             response.Headers.Location = new Uri("https://other.example.test/auth/me");
             return response;
         });
-        var api = new MonetailApiClient(Endpoint, http);
+        var api = new AuthenticationApiClient(Endpoint, http, "monetail-windows");
 
         await Assert.ThrowsAsync<ApiConnectionException>(() => api.GetCurrentUserAsync("do-not-forward", CancellationToken.None));
         Assert.Equal(1, calls);
@@ -219,7 +231,7 @@ public sealed class TransportTests
     public async Task InvalidTokenResponsesAreProtocolFailures(string payload)
     {
         using var http = CreateHttp(_ => new(HttpStatusCode.OK) { Content = new StringContent(payload, Encoding.UTF8, "application/json") });
-        var api = new MonetailApiClient(Endpoint, http);
+        var api = new AuthenticationApiClient(Endpoint, http, "monetail-windows");
 
         await Assert.ThrowsAsync<ApiConnectionException>(() => api.RefreshAsync("existing-refresh", CancellationToken.None));
     }
@@ -242,7 +254,7 @@ public sealed class TransportTests
     {
         var payload = "{\"access_token\":\"value\",\"token_type\":\"bearer\",\"expires_in\":900" + suffix + "}";
         using var http = CreateHttp(_ => new(HttpStatusCode.OK) { Content = new StringContent(payload, Encoding.UTF8, "application/json") });
-        var api = new MonetailApiClient(Endpoint, http);
+        var api = new AuthenticationApiClient(Endpoint, http, "monetail-windows");
         await Assert.ThrowsAsync<ApiConnectionException>(() => codeExchange
             ? api.ExchangeCodeAsync("code", "verifier", new Uri("http://127.0.0.1:45678/callback/"))
             : api.RefreshAsync("existing-refresh"));
@@ -252,7 +264,7 @@ public sealed class TransportTests
     public async Task CodeGrantCanOmitRefreshAndIgnoreUnknownFields()
     {
         using var http = CreateHttp(_ => Json(new { access_token = "value", token_type = "bEaReR", expires_in = 900, extension = true }));
-        var tokens = await new MonetailApiClient(Endpoint, http)
+        var tokens = await new AuthenticationApiClient(Endpoint, http, "monetail-windows")
             .ExchangeCodeAsync("code", "verifier", new Uri("http://127.0.0.1:45678/callback/"));
         Assert.Equal("value", tokens.AccessToken);
         Assert.Null(tokens.RefreshToken);
@@ -266,14 +278,14 @@ public sealed class TransportTests
     public async Task InvalidHttpOrJsonDoesNotBecomeSuccessOrDefinitiveRejection(HttpStatusCode status, string payload)
     {
         using var http = CreateHttp(_ => new(status) { Content = new StringContent(payload, Encoding.UTF8, "application/json") });
-        await Assert.ThrowsAsync<ApiConnectionException>(() => new MonetailApiClient(Endpoint, http).RefreshAsync("original"));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => new AuthenticationApiClient(Endpoint, http, "monetail-windows").RefreshAsync("original"));
     }
 
     [Fact]
     public async Task UnauthorizedConnectionCheckIsNotEvidenceOfExpiredCredentials()
     {
         using var http = CreateHttp(_ => new(HttpStatusCode.Unauthorized));
-        var api = new MonetailApiClient(Endpoint, http);
+        var api = new AuthenticationApiClient(Endpoint, http, "monetail-windows");
         await Assert.ThrowsAsync<ApiConnectionException>(() => api.CheckConnectionAsync());
     }
 
@@ -281,7 +293,7 @@ public sealed class TransportTests
     public async Task UnauthorizedTokenEndpointIsConfigurationFailureRatherThanInvalidGrant()
     {
         using var http = CreateHttp(_ => new(HttpStatusCode.Unauthorized));
-        var api = new MonetailApiClient(Endpoint, http);
+        var api = new AuthenticationApiClient(Endpoint, http, "monetail-windows");
         await Assert.ThrowsAsync<ApiConnectionException>(() => api.RefreshAsync("retain-refresh"));
     }
 
@@ -292,7 +304,7 @@ public sealed class TransportTests
         {
             Content = new StringContent(new string('x', 65_537))
         });
-        var api = new MonetailApiClient(Endpoint, http);
+        var api = new AuthenticationApiClient(Endpoint, http, "monetail-windows");
         await Assert.ThrowsAsync<ApiConnectionException>(() => api.RefreshAsync("retain-refresh"));
     }
 

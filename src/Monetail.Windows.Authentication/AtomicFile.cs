@@ -1,4 +1,4 @@
-namespace Monetail.Windows.Client;
+namespace Monetail.Windows.Authentication;
 
 internal static class AtomicFile
 {

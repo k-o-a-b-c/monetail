@@ -4,6 +4,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../Monetail.Windows.Authentication/Monetail.Windows.Authentication.csproj" />
     <ProjectReference Include="../Monetail.Windows.Client/Monetail.Windows.Client.csproj" />
     <ProjectReference Include="../Monetail.Windows.Presentation/Monetail.Windows.Presentation.csproj" />
   </ItemGroup>

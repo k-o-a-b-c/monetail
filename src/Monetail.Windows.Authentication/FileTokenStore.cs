@@ -1,8 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using Monetail.Windows.Client.Authentication;
 
-namespace Monetail.Windows.Client;
+namespace Monetail.Windows.Authentication;
 
 public sealed class FileTokenStore(string directory, IDataProtector protector) : ITokenStore
 {

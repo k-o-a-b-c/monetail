@@ -1,3 +1,4 @@
+using Monetail.Windows.Authentication;
 using System.Net;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Receipts;
@@ -179,7 +180,7 @@ public sealed class ReceiptSavedListTests
     public async Task AuthenticationFailureDuringSavedReadStopsAndRequiresExplicitRetry(bool focus)
     {
         var calls = 0;
-        var failure = new Monetail.Windows.Client.Authentication.AuthenticationRejectedException();
+        var failure = new AuthenticationRejectedException();
         var saved = ReceiptListViewModelTests.Rows(500, 1)[0];
         using var model = Create((q, _) =>
         {

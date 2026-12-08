@@ -1,3 +1,4 @@
+using Monetail.Windows.Authentication;
 using Monetail.Windows.Presentation.Management;
 using System.Net;
 using System.Net.Http.Json;
@@ -320,7 +321,13 @@ public partial class App
             Tokens.Current = new("synthetic-access", "synthetic-refresh", DateTimeOffset.UtcNow.AddMinutes(10));
         }
 
-        internal ClientConnection CreateConnection() => new(Settings, Tokens, new HttpClient(this), async uri =>
+        internal ClientConnection CreateConnection()
+        {
+            var http = new HttpClient(this);
+            return new(new AuthenticationConnection(ClientConnection.Application, Settings, Tokens, http), http, OpenBrowserAsync);
+        }
+
+        private async Task<bool> OpenBrowserAsync(Uri uri)
         {
             AuthorizationUri = uri;
             BrowserOpens++;
@@ -335,7 +342,7 @@ public partial class App
                 await Task.Yield();
             }
             return true;
-        });
+        }
 
         private static async Task SendCallbackAsync(HttpClient callback, Uri uri)
         {

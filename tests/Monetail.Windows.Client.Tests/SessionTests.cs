@@ -1,7 +1,7 @@
+using Monetail.Windows.Authentication;
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using Monetail.Windows.Client.Authentication;
 using Monetail.Windows.Client.Transport;
 using Xunit;
 
@@ -571,7 +571,7 @@ public sealed class SessionTests
     }
 
     private static ClientSession Session(HttpClient http, ITokenStore store) =>
-        new(new MonetailApiClient(Endpoint, http, new FixedTime()), Endpoint, store, new FixedTime());
+        new(new AuthenticationApiClient(Endpoint, http, "monetail-windows", new FixedTime()), Endpoint, store, new FixedTime());
 
     private static TokenSet Saved(int remainingSeconds = 300) => new("old-access", "old-refresh", Now.AddSeconds(remainingSeconds));
 

@@ -1,3 +1,4 @@
+using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -21,7 +22,7 @@ public sealed record PaymentMethodOrderInfo(Guid OwnerPersonId, Guid OrderRevisi
 public sealed class PaymentMethodRequestException(HttpStatusCode status, string? code, string? field,
     PaymentMethodInfo? latestPaymentMethod = null, PaymentMethodsInfo? latestPaymentMethods = null,
     PaymentMethodOrderInfo? latestOrder = null, PeoplePermissions? permissions = null)
-    : Exception("支払方法の操作を完了できませんでした。")
+    : DefiniteApiResponseException("支払方法の操作を完了できませんでした。")
 {
     public HttpStatusCode StatusCode { get; } = status;
     public string? Code { get; } = code;
@@ -88,7 +89,7 @@ public sealed partial class MonetailApiClient
         PaymentConflict conflict, CancellationToken token, PaymentMethodInfo? row = null, Guid? owner = null)
     {
         using var body = input is null ? null : JsonContent.Create(input);
-        return Parse(await SendAsync(method, path, access, null, false, token, body,
+        return Parse(await SendAsync(method, path, access, token, body,
             (status, bytes) => ReadPaymentFailure(status, bytes, conflict, row, owner)));
     }
     private static PaymentMethodRequestException ReadPaymentFailure(HttpStatusCode status, byte[] bytes,

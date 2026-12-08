@@ -1,3 +1,4 @@
+using Monetail.Windows.Authentication;
 using Monetail.WinUI.Views.Management;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;

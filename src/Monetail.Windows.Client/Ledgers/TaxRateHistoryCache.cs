@@ -1,4 +1,4 @@
-using Monetail.Windows.Client.Authentication;
+using Monetail.Windows.Authentication;
 using Monetail.Windows.Client.Transport;
 
 namespace Monetail.Windows.Client.Ledgers;
@@ -47,7 +47,12 @@ public sealed class TaxRatesWorkspace(MonetailApiClient api, ClientSession sessi
     public Task<TaxRatesInfo> ListAsync(CancellationToken token = default) =>
         session.ExecuteAuthenticatedAsync(async (access, ct) =>
         {
-            var result = await session.TaxRates.GetAsync(t => api.ListTaxRatesAsync(access, ledgerId, t), ct);
+            var result = await api.TaxRates.GetAsync(async cacheToken =>
+            {
+                var history = await api.ListTaxRatesAsync(access, ledgerId, cacheToken);
+                session.EnsureCurrentContext();
+                return history;
+            }, ct);
             session.EnsureCurrentContext();
             return result;
         }, token);
