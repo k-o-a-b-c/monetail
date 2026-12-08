@@ -12,9 +12,6 @@ internal sealed class ClientConnection(AuthenticationConnection authentication, 
     internal static readonly AuthenticationApplication Application =
         new("monetail-windows", "monetail-api", "Monetail", "Monetail.Windows.Authentication.v1");
 
-    private ClientSession? subscribedSession;
-    private Action? invalidateTaxRates;
-
     public AuthenticationConnection Authentication => authentication;
     public LedgerMasterCache Masters { get; } = new();
     public ApiEndpoint? Endpoint => authentication.Session?.Endpoint;
@@ -52,27 +49,20 @@ internal sealed class ClientConnection(AuthenticationConnection authentication, 
     private void BindBusinessClient()
     {
         var current = authentication.Session;
-        if (ReferenceEquals(current, subscribedSession))
+        if (ReferenceEquals(current, Api?.Session))
             return;
 
         ReleaseBusinessClient();
         if (current is null)
             return;
 
-        Api = new(current.Endpoint, http);
+        Api = new(current, http);
         Ledgers = new(Api, current);
-        subscribedSession = current;
-        // 通知は発生元接続のキャッシュだけを同期的に破棄する。
-        invalidateTaxRates = Api.TaxRates.Clear;
-        current.AuthenticationInvalidated += invalidateTaxRates;
     }
 
     private void ReleaseBusinessClient()
     {
-        if (subscribedSession is not null)
-            subscribedSession.AuthenticationInvalidated -= invalidateTaxRates;
-        subscribedSession = null;
-        invalidateTaxRates = null;
+        Api?.Dispose();
         Masters.Clear();
         Api = null!;
         Ledgers = null!;

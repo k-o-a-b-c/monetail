@@ -58,7 +58,7 @@ public sealed partial class ReceiptEditorViewModel
             var categories = await new CategoriesWorkspace(context.Api, context.Session, context.LedgerId).ListAsync(loading.Token);
             if (!Current())
                 return null;
-            var taxes = await new TaxRatesWorkspace(context.Api, context.Session, context.LedgerId).ListAsync(loading.Token);
+            var taxes = await new TaxRatesWorkspace(context.Api, context.LedgerId).ListAsync(loading.Token);
             if (!Current())
                 return null;
             var payments = await new PaymentMethodsWorkspace(context.Api, context.Session, context.LedgerId).ListAsync(loading.Token);

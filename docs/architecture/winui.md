@@ -49,7 +49,7 @@
 
 初回の`ConnectionSetupPage`と管理内の接続設定は、共通の`ConnectionSettingsView`を使う。双方向のx:Bind、Enter・IME・フォーカスはView、URLの生入力と検証・Commandは`ConnectionSettingsViewModel`が保持する。URLの解析・検証と接続確認・保存は認証ライブラリに委譲する。`ClientConnection` はホスト固有の設定を渡し、認証ライブラリが所有する現セッションに業務API・ワークスペースを組み合わせる。開発版は `%LOCALAPPDATA%\Monetail` を渡す。製品版の確定方針は[ローカル保存先](#windowsクライアントのローカル保存先)、認証情報の保存・分離は[Windows Clientの認証](windows-authentication.md#ライブラリとホスト)に従う。
 
-税率履歴キャッシュは接続ごとの業務APIクライアントに置く。認証の無効化通知ではそのキャッシュだけを同期的に消去し、認証処理へ再入しない。接続差替え・破棄に伴う無効化後は旧セッションの購読を解除する。取得中に認証が変わった場合や、破棄後に届いた結果は採用しない。
+税率履歴キャッシュと無効化通知の購読は、単一の認証セッションに対応する業務APIクライアントが所有する。認証の無効化通知ではそのキャッシュだけを同期的に消去し、認証処理へ再入しない。業務APIクライアントの破棄時に購読を解除し、取得中に認証が変わった場合や破棄後に届いた結果は採用しない。
 
 `AuthenticationFlow`が認証前のFrame、Page購読、接続設定・認証復元、OAuthの待機・取消、失敗と再試行を所有する。`PrepareInitialDestination`でWindow.Activate前に、接続先と`ClientSession.HasSavedAuthentication`をローカルで確認する。実際に復元するときはトークンを再読込してサーバーで検証する。Windowへトークンを渡さない。[接続・起動の画面仕様](../specs/winui/features/connection.md)
 

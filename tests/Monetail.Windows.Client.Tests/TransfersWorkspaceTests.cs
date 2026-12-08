@@ -51,7 +51,7 @@ public sealed partial class TransfersWorkspaceTests
         {
             var endpoint = ApiEndpoint.Parse("https://synthetic-transfer.example");
             http = new(new Handler((request, token) => { Requests.Add((request.RequestUri!.OriginalString, request.Headers.Authorization?.Parameter)); return respond(request, token); }));
-            Api = new(endpoint, http); Session = new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store); Workspace = new(Api, Session, Ledger);
+            Session = new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store); Api = new(Session, http); Workspace = new(Api, Session, Ledger);
         }
         public void Dispose() => http.Dispose();
     }

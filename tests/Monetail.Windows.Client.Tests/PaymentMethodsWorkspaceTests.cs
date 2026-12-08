@@ -308,7 +308,7 @@ public sealed class PaymentMethodsWorkspaceTests
                 if (request.RequestUri.AbsolutePath != "/connect/token") Assert.NotNull(request.Headers.Authorization);
                 Paths.Add((request.Method, request.RequestUri.AbsolutePath)); return respond(request);
             }));
-            var api = new MonetailApiClient(endpoint, http); Workspace = new(api, new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), Ledger);
+            var api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), http); Workspace = new(api, api.Session, Ledger);
         }
         public void Dispose() => http.Dispose();
     }

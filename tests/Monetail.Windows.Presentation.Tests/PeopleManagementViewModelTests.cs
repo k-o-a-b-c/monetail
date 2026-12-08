@@ -147,8 +147,8 @@ public sealed class PeopleManagementViewModelTests
         {
             var endpoint = ApiEndpoint.Parse("https://synthetic-api.example");
             http = new(new Handler(respond));
-            var api = new MonetailApiClient(endpoint, http);
-            Context = new(api, new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, new Store()), new(),
+            var api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, new Store()), http);
+            Context = new(api, api.Session, new(),
                 new(Guid.NewGuid(), "家計簿", "Admin", "r"), Guid.NewGuid(), endpoint.Value, ExecuteAsync);
             Model = new(Context);
         }

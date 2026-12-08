@@ -281,8 +281,8 @@ public sealed class RecordHomeOwnershipTests
                     return Json(new TransferListInfo([new(Guid.NewGuid(), new(2026, 11, 10), "振替", payment, Guid.NewGuid(), 100, null)], null));
                 throw new InvalidOperationException(path);
             }));
-            Api = new(endpoint, http);
             Session = new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, new Store(access));
+            Api = new(Session, http);
         }
         public RecordHomeViewModel Create(CancellationToken token = default) => new(Ledger, new(2026, 11, 10), Cache, Api, Session, token);
         public void Dispose() => http.Dispose();

@@ -116,7 +116,7 @@ public sealed partial class ReceiptsWorkspaceTests
                 Requests.Add((request.Method, request.RequestUri!.OriginalString, request.Content is null ? "" : await request.Content.ReadAsStringAsync(token), request.Headers.Authorization?.Parameter));
                 return await respond(request, token);
             }));
-            var api = new MonetailApiClient(endpoint, http); Workspace = new(api, new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), Ledger);
+            var api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), http); Workspace = new(api, api.Session, Ledger);
         }
         public void Dispose() => http.Dispose();
     }

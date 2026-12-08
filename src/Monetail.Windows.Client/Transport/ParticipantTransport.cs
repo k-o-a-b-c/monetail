@@ -157,7 +157,7 @@ public sealed partial class MonetailApiClient
     private LedgerInvitationInfo ReadInvitation(JsonElement json)
     {
         if (json.ValueKind != JsonValueKind.Object || !Uri.TryCreate(String(json, "url"), UriKind.Absolute, out var url) ||
-            url.GetLeftPart(UriPartial.Authority) != endpoint.BaseUri.GetLeftPart(UriPartial.Authority) ||
+            url.GetLeftPart(UriPartial.Authority) != Endpoint.BaseUri.GetLeftPart(UriPartial.Authority) ||
             url.AbsolutePath != "/ledger-invitation" || url.Query.Length != 0 || url.UserInfo.Length != 0 ||
             !url.Fragment.StartsWith("#token=", StringComparison.Ordinal) || url.Fragment.Length != 50 ||
             url.Fragment[7..].Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_')) ||

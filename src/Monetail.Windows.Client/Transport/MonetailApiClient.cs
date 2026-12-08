@@ -7,11 +7,28 @@ using Monetail.Windows.Client.Ledgers;
 namespace Monetail.Windows.Client.Transport;
 
 /// <summary>固定HTTPS接続先へMonetailの業務要求を送る。</summary>
-public sealed partial class MonetailApiClient(ApiEndpoint endpoint, HttpClient http)
+public sealed partial class MonetailApiClient : IDisposable
 {
     private const int MaximumResponseBytes = 65_536;
 
+    private readonly HttpClient http;
+    private ApiEndpoint Endpoint => Session.Endpoint;
+
+    public MonetailApiClient(ClientSession session, HttpClient http)
+    {
+        Session = session;
+        this.http = http;
+        Session.AuthenticationInvalidated += TaxRates.Clear;
+    }
+
+    public ClientSession Session { get; }
     public TaxRateHistoryCache TaxRates { get; } = new();
+
+    public void Dispose()
+    {
+        TaxRates.End();
+        Session.AuthenticationInvalidated -= TaxRates.Clear;
+    }
 
     private Task<byte[]> SendAsync(HttpMethod method, string path, string? bearer,
         CancellationToken cancellationToken, HttpContent? body = null,
@@ -63,10 +80,10 @@ public sealed partial class MonetailApiClient(ApiEndpoint endpoint, HttpClient h
     private Uri ResolveRequestUri(string path)
     {
         if (!path.EndsWith("%20", StringComparison.Ordinal) || !path.Contains('?'))
-            return endpoint.Resolve(path);
+            return Endpoint.Resolve(path);
 
         // .NET 11のUriは国際化クエリ末尾の%20を落とす。正規化とオリジン確認の後で末尾の区切り文字だけを外す。
-        var canonical = endpoint.Resolve(path + "&").AbsoluteUri;
+        var canonical = Endpoint.Resolve(path + "&").AbsoluteUri;
         return new Uri(canonical[..^1], new UriCreationOptions { DangerousDisablePathAndQueryCanonicalization = true });
     }
 

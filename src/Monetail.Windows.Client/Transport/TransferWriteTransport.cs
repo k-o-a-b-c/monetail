@@ -57,8 +57,8 @@ public sealed partial class MonetailApiClient
         var path = values[0];
         if (!path.StartsWith('/'))
         {
-            if (!Uri.TryCreate(path, UriKind.Absolute, out var uri) || !uri.IsWellFormedOriginalString() || uri.Scheme != endpoint.BaseUri.Scheme ||
-                uri.Authority != endpoint.BaseUri.Authority || uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0) throw new ApiConnectionException();
+            if (!Uri.TryCreate(path, UriKind.Absolute, out var uri) || !uri.IsWellFormedOriginalString() || uri.Scheme != Endpoint.BaseUri.Scheme ||
+                uri.Authority != Endpoint.BaseUri.Authority || uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0) throw new ApiConnectionException();
             var start = path.IndexOf('/', path.IndexOf("://", StringComparison.Ordinal) + 3);
             path = start < 0 ? "" : path[start..];
         }

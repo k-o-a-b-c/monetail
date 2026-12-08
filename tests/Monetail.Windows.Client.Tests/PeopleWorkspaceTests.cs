@@ -231,8 +231,8 @@ public sealed class PeopleWorkspaceTests
                 Paths.Add((request.Method, request.RequestUri.AbsolutePath));
                 return respond(request);
             }));
-            var api = new MonetailApiClient(endpoint, http);
-            Workspace = new(api, new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), LedgerId);
+            var api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), http);
+            Workspace = new(api, api.Session, LedgerId);
         }
         public void Dispose() => http.Dispose();
     }

@@ -8,15 +8,38 @@ public sealed class TaxRateHistoryCache
 {
     private readonly object gate = new();
     private long generation;
+    private bool ended;
     private TaxRatesInfo? value;
     private Task<TaxRatesInfo>? pending;
     public TaxRatesInfo? Current { get { lock (gate) return value; } }
-    public void Clear() { lock (gate) { generation++; value = null; pending = null; } }
+    public void Clear()
+    {
+        lock (gate)
+            InvalidateLocked();
+    }
+
+    internal void End()
+    {
+        lock (gate)
+        {
+            ended = true;
+            InvalidateLocked();
+        }
+    }
+
+    private void InvalidateLocked()
+    {
+        generation++;
+        value = null;
+        pending = null;
+    }
+
     public Task<TaxRatesInfo> GetAsync(Func<CancellationToken, Task<TaxRatesInfo>> load, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested(); long epoch; TaskCompletionSource<TaxRatesInfo> completion;
         lock (gate)
         {
+            if (ended) throw new AuthenticationContextChangedException();
             if (value is not null) return Task.FromResult(value);
             if (pending is not null) return pending.WaitAsync(token);
             epoch = generation; completion = new(TaskCreationOptions.RunContinuationsAsynchronously); pending = completion.Task;
@@ -41,19 +64,19 @@ public sealed class TaxRateHistoryCache
     }
 }
 
-public sealed class TaxRatesWorkspace(MonetailApiClient api, ClientSession session, Guid ledgerId)
+public sealed class TaxRatesWorkspace(MonetailApiClient api, Guid ledgerId)
 {
     // キャッシュヒットでも現在のログインコンテキストを検証。トークン更新では履歴を破棄しない。
     public Task<TaxRatesInfo> ListAsync(CancellationToken token = default) =>
-        session.ExecuteAuthenticatedAsync(async (access, ct) =>
+        api.Session.ExecuteAuthenticatedAsync(async (access, ct) =>
         {
             var result = await api.TaxRates.GetAsync(async cacheToken =>
             {
                 var history = await api.ListTaxRatesAsync(access, ledgerId, cacheToken);
-                session.EnsureCurrentContext();
+                api.Session.EnsureCurrentContext();
                 return history;
             }, ct);
-            session.EnsureCurrentContext();
+            api.Session.EnsureCurrentContext();
             return result;
         }, token);
 }

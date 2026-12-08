@@ -19,7 +19,7 @@ public sealed class TaxRatesWorkspaceTests
     public async Task AllPeriodsAndNullableRatesAreKeptAndSharedAcrossLedgers()
     {
         using var f = new Fixture(_ => Json(new { rates = new[] { Row("ReducedNewspaper", rate: "8"), Row(rate: null), Row("ReducedFood", rate: "8"), Row(from: "2099-01-01", rate: "0"), Row("Exempt", rate: null) } }));
-        var first = await f.Workspace.ListAsync(); var second = await new TaxRatesWorkspace(f.Api, f.Session, Guid.NewGuid()).ListAsync();
+        var first = await f.Workspace.ListAsync(); var second = await new TaxRatesWorkspace(f.Api, Guid.NewGuid()).ListAsync();
         Assert.Same(first, second); Assert.Equal(5, first.Rates.Count); Assert.Single(f.Requests);
         Assert.Equal(new[] { "ReducedNewspaper", "Standard", "ReducedFood", "Standard", "Exempt" }, first.Rates.Select(r => r.TaxCategoryCode));
         Assert.Null(first.Rates[1].Rate); Assert.Equal(0m, first.Rates[3].Rate); Assert.Equal(new DateOnly(1, 1, 1), first.Rates[0].ValidFrom);
@@ -113,6 +113,25 @@ public sealed class TaxRatesWorkspaceTests
         await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => old); Assert.Same(fresh, cache.Current);
     }
     [Fact]
+    public async Task DisposingTheBusinessClientRejectsPendingHistoryWhileTheSessionRemainsActive()
+    {
+        var responded = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var f = new Fixture((_, _) => responded.Task);
+        var token = TestContext.Current.CancellationToken;
+        var old = f.Workspace.ListAsync(token);
+        Assert.Single(f.Requests);
+
+        f.Api.Dispose();
+        responded.SetResult(Json(new { rates = new[] { Row() } }));
+
+        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => old);
+        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => f.Workspace.ListAsync(token));
+        Assert.Null(f.Api.TaxRates.Current);
+        Assert.True(f.Session.HasSavedAuthentication());
+        Assert.Single(f.Requests);
+    }
+
+    [Fact]
     public async Task CancellationAndTransportFailureDoNotCacheOrAutomaticallyRetry()
     {
         using var cancel = new CancellationTokenSource(); cancel.Cancel();
@@ -160,12 +179,15 @@ public sealed class TaxRatesWorkspaceTests
         {
             var endpoint = ApiEndpoint.Parse("https://tax-test.example");
             http = new(new Handler(async (r, ct) => { Requests.Add((r.RequestUri!.PathAndQuery, r.Headers.Authorization?.Parameter)); var response = await respond(r, ct); DuringRead?.Invoke(); return response; }));
-            Api = new(endpoint, http);
             Session = new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store);
-            Session.AuthenticationInvalidated += Api.TaxRates.Clear;
-            Workspace = new(Api, Session, Guid.NewGuid());
+            Api = new(Session, http);
+            Workspace = new(Api, Guid.NewGuid());
         }
-        public void Dispose() => http.Dispose();
+        public void Dispose()
+        {
+            Api.Dispose();
+            http.Dispose();
+        }
     }
     private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> action) : HttpMessageHandler
     {

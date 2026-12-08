@@ -78,7 +78,7 @@ public sealed partial class TransfersWorkspaceTests
                 Requests.Add((request.Method, request.RequestUri!.OriginalString, request.Content is null ? "" : await request.Content.ReadAsStringAsync(token), request.Headers.Authorization?.Parameter, request.Content?.Headers.ContentType?.MediaType));
                 return await respond(request, token);
             }));
-            Api = new(endpoint, http); Session = new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store); Workspace = new(Api, Session, Ledger);
+            Session = new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store); Api = new(Session, http); Workspace = new(Api, Session, Ledger);
         }
         public void Dispose() => http.Dispose();
     }
