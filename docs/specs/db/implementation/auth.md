@@ -9,7 +9,7 @@
 | アカウント・ロール・パスキー | Identity SchemaVersion 3の標準モデルを使用。SQLiteの `AspNetUserPasskeys.CredentialId` はBLOBの単独主キー、`UserId` はアカウント外部キー。鍵数と登録時の上書き禁止は認証サービスと標準の書込トランザクションで保証する。 |
 | セッション・登録コード | AuthSession / EnrollmentCode / AuthDbContextで表名、キー、必須性、削除制限、登録コードの部分一意索引を照合。実DBの物理列・索引の実行検証は未実施。 |
 | OAuth | AuthDbContextのUseOpenIddictとホストのDesktopOAuthModelの公開クライアント初期データ設定を照合。標準表の全列・索引・実生成スキーマは未照合。 |
-| 管理メモ・作成再送 | AccountAdminNote / AccountCreationRequest / AuthDbContextの既存列・キー・削除動作・作成先IDの一意性を照合。初回入力ハッシュ `RequestHash`（BLOB）が未実装。認証・業務で共通の32バイト形式を使用し、初回入力の正規化・再送照合、成功記録の原子性を検証する。 |
+| 管理メモ・作成再送 | 工程2-Dで、`AccountCreationRequest` に標準Guidマッピングの要求IDと初回入力ハッシュ `RequestHash`（32バイトの `BLOB NOT NULL`）を適用。既存のキー・削除動作・作成先IDの一意性を維持し、業務の再送記録と分離する。列が欠ける旧構造は共通の構造照合で拒否する。 |
 | 自己登録成功件数 | 工程2-Cで `auth_self_registration_completions` と付属索引をEFモデル・新規初期化の対象から除去した（DEC-456）。旧表が残るDBは共通の構造照合で余分な構造として拒否する。 |
 
 

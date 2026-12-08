@@ -75,7 +75,7 @@ public partial class DesktopOAuthTests
         using var admin = app.Client(factory);
         await app.LoginAsync(admin);
         await LoginTestApp.CsrfAsync(admin);
-        using var issued = await admin.PostAsJsonAsync("/admin/accounts", new { requestId = Guid.NewGuid() });
+        using var issued = await AdminAccountCreationTests.CreateAsync(admin, Guid.NewGuid());
         var token = (await issued.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("enrollmentUrl").GetString()!.EnrollmentToken();
         using var browser = app.Client(factory);
         using var noCsrf = await browser.PostAsJsonAsync("/auth/self-registration/options", new { displayName = "new" });

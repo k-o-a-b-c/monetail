@@ -5,7 +5,7 @@
 ## 現行実装の概要
 
 - **認証・セッション・パスキー・OAuth**：工程2-A〜2-Cで共通HTTP境界、認証JSON、チャレンジ、登録・パスキーの確定条件、自己登録枠と認証IDを整合。OAuth更新に後続差分
-- **全体アカウント管理**：一覧・作成・招待再発行・取消・管理メモあり。初回入力ハッシュによる再送照合に差分。全失効・緊急復旧はCLI
+- **全体アカウント管理**：一覧・作成・招待再発行・取消・管理メモあり。初回入力ハッシュによる再送照合に対応。全失効・緊急復旧はCLI
 
 ## 実装差分・検証事項
 
@@ -23,7 +23,7 @@
 | [ログイン・本人再確認・チャレンジ](../auth/sessions.md) | 工程2-Bで用途別の `PasskeyChallenges<T>` に5分・各1,024件・単回消費を集約。事前拒否では保持し、検証開始後はJSON不正や保存障害でも復元しない。ログイン・招待登録・自己登録では有効セッションを409で保護する。自己登録のモード拒否は先行 | `AuthJsonBoundaryTests` と `Passkey*Tests`、`SelfRegistrationTests`。認証器の実機検証は未実施 |
 | [招待・自己登録](../auth/registration.md) | 工程2-Cで自己登録開始を標準のIP別固定10分5回・待ち行列なしに置き換え、認証共通枠と独立させた。拒否時には標準リースの残り時間を `Retry-After` で返す。永続24時間成功枠と専用表を廃止した（DEC-455・456・465）。復旧は保存済み表示名を使用し、初回登録・復旧の招待消費と自己登録の原子的な保存を維持 | [工程2-Cの検証](../../../../tests/README.md#認証apiの登録条件と認証id工程2-c) |
 | [パスキー管理](../auth/passkeys.md) | 工程2-Cで開始・保存時の20個上限、上限超過409、同登録日時の資格情報IDによる序数昇順を実装。登録ではIdentity標準の全アカウント重複検証とSQLite書込トランザクションを使用。自己登録は書込権取得後にも資格情報IDを再照合する。最後の鍵の削除拒否、削除時の全セッション失効、AAGUIDによる登録時の初期名を維持し、読取時の名前補完を廃止 | `PasskeyManagementTests`・`PasskeyEnrollmentTests`・`SelfRegistrationTests` |
-| [全体アカウント管理](../auth/accounts.md) | Cookie専用化は工程2-Aで実装済み。一覧・登録状態4種類、招待の再発行・取消、メモ、作成での二重保存防止と初回だけのURL公開は実装済み。同一管理者の異なるメモでも現行200を返す。認証用成功記録に初回入力ハッシュがなく、同一管理者・同一入力のみ200とする照合および不一致再使用の422（DEC-445）は未対応。別管理者の不一致再使用は現行409であり、422へ変更する必要がある。対象認証IDには工程2-Cで標準UUIDルート制約と値照合を適用（DEC-480）。 | UUIDルート・認可・4登録状態は `AdminEnrollmentCodeReissueTests`・`WebAdminAccountTests` で検証する。再送照合は2-Dで扱う。 |
+| [全体アカウント管理](../auth/accounts.md) | 工程2-Dで作成の `Idempotency-Key`、初回正規化済み入力による照合、同一再送200と不一致再使用422を実装した（DEC-445・446）。認証専用の成功記録、確定前の管理者権限・本人確認、初回だけのURL公開を維持する。対象認証IDは工程2-CのUUIDルート制約と値照合に従う（DEC-480）。 | `AdminAccountCreationTests`、`WebAdminAccountTests`、[工程2-Dの検証](../../../../tests/README.md#全体アカウント作成の再送工程2-d) |
 | [OAuth](../auth/oauth.md) | 公開クライアント、S256、ループバック、独立セッション、固定期限、認可コードと更新トークンのローテーションは実装済み。OpenIddict 7.10.0は使用済み更新トークンに既定30秒の猶予を持つ。Monetailは既定値を上書きしていない。隔離HTTP確認でも更新直後の旧トークンが200になったため、DEC-475の猶予なし契約への変更が必要。認可コードの再利用および更新トークンの現行猶予外再利用では標準処理が認可と関連トークンを失効させる。認可・トークンのDB照合は有効化済み。出典は [7.10.0の設定](https://github.com/openiddict/openiddict-core/blob/7.10.0/src/OpenIddict.Server/OpenIddictServerOptions.cs#L298-L302)・[標準検証ハンドラー](https://github.com/openiddict/openiddict-core/blob/7.10.0/src/OpenIddict.Server/OpenIddictServerHandlers.Protection.cs#L1249-L1295)・`DesktopOAuth.cs` | `DesktopOAuthTests.RefreshTokenReuseRevokesTheAuthorizationWithoutSigningOutTheBrowser` は1分経過後の拒否・同じ認可の失効と元ブラウザー維持を確認。`DesktopOAuthTests.WrongVerifierAndCodeReplayAreRejectedByStandardOAuthValidation` はコードの再利用拒否までを確認。コード再利用時の400 `invalid_grant`、発行済みアクセス・更新トークンの拒否、元ブラウザー・別Windowsセッションの保持を追加検証する（DEC-474）。`DesktopOAuth.cs` のOpenIddict標準設定 `SetRefreshTokenReuseLeeway(null)` で猶予を無効化する（DEC-475）。正常な更新と新トークン発行、使用直後を含む再利用拒否と関連認可・トークン失効、同時要求、別Windowsセッションの保持、固定期限の維持、更新応答喪失からの再認可を追加検証する。独自のトークン管理やClientの自動再送は追加しない。コード変更・追加実行検証は未実施 |
 
 **開発期間中の認証互換処理（DEC-435）**。工程2-Cで、初回登録で保存した表示名の有無を登録済み判定に使用する。招待・セッションの履歴による補完と、パスキーの読取時の名前補完を廃止した。本人情報の非null表示名、停止・復旧時の表示名保持、未登録アカウントのnullを維持する。Windows Clientで欠落・nullの本人表示名を拒否し、WinUIは検証済みの値を表示する。参加者については[参加者APIの実装台帳](ledger-management.md#参加者apiの未対応差分)を参照する。
@@ -32,7 +32,7 @@
 
 **Windows Clientの別差分**。[Clientの正本](../../../architecture/windows-authentication.md)に対し、`ClientSession` にインスタンス内の排他、保存値の照合、DPAPIファイルの原子的置換がある。プロセス間を含めた同一認証情報の排他は未対応。現行の更新処理は新しい更新トークンの欠落時に旧トークンを引き継ぎ、使用済みと同一の値を拒否しない。プロセス間の競合、置換・失効時の再照合、欠落・同一値の拒否を工程2-Eで検証し、その後2-Fでサーバー側の再利用猶予を廃止する。
 
-**Web画面の差分**。[Cookie専用APIの403からの復帰](../../web/onboarding.md#cookie専用apiの403からの復帰)を工程2-Aで接続した。本人情報の読取りで失効、別アカウント、権限不足、本人確認期限、通信障害を区別し、再確認操作から書込を自動送信しない。工程2-Bで本文不要の送信と204・HTTP状態による処理を整合した。アカウント作成の422・要求IDヘッダーへの切替は2-Dで扱う。実機のブラウザー・認証器での確認は未実施。
+**Web画面の差分**。[Cookie専用APIの403からの復帰](../../web/onboarding.md#cookie専用apiの403からの復帰)を工程2-Aで接続した。本人情報の読取りで失効、別アカウント、権限不足、本人確認期限、通信障害を区別し、再確認操作から書込を自動送信しない。工程2-Bで本文不要の送信と204・HTTP状態による処理を整合した。工程2-Dで作成のヘッダー送信、結果不明時の送信内容と要求IDの保持・離脱確認、422時の再試行停止を接続した。実機のブラウザー・認証器での確認は未実施。
 
 **未決定事項**。利用者自身の全鍵紛失からの復旧、退会と共有家計簿の管理者・履歴、全体のロール変更や停止・削除のHTTP経路、一般公開時の追加濫用対策と複数プロセスでのチャレンジ／IP枠は別設計。運営者のCLI復旧と区別する。
 

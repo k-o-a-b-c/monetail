@@ -121,11 +121,11 @@
 
 ### 要求IDの不一致再使用（DEC-445）
 
-正本は[共通再送](../common/retries.md#要求の識別再送)・[業務エラー](../common/errors.md#共通エラーコード)・[認証アカウント](../auth/accounts.md#作成再送と招待管理)。成功記録のある要求IDの不一致再使用は422とし、業務エラーのtypeは `https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#request_conflict` を維持する。認証側は既存の安全な説明とHTTP状態による分岐を維持する。RFC 9110 §15.5.21およびIETF Idempotency-Key草案の分類を参考とする。API・Client・Web・テストの409依存箇所を照合し、異なる操作者・操作・対象・正規化済み内容、既存の認可・同一成功再送・原子性・元要求情報の非開示・結果不明要求の保持を検証する。その他の409・保存・保持期間は変更しない。全経路の実装照合・実行検証は未実施。
+正本は[共通再送](../common/retries.md#要求の識別再送)・[業務エラー](../common/errors.md#共通エラーコード)・[認証アカウント](../auth/accounts.md#作成再送と招待管理)。成功記録のある要求IDの不一致再使用は422とし、業務エラーのtypeは `https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#request_conflict` を維持する。認証側は既存の安全な説明とHTTP状態による分岐を維持する。RFC 9110 §15.5.21およびIETF Idempotency-Key草案の分類を参考とする。認証の作成再送は[工程2-D](auth.md#auth-implementation)で対応済み。残る業務API・Client・Web・テストの409依存箇所を照合し、異なる操作者・操作・対象・正規化済み内容、既存の認可・同一成功再送・原子性・元要求情報の非開示・結果不明要求の保持を検証する。その他の409・保存・保持期間は変更しない。全経路の実装照合・実行検証は未実施。
 
 ### 要求IDのヘッダー化（DEC-446）
 
-正本は[Idempotency-Keyヘッダー](../common/retries.md#idempotency-keyヘッダー)。再送対象の9業務機能と認証アカウント作成POSTで、要求IDをJSON・クエリではなくHTTPヘッダーに指定する。IETF草案の単一Structured Field Stringを使用し、標準ヘッダー取得・Guid解析を優先する。認証・基本権限・JSON共通検証と原則段階4の入力検証（支払方法POSTは個別認可後）、欠落／複数値／不正構文／空UUID、`errors` のキー `Idempotency-Key`、同値UUID・同一成功再送・422の不一致再使用・同時再送・書込原子性・Client／Webの送信処理を検証する。成功記録の物理保存、保持期間、対象操作、認可、応答契約は維持する。全経路の実装照合・実行検証は未実施。
+正本は[Idempotency-Keyヘッダー](../common/retries.md#idempotency-keyヘッダー)。再送対象の9業務機能と認証アカウント作成POSTで、要求IDをJSON・クエリではなくHTTPヘッダーに指定する。IETF草案の単一Structured Field Stringを使用し、標準ヘッダー取得・Guid解析を優先する。認証の作成は[工程2-D](auth.md#auth-implementation)で対応済み。業務側では、認証・基本権限・JSON共通検証と原則段階4の入力検証（支払方法POSTは個別認可後）、欠落／複数値／不正構文／空UUID、`errors` のキー `Idempotency-Key`、同値UUID・同一成功再送・422の不一致再使用・同時再送・書込原子性・Client／Webの送信処理を検証する。成功記録の物理保存、保持期間、対象操作、認可、応答契約は維持する。全経路の実装照合・実行検証は未実施。
 
 ### 要求IDの生成・新規操作（DEC-401）
 

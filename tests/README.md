@@ -105,6 +105,10 @@ SQLite移行・旧DB照合テストは[旧版の元DDLと更新SQL](../docs/lega
 
 管理API・初期管理者・自己登録で、認証IDのv4・保存表記・API表記とUUIDパスの照合を検証する。新規DBに専用表・索引が存在しないこと、Identity・OpenIddict・業務を含む設計時・実行時のモデルの一致を確認する。実SQLiteに余分な表・索引・トリガーを置き、初期化CLI・API起動・認証管理CLI・税率同期CLIで構造不適合として拒否され、変更されないことを検証する。税率同期の途中失敗は構造照合の完了後に一時トリガーで注入し、実際に先行した書込のロールバックを確認する。
 
+## 全体アカウント作成の再送（工程2-D）
+
+[AdminAccountCreationTests](Monetail.Api.Tests/AdminAccountCreationTests.cs)でヘッダーと独自JSONの検証、UUID値照合、初回入力ハッシュとメモ変更後の照合、同一／不一致の並行要求、現在の認可、SQLiteでの原子的な保存・ロールバック、再起動後の同一再送とURLの非再公開を確認する。Nodeの[管理画面テスト](Monetail.Api.Tests/admin-accounts-ui.cases.js)で、結果不明時の編集停止・離脱確認、明示再試行のキーと本文、422と開き直し、認証復帰を確認する。
+
 ## WinUI構造検査（新規違反のみ）
 
 `tests.yml` の全PR・main pushで`.github/scripts/check_winui_structure.py`を実行し、差分内の新しい旧画面切替呼出し・WPF/UWP UI参照と、`MainWindow.xaml`への新規画面/`ContentDialog`先行配置を拒否する。既存構造は移行完了まで許容し、Python単体テストで差分行番号・既存許容・正常な`Frame`追加を確認する。MVVM責務・画面寿命・UI動作はこの静的検査では保証せず、レビューとWinUIスモークで確認する。

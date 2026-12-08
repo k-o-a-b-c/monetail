@@ -373,7 +373,7 @@ public class AdminEnrollmentCodeReissueTests
     {
         await app.LoginAsync(admin);
         await LoginTestApp.CsrfAsync(admin);
-        using var created = await admin.PostAsJsonAsync("/admin/accounts", new { requestId = Guid.NewGuid() });
+        using var created = await AdminAccountCreationTests.CreateAsync(admin, Guid.NewGuid());
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var body = await created.Content.ReadFromJsonAsync<JsonElement>();
         return (body.GetProperty("authUserId").GetString()!.ToUpperInvariant(), body.GetProperty("enrollmentUrl").GetString()!.EnrollmentToken());
