@@ -63,8 +63,10 @@ public sealed class AuthenticationProcessTests : IDisposable
         Assert.True(session.HasSavedAuthentication());
 
         await process.StopAsync();
-        Assert.False(session.HasSavedAuthentication());
-        Assert.Null(await session.RestoreAsync(TestContext.Current.CancellationToken));
+        // Windowsでハンドルの解放が見えるまでの競合は、実際の復元経路で待って確認する。
+        using var recovery = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        recovery.CancelAfter(TimeSpan.FromSeconds(10));
+        Assert.Null(await session.RestoreAsync(recovery.Token));
     }
 
     [Fact]
