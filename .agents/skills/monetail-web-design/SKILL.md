@@ -17,14 +17,14 @@ description: MonetailのWeb画面仕様整理・設計・実装・レビュー�
 - CLIは開発時のみ使用する。Node.js 22以上を前提とし、上流Skillに従って必要な実行権限を取得する。すべてのCLIコマンドに `--telemetry=false` を付ける。検索語に製品固有の識別子、秘密情報、利用者データを含めない。製品依存、ビルド、CIの必須依存には追加しない。
 - CLIを利用できない場合は[公式ガイド一覧](https://developer.chrome.com/docs/modern-web-guidance)または[上流のガイド](https://github.com/GoogleChrome/modern-web-guidance/tree/v1.0.4/skills/modern-web-guidance/guides)から該当資料を参照する。取得できない資料・未実行の検証を明記し、取得できたと扱わない。
 - 広範な旧式パターンの調査を依頼された場合のみ上流のlegacy-scan手順を適用し、誤検出と既存の必要なフォールバックを区別する。検出結果だけで修正しない。
-- ブラウザー互換性はBaselineと実際の対応状況を確認する。Widely availableの標準機能を優先し、未成熟な機能や追加依存が必要な場合は代替手段と比較する。対応ブラウザー・最低版やフォールバック方針を無断で確定しない。
+- ブラウザー互換性は[対応ブラウザーの正本](../../../docs/specs/web/README.md#対応ブラウザーdec-532)に従い、Baselineと対象ブラウザーの実際の対応状況を確認する。Modern Web Guidanceの互換性・フォールバックの推奨は対象環境に照らして適用し、確定方針の変更や追加依存を無断で決定しない。
 
 ## 公式資料
 
 必要な論点に対応する節を確認し、規格の必須要件、推奨、Monetailの確定契約を区別する。
 
 - [HTML Living Standard](https://html.spec.whatwg.org/)：要素の意味、フォーム、ダイアログ、フォーカス、ブラウザー既定動作。
-- [WCAG 2.2](https://www.w3.org/TR/WCAG22/)：アクセシビリティの確認基準。AAを目安とし、対象要件と検証根拠を明示する。実機未検証の適合を主張しない。
+- [WCAG 2.2](https://www.w3.org/TR/WCAG22/)：アクセシビリティの確認基準。[共通レイアウトのアクセシビリティ](../../../docs/specs/web/common/layout.md#アクセシビリティdec-535)に従い、対象要件と検証根拠を明示する。
 - [MDN Baseline](https://developer.mozilla.org/en-US/docs/Glossary/Baseline/Compatibility)：ブラウザー互換性。
 - WebAuthn・OAuth・ASP.NET Core・OWASP ASVSの参照先と採用方針は[API設計Skill](../monetail-api-design/SKILL.md#2-外部資料の採用方針)に従う。
 
