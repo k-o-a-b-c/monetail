@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Monetail.Authentication;
 
 /// <summary>アカウントを停止し、パスキー・セッション・未使用コードをまとめて失効させる。</summary>
-public sealed class AuthenticationRevocationService(AuthDbContext context, TimeProvider time,
+public sealed class AuthenticationRevocationService(AuthDbContext context, SessionService sessions, TimeProvider time,
     ILogger<AuthenticationRevocationService> logger)
 {
     /// <summary>対象アカウントの認証情報を全失効し、通常操作では最後の有効な管理者を保護する。</summary>
@@ -14,7 +14,7 @@ public sealed class AuthenticationRevocationService(AuthDbContext context, TimeP
             ?? throw new InvalidOperationException("指定したアカウントを確認できません。");
         var administrator = await (from assignment in context.UserRoles
                                    join role in context.Roles on assignment.RoleId equals role.Id
-                                   where assignment.UserId == target.Id && role.Name == "Admin"
+                                   where assignment.UserId == target.Id && role.Name == SessionValidator.AdminRole
                                    select assignment).AnyAsync(token);
         if (!emergencyRecovery && target.IsEnabled && administrator && !await HasOtherAdministratorAsync(target.Id, token))
             throw new InvalidOperationException("最後の有効な管理者は通常の全失効では停止できません。紛失復旧時は--emergency-recoveryを明示してください。");
@@ -40,7 +40,7 @@ public sealed class AuthenticationRevocationService(AuthDbContext context, TimeP
         (from user in context.Users
          join assignment in context.UserRoles on user.Id equals assignment.UserId
          join role in context.Roles on assignment.RoleId equals role.Id
-         where user.Id != excludedUserId && user.IsEnabled && role.Name == "Admin" &&
+         where user.Id != excludedUserId && user.IsEnabled && role.Name == SessionValidator.AdminRole &&
              context.UserPasskeys.Any(key => key.UserId == user.Id)
          select user).AnyAsync(token);
 
@@ -50,15 +50,9 @@ public sealed class AuthenticationRevocationService(AuthDbContext context, TimeP
         await context.Users.Where(user => (authUserId == null || user.Id == authUserId) && user.IsEnabled)
             .ExecuteUpdateAsync(update => update.SetProperty(user => user.IsEnabled, false), token);
         await context.UserPasskeys.Where(key => authUserId == null || key.UserId == authUserId).ExecuteDeleteAsync(token);
-        await context.Sessions.Where(session => (authUserId == null || session.AuthUserId == authUserId) && session.RevokedAtUtc == null)
-            .ExecuteUpdateAsync(update => update.SetProperty(session => session.RevokedAtUtc, now), token);
+        await sessions.RevokeAllAsync(authUserId, now, token);
         await context.EnrollmentCodes.Where(code => (authUserId == null || code.AuthUserId == authUserId) &&
             code.ConsumedAtUtc == null && code.RevokedAtUtc == null)
             .ExecuteUpdateAsync(update => update.SetProperty(code => code.RevokedAtUtc, now), token);
-    }
-
-    /// <summary>明示的なDB移行が済んでいない場合は認証情報の変更を拒否する。</summary>
-    private async Task EnsureMigratedAsync(CancellationToken token)
-    {
     }
 }

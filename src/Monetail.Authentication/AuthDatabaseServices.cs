@@ -15,6 +15,7 @@ public static class AuthDatabaseServices
         }).AddRoles<IdentityRole>().AddEntityFrameworkStores<AuthDbContext>();
         services.AddOpenIddict().AddCore(options => options.UseEntityFrameworkCore().UseDbContext<AuthDbContext>());
         services.TryAddSingleton(TimeProvider.System);
+        services.AddScoped<SessionService>();
         services.AddScoped<AdminProvisioningService>();
         services.AddScoped<AuthenticationRevocationService>();
     }

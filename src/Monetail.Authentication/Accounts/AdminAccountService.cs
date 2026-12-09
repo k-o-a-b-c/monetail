@@ -17,7 +17,7 @@ internal sealed class AdminAccountService(AuthDbContext context, TimeProvider ti
             user.Id, user.DisplayName, user.IsEnabled,
             AdminNote = context.Set<AccountAdminNote>().Where(note => note.AuthUserId == user.Id).Select(note => note.AdminNote).FirstOrDefault(),
             Admin = context.UserRoles.Any(membership => membership.UserId == user.Id &&
-                context.Roles.Any(role => role.Id == membership.RoleId && role.Name == "Admin")),
+                context.Roles.Any(role => role.Id == membership.RoleId && role.Name == SessionValidator.AdminRole)),
             Expiry = context.EnrollmentCodes.Where(link => link.AuthUserId == user.Id &&
                 link.ConsumedAtUtc == null && link.RevokedAtUtc == null && link.ExpiresAtUtc > now &&
                 (link.Purpose == EnrollmentCode.InvitationPurpose || link.Purpose == EnrollmentCode.InitialAdminPurpose))

@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Authentication;
 
 namespace Monetail.Authentication;
 
@@ -9,17 +10,17 @@ internal static class PasskeyManagementEndpoints
     public static void MapPasskeyManagement(this WebApplication app)
     {
         var group = app.MapGroup("/auth/passkeys").RequireBrowserSession();
-        group.MapGet("", (HttpContext http, PasskeyManagementService service) => service.ListAsync(http, http.RequestAborted))
+        group.MapGet("", (HttpContext http, PasskeyManagementService service) => service.ListAsync(http.GetCurrentSession(), http.RequestAborted))
             .AddAuthRequestFilter();
         group.MapPost("/options", async (HttpContext http, PasskeyManagementService service) =>
-            (await service.BeginAsync(http, http.RequestAborted)).ToResponse(FailureMessage))
+            (await service.BeginAsync(http.GetCurrentSession(), http, http.RequestAborted)).ToResponse(FailureMessage))
             .RequireAuthorization(RecentPasskeyRequirement.PolicyName).AddAuthRequestFilter()
             .RequireRateLimiting("passkey-authentication");
         group.MapPost("/verify", async Task<IResult> (HttpContext http, PasskeyChallenges<PasskeyAdditionChallenge> challenges, PasskeyManagementService service) =>
         {
             var attempt = await AuthJson.ReadVerificationAsync(http, challenges);
             if (attempt is not { } verification) return AuthProblems.Create(400, FailureMessage);
-            return (await service.CompleteAsync(verification.Entry, verification.CredentialJson, http, http.RequestAborted))
+            return (await service.CompleteAsync(verification.Entry, verification.CredentialJson, http.GetCurrentSession(), http, http.RequestAborted))
                 .ToResponse(FailureMessage);
         })
             .WithMetadata(new AuthJsonBody()).RequireAuthorization(RecentPasskeyRequirement.PolicyName)
@@ -29,7 +30,7 @@ internal static class PasskeyManagementEndpoints
             var request = await AuthJson.ReadAsync<RenameRequest>(http);
             if (AuthText.Normalize(request.Name) is not { Length: <= 100 } name)
                 return AuthProblems.Create(400, "パスキー名は1〜100文字で入力してください。", "name");
-            return await service.RenameAsync(id, name, http, http.RequestAborted) switch
+            return await service.RenameAsync(id, name, http.GetCurrentSession(), http.RequestAborted) switch
             {
                 PasskeyRenameResult.Renamed => Results.NoContent(),
                 PasskeyRenameResult.NotFound => AuthProblems.Create(404, "パスキーを確認できません。"),
@@ -37,11 +38,16 @@ internal static class PasskeyManagementEndpoints
             };
         }).WithMetadata(new AuthJsonBody()).RequireAuthorization(RecentPasskeyRequirement.PolicyName).AddAuthRequestFilter()
             .RequireRateLimiting("passkey-authentication");
-        group.MapDelete("/{id}", async (string id, HttpContext http, PasskeyManagementService service) =>
+        group.MapDelete("/{id}", async (string id, HttpContext http, PasskeyManagementService service, AuthApplication application) =>
         {
-            return await service.RemoveAsync(id, http, http.RequestAborted) switch
+            var result = await service.RemoveAsync(id, http.GetCurrentSession(), http.RequestAborted);
+            if (result == PasskeyRemovalResult.Removed)
             {
-                PasskeyRemovalResult.Removed => Results.NoContent(),
+                await http.SignOutAsync(application.CookieScheme);
+                return Results.NoContent();
+            }
+            return result switch
+            {
                 PasskeyRemovalResult.NotFound => AuthProblems.Create(404, "パスキーを確認できません。"),
                 PasskeyRemovalResult.LastPasskey => AuthProblems.Create(409, "最後のパスキーは削除できません。"),
                 _ => Rejected()

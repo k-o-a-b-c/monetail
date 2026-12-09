@@ -96,6 +96,9 @@ internal static class AuthRequestEndpoints
     internal const string CookiePolicy = "BrowserSession";
     internal const string GlobalAdminPolicy = "BrowserGlobalAdmin";
 
+    internal static CurrentSession GetCurrentSession(this HttpContext http) =>
+        (CurrentSession)http.Items[typeof(CurrentSession)]!;
+
     internal static TBuilder AllowBrowser<TBuilder>(this TBuilder builder) where TBuilder : IEndpointConventionBuilder =>
         builder.WithMetadata(new BrowserOnly()).AllowAnonymous();
 
