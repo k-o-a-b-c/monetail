@@ -5,7 +5,7 @@
 Windows版の家計簿一覧、選択、追加・編集・削除、並び順変更、招待参加後の更新、家計簿切替を扱う。
 
 - 名前の値・権限・最終選択・削除条件は[家計簿の業務仕様](../../business/features/ledgers.md)、要求・応答・再送・版照合は[家計簿API](../../api/features/ledgers.md)、保存形式は[家計簿DB](../../db/features/ledgers.md)に従う。
-- [起動とログイン](connection.md)、[共通ナビゲーション](../common/navigation.md)・[入力](../common/input.md)・[エラー表示](../common/errors.md)、[記録ホーム](record-home.md)を参照する。アカウント登録と家計簿への招待参加は[それぞれのWeb画面](../../web/onboarding.md#登録と家計簿参加の関係)を利用する。
+- [起動とログイン](connection.md)、[共通ナビゲーション](../common/navigation.md)・[入力](../common/input.md)・[エラー表示](../common/errors.md)、[記録ホーム](record-home.md)を参照する。アカウント登録と家計簿への招待参加は[それぞれのWeb画面](../../web/features/registration.md#対象関連仕様)を利用する。
 
 ## 認証後の画面遷移
 
