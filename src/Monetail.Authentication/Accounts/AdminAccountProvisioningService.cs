@@ -26,7 +26,7 @@ internal sealed record EnrollmentInvitationReissueResult(EnrollmentInvitationRei
 
 /// <summary>現在の全体管理者を確認し、一般アカウントの初回発行と既存アカウントの招待再発行を行う。</summary>
 internal sealed class AdminAccountProvisioningService(AuthDbContext context, UserManager<AuthUser> users,
-    AdminProvisioningService codes, SessionValidator validator, TimeProvider time,
+    EnrollmentInvitationService invitations, SessionValidator validator, TimeProvider time,
     ILogger<AdminAccountProvisioningService> logger)
 {
     /// <summary>現在の全体管理者を再確認し、新規アカウント・初回コード・要求記録を同時に保存する。</summary>
@@ -49,7 +49,7 @@ internal sealed class AdminAccountProvisioningService(AuthDbContext context, Use
         if (!(await users.CreateAsync(user)).Succeeded)
             throw new InvalidOperationException("認証アカウントを保存できません。");
         context.Set<AccountAdminNote>().Add(new AccountAdminNote { AuthUserId = user.Id, AdminNote = adminNote });
-        var issued = await codes.AddInvitationAsync(user.Id, TimeSpan.FromDays(7), EnrollmentCode.InvitationPurpose, token);
+        var issued = await invitations.IssueAsync(user.Id, EnrollmentCode.InvitationPurpose, token);
         context.Set<AccountCreationRequest>().Add(new AccountCreationRequest
         {
             RequestId = requestId, RequestHash = hash, CreatedByAuthUserId = current.Session.AuthUserId, AuthUserId = user.Id,
@@ -64,40 +64,29 @@ internal sealed class AdminAccountProvisioningService(AuthDbContext context, Use
     }
 
     /// <summary>停止中・鍵なしのアカウントへ、古い未使用コードの失効と新コード保存を同時に行う。</summary>
-    public async Task<EnrollmentInvitationReissueResult> ReissueInvitationAsync(string authUserId, HttpContext http, CancellationToken token)
+    public async Task<EnrollmentInvitationReissueResult> ReissueInvitationAsync(string authUserId, CurrentSession current, CancellationToken token)
     {
-        var current = (CurrentSession)http.Items[typeof(CurrentSession)]!;
         await using var transaction = await context.Database.BeginTransactionAsync(token);
         if (!await validator.IsCurrentAdminAsync(current, token)) return new(EnrollmentInvitationReissueStatus.AuthenticationChanged);
-        var target = await FindReissueTargetAsync(authUserId, token);
-        if (target != EnrollmentInvitationReissueStatus.Issued) return new(target);
-        var user = (await users.FindByIdAsync(authUserId))!;
-        var initialAdmin = await users.IsInRoleAsync(user, SessionValidator.AdminRole);
-        var issued = await codes.AddInvitationAsync(authUserId, initialAdmin ? TimeSpan.FromMinutes(30) : TimeSpan.FromDays(7),
-            initialAdmin ? EnrollmentCode.InitialAdminPurpose : EnrollmentCode.InvitationPurpose, token);
+        var (target, user) = await invitations.FindTargetAsync(authUserId, token);
+        if (target != EnrollmentTargetStatus.Unregistered) return new(ReissueFailure(target));
+        var issued = await invitations.IssueForExistingAsync(user!, recovery: false, token);
         await context.SaveChangesAsync(token);
         if (!await validator.IsCurrentAdminAsync(current, token)) return new(EnrollmentInvitationReissueStatus.AuthenticationChanged);
-        var latest = await FindReissueTargetAsync(authUserId, token);
-        if (latest != EnrollmentInvitationReissueStatus.Issued) return new(latest);
+        var (latest, _) = await invitations.FindTargetAsync(authUserId, token);
+        if (latest != EnrollmentTargetStatus.Unregistered) return new(ReissueFailure(latest));
         await transaction.CommitAsync(token);
         logger.LogInformation("登録リンクを再発行しました。実行者={ActorId} 認証ID={AuthUserId} 日時={OccurredAtUtc} 結果=成功",
             current.Session.AuthUserId, authUserId, time.GetUtcNow());
         return new(EnrollmentInvitationReissueStatus.Issued, issued);
     }
 
-    /// <summary>対象アカウントの存在・停止状態・パスキーなしを確認する。</summary>
-    private async Task<EnrollmentInvitationReissueStatus> FindReissueTargetAsync(string id, CancellationToken token)
-    {
-        var user = await context.Users.AsNoTracking().SingleOrDefaultAsync(row => row.Id == id, token);
-        if (user is null) return EnrollmentInvitationReissueStatus.NotFound;
-        if (user.IsEnabled || (await users.GetPasskeysAsync(user)).Count > 0 || user.DisplayName is not null) return EnrollmentInvitationReissueStatus.NotEligible;
-        return EnrollmentInvitationReissueStatus.Issued;
-    }
+    private static EnrollmentInvitationReissueStatus ReissueFailure(EnrollmentTargetStatus status) =>
+        status == EnrollmentTargetStatus.Missing ? EnrollmentInvitationReissueStatus.NotFound : EnrollmentInvitationReissueStatus.NotEligible;
 
     /// <summary>現在の管理者を保存前後で確認し、有効な未使用の通常・初期管理者招待だけを取消する。</summary>
-    public async Task<EnrollmentInvitationReissueStatus> CancelInvitationAsync(string id, HttpContext http, CancellationToken token)
+    public async Task<EnrollmentInvitationReissueStatus> CancelInvitationAsync(string id, CurrentSession current, CancellationToken token)
     {
-        var current = (CurrentSession)http.Items[typeof(CurrentSession)]!;
         await using var transaction = await context.Database.BeginTransactionAsync(token);
         if (!await validator.IsCurrentAdminAsync(current, token)) return EnrollmentInvitationReissueStatus.AuthenticationChanged;
         var now = time.GetUtcNow().UtcDateTime;
@@ -112,9 +101,8 @@ internal sealed class AdminAccountProvisioningService(AuthDbContext context, Use
     }
 
     /// <summary>メモだけを更新し、途中で管理者権限や本人確認が失われた場合は巻き戻す。</summary>
-    public async Task<AccountNoteUpdateStatus> UpdateNoteAsync(string id, string? note, HttpContext http, CancellationToken token)
+    public async Task<AccountNoteUpdateStatus> UpdateNoteAsync(string id, string? note, CurrentSession current, CancellationToken token)
     {
-        var current = (CurrentSession)http.Items[typeof(CurrentSession)]!;
         await using var transaction = await context.Database.BeginTransactionAsync(token);
         if (!await validator.IsCurrentAdminAsync(current, token)) return AccountNoteUpdateStatus.AuthenticationChanged;
         if (!await context.Users.AnyAsync(user => user.Id == id, token)) return AccountNoteUpdateStatus.NotFound;
