@@ -24,11 +24,11 @@ public sealed class SessionValidator(AuthDbContext context, TimeProvider time, A
 
     internal async Task<bool> IsCurrentAdminAsync(CurrentSession current, CancellationToken token)
     {
-        var latest = await FindRecentAsync(current, token);
+        var latest = await FindAsync(current, token);
         return latest is not null && await (from membership in context.UserRoles
             join role in context.Roles on membership.RoleId equals role.Id
             where membership.UserId == latest.Session.AuthUserId && role.Name == AdminRole
-            select membership).AnyAsync(token);
+            select membership).AnyAsync(token) && IsRecent(latest);
     }
 
     internal bool IsRecent(CurrentSession current)
@@ -45,14 +45,14 @@ public sealed class SessionValidator(AuthDbContext context, TimeProvider time, A
     {
         if (userId is null || hash is null || !AuthAccountId.IsStored(userId))
             return null;
-        var now = time.GetUtcNow().UtcDateTime;
         // 確定前も追跡済みのエンティティを再利用せず、同じ読み取りで本人とセッションを照合する。
         var current = await (from session in context.Sessions.AsNoTracking()
             join user in context.Users.AsNoTracking() on session.AuthUserId equals user.Id
             where session.IdHash == hash && user.Id == userId && user.IsEnabled &&
-                session.RevokedAtUtc == null && session.ExpiresAtUtc > now
+                session.RevokedAtUtc == null
             select new CurrentSession(session, user.DisplayName!)).SingleOrDefaultAsync(token);
-        return current is not null && !string.IsNullOrWhiteSpace(current.DisplayName) ? current : null;
+        return current is not null && current.Session.ExpiresAtUtc > time.GetUtcNow().UtcDateTime &&
+            !string.IsNullOrWhiteSpace(current.DisplayName) ? current : null;
     }
 
     /// <summary>検証済みアカウントの表示名と現在の全体ロールをプリンシパルへ反映する。</summary>

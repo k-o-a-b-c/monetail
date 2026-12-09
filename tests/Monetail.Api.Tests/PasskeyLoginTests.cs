@@ -1,12 +1,17 @@
+using System.Data.Common;
 using System.Globalization;
 using System.Net.Http.Json;
 using System.Net;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Monetail.Api.Persistence;
 using Monetail.Authentication;
 using Xunit;
 
@@ -273,6 +278,28 @@ public class PasskeyLoginTests
         Assert.Equal(before, app.Database.Snapshot(["auth_sessions"]));
     }
 
+    [Fact]
+    public async Task SessionExpiryDuringDatabaseLookupRejectsTheRequest()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var browser = app.Client();
+        await app.LoginAsync(browser);
+        var me = await browser.GetFromJsonAsync<JsonElement>("/auth/me");
+        var expiry = me.GetProperty("expiresAtUtc").GetDateTimeOffset();
+
+        var advance = new ExpireDuringSessionLookup(app.Time, expiry);
+        await using var delayed = app.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.ConfigureDbContext<ApiDbContext>(options => options.AddInterceptors(advance))));
+        using var client = app.Client(delayed);
+        client.DefaultRequestHeaders.Add("Cookie", app.SessionCookie.Split(';')[0]);
+        app.Time.Set(expiry.AddSeconds(-1));
+
+        using var response = await client.GetAsync("/auth/me");
+
+        Assert.True(advance.Reached);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
     [Theory]
     [InlineData("auth_sessions", "INSERT")]
     [InlineData("AspNetUserPasskeys", "UPDATE")]
@@ -498,5 +525,21 @@ public class PasskeyLoginTests
         using var limited = await client.PostAsJsonAsync("/auth/login/options", new { timeZone = "Etc/UTC" });
         Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions"));
+    }
+
+    private sealed class ExpireDuringSessionLookup(LoginTestApp.LoginTime time, DateTimeOffset expiry) : DbCommandInterceptor
+    {
+        public bool Reached { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken token = default)
+        {
+            if (command.CommandText.Contains("FROM \"auth_sessions\"", StringComparison.Ordinal))
+            {
+                Reached = true;
+                time.Set(expiry);
+            }
+            return base.ReaderExecutingAsync(command, eventData, result, token);
+        }
     }
 }
