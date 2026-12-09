@@ -20,14 +20,15 @@ internal static class PasskeyLoginEndpoints
             .RequireRateLimiting("passkey-authentication").WithMetadata(new RequiresSignedOutBrowser(), new AuthJsonBody());
         login.MapPost("/options", async (HttpContext http, PasskeyLoginService service, PasskeyChallenges<LoginChallenge> challenges) =>
         {
-            var request = await AuthJson.ReadAsync<LoginRequest>(http);
+            var (request, failure) = await AuthJson.ReadAsync<LoginRequest>(http);
+            if (request is null) return failure!;
             return challenges.Issue(http, await service.BeginAsync(request.TimeZone, http), FailureMessage);
         });
         login.MapPost("/verify", async Task<IResult> (HttpContext http, PasskeyChallenges<LoginChallenge> challenges,
             PasskeyLoginService service, AuthApplication application, ILogger<PasskeyLoginService> logger) =>
         {
-            var attempt = await AuthJson.ReadVerificationAsync(http, challenges);
-            if (attempt is not { } verification) return AuthProblems.Create(400, FailureMessage);
+            var (attempt, failure) = await AuthJson.ReadVerificationAsync(http, challenges);
+            if (attempt is not { } verification) return failure ?? AuthProblems.Create(400, FailureMessage);
             var (status, issued) = await service.CompleteAsync(verification.Entry, verification.CredentialJson, http, http.RequestAborted);
             if (issued is not null)
             {

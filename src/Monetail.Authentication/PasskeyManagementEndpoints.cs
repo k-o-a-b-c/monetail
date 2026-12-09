@@ -18,8 +18,8 @@ internal static class PasskeyManagementEndpoints
             .RequireRateLimiting("passkey-authentication");
         group.MapPost("/verify", async Task<IResult> (HttpContext http, PasskeyChallenges<PasskeyAdditionChallenge> challenges, PasskeyManagementService service) =>
         {
-            var attempt = await AuthJson.ReadVerificationAsync(http, challenges);
-            if (attempt is not { } verification) return AuthProblems.Create(400, FailureMessage);
+            var (attempt, failure) = await AuthJson.ReadVerificationAsync(http, challenges);
+            if (attempt is not { } verification) return failure ?? AuthProblems.Create(400, FailureMessage);
             return (await service.CompleteAsync(verification.Entry, verification.CredentialJson, http.GetCurrentSession(), http, http.RequestAborted))
                 .ToResponse(FailureMessage);
         })
@@ -27,7 +27,8 @@ internal static class PasskeyManagementEndpoints
             .AddAuthRequestFilter().RequireRateLimiting("passkey-authentication");
         group.MapPatch("/{id}", async (string id, HttpContext http, PasskeyManagementService service) =>
         {
-            var request = await AuthJson.ReadAsync<RenameRequest>(http);
+            var (request, failure) = await AuthJson.ReadAsync<RenameRequest>(http);
+            if (request is null) return failure!;
             if (AuthText.Normalize(request.Name) is not { Length: <= 100 } name)
                 return AuthProblems.Create(400, "パスキー名は1〜100文字で入力してください。", "name");
             return await service.RenameAsync(id, name, http.GetCurrentSession(), http.RequestAborted) switch

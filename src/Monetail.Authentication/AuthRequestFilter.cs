@@ -60,10 +60,6 @@ public sealed class AuthRequestFilter(IAntiforgery csrf, ILogger<AuthRequestFilt
         {
             return await next(context);
         }
-        catch (AuthInputException input) when (formatBusiness is null)
-        {
-            return input.Boundary ? Results.StatusCode(input.Status) : AuthProblems.InvalidInput();
-        }
         catch (AntiforgeryValidationException)
         {
             return Format(Failure.InvalidCsrf);

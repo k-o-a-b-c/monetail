@@ -16,7 +16,8 @@ internal static class AdminAccountEndpoints
             .RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy).AddAuthRequestFilter();
         app.MapPatch("/admin/accounts/{id:guid}/admin-note", async Task<IResult> (Guid id, HttpContext http, AdminAccountProvisioningService service) =>
         {
-            var request = await AuthJson.ReadAsync<UpdateNoteRequest>(http);
+            var (request, failure) = await AuthJson.ReadAsync<UpdateNoteRequest>(http);
+            if (request is null) return failure!;
             var note = AuthText.Normalize(request.AdminNote);
             if (note?.Length > AccountAdminNote.MaxLength) return InvalidNote();
             return await service.UpdateNoteAsync(AuthAccountId.ForStorage(id), note, http.GetCurrentSession(), http.RequestAborted) switch
@@ -44,7 +45,8 @@ internal static class AdminAccountEndpoints
             .AddAuthRequestFilter();
         app.MapPost("/admin/accounts", async Task<IResult> (HttpContext http, AdminAccountProvisioningService service) =>
         {
-            var request = await AuthJson.ReadAsync<CreateAccountRequest>(http);
+            var (request, failure) = await AuthJson.ReadAsync<CreateAccountRequest>(http);
+            if (request is null) return failure!;
             var note = AuthText.Normalize(request.AdminNote);
             if (!TryReadRequestId(http.Request.Headers, out var requestId))
                 return AuthProblems.Create(400, "有効な要求IDを1つ指定してください。", IdempotencyKey);

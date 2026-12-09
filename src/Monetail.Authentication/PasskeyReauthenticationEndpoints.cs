@@ -12,8 +12,8 @@ internal static class PasskeyReauthenticationEndpoints
             challenges.Issue(http, await service.BeginAsync(http.GetCurrentSession(), http, http.RequestAborted), FailureMessage));
         group.MapPost("/verify", async Task<IResult> (HttpContext http, PasskeyChallenges<ReauthenticationChallenge> challenges, PasskeyReauthenticationService service) =>
         {
-            var attempt = await AuthJson.ReadVerificationAsync(http, challenges);
-            if (attempt is not { } verification) return AuthProblems.Create(400, FailureMessage);
+            var (attempt, failure) = await AuthJson.ReadVerificationAsync(http, challenges);
+            if (attempt is not { } verification) return failure ?? AuthProblems.Create(400, FailureMessage);
             return (await service.CompleteAsync(verification.Entry, verification.CredentialJson, http.GetCurrentSession(), http, http.RequestAborted))
                 .ToResponse(FailureMessage);
         })

@@ -15,29 +15,30 @@ internal static class AuthJson
         RespectNullableAnnotations = true
     };
 
-    internal static async Task<T> ReadAsync<T>(HttpContext http) where T : class
+    internal static async Task<(T? Request, IResult? Failure)> ReadAsync<T>(HttpContext http) where T : class
     {
-        var body = await ReadBodyAsync(http);
-        ValidateEncoding(http.Request, body);
+        var (body, status) = await ReadBodyAsync(http);
+        if (status is int boundaryStatus) return (null, Results.StatusCode(boundaryStatus));
+        if (!HasValidEncoding(http.Request, body)) return (null, AuthProblems.InvalidInput());
         try
         {
-            return JsonSerializer.Deserialize<T>(body.Span, Options) ?? throw new AuthInputException();
+            if (JsonSerializer.Deserialize<T>(body.Span, Options) is { } request)
+                return (request, null);
         }
-        catch (JsonException)
-        {
-            throw new AuthInputException();
-        }
+        catch (JsonException) { }
+        return (null, AuthProblems.InvalidInput());
     }
 
-    internal static async Task<(PasskeyChallenges<T>.Entry Entry, string CredentialJson)?> ReadVerificationAsync<T>(
-        HttpContext http, PasskeyChallenges<T> challenges)
+    internal static async Task<((PasskeyChallenges<T>.Entry Entry, string CredentialJson)? Attempt, IResult? Failure)>
+        ReadVerificationAsync<T>(HttpContext http, PasskeyChallenges<T> challenges)
     {
         // 受信上限はHTTP境界であり、JSONの検証と異なりチャレンジを消費しない。
-        var body = await ReadBodyAsync(http);
+        var (body, status) = await ReadBodyAsync(http);
+        if (status is int boundaryStatus) return (null, Results.StatusCode(boundaryStatus));
         var entry = challenges.Take(http);
-        if (entry is null) return null;
+        if (entry is null) return (null, null);
+        if (!HasValidEncoding(http.Request, body)) return (null, AuthProblems.InvalidInput());
 
-        ValidateEncoding(http.Request, body);
         try
         {
             using var document = JsonDocument.Parse(body);
@@ -45,49 +46,50 @@ internal static class AuthJson
                 document.RootElement.EnumerateObject().Count() != 1 ||
                 !document.RootElement.TryGetProperty("credential", out var credential) ||
                 credential.ValueKind != JsonValueKind.Object)
-                throw new AuthInputException();
+                return (null, AuthProblems.InvalidInput());
 
             // JsonDocumentは文字列を遅延デコードする。Unicodeだけを検証し、資格情報の項目はIdentityに委ねる。
             ValidateStrings(credential);
-            return (entry, credential.GetRawText());
+            return ((entry, credential.GetRawText()), null);
         }
         catch (Exception error) when (error is JsonException or InvalidOperationException)
         {
-            throw new AuthInputException();
+            return (null, AuthProblems.InvalidInput());
         }
     }
 
-    private static async Task<ReadOnlyMemory<byte>> ReadBodyAsync(HttpContext http)
+    private static async Task<(ReadOnlyMemory<byte> Body, int? Status)> ReadBodyAsync(HttpContext http)
     {
         var buffer = new byte[AuthHttpBoundary.RequestLimit + 1];
         try
         {
             var length = await http.Request.Body.ReadAtLeastAsync(buffer, buffer.Length, false,
                 cancellationToken: http.RequestAborted);
-            if (length > AuthHttpBoundary.RequestLimit)
-                throw new AuthInputException(StatusCodes.Status413PayloadTooLarge, boundary: true);
-            return buffer.AsMemory(0, length);
+            return length <= AuthHttpBoundary.RequestLimit
+                ? (buffer.AsMemory(0, length), null)
+                : (default, StatusCodes.Status413PayloadTooLarge);
         }
         catch (BadHttpRequestException error)
         {
-            throw new AuthInputException(error.StatusCode, boundary: true);
+            return (default, error.StatusCode);
         }
     }
 
-    private static void ValidateEncoding(HttpRequest request, ReadOnlyMemory<byte> body)
+    private static bool HasValidEncoding(HttpRequest request, ReadOnlyMemory<byte> body)
     {
         var charset = request.GetTypedHeaders().ContentType?.Charset;
         if ((charset is { HasValue: true } &&
             !string.Equals(charset.Value.ToString().Trim('"'), "utf-8", StringComparison.OrdinalIgnoreCase)) ||
             body.Span.StartsWith("\uFEFF"u8))
-            throw new AuthInputException();
+            return false;
         try
         {
             _ = Utf8.GetCharCount(body.Span);
+            return true;
         }
         catch (DecoderFallbackException)
         {
-            throw new AuthInputException();
+            return false;
         }
     }
 
@@ -110,10 +112,4 @@ internal static class AuthJson
                 break;
         }
     }
-}
-
-internal sealed class AuthInputException(int status = StatusCodes.Status400BadRequest, bool boundary = false) : Exception
-{
-    internal int Status { get; } = status;
-    internal bool Boundary { get; } = boundary;
 }

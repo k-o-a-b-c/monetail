@@ -29,13 +29,14 @@ internal static class SelfRegistrationEndpoints
             .RequireRateLimiting("passkey-authentication").WithMetadata(new RequiresSignedOutBrowser(), new AuthJsonBody());
         group.MapPost("/options", async (HttpContext http, SelfRegistrationService service, PasskeyChallenges<SelfRegistrationChallenge> challenges) =>
         {
-            var request = await AuthJson.ReadAsync<SelfRegistrationRequest>(http);
+            var (request, failure) = await AuthJson.ReadAsync<SelfRegistrationRequest>(http);
+            if (request is null) return failure!;
             return challenges.Issue(http, await service.BeginAsync(request.DisplayName, http), FailureMessage);
         }).WithMetadata(new RegistrationOperation(true));
         group.MapPost("/verify", async Task<IResult> (HttpContext http, PasskeyChallenges<SelfRegistrationChallenge> challenges, SelfRegistrationService service) =>
         {
-            var attempt = await AuthJson.ReadVerificationAsync(http, challenges);
-            if (attempt is not { } verification) return AuthProblems.Create(400, FailureMessage);
+            var (attempt, failure) = await AuthJson.ReadVerificationAsync(http, challenges);
+            if (attempt is not { } verification) return failure ?? AuthProblems.Create(400, FailureMessage);
             return (await service.CompleteAsync(verification.Entry, verification.CredentialJson, http, http.RequestAborted))
                 .ToResponse(FailureMessage);
         })
