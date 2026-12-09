@@ -12,8 +12,8 @@ internal static class PasskeyManagementEndpoints
         var group = app.MapGroup("/auth/passkeys").RequireBrowserSession();
         group.MapGet("", (HttpContext http, PasskeyManagementService service) => service.ListAsync(http.GetCurrentSession(), http.RequestAborted))
             .AddAuthRequestFilter();
-        group.MapPost("/options", async (HttpContext http, PasskeyManagementService service) =>
-            (await service.BeginAsync(http.GetCurrentSession(), http, http.RequestAborted)).ToResponse(FailureMessage))
+        group.MapPost("/options", async (HttpContext http, PasskeyManagementService service, PasskeyChallenges<PasskeyAdditionChallenge> challenges) =>
+            challenges.Issue(http, await service.BeginAsync(http.GetCurrentSession(), http, http.RequestAborted), FailureMessage))
             .RequireAuthorization(RecentPasskeyRequirement.PolicyName).AddAuthRequestFilter()
             .RequireRateLimiting("passkey-authentication");
         group.MapPost("/verify", async Task<IResult> (HttpContext http, PasskeyChallenges<PasskeyAdditionChallenge> challenges, PasskeyManagementService service) =>

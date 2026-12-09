@@ -1,8 +1,6 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication;
-using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore;
 
 namespace Monetail.Authentication;
 
@@ -35,7 +33,7 @@ internal sealed class SessionCookieEvents(SessionValidator validator, AuthApplic
             cookie.ShouldRenew = false;
             cookie.HttpContext.Items[typeof(CurrentSession)] = current;
         }
-        catch (Exception exception) when (exception is SqliteException or DbUpdateException or InvalidOperationException)
+        catch (Exception exception) when (AuthStoreFailure.Is(exception))
         {
             logger.LogWarning("セッションを確認できません。エラー種類={ErrorType}", exception.GetType().Name);
             cookie.RejectPrincipal();

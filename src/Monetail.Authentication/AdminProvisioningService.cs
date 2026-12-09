@@ -22,10 +22,10 @@ public sealed class AdminProvisioningService(AuthDbContext context, UserManager<
 
         var user = new AuthUser();
         user.UserName = user.Id;
-        RequireSuccess(await users.CreateAsync(user));
+        (await users.CreateAsync(user)).RequireSuccess("認証アカウントの保存に失敗しました。");
         if (!await roles.RoleExistsAsync(SessionValidator.AdminRole))
-            RequireSuccess(await roles.CreateAsync(new IdentityRole(SessionValidator.AdminRole)));
-        RequireSuccess(await users.AddToRoleAsync(user, SessionValidator.AdminRole));
+            (await roles.CreateAsync(new IdentityRole(SessionValidator.AdminRole))).RequireSuccess("認証アカウントの保存に失敗しました。");
+        (await users.AddToRoleAsync(user, SessionValidator.AdminRole)).RequireSuccess("認証アカウントの保存に失敗しました。");
         var issued = await invitations.IssueAsync(user.Id, EnrollmentCode.InitialAdminPurpose, token);
         await context.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
@@ -60,11 +60,5 @@ public sealed class AdminProvisioningService(AuthDbContext context, UserManager<
         logger.LogInformation("登録リンクを発行しました。認証ID={AuthUserId} 復旧={Recovery} 日時={OccurredAtUtc} 結果=成功",
             authUserId, recovery, time.GetUtcNow());
         return issued;
-    }
-
-    /// <summary>Identityの保存失敗をトランザクション全体の失敗にする。</summary>
-    private static void RequireSuccess(IdentityResult result)
-    {
-        if (!result.Succeeded) throw new InvalidOperationException("認証アカウントの保存に失敗しました。");
     }
 }

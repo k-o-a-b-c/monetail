@@ -46,8 +46,7 @@ internal sealed class AdminAccountProvisioningService(AuthDbContext context, Use
         }
         var user = new AuthUser();
         user.UserName = user.Id;
-        if (!(await users.CreateAsync(user)).Succeeded)
-            throw new InvalidOperationException("認証アカウントを保存できません。");
+        (await users.CreateAsync(user)).RequireSuccess("認証アカウントを保存できません。");
         context.Set<AccountAdminNote>().Add(new AccountAdminNote { AuthUserId = user.Id, AdminNote = adminNote });
         var issued = await invitations.IssueAsync(user.Id, EnrollmentCode.InvitationPurpose, token);
         context.Set<AccountCreationRequest>().Add(new AccountCreationRequest

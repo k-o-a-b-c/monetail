@@ -6,18 +6,18 @@ namespace Monetail.Authentication;
 
 /// <summary>現在の本人をパスキーで再確認し、既存セッションの確認日時だけを更新する。</summary>
 internal sealed class PasskeyReauthenticationService(AuthDbContext context, UserManager<AuthUser> users,
-    IPasskeyHandler<AuthUser> passkeys, PasskeyChallenges<ReauthenticationChallenge> challenges, TimeProvider time,
+    IPasskeyHandler<AuthUser> passkeys, TimeProvider time,
     SessionValidator validator, ILogger<PasskeyReauthenticationService> logger)
 {
     /// <summary>現在の本人のパスキーだけを使う再確認を、既存セッションに結び付けて開始する。</summary>
-    public async Task<PasskeyResult> BeginAsync(CurrentSession current, HttpContext http, CancellationToken token)
+    public async Task<(PasskeyResult Result, ReauthenticationChallenge? State)> BeginAsync(CurrentSession current, HttpContext http, CancellationToken token)
     {
         var user = await context.Users.AsNoTracking().SingleOrDefaultAsync(row => row.Id == current.Session.AuthUserId, token);
-        if (user is null || !SessionValidator.IsActiveAccount(user)) return new(PasskeyStatus.Forbidden);
+        if (user is null || !SessionValidator.IsActiveAccount(user)) return (new(PasskeyStatus.Forbidden), null);
         var options = await passkeys.MakeRequestOptionsAsync(user, http);
-        if (options.AssertionState is null) return new(PasskeyStatus.Forbidden);
-        return challenges.Issue(http, new ReauthenticationChallenge(options.AssertionState, user.Id, current.Session.IdHash))
-            ? new(PasskeyStatus.Succeeded, options.RequestOptionsJson) : new(PasskeyStatus.RateLimited);
+        if (options.AssertionState is null) return (new(PasskeyStatus.Forbidden), null);
+        return (new(PasskeyStatus.Succeeded, options.RequestOptionsJson),
+            new ReauthenticationChallenge(options.AssertionState, user.Id, current.Session.IdHash));
     }
 
     /// <summary>同じ本人・セッションの署名を検証し、鍵状態と確認日時を同じトランザクションで更新する。</summary>
@@ -37,8 +37,7 @@ internal sealed class PasskeyReauthenticationService(AuthDbContext context, User
         if (!result.Succeeded || result.User.Id != challenge.AuthUserId ||
             expiresAt <= now) return new(PasskeyStatus.Invalid);
         if (!SessionValidator.IsActiveAccount(result.User)) return new(PasskeyStatus.Forbidden);
-        if (!(await users.AddOrUpdatePasskeyAsync(result.User, result.Passkey)).Succeeded)
-            throw new InvalidOperationException("パスキーの認証状態を保存できません。");
+        (await users.AddOrUpdatePasskeyAsync(result.User, result.Passkey)).RequireSuccess("パスキーの認証状態を保存できません。");
         now = time.GetUtcNow();
         if (expiresAt <= now) return new(PasskeyStatus.Invalid);
         var updated = await context.Sessions.Where(row => row.IdHash == challenge.SessionHash &&

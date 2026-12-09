@@ -18,10 +18,10 @@ internal static class PasskeyLoginEndpoints
         group.MapGet("/login.js", () => Results.Content(PasskeyWeb.ReadPage("Login.js"), "text/javascript; charset=utf-8")).AllowAnonymous();
         var login = group.MapGroup("/login").AllowBrowser().AddAuthRequestFilter()
             .RequireRateLimiting("passkey-authentication").WithMetadata(new RequiresSignedOutBrowser(), new AuthJsonBody());
-        login.MapPost("/options", async (HttpContext http, PasskeyLoginService service) =>
+        login.MapPost("/options", async (HttpContext http, PasskeyLoginService service, PasskeyChallenges<LoginChallenge> challenges) =>
         {
             var request = await AuthJson.ReadAsync<LoginRequest>(http);
-            return (await service.BeginAsync(request.TimeZone, http)).ToResponse(FailureMessage);
+            return challenges.Issue(http, await service.BeginAsync(request.TimeZone, http), FailureMessage);
         });
         login.MapPost("/verify", async Task<IResult> (HttpContext http, PasskeyChallenges<LoginChallenge> challenges,
             PasskeyLoginService service, AuthApplication application, ILogger<PasskeyLoginService> logger) =>

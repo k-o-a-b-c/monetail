@@ -2,8 +2,6 @@ using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
-using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using OpenIddict.Abstractions;
 using OpenIddict.Validation.AspNetCore;
@@ -38,7 +36,7 @@ internal sealed class DesktopTokenHandler(IOptionsMonitor<AuthenticationSchemeOp
             Context.Items[typeof(CurrentSession)] = current;
             return AuthenticateResult.Success(new AuthenticationTicket(principal, application.BearerScheme));
         }
-        catch (Exception exception) when (exception is SqliteException or DbUpdateException or InvalidOperationException)
+        catch (Exception exception) when (AuthStoreFailure.Is(exception))
         {
             Logger.LogWarning("APIセッションを確認できません。エラー種類={ErrorType}", exception.GetType().Name);
             Context.Items[SessionCookieEvents.StoreFailureKey] = true;

@@ -8,8 +8,8 @@ internal static class PasskeyReauthenticationEndpoints
     {
         var group = app.MapGroup("/auth/reauthentication").RequireBrowserSession()
             .AddAuthRequestFilter().RequireRateLimiting("passkey-authentication");
-        group.MapPost("/options", async (HttpContext http, PasskeyReauthenticationService service) =>
-            (await service.BeginAsync(http.GetCurrentSession(), http, http.RequestAborted)).ToResponse(FailureMessage));
+        group.MapPost("/options", async (HttpContext http, PasskeyReauthenticationService service, PasskeyChallenges<ReauthenticationChallenge> challenges) =>
+            challenges.Issue(http, await service.BeginAsync(http.GetCurrentSession(), http, http.RequestAborted), FailureMessage));
         group.MapPost("/verify", async Task<IResult> (HttpContext http, PasskeyChallenges<ReauthenticationChallenge> challenges, PasskeyReauthenticationService service) =>
         {
             var attempt = await AuthJson.ReadVerificationAsync(http, challenges);
