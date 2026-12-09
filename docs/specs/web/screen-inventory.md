@@ -7,7 +7,7 @@
 | 画面・機能 | 仕様 | 現行の主なHTML・JS | 関連テスト（tests/Monetail.Api.Tests） |
 | --- | --- | --- | --- |
 | 招待登録・自己登録・緊急復旧・登録完了 | [登録](features/registration.md) | Enrollment（復旧専用URLは未対応） | registration-ui.test.js、EnrollmentLinkTests、PasskeyEnrollmentTests、SelfRegistrationTests、SelfRegistrationStorageTests |
-| ログイン・認証済み表示・ログアウト | [ログイン](onboarding.md#ログイン画面dec-050113) | Login、PasskeyClient | registration-ui.test.js、PasskeyLoginTests、DesktopOAuthTests |
+| ログイン・アカウント設定・ログアウト | [ログイン](features/login.md) | Login、PasskeyClient | registration-ui.test.js、PasskeyLoginTests、DesktopOAuthTests |
 | パスキー管理・本人再確認 | [パスキー管理](onboarding.md#パスキー管理画面)、[復帰](common/errors.md#cookie専用apiの403からの復帰) | Login、PasskeyClient | passkey-management-ui.cases.js、PasskeyManagementTests、PasskeyRenameTests、PasskeyReauthenticationTests |
 | 全体アカウント管理 | [全体アカウント管理](onboarding.md#全体アカウント管理画面dec-115) | AdminAccounts | admin-accounts-ui.cases.js、WebAdminAccountTests、AdminAccountCreationTests |
 | 家計簿招待の受領・参加確認 | [参加確認](ledger-invitations.md#家計簿の参加確認結果) | LedgerInvitation | ledger-invitation-ui.cases.js、LedgerInvitationPageTests |
@@ -29,6 +29,21 @@
 | WebAuthn標準変換 | `Enrollment.js` と `PasskeyClient.js` が独自base64url変換・資格情報組立を使用する。標準JSON変換の採用に際し、WebAuthnオプション・資格情報の外側の要求形式・標準フィールドと採用Identityの互換、全共有呼出経路（ログイン・本人再確認・パスキー追加を含む）、回帰テストを確認する。対象外旧ブラウザー向けの新規依存は追加しない |
 
 復旧URLの変更はCLIの発行形式・ページ経路の変更であり、登録開始・完了APIとDB契約は維持する。本人情報の応答検証は次節、共通レイアウト・入力・実ブラウザー検証は各共通項目を参照する。
+
+## ログイン・アカウント設定・ログアウト
+
+[ログイン画面の確定契約（DEC-540）](features/login.md)に対する差分。現行の `Login.html`・`Login.js`・`PasskeyClient.js` と `registration-ui.test.js`、`PasskeyLoginTests.cs`、`DesktopOAuthTests.cs` の関連ケースを照合した。利用者名なしの明示ログイン、標準パスキーUI、現在セッションのみの明示ログアウト、OAuth復帰先の制限は既存。登録画面との共用WebAuthn変換・429の扱いは前節、本人情報の応答検証は次節に従う。
+
+| 確定契約 | 現行との差分・追加検証 |
+| --- | --- |
+| 初期状態 | `Login.html` は本人情報確認前からログインボタンと公開登録入口を表示する。初期確認失敗はメッセージのみで再試行の入口がなく、認証済み状態でも公開登録リンクが残る。確認中・401・正常200・異常応答の表示切替と確認の再試行を検証する |
+| アカウント設定 | 表示名・期限・本人確認日時を表示している。本人確認日時は表示から除き、本人再確認の判定は維持する。全体Adminのみの入口、一般利用者からの非表示、認証ID・セッション識別子の非表示を確認する |
+| ログイン処理中 | `setBusy()` はボタンだけを無効化するため、公開登録リンクは操作可能。状態通知・競合操作の停止、取消時の復帰・キーボード操作を整合する |
+| ログインの失敗・結果不明 | `verifyIdentity()` は失敗後に `refresh()` を試すが取得失敗を握りつぶし、認証済みと確認できても認可復帰を行わない。本人情報による確認・401・異常応答時の再試行・409、結果確認後の遷移と自動再送禁止を検証する。登録完了画面からの明示ログインにも適用する |
+| ログアウト | 現行は確認なしで実行するが、失敗後の本人情報取得失敗を握りつぶす。204・401・正常200・異常応答、別アカウント、取得再試行、認証済み操作停止と旧データの非引継ぎを検証する。登録画面からのログアウトは登録フォームへの復帰を維持する |
+| 画面遷移 | 通常は認証済み表示。明示ログイン後のみ `continueAuthorization()` を呼び、初期確認でログイン済みの場合は復帰処理を行わない。OAuth・家計簿招待の許可済み戻り先を優先する。家計簿の通常遷移とアカウント設定への入口は業務画面接続時に整備する |
+
+実ブラウザー・認証器での検証は未実施。標準WebAuthnの採用と本人情報の応答検証は関連する登録・パスキー管理にも波及するため、共通処理の変更時には全呼出経路を確認する。
 
 ## 認証・アカウント管理
 
@@ -60,5 +75,5 @@
 
 ## 未決定事項・対象外
 
-- ログイン・パスキー管理・全体アカウント管理・家計簿招待の機能別仕様の6章構成への整理と現行実装・テストとの照合は後続。
-- 将来の家計簿作成・記録ホーム・Web業務入力画面の詳細設計は後続。既存の確定方針は[登録](features/registration.md)・[ログイン](onboarding.md#ログイン画面dec-050113)と[参加確認](ledger-invitations.md)を参照する。
+- パスキー管理・全体アカウント管理・家計簿招待の機能別仕様の6章構成への整理と現行実装・テストとの照合は後続。
+- 将来の家計簿作成・記録ホーム・Web業務入力画面の詳細設計は後続。既存の確定方針は[登録](features/registration.md)・[ログイン](features/login.md)と[参加確認](ledger-invitations.md)を参照する。
