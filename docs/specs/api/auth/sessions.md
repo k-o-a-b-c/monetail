@@ -1,6 +1,6 @@
 # ログイン・本人情報・本人再確認・ログアウト
 
-[認証共通セキュリティ](security.md) · [OAuthのWindowsセッション](oauth.md) · [Web画面](../../web/onboarding.md#登録ログインの3画面dec-050未実装)
+[認証共通セキュリティ](security.md) · [OAuthのWindowsセッション](oauth.md) · [Web画面](../../web/onboarding.md#ログイン画面dec-050113)
 
 **ログイン・セッション操作APIの外部契約の正本。**
 

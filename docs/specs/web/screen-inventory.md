@@ -6,13 +6,29 @@
 
 | 画面・機能 | 仕様 | 現行の主なHTML・JS | 関連テスト（tests/Monetail.Api.Tests） |
 | --- | --- | --- | --- |
-| 招待登録・自己登録・登録完了 | [登録](onboarding.md#登録ログインの3画面dec-050113) | Enrollment | registration-ui.test.js、PasskeyEnrollmentTests |
-| ログイン・認証済み表示・ログアウト | [ログイン](onboarding.md#登録ログインの3画面dec-050113) | Login、PasskeyClient | registration-ui.test.js、PasskeyLoginTests、DesktopOAuthTests |
+| 招待登録・自己登録・緊急復旧・登録完了 | [登録](features/registration.md) | Enrollment（復旧専用URLは未対応） | registration-ui.test.js、EnrollmentLinkTests、PasskeyEnrollmentTests、SelfRegistrationTests、SelfRegistrationStorageTests |
+| ログイン・認証済み表示・ログアウト | [ログイン](onboarding.md#ログイン画面dec-050113) | Login、PasskeyClient | registration-ui.test.js、PasskeyLoginTests、DesktopOAuthTests |
 | パスキー管理・本人再確認 | [パスキー管理](onboarding.md#パスキー管理画面)、[復帰](common/errors.md#cookie専用apiの403からの復帰) | Login、PasskeyClient | passkey-management-ui.cases.js、PasskeyManagementTests、PasskeyRenameTests、PasskeyReauthenticationTests |
 | 全体アカウント管理 | [全体アカウント管理](onboarding.md#全体アカウント管理画面dec-115) | AdminAccounts | admin-accounts-ui.cases.js、WebAdminAccountTests、AdminAccountCreationTests |
 | 家計簿招待の受領・参加確認 | [参加確認](ledger-invitations.md#家計簿の参加確認結果) | LedgerInvitation | ledger-invitation-ui.cases.js、LedgerInvitationPageTests |
 
 認証画面のソースは [Monetail.Authentication/Pages](../../../src/Monetail.Authentication/Pages/)、家計簿招待は [Monetail.Api/Pages](../../../src/Monetail.Api/Pages/) に置く。上表は実装の存在を示すもので、確定仕様への全面適合を示さない。
+
+## 招待登録・自己登録・緊急復旧
+
+[登録画面の確定契約（DEC-539）](features/registration.md)に対する差分。現行の `Enrollment.html`・`Enrollment.js`・`PasskeyClient.js` と `registration-ui.test.js` を照合した。招待・自己登録の共用、トークンの早期除去、入力正規化・保持、二重送信防止、登録完了後の明示ログインは既存。実ブラウザー・認証器は未検証。
+
+| 確定契約 | 現行との差分・追加検証 |
+| --- | --- |
+| 招待リンクなし・利用不能 | 欠落・形式不正と開始時400で長い案内とログインボタンを表示する。共通招待エラーに統一し、CSRF・入力等の400を招待不正と誤判定しない。Nodeの欠落・不正・取消等のテスト期待値を整合させ、開始・完了時の招待状態変化も確認する |
+| 緊急復旧 | CLIが通常と同じ `/auth/enroll` を発行し、表示名を必須入力にしている。発行URL・明示公開ルート・Webセキュリティヘッダー・復旧画面を整合させる。表示名なしで既存APIへ送信でき、通常招待・自己登録の入力必須、登録済み表示名・ID・ロール維持、他用途のトークンによる登録条件の迂回がないことを関連API・Node・CLIテストで確認する |
+| ログイン済み | 有効セッションによる409を登録画面が汎用エラーとして表示し、初期状態の本人確認・ログアウト操作がない。既存の本人情報とログアウトAPIを利用し、認証状態の確認失敗・ログアウト失敗・別タブの認証状態変化・招待トークンの保持を検証する |
+| 入力・処理中 | ボタンは無効化するが表示名欄は編集可能。正規化後の検証・標準フォーム・欄別通知・処理中の入力制限を整合し、共通入力・レイアウトの確認項目を適用する |
+| 通信障害・回数制限 | `send()` は登録の429で状態・Retry-Afterを呼出側へ引き継がず、登録画面は汎用エラーにする。ヘッダーなしの容量超過と有効な待ち時間の案内、取消・開始失敗・明示再試行を確認する |
+| 登録完了・結果不明 | 完了要求の失敗を一律に結果不明のように扱い、ログインに加えて登録フォームを残す。既存Nodeテストもverify通信失敗後の再登録を期待する。確定失敗と応答喪失等を区別し、結果不明時の同画面再登録停止・ログイン失敗後の停止維持、204のみの成功判定、不正な成功応答・新しいチャレンジを確認する |
+| WebAuthn標準変換 | `Enrollment.js` と `PasskeyClient.js` が独自base64url変換・資格情報組立を使用する。標準JSON変換の採用に際し、WebAuthnオプション・資格情報の外側の要求形式・標準フィールドと採用Identityの互換、全共有呼出経路（ログイン・本人再確認・パスキー追加を含む）、回帰テストを確認する。対象外旧ブラウザー向けの新規依存は追加しない |
+
+復旧URLの変更はCLIの発行形式・ページ経路の変更であり、登録開始・完了APIとDB契約は維持する。本人情報の応答検証は次節、共通レイアウト・入力・実ブラウザー検証は各共通項目を参照する。
 
 ## 認証・アカウント管理
 
@@ -44,6 +60,5 @@
 
 ## 未決定事項・対象外
 
-- 招待制で招待リンクなしに `/auth/enroll` を開いた場合の案内は登録画面の詳細整理で確定する。自己登録 `/auth/register` の直接アクセスを403とする既存API契約とは区別する。
-- 登録・ログイン・パスキー管理・全体アカウント管理・家計簿招待の機能別仕様の6章構成への整理と現行実装・テストとの照合は後続。
-- 将来の家計簿作成・記録ホーム・Web業務入力画面の詳細設計は後続。既存の確定方針は[登録・ログイン](onboarding.md)と[参加確認](ledger-invitations.md)を参照する。
+- ログイン・パスキー管理・全体アカウント管理・家計簿招待の機能別仕様の6章構成への整理と現行実装・テストとの照合は後続。
+- 将来の家計簿作成・記録ホーム・Web業務入力画面の詳細設計は後続。既存の確定方針は[登録](features/registration.md)・[ログイン](onboarding.md#ログイン画面dec-050113)と[参加確認](ledger-invitations.md)を参照する。

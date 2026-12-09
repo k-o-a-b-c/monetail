@@ -4,7 +4,7 @@
 
 ## 新規利用と既存DBの境界
 
-新規利用・登録・ログイン後の遷移は[Webでの登録](../specs/web/onboarding.md)・[WinUIの家計簿画面](../specs/winui/features/ledger-onboarding.md)、新規DBの作成・既存API用DBの検証・Migrationの運用境界は[DB初期化](../deployment/api-operations.md#db初期化登録復旧コマンド)を参照する。本書は旧Windows版DBからの一度きりのデータ引継ぎだけを扱う。
+新規利用・登録・ログイン後の遷移は[Webでの登録](../specs/web/features/registration.md)・[ログイン](../specs/web/onboarding.md#ログイン画面dec-050113)・[WinUIの家計簿画面](../specs/winui/features/ledger-onboarding.md)、新規DBの作成・既存API用DBの検証・Migrationの運用境界は[DB初期化](../deployment/api-operations.md#db初期化登録復旧コマンド)を参照する。本書は旧Windows版DBからの一度きりのデータ引継ぎだけを扱う。
 
 既存Windows版DBの引継ぎは、新構成確定後に一度きりのSQLを手動適用して行う（DEC-047）。APIは移行後の新構成を扱い、新旧DBを切り替える設定・互換モデル・専用の移行画面やAPIは追加しない。以下は移行手順の骨子であり、移行SQL自体は新スキーマ確定後に作成する。
 
