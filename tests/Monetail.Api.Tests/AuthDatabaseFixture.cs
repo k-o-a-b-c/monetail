@@ -114,6 +114,8 @@ internal sealed class AuthDatabaseFixture : IDisposable
         .Select(row => row[0]!).ToArray();
 
     /// <summary>指定した全表の定義・索引・トリガー・保存型・値と接続設定を記録する。</summary>
+    public string Snapshot() => Snapshot(Tables());
+
     public string Snapshot(IEnumerable<string> tables)
     {
         var result = new StringBuilder();

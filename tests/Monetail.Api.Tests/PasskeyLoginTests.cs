@@ -22,10 +22,10 @@ public class PasskeyLoginTests
         app.Database.Execute("UPDATE AspNetUsers SET display_name=NULL");
         using var client = app.Client();
         var options = await app.BeginAsync(client);
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var denied = await app.VerifyAsync(client, app.Assertion(options));
         Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Theory]
@@ -38,10 +38,10 @@ public class PasskeyLoginTests
         var account = await app.AddAccountAsync(accountId);
         using var client = app.Client();
         var options = await app.BeginAsync(client);
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var denied = await app.VerifyAsync(client, app.AssertionFor(options, account.UserId, account.CredentialId));
         Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Fact]
@@ -108,12 +108,12 @@ public class PasskeyLoginTests
         await using var app = await LoginTestApp.CreateAsync();
         using var client = app.Client();
         var options = await app.BeginAsync(client);
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var response = await app.VerifyAsync(client, app.Assertion(options, corruption));
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         using var replay = await app.VerifyAsync(client, app.Assertion(options));
         Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
         await app.LoginAsync(client);
     }
 
@@ -132,10 +132,10 @@ public class PasskeyLoginTests
             case "key-deleted": app.Database.Execute("DELETE FROM AspNetUserPasskeys"); break;
             case "challenge-expired": app.Time.Advance(TimeSpan.FromMinutes(5)); break;
         }
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var response = await app.VerifyAsync(client, app.Assertion(options));
         Assert.Equal(change == "disabled" ? HttpStatusCode.Forbidden : HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Fact]
@@ -280,13 +280,38 @@ public class PasskeyLoginTests
     {
         await using var app = await LoginTestApp.CreateAsync();
         app.Database.Execute($"CREATE TRIGGER fail_login BEFORE {operation} ON {table} BEGIN SELECT RAISE(ABORT,'injected'); END");
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var client = app.Client();
         var options = await app.BeginAsync(client);
         using var response = await app.VerifyAsync(client, app.Assertion(options, count: 1));
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
         app.Database.Execute("DROP TRIGGER fail_login");
+        await app.LoginAsync(client, count: 1);
+    }
+
+    [Theory]
+    [InlineData("NULL")]
+    [InlineData("''")]
+    [InlineData("' ' || char(9)")]
+    public async Task InvalidDisplayNameAtCommitRollsBackTheLogin(string displayNameSql)
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        // 追跡済みのIdentityユーザーを読み直すだけでは、この同じトランザクション内の変更を検出できない。
+        app.Database.Execute($"""
+            CREATE TRIGGER change_display_name AFTER INSERT ON auth_sessions
+            BEGIN UPDATE AspNetUsers SET display_name = {displayNameSql} WHERE Id = NEW.auth_user_id; END
+            """);
+        var before = app.Database.Snapshot();
+        using var client = app.Client();
+        var options = await app.BeginAsync(client);
+        using var response = await app.VerifyAsync(client, app.Assertion(options, count: 1));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.DoesNotContain(response.Headers.GetValues("Set-Cookie"), value =>
+            value.StartsWith("__Host-Monetail.Session=", StringComparison.Ordinal));
+        Assert.Equal(before, app.Database.Snapshot());
+        app.Database.Execute("DROP TRIGGER change_display_name");
         await app.LoginAsync(client, count: 1);
     }
 
@@ -338,7 +363,7 @@ public class PasskeyLoginTests
         client.DefaultRequestHeaders.Remove("Origin");
         if (site is not null) client.DefaultRequestHeaders.Add("Sec-Fetch-Site", site);
         if (origin is not null) client.DefaultRequestHeaders.Add("Origin", origin);
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var response = await client.PostAsJsonAsync("/auth/login/options", new { });
         Assert.Equal((HttpStatusCode)status, response.StatusCode);
         if (status == 403) Assert.False(response.Headers.Contains("Set-Cookie"));
@@ -348,7 +373,7 @@ public class PasskeyLoginTests
             using var missingToken = await client.PostAsJsonAsync("/auth/login/options", new { });
             Assert.Equal(HttpStatusCode.BadRequest, missingToken.StatusCode);
         }
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Fact]
@@ -358,7 +383,7 @@ public class PasskeyLoginTests
         using var client = app.Client();
         var options = await app.BeginAsync(client);
         var assertion = app.Assertion(options);
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         client.DefaultRequestHeaders.Add("Sec-Fetch-Site", "cross-site");
         using var forbidden = await app.VerifyAsync(client, assertion);
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
@@ -366,7 +391,7 @@ public class PasskeyLoginTests
         client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
         using var badToken = await app.VerifyAsync(client, assertion);
         Assert.Equal(HttpStatusCode.BadRequest, badToken.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
         await LoginTestApp.CsrfAsync(client);
         using var loggedIn = await app.VerifyAsync(client, assertion);
         Assert.Equal(HttpStatusCode.NoContent, loggedIn.StatusCode);
