@@ -2,7 +2,7 @@
 
 ## 対象・関連仕様
 
-ブラウザーのログイン、認証済み表示（業務画面接続後のアカウント設定）、現在のブラウザーからのログアウトを扱う。[セッションAPI](../../api/auth/sessions.md)・[認証共通契約](../../api/auth/security.md)・[OAuth](../../api/auth/oauth.md)・[登録画面](registration.md)・[家計簿参加確認](../ledger-invitations.md)を参照する。パスキー管理・本人再確認・全体アカウント管理の操作は[管理画面](../onboarding.md)に従う。
+ブラウザーのログイン、認証済み表示（業務画面接続後のアカウント設定）、現在のブラウザーからのログアウトを扱う。[セッションAPI](../../api/auth/sessions.md)・[認証共通契約](../../api/auth/security.md)・[OAuth](../../api/auth/oauth.md)・[登録画面](registration.md)・[家計簿参加確認](../ledger-invitations.md)を参照する。[パスキー管理・本人再確認](passkeys.md)・[全体アカウント管理](../onboarding.md)の操作は各機能の契約に従う。
 
 ## 画面構成
 
