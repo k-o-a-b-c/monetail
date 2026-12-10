@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | 招待登録・自己登録・緊急復旧・登録完了 | [登録](features/registration.md) | Enrollment（復旧専用URLは未対応） | registration-ui.test.js、EnrollmentLinkTests、PasskeyEnrollmentTests、SelfRegistrationTests、SelfRegistrationStorageTests |
 | ログイン・アカウント設定・ログアウト | [ログイン](features/login.md) | Login、PasskeyClient | registration-ui.test.js、PasskeyLoginTests、DesktopOAuthTests |
-| パスキー管理・本人再確認 | [パスキー管理](onboarding.md#パスキー管理画面)、[復帰](common/errors.md#cookie専用apiの403からの復帰) | Login、PasskeyClient | passkey-management-ui.cases.js、PasskeyManagementTests、PasskeyRenameTests、PasskeyReauthenticationTests |
+| パスキー管理・本人再確認 | [パスキー管理](features/passkeys.md)、[復帰](common/errors.md#cookie専用apiの403からの復帰) | Login、PasskeyClient | passkey-management-ui.cases.js、PasskeyManagementTests、PasskeyRenameTests、PasskeyReauthenticationTests |
 | 全体アカウント管理 | [全体アカウント管理](onboarding.md#全体アカウント管理画面dec-115) | AdminAccounts | admin-accounts-ui.cases.js、WebAdminAccountTests、AdminAccountCreationTests |
 | 家計簿招待の受領・参加確認 | [参加確認](ledger-invitations.md#家計簿の参加確認結果) | LedgerInvitation | ledger-invitation-ui.cases.js、LedgerInvitationPageTests |
 
@@ -45,6 +45,22 @@
 
 実ブラウザー・認証器での検証は未実施。標準WebAuthnの採用と本人情報の応答検証は関連する登録・パスキー管理にも波及するため、共通処理の変更時には全呼出経路を確認する。
 
+## パスキー管理・本人再確認
+
+[パスキー管理・本人再確認の確定契約（DEC-541）](features/passkeys.md)に対する差分。現行の `Login.html`・`Login.js`・`PasskeyClient.js` と関連Node・APIテストを照合した。現在名・登録日時の表示、最終鍵の削除制限、追加の標準UI、名前変更の標準ダイアログ、削除時の全セッション失効、本人再確認後の明示保存は既存。
+
+| 確定契約 | 現行との差分・追加検証 |
+| --- | --- |
+| 一覧・操作制限 | `refreshPasskeys()` の成功応答・各要素の検証が不足。登録数表示と20個での追加無効化がない。API順序・登録数1/2/19/20・不正応答・取得中と失敗時の操作制限を確認する |
+| 追加 | 独自のWebAuthn変換・資格情報組立を使用する。[登録画面の差分](#招待登録自己登録緊急復旧)に従って共用処理を確認する。標準UIでの取消・失敗・セッション維持を検証する |
+| 名前変更・削除確認 | 名前変更は現在名を表示するが、エラー表示・処理中の入力制限は共通入力へ整合が必要。削除は対象名なしの `window.confirm()` を使用する。標準ダイアログ・対象名・全端末ログアウトの通知、取消、同名保存、最後の鍵の名前変更を確認する |
+| 本人再確認 | 常設と名前変更内の再確認ボタンがあり、専用ボタンを要求する。元の操作から直接開始し、成功・取消後の画面と入力の保持、追加・改名・削除の明示再実行、403の原因区別、確認期限境界、再確認後の自動書込禁止を検証する。全体アカウント管理にも開始・復帰方針を適用する |
+| 一覧取得失敗・書込成功後の取得失敗 | 取得失敗はメッセージのみで変更操作を止めない場合があり、書込成功後の取得失敗も書込失敗と混同する。成功と取得失敗の区別、旧一覧消去、取得のみの再試行を確認する |
+| 結果不明・404・409 | 追加・削除の失敗後に `refresh()` を実行し、結果確認を自動取得する。結果不明と対象消失・登録数の競合では自動取得を行わず、通知と操作停止、明示再試行まで通信なし、一覧の復旧のみ、書込自動再送禁止を検証する。本人再確認結果不明でも自動確認をせず、元の操作の明示再実行時に確認する |
+| 認証失効・別アカウント・確認不能 | 現行の名前変更は401等でも入力を保持して別タブのログインを案内する。認証失効・確認不能時にはダイアログを終了し、入力と一覧を破棄する確定契約へ変更する。別アカウントへの非引継ぎ、認証確認の再試行、削除結果不明時に401を削除成功と判定しないことを確認する |
+
+既存Nodeテストの入力保持・再確認ボタンの期待値は確定契約に合わせて更新する。APIテストの本人・セッションへの結合、直近本人確認、登録数制限、全セッション失効、原子性の契約を維持する。本人情報の検証は[認証・アカウント管理](#認証アカウント管理)を参照する。Signal APIは対象外。実ブラウザー・認証器の検証は未実施。
+
 ## 認証・アカウント管理
 
 [Cookie専用APIの403からの復帰](common/errors.md#cookie専用apiの403からの復帰)を工程2-Aで接続した。本人情報の読取りで失効、別アカウント、権限不足、本人確認期限、通信障害を区別し、再確認操作から書込を自動送信しない。工程2-Bで本文不要の送信と204・HTTP状態による処理を整合した。工程2-Dで作成のヘッダー送信、結果不明時の送信内容と要求IDの保持・離脱確認、422時の再試行停止を接続した。
@@ -75,5 +91,5 @@
 
 ## 未決定事項・対象外
 
-- パスキー管理・全体アカウント管理・家計簿招待の機能別仕様の6章構成への整理と現行実装・テストとの照合は後続。
+- 全体アカウント管理・家計簿招待の機能別仕様の6章構成への整理と現行実装・テストとの照合は後続。
 - 将来の家計簿作成・記録ホーム・Web業務入力画面の詳細設計は後続。既存の確定方針は[登録](features/registration.md)・[ログイン](features/login.md)と[参加確認](ledger-invitations.md)を参照する。
