@@ -1,6 +1,6 @@
 # ログイン・本人情報・本人再確認・ログアウト
 
-[認証共通セキュリティ](security.md) · [OAuthのWindowsセッション](oauth.md) · [Web画面](../../web/features/login.md)
+[認証共通セキュリティ](security.md) · [OAuthのWindowsセッション](oauth.md) · [Webログイン](../../web/features/login.md) · [Web本人再確認](../../web/features/passkeys.md#本人再確認)
 
 **ログイン・セッション操作APIの外部契約の正本。**
 
