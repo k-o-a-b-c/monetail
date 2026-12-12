@@ -299,6 +299,8 @@ printf 'Report: %s/jscpd-report.json\n' "$report"
 | Storageテストだけ | Windowsの実DPAPI |
 | WinUI 3／スモーク | WinUI 3のビルド・製品起動・画面スモーク |
 | Dockerfile等／Compose／NAS配備 | Dockerfile等はDocker、Compose・NAS配備はDocker＋Compose |
+| Docker配布文書 | `docs/deployment/README.md`・`docs/deployment/docker-tailscale.md`の変更・削除はDocker。配布アーカイブを確認する |
+| 新版C#の共通設定 | `.editorconfig`はホスト側の新版C#検証。`src/Directory.Build.targets`はDockerビルドにも適用する |
 | 旧Windows・計算・SQL等 | 依存するテスト、ビルド、必要なら性能計測 |
 | GHCR専用の`registry_image.py`・`test_registry_image.py` | 常時実行するPython検証のみ。製品テストの指紋にも含めない |
 | 共通CI・判定処理・SDK／ビルド設定 | 全対象。WinUI専用ワークフローの変更はWinUIのみ |
