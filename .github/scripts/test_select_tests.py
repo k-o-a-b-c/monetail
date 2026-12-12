@@ -50,8 +50,9 @@ class SelectionTests(unittest.TestCase):
     def test_gitattributes_selects_all_jobs(self):
         self.assert_flags([".gitattributes"], *FLAGS)
 
-    def test_editorconfig_selects_csharp_consumers_only(self):
+    def test_csharp_settings_select_csharp_consumers_only(self):
         self.assert_flags([".editorconfig"], "api", "docker", "windows_client", "windows_storage", "winui")
+        self.assert_flags(["src/Directory.Build.targets"], "api", "docker", "windows_client", "windows_storage", "winui")
         self.assert_flags([".editorconfig", "AGENTS.md"], "api", "docker", "windows_client", "windows_storage", "winui")
 
     def test_tax_history_data_is_validated_without_product_rebuild(self):

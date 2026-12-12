@@ -1,0 +1,47 @@
+<Project>
+  <PropertyGroup>
+    <_MonetailAuthLibrary Condition="'$(MSBuildProjectName)' == 'Monetail.Authentication' Or '$(MSBuildProjectName)' == 'Monetail.Windows.Authentication'">true</_MonetailAuthLibrary>
+    <_MonetailUiIndependent Condition="'$(MSBuildProjectName)' == 'Monetail.Windows.Authentication' Or '$(MSBuildProjectName)' == 'Monetail.Windows.Client' Or '$(MSBuildProjectName)' == 'Monetail.Windows.Presentation'">true</_MonetailUiIndependent>
+    <_MonetailUiProjectOrAssembly>^(Monetail\.WinUI|Microsoft\.UI\.Xaml|Windows\.UI\.Xaml|Microsoft\.WinUI|PresentationCore|PresentationFramework|System\.Windows\.Forms|System\.Xaml)(\.|,|$)</_MonetailUiProjectOrAssembly>
+    <_MonetailUiPackageOrFramework>^(Microsoft\.WindowsAppSDK($|\.WinUI(\.|$))|Microsoft\.WindowsDesktop\.App(\.|$))</_MonetailUiPackageOrFramework>
+  </PropertyGroup>
+
+  <Target Name="CheckMonetailDeclaredDependencies" BeforeTargets="PrepareForBuild"
+          Condition="'$(_MonetailAuthLibrary)' == 'true' Or '$(_MonetailUiIndependent)' == 'true' Or '$(MSBuildProjectName)' == 'Monetail.Calculations'">
+    <ItemGroup>
+      <_MonetailProductDependency Include="@(ProjectReference);@(PackageReference);@(Reference)"
+                                 Condition="'$(_MonetailAuthLibrary)' == 'true' And ($([System.Text.RegularExpressions.Regex]::IsMatch('%(Filename)', '(?i)^Monetail\.')) Or $([System.Text.RegularExpressions.Regex]::IsMatch('%(Identity)', '(?i)^Monetail\.')))" />
+      <_MonetailNonBclFramework Include="@(FrameworkReference)" Condition="'%(FrameworkReference.Identity)' != 'Microsoft.NETCore.App'" />
+      <_MonetailUiDependency Include="@(ProjectReference);@(Reference)"
+                            Condition="'$(_MonetailUiIndependent)' == 'true' And ($([System.Text.RegularExpressions.Regex]::IsMatch('%(Filename)', '(?i)$(_MonetailUiProjectOrAssembly)')) Or $([System.Text.RegularExpressions.Regex]::IsMatch('%(Identity)', '(?i)$(_MonetailUiProjectOrAssembly)')))" />
+      <_MonetailUiDependency Include="@(PackageReference);@(FrameworkReference)"
+                            Condition="'$(_MonetailUiIndependent)' == 'true' And ($([System.Text.RegularExpressions.Regex]::IsMatch('%(Identity)', '(?i)$(_MonetailUiProjectOrAssembly)')) Or $([System.Text.RegularExpressions.Regex]::IsMatch('%(Identity)', '(?i)$(_MonetailUiPackageOrFramework)')))" />
+    </ItemGroup>
+    <Error Code="MNTARCH001" Condition="'@(_MonetailProductDependency)' != ''"
+           Text="$(MSBuildProjectName) は Monetail の製品に依存できません: @(_MonetailProductDependency)" />
+    <Error Code="MNTARCH002" Condition="'$(MSBuildProjectName)' == 'Monetail.Calculations' And ('@(ProjectReference)' != '' Or '@(PackageReference)' != '' Or '@(_MonetailNonBclFramework)' != '')"
+           Text="$(MSBuildProjectName) は BCL のみに依存できます: @(ProjectReference) @(PackageReference) @(_MonetailNonBclFramework)" />
+    <Error Code="MNTARCH003" Condition="'@(_MonetailUiDependency)' != ''"
+           Text="$(MSBuildProjectName) は UI に依存できません: @(_MonetailUiDependency)" />
+    <Error Code="MNTARCH003" Condition="'$(_MonetailUiIndependent)' == 'true' And ('$(UseWinUI)' == 'true' Or '$(UseWPF)' == 'true' Or '$(UseWindowsForms)' == 'true')"
+           Text="$(MSBuildProjectName) では UseWinUI、UseWPF、UseWindowsForms を有効にできません。" />
+  </Target>
+
+  <Target Name="CheckMonetailResolvedDependencies" AfterTargets="ResolveReferences"
+          Condition="'$(_MonetailAuthLibrary)' == 'true' Or '$(_MonetailUiIndependent)' == 'true' Or '$(MSBuildProjectName)' == 'Monetail.Calculations'">
+    <ItemGroup>
+      <_MonetailResolvedProduct Include="@(ReferencePath)"
+                               Condition="'$(_MonetailAuthLibrary)' == 'true' And $([System.Text.RegularExpressions.Regex]::IsMatch('%(ReferencePath.Filename)', '(?i)^Monetail\.'))" />
+      <_MonetailResolvedNonBcl Include="@(ReferencePath)"
+                              Condition="'$(MSBuildProjectName)' == 'Monetail.Calculations' And '%(ReferencePath.FrameworkReferenceName)' != 'Microsoft.NETCore.App'" />
+      <_MonetailResolvedUi Include="@(ReferencePath)"
+                          Condition="'$(_MonetailUiIndependent)' == 'true' And ($([System.Text.RegularExpressions.Regex]::IsMatch('%(ReferencePath.Filename)', '(?i)$(_MonetailUiProjectOrAssembly)')) Or $([System.Text.RegularExpressions.Regex]::IsMatch('%(ReferencePath.NuGetPackageId)', '(?i)$(_MonetailUiPackageOrFramework)')) Or $([System.Text.RegularExpressions.Regex]::IsMatch('%(ReferencePath.FrameworkReferenceName)', '(?i)$(_MonetailUiPackageOrFramework)')) Or ('%(ReferencePath.Filename)' == 'WindowsBase' And '%(ReferencePath.FrameworkReferenceName)' != 'Microsoft.NETCore.App'))" />
+    </ItemGroup>
+    <Error Code="MNTARCH001" Condition="'@(_MonetailResolvedProduct)' != ''"
+           Text="$(MSBuildProjectName) は Monetail の製品に依存できません: @(_MonetailResolvedProduct->'%(Filename)')" />
+    <Error Code="MNTARCH002" Condition="'@(_MonetailResolvedNonBcl)' != ''"
+           Text="$(MSBuildProjectName) は BCL のみに依存できます: @(_MonetailResolvedNonBcl->'%(Filename)')" />
+    <Error Code="MNTARCH003" Condition="'@(_MonetailResolvedUi)' != ''"
+           Text="$(MSBuildProjectName) は UI に依存できません: @(_MonetailResolvedUi->'%(Filename)')" />
+  </Target>
+</Project>

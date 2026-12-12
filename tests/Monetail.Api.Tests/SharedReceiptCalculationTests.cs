@@ -18,9 +18,10 @@ public sealed class SharedReceiptCalculationTests
         Assert.Equal(assembly, method.ReturnType.Assembly);
         Assert.Equal(assembly, method.GetParameters()[0].ParameterType.Assembly);
         Assert.Contains(typeof(Program).Assembly.GetReferencedAssemblies(), a => a.Name == assembly.GetName().Name);
-        Assert.DoesNotContain(assembly.GetReferencedAssemblies(), a => a.Name!.StartsWith("Monetail.") ||
-            a.Name.StartsWith("Microsoft.AspNetCore") || a.Name.StartsWith("Microsoft.EntityFrameworkCore") ||
-            a.Name.Contains("Sqlite") || a.Name.Contains("WinUI"));
+        var runtimeDirectory = System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory();
+        Assert.All(assembly.GetReferencedAssemblies(), reference =>
+            Assert.True(File.Exists(Path.Combine(runtimeDirectory, reference.Name + ".dll")),
+                $"{assembly.GetName().Name} references a non-BCL assembly: {reference.Name}"));
         foreach (var mode in new[] { "floor", "half_up" })
         {
             var input = Input(Group(Detail(19), Detail(-5, null)), GroupB(Detail(19, "0"))) with { TaxRoundingMode = mode };

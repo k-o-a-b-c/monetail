@@ -200,6 +200,12 @@ WinUI 3の製品起動と画面スモークは[専用ワークフロー](../.git
 
 NAS構成の確認はLinux上のDocker・Bash・OpenSSL・Python 3・curlを使い、APIイメージをビルドしてから`bash tests/Monetail.Api.Tests/nas-smoke.sh monetail-api:ci`を実行する。隔離したDB・秘密ファイルとComposeプロジェクトは終了時に削除し、実Tailscaleサービスは起動しない。
 
+## 新版製品の依存関係
+
+[src/Directory.Build.targets](../src/Directory.Build.targets)は、両認証ライブラリからMonetail製品への参照、CalculationsのBCL外参照、UI非依存のWindowsライブラリからUIへの参照をビルドエラーにする。宣言と解決結果を検査し、APIのDockerビルドにも適用する。既存xUnitは実DLLの参照を確認する。
+
+`bash tests/Monetail.Api.Tests/architecture-dependencies-smoke.sh` は隔離したプロジェクトで、条件付き・未使用・推移的な禁止参照を実ビルドで拒否することを確認する。CIでは既存の `api-foundation` で実行する。WinUI構造検査は従来どおり実行し、APIの機能内・機能間の構造は再設計時に扱う。
+
 ## 型単位のコードメトリクス
 
 必要時に、.NET 11 SDKと対応するVisual Studio／MSBuildを備えたWindowsで、公式の[Microsoft.CodeAnalysis.Metrics](https://www.nuget.org/packages/Microsoft.CodeAnalysis.Metrics/5.6.0)を実行する。リポジトリのルートで計測対象を既存の手順でReleaseビルドしてから、計測用のPowerShellセッションで以下を実行する。WinUIとSmokeのビルドはWindows CIと同じx64構成（`-r win-x64 -p:Platform=x64`）を使う。
