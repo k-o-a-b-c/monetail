@@ -202,6 +202,8 @@ NAS構成の確認はLinux上のDocker・Bash・OpenSSL・Python 3・curlを使�
 
 ## 必要なCIだけを実行する
 
+新版C#の.NET SDK標準Analyzerは、[.editorconfig](../.editorconfig)の`[*.cs]`で指定した診断を既存のCIビルドで警告として確認する。`CA1502`はSDKの標準閾値を使う。既存の指摘は警告のまま扱い、対象ルールの警告件数とビルド時間は導入PRに記録する。
+
 自動起動はPRの作成・更新と`main`へのpushだけとする。作業ブランチのpushとPRで同じ検証を二重起動しない。WinUI 3の通常検証も[Tests](../.github/workflows/tests.yml)から[再利用ワークフロー](../.github/workflows/winui.yml)を呼び出し、独立したpush/PR起動は行わない。PR更新時は同じPRの古い実行を中止する。
 
 [select_tests.py](../.github/scripts/select_tests.py)が変更と参照プロジェクトから検証対象を選び、[ci_plan.py](../.github/scripts/ci_plan.py)が同じ入力の成功記録を確認する。PRは分岐点以降の全差分を対象にし、最後のコミットが文書だけでも、PR内の未検証・失敗した変更を取り落とさない。改名・削除も扱い、未分類の変更は失敗させる。
