@@ -18,7 +18,7 @@ public partial class App
             list.SelectedIndex = 1;
             Check(delete.IsEnabled, "管理者は選択した人物の削除確認を開ける");
             await InvokeAsync(() => delete);
-            await Settle();
+            await WaitPersonEditorReady(root);
             var dialog = Find<ContentDialog>(root, "PersonDialog");
             Check(dialog.Title.ToString() == "人物の削除" && dialog.PrimaryButtonText == "削除" &&
                 dialog.DefaultButton == ContentDialogButton.Close &&
@@ -31,7 +31,7 @@ public partial class App
 
             list.SelectedIndex = 0;
             await InvokeAsync(() => delete);
-            await Settle();
+            await WaitPersonEditorReady(root);
             await InvokeAsync(() => Find<Button>(root, "SavePersonButton"));
             await Wait(() => Find<TextBlock>(root, "PersonSaveError").Visibility == Visibility.Visible);
             Check(Find<TextBlock>(root, "PersonSaveError").Text.Contains("参照") && list.Items.Count == 2,
@@ -41,7 +41,7 @@ public partial class App
 
             list.SelectedIndex = 1;
             await InvokeAsync(() => delete);
-            await Settle();
+            await WaitPersonEditorReady(root);
             server.ConflictNextSave = true;
             await InvokeAsync(() => Find<Button>(root, "SavePersonButton"));
             await Wait(() => Find<Border>(root, "PersonConflict").Visibility == Visibility.Visible);
@@ -157,7 +157,7 @@ public partial class App
         var root = await OpenPersonWindow(fixture, server);
         Find<ListView>(root, "PeopleList").SelectedIndex = 1;
         await InvokeAsync(() => Find<Button>(root, "DeletePersonButton"));
-        await Settle();
+        await WaitPersonEditorReady(root);
         return root;
     }
 }
