@@ -21,6 +21,16 @@ indent_size = 2
 csharp_preserve_single_line_statements = false
 csharp_preserve_single_line_blocks = false
 
+# 新版C#の.NET SDK標準Analyzer。
+dotnet_diagnostic.CA1502.severity = warning
+dotnet_diagnostic.CA1806.severity = warning
+dotnet_diagnostic.CA2012.severity = warning
+dotnet_diagnostic.CA2016.severity = warning
+dotnet_diagnostic.CA1854.severity = warning
+dotnet_diagnostic.CA3075.severity = warning
+dotnet_diagnostic.CA5350.severity = warning
+dotnet_diagnostic.CA5351.severity = warning
+
 # AGENTS.mdの型・プロパティ名。既存コードの一括修正やCI必須化はしない。
 dotnet_naming_rule.types_and_properties_pascal_case.symbols = types_and_properties
 dotnet_naming_rule.types_and_properties_pascal_case.style = pascal_case
