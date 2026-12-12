@@ -246,6 +246,42 @@ XMLの`NamedType`はプロジェクトと名前空間を含めて識別し、`pa
 
 Windowsで全13プロジェクトのXML生成を確認した。`Metrics.exe`はワークスペース診断を表示せず、終了コード0でも計測用コンパイルにエラーが残る。WinUIとSmokeのXMLにはx64のXAML生成コードが現れ、Smokeではリンクされた製品ソースも確認できる。両者には生成ファイルの重複と参照解決の診断があり、通常ビルド相当の値は確認できていない。Presentation・Presentation.TestsでもMVVM生成メンバーの未解決を確認した。これら4プロジェクトの値は参考扱いとし、他のプロジェクトも比較に使う際は読み込み診断と入力の解決状況を確認する。メトリクスは通常CIの合否判定に使わない。
 
+## 不要コードと重複の確認
+
+新版C#では、未使用のprivateメンバー（`IDE0051`）と書き込み後に読み取られないprivateメンバー（`IDE0052`）をIDEの提案として扱う。必要時に、リポジトリのルートからBashでコミット済みの内容を一時ディレクトリに展開し、そのコピーで2ルールを警告にしてビルドする。
+
+```bash
+snapshot=$(mktemp -d)
+git archive HEAD | tar -xf - -C "$snapshot"
+cat >> "$snapshot/.editorconfig" <<'EOF'
+
+[*.cs]
+dotnet_diagnostic.IDE0051.severity = warning
+dotnet_diagnostic.IDE0052.severity = warning
+EOF
+(cd "$snapshot" && dotnet build src/Monetail.Authentication/Monetail.Authentication.csproj \
+    -c Release -p:EnforceCodeStyleInBuild=true -clp:NoSummary)
+```
+
+ビルド出力の `IDE0051`・`IDE0052` を確認する。対象の `.csproj` は差し替えられる。WinUIとSmokeはWindowsで `-r win-x64 -p:Platform=x64` を指定する。削除前にDI・リフレクション・XAML・ソース生成経由の使用と、代入を消す際の副作用を確認する。
+
+重複は、必要時にBashとNode.js/npmを使ってjscpd 5.4.3で調べる。Git管理下の新版製品・テストのC#とJavaScriptを一時領域に物理ファイル単位でコピーするため、旧版や生成物を除外し、リンクされたソースを二重計上しない。
+
+```bash
+sources=$(mktemp -d)
+report=$(mktemp -d)
+git ls-files -z --deduplicate -- 'src/*.cs' 'src/*.js' 'tests/Monetail*/*.cs' 'tests/Monetail*/*.js' \
+    ':(exclude,glob)**/bin/**' ':(exclude,glob)**/obj/**' ':(exclude,glob)**/*.g.cs' \
+    ':(exclude,glob)**/*.g.i.cs' ':(exclude,glob)**/*.generated.cs' ':(exclude,glob)**/*.Designer.cs' \
+    | tar --null -T - -cf - | tar -xf - -C "$sources"
+(cd "$sources" && npm exec --yes --package=jscpd@5.4.3 -- jscpd \
+    --min-tokens 100 --min-lines 5 --mode weak --format csharp,javascript \
+    --reporters json --output "$report" --fail-on-empty .)
+printf 'Report: %s/jscpd-report.json\n' "$report"
+```
+
+製品・テスト・Smokeを区別して結果を読み、同じ契約の重複から共通化を検討する。依存境界や操作・検証の意図を明確にする重複は維持する。件数・重複率はCIの合否判定に使わない。
+
 ## 必要なCIだけを実行する
 
 新版C#の.NET SDK標準Analyzerは、[.editorconfig](../.editorconfig)の`[*.cs]`で指定した診断を既存のCIビルドで警告として確認する。`CA1502`と`CA1506`はSDKの標準閾値を使う。既存の指摘は警告のまま扱い、対象ルールの警告件数とビルド時間は導入PRに記録する。
