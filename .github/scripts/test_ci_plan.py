@@ -57,8 +57,9 @@ class FingerprintTests(unittest.TestCase):
     def test_legacy_comparison_inputs_invalidate_api_proof(self):
         self.assert_changed("tests/CalculationTests/CalculationTests.vbproj", "api", "calculations")
 
-    def test_editorconfig_invalidates_only_csharp_consumers(self):
+    def test_csharp_settings_invalidate_only_csharp_consumers(self):
         self.assert_changed(".editorconfig", "api", "docker", "windows_client", "windows_storage", "winui")
+        self.assert_changed("src/Directory.Build.targets", "api", "docker", "windows_client", "windows_storage", "winui")
 
     def test_document_changes_keep_all_success_fingerprints(self):
         self.assert_changed("README.md")

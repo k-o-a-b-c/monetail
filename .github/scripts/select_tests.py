@@ -83,7 +83,7 @@ def selected_inputs(paths, *, strict=True):
             for inputs in result.values():
                 inputs.add(path)
             continue
-        if path == ".editorconfig":
+        if path in {".editorconfig", "src/Directory.Build.targets"}:
             for flag in ("api", "docker", "windows_client", "windows_storage", "winui"):
                 result[flag].add(path)
             continue

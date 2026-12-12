@@ -241,6 +241,8 @@ jobs:
       - name: Verify EF Core design-time host
         if: needs.changes.outputs.api == 'true'
         run: bash tests/Monetail.Api.Tests/ef-design-time-smoke.sh
+      - run: bash tests/Monetail.Api.Tests/architecture-dependencies-smoke.sh
+        if: needs.changes.outputs.api == 'true'
       - run: node --test tests/Monetail.Api.Tests/registration-ui.test.js
         if: needs.changes.outputs.api == 'true'
       - run: |
