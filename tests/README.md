@@ -1,13 +1,13 @@
 # テストの構成・実行と検証方針
 
-本書は現行のテスト構成・実行方法・回帰検証・CI選択の正本。確定契約は[業務・API・DB・画面の仕様](../docs/INDEX.md)に従う。過去の実装経緯、個別の実行結果、計測値は[履歴](../docs/history/README.md#凍結済み原文)で参照する。
+本書は検証範囲・実行方法・CI選択・結果の記録方針の正本。確定契約は[業務・API・DB・画面の仕様](../docs/INDEX.md)に従う。
 
 ## 検証結果の記録
 
-- 変更前は基点の成功済みCIを確認し、変更後は影響範囲のテストと必要なCIを実行する。関連テストを優先し、CIで実施する全件検証をローカルで重複実行する必要はない。既存の検証範囲・期待値を維持し、承認済み契約への変更だけを反映する。
-- 実行結果は対象コミットの[Actions](https://github.com/k-o-a-b-c/monetail/actions/workflows/tests.yml)とPRの検証欄を正本とする。件数、失敗・skip、成功記録の再利用、未実施事項を区別する。構成の合計件数と実行件数を混同しない。
-- 本書は検証方法・対象・方針が変わる場合だけ更新する。PRごとの件数・結果・途中失敗・計測値を追記しない。検証結果のうち将来の作業に必要な未対応差分・残課題は各実装台帳や該当する構成正本に記録する。
-- 過去の詳細：[整理前の検証記録](https://github.com/k-o-a-b-c/monetail/blob/9c038730291e5d946b5fe93ad518c5190c7ae143/tests/README.md)・[以前のCI検証記録](ci-verification-records.md)。記録時点の件数や契約を現行とみなさない。
+- 変更前は基点の関連する成功済みCIを確認する。変更後は影響範囲の関連テストを優先し、必要なCIを実行する。ローカル全件実行は原因調査やCIで不足する場合に限る。大きな変更は最小成立ケースから、多数の失敗は代表的な根本原因から調べる。既存の検証範囲・期待値を維持し、承認済み契約の変更だけを反映する。
+- レビューは対象コミットの[Actions](https://github.com/k-o-a-b-c/monetail/actions/workflows/tests.yml)とPRの検証欄を参照する。共通境界に及ぶ回帰検証は省略しない。同一入力・実行条件の確認済み結果を使い、入力・環境の変更や根拠不足があれば該当範囲を再確認する。CIでの再利用条件は[CI選択](#必要なciだけを実行する)に従う。
+- CIは原則45〜60秒間隔で状態だけ確認し、失敗箇所のログだけ読む。
+- PRには実行結果とCIのリンクを記録し、今回の実行件数、成功記録の再利用、失敗・スキップ、未実施・未検証を区別する。本書の更新は方法・対象・方針の変更時に限り、後続に必要な未対応差分は台帳・構成正本に記録する。過去の結果は[履歴](../docs/history/README.md#凍結済み原文)と[以前のCI検証記録](ci-verification-records.md)を参照する。
 
 ## テスト構成
 
@@ -144,7 +144,7 @@ $paths = @{
 & tests/Monetail.WinUI.Smoke/run.ps1 @paths -Scenario transfer-reauthentication
 & tests/Monetail.WinUI.Smoke/run.ps1 @paths -Scenario input-controls
 & tests/Monetail.WinUI.Smoke/run.ps1 @paths
-# 既存の撮影・参加者復帰反復も維持する。
+# 必要時の撮影・参加者復帰の反復
 & tests/Monetail.WinUI.Smoke/run.ps1 @paths -Capture
 & tests/Monetail.WinUI.Smoke/run.ps1 @paths -Scenario participant-authentication-recovery -RepeatParticipantRecovery
 ```
@@ -153,7 +153,11 @@ $paths = @{
 
 [SmokeScenarioExecution.cs](Monetail.WinUI.Smoke/SmokeScenarioExecution.cs)は名前の選択と`Stopwatch`計測だけを行う。`smoke-result.json`の既存項目に`scenarios`を追加し、各行に`name`・`suite`・`passed`・`elapsedMilliseconds`・`checks`（このシナリオで成功した確認数）を記録する。実行中は全体`passed:false`で途中結果を保存し、全件成功後だけtrueとする。例外/キャンセルでも失敗行と経過時間を記録して例外を伝播する。ネイティブクラッシュ/強制終了では進行中の完了時間は得られず、最後に書けた結果と既存診断ログを確認する。時間は各シナリオ本体の壁時計経過で、ビルド/製品起動/共通Window準備は含まない。
 
-[verify-scenario-selection.ps1](Monetail.WinUI.Smoke/verify-scenario-selection.ps1)で、一覧と通常全件結果の名前/順序一致、計測と確認数の整合、入力コントロール/振替認証復帰/初期画面の単独起動、初期画面4枚のPNG出力、不正指定の非ゼロ終了と確認未実行をWindows CIで検証する。選択/計測の純粋部分は既存ClientのxUnit構成へ同じソースをリンクして検証し、リンク先のCI選択/fingerprintも検証する。
+[verify-scenario-selection.ps1](Monetail.WinUI.Smoke/verify-scenario-selection.ps1)で、一覧と全件結果の名前・順序、計測と確認数、入力コントロール・振替認証復帰・初期画面の単独起動、初期画面4枚のPNG出力、不正指定時の非ゼロ終了と確認未実行をWindows CIで検証する。既存ClientのxUnitでは、選択・計測のソースをリンクして確認する。リンク先はCI選択と指紋にも反映する。
+
+通常の全件スモークは撮影せず、選択実行の回帰検証が撮影機能を確認する。レビュー用の画像は必要時に合成データで撮影し、環境・DPI・サイズ・フォント差を記録する。Actionsで撮る場合は[WinUI 3 foundation](../.github/workflows/winui.yml)を既存ブランチで `capture=true` として手動実行する。レビュー用の撮影結果は通常検証の成功記録に登録しない。
+
+参加者の認証復帰を調査する場合は、そのシナリオだけを `-RepeatParticipantRecovery`（直接起動は `--repeat-participant-recovery`）で5回反復する。通常CIは1セット。`ui-invoke.txt` のinvoke番号からUIAの `target/create_peer/get_pattern/invoke_provider/returned` とダイアログの開閉を照合する。Invokeは[ButtonAutomationPeer](https://learn.microsoft.com/en-us/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.automation.peers.buttonautomationpeer?view=windows-app-sdk-1.8)を使う。
 
 ## 実行方法（リポジトリ直下）
 
@@ -194,11 +198,9 @@ CIでは[固定分割表](Monetail.Api.Tests/api-shards.json)から `--filter-cl
 
 追加の回帰テストで、同じ優先度の既知長1,023／1,024バイトと長さ不明、実ルーティング上の全対象業務ルートの圧縮メタデータ、招待参加・取消の406と全DB非変更を確認する。境界の403・404、および本文なしの404は状態を維持し、本文付き業務403・404は受理可能な形式がなければ本文なし406になる。[圧縮境界テスト](Monetail.Api.Tests/DesktopOAuthCompressionBoundaryTests.cs)・[招待の回帰テスト](Monetail.Api.Tests/LedgerManagementTests.cs)を参照。
 
-WinUI 3の製品起動と画面スモークは[専用ワークフロー](../.github/workflows/winui.yml)と[run.ps1](Monetail.WinUI.Smoke/run.ps1)で確認する。通常CIでは画像を取らない。撮影はActionsの「WinUI 3 foundation」を手動実行し、対象ブランチと`capture=true`を指定する。撮影専用ブランチへのpushは不要。 参加者の認証復帰だけを5回反復する調査は、Windowsで`run.ps1`へ`-RepeatParticipantRecovery`を指定する（検証用Appの`--repeat-participant-recovery`）。全画面を反復せず、通常CIは1セットとする。`ui-invoke.txt`の同じinvoke番号で`target/create_peer/get_pattern/invoke_provider/returned`を追跡し、ダイアログのOpened/Closing/Closedと照合する。Invoke方式は[公式のButtonAutomationPeer](https://learn.microsoft.com/en-us/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.automation.peers.buttonautomationpeer?view=windows-app-sdk-1.8)のInvokeパターンを使用する。
-
 旧Windowsでは`dotnet run --project tests/PersistenceTests/PersistenceTests.vbproj`で画面・実SQLiteを確認する。性能計測は同コマンドに`--measure-receipt-reads CSVのパス`を渡し、通常テストと区別する（[測定条件](../docs/legacy/receipt-read-performance.md)）。APIのDocker確認は[起動・運用](../docs/deployment/api-operations.md)を参照する。
 
-NAS構成の確認はLinux上のDocker・Bash・OpenSSL・Python 3・curlを使い、APIイメージをビルドしてから`bash tests/Monetail.Api.Tests/nas-smoke.sh monetail-api:ci`を実行する。隔離したDB・秘密ファイルとComposeプロジェクトは終了時に削除し、実Tailscaleサービスは起動しない。
+NAS構成の確認はLinux上のDocker・Bash・OpenSSL・Python 3・curlを使い、APIイメージをビルドしてから`bash tests/Monetail.Api.Tests/server-smoke.sh monetail-api:ci`を実行する。隔離したDB・秘密ファイルとComposeプロジェクトは終了時に削除し、実Tailscaleサービスは起動しない。
 
 ## 新版製品の依存関係
 
@@ -292,7 +294,7 @@ printf 'Report: %s/jscpd-report.json\n' "$report"
 
 | 変更 | 確認対象（同じ入力の成功記録があれば再利用） |
 | --- | --- |
-| 文書だけ | 軽量なCI判定。PR内に未検証・失敗した変更が残る場合は、その検証を実行 |
+| 通常の文書 | 軽量なCI判定。配布入力は下のDocker配布文書を参照 |
 | APIソース／テスト | API、製品ソースではDockerも確認 |
 | Clientソース | Client・Windowsの実DPAPI・WinUI 3 |
 | Clientテストだけ | Client |
@@ -302,10 +304,9 @@ printf 'Report: %s/jscpd-report.json\n' "$report"
 | Docker配布文書 | `docs/deployment/README.md`・`docs/deployment/docker-tailscale.md`の変更・削除はDocker。配布アーカイブを確認する |
 | 新版C#の共通設定 | `.editorconfig`はホスト側の新版C#検証。`src/Directory.Build.targets`はDockerビルドにも適用する |
 | 旧Windows・計算・SQL等 | 依存するテスト、ビルド、必要なら性能計測 |
-| GHCR専用の`registry_image.py`・`test_registry_image.py` | 常時実行するPython検証のみ。製品テストの指紋にも含めない |
 | 共通CI・判定処理・SDK／ビルド設定 | 全対象。WinUI専用ワークフローの変更はWinUIのみ |
 
-GHCRの例外は`.github/scripts/registry_image.py`・`.github/scripts/test_registry_image.py`の完全一致だけに限定する。他の新しいスクリプト、選択・成功記録の共通処理やそのテストは従来どおり全対象へ影響する。Python検証は毎回実行するため、この2ファイルを製品の指紋から除いても検証を省略しない。`main`ではGHCRだけのpushでも全入力の成功記録を照合し、未検証の製品変更や記録欠落があれば必要な検証を実行する。
+`.github/scripts/` 内の `registry_image.py` と `test_registry_image.py` だけは常時実行するPython検証で確認し、製品の選択・指紋から除く。
 
 再利用には、各検証に影響するファイルのパス・Gitオブジェクト・実行属性から求めた指紋を使う。製品だけでなくテスト、参照先、CI定義、共通ビルド設定を含め、チェックアウトしたPRのマージ後ツリーで照合する。入力が変われば別の記録となる。既存の未分類ファイルは指紋から黙って落とさず、保守的に全検証へ含める。
 
@@ -314,8 +315,6 @@ GHCRの例外は`.github/scripts/registry_image.py`・`.github/scripts/test_regi
 `main`では現在の全対象の成功記録を確認し、以前のpushが未検証でも次のpushで取り落とさない。PR専用キャッシュを`main`の成功記録として流用せず、GitHubのキャッシュ公開範囲に従う。main取り込み後の確認はPRとの二重起動とは区別する。
 
 NuGetパッケージは[共通アクション](../.github/actions/nuget-cache/action.yml)でキャッシュする。OS・アーキテクチャ・ジョブ・実SDK版・プロジェクト/依存設定でキーを分け、並列ジョブが部分的なパッケージ群を同じキーへ保存しないようにする。旧版の`packages.config`用フォルダーも含める。依存設定が変わった場合は既存パッケージを種として復元できるが、NuGetの依存解決とテスト/ビルドは省略しない。成功結果の再利用とは別の仕組みで、キャッシュ障害時も通常の復元へ戻る。
-
-撮影は必要時の手動実行だけで行い、撮影結果を通常検証の成功記録として登録しない。
 
 SDK・CIランナーイメージ・Dockerベースイメージ等のツールチェーンが更新されたら、Actionsの「Tests」で検証対象のブランチを選び、`force=true`で手動実行する。入力指紋が同じ場合も成功記録を再利用せず、全検証を実行する。
 
