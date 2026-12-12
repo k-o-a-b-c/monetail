@@ -1,6 +1,6 @@
 # 全体アカウント管理
 
-[認証共通セキュリティ](security.md) · [登録・招待リンク](registration.md) · [物理DB](../../db/auth/accounts.md) · [Web管理画面](../../web/onboarding.md#全体アカウント管理画面dec-115利用者確認済み未実装)
+[認証共通セキュリティ](security.md) · [登録・招待リンク](registration.md) · [物理DB](../../db/auth/accounts.md) · [Web管理画面](../../web/features/admin-accounts.md)
 
 **全体アカウント管理APIの外部契約の正本。**
 
