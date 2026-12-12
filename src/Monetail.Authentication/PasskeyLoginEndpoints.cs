@@ -60,7 +60,8 @@ internal static class PasskeyLoginEndpoints
         {
             var current = http.GetCurrentSession();
             await sessions.RevokeAsync(current, http.RequestAborted);
-            await http.SignOutAsync(application.CookieScheme);
+            if (http.User.Identity?.AuthenticationType == application.CookieScheme)
+                await http.SignOutAsync(application.CookieScheme);
             logger.LogInformation("ログアウトしました。認証ID={AuthUserId} 日時={OccurredAtUtc} 結果=成功",
                 current.Session.AuthUserId, time.GetUtcNow());
             return Results.NoContent();
