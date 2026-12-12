@@ -298,7 +298,7 @@ printf 'Report: %s/jscpd-report.json\n' "$report"
 | Clientテストだけ | Client |
 | Storageテストだけ | Windowsの実DPAPI |
 | WinUI 3／スモーク | WinUI 3のビルド・製品起動・画面スモーク |
-| Dockerfile等／Compose／NAS配備 | Dockerfile等はDocker、Compose・NAS配備はDocker＋Compose |
+| Dockerfile等／Compose／NAS配備 | Dockerfile等はDocker、Compose・NAS配備はDocker＋Compose。Composeでは`deploy/docker/*.sh`をファイルごとに構文検査する |
 | Docker配布文書 | `docs/deployment/README.md`・`docs/deployment/docker-tailscale.md`の変更・削除はDocker。配布アーカイブを確認する |
 | 新版C#の共通設定 | `.editorconfig`はホスト側の新版C#検証。`src/Directory.Build.targets`はDockerビルドにも適用する |
 | 旧Windows・計算・SQL等 | 依存するテスト、ビルド、必要なら性能計測 |
@@ -315,7 +315,9 @@ GHCRの例外は`.github/scripts/registry_image.py`・`.github/scripts/test_regi
 
 NuGetパッケージは[共通アクション](../.github/actions/nuget-cache/action.yml)でキャッシュする。OS・アーキテクチャ・ジョブ・実SDK版・プロジェクト/依存設定でキーを分け、並列ジョブが部分的なパッケージ群を同じキーへ保存しないようにする。旧版の`packages.config`用フォルダーも含める。依存設定が変わった場合は既存パッケージを種として復元できるが、NuGetの依存解決とテスト/ビルドは省略しない。成功結果の再利用とは別の仕組みで、キャッシュ障害時も通常の復元へ戻る。
 
-撮影は必要時の手動実行だけで行い、撮影結果を通常検証の成功記録として登録しない。全検証をやり直したい場合はActionsの「Tests」を`force=true`で手動実行する。成功済みの入力でも再実行できる。
+撮影は必要時の手動実行だけで行い、撮影結果を通常検証の成功記録として登録しない。
+
+SDK・CIランナーイメージ・Dockerベースイメージ等のツールチェーンが更新されたら、Actionsの「Tests」で検証対象のブランチを選び、`force=true`で手動実行する。入力指紋が同じ場合も成功記録を再利用せず、全検証を実行する。
 
 ## 新版Windowsの手動確認（未実施）
 
