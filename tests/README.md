@@ -202,12 +202,25 @@ NAS構成の確認はLinux上のDocker・Bash・OpenSSL・Python 3・curlを使�
 
 ## 型単位のコードメトリクス
 
-必要時に、.NET 11 SDKと対応するVisual Studio／MSBuildを備えたWindowsで、公式の[Microsoft.CodeAnalysis.Metrics](https://www.nuget.org/packages/Microsoft.CodeAnalysis.Metrics/5.6.0)を実行する。リポジトリのルートからPowerShellで、計測対象を既存の手順でReleaseビルドしてから実行する。WinUIとSmokeはWindows x64のCIと同じ構成（`-r win-x64 -p:Platform=x64`）でビルドする。
+必要時に、.NET 11 SDKと対応するVisual Studio／MSBuildを備えたWindowsで、公式の[Microsoft.CodeAnalysis.Metrics](https://www.nuget.org/packages/Microsoft.CodeAnalysis.Metrics/5.6.0)を実行する。リポジトリのルートで計測対象を既存の手順でReleaseビルドしてから、計測用のPowerShellセッションで以下を実行する。WinUIとSmokeのビルドはWindows CIと同じx64構成（`-r win-x64 -p:Platform=x64`）を使う。
+
+Metrics 5.6.0の配布物にはプロジェクト読み込み用のBuildHostが同梱されていない。同梱のWorkspaces DLLと一致する公式の `Microsoft.CodeAnalysis.Workspaces.MSBuild` 4.12.0から、一時ディレクトリにBuildHostを補う。
 
 ```powershell
 $out = Join-Path ([IO.Path]::GetTempPath()) "monetail-metrics-$([guid]::NewGuid())"
-nuget.exe install Microsoft.CodeAnalysis.Metrics -Version 5.6.0 -OutputDirectory $out
-$metrics = Join-Path $out 'Microsoft.CodeAnalysis.Metrics.5.6.0/Metrics/Metrics.exe'
+nuget.exe install Microsoft.CodeAnalysis.Metrics -Version 5.6.0 -OutputDirectory $out -NonInteractive
+if ($LASTEXITCODE -ne 0) { throw 'Metrics install failed' }
+$bin = Join-Path $out 'Microsoft.CodeAnalysis.Metrics.5.6.0/Metrics'
+$zip = Join-Path $out 'workspace.zip'
+Invoke-WebRequest 'https://api.nuget.org/v3-flatcontainer/microsoft.codeanalysis.workspaces.msbuild/4.12.0/microsoft.codeanalysis.workspaces.msbuild.4.12.0.nupkg' -OutFile $zip
+$workspace = Join-Path $out 'workspace'
+Expand-Archive $zip $workspace
+$dll = 'Microsoft.CodeAnalysis.Workspaces.MSBuild.dll'
+if ((Get-FileHash (Join-Path $bin $dll)).Hash -ne (Get-FileHash (Join-Path $workspace "lib/net472/$dll")).Hash) {
+    throw 'BuildHost does not match the Metrics workspace assembly'
+}
+Copy-Item (Join-Path $workspace 'contentFiles/any/any/BuildHost-*') $bin -Recurse
+$metrics = Join-Path $bin 'Metrics.exe'
 $env:Configuration = 'Release'
 foreach ($project in (git ls-files -- '*.csproj')) {
     $env:Platform = if ($project -match 'Monetail\.WinUI') { 'x64' } else { 'AnyCPU' }
@@ -215,10 +228,17 @@ foreach ($project in (git ls-files -- '*.csproj')) {
     $report = Join-Path $out (([IO.Path]::GetFileNameWithoutExtension($project)) + '.xml')
     & $metrics "/project:$(Join-Path $PWD $project)" "/out:$report"
     if ($LASTEXITCODE -ne 0) { throw "Metrics failed for $project" }
+    [xml]$xml = Get-Content $report -Raw
+    if ($xml.CodeMetricsReport.Targets.Target.Name -ne [IO.Path]::GetFileName($project) -or
+        $xml.SelectNodes('//NamedType/Metrics/Metric[@Name="ClassCoupling"]').Count -eq 0) {
+        throw "Unexpected Metrics XML for $project"
+    }
 }
 ```
 
-XMLの`NamedType`はプロジェクトと名前空間を含めて識別し、`partial`型全体の複雑度・結合度・ソース行・実行行・保守容易性を確認する。メンバーの`File`とプロジェクトの`Compile`項目から、製品・テスト・Smoke・リンクされたソース・生成コードを区別する。Smokeにリンクされた製品コードは製品側にも現れるため、改善件数を集計するときは重複を除く。XAMLやソース生成の出力を解決できない場合、該当プロジェクトの値は参考値として扱う。メトリクスの実行は必要時とし、通常CIの合否判定には使わない。
+XMLの`NamedType`はプロジェクトと名前空間を含めて識別し、`partial`型全体の複雑度・結合度・ソース行・実行行・保守容易性を確認する。メンバーの`File`とプロジェクトの`Compile`項目から、製品・テスト・Smoke・リンクされたソース・生成コードを区別する。Smokeにリンクされた製品コードは製品側にも現れるため、改善件数を集計するときは重複を除く。
+
+Windowsで全13プロジェクトのXML生成を確認した。`Metrics.exe`はワークスペース診断を表示せず、終了コード0でも計測用コンパイルにエラーが残る。WinUIとSmokeのXMLにはx64のXAML生成コードが現れ、Smokeではリンクされた製品ソースも確認できる。両者には生成ファイルの重複と参照解決の診断があり、通常ビルド相当の値は確認できていない。Presentation・Presentation.TestsでもMVVM生成メンバーの未解決を確認した。これら4プロジェクトの値は参考扱いとし、他のプロジェクトも比較に使う際は読み込み診断と入力の解決状況を確認する。メトリクスは通常CIの合否判定に使わない。
 
 ## 必要なCIだけを実行する
 
