@@ -86,14 +86,7 @@ public class PasskeyReauthenticationTests
     }
 
     [Theory]
-    [InlineData("signature")]
-    [InlineData("origin")]
-    [InlineData("challenge")]
-    [InlineData("rp")]
-    [InlineData("uv")]
-    [InlineData("cross-origin")]
-    [InlineData("credential")]
-    [InlineData("user")]
+    [MemberData(nameof(LoginTestApp.AssertionCorruptions), MemberType = typeof(LoginTestApp))]
     public async Task InvalidAssertionDoesNotRefreshVerificationAndConsumesChallenge(string corruption)
     {
         await using var app = await LoginTestApp.CreateAsync();

@@ -510,8 +510,7 @@ public partial class DesktopOAuthTests
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var browser = app.Client();
-        await app.LoginAsync(browser);
-        await LoginTestApp.CsrfAsync(browser);
+        await app.LoginWithCsrfAsync(browser);
 
         using var request = new HttpRequestMessage(new HttpMethod(method), path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "invalid");

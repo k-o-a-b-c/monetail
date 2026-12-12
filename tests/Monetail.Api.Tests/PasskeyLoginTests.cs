@@ -100,14 +100,7 @@ public class PasskeyLoginTests
     }
 
     [Theory]
-    [InlineData("signature")]
-    [InlineData("origin")]
-    [InlineData("challenge")]
-    [InlineData("rp")]
-    [InlineData("uv")]
-    [InlineData("cross-origin")]
-    [InlineData("credential")]
-    [InlineData("user")]
+    [MemberData(nameof(LoginTestApp.AssertionCorruptions), MemberType = typeof(LoginTestApp))]
     public async Task InvalidSignedResponseDoesNotCreateSessionAndConsumesOnlyChallenge(string corruption)
     {
         await using var app = await LoginTestApp.CreateAsync();
@@ -495,8 +488,7 @@ public class PasskeyLoginTests
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var client = app.Client();
-        await app.LoginAsync(client);
-        await LoginTestApp.CsrfAsync(client);
+        await app.LoginWithCsrfAsync(client);
         app.Database.Execute("CREATE TRIGGER fail_logout BEFORE UPDATE ON auth_sessions BEGIN SELECT RAISE(ABORT,'injected'); END");
         using var failed = await client.PostAsJsonAsync("/auth/logout", new { });
         Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);

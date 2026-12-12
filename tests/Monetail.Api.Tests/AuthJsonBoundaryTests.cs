@@ -47,7 +47,8 @@ public sealed class AuthJsonBoundaryTests
             };
             if (corruption == "utf8") badBody.Headers.ContentType = new("application/json");
             using var malformed = await client.PostAsync(path + "/verify", badBody);
-            await AssertProblemAsync(malformed, HttpStatusCode.BadRequest);
+            var problem = await AssertProblemAsync(malformed, HttpStatusCode.BadRequest);
+            Assert.Equal("入力内容を確認してやり直してください。", problem.GetProperty("detail").GetString());
             var expiredCookie = SetCookieHeaderValue.Parse(Assert.Single(malformed.Headers.GetValues("Set-Cookie")));
             Assert.Equal(candidate.Cookie.Split('=')[0], expiredCookie.Name.Value);
             Assert.True(expiredCookie.Expires < app.Time.GetUtcNow());
@@ -111,8 +112,10 @@ public sealed class AuthJsonBoundaryTests
 
     private static async Task<object?> PrepareVerificationAsync(LoginTestApp app, HttpClient client, string purpose)
     {
-        if (purpose is "reauthentication" or "passkeys") await app.LoginAsync(client);
-        await LoginTestApp.CsrfAsync(client);
+        if (purpose is "reauthentication" or "passkeys")
+            await app.LoginWithCsrfAsync(client);
+        else
+            await LoginTestApp.CsrfAsync(client);
         return purpose switch
         {
             "enrollment" => new { token = (await AccountIdentityTests.PendingAccountAsync(app)).Token(), displayName = "登\u2028録" },
@@ -158,8 +161,7 @@ public sealed class AuthJsonBoundaryTests
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var client = app.Client();
-        await app.LoginAsync(client);
-        await LoginTestApp.CsrfAsync(client);
+        await app.LoginWithCsrfAsync(client);
         var token = client.DefaultRequestHeaders.GetValues("X-CSRF-TOKEN").Single();
         var before = app.Database.Snapshot();
         client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
@@ -260,8 +262,7 @@ public sealed class AuthJsonBoundaryTests
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var client = app.Client();
-        await app.LoginAsync(client);
-        await LoginTestApp.CsrfAsync(client);
+        await app.LoginWithCsrfAsync(client);
         var keys = await client.GetFromJsonAsync<JsonElement>("/auth/passkeys");
         var path = "/auth/passkeys/" + keys[0].GetProperty("id").GetString();
         using var unsupported = await client.PatchAsync(path, new StringContent("{}"));
@@ -284,8 +285,7 @@ public sealed class AuthJsonBoundaryTests
         var pending = await app.BeginAsync(client);
         var challenge = app.ChallengeCookie;
         using var other = app.Client();
-        await app.LoginAsync(other);
-        await LoginTestApp.CsrfAsync(other);
+        await app.LoginWithCsrfAsync(other);
         other.DefaultRequestHeaders.Add("Cookie", challenge);
         var before = app.Database.Snapshot();
         foreach (var purpose in new[] { "login", "enrollment", "self-registration" })
@@ -341,7 +341,7 @@ public sealed class AuthJsonBoundaryTests
         }
     }
 
-    private static async Task AssertProblemAsync(HttpResponseMessage response, HttpStatusCode status)
+    private static async Task<JsonElement> AssertProblemAsync(HttpResponseMessage response, HttpStatusCode status)
     {
         Assert.Equal(status, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
@@ -350,5 +350,6 @@ public sealed class AuthJsonBoundaryTests
         Assert.Equal((int)status, problem.GetProperty("status").GetInt32());
         Assert.False(string.IsNullOrWhiteSpace(problem.GetProperty("title").GetString()));
         Assert.False(string.IsNullOrWhiteSpace(problem.GetProperty("detail").GetString()));
+        return problem;
     }
 }
