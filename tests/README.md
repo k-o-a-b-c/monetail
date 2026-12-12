@@ -200,9 +200,29 @@ WinUI 3の製品起動と画面スモークは[専用ワークフロー](../.git
 
 NAS構成の確認はLinux上のDocker・Bash・OpenSSL・Python 3・curlを使い、APIイメージをビルドしてから`bash tests/Monetail.Api.Tests/nas-smoke.sh monetail-api:ci`を実行する。隔離したDB・秘密ファイルとComposeプロジェクトは終了時に削除し、実Tailscaleサービスは起動しない。
 
+## 型単位のコードメトリクス
+
+必要時に、.NET 11 SDKと対応するVisual Studio／MSBuildを備えたWindowsで、公式の[Microsoft.CodeAnalysis.Metrics](https://www.nuget.org/packages/Microsoft.CodeAnalysis.Metrics/5.6.0)を実行する。リポジトリのルートからPowerShellで、計測対象を既存の手順でReleaseビルドしてから実行する。WinUIとSmokeはWindows x64のCIと同じ構成（`-r win-x64 -p:Platform=x64`）でビルドする。
+
+```powershell
+$out = Join-Path ([IO.Path]::GetTempPath()) "monetail-metrics-$([guid]::NewGuid())"
+nuget.exe install Microsoft.CodeAnalysis.Metrics -Version 5.6.0 -OutputDirectory $out
+$metrics = Join-Path $out 'Microsoft.CodeAnalysis.Metrics.5.6.0/Metrics/Metrics.exe'
+$env:Configuration = 'Release'
+foreach ($project in (git ls-files -- '*.csproj')) {
+    $env:Platform = if ($project -match 'Monetail\.WinUI') { 'x64' } else { 'AnyCPU' }
+    $env:RuntimeIdentifier = if ($project -match 'Monetail\.WinUI') { 'win-x64' } else { $null }
+    $report = Join-Path $out (([IO.Path]::GetFileNameWithoutExtension($project)) + '.xml')
+    & $metrics "/project:$(Join-Path $PWD $project)" "/out:$report"
+    if ($LASTEXITCODE -ne 0) { throw "Metrics failed for $project" }
+}
+```
+
+XMLの`NamedType`はプロジェクトと名前空間を含めて識別し、`partial`型全体の複雑度・結合度・ソース行・実行行・保守容易性を確認する。メンバーの`File`とプロジェクトの`Compile`項目から、製品・テスト・Smoke・リンクされたソース・生成コードを区別する。Smokeにリンクされた製品コードは製品側にも現れるため、改善件数を集計するときは重複を除く。XAMLやソース生成の出力を解決できない場合、該当プロジェクトの値は参考値として扱う。メトリクスの実行は必要時とし、通常CIの合否判定には使わない。
+
 ## 必要なCIだけを実行する
 
-新版C#の.NET SDK標準Analyzerは、[.editorconfig](../.editorconfig)の`[*.cs]`で指定した診断を既存のCIビルドで警告として確認する。`CA1502`はSDKの標準閾値を使う。既存の指摘は警告のまま扱い、対象ルールの警告件数とビルド時間は導入PRに記録する。
+新版C#の.NET SDK標準Analyzerは、[.editorconfig](../.editorconfig)の`[*.cs]`で指定した診断を既存のCIビルドで警告として確認する。`CA1502`と`CA1506`はSDKの標準閾値を使う。既存の指摘は警告のまま扱い、対象ルールの警告件数とビルド時間は導入PRに記録する。
 
 自動起動はPRの作成・更新と`main`へのpushだけとする。作業ブランチのpushとPRで同じ検証を二重起動しない。WinUI 3の通常検証も[Tests](../.github/workflows/tests.yml)から[再利用ワークフロー](../.github/workflows/winui.yml)を呼び出し、独立したpush/PR起動は行わない。PR更新時は同じPRの古い実行を中止する。
 

@@ -23,6 +23,7 @@ csharp_preserve_single_line_blocks = false
 
 # 新版C#の.NET SDK標準Analyzer。
 dotnet_diagnostic.CA1502.severity = warning
+dotnet_diagnostic.CA1506.severity = warning
 dotnet_diagnostic.CA1806.severity = warning
 dotnet_diagnostic.CA2012.severity = warning
 dotnet_diagnostic.CA2016.severity = warning
