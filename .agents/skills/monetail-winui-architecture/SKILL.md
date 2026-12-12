@@ -27,7 +27,7 @@ description: "monetailのWinUI 3画面追加・遷移・オンデマンド生成
 
 一般的なWinUIのAPI・XAML・バインディング・テーマ・アクセシビリティ・性能の規約は [winui-design](../winui-design/SKILL.md)・[windows-lob-xaml](../windows-lob-xaml/SKILL.md)・[winui-code-review](../winui-code-review/SKILL.md) を適用する。以下はmonetail固有の選定基準と適用方法。
 
-- 新規・変更するコントロール、API、遷移パターンはWinUI Gallery・Microsoft公式サンプルを確認する。利用可能なら `winapp find-ui` と復元済みアプリ参照への `winapp find-api --project-dir` を使う。ツールを使えない場合はMicrosoft Learn・対象プロジェクト参照で代替し、未確認事項を明示する。同じ採用版・使い方の確認済み根拠は再利用できる。版・使用条件の変更、疑義、新規APIでは再確認する。
+- 新規・変更するコントロール、API、遷移パターンはWinUI Gallery・Microsoft公式サンプルを確認する。利用可能なら `winapp find-ui` と復元済みアプリ参照への `winapp find-api --project-dir` を使う。ツールを使えない場合はMicrosoft Learn・対象プロジェクト参照で代替する。資料の再利用と再確認は[AGENTS.md](../../../AGENTS.md#調査実装)に従う。
 - 管理の左メニューは `NavigationView`、集計種別は `SelectorBar`、一覧・表は原則 `ListView` と `Grid` 項目テンプレート。候補は `AutoSuggestBox`、数値入力は精度・[入力仕様](../../../docs/specs/winui/common/input.md) を優先し `NumberBox` を無条件に採用しない。WPF/UWPのDataGrid・GridSplitter等をWinUI標準とみなさない。記録ホームの境界操作もWinUIで確認した標準相当の実装を選ぶ。
 - 表示位置・選択・スクロール・ホイール・フォーカス・キー操作・仮想化の既定動作を実画面で確認し、必要な差分だけ補う。独自位置計算・ホイール処理は原則加えない。外部UIライブラリ・制御基盤・独自テンプレートは標準の代替がない場合に限り、装飾目的の外部ライブラリ・独自描画・P/Invokeは導入しない。
 
@@ -66,16 +66,14 @@ description: "monetailのWinUI 3画面追加・遷移・オンデマンド生成
 
 ### 画面契約の確認
 
-- 旧Windows版に対応画面がある場合は、該当するDesigner・イベント処理を確認し、旧版／新版正本／新WinUI実装の差分を点検する。**入力コントロールの種類・1行／複数行・初期値・未選択・Enter／Tab／IME・選択／解除・削除／保存後の状態**を優先して比較する。差分を「新版の確定変更・旧版継承・未決定」に分類し、新版の確定仕様を優先する。旧版と異なる場合は承認根拠を確認し、未決定の変更は[AGENTS.md](../../../AGENTS.md#仕様判断と承認最優先)に従う。旧版が不明な挙動を同等と断定しない。
-- PRレビューではXAMLの`AcceptsReturn`・`TextWrapping`等の属性、イベントとテスト期待値まで確認する。見た目や既定動作による無承認の変更を拾い、確認済みの操作は必要に応じて回帰テストへ固定する。実機で未検証のIME・DPI等をテスト成功と混同しない。
+- 旧版に対応画面がある場合は、着手時にDesigner・イベントと新版正本・現行実装を照合し、確認済みの比較を再利用する。入力コントロール・行数、初期値・未選択、Enter／Tab／IME、選択・解除、削除・保存後の状態を優先する。差分を「新版の確定変更・旧版継承・未決定」に分け、変更の承認根拠と不明な旧版挙動を記録する。
+- PRでは比較記録を使い、影響したXAML属性（`AcceptsReturn`・`TextWrapping`等）、イベント、テスト期待値を照合する。必要な回帰をテストへ反映し、未確認事項を記載する。
 - Tab、矢印、Space、Enter、IME、フォーカス順を[共通の入力仕様](../../../docs/specs/winui/common/input.md)と照合する。
-- [高DPIの受入基準](../../../docs/specs/winui/common/layout.md#高dpiリサイズ)を参照する。設定値や96DPIの画像だけで、他の倍率やモニター間移動を検証済みとみなさない。[検証方針](../../../tests/README.md)に従い、PRに実施範囲と未検証項目を記録する。
+- [高DPIの受入基準](../../../docs/specs/winui/common/layout.md#高dpiリサイズ)を参照する。他の倍率やモニター間移動の検証は、設定値・96DPIの撮影と区別する。
 
 ### 画面検証
 
-- 変更した画面のXAML・イベントを正本と照合し、変更前の成功済み検証を再利用する。
-- 変更に応じてビルド・起動・操作・リサイズ・フォーカス・選択・無効状態を検証する。スクリーンショットは必要時のみ単発取得し、合成データ・撮影環境・DPI・サイズ・フォント差を明記して実データを混ぜない。
-- 検証結果はPR・CIで管理し、[tests/README](../../../tests/README.md)には検証方針だけを記載する。設計上の受入基準を検証済みの事実と混同しない。
+変更に応じてビルド・起動・操作・リサイズ・フォーカス・選択・無効状態を検証する。撮影と結果の記録は[テスト・CI](../../../tests/README.md#winuiスモークの選択実行計測)に従う。
 
 現行の画面・状態の所有者は[WinUI構成](../../../docs/architecture/winui.md#shellpageviewmodelの責務)を参照する。
 
