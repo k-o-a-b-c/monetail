@@ -75,8 +75,11 @@ public sealed class AuthLibraryTests
     [Fact]
     public async Task AuthenticationRunsInAHostWithItsOwnIdentityAndNoBusinessModel()
     {
-        Assert.DoesNotContain(typeof(AuthDbContext).Assembly.GetReferencedAssemblies(), reference =>
-            reference.Name is "Monetail.Api" or "Monetail.Calculations");
+        foreach (var library in new[] { typeof(AuthDbContext).Assembly, typeof(AuthenticationConnection).Assembly })
+        {
+            Assert.DoesNotContain(library.GetReferencedAssemblies(), reference =>
+                reference.Name!.StartsWith("Monetail.", StringComparison.OrdinalIgnoreCase));
+        }
         using var database = new AuthDatabaseFixture(createFile: false);
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
         builder.WebHost.UseApiTestSettings(database).UseTestServer();

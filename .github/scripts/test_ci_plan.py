@@ -57,14 +57,27 @@ class FingerprintTests(unittest.TestCase):
     def test_legacy_comparison_inputs_invalidate_api_proof(self):
         self.assert_changed("tests/CalculationTests/CalculationTests.vbproj", "api", "calculations")
 
-    def test_editorconfig_invalidates_only_csharp_consumers(self):
-        self.assert_changed(".editorconfig", "api", "docker", "windows_client", "windows_storage", "winui")
+    def test_csharp_settings_invalidate_only_csharp_consumers(self):
+        self.assert_changed(".editorconfig", "api", "windows_client", "windows_storage", "winui")
+        self.assert_changed("src/Directory.Build.targets", "api", "docker", "windows_client", "windows_storage", "winui")
 
-    def test_document_changes_keep_all_success_fingerprints(self):
+    def test_regular_document_changes_keep_all_success_fingerprints(self):
         self.assert_changed("README.md")
         self.assert_changed("docs/new-document.md")
         without_docs = {path: value for path, value in self.records.items() if not path.endswith(".md")}
         self.assertEqual(fingerprints(self.records), fingerprints(without_docs))
+
+    def test_docker_distribution_document_changes_and_deletions_invalidate_only_docker(self):
+        paths = ("docs/deployment/README.md", "docs/deployment/docker-tailscale.md")
+        records = self.records | dict.fromkeys(paths, "100644 blob original")
+        before = fingerprints(records)
+        for path in paths:
+            edited = records | {path: "100644 blob edited"}
+            deleted = {name: value for name, value in records.items() if name != path}
+            for change, current in (("edit", edited), ("delete", deleted)):
+                with self.subTest(path=path, change=change):
+                    after = fingerprints(current)
+                    self.assertEqual({"docker"}, {flag for flag in FLAGS if before[flag] != after[flag]})
 
     def test_ghcr_script_addition_changes_mode_and_removal_keep_product_fingerprints(self):
         before = fingerprints(self.records)

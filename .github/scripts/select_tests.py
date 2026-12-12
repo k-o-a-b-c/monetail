@@ -65,6 +65,10 @@ def selected_inputs(paths, *, strict=True):
     }
     unknown = []
     for path in paths:
+        # Docker配布アーカイブに含める文書は、削除も含めてリリーススモークの対象にする。
+        if path in {"docs/deployment/README.md", "docs/deployment/docker-tailscale.md"}:
+            result["docker"].add(path)
+            continue
         # Dependabotの設定自体は製品の入力ではない。実際の依存更新は通常のCIで検証する。
         if path.endswith(".md") or path in {".gitignore", ".github/dependabot.yml"}:
             continue
@@ -83,9 +87,11 @@ def selected_inputs(paths, *, strict=True):
             for inputs in result.values():
                 inputs.add(path)
             continue
-        if path == ".editorconfig":
-            for flag in ("api", "docker", "windows_client", "windows_storage", "winui"):
+        if path in {".editorconfig", "src/Directory.Build.targets"}:
+            for flag in ("api", "windows_client", "windows_storage", "winui"):
                 result[flag].add(path)
+            if path == "src/Directory.Build.targets":
+                result["docker"].add(path)
             continue
         if path == ".github/workflows/release-api.yml":
             for flag in ("api", "docker", "compose"):

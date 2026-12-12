@@ -30,5 +30,8 @@ Baseline Widely availableの標準機能とブラウザーの既定動作を優�
 
 ## 機能別仕様
 
-- [登録・ログイン・パスキー・全体アカウント管理](onboarding.md)
+- [招待登録・自己登録・緊急復旧](features/registration.md)
+- [ログイン・アカウント設定・ログアウト](features/login.md)
+- [パスキー管理・本人再確認](features/passkeys.md)
+- [全体アカウント管理](features/admin-accounts.md)
 - [家計簿招待の受領・参加確認](ledger-invitations.md)

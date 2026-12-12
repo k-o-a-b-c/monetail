@@ -1,6 +1,6 @@
 # パスキー一覧・追加・改名・削除
 
-[認証共通セキュリティ](security.md) · [本人再確認](sessions.md#ログインと再確認) · [Web画面](../../web/onboarding.md#パスキー管理画面)
+[認証共通セキュリティ](security.md) · [本人再確認](sessions.md#ログインと再確認) · [Web画面](../../web/features/passkeys.md)
 
 **パスキー管理APIの外部契約の正本。**
 

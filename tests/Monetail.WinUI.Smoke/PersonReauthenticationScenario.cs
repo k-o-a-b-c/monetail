@@ -152,7 +152,8 @@ public partial class App
         await WaitPersonEditorReady(root);
     }
     private static Task WaitPersonEditorReady(FrameworkElement root) => Wait(() =>
+        FindManagementElement(root, "PersonDialog") is ContentDialog { IsLoaded: true } dialog &&
         Find<ContentControl>(root, "Operations").IsEnabled &&
-        All(Find<ContentDialog>(root, "PersonDialog")).OfType<Button>().Any(b => b.IsLoaded && b.XamlRoot is not null &&
-            Equals(b.Content, Find<ContentDialog>(root, "PersonDialog").PrimaryButtonText)));
+        All(dialog).OfType<Button>().Any(button => button.IsLoaded && button.XamlRoot is not null &&
+            Equals(button.Content, dialog.PrimaryButtonText)));
 }

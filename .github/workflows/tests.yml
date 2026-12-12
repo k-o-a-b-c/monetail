@@ -241,13 +241,17 @@ jobs:
       - name: Verify EF Core design-time host
         if: needs.changes.outputs.api == 'true'
         run: bash tests/Monetail.Api.Tests/ef-design-time-smoke.sh
+      - run: bash tests/Monetail.Api.Tests/architecture-dependencies-smoke.sh
+        if: needs.changes.outputs.api == 'true'
       - run: node --test tests/Monetail.Api.Tests/registration-ui.test.js
         if: needs.changes.outputs.api == 'true'
       - run: |
           docker compose config --quiet
           docker compose --env-file deploy/docker/server.env.example -f compose.yaml -f deploy/docker/compose.server.yaml config --quiet
           docker compose --env-file deploy/docker/server.env.example -f deploy/docker/compose.image.yaml -f deploy/docker/compose.server.yaml config --quiet
-          bash -n deploy/docker/*.sh tests/Monetail.Api.Tests/*smoke.sh
+          for script in deploy/docker/*.sh; do
+            bash -n "$script"
+          done
         if: needs.changes.outputs.compose == 'true'
       - uses: ./.github/actions/ci-proof
         if: needs.changes.outputs.compose == 'true'

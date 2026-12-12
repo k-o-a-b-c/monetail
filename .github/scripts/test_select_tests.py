@@ -37,7 +37,7 @@ class SelectionTests(unittest.TestCase):
         actual = {flag for flag, enabled in select(paths).items() if enabled}
         self.assertEqual(set(expected), actual)
 
-    def test_markdown_never_starts_product_tests(self):
+    def test_regular_markdown_does_not_start_product_tests(self):
         self.assert_flags(["AGENTS.md", "README.md", "docs/specs/api/auth/security.md",
                            "tests/README.md", "src/Monetail.Api/README.md"])
 
@@ -50,9 +50,10 @@ class SelectionTests(unittest.TestCase):
     def test_gitattributes_selects_all_jobs(self):
         self.assert_flags([".gitattributes"], *FLAGS)
 
-    def test_editorconfig_selects_csharp_consumers_only(self):
-        self.assert_flags([".editorconfig"], "api", "docker", "windows_client", "windows_storage", "winui")
-        self.assert_flags([".editorconfig", "AGENTS.md"], "api", "docker", "windows_client", "windows_storage", "winui")
+    def test_csharp_settings_select_csharp_consumers_only(self):
+        self.assert_flags([".editorconfig"], "api", "windows_client", "windows_storage", "winui")
+        self.assert_flags(["src/Directory.Build.targets"], "api", "docker", "windows_client", "windows_storage", "winui")
+        self.assert_flags([".editorconfig", "AGENTS.md"], "api", "windows_client", "windows_storage", "winui")
 
     def test_tax_history_data_is_validated_without_product_rebuild(self):
         self.assert_flags(["config/tax-history.json"])
@@ -242,6 +243,19 @@ class GitDiffTests(unittest.TestCase):
         self.assertIn("src/Monetail.Api/Program.cs", paths)
         self.assertIn("説明.md", paths)
         self.assertTrue(select(paths)["api"])
+
+    def test_docker_distribution_document_changes_and_deletions_select_only_docker(self):
+        for path in ("docs/deployment/README.md", "docs/deployment/docker-tailscale.md"):
+            original = self.commit(path, "original")
+            edited = self.commit(path, "edited")
+            self.git("rm", path)
+            self.git("commit", "-m", "delete distribution document")
+            deleted = self.git("rev-parse", "HEAD")
+            for before, after in ((original, edited), (edited, deleted)):
+                with self.subTest(path=path, after=after):
+                    paths = changed_files({"before": before, "after": after}, "push")
+                    self.assertEqual([path], paths)
+                    self.assertEqual({"docker"}, {flag for flag, enabled in select(paths).items() if enabled})
 
     def test_pull_request_excludes_changes_only_on_base_branch(self):
         self.git("checkout", "-b", "topic")
