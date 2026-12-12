@@ -2,7 +2,7 @@
 
 ## 対象・関連仕様
 
-[アカウント設定](login.md)内で本人のパスキー一覧・追加・名前変更・削除を扱う。[パスキーAPI](../../api/auth/passkeys.md)・[本人再確認API](../../api/auth/sessions.md#ログインと再確認)・[認証共通契約](../../api/auth/security.md)を正本とする。全体アカウント管理の操作は[全体アカウント管理画面](../onboarding.md)に従う。
+[アカウント設定](login.md)内で本人のパスキー一覧・追加・名前変更・削除を扱う。[パスキーAPI](../../api/auth/passkeys.md)・[本人再確認API](../../api/auth/sessions.md#ログインと再確認)・[認証共通契約](../../api/auth/security.md)を正本とする。全体アカウント管理の操作は[全体アカウント管理画面](admin-accounts.md)に従う。
 
 ## 画面構成
 
