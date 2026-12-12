@@ -284,7 +284,7 @@ printf 'Report: %s/jscpd-report.json\n' "$report"
 
 ## 必要なCIだけを実行する
 
-新版C#の.NET SDK標準Analyzerは、[.editorconfig](../.editorconfig)の`[*.cs]`で指定した診断を既存のCIビルドで警告として確認する。`CA1502`と`CA1506`はSDKの標準閾値を使う。既存の指摘は警告のまま扱い、対象ルールの警告件数とビルド時間は導入PRに記録する。
+新版C#の.NET SDK標準Analyzerは、[.editorconfig](../.editorconfig)の`[*.cs]`で`warning`に設定した診断を既存のCIビルドで確認する。`CA1502`と`CA1506`はSDKの標準閾値を使う。既存の指摘は警告のまま扱い、対象ルールの警告件数とビルド時間は導入PRに記録する。
 
 自動起動はPRの作成・更新と`main`へのpushだけとする。作業ブランチのpushとPRで同じ検証を二重起動しない。WinUI 3の通常検証も[Tests](../.github/workflows/tests.yml)から[再利用ワークフロー](../.github/workflows/winui.yml)を呼び出し、独立したpush/PR起動は行わない。PR更新時は同じPRの古い実行を中止する。
 
