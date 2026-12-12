@@ -65,6 +65,12 @@ flowchart LR
 - ホストは `AddDbContext<AuthDbContext, ApiDbContext>` で単一Scoped実体を登録する。IdentityとOpenIddictは基底型で同じ実体を解決する。`ApiDbContext` が同じEFモデルに業務テーブルと公開OAuthクライアントの初期データを加える。`DatabaseInitializer` が待受け前に読取専用接続で構造と初期マスタを確認し、管理CLIは対象DBを操作前に検証する。稼働中のDB障害への応答と、確定前の認証・認可の責務は各操作に残す。
 - `AuthApplication` はアプリ名、Cookie・認証スキームの識別子、Data Protection識別子、セッションクレーム、OAuthスコープとホスト固有の固定戻り先を受け取る。認証画面・JSは認証アセンブリの埋め込みリソースから配信し、家計簿招待のHTML・JSはAPI側から配信する。ホスト側で業務の保護経路を加え、業務HTTP境界が既存の応答整形を担当する。
 
+### 認証機能内の責務
+
+- `SessionValidator` は有効なアカウント・表示名・セッションを照合し、操作に応じて直近本人確認と全体管理者権限を確認する。確定前照合は現在のDB値を追跡なしで取得する。`SessionService` はセッション識別子の生成・ハッシュ化とセッションの作成・失効を担当し、固定期限の計算は `SessionLifetime` が担う。
+- `EnrollmentInvitationService` はCLIとWebに共通する登録招待の対象・用途・期限・失効・発行を担当する。操作単位の認可、再送、トランザクション、確定は機能Serviceに置く。
+- 認証Endpointは入力、認証ポリシー、検証済み本人の受け渡し、チャレンジ／セッションCookie、応答を担当する。パスキーの署名・証明検証はIdentityへ委譲し、そこで必要なHTTPコンテキストを渡す。保存先障害の分類を共用し、OAuth・認証API・業務APIは各HTTP境界で既存形式へ変換する。
+
 ### 認証APIの適合順序
 
 認証APIの確定契約への適合は、次の作業単位で進める（DEC-515）。外部契約は[認証API](../specs/api/README.md#auth-api)、進捗・実装差分は[実装台帳](../specs/api/implementation/auth.md)を参照する。

@@ -9,18 +9,14 @@ public sealed class RecentPasskeyRequirement : IAuthorizationRequirement
 }
 
 /// <summary>要求ごとに検証したセッションの確認日時から、重要操作を許可する。</summary>
-public sealed class RecentPasskeyHandler(TimeProvider time) : AuthorizationHandler<RecentPasskeyRequirement>
+public sealed class RecentPasskeyHandler(SessionValidator validator) : AuthorizationHandler<RecentPasskeyRequirement>
 {
     /// <summary>未来の確認日時や期限切れを許可せず、5分ちょうどから再確認を要求する。</summary>
     protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, RecentPasskeyRequirement requirement)
     {
-        if (context.Resource is HttpContext http && http.Items[typeof(CurrentSession)] is CurrentSession current)
-        {
-            var now = time.GetUtcNow().UtcDateTime;
-            if (current.Session.RevokedAtUtc is null && current.Session.ExpiresAtUtc > now &&
-                current.Session.VerifiedAtUtc <= now && current.Session.VerifiedAtUtc > now.AddMinutes(-5))
-                context.Succeed(requirement);
-        }
+        if (context.Resource is HttpContext http && http.Items[typeof(CurrentSession)] is CurrentSession current &&
+            validator.IsRecent(current))
+            context.Succeed(requirement);
         return Task.CompletedTask;
     }
 }

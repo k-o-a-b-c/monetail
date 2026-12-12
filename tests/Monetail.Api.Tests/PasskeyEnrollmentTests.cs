@@ -77,14 +77,14 @@ public class PasskeyEnrollmentTests
             case "consumed": app.Database.Execute("UPDATE auth_enrollment_codes SET consumed_at_utc=created_at_utc"); break;
             case "purpose": app.Database.Execute("UPDATE auth_enrollment_codes SET purpose='other'"); break;
         }
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var client = app.Client();
         await app.CsrfAsync(client);
         using var invalid = await client.PostAsJsonAsync("/auth/enrollment/options", new { token = "invalid" });
         using var response = await client.PostAsJsonAsync("/auth/enrollment/options", new { token = mode == "missing" ? new string('A', 43) : app.Code.Token() });
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(await invalid.Content.ReadAsStringAsync(), await response.Content.ReadAsStringAsync());
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Theory]
@@ -131,10 +131,10 @@ public class PasskeyEnrollmentTests
             case "disabled-code": app.Database.Execute("UPDATE auth_enrollment_codes SET revoked_at_utc=created_at_utc"); break;
             case "enabled": app.Database.Execute("UPDATE AspNetUsers SET is_enabled=1"); break;
         }
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var response = await app.VerifyAsync(client, Credential(options));
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Fact]
@@ -240,10 +240,10 @@ public class PasskeyEnrollmentTests
         using var begin = await second.PostAsJsonAsync("/auth/enrollment/options", new { token = secondCode.Token(), displayName = "同じ名前" });
         Assert.Equal(HttpStatusCode.OK, begin.StatusCode);
         var secondOptions = await begin.Content.ReadFromJsonAsync<JsonElement>();
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var response = await app.VerifyAsync(second, Credential(secondOptions, id: credentialId));
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Fact]

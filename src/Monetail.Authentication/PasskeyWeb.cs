@@ -60,7 +60,7 @@ public static class PasskeyWeb
             .AddPolicy(AuthRequestEndpoints.CookiePolicy, policy => policy.AddAuthenticationSchemes(application.CookieScheme)
                 .RequireAuthenticatedUser())
             .AddPolicy(AuthRequestEndpoints.GlobalAdminPolicy, policy => policy.AddAuthenticationSchemes(application.CookieScheme)
-                .RequireAuthenticatedUser().RequireRole("Admin"))
+                .RequireAuthenticatedUser().RequireRole(SessionValidator.AdminRole))
             .AddPolicy(RecentPasskeyRequirement.PolicyName, policy => policy.AddAuthenticationSchemes(application.CookieScheme)
                 .RequireAuthenticatedUser().AddRequirements(new RecentPasskeyRequirement()));
         services.AddScoped<IPasskeyHandler<AuthUser>, PasskeyHandler<AuthUser>>();

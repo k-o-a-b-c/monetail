@@ -101,14 +101,14 @@ public class PasskeyReauthenticationTests
         await app.LoginAsync(client);
         app.Time.Advance(TimeSpan.FromMinutes(6));
         var options = await BeginAsync(client);
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var invalid = await VerifyAsync(client, app.Assertion(options, corruption));
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
         using var replay = await VerifyAsync(client, app.Assertion(options));
         Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
         using var stale = await client.GetAsync("/auth/test-recent");
         Assert.Equal(HttpStatusCode.Forbidden, stale.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Fact]
@@ -120,10 +120,10 @@ public class PasskeyReauthenticationTests
         await app.LoginAsync(client);
         app.Time.Advance(TimeSpan.FromMinutes(6));
         var options = await BeginAsync(client);
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var rejected = await VerifyAsync(client, app.AssertionFor(options, other.UserId, other.CredentialId));
         Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
         var me = await client.GetFromJsonAsync<JsonElement>("/auth/me");
         Assert.Equal(app.UserId.ToLowerInvariant(), me.GetProperty("authUserId").GetString());
         using var stale = await client.GetAsync("/auth/test-recent");
@@ -152,11 +152,11 @@ public class PasskeyReauthenticationTests
             case "challenge": app.Time.Advance(TimeSpan.FromMinutes(5)); break;
             case "store": app.Database.Execute("ALTER TABLE auth_sessions RENAME TO inaccessible_sessions"); break;
         }
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var rejected = await VerifyAsync(client, app.Assertion(options, count: 1));
         Assert.Equal(expected, rejected.StatusCode);
         Assert.Null(rejected.Headers.Location);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Fact]
@@ -179,10 +179,10 @@ public class PasskeyReauthenticationTests
         using var copied = app.Client();
         copied.DefaultRequestHeaders.Add("Cookie", secondCookie + "; " + challengeCookie);
         await LoginTestApp.CsrfAsync(copied);
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var wrongSession = await VerifyAsync(copied, app.Assertion(options));
         Assert.Equal(HttpStatusCode.BadRequest, wrongSession.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Fact]
@@ -194,12 +194,12 @@ public class PasskeyReauthenticationTests
         var reauthentication = await BeginAsync(client);
         using var anonymous = app.Client();
         var login = await app.BeginAsync(anonymous);
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var wrongLogin = await app.VerifyAsync(anonymous, app.Assertion(reauthentication));
         Assert.Equal(HttpStatusCode.BadRequest, wrongLogin.StatusCode);
         using var wrongReauthentication = await VerifyAsync(client, app.Assertion(login));
         Assert.Equal(HttpStatusCode.BadRequest, wrongReauthentication.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Fact]
@@ -249,11 +249,11 @@ public class PasskeyReauthenticationTests
             _ => "AFTER UPDATE ON AspNetUserPasskeys BEGIN UPDATE auth_sessions SET revoked_at_utc=created_at_utc; END"
         };
         app.Database.Execute("CREATE TRIGGER fail_reauthentication " + trigger);
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         var options = await BeginAsync(client);
         using var failed = await VerifyAsync(client, app.Assertion(options, count: 1));
         Assert.Equal(failure == "revoked-during-save" ? HttpStatusCode.Forbidden : HttpStatusCode.ServiceUnavailable, failed.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
         app.Database.Execute("DROP TRIGGER fail_reauthentication");
         var retryOptions = await BeginAsync(client);
         using var retry = await VerifyAsync(client, app.Assertion(retryOptions, count: 1));
@@ -279,10 +279,10 @@ public class PasskeyReauthenticationTests
         await LoginTestApp.CsrfAsync(restored);
         using var recent = await restored.GetAsync("/auth/test-recent");
         Assert.Equal(HttpStatusCode.OK, recent.StatusCode);
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var rejected = await VerifyAsync(restored, app.Assertion(options));
         Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Fact]
@@ -368,10 +368,10 @@ public class PasskeyReauthenticationTests
         using var current = app.Client(delayed);
         current.DefaultRequestHeaders.Add("Cookie", app.SessionCookie.Split(';')[0]);
         var options = await BeginAsync(current);
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var rejected = await VerifyAsync(current, app.Assertion(options, count: 1));
         Assert.Equal(sessionExpires ? HttpStatusCode.Forbidden : HttpStatusCode.BadRequest, rejected.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     /// <summary>現在の本人に対応するCSRFを取得し、再確認専用オプションを受け取る。</summary>

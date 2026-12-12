@@ -16,15 +16,16 @@ internal static class PasskeyEnrollmentEndpoints
         group.MapGet("/enroll.js", () => Results.Content(PasskeyWeb.ReadPage("Enrollment.js"), "text/javascript; charset=utf-8"));
         var enrollment = group.MapGroup("/enrollment").AllowBrowser().AddAuthRequestFilter()
             .RequireRateLimiting("passkey-authentication").WithMetadata(new RequiresSignedOutBrowser(), new AuthJsonBody());
-        enrollment.MapPost("/options", async (HttpContext http, PasskeyEnrollmentService service) =>
+        enrollment.MapPost("/options", async (HttpContext http, PasskeyEnrollmentService service, PasskeyChallenges<EnrollmentChallenge> challenges) =>
         {
-            var request = await AuthJson.ReadAsync<EnrollmentRequest>(http);
-            return (await service.BeginAsync(request.Token, request.DisplayName, http, http.RequestAborted)).ToResponse(FailureMessage);
+            var (request, failure) = await AuthJson.ReadAsync<EnrollmentRequest>(http);
+            if (request is null) return failure!;
+            return challenges.Issue(http, await service.BeginAsync(request.Token, request.DisplayName, http, http.RequestAborted), FailureMessage);
         });
         enrollment.MapPost("/verify", async Task<IResult> (HttpContext http, PasskeyChallenges<EnrollmentChallenge> challenges, PasskeyEnrollmentService service) =>
         {
-            var attempt = await AuthJson.ReadVerificationAsync(http, challenges);
-            if (attempt is not { } verification) return AuthProblems.Create(400, FailureMessage);
+            var (attempt, failure) = await AuthJson.ReadVerificationAsync(http, challenges);
+            if (attempt is not { } verification) return failure ?? AuthProblems.Create(400, FailureMessage);
             return (await service.CompleteAsync(verification.Entry, verification.CredentialJson, http, http.RequestAborted))
                 .ToResponse(FailureMessage);
         });

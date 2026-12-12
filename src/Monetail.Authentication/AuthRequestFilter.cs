@@ -1,6 +1,4 @@
 using Microsoft.AspNetCore.Antiforgery;
-using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Monetail.Authentication;
@@ -9,8 +7,16 @@ namespace Monetail.Authentication;
 public sealed class AuthRequestFilter(IAntiforgery csrf, ILogger<AuthRequestFilter> logger,
     IOptions<AntiforgeryOptions> options, AuthApplication application) : IEndpointFilter
 {
-    /// <summary>共通HTTP境界の拒否が、認証・CSRF検証より先行しないようにする。</summary>
-    public async Task<IResult?> CheckAsync(HttpContext http, bool encoded)
+    private enum Failure { InvalidCsrf, StoreUnavailable }
+
+    /// <summary>業務HTTP境界が本文等を拒否する前に認証・CSRFを確認する。</summary>
+    public async Task<IResult?> CheckAsync(HttpContext http, bool encoded) =>
+        await CheckCoreAsync(http, encoded) is { } failure ? Response(failure, authResponse: false) : null;
+
+    internal async Task<IResult?> CheckAuthAsync(HttpContext http, bool encoded) =>
+        await CheckCoreAsync(http, encoded) is { } failure ? Response(failure, authResponse: true) : null;
+
+    private async Task<Failure?> CheckCoreAsync(HttpContext http, bool encoded)
     {
         if (http.Items.ContainsKey(typeof(AuthRequestFilter))) return null;
         try
@@ -23,7 +29,7 @@ public sealed class AuthRequestFilter(IAntiforgery csrf, ILogger<AuthRequestFilt
                 var header = options.Value.HeaderName;
                 if (encoded && http.Request.HasFormContentType &&
                     (header is null || string.IsNullOrEmpty(http.Request.Headers[header])))
-                    return InvalidCsrf();
+                    return Failure.InvalidCsrf;
                 await csrf.ValidateRequestAsync(http);
             }
             http.Items[typeof(AuthRequestFilter)] = true;
@@ -31,63 +37,54 @@ public sealed class AuthRequestFilter(IAntiforgery csrf, ILogger<AuthRequestFilt
         }
         catch (AntiforgeryValidationException)
         {
-            return InvalidCsrf();
+            return Failure.InvalidCsrf;
         }
-        catch (Exception exception) when (exception is SqliteException or DbUpdateException or InvalidOperationException)
+        catch (Exception exception) when (AuthStoreFailure.Is(exception))
         {
-            return StoreFailure(exception);
+            return ReportStoreFailure(exception);
         }
     }
 
-    /// <summary>CSRFを確認して処理を呼び出し、認証ストア障害時は拒否する。</summary>
     ValueTask<object?> IEndpointFilter.InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next) =>
-        InvokeAuthAsync(context, next);
+        InvokeCoreAsync(context, next, null);
 
-    private async ValueTask<object?> InvokeAuthAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    public ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next,
+        Func<IResult, IResult> boundaryResult) => InvokeCoreAsync(context, next, boundaryResult);
+
+    private async ValueTask<object?> InvokeCoreAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next,
+        Func<IResult, IResult>? formatBusiness)
     {
-        try
-        {
-            return await InvokeAsync(context, next, AsAuthProblem);
-        }
-        catch (AuthInputException failure)
-        {
-            return failure.Boundary ? Results.StatusCode(failure.Status) : AuthProblems.InvalidInput();
-        }
-    }
-
-    internal static IResult AsAuthProblem(IResult result) => result is IStatusCodeHttpResult { StatusCode: int status }
-        ? status switch
-        {
-            400 => AuthProblems.Create(400, "操作を確認できません。画面を更新してやり直してください。"),
-            503 => AuthProblems.Create(503, "認証処理を利用できません。時間をおいてやり直してください。"),
-            _ => result
-        } : result;
-
-    public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next,
-        Func<IResult, IResult> boundaryResult)
-    {
-        if (await CheckAsync(context.HttpContext, encoded: false) is { } failure) return boundaryResult(failure);
+        if (await CheckCoreAsync(context.HttpContext, encoded: false) is { } failure)
+            return Format(failure);
         try
         {
             return await next(context);
         }
         catch (AntiforgeryValidationException)
         {
-            return boundaryResult(InvalidCsrf());
+            return Format(Failure.InvalidCsrf);
         }
-        catch (Exception exception) when (exception is SqliteException or DbUpdateException or InvalidOperationException)
+        catch (Exception exception) when (AuthStoreFailure.Is(exception))
         {
-            return boundaryResult(StoreFailure(exception));
+            return Format(ReportStoreFailure(exception));
         }
+
+        IResult Format(Failure value) => formatBusiness is null
+            ? Response(value, authResponse: true) : formatBusiness(Response(value, authResponse: false));
     }
 
-    private static IResult InvalidCsrf() =>
-        Results.BadRequest(new { message = "操作を確認できません。画面を更新してやり直してください。" });
-
-    private IResult StoreFailure(Exception exception)
+    private Failure ReportStoreFailure(Exception exception)
     {
         logger.LogWarning("認証処理に失敗しました。エラー種類={ErrorType}", exception.GetType().Name);
-        return Results.Json(new { message = "認証処理を利用できません。時間をおいてやり直してください。" }, statusCode: 503);
+        return Failure.StoreUnavailable;
+    }
+
+    private static IResult Response(Failure failure, bool authResponse)
+    {
+        var (status, detail) = failure == Failure.InvalidCsrf
+            ? (400, "操作を確認できません。画面を更新してやり直してください。")
+            : (503, "認証処理を利用できません。時間をおいてやり直してください。");
+        return authResponse ? AuthProblems.Create(status, detail) : Results.Json(new { message = detail }, statusCode: status);
     }
 }
 
@@ -95,6 +92,9 @@ internal static class AuthRequestEndpoints
 {
     internal const string CookiePolicy = "BrowserSession";
     internal const string GlobalAdminPolicy = "BrowserGlobalAdmin";
+
+    internal static CurrentSession GetCurrentSession(this HttpContext http) =>
+        (CurrentSession)http.Items[typeof(CurrentSession)]!;
 
     internal static TBuilder AllowBrowser<TBuilder>(this TBuilder builder) where TBuilder : IEndpointConventionBuilder =>
         builder.WithMetadata(new BrowserOnly()).AllowAnonymous();

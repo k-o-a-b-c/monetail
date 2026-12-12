@@ -1,10 +1,6 @@
 using System.Security.Claims;
-using System.Security.Cryptography;
-using System.Text;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication;
-using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore;
 
 namespace Monetail.Authentication;
 
@@ -37,7 +33,7 @@ internal sealed class SessionCookieEvents(SessionValidator validator, AuthApplic
             cookie.ShouldRenew = false;
             cookie.HttpContext.Items[typeof(CurrentSession)] = current;
         }
-        catch (Exception exception) when (exception is SqliteException or DbUpdateException or InvalidOperationException)
+        catch (Exception exception) when (AuthStoreFailure.Is(exception))
         {
             logger.LogWarning("セッションを確認できません。エラー種類={ErrorType}", exception.GetType().Name);
             cookie.RejectPrincipal();
@@ -68,9 +64,4 @@ internal sealed class SessionCookieEvents(SessionValidator validator, AuthApplic
     /// <summary>保護Cookieへ渡す認証IDと、推測できないセッション識別子だけを構成する。</summary>
     public static ClaimsPrincipal Principal(AuthApplication application, string userId, string sessionId) => new(new ClaimsIdentity(
         [new Claim(ClaimTypes.NameIdentifier, userId), new Claim(application.SessionClaim, sessionId)], application.CookieScheme));
-
-    /// <summary>セッション識別子を検証し、DB照合用のハッシュへ変換する。</summary>
-    public static byte[]? Hash(string? id) => id is { Length: 43 } &&
-        id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')
-            ? SHA256.HashData(Encoding.UTF8.GetBytes(id)) : null;
 }

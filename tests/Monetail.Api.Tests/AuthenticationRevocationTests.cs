@@ -57,19 +57,19 @@ public class AuthenticationRevocationTests
         await using var app = await LoginTestApp.CreateAsync();
         using var client = app.Client();
         await app.LoginAsync(client);
-        var original = app.Database.Snapshot(app.Database.Tables());
+        var original = app.Database.Snapshot();
         await Assert.ThrowsAsync<InvalidOperationException>(() => RevokeAsync(app, app.UserId));
-        Assert.Equal(original, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(original, app.Database.Snapshot());
         var protectedTables = ProtectedTables(app);
         var before = app.Database.Snapshot(protectedTables);
         await RevokeAsync(app, app.UserId, emergency: true);
         Assert.Equal(0L, app.Database.Scalar("SELECT is_enabled FROM AspNetUsers"));
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
         Assert.Equal(before, app.Database.Snapshot(protectedTables));
-        var counts = app.Database.Snapshot(app.Database.Tables());
+        var counts = app.Database.Snapshot();
         app.Time.Advance(TimeSpan.FromHours(1));
         await RevokeAsync(app, app.UserId, emergency: true);
-        Assert.Equal(counts, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(counts, app.Database.Snapshot());
         await using var scope = app.Factory.Services.CreateAsyncScope();
         var issued = await scope.ServiceProvider.GetRequiredService<AdminProvisioningService>().IssueRecoveryLinkAsync(app.UserId);
         Assert.Equal(app.UserId, issued.AuthUserId);
@@ -102,7 +102,7 @@ public class AuthenticationRevocationTests
             case "disabled": app.Database.Execute($"UPDATE AspNetUsers SET is_enabled=0 WHERE Id='{other.UserId}'"); break;
             case "no-key": app.Database.Execute($"DELETE FROM AspNetUserPasskeys WHERE UserId='{other.UserId}'"); break;
         }
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         if (allowed)
         {
             await RevokeAsync(app, app.UserId);
@@ -112,7 +112,7 @@ public class AuthenticationRevocationTests
         else
         {
             await Assert.ThrowsAsync<InvalidOperationException>(() => RevokeAsync(app, app.UserId));
-            Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+            Assert.Equal(before, app.Database.Snapshot());
         }
     }
 
@@ -138,10 +138,10 @@ public class AuthenticationRevocationTests
         Assert.Equal(codeCount, app.Database.Scalar("SELECT COUNT(*) FROM auth_enrollment_codes"));
         Assert.Equal(accounts, await AccountSnapshotAsync(app));
         Assert.Equal(before, app.Database.Snapshot(tables));
-        var after = app.Database.Snapshot(app.Database.Tables());
+        var after = app.Database.Snapshot();
         app.Time.Advance(TimeSpan.FromDays(1));
         await ResetAsync(app);
-        Assert.Equal(after, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(after, app.Database.Snapshot());
         using var oldCookie = await admin.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.Unauthorized, oldCookie.StatusCode);
     }
@@ -162,9 +162,9 @@ public class AuthenticationRevocationTests
         await app.LoginAsync(client);
         await SeedHistoryAsync(app, app.UserId);
         app.Database.Execute($"CREATE TRIGGER fail_revocation BEFORE {operation} ON {table} BEGIN SELECT RAISE(ABORT,'injected'); END");
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         await Assert.ThrowsAnyAsync<Exception>(() => all ? ResetAsync(app) : RevokeAsync(app, app.UserId, emergency: true));
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
         app.Database.Execute("DROP TRIGGER fail_revocation");
         if (all) await ResetAsync(app); else await RevokeAsync(app, app.UserId, emergency: true);
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
@@ -179,9 +179,9 @@ public class AuthenticationRevocationTests
         await using var app = await LoginTestApp.CreateAsync();
         var authUserId = state == "unknown" ? "missing" : app.UserId;
         if (state == "missing-account") app.Database.Execute("DELETE FROM AspNetUsers");
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         await Assert.ThrowsAsync<InvalidOperationException>(() => RevokeAsync(app, authUserId, emergency: true));
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Theory]

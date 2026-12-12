@@ -54,7 +54,7 @@ public class AdminAccountCreationTests
         Assert.Equal(0L, app.Database.Scalar($"SELECT COUNT(*) FROM AspNetUsers WHERE Id='{id}' AND (PasswordHash IS NOT NULL OR Email IS NOT NULL)"));
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(code)));
         Assert.Equal(1L, app.Database.Scalar($"SELECT COUNT(*) FROM auth_enrollment_codes WHERE code_hash=X'{hash}' AND auth_user_id='{id}'"));
-        Assert.DoesNotContain(code, app.Database.Snapshot(app.Database.Tables()));
+        Assert.DoesNotContain(code, app.Database.Snapshot());
         Assert.DoesNotContain(code, new AccountCreationResponse(id, code, null).ToString());
         Assert.Equal(before, app.Database.Snapshot(tables));
         using var enrollee = app.Client();
@@ -90,7 +90,7 @@ public class AdminAccountCreationTests
         var original = await first.Content.ReadFromJsonAsync<JsonElement>();
         var id = original.GetProperty("authUserId").GetString()!.ToUpperInvariant();
         app.Database.Execute($"UPDATE auth_enrollment_codes SET revoked_at_utc=created_at_utc WHERE auth_user_id='{id}'");
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         await using var restarted = app.NewFactory();
         using var retry = app.Client(restarted);
         retry.DefaultRequestHeaders.Add("Cookie", app.SessionCookie.Split(';')[0]);
@@ -101,7 +101,7 @@ public class AdminAccountCreationTests
         Assert.Equal(id.ToLowerInvariant(), body.GetProperty("authUserId").GetString());
         Assert.Equal(JsonValueKind.Null, body.GetProperty("enrollmentUrl").ValueKind);
         Assert.Equal(JsonValueKind.Null, body.GetProperty("expiresAtUtc").ValueKind);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Theory]
@@ -145,11 +145,11 @@ public class AdminAccountCreationTests
         using var login = await app.VerifyAsync(another, app.AssertionFor(options, other.UserId, other.CredentialId));
         Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
         await LoginTestApp.CsrfAsync(another);
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var wrongAdmin = await CreateAsync(another, request);
         Assert.Equal(HttpStatusCode.UnprocessableContent, wrongAdmin.StatusCode);
         Assert.False((await wrongAdmin.Content.ReadFromJsonAsync<JsonElement>()).TryGetProperty("enrollmentUrl", out _));
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Fact]
@@ -194,7 +194,7 @@ public class AdminAccountCreationTests
 
         using var patch = await admin.PatchAsJsonAsync($"/admin/accounts/{user:D}/admin-note", new { adminNote = "更新後" });
         Assert.Equal(HttpStatusCode.NoContent, patch.StatusCode);
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var replay = await CreateAsync(admin, request, original);
         Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
         var replayed = await replay.Content.ReadFromJsonAsync<JsonElement>();
@@ -206,7 +206,7 @@ public class AdminAccountCreationTests
             using var mismatch = await CreateAsync(admin, request, note);
             Assert.Equal(HttpStatusCode.UnprocessableContent, mismatch.StatusCode);
         }
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Fact]
@@ -219,12 +219,12 @@ public class AdminAccountCreationTests
         using var first = await SendAsync(admin, JsonContent.Create(new { }), $"\"{request:D}\"");
         Assert.Equal(HttpStatusCode.Created, first.StatusCode);
         Assert.Equal(request.ToString("D").ToUpperInvariant(), app.Database.Scalar("SELECT request_id FROM auth_account_creation_requests"));
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var nullNote = await SendAsync(admin, JsonContent.Create(new { adminNote = (string?)null }), $"\"{request:N}\"");
         using var emptyNote = await SendAsync(admin, JsonContent.Create(new { adminNote = " \u0085 \t" }), $"\"{request:X}\"");
         Assert.Equal(HttpStatusCode.OK, nullNote.StatusCode);
         Assert.Equal(HttpStatusCode.OK, emptyNote.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Theory]
@@ -250,10 +250,10 @@ public class AdminAccountCreationTests
             case "revoked": app.Database.Execute("UPDATE auth_sessions SET revoked_at_utc=created_at_utc"); break;
             case "expired": app.Database.Execute("UPDATE auth_sessions SET expires_at_utc=created_at_utc"); break;
         }
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var result = await CreateAsync(admin, Guid.NewGuid());
         Assert.Equal(expected, result.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Theory]
@@ -267,12 +267,12 @@ public class AdminAccountCreationTests
         using var admin = app.Client();
         await LoginAsync(app, admin);
         app.Database.Execute($"CREATE TRIGGER reject_creation BEFORE INSERT ON {table} BEGIN SELECT RAISE(ABORT,'synthetic-private-error'); END");
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         var request = Guid.NewGuid();
         using var failed = await CreateAsync(admin, request);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
         Assert.DoesNotContain("synthetic-private-error", await failed.Content.ReadAsStringAsync());
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
         app.Database.Execute("DROP TRIGGER reject_creation");
         using var retried = await CreateAsync(admin, request);
         Assert.Equal(HttpStatusCode.Created, retried.StatusCode);
@@ -288,10 +288,10 @@ public class AdminAccountCreationTests
         using var admin = app.Client();
         await LoginAsync(app, admin);
         app.Database.Execute($"CREATE TRIGGER change_actor AFTER INSERT ON auth_account_creation_requests BEGIN {mutation}; END");
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var result = await CreateAsync(admin, Guid.NewGuid());
         Assert.Equal(HttpStatusCode.Forbidden, result.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Fact]
@@ -305,10 +305,10 @@ public class AdminAccountCreationTests
         using var admin = app.Client(delayed);
         admin.DefaultRequestHeaders.Add("Cookie", app.SessionCookie.Split(';')[0]);
         await LoginTestApp.CsrfAsync(admin);
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var result = await CreateAsync(admin, Guid.NewGuid());
         Assert.Equal(HttpStatusCode.Forbidden, result.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Theory]
@@ -327,13 +327,13 @@ public class AdminAccountCreationTests
         using var admin = app.Client(delayed);
         admin.DefaultRequestHeaders.Add("Cookie", app.SessionCookie.Split(';')[0]);
         await LoginTestApp.CsrfAsync(admin);
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
 
         using var result = await CreateAsync(admin, key, note);
 
         Assert.Equal(HttpStatusCode.Forbidden, result.StatusCode);
         Assert.DoesNotContain("authUserId", await result.Content.ReadAsStringAsync());
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Theory]
@@ -351,10 +351,10 @@ public class AdminAccountCreationTests
         await using var app = await LoginTestApp.CreateAsync();
         using var admin = app.Client();
         await LoginAsync(app, admin);
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var result = await SendAsync(admin, new StringContent(body, Encoding.UTF8, "application/json"), $"\"{Guid.NewGuid():D}\"");
         Assert.Equal(HttpStatusCode.BadRequest, result.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Theory]
@@ -372,13 +372,13 @@ public class AdminAccountCreationTests
         await using var app = await LoginTestApp.CreateAsync();
         using var admin = app.Client();
         await LoginAsync(app, admin);
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         string[] keys = first is null ? [] : second is null ? [first] : [first, second];
         using var denied = await SendAsync(admin, JsonContent.Create(new { }), keys);
         Assert.Equal(HttpStatusCode.BadRequest, denied.StatusCode);
         var problem = await denied.Content.ReadFromJsonAsync<JsonElement>();
         Assert.True(problem.GetProperty("errors").TryGetProperty("Idempotency-Key", out _));
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Fact]
@@ -387,7 +387,7 @@ public class AdminAccountCreationTests
         await using var app = await LoginTestApp.CreateAsync();
         using var admin = app.Client();
         await LoginAsync(app, admin);
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var body = new ByteArrayContent([.. "{\"adminNote\":\""u8, 0xff, .. "\"}"u8]);
         body.Headers.ContentType = new("application/json");
 
@@ -396,7 +396,7 @@ public class AdminAccountCreationTests
         Assert.Equal(HttpStatusCode.BadRequest, denied.StatusCode);
         var problem = await denied.Content.ReadFromJsonAsync<JsonElement>();
         Assert.False(problem.TryGetProperty("errors", out _));
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Fact]
@@ -405,7 +405,7 @@ public class AdminAccountCreationTests
         await using var app = await LoginTestApp.CreateAsync();
         using var admin = app.Client();
         await LoginAsync(app, admin);
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         admin.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
         using var csrf = await CreateAsync(admin, Guid.NewGuid());
         Assert.Equal(HttpStatusCode.BadRequest, csrf.StatusCode);
@@ -418,7 +418,7 @@ public class AdminAccountCreationTests
         admin.DefaultRequestHeaders.Add("Origin", LoginTestApp.Origin);
         using var oversized = await admin.PostAsync("/admin/accounts", new StringContent(new string(' ', 65537), Encoding.UTF8, "application/json"));
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, oversized.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
         await using var isolated = app.NewFactory();
         using var limited = app.Client(isolated);
         limited.DefaultRequestHeaders.Add("Cookie", app.SessionCookie.Split(';')[0]);
@@ -430,7 +430,7 @@ public class AdminAccountCreationTests
         }
         using var throttled = await limited.PostAsJsonAsync("/auth/login/options", new { });
         Assert.Equal(HttpStatusCode.TooManyRequests, throttled.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Fact]
@@ -441,10 +441,10 @@ public class AdminAccountCreationTests
         await LoginAsync(app, admin);
         await using (var scope = app.Factory.Services.CreateAsyncScope())
             await scope.ServiceProvider.GetRequiredService<ApiDbContext>().Database.ExecuteSqlRawAsync("DROP TABLE auth_account_creation_requests");
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var result = await CreateAsync(admin, Guid.NewGuid());
         Assert.Equal(HttpStatusCode.ServiceUnavailable, result.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
         Assert.DoesNotContain("auth_account_creation_requests", app.Database.Tables());
     }
 

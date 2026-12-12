@@ -5,24 +5,24 @@ namespace Monetail.Authentication;
 
 /// <summary>検証済みパスキーと一般アカウントを、一つの書込で確定する。</summary>
 internal sealed class SelfRegistrationService(AuthDbContext context, UserManager<AuthUser> users,
-    IPasskeyHandler<AuthUser> passkeys, PasskeyChallenges<SelfRegistrationChallenge> challenges,
+    IPasskeyHandler<AuthUser> passkeys,
     RegistrationSettings settings, TimeProvider time, ILogger<SelfRegistrationService> logger)
 {
     /// <summary>DBへアカウントを作らず、表示名と候補認証IDをチャレンジへ固定する。</summary>
-    public async Task<PasskeyResult> BeginAsync(string? displayName, HttpContext http)
+    public async Task<(PasskeyResult Result, SelfRegistrationChallenge? State)> BeginAsync(string? displayName, HttpContext http)
     {
-        if (settings.Mode != RegistrationMode.Public) return new(PasskeyStatus.Forbidden);
+        if (settings.Mode != RegistrationMode.Public) return (new(PasskeyStatus.Forbidden), null);
         var name = AuthText.Normalize(displayName);
         if (name is null || name.Length > AuthUser.DisplayNameMaxLength)
-            return new(PasskeyStatus.Invalid);
+            return (new(PasskeyStatus.Invalid), null);
         var id = AuthAccountId.New();
         var options = await passkeys.MakeCreationOptionsAsync(new PasskeyUserEntity
         {
             Id = id, Name = name, DisplayName = name
         }, http);
-        if (options.AttestationState is null) return new(PasskeyStatus.Invalid);
-        return challenges.Issue(http, new SelfRegistrationChallenge(id, name, options.AttestationState))
-            ? new(PasskeyStatus.Succeeded, options.CreationOptionsJson) : new(PasskeyStatus.RateLimited);
+        if (options.AttestationState is null) return (new(PasskeyStatus.Invalid), null);
+        return (new(PasskeyStatus.Succeeded, options.CreationOptionsJson),
+            new SelfRegistrationChallenge(id, name, options.AttestationState));
     }
 
     /// <summary>消費済みチャレンジで資格情報を検証し、排他的なSQLite書込で資格情報の重複を防いで保存する。</summary>
@@ -44,19 +44,13 @@ internal sealed class SelfRegistrationService(AuthDbContext context, UserManager
         if (await users.FindByPasskeyIdAsync(result.Passkey.CredentialId) is not null)
             return new(PasskeyStatus.Invalid);
         var user = new AuthUser { Id = challenge.AuthUserId, UserName = challenge.AuthUserId, DisplayName = challenge.DisplayName };
-        RequireSuccess(await users.CreateAsync(user));
+        (await users.CreateAsync(user)).RequireSuccess("自己登録を保存できませんでした。");
         result.Passkey.Name = PasskeyNames.ForVerifiedRegistration(result.Passkey);
-        RequireSuccess(await users.AddOrUpdatePasskeyAsync(user, result.Passkey));
+        (await users.AddOrUpdatePasskeyAsync(user, result.Passkey)).RequireSuccess("自己登録を保存できませんでした。");
         user.IsEnabled = true;
-        RequireSuccess(await users.UpdateAsync(user));
+        (await users.UpdateAsync(user)).RequireSuccess("自己登録を保存できませんでした。");
         await transaction.CommitAsync(token);
         logger.LogInformation("匿名自己登録が完了しました。認証ID={AuthUserId} 日時={OccurredAtUtc} 結果=成功", user.Id, time.GetUtcNow());
         return new(PasskeyStatus.Succeeded);
     }
-
-    private static void RequireSuccess(IdentityResult result)
-    {
-        if (!result.Succeeded) throw new InvalidOperationException("自己登録を保存できませんでした。");
-    }
-
 }

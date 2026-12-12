@@ -16,10 +16,11 @@ internal static class AdminAccountEndpoints
             .RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy).AddAuthRequestFilter();
         app.MapPatch("/admin/accounts/{id:guid}/admin-note", async Task<IResult> (Guid id, HttpContext http, AdminAccountProvisioningService service) =>
         {
-            var request = await AuthJson.ReadAsync<UpdateNoteRequest>(http);
+            var (request, failure) = await AuthJson.ReadAsync<UpdateNoteRequest>(http);
+            if (request is null) return failure!;
             var note = AuthText.Normalize(request.AdminNote);
             if (note?.Length > AccountAdminNote.MaxLength) return InvalidNote();
-            return await service.UpdateNoteAsync(AuthAccountId.ForStorage(id), note, http, http.RequestAborted) switch
+            return await service.UpdateNoteAsync(AuthAccountId.ForStorage(id), note, http.GetCurrentSession(), http.RequestAborted) switch
             {
                 AccountNoteUpdateStatus.Updated => Results.NoContent(),
                 AccountNoteUpdateStatus.NotFound => Results.NotFound(),
@@ -30,7 +31,7 @@ internal static class AdminAccountEndpoints
             .RequireRateLimiting("passkey-authentication");
         app.MapDelete("/admin/accounts/{id:guid}/enrollment-invitation", async Task<IResult> (Guid id, HttpContext http, AdminAccountProvisioningService service) =>
         {
-            var status = await service.CancelInvitationAsync(AuthAccountId.ForStorage(id), http, http.RequestAborted);
+            var status = await service.CancelInvitationAsync(AuthAccountId.ForStorage(id), http.GetCurrentSession(), http.RequestAborted);
             return status switch
             {
                 EnrollmentInvitationReissueStatus.Issued => Results.NoContent(),
@@ -44,12 +45,13 @@ internal static class AdminAccountEndpoints
             .AddAuthRequestFilter();
         app.MapPost("/admin/accounts", async Task<IResult> (HttpContext http, AdminAccountProvisioningService service) =>
         {
-            var request = await AuthJson.ReadAsync<CreateAccountRequest>(http);
+            var (request, failure) = await AuthJson.ReadAsync<CreateAccountRequest>(http);
+            if (request is null) return failure!;
             var note = AuthText.Normalize(request.AdminNote);
             if (!TryReadRequestId(http.Request.Headers, out var requestId))
                 return AuthProblems.Create(400, "有効な要求IDを1つ指定してください。", IdempotencyKey);
             if (note?.Length > AccountAdminNote.MaxLength) return InvalidNote();
-            var current = (CurrentSession)http.Items[typeof(CurrentSession)]!;
+            var current = http.GetCurrentSession();
             var result = await service.CreateAsync(requestId, note, current, http.RequestAborted);
             return result.Status switch
             {
@@ -63,7 +65,7 @@ internal static class AdminAccountEndpoints
             .RequireRateLimiting("passkey-authentication");
         app.MapPost("/admin/accounts/{id:guid}/enrollment-invitation", async Task<IResult> (Guid id, HttpContext http, AdminAccountProvisioningService service) =>
         {
-            var result = await service.ReissueInvitationAsync(AuthAccountId.ForStorage(id), http, http.RequestAborted);
+            var result = await service.ReissueInvitationAsync(AuthAccountId.ForStorage(id), http.GetCurrentSession(), http.RequestAborted);
             return result.Status switch
             {
                 EnrollmentInvitationReissueStatus.Issued => Results.Ok(result.Invitation! with { AuthUserId = AuthAccountId.ForApi(result.Invitation!.AuthUserId) }),
