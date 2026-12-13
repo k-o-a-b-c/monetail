@@ -9,7 +9,7 @@ public sealed partial class ManagementContext : ObservableObject, IDisposable
 {
     private readonly Func<Func<Task>, Action<string>?, Task> execute;
     private CancellationTokenSource? lifetime;
-    public ManagementContext(MonetailApiClient api, ClientSession session, LedgerMasterCache masters, LedgerInfo ledger, Guid accountId, string origin, Func<Func<Task>, Action<string>?, Task> execute, CancellationToken token = default)
+    public ManagementContext(MonetailApiClient api, LedgerMasterCache masters, LedgerInfo ledger, Guid accountId, string origin, Func<Func<Task>, Action<string>?, Task> execute, CancellationToken token = default)
     {
         Ledger = ledger;
         AccountId = accountId;
@@ -52,7 +52,7 @@ public sealed partial class ManagementContext : ObservableObject, IDisposable
             Permissions = permission;
     }
 
-    public void Reopened(LedgerInfo ledger, MonetailApiClient api, ClientSession session)
+    public void Reopened(LedgerInfo ledger, MonetailApiClient api)
     {
         Ledger = ledger;
         Permissions = new(ledger.Role, Permissions.MyPersonId);

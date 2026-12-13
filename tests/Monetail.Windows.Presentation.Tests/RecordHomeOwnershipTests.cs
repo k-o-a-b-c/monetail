@@ -194,7 +194,7 @@ public sealed class RecordHomeOwnershipTests
         // 接続先再読込を伴う同一本人の401復帰。Shellの照合後に通信だけを差し替える。
         old.Cache.Clear();
         home.Suspend();
-        home.Rebind(current.Api, current.Session, CancellationToken.None);
+        home.Rebind(current.Api, CancellationToken.None);
         Assert.Same(search, home.Search);
         Assert.Same(receipt, home.Receipts.SelectedItem);
         Assert.Equal(new ListViewportPosition(11, 22), home.Receipts.ViewPosition);
@@ -220,7 +220,7 @@ public sealed class RecordHomeOwnershipTests
         using var home = old.Create();
         var read = home.StartAsync();
         old.Cache.Clear();
-        home.Rebind(current.Api, current.Session, CancellationToken.None);
+        home.Rebind(current.Api, CancellationToken.None);
         Assert.True(shared.IsCancellationRequested);
         await home.StartAsync();
         Assert.Null(home.Receipts.Failure);
@@ -243,10 +243,6 @@ public sealed class RecordHomeOwnershipTests
         private readonly Guid payment = Guid.Parse("10000000-0000-0000-0000-000000000000");
         public LedgerMasterCache Cache { get; } = new();
         public MonetailApiClient Api
-        {
-            get;
-        }
-        public ClientSession Session
         {
             get;
         }
@@ -281,10 +277,10 @@ public sealed class RecordHomeOwnershipTests
                     return Json(new TransferListInfo([new(Guid.NewGuid(), new(2026, 11, 10), "振替", payment, Guid.NewGuid(), 100, null)], null));
                 throw new InvalidOperationException(path);
             }));
-            Session = new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, new Store(access));
-            Api = new(Session, http);
+            var session = new ClientSession(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, new Store(access));
+            Api = new(session, http);
         }
-        public RecordHomeViewModel Create(CancellationToken token = default) => new(Ledger, new(2026, 11, 10), Cache, Api, Session, token);
+        public RecordHomeViewModel Create(CancellationToken token = default) => new(Ledger, new(2026, 11, 10), Cache, Api, token);
         public void Dispose() => http.Dispose();
         private static HttpResponseMessage Json(object value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
         private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond) : HttpMessageHandler
