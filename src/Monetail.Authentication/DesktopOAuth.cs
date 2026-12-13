@@ -1,10 +1,7 @@
 using System.Security.Claims;
-using System.Security.Cryptography;
 using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.WebUtilities;
-using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Abstractions;
@@ -26,6 +23,7 @@ internal static class DesktopOAuth
     {
         services.AddSingleton(settings);
         services.AddSingleton<DesktopOAuthCredentials>();
+        services.AddScoped<DesktopAuthorizationService>();
         services.AddLogging(logging => logging.AddFilter("OpenIddict", LogLevel.Warning));
         services.AddOpenIddict().AddServer(options =>
         {
@@ -76,7 +74,7 @@ internal static class DesktopOAuth
         {
             await next(http);
         }
-        catch (Exception exception) when (exception is SqliteException or DbUpdateException or InvalidOperationException)
+        catch (Exception exception) when (AuthStoreFailure.Is(exception))
         {
             if (http.Response.HasStarted) throw;
             http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("DesktopOAuth")
@@ -97,7 +95,8 @@ internal static class DesktopOAuth
     }
 
     /// <summary>ブラウザーの本人を確認し、元の期限を引き継ぐ独立したWindowsセッションを作る。</summary>
-    private static async Task<IResult> AuthorizeAsync(HttpContext http, AuthDbContext database, SessionValidator validator, TimeProvider time, AuthApplication application)
+    private static async Task<IResult> AuthorizeAsync(HttpContext http, DesktopAuthorizationService authorization,
+        TimeProvider time, AuthApplication application)
     {
         var request = http.GetOpenIddictServerRequest()!;
         if (!request.HasScope(application.OAuthScope) || request.GetScopes().Any(scope =>
@@ -112,27 +111,15 @@ internal static class DesktopOAuth
         }
         var userId = browser.Principal!.FindFirstValue(ClaimTypes.NameIdentifier);
         var sourceId = browser.Principal.FindFirstValue(application.SessionClaim);
-        await using var transaction = await database.Database.BeginTransactionAsync(http.RequestAborted);
-        var current = await validator.FindAsync(userId, sourceId, http.RequestAborted);
-        if (current is null) return Denied(Errors.AccessDenied);
-        var now = time.GetUtcNow().UtcDateTime;
-        var id = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
-        var session = new AuthSession
-        {
-            IdHash = SessionCookieEvents.Hash(id)!, AuthUserId = current.Session.AuthUserId,
-            CreatedAtUtc = now, ExpiresAtUtc = current.Session.ExpiresAtUtc, VerifiedAtUtc = current.Session.VerifiedAtUtc
-        };
-        database.Sessions.Add(session);
-        await database.SaveChangesAsync(http.RequestAborted);
-        if (await validator.FindAsync(userId, sourceId, http.RequestAborted) is null) return Denied(Errors.AccessDenied);
-        await transaction.CommitAsync(http.RequestAborted);
+        var issued = await authorization.AuthorizeAsync(userId, sourceId, http.RequestAborted);
+        if (issued is null) return Denied(Errors.AccessDenied);
         var principal = new ClaimsPrincipal(new ClaimsIdentity([
-            new Claim(Claims.Subject, session.AuthUserId),
-            new Claim(application.SessionClaim, id).SetDestinations(Destinations.AccessToken)
+            new Claim(Claims.Subject, issued.Session.AuthUserId),
+            new Claim(application.SessionClaim, issued.Id).SetDestinations(Destinations.AccessToken)
         ], "OAuth"));
         principal.SetScopes(request.GetScopes());
         principal.SetResources(application.OAuthScope);
-        SetLifetimes(principal, session, time);
+        SetLifetimes(principal, issued.Session, time);
         return Results.SignIn(principal, authenticationScheme: OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
 

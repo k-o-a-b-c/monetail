@@ -6,26 +6,24 @@ namespace Monetail.Authentication;
 
 /// <summary>現在の本人をパスキーで再確認し、既存セッションの確認日時だけを更新する。</summary>
 internal sealed class PasskeyReauthenticationService(AuthDbContext context, UserManager<AuthUser> users,
-    IPasskeyHandler<AuthUser> passkeys, PasskeyChallenges<ReauthenticationChallenge> challenges, TimeProvider time,
-    ILogger<PasskeyReauthenticationService> logger)
+    IPasskeyHandler<AuthUser> passkeys, TimeProvider time,
+    SessionValidator validator, ILogger<PasskeyReauthenticationService> logger)
 {
     /// <summary>現在の本人のパスキーだけを使う再確認を、既存セッションに結び付けて開始する。</summary>
-    public async Task<PasskeyResult> BeginAsync(HttpContext http, CancellationToken token)
+    public async Task<(PasskeyResult Result, ReauthenticationChallenge? State)> BeginAsync(CurrentSession current, HttpContext http, CancellationToken token)
     {
-        var current = (CurrentSession)http.Items[typeof(CurrentSession)]!;
         var user = await context.Users.AsNoTracking().SingleOrDefaultAsync(row => row.Id == current.Session.AuthUserId, token);
-        if (user is null || !user.IsEnabled) return new(PasskeyStatus.Forbidden);
+        if (user is null || !SessionValidator.IsActiveAccount(user)) return (new(PasskeyStatus.Forbidden), null);
         var options = await passkeys.MakeRequestOptionsAsync(user, http);
-        if (options.AssertionState is null) return new(PasskeyStatus.Forbidden);
-        return challenges.Issue(http, new ReauthenticationChallenge(options.AssertionState, user.Id, current.Session.IdHash))
-            ? new(PasskeyStatus.Succeeded, options.RequestOptionsJson) : new(PasskeyStatus.RateLimited);
+        if (options.AssertionState is null) return (new(PasskeyStatus.Forbidden), null);
+        return (new(PasskeyStatus.Succeeded, options.RequestOptionsJson),
+            new ReauthenticationChallenge(options.AssertionState, user.Id, current.Session.IdHash));
     }
 
     /// <summary>同じ本人・セッションの署名を検証し、鍵状態と確認日時を同じトランザクションで更新する。</summary>
     public async Task<PasskeyResult> CompleteAsync(PasskeyChallenges<ReauthenticationChallenge>.Entry entry, string credentialJson,
-        HttpContext http, CancellationToken token)
+        CurrentSession current, HttpContext http, CancellationToken token)
     {
-        var current = (CurrentSession)http.Items[typeof(CurrentSession)]!;
         var (challenge, expiresAt) = entry;
         if (challenge.AuthUserId != current.Session.AuthUserId ||
             !CryptographicOperations.FixedTimeEquals(challenge.SessionHash, current.Session.IdHash))
@@ -38,15 +36,14 @@ internal sealed class PasskeyReauthenticationService(AuthDbContext context, User
         var now = time.GetUtcNow();
         if (!result.Succeeded || result.User.Id != challenge.AuthUserId ||
             expiresAt <= now) return new(PasskeyStatus.Invalid);
-        if (!result.User.IsEnabled) return new(PasskeyStatus.Forbidden);
-        if (!(await users.AddOrUpdatePasskeyAsync(result.User, result.Passkey)).Succeeded)
-            throw new InvalidOperationException("パスキーの認証状態を保存できません。");
+        if (!SessionValidator.IsActiveAccount(result.User)) return new(PasskeyStatus.Forbidden);
+        (await users.AddOrUpdatePasskeyAsync(result.User, result.Passkey)).RequireSuccess("パスキーの認証状態を保存できません。");
         now = time.GetUtcNow();
         if (expiresAt <= now) return new(PasskeyStatus.Invalid);
         var updated = await context.Sessions.Where(row => row.IdHash == challenge.SessionHash &&
             row.AuthUserId == challenge.AuthUserId && row.RevokedAtUtc == null && row.ExpiresAtUtc > now.UtcDateTime)
             .ExecuteUpdateAsync(update => update.SetProperty(row => row.VerifiedAtUtc, now.UtcDateTime), token);
-        if (updated != 1 || !await context.Users.AnyAsync(row => row.Id == challenge.AuthUserId && row.IsEnabled, token))
+        if (updated != 1 || await validator.FindAsync(current, token) is null)
             return new(PasskeyStatus.Forbidden);
         await transaction.CommitAsync(token);
         logger.LogInformation("本人を再確認しました。認証ID={AuthUserId} 日時={OccurredAtUtc} 結果=成功",

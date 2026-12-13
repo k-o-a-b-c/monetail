@@ -26,9 +26,9 @@ public sealed class SelfRegistrationTests
     {
         await using var app = await CreateAsync();
         using var client = app.Client();
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         var options = await BeginAsync(client, "  表示名  ");
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
         Assert.Equal("表示名", options.GetProperty("user").GetProperty("displayName").GetString());
         var storedId = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(options.GetProperty("user").GetProperty("id").GetString()!));
         Assert.Equal(4, Guid.ParseExact(storedId, "D").Version);
@@ -200,10 +200,10 @@ public sealed class SelfRegistrationTests
         var options = await BeginAsync(client);
         if (stage != "commit")
             app.Database.Execute($"CREATE TRIGGER fail_registration {operation} BEGIN SELECT RAISE(ABORT,'synthetic failure'); END");
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var response = await VerifyAsync(client, PasskeyEnrollmentTests.Credential(options));
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
         AssertEmpty(app);
         using var reused = await VerifyAsync(client, PasskeyEnrollmentTests.Credential(options));
         Assert.Equal(HttpStatusCode.BadRequest, reused.StatusCode);

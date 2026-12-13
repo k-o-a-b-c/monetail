@@ -36,11 +36,17 @@ public sealed class AuthLibraryTests
         var user = new AuthUser { UserName = Guid.NewGuid().ToString("N") };
         var ledgerId = Guid.NewGuid();
         ApiDbContext context;
+        SessionService sessions;
+        EnrollmentInvitationService invitations;
         await using (var scope = services.CreateAsyncScope())
         {
             var provider = scope.ServiceProvider;
             context = provider.GetRequiredService<ApiDbContext>();
             Assert.Same(context, provider.GetRequiredService<AuthDbContext>());
+            sessions = provider.GetRequiredService<SessionService>();
+            invitations = provider.GetRequiredService<EnrollmentInvitationService>();
+            Assert.Same(sessions, provider.GetRequiredService<SessionService>());
+            Assert.Same(invitations, provider.GetRequiredService<EnrollmentInvitationService>());
             var openIddict = provider.GetRequiredService<IOpenIddictEntityFrameworkCoreContext>();
             Assert.Same(context, await openIddict.GetDbContextAsync(CancellationToken.None));
 
@@ -59,6 +65,8 @@ public sealed class AuthLibraryTests
         await using var nextScope = services.CreateAsyncScope();
         var next = nextScope.ServiceProvider.GetRequiredService<ApiDbContext>();
         Assert.NotSame(context, next);
+        Assert.NotSame(sessions, nextScope.ServiceProvider.GetRequiredService<SessionService>());
+        Assert.NotSame(invitations, nextScope.ServiceProvider.GetRequiredService<EnrollmentInvitationService>());
         Assert.Same(next, nextScope.ServiceProvider.GetRequiredService<AuthDbContext>());
         Assert.Null(await next.Users.FindAsync(user.Id));
         Assert.Null(await next.Set<Ledger>().FindAsync(ledgerId));

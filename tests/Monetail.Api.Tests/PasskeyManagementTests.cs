@@ -29,14 +29,14 @@ public class PasskeyManagementTests
         await app.LoginAsync(client);
         app.Time.Advance(TimeSpan.FromMinutes(6));
         client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         var list = await client.GetFromJsonAsync<JsonElement>("/auth/passkeys");
         var row = Assert.Single(list.EnumerateArray());
         Assert.Equal(WebEncoders.Base64UrlEncode(app.CredentialId), row.GetProperty("id").GetString());
         Assert.Equal(new[] { "createdAtUtc", "id", "name" }, row.EnumerateObject().Select(property => property.Name).Order().ToArray());
         Assert.Equal("synthetic-login-key", row.GetProperty("name").GetString());
         Assert.DoesNotContain(WebEncoders.Base64UrlEncode(other.CredentialId), list.GetRawText());
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Fact]
@@ -80,12 +80,12 @@ public class PasskeyManagementTests
         await app.LoginAsync(client);
         var options = await BeginAsync(client);
         var id = RandomNumberGenerator.GetBytes(32);
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var rejected = await VerifyAsync(client, app.Attestation(options, id, corruption));
         Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
         using var replay = await VerifyAsync(client, app.Attestation(options, id));
         Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Theory]
@@ -108,10 +108,10 @@ public class PasskeyManagementTests
             case "stale": app.Time.Advance(TimeSpan.FromMinutes(5)); break;
             case "store": app.Database.Execute("ALTER TABLE auth_sessions RENAME TO unavailable_sessions"); break;
         }
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var result = await VerifyAsync(client, app.Attestation(options, RandomNumberGenerator.GetBytes(32)));
         Assert.Equal(expected, result.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Fact]
@@ -139,12 +139,12 @@ public class PasskeyManagementTests
         using var copied = app.Client();
         copied.DefaultRequestHeaders.Add("Cookie", otherSession + "; " + additionCookie);
         await LoginTestApp.CsrfAsync(copied);
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var wrongSession = await VerifyAsync(copied, credential);
         Assert.Equal(HttpStatusCode.BadRequest, wrongSession.StatusCode);
         using var consumed = await VerifyAsync(owner, credential);
         Assert.Equal(HttpStatusCode.BadRequest, consumed.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Fact]
@@ -164,10 +164,10 @@ public class PasskeyManagementTests
         using var restored = app.Client(restarted);
         restored.DefaultRequestHeaders.Add("Cookie", app.SessionCookie.Split(';')[0] + "; " + additionCookie);
         await LoginTestApp.CsrfAsync(restored);
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var lost = await VerifyAsync(restored, app.Attestation(options, RandomNumberGenerator.GetBytes(32)));
         Assert.Equal(HttpStatusCode.BadRequest, lost.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Theory]
@@ -180,10 +180,10 @@ public class PasskeyManagementTests
         using var client = app.Client();
         await app.LoginAsync(client);
         var options = await BeginAsync(client);
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var duplicate = await VerifyAsync(client, app.Attestation(options, id));
         Assert.Equal(HttpStatusCode.BadRequest, duplicate.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Theory]
@@ -202,12 +202,12 @@ public class PasskeyManagementTests
             _ => "AFTER INSERT ON AspNetUserPasskeys BEGIN UPDATE auth_sessions SET revoked_at_utc=created_at_utc; END"
         };
         app.Database.Execute("CREATE TRIGGER fail_addition " + trigger);
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         var options = await BeginAsync(client);
         var id = RandomNumberGenerator.GetBytes(32);
         using var failed = await VerifyAsync(client, app.Attestation(options, id));
         Assert.Equal(failure == "revoked-during-save" ? HttpStatusCode.Forbidden : HttpStatusCode.ServiceUnavailable, failed.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
         app.Database.Execute("DROP TRIGGER fail_addition");
         options = await BeginAsync(client);
         using var retry = await VerifyAsync(client, app.Attestation(options, id));
@@ -263,7 +263,7 @@ public class PasskeyManagementTests
         using var client = app.Client();
         await app.LoginAsync(client);
         await LoginTestApp.CsrfAsync(client);
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var last = await RemoveAsync(client, app.CredentialId);
         Assert.Equal(HttpStatusCode.Conflict, last.StatusCode);
         using var foreign = await RemoveAsync(client, other.CredentialId);
@@ -272,7 +272,7 @@ public class PasskeyManagementTests
         Assert.Equal(await missing.Content.ReadAsStringAsync(), await foreign.Content.ReadAsStringAsync());
         using var malformed = await client.DeleteAsync("/auth/passkeys/A");
         Assert.Equal(HttpStatusCode.NotFound, malformed.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Theory]
@@ -285,11 +285,11 @@ public class PasskeyManagementTests
         await app.LoginAsync(client);
         await AddAsync(app, client);
         app.Database.Execute($"CREATE TRIGGER fail_deletion BEFORE {operation} ON {table} BEGIN SELECT RAISE(ABORT,'injected'); END");
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var failed = await RemoveAsync(client, app.CredentialId);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
         Assert.False(failed.Headers.Contains("Set-Cookie"));
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
         app.Database.Execute("DROP TRIGGER fail_deletion");
         using var retry = await RemoveAsync(client, app.CredentialId);
         Assert.Equal(HttpStatusCode.NoContent, retry.StatusCode);
@@ -338,12 +338,12 @@ public class PasskeyManagementTests
         client.DefaultRequestHeaders.Remove("Origin");
         client.DefaultRequestHeaders.Add("Origin", LoginTestApp.Origin);
         app.Time.Advance(TimeSpan.FromMinutes(5));
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var oldVerification = await client.PostAsJsonAsync("/auth/passkeys/options", new { });
         using var oldRemoval = await RemoveAsync(client, app.CredentialId);
         Assert.Equal(HttpStatusCode.Forbidden, oldVerification.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, oldRemoval.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Fact]
@@ -397,10 +397,10 @@ public class PasskeyManagementTests
         using var current = app.Client(delayed);
         current.DefaultRequestHeaders.Add("Cookie", app.SessionCookie.Split(';')[0]);
         var addition = await BeginAsync(current);
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         using var rejected = await VerifyAsync(current, app.Attestation(addition, RandomNumberGenerator.GetBytes(32)));
         Assert.Equal(HttpStatusCode.Forbidden, rejected.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Fact]
@@ -452,7 +452,7 @@ public class PasskeyManagementTests
         Assert.Equal(20L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
         var (rejectedClient, options, key) = firstResult.StatusCode == HttpStatusCode.Conflict
             ? (first, firstOptions, firstKey) : (second, secondOptions, secondKey);
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var before = app.Database.Snapshot();
         var oldCookie = Assert.Single(options.Headers.GetValues("Set-Cookie")).Split(';')[0];
         using var retryRequest = new HttpRequestMessage(HttpMethod.Post, "/auth/passkeys/verify")
         {
@@ -464,7 +464,7 @@ public class PasskeyManagementTests
         using var capped = await rejectedClient.PostAsync("/auth/passkeys/options", null);
         Assert.Equal(HttpStatusCode.Conflict, capped.StatusCode);
         Assert.False(capped.Headers.Contains("Set-Cookie"));
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        Assert.Equal(before, app.Database.Snapshot());
 
         var keys = await rejectedClient.GetFromJsonAsync<JsonElement[]>("/auth/passkeys");
         Assert.NotNull(keys);

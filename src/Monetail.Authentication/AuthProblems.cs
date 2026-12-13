@@ -10,6 +10,14 @@ internal static class AuthProblems
             type: "about:blank", title: ReasonPhrases.GetReasonPhrase(status), statusCode: status, detail: detail);
 
     internal static IResult InvalidInput() => Create(400, "入力内容を確認してやり直してください。");
+
+    internal static IResult ToResponse(this PasskeyResult result, string detail) => result.Status switch
+    {
+        PasskeyStatus.Invalid => AuthProblems.Create(400, detail),
+        PasskeyStatus.Forbidden => AuthProblems.Create(403, detail),
+        PasskeyStatus.LimitReached => AuthProblems.Create(409, "パスキーは20個まで登録できます。"),
+        _ => result.Options is null ? Results.NoContent() : Results.Content(result.Options, "application/json")
+    };
 }
 
 internal static class AuthText

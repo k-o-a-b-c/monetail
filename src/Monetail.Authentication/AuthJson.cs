@@ -65,12 +65,12 @@ internal static class AuthJson
             var length = await http.Request.Body.ReadAtLeastAsync(buffer, buffer.Length, false,
                 cancellationToken: http.RequestAborted);
             if (length > AuthHttpBoundary.RequestLimit)
-                throw new AuthInputException(StatusCodes.Status413PayloadTooLarge, boundary: true);
+                throw new AuthInputException(StatusCodes.Status413PayloadTooLarge);
             return buffer.AsMemory(0, length);
         }
         catch (BadHttpRequestException error)
         {
-            throw new AuthInputException(error.StatusCode, boundary: true);
+            throw new AuthInputException(error.StatusCode);
         }
     }
 
@@ -112,8 +112,7 @@ internal static class AuthJson
     }
 }
 
-internal sealed class AuthInputException(int status = StatusCodes.Status400BadRequest, bool boundary = false) : Exception
+internal sealed class AuthInputException(int? boundaryStatus = null) : Exception
 {
-    internal int Status { get; } = status;
-    internal bool Boundary { get; } = boundary;
+    internal int? BoundaryStatus { get; } = boundaryStatus;
 }

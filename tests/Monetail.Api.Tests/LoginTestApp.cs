@@ -94,6 +94,9 @@ internal sealed class LoginTestApp : IAsyncDisposable
         return await response.Content.ReadFromJsonAsync<JsonElement>();
     }
 
+    public static TheoryData<string> AssertionCorruptions =>
+        new() { "signature", "origin", "challenge", "rp", "uv", "cross-origin", "credential", "user" };
+
     /// <summary>実際のEC秘密鍵でWebAuthn認証応答に署名し、必要時に検証項目を壊す。</summary>
     public object Assertion(JsonElement options, string? corruption = null, uint count = 0)
         => AssertionFor(options, UserId, CredentialId, corruption, count);
@@ -162,6 +165,12 @@ internal sealed class LoginTestApp : IAsyncDisposable
         using var response = await VerifyAsync(client, Assertion(options, count: count));
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         SessionCookie = response.Headers.GetValues("Set-Cookie").Single(value => value.StartsWith("__Host-Monetail.Session" + "=", StringComparison.Ordinal));
+    }
+
+    public async Task LoginWithCsrfAsync(HttpClient client)
+    {
+        await LoginAsync(client);
+        await CsrfAsync(client);
     }
 
     public async ValueTask DisposeAsync()

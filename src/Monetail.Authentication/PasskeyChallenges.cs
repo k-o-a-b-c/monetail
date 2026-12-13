@@ -17,12 +17,15 @@ internal sealed class PasskeyChallenges<T>(TimeProvider time, string cookieName)
 
     internal sealed record Entry(T State, DateTimeOffset ExpiresAtUtc);
 
-    internal bool Issue(HttpContext http, T state)
+    internal IResult Issue(HttpContext http, (PasskeyResult Result, T? State) prepared, string detail)
     {
-        var id = Add(state, http.Request.Cookies[cookieName], out var expires);
-        if (id is null) return false;
-        http.Response.Cookies.Append(cookieName, id, Cookie(expires));
-        return true;
+        if (prepared.State is { } state)
+        {
+            var id = Add(state, http.Request.Cookies[cookieName], out var expires);
+            if (id is null) return Results.StatusCode(429);
+            http.Response.Cookies.Append(cookieName, id, Cookie(expires));
+        }
+        return prepared.Result.ToResponse(detail);
     }
 
     internal Entry? Take(HttpContext http)
@@ -61,16 +64,6 @@ internal sealed class PasskeyChallenges<T>(TimeProvider time, string cookieName)
     };
 }
 
-internal enum PasskeyStatus { Succeeded, Invalid, Forbidden, LimitReached, RateLimited }
+internal enum PasskeyStatus { Succeeded, Invalid, Forbidden, LimitReached }
 
-internal readonly record struct PasskeyResult(PasskeyStatus Status, string? Options = null)
-{
-    internal IResult ToResponse(string detail) => Status switch
-    {
-        PasskeyStatus.Invalid => AuthProblems.Create(400, detail),
-        PasskeyStatus.Forbidden => AuthProblems.Create(403, detail),
-        PasskeyStatus.LimitReached => AuthProblems.Create(409, "パスキーは20個まで登録できます。"),
-        PasskeyStatus.RateLimited => Results.StatusCode(429),
-        _ => Options is null ? Results.NoContent() : Results.Content(Options, "application/json")
-    };
-}
+internal readonly record struct PasskeyResult(PasskeyStatus Status, string? Options = null);

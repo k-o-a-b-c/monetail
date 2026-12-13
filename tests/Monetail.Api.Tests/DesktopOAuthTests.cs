@@ -474,34 +474,49 @@ public partial class DesktopOAuthTests
         Assert.Equal(HttpStatusCode.OK, recovered.StatusCode);
     }
 
-    [Fact]
-    public async Task NativeLogoutRevokesOnlyItsOwnSessionAndDoesNotSignOutBrowser()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NativeLogoutRevokesOnlyItsOwnSessionAndDoesNotSignOutBrowser(bool sendCookie)
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var browser = app.Client();
         await app.LoginAsync(browser);
         using var native = Native(app);
         var tokens = await IssueAsync(app, browser, native);
-        using var logout = await native.PostAsync("/auth/logout", null);
+        using var otherNative = Native(app);
+        await IssueAsync(app, browser, otherNative);
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/auth/logout");
+        if (sendCookie)
+            request.Headers.Add("Cookie", app.SessionCookie.Split(';')[0]);
+        using var logout = await native.SendAsync(request);
         Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
+        Assert.False(logout.Headers.Contains("Set-Cookie"));
         using var nativeRead = await native.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.Unauthorized, nativeRead.StatusCode);
         using var browserRead = await browser.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.OK, browserRead.StatusCode);
         using var refresh = await RefreshAsync(native, tokens.GetProperty("refresh_token").GetString()!);
         Assert.Equal(HttpStatusCode.BadRequest, refresh.StatusCode);
+        using var otherNativeRead = await otherNative.GetAsync("/auth/me");
+        Assert.Equal(HttpStatusCode.OK, otherNativeRead.StatusCode);
     }
 
-    [Fact]
-    public async Task InvalidBearerNeverFallsBackToValidBrowserCookie()
+    [Theory]
+    [InlineData("GET", "/ledgers")]
+    [InlineData("POST", "/auth/logout")]
+    public async Task InvalidBearerNeverFallsBackToValidBrowserCookie(string method, string path)
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var browser = app.Client();
-        await app.LoginAsync(browser);
-        browser.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "invalid");
-        using var rejected = await browser.GetAsync("/ledgers");
-        Assert.Equal(HttpStatusCode.Unauthorized, rejected.StatusCode);
-        browser.DefaultRequestHeaders.Authorization = null;
+        await app.LoginWithCsrfAsync(browser);
+
+        using var request = new HttpRequestMessage(new HttpMethod(method), path);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "invalid");
+        using var rejected = await browser.SendAsync(request);
+        AssertChallenge(rejected, "Bearer error=\"invalid_token\"");
+        Assert.False(rejected.Headers.Contains("Set-Cookie"));
         using var accepted = await browser.GetAsync("/ledgers");
         Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
     }

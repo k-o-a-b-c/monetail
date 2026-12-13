@@ -27,10 +27,10 @@ internal static class SelfRegistrationEndpoints
     {
         var group = app.MapGroup("/auth/self-registration").AllowBrowser().AddAuthRequestFilter()
             .RequireRateLimiting("passkey-authentication").WithMetadata(new RequiresSignedOutBrowser(), new AuthJsonBody());
-        group.MapPost("/options", async (HttpContext http, SelfRegistrationService service) =>
+        group.MapPost("/options", async (HttpContext http, SelfRegistrationService service, PasskeyChallenges<SelfRegistrationChallenge> challenges) =>
         {
             var request = await AuthJson.ReadAsync<SelfRegistrationRequest>(http);
-            return (await service.BeginAsync(request.DisplayName, http)).ToResponse(FailureMessage);
+            return challenges.Issue(http, await service.BeginAsync(request.DisplayName, http), FailureMessage);
         }).WithMetadata(new RegistrationOperation(true));
         group.MapPost("/verify", async Task<IResult> (HttpContext http, PasskeyChallenges<SelfRegistrationChallenge> challenges, SelfRegistrationService service) =>
         {
