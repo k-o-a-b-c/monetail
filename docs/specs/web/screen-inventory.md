@@ -10,7 +10,7 @@
 | ログイン・アカウント設定・ログアウト | [ログイン](features/login.md) | Login、PasskeyClient | registration-ui.test.js、PasskeyLoginTests、DesktopOAuthTests |
 | パスキー管理・本人再確認 | [パスキー管理](features/passkeys.md)、[復帰](common/errors.md#cookie専用apiの403からの復帰) | Login、PasskeyClient | passkey-management-ui.cases.js、PasskeyManagementTests、PasskeyRenameTests、PasskeyReauthenticationTests |
 | 全体アカウント管理 | [全体アカウント管理](features/admin-accounts.md) | AdminAccounts | admin-accounts-ui.cases.js、WebAdminAccountTests、AdminAccountCreationTests |
-| 家計簿招待の受領・参加確認 | [参加確認](ledger-invitations.md#家計簿の参加確認結果) | LedgerInvitation | ledger-invitation-ui.cases.js、LedgerInvitationPageTests |
+| 家計簿招待の受領・参加確認 | [参加確認](features/ledger-invitations.md#家計簿の参加確認結果) | LedgerInvitation | ledger-invitation-ui.cases.js、LedgerInvitationPageTests |
 
 認証画面のソースは [Monetail.Authentication/Pages](../../../src/Monetail.Authentication/Pages/)、家計簿招待は [Monetail.Api/Pages](../../../src/Monetail.Api/Pages/) に置く。上表は実装の存在を示すもので、確定仕様への全面適合を示さない。
 
@@ -87,7 +87,17 @@
 
 ## 家計簿招待・参加確認
 
-- DEC-355で利用者確認済み（2026-11-26）：[招待画面](ledger-invitations.md#家計簿の参加確認結果)に従い、結果不明時でも招待が利用不能と確定したらトークンのみ削除し、本人・家計簿の確認用IDを保持する。現行 `LedgerInvitation.js` はトークンを必須として復元し、acceptの失効エラーでも保持する。DEC-356で利用者確認済み（2026-11-27）：利用不能の確定後に同一アカウントで実行した家計簿個別GETが200なら参加成功、404なら参加失敗として確認を終了し、一時保存をすべて削除する。トークン保持中の404では確認を継続する。トークンなしの結果不明記録の復元、accept再送の抑止、利用不能確定前後の404の区別、確定後の200・404での全削除と画面表示、401・503・通信障害時の保持、確認終了前の別リンク・別アカウントによる上書き防止、確認終了後の新しい招待の受付を関連ページ／Nodeテストで確認する。この受領画面の確認処理に伴う追加のDB・API変更は行わない。
+[家計簿招待受領・参加確認（DEC-543）](features/ledger-invitations.md)に対する差分。現行の `LedgerInvitation.html`・`LedgerInvitation.js`・`LedgerInvitationPage.cs`・共用 `PasskeyClient.js` と `ledger-invitation-ui.cases.js`、`LedgerInvitationPageTests.cs`、`LedgerManagementTests.cs` の関連ケースを照合した。フラグメント除去、同一タブの一時保存、固定のログイン戻り先、明示参加、同一ページでの完了、通常の招待エラー、結果不明の復元は既存。業務API・DB側の未対応は[API実装台帳](../api/implementation/ledger-management.md)を参照する。
+
+| 確定契約 | 現行との差分・追加検証 |
+| --- | --- |
+| 表示・初期取得 | 家計簿名を重複表示し、本人表示名がない。初期確認中・参加処理中の通知、本人名・家計簿名の表示、期限非表示、明示参加・完了・参加済みと通常の戻る、標準HTML・共通レイアウトへの適合を確認する |
+| ログイン・本人変更 | 現行は401でログインリンクを表示し、preview後の別アカウントにはリンクの開き直しを案内する。固定先への自動遷移、通常の別アカウントでの再previewと再確認、結果不明の本人不一致時の全破棄と操作終了、同一アカウント復帰後の明示再試行、旧操作の非引継ぎを検証する |
+| 応答・通常の失敗 | `me()`・preview・accept・個別GETの成功応答検証が部分的。契約上のHTTP状態・必須項目・型・対象ID・statusを検証し、不正応答を成功扱いしない。本人確認・初期取得失敗時の旧表示破棄と初期取得からの再試行、通常の招待エラーと保存不能時の共通表示、初回の確定拒否・送信前の失敗・送信後の結果不明を区別する。初回acceptの確定401・429・契約上の503では結果不明記録のみ破棄し、招待情報を保持する |
+| 結果不明・再試行 | 現行は個別GETで404なら確認と参加を別ボタンで表示し、acceptの利用不能エラーでもトークンを保持する。［再試行］1回で本人照合・個別GET・必要時のみaccept・利用不能確定後の再GETを実行し、正常200と利用不能確定後の正常な404で終了する。不正な404でaccept・終了に進まないこと、後続要求直前の本人照合を確認する。トークンのみ破棄した記録の復元、再GET失敗・429・503・401・不正応答での保持、再試行中の重複操作停止、トークンなしのaccept禁止、旧要求の成否を推定しないこと、自動再送禁止を確認する |
+| 記録破棄・離脱 | 現行は結果不明時の［戻る］を隠し、新規リンクでの上書き・別アカウントへの記録破棄を認めない。明示の戻る・新規リンク・別アカウント時の全破棄、通常再読み込み時の復元、破棄後のブラウザーの戻る／進む（キャッシュ復帰）で旧操作を復元しないこと、保存失敗時の送信停止を検証する |
+
+既存Nodeテストのログインリンク、404後の複数ボタン、別アカウント時の記録保持、結果不明時の戻る禁止等の期待値を確定契約に合わせて更新する。ページの固定HTTPS・セキュリティヘッダー・許可済み復帰先、APIの認証・認可・招待消費・競合・原子性・共有回数制限は維持する。本人照合とCookieを用いるAPI要求は別通信のため、別タブでのアカウント切替との競合を画面だけで原子的に排除する保証はない。APIの現行認証・認可契約を維持し、検出した本人変更による旧操作の停止を検証する。実ブラウザーでの検証は未実施。
 
 ## 共通レイアウト
 
@@ -109,5 +119,4 @@
 
 ## 未決定事項・対象外
 
-- 家計簿招待の機能別仕様の6章構成への整理と現行実装・テストとの照合は後続。
-- 将来の家計簿作成・記録ホーム・Web業務入力画面の詳細設計は後続。既存の確定方針は[登録](features/registration.md)・[ログイン](features/login.md)と[参加確認](ledger-invitations.md)を参照する。
+- 将来の家計簿作成・記録ホーム・Web業務入力画面の詳細設計は後続。既存の確定方針は[登録](features/registration.md)・[ログイン](features/login.md)と[参加確認](features/ledger-invitations.md)を参照する。

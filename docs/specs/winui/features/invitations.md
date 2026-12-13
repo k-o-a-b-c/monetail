@@ -2,7 +2,7 @@
 
 ## 対象・関連仕様
 
-家計簿管理者による招待発行・再発行・取消を扱う。業務規則は[家計簿招待の業務仕様](../../business/features/invitations.md)、通信契約は[招待・参加受諾API](../../api/features/invitations.md)、保存構成は[招待DB](../../db/features/invitations.md)、受領側は[Webの参加確認](../../web/ledger-invitations.md#家計簿の参加確認結果)、実装状況は[画面台帳](../screen-inventory.md)を参照する。
+家計簿管理者による招待発行・再発行・取消を扱う。業務規則は[家計簿招待の業務仕様](../../business/features/invitations.md)、通信契約は[招待・参加受諾API](../../api/features/invitations.md)、保存構成は[招待DB](../../db/features/invitations.md)、受領側は[Webの参加確認](../../web/features/ledger-invitations.md#家計簿の参加確認結果)、実装状況は[画面台帳](../screen-inventory.md)を参照する。
 
 <a id="家計簿への招待の発行一覧取消未実装"></a>
 <a id="家計簿への招待の発行一覧取消api実装画面未実装"></a>
