@@ -10,7 +10,7 @@
 | ログイン・アカウント設定・ログアウト | [ログイン](features/login.md) | Login、PasskeyClient | registration-ui.test.js、PasskeyLoginTests、DesktopOAuthTests |
 | パスキー管理・本人再確認 | [パスキー管理](features/passkeys.md)、[復帰](common/errors.md#cookie専用apiの403からの復帰) | Login、PasskeyClient | passkey-management-ui.cases.js、PasskeyManagementTests、PasskeyRenameTests、PasskeyReauthenticationTests |
 | 全体アカウント管理 | [全体アカウント管理](features/admin-accounts.md) | AdminAccounts | admin-accounts-ui.cases.js、WebAdminAccountTests、AdminAccountCreationTests |
-| 家計簿招待の受領・参加確認 | [参加確認](ledger-invitations.md#家計簿の参加確認結果) | LedgerInvitation | ledger-invitation-ui.cases.js、LedgerInvitationPageTests |
+| 家計簿招待の受領・参加確認 | [参加確認](features/ledger-invitations.md#家計簿の参加確認結果) | LedgerInvitation | ledger-invitation-ui.cases.js、LedgerInvitationPageTests |
 
 認証画面のソースは [Monetail.Authentication/Pages](../../../src/Monetail.Authentication/Pages/)、家計簿招待は [Monetail.Api/Pages](../../../src/Monetail.Api/Pages/) に置く。上表は実装の存在を示すもので、確定仕様への全面適合を示さない。
 
@@ -87,7 +87,7 @@
 
 ## 家計簿招待・参加確認
 
-- DEC-355で利用者確認済み（2026-11-26）：[招待画面](ledger-invitations.md#家計簿の参加確認結果)に従い、結果不明時でも招待が利用不能と確定したらトークンのみ削除し、本人・家計簿の確認用IDを保持する。現行 `LedgerInvitation.js` はトークンを必須として復元し、acceptの失効エラーでも保持する。DEC-356で利用者確認済み（2026-11-27）：利用不能の確定後に同一アカウントで実行した家計簿個別GETが200なら参加成功、404なら参加失敗として確認を終了し、一時保存をすべて削除する。トークン保持中の404では確認を継続する。トークンなしの結果不明記録の復元、accept再送の抑止、利用不能確定前後の404の区別、確定後の200・404での全削除と画面表示、401・503・通信障害時の保持、確認終了前の別リンク・別アカウントによる上書き防止、確認終了後の新しい招待の受付を関連ページ／Nodeテストで確認する。この受領画面の確認処理に伴う追加のDB・API変更は行わない。
+- DEC-355で利用者確認済み（2026-11-26）：[招待画面](features/ledger-invitations.md#家計簿の参加確認結果)に従い、結果不明時でも招待が利用不能と確定したらトークンのみ削除し、本人・家計簿の確認用IDを保持する。現行 `LedgerInvitation.js` はトークンを必須として復元し、acceptの失効エラーでも保持する。DEC-356で利用者確認済み（2026-11-27）：利用不能の確定後に同一アカウントで実行した家計簿個別GETが200なら参加成功、404なら参加失敗として確認を終了し、一時保存をすべて削除する。トークン保持中の404では確認を継続する。トークンなしの結果不明記録の復元、accept再送の抑止、利用不能確定前後の404の区別、確定後の200・404での全削除と画面表示、401・503・通信障害時の保持、確認終了前の別リンク・別アカウントによる上書き防止、確認終了後の新しい招待の受付を関連ページ／Nodeテストで確認する。この受領画面の確認処理に伴う追加のDB・API変更は行わない。
 
 ## 共通レイアウト
 
@@ -110,4 +110,4 @@
 ## 未決定事項・対象外
 
 - 家計簿招待の機能別仕様の6章構成への整理と現行実装・テストとの照合は後続。
-- 将来の家計簿作成・記録ホーム・Web業務入力画面の詳細設計は後続。既存の確定方針は[登録](features/registration.md)・[ログイン](features/login.md)と[参加確認](ledger-invitations.md)を参照する。
+- 将来の家計簿作成・記録ホーム・Web業務入力画面の詳細設計は後続。既存の確定方針は[登録](features/registration.md)・[ログイン](features/login.md)と[参加確認](features/ledger-invitations.md)を参照する。

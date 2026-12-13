@@ -34,4 +34,4 @@ Baseline Widely availableの標準機能とブラウザーの既定動作を優�
 - [ログイン・アカウント設定・ログアウト](features/login.md)
 - [パスキー管理・本人再確認](features/passkeys.md)
 - [全体アカウント管理](features/admin-accounts.md)
-- [家計簿招待の受領・参加確認](ledger-invitations.md)
+- [家計簿招待の受領・参加確認](features/ledger-invitations.md)
