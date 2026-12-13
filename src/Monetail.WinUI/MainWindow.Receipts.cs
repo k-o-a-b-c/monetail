@@ -25,7 +25,7 @@ public sealed partial class MainWindow
         if (recordHome is not null || account is null || currentLedger is null)
             return;
         recordHome = new(currentLedger.LedgerId, DateOnly.FromDateTime(DateTime.Now), connection.Masters,
-            connection.Api, connection.Session, lifetime.Token);
+            connection.Api, lifetime.Token);
         recordHome.Receipts.OpenRequested += OpenReceiptEditorAsync;
         recordHome.Transfers.OpenRequested += OpenTransferEditorAsync;
         recordHome.Receipts.PropertyChanged += ReceiptListChanged;

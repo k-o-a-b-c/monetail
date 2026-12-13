@@ -47,7 +47,7 @@
 
 ## 接続と認証
 
-初回の`ConnectionSetupPage`と管理内の接続設定は、共通の`ConnectionSettingsView`を使う。双方向のx:Bind、Enter・IME・フォーカスはView、URLの生入力と検証・Commandは`ConnectionSettingsViewModel`が保持する。URLの解析・検証と接続確認・保存は認証ライブラリに委譲する。`ClientConnection` はホスト固有の設定を渡し、認証ライブラリが所有する現セッションに業務API・ワークスペースを組み合わせる。開発版は `%LOCALAPPDATA%\Monetail` を渡す。製品版の確定方針は[ローカル保存先](#windowsクライアントのローカル保存先)、認証情報の保存・分離は[Windows Clientの認証](windows-authentication.md#ライブラリとホスト)に従う。
+初回の`ConnectionSetupPage`と管理内の接続設定は、共通の`ConnectionSettingsView`を使う。双方向のx:Bind、Enter・IME・フォーカスはView、URLの生入力と検証・Commandは`ConnectionSettingsViewModel`が保持する。URLの解析・検証と接続確認・保存は認証ライブラリに委譲する。`ClientConnection` はホスト固有の設定を渡し、認証ライブラリが所有する現セッションに対応する `MonetailApiClient` を組み立てる。業務WorkspaceはAPIを受け取り、認証付き操作にはその `Session` を使う。認証復帰では保持中の画面コンテキストに現在のAPIを渡す。開発版は `%LOCALAPPDATA%\Monetail` を渡す。製品版の確定方針は[ローカル保存先](#windowsクライアントのローカル保存先)、認証情報の保存・分離は[Windows Clientの認証](windows-authentication.md#ライブラリとホスト)に従う。
 
 税率履歴キャッシュと無効化通知の購読は、単一の認証セッションに対応する業務APIクライアントが所有する。認証の無効化通知ではそのキャッシュだけを同期的に消去し、認証処理へ再入しない。業務APIクライアントの破棄時に購読を解除し、取得中に認証が変わった場合や破棄後に届いた結果は採用しない。
 

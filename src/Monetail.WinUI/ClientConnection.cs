@@ -57,7 +57,7 @@ internal sealed class ClientConnection(AuthenticationConnection authentication, 
             return;
 
         Api = new(current, http);
-        Ledgers = new(Api, current);
+        Ledgers = new(Api);
     }
 
     private void ReleaseBusinessClient()

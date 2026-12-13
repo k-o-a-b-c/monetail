@@ -30,7 +30,7 @@ public sealed partial class MainWindow
     }
     private bool IsEditorLeaveTarget(DependencyObject? element) => ReferenceEquals(element, SettingsButton) ||
         ReferenceEquals(element, RecordButton) || ReferenceEquals(element, LedgerSelector);
-    private RecordEditorContext CreateRecordEditorContext() => new(connection.Api, connection.Session, connection.Masters,
+    private RecordEditorContext CreateRecordEditorContext() => new(connection.Api, connection.Masters,
         currentLedger!.LedgerId, account!.AuthUserId, connection.Endpoint!.Value, lifetime.Token);
     private bool EditorContextMatches(RecordEditorContext context) => account?.AuthUserId == context.AccountId &&
         currentLedger?.LedgerId == context.LedgerId && connection.Endpoint?.Value == context.Origin;
@@ -172,8 +172,9 @@ public sealed partial class MainWindow
             ClearLedger();
             return false;
         }
-        context.Rebind(connection.Api, connection.Session);
-        recordHome?.Rebind(connection.Api, connection.Session, lifetime.Token);
+        var api = connection.Api;
+        context.Rebind(api);
+        recordHome?.Rebind(api, lifetime.Token);
         ShowRetainedEditor();
         await ReloadReceiptMastersAsync(page, token);
         return true;
@@ -315,8 +316,9 @@ public sealed partial class MainWindow
             ClearLedger();
             return false;
         }
-        context.Rebind(connection.Api, connection.Session);
-        recordHome?.Rebind(connection.Api, connection.Session, lifetime.Token);
+        var api = connection.Api;
+        context.Rebind(api);
+        recordHome?.Rebind(api, lifetime.Token);
         ShowRetainedEditor();
         await ReloadTransferMastersAsync(page, token);
         return true;

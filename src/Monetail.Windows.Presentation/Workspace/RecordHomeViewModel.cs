@@ -1,4 +1,3 @@
-using Monetail.Windows.Authentication;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Monetail.Windows.Client.Transport;
@@ -29,7 +28,7 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
 
     private readonly Guid ledgerId;
     private readonly LedgerMasterCache? masters;
-    private (MonetailApiClient Api, ClientSession Session) client;
+    private MonetailApiClient? client;
     private CancellationTokenSource? masterLifetime;
 
     public RecordHomeViewModel(RecordSearchState search, ReceiptListViewModel receipts, TransferListViewModel transfers)
@@ -40,49 +39,49 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
     }
 
     public RecordHomeViewModel(Guid ledgerId, DateOnly today, LedgerMasterCache masters,
-        MonetailApiClient api, ClientSession session, CancellationToken token = default)
+        MonetailApiClient api, CancellationToken token = default)
     {
         this.ledgerId = ledgerId;
         this.masters = masters;
-        client = (api, session);
+        client = api;
         masterLifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
         Search = new(today);
         Receipts = new(async (query, cancellation) =>
         {
             var current = await GetMastersAsync(cancellation);
-            return await new ReceiptsWorkspace(current.Api, current.Session, ledgerId).ListAsync(query, cancellation);
+            return await new ReceiptsWorkspace(current, ledgerId).ListAsync(query, cancellation);
         }, Search, id => masters.PaymentName(ledgerId, id));
         Transfers = new(async (query, cancellation) =>
         {
             var current = await GetMastersAsync(cancellation);
-            return await new TransfersWorkspace(current.Api, current.Session, ledgerId).ListAsync(query, cancellation);
+            return await new TransfersWorkspace(current, ledgerId).ListAsync(query, cancellation);
         }, Search, id => masters.PaymentName(ledgerId, id));
         MastersChanged(ledgerId);
     }
 
     // 家計簿/本人/接続先の一致はShellが確認する。保持した一覧を再構成せず通信先だけを更新する。
-    public void Rebind(MonetailApiClient api, ClientSession session, CancellationToken token)
+    public void Rebind(MonetailApiClient api, CancellationToken token)
     {
-        if (disposed || masters is null || client == (api, session))
+        if (disposed || masters is null || ReferenceEquals(client, api))
             return;
         Suspend();
         masterLifetime?.Cancel();
         masterLifetime?.Dispose();
         masterLifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
-        client = (api, session);
+        client = api;
     }
 
-    private async Task<(MonetailApiClient Api, ClientSession Session)> GetMastersAsync(CancellationToken token)
+    private async Task<MonetailApiClient> GetMastersAsync(CancellationToken token)
     {
-        var current = client;
+        var current = client ?? throw new InvalidOperationException();
         var cache = masters ?? throw new InvalidOperationException();
         var shared = masterLifetime?.Token ?? new CancellationToken(true);
         token.ThrowIfCancellationRequested();
         // 一覧片方の中断は待機だけを取り消し、もう片方も使うマスタ取得を中断しない。
-        await cache.GetPeopleAsync(ledgerId, ct => new PeopleWorkspace(current.Api, current.Session, ledgerId).ListAsync(ct), shared).WaitAsync(token);
+        await cache.GetPeopleAsync(ledgerId, ct => new PeopleWorkspace(current, ledgerId).ListAsync(ct), shared).WaitAsync(token);
         token.ThrowIfCancellationRequested();
         shared.ThrowIfCancellationRequested();
-        await cache.GetPaymentsAsync(ledgerId, ct => new PaymentMethodsWorkspace(current.Api, current.Session, ledgerId).ListAsync(ct), shared).WaitAsync(token);
+        await cache.GetPaymentsAsync(ledgerId, ct => new PaymentMethodsWorkspace(current, ledgerId).ListAsync(ct), shared).WaitAsync(token);
         token.ThrowIfCancellationRequested();
         shared.ThrowIfCancellationRequested();
         return current;

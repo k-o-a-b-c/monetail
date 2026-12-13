@@ -1,4 +1,3 @@
-using Monetail.Windows.Authentication;
 using System.Globalization;
 using Monetail.Windows.Client.Transport;
 
@@ -65,19 +64,19 @@ internal static class TransferQueries
 }
 
 /// <summary>認証更新を共用する振替の操作窓口。再検索/ページ追加/キャッシュ更新/入力への適用はしない。</summary>
-public sealed class TransfersWorkspace(MonetailApiClient api, ClientSession session, Guid ledgerId)
+public sealed class TransfersWorkspace(MonetailApiClient api, Guid ledgerId)
 {
     public Task<TransferCreatedInfo> CreateAsync(TransferWriteRequest request, CancellationToken token = default)
     {
         request.CheckTarget(ledgerId, TransferWriteOperation.Create);
-        return session.ExecuteAuthenticatedAsync((access, ct) => api.CreateTransferAsync(access, request, ct), token);
+        return api.Session.ExecuteAuthenticatedAsync((access, ct) => api.CreateTransferAsync(access, request, ct), token);
     }
     public Task UpdateAsync(TransferWriteRequest request, CancellationToken token = default) => WriteAsync(request, TransferWriteOperation.Update, token);
     public Task DeleteAsync(TransferWriteRequest request, CancellationToken token = default) => WriteAsync(request, TransferWriteOperation.Delete, token);
     private Task WriteAsync(TransferWriteRequest request, TransferWriteOperation operation, CancellationToken token)
     {
         request.CheckTarget(ledgerId, operation);
-        return session.ExecuteAuthenticatedAsync(async (access, ct) =>
+        return api.Session.ExecuteAuthenticatedAsync(async (access, ct) =>
         {
             if (operation == TransferWriteOperation.Update) await api.UpdateTransferAsync(access, request, ct);
             else await api.DeleteTransferAsync(access, request, ct);
@@ -85,11 +84,11 @@ public sealed class TransfersWorkspace(MonetailApiClient api, ClientSession sess
         }, token);
     }
     public Task<TransferListInfo> ListAsync(TransferListQuery query, CancellationToken token = default) =>
-        session.ExecuteAuthenticatedAsync((access, ct) => api.ListTransfersAsync(access, ledgerId, query, ct), token);
+        api.Session.ExecuteAuthenticatedAsync((access, ct) => api.ListTransfersAsync(access, ledgerId, query, ct), token);
     public Task<TransferInfo> GetAsync(Guid transferId, CancellationToken token = default) =>
-        session.ExecuteAuthenticatedAsync((access, ct) => api.GetTransferAsync(access, ledgerId, transferId, ct), token);
+        api.Session.ExecuteAuthenticatedAsync((access, ct) => api.GetTransferAsync(access, ledgerId, transferId, ct), token);
     public Task<TransferSuggestionsInfo> SuggestAsync(TransferSuggestionQuery query, CancellationToken token = default) =>
-        session.ExecuteAuthenticatedAsync((access, ct) => api.GetTransferSuggestionsAsync(access, ledgerId, query, ct), token);
+        api.Session.ExecuteAuthenticatedAsync((access, ct) => api.GetTransferSuggestionsAsync(access, ledgerId, query, ct), token);
     public Task<TransferAutofillInfo> AutofillAsync(TransferAutofillQuery query, CancellationToken token = default) =>
-        session.ExecuteAuthenticatedAsync((access, ct) => api.GetTransferAutofillAsync(access, ledgerId, query, ct), token);
+        api.Session.ExecuteAuthenticatedAsync((access, ct) => api.GetTransferAutofillAsync(access, ledgerId, query, ct), token);
 }

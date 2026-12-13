@@ -1,4 +1,3 @@
-using Monetail.Windows.Authentication;
 using Monetail.Windows.Client.Transport;
 
 namespace Monetail.Windows.Client.Ledgers;
@@ -81,21 +80,21 @@ public sealed record PaymentMethodCreationDraft
 }
 
 /// <summary>人物管理と同じ認証更新・別アカウント変更検知を使い、業務エラー時に自動再取得しない。</summary>
-public sealed class PaymentMethodsWorkspace(MonetailApiClient api, ClientSession session, Guid ledgerId)
+public sealed class PaymentMethodsWorkspace(MonetailApiClient api, Guid ledgerId)
 {
     public Task<PaymentMethodsInfo> ListAsync(CancellationToken token = default) =>
-        session.ExecuteAuthenticatedAsync((access, ct) => api.ListPaymentMethodsAsync(access, ledgerId, ct), token);
+        api.Session.ExecuteAuthenticatedAsync((access, ct) => api.ListPaymentMethodsAsync(access, ledgerId, ct), token);
     public Task<PaymentMethodCreationInfo> CreateAsync(PaymentMethodCreationDraft draft, CancellationToken token = default) =>
-        session.ExecuteAuthenticatedAsync((access, ct) => api.CreatePaymentMethodAsync(access, ledgerId, draft, ct), token);
+        api.Session.ExecuteAuthenticatedAsync((access, ct) => api.CreatePaymentMethodAsync(access, ledgerId, draft, ct), token);
     public Task<PaymentMethodsInfo> UpdateAsync(PaymentMethodInfo row, PaymentMethodChanges changes, CancellationToken token = default) =>
-        session.ExecuteAuthenticatedAsync((access, ct) => api.UpdatePaymentMethodAsync(access, ledgerId, row, changes, ct), token);
+        api.Session.ExecuteAuthenticatedAsync((access, ct) => api.UpdatePaymentMethodAsync(access, ledgerId, row, changes, ct), token);
     public Task<PaymentMethodsInfo> DeleteAsync(PaymentMethodInfo row, CancellationToken token = default) =>
-        session.ExecuteAuthenticatedAsync((access, ct) => api.DeletePaymentMethodAsync(access, ledgerId, row, ct), token);
+        api.Session.ExecuteAuthenticatedAsync((access, ct) => api.DeletePaymentMethodAsync(access, ledgerId, row, ct), token);
     public Task<PaymentMethodsInfo> SaveOrderAsync(Guid ownerPersonId, Guid revision, IReadOnlyList<Guid> paymentMethodIds,
         CancellationToken token = default)
     {
         // 認証更新中に呼び出し元の一覧が変化しても、再送本文を変えない。
         var ids = paymentMethodIds.ToArray();
-        return session.ExecuteAuthenticatedAsync((access, ct) => api.SavePaymentMethodOrderAsync(access, ledgerId, ownerPersonId, revision, ids, ct), token);
+        return api.Session.ExecuteAuthenticatedAsync((access, ct) => api.SavePaymentMethodOrderAsync(access, ledgerId, ownerPersonId, revision, ids, ct), token);
     }
 }

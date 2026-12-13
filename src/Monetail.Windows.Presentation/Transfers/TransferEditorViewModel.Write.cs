@@ -17,7 +17,7 @@ public sealed partial class TransferEditorViewModel
             return default;
         var wasUnknown = IsUnknown;
         StartSending();
-        var workspace = new TransfersWorkspace(context.Api, context.Session, request.LedgerId);
+        var workspace = new TransfersWorkspace(context.Api, request.LedgerId);
         Guid? savedId = request.TransferId;
         try
         {
