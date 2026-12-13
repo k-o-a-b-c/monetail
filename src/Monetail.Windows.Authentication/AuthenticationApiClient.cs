@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Monetail.Windows.Authentication;
 
@@ -14,14 +15,6 @@ internal sealed class AuthenticationApiClient(ApiEndpoint endpoint, HttpClient h
     private readonly TimeProvider time = timeProvider ?? TimeProvider.System;
 
     public async Task CheckConnectionAsync(CancellationToken cancellationToken = default)
-    {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(AuthenticationConnection.ConnectionTimeout);
-        try { await CheckConnectionCoreAsync(timeout.Token); }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { throw new ApiConnectionException(); }
-    }
-
-    private async Task CheckConnectionCoreAsync(CancellationToken cancellationToken)
     {
         var response = await SendAsync(HttpMethod.Get, ".well-known/openid-configuration", null, null, false, cancellationToken);
         using var document = Parse(response);
@@ -68,24 +61,30 @@ internal sealed class AuthenticationApiClient(ApiEndpoint endpoint, HttpClient h
         // 応答到着時刻を起点にしてサーバーの期限を過大評価しないよう、送信前に記録する。
         var requestedAt = time.GetUtcNow();
         var response = await SendAsync(HttpMethod.Post, "connect/token", null, form, true, cancellationToken);
+        // DOMで未知の値を含む重複キーとUTF-8を検証し、既知項目は標準デシリアライズで読む。
         using var document = Parse(response, tokenExchange: true);
-        try { return ReadTokens(document.RootElement, usedRefreshToken, requestedAt); }
-        catch (InvalidOperationException) { throw new ApiConnectionException(); }
-    }
-
-    private static TokenSet ReadTokens(JsonElement json, string? usedRefreshToken, DateTimeOffset requestedAt)
-    {
-        if (!string.Equals(String(json, "token_type"), "Bearer", StringComparison.OrdinalIgnoreCase) ||
-            String(json, "access_token") is not { } accessToken || !IsBearerToken(accessToken) ||
-            !json.TryGetProperty("expires_in", out var lifetime) || lifetime.ValueKind != JsonValueKind.Number || !lifetime.TryGetInt32(out var seconds) || seconds <= 0 || seconds > 900)
+        TokenResponse tokens;
+        string? refresh;
+        try
+        {
+            tokens = document.RootElement.Deserialize<TokenResponse>() ?? throw new ApiConnectionException();
+            refresh = tokens.RefreshToken.ValueKind == JsonValueKind.String ? tokens.RefreshToken.GetString() : null;
+        }
+        catch (Exception error) when (error is JsonException or InvalidOperationException)
+        {
             throw new ApiConnectionException();
-        var refresh = String(json, "refresh_token");
-        if (json.TryGetProperty("refresh_token", out _) &&
+        }
+        if (!string.Equals(tokens.TokenType, "Bearer", StringComparison.OrdinalIgnoreCase) ||
+            tokens.AccessToken is not { } accessToken || !IsBearerToken(accessToken) ||
+            tokens.ExpiresIn is <= 0 or > 900)
+            throw new ApiConnectionException();
+
+        if (tokens.RefreshToken.ValueKind != JsonValueKind.Undefined &&
             (string.IsNullOrWhiteSpace(refresh) || refresh.Any(c => c is < ' ' or > '~')))
             throw new ApiConnectionException();
         if (usedRefreshToken is not null && (refresh is null || string.Equals(refresh, usedRefreshToken, StringComparison.Ordinal)))
             throw new ApiConnectionException();
-        return new TokenSet(accessToken, refresh, requestedAt.AddSeconds(seconds));
+        return new TokenSet(accessToken, refresh, requestedAt.AddSeconds(tokens.ExpiresIn));
     }
 
     private static bool IsBearerToken(string value)
@@ -181,4 +180,13 @@ internal sealed class AuthenticationApiClient(ApiEndpoint endpoint, HttpClient h
     private static bool Contains(JsonElement json, string name, string expected) =>
         json.TryGetProperty(name, out var values) && values.ValueKind == JsonValueKind.Array &&
         values.EnumerateArray().Any(value => value.ValueKind == JsonValueKind.String && value.GetString() == expected);
+
+    private sealed record TokenResponse(
+        [property: JsonPropertyName("token_type")] string? TokenType,
+        [property: JsonPropertyName("access_token")] string? AccessToken,
+        [property: JsonPropertyName("expires_in")] int ExpiresIn,
+        [property: JsonPropertyName("refresh_token")] JsonElement RefreshToken)
+    {
+        public override string ToString() => nameof(TokenResponse);
+    }
 }

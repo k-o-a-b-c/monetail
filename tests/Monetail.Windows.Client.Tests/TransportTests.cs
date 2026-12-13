@@ -250,6 +250,7 @@ public sealed class TransportTests
     [InlineData(",\"refresh_token\":null", true)]
     [InlineData(",\"refresh_token\":\" \"", true)]
     [InlineData(",\"scope\":\"read\",\"scope\":\"write\"", true)]
+    [InlineData(",\"extension\":{\"name\":1,\"name\":2}", true)]
     public async Task TokenGrantRejectsInvalidOrDuplicateFields(string suffix, bool codeExchange)
     {
         var payload = "{\"access_token\":\"value\",\"token_type\":\"bearer\",\"expires_in\":900" + suffix + "}";
