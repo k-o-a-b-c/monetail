@@ -396,7 +396,7 @@ public sealed class CategoriesWorkspaceTests
                 Assert.Equal("https", request.RequestUri!.Scheme); if (request.RequestUri.AbsolutePath != "/connect/token") Assert.NotNull(request.Headers.Authorization);
                 Paths.Add((request.Method, request.RequestUri.AbsolutePath)); return respond(request, token);
             }));
-            Session = new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store); Api = new(Session, http); Workspace = new(Api, Session, Ledger);
+            Session = new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store); Api = new(Session, http); Workspace = new(Api, Ledger);
         }
         public void Dispose() => http.Dispose();
     }

@@ -1,4 +1,3 @@
-using Monetail.Windows.Authentication;
 using Monetail.Windows.Client.Transport;
 
 namespace Monetail.Windows.Client.Ledgers;
@@ -33,22 +32,22 @@ public sealed record PersonCreationDraft
 }
 
 /// <summary>人物管理でも既存の認証更新・別ウィンドウのログイン変更検知を共用する。</summary>
-public sealed class PeopleWorkspace(MonetailApiClient api, ClientSession session, Guid ledgerId)
+public sealed class PeopleWorkspace(MonetailApiClient api, Guid ledgerId)
 {
     public Task<PeopleInfo> ListAsync(CancellationToken token = default) =>
-        session.ExecuteAuthenticatedAsync((access, ct) => api.ListPeopleAsync(access, ledgerId, ct), token);
+        api.Session.ExecuteAuthenticatedAsync((access, ct) => api.ListPeopleAsync(access, ledgerId, ct), token);
 
     public Task<PeopleInfo> CreateAsync(PersonCreationDraft draft, CancellationToken token = default) =>
-        session.ExecuteAuthenticatedAsync((access, ct) => api.CreatePersonAsync(access, ledgerId, draft.RequestId,
+        api.Session.ExecuteAuthenticatedAsync((access, ct) => api.CreatePersonAsync(access, ledgerId, draft.RequestId,
             draft.Input.Name, draft.Input.ValidFrom, draft.Input.ValidTo, ct), token);
 
     public Task<PeopleInfo> UpdateAsync(PersonInfo person, PersonInput input, bool includePeriod, CancellationToken token = default) =>
-        session.ExecuteAuthenticatedAsync((access, ct) => api.UpdatePersonAsync(access, ledgerId, person.PersonId, person.Revision,
+        api.Session.ExecuteAuthenticatedAsync((access, ct) => api.UpdatePersonAsync(access, ledgerId, person.PersonId, person.Revision,
             input.Name, includePeriod, input.ValidFrom, input.ValidTo, ct), token);
 
     public Task<PeopleInfo> DeleteAsync(PersonInfo person, CancellationToken token = default) =>
-        session.ExecuteAuthenticatedAsync((access, ct) => api.DeletePersonAsync(access, ledgerId, person.PersonId, person.Revision, ct), token);
+        api.Session.ExecuteAuthenticatedAsync((access, ct) => api.DeletePersonAsync(access, ledgerId, person.PersonId, person.Revision, ct), token);
 
     public Task<PeopleInfo> SaveOrderAsync(Guid revision, IReadOnlyList<Guid> personIds, CancellationToken token = default) =>
-        session.ExecuteAuthenticatedAsync((access, ct) => api.SavePeopleOrderAsync(access, ledgerId, revision, personIds, ct), token);
+        api.Session.ExecuteAuthenticatedAsync((access, ct) => api.SavePeopleOrderAsync(access, ledgerId, revision, personIds, ct), token);
 }

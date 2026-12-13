@@ -10,9 +10,9 @@ public sealed partial class TransferEditorViewModel
     public static async Task<TransferEditorViewModel?> OpenAsync(RecordEditorContext context, Guid? id, CancellationToken token)
     {
         var ledger = context.LedgerId;
-        var saved = id is Guid value ? await new TransfersWorkspace(context.Api, context.Session, ledger).GetAsync(value, token) : null;
-        var people = await context.Masters.GetPeopleAsync(ledger, ct => new PeopleWorkspace(context.Api, context.Session, ledger).ListAsync(ct), token);
-        var methods = await context.Masters.GetPaymentsAsync(ledger, ct => new PaymentMethodsWorkspace(context.Api, context.Session, ledger).ListAsync(ct), token);
+        var saved = id is Guid value ? await new TransfersWorkspace(context.Api, ledger).GetAsync(value, token) : null;
+        var people = await context.Masters.GetPeopleAsync(ledger, ct => new PeopleWorkspace(context.Api, ledger).ListAsync(ct), token);
+        var methods = await context.Masters.GetPaymentsAsync(ledger, ct => new PaymentMethodsWorkspace(context.Api, ledger).ListAsync(ct), token);
         token.ThrowIfCancellationRequested();
         if (saved is null && !TransferEditorRules.CanCreate(methods))
             return null;
@@ -21,8 +21,8 @@ public sealed partial class TransferEditorViewModel
             editor.EnterReadOnly(TransferReadOnlyReason.Forbidden);
         var model = new TransferEditorViewModel(editor, static () => new(false, false, false, false, true),
             paymentId => context.Masters.PaymentName(ledger, paymentId),
-            (query, ct) => new TransfersWorkspace(context.Api, context.Session, ledger).SuggestAsync(query, ct),
-            (query, ct) => new TransfersWorkspace(context.Api, context.Session, ledger).AutofillAsync(query, ct))
+            (query, ct) => new TransfersWorkspace(context.Api, ledger).SuggestAsync(query, ct),
+            (query, ct) => new TransfersWorkspace(context.Api, ledger).AutofillAsync(query, ct))
         {
             Context = context
         };

@@ -50,12 +50,12 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
         Receipts = new(async (query, cancellation) =>
         {
             var current = await GetMastersAsync(cancellation);
-            return await new ReceiptsWorkspace(current.Api, current.Session, ledgerId).ListAsync(query, cancellation);
+            return await new ReceiptsWorkspace(current.Api, ledgerId).ListAsync(query, cancellation);
         }, Search, id => masters.PaymentName(ledgerId, id));
         Transfers = new(async (query, cancellation) =>
         {
             var current = await GetMastersAsync(cancellation);
-            return await new TransfersWorkspace(current.Api, current.Session, ledgerId).ListAsync(query, cancellation);
+            return await new TransfersWorkspace(current.Api, ledgerId).ListAsync(query, cancellation);
         }, Search, id => masters.PaymentName(ledgerId, id));
         MastersChanged(ledgerId);
     }
@@ -79,10 +79,10 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
         var shared = masterLifetime?.Token ?? new CancellationToken(true);
         token.ThrowIfCancellationRequested();
         // 一覧片方の中断は待機だけを取り消し、もう片方も使うマスタ取得を中断しない。
-        await cache.GetPeopleAsync(ledgerId, ct => new PeopleWorkspace(current.Api, current.Session, ledgerId).ListAsync(ct), shared).WaitAsync(token);
+        await cache.GetPeopleAsync(ledgerId, ct => new PeopleWorkspace(current.Api, ledgerId).ListAsync(ct), shared).WaitAsync(token);
         token.ThrowIfCancellationRequested();
         shared.ThrowIfCancellationRequested();
-        await cache.GetPaymentsAsync(ledgerId, ct => new PaymentMethodsWorkspace(current.Api, current.Session, ledgerId).ListAsync(ct), shared).WaitAsync(token);
+        await cache.GetPaymentsAsync(ledgerId, ct => new PaymentMethodsWorkspace(current.Api, ledgerId).ListAsync(ct), shared).WaitAsync(token);
         token.ThrowIfCancellationRequested();
         shared.ThrowIfCancellationRequested();
         return current;

@@ -210,7 +210,7 @@ public sealed class ParticipantsWorkspaceTests
                 return respond(request);
             }));
             var api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), http);
-            Workspace = new(api, api.Session, Ledger);
+            Workspace = new(api, Ledger);
         }
         public void Dispose() => http.Dispose();
     }

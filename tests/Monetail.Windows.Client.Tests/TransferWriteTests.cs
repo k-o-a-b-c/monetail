@@ -70,7 +70,6 @@ public sealed partial class TransfersWorkspaceTests
         public List<(HttpMethod Method, string Uri, string Body, string? Bearer, string? MediaType)> Requests { get; } = [];
         public TransfersWorkspace Workspace { get; }
         public MonetailApiClient Api { get; }
-        public ClientSession Session { get; }
         public TransferWriteFixture(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond)
         {
             var endpoint = ApiEndpoint.Parse("https://synthetic-transfer-write.example");
@@ -78,7 +77,8 @@ public sealed partial class TransfersWorkspaceTests
                 Requests.Add((request.Method, request.RequestUri!.OriginalString, request.Content is null ? "" : await request.Content.ReadAsStringAsync(token), request.Headers.Authorization?.Parameter, request.Content?.Headers.ContentType?.MediaType));
                 return await respond(request, token);
             }));
-            Session = new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store); Api = new(Session, http); Workspace = new(Api, Session, Ledger);
+            Api = new(new ClientSession(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), http);
+            Workspace = new(Api, Ledger);
         }
         public void Dispose() => http.Dispose();
     }

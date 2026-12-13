@@ -44,14 +44,14 @@ public sealed partial class TransfersWorkspaceTests
         public PeopleWorkspaceTests.Store Store { get; } = new();
         public List<(string Uri, string? Bearer)> Requests { get; } = [];
         public MonetailApiClient Api { get; }
-        public ClientSession Session { get; }
         public TransfersWorkspace Workspace { get; }
         public Fixture(Func<HttpRequestMessage, HttpResponseMessage> respond) : this((request, _) => Task.FromResult(respond(request))) { }
         public Fixture(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond)
         {
             var endpoint = ApiEndpoint.Parse("https://synthetic-transfer.example");
             http = new(new Handler((request, token) => { Requests.Add((request.RequestUri!.OriginalString, request.Headers.Authorization?.Parameter)); return respond(request, token); }));
-            Session = new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store); Api = new(Session, http); Workspace = new(Api, Session, Ledger);
+            Api = new(new ClientSession(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), http);
+            Workspace = new(Api, Ledger);
         }
         public void Dispose() => http.Dispose();
     }

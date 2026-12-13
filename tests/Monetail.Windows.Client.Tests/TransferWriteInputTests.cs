@@ -38,7 +38,7 @@ public sealed partial class TransfersWorkspaceTests
     public async Task TransferWriteRejectsDifferentLedgerOrOperationBeforeAnyHttp(TransferWriteOperation operation)
     {
         var request = TransferRequest(operation); using var f = new TransferWriteFixture((_, _) => throw new InvalidOperationException());
-        var other = new TransfersWorkspace(f.Api, f.Session, Guid.NewGuid());
+        var other = new TransfersWorkspace(f.Api, Guid.NewGuid());
         foreach (var target in new[] { f.Workspace, other })
         {
             foreach (var called in Enum.GetValues<TransferWriteOperation>())

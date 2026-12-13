@@ -22,7 +22,7 @@ public partial class App
         fixture.RejectSession = fixture.RejectAuthentication = true;
         var connection = (ClientConnection)(TransferRuntime("connection") ?? throw new InvalidOperationException("接続がありません。"));
         // 保存APIは未接続。実HTTPの401を共通RunAsyncへ渡し、製品の認証退避入口から検証する。
-        Func<Task> action = async () => { await new PeopleWorkspace(connection.Api, connection.Session, ((LedgerInfo)(TransferRuntime("currentLedger") ?? throw new InvalidOperationException("家計簿がありません。"))).LedgerId).ListAsync(); };
+        Func<Task> action = async () => { await new PeopleWorkspace(connection.Api, ((LedgerInfo)(TransferRuntime("currentLedger") ?? throw new InvalidOperationException("家計簿がありません。"))).LedgerId).ListAsync(); };
         var run = typeof(MainWindow).GetMethod("RunAsync", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("共通操作がありません。");
         await (Task)(run.Invoke(window, [action, null]) ?? throw new InvalidOperationException("操作がありません。"));

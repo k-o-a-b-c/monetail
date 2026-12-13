@@ -232,7 +232,7 @@ public sealed class PeopleWorkspaceTests
                 return respond(request);
             }));
             var api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), http);
-            Workspace = new(api, api.Session, LedgerId);
+            Workspace = new(api, LedgerId);
         }
         public void Dispose() => http.Dispose();
     }

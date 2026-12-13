@@ -233,7 +233,7 @@ public sealed class LedgerWorkspaceTests
         var other = new TokenSet("account-b-access", "account-b-refresh", DateTimeOffset.UtcNow.AddMinutes(10));
         store.Current = other;
         if (logout) await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => session.LogoutAsync());
-        else await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => new LedgerWorkspace(api, session).OpenAsync(First.LedgerId));
+        else await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => new LedgerWorkspace(api).OpenAsync(First.LedgerId));
         Assert.Same(other, store.Current);
     }
 
@@ -253,7 +253,7 @@ public sealed class LedgerWorkspaceTests
             }));
             var endpoint = ApiEndpoint.Parse("https://synthetic-api.example");
             var api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), http);
-            Workspace = new LedgerWorkspace(api, api.Session);
+            Workspace = new LedgerWorkspace(api);
         }
         public void Dispose() => http.Dispose();
     }
@@ -284,7 +284,7 @@ public sealed class LedgerWorkspaceTests
         var session = new ClientSession(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, store);
         using var api = new MonetailApiClient(session, http);
         Assert.NotNull(await session.RestoreAsync());
-        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => new LedgerWorkspace(api, session).OpenAsync(First.LedgerId));
+        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => new LedgerWorkspace(api).OpenAsync(First.LedgerId));
         Assert.Same(other, store.Current);
     }
     private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler

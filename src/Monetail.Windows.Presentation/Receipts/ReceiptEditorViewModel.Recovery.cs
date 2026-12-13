@@ -49,19 +49,19 @@ public sealed partial class ReceiptEditorViewModel
         Refresh();
         try
         {
-            var ledger = await new LedgerWorkspace(context.Api, context.Session).OpenAsync(context.LedgerId, loading.Token);
+            var ledger = await new LedgerWorkspace(context.Api).OpenAsync(context.LedgerId, loading.Token);
             if (!Current())
                 return null;
-            var people = await new PeopleWorkspace(context.Api, context.Session, context.LedgerId).ListAsync(loading.Token);
+            var people = await new PeopleWorkspace(context.Api, context.LedgerId).ListAsync(loading.Token);
             if (!Current())
                 return null;
-            var categories = await new CategoriesWorkspace(context.Api, context.Session, context.LedgerId).ListAsync(loading.Token);
+            var categories = await new CategoriesWorkspace(context.Api, context.LedgerId).ListAsync(loading.Token);
             if (!Current())
                 return null;
             var taxes = await new TaxRatesWorkspace(context.Api, context.LedgerId).ListAsync(loading.Token);
             if (!Current())
                 return null;
-            var payments = await new PaymentMethodsWorkspace(context.Api, context.Session, context.LedgerId).ListAsync(loading.Token);
+            var payments = await new PaymentMethodsWorkspace(context.Api, context.LedgerId).ListAsync(loading.Token);
             if (!Current())
                 return null;
             context.Masters.UpdatePeople(context.LedgerId, people);

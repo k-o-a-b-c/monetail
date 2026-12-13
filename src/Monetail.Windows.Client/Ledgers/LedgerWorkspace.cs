@@ -1,4 +1,3 @@
-using Monetail.Windows.Authentication;
 using Monetail.Windows.Client.Transport;
 
 namespace Monetail.Windows.Client.Ledgers;
@@ -24,23 +23,23 @@ public sealed record LedgerCreationDraft
 }
 
 /// <summary>トークンを画面へ渡さず、現在の参加を確認して家計簿操作を行う。</summary>
-public sealed class LedgerWorkspace(MonetailApiClient api, ClientSession session)
+public sealed class LedgerWorkspace(MonetailApiClient api)
 {
     public async Task<LedgerDestination> StartAsync(CancellationToken token = default)
     {
-        var previous = await session.ExecuteAuthenticatedAsync(api.OpenLastLedgerAsync, token);
+        var previous = await api.Session.ExecuteAuthenticatedAsync(api.OpenLastLedgerAsync, token);
         if (previous is not null) return new(previous, []);
         var choices = await ListAsync(token);
         return new(null, choices);
     }
 
     public Task<LedgerInfo[]> ListAsync(CancellationToken token = default) =>
-        session.ExecuteAuthenticatedAsync(api.ListLedgersAsync, token);
+        api.Session.ExecuteAuthenticatedAsync(api.ListLedgersAsync, token);
 
     public Task<LedgerInfo> OpenAsync(Guid ledgerId, CancellationToken token = default) =>
-        session.ExecuteAuthenticatedAsync((access, ct) => api.OpenLedgerAsync(access, ledgerId, ct), token);
+        api.Session.ExecuteAuthenticatedAsync((access, ct) => api.OpenLedgerAsync(access, ledgerId, ct), token);
 
     public Task<LedgerInfo> CreateAsync(LedgerCreationDraft draft, CancellationToken token = default) =>
-        session.ExecuteAuthenticatedAsync((access, ct) => api.CreateLedgerAsync(access, draft.Name, draft.RequestId, ct), token);
+        api.Session.ExecuteAuthenticatedAsync((access, ct) => api.CreateLedgerAsync(access, draft.Name, draft.RequestId, ct), token);
 
 }

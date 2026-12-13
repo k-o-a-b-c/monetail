@@ -29,7 +29,7 @@ public sealed partial class TransfersWorkspaceTests
     public async Task TransferAccountChangeIsDetectedAcrossNewLedgerWorkspaceWithoutClearingNewLogin()
     {
         using var f = new Fixture(_ => Json(Page())); await f.Workspace.ListAsync(new("all")); f.Store.Current = new("another", "another-refresh", DateTimeOffset.UtcNow.AddMinutes(10));
-        var other = new TransfersWorkspace(f.Api, f.Session, Guid.NewGuid()); await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => other.ListAsync(new("all"))); Assert.Single(f.Requests); Assert.Equal("another", f.Store.Current.AccessToken);
+        var other = new TransfersWorkspace(f.Api, Guid.NewGuid()); await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => other.ListAsync(new("all"))); Assert.Single(f.Requests); Assert.Equal("another", f.Store.Current.AccessToken);
     }
 
     [Fact]
@@ -48,7 +48,7 @@ public sealed partial class TransfersWorkspaceTests
     {
         var otherId = Guid.NewGuid(); using var f = new Fixture(request => Json(Page([Summary(request.RequestUri!.AbsolutePath.Contains(otherId.ToString("D"), StringComparison.Ordinal) ? otherId : Transfer)])));
         Assert.Equal(Transfer, Assert.Single((await f.Workspace.ListAsync(new("all", q: "first"))).Transfers).TransferId);
-        var other = new TransfersWorkspace(f.Api, f.Session, otherId); Assert.Equal(otherId, Assert.Single((await other.ListAsync(new("2026-11"))).Transfers).TransferId);
+        var other = new TransfersWorkspace(f.Api, otherId); Assert.Equal(otherId, Assert.Single((await other.ListAsync(new("2026-11"))).Transfers).TransferId);
         Assert.Equal(2, f.Requests.Count); Assert.DoesNotContain("q=", f.Requests[1].Uri); Assert.Contains($"/ledgers/{otherId:D}/transfers", f.Requests[1].Uri);
     }
 
