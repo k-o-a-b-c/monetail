@@ -1,3 +1,4 @@
+using System.Buffers.Text;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -8,14 +9,19 @@ namespace Monetail.Windows.Authentication;
 /// <summary>外部ブラウザーと、実行中だけ開くIPv4ループバックで認可コードを受け取る。</summary>
 public sealed class BrowserOAuthLogin : IAsyncDisposable
 {
+    private const string CallbackPath = "/callback/";
+    private const int MaximumRequestBytes = 16_384;
+    private const string CloseScript = "window.close();";
+    private static readonly string CloseScriptHash = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(CloseScript)));
     private readonly AuthenticationApiClient api;
     private readonly TcpListener listener;
     private readonly string displayName;
     private readonly Func<TokenSet, CancellationToken, Task<AuthenticatedAccount?>> acceptLogin;
-    private readonly string verifier = Base64Url(RandomNumberGenerator.GetBytes(32));
-    private readonly string state = Base64Url(RandomNumberGenerator.GetBytes(32));
-    private int started;
-    private bool disposed;
+    private readonly string verifier = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
+    private readonly string state = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
+    private const int Started = 1;
+    private const int Disposed = 2;
+    private int status;
 
     public Uri AuthorizationUri { get; }
     public Uri RedirectUri { get; }
@@ -29,16 +35,19 @@ public sealed class BrowserOAuthLogin : IAsyncDisposable
         listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Server.ExclusiveAddressUse = true;
         listener.Start();
-        RedirectUri = new Uri($"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/callback/");
-        var challenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
+        RedirectUri = new UriBuilder(Uri.UriSchemeHttp, IPAddress.Loopback.ToString(), ((IPEndPoint)listener.LocalEndpoint).Port,
+            CallbackPath).Uri;
+        var challenge = Base64Url.EncodeToString(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
         var query = new Dictionary<string, string>
         {
             ["client_id"] = application.ClientId, ["response_type"] = "code", ["response_mode"] = "query",
             ["redirect_uri"] = RedirectUri.AbsoluteUri, ["scope"] = application.ApiScope + " offline_access",
             ["code_challenge"] = challenge, ["code_challenge_method"] = "S256", ["state"] = state
         };
-        AuthorizationUri = new Uri(endpoint.Resolve("connect/authorize").AbsoluteUri + "?" +
-            string.Join("&", query.Select(pair => Uri.EscapeDataString(pair.Key) + "=" + Uri.EscapeDataString(pair.Value))));
+        AuthorizationUri = new UriBuilder(endpoint.Resolve("connect/authorize"))
+        {
+            Query = string.Join("&", query.Select(pair => Uri.EscapeDataString(pair.Key) + "=" + Uri.EscapeDataString(pair.Value)))
+        }.Uri;
     }
 
     public async Task<AuthenticatedAccount?> CompleteAsync(Action? exchangeCompleted = null,
@@ -52,8 +61,9 @@ public sealed class BrowserOAuthLogin : IAsyncDisposable
 
     internal async Task<TokenSet> ExchangeAsync(CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
-        if (Interlocked.Exchange(ref started, 1) != 0) throw new InvalidOperationException("認証待ちは一度だけ開始できます。");
+        var previous = Interlocked.CompareExchange(ref status, Started, 0);
+        ObjectDisposedException.ThrowIf(previous == Disposed, this);
+        if (previous == Started) throw new InvalidOperationException("認証待ちは一度だけ開始できます。");
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -100,25 +110,34 @@ public sealed class BrowserOAuthLogin : IAsyncDisposable
     private async Task<Dictionary<string, string>?> ReadCallbackAsync(NetworkStream stream, CancellationToken cancellationToken)
     {
         // HTTPの受付はこの固定パスへのGETだけ。本文・転送・外部インターフェースは扱わない。
-        var bytes = new List<byte>();
-        var next = new byte[1];
-        while (bytes.Count < 16_384)
+        var bytes = new byte[MaximumRequestBytes];
+        var length = 0;
+        while (length < bytes.Length)
         {
-            if (await stream.ReadAsync(next, cancellationToken) == 0) return null;
-            bytes.Add(next[0]);
-            if (bytes.Count >= 4 && bytes[^4] == 13 && bytes[^3] == 10 && bytes[^2] == 13 && bytes[^1] == 10) break;
+            var count = await stream.ReadAsync(bytes.AsMemory(length), cancellationToken);
+            if (count == 0) return null;
+            var start = Math.Max(0, length - 3);
+            length += count;
+            var end = bytes.AsSpan(start, length - start).IndexOf("\r\n\r\n"u8);
+            if (end < 0) continue;
+            var headerLength = start + end + 4;
+            return headerLength < MaximumRequestBytes ? ReadCallback(Encoding.ASCII.GetString(bytes, 0, headerLength)) : null;
         }
-        if (bytes.Count >= 16_384) return null;
-        var lines = Encoding.ASCII.GetString(bytes.ToArray()).Split("\r\n");
+        return null;
+    }
+
+    private Dictionary<string, string>? ReadCallback(string headers)
+    {
+        var lines = headers.Split("\r\n");
         var first = lines[0].Split(' ');
         if (first.Length != 3 || first[0] != "GET" || first[2] is not ("HTTP/1.1" or "HTTP/1.0") ||
-            !first[1].StartsWith("/callback/?", StringComparison.Ordinal) || first[1].Contains('#')) return null;
+            !first[1].StartsWith(CallbackPath + "?", StringComparison.Ordinal) || first[1].Contains('#')) return null;
         var hosts = lines.Skip(1).Where(line => line.StartsWith("Host:", StringComparison.OrdinalIgnoreCase)).ToArray();
         if (hosts.Length != 1 || !string.Equals(hosts[0][5..].Trim(), RedirectUri.Authority, StringComparison.OrdinalIgnoreCase)) return null;
         var query = new Dictionary<string, string>(StringComparer.Ordinal);
         try
         {
-            foreach (var part in first[1][("/callback/?".Length)..].Split('&'))
+            foreach (var part in first[1][(CallbackPath.Length + 1)..].Split('&'))
             {
                 var pair = part.Split('=', 2);
                 if (pair.Length != 2 || !ValidEscapes(pair[0]) || !ValidEscapes(pair[1]) ||
@@ -138,13 +157,11 @@ public sealed class BrowserOAuthLogin : IAsyncDisposable
 
     private async Task ReplySafelyAsync(NetworkStream stream, bool success, bool accepted, CancellationToken cancellationToken)
     {
-        const string script = "window.close();";
         var message = success ? $"認証が完了しました。このタブを閉じて、{displayName}に戻ってください。" :
             accepted ? $"認証を完了できませんでした。{displayName}に戻って、もう一度ログインしてください。" : "この認証要求を受け付けられません。";
         var body = Encoding.UTF8.GetBytes($"<!doctype html><html lang=\"ja\"><meta charset=\"utf-8\"><title>{displayName}</title>" +
-            "<p>" + message + "</p>" + (success ? "<script>" + script + "</script>" : "") + "</html>");
-        var scriptHash = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(script)));
-        var headers = Encoding.ASCII.GetBytes($"HTTP/1.1 {(accepted ? "200 OK" : "400 Bad Request")}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {body.Length}\r\nConnection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; script-src 'sha256-{scriptHash}'; base-uri 'none'; frame-ancestors 'none'\r\n\r\n");
+            "<p>" + message + "</p>" + (success ? "<script>" + CloseScript + "</script>" : "") + "</html>");
+        var headers = Encoding.ASCII.GetBytes($"HTTP/1.1 {(accepted ? "200 OK" : "400 Bad Request")}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {body.Length}\r\nConnection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; script-src 'sha256-{CloseScriptHash}'; base-uri 'none'; frame-ancestors 'none'\r\n\r\n");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(2));
         try
@@ -160,10 +177,8 @@ public sealed class BrowserOAuthLogin : IAsyncDisposable
 
     public ValueTask DisposeAsync()
     {
-        disposed = true;
-        listener.Stop();
+        if (Interlocked.Exchange(ref status, Disposed) != Disposed)
+            listener.Stop();
         return ValueTask.CompletedTask;
     }
-
-    private static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 }
