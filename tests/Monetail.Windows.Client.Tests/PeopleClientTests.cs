@@ -109,6 +109,32 @@ public sealed class PeopleClientTests
         Assert.Single(fixture.Paths);
     }
 
+    [Fact]
+    public async Task OrderKeepsTheSameBodyAfterCallerChangesIdsDuringRefresh()
+    {
+        var ids = new[] { Person.PersonId };
+        var bodies = new List<string>();
+        using var fixture = new Fixture(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/connect/token")
+            {
+                ids[0] = Guid.NewGuid();
+                return Json(new { access_token = "updated", refresh_token = "rotated", token_type = "Bearer", expires_in = 900 });
+            }
+
+            bodies.Add(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+            return request.Headers.Authorization!.Parameter == "old" ? new(HttpStatusCode.Unauthorized) : Json(People);
+        });
+
+        await fixture.Api.SavePeopleOrderAsync(LedgerId, People.OrderRevision, ids);
+
+        Assert.Equal(3, fixture.Paths.Count);
+        Assert.Equal(2, bodies.Count);
+        Assert.Equal(bodies[0], bodies[1]);
+        using var body = JsonDocument.Parse(bodies[1]);
+        Assert.Equal(Person.PersonId, body.RootElement.GetProperty("personIds")[0].GetGuid());
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.Forbidden)]
     [InlineData(HttpStatusCode.NotFound)]
