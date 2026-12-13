@@ -9,14 +9,14 @@ using Xunit;
 
 namespace Monetail.Windows.Client.Tests;
 
-public sealed partial class TransfersWorkspaceTests
+public sealed partial class TransfersClientTests
 {
     [Theory]
     [InlineData(0)] [InlineData(1)] [InlineData(100)]
     public async Task TransferListsKeepBoundaryCountsAndApiArrayOrder(int count)
     {
         var rows = Enumerable.Range(0, count).Select(_ => Summary(Guid.NewGuid())).Reverse().ToArray(); using var f = new Fixture(_ => Json(Page(rows)));
-        Assert.Equal(rows, (await f.Workspace.ListAsync(new("all"))).Transfers); Assert.Single(f.Requests);
+        Assert.Equal(rows, (await f.Api.ListTransfersAsync(Ledger, new("all"))).Transfers); Assert.Single(f.Requests);
     }
 
     [Theory]
@@ -114,15 +114,15 @@ public sealed partial class TransfersWorkspaceTests
     public async Task TransferFocusAndAutofillResponsesMustMatchRequestedTarget(bool focus)
     {
         using var f = new Fixture(_ => focus ? Json(Page([])) : Json(new { fromPaymentMethodId = To, toPaymentMethodId = From }));
-        await Assert.ThrowsAsync<ApiConnectionException>(() => focus ? (Task)f.Workspace.ListAsync(new("all", focusTransferId: Transfer)) : f.Workspace.AutofillAsync(new("振替", new(2026, 11, 10), From))); Assert.Single(f.Requests);
-        if (focus) { using var wrong = new Fixture(_ => Json(Page([Summary(Guid.NewGuid())]))); await Assert.ThrowsAsync<ApiConnectionException>(() => wrong.Workspace.ListAsync(new("all", focusTransferId: Transfer))); }
+        await Assert.ThrowsAsync<ApiConnectionException>(() => focus ? (Task)f.Api.ListTransfersAsync(Ledger, new("all", focusTransferId: Transfer)) : f.Api.GetTransferAutofillAsync(Ledger, new("振替", new(2026, 11, 10), From))); Assert.Single(f.Requests);
+        if (focus) { using var wrong = new Fixture(_ => Json(Page([Summary(Guid.NewGuid())]))); await Assert.ThrowsAsync<ApiConnectionException>(() => wrong.Api.ListTransfersAsync(Ledger, new("all", focusTransferId: Transfer))); }
     }
 
     [Theory]
     [InlineData(null)] [InlineData("")] [InlineData(" ")]
     public async Task TransferMemoNormalizesOnlyEmptyStringAndDoesNotModifyRawName(string? memo)
     {
-        using var f = new Fixture(_ => Json(Page([Summary() with { Memo = memo }]))); var result = Assert.Single((await f.Workspace.ListAsync(new("all"))).Transfers);
+        using var f = new Fixture(_ => Json(Page([Summary() with { Memo = memo }]))); var result = Assert.Single((await f.Api.ListTransfersAsync(Ledger, new("all"))).Transfers);
         Assert.Equal(memo == "" ? null : memo, result.Memo); Assert.Equal(Summary().Name, result.Name);
     }
 
@@ -130,7 +130,7 @@ public sealed partial class TransfersWorkspaceTests
     [InlineData(1)] [InlineData(int.MaxValue)]
     public async Task TransferPositiveInt32EndpointsRemainExact(int amount)
     {
-        using var f = new Fixture(_ => Json(Page([Summary() with { Amount = amount }]))); Assert.Equal(amount, Assert.Single((await f.Workspace.ListAsync(new("all"))).Transfers).Amount);
+        using var f = new Fixture(_ => Json(Page([Summary() with { Amount = amount }]))); Assert.Equal(amount, Assert.Single((await f.Api.ListTransfersAsync(Ledger, new("all"))).Transfers).Amount);
     }
 
     [Theory]
@@ -141,8 +141,8 @@ public sealed partial class TransfersWorkspaceTests
         foreach (var field in new[] { "name", "memo" })
         {
             var payload = Payload("detail"); payload[field] = text; using var f = new Fixture(_ => Json(payload));
-            if (valid) { var row = await f.Workspace.GetAsync(Transfer); Assert.Equal(text, field == "name" ? row.Name : row.Memo); }
-            else await Assert.ThrowsAsync<ApiConnectionException>(() => f.Workspace.GetAsync(Transfer)); Assert.Single(f.Requests);
+            if (valid) { var row = await f.Api.GetTransferAsync(Ledger, Transfer); Assert.Equal(text, field == "name" ? row.Name : row.Memo); }
+            else await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.GetTransferAsync(Ledger, Transfer)); Assert.Single(f.Requests);
         }
     }
 
@@ -152,7 +152,7 @@ public sealed partial class TransfersWorkspaceTests
         _ => new { fromPaymentMethodId = (Guid?)From, toPaymentMethodId = (Guid?)To }
     }, Web)!;
     private static Task Read(Fixture f, string operation, CancellationToken token = default) => operation switch {
-        "list" => f.Workspace.ListAsync(new("all", cursor: "opaque"), token), "detail" => f.Workspace.GetAsync(Transfer, token),
-        "suggestions" => f.Workspace.SuggestAsync(new("ＡＢＣ"), token), _ => f.Workspace.AutofillAsync(new("振替", new(2026, 11, 10)), token)
+        "list" => f.Api.ListTransfersAsync(Ledger, new("all", cursor: "opaque"), token), "detail" => f.Api.GetTransferAsync(Ledger, Transfer, token),
+        "suggestions" => f.Api.GetTransferSuggestionsAsync(Ledger, new("ＡＢＣ"), token), _ => f.Api.GetTransferAutofillAsync(Ledger, new("振替", new(2026, 11, 10)), token)
     };
 }

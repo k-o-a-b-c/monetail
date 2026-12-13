@@ -10,7 +10,7 @@ using Xunit;
 
 namespace Monetail.Windows.Client.Tests;
 
-public sealed class PaymentMethodsWorkspaceTests
+public sealed class PaymentMethodsClientTests
 {
     private static readonly Guid Ledger = Guid.NewGuid(), Owner = Guid.NewGuid(), Other = Guid.NewGuid(), EmptyOwner = Guid.NewGuid();
     private static readonly PaymentMethodInfo Row = new(Guid.NewGuid(), Owner, "現金", 7, new(2026, 1, 1), new(2027, 12, 31), Guid.NewGuid());
@@ -26,7 +26,7 @@ public sealed class PaymentMethodsWorkspaceTests
     [Fact]
     public async Task ListPreservesAllDatesApiArrayOrderTiesGapsAndZeroPaymentOwners()
     {
-        using var f = new Fixture(_ => Json(Payload())); var value = await f.Workspace.ListAsync();
+        using var f = new Fixture(_ => Json(Payload())); var value = await f.Api.ListPaymentMethodsAsync(Ledger);
         Assert.Equal(State.PaymentMethods, value.PaymentMethods); Assert.Equal(State.OwnerOrderRevisions, value.OwnerOrderRevisions);
         Assert.Equal(Owner, value.MyPersonId); Assert.Equal("Admin", value.CurrentRole);
         Assert.Single(f.Paths); Assert.Equal((HttpMethod.Get, $"/ledgers/{Ledger:N}/payment-methods"), f.Paths[0]);
@@ -44,8 +44,8 @@ public sealed class PaymentMethodsWorkspaceTests
             return bodies.Count == 1 ? new(refresh ? HttpStatusCode.Unauthorized : HttpStatusCode.ServiceUnavailable) : Json(Payload());
         });
         var draft = Draft();
-        if (!refresh) await Assert.ThrowsAsync<ApiConnectionException>(() => f.Workspace.CreateAsync(draft));
-        var created = await f.Workspace.CreateAsync(draft);
+        if (!refresh) await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.CreatePaymentMethodAsync(Ledger, draft));
+        var created = await f.Api.CreatePaymentMethodAsync(Ledger, draft);
         Assert.Equal(Row.PaymentMethodId, created.PaymentMethodId); Assert.Equal(State.PaymentMethods, created.State.PaymentMethods);
         Assert.Equal(bodies[0], bodies[1]); using var json = JsonDocument.Parse(bodies[1]);
         Assert.Equal(draft.RequestId, json.RootElement.GetProperty("requestId").GetGuid());
@@ -79,7 +79,7 @@ public sealed class PaymentMethodsWorkspaceTests
             Assert.False(body.TryGetProperty("ownerPersonId", out _)); Assert.False(body.TryGetProperty("displayOrder", out _));
             return Json(Payload());
         });
-        await f.Workspace.UpdateAsync(Row, change); Assert.Single(f.Paths);
+        await f.Api.UpdatePaymentMethodAsync(Ledger, Row, change); Assert.Single(f.Paths);
     }
 
     [Fact]
@@ -91,7 +91,7 @@ public sealed class PaymentMethodsWorkspaceTests
             Assert.Equal(Row.Revision, json.RootElement.GetProperty("revision").GetGuid());
             return Json(Payload(State with { PaymentMethods = [] }));
         });
-        Assert.Empty((await f.Workspace.DeleteAsync(Row)).PaymentMethods); Assert.Single(f.Paths);
+        Assert.Empty((await f.Api.DeletePaymentMethodAsync(Ledger, Row)).PaymentMethods); Assert.Single(f.Paths);
     }
 
     [Theory]
@@ -105,7 +105,7 @@ public sealed class PaymentMethodsWorkspaceTests
             Assert.Equal(Owner, json.RootElement.GetProperty("ownerPersonId").GetGuid()); Assert.Equal(revision, json.RootElement.GetProperty("revision").GetGuid());
             Assert.Equal(ids, json.RootElement.GetProperty("paymentMethodIds").EnumerateArray().Select(p => p.GetGuid())); return Json(Payload());
         });
-        await f.Workspace.SaveOrderAsync(Owner, revision, ids); Assert.Single(f.Paths);
+        await f.Api.SavePaymentMethodOrderAsync(Ledger, Owner, revision, ids); Assert.Single(f.Paths);
     }
 
     [Theory]
@@ -128,7 +128,7 @@ public sealed class PaymentMethodsWorkspaceTests
     public async Task OtherConflictsPreserveCodesAndDoNotRequireLatest(string code)
     {
         using var f = new Fixture(_ => Json(new { code, field = "name", message = "表示しないサーバー本文" }, HttpStatusCode.Conflict));
-        var error = await Assert.ThrowsAsync<PaymentMethodRequestException>(() => f.Workspace.CreateAsync(Draft()));
+        var error = await Assert.ThrowsAsync<PaymentMethodRequestException>(() => f.Api.CreatePaymentMethodAsync(Ledger, Draft()));
         Assert.Equal(code, error.Code); Assert.Equal("name", error.Field); Assert.Null(error.LatestPaymentMethod); Assert.Null(error.LatestPaymentMethods); Assert.Null(error.LatestOrder);
         Assert.DoesNotContain("サーバー本文", error.Message); Assert.Single(f.Paths);
     }
@@ -148,7 +148,7 @@ public sealed class PaymentMethodsWorkspaceTests
     public async Task AuthorityLossAndLimitsRetainLoginAndExposePermissionsWithoutGet(int status, string? role)
     {
         using var f = new Fixture(_ => status == 429 ? new((HttpStatusCode)status) : Json(new { code = "forbidden", permissions = new { currentRole = role, myPersonId = (Guid?)null } }, (HttpStatusCode)status));
-        var error = await Assert.ThrowsAsync<PaymentMethodRequestException>(() => f.Workspace.UpdateAsync(Row, new("新しい名前")));
+        var error = await Assert.ThrowsAsync<PaymentMethodRequestException>(() => f.Api.UpdatePaymentMethodAsync(Ledger, Row, new("新しい名前")));
         Assert.Equal((HttpStatusCode)status, error.StatusCode);
         if (status != 429) Assert.Equal(role, error.Permissions!.CurrentRole);
         Assert.NotNull(f.Store.Current); Assert.Single(f.Paths);
@@ -159,15 +159,15 @@ public sealed class PaymentMethodsWorkspaceTests
     {
         using var f = new Fixture(request => request.RequestUri!.AbsolutePath == "/connect/token"
             ? Json(new { error = "invalid_grant" }, HttpStatusCode.BadRequest) : new(HttpStatusCode.Unauthorized));
-        await Assert.ThrowsAsync<AuthenticationRejectedException>(() => f.Workspace.ListAsync()); Assert.Null(f.Store.Current); Assert.Equal(2, f.Paths.Count);
+        await Assert.ThrowsAsync<AuthenticationRejectedException>(() => f.Api.ListPaymentMethodsAsync(Ledger)); Assert.Null(f.Store.Current); Assert.Equal(2, f.Paths.Count);
     }
 
     [Fact]
     public async Task ExternalLoginChangeDoesNotCarryDraftIntoAnotherAccount()
     {
-        using var f = new Fixture(_ => Json(Payload())); await f.Workspace.ListAsync();
+        using var f = new Fixture(_ => Json(Payload())); await f.Api.ListPaymentMethodsAsync(Ledger);
         f.Store.Current = new("another", "another-refresh", DateTimeOffset.UtcNow.AddMinutes(10));
-        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => f.Workspace.CreateAsync(Draft())); Assert.Single(f.Paths);
+        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => f.Api.CreatePaymentMethodAsync(Ledger, Draft())); Assert.Single(f.Paths);
         Assert.Equal("another", f.Store.Current.AccessToken);
     }
 
@@ -180,16 +180,16 @@ public sealed class PaymentMethodsWorkspaceTests
         await Assert.ThrowsAsync<PaymentMethodInputException>(async () => {
             switch (kind)
             {
-                case "name": await f.Workspace.CreateAsync(new(Owner, new("　 "))); break;
-                case "long": await f.Workspace.CreateAsync(new(Owner, new(new string('あ', 101)))); break;
-                case "emoji": await f.Workspace.CreateAsync(new(Owner, new(string.Concat(Enumerable.Repeat("😀", 51))))); break;
-                case "period": await f.Workspace.CreateAsync(new(Owner, new("現金", new(2027, 1, 1), new(2026, 1, 1)))); break;
-                case "patchPeriod": await f.Workspace.UpdateAsync(Row, new(validTo: new(new DateOnly(2020, 1, 1)))); break;
-                case "emptyPatch": await f.Workspace.UpdateAsync(Row, new()); break;
-                case "owner": await f.Workspace.CreateAsync(new(Guid.Empty, new("現金"))); break;
-                case "revision": await f.Workspace.DeleteAsync(Row with { Revision = Guid.Empty }); break;
-                case "duplicateIds": await f.Workspace.SaveOrderAsync(Owner, Guid.NewGuid(), [Row.PaymentMethodId, Row.PaymentMethodId]); break;
-                default: await f.Workspace.SaveOrderAsync(Owner, Guid.NewGuid(), [Guid.Empty]); break;
+                case "name": await f.Api.CreatePaymentMethodAsync(Ledger, new(Owner, new("　 "))); break;
+                case "long": await f.Api.CreatePaymentMethodAsync(Ledger, new(Owner, new(new string('あ', 101)))); break;
+                case "emoji": await f.Api.CreatePaymentMethodAsync(Ledger, new(Owner, new(string.Concat(Enumerable.Repeat("😀", 51))))); break;
+                case "period": await f.Api.CreatePaymentMethodAsync(Ledger, new(Owner, new("現金", new(2027, 1, 1), new(2026, 1, 1)))); break;
+                case "patchPeriod": await f.Api.UpdatePaymentMethodAsync(Ledger, Row, new(validTo: new(new DateOnly(2020, 1, 1)))); break;
+                case "emptyPatch": await f.Api.UpdatePaymentMethodAsync(Ledger, Row, new()); break;
+                case "owner": await f.Api.CreatePaymentMethodAsync(Ledger, new(Guid.Empty, new("現金"))); break;
+                case "revision": await f.Api.DeletePaymentMethodAsync(Ledger, Row with { Revision = Guid.Empty }); break;
+                case "duplicateIds": await f.Api.SavePaymentMethodOrderAsync(Ledger, Owner, Guid.NewGuid(), [Row.PaymentMethodId, Row.PaymentMethodId]); break;
+                default: await f.Api.SavePaymentMethodOrderAsync(Ledger, Owner, Guid.NewGuid(), [Guid.Empty]); break;
             }
         });
         Assert.Empty(f.Paths);
@@ -227,7 +227,7 @@ public sealed class PaymentMethodsWorkspaceTests
             default: rows[0]!["name"] = " "; break;
         }
         using var f = new Fixture(_ => new(HttpStatusCode.OK) { Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json") });
-        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Workspace.ListAsync()); Assert.NotNull(f.Store.Current); Assert.Single(f.Paths);
+        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ListPaymentMethodsAsync(Ledger)); Assert.NotNull(f.Store.Current); Assert.Single(f.Paths);
     }
 
     [Theory]
@@ -255,7 +255,7 @@ public sealed class PaymentMethodsWorkspaceTests
     public async Task CreationMustReturnItsIdAndOwnerInTheReturnedCollection()
     {
         using var f = new Fixture(_ => Json(Payload(id: Guid.NewGuid())));
-        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Workspace.CreateAsync(Draft())); Assert.NotNull(f.Store.Current);
+        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.CreatePaymentMethodAsync(Ledger, Draft())); Assert.NotNull(f.Store.Current);
     }
 
     [Theory]
@@ -264,14 +264,14 @@ public sealed class PaymentMethodsWorkspaceTests
     public async Task InvalidPermissionContextDoesNotGrantCapabilities(string permissions)
     {
         using var f = new Fixture(_ => new(HttpStatusCode.Forbidden) { Content = new StringContent("{\"permissions\":" + permissions + "}", Encoding.UTF8, "application/json") });
-        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Workspace.ListAsync()); Assert.NotNull(f.Store.Current);
+        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ListPaymentMethodsAsync(Ledger)); Assert.NotNull(f.Store.Current);
     }
 
     [Fact]
     public async Task PreCancelledOperationDoesNotSendOrClearAuthentication()
     {
         using var f = new Fixture(_ => Json(Payload())); using var cancellation = new CancellationTokenSource(); cancellation.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => f.Workspace.ListAsync(cancellation.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => f.Api.ListPaymentMethodsAsync(Ledger, cancellation.Token));
         Assert.Empty(f.Paths); Assert.NotNull(f.Store.Current);
     }
 
@@ -285,21 +285,21 @@ public sealed class PaymentMethodsWorkspaceTests
             bodies.Add(request.Content?.ReadAsStringAsync().GetAwaiter().GetResult());
             return request.Headers.Authorization!.Parameter == "old" ? new(HttpStatusCode.Unauthorized) : Json(Payload());
         });
-        if (operation == "get") await f.Workspace.ListAsync(); else await Act(f, operation);
+        if (operation == "get") await f.Api.ListPaymentMethodsAsync(Ledger); else await Act(f, operation);
         Assert.Equal(2, bodies.Count); Assert.Equal(bodies[0], bodies[1]); Assert.Equal("rotated", f.Store.Current!.RefreshToken);
     }
 
     private static Task Act(Fixture f, string operation) => operation switch {
-        "create" => f.Workspace.CreateAsync(Draft()), "patch" => f.Workspace.UpdateAsync(Row, new("変更")),
-        "delete" => f.Workspace.DeleteAsync(Row), _ => f.Workspace.SaveOrderAsync(Owner, Guid.NewGuid(), [Row.PaymentMethodId])
+        "create" => f.Api.CreatePaymentMethodAsync(Ledger, Draft()), "patch" => f.Api.UpdatePaymentMethodAsync(Ledger, Row, new("変更")),
+        "delete" => f.Api.DeletePaymentMethodAsync(Ledger, Row), _ => f.Api.SavePaymentMethodOrderAsync(Ledger, Owner, Guid.NewGuid(), [Row.PaymentMethodId])
     };
     private static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value) };
     private sealed class Fixture : IDisposable
     {
         private readonly HttpClient http;
-        public PeopleWorkspaceTests.Store Store { get; } = new();
+        public PeopleClientTests.Store Store { get; } = new();
         public List<(HttpMethod, string)> Paths { get; } = [];
-        public PaymentMethodsWorkspace Workspace { get; }
+        public MonetailApiClient Api { get; }
         public Fixture(Func<HttpRequestMessage, HttpResponseMessage> respond)
         {
             var endpoint = ApiEndpoint.Parse("https://synthetic-api.example");
@@ -308,7 +308,7 @@ public sealed class PaymentMethodsWorkspaceTests
                 if (request.RequestUri.AbsolutePath != "/connect/token") Assert.NotNull(request.Headers.Authorization);
                 Paths.Add((request.Method, request.RequestUri.AbsolutePath)); return respond(request);
             }));
-            var api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), http); Workspace = new(api, Ledger);
+            Api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), http);
         }
         public void Dispose() => http.Dispose();
     }

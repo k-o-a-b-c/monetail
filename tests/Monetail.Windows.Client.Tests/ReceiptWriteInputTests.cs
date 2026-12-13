@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Monetail.Windows.Client.Tests;
 
-public sealed partial class ReceiptsWorkspaceTests
+public sealed partial class ReceiptsClientTests
 {
     [Theory]
     [InlineData("date", "transactionAt")] [InlineData("name", "shopName")] [InlineData("groups", "groups")]
@@ -52,8 +52,8 @@ public sealed partial class ReceiptsWorkspaceTests
     public async Task RequestCannotBeSentThroughAnotherLedgerOrOperation()
     {
         using var f = new WriteFixture((_, _) => throw new InvalidOperationException());
-        await Assert.ThrowsAsync<ReceiptInputException>(() => f.Workspace.CreateAsync(ReceiptWriteRequest.Create(Guid.NewGuid(), Snapshot())));
-        await Assert.ThrowsAsync<ReceiptInputException>(() => f.Workspace.UpdateAsync(WriteRequest(ReceiptWriteOperation.Delete))); Assert.Empty(f.Requests);
+        await Assert.ThrowsAsync<ReceiptInputException>(() => f.Api.CreateReceiptAsync(Ledger, ReceiptWriteRequest.Create(Guid.NewGuid(), Snapshot())));
+        await Assert.ThrowsAsync<ReceiptInputException>(() => f.Api.UpdateReceiptAsync(Ledger, WriteRequest(ReceiptWriteOperation.Delete))); Assert.Empty(f.Requests);
     }
     [Fact]
     public async Task ProactiveRefreshCannotChangeCapturedSnapshotAndNewAccountCannotSendIt()

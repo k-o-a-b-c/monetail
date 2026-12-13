@@ -125,7 +125,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     {
         try
         {
-            var result = await Context.People.ListAsync(token);
+            var result = await Context.Api.ListPeopleAsync(Context.Ledger.LedgerId, token);
             if (!token.IsCancellationRequested && !Context.IsDisposed)
                 Apply(result);
         }
@@ -211,7 +211,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
         {
             try
             {
-                var result = IsDeleting ? await Context.People.DeleteAsync(Editing!, Context.Token) : Editing is null ? await Context.People.CreateAsync(Creation!, Context.Token) : await Context.People.UpdateAsync(Editing, input!, IncludesPeriod, Context.Token);
+                var result = IsDeleting ? await Context.Api.DeletePersonAsync(Context.Ledger.LedgerId, Editing!, Context.Token) : Editing is null ? await Context.Api.CreatePersonAsync(Context.Ledger.LedgerId, Creation!, Context.Token) : await Context.Api.UpdatePersonAsync(Context.Ledger.LedgerId, Editing, input!, IncludesPeriod, Context.Token);
                 Apply(result);
                 saved = !Context.IsDisposed;
             }
@@ -335,7 +335,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
         {
             try
             {
-                Apply(await Context.People.SaveOrderAsync(revision, ids, Context.Token));
+                Apply(await Context.Api.SavePeopleOrderAsync(Context.Ledger.LedgerId, revision, ids, Context.Token));
                 FinishOrder();
             }
             catch (PeopleRequestException error)
@@ -401,7 +401,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
         {
             try
             {
-                Apply(await Context.People.ListAsync(token));
+                Apply(await Context.Api.ListPeopleAsync(Context.Ledger.LedgerId, token));
             }
             catch (PeopleRequestException error) when (error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
             {

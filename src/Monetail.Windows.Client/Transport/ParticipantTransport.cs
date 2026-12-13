@@ -1,3 +1,4 @@
+using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Http.Json;
@@ -31,55 +32,69 @@ public sealed record LedgerInvitationsInfo(LedgerInvitationInfo[] Invitations);
 
 public sealed partial class MonetailApiClient
 {
-    public async Task<MembersInfo> ListMembersAsync(string access, Guid ledgerId, CancellationToken token = default)
+    public Task<MembersInfo> ListMembersAsync(Guid ledgerId, CancellationToken token = default) =>
+        Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
+        {
+            using var json = await SendParticipantAsync(HttpMethod.Get, MemberPath(ledgerId), access, null, cancellation);
+            return ReadMembers(json.RootElement);
+        }, token);
+
+    public Task<MemberEditInfo> GetMemberEditAsync(Guid ledgerId, Guid accountId, CancellationToken token = default) =>
+        Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
+        {
+            using var json = await SendParticipantAsync(HttpMethod.Get, $"{MemberPath(ledgerId)}/{accountId:D}/edit", access, null, cancellation);
+            var result = ReadMemberEdit(json.RootElement);
+            if (result.Member.AccountId != accountId) throw new ApiConnectionException();
+            return result;
+        }, token);
+
+    public Task<MembersInfo> UpdateMemberAsync(Guid ledgerId, MemberInfo member, string role,
+        Guid? personId, Guid currentAccountId, CancellationToken token = default) =>
+        Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
+        {
+            var isSelf = member.AccountId == currentAccountId;
+            if (role is not ("Admin" or "Editor" or "Viewer") || isSelf && role != member.Role) throw new ArgumentException("自分の役割は変更できません。");
+            // 本人の人物対応変更には役割を含めない。
+            using var json = await SendParticipantAsync(HttpMethod.Patch, $"{MemberPath(ledgerId)}/{member.AccountId:D}", access,
+                isSelf ? new { member.Revision, personId } : (object)new { member.Revision, role, personId }, cancellation);
+            return ReadMembers(json.RootElement);
+        }, token);
+
+    public Task<MembersInfo> ExcludeMemberAsync(Guid ledgerId, MemberInfo member, Guid currentAccountId,
+        CancellationToken token = default)
     {
-        using var json = await SendParticipantAsync(HttpMethod.Get, MemberPath(ledgerId), access, null, token);
-        return ReadMembers(json.RootElement);
+        if (member.AccountId == currentAccountId)
+            throw new InvalidOperationException("自分は除外できません。");
+
+        return Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
+        {
+            using var json = await SendParticipantAsync(HttpMethod.Delete, $"{MemberPath(ledgerId)}/{member.AccountId:D}", access, new { member.Revision }, cancellation);
+            return ReadMembers(json.RootElement);
+        }, token);
     }
 
-    public async Task<MemberEditInfo> GetMemberEditAsync(string access, Guid ledgerId, Guid accountId, CancellationToken token = default)
-    {
-        using var json = await SendParticipantAsync(HttpMethod.Get, $"{MemberPath(ledgerId)}/{accountId:D}/edit", access, null, token);
-        var result = ReadMemberEdit(json.RootElement);
-        if (result.Member.AccountId != accountId) throw new ApiConnectionException();
-        return result;
-    }
-
-    public async Task<MembersInfo> UpdateMemberAsync(string access, Guid ledgerId, MemberInfo member, string role,
-        Guid? personId, bool isSelf, CancellationToken token = default)
-    {
-        if (role is not ("Admin" or "Editor" or "Viewer") || isSelf && role != member.Role) throw new ArgumentException("自分の役割は変更できません。");
-        // 本人の人物対応変更には役割を含めない。
-        using var json = await SendParticipantAsync(HttpMethod.Patch, $"{MemberPath(ledgerId)}/{member.AccountId:D}", access,
-            isSelf ? new { member.Revision, personId } : (object)new { member.Revision, role, personId }, token);
-        return ReadMembers(json.RootElement);
-    }
-
-    public async Task<MembersInfo> ExcludeMemberAsync(string access, Guid ledgerId, MemberInfo member, CancellationToken token = default)
-    {
-        using var json = await SendParticipantAsync(HttpMethod.Delete, $"{MemberPath(ledgerId)}/{member.AccountId:D}", access, new { member.Revision }, token);
-        return ReadMembers(json.RootElement);
-    }
-
-    public async Task<LedgerInvitationsInfo> ListInvitationsAsync(string access, Guid ledgerId, CancellationToken token = default)
-    {
-        using var json = await SendParticipantAsync(HttpMethod.Get, InvitationPath(ledgerId), access, null, token);
-        return ReadInvitations(json.RootElement);
-    }
-    public async Task<LedgerInvitationsInfo> CreateInvitationAsync(string access, Guid ledgerId, Guid requestId, CancellationToken token = default)
-    {
-        using var json = await SendParticipantAsync(HttpMethod.Post, InvitationPath(ledgerId), access, new { requestId }, token);
-        if (!json.RootElement.TryGetProperty("invitation", out var created)) throw new ApiConnectionException();
-        var issued = ReadInvitation(created);
-        var result = ReadInvitations(json.RootElement);
-        if (!result.Invitations.Any(row => row == issued)) throw new ApiConnectionException();
-        return result;
-    }
-    public async Task<LedgerInvitationsInfo> CancelLedgerInvitationAsync(string access, Guid ledgerId, Guid id, CancellationToken token = default)
-    {
-        using var json = await SendParticipantAsync(HttpMethod.Delete, $"{InvitationPath(ledgerId)}/{id:N}", access, null, token);
-        return ReadInvitations(json.RootElement);
-    }
+    public Task<LedgerInvitationsInfo> ListInvitationsAsync(Guid ledgerId, CancellationToken token = default) =>
+        Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
+        {
+            using var json = await SendParticipantAsync(HttpMethod.Get, InvitationPath(ledgerId), access, null, cancellation);
+            return ReadInvitations(json.RootElement);
+        }, token);
+    public Task<LedgerInvitationsInfo> CreateInvitationAsync(Guid ledgerId, LedgerInvitationDraft draft, CancellationToken token = default) =>
+        Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
+        {
+            using var json = await SendParticipantAsync(HttpMethod.Post, InvitationPath(ledgerId), access, new { requestId = draft.RequestId }, cancellation);
+            if (!json.RootElement.TryGetProperty("invitation", out var created)) throw new ApiConnectionException();
+            var issued = ReadInvitation(created);
+            var result = ReadInvitations(json.RootElement);
+            if (!result.Invitations.Any(row => row == issued)) throw new ApiConnectionException();
+            return result;
+        }, token);
+    public Task<LedgerInvitationsInfo> CancelLedgerInvitationAsync(Guid ledgerId, Guid id, CancellationToken token = default) =>
+        Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
+        {
+            using var json = await SendParticipantAsync(HttpMethod.Delete, $"{InvitationPath(ledgerId)}/{id:N}", access, null, cancellation);
+            return ReadInvitations(json.RootElement);
+        }, token);
     private static string MemberPath(Guid ledgerId) => $"ledgers/{ledgerId:N}/members";
     private static string InvitationPath(Guid ledgerId) => $"ledgers/{ledgerId:N}/invitations";
     private async Task<JsonDocument> SendParticipantAsync(HttpMethod method, string path, string access, object? input, CancellationToken token)

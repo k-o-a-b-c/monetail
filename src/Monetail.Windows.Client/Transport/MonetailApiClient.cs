@@ -21,8 +21,10 @@ public sealed partial class MonetailApiClient : IDisposable
         Session.AuthenticationInvalidated += TaxRates.Clear;
     }
 
-    public ClientSession Session { get; }
-    public TaxRateHistoryCache TaxRates { get; } = new();
+    private ClientSession Session { get; }
+    internal TaxRateHistoryCache TaxRates { get; } = new();
+
+    public bool IsBoundTo(ClientSession? session) => ReferenceEquals(Session, session);
 
     public void Dispose()
     {
@@ -30,13 +32,13 @@ public sealed partial class MonetailApiClient : IDisposable
         Session.AuthenticationInvalidated -= TaxRates.Clear;
     }
 
-    private Task<byte[]> SendAsync(HttpMethod method, string path, string? bearer,
+    private Task<byte[]> SendAsync(HttpMethod method, string path, string bearer,
         CancellationToken cancellationToken, HttpContent? body = null,
         Func<HttpStatusCode, byte[], Exception>? failure = null, bool includeStoreFailure = false) =>
         SendResponseAsync(method, path, bearer, cancellationToken, ReadBoundedAsync, body, failure, includeStoreFailure);
 
     // 送信/認証/エラー境界は共用し、成功本文の読取方式だけを選ぶ。既存APIは引き続き64KiB以内。
-    private async Task<T> SendResponseAsync<T>(HttpMethod method, string path, string? bearer,
+    private async Task<T> SendResponseAsync<T>(HttpMethod method, string path, string bearer,
         CancellationToken cancellationToken,
         Func<HttpContent, CancellationToken, Task<T>> readSuccess, HttpContent? body = null,
         Func<HttpStatusCode, byte[], Exception>? failure = null, bool includeStoreFailure = false,
@@ -48,10 +50,10 @@ public sealed partial class MonetailApiClient : IDisposable
         try
         {
             using var request = new HttpRequestMessage(method, ResolveRequestUri(path));
-            if (bearer is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
             if (body is not null) request.Content = body;
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-            if (response.StatusCode == HttpStatusCode.Unauthorized && bearer is not null) throw new AuthenticationRejectedException();
+            if (response.StatusCode == HttpStatusCode.Unauthorized) throw new AuthenticationRejectedException();
             // 方向転換先へ認証情報を持ち出さない。生成用HttpClientでは自動転送も無効にする。
             if ((int)response.StatusCode is >= 300 and < 400) throw new ApiConnectionException();
             if (response.IsSuccessStatusCode)

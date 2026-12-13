@@ -10,7 +10,7 @@ using Xunit;
 
 namespace Monetail.Windows.Client.Tests;
 
-public sealed class CategoriesWorkspaceTests
+public sealed class CategoriesClientTests
 {
     private static readonly Guid Ledger = Guid.NewGuid();
     private static readonly CategoryInfo Row = new(Guid.NewGuid(), "食費", "Expense", "ReducedFood", new(2026,4,1), new(2026,9,30), 7, Guid.NewGuid());
@@ -25,7 +25,7 @@ public sealed class CategoriesWorkspaceTests
     [Fact]
     public async Task ListKeepsApiOrderExpiredRowsTiesAndGapsWithoutExtraGet()
     {
-        using var f = new Fixture(_ => Json(Payload())); var state = await f.Workspace.ListAsync();
+        using var f = new Fixture(_ => Json(Payload())); var state = await f.Api.ListCategoriesAsync(Ledger);
         Assert.Equal(State.Categories, state.Categories); Assert.Equal(State.OrderRevision, state.OrderRevision); Assert.Equal("Admin", state.CurrentRole);
         Assert.Single(f.Paths); Assert.Equal((HttpMethod.Get, $"/ledgers/{Ledger:N}/categories"), f.Paths[0]);
     }
@@ -42,7 +42,7 @@ public sealed class CategoriesWorkspaceTests
             Assert.Equal(income, body.GetProperty("incomeExpense").GetString()); Assert.Equal(tax, body.GetProperty("taxCategoryCode").GetString());
             return Json(Payload(State with { Categories = [Row with { IncomeExpense = income, TaxCategoryCode = tax }] }), HttpStatusCode.Created);
         });
-        var created = await f.Workspace.CreateAsync(new(new(" 食費 ", income, tax)));
+        var created = await f.Api.CreateCategoryAsync(Ledger, new(new(" 食費 ", income, tax)));
         Assert.Equal(Row.CategoryId, created.CategoryId); Assert.Equal(tax, Assert.Single(created.State.Categories).TaxCategoryCode); Assert.Single(f.Paths);
     }
 
@@ -62,9 +62,9 @@ public sealed class CategoriesWorkspaceTests
             return Json(Payload());
         });
         var draft = Draft();
-        if (failure == "network") await Assert.ThrowsAsync<ApiConnectionException>(() => f.Workspace.CreateAsync(draft));
-        if (failure == "store") await Assert.ThrowsAsync<CategoryRequestException>(() => f.Workspace.CreateAsync(draft));
-        var created = await f.Workspace.CreateAsync(draft);
+        if (failure == "network") await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.CreateCategoryAsync(Ledger, draft));
+        if (failure == "store") await Assert.ThrowsAsync<CategoryRequestException>(() => f.Api.CreateCategoryAsync(Ledger, draft));
+        var created = await f.Api.CreateCategoryAsync(Ledger, draft);
         Assert.Equal(Row.CategoryId, created.CategoryId); Assert.Equal(bodies[0], bodies[1]);
         using var json = JsonDocument.Parse(bodies[1]); Assert.Equal(draft.RequestId, json.RootElement.GetProperty("requestId").GetGuid());
         Assert.Equal("2026-04-01",json.RootElement.GetProperty("validFrom").GetString()); Assert.Equal("2026-09-30",json.RootElement.GetProperty("validTo").GetString());
@@ -91,7 +91,7 @@ public sealed class CategoriesWorkspaceTests
             Assert.DoesNotContain(body.EnumerateObject(), p => p.Name is "isEnabled" or "displayOrder" or "categoryId" or "orderRevision");
             return Json(Payload());
         });
-        Assert.Equal(State.Categories, (await f.Workspace.UpdateAsync(Row, change)).Categories); Assert.Single(f.Paths);
+        Assert.Equal(State.Categories, (await f.Api.UpdateCategoryAsync(Ledger, Row, change)).Categories); Assert.Single(f.Paths);
         Assert.Equal("食費", Row.Name); Assert.Equal(new DateOnly(2026,4,1),Row.ValidFrom);
     }
 
@@ -103,7 +103,7 @@ public sealed class CategoriesWorkspaceTests
             var body = Body(request); Assert.Single(body.EnumerateObject()); Assert.Equal(Row.Revision, body.GetProperty("revision").GetGuid());
             return Json(Payload(State with { Categories = [] }));
         });
-        Assert.Empty((await f.Workspace.DeleteAsync(Row)).Categories); Assert.Single(f.Paths);
+        Assert.Empty((await f.Api.DeleteCategoryAsync(Ledger, Row)).Categories); Assert.Single(f.Paths);
     }
 
     [Theory]
@@ -116,7 +116,7 @@ public sealed class CategoriesWorkspaceTests
             Assert.Equal(2, body.EnumerateObject().Count()); Assert.Equal(State.OrderRevision, body.GetProperty("revision").GetGuid());
             Assert.Equal(ids, body.GetProperty("categoryIds").EnumerateArray().Select(r => r.GetGuid())); return Json(Payload(State with { Categories = State.Categories.Take(count).ToArray() }));
         });
-        Assert.Equal(count, (await f.Workspace.SaveOrderAsync(State.OrderRevision, ids)).Categories.Length); Assert.Single(f.Paths);
+        Assert.Equal(count, (await f.Api.SaveCategoryOrderAsync(Ledger, State.OrderRevision, ids)).Categories.Length); Assert.Single(f.Paths);
     }
 
     [Theory]
@@ -124,7 +124,7 @@ public sealed class CategoriesWorkspaceTests
     public async Task PermissionCapabilityUsesOnlyLedgerRole(string role, bool expected)
     {
         using var f = new Fixture(_ => Json(Payload(State with { CurrentRole = role })));
-        Assert.Equal(expected, (await f.Workspace.ListAsync()).CanManage);
+        Assert.Equal(expected, (await f.Api.ListCategoriesAsync(Ledger)).CanManage);
     }
 
     [Theory]
@@ -148,7 +148,7 @@ public sealed class CategoriesWorkspaceTests
     public async Task BusinessErrorsKeepCodeAndFieldWithoutReadingLatestOrFetching(int status, string code)
     {
         using var f = new Fixture(_ => Json(new { code, field = "name", message = "表示しないサーバー本文", latest = "不正でも参照しない" }, (HttpStatusCode)status));
-        var error = await Assert.ThrowsAsync<CategoryRequestException>(() => f.Workspace.CreateAsync(Draft()));
+        var error = await Assert.ThrowsAsync<CategoryRequestException>(() => f.Api.CreateCategoryAsync(Ledger, Draft()));
         Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal("name", error.Field);
         Assert.Null(error.LatestCategory); Assert.Null(error.LatestCategories); Assert.DoesNotContain("サーバー本文", error.Message); Assert.Single(f.Paths); Assert.NotNull(f.Store.Current);
     }
@@ -159,7 +159,7 @@ public sealed class CategoriesWorkspaceTests
     {
         Guid? mine = role is null ? null : Guid.NewGuid();
         using var f = new Fixture(_ => Json(new { code = "forbidden", permissions = new { currentRole = role, myPersonId = mine }, latest = "公開しない" }, (HttpStatusCode)status));
-        var error = await Assert.ThrowsAsync<CategoryRequestException>(() => f.Workspace.UpdateAsync(Row, new("未保存")));
+        var error = await Assert.ThrowsAsync<CategoryRequestException>(() => f.Api.UpdateCategoryAsync(Ledger, Row, new("未保存")));
         Assert.Equal(role, error.Permissions!.CurrentRole); Assert.Equal(mine, error.Permissions.MyPersonId);
         Assert.Null(error.LatestCategory); Assert.Null(error.LatestCategories); Assert.Single(f.Paths); Assert.NotNull(f.Store.Current);
     }
@@ -169,7 +169,7 @@ public sealed class CategoriesWorkspaceTests
     public async Task EmptyKnownErrorResponsesRemainTypedWithoutAuthenticationLoss(int status)
     {
         using var f = new Fixture(_ => new((HttpStatusCode)status));
-        var error = await Assert.ThrowsAsync<CategoryRequestException>(() => f.Workspace.ListAsync());
+        var error = await Assert.ThrowsAsync<CategoryRequestException>(() => f.Api.ListCategoriesAsync(Ledger));
         Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Null(error.Permissions); Assert.Single(f.Paths); Assert.NotNull(f.Store.Current);
     }
 
@@ -183,24 +183,24 @@ public sealed class CategoriesWorkspaceTests
         var error = await Assert.ThrowsAsync<CategoryInputException>(async () => {
             switch (kind)
             {
-                case "blank": await f.Workspace.CreateAsync(new(new("　\t", "Income", "Standard"))); break;
-                case "long": await f.Workspace.CreateAsync(new(new(new string('あ', 101), "Income", "Standard"))); break;
-                case "emoji": await f.Workspace.CreateAsync(new(new(string.Concat(Enumerable.Repeat("😀", 51)), "Income", "Standard"))); break;
-                case "income": await f.Workspace.CreateAsync(new(new("科目", "Other", "Standard"))); break;
-                case "incomeCase": await f.Workspace.CreateAsync(new(new("科目", "income", "Standard"))); break;
-                case "tax": await f.Workspace.CreateAsync(new(new("科目", "Income", "Other"))); break;
-                case "taxCase": await f.Workspace.CreateAsync(new(new("科目", "Income", "standard"))); break;
-                case "emptyPatch": await f.Workspace.UpdateAsync(Row, new()); break;
-                case "patchTax": await f.Workspace.UpdateAsync(Row, new(taxCategoryCode: "Other")); break;
-                case "patchIncome": await f.Workspace.UpdateAsync(Row,new(incomeExpense:"Other")); break;
-                case "period": await f.Workspace.CreateAsync(new(new("科目","Income","Standard",new(2026,10,1),new(2026,9,30)))); break;
-                case "mergedPeriod": await f.Workspace.UpdateAsync(Row,new(validTo:new(new DateOnly(2026,3,31)))); break;
-                case "ledger": await f.Api.ListCategoriesAsync("old", Guid.Empty); break;
-                case "row": await f.Workspace.DeleteAsync(Row with { CategoryId = Guid.Empty }); break;
-                case "rowRevision": await f.Workspace.UpdateAsync(Row with { Revision = Guid.Empty }, new("変更")); break;
-                case "orderRevision": await f.Workspace.SaveOrderAsync(Guid.Empty, []); break;
-                case "duplicateIds": await f.Workspace.SaveOrderAsync(State.OrderRevision, [Row.CategoryId, Row.CategoryId]); break;
-                default: await f.Workspace.SaveOrderAsync(State.OrderRevision, [Guid.Empty]); break;
+                case "blank": await f.Api.CreateCategoryAsync(Ledger, new(new("　\t", "Income", "Standard"))); break;
+                case "long": await f.Api.CreateCategoryAsync(Ledger, new(new(new string('あ', 101), "Income", "Standard"))); break;
+                case "emoji": await f.Api.CreateCategoryAsync(Ledger, new(new(string.Concat(Enumerable.Repeat("😀", 51)), "Income", "Standard"))); break;
+                case "income": await f.Api.CreateCategoryAsync(Ledger, new(new("科目", "Other", "Standard"))); break;
+                case "incomeCase": await f.Api.CreateCategoryAsync(Ledger, new(new("科目", "income", "Standard"))); break;
+                case "tax": await f.Api.CreateCategoryAsync(Ledger, new(new("科目", "Income", "Other"))); break;
+                case "taxCase": await f.Api.CreateCategoryAsync(Ledger, new(new("科目", "Income", "standard"))); break;
+                case "emptyPatch": await f.Api.UpdateCategoryAsync(Ledger, Row, new()); break;
+                case "patchTax": await f.Api.UpdateCategoryAsync(Ledger, Row, new(taxCategoryCode: "Other")); break;
+                case "patchIncome": await f.Api.UpdateCategoryAsync(Ledger, Row,new(incomeExpense:"Other")); break;
+                case "period": await f.Api.CreateCategoryAsync(Ledger, new(new("科目","Income","Standard",new(2026,10,1),new(2026,9,30)))); break;
+                case "mergedPeriod": await f.Api.UpdateCategoryAsync(Ledger, Row,new(validTo:new(new DateOnly(2026,3,31)))); break;
+                case "ledger": await f.Api.ListCategoriesAsync(Guid.Empty); break;
+                case "row": await f.Api.DeleteCategoryAsync(Ledger, Row with { CategoryId = Guid.Empty }); break;
+                case "rowRevision": await f.Api.UpdateCategoryAsync(Ledger, Row with { Revision = Guid.Empty }, new("変更")); break;
+                case "orderRevision": await f.Api.SaveCategoryOrderAsync(Ledger, Guid.Empty, []); break;
+                case "duplicateIds": await f.Api.SaveCategoryOrderAsync(Ledger, State.OrderRevision, [Row.CategoryId, Row.CategoryId]); break;
+                default: await f.Api.SaveCategoryOrderAsync(Ledger, State.OrderRevision, [Guid.Empty]); break;
             }
         });
         Assert.False(string.IsNullOrEmpty(error.Field)); Assert.Empty(f.Paths);
@@ -224,7 +224,7 @@ public sealed class CategoriesWorkspaceTests
             var body=Body(request); Assert.Equal(from,body.GetProperty("validFrom").GetString()); Assert.Equal(to,body.GetProperty("validTo").GetString());
             return Json(Payload(State with{Categories=[Row with{ValidFrom=start,ValidTo=end}]}));
         });
-        var result=await f.Workspace.CreateAsync(new(new("科目","Income","Exempt",start,end)));
+        var result=await f.Api.CreateCategoryAsync(Ledger, new(new("科目","Income","Exempt",start,end)));
         Assert.Equal(start,Assert.Single(result.State.Categories).ValidFrom); Assert.Equal(end,result.State.Categories[0].ValidTo);
         Assert.Single(f.Paths);
     }
@@ -265,7 +265,7 @@ public sealed class CategoriesWorkspaceTests
             case "missingOrder": rows[0]!.AsObject().Remove("displayOrder"); break;
         }
         using var f = new Fixture(_ => new(HttpStatusCode.OK) { Content = new StringContent(kind == "json" ? "{" : kind == "array" ? "[]" : payload.ToJsonString(), Encoding.UTF8, "application/json") });
-        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Workspace.ListAsync()); Assert.Single(f.Paths); Assert.NotNull(f.Store.Current);
+        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ListCategoriesAsync(Ledger)); Assert.Single(f.Paths); Assert.NotNull(f.Store.Current);
     }
 
     [Theory]
@@ -283,7 +283,7 @@ public sealed class CategoriesWorkspaceTests
     public async Task CreateRejectsResultIdNotInReturnedList()
     {
         using var f = new Fixture(_ => Json(Payload(id: Guid.NewGuid())));
-        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Workspace.CreateAsync(Draft())); Assert.Single(f.Paths);
+        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.CreateCategoryAsync(Ledger, Draft())); Assert.Single(f.Paths);
     }
 
     [Theory]
@@ -292,7 +292,7 @@ public sealed class CategoriesWorkspaceTests
     public async Task MalformedPermissionsNeverGrantCapabilities(string permissions)
     {
         using var f = new Fixture(_ => new(HttpStatusCode.Forbidden) { Content = new StringContent("{\"permissions\":" + permissions + "}", Encoding.UTF8, "application/json") });
-        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Workspace.ListAsync()); Assert.NotNull(f.Store.Current);
+        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ListCategoriesAsync(Ledger)); Assert.NotNull(f.Store.Current);
     }
 
     [Theory]
@@ -318,7 +318,7 @@ public sealed class CategoriesWorkspaceTests
             Assert.Equal(new[] { Expired.CategoryId, Row.CategoryId }, Body(request).GetProperty("categoryIds").EnumerateArray().Select(p => p.GetGuid())); return Json(Payload());
         });
         f.Store.Current = new("old", "refresh", DateTimeOffset.UtcNow.AddSeconds(-1));
-        var ids = new[] { Expired.CategoryId, Row.CategoryId }; var task = f.Workspace.SaveOrderAsync(State.OrderRevision, ids);
+        var ids = new[] { Expired.CategoryId, Row.CategoryId }; var task = f.Api.SaveCategoryOrderAsync(Ledger, State.OrderRevision, ids);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5)); ids[0] = Guid.NewGuid(); release.SetResult(); await task;
         Assert.Equal(2, f.Paths.Count);
     }
@@ -333,26 +333,26 @@ public sealed class CategoriesWorkspaceTests
             bodies.Add(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
             return authenticated ? Json(Payload()) : new(HttpStatusCode.Unauthorized) { Content = new StringContent("不正な非公開latest") };
         });
-        var draft = Draft(); await Assert.ThrowsAsync<AuthenticationRejectedException>(() => f.Workspace.CreateAsync(draft)); Assert.Null(f.Store.Current);
+        var draft = Draft(); await Assert.ThrowsAsync<AuthenticationRejectedException>(() => f.Api.CreateCategoryAsync(Ledger, draft)); Assert.Null(f.Store.Current);
         authenticated = true;
         var login = await f.Session.BeginLoginAsync();
         var account = await f.Session.AcceptLoginAsync(login, new("new-login", "new-refresh", DateTimeOffset.UtcNow.AddMinutes(10)));
         Assert.Equal(user, account!.AuthUserId);
-        await f.Workspace.CreateAsync(draft); Assert.Equal(bodies[0], bodies[1]); Assert.Equal(draft.RequestId, JsonSerializer.Deserialize<JsonElement>(bodies[1]).GetProperty("requestId").GetGuid());
+        await f.Api.CreateCategoryAsync(Ledger, draft); Assert.Equal(bodies[0], bodies[1]); Assert.Equal(draft.RequestId, JsonSerializer.Deserialize<JsonElement>(bodies[1]).GetProperty("requestId").GetGuid());
     }
 
     [Fact]
     public async Task ExternalAccountChangeStopsUnsavedOperationAndKeepsNewLogin()
     {
-        using var f = new Fixture(_ => Json(Payload())); await f.Workspace.ListAsync();
+        using var f = new Fixture(_ => Json(Payload())); await f.Api.ListCategoriesAsync(Ledger);
         f.Store.Current = new("another", "another-refresh", DateTimeOffset.UtcNow.AddMinutes(10));
-        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => f.Workspace.CreateAsync(Draft())); Assert.Single(f.Paths); Assert.Equal("another", f.Store.Current.AccessToken);
+        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => f.Api.CreateCategoryAsync(Ledger, Draft())); Assert.Single(f.Paths); Assert.Equal("another", f.Store.Current.AccessToken);
     }
 
     [Fact]
     public async Task AccountChangeDuringRefreshDoesNotRetryOrOverwriteNewLogin()
     {
-        PeopleWorkspaceTests.Store? store = null;
+        PeopleClientTests.Store? store = null;
         using var f = new Fixture(request => {
             if (request.RequestUri!.AbsolutePath == "/connect/token")
             {
@@ -362,7 +362,7 @@ public sealed class CategoriesWorkspaceTests
             return new(HttpStatusCode.Unauthorized);
         });
         store = f.Store;
-        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => f.Workspace.CreateAsync(Draft()));
+        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => f.Api.CreateCategoryAsync(Ledger, Draft()));
         Assert.Equal(2, f.Paths.Count); Assert.Equal("another", f.Store.Current!.AccessToken);
     }
 
@@ -370,12 +370,12 @@ public sealed class CategoriesWorkspaceTests
     public async Task PreCancelledOperationDoesNotSendOrClearAuthentication()
     {
         using var f = new Fixture(_ => Json(Payload())); using var cancellation = new CancellationTokenSource(); cancellation.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => f.Workspace.ListAsync(cancellation.Token)); Assert.Empty(f.Paths); Assert.NotNull(f.Store.Current);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => f.Api.ListCategoriesAsync(Ledger, cancellation.Token)); Assert.Empty(f.Paths); Assert.NotNull(f.Store.Current);
     }
 
     private static Task Act(Fixture f, string operation, CategoryCreationDraft? draft = null) => operation switch {
-        "get" => f.Workspace.ListAsync(), "create" => f.Workspace.CreateAsync(draft ?? Draft()), "patch" => f.Workspace.UpdateAsync(Row, new("未保存")),
-        "delete" => f.Workspace.DeleteAsync(Row), _ => f.Workspace.SaveOrderAsync(State.OrderRevision, State.Categories.Select(r => r.CategoryId).ToArray())
+        "get" => f.Api.ListCategoriesAsync(Ledger), "create" => f.Api.CreateCategoryAsync(Ledger, draft ?? Draft()), "patch" => f.Api.UpdateCategoryAsync(Ledger, Row, new("未保存")),
+        "delete" => f.Api.DeleteCategoryAsync(Ledger, Row), _ => f.Api.SaveCategoryOrderAsync(Ledger, State.OrderRevision, State.Categories.Select(r => r.CategoryId).ToArray())
     };
     private static JsonElement Body(HttpRequestMessage request) => JsonSerializer.Deserialize<JsonElement>(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
     private static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value) };
@@ -383,9 +383,8 @@ public sealed class CategoriesWorkspaceTests
     private sealed class Fixture : IDisposable
     {
         private readonly HttpClient http;
-        public PeopleWorkspaceTests.Store Store { get; } = new();
+        public PeopleClientTests.Store Store { get; } = new();
         public List<(HttpMethod, string)> Paths { get; } = [];
-        public CategoriesWorkspace Workspace { get; }
         public MonetailApiClient Api { get; }
         public ClientSession Session { get; }
         public Fixture(Func<HttpRequestMessage, HttpResponseMessage> respond) : this((request, _) => Task.FromResult(respond(request))) { }
@@ -396,7 +395,7 @@ public sealed class CategoriesWorkspaceTests
                 Assert.Equal("https", request.RequestUri!.Scheme); if (request.RequestUri.AbsolutePath != "/connect/token") Assert.NotNull(request.Headers.Authorization);
                 Paths.Add((request.Method, request.RequestUri.AbsolutePath)); return respond(request, token);
             }));
-            Session = new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store); Api = new(Session, http); Workspace = new(Api, Ledger);
+            Session = new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store); Api = new(Session, http);
         }
         public void Dispose() => http.Dispose();
     }

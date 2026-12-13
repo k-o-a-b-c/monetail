@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Monetail.Windows.Client.Tests;
 
-public sealed class LedgerWorkspaceTests
+public sealed class LedgerClientTests
 {
     private static readonly LedgerInfo First = new(Guid.NewGuid(), "同じ家計簿名", "Viewer", Guid.NewGuid().ToString("N"));
     private static readonly LedgerInfo Second = new(Guid.NewGuid(), "同じ家計簿名", "Editor", Guid.NewGuid().ToString("N"));
@@ -26,7 +26,7 @@ public sealed class LedgerWorkspaceTests
             "/ledgers" => Json(rows),
             _ => throw new InvalidOperationException("Unexpected request")
         });
-        var destination = await fixture.Workspace.StartAsync();
+        var destination = await fixture.Api.StartLedgersAsync();
         Assert.Null(destination.Opened);
         Assert.Equal(rows, destination.Choices);
         Assert.Equal(new[] { (HttpMethod.Post, "/ledgers/open-last"), (HttpMethod.Get, "/ledgers") }, fixture.Requests);
@@ -38,7 +38,7 @@ public sealed class LedgerWorkspaceTests
     {
         using var fixture = new Fixture(request => request.RequestUri!.AbsolutePath == "/ledgers/open-last"
             ? Json(new { ledger = First }) : Json(First));
-        var destination = await fixture.Workspace.StartAsync();
+        var destination = await fixture.Api.StartLedgersAsync();
         Assert.Equal(First, destination.Opened);
         Assert.Equal(new[] { "/ledgers/open-last" }, fixture.Requests.Select(row => row.Path));
     }
@@ -53,11 +53,11 @@ public sealed class LedgerWorkspaceTests
             var path when path == $"/ledgers/{Second.LedgerId:N}/open" => Json(Second),
             _ => throw new InvalidOperationException("Unexpected request")
         });
-        var destination = await fixture.Workspace.StartAsync();
+        var destination = await fixture.Api.StartLedgersAsync();
         Assert.Null(destination.Opened);
         Assert.Equal(new[] { Second }, destination.Choices);
         Assert.Equal(new[] { (HttpMethod.Post, "/ledgers/open-last"), (HttpMethod.Get, "/ledgers") }, fixture.Requests);
-        Assert.Equal(Second, await fixture.Workspace.OpenAsync(Second.LedgerId));
+        Assert.Equal(Second, await fixture.Api.OpenLedgerAsync(Second.LedgerId));
         Assert.Equal((HttpMethod.Post, $"/ledgers/{Second.LedgerId:N}/open"), fixture.Requests[2]);
         Assert.Equal(3, fixture.Requests.Count);
     }
@@ -74,7 +74,7 @@ public sealed class LedgerWorkspaceTests
             _ => throw new InvalidOperationException("Unexpected request")
         });
         var tokens = fixture.Store.Current;
-        var error = await Record.ExceptionAsync(() => fixture.Workspace.StartAsync());
+        var error = await Record.ExceptionAsync(() => fixture.Api.StartLedgersAsync());
         if (status == HttpStatusCode.ServiceUnavailable)
             Assert.IsType<ApiConnectionException>(error);
         else
@@ -93,7 +93,7 @@ public sealed class LedgerWorkspaceTests
             "/connect/token" => new(HttpStatusCode.BadRequest) { Content = JsonContent.Create(new { error = "invalid_grant" }) },
             _ => throw new InvalidOperationException("Unexpected request")
         });
-        await Assert.ThrowsAsync<AuthenticationRejectedException>(() => fixture.Workspace.StartAsync());
+        await Assert.ThrowsAsync<AuthenticationRejectedException>(() => fixture.Api.StartLedgersAsync());
         Assert.Null(fixture.Store.Current);
         Assert.Equal(new[] { "/ledgers/open-last", "/ledgers", "/connect/token" }, fixture.Requests.Select(row => row.Path));
     }
@@ -102,7 +102,7 @@ public sealed class LedgerWorkspaceTests
     public async Task LastOpenedCommunicationFailureDoesNotPretendThereIsNoHistory()
     {
         using var fixture = new Fixture(_ => new(HttpStatusCode.ServiceUnavailable));
-        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Workspace.StartAsync());
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.StartLedgersAsync());
         Assert.Single(fixture.Requests);
         Assert.NotNull(fixture.Store.Current);
     }
@@ -150,8 +150,8 @@ public sealed class LedgerWorkspaceTests
             return Json(First);
         });
         var draft = new LedgerCreationDraft("  家計簿  ");
-        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Workspace.CreateAsync(draft));
-        Assert.Equal(First, await fixture.Workspace.CreateAsync(draft));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CreateLedgerAsync(draft));
+        Assert.Equal(First, await fixture.Api.CreateLedgerAsync(draft));
         Assert.Equal(bodies[0].GetRawText(), bodies[1].GetRawText());
         Assert.Equal("家計簿", bodies[1].GetProperty("name").GetString());
         Assert.Equal(draft.RequestId, bodies[1].GetProperty("requestId").GetGuid());
@@ -169,7 +169,7 @@ public sealed class LedgerWorkspaceTests
             Assert.Null(request.Content);
             return Json(First);
         });
-        Assert.Equal(First, await fixture.Workspace.OpenAsync(First.LedgerId));
+        Assert.Equal(First, await fixture.Api.OpenLedgerAsync(First.LedgerId));
         Assert.Single(fixture.Requests);
     }
 
@@ -182,7 +182,7 @@ public sealed class LedgerWorkspaceTests
                 return Json(new { access_token = "new-access", refresh_token = "new-refresh", token_type = "Bearer", expires_in = 900 });
             return request.Headers.Authorization!.Parameter == "old-access" ? new(HttpStatusCode.Unauthorized) : Json(First);
         });
-        Assert.Equal(First, await fixture.Workspace.OpenAsync(First.LedgerId));
+        Assert.Equal(First, await fixture.Api.OpenLedgerAsync(First.LedgerId));
         Assert.Equal("new-refresh", fixture.Store.Current!.RefreshToken);
         Assert.Equal(3, fixture.Requests.Count);
     }
@@ -193,7 +193,7 @@ public sealed class LedgerWorkspaceTests
         using var fixture = new Fixture(request => request.RequestUri!.AbsolutePath == "/connect/token"
             ? Json(new { access_token = "new-access", refresh_token = "new-refresh", token_type = "Bearer", expires_in = 900 })
             : new(HttpStatusCode.Unauthorized));
-        await Assert.ThrowsAsync<AuthenticationRejectedException>(() => fixture.Workspace.OpenAsync(First.LedgerId));
+        await Assert.ThrowsAsync<AuthenticationRejectedException>(() => fixture.Api.OpenLedgerAsync(First.LedgerId));
         Assert.Null(fixture.Store.Current);
         Assert.Equal(3, fixture.Requests.Count);
     }
@@ -206,7 +206,7 @@ public sealed class LedgerWorkspaceTests
     public async Task OperationRejectionDoesNotExpireLogin(HttpStatusCode status)
     {
         using var fixture = new Fixture(_ => new(status));
-        var error = await Assert.ThrowsAsync<LedgerRequestException>(() => fixture.Workspace.OpenAsync(First.LedgerId));
+        var error = await Assert.ThrowsAsync<LedgerRequestException>(() => fixture.Api.OpenLedgerAsync(First.LedgerId));
         Assert.Equal(status, error.StatusCode);
         Assert.NotNull(fixture.Store.Current);
         Assert.Single(fixture.Requests);
@@ -233,7 +233,7 @@ public sealed class LedgerWorkspaceTests
         var other = new TokenSet("account-b-access", "account-b-refresh", DateTimeOffset.UtcNow.AddMinutes(10));
         store.Current = other;
         if (logout) await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => session.LogoutAsync());
-        else await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => new LedgerWorkspace(api).OpenAsync(First.LedgerId));
+        else await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => api.OpenLedgerAsync(First.LedgerId));
         Assert.Same(other, store.Current);
     }
 
@@ -242,7 +242,7 @@ public sealed class LedgerWorkspaceTests
         private readonly HttpClient http;
         public Store Store { get; } = new();
         public List<(HttpMethod Method, string Path)> Requests { get; } = [];
-        public LedgerWorkspace Workspace { get; }
+        public MonetailApiClient Api { get; }
         public Fixture(Func<HttpRequestMessage, HttpResponseMessage> respond)
         {
             http = new HttpClient(new Handler(request =>
@@ -252,8 +252,7 @@ public sealed class LedgerWorkspaceTests
                 return respond(request);
             }));
             var endpoint = ApiEndpoint.Parse("https://synthetic-api.example");
-            var api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), http);
-            Workspace = new LedgerWorkspace(api);
+            Api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), http);
         }
         public void Dispose() => http.Dispose();
     }
@@ -284,7 +283,7 @@ public sealed class LedgerWorkspaceTests
         var session = new ClientSession(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, store);
         using var api = new MonetailApiClient(session, http);
         Assert.NotNull(await session.RestoreAsync());
-        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => new LedgerWorkspace(api).OpenAsync(First.LedgerId));
+        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => api.OpenLedgerAsync(First.LedgerId));
         Assert.Same(other, store.Current);
     }
     private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler

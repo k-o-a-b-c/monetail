@@ -23,11 +23,11 @@ public sealed partial class ReceiptEditorViewModel
             TaxRoundingMode = "floor"
         };
         var ledger = context.LedgerId;
-        var info = id is Guid receiptId ? await new ReceiptsWorkspace(context.Api, ledger).GetAsync(receiptId, token) : null;
-        await context.Masters.GetPeopleAsync(ledger, ct => new PeopleWorkspace(context.Api, ledger).ListAsync(ct), token);
-        await context.Masters.GetPaymentsAsync(ledger, ct => new PaymentMethodsWorkspace(context.Api, ledger).ListAsync(ct), token);
-        await context.Masters.GetCategoriesAsync(ledger, ct => new CategoriesWorkspace(context.Api, ledger).ListAsync(ct), token);
-        var taxes = await new TaxRatesWorkspace(context.Api, ledger).ListAsync(token);
+        var info = id is Guid receiptId ? await context.Api.GetReceiptAsync(ledger, receiptId, token) : null;
+        await context.Masters.GetPeopleAsync(ledger, ct => context.Api.ListPeopleAsync(ledger, ct), token);
+        await context.Masters.GetPaymentsAsync(ledger, ct => context.Api.ListPaymentMethodsAsync(ledger, ct), token);
+        await context.Masters.GetCategoriesAsync(ledger, ct => context.Api.ListCategoriesAsync(ledger, ct), token);
+        var taxes = await context.Api.ListTaxRatesAsync(ledger, token);
         token.ThrowIfCancellationRequested();
         ReceiptEditorViewModel? model = null;
         ReceiptCategoryDefaults Defaults(Guid category, DateTime? date)

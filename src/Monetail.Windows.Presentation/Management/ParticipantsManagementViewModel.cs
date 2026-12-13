@@ -88,7 +88,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         {
             try
             {
-                var result = await Context.Participants.ListAsync(token);
+                var result = await Context.Api.ListMembersAsync(Context.Ledger.LedgerId, token);
                 if (!token.IsCancellationRequested)
                     Apply(result);
             }
@@ -130,7 +130,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         {
             try
             {
-                result = await Context.Participants.EditAsync(member!.AccountId, readToken);
+                result = await Context.Api.GetMemberEditAsync(Context.Ledger.LedgerId, member!.AccountId, readToken);
             }
             catch (ParticipantRequestException error)
             {
@@ -178,7 +178,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         {
             try
             {
-                var result = IsExcluding ? await Context.Participants.ExcludeAsync(edit.Member, Context.AccountId, Context.Token) : await Context.Participants.SaveAsync(edit.Member, IsSelf ? edit.Member.Role : Role, SelectedPerson?.PersonId, Context.AccountId, Context.Token);
+                var result = IsExcluding ? await Context.Api.ExcludeMemberAsync(Context.Ledger.LedgerId, edit.Member, Context.AccountId, Context.Token) : await Context.Api.UpdateMemberAsync(Context.Ledger.LedgerId, edit.Member, IsSelf ? edit.Member.Role : Role, SelectedPerson?.PersonId, Context.AccountId, Context.Token);
                 Apply(result);
                 saved = !Context.IsDisposed;
             }
@@ -282,7 +282,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     {
         try
         {
-            var result = await Context.Participants.InvitationsAsync(token);
+            var result = await Context.Api.ListInvitationsAsync(Context.Ledger.LedgerId, token);
             if (!token.IsCancellationRequested)
                 ApplyInvitations(result);
         }
@@ -318,7 +318,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         {
             try
             {
-                var result = await Context.Participants.CreateInvitationAsync(InvitationDraft, Context.Token);
+                var result = await Context.Api.CreateInvitationAsync(Context.Ledger.LedgerId, InvitationDraft, Context.Token);
                 InvitationDraft = null;
                 ApplyInvitations(result);
                 InvitationNotice = "招待リンクを発行しました。";
@@ -362,7 +362,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         {
             try
             {
-                ApplyInvitations(await Context.Participants.CancelInvitationAsync(invitation.InvitationId, Context.Token));
+                ApplyInvitations(await Context.Api.CancelLedgerInvitationAsync(Context.Ledger.LedgerId, invitation.InvitationId, Context.Token));
                 saved = !Context.IsDisposed;
             }
             catch (ParticipantRequestException error)
@@ -396,9 +396,9 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
             try
             {
                 if (HasEditor)
-                    Apply(await Context.Participants.ListAsync(token));
+                    Apply(await Context.Api.ListMembersAsync(Context.Ledger.LedgerId, token));
                 else
-                    ApplyInvitations(await Context.Participants.InvitationsAsync(token));
+                    ApplyInvitations(await Context.Api.ListInvitationsAsync(Context.Ledger.LedgerId, token));
             }
             catch (ParticipantRequestException error) when (error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
             {

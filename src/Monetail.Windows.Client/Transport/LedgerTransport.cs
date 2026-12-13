@@ -1,3 +1,4 @@
+using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Http.Json;
@@ -16,49 +17,53 @@ public sealed class LedgerRequestException(HttpStatusCode statusCode) : Definite
 
 public sealed partial class MonetailApiClient
 {
-    public async Task<LedgerInfo[]> ListLedgersAsync(string accessToken, CancellationToken token = default)
+    public async Task<LedgerDestination> StartLedgersAsync(CancellationToken token = default)
     {
-        var bytes = await SendAsync(HttpMethod.Get, "ledgers", accessToken, token);
-        try
-        {
-            using var document = JsonDocument.Parse(bytes);
-            if (document.RootElement.ValueKind != JsonValueKind.Array) throw new ApiConnectionException();
-            var ledgers = document.RootElement.EnumerateArray().Select(ReadLedger).ToArray();
-            if (ledgers.Select(row => row.LedgerId).Distinct().Count() != ledgers.Length) throw new ApiConnectionException();
-            return ledgers;
-        }
-        catch (JsonException) { throw new ApiConnectionException(); }
+        var previous = await Session.ExecuteAuthenticatedAsync(OpenLastLedgerAsync, token);
+        if (previous is not null)
+            return new(previous, []);
+
+        return new(null, await ListLedgersAsync(token));
     }
 
-    public async Task<LedgerInfo?> OpenLastLedgerAsync(string accessToken, CancellationToken token = default)
+    public Task<LedgerInfo[]> ListLedgersAsync(CancellationToken token = default) =>
+        Session.ExecuteAuthenticatedAsync(async (accessToken, cancellation) =>
+        {
+            var bytes = await SendAsync(HttpMethod.Get, "ledgers", accessToken, cancellation);
+            try
+            {
+                using var document = JsonDocument.Parse(bytes);
+                if (document.RootElement.ValueKind != JsonValueKind.Array) throw new ApiConnectionException();
+                var ledgers = document.RootElement.EnumerateArray().Select(ReadLedger).ToArray();
+                if (ledgers.Select(row => row.LedgerId).Distinct().Count() != ledgers.Length) throw new ApiConnectionException();
+                return ledgers;
+            }
+            catch (JsonException) { throw new ApiConnectionException(); }
+        }, token);
+
+    private async Task<LedgerInfo?> OpenLastLedgerAsync(string accessToken, CancellationToken token)
     {
         using var document = Parse(await SendAsync(HttpMethod.Post, "ledgers/open-last", accessToken, token));
         if (!document.RootElement.TryGetProperty("ledger", out var ledger)) throw new ApiConnectionException();
         return ledger.ValueKind == JsonValueKind.Null ? null : ReadLedger(ledger);
     }
 
-    public async Task<LedgerInfo> GetLedgerAsync(string accessToken, Guid ledgerId, CancellationToken token = default)
-    {
-        using var document = Parse(await SendAsync(HttpMethod.Get, $"ledgers/{ledgerId:N}", accessToken, token));
-        var ledger = ReadLedger(document.RootElement);
-        if (ledger.LedgerId != ledgerId) throw new ApiConnectionException();
-        return ledger;
-    }
+    public Task<LedgerInfo> CreateLedgerAsync(LedgerCreationDraft draft, CancellationToken token = default) =>
+        Session.ExecuteAuthenticatedAsync(async (accessToken, cancellation) =>
+        {
+            using var document = Parse(await SendAsync(HttpMethod.Post, "ledgers", accessToken, cancellation,
+                JsonContent.Create(new { name = draft.Name, requestId = draft.RequestId })));
+            return ReadLedger(document.RootElement);
+        }, token);
 
-    public async Task<LedgerInfo> CreateLedgerAsync(string accessToken, string name, Guid requestId, CancellationToken token = default)
-    {
-        using var document = Parse(await SendAsync(HttpMethod.Post, "ledgers", accessToken, token,
-            JsonContent.Create(new { name, requestId })));
-        return ReadLedger(document.RootElement);
-    }
-
-    public async Task<LedgerInfo> OpenLedgerAsync(string accessToken, Guid ledgerId, CancellationToken token = default)
-    {
-        using var document = Parse(await SendAsync(HttpMethod.Post, $"ledgers/{ledgerId:N}/open", accessToken, token));
-        var ledger = ReadLedger(document.RootElement);
-        if (ledger.LedgerId != ledgerId) throw new ApiConnectionException();
-        return ledger;
-    }
+    public Task<LedgerInfo> OpenLedgerAsync(Guid ledgerId, CancellationToken token = default) =>
+        Session.ExecuteAuthenticatedAsync(async (accessToken, cancellation) =>
+        {
+            using var document = Parse(await SendAsync(HttpMethod.Post, $"ledgers/{ledgerId:N}/open", accessToken, cancellation));
+            var ledger = ReadLedger(document.RootElement);
+            if (ledger.LedgerId != ledgerId) throw new ApiConnectionException();
+            return ledger;
+        }, token);
 
     private static LedgerInfo ReadLedger(JsonElement json)
     {

@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Monetail.Windows.Client.Tests;
 
-public sealed partial class TransfersWorkspaceTests
+public sealed partial class TransfersClientTests
 {
     private static readonly Guid CreatedTransfer = Guid.CreateVersion7();
     private static TransferSnapshot TransferSnapshot() => new(At, " 銀行→現金 ", From, To, int.MaxValue, "");
@@ -25,9 +25,9 @@ public sealed partial class TransfersWorkspaceTests
     }
     private static Task TransferWrite(TransferWriteFixture f, TransferWriteRequest request, CancellationToken token = default) => request.Operation switch
     {
-        TransferWriteOperation.Create => f.Workspace.CreateAsync(request, token),
-        TransferWriteOperation.Update => f.Workspace.UpdateAsync(request, token),
-        _ => f.Workspace.DeleteAsync(request, token)
+        TransferWriteOperation.Create => f.Api.CreateTransferAsync(Ledger, request, token),
+        TransferWriteOperation.Update => f.Api.UpdateTransferAsync(Ledger, request, token),
+        _ => f.Api.DeleteTransferAsync(Ledger, request, token)
     };
 
     [Fact]
@@ -35,7 +35,7 @@ public sealed partial class TransfersWorkspaceTests
     {
         var snapshot = TransferSnapshot(); var request = TransferWriteRequest.Create(Ledger, snapshot);
         using var f = new TransferWriteFixture((_, _) => Task.FromResult(TransferWritten(request.Operation)));
-        var result = await f.Workspace.CreateAsync(request); Assert.Equal(new TransferCreatedInfo(CreatedTransfer), result);
+        var result = await f.Api.CreateTransferAsync(Ledger, request); Assert.Equal(new TransferCreatedInfo(CreatedTransfer), result);
         var sent = Assert.Single(f.Requests); Assert.Equal(HttpMethod.Post, sent.Method); Assert.Equal($"/ledgers/{Ledger:D}/transfers", new Uri(sent.Uri).AbsolutePath);
         using var json = JsonDocument.Parse(sent.Body); var body = json.RootElement;
         Assert.Equal(7, body.EnumerateObject().Count()); Assert.Equal(request.RequestId.ToString("D"), body.GetProperty("requestId").GetString());
@@ -66,9 +66,8 @@ public sealed partial class TransfersWorkspaceTests
     private sealed class TransferWriteFixture : IDisposable
     {
         private readonly HttpClient http;
-        public PeopleWorkspaceTests.Store Store { get; } = new();
+        public PeopleClientTests.Store Store { get; } = new();
         public List<(HttpMethod Method, string Uri, string Body, string? Bearer, string? MediaType)> Requests { get; } = [];
-        public TransfersWorkspace Workspace { get; }
         public MonetailApiClient Api { get; }
         public TransferWriteFixture(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond)
         {
@@ -78,7 +77,6 @@ public sealed partial class TransfersWorkspaceTests
                 return await respond(request, token);
             }));
             Api = new(new ClientSession(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), http);
-            Workspace = new(Api, Ledger);
         }
         public void Dispose() => http.Dispose();
     }

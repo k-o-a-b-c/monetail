@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Monetail.Windows.Client.Tests;
 
-public sealed partial class TransfersWorkspaceTests
+public sealed partial class TransfersClientTests
 {
     [Theory]
     [InlineData("list")] [InlineData("detail")] [InlineData("suggestions")] [InlineData("autofill")]
@@ -21,15 +21,15 @@ public sealed partial class TransfersWorkspaceTests
     {
         var query = new TransferListQuery("2026-11", Owner, From, " ＡＴＭ&+ ", focusTransferId: Transfer);
         using var f = new Fixture(request => request.RequestUri!.AbsolutePath == "/connect/token" ? RefreshedTokens() : Json(Page())); f.Store.Current = new("old", "refresh", DateTimeOffset.UtcNow.AddSeconds(-1));
-        await f.Workspace.ListAsync(query); Assert.Equal(2, f.Requests.Count); Assert.EndsWith("/connect/token", f.Requests[0].Uri);
+        await f.Api.ListTransfersAsync(Ledger, query); Assert.Equal(2, f.Requests.Count); Assert.EndsWith("/connect/token", f.Requests[0].Uri);
         Assert.Contains("focusTransferId=" + Transfer.ToString("D"), f.Requests[1].Uri); Assert.Contains("q=" + Uri.EscapeDataString(query.Q!), f.Requests[1].Uri);
     }
 
     [Fact]
     public async Task TransferAccountChangeIsDetectedAcrossNewLedgerWorkspaceWithoutClearingNewLogin()
     {
-        using var f = new Fixture(_ => Json(Page())); await f.Workspace.ListAsync(new("all")); f.Store.Current = new("another", "another-refresh", DateTimeOffset.UtcNow.AddMinutes(10));
-        var other = new TransfersWorkspace(f.Api, Guid.NewGuid()); await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => other.ListAsync(new("all"))); Assert.Single(f.Requests); Assert.Equal("another", f.Store.Current.AccessToken);
+        using var f = new Fixture(_ => Json(Page())); await f.Api.ListTransfersAsync(Ledger, new("all")); f.Store.Current = new("another", "another-refresh", DateTimeOffset.UtcNow.AddMinutes(10));
+        var otherId = Guid.NewGuid(); await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => f.Api.ListTransfersAsync(otherId, new("all"))); Assert.Single(f.Requests); Assert.Equal("another", f.Store.Current.AccessToken);
     }
 
     [Fact]
@@ -40,15 +40,15 @@ public sealed partial class TransfersWorkspaceTests
             if (request.RequestUri!.AbsolutePath == "/connect/token") { active!.Store.Current = new("another", "another-refresh", DateTimeOffset.UtcNow.AddMinutes(10)); return RefreshedTokens(); }
             return new(HttpStatusCode.Unauthorized);
         }); active = f;
-        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => f.Workspace.ListAsync(new("all", cursor: "original"))); Assert.Equal(2, f.Requests.Count); Assert.Equal("another", f.Store.Current!.AccessToken);
+        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => f.Api.ListTransfersAsync(Ledger, new("all", cursor: "original"))); Assert.Equal(2, f.Requests.Count); Assert.Equal("another", f.Store.Current!.AccessToken);
     }
 
     [Fact]
     public async Task TransferNewLedgerWorkspaceHasNoCachedRowsOrImplicitFilters()
     {
         var otherId = Guid.NewGuid(); using var f = new Fixture(request => Json(Page([Summary(request.RequestUri!.AbsolutePath.Contains(otherId.ToString("D"), StringComparison.Ordinal) ? otherId : Transfer)])));
-        Assert.Equal(Transfer, Assert.Single((await f.Workspace.ListAsync(new("all", q: "first"))).Transfers).TransferId);
-        var other = new TransfersWorkspace(f.Api, otherId); Assert.Equal(otherId, Assert.Single((await other.ListAsync(new("2026-11"))).Transfers).TransferId);
+        Assert.Equal(Transfer, Assert.Single((await f.Api.ListTransfersAsync(Ledger, new("all", q: "first"))).Transfers).TransferId);
+        Assert.Equal(otherId, Assert.Single((await f.Api.ListTransfersAsync(otherId, new("2026-11"))).Transfers).TransferId);
         Assert.Equal(2, f.Requests.Count); Assert.DoesNotContain("q=", f.Requests[1].Uri); Assert.Contains($"/ledgers/{otherId:D}/transfers", f.Requests[1].Uri);
     }
 
@@ -56,7 +56,7 @@ public sealed partial class TransfersWorkspaceTests
     public async Task TransferRejectedRefreshKeepsAuthenticationFailureTypedAndClearsOldTokens()
     {
         using var f = new Fixture(request => request.RequestUri!.AbsolutePath == "/connect/token" ? Json(new { error = "invalid_grant" }, HttpStatusCode.BadRequest) : new(HttpStatusCode.Unauthorized));
-        await Assert.ThrowsAsync<AuthenticationRejectedException>(() => f.Workspace.ListAsync(new("all"))); Assert.Null(f.Store.Current); Assert.Equal(2, f.Requests.Count);
+        await Assert.ThrowsAsync<AuthenticationRejectedException>(() => f.Api.ListTransfersAsync(Ledger, new("all"))); Assert.Null(f.Store.Current); Assert.Equal(2, f.Requests.Count);
     }
 
     [Theory]
@@ -78,7 +78,7 @@ public sealed partial class TransfersWorkspaceTests
     {
         Assert.Equal(TimeSpan.FromSeconds(10), AuthenticationConnection.ConnectionTimeout);
         using var f = new Fixture(_ => new(HttpStatusCode.OK) { Content = new StreamContent(new BlockedStream()) });
-        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Workspace.ListAsync(new("all"))); Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
+        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ListTransfersAsync(Ledger, new("all"))); Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
     }
 
     [Theory]
@@ -93,7 +93,7 @@ public sealed partial class TransfersWorkspaceTests
     public async Task TransferAlreadyCancelledReadSendsNothing()
     {
         using var caller = new CancellationTokenSource(); caller.Cancel(); using var f = new Fixture(_ => throw new InvalidOperationException());
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => f.Workspace.ListAsync(new("all"), caller.Token)); Assert.Empty(f.Requests); Assert.NotNull(f.Store.Current);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => f.Api.ListTransfersAsync(Ledger, new("all"), caller.Token)); Assert.Empty(f.Requests); Assert.NotNull(f.Store.Current);
     }
 
     private static HttpResponseMessage RefreshedTokens() => Json(new { access_token = "updated", refresh_token = "rotated", token_type = "Bearer", expires_in = 900 });

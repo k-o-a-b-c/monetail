@@ -87,22 +87,3 @@ public sealed record CategoryCreationDraft
     public CategoryInput Input { get; }
     public CategoryCreationDraft(CategoryInput input) => Input = input;
 }
-
-/// <summary>既存Sessionの認証更新を共用し、成功一覧と業務エラーを呼び出し元へ返す。</summary>
-public sealed class CategoriesWorkspace(MonetailApiClient api, Guid ledgerId)
-{
-    public Task<CategoriesInfo> ListAsync(CancellationToken token = default) =>
-        api.Session.ExecuteAuthenticatedAsync((access, ct) => api.ListCategoriesAsync(access, ledgerId, ct), token);
-    public Task<CategoryCreationInfo> CreateAsync(CategoryCreationDraft draft, CancellationToken token = default) =>
-        api.Session.ExecuteAuthenticatedAsync((access, ct) => api.CreateCategoryAsync(access, ledgerId, draft, ct), token);
-    public Task<CategoriesInfo> UpdateAsync(CategoryInfo row, CategoryChanges changes, CancellationToken token = default) =>
-        api.Session.ExecuteAuthenticatedAsync((access, ct) => api.UpdateCategoryAsync(access, ledgerId, row, changes, ct), token);
-    public Task<CategoriesInfo> DeleteAsync(CategoryInfo row, CancellationToken token = default) =>
-        api.Session.ExecuteAuthenticatedAsync((access, ct) => api.DeleteCategoryAsync(access, ledgerId, row, ct), token);
-    public Task<CategoriesInfo> SaveOrderAsync(Guid revision, IReadOnlyList<Guid> categoryIds, CancellationToken token = default)
-    {
-        // 認証更新中の呼び出し元の変更を、再送本文へ持ち込まない。
-        var ids = categoryIds.ToArray();
-        return api.Session.ExecuteAuthenticatedAsync((access, ct) => api.SaveCategoryOrderAsync(access, ledgerId, revision, ids, ct), token);
-    }
-}

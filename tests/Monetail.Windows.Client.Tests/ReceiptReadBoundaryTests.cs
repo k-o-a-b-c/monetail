@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Monetail.Windows.Client.Tests;
 
-public sealed partial class ReceiptsWorkspaceTests
+public sealed partial class ReceiptsClientTests
 {
     [Theory]
     [InlineData(false)] [InlineData(true)]
@@ -18,7 +18,7 @@ public sealed partial class ReceiptsWorkspaceTests
         var rows = Enumerable.Range(0, 100).Select(_ => Summary(Guid.NewGuid()) with { ShopName = new string('店', 100), ShopLocation = new string('地', 100), Memo = new string('記', 1000) }).ToArray();
         var bytes = JsonSerializer.SerializeToUtf8Bytes(Page(rows), new JsonSerializerOptions(JsonSerializerDefaults.Web)); Assert.True(bytes.Length > 65536);
         using var f = new Fixture(_ => new(HttpStatusCode.OK) { Content = chunked ? new StreamContent(new ChunkStream(bytes)) : new ByteArrayContent(bytes) });
-        var result = await f.Workspace.ListAsync(new("all")); Assert.Equal(100, result.Receipts.Length);
+        var result = await f.Api.ListReceiptsAsync(Ledger, new("all")); Assert.Equal(100, result.Receipts.Length);
         Assert.Equal(rows.Select(r => r.ReceiptId), result.Receipts.Select(r => r.ReceiptId)); Assert.Equal(rows[99].Memo, result.Receipts[99].Memo); Assert.Single(f.Requests);
     }
 
@@ -29,7 +29,7 @@ public sealed partial class ReceiptsWorkspaceTests
         var line = payload["groups"]![0]!["details"]![0]!.DeepClone(); var details = new JsonArray();
         for (var i = 0; i < 150; i++) { var copy = line.DeepClone(); copy["detailId"] = Guid.NewGuid(); details.Add(copy); }
         payload["groups"]![0]!["details"] = details;
-        using var f = new Fixture(_ => Json(payload)); var result = await f.Workspace.GetAsync(Receipt);
+        using var f = new Fixture(_ => Json(payload)); var result = await f.Api.GetReceiptAsync(Ledger, Receipt);
         Assert.Equal(100000, result.Memo!.Length); Assert.Equal(150, result.Groups[0].Details.Length);
     }
 
@@ -48,7 +48,7 @@ public sealed partial class ReceiptsWorkspaceTests
     {
         using var f = new Fixture(_ => new(operation == "receipt-error" ? HttpStatusCode.BadRequest : HttpStatusCode.OK) { Content = new StreamContent(new ChunkStream(new byte[65537])) });
         await Assert.ThrowsAsync<ApiConnectionException>(() => operation switch {
-            "categories" => f.Api.ListCategoriesAsync("old", Ledger), _ => f.Workspace.ListAsync(new("all"))
+            "categories" => f.Api.ListCategoriesAsync(Ledger), _ => f.Api.ListReceiptsAsync(Ledger, new("all"))
         });
         Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
     }
@@ -63,10 +63,10 @@ public sealed partial class ReceiptsWorkspaceTests
             _ => new { paymentMethodId = (Guid?)null, taxInclusionMode = (int?)null, taxRoundingMode = (string?)null }
         }));
         switch (operation) {
-            case "list": var page = await f.Workspace.ListAsync(new("all")); Assert.Empty(page.Receipts); Assert.Null(page.NextCursor); break;
-            case "detail": Assert.Empty((await f.Workspace.GetAsync(Receipt)).Groups); break;
-            case "suggestions": Assert.Empty((await f.Workspace.SuggestAsync(new(ReceiptSuggestionKind.ShopName))).Suggestions); break;
-            default: Assert.Equal(new(null, null, null), await f.Workspace.AutofillAsync(new("店舗", new(2026, 11, 10)))); break;
+            case "list": var page = await f.Api.ListReceiptsAsync(Ledger, new("all")); Assert.Empty(page.Receipts); Assert.Null(page.NextCursor); break;
+            case "detail": Assert.Empty((await f.Api.GetReceiptAsync(Ledger, Receipt)).Groups); break;
+            case "suggestions": Assert.Empty((await f.Api.GetReceiptSuggestionsAsync(Ledger, new(ReceiptSuggestionKind.ShopName))).Suggestions); break;
+            default: Assert.Equal(new(null, null, null), await f.Api.GetReceiptAutofillAsync(Ledger, new("店舗", new(2026, 11, 10)))); break;
         }
     }
 
@@ -128,8 +128,8 @@ public sealed partial class ReceiptsWorkspaceTests
     }
 
     private static Task Read(Fixture f, string operation, CancellationToken token = default) => operation switch {
-        "list" => f.Workspace.ListAsync(new("all"), token), "detail" => f.Workspace.GetAsync(Receipt, token),
-        "suggestions" => f.Workspace.SuggestAsync(new(ReceiptSuggestionKind.ShopName), token), _ => f.Workspace.AutofillAsync(new("店舗", new(2026, 11, 10)), token)
+        "list" => f.Api.ListReceiptsAsync(Ledger, new("all"), token), "detail" => f.Api.GetReceiptAsync(Ledger, Receipt, token),
+        "suggestions" => f.Api.GetReceiptSuggestionsAsync(Ledger, new(ReceiptSuggestionKind.ShopName), token), _ => f.Api.GetReceiptAutofillAsync(Ledger, new("店舗", new(2026, 11, 10)), token)
     };
     private sealed class ChunkStream(byte[] bytes, int failAfter = int.MaxValue) : Stream
     {

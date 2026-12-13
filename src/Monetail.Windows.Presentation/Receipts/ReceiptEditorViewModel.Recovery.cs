@@ -31,7 +31,7 @@ public sealed partial class ReceiptEditorViewModel
         recovery = RecoveryPhase.Login;
         recoveryLoading?.Cancel();
         Context?.Masters.Clear();
-        Context?.Api.TaxRates.Clear();
+        Context?.Api.ClearTaxRateHistory();
         TaxHistory = null;
         Refresh();
     }
@@ -44,24 +44,24 @@ public sealed partial class ReceiptEditorViewModel
         recovery = RecoveryPhase.Loading;
         bool Current() => !loading.IsCancellationRequested && ReferenceEquals(Context, context) && recovery == RecoveryPhase.Loading;
         context.Masters.Clear();
-        context.Api.TaxRates.Clear();
+        context.Api.ClearTaxRateHistory();
         TaxHistory = null;
         Refresh();
         try
         {
-            var ledger = await new LedgerWorkspace(context.Api).OpenAsync(context.LedgerId, loading.Token);
+            var ledger = await context.Api.OpenLedgerAsync(context.LedgerId, loading.Token);
             if (!Current())
                 return null;
-            var people = await new PeopleWorkspace(context.Api, context.LedgerId).ListAsync(loading.Token);
+            var people = await context.Api.ListPeopleAsync(context.LedgerId, loading.Token);
             if (!Current())
                 return null;
-            var categories = await new CategoriesWorkspace(context.Api, context.LedgerId).ListAsync(loading.Token);
+            var categories = await context.Api.ListCategoriesAsync(context.LedgerId, loading.Token);
             if (!Current())
                 return null;
-            var taxes = await new TaxRatesWorkspace(context.Api, context.LedgerId).ListAsync(loading.Token);
+            var taxes = await context.Api.ListTaxRatesAsync(context.LedgerId, loading.Token);
             if (!Current())
                 return null;
-            var payments = await new PaymentMethodsWorkspace(context.Api, context.LedgerId).ListAsync(loading.Token);
+            var payments = await context.Api.ListPaymentMethodsAsync(context.LedgerId, loading.Token);
             if (!Current())
                 return null;
             context.Masters.UpdatePeople(context.LedgerId, people);

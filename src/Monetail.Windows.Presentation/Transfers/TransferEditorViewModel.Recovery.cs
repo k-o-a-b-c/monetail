@@ -63,13 +63,13 @@ public sealed partial class TransferEditorViewModel
         {
             if (recoveryLedger is null)
             {
-                var ledger = await new LedgerWorkspace(context.Api).OpenAsync(context.LedgerId, loading.Token);
+                var ledger = await context.Api.OpenLedgerAsync(context.LedgerId, loading.Token);
                 if (!Current())
                     return null;
                 recoveryLedger = ledger;
             }
-            var currentPeople = await new PeopleWorkspace(context.Api, context.LedgerId).ListAsync(loading.Token);
-            var currentMethods = await new PaymentMethodsWorkspace(context.Api, context.LedgerId).ListAsync(loading.Token);
+            var currentPeople = await context.Api.ListPeopleAsync(context.LedgerId, loading.Token);
+            var currentMethods = await context.Api.ListPaymentMethodsAsync(context.LedgerId, loading.Token);
             if (!Current())
                 return null;
             context.Masters.UpdatePeople(context.LedgerId, currentPeople);

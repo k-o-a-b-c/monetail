@@ -129,8 +129,8 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     {
         try
         {
-            var people = await Context.People.ListAsync(token);
-            var result = await Context.Payments.ListAsync(token);
+            var people = await Context.Api.ListPeopleAsync(Context.Ledger.LedgerId, token);
+            var result = await Context.Api.ListPaymentMethodsAsync(Context.Ledger.LedgerId, token);
             if (!token.IsCancellationRequested && !Context.IsDisposed)
             {
                 People = people;
@@ -243,7 +243,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         {
             try
             {
-                var result = IsDeleting ? await Context.Payments.DeleteAsync(Editing!, Context.Token) : Editing is null ? (await Context.Payments.CreateAsync(Creation!, Context.Token)).State : await Context.Payments.UpdateAsync(Editing, new(input!.Name, new(input.ValidFrom), new(input.ValidTo)), Context.Token);
+                var result = IsDeleting ? await Context.Api.DeletePaymentMethodAsync(Context.Ledger.LedgerId, Editing!, Context.Token) : Editing is null ? (await Context.Api.CreatePaymentMethodAsync(Context.Ledger.LedgerId, Creation!, Context.Token)).State : await Context.Api.UpdatePaymentMethodAsync(Context.Ledger.LedgerId, Editing, new(input!.Name, new(input.ValidFrom), new(input.ValidTo)), Context.Token);
                 Apply(result);
                 saved = !Context.IsDisposed;
             }
@@ -375,7 +375,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         {
             try
             {
-                Apply(await Context.Payments.SaveOrderAsync(OrderOwner, revision, ids, Context.Token));
+                Apply(await Context.Api.SavePaymentMethodOrderAsync(Context.Ledger.LedgerId, OrderOwner, revision, ids, Context.Token));
                 FinishOrder();
             }
             catch (PaymentMethodRequestException error)
@@ -448,8 +448,8 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         {
             try
             {
-                People = await Context.People.ListAsync(token);
-                var payments = await Context.Payments.ListAsync(token);
+                People = await Context.Api.ListPeopleAsync(Context.Ledger.LedgerId, token);
+                var payments = await Context.Api.ListPaymentMethodsAsync(Context.Ledger.LedgerId, token);
                 Context.Masters.UpdatePeople(Context.Ledger.LedgerId, People);
                 Apply(payments);
             }

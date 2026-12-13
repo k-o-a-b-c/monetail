@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Monetail.Windows.Client.Tests;
 
-public sealed partial class ReceiptsWorkspaceTests
+public sealed partial class ReceiptsClientTests
 {
     [Theory]
     [InlineData(400, "invalid_cursor")] [InlineData(400, "invalid_input")] [InlineData(403, "forbidden")]
@@ -15,7 +15,7 @@ public sealed partial class ReceiptsWorkspaceTests
     public async Task BusinessErrorsRemainTypedAndDoNotRetryClearTokensOrExposePrivatePayload(int status, string code)
     {
         using var f = new Fixture(_ => Json(new { code, field = "cursor", message = "非公開のSQLや接続情報", latest = "参照禁止", permissions = new { currentRole = "Viewer", myPersonId = Owner } }, (HttpStatusCode)status));
-        var error = await Assert.ThrowsAsync<ReceiptRequestException>(() => f.Workspace.ListAsync(new("all", cursor: "unchanged")));
+        var error = await Assert.ThrowsAsync<ReceiptRequestException>(() => f.Api.ListReceiptsAsync(Ledger, new("all", cursor: "unchanged")));
         Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal("cursor", error.Field);
         Assert.DoesNotContain("SQL", error.Message); Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
         if (status is 403 or 404) { Assert.Equal("Viewer", error.Permissions!.CurrentRole); Assert.Equal(Owner, error.Permissions.MyPersonId); }
@@ -26,7 +26,7 @@ public sealed partial class ReceiptsWorkspaceTests
     public async Task EmptyErrorBodyRetainsKnownStatus(int status)
     {
         using var f = new Fixture(_ => new((HttpStatusCode)status));
-        var error = await Assert.ThrowsAsync<ReceiptRequestException>(() => f.Workspace.ListAsync(new("all"))); Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.NotNull(f.Store.Current);
+        var error = await Assert.ThrowsAsync<ReceiptRequestException>(() => f.Api.ListReceiptsAsync(Ledger, new("all"))); Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.NotNull(f.Store.Current);
     }
 
     [Theory]
@@ -44,7 +44,7 @@ public sealed partial class ReceiptsWorkspaceTests
     {
         var query = new ReceiptListQuery("2026-11", Owner, Payment, " ＡＢＣ+& ", "old/opaque+cursor");
         using var f = new Fixture(request => request.RequestUri!.AbsolutePath == "/connect/token" ? RefreshedTokens() : Json(Page()));
-        f.Store.Current = new("old", "refresh", DateTimeOffset.UtcNow.AddSeconds(-1)); await f.Workspace.ListAsync(query);
+        f.Store.Current = new("old", "refresh", DateTimeOffset.UtcNow.AddSeconds(-1)); await f.Api.ListReceiptsAsync(Ledger, query);
         Assert.Equal(2, f.Requests.Count); Assert.EndsWith("/connect/token", f.Requests[0].Uri);
         Assert.Contains("cursor=" + Uri.EscapeDataString(query.Cursor!), f.Requests[1].Uri); Assert.Contains("q=" + Uri.EscapeDataString(query.Q!), f.Requests[1].Uri);
     }
@@ -52,9 +52,9 @@ public sealed partial class ReceiptsWorkspaceTests
     [Fact]
     public async Task AccountChangeBeforeReadIsRejectedWithoutSendingOrClearingNewLogin()
     {
-        using var f = new Fixture(_ => Json(Page())); await f.Workspace.ListAsync(new("all"));
+        using var f = new Fixture(_ => Json(Page())); await f.Api.ListReceiptsAsync(Ledger, new("all"));
         f.Store.Current = new("another", "another-refresh", DateTimeOffset.UtcNow.AddMinutes(10));
-        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => f.Workspace.ListAsync(new("all")));
+        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => f.Api.ListReceiptsAsync(Ledger, new("all")));
         Assert.Single(f.Requests); Assert.Equal("another", f.Store.Current.AccessToken);
     }
 
@@ -66,7 +66,7 @@ public sealed partial class ReceiptsWorkspaceTests
             if (request.RequestUri!.AbsolutePath == "/connect/token") { fixture!.Store.Current = new("another", "another-refresh", DateTimeOffset.UtcNow.AddMinutes(10)); return RefreshedTokens(); }
             return new(HttpStatusCode.Unauthorized);
         }); fixture = f;
-        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => f.Workspace.ListAsync(new("all", cursor: "original")));
+        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => f.Api.ListReceiptsAsync(Ledger, new("all", cursor: "original")));
         Assert.Equal(2, f.Requests.Count); Assert.Equal("another", f.Store.Current!.AccessToken);
     }
 
@@ -74,7 +74,7 @@ public sealed partial class ReceiptsWorkspaceTests
     public async Task RejectedRefreshKeepsAuthenticationErrorTypedAndClearsOnlyOldContext()
     {
         using var f = new Fixture(request => request.RequestUri!.AbsolutePath == "/connect/token" ? Json(new { error = "invalid_grant" }, HttpStatusCode.BadRequest) : new(HttpStatusCode.Unauthorized));
-        await Assert.ThrowsAsync<AuthenticationRejectedException>(() => f.Workspace.ListAsync(new("all"))); Assert.Null(f.Store.Current); Assert.Equal(2, f.Requests.Count);
+        await Assert.ThrowsAsync<AuthenticationRejectedException>(() => f.Api.ListReceiptsAsync(Ledger, new("all"))); Assert.Null(f.Store.Current); Assert.Equal(2, f.Requests.Count);
     }
 
     [Theory]
@@ -90,14 +90,14 @@ public sealed partial class ReceiptsWorkspaceTests
     {
         using var cancellation = new CancellationTokenSource();
         using var f = new Fixture(_ => new(HttpStatusCode.OK) { Content = new StreamContent(new CancelledStream(cancellation)) });
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => f.Workspace.ListAsync(new("all"), cancellation.Token)); Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => f.Api.ListReceiptsAsync(Ledger, new("all"), cancellation.Token)); Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
     }
 
     [Fact]
     public async Task PreCancelledReadDoesNotSendHttp()
     {
         using var cancellation = new CancellationTokenSource(); cancellation.Cancel(); using var f = new Fixture(_ => throw new InvalidOperationException());
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => f.Workspace.ListAsync(new("all"), cancellation.Token)); Assert.Empty(f.Requests); Assert.NotNull(f.Store.Current);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => f.Api.ListReceiptsAsync(Ledger, new("all"), cancellation.Token)); Assert.Empty(f.Requests); Assert.NotNull(f.Store.Current);
     }
 
     private static HttpResponseMessage ReadPayload(string operation) => Json(operation switch {

@@ -29,7 +29,22 @@ public sealed class TaxRateRequestException(HttpStatusCode status, string? code,
 
 public sealed partial class MonetailApiClient
 {
-    public async Task<TaxRatesInfo> ListTaxRatesAsync(string access, Guid ledgerId, CancellationToken token = default)
+    public Task<TaxRatesInfo> ListTaxRatesAsync(Guid ledgerId, CancellationToken token = default) =>
+        Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
+        {
+            var result = await TaxRates.GetAsync(async cacheToken =>
+            {
+                var history = await FetchTaxRatesAsync(access, ledgerId, cacheToken);
+                Session.EnsureCurrentContext();
+                return history;
+            }, cancellation);
+            Session.EnsureCurrentContext();
+            return result;
+        }, token);
+
+    public void ClearTaxRateHistory() => TaxRates.Clear();
+
+    private async Task<TaxRatesInfo> FetchTaxRatesAsync(string access, Guid ledgerId, CancellationToken token)
     {
         ReceiptQueries.Id(ledgerId, "ledgerId");
         // 全履歴に件数制限を作らない。Decimal文字列/NULLの厳密な読取を既存の逐次JSON処理と共用する。

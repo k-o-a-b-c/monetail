@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Monetail.Windows.Client.Tests;
 
-public sealed partial class ReceiptsWorkspaceTests
+public sealed partial class ReceiptsClientTests
 {
     [Theory]
     [InlineData(ReceiptWriteOperation.Update, false)] [InlineData(ReceiptWriteOperation.Update, true)]
