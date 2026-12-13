@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Monetail.Windows.Client.Tests;
 
-public sealed partial class TransfersWorkspaceTests
+public sealed partial class TransfersClientTests
 {
     [Theory]
     [InlineData("fraction", "transactionAt")] [InlineData("null-name", "name")] [InlineData("empty-name", "name")]
@@ -38,21 +38,18 @@ public sealed partial class TransfersWorkspaceTests
     public async Task TransferWriteRejectsDifferentLedgerOrOperationBeforeAnyHttp(TransferWriteOperation operation)
     {
         var request = TransferRequest(operation); using var f = new TransferWriteFixture((_, _) => throw new InvalidOperationException());
-        var other = new TransfersWorkspace(f.Api, Guid.NewGuid());
-        foreach (var target in new[] { f.Workspace, other })
+        foreach (var target in new[] { Ledger, Guid.NewGuid() })
         {
             foreach (var called in Enum.GetValues<TransferWriteOperation>())
             {
-                if (target == f.Workspace && called == operation) continue;
+                if (target == Ledger && called == operation) continue;
                 var error = await Assert.ThrowsAsync<TransferInputException>(() => called switch {
-                    TransferWriteOperation.Create => target.CreateAsync(request), TransferWriteOperation.Update => target.UpdateAsync(request), _ => target.DeleteAsync(request)
+                    TransferWriteOperation.Create => f.Api.CreateTransferAsync(target, request),
+                    TransferWriteOperation.Update => f.Api.UpdateTransferAsync(target, request),
+                    _ => f.Api.DeleteTransferAsync(target, request)
                 }); Assert.Equal("requestId", error.Field);
             }
         }
-        // Transportを直接使う呼出しでも、異なる操作への要求流用を防ぐ。
-        if (operation != TransferWriteOperation.Create) await Assert.ThrowsAsync<TransferInputException>(() => f.Api.CreateTransferAsync("old", request));
-        if (operation != TransferWriteOperation.Update) await Assert.ThrowsAsync<TransferInputException>(() => f.Api.UpdateTransferAsync("old", request));
-        if (operation != TransferWriteOperation.Delete) await Assert.ThrowsAsync<TransferInputException>(() => f.Api.DeleteTransferAsync("old", request));
         Assert.Empty(f.Requests);
     }
 
@@ -77,7 +74,7 @@ public sealed partial class TransfersWorkspaceTests
         foreach (var at in new[] { DateTime.SpecifyKind(DateTime.MinValue, kind), DateTime.SpecifyKind(At, kind), new DateTime(9999, 12, 31, 23, 59, 59, kind) })
         {
             using var f = new TransferWriteFixture((_, _) => Task.FromResult(TransferWritten(TransferWriteOperation.Create)));
-            await f.Workspace.CreateAsync(TransferWriteRequest.Create(Ledger, TransferSnapshot() with { TransactionAt = at }));
+            await f.Api.CreateTransferAsync(Ledger, TransferWriteRequest.Create(Ledger, TransferSnapshot() with { TransactionAt = at }));
             using var doc = JsonDocument.Parse(Assert.Single(f.Requests).Body);
             Assert.Equal(at.ToString("yyyy-MM-dd'T'HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture), doc.RootElement.GetProperty("transactionAt").GetString());
         }
@@ -89,7 +86,7 @@ public sealed partial class TransfersWorkspaceTests
     {
         var snapshot = TransferSnapshot() with { Name = " Ａ銀行　 ", Memo = memo, Amount = 1 };
         using var f = new TransferWriteFixture((_, _) => Task.FromResult(TransferWritten(TransferWriteOperation.Create)));
-        await f.Workspace.CreateAsync(TransferWriteRequest.Create(Ledger, snapshot)); using var doc = JsonDocument.Parse(Assert.Single(f.Requests).Body);
+        await f.Api.CreateTransferAsync(Ledger, TransferWriteRequest.Create(Ledger, snapshot)); using var doc = JsonDocument.Parse(Assert.Single(f.Requests).Body);
         Assert.Equal(snapshot.Name, doc.RootElement.GetProperty("name").GetString()); Assert.Equal(memo is "" ? null : memo, doc.RootElement.GetProperty("memo").GetString()); Assert.Equal(memo, snapshot.Memo);
     }
 
@@ -98,7 +95,7 @@ public sealed partial class TransfersWorkspaceTests
     {
         var text = string.Concat(Enumerable.Repeat("😀", 50)); var input = TransferSnapshot() with { Name = text, Memo = text, FromPaymentMethodId = Guid.CreateVersion7() };
         using var f = new TransferWriteFixture((_, _) => Task.FromResult(TransferWritten(TransferWriteOperation.Create)));
-        await f.Workspace.CreateAsync(TransferWriteRequest.Create(Ledger, input)); using var doc = JsonDocument.Parse(Assert.Single(f.Requests).Body);
+        await f.Api.CreateTransferAsync(Ledger, TransferWriteRequest.Create(Ledger, input)); using var doc = JsonDocument.Parse(Assert.Single(f.Requests).Body);
         Assert.Equal(text, doc.RootElement.GetProperty("name").GetString()); Assert.Equal(text, doc.RootElement.GetProperty("memo").GetString());
         Assert.Equal(input.FromPaymentMethodId, doc.RootElement.GetProperty("fromPaymentMethodId").GetGuid());
         Assert.Throws<ArgumentNullException>(() => TransferWriteRequest.Create(Ledger, null!)); Assert.Throws<ArgumentNullException>(() => TransferWriteRequest.Update(Ledger, Transfer, Revision, null!));
@@ -109,7 +106,7 @@ public sealed partial class TransfersWorkspaceTests
     public async Task TransferWriteNameAndMemoAcceptInclusiveLengthLimits(int length)
     {
         var text = new string('名', length); using var f = new TransferWriteFixture((_, _) => Task.FromResult(TransferWritten(TransferWriteOperation.Create)));
-        await f.Workspace.CreateAsync(TransferWriteRequest.Create(Ledger, TransferSnapshot() with { Name = text, Memo = text }));
+        await f.Api.CreateTransferAsync(Ledger, TransferWriteRequest.Create(Ledger, TransferSnapshot() with { Name = text, Memo = text }));
         using var doc = JsonDocument.Parse(Assert.Single(f.Requests).Body); Assert.Equal(text, doc.RootElement.GetProperty("name").GetString()); Assert.Equal(text, doc.RootElement.GetProperty("memo").GetString());
     }
 }

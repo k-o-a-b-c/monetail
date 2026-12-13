@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Monetail.Windows.Client.Tests;
 
-public sealed partial class ReceiptsWorkspaceTests
+public sealed partial class ReceiptsClientTests
 {
     // LedgerApiFault.Bodyのreasonなし分岐と同じ5項目。nullable項目も省略しない。
     private static JsonObject LedgerConflictBody(string code, JsonNode? latest, bool withMetadata = false) => new()

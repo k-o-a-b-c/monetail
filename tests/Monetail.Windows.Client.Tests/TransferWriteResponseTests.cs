@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Monetail.Windows.Client.Tests;
 
-public sealed partial class TransfersWorkspaceTests
+public sealed partial class TransfersClientTests
 {
     [Theory]
     [InlineData(false)] [InlineData(true)]
@@ -16,7 +16,7 @@ public sealed partial class TransfersWorkspaceTests
     {
         var path = $"/ledgers/{Ledger:D}/transfers/{CreatedTransfer:D}".ToUpperInvariant().Replace("/LEDGERS/", "/ledgers/").Replace("/TRANSFERS/", "/transfers/");
         using var f = new TransferWriteFixture((_, _) => Task.FromResult(TransferWritten(TransferWriteOperation.Create, (absolute ? "https://synthetic-transfer-write.example" : "") + path)));
-        var result = await f.Workspace.CreateAsync(TransferRequest(TransferWriteOperation.Create)); Assert.Equal(CreatedTransfer, result.TransferId);
+        var result = await f.Api.CreateTransferAsync(Ledger, TransferRequest(TransferWriteOperation.Create)); Assert.Equal(CreatedTransfer, result.TransferId);
         Assert.Single(typeof(TransferCreatedInfo).GetProperties()); Assert.Single(f.Requests);
     }
 
@@ -43,7 +43,7 @@ public sealed partial class TransfersWorkspaceTests
             if (invalid != "missing") response.Headers.TryAddWithoutValidation("Location", invalid == "duplicate" ? [path, path] : new[] { location });
             return Task.FromResult(response);
         });
-        var request = TransferRequest(TransferWriteOperation.Create); var error = await Assert.ThrowsAsync<TransferWriteUncertainException>(() => f.Workspace.CreateAsync(request));
+        var request = TransferRequest(TransferWriteOperation.Create); var error = await Assert.ThrowsAsync<TransferWriteUncertainException>(() => f.Api.CreateTransferAsync(Ledger, request));
         Assert.Equal(TransferWriteFailureKind.InvalidResponse, error.Kind); Assert.Null(request.TransferId); Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
     }
 
@@ -99,7 +99,7 @@ public sealed partial class TransfersWorkspaceTests
             default: payload["code"] = "request_conflict"; break;
         }
         using var f = new TransferWriteFixture((_, _) => Task.FromResult(Json(payload, HttpStatusCode.Conflict)));
-        var error = await Assert.ThrowsAsync<TransferWriteUncertainException>(() => f.Workspace.UpdateAsync(TransferRequest(TransferWriteOperation.Update)));
+        var error = await Assert.ThrowsAsync<TransferWriteUncertainException>(() => f.Api.UpdateTransferAsync(Ledger, TransferRequest(TransferWriteOperation.Update)));
         Assert.Equal(TransferWriteFailureKind.InvalidResponse, error.Kind); Assert.Single(f.Requests);
     }
 
@@ -118,7 +118,7 @@ public sealed partial class TransfersWorkspaceTests
     public async Task TransferWriteConfirmedErrorsKeepFieldAndPermissionsButNoPrivateLatest(int status, string code)
     {
         using var f = new TransferWriteFixture((_, _) => Task.FromResult(Json(new { code, message = "非公開SQL", field = "amount", latest = "非公開", permissions = new { currentRole = "Viewer", myPersonId = Owner } }, (HttpStatusCode)status)));
-        var error = await Assert.ThrowsAsync<TransferRequestException>(() => f.Workspace.UpdateAsync(TransferRequest(TransferWriteOperation.Update)));
+        var error = await Assert.ThrowsAsync<TransferRequestException>(() => f.Api.UpdateTransferAsync(Ledger, TransferRequest(TransferWriteOperation.Update)));
         Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal("amount", error.Field); Assert.Null(error.LatestTransfer); Assert.DoesNotContain("SQL", error.Message);
         if (status is 403 or 404) Assert.Equal(new("Viewer", Owner), error.Permissions); else Assert.Null(error.Permissions);
         Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
@@ -134,8 +134,8 @@ public sealed partial class TransfersWorkspaceTests
             var payload = JsonSerializer.Serialize(status == HttpStatusCode.Conflict ? TransferConflict("request_conflict", null) : (object)new { code = "forbidden" }, Web);
             var bytes = Encoding.UTF8.GetBytes(new string(' ', length - Encoding.UTF8.GetByteCount(payload)) + payload);
             using var f = new TransferWriteFixture((_, _) => Task.FromResult(new HttpResponseMessage(status) { Content = chunked ? new StreamContent(new ChunkStream(bytes)) : new ByteArrayContent(bytes) }));
-            if (length == 65536) Assert.Equal(status, (await Assert.ThrowsAsync<TransferRequestException>(() => f.Workspace.DeleteAsync(TransferRequest(TransferWriteOperation.Delete)))).StatusCode);
-            else Assert.Equal(TransferWriteFailureKind.InvalidResponse, (await Assert.ThrowsAsync<TransferWriteUncertainException>(() => f.Workspace.DeleteAsync(TransferRequest(TransferWriteOperation.Delete)))).Kind);
+            if (length == 65536) Assert.Equal(status, (await Assert.ThrowsAsync<TransferRequestException>(() => f.Api.DeleteTransferAsync(Ledger, TransferRequest(TransferWriteOperation.Delete)))).StatusCode);
+            else Assert.Equal(TransferWriteFailureKind.InvalidResponse, (await Assert.ThrowsAsync<TransferWriteUncertainException>(() => f.Api.DeleteTransferAsync(Ledger, TransferRequest(TransferWriteOperation.Delete)))).Kind);
             Assert.Single(f.Requests);
         }
     }
@@ -146,7 +146,7 @@ public sealed partial class TransfersWorkspaceTests
         foreach (var text in new[] { TransferConflict("revision_conflict", Detail()).ToJsonString(), "{", "[]", "null", "{\"code\":\"request_conflict\",\"code\":\"request_conflict\",\"latest\":null}" })
         {
             using var f = new TransferWriteFixture((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Conflict) { Content = new StringContent(text) }));
-            Assert.Equal(TransferWriteFailureKind.InvalidResponse, (await Assert.ThrowsAsync<TransferWriteUncertainException>(() => f.Workspace.CreateAsync(TransferRequest(TransferWriteOperation.Create)))).Kind);
+            Assert.Equal(TransferWriteFailureKind.InvalidResponse, (await Assert.ThrowsAsync<TransferWriteUncertainException>(() => f.Api.CreateTransferAsync(Ledger, TransferRequest(TransferWriteOperation.Create)))).Kind);
         }
     }
 

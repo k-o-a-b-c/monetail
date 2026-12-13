@@ -27,21 +27,23 @@ public sealed class ReceiptRequestException(HttpStatusCode status, string? code,
 
 public sealed partial class MonetailApiClient
 {
-    public async Task<ReceiptListInfo> ListReceiptsAsync(string access, Guid ledgerId, ReceiptListQuery query, CancellationToken token = default)
-    {
-        var page = await SendReceiptAsync<ReceiptPagePayload>($"{ReceiptPath(ledgerId)}/receipts?{query.Query}", access, token, stream: true);
-        if (page.Receipts is null || page.Receipts.Select(row => row.ReceiptId).Distinct().Count() != page.Receipts.Count ||
-            query.FocusReceiptId is Guid focus && (page.Receipts.Count == 0 || page.Receipts[0].ReceiptId != focus))
-            throw new ApiConnectionException();
-        foreach (var row in page.Receipts) CheckReceiptText(row.ShopName, row.ShopLocation);
-        return new(page.Receipts.Select(row => row with { Memo = ReceiptMemoValue.Normalize(row.Memo) }).ToArray(), page.NextCursor);
-    }
-    public async Task<ReceiptInfo> GetReceiptAsync(string access, Guid ledgerId, Guid receiptId, CancellationToken token = default)
-    {
-        ReceiptQueries.Id(receiptId, "receiptId");
-        var receipt = await SendReceiptAsync<ReceiptInfo>($"{ReceiptPath(ledgerId)}/receipts/{receiptId:D}", access, token, stream: true);
-        return ValidateReceipt(receipt, receiptId);
-    }
+    public Task<ReceiptListInfo> ListReceiptsAsync(Guid ledgerId, ReceiptListQuery query, CancellationToken token = default) =>
+        Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
+        {
+            var page = await SendReceiptAsync<ReceiptPagePayload>($"{ReceiptPath(ledgerId)}/receipts?{query.Query}", access, cancellation, stream: true);
+            if (page.Receipts is null || page.Receipts.Select(row => row.ReceiptId).Distinct().Count() != page.Receipts.Count ||
+                query.FocusReceiptId is Guid focus && (page.Receipts.Count == 0 || page.Receipts[0].ReceiptId != focus))
+                throw new ApiConnectionException();
+            foreach (var row in page.Receipts) CheckReceiptText(row.ShopName, row.ShopLocation);
+            return new ReceiptListInfo(page.Receipts.Select(row => row with { Memo = ReceiptMemoValue.Normalize(row.Memo) }).ToArray(), page.NextCursor);
+        }, token);
+    public Task<ReceiptInfo> GetReceiptAsync(Guid ledgerId, Guid receiptId, CancellationToken token = default) =>
+        Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
+        {
+            ReceiptQueries.Id(receiptId, "receiptId");
+            var receipt = await SendReceiptAsync<ReceiptInfo>($"{ReceiptPath(ledgerId)}/receipts/{receiptId:D}", access, cancellation, stream: true);
+            return ValidateReceipt(receipt, receiptId);
+        }, token);
     private static ReceiptInfo ValidateReceipt(ReceiptInfo receipt, Guid receiptId)
     {
         if (receipt.ReceiptId != receiptId || receipt.Groups is null || receipt.Groups.Any(g => g is null || g.Details is null) ||
@@ -66,19 +68,21 @@ public sealed partial class MonetailApiClient
             }).ToArray()
         };
     }
-    public async Task<ReceiptSuggestionsInfo> GetReceiptSuggestionsAsync(string access, Guid ledgerId, ReceiptSuggestionQuery query, CancellationToken token = default)
-    {
-        var result = await SendReceiptAsync<ReceiptSuggestionsPayload>($"{ReceiptPath(ledgerId)}/receipt-suggestions?{query.Query}", access, token);
-        if (result.Suggestions is null || result.Suggestions.Distinct(StringComparer.Ordinal).Count() != result.Suggestions.Count) throw new ApiConnectionException();
-        return new(result.Suggestions.ToArray(), result.HasMore);
-    }
-    public async Task<ReceiptAutofillInfo> GetReceiptAutofillAsync(string access, Guid ledgerId, ReceiptAutofillQuery query, CancellationToken token = default)
-    {
-        var result = await SendReceiptAsync<ReceiptAutofillInfo>($"{ReceiptPath(ledgerId)}/receipt-autofill?{query.Query}", access, token);
-        if (result.TaxInclusionMode is null != (result.TaxRoundingMode is null)) throw new ApiConnectionException();
-        if (result.TaxInclusionMode is int inclusion) CheckReceiptTax(inclusion, result.TaxRoundingMode!);
-        return result;
-    }
+    public Task<ReceiptSuggestionsInfo> GetReceiptSuggestionsAsync(Guid ledgerId, ReceiptSuggestionQuery query, CancellationToken token = default) =>
+        Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
+        {
+            var result = await SendReceiptAsync<ReceiptSuggestionsPayload>($"{ReceiptPath(ledgerId)}/receipt-suggestions?{query.Query}", access, cancellation);
+            if (result.Suggestions is null || result.Suggestions.Distinct(StringComparer.Ordinal).Count() != result.Suggestions.Count) throw new ApiConnectionException();
+            return new ReceiptSuggestionsInfo(result.Suggestions.ToArray(), result.HasMore);
+        }, token);
+    public Task<ReceiptAutofillInfo> GetReceiptAutofillAsync(Guid ledgerId, ReceiptAutofillQuery query, CancellationToken token = default) =>
+        Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
+        {
+            var result = await SendReceiptAsync<ReceiptAutofillInfo>($"{ReceiptPath(ledgerId)}/receipt-autofill?{query.Query}", access, cancellation);
+            if (result.TaxInclusionMode is null != (result.TaxRoundingMode is null)) throw new ApiConnectionException();
+            if (result.TaxInclusionMode is int inclusion) CheckReceiptTax(inclusion, result.TaxRoundingMode!);
+            return result;
+        }, token);
     private Task<T> SendReceiptAsync<T>(string path, string access, CancellationToken token, bool stream = false) where T : class =>
         SendResponseAsync<T>(HttpMethod.Get, path, access, token,
             stream ? ReceiptJson.ReadAsync<T> : async (content, ct) => ReceiptJson.Read<T>(await ReadBoundedAsync(content, ct)),

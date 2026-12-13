@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Monetail.Windows.Client.Tests;
 
-public sealed partial class TransfersWorkspaceTests
+public sealed partial class TransfersClientTests
 {
     [Theory]
     [InlineData(false)] [InlineData(true)]
@@ -17,7 +17,7 @@ public sealed partial class TransfersWorkspaceTests
         var rows = Enumerable.Range(0, 100).Select(_ => Summary(Guid.NewGuid()) with { Name = new string('名', 100), Memo = new string('記', 100) }).ToArray();
         var bytes = JsonSerializer.SerializeToUtf8Bytes(Page(rows, "opaque-cursor"), Web); Assert.True(bytes.Length > 65536);
         using var f = new Fixture(_ => new(HttpStatusCode.OK) { Content = chunked ? new StreamContent(new ChunkStream(bytes)) : new ByteArrayContent(bytes) });
-        var result = await f.Workspace.ListAsync(new("all")); Assert.Equal(rows, result.Transfers); Assert.Equal("opaque-cursor", result.NextCursor); Assert.Single(f.Requests);
+        var result = await f.Api.ListTransfersAsync(Ledger, new("all")); Assert.Equal(rows, result.Transfers); Assert.Equal("opaque-cursor", result.NextCursor); Assert.Single(f.Requests);
     }
 
     [Theory]
@@ -26,7 +26,7 @@ public sealed partial class TransfersWorkspaceTests
     {
         var bytes = Encoding.UTF8.GetBytes(new string(' ', 70000) + JsonSerializer.Serialize(Detail(), Web));
         using var f = new Fixture(_ => new(HttpStatusCode.OK) { Content = chunked ? new StreamContent(new ChunkStream(bytes)) : new ByteArrayContent(bytes) });
-        Assert.Equal(Detail() with { Memo = null }, await f.Workspace.GetAsync(Transfer)); Assert.Single(f.Requests);
+        Assert.Equal(Detail() with { Memo = null }, await f.Api.GetTransferAsync(Ledger, Transfer)); Assert.Single(f.Requests);
     }
 
     [Theory]
@@ -51,7 +51,7 @@ public sealed partial class TransfersWorkspaceTests
     [InlineData(201)] [InlineData(204)] [InlineData(302)]
     public async Task TransferReadRejectsUnexpectedSuccessAndRedirectStatuses(int status)
     {
-        using var f = new Fixture(_ => Json(Page(), (HttpStatusCode)status)); await Assert.ThrowsAsync<ApiConnectionException>(() => f.Workspace.ListAsync(new("all"))); Assert.Single(f.Requests);
+        using var f = new Fixture(_ => Json(Page(), (HttpStatusCode)status)); await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ListTransfersAsync(Ledger, new("all"))); Assert.Single(f.Requests);
     }
 
     private sealed class ChunkStream(byte[] bytes, int? failAfter = null) : Stream

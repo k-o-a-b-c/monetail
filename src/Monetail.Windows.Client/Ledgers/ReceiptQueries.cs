@@ -1,5 +1,4 @@
 using System.Globalization;
-using Monetail.Windows.Client.Transport;
 
 namespace Monetail.Windows.Client.Ledgers;
 
@@ -96,28 +95,4 @@ internal static class ReceiptQueries
     internal static void Id(Guid id, string field) { if (id == Guid.Empty) throw new ReceiptInputException(field, "有効なIDを指定してください。"); }
     internal static void Text(string? text, string field) { if (text?.Length > 100) throw new ReceiptInputException(field, "100文字以内で指定してください。"); }
     internal static string Encode(params (string Key, string? Value)[] fields) => string.Join("&", fields.Where(f => f.Value is not null).Select(f => f.Key + "=" + Uri.EscapeDataString(f.Value!)));
-}
-
-/// <summary>認証更新を共用する窓口。再取得・自動業務再試行・キャッシュ更新はしない。</summary>
-public sealed class ReceiptsWorkspace(MonetailApiClient api, Guid ledgerId)
-{
-    public Task CreateAsync(ReceiptWriteRequest request, CancellationToken token = default) => WriteAsync(request, ReceiptWriteOperation.Create, token);
-    public Task UpdateAsync(ReceiptWriteRequest request, CancellationToken token = default) => WriteAsync(request, ReceiptWriteOperation.Update, token);
-    public Task DeleteAsync(ReceiptWriteRequest request, CancellationToken token = default) => WriteAsync(request, ReceiptWriteOperation.Delete, token);
-    private Task WriteAsync(ReceiptWriteRequest request, ReceiptWriteOperation operation, CancellationToken token)
-    {
-        request.CheckTarget(ledgerId, operation);
-        return api.Session.ExecuteAuthenticatedAsync(async (access, ct) =>
-        {
-            await api.WriteReceiptAsync(access, request, ct); return true;
-        }, token);
-    }
-    public Task<ReceiptListInfo> ListAsync(ReceiptListQuery query, CancellationToken token = default) =>
-        api.Session.ExecuteAuthenticatedAsync((access, ct) => api.ListReceiptsAsync(access, ledgerId, query, ct), token);
-    public Task<ReceiptInfo> GetAsync(Guid receiptId, CancellationToken token = default) =>
-        api.Session.ExecuteAuthenticatedAsync((access, ct) => api.GetReceiptAsync(access, ledgerId, receiptId, ct), token);
-    public Task<ReceiptSuggestionsInfo> SuggestAsync(ReceiptSuggestionQuery query, CancellationToken token = default) =>
-        api.Session.ExecuteAuthenticatedAsync((access, ct) => api.GetReceiptSuggestionsAsync(access, ledgerId, query, ct), token);
-    public Task<ReceiptAutofillInfo> AutofillAsync(ReceiptAutofillQuery query, CancellationToken token = default) =>
-        api.Session.ExecuteAuthenticatedAsync((access, ct) => api.GetReceiptAutofillAsync(access, ledgerId, query, ct), token);
 }

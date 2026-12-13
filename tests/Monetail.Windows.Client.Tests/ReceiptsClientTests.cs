@@ -11,7 +11,7 @@ using Xunit;
 
 namespace Monetail.Windows.Client.Tests;
 
-public sealed partial class ReceiptsWorkspaceTests
+public sealed partial class ReceiptsClientTests
 {
     private static readonly Guid Ledger = Guid.NewGuid(), Receipt = Guid.NewGuid(), Payment = Guid.NewGuid(), Owner = Guid.NewGuid();
     private static readonly DateTime At = new(2026, 11, 10, 23, 59, 59, DateTimeKind.Unspecified);
@@ -39,7 +39,7 @@ public sealed partial class ReceiptsWorkspaceTests
             Assert.Equal(Payment.ToString("D"), values["paymentMethodId"]); Assert.Equal(query.Q, values["q"]); Assert.Equal(query.Cursor, values["cursor"]);
             return Json(Page(cursor: "next/value"));
         });
-        var page = await f.Workspace.ListAsync(query); var row = Assert.Single(page.Receipts);
+        var page = await f.Api.ListReceiptsAsync(Ledger, query); var row = Assert.Single(page.Receipts);
         Assert.Equal(Summary(), row); Assert.Equal(DateTimeKind.Unspecified, row.TransactionAt.Kind); Assert.Equal("next/value", page.NextCursor);
         Assert.Null(row.ShopLocation); Assert.Null(row.Memo); Assert.Single(f.Requests);
     }
@@ -47,7 +47,7 @@ public sealed partial class ReceiptsWorkspaceTests
     [Fact]
     public async Task DetailKeepsEveryHierarchyAndDoesNotConvertLocalTimeOrNullTax()
     {
-        using var f = new Fixture(_ => Json(Detail())); var receipt = await f.Workspace.GetAsync(Receipt);
+        using var f = new Fixture(_ => Json(Detail())); var receipt = await f.Api.GetReceiptAsync(Ledger, Receipt);
         Assert.Equal(At, receipt.TransactionAt); Assert.Equal(DateTimeKind.Unspecified, receipt.TransactionAt.Kind);
         Assert.Null(receipt.ShopLocation); Assert.Null(receipt.Memo); Assert.Null(receipt.RecurrenceInterval); Assert.Null(receipt.RecurrenceUnit);
         var group = Assert.Single(receipt.Groups); Assert.Null(group.Memo); Assert.Equal(new[] { 7, 2 }, group.Details.Select(d => d.DisplayOrder));
@@ -63,10 +63,10 @@ public sealed partial class ReceiptsWorkspaceTests
             : Json(new { suggestions = new[] { "", " ", "スーパー", "ｽｰﾊﾟｰ" }, hasMore = false }));
         foreach (var kind in Enum.GetValues<ReceiptSuggestionKind>())
         {
-            var result = await f.Workspace.SuggestAsync(new(kind, kind == ReceiptSuggestionKind.ShopName ? null : "店舗", kind == ReceiptSuggestionKind.ItemName ? Guid.NewGuid() : null, "す"));
+            var result = await f.Api.GetReceiptSuggestionsAsync(Ledger, new(kind, kind == ReceiptSuggestionKind.ShopName ? null : "店舗", kind == ReceiptSuggestionKind.ItemName ? Guid.NewGuid() : null, "す"));
             Assert.Equal(new[] { "", " ", "スーパー", "ｽｰﾊﾟｰ" }, result.Suggestions); Assert.False(result.HasMore);
         }
-        Assert.Equal(new(null, null, null), await f.Workspace.AutofillAsync(new("店舗", new(2026, 11, 10)))); Assert.Equal(4, f.Requests.Count);
+        Assert.Equal(new(null, null, null), await f.Api.GetReceiptAutofillAsync(Ledger, new("店舗", new(2026, 11, 10)))); Assert.Equal(4, f.Requests.Count);
     }
 
     private static HttpResponseMessage Json(object payload, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(payload) };
@@ -75,10 +75,9 @@ public sealed partial class ReceiptsWorkspaceTests
     private sealed class Fixture : IDisposable
     {
         private readonly HttpClient http;
-        public PeopleWorkspaceTests.Store Store { get; } = new();
+        public PeopleClientTests.Store Store { get; } = new();
         public List<(string Uri, string? Bearer)> Requests { get; } = [];
         public MonetailApiClient Api { get; }
-        public ReceiptsWorkspace Workspace { get; }
         public Fixture(Func<HttpRequestMessage, HttpResponseMessage> respond) : this((request, _) => Task.FromResult(respond(request))) { }
         public Fixture(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond)
         {
@@ -87,7 +86,6 @@ public sealed partial class ReceiptsWorkspaceTests
                 Requests.Add((request.RequestUri!.OriginalString, request.Headers.Authorization?.Parameter)); return respond(request, token);
             }));
             Api = new(new ClientSession(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), http);
-            Workspace = new(Api, Ledger);
         }
         public void Dispose() => http.Dispose();
     }

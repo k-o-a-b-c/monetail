@@ -36,45 +36,53 @@ public sealed class PaymentMethodRequestException(HttpStatusCode status, string?
 public sealed partial class MonetailApiClient
 {
     private enum PaymentConflict { Collection, Row, Order }
-    public async Task<PaymentMethodsInfo> ListPaymentMethodsAsync(string access, Guid ledgerId, CancellationToken token = default)
-    {
-        using var json = await SendPaymentAsync(HttpMethod.Get, PaymentPath(ledgerId), access, null, PaymentConflict.Collection, token);
-        return ReadPayments(json.RootElement);
-    }
-    public async Task<PaymentMethodCreationInfo> CreatePaymentMethodAsync(string access, Guid ledgerId, PaymentMethodCreationDraft draft, CancellationToken token = default)
-    {
-        using var json = await SendPaymentAsync(HttpMethod.Post, PaymentPath(ledgerId), access,
-            new { draft.RequestId, draft.OwnerPersonId, draft.Input.Name, draft.Input.ValidFrom, draft.Input.ValidTo }, PaymentConflict.Collection, token);
-        var state = ReadPayments(json.RootElement);
-        var id = ReadUuidProperty(json.RootElement, "paymentMethodId");
-        if (!state.PaymentMethods.Any(row => row.PaymentMethodId == id && row.OwnerPersonId == draft.OwnerPersonId)) throw new ApiConnectionException();
-        return new(id, state);
-    }
-    public async Task<PaymentMethodsInfo> UpdatePaymentMethodAsync(string access, Guid ledgerId, PaymentMethodInfo row,
-        PaymentMethodChanges changes, CancellationToken token = default)
-    {
-        CheckPaymentRowIds(row);
-        using var json = await SendPaymentAsync(HttpMethod.Patch, $"{PaymentPath(ledgerId)}/{row.PaymentMethodId:N}", access,
-            changes.Body(row), PaymentConflict.Row, token, row);
-        return ReadPayments(json.RootElement);
-    }
-    public async Task<PaymentMethodsInfo> DeletePaymentMethodAsync(string access, Guid ledgerId, PaymentMethodInfo row, CancellationToken token = default)
-    {
-        CheckPaymentRowIds(row);
-        using var json = await SendPaymentAsync(HttpMethod.Delete, $"{PaymentPath(ledgerId)}/{row.PaymentMethodId:N}", access,
-            new { row.Revision }, PaymentConflict.Row, token, row);
-        return ReadPayments(json.RootElement);
-    }
-    public async Task<PaymentMethodsInfo> SavePaymentMethodOrderAsync(string access, Guid ledgerId, Guid ownerPersonId, Guid revision,
+    public Task<PaymentMethodsInfo> ListPaymentMethodsAsync(Guid ledgerId, CancellationToken token = default) =>
+        Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
+        {
+            using var json = await SendPaymentAsync(HttpMethod.Get, PaymentPath(ledgerId), access, null, PaymentConflict.Collection, cancellation);
+            return ReadPayments(json.RootElement);
+        }, token);
+    public Task<PaymentMethodCreationInfo> CreatePaymentMethodAsync(Guid ledgerId, PaymentMethodCreationDraft draft, CancellationToken token = default) =>
+        Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
+        {
+            using var json = await SendPaymentAsync(HttpMethod.Post, PaymentPath(ledgerId), access,
+                new { draft.RequestId, draft.OwnerPersonId, draft.Input.Name, draft.Input.ValidFrom, draft.Input.ValidTo }, PaymentConflict.Collection, cancellation);
+            var state = ReadPayments(json.RootElement);
+            var id = ReadUuidProperty(json.RootElement, "paymentMethodId");
+            if (!state.PaymentMethods.Any(row => row.PaymentMethodId == id && row.OwnerPersonId == draft.OwnerPersonId)) throw new ApiConnectionException();
+            return new PaymentMethodCreationInfo(id, state);
+        }, token);
+    public Task<PaymentMethodsInfo> UpdatePaymentMethodAsync(Guid ledgerId, PaymentMethodInfo row,
+        PaymentMethodChanges changes, CancellationToken token = default) =>
+        Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
+        {
+            CheckPaymentRowIds(row);
+            using var json = await SendPaymentAsync(HttpMethod.Patch, $"{PaymentPath(ledgerId)}/{row.PaymentMethodId:N}", access,
+                changes.Body(row), PaymentConflict.Row, cancellation, row);
+            return ReadPayments(json.RootElement);
+        }, token);
+    public Task<PaymentMethodsInfo> DeletePaymentMethodAsync(Guid ledgerId, PaymentMethodInfo row, CancellationToken token = default) =>
+        Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
+        {
+            CheckPaymentRowIds(row);
+            using var json = await SendPaymentAsync(HttpMethod.Delete, $"{PaymentPath(ledgerId)}/{row.PaymentMethodId:N}", access,
+                new { row.Revision }, PaymentConflict.Row, cancellation, row);
+            return ReadPayments(json.RootElement);
+        }, token);
+    public Task<PaymentMethodsInfo> SavePaymentMethodOrderAsync(Guid ledgerId, Guid ownerPersonId, Guid revision,
         IReadOnlyList<Guid> paymentMethodIds, CancellationToken token = default)
     {
-        PaymentMethodInput.CheckId(ownerPersonId, "ownerPersonId"); PaymentMethodInput.CheckId(revision, "revision");
         var ids = paymentMethodIds.ToArray();
-        if (ids.Any(id => id == Guid.Empty) || ids.Distinct().Count() != ids.Length)
-            throw new PaymentMethodInputException("paymentMethodIds", "支払方法のIDを重複なく指定してください。");
-        using var json = await SendPaymentAsync(HttpMethod.Put, $"{PaymentPath(ledgerId)}/order", access,
-            new { ownerPersonId, revision, paymentMethodIds = ids }, PaymentConflict.Order, token, owner: ownerPersonId);
-        return ReadPayments(json.RootElement);
+        return Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
+        {
+            PaymentMethodInput.CheckId(ownerPersonId, "ownerPersonId");
+            PaymentMethodInput.CheckId(revision, "revision");
+            if (ids.Any(id => id == Guid.Empty) || ids.Distinct().Count() != ids.Length)
+                throw new PaymentMethodInputException("paymentMethodIds", "支払方法のIDを重複なく指定してください。");
+            using var json = await SendPaymentAsync(HttpMethod.Put, $"{PaymentPath(ledgerId)}/order", access,
+                new { ownerPersonId, revision, paymentMethodIds = ids }, PaymentConflict.Order, cancellation, owner: ownerPersonId);
+            return ReadPayments(json.RootElement);
+        }, token);
     }
     private static void CheckPaymentRowIds(PaymentMethodInfo row)
     {

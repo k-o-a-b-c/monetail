@@ -14,13 +14,28 @@ public sealed class ReceiptWriteUncertainException(ReceiptWriteFailureKind kind)
 
 public sealed partial class MonetailApiClient
 {
-    public async Task WriteReceiptAsync(string access, ReceiptWriteRequest request, CancellationToken token = default)
+    public Task CreateReceiptAsync(Guid ledgerId, ReceiptWriteRequest request, CancellationToken token = default) =>
+        WriteReceiptAsync(ledgerId, request, ReceiptWriteOperation.Create, token);
+
+    public Task UpdateReceiptAsync(Guid ledgerId, ReceiptWriteRequest request, CancellationToken token = default) =>
+        WriteReceiptAsync(ledgerId, request, ReceiptWriteOperation.Update, token);
+
+    public Task DeleteReceiptAsync(Guid ledgerId, ReceiptWriteRequest request, CancellationToken token = default) =>
+        WriteReceiptAsync(ledgerId, request, ReceiptWriteOperation.Delete, token);
+
+    private Task WriteReceiptAsync(Guid ledgerId, ReceiptWriteRequest request, ReceiptWriteOperation operation, CancellationToken token)
+    {
+        request.CheckTarget(ledgerId, operation);
+        return Session.ExecuteAuthenticatedAsync((access, cancellation) => SendReceiptWriteAsync(access, request, cancellation), token);
+    }
+
+    private async Task<bool> SendReceiptWriteAsync(string access, ReceiptWriteRequest request, CancellationToken token)
     {
         var method = request.Operation switch { ReceiptWriteOperation.Create => HttpMethod.Post, ReceiptWriteOperation.Update => HttpMethod.Put, _ => HttpMethod.Delete };
         var path = $"{ReceiptPath(request.LedgerId)}/receipts" + (request.ReceiptId is Guid id ? $"/{id:D}" : "");
         try
         {
-            await SendResponseAsync(method, path, access, token, async (content, ct) =>
+            return await SendResponseAsync(method, path, access, token, async (content, ct) =>
             {
                 await using var stream = await content.ReadAsStreamAsync(ct);
                 if (await stream.ReadAsync(new byte[1], ct) != 0) throw new ApiConnectionException();

@@ -30,7 +30,7 @@ public sealed partial class MainWindow
     private async Task OpenInitialLedgerAsync(CancellationToken token)
     {
         var page = CurrentPage;
-        var destination = await connection.Ledgers.StartAsync(token);
+        var destination = await connection.Api.StartLedgersAsync(token);
         token.ThrowIfCancellationRequested();
         if (closed || !ReferenceEquals(CurrentPage, page))
             return;
@@ -128,7 +128,7 @@ public sealed partial class MainWindow
         var draft = creationDraft;
         return RunAsync(async () =>
         {
-            var opened = await connection.Ledgers.CreateAsync(draft!, lifetime.Token);
+            var opened = await connection.Api.CreateLedgerAsync(draft!, lifetime.Token);
             creationDraft = null;
             DisplayLedger(opened);
         });
@@ -192,7 +192,7 @@ public sealed partial class MainWindow
             return;
         await RunAsync(async () =>
     {
-        var opened = await connection.Ledgers.OpenAsync(ledgerId, lifetime.Token);
+        var opened = await connection.Api.OpenLedgerAsync(ledgerId, lifetime.Token);
         DisplayLedger(opened);
     });
     }
@@ -240,7 +240,7 @@ public sealed partial class MainWindow
         var page = CurrentPage;
         await RunAsync(async () =>
         {
-            var choices = await connection.Ledgers.ListAsync(lifetime.Token);
+            var choices = await connection.Api.ListLedgersAsync(lifetime.Token);
             var menu = new MenuFlyout();
             foreach (var ledger in choices)
             {

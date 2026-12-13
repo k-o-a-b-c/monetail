@@ -10,7 +10,7 @@ using Xunit;
 
 namespace Monetail.Windows.Client.Tests;
 
-public sealed class ParticipantsWorkspaceTests
+public sealed class ParticipantsClientTests
 {
     private static readonly Guid Ledger = Guid.NewGuid(), Me = Guid.NewGuid();
     private static readonly MemberInfo Own = new(Me, "同じ名前", "Admin", null, null, null, DateTimeOffset.UtcNow, Guid.NewGuid());
@@ -24,7 +24,7 @@ public sealed class ParticipantsWorkspaceTests
     {
         var reversed = Members with { Members = [Other, Own] };
         using var fixture = new Fixture(_ => Json(reversed));
-        var list = await fixture.Workspace.ListAsync();
+        var list = await fixture.Api.ListMembersAsync(Ledger);
         Assert.Equal(new[] { Other.AccountId, Me }, list.Members.Select(row => row.AccountId));
         Assert.Equal(2, list.Members.Count(row => row.DisplayName == "同じ名前"));
         Assert.Single(fixture.Requests);
@@ -33,7 +33,7 @@ public sealed class ParticipantsWorkspaceTests
     public async Task EditReadsMemberAndDisabledPersonCandidatesInOneRequest()
     {
         using var fixture = new Fixture(_ => Json(Edit));
-        var edit = await fixture.Workspace.EditAsync(Other.AccountId);
+        var edit = await fixture.Api.GetMemberEditAsync(Ledger, Other.AccountId);
         Assert.Equal(Other, edit.Member);
         Assert.False(edit.PersonCandidates[0].IsSelectable);
         Assert.True(edit.PersonCandidates[1].IsSelectable);
@@ -46,7 +46,7 @@ public sealed class ParticipantsWorkspaceTests
     {
         using var fixture = new Fixture(_ => Json(Members));
         var member = self ? Own : Other;
-        await fixture.Workspace.SaveAsync(member, self ? "Admin" : "Editor", null, Me);
+        await fixture.Api.UpdateMemberAsync(Ledger, member, self ? "Admin" : "Editor", null, Me);
         var request = Assert.Single(fixture.Requests);
         Assert.Equal(HttpMethod.Patch, request.Method);
         using var body = JsonDocument.Parse(request.Body!);
@@ -59,15 +59,15 @@ public sealed class ParticipantsWorkspaceTests
     public async Task SelfRoleChangeAndExclusionNeverSendRequests()
     {
         using var fixture = new Fixture(_ => Json(Members));
-        await Assert.ThrowsAsync<ArgumentException>(() => fixture.Workspace.SaveAsync(Own, "Viewer", null, Me));
-        await Assert.ThrowsAsync<InvalidOperationException>(async () => await fixture.Workspace.ExcludeAsync(Own, Me));
+        await Assert.ThrowsAsync<ArgumentException>(() => fixture.Api.UpdateMemberAsync(Ledger, Own, "Viewer", null, Me));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await fixture.Api.ExcludeMemberAsync(Ledger, Own, Me));
         Assert.Empty(fixture.Requests);
     }
     [Fact]
     public async Task ExclusionUsesRevisionBodyAndReturnsUpdatedList()
     {
         using var fixture = new Fixture(_ => Json(Members with { Members = [Own] }));
-        var updated = await fixture.Workspace.ExcludeAsync(Other, Me);
+        var updated = await fixture.Api.ExcludeMemberAsync(Ledger, Other, Me);
         Assert.Single(updated.Members);
         var request = Assert.Single(fixture.Requests);
         Assert.Equal(HttpMethod.Delete, request.Method);
@@ -77,7 +77,7 @@ public sealed class ParticipantsWorkspaceTests
     public async Task RevisionConflictCarriesCompleteEditSnapshotWithoutFetchingOrRetrying()
     {
         using var fixture = new Fixture(_ => Json(new { code = "revision_conflict", latest = Edit }, HttpStatusCode.Conflict));
-        var error = await Assert.ThrowsAsync<ParticipantRequestException>(() => fixture.Workspace.SaveAsync(Other, "Editor", null, Me));
+        var error = await Assert.ThrowsAsync<ParticipantRequestException>(() => fixture.Api.UpdateMemberAsync(Ledger, Other, "Editor", null, Me));
         Assert.Equal(Edit.Member, error.Latest!.Member);
         Assert.Equal(Edit.PersonCandidates, error.Latest.PersonCandidates);
         Assert.Single(fixture.Requests);
@@ -90,7 +90,7 @@ public sealed class ParticipantsWorkspaceTests
         latest["member"]!["displayName"] = null;
         using var fixture = new Fixture(_ => Json(new { code = "revision_conflict", latest }, HttpStatusCode.Conflict));
 
-        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Workspace.SaveAsync(Other, "Editor", null, Me));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.UpdateMemberAsync(Ledger, Other, "Editor", null, Me));
         Assert.Single(fixture.Requests);
     }
 
@@ -101,7 +101,7 @@ public sealed class ParticipantsWorkspaceTests
     public async Task PermissionFailureCarriesCurrentContextWithoutAnotherRequest(int status, string? role)
     {
         using var fixture = new Fixture(_ => Json(new { code = "forbidden", permissions = new { currentRole = role, myPersonId = (Guid?)null } }, (HttpStatusCode)status));
-        var error = await Assert.ThrowsAsync<ParticipantRequestException>(() => fixture.Workspace.ListAsync());
+        var error = await Assert.ThrowsAsync<ParticipantRequestException>(() => fixture.Api.ListMembersAsync(Ledger));
         Assert.Equal(role, error.Permissions!.CurrentRole);
         Assert.Null(error.Latest);
         Assert.Single(fixture.Requests);
@@ -113,7 +113,7 @@ public sealed class ParticipantsWorkspaceTests
     public async Task ConstraintsAndRateLimitAreTypedWithoutLosingAuthentication(int status, string? code, string? field)
     {
         using var fixture = new Fixture(_ => Json(new { code, field }, (HttpStatusCode)status));
-        var error = await Assert.ThrowsAsync<ParticipantRequestException>(() => fixture.Workspace.SaveAsync(Other, "Editor", null, Me));
+        var error = await Assert.ThrowsAsync<ParticipantRequestException>(() => fixture.Api.UpdateMemberAsync(Ledger, Other, "Editor", null, Me));
         Assert.Equal((HttpStatusCode)status, error.StatusCode);
         Assert.Equal(code, error.Code); Assert.Equal(field, error.Field);
         Assert.NotNull(fixture.Store.Current);
@@ -125,8 +125,8 @@ public sealed class ParticipantsWorkspaceTests
         var count = 0;
         using var fixture = new Fixture(_ => ++count == 1 ? new(HttpStatusCode.ServiceUnavailable) : Json(new { invitation = Invitation, invitations = new[] { Invitation } }));
         var draft = new LedgerInvitationDraft();
-        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Workspace.CreateInvitationAsync(draft));
-        Assert.Equal(Invitation, Assert.Single((await fixture.Workspace.CreateInvitationAsync(draft)).Invitations));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CreateInvitationAsync(Ledger, draft));
+        Assert.Equal(Invitation, Assert.Single((await fixture.Api.CreateInvitationAsync(Ledger, draft)).Invitations));
         Assert.Equal(fixture.Requests[0].Body, fixture.Requests[1].Body);
         Assert.Equal(draft.RequestId, JsonNode.Parse(fixture.Requests[1].Body!)!["requestId"]!.GetValue<Guid>());
         Assert.NotEqual(draft.RequestId, new LedgerInvitationDraft().RequestId);
@@ -136,8 +136,8 @@ public sealed class ParticipantsWorkspaceTests
     public async Task ExistingInvitationCanBeCopiedAndCancellationUsesResponseList()
     {
         using var fixture = new Fixture(request => request.Method == HttpMethod.Get ? Json(new LedgerInvitationsInfo([Invitation])) : Json(new LedgerInvitationsInfo([])));
-        Assert.Equal(Invitation.Url, Assert.Single((await fixture.Workspace.InvitationsAsync()).Invitations).Url);
-        Assert.Empty((await fixture.Workspace.CancelInvitationAsync(Invitation.InvitationId)).Invitations);
+        Assert.Equal(Invitation.Url, Assert.Single((await fixture.Api.ListInvitationsAsync(Ledger)).Invitations).Url);
+        Assert.Empty((await fixture.Api.CancelLedgerInvitationAsync(Ledger, Invitation.InvitationId)).Invitations);
         Assert.DoesNotContain("#token=", Invitation.ToString());
         Assert.DoesNotContain(Invitation.Url, Invitation.ToString());
         Assert.Equal(2, fixture.Requests.Count);
@@ -168,7 +168,7 @@ public sealed class ParticipantsWorkspaceTests
             case "date": member["joinedAtUtc"] = "invalid"; break;
         }
         using var fixture = new Fixture(_ => Json(json));
-        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Workspace.ListAsync());
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.ListMembersAsync(Ledger));
     }
     [Theory]
     [InlineData("https://other.example/ledger-invitation#token=")]
@@ -179,7 +179,7 @@ public sealed class ParticipantsWorkspaceTests
     public async Task InvitationCannotCopyForeignOriginOrAccountRegistrationLink(string prefix)
     {
         using var fixture = new Fixture(_ => Json(new LedgerInvitationsInfo([Invitation with { Url = prefix + new string('S', 43) }])));
-        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Workspace.InvitationsAsync());
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.ListInvitationsAsync(Ledger));
     }
     [Fact]
     public async Task TokenRefreshRetainsMemberWriteAndNeverRequestsAccountEnrollment()
@@ -189,7 +189,7 @@ public sealed class ParticipantsWorkspaceTests
             ? Json(new { access_token = "new", refresh_token = "new-refresh", token_type = "Bearer", expires_in = 900 })
             : first ? Reject() : Json(Members));
         HttpResponseMessage Reject() { first = false; return new(HttpStatusCode.Unauthorized); }
-        await fixture.Workspace.SaveAsync(Other, "Editor", null, Me);
+        await fixture.Api.UpdateMemberAsync(Ledger, Other, "Editor", null, Me);
         Assert.Equal(fixture.Requests[0].Body, fixture.Requests[2].Body);
         Assert.All(fixture.Requests, request => Assert.DoesNotContain("enrollment", request.Path));
     }
@@ -198,9 +198,9 @@ public sealed class ParticipantsWorkspaceTests
     private sealed class Fixture : IDisposable
     {
         private readonly HttpClient http;
-        internal PeopleWorkspaceTests.Store Store { get; } = new();
+        internal PeopleClientTests.Store Store { get; } = new();
         internal List<(HttpMethod Method, string Path, string? Body)> Requests { get; } = [];
-        internal ParticipantsWorkspace Workspace { get; }
+        internal MonetailApiClient Api { get; }
         internal Fixture(Func<HttpRequestMessage, HttpResponseMessage> respond)
         {
             var endpoint = ApiEndpoint.Parse("https://synthetic-api.example");
@@ -209,8 +209,7 @@ public sealed class ParticipantsWorkspaceTests
                 Requests.Add((request.Method, request.RequestUri!.AbsolutePath, request.Content?.ReadAsStringAsync().GetAwaiter().GetResult()));
                 return respond(request);
             }));
-            var api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), http);
-            Workspace = new(api, Ledger);
+            Api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), http);
         }
         public void Dispose() => http.Dispose();
     }

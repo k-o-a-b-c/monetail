@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Monetail.Windows.Client.Tests;
 
-public sealed partial class TransfersWorkspaceTests
+public sealed partial class TransfersClientTests
 {
     private static readonly Guid Ledger = Guid.NewGuid(), Transfer = Guid.NewGuid(), From = Guid.NewGuid(), To = Guid.NewGuid(), Owner = Guid.NewGuid(), Revision = Guid.NewGuid();
     private static readonly DateTime At = new(2026, 11, 10, 23, 59, 59, DateTimeKind.Unspecified);
@@ -26,13 +26,13 @@ public sealed partial class TransfersWorkspaceTests
             Assert.Equal(From.ToString("D"), values["paymentMethodId"]); Assert.Equal(query.Q, values["q"]); Assert.Equal(query.Cursor, values["cursor"]);
             return Json(Page(cursor: "next/value"));
         });
-        var page = await f.Workspace.ListAsync(query); Assert.Equal(Summary(), Assert.Single(page.Transfers)); Assert.Equal(DateTimeKind.Unspecified, page.Transfers[0].TransactionAt.Kind); Assert.Equal("next/value", page.NextCursor); Assert.Single(f.Requests);
+        var page = await f.Api.ListTransfersAsync(Ledger, query); Assert.Equal(Summary(), Assert.Single(page.Transfers)); Assert.Equal(DateTimeKind.Unspecified, page.Transfers[0].TransactionAt.Kind); Assert.Equal("next/value", page.NextCursor); Assert.Single(f.Requests);
     }
     [Fact]
     public async Task TransferDetailPreservesEightFieldsAndNormalizesOnlyEmptyMemo()
     {
         using var f = new Fixture(request => { Assert.Equal($"/ledgers/{Ledger:D}/transfers/{Transfer:D}", request.RequestUri!.AbsolutePath); return Json(Detail()); });
-        var result = await f.Workspace.GetAsync(Transfer); Assert.Equal(Detail() with { Memo = null }, result); Assert.Equal(DateTimeKind.Unspecified, result.TransactionAt.Kind); Assert.Single(f.Requests);
+        var result = await f.Api.GetTransferAsync(Ledger, Transfer); Assert.Equal(Detail() with { Memo = null }, result); Assert.Equal(DateTimeKind.Unspecified, result.TransactionAt.Kind); Assert.Single(f.Requests);
     }
 
     private static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value) };
@@ -41,17 +41,15 @@ public sealed partial class TransfersWorkspaceTests
     private sealed class Fixture : IDisposable
     {
         private readonly HttpClient http;
-        public PeopleWorkspaceTests.Store Store { get; } = new();
+        public PeopleClientTests.Store Store { get; } = new();
         public List<(string Uri, string? Bearer)> Requests { get; } = [];
         public MonetailApiClient Api { get; }
-        public TransfersWorkspace Workspace { get; }
         public Fixture(Func<HttpRequestMessage, HttpResponseMessage> respond) : this((request, _) => Task.FromResult(respond(request))) { }
         public Fixture(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond)
         {
             var endpoint = ApiEndpoint.Parse("https://synthetic-transfer.example");
             http = new(new Handler((request, token) => { Requests.Add((request.RequestUri!.OriginalString, request.Headers.Authorization?.Parameter)); return respond(request, token); }));
             Api = new(new ClientSession(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), http);
-            Workspace = new(Api, Ledger);
         }
         public void Dispose() => http.Dispose();
     }

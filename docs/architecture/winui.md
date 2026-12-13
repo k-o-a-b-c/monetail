@@ -47,7 +47,7 @@
 
 ## 接続と認証
 
-初回の`ConnectionSetupPage`と管理内の接続設定は、共通の`ConnectionSettingsView`を使う。双方向のx:Bind、Enter・IME・フォーカスはView、URLの生入力と検証・Commandは`ConnectionSettingsViewModel`が保持する。URLの解析・検証と接続確認・保存は認証ライブラリに委譲する。`ClientConnection` はホスト固有の設定を渡し、認証ライブラリが所有する現セッションに対応する `MonetailApiClient` を組み立てる。業務WorkspaceはAPIを受け取り、認証付き操作にはその `Session` を使う。認証復帰では保持中の画面コンテキストに現在のAPIを渡す。開発版は `%LOCALAPPDATA%\Monetail` を渡す。製品版の確定方針は[ローカル保存先](#windowsクライアントのローカル保存先)、認証情報の保存・分離は[Windows Clientの認証](windows-authentication.md#ライブラリとホスト)に従う。
+初回の`ConnectionSetupPage`と管理内の接続設定は、共通の`ConnectionSettingsView`を使う。双方向のx:Bind、Enter・IME・フォーカスはView、URLの生入力と検証・Commandは`ConnectionSettingsViewModel`が保持する。URLの解析・検証と接続確認・保存は認証ライブラリに委譲する。`ClientConnection` はホスト固有の設定を渡し、認証ライブラリが所有する現セッションに対応する `MonetailApiClient` を組み立てる。業務操作は `MonetailApiClient` の機能別partialを入口とし、事前検証・要求の組み立て・認証付き実行をまとめる。認証復帰では保持中の画面コンテキストに現在のAPIを渡す。開発版は `%LOCALAPPDATA%\Monetail` を渡す。製品版の確定方針は[ローカル保存先](#windowsクライアントのローカル保存先)、認証情報の保存・分離は[Windows Clientの認証](windows-authentication.md#ライブラリとホスト)に従う。
 
 税率履歴キャッシュと無効化通知の購読は、単一の認証セッションに対応する業務APIクライアントが所有する。認証の無効化通知ではそのキャッシュだけを同期的に消去し、認証処理へ再入しない。業務APIクライアントの破棄時に購読を解除し、取得中に認証が変わった場合や破棄後に届いた結果は採用しない。
 
@@ -59,13 +59,13 @@
 
 ### 認証後の家計簿一覧と認証復帰
 
-`LedgerWorkspace` は前回家計簿・所属一覧との通信を担当し、Shellは[認証後の画面遷移](../specs/winui/features/ledger-onboarding.md#認証後の画面遷移)と現在の家計簿を調停する。起動時と管理・設定で共用する一覧は表示・選択・操作通知を担当し、追加・編集のダイアログは必要時に生成する。作成の入力と要求IDはClientの下書きで扱う。
+`MonetailApiClient.StartLedgersAsync` は前回の家計簿を開き、履歴なしの場合に所属一覧を取得し、Shellは[認証後の画面遷移](../specs/winui/features/ledger-onboarding.md#認証後の画面遷移)と現在の家計簿を調停する。起動時と管理・設定で共用する一覧は表示・選択・操作通知を担当し、追加・編集のダイアログは必要時に生成する。作成の入力と要求IDはClientの下書きで扱う。
 
 家計簿一覧・管理の認証復帰は、Shellが本人・接続先を照合して元の画面へ引き渡す。退避する追加・編集と並び順変更の状態は、対象家計簿の現在の参加・権限の確認と分けて保持する。復帰の可否と操作条件は[家計簿画面の認証復帰](../specs/winui/features/ledger-onboarding.md#認証失効と復帰)を正本とする。現行実装との差は[画面台帳](../specs/winui/screen-inventory.md#起動認証家計簿)を参照する。
 
 ## 記録ホームと一覧
 
-確定仕様はレシート・振替・残高の3一覧と記録内で共有する支払メモパネル。共通フィルター・各一覧の取得と復帰は[記録ホーム](../specs/winui/features/record-home.md)、パネルの入力・保存・離脱は[支払メモ](../specs/winui/features/payment-memos.md)に従う。以下のクラス名・2一覧・4 Workspace・カーソル／focus経路は現行実装の説明であり、3一覧・月全件取得・パネルの実装完了を意味しない。
+確定仕様はレシート・振替・残高の3一覧と記録内で共有する支払メモパネル。共通フィルター・各一覧の取得と復帰は[記録ホーム](../specs/winui/features/record-home.md)、パネルの入力・保存・離脱は[支払メモ](../specs/winui/features/payment-memos.md)に従う。以下のクラス名・2一覧・カーソル／focus経路は現行実装の説明であり、3一覧・月全件取得・パネルの実装完了を意味しない。
 
 `RecordHomePage`が共通検索と各一覧の入力・フォーカス・IMEを扱う。家計簿単位の`RecordHomeViewModel`が共通検索の`RecordSearchState`と両一覧VMを持ち、Viewの再生成でも確定条件・下書き・行・選択・縦横位置を再利用する。共通キーワードは同じ入口から店名・振替名へ適用する。表示位置は一覧VMが保持し、Viewの`ListViewportController`が測定と適用を行う。
 
@@ -75,11 +75,11 @@
 
 ### 記録ホームの取得・マスタ更新の所有者
 
-`RecordHomeViewModel`が`RecordSearchState`と両一覧VMを生成し、既存Clientの4 Workspace（人物・支払方法・レシート・振替）を接続する。共有マスタの取得寿命もホームVMが所有する。一覧ごとの取消は共有取得の待機だけを中断し、もう一方が使う取得を取り消さない。通常のPage離脱はSuspendで行・選択・検索・表示位置を保持し、家計簿文脈の破棄ではDisposeで取得・両一覧を終了する。共有キャッシュの全消去は引き続きShell/Clientのコンテキスト破棄が担当し、ホーム単体のDisposeでは他画面のキャッシュを消さない。
+`RecordHomeViewModel`が`RecordSearchState`と両一覧VMを生成し、人物・支払方法・レシート・振替を現在の業務APIから取得する。共有マスタの取得寿命もホームVMが所有する。一覧ごとの取消は共有取得の待機だけを中断し、もう一方が使う取得を取り消さない。通常のPage離脱はSuspendで行・選択・検索・表示位置を保持し、家計簿文脈の破棄ではDisposeで取得・両一覧を終了する。共有キャッシュの全消去は引き続きShell/Clientのコンテキスト破棄が担当し、ホーム単体のDisposeでは他画面のキャッシュを消さない。
 
 `LedgerMasterCache.Changed`の購読はShellの1か所を維持する。Shellは現在の家計簿/Window寿命を確認して、ホームの`MastersChanged`と編集中Pageへ通知する。人物・支払方法の選択肢と一覧名称の再投影はホームが担当し、検索下書き・適用条件・行選択・表示位置は[記録ホームの候補仕様](../specs/winui/features/record-home.md#人物支払方法の選択候補dec-518)と[取得・更新仕様](../specs/winui/features/record-home.md#一覧の取得更新)に従って保持または更新する。ホームに新しい購読や中継イベントを作らず、破棄済み/他家計簿の通知は無視する。登録可否・認証エラーの遷移・画面間の通知はShellに残す。
 
-401で入力PageとホームVMを保持したまま接続設定を再読込すると、API/セッションが同じ接続先でも再生成される。Shellが本人・家計簿・接続先の一致を確認した後、ホームにも`Rebind`で現在のAPI/セッションを渡す。変更前の共有取得を中断し、既存一覧の取得世代で遅延応答を無効化する。行・選択・検索は作り直さず、再接続だけでは一覧GET/書込を始めない。入力Pageが復帰時に再取得したマスタを、後続の明示的な一覧取得でも共有する。別本人/接続先では従来どおり破棄する。
+401で入力PageとホームVMを保持したまま接続設定を再読込すると、API/セッションが同じ接続先でも再生成される。Shellが本人・家計簿・接続先の一致を確認した後、ホームにも`Rebind`で現在のAPIを渡す。変更前の共有取得を中断し、既存一覧の取得世代で遅延応答を無効化する。行・選択・検索は作り直さず、再接続だけでは一覧GET/書込を始めない。入力Pageが復帰時に再取得したマスタを、後続の明示的な一覧取得でも共有する。別本人/接続先では従来どおり破棄する。
 
 ### 一覧の取得・表示境界
 
@@ -101,7 +101,7 @@
 
 一覧行・選択・フィルター・操作可否・通知/検証結果・Commandは各VM、フォーカス/IME・ダイアログの生成/deferral/表示/解放はViewに置く。対応人物の候補可否はVMの値を正本とし、Viewで標準ComboBoxItemのIsEnabledへ反映する。候補の作り直し中は選択イベントを外し、UI再生成で選択値を消さない。保存値・旧revision・作成要求は既存Client DTO/Draftの**同じ参照**を用い、業務編集モデルやHTTPエラー分類を複製しない。名前/期間/選択値の生入力はUI用の値として保持し、正規化・検証は既存Clientへ委ねる。検証のfield/メッセージは一組から各近傍表示へ投影し、元の入力欄へフォーカスを戻す。
 
-`ManagementContext`は現在の本人/家計簿/接続先、共有の現在権限、既存Workspace、Windowの操作実行コールバックをまとめる。busyはWindowの表示用投影であり、別の保存処理を開始する状態機械にはしない。401再試行でClientが再構成されても、本人/接続先を照合した後にWorkspaceだけを再接続し、入力・版・作成要求を置き換えない。`IManagementFeature`はViewの読取/ダイアログ寿命を管理Pageへ渡す小さな契約に限定する。CRUDの認可・競合形式・順序保存が異なるため、汎用CRUD基底VMやService/DI/イベントバスは設けない。
+`ManagementContext`は現在の本人/家計簿/接続先、共有の現在権限、現在の業務API、Windowの操作実行コールバックをまとめる。busyはWindowの表示用投影であり、別の保存処理を開始する状態機械にはしない。401再試行でClientが再構成されても、本人/接続先を照合した後に業務APIの参照だけを差し替え、、入力・版・作成要求を置き換えない。`IManagementFeature`はViewの読取/ダイアログ寿命を管理Pageへ渡す小さな契約に限定する。CRUDの認可・競合形式・順序保存が異なるため、汎用CRUD基底VMやService/DI/イベントバスは設けない。
 
 通常の管理内移動と記録への復帰ではPage・購読・読取取消元を解放する。家計簿を開いている間はVMの一覧設定と必要な再送Draftを保持し、家計簿/本人/接続先の破棄時にまとめて解放する。招待の未完了発行Draftの保持・破棄条件は[招待画面](../specs/winui/features/invitations.md#画面遷移)と[権限喪失時の共通処理](../specs/winui/common/errors.md#権限喪失削除済み結果への再送)に従う。ダイアログの通常終了は入力と対象/要求参照を解放し、並び順のキャンセルは未保存順だけを破棄する。401では元の管理Page・実ダイアログ・VMを一時非表示で保持し、4種類の全入力Snapshotを作らない。初回の退避で従来どおり記録一覧とマスタを解除し、連続401では保持中の管理入力を上書きしない。
 
@@ -129,7 +129,7 @@
 
 ## Clientの通信とキャッシュ
 
-- `ClientSession.ExecuteAuthenticatedAsync`が認証更新・コンテキスト検証を共用する。WorkspacesとTransportが型付き契約を検証する。レシート・振替の一覧・詳細と全件税率履歴の成功本文はストリームで読み、候補・自動補完・エラー応答には既存の64 KiB上限を使う。権限情報や競合の最新データは型付きで返し、サーバー内部メッセージは画面へ渡さない。
+- `MonetailApiClient` は `ClientSession.ExecuteAuthenticatedAsync` の内側でHTTP送信と応答検証を行う。業務操作の公開メソッドにはアクセストークンを渡さない。レシート・振替の書込入口では家計簿と操作種別、参加者の更新・除外では本人操作の制約を照合する。レシート・振替の一覧・詳細と全件税率履歴の成功本文はストリームで読み、候補・自動補完・エラー応答には既存の64 KiB上限を使う。権限情報や競合の最新データは型付きで返し、サーバー内部メッセージは画面へ渡さない。
 - `ReceiptWriteRequest`・`TransferWriteRequest`は対象・操作・家計簿・requestId・更新版・送信JSONを固定する。認証更新後も同一要求を使用する。通信断・タイムアウト・異常な成功応答は確定失敗にしない。POSTのLocationから発行済みIDを得る。未取得の更新版は作らず、Clientから自動詳細GETや業務再送を行わない。
 
 ### 家計簿別マスタキャッシュ（DEC-255）

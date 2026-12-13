@@ -61,7 +61,7 @@ public sealed partial class MainWindow
         string? denied = null;
         try
         {
-            ledger = await connection.Ledgers.OpenAsync(ledger.LedgerId, token);
+            ledger = await connection.Api.OpenLedgerAsync(ledger.LedgerId, token);
             context.Reopened(ledger, connection.Api);
         }
         catch (LedgerRequestException error) when (error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)

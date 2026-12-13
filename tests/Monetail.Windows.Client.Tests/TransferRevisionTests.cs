@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Monetail.Windows.Client.Tests;
 
-public sealed partial class TransfersWorkspaceTests
+public sealed partial class TransfersClientTests
 {
     [Theory]
     [InlineData("detail", "v4")] [InlineData("detail", "v7")] [InlineData("detail", "v1")] [InlineData("detail", "variant")] [InlineData("detail", "empty")]
@@ -22,8 +22,8 @@ public sealed partial class TransfersWorkspaceTests
         using var f = new TransferWriteFixture((_, _) => Task.FromResult(operation == "detail" ? Json(latest) : Json(TransferConflict("revision_conflict", latest), HttpStatusCode.Conflict)));
         if (operation == "detail")
         {
-            if (kind == "v4") Assert.Equal(revision, (await f.Workspace.GetAsync(Transfer)).Revision);
-            else await Assert.ThrowsAsync<ApiConnectionException>(() => f.Workspace.GetAsync(Transfer));
+            if (kind == "v4") Assert.Equal(revision, (await f.Api.GetTransferAsync(Ledger, Transfer)).Revision);
+            else await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.GetTransferAsync(Ledger, Transfer));
         }
         else
         {
@@ -48,6 +48,6 @@ public sealed partial class TransfersWorkspaceTests
     {
         var latest = Detail() with { TransferId = Guid.CreateVersion7(), FromPaymentMethodId = Guid.CreateVersion7(), ToPaymentMethodId = Guid.CreateVersion7() };
         using var f = new TransferWriteFixture((_, _) => Task.FromResult(Json(latest)));
-        Assert.Equal(latest with { Memo = null }, await f.Workspace.GetAsync(latest.TransferId)); Assert.Single(f.Requests);
+        Assert.Equal(latest with { Memo = null }, await f.Api.GetTransferAsync(Ledger, latest.TransferId)); Assert.Single(f.Requests);
     }
 }

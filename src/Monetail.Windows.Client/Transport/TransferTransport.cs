@@ -22,33 +22,37 @@ public sealed class TransferRequestException(HttpStatusCode status, string? code
 
 public sealed partial class MonetailApiClient
 {
-    public async Task<TransferListInfo> ListTransfersAsync(string access, Guid ledgerId, TransferListQuery query, CancellationToken token = default)
-    {
-        var page = await SendTransferAsync<TransferPagePayload>($"{TransferPath(ledgerId)}/transfers?{query.Query}", access, token, stream: true);
-        if (page.Transfers is null || page.Transfers.Select(row => row.TransferId).Distinct().Count() != page.Transfers.Count ||
-            query.FocusTransferId is Guid focus && (page.Transfers.Count == 0 || page.Transfers[0].TransferId != focus)) throw new ApiConnectionException();
-        return new(page.Transfers.Select(row => row with { Memo = CheckTransfer(row.Name, row.FromPaymentMethodId, row.ToPaymentMethodId, row.Amount, row.Memo) }).ToArray(), page.NextCursor);
-    }
-    public async Task<TransferInfo> GetTransferAsync(string access, Guid ledgerId, Guid transferId, CancellationToken token = default)
-    {
-        TransferQueries.Id(transferId, "transferId");
-        var row = await SendTransferAsync<TransferInfo>($"{TransferPath(ledgerId)}/transfers/{transferId:D}", access, token, stream: true);
-        return ValidateTransfer(row, transferId);
-    }
-    public async Task<TransferSuggestionsInfo> GetTransferSuggestionsAsync(string access, Guid ledgerId, TransferSuggestionQuery query, CancellationToken token = default)
-    {
-        var suffix = query.Query;
-        var result = await SendTransferAsync<TransferSuggestionsPayload>($"{TransferPath(ledgerId)}/transfer-suggestions" + (suffix.Length == 0 ? "" : "?" + suffix), access, token);
-        if (result.Suggestions is null || result.Suggestions.Distinct(StringComparer.Ordinal).Count() != result.Suggestions.Count) throw new ApiConnectionException();
-        return new(result.Suggestions.ToArray(), result.HasMore);
-    }
-    public async Task<TransferAutofillInfo> GetTransferAutofillAsync(string access, Guid ledgerId, TransferAutofillQuery query, CancellationToken token = default)
-    {
-        var result = await SendTransferAsync<TransferAutofillInfo>($"{TransferPath(ledgerId)}/transfer-autofill?{query.Query}", access, token);
-        if (result.FromPaymentMethodId is null != (result.ToPaymentMethodId is null) ||
-            result.FromPaymentMethodId is Guid from && (from == result.ToPaymentMethodId || query.FromPaymentMethodId is Guid requested && from != requested)) throw new ApiConnectionException();
-        return result;
-    }
+    public Task<TransferListInfo> ListTransfersAsync(Guid ledgerId, TransferListQuery query, CancellationToken token = default) =>
+        Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
+        {
+            var page = await SendTransferAsync<TransferPagePayload>($"{TransferPath(ledgerId)}/transfers?{query.Query}", access, cancellation, stream: true);
+            if (page.Transfers is null || page.Transfers.Select(row => row.TransferId).Distinct().Count() != page.Transfers.Count ||
+                query.FocusTransferId is Guid focus && (page.Transfers.Count == 0 || page.Transfers[0].TransferId != focus)) throw new ApiConnectionException();
+            return new TransferListInfo(page.Transfers.Select(row => row with { Memo = CheckTransfer(row.Name, row.FromPaymentMethodId, row.ToPaymentMethodId, row.Amount, row.Memo) }).ToArray(), page.NextCursor);
+        }, token);
+    public Task<TransferInfo> GetTransferAsync(Guid ledgerId, Guid transferId, CancellationToken token = default) =>
+        Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
+        {
+            TransferQueries.Id(transferId, "transferId");
+            var row = await SendTransferAsync<TransferInfo>($"{TransferPath(ledgerId)}/transfers/{transferId:D}", access, cancellation, stream: true);
+            return ValidateTransfer(row, transferId);
+        }, token);
+    public Task<TransferSuggestionsInfo> GetTransferSuggestionsAsync(Guid ledgerId, TransferSuggestionQuery query, CancellationToken token = default) =>
+        Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
+        {
+            var suffix = query.Query;
+            var result = await SendTransferAsync<TransferSuggestionsPayload>($"{TransferPath(ledgerId)}/transfer-suggestions" + (suffix.Length == 0 ? "" : "?" + suffix), access, cancellation);
+            if (result.Suggestions is null || result.Suggestions.Distinct(StringComparer.Ordinal).Count() != result.Suggestions.Count) throw new ApiConnectionException();
+            return new TransferSuggestionsInfo(result.Suggestions.ToArray(), result.HasMore);
+        }, token);
+    public Task<TransferAutofillInfo> GetTransferAutofillAsync(Guid ledgerId, TransferAutofillQuery query, CancellationToken token = default) =>
+        Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
+        {
+            var result = await SendTransferAsync<TransferAutofillInfo>($"{TransferPath(ledgerId)}/transfer-autofill?{query.Query}", access, cancellation);
+            if (result.FromPaymentMethodId is null != (result.ToPaymentMethodId is null) ||
+                result.FromPaymentMethodId is Guid from && (from == result.ToPaymentMethodId || query.FromPaymentMethodId is Guid requested && from != requested)) throw new ApiConnectionException();
+            return result;
+        }, token);
     private Task<T> SendTransferAsync<T>(string path, string access, CancellationToken token, bool stream = false) where T : class =>
         SendResponseAsync<T>(HttpMethod.Get, path, access, token,
             stream ? TransferJson.ReadAsync<T> : async (content, ct) => TransferJson.Read<T>(await ReadBoundedAsync(content, ct)),

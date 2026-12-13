@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Monetail.Windows.Client.Tests;
 
-public sealed partial class ReceiptsWorkspaceTests
+public sealed partial class ReceiptsClientTests
 {
     [Theory]
     [InlineData("date", "transactionAt")] [InlineData("name", "shopName")] [InlineData("groups", "groups")]
@@ -48,13 +48,34 @@ public sealed partial class ReceiptsWorkspaceTests
         }
         finally { CultureInfo.CurrentCulture = saved; }
     }
-    [Fact]
-    public async Task RequestCannotBeSentThroughAnotherLedgerOrOperation()
+    [Theory]
+    [InlineData(ReceiptWriteOperation.Create)]
+    [InlineData(ReceiptWriteOperation.Update)]
+    [InlineData(ReceiptWriteOperation.Delete)]
+    public async Task RequestCannotBeSentThroughAnotherLedgerOrOperation(ReceiptWriteOperation operation)
     {
         using var f = new WriteFixture((_, _) => throw new InvalidOperationException());
-        await Assert.ThrowsAsync<ReceiptInputException>(() => f.Workspace.CreateAsync(ReceiptWriteRequest.Create(Guid.NewGuid(), Snapshot())));
-        await Assert.ThrowsAsync<ReceiptInputException>(() => f.Workspace.UpdateAsync(WriteRequest(ReceiptWriteOperation.Delete))); Assert.Empty(f.Requests);
+        var request = WriteRequest(operation);
+        foreach (var target in new[] { Ledger, Guid.NewGuid() })
+        {
+            foreach (var called in Enum.GetValues<ReceiptWriteOperation>())
+            {
+                if (target == Ledger && called == operation)
+                    continue;
+
+                var error = await Assert.ThrowsAsync<ReceiptInputException>(() => called switch
+                {
+                    ReceiptWriteOperation.Create => f.Api.CreateReceiptAsync(target, request),
+                    ReceiptWriteOperation.Update => f.Api.UpdateReceiptAsync(target, request),
+                    _ => f.Api.DeleteReceiptAsync(target, request)
+                });
+                Assert.Equal("requestId", error.Field);
+            }
+        }
+
+        Assert.Empty(f.Requests);
     }
+
     [Fact]
     public async Task ProactiveRefreshCannotChangeCapturedSnapshotAndNewAccountCannotSendIt()
     {

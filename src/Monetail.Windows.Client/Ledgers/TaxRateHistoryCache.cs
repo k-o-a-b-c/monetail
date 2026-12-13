@@ -4,7 +4,7 @@ using Monetail.Windows.Client.Transport;
 namespace Monetail.Windows.Client.Ledgers;
 
 /// <summary>接続先/認証セッション内で共有する全履歴。期限・ディスク保存・暗黙の再取得はない。</summary>
-public sealed class TaxRateHistoryCache
+internal sealed class TaxRateHistoryCache
 {
     private readonly object gate = new();
     private long generation;
@@ -62,21 +62,4 @@ public sealed class TaxRateHistoryCache
             void Reset() { lock (gate) if (generation == epoch) pending = null; }
         }
     }
-}
-
-public sealed class TaxRatesWorkspace(MonetailApiClient api, Guid ledgerId)
-{
-    // キャッシュヒットでも現在のログインコンテキストを検証。トークン更新では履歴を破棄しない。
-    public Task<TaxRatesInfo> ListAsync(CancellationToken token = default) =>
-        api.Session.ExecuteAuthenticatedAsync(async (access, ct) =>
-        {
-            var result = await api.TaxRates.GetAsync(async cacheToken =>
-            {
-                var history = await api.ListTaxRatesAsync(access, ledgerId, cacheToken);
-                api.Session.EnsureCurrentContext();
-                return history;
-            }, ct);
-            api.Session.EnsureCurrentContext();
-            return result;
-        }, token);
 }

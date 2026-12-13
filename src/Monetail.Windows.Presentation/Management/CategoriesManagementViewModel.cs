@@ -124,7 +124,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     {
         try
         {
-            var result = await Context.Categories.ListAsync(token);
+            var result = await Context.Api.ListCategoriesAsync(Context.Ledger.LedgerId, token);
             if (!token.IsCancellationRequested && !Context.IsDisposed)
                 Apply(result);
         }
@@ -210,7 +210,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
         {
             try
             {
-                var result = IsDeleting ? await Context.Categories.DeleteAsync(Editing!, Context.Token) : Editing is null ? (await Context.Categories.CreateAsync(Creation!, Context.Token)).State : await Context.Categories.UpdateAsync(Editing, new(input!.Name, input.IncomeExpense, input.TaxCategoryCode, new(input.ValidFrom), new(input.ValidTo)), Context.Token);
+                var result = IsDeleting ? await Context.Api.DeleteCategoryAsync(Context.Ledger.LedgerId, Editing!, Context.Token) : Editing is null ? (await Context.Api.CreateCategoryAsync(Context.Ledger.LedgerId, Creation!, Context.Token)).State : await Context.Api.UpdateCategoryAsync(Context.Ledger.LedgerId, Editing, new(input!.Name, input.IncomeExpense, input.TaxCategoryCode, new(input.ValidFrom), new(input.ValidTo)), Context.Token);
                 Apply(result);
                 saved = !Context.IsDisposed;
             }
@@ -341,7 +341,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
         {
             try
             {
-                Apply(await Context.Categories.SaveOrderAsync(revision, ids, Context.Token));
+                Apply(await Context.Api.SaveCategoryOrderAsync(Context.Ledger.LedgerId, revision, ids, Context.Token));
                 FinishOrder();
             }
             catch (CategoryRequestException error)
@@ -409,7 +409,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
         {
             try
             {
-                Apply(await Context.Categories.ListAsync(token));
+                Apply(await Context.Api.ListCategoriesAsync(Context.Ledger.LedgerId, token));
             }
             catch (CategoryRequestException error) when (error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
             {

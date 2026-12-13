@@ -15,20 +15,22 @@ public sealed class TransferWriteUncertainException(TransferWriteFailureKind kin
 
 public sealed partial class MonetailApiClient
 {
-    public async Task<TransferCreatedInfo> CreateTransferAsync(string access, TransferWriteRequest request, CancellationToken token = default)
+    public async Task<TransferCreatedInfo> CreateTransferAsync(Guid ledgerId, TransferWriteRequest request, CancellationToken token = default) =>
+        new((await WriteTransferAsync(ledgerId, request, TransferWriteOperation.Create, token))!.Value);
+
+    public Task UpdateTransferAsync(Guid ledgerId, TransferWriteRequest request, CancellationToken token = default) =>
+        WriteTransferAsync(ledgerId, request, TransferWriteOperation.Update, token);
+
+    public Task DeleteTransferAsync(Guid ledgerId, TransferWriteRequest request, CancellationToken token = default) =>
+        WriteTransferAsync(ledgerId, request, TransferWriteOperation.Delete, token);
+
+    private Task<Guid?> WriteTransferAsync(Guid ledgerId, TransferWriteRequest request, TransferWriteOperation operation, CancellationToken token)
     {
-        request.CheckTarget(request.LedgerId, TransferWriteOperation.Create);
-        return new((await WriteTransferAsync(access, request, token))!.Value);
+        request.CheckTarget(ledgerId, operation);
+        return Session.ExecuteAuthenticatedAsync((access, cancellation) => SendTransferWriteAsync(access, request, cancellation), token);
     }
-    public async Task UpdateTransferAsync(string access, TransferWriteRequest request, CancellationToken token = default)
-    {
-        request.CheckTarget(request.LedgerId, TransferWriteOperation.Update); await WriteTransferAsync(access, request, token);
-    }
-    public async Task DeleteTransferAsync(string access, TransferWriteRequest request, CancellationToken token = default)
-    {
-        request.CheckTarget(request.LedgerId, TransferWriteOperation.Delete); await WriteTransferAsync(access, request, token);
-    }
-    private async Task<Guid?> WriteTransferAsync(string access, TransferWriteRequest request, CancellationToken token)
+
+    private async Task<Guid?> SendTransferWriteAsync(string access, TransferWriteRequest request, CancellationToken token)
     {
         var method = request.Operation switch { TransferWriteOperation.Create => HttpMethod.Post, TransferWriteOperation.Update => HttpMethod.Put, _ => HttpMethod.Delete };
         var path = $"{TransferPath(request.LedgerId)}/transfers" + (request.TransferId is Guid id ? $"/{id:D}" : "");

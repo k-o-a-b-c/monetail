@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Monetail.Windows.Client.Tests;
 
-public sealed partial class ReceiptsWorkspaceTests
+public sealed partial class ReceiptsClientTests
 {
     [Fact]
     public async Task ReceiptFocusKeepsAllFiltersAndUsesOrdinaryReturnedCursor()
@@ -32,11 +32,11 @@ public sealed partial class ReceiptsWorkspaceTests
             }
             return Json(Page(cursor: "opaque/+next"));
         });
-        var page = await f.Workspace.ListAsync(query);
+        var page = await f.Api.ListReceiptsAsync(Ledger, query);
         Assert.Equal(Receipt, Assert.Single(page.Receipts).ReceiptId);
         Assert.Equal("opaque/+next", page.NextCursor);
         Assert.Single(f.Requests);
-        await f.Workspace.ListAsync(new(query.Month, query.OwnerPersonId, query.PaymentMethodId, query.Q, page.NextCursor));
+        await f.Api.ListReceiptsAsync(Ledger, new(query.Month, query.OwnerPersonId, query.PaymentMethodId, query.Q, page.NextCursor));
         Assert.Equal(2, f.Requests.Count);
     }
 
@@ -59,7 +59,7 @@ public sealed partial class ReceiptsWorkspaceTests
     {
         using var f = new Fixture(request => request.RequestUri!.AbsolutePath == "/connect/token" ? RefreshedTokens()
             : request.Headers.Authorization?.Parameter == "old" ? new(HttpStatusCode.Unauthorized) : Json(Page()));
-        await f.Workspace.ListAsync(new("all", q: " 店舗 ", focusReceiptId: Receipt));
+        await f.Api.ListReceiptsAsync(Ledger, new("all", q: " 店舗 ", focusReceiptId: Receipt));
         Assert.Equal(3, f.Requests.Count);
         Assert.Equal(f.Requests[0].Uri, f.Requests[2].Uri);
         Assert.Contains("focusReceiptId=" + Receipt.ToString("D"), f.Requests[0].Uri);
@@ -72,7 +72,7 @@ public sealed partial class ReceiptsWorkspaceTests
     public async Task ReceiptFocusBusinessFailureDoesNotAutomaticallySearchFromTheStart(int status, string code)
     {
         using var f = new Fixture(_ => Json(new { code, field = "focusReceiptId" }, (HttpStatusCode)status));
-        var error = await Assert.ThrowsAsync<ReceiptRequestException>(() => f.Workspace.ListAsync(new("all", focusReceiptId: Receipt)));
+        var error = await Assert.ThrowsAsync<ReceiptRequestException>(() => f.Api.ListReceiptsAsync(Ledger, new("all", focusReceiptId: Receipt)));
         Assert.Equal(code, error.Code);
         Assert.Equal("focusReceiptId", error.Field);
         Assert.Single(f.Requests);
@@ -91,7 +91,7 @@ public sealed partial class ReceiptsWorkspaceTests
             _ => [other, Summary()]
         };
         using var f = new Fixture(_ => Json(Page(rows)));
-        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Workspace.ListAsync(new("all", focusReceiptId: Receipt)));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ListReceiptsAsync(Ledger, new("all", focusReceiptId: Receipt)));
         Assert.Single(f.Requests);
     }
 }

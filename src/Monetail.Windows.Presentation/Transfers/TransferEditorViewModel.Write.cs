@@ -17,16 +17,15 @@ public sealed partial class TransferEditorViewModel
             return default;
         var wasUnknown = IsUnknown;
         StartSending();
-        var workspace = new TransfersWorkspace(context.Api, request.LedgerId);
         Guid? savedId = request.TransferId;
         try
         {
             if (request.Operation == TransferWriteOperation.Create)
-                savedId = (await workspace.CreateAsync(request, context.WindowToken)).TransferId;
+                savedId = (await context.Api.CreateTransferAsync(context.LedgerId, request, context.WindowToken)).TransferId;
             else if (request.Operation == TransferWriteOperation.Update)
-                await workspace.UpdateAsync(request, context.WindowToken);
+                await context.Api.UpdateTransferAsync(context.LedgerId, request, context.WindowToken);
             else
-                await workspace.DeleteAsync(request, context.WindowToken);
+                await context.Api.DeleteTransferAsync(context.LedgerId, request, context.WindowToken);
         }
         catch (Exception error) when (error is AuthenticationRejectedException or AuthenticationContextChangedException)
         {

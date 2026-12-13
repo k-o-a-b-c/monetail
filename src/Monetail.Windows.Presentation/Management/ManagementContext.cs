@@ -18,20 +18,14 @@ public sealed partial class ManagementContext : ObservableObject, IDisposable
         this.execute = execute;
         lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
         Permissions = new(ledger.Role, masters.MyPersonId(ledger.LedgerId));
-        People = new(api, ledger.LedgerId);
-        Categories = new(api, ledger.LedgerId);
-        Payments = new(api, ledger.LedgerId);
-        Participants = new(api, ledger.LedgerId);
+        Api = api;
     }
 
     public LedgerInfo Ledger { get; private set; }
     public Guid AccountId { get; }
     public string Origin { get; }
     public LedgerMasterCache Masters { get; }
-    public PeopleWorkspace People { get; private set; }
-    public CategoriesWorkspace Categories { get; private set; }
-    public PaymentMethodsWorkspace Payments { get; private set; }
-    public ParticipantsWorkspace Participants { get; private set; }
+    public MonetailApiClient Api { get; private set; }
     public CancellationToken Token => lifetime?.Token ?? new CancellationToken(true);
     public bool IsDisposed => lifetime is null;
     public bool CanOperate => !IsBusy && !IsSuspended && !IsDisposed;
@@ -57,10 +51,7 @@ public sealed partial class ManagementContext : ObservableObject, IDisposable
         Ledger = ledger;
         Permissions = new(ledger.Role, Permissions.MyPersonId);
         // 認証フローの再試行でClientが再構成された場合も、入力や要求を作り直さない。
-        People = new(api, ledger.LedgerId);
-        Categories = new(api, ledger.LedgerId);
-        Payments = new(api, ledger.LedgerId);
-        Participants = new(api, ledger.LedgerId);
+        Api = api;
     }
 
     public Task ReadAsync(Func<Task> action, CancellationToken token, Action<string> failed) => RunAsync(async () =>

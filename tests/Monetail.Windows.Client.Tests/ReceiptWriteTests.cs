@@ -11,7 +11,7 @@ using Xunit;
 
 namespace Monetail.Windows.Client.Tests;
 
-public sealed partial class ReceiptsWorkspaceTests
+public sealed partial class ReceiptsClientTests
 {
     private static ReceiptSnapshot Snapshot() => new(At, " 店舗 ", null, Payment, 1, "half_up", null, null, null,
         [new(null, Guid.NewGuid(), null, [new(null, 7, "非課税", int.MinValue, 1, -3, 12.50m, null, "Excluded", "Irregular", null, []),
@@ -22,7 +22,7 @@ public sealed partial class ReceiptsWorkspaceTests
         _ => ReceiptWriteRequest.Delete(Ledger, Receipt, Owner)
     };
     private static Task Write(WriteFixture fixture, ReceiptWriteRequest request, CancellationToken token = default) => request.Operation switch {
-        ReceiptWriteOperation.Create => fixture.Workspace.CreateAsync(request, token), ReceiptWriteOperation.Update => fixture.Workspace.UpdateAsync(request, token), _ => fixture.Workspace.DeleteAsync(request, token)
+        ReceiptWriteOperation.Create => fixture.Api.CreateReceiptAsync(Ledger, request, token), ReceiptWriteOperation.Update => fixture.Api.UpdateReceiptAsync(Ledger, request, token), _ => fixture.Api.DeleteReceiptAsync(Ledger, request, token)
     };
     private static HttpResponseMessage Written(ReceiptWriteOperation operation) => new(operation == ReceiptWriteOperation.Create ? HttpStatusCode.Created : HttpStatusCode.NoContent);
 
@@ -106,9 +106,9 @@ public sealed partial class ReceiptsWorkspaceTests
     private sealed class WriteFixture : IDisposable
     {
         private readonly HttpClient http;
-        public PeopleWorkspaceTests.Store Store { get; } = new();
+        public PeopleClientTests.Store Store { get; } = new();
         public List<(HttpMethod Method, string Uri, string Body, string? Bearer)> Requests { get; } = [];
-        public ReceiptsWorkspace Workspace { get; }
+        public MonetailApiClient Api { get; }
         public WriteFixture(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond)
         {
             var endpoint = ApiEndpoint.Parse("https://synthetic-write.example");
@@ -116,7 +116,7 @@ public sealed partial class ReceiptsWorkspaceTests
                 Requests.Add((request.Method, request.RequestUri!.OriginalString, request.Content is null ? "" : await request.Content.ReadAsStringAsync(token), request.Headers.Authorization?.Parameter));
                 return await respond(request, token);
             }));
-            var api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), http); Workspace = new(api, Ledger);
+            Api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), http);
         }
         public void Dispose() => http.Dispose();
     }

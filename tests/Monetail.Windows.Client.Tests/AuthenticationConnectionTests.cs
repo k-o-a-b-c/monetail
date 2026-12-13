@@ -22,7 +22,7 @@ public sealed class AuthenticationConnectionTests : IDisposable
     {
         var settings = new ClientSettingsStore(directory);
         settings.Save(Endpoint);
-        var store = new PeopleWorkspaceTests.Store
+        var store = new PeopleClientTests.Store
         {
             Current = new("saved", "refresh", DateTimeOffset.UtcNow.AddMinutes(5))
         };
@@ -72,7 +72,7 @@ public sealed class AuthenticationConnectionTests : IDisposable
     {
         var settings = new ClientSettingsStore(directory);
         settings.Save(Endpoint);
-        var store = new PeopleWorkspaceTests.Store
+        var store = new PeopleClientTests.Store
         {
             Current = new("saved", "refresh", DateTimeOffset.UtcNow.AddMinutes(-1))
         };

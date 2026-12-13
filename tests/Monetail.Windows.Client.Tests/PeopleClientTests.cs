@@ -10,7 +10,7 @@ using Xunit;
 
 namespace Monetail.Windows.Client.Tests;
 
-public sealed class PeopleWorkspaceTests
+public sealed class PeopleClientTests
 {
     private static readonly Guid LedgerId = Guid.NewGuid();
     private static readonly PersonInfo Person = new(Guid.NewGuid(), "本人", new(2026, 4, 1), null, 0, Guid.NewGuid());
@@ -26,8 +26,8 @@ public sealed class PeopleWorkspaceTests
             return bodies.Count == 1 ? new(HttpStatusCode.ServiceUnavailable) : Json(People);
         });
         var draft = new PersonCreationDraft(new("  本人  ", new(2026, 4, 1), null));
-        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Workspace.CreateAsync(draft));
-        Assert.Equal(Person, Assert.Single((await fixture.Workspace.CreateAsync(draft)).People));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CreatePersonAsync(LedgerId, draft));
+        Assert.Equal(Person, Assert.Single((await fixture.Api.CreatePersonAsync(LedgerId, draft)).People));
         Assert.Equal(bodies[0], bodies[1]);
         using var document = JsonDocument.Parse(bodies[1]);
         Assert.Equal(draft.RequestId, document.RootElement.GetProperty("requestId").GetGuid());
@@ -53,7 +53,7 @@ public sealed class PeopleWorkspaceTests
             if (admin) Assert.Equal(JsonValueKind.Null, from.ValueKind);
             return Json(People);
         });
-        await fixture.Workspace.UpdateAsync(Person, new("新しい名前", null, null), admin);
+        await fixture.Api.UpdatePersonAsync(LedgerId, Person, new("新しい名前", null, null), admin);
         Assert.Single(fixture.Paths);
     }
 
@@ -67,7 +67,7 @@ public sealed class PeopleWorkspaceTests
             Assert.Equal(Person.Revision, body.RootElement.GetProperty("revision").GetGuid());
             return Json(new PeopleInfo([], null, "Admin", Guid.NewGuid()));
         });
-        Assert.Empty((await fixture.Workspace.DeleteAsync(Person)).People);
+        Assert.Empty((await fixture.Api.DeletePersonAsync(LedgerId, Person)).People);
         Assert.Single(fixture.Paths);
     }
 
@@ -79,8 +79,8 @@ public sealed class PeopleWorkspaceTests
         using var fixture = new Fixture(request => Json(new { code = "revision_conflict", field = (string?)null,
             message = "合成エラー", latest = order ? (object)People : Person }, HttpStatusCode.Conflict));
         var error = await Assert.ThrowsAsync<PeopleRequestException>(() => order
-            ? fixture.Workspace.SaveOrderAsync(Guid.NewGuid(), [Person.PersonId])
-            : fixture.Workspace.UpdateAsync(Person, new("入力を保持", null, null), false));
+            ? fixture.Api.SavePeopleOrderAsync(LedgerId, Guid.NewGuid(), [Person.PersonId])
+            : fixture.Api.UpdatePersonAsync(LedgerId, Person, new("入力を保持", null, null), false));
         Assert.Equal("revision_conflict", error.Code);
         if (order)
         {
@@ -105,8 +105,34 @@ public sealed class PeopleWorkspaceTests
             Assert.Equal(Person.PersonId, body.RootElement.GetProperty("personIds")[0].GetGuid());
             return Json(People);
         });
-        await fixture.Workspace.SaveOrderAsync(People.OrderRevision, [Person.PersonId]);
+        await fixture.Api.SavePeopleOrderAsync(LedgerId, People.OrderRevision, [Person.PersonId]);
         Assert.Single(fixture.Paths);
+    }
+
+    [Fact]
+    public async Task OrderKeepsTheSameBodyAfterCallerChangesIdsDuringRefresh()
+    {
+        var ids = new[] { Person.PersonId };
+        var bodies = new List<string>();
+        using var fixture = new Fixture(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/connect/token")
+            {
+                ids[0] = Guid.NewGuid();
+                return Json(new { access_token = "updated", refresh_token = "rotated", token_type = "Bearer", expires_in = 900 });
+            }
+
+            bodies.Add(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+            return request.Headers.Authorization!.Parameter == "old" ? new(HttpStatusCode.Unauthorized) : Json(People);
+        });
+
+        await fixture.Api.SavePeopleOrderAsync(LedgerId, People.OrderRevision, ids);
+
+        Assert.Equal(3, fixture.Paths.Count);
+        Assert.Equal(2, bodies.Count);
+        Assert.Equal(bodies[0], bodies[1]);
+        using var body = JsonDocument.Parse(bodies[1]);
+        Assert.Equal(Person.PersonId, body.RootElement.GetProperty("personIds")[0].GetGuid());
     }
 
     [Theory]
@@ -116,7 +142,7 @@ public sealed class PeopleWorkspaceTests
     public async Task AuthorityLossAndLimitsDoNotClearLoginOrFetchLatest(HttpStatusCode status)
     {
         using var fixture = new Fixture(_ => new(status));
-        var error = await Assert.ThrowsAsync<PeopleRequestException>(() => fixture.Workspace.ListAsync());
+        var error = await Assert.ThrowsAsync<PeopleRequestException>(() => fixture.Api.ListPeopleAsync(LedgerId));
         Assert.Equal(status, error.StatusCode);
         Assert.Null(error.LatestPeople);
         Assert.NotNull(fixture.Store.Current);
@@ -127,7 +153,7 @@ public sealed class PeopleWorkspaceTests
     public async Task FieldErrorIsSeparatedFromRevisionConflict()
     {
         using var fixture = new Fixture(_ => Json(new { code = "duplicate_person_name", field = "name", latest = (object?)null }, HttpStatusCode.Conflict));
-        var error = await Assert.ThrowsAsync<PeopleRequestException>(() => fixture.Workspace.CreateAsync(new(new("本人", null, null))));
+        var error = await Assert.ThrowsAsync<PeopleRequestException>(() => fixture.Api.CreatePersonAsync(LedgerId, new(new("本人", null, null))));
         Assert.Equal("name", error.Field);
         Assert.Null(error.LatestPerson);
         Assert.Null(error.LatestPeople);
@@ -144,7 +170,7 @@ public sealed class PeopleWorkspaceTests
             bodies.Add(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
             return request.Headers.Authorization!.Parameter == "old" ? new(HttpStatusCode.Unauthorized) : Json(People);
         });
-        await fixture.Workspace.CreateAsync(new(new("本人", null, null)));
+        await fixture.Api.CreatePersonAsync(LedgerId, new(new("本人", null, null)));
         Assert.Equal(2, bodies.Count);
         Assert.Equal(bodies[0], bodies[1]);
         Assert.Equal("rotated", fixture.Store.Current!.RefreshToken);
@@ -164,7 +190,7 @@ public sealed class PeopleWorkspaceTests
             revision = kind == "revision" ? Guid.Empty : Person.Revision };
         using var fixture = new Fixture(_ => Json(new { people = kind == "duplicate" ? new[] { row, row } : new[] { row },
             myPersonId = kind == "missingSelf" ? Guid.NewGuid() : Person.PersonId, currentRole = "Admin", orderRevision = Guid.NewGuid() }));
-        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Workspace.ListAsync());
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.ListPeopleAsync(LedgerId));
         Assert.NotNull(fixture.Store.Current);
     }
 
@@ -190,7 +216,7 @@ public sealed class PeopleWorkspaceTests
         {
             code = "forbidden", permissions = new { currentRole = role, myPersonId = mine ? Person.PersonId : (Guid?)null }
         }, (HttpStatusCode)status));
-        var error = await Assert.ThrowsAsync<PeopleRequestException>(() => fixture.Workspace.ListAsync());
+        var error = await Assert.ThrowsAsync<PeopleRequestException>(() => fixture.Api.ListPeopleAsync(LedgerId));
         Assert.Equal(role, error.Permissions!.CurrentRole);
         Assert.Equal(mine ? Person.PersonId : (Guid?)null, error.Permissions.MyPersonId);
         Assert.Null(error.LatestPerson);
@@ -210,7 +236,7 @@ public sealed class PeopleWorkspaceTests
         {
             Content = new StringContent("{\"permissions\":" + permission + "}", Encoding.UTF8, "application/json")
         });
-        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Workspace.ListAsync());
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.ListPeopleAsync(LedgerId));
         Assert.NotNull(fixture.Store.Current);
     }
 
@@ -220,7 +246,7 @@ public sealed class PeopleWorkspaceTests
         private readonly HttpClient http;
         public Store Store { get; } = new();
         public List<(HttpMethod, string)> Paths { get; } = [];
-        public PeopleWorkspace Workspace { get; }
+        public MonetailApiClient Api { get; }
         public Fixture(Func<HttpRequestMessage, HttpResponseMessage> respond)
         {
             var endpoint = ApiEndpoint.Parse("https://synthetic-api.example");
@@ -231,8 +257,7 @@ public sealed class PeopleWorkspaceTests
                 Paths.Add((request.Method, request.RequestUri.AbsolutePath));
                 return respond(request);
             }));
-            var api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), http);
-            Workspace = new(api, LedgerId);
+            Api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), http);
         }
         public void Dispose() => http.Dispose();
     }

@@ -17,7 +17,6 @@ internal sealed class ClientConnection(AuthenticationConnection authentication, 
     public ApiEndpoint? Endpoint => authentication.Session?.Endpoint;
     public MonetailApiClient Api { get; private set; } = null!;
     public ClientSession Session => authentication.Session!;
-    public LedgerWorkspace Ledgers { get; private set; } = null!;
     public Func<Uri, Task<bool>> OpenBrowser { get; } = openBrowser;
 
     public static ClientConnection CreateDefault()
@@ -49,7 +48,7 @@ internal sealed class ClientConnection(AuthenticationConnection authentication, 
     private void BindBusinessClient()
     {
         var current = authentication.Session;
-        if (ReferenceEquals(current, Api?.Session))
+        if (Api is { } api ? api.IsBoundTo(current) : current is null)
             return;
 
         ReleaseBusinessClient();
@@ -57,7 +56,6 @@ internal sealed class ClientConnection(AuthenticationConnection authentication, 
             return;
 
         Api = new(current, http);
-        Ledgers = new(Api);
     }
 
     private void ReleaseBusinessClient()
@@ -65,7 +63,6 @@ internal sealed class ClientConnection(AuthenticationConnection authentication, 
         Api?.Dispose();
         Masters.Clear();
         Api = null!;
-        Ledgers = null!;
     }
 
     public void Dispose()

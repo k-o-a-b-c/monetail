@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Monetail.Windows.Client.Tests;
 
-public sealed partial class TransfersWorkspaceTests
+public sealed partial class TransfersClientTests
 {
     [Theory]
     [InlineData(TransferWriteOperation.Create)] [InlineData(TransferWriteOperation.Update)] [InlineData(TransferWriteOperation.Delete)]
@@ -46,7 +46,7 @@ public sealed partial class TransfersWorkspaceTests
     public async Task TransferWriteRefreshFailureRemainsAuthenticationFailureWithoutBusinessRetry()
     {
         using var f = new TransferWriteFixture((http, _) => Task.FromResult(http.RequestUri!.AbsolutePath == "/connect/token" ? Json(new { error = "invalid_grant" }, HttpStatusCode.BadRequest) : new(HttpStatusCode.Unauthorized)));
-        await Assert.ThrowsAsync<AuthenticationRejectedException>(() => f.Workspace.DeleteAsync(TransferRequest(TransferWriteOperation.Delete)));
+        await Assert.ThrowsAsync<AuthenticationRejectedException>(() => f.Api.DeleteTransferAsync(Ledger, TransferRequest(TransferWriteOperation.Delete)));
         Assert.Equal(2, f.Requests.Count); Assert.Null(f.Store.Current);
     }
 
@@ -54,7 +54,7 @@ public sealed partial class TransfersWorkspaceTests
     public async Task TransferWriteSecond401StopsAfterOneRefreshAndKeepsSameBody()
     {
         using var f = new TransferWriteFixture((http, _) => Task.FromResult(http.RequestUri!.AbsolutePath == "/connect/token" ? RefreshedTokens() : new(HttpStatusCode.Unauthorized)));
-        await Assert.ThrowsAsync<AuthenticationRejectedException>(() => f.Workspace.UpdateAsync(TransferRequest(TransferWriteOperation.Update)));
+        await Assert.ThrowsAsync<AuthenticationRejectedException>(() => f.Api.UpdateTransferAsync(Ledger, TransferRequest(TransferWriteOperation.Update)));
         Assert.Equal(3, f.Requests.Count); Assert.Equal(f.Requests[0].Body, f.Requests[2].Body); Assert.Null(f.Store.Current);
     }
 
@@ -66,7 +66,7 @@ public sealed partial class TransfersWorkspaceTests
             if (http.RequestUri!.AbsolutePath == "/connect/token") { active!.Store.Current = new("another", "another-refresh", DateTimeOffset.UtcNow.AddMinutes(10)); return Task.FromResult(RefreshedTokens()); }
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
         }); active = f;
-        var request = TransferRequest(TransferWriteOperation.Update); await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => f.Workspace.UpdateAsync(request));
+        var request = TransferRequest(TransferWriteOperation.Update); await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => f.Api.UpdateTransferAsync(Ledger, request));
         Assert.Equal(2, f.Requests.Count); Assert.Equal("another", f.Store.Current!.AccessToken); Assert.Equal(Revision, request.Revision);
     }
 
@@ -74,8 +74,8 @@ public sealed partial class TransfersWorkspaceTests
     public async Task TransferWriteAccountChangeBeforeSendDoesNotCarryOldOperationToNewAccount()
     {
         using var f = new TransferWriteFixture((_, _) => Task.FromResult(TransferWritten(TransferWriteOperation.Create)));
-        await f.Workspace.CreateAsync(TransferRequest(TransferWriteOperation.Create)); f.Store.Current = new("another", "another-refresh", DateTimeOffset.UtcNow.AddMinutes(10));
-        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => f.Workspace.CreateAsync(TransferRequest(TransferWriteOperation.Create)));
+        await f.Api.CreateTransferAsync(Ledger, TransferRequest(TransferWriteOperation.Create)); f.Store.Current = new("another", "another-refresh", DateTimeOffset.UtcNow.AddMinutes(10));
+        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => f.Api.CreateTransferAsync(Ledger, TransferRequest(TransferWriteOperation.Create)));
         Assert.Single(f.Requests); Assert.Equal("another", f.Store.Current.AccessToken);
     }
 
@@ -123,15 +123,15 @@ public sealed partial class TransfersWorkspaceTests
     {
         using var caller = new CancellationTokenSource(); caller.Cancel(); var request = TransferRequest(TransferWriteOperation.Create);
         using var f = new TransferWriteFixture((_, _) => Task.FromResult(TransferWritten(TransferWriteOperation.Create)));
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => f.Workspace.CreateAsync(request, caller.Token)); Assert.Empty(f.Requests);
-        Assert.Equal(CreatedTransfer, (await f.Workspace.CreateAsync(request)).TransferId); Assert.Single(f.Requests);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => f.Api.CreateTransferAsync(Ledger, request, caller.Token)); Assert.Empty(f.Requests);
+        Assert.Equal(CreatedTransfer, (await f.Api.CreateTransferAsync(Ledger, request)).TransferId); Assert.Single(f.Requests);
     }
 
     [Fact]
     public async Task TransferWriteMalformedSuccessRetainsExactRequestForExplicitRetry()
     {
         var calls = 0; using var f = new TransferWriteFixture((_, _) => Task.FromResult(++calls == 1 ? new HttpResponseMessage(HttpStatusCode.Created) : TransferWritten(TransferWriteOperation.Create)));
-        var request = TransferRequest(TransferWriteOperation.Create); await Assert.ThrowsAsync<TransferWriteUncertainException>(() => f.Workspace.CreateAsync(request)); Assert.Single(f.Requests);
-        Assert.Equal(CreatedTransfer, (await f.Workspace.CreateAsync(request)).TransferId); Assert.Equal(f.Requests[0], f.Requests[1]);
+        var request = TransferRequest(TransferWriteOperation.Create); await Assert.ThrowsAsync<TransferWriteUncertainException>(() => f.Api.CreateTransferAsync(Ledger, request)); Assert.Single(f.Requests);
+        Assert.Equal(CreatedTransfer, (await f.Api.CreateTransferAsync(Ledger, request)).TransferId); Assert.Equal(f.Requests[0], f.Requests[1]);
     }
 }
