@@ -11,7 +11,9 @@ public sealed class ClientSession
     private readonly TimeProvider time;
     private readonly object contextGate = new();
     // 現在の接続から外れたセッションは、明示ログインでも再利用できない。
+    // セッション操作は gate → 保存先の排他 → contextGate の順。contextGate 内では await しない。
     private static readonly object Retired = new();
+    private sealed class Ended;
 
     internal ClientSession(AuthenticationApiClient api, ApiEndpoint endpoint, ITokenStore tokens,
         TimeProvider? timeProvider = null, ClientSettingsStore? settings = null)
@@ -40,15 +42,19 @@ public sealed class ClientSession
     private void Invalidate()
     {
         lock (contextGate)
-        {
             if (!ReferenceEquals(sessionLifetime, Retired))
                 AuthenticationInvalidated?.Invoke();
-        }
+    }
+
+    private AuthenticationContextChangedException ChangedContext()
+    {
+        Invalidate();
+        return new AuthenticationContextChangedException();
     }
     private readonly SemaphoreSlim gate = new(1, 1);
     private TokenSet? observedTokens;
-    // nullはログアウト・失効済み。明示ログインで別の印に替え、以前から待つ操作を切り離す。
-    private object? sessionLifetime = new();
+    // 終了後も新しい世代を持ち、ログアウト前に始めたログインと待機中の操作を切り離す。
+    private object sessionLifetime = new();
     private long refreshFailureVersion;
 
     public async Task<T> ExecuteAuthenticatedAsync<T>(Func<string, CancellationToken, Task<T>> operation,
@@ -58,18 +64,12 @@ public sealed class ClientSession
         try
         {
             var current = await ReadCurrentAsync(cancellationToken);
-            if (current is null) throw new AuthenticationRejectedException();
+            if (current is null)
+            {
+                await ClearObservedAsync(false, cancellationToken);
+                throw new AuthenticationRejectedException();
+            }
             return await ExecuteWithTokenAsync(current, operation, false, cancellationToken);
-        }
-        catch (AuthenticationRejectedException)
-        {
-            await ClearObservedAsync(cancellationToken);
-            throw;
-        }
-        catch (AuthenticationContextChangedException)
-        {
-            Invalidate();
-            throw;
         }
         finally { gate.Release(); }
     }
@@ -78,11 +78,11 @@ public sealed class ClientSession
     public bool HasSavedAuthentication()
     {
         EnsureNotRetired();
-        if (Volatile.Read(ref sessionLifetime) is null) return false;
+        if (Volatile.Read(ref sessionLifetime) is Ended) return false;
         EnsureEndpoint();
-        if (tokens.Load(Endpoint, out _) is not null) return true;
+        if (LoadTokens() is not null) return true;
         using var lease = tokens.TryAcquire();
-        return lease is null || ReadLocked() is not null;
+        return lease is null || ReadCurrent(repair: true) is not null;
     }
 
     public async Task<AuthenticatedAccount?> RestoreAsync(CancellationToken cancellationToken = default)
@@ -97,15 +97,10 @@ public sealed class ClientSession
         finally { gate.Release(); }
     }
 
-    internal sealed class LoginAttempt
+    internal sealed class LoginAttempt(object lifetime, object? stamp)
     {
-        internal LoginAttempt(ClientSession owner, object? stamp)
-        {
-            Owner = owner;
-            Stamp = stamp;
-        }
-        internal ClientSession Owner { get; }
-        internal object? Stamp { get; }
+        internal object Lifetime { get; } = lifetime;
+        internal object? Stamp { get; } = stamp;
     }
 
     /// <summary>ブラウザーを開く前に、後で置換してよい保存値を確定する。</summary>
@@ -119,9 +114,15 @@ public sealed class ClientSession
 
     internal async Task<LoginAttempt> BeginLoginAsync(CancellationToken cancellationToken = default)
     {
+        var lifetime = Volatile.Read(ref sessionLifetime);
         using var lease = await tokens.AcquireAsync(cancellationToken);
-        EnsureEndpoint();
-        return new LoginAttempt(this, tokens.ReadStamp(Endpoint));
+        lock (contextGate)
+        {
+            EnsureEndpoint();
+            if (!ReferenceEquals(lifetime, sessionLifetime))
+                throw new AuthenticationContextChangedException();
+            return new LoginAttempt(lifetime, tokens.ReadStamp(Endpoint));
+        }
     }
 
     internal async Task<AuthenticatedAccount?> AcceptLoginAsync(LoginAttempt attempt, TokenSet acquired,
@@ -135,7 +136,7 @@ public sealed class ClientSession
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 EnsureEndpoint();
-                if (!ReferenceEquals(attempt.Owner, this) || !Equals(attempt.Stamp, tokens.ReadStamp(Endpoint)))
+                if (!ReferenceEquals(attempt.Lifetime, sessionLifetime) || !Equals(attempt.Stamp, tokens.ReadStamp(Endpoint)))
                     throw new AuthenticationContextChangedException();
 
                 Invalidate();
@@ -155,9 +156,17 @@ public sealed class ClientSession
         await EnterExistingSessionAsync(cancellationToken);
         try
         {
-            if (sessionLifetime is null) return;
+            lock (contextGate)
+            {
+                EnsureNotRetired();
+                if (sessionLifetime is Ended)
+                {
+                    EndSession();
+                    return;
+                }
+            }
             using var lease = await tokens.AcquireAsync(cancellationToken);
-            var current = ReadLocked();
+            var current = ReadCurrent(repair: true);
             if (current is null)
             {
                 lock (contextGate)
@@ -169,11 +178,22 @@ public sealed class ClientSession
                 return;
             }
 
+            string accessToken;
             try
             {
-                await ExecuteWithTokenAsync(current, api.GetCurrentUserAsync, true, cancellationToken);
-                await api.LogoutAsync(observedTokens!.AccessToken, cancellationToken);
+                accessToken = await ExecuteWithTokenAsync(current, async (access, token) =>
+                {
+                    await api.GetCurrentUserAsync(access, token);
+                    return access;
+                }, true, cancellationToken);
             }
+            catch (AuthenticationRejectedException)
+            {
+                // 更新拒否と再確認後の401は同じ排他内ですでに処理した。
+                return;
+            }
+
+            try { await api.LogoutAsync(accessToken, cancellationToken); }
             catch (AuthenticationRejectedException) { }
             ClearObservedLocked();
         }
@@ -198,26 +218,27 @@ public sealed class ClientSession
     private async Task<AuthenticatedAccount?> ValidateAsync(TokenSet current, CancellationToken token)
     {
         try { return await ExecuteWithTokenAsync(current, api.GetCurrentUserAsync, false, token); }
-        catch (AuthenticationRejectedException)
-        {
-            await ClearObservedAsync(token);
-            return null;
-        }
+        catch (AuthenticationRejectedException) { return null; }
     }
 
     private async Task<T> ExecuteWithTokenAsync<T>(TokenSet current, Func<string, CancellationToken, Task<T>> operation,
-        bool lockHeld, CancellationToken token)
+        bool hasStoreLease, CancellationToken token)
     {
         var refreshed = current.AccessTokenExpiresAtUtc <= time.GetUtcNow().AddSeconds(30);
-        if (refreshed) current = await RefreshAsync(current, lockHeld, token);
-        try
+        if (refreshed) current = await RefreshAsync(current, hasStoreLease, token);
+        if (!refreshed)
         {
-            return await UseCurrentAsync(current, operation, token);
+            try { return await UseCurrentAsync(current, operation, token); }
+            catch (AuthenticationRejectedException)
+            {
+                current = await RefreshAsync(current, hasStoreLease, token);
+            }
         }
-        catch (AuthenticationRejectedException) when (!refreshed)
+        try { return await UseCurrentAsync(current, operation, token); }
+        catch (AuthenticationRejectedException)
         {
-            current = await RefreshAsync(current, lockHeld, token);
-            return await UseCurrentAsync(current, operation, token);
+            await ClearObservedAsync(hasStoreLease, token);
+            throw;
         }
     }
 
@@ -238,14 +259,15 @@ public sealed class ClientSession
         return result;
     }
 
-    private async Task<TokenSet> RefreshAsync(TokenSet current, bool lockHeld, CancellationToken token)
+    private async Task<TokenSet> RefreshAsync(TokenSet current, bool hasStoreLease, CancellationToken token)
     {
-        using var lease = lockHeld ? null : await tokens.AcquireAsync(token);
+        using var lease = hasStoreLease ? null : await tokens.AcquireAsync(token);
         token.ThrowIfCancellationRequested();
         EnsureCurrentContext();
-        if (string.IsNullOrWhiteSpace(current.RefreshToken)) throw new AuthenticationRejectedException();
         try
         {
+            if (string.IsNullOrWhiteSpace(current.RefreshToken))
+                throw new AuthenticationRejectedException();
             var updated = await api.RefreshAsync(current.RefreshToken, token);
             // 応答を受け取れた場合は後続の本人確認や取消より先にローテーションを保存する。
             lock (contextGate)
@@ -271,28 +293,21 @@ public sealed class ClientSession
 
     private async Task<TokenSet?> ReadCurrentAsync(CancellationToken token)
     {
-        if (sessionLifetime is null) return null;
-        EnsureEndpoint();
-        var current = tokens.Load(Endpoint, out _);
-        if (current is not null)
-        {
-            EnsureSameContext(current);
-            return current;
-        }
+        var current = ReadCurrent(repair: false);
+        if (current is not null || Volatile.Read(ref sessionLifetime) is Ended) return current;
 
         using var lease = await tokens.AcquireAsync(token);
-        return ReadLocked();
+        return ReadCurrent(repair: true);
     }
 
-    private TokenSet? ReadLocked()
+    private TokenSet? ReadCurrent(bool repair)
     {
         lock (contextGate)
         {
             EnsureNotRetired();
-            if (sessionLifetime is null) return null;
+            if (sessionLifetime is Ended) return null;
             EnsureEndpoint();
-            var current = tokens.Load(Endpoint, out var corrupt);
-            if (corrupt) tokens.Clear();
+            var current = LoadTokens(repair);
             if (current is not null) EnsureSameContext(current);
             return current;
         }
@@ -301,16 +316,13 @@ public sealed class ClientSession
     /// <summary>認証付き操作の中で、取得結果を共有状態へ反映する前に照合する。</summary>
     public void EnsureCurrentContext()
     {
-        if (sessionLifetime is null) throw new AuthenticationContextChangedException();
-        EnsureEndpoint();
-        var current = tokens.Load(Endpoint, out _);
-        if (current is null)
+        lock (contextGate)
         {
-            Invalidate();
-            throw new AuthenticationContextChangedException();
+            if (sessionLifetime is Ended) throw new AuthenticationContextChangedException();
+            EnsureEndpoint();
+            var current = LoadTokens() ?? throw ChangedContext();
+            EnsureSameContext(current);
         }
-        EnsureSameContext(current);
-        EnsureNotRetired();
     }
 
     private void EnsureNotRetired()
@@ -323,9 +335,16 @@ public sealed class ClientSession
     {
         EnsureNotRetired();
         if (settings is not null && !Equals(Endpoint, settings.Load()))
+            throw ChangedContext();
+    }
+
+    private TokenSet? LoadTokens(bool repair = false)
+    {
+        try { return repair ? ITokenStore.LoadAndRepair(tokens, Endpoint) : tokens.Load(Endpoint, out _); }
+        catch (AuthenticationContextChangedException)
         {
             Invalidate();
-            throw new AuthenticationContextChangedException();
+            throw;
         }
     }
 
@@ -334,21 +353,21 @@ public sealed class ClientSession
         if (observedTokens is not null &&
             (observedTokens.AccessToken != current.AccessToken || observedTokens.RefreshToken != current.RefreshToken ||
                 observedTokens.AccessTokenExpiresAtUtc != current.AccessTokenExpiresAtUtc))
-        {
-            Invalidate();
-            throw new AuthenticationContextChangedException();
-        }
+            throw ChangedContext();
         observedTokens = current;
     }
 
-    private async Task ClearObservedAsync(CancellationToken token)
+    private async Task ClearObservedAsync(bool hasStoreLease, CancellationToken token)
     {
-        if (observedTokens is null)
+        lock (contextGate)
         {
-            Invalidate();
-            return;
+            if (observedTokens is null)
+            {
+                Invalidate();
+                return;
+            }
         }
-        using var lease = await tokens.AcquireAsync(token);
+        using var lease = hasStoreLease ? null : await tokens.AcquireAsync(token);
         ClearObservedLocked();
     }
 
@@ -357,15 +376,16 @@ public sealed class ClientSession
         lock (contextGate)
         {
             EnsureNotRetired();
-            Invalidate();
-            if (observedTokens is null) return;
-            EnsureEndpoint();
-            var current = tokens.Load(Endpoint, out _);
-            if (current is not null)
+            if (observedTokens is null)
             {
-                EnsureSameContext(current);
-                tokens.Clear();
+                Invalidate();
+                return;
             }
+            EnsureEndpoint();
+            var current = LoadTokens();
+            if (current is not null) EnsureSameContext(current);
+            Invalidate();
+            if (current is not null) tokens.Clear();
             EndSession();
         }
     }
@@ -373,6 +393,6 @@ public sealed class ClientSession
     private void EndSession()
     {
         observedTokens = null;
-        Volatile.Write(ref sessionLifetime, null);
+        Volatile.Write(ref sessionLifetime, new Ended());
     }
 }

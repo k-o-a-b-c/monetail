@@ -12,9 +12,7 @@ public sealed class FileTokenStore(string directory, IDataProtector protector) :
         var loaded = Load(endpoint, out var corrupt);
         if (!corrupt) return loaded;
         using var lease = TryAcquire() ?? throw new IOException("認証情報を別の処理が使用しています。");
-        loaded = Load(endpoint, out corrupt);
-        if (corrupt) Clear();
-        return loaded;
+        return ITokenStore.LoadAndRepair(this, endpoint);
     }
 
     public TokenSet? Load(ApiEndpoint endpoint, out bool corrupt)
