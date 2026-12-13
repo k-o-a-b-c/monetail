@@ -16,6 +16,7 @@ public sealed class AuthenticationConnectionTests : IDisposable
     [InlineData("success")]
     [InlineData("rejected")]
     [InlineData("conflict")]
+    [InlineData("context-changed")]
     [InlineData("uncertain")]
     public async Task ReplacingTheSessionAtTheSameEndpointRejectsLateDefiniteResults(string response)
     {
@@ -43,6 +44,7 @@ public sealed class AuthenticationConnectionTests : IDisposable
             {
                 "rejected" => throw new AuthenticationRejectedException(),
                 "conflict" => throw new LedgerRequestException(HttpStatusCode.Conflict),
+                "context-changed" => throw new AuthenticationContextChangedException(),
                 "uncertain" => throw new ReceiptWriteUncertainException(ReceiptWriteFailureKind.Connection),
                 _ => result
             };
@@ -52,7 +54,6 @@ public sealed class AuthenticationConnectionTests : IDisposable
         Assert.True(connection.LoadSettings());
         Assert.NotSame(previous, connection.Session);
         Assert.Equal(1, invalidations);
-        previous.AuthenticationInvalidated -= Invalidate;
         reply.SetResult(response);
 
         if (response == "uncertain")
@@ -61,6 +62,7 @@ public sealed class AuthenticationConnectionTests : IDisposable
             await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => pending);
 
         Assert.Equal(1, invalidations);
+        previous.AuthenticationInvalidated -= Invalidate;
         Assert.Equal("saved", await connection.Session!.ExecuteAuthenticatedAsync(
             (access, _) => Task.FromResult(access), token));
     }

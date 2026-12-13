@@ -338,6 +338,38 @@ public sealed class SessionTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CallbackContextChangeInvalidatesOnce(bool detectedBySession)
+    {
+        var saved = Saved();
+        var store = new MemoryTokenStore(saved);
+        using var http = Http(_ => throw new InvalidOperationException("認証の再送は不要です。"));
+        var session = Session(http, store);
+        var invalidations = 0;
+        session.AuthenticationInvalidated += () => invalidations++;
+        var other = new TokenSet("other-access", "other-refresh", Now.AddMinutes(10));
+        var failure = new AuthenticationContextChangedException();
+
+        var error = await Assert.ThrowsAsync<AuthenticationContextChangedException>(() =>
+            session.ExecuteAuthenticatedAsync<string>(async (_, _) =>
+            {
+                await Task.Yield();
+                if (detectedBySession)
+                {
+                    store.Save(Endpoint, other);
+                    session.EnsureCurrentContext();
+                }
+                throw failure;
+            }));
+
+        if (!detectedBySession) Assert.Same(failure, error);
+        Assert.Equal(1, invalidations);
+        Assert.Same(detectedBySession ? other : saved, store.Current);
+        Assert.Equal(0, store.ClearCount);
+    }
+
+    [Theory]
     [InlineData("uncertain")]
     [InlineData("connection")]
     [InlineData("cancel")]

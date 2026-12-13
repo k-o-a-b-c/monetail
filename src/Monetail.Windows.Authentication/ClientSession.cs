@@ -39,11 +39,17 @@ public sealed class ClientSession
         }
     }
 
-    private void Invalidate()
+    private void Invalidate(long? expectedVersion = null)
     {
         lock (contextGate)
-            if (!ReferenceEquals(sessionLifetime, Retired))
-                AuthenticationInvalidated?.Invoke();
+        {
+            if (ReferenceEquals(sessionLifetime, Retired) ||
+                (expectedVersion.HasValue && expectedVersion.Value != invalidationVersion))
+                return;
+
+            Interlocked.Increment(ref invalidationVersion);
+            AuthenticationInvalidated?.Invoke();
+        }
     }
 
     private AuthenticationContextChangedException ChangedContext()
@@ -56,6 +62,7 @@ public sealed class ClientSession
     // 終了後も新しい世代を持ち、ログアウト前に始めたログインと待機中の操作を切り離す。
     private object sessionLifetime = new();
     private long refreshFailureVersion;
+    private long invalidationVersion;
 
     public async Task<T> ExecuteAuthenticatedAsync<T>(Func<string, CancellationToken, Task<T>> operation,
         CancellationToken cancellationToken = default)
@@ -247,8 +254,15 @@ public sealed class ClientSession
     {
         token.ThrowIfCancellationRequested();
         EnsureCurrentContext();
+        var version = Volatile.Read(ref invalidationVersion);
         T result;
         try { result = await operation(current.AccessToken, token); }
+        catch (AuthenticationContextChangedException)
+        {
+            // 呼出側が検出した不一致も通知し、呼出中に通知済みなら重ねて通知しない。
+            Invalidate(version);
+            throw;
+        }
         catch (DefiniteApiResponseException)
         {
             // 確定応答の権限・競合情報も、応答を受け取った認証にだけ適用する。
