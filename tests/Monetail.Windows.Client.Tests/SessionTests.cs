@@ -496,7 +496,7 @@ public sealed class SessionTests
         Assert.Same(other, store.Current);
         Assert.Equal(1, store.ClearCount);
 
-        var acquired = new TokenSet("explicit-access", "explicit-refresh", Now.AddMinutes(10));
+        var acquired = ExplicitLoginTokens();
         Assert.NotNull(await session.AcceptLoginAsync(await session.BeginLoginAsync(), acquired));
         Assert.Equal(acquired.AccessToken, await session.ExecuteAuthenticatedAsync((access, _) => Task.FromResult(access)));
         Assert.Equal(endedRequests + 1, requests);
@@ -536,7 +536,7 @@ public sealed class SessionTests
         var session = Session(http, store);
         await session.LogoutAsync();
         var attempt = await session.BeginLoginAsync();
-        var acquired = new TokenSet("explicit-access", "explicit-refresh", Now.AddMinutes(10));
+        var acquired = ExplicitLoginTokens();
 
         Task<AuthenticatedAccount?> login;
         Task<string> queued;
@@ -617,6 +617,8 @@ public sealed class SessionTests
 
     private static ClientSession Session(HttpClient http, ITokenStore store) =>
         new(new AuthenticationApiClient(Endpoint, http, "monetail-windows", new FixedTime()), Endpoint, store, new FixedTime());
+
+    private static TokenSet ExplicitLoginTokens() => new("explicit-access", "explicit-refresh", Now.AddMinutes(10));
 
     private static TokenSet Saved(int remainingSeconds = 300) => new("old-access", "old-refresh", Now.AddSeconds(remainingSeconds));
 
