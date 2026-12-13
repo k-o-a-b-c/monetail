@@ -282,19 +282,39 @@ public sealed class SessionTests
     public async Task InvalidGrantClearsUnderTheExistingRefreshLease(bool logout)
     {
         var store = new TrackingTokenStore(Saved(-1));
+        var invalidations = 0;
+        var beforeRejection = -1;
         using var http = Http(request =>
         {
             Assert.Equal("/connect/token", request.RequestUri!.AbsolutePath);
             Assert.Equal(1, store.Acquisitions);
+            beforeRejection = invalidations;
             return Json(new { error = "invalid_grant" }, HttpStatusCode.BadRequest);
         });
         var session = Session(http, store);
+        session.AuthenticationInvalidated += () => invalidations++;
 
         if (logout) await session.LogoutAsync();
         else Assert.Null(await session.RestoreAsync());
         Assert.Equal(1, store.Acquisitions);
         Assert.Equal(1, store.ClearedAtAcquisition);
+        Assert.Equal(beforeRejection + 1, invalidations);
         Assert.Null(store.Load(Endpoint));
+    }
+
+    [Fact]
+    public async Task BusinessOperationDoesNotHoldTheStoreLease()
+    {
+        ITokenStore store = new MemoryTokenStore(Saved(-1));
+        using var http = Http(_ => Rotated());
+        var session = Session(http, store);
+
+        Assert.Equal("new-access", await session.ExecuteAuthenticatedAsync((access, _) =>
+        {
+            using var lease = store.TryAcquire();
+            Assert.NotNull(lease);
+            return Task.FromResult(access);
+        }));
     }
 
     [Theory]
@@ -314,6 +334,38 @@ public sealed class SessionTests
 
         await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => pending);
         Assert.Same(other, store.Current);
+        Assert.Equal(0, store.ClearCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CallbackContextChangeInvalidatesOnce(bool detectedBySession)
+    {
+        var saved = Saved();
+        var store = new MemoryTokenStore(saved);
+        using var http = Http(_ => throw new InvalidOperationException("認証の再送は不要です。"));
+        var session = Session(http, store);
+        var invalidations = 0;
+        session.AuthenticationInvalidated += () => invalidations++;
+        var other = new TokenSet("other-access", "other-refresh", Now.AddMinutes(10));
+        var failure = new AuthenticationContextChangedException();
+
+        var error = await Assert.ThrowsAsync<AuthenticationContextChangedException>(() =>
+            session.ExecuteAuthenticatedAsync<string>(async (_, _) =>
+            {
+                await Task.Yield();
+                if (detectedBySession)
+                {
+                    store.Save(Endpoint, other);
+                    session.EnsureCurrentContext();
+                }
+                throw failure;
+            }));
+
+        if (!detectedBySession) Assert.Same(failure, error);
+        Assert.Equal(1, invalidations);
+        Assert.Same(detectedBySession ? other : saved, store.Current);
         Assert.Equal(0, store.ClearCount);
     }
 
@@ -476,10 +528,35 @@ public sealed class SessionTests
         Assert.Same(other, store.Current);
         Assert.Equal(1, store.ClearCount);
 
-        var acquired = new TokenSet("explicit-access", "explicit-refresh", Now.AddMinutes(10));
+        var acquired = ExplicitLoginTokens();
         Assert.NotNull(await session.AcceptLoginAsync(await session.BeginLoginAsync(), acquired));
         Assert.Equal(acquired.AccessToken, await session.ExecuteAuthenticatedAsync((access, _) => Task.FromResult(access)));
         Assert.Equal(endedRequests + 1, requests);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConfirmedLogoutInvalidatesPendingLoginWithoutSavedTokens(bool alreadyLoggedOut)
+    {
+        var store = new MemoryTokenStore(null);
+        using var http = Http(request =>
+        {
+            AssertBearer(request, "/auth/me", "new-access");
+            return Account();
+        });
+        var session = Session(http, store);
+        if (alreadyLoggedOut)
+            await session.LogoutAsync();
+
+        var pending = await session.BeginLoginAsync();
+        await session.LogoutAsync();
+
+        var acquired = new TokenSet("new-access", "new-refresh", Now.AddMinutes(10));
+        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => session.AcceptLoginAsync(pending, acquired));
+        Assert.Null(store.Current);
+        Assert.NotNull(await session.AcceptLoginAsync(await session.BeginLoginAsync(), acquired));
+        Assert.Same(acquired, store.Current);
     }
 
     [Fact]
@@ -491,7 +568,7 @@ public sealed class SessionTests
         var session = Session(http, store);
         await session.LogoutAsync();
         var attempt = await session.BeginLoginAsync();
-        var acquired = new TokenSet("explicit-access", "explicit-refresh", Now.AddMinutes(10));
+        var acquired = ExplicitLoginTokens();
 
         Task<AuthenticatedAccount?> login;
         Task<string> queued;
@@ -572,6 +649,8 @@ public sealed class SessionTests
 
     private static ClientSession Session(HttpClient http, ITokenStore store) =>
         new(new AuthenticationApiClient(Endpoint, http, "monetail-windows", new FixedTime()), Endpoint, store, new FixedTime());
+
+    private static TokenSet ExplicitLoginTokens() => new("explicit-access", "explicit-refresh", Now.AddMinutes(10));
 
     private static TokenSet Saved(int remainingSeconds = 300) => new("old-access", "old-refresh", Now.AddSeconds(remainingSeconds));
 

@@ -97,8 +97,7 @@ public sealed class StorageTests : IDisposable
     public void InvalidProtectedPayloadIsDiscarded(string invalidPayload)
     {
         using var protector = new TestProtector();
-        Directory.CreateDirectory(directory);
-        File.WriteAllBytes(TokenPath, protector.Protect(Encoding.UTF8.GetBytes(invalidPayload)));
+        WriteProtectedPayload(protector, invalidPayload);
         Assert.Null(new FileTokenStore(directory, protector).Load(endpoint));
         Assert.False(File.Exists(TokenPath));
     }
@@ -146,8 +145,7 @@ public sealed class StorageTests : IDisposable
         using var original = new TestProtector();
         using var other = new TestProtector();
         new ClientSettingsStore(directory).Save(endpoint);
-        Directory.CreateDirectory(directory);
-        File.WriteAllBytes(TokenPath, original.Protect(Encoding.UTF8.GetBytes("{bad-json}")));
+        WriteProtectedPayload(original, "{bad-json}");
         using var http = new HttpClient();
         var store = new FileTokenStore(directory, undecryptable ? other : original);
         var session = new ClientSession(
@@ -201,6 +199,12 @@ public sealed class StorageTests : IDisposable
     }
 
     private string TokenPath => Path.Combine(directory, "authentication.dat");
+
+    private void WriteProtectedPayload(TestProtector protector, string payload)
+    {
+        Directory.CreateDirectory(directory);
+        File.WriteAllBytes(TokenPath, protector.Protect(Encoding.UTF8.GetBytes(payload)));
+    }
 
     public void Dispose()
     {

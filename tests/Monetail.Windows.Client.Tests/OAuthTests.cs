@@ -84,6 +84,39 @@ public sealed class OAuthTests
     }
 
     [Fact]
+    public async Task HeaderAtTheLimitDoesNotConsumeTheLoginAndASplitTerminatorIsAccepted()
+    {
+        using var http = new HttpClient(new Handler(_ => Task.FromResult(TokenResponse())));
+        await using var login = CreateLogin(http);
+        var state = Query(login.AuthorizationUri.Query[1..])["state"];
+        var token = TestContext.Current.CancellationToken;
+        var completion = login.ExchangeAsync(token);
+        var header = $"GET /callback/?state={state}&code=one-use-code HTTP/1.1\r\nHost: {login.RedirectUri.Authority}\r\nX-Test: ";
+        const int maximum = 16_384;
+        const string end = "\r\n\r\n";
+
+        using (var oversized = new TcpClient())
+        {
+            await oversized.ConnectAsync(IPAddress.Loopback, login.RedirectUri.Port, token);
+            var stream = oversized.GetStream();
+            await stream.WriteAsync(Encoding.ASCII.GetBytes(header.PadRight(maximum - end.Length) + end), token);
+            oversized.Client.Shutdown(SocketShutdown.Send);
+            using var rejected = new StreamReader(stream, Encoding.UTF8);
+            Assert.StartsWith("HTTP/1.1 400", await rejected.ReadToEndAsync(token));
+        }
+        Assert.False(completion.IsCompleted);
+
+        using var valid = new TcpClient();
+        await valid.ConnectAsync(IPAddress.Loopback, login.RedirectUri.Port, token);
+        var callback = valid.GetStream();
+        await callback.WriteAsync(Encoding.ASCII.GetBytes(header + "\r\n\r"), token);
+        await callback.WriteAsync("\n"u8.ToArray(), token);
+        using var reader = new StreamReader(callback, Encoding.UTF8);
+        Assert.Contains("認証が完了しました。", await reader.ReadToEndAsync(token));
+        Assert.Equal("access", (await completion).AccessToken);
+    }
+
+    [Fact]
     public async Task MatchingOAuthDenialCompletesWithoutTokenExchange()
     {
         using var http = new HttpClient(new Handler(_ => throw new InvalidOperationException("交換を呼ばない")));

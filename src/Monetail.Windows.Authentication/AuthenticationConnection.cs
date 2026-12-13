@@ -52,35 +52,33 @@ public sealed class AuthenticationConnection(
 
     public async Task ConnectAsync(ApiEndpoint candidate, CancellationToken cancellationToken = default)
     {
-        ClientSession? previous;
-        ApiEndpoint? endpoint;
-        object? stamp;
+        (ClientSession? Session, ApiEndpoint? Endpoint, object? Stamp) previous;
         using (await tokens.AcquireAsync(cancellationToken))
         {
             lock (gate)
             {
                 ObjectDisposedException.ThrowIf(disposed, this);
-                previous = session;
-                endpoint = previous?.Endpoint;
-                if (!Equals(endpoint, settings.Load()))
-                    throw new AuthenticationContextChangedException();
-                stamp = tokens.ReadStamp(endpoint ?? candidate);
+                var endpoint = session?.Endpoint;
+                EnsureSavedEndpoint(endpoint);
+                previous = (session, endpoint, tokens.ReadStamp(endpoint ?? candidate));
             }
         }
 
-        await new AuthenticationApiClient(candidate, http, application.ClientId).CheckConnectionAsync(cancellationToken);
+        await CreateApi(candidate).CheckConnectionAsync(cancellationToken);
 
         using (await tokens.AcquireAsync(cancellationToken))
         {
             lock (gate)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (disposed || !ReferenceEquals(previous, session) || !Equals(endpoint, settings.Load()) ||
-                    !Equals(stamp, tokens.ReadStamp(endpoint ?? candidate)))
+                if (disposed || !ReferenceEquals(previous.Session, session))
+                    throw new AuthenticationContextChangedException();
+                EnsureSavedEndpoint(previous.Endpoint);
+                if (!Equals(previous.Stamp, tokens.ReadStamp(previous.Endpoint ?? candidate)))
                     throw new AuthenticationContextChangedException();
 
                 settings.Save(candidate);
-                if (!Equals(endpoint, candidate))
+                if (!Equals(previous.Endpoint, candidate))
                     tokens.Clear();
                 ReplaceSession(candidate);
             }
@@ -109,7 +107,15 @@ public sealed class AuthenticationConnection(
     {
         session?.Retire();
         Volatile.Write(ref session, endpoint is null ? null :
-            new ClientSession(new AuthenticationApiClient(endpoint, http, application.ClientId), endpoint, tokens, settings: settings));
+            new ClientSession(CreateApi(endpoint), endpoint, tokens, settings: settings));
+    }
+
+    private AuthenticationApiClient CreateApi(ApiEndpoint endpoint) => new(endpoint, http, application.ClientId);
+
+    private void EnsureSavedEndpoint(ApiEndpoint? endpoint)
+    {
+        if (!Equals(endpoint, settings.Load()))
+            throw new AuthenticationContextChangedException();
     }
 
     private static string RequireAbsolutePath(string directory) =>

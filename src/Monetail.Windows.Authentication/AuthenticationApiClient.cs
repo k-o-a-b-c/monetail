@@ -15,14 +15,6 @@ internal sealed class AuthenticationApiClient(ApiEndpoint endpoint, HttpClient h
 
     public async Task CheckConnectionAsync(CancellationToken cancellationToken = default)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(AuthenticationConnection.ConnectionTimeout);
-        try { await CheckConnectionCoreAsync(timeout.Token); }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { throw new ApiConnectionException(); }
-    }
-
-    private async Task CheckConnectionCoreAsync(CancellationToken cancellationToken)
-    {
         var response = await SendAsync(HttpMethod.Get, ".well-known/openid-configuration", null, null, false, cancellationToken);
         using var document = Parse(response);
         var metadata = document.RootElement;
@@ -77,12 +69,18 @@ internal sealed class AuthenticationApiClient(ApiEndpoint endpoint, HttpClient h
     {
         if (!string.Equals(String(json, "token_type"), "Bearer", StringComparison.OrdinalIgnoreCase) ||
             String(json, "access_token") is not { } accessToken || !IsBearerToken(accessToken) ||
-            !json.TryGetProperty("expires_in", out var lifetime) || lifetime.ValueKind != JsonValueKind.Number || !lifetime.TryGetInt32(out var seconds) || seconds <= 0 || seconds > 900)
+            !json.TryGetProperty("expires_in", out var lifetime) || lifetime.ValueKind != JsonValueKind.Number ||
+            !lifetime.TryGetInt32(out var seconds) || seconds is <= 0 or > 900)
             throw new ApiConnectionException();
-        var refresh = String(json, "refresh_token");
-        if (json.TryGetProperty("refresh_token", out _) &&
-            (string.IsNullOrWhiteSpace(refresh) || refresh.Any(c => c is < ' ' or > '~')))
-            throw new ApiConnectionException();
+
+        string? refresh = null;
+        if (json.TryGetProperty("refresh_token", out var value))
+        {
+            if (value.ValueKind != JsonValueKind.String || value.GetString() is not { } text ||
+                string.IsNullOrWhiteSpace(text) || text.Any(c => c is < ' ' or > '~'))
+                throw new ApiConnectionException();
+            refresh = text;
+        }
         if (usedRefreshToken is not null && (refresh is null || string.Equals(refresh, usedRefreshToken, StringComparison.Ordinal)))
             throw new ApiConnectionException();
         return new TokenSet(accessToken, refresh, requestedAt.AddSeconds(seconds));

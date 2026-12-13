@@ -250,6 +250,7 @@ public sealed class TransportTests
     [InlineData(",\"refresh_token\":null", true)]
     [InlineData(",\"refresh_token\":\" \"", true)]
     [InlineData(",\"scope\":\"read\",\"scope\":\"write\"", true)]
+    [InlineData(",\"extension\":{\"name\":1,\"name\":2}", true)]
     public async Task TokenGrantRejectsInvalidOrDuplicateFields(string suffix, bool codeExchange)
     {
         var payload = "{\"access_token\":\"value\",\"token_type\":\"bearer\",\"expires_in\":900" + suffix + "}";
@@ -279,6 +280,20 @@ public sealed class TransportTests
     {
         using var http = CreateHttp(_ => new(status) { Content = new StringContent(payload, Encoding.UTF8, "application/json") });
         await Assert.ThrowsAsync<ApiConnectionException>(() => new AuthenticationApiClient(Endpoint, http, "monetail-windows").RefreshAsync("original"));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK, "{\"access_token\":\"value\",\"token_type\":\"Bearer\",\"expires_in\":900,\"refresh_token\":\"new\",\"extension\":\"")]
+    [InlineData(HttpStatusCode.BadRequest, "{\"error\":\"invalid_grant\",\"extension\":\"")]
+    public async Task InvalidUtf8InUnknownTokenResponseFieldIsAConnectionFailure(HttpStatusCode status, string prefix)
+    {
+        using var http = CreateHttp(_ => new(status)
+        {
+            Content = new ByteArrayContent([.. Encoding.UTF8.GetBytes(prefix), 0xFF, .. "\"}"u8])
+        });
+
+        await Assert.ThrowsAsync<ApiConnectionException>(() =>
+            new AuthenticationApiClient(Endpoint, http, "monetail-windows").RefreshAsync("original"));
     }
 
     [Fact]

@@ -17,6 +17,14 @@ public interface ITokenStore
     ValueTask<IDisposable> AcquireAsync(CancellationToken token) => MemoryTokenStoreGate.AcquireAsync(this, token);
     IDisposable? TryAcquire() => MemoryTokenStoreGate.TryAcquire(this);
     object? ReadStamp(ApiEndpoint endpoint) => Load(endpoint);
+    // 呼び出し元が保存先の排他を保持しているときだけ修復する。
+    internal static TokenSet? LoadAndRepair(ITokenStore store, ApiEndpoint endpoint)
+    {
+        var current = store.Load(endpoint, out var corrupt);
+        if (corrupt) store.Clear();
+        return current;
+    }
+
     void Save(ApiEndpoint endpoint, TokenSet tokens);
     void Clear();
 }
