@@ -282,6 +282,20 @@ public sealed class TransportTests
         await Assert.ThrowsAsync<ApiConnectionException>(() => new AuthenticationApiClient(Endpoint, http, "monetail-windows").RefreshAsync("original"));
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.OK, "{\"access_token\":\"value\",\"token_type\":\"Bearer\",\"expires_in\":900,\"refresh_token\":\"new\",\"extension\":\"")]
+    [InlineData(HttpStatusCode.BadRequest, "{\"error\":\"invalid_grant\",\"extension\":\"")]
+    public async Task InvalidUtf8InUnknownTokenResponseFieldIsAConnectionFailure(HttpStatusCode status, string prefix)
+    {
+        using var http = CreateHttp(_ => new(status)
+        {
+            Content = new ByteArrayContent([.. Encoding.UTF8.GetBytes(prefix), 0xFF, .. "\"}"u8])
+        });
+
+        await Assert.ThrowsAsync<ApiConnectionException>(() =>
+            new AuthenticationApiClient(Endpoint, http, "monetail-windows").RefreshAsync("original"));
+    }
+
     [Fact]
     public async Task UnauthorizedConnectionCheckIsNotEvidenceOfExpiredCredentials()
     {
