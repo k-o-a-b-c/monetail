@@ -1,6 +1,5 @@
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Receipts;
-using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Presentation.Records;
 
 namespace Monetail.Windows.Presentation.Receipts;

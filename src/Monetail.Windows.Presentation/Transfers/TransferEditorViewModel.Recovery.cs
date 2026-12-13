@@ -1,6 +1,5 @@
 using Monetail.Windows.Authentication;
 using System.Net;
-using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Client.Transfers;
 using Monetail.Windows.Presentation.Records;
