@@ -49,6 +49,7 @@
     <Compile Include="../../src/Monetail.WinUI/Views/Receipts/ReceiptEditorPage.xaml.cs" Link="Views/Receipts/ReceiptEditorPage.xaml.cs" />
     <Compile Include="../../src/Monetail.WinUI/Views/Receipts/ReceiptEditorPage.Lifetime.cs" Link="Views/Receipts/ReceiptEditorPage.Lifetime.cs" />
     <Compile Include="../../src/Monetail.WinUI/MainWindow.RecordEditors.cs" Link="MainWindow.RecordEditors.cs" />
+    <Compile Include="../../src/Monetail.WinUI/MainWindow.Recovery.cs" Link="MainWindow.Recovery.cs" />
     <Compile Include="../../src/Monetail.WinUI/MainWindow.Receipts.cs" Link="MainWindow.Receipts.cs" />
 
     <Page Include="../../src/Monetail.WinUI/Views/Management/*.xaml" Link="Views/Management/%(Filename)%(Extension)" />
