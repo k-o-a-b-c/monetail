@@ -268,7 +268,12 @@ public sealed class PeopleClientTests
     public sealed class Store : ITokenStore
     {
         public TokenSet? Current { get; set; } = new("old", "refresh", DateTimeOffset.UtcNow.AddMinutes(10));
-        public TokenSet? Load(ApiEndpoint endpoint) => Current;
+        public int Loads { get; private set; }
+        public TokenSet? Load(ApiEndpoint endpoint)
+        {
+            Loads++;
+            return Current;
+        }
         public void Save(ApiEndpoint endpoint, TokenSet tokens) => Current = tokens;
         public void Clear() => Current = null;
     }

@@ -37,13 +37,20 @@ public sealed partial class MonetailApiClient
 {
     private enum PaymentConflict { Collection, Row, Order }
     public Task<PaymentMethodsInfo> ListPaymentMethodsAsync(Guid ledgerId, CancellationToken token = default) =>
-        Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
-        {
-            using var json = await SendPaymentAsync(HttpMethod.Get, PaymentPath(ledgerId), access, null, PaymentConflict.Collection, cancellation);
-            return ReadPayments(json.RootElement);
-        }, token);
+        ExecuteMasterAsync(ledgerId, (access, ct) => FetchPaymentsAsync(access, ledgerId, ct), Masters.UpdatePayments, token);
+
+    public Task<PaymentMethodsInfo> GetPaymentsAsync(Guid ledgerId, CancellationToken token = default) =>
+        Masters.GetPaymentsAsync(ledgerId, ct => Session.ExecuteAuthenticatedAsync(
+            (access, cancellation) => FetchPaymentsAsync(access, ledgerId, cancellation), ct), token);
+
+    private async Task<PaymentMethodsInfo> FetchPaymentsAsync(string access, Guid ledgerId, CancellationToken cancellation)
+    {
+        using var json = await SendPaymentAsync(HttpMethod.Get, PaymentPath(ledgerId), access, null, PaymentConflict.Collection, cancellation);
+        return ReadPayments(json.RootElement);
+    }
+
     public Task<PaymentMethodCreationInfo> CreatePaymentMethodAsync(Guid ledgerId, PaymentMethodCreationDraft draft, CancellationToken token = default) =>
-        Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
+        ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             using var json = await SendPaymentAsync(HttpMethod.Post, PaymentPath(ledgerId), access,
                 new { draft.RequestId, draft.OwnerPersonId, draft.Input.Name, draft.Input.ValidFrom, draft.Input.ValidTo }, PaymentConflict.Collection, cancellation);
@@ -51,29 +58,29 @@ public sealed partial class MonetailApiClient
             var id = ReadUuidProperty(json.RootElement, "paymentMethodId");
             if (!state.PaymentMethods.Any(row => row.PaymentMethodId == id && row.OwnerPersonId == draft.OwnerPersonId)) throw new ApiConnectionException();
             return new PaymentMethodCreationInfo(id, state);
-        }, token);
+        }, (generation, ledger, created) => Masters.UpdatePayments(generation, ledger, created.State), token);
     public Task<PaymentMethodsInfo> UpdatePaymentMethodAsync(Guid ledgerId, PaymentMethodInfo row,
         PaymentMethodChanges changes, CancellationToken token = default) =>
-        Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
+        ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             CheckPaymentRowIds(row);
             using var json = await SendPaymentAsync(HttpMethod.Patch, $"{PaymentPath(ledgerId)}/{row.PaymentMethodId:N}", access,
                 changes.Body(row), PaymentConflict.Row, cancellation, row);
             return ReadPayments(json.RootElement);
-        }, token);
+        }, Masters.UpdatePayments, token);
     public Task<PaymentMethodsInfo> DeletePaymentMethodAsync(Guid ledgerId, PaymentMethodInfo row, CancellationToken token = default) =>
-        Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
+        ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             CheckPaymentRowIds(row);
             using var json = await SendPaymentAsync(HttpMethod.Delete, $"{PaymentPath(ledgerId)}/{row.PaymentMethodId:N}", access,
                 new { row.Revision }, PaymentConflict.Row, cancellation, row);
             return ReadPayments(json.RootElement);
-        }, token);
+        }, Masters.UpdatePayments, token);
     public Task<PaymentMethodsInfo> SavePaymentMethodOrderAsync(Guid ledgerId, Guid ownerPersonId, Guid revision,
         IReadOnlyList<Guid> paymentMethodIds, CancellationToken token = default)
     {
         var ids = paymentMethodIds.ToArray();
-        return Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
+        return ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             PaymentMethodInput.CheckId(ownerPersonId, "ownerPersonId");
             PaymentMethodInput.CheckId(revision, "revision");
@@ -82,7 +89,7 @@ public sealed partial class MonetailApiClient
             using var json = await SendPaymentAsync(HttpMethod.Put, $"{PaymentPath(ledgerId)}/order", access,
                 new { ownerPersonId, revision, paymentMethodIds = ids }, PaymentConflict.Order, cancellation, owner: ownerPersonId);
             return ReadPayments(json.RootElement);
-        }, token);
+        }, Masters.UpdatePayments, token);
     }
     private static void CheckPaymentRowIds(PaymentMethodInfo row)
     {

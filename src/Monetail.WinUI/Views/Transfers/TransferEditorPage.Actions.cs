@@ -203,7 +203,7 @@ public sealed partial class TransferEditorPage
     {
         if (ViewModel is not { Context: { } context } model)
             return;
-        model.UpdateMasters(context.Masters.People(context.LedgerId), context.Masters.Payments(context.LedgerId));
+        model.UpdateMasters(context.Api.CachedPeople(context.LedgerId), context.Api.CachedPayments(context.LedgerId));
         RefreshChoices();
     }
     public async Task<LedgerInfo?> ResumeAsync(CancellationToken token)

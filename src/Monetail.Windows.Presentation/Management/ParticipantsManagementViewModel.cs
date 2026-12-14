@@ -114,7 +114,6 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         Info = info;
         var person = info.Members.FirstOrDefault(row => row.AccountId == info.CurrentAccountId)?.PersonId;
         Context.ApplyPermissions(new(info.CurrentRole, person));
-        Context.Masters.UpdateIdentity(Context.Ledger.LedgerId, person);
         Rows.Clear();
         foreach (var member in info.Members)
             Rows.Add(new(member, member.AccountId == info.CurrentAccountId));

@@ -27,7 +27,6 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
     }
 
     private readonly Guid ledgerId;
-    private readonly LedgerMasterCache? masters;
     private MonetailApiClient? client;
     private CancellationTokenSource? masterLifetime;
 
@@ -38,11 +37,10 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
         Transfers = transfers;
     }
 
-    public RecordHomeViewModel(Guid ledgerId, DateOnly today, LedgerMasterCache masters,
+    public RecordHomeViewModel(Guid ledgerId, DateOnly today,
         MonetailApiClient api, CancellationToken token = default)
     {
         this.ledgerId = ledgerId;
-        this.masters = masters;
         client = api;
         masterLifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
         Search = new(today);
@@ -50,19 +48,19 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
         {
             var current = await GetMastersAsync(cancellation);
             return await current.ListReceiptsAsync(ledgerId, query, cancellation);
-        }, Search, id => masters.PaymentName(ledgerId, id));
+        }, Search, id => client?.PaymentName(ledgerId, id) ?? "支払方法名未取得");
         Transfers = new(async (query, cancellation) =>
         {
             var current = await GetMastersAsync(cancellation);
             return await current.ListTransfersAsync(ledgerId, query, cancellation);
-        }, Search, id => masters.PaymentName(ledgerId, id));
+        }, Search, id => client?.PaymentName(ledgerId, id) ?? "支払方法名未取得");
         MastersChanged(ledgerId);
     }
 
     // 家計簿/本人/接続先の一致はShellが確認する。保持した一覧を再構成せず通信先だけを更新する。
     public void Rebind(MonetailApiClient api, CancellationToken token)
     {
-        if (disposed || masters is null || ReferenceEquals(client, api))
+        if (disposed || client is null || ReferenceEquals(client, api))
             return;
         Suspend();
         masterLifetime?.Cancel();
@@ -74,14 +72,13 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
     private async Task<MonetailApiClient> GetMastersAsync(CancellationToken token)
     {
         var current = client ?? throw new InvalidOperationException();
-        var cache = masters ?? throw new InvalidOperationException();
         var shared = masterLifetime?.Token ?? new CancellationToken(true);
         token.ThrowIfCancellationRequested();
         // 一覧片方の中断は待機だけを取り消し、もう片方も使うマスタ取得を中断しない。
-        await cache.GetPeopleAsync(ledgerId, ct => current.ListPeopleAsync(ledgerId, ct), shared).WaitAsync(token);
+        await current.GetPeopleAsync(ledgerId, shared).WaitAsync(token);
         token.ThrowIfCancellationRequested();
         shared.ThrowIfCancellationRequested();
-        await cache.GetPaymentsAsync(ledgerId, ct => current.ListPaymentMethodsAsync(ledgerId, ct), shared).WaitAsync(token);
+        await current.GetPaymentsAsync(ledgerId, shared).WaitAsync(token);
         token.ThrowIfCancellationRequested();
         shared.ThrowIfCancellationRequested();
         return current;
@@ -89,9 +86,9 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
 
     public void MastersChanged(Guid ledger)
     {
-        if (disposed || masters is null || ledger != ledgerId)
+        if (disposed || client is not { } api || ledger != ledgerId)
             return;
-        RefreshChoices(masters.People(ledgerId), masters.Payments(ledgerId), masters.MyPersonId(ledgerId));
+        RefreshChoices(api.CachedPeople(ledgerId), api.CachedPayments(ledgerId), api.MyPersonId(ledgerId));
         Receipts.RefreshNames();
         Transfers.RefreshNames();
     }

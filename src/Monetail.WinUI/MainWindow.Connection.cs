@@ -256,7 +256,7 @@ public sealed partial class MainWindow
         ResetReceiptEditor();
         ResetRecordHome();
         ReleaseWorkspace();
-        connection.Masters.Changed -= ReceiptMasterChanged;
+        connection.MastersChanged -= ReceiptMasterChanged;
         DiscardManagement();
         lifetime.Cancel();
         connection.Dispose();

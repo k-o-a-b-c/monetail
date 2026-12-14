@@ -1,5 +1,4 @@
 using Monetail.Windows.Authentication;
-using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
 using Windows.System;
 
@@ -13,7 +12,7 @@ internal sealed class ClientConnection(AuthenticationConnection authentication, 
         new("monetail-windows", "monetail-api", "Monetail", "Monetail.Windows.Authentication.v1");
 
     public AuthenticationConnection Authentication => authentication;
-    public LedgerMasterCache Masters { get; } = new();
+    public event Action<MonetailApiClient, Guid, long>? MastersChanged;
     public ApiEndpoint? Endpoint => authentication.Session?.Endpoint;
     public MonetailApiClient Api { get; private set; } = null!;
     public ClientSession Session => authentication.Session!;
@@ -56,14 +55,20 @@ internal sealed class ClientConnection(AuthenticationConnection authentication, 
             return;
 
         Api = new(current, http);
+        Api.MastersChanged += OnMastersChanged;
     }
 
     private void ReleaseBusinessClient()
     {
-        Api?.Dispose();
-        Masters.Clear();
+        if (Api is { } api)
+        {
+            api.MastersChanged -= OnMastersChanged;
+            api.Dispose();
+        }
         Api = null!;
     }
+
+    private void OnMastersChanged(MonetailApiClient api, Guid ledger, long version) => MastersChanged?.Invoke(api, ledger, version);
 
     public void Dispose()
     {

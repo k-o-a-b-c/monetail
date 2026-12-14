@@ -1,6 +1,5 @@
 using Monetail.Windows.Authentication;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
 
 namespace Monetail.Windows.Presentation.Management;
@@ -9,22 +8,20 @@ public sealed partial class ManagementContext : ObservableObject, IDisposable
 {
     private readonly Func<Func<Task>, Action<string>?, Task> execute;
     private CancellationTokenSource? lifetime;
-    public ManagementContext(MonetailApiClient api, LedgerMasterCache masters, LedgerInfo ledger, Guid accountId, string origin, Func<Func<Task>, Action<string>?, Task> execute, CancellationToken token = default)
+    public ManagementContext(MonetailApiClient api, LedgerInfo ledger, Guid accountId, string origin, Func<Func<Task>, Action<string>?, Task> execute, CancellationToken token = default)
     {
         Ledger = ledger;
         AccountId = accountId;
         Origin = origin;
-        Masters = masters;
         this.execute = execute;
         lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
-        Permissions = new(ledger.Role, masters.MyPersonId(ledger.LedgerId));
+        Permissions = new(ledger.Role, api.MyPersonId(ledger.LedgerId));
         Api = api;
     }
 
     public LedgerInfo Ledger { get; private set; }
     public Guid AccountId { get; }
     public string Origin { get; }
-    public LedgerMasterCache Masters { get; }
     public MonetailApiClient Api { get; private set; }
     public CancellationToken Token => lifetime?.Token ?? new CancellationToken(true);
     public bool IsDisposed => lifetime is null;

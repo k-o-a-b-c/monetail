@@ -373,6 +373,102 @@ public sealed class CategoriesClientTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => f.Api.ListCategoriesAsync(Ledger, cancellation.Token)); Assert.Empty(f.Paths); Assert.NotNull(f.Store.Current);
     }
 
+    [Theory]
+    [InlineData("get")]
+    [InlineData("create")]
+    [InlineData("conflict")]
+    public async Task LedgerSwitchRejectsPendingManagementResponseAndDoesNotNotify(string operation)
+    {
+        var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var f = new Fixture((_, _) => pending.Task);
+        var notifications = new List<Guid>();
+        f.Api.MastersChanged += (_, ledger, _) => notifications.Add(ledger);
+
+        Task request = operation switch
+        {
+            "get" => f.Api.ListCategoriesAsync(Ledger),
+            "create" => f.Api.CreateCategoryAsync(Ledger, Draft()),
+            _ => f.Api.SaveCategoryOrderAsync(Ledger, State.OrderRevision, [Row.CategoryId])
+        };
+        Assert.Single(f.Paths);
+        f.Api.ClearLedgerMasters();
+        pending.SetResult(operation switch
+        {
+            "conflict" => Json(new { code = "revision_conflict", latest = Payload() }, HttpStatusCode.Conflict),
+            "create" => Json(new { categoryId = Row.CategoryId, categories = State.Categories, orderRevision = State.OrderRevision, currentRole = State.CurrentRole }),
+            _ => Json(Payload())
+        });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => request);
+        Assert.Null(f.Api.CachedCategories(Ledger));
+        Assert.Empty(notifications);
+        Assert.Single(f.Paths);
+    }
+
+    [Fact]
+    public async Task RecoveryDoesNotOverwriteManagementChangesMadeBetweenItsReads()
+    {
+        var oldCategories = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var categoriesStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var payments = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var newer = State with { OrderRevision = Guid.NewGuid() };
+        using var f = new Fixture((request, _) =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/people", StringComparison.Ordinal))
+                return Task.FromResult(Json(new PeopleInfo([], null, "Admin", Guid.NewGuid())));
+            if (path.EndsWith("/categories", StringComparison.Ordinal))
+            {
+                categoriesStarted.SetResult();
+                return oldCategories.Task;
+            }
+            if (path.EndsWith("/categories/order", StringComparison.Ordinal))
+                return Task.FromResult(Json(newer));
+            if (path.EndsWith("/tax-rates", StringComparison.Ordinal))
+                return Task.FromResult(Json(new { rates = Array.Empty<object>() }));
+            return payments.Task;
+        });
+        var token = TestContext.Current.CancellationToken;
+        var recovery = f.Api.RefreshReceiptMastersAsync(Ledger, token);
+        if (await Task.WhenAny(categoriesStarted.Task, recovery).WaitAsync(token) == recovery)
+            await recovery;
+        var management = f.Api.SaveCategoryOrderAsync(Ledger, State.OrderRevision, [Row.CategoryId], token);
+        oldCategories.SetResult(Json(State));
+        try
+        {
+            Assert.Equal(newer.OrderRevision, (await management.WaitAsync(token)).OrderRevision);
+        }
+        finally
+        {
+            payments.SetResult(Json(new PaymentMethodsInfo([], [], null, "Admin")));
+        }
+
+        await recovery;
+        Assert.Equal(newer.OrderRevision, f.Api.CachedCategories(Ledger)?.OrderRevision);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ManagementResultIsRejectedWhenNotificationInvalidatesItsGeneration(bool conflict)
+    {
+        using var f = new Fixture(_ => conflict
+            ? Json(new { code = "revision_conflict", latest = Payload() }, HttpStatusCode.Conflict)
+            : Json(Payload()));
+        long? notification = null;
+        f.Api.MastersChanged += (_, _, version) =>
+        {
+            notification = version;
+            f.Api.ClearLedgerMasters();
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            f.Api.SaveCategoryOrderAsync(Ledger, State.OrderRevision, [Row.CategoryId]));
+        Assert.NotNull(notification);
+        Assert.False(f.Api.IsMasterChangeCurrent(notification.Value));
+        Assert.Null(f.Api.CachedCategories(Ledger));
+    }
+
     private static Task Act(Fixture f, string operation, CategoryCreationDraft? draft = null) => operation switch {
         "get" => f.Api.ListCategoriesAsync(Ledger), "create" => f.Api.CreateCategoryAsync(Ledger, draft ?? Draft()), "patch" => f.Api.UpdateCategoryAsync(Ledger, Row, new("未保存")),
         "delete" => f.Api.DeleteCategoryAsync(Ledger, Row), _ => f.Api.SaveCategoryOrderAsync(Ledger, State.OrderRevision, State.Categories.Select(r => r.CategoryId).ToArray())

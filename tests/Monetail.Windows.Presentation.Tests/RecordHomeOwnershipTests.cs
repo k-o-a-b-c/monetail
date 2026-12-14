@@ -81,7 +81,7 @@ public sealed class RecordHomeOwnershipTests
             finally { cancelled.TrySetResult(); }
         };
         var categories = new CategoriesInfo([], Guid.NewGuid(), "Admin");
-        fixture.Cache.UpdateCategories(fixture.Ledger, categories);
+        fixture.Cache.UpdateCategories(fixture.Cache.Capture(), fixture.Ledger, categories);
         using var home = fixture.Create(window.Token);
         var read = home.StartAsync(window.Token);
         if (windowClosed)
@@ -128,7 +128,13 @@ public sealed class RecordHomeOwnershipTests
     {
         using var fixture = new Fixture();
         using var home = fixture.Create();
-        fixture.Cache.Changed += home.MastersChanged;
+        void Notify(Guid ledger, long version)
+        {
+            if (fixture.Api.IsMasterChangeCurrent(version))
+                home.MastersChanged(ledger);
+        }
+
+        fixture.Cache.Changed += Notify;
         try
         {
             await home.StartAsync();
@@ -146,7 +152,7 @@ public sealed class RecordHomeOwnershipTests
             var transfer = home.Transfers.SelectedItem;
             var changes = 0;
             home.PropertyChanged += (_, args) => { if (args.PropertyName == nameof(home.Owners)) changes++; };
-            fixture.Cache.UpdatePeople(fixture.Ledger, fixture.People with
+            fixture.Cache.UpdatePeople(fixture.Cache.Capture(), fixture.Ledger, fixture.People with
             {
                 People = [fixture.People.People[0] with { Name = "変更後" }]
             });
@@ -155,11 +161,11 @@ public sealed class RecordHomeOwnershipTests
             Assert.Equal("（変更後）現金", transfer.FromName);
             Assert.Equal("変更後", home.Owners[1].Name);
             Assert.Equal("（変更後）現金", home.Payments[1].Name);
-            fixture.Cache.UpdateIdentity(fixture.Ledger, fixture.Person);
+            fixture.Cache.UpdateIdentity(fixture.Cache.Capture(), fixture.Ledger, fixture.Person);
             Assert.Equal("現金", receipt.PaymentName);
             Assert.Equal("現金", transfer.FromName);
             Assert.Equal("現金", home.Payments[1].Name);
-            fixture.Cache.UpdatePeople(Guid.NewGuid(), fixture.People);
+            fixture.Cache.UpdatePeople(fixture.Cache.Capture(), Guid.NewGuid(), fixture.People);
             Assert.Equal(2, changes);
             Assert.Same(receipt, home.Receipts.SelectedItem);
             Assert.Same(transfer, home.Transfers.SelectedItem);
@@ -171,10 +177,10 @@ public sealed class RecordHomeOwnershipTests
             Assert.Equal(home.Receipts.Rows[0].Receipt.PaymentMethodId, home.Payment?.Id);
             Assert.Equal(4, fixture.Paths.Count);
             home.Dispose();
-            fixture.Cache.UpdateIdentity(fixture.Ledger, null);
+            fixture.Cache.UpdateIdentity(fixture.Cache.Capture(), fixture.Ledger, null);
             Assert.Equal(2, changes);
         }
-        finally { fixture.Cache.Changed -= home.MastersChanged; }
+        finally { fixture.Cache.Changed -= Notify; }
     }
 
     [Fact]
@@ -204,7 +210,8 @@ public sealed class RecordHomeOwnershipTests
         Assert.Equal(4, old.Paths.Count);
         Assert.Equal(4, current.Paths.Count);
         Assert.All(current.AccessTokens, access => Assert.Equal("new-access", access));
-        Assert.NotNull(old.Cache.People(old.Ledger));
+        Assert.Null(old.Cache.People(old.Ledger));
+        Assert.NotNull(current.Cache.People(current.Ledger));
         Assert.Null(home.Receipts.Failure);
         Assert.Null(home.Transfers.Failure);
     }
@@ -215,12 +222,19 @@ public sealed class RecordHomeOwnershipTests
         using var old = new Fixture();
         using var current = new Fixture("new-access");
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         CancellationToken shared = default;
-        old.BeforePeople = token => { shared = token; return gate.Task; };
+        old.BeforePeople = async token =>
+        {
+            shared = token;
+            using var registration = token.Register(() => canceled.TrySetResult());
+            await gate.Task;
+        };
         using var home = old.Create();
         var read = home.StartAsync();
         old.Cache.Clear();
         home.Rebind(current.Api, CancellationToken.None);
+        await canceled.Task.WaitAsync(TestContext.Current.CancellationToken);
         Assert.True(shared.IsCancellationRequested);
         await home.StartAsync();
         Assert.Null(home.Receipts.Failure);
@@ -241,7 +255,7 @@ public sealed class RecordHomeOwnershipTests
         public Guid Ledger { get; } = Guid.Parse("10000000-0000-4000-8000-000000000001");
         public Guid Person { get; } = Guid.NewGuid();
         private readonly Guid payment = Guid.Parse("10000000-0000-0000-0000-000000000000");
-        public LedgerMasterCache Cache { get; } = new();
+        public MasterCache Cache => Api.Masters;
         public MonetailApiClient Api
         {
             get;
@@ -280,8 +294,8 @@ public sealed class RecordHomeOwnershipTests
             var session = new ClientSession(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, new Store(access));
             Api = new(session, http);
         }
-        public RecordHomeViewModel Create(CancellationToken token = default) => new(Ledger, new(2026, 11, 10), Cache, Api, token);
-        public void Dispose() => http.Dispose();
+        public RecordHomeViewModel Create(CancellationToken token = default) => new(Ledger, new(2026, 11, 10), Api, token);
+        public void Dispose() { Api.Dispose(); http.Dispose(); }
         private static HttpResponseMessage Json(object value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
         private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond) : HttpMessageHandler
         {

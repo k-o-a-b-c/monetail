@@ -22,7 +22,7 @@ internal sealed class ManagementTestContext : IDisposable
             return respond(request);
         }));
         var api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, new Store()), http);
-        Context = new(api, new(), new(Guid.NewGuid(), "家計簿", role, "r"),
+        Context = new(api, new(Guid.NewGuid(), "家計簿", role, "r"),
             Guid.NewGuid(), endpoint.Value, ExecuteAsync);
     }
     private async Task ExecuteAsync(Func<Task> action, Action<string>? failed)

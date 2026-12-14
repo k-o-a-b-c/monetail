@@ -45,7 +45,6 @@ public sealed partial class TransferEditorViewModel
         recoveryLedger = null;
         recoveryLoading?.Cancel();
         RememberAuthentication();
-        Context?.Masters.Clear();
         UpdateMasters(null, null);
     }
     public async Task<LedgerInfo?> LoadRecoveryMastersAsync(CancellationToken token)
@@ -55,24 +54,22 @@ public sealed partial class TransferEditorViewModel
         using var loading = CancellationTokenSource.CreateLinkedTokenSource(token);
         recoveryLoading = loading;
         recovery = RecoveryPhase.Loading;
-        bool Current() => !loading.IsCancellationRequested && ReferenceEquals(Context, context) && recovery == RecoveryPhase.Loading;
-        context.Masters.Clear();
+        var api = context.Api;
+        bool Current() => !loading.IsCancellationRequested && ReferenceEquals(Context, context) &&
+            ReferenceEquals(context.Api, api) && recovery == RecoveryPhase.Loading;
         Refresh();
         try
         {
             if (recoveryLedger is null)
             {
-                var ledger = await context.Api.OpenLedgerAsync(context.LedgerId, loading.Token);
+                var ledger = await api.OpenLedgerAsync(context.LedgerId, loading.Token);
                 if (!Current())
                     return null;
                 recoveryLedger = ledger;
             }
-            var currentPeople = await context.Api.ListPeopleAsync(context.LedgerId, loading.Token);
-            var currentMethods = await context.Api.ListPaymentMethodsAsync(context.LedgerId, loading.Token);
+            var (currentPeople, currentMethods) = await api.RefreshTransferMastersAsync(context.LedgerId, loading.Token);
             if (!Current())
                 return null;
-            context.Masters.UpdatePeople(context.LedgerId, currentPeople);
-            context.Masters.UpdatePayments(context.LedgerId, currentMethods);
             var canEdit = TransferEditorRules.CanCreate(currentMethods) && (!Editor.IsExisting ||
                 Editor.SavedFromPaymentMethodId is Guid from && Editor.SavedToPaymentMethodId is Guid to &&
                 TransferEditorRules.CanUse(currentMethods, from) && TransferEditorRules.CanUse(currentMethods, to));

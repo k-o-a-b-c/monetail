@@ -30,46 +30,57 @@ public sealed class CategoryRequestException(HttpStatusCode status, string? code
 public sealed partial class MonetailApiClient
 {
     public Task<CategoriesInfo> ListCategoriesAsync(Guid ledgerId, CancellationToken token = default) =>
-        Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
-        {
-            using var json = await SendCategoryAsync(HttpMethod.Get, CategoryPath(ledgerId), access, null, cancellation);
-            return ReadCategories(json.RootElement);
-        }, token);
+        ExecuteMasterAsync(ledgerId, (access, ct) => FetchCategoriesAsync(access, ledgerId, ct), Masters.UpdateCategories, token);
+
+    public Task<CategoriesInfo> GetCategoriesAsync(Guid ledgerId, CancellationToken token = default) =>
+        Masters.GetCategoriesAsync(ledgerId, ct => Session.ExecuteAuthenticatedAsync(
+            (access, cancellation) => FetchCategoriesAsync(access, ledgerId, cancellation), ct), token);
+
+    private async Task<CategoriesInfo> FetchCategoriesAsync(string access, Guid ledgerId, CancellationToken cancellation)
+    {
+        using var json = await SendCategoryAsync(HttpMethod.Get, CategoryPath(ledgerId), access, null, cancellation);
+        return ReadCategories(json.RootElement);
+    }
+
     public Task<CategoryCreationInfo> CreateCategoryAsync(Guid ledgerId, CategoryCreationDraft draft, CancellationToken token = default) =>
-        Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
+        ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             using var json = await SendCategoryAsync(HttpMethod.Post, CategoryPath(ledgerId), access,
                 new { draft.RequestId, draft.Input.Name, draft.Input.IncomeExpense, draft.Input.TaxCategoryCode, draft.Input.ValidFrom, draft.Input.ValidTo }, cancellation);
             var state = ReadCategories(json.RootElement); var id = ReadUuidProperty(json.RootElement, "categoryId");
             if (!state.Categories.Any(row => row.CategoryId == id)) throw new ApiConnectionException();
             return new CategoryCreationInfo(id, state);
-        }, token);
+        }, (generation, ledger, created) => Masters.UpdateCategories(generation, ledger, created.State), token);
     public Task<CategoriesInfo> UpdateCategoryAsync(Guid ledgerId, CategoryInfo row, CategoryChanges changes, CancellationToken token = default) =>
-        Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
+        ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             CheckCategoryRow(row);
             using var json = await SendCategoryAsync(HttpMethod.Patch, $"{CategoryPath(ledgerId)}/{row.CategoryId:N}", access, changes.Body(row), cancellation, row);
             return ReadCategories(json.RootElement);
-        }, token);
+        }, Masters.UpdateCategories, token);
     public Task<CategoriesInfo> DeleteCategoryAsync(Guid ledgerId, CategoryInfo row, CancellationToken token = default) =>
-        Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
+        ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             CheckCategoryRow(row);
             using var json = await SendCategoryAsync(HttpMethod.Delete, $"{CategoryPath(ledgerId)}/{row.CategoryId:N}", access, new { row.Revision }, cancellation, row);
             return ReadCategories(json.RootElement);
-        }, token);
+        }, Masters.UpdateCategories, token);
     public Task<CategoriesInfo> SaveCategoryOrderAsync(Guid ledgerId, Guid revision, IReadOnlyList<Guid> categoryIds,
         CancellationToken token = default)
     {
         var ids = categoryIds.ToArray();
-        return Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
+        return ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             CategoryInput.CheckId(revision, "revision");
             if (ids.Any(id => id == Guid.Empty) || ids.Distinct().Count() != ids.Length)
                 throw new CategoryInputException("categoryIds", "科目のIDを重複なく指定してください。");
             using var json = await SendCategoryAsync(HttpMethod.Put, $"{CategoryPath(ledgerId)}/order", access, new { revision, categoryIds = ids }, cancellation);
             return ReadCategories(json.RootElement);
-        }, token);
+        }, Masters.UpdateCategories, token, (generation, ledger, error) =>
+        {
+            if (error is CategoryRequestException { Code: "revision_conflict", LatestCategories: { } latest })
+                Masters.UpdateCategories(generation, ledger, latest);
+        });
     }
     private static void CheckCategoryRow(CategoryInfo row)
     {

@@ -48,7 +48,7 @@ public sealed class TaxRatesClientTests
     [InlineData("{\"rates\":[],\"extra\":1}")]
     public async Task InvalidResponseNeverEntersCache(string json)
     {
-        using var f = new Fixture(_ => Raw(json)); await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ListTaxRatesAsync(f.Ledger)); Assert.Null(f.Api.TaxRates.Current); Assert.Single(f.Requests);
+        using var f = new Fixture(_ => Raw(json)); await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ListTaxRatesAsync(f.Ledger)); Assert.Null(f.Api.Masters.CurrentTaxRates); Assert.Single(f.Requests);
     }
     [Fact]
     public async Task AllHistoryLargerThan64KiBUsesStreamingAndRemainsExact()
@@ -62,7 +62,7 @@ public sealed class TaxRatesClientTests
     {
         using var f = new Fixture(_ => new((HttpStatusCode)status) { Content = JsonContent.Create(new { code = "store_unavailable", message = "private SQL", field = (string?)null, latest = (object?)null, permissions = new { currentRole = (string?)null, myPersonId = (Guid?)null } }) });
         var error = await Assert.ThrowsAsync<TaxRateRequestException>(() => f.Api.ListTaxRatesAsync(f.Ledger)); Assert.Equal((HttpStatusCode)status, error.StatusCode);
-        Assert.DoesNotContain("SQL", error.Message); Assert.Single(f.Requests); Assert.Null(f.Api.TaxRates.Current);
+        Assert.DoesNotContain("SQL", error.Message); Assert.Single(f.Requests); Assert.Null(f.Api.Masters.CurrentTaxRates);
     }
     [Fact]
     public async Task RefreshRetriesTheSameReadAndKeepsTheSuccessfulCache()
@@ -73,11 +73,20 @@ public sealed class TaxRatesClientTests
         await f.Api.ListTaxRatesAsync(f.Ledger); await f.Api.ListTaxRatesAsync(f.Ledger); Assert.Equal(3, f.Requests.Count); Assert.Equal(f.Requests[0].Path, f.Requests[2].Path); Assert.Equal("new", f.Store.Current!.AccessToken);
     }
     [Fact]
-    public async Task ChangedAccountRejectsCacheHitAndPreservesTheNewTokens()
+    public async Task CacheHitDoesNotReadAuthenticationAndDetectionByNextOperationClearsIt()
     {
-        using var f = new Fixture(_ => Json(new { rates = new[] { Row() } })); await f.Api.ListTaxRatesAsync(f.Ledger);
+        using var f = new Fixture(_ => Json(new { rates = new[] { Row() } }));
+        var cached = await f.Api.ListTaxRatesAsync(f.Ledger);
+        var loads = f.Store.Loads;
         f.Store.Current = new("other", "other-refresh", DateTimeOffset.UtcNow.AddMinutes(10));
-        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => f.Api.ListTaxRatesAsync(f.Ledger)); Assert.Null(f.Api.TaxRates.Current); Assert.Single(f.Requests); Assert.Equal("other", f.Store.Current.AccessToken);
+
+        Assert.Same(cached, await f.Api.ListTaxRatesAsync(Guid.NewGuid()));
+        Assert.Equal(loads, f.Store.Loads);
+        Assert.Single(f.Requests);
+        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => f.Api.ListPeopleAsync(f.Ledger));
+        Assert.Null(f.Api.Masters.CurrentTaxRates);
+        Assert.Single(f.Requests);
+        Assert.Equal("other", f.Store.Current.AccessToken);
     }
     [Fact]
     public async Task ChangedAccountDuringReadRejectsOldResultAndCache()
@@ -87,7 +96,7 @@ public sealed class TaxRatesClientTests
         });
         // 取得の途中で別ログインのトークンが書き込まれる状況。
         f.DuringRead = () => f.Store.Current = new("other", "r2", DateTimeOffset.UtcNow.AddMinutes(10));
-        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => f.Api.ListTaxRatesAsync(f.Ledger)); Assert.Null(f.Api.TaxRates.Current);
+        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => f.Api.ListTaxRatesAsync(f.Ledger)); Assert.Null(f.Api.Masters.CurrentTaxRates);
     }
     [Theory]
     [InlineData(false)] [InlineData(true)]
@@ -100,18 +109,51 @@ public sealed class TaxRatesClientTests
             await f.Session.AcceptLoginAsync(await f.Session.BeginLoginAsync(), new("another", "r2", DateTimeOffset.UtcNow.AddMinutes(10)));
         else
             await f.Session.LogoutAsync();
-        Assert.Null(f.Api.TaxRates.Current);
+        Assert.Null(f.Api.Masters.CurrentTaxRates);
         if (relogin) { await f.Api.ListTaxRatesAsync(f.Ledger); Assert.Equal(2, f.Requests.Count(r => r.Path.EndsWith("/tax-rates"))); }
     }
     [Fact]
     public async Task ClearedContextRejectsAnOldPendingResultWithoutOverwritingNewCache()
     {
-        var cache = new TaxRateHistoryCache(); var pending = new TaskCompletionSource<TaxRatesInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var old = cache.GetAsync(_ => pending.Task); cache.Clear(); var fresh = new TaxRatesInfo([]);
-        Assert.Same(fresh, await cache.GetAsync(_ => Task.FromResult(fresh)));
+        var cache = new MasterCache(); var pending = new TaskCompletionSource<TaxRatesInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var old = cache.GetTaxRatesAsync(_ => pending.Task); cache.Clear(); var fresh = new TaxRatesInfo([]);
+        Assert.Same(fresh, await cache.GetTaxRatesAsync(_ => Task.FromResult(fresh)));
         pending.SetResult(new([new("Standard", DateOnly.MinValue, null, 10)]));
-        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => old); Assert.Same(fresh, cache.Current);
+        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => old); Assert.Same(fresh, cache.CurrentTaxRates);
     }
+    [Fact]
+    public async Task LedgerSwitchCancelsPendingTaxReadAndDiscardsItsLateResponse()
+    {
+        var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var oldLedger = Guid.NewGuid();
+        using var f = new Fixture(async (request, token) =>
+        {
+            if (request.RequestUri!.AbsolutePath.Contains(oldLedger.ToString("D"), StringComparison.Ordinal))
+            {
+                using var registration = token.Register(() => canceled.TrySetResult());
+                return await pending.Task;
+            }
+
+            return Json(new { rates = new[] { Row(rate: "8") } });
+        });
+
+        var old = f.Api.ListTaxRatesAsync(oldLedger);
+        f.Api.ClearLedgerMasters();
+        await canceled.Task.WaitAsync(TestContext.Current.CancellationToken);
+        pending.SetResult(Json(new { rates = new[] { Row(rate: "10") } }));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => old);
+
+        var current = await f.Api.ListTaxRatesAsync(f.Ledger);
+        Assert.Equal(8m, Assert.Single(current.Rates).Rate);
+        Assert.Equal(2, f.Requests.Count);
+        var loads = f.Store.Loads;
+        f.Api.ClearLedgerMasters();
+        Assert.Same(current, await f.Api.ListTaxRatesAsync(Guid.NewGuid()));
+        Assert.Equal(loads, f.Store.Loads);
+        Assert.Equal(2, f.Requests.Count);
+    }
+
     [Fact]
     public async Task DisposingTheBusinessClientRejectsPendingHistoryWhileTheSessionRemainsActive()
     {
@@ -126,7 +168,7 @@ public sealed class TaxRatesClientTests
 
         await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => old);
         await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => f.Api.ListTaxRatesAsync(f.Ledger, token));
-        Assert.Null(f.Api.TaxRates.Current);
+        Assert.Null(f.Api.Masters.CurrentTaxRates);
         Assert.True(f.Session.HasSavedAuthentication());
         Assert.Single(f.Requests);
     }
@@ -137,18 +179,18 @@ public sealed class TaxRatesClientTests
         using var cancel = new CancellationTokenSource(); cancel.Cancel();
         using var f = new Fixture(_ => throw new HttpRequestException("synthetic"));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => f.Api.ListTaxRatesAsync(f.Ledger, cancel.Token)); Assert.Empty(f.Requests);
-        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ListTaxRatesAsync(f.Ledger)); Assert.Single(f.Requests); Assert.Null(f.Api.TaxRates.Current);
+        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ListTaxRatesAsync(f.Ledger)); Assert.Single(f.Requests); Assert.Null(f.Api.Masters.CurrentTaxRates);
     }
 
     [Fact]
     public async Task ConcurrentLoadsShareOneRequestAndFailedLoadsCanBeRetriedExplicitly()
     {
-        var cache = new TaxRateHistoryCache(); var gate = new TaskCompletionSource<TaxRatesInfo>(TaskCreationOptions.RunContinuationsAsynchronously); var reads = 0;
+        var cache = new MasterCache(); var gate = new TaskCompletionSource<TaxRatesInfo>(TaskCreationOptions.RunContinuationsAsynchronously); var reads = 0;
         Task<TaxRatesInfo> Load(CancellationToken _) { reads++; return gate.Task; }
-        var first = cache.GetAsync(Load); var second = cache.GetAsync(Load); var value = new TaxRatesInfo([]); gate.SetResult(value);
+        var first = cache.GetTaxRatesAsync(Load); var second = cache.GetTaxRatesAsync(Load); var value = new TaxRatesInfo([]); gate.SetResult(value);
         Assert.Same(value, await first); Assert.Same(value, await second); Assert.Equal(1, reads);
-        cache.Clear(); await Assert.ThrowsAsync<HttpRequestException>(() => cache.GetAsync(_ => throw new HttpRequestException()));
-        Assert.Null(cache.Current); Assert.Same(value, await cache.GetAsync(_ => Task.FromResult(value)));
+        cache.Clear(); await Assert.ThrowsAsync<HttpRequestException>(() => cache.GetTaxRatesAsync(_ => throw new HttpRequestException()));
+        Assert.Null(cache.CurrentTaxRates); Assert.Same(value, await cache.GetTaxRatesAsync(_ => Task.FromResult(value)));
     }
     [Fact]
     public async Task LogoutFailureKeepsTheExistingLoginAndCache()
@@ -156,14 +198,14 @@ public sealed class TaxRatesClientTests
         using var f = new Fixture(request => request.RequestUri!.AbsolutePath == "/auth/me" ? Json(new { authUserId = Guid.NewGuid(), displayName = "テスト", expiresAtUtc = DateTimeOffset.UtcNow.AddDays(1), verifiedAtUtc = DateTimeOffset.UtcNow })
             : request.RequestUri.AbsolutePath == "/auth/logout" ? new(HttpStatusCode.ServiceUnavailable) : Json(new { rates = new[] { Row() } }));
         var cached = await f.Api.ListTaxRatesAsync(f.Ledger); await Assert.ThrowsAsync<ApiConnectionException>(() => f.Session.LogoutAsync());
-        Assert.NotNull(f.Store.Current); Assert.Same(cached, f.Api.TaxRates.Current);
+        Assert.NotNull(f.Store.Current); Assert.Same(cached, f.Api.Masters.CurrentTaxRates);
     }
     [Fact]
     public async Task RevokedAuthenticationClearsCacheAndDoesNotReuseItAfterRestore()
     {
         using var f = new Fixture(request => request.RequestUri!.AbsolutePath == "/connect/token" ? new(HttpStatusCode.BadRequest) { Content = JsonContent.Create(new { error = "invalid_grant" }) }
             : request.RequestUri.AbsolutePath == "/auth/me" ? new(HttpStatusCode.Unauthorized) : Json(new { rates = new[] { Row() } }));
-        await f.Api.ListTaxRatesAsync(f.Ledger); Assert.Null(await f.Session.RestoreAsync()); Assert.Null(f.Api.TaxRates.Current); Assert.Null(f.Store.Current);
+        await f.Api.ListTaxRatesAsync(f.Ledger); Assert.Null(await f.Session.RestoreAsync()); Assert.Null(f.Api.Masters.CurrentTaxRates); Assert.Null(f.Store.Current);
     }
     private sealed class Fixture : IDisposable
     {

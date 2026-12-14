@@ -143,7 +143,6 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
         Info = info;
         missing.Clear();
         Context.ApplyPermissions(new(info.CurrentRole, info.MyPersonId));
-        Context.Masters.UpdatePeople(Context.Ledger.LedgerId, info);
         ListError = null;
         RenderRows();
     }

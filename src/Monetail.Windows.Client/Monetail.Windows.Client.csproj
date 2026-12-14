@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Monetail.Windows.Client.Tests" />
+    <InternalsVisibleTo Include="Monetail.Windows.Presentation.Tests" />
     <ProjectReference Include="../Monetail.Windows.Authentication/Monetail.Windows.Authentication.csproj" />
     <ProjectReference Include="../Monetail.Calculations/Monetail.Calculations.csproj" />
   </ItemGroup>

@@ -27,38 +27,53 @@ public sealed class PeopleRequestException(HttpStatusCode statusCode, string? co
 public sealed partial class MonetailApiClient
 {
     public Task<PeopleInfo> ListPeopleAsync(Guid ledgerId, CancellationToken token = default) =>
-        SendPeopleAsync(HttpMethod.Get, PeoplePath(ledgerId), null, false, token);
+        ExecuteMasterAsync(ledgerId, (access, ct) => FetchPeopleAsync(access, ledgerId, ct), Masters.UpdatePeople, token);
+
+    public Task<PeopleInfo> GetPeopleAsync(Guid ledgerId, CancellationToken token = default) =>
+        Masters.GetPeopleAsync(ledgerId, ct => Session.ExecuteAuthenticatedAsync(
+            (access, cancellation) => FetchPeopleAsync(access, ledgerId, cancellation), ct), token);
+
+    private Task<PeopleInfo> FetchPeopleAsync(string access, Guid ledgerId, CancellationToken token) =>
+        SendPeopleAsync(HttpMethod.Get, PeoplePath(ledgerId), access, null, false, token);
 
     public Task<PeopleInfo> CreatePersonAsync(Guid ledgerId, PersonCreationDraft draft, CancellationToken token = default) =>
-        SendPeopleAsync(HttpMethod.Post, PeoplePath(ledgerId),
-            new { requestId = draft.RequestId, draft.Input.Name, draft.Input.ValidFrom, draft.Input.ValidTo }, false, token);
+        ExecuteMasterAsync(ledgerId, (access, ct) => SendPeopleAsync(HttpMethod.Post, PeoplePath(ledgerId), access,
+            new { requestId = draft.RequestId, draft.Input.Name, draft.Input.ValidFrom, draft.Input.ValidTo }, false, ct), Masters.UpdatePeople, token);
 
     /// <summary>本人の名前だけの変更では、管理者専用の期間項目を本文へ含めない。</summary>
     public Task<PeopleInfo> UpdatePersonAsync(Guid ledgerId, PersonInfo person, PersonInput input,
         bool includePeriod, CancellationToken token = default) =>
-        SendPeopleAsync(HttpMethod.Patch, $"{PeoplePath(ledgerId)}/{person.PersonId:N}",
+        ExecuteMasterAsync(ledgerId, (access, ct) => SendPeopleAsync(HttpMethod.Patch, $"{PeoplePath(ledgerId)}/{person.PersonId:N}", access,
             includePeriod ? new { person.Revision, input.Name, input.ValidFrom, input.ValidTo } :
-                (object)new { person.Revision, input.Name }, true, token);
+                (object)new { person.Revision, input.Name }, true, ct), Masters.UpdatePeople, token);
 
     public Task<PeopleInfo> DeletePersonAsync(Guid ledgerId, PersonInfo person, CancellationToken token = default) =>
-        SendPeopleAsync(HttpMethod.Delete, $"{PeoplePath(ledgerId)}/{person.PersonId:N}", new { person.Revision }, true, token);
+        ExecuteMasterAsync(ledgerId, (access, ct) => SendPeopleAsync(HttpMethod.Delete, $"{PeoplePath(ledgerId)}/{person.PersonId:N}", access,
+            new { person.Revision }, true, ct), Masters.UpdatePeople, token);
 
     public Task<PeopleInfo> SavePeopleOrderAsync(Guid ledgerId, Guid revision,
-        IReadOnlyList<Guid> personIds, CancellationToken token = default) =>
-        SendPeopleAsync(HttpMethod.Put, $"{PeoplePath(ledgerId)}/order", new { revision, personIds = personIds.ToArray() }, false, token);
+        IReadOnlyList<Guid> personIds, CancellationToken token = default)
+    {
+        var ids = personIds.ToArray();
+        return ExecuteMasterAsync(ledgerId, (access, ct) => SendPeopleAsync(HttpMethod.Put, $"{PeoplePath(ledgerId)}/order", access,
+            new { revision, personIds = ids }, false, ct), Masters.UpdatePeople, token, (generation, ledger, error) =>
+            {
+                if (error is PeopleRequestException { Code: "revision_conflict", LatestPeople: { } latest })
+                    Masters.UpdatePeople(generation, ledger, latest);
+            });
+    }
 
     private static string PeoplePath(Guid ledgerId) => $"ledgers/{ledgerId:N}/people";
 
-    private Task<PeopleInfo> SendPeopleAsync(HttpMethod method, string path, object? input,
-        bool personConflict, CancellationToken token) =>
-        Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
-        {
-            using var body = input is null ? null : JsonContent.Create(input);
-            var bytes = await SendAsync(method, path, access, cancellation, body,
-                (status, bytes) => ReadPeopleFailure(status, bytes, personConflict));
-            using var document = Parse(bytes);
-            return ReadPeople(document.RootElement);
-        }, token);
+    private async Task<PeopleInfo> SendPeopleAsync(HttpMethod method, string path, string access, object? input,
+        bool personConflict, CancellationToken token)
+    {
+        using var body = input is null ? null : JsonContent.Create(input);
+        var bytes = await SendAsync(method, path, access, token, body,
+            (status, bytes) => ReadPeopleFailure(status, bytes, personConflict));
+        using var document = Parse(bytes);
+        return ReadPeople(document.RootElement);
+    }
 
     private static PeopleRequestException ReadPeopleFailure(HttpStatusCode status, byte[] bytes, bool personConflict)
     {

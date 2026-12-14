@@ -29,8 +29,6 @@ public sealed partial class ReceiptEditorViewModel
     {
         recovery = RecoveryPhase.Login;
         recoveryLoading?.Cancel();
-        Context?.Masters.Clear();
-        Context?.Api.ClearTaxRateHistory();
         TaxHistory = null;
         Refresh();
     }
@@ -41,31 +39,19 @@ public sealed partial class ReceiptEditorViewModel
         using var loading = CancellationTokenSource.CreateLinkedTokenSource(token);
         recoveryLoading = loading;
         recovery = RecoveryPhase.Loading;
-        bool Current() => !loading.IsCancellationRequested && ReferenceEquals(Context, context) && recovery == RecoveryPhase.Loading;
-        context.Masters.Clear();
-        context.Api.ClearTaxRateHistory();
+        var api = context.Api;
+        bool Current() => !loading.IsCancellationRequested && ReferenceEquals(Context, context) &&
+            ReferenceEquals(context.Api, api) && recovery == RecoveryPhase.Loading;
         TaxHistory = null;
         Refresh();
         try
         {
-            var ledger = await context.Api.OpenLedgerAsync(context.LedgerId, loading.Token);
+            var ledger = await api.OpenLedgerAsync(context.LedgerId, loading.Token);
             if (!Current())
                 return null;
-            var people = await context.Api.ListPeopleAsync(context.LedgerId, loading.Token);
+            var (taxes, payments) = await api.RefreshReceiptMastersAsync(context.LedgerId, loading.Token);
             if (!Current())
                 return null;
-            var categories = await context.Api.ListCategoriesAsync(context.LedgerId, loading.Token);
-            if (!Current())
-                return null;
-            var taxes = await context.Api.ListTaxRatesAsync(context.LedgerId, loading.Token);
-            if (!Current())
-                return null;
-            var payments = await context.Api.ListPaymentMethodsAsync(context.LedgerId, loading.Token);
-            if (!Current())
-                return null;
-            context.Masters.UpdatePeople(context.LedgerId, people);
-            context.Masters.UpdatePayments(context.LedgerId, payments);
-            context.Masters.UpdateCategories(context.LedgerId, categories);
             TaxHistory = taxes;
             var canEdit = payments.CurrentRole == "Admin" || payments.CurrentRole == "Editor" && payments.MyPersonId is Guid person &&
                 (Editor.ReceiptId is null || payments.PaymentMethods.Any(p => p.PaymentMethodId == Editor.SavedPaymentMethodId && p.OwnerPersonId == person));

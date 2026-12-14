@@ -26,7 +26,7 @@ public sealed partial class MainWindow
         await OpenInitialLedgerAsync(token);
     }
 
-    // 最後の家計簿・所属一覧・表示先の判断は既存Workspaceに任せ、ここでは表示だけを決める。
+    // 最後の家計簿・所属一覧・表示先の判断は業務APIクライアントに任せ、ここでは表示だけを決める。
     private async Task OpenInitialLedgerAsync(CancellationToken token)
     {
         var page = CurrentPage;
@@ -56,6 +56,8 @@ public sealed partial class MainWindow
     // 選択中の家計簿とヘッダーだけを解除する。編集状態の破棄は呼出元で明示する。
     private void ClearLedger()
     {
+        if (account is not null && currentLedger is not null)
+            connection.Api.ClearLedgerMasters();
         currentLedger = null;
         ledgerChoices = [];
         creationDraft = null;
