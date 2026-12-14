@@ -81,7 +81,7 @@ public sealed class RecordHomeOwnershipTests
             finally { cancelled.TrySetResult(); }
         };
         var categories = new CategoriesInfo([], Guid.NewGuid(), "Admin");
-        fixture.Cache.UpdateCategories(fixture.Ledger, categories);
+        fixture.Cache.UpdateCategories(fixture.Cache.Capture(), fixture.Ledger, categories);
         using var home = fixture.Create(window.Token);
         var read = home.StartAsync(window.Token);
         if (windowClosed)
@@ -128,7 +128,13 @@ public sealed class RecordHomeOwnershipTests
     {
         using var fixture = new Fixture();
         using var home = fixture.Create();
-        fixture.Cache.Changed += home.MastersChanged;
+        void Notify(Guid ledger, long version)
+        {
+            if (fixture.Api.IsMasterChangeCurrent(version))
+                home.MastersChanged(ledger);
+        }
+
+        fixture.Cache.Changed += Notify;
         try
         {
             await home.StartAsync();
@@ -146,7 +152,7 @@ public sealed class RecordHomeOwnershipTests
             var transfer = home.Transfers.SelectedItem;
             var changes = 0;
             home.PropertyChanged += (_, args) => { if (args.PropertyName == nameof(home.Owners)) changes++; };
-            fixture.Cache.UpdatePeople(fixture.Ledger, fixture.People with
+            fixture.Cache.UpdatePeople(fixture.Cache.Capture(), fixture.Ledger, fixture.People with
             {
                 People = [fixture.People.People[0] with { Name = "変更後" }]
             });
@@ -155,11 +161,11 @@ public sealed class RecordHomeOwnershipTests
             Assert.Equal("（変更後）現金", transfer.FromName);
             Assert.Equal("変更後", home.Owners[1].Name);
             Assert.Equal("（変更後）現金", home.Payments[1].Name);
-            fixture.Cache.UpdateIdentity(fixture.Ledger, fixture.Person);
+            fixture.Cache.UpdateIdentity(fixture.Cache.Capture(), fixture.Ledger, fixture.Person);
             Assert.Equal("現金", receipt.PaymentName);
             Assert.Equal("現金", transfer.FromName);
             Assert.Equal("現金", home.Payments[1].Name);
-            fixture.Cache.UpdatePeople(Guid.NewGuid(), fixture.People);
+            fixture.Cache.UpdatePeople(fixture.Cache.Capture(), Guid.NewGuid(), fixture.People);
             Assert.Equal(2, changes);
             Assert.Same(receipt, home.Receipts.SelectedItem);
             Assert.Same(transfer, home.Transfers.SelectedItem);
@@ -171,10 +177,10 @@ public sealed class RecordHomeOwnershipTests
             Assert.Equal(home.Receipts.Rows[0].Receipt.PaymentMethodId, home.Payment?.Id);
             Assert.Equal(4, fixture.Paths.Count);
             home.Dispose();
-            fixture.Cache.UpdateIdentity(fixture.Ledger, null);
+            fixture.Cache.UpdateIdentity(fixture.Cache.Capture(), fixture.Ledger, null);
             Assert.Equal(2, changes);
         }
-        finally { fixture.Cache.Changed -= home.MastersChanged; }
+        finally { fixture.Cache.Changed -= Notify; }
     }
 
     [Fact]

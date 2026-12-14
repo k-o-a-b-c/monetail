@@ -60,15 +60,15 @@ public sealed partial class MainWindow
             RecordPage?.SetViewModel(null);
     }
 
-    private void ReceiptMasterChanged(MonetailApiClient api, Guid ledger)
+    private void ReceiptMasterChanged(MonetailApiClient api, Guid ledger, long version)
     {
         if (!DispatcherQueue.HasThreadAccess)
         {
-            DispatcherQueue.TryEnqueue(() => ReceiptMasterChanged(api, ledger));
+            DispatcherQueue.TryEnqueue(() => ReceiptMasterChanged(api, ledger, version));
             return;
         }
 
-        if (!ReferenceEquals(api, connection.Api) || currentLedger?.LedgerId != ledger || closed)
+        if (!ReferenceEquals(api, connection.Api) || currentLedger?.LedgerId != ledger || closed || !api.IsMasterChangeCurrent(version))
             return;
         ReceiptPage?.MastersChanged();
         TransferPage?.MastersChanged();

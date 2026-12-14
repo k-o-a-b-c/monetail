@@ -5,9 +5,15 @@ namespace Monetail.Windows.Client.Transport;
 
 public sealed partial class MonetailApiClient
 {
-    public event Action<MonetailApiClient, Guid>? MastersChanged;
+    public event Action<MonetailApiClient, Guid, long>? MastersChanged;
 
-    private void NotifyMastersChanged(Guid ledger) => MastersChanged?.Invoke(this, ledger);
+    private void NotifyMastersChanged(Guid ledger, long version)
+    {
+        if (Masters.IsCurrent(version))
+            MastersChanged?.Invoke(this, ledger, version);
+    }
+
+    public bool IsMasterChangeCurrent(long version) => Masters.IsCurrent(version);
 
     public void ClearLedgerMasters() => Masters.ClearLedger();
 
@@ -23,10 +29,10 @@ public sealed partial class MonetailApiClient
         var generation = Masters.Capture();
         var people = await FetchMasterAsync(generation, (access, ct) => FetchPeopleAsync(access, ledger, ct), token);
         var categories = await FetchMasterAsync(generation, (access, ct) => FetchCategoriesAsync(access, ledger, ct), token);
-        var taxes = await RefreshTaxRatesAsync(generation, ledger, token);
+        await RefreshTaxRatesAsync(generation, ledger, token);
         var payments = await FetchMasterAsync(generation, (access, ct) => FetchPaymentsAsync(access, ledger, ct), token);
-        Masters.UpdateRecovery(generation, ledger, people, payments, categories, token);
-        return (taxes, payments);
+        var current = Masters.UpdateRecovery(generation, ledger, people, payments, categories, token);
+        return (current.Taxes!, current.Payments);
     }
 
     public async Task<(PeopleInfo People, PaymentMethodsInfo Payments)> RefreshTransferMastersAsync(
@@ -35,21 +41,17 @@ public sealed partial class MonetailApiClient
         var generation = Masters.Capture();
         var people = await FetchMasterAsync(generation, (access, ct) => FetchPeopleAsync(access, ledger, ct), token);
         var payments = await FetchMasterAsync(generation, (access, ct) => FetchPaymentsAsync(access, ledger, ct), token);
-        Masters.UpdateRecovery(generation, ledger, people, payments, null, token);
-        return (people, payments);
+        var current = Masters.UpdateRecovery(generation, ledger, people, payments, null, token);
+        return (current.People, current.Payments);
     }
 
-    private async Task<T> FetchMasterAsync<T>(MasterCache.Generation generation,
-        Func<string, CancellationToken, Task<T>> operation, CancellationToken token)
-    {
-        var result = await Session.ExecuteAuthenticatedAsync((access, ct) =>
+    private Task<T> FetchMasterAsync<T>(MasterCache.Generation generation,
+        Func<string, CancellationToken, Task<T>> operation, CancellationToken token) =>
+        Session.ExecuteAuthenticatedAsync((access, ct) =>
         {
             Masters.Accept(generation, ct);
             return operation(access, ct);
         }, token);
-        Masters.Accept(generation, token);
-        return result;
-    }
 
     private async Task<T> ExecuteMasterAsync<T>(Guid ledger, Func<string, CancellationToken, Task<T>> operation,
         Action<MasterCache.Generation, Guid, T>? update, CancellationToken token,
@@ -65,9 +67,11 @@ public sealed partial class MonetailApiClient
         {
             Masters.Accept(generation, token);
             conflict?.Invoke(generation, ledger, error);
+            Masters.Accept(generation, token);
             throw;
         }
 
+        token.ThrowIfCancellationRequested();
         update?.Invoke(generation, ledger, result);
         Masters.Accept(generation, token);
         return result;

@@ -20,8 +20,8 @@ public sealed class MasterCacheTests
         await cache.GetPeopleAsync(Ledger, _ => throw new Exception()); await cache.GetPaymentsAsync(Ledger, _ => throw new Exception()); await cache.GetCategoriesAsync(Ledger, _ => throw new Exception());
         Assert.Equal(3, reads); Assert.Same(people, cache.People(Ledger)); Assert.Same(payments, cache.Payments(Ledger)); Assert.Same(categories, cache.Categories(Ledger));
         Assert.Equal("現金", cache.PaymentName(Ledger, Cash)); Assert.Equal("（花子）現金", cache.PaymentName(Ledger, OtherCash));
-        cache.UpdateIdentity(Ledger, null); Assert.Equal("（本人）現金", cache.PaymentName(Ledger, Cash)); Assert.Equal("現金", payments.PaymentMethods[0].Name);
-        cache.UpdateIdentity(Ledger, Other); Assert.Equal("現金", cache.PaymentName(Ledger, OtherCash)); Assert.Equal("（本人）現金", cache.PaymentName(Ledger, Cash));
+        cache.UpdateIdentity(cache.Capture(), Ledger, null); Assert.Equal("（本人）現金", cache.PaymentName(Ledger, Cash)); Assert.Equal("現金", payments.PaymentMethods[0].Name);
+        cache.UpdateIdentity(cache.Capture(), Ledger, Other); Assert.Equal("現金", cache.PaymentName(Ledger, OtherCash)); Assert.Equal("（本人）現金", cache.PaymentName(Ledger, Cash));
     }
     [Fact]
     public async Task PendingLoadsAreSharedAndManagementUpdateWinsOverOlderRead()
@@ -29,32 +29,124 @@ public sealed class MasterCacheTests
         var cache = new MasterCache(); var pending = new TaskCompletionSource<PeopleInfo>(); var reads = 0;
         var first = cache.GetPeopleAsync(Ledger, _ => { reads++; return pending.Task; });
         var second = cache.GetPeopleAsync(Ledger, _ => throw new Exception());
-        var updated = People("新しい名前"); cache.UpdatePeople(Ledger, updated); pending.SetResult(People("古い名前"));
+        var updated = People("新しい名前"); cache.UpdatePeople(cache.Capture(), Ledger, updated); pending.SetResult(People("古い名前"));
         Assert.Same(updated, await first); Assert.Same(updated, await second); Assert.Equal(1, reads); Assert.Same(updated, cache.People(Ledger));
     }
     [Fact]
     public async Task ContextClearDiscardsAllMastersAndIgnoredCancellationCannotRestoreThem()
     {
         var cache = new MasterCache(); var pending = new TaskCompletionSource<PeopleInfo>();
-        var read = cache.GetPeopleAsync(Ledger, _ => pending.Task); cache.UpdatePayments(Ledger, Payments()); cache.UpdateCategories(Ledger, new([], Guid.NewGuid(), "Admin"));
+        var read = cache.GetPeopleAsync(Ledger, _ => pending.Task); cache.UpdatePayments(cache.Capture(), Ledger, Payments()); cache.UpdateCategories(cache.Capture(), Ledger, new([], Guid.NewGuid(), "Admin"));
         cache.Clear(); pending.SetResult(People());
         await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => read);
         Assert.Null(cache.People(Ledger)); Assert.Null(cache.Payments(Ledger)); Assert.Null(cache.Categories(Ledger)); Assert.Null(cache.MyPersonId(Ledger));
-        var newLedger = Guid.NewGuid(); cache.UpdatePeople(newLedger, People()); Assert.Null(cache.People(Ledger)); Assert.NotNull(cache.People(newLedger));
+        var newLedger = Guid.NewGuid(); cache.UpdatePeople(cache.Capture(), newLedger, People()); Assert.Null(cache.People(Ledger)); Assert.NotNull(cache.People(newLedger));
     }
     [Fact]
     public async Task ExplicitPersonMappingChangeIsNotUndoneByPendingPaymentRead()
     {
-        var cache = new MasterCache(); cache.UpdatePeople(Ledger, People()); var pending = new TaskCompletionSource<PaymentMethodsInfo>();
-        var read = cache.GetPaymentsAsync(Ledger, _ => pending.Task); cache.UpdateIdentity(Ledger, Other);
+        var cache = new MasterCache(); cache.UpdatePeople(cache.Capture(), Ledger, People()); var pending = new TaskCompletionSource<PaymentMethodsInfo>();
+        var read = cache.GetPaymentsAsync(Ledger, _ => pending.Task); cache.UpdateIdentity(cache.Capture(), Ledger, Other);
         pending.SetResult(Payments()); await read; Assert.Equal(Other, cache.MyPersonId(Ledger)); Assert.Equal("現金", cache.PaymentName(Ledger, OtherCash));
     }
     [Fact]
     public async Task FailedInitialLoadCanBeRetriedAndUpdatedNamesAreVisibleWithoutAnotherRead()
     {
         var cache = new MasterCache(); await Assert.ThrowsAsync<HttpRequestException>(() => cache.GetPeopleAsync(Ledger, _ => Task.FromException<PeopleInfo>(new HttpRequestException())));
-        await cache.GetPeopleAsync(Ledger, _ => Task.FromResult(People())); cache.UpdatePayments(Ledger, Payments());
-        cache.UpdatePeople(Ledger, People("変更後")); Assert.Equal("（変更後）現金", cache.PaymentName(Ledger, OtherCash));
-        cache.UpdatePayments(Ledger, Payments() with { PaymentMethods = [Payments().PaymentMethods[1] with { Name = "カード" }] }); Assert.Equal("（変更後）カード", cache.PaymentName(Ledger, OtherCash));
+        await cache.GetPeopleAsync(Ledger, _ => Task.FromResult(People())); cache.UpdatePayments(cache.Capture(), Ledger, Payments());
+        cache.UpdatePeople(cache.Capture(), Ledger, People("変更後")); Assert.Equal("（変更後）現金", cache.PaymentName(Ledger, OtherCash));
+        cache.UpdatePayments(cache.Capture(), Ledger, Payments() with { PaymentMethods = [Payments().PaymentMethods[1] with { Name = "カード" }] }); Assert.Equal("（変更後）カード", cache.PaymentName(Ledger, OtherCash));
+    }
+
+    [Fact]
+    public void RecoveryKeepsNewerValuesAndIdentityAndDoesNotPublishOverThem()
+    {
+        var cache = new MasterCache();
+        var recovery = cache.Capture();
+        var people = People("新しい人物名");
+        var payments = Payments();
+        var categories = new CategoriesInfo([], Guid.NewGuid(), "Admin");
+        cache.UpdatePeople(cache.Capture(), Ledger, people);
+        cache.UpdatePayments(cache.Capture(), Ledger, payments);
+        cache.UpdateCategories(cache.Capture(), Ledger, categories);
+        cache.UpdateIdentity(cache.Capture(), Ledger, Other);
+        var notifications = 0;
+        cache.Changed += (_, _) => notifications++;
+
+        var current = cache.UpdateRecovery(recovery, Ledger, People(), Payments(),
+            categories with { OrderRevision = Guid.NewGuid() }, CancellationToken.None);
+
+        Assert.Same(people, cache.People(Ledger));
+        Assert.Same(payments, cache.Payments(Ledger));
+        Assert.Same(categories, cache.Categories(Ledger));
+        Assert.Equal(people.People, current.People.People);
+        Assert.Equal(payments.PaymentMethods, current.Payments.PaymentMethods);
+        Assert.Equal(Other, current.Payments.MyPersonId);
+        Assert.Equal(Other, cache.MyPersonId(Ledger));
+        Assert.Equal(0, notifications);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InvalidationDuringNotificationRejectsBothWaiters(bool authentication)
+    {
+        var cache = new MasterCache();
+        var pending = new TaskCompletionSource<PeopleInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var first = cache.GetPeopleAsync(Ledger, _ => pending.Task);
+        var second = cache.GetPeopleAsync(Ledger, _ => throw new InvalidOperationException());
+        long? notified = null;
+        cache.Changed += (_, version) =>
+        {
+            notified = version;
+            if (authentication)
+                cache.Clear();
+            else
+                cache.ClearLedger();
+        };
+        pending.SetResult(People());
+
+        if (authentication)
+        {
+            await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => first);
+            await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => second);
+        }
+        else
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second);
+        }
+
+        Assert.NotNull(notified);
+        Assert.False(cache.IsCurrent(notified.Value));
+        Assert.Null(cache.People(Ledger));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RecoveryCannotReturnMastersInvalidatedByNotification(bool authentication)
+    {
+        var cache = new MasterCache();
+        var recovery = cache.Capture();
+        cache.Changed += (_, _) =>
+        {
+            if (authentication)
+                cache.Clear();
+            else
+                cache.ClearLedger();
+        };
+
+        var error = Record.Exception(() =>
+        {
+            cache.UpdateRecovery(recovery, Ledger, People(), Payments(), null, CancellationToken.None);
+        });
+
+        if (authentication)
+            Assert.IsType<AuthenticationContextChangedException>(error);
+        else
+            Assert.IsType<OperationCanceledException>(error);
+        Assert.Null(cache.People(Ledger));
+        Assert.Null(cache.Payments(Ledger));
     }
 }

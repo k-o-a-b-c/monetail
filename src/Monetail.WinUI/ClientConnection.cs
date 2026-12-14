@@ -12,7 +12,7 @@ internal sealed class ClientConnection(AuthenticationConnection authentication, 
         new("monetail-windows", "monetail-api", "Monetail", "Monetail.Windows.Authentication.v1");
 
     public AuthenticationConnection Authentication => authentication;
-    public event Action<MonetailApiClient, Guid>? MastersChanged;
+    public event Action<MonetailApiClient, Guid, long>? MastersChanged;
     public ApiEndpoint? Endpoint => authentication.Session?.Endpoint;
     public MonetailApiClient Api { get; private set; } = null!;
     public ClientSession Session => authentication.Session!;
@@ -68,7 +68,7 @@ internal sealed class ClientConnection(AuthenticationConnection authentication, 
         Api = null!;
     }
 
-    private void OnMastersChanged(MonetailApiClient api, Guid ledger) => MastersChanged?.Invoke(api, ledger);
+    private void OnMastersChanged(MonetailApiClient api, Guid ledger, long version) => MastersChanged?.Invoke(api, ledger, version);
 
     public void Dispose()
     {
