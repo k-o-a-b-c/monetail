@@ -24,12 +24,12 @@ public partial class App
             await InvokeAsync(() => Find<Button>(root, "LoginButton"));
             await Wait(() => Visible(root, "FailurePage") && Find<Button>(root, "RetryButton").IsEnabled);
             await fixture.CallbackTask!;
-            Check(!OrderVisible(root) && server.Writes.Count == 0 && server.Reads == 2 &&
+            Check(!Visible(root, "ManagementPage") && OrderVisible(root) && server.Writes.Count == 0 && server.Reads == 2 &&
                 fixture.Requests.Count(path => path == fixture.LedgerDetailsPath) == 1,
                 "権限確認の403は降格や参加解除と断定せず、入力を表示せずに確認の再試行を待つ");
             fixture.LedgerPermissionFailure = null;
             await InvokeAsync(() => Find<Button>(root, "RetryButton"));
-            await Wait(() => OrderVisible(root) && Find<Button>(root, "CancelPersonOrderButton").IsEnabled);
+            await Wait(() => Visible(root, "ManagementPage") && OrderVisible(root) && Find<Button>(root, "CancelPersonOrderButton").IsEnabled);
             Check(Find<TextBlock>(root, "PersonOrderRestoredNotice").Visibility == Visibility.Visible &&
                 ((PersonRow)Find<ListView>(root, "PersonOrderList").Items[0]).Name == "父・認証待ち中の変更（本人）" &&
                 server.Writes.Count == 0 && server.Reads == 3,
