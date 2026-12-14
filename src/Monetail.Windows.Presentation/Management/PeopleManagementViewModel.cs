@@ -221,6 +221,11 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
                 saved = !Context.IsDisposed;
                 creationUncertain = false;
             }
+            catch (AuthenticationContextChangedException) when (Creation is not null)
+            {
+                creationUncertain = true;
+                throw;
+            }
             catch (ApiConnectionException) when (Creation is not null)
             {
                 creationUncertain = true;

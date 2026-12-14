@@ -29,7 +29,7 @@ public sealed partial class TransferEditorViewModel
         }
         catch (Exception error) when (error is AuthenticationRejectedException or AuthenticationContextChangedException)
         {
-            SetUncertainResult(wasUnknown);
+            SetUncertainResult(wasUnknown || error is AuthenticationContextChangedException);
             AuthenticationRequired?.Invoke();
             return default;
         }

@@ -326,6 +326,11 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
                 ApplyInvitations(result);
                 InvitationNotice = "招待リンクを発行しました。";
             }
+            catch (AuthenticationContextChangedException)
+            {
+                invitationResultUnknown = true;
+                throw;
+            }
             catch (ApiConnectionException)
             {
                 invitationResultUnknown = true;

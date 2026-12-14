@@ -219,6 +219,11 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
                 saved = !Context.IsDisposed;
                 creationUncertain = false;
             }
+            catch (AuthenticationContextChangedException) when (Creation is not null)
+            {
+                creationUncertain = true;
+                throw;
+            }
             catch (ApiConnectionException) when (Creation is not null)
             {
                 creationUncertain = true;

@@ -125,6 +125,30 @@ public sealed class RecordEditorLifecycleTests
         Assert.Null(model.Context);
     }
 
+    [Theory]
+    [InlineData("Editor", true)]
+    [InlineData("Viewer", false)]
+    public async Task ContextChangeDuringWriteKeepsTheRequestOnlyWhileReplayIsAuthorized(string role, bool canReplay)
+    {
+        using var f = new Fixture();
+        var model = f.Transfer();
+        model.AuthenticationRequired += model.SuspendForAuthentication;
+        f.Write = _ => throw new AuthenticationContextChangedException();
+        model.PrepareWrite(f.Context.LedgerId, model.PrepareSave(false));
+        var request = model.PendingRequest;
+
+        Assert.Null((await model.SendPendingAsync()).Completion);
+        Assert.True(model.AwaitingLogin);
+        Assert.True(model.HasUnknownWrite);
+        Assert.False(model.CanRetryPendingWrite);
+        Assert.True(await model.LoadRecoveryMastersAsync(f.Ledger with { Role = role, MyPersonId = null }, default));
+
+        Assert.True(model.Editor.IsReadOnly);
+        Assert.Equal(canReplay, model.CanRetryPendingWrite);
+        Assert.Same(canReplay ? request : null, model.PendingRequest);
+        Assert.Single(f.Writes);
+    }
+
     [Fact]
     public async Task ReceiptRecoveryFailureAndRetryKeepTheSameUnappliedInputAndOldRevision()
     {
