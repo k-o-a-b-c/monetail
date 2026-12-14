@@ -26,7 +26,9 @@ public class LedgerApiTests
         var before = app.Database.Snapshot(preserved);
         using var first = await CreateAsync(client, "  同じ名前  ");
         Assert.Equal(HttpStatusCode.Created, first.StatusCode);
-        var ledger = (await first.Content.ReadFromJsonAsync<LedgerResponse>())!;
+        var createdJson = await first.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(JsonValueKind.Null, createdJson.GetProperty("myPersonId").ValueKind);
+        var ledger = createdJson.Deserialize<LedgerResponse>(JsonSerializerOptions.Web)!;
         Assert.Equal("同じ名前", ledger.Name);
         Assert.Equal("Admin", ledger.Role);
         Assert.True(Guid.TryParse(ledger.LedgerId, out _));
@@ -42,6 +44,41 @@ public class LedgerApiTests
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM ledger_people"));
         Assert.DoesNotContain("m_payment_classification", app.Database.Tables());
         Assert.Equal(before, app.Database.Snapshot(preserved));
+    }
+
+    [Fact]
+    public async Task CommonLedgerResponsesReturnTheCurrentPersonAndIndividualGetDoesNotOpen()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        var account = await app.AddAccountAsync();
+        using var client = await LoginAsync(app, account);
+        var request = Guid.NewGuid();
+        using var created = await CreateAsync(client, "復帰先", request);
+        var ledger = (await created.Content.ReadFromJsonAsync<LedgerResponse>())!;
+        var person = Guid.NewGuid();
+        await using (var scope = app.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApiDbContext>();
+            var member = await db.Set<LedgerMember>().SingleAsync();
+            db.Add(new LedgerPerson { Id = person, LedgerId = member.LedgerId, Name = "本人", Revision = Guid.NewGuid(), PaymentOrderRevision = Guid.NewGuid() });
+            await db.SaveChangesAsync();
+            member.PersonId = person;
+            await db.SaveChangesAsync();
+        }
+        using var other = await CreateAsync(client, "最終選択");
+        var navigation = app.Database.Scalar("SELECT last_opened_ledger_id FROM ledger_navigation");
+        var item = await client.GetFromJsonAsync<LedgerResponse>($"/ledgers/{ledger.LedgerId}");
+        Assert.Equal(person, item!.MyPersonId);
+        Assert.Equal(navigation, app.Database.Scalar("SELECT last_opened_ledger_id FROM ledger_navigation"));
+        var list = await client.GetFromJsonAsync<LedgerResponse[]>("/ledgers");
+        Assert.Equal(item, Assert.Single(list!, row => row.LedgerId == ledger.LedgerId));
+        using var opened = await client.PostAsync($"/ledgers/{ledger.LedgerId}/open", null);
+        Assert.Equal(item, await opened.Content.ReadFromJsonAsync<LedgerResponse>());
+        using var last = await client.PostAsync("/ledgers/open-last", null);
+        var lastJson = await last.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(person, lastJson.GetProperty("ledger").GetProperty("myPersonId").GetGuid());
+        using var replay = await CreateAsync(client, "復帰先", request);
+        Assert.Equal(item, await replay.Content.ReadFromJsonAsync<LedgerResponse>());
     }
 
     [Theory]

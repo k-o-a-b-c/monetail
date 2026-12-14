@@ -6,8 +6,8 @@ using Monetail.Api.Features.Monetail.Operations;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
-/// <summary>家計簿名と現在の自分の役割・更新版を返す。</summary>
-public sealed record LedgerResponse(string LedgerId, string Name, string Role, string Revision);
+/// <summary>家計簿名と現在の自分の役割・更新版・本人対応を返す。</summary>
+public sealed record LedgerResponse(string LedgerId, string Name, string Role, string Revision, Guid? MyPersonId);
 
 /// <summary>家計簿を開く操作の結果と、公開できるデータを保持する。</summary>
 public enum LedgerOpenStatus { Opened, NotFound, AuthenticationChanged }
@@ -113,7 +113,7 @@ public sealed class LedgerService(ApiDbContext context, TimeProvider time, ILogg
         await transaction.CommitAsync(token);
         logger.LogInformation("家計簿を作成しました。実行者={ActorId} 家計簿ID={LedgerId} 日時={OccurredAtUtc}",
             current.Session.AuthUserId, ledger.Id, now);
-        return new(LedgerCreationStatus.Created, new(ledger.Id.ToString("N"), ledger.Name, "Admin", ledger.Revision.ToString("N")));
+        return new(LedgerCreationStatus.Created, new(ledger.Id.ToString("N"), ledger.Name, "Admin", ledger.Revision.ToString("N"), null));
     }
 
     /// <summary>現在のアカウントが参加する家計簿を選ぶ。</summary>
@@ -122,7 +122,7 @@ public sealed class LedgerService(ApiDbContext context, TimeProvider time, ILogg
         join ledger in context.Set<Ledger>().AsNoTracking() on member.LedgerId equals ledger.Id
         where member.AuthUserId == current.Session.AuthUserId && (ledgerId == null || ledger.Id == ledgerId)
         orderby ledger.Name, ledger.Id
-        select new LedgerResponse(ledger.Id.ToString("N"), ledger.Name, member.Role.ToString(), ledger.Revision.ToString("N"));
+        select new LedgerResponse(ledger.Id.ToString("N"), ledger.Name, member.Role.ToString(), ledger.Revision.ToString("N"), member.PersonId);
 
     /// <summary>同じセッション・アカウントが現在も有効かDBの最新値で確認する。</summary>
     public Task<bool> IsCurrentAsync(CurrentSession current, CancellationToken token)

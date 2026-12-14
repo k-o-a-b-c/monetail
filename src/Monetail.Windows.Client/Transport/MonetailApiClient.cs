@@ -106,11 +106,11 @@ public sealed partial class MonetailApiClient : IDisposable
         return destination.ToArray();
     }
 
-    private static JsonDocument Parse(byte[] bytes)
+    private static JsonDocument Parse(byte[] bytes, JsonDocumentOptions options = default)
     {
         try
         {
-            var document = JsonDocument.Parse(bytes);
+            var document = JsonDocument.Parse(bytes, options);
             if (document.RootElement.ValueKind == JsonValueKind.Object) return document;
             document.Dispose();
         }
