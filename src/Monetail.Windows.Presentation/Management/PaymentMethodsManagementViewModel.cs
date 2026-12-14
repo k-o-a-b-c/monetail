@@ -491,7 +491,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
             }
 
             SelectedOrder = OrderRows.FirstOrDefault(row => row.Payment.PaymentMethodId == selectedId);
-            orderDenied = !CanManageOwner(OrderOwner);
+            orderDenied |= !CanManageOwner(OrderOwner);
             OrderNoticeInformational = true;
             OrderNotice = orderDenied ? "現在の権限では保存できません。未保存の並び順は残しています。"
                 : "未保存の並び順を復元しました。内容を確認してください。";
@@ -500,7 +500,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         {
             if (Editing is not null && Info?.PaymentMethods.Any(p => p.PaymentMethodId == Editing.PaymentMethodId) != true)
                 missing.Add(Editing.PaymentMethodId);
-            editorDenied = (Editing is null ? ChosenOwner is not { } owner || !CanManageOwner(owner) : !CanEdit(Editing));
+            editorDenied |= (Editing is null ? ChosenOwner is not { } owner || !CanManageOwner(owner) : !CanEdit(Editing));
             if (creationUncertain)
             {
                 if (CanReplayCreation)

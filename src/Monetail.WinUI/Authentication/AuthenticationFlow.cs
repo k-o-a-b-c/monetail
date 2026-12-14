@@ -45,6 +45,7 @@ internal sealed class AuthenticationFlow(
                 ShowConnectionSetup();
                 return false;
             }
+            endpointConfirmed();
             if (!connection.Session.HasSavedAuthentication())
             {
                 loginRequired(null);

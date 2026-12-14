@@ -450,7 +450,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
             }
 
             SelectedOrder = OrderRows.FirstOrDefault(row => row.Category.CategoryId == selectedId);
-            orderDenied = !IsAdmin;
+            orderDenied |= !IsAdmin;
             OrderNoticeInformational = true;
             OrderNotice = orderDenied ? "現在の権限では保存できません。未保存の並び順は残しています。"
                 : "未保存の並び順を復元しました。内容を確認してください。";
@@ -459,7 +459,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
         {
             if (Editing is not null && Info?.Categories.Any(p => p.CategoryId == Editing.CategoryId) != true)
                 missing.Add(Editing.CategoryId);
-            editorDenied = (Editing is null ? !IsAdmin : !CanEdit(Editing));
+            editorDenied |= (Editing is null ? !IsAdmin : !CanEdit(Editing));
             if (creationUncertain)
             {
                 if (CanReplayCreation)

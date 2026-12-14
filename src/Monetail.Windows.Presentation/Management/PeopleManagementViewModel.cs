@@ -445,7 +445,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
             }
 
             SelectedOrder = OrderRows.FirstOrDefault(row => row.Person.PersonId == selectedId);
-            orderDenied = !IsAdmin;
+            orderDenied |= !IsAdmin;
             OrderNoticeInformational = false;
             OrderNotice = orderDenied ? "現在の権限では並び順を保存できません。未保存の並び順は残しています。" : null;
         }
@@ -453,7 +453,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
         {
             if (Editing is not null && Info?.People.Any(p => p.PersonId == Editing.PersonId) != true)
                 missing.Add(Editing.PersonId);
-            editorDenied = IncludesPeriod && !IsAdmin || (Editing is null ? !IsAdmin : !CanEdit(Editing));
+            editorDenied |= IncludesPeriod && !IsAdmin || (Editing is null ? !IsAdmin : !CanEdit(Editing));
             if (creationUncertain)
             {
                 if (CanReplayCreation)
