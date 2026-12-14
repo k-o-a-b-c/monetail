@@ -332,6 +332,27 @@ public sealed class LedgerClientTests
         Assert.Single(fixture.Requests, request => request.Method == HttpMethod.Post && request.Path.EndsWith("/people"));
     }
 
+    [Fact]
+    public async Task SuccessfulWriteSurvivesCredentialStoreFailureOnTheFollowUpCheck()
+    {
+        var created = new PersonInfo(Guid.NewGuid(), "新しい人物", null, null, 0, Guid.NewGuid());
+        using var fixture = new Fixture(request => request.RequestUri!.AbsolutePath.EndsWith("/open")
+            ? Json(First with { Role = "Admin" })
+            : Json(new PeopleInfo([created], created.PersonId, "Editor", Guid.NewGuid())));
+        await fixture.Api.OpenLedgerAsync(First.LedgerId);
+        fixture.Api.MastersChanged += (_, ledger, _) =>
+        {
+            if (fixture.Api.LedgerPermissions(ledger) is null)
+                fixture.Store.FailLoad = true;
+        };
+
+        var saved = await fixture.Api.CreatePersonAsync(First.LedgerId, new(new("新しい人物", null, null)));
+
+        Assert.Equal(created, Assert.Single(saved.People));
+        Assert.Null(fixture.Api.LedgerPermissions(First.LedgerId));
+        Assert.DoesNotContain(fixture.Requests, request => request.Method == HttpMethod.Get);
+    }
+
     private static HttpResponseMessage Json(object value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
 
     [Theory]
@@ -420,7 +441,8 @@ public sealed class LedgerClientTests
     private sealed class Store : ITokenStore
     {
         public TokenSet? Current { get; set; } = new("old-access", "old-refresh", DateTimeOffset.UtcNow.AddMinutes(10));
-        public TokenSet? Load(ApiEndpoint endpoint) => Current;
+        public bool FailLoad { get; set; }
+        public TokenSet? Load(ApiEndpoint endpoint) => FailLoad ? throw new IOException("認証情報の読取失敗") : Current;
         public void Save(ApiEndpoint endpoint, TokenSet tokens) => Current = tokens;
         public void Clear() => Current = null;
     }

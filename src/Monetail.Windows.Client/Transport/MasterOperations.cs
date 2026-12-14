@@ -151,7 +151,8 @@ public sealed partial class MonetailApiClient
             await ConfirmLedgerAsync(Masters.Capture(generation, token), ledger, token);
         }
         catch (Exception error) when (write && error is ApiConnectionException or DefiniteApiResponseException or
-            AuthenticationContextChangedException or OperationCanceledException)
+            AuthenticationContextChangedException or OperationCanceledException or IOException or UnauthorizedAccessException or
+            System.Security.Cryptography.CryptographicException)
         {
             // 書込は確定済み。権限確認の失敗で書込の結果を変更しない。
         }
