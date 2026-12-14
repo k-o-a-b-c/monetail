@@ -160,6 +160,13 @@ public partial class App
         var editor = TransferEditing ?? throw new InvalidOperationException("編集状態がありません。");
         var from = editor.Draft.From;
         var to = editor.Draft.To;
+        Find<DateInputBox>(root, "TransferDate").Text = "2026/";
+        Find<TimeInputBox>(root, "TransferTime").Text = "時刻未確定";
+        Find<TextBox>(root, "TransferAmount").Text = "1x";
+        await Wait(() => editor.Draft.UnresolvedDateText == "2026/" && editor.Draft.UnresolvedTimeText == "時刻未確定" && editor.Draft.UnresolvedAmountText == "1x");
+        originalWindow.AppWindow.Resize(new SizeInt32(700, 560));
+        var scroller = Find<ScrollViewer>(root, "TransferInputScroller");
+        await Wait(() => scroller.ScrollableHeight > 20);
         server.SuggestionGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
         server.RejectSuggestions = true;
         fixture.RejectAuthentication = true;
@@ -171,13 +178,6 @@ public partial class App
         await Wait(() => server.Suggestions > beforeSearch);
         var input = All(names).OfType<TextBox>().First(t => t.IsLoaded);
         input.Select(1, 2);
-        Find<DateInputBox>(root, "TransferDate").Text = "2026/";
-        Find<TimeInputBox>(root, "TransferTime").Text = "時刻未確定";
-        Find<TextBox>(root, "TransferAmount").Text = "1x";
-        await Wait(() => editor.Draft.UnresolvedDateText == "2026/" && editor.Draft.UnresolvedTimeText == "時刻未確定" && editor.Draft.UnresolvedAmountText == "1x");
-        originalWindow.AppWindow.Resize(new SizeInt32(700, 560));
-        var scroller = Find<ScrollViewer>(root, "TransferInputScroller");
-        await Wait(() => scroller.ScrollableHeight > 20);
         scroller.UpdateLayout();
         // 末尾追従による高さ変更と区別できる、確定した途中位置で退避する。
         scroller.ChangeView(null, 20, null, true);
