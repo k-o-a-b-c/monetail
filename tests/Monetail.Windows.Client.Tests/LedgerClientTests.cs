@@ -264,6 +264,47 @@ public sealed class LedgerClientTests
         Assert.Equal(new PeoplePermissions("Editor", null), fixture.Api.LedgerPermissions(Second.LedgerId));
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.OK, false)]
+    [InlineData(HttpStatusCode.OK, true)]
+    [InlineData(HttpStatusCode.NotFound, false)]
+    [InlineData(HttpStatusCode.NotFound, true)]
+    public async Task NewObservationWhileUnconfirmedRejectsOlderLedgerConfirmation(HttpStatusCode status, bool hasHint)
+    {
+        var response = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reads = 0;
+        var latest = First with { Role = "Editor" };
+        using var fixture = new Fixture(request =>
+        {
+            if (request.Method == HttpMethod.Post)
+                return Task.FromResult(Json(First));
+            return ++reads == 1 ? response.Task : Task.FromResult(Json(latest));
+        });
+        await fixture.Api.OpenLedgerAsync(First.LedgerId);
+        var cache = fixture.Api.Masters;
+        var initial = cache.Capture();
+        Assert.True(cache.InvalidateOnMismatch(initial, First.LedgerId, default));
+
+        var notifications = 0;
+        cache.Changed += (_, _) => notifications++;
+        var pending = fixture.Api.GetLedgerAsync(First.LedgerId);
+        // 送信済みの個別GETより新しい順序で業務応答の拒否または不一致を検出する。
+        (PeoplePermissions Permissions, bool RoleOnly)? observation = hasHint ? (new("Editor", null), false) : null;
+        Assert.False(cache.InvalidateOnMismatch(cache.Capture(), First.LedgerId, default, observation));
+        response.SetResult(status == HttpStatusCode.OK ? Json(First) : new(status));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+        Assert.Null(fixture.Api.LedgerPermissions(First.LedgerId));
+        Assert.True(cache.IsCurrent(initial.Ledger));
+        Assert.Equal(0, notifications);
+        Assert.Equal(1, reads);
+
+        Assert.Equal(latest, await fixture.Api.GetLedgerAsync(First.LedgerId));
+        Assert.Equal(new PeoplePermissions("Editor", null), fixture.Api.LedgerPermissions(First.LedgerId));
+        Assert.Equal(2, reads);
+        Assert.Equal(1, notifications);
+    }
+
     [Fact]
     public async Task OlderMasterResponseCannotTriggerAnotherConfirmation()
     {

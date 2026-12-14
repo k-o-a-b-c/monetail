@@ -196,10 +196,16 @@ internal sealed class MasterCache
             if (activeLedger != ledger)
                 return false;
             var entry = For(ledger);
-            if (entry.PermissionOrder > generation.Order || entry.Permissions is null or { CurrentRole: null })
+            if (entry.PermissionOrder > generation.Order || entry.Permissions is { CurrentRole: null })
                 return false;
-            if (observation is { } hint && hint.Permissions.CurrentRole == entry.Permissions.CurrentRole &&
-                (hint.RoleOnly || hint.Permissions.MyPersonId == entry.Permissions.MyPersonId))
+            if (entry.Permissions is not { } permissions)
+            {
+                // 未確認中の新しい拒否・不一致も、それより前の確認応答を無効にする。
+                entry.PermissionOrder = generation.Order;
+                return false;
+            }
+            if (observation is { } hint && hint.Permissions.CurrentRole == permissions.CurrentRole &&
+                (hint.RoleOnly || hint.Permissions.MyPersonId == permissions.MyPersonId))
                 return false;
             entry.Permissions = null;
             entry.PermissionOrder = generation.Order;
