@@ -191,7 +191,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
             .OrderBy(p => p.DisplayOrder).ThenBy(p => p.PersonId)
             .Select(p => new PersonRow(p, p.PersonId == permission?.MyPersonId)).ToArray();
         OnPropertyChanged(nameof(Owners));
-        SelectedOwner = Owners.FirstOrDefault(row => row.Person.PersonId == selectedOwnerId);
+        SelectedOwner = Owners.FirstOrDefault(row => row.Person.PersonId == selectedOwnerId) ?? (HasEditor ? SelectedOwner : null);
         NotifyState();
     }
 

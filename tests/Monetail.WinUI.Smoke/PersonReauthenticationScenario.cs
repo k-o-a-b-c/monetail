@@ -164,6 +164,7 @@ public partial class App
     {
         fixture.HasPreviousLedger = true;
         fixture.PeopleHandler = server.HandleAsync;
+        fixture.LedgerPermissions = ledger => ledger with { Role = server.Role, MyPersonId = server.MyPersonId };
         var root = await OpenSyntheticWindow(fixture);
         await StartSyntheticAsync();
         await InvokeAsync(() => Find<Button>(root, "SettingsButton"));

@@ -411,7 +411,7 @@ public partial class App
         await Wait(() => server.Suggestions > 0);
         var editor = TransferEditing;
         // 他の認証操作からの失効通知を模倣し、要求待機中の専用退避経路だけを検証する。
-        typeof(MainWindow).GetMethod("StopTransferAuthentication", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(originalWindow, null);
+        typeof(MainWindow).GetMethod("StopEditorAuthentication", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(originalWindow, null);
         await Wait(() => Visible(root, "LoginPage"));
         server.SuggestionGate.SetResult(true);
         await Settle();

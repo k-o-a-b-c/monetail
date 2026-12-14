@@ -426,7 +426,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     {
         var people = await Context.Api.ListPeopleAsync(Context.Ledger.LedgerId, token);
         token.ThrowIfCancellationRequested();
-        Apply(people);
+        Apply(people with { CurrentRole = Context.Ledger.Role, MyPersonId = Context.Ledger.MyPersonId });
 
         Restored = true;
         if (IsOrdering)

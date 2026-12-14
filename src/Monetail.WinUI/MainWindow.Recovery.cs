@@ -1,5 +1,4 @@
 using System.Net;
-using Microsoft.UI.Xaml;
 using Monetail.Windows.Authentication;
 using Monetail.Windows.Client.Transport;
 
@@ -92,7 +91,7 @@ public sealed partial class MainWindow
 
         if (ManagementPage is { } managementPage && management is { } settings)
         {
-            settings.Context.Rebind(ledger, api);
+            settings.Rebind(ledger, api);
             try
             {
                 await managementPage.ResumeAsync(token, () =>
@@ -107,8 +106,9 @@ public sealed partial class MainWindow
                 });
                 if (Current() && managementPage.ShouldReturnAfterRecovery)
                 {
+                    var notice = settings.Participants.InvitationNotice;
                     NavigateWorkspace(WorkspaceScreen.HomePage);
-                    ShowError("参加者・招待を管理する権限がなくなりました。");
+                    ShowError(notice ?? "参加者・招待を管理する権限がなくなりました。");
                 }
             }
             catch (Exception error) when (error is DefiniteApiResponseException or ApiConnectionException)

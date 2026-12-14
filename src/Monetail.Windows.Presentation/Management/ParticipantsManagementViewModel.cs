@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Net;
+using Monetail.Windows.Authentication;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Monetail.Windows.Client.Ledgers;
@@ -23,6 +24,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     public ParticipantPersonChoice[] PersonChoices { get; private set; } = [];
 
     private bool editorDenied, accessDenied;
+    private bool invitationResultUnknown;
     private CancellationToken readToken;
     [ObservableProperty]
     public partial bool IsInvitations { get; private set; }
@@ -320,8 +322,14 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
             {
                 var result = await Context.Api.CreateInvitationAsync(Context.Ledger.LedgerId, InvitationDraft, Context.Token);
                 InvitationDraft = null;
+                invitationResultUnknown = false;
                 ApplyInvitations(result);
                 InvitationNotice = "招待リンクを発行しました。";
+            }
+            catch (ApiConnectionException)
+            {
+                invitationResultUnknown = true;
+                InvitationNotice = "保存結果を確認できませんでした。同じ要求で再試行してください。";
             }
             catch (ParticipantRequestException error)
             {
@@ -389,25 +397,33 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         IsInvitations = false;
     }
 
+    public void DropAdminData()
+    {
+        accessDenied = editorDenied = true;
+        Info = null;
+        Latest = null;
+        Rows.Clear();
+        Invitations = null;
+        InvitationRows.Clear();
+        InvitationDraft = null;
+        InvitationNotice = invitationResultUnknown
+            ? "保存結果を確認できませんでした。現在の権限では再試行できません"
+            : null;
+        invitationResultUnknown = false;
+        if (HasEditor)
+            EditorError = "現在の権限では保存できません。未保存の入力は残しています。";
+        NotifyState();
+    }
+
     public async Task ResumeAsync(CancellationToken token)
     {
         if (Context.Permissions.CurrentRole != "Admin")
         {
-            accessDenied = editorDenied = true;
-            Info = null;
-            Latest = null;
-            Rows.Clear();
-            Invitations = null;
-            InvitationRows.Clear();
-            if (InvitationDraft is not null)
-            {
-                InvitationDraft = null;
-                InvitationNotice = "保存結果を確認できませんでした。現在の権限では再試行できません";
-            }
-            if (HasEditor)
-                EditorError = "現在の権限では保存できません。未保存の入力は残しています。";
+            DropAdminData();
+            return;
         }
-        else if (HasEditor)
+
+        if (HasEditor)
         {
             var members = await Context.Api.ListMembersAsync(Context.Ledger.LedgerId, token);
             token.ThrowIfCancellationRequested();

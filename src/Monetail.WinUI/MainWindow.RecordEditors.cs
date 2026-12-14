@@ -86,7 +86,7 @@ public sealed partial class MainWindow
                 ReceiptEditorAction.RetryMasters => RetryReceiptMastersAsync(),
                 _ => ReportReceiptCategoryErrorAsync()
             };
-            model.AuthenticationRequired += StopReceiptAuthentication;
+            model.AuthenticationRequired += StopEditorAuthentication;
             NavigateReceiptEditor(model);
         }
         catch (OperationCanceledException) when (pending.IsCancellationRequested) { }
@@ -135,7 +135,7 @@ public sealed partial class MainWindow
         ShowError("科目情報を確認できないため切り替えできません。入力は保持しています。");
         return Task.CompletedTask;
     }
-    private void StopReceiptAuthentication() => NavigateToLogin("ログインを継続できません。入力を保持しています。もう一度ログインしてください。");
+    private void StopEditorAuthentication() => NavigateToLogin("ログインを継続できません。入力を保持しています。もう一度ログインしてください。");
     private async Task BackFromReceiptEditorAsync()
     {
         if (await LeaveReceiptEditorAsync())
@@ -191,7 +191,7 @@ public sealed partial class MainWindow
                     recordHome.TransferOpening = new("振替を登録する権限がありません。", false, false);
                 return;
             }
-            model.AuthenticationRequired += StopTransferAuthentication;
+            model.AuthenticationRequired += StopEditorAuthentication;
             RecordPage?.RememberPositions();
             if (recordHome is not null)
                 recordHome.TransferOpening = null;
@@ -258,7 +258,6 @@ public sealed partial class MainWindow
         CancelTransferOpening();
         return true;
     }
-    private void StopTransferAuthentication() => NavigateToLogin("ログインを継続できません。入力を保持しています。もう一度ログインしてください。");
     private Task RetryTransferMastersAsync() => RetryWorkspaceRecoveryAsync();
 
     private async Task<bool> TransferSavedAsync(TransferWriteCompletion completion)

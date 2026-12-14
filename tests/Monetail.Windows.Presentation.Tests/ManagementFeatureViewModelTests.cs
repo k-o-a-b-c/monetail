@@ -152,18 +152,49 @@ public sealed class ManagementFeatureViewModelTests
         var writes = fixture.Requests.Where(request => request.Method == HttpMethod.Post).ToArray();
         Assert.Single(writes);
         state = state with { CurrentRole = "Editor", MyPersonId = remapped ? other : mine };
+        fixture.Context.Rebind(fixture.Context.Ledger with { Role = state.CurrentRole, MyPersonId = state.MyPersonId }, fixture.Context.Api);
         await model.ResumeAsync(default);
         Assert.Equal(chosen, model.ChosenOwner);
         Assert.Equal(people.Single(person => person.PersonId == chosen).Name, model.OwnerName);
         Assert.Equal("入力を維持", model.Name);
-        Assert.Same(creation, model.Creation);
+        Assert.Same(canSave ? creation : null, model.Creation);
         Assert.Equal(canSave, model.CanSave);
         Assert.Single(fixture.Requests, request => request.Method == HttpMethod.Post);
         Assert.False(await model.SaveEditorAsync(null, null));
         var retried = fixture.Requests.Where(request => request.Method == HttpMethod.Post).ToArray();
         Assert.Equal(canSave ? 2 : 1, retried.Length);
         Assert.Equal(writes[0].Body, retried[^1].Body);
-        Assert.Same(creation, model.Creation);
+        Assert.Same(canSave ? creation : null, model.Creation);
+    }
+
+    [Fact]
+    public async Task PaymentRecoveryCanReplayForTheOriginalMappedOwnerWithoutAnOwnerOrder()
+    {
+        var owner = Guid.NewGuid();
+        var payment = new PaymentMethodsInfo([], [new(owner, Guid.NewGuid())], owner, "Editor");
+        var people = new PeopleInfo([new(owner, "本人", null, null, 0, Guid.NewGuid())], owner, "Editor", Guid.NewGuid());
+        using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Post
+            ? throw new HttpRequestException("応答を取得できません")
+            : request.RequestUri!.AbsolutePath.EndsWith("/people", StringComparison.Ordinal) ? Json(people) : Json(payment), "Editor");
+        using var model = new PaymentMethodsManagementViewModel(fixture.Context);
+        await model.LoadAsync(default);
+        await model.AddCommand.ExecuteAsync(null);
+        model.Name = "同じ要求";
+        Assert.False(await model.SaveEditorAsync(null, null));
+        var request = model.Creation;
+        fixture.Context.Rebind(fixture.Context.Ledger with { MyPersonId = owner }, fixture.Context.Api);
+        payment = payment with { MyPersonId = null, OwnerOrderRevisions = [] };
+
+        await model.ResumeAsync(default);
+
+        Assert.False(model.CanManageOwner(owner));
+        Assert.True(model.RecoveryReadOnly);
+        Assert.True(model.CanSave);
+        Assert.Same(request, model.Creation);
+        Assert.False(await model.SaveEditorAsync(null, null));
+        var writes = fixture.Requests.Where(row => row.Method == HttpMethod.Post).ToArray();
+        Assert.Equal(2, writes.Length);
+        Assert.Equal(writes[0].Body, writes[1].Body);
     }
 
     [Fact]

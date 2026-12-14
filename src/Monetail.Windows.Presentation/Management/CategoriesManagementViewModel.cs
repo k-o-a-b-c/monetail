@@ -431,7 +431,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     {
         var categories = await Context.Api.ListCategoriesAsync(Context.Ledger.LedgerId, token);
         token.ThrowIfCancellationRequested();
-        Apply(categories);
+        Apply(categories with { CurrentRole = Context.Ledger.Role });
 
         Restored = true;
         if (IsOrdering)
