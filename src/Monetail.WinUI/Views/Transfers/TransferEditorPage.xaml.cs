@@ -362,21 +362,23 @@ public sealed partial class TransferEditorPage : Page
         var model = ViewModel!;
         using var cancellation = new CancellationTokenSource();
         transferSuggestionCancellation = cancellation;
-        bool Current() => epoch == transferSuggestionGeneration && !cancellation.IsCancellationRequested && ReferenceEquals(transferEditor, editor) && ReferenceEquals(ViewModel, model) &&
-            !TransferFrozen && !transferSuggestionsSuppressed && !transferKeyboard.IsComposing && TransferNameHasFocus() && editor.Draft.Name == text;
+        bool CurrentRequest() => epoch == transferSuggestionGeneration && !cancellation.IsCancellationRequested &&
+            ReferenceEquals(transferEditor, editor) && ReferenceEquals(ViewModel, model) &&
+            !transferSuggestionsSuppressed && !transferKeyboard.IsComposing && TransferNameHasFocus() && editor.Draft.Name == text;
+        bool CanApply() => CurrentRequest() && !TransferFrozen;
         try
         {
             if (debounce)
                 await Task.Delay(250, cancellation.Token);
-            if (!Current())
+            if (!CanApply())
                 return;
             if (!transferSuggestions.TryGetValue(text, out var result))
             {
                 result = await model.SuggestAsync(new(text), cancellation.Token);
-                if (Current())
+                if (CanApply())
                     transferSuggestions[text] = result;
             }
-            if (!Current())
+            if (!CanApply())
                 return;
             TransferName.ItemsSource = result.Suggestions;
             TransferName.IsSuggestionListOpen = result.Suggestions.Length != 0;
@@ -384,7 +386,7 @@ public sealed partial class TransferEditorPage : Page
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception error) when (error is TransferRequestException or ApiConnectionException or HttpRequestException or OperationCanceledException)
         {
-            if (Current())
+            if (CanApply())
             {
                 TransferName.ItemsSource = null;
                 TransferName.IsSuggestionListOpen = false;
@@ -393,7 +395,8 @@ public sealed partial class TransferEditorPage : Page
         }
         catch (Exception error) when (error is AuthenticationRejectedException or AuthenticationContextChangedException)
         {
-            if (Current())
+            // この要求の確定401が先に権限を無効化していても認証復帰へ進む。
+            if (CurrentRequest())
                 StopTransferAuthentication();
         }
         finally
