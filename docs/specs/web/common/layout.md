@@ -31,7 +31,17 @@ PCとスマートフォンで同じ画面を用い、標準CSSで表示領域に
 ## ダイアログ（DEC-536）
 
 - 入力・確認のモーダルダイアログは標準HTMLの `dialog` を用いる。背景の操作禁止、フォーカスの移動・復帰、Escによる閉鎖は標準動作を優先する。背景クリックでは閉じない。
-- 未保存入力・処理中・処理結果不明等で閉鎖の保護が必要な場合は、各機能の確定した離脱保護仕様を優先する。閉じるボタンとEscで保護を迂回させない。
+- 通常の入力・確認中および通常のエラー後は閉鎖を許可し、通信処理中は閉鎖ボタン・Escによる閉鎖を禁止する。結果不明時等は各機能の離脱保護仕様に従う。閉鎖保護を迂回させない。ブラウザー・OS標準のパスキー操作UIの取消は妨げない。
 - 独自のモーダルコンポーネント、フォーカストラップ、通常のEsc処理は作らない。ブラウザー・OSのパスキー操作UIはその標準動作に委ねる。
 
 設計・レビューは[Web設計Skill](../../../../.agents/skills/monetail-web-design/SKILL.md)と[Modern Web Guidanceのdark-mode](https://github.com/GoogleChrome/modern-web-guidance/blob/v1.0.4/skills/modern-web-guidance/guides/visual-design/dark-mode.md)・[typography](https://github.com/GoogleChrome/modern-web-guidance/blob/v1.0.4/skills/modern-web-guidance/guides/visual-design/typography.md)・[responsive-design](https://github.com/GoogleChrome/modern-web-guidance/blob/v1.0.4/skills/modern-web-guidance/guides/css/responsive-design.md)・[css-layout](https://github.com/GoogleChrome/modern-web-guidance/blob/v1.0.4/skills/modern-web-guidance/guides/css/css-layout.md)・[accessibility](https://github.com/GoogleChrome/modern-web-guidance/blob/v1.0.4/skills/modern-web-guidance/guides/accessibility/accessibility.md)・[dialog](https://github.com/GoogleChrome/modern-web-guidance/blob/v1.0.4/skills/modern-web-guidance/guides/ui-components/dialog.md)を参照する。
+
+## 日時表示（DEC-544）
+
+表示対象となるログイン期限・パスキー登録日時・招待期限は、ブラウザーの現地時刻・地域設定に従って標準の [`Intl.DateTimeFormat`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/DateTimeFormat) 等で表示する。日時の未設定値は「—」。不正応答を未設定値として扱わない。独自の書式・タイムゾーン設定・カウントダウンは設けず、API・DBのUTC日時契約とサーバー側の期限判定を維持する。
+
+## ページ離脱・キャッシュ復帰（DEC-544）
+
+ブラウザー標準の戻る・進む・再読み込み・閉鎖を許容する。キャッシュからの復帰は標準の [`pageshow`](https://developer.mozilla.org/en-US/docs/Web/API/Window/pageshow_event) の `persisted` を用いて検出し、現在の認証状態を確認して各機能の初期状態から開始する。古い一覧・ダイアログ・認証済み操作を復元せず、入力・招待情報・再送情報は各機能の保持・破棄契約に従う。破棄済みの状態を復元せず、旧応答を新しい状態へ反映しない。登録完了・登録結果不明時の再登録制限も維持する。独自の履歴管理・キャッシュ制御は追加せず、既存のセキュリティヘッダーを維持する。
+
+ブラウザーの離脱確認は現行対象画面では[全体アカウント管理の新規招待結果不明時](../features/admin-accounts.md#画面遷移)のみとする。
