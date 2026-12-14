@@ -111,7 +111,7 @@ public sealed partial class MainWindow
                     ShowError(notice ?? "参加者・招待を管理する権限がなくなりました。");
                 }
             }
-            catch (Exception error) when (error is DefiniteApiResponseException or ApiConnectionException)
+            catch (Exception error) when (error is ApiConnectionException or (DefiniteApiResponseException and not AuthenticationRejectedException))
             {
                 ReportRecoveryFailure("復帰に必要な一覧を取得できませんでした。");
             }
