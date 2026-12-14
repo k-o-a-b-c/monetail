@@ -23,23 +23,23 @@ public sealed partial class ReceiptEditorViewModel
         };
         var ledger = context.LedgerId;
         var info = id is Guid receiptId ? await context.Api.GetReceiptAsync(ledger, receiptId, token) : null;
-        await context.Masters.GetPeopleAsync(ledger, ct => context.Api.ListPeopleAsync(ledger, ct), token);
-        await context.Masters.GetPaymentsAsync(ledger, ct => context.Api.ListPaymentMethodsAsync(ledger, ct), token);
-        await context.Masters.GetCategoriesAsync(ledger, ct => context.Api.ListCategoriesAsync(ledger, ct), token);
+        await context.Api.GetPeopleAsync(ledger, token);
+        await context.Api.GetPaymentsAsync(ledger, token);
+        await context.Api.GetCategoriesAsync(ledger, token);
         var taxes = await context.Api.ListTaxRatesAsync(ledger, token);
         token.ThrowIfCancellationRequested();
         ReceiptEditorViewModel? model = null;
         ReceiptCategoryDefaults Defaults(Guid category, DateTime? date)
         {
-            var master = context.Masters.Categories(ledger)?.Categories.FirstOrDefault(c => c.CategoryId == category)
+            var master = context.Api.CachedCategories(ledger)?.Categories.FirstOrDefault(c => c.CategoryId == category)
                 ?? throw new ReceiptInputException("categoryId", "科目情報を取得できませんでした。");
             return new(master.IncomeExpense, model?.TaxHistory is { } history
                 ? ReceiptTaxRules.Initial(history, master.TaxCategoryCode, model.ConfirmedDate) : ReceiptTaxSelection.Unselected);
         }
         var editor = info is null ? ReceiptEditorState.Create(initial, Defaults) : ReceiptEditorState.Edit(info, Defaults);
         model = new(editor, static () => default,
-            () => (context.Masters.People(ledger), context.Masters.Payments(ledger), context.Masters.Categories(ledger), context.Masters.MyPersonId(ledger)),
-            paymentId => context.Masters.PaymentName(ledger, paymentId))
+            () => (context.Api.CachedPeople(ledger), context.Api.CachedPayments(ledger), context.Api.CachedCategories(ledger), context.Api.MyPersonId(ledger)),
+            paymentId => context.Api.PaymentName(ledger, paymentId))
         {
             TaxHistory = taxes,
             Context = context

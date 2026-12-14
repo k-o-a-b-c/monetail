@@ -1,3 +1,4 @@
+using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Authentication;
 using System.ComponentModel;
 using Monetail.Windows.Client.Ledgers;
@@ -19,12 +20,12 @@ public sealed partial class MainWindow
     internal bool ReceiptHomeReady => account is null || (ReceiptListModel is { HasLoaded: true } or { Failure: not null }) && TransferHomeReady;
     internal bool TransferHomeReady => account is null || TransferListModel is { HasLoaded: true } or { Failure: not null };
 
-    private void InitializeReceipts() => connection.Masters.Changed += ReceiptMasterChanged;
+    private void InitializeReceipts() => connection.MastersChanged += ReceiptMasterChanged;
     private void EnsureRecordHome()
     {
         if (recordHome is not null || account is null || currentLedger is null)
             return;
-        recordHome = new(currentLedger.LedgerId, DateOnly.FromDateTime(DateTime.Now), connection.Masters,
+        recordHome = new(currentLedger.LedgerId, DateOnly.FromDateTime(DateTime.Now),
             connection.Api, lifetime.Token);
         recordHome.Receipts.OpenRequested += OpenReceiptEditorAsync;
         recordHome.Transfers.OpenRequested += OpenTransferEditorAsync;
@@ -57,12 +58,17 @@ public sealed partial class MainWindow
             ReleaseWorkspace();
         else
             RecordPage?.SetViewModel(null);
-        connection.Masters.Clear();
     }
 
-    private void ReceiptMasterChanged(Guid ledger)
+    private void ReceiptMasterChanged(MonetailApiClient api, Guid ledger)
     {
-        if (currentLedger?.LedgerId != ledger || closed)
+        if (!DispatcherQueue.HasThreadAccess)
+        {
+            DispatcherQueue.TryEnqueue(() => ReceiptMasterChanged(api, ledger));
+            return;
+        }
+
+        if (!ReferenceEquals(api, connection.Api) || currentLedger?.LedgerId != ledger || closed)
             return;
         ReceiptPage?.MastersChanged();
         TransferPage?.MastersChanged();

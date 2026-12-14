@@ -18,18 +18,20 @@ public sealed partial class MonetailApiClient : IDisposable
     {
         Session = session;
         this.http = http;
-        Session.AuthenticationInvalidated += TaxRates.Clear;
+        Session.AuthenticationInvalidated += Masters.Clear;
+        Masters.Changed += NotifyMastersChanged;
     }
 
     private ClientSession Session { get; }
-    internal TaxRateHistoryCache TaxRates { get; } = new();
+    internal MasterCache Masters { get; } = new();
 
     public bool IsBoundTo(ClientSession? session) => ReferenceEquals(Session, session);
 
     public void Dispose()
     {
-        TaxRates.End();
-        Session.AuthenticationInvalidated -= TaxRates.Clear;
+        Masters.End();
+        Session.AuthenticationInvalidated -= Masters.Clear;
+        Masters.Changed -= NotifyMastersChanged;
     }
 
     private Task<byte[]> SendAsync(HttpMethod method, string path, string bearer,

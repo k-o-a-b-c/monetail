@@ -373,6 +373,38 @@ public sealed class CategoriesClientTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => f.Api.ListCategoriesAsync(Ledger, cancellation.Token)); Assert.Empty(f.Paths); Assert.NotNull(f.Store.Current);
     }
 
+    [Theory]
+    [InlineData("get")]
+    [InlineData("create")]
+    [InlineData("conflict")]
+    public async Task LedgerSwitchRejectsPendingManagementResponseAndDoesNotNotify(string operation)
+    {
+        var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var f = new Fixture((_, _) => pending.Task);
+        var notifications = new List<Guid>();
+        f.Api.MastersChanged += (_, ledger) => notifications.Add(ledger);
+
+        Task request = operation switch
+        {
+            "get" => f.Api.ListCategoriesAsync(Ledger),
+            "create" => f.Api.CreateCategoryAsync(Ledger, Draft()),
+            _ => f.Api.SaveCategoryOrderAsync(Ledger, State.OrderRevision, [Row.CategoryId])
+        };
+        Assert.Single(f.Paths);
+        f.Api.ClearLedgerMasters();
+        pending.SetResult(operation switch
+        {
+            "conflict" => Json(new { code = "revision_conflict", latest = Payload() }, HttpStatusCode.Conflict),
+            "create" => Json(new { categoryId = Row.CategoryId, categories = State.Categories, orderRevision = State.OrderRevision, currentRole = State.CurrentRole }),
+            _ => Json(Payload())
+        });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => request);
+        Assert.Null(f.Api.CachedCategories(Ledger));
+        Assert.Empty(notifications);
+        Assert.Single(f.Paths);
+    }
+
     private static Task Act(Fixture f, string operation, CategoryCreationDraft? draft = null) => operation switch {
         "get" => f.Api.ListCategoriesAsync(Ledger), "create" => f.Api.CreateCategoryAsync(Ledger, draft ?? Draft()), "patch" => f.Api.UpdateCategoryAsync(Ledger, Row, new("未保存")),
         "delete" => f.Api.DeleteCategoryAsync(Ledger, Row), _ => f.Api.SaveCategoryOrderAsync(Ledger, State.OrderRevision, State.Categories.Select(r => r.CategoryId).ToArray())

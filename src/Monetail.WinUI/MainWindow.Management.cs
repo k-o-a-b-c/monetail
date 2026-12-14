@@ -16,7 +16,7 @@ public sealed partial class MainWindow
     {
         if (management is not null || account is null || currentLedger is null || connection.Endpoint is null)
             return;
-        var context = new ManagementContext(connection.Api, connection.Masters, currentLedger, account.AuthUserId, connection.Endpoint.Value, RunAsync, lifetime.Token)
+        var context = new ManagementContext(connection.Api, currentLedger, account.AuthUserId, connection.Endpoint.Value, RunAsync, lifetime.Token)
         {
             IsBusy = busy
         };

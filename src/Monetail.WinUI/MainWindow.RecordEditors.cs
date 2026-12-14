@@ -30,7 +30,7 @@ public sealed partial class MainWindow
     }
     private bool IsEditorLeaveTarget(DependencyObject? element) => ReferenceEquals(element, SettingsButton) ||
         ReferenceEquals(element, RecordButton) || ReferenceEquals(element, LedgerSelector);
-    private RecordEditorContext CreateRecordEditorContext() => new(connection.Api, connection.Masters,
+    private RecordEditorContext CreateRecordEditorContext() => new(connection.Api,
         currentLedger!.LedgerId, account!.AuthUserId, connection.Endpoint!.Value, lifetime.Token);
     private bool EditorContextMatches(RecordEditorContext context) => account?.AuthUserId == context.AccountId &&
         currentLedger?.LedgerId == context.LedgerId && connection.Endpoint?.Value == context.Origin;
@@ -198,7 +198,7 @@ public sealed partial class MainWindow
     private CancellationTokenSource? transferOpening;
     private Guid? transferOpenRetry;
     private bool RecordEditorActive => ReceiptPage?.ViewModel is not null || TransferPage?.ViewModel is not null;
-    private PaymentMethodsInfo? TransferMethods => currentLedger is { } ledger ? connection.Masters.Payments(ledger.LedgerId) : null;
+    private PaymentMethodsInfo? TransferMethods => currentLedger is { } ledger ? connection.Api.CachedPayments(ledger.LedgerId) : null;
     private async Task<bool> LeaveRecordEditorAsync() => await LeaveTransferEditorAsync() && await LeaveReceiptEditorAsync();
     internal async Task OpenTransferEditorAsync(Guid? id)
     {
@@ -336,7 +336,7 @@ public sealed partial class MainWindow
         if (ledger is not null)
         {
             DisplayLedgerHeader(ledger);
-            management?.Context.ApplyPermissions(new(ledger.Role, connection.Masters.MyPersonId(ledger.LedgerId)));
+            management?.Context.ApplyPermissions(new(ledger.Role, connection.Api.MyPersonId(ledger.LedgerId)));
         }
     }
 

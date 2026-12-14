@@ -43,6 +43,8 @@ public sealed partial class MainWindow : Window
 
     private void DisplayLedger(LedgerInfo ledger)
     {
+        if (currentLedger is { } previous && previous.LedgerId != ledger.LedgerId)
+            connection.Api.ClearLedgerMasters();
         DiscardLedgerContents();
         DisplayLedgerHeader(ledger);
         NavigateWorkspace(WorkspaceScreen.HomePage);

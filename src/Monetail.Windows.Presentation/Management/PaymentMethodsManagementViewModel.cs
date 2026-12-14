@@ -134,7 +134,6 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
             if (!token.IsCancellationRequested && !Context.IsDisposed)
             {
                 People = people;
-                Context.Masters.UpdatePeople(Context.Ledger.LedgerId, people);
                 Apply(result);
             }
         }
@@ -164,7 +163,6 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         missing.Clear();
         permission = new(info.CurrentRole, info.MyPersonId);
         Context.ApplyPermissions(permission);
-        Context.Masters.UpdatePayments(Context.Ledger.LedgerId, info);
         ListError = null;
         RenderRows();
     }
@@ -450,7 +448,6 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
             {
                 People = await Context.Api.ListPeopleAsync(Context.Ledger.LedgerId, token);
                 var payments = await Context.Api.ListPaymentMethodsAsync(Context.Ledger.LedgerId, token);
-                Context.Masters.UpdatePeople(Context.Ledger.LedgerId, People);
                 Apply(payments);
             }
             catch (PeopleRequestException error) when (error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)

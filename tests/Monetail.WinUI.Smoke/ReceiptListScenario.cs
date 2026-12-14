@@ -51,7 +51,7 @@ public partial class App
         list.ScrollIntoView(list.Items[99]); await Settle();
         await state.ObserveViewportAsync(99, true, true); await Wait(() => list.Items.Count == 101);
         Check(ReferenceEquals(list.SelectedItem, first), "追加読込は既存行と選択を維持");
-        var cache = ((ClientConnection)typeof(MainWindow).GetField("connection", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(window)!).Masters;
+        var cache = ((ClientConnection)typeof(MainWindow).GetField("connection", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(window)!).Api;
         var ledger = ((LedgerInfo)typeof(MainWindow).GetField("currentLedger", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(window)!).LedgerId;
         var reads = masters.Reads; var histories = requests.Count;
         await InvokeAsync(() => Find<Button>(root, "SettingsButton"));
@@ -72,6 +72,6 @@ public partial class App
         await InvokeAsync(() => Find<Button>(root, "SettingsButton")); await Wait(() => Find<ContentControl>(root, "Operations").IsEnabled);
         Find<NavigationView>(root, "ManagementNavigation").SelectedItem = Find<NavigationViewItem>(root, "LogoutNavigation");
         await Wait(() => Visible(root, "LoginPage"));
-        Check(cache.People(ledger) is null && cache.Payments(ledger) is null && cache.Categories(ledger) is null && list.Items.Count == 0, "ログアウトで全マスタと取得済みレシートを破棄");
+        Check(cache.CachedPeople(ledger) is null && cache.CachedPayments(ledger) is null && cache.CachedCategories(ledger) is null && list.Items.Count == 0, "ログアウトで全マスタと取得済みレシートを破棄");
     }
 }

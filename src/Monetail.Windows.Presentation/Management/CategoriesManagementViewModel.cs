@@ -142,7 +142,6 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
         Info = info;
         missing.Clear();
         permission = new(info.CurrentRole, null);
-        Context.Masters.UpdateCategories(Context.Ledger.LedgerId, info);
         ListError = null;
         RenderRows();
     }

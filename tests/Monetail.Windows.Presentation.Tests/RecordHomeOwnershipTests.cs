@@ -204,7 +204,8 @@ public sealed class RecordHomeOwnershipTests
         Assert.Equal(4, old.Paths.Count);
         Assert.Equal(4, current.Paths.Count);
         Assert.All(current.AccessTokens, access => Assert.Equal("new-access", access));
-        Assert.NotNull(old.Cache.People(old.Ledger));
+        Assert.Null(old.Cache.People(old.Ledger));
+        Assert.NotNull(current.Cache.People(current.Ledger));
         Assert.Null(home.Receipts.Failure);
         Assert.Null(home.Transfers.Failure);
     }
@@ -241,7 +242,7 @@ public sealed class RecordHomeOwnershipTests
         public Guid Ledger { get; } = Guid.Parse("10000000-0000-4000-8000-000000000001");
         public Guid Person { get; } = Guid.NewGuid();
         private readonly Guid payment = Guid.Parse("10000000-0000-0000-0000-000000000000");
-        public LedgerMasterCache Cache { get; } = new();
+        public MasterCache Cache => Api.Masters;
         public MonetailApiClient Api
         {
             get;
@@ -280,8 +281,8 @@ public sealed class RecordHomeOwnershipTests
             var session = new ClientSession(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, new Store(access));
             Api = new(session, http);
         }
-        public RecordHomeViewModel Create(CancellationToken token = default) => new(Ledger, new(2026, 11, 10), Cache, Api, token);
-        public void Dispose() => http.Dispose();
+        public RecordHomeViewModel Create(CancellationToken token = default) => new(Ledger, new(2026, 11, 10), Api, token);
+        public void Dispose() { Api.Dispose(); http.Dispose(); }
         private static HttpResponseMessage Json(object value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
         private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond) : HttpMessageHandler
         {
