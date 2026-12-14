@@ -250,6 +250,7 @@ internal sealed class MasterCache
                 lock (gate)
                 {
                     Check(generation);
+                    pending.Source.Token.ThrowIfCancellationRequested();
                     completion.TrySetResult(slot.Value ?? value);
                 }
             }

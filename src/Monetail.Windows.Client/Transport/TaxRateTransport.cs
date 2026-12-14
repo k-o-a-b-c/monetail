@@ -33,8 +33,8 @@ public sealed partial class MonetailApiClient
         Masters.GetTaxRatesAsync(ct => Session.ExecuteAuthenticatedAsync((access, cancellation) =>
             FetchTaxRatesAsync(access, ledgerId, cancellation), ct), token);
 
-    private Task<TaxRatesInfo> RefreshTaxRatesAsync(Guid ledgerId, CancellationToken token = default) =>
-        Masters.GetTaxRatesAsync(ct => Session.ExecuteAuthenticatedAsync((access, cancellation) =>
+    private Task<TaxRatesInfo> RefreshTaxRatesAsync(MasterCache.Generation generation, Guid ledgerId, CancellationToken token) =>
+        Masters.GetTaxRatesAsync(ct => FetchMasterAsync(generation, (access, cancellation) =>
             FetchTaxRatesAsync(access, ledgerId, cancellation), ct), token, refresh: true);
 
     private async Task<TaxRatesInfo> FetchTaxRatesAsync(string access, Guid ledgerId, CancellationToken token)

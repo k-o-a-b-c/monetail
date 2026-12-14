@@ -23,7 +23,7 @@ public sealed partial class MonetailApiClient
         var generation = Masters.Capture();
         var people = await FetchMasterAsync(generation, (access, ct) => FetchPeopleAsync(access, ledger, ct), token);
         var categories = await FetchMasterAsync(generation, (access, ct) => FetchCategoriesAsync(access, ledger, ct), token);
-        var taxes = await RefreshTaxRatesAsync(ledger, token);
+        var taxes = await RefreshTaxRatesAsync(generation, ledger, token);
         var payments = await FetchMasterAsync(generation, (access, ct) => FetchPaymentsAsync(access, ledger, ct), token);
         Masters.UpdateRecovery(generation, ledger, people, payments, categories, token);
         return (taxes, payments);

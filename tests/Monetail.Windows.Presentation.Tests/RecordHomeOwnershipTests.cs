@@ -216,12 +216,19 @@ public sealed class RecordHomeOwnershipTests
         using var old = new Fixture();
         using var current = new Fixture("new-access");
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         CancellationToken shared = default;
-        old.BeforePeople = token => { shared = token; return gate.Task; };
+        old.BeforePeople = async token =>
+        {
+            shared = token;
+            using var registration = token.Register(() => canceled.TrySetResult());
+            await gate.Task;
+        };
         using var home = old.Create();
         var read = home.StartAsync();
         old.Cache.Clear();
         home.Rebind(current.Api, CancellationToken.None);
+        await canceled.Task.WaitAsync(TestContext.Current.CancellationToken);
         Assert.True(shared.IsCancellationRequested);
         await home.StartAsync();
         Assert.Null(home.Receipts.Failure);
