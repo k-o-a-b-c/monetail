@@ -128,19 +128,20 @@ public sealed partial class ReceiptEditorPage
         if (ViewModel?.IsReadOnly == false)
             RefreshMasters(false);
     }
-    public async Task ResumeAsync(LedgerInfo ledger, CancellationToken token)
+    public async Task<PeoplePermissions?> ResumeAsync(CancellationToken token)
     {
         if (ViewModel is not { } model)
-            return;
-        var loaded = await model.LoadRecoveryMastersAsync(ledger, token);
+            return null;
+        var permissions = await model.LoadRecoveryMastersAsync(token);
         if (!ReferenceEquals(ViewModel, model) || model.AwaitingLogin)
-            return;
-        if (loaded)
+            return null;
+        if (permissions is not null)
             RefreshMasters(true);
         RefreshRecovery();
         RestorePosition(() => ReferenceEquals(ViewModel, model) && !model.AwaitingLogin && IsLoaded && Visibility == Visibility.Visible);
         if (!model.ShowRetryMasters)
             ForgetPosition();
+        return permissions;
     }
     public void Release()
     {

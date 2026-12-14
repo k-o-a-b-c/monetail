@@ -111,7 +111,7 @@ public sealed class RecordEditorLifecycleTests
         var revision = model.Editor.Revision;
         model.SuspendForAuthentication();
         Assert.True(model.AwaitingLogin);
-        await model.LoadRecoveryMastersAsync(f.Ledger, default);
+        await model.LoadRecoveryMastersAsync(default);
         Assert.False(model.RecoveryBlocked);
         Assert.Same(request, model.PendingRequest);
         Assert.Same(draft, model.Editor.Draft);
@@ -141,7 +141,9 @@ public sealed class RecordEditorLifecycleTests
         Assert.True(model.AwaitingLogin);
         Assert.True(model.HasUnknownWrite);
         Assert.False(model.CanRetryPendingWrite);
-        Assert.True(await model.LoadRecoveryMastersAsync(f.Ledger with { Role = role, MyPersonId = null }, default));
+        f.PaymentRole = role;
+        f.PaymentMapped = false;
+        Assert.NotNull(await model.LoadRecoveryMastersAsync(default));
 
         Assert.True(model.Editor.IsReadOnly);
         Assert.Equal(canReplay, model.CanRetryPendingWrite);
@@ -163,13 +165,13 @@ public sealed class RecordEditorLifecycleTests
         var reads = f.Reads.Count;
         model.SuspendForAuthentication();
         f.FailMasters = true;
-        await model.LoadRecoveryMastersAsync(f.Ledger, default);
+        await model.LoadRecoveryMastersAsync(default);
         Assert.True(model.IsReadOnly);
         Assert.True(model.ShowRetryMasters);
         Assert.Equal("マスタ情報を取得できませんでした", model.RecoveryMessage);
         Assert.Same(input, model.DetailInput);
         f.FailMasters = false;
-        await model.LoadRecoveryMastersAsync(f.Ledger, default);
+        await model.LoadRecoveryMastersAsync(default);
         Assert.False(model.IsReadOnly);
         Assert.Same(draft, model.Editor.Draft);
         Assert.Same(input, model.DetailInput);
@@ -183,6 +185,28 @@ public sealed class RecordEditorLifecycleTests
         Assert.Null(model.DetailInput);
     }
 
+    [Theory]
+    [InlineData("Viewer", true)]
+    [InlineData("Editor", false)]
+    public async Task RecoveryUsesPaymentPermissionsNewerThanTheLedgerGet(string role, bool mapped)
+    {
+        using var f = new Fixture();
+        var receipt = await ReceiptEditorViewModel.OpenAsync(f.Context, null, default);
+        var transfer = f.Transfer();
+        receipt.SuspendForAuthentication();
+        transfer.SuspendForAuthentication();
+        f.PaymentRole = role;
+        f.PaymentMapped = mapped;
+
+        await receipt.LoadRecoveryMastersAsync(default);
+        await transfer.LoadRecoveryMastersAsync(default);
+
+        Assert.True(receipt.IsReadOnly);
+        Assert.True(transfer.Editor.IsReadOnly);
+        Assert.Equal(role, transfer.CurrentMethods!.CurrentRole);
+        Assert.Equal(mapped ? f.Person : (Guid?)null, transfer.CurrentMethods.MyPersonId);
+    }
+
     private sealed class Fixture : IDisposable
     {
         private readonly HttpClient http;
@@ -191,7 +215,6 @@ public sealed class RecordEditorLifecycleTests
             get;
         }
         internal Guid Person = Guid.NewGuid(), From = Guid.NewGuid(), To = Guid.NewGuid(), Category = Guid.NewGuid();
-        internal LedgerInfo Ledger => new(Context.LedgerId, "家計簿", "Admin", Guid.NewGuid().ToString("D"), Person);
         internal TransferInfo Saved
         {
             get;
@@ -200,6 +223,8 @@ public sealed class RecordEditorLifecycleTests
         internal List<string> Writes { get; } = [];
         internal Func<HttpRequestMessage, HttpResponseMessage>? Write;
         internal bool FailMasters;
+        internal string PaymentRole = "Admin";
+        internal bool PaymentMapped = true;
         internal Fixture()
         {
             var endpoint = ApiEndpoint.Parse("https://synthetic.example");
@@ -238,7 +263,7 @@ public sealed class RecordEditorLifecycleTests
             Context = new(api, ledger, Guid.NewGuid(), endpoint.Value, default);
         }
         private PeopleInfo People() => new([new(Person, "本人", null, null, 0, Guid.NewGuid())], Person, "Admin", Guid.NewGuid());
-        private PaymentMethodsInfo Payments() => new([new(From, Person, "現金", 0, null, null, Guid.NewGuid()), new(To, Person, "銀行", 1, null, null, Guid.NewGuid())], [new(Person, Guid.NewGuid())], Person, "Admin");
+        private PaymentMethodsInfo Payments() => new([new(From, Person, "現金", 0, null, null, Guid.NewGuid()), new(To, Person, "銀行", 1, null, null, Guid.NewGuid())], [new(Person, Guid.NewGuid())], PaymentMapped ? Person : null, PaymentRole);
         internal TransferEditorViewModel Transfer()
         {
             var model = new TransferEditorViewModel(TransferEditorState.Edit(Saved), static () => new(false, false, false, false, true),

@@ -1,6 +1,7 @@
 using System.Net;
 using Monetail.Windows.Authentication;
 using Monetail.Windows.Client.Transport;
+using Monetail.Windows.Presentation.Workspace;
 
 namespace Monetail.WinUI;
 
@@ -65,45 +66,31 @@ public sealed partial class MainWindow
         bool Current() => !closed && ReferenceEquals(api, connection.Api) && ReferenceEquals(page, WorkspaceHost.Content) &&
             MatchesWorkspace(retained.AccountId, retained.Origin, retained.LedgerId, authenticated);
 
-        LedgerInfo ledger;
-        try
-        {
-            ledger = await api.GetLedgerAsync(retained.LedgerId, token);
-            token.ThrowIfCancellationRequested();
-        }
-        catch (LedgerRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
-        {
-            if (Current() && !token.IsCancellationRequested && ReferenceEquals(authPage, authentication?.Page))
-            {
-                account = authenticated;
-                await ShowMembershipAfterRemovalAsync(api, lifetime.Token);
-            }
-            return true;
-        }
-        catch (Exception error) when (error is LedgerRequestException or ApiConnectionException)
-        {
-            ReportRecoveryFailure("家計簿への参加状態と権限を確認できませんでした。");
-            return true;
-        }
-
-        if (!Current() || !ReferenceEquals(authPage, authentication?.Page))
+        if (await ConfirmRecoveryLedgerAsync() is not { } ledger)
             return true;
 
         if (ManagementPage is { } managementPage && management is { } settings)
         {
-            settings.Rebind(ledger, api);
+            settings.Context.Rebind(ledger, api);
             try
             {
-                await managementPage.ResumeAsync(token, () =>
+                try
                 {
-                    token.ThrowIfCancellationRequested();
-                    if (!Current() || !ReferenceEquals(authPage, authentication?.Page))
-                        throw new OperationCanceledException(token);
-                    account = authenticated;
-                    settings.AccountName = authenticated.DisplayName;
-                    DisplayLedgerHeader(ledger);
-                    NavigateWorkspace(WorkspaceScreen.ManagementPage);
-                });
+                    await managementPage.ResumeAsync(token, RevealManagement);
+                }
+                catch (Exception error) when (MonetailApiClient.IsRecoveryPermissionFailure(error))
+                {
+                    if (await ConfirmRecoveryLedgerAsync() is not { } latest)
+                        return true;
+                    settings.Context.Rebind(latest, api);
+                    settings.DropInaccessibleParticipants();
+
+                    // 参加者・招待の閲覧権限を失った場合は、追加読取なしで読取専用の復帰を完了する。
+                    if (settings.SelectedSection != ManagementSection.Participants || latest.Role == "Admin")
+                        throw;
+                    await managementPage.ResumeAsync(token, RevealManagement);
+                }
+
                 if (Current() && managementPage.ShouldReturnAfterRecovery)
                 {
                     var notice = settings.Participants.InvitationNotice;
@@ -115,30 +102,85 @@ public sealed partial class MainWindow
             {
                 ReportRecoveryFailure("復帰に必要な一覧を取得できませんでした。");
             }
+
             return true;
+
+            void RevealManagement()
+            {
+                token.ThrowIfCancellationRequested();
+                if (!Current() || !ReferenceEquals(authPage, authentication?.Page))
+                    throw new OperationCanceledException(token);
+                account = authenticated;
+                settings.AccountName = authenticated.DisplayName;
+                settings.DropInaccessibleParticipants();
+                DisplayLedgerHeader(WithPermissions(settings.Context.Ledger, settings.Context.Permissions));
+                NavigateWorkspace(WorkspaceScreen.ManagementPage);
+            }
         }
 
         account = authenticated;
         DisplayLedgerHeader(ledger);
         recordHome?.Rebind(api, lifetime.Token);
         // 認証ページの寿命から編集画面の寿命へ移す。各編集画面が離脱時に読取を取り消す。
-        if (ReceiptPage is { ViewModel.Context: { } receipt } receiptPage)
+        try
         {
-            receipt.Rebind(api);
-            ShowRetainedEditor();
-            await receiptPage.ResumeAsync(ledger, lifetime.Token);
+            PeoplePermissions? permissions = null;
+            if (ReceiptPage is { ViewModel.Context: { } receipt } receiptPage)
+            {
+                receipt.Rebind(api);
+                ShowRetainedEditor();
+                permissions = await receiptPage.ResumeAsync(lifetime.Token);
+            }
+            else if (TransferPage is { ViewModel.Context: { } transfer } transferPage)
+            {
+                transfer.Rebind(api);
+                ShowRetainedEditor();
+                permissions = await transferPage.ResumeAsync(lifetime.Token);
+            }
+            if (permissions is not null && Current() && !EditorAwaitingLogin)
+                DisplayLedgerHeader(WithPermissions(ledger, permissions));
         }
-        else if (TransferPage is { ViewModel.Context: { } transfer } transferPage)
+        catch (Exception error) when (error is AuthenticationRejectedException or AuthenticationContextChangedException)
         {
-            transfer.Rebind(api);
-            ShowRetainedEditor();
-            await transferPage.ResumeAsync(ledger, lifetime.Token);
+            if (Current())
+                StopEditorAuthentication();
+        }
+        catch (Exception error) when (MonetailApiClient.IsRecoveryPermissionFailure(error) && Current() && !EditorAwaitingLogin)
+        {
+            if (await ConfirmRecoveryLedgerAsync() is { } latest)
+                DisplayLedgerHeader(latest);
         }
         return true;
 
+        async Task<LedgerInfo?> ConfirmRecoveryLedgerAsync()
+        {
+            var source = authentication?.Page;
+            var readToken = source is null ? lifetime.Token : token;
+            bool CurrentRead() => Current() && !readToken.IsCancellationRequested && ReferenceEquals(source, authentication?.Page);
+            try
+            {
+                var latest = await api.GetLedgerAsync(retained.LedgerId, readToken);
+                return CurrentRead() ? latest : null;
+            }
+            catch (LedgerRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
+            {
+                if (CurrentRead())
+                {
+                    account = authenticated;
+                    await ShowMembershipAfterRemovalAsync(api, lifetime.Token);
+                }
+            }
+            catch (Exception error) when (error is LedgerRequestException or ApiConnectionException)
+            {
+                if (CurrentRead())
+                    ReportRecoveryFailure("家計簿への参加状態と権限を確認できませんでした。");
+            }
+            return null;
+        }
+
         void ReportRecoveryFailure(string message)
         {
-            if (!Current() || token.IsCancellationRequested || !ReferenceEquals(authPage, authentication?.Page))
+            if (!Current() || authentication is not null && (token.IsCancellationRequested || !ReferenceEquals(authPage, authentication.Page)))
                 return;
             if (authentication is { } flow)
                 flow.ShowRecoveryFailure(message, next => RecoverRetainedWorkspaceAsync(authenticated, next));
@@ -146,4 +188,6 @@ public sealed partial class MainWindow
                 ShowError(message);
         }
     }
+    private static LedgerInfo WithPermissions(LedgerInfo ledger, PeoplePermissions permissions) =>
+        ledger with { Role = permissions.CurrentRole ?? ledger.Role, MyPersonId = permissions.MyPersonId };
 }

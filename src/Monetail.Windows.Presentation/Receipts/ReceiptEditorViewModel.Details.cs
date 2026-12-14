@@ -72,7 +72,6 @@ public sealed partial class ReceiptEditorViewModel
         Context = null;
         ActionRequested = null;
         ConfirmationRequested = null;
-        AuthenticationRequired = null;
         DetailInput = null;
         TaxHistory = null;
         Groups = [];

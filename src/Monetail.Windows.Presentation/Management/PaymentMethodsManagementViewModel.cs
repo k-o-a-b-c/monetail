@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Net;
-using Monetail.Windows.Authentication;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Monetail.Windows.Client.Input;
@@ -108,8 +107,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     public string LatestFrom => DateTimeInput.FormatDate(Latest?.ValidFrom);
     public string LatestTo => DateTimeInput.FormatDate(Latest?.ValidTo);
     private bool creationUncertain;
-    private bool CanReplayCreation => Creation is not null && (Context.Permissions.CurrentRole == "Admin" ||
-            Context.Permissions.CurrentRole == "Editor" && Creation?.OwnerPersonId == Context.Permissions.MyPersonId && Context.Permissions.MyPersonId is not null);
+    private bool CanReplayCreation => Creation is not null && ManagementContext.CanReplayCreation(Context.Permissions, Creation.OwnerPersonId);
     public bool RecoveryReadOnly => creationUncertain || Restored && editorDenied;
     public bool CanSave => Context.CanOperate && HasEditor && !editorDenied && Latest is null && (creationUncertain ? CanReplayCreation : IsDeleting ? Editing is not null && CanDelete(Editing) : Editing is null ? ChosenOwner is { } owner && CanManageOwner(owner) : CanEdit(Editing));
 
@@ -186,12 +184,12 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         }
 
         OnPropertyChanged(nameof(IsEmpty));
-        var selectedOwnerId = SelectedOwner?.Person.PersonId;
+        var previousOwner = SelectedOwner;
         Owners = (People?.People ?? []).Where(p => Info?.OwnerOrderRevisions.Any(o => o.PersonId == p.PersonId) == true)
             .OrderBy(p => p.DisplayOrder).ThenBy(p => p.PersonId)
             .Select(p => new PersonRow(p, p.PersonId == permission?.MyPersonId)).ToArray();
         OnPropertyChanged(nameof(Owners));
-        SelectedOwner = Owners.FirstOrDefault(row => row.Person.PersonId == selectedOwnerId) ?? (HasEditor ? SelectedOwner : null);
+        SelectedOwner = Owners.FirstOrDefault(row => row.Person.PersonId == previousOwner?.Person.PersonId) ?? (HasEditor ? previousOwner : null);
         NotifyState();
     }
 
@@ -243,7 +241,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         }
 
         var saved = false;
-        await Context.RunAsync(async () =>
+        await Context.RunEditorSaveAsync(async () =>
         {
             try
             {
@@ -251,17 +249,6 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
                 Apply(result);
                 saved = !Context.IsDisposed;
                 creationUncertain = false;
-            }
-            catch (AuthenticationContextChangedException) when (Creation is not null)
-            {
-                creationUncertain = true;
-                throw;
-            }
-            catch (ApiConnectionException) when (Creation is not null)
-            {
-                creationUncertain = true;
-                ShowError(null, "保存結果を確認できませんでした。同じ要求で再試行してください。");
-                NotifyState();
             }
             catch (PaymentMethodRequestException error)
             {
@@ -281,7 +268,11 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
                 }
                 HandleFailure(error);
             }
-        }, message => ShowError(null, message));
+        }, message => ShowError(null, message), Creation is null ? null : () =>
+        {
+            creationUncertain = true;
+            NotifyState();
+        });
         return saved;
     }
 
@@ -477,7 +468,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         var payments = await Context.Api.ListPaymentMethodsAsync(Context.Ledger.LedgerId, token);
         token.ThrowIfCancellationRequested();
         People = people;
-        Apply(payments with { CurrentRole = Context.Ledger.Role, MyPersonId = Context.Ledger.MyPersonId });
+        Apply(payments);
 
         Restored = true;
         if (IsOrdering)
@@ -503,19 +494,15 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
             editorDenied |= (Editing is null ? ChosenOwner is not { } owner || !CanManageOwner(owner) : !CanEdit(Editing));
             if (creationUncertain)
             {
-                if (CanReplayCreation)
-                    editorDenied = false;
-                else
+                editorDenied = !CanReplayCreation;
+                if (editorDenied)
                 {
                     Creation = null;
                     creationUncertain = false;
-                    editorDenied = true;
-                    ShowError(null, "保存結果を確認できませんでした。現在の権限では再試行できません");
-                    NotifyState();
-                    return;
+                    ShowError(null, ManagementContext.LostCreationReplayPermission);
                 }
             }
-            if (editorDenied)
+            else if (editorDenied)
                 ShowError(null, "現在の権限ではこの編集を保存できません。未保存の入力は残しています。");
         }
 

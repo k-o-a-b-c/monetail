@@ -86,7 +86,6 @@ public sealed partial class MainWindow
                 ReceiptEditorAction.RetryMasters => RetryReceiptMastersAsync(),
                 _ => ReportReceiptCategoryErrorAsync()
             };
-            model.AuthenticationRequired += StopEditorAuthentication;
             NavigateReceiptEditor(model);
         }
         catch (OperationCanceledException) when (pending.IsCancellationRequested) { }

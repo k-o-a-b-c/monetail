@@ -61,7 +61,7 @@
 
 `MonetailApiClient.StartLedgersAsync` は前回の家計簿を開き、履歴なしの場合に所属一覧を取得し、Shellは[認証後の画面遷移](../specs/winui/features/ledger-onboarding.md#認証後の画面遷移)と現在の家計簿を調停する。起動時と管理・設定で共用する一覧は表示・選択・操作通知を担当し、追加・編集のダイアログは必要時に生成する。作成の入力と要求IDはClientの下書きで扱う。
 
-レシート・振替・管理の認証復帰は `MainWindow` が調停する。保持中の本人・接続先・家計簿を照合し、`MonetailApiClient.GetLedgerAsync` で現在の参加・権限を確認する。画面を維持したまま現在のAPIを渡し、ViewModelは機能固有の入力、不変要求、一覧・マスタ読取、操作可否を所有する。Pageはダイアログと入力位置を復元する。破棄と再試行は[認証復帰の画面仕様](../specs/winui/features/connection.md#認証失効復帰)に従う。
+レシート・振替・管理の認証復帰は `MainWindow` が調停する。保持中の本人・接続先・家計簿を照合し、`MonetailApiClient.GetLedgerAsync` で現在の参加・権限を確認する。 後続の一覧・マスタ応答が操作者情報を返した場合は、その値で復帰可否を判定する。後続取得が403・404で拒否された場合は個別GETで参加・権限を再確認する。画面を維持したまま現在のAPIを渡し、ViewModelは機能固有の入力、不変要求、一覧・マスタ読取、操作可否を所有する。Pageはダイアログと入力位置を復元する。破棄と再試行は[認証復帰の画面仕様](../specs/winui/features/connection.md#認証失効復帰)に従う。
 
 ## 記録ホームと一覧
 

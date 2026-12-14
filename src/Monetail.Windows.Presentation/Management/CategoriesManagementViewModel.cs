@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Net;
-using Monetail.Windows.Authentication;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Monetail.Windows.Client.Input;
@@ -103,7 +102,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     public string LatestFrom => DateTimeInput.FormatDate(Latest?.ValidFrom);
     public string LatestTo => DateTimeInput.FormatDate(Latest?.ValidTo);
     private bool creationUncertain;
-    private bool CanReplayCreation => Creation is not null && (IsAdmin);
+    private bool CanReplayCreation => Creation is not null && ManagementContext.CanReplayCreation(permission);
     public bool RecoveryReadOnly => creationUncertain || Restored && editorDenied;
     public bool CanSave => Context.CanOperate && HasEditor && !editorDenied && Latest is null && (creationUncertain ? CanReplayCreation : IsDeleting ? Editing is not null && CanDelete(Editing) : Editing is null ? IsAdmin : CanEdit(Editing));
 
@@ -210,7 +209,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
         }
 
         var saved = false;
-        await Context.RunAsync(async () =>
+        await Context.RunEditorSaveAsync(async () =>
         {
             try
             {
@@ -218,17 +217,6 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
                 Apply(result);
                 saved = !Context.IsDisposed;
                 creationUncertain = false;
-            }
-            catch (AuthenticationContextChangedException) when (Creation is not null)
-            {
-                creationUncertain = true;
-                throw;
-            }
-            catch (ApiConnectionException) when (Creation is not null)
-            {
-                creationUncertain = true;
-                ShowError(null, "保存結果を確認できませんでした。同じ要求で再試行してください。");
-                NotifyState();
             }
             catch (CategoryRequestException error)
             {
@@ -248,7 +236,11 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
                 }
                 HandleFailure(error);
             }
-        }, message => ShowError(null, message));
+        }, message => ShowError(null, message), Creation is null ? null : () =>
+        {
+            creationUncertain = true;
+            NotifyState();
+        });
         return saved;
     }
 
@@ -436,7 +428,8 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     {
         var categories = await Context.Api.ListCategoriesAsync(Context.Ledger.LedgerId, token);
         token.ThrowIfCancellationRequested();
-        Apply(categories with { CurrentRole = Context.Ledger.Role });
+        Apply(categories);
+        Context.ApplyPermissions(Context.Permissions with { CurrentRole = categories.CurrentRole });
 
         Restored = true;
         if (IsOrdering)
@@ -462,19 +455,15 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
             editorDenied |= (Editing is null ? !IsAdmin : !CanEdit(Editing));
             if (creationUncertain)
             {
-                if (CanReplayCreation)
-                    editorDenied = false;
-                else
+                editorDenied = !CanReplayCreation;
+                if (editorDenied)
                 {
                     Creation = null;
                     creationUncertain = false;
-                    editorDenied = true;
-                    ShowError(null, "保存結果を確認できませんでした。現在の権限では再試行できません");
-                    NotifyState();
-                    return;
+                    ShowError(null, ManagementContext.LostCreationReplayPermission);
                 }
             }
-            if (editorDenied)
+            else if (editorDenied)
                 ShowError(null, "現在の権限ではこの編集を保存できません。未保存の入力は残しています。");
         }
 

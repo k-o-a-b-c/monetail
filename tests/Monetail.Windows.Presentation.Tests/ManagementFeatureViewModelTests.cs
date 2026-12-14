@@ -168,7 +168,7 @@ public sealed class ManagementFeatureViewModelTests
     }
 
     [Fact]
-    public async Task PaymentRecoveryCanReplayForTheOriginalMappedOwnerWithoutAnOwnerOrder()
+    public async Task PaymentRecoveryEndsReplayWhenTheLaterReadLosesTheMapping()
     {
         var owner = Guid.NewGuid();
         var payment = new PaymentMethodsInfo([], [new(owner, Guid.NewGuid())], owner, "Editor");
@@ -189,12 +189,51 @@ public sealed class ManagementFeatureViewModelTests
 
         Assert.False(model.CanManageOwner(owner));
         Assert.True(model.RecoveryReadOnly);
-        Assert.True(model.CanSave);
-        Assert.Same(request, model.Creation);
+        Assert.False(model.CanSave);
+        Assert.NotNull(request);
+        Assert.Null(model.Creation);
         Assert.False(await model.SaveEditorAsync(null, null));
         var writes = fixture.Requests.Where(row => row.Method == HttpMethod.Post).ToArray();
-        Assert.Equal(2, writes.Length);
-        Assert.Equal(writes[0].Body, writes[1].Body);
+        Assert.Single(writes);
+        Assert.Equal(owner, model.ChosenOwner);
+    }
+
+    [Fact]
+    public async Task CategoryRecoveryDisablesSaveWhenTheLaterReadShowsDemotion()
+    {
+        using var fixture = new ManagementTestContext(_ => Json(Categories with { CurrentRole = "Viewer" }));
+        using var model = new CategoriesManagementViewModel(fixture.Context);
+        model.Apply(Categories);
+        await model.AddCommand.ExecuteAsync(null);
+        model.Name = "保持";
+
+        await model.ResumeAsync(default);
+
+        Assert.Equal("Viewer", fixture.Context.Permissions.CurrentRole);
+        Assert.Equal("保持", model.Name);
+        Assert.False(model.CanSave);
+    }
+
+    [Fact]
+    public async Task ParticipantRecoveryRetainsInputAndDisablesSaveWhenTargetIsMissing()
+    {
+        var member = new MemberInfo(Guid.NewGuid(), "参加者", "Viewer", null, null, null, DateTimeOffset.UtcNow, Guid.NewGuid());
+        var edit = new MemberEditInfo(member, []);
+        MembersInfo? latest = null;
+        using var fixture = new ManagementTestContext(request => request.RequestUri!.AbsolutePath.EndsWith("/edit", StringComparison.Ordinal) ? Json(edit) : Json(latest!));
+        var actor = member with { AccountId = fixture.Context.AccountId, Role = "Admin" };
+        latest = new([actor], actor.AccountId, actor.Role);
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+        model.Apply(new([actor, member], actor.AccountId, actor.Role));
+        await model.EditCommand.ExecuteAsync(member);
+        model.Role = "Editor";
+
+        await model.ResumeAsync(default);
+
+        Assert.Equal("Editor", model.Role);
+        Assert.Equal(member.Revision, model.Editing!.Member.Revision);
+        Assert.False(model.CanSave);
+        Assert.True(model.RecoveryReadOnly);
     }
 
     [Fact]

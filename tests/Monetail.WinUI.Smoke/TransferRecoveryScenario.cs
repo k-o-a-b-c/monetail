@@ -328,11 +328,6 @@ public partial class App
                 masters.Role = role == "Unmapped" ? "Editor" : role;
                 masters.Mapped = role != "Unmapped";
             }
-            fixture.LedgerPermissions = ledger => ledger with
-            {
-                Role = masters.Role,
-                MyPersonId = masters.Mapped ? masters.Mine : null
-            };
             server.WriteError = null;
             if (role == "Removed")
             {
@@ -386,7 +381,6 @@ public partial class App
         server.WriteError = null;
         masters.Role = "Editor";
         masters.Mapped = false;
-        fixture.LedgerPermissions = ledger => ledger with { Role = "Editor", MyPersonId = null };
         await CompleteTransferLogin(fixture, root);
         Check(Equals(TransferView.ViewModel?.IsUnknown, true) && ReferenceEquals(pending, TransferView.ViewModel?.PendingRequest) && server.Rows.Count == 1 && server.Writes.Count == 2 && server.Details == 0,
             "結果不明の再送中に401となっても結果不明と同じ元要求を保持し、再認証だけでは再送・詳細GETしない");

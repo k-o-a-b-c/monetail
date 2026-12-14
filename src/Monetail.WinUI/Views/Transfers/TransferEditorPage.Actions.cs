@@ -206,16 +206,17 @@ public sealed partial class TransferEditorPage
         model.UpdateMasters(context.Api.CachedPeople(context.LedgerId), context.Api.CachedPayments(context.LedgerId));
         RefreshChoices();
     }
-    public async Task ResumeAsync(LedgerInfo ledger, CancellationToken token)
+    public async Task<PeoplePermissions?> ResumeAsync(CancellationToken token)
     {
         if (ViewModel is not { } model)
-            return;
-        var loaded = await model.LoadRecoveryMastersAsync(ledger, token);
+            return null;
+        var permissions = await model.LoadRecoveryMastersAsync(token);
         if (!ReferenceEquals(ViewModel, model) || model.AwaitingLogin)
-            return;
-        if (loaded)
+            return null;
+        if (permissions is not null)
             RefreshChoices();
         RestorePosition(() => ReferenceEquals(ViewModel, model) && !model.AwaitingLogin && IsLoaded && Visibility == Visibility.Visible);
+        return permissions;
     }
     public void Release()
     {

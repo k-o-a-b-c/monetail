@@ -64,7 +64,8 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     public bool HasEditor => Editing is not null;
     public bool HasLatest => Latest is not null;
     public bool IsSelf => Editing?.Member.AccountId == Context.AccountId;
-    public bool RecoveryReadOnly => editorDenied && !CanManage;
+    public bool RecoveryReadOnly => editorDenied && (!CanManage || Editing is { } edit &&
+        Info?.Members.Any(row => row.AccountId == edit.Member.AccountId) == false);
     public bool CanSave => Context.CanOperate && CanManage && !editorDenied && !HasLatest && HasEditor;
     public bool CanCancelInvitation => Context.CanOperate && CanManage && Cancelling is not null;
     public bool CanRestoreAuthentication => HasEditor && !IsExcluding || IsInvitations && InvitationDraft is not null;
@@ -432,8 +433,24 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         {
             var members = await Context.Api.ListMembersAsync(Context.Ledger.LedgerId, token);
             token.ThrowIfCancellationRequested();
+            if (members.CurrentAccountId != Context.AccountId)
+                throw new ApiConnectionException();
+            if (members.CurrentRole != "Admin")
+            {
+                Context.ApplyPermissions(new(members.CurrentRole, members.Members.Single(row => row.AccountId == Context.AccountId).PersonId));
+                DropAdminData();
+                return;
+            }
+
             Apply(members);
-            EditorError = "未保存の入力と元の更新版を復元しました。内容を確認して保存してください。";
+            if (Editing is { } edit && !members.Members.Any(row => row.AccountId == edit.Member.AccountId))
+            {
+                editorDenied = true;
+                Latest = null;
+                EditorError = "この参加者は除外されています。未保存の入力は残しています。";
+            }
+            else if (!editorDenied)
+                EditorError = "未保存の入力と元の更新版を復元しました。内容を確認して保存してください。";
         }
         else
         {

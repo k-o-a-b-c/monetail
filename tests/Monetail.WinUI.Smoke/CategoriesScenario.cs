@@ -181,7 +181,6 @@ public partial class App
             fixture.RejectSession = false; fixture.CompleteLogin = true;
             if (mode == "other") fixture.AccountId = Guid.NewGuid();
             if (mode == "demoted") server.Role = "Viewer";
-            fixture.LedgerPermissions = ledger => ledger with { Role = server.Role };
             await InvokeAsync(() => Find<Button>(root, "LoginButton"));
             if (mode == "other")
             {

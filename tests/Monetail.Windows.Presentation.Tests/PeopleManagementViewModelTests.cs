@@ -114,7 +114,6 @@ public sealed class PeopleManagementViewModelTests
         model.Selected = model.Rows[0];
         await model.EditCommand.ExecuteAsync(null);
         model.Name = "入力を残す";
-        model.Context.Rebind(model.Context.Ledger with { Role = "Viewer", MyPersonId = null }, model.Context.Api);
         await model.ResumeAsync(default);
         Assert.Same(Person, model.Editing);
         Assert.Equal("入力を残す", model.Name);

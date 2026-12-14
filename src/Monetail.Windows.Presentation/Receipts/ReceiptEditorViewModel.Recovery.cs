@@ -18,7 +18,6 @@ public sealed partial class ReceiptEditorViewModel
         get; set;
     }
     public bool AwaitingLogin => recovery == RecoveryPhase.Login;
-    public event Action? AuthenticationRequired;
     public void SetDialogOpen(bool value)
     {
         dialogOpen = value;
@@ -31,10 +30,10 @@ public sealed partial class ReceiptEditorViewModel
         TaxHistory = null;
         Refresh();
     }
-    public async Task<bool> LoadRecoveryMastersAsync(LedgerInfo ledger, CancellationToken token)
+    public async Task<PeoplePermissions?> LoadRecoveryMastersAsync(CancellationToken token)
     {
-        if (Context is not { } context || ledger.LedgerId != context.LedgerId || recoveryLoading is not null)
-            return false;
+        if (Context is not { } context || recoveryLoading is not null)
+            return null;
         using var loading = CancellationTokenSource.CreateLinkedTokenSource(token);
         recoveryLoading = loading;
         recovery = RecoveryPhase.Loading;
@@ -47,17 +46,22 @@ public sealed partial class ReceiptEditorViewModel
         {
             var (taxes, payments) = await api.RefreshReceiptMastersAsync(context.LedgerId, loading.Token);
             if (!Current())
-                return false;
+                return null;
             TaxHistory = taxes;
-            var canEdit = ledger.Role == "Admin" || ledger.Role == "Editor" && ledger.MyPersonId is Guid person &&
+            var canEdit = payments.CurrentRole == "Admin" || payments.CurrentRole == "Editor" && payments.MyPersonId is Guid person &&
                 (Editor.ReceiptId is null || payments.PaymentMethods.Any(p => p.PaymentMethodId == Editor.SavedPaymentMethodId && p.OwnerPersonId == person));
             recovery = canEdit ? RecoveryPhase.None : RecoveryPhase.Forbidden;
-            return true;
+            return new(payments.CurrentRole, payments.MyPersonId);
         }
         catch (Exception error) when (error is AuthenticationRejectedException or AuthenticationContextChangedException)
         {
             if (Current())
-                AuthenticationRequired?.Invoke();
+                throw;
+        }
+        catch (Exception error) when (MonetailApiClient.IsRecoveryPermissionFailure(error) && Current())
+        {
+            recovery = RecoveryPhase.Failed;
+            throw;
         }
         catch (Exception error) when (error is LedgerRequestException or PeopleRequestException or PaymentMethodRequestException or
             CategoryRequestException or TaxRateRequestException or ApiConnectionException or HttpRequestException or IOException or OperationCanceledException)
@@ -71,6 +75,6 @@ public sealed partial class ReceiptEditorViewModel
                 recoveryLoading = null;
             Refresh();
         }
-        return false;
+        return null;
     }
 }

@@ -50,6 +50,30 @@ public sealed partial class ManagementContext : ObservableObject, IDisposable
         Permissions = new(ledger.Role, ledger.MyPersonId);
     }
 
+    internal const string LostCreationReplayPermission = "保存結果を確認できませんでした。現在の権限では再試行できません";
+
+    internal static bool CanReplayCreation(PeoplePermissions? permission, Guid? owner = null) =>
+        permission?.CurrentRole == "Admin" || owner is Guid id && permission?.CurrentRole == "Editor" && permission.MyPersonId == id;
+
+    internal Task RunEditorSaveAsync(Func<Task> action, Action<string> failed, Action? markCreationUncertain) =>
+        RunAsync(async () =>
+        {
+            try
+            {
+                await action();
+            }
+            catch (AuthenticationContextChangedException) when (markCreationUncertain is not null)
+            {
+                markCreationUncertain();
+                throw;
+            }
+            catch (ApiConnectionException) when (markCreationUncertain is not null)
+            {
+                markCreationUncertain();
+                failed("保存結果を確認できませんでした。同じ要求で再試行してください。");
+            }
+        }, failed);
+
     public Task ReadAsync(Func<Task> action, CancellationToken token, Action<string> failed) => RunAsync(async () =>
     {
         try

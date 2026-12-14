@@ -44,10 +44,10 @@ public sealed partial class TransferEditorViewModel
         RememberAuthentication();
         UpdateMasters(null, null);
     }
-    public async Task<bool> LoadRecoveryMastersAsync(LedgerInfo ledger, CancellationToken token)
+    public async Task<PeoplePermissions?> LoadRecoveryMastersAsync(CancellationToken token)
     {
-        if (Context is not { } context || ledger.LedgerId != context.LedgerId || recoveryLoading is not null)
-            return false;
+        if (Context is not { } context || recoveryLoading is not null)
+            return null;
         using var loading = CancellationTokenSource.CreateLinkedTokenSource(token);
         recoveryLoading = loading;
         recovery = RecoveryPhase.Loading;
@@ -59,8 +59,7 @@ public sealed partial class TransferEditorViewModel
         {
             var (currentPeople, currentMethods) = await api.RefreshTransferMastersAsync(context.LedgerId, loading.Token);
             if (!Current())
-                return false;
-            currentMethods = currentMethods with { CurrentRole = ledger.Role, MyPersonId = ledger.MyPersonId };
+                return null;
             var canEdit = TransferEditorRules.CanCreate(currentMethods) && (!Editor.IsExisting ||
                 Editor.SavedFromPaymentMethodId is Guid from && Editor.SavedToPaymentMethodId is Guid to &&
                 TransferEditorRules.CanUse(currentMethods, from) && TransferEditorRules.CanUse(currentMethods, to));
@@ -83,12 +82,18 @@ public sealed partial class TransferEditorViewModel
                 ShowNotice(PendingRequest is not null ? IsUnknown ? "保存結果を確認できていません。同じ要求で再試行してください。" : "再ログインしました。保存処理は再開していません。同じ要求で再試行してください。" : "再ログインしました。入力内容を確認してください。", TransferNoticeLevel.Information);
             UpdateMasters(currentPeople, currentMethods);
             recovery = RecoveryPhase.None;
-            return true;
+            return new(currentMethods.CurrentRole, currentMethods.MyPersonId);
         }
         catch (Exception error) when (error is AuthenticationRejectedException or AuthenticationContextChangedException)
         {
             if (Current())
-                AuthenticationRequired?.Invoke();
+                throw;
+        }
+        catch (Exception error) when (MonetailApiClient.IsRecoveryPermissionFailure(error) && Current())
+        {
+            recovery = RecoveryPhase.Failed;
+            ShowNotice("マスタ情報を取得できませんでした");
+            throw;
         }
         catch (Exception error) when (error is ApiConnectionException or LedgerRequestException or PeopleRequestException or PaymentMethodRequestException or HttpRequestException or IOException or OperationCanceledException)
         {
@@ -104,7 +109,7 @@ public sealed partial class TransferEditorViewModel
                 recoveryLoading = null;
             Refresh();
         }
-        return false;
+        return null;
     }
     public void Release()
     {
