@@ -21,7 +21,7 @@ public partial class App
         var reads = new List<int>();
         TaskCompletionSource<bool>? pageGate = null;
         fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People()));
-        fixture.PaymentsHandler = masters.HandleAsync;
+        fixture.UsePaymentPermissions(masters); fixture.PaymentsHandler = masters.HandleAsync;
         fixture.TransfersHandler = async (request, token) =>
         {
             var query = TransferQueryValues(request.RequestUri!);
@@ -212,7 +212,7 @@ public partial class App
             using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
             var masters = new PaymentServer { Role = role, Mapped = false };
             fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People()));
-            fixture.PaymentsHandler = masters.HandleAsync;
+            fixture.UsePaymentPermissions(masters); fixture.PaymentsHandler = masters.HandleAsync;
             var root = await OpenSyntheticWindow(fixture);
             await StartSyntheticAsync();
             var view = Find<TransferListView>(root, "TransfersView");
@@ -226,7 +226,7 @@ public partial class App
             var server = new TransferInputServer(masters) { DetailGate = detailGate };
             var saved = server.Add();
             fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People()));
-            fixture.PaymentsHandler = masters.HandleAsync;
+            fixture.UsePaymentPermissions(masters); fixture.PaymentsHandler = masters.HandleAsync;
             fixture.TransfersHandler = server.HandleAsync;
             var root = await OpenSyntheticWindow(fixture);
             await StartSyntheticAsync();

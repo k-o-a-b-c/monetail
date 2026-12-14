@@ -23,6 +23,7 @@ public partial class App
     private async Task<FrameworkElement> OpenCategoriesWindow(SyntheticConnection fixture, CategoryServer server)
     {
         fixture.HasPreviousLedger = true; fixture.CategoriesHandler = server.HandleAsync;
+        fixture.LedgerPermissions = ledger => ledger with { Role = server.Role };
         var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync();
         await InvokeAsync(() => Find<Button>(root, "SettingsButton"));
         await Wait(() => Find<ListView>(root, "PeopleList").Items.Count == 1);

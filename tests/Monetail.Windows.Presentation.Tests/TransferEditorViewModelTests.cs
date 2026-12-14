@@ -22,7 +22,10 @@ public sealed class TransferEditorViewModelTests
     private static TransferEditorViewModel Create(TransferEditorState state, Func<TransferEditorAvailability>? availability = null) =>
         new(state, availability ?? (() => new(false, false, false, false, true)), id => id == From ? "現金" : id == To ? "銀行" : "期限外",
             (_, _) => Task.FromResult(new TransferSuggestionsInfo([], false)),
-            (_, _) => Task.FromResult(new TransferAutofillInfo(null, null)));
+            (_, _) => Task.FromResult(new TransferAutofillInfo(null, null)))
+        {
+            Context = TransferPermissionFixture.Create(Owner)
+        };
 
     [Fact]
     public void InitialPresentationUsesTheSameEditorAndDraftWithoutDirtyingOrDefaultingInput()
@@ -94,6 +97,8 @@ public sealed class TransferEditorViewModelTests
         Assert.Equal(new[] { From, To }, choices.From.Select(p => p.Id));
         Assert.Equal(new[] { From, To, Outside }, choices.To.Select(p => p.Id));
         Assert.Equal(Outside, state.Draft.To.PaymentMethodId);
+        var context = model.Context!;
+        context.Api.Masters.ConfirmPermissions(context.Api.Masters.Capture(), context.LedgerId, new("Editor", Owner), default);
         model.UpdateMasters(People(), Methods("Editor"));
         Assert.Equal(new[] { From, To }, model.PaymentChoices()!.Value.From.Select(p => p.Id));
         model.UpdateInput("未確定", "00:00:00", "", "");

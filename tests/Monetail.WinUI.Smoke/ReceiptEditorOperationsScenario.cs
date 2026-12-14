@@ -16,7 +16,7 @@ public partial class App
         fixture.CategoriesHandler = categories.HandleAsync;
         var payments = new PaymentServer();
         fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(payments.People()));
-        fixture.PaymentsHandler = payments.HandleAsync;
+        fixture.UsePaymentPermissions(payments); fixture.PaymentsHandler = payments.HandleAsync;
         var root = await OpenSyntheticWindow(fixture);
         await StartSyntheticAsync();
         await window!.OpenReceiptEditorAsync(null);

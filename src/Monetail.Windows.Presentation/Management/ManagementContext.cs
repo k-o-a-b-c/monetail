@@ -8,24 +8,25 @@ public sealed partial class ManagementContext : ObservableObject, IDisposable
 {
     private readonly Func<Func<Task>, Action<string>?, Task> execute;
     private CancellationTokenSource? lifetime;
-    public ManagementContext(MonetailApiClient api, LedgerInfo ledger, Guid accountId, string origin, Func<Func<Task>, Action<string>?, Task> execute, CancellationToken token = default)
+    public ManagementContext(MonetailApiClient api, Guid ledgerId, string ledgerName, Guid accountId, string origin, Func<Func<Task>, Action<string>?, Task> execute, CancellationToken token = default)
     {
-        Ledger = ledger;
+        LedgerId = ledgerId;
+        LedgerName = ledgerName;
         AccountId = accountId;
         Origin = origin;
         this.execute = execute;
         lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
-        Permissions = new(ledger.Role, ledger.MyPersonId);
         Api = api;
     }
 
-    public LedgerInfo Ledger { get; private set; }
+    public Guid LedgerId { get; }
+    public string LedgerName { get; }
     public Guid AccountId { get; }
     public string Origin { get; }
     public MonetailApiClient Api { get; private set; }
     public CancellationToken Token => lifetime?.Token ?? new CancellationToken(true);
     public bool IsDisposed => lifetime is null;
-    public bool CanOperate => !IsBusy && !IsSuspended && !IsDisposed;
+    public bool CanOperate => !IsBusy && !IsSuspended && !IsDisposed && Permissions?.CurrentRole is not null;
 
     [ObservableProperty]
     public partial bool IsBusy { get; set; }
@@ -33,21 +34,23 @@ public sealed partial class ManagementContext : ObservableObject, IDisposable
     [ObservableProperty]
     public partial bool IsSuspended { get; set; }
 
-    [ObservableProperty]
-    public partial PeoplePermissions Permissions { get; set; }
+    public bool CanRetryPermissionCheck => !IsBusy && !IsSuspended && !IsDisposed && Permissions is null;
+    public const string PermissionCheckFailure = "家計簿への参加状態と権限を確認できませんでした。";
+
+    public Task RetryPermissionCheckAsync(Action<string> failed) => CanRetryPermissionCheck
+        ? RunAsync(async () => { await Api.GetLedgerAsync(LedgerId, Token); }, _ => failed(PermissionCheckFailure))
+        : Task.CompletedTask;
+
+    public PeoplePermissions? Permissions => Api.LedgerPermissions(LedgerId);
 
     public Task RunAsync(Func<Task> action, Action<string>? failed = null) => IsDisposed ? Task.CompletedTask : execute(action, failed);
-    public void ApplyPermissions(PeoplePermissions? permission)
-    {
-        if (!IsDisposed && permission is not null)
-            Permissions = permission;
-    }
 
-    public void Rebind(LedgerInfo ledger, MonetailApiClient api)
+    public void RefreshPermissions() => OnPropertyChanged(nameof(Permissions));
+
+    public void Rebind(MonetailApiClient api)
     {
-        Ledger = ledger;
         Api = api;
-        Permissions = new(ledger.Role, ledger.MyPersonId);
+        RefreshPermissions();
     }
 
     internal const string LostCreationReplayPermission = "保存結果を確認できませんでした。現在の権限では再試行できません";
@@ -78,6 +81,8 @@ public sealed partial class ManagementContext : ObservableObject, IDisposable
     {
         try
         {
+            if (Permissions is null)
+                await Api.GetLedgerAsync(LedgerId, token);
             await action();
         }
         catch (Exception error) when (token.IsCancellationRequested && error is OperationCanceledException or AuthenticationRejectedException or AuthenticationContextChangedException)

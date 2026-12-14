@@ -71,8 +71,9 @@ public sealed partial class TransferEditorViewModel(
         Editor is { ReadOnlyReason: TransferReadOnlyReason.Conflict, Latest: not null };
     public bool HasUnknownWrite => PendingRequest is not null && IsUnknown;
     public bool CanRetryPendingWrite => !Availability.RecoveryBlocked && !IsStopped && Availability.HasAccount &&
-        PendingRequest is not null && (IsUnknown ? CanReplayUnknown(methods) : !Editor.IsReadOnly && RetryAfterLogin);
-    private static bool CanReplayUnknown(PaymentMethodsInfo? current) => current?.CurrentRole is "Admin" or "Editor";
+        PendingRequest is not null && (IsUnknown ? CanReplayUnknown : !Editor.IsReadOnly && RetryAfterLogin);
+    private bool CanReplayUnknown => Permissions?.CurrentRole is "Admin" or "Editor";
+    private PeoplePermissions? Permissions => Context is { } context ? context.Api.LedgerPermissions(context.LedgerId) : null;
     public bool ShowSave => !(Editor.IsReadOnly || IsStopped) || IsUnknown;
     public bool ShowExistingActions => Editor.IsExisting && !Editor.IsReadOnly && !IsStopped;
     public bool ShowRetryWrite => CanRetryPendingWrite;
@@ -210,6 +211,8 @@ public sealed partial class TransferEditorViewModel(
     {
         people = currentPeople;
         methods = currentMethods;
+        if (!RecoveryBlocked)
+            StopIfPermissionLost(currentMethods);
         Refresh();
     }
     public (TransferPaymentChoice[] From, TransferPaymentChoice[] To)? PaymentChoices()
@@ -217,9 +220,9 @@ public sealed partial class TransferEditorViewModel(
         if (people is null || methods is null)
             return null;
         var day = Editor.Draft.UnresolvedDateText is null ? Editor.Draft.TransactionDate : null;
-        var order = people.People.OrderByDescending(p => p.PersonId == methods.MyPersonId)
+        var order = people.People.OrderByDescending(p => p.PersonId == Permissions?.MyPersonId)
             .ThenBy(p => p.DisplayOrder).Select((p, i) => (p.PersonId, i)).ToDictionary(p => p.PersonId, p => p.i);
-        var choices = methods.PaymentMethods.Where(p => TransferEditorRules.CanUse(methods, p.PaymentMethodId) &&
+        var choices = methods.PaymentMethods.Where(p => TransferEditorRules.CanUse(Permissions, methods, p.PaymentMethodId) &&
             day is DateOnly date && TransferEditorRules.IsActive(date, p.ValidFrom, p.ValidTo) &&
             people.People.Any(person => person.PersonId == p.OwnerPersonId && TransferEditorRules.IsActive(date, person.ValidFrom, person.ValidTo)))
             .OrderBy(p => order.GetValueOrDefault(p.OwnerPersonId, int.MaxValue)).ThenBy(p => p.DisplayOrder)
@@ -233,7 +236,7 @@ public sealed partial class TransferEditorViewModel(
         if (people is null || methods is null)
             throw new TransferInputException("master", "マスタ情報を取得してください。");
         var prepared = Editor.PrepareSave(reuse ? TransferSaveKind.ReuseRegistration : Editor.IsExisting ? TransferSaveKind.Update : TransferSaveKind.Register);
-        TransferEditorRules.Validate(prepared.Snapshot, people, methods);
+        TransferEditorRules.Validate(prepared.Snapshot, people, methods, Permissions);
         return prepared;
     }
     public void ShowNotice(string message, TransferNoticeLevel level = TransferNoticeLevel.Error)
@@ -272,7 +275,7 @@ public sealed partial class TransferEditorViewModel(
             draft.To.PaymentMethodId is Guid to && people is not null && methods is not null)
             try
             {
-                TransferEditorRules.Validate(new(at, draft.Name, from, to, draft.Amount ?? 1, draft.Memo), people, methods);
+                TransferEditorRules.Validate(new(at, draft.Name, from, to, draft.Amount ?? 1, draft.Memo), people, methods, Permissions);
             }
             catch (TransferInputException error)
             {

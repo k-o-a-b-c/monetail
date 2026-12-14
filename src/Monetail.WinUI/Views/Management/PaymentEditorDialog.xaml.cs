@@ -55,7 +55,14 @@ public sealed partial class PaymentEditorDialog : ContentDialog
 
     private async Task<bool> SaveAsync()
     {
-        if (keyboard.IsComposing || !ViewModel.CanSave)
+        if (keyboard.IsComposing)
+            return false;
+        if (ViewModel.Context.CanRetryPermissionCheck)
+        {
+            await ViewModel.Context.RetryPermissionCheckAsync(message => ViewModel.ShowError(null, message));
+            return false;
+        }
+        if (!ViewModel.CanSave)
             return false;
         var saved = await ViewModel.SaveEditorAsync(PaymentFrom.Complete(), PaymentTo.Complete());
         if (!saved && !suspended && ViewModel.InputError?.Field is { } field)

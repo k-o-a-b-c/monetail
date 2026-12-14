@@ -13,6 +13,144 @@ public sealed class ManagementFeatureViewModelTests
     private static readonly CategoryInfo Category = new(Guid.NewGuid(), "食品", "Expense", "ReducedFood", null, null, 0, Guid.NewGuid());
     private static readonly CategoriesInfo Categories = new([Category], Guid.NewGuid(), "Admin");
 
+    [Theory]
+    [InlineData("Admin", true)]
+    [InlineData("Viewer", false)]
+    public async Task FailedConfirmationKeepsEditorUntilPermissionsAreKnown(string role, bool canSave)
+    {
+        using var fixture = new ManagementTestContext(_ => new(HttpStatusCode.Forbidden));
+        using var model = new CategoriesManagementViewModel(fixture.Context);
+        model.Apply(Categories);
+        model.Selected = model.Rows[0];
+        await model.EditCommand.ExecuteAsync(null);
+        model.Name = "保存前の入力";
+        fixture.FailPermissionCheck = true;
+
+        Assert.False(await model.SaveEditorAsync(null, null));
+        Assert.Null(fixture.Context.Permissions);
+        Assert.False(model.CanSave);
+        Assert.Same(Category, model.Editing);
+
+        fixture.FailPermissionCheck = false;
+        fixture.ConfirmedPermissions = new(role, null);
+        await fixture.Context.RetryPermissionCheckAsync(_ => throw new InvalidOperationException());
+        fixture.Context.RefreshPermissions();
+        Assert.Equal(canSave, model.CanSave);
+        fixture.SetPermissions("Admin", null);
+        Assert.Equal(canSave, model.CanSave);
+        Assert.Equal("保存前の入力", model.Name);
+        Assert.Same(Category, model.Editing);
+        Assert.Single(fixture.Requests);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task DelayedInvitationsCannotRestoreUrlsAfterAdminLoss(bool issue, bool recoverAdmin)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var invitation = new LedgerInvitationInfo(Guid.NewGuid(), "https://synthetic-api.example/ledger-invitation#token=" + new string('a', 43),
+            now, now.AddDays(1));
+        ManagementTestContext fixture = null!;
+        using (fixture = new ManagementTestContext(request =>
+        {
+            fixture.SetPermissions("Viewer", null);
+            if (recoverAdmin)
+                fixture.SetPermissions("Admin", null);
+            return request.Method == HttpMethod.Post
+                ? Json(new { Invitation = invitation, Invitations = new[] { invitation } })
+                : Json(new LedgerInvitationsInfo([invitation]));
+        }))
+        {
+            using var model = new ParticipantsManagementViewModel(fixture.Context);
+            await (issue ? model.IssueCommand.ExecuteAsync(null) : model.OpenInvitationsCommand.ExecuteAsync(null));
+
+            Assert.Null(model.Invitations);
+            Assert.Empty(model.InvitationRows);
+            Assert.False(model.CanCopy(invitation));
+            Assert.Null(model.InvitationDraft);
+        }
+    }
+
+    [Fact]
+    public async Task PermissionCheckFailureDoesNotDiscardUnknownCreationRequest()
+    {
+        var loseResponse = true;
+        using var fixture = new ManagementTestContext(_ => loseResponse
+            ? throw new HttpRequestException("書込応答なし")
+            : new(HttpStatusCode.Forbidden));
+        using var model = new CategoriesManagementViewModel(fixture.Context);
+        model.Apply(Categories);
+        await model.AddCommand.ExecuteAsync(null);
+        model.Name = "同一の科目";
+        Assert.False(await model.SaveEditorAsync(null, null));
+        var draft = model.Creation;
+
+        fixture.FailPermissionCheck = true;
+        loseResponse = false;
+        Assert.False(await model.SaveEditorAsync(null, null));
+        Assert.False(model.CanSave);
+        Assert.True(model.RecoveryReadOnly);
+        Assert.NotNull(draft);
+        Assert.Same(draft, model.Creation);
+        Assert.Equal(fixture.Requests[0].Body, fixture.Requests[1].Body);
+
+        fixture.SetPermissions("Admin", null);
+        Assert.True(model.CanSave);
+        Assert.Same(draft, model.Creation);
+        fixture.SetPermissions("Viewer", null);
+        fixture.SetPermissions("Admin", null);
+        Assert.Null(model.Creation);
+        Assert.False(model.CanSave);
+        Assert.Equal("同一の科目", model.Name);
+        Assert.Equal(2, fixture.Requests.Count);
+    }
+
+    [Fact]
+    public async Task FailedConfirmationDuringOrderConflictKeepsUnsavedOrderAndRevision()
+    {
+        var other = Category with { CategoryId = Guid.NewGuid(), DisplayOrder = 1 };
+        var original = Categories with { Categories = [Category, other] };
+        var latest = original with { CurrentRole = "Viewer", OrderRevision = Guid.NewGuid() };
+        using var fixture = new ManagementTestContext(_ =>
+            Json(new { code = "revision_conflict", latest }, HttpStatusCode.Conflict));
+        using var model = new CategoriesManagementViewModel(fixture.Context);
+        model.Apply(original);
+        model.OrderCommand.Execute(null);
+        model.SelectedOrder = model.OrderRows[1];
+        model.MoveUpCommand.Execute(null);
+        fixture.FailPermissionCheck = true;
+
+        await model.SaveOrderCommand.ExecuteAsync(null);
+
+        Assert.Equal(new[] { other.CategoryId, Category.CategoryId }, model.OrderRows.Select(row => row.Category.CategoryId));
+        Assert.Equal(original.OrderRevision, model.OrderRevision);
+        Assert.False(model.SaveOrderCommand.CanExecute(null));
+        fixture.SetPermissions("Admin", null);
+        Assert.True(model.SaveOrderCommand.CanExecute(null));
+        Assert.Single(fixture.Requests);
+    }
+
+    [Fact]
+    public async Task FailedConfirmationDoesNotTurnDefiniteInvitationRejectionIntoAnUnknownWrite()
+    {
+        using var fixture = new ManagementTestContext(_ => new(HttpStatusCode.Forbidden)) { FailPermissionCheck = true };
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+
+        await model.IssueCommand.ExecuteAsync(null);
+
+        Assert.Equal(ManagementContext.PermissionCheckFailure, model.InvitationNotice);
+        Assert.NotNull(model.InvitationDraft);
+        Assert.False(model.IssueCommand.CanExecute(null));
+        fixture.SetPermissions("Viewer", null);
+        fixture.SetPermissions("Admin", null);
+        Assert.Null(model.InvitationDraft);
+        Assert.Null(model.InvitationNotice);
+        Assert.Single(fixture.Requests);
+    }
+
     [Fact]
     public async Task CategoryDefaultsValidationConflictAndExplicitLatestKeepClientContracts()
     {
@@ -69,7 +207,7 @@ public sealed class ManagementFeatureViewModelTests
     [InlineData("Viewer", false)]
     public void CategoryRoleAndOrderCommandsAreIndependentFromSelection(string role, bool writable)
     {
-        using var fixture = new ManagementTestContext(_ => throw new InvalidOperationException());
+        using var fixture = new ManagementTestContext(_ => throw new InvalidOperationException(), role);
         using var model = new CategoriesManagementViewModel(fixture.Context);
         model.Apply(Categories with { CurrentRole = role });
         Assert.Equal(writable, model.AddCommand.CanExecute(null));
@@ -91,7 +229,7 @@ public sealed class ManagementFeatureViewModelTests
         var calls = 0;
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
             ? request.RequestUri!.AbsolutePath.EndsWith("/people") ? Json(new PeopleInfo([person], mine, "Admin", Guid.NewGuid())) : Json(state)
-            : ++calls == 1 ? new(HttpStatusCode.ServiceUnavailable) : Json(new { paymentMethodId = method.PaymentMethodId, state.PaymentMethods, state.OwnerOrderRevisions, state.MyPersonId, state.CurrentRole }));
+            : ++calls == 1 ? new(HttpStatusCode.ServiceUnavailable) : Json(new { paymentMethodId = method.PaymentMethodId, state.PaymentMethods, state.OwnerOrderRevisions, state.MyPersonId, state.CurrentRole }), person: mine);
         using var model = new PaymentMethodsManagementViewModel(fixture.Context);
         await model.LoadAsync(default);
         Assert.Single(model.Groups);
@@ -116,7 +254,8 @@ public sealed class ManagementFeatureViewModelTests
         Assert.Same(creation, model.Creation);
         Assert.Equal(fixture.Requests.Where(r => r.Method == HttpMethod.Post).First().Body, fixture.Requests[^1].Body);
         model.CloseEditor();
-        model.Apply(state with { CurrentRole = "Editor" });
+        fixture.SetPermissions("Editor", mine);
+        model.Apply(state);
         Assert.True(model.OrderCommand.CanExecute(mine));
         Assert.False(model.OrderCommand.CanExecute(other));
     }
@@ -138,7 +277,7 @@ public sealed class ManagementFeatureViewModelTests
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
             ? request.RequestUri!.AbsolutePath.EndsWith("/people")
                 ? Json(new PeopleInfo(people, state.MyPersonId, state.CurrentRole, Guid.NewGuid())) : Json(state)
-            : new(HttpStatusCode.ServiceUnavailable), initialRole);
+            : new(HttpStatusCode.ServiceUnavailable), initialRole, mine);
         using var model = new PaymentMethodsManagementViewModel(fixture.Context);
         await model.LoadAsync(default);
         await model.AddCommand.ExecuteAsync(null);
@@ -152,7 +291,7 @@ public sealed class ManagementFeatureViewModelTests
         var writes = fixture.Requests.Where(request => request.Method == HttpMethod.Post).ToArray();
         Assert.Single(writes);
         state = state with { CurrentRole = "Editor", MyPersonId = remapped ? other : mine };
-        fixture.Context.Rebind(fixture.Context.Ledger with { Role = state.CurrentRole, MyPersonId = state.MyPersonId }, fixture.Context.Api);
+        fixture.SetPermissions(state.CurrentRole, state.MyPersonId);
         await model.ResumeAsync(default);
         Assert.Equal(chosen, model.ChosenOwner);
         Assert.Equal(people.Single(person => person.PersonId == chosen).Name, model.OwnerName);
@@ -175,14 +314,14 @@ public sealed class ManagementFeatureViewModelTests
         var people = new PeopleInfo([new(owner, "本人", null, null, 0, Guid.NewGuid())], owner, "Editor", Guid.NewGuid());
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Post
             ? throw new HttpRequestException("応答を取得できません")
-            : request.RequestUri!.AbsolutePath.EndsWith("/people", StringComparison.Ordinal) ? Json(people) : Json(payment), "Editor");
+            : request.RequestUri!.AbsolutePath.EndsWith("/people", StringComparison.Ordinal) ? Json(people) : Json(payment), "Editor", owner);
         using var model = new PaymentMethodsManagementViewModel(fixture.Context);
         await model.LoadAsync(default);
         await model.AddCommand.ExecuteAsync(null);
         model.Name = "同じ要求";
         Assert.False(await model.SaveEditorAsync(null, null));
         var request = model.Creation;
-        fixture.Context.Rebind(fixture.Context.Ledger with { MyPersonId = owner }, fixture.Context.Api);
+        fixture.ConfirmedPermissions = new("Editor", null);
         payment = payment with { MyPersonId = null, OwnerOrderRevisions = [] };
 
         await model.ResumeAsync(default);
@@ -206,12 +345,17 @@ public sealed class ManagementFeatureViewModelTests
         model.Apply(Categories);
         await model.AddCommand.ExecuteAsync(null);
         model.Name = "保持";
+        fixture.ConfirmedPermissions = new("Viewer", null);
 
         await model.ResumeAsync(default);
 
-        Assert.Equal("Viewer", fixture.Context.Permissions.CurrentRole);
+        Assert.Equal("Viewer", fixture.Context.Permissions?.CurrentRole);
         Assert.Equal("保持", model.Name);
         Assert.False(model.CanSave);
+
+        fixture.SetPermissions("Admin", null);
+        Assert.False(model.CanSave);
+        Assert.Equal("保持", model.Name);
     }
 
     [Fact]

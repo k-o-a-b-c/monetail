@@ -25,7 +25,7 @@ public sealed partial class MainWindow
     {
         if (recordHome is not null || account is null || currentLedger is null)
             return;
-        recordHome = new(currentLedger.LedgerId, DateOnly.FromDateTime(DateTime.Now),
+        recordHome = new(currentLedger.Value.LedgerId, DateOnly.FromDateTime(DateTime.Now),
             connection.Api, lifetime.Token);
         recordHome.Receipts.OpenRequested += OpenReceiptEditorAsync;
         recordHome.Transfers.OpenRequested += OpenTransferEditorAsync;
@@ -70,31 +70,47 @@ public sealed partial class MainWindow
 
         if (!ReferenceEquals(api, connection.Api) || currentLedger?.LedgerId != ledger || closed || !api.IsMasterChangeCurrent(version))
             return;
+        management?.Context.RefreshPermissions();
         ReceiptPage?.MastersChanged();
         TransferPage?.MastersChanged();
         recordHome?.MastersChanged(ledger);
+        UpdateReceiptActions();
         UpdateTransferActions();
     }
 
-    private void ReceiptListChanged(object? sender, PropertyChangedEventArgs args)
+    private async void ReceiptListChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (closed || (sender != ReceiptListModel && sender != TransferListModel) || args.PropertyName != "Failure")
             return;
         var failure = sender == ReceiptListModel ? ReceiptListModel?.Failure : TransferListModel?.Failure;
-        if (!RecordEditorActive && IsRecordPageVisible && failure is (AuthenticationRejectedException or AuthenticationContextChangedException))
-            NavigateToLogin("ログインを継続できません。もう一度ログインしてください。");
+        if (!RecordEditorActive && IsRecordPageVisible)
+        {
+            if (failure is AuthenticationRejectedException or AuthenticationContextChangedException)
+                NavigateToLogin("ログインを継続できません。もう一度ログインしてください。");
+            else if (failure is not null && currentLedger is { } ledger && account is not null)
+            {
+                var api = connection.Api;
+                var permissions = api.LedgerPermissions(ledger.LedgerId);
+                if (permissions is { CurrentRole: null })
+                    await RunAsync(() => ShowMembershipAfterRemovalAsync(api, lifetime.Token));
+                else if (permissions is null && !busy)
+                    ShowPermissionCheckError(ledger.LedgerId, api);
+            }
+        }
         UpdateTransferActions();
     }
 
     private void UpdateReceiptActions()
     {
         if (ReceiptListModel is { } model)
-            model.CanRegister = account is not null && receiptOpening is null;
+            model.CanRegister = account is not null && receiptOpening is null && currentLedger is { } ledger &&
+                Monetail.Windows.Client.Transfers.TransferEditorRules.CanCreate(connection.Api.LedgerPermissions(ledger.LedgerId));
     }
 
     private void UpdateTransferActions()
     {
         if (TransferListModel is { } model)
-            model.CanRegister = account is not null && transferOpening is null && TransferMethods is { } methods && Monetail.Windows.Client.Transfers.TransferEditorRules.CanCreate(methods);
+            model.CanRegister = account is not null && transferOpening is null && currentLedger is { } ledger && TransferMethods is not null &&
+                Monetail.Windows.Client.Transfers.TransferEditorRules.CanCreate(connection.Api.LedgerPermissions(ledger.LedgerId));
     }
 }

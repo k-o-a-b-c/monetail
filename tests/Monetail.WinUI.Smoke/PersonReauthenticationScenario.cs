@@ -140,7 +140,7 @@ public partial class App
             await Wait(() => Visible(root, "LoginPage") && EditorClosed(root));
             fixture.CannotOpenLedger = removed;
             server.Role = "Viewer";
-            fixture.LedgerPermissions = ledger => ledger with { Role = "Viewer" };
+            fixture.LedgerPermissions = ledger => ledger with { Role = "Viewer", MyPersonId = server.MyPersonId };
             if (removed)
             {
                 fixture.RejectSession = false;

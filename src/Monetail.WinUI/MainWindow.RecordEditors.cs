@@ -31,7 +31,7 @@ public sealed partial class MainWindow
     private bool IsEditorLeaveTarget(DependencyObject? element) => ReferenceEquals(element, SettingsButton) ||
         ReferenceEquals(element, RecordButton) || ReferenceEquals(element, LedgerSelector);
     private RecordEditorContext CreateRecordEditorContext() => new(connection.Api,
-        currentLedger!.LedgerId, account!.AuthUserId, connection.Endpoint!.Value, lifetime.Token);
+        currentLedger!.Value.LedgerId, account!.AuthUserId, connection.Endpoint!.Value, lifetime.Token);
     private bool EditorContextMatches(RecordEditorContext context) =>
         MatchesWorkspace(context.AccountId, context.Origin, context.LedgerId, account);
     private void NavigateReceiptEditor(ReceiptEditorViewModel model)
@@ -61,8 +61,9 @@ public sealed partial class MainWindow
     {
         if (busy || closed || ManagementDialogOpen || receiptOpening is not null || transferOpening is not null || RecordEditorActive || account is null || currentLedger is null || !IsRecordPageVisible)
             return;
-        var ledger = currentLedger.LedgerId;
+        var ledger = currentLedger.Value.LedgerId;
         var person = account.AuthUserId;
+        var api = connection.Api;
         using var pending = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         receiptOpening = pending;
         receiptOpenRetryId = receiptId;
@@ -71,9 +72,13 @@ public sealed partial class MainWindow
         if (recordHome is not null)
             recordHome.ReceiptOpening = new("レシートを読み込み中…", true, false);
         bool Current() => !closed && ReferenceEquals(receiptOpening, pending) && !pending.IsCancellationRequested &&
-            currentLedger?.LedgerId == ledger && account?.AuthUserId == person && IsRecordPageVisible;
+            ReferenceEquals(api, connection.Api) && currentLedger?.LedgerId == ledger && account?.AuthUserId == person && IsRecordPageVisible;
         try
         {
+            if (api.LedgerPermissions(ledger) is null)
+                await api.GetLedgerAsync(ledger, pending.Token);
+            if (!Current())
+                return;
             var model = await ReceiptEditorViewModel.OpenAsync(CreateRecordEditorContext(), receiptId, pending.Token);
             if (!Current())
             {
@@ -94,7 +99,13 @@ public sealed partial class MainWindow
             if (Current())
                 NavigateToLogin("ログインを継続できません。もう一度ログインしてください。");
         }
-        catch (Exception error) when (error is TaxRateRequestException or ReceiptRequestException or CategoryRequestException or PeopleRequestException or PaymentMethodRequestException or ApiConnectionException or HttpRequestException or OperationCanceledException)
+        catch (Exception error) when (error is LedgerRequestException or OperationCanceledException &&
+            api.LedgerPermissions(ledger) is { CurrentRole: null })
+        {
+            if (Current())
+                await ShowMembershipAfterRemovalAsync(api, lifetime.Token);
+        }
+        catch (Exception error) when (error is LedgerRequestException or TaxRateRequestException or ReceiptRequestException or CategoryRequestException or PeopleRequestException or PaymentMethodRequestException or ApiConnectionException or HttpRequestException or OperationCanceledException)
         {
             if (Current())
             {
@@ -165,8 +176,9 @@ public sealed partial class MainWindow
         if (busy || closed || ManagementDialogOpen || transferOpening is not null || receiptOpening is not null ||
             RecordEditorActive || account is null || currentLedger is null || !IsRecordPageVisible)
             return;
-        var ledger = currentLedger.LedgerId;
+        var ledger = currentLedger.Value.LedgerId;
         var person = account.AuthUserId;
+        var api = connection.Api;
         using var pending = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         transferOpening = pending;
         transferOpenRetry = id;
@@ -174,10 +186,14 @@ public sealed partial class MainWindow
             recordHome.TransferOpening = new("振替を読み込み中…", true, false);
         UpdateTransferActions();
         bool Current() => !closed && ReferenceEquals(transferOpening, pending) && !pending.IsCancellationRequested &&
-            currentLedger?.LedgerId == ledger && account?.AuthUserId == person &&
+            ReferenceEquals(api, connection.Api) && currentLedger?.LedgerId == ledger && account?.AuthUserId == person &&
             IsRecordPageVisible && !RecordEditorActive;
         try
         {
+            if (api.LedgerPermissions(ledger) is null)
+                await api.GetLedgerAsync(ledger, pending.Token);
+            if (!Current())
+                return;
             var model = await TransferEditorViewModel.OpenAsync(CreateRecordEditorContext(), id, pending.Token);
             if (!Current())
             {
@@ -204,7 +220,13 @@ public sealed partial class MainWindow
             if (Current())
                 NavigateToLogin("ログインを継続できません。もう一度ログインしてください。");
         }
-        catch (Exception error) when (error is TransferRequestException or PeopleRequestException or
+        catch (Exception error) when (error is LedgerRequestException or OperationCanceledException &&
+            api.LedgerPermissions(ledger) is { CurrentRole: null })
+        {
+            if (Current())
+                await ShowMembershipAfterRemovalAsync(api, lifetime.Token);
+        }
+        catch (Exception error) when (error is LedgerRequestException or TransferRequestException or PeopleRequestException or
             PaymentMethodRequestException or ApiConnectionException or HttpRequestException or OperationCanceledException)
         {
             if (Current())

@@ -161,7 +161,7 @@ public partial class App
             Find<TextBox>(root, "NewLedgerName").Text = "追加を取消";
             await InvokeAsync(() => Find<Button>(root, "CancelLedgerCreation"));
             await Wait(() => Visible(root, "HomePage"));
-            Check(CreationDetached(first) && CreationScreen(root) is null && ReferenceEquals(TransferRuntime("currentLedger"), ledger),
+            Check(CreationDetached(first) && CreationScreen(root) is null && Equals(TransferRuntime("currentLedger"), ledger),
                 "追加キャンセルは元の家計簿へ戻り、4通知とPage参照を解放する");
             await OpenLedgerAdditionAsync(root);
             var second = CreationScreen(root) ?? throw new InvalidOperationException("再訪Pageがありません。");

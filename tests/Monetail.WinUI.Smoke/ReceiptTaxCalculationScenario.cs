@@ -28,7 +28,7 @@ public partial class App
         var categories = new CategoryServer();
         for (var i = 0; i < categories.Rows.Count; i++) categories.Rows[i] = categories.Rows[i] with { TaxCategoryCode = "Standard" };
         fixture.CategoriesHandler = categories.HandleAsync;
-        var payments = new PaymentServer(); fixture.PaymentsHandler = payments.HandleAsync;
+        var payments = new PaymentServer(); fixture.UsePaymentPermissions(payments); fixture.PaymentsHandler = payments.HandleAsync;
         fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(payments.People()));
         fixture.TaxRatesHandler = (_, _) => Task.FromResult(TaxHistoryResponse());
         var writes = 0; fixture.ReceiptsHandler = (request, _) => { if (request.Method != HttpMethod.Get) writes++; return Task.FromResult(PaymentServer.Json(new { receipts = Array.Empty<object>(), nextCursor = (string?)null })); };
@@ -132,7 +132,7 @@ public partial class App
         {
             var categories = new CategoryServer(); categories.Rows[0] = categories.Rows[0] with { TaxCategoryCode = "Exempt", ValidFrom = null, ValidTo = null };
             fixture.CategoriesHandler = categories.HandleAsync;
-            var payments = new PaymentServer(); fixture.PaymentsHandler = payments.HandleAsync;
+            var payments = new PaymentServer(); fixture.UsePaymentPermissions(payments); fixture.PaymentsHandler = payments.HandleAsync;
             fixture.TaxRatesHandler = (_, _) => Task.FromResult(fixture.TaxRatesRequests == 1 ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : PaymentServer.Json(new { rates = Array.Empty<object>() }));
             var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync(); await window!.OpenReceiptEditorAsync(null);
             Check(ReceiptEditing is null && Find<Button>(root, "ReceiptOpenRetry").Visibility == Visibility.Visible &&
@@ -149,7 +149,7 @@ public partial class App
         using (var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true })
         {
             var categories = new CategoryServer(); fixture.CategoriesHandler = categories.HandleAsync;
-            var payments = new PaymentServer(); fixture.PaymentsHandler = payments.HandleAsync;
+            var payments = new PaymentServer(); fixture.UsePaymentPermissions(payments); fixture.PaymentsHandler = payments.HandleAsync;
             var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously); var cancelled = false;
             fixture.TaxRatesHandler = (_, token) => { token.Register(() => cancelled = true); return pending.Task; };
             var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync(); var opening = window!.OpenReceiptEditorAsync(null);
@@ -163,7 +163,7 @@ public partial class App
         using (var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true })
         {
             var categories = new CategoryServer(); fixture.CategoriesHandler = categories.HandleAsync;
-            var payments = new PaymentServer(); fixture.PaymentsHandler = payments.HandleAsync;
+            var payments = new PaymentServer(); fixture.UsePaymentPermissions(payments); fixture.PaymentsHandler = payments.HandleAsync;
             fixture.TaxRatesHandler = (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
             var root = await OpenSyntheticWindow(fixture);
             await StartSyntheticAsync();

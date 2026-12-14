@@ -18,7 +18,7 @@ public partial class App
         using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true, ChoiceCount = 2 };
         var masters = new PaymentServer(); var ownPayment = masters.ActiveId; var expiredPayment = masters.ExpiredId; var otherPayment = masters.OtherActiveId; var requests = new List<Uri>(); var fail = false; var count = 0;
         fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People()));
-        fixture.PaymentsHandler = masters.HandleAsync;
+        fixture.UsePaymentPermissions(masters); fixture.PaymentsHandler = masters.HandleAsync;
         fixture.ReceiptsHandler = (request, _) =>
         {
             requests.Add(request.RequestUri!);
@@ -52,7 +52,7 @@ public partial class App
         await state.ObserveViewportAsync(99, true, true); await Wait(() => list.Items.Count == 101);
         Check(ReferenceEquals(list.SelectedItem, first), "追加読込は既存行と選択を維持");
         var cache = ((ClientConnection)typeof(MainWindow).GetField("connection", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(window)!).Api;
-        var ledger = ((LedgerInfo)typeof(MainWindow).GetField("currentLedger", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(window)!).LedgerId;
+        var ledger = (((Guid LedgerId, string Name))typeof(MainWindow).GetField("currentLedger", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(window)!).LedgerId;
         var reads = masters.Reads; var histories = requests.Count;
         await InvokeAsync(() => Find<Button>(root, "SettingsButton"));
         await Wait(() => Visible(root, "ManagementPage") && Find<ContentControl>(root, "Operations").IsEnabled);

@@ -286,6 +286,7 @@ public partial class App
         private readonly LedgerInfo first = new(Guid.NewGuid(), "家族の家計簿", "Admin", Guid.NewGuid().ToString(), null);
         private readonly LedgerInfo second = new(Guid.NewGuid(), "もう一つの家計簿", "Viewer", Guid.NewGuid().ToString(), null);
         private readonly Guid person = Guid.NewGuid();
+        private readonly Guid emptyPaymentOrderRevision = Guid.NewGuid();
         internal readonly ClientSettingsStore Settings;
         internal readonly MemoryTokens Tokens = new();
         internal readonly List<string> Requests = [];
@@ -309,6 +310,12 @@ public partial class App
         internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? ParticipantsHandler;
         internal string LedgerDetailsPath => $"/ledgers/{first.LedgerId:N}";
         internal Func<LedgerInfo, LedgerInfo>? LedgerPermissions;
+        internal void UsePaymentPermissions(PaymentServer server) =>
+            LedgerPermissions = ledger => ledger with { Role = server.Role, MyPersonId = server.Mapped ? server.Mine : null };
+
+        private LedgerInfo FirstLedger => LedgerPermissions?.Invoke(first) ??
+            first with { MyPersonId = PeopleHandler is null ? person : null };
+
         internal HttpStatusCode? LedgerPermissionFailure;
         internal bool RejectMembershipAfterRemoval;
         internal bool ConnectionCancelled, RateLimitOpening, RejectSession, CannotOpenLedger, FailLedgerSwitch;
@@ -423,7 +430,7 @@ public partial class App
             }
             if (path == "/ledgers/open-last" && FailLedgerRead) return new(HttpStatusCode.ServiceUnavailable);
             if (path == "/ledgers/open-last") return RateLimitOpening ? new(HttpStatusCode.TooManyRequests) :
-                Json(new { ledger = HasPreviousLedger ? first : null });
+                Json(new { ledger = HasPreviousLedger ? FirstLedger : null });
             if (path == "/ledgers" && request.Method == HttpMethod.Get)
             {
                 if (LedgerListGate is { } listGate)
@@ -433,21 +440,22 @@ public partial class App
                     RejectAuthentication = true;
                     return new(HttpStatusCode.Unauthorized);
                 }
-                return Json(new[] { first, second }.Take(ChoiceCount));
+                return Json(new[] { FirstLedger, second }.Take(ChoiceCount));
             }
             if (path == "/ledgers" && request.Method == HttpMethod.Post)
             {
                 Creations.Add(await request.Content!.ReadAsStringAsync(token));
-                return FailCreation ? new(HttpStatusCode.ServiceUnavailable) : Json(first);
+                return FailCreation ? new(HttpStatusCode.ServiceUnavailable) : Json(FirstLedger);
             }
             if (path == $"/ledgers/{second.LedgerId:N}/open") return FailLedgerSwitch ? new(HttpStatusCode.ServiceUnavailable) : Json(second);
+            if (path == $"/ledgers/{second.LedgerId:N}" && request.Method == HttpMethod.Get) return Json(second);
             if (path == LedgerDetailsPath && request.Method == HttpMethod.Get)
             {
                 if (LedgerPermissionFailure is { } failure)
                     return new(failure);
-                return CannotOpenLedger ? new(HttpStatusCode.NotFound) : Json(LedgerPermissions?.Invoke(first) ?? first);
+                return CannotOpenLedger ? new(HttpStatusCode.NotFound) : Json(FirstLedger);
             }
-            if (path == $"/ledgers/{first.LedgerId:N}/open") return CannotOpenLedger ? new(HttpStatusCode.NotFound) : Json(first);
+            if (path == $"/ledgers/{first.LedgerId:N}/open") return CannotOpenLedger ? new(HttpStatusCode.NotFound) : Json(FirstLedger);
             if (path.EndsWith("/tax-rates", StringComparison.Ordinal))
             {
                 TaxRatesRequests++;
@@ -457,7 +465,10 @@ public partial class App
                 return ReceiptsHandler is not null ? await ReceiptsHandler(request, token) : Json(new ReceiptListInfo([], null));
             if (path.EndsWith("/transfers", StringComparison.Ordinal) || path.Contains("/transfers/", StringComparison.Ordinal) || path.EndsWith("/transfer-suggestions", StringComparison.Ordinal) || path.EndsWith("/transfer-autofill", StringComparison.Ordinal))
                 return TransfersHandler is not null ? await TransfersHandler(request, token) : Json(new TransferListInfo([], null));
-            if (path.EndsWith("/payment-methods", StringComparison.Ordinal) && PaymentsHandler is null) return Json(new PaymentMethodsInfo([], [], null, "Admin"));
+            var ledger = path.StartsWith($"/ledgers/{second.LedgerId:N}/", StringComparison.Ordinal) ? second : FirstLedger;
+            if (path.EndsWith("/payment-methods", StringComparison.Ordinal) && PaymentsHandler is null)
+                return Json(new PaymentMethodsInfo([], ledger.MyPersonId is Guid owner ? [new(owner, emptyPaymentOrderRevision)] : [],
+                    ledger.MyPersonId, ledger.Role));
             if (ParticipantsHandler is not null && (path.Contains("/members", StringComparison.Ordinal) || path.Contains("/invitations", StringComparison.Ordinal)))
                 return await ParticipantsHandler(request, token);
             if (CategoriesHandler is not null && path.Contains("/categories", StringComparison.Ordinal))
@@ -467,7 +478,7 @@ public partial class App
             if (PeopleHandler is not null && path.Contains("/people", StringComparison.Ordinal))
                 return await PeopleHandler(request, token);
             if (path.EndsWith("/people", StringComparison.Ordinal)) return Json(new PeopleInfo(
-                [new(person, "父", null, null, 0, Guid.NewGuid())], person, "Admin", Guid.NewGuid()));
+                [new(ledger.MyPersonId ?? person, "父", null, null, 0, Guid.NewGuid())], ledger.MyPersonId, ledger.Role, Guid.NewGuid()));
             throw new InvalidOperationException("想定しない合成API要求: " + path);
         }
 

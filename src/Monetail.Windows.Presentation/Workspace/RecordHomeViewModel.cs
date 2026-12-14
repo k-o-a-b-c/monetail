@@ -75,10 +75,7 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
         var shared = masterLifetime?.Token ?? new CancellationToken(true);
         token.ThrowIfCancellationRequested();
         // 一覧片方の中断は待機だけを取り消し、もう片方も使うマスタ取得を中断しない。
-        await current.GetPeopleAsync(ledgerId, shared).WaitAsync(token);
-        token.ThrowIfCancellationRequested();
-        shared.ThrowIfCancellationRequested();
-        await current.GetPaymentsAsync(ledgerId, shared).WaitAsync(token);
+        await current.LoadTransferMastersAsync(ledgerId, shared).WaitAsync(token);
         token.ThrowIfCancellationRequested();
         shared.ThrowIfCancellationRequested();
         return current;
@@ -88,7 +85,7 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
     {
         if (disposed || client is not { } api || ledger != ledgerId)
             return;
-        RefreshChoices(api.CachedPeople(ledgerId), api.CachedPayments(ledgerId), api.MyPersonId(ledgerId));
+        RefreshChoices(api.CachedPeople(ledgerId), api.CachedPayments(ledgerId), api.LedgerPermissions(ledgerId)?.MyPersonId);
         Receipts.RefreshNames();
         Transfers.RefreshNames();
     }

@@ -64,7 +64,7 @@ public partial class App
                 }
                 return Task.FromResult(PaymentServer.Json(masters.People()));
             };
-            fixture.PaymentsHandler = masters.HandleAsync;
+            fixture.UsePaymentPermissions(masters); fixture.PaymentsHandler = masters.HandleAsync;
             fixture.TransfersHandler = server.HandleAsync;
             TransferInfo? saved = operation == "new" ? null : server.Add();
             var root = await OpenSyntheticWindow(fixture);
@@ -138,6 +138,7 @@ public partial class App
         var failMasters = false;
         var expirePayments = false;
         fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People()));
+        fixture.UsePaymentPermissions(masters);
         fixture.PaymentsHandler = (request, ct) =>
         {
             if (expirePayments)
@@ -260,7 +261,7 @@ public partial class App
             var server = new TransferInputServer(masters);
             var saved = server.Add();
             fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People()));
-            fixture.PaymentsHandler = masters.HandleAsync;
+            fixture.UsePaymentPermissions(masters); fixture.PaymentsHandler = masters.HandleAsync;
             fixture.TransfersHandler = server.HandleAsync;
             var root = await OpenSyntheticWindow(fixture);
             await StartSyntheticAsync();
@@ -305,7 +306,7 @@ public partial class App
             var server = new TransferInputServer(masters);
             var saved = server.Add();
             fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People()));
-            fixture.PaymentsHandler = masters.HandleAsync;
+            fixture.UsePaymentPermissions(masters); fixture.PaymentsHandler = masters.HandleAsync;
             fixture.TransfersHandler = server.HandleAsync;
             var root = await OpenSyntheticWindow(fixture);
             await StartSyntheticAsync();
@@ -364,7 +365,7 @@ public partial class App
         var masters = new PaymentServer();
         var server = new TransferInputServer(masters) { LoseResponse = true };
         fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People()));
-        fixture.PaymentsHandler = masters.HandleAsync;
+        fixture.UsePaymentPermissions(masters); fixture.PaymentsHandler = masters.HandleAsync;
         fixture.TransfersHandler = server.HandleAsync;
         var root = await OpenSyntheticWindow(fixture);
         await StartSyntheticAsync();
@@ -395,7 +396,7 @@ public partial class App
         var masters = new PaymentServer();
         var server = new TransferInputServer(masters) { SuggestionGate = new(TaskCreationOptions.RunContinuationsAsynchronously) };
         fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People()));
-        fixture.PaymentsHandler = masters.HandleAsync;
+        fixture.UsePaymentPermissions(masters); fixture.PaymentsHandler = masters.HandleAsync;
         fixture.TransfersHandler = server.HandleAsync;
         var root = await OpenSyntheticWindow(fixture);
         await StartSyntheticAsync();

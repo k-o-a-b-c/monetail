@@ -54,7 +54,10 @@ public sealed partial class ParticipantEditorDialog : ContentDialog
         var deferral = args.GetDeferral();
         try
         {
-            args.Cancel = keyboard.IsComposing || !await ViewModel.SaveEditorAsync();
+            if (ViewModel.Context.CanRetryPermissionCheck)
+                await ViewModel.RetryPermissionCheckAsync();
+            else
+                args.Cancel = keyboard.IsComposing || !await ViewModel.SaveEditorAsync();
         }
         finally
         {

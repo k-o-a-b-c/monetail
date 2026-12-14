@@ -74,7 +74,8 @@ public sealed partial class MainWindow
             ShowError(message);
         else
         {
-            ErrorNotice.IsOpen = false;
+            ErrorNotice.ActionButton = null;
+        ErrorNotice.IsOpen = false;
             ErrorNotice.Visibility = Visibility.Collapsed;
         }
     }
@@ -204,8 +205,31 @@ public sealed partial class MainWindow
             if (ReceiptPage?.ViewModel?.IsReadOnly == false)
                 ReceiptPage.ForgetPosition();
             if (!closed)
+            {
                 SetOperationsEnabled(true);
+                if (account is not null && currentLedger is { } ledger)
+                {
+                    var api = connection.Api;
+                    var permissions = api.LedgerPermissions(ledger.LedgerId);
+                    if (permissions is { CurrentRole: null })
+                        await ShowMembershipAfterRemovalAsync(api, lifetime.Token);
+                    else if (permissions is null && !EditorAwaitingLogin)
+                        ShowPermissionCheckError(ledger.LedgerId, api);
+                }
+            }
         }
+    }
+
+    private void ShowPermissionCheckError(Guid ledger, MonetailApiClient api)
+    {
+        ShowError("家計簿への参加状態と権限を確認できませんでした。");
+        var retry = new Button { Content = "再試行" };
+        retry.Click += async (_, _) =>
+        {
+            if (currentLedger?.LedgerId == ledger && ReferenceEquals(api, connection.Api))
+                await RunAsync(async () => { await api.GetLedgerAsync(ledger, lifetime.Token); });
+        };
+        ErrorNotice.ActionButton = retry;
     }
 
     private void SetOperationsEnabled(bool enabled)

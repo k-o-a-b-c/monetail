@@ -20,6 +20,7 @@ public partial class App
             new(Guid.NewGuid(), "終了済み", null, today.AddDays(-1), 2, Guid.NewGuid()),
             new(Guid.NewGuid(), "開始前", today.AddDays(1), null, 3, Guid.NewGuid())];
         var reads = 0; var writes = new List<string>();
+        fixture.LedgerPermissions = ledger => ledger with { MyPersonId = mine };
         fixture.PeopleHandler = async (request, token) =>
         {
             if (request.Method == HttpMethod.Get) reads++;

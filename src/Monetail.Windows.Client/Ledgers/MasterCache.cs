@@ -12,6 +12,7 @@ internal sealed class MasterCache
     private long ledgerGeneration;
     private long operationOrder;
     private bool ended;
+    private Guid? activeLedger;
 
     public event Action<Guid, long>? Changed;
 
@@ -22,13 +23,14 @@ internal sealed class MasterCache
         public long Version;
     }
 
-    private sealed class Entry
+    private sealed class Entry(long order)
     {
         public readonly Slot<PeopleInfo> People = new();
         public readonly Slot<PaymentMethodsInfo> Payments = new();
         public readonly Slot<CategoriesInfo> Categories = new();
-        public Guid? MyPersonId;
-        public long IdentityVersion;
+        public PeoplePermissions? Permissions;
+        public long PermissionOrder;
+        public long AdminAccessVersion = order;
     }
 
     internal readonly record struct Generation(long Authentication, long Ledger, long Order);
@@ -36,7 +38,7 @@ internal sealed class MasterCache
     private Entry For(Guid ledger)
     {
         if (!entries.TryGetValue(ledger, out var entry))
-            entries[ledger] = entry = new();
+            entries[ledger] = entry = new(operationOrder);
         return entry;
     }
 
@@ -44,6 +46,15 @@ internal sealed class MasterCache
     {
         lock (gate)
             return CaptureLocked();
+    }
+
+    public Generation Capture(Generation expected, CancellationToken token)
+    {
+        lock (gate)
+        {
+            Check(expected, token);
+            return CaptureLocked();
+        }
     }
 
     private Generation CaptureLocked()
@@ -95,6 +106,7 @@ internal sealed class MasterCache
             ended |= end;
             ledgerGeneration++;
             entries.Clear();
+            activeLedger = null;
             taxRates.Pending = null;
             if (all)
             {
@@ -111,26 +123,117 @@ internal sealed class MasterCache
     public PeopleInfo? People(Guid ledger) { lock (gate) return entries.GetValueOrDefault(ledger)?.People.Value; }
     public PaymentMethodsInfo? Payments(Guid ledger) { lock (gate) return entries.GetValueOrDefault(ledger)?.Payments.Value; }
     public CategoriesInfo? Categories(Guid ledger) { lock (gate) return entries.GetValueOrDefault(ledger)?.Categories.Value; }
-    public Guid? MyPersonId(Guid ledger) { lock (gate) return entries.GetValueOrDefault(ledger)?.MyPersonId; }
+    public PeoplePermissions? Permissions(Guid ledger)
+    {
+        lock (gate)
+            return entries.GetValueOrDefault(ledger)?.Permissions;
+    }
+
+    public long? AdminAccessVersion(Guid ledger)
+    {
+        lock (gate)
+            return activeLedger == ledger && entries.GetValueOrDefault(ledger) is { Permissions.CurrentRole: "Admin" } entry
+                ? entry.AdminAccessVersion : null;
+    }
+
     public TaxRatesInfo? CurrentTaxRates { get { lock (gate) return taxRates.Value; } }
 
-    public void UpdatePeople(Generation generation, Guid ledger, PeopleInfo value) =>
-        Put(generation, ledger, e => e.People, value, value.MyPersonId, updatesIdentity: true);
-    public void UpdatePayments(Generation generation, Guid ledger, PaymentMethodsInfo value) =>
-        Put(generation, ledger, e => e.Payments, value, value.MyPersonId, updatesIdentity: true);
-    public void UpdateCategories(Generation generation, Guid ledger, CategoriesInfo value) =>
-        Put(generation, ledger, e => e.Categories, value);
-
-    public void UpdateIdentity(Generation generation, Guid ledger, Guid? person)
+    public void Activate(Generation generation, LedgerInfo ledger, CancellationToken token)
     {
         lock (gate)
         {
-            Check(generation);
-            if (!SetIdentity(For(ledger), person, generation.Order))
-                return;
+            Check(generation, token);
+            if (activeLedger is { } previous && previous != ledger.LedgerId)
+                Clear(all: false);
+            var entry = For(ledger.LedgerId);
+            if (entry.PermissionOrder > generation.Order)
+                throw new OperationCanceledException();
+            activeLedger = ledger.LedgerId;
+            SetPermissions(entry, generation, new(ledger.Role, ledger.MyPersonId));
+        }
+    }
+
+    public void ConfirmPermissions(Generation generation, Guid ledger, PeoplePermissions permissions, CancellationToken token)
+    {
+        bool changed;
+        lock (gate)
+        {
+            Check(generation, token);
+            if (activeLedger is { } active && active != ledger)
+                throw new OperationCanceledException();
+            var entry = For(ledger);
+            if (entry.PermissionOrder > generation.Order)
+                throw new OperationCanceledException();
+            if (permissions.CurrentRole is null)
+            {
+                Clear(all: false);
+                generation = CaptureLocked();
+                entry = For(ledger);
+            }
+            changed = entry.Permissions != permissions;
+            activeLedger = ledger;
+            SetPermissions(entry, generation, permissions);
+        }
+        if (changed)
+            Notify(generation, ledger);
+        Accept(generation, token);
+    }
+
+    private static void SetPermissions(Entry entry, Generation generation, PeoplePermissions permissions)
+    {
+        if (permissions.CurrentRole != "Admin")
+            entry.AdminAccessVersion = generation.Order;
+        entry.Permissions = permissions;
+        entry.PermissionOrder = generation.Order;
+    }
+
+    public bool InvalidateOnMismatch(Generation generation, Guid ledger, CancellationToken token,
+        (PeoplePermissions Permissions, bool RoleOnly)? observation = null)
+    {
+        lock (gate)
+        {
+            Check(generation, token);
+            if (activeLedger != ledger)
+                return false;
+            var entry = For(ledger);
+            if (entry.PermissionOrder > generation.Order || entry.Permissions is { CurrentRole: null })
+                return false;
+            if (entry.Permissions is not { } permissions)
+            {
+                // 未確認中の新しい拒否・不一致も、それより前の確認応答を無効にする。
+                entry.PermissionOrder = generation.Order;
+                return false;
+            }
+            if (observation is { } hint && hint.Permissions.CurrentRole == permissions.CurrentRole &&
+                (hint.RoleOnly || hint.Permissions.MyPersonId == permissions.MyPersonId))
+                return false;
+            entry.Permissions = null;
+            entry.PermissionOrder = generation.Order;
         }
         Notify(generation, ledger);
+        return true;
     }
+
+    public void RequirePermissions(Generation generation, Guid ledger, CancellationToken token)
+    {
+        lock (gate)
+        {
+            Check(generation, token);
+            if (activeLedger != ledger)
+                return;
+            if (entries[ledger].Permissions is null)
+                throw new ApiConnectionException();
+            if (entries[ledger].Permissions is { CurrentRole: null })
+                throw new LedgerRequestException(System.Net.HttpStatusCode.NotFound);
+        }
+    }
+
+    public void UpdatePeople(Generation generation, Guid ledger, PeopleInfo value) =>
+        Put(generation, ledger, e => e.People, value);
+    public void UpdatePayments(Generation generation, Guid ledger, PaymentMethodsInfo value) =>
+        Put(generation, ledger, e => e.Payments, value);
+    public void UpdateCategories(Generation generation, Guid ledger, CategoriesInfo value) =>
+        Put(generation, ledger, e => e.Categories, value);
 
     public (PeopleInfo People, PaymentMethodsInfo Payments, TaxRatesInfo? Taxes) UpdateRecovery(
         Generation generation, Guid ledger, PeopleInfo people, PaymentMethodsInfo payments,
@@ -145,7 +248,6 @@ internal sealed class MasterCache
             changed |= Set(entry.Payments, payments, generation.Order);
             if (categories is not null)
                 changed |= Set(entry.Categories, categories, generation.Order);
-            changed |= SetIdentity(entry, payments.MyPersonId, generation.Order);
         }
 
         if (changed)
@@ -155,11 +257,7 @@ internal sealed class MasterCache
         {
             Check(generation, token);
             var entry = entries[ledger];
-            var currentPeople = entry.People.Value!;
-            var currentPayments = entry.Payments.Value!;
-            return (currentPeople.MyPersonId == entry.MyPersonId ? currentPeople : currentPeople with { MyPersonId = entry.MyPersonId },
-                currentPayments.MyPersonId == entry.MyPersonId ? currentPayments : currentPayments with { MyPersonId = entry.MyPersonId },
-                taxRates.Value);
+            return (entry.People.Value!, entry.Payments.Value!, taxRates.Value);
         }
     }
 
@@ -173,18 +271,7 @@ internal sealed class MasterCache
         return true;
     }
 
-    private static bool SetIdentity(Entry entry, Guid? person, long order)
-    {
-        if (entry.IdentityVersion > order)
-            return false;
-
-        entry.MyPersonId = person;
-        entry.IdentityVersion = order;
-        return true;
-    }
-
-    private void Put<T>(Generation generation, Guid ledger, Func<Entry, Slot<T>> select, T value,
-        Guid? person = null, bool updatesIdentity = false) where T : class
+    private void Put<T>(Generation generation, Guid ledger, Func<Entry, Slot<T>> select, T value) where T : class
     {
         lock (gate)
         {
@@ -192,8 +279,6 @@ internal sealed class MasterCache
             var entry = For(ledger);
             if (!Set(select(entry), value, generation.Order))
                 return;
-            if (updatesIdentity)
-                SetIdentity(entry, person, generation.Order);
         }
         Notify(generation, ledger);
     }
@@ -205,17 +290,17 @@ internal sealed class MasterCache
             Changed?.Invoke(ledger, generation.Ledger);
     }
 
-    public Task<PeopleInfo> GetPeopleAsync(Guid ledger, Func<CancellationToken, Task<PeopleInfo>> load, CancellationToken token = default) =>
-        Get(ledger, e => e!.People, load, value => value.MyPersonId, token);
-    public Task<PaymentMethodsInfo> GetPaymentsAsync(Guid ledger, Func<CancellationToken, Task<PaymentMethodsInfo>> load, CancellationToken token = default) =>
-        Get(ledger, e => e!.Payments, load, value => value.MyPersonId, token);
-    public Task<CategoriesInfo> GetCategoriesAsync(Guid ledger, Func<CancellationToken, Task<CategoriesInfo>> load, CancellationToken token = default) =>
-        Get(ledger, e => e!.Categories, load, null, token);
+    public Task<PeopleInfo> GetPeopleAsync(Guid ledger, Func<Generation, CancellationToken, Task<PeopleInfo>> load, CancellationToken token = default) =>
+        Get(ledger, e => e!.People, load, token);
+    public Task<PaymentMethodsInfo> GetPaymentsAsync(Guid ledger, Func<Generation, CancellationToken, Task<PaymentMethodsInfo>> load, CancellationToken token = default) =>
+        Get(ledger, e => e!.Payments, load, token);
+    public Task<CategoriesInfo> GetCategoriesAsync(Guid ledger, Func<Generation, CancellationToken, Task<CategoriesInfo>> load, CancellationToken token = default) =>
+        Get(ledger, e => e!.Categories, load, token);
     public Task<TaxRatesInfo> GetTaxRatesAsync(Func<CancellationToken, Task<TaxRatesInfo>> load, CancellationToken token = default, bool refresh = false) =>
-        Get(null, _ => taxRates, load, null, token, refresh);
+        Get(null, _ => taxRates, (_, ct) => load(ct), token, refresh);
 
-    private Task<T> Get<T>(Guid? ledger, Func<Entry?, Slot<T>> select, Func<CancellationToken, Task<T>> load,
-        Func<T, Guid?>? identity, CancellationToken token, bool refresh = false) where T : class
+    private Task<T> Get<T>(Guid? ledger, Func<Entry?, Slot<T>> select, Func<Generation, CancellationToken, Task<T>> load,
+        CancellationToken token, bool refresh = false) where T : class
     {
         token.ThrowIfCancellationRequested();
         Slot<T> slot;
@@ -256,17 +341,13 @@ internal sealed class MasterCache
         {
             try
             {
-                var value = await load(pending.Source.Token);
+                var value = await load(generation, pending.Source.Token);
                 var changed = false;
                 lock (gate)
                 {
                     Check(generation, pending.Source.Token);
                     if (Set(slot, value, generation.Order))
-                    {
-                        if (identity is not null)
-                            SetIdentity(entry!, identity(value), generation.Order);
                         changed = ledger.HasValue;
-                    }
 
                     if (ReferenceEquals(slot.Pending, completion.Task))
                         slot.Pending = null;
@@ -314,7 +395,7 @@ internal sealed class MasterCache
         {
             if (!entries.TryGetValue(ledger, out var entry) || entry.Payments.Value?.PaymentMethods.FirstOrDefault(p => p.PaymentMethodId == payment) is not { } row)
                 return "支払方法名未取得";
-            if (row.OwnerPersonId == entry.MyPersonId)
+            if (row.OwnerPersonId == entry.Permissions?.MyPersonId)
                 return row.Name;
             var person = entry.People.Value?.People.FirstOrDefault(p => p.PersonId == row.OwnerPersonId)?.Name ?? "人物名未取得";
             return $"（{person}）{row.Name}";

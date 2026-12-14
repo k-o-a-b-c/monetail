@@ -13,8 +13,8 @@ public sealed class TransferEditorRulesTests
     {
         var mine = Guid.NewGuid(); var from = Guid.NewGuid(); var to = Guid.NewGuid();
         var methods = new PaymentMethodsInfo([new(from, mine, "現金", 0, null, null, Guid.NewGuid()), new(to, Guid.NewGuid(), "銀行", 0, null, null, Guid.NewGuid())], [], mapped ? mine : null, role);
-        Assert.Equal(mineAllowed, TransferEditorRules.CanCreate(methods)); Assert.Equal(mineAllowed, TransferEditorRules.CanUse(methods, from)); Assert.Equal(otherAllowed, TransferEditorRules.CanUse(methods, to));
-        Assert.False(TransferEditorRules.CanUse(methods, Guid.NewGuid()));
+        Assert.Equal(mineAllowed, TransferEditorRules.CanCreate(new(methods.CurrentRole, methods.MyPersonId))); Assert.Equal(mineAllowed, TransferEditorRules.CanUse(new(methods.CurrentRole, methods.MyPersonId), methods, from)); Assert.Equal(otherAllowed, TransferEditorRules.CanUse(new(methods.CurrentRole, methods.MyPersonId), methods, to));
+        Assert.False(TransferEditorRules.CanUse(new(methods.CurrentRole, methods.MyPersonId), methods, Guid.NewGuid()));
     }
     [Theory]
     [InlineData(-1, false)] [InlineData(0, true)] [InlineData(1, true)] [InlineData(2, false)]
@@ -25,8 +25,8 @@ public sealed class TransferEditorRulesTests
         var methods = new PaymentMethodsInfo([new(from, owner, "現金", 0, day, day.AddDays(1), Guid.NewGuid()), new(to, owner, "銀行", 1, null, null, Guid.NewGuid())], [], owner, "Admin");
         var editor = TransferEditorState.Create(day.AddDays(offset)); editor.Draft.Name = "元表記"; editor.Draft.SetAmount(10); editor.SelectFrom(from); editor.SelectTo(to);
         var before = editor.PrepareSave(TransferSaveKind.Register);
-        if (valid) TransferEditorRules.Validate(before.Snapshot, people, methods);
-        else Assert.Equal("fromPaymentMethodId", Assert.Throws<TransferInputException>(() => TransferEditorRules.Validate(before.Snapshot, people, methods)).Field);
+        if (valid) TransferEditorRules.Validate(before.Snapshot, people, methods, new(methods.CurrentRole, methods.MyPersonId));
+        else Assert.Equal("fromPaymentMethodId", Assert.Throws<TransferInputException>(() => TransferEditorRules.Validate(before.Snapshot, people, methods, new(methods.CurrentRole, methods.MyPersonId))).Field);
         Assert.Equal(before, editor.PrepareSave(TransferSaveKind.Register));
     }
 }

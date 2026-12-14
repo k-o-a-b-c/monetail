@@ -120,11 +120,11 @@ public sealed class CategoriesClientTests
     }
 
     [Theory]
-    [InlineData("Admin", true)] [InlineData("Editor", false)] [InlineData("Viewer", false)]
-    public async Task PermissionCapabilityUsesOnlyLedgerRole(string role, bool expected)
+    [InlineData("Admin")] [InlineData("Editor")] [InlineData("Viewer")]
+    public async Task ListPreservesTheRoleReportedByTheServer(string role)
     {
         using var f = new Fixture(_ => Json(Payload(State with { CurrentRole = role })));
-        Assert.Equal(expected, (await f.Api.ListCategoriesAsync(Ledger)).CanManage);
+        Assert.Equal(role, (await f.Api.ListCategoriesAsync(Ledger)).CurrentRole);
     }
 
     [Theory]

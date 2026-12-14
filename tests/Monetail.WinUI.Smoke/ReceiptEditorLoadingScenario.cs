@@ -15,7 +15,7 @@ public partial class App
     {
         using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
         var categories = new CategoryServer(); fixture.CategoriesHandler = categories.HandleAsync;
-        var payments = new PaymentServer(); fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(payments.People())); fixture.PaymentsHandler = payments.HandleAsync;
+        var payments = new PaymentServer(); fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(payments.People())); fixture.UsePaymentPermissions(payments); fixture.PaymentsHandler = payments.HandleAsync;
         var date = DateTime.SpecifyKind(DateTime.Today.AddDays(-1).AddHours(13).AddMinutes(24).AddSeconds(35), DateTimeKind.Unspecified);
         var summaries = Enumerable.Range(1, 100).Select(i => new ReceiptSummaryInfo(Guid.Parse(i.ToString("x32")), date, "保存店" + i, null, payments.ExpiredId, i, null)).ToArray();
         var noRecurrence = false;

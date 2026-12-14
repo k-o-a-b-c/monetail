@@ -38,7 +38,7 @@
 - `ParticipantsWorkspace.cs`・`ParticipantsManagementViewModel.cs` と関連Transport・Client／Presentation／WinUIテストを一覧応答・権限再取得へ整合させる。発行・再発行・取消成功後の一覧再GET不要、最新発行順、同一要求ID保持、401復帰と自動保存なしを維持する。初回URLのみ利用可能とし、一覧からの再コピーを廃止する。管理書込の404後にAdmin権限が残る場合の一覧再取得と対象不在処理を確認する。単一選択・戻る際の追加GET廃止・結果不明時の再試行と離脱保護・状態別409の復旧は[招待画面](../../winui/features/invitations.md)に従って実装・検証する（DEC-516）。
 - 家計簿招待の受領画面の未対応差分は[Web画面台帳](../../web/screen-inventory.md#家計簿招待参加確認)を参照する。
 
-`LedgerResponse` を使う家計簿オブジェクトに `myPersonId` を実装済み。Windows Clientは欠落と明示的なnullを区別し、認証復帰の権限確認では最終選択を更新しない家計簿個別GETを使う。
+`LedgerResponse` を使う家計簿オブジェクトに `myPersonId` を実装済み。Windows Clientは欠落と明示的なnullを区別し、認証復帰の権限確認では最終選択を更新しない家計簿個別GETを使う。Windows Clientは確認した役割と本人対応を一組で保持する。マスタ応答の操作者情報は不一致検出に使用する。
 
 ### 家計簿APIの未対応差分
 

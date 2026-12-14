@@ -22,14 +22,14 @@ public partial class App
             var server = new TransferInputServer(masters);
             var saved = server.Add();
             fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People()));
-            fixture.PaymentsHandler = masters.HandleAsync;
+            fixture.UsePaymentPermissions(masters); fixture.PaymentsHandler = masters.HandleAsync;
             fixture.TransfersHandler = server.HandleAsync;
             var root = await OpenSyntheticWindow(fixture);
             await StartSyntheticAsync();
             var ledger = TransferRuntime("currentLedger");
             var accountBefore = TransferRuntime("account");
             Call("ShowLogin", (object?)null);
-            Check(Visible(root, "LoginPage") && ReferenceEquals(ledger, TransferRuntime("currentLedger")) &&
+            Check(Visible(root, "LoginPage") && Equals(ledger, TransferRuntime("currentLedger")) &&
                 ReferenceEquals(accountBefore, TransferRuntime("account")), "ログインの表示だけでは家計簿や認証コンテキストを破棄しない");
             ShowHomeTestPage(root, "HomePage");
             await window!.OpenTransferEditorAsync(saved.TransferId);

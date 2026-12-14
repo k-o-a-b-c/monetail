@@ -18,7 +18,7 @@ public partial class App
         var reads = new List<int>();
         var missing = Guid.NewGuid();
         fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People()));
-        fixture.PaymentsHandler = masters.HandleAsync;
+        fixture.UsePaymentPermissions(masters); fixture.PaymentsHandler = masters.HandleAsync;
         fixture.ReceiptsHandler = (request, _) =>
         {
             if (request.Method != HttpMethod.Get)

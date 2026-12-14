@@ -43,8 +43,6 @@ public sealed partial class MainWindow : Window
 
     private void DisplayLedger(LedgerInfo ledger)
     {
-        if (currentLedger is { } previous && previous.LedgerId != ledger.LedgerId)
-            connection.Api.ClearLedgerMasters();
         DiscardLedgerContents();
         DisplayLedgerHeader(ledger);
         NavigateWorkspace(WorkspaceScreen.HomePage);
@@ -52,7 +50,7 @@ public sealed partial class MainWindow : Window
 
     private void DisplayLedgerHeader(LedgerInfo ledger)
     {
-        currentLedger = ledger;
+        currentLedger = (ledger.LedgerId, ledger.Name);
         LedgerName.Text = ledger.Name;
         LedgerSelector.SetValue(Microsoft.UI.Xaml.Automation.AutomationProperties.NameProperty, ledger.Name);
         Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(LedgerSelector, ledger.Name);

@@ -134,13 +134,17 @@ public sealed class PaymentMethodsClientTests
     }
 
     [Theory]
-    [InlineData("Admin", false, true)] [InlineData("Editor", true, true)] [InlineData("Editor", false, false)]
-    [InlineData("Viewer", true, false)] [InlineData("Admin", true, true)]
-    public void PermissionAvailabilityFollowsCurrentRoleAndOwnerMapping(string role, bool mapped, bool allowed)
+    [InlineData("Admin", false)] [InlineData("Editor", true)] [InlineData("Editor", false)]
+    [InlineData("Viewer", true)] [InlineData("Admin", true)]
+    public async Task ListPreservesTheRoleAndMappingReportedByTheServer(string role, bool mapped)
     {
-        var info = State with { CurrentRole = role, MyPersonId = mapped ? Owner : null };
-        Assert.Equal(allowed, info.CanManageOwner(Owner)); Assert.Equal(role == "Admin", info.CanManageOwner(Other));
-        Assert.False(info.CanManageOwner(Guid.NewGuid()));
+        var state = State with { CurrentRole = role, MyPersonId = mapped ? Owner : null };
+        using var f = new Fixture(_ => Json(Payload(state)));
+
+        var info = await f.Api.ListPaymentMethodsAsync(Ledger);
+
+        Assert.Equal(role, info.CurrentRole);
+        Assert.Equal(state.MyPersonId, info.MyPersonId);
     }
 
     [Theory]

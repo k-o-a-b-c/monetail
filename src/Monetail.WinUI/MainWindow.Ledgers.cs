@@ -12,7 +12,7 @@ namespace Monetail.WinUI;
 
 public sealed partial class MainWindow
 {
-    private LedgerInfo? currentLedger;
+    private (Guid LedgerId, string Name)? currentLedger;
     private IReadOnlyList<LedgerInfo> ledgerChoices = [];
     private LedgerCreationDraft? creationDraft;
     private MenuFlyout? ledgerMenu;

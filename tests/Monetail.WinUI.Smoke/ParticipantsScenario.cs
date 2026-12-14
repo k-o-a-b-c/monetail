@@ -18,6 +18,7 @@ public partial class App
             var server = new ParticipantsServer(fixture.AccountId);
             fixture.HasPreviousLedger = true;
             fixture.ParticipantsHandler = server.HandleAsync;
+            fixture.LedgerPermissions = ledger => ledger with { Role = server.Deny ? "Viewer" : "Admin", MyPersonId = server.OwnPersonId };
             var root = await OpenSyntheticWindow(fixture);
             await StartSyntheticAsync();
             await InvokeAsync(() => Find<Button>(root, "SettingsButton"));
@@ -127,6 +128,7 @@ public partial class App
         using (var fixture = new SyntheticConnection(saved: true))
         {
             var server = new ParticipantsServer(fixture.AccountId); fixture.HasPreviousLedger = true; fixture.ParticipantsHandler = server.HandleAsync;
+            fixture.LedgerPermissions = ledger => ledger with { Role = server.Deny ? "Viewer" : "Admin", MyPersonId = server.OwnPersonId };
             var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync(); await InvokeAsync(() => Find<Button>(root, "SettingsButton")); await Settle();
             Find<NavigationView>(root, "ManagementNavigation").SelectedItem = Find<NavigationViewItem>(root, "ParticipantsNavigation");
             var list = Find<ListView>(root, "ParticipantsList"); await Wait(() => list.Items.Count == 2); await Settle();
@@ -134,8 +136,9 @@ public partial class App
             Find<ComboBox>(root, "ParticipantRole").SelectedIndex = 1; server.Deny = true; var reads = server.ListReads;
             await InvokeAsync(() => ParticipantDialogAction(root, "ParticipantDialog", true));
             await Wait(() => Find<TextBlock>(root, "ParticipantError").Visibility == Visibility.Visible);
-            Check(!ParticipantDialogAction(root, "ParticipantDialog", true).IsEnabled && Find<ComboBox>(root, "ParticipantRole").SelectedIndex == 1 && server.ListReads == reads,
-                "降格の403は入力を保持し、応答の権限だけで操作を止め再取得しない");
+            Check(!ParticipantDialogAction(root, "ParticipantDialog", true).IsEnabled && Find<ComboBox>(root, "ParticipantRole").SelectedIndex == 1 && server.ListReads == reads &&
+                fixture.Requests.Count(path => path == fixture.LedgerDetailsPath) == 1,
+                "個別GETで降格を確認し、参加者を再取得せず入力を保持して保存を止める");
             await InvokeAsync(() => ParticipantDialogAction(root, "ParticipantDialog", false)); await Wait(() => ParticipantEditorClosed(root));
             var returnedHome = Visible(root, "HomePage");
             await InvokeAsync(() => Find<Button>(root, "SettingsButton"));
@@ -150,6 +153,7 @@ public partial class App
         {
             using var fixture = new SyntheticConnection(saved: true);
             var server = new ParticipantsServer(fixture.AccountId); fixture.HasPreviousLedger = true; fixture.ParticipantsHandler = server.HandleAsync;
+            fixture.LedgerPermissions = ledger => ledger with { Role = server.Deny ? "Viewer" : "Admin", MyPersonId = server.OwnPersonId };
             var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync(); await InvokeAsync(() => Find<Button>(root, "SettingsButton")); await Settle();
             Find<NavigationView>(root, "ManagementNavigation").SelectedItem = Find<NavigationViewItem>(root, "ParticipantsNavigation");
             var list = Find<ListView>(root, "ParticipantsList"); await Wait(() => list.Items.Count == 2); await Settle();
@@ -193,6 +197,7 @@ public partial class App
         using (var fixture = new SyntheticConnection(saved: true))
         {
             var server = new ParticipantsServer(fixture.AccountId); fixture.HasPreviousLedger = true; fixture.ParticipantsHandler = server.HandleAsync;
+            fixture.LedgerPermissions = ledger => ledger with { Role = server.Deny ? "Viewer" : "Admin", MyPersonId = server.OwnPersonId };
             var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync(); await InvokeAsync(() => Find<Button>(root, "SettingsButton")); await Settle();
             Find<NavigationView>(root, "ManagementNavigation").SelectedItem = Find<NavigationViewItem>(root, "ParticipantsNavigation");
             await Wait(() => Find<ListView>(root, "ParticipantsList").Items.Count == 2);
@@ -274,6 +279,7 @@ public partial class App
             invitations.Add(NewInvitation(DateTimeOffset.UtcNow.AddDays(-1)));
         }
         private MemberPersonCandidate[] Candidates(Guid id) => [new(occupied, "父", id == Account), new(free, "未使用の人物", true)];
+        internal Guid? OwnPersonId => Deny ? null : own.PersonId;
         private MembersInfo Members => new(excluded ? [own] : [Other, own], Account, "Admin");
         private static LedgerInvitationInfo NewInvitation(DateTimeOffset created) => new(Guid.NewGuid(), SyntheticConnection.Endpoint.Value + "ledger-invitation#token=" + new string('S', 43), created, created.AddDays(7));
         internal async Task<HttpResponseMessage> HandleAsync(HttpRequestMessage request, CancellationToken token)

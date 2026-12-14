@@ -92,7 +92,7 @@ public sealed partial class TransferListViewModel(
     {
         TransferRequestException { StatusCode: HttpStatusCode.NotFound } when cursor is null && conditions?.FocusTransferId is not null => ReadFailure.Restart,
         TransferRequestException { StatusCode: HttpStatusCode.BadRequest, Code: "invalid_cursor" } => ReadFailure.InvalidCursor,
-        ApiConnectionException or TransferRequestException or AuthenticationRejectedException or AuthenticationContextChangedException
+        ApiConnectionException or LedgerRequestException or TransferRequestException or AuthenticationRejectedException or AuthenticationContextChangedException
             or PeopleRequestException or PaymentMethodRequestException or CategoryRequestException or IOException or HttpRequestException
             or OperationCanceledException or UnauthorizedAccessException or CryptographicException or SocketException => ReadFailure.Failure,
         _ => ReadFailure.Unhandled

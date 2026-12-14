@@ -125,23 +125,25 @@ public sealed partial class ReceiptEditorPage
     }
     public void MastersChanged()
     {
-        if (ViewModel?.IsReadOnly == false)
+        if (ViewModel is not { Context: { } context } model)
+            return;
+        model.RefreshPermissions(context.Api.CachedPayments(context.LedgerId));
+        if (!model.IsReadOnly)
             RefreshMasters(false);
     }
-    public async Task<PeoplePermissions?> ResumeAsync(CancellationToken token)
+    public async Task ResumeAsync(CancellationToken token)
     {
         if (ViewModel is not { } model)
-            return null;
-        var permissions = await model.LoadRecoveryMastersAsync(token);
+            return;
+        var loaded = await model.LoadRecoveryMastersAsync(token);
         if (!ReferenceEquals(ViewModel, model) || model.AwaitingLogin)
-            return null;
-        if (permissions is not null)
+            return;
+        if (loaded)
             RefreshMasters(true);
         RefreshRecovery();
         RestorePosition(() => ReferenceEquals(ViewModel, model) && !model.AwaitingLogin && IsLoaded && Visibility == Visibility.Visible);
         if (!model.ShowRetryMasters)
             ForgetPosition();
-        return permissions;
     }
     public void Release()
     {

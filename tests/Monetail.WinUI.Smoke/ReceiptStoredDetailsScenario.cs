@@ -24,7 +24,7 @@ public partial class App
         }
         }));
         var payments = new PaymentServer();
-        fixture.PaymentsHandler = payments.HandleAsync;
+        fixture.UsePaymentPermissions(payments); fixture.PaymentsHandler = payments.HandleAsync;
         fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(payments.People() with { People = payments.People().People.Select(p => p.PersonId == payments.Other ? p with { ValidTo = payments.Today.AddDays(-1) } : p).ToArray() }));
         var id = Guid.NewGuid();
         var groupId = Guid.NewGuid();

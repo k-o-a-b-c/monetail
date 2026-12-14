@@ -8,11 +8,7 @@ namespace Monetail.Windows.Client.Transport;
 
 public sealed record CategoryInfo(Guid CategoryId, string Name, string IncomeExpense, string TaxCategoryCode,
     DateOnly? ValidFrom, DateOnly? ValidTo, int DisplayOrder, Guid Revision);
-public sealed record CategoriesInfo(CategoryInfo[] Categories, Guid OrderRevision, string CurrentRole)
-{
-    /// <summary>表示用の判定。実際の参加・操作権限はAPIが最終検証する。</summary>
-    public bool CanManage => CurrentRole == "Admin";
-}
+public sealed record CategoriesInfo(CategoryInfo[] Categories, Guid OrderRevision, string CurrentRole);
 public sealed record CategoryCreationInfo(Guid CategoryId, CategoriesInfo State);
 
 public sealed class CategoryRequestException(HttpStatusCode status, string? code, string? field,
@@ -33,7 +29,7 @@ public sealed partial class MonetailApiClient
         ExecuteMasterAsync(ledgerId, (access, ct) => FetchCategoriesAsync(access, ledgerId, ct), Masters.UpdateCategories, token);
 
     public Task<CategoriesInfo> GetCategoriesAsync(Guid ledgerId, CancellationToken token = default) =>
-        Masters.GetCategoriesAsync(ledgerId, ct => Session.ExecuteAuthenticatedAsync(
+        Masters.GetCategoriesAsync(ledgerId, (generation, ct) => FetchCheckedMasterAsync(generation, ledgerId,
             (access, cancellation) => FetchCategoriesAsync(access, ledgerId, cancellation), ct), token);
 
     private async Task<CategoriesInfo> FetchCategoriesAsync(string access, Guid ledgerId, CancellationToken cancellation)
@@ -50,21 +46,21 @@ public sealed partial class MonetailApiClient
             var state = ReadCategories(json.RootElement); var id = ReadUuidProperty(json.RootElement, "categoryId");
             if (!state.Categories.Any(row => row.CategoryId == id)) throw new ApiConnectionException();
             return new CategoryCreationInfo(id, state);
-        }, (generation, ledger, created) => Masters.UpdateCategories(generation, ledger, created.State), token);
+        }, (generation, ledger, created) => Masters.UpdateCategories(generation, ledger, created.State), token, write: true);
     public Task<CategoriesInfo> UpdateCategoryAsync(Guid ledgerId, CategoryInfo row, CategoryChanges changes, CancellationToken token = default) =>
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             CheckCategoryRow(row);
             using var json = await SendCategoryAsync(HttpMethod.Patch, $"{CategoryPath(ledgerId)}/{row.CategoryId:N}", access, changes.Body(row), cancellation, row);
             return ReadCategories(json.RootElement);
-        }, Masters.UpdateCategories, token);
+        }, Masters.UpdateCategories, token, write: true);
     public Task<CategoriesInfo> DeleteCategoryAsync(Guid ledgerId, CategoryInfo row, CancellationToken token = default) =>
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             CheckCategoryRow(row);
             using var json = await SendCategoryAsync(HttpMethod.Delete, $"{CategoryPath(ledgerId)}/{row.CategoryId:N}", access, new { row.Revision }, cancellation, row);
             return ReadCategories(json.RootElement);
-        }, Masters.UpdateCategories, token);
+        }, Masters.UpdateCategories, token, write: true);
     public Task<CategoriesInfo> SaveCategoryOrderAsync(Guid ledgerId, Guid revision, IReadOnlyList<Guid> categoryIds,
         CancellationToken token = default)
     {
@@ -80,7 +76,7 @@ public sealed partial class MonetailApiClient
         {
             if (error is CategoryRequestException { Code: "revision_conflict", LatestCategories: { } latest })
                 Masters.UpdateCategories(generation, ledger, latest);
-        });
+        }, write: true);
     }
     private static void CheckCategoryRow(CategoryInfo row)
     {
