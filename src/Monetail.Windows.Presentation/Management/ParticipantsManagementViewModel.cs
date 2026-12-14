@@ -195,6 +195,11 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
             }
             catch (ParticipantRequestException error)
             {
+                if (Context.Permissions is null)
+                {
+                    EditorError = ManagementContext.PermissionCheckFailure;
+                    return;
+                }
                 if (error.Latest is { } latest)
                 {
                     if (latest.Member.AccountId != edit.Member.AccountId)
@@ -204,11 +209,6 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
                 }
                 else
                 {
-                    if (Context.PermissionCheckFailed(error.StatusCode))
-                    {
-                        EditorError = ManagementContext.PermissionCheckFailure;
-                        return;
-                    }
                     ApplyConfirmedPermissionLoss();
                     editorDenied |= error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound;
                     if (error.Code == "person_already_assigned")
@@ -297,7 +297,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         {
             token.ThrowIfCancellationRequested();
             ApplyConfirmedPermissionLoss();
-            InvitationNotice = Context.PermissionCheckFailed(error.StatusCode) ? ManagementContext.PermissionCheckFailure : Message(error);
+            InvitationNotice = Context.Permissions is null ? ManagementContext.PermissionCheckFailure : Message(error);
         }
     }, token, message => InvitationNotice = message);
     private async Task<bool> ReadInvitationsAsync(CancellationToken token)
@@ -367,7 +367,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
             catch (ParticipantRequestException error)
             {
                 ApplyConfirmedPermissionLoss();
-                InvitationNotice = Context.PermissionCheckFailed(error.StatusCode) ? ManagementContext.PermissionCheckFailure : Message(error);
+                InvitationNotice = Context.Permissions is null ? ManagementContext.PermissionCheckFailure : Message(error);
             }
         }, message => InvitationNotice = message);
         NotifyState();
@@ -412,7 +412,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
             catch (ParticipantRequestException error)
             {
                 ApplyConfirmedPermissionLoss();
-                CancelError = Context.PermissionCheckFailed(error.StatusCode) ? ManagementContext.PermissionCheckFailure : Message(error);
+                CancelError = Context.Permissions is null ? ManagementContext.PermissionCheckFailure : Message(error);
             }
         }, message => CancelError = message);
         return saved;

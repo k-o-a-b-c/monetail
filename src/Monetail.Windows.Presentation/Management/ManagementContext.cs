@@ -1,5 +1,4 @@
 using Monetail.Windows.Authentication;
-using System.Net;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Monetail.Windows.Client.Transport;
 
@@ -41,9 +40,6 @@ public sealed partial class ManagementContext : ObservableObject, IDisposable
     public Task RetryPermissionCheckAsync(Action<string> failed) => CanRetryPermissionCheck
         ? RunAsync(async () => { await Api.GetLedgerAsync(LedgerId, Token); }, _ => failed(PermissionCheckFailure))
         : Task.CompletedTask;
-
-    internal bool PermissionCheckFailed(HttpStatusCode status) =>
-        Permissions is null && status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound;
 
     public PeoplePermissions? Permissions => Api.LedgerPermissions(LedgerId);
 

@@ -249,7 +249,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
             }
             catch (PeopleRequestException error)
             {
-                if (Context.PermissionCheckFailed(error.StatusCode))
+                if (Context.Permissions is null)
                 {
                     ShowError(null, ManagementContext.PermissionCheckFailure);
                     return;
@@ -397,6 +397,12 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
             }
             catch (PeopleRequestException error)
             {
+                if (Context.Permissions is null)
+                {
+                    OrderNoticeInformational = false;
+                    OrderNotice = ManagementContext.PermissionCheckFailure;
+                    return;
+                }
                 if (error.Code == "revision_conflict" && error.LatestPeople is { } latest)
                 {
                     Apply(latest);
@@ -407,12 +413,6 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
                 else
                 {
                     ApplyFailure(error);
-                    if (Context.PermissionCheckFailed(error.StatusCode))
-                    {
-                        OrderNoticeInformational = false;
-                        OrderNotice = ManagementContext.PermissionCheckFailure;
-                        return;
-                    }
                     orderDenied |= error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound;
                     OrderNoticeInformational = false;
                     OrderNotice = error.StatusCode switch

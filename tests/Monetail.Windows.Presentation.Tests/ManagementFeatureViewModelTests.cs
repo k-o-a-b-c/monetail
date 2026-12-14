@@ -109,6 +109,31 @@ public sealed class ManagementFeatureViewModelTests
     }
 
     [Fact]
+    public async Task FailedConfirmationDuringOrderConflictKeepsUnsavedOrderAndRevision()
+    {
+        var other = Category with { CategoryId = Guid.NewGuid(), DisplayOrder = 1 };
+        var original = Categories with { Categories = [Category, other] };
+        var latest = original with { CurrentRole = "Viewer", OrderRevision = Guid.NewGuid() };
+        using var fixture = new ManagementTestContext(_ =>
+            Json(new { code = "revision_conflict", latest }, HttpStatusCode.Conflict));
+        using var model = new CategoriesManagementViewModel(fixture.Context);
+        model.Apply(original);
+        model.OrderCommand.Execute(null);
+        model.SelectedOrder = model.OrderRows[1];
+        model.MoveUpCommand.Execute(null);
+        fixture.FailPermissionCheck = true;
+
+        await model.SaveOrderCommand.ExecuteAsync(null);
+
+        Assert.Equal(new[] { other.CategoryId, Category.CategoryId }, model.OrderRows.Select(row => row.Category.CategoryId));
+        Assert.Equal(original.OrderRevision, model.OrderRevision);
+        Assert.False(model.SaveOrderCommand.CanExecute(null));
+        fixture.SetPermissions("Admin", null);
+        Assert.True(model.SaveOrderCommand.CanExecute(null));
+        Assert.Single(fixture.Requests);
+    }
+
+    [Fact]
     public async Task CategoryDefaultsValidationConflictAndExplicitLatestKeepClientContracts()
     {
         var latest = Category with { Name = "最新科目", IncomeExpense = "Income", TaxCategoryCode = "Exempt", Revision = Guid.NewGuid() };
