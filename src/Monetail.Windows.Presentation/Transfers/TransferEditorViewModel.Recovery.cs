@@ -106,9 +106,13 @@ public sealed partial class TransferEditorViewModel
             TransferEditorRules.CanUse(permissions, currentMethods, from) && TransferEditorRules.CanUse(permissions, currentMethods, to)))
             return false;
 
-        Editor.EnterReadOnly(TransferReadOnlyReason.Forbidden);
         var lostReplay = HasUnknownWrite && !CanReplayUnknown;
-        if (PendingRequest is not null && (!IsUnknown || lostReplay))
+        var stopPending = PendingRequest is not null && (!IsUnknown || lostReplay);
+        if (Editor.ReadOnlyReason == TransferReadOnlyReason.Forbidden && !stopPending)
+            return true;
+
+        Editor.EnterReadOnly(TransferReadOnlyReason.Forbidden);
+        if (stopPending)
         {
             IsUnknown = RetryAfterLogin = false;
             ClearPendingWrite();

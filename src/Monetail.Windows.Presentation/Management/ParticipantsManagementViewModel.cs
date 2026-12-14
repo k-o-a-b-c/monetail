@@ -406,10 +406,11 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         Rows.Clear();
         Invitations = null;
         InvitationRows.Clear();
+        if (invitationResultUnknown)
+            InvitationNotice = ManagementContext.LostCreationReplayPermission;
+        else if (InvitationDraft is not null)
+            InvitationNotice = null;
         InvitationDraft = null;
-        InvitationNotice = invitationResultUnknown
-            ? "保存結果を確認できませんでした。現在の権限では再試行できません"
-            : null;
         invitationResultUnknown = false;
         if (HasEditor)
             EditorError = "現在の権限では保存できません。未保存の入力は残しています。";
