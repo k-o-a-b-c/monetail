@@ -11,6 +11,6 @@
 
 ## パスキー操作
 
-登録・ログイン・本人再確認・パスキー追加は、ブラウザー・OS標準のWebAuthn UIとその取消を尊重し、独自の進捗ダイアログ・取消UIを設けない。標準の `PublicKeyCredential.parseCreationOptionsFromJSON()`・`parseRequestOptionsFromJSON()`・`toJSON()` を優先し、対象ブラウザーと[認証共通契約](../../api/auth/security.md#webauthnとチャレンジ)に整合させる。不要な独自変換・互換ライブラリは残さない。既存の認証・資格情報・チャレンジ契約は維持する。
+登録・ログイン・本人再確認・パスキー追加は、ブラウザー・OS標準のWebAuthn UIとその取消を尊重する。開始から完了まで競合操作を停止し、独自の進捗ダイアログ・取消UIを設けない。標準の `PublicKeyCredential.parseCreationOptionsFromJSON()`・`parseRequestOptionsFromJSON()`・`toJSON()` を優先し、対象ブラウザーと[認証共通契約](../../api/auth/security.md#webauthnとチャレンジ)に整合させる。不要な独自変換・互換ライブラリは残さない。既存の認証・資格情報・チャレンジ契約は維持する。
 
 設計根拠は[Modern Web GuidanceのPasskey Registration](https://developer.chrome.com/docs/modern-web-guidance/guides/security/passkey-registration)・[本人再確認](https://developer.chrome.com/docs/modern-web-guidance/guides/security/passkey-reauthentication)を参照する。
