@@ -42,22 +42,28 @@ public sealed partial class MainWindow
         ClearLedger();
         NavigateWorkspace(WorkspaceScreen.LedgerChoicePage);
         var page = CurrentPage;
+        bool Current() => !closed && !token.IsCancellationRequested && ReferenceEquals(api, connection.Api) &&
+            ReferenceEquals(page, CurrentPage);
         const string removed = "この家計簿には参加していないか、家計簿が存在しません。";
         ShowError(removed);
         try
         {
             var choices = await api.ListLedgersAsync(token);
             token.ThrowIfCancellationRequested();
-            if (!closed && ReferenceEquals(api, connection.Api) && ReferenceEquals(page, CurrentPage) &&
-                page is Monetail.WinUI.Views.LedgerChoiceView view)
+            if (Current() && page is Monetail.WinUI.Views.LedgerChoiceView view)
             {
                 ledgerChoices = choices;
                 view.Ledgers = choices;
             }
         }
+        catch (Exception error) when (error is AuthenticationRejectedException or AuthenticationContextChangedException)
+        {
+            if (Current())
+                NavigateToLogin("ログインを継続できません。もう一度ログインしてください。");
+        }
         catch (Exception error) when (error is LedgerRequestException or ApiConnectionException)
         {
-            if (!closed && ReferenceEquals(page, CurrentPage))
+            if (Current())
                 ShowError(removed + " 参加中の家計簿一覧を取得できませんでした。");
         }
     }

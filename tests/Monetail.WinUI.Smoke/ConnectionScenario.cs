@@ -310,6 +310,7 @@ public partial class App
         internal string LedgerDetailsPath => $"/ledgers/{first.LedgerId:N}";
         internal Func<LedgerInfo, LedgerInfo>? LedgerPermissions;
         internal HttpStatusCode? LedgerPermissionFailure;
+        internal bool RejectMembershipAfterRemoval;
         internal bool ConnectionCancelled, RateLimitOpening, RejectSession, CannotOpenLedger, FailLedgerSwitch;
         internal bool CompleteLogin, FailCreation, FailLogout, FailConnection, FailLedgerRead, HasPreviousLedger, FailBrowser, RejectAuthentication;
         internal int ChoiceCount, BrowserOpens;
@@ -427,6 +428,11 @@ public partial class App
             {
                 if (LedgerListGate is { } listGate)
                     await listGate.Task.WaitAsync(token);
+                if (RejectMembershipAfterRemoval)
+                {
+                    RejectAuthentication = true;
+                    return new(HttpStatusCode.Unauthorized);
+                }
                 return Json(new[] { first, second }.Take(ChoiceCount));
             }
             if (path == "/ledgers" && request.Method == HttpMethod.Post)

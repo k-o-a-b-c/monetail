@@ -231,7 +231,7 @@ public partial class App
     }
     private async Task CheckReceiptRecoveryPermissions()
     {
-        foreach (var role in new[] { "Viewer", "unmapped", "other-owner", "removed", "Editor" })
+        foreach (var role in new[] { "Viewer", "unmapped", "other-owner", "removed", "removed-then-401", "Editor" })
         {
             using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
             var server = new ReceiptRecoveryServer(fixture);
@@ -252,22 +252,24 @@ public partial class App
                 var current = server.Payments.Rows.First(p => p.PaymentMethodId == editor.Header.PaymentMethodId);
                 server.Payments.Rows[server.Payments.Rows.IndexOf(current)] = current with { OwnerPersonId = server.Payments.Mine };
             }
-            fixture.CannotOpenLedger = role == "removed";
+            fixture.CannotOpenLedger = role is "removed" or "removed-then-401";
+            fixture.RejectMembershipAfterRemoval = role == "removed-then-401";
             fixture.LedgerPermissions = ledger => ledger with
             {
                 Role = server.Payments.Role,
                 MyPersonId = server.Payments.Mapped ? server.Payments.Mine : null
             };
-            if (role == "removed")
+            if (fixture.CannotOpenLedger)
             {
                 var page = ((Frame)root.FindName("WorkspaceHost")).Content as Monetail.WinUI.Views.Receipts.ReceiptEditorPage;
                 fixture.RejectSession = fixture.RejectAuthentication = false;
                 fixture.CompleteLogin = true;
                 await InvokeAsync(() => Find<Button>(root, "LoginButton"));
-                await Wait(() => Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
+                var destination = fixture.RejectMembershipAfterRemoval ? "LoginPage" : "LedgerChoicePage";
+                await Wait(() => fixture.Requests.Contains("/ledgers") && Visible(root, destination) && Equals(TransferRuntime("busy"), false));
                 await fixture.CallbackTask!;
                 Check(ReceiptEditing is null && page?.ViewModel is null && server.Writes == 0 && server.Details == 1,
-                    "参加解除でレシート入力を破棄し、詳細・書込を追加せず家計簿一覧へ戻る");
+                    "参加解除で入力を破棄する。所属一覧の取得で再度401になっても元の入力を復元しない");
                 continue;
             }
             await CompleteReceiptLogin(fixture, root);
