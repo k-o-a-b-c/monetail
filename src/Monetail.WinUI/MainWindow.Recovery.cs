@@ -170,6 +170,11 @@ public sealed partial class MainWindow
                     await ShowMembershipAfterRemovalAsync(api, lifetime.Token);
                 }
             }
+            catch (Exception error) when (error is AuthenticationRejectedException or AuthenticationContextChangedException)
+            {
+                if (CurrentRead())
+                    StopEditorAuthentication();
+            }
             catch (Exception error) when (error is LedgerRequestException or ApiConnectionException)
             {
                 if (CurrentRead())
