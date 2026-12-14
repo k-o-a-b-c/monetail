@@ -99,7 +99,8 @@ public sealed partial class MainWindow
             if (Current())
                 NavigateToLogin("ログインを継続できません。もう一度ログインしてください。");
         }
-        catch (LedgerRequestException error) when (error.StatusCode == System.Net.HttpStatusCode.NotFound)
+        catch (Exception error) when (error is LedgerRequestException or OperationCanceledException &&
+            api.LedgerPermissions(ledger) is { CurrentRole: null })
         {
             if (Current())
                 await ShowMembershipAfterRemovalAsync(api, lifetime.Token);
@@ -219,7 +220,8 @@ public sealed partial class MainWindow
             if (Current())
                 NavigateToLogin("ログインを継続できません。もう一度ログインしてください。");
         }
-        catch (LedgerRequestException error) when (error.StatusCode == System.Net.HttpStatusCode.NotFound)
+        catch (Exception error) when (error is LedgerRequestException or OperationCanceledException &&
+            api.LedgerPermissions(ledger) is { CurrentRole: null })
         {
             if (Current())
                 await ShowMembershipAfterRemovalAsync(api, lifetime.Token);

@@ -93,7 +93,7 @@ public sealed partial class ReceiptListViewModel(
     {
         ReceiptRequestException { StatusCode: HttpStatusCode.NotFound } when cursor is null && conditions?.FocusReceiptId is not null => ReadFailure.Restart,
         ReceiptRequestException { StatusCode: HttpStatusCode.BadRequest, Code: "invalid_cursor" } => ReadFailure.InvalidCursor,
-        ApiConnectionException or ReceiptRequestException or AuthenticationRejectedException or AuthenticationContextChangedException
+        ApiConnectionException or LedgerRequestException or ReceiptRequestException or AuthenticationRejectedException or AuthenticationContextChangedException
             or PeopleRequestException or PaymentMethodRequestException or CategoryRequestException or IOException or HttpRequestException
             or OperationCanceledException or UnauthorizedAccessException or CryptographicException or SocketException => ReadFailure.Failure,
         _ => ReadFailure.Unhandled

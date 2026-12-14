@@ -78,13 +78,25 @@ public sealed partial class MainWindow
         UpdateTransferActions();
     }
 
-    private void ReceiptListChanged(object? sender, PropertyChangedEventArgs args)
+    private async void ReceiptListChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (closed || (sender != ReceiptListModel && sender != TransferListModel) || args.PropertyName != "Failure")
             return;
         var failure = sender == ReceiptListModel ? ReceiptListModel?.Failure : TransferListModel?.Failure;
-        if (!RecordEditorActive && IsRecordPageVisible && failure is (AuthenticationRejectedException or AuthenticationContextChangedException))
-            NavigateToLogin("ログインを継続できません。もう一度ログインしてください。");
+        if (!RecordEditorActive && IsRecordPageVisible)
+        {
+            if (failure is AuthenticationRejectedException or AuthenticationContextChangedException)
+                NavigateToLogin("ログインを継続できません。もう一度ログインしてください。");
+            else if (failure is not null && currentLedger is { } ledger && account is not null)
+            {
+                var api = connection.Api;
+                var permissions = api.LedgerPermissions(ledger.LedgerId);
+                if (permissions is { CurrentRole: null })
+                    await RunAsync(() => ShowMembershipAfterRemovalAsync(api, lifetime.Token));
+                else if (permissions is null && !busy)
+                    ShowPermissionCheckError(ledger.LedgerId, api);
+            }
+        }
         UpdateTransferActions();
     }
 

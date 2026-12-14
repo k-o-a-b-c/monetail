@@ -249,6 +249,25 @@ public sealed class RecordHomeOwnershipTests
         Assert.Equal(4, current.Paths.Count);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task FailedPermissionConfirmationStopsRecordLists(HttpStatusCode status)
+    {
+        using var fixture = new Fixture { PermissionFailure = status };
+        fixture.Cache.ConfirmPermissions(fixture.Cache.Capture(), fixture.Ledger, new("Viewer", null), default);
+        using var home = fixture.Create();
+
+        await home.ResumeAsync();
+
+        Assert.NotNull(home.Receipts.Failure);
+        Assert.NotNull(home.Transfers.Failure);
+        Assert.DoesNotContain(fixture.Paths, path => path.EndsWith("/receipts") || path.EndsWith("/transfers"));
+        Assert.Single(fixture.Paths, path => path == $"/ledgers/{fixture.Ledger:N}");
+        Assert.Equal(status == HttpStatusCode.NotFound ? new PeoplePermissions(null, null) : null,
+            fixture.Api.LedgerPermissions(fixture.Ledger));
+    }
+
     private sealed class Fixture : IDisposable
     {
         private readonly HttpClient http;
@@ -265,6 +284,7 @@ public sealed class RecordHomeOwnershipTests
         {
             get; set;
         }
+        public HttpStatusCode? PermissionFailure { get; init; }
         public List<string> Paths { get; } = [];
         public List<string?> AccessTokens { get; } = [];
         public int Count(string suffix) => Paths.Count(path => path.EndsWith('/' + suffix, StringComparison.Ordinal));
@@ -275,6 +295,8 @@ public sealed class RecordHomeOwnershipTests
             {
                 var path = request.RequestUri!.AbsolutePath;
                 Paths.Add(path);
+                if (path == $"/ledgers/{Ledger:N}" && PermissionFailure is { } status)
+                    return new(status);
                 AccessTokens.Add(request.Headers.Authorization?.Parameter);
                 if (path.EndsWith("/people", StringComparison.Ordinal))
                 {
