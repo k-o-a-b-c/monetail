@@ -134,6 +134,24 @@ public sealed class ManagementFeatureViewModelTests
     }
 
     [Fact]
+    public async Task FailedConfirmationDoesNotTurnDefiniteInvitationRejectionIntoAnUnknownWrite()
+    {
+        using var fixture = new ManagementTestContext(_ => new(HttpStatusCode.Forbidden)) { FailPermissionCheck = true };
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+
+        await model.IssueCommand.ExecuteAsync(null);
+
+        Assert.Equal(ManagementContext.PermissionCheckFailure, model.InvitationNotice);
+        Assert.NotNull(model.InvitationDraft);
+        Assert.False(model.IssueCommand.CanExecute(null));
+        fixture.SetPermissions("Viewer", null);
+        fixture.SetPermissions("Admin", null);
+        Assert.Null(model.InvitationDraft);
+        Assert.Null(model.InvitationNotice);
+        Assert.Single(fixture.Requests);
+    }
+
+    [Fact]
     public async Task CategoryDefaultsValidationConflictAndExplicitLatestKeepClientContracts()
     {
         var latest = Category with { Name = "最新科目", IncomeExpense = "Income", TaxCategoryCode = "Exempt", Revision = Guid.NewGuid() };

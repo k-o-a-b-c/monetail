@@ -88,13 +88,13 @@ public sealed partial class MonetailApiClient
             var result = ReadInvitations(json.RootElement);
             if (!result.Invitations.Any(row => row == issued)) throw new ApiConnectionException();
             return result;
-        }, null, token);
+        }, null, token, write: true);
     public Task<LedgerInvitationsInfo> CancelLedgerInvitationAsync(Guid ledgerId, Guid id, CancellationToken token = default) =>
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             using var json = await SendParticipantAsync(HttpMethod.Delete, $"{InvitationPath(ledgerId)}/{id:N}", access, null, cancellation);
             return ReadInvitations(json.RootElement);
-        }, null, token);
+        }, null, token, write: true);
     private static string MemberPath(Guid ledgerId) => $"ledgers/{ledgerId:N}/members";
     private static string InvitationPath(Guid ledgerId) => $"ledgers/{ledgerId:N}/invitations";
     private async Task<JsonDocument> SendParticipantAsync(HttpMethod method, string path, string access, object? input, CancellationToken token)

@@ -367,7 +367,8 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
             catch (ParticipantRequestException error)
             {
                 ApplyConfirmedPermissionLoss();
-                InvitationNotice = Context.Permissions is null ? ManagementContext.PermissionCheckFailure : Message(error);
+                if (ReferenceEquals(InvitationDraft, draft))
+                    InvitationNotice = Context.Permissions is null ? ManagementContext.PermissionCheckFailure : Message(error);
             }
         }, message => InvitationNotice = message);
         NotifyState();
