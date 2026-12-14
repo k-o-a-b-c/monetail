@@ -342,7 +342,11 @@ public partial class App
             fixture.PeopleHandler = (_, _) => Task.FromResult(Failure("people") ?? PaymentServer.Json(Payments.People()));
             fixture.UsePaymentPermissions(Payments);
             fixture.PaymentsHandler = (r, t) => Failure("payments") is { } error ? Task.FromResult(error) : Payments.HandleAsync(r, t);
-            fixture.CategoriesHandler = (r, t) => Failure("categories") is { } error ? Task.FromResult(error) : Categories.HandleAsync(r, t);
+            fixture.CategoriesHandler = (request, token) =>
+            {
+                Categories.Role = Payments.Role;
+                return Failure("categories") is { } error ? Task.FromResult(error) : Categories.HandleAsync(request, token);
+            };
             fixture.TaxRatesHandler = (_, _) => Task.FromResult(Failure("taxes") ?? PaymentServer.Json(new { rates = new[] {
                 new { taxCategoryCode = "Standard", validFrom = "0001-01-01", validTo = (string?)null, rate = Rate }
             } }));

@@ -286,6 +286,7 @@ public partial class App
         private readonly LedgerInfo first = new(Guid.NewGuid(), "家族の家計簿", "Admin", Guid.NewGuid().ToString(), null);
         private readonly LedgerInfo second = new(Guid.NewGuid(), "もう一つの家計簿", "Viewer", Guid.NewGuid().ToString(), null);
         private readonly Guid person = Guid.NewGuid();
+        private readonly Guid emptyPaymentOrderRevision = Guid.NewGuid();
         internal readonly ClientSettingsStore Settings;
         internal readonly MemoryTokens Tokens = new();
         internal readonly List<string> Requests = [];
@@ -465,7 +466,9 @@ public partial class App
             if (path.EndsWith("/transfers", StringComparison.Ordinal) || path.Contains("/transfers/", StringComparison.Ordinal) || path.EndsWith("/transfer-suggestions", StringComparison.Ordinal) || path.EndsWith("/transfer-autofill", StringComparison.Ordinal))
                 return TransfersHandler is not null ? await TransfersHandler(request, token) : Json(new TransferListInfo([], null));
             var ledger = path.StartsWith($"/ledgers/{second.LedgerId:N}/", StringComparison.Ordinal) ? second : FirstLedger;
-            if (path.EndsWith("/payment-methods", StringComparison.Ordinal) && PaymentsHandler is null) return Json(new PaymentMethodsInfo([], [], ledger.MyPersonId, ledger.Role));
+            if (path.EndsWith("/payment-methods", StringComparison.Ordinal) && PaymentsHandler is null)
+                return Json(new PaymentMethodsInfo([], ledger.MyPersonId is Guid owner ? [new(owner, emptyPaymentOrderRevision)] : [],
+                    ledger.MyPersonId, ledger.Role));
             if (ParticipantsHandler is not null && (path.Contains("/members", StringComparison.Ordinal) || path.Contains("/invitations", StringComparison.Ordinal)))
                 return await ParticipantsHandler(request, token);
             if (CategoriesHandler is not null && path.Contains("/categories", StringComparison.Ordinal))
