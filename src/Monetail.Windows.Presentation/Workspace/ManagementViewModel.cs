@@ -96,7 +96,7 @@ public sealed partial class ManagementViewModel : ObservableObject, IDisposable
     }
     public void DropInaccessibleParticipants()
     {
-        if (Context.Permissions?.CurrentRole != "Admin" && SelectedSection != ManagementSection.Participants)
+        if (Context.Permissions is { CurrentRole: not "Admin" } && SelectedSection != ManagementSection.Participants)
             participants?.DropAdminData();
     }
     public ConnectionSettingsViewModel CreateConnectionSettings() => new(ApiEndpoint.Parse(Context.Origin), connect);

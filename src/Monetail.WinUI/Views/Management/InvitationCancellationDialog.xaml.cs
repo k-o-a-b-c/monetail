@@ -21,7 +21,10 @@ public sealed partial class InvitationCancellationDialog : ContentDialog
         var deferral = args.GetDeferral();
         try
         {
-            args.Cancel = !await ViewModel.CancelInvitationAsync();
+            if (ViewModel.Context.CanRetryPermissionCheck)
+                await ViewModel.RetryPermissionCheckAsync(cancelling: true);
+            else
+                args.Cancel = !await ViewModel.CancelInvitationAsync();
         }
         finally
         {

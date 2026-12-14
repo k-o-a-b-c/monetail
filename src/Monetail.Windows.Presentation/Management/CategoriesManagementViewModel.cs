@@ -92,7 +92,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     public bool IsEmpty => Rows.Count == 0;
 
     public string Title => IsDeleting ? "科目の削除" : Editing is null ? "科目の追加" : "科目の編集";
-    public string PrimaryText => creationUncertain ? "再試行" : IsDeleting ? "削除" : Editing is null ? "登録" : "保存";
+    public string PrimaryText => Context.Permissions is null ? "再試行" : creationUncertain ? "再試行" : IsDeleting ? "削除" : Editing is null ? "登録" : "保存";
     public string DeleteNotice => $"「{Editing?.Name}」を削除しますか。参照がある科目は削除できません。";
 
     public string LatestName => Latest?.Name ?? "";
@@ -102,7 +102,8 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     public string LatestTo => DateTimeInput.FormatDate(Latest?.ValidTo);
     private bool creationUncertain;
     private bool CanReplayCreation => Creation is not null && ManagementContext.CanReplayCreation(Context.Permissions);
-    public bool RecoveryReadOnly => creationUncertain || Restored && editorDenied;
+    public bool RecoveryReadOnly => Context.Permissions is null || creationUncertain || editorDenied;
+    public bool CanSubmit => CanSave || Context.CanRetryPermissionCheck;
     public bool CanSave => Context.CanOperate && HasEditor && !editorDenied && Latest is null && (creationUncertain ? CanReplayCreation : IsDeleting ? Editing is not null && CanDelete(Editing) : Editing is null ? IsAdmin : CanEdit(Editing));
 
     private bool CanEdit(CategoryInfo row) => IsAdmin && !missing.Contains(row.CategoryId);
@@ -119,18 +120,33 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     partial void OnSelectedOrderChanged(CategoryRow? value) => NotifyState();
     private void ContextChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName == nameof(ManagementContext.Permissions) && Context.Permissions is { CurrentRole: not "Admin" })
+        if (args.PropertyName == nameof(ManagementContext.Permissions))
         {
-            editorDenied |= HasEditor;
-            orderDenied |= IsOrdering;
-            if (creationUncertain)
-            {
-                Creation = null;
-                creationUncertain = false;
-                ShowError(null, ManagementContext.LostCreationReplayPermission);
-            }
+            ReevaluatePermissions();
+            NotifyState();
         }
-        NotifyState();
+        else
+            NotifyState();
+    }
+
+    private void ReevaluatePermissions()
+    {
+        if (Context.Permissions is not { CurrentRole: not null })
+            return;
+        orderDenied |= IsOrdering && !IsAdmin;
+        if (!HasEditor)
+            return;
+        if (!creationUncertain)
+        {
+            editorDenied |= !IsAdmin || Editing is { } row && !CanEdit(row);
+            return;
+        }
+        if (CanReplayCreation)
+            return;
+        editorDenied = true;
+        Creation = null;
+        creationUncertain = false;
+        ShowError(null, ManagementContext.LostCreationReplayPermission);
     }
 
     public Task LoadAsync(CancellationToken token) => Context.ReadAsync(async () =>
@@ -229,7 +245,12 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
             }
             catch (CategoryRequestException error)
             {
-                if (Restored && creationUncertain && CanReplayCreation && error.StatusCode == HttpStatusCode.Forbidden)
+                if (Context.PermissionCheckFailed(error.StatusCode))
+                {
+                    ShowError(null, ManagementContext.PermissionCheckFailure);
+                    return;
+                }
+                if (creationUncertain && CanReplayCreation && error.StatusCode == HttpStatusCode.Forbidden)
                 {
                     ShowError(null, "再試行は拒否されました。元の要求を保持しています。");
                     return;
@@ -255,7 +276,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
 
     public void ApplyFailure(CategoryRequestException error)
     {
-        if (error.StatusCode == HttpStatusCode.NotFound && Editing is not null)
+        if (error.StatusCode == HttpStatusCode.NotFound && CanView && Editing is not null)
             missing.Add(Editing.CategoryId);
         NotifyState();
     }
@@ -362,6 +383,8 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     [RelayCommand(CanExecute = nameof(CanSaveOrder))]
     private async Task SaveOrderAsync()
     {
+        if (!CanSaveOrder())
+            return;
         var ids = OrderRows.Select(p => p.Category.CategoryId).ToArray();
         var revision = OrderRevision;
         OrderNotice = null;
@@ -384,7 +407,13 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
                 else
                 {
                     ApplyFailure(error);
-                    orderDenied = error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound;
+                    if (Context.PermissionCheckFailed(error.StatusCode))
+                    {
+                        OrderNoticeInformational = false;
+                        OrderNotice = ManagementContext.PermissionCheckFailure;
+                        return;
+                    }
+                    orderDenied |= error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound;
                     OrderNoticeInformational = false;
                     OrderNotice = error.StatusCode switch
                     {
@@ -447,7 +476,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
             }
 
             SelectedOrder = OrderRows.FirstOrDefault(row => row.Category.CategoryId == selectedId);
-            orderDenied |= !IsAdmin;
+            ReevaluatePermissions();
             OrderNoticeInformational = true;
             OrderNotice = orderDenied ? "現在の権限では保存できません。未保存の並び順は残しています。"
                 : "未保存の並び順を復元しました。内容を確認してください。";
@@ -456,18 +485,9 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
         {
             if (Editing is not null && Info?.Categories.Any(p => p.CategoryId == Editing.CategoryId) != true)
                 missing.Add(Editing.CategoryId);
-            editorDenied |= (Editing is null ? !IsAdmin : !CanEdit(Editing));
-            if (creationUncertain)
-            {
-                editorDenied = !CanReplayCreation;
-                if (editorDenied)
-                {
-                    Creation = null;
-                    creationUncertain = false;
-                    ShowError(null, ManagementContext.LostCreationReplayPermission);
-                }
-            }
-            else if (editorDenied)
+            var wasAwaitingReplay = creationUncertain;
+            ReevaluatePermissions();
+            if (!wasAwaitingReplay && editorDenied)
                 ShowError(null, "現在の権限ではこの編集を保存できません。未保存の入力は残しています。");
         }
 
@@ -485,6 +505,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
             nameof(IsDeleting),
             nameof(HasLatest),
             nameof(CanSave),
+            nameof(CanSubmit),
             nameof(RecoveryReadOnly),
             nameof(Title),
             nameof(PrimaryText),

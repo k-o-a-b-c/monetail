@@ -13,6 +13,7 @@ internal sealed class ManagementTestContext : IDisposable
     private readonly HttpClient http;
     public ManagementContext Context { get; }
     public List<(HttpMethod Method, string Path, string? Body)> Requests { get; } = [];
+    public bool FailPermissionCheck { get; set; }
     public PeoplePermissions ConfirmedPermissions { get; set; }
     public ManagementTestContext(Func<HttpRequestMessage, HttpResponseMessage> respond, string role = "Admin", Guid? person = null)
     {
@@ -22,7 +23,7 @@ internal sealed class ManagementTestContext : IDisposable
         http = new(new Handler(request =>
         {
             if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == $"/ledgers/{ledger:N}")
-                return Json(new LedgerInfo(ledger, "家計簿", ConfirmedPermissions.CurrentRole!, Guid.NewGuid().ToString(), ConfirmedPermissions.MyPersonId));
+                return FailPermissionCheck ? new(HttpStatusCode.ServiceUnavailable) : Json(new LedgerInfo(ledger, "家計簿", ConfirmedPermissions.CurrentRole!, Guid.NewGuid().ToString(), ConfirmedPermissions.MyPersonId));
             Requests.Add((request.Method, request.RequestUri!.AbsolutePath, request.Content?.ReadAsStringAsync().GetAwaiter().GetResult()));
             return respond(request);
         }));

@@ -13,6 +13,101 @@ public sealed class ManagementFeatureViewModelTests
     private static readonly CategoryInfo Category = new(Guid.NewGuid(), "食品", "Expense", "ReducedFood", null, null, 0, Guid.NewGuid());
     private static readonly CategoriesInfo Categories = new([Category], Guid.NewGuid(), "Admin");
 
+    [Theory]
+    [InlineData("Admin", true)]
+    [InlineData("Viewer", false)]
+    public async Task FailedConfirmationKeepsEditorUntilPermissionsAreKnown(string role, bool canSave)
+    {
+        using var fixture = new ManagementTestContext(_ => new(HttpStatusCode.Forbidden));
+        using var model = new CategoriesManagementViewModel(fixture.Context);
+        model.Apply(Categories);
+        model.Selected = model.Rows[0];
+        await model.EditCommand.ExecuteAsync(null);
+        model.Name = "保存前の入力";
+        fixture.FailPermissionCheck = true;
+
+        Assert.False(await model.SaveEditorAsync(null, null));
+        Assert.Null(fixture.Context.Permissions);
+        Assert.False(model.CanSave);
+        Assert.Same(Category, model.Editing);
+
+        fixture.FailPermissionCheck = false;
+        fixture.ConfirmedPermissions = new(role, null);
+        await fixture.Context.RetryPermissionCheckAsync(_ => throw new InvalidOperationException());
+        fixture.Context.RefreshPermissions();
+        Assert.Equal(canSave, model.CanSave);
+        fixture.SetPermissions("Admin", null);
+        Assert.Equal(canSave, model.CanSave);
+        Assert.Equal("保存前の入力", model.Name);
+        Assert.Same(Category, model.Editing);
+        Assert.Single(fixture.Requests);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task DelayedInvitationsCannotRestoreUrlsAfterAdminLoss(bool issue, bool recoverAdmin)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var invitation = new LedgerInvitationInfo(Guid.NewGuid(), "https://synthetic-api.example/ledger-invitation#token=" + new string('a', 43),
+            now, now.AddDays(1));
+        ManagementTestContext fixture = null!;
+        using (fixture = new ManagementTestContext(request =>
+        {
+            fixture.SetPermissions("Viewer", null);
+            if (recoverAdmin)
+                fixture.SetPermissions("Admin", null);
+            return request.Method == HttpMethod.Post
+                ? Json(new { Invitation = invitation, Invitations = new[] { invitation } })
+                : Json(new LedgerInvitationsInfo([invitation]));
+        }))
+        {
+            using var model = new ParticipantsManagementViewModel(fixture.Context);
+            await (issue ? model.IssueCommand.ExecuteAsync(null) : model.OpenInvitationsCommand.ExecuteAsync(null));
+
+            Assert.Null(model.Invitations);
+            Assert.Empty(model.InvitationRows);
+            Assert.False(model.CanCopy(invitation));
+            Assert.Null(model.InvitationDraft);
+        }
+    }
+
+    [Fact]
+    public async Task PermissionCheckFailureDoesNotDiscardUnknownCreationRequest()
+    {
+        var loseResponse = true;
+        using var fixture = new ManagementTestContext(_ => loseResponse
+            ? throw new HttpRequestException("書込応答なし")
+            : new(HttpStatusCode.Forbidden));
+        using var model = new CategoriesManagementViewModel(fixture.Context);
+        model.Apply(Categories);
+        await model.AddCommand.ExecuteAsync(null);
+        model.Name = "同一の科目";
+        Assert.False(await model.SaveEditorAsync(null, null));
+        var draft = model.Creation;
+
+        fixture.FailPermissionCheck = true;
+        loseResponse = false;
+        Assert.False(await model.SaveEditorAsync(null, null));
+        Assert.False(model.CanSave);
+        Assert.True(model.RecoveryReadOnly);
+        Assert.NotNull(draft);
+        Assert.Same(draft, model.Creation);
+        Assert.Equal(fixture.Requests[0].Body, fixture.Requests[1].Body);
+
+        fixture.SetPermissions("Admin", null);
+        Assert.True(model.CanSave);
+        Assert.Same(draft, model.Creation);
+        fixture.SetPermissions("Viewer", null);
+        fixture.SetPermissions("Admin", null);
+        Assert.Null(model.Creation);
+        Assert.False(model.CanSave);
+        Assert.Equal("同一の科目", model.Name);
+        Assert.Equal(2, fixture.Requests.Count);
+    }
+
     [Fact]
     public async Task CategoryDefaultsValidationConflictAndExplicitLatestKeepClientContracts()
     {

@@ -111,6 +111,28 @@ public partial class App
             Check(server.Reads == 3, "明示的に人物一覧を開き直すとサーバーの削除結果を確認できる");
         }
 
+        using (var fixture = new SyntheticConnection(saved: true))
+        {
+            var server = new PeopleServer();
+            var root = await OpenDeletionConfirmation(fixture, server);
+            var dialog = Find<ContentDialog>(root, "PersonDialog");
+            var button = Find<Button>(root, "SavePersonButton");
+            server.Role = "Viewer";
+            fixture.LedgerPermissionFailure = System.Net.HttpStatusCode.ServiceUnavailable;
+            await InvokeAsync(() => button);
+            await Wait(() => dialog.PrimaryButtonText == "再試行" && button.IsEnabled);
+
+            fixture.LedgerPermissionFailure = null;
+            server.Role = "Admin";
+            await InvokeAsync(() => button);
+            await Wait(() => dialog.PrimaryButtonText == "削除" && button.IsEnabled);
+            Check(!EditorClosed(root) && server.Writes.Count == 1 &&
+                fixture.Requests.Count(path => path == fixture.LedgerDetailsPath) == 2,
+                "権限確認の失敗は削除確認を保持し、再試行では個別GETだけを送る");
+            await InvokeAsync(() => Find<Button>(root, "CancelPersonButton"));
+            await Wait(() => EditorClosed(root));
+        }
+
         foreach (var removed in new[] { false, true })
         {
             using var fixture = new SyntheticConnection(saved: true);

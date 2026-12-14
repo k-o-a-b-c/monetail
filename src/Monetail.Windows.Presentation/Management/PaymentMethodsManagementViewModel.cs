@@ -99,7 +99,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     public bool IsEmpty => Groups.Count == 0;
 
     public string Title => IsDeleting ? "支払方法の削除" : Editing is null ? "支払方法の追加" : "支払方法の編集";
-    public string PrimaryText => creationUncertain ? "再試行" : IsDeleting ? "削除" : Editing is null ? "登録" : "保存";
+    public string PrimaryText => Context.Permissions is null ? "再試行" : creationUncertain ? "再試行" : IsDeleting ? "削除" : Editing is null ? "登録" : "保存";
     public string DeleteNotice => $"「{OwnerLabel(Editing?.OwnerPersonId ?? Guid.Empty)}」の「{Editing?.Name}」を削除しますか。参照がある支払方法は削除できません。";
 
     public string LatestName => Latest?.Name ?? "";
@@ -107,9 +107,13 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     public string LatestTo => DateTimeInput.FormatDate(Latest?.ValidTo);
     private bool creationUncertain;
     private bool CanReplayCreation => Creation is not null && ManagementContext.CanReplayCreation(Context.Permissions, Creation.OwnerPersonId);
-    public bool RecoveryReadOnly => creationUncertain || Restored && editorDenied;
-    public bool CanSave => Context.CanOperate && HasEditor && !editorDenied && Latest is null && (creationUncertain ? CanReplayCreation : IsDeleting ? Editing is not null && CanDelete(Editing) : Editing is null ? ChosenOwner is { } owner && CanManageOwner(owner) : CanEdit(Editing));
+    public bool RecoveryReadOnly => Context.Permissions is null || creationUncertain || editorDenied;
+    public bool CanSubmit => CanSave || Context.CanRetryPermissionCheck;
+    public bool CanSave => Context.CanOperate && HasEditor && !editorDenied && Latest is null && (creationUncertain ? CanReplayCreation : CanWriteEditor);
 
+    private bool CanWriteEditor => Editing is { } row
+        ? IsDeleting ? CanDelete(row) : CanEdit(row)
+        : ChosenOwner is { } owner && CanManageOwner(owner);
     private bool CanEdit(PaymentMethodInfo row) => CanManageOwner(row.OwnerPersonId) && !missing.Contains(row.PaymentMethodId);
     private bool CanDelete(PaymentMethodInfo row) => CanEdit(row);
     private bool CanAdd() => Context.CanOperate && Info?.OwnerOrderRevisions.Any(p => CanManageOwner(p.PersonId)) == true && !HasEditor && !IsOrdering;
@@ -126,21 +130,31 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     {
         if (args.PropertyName == nameof(ManagementContext.Permissions))
         {
-            if (Context.Permissions is { CurrentRole: not null })
-            {
-                editorDenied |= HasEditor && (Editing is { } row ? !CanEdit(row) : ChosenOwner is not { } owner || !CanManageOwner(owner));
-                orderDenied |= IsOrdering && !CanManageOwner(OrderOwner);
-                if (creationUncertain && !CanReplayCreation)
-                {
-                    Creation = null;
-                    creationUncertain = false;
-                    ShowError(null, ManagementContext.LostCreationReplayPermission);
-                }
-            }
+            ReevaluatePermissions();
             RenderRows();
         }
         else
             NotifyState();
+    }
+
+    private void ReevaluatePermissions()
+    {
+        if (Context.Permissions is not { CurrentRole: not null })
+            return;
+        orderDenied |= IsOrdering && !CanManageOwner(OrderOwner);
+        if (!HasEditor)
+            return;
+        if (!creationUncertain)
+        {
+            editorDenied |= (Editing is not null || ChosenOwner is not null) && !CanWriteEditor;
+            return;
+        }
+        if (CanReplayCreation)
+            return;
+        editorDenied = true;
+        Creation = null;
+        creationUncertain = false;
+        ShowError(null, ManagementContext.LostCreationReplayPermission);
     }
 
     public Task LoadAsync(CancellationToken token) => Context.ReadAsync(async () =>
@@ -264,7 +278,12 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
             }
             catch (PaymentMethodRequestException error)
             {
-                if (Restored && creationUncertain && CanReplayCreation && error.StatusCode == HttpStatusCode.Forbidden)
+                if (Context.PermissionCheckFailed(error.StatusCode))
+                {
+                    ShowError(null, ManagementContext.PermissionCheckFailure);
+                    return;
+                }
+                if (creationUncertain && CanReplayCreation && error.StatusCode == HttpStatusCode.Forbidden)
                 {
                     ShowError(null, "再試行は拒否されました。元の要求を保持しています。");
                     return;
@@ -290,7 +309,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
 
     public void ApplyFailure(PaymentMethodRequestException error)
     {
-        if (error.StatusCode == HttpStatusCode.NotFound && Editing is not null)
+        if (error.StatusCode == HttpStatusCode.NotFound && CanView && Editing is not null)
             missing.Add(Editing.PaymentMethodId);
         RenderRows();
     }
@@ -397,6 +416,8 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanSaveOrder))]
     private async Task SaveOrderAsync()
     {
+        if (!CanSaveOrder())
+            return;
         var ids = OrderRows.Select(p => p.Payment.PaymentMethodId).ToArray();
         var revision = OrderRevision;
         OrderNotice = null;
@@ -424,7 +445,13 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
                 else
                 {
                     ApplyFailure(error);
-                    orderDenied = error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound;
+                    if (Context.PermissionCheckFailed(error.StatusCode))
+                    {
+                        OrderNoticeInformational = false;
+                        OrderNotice = ManagementContext.PermissionCheckFailure;
+                        return;
+                    }
+                    orderDenied |= error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound;
                     OrderNoticeInformational = false;
                     OrderNotice = error.StatusCode switch
                     {
@@ -488,7 +515,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
             }
 
             SelectedOrder = OrderRows.FirstOrDefault(row => row.Payment.PaymentMethodId == selectedId);
-            orderDenied |= !CanManageOwner(OrderOwner);
+            ReevaluatePermissions();
             OrderNoticeInformational = true;
             OrderNotice = orderDenied ? "現在の権限では保存できません。未保存の並び順は残しています。"
                 : "未保存の並び順を復元しました。内容を確認してください。";
@@ -497,18 +524,9 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         {
             if (Editing is not null && Info?.PaymentMethods.Any(p => p.PaymentMethodId == Editing.PaymentMethodId) != true)
                 missing.Add(Editing.PaymentMethodId);
-            editorDenied |= (Editing is null ? ChosenOwner is not { } owner || !CanManageOwner(owner) : !CanEdit(Editing));
-            if (creationUncertain)
-            {
-                editorDenied = !CanReplayCreation;
-                if (editorDenied)
-                {
-                    Creation = null;
-                    creationUncertain = false;
-                    ShowError(null, ManagementContext.LostCreationReplayPermission);
-                }
-            }
-            else if (editorDenied)
+            var wasAwaitingReplay = creationUncertain;
+            ReevaluatePermissions();
+            if (!wasAwaitingReplay && editorDenied)
                 ShowError(null, "現在の権限ではこの編集を保存できません。未保存の入力は残しています。");
         }
 
@@ -526,6 +544,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
             nameof(IsDeleting),
             nameof(HasLatest),
             nameof(CanSave),
+            nameof(CanSubmit),
             nameof(RecoveryReadOnly),
             nameof(Title),
             nameof(PrimaryText),

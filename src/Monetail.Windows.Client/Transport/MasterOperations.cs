@@ -22,6 +22,7 @@ public sealed partial class MonetailApiClient
     public PaymentMethodsInfo? CachedPayments(Guid ledger) => Masters.Payments(ledger);
     public CategoriesInfo? CachedCategories(Guid ledger) => Masters.Categories(ledger);
     public PeoplePermissions? LedgerPermissions(Guid ledger) => Masters.Permissions(ledger);
+    public long? AdminAccessVersion(Guid ledger) => Masters.AdminAccessVersion(ledger);
     public string PaymentName(Guid ledger, Guid payment) => Masters.PaymentName(ledger, payment);
 
     public async Task<TaxRatesInfo> LoadReceiptMastersAsync(Guid ledger, CancellationToken token)
@@ -121,7 +122,7 @@ public sealed partial class MonetailApiClient
         _ => (HttpStatusCode?)null
     }) is HttpStatusCode.Forbidden or HttpStatusCode.NotFound;
 
-    private static (PeoplePermissions Permissions, bool RoleOnly) Observe(object result) => result switch
+    private static (PeoplePermissions Permissions, bool RoleOnly)? Observe(object? result) => result switch
     {
         PeopleInfo people => (new(people.CurrentRole, people.MyPersonId), false),
         PaymentMethodsInfo payments => (new(payments.CurrentRole, payments.MyPersonId), false),
@@ -130,13 +131,13 @@ public sealed partial class MonetailApiClient
         PaymentMethodCreationInfo created => Observe(created.State),
         MembersInfo members => (new(members.CurrentRole,
             members.Members.Single(row => row.AccountId == members.CurrentAccountId).PersonId), false),
-        _ => throw new ArgumentException("操作者情報を含まない応答です。", nameof(result))
+        _ => null
     };
 
     private async Task<bool> VerifyPermissionsAsync(MasterCache.Generation generation, Guid ledger, CancellationToken token,
-        bool write, bool allowConfirmation = true, params (PeoplePermissions Permissions, bool RoleOnly)[] observations)
+        bool write, bool allowConfirmation = true, (PeoplePermissions Permissions, bool RoleOnly)? observation = null)
     {
-        var mismatched = Masters.InvalidateOnMismatch(generation, ledger, token, observations);
+        var mismatched = Masters.InvalidateOnMismatch(generation, ledger, token, observation);
         if (mismatched && allowConfirmation)
             await ConfirmMasterPermissionsAsync(generation, ledger, token, write);
         if (!write)
@@ -162,7 +163,7 @@ public sealed partial class MonetailApiClient
         Func<string, CancellationToken, Task<T>> operation, CancellationToken token) where T : class
     {
         var result = await FetchMasterAsync(generation, operation, token);
-        await VerifyPermissionsAsync(generation, ledger, token, write: false, observations: Observe(result));
+        await VerifyPermissionsAsync(generation, ledger, token, write: false, observation: Observe(result));
         return result;
     }
 
@@ -188,30 +189,24 @@ public sealed partial class MonetailApiClient
         catch (DefiniteApiResponseException error) when (error is not AuthenticationRejectedException)
         {
             Masters.Accept(generation, token);
-            (PeoplePermissions Permissions, bool RoleOnly)? observed = error switch
+            var observed = Observe(error switch
             {
-                PeopleRequestException { LatestPeople: { } latest } => Observe(latest),
-                PeopleRequestException { Permissions: { } permissions } => (permissions, false),
-                CategoryRequestException { LatestCategories: { } latest } => Observe(latest),
-                CategoryRequestException { Permissions: { } permissions } => (permissions, false),
-                PaymentMethodRequestException { Permissions: { } permissions } => (permissions, false),
-                ParticipantRequestException { Permissions: { } permissions } => (permissions, false),
+                PeopleRequestException people => people.LatestPeople,
+                CategoryRequestException category => category.LatestCategories,
+                PaymentMethodRequestException payment => payment.LatestPaymentMethods,
                 _ => null
-            };
-            if (IsPermissionDenial(error))
-                await VerifyPermissionsAsync(generation, ledger, token, write);
-            else if (observed is { } hint)
-                await VerifyPermissionsAsync(generation, ledger, token, write, observations: hint);
+            });
+            if (IsPermissionDenial(error) || observed is not null)
+                await VerifyPermissionsAsync(generation, ledger, token, write, observation: observed);
             conflict?.Invoke(generation, ledger, error);
             Masters.Accept(generation, token);
             throw;
         }
 
         Masters.Accept(generation, token);
-        var needsConfirmation = confirmPermissions
-            ? Masters.InvalidateOnMismatch(generation, ledger, token)
-            : result is PeopleInfo or PaymentMethodsInfo or CategoriesInfo or MembersInfo or CategoryCreationInfo or PaymentMethodCreationInfo &&
-                Masters.InvalidateOnMismatch(generation, ledger, token, Observe(result));
+        var observedResult = Observe(result);
+        var needsConfirmation = (confirmPermissions || observedResult is not null) &&
+            Masters.InvalidateOnMismatch(generation, ledger, token, confirmPermissions ? null : observedResult);
         update?.Invoke(generation, ledger, result);
         Masters.Accept(generation, token);
         if (needsConfirmation)

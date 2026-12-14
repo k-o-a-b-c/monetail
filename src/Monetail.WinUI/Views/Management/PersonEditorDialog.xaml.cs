@@ -55,7 +55,14 @@ public sealed partial class PersonEditorDialog : ContentDialog
 
     private async Task<bool> SaveAsync()
     {
-        if (keyboard.IsComposing || !ViewModel.CanSave)
+        if (keyboard.IsComposing)
+            return false;
+        if (ViewModel.Context.CanRetryPermissionCheck)
+        {
+            await ViewModel.Context.RetryPermissionCheckAsync(message => ViewModel.ShowError(null, message));
+            return false;
+        }
+        if (!ViewModel.CanSave)
             return false;
         var saved = await ViewModel.SaveEditorAsync(ViewModel.IncludesPeriod ? PersonValidFrom.Complete() : ViewModel.Editing?.ValidFrom, ViewModel.IncludesPeriod ? PersonValidTo.Complete() : ViewModel.Editing?.ValidTo);
         if (!saved && !suspended && ViewModel.InputError?.Field is { } field)
