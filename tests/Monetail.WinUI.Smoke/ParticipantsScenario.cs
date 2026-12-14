@@ -136,8 +136,9 @@ public partial class App
             Find<ComboBox>(root, "ParticipantRole").SelectedIndex = 1; server.Deny = true; var reads = server.ListReads;
             await InvokeAsync(() => ParticipantDialogAction(root, "ParticipantDialog", true));
             await Wait(() => Find<TextBlock>(root, "ParticipantError").Visibility == Visibility.Visible);
-            Check(!ParticipantDialogAction(root, "ParticipantDialog", true).IsEnabled && Find<ComboBox>(root, "ParticipantRole").SelectedIndex == 1 && server.ListReads == reads,
-                "降格の403は入力を保持し、応答の権限だけで操作を止め再取得しない");
+            Check(!ParticipantDialogAction(root, "ParticipantDialog", true).IsEnabled && Find<ComboBox>(root, "ParticipantRole").SelectedIndex == 1 && server.ListReads == reads &&
+                fixture.Requests.Count(path => path == fixture.LedgerDetailsPath) == 1,
+                "個別GETで降格を確認し、参加者を再取得せず入力を保持して保存を止める");
             await InvokeAsync(() => ParticipantDialogAction(root, "ParticipantDialog", false)); await Wait(() => ParticipantEditorClosed(root));
             var returnedHome = Visible(root, "HomePage");
             await InvokeAsync(() => Find<Button>(root, "SettingsButton"));

@@ -153,16 +153,12 @@ public partial class App
             await Settle();
             name().Text = "除外後の入力";
             server.Joined = false;
+            fixture.CannotOpenLedger = true;
             await InvokeAsync(() => Save());
-            await Wait(() => Find<TextBlock>(root, "PersonSaveError").Visibility == Visibility.Visible);
-            Check(name().Text == "除外後の入力" && server.Reads == reads, "除外の404でも入力を保持し、一覧を再取得しない");
-            await InvokeAsync(() => Cancel());
-            await Settle();
-            await InvokeAsync(() => Find<Button>(root, "SettingsButton"));
-            await Settle();
-            Check(!Find<NavigationViewItem>(root, "PeopleNavigation").IsEnabled &&
-                Find<StackPanel>(root, "AccountContent").Visibility == Visibility.Visible && server.Reads == reads,
-                "未参加の応答を使い、閉じた後は人物管理へ再入場させない");
+            await Wait(() => Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
+            Check(EditorClosed(root) && ManagementFeature(root) is null && server.Reads == reads &&
+                fixture.Requests.Count(path => path == fixture.LedgerDetailsPath) == 2,
+                "降格と参加解除を個別GETで確認し、参加解除時は未保存入力を破棄して所属一覧へ戻る");
         }
 
         using (var fixture = new SyntheticConnection(saved: true))

@@ -104,16 +104,28 @@ public partial class App
             ListView list() => Find<ListView>(root, "PersonOrderList");
             list().SelectedIndex = 1;
             await InvokeAsync(() => Find<Button>(root, "MovePersonUpButton"));
-            if (removed) server.Joined = false;
+            if (removed)
+            {
+                server.Joined = false;
+                fixture.CannotOpenLedger = true;
+            }
             else server.Role = "Viewer";
             await InvokeAsync(() => Find<Button>(root, "SavePersonOrderButton"));
+            if (removed)
+            {
+                await Wait(() => Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
+                Check(ManagementFeature(root) is null && server.Reads == 2 &&
+                    fixture.Requests.Count(path => path == fixture.LedgerDetailsPath) == 1,
+                    "個別GETで参加解除を確認したら並び順を破棄し、人物を再取得せず所属一覧へ戻る");
+                continue;
+            }
             await Wait(() => Find<InfoBar>(root, "PersonOrderNotice").IsOpen);
             Check(OrderVisible(root) && ((PersonRow)list().Items[0]).Name == "父（本人）" &&
                 !Find<Button>(root, "SavePersonOrderButton").IsEnabled && !Find<Button>(root, "MovePersonDownButton").IsEnabled &&
-                server.Reads == 2, removed ? "除外後の並び順は保持して保存禁止、再取得や自動遷移はしない" :
-                "降格後の並び順は保持して保存禁止、再取得や自動遷移はしない");
+                server.Reads == 2 && fixture.Requests.Count(path => path == fixture.LedgerDetailsPath) == 1,
+                "個別GETで降格を確認したら未保存順を保持して書込を禁止する");
             await InvokeAsync(() => Find<Button>(root, "CancelPersonOrderButton"));
-            Check((removed ? Visible(root, "HomePage") && ManagementFeature(root) is null : !Find<Button>(root, "PersonOrderButton").IsEnabled), "閉じた後も最新権限で共通順の再入場を止める");
+            Check(!Find<Button>(root, "PersonOrderButton").IsEnabled, "閉じた後も最新権限で共通順の再入場を止める");
         }
 
         using (var fixture = new SyntheticConnection(saved: true))

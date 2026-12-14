@@ -118,22 +118,32 @@ public partial class App
             var root = await OpenDeletionConfirmation(fixture, server);
             var deleteButton = Find<Button>(root, "DeletePersonButton");
             var addButton = Find<Button>(root, "AddPersonButton");
-            if (removed) server.Joined = false;
+            if (removed)
+            {
+                server.Joined = false;
+                fixture.CannotOpenLedger = true;
+            }
             else server.Role = "Viewer";
             await InvokeAsync(() => Find<Button>(root, "SavePersonButton"));
+            if (removed)
+            {
+                await Wait(() => Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
+                Check(ManagementFeature(root) is null && server.Reads == 2 &&
+                    fixture.Requests.Count(path => path == fixture.LedgerDetailsPath) == 1,
+                    "個別GETで参加解除を確認したら削除確認を破棄し、人物を再取得せず所属一覧へ戻る");
+                continue;
+            }
             await Wait(() => Find<TextBlock>(root, "PersonSaveError").Visibility == Visibility.Visible);
-            Check(!Find<Button>(root, "SavePersonButton").IsEnabled && server.Reads == 2 && !EditorClosed(root),
-                removed ? "除外後の削除は確認内で拒否し追加GETしない" : "降格後の削除は確認内で拒否し追加GETしない");
+            Check(!Find<Button>(root, "SavePersonButton").IsEnabled && server.Reads == 2 && !EditorClosed(root) &&
+                fixture.Requests.Count(path => path == fixture.LedgerDetailsPath) == 1,
+                "降格は個別GETで確認し、人物を再取得せず削除を拒否する");
             await InvokeAsync(() => Find<Button>(root, "CancelPersonButton"));
             await Wait(() => EditorClosed(root));
             Check(!deleteButton.IsEnabled && !addButton.IsEnabled,
                 "削除拒否の現在権限を閉じた後のボタンにも反映");
-            if (!removed)
-            {
-                Find<ListView>(root, "PeopleList").SelectedIndex = 0;
-                Check(!Find<Button>(root, "DeletePersonButton").IsEnabled && Find<Button>(root, "EditPersonButton").IsEnabled,
-                    "降格後も本人の名前編集は保ち、本人の削除は許可しない");
-            }
+            Find<ListView>(root, "PeopleList").SelectedIndex = 0;
+            Check(!Find<Button>(root, "DeletePersonButton").IsEnabled && Find<Button>(root, "EditPersonButton").IsEnabled,
+                "降格後も本人の名前編集は保ち、本人の削除は許可しない");
         }
 
         using (var fixture = new SyntheticConnection(saved: true))
