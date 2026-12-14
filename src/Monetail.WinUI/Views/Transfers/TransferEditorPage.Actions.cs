@@ -157,8 +157,8 @@ public sealed partial class TransferEditorPage
             return;
         // 応答内の検証済みlatestだけを採用し、詳細GETや保存を行わない。
         editor.AdoptLatest(true);
-        if (ViewModel?.CurrentMethods is { } methods && editor.Draft.From.PaymentMethodId is Guid from && editor.Draft.To.PaymentMethodId is Guid to &&
-            (!TransferEditorRules.CanUse(methods, from) || !TransferEditorRules.CanUse(methods, to)))
+        if (ViewModel is { Context: { } context, CurrentMethods: { } methods } && editor.Draft.From.PaymentMethodId is Guid from && editor.Draft.To.PaymentMethodId is Guid to &&
+            (!TransferEditorRules.CanUse(context.Api.LedgerPermissions(context.LedgerId), methods, from) || !TransferEditorRules.CanUse(context.Api.LedgerPermissions(context.LedgerId), methods, to)))
             editor.EnterReadOnly(TransferReadOnlyReason.Forbidden);
         Populate();
     }
@@ -206,17 +206,16 @@ public sealed partial class TransferEditorPage
         model.UpdateMasters(context.Api.CachedPeople(context.LedgerId), context.Api.CachedPayments(context.LedgerId));
         RefreshChoices();
     }
-    public async Task<PeoplePermissions?> ResumeAsync(CancellationToken token)
+    public async Task ResumeAsync(CancellationToken token)
     {
         if (ViewModel is not { } model)
-            return null;
-        var permissions = await model.LoadRecoveryMastersAsync(token);
+            return;
+        var loaded = await model.LoadRecoveryMastersAsync(token);
         if (!ReferenceEquals(ViewModel, model) || model.AwaitingLogin)
-            return null;
-        if (permissions is not null)
+            return;
+        if (loaded)
             RefreshChoices();
         RestorePosition(() => ReferenceEquals(ViewModel, model) && !model.AwaitingLogin && IsLoaded && Visibility == Visibility.Visible);
-        return permissions;
     }
     public void Release()
     {

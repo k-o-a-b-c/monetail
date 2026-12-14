@@ -14,7 +14,7 @@ public partial class App
         fixture.CategoriesHandler = categories.HandleAsync;
         var payments = new PaymentServer();
         fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(payments.People()));
-        fixture.PaymentsHandler = payments.HandleAsync;
+        fixture.UsePaymentPermissions(payments); fixture.PaymentsHandler = payments.HandleAsync;
         var writes = 0;
         fixture.ReceiptsHandler = (request, _) => { if (request.Method != HttpMethod.Get) writes++; return Task.FromResult(PaymentServer.Json(new { receipts = Array.Empty<object>(), nextCursor = (string?)null })); };
         var root = await OpenSyntheticWindow(fixture);

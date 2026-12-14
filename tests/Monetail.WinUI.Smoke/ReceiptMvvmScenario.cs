@@ -19,7 +19,7 @@ public partial class App
         var masters = new PaymentServer();
         var reject = false;
         fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People()));
-        fixture.PaymentsHandler = masters.HandleAsync;
+        fixture.UsePaymentPermissions(masters); fixture.PaymentsHandler = masters.HandleAsync;
         fixture.ReceiptsHandler = (_, _) => reject
             ? Task.FromException<HttpResponseMessage>(new AuthenticationContextChangedException())
             : Task.FromResult(PaymentServer.Json(new ReceiptListInfo([], null)));
@@ -48,7 +48,7 @@ public partial class App
         var reads = 0;
         string? searchedText = null;
         fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People()));
-        fixture.PaymentsHandler = masters.HandleAsync;
+        fixture.UsePaymentPermissions(masters); fixture.PaymentsHandler = masters.HandleAsync;
         fixture.ReceiptsHandler = (request, _) =>
         {
             reads++;

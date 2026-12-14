@@ -73,7 +73,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     }
 
     public event Func<Task>? EditorRequested;
-    public bool IsAdmin => permission?.CurrentRole == "Admin";
+    public bool IsAdmin => Context.Permissions?.CurrentRole == "Admin";
     public PeopleInfo? People { get; private set; }
     public ObservableCollection<PaymentGroup> Groups { get; } = [];
     public PersonRow[] Owners { get; private set; } = [];
@@ -88,11 +88,10 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     public Guid OrderOwner { get; private set; }
 
     public string OwnerLabel(Guid owner) => People?.People.FirstOrDefault(p => p.PersonId == owner)?.Name ?? "人物情報を確認できません";
-    public bool CanManageOwner(Guid owner) => Info?.OwnerOrderRevisions.Any(p => p.PersonId == owner) == true && (IsAdmin || permission?.CurrentRole == "Editor" && permission.MyPersonId == owner);
+    public bool CanManageOwner(Guid owner) => Info?.OwnerOrderRevisions.Any(p => p.PersonId == owner) == true && (IsAdmin || Context.Permissions?.CurrentRole == "Editor" && Context.Permissions?.MyPersonId == owner);
     partial void OnSelectedOwnerChanged(PersonRow? value) => NotifyState();
-    public bool CanView => permission is null || permission.CurrentRole is not null;
+    public bool CanView => Context.Permissions?.CurrentRole is not null;
 
-    private PeoplePermissions? permission;
     public bool HasEditor => Operation != ManagementEditorOperation.None;
     public bool IsDeleting => Operation == ManagementEditorOperation.Delete;
     public bool HasLatest => Latest is not null;
@@ -125,15 +124,30 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     partial void OnSelectedOrderChanged(PaymentRow? value) => NotifyState();
     private void ContextChanged(object? sender, PropertyChangedEventArgs args)
     {
-        NotifyState();
+        if (args.PropertyName == nameof(ManagementContext.Permissions))
+        {
+            if (Context.Permissions is { CurrentRole: not null })
+            {
+                editorDenied |= HasEditor && (Editing is { } row ? !CanEdit(row) : ChosenOwner is not { } owner || !CanManageOwner(owner));
+                orderDenied |= IsOrdering && !CanManageOwner(OrderOwner);
+                if (creationUncertain && !CanReplayCreation)
+                {
+                    Creation = null;
+                    creationUncertain = false;
+                    ShowError(null, ManagementContext.LostCreationReplayPermission);
+                }
+            }
+            RenderRows();
+        }
+        else
+            NotifyState();
     }
 
     public Task LoadAsync(CancellationToken token) => Context.ReadAsync(async () =>
     {
         try
         {
-            var people = await Context.Api.ListPeopleAsync(Context.Ledger.LedgerId, token);
-            var result = await Context.Api.ListPaymentMethodsAsync(Context.Ledger.LedgerId, token);
+            var (people, result) = await Context.Api.RefreshTransferMastersAsync(Context.LedgerId, token);
             if (!token.IsCancellationRequested && !Context.IsDisposed)
             {
                 People = people;
@@ -164,8 +178,6 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
             return;
         Info = info;
         missing.Clear();
-        permission = new(info.CurrentRole, info.MyPersonId);
-        Context.ApplyPermissions(permission);
         ListError = null;
         RenderRows();
     }
@@ -176,7 +188,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         Selected = null;
         Groups.Clear();
         var today = DateOnly.FromDateTime(DateTime.Now);
-        foreach (var owner in (Info?.OwnerOrderRevisions ?? []).OrderByDescending(p => p.PersonId == permission?.MyPersonId))
+        foreach (var owner in (Info?.OwnerOrderRevisions ?? []).OrderByDescending(p => p.PersonId == Context.Permissions?.MyPersonId))
         {
             var rows = (Info?.PaymentMethods ?? []).Where(p => p.OwnerPersonId == owner.PersonId && (IncludeInactive || (p.ValidFrom is null || p.ValidFrom <= today) && (p.ValidTo is null || p.ValidTo >= today))).OrderBy(p => p.DisplayOrder).ThenBy(p => p.PaymentMethodId.ToString("N"), StringComparer.Ordinal).Select(p => new PaymentRow(p)).ToArray();
             if (rows.Length != 0)
@@ -187,7 +199,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         var previousOwner = SelectedOwner;
         Owners = (People?.People ?? []).Where(p => Info?.OwnerOrderRevisions.Any(o => o.PersonId == p.PersonId) == true)
             .OrderBy(p => p.DisplayOrder).ThenBy(p => p.PersonId)
-            .Select(p => new PersonRow(p, p.PersonId == permission?.MyPersonId)).ToArray();
+            .Select(p => new PersonRow(p, p.PersonId == Context.Permissions?.MyPersonId)).ToArray();
         OnPropertyChanged(nameof(Owners));
         SelectedOwner = Owners.FirstOrDefault(row => row.Person.PersonId == previousOwner?.Person.PersonId) ?? (HasEditor ? previousOwner : null);
         NotifyState();
@@ -206,8 +218,8 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         Creation = null;
         creationUncertain = false;
         editorDenied = false;
-        SelectedOwner = person is null && permission?.CurrentRole == "Editor"
-            ? Owners.FirstOrDefault(row => row.Person.PersonId == permission.MyPersonId) : null;
+        SelectedOwner = person is null && Context.Permissions?.CurrentRole == "Editor"
+            ? Owners.FirstOrDefault(row => row.Person.PersonId == Context.Permissions?.MyPersonId) : null;
         Operation = deletion ? ManagementEditorOperation.Delete : person is null ? ManagementEditorOperation.Create : ManagementEditorOperation.Edit;
         Name = person?.Name ?? "";
         FromText = DateTimeInput.FormatDate(person?.ValidFrom);
@@ -245,7 +257,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         {
             try
             {
-                var result = IsDeleting ? await Context.Api.DeletePaymentMethodAsync(Context.Ledger.LedgerId, Editing!, Context.Token) : Editing is null ? (await Context.Api.CreatePaymentMethodAsync(Context.Ledger.LedgerId, Creation!, Context.Token)).State : await Context.Api.UpdatePaymentMethodAsync(Context.Ledger.LedgerId, Editing, new(input!.Name, new(input.ValidFrom), new(input.ValidTo)), Context.Token);
+                var result = IsDeleting ? await Context.Api.DeletePaymentMethodAsync(Context.LedgerId, Editing!, Context.Token) : Editing is null ? (await Context.Api.CreatePaymentMethodAsync(Context.LedgerId, Creation!, Context.Token)).State : await Context.Api.UpdatePaymentMethodAsync(Context.LedgerId, Editing, new(input!.Name, new(input.ValidFrom), new(input.ValidTo)), Context.Token);
                 Apply(result);
                 saved = !Context.IsDisposed;
                 creationUncertain = false;
@@ -278,13 +290,8 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
 
     public void ApplyFailure(PaymentMethodRequestException error)
     {
-        if (error.Permissions is { } current)
-            permission = current;
-        else if (error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
-            permission = new(null, null);
         if (error.StatusCode == HttpStatusCode.NotFound && Editing is not null)
             missing.Add(Editing.PaymentMethodId);
-        Context.ApplyPermissions(permission);
         RenderRows();
     }
 
@@ -397,7 +404,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         {
             try
             {
-                Apply(await Context.Api.SavePaymentMethodOrderAsync(Context.Ledger.LedgerId, OrderOwner, revision, ids, Context.Token));
+                Apply(await Context.Api.SavePaymentMethodOrderAsync(Context.LedgerId, OrderOwner, revision, ids, Context.Token));
                 FinishOrder();
             }
             catch (PaymentMethodRequestException error)
@@ -464,8 +471,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
 
     public async Task ResumeAsync(CancellationToken token)
     {
-        var people = await Context.Api.ListPeopleAsync(Context.Ledger.LedgerId, token);
-        var payments = await Context.Api.ListPaymentMethodsAsync(Context.Ledger.LedgerId, token);
+        var (people, payments) = await Context.Api.RefreshTransferMastersAsync(Context.LedgerId, token);
         token.ThrowIfCancellationRequested();
         People = people;
         Apply(payments);

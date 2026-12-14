@@ -70,7 +70,7 @@ public partial class App
                 var notice = Find<InfoBar>(root, "ErrorNotice");
                 Check(notice.IsOpen && notice.Message == message && Visible(root, "HomePage") && FailureScreen(root) is null &&
                     Equals(TransferRuntime("busy"), false) && ReferenceEquals(TransferRuntime("authentication"), retry) &&
-                    ReferenceEquals(TransferRuntime("currentLedger"), ledger) && ReferenceEquals(fixture.Tokens.Current, tokens) &&
+                    Equals(TransferRuntime("currentLedger"), ledger) && ReferenceEquals(fixture.Tokens.Current, tokens) &&
                     fixture.Requests.Count == requests,
                     $"通常業務の{error.GetType().Name}/{message}は共有通知だけで、失敗Page・再送・認証削除へ進まない");
             }

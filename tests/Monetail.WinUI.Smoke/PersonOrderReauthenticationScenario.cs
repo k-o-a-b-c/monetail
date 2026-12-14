@@ -70,7 +70,7 @@ public partial class App
             var ids = rejected.RootElement.GetProperty("personIds").EnumerateArray().Select(value => value.GetGuid()).ToArray();
             fixture.CannotOpenLedger = removed;
             server.Role = "Viewer";
-            fixture.LedgerPermissions = ledger => ledger with { Role = "Viewer" };
+            fixture.LedgerPermissions = ledger => ledger with { Role = "Viewer", MyPersonId = server.MyPersonId };
             if (removed)
             {
                 fixture.RejectSession = false;

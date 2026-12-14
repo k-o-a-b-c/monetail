@@ -38,12 +38,13 @@ public sealed partial class ReceiptEditorViewModel
         }
         var editor = info is null ? ReceiptEditorState.Create(initial, Defaults) : ReceiptEditorState.Edit(info, Defaults);
         model = new(editor, static () => default,
-            () => (context.Api.CachedPeople(ledger), context.Api.CachedPayments(ledger), context.Api.CachedCategories(ledger), context.Api.MyPersonId(ledger)),
+            () => (context.Api.CachedPeople(ledger), context.Api.CachedPayments(ledger), context.Api.CachedCategories(ledger), context.Api.LedgerPermissions(ledger)?.MyPersonId),
             paymentId => context.Api.PaymentName(ledger, paymentId))
         {
             TaxHistory = taxes,
             Context = context
         };
+        model.RefreshPermissions(context.Api.CachedPayments(ledger));
         return model;
     }
 }

@@ -37,7 +37,7 @@ public sealed partial class MonetailApiClient
         {
             using var json = await SendParticipantAsync(HttpMethod.Get, MemberPath(ledgerId), access, null, cancellation);
             return ReadMembers(json.RootElement);
-        }, UpdateMemberIdentity, token);
+        }, null, token);
 
     public Task<MemberEditInfo> GetMemberEditAsync(Guid ledgerId, Guid accountId, CancellationToken token = default) =>
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
@@ -58,7 +58,7 @@ public sealed partial class MonetailApiClient
             using var json = await SendParticipantAsync(HttpMethod.Patch, $"{MemberPath(ledgerId)}/{member.AccountId:D}", access,
                 isSelf ? new { member.Revision, personId } : (object)new { member.Revision, role, personId }, cancellation);
             return ReadMembers(json.RootElement);
-        }, UpdateMemberIdentity, token);
+        }, null, token, write: true, confirmPermissions: true);
 
     public Task<MembersInfo> ExcludeMemberAsync(Guid ledgerId, MemberInfo member, Guid currentAccountId,
         CancellationToken token = default)
@@ -70,7 +70,7 @@ public sealed partial class MonetailApiClient
         {
             using var json = await SendParticipantAsync(HttpMethod.Delete, $"{MemberPath(ledgerId)}/{member.AccountId:D}", access, new { member.Revision }, cancellation);
             return ReadMembers(json.RootElement);
-        }, UpdateMemberIdentity, token);
+        }, null, token, write: true);
     }
 
     public Task<LedgerInvitationsInfo> ListInvitationsAsync(Guid ledgerId, CancellationToken token = default) =>
@@ -95,9 +95,6 @@ public sealed partial class MonetailApiClient
             using var json = await SendParticipantAsync(HttpMethod.Delete, $"{InvitationPath(ledgerId)}/{id:N}", access, null, cancellation);
             return ReadInvitations(json.RootElement);
         }, null, token);
-    private void UpdateMemberIdentity(MasterCache.Generation generation, Guid ledgerId, MembersInfo info) =>
-        Masters.UpdateIdentity(generation, ledgerId, info.Members.FirstOrDefault(member => member.AccountId == info.CurrentAccountId)?.PersonId);
-
     private static string MemberPath(Guid ledgerId) => $"ledgers/{ledgerId:N}/members";
     private static string InvitationPath(Guid ledgerId) => $"ledgers/{ledgerId:N}/invitations";
     private async Task<JsonDocument> SendParticipantAsync(HttpMethod method, string path, string access, object? input, CancellationToken token)

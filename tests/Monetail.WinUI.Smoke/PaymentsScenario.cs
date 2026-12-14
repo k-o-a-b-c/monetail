@@ -22,7 +22,7 @@ public partial class App
     {
         fixture.HasPreviousLedger = true;
         fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(server.People()));
-        fixture.PaymentsHandler = server.HandleAsync;
+        fixture.UsePaymentPermissions(server); fixture.PaymentsHandler = server.HandleAsync;
         var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync();
         await Wait(() => window!.ReceiptHomeReady);
         await InvokeAsync(() => Find<Button>(root, "SettingsButton"));

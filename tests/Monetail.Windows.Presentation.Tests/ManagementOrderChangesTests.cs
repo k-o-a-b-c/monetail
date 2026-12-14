@@ -28,7 +28,7 @@ public sealed class ManagementOrderChangesTests
             new(first, owner, "現金", 0, null, null, Guid.NewGuid()),
             new(second, owner, "銀行", 1, null, null, Guid.NewGuid())], [new(owner, Guid.NewGuid())], owner, "Admin");
         using var fixture = new ManagementTestContext(request => request.RequestUri!.AbsolutePath.EndsWith("/people")
-            ? Json(people) : request.RequestUri.AbsolutePath.EndsWith("/categories") ? Json(categories) : Json(payments));
+            ? Json(people) : request.RequestUri.AbsolutePath.EndsWith("/categories") ? Json(categories) : Json(payments), person: owner);
         using var model = new ManagementViewModel(fixture.Context, () => true, (_, _) => Task.CompletedTask, () => Task.CompletedTask, "本人");
         model.SelectedSection = section;
         ICommand down;

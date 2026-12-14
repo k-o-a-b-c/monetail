@@ -12,10 +12,11 @@ public sealed partial class TransferEditorViewModel
         var people = await context.Api.GetPeopleAsync(ledger, token);
         var methods = await context.Api.GetPaymentsAsync(ledger, token);
         token.ThrowIfCancellationRequested();
-        if (saved is null && !TransferEditorRules.CanCreate(methods))
+        var permissions = context.Api.LedgerPermissions(ledger);
+        if (saved is null && !TransferEditorRules.CanCreate(permissions))
             return null;
         var editor = saved is null ? TransferEditorState.Create(DateOnly.FromDateTime(DateTime.Now)) : TransferEditorState.Edit(saved);
-        if (saved is not null && (!TransferEditorRules.CanUse(methods, saved.FromPaymentMethodId) || !TransferEditorRules.CanUse(methods, saved.ToPaymentMethodId)))
+        if (saved is not null && (!TransferEditorRules.CanUse(permissions, methods, saved.FromPaymentMethodId) || !TransferEditorRules.CanUse(permissions, methods, saved.ToPaymentMethodId)))
             editor.EnterReadOnly(TransferReadOnlyReason.Forbidden);
         var model = new TransferEditorViewModel(editor, static () => new(false, false, false, false, true),
             paymentId => context.Api.PaymentName(ledger, paymentId),

@@ -25,7 +25,7 @@ public partial class App
         var transfers = new TransferInputServer(masters);
         fixture.CategoriesHandler = categories.HandleAsync;
         fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People()));
-        fixture.PaymentsHandler = masters.HandleAsync;
+        fixture.UsePaymentPermissions(masters); fixture.PaymentsHandler = masters.HandleAsync;
         fixture.TransfersHandler = transfers.HandleAsync;
         var root = await OpenSyntheticWindow(fixture);
         await StartSyntheticAsync();

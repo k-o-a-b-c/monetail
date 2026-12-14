@@ -82,10 +82,9 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     }
 
     public event Func<Task>? EditorRequested;
-    public bool IsAdmin => Info is not null && permission?.CurrentRole == "Admin";
-    public bool CanView => permission is null || permission.CurrentRole is not null;
+    public bool IsAdmin => Info is not null && Context.Permissions?.CurrentRole == "Admin";
+    public bool CanView => Context.Permissions?.CurrentRole is not null;
 
-    private PeoplePermissions? permission;
     public bool HasEditor => Operation != ManagementEditorOperation.None;
     public bool IsDeleting => Operation == ManagementEditorOperation.Delete;
     public bool HasLatest => Latest is not null;
@@ -102,7 +101,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     public string LatestFrom => DateTimeInput.FormatDate(Latest?.ValidFrom);
     public string LatestTo => DateTimeInput.FormatDate(Latest?.ValidTo);
     private bool creationUncertain;
-    private bool CanReplayCreation => Creation is not null && ManagementContext.CanReplayCreation(permission);
+    private bool CanReplayCreation => Creation is not null && ManagementContext.CanReplayCreation(Context.Permissions);
     public bool RecoveryReadOnly => creationUncertain || Restored && editorDenied;
     public bool CanSave => Context.CanOperate && HasEditor && !editorDenied && Latest is null && (creationUncertain ? CanReplayCreation : IsDeleting ? Editing is not null && CanDelete(Editing) : Editing is null ? IsAdmin : CanEdit(Editing));
 
@@ -120,6 +119,17 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     partial void OnSelectedOrderChanged(CategoryRow? value) => NotifyState();
     private void ContextChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName == nameof(ManagementContext.Permissions) && Context.Permissions is { CurrentRole: not "Admin" })
+        {
+            editorDenied |= HasEditor;
+            orderDenied |= IsOrdering;
+            if (creationUncertain)
+            {
+                Creation = null;
+                creationUncertain = false;
+                ShowError(null, ManagementContext.LostCreationReplayPermission);
+            }
+        }
         NotifyState();
     }
 
@@ -127,7 +137,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     {
         try
         {
-            var result = await Context.Api.ListCategoriesAsync(Context.Ledger.LedgerId, token);
+            var result = await Context.Api.ListCategoriesAsync(Context.LedgerId, token);
             if (!token.IsCancellationRequested && !Context.IsDisposed)
                 Apply(result);
         }
@@ -144,7 +154,6 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
             return;
         Info = info;
         missing.Clear();
-        permission = new(info.CurrentRole, null);
         ListError = null;
         RenderRows();
     }
@@ -213,7 +222,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
         {
             try
             {
-                var result = IsDeleting ? await Context.Api.DeleteCategoryAsync(Context.Ledger.LedgerId, Editing!, Context.Token) : Editing is null ? (await Context.Api.CreateCategoryAsync(Context.Ledger.LedgerId, Creation!, Context.Token)).State : await Context.Api.UpdateCategoryAsync(Context.Ledger.LedgerId, Editing, new(input!.Name, input.IncomeExpense, input.TaxCategoryCode, new(input.ValidFrom), new(input.ValidTo)), Context.Token);
+                var result = IsDeleting ? await Context.Api.DeleteCategoryAsync(Context.LedgerId, Editing!, Context.Token) : Editing is null ? (await Context.Api.CreateCategoryAsync(Context.LedgerId, Creation!, Context.Token)).State : await Context.Api.UpdateCategoryAsync(Context.LedgerId, Editing, new(input!.Name, input.IncomeExpense, input.TaxCategoryCode, new(input.ValidFrom), new(input.ValidTo)), Context.Token);
                 Apply(result);
                 saved = !Context.IsDisposed;
                 creationUncertain = false;
@@ -246,10 +255,6 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
 
     public void ApplyFailure(CategoryRequestException error)
     {
-        if (error.Permissions is { } current)
-            permission = current;
-        else if (error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
-            permission = new(null, null);
         if (error.StatusCode == HttpStatusCode.NotFound && Editing is not null)
             missing.Add(Editing.CategoryId);
         NotifyState();
@@ -364,7 +369,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
         {
             try
             {
-                Apply(await Context.Api.SaveCategoryOrderAsync(Context.Ledger.LedgerId, revision, ids, Context.Token));
+                Apply(await Context.Api.SaveCategoryOrderAsync(Context.LedgerId, revision, ids, Context.Token));
                 FinishOrder();
             }
             catch (CategoryRequestException error)
@@ -426,10 +431,9 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
 
     public async Task ResumeAsync(CancellationToken token)
     {
-        var categories = await Context.Api.ListCategoriesAsync(Context.Ledger.LedgerId, token);
+        var categories = await Context.Api.ListCategoriesAsync(Context.LedgerId, token);
         token.ThrowIfCancellationRequested();
         Apply(categories);
-        Context.ApplyPermissions(Context.Permissions with { CurrentRole = categories.CurrentRole });
 
         Restored = true;
         if (IsOrdering)

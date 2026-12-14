@@ -10,7 +10,7 @@ public sealed partial class MainWindow
     private (Guid AccountId, string Origin, Guid LedgerId)? RetainedWorkspace =>
         ReceiptPage?.ViewModel?.Context is { } receipt ? (receipt.AccountId, receipt.Origin, receipt.LedgerId) :
         TransferPage?.ViewModel?.Context is { } transfer ? (transfer.AccountId, transfer.Origin, transfer.LedgerId) :
-        management?.Context is { IsSuspended: true } settings ? (settings.AccountId, settings.Origin, settings.Ledger.LedgerId) :
+        management?.Context is { IsSuspended: true } settings ? (settings.AccountId, settings.Origin, settings.LedgerId) :
         null;
 
     private bool MatchesWorkspace(Guid accountId, string origin, Guid ledgerId, AuthenticatedAccount? authenticated) =>
@@ -71,25 +71,10 @@ public sealed partial class MainWindow
 
         if (ManagementPage is { } managementPage && management is { } settings)
         {
-            settings.Context.Rebind(ledger, api);
+            settings.Context.Rebind(api);
             try
             {
-                try
-                {
-                    await managementPage.ResumeAsync(token, RevealManagement);
-                }
-                catch (Exception error) when (MonetailApiClient.IsRecoveryPermissionFailure(error))
-                {
-                    if (await ConfirmRecoveryLedgerAsync() is not { } latest)
-                        return true;
-                    settings.Context.Rebind(latest, api);
-                    settings.DropInaccessibleParticipants();
-
-                    // 参加者・招待の閲覧権限を失った場合は、追加読取なしで読取専用の復帰を完了する。
-                    if (settings.SelectedSection != ManagementSection.Participants || latest.Role == "Admin")
-                        throw;
-                    await managementPage.ResumeAsync(token, RevealManagement);
-                }
+                await managementPage.ResumeAsync(token, RevealManagement);
 
                 if (Current() && managementPage.ShouldReturnAfterRecovery)
                 {
@@ -97,6 +82,11 @@ public sealed partial class MainWindow
                     NavigateWorkspace(WorkspaceScreen.HomePage);
                     ShowError(notice ?? "参加者・招待を管理する権限がなくなりました。");
                 }
+            }
+            catch (LedgerRequestException error) when (error.StatusCode == HttpStatusCode.NotFound && Current())
+            {
+                account = authenticated;
+                await ShowMembershipAfterRemovalAsync(api, lifetime.Token);
             }
             catch (Exception error) when (error is ApiConnectionException or (DefiniteApiResponseException and not AuthenticationRejectedException))
             {
@@ -113,7 +103,7 @@ public sealed partial class MainWindow
                 account = authenticated;
                 settings.AccountName = authenticated.DisplayName;
                 settings.DropInaccessibleParticipants();
-                DisplayLedgerHeader(WithPermissions(settings.Context.Ledger, settings.Context.Permissions));
+                DisplayLedgerHeader(ledger);
                 NavigateWorkspace(WorkspaceScreen.ManagementPage);
             }
         }
@@ -124,31 +114,27 @@ public sealed partial class MainWindow
         // 認証ページの寿命から編集画面の寿命へ移す。各編集画面が離脱時に読取を取り消す。
         try
         {
-            PeoplePermissions? permissions = null;
             if (ReceiptPage is { ViewModel.Context: { } receipt } receiptPage)
             {
                 receipt.Rebind(api);
                 ShowRetainedEditor();
-                permissions = await receiptPage.ResumeAsync(lifetime.Token);
+                await receiptPage.ResumeAsync(lifetime.Token);
             }
             else if (TransferPage is { ViewModel.Context: { } transfer } transferPage)
             {
                 transfer.Rebind(api);
                 ShowRetainedEditor();
-                permissions = await transferPage.ResumeAsync(lifetime.Token);
+                await transferPage.ResumeAsync(lifetime.Token);
             }
-            if (permissions is not null && Current() && !EditorAwaitingLogin)
-                DisplayLedgerHeader(WithPermissions(ledger, permissions));
         }
         catch (Exception error) when (error is AuthenticationRejectedException or AuthenticationContextChangedException)
         {
             if (Current())
                 StopEditorAuthentication();
         }
-        catch (Exception error) when (MonetailApiClient.IsRecoveryPermissionFailure(error) && Current() && !EditorAwaitingLogin)
+        catch (LedgerRequestException error) when (error.StatusCode == HttpStatusCode.NotFound && Current())
         {
-            if (await ConfirmRecoveryLedgerAsync() is { } latest)
-                DisplayLedgerHeader(latest);
+            await ShowMembershipAfterRemovalAsync(api, lifetime.Token);
         }
         return true;
 
@@ -193,6 +179,4 @@ public sealed partial class MainWindow
                 ShowError(message);
         }
     }
-    private static LedgerInfo WithPermissions(LedgerInfo ledger, PeoplePermissions permissions) =>
-        ledger with { Role = permissions.CurrentRole ?? ledger.Role, MyPersonId = permissions.MyPersonId };
 }

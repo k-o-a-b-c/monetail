@@ -45,7 +45,7 @@ public partial class App
             var index = masters.Rows.FindIndex(p => p.PaymentMethodId == masters.ActiveId);
             masters.Rows[index] = masters.Rows[index] with { ValidFrom = null, ValidTo = null };
             var server = new TransferInputServer(masters); var saved = server.Add();
-            fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People())); fixture.PaymentsHandler = masters.HandleAsync; fixture.TransfersHandler = server.HandleAsync;
+            fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People())); fixture.UsePaymentPermissions(masters); fixture.PaymentsHandler = masters.HandleAsync; fixture.TransfersHandler = server.HandleAsync;
             var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync();
             var editorWindow = window ?? throw new InvalidOperationException("振替入力のWindowがありません。");
             await editorWindow.OpenTransferEditorAsync(saved.TransferId);
@@ -127,7 +127,7 @@ public partial class App
         using (var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true })
         {
             var masters = new PaymentServer(); var server = new TransferInputServer(masters) { WriteError = HttpStatusCode.Conflict, WriteErrorCode = "request_conflict" }; var saved = server.Add();
-            fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People())); fixture.PaymentsHandler = masters.HandleAsync; fixture.TransfersHandler = server.HandleAsync;
+            fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People())); fixture.UsePaymentPermissions(masters); fixture.PaymentsHandler = masters.HandleAsync; fixture.TransfersHandler = server.HandleAsync;
             var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync();
             var editorWindow = window ?? throw new InvalidOperationException("振替入力のWindowがありません。"); await editorWindow.OpenTransferEditorAsync(saved.TransferId);
             await FocusTransferControl(Find<TextBox>(root, "TransferAmount")); Find<TextBox>(root, "TransferAmount").Text = "2000";

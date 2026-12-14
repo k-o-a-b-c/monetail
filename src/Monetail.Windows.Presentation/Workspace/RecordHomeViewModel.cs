@@ -88,7 +88,7 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
     {
         if (disposed || client is not { } api || ledger != ledgerId)
             return;
-        RefreshChoices(api.CachedPeople(ledgerId), api.CachedPayments(ledgerId), api.MyPersonId(ledgerId));
+        RefreshChoices(api.CachedPeople(ledgerId), api.CachedPayments(ledgerId), api.LedgerPermissions(ledgerId)?.MyPersonId);
         Receipts.RefreshNames();
         Transfers.RefreshNames();
     }

@@ -19,7 +19,10 @@ public sealed class TransferEditorWriteStateTests
         var model = new TransferEditorViewModel(editor ?? TransferEditorState.Edit(Saved()),
             context ?? (() => new(false, false, false, false, true)), _ => "支払方法",
             (_, _) => throw new InvalidOperationException("書込状態の変更で候補を取得しない"),
-            (_, _) => throw new InvalidOperationException("書込状態の変更で補完しない"));
+            (_, _) => throw new InvalidOperationException("書込状態の変更で補完しない"))
+        {
+            Context = TransferPermissionFixture.Create(Owner)
+        };
         model.UpdateMasters(new([new(Owner, "本人", null, null, 0, Guid.NewGuid())], Owner, "Admin", Guid.NewGuid()),
             new([new(From, Owner, "現金", 0, null, null, Guid.NewGuid()),
                 new(To, Owner, "銀行", 1, null, null, Guid.NewGuid())], [], Owner, "Admin"));
@@ -285,8 +288,11 @@ public sealed class TransferEditorWriteStateTests
             DialogOpen = false,
             HasAccount = false
         };
+        var recordContext = model.Context;
+        model.Context = null;
         model.Refresh();
         Assert.False(model.CanRetryWrite);
+        model.Context = recordContext;
         context = context with
         {
             HasAccount = true,

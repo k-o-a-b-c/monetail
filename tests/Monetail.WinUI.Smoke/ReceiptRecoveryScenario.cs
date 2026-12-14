@@ -21,7 +21,8 @@ public partial class App
         fixture.RejectSession = fixture.RejectAuthentication = true;
         var connection = (ClientConnection)(TransferRuntime("connection") ?? throw new InvalidOperationException("接続がありません。"));
         // 保存APIは未接続。実HTTPの401を共通RunAsyncへ渡し、製品の認証退避入口から検証する。
-        Func<Task> action = async () => { await connection.Api.ListPeopleAsync(((LedgerInfo)(TransferRuntime("currentLedger") ?? throw new InvalidOperationException("家計簿がありません。"))).LedgerId); };
+        var ledger = ((Guid LedgerId, string Name))(TransferRuntime("currentLedger") ?? throw new InvalidOperationException("家計簿がありません。"));
+        Func<Task> action = async () => { await connection.Api.ListPeopleAsync(ledger.LedgerId); };
         var run = typeof(MainWindow).GetMethod("RunAsync", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("共通操作がありません。");
         await (Task)(run.Invoke(window, [action, null]) ?? throw new InvalidOperationException("操作がありません。"));
@@ -278,9 +279,10 @@ public partial class App
                 continue;
             }
             await CompleteReceiptLogin(fixture, root);
-            var ledger = (LedgerInfo)TransferRuntime("currentLedger")!;
-            Check(ledger.Role == server.Payments.Role && ledger.MyPersonId == (server.Payments.Mapped ? server.Payments.Mine : (Guid?)null),
-                "復帰の共通ヘッダーも個別GETより後の支払方法応答の操作者情報を使う");
+            var ledger = ((Guid LedgerId, string Name))TransferRuntime("currentLedger")!;
+            var permissions = ((ClientConnection)TransferRuntime("connection")!).Api.LedgerPermissions(ledger.LedgerId);
+            Check(permissions?.CurrentRole == server.Payments.Role && permissions?.MyPersonId == (server.Payments.Mapped ? server.Payments.Mine : (Guid?)null),
+                "復帰後の権限は個別GETで確認した組を使う");
             Check(ReferenceEquals(editor, ReceiptEditing) && Find<TextBox>(root, "ReceiptMemo").IsReadOnly == (role != "Editor") &&
                 editor.Header.PaymentMethodId == currentId && Find<TextBox>(root, "ReceiptMemo").Text == "権限確認後も保持" && server.Writes == 0 && server.Details == 1 && Find<Button>(root, "ReceiptMasterRetry").Visibility == Visibility.Collapsed,
                 "本人所有のEditorは編集再開、Viewer/人物未対応/保存済み所有権喪失は入力を保持し書込禁止、詳細GETなし");
@@ -338,6 +340,7 @@ public partial class App
                 return FailAt == at ? new(HttpStatusCode.ServiceUnavailable) : null;
             }
             fixture.PeopleHandler = (_, _) => Task.FromResult(Failure("people") ?? PaymentServer.Json(Payments.People()));
+            fixture.UsePaymentPermissions(Payments);
             fixture.PaymentsHandler = (r, t) => Failure("payments") is { } error ? Task.FromResult(error) : Payments.HandleAsync(r, t);
             fixture.CategoriesHandler = (r, t) => Failure("categories") is { } error ? Task.FromResult(error) : Categories.HandleAsync(r, t);
             fixture.TaxRatesHandler = (_, _) => Task.FromResult(Failure("taxes") ?? PaymentServer.Json(new { rates = new[] {

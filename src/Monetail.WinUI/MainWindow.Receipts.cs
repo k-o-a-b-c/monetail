@@ -25,7 +25,7 @@ public sealed partial class MainWindow
     {
         if (recordHome is not null || account is null || currentLedger is null)
             return;
-        recordHome = new(currentLedger.LedgerId, DateOnly.FromDateTime(DateTime.Now),
+        recordHome = new(currentLedger.Value.LedgerId, DateOnly.FromDateTime(DateTime.Now),
             connection.Api, lifetime.Token);
         recordHome.Receipts.OpenRequested += OpenReceiptEditorAsync;
         recordHome.Transfers.OpenRequested += OpenTransferEditorAsync;
@@ -70,6 +70,7 @@ public sealed partial class MainWindow
 
         if (!ReferenceEquals(api, connection.Api) || currentLedger?.LedgerId != ledger || closed || !api.IsMasterChangeCurrent(version))
             return;
+        management?.Context.RefreshPermissions();
         ReceiptPage?.MastersChanged();
         TransferPage?.MastersChanged();
         recordHome?.MastersChanged(ledger);
@@ -95,6 +96,7 @@ public sealed partial class MainWindow
     private void UpdateTransferActions()
     {
         if (TransferListModel is { } model)
-            model.CanRegister = account is not null && transferOpening is null && TransferMethods is { } methods && Monetail.Windows.Client.Transfers.TransferEditorRules.CanCreate(methods);
+            model.CanRegister = account is not null && transferOpening is null && currentLedger is { } ledger && TransferMethods is not null &&
+                Monetail.Windows.Client.Transfers.TransferEditorRules.CanCreate(connection.Api.LedgerPermissions(ledger.LedgerId));
     }
 }

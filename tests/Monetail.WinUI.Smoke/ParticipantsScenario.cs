@@ -18,6 +18,7 @@ public partial class App
             var server = new ParticipantsServer(fixture.AccountId);
             fixture.HasPreviousLedger = true;
             fixture.ParticipantsHandler = server.HandleAsync;
+            fixture.LedgerPermissions = ledger => ledger with { Role = server.Deny ? "Viewer" : "Admin", MyPersonId = server.OwnPersonId };
             var root = await OpenSyntheticWindow(fixture);
             await StartSyntheticAsync();
             await InvokeAsync(() => Find<Button>(root, "SettingsButton"));
@@ -127,6 +128,7 @@ public partial class App
         using (var fixture = new SyntheticConnection(saved: true))
         {
             var server = new ParticipantsServer(fixture.AccountId); fixture.HasPreviousLedger = true; fixture.ParticipantsHandler = server.HandleAsync;
+            fixture.LedgerPermissions = ledger => ledger with { Role = server.Deny ? "Viewer" : "Admin", MyPersonId = server.OwnPersonId };
             var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync(); await InvokeAsync(() => Find<Button>(root, "SettingsButton")); await Settle();
             Find<NavigationView>(root, "ManagementNavigation").SelectedItem = Find<NavigationViewItem>(root, "ParticipantsNavigation");
             var list = Find<ListView>(root, "ParticipantsList"); await Wait(() => list.Items.Count == 2); await Settle();
@@ -150,6 +152,7 @@ public partial class App
         {
             using var fixture = new SyntheticConnection(saved: true);
             var server = new ParticipantsServer(fixture.AccountId); fixture.HasPreviousLedger = true; fixture.ParticipantsHandler = server.HandleAsync;
+            fixture.LedgerPermissions = ledger => ledger with { Role = server.Deny ? "Viewer" : "Admin", MyPersonId = server.OwnPersonId };
             var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync(); await InvokeAsync(() => Find<Button>(root, "SettingsButton")); await Settle();
             Find<NavigationView>(root, "ManagementNavigation").SelectedItem = Find<NavigationViewItem>(root, "ParticipantsNavigation");
             var list = Find<ListView>(root, "ParticipantsList"); await Wait(() => list.Items.Count == 2); await Settle();
@@ -193,6 +196,7 @@ public partial class App
         using (var fixture = new SyntheticConnection(saved: true))
         {
             var server = new ParticipantsServer(fixture.AccountId); fixture.HasPreviousLedger = true; fixture.ParticipantsHandler = server.HandleAsync;
+            fixture.LedgerPermissions = ledger => ledger with { Role = server.Deny ? "Viewer" : "Admin", MyPersonId = server.OwnPersonId };
             var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync(); await InvokeAsync(() => Find<Button>(root, "SettingsButton")); await Settle();
             Find<NavigationView>(root, "ManagementNavigation").SelectedItem = Find<NavigationViewItem>(root, "ParticipantsNavigation");
             await Wait(() => Find<ListView>(root, "ParticipantsList").Items.Count == 2);
@@ -274,6 +278,7 @@ public partial class App
             invitations.Add(NewInvitation(DateTimeOffset.UtcNow.AddDays(-1)));
         }
         private MemberPersonCandidate[] Candidates(Guid id) => [new(occupied, "父", id == Account), new(free, "未使用の人物", true)];
+        internal Guid? OwnPersonId => Deny ? null : own.PersonId;
         private MembersInfo Members => new(excluded ? [own] : [Other, own], Account, "Admin");
         private static LedgerInvitationInfo NewInvitation(DateTimeOffset created) => new(Guid.NewGuid(), SyntheticConnection.Endpoint.Value + "ledger-invitation#token=" + new string('S', 43), created, created.AddDays(7));
         internal async Task<HttpResponseMessage> HandleAsync(HttpRequestMessage request, CancellationToken token)

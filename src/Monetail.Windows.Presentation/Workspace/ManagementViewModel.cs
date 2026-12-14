@@ -30,11 +30,11 @@ public sealed partial class ManagementViewModel : ObservableObject, IDisposable
     public ManagementContext Context { get; }
     [ObservableProperty]
     public partial string AccountName { get; set; } = "";
-    public string LedgerName => Context.Ledger.Name;
+    public string LedgerName => Context.LedgerName;
     public bool HasAccount => !Context.IsSuspended;
-    public bool PeopleEnabled => people?.CanView ?? Context.Permissions.CurrentRole is not null;
-    public bool CategoriesEnabled => categories?.CanView ?? Context.Permissions.CurrentRole is not null;
-    public bool ParticipantsVisible => participants?.CanManage ?? Context.Permissions.CurrentRole == "Admin";
+    public bool PeopleEnabled => people?.CanView ?? Context.Permissions?.CurrentRole is not null;
+    public bool CategoriesEnabled => categories?.CanView ?? Context.Permissions?.CurrentRole is not null;
+    public bool ParticipantsVisible => participants?.CanManage ?? Context.Permissions?.CurrentRole == "Admin";
     public PeopleManagementViewModel People => people ??= Observe(new PeopleManagementViewModel(Context));
     public CategoriesManagementViewModel Categories => categories ??= Observe(new CategoriesManagementViewModel(Context));
     public PaymentMethodsManagementViewModel Payments => payments ??= Observe(new PaymentMethodsManagementViewModel(Context));
@@ -96,7 +96,7 @@ public sealed partial class ManagementViewModel : ObservableObject, IDisposable
     }
     public void DropInaccessibleParticipants()
     {
-        if (Context.Permissions.CurrentRole != "Admin" && SelectedSection != ManagementSection.Participants)
+        if (Context.Permissions?.CurrentRole != "Admin" && SelectedSection != ManagementSection.Participants)
             participants?.DropAdminData();
     }
     public ConnectionSettingsViewModel CreateConnectionSettings() => new(ApiEndpoint.Parse(Context.Origin), connect);

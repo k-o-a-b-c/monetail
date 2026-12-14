@@ -51,7 +51,8 @@ public sealed partial class ReceiptEditorViewModel : ObservableObject
     public string Title => Editor.ReceiptId is null ? "レシートの登録" : "レシートの編集";
     public bool IsNew => Editor.ReceiptId is null;
     public bool IsExisting => !IsNew;
-    public bool IsReadOnly => recovery != RecoveryPhase.None || availability().ReadOnly;
+    public bool IsReadOnly => recovery != RecoveryPhase.None || availability().ReadOnly ||
+        Context is { } context && context.Api.LedgerPermissions(context.LedgerId)?.CurrentRole is null;
     public string RecoveryMessage => recovery == RecoveryPhase.None ? availability().Message : recovery switch
     {
         RecoveryPhase.Login => "入力を保持しています。再ログインしてください。",

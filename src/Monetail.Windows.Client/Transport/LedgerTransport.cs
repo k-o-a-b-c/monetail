@@ -21,9 +21,13 @@ public sealed partial class MonetailApiClient
 
     public async Task<LedgerDestination> StartLedgersAsync(CancellationToken token = default)
     {
+        var generation = Masters.Capture();
         var previous = await Session.ExecuteAuthenticatedAsync(OpenLastLedgerAsync, token);
         if (previous is not null)
+        {
+            Masters.Activate(generation, previous, token);
             return new(previous, []);
+        }
 
         return new(null, await ListLedgersAsync(token));
     }
@@ -50,19 +54,45 @@ public sealed partial class MonetailApiClient
         return ledger.ValueKind == JsonValueKind.Null ? null : ReadLedger(ledger);
     }
 
-    public Task<LedgerInfo> CreateLedgerAsync(LedgerCreationDraft draft, CancellationToken token = default) =>
-        Session.ExecuteAuthenticatedAsync(async (accessToken, cancellation) =>
+    public async Task<LedgerInfo> CreateLedgerAsync(LedgerCreationDraft draft, CancellationToken token = default)
+    {
+        var generation = Masters.Capture();
+        var ledger = await Session.ExecuteAuthenticatedAsync(async (accessToken, cancellation) =>
         {
             using var document = Parse(await SendAsync(HttpMethod.Post, "ledgers", accessToken, cancellation,
                 JsonContent.Create(new { name = draft.Name, requestId = draft.RequestId })), LedgerJson);
             return ReadLedger(document.RootElement);
         }, token);
+        Masters.Activate(generation, ledger, token);
+        return ledger;
+    }
 
     public Task<LedgerInfo> GetLedgerAsync(Guid ledgerId, CancellationToken token = default) =>
-        ReadLedgerAsync(HttpMethod.Get, $"ledgers/{ledgerId:N}", ledgerId, token);
+        ConfirmLedgerAsync(Masters.Capture(), ledgerId, token);
 
-    public Task<LedgerInfo> OpenLedgerAsync(Guid ledgerId, CancellationToken token = default) =>
-        ReadLedgerAsync(HttpMethod.Post, $"ledgers/{ledgerId:N}/open", ledgerId, token);
+    private async Task<LedgerInfo> ConfirmLedgerAsync(MasterCache.Generation generation, Guid ledgerId, CancellationToken token)
+    {
+        LedgerInfo ledger;
+        try
+        {
+            ledger = await ReadLedgerAsync(HttpMethod.Get, $"ledgers/{ledgerId:N}", ledgerId, token);
+        }
+        catch (LedgerRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
+        {
+            Masters.ConfirmPermissions(generation, ledgerId, new(null, null), token);
+            throw;
+        }
+        Masters.ConfirmPermissions(generation, ledgerId, new(ledger.Role, ledger.MyPersonId), token);
+        return ledger;
+    }
+
+    public async Task<LedgerInfo> OpenLedgerAsync(Guid ledgerId, CancellationToken token = default)
+    {
+        var generation = Masters.Capture();
+        var ledger = await ReadLedgerAsync(HttpMethod.Post, $"ledgers/{ledgerId:N}/open", ledgerId, token);
+        Masters.Activate(generation, ledger, token);
+        return ledger;
+    }
 
     private Task<LedgerInfo> ReadLedgerAsync(HttpMethod method, string path, Guid ledgerId, CancellationToken token) =>
         Session.ExecuteAuthenticatedAsync(async (accessToken, cancellation) =>

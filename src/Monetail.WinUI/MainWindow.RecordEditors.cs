@@ -31,7 +31,7 @@ public sealed partial class MainWindow
     private bool IsEditorLeaveTarget(DependencyObject? element) => ReferenceEquals(element, SettingsButton) ||
         ReferenceEquals(element, RecordButton) || ReferenceEquals(element, LedgerSelector);
     private RecordEditorContext CreateRecordEditorContext() => new(connection.Api,
-        currentLedger!.LedgerId, account!.AuthUserId, connection.Endpoint!.Value, lifetime.Token);
+        currentLedger!.Value.LedgerId, account!.AuthUserId, connection.Endpoint!.Value, lifetime.Token);
     private bool EditorContextMatches(RecordEditorContext context) =>
         MatchesWorkspace(context.AccountId, context.Origin, context.LedgerId, account);
     private void NavigateReceiptEditor(ReceiptEditorViewModel model)
@@ -61,7 +61,7 @@ public sealed partial class MainWindow
     {
         if (busy || closed || ManagementDialogOpen || receiptOpening is not null || transferOpening is not null || RecordEditorActive || account is null || currentLedger is null || !IsRecordPageVisible)
             return;
-        var ledger = currentLedger.LedgerId;
+        var ledger = currentLedger.Value.LedgerId;
         var person = account.AuthUserId;
         using var pending = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         receiptOpening = pending;
@@ -165,7 +165,7 @@ public sealed partial class MainWindow
         if (busy || closed || ManagementDialogOpen || transferOpening is not null || receiptOpening is not null ||
             RecordEditorActive || account is null || currentLedger is null || !IsRecordPageVisible)
             return;
-        var ledger = currentLedger.LedgerId;
+        var ledger = currentLedger.Value.LedgerId;
         var person = account.AuthUserId;
         using var pending = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         transferOpening = pending;

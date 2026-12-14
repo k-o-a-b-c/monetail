@@ -20,7 +20,7 @@ public partial class App
         var reads = 0;
         string? searchedText = null;
         fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People()));
-        fixture.PaymentsHandler = masters.HandleAsync;
+        fixture.UsePaymentPermissions(masters); fixture.PaymentsHandler = masters.HandleAsync;
         fixture.TransfersHandler = (request, _) =>
         {
             reads++;

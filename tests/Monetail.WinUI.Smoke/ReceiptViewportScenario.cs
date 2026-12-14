@@ -40,7 +40,7 @@ public partial class App
         var reads = new List<int>();
         TaskCompletionSource<bool>? nextPage = null;
         fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People()));
-        fixture.PaymentsHandler = masters.HandleAsync;
+        fixture.UsePaymentPermissions(masters); fixture.PaymentsHandler = masters.HandleAsync;
         fixture.CategoriesHandler = categories.HandleAsync;
         fixture.ReceiptsHandler = async (request, token) =>
         {

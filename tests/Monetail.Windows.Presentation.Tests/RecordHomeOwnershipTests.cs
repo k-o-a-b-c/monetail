@@ -161,7 +161,7 @@ public sealed class RecordHomeOwnershipTests
             Assert.Equal("（変更後）現金", transfer.FromName);
             Assert.Equal("変更後", home.Owners[1].Name);
             Assert.Equal("（変更後）現金", home.Payments[1].Name);
-            fixture.Cache.UpdateIdentity(fixture.Cache.Capture(), fixture.Ledger, fixture.Person);
+            fixture.Cache.ConfirmPermissions(fixture.Cache.Capture(), fixture.Ledger, new("Admin", fixture.Person), default);
             Assert.Equal("現金", receipt.PaymentName);
             Assert.Equal("現金", transfer.FromName);
             Assert.Equal("現金", home.Payments[1].Name);
@@ -177,7 +177,7 @@ public sealed class RecordHomeOwnershipTests
             Assert.Equal(home.Receipts.Rows[0].Receipt.PaymentMethodId, home.Payment?.Id);
             Assert.Equal(4, fixture.Paths.Count);
             home.Dispose();
-            fixture.Cache.UpdateIdentity(fixture.Cache.Capture(), fixture.Ledger, null);
+            fixture.Cache.ConfirmPermissions(fixture.Cache.Capture(), fixture.Ledger, new("Admin", null), default);
             Assert.Equal(2, changes);
         }
         finally { fixture.Cache.Changed -= Notify; }

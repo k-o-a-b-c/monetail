@@ -23,7 +23,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     public ObservableCollection<LedgerInvitationRow> InvitationRows { get; } = [];
     public ParticipantPersonChoice[] PersonChoices { get; private set; } = [];
 
-    private bool editorDenied, accessDenied;
+    private bool editorDenied;
     private bool invitationResultUnknown;
     private CancellationToken readToken;
     [ObservableProperty]
@@ -60,7 +60,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         context.PropertyChanged += ContextChanged;
     }
 
-    public bool CanManage => !Context.IsDisposed && !accessDenied && Context.Permissions.CurrentRole == "Admin";
+    public bool CanManage => !Context.IsDisposed && Context.Permissions?.CurrentRole == "Admin";
     public bool HasEditor => Editing is not null;
     public bool HasLatest => Latest is not null;
     public bool IsSelf => Editing?.Member.AccountId == Context.AccountId;
@@ -83,7 +83,13 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     private bool CanEdit(MemberInfo? row) => row is not null && CanOperate();
     private bool CanExclude(MemberInfo? row) => CanEdit(row) && row!.AccountId != Context.AccountId;
     private bool CanUseInvitation(LedgerInvitationInfo? row) => row is not null && CanOperate();
-    private void ContextChanged(object? sender, PropertyChangedEventArgs args) => NotifyState();
+    private void ContextChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName == nameof(ManagementContext.Permissions) && Context.Permissions is { CurrentRole: not "Admin" })
+            DropAdminData();
+        else
+            NotifyState();
+    }
     public void ActivateReads(CancellationToken token) => readToken = token;
     public Task LoadAsync(CancellationToken token)
     {
@@ -92,7 +98,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         {
             try
             {
-                var result = await Context.Api.ListMembersAsync(Context.Ledger.LedgerId, token);
+                var result = await Context.Api.ListMembersAsync(Context.LedgerId, token);
                 if (!token.IsCancellationRequested)
                     Apply(result);
             }
@@ -113,11 +119,9 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
 
     public void Apply(MembersInfo info)
     {
-        if (Context.IsDisposed)
+        if (Context.IsDisposed || !CanManage)
             return;
         Info = info;
-        var person = info.Members.FirstOrDefault(row => row.AccountId == info.CurrentAccountId)?.PersonId;
-        Context.ApplyPermissions(new(info.CurrentRole, person));
         Rows.Clear();
         foreach (var member in info.Members)
             Rows.Add(new(member, member.AccountId == info.CurrentAccountId));
@@ -133,7 +137,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         {
             try
             {
-                result = await Context.Api.GetMemberEditAsync(Context.Ledger.LedgerId, member!.AccountId, readToken);
+                result = await Context.Api.GetMemberEditAsync(Context.LedgerId, member!.AccountId, readToken);
             }
             catch (ParticipantRequestException error)
             {
@@ -181,7 +185,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         {
             try
             {
-                var result = IsExcluding ? await Context.Api.ExcludeMemberAsync(Context.Ledger.LedgerId, edit.Member, Context.AccountId, Context.Token) : await Context.Api.UpdateMemberAsync(Context.Ledger.LedgerId, edit.Member, IsSelf ? edit.Member.Role : Role, SelectedPerson?.PersonId, Context.AccountId, Context.Token);
+                var result = IsExcluding ? await Context.Api.ExcludeMemberAsync(Context.LedgerId, edit.Member, Context.AccountId, Context.Token) : await Context.Api.UpdateMemberAsync(Context.LedgerId, edit.Member, IsSelf ? edit.Member.Role : Role, SelectedPerson?.PersonId, Context.AccountId, Context.Token);
                 Apply(result);
                 saved = !Context.IsDisposed;
             }
@@ -236,18 +240,8 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
 
     public void ApplyFailure(ParticipantRequestException error)
     {
-        if (error.Permissions is { } permissions)
-        {
-            Context.ApplyPermissions(permissions);
-            accessDenied = permissions.CurrentRole != "Admin";
-            if (permissions.CurrentRole is null)
-            {
-                Rows.Clear();
-                InvitationRows.Clear();
-            }
-        }
-        else if (error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
-            accessDenied = true;
+        if (Context.Permissions is { CurrentRole: null } or { CurrentRole: "Viewer" or "Editor" })
+            DropAdminData();
         NotifyState();
     }
 
@@ -285,7 +279,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     {
         try
         {
-            var result = await Context.Api.ListInvitationsAsync(Context.Ledger.LedgerId, token);
+            var result = await Context.Api.ListInvitationsAsync(Context.LedgerId, token);
             if (!token.IsCancellationRequested)
                 ApplyInvitations(result);
         }
@@ -321,7 +315,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         {
             try
             {
-                var result = await Context.Api.CreateInvitationAsync(Context.Ledger.LedgerId, InvitationDraft, Context.Token);
+                var result = await Context.Api.CreateInvitationAsync(Context.LedgerId, InvitationDraft, Context.Token);
                 InvitationDraft = null;
                 invitationResultUnknown = false;
                 ApplyInvitations(result);
@@ -376,7 +370,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         {
             try
             {
-                ApplyInvitations(await Context.Api.CancelLedgerInvitationAsync(Context.Ledger.LedgerId, invitation.InvitationId, Context.Token));
+                ApplyInvitations(await Context.Api.CancelLedgerInvitationAsync(Context.LedgerId, invitation.InvitationId, Context.Token));
                 saved = !Context.IsDisposed;
             }
             catch (ParticipantRequestException error)
@@ -405,7 +399,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
 
     public void DropAdminData()
     {
-        accessDenied = editorDenied = true;
+        editorDenied = true;
         Info = null;
         Latest = null;
         Rows.Clear();
@@ -423,7 +417,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
 
     public async Task ResumeAsync(CancellationToken token)
     {
-        if (Context.Permissions.CurrentRole != "Admin")
+        if (Context.Permissions?.CurrentRole != "Admin")
         {
             DropAdminData();
             return;
@@ -431,13 +425,21 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
 
         if (HasEditor)
         {
-            var members = await Context.Api.ListMembersAsync(Context.Ledger.LedgerId, token);
+            MembersInfo members;
+            try
+            {
+                members = await Context.Api.ListMembersAsync(Context.LedgerId, token);
+            }
+            catch (ParticipantRequestException) when (Context.Permissions is { CurrentRole: "Editor" or "Viewer" })
+            {
+                DropAdminData();
+                return;
+            }
             token.ThrowIfCancellationRequested();
             if (members.CurrentAccountId != Context.AccountId)
                 throw new ApiConnectionException();
-            if (members.CurrentRole != "Admin")
+            if (Context.Permissions?.CurrentRole != "Admin")
             {
-                Context.ApplyPermissions(new(members.CurrentRole, members.Members.Single(row => row.AccountId == Context.AccountId).PersonId));
                 DropAdminData();
                 return;
             }
@@ -454,7 +456,16 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         }
         else
         {
-            var invitations = await Context.Api.ListInvitationsAsync(Context.Ledger.LedgerId, token);
+            LedgerInvitationsInfo invitations;
+            try
+            {
+                invitations = await Context.Api.ListInvitationsAsync(Context.LedgerId, token);
+            }
+            catch (ParticipantRequestException) when (Context.Permissions is { CurrentRole: "Editor" or "Viewer" })
+            {
+                DropAdminData();
+                return;
+            }
             token.ThrowIfCancellationRequested();
             ApplyInvitations(invitations);
             InvitationNotice = "未完了の発行要求を復元しました。再試行には同じ要求IDを使います。";

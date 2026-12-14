@@ -85,8 +85,8 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     }
 
     public event Func<Task>? EditorRequested;
-    public bool IsAdmin => Context.Permissions.CurrentRole == "Admin";
-    public bool CanView => Context.Permissions.CurrentRole is not null;
+    public bool IsAdmin => Context.Permissions?.CurrentRole == "Admin";
+    public bool CanView => Context.Permissions?.CurrentRole is not null;
     public bool HasEditor => Operation != ManagementEditorOperation.None;
     public bool IsDeleting => Operation == ManagementEditorOperation.Delete;
     public bool HasLatest => Latest is not null;
@@ -106,7 +106,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     public bool RecoveryReadOnly => creationUncertain || Restored && editorDenied;
     public bool CanSave => Context.CanOperate && HasEditor && !editorDenied && Latest is null && (creationUncertain ? CanReplayCreation : IsDeleting ? Editing is not null && CanDelete(Editing) : Editing is null ? IsAdmin : CanEdit(Editing) && (!IncludesPeriod || IsAdmin));
 
-    private bool CanEdit(PersonInfo row) => CanView && !missing.Contains(row.PersonId) && (IsAdmin || Context.Permissions.MyPersonId == row.PersonId);
+    private bool CanEdit(PersonInfo row) => CanView && !missing.Contains(row.PersonId) && (IsAdmin || Context.Permissions?.MyPersonId == row.PersonId);
     private bool CanDelete(PersonInfo row) => IsAdmin && CanEdit(row);
     private bool CanAdd() => Context.CanOperate && IsAdmin && !HasEditor && !IsOrdering;
     private bool CanEditSelected() => Context.CanOperate && !HasEditor && !IsOrdering && Selected is { } row && CanEdit(row.Person);
@@ -121,15 +121,29 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     private void ContextChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName == nameof(ManagementContext.Permissions))
+        {
+            if (Context.Permissions is { CurrentRole: not null })
+            {
+                editorDenied |= HasEditor && (Editing is { } row ? !CanEdit(row) : !IsAdmin);
+                orderDenied |= IsOrdering && !IsAdmin;
+                if (creationUncertain && !CanReplayCreation)
+                {
+                    Creation = null;
+                    creationUncertain = false;
+                    ShowError(null, ManagementContext.LostCreationReplayPermission);
+                }
+            }
             RenderRows();
-        NotifyState();
+        }
+        else
+            NotifyState();
     }
 
     public Task LoadAsync(CancellationToken token) => Context.ReadAsync(async () =>
     {
         try
         {
-            var result = await Context.Api.ListPeopleAsync(Context.Ledger.LedgerId, token);
+            var result = await Context.Api.ListPeopleAsync(Context.LedgerId, token);
             if (!token.IsCancellationRequested && !Context.IsDisposed)
                 Apply(result);
         }
@@ -146,7 +160,6 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
             return;
         Info = info;
         missing.Clear();
-        Context.ApplyPermissions(new(info.CurrentRole, info.MyPersonId));
         ListError = null;
         RenderRows();
     }
@@ -156,8 +169,8 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
         var id = Selected?.Person.PersonId;
         Rows.Clear();
         var today = DateOnly.FromDateTime(DateTime.Now);
-        foreach (var person in (Info?.People ?? []).Where(p => IncludeInactive || (p.ValidFrom is null || p.ValidFrom <= today) && (p.ValidTo is null || p.ValidTo >= today)).OrderByDescending(p => p.PersonId == Context.Permissions.MyPersonId).ThenBy(p => p.DisplayOrder))
-            Rows.Add(new(person, person.PersonId == Context.Permissions.MyPersonId));
+        foreach (var person in (Info?.People ?? []).Where(p => IncludeInactive || (p.ValidFrom is null || p.ValidFrom <= today) && (p.ValidTo is null || p.ValidTo >= today)).OrderByDescending(p => p.PersonId == Context.Permissions?.MyPersonId).ThenBy(p => p.DisplayOrder))
+            Rows.Add(new(person, person.PersonId == Context.Permissions?.MyPersonId));
         Selected = Rows.FirstOrDefault(p => p.Person.PersonId == id);
         OnPropertyChanged(nameof(IsEmpty));
         OnPropertyChanged(nameof(EmptyText));
@@ -215,7 +228,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
         {
             try
             {
-                var result = IsDeleting ? await Context.Api.DeletePersonAsync(Context.Ledger.LedgerId, Editing!, Context.Token) : Editing is null ? await Context.Api.CreatePersonAsync(Context.Ledger.LedgerId, Creation!, Context.Token) : await Context.Api.UpdatePersonAsync(Context.Ledger.LedgerId, Editing, input!, IncludesPeriod, Context.Token);
+                var result = IsDeleting ? await Context.Api.DeletePersonAsync(Context.LedgerId, Editing!, Context.Token) : Editing is null ? await Context.Api.CreatePersonAsync(Context.LedgerId, Creation!, Context.Token) : await Context.Api.UpdatePersonAsync(Context.LedgerId, Editing, input!, IncludesPeriod, Context.Token);
                 Apply(result);
                 saved = !Context.IsDisposed;
                 creationUncertain = false;
@@ -248,8 +261,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
 
     public void ApplyFailure(PeopleRequestException error)
     {
-        Context.ApplyPermissions(error.Permissions);
-        if (error.StatusCode == HttpStatusCode.NotFound && error.Permissions?.CurrentRole is not null && Editing is not null)
+        if (error.StatusCode == HttpStatusCode.NotFound && CanView && Editing is not null)
             missing.Add(Editing.PersonId);
         NotifyState();
     }
@@ -324,7 +336,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
         Restored = false;
         OrderRows.Clear();
         foreach (var row in people)
-            OrderRows.Add(new(row, row.PersonId == Context.Permissions.MyPersonId));
+            OrderRows.Add(new(row, row.PersonId == Context.Permissions?.MyPersonId));
         originalOrder = OrderRows.Select(row => row.Person.PersonId).ToArray();
         SelectedOrder = null;
         NotifyState();
@@ -359,7 +371,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
         {
             try
             {
-                Apply(await Context.Api.SavePeopleOrderAsync(Context.Ledger.LedgerId, revision, ids, Context.Token));
+                Apply(await Context.Api.SavePeopleOrderAsync(Context.LedgerId, revision, ids, Context.Token));
                 FinishOrder();
             }
             catch (PeopleRequestException error)
@@ -421,7 +433,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
 
     public async Task ResumeAsync(CancellationToken token)
     {
-        var people = await Context.Api.ListPeopleAsync(Context.Ledger.LedgerId, token);
+        var people = await Context.Api.ListPeopleAsync(Context.LedgerId, token);
         token.ThrowIfCancellationRequested();
         Apply(people);
 
@@ -433,7 +445,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
             for (var i = 0; i < OrderRows.Count; i++)
             {
                 var previous = OrderRows[i].Person;
-                OrderRows[i] = new(latest.GetValueOrDefault(previous.PersonId) ?? previous, previous.PersonId == Context.Permissions.MyPersonId);
+                OrderRows[i] = new(latest.GetValueOrDefault(previous.PersonId) ?? previous, previous.PersonId == Context.Permissions?.MyPersonId);
             }
 
             SelectedOrder = OrderRows.FirstOrDefault(row => row.Person.PersonId == selectedId);

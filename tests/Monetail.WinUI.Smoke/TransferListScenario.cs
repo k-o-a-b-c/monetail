@@ -24,7 +24,7 @@ public partial class App
         using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
         var masters = new PaymentServer(); var transfers = new List<Uri>(); var receipts = new List<Uri>();
         var count = 0; var fail = false; var invalidCursor = false;
-        fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People())); fixture.PaymentsHandler = masters.HandleAsync;
+        fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People())); fixture.UsePaymentPermissions(masters); fixture.PaymentsHandler = masters.HandleAsync;
         fixture.ReceiptsHandler = (request, _) => { receipts.Add(request.RequestUri!); return Task.FromResult(PaymentServer.Json(new ReceiptListInfo([], null))); };
         fixture.TransfersHandler = (request, _) =>
         {

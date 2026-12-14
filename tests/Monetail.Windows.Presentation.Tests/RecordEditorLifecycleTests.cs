@@ -143,7 +143,8 @@ public sealed class RecordEditorLifecycleTests
         Assert.False(model.CanRetryPendingWrite);
         f.PaymentRole = role;
         f.PaymentMapped = false;
-        Assert.NotNull(await model.LoadRecoveryMastersAsync(default));
+        await f.Context.Api.GetLedgerAsync(f.Context.LedgerId);
+        Assert.True(await model.LoadRecoveryMastersAsync(default));
 
         Assert.True(model.Editor.IsReadOnly);
         Assert.Equal(canReplay, model.CanRetryPendingWrite);
@@ -188,7 +189,7 @@ public sealed class RecordEditorLifecycleTests
     [Theory]
     [InlineData("Viewer", true)]
     [InlineData("Editor", false)]
-    public async Task RecoveryUsesPaymentPermissionsNewerThanTheLedgerGet(string role, bool mapped)
+    public async Task RecoveryConfirmsMismatchingPaymentPermissionsThroughLedgerGet(string role, bool mapped)
     {
         using var f = new Fixture();
         var receipt = await ReceiptEditorViewModel.OpenAsync(f.Context, null, default);
@@ -203,8 +204,8 @@ public sealed class RecordEditorLifecycleTests
 
         Assert.True(receipt.IsReadOnly);
         Assert.True(transfer.Editor.IsReadOnly);
-        Assert.Equal(role, transfer.CurrentMethods!.CurrentRole);
-        Assert.Equal(mapped ? f.Person : (Guid?)null, transfer.CurrentMethods.MyPersonId);
+        Assert.Equal(role, f.Context.Api.LedgerPermissions(f.Context.LedgerId)?.CurrentRole);
+        Assert.Equal(mapped ? f.Person : (Guid?)null, f.Context.Api.LedgerPermissions(f.Context.LedgerId)?.MyPersonId);
     }
 
     private sealed class Fixture : IDisposable
@@ -243,6 +244,8 @@ public sealed class RecordEditorLifecycleTests
                         response.Headers.Location = new($"/ledgers/{ledger:D}/transfers/{Saved.TransferId:D}", UriKind.Relative);
                     return response;
                 }
+                if (path == $"/ledgers/{ledger:N}")
+                    return Json(new LedgerInfo(ledger, "家計簿", PaymentRole, Guid.NewGuid().ToString(), PaymentMapped ? Person : null));
                 Reads.Add(path);
                 if (FailMasters)
                     return new(HttpStatusCode.ServiceUnavailable);
@@ -251,7 +254,7 @@ public sealed class RecordEditorLifecycleTests
                 if (path.EndsWith("/payment-methods"))
                     return Json(Payments());
                 if (path.EndsWith("/categories"))
-                    return Json(new CategoriesInfo([new(Category, "科目", "Expense", "Exempt", null, null, 0, Guid.NewGuid())], Guid.NewGuid(), "Admin"));
+                    return Json(new CategoriesInfo([new(Category, "科目", "Expense", "Exempt", null, null, 0, Guid.NewGuid())], Guid.NewGuid(), PaymentRole));
                 if (path.EndsWith("/tax-rates"))
                     return Json(new
                     {
@@ -260,9 +263,10 @@ public sealed class RecordEditorLifecycleTests
                 throw new InvalidOperationException(path);
             }));
             var api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, new Tokens()), http);
+            api.Masters.ConfirmPermissions(api.Masters.Capture(), ledger, new("Admin", Person), default);
             Context = new(api, ledger, Guid.NewGuid(), endpoint.Value, default);
         }
-        private PeopleInfo People() => new([new(Person, "本人", null, null, 0, Guid.NewGuid())], Person, "Admin", Guid.NewGuid());
+        private PeopleInfo People() => new([new(Person, "本人", null, null, 0, Guid.NewGuid())], PaymentMapped ? Person : null, PaymentRole, Guid.NewGuid());
         private PaymentMethodsInfo Payments() => new([new(From, Person, "現金", 0, null, null, Guid.NewGuid()), new(To, Person, "銀行", 1, null, null, Guid.NewGuid())], [new(Person, Guid.NewGuid())], PaymentMapped ? Person : null, PaymentRole);
         internal TransferEditorViewModel Transfer()
         {

@@ -18,7 +18,7 @@ public partial class App
         var categories = new CategoryServer();
         fixture.CategoriesHandler = categories.HandleAsync;
         var payments = new PaymentServer();
-        fixture.PaymentsHandler = payments.HandleAsync;
+        fixture.UsePaymentPermissions(payments); fixture.PaymentsHandler = payments.HandleAsync;
         fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(payments.People()));
         var id = Guid.NewGuid();
         var groupId = Guid.NewGuid();

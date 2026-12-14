@@ -13,18 +13,32 @@ internal sealed class ManagementTestContext : IDisposable
     private readonly HttpClient http;
     public ManagementContext Context { get; }
     public List<(HttpMethod Method, string Path, string? Body)> Requests { get; } = [];
-    public ManagementTestContext(Func<HttpRequestMessage, HttpResponseMessage> respond, string role = "Admin")
+    public PeoplePermissions ConfirmedPermissions { get; set; }
+    public ManagementTestContext(Func<HttpRequestMessage, HttpResponseMessage> respond, string role = "Admin", Guid? person = null)
     {
+        var ledger = Guid.NewGuid();
+        ConfirmedPermissions = new(role, person);
         var endpoint = ApiEndpoint.Parse("https://synthetic-api.example");
         http = new(new Handler(request =>
         {
+            if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == $"/ledgers/{ledger:N}")
+                return Json(new LedgerInfo(ledger, "家計簿", ConfirmedPermissions.CurrentRole!, Guid.NewGuid().ToString(), ConfirmedPermissions.MyPersonId));
             Requests.Add((request.Method, request.RequestUri!.AbsolutePath, request.Content?.ReadAsStringAsync().GetAwaiter().GetResult()));
             return respond(request);
         }));
         var api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, new Store()), http);
-        Context = new(api, new(Guid.NewGuid(), "家計簿", role, "r", null),
+        api.Masters.ConfirmPermissions(api.Masters.Capture(), ledger, ConfirmedPermissions, default);
+        Context = new(api, ledger, "家計簿",
             Guid.NewGuid(), endpoint.Value, ExecuteAsync);
     }
+    public void SetPermissions(string role, Guid? person)
+    {
+        ConfirmedPermissions = new(role, person);
+        var cache = Context.Api.Masters;
+        cache.ConfirmPermissions(cache.Capture(), Context.LedgerId, ConfirmedPermissions, default);
+        Context.RefreshPermissions();
+    }
+
     private async Task ExecuteAsync(Func<Task> action, Action<string>? failed)
     {
         Context.IsBusy = true;

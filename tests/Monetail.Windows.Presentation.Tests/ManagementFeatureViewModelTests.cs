@@ -69,7 +69,7 @@ public sealed class ManagementFeatureViewModelTests
     [InlineData("Viewer", false)]
     public void CategoryRoleAndOrderCommandsAreIndependentFromSelection(string role, bool writable)
     {
-        using var fixture = new ManagementTestContext(_ => throw new InvalidOperationException());
+        using var fixture = new ManagementTestContext(_ => throw new InvalidOperationException(), role);
         using var model = new CategoriesManagementViewModel(fixture.Context);
         model.Apply(Categories with { CurrentRole = role });
         Assert.Equal(writable, model.AddCommand.CanExecute(null));
@@ -91,7 +91,7 @@ public sealed class ManagementFeatureViewModelTests
         var calls = 0;
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
             ? request.RequestUri!.AbsolutePath.EndsWith("/people") ? Json(new PeopleInfo([person], mine, "Admin", Guid.NewGuid())) : Json(state)
-            : ++calls == 1 ? new(HttpStatusCode.ServiceUnavailable) : Json(new { paymentMethodId = method.PaymentMethodId, state.PaymentMethods, state.OwnerOrderRevisions, state.MyPersonId, state.CurrentRole }));
+            : ++calls == 1 ? new(HttpStatusCode.ServiceUnavailable) : Json(new { paymentMethodId = method.PaymentMethodId, state.PaymentMethods, state.OwnerOrderRevisions, state.MyPersonId, state.CurrentRole }), person: mine);
         using var model = new PaymentMethodsManagementViewModel(fixture.Context);
         await model.LoadAsync(default);
         Assert.Single(model.Groups);
@@ -116,7 +116,8 @@ public sealed class ManagementFeatureViewModelTests
         Assert.Same(creation, model.Creation);
         Assert.Equal(fixture.Requests.Where(r => r.Method == HttpMethod.Post).First().Body, fixture.Requests[^1].Body);
         model.CloseEditor();
-        model.Apply(state with { CurrentRole = "Editor" });
+        fixture.SetPermissions("Editor", mine);
+        model.Apply(state);
         Assert.True(model.OrderCommand.CanExecute(mine));
         Assert.False(model.OrderCommand.CanExecute(other));
     }
@@ -138,7 +139,7 @@ public sealed class ManagementFeatureViewModelTests
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
             ? request.RequestUri!.AbsolutePath.EndsWith("/people")
                 ? Json(new PeopleInfo(people, state.MyPersonId, state.CurrentRole, Guid.NewGuid())) : Json(state)
-            : new(HttpStatusCode.ServiceUnavailable), initialRole);
+            : new(HttpStatusCode.ServiceUnavailable), initialRole, mine);
         using var model = new PaymentMethodsManagementViewModel(fixture.Context);
         await model.LoadAsync(default);
         await model.AddCommand.ExecuteAsync(null);
@@ -152,7 +153,7 @@ public sealed class ManagementFeatureViewModelTests
         var writes = fixture.Requests.Where(request => request.Method == HttpMethod.Post).ToArray();
         Assert.Single(writes);
         state = state with { CurrentRole = "Editor", MyPersonId = remapped ? other : mine };
-        fixture.Context.Rebind(fixture.Context.Ledger with { Role = state.CurrentRole, MyPersonId = state.MyPersonId }, fixture.Context.Api);
+        fixture.SetPermissions(state.CurrentRole, state.MyPersonId);
         await model.ResumeAsync(default);
         Assert.Equal(chosen, model.ChosenOwner);
         Assert.Equal(people.Single(person => person.PersonId == chosen).Name, model.OwnerName);
@@ -175,14 +176,14 @@ public sealed class ManagementFeatureViewModelTests
         var people = new PeopleInfo([new(owner, "本人", null, null, 0, Guid.NewGuid())], owner, "Editor", Guid.NewGuid());
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Post
             ? throw new HttpRequestException("応答を取得できません")
-            : request.RequestUri!.AbsolutePath.EndsWith("/people", StringComparison.Ordinal) ? Json(people) : Json(payment), "Editor");
+            : request.RequestUri!.AbsolutePath.EndsWith("/people", StringComparison.Ordinal) ? Json(people) : Json(payment), "Editor", owner);
         using var model = new PaymentMethodsManagementViewModel(fixture.Context);
         await model.LoadAsync(default);
         await model.AddCommand.ExecuteAsync(null);
         model.Name = "同じ要求";
         Assert.False(await model.SaveEditorAsync(null, null));
         var request = model.Creation;
-        fixture.Context.Rebind(fixture.Context.Ledger with { MyPersonId = owner }, fixture.Context.Api);
+        fixture.ConfirmedPermissions = new("Editor", null);
         payment = payment with { MyPersonId = null, OwnerOrderRevisions = [] };
 
         await model.ResumeAsync(default);
@@ -206,10 +207,11 @@ public sealed class ManagementFeatureViewModelTests
         model.Apply(Categories);
         await model.AddCommand.ExecuteAsync(null);
         model.Name = "保持";
+        fixture.ConfirmedPermissions = new("Viewer", null);
 
         await model.ResumeAsync(default);
 
-        Assert.Equal("Viewer", fixture.Context.Permissions.CurrentRole);
+        Assert.Equal("Viewer", fixture.Context.Permissions?.CurrentRole);
         Assert.Equal("保持", model.Name);
         Assert.False(model.CanSave);
     }
