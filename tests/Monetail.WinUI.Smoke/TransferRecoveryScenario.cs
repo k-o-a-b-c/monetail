@@ -329,6 +329,18 @@ public partial class App
                 masters.Mapped = role != "Unmapped";
             }
             server.WriteError = null;
+            if (role == "Removed")
+            {
+                var model = TransferView.ViewModel;
+                fixture.RejectSession = fixture.RejectAuthentication = false;
+                fixture.CompleteLogin = true;
+                await InvokeAsync(() => Find<Button>(root, "LoginButton"));
+                await Wait(() => Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
+                await fixture.CallbackTask!;
+                Check(TransferEditing is null && model?.PendingRequest is null && server.Writes.Count == 1,
+                    "参加解除が確定したら振替の入力と不変要求を破棄し、再送しない");
+                continue;
+            }
             await CompleteTransferLogin(fixture, root);
             Check(ReferenceEquals(editor, TransferEditing) && editor.IsReadOnly && editor.Revision == saved.Revision && editor.Draft.Amount == 2000 &&
                 Find<Button>(root, "TransferSave").Visibility == Visibility.Collapsed && Find<Button>(root, "TransferWriteRetry").Visibility == Visibility.Collapsed && Find<Button>(root, "TransferMasterRetry").Visibility == Visibility.Collapsed && server.Writes.Count == 1,
@@ -367,6 +379,8 @@ public partial class App
         await InvokeAsync(() => Find<Button>(root, "TransferWriteRetry"));
         await Wait(() => Visible(root, "LoginPage"));
         server.WriteError = null;
+        masters.Role = "Editor";
+        masters.Mapped = false;
         await CompleteTransferLogin(fixture, root);
         Check(Equals(TransferView.ViewModel?.IsUnknown, true) && ReferenceEquals(pending, TransferView.ViewModel?.PendingRequest) && server.Rows.Count == 1 && server.Writes.Count == 2 && server.Details == 0,
             "結果不明の再送中に401となっても結果不明と同じ元要求を保持し、再認証だけでは再送・詳細GETしない");
@@ -391,7 +405,7 @@ public partial class App
         await Wait(() => server.Suggestions > 0);
         var editor = TransferEditing;
         // 他の認証操作からの失効通知を模倣し、要求待機中の専用退避経路だけを検証する。
-        typeof(MainWindow).GetMethod("StopTransferAuthentication", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(originalWindow, null);
+        typeof(MainWindow).GetMethod("StopEditorAuthentication", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(originalWindow, null);
         await Wait(() => Visible(root, "LoginPage"));
         server.SuggestionGate.SetResult(true);
         await Settle();

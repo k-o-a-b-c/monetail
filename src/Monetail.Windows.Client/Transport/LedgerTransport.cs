@@ -7,7 +7,7 @@ using System.Text.Json;
 namespace Monetail.Windows.Client.Transport;
 
 /// <summary>家計簿の表示に必要な、サーバーで検証された情報を保持する。</summary>
-public sealed record LedgerInfo(Guid LedgerId, string Name, string Role, string Revision);
+public sealed record LedgerInfo(Guid LedgerId, string Name, string Role, string Revision, Guid? MyPersonId);
 
 /// <summary>通信自体は成立した家計簿操作の拒否を表す。サーバー本文は表示しない。</summary>
 public sealed class LedgerRequestException(HttpStatusCode statusCode) : DefiniteApiResponseException("家計簿の操作を完了できませんでした。")
@@ -17,6 +17,8 @@ public sealed class LedgerRequestException(HttpStatusCode statusCode) : Definite
 
 public sealed partial class MonetailApiClient
 {
+    private static readonly JsonDocumentOptions LedgerJson = new() { AllowDuplicateProperties = false };
+
     public async Task<LedgerDestination> StartLedgersAsync(CancellationToken token = default)
     {
         var previous = await Session.ExecuteAuthenticatedAsync(OpenLastLedgerAsync, token);
@@ -32,7 +34,7 @@ public sealed partial class MonetailApiClient
             var bytes = await SendAsync(HttpMethod.Get, "ledgers", accessToken, cancellation);
             try
             {
-                using var document = JsonDocument.Parse(bytes);
+                using var document = JsonDocument.Parse(bytes, LedgerJson);
                 if (document.RootElement.ValueKind != JsonValueKind.Array) throw new ApiConnectionException();
                 var ledgers = document.RootElement.EnumerateArray().Select(ReadLedger).ToArray();
                 if (ledgers.Select(row => row.LedgerId).Distinct().Count() != ledgers.Length) throw new ApiConnectionException();
@@ -43,7 +45,7 @@ public sealed partial class MonetailApiClient
 
     private async Task<LedgerInfo?> OpenLastLedgerAsync(string accessToken, CancellationToken token)
     {
-        using var document = Parse(await SendAsync(HttpMethod.Post, "ledgers/open-last", accessToken, token));
+        using var document = Parse(await SendAsync(HttpMethod.Post, "ledgers/open-last", accessToken, token), LedgerJson);
         if (!document.RootElement.TryGetProperty("ledger", out var ledger)) throw new ApiConnectionException();
         return ledger.ValueKind == JsonValueKind.Null ? null : ReadLedger(ledger);
     }
@@ -52,16 +54,25 @@ public sealed partial class MonetailApiClient
         Session.ExecuteAuthenticatedAsync(async (accessToken, cancellation) =>
         {
             using var document = Parse(await SendAsync(HttpMethod.Post, "ledgers", accessToken, cancellation,
-                JsonContent.Create(new { name = draft.Name, requestId = draft.RequestId })));
+                JsonContent.Create(new { name = draft.Name, requestId = draft.RequestId })), LedgerJson);
             return ReadLedger(document.RootElement);
         }, token);
 
+    public Task<LedgerInfo> GetLedgerAsync(Guid ledgerId, CancellationToken token = default) =>
+        ReadLedgerAsync(HttpMethod.Get, $"ledgers/{ledgerId:N}", ledgerId, token);
+
     public Task<LedgerInfo> OpenLedgerAsync(Guid ledgerId, CancellationToken token = default) =>
+        ReadLedgerAsync(HttpMethod.Post, $"ledgers/{ledgerId:N}/open", ledgerId, token);
+
+    private Task<LedgerInfo> ReadLedgerAsync(HttpMethod method, string path, Guid ledgerId, CancellationToken token) =>
         Session.ExecuteAuthenticatedAsync(async (accessToken, cancellation) =>
         {
-            using var document = Parse(await SendAsync(HttpMethod.Post, $"ledgers/{ledgerId:N}/open", accessToken, cancellation));
+            var bytes = await SendResponseAsync(method, path, accessToken, cancellation, ReadBoundedAsync,
+                successStatus: HttpStatusCode.OK);
+            using var document = Parse(bytes, LedgerJson);
             var ledger = ReadLedger(document.RootElement);
-            if (ledger.LedgerId != ledgerId) throw new ApiConnectionException();
+            if (ledger.LedgerId != ledgerId)
+                throw new ApiConnectionException();
             return ledger;
         }, token);
 
@@ -71,7 +82,17 @@ public sealed partial class MonetailApiClient
             !Guid.TryParse(String(json, "ledgerId"), out var id) || id == Guid.Empty ||
             String(json, "name") is not { Length: > 0 and <= 100 } name || string.IsNullOrWhiteSpace(name) ||
             String(json, "role") is not ("Viewer" or "Editor" or "Admin") ||
-            !Guid.TryParse(String(json, "revision"), out _)) throw new ApiConnectionException();
-        return new LedgerInfo(id, name, String(json, "role")!, String(json, "revision")!);
+            String(json, "revision") is not { } revision || !Guid.TryParse(revision, out var version) || version == Guid.Empty ||
+            !json.TryGetProperty("myPersonId", out var person))
+            throw new ApiConnectionException();
+
+        Guid? myPersonId = null;
+        if (person.ValueKind != JsonValueKind.Null)
+        {
+            if (person.ValueKind != JsonValueKind.String || !Guid.TryParse(person.GetString(), out var mapped) || mapped == Guid.Empty)
+                throw new ApiConnectionException();
+            myPersonId = mapped;
+        }
+        return new LedgerInfo(id, name, String(json, "role")!, revision, myPersonId);
     }
 }

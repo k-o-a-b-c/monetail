@@ -13,6 +13,7 @@ public sealed partial class ManagementPage : Page
     public bool CanRestoreAuthentication => Feature?.CanRestoreAuthentication == true;
 
     public event EventHandler? ReturnRequested;
+    public bool ShouldReturnAfterRecovery => Feature is ParticipantsPage { CanStay: false, HasDialog: false };
     private IManagementFeature? Feature => DetailsHost.Content as IManagementFeature;
 
     public ManagementPage() => InitializeComponent();
@@ -102,12 +103,12 @@ public sealed partial class ManagementPage : Page
         return true;
     }
 
-    public async Task ResumeAsync(string? denied, CancellationToken token)
-    {
-        if (Feature is { } feature)
-            await feature.ResumeAsync(denied, token);
-        ViewModel.Context.IsSuspended = false;
-    }
+    public Task ResumeAsync(CancellationToken token, Action reveal) =>
+        Feature!.ResumeAsync(token, () =>
+        {
+            reveal();
+            ViewModel.Context.IsSuspended = false;
+        });
 
     private void ReturnFromFeature(object? sender, EventArgs args) => ReturnRequested?.Invoke(this, EventArgs.Empty);
 

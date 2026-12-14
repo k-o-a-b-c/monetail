@@ -68,10 +68,13 @@ public sealed partial class CategoriesPage : Page, IManagementFeature
         dialog?.Suspend();
     }
 
-    public async Task ResumeAsync(string? denied, CancellationToken token)
+    public async Task ResumeAsync(CancellationToken token, Action reveal)
     {
         await dialogTask;
-        await ViewModel.ResumeAsync(denied, token);
+        token.ThrowIfCancellationRequested();
+        await ViewModel.ResumeAsync(token);
+        token.ThrowIfCancellationRequested();
+        reveal();
         suspended = false;
         if (dialog is not null)
             dialogTask = ShowDialogAsync(dialog);

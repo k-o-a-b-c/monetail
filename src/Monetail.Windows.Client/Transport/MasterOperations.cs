@@ -1,3 +1,4 @@
+using System.Net;
 using Monetail.Windows.Authentication;
 using Monetail.Windows.Client.Ledgers;
 
@@ -44,6 +45,16 @@ public sealed partial class MonetailApiClient
         var current = Masters.UpdateRecovery(generation, ledger, people, payments, null, token);
         return (current.People, current.Payments);
     }
+
+    public static bool IsRecoveryPermissionFailure(Exception error) => (error switch
+    {
+        PeopleRequestException people => people.StatusCode,
+        CategoryRequestException category => category.StatusCode,
+        PaymentMethodRequestException payment => payment.StatusCode,
+        ParticipantRequestException participant => participant.StatusCode,
+        TaxRateRequestException tax => tax.StatusCode,
+        _ => (HttpStatusCode?)null
+    }) is HttpStatusCode.Forbidden or HttpStatusCode.NotFound;
 
     private Task<T> FetchMasterAsync<T>(MasterCache.Generation generation,
         Func<string, CancellationToken, Task<T>> operation, CancellationToken token) =>

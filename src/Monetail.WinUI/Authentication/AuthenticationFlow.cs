@@ -18,6 +18,7 @@ internal sealed class AuthenticationFlow(
     Func<Func<Task>, Action<string>, Task> execute,
     Func<bool> canOperate,
     Func<AuthenticatedAccount, CancellationToken, bool, Task> authenticated,
+    Action endpointConfirmed,
     Action<string?> loginRequired,
     Func<Task> changeConnection,
     Action<string?> notice,
@@ -44,6 +45,7 @@ internal sealed class AuthenticationFlow(
                 ShowConnectionSetup();
                 return false;
             }
+            endpointConfirmed();
             if (!connection.Session.HasSavedAuthentication())
             {
                 loginRequired(null);
@@ -97,9 +99,6 @@ internal sealed class AuthenticationFlow(
             AuthenticationRejectedException or AuthenticationContextChangedException or LedgerRequestException or
             IOException or UnauthorizedAccessException or CryptographicException or SocketException;
 
-    // 401復帰は先に元の画面を表示してマスタ取得を続けるため、Page解放だけで中断しない。
-    public void KeepRecoveryReadAlive() => readCancellation = null;
-
     private CancellationTokenSource ConnectionTimeout()
     {
         var timeout = CancellationTokenSource.CreateLinkedTokenSource(windowLifetime);
@@ -131,6 +130,7 @@ internal sealed class AuthenticationFlow(
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(readToken);
                 using var cancellation = token.Register(timeout.Cancel);
                 await connection.ConnectAsync(candidate, timeout.Token);
+                endpointConfirmed();
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
@@ -166,6 +166,12 @@ internal sealed class AuthenticationFlow(
             return;
         retry = repeat;
         ShowPage(typeof(FailurePage), message);
+    }
+
+    public void ShowRecoveryFailure(string message, Func<CancellationToken, Task> resume)
+    {
+        Task Repeat() => RunConnectionReadAsync(resume, Repeat);
+        ShowFailure(message, Repeat);
     }
 
     public void SetOperationsEnabled()
@@ -239,6 +245,7 @@ internal sealed class AuthenticationFlow(
             try
             {
                 connection.ReloadEndpointForLogin();
+                endpointConfirmed();
                 AuthenticatedAccount? account;
                 await using (var login = await connection.Authentication.BeginLoginAsync(cancellation.Token))
                 {

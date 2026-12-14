@@ -61,7 +61,7 @@
 
 `MonetailApiClient.StartLedgersAsync` は前回の家計簿を開き、履歴なしの場合に所属一覧を取得し、Shellは[認証後の画面遷移](../specs/winui/features/ledger-onboarding.md#認証後の画面遷移)と現在の家計簿を調停する。起動時と管理・設定で共用する一覧は表示・選択・操作通知を担当し、追加・編集のダイアログは必要時に生成する。作成の入力と要求IDはClientの下書きで扱う。
 
-家計簿一覧・管理の認証復帰は、Shellが本人・接続先を照合して元の画面へ引き渡す。退避する追加・編集と並び順変更の状態は、対象家計簿の現在の参加・権限の確認と分けて保持する。復帰の可否と操作条件は[家計簿画面の認証復帰](../specs/winui/features/ledger-onboarding.md#認証失効と復帰)を正本とする。現行実装との差は[画面台帳](../specs/winui/screen-inventory.md#起動認証家計簿)を参照する。
+レシート・振替・管理の認証復帰は `MainWindow` が調停する。保持中の本人・接続先・家計簿を照合し、`MonetailApiClient.GetLedgerAsync` で現在の参加・権限を確認する。 後続の一覧・マスタ応答が操作者情報を返した場合は、その値で復帰可否を判定する。後続取得が403・404で拒否された場合は個別GETで参加・権限を再確認する。画面を維持したまま現在のAPIを渡し、ViewModelは機能固有の入力、不変要求、一覧・マスタ読取、操作可否を所有する。Pageはダイアログと入力位置を復元する。破棄と再試行は[認証復帰の画面仕様](../specs/winui/features/connection.md#認証失効復帰)に従う。
 
 ## 記録ホームと一覧
 
@@ -120,7 +120,7 @@
 
 `ReceiptEditorPage`と`TransferEditorPage`を必要時に生成する。Pageは確認ダイアログ、フォーカス・選択・スクロール、未確定文字列、候補の表示を所有する。既存EditorViewModelは操作可能状態、検証表示、通信・復帰の調整を行う。`RecordEditorContext`は現在のApi/Session/Masters、本人・家計簿・接続先、Window寿命を渡し、入力の複製を持たない。
 
-通常離脱の確認を取り消したらNavigateせず、元のPageを維持する。確定した離脱ではPage・購読・読取を解放して、保持中の一覧VMへ戻る。401では元のPage・VM・実入力コントロールを維持する。復帰時に現在のコンテキストを再接続し、Pageが入力位置を復元する。破棄条件・再取得・再試行は[認証復帰の画面仕様](../specs/winui/features/connection.md#編集中の認証失効と復帰)に従う。終了確認はShellで一度だけ行う。
+通常離脱の確認を取り消したらNavigateせず、元のPageを維持する。確定した離脱ではPage・購読・読取を解放して、保持中の一覧VMへ戻る。確定401・認証コンテキスト変更での退避では元のPage・VM・実入力コントロールを非表示で維持する。復帰時に現在のコンテキストを再接続し、Pageが入力位置を復元する。破棄条件・再取得・再試行は[認証復帰の画面仕様](../specs/winui/features/connection.md#編集中の認証失効と復帰)に従う。終了確認はShellで一度だけ行う。
 
 - **レシート**：`ReceiptEditorState`と親・明細Draft、反映済みGroupsを使う。Local Keyと保存済みIDを区別し、保留中の切替は`PendingTransition`／`ResolveTransition`で適用・破棄・取消を扱う。`ReceiptDetailInput`が入力中の数値文字列を保持する。マスタ・税率の再取得と表示だけで保存済み実税率や版を変えない。計算は`ReceiptCalculationDisplay`／`ReceiptCalculations`を介して[共通計算](api.md#共通計算の参照関係工程6-d4-b実装済み)を使い、反映済み明細を対象とする。画面からの全体保存は[画面台帳](../specs/winui/screen-inventory.md)を参照。
 - **振替**：`TransferEditorState`と`TransferDraft`は、支払方法の既存・手動・自動補完の由来を区別する。名前・日付・指定元と処理寿命を照合して遅延補完を拒否する。VMは`TransferWriteRequest`を同じ参照で保持し、結果不明時は利用者の明示操作で再送する。401からの復帰では自動書込・詳細再取得を行わない。409の最新内容は利用者確認後だけ採用する。書込結果不明と読取取消を区別し、保存後は保持した一覧VMへ検索条件と保存行を渡す。

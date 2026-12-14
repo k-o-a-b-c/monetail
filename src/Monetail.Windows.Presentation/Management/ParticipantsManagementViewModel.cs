@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Net;
+using Monetail.Windows.Authentication;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Monetail.Windows.Client.Ledgers;
@@ -23,6 +24,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     public ParticipantPersonChoice[] PersonChoices { get; private set; } = [];
 
     private bool editorDenied, accessDenied;
+    private bool invitationResultUnknown;
     private CancellationToken readToken;
     [ObservableProperty]
     public partial bool IsInvitations { get; private set; }
@@ -62,6 +64,8 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     public bool HasEditor => Editing is not null;
     public bool HasLatest => Latest is not null;
     public bool IsSelf => Editing?.Member.AccountId == Context.AccountId;
+    public bool RecoveryReadOnly => editorDenied && (!CanManage || Editing is { } edit &&
+        Info?.Members.Any(row => row.AccountId == edit.Member.AccountId) == false);
     public bool CanSave => Context.CanOperate && CanManage && !editorDenied && !HasLatest && HasEditor;
     public bool CanCancelInvitation => Context.CanOperate && CanManage && Cancelling is not null;
     public bool CanRestoreAuthentication => HasEditor && !IsExcluding || IsInvitations && InvitationDraft is not null;
@@ -319,8 +323,19 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
             {
                 var result = await Context.Api.CreateInvitationAsync(Context.Ledger.LedgerId, InvitationDraft, Context.Token);
                 InvitationDraft = null;
+                invitationResultUnknown = false;
                 ApplyInvitations(result);
                 InvitationNotice = "招待リンクを発行しました。";
+            }
+            catch (AuthenticationContextChangedException)
+            {
+                invitationResultUnknown = true;
+                throw;
+            }
+            catch (ApiConnectionException)
+            {
+                invitationResultUnknown = true;
+                InvitationNotice = "保存結果を確認できませんでした。同じ要求で再試行してください。";
             }
             catch (ParticipantRequestException error)
             {
@@ -388,31 +403,62 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         IsInvitations = false;
     }
 
-    public async Task ResumeAsync(string? denied, CancellationToken token)
+    public void DropAdminData()
     {
-        if (denied is null && Context.Ledger.Role == "Admin")
+        accessDenied = editorDenied = true;
+        Info = null;
+        Latest = null;
+        Rows.Clear();
+        Invitations = null;
+        InvitationRows.Clear();
+        InvitationDraft = null;
+        InvitationNotice = invitationResultUnknown
+            ? "保存結果を確認できませんでした。現在の権限では再試行できません"
+            : null;
+        invitationResultUnknown = false;
+        if (HasEditor)
+            EditorError = "現在の権限では保存できません。未保存の入力は残しています。";
+        NotifyState();
+    }
+
+    public async Task ResumeAsync(CancellationToken token)
+    {
+        if (Context.Permissions.CurrentRole != "Admin")
         {
-            try
+            DropAdminData();
+            return;
+        }
+
+        if (HasEditor)
+        {
+            var members = await Context.Api.ListMembersAsync(Context.Ledger.LedgerId, token);
+            token.ThrowIfCancellationRequested();
+            if (members.CurrentAccountId != Context.AccountId)
+                throw new ApiConnectionException();
+            if (members.CurrentRole != "Admin")
             {
-                if (HasEditor)
-                    Apply(await Context.Api.ListMembersAsync(Context.Ledger.LedgerId, token));
-                else
-                    ApplyInvitations(await Context.Api.ListInvitationsAsync(Context.Ledger.LedgerId, token));
+                Context.ApplyPermissions(new(members.CurrentRole, members.Members.Single(row => row.AccountId == Context.AccountId).PersonId));
+                DropAdminData();
+                return;
             }
-            catch (ParticipantRequestException error) when (error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
+
+            Apply(members);
+            if (Editing is { } edit && !members.Members.Any(row => row.AccountId == edit.Member.AccountId))
             {
-                ApplyFailure(error);
-                denied = "現在の権限では保存できません。未保存の入力は残しています。";
+                editorDenied = true;
+                Latest = null;
+                EditorError = "この参加者は除外されています。未保存の入力は残しています。";
             }
+            else if (!editorDenied)
+                EditorError = "未保存の入力と元の更新版を復元しました。内容を確認して保存してください。";
         }
         else
-            denied ??= "現在の権限では保存できません。未保存の入力は残しています。";
-        if (denied is not null)
-            accessDenied = editorDenied = true;
-        if (HasEditor)
-            EditorError = denied ?? "未保存の入力と元の更新版を復元しました。内容を確認して保存してください。";
-        else
+        {
+            var invitations = await Context.Api.ListInvitationsAsync(Context.Ledger.LedgerId, token);
+            token.ThrowIfCancellationRequested();
+            ApplyInvitations(invitations);
             InvitationNotice = "未完了の発行要求を復元しました。再試行には同じ要求IDを使います。";
+        }
         NotifyState();
     }
 
@@ -425,6 +471,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
             nameof(HasLatest),
             nameof(IsSelf),
             nameof(CanSave),
+            nameof(RecoveryReadOnly),
             nameof(CanCancelInvitation),
             nameof(CanRestoreAuthentication),
             nameof(HasInvitationDraft),

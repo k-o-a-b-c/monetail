@@ -231,7 +231,7 @@ public partial class App
     }
     private async Task CheckReceiptRecoveryPermissions()
     {
-        foreach (var role in new[] { "Viewer", "unmapped", "other-owner", "removed", "Editor" })
+        foreach (var role in new[] { "Viewer", "unmapped", "other-owner", "removed", "removed-then-401", "removed-during-masters", "Editor" })
         {
             using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
             var server = new ReceiptRecoveryServer(fixture);
@@ -252,11 +252,38 @@ public partial class App
                 var current = server.Payments.Rows.First(p => p.PaymentMethodId == editor.Header.PaymentMethodId);
                 server.Payments.Rows[server.Payments.Rows.IndexOf(current)] = current with { OwnerPersonId = server.Payments.Mine };
             }
-            fixture.CannotOpenLedger = role == "removed";
+            fixture.CannotOpenLedger = role is "removed" or "removed-then-401";
+            fixture.RejectMembershipAfterRemoval = role == "removed-then-401";
+            if (role == "removed-during-masters")
+            {
+                fixture.PeopleHandler = (_, _) =>
+                {
+                    fixture.CannotOpenLedger = true;
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+                };
+            }
+
+            if (fixture.CannotOpenLedger || role == "removed-during-masters")
+            {
+                var page = ((Frame)root.FindName("WorkspaceHost")).Content as Monetail.WinUI.Views.Receipts.ReceiptEditorPage;
+                fixture.RejectSession = fixture.RejectAuthentication = false;
+                fixture.CompleteLogin = true;
+                await InvokeAsync(() => Find<Button>(root, "LoginButton"));
+                var destination = fixture.RejectMembershipAfterRemoval ? "LoginPage" : "LedgerChoicePage";
+                await Wait(() => fixture.Requests.Contains("/ledgers") && Visible(root, destination) && Equals(TransferRuntime("busy"), false));
+                await fixture.CallbackTask!;
+                Check(ReceiptEditing is null && page?.ViewModel is null && server.Writes == 0 && server.Details == 1 &&
+                    fixture.Requests.Count(path => path == fixture.LedgerDetailsPath) == (role == "removed-during-masters" ? 2 : 1),
+                    "参加解除で入力を破棄する。所属一覧の取得で再度401になっても元の入力を復元しない");
+                continue;
+            }
             await CompleteReceiptLogin(fixture, root);
+            var ledger = (LedgerInfo)TransferRuntime("currentLedger")!;
+            Check(ledger.Role == server.Payments.Role && ledger.MyPersonId == (server.Payments.Mapped ? server.Payments.Mine : (Guid?)null),
+                "復帰の共通ヘッダーも個別GETより後の支払方法応答の操作者情報を使う");
             Check(ReferenceEquals(editor, ReceiptEditing) && Find<TextBox>(root, "ReceiptMemo").IsReadOnly == (role != "Editor") &&
                 editor.Header.PaymentMethodId == currentId && Find<TextBox>(root, "ReceiptMemo").Text == "権限確認後も保持" && server.Writes == 0 && server.Details == 1 && Find<Button>(root, "ReceiptMasterRetry").Visibility == Visibility.Collapsed,
-                "本人所有のEditorは編集再開、Viewer/人物未対応/保存済み所有権喪失/参加解除は入力を保持し書込禁止、詳細GETなし");
+                "本人所有のEditorは編集再開、Viewer/人物未対応/保存済み所有権喪失は入力を保持し書込禁止、詳細GETなし");
         }
     }
     private async Task CheckReceiptRecoveryCancellation()

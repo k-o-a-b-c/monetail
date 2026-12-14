@@ -216,6 +216,7 @@ public partial class App
         internal readonly List<(HttpMethod Method, string Body)> Writes = [];
         internal int Reads;
         internal string Role = "Admin";
+        internal Guid MyPersonId => mine;
         internal bool Joined = true, FailNextSave, ConflictNextSave, DuplicateNextSave;
         internal bool LoseDeleteResponse, ConflictNextOrder, LoseOrderResponse;
         internal TaskCompletionSource? OrderStarted, ReleaseOrder;

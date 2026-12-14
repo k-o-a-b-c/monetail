@@ -297,6 +297,7 @@ public sealed class LedgerManagementTests
         Assert.Equal("valid", preview.GetProperty("status").GetString());
         var joined = await Call(guest, "POST", "/ledger-invitations/accept", new { token = value });
         Assert.Equal("Viewer", joined.GetProperty("ledger").GetProperty("role").GetString());
+        Assert.Equal(JsonValueKind.Null, joined.GetProperty("ledger").GetProperty("myPersonId").ValueKind);
         Assert.Equal(DbUuid(id), app.Database.Scalar($"SELECT last_opened_ledger_id FROM ledger_navigation WHERE auth_user_id='{account.UserId}'"));
         var used = await Call(guest, "POST", "/ledger-invitations/accept", new { token = value }, HttpStatusCode.Conflict);
         Assert.Equal("invitation_used", Code(used));

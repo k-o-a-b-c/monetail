@@ -2,7 +2,6 @@ using Monetail.Windows.Authentication;
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Monetail.Windows.Client;
 using Monetail.Windows.Presentation.Connection;
 using Monetail.Windows.Presentation.Management;
 
@@ -94,6 +93,11 @@ public sealed partial class ManagementViewModel : ObservableObject, IDisposable
     {
         if (canNavigate())
             await (NavigationRequested?.Invoke(section) ?? Task.CompletedTask);
+    }
+    public void DropInaccessibleParticipants()
+    {
+        if (Context.Permissions.CurrentRole != "Admin" && SelectedSection != ManagementSection.Participants)
+            participants?.DropAdminData();
     }
     public ConnectionSettingsViewModel CreateConnectionSettings() => new(ApiEndpoint.Parse(Context.Origin), connect);
     public Task LogoutAsync() => logout();

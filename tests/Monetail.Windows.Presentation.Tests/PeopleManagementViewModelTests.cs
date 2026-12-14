@@ -97,7 +97,7 @@ public sealed class PeopleManagementViewModelTests
         model.OrderCommand.Execute(null);
         model.SelectedOrder = model.OrderRows[0];
         model.MoveDownCommand.Execute(null);
-        await model.ResumeAsync(null, default);
+        await model.ResumeAsync(default);
         Assert.Equal(new[] { Other.PersonId, Person.PersonId }, model.OrderRows.Select(row => row.Person.PersonId));
         Assert.Equal(People.OrderRevision, model.OrderRevision);
         Assert.Equal(Person.PersonId, model.SelectedOrder!.Person.PersonId);
@@ -114,7 +114,7 @@ public sealed class PeopleManagementViewModelTests
         model.Selected = model.Rows[0];
         await model.EditCommand.ExecuteAsync(null);
         model.Name = "入力を残す";
-        await model.ResumeAsync(null, default);
+        await model.ResumeAsync(default);
         Assert.Same(Person, model.Editing);
         Assert.Equal("入力を残す", model.Name);
         Assert.False(model.CanSave);
@@ -149,7 +149,7 @@ public sealed class PeopleManagementViewModelTests
             http = new(new Handler(respond));
             var api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, new Store()), http);
             Context = new(api,
-                new(Guid.NewGuid(), "家計簿", "Admin", "r"), Guid.NewGuid(), endpoint.Value, ExecuteAsync);
+                new(Guid.NewGuid(), "家計簿", "Admin", "r", null), Guid.NewGuid(), endpoint.Value, ExecuteAsync);
             Model = new(Context);
         }
         private async Task ExecuteAsync(Func<Task> action, Action<string>? failed)

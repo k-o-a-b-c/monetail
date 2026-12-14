@@ -1,5 +1,4 @@
 using Monetail.Windows.Authentication;
-using System.Net;
 using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Presentation.Records;
 
@@ -9,7 +8,7 @@ public sealed partial class ReceiptEditorViewModel
 {
     private enum RecoveryPhase
     {
-        None, Login, Loading, Failed, Forbidden, Unavailable
+        None, Login, Loading, Failed, Forbidden
     }
     private RecoveryPhase recovery;
     private CancellationTokenSource? recoveryLoading;
@@ -19,7 +18,6 @@ public sealed partial class ReceiptEditorViewModel
         get; set;
     }
     public bool AwaitingLogin => recovery == RecoveryPhase.Login;
-    public event Action? AuthenticationRequired;
     public void SetDialogOpen(bool value)
     {
         dialogOpen = value;
@@ -32,7 +30,7 @@ public sealed partial class ReceiptEditorViewModel
         TaxHistory = null;
         Refresh();
     }
-    public async Task<LedgerInfo?> LoadRecoveryMastersAsync(CancellationToken token)
+    public async Task<PeoplePermissions?> LoadRecoveryMastersAsync(CancellationToken token)
     {
         if (Context is not { } context || recoveryLoading is not null)
             return null;
@@ -46,9 +44,6 @@ public sealed partial class ReceiptEditorViewModel
         Refresh();
         try
         {
-            var ledger = await api.OpenLedgerAsync(context.LedgerId, loading.Token);
-            if (!Current())
-                return null;
             var (taxes, payments) = await api.RefreshReceiptMastersAsync(context.LedgerId, loading.Token);
             if (!Current())
                 return null;
@@ -56,24 +51,17 @@ public sealed partial class ReceiptEditorViewModel
             var canEdit = payments.CurrentRole == "Admin" || payments.CurrentRole == "Editor" && payments.MyPersonId is Guid person &&
                 (Editor.ReceiptId is null || payments.PaymentMethods.Any(p => p.PaymentMethodId == Editor.SavedPaymentMethodId && p.OwnerPersonId == person));
             recovery = canEdit ? RecoveryPhase.None : RecoveryPhase.Forbidden;
-            return ledger with
-            {
-                Role = payments.CurrentRole
-            };
+            return new(payments.CurrentRole, payments.MyPersonId);
         }
         catch (Exception error) when (error is AuthenticationRejectedException or AuthenticationContextChangedException)
         {
             if (Current())
-                AuthenticationRequired?.Invoke();
+                throw;
         }
-        catch (Exception error) when (error is LedgerRequestException { StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.NotFound } or
-            PeopleRequestException { StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.NotFound } or
-            PaymentMethodRequestException { StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.NotFound } or
-            CategoryRequestException { StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.NotFound } or
-            TaxRateRequestException { StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.NotFound })
+        catch (Exception error) when (MonetailApiClient.IsRecoveryPermissionFailure(error) && Current())
         {
-            if (Current())
-                recovery = RecoveryPhase.Unavailable;
+            recovery = RecoveryPhase.Failed;
+            throw;
         }
         catch (Exception error) when (error is LedgerRequestException or PeopleRequestException or PaymentMethodRequestException or
             CategoryRequestException or TaxRateRequestException or ApiConnectionException or HttpRequestException or IOException or OperationCanceledException)

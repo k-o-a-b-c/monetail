@@ -71,7 +71,8 @@ public sealed partial class TransferEditorViewModel(
         Editor is { ReadOnlyReason: TransferReadOnlyReason.Conflict, Latest: not null };
     public bool HasUnknownWrite => PendingRequest is not null && IsUnknown;
     public bool CanRetryPendingWrite => !Availability.RecoveryBlocked && !IsStopped && Availability.HasAccount &&
-        !Editor.IsReadOnly && PendingRequest is not null && (IsUnknown || RetryAfterLogin);
+        PendingRequest is not null && (IsUnknown ? CanReplayUnknown(methods) : !Editor.IsReadOnly && RetryAfterLogin);
+    private static bool CanReplayUnknown(PaymentMethodsInfo? current) => current?.CurrentRole is "Admin" or "Editor";
     public bool ShowSave => !(Editor.IsReadOnly || IsStopped) || IsUnknown;
     public bool ShowExistingActions => Editor.IsExisting && !Editor.IsReadOnly && !IsStopped;
     public bool ShowRetryWrite => CanRetryPendingWrite;

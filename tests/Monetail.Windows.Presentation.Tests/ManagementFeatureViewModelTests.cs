@@ -54,7 +54,7 @@ public sealed class ManagementFeatureViewModelTests
         await model.EditCommand.ExecuteAsync(null);
         model.Name = "未保存";
         model.FromText = "2026/";
-        await model.ResumeAsync(null, default);
+        await model.ResumeAsync(default);
         Assert.Same(Category, model.Editing);
         Assert.Equal("未保存", model.Name);
         Assert.Equal("2026/", model.FromText);
@@ -109,7 +109,7 @@ public sealed class ManagementFeatureViewModelTests
             if (args.PropertyName == nameof(model.Owners))
                 model.SelectedOwner = null; // ComboBoxのItemsSource差替えを模擬する。
         };
-        await model.ResumeAsync(null, default);
+        await model.ResumeAsync(default);
         Assert.Equal(mine, model.ChosenOwner);
         Assert.Same(creation, model.Creation);
         Assert.True(await model.SaveEditorAsync(null, null));
@@ -152,18 +152,88 @@ public sealed class ManagementFeatureViewModelTests
         var writes = fixture.Requests.Where(request => request.Method == HttpMethod.Post).ToArray();
         Assert.Single(writes);
         state = state with { CurrentRole = "Editor", MyPersonId = remapped ? other : mine };
-        await model.ResumeAsync(null, default);
+        fixture.Context.Rebind(fixture.Context.Ledger with { Role = state.CurrentRole, MyPersonId = state.MyPersonId }, fixture.Context.Api);
+        await model.ResumeAsync(default);
         Assert.Equal(chosen, model.ChosenOwner);
         Assert.Equal(people.Single(person => person.PersonId == chosen).Name, model.OwnerName);
         Assert.Equal("入力を維持", model.Name);
-        Assert.Same(creation, model.Creation);
+        Assert.Same(canSave ? creation : null, model.Creation);
         Assert.Equal(canSave, model.CanSave);
         Assert.Single(fixture.Requests, request => request.Method == HttpMethod.Post);
         Assert.False(await model.SaveEditorAsync(null, null));
         var retried = fixture.Requests.Where(request => request.Method == HttpMethod.Post).ToArray();
         Assert.Equal(canSave ? 2 : 1, retried.Length);
         Assert.Equal(writes[0].Body, retried[^1].Body);
-        Assert.Same(creation, model.Creation);
+        Assert.Same(canSave ? creation : null, model.Creation);
+    }
+
+    [Fact]
+    public async Task PaymentRecoveryEndsReplayWhenTheLaterReadLosesTheMapping()
+    {
+        var owner = Guid.NewGuid();
+        var payment = new PaymentMethodsInfo([], [new(owner, Guid.NewGuid())], owner, "Editor");
+        var people = new PeopleInfo([new(owner, "本人", null, null, 0, Guid.NewGuid())], owner, "Editor", Guid.NewGuid());
+        using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Post
+            ? throw new HttpRequestException("応答を取得できません")
+            : request.RequestUri!.AbsolutePath.EndsWith("/people", StringComparison.Ordinal) ? Json(people) : Json(payment), "Editor");
+        using var model = new PaymentMethodsManagementViewModel(fixture.Context);
+        await model.LoadAsync(default);
+        await model.AddCommand.ExecuteAsync(null);
+        model.Name = "同じ要求";
+        Assert.False(await model.SaveEditorAsync(null, null));
+        var request = model.Creation;
+        fixture.Context.Rebind(fixture.Context.Ledger with { MyPersonId = owner }, fixture.Context.Api);
+        payment = payment with { MyPersonId = null, OwnerOrderRevisions = [] };
+
+        await model.ResumeAsync(default);
+
+        Assert.False(model.CanManageOwner(owner));
+        Assert.True(model.RecoveryReadOnly);
+        Assert.False(model.CanSave);
+        Assert.NotNull(request);
+        Assert.Null(model.Creation);
+        Assert.False(await model.SaveEditorAsync(null, null));
+        var writes = fixture.Requests.Where(row => row.Method == HttpMethod.Post).ToArray();
+        Assert.Single(writes);
+        Assert.Equal(owner, model.ChosenOwner);
+    }
+
+    [Fact]
+    public async Task CategoryRecoveryDisablesSaveWhenTheLaterReadShowsDemotion()
+    {
+        using var fixture = new ManagementTestContext(_ => Json(Categories with { CurrentRole = "Viewer" }));
+        using var model = new CategoriesManagementViewModel(fixture.Context);
+        model.Apply(Categories);
+        await model.AddCommand.ExecuteAsync(null);
+        model.Name = "保持";
+
+        await model.ResumeAsync(default);
+
+        Assert.Equal("Viewer", fixture.Context.Permissions.CurrentRole);
+        Assert.Equal("保持", model.Name);
+        Assert.False(model.CanSave);
+    }
+
+    [Fact]
+    public async Task ParticipantRecoveryRetainsInputAndDisablesSaveWhenTargetIsMissing()
+    {
+        var member = new MemberInfo(Guid.NewGuid(), "参加者", "Viewer", null, null, null, DateTimeOffset.UtcNow, Guid.NewGuid());
+        var edit = new MemberEditInfo(member, []);
+        MembersInfo? latest = null;
+        using var fixture = new ManagementTestContext(request => request.RequestUri!.AbsolutePath.EndsWith("/edit", StringComparison.Ordinal) ? Json(edit) : Json(latest!));
+        var actor = member with { AccountId = fixture.Context.AccountId, Role = "Admin" };
+        latest = new([actor], actor.AccountId, actor.Role);
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+        model.Apply(new([actor, member], actor.AccountId, actor.Role));
+        await model.EditCommand.ExecuteAsync(member);
+        model.Role = "Editor";
+
+        await model.ResumeAsync(default);
+
+        Assert.Equal("Editor", model.Role);
+        Assert.Equal(member.Revision, model.Editing!.Member.Revision);
+        Assert.False(model.CanSave);
+        Assert.True(model.RecoveryReadOnly);
     }
 
     [Fact]

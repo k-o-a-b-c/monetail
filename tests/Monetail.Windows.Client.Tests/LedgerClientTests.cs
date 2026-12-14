@@ -10,8 +10,8 @@ namespace Monetail.Windows.Client.Tests;
 
 public sealed class LedgerClientTests
 {
-    private static readonly LedgerInfo First = new(Guid.NewGuid(), "同じ家計簿名", "Viewer", Guid.NewGuid().ToString("N"));
-    private static readonly LedgerInfo Second = new(Guid.NewGuid(), "同じ家計簿名", "Editor", Guid.NewGuid().ToString("N"));
+    private static readonly LedgerInfo First = new(Guid.NewGuid(), "同じ家計簿名", "Viewer", Guid.NewGuid().ToString("N"), null);
+    private static readonly LedgerInfo Second = new(Guid.NewGuid(), "同じ家計簿名", "Editor", Guid.NewGuid().ToString("N"), null);
 
     [Theory]
     [InlineData(0)]
@@ -157,6 +157,38 @@ public sealed class LedgerClientTests
         Assert.Equal(draft.RequestId, bodies[1].GetProperty("requestId").GetGuid());
         Assert.All(fixture.Requests, row => Assert.Equal("/ledgers", row.Path));
         Assert.Equal(2, fixture.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IndividualGetReadsCurrentMappingWithoutOpening(bool mapped)
+    {
+        var expected = First with { MyPersonId = mapped ? Guid.NewGuid() : null };
+        using var fixture = new Fixture(_ => Json(expected));
+
+        Assert.Equal(expected, await fixture.Api.GetLedgerAsync(expected.LedgerId));
+        Assert.Equal([(HttpMethod.Get, $"/ledgers/{expected.LedgerId:N}")], fixture.Requests);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(",\"myPersonId\":42")]
+    [InlineData(",\"myPersonId\":\"bad\"")]
+    [InlineData(",\"myPersonId\":\"00000000-0000-0000-0000-000000000000\"")]
+    [InlineData(",\"myPersonId\":null,\"myPersonId\":null")]
+    public async Task InvalidMappingIsAResponseFailure(string mapping)
+    {
+        var json = $$"""{"ledgerId":"{{First.LedgerId}}","name":"家計簿","role":"Admin","revision":"{{First.Revision}}"{{mapping}}}""";
+        using var fixture = new Fixture(_ => new(HttpStatusCode.OK) { Content = new StringContent(json) });
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.GetLedgerAsync(First.LedgerId));
+    }
+
+    [Fact]
+    public async Task IndividualGetRejectsAnotherLedger()
+    {
+        using var fixture = new Fixture(_ => Json(Second));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.GetLedgerAsync(First.LedgerId));
     }
 
     [Fact]

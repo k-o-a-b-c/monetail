@@ -201,21 +201,22 @@ public sealed partial class TransferEditorPage
     }
     public void MastersChanged()
     {
-        if (ViewModel is not { Context: { } context } model)
+        if (ViewModel is not { Context: { } context, RecoveryBlocked: false } model)
             return;
         model.UpdateMasters(context.Api.CachedPeople(context.LedgerId), context.Api.CachedPayments(context.LedgerId));
         RefreshChoices();
     }
-    public async Task<LedgerInfo?> ResumeAsync(CancellationToken token)
+    public async Task<PeoplePermissions?> ResumeAsync(CancellationToken token)
     {
         if (ViewModel is not { } model)
             return null;
-        var ledger = await model.LoadRecoveryMastersAsync(token);
+        var permissions = await model.LoadRecoveryMastersAsync(token);
         if (!ReferenceEquals(ViewModel, model) || model.AwaitingLogin)
             return null;
-        RefreshChoices();
+        if (permissions is not null)
+            RefreshChoices();
         RestorePosition(() => ReferenceEquals(ViewModel, model) && !model.AwaitingLogin && IsLoaded && Visibility == Visibility.Visible);
-        return ledger;
+        return permissions;
     }
     public void Release()
     {
