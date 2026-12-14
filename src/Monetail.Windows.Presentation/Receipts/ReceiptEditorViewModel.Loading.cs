@@ -23,10 +23,7 @@ public sealed partial class ReceiptEditorViewModel
         };
         var ledger = context.LedgerId;
         var info = id is Guid receiptId ? await context.Api.GetReceiptAsync(ledger, receiptId, token) : null;
-        await context.Api.GetPeopleAsync(ledger, token);
-        await context.Api.GetPaymentsAsync(ledger, token);
-        await context.Api.GetCategoriesAsync(ledger, token);
-        var taxes = await context.Api.ListTaxRatesAsync(ledger, token);
+        var taxes = await context.Api.LoadReceiptMastersAsync(ledger, token);
         token.ThrowIfCancellationRequested();
         ReceiptEditorViewModel? model = null;
         ReceiptCategoryDefaults Defaults(Guid category, DateTime? date)

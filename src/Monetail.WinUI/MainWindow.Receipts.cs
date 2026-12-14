@@ -74,6 +74,7 @@ public sealed partial class MainWindow
         ReceiptPage?.MastersChanged();
         TransferPage?.MastersChanged();
         recordHome?.MastersChanged(ledger);
+        UpdateReceiptActions();
         UpdateTransferActions();
     }
 
@@ -90,7 +91,8 @@ public sealed partial class MainWindow
     private void UpdateReceiptActions()
     {
         if (ReceiptListModel is { } model)
-            model.CanRegister = account is not null && receiptOpening is null;
+            model.CanRegister = account is not null && receiptOpening is null && currentLedger is { } ledger &&
+                Monetail.Windows.Client.Transfers.TransferEditorRules.CanCreate(connection.Api.LedgerPermissions(ledger.LedgerId));
     }
 
     private void UpdateTransferActions()

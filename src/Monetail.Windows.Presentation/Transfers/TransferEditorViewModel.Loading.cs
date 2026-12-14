@@ -9,8 +9,7 @@ public sealed partial class TransferEditorViewModel
     {
         var ledger = context.LedgerId;
         var saved = id is Guid value ? await context.Api.GetTransferAsync(ledger, value, token) : null;
-        var people = await context.Api.GetPeopleAsync(ledger, token);
-        var methods = await context.Api.GetPaymentsAsync(ledger, token);
+        var (people, methods) = await context.Api.LoadTransferMastersAsync(ledger, token);
         token.ThrowIfCancellationRequested();
         var permissions = context.Api.LedgerPermissions(ledger);
         if (saved is null && !TransferEditorRules.CanCreate(permissions))

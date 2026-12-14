@@ -85,8 +85,8 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     private bool CanUseInvitation(LedgerInvitationInfo? row) => row is not null && CanOperate();
     private void ContextChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName == nameof(ManagementContext.Permissions) && Context.Permissions is { CurrentRole: not "Admin" })
-            DropAdminData();
+        if (args.PropertyName == nameof(ManagementContext.Permissions))
+            ApplyConfirmedPermissionLoss();
         else
             NotifyState();
     }
@@ -106,7 +106,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
             {
                 if (!token.IsCancellationRequested)
                 {
-                    ApplyFailure(error);
+                    ApplyConfirmedPermissionLoss();
                     ListError = Message(error);
                 }
             }
@@ -142,7 +142,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
             catch (ParticipantRequestException error)
             {
                 readToken.ThrowIfCancellationRequested();
-                ApplyFailure(error);
+                ApplyConfirmedPermissionLoss();
                 ListError = Message(error);
             }
         }, readToken, message => ListError = message);
@@ -200,7 +200,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
                 }
                 else
                 {
-                    ApplyFailure(error);
+                    ApplyConfirmedPermissionLoss();
                     editorDenied = error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound;
                     if (error.Code == "person_already_assigned")
                         PersonError = "この人物は別の参加者に設定されています。人物を選び直してください。";
@@ -238,11 +238,12 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         NotifyState();
     }
 
-    public void ApplyFailure(ParticipantRequestException error)
+    private void ApplyConfirmedPermissionLoss()
     {
-        if (Context.Permissions is { CurrentRole: null } or { CurrentRole: "Viewer" or "Editor" })
+        if (Context.Permissions is { CurrentRole: not "Admin" })
             DropAdminData();
-        NotifyState();
+        else
+            NotifyState();
     }
 
     private static string Message(ParticipantRequestException error) => error.StatusCode switch
@@ -286,7 +287,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         catch (ParticipantRequestException error)
         {
             token.ThrowIfCancellationRequested();
-            ApplyFailure(error);
+            ApplyConfirmedPermissionLoss();
             InvitationNotice = Message(error);
         }
     }, token, message => InvitationNotice = message);
@@ -333,7 +334,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
             }
             catch (ParticipantRequestException error)
             {
-                ApplyFailure(error);
+                ApplyConfirmedPermissionLoss();
                 InvitationNotice = Message(error);
             }
         }, message => InvitationNotice = message);
@@ -375,7 +376,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
             }
             catch (ParticipantRequestException error)
             {
-                ApplyFailure(error);
+                ApplyConfirmedPermissionLoss();
                 CancelError = Message(error);
             }
         }, message => CancelError = message);

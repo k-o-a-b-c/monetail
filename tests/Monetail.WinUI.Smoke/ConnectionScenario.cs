@@ -447,6 +447,7 @@ public partial class App
                 return FailCreation ? new(HttpStatusCode.ServiceUnavailable) : Json(FirstLedger);
             }
             if (path == $"/ledgers/{second.LedgerId:N}/open") return FailLedgerSwitch ? new(HttpStatusCode.ServiceUnavailable) : Json(second);
+            if (path == $"/ledgers/{second.LedgerId:N}" && request.Method == HttpMethod.Get) return Json(second);
             if (path == LedgerDetailsPath && request.Method == HttpMethod.Get)
             {
                 if (LedgerPermissionFailure is { } failure)
@@ -463,7 +464,8 @@ public partial class App
                 return ReceiptsHandler is not null ? await ReceiptsHandler(request, token) : Json(new ReceiptListInfo([], null));
             if (path.EndsWith("/transfers", StringComparison.Ordinal) || path.Contains("/transfers/", StringComparison.Ordinal) || path.EndsWith("/transfer-suggestions", StringComparison.Ordinal) || path.EndsWith("/transfer-autofill", StringComparison.Ordinal))
                 return TransfersHandler is not null ? await TransfersHandler(request, token) : Json(new TransferListInfo([], null));
-            if (path.EndsWith("/payment-methods", StringComparison.Ordinal) && PaymentsHandler is null) return Json(new PaymentMethodsInfo([], [], FirstLedger.MyPersonId, FirstLedger.Role));
+            var ledger = path.StartsWith($"/ledgers/{second.LedgerId:N}/", StringComparison.Ordinal) ? second : FirstLedger;
+            if (path.EndsWith("/payment-methods", StringComparison.Ordinal) && PaymentsHandler is null) return Json(new PaymentMethodsInfo([], [], ledger.MyPersonId, ledger.Role));
             if (ParticipantsHandler is not null && (path.Contains("/members", StringComparison.Ordinal) || path.Contains("/invitations", StringComparison.Ordinal)))
                 return await ParticipantsHandler(request, token);
             if (CategoriesHandler is not null && path.Contains("/categories", StringComparison.Ordinal))
@@ -473,7 +475,7 @@ public partial class App
             if (PeopleHandler is not null && path.Contains("/people", StringComparison.Ordinal))
                 return await PeopleHandler(request, token);
             if (path.EndsWith("/people", StringComparison.Ordinal)) return Json(new PeopleInfo(
-                [new(person, "父", null, null, 0, Guid.NewGuid())], FirstLedger.MyPersonId == person ? person : null, FirstLedger.Role, Guid.NewGuid()));
+                [new(ledger.MyPersonId ?? person, "父", null, null, 0, Guid.NewGuid())], ledger.MyPersonId, ledger.Role, Guid.NewGuid()));
             throw new InvalidOperationException("想定しない合成API要求: " + path);
         }
 

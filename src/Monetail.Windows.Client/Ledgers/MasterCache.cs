@@ -137,8 +137,10 @@ internal sealed class MasterCache
             Check(generation, token);
             if (activeLedger is { } previous && previous != ledger.LedgerId)
                 Clear(all: false);
-            activeLedger = ledger.LedgerId;
             var entry = For(ledger.LedgerId);
+            if (entry.PermissionOrder > generation.Order)
+                throw new OperationCanceledException();
+            activeLedger = ledger.LedgerId;
             entry.Permissions = new(ledger.Role, ledger.MyPersonId);
             entry.PermissionOrder = generation.Order;
         }
