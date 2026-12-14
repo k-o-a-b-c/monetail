@@ -8,11 +8,7 @@ namespace Monetail.Windows.Client.Transport;
 
 public sealed record CategoryInfo(Guid CategoryId, string Name, string IncomeExpense, string TaxCategoryCode,
     DateOnly? ValidFrom, DateOnly? ValidTo, int DisplayOrder, Guid Revision);
-public sealed record CategoriesInfo(CategoryInfo[] Categories, Guid OrderRevision, string CurrentRole)
-{
-    /// <summary>表示用の判定。実際の参加・操作権限はAPIが最終検証する。</summary>
-    public bool CanManage => CurrentRole == "Admin";
-}
+public sealed record CategoriesInfo(CategoryInfo[] Categories, Guid OrderRevision, string CurrentRole);
 public sealed record CategoryCreationInfo(Guid CategoryId, CategoriesInfo State);
 
 public sealed class CategoryRequestException(HttpStatusCode status, string? code, string? field,

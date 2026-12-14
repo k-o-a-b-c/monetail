@@ -255,7 +255,8 @@ public sealed class LedgerClientTests
         await fixture.Api.OpenLedgerAsync(First.LedgerId);
         var old = fixture.Api.GetLedgerAsync(First.LedgerId);
 
-        await fixture.Api.OpenLedgerAsync(Second.LedgerId);
+        var cache = fixture.Api.Masters;
+        cache.Activate(cache.Capture(), Second, default);
         response.SetResult(status == HttpStatusCode.OK ? Json(First) : new(status));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => old);
@@ -272,12 +273,13 @@ public sealed class LedgerClientTests
             ? response.Task : Task.FromResult(Json(request.Method == HttpMethod.Get ? First with { MyPersonId = mapping } : First)));
         await fixture.Api.OpenLedgerAsync(First.LedgerId);
         var pending = fixture.Api.ListPeopleAsync(First.LedgerId);
-        await fixture.Api.GetLedgerAsync(First.LedgerId);
+        var cache = fixture.Api.Masters;
+        cache.ConfirmPermissions(cache.Capture(), First.LedgerId, new("Viewer", mapping), default);
         response.SetResult(Json(new PeopleInfo([], null, "Viewer", Guid.NewGuid())));
         await pending;
         await fixture.Api.GetPeopleAsync(First.LedgerId);
 
-        Assert.Single(fixture.Requests, request => request == (HttpMethod.Get, $"/ledgers/{First.LedgerId:N}"));
+        Assert.DoesNotContain(fixture.Requests, request => request == (HttpMethod.Get, $"/ledgers/{First.LedgerId:N}"));
         Assert.Equal(new PeoplePermissions("Viewer", mapping), fixture.Api.LedgerPermissions(First.LedgerId));
     }
 

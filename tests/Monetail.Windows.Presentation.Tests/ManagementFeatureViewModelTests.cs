@@ -214,6 +214,10 @@ public sealed class ManagementFeatureViewModelTests
         Assert.Equal("Viewer", fixture.Context.Permissions?.CurrentRole);
         Assert.Equal("保持", model.Name);
         Assert.False(model.CanSave);
+
+        fixture.SetPermissions("Admin", null);
+        Assert.False(model.CanSave);
+        Assert.Equal("保持", model.Name);
     }
 
     [Fact]

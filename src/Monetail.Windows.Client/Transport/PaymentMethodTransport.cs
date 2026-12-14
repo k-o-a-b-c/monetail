@@ -10,12 +10,7 @@ public sealed record PaymentMethodInfo(Guid PaymentMethodId, Guid OwnerPersonId,
     DateOnly? ValidFrom, DateOnly? ValidTo, Guid Revision);
 public sealed record PaymentOwnerOrderInfo(Guid PersonId, Guid OrderRevision);
 public sealed record PaymentMethodsInfo(PaymentMethodInfo[] PaymentMethods, PaymentOwnerOrderInfo[] OwnerOrderRevisions,
-    Guid? MyPersonId, string CurrentRole)
-{
-    /// <summary>表示用の可否判定。保存時の現在権限はAPIが再検証する。</summary>
-    public bool CanManageOwner(Guid ownerPersonId) => OwnerOrderRevisions.Any(p => p.PersonId == ownerPersonId) &&
-        (CurrentRole == "Admin" || CurrentRole == "Editor" && MyPersonId == ownerPersonId);
-}
+    Guid? MyPersonId, string CurrentRole);
 public sealed record PaymentMethodCreationInfo(Guid PaymentMethodId, PaymentMethodsInfo State);
 public sealed record PaymentMethodOrderInfo(Guid OwnerPersonId, Guid OrderRevision, Guid[] PaymentMethodIds, PaymentMethodInfo[] PaymentMethods);
 
