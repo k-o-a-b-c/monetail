@@ -283,8 +283,8 @@ public partial class App
     {
         internal static readonly ApiEndpoint Endpoint = ApiEndpoint.Parse("https://api.example.test/");
         private readonly string directory = Path.Combine(Path.GetTempPath(), "monetail-winui-" + Guid.NewGuid().ToString("N"));
-        private readonly LedgerInfo first = new(Guid.NewGuid(), "家族の家計簿", "Admin", Guid.NewGuid().ToString());
-        private readonly LedgerInfo second = new(Guid.NewGuid(), "もう一つの家計簿", "Viewer", Guid.NewGuid().ToString());
+        private readonly LedgerInfo first = new(Guid.NewGuid(), "家族の家計簿", "Admin", Guid.NewGuid().ToString(), null);
+        private readonly LedgerInfo second = new(Guid.NewGuid(), "もう一つの家計簿", "Viewer", Guid.NewGuid().ToString(), null);
         private readonly Guid person = Guid.NewGuid();
         internal readonly ClientSettingsStore Settings;
         internal readonly MemoryTokens Tokens = new();
@@ -307,6 +307,9 @@ public partial class App
         internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? PaymentsHandler;
         internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? CategoriesHandler;
         internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? ParticipantsHandler;
+        internal string LedgerDetailsPath => $"/ledgers/{first.LedgerId:N}";
+        internal Func<LedgerInfo, LedgerInfo>? LedgerPermissions;
+        internal HttpStatusCode? LedgerPermissionFailure;
         internal bool ConnectionCancelled, RateLimitOpening, RejectSession, CannotOpenLedger, FailLedgerSwitch;
         internal bool CompleteLogin, FailCreation, FailLogout, FailConnection, FailLedgerRead, HasPreviousLedger, FailBrowser, RejectAuthentication;
         internal int ChoiceCount, BrowserOpens;
@@ -432,6 +435,12 @@ public partial class App
                 return FailCreation ? new(HttpStatusCode.ServiceUnavailable) : Json(first);
             }
             if (path == $"/ledgers/{second.LedgerId:N}/open") return FailLedgerSwitch ? new(HttpStatusCode.ServiceUnavailable) : Json(second);
+            if (path == LedgerDetailsPath && request.Method == HttpMethod.Get)
+            {
+                if (LedgerPermissionFailure is { } failure)
+                    return new(failure);
+                return CannotOpenLedger ? new(HttpStatusCode.NotFound) : Json(LedgerPermissions?.Invoke(first) ?? first);
+            }
             if (path == $"/ledgers/{first.LedgerId:N}/open") return CannotOpenLedger ? new(HttpStatusCode.NotFound) : Json(first);
             if (path.EndsWith("/tax-rates", StringComparison.Ordinal))
             {

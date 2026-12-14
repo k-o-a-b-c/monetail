@@ -78,10 +78,13 @@ public sealed partial class ParticipantsPage : Page, IManagementFeature
         }
     }
 
-    public async Task ResumeAsync(string? denied, CancellationToken token)
+    public async Task ResumeAsync(CancellationToken token, Action reveal)
     {
         await dialogTask;
-        await ViewModel.ResumeAsync(denied, token);
+        token.ThrowIfCancellationRequested();
+        await ViewModel.ResumeAsync(token);
+        token.ThrowIfCancellationRequested();
+        reveal();
         reads?.Dispose();
         reads = CancellationTokenSource.CreateLinkedTokenSource(ViewModel.Context.Token);
         ViewModel.ActivateReads(reads.Token);

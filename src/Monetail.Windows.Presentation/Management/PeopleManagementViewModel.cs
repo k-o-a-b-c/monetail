@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Net;
+using Monetail.Windows.Authentication;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Monetail.Windows.Client.Input;
@@ -94,13 +95,17 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     public bool IsEmpty => Rows.Count == 0;
     public string EmptyText => Info is null ? "人物一覧を読み込んでいます。" : "表示対象の人物はありません。";
     public string Title => IsDeleting ? "人物の削除" : Editing is null ? "人物の追加" : "人物の編集";
-    public string PrimaryText => IsDeleting ? "削除" : Editing is null ? "登録" : "保存";
+    public string PrimaryText => creationUncertain ? "再試行" : IsDeleting ? "削除" : Editing is null ? "登録" : "保存";
     public string DeleteNotice => $"「{Editing?.Name}」を削除しますか。参照が残っている人物は削除できません。";
     public string ConflictExplanation => IsDeleting ? "切り替えると、削除対象の確認内容を最新内容に置き換えます。確認してから削除してください。" : "切り替えると、現在の未保存の入力を最新内容に置き換えます。";
     public string LatestName => Latest?.Name ?? "";
     public string LatestFrom => DateTimeInput.FormatDate(Latest?.ValidFrom);
     public string LatestTo => DateTimeInput.FormatDate(Latest?.ValidTo);
-    public bool CanSave => Context.CanOperate && HasEditor && !editorDenied && Latest is null && (IsDeleting ? Editing is not null && CanDelete(Editing) : Editing is null ? IsAdmin : CanEdit(Editing) && (!IncludesPeriod || IsAdmin));
+    private bool creationUncertain;
+    private bool CanReplayCreation => Creation is not null && (IsAdmin);
+    public bool PeriodReadOnly => !IncludesPeriod || RecoveryReadOnly;
+    public bool RecoveryReadOnly => creationUncertain || Restored && editorDenied;
+    public bool CanSave => Context.CanOperate && HasEditor && !editorDenied && Latest is null && (creationUncertain ? CanReplayCreation : IsDeleting ? Editing is not null && CanDelete(Editing) : Editing is null ? IsAdmin : CanEdit(Editing) && (!IncludesPeriod || IsAdmin));
 
     private bool CanEdit(PersonInfo row) => CanView && !missing.Contains(row.PersonId) && (IsAdmin || Context.Permissions.MyPersonId == row.PersonId);
     private bool CanDelete(PersonInfo row) => IsAdmin && CanEdit(row);
@@ -171,6 +176,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
         Editing = person;
         Latest = null;
         Creation = null;
+        creationUncertain = false;
         editorDenied = false;
         IncludesPeriod = !deletion && IsAdmin;
         Operation = deletion ? ManagementEditorOperation.Delete : person is null ? ManagementEditorOperation.Create : ManagementEditorOperation.Edit;
@@ -189,7 +195,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
             return false;
         ClearErrors();
         PersonInput? input = null;
-        if (!IsDeleting)
+        if (!IsDeleting && !creationUncertain)
         {
             try
             {
@@ -213,9 +219,30 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
                 var result = IsDeleting ? await Context.Api.DeletePersonAsync(Context.Ledger.LedgerId, Editing!, Context.Token) : Editing is null ? await Context.Api.CreatePersonAsync(Context.Ledger.LedgerId, Creation!, Context.Token) : await Context.Api.UpdatePersonAsync(Context.Ledger.LedgerId, Editing, input!, IncludesPeriod, Context.Token);
                 Apply(result);
                 saved = !Context.IsDisposed;
+                creationUncertain = false;
+            }
+            catch (ApiConnectionException) when (Creation is not null)
+            {
+                creationUncertain = true;
+                ShowError(null, "保存結果を確認できませんでした。同じ要求で再試行してください。");
+                NotifyState();
             }
             catch (PeopleRequestException error)
             {
+                if (Restored && creationUncertain && CanReplayCreation && error.StatusCode == HttpStatusCode.Forbidden)
+                {
+                    ShowError(null, "再試行は拒否されました。元の要求を保持しています。");
+                    return;
+                }
+                if (error.Code == "created_result_deleted" && creationUncertain)
+                {
+                    Creation = null;
+                    creationUncertain = false;
+                    editorDenied = true;
+                    ShowError(null, "作成済みのデータは削除されています。");
+                    NotifyState();
+                    return;
+                }
                 HandleFailure(error);
             }
         }, message => ShowError(null, message));
@@ -278,6 +305,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
         Name = FromText = ToText = "";
         Editing = Latest = null;
         Creation = null;
+        creationUncertain = false;
         Operation = ManagementEditorOperation.None;
         editorDenied = false;
         ClearErrors();
@@ -394,20 +422,11 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
         FinishOrder();
     }
 
-    public async Task ResumeAsync(string? denied, CancellationToken token)
+    public async Task ResumeAsync(CancellationToken token)
     {
-        if (denied is null)
-        {
-            try
-            {
-                Apply(await Context.Api.ListPeopleAsync(Context.Ledger.LedgerId, token));
-            }
-            catch (PeopleRequestException error) when (error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
-            {
-                ApplyFailure(error);
-                denied = "現在の権限ではこの編集を保存できません。未保存の入力は残しています。";
-            }
-        }
+        var people = await Context.Api.ListPeopleAsync(Context.Ledger.LedgerId, token);
+        token.ThrowIfCancellationRequested();
+        Apply(people);
 
         Restored = true;
         if (IsOrdering)
@@ -421,17 +440,31 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
             }
 
             SelectedOrder = OrderRows.FirstOrDefault(row => row.Person.PersonId == selectedId);
-            orderDenied = denied is not null || !IsAdmin;
+            orderDenied = !IsAdmin;
             OrderNoticeInformational = false;
-            OrderNotice = orderDenied ? denied ?? "現在の権限では並び順を保存できません。未保存の並び順は残しています。" : null;
+            OrderNotice = orderDenied ? "現在の権限では並び順を保存できません。未保存の並び順は残しています。" : null;
         }
         else if (HasEditor)
         {
             if (Editing is not null && Info?.People.Any(p => p.PersonId == Editing.PersonId) != true)
                 missing.Add(Editing.PersonId);
-            editorDenied = denied is not null || IncludesPeriod && !IsAdmin || (Editing is null ? !IsAdmin : !CanEdit(Editing));
+            editorDenied = IncludesPeriod && !IsAdmin || (Editing is null ? !IsAdmin : !CanEdit(Editing));
+            if (creationUncertain)
+            {
+                if (CanReplayCreation)
+                    editorDenied = false;
+                else
+                {
+                    Creation = null;
+                    creationUncertain = false;
+                    editorDenied = true;
+                    ShowError(null, "保存結果を確認できませんでした。現在の権限では再試行できません");
+                    NotifyState();
+                    return;
+                }
+            }
             if (editorDenied)
-                ShowError(null, denied ?? "現在の権限ではこの編集を保存できません。未保存の入力は残しています。");
+                ShowError(null, "現在の権限ではこの編集を保存できません。未保存の入力は残しています。");
         }
 
         NotifyState();
@@ -448,6 +481,8 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
             nameof(IsDeleting),
             nameof(HasLatest),
             nameof(CanSave),
+            nameof(RecoveryReadOnly),
+            nameof(PeriodReadOnly),
             nameof(IncludesPeriod),
             nameof(Title),
             nameof(PrimaryText),

@@ -18,14 +18,6 @@ public sealed partial class MainWindow
     private MenuFlyout? ledgerMenu;
     private ContentDialog? ledgerSwitchDialog;
 
-    private async Task OpenDestinationAsync(CancellationToken token)
-    {
-        if (await ResumeTransferEditAsync(token)) return;
-        if (await ResumeReceiptEditAsync(token)) return;
-        if (await ResumeManagementAsync(token)) return;
-        await OpenInitialLedgerAsync(token);
-    }
-
     // 最後の家計簿・所属一覧・表示先の判断は業務APIクライアントに任せ、ここでは表示だけを決める。
     private async Task OpenInitialLedgerAsync(CancellationToken token)
     {
@@ -41,6 +33,32 @@ public sealed partial class MainWindow
         {
             if (WorkspaceHost.Content is Monetail.WinUI.Views.LedgerChoiceView choices) choices.Ledgers = ledgerChoices;
             NavigateWorkspace(WorkspaceScreen.LedgerChoicePage);
+        }
+    }
+
+    private async Task ShowMembershipAfterRemovalAsync(MonetailApiClient api, CancellationToken token)
+    {
+        DiscardLedgerContents();
+        ClearLedger();
+        NavigateWorkspace(WorkspaceScreen.LedgerChoicePage);
+        var page = CurrentPage;
+        const string removed = "この家計簿には参加していないか、家計簿が存在しません。";
+        ShowError(removed);
+        try
+        {
+            var choices = await api.ListLedgersAsync(token);
+            token.ThrowIfCancellationRequested();
+            if (!closed && ReferenceEquals(api, connection.Api) && ReferenceEquals(page, CurrentPage) &&
+                page is Monetail.WinUI.Views.LedgerChoiceView view)
+            {
+                ledgerChoices = choices;
+                view.Ledgers = choices;
+            }
+        }
+        catch (Exception error) when (error is LedgerRequestException or ApiConnectionException)
+        {
+            if (!closed && ReferenceEquals(page, CurrentPage))
+                ShowError(removed + " 参加中の家計簿一覧を取得できませんでした。");
         }
     }
 

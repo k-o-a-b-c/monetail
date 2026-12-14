@@ -32,8 +32,8 @@ public sealed partial class MainWindow
         ReferenceEquals(element, RecordButton) || ReferenceEquals(element, LedgerSelector);
     private RecordEditorContext CreateRecordEditorContext() => new(connection.Api,
         currentLedger!.LedgerId, account!.AuthUserId, connection.Endpoint!.Value, lifetime.Token);
-    private bool EditorContextMatches(RecordEditorContext context) => account?.AuthUserId == context.AccountId &&
-        currentLedger?.LedgerId == context.LedgerId && connection.Endpoint?.Value == context.Origin;
+    private bool EditorContextMatches(RecordEditorContext context) =>
+        MatchesWorkspace(context.AccountId, context.Origin, context.LedgerId, account);
     private void NavigateReceiptEditor(ReceiptEditorViewModel model)
     {
         RecordPage?.RememberPositions();
@@ -153,47 +153,8 @@ public sealed partial class MainWindow
         CancelReceiptOpening();
         return true;
     }
-    private bool SuspendReceiptForAuthentication()
-    {
-        if (ReceiptPage is not { ViewModel.Context: { } context } page || context.Origin != connection.Endpoint?.Value)
-            return false;
-        page.SuspendForAuthentication();
-        recordHome?.Suspend();
-        return true;
-    }
     private void RememberReceiptAuthenticationView() => ReceiptPage?.RememberPosition();
-    private async Task<bool> ResumeReceiptEditAsync(CancellationToken token)
-    {
-        if (ReceiptPage is not { ViewModel: { AwaitingLogin: true, Context: { } context } } page || account is null)
-            return false;
-        if (!EditorContextMatches(context))
-        {
-            DiscardLedgerContents();
-            ClearLedger();
-            return false;
-        }
-        var api = connection.Api;
-        context.Rebind(api);
-        recordHome?.Rebind(api, lifetime.Token);
-        ShowRetainedEditor();
-        await ReloadReceiptMastersAsync(page, token);
-        return true;
-    }
-    private async Task RetryReceiptMastersAsync()
-    {
-        if (ReceiptPage is { ViewModel.ShowRetryMasters: true } page)
-            await ReloadReceiptMastersAsync(page, lifetime.Token);
-    }
-    private async Task ReloadReceiptMastersAsync(Monetail.WinUI.Views.Receipts.ReceiptEditorPage page, CancellationToken token)
-    {
-        var ledger = await page.ResumeAsync(token);
-        if (closed || !ReferenceEquals(ReceiptPage, page) || page.ViewModel?.AwaitingLogin == true)
-            return;
-        if (ledger is not null)
-        {
-            DisplayLedgerHeader(ledger);
-        }
-    }
+    private Task RetryReceiptMastersAsync() => RetryWorkspaceRecoveryAsync();
 
     private CancellationTokenSource? transferOpening;
     private Guid? transferOpenRetry;
@@ -298,47 +259,7 @@ public sealed partial class MainWindow
         return true;
     }
     private void StopTransferAuthentication() => NavigateToLogin("ログインを継続できません。入力を保持しています。もう一度ログインしてください。");
-    private bool SuspendTransferForAuthentication()
-    {
-        if (TransferPage is not { ViewModel.Context: { } context } page || context.Origin != connection.Endpoint?.Value)
-            return false;
-        page.SuspendForAuthentication();
-        recordHome?.Suspend();
-        return true;
-    }
-    private async Task<bool> ResumeTransferEditAsync(CancellationToken token)
-    {
-        if (TransferPage is not { ViewModel: { AwaitingLogin: true, Context: { } context } } page || account is null)
-            return false;
-        if (!EditorContextMatches(context))
-        {
-            DiscardLedgerContents();
-            ClearLedger();
-            return false;
-        }
-        var api = connection.Api;
-        context.Rebind(api);
-        recordHome?.Rebind(api, lifetime.Token);
-        ShowRetainedEditor();
-        await ReloadTransferMastersAsync(page, token);
-        return true;
-    }
-    private async Task RetryTransferMastersAsync()
-    {
-        if (TransferPage is { ViewModel.MastersFailed: true } page)
-            await ReloadTransferMastersAsync(page, lifetime.Token);
-    }
-    private async Task ReloadTransferMastersAsync(Monetail.WinUI.Views.Transfers.TransferEditorPage page, CancellationToken token)
-    {
-        var ledger = await page.ResumeAsync(token);
-        if (closed || !ReferenceEquals(TransferPage, page) || page.ViewModel?.AwaitingLogin == true)
-            return;
-        if (ledger is not null)
-        {
-            DisplayLedgerHeader(ledger);
-            management?.Context.ApplyPermissions(new(ledger.Role, connection.Api.MyPersonId(ledger.LedgerId)));
-        }
-    }
+    private Task RetryTransferMastersAsync() => RetryWorkspaceRecoveryAsync();
 
     private async Task<bool> TransferSavedAsync(TransferWriteCompletion completion)
     {

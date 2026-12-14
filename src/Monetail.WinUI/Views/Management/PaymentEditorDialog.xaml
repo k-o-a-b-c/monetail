@@ -4,15 +4,15 @@
             <TextBlock x:Name="PaymentRestoredNotice" Text="未保存の入力を復元しました。内容を確認してください。" Visibility="{x:Bind Show(ViewModel.Restored), Mode=OneWay}" TextWrapping="Wrap"/>
             <TextBlock x:Name="PaymentDeleteNotice" Visibility="{x:Bind Show(ViewModel.IsDeleting), Mode=OneWay}" TextWrapping="Wrap" Text="{x:Bind ViewModel.DeleteNotice, Mode=OneWay}"/>
             <StackPanel x:Name="PaymentFields" Spacing="16" Visibility="{x:Bind Hide(ViewModel.IsDeleting), Mode=OneWay}">
-                <ComboBox x:Name="PaymentOwnerChoice" Header="所有者" DisplayMemberPath="Name" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="PaymentOwnerChoice" ItemsSource="{x:Bind ViewModel.Owners, Mode=OneWay}" SelectedItem="{x:Bind ViewModel.SelectedOwner, Mode=TwoWay}" Visibility="{x:Bind Show(ViewModel.ChooseOwner), Mode=OneWay}"/>
+                <ComboBox x:Name="PaymentOwnerChoice" IsEnabled="{x:Bind Not(ViewModel.RecoveryReadOnly), Mode=OneWay}" Header="所有者" DisplayMemberPath="Name" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="PaymentOwnerChoice" ItemsSource="{x:Bind ViewModel.Owners, Mode=OneWay}" SelectedItem="{x:Bind ViewModel.SelectedOwner, Mode=TwoWay}" Visibility="{x:Bind Show(ViewModel.ChooseOwner), Mode=OneWay}"/>
                 <StackPanel x:Name="PaymentOwnerFixed" Visibility="{x:Bind Hide(ViewModel.ChooseOwner), Mode=OneWay}">
                     <TextBlock Text="所有者" Style="{StaticResource Description}"/>
                     <TextBlock x:Name="PaymentOwnerName" TextWrapping="Wrap" Text="{x:Bind ViewModel.OwnerName, Mode=OneWay}"/>
                 </StackPanel>
-                <TextBox x:Name="PaymentName" Header="支払方法名" AutomationProperties.AutomationId="PaymentName" Text="{x:Bind ViewModel.Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                <TextBox x:Name="PaymentName" IsReadOnly="{x:Bind ViewModel.RecoveryReadOnly, Mode=OneWay}" Header="支払方法名" AutomationProperties.AutomationId="PaymentName" Text="{x:Bind ViewModel.Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                 <TextBlock x:Name="PaymentNameError" Visibility="{x:Bind Error(ViewModel.NameError), Mode=OneWay, FallbackValue=Collapsed}" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite" Text="{x:Bind ViewModel.NameError, Mode=OneWay}"/>
-                <input:DateInputBox x:Name="PaymentFrom" Header="有効開始日" AllowEmpty="True" AutomationProperties.AutomationId="PaymentFrom" Text="{x:Bind ViewModel.FromText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                <input:DateInputBox x:Name="PaymentTo" Header="有効終了日" AllowEmpty="True" AutomationProperties.AutomationId="PaymentTo" Text="{x:Bind ViewModel.ToText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                <input:DateInputBox x:Name="PaymentFrom" IsReadOnly="{x:Bind ViewModel.RecoveryReadOnly, Mode=OneWay}" Header="有効開始日" AllowEmpty="True" AutomationProperties.AutomationId="PaymentFrom" Text="{x:Bind ViewModel.FromText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                <input:DateInputBox x:Name="PaymentTo" IsReadOnly="{x:Bind ViewModel.RecoveryReadOnly, Mode=OneWay}" Header="有効終了日" AllowEmpty="True" AutomationProperties.AutomationId="PaymentTo" Text="{x:Bind ViewModel.ToText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                 <TextBlock x:Name="PaymentPeriodError" Visibility="{x:Bind Error(ViewModel.PeriodError), Mode=OneWay, FallbackValue=Collapsed}" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite" Text="{x:Bind ViewModel.PeriodError, Mode=OneWay}"/>
                 <TextBlock Text="空欄は期間の制限なし" Style="{StaticResource Description}"/>
             </StackPanel>

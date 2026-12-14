@@ -48,7 +48,7 @@ public sealed class ManagementOrderChangesTests
                 down = model.People.MoveDownCommand;
                 up = model.People.MoveUpCommand;
                 cancel = model.People.CancelOrderCommand;
-                resume = () => model.People.ResumeAsync(null, default);
+                resume = () => model.People.ResumeAsync(default);
                 break;
             case ManagementSection.Categories:
                 model.Categories.Apply(categories);
@@ -60,7 +60,7 @@ public sealed class ManagementOrderChangesTests
                 down = model.Categories.MoveDownCommand;
                 up = model.Categories.MoveUpCommand;
                 cancel = model.Categories.CancelOrderCommand;
-                resume = () => model.Categories.ResumeAsync(null, default);
+                resume = () => model.Categories.ResumeAsync(default);
                 break;
             default:
                 await model.Payments.LoadAsync(default);
@@ -72,7 +72,7 @@ public sealed class ManagementOrderChangesTests
                 down = model.Payments.MoveDownCommand;
                 up = model.Payments.MoveUpCommand;
                 cancel = model.Payments.CancelOrderCommand;
-                resume = () => model.Payments.ResumeAsync(null, default);
+                resume = () => model.Payments.ResumeAsync(default);
                 break;
         }
         var notifications = 0;

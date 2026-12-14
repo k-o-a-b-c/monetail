@@ -164,6 +164,7 @@ public partial class App
         foreach (var order in new[] { false, true })
         {
             using var fixture = new SyntheticConnection(saved: true); var server = new PaymentServer();
+            fixture.LedgerPermissions = ledger => ledger with { Role = server.Role, MyPersonId = server.Mapped ? server.Mine : null };
             var root = await OpenPaymentsWindow(fixture, server);
             if (order)
             {
@@ -191,7 +192,8 @@ public partial class App
         }
         using (var fixture = new SyntheticConnection(saved: true))
         {
-            var server = new PaymentServer(); var root = await OpenPaymentsWindow(fixture, server);
+            var server = new PaymentServer(); fixture.LedgerPermissions = ledger => ledger with { Role = server.Role, MyPersonId = server.Mapped ? server.Mine : null };
+            var root = await OpenPaymentsWindow(fixture, server);
             await OpenPaymentDialog(root, "AddPaymentButton"); ChoosePaymentOwner(root, server.Other); Find<TextBox>(root, "PaymentName").Text = "元の所有者を維持";
             fixture.RejectSession = true; await InvokeAsync(() => PaymentFooter(root, true));
             await Wait(() => Visible(root, "LoginPage") && Find<Button>(root, "LoginButton").IsEnabled);
@@ -203,7 +205,8 @@ public partial class App
         }
         using (var fixture = new SyntheticConnection(saved: true))
         {
-            var server = new PaymentServer(); var root = await OpenPaymentsWindow(fixture, server);
+            var server = new PaymentServer(); fixture.LedgerPermissions = ledger => ledger with { Role = server.Role, MyPersonId = server.Mapped ? server.Mine : null };
+            var root = await OpenPaymentsWindow(fixture, server);
             await OpenPaymentDialog(root, "AddPaymentButton"); ChoosePaymentOwner(root, server.Mine); Find<TextBox>(root, "PaymentName").Text = "別人には渡さない";
             fixture.RejectSession = true; await InvokeAsync(() => PaymentFooter(root, true));
             await Wait(() => Visible(root, "LoginPage") && Find<Button>(root, "LoginButton").IsEnabled);

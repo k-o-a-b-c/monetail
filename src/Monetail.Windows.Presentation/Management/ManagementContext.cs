@@ -15,7 +15,7 @@ public sealed partial class ManagementContext : ObservableObject, IDisposable
         Origin = origin;
         this.execute = execute;
         lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
-        Permissions = new(ledger.Role, api.MyPersonId(ledger.LedgerId));
+        Permissions = new(ledger.Role, ledger.MyPersonId);
         Api = api;
     }
 
@@ -43,12 +43,11 @@ public sealed partial class ManagementContext : ObservableObject, IDisposable
             Permissions = permission;
     }
 
-    public void Reopened(LedgerInfo ledger, MonetailApiClient api)
+    public void Rebind(LedgerInfo ledger, MonetailApiClient api)
     {
         Ledger = ledger;
-        Permissions = new(ledger.Role, Permissions.MyPersonId);
-        // 認証フローの再試行でClientが再構成された場合も、入力や要求を作り直さない。
         Api = api;
+        Permissions = new(ledger.Role, ledger.MyPersonId);
     }
 
     public Task ReadAsync(Func<Task> action, CancellationToken token, Action<string> failed) => RunAsync(async () =>

@@ -11,6 +11,6 @@ internal interface IManagementFeature
 
     Task LoadAsync();
     void SuspendForAuthentication();
-    Task ResumeAsync(string? denied, CancellationToken token);
+    Task ResumeAsync(CancellationToken token, Action reveal);
     void Release();
 }

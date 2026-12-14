@@ -18,13 +18,25 @@ public partial class App
             var root = await RejectPersonOrderSession(fixture, server);
             var rejected = fixture.RejectedPeopleBodies.Single();
             server.ChangeOwnPerson();
-            await LoginAgainPersonOrder(fixture, root);
+            fixture.LedgerPermissionFailure = System.Net.HttpStatusCode.Forbidden;
+            fixture.RejectSession = false;
+            fixture.CompleteLogin = true;
+            await InvokeAsync(() => Find<Button>(root, "LoginButton"));
+            await Wait(() => Visible(root, "FailurePage") && Find<Button>(root, "RetryButton").IsEnabled);
+            await fixture.CallbackTask!;
+            Check(!OrderVisible(root) && server.Writes.Count == 0 && server.Reads == 2 &&
+                fixture.Requests.Count(path => path == fixture.LedgerDetailsPath) == 1,
+                "権限確認の403は降格や参加解除と断定せず、入力を表示せずに確認の再試行を待つ");
+            fixture.LedgerPermissionFailure = null;
+            await InvokeAsync(() => Find<Button>(root, "RetryButton"));
+            await Wait(() => OrderVisible(root) && Find<Button>(root, "CancelPersonOrderButton").IsEnabled);
             Check(Find<TextBlock>(root, "PersonOrderRestoredNotice").Visibility == Visibility.Visible &&
                 ((PersonRow)Find<ListView>(root, "PersonOrderList").Items[0]).Name == "父・認証待ち中の変更（本人）" &&
                 server.Writes.Count == 0 && server.Reads == 3,
                 "同じ本人の再ログインで未保存順を復元し、表示名だけ最新へ更新して自動保存しない");
             Check(fixture.Requests.Count(path => path == "/ledgers/open-last") == 1 &&
-                fixture.Requests.Count(path => path.EndsWith("/open", StringComparison.Ordinal)) == 1,
+                fixture.Requests.Count(path => path == fixture.LedgerDetailsPath) == 2 &&
+                !fixture.Requests.Any(path => path.EndsWith("/open", StringComparison.Ordinal)),
                 "並び順の復帰も元の家計簿を直接開き、既存の本人・権限確認を共用");
             await InvokeAsync(() => Find<Button>(root, "SavePersonOrderButton"));
             await Wait(() => !OrderVisible(root));
@@ -56,15 +68,26 @@ public partial class App
             var root = await RejectPersonOrderSession(fixture, server);
             using var rejected = JsonDocument.Parse(fixture.RejectedPeopleBodies.Single());
             var ids = rejected.RootElement.GetProperty("personIds").EnumerateArray().Select(value => value.GetGuid()).ToArray();
-            if (removed) fixture.CannotOpenLedger = true;
-            else server.Role = "Viewer";
+            fixture.CannotOpenLedger = removed;
+            server.Role = "Viewer";
+            fixture.LedgerPermissions = ledger => ledger with { Role = "Viewer" };
+            if (removed)
+            {
+                fixture.RejectSession = false;
+                fixture.CompleteLogin = true;
+                await InvokeAsync(() => Find<Button>(root, "LoginButton"));
+                await Wait(() => Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
+                await fixture.CallbackTask!;
+                Check(!OrderVisible(root) && server.Reads == 2 && server.Writes.Count == 0,
+                    "参加解除が確定したら未保存順を破棄し、人物一覧を取得しない");
+                continue;
+            }
             await LoginAgainPersonOrder(fixture, root);
             var list = Find<ListView>(root, "PersonOrderList");
             list.SelectedIndex = 0;
             Check(list.Items.Cast<PersonRow>().Select(row => row.Person.PersonId).SequenceEqual(ids) &&
                 !Find<Button>(root, "SavePersonOrderButton").IsEnabled && !Find<Button>(root, "MovePersonDownButton").IsEnabled &&
-                server.Writes.Count == 0, removed ? "除外されても未保存順を残すが保存不可" : "降格されても未保存順を残すが保存不可");
-            Check(server.Reads == (removed ? 2 : 3), "並び順の認証復帰では未参加の家計簿の人物一覧を取得しない");
+                server.Writes.Count == 0 && server.Reads == 3, "降格後も最新の人物一覧を取得し、未保存順を保持して保存を禁止する");
         }
 
         foreach (var changedServer in new[] { false, true })

@@ -31,7 +31,8 @@ public partial class App
                 Find<TextBlock>(root, "PersonRestoredNotice").Visibility == Visibility.Visible && server.Writes.Count == 0,
                 "同じアカウントで再ログイン後に入力を復元し、自動保存しない");
             Check(fixture.Requests.Count(path => path == "/ledgers/open-last") == 1 &&
-                fixture.Requests.Count(path => path.EndsWith("/open", StringComparison.Ordinal)) == 1 && server.Reads == 3,
+                fixture.Requests.Count(path => path == fixture.LedgerDetailsPath) == 1 &&
+                !fixture.Requests.Any(path => path.EndsWith("/open", StringComparison.Ordinal)) && server.Reads == 3,
                 "編集復帰は元の家計簿を直接開き、現在の人物と権限を確認");
             await WaitPersonEditorReady(root);
             await InvokeAsync(() => Find<Button>(root, "SavePersonButton"));
@@ -107,6 +108,23 @@ public partial class App
                 "別アカウントでは入力を引き継がず、元の編集家計簿も自動で開かない");
         }
 
+        using (var fixture = new SyntheticConnection(saved: true))
+        {
+            var server = new PeopleServer();
+            var root = await OpenPersonWindow(fixture, server);
+            await InvokeAsync(() => Find<Button>(root, "AddPersonButton"));
+            await WaitPersonEditorReady(root);
+            Find<TextBox>(root, "PersonName").Text = "認証コンテキスト変更前の入力";
+            var run = typeof(MainWindow).GetMethod("RunAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            Func<Task> changed = () => Task.FromException(new AuthenticationContextChangedException());
+            await (Task)run.Invoke(window, [changed, null])!;
+            await Wait(() => Visible(root, "LoginPage") && EditorClosed(root));
+            await LoginAgain(fixture, root);
+            Check(Find<TextBox>(root, "PersonName").Text == "認証コンテキスト変更前の入力" &&
+                server.Writes.Count == 0 && fixture.Requests.Count(path => path == fixture.LedgerDetailsPath) == 1,
+                "認証コンテキスト変更でも管理入力を非表示で退避し、同じ本人・接続先の確認後に復元する");
+        }
+
         foreach (var removed in new[] { false, true })
         {
             using var fixture = new SyntheticConnection(saved: true);
@@ -120,14 +138,25 @@ public partial class App
             await WaitPersonEditorReady(root);
             await InvokeAsync(() => Find<Button>(root, "SavePersonButton"));
             await Wait(() => Visible(root, "LoginPage") && EditorClosed(root));
-            if (removed) fixture.CannotOpenLedger = true;
-            else server.Role = "Viewer";
+            fixture.CannotOpenLedger = removed;
+            server.Role = "Viewer";
+            fixture.LedgerPermissions = ledger => ledger with { Role = "Viewer" };
+            if (removed)
+            {
+                fixture.RejectSession = false;
+                fixture.CompleteLogin = true;
+                await InvokeAsync(() => Find<Button>(root, "LoginButton"));
+                await Wait(() => Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
+                await fixture.CallbackTask!;
+                Check(EditorClosed(root) && server.Writes.Count == 0 && server.Reads == 2 &&
+                    fixture.Requests.Count(path => path == "/ledgers/open-last") == 1 && fixture.Requests.Contains("/ledgers"),
+                    "参加解除が確定したら入力を破棄し、人物の再取得・自動オープンをせず家計簿一覧へ戻る");
+                continue;
+            }
             await LoginAgain(fixture, root);
             Check(Find<TextBox>(root, "PersonName").Text == "権限が変わっても入力は残す" &&
                 !Find<Button>(root, "SavePersonButton").IsEnabled && server.Writes.Count == 0,
-                removed ? "再ログイン後に未参加なら入力だけ残し、保存と最新一覧の取得をしない" :
-                    "再ログイン後に期間編集権限がなければ入力を黙って部分保存しない");
-            if (removed) Check(server.Reads == 2, "未参加の編集復帰で人物一覧を取得しない");
+                "再ログイン後に期間編集権限がなければ入力を黙って部分保存しない");
         }
     }
 

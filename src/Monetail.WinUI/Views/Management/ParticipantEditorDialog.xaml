@@ -4,13 +4,13 @@
             <TextBlock x:Name="ParticipantName" TextWrapping="Wrap" FontWeight="SemiBold" Text="{x:Bind ViewModel.Name, Mode=OneWay}"/>
             <TextBlock x:Name="ParticipantExcludeNotice" Visibility="{x:Bind Show(ViewModel.IsExcluding), Mode=OneWay}" TextWrapping="Wrap" Text="{x:Bind ViewModel.ExcludeNotice, Mode=OneWay}"/>
             <StackPanel x:Name="ParticipantFields" Spacing="16" Visibility="{x:Bind Hide(ViewModel.IsExcluding), Mode=OneWay}">
-                <ComboBox x:Name="ParticipantRole" Header="家計簿内の役割" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="ParticipantRole" Visibility="{x:Bind Hide(ViewModel.IsSelf), Mode=OneWay}" SelectedValuePath="Tag" SelectedValue="{x:Bind ViewModel.Role, Mode=TwoWay}">
+                <ComboBox x:Name="ParticipantRole" IsEnabled="{x:Bind Not(ViewModel.RecoveryReadOnly), Mode=OneWay}" Header="家計簿内の役割" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="ParticipantRole" Visibility="{x:Bind Hide(ViewModel.IsSelf), Mode=OneWay}" SelectedValuePath="Tag" SelectedValue="{x:Bind ViewModel.Role, Mode=TwoWay}">
                     <ComboBoxItem Content="閲覧者" Tag="Viewer"/>
                     <ComboBoxItem Content="編集者" Tag="Editor"/>
                     <ComboBoxItem Content="管理者" Tag="Admin"/>
                 </ComboBox>
                 <TextBlock x:Name="ParticipantOwnRole" Visibility="{x:Bind Show(ViewModel.IsSelf), Mode=OneWay}" TextWrapping="Wrap" Text="{x:Bind ViewModel.OwnRole, Mode=OneWay}"/>
-                <ComboBox x:Name="ParticipantPerson" Header="対応する人物" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="ParticipantPerson" SelectionChanged="SelectPerson"/>
+                <ComboBox x:Name="ParticipantPerson" IsEnabled="{x:Bind Not(ViewModel.RecoveryReadOnly), Mode=OneWay}" Header="対応する人物" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="ParticipantPerson" SelectionChanged="SelectPerson"/>
                 <TextBlock x:Name="ParticipantPersonError" Visibility="{x:Bind Error(ViewModel.PersonError), Mode=OneWay, FallbackValue=Collapsed}" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite" Text="{x:Bind ViewModel.PersonError, Mode=OneWay}"/>
             </StackPanel>
             <Border x:Name="ParticipantConflict" Visibility="{x:Bind Show(ViewModel.HasLatest), Mode=OneWay}" Padding="16" CornerRadius="8" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1">

@@ -111,7 +111,7 @@ public sealed class RecordEditorLifecycleTests
         var revision = model.Editor.Revision;
         model.SuspendForAuthentication();
         Assert.True(model.AwaitingLogin);
-        await model.LoadRecoveryMastersAsync(default);
+        await model.LoadRecoveryMastersAsync(f.Ledger, default);
         Assert.False(model.RecoveryBlocked);
         Assert.Same(request, model.PendingRequest);
         Assert.Same(draft, model.Editor.Draft);
@@ -139,13 +139,13 @@ public sealed class RecordEditorLifecycleTests
         var reads = f.Reads.Count;
         model.SuspendForAuthentication();
         f.FailMasters = true;
-        await model.LoadRecoveryMastersAsync(default);
+        await model.LoadRecoveryMastersAsync(f.Ledger, default);
         Assert.True(model.IsReadOnly);
         Assert.True(model.ShowRetryMasters);
         Assert.Equal("マスタ情報を取得できませんでした", model.RecoveryMessage);
         Assert.Same(input, model.DetailInput);
         f.FailMasters = false;
-        await model.LoadRecoveryMastersAsync(default);
+        await model.LoadRecoveryMastersAsync(f.Ledger, default);
         Assert.False(model.IsReadOnly);
         Assert.Same(draft, model.Editor.Draft);
         Assert.Same(input, model.DetailInput);
@@ -167,6 +167,7 @@ public sealed class RecordEditorLifecycleTests
             get;
         }
         internal Guid Person = Guid.NewGuid(), From = Guid.NewGuid(), To = Guid.NewGuid(), Category = Guid.NewGuid();
+        internal LedgerInfo Ledger => new(Context.LedgerId, "家計簿", "Admin", Guid.NewGuid().ToString("D"), Person);
         internal TransferInfo Saved
         {
             get;
@@ -183,7 +184,7 @@ public sealed class RecordEditorLifecycleTests
             http = new(new Handler(request =>
             {
                 var path = request.RequestUri!.AbsolutePath;
-                if (request.Method != HttpMethod.Get && !path.EndsWith("/open"))
+                if (request.Method != HttpMethod.Get)
                 {
                     Writes.Add(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
                     if (Write is not null)
@@ -194,8 +195,6 @@ public sealed class RecordEditorLifecycleTests
                     return response;
                 }
                 Reads.Add(path);
-                if (path.EndsWith("/open"))
-                    return Json(new LedgerInfo(ledger, "家計簿", "Admin", Guid.NewGuid().ToString("D")));
                 if (FailMasters)
                     return new(HttpStatusCode.ServiceUnavailable);
                 if (path.EndsWith("/people"))

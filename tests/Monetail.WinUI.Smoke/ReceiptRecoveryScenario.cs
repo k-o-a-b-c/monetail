@@ -253,10 +253,27 @@ public partial class App
                 server.Payments.Rows[server.Payments.Rows.IndexOf(current)] = current with { OwnerPersonId = server.Payments.Mine };
             }
             fixture.CannotOpenLedger = role == "removed";
+            fixture.LedgerPermissions = ledger => ledger with
+            {
+                Role = server.Payments.Role,
+                MyPersonId = server.Payments.Mapped ? server.Payments.Mine : null
+            };
+            if (role == "removed")
+            {
+                var page = ((Frame)root.FindName("WorkspaceHost")).Content as Monetail.WinUI.Views.Receipts.ReceiptEditorPage;
+                fixture.RejectSession = fixture.RejectAuthentication = false;
+                fixture.CompleteLogin = true;
+                await InvokeAsync(() => Find<Button>(root, "LoginButton"));
+                await Wait(() => Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
+                await fixture.CallbackTask!;
+                Check(ReceiptEditing is null && page?.ViewModel is null && server.Writes == 0 && server.Details == 1,
+                    "参加解除でレシート入力を破棄し、詳細・書込を追加せず家計簿一覧へ戻る");
+                continue;
+            }
             await CompleteReceiptLogin(fixture, root);
             Check(ReferenceEquals(editor, ReceiptEditing) && Find<TextBox>(root, "ReceiptMemo").IsReadOnly == (role != "Editor") &&
                 editor.Header.PaymentMethodId == currentId && Find<TextBox>(root, "ReceiptMemo").Text == "権限確認後も保持" && server.Writes == 0 && server.Details == 1 && Find<Button>(root, "ReceiptMasterRetry").Visibility == Visibility.Collapsed,
-                "本人所有のEditorは編集再開、Viewer/人物未対応/保存済み所有権喪失/参加解除は入力を保持し書込禁止、詳細GETなし");
+                "本人所有のEditorは編集再開、Viewer/人物未対応/保存済み所有権喪失は入力を保持し書込禁止、詳細GETなし");
         }
     }
     private async Task CheckReceiptRecoveryCancellation()

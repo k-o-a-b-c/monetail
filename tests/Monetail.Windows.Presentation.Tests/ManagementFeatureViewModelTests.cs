@@ -54,7 +54,7 @@ public sealed class ManagementFeatureViewModelTests
         await model.EditCommand.ExecuteAsync(null);
         model.Name = "未保存";
         model.FromText = "2026/";
-        await model.ResumeAsync(null, default);
+        await model.ResumeAsync(default);
         Assert.Same(Category, model.Editing);
         Assert.Equal("未保存", model.Name);
         Assert.Equal("2026/", model.FromText);
@@ -109,7 +109,7 @@ public sealed class ManagementFeatureViewModelTests
             if (args.PropertyName == nameof(model.Owners))
                 model.SelectedOwner = null; // ComboBoxのItemsSource差替えを模擬する。
         };
-        await model.ResumeAsync(null, default);
+        await model.ResumeAsync(default);
         Assert.Equal(mine, model.ChosenOwner);
         Assert.Same(creation, model.Creation);
         Assert.True(await model.SaveEditorAsync(null, null));
@@ -152,7 +152,7 @@ public sealed class ManagementFeatureViewModelTests
         var writes = fixture.Requests.Where(request => request.Method == HttpMethod.Post).ToArray();
         Assert.Single(writes);
         state = state with { CurrentRole = "Editor", MyPersonId = remapped ? other : mine };
-        await model.ResumeAsync(null, default);
+        await model.ResumeAsync(default);
         Assert.Equal(chosen, model.ChosenOwner);
         Assert.Equal(people.Single(person => person.PersonId == chosen).Name, model.OwnerName);
         Assert.Equal("入力を維持", model.Name);

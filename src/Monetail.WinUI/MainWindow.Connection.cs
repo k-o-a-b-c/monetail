@@ -24,7 +24,7 @@ public sealed partial class MainWindow
 
     private AuthenticationFlow GetAuthentication() => authentication ??= new AuthenticationFlow(
         connection, lifetime.Token, RunAuthenticationAsync, () => !busy && !closed,
-        AuthenticatedAsync, NavigateToLogin, ShowConnectionAsync, AuthenticationNotice, Close);
+        AuthenticatedAsync, DiscardAfterEndpointChange, NavigateToLogin, ShowConnectionAsync, AuthenticationNotice, Close);
 
     private AuthenticationFlow? ShowAuthentication()
     {
@@ -59,12 +59,11 @@ public sealed partial class MainWindow
     private async Task AuthenticatedAsync(AuthenticatedAccount authenticated, CancellationToken token, bool fromBrowser)
     {
         token.ThrowIfCancellationRequested();
-        account = authenticated;
-        if (management is not null)
-            management.AccountName = authenticated.DisplayName;
-        if (EditorAwaitingLogin)
-            authentication?.KeepRecoveryReadAlive();
-        await OpenDestinationAsync(token);
+        if (!await RecoverRetainedWorkspaceAsync(authenticated, token))
+        {
+            account = authenticated;
+            await OpenInitialLedgerAsync(token);
+        }
         if (fromBrowser && !closed)
             BringToFront();
     }
@@ -109,7 +108,7 @@ public sealed partial class MainWindow
     {
         if (closed)
             return;
-        var suspended = SuspendTransferForAuthentication() || SuspendReceiptForAuthentication() || SuspendManagementForAuthentication();
+        var suspended = SuspendWorkspaceForAuthentication();
         account = null;
         if (!suspended)
         {
@@ -164,7 +163,6 @@ public sealed partial class MainWindow
         }
         catch (AuthenticationContextChangedException error)
         {
-            DiscardManagement();
             NavigateToLogin(error.Message);
         }
         catch (LedgerRequestException error)
