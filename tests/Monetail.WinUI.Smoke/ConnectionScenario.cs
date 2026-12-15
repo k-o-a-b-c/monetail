@@ -422,14 +422,16 @@ public partial class App
                 expiresAtUtc = DateTimeOffset.UtcNow.AddDays(2), verifiedAtUtc = DateTimeOffset.UtcNow
             });
             if (path == "/auth/logout") return new(FailLogout ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.NoContent);
-            if (path == "/ledgers/open-last" && LedgerReadGate is { } readGate)
+            var membershipCheck = path == "/ledgers/open-last" ||
+                path == "/ledgers" && request.Method == HttpMethod.Get && Creations.Count > 0;
+            if (membershipCheck && LedgerReadGate is { } readGate)
             {
                 if (IgnoreConnectionCancellation)
                     await readGate.Task;
                 else
                     await readGate.Task.WaitAsync(token);
             }
-            if (path == "/ledgers/open-last" && FailLedgerRead) return new(HttpStatusCode.ServiceUnavailable);
+            if (membershipCheck && FailLedgerRead) return new(HttpStatusCode.ServiceUnavailable);
             if (path == "/ledgers/open-last") return RateLimitOpening ? new(HttpStatusCode.TooManyRequests) :
                 Json(new { ledger = HasPreviousLedger ? FirstLedger : null });
             if (path == "/ledgers" && request.Method == HttpMethod.Get)

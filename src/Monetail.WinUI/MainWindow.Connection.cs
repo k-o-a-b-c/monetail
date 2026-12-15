@@ -70,7 +70,7 @@ public sealed partial class MainWindow
                 account = authenticated;
                 ReleaseAuthentication();
                 LedgerPageHost.Visibility = Visibility.Visible;
-                ShowError("再ログインしました。家計簿の作成は再開していません。入力を確認してください。");
+                ShowError("再ログインしました。作成するには入力を確認し、作成または再試行を選択してください。");
                 if (fromBrowser && !closed)
                     BringToFront();
                 return;

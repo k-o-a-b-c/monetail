@@ -68,7 +68,7 @@ public sealed partial class TransferEditorPage
             return false;
         if (model.Context is { } context && context.Api.LedgerPermissions(context.LedgerId) is { CurrentRole: null })
         {
-            await (RetryMastersRequested?.Invoke() ?? Task.CompletedTask);
+            await RetryMastersAsync();
             return false;
         }
         if (!TransferFrozen && result.Field is not null)
