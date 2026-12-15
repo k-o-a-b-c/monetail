@@ -65,7 +65,12 @@ public sealed partial class LedgerCreatePage : Page
     {
         NewLedgerName.IsReadOnly = true;
         CreateLedgerButton.Content = "再試行";
-        CreateLedgerButton.Visibility = ended ? Visibility.Collapsed : Visibility.Visible;
+        if (ended)
+        {
+            CreateLedgerButton.Visibility = Visibility.Collapsed;
+            RefreshLedgersButton.Visibility = Visibility.Collapsed;
+            CreatePageLogoutButton.Visibility = Visibility.Collapsed;
+        }
         CancelLedgerCreation.Content = ended ? "閉じる" : "キャンセル";
         CancelLedgerCreation.Visibility = Visibility.Visible;
     }

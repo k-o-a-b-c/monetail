@@ -229,13 +229,8 @@ public sealed partial class MainWindow
 
     private async void RefreshLedgerMembership(object sender, RoutedEventArgs args)
     {
-        if (busy || closed || sender is not LedgerCreatePage page || !ReferenceEquals(page, CreationView))
+        if (busy || closed || sender is not LedgerCreatePage { CreationEnded: false } page || !ReferenceEquals(page, CreationView))
             return;
-        if (page.CreationEnded)
-        {
-            await RunAsync(() => RefreshAfterCreationReplayAsync(page, connection.Api));
-            return;
-        }
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         RoutedEventHandler leave = (_, _) => cancellation.Cancel();
         page.Unloaded += leave;
@@ -251,7 +246,7 @@ public sealed partial class MainWindow
                         if (ReferenceEquals(CreationView, page) && !cancellation.IsCancellationRequested)
                         {
                             ledgerChoices = choices;
-                            if (choices.Count == 0)
+                            if (choices.Length == 0)
                                 page.ShowEmptyMembership();
                             else
                                 ShowError("参加中の家計簿があります。作成結果を確認するか、現在の作成を閉じて一覧へ戻ってください。");
