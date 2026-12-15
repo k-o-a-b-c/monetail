@@ -15,10 +15,10 @@ public sealed partial class LedgerManagementService
         {
             var input = TransferCreateInput.Decode(payload); var hash = OperationRequest.Hash(ledger.ToString("N"), input.Canonical());
             var previous = await PreviousAsync(input.RequestId, "transfer.create", hash, actor, token);
+            if (previous is not null)
+                return new TransferCreatedResult(previous.ResultId);
             await ReceiptPaymentAccessAsync(ledger, input.FromPaymentMethodId, owners, actor, token);
             await ReceiptPaymentAccessAsync(ledger, input.ToPaymentMethodId, owners, actor, token);
-            // 再送も現在の所有権で照合し、記録済みの成功とLocationだけを再現する。
-            if (previous is not null) return new TransferCreatedResult(previous.ResultId);
             await ValidateTransferPeriodsAsync(ledger, input, token);
             await RequireMemberAsync(ledger, actor, Permission, token);
             var id = Guid.CreateVersion7(); var now = Now;

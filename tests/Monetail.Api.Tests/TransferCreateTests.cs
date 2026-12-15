@@ -40,6 +40,28 @@ public sealed partial class TransferCreateApiTests
     }
 
     [Theory]
+    [InlineData("Editor", 201)]
+    [InlineData("Viewer", 403)]
+    public async Task TransferCreateReplayUsesCurrentWriterRoleWithoutCurrentOwnership(string role, int status)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var input = TransferInput(f);
+        var location = await CreateTransfer(f, input);
+        f.Role(role, null);
+        var before = f.Snapshot();
+
+        if (status == 201)
+            Assert.Equal(location, await CreateTransfer(f, input));
+        else
+            await TransferCreateError(f, input, status);
+        Assert.Equal(before, f.Snapshot());
+
+        input["requestId"] = D(Guid.NewGuid());
+        await TransferCreateError(f, input, 403);
+        Assert.Equal(before, f.Snapshot());
+    }
+
+    [Theory]
     [InlineData("Admin", "cross", 201)] [InlineData("Editor", "own", 201)]
     [InlineData("Editor", "cross", 403)] [InlineData("Editor", "reverse", 403)] [InlineData("Editor", "unmapped", 403)] [InlineData("Viewer", "own", 403)]
     public async Task TransferCreateEnforcesBothOwnersAndCurrentLedgerRole(string role, string mode, int status)
