@@ -203,6 +203,9 @@ public static class PasskeyWeb
             Results.Ok(new { token = csrf.GetAndStoreTokens(http).RequestToken })).AllowBrowser();
         app.MapPasskeyEnrollment();
         app.MapSelfRegistration();
+        // ログイン画面を差し替えるホストでも、登録・管理画面が使う共有スクリプトは配信する。
+        app.MapGet("/auth/passkey-client.js", (AuthApplication application) => Results.Content(PasskeyWeb.ReadPage("PasskeyClient.js")
+            .Replace("/* additional-return-path */ null", JsonSerializer.Serialize(application.AdditionalReturnPath), StringComparison.Ordinal), "text/javascript; charset=utf-8")).AllowAnonymous();
         app.MapPasskeyLogin();
         app.MapPasskeyReauthentication();
         app.MapPasskeyManagement();
