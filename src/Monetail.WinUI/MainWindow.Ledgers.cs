@@ -209,6 +209,7 @@ public sealed partial class MainWindow
             if (!closed && ReferenceEquals(CreationView, page) && ReferenceEquals(connection.Api, api))
             {
                 ledgerChoices = choices;
+                ErrorNotice.ActionButton = null;
                 ShowError(message);
             }
         }
