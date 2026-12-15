@@ -94,7 +94,8 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     public bool IsEmpty => Rows.Count == 0;
     public string EmptyText => Info is null ? "人物一覧を読み込んでいます。" : "表示対象の人物はありません。";
     public string Title => IsDeleting ? "人物の削除" : Editing is null ? "人物の追加" : "人物の編集";
-    public string PrimaryText => Context.Permissions is null ? "再試行" : creationUncertain ? "再試行" : IsDeleting ? "削除" : Editing is null ? "登録" : "保存";
+    public string CloseText => editorDenied ? "閉じる" : "キャンセル";
+    public string PrimaryText => editorDenied ? "" : Context.Permissions is null ? "再試行" : creationUncertain ? "再試行" : IsDeleting ? "削除" : Editing is null ? "登録" : "保存";
     public string DeleteNotice => $"「{Editing?.Name}」を削除しますか。参照が残っている人物は削除できません。";
     public string ConflictExplanation => IsDeleting ? "切り替えると、削除対象の確認内容を最新内容に置き換えます。確認してから削除してください。" : "切り替えると、現在の未保存の入力を最新内容に置き換えます。";
     public string LatestName => Latest?.Name ?? "";
@@ -249,6 +250,8 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
             }
             catch (PeopleRequestException error)
             {
+                if (!creationUncertain)
+                    Creation = null;
                 if (Context.Permissions is null)
                 {
                     ShowError(null, ManagementContext.PermissionCheckFailure);
@@ -259,12 +262,14 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
                     ShowError(null, "再試行は拒否されました。元の要求を保持しています。");
                     return;
                 }
-                if (error.Code == "created_result_deleted" && creationUncertain)
+                if (creationUncertain && error.Code is "created_result_deleted" or "request_conflict")
                 {
                     Creation = null;
                     creationUncertain = false;
                     editorDenied = true;
-                    ShowError(null, "作成済みのデータは削除されています。");
+                    ShowError(null, error.Code == "created_result_deleted"
+                        ? "作成済みのデータは削除されています。"
+                        : "保存結果を確認できませんでした。この要求の再試行を終了しました。");
                     NotifyState();
                     return;
                 }
@@ -509,7 +514,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
             nameof(PeriodReadOnly),
             nameof(IncludesPeriod),
             nameof(Title),
-            nameof(PrimaryText),
+            nameof(PrimaryText), nameof(CloseText),
             nameof(DeleteNotice),
             nameof(ConflictExplanation),
             nameof(LatestName),

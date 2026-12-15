@@ -74,7 +74,7 @@
                     <TextBlock Text="招待リンクは7日間有効です。参加時の役割は閲覧者です。リンクの送付先を限定してください。" TextWrapping="Wrap" Style="{StaticResource Description}"/>
                 </StackPanel>
                 <StackPanel Grid.Row="2" Spacing="8">
-                    <Button x:Name="IssueInvitationButton" Content="新しい招待リンクを発行" AutomationProperties.AutomationId="IssueInvitationButton" Command="{x:Bind ViewModel.IssueCommand, Mode=OneTime}"/>
+                    <Button x:Name="IssueInvitationButton" Content="{x:Bind ViewModel.IssueText, Mode=OneWay}" AutomationProperties.AutomationId="IssueInvitationButton" Command="{x:Bind ViewModel.IssueCommand, Mode=OneTime}"/>
                     <TextBlock x:Name="InvitationRetryNotice" Visibility="{x:Bind Show(ViewModel.HasInvitationDraft), Mode=OneWay}" Text="結果を確認できません。同じ要求IDで招待の発行を再試行します。" TextWrapping="Wrap" Style="{StaticResource Description}"/>
                     <TextBlock x:Name="InvitationNotice" Visibility="{x:Bind Error(ViewModel.InvitationNotice), Mode=OneWay, FallbackValue=Collapsed}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Text="{x:Bind ViewModel.InvitationNotice, Mode=OneWay}"/>
                 </StackPanel>

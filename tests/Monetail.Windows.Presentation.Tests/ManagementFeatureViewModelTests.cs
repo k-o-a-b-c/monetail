@@ -1,5 +1,6 @@
 using Monetail.Windows.Authentication;
 using System.Net;
+using System.Net.Http.Json;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Presentation.Management;
@@ -142,12 +143,12 @@ public sealed class ManagementFeatureViewModelTests
         await model.IssueCommand.ExecuteAsync(null);
 
         Assert.Equal(ManagementContext.PermissionCheckFailure, model.InvitationNotice);
-        Assert.NotNull(model.InvitationDraft);
+        Assert.Null(model.InvitationDraft);
+        Assert.False(model.HasInvitationDraft);
         Assert.False(model.IssueCommand.CanExecute(null));
         fixture.SetPermissions("Viewer", null);
         fixture.SetPermissions("Admin", null);
         Assert.Null(model.InvitationDraft);
-        Assert.Null(model.InvitationNotice);
         Assert.Single(fixture.Requests);
     }
 
@@ -425,6 +426,32 @@ public sealed class ManagementFeatureViewModelTests
         Assert.True(fixture.Context.IsDisposed);
         Assert.True(fixture.Context.Token.IsCancellationRequested);
         Assert.False(fixture.Context.CanOperate);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, "not_found")]
+    [InlineData(HttpStatusCode.Conflict, "invitation_expired")]
+    [InlineData(HttpStatusCode.Conflict, "invitation_revoked")]
+    [InlineData(HttpStatusCode.Conflict, "invitation_used")]
+    public async Task InvitationReplayEndsAndRefreshesOnceWhenResultIsUnavailable(HttpStatusCode status, string code)
+    {
+        var writes = 0;
+        using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
+            ? Json(new LedgerInvitationsInfo([]))
+            : ++writes == 1 ? new(HttpStatusCode.ServiceUnavailable)
+            : new(status) { Content = JsonContent.Create(new { code }) });
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+
+        await model.IssueCommand.ExecuteAsync(null);
+        Assert.True(model.HasInvitationDraft);
+        await model.IssueCommand.ExecuteAsync(null);
+
+        Assert.Null(model.InvitationDraft);
+        Assert.False(model.HasInvitationDraft);
+        Assert.Contains("未確認", model.InvitationNotice);
+        Assert.Equal(3, fixture.Requests.Count);
+        Assert.Equal(fixture.Requests[0].Body, fixture.Requests[1].Body);
+        Assert.Equal(HttpMethod.Get, fixture.Requests[2].Method);
     }
 
     [Fact]

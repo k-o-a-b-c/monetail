@@ -72,7 +72,8 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     public bool CanSave => Context.CanOperate && CanManage && !editorDenied && !HasLatest && HasEditor;
     public bool CanCancelInvitation => Context.CanOperate && CanManage && Cancelling is not null;
     public bool CanRestoreAuthentication => HasEditor && !IsExcluding || IsInvitations && InvitationDraft is not null;
-    public bool HasInvitationDraft => InvitationDraft is not null;
+    public bool HasInvitationDraft => invitationResultUnknown;
+    public string IssueText => invitationResultUnknown ? "再試行" : "新しい招待リンクを発行";
     public bool EmptyInvitations => InvitationRows.Count == 0;
     public string Title => IsExcluding ? "参加者の除外" : "参加者の編集";
     public string PrimaryText => Context.Permissions is null ? "再試行" : IsExcluding ? "除外する" : "保存";
@@ -86,7 +87,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     private bool CanOperate() => Context.CanOperate && CanManage && !HasEditor && Cancelling is null;
     private bool CanEdit(MemberInfo? row) => row is not null && CanOperate();
     private bool CanExclude(MemberInfo? row) => CanEdit(row) && row!.AccountId != Context.AccountId;
-    private bool CanUseInvitation(LedgerInvitationInfo? row) => row is not null && CanOperate() && Invitations?.Invitations.Contains(row) == true;
+    private bool CanUseInvitation(LedgerInvitationInfo? row) => row is not null && !invitationResultUnknown && CanOperate() && Invitations?.Invitations.Contains(row) == true;
     private void ContextChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName == nameof(ManagementContext.Permissions))
@@ -367,8 +368,48 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
             catch (ParticipantRequestException error)
             {
                 ApplyConfirmedPermissionLoss();
-                if (ReferenceEquals(InvitationDraft, draft))
+                if (!ReferenceEquals(InvitationDraft, draft))
+                    return;
+
+                if (!invitationResultUnknown)
+                {
+                    InvitationDraft = null;
                     InvitationNotice = Context.Permissions is null ? ManagementContext.PermissionCheckFailure : Message(error);
+                    return;
+                }
+                if (Context.Permissions is null)
+                {
+                    InvitationNotice = ManagementContext.PermissionCheckFailure;
+                    return;
+                }
+
+                var reason = error.StatusCode == HttpStatusCode.NotFound
+                    ? "発行した招待を確認できませんでした。"
+                    : error.StatusCode == HttpStatusCode.Forbidden ? "招待発行の再試行は拒否されました。" : Message(error);
+                var refresh = error.StatusCode == HttpStatusCode.NotFound ||
+                    error.Code is "invitation_expired" or "invitation_revoked" or "invitation_used";
+                if (refresh || error.Code == "request_conflict")
+                {
+                    InvitationDraft = null;
+                    invitationResultUnknown = false;
+                    InvitationNotice = reason + " 元の発行結果は未確認です。再試行を終了しました。";
+                    if (refresh)
+                    {
+                        try
+                        {
+                            await ReadInvitationsAsync(token);
+                        }
+                        catch (Exception failure) when (failure is ApiConnectionException or ParticipantRequestException)
+                        {
+                            if (IsCurrentInvitationAccess(api, version, token))
+                                InvitationNotice += " 有効な招待一覧を取得できませんでした。";
+                        }
+                    }
+                }
+                else
+                {
+                    InvitationNotice = reason + " 元の要求を保持しています。";
+                }
             }
         }, message => InvitationNotice = message);
         NotifyState();
@@ -533,7 +574,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
             nameof(RecoveryReadOnly),
             nameof(CanCancelInvitation),
             nameof(CanRestoreAuthentication),
-            nameof(HasInvitationDraft),
+            nameof(HasInvitationDraft), nameof(IssueText),
             nameof(EmptyInvitations),
             nameof(Title),
             nameof(PrimaryText),
