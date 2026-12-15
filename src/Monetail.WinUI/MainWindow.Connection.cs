@@ -30,7 +30,10 @@ public sealed partial class MainWindow
     {
         if (closed || RecordEditorActive && !EditorAwaitingLogin)
             return null;
-        ReleaseLedgerPage();
+        if (creationOwner is null)
+            ReleaseLedgerPage();
+        else
+            LedgerPageHost.Visibility = Visibility.Collapsed;
         HideWorkspace();
         var flow = GetAuthentication();
         AuthenticationHost.Content = flow.View;
@@ -59,6 +62,22 @@ public sealed partial class MainWindow
     private async Task AuthenticatedAsync(AuthenticatedAccount authenticated, CancellationToken token, bool fromBrowser)
     {
         token.ThrowIfCancellationRequested();
+        if (creationOwner is { } owner)
+        {
+            creationOwner = null;
+            if (owner.AccountId == authenticated.AuthUserId && owner.Origin == connection.Endpoint?.Value && CreationView is not null)
+            {
+                account = authenticated;
+                ReleaseAuthentication();
+                LedgerPageHost.Visibility = Visibility.Visible;
+                ShowError("再ログインしました。家計簿の作成は再開していません。入力を確認してください。");
+                if (fromBrowser && !closed)
+                    BringToFront();
+                return;
+            }
+            ReleaseLedgerPage();
+            ClearLedger();
+        }
         if (!await RecoverRetainedWorkspaceAsync(authenticated, token))
         {
             account = authenticated;
@@ -109,7 +128,9 @@ public sealed partial class MainWindow
     {
         if (closed)
             return;
-        var suspended = SuspendWorkspaceForAuthentication();
+        if (creationDraft is not null && CreationView is not null && account is { } creator && connection.Endpoint is { } endpoint)
+            creationOwner = (creator.AuthUserId, endpoint.Value);
+        var suspended = creationOwner is not null || SuspendWorkspaceForAuthentication();
         account = null;
         if (!suspended)
         {

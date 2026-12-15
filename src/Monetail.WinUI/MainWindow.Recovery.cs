@@ -38,6 +38,11 @@ public sealed partial class MainWindow
 
     private void DiscardAfterEndpointChange()
     {
+        if (creationOwner is { } creation && creation.Origin != connection.Endpoint?.Value)
+        {
+            ReleaseLedgerPage();
+            ClearLedger();
+        }
         if (EditorAwaitingLogin && RetainedWorkspace is { } retained && retained.Origin != connection.Endpoint?.Value)
         {
             DiscardLedgerContents();

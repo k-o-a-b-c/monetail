@@ -58,11 +58,24 @@ public sealed partial class LedgerCreatePage : Page
         }
     }
 
+    public bool CreationUnknown => NewLedgerName.IsReadOnly && !CreationEnded;
+    public bool CreationEnded => CreateLedgerButton.Visibility == Visibility.Collapsed;
+
+    public void ShowCreationRecovery(bool ended)
+    {
+        NewLedgerName.IsReadOnly = true;
+        CreateLedgerButton.Content = "再試行";
+        CreateLedgerButton.Visibility = ended ? Visibility.Collapsed : Visibility.Visible;
+        CancelLedgerCreation.Content = ended ? "閉じる" : "キャンセル";
+        CancelLedgerCreation.Visibility = Visibility.Visible;
+    }
+
     public void ShowEmptyMembership() => MembershipResult.Visibility = Visibility.Visible;
 
     private Task NotifyCreateAsync()
     {
-        CreateRequested?.Invoke(this, NewLedgerName.Text);
+        if (!CreationEnded)
+            CreateRequested?.Invoke(this, NewLedgerName.Text);
         return Task.CompletedTask;
     }
 

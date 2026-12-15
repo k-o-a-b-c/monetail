@@ -319,6 +319,7 @@ public partial class App
         internal HttpStatusCode? LedgerPermissionFailure;
         internal bool RejectMembershipAfterRemoval;
         internal bool ConnectionCancelled, RateLimitOpening, RejectSession, CannotOpenLedger, FailLedgerSwitch;
+        internal HttpStatusCode? CreationFailure;
         internal bool CompleteLogin, FailCreation, FailLogout, FailConnection, FailLedgerRead, HasPreviousLedger, FailBrowser, RejectAuthentication;
         internal int ChoiceCount, BrowserOpens;
         internal bool OtherServerAuthenticated;
@@ -445,7 +446,7 @@ public partial class App
             if (path == "/ledgers" && request.Method == HttpMethod.Post)
             {
                 Creations.Add(await request.Content!.ReadAsStringAsync(token));
-                return FailCreation ? new(HttpStatusCode.ServiceUnavailable) : Json(FirstLedger);
+                return CreationFailure is { } failure ? new(failure) : FailCreation ? new(HttpStatusCode.ServiceUnavailable) : Json(FirstLedger);
             }
             if (path == $"/ledgers/{second.LedgerId:N}/open") return FailLedgerSwitch ? new(HttpStatusCode.ServiceUnavailable) : Json(second);
             if (path == $"/ledgers/{second.LedgerId:N}" && request.Method == HttpMethod.Get) return Json(second);
