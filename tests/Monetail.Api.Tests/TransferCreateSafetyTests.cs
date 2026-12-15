@@ -84,12 +84,39 @@ public sealed partial class TransferCreateApiTests
     }
 
     [Theory]
-    [InlineData("role", 403)] [InlineData("mapping", 403)] [InlineData("member", 404)] [InlineData("session", 401)]
-    public async Task TransferCreateReplayStillRequiresCurrentPermission(string change, int status)
+    [InlineData("role", 403)]
+    [InlineData("mapping", 201)]
+    [InlineData("unmapped", 201)]
+    [InlineData("member", 404)]
+    [InlineData("session", 401)]
+    public async Task TransferCreateReplayRequiresCurrentWriterRoleWithoutRecheckingOwnership(string change, int status)
     {
-        await using var f = await RecordApiFixture.Create(); var input = TransferInput(f); input["toPaymentMethodId"] = D(await OwnTransferPayment(f)); f.Role("Editor", f.Owner); await CreateTransfer(f, input);
-        f.App.Database.Execute(change switch { "role" => "UPDATE ledger_members SET role='Viewer'", "mapping" => $"UPDATE ledger_members SET person_id='{DbUuid(f.Other)}'", "member" => "DELETE FROM ledger_members", _ => "UPDATE auth_sessions SET revoked_at_utc=created_at_utc" });
-        var before = f.Snapshot(); using var response = await f.Client.PostAsJsonAsync(TransferRoot(f), input); Assert.Equal(status, (int)response.StatusCode); Assert.Null(response.Headers.Location); Assert.Equal(before, f.Snapshot());
+        await using var f = await RecordApiFixture.Create();
+        var input = TransferInput(f);
+        input["toPaymentMethodId"] = D(await OwnTransferPayment(f));
+        f.Role("Editor", f.Owner);
+        var location = await CreateTransfer(f, input);
+        f.App.Database.Execute(change switch
+        {
+            "role" => "UPDATE ledger_members SET role='Viewer'",
+            "mapping" => $"UPDATE ledger_members SET person_id='{DbUuid(f.Other)}'",
+            "unmapped" => "UPDATE ledger_members SET person_id=NULL",
+            "member" => "DELETE FROM ledger_members",
+            _ => "UPDATE auth_sessions SET revoked_at_utc=created_at_utc"
+        });
+        var before = f.Snapshot();
+        using var response = await f.Client.PostAsJsonAsync(TransferRoot(f), input);
+
+        Assert.Equal(status, (int)response.StatusCode);
+        Assert.Equal(status == 201 ? location : null, response.Headers.Location?.ToString());
+        Assert.Equal(before, f.Snapshot());
+
+        if (status == 201)
+        {
+            input["requestId"] = D(Guid.NewGuid());
+            await TransferCreateError(f, input, 403);
+            Assert.Equal(before, f.Snapshot());
+        }
     }
 
     [Theory]
