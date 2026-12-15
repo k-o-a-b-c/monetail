@@ -72,8 +72,8 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     public bool CanSave => Context.CanOperate && CanManage && !editorDenied && !HasLatest && HasEditor;
     public bool CanCancelInvitation => Context.CanOperate && CanManage && Cancelling is not null;
     public bool CanRestoreAuthentication => HasEditor && !IsExcluding || IsInvitations && InvitationDraft is not null;
-    public bool HasInvitationDraft => invitationResultUnknown;
-    public string IssueText => invitationResultUnknown ? "再試行" : "新しい招待リンクを発行";
+    public bool HasInvitationDraft => InvitationDraft is not null;
+    public string IssueText => HasInvitationDraft ? "再試行" : "新しい招待リンクを発行";
     public bool EmptyInvitations => InvitationRows.Count == 0;
     public string Title => IsExcluding ? "参加者の除外" : "参加者の編集";
     public string PrimaryText => Context.Permissions is null ? "再試行" : IsExcluding ? "除外する" : "保存";
