@@ -72,8 +72,10 @@ public sealed class AuthLibraryTests
         Assert.Null(await next.Set<Ledger>().FindAsync(ledgerId));
     }
 
-    [Fact]
-    public async Task AuthenticationRunsInAHostWithItsOwnIdentityAndNoBusinessModel()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AuthenticationRunsInAHostWithItsOwnIdentityAndNoBusinessModel(bool useDefaultLoginPage)
     {
         foreach (var library in new[] { typeof(AuthDbContext).Assembly, typeof(AuthenticationConnection).Assembly })
         {
@@ -95,6 +97,15 @@ public sealed class AuthLibraryTests
             RegistrationSettings.Read(builder.Configuration), DesktopOAuthSettings.Read(builder.Configuration), application);
         await using var app = builder.Build();
         app.MapAuthenticationWeb();
+        if (useDefaultLoginPage)
+        {
+            app.MapDefaultPasskeyLoginPage();
+        }
+        else
+        {
+            app.MapGet("/auth/login", () => "独自ログイン画面").AllowAnonymous();
+            app.MapGet("/auth/login.js", () => "// 独自ログイン画面").AllowAnonymous();
+        }
 
         IssuedEnrollmentInvitation invite;
         await using (var scope = app.Services.CreateAsyncScope())
@@ -132,8 +143,22 @@ public sealed class AuthLibraryTests
         using var login = await client.GetAsync("/auth/login");
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
         var html = await login.Content.ReadAsStringAsync();
-        Assert.Contains(applicationName, WebUtility.HtmlDecode(html));
-        Assert.DoesNotContain("<設定>", html);
+        using var scriptResponse = await client.GetAsync("/auth/login.js");
+        Assert.Equal(HttpStatusCode.OK, scriptResponse.StatusCode);
+        var loginScript = await scriptResponse.Content.ReadAsStringAsync();
+        if (useDefaultLoginPage)
+        {
+            Assert.Equal("text/html", login.Content.Headers.ContentType?.MediaType);
+            Assert.Equal("text/javascript", scriptResponse.Content.Headers.ContentType?.MediaType);
+            Assert.Contains(applicationName, WebUtility.HtmlDecode(html));
+            Assert.DoesNotContain("<設定>", html);
+            Assert.Contains("window.AuthPasskeys", loginScript);
+        }
+        else
+        {
+            Assert.Equal("独自ログイン画面", html);
+            Assert.Equal("// 独自ログイン画面", loginScript);
+        }
         using var csrf = await client.GetAsync("/auth/csrf");
         Assert.Equal(HttpStatusCode.OK, csrf.StatusCode);
         Assert.Contains(csrf.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith("__Host-Standalone.Csrf=", StringComparison.Ordinal));
