@@ -27,7 +27,7 @@ public sealed partial class MonetailApiClient
     private Task<Guid?> WriteTransferAsync(Guid ledgerId, TransferWriteRequest request, TransferWriteOperation operation, CancellationToken token)
     {
         request.CheckTarget(ledgerId, operation);
-        return Session.ExecuteAuthenticatedAsync((access, cancellation) => SendTransferWriteAsync(access, request, cancellation), token);
+        return ExecuteMasterAsync(ledgerId, (access, cancellation) => SendTransferWriteAsync(access, request, cancellation), null, token, write: true);
     }
 
     private async Task<Guid?> SendTransferWriteAsync(string access, TransferWriteRequest request, CancellationToken token)

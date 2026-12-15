@@ -119,6 +119,7 @@ public sealed partial class MonetailApiClient
         PaymentMethodRequestException payment => payment.StatusCode,
         ParticipantRequestException participant => participant.StatusCode,
         TaxRateRequestException tax => tax.StatusCode,
+        TransferRequestException transfer => transfer.StatusCode,
         _ => (HttpStatusCode?)null
     }) is HttpStatusCode.Forbidden or HttpStatusCode.NotFound;
 

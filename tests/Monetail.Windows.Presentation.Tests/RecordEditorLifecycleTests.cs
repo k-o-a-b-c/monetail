@@ -100,6 +100,61 @@ public sealed class RecordEditorLifecycleTests
         Assert.Empty(f.Reads);
     }
 
+    [Theory]
+    [InlineData(false, HttpStatusCode.OK, "Editor", false)]
+    [InlineData(true, HttpStatusCode.OK, "Editor", true)]
+    [InlineData(true, HttpStatusCode.ServiceUnavailable, "Editor", true)]
+    [InlineData(true, HttpStatusCode.OK, "Viewer", false)]
+    [InlineData(true, HttpStatusCode.NotFound, "Editor", false)]
+    public async Task TransferDenialAfterUnknownWriteUsesConfirmedReplayPermission(
+        bool resultUnknown, HttpStatusCode confirmationStatus, string role, bool keepRequest)
+    {
+        using var f = new Fixture();
+        var model = f.Transfer();
+        model.PrepareWrite(f.Context.LedgerId, model.PrepareSave(false));
+        var pending = model.PendingRequest;
+        if (resultUnknown)
+        {
+            f.Write = _ => throw new HttpRequestException("cut");
+            await model.SendPendingAsync();
+        }
+        f.PaymentRole = role;
+        f.PaymentMapped = false;
+        f.PermissionStatus = confirmationStatus;
+        f.Write = _ => new(HttpStatusCode.Forbidden)
+        {
+            Content = JsonContent.Create(new { code = "forbidden" })
+        };
+
+        await model.SendPendingAsync();
+
+        Assert.Equal(1, f.PermissionReads);
+        Assert.Same(keepRequest ? pending : null, model.PendingRequest);
+        Assert.Equal(keepRequest, model.HasUnknownWrite);
+        if (confirmationStatus == HttpStatusCode.ServiceUnavailable)
+        {
+            Assert.False(model.CanRetryPendingWrite);
+            await model.SendPendingAsync();
+            Assert.Equal(2, f.Writes.Count);
+            f.PermissionStatus = HttpStatusCode.OK;
+            await f.Context.Api.GetLedgerAsync(f.Context.LedgerId);
+            Assert.Equal(2, f.Writes.Count);
+        }
+        if (keepRequest)
+        {
+            Assert.True(model.CanRetryPendingWrite);
+            if (confirmationStatus == HttpStatusCode.ServiceUnavailable)
+                Assert.Equal(2, f.PermissionReads);
+            f.Write = _ => new(HttpStatusCode.NoContent);
+            Assert.Same(pending, (await model.SendPendingAsync()).Completion!.Request);
+            Assert.All(f.Writes, body => Assert.Equal(f.Writes[0], body));
+        }
+        else
+        {
+            Assert.False(model.CanRetryPendingWrite);
+        }
+    }
+
     [Fact]
     public async Task AuthenticationRecoveryRetainsTheSameDraftAndRequestWithoutResending()
     {
@@ -223,6 +278,8 @@ public sealed class RecordEditorLifecycleTests
         internal List<string> Reads { get; } = [];
         internal List<string> Writes { get; } = [];
         internal Func<HttpRequestMessage, HttpResponseMessage>? Write;
+        internal int PermissionReads;
+        internal HttpStatusCode PermissionStatus = HttpStatusCode.OK;
         internal bool FailMasters;
         internal string PaymentRole = "Admin";
         internal bool PaymentMapped = true;
@@ -245,7 +302,12 @@ public sealed class RecordEditorLifecycleTests
                     return response;
                 }
                 if (path == $"/ledgers/{ledger:N}")
-                    return Json(new LedgerInfo(ledger, "家計簿", PaymentRole, Guid.NewGuid().ToString(), PaymentMapped ? Person : null));
+                {
+                    PermissionReads++;
+                    return PermissionStatus == HttpStatusCode.OK
+                        ? Json(new LedgerInfo(ledger, "家計簿", PaymentRole, Guid.NewGuid().ToString(), PaymentMapped ? Person : null))
+                        : new(PermissionStatus);
+                }
                 Reads.Add(path);
                 if (FailMasters)
                     return new(HttpStatusCode.ServiceUnavailable);

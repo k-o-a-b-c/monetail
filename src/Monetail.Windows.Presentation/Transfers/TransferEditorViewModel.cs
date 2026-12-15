@@ -71,17 +71,17 @@ public sealed partial class TransferEditorViewModel(
         Editor is { ReadOnlyReason: TransferReadOnlyReason.Conflict, Latest: not null };
     public bool HasUnknownWrite => PendingRequest is not null && IsUnknown;
     public bool CanRetryPendingWrite => !Availability.RecoveryBlocked && !IsStopped && Availability.HasAccount &&
-        PendingRequest is not null && (IsUnknown ? CanReplayUnknown : !Editor.IsReadOnly && RetryAfterLogin);
+        PendingRequest is not null && (IsUnknown ? CanReplayUnknown && Editor.ReadOnlyReason != TransferReadOnlyReason.NotFound : !Editor.IsReadOnly && RetryAfterLogin);
     private bool CanReplayUnknown => Permissions?.CurrentRole is "Admin" or "Editor";
     private PeoplePermissions? Permissions => Context is { } context ? context.Api.LedgerPermissions(context.LedgerId) : null;
     public bool ShowSave => !(Editor.IsReadOnly || IsStopped) || IsUnknown;
     public bool ShowExistingActions => Editor.IsExisting && !Editor.IsReadOnly && !IsStopped;
     public bool ShowRetryWrite => CanRetryPendingWrite;
-    public bool ShowRetryMasters => Availability.MastersFailed;
+    public bool ShowRetryMasters => Availability.MastersFailed || !AwaitingLogin && Context is not null && Permissions is null;
     public bool ShowLoadLatest => CanAdoptLatest;
     public bool CanDelete => Editor.IsExisting && !IsFrozen;
     public bool CanRetryWrite => ShowRetryWrite && !IsSending && !Availability.DialogOpen;
-    public bool CanRetryMasters => ShowRetryMasters && !Availability.MastersLoading && !Availability.DialogOpen;
+    public bool CanRetryMasters => ShowRetryMasters && !Availability.MastersLoading && !Availability.DialogOpen && !IsSending;
     public bool CanLoadLatest => ShowLoadLatest && !IsSending && !Availability.DialogOpen;
     public bool CanSave
     {
@@ -154,7 +154,6 @@ public sealed partial class TransferEditorViewModel(
     public void StartSending()
     {
         IsSending = true;
-        IsUnknown = false;
         RetryAfterLogin = false;
         NoticeOpen = false;
         Refresh();
@@ -178,6 +177,7 @@ public sealed partial class TransferEditorViewModel(
     {
         PendingRequest = null;
         PendingSnapshot = null;
+        IsUnknown = RetryAfterLogin = false;
         Refresh();
     }
     public void StopWriting()

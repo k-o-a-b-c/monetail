@@ -279,7 +279,18 @@ public sealed partial class MainWindow
         CancelTransferOpening();
         return true;
     }
-    private Task RetryTransferMastersAsync() => RetryWorkspaceRecoveryAsync();
+    private Task RetryTransferMastersAsync()
+    {
+        if (TransferPage?.ViewModel is not { Context: { } context } model || !EditorContextMatches(context))
+            return Task.CompletedTask;
+
+        var permissions = context.Api.LedgerPermissions(context.LedgerId);
+        if (permissions is { CurrentRole: null })
+            return ShowMembershipAfterRemovalAsync(context.Api, lifetime.Token);
+        if (permissions is null && !model.RecoveryBlocked)
+            return RunAsync(async () => { await context.Api.GetLedgerAsync(context.LedgerId, lifetime.Token); });
+        return RetryWorkspaceRecoveryAsync();
+    }
 
     private async Task<bool> TransferSavedAsync(TransferWriteCompletion completion)
     {

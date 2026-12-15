@@ -99,7 +99,16 @@ public sealed partial class TransferEditorViewModel
     private bool StopIfPermissionLost(PaymentMethodsInfo? currentMethods)
     {
         var permissions = Permissions;
-        if (permissions?.CurrentRole is null || currentMethods is null)
+        if (permissions?.CurrentRole is null)
+            return false;
+        if (Editor.ReadOnlyReason == TransferReadOnlyReason.NotFound)
+        {
+            if (HasUnknownWrite)
+                ClearPendingWrite();
+            ShowNotice("振替が削除されたか、アクセスできなくなりました。");
+            return true;
+        }
+        if (currentMethods is null)
             return false;
         if (TransferEditorRules.CanCreate(permissions) && (!Editor.IsExisting ||
             Editor.SavedFromPaymentMethodId is Guid from && Editor.SavedToPaymentMethodId is Guid to &&
@@ -113,10 +122,7 @@ public sealed partial class TransferEditorViewModel
 
         Editor.EnterReadOnly(TransferReadOnlyReason.Forbidden);
         if (stopPending)
-        {
-            IsUnknown = RetryAfterLogin = false;
             ClearPendingWrite();
-        }
         ShowNotice(lostReplay ? "保存結果を確認できませんでした。現在の権限では再試行できません" :
             HasUnknownWrite ? "保存結果を確認できていません。同じ要求で再試行してください。" :
             "編集権限がなくなったため、保存できません");
