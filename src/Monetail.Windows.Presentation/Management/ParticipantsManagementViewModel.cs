@@ -87,7 +87,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     private bool CanOperate() => Context.CanOperate && CanManage && !HasEditor && Cancelling is null;
     private bool CanEdit(MemberInfo? row) => row is not null && CanOperate();
     private bool CanExclude(MemberInfo? row) => CanEdit(row) && row!.AccountId != Context.AccountId;
-    private bool CanUseInvitation(LedgerInvitationInfo? row) => row is not null && !invitationResultUnknown && CanOperate() && Invitations?.Invitations.Contains(row) == true;
+    private bool CanUseInvitation(LedgerInvitationInfo? row) => row is not null && CanOperate() && Invitations?.Invitations.Contains(row) == true;
     private void ContextChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName == nameof(ManagementContext.Permissions))
@@ -427,7 +427,8 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     }
 
     public void Copied(bool success) => InvitationNotice = success ? "招待リンクをコピーしました。送付先を限定してください。" : "コピーできませんでした。クリップボードへのアクセスを確認してください。";
-    [RelayCommand(CanExecute = nameof(CanUseInvitation))]
+    private bool CanCancel(LedgerInvitationInfo? invitation) => !invitationResultUnknown && CanUseInvitation(invitation);
+    [RelayCommand(CanExecute = nameof(CanCancel))]
     private async Task CancelAsync(LedgerInvitationInfo? invitation)
     {
         Cancelling = invitation;
