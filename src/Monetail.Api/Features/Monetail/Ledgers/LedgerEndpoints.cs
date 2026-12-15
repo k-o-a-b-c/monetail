@@ -14,7 +14,7 @@ public static class LedgerEndpoints
         var routes = app.MapGroup("/ledgers").RequireAuthorization().WithBusinessFormat().AddBusinessAuthRequestFilter();
         routes.MapPost("/open-last", async Task<IResult> (HttpContext http, LedgerService service) =>
         {
-            var opened = await service.OpenLastAsync(Current(http), http.RequestAborted);
+            var opened = await service.OpenLastAsync(http.GetCurrentSession(), http.RequestAborted);
             return opened.Status switch
             {
                 LedgerOpenStatus.Opened => Results.Ok(new { ledger = opened.Response }),
@@ -24,7 +24,7 @@ public static class LedgerEndpoints
         }).WithMetadata(new BusinessBodyPolicy(BusinessBody.NoRequest)).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         routes.MapPost("/{id:guid}/open", async Task<IResult> (Guid id, HttpContext http, LedgerService service) =>
         {
-            var opened = await service.OpenAsync(id, Current(http), http.RequestAborted);
+            var opened = await service.OpenAsync(id, http.GetCurrentSession(), http.RequestAborted);
             return opened.Status switch
             {
                 LedgerOpenStatus.Opened => Results.Ok(opened.Response),
@@ -37,7 +37,7 @@ public static class LedgerEndpoints
             var name = request.Name?.Trim();
             if (string.IsNullOrWhiteSpace(name) || name.Length > Ledger.NameMaxLength || request.RequestId == Guid.Empty)
                 return Results.BadRequest(new { message = "家計簿名は1〜100文字で入力し、要求IDを指定してください。" });
-            var result = await service.CreateAsync(name, request.RequestId, Current(http), http.RequestAborted);
+            var result = await service.CreateAsync(name, request.RequestId, http.GetCurrentSession(), http.RequestAborted);
             return result.Status switch
             {
                 LedgerCreationStatus.Created => Results.Created($"/ledgers/{result.Response!.LedgerId}", result.Response),
@@ -49,14 +49,14 @@ public static class LedgerEndpoints
         }).RequireRateLimiting(LedgerRateLimits.WritePolicy);
         routes.MapGet("", async Task<IResult> (HttpContext http, LedgerService service) =>
         {
-            var current = Current(http);
+            var current = http.GetCurrentSession();
             if (!await service.IsCurrentAsync(current, http.RequestAborted)) return Results.Unauthorized();
             var rows = await service.VisibleLedgers(current).ToArrayAsync(http.RequestAborted);
             return await service.IsCurrentAsync(current, http.RequestAborted) ? Results.Ok(rows) : Results.Unauthorized();
         }).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         routes.MapGet("/{id:guid}", async Task<IResult> (Guid id, HttpContext http, LedgerService service) =>
         {
-            var current = Current(http);
+            var current = http.GetCurrentSession();
             if (!await service.IsCurrentAsync(current, http.RequestAborted)) return Results.Unauthorized();
             var key = id;
             var row = await service.VisibleLedgers(current, key).SingleOrDefaultAsync(http.RequestAborted);
@@ -64,9 +64,6 @@ public static class LedgerEndpoints
             return row is null ? Results.NotFound() : Results.Ok(row);
         }).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
     }
-
-    /// <summary>Cookie／Bearerの検証で確定した現在のログインを取得する。</summary>
-    private static CurrentSession Current(HttpContext http) => (CurrentSession)http.Items[typeof(CurrentSession)]!;
 
     /// <summary>家計簿名と再送識別子だけを受け付ける。</summary>
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
