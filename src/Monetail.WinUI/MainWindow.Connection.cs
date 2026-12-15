@@ -228,7 +228,7 @@ public sealed partial class MainWindow
             if (!closed)
             {
                 SetOperationsEnabled(true);
-                if (account is not null && currentLedger is { } ledger)
+                if (CreationView is null && account is not null && currentLedger is { } ledger)
                 {
                     var api = connection.Api;
                     var permissions = api.LedgerPermissions(ledger.LedgerId);
