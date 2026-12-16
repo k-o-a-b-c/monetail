@@ -96,7 +96,7 @@ flowchart LR
 
 ### 現行実装との差分
 
-業務側の `Features/Monetail/Ledgers` の `LedgerManagementService` は複数機能の業務処理と共通処理を持つ。レシート・振替等はEndpointやモデルの一部が別フォルダにある。機能単位のService/Handlerと共通処理への再編は後続工程で扱う。外部契約の未対応差分は[API実装台帳](../specs/api/README.md)、物理DBの差分は[DB実装台帳](../specs/db/README.md)で管理する。
+業務側の `Features/Monetail/Ledgers` の `LedgerManagementService` は複数機能の業務処理と共通処理を持つ。レシート・振替等はEndpointやモデルの一部が別フォルダにある。振替詳細GETでは、読取と応答データへの変換を `Transfers` に置き、既存の参加・権限確認と未検出時のエラーは `LedgerManagementService` に残す。振替更新時の競合応答も同じ詳細データ変換を使う。機能単位のService/Handlerと共通処理への再編は後続工程で扱う。外部契約の未対応差分は[API実装台帳](../specs/api/README.md)、物理DBの差分は[DB実装台帳](../specs/db/README.md)で管理する。
 
 ## 一覧カーソルの保護
 
