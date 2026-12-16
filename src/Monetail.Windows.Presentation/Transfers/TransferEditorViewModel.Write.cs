@@ -13,26 +13,28 @@ public sealed partial class TransferEditorViewModel
 {
     public async Task<TransferWriteResult> SendPendingAsync()
     {
-        if (PendingRequest is not { } request || Context is not { } context || IsSending || request.LedgerId != context.LedgerId || IsUnknown && !CanRetryPendingWrite)
+        if (PendingRequest is not { } request || Context is not { } context || IsSending ||
+            request.LedgerId != context.LedgerId || Editor.ReadOnlyReason == TransferReadOnlyReason.NotFound ||
+            IsUnknown && !CanRetryPendingWrite)
             return default;
         var api = context.Api;
         bool Current() => ReferenceEquals(Context, context) && ReferenceEquals(context.Api, api) && ReferenceEquals(PendingRequest, request);
         StartSending();
-        Guid? savedId = request.TransferId;
+        Guid? savedId;
         try
         {
-            if (request.Operation == TransferWriteOperation.Create)
-                savedId = (await api.CreateTransferAsync(context.LedgerId, request, context.WindowToken)).TransferId;
-            else if (request.Operation == TransferWriteOperation.Update)
-                await api.UpdateTransferAsync(context.LedgerId, request, context.WindowToken);
-            else
-                await api.DeleteTransferAsync(context.LedgerId, request, context.WindowToken);
+            savedId = await api.WriteTransferAsync(request, context.WindowToken, () =>
+            {
+                if (Current())
+                    Editor.EnterReadOnly(TransferReadOnlyReason.NotFound);
+            }) ?? request.TransferId;
         }
         catch (Exception error) when (error is AuthenticationRejectedException or AuthenticationContextChangedException)
         {
             if (Current())
             {
-                SetUncertainResult(IsUnknown || error is AuthenticationContextChangedException);
+                if (error is AuthenticationContextChangedException && Editor.ReadOnlyReason != TransferReadOnlyReason.NotFound)
+                    SetUncertainResult(true);
                 AuthenticationRequired?.Invoke();
             }
             return default;
@@ -68,12 +70,10 @@ public sealed partial class TransferEditorViewModel
         var wasUnknown = IsUnknown;
         if (error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
         {
-            if (!wasUnknown)
+            if (!wasUnknown && error.StatusCode == HttpStatusCode.Forbidden)
                 ClearPendingWrite();
             if (Permissions is null)
             {
-                if (error.StatusCode == HttpStatusCode.NotFound)
-                    Editor.EnterReadOnly(TransferReadOnlyReason.NotFound);
                 ShowNotice("家計簿への参加状態と権限を確認できませんでした。");
                 return default;
             }
@@ -82,17 +82,13 @@ public sealed partial class TransferEditorViewModel
                 ClearPendingWrite();
                 return default;
             }
-            if (wasUnknown && !CanReplayUnknown)
+            if (error.StatusCode == HttpStatusCode.NotFound)
+                FinishMissingTransfer();
+            else if (wasUnknown && !CanReplayUnknown)
             {
                 ClearPendingWrite();
                 Editor.EnterReadOnly(TransferReadOnlyReason.Forbidden);
                 ShowNotice("保存結果を確認できませんでした。現在の権限では再試行できません");
-            }
-            else if (error.StatusCode == HttpStatusCode.NotFound)
-            {
-                ClearPendingWrite();
-                Editor.EnterReadOnly(TransferReadOnlyReason.NotFound);
-                ShowNotice("振替が削除されたか、アクセスできなくなりました。");
             }
             else if (wasUnknown)
             {
@@ -134,5 +130,15 @@ public sealed partial class TransferEditorViewModel
         };
         ShowNotice(wasUnknown ? message + " 保存結果は未確認です。元の要求を保持しています。" : message);
         return new(Field: error.Field);
+    }
+
+    private void FinishMissingTransfer()
+    {
+        if (PendingRequest is null)
+            return;
+        var wasUnknown = IsUnknown;
+        ClearPendingWrite();
+        const string unavailable = "振替が削除されたか、アクセスできなくなりました。";
+        ShowNotice(wasUnknown ? "保存結果を確認できませんでした。" + unavailable : unavailable);
     }
 }

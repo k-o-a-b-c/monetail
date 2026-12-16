@@ -37,6 +37,7 @@ public sealed partial class TransferEditorViewModel(
     public string Name => Editor.Draft.Name;
     public string Title => Editor.IsExisting ? "振替の編集" : "振替の登録";
     public string SaveText => Editor.IsExisting ? "更新" : "登録";
+    public string BackText => Editor.ReadOnlyReason == TransferReadOnlyReason.NotFound ? "← 一覧に戻る" : "← 戻る";
     public TransferWriteRequest? PendingRequest
     {
         get; private set;
@@ -255,7 +256,7 @@ public sealed partial class TransferEditorViewModel(
         ValidationMessage = ValidateDisplay();
         if (Editor.IsReadOnly && !NoticeOpen)
             ShowNotice("この振替は読み取り専用です。", TransferNoticeLevel.Information);
-        foreach (var name in new[] { nameof(Name), nameof(Title), nameof(SaveText), nameof(IsFrozen), nameof(IsSending), nameof(ShowSave),
+        foreach (var name in new[] { nameof(Name), nameof(Title), nameof(SaveText), nameof(BackText), nameof(IsFrozen), nameof(IsSending), nameof(ShowSave),
             nameof(ShowExistingActions), nameof(ShowRetryWrite), nameof(ShowRetryMasters), nameof(ShowLoadLatest), nameof(ToError),
             nameof(PendingRequest), nameof(PendingSnapshot), nameof(IsUnknown), nameof(IsStopped), nameof(RetryAfterLogin),
             nameof(IsPreparingSave), nameof(CanAdoptLatest), nameof(HasUnknownWrite), nameof(CanRetryPendingWrite) })

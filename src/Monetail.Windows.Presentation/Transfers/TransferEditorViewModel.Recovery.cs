@@ -57,6 +57,7 @@ public sealed partial class TransferEditorViewModel
         Refresh();
         try
         {
+            StopIfPermissionLost(null);
             var (currentPeople, currentMethods) = await api.RefreshTransferMastersAsync(context.LedgerId, loading.Token);
             if (!Current())
                 return false;
@@ -85,7 +86,8 @@ public sealed partial class TransferEditorViewModel
             if (Current())
             {
                 recovery = RecoveryPhase.Failed;
-                ShowNotice("マスタ情報を取得できませんでした");
+                if (Editor.ReadOnlyReason != TransferReadOnlyReason.NotFound || PendingRequest is not null)
+                    ShowNotice("マスタ情報を取得できませんでした");
             }
         }
         finally
@@ -103,9 +105,7 @@ public sealed partial class TransferEditorViewModel
             return false;
         if (Editor.ReadOnlyReason == TransferReadOnlyReason.NotFound)
         {
-            if (HasUnknownWrite)
-                ClearPendingWrite();
-            ShowNotice("振替が削除されたか、アクセスできなくなりました。");
+            FinishMissingTransfer();
             return true;
         }
         if (currentMethods is null)
