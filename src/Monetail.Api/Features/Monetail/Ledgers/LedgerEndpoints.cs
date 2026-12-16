@@ -47,20 +47,20 @@ public static class LedgerEndpoints
                 _ => Results.Unauthorized()
             };
         }).RequireRateLimiting(LedgerRateLimits.WritePolicy);
-        routes.MapGet("", async Task<IResult> (HttpContext http, LedgerService service) =>
+        routes.MapGet("", async Task<IResult> (HttpContext http, LedgerService service, SessionService sessions) =>
         {
             var current = http.GetCurrentSession();
-            if (!await service.IsCurrentAsync(current, http.RequestAborted)) return Results.Unauthorized();
+            if (!await sessions.IsCurrentAsync(current, http.RequestAborted)) return Results.Unauthorized();
             var rows = await service.VisibleLedgers(current).ToArrayAsync(http.RequestAborted);
-            return await service.IsCurrentAsync(current, http.RequestAborted) ? Results.Ok(rows) : Results.Unauthorized();
+            return await sessions.IsCurrentAsync(current, http.RequestAborted) ? Results.Ok(rows) : Results.Unauthorized();
         }).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
-        routes.MapGet("/{id:guid}", async Task<IResult> (Guid id, HttpContext http, LedgerService service) =>
+        routes.MapGet("/{id:guid}", async Task<IResult> (Guid id, HttpContext http, LedgerService service, SessionService sessions) =>
         {
             var current = http.GetCurrentSession();
-            if (!await service.IsCurrentAsync(current, http.RequestAborted)) return Results.Unauthorized();
+            if (!await sessions.IsCurrentAsync(current, http.RequestAborted)) return Results.Unauthorized();
             var key = id;
             var row = await service.VisibleLedgers(current, key).SingleOrDefaultAsync(http.RequestAborted);
-            if (!await service.IsCurrentAsync(current, http.RequestAborted)) return Results.Unauthorized();
+            if (!await sessions.IsCurrentAsync(current, http.RequestAborted)) return Results.Unauthorized();
             return row is null ? Results.NotFound() : Results.Ok(row);
         }).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
     }

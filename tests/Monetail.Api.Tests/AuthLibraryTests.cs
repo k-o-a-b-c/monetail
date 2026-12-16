@@ -95,6 +95,47 @@ public sealed class AuthLibraryTests
         Assert.Null(await next.Set<Ledger>().FindAsync(ledgerId));
     }
 
+    [Fact]
+    public async Task CurrentSessionCheckUsesLatestStateInsideTheCallersTransaction()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        var token = TestContext.Current.CancellationToken;
+        var now = app.Time.GetUtcNow();
+        await using var scope = app.Factory.Services.CreateAsyncScope();
+        var provider = scope.ServiceProvider;
+        var context = provider.GetRequiredService<ApiDbContext>();
+        var users = provider.GetRequiredService<UserManager<AuthUser>>();
+        var sessions = provider.GetRequiredService<SessionService>();
+        var user = new AuthUser { UserName = Guid.NewGuid().ToString("N"), IsEnabled = true, DisplayName = "確認対象" };
+        Assert.True((await users.CreateAsync(user)).Succeeded);
+        var issued = sessions.Create(user.Id, now, now.UtcDateTime.AddMinutes(1), now.UtcDateTime);
+        await context.SaveChangesAsync(token);
+        var current = new CurrentSession(issued.Session, user.DisplayName);
+        Assert.True(await sessions.IsCurrentAsync(current, token));
+
+        await using (var transaction = await context.Database.BeginTransactionAsync(token))
+        {
+            await context.Users.Where(row => row.Id == user.Id)
+                .ExecuteUpdateAsync(update => update.SetProperty(row => row.IsEnabled, false), token);
+            Assert.True(user.IsEnabled);
+            Assert.False(await sessions.IsCurrentAsync(current, token));
+            await transaction.RollbackAsync(token);
+        }
+
+        Assert.True(await sessions.IsCurrentAsync(current, token));
+        await using (var transaction = await context.Database.BeginTransactionAsync(token))
+        {
+            Assert.Equal(1, await sessions.RevokeAsync(current, token));
+            Assert.Null(current.Session.RevokedAtUtc);
+            Assert.False(await sessions.IsCurrentAsync(current, token));
+            await transaction.RollbackAsync(token);
+        }
+
+        Assert.True(await sessions.IsCurrentAsync(current, token));
+        app.Time.Advance(TimeSpan.FromMinutes(1));
+        Assert.False(await sessions.IsCurrentAsync(current, token));
+    }
+
     [Theory]
     [InlineData(true, true)]
     [InlineData(false, true)]
