@@ -202,13 +202,15 @@ public sealed class AuthLibraryTests
     }
 
     [Theory]
-    [InlineData(true, true, null)]
-    [InlineData(false, true, null)]
-    [InlineData(true, false, null)]
-    [InlineData(true, false, "InvitationOnly")]
-    [InlineData(false, false, "Public")]
+    [InlineData(true, true, null, true)]
+    [InlineData(false, true, null, true)]
+    [InlineData(true, false, null, true)]
+    [InlineData(true, false, "InvitationOnly", true)]
+    [InlineData(false, false, "Public", true)]
+    [InlineData(true, false, null, false)]
+    [InlineData(true, false, "Public", false)]
     public async Task AuthenticationRunsInAHostWithItsOwnIdentityAndNoBusinessModel(bool useDefaultLoginPage,
-        bool useDesktopOAuth, string? customRegistrationMode)
+        bool useDesktopOAuth, string? customRegistrationMode, bool useDefaultAccountManagementPage)
     {
         foreach (var library in new[] { typeof(AuthDbContext).Assembly, typeof(AuthenticationConnection).Assembly })
         {
@@ -240,14 +242,18 @@ public sealed class AuthLibraryTests
             builder.Services.AddAuthenticationWeb(builder.Configuration, application, enableDesktopOAuth: false);
         await using var app = builder.Build();
         const int hostRequestBodyLimit = 32;
-        if (customRegistrationMode is null)
-        {
+        if (!useDefaultAccountManagementPage)
+            app.MapAuthenticationWeb(mapDefaultEnrollmentPages: customRegistrationMode is null,
+                mapDefaultAccountManagementPage: false, additionalRequestBodyLimit: hostRequestBodyLimit,
+                additionalProtectedPaths: ["/host"]);
+        else if (customRegistrationMode is null)
             app.MapAuthenticationWeb(hostRequestBodyLimit, "/host");
-        }
         else
-        {
             app.MapAuthenticationWeb(mapDefaultEnrollmentPages: false, additionalRequestBodyLimit: hostRequestBodyLimit,
                 additionalProtectedPaths: ["/host"]);
+
+        if (customRegistrationMode is not null)
+        {
             app.MapGet("/auth/enroll", () => "独自の招待登録画面").AllowAnonymous();
             app.MapGet("/auth/enroll.js", () => "// 独自の登録画面").AllowAnonymous();
             if (customRegistrationMode == "Public")
@@ -314,6 +320,8 @@ public sealed class AuthLibraryTests
             Assert.Equal("text/javascript", scriptResponse.Content.Headers.ContentType?.MediaType);
             Assert.Contains(applicationName, WebUtility.HtmlDecode(html));
             Assert.DoesNotContain("<設定>", html);
+            Assert.Equal(useDefaultAccountManagementPage,
+                html.Contains("id=\"account-management\" href=\"/admin/account-management\" hidden", StringComparison.Ordinal));
             Assert.Contains("window.AuthPasskeys", loginScript);
         }
         else
@@ -333,6 +341,8 @@ public sealed class AuthLibraryTests
             if (customRegistrationMode == "Public")
                 Assert.Equal("独自の自己登録画面", await client.GetStringAsync("/auth/register", cancellation));
         }
+        using var anonymousAdminList = await client.GetAsync("/admin/accounts", cancellation);
+        Assert.Equal(HttpStatusCode.Forbidden, anonymousAdminList.StatusCode);
         using var csrf = await client.GetAsync("/auth/csrf");
         Assert.Equal(HttpStatusCode.OK, csrf.StatusCode);
         Assert.Contains(csrf.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith("__Host-Standalone.Csrf=", StringComparison.Ordinal));
@@ -397,6 +407,13 @@ public sealed class AuthLibraryTests
         Assert.Equal(invite.AuthUserId.ToLowerInvariant(), account.GetProperty("authUserId").GetString());
         Assert.Equal(displayName, account.GetProperty("displayName").GetString());
         Assert.True(account.GetProperty("isGlobalAdmin").GetBoolean());
+        using var adminList = await client.GetAsync("/admin/accounts", cancellation);
+        Assert.Equal(HttpStatusCode.OK, adminList.StatusCode);
+        var adminPageStatus = useDefaultAccountManagementPage ? HttpStatusCode.OK : HttpStatusCode.NotFound;
+        using var adminPage = await client.GetAsync("/admin/account-management", cancellation);
+        using var adminScript = await client.GetAsync("/admin/account-management.js", cancellation);
+        Assert.Equal(adminPageStatus, adminPage.StatusCode);
+        Assert.Equal(adminPageStatus, adminScript.StatusCode);
 
         client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
         using var missingCsrf = await client.PostAsync("/host/protected", null, cancellation);

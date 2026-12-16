@@ -9,7 +9,7 @@ const pages = path.resolve(__dirname, "../../src/Monetail.Authentication/Pages")
 const token = "S".repeat(43); // 実際の招待情報を使わない。
 
 // 製品スクリプトをそのまま実行し、DOM・WebAuthn・HTTPの境界だけを置き換える。
-function browser({ mode = "invitation", hash = "#token=" + token, search = "", cancel = false, fail = "", invalid = false, globalAdmin = false } = {}) {
+function browser({ mode = "invitation", hash = "#token=" + token, search = "", cancel = false, fail = "", invalid = false, globalAdmin = false, accountManagementPage = true } = {}) {
     const elements = new Map();
     function element(id) {
         if (!elements.has(id)) elements.set(id, { hidden: ["enrollment-form", "login"].includes(id), disabled: false,
@@ -27,7 +27,7 @@ function browser({ mode = "invitation", hash = "#token=" + token, search = "", c
         addEventListener(name, action) { this[name] = action; } };
     Object.defineProperty(window, "localStorage", { get() { throw new Error("persistent storage forbidden"); } });
     Object.defineProperty(window, "sessionStorage", { get() { throw new Error("persistent storage forbidden"); } });
-    const document = { body: { dataset: { registration: mode } }, getElementById: element,
+    const document = { body: { dataset: { registration: mode } }, getElementById: id => id === "account-management" && !accountManagementPage ? null : element(id),
         querySelectorAll: () => [], createElement: () => element("item") };
     Object.defineProperty(document, "cookie", { get() { throw new Error("cookie access forbidden"); }, set() { throw new Error("cookie access forbidden"); } });
     const credential = { toJSON: () => ({ id: "AQID", rawId: "AQID", type: "public-key", authenticatorAttachment: "platform",
@@ -210,6 +210,17 @@ for (const globalAdmin of [false, true]) test(`ログイン後の管理入口は
     assert.equal(logout.headers["Content-Type"], undefined);
     assert.equal(logout.headers["X-CSRF-TOKEN"], "synthetic-csrf");
     assert.equal(page.element("account-management").hidden, true);
+});
+
+test("管理リンクのない標準ログイン画面でも全体管理者がログイン・ログアウトできる", async () => {
+    const page = browser({ mode: "public", hash: "", globalAdmin: true, accountManagementPage: false });
+    page.run("Login.js");
+    await new Promise(setImmediate);
+    await page.element("login").listeners.click();
+    assert.equal(page.element("logout").hidden, false);
+    await page.element("logout").listeners.click();
+    assert.equal(page.element("login").hidden, false);
+    assert.ok(page.calls.some(call => call.url === "/auth/logout"));
 });
 
 require("./ledger-invitation-ui.cases.js");
