@@ -58,7 +58,13 @@ public partial class App
                 if (LoseResponse) { LoseResponse = false; throw new HttpRequestException("synthetic response lost"); }
                 var response = new HttpResponseMessage(HttpStatusCode.Created); response.Headers.Location = new Uri(path + "/" + result.ToString("D"), UriKind.Relative); return response;
             }
-            Rows[id!.Value] = Read(id.Value, Guid.NewGuid(), value); return new(HttpStatusCode.NoContent);
+            Rows[id!.Value] = Read(id.Value, Guid.NewGuid(), value);
+            if (LoseResponse)
+            {
+                LoseResponse = false;
+                throw new HttpRequestException("synthetic response lost");
+            }
+            return new(HttpStatusCode.NoContent);
         }
         internal TransferInfo Add(string name = "ATM", int amount = 100)
         {
