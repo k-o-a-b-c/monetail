@@ -20,12 +20,13 @@ public sealed class RegistrationSettingsTests
     }
 
     [Theory]
-    [InlineData("InvitationOnly", RegistrationMode.InvitationOnly)]
-    [InlineData("Public", RegistrationMode.Public)]
-    public void ExplicitModesAreRecognized(string value, RegistrationMode expected)
+    [InlineData("InvitationOnly", false)]
+    [InlineData("Public", true)]
+    public void ExplicitModesAreRecognized(string value, bool publicRegistration)
     {
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Registration:Mode"] = value }).Build();
+        var expected = publicRegistration ? RegistrationMode.Public : RegistrationMode.InvitationOnly;
         Assert.Equal(expected, RegistrationSettings.Read(config).Mode);
     }
 
@@ -63,9 +64,9 @@ public sealed class RegistrationSettingsTests
     }
 
     [Theory]
-    [InlineData("InvitationOnly", RegistrationMode.InvitationOnly)]
-    [InlineData("Public", RegistrationMode.Public)]
-    public async Task StartupRegistersExplicitModeWithoutChangingExistingEnrollment(string value, RegistrationMode expected)
+    [InlineData("InvitationOnly", false)]
+    [InlineData("Public", true)]
+    public async Task StartupRegistersExplicitModeWithoutChangingExistingEnrollment(string value, bool publicRegistration)
     {
         using var database = new AuthDatabaseFixture(createFile: false);
         await database.InitializeAsync();
@@ -75,6 +76,7 @@ public sealed class RegistrationSettingsTests
             new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://monetail.example.test") });
         using var response = await client.GetAsync("/auth/enroll");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var expected = publicRegistration ? RegistrationMode.Public : RegistrationMode.InvitationOnly;
         Assert.Equal(expected, factory.Services.GetRequiredService<RegistrationSettings>().Mode);
         Assert.Equal(before, database.Snapshot(database.Tables()));
     }

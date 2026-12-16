@@ -32,11 +32,11 @@ public static class PasskeyWeb
         var registration = RegistrationSettings.Read(configuration);
         var passkeys = PasskeySettings.Read(configuration);
         var oauth = enableDesktopOAuth ? DesktopOAuthSettings.Read(configuration) : null;
-        services.AddAuthenticationWeb(passkeys, registration, oauth, application);
+        ConfigureAuthenticationWeb(services, passkeys, registration, oauth, application);
     }
 
-    /// <summary>Web認証を登録する。デスクトップOAuthの設定がない場合はCookie認証のみを公開する。</summary>
-    public static void AddAuthenticationWeb(this IServiceCollection services, PasskeySettings settings,
+    /// <summary>検証済みの設定でWeb認証を登録する。デスクトップOAuthが無効ならCookie認証のみを公開する。</summary>
+    private static void ConfigureAuthenticationWeb(IServiceCollection services, PasskeySettings settings,
         RegistrationSettings registration, DesktopOAuthSettings? oauth, AuthApplication application)
     {
         if (oauth is not null && string.IsNullOrWhiteSpace(application.OAuthScope))
