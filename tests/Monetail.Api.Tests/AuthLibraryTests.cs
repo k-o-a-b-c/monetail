@@ -51,6 +51,13 @@ public sealed class AuthLibraryTests
     }
 
     [Fact]
+    public void AuthSessionStoreIsNotPartOfThePublicLibrarySurface()
+    {
+        Assert.False(typeof(AuthSession).IsPublic);
+        Assert.Null(typeof(AuthDbContext).GetProperty(nameof(AuthDbContext.Sessions)));
+    }
+
+    [Fact]
     public void CurrentSessionAccessorHandlesARequestWithoutAValidatedSession()
     {
         var http = new DefaultHttpContext();
