@@ -70,7 +70,7 @@ static IResult WhoAmI(HttpContext http)
     var current = http.GetCurrentSession();
     return Results.Ok(new
     {
-        authUserId = AuthAccountId.ForApi(current.Session.AuthUserId),
+        authUserId = AuthAccountId.ForApi(current.AuthUserId),
         displayName = current.DisplayName
     });
 }

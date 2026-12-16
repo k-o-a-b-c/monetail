@@ -47,7 +47,7 @@ public sealed partial class LedgerManagementService
                 invite = new LedgerInvitation
                 {
                     Id = Version(), LedgerId = id, Token = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32)),
-                    CreatedByAuthUserId = actor.Session.AuthUserId, CreatedAtUtc = now, ExpiresAtUtc = now.AddDays(7)
+                    CreatedByAuthUserId = actor.AuthUserId, CreatedAtUtc = now, ExpiresAtUtc = now.AddDays(7)
                 };
                 context.Add(invite);
                 Record(requestId, "ledger-invitation.create", hash, invite.Id, actor);
@@ -75,7 +75,7 @@ public sealed partial class LedgerManagementService
         await RequireLoginAsync(actor, token);
         var invite = await FindInvitationAsync(value, token);
         InvitationActive(invite);
-        var member = await context.Set<LedgerMember>().AnyAsync(row => row.LedgerId == invite.LedgerId && row.AuthUserId == actor.Session.AuthUserId, token);
+        var member = await context.Set<LedgerMember>().AnyAsync(row => row.LedgerId == invite.LedgerId && row.AuthUserId == actor.AuthUserId, token);
         var ledger = await context.Set<Ledger>().AsNoTracking().SingleAsync(row => row.Id == invite.LedgerId, token);
         await RequireLoginAsync(actor, token);
         responseFormat.RequireSuccessfulResponse();
@@ -89,7 +89,7 @@ public sealed partial class LedgerManagementService
         await RequireLoginAsync(actor, token);
         var invite = await FindInvitationAsync(value, token);
         InvitationActive(invite);
-        var accountId = actor.Session.AuthUserId;
+        var accountId = actor.AuthUserId;
         if (await context.Set<LedgerMember>().AnyAsync(row => row.LedgerId == invite.LedgerId && row.AuthUserId == accountId, token))
         {
             var ledgerName = await context.Set<Ledger>().Where(row => row.Id == invite.LedgerId).Select(row => row.Name).SingleAsync(token);

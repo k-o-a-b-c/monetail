@@ -51,7 +51,7 @@ public sealed partial class LedgerManagementService
                     TaxInclusionMode = inclusion, TaxRoundingMode = rounding,
                     RecurrenceInterval = (int?)input.Calculation.RecurrenceInterval, RecurrenceUnit = recurrence,
                     TotalAmount = amounts.TotalAmount, Memo = input.Memo, Revision = Version(),
-                    CreatedByAuthUserId = actor.Session.AuthUserId, UpdatedByAuthUserId = actor.Session.AuthUserId,
+                    CreatedByAuthUserId = actor.AuthUserId, UpdatedByAuthUserId = actor.AuthUserId,
                     CreatedAtUtc = createdAt, UpdatedAtUtc = createdAt
                 });
                 await context.SaveChangesAsync(token);
@@ -66,7 +66,7 @@ public sealed partial class LedgerManagementService
                         .SetProperty(row => row.TaxRoundingMode, rounding).SetProperty(row => row.RecurrenceInterval, (int?)input.Calculation.RecurrenceInterval)
                         .SetProperty(row => row.RecurrenceUnit, recurrence).SetProperty(row => row.Memo, input.Memo)
                         .SetProperty(row => row.TotalAmount, amounts.TotalAmount).SetProperty(row => row.Revision, revision)
-                        .SetProperty(row => row.UpdatedByAuthUserId, actor.Session.AuthUserId).SetProperty(row => row.UpdatedAtUtc, now), token);
+                        .SetProperty(row => row.UpdatedByAuthUserId, actor.AuthUserId).SetProperty(row => row.UpdatedAtUtc, now), token);
                 if (count != 1) throw await ReceiptConflictAsync(await ReceiptGraphAsync(ledger, key, token), owners, actor, token);
             }
             if (changed) await SaveReceiptChildrenAsync(ledger, key, input, old, token);
@@ -75,7 +75,7 @@ public sealed partial class LedgerManagementService
                 // 親をUPDATEせず、版一致を条件に成功記録だけを原子的にINSERTする。
                 var count = await context.Database.ExecuteSqlAsync($"""
                     INSERT INTO operation_requests(request_id,operation_type,actor_auth_user_id,request_hash,result_id,created_at_utc)
-                    SELECT {input.RequestId},{operation},{actor.Session.AuthUserId},{hash},{key},{Now}
+                    SELECT {input.RequestId},{operation},{actor.AuthUserId},{hash},{key},{Now}
                     WHERE EXISTS(SELECT 1 FROM ledger_receipts WHERE ledger_id={ledger} AND id={key} AND revision={input.Revision})
                     """, token);
                 if (count != 1) throw await ReceiptConflictAsync(await ReceiptGraphAsync(ledger, key, token), owners, actor, token);
