@@ -17,7 +17,19 @@ public static class AuthDatabaseServices
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<SessionService>();
         services.AddScoped<EnrollmentInvitationService>();
-        services.AddScoped<AdminProvisioningService>();
-        services.AddScoped<AuthenticationRevocationService>();
+        // 招待の実装型を公開せず、同じスコープのストアとサービスを渡す。
+        services.AddScoped(provider => new AdminProvisioningService(
+            provider.GetRequiredService<AuthDbContext>(),
+            provider.GetRequiredService<UserManager<AuthUser>>(),
+            provider.GetRequiredService<RoleManager<IdentityRole>>(),
+            provider.GetRequiredService<EnrollmentInvitationService>(),
+            provider.GetRequiredService<TimeProvider>(),
+            provider.GetRequiredService<ILogger<AdminProvisioningService>>()));
+        services.AddScoped(provider => new AuthenticationRevocationService(
+            provider.GetRequiredService<AuthDbContext>(),
+            provider.GetRequiredService<SessionService>(),
+            provider.GetRequiredService<EnrollmentInvitationService>(),
+            provider.GetRequiredService<TimeProvider>(),
+            provider.GetRequiredService<ILogger<AuthenticationRevocationService>>()));
     }
 }
