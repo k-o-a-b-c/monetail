@@ -417,6 +417,30 @@ public class PasskeyLoginTests
         Assert.Equal(HttpStatusCode.NoContent, loggedIn.StatusCode);
     }
 
+    [Theory]
+    [InlineData(false, true, HttpStatusCode.BadRequest)]
+    [InlineData(true, true, HttpStatusCode.Forbidden)]
+    [InlineData(true, false, HttpStatusCode.RequestEntityTooLarge)]
+    public async Task ProtectedWriteRejectsWrongSchemeAndCrossSiteBeforeOversizedBody(
+        bool https, bool crossSite, HttpStatusCode status)
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var client = app.Client();
+        var path = https ? "/auth/login/options" : "http://monetail.example.test/auth/login/options";
+        using var request = new HttpRequestMessage(HttpMethod.Post, path)
+        {
+            Content = new ByteArrayContent(new byte[64 * 1024 + 1])
+        };
+        if (crossSite) request.Headers.Add("Sec-Fetch-Site", "cross-site");
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(status, response.StatusCode);
+        Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+        Assert.Equal("nosniff", Assert.Single(response.Headers.GetValues("X-Content-Type-Options")));
+        Assert.Empty(await response.Content.ReadAsByteArrayAsync());
+    }
+
     [Fact]
     public async Task SecurityHeadersCoverSuccessAndErrorsAndHstsIncludesOnlyHttpsHealth()
     {

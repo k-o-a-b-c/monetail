@@ -22,7 +22,7 @@ internal sealed class AuthRequestFilter(IAntiforgery csrf, ILogger<AuthRequestFi
         {
             var method = http.Request.Method;
             if (!application.IsAuthenticatedBearer(http) &&
-                (HttpMethods.IsPost(method) || HttpMethods.IsPatch(method) || HttpMethods.IsPut(method) || HttpMethods.IsDelete(method)))
+                AuthHttpBoundary.IsWriteMethod(method))
             {
                 await csrf.ValidateRequestAsync(http);
             }

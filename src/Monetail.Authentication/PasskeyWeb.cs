@@ -3,7 +3,6 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -160,56 +159,10 @@ public static class PasskeyWeb
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(additionalRequestBodyLimit);
         var settings = app.Services.GetRequiredService<PasskeySettings>();
         var desktopOAuthEnabled = app.Services.GetService<DesktopOAuthSettings>() is not null;
-        bool IsDesktopOAuthPath(PathString path) => desktopOAuthEnabled && DesktopOAuth.IsPath(path);
         app.UseForwardedHeaders();
         app.UseWhen(http => settings.Matches(http.Request), branch => branch.UseHsts());
-        app.Use(async (http, next) =>
-        {
-            var path = http.Request.Path;
-            var oauthPath = IsDesktopOAuthPath(path);
-            var authPath = path.StartsWithSegments("/auth") || path.StartsWithSegments("/admin") || oauthPath;
-            if (authPath || additionalProtectedPaths.Any(prefix => path.StartsWithSegments(prefix)))
-            {
-                // 標準認証処理が応答を作った後にも、保護対象のキャッシュ契約を適用する。
-                http.Response.OnStarting(static state =>
-                {
-                    ((HttpResponse)state).Headers.CacheControl = "no-store";
-                    return Task.CompletedTask;
-                }, http.Response);
-                http.Response.Headers["Referrer-Policy"] = "no-referrer";
-                http.Response.Headers["X-Content-Type-Options"] = "nosniff";
-                http.Response.Headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
-                http.Response.Headers["Permissions-Policy"] = "publickey-credentials-create=(self), publickey-credentials-get=(self)";
-                if (!settings.Matches(http.Request))
-                {
-                    http.Response.StatusCode = StatusCodes.Status400BadRequest;
-                    return;
-                }
-                if (HttpMethods.IsPost(http.Request.Method) || HttpMethods.IsDelete(http.Request.Method) ||
-                    HttpMethods.IsPut(http.Request.Method) || HttpMethods.IsPatch(http.Request.Method))
-                {
-                    // Authorizationのある要求はCookie認証へ切り替わらない。OAuthは固有の検証を使う。
-                    if (!oauthPath && !http.Request.Headers.ContainsKey("Authorization") &&
-                        !(await http.RequestServices.GetRequiredService<ICsrfProtection>().ValidateAsync(http)).IsAllowed)
-                    {
-                        http.Response.StatusCode = StatusCodes.Status403Forbidden;
-                        return;
-                    }
-                    if (!AuthHttpBoundary.IsEncoded(http.Request))
-                    {
-                        var requestLimit = authPath ? AuthHttpBoundary.RequestLimit : additionalRequestBodyLimit;
-                        if (http.Request.ContentLength > requestLimit)
-                        {
-                            http.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
-                            return;
-                        }
-                        var size = http.Features.Get<IHttpMaxRequestBodySizeFeature>();
-                        if (size is { IsReadOnly: false }) size.MaxRequestBodySize = requestLimit;
-                    }
-                }
-            }
-            await next(http);
-        });
+        app.Use((http, next) => AuthHttpBoundary.ValidateProtectedRequestAsync(http, next, settings,
+            desktopOAuthEnabled, additionalRequestBodyLimit, additionalProtectedPaths));
         app.UseRouting();
         app.Use((http, next) =>
         {
@@ -225,7 +178,7 @@ public static class PasskeyWeb
         // OAuth標準処理が早期終了する要求も、認証API共通のIP枠と保存先の検証を通す。
         if (desktopOAuthEnabled)
         {
-            app.UseWhen(http => IsDesktopOAuthPath(http.Request.Path), branch =>
+            app.UseWhen(http => DesktopOAuth.IsPath(http.Request.Path), branch =>
             {
                 branch.Use(DesktopOAuth.StoreBoundary);
                 branch.Use(AuthHttpBoundary.RejectEncodedOAuthAsync);
