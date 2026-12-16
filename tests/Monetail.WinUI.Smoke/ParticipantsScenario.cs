@@ -189,9 +189,10 @@ public partial class App
         await Wait(() => Find<Grid>(root, "ParticipantsContent").Visibility == Visibility.Visible);
         Check(server.ListReads == participantReads, "離脱確定では取得済みの参加者一覧に戻る");
         await InvokeAsync(() => Find<Button>(root, "OpenInvitationsButton"));
-        await Wait(() => InvokeTargetReady(issue));
-        await InvokeAsync(() => issue);
-        await Wait(() => server.CreateRequests.Count == writes + 2 && InvokeTargetReady(issue));
+        await Wait(() => Find<Grid>(root, "InvitationsContent").Visibility == Visibility.Visible);
+        var reopenedIssue = Find<Button>(root, "IssueInvitationButton");
+        await InvokeAsync(() => reopenedIssue);
+        await Wait(() => server.CreateRequests.Count == writes + 2 && InvokeTargetReady(reopenedIssue));
         Check(server.CreateRequests[^1] != abandoned, "再入場後の発行は破棄した要求IDを使わない");
     }
 
