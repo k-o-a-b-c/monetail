@@ -15,6 +15,7 @@
 | 次に進めること | [ロードマップ](docs/INDEX.md#ロードマップ) |
 | APIの認証仕様 | [認証・アカウント管理](docs/specs/api/README.md#auth-api) |
 | 新規利用・家計簿の設計 | [家計簿設計](docs/INDEX.md#新版の仕様) |
+| 認証を別アプリに組み込む | [ブラウザー専用の最小サンプル](samples/Authentication.Browser/README.md) |
 | APIを起動・運用する | [起動・設定・管理コマンド](docs/deployment/api-operations.md)・[配備共通要件](docs/deployment/README.md) |
 | Docker対応サーバーでAPIを動かす（構成例） | [DockerとHTTPS転送のセットアップ例](docs/deployment/docker-tailscale.md) |
 | 検証する | [テスト](tests/README.md) |
