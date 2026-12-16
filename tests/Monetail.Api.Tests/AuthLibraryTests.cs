@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Monetail.Api.Features.Monetail.Ledgers;
 using Monetail.Api.Persistence;
@@ -73,6 +74,19 @@ public sealed class AuthLibraryTests
     {
         Assert.False(typeof(AuthRequestFilter).IsPublic);
         Assert.False(typeof(AuthHttpBoundary).IsPublic);
+    }
+
+    [Fact]
+    public void WebAuthenticationRegistrationOnlyExposesConfigurationBasedOverloads()
+    {
+        Assert.False(typeof(RegistrationMode).IsPublic);
+        Assert.False(typeof(RegistrationSettings).IsPublic);
+        Assert.False(typeof(DesktopOAuthSettings).IsPublic);
+
+        var methods = typeof(PasskeyWeb).GetMethods()
+            .Where(method => method.Name == nameof(PasskeyWeb.AddAuthenticationWeb)).ToArray();
+        Assert.Equal(2, methods.Length);
+        Assert.All(methods, method => Assert.Equal(typeof(IConfiguration), method.GetParameters()[1].ParameterType));
     }
 
     [Fact]

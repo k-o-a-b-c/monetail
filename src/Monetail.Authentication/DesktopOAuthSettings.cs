@@ -3,7 +3,7 @@ using System.Security.Cryptography.X509Certificates;
 namespace Monetail.Authentication;
 
 /// <summary>通常起動に必須のOAuth署名・暗号化証明書を指定する。</summary>
-public sealed class DesktopOAuthSettings
+internal sealed class DesktopOAuthSettings
 {
     /// <summary>永続化した署名用PFXの絶対パスを保持する。</summary>
     public required string SigningCertificatePath { get; init; }
