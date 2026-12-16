@@ -1,22 +1,21 @@
 using Microsoft.AspNetCore.Antiforgery;
-using Microsoft.Extensions.Options;
 
 namespace Monetail.Authentication;
 
 /// <summary>認証と保護APIのCSRFを確認し、秘密情報を含めない障害応答を返す。</summary>
 internal sealed class AuthRequestFilter(IAntiforgery csrf, ILogger<AuthRequestFilter> logger,
-    IOptions<AntiforgeryOptions> options, AuthApplication application) : IEndpointFilter
+    AuthApplication application) : IEndpointFilter
 {
     private enum Failure { InvalidCsrf, StoreUnavailable }
 
     /// <summary>業務HTTP境界が本文等を拒否する前に認証・CSRFを確認する。</summary>
-    internal async Task<IResult?> CheckHostAsync(HttpContext http, bool encoded) =>
-        await CheckCoreAsync(http, encoded) is { } failure ? Response(failure, authResponse: false) : null;
+    internal async Task<IResult?> CheckHostAsync(HttpContext http) =>
+        await CheckCoreAsync(http) is { } failure ? Response(failure, authResponse: false) : null;
 
-    internal async Task<IResult?> CheckAuthAsync(HttpContext http, bool encoded) =>
-        await CheckCoreAsync(http, encoded) is { } failure ? Response(failure, authResponse: true) : null;
+    internal async Task<IResult?> CheckAuthAsync(HttpContext http) =>
+        await CheckCoreAsync(http) is { } failure ? Response(failure, authResponse: true) : null;
 
-    private async Task<Failure?> CheckCoreAsync(HttpContext http, bool encoded)
+    private async Task<Failure?> CheckCoreAsync(HttpContext http)
     {
         if (http.Items.ContainsKey(typeof(AuthRequestFilter))) return null;
         try
@@ -25,11 +24,6 @@ internal sealed class AuthRequestFilter(IAntiforgery csrf, ILogger<AuthRequestFi
             if (!application.IsAuthenticatedBearer(http) &&
                 (HttpMethods.IsPost(method) || HttpMethods.IsPatch(method) || HttpMethods.IsPut(method) || HttpMethods.IsDelete(method)))
             {
-                // 圧縮対象外のフォーム本文からはトークンを読み取らない。
-                var header = options.Value.HeaderName;
-                if (encoded && http.Request.HasFormContentType &&
-                    (header is null || string.IsNullOrEmpty(http.Request.Headers[header])))
-                    return Failure.InvalidCsrf;
                 await csrf.ValidateRequestAsync(http);
             }
             http.Items[typeof(AuthRequestFilter)] = true;
@@ -54,7 +48,7 @@ internal sealed class AuthRequestFilter(IAntiforgery csrf, ILogger<AuthRequestFi
     private async ValueTask<object?> InvokeCoreAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next,
         Func<HttpContext, IResult, IResult>? formatBusiness)
     {
-        if (await CheckCoreAsync(context.HttpContext, encoded: false) is { } failure)
+        if (await CheckCoreAsync(context.HttpContext) is { } failure)
             return Format(failure);
         try
         {

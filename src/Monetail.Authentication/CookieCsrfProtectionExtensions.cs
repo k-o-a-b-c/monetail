@@ -19,6 +19,6 @@ public static class CookieCsrfProtectionExtensions
     public static Task<IResult?> CheckCookieCsrfBeforeBodyAsync(this HttpContext http) =>
         http.GetEndpoint()?.Metadata.Contains(typeof(AuthRequestFilter)) == true
             ? http.RequestServices.GetRequiredService<AuthRequestFilter>()
-                .CheckHostAsync(http, AuthHttpBoundary.IsEncoded(http.Request))
+                .CheckHostAsync(http)
             : Task.FromResult<IResult?>(null);
 }
