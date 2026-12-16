@@ -20,10 +20,7 @@ internal sealed class PasskeyEnrollmentService(AuthDbContext context, UserManage
         if (target is null) return (new(PasskeyStatus.Invalid), null);
         var name = stored!.Purpose == EnrollmentCode.RecoveryPurpose ? target.DisplayName : AuthText.Normalize(displayName);
         if (string.IsNullOrWhiteSpace(name) || name.Length > AuthUser.DisplayNameMaxLength) return (new(PasskeyStatus.Invalid), null);
-        var options = await passkeys.MakeCreationOptionsAsync(new PasskeyUserEntity
-        {
-            Id = target.Id, Name = name, DisplayName = name
-        }, http);
+        var options = await passkeys.MakeRegistrationOptionsAsync(target.Id, name, http);
         if (options.AttestationState is null) return (new(PasskeyStatus.Invalid), null);
         return (new(PasskeyStatus.Succeeded, options.CreationOptionsJson),
             new EnrollmentChallenge(target.Id, name, hash, options.AttestationState));
@@ -39,10 +36,7 @@ internal sealed class PasskeyEnrollmentService(AuthDbContext context, UserManage
         if (!IsUsable(code) || code!.AuthUserId != challenge.AuthUserId) return new(PasskeyStatus.Invalid);
         var target = await FindTargetAsync(code, token);
         if (target is null) return new(PasskeyStatus.Invalid);
-        var result = await passkeys.PerformAttestationAsync(new PasskeyAttestationContext
-        {
-            HttpContext = http, CredentialJson = credentialJson, AttestationState = challenge.AttestationState
-        });
+        var result = await passkeys.VerifyRegistrationCredentialAsync(http, credentialJson, challenge.AttestationState);
         if (!result.Succeeded || result.UserEntity.Id != challenge.AuthUserId ||
             expiresAt <= time.GetUtcNow()) return new(PasskeyStatus.Invalid);
         var latest = await context.EnrollmentCodes.AsNoTracking()

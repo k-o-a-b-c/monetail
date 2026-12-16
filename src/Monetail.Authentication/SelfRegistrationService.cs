@@ -16,10 +16,7 @@ internal sealed class SelfRegistrationService(AuthDbContext context, UserManager
         if (name is null || name.Length > AuthUser.DisplayNameMaxLength)
             return (new(PasskeyStatus.Invalid), null);
         var id = AuthAccountId.New();
-        var options = await passkeys.MakeCreationOptionsAsync(new PasskeyUserEntity
-        {
-            Id = id, Name = name, DisplayName = name
-        }, http);
+        var options = await passkeys.MakeRegistrationOptionsAsync(id, name, http);
         if (options.AttestationState is null) return (new(PasskeyStatus.Invalid), null);
         return (new(PasskeyStatus.Succeeded, options.CreationOptionsJson),
             new SelfRegistrationChallenge(id, name, options.AttestationState));
@@ -30,10 +27,7 @@ internal sealed class SelfRegistrationService(AuthDbContext context, UserManager
         HttpContext http, CancellationToken token)
     {
         var (challenge, expiresAt) = entry;
-        var result = await passkeys.PerformAttestationAsync(new PasskeyAttestationContext
-        {
-            HttpContext = http, CredentialJson = credentialJson, AttestationState = challenge.AttestationState
-        });
+        var result = await passkeys.VerifyRegistrationCredentialAsync(http, credentialJson, challenge.AttestationState);
         if (!result.Succeeded || result.UserEntity.Id != challenge.AuthUserId || expiresAt <= time.GetUtcNow())
             return new(PasskeyStatus.Invalid);
 

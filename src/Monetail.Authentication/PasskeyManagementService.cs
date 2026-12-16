@@ -37,10 +37,7 @@ internal sealed class PasskeyManagementService(AuthDbContext context, UserManage
         var user = await FindRecentUserAsync(current, token);
         if (user is null) return (new(PasskeyStatus.Forbidden), null);
         if ((await users.GetPasskeysAsync(user)).Count >= MaximumPasskeys) return (new(PasskeyStatus.LimitReached), null);
-        var options = await passkeys.MakeCreationOptionsAsync(new PasskeyUserEntity
-        {
-            Id = user.Id, Name = user.DisplayName!, DisplayName = user.DisplayName!
-        }, http);
+        var options = await passkeys.MakeRegistrationOptionsAsync(user.Id, user.DisplayName!, http);
         if (options.AttestationState is null) return (new(PasskeyStatus.Forbidden), null);
         return (new(PasskeyStatus.Succeeded, options.CreationOptionsJson),
             new PasskeyAdditionChallenge(user.Id, current.Session.IdHash, options.AttestationState));
@@ -57,10 +54,7 @@ internal sealed class PasskeyManagementService(AuthDbContext context, UserManage
         await using var transaction = await context.Database.BeginTransactionAsync(token);
         var user = await FindRecentUserAsync(current, token);
         if (user is null) return new(PasskeyStatus.Forbidden);
-        var result = await passkeys.PerformAttestationAsync(new PasskeyAttestationContext
-        {
-            HttpContext = http, CredentialJson = credentialJson, AttestationState = challenge.AttestationState
-        });
+        var result = await passkeys.VerifyRegistrationCredentialAsync(http, credentialJson, challenge.AttestationState);
         if (!result.Succeeded || result.UserEntity.Id != user.Id || expiresAt <= time.GetUtcNow()) return new(PasskeyStatus.Invalid);
         if ((await users.GetPasskeysAsync(user)).Count >= MaximumPasskeys) return new(PasskeyStatus.LimitReached);
         result.Passkey.Name = PasskeyNames.ForVerifiedRegistration(result.Passkey);
