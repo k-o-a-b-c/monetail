@@ -26,7 +26,7 @@ internal static class AdminAccountEndpoints
                 _ => Results.StatusCode(403)
             };
         }).WithMetadata(new AuthJsonBody()).RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
-            .RequireAuthorization(RecentPasskeyRequirement.PolicyName).AddAuthRequestFilter()
+            .RequireAuthorization(PasskeyWeb.RecentPasskeyPolicyName).AddAuthRequestFilter()
             .RequireRateLimiting("passkey-authentication");
         app.MapDelete("/admin/accounts/{id:guid}/enrollment-invitation", async Task<IResult> (Guid id, HttpContext http, AdminAccountProvisioningService service) =>
         {
@@ -37,7 +37,7 @@ internal static class AdminAccountEndpoints
                 _ => Results.StatusCode(403)
             };
         }).RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
-            .RequireAuthorization(RecentPasskeyRequirement.PolicyName).AddAuthRequestFilter()
+            .RequireAuthorization(PasskeyWeb.RecentPasskeyPolicyName).AddAuthRequestFilter()
             .RequireRateLimiting("passkey-authentication");
         app.MapGet("/admin/accounts", (HttpContext http, AdminAccountService service) => service.ListAsync(http.RequestAborted))
             .RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
@@ -59,7 +59,7 @@ internal static class AdminAccountEndpoints
                 _ => AuthProblems.Create(403, "操作を完了できませんでした。本人確認をやり直してください。")
             };
         }).WithMetadata(new AuthJsonBody()).RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
-            .RequireAuthorization(RecentPasskeyRequirement.PolicyName).AddAuthRequestFilter()
+            .RequireAuthorization(PasskeyWeb.RecentPasskeyPolicyName).AddAuthRequestFilter()
             .RequireRateLimiting("passkey-authentication");
         app.MapPost("/admin/accounts/{id:guid}/enrollment-invitation", async Task<IResult> (Guid id, HttpContext http, AdminAccountProvisioningService service) =>
         {
@@ -72,7 +72,7 @@ internal static class AdminAccountEndpoints
                 _ => AuthProblems.Create(403, "操作を完了できませんでした。本人確認をやり直してください。")
             };
         }).RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
-            .RequireAuthorization(RecentPasskeyRequirement.PolicyName).AddAuthRequestFilter()
+            .RequireAuthorization(PasskeyWeb.RecentPasskeyPolicyName).AddAuthRequestFilter()
             .RequireRateLimiting("passkey-authentication");
 
         // 制約付きルートが優先される。不正なIDはこの操作の形に限り、フォールバック認可へ渡さず404にする。
