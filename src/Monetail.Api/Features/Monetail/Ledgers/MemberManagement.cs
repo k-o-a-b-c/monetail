@@ -40,7 +40,7 @@ public sealed partial class LedgerManagementService
                     "Admin" => LedgerRole.Admin,
                     _ => throw LedgerPayload.Bad("役割を確認してください。", "role")
                 };
-            if (accountId == actor.Session.AuthUserId && role != member.Role)
+            if (accountId == actor.AuthUserId && role != member.Role)
                 throw new LedgerApiFault(403, "self_role_change", "自分の役割は変更できません。別の管理者に依頼してください。");
             var personId = !input.Has("personId") ? member.PersonId : input.Value("personId").ValueKind == JsonValueKind.Null ? null : input.Uuid("personId");
             if (personId is not null)
@@ -61,7 +61,7 @@ public sealed partial class LedgerManagementService
         InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ =>
         {
             accountId = ReadMemberAccountId(accountId);
-            if (accountId == actor.Session.AuthUserId)
+            if (accountId == actor.AuthUserId)
                 throw new LedgerApiFault(403, "self_exclusion", "自分を除外できません。別の管理者に依頼してください。");
             var member = await context.Set<LedgerMember>().SingleOrDefaultAsync(row => row.LedgerId == id && row.AuthUserId == accountId, token) ?? throw Missing();
             if (member.Revision != input.Uuid("revision")) throw Conflict(await MemberEditAsync(id, accountId, token));

@@ -75,6 +75,15 @@ class SelectionTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assert_flags(["src/Monetail.Authentication/" + path], "api", "docker")
 
+    def test_browser_authentication_sample_selects_api_only(self):
+        root = "samples/Authentication.Browser/"
+        for path in (".gitignore", "Monetail.Authentication.BrowserSample.csproj", "Program.cs"):
+            with self.subTest(path=path):
+                self.assert_flags([root + path], "api")
+        self.assert_flags([root + "README.md"])
+        with self.assertRaisesRegex(ValueError, "未分類"):
+            select(["samples/Other/Program.cs"])
+
     def test_new_windows_client_source_validates_portable_and_desktop_without_legacy(self):
         self.assert_flags(["src/Monetail.Windows.Client/Monetail.Windows.Client.csproj"],
                           "windows_client", "windows_storage", "winui")

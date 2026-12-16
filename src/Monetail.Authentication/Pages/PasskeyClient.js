@@ -18,22 +18,12 @@ function continueAuthorization() {
     return true;
 }
 
-function decode(value) {
-    return Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/")), char => char.charCodeAt(0));
-}
-
-// 署名などのバイト列を、POST本文用のbase64urlへ変換する。
-function encode(buffer) {
-    return btoa(Array.from(new Uint8Array(buffer), byte => String.fromCharCode(byte)).join(""))
-        .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
 function normalizeSavedText(value) {
     return value.replace(/[\r\n\v\f\u0085\u2028\u2029]/g, "").replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
 }
 
 // 匿名・ログイン後の本人に対応するCSRFトークンを、その操作直前に取得する。
-async function send(path, body, method = "POST", { idempotencyKey, readSuccess } = {}) {
+async function sendWithCsrf(path, body, method = "POST", idempotencyKey) {
     const csrfResponse = await fetch("/auth/csrf", { credentials: "same-origin", cache: "no-store" });
     if (!csrfResponse.ok) throw new Error("認証処理を利用できません。時間をおいてやり直してください。");
     const { token } = await csrfResponse.json();
@@ -44,7 +34,11 @@ async function send(path, body, method = "POST", { idempotencyKey, readSuccess }
         headers["Content-Type"] = "application/json";
         request.body = JSON.stringify(body);
     }
-    const response = await fetch(path, request);
+    return fetch(path, request);
+}
+
+async function send(path, body, method = "POST", { idempotencyKey, readSuccess } = {}) {
+    const response = await sendWithCsrf(path, body, method, idempotencyKey);
     if (!response.ok) {
         if (response.status === 429) {
             const error = new Error("操作が続いています。時間をおいてやり直してください。");
@@ -58,9 +52,6 @@ async function send(path, body, method = "POST", { idempotencyKey, readSuccess }
             ? "既にログインしています。ログアウトしてからやり直してください。"
             : "操作を完了できませんでした。もう一度お試しください。");
         error.status = response.status;
-        if (!path.startsWith("/auth/") && !path.startsWith("/admin/")) {
-            try { error.code = (await response.json()).code; } catch { /* 業務APIでも本文なしの境界拒否を扱う。 */ }
-        }
         throw error;
     }
     if (readSuccess) return readSuccess(response);
@@ -106,25 +97,22 @@ async function explainForbidden(accountId, { admin = false, recent = false } = {
     return { reason: "denied", message: "現在の状態ではこの操作を行えません。" };
 }
 
-async function authenticate(path, body) {
-    if (!window.isSecureContext || !window.PublicKeyCredential || !navigator.credentials)
-        throw new Error("対応するブラウザーでHTTPSのログイン画面を開いてください。");
-    const options = await send(`${path}/options`, body);
-    options.challenge = decode(options.challenge);
-    for (const credential of options.allowCredentials || []) credential.id = decode(credential.id);
-    const credential = await navigator.credentials.get({ publicKey: options });
-    if (!credential) throw new Error("本人確認を中止しました。やり直してください。");
-    const response = credential.response;
-    await send(`${path}/verify`, { credential: {
-        id: credential.id, rawId: encode(credential.rawId), type: credential.type,
-        response: {
-            clientDataJSON: encode(response.clientDataJSON), authenticatorData: encode(response.authenticatorData),
-            signature: encode(response.signature), userHandle: response.userHandle ? encode(response.userHandle) : null
-        },
-        clientExtensionResults: credential.getClientExtensionResults()
-    } });
+function createCredential(options) {
+    const credentialType = window.PublicKeyCredential;
+    if (typeof credentialType?.parseCreationOptionsFromJSON !== "function")
+        throw new Error("対応するブラウザーでパスキーを作成してください。");
+    return navigator.credentials.create({ publicKey: credentialType.parseCreationOptionsFromJSON(options) });
 }
 
+async function authenticate(path, body) {
+    const credentialType = window.PublicKeyCredential;
+    if (!window.isSecureContext || typeof credentialType?.parseRequestOptionsFromJSON !== "function" || !navigator.credentials)
+        throw new Error("対応するブラウザーでHTTPSのログイン画面を開いてください。");
+    const options = await send(`${path}/options`, body);
+    const credential = await navigator.credentials.get({ publicKey: credentialType.parseRequestOptionsFromJSON(options) });
+    if (!credential) throw new Error("本人確認を中止しました。やり直してください。");
+    await send(`${path}/verify`, { credential: credential.toJSON() });
+}
 
-window.AuthPasskeys = Object.freeze({ normalizeSavedText, decode, encode, send, authenticate, continueAuthorization, authorizationTarget, readCurrentAccount, needsRecentVerification, explainForbidden });
+window.AuthPasskeys = Object.freeze({ normalizeSavedText, send, sendWithCsrf, createCredential, authenticate, continueAuthorization, authorizationTarget, readCurrentAccount, needsRecentVerification, explainForbidden });
 })();

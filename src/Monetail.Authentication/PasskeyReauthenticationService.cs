@@ -29,10 +29,7 @@ internal sealed class PasskeyReauthenticationService(AuthDbContext context, User
             !CryptographicOperations.FixedTimeEquals(challenge.SessionHash, current.Session.IdHash))
             return new(PasskeyStatus.Invalid);
         await using var transaction = await context.Database.BeginTransactionAsync(token);
-        var result = await passkeys.PerformAssertionAsync(new PasskeyAssertionContext
-        {
-            HttpContext = http, CredentialJson = credentialJson, AssertionState = challenge.AssertionState
-        });
+        var result = await passkeys.VerifyAssertionCredentialAsync(http, credentialJson, challenge.AssertionState);
         var now = time.GetUtcNow();
         if (!result.Succeeded || result.User.Id != challenge.AuthUserId ||
             expiresAt <= now) return new(PasskeyStatus.Invalid);

@@ -3,10 +3,25 @@ using Microsoft.EntityFrameworkCore;
 namespace Monetail.Authentication;
 
 /// <summary>アカウントを停止し、パスキー・セッション・未使用コードをまとめて失効させる。</summary>
-public sealed class AuthenticationRevocationService(AuthDbContext context, SessionService sessions,
-    EnrollmentInvitationService invitations, TimeProvider time,
-    ILogger<AuthenticationRevocationService> logger)
+public sealed class AuthenticationRevocationService
 {
+    private readonly AuthDbContext context;
+    private readonly SessionService sessions;
+    private readonly EnrollmentInvitationService invitations;
+    private readonly TimeProvider time;
+    private readonly ILogger<AuthenticationRevocationService> logger;
+
+    internal AuthenticationRevocationService(AuthDbContext context, SessionService sessions,
+        EnrollmentInvitationService invitations, TimeProvider time,
+        ILogger<AuthenticationRevocationService> logger)
+    {
+        this.context = context;
+        this.sessions = sessions;
+        this.invitations = invitations;
+        this.time = time;
+        this.logger = logger;
+    }
+
     /// <summary>対象アカウントの認証情報を全失効し、通常操作では最後の有効な管理者を保護する。</summary>
     public async Task RevokeAccountAsync(string authUserId, bool emergencyRecovery = false, CancellationToken token = default)
     {

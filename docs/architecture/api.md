@@ -63,12 +63,20 @@ flowchart LR
 - 認証ライブラリに認証用DbContext基底 `AuthDbContext` を置き、各アプリの業務DbContextが継承する。Monetailは単一SQLite DBと単一Scoped DbContext実体を共有し、認証・業務の外部キー制約と、各操作に必要なDB整合性・原子性を維持する。DbContextの共有を理由に業務処理中の認証再検証を追加しない。認可の確認時点は[共通HTTP境界・認可](../specs/api/common/http.md#共通http境界認可)、認証固有の確定前照合は[認証共通契約](../specs/api/auth/security.md#検証順序とエラー応答)に従う。
 - 認証側のEFモデル設定とホスト側の業務モデル設定を合成し、ホストの実体をIdentity・OpenIddict・認証サービス・業務サービスが使用する。初期化と構造検証はアプリ全体のモデルに対して行う。DB初期化・Migrationの準備と運用境界は[起動・DB準備](../deployment/api-operations.md#db初期化登録復旧コマンド)に従う。
 - ホストは `AddDbContext<AuthDbContext, ApiDbContext>` で単一Scoped実体を登録する。IdentityとOpenIddictは基底型で同じ実体を解決する。`ApiDbContext` が同じEFモデルに業務テーブルと公開OAuthクライアントの初期データを加える。`DatabaseInitializer` が待受け前に読取専用接続で構造と初期マスタを確認し、管理CLIは対象DBを操作前に検証する。稼働中のDB障害への応答と、確定前の認証・認可の責務は各操作に残す。
-- `AuthApplication` はアプリ名、Cookie・認証スキームの識別子、Data Protection識別子、セッションクレーム、OAuthスコープとホスト固有の固定戻り先を受け取る。認証画面・JSは認証アセンブリの埋め込みリソースから配信し、家計簿招待のHTML・JSはAPI側から配信する。ホスト側で業務の保護経路を加え、業務HTTP境界が既存の応答整形を担当する。
+- `AuthApplication` はアプリ名、Cookie・認証スキームの識別子、Data Protection識別子、セッションクレーム、OAuthスコープとホスト固有の固定戻り先を受け取る。認証画面・JSは認証アセンブリの埋め込みリソースから配信し、家計簿招待のHTML・JSはAPI側から配信する。ホスト側で業務の保護経路を加え、業務HTTP境界が既存の応答整形を担当する。家計簿招待画面は認証JSのCSRF付き送信を使い、返された業務応答は招待画面で解釈する。
 
 ### 認証機能内の責務
 
-- `SessionValidator` は有効なアカウント・表示名・セッションを照合し、操作に応じて直近本人確認と全体管理者権限を確認する。確定前照合は現在のDB値を追跡なしで取得する。`SessionService` はセッション識別子の生成・ハッシュ化とセッションの作成・失効を担当し、固定期限の計算は `SessionLifetime` が担う。
-- `EnrollmentInvitationService` はCLIとWebに共通する登録招待の対象・用途・期限・失効・発行を担当する。操作単位の認可、再送、トランザクション、確定は機能Serviceに置く。
+- Webホストは `AddAuthenticationWeb(configuration, application)` に構成とアプリ識別情報を渡す。登録方式・パスキー・デスクトップOAuthの設定の読み込みは認証ライブラリにまとめる。登録方式とデスクトップOAuthの設定型は内部に置き、ホストは個別の設定オブジェクトを組み立てない。管理CLIの認証ストア登録と、招待リンク生成用の固定Origin読み込みはWeb認証の組み立てから独立させる。
+- パスキー設定からホストに公開するのは固定HTTPSオリジンだけとする。WebホストはDIから取得した `PasskeySettings.Origin` をリンク生成に使い、管理CLIは `PasskeySettings.ReadOrigin()` でオリジンだけを検証できる。RP ID、鍵の保存先、信頼するプロキシの詳細は認証ライブラリの内部に置く。
+- ブラウザー専用ホストは `AddAuthenticationWeb(configuration, application, enableDesktopOAuth: false)` を使う。デスクトップOAuthの証明書とスコープは不要で、認可・トークン・メタデータ経路を登録しない。`Authorization` 付きの要求をCookie認証には切り替えない。既定およびMonetailは従来どおりデスクトップOAuthを有効にし、DB構成も変えない。
+- 業務APIは認証済みセッションを `http.GetCurrentSession()` で取得し、認証前・未認証も扱う回数制限などでは `http.TryGetCurrentSession(out …)` を使う。どちらも認証処理がその要求で検証した結果を読み、トークンやDBを再検証しない。`CurrentSession` が公開する認証情報は読み取り専用の `AuthUserId` と `DisplayName` のみで、保存用の `AuthSession` と `AuthDbContext.Sessions` は認証ライブラリの内部に置く。エンドポイントの認証要求と、家計簿への参加・権限判定は従来どおり各ルートと業務側で行う。
+- ホストは保護ルートに `RequireCookieCsrfProtection()` を指定し、認証・認可と業務応答の整形はホスト側に残す。業務HTTP境界が本文の拒否・展開より先に検証する場合は `CheckCookieCsrfBeforeBodyAsync()` を使う。両方で同じ検証結果を再利用し、フィルターの型は認証ライブラリの内部に置く。
+- 認証・管理・OAuth経路の本文上限は認証ライブラリが持つ。Monetailの業務HTTP境界は自身の上限を `MapAuthenticationWeb()` に渡し、非圧縮の書込要求には従来と同じ箇所で適用する。業務の圧縮要求では受信・展開後とも同じ業務上限を適用する。数値と拒否順は[共通HTTP契約](../specs/api/common/http.md)のままとする。
+- 直近のパスキー本人確認が必要なルートは `RequireAuthorization(PasskeyWeb.RecentPasskeyPolicyName)` を指定する。認証ライブラリはポリシー名だけを公開し、判定と判定用の型は内部で管理する。
+- 認証APIと標準ログイン画面は別々に登録する。Monetailは共通認証の `MapAuthenticationWeb` に加え、`MapDefaultPasskeyLoginPage` で `GET /auth/login` と `GET /auth/login.js` を登録する。独自画面を使うホストは後者を省き、既存画面からのリンクとOAuthの戻り先を受けられるよう、同じ `GET /auth/login` に画面を登録し、既存の `returnUrl` の検証を維持する。標準の招待・自己登録画面は既定で登録する。ホストは `MapAuthenticationWeb(mapDefaultEnrollmentPages: false, ...)` で画面だけを省略し、必要な固定URLに自分の画面を登録できる。`mapDefaultAccountManagementPage: false` を指定すると標準の管理画面と画面専用JSを省き、標準ログイン画面にも管理リンクを出さない。登録API、登録モード、管理API・CLIとその権限、管理・招待画面も使う `/auth/passkey-client.js` は画面の有無に依存しない。
+- `SessionValidator` は有効なアカウント・表示名・セッションを照合し、操作に応じて直近本人確認と全体管理者権限を確認する。確定前照合は現在のDB値を追跡なしで取得する。`SessionService` はセッション識別子の生成・ハッシュ化とセッションの作成・失効を担当し、固定期限の計算は `SessionLifetime` が担う。家計簿APIに既にあるセッションの有効性再確認は `SessionService.IsCurrentAsync` を呼び、同じScoped DbContextで追跡なしに照合する。再確認する時点と業務権限の判定は呼出元が持つ。
+- `EnrollmentInvitationService` はCLIとWebに共通する登録招待の対象・用途・期限・失効・発行を担当する内部サービス。ホストは `AddAuthenticationStores()` で登録された `AdminProvisioningService` と `AuthenticationRevocationService` をDIから取得する。保存用の `EnrollmentCode` と `AuthDbContext.EnrollmentCodes` は認証ライブラリの内部に置き、初期管理者作成などを行うホストには発行結果の `IssuedEnrollmentInvitation` を返す。操作単位の認可、再送、トランザクション、確定は機能Serviceに置く。
 - 認証Endpointは入力、認証ポリシー、検証済み本人の受け渡し、チャレンジ／セッションCookie、応答を担当する。パスキーの署名・証明検証はIdentityへ委譲し、そこで必要なHTTPコンテキストを渡す。保存先障害の分類を共用し、OAuth・認証API・業務APIは各HTTP境界で既存形式へ変換する。
 
 ### 認証APIの適合順序
@@ -84,11 +92,11 @@ flowchart LR
 | 2-E | Windows Clientで同一認証情報の更新のプロセス内・プロセス間排他と、更新応答の検証を整える |
 | 2-F | 2-Eの完了後、OpenIddict標準設定でOAuth更新トークンの再利用猶予を廃止し、関連する失効を検証 |
 
-ホストは転送ヘッダーを適用後、固定HTTPS・Hostを照合する。認証ライブラリはCookie専用の認可ポリシーとブラウザー専用のルートメタデータを持ち、両対応ではAuthorizationヘッダーの有無で方式を選ぶ。クロスオリジン判定は標準の `ICsrfProtection`、CSRFトークンは `IAntiforgery` が検証する。OAuthの処理は固有のプロトコル境界に委ねる。招待トークンの共通化は、家計簿招待の永続化契約を実装する工程で行う。
+ホストは転送ヘッダーを適用後、ルーティング前に `AuthHttpBoundary` で固定HTTPS・Host、保護対象のヘッダー、書込要求のクロスオリジン判定と非圧縮本文の上限を扱う。`PasskeyWeb` は各処理を従来の順で組み立てる。認証ライブラリはCookie専用の認可ポリシーとブラウザー専用のルートメタデータを持ち、両対応ではAuthorizationヘッダーの有無で方式を選ぶ。クロスオリジン判定は標準の `ICsrfProtection`、CSRFトークンは `IAntiforgery` が検証する。OAuthの処理は固有のプロトコル境界に委ねる。 認証共通IP枠の対象はルートのメタデータで示し、OAuthの早期応答も数えるため認証前に適用する。アカウント単位の業務枠は認証後に標準ミドルウェアで適用する。招待トークンの共通化は、家計簿招待の永続化契約を実装する工程で行う。
 
 ### 現行実装との差分
 
-業務側の `Features/Monetail/Ledgers` の `LedgerManagementService` は複数機能の業務処理と共通処理を持つ。レシート・振替等はEndpointやモデルの一部が別フォルダにある。機能単位のService/Handlerと共通処理への再編は後続工程で扱う。外部契約の未対応差分は[API実装台帳](../specs/api/README.md)、物理DBの差分は[DB実装台帳](../specs/db/README.md)で管理する。
+業務側の `Features/Monetail/Ledgers` の `LedgerManagementService` は複数機能の業務処理と共通処理を持つ。レシート・振替等はEndpointやモデルの一部が別フォルダにある。振替詳細GETでは、読取と応答データへの変換を `Transfers` に置き、既存の参加・権限確認と未検出時のエラーは `LedgerManagementService` に残す。振替更新時の競合応答も同じ詳細データ変換を使う。機能単位のService/Handlerと共通処理への再編は後続工程で扱う。外部契約の未対応差分は[API実装台帳](../specs/api/README.md)、物理DBの差分は[DB実装台帳](../specs/db/README.md)で管理する。
 
 ## 一覧カーソルの保護
 

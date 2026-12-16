@@ -4,11 +4,13 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Monetail.Api.Features.Monetail.Ledgers;
 using Monetail.Api.Persistence;
@@ -23,6 +25,88 @@ namespace Monetail.Api.Tests;
 
 public sealed class AuthLibraryTests
 {
+    [Fact]
+    public void CurrentSessionAccessorReturnsTheValidatedSession()
+    {
+        var http = new DefaultHttpContext();
+        var session = new CurrentSession(new AuthSession { AuthUserId = "test-account" }, "テスト利用者");
+        http.Items[typeof(CurrentSession)] = session;
+
+        Assert.Same(session, http.GetCurrentSession());
+        Assert.True(http.TryGetCurrentSession(out var current));
+        Assert.Same(session, current);
+    }
+
+    [Fact]
+    public void CurrentSessionExposesOnlyReadOnlyIdentity()
+    {
+        var current = new CurrentSession(new AuthSession { AuthUserId = "test-account" }, "テスト利用者");
+
+        Assert.Equal("test-account", current.AuthUserId);
+        Assert.Equal("テスト利用者", current.DisplayName);
+        var properties = typeof(CurrentSession).GetProperties().OrderBy(property => property.Name).ToArray();
+        Assert.Equal(new[] { nameof(CurrentSession.AuthUserId), nameof(CurrentSession.DisplayName) },
+            properties.Select(property => property.Name));
+        Assert.All(properties, property => Assert.False(property.CanWrite));
+        Assert.Empty(typeof(CurrentSession).GetConstructors());
+    }
+
+    [Fact]
+    public void AuthPersistenceModelsAreNotPartOfThePublicLibrarySurface()
+    {
+        Assert.False(typeof(AuthSession).IsPublic);
+        Assert.Null(typeof(AuthDbContext).GetProperty(nameof(AuthDbContext.Sessions)));
+        Assert.False(typeof(EnrollmentCode).IsPublic);
+        Assert.Null(typeof(AuthDbContext).GetProperty(nameof(AuthDbContext.EnrollmentCodes)));
+        Assert.True(typeof(IssuedEnrollmentInvitation).IsPublic);
+    }
+
+    [Fact]
+    public void EnrollmentInvitationImplementationIsNotPartOfThePublicLibrarySurface()
+    {
+        Assert.False(typeof(EnrollmentInvitationService).IsPublic);
+        Assert.Empty(typeof(AdminProvisioningService).GetConstructors());
+        Assert.Empty(typeof(AuthenticationRevocationService).GetConstructors());
+    }
+
+    [Fact]
+    public void AuthHttpImplementationIsNotPartOfThePublicLibrarySurface()
+    {
+        Assert.False(typeof(AuthRequestFilter).IsPublic);
+        Assert.False(typeof(AuthHttpBoundary).IsPublic);
+    }
+
+    [Fact]
+    public void WebAuthenticationRegistrationOnlyExposesConfigurationBasedOverloads()
+    {
+        Assert.False(typeof(RegistrationMode).IsPublic);
+        Assert.False(typeof(RegistrationSettings).IsPublic);
+        Assert.False(typeof(DesktopOAuthSettings).IsPublic);
+
+        var methods = typeof(PasskeyWeb).GetMethods()
+            .Where(method => method.Name == nameof(PasskeyWeb.AddAuthenticationWeb)).ToArray();
+        Assert.Equal(2, methods.Length);
+        Assert.All(methods, method => Assert.Equal(typeof(IConfiguration), method.GetParameters()[1].ParameterType));
+    }
+
+    [Fact]
+    public void RecentPasskeyPolicyExposesTheNameWithoutTheImplementation()
+    {
+        Assert.Equal("RecentPasskey", PasskeyWeb.RecentPasskeyPolicyName);
+        Assert.False(typeof(RecentPasskeyRequirement).IsPublic);
+        Assert.False(typeof(RecentPasskeyHandler).IsPublic);
+    }
+
+    [Fact]
+    public void CurrentSessionAccessorHandlesARequestWithoutAValidatedSession()
+    {
+        var http = new DefaultHttpContext();
+
+        Assert.False(http.TryGetCurrentSession(out var current));
+        Assert.Null(current);
+        Assert.Throws<InvalidOperationException>(() => http.GetCurrentSession());
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -47,6 +131,10 @@ public sealed class AuthLibraryTests
             invitations = provider.GetRequiredService<EnrollmentInvitationService>();
             Assert.Same(sessions, provider.GetRequiredService<SessionService>());
             Assert.Same(invitations, provider.GetRequiredService<EnrollmentInvitationService>());
+            Assert.Same(provider.GetRequiredService<AdminProvisioningService>(),
+                provider.GetRequiredService<AdminProvisioningService>());
+            Assert.Same(provider.GetRequiredService<AuthenticationRevocationService>(),
+                provider.GetRequiredService<AuthenticationRevocationService>());
             var openIddict = provider.GetRequiredService<IOpenIddictEntityFrameworkCoreContext>();
             Assert.Same(context, await openIddict.GetDbContextAsync(CancellationToken.None));
 
@@ -73,7 +161,56 @@ public sealed class AuthLibraryTests
     }
 
     [Fact]
-    public async Task AuthenticationRunsInAHostWithItsOwnIdentityAndNoBusinessModel()
+    public async Task CurrentSessionCheckUsesLatestStateInsideTheCallersTransaction()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        var token = TestContext.Current.CancellationToken;
+        var now = app.Time.GetUtcNow();
+        await using var scope = app.Factory.Services.CreateAsyncScope();
+        var provider = scope.ServiceProvider;
+        var context = provider.GetRequiredService<ApiDbContext>();
+        var users = provider.GetRequiredService<UserManager<AuthUser>>();
+        var sessions = provider.GetRequiredService<SessionService>();
+        var user = new AuthUser { UserName = Guid.NewGuid().ToString("N"), IsEnabled = true, DisplayName = "確認対象" };
+        Assert.True((await users.CreateAsync(user)).Succeeded);
+        var issued = sessions.Create(user.Id, now, now.UtcDateTime.AddMinutes(1), now.UtcDateTime);
+        await context.SaveChangesAsync(token);
+        var current = new CurrentSession(issued.Session, user.DisplayName);
+        Assert.True(await sessions.IsCurrentAsync(current, token));
+
+        await using (var transaction = await context.Database.BeginTransactionAsync(token))
+        {
+            await context.Users.Where(row => row.Id == user.Id)
+                .ExecuteUpdateAsync(update => update.SetProperty(row => row.IsEnabled, false), token);
+            Assert.True(user.IsEnabled);
+            Assert.False(await sessions.IsCurrentAsync(current, token));
+            await transaction.RollbackAsync(token);
+        }
+
+        Assert.True(await sessions.IsCurrentAsync(current, token));
+        await using (var transaction = await context.Database.BeginTransactionAsync(token))
+        {
+            Assert.Equal(1, await sessions.RevokeAsync(current, token));
+            Assert.Null(current.Session.RevokedAtUtc);
+            Assert.False(await sessions.IsCurrentAsync(current, token));
+            await transaction.RollbackAsync(token);
+        }
+
+        Assert.True(await sessions.IsCurrentAsync(current, token));
+        app.Time.Advance(TimeSpan.FromMinutes(1));
+        Assert.False(await sessions.IsCurrentAsync(current, token));
+    }
+
+    [Theory]
+    [InlineData(true, true, null, true)]
+    [InlineData(false, true, null, true)]
+    [InlineData(true, false, null, true)]
+    [InlineData(true, false, "InvitationOnly", true)]
+    [InlineData(false, false, "Public", true)]
+    [InlineData(true, false, null, false)]
+    [InlineData(true, false, "Public", false)]
+    public async Task AuthenticationRunsInAHostWithItsOwnIdentityAndNoBusinessModel(bool useDefaultLoginPage,
+        bool useDesktopOAuth, string? customRegistrationMode, bool useDefaultAccountManagementPage)
     {
         foreach (var library in new[] { typeof(AuthDbContext).Assembly, typeof(AuthenticationConnection).Assembly })
         {
@@ -83,18 +220,57 @@ public sealed class AuthLibraryTests
         using var database = new AuthDatabaseFixture(createFile: false);
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
         builder.WebHost.UseApiTestSettings(database).UseTestServer();
+        if (customRegistrationMode is not null)
+            builder.WebHost.UseSetting("Registration:Mode", customRegistrationMode);
+        if (!useDesktopOAuth)
+        {
+            builder.WebHost.UseSetting("DesktopOAuth:SigningCertificatePath", "")
+                .UseSetting("DesktopOAuth:EncryptionCertificatePath", "");
+        }
         builder.Services.AddDbContext<AuthDbContext, StandaloneAuthDbContext>(options => options.UseSqlite(database.ConnectionString));
         builder.Services.AddAuthenticationStores();
         const string applicationName = "別のアプリ <設定>";
         var application = new AuthApplication(applicationName, "Standalone", "Standalone.Auth",
-            "standalone:session", "standalone-api");
-        var desktop = new AuthenticationApplication("standalone-desktop", application.OAuthScope,
-            application.Name, "Standalone.Desktop.Auth");
+            "standalone:session", useDesktopOAuth ? "standalone-api" : "");
+        var desktop = useDesktopOAuth
+            ? new AuthenticationApplication("standalone-desktop", application.OAuthScope, application.Name, "Standalone.Desktop.Auth")
+            : null;
         var cancellation = TestContext.Current.CancellationToken;
-        builder.Services.AddAuthenticationWeb(PasskeySettings.Read(builder.Configuration),
-            RegistrationSettings.Read(builder.Configuration), DesktopOAuthSettings.Read(builder.Configuration), application);
+        if (useDesktopOAuth)
+            builder.Services.AddAuthenticationWeb(builder.Configuration, application);
+        else
+            builder.Services.AddAuthenticationWeb(builder.Configuration, application, enableDesktopOAuth: false);
         await using var app = builder.Build();
-        app.MapAuthenticationWeb();
+        const int hostRequestBodyLimit = 32;
+        if (!useDefaultAccountManagementPage)
+            app.MapAuthenticationWeb(mapDefaultEnrollmentPages: customRegistrationMode is null,
+                mapDefaultAccountManagementPage: false, additionalRequestBodyLimit: hostRequestBodyLimit,
+                additionalProtectedPaths: ["/host"]);
+        else if (customRegistrationMode is null)
+            app.MapAuthenticationWeb(hostRequestBodyLimit, "/host");
+        else
+            app.MapAuthenticationWeb(mapDefaultEnrollmentPages: false, additionalRequestBodyLimit: hostRequestBodyLimit,
+                additionalProtectedPaths: ["/host"]);
+
+        if (customRegistrationMode is not null)
+        {
+            app.MapGet("/auth/enroll", () => "独自の招待登録画面").AllowAnonymous();
+            app.MapGet("/auth/enroll.js", () => "// 独自の登録画面").AllowAnonymous();
+            if (customRegistrationMode == "Public")
+                app.MapGet("/auth/register", () => "独自の自己登録画面").AllowAnonymous();
+        }
+        app.MapPost("/host/protected", () => Results.NoContent()).RequireAuthorization()
+            .RequireCookieCsrfProtection(static (_, failure) =>
+                Results.StatusCode(((IStatusCodeHttpResult)failure).StatusCode!.Value));
+        if (useDefaultLoginPage)
+        {
+            app.MapDefaultPasskeyLoginPage();
+        }
+        else
+        {
+            app.MapGet("/auth/login", () => "独自ログイン画面").AllowAnonymous();
+            app.MapGet("/auth/login.js", () => "// 独自ログイン画面").AllowAnonymous();
+        }
 
         IssuedEnrollmentInvitation invite;
         await using (var scope = app.Services.CreateAsyncScope())
@@ -102,23 +278,26 @@ public sealed class AuthLibraryTests
             var context = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
             Assert.True(await context.Database.EnsureCreatedAsync());
             Assert.DoesNotContain(context.Model.GetEntityTypes(), type => type.GetTableName() is "ledgers" or "tax_categories");
-            var oauth = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
-            await oauth.CreateAsync(new OpenIddictApplicationDescriptor
+            if (desktop is not null)
             {
-                ClientId = desktop.ClientId,
-                DisplayName = desktop.DisplayName,
-                ApplicationType = ApplicationTypes.Native,
-                ClientType = ClientTypes.Public,
-                ConsentType = ConsentTypes.Implicit,
-                RedirectUris = { new Uri("http://127.0.0.1/callback/") },
-                Permissions =
+                var oauth = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
+                await oauth.CreateAsync(new OpenIddictApplicationDescriptor
                 {
-                    Permissions.Endpoints.Authorization, Permissions.Endpoints.Token,
-                    Permissions.GrantTypes.AuthorizationCode, Permissions.GrantTypes.RefreshToken,
-                    Permissions.ResponseTypes.Code, Permissions.Prefixes.Scope + desktop.ApiScope
-                },
-                Requirements = { Requirements.Features.ProofKeyForCodeExchange }
-            }, cancellation);
+                    ClientId = desktop.ClientId,
+                    DisplayName = desktop.DisplayName,
+                    ApplicationType = ApplicationTypes.Native,
+                    ClientType = ClientTypes.Public,
+                    ConsentType = ConsentTypes.Implicit,
+                    RedirectUris = { new Uri("http://127.0.0.1/callback/") },
+                    Permissions =
+                    {
+                        Permissions.Endpoints.Authorization, Permissions.Endpoints.Token,
+                        Permissions.GrantTypes.AuthorizationCode, Permissions.GrantTypes.RefreshToken,
+                        Permissions.ResponseTypes.Code, Permissions.Prefixes.Scope + desktop.ApiScope
+                    },
+                    Requirements = { Requirements.Features.ProofKeyForCodeExchange }
+                }, cancellation);
+            }
             var provisioning = scope.ServiceProvider.GetRequiredService<AdminProvisioningService>();
             invite = Assert.IsType<IssuedEnrollmentInvitation>(await provisioning.InitializeAdminAsync());
         }
@@ -132,16 +311,71 @@ public sealed class AuthLibraryTests
         using var login = await client.GetAsync("/auth/login");
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
         var html = await login.Content.ReadAsStringAsync();
-        Assert.Contains(applicationName, WebUtility.HtmlDecode(html));
-        Assert.DoesNotContain("<設定>", html);
+        using var scriptResponse = await client.GetAsync("/auth/login.js");
+        Assert.Equal(HttpStatusCode.OK, scriptResponse.StatusCode);
+        var loginScript = await scriptResponse.Content.ReadAsStringAsync();
+        if (useDefaultLoginPage)
+        {
+            Assert.Equal("text/html", login.Content.Headers.ContentType?.MediaType);
+            Assert.Equal("text/javascript", scriptResponse.Content.Headers.ContentType?.MediaType);
+            Assert.Contains(applicationName, WebUtility.HtmlDecode(html));
+            Assert.DoesNotContain("<設定>", html);
+            Assert.Equal(useDefaultAccountManagementPage,
+                html.Contains("id=\"account-management\" href=\"/admin/account-management\" hidden", StringComparison.Ordinal));
+            Assert.Contains("window.AuthPasskeys", loginScript);
+        }
+        else
+        {
+            Assert.Equal("独自ログイン画面", html);
+            Assert.Equal("// 独自ログイン画面", loginScript);
+        }
+        if (customRegistrationMode is not null)
+        {
+            var invitation = new Uri(invite.EnrollmentUrl);
+            Assert.Equal("/auth/enroll", invitation.AbsolutePath);
+            using var enrollmentPage = await client.GetAsync(invitation.AbsolutePath, cancellation);
+            Assert.Equal(HttpStatusCode.OK, enrollmentPage.StatusCode);
+            Assert.Equal("独自の招待登録画面", await enrollmentPage.Content.ReadAsStringAsync(cancellation));
+            Assert.True(enrollmentPage.Headers.CacheControl?.NoStore);
+            Assert.Equal("// 独自の登録画面", await client.GetStringAsync("/auth/enroll.js", cancellation));
+            if (customRegistrationMode == "Public")
+                Assert.Equal("独自の自己登録画面", await client.GetStringAsync("/auth/register", cancellation));
+        }
+        using var anonymousAdminList = await client.GetAsync("/admin/accounts", cancellation);
+        Assert.Equal(HttpStatusCode.Forbidden, anonymousAdminList.StatusCode);
         using var csrf = await client.GetAsync("/auth/csrf");
         Assert.Equal(HttpStatusCode.OK, csrf.StatusCode);
         Assert.Contains(csrf.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith("__Host-Standalone.Csrf=", StringComparison.Ordinal));
         var passkeyClient = await client.GetStringAsync("/auth/passkey-client.js");
         Assert.DoesNotContain("/ledger-invitation", passkeyClient);
-        using var discovery = await client.GetAsync("/.well-known/openid-configuration");
-        Assert.Equal(HttpStatusCode.OK, discovery.StatusCode);
-        Assert.Contains("standalone-api", await discovery.Content.ReadAsStringAsync());
+        if (useDesktopOAuth)
+        {
+            using var discovery = await client.GetAsync("/.well-known/openid-configuration");
+            Assert.Equal(HttpStatusCode.OK, discovery.StatusCode);
+            Assert.Contains("standalone-api", await discovery.Content.ReadAsStringAsync());
+        }
+
+        if (customRegistrationMode is not null)
+        {
+            await LoginTestApp.CsrfAsync(client);
+            using var options = await client.PostAsJsonAsync("/auth/self-registration/options",
+                new { displayName = "独自画面の自己登録" }, cancellation);
+            if (customRegistrationMode == "Public")
+            {
+                Assert.Equal(HttpStatusCode.OK, options.StatusCode);
+                using var selfKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+                var credential = PasskeyEnrollmentTests.Credential(
+                    await options.Content.ReadFromJsonAsync<JsonElement>(cancellation), id: RandomNumberGenerator.GetBytes(32),
+                    publicParameters: selfKey.ExportParameters(false));
+                using var verified = await client.PostAsJsonAsync("/auth/self-registration/verify",
+                    new { credential }, cancellation);
+                Assert.Equal(HttpStatusCode.NoContent, verified.StatusCode);
+            }
+            else
+            {
+                Assert.Equal(HttpStatusCode.Forbidden, options.StatusCode);
+            }
+        }
 
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var credentialId = RandomNumberGenerator.GetBytes(32);
@@ -173,11 +407,37 @@ public sealed class AuthLibraryTests
         Assert.Equal(invite.AuthUserId.ToLowerInvariant(), account.GetProperty("authUserId").GetString());
         Assert.Equal(displayName, account.GetProperty("displayName").GetString());
         Assert.True(account.GetProperty("isGlobalAdmin").GetBoolean());
+        using var adminList = await client.GetAsync("/admin/accounts", cancellation);
+        Assert.Equal(HttpStatusCode.OK, adminList.StatusCode);
+        var adminPageStatus = useDefaultAccountManagementPage ? HttpStatusCode.OK : HttpStatusCode.NotFound;
+        using var adminPage = await client.GetAsync("/admin/account-management", cancellation);
+        using var adminScript = await client.GetAsync("/admin/account-management.js", cancellation);
+        Assert.Equal(adminPageStatus, adminPage.StatusCode);
+        Assert.Equal(adminPageStatus, adminScript.StatusCode);
 
-        using var desktopHttp = app.GetTestClient();
-        var directory = Path.Combine(Path.GetDirectoryName(database.DatabasePath)!, "Standalone.Desktop");
-        await RunDesktopSessionAsync(desktop, directory, desktopHttp, client, Guid.Parse(invite.AuthUserId),
-            displayName, cancellation);
+        client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
+        using var missingCsrf = await client.PostAsync("/host/protected", null, cancellation);
+        Assert.Equal(HttpStatusCode.BadRequest, missingCsrf.StatusCode);
+        Assert.Empty(await missingCsrf.Content.ReadAsByteArrayAsync(cancellation));
+        await LoginTestApp.CsrfAsync(client);
+        using var atHostLimit = new ByteArrayContent(new byte[hostRequestBodyLimit]);
+        using var withCsrf = await client.PostAsync("/host/protected", atHostLimit, cancellation);
+        Assert.Equal(HttpStatusCode.NoContent, withCsrf.StatusCode);
+        using var overHostLimit = new ByteArrayContent(new byte[hostRequestBodyLimit + 1]);
+        using var tooLarge = await client.PostAsync("/host/protected", overHostLimit, cancellation);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, tooLarge.StatusCode);
+
+        if (desktop is not null)
+        {
+            using var desktopHttp = app.GetTestClient();
+            var directory = Path.Combine(Path.GetDirectoryName(database.DatabasePath)!, "Standalone.Desktop");
+            await RunDesktopSessionAsync(desktop, directory, desktopHttp, client, Guid.Parse(invite.AuthUserId),
+                displayName, cancellation);
+        }
+        else
+        {
+            await AssertBrowserOnlyAsync(client);
+        }
         using var browserStillSignedIn = await client.GetAsync("/auth/me", cancellation);
         Assert.Equal(HttpStatusCode.OK, browserStillSignedIn.StatusCode);
 
@@ -191,10 +451,30 @@ public sealed class AuthLibraryTests
         replayClient.DefaultRequestHeaders.Add("Cookie", sessionCookie);
         using var replay = await replayClient.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.Unauthorized, replay.StatusCode);
-        Assert.Equal("Bearer", Assert.Single(replay.Headers.WwwAuthenticate).ToString());
+        if (useDesktopOAuth)
+            Assert.Equal("Bearer", Assert.Single(replay.Headers.WwwAuthenticate).ToString());
+        else
+            Assert.Empty(replay.Headers.WwwAuthenticate);
         using var passkeys = await replayClient.GetAsync("/auth/passkeys");
         Assert.Equal(HttpStatusCode.Forbidden, passkeys.StatusCode);
         Assert.Empty(passkeys.Headers.WwwAuthenticate);
+    }
+
+    private static async Task AssertBrowserOnlyAsync(HttpClient client)
+    {
+        using var discovery = await client.GetAsync("/.well-known/openid-configuration");
+        Assert.Equal(HttpStatusCode.NotFound, discovery.StatusCode);
+        using var authorize = await client.GetAsync("/connect/authorize");
+        Assert.Equal(HttpStatusCode.NotFound, authorize.StatusCode);
+        using var token = await client.PostAsync("/connect/token", null);
+        Assert.Equal(HttpStatusCode.NotFound, token.StatusCode);
+
+        // 有効なCookieが送信されても、Authorization付きの要求をCookieには切り替えない。
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/auth/me");
+        request.Headers.Authorization = new("Bearer", "not-supported");
+        using var rejected = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.Unauthorized, rejected.StatusCode);
+        Assert.Empty(rejected.Headers.WwwAuthenticate);
     }
 
     private static async Task RunDesktopSessionAsync(AuthenticationApplication application, string directory,

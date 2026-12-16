@@ -4,11 +4,12 @@ const assert = require("node:assert/strict");
 const vm = require("node:vm");
 const fs = require("node:fs");
 const path = require("node:path");
+const { PublicKeyCredential, assertionCredential } = require("./webauthn-fixture.js");
 const pages = path.resolve(__dirname, "../../src/Monetail.Authentication/Pages");
 const token = "S".repeat(43); // 実際の招待情報を使わない。
 
 // 製品スクリプトをそのまま実行し、DOM・WebAuthn・HTTPの境界だけを置き換える。
-function browser({ mode = "invitation", hash = "#token=" + token, search = "", cancel = false, fail = "", invalid = false, globalAdmin = false } = {}) {
+function browser({ mode = "invitation", hash = "#token=" + token, search = "", cancel = false, fail = "", invalid = false, globalAdmin = false, accountManagementPage = true } = {}) {
     const elements = new Map();
     function element(id) {
         if (!elements.has(id)) elements.set(id, { hidden: ["enrollment-form", "login"].includes(id), disabled: false,
@@ -22,24 +23,34 @@ function browser({ mode = "invitation", hash = "#token=" + token, search = "", c
     let createCount = 0, getCount = 0, didFail = false, loggedIn = false;
     const location = { origin: "https://monetail.example.test", pathname: mode === "public" ? "/auth/register" : "/auth/enroll",
         hash, search, assign(value) { transitions.push(value); } };
-    const window = { isSecureContext: true, PublicKeyCredential: function () {},
+    const window = { isSecureContext: true, PublicKeyCredential,
         addEventListener(name, action) { this[name] = action; } };
     Object.defineProperty(window, "localStorage", { get() { throw new Error("persistent storage forbidden"); } });
     Object.defineProperty(window, "sessionStorage", { get() { throw new Error("persistent storage forbidden"); } });
-    const document = { body: { dataset: { registration: mode } }, getElementById: element,
+    const document = { body: { dataset: { registration: mode } }, getElementById: id => id === "account-management" && !accountManagementPage ? null : element(id),
         querySelectorAll: () => [], createElement: () => element("item") };
     Object.defineProperty(document, "cookie", { get() { throw new Error("cookie access forbidden"); }, set() { throw new Error("cookie access forbidden"); } });
-    const bytes = new Uint8Array([1, 2, 3]).buffer;
-    const credential = { id: "AQID", rawId: bytes, type: "public-key", getClientExtensionResults: () => ({}),
-        response: { clientDataJSON: bytes, attestationObject: bytes, authenticatorData: bytes, signature: bytes, userHandle: bytes, getTransports: () => ["internal"] } };
+    const credential = { toJSON: () => ({ id: "AQID", rawId: "AQID", type: "public-key", authenticatorAttachment: "platform",
+        response: { clientDataJSON: "AQID", attestationObject: "AQID", transports: ["internal"] }, clientExtensionResults: {} }) };
     const context = vm.createContext({ window, document, location, history: { replaceState(state, unused, url) {
         assert.equal(state, null);
         assert.ok(!url.includes(token));
         sequence.push("history");
         location.hash = "";
     } }, navigator: { credentials: {
-        async create() { createCount++; if (cancel) throw { name: "NotAllowedError" }; return credential; },
-        async get() { getCount++; return credential; }
+        async create({ publicKey }) {
+            createCount++;
+            assert.deepEqual([...new Uint8Array(publicKey.challenge)], [1, 2, 3]);
+            assert.deepEqual([...new Uint8Array(publicKey.user.id)], [1, 2, 3]);
+            assert.deepEqual([...new Uint8Array(publicKey.excludeCredentials[0].id)], [251, 255]);
+            if (cancel) throw { name: "NotAllowedError" };
+            return credential;
+        },
+        async get({ publicKey }) {
+            assert.deepEqual([...new Uint8Array(publicKey.challenge)], [1, 2, 3]);
+            getCount++;
+            return assertionCredential();
+        }
     } }, URL, URLSearchParams, Uint8Array, atob, btoa, Intl,
     async fetch(url, options) {
         sequence.push("fetch");
@@ -50,7 +61,8 @@ function browser({ mode = "invitation", hash = "#token=" + token, search = "", c
         if (url === "/auth/passkeys") return response(200, []);
         if (invalid && url.includes("/options")) return response(400, {});
         if (!didFail && fail && url.endsWith(fail)) { didFail = true; throw new TypeError("synthetic network failure"); }
-        if (url.endsWith("/options")) return response(200, { challenge: "AQID", user: { id: "AQID" }, excludeCredentials: [] });
+        if (url === "/auth/login/options") return response(200, { challenge: "AQID", allowCredentials: [] });
+        if (url.endsWith("/options")) return response(200, { challenge: "AQID", user: { id: "AQID" }, excludeCredentials: [{ id: "-_8", type: "public-key" }] });
         if (url === "/auth/login/verify") loggedIn = true;
         if (url === "/auth/logout") loggedIn = false;
         if (url.endsWith("/verify") || url === "/auth/logout") return response(204);
@@ -81,11 +93,18 @@ test("招待はフラグメント除去後にPOST本文だけで渡し、成功�
     const options = page.calls.find(c => c.url === "/auth/enrollment/options");
     assert.deepEqual(options.body, { token, displayName: "名前" });
     assert.equal(options.headers["X-CSRF-TOKEN"], "synthetic-csrf");
+    assert.deepEqual(page.calls.find(c => c.url === "/auth/enrollment/verify").body, { credential: {
+        id: "AQID", rawId: "AQID", type: "public-key", authenticatorAttachment: "platform",
+        response: { clientDataJSON: "AQID", attestationObject: "AQID", transports: ["internal"] },
+        clientExtensionResults: {}
+    } });
     assert.equal(page.element("enrollment-form").hidden, true);
     assert.equal(page.element("login").hidden, false);
     assert.equal(page.getCount(), 0);
     await page.login();
     assert.equal(page.getCount(), 1);
+    const loginVerify = page.calls.find(c => c.url === "/auth/login/verify");
+    assert.deepEqual(loginVerify.body, { credential: assertionCredential().toJSON() });
     assert.deepEqual(page.transitions, ["/auth/login"]);
 });
 
@@ -107,6 +126,16 @@ test("キャンセルで表示名を失わず、同じリンクから再試行�
     assert.equal(page.createCount(), 2);
     assert.equal(page.calls.filter(c => c.url.endsWith("/verify")).length, 0);
     assert.ok(page.calls.filter(c => c.url.endsWith("/options")).every(c => c.body.token === token));
+});
+
+test("標準JSON変換がないブラウザーでは鍵を作成せず、登録完了要求も送らない", async () => {
+    const page = browser();
+    page.window.PublicKeyCredential = {};
+    await page.submit();
+    assert.equal(page.createCount(), 0);
+    assert.equal(page.calls.some(c => c.url.endsWith("/verify")), false);
+    assert.equal(page.element("display-name").value, " 名前 ");
+    assert.equal(page.element("register").disabled, false);
 });
 
 for (const fail of ["/options", "/verify"]) test(`通信失敗${fail}で入力を保持して再試行できる`, async () => {
@@ -181,6 +210,17 @@ for (const globalAdmin of [false, true]) test(`ログイン後の管理入口は
     assert.equal(logout.headers["Content-Type"], undefined);
     assert.equal(logout.headers["X-CSRF-TOKEN"], "synthetic-csrf");
     assert.equal(page.element("account-management").hidden, true);
+});
+
+test("管理リンクのない標準ログイン画面でも全体管理者がログイン・ログアウトできる", async () => {
+    const page = browser({ mode: "public", hash: "", globalAdmin: true, accountManagementPage: false });
+    page.run("Login.js");
+    await new Promise(setImmediate);
+    await page.element("login").listeners.click();
+    assert.equal(page.element("logout").hidden, false);
+    await page.element("logout").listeners.click();
+    assert.equal(page.element("login").hidden, false);
+    assert.ok(page.calls.some(call => call.url === "/auth/logout"));
 });
 
 require("./ledger-invitation-ui.cases.js");

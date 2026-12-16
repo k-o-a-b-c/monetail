@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Threading.RateLimiting;
-using Microsoft.AspNetCore.RateLimiting;
 
 namespace Monetail.Authentication;
 
@@ -17,10 +16,10 @@ internal sealed class AuthenticationAttemptLimiter : IDisposable
                 PermitLimit = permits, Window = window, QueueLimit = 0
             }));
 
-    /// <summary>認証用ポリシーの要求だけを、標準OAuth処理より先に制限する。</summary>
+    /// <summary>認証共通枠の目印が付いた要求だけを、標準OAuth処理より先に制限する。</summary>
     public async Task InvokeAsync(HttpContext http, RequestDelegate next)
     {
-        if (http.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName == "passkey-authentication" &&
+        if (http.GetEndpoint()?.Metadata.GetMetadata<AuthenticationAttemptLimit>() is not null &&
             !TryAcquire(authentication, http))
             return;
         await next(http);
@@ -47,3 +46,6 @@ internal sealed class AuthenticationAttemptLimiter : IDisposable
         selfRegistration.Dispose();
     }
 }
+
+// 早期の認証共通IP枠を適用するルートの目印。
+internal sealed class AuthenticationAttemptLimit;

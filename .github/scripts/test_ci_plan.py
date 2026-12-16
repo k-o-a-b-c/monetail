@@ -48,6 +48,12 @@ class FingerprintTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assert_changed("src/Monetail.Authentication/" + path, "api", "docker")
 
+    def test_browser_authentication_sample_invalidates_only_api_proof(self):
+        root = "samples/Authentication.Browser/"
+        self.assert_changed(root + "Program.cs", "api")
+        self.assert_changed(root + "Monetail.Authentication.BrowserSample.csproj", "api")
+        self.assert_changed(root + "README.md")
+
     def test_api_shard_table_invalidates_only_api_proof(self):
         self.assert_changed("tests/Monetail.Api.Tests/api-shards.json", "api")
 

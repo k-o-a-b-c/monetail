@@ -1,6 +1,6 @@
 "use strict";
 
-const { normalizeSavedText, decode, encode, send, authenticate, continueAuthorization, authorizationTarget, readCurrentAccount, explainForbidden } = window.AuthPasskeys;
+const { normalizeSavedText, createCredential, send, authenticate, continueAuthorization, authorizationTarget, readCurrentAccount, explainForbidden } = window.AuthPasskeys;
 const registrationLink = document.getElementById("registration-link");
 if (registrationLink && authorizationTarget())
     registrationLink.href = "/auth/register?returnUrl=" + encodeURIComponent(authorizationTarget());
@@ -8,6 +8,7 @@ if (registrationLink && authorizationTarget())
 const loginButton = document.getElementById("login");
 const reauthenticationButton = document.getElementById("reauthenticate");
 const logoutButton = document.getElementById("logout");
+const accountManagement = document.getElementById("account-management");
 const passkeysSection = document.getElementById("passkeys");
 const passkeyList = document.getElementById("passkey-list");
 const addPasskeyButton = document.getElementById("add-passkey");
@@ -34,10 +35,9 @@ async function refresh() {
     passkeysSection.hidden = !loggedIn;
     passkeyList.replaceChildren();
     person.textContent = "";
-    document.getElementById("account-management").hidden = true;
+    if (accountManagement) accountManagement.hidden = !currentAccount?.isGlobalAdmin;
     if (loggedIn) {
         const current = currentAccount;
-        document.getElementById("account-management").hidden = !current.isGlobalAdmin;
         person.textContent = `${current.displayName} としてログインしています。`;
         message.textContent = `ログイン期限: ${new Date(current.expiresAtUtc).toLocaleString()}\n本人確認日時: ${new Date(current.verifiedAtUtc).toLocaleString()}`;
         try { await refreshPasskeys(); }
@@ -55,7 +55,7 @@ async function showForbidden(accountId, notice, recent = false) {
         passkeyList.replaceChildren();
         passkeysSection.hidden = true;
         person.textContent = "";
-        document.getElementById("account-management").hidden = true;
+        if (accountManagement) accountManagement.hidden = true;
         loginButton.hidden = false;
         reauthenticationButton.hidden = true;
         logoutButton.hidden = true;
@@ -162,18 +162,9 @@ addPasskeyButton.addEventListener("click", async () => {
     message.textContent = "端末で新しいパスキーを作成してください。";
     try {
         const options = await send("/auth/passkeys/options");
-        options.challenge = decode(options.challenge);
-        options.user.id = decode(options.user.id);
-        for (const credential of options.excludeCredentials || []) credential.id = decode(credential.id);
-        const credential = await navigator.credentials.create({ publicKey: options });
+        const credential = await createCredential(options);
         if (!credential) throw new Error("追加を中止しました。やり直してください。");
-        const response = credential.response;
-        await send("/auth/passkeys/verify", { credential: {
-            id: credential.id, rawId: encode(credential.rawId), type: credential.type,
-            response: { clientDataJSON: encode(response.clientDataJSON), attestationObject: encode(response.attestationObject),
-                transports: response.getTransports ? response.getTransports() : [] },
-            clientExtensionResults: credential.getClientExtensionResults()
-        } });
+        await send("/auth/passkeys/verify", { credential: credential.toJSON() });
         await refresh();
         message.textContent += "\nパスキーを追加しました。";
     } catch (error) {

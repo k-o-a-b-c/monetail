@@ -3,9 +3,12 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Net.Http.Headers;
@@ -174,6 +177,74 @@ public sealed class AuthJsonBoundaryTests
         Assert.Equal(before, app.Database.Snapshot());
         using var logout = await client.PostAsync("/auth/logout", new StringContent("任意の未読本文"));
         Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("/auth/logout", null, HttpStatusCode.BadRequest)]
+    [InlineData("/auth/logout", "", HttpStatusCode.BadRequest)]
+    [InlineData("/auth/logout", "valid", HttpStatusCode.UnsupportedMediaType)]
+    [InlineData("/ledgers/open-last", null, HttpStatusCode.BadRequest)]
+    [InlineData("/ledgers/open-last", "", HttpStatusCode.BadRequest)]
+    [InlineData("/ledgers/open-last", "valid", HttpStatusCode.UnsupportedMediaType)]
+    public async Task EncodedFormDoesNotReadBodyAndChecksCsrfBeforeEncoding(string path, string? header, HttpStatusCode expected)
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        await using var hosting = app.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.AddSingleton<IStartupFilter, RejectFormReadStartupFilter>()));
+        using var client = app.Client(hosting);
+        await app.LoginWithCsrfAsync(client);
+        var token = client.DefaultRequestHeaders.GetValues("X-CSRF-TOKEN").Single();
+        var before = app.Database.Snapshot();
+        client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, path)
+        {
+            Content = new FormUrlEncodedContent([new("__RequestVerificationToken", token)])
+        };
+        request.Content.Headers.ContentEncoding.Add("zstd");
+        if (header is not null)
+            request.Headers.TryAddWithoutValidation("X-CSRF-TOKEN", header == "valid" ? token : header);
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(expected, response.StatusCode);
+        if (expected == HttpStatusCode.UnsupportedMediaType)
+        {
+            Assert.Equal("identity", response.Headers.GetValues("Accept-Encoding").Single());
+            Assert.Empty(await response.Content.ReadAsByteArrayAsync());
+        }
+        else if (path.StartsWith("/auth/", StringComparison.Ordinal))
+            await AssertProblemAsync(response, HttpStatusCode.BadRequest);
+        else
+            Assert.Equal("操作を確認できません。画面を更新してやり直してください。",
+                (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("message").GetString());
+        Assert.Equal(before, app.Database.Snapshot());
+    }
+
+    private sealed class RejectFormReadStartupFilter : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use((http, continuation) =>
+            {
+                if (http.Request.HasFormContentType && http.Request.Headers.ContainsKey("Content-Encoding"))
+                    http.Features.Set<IFormFeature>(new UnreadableForm());
+                return continuation(http);
+            });
+            next(app);
+        };
+    }
+
+    private sealed class UnreadableForm : IFormFeature
+    {
+        public bool HasFormContentType => true;
+        public IFormCollection? Form
+        {
+            get => throw new InvalidOperationException("圧縮フォームを読み取ってはいけません。");
+            set => throw new InvalidOperationException("圧縮フォームを読み取ってはいけません。");
+        }
+        public IFormCollection ReadForm() => throw new InvalidOperationException("圧縮フォームを読み取ってはいけません。");
+        public Task<IFormCollection> ReadFormAsync(CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("圧縮フォームを読み取ってはいけません。");
     }
 
     [Fact]

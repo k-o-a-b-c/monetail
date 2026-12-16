@@ -9,7 +9,7 @@ namespace Monetail.Authentication;
 internal enum EnrollmentTargetStatus { Missing, ActiveOrHasPasskeys, Unregistered, Registered }
 
 /// <summary>CLIとWebに共通する登録招待の判定・保存を、呼出元のトランザクションで行う。</summary>
-public sealed class EnrollmentInvitationService(AuthDbContext context, UserManager<AuthUser> users,
+internal sealed class EnrollmentInvitationService(AuthDbContext context, UserManager<AuthUser> users,
     TimeProvider time, IConfiguration configuration)
 {
     internal async Task<(EnrollmentTargetStatus Status, AuthUser? User)> FindTargetAsync(string id, CancellationToken token)

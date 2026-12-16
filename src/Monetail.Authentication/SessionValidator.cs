@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Monetail.Authentication;
 
 /// <summary>CookieとAPIトークンに対応するセッション・アカウント・役割を最新DBで検証する。</summary>
-public sealed class SessionValidator(AuthDbContext context, TimeProvider time, AuthApplication application)
+internal sealed class SessionValidator(AuthDbContext context, TimeProvider time, AuthApplication application)
 {
     internal const string AdminRole = "Admin";
     private static readonly TimeSpan RecentWindow = TimeSpan.FromMinutes(5);

@@ -26,7 +26,7 @@ internal static class SelfRegistrationEndpoints
     public static void MapSelfRegistration(this WebApplication app)
     {
         var group = app.MapGroup("/auth/self-registration").AllowBrowser().AddAuthRequestFilter()
-            .RequireRateLimiting("passkey-authentication").WithMetadata(new RequiresSignedOutBrowser(), new AuthJsonBody());
+            .WithMetadata(new AuthenticationAttemptLimit(), new RequiresSignedOutBrowser(), new AuthJsonBody());
         group.MapPost("/options", async (HttpContext http, SelfRegistrationService service, PasskeyChallenges<SelfRegistrationChallenge> challenges) =>
         {
             var request = await AuthJson.ReadAsync<SelfRegistrationRequest>(http);

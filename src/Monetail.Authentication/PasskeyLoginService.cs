@@ -23,10 +23,7 @@ internal sealed class PasskeyLoginService(AuthDbContext context, UserManager<Aut
     {
         var (challenge, expiresAt) = entry;
         await using var transaction = await context.Database.BeginTransactionAsync(token);
-        var result = await passkeys.PerformAssertionAsync(new PasskeyAssertionContext
-        {
-            HttpContext = http, CredentialJson = credentialJson, AssertionState = challenge.AssertionState
-        });
+        var result = await passkeys.VerifyAssertionCredentialAsync(http, credentialJson, challenge.AssertionState);
         if (!result.Succeeded || expiresAt <= time.GetUtcNow()) return (PasskeyStatus.Invalid, null);
         if (!SessionValidator.IsActiveAccount(result.User)) return (PasskeyStatus.Forbidden, null);
         (await users.AddOrUpdatePasskeyAsync(result.User, result.Passkey)).RequireSuccess("パスキーの認証状態を保存できません。");

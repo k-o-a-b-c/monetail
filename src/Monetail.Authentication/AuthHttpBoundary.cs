@@ -1,13 +1,72 @@
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Options;
 using OpenIddict.Server;
 
 namespace Monetail.Authentication;
 
-public static class AuthHttpBoundary
+internal static class AuthHttpBoundary
 {
-    public const int RequestLimit = 64 * 1024;
+    internal const int RequestLimit = 64 * 1024;
 
-    public static bool IsEncoded(HttpRequest request)
+    // ルーティングより前に、認証・管理・ホストの保護対象へ共通のHTTP境界を適用する。
+    internal static async Task ValidateProtectedRequestAsync(HttpContext http, RequestDelegate next, PasskeySettings settings,
+        bool desktopOAuthEnabled, int additionalRequestBodyLimit, string[] additionalProtectedPaths)
+    {
+        var request = http.Request;
+        var path = request.Path;
+        var oauthPath = desktopOAuthEnabled && DesktopOAuth.IsPath(path);
+        var authPath = path.StartsWithSegments("/auth") || path.StartsWithSegments("/admin") || oauthPath;
+        if (!authPath && !additionalProtectedPaths.Any(prefix => path.StartsWithSegments(prefix)))
+        {
+            await next(http);
+            return;
+        }
+
+        // 標準認証処理が応答を作った後にも、保護対象のキャッシュ契約を適用する。
+        http.Response.OnStarting(static state =>
+        {
+            ((HttpResponse)state).Headers.CacheControl = "no-store";
+            return Task.CompletedTask;
+        }, http.Response);
+        http.Response.Headers["Referrer-Policy"] = "no-referrer";
+        http.Response.Headers["X-Content-Type-Options"] = "nosniff";
+        http.Response.Headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+        http.Response.Headers["Permissions-Policy"] = "publickey-credentials-create=(self), publickey-credentials-get=(self)";
+        if (!settings.Matches(request))
+        {
+            http.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
+        }
+
+        if (IsWriteMethod(request.Method))
+        {
+            // Authorizationのある要求はCookie認証へ切り替わらない。OAuthは固有の検証を使う。
+            if (!oauthPath && !request.Headers.ContainsKey("Authorization") &&
+                !(await http.RequestServices.GetRequiredService<ICsrfProtection>().ValidateAsync(http)).IsAllowed)
+            {
+                http.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
+            if (!IsEncoded(request))
+            {
+                var requestLimit = authPath ? RequestLimit : additionalRequestBodyLimit;
+                if (request.ContentLength > requestLimit)
+                {
+                    http.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+                    return;
+                }
+                var size = http.Features.Get<IHttpMaxRequestBodySizeFeature>();
+                if (size is { IsReadOnly: false }) size.MaxRequestBodySize = requestLimit;
+            }
+        }
+        await next(http);
+    }
+
+    internal static bool IsWriteMethod(string method) =>
+        HttpMethods.IsPost(method) || HttpMethods.IsDelete(method) || HttpMethods.IsPut(method) || HttpMethods.IsPatch(method);
+
+    internal static bool IsEncoded(HttpRequest request)
     {
         var values = request.Headers.ContentEncoding;
         return values.Count != 0 &&
@@ -40,7 +99,7 @@ public static class AuthHttpBoundary
 
         var encoded = IsEncoded(http.Request);
         if (endpoint.Metadata.Contains(typeof(AuthRequestFilter)) &&
-            await http.RequestServices.GetRequiredService<AuthRequestFilter>().CheckAuthAsync(http, encoded) is { } failure)
+            await http.RequestServices.GetRequiredService<AuthRequestFilter>().CheckAuthAsync(http) is { } failure)
         {
             await failure.ExecuteAsync(http);
             return;

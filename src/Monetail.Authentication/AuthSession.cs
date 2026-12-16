@@ -1,7 +1,7 @@
 namespace Monetail.Authentication;
 
 /// <summary>ログインセッションの対象と固定UTC期限・失効状態を保存する。</summary>
-public sealed class AuthSession
+internal sealed class AuthSession
 {
     public byte[] IdHash { get; set; } = null!;
     public string AuthUserId { get; set; } = null!;

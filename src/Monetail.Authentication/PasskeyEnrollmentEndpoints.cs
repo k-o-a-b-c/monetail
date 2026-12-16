@@ -2,11 +2,11 @@ using System.Text.Json.Serialization;
 
 namespace Monetail.Authentication;
 
-/// <summary>登録画面と、登録リンクによるパスキー登録のHTTP受付を接続する。</summary>
+/// <summary>登録リンクによるパスキー登録のHTTP受付と標準画面を提供する。</summary>
 internal static class PasskeyEnrollmentEndpoints
 {
-    /// <summary>登録用の経路だけを未認証で公開し、POSTにはCSRF検証を付ける。</summary>
-    public static void MapPasskeyEnrollment(this WebApplication app)
+    /// <summary>標準の招待・自己登録画面とスクリプトを登録する。</summary>
+    internal static void MapDefaultPasskeyEnrollmentPages(this WebApplication app)
     {
         var group = app.MapGroup("/auth").AllowAnonymous();
         group.MapGet("/enroll", (AuthApplication application) => Results.Content(PasskeyWeb.ReadPage("Enrollment.html", application), "text/html; charset=utf-8"));
@@ -14,8 +14,14 @@ internal static class PasskeyEnrollmentEndpoints
             ? Results.Content(PasskeyWeb.ReadPage("Enrollment.html", application).Replace("data-registration=\"invitation\"", "data-registration=\"public\""), "text/html; charset=utf-8")
             : Results.StatusCode(403));
         group.MapGet("/enroll.js", () => Results.Content(PasskeyWeb.ReadPage("Enrollment.js"), "text/javascript; charset=utf-8"));
+    }
+
+    /// <summary>招待登録のPOST経路を未認証で公開し、CSRF検証を付ける。</summary>
+    internal static void MapPasskeyEnrollment(this WebApplication app)
+    {
+        var group = app.MapGroup("/auth").AllowAnonymous();
         var enrollment = group.MapGroup("/enrollment").AllowBrowser().AddAuthRequestFilter()
-            .RequireRateLimiting("passkey-authentication").WithMetadata(new RequiresSignedOutBrowser(), new AuthJsonBody());
+            .WithMetadata(new AuthenticationAttemptLimit(), new RequiresSignedOutBrowser(), new AuthJsonBody());
         enrollment.MapPost("/options", async (HttpContext http, PasskeyEnrollmentService service, PasskeyChallenges<EnrollmentChallenge> challenges) =>
         {
             var request = await AuthJson.ReadAsync<EnrollmentRequest>(http);
