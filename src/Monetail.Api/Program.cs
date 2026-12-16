@@ -91,15 +91,12 @@ try
         builder.Services.AddApiDatabase(connectionString);
     if (!isAuthCommand)
     {
-        var registrationSettings = RegistrationSettings.Read(builder.Configuration);
-        var passkeySettings = PasskeySettings.Read(builder.Configuration);
-        var desktopOAuth = DesktopOAuthSettings.Read(builder.Configuration);
-        if (string.IsNullOrWhiteSpace(connectionString))
-            throw new InvalidOperationException("パスキー登録にはConnectionStrings:Monetailを指定してください。");
         var authApplication = new AuthApplication("Monetail", "Monetail", "Monetail.Api", "monetail:session",
             DesktopOAuthModel.Scope, "/ledger-invitation");
+        builder.Services.AddAuthenticationWeb(builder.Configuration, authApplication);
+        if (string.IsNullOrWhiteSpace(connectionString))
+            throw new InvalidOperationException("パスキー登録にはConnectionStrings:Monetailを指定してください。");
         builder.Services.AddHostedService<DatabaseStartupValidation>();
-        builder.Services.AddAuthenticationWeb(passkeySettings, registrationSettings, desktopOAuth, authApplication);
         builder.Services.AddScoped<LedgerService>();
         builder.Services.AddScoped<LedgerManagementService>();
         builder.Services.AddLedgerRateLimits();

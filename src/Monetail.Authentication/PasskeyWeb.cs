@@ -15,6 +15,15 @@ namespace Monetail.Authentication;
 /// <summary>パスキー・Cookie／APIトークン認証の共通設定とHTTP境界を構成する。</summary>
 public static class PasskeyWeb
 {
+    /// <summary>ホストの構成から認証設定を読み込み、Web認証を登録する。</summary>
+    public static void AddAuthenticationWeb(this IServiceCollection services, IConfiguration configuration, AuthApplication application)
+    {
+        var registration = RegistrationSettings.Read(configuration);
+        var passkeys = PasskeySettings.Read(configuration);
+        var oauth = DesktopOAuthSettings.Read(configuration);
+        services.AddAuthenticationWeb(passkeys, registration, oauth, application);
+    }
+
     /// <summary>パスキー検証・セッション認証・CSRF・既知プロキシ・試行回数制限を登録する。</summary>
     public static void AddAuthenticationWeb(this IServiceCollection services, PasskeySettings settings,
         RegistrationSettings registration, DesktopOAuthSettings oauth, AuthApplication application)
