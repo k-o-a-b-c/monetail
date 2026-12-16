@@ -69,9 +69,10 @@ public sealed class AuthLibraryTests
     }
 
     [Fact]
-    public void AuthRequestFilterIsNotPartOfThePublicLibrarySurface()
+    public void AuthHttpImplementationIsNotPartOfThePublicLibrarySurface()
     {
         Assert.False(typeof(AuthRequestFilter).IsPublic);
+        Assert.False(typeof(AuthHttpBoundary).IsPublic);
     }
 
     [Fact]
@@ -211,7 +212,8 @@ public sealed class AuthLibraryTests
         else
             builder.Services.AddAuthenticationWeb(builder.Configuration, application, enableDesktopOAuth: false);
         await using var app = builder.Build();
-        app.MapAuthenticationWeb("/host");
+        const int hostRequestBodyLimit = 32;
+        app.MapAuthenticationWeb(hostRequestBodyLimit, "/host");
         app.MapPost("/host/protected", () => Results.NoContent()).RequireAuthorization()
             .RequireCookieCsrfProtection(static (_, failure) =>
                 Results.StatusCode(((IStatusCodeHttpResult)failure).StatusCode!.Value));
@@ -328,8 +330,12 @@ public sealed class AuthLibraryTests
         Assert.Equal(HttpStatusCode.BadRequest, missingCsrf.StatusCode);
         Assert.Empty(await missingCsrf.Content.ReadAsByteArrayAsync(cancellation));
         await LoginTestApp.CsrfAsync(client);
-        using var withCsrf = await client.PostAsync("/host/protected", null, cancellation);
+        using var atHostLimit = new ByteArrayContent(new byte[hostRequestBodyLimit]);
+        using var withCsrf = await client.PostAsync("/host/protected", atHostLimit, cancellation);
         Assert.Equal(HttpStatusCode.NoContent, withCsrf.StatusCode);
+        using var overHostLimit = new ByteArrayContent(new byte[hostRequestBodyLimit + 1]);
+        using var tooLarge = await client.PostAsync("/host/protected", overHostLimit, cancellation);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, tooLarge.StatusCode);
 
         if (desktop is not null)
         {

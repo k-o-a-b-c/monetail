@@ -11,7 +11,7 @@ namespace Monetail.Api.Http;
 /// <summary>本文を読む前に、操作・認証方式・圧縮形式を確認する。</summary>
 internal static class ApiBodyCoding
 {
-    private const int RequestLimit = AuthHttpBoundary.RequestLimit;
+    internal const int RequestBodyLimit = 64 * 1024;
 
     internal static void AddApiBodyCoding(this IServiceCollection services)
     {
@@ -58,7 +58,7 @@ internal static class ApiBodyCoding
         }
 
         var request = http.Request;
-        var encoded = AuthHttpBoundary.IsEncoded(request);
+        var encoded = IsEncoded(request);
         var policy = endpoint.Metadata.GetMetadata<BusinessBodyPolicy>()?.Body;
         if (policy is null && !encoded)
         {
@@ -120,6 +120,13 @@ internal static class ApiBodyCoding
         await next(http);
     }
 
+    private static bool IsEncoded(HttpRequest request)
+    {
+        var values = request.Headers.ContentEncoding;
+        return values.Count != 0 &&
+            !(values.Count == 1 && string.Equals(values[0]?.Trim(' ', '\t'), "identity", StringComparison.OrdinalIgnoreCase));
+    }
+
     private static async Task<bool> HasBodyAsync(HttpRequest request, CancellationToken token)
     {
         if (request.ContentLength is long length) return length != 0;
@@ -132,14 +139,14 @@ internal static class ApiBodyCoding
         var request = http.Request;
         var wireBody = request.Body;
         var wireLength = request.ContentLength;
-        if (wireLength > RequestLimit)
+        if (wireLength > RequestBodyLimit)
         {
             http.Response.StatusCode = 413;
             return;
         }
 
         var size = http.Features.Get<IHttpMaxRequestBodySizeFeature>();
-        if (size is { IsReadOnly: false }) size.MaxRequestBodySize = RequestLimit;
+        if (size is { IsReadOnly: false }) size.MaxRequestBodySize = RequestBodyLimit;
         using var received = new MemoryStream();
         using var decoded = new MemoryStream();
         try
@@ -202,7 +209,7 @@ internal static class ApiBodyCoding
         var buffer = new byte[8192];
         while (true)
         {
-            var remaining = RequestLimit - (int)destination.Length;
+            var remaining = RequestBodyLimit - (int)destination.Length;
             var read = await source.ReadAsync(buffer.AsMemory(0, Math.Min(remaining + 1, buffer.Length)), token);
             if (read == 0) break;
             if (read > remaining) throw new BadHttpRequestException("要求の本文が上限を超えています。", 413);

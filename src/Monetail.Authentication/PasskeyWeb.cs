@@ -16,6 +16,8 @@ namespace Monetail.Authentication;
 /// <summary>パスキー・Cookie／APIトークン認証の共通設定とHTTP境界を構成する。</summary>
 public static class PasskeyWeb
 {
+    private const int DefaultAdditionalRequestBodyLimit = 64 * 1024;
+
     /// <summary>ホストの構成から認証設定を読み込み、デスクトップOAuthを含むWeb認証を登録する。</summary>
     public static void AddAuthenticationWeb(this IServiceCollection services, IConfiguration configuration, AuthApplication application) =>
         services.AddAuthenticationWeb(configuration, application, enableDesktopOAuth: true);
@@ -135,19 +137,27 @@ public static class PasskeyWeb
         services.AddSingleton(provider => new PasskeyChallenges<T>(provider.GetRequiredService<TimeProvider>(),
             application.CookieName(cookie)));
 
-    /// <summary>認証・管理・追加保護経路のHTTPS境界と、保護APIの既定認証を構成する。</summary>
-    public static void MapAuthenticationWeb(this WebApplication app, params string[] additionalProtectedPaths)
+    /// <summary>認証・管理・追加保護経路のHTTPS境界を構成し、追加経路にも既定の64 KiB上限を適用する。</summary>
+    public static void MapAuthenticationWeb(this WebApplication app, params string[] additionalProtectedPaths) =>
+        app.MapAuthenticationWeb(DefaultAdditionalRequestBodyLimit, additionalProtectedPaths);
+
+    /// <summary>追加保護経路で非圧縮の書込要求に適用する本文上限をバイトで指定する。</summary>
+    /// <remarks>認証・管理・OAuth経路の上限は変更しない。圧縮本文の上限はホストの展開処理が適用する。</remarks>
+    public static void MapAuthenticationWeb(this WebApplication app, int additionalRequestBodyLimit,
+        params string[] additionalProtectedPaths)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(additionalRequestBodyLimit);
         var settings = app.Services.GetRequiredService<PasskeySettings>();
         var desktopOAuthEnabled = app.Services.GetService<DesktopOAuthSettings>() is not null;
         bool IsDesktopOAuthPath(PathString path) => desktopOAuthEnabled && DesktopOAuth.IsPath(path);
-        bool IsProtected(PathString path) => path.StartsWithSegments("/auth") || path.StartsWithSegments("/admin") ||
-            IsDesktopOAuthPath(path) || additionalProtectedPaths.Any(prefix => path.StartsWithSegments(prefix));
         app.UseForwardedHeaders();
         app.UseWhen(http => settings.Matches(http.Request), branch => branch.UseHsts());
         app.Use(async (http, next) =>
         {
-            if (IsProtected(http.Request.Path))
+            var path = http.Request.Path;
+            var oauthPath = IsDesktopOAuthPath(path);
+            var authPath = path.StartsWithSegments("/auth") || path.StartsWithSegments("/admin") || oauthPath;
+            if (authPath || additionalProtectedPaths.Any(prefix => path.StartsWithSegments(prefix)))
             {
                 // 標準認証処理が応答を作った後にも、保護対象のキャッシュ契約を適用する。
                 http.Response.OnStarting(static state =>
@@ -168,7 +178,7 @@ public static class PasskeyWeb
                     HttpMethods.IsPut(http.Request.Method) || HttpMethods.IsPatch(http.Request.Method))
                 {
                     // Authorizationのある要求はCookie認証へ切り替わらない。OAuthは固有の検証を使う。
-                    if (!IsDesktopOAuthPath(http.Request.Path) && !http.Request.Headers.ContainsKey("Authorization") &&
+                    if (!oauthPath && !http.Request.Headers.ContainsKey("Authorization") &&
                         !(await http.RequestServices.GetRequiredService<ICsrfProtection>().ValidateAsync(http)).IsAllowed)
                     {
                         http.Response.StatusCode = StatusCodes.Status403Forbidden;
@@ -176,13 +186,14 @@ public static class PasskeyWeb
                     }
                     if (!AuthHttpBoundary.IsEncoded(http.Request))
                     {
-                        if (http.Request.ContentLength > AuthHttpBoundary.RequestLimit)
+                        var requestLimit = authPath ? AuthHttpBoundary.RequestLimit : additionalRequestBodyLimit;
+                        if (http.Request.ContentLength > requestLimit)
                         {
                             http.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
                             return;
                         }
                         var size = http.Features.Get<IHttpMaxRequestBodySizeFeature>();
-                        if (size is { IsReadOnly: false }) size.MaxRequestBodySize = AuthHttpBoundary.RequestLimit;
+                        if (size is { IsReadOnly: false }) size.MaxRequestBodySize = requestLimit;
                     }
                 }
             }
