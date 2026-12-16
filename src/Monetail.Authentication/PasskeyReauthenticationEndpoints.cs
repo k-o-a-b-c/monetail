@@ -7,7 +7,7 @@ internal static class PasskeyReauthenticationEndpoints
     public static void MapPasskeyReauthentication(this WebApplication app)
     {
         var group = app.MapGroup("/auth/reauthentication").RequireBrowserSession()
-            .AddAuthRequestFilter().RequireRateLimiting("passkey-authentication");
+            .AddAuthRequestFilter().WithMetadata(new AuthenticationAttemptLimit());
         group.MapPost("/options", async (HttpContext http, PasskeyReauthenticationService service, PasskeyChallenges<ReauthenticationChallenge> challenges) =>
             challenges.Issue(http, await service.BeginAsync(http.GetCurrentSession(), http, http.RequestAborted), FailureMessage));
         group.MapPost("/verify", async Task<IResult> (HttpContext http, PasskeyChallenges<ReauthenticationChallenge> challenges, PasskeyReauthenticationService service) =>

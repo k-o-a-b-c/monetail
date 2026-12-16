@@ -27,7 +27,7 @@ internal static class AdminAccountEndpoints
             };
         }).WithMetadata(new AuthJsonBody()).RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
             .RequireAuthorization(PasskeyWeb.RecentPasskeyPolicyName).AddAuthRequestFilter()
-            .RequireRateLimiting("passkey-authentication");
+            .WithMetadata(new AuthenticationAttemptLimit());
         app.MapDelete("/admin/accounts/{id:guid}/enrollment-invitation", async Task<IResult> (Guid id, HttpContext http, AdminAccountProvisioningService service) =>
         {
             var status = await service.CancelInvitationAsync(AuthAccountId.ForStorage(id), http.GetCurrentSession(), http.RequestAborted);
@@ -38,7 +38,7 @@ internal static class AdminAccountEndpoints
             };
         }).RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
             .RequireAuthorization(PasskeyWeb.RecentPasskeyPolicyName).AddAuthRequestFilter()
-            .RequireRateLimiting("passkey-authentication");
+            .WithMetadata(new AuthenticationAttemptLimit());
         app.MapGet("/admin/accounts", (HttpContext http, AdminAccountService service) => service.ListAsync(http.RequestAborted))
             .RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
             .AddAuthRequestFilter();
@@ -60,7 +60,7 @@ internal static class AdminAccountEndpoints
             };
         }).WithMetadata(new AuthJsonBody()).RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
             .RequireAuthorization(PasskeyWeb.RecentPasskeyPolicyName).AddAuthRequestFilter()
-            .RequireRateLimiting("passkey-authentication");
+            .WithMetadata(new AuthenticationAttemptLimit());
         app.MapPost("/admin/accounts/{id:guid}/enrollment-invitation", async Task<IResult> (Guid id, HttpContext http, AdminAccountProvisioningService service) =>
         {
             var result = await service.ReissueInvitationAsync(AuthAccountId.ForStorage(id), http.GetCurrentSession(), http.RequestAborted);
@@ -73,7 +73,7 @@ internal static class AdminAccountEndpoints
             };
         }).RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
             .RequireAuthorization(PasskeyWeb.RecentPasskeyPolicyName).AddAuthRequestFilter()
-            .RequireRateLimiting("passkey-authentication");
+            .WithMetadata(new AuthenticationAttemptLimit());
 
         // 制約付きルートが優先される。不正なIDはこの操作の形に限り、フォールバック認可へ渡さず404にする。
         app.MapPatch("/admin/accounts/{id}/admin-note", () => Results.NotFound()).AllowAnonymous();

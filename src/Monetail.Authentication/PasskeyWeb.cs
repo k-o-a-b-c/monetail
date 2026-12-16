@@ -1,6 +1,5 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
-using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.DataProtection;
@@ -124,12 +123,8 @@ public static class PasskeyWeb
             foreach (var address in settings.TrustedProxies) options.KnownProxies.Add(address);
             options.AllowedHosts = [settings.Origin.IdnHost];
         });
-        services.AddRateLimiter(options =>
-        {
-            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            // IP枠はOAuthの早期応答も数えられる共通処理で確認する。ここでは同じ要求を重ねて数えない。
-            options.AddPolicy("passkey-authentication", _ => RateLimitPartition.GetNoLimiter("authentication-counted"));
-        });
+        // 認証共通IP枠は認証前に処理する。標準ミドルウェアはホスト側の回数制限に使う。
+        services.AddRateLimiter(options => options.RejectionStatusCode = StatusCodes.Status429TooManyRequests);
         if (oauth is not null)
             services.AddDesktopOAuth(oauth, settings, application);
         else

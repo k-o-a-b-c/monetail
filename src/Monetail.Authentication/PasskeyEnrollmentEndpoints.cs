@@ -15,7 +15,7 @@ internal static class PasskeyEnrollmentEndpoints
             : Results.StatusCode(403));
         group.MapGet("/enroll.js", () => Results.Content(PasskeyWeb.ReadPage("Enrollment.js"), "text/javascript; charset=utf-8"));
         var enrollment = group.MapGroup("/enrollment").AllowBrowser().AddAuthRequestFilter()
-            .RequireRateLimiting("passkey-authentication").WithMetadata(new RequiresSignedOutBrowser(), new AuthJsonBody());
+            .WithMetadata(new AuthenticationAttemptLimit(), new RequiresSignedOutBrowser(), new AuthJsonBody());
         enrollment.MapPost("/options", async (HttpContext http, PasskeyEnrollmentService service, PasskeyChallenges<EnrollmentChallenge> challenges) =>
         {
             var request = await AuthJson.ReadAsync<EnrollmentRequest>(http);
