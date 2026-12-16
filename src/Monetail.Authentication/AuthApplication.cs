@@ -2,7 +2,7 @@ namespace Monetail.Authentication;
 
 /// <summary>認証情報と画面をホストごとに識別する設定。</summary>
 public sealed record AuthApplication(string Name, string Identifier, string DataProtectionName,
-    string SessionClaim, string OAuthScope, string? AdditionalReturnPath = null)
+    string SessionClaim, string OAuthScope = "", string? AdditionalReturnPath = null)
 {
     internal string CookieScheme => Identifier + ".Session";
     internal string BearerScheme => Identifier + ".Desktop";
