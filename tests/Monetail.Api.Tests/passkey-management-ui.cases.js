@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test"), assert = require("node:assert/strict"), vm = require("node:vm"), fs = require("node:fs"), path = require("node:path");
 const pages = path.resolve(__dirname, "../../src/Monetail.Authentication/Pages");
-function browser({ onlyOne = false, failRename = 0, cancelVerification = false, afterRefusal } = {}) {
+function browser({ onlyOne = false, failRename = 0, cancelVerification = false, cancelCreation = false, afterRefusal } = {}) {
     const all = [], elements = new Map(), calls = [];
     let gets = 0, meStatus = 200;
     const account = { authUserId: "owner", displayName: "本人", isGlobalAdmin: false,
@@ -23,7 +23,17 @@ function browser({ onlyOne = false, failRename = 0, cancelVerification = false, 
     const context = vm.createContext({ window, document: { getElementById: element, createElement: node,
         querySelectorAll: () => all.filter(n => n.tag === "button") },
         location: { origin: "https://monetail.example.test", search: "", assign() {} }, URL, URLSearchParams, Uint8Array, atob, btoa, Intl,
-        navigator: { credentials: { async get() {
+        navigator: { credentials: {
+            async create({ publicKey }) {
+                assert.deepEqual([...new Uint8Array(publicKey.challenge)], [251, 255]);
+                assert.deepEqual([...new Uint8Array(publicKey.user.id)], [1, 2, 3]);
+                assert.deepEqual([...new Uint8Array(publicKey.excludeCredentials[0].id)], [1, 2, 3]);
+                if (cancelCreation) return null;
+                return { id: "-_8", rawId: publicKey.challenge, type: "public-key",
+                    response: { clientDataJSON: bytes, attestationObject: publicKey.challenge },
+                    getClientExtensionResults: () => ({ credProps: { rk: true } }) };
+            },
+            async get() {
             gets++; if (cancelVerification) throw { name: "NotAllowedError" };
             return { id: "AQID", rawId: bytes, type: "public-key", response: { clientDataJSON: bytes, authenticatorData: bytes, signature: bytes, userHandle: bytes }, getClientExtensionResults: () => ({}) };
         } } },
@@ -34,6 +44,10 @@ function browser({ onlyOne = false, failRename = 0, cancelVerification = false, 
                 return response(meStatus, account);
             }
             if (url === "/auth/passkeys") return response(200, keys.map(k => ({ ...k })));
+            if (url === "/auth/passkeys/options") return response(200, {
+                challenge: "-_8", user: { id: "AQID" }, excludeCredentials: [{ id: "AQID", type: "public-key" }]
+            });
+            if (url === "/auth/passkeys/verify") return response(204, null);
             if (url === "/auth/csrf") return response(200, { token: "synthetic-token" });
             if (url === "/auth/reauthentication/options") return response(200, { challenge: "AQID", allowCredentials: [] });
             if (url === "/auth/reauthentication/verify") {
@@ -60,6 +74,29 @@ function browser({ onlyOne = false, failRename = 0, cancelVerification = false, 
         save: () => element("passkey-name-form").listeners.submit({ preventDefault() {} }),
         settled: () => new Promise(setImmediate) };
 }
+
+test("鍵追加は共通変換した資格情報を既存の形式で送信する", async () => {
+    const page = browser();
+    await page.settled();
+    await page.element("add-passkey").listeners.click();
+    const verify = page.calls.find(c => c.url === "/auth/passkeys/verify");
+    assert.equal(verify.headers["X-CSRF-TOKEN"], "synthetic-token");
+    assert.deepEqual(verify.body, { credential: {
+        id: "-_8", rawId: "-_8", type: "public-key",
+        response: { clientDataJSON: "AQID", attestationObject: "-_8", transports: [] },
+        clientExtensionResults: { credProps: { rk: true } }
+    } });
+    assert.match(page.element("message").textContent, /パスキーを追加しました/);
+});
+
+test("鍵追加を中止した場合は完了要求を送信しない", async () => {
+    const page = browser({ cancelCreation: true });
+    await page.settled();
+    await page.element("add-passkey").listeners.click();
+    assert.equal(page.calls.some(c => c.url === "/auth/passkeys/verify"), false);
+    assert.match(page.element("message").textContent, /追加を中止/);
+    assert.equal(page.element("add-passkey").disabled, false);
+});
 
 test("最後のパスキーも名前変更可能で、現在名を初期表示しTrim後PATCHする", async () => {
     const page = browser({ onlyOne: true }); await page.settled();

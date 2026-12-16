@@ -38,7 +38,14 @@ function browser({ mode = "invitation", hash = "#token=" + token, search = "", c
         sequence.push("history");
         location.hash = "";
     } }, navigator: { credentials: {
-        async create() { createCount++; if (cancel) throw { name: "NotAllowedError" }; return credential; },
+        async create({ publicKey }) {
+            createCount++;
+            assert.deepEqual([...new Uint8Array(publicKey.challenge)], [1, 2, 3]);
+            assert.deepEqual([...new Uint8Array(publicKey.user.id)], [1, 2, 3]);
+            assert.deepEqual([...new Uint8Array(publicKey.excludeCredentials[0].id)], [251, 255]);
+            if (cancel) throw { name: "NotAllowedError" };
+            return credential;
+        },
         async get() { getCount++; return credential; }
     } }, URL, URLSearchParams, Uint8Array, atob, btoa, Intl,
     async fetch(url, options) {
@@ -50,7 +57,7 @@ function browser({ mode = "invitation", hash = "#token=" + token, search = "", c
         if (url === "/auth/passkeys") return response(200, []);
         if (invalid && url.includes("/options")) return response(400, {});
         if (!didFail && fail && url.endsWith(fail)) { didFail = true; throw new TypeError("synthetic network failure"); }
-        if (url.endsWith("/options")) return response(200, { challenge: "AQID", user: { id: "AQID" }, excludeCredentials: [] });
+        if (url.endsWith("/options")) return response(200, { challenge: "AQID", user: { id: "AQID" }, excludeCredentials: [{ id: "-_8", type: "public-key" }] });
         if (url === "/auth/login/verify") loggedIn = true;
         if (url === "/auth/logout") loggedIn = false;
         if (url.endsWith("/verify") || url === "/auth/logout") return response(204);
@@ -81,6 +88,11 @@ test("招待はフラグメント除去後にPOST本文だけで渡し、成功�
     const options = page.calls.find(c => c.url === "/auth/enrollment/options");
     assert.deepEqual(options.body, { token, displayName: "名前" });
     assert.equal(options.headers["X-CSRF-TOKEN"], "synthetic-csrf");
+    assert.deepEqual(page.calls.find(c => c.url === "/auth/enrollment/verify").body, { credential: {
+        id: "AQID", rawId: "AQID", type: "public-key",
+        response: { clientDataJSON: "AQID", attestationObject: "AQID", transports: ["internal"] },
+        clientExtensionResults: {}
+    } });
     assert.equal(page.element("enrollment-form").hidden, true);
     assert.equal(page.element("login").hidden, false);
     assert.equal(page.getCount(), 0);

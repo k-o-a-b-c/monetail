@@ -18,7 +18,7 @@
         const login = document.getElementById("login");
         const heading = document.getElementById("heading");
         const message = document.getElementById("message");
-        const { normalizeSavedText, send, decode, encode, authenticate, continueAuthorization } = window.AuthPasskeys;
+        const { normalizeSavedText, send, createCredential, encodeCreationCredential, authenticate, continueAuthorization } = window.AuthPasskeys;
         function invalidInvitation() {
             form.hidden = true;
             message.textContent = "この招待リンクでは登録できません。リンクを確認するか、発行者へ連絡してください。登録できたパスキーがある場合はログインをお試しください。";
@@ -48,19 +48,10 @@
                 const options = await send(path + "/options", invitation
                     ? { token: invitationToken, displayName } : { displayName });
                 requestingOptions = false;
-                options.challenge = decode(options.challenge);
-                options.user.id = decode(options.user.id);
-                for (const credential of options.excludeCredentials || []) credential.id = decode(credential.id);
-                const credential = await navigator.credentials.create({ publicKey: options });
+                const credential = await createCredential(options);
                 if (!credential) throw new Error("登録を中止しました。登録操作をやり直してください。");
-                const response = credential.response;
                 verifying = true;
-                await send(path + "/verify", { credential: {
-                    id: credential.id, rawId: encode(credential.rawId), type: credential.type,
-                    response: { clientDataJSON: encode(response.clientDataJSON), attestationObject: encode(response.attestationObject),
-                        transports: response.getTransports ? response.getTransports() : [] },
-                    clientExtensionResults: credential.getClientExtensionResults()
-                } });
+                await send(path + "/verify", { credential: encodeCreationCredential(credential) });
                 invitationToken = null;
                 form.hidden = true;
                 heading.textContent = "登録完了";
