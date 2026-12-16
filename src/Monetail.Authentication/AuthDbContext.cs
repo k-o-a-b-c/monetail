@@ -12,7 +12,7 @@ public abstract class AuthDbContext(DbContextOptions options) : IdentityDbContex
     private static readonly ValueConverter<DateTime, DateTime> UtcDateTime =
         new(value => value, value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
 
-    public DbSet<EnrollmentCode> EnrollmentCodes => Set<EnrollmentCode>();
+    internal DbSet<EnrollmentCode> EnrollmentCodes => Set<EnrollmentCode>();
     internal DbSet<AuthSession> Sessions => Set<AuthSession>();
 
     protected override void OnModelCreating(ModelBuilder builder)
