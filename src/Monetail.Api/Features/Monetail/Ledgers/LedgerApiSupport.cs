@@ -97,7 +97,7 @@ public sealed record MemberEditResponse(MemberInfo Member, PersonCandidate[] Per
 
 /// <summary>現在の参加・権限を前後で照合し、要求ごとに保存を原子的に確定する。</summary>
 public sealed partial class LedgerManagementService(ApiDbContext context, LedgerService ledgers, TimeProvider time, PasskeySettings settings,
-    BusinessResponseFormat responseFormat)
+    BusinessResponseFormat responseFormat, SessionService sessions)
 {
     private static Guid Version() => Guid.NewGuid();
     private DateTime Now => time.GetUtcNow().UtcDateTime;
@@ -117,7 +117,7 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
 
     private async Task RequireLoginAsync(CurrentSession actor, CancellationToken token)
     {
-        if (!await ledgers.IsCurrentAsync(actor, token)) throw new LedgerApiFault(401, "authentication_changed", "ログインを継続できません。ログインし直してください。");
+        if (!await sessions.IsCurrentAsync(actor, token)) throw new LedgerApiFault(401, "authentication_changed", "ログインを継続できません。ログインし直してください。");
     }
 
     private async Task<object> InLedgerAsync(Guid ledgerId, CurrentSession actor, Func<LedgerMember, bool> permission,
