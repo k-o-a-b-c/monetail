@@ -4,6 +4,10 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 sample="$root/samples/Authentication.Browser/bin/Release/net11.0/Monetail.Authentication.BrowserSample.dll"
 origin=https://localhost:7443
+if [[ $# -gt 1 || ($# -eq 1 && $1 != --browser) ]]; then
+    printf 'Usage: %s [--browser]\n' "$0" >&2
+    exit 2
+fi
 if [[ ! -f "$sample" ]]; then
     printf 'Build the browser authentication sample in Release before running this smoke test.\n' >&2
     exit 1
@@ -11,7 +15,12 @@ fi
 
 work=$(mktemp -d)
 pid=
+browser_pid=
 cleanup() {
+    if [[ -n "$browser_pid" ]]; then
+        kill "$browser_pid" 2>/dev/null || true
+        wait "$browser_pid" 2>/dev/null || true
+    fi
     if [[ -n "$pid" ]]; then
         kill "$pid" 2>/dev/null || true
         wait "$pid" 2>/dev/null || true
@@ -26,7 +35,8 @@ trap 'exit 143' TERM
 umask 077
 export HOME="$work/home" DOTNET_CLI_HOME="$work/home"
 export XDG_DATA_HOME="$work/home/.local/share" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
-mkdir -p -- "$HOME"
+export XDG_RUNTIME_DIR="$work/runtime"
+mkdir -p -- "$HOME" "$XDG_RUNTIME_DIR"
 export ASPNETCORE_CONTENTROOT="$work" DOTNET_CONTENTROOT="$work"
 cd -- "$work"
 dotnet dev-certs https --export-path "$work/localhost.pem" --format PEM
@@ -71,3 +81,23 @@ if [[ "$status" != 401 ]]; then
     exit 1
 fi
 printf 'Browser authentication sample: database initialized, enrollment link issued once, HTTPS login page returned 200 and protected API returned 401.\n'
+
+if [[ $# -eq 1 ]]; then
+    chromium=${CHROMIUM:-chromium}
+    if ! command -v "$chromium" >/dev/null || ! command -v node >/dev/null; then
+        printf 'The browser flow requires Chromium (or CHROMIUM=/path/to/chrome) and Node.js 22 or newer.\n' >&2
+        exit 1
+    fi
+    # この起動で作ったテスト証明書の公開鍵だけを許可する。普段のChromeプロファイルは開かない。
+    spki=$(node -p 'const { X509Certificate, createHash } = require("node:crypto");
+        const key = new X509Certificate(require("node:fs").readFileSync("localhost.pem")).publicKey;
+        createHash("sha256").update(key.export({ type: "spki", format: "der" })).digest("base64")')
+    "$chromium" --headless --no-first-run --no-default-browser-check --disable-background-networking \
+        --no-proxy-server --remote-debugging-port=0 --user-data-dir="$work/chromium" \
+        --ignore-certificate-errors-spki-list="$spki" about:blank >chromium.log 2>&1 &
+    browser_pid=$!
+    if ! timeout 60s node "$root/tests/Monetail.Api.Tests/browser-authentication-sample-flow.mjs" "$work"; then
+        printf 'The browser authentication flow failed. Check that Chromium can run headless in this environment.\n' >&2
+        exit 1
+    fi
+fi
