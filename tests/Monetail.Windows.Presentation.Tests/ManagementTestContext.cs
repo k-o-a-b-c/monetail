@@ -11,9 +11,12 @@ namespace Monetail.Windows.Presentation.Tests;
 internal sealed class ManagementTestContext : IDisposable
 {
     private readonly HttpClient http;
+    private readonly Store tokens = new();
     public ManagementContext Context { get; }
     public List<(HttpMethod Method, string Path, string? Body)> Requests { get; } = [];
     public bool FailPermissionCheck { get; set; }
+    public int PermissionReads { get; private set; }
+    public bool RejectPermissionAuthentication { get; set; }
     public PeoplePermissions ConfirmedPermissions { get; set; }
     public ManagementTestContext(Func<HttpRequestMessage, HttpResponseMessage> respond, string role = "Admin", Guid? person = null)
     {
@@ -23,11 +26,20 @@ internal sealed class ManagementTestContext : IDisposable
         http = new(new Handler(request =>
         {
             if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == $"/ledgers/{ledger:N}")
-                return FailPermissionCheck ? new(HttpStatusCode.ServiceUnavailable) : Json(new LedgerInfo(ledger, "家計簿", ConfirmedPermissions.CurrentRole!, Guid.NewGuid().ToString(), ConfirmedPermissions.MyPersonId));
+            {
+                PermissionReads++;
+                if (RejectPermissionAuthentication)
+                    return new(HttpStatusCode.Unauthorized);
+                return FailPermissionCheck ? new(HttpStatusCode.ServiceUnavailable) :
+                    ConfirmedPermissions.CurrentRole is not { } confirmedRole ? new(HttpStatusCode.NotFound) :
+                    Json(new LedgerInfo(ledger, "家計簿", confirmedRole, Guid.NewGuid().ToString(), ConfirmedPermissions.MyPersonId));
+            }
+            if (RejectPermissionAuthentication && request.RequestUri!.AbsolutePath == "/connect/token")
+                return Json(new { error = "invalid_grant" }, HttpStatusCode.BadRequest);
             Requests.Add((request.Method, request.RequestUri!.AbsolutePath, request.Content?.ReadAsStringAsync().GetAwaiter().GetResult()));
             return respond(request);
         }));
-        var api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, new Store()), http);
+        var api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, tokens), http);
         api.Masters.ConfirmPermissions(api.Masters.Capture(), ledger, ConfirmedPermissions, default);
         Context = new(api, ledger, "家計簿",
             Guid.NewGuid(), endpoint.Value, ExecuteAsync);
@@ -38,6 +50,16 @@ internal sealed class ManagementTestContext : IDisposable
         var cache = Context.Api.Masters;
         cache.ConfirmPermissions(cache.Capture(), Context.LedgerId, ConfirmedPermissions, default);
         Context.RefreshPermissions();
+    }
+
+    public void RestoreAuthentication()
+    {
+        var endpoint = ApiEndpoint.Parse(Context.Origin);
+        tokens.Restore();
+        var oldApi = Context.Api;
+        var session = new ClientSession(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, tokens);
+        Context.Rebind(new(session, http));
+        oldApi.Dispose();
     }
 
     private async Task ExecuteAsync(Func<Task> action, Action<string>? failed)
@@ -56,6 +78,7 @@ internal sealed class ManagementTestContext : IDisposable
     private sealed class Store : ITokenStore
     {
         private TokenSet? current = new("access", "refresh", DateTimeOffset.UtcNow.AddMinutes(10));
+        public void Restore() => current = new("new-access", "new-refresh", DateTimeOffset.UtcNow.AddMinutes(10));
         public TokenSet? Load(ApiEndpoint endpoint) => current;
         public void Save(ApiEndpoint endpoint, TokenSet tokens) => current = tokens;
         public void Clear() => current = null;

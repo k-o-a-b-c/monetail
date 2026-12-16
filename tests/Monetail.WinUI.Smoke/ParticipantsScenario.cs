@@ -122,7 +122,7 @@ public partial class App
             await InvokeAsync(() => ParticipantDialogAction(root, "InvitationCancelDialog", true));
             await Wait(() => !ManagementDialogVisible(root, "InvitationCancelDialog"));
             Check(invitations.Items.Count == 3 && server.CancelCount == 1 && server.InvitationReads == inviteReads, "招待取消は成功応答の一覧を反映");
-            await CheckInvitationRecoveryAndLeave(root, server, invitations);
+            await CheckInvitationRecoveryAndLeave(root, fixture, server, invitations);
         }
         // 権限拒否は再取得せず、閉じた後の参加者管理への入口を隠す。
         using (var fixture = new SyntheticConnection(saved: true))
@@ -147,7 +147,7 @@ public partial class App
                 "権限喪失後は管理画面から閉じて再入場不可");
         }
     }
-    private async Task CheckInvitationRecoveryAndLeave(FrameworkElement root, ParticipantsServer server, ListView invitations)
+    private async Task CheckInvitationRecoveryAndLeave(FrameworkElement root, SyntheticConnection fixture, ParticipantsServer server, ListView invitations)
     {
         var issue = Find<Button>(root, "IssueInvitationButton");
         var retry = Find<Button>(root, "RetryInvitationsButton");
@@ -158,9 +158,22 @@ public partial class App
         await InvokeAsync(() => issue);
         await Wait(() => Equals(issue.Content, "再試行") && InvokeTargetReady(issue));
         server.RejectInvitationReplay = server.FailInvitationRead = true;
+        fixture.LedgerPermissionFailure = HttpStatusCode.ServiceUnavailable;
+        var confirmationReads = fixture.Requests.Count(path => path == fixture.LedgerDetailsPath);
         await InvokeAsync(() => issue);
         await Wait(() => InvokeTargetReady(retry));
         var writes = server.CreateRequests.Count;
+        Check(issue.Visibility == Visibility.Collapsed && server.InvitationReads == reads &&
+            fixture.Requests.Count(path => path == fixture.LedgerDetailsPath) == confirmationReads + 1,
+            "招待の再送404後に権限確認が失敗すると発行を止め、権限確認の再試行を示す");
+        fixture.LedgerPermissionFailure = null;
+        await InvokeAsync(() => retry);
+        await Wait(() => InvokeTargetReady(retry) && server.InvitationReads == reads + 1 &&
+            Equals(TransferRuntime("busy"), false));
+        Check(server.CreateRequests.Count == writes &&
+            fixture.Requests.Count(path => path == fixture.LedgerDetailsPath) == confirmationReads + 2 &&
+            Find<TextBlock>(root, "InvitationNotice").Text.Contains("元の発行結果は未確認", StringComparison.Ordinal),
+            "Adminの再確認後は元の招待発行を再送せず、結果未確認のまま終了して一覧を取得する");
         Check(invitations.Items.Count == invitationCount && !issue.IsEnabled && server.InvitationReads == reads + 1 &&
             All(invitations).OfType<Button>().Any(button => Equals(button.Content, "取消") && !button.IsEnabled),
             "招待一覧再取得失敗は既存一覧を保持し、発行と取消を停止する");
@@ -381,7 +394,7 @@ public partial class App
                 using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
                 var id = body.RootElement.GetProperty("requestId").GetGuid(); CreateRequests.Add(id);
                 if (RejectInvitationReplay && results.ContainsKey(id))
-                    return Json(new { code = "invitation_expired" }, HttpStatusCode.Conflict);
+                    return Json(new { code = "not_found" }, HttpStatusCode.NotFound);
                 if (!results.TryGetValue(id, out var created)) { created = NewInvitation(DateTimeOffset.UtcNow); results.Add(id, created); invitations.Add(created); CreatedCount++; }
                 if (LoseCreation) { LoseCreation = false; return new(HttpStatusCode.ServiceUnavailable); }
                 return Json(new { invitation = created, invitations = invitations.ToArray() });

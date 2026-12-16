@@ -80,6 +80,9 @@ public sealed partial class MonetailApiClient
             return ReadInvitations(json.RootElement);
         }, null, token);
     public Task<LedgerInvitationsInfo> CreateInvitationAsync(Guid ledgerId, LedgerInvitationDraft draft, CancellationToken token = default) =>
+        CreateInvitationAsync(ledgerId, draft, token, null);
+
+    public Task<LedgerInvitationsInfo> CreateInvitationAsync(Guid ledgerId, LedgerInvitationDraft draft, CancellationToken token, Action? onNotFound) =>
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             using var json = await SendParticipantAsync(HttpMethod.Post, InvitationPath(ledgerId), access, new { requestId = draft.RequestId }, cancellation);
@@ -88,7 +91,12 @@ public sealed partial class MonetailApiClient
             var result = ReadInvitations(json.RootElement);
             if (!result.Invitations.Any(row => row == issued)) throw new ApiConnectionException();
             return result;
-        }, null, token, write: true);
+        }, null, token, write: true, onPermissionDenial: error =>
+        {
+            // 後続の権限確認で認証が失効しても、確定済みの404を呼出元に残す。
+            if (error is ParticipantRequestException { StatusCode: HttpStatusCode.NotFound })
+                onNotFound?.Invoke();
+        });
     public Task<LedgerInvitationsInfo> CancelLedgerInvitationAsync(Guid ledgerId, Guid id, CancellationToken token = default) =>
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {

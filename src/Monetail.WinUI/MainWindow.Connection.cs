@@ -234,7 +234,8 @@ public sealed partial class MainWindow
                     var permissions = api.LedgerPermissions(ledger.LedgerId);
                     if (permissions is { CurrentRole: null })
                         await ShowMembershipAfterRemovalAsync(api, lifetime.Token);
-                    else if (permissions is null && !EditorAwaitingLogin)
+                    else if (permissions is null && !EditorAwaitingLogin &&
+                        ManagementPage?.ViewModel.Participants.InvitationReplayNotFound != true)
                         ShowPermissionCheckError(ledger.LedgerId, api);
                 }
             }

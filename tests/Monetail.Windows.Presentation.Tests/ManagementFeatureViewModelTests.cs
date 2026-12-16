@@ -454,6 +454,116 @@ public sealed class ManagementFeatureViewModelTests
         Assert.Equal(HttpMethod.Get, fixture.Requests[2].Method);
     }
 
+    [Theory]
+    [InlineData("Admin", false)]
+    [InlineData("Admin", true)]
+    [InlineData("Viewer", false)]
+    [InlineData(null, false)]
+    public async Task InvitationReplayNotFoundWaitsForPermissionRetryBeforeEnding(string? confirmedRole, bool failRefresh)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var invitation = new LedgerInvitationInfo(Guid.NewGuid(),
+            "https://synthetic-api.example/ledger-invitation#token=" + new string('a', 43), now, now.AddDays(1));
+        var reads = 0;
+        var writes = 0;
+        using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
+            ? ++reads == 2 && failRefresh ? new(HttpStatusCode.ServiceUnavailable) : Json(new LedgerInvitationsInfo([invitation]))
+            : ++writes == 1 ? new(HttpStatusCode.ServiceUnavailable) : Json(new { code = "not_found" }, HttpStatusCode.NotFound));
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+        fixture.Context.Api.MastersChanged += (_, _, _) => fixture.Context.RefreshPermissions();
+        await model.OpenInvitationsCommand.ExecuteAsync(null);
+        await model.IssueCommand.ExecuteAsync(null);
+        var draft = model.InvitationDraft;
+        Assert.NotNull(draft);
+        fixture.FailPermissionCheck = true;
+
+        await model.IssueCommand.ExecuteAsync(null);
+
+        Assert.Same(draft, model.InvitationDraft);
+        Assert.False(model.IssueCommand.CanExecute(null));
+        Assert.Equal(ManagementContext.PermissionCheckFailure, model.InvitationNotice);
+        Assert.Equal(1, reads);
+        Assert.Equal(2, writes);
+        Assert.Equal(fixture.Requests[1].Body, fixture.Requests[2].Body);
+        Assert.True(model.RetryInvitationsCommand.CanExecute(null));
+
+        await model.RetryInvitationsCommand.ExecuteAsync(null);
+        Assert.Same(draft, model.InvitationDraft);
+        Assert.Equal(1, reads);
+        Assert.Equal(2, writes);
+
+        Assert.Equal(2, fixture.PermissionReads);
+        fixture.FailPermissionCheck = false;
+        fixture.ConfirmedPermissions = new(confirmedRole, null);
+        if (confirmedRole is null)
+            await Assert.ThrowsAsync<LedgerRequestException>(() => model.RetryInvitationsCommand.ExecuteAsync(null));
+        else
+            await model.RetryInvitationsCommand.ExecuteAsync(null);
+
+        Assert.Equal(3, fixture.PermissionReads);
+        Assert.Null(model.InvitationDraft);
+        Assert.Equal(2, writes);
+        Assert.Equal(confirmedRole == "Admin" ? 2 : 1, reads);
+        if (confirmedRole != "Admin")
+        {
+            Assert.False(model.IssueCommand.CanExecute(null));
+            Assert.Empty(model.InvitationRows);
+            Assert.Contains("確認できませんでした", model.InvitationNotice);
+            fixture.SetPermissions("Admin", null);
+            Assert.Null(model.InvitationDraft);
+            return;
+        }
+
+        Assert.Contains("元の発行結果は未確認", model.InvitationNotice);
+        Assert.Equal(invitation.Url, Assert.Single(model.InvitationRows).Invitation.Url);
+        Assert.Equal(failRefresh, model.InvitationsRefreshFailed);
+        Assert.Equal(!failRefresh, model.IssueCommand.CanExecute(null));
+        if (failRefresh)
+        {
+            await model.RetryInvitationsCommand.ExecuteAsync(null);
+            Assert.Equal(3, reads);
+        }
+
+        Assert.True(model.IssueCommand.CanExecute(null));
+        await model.IssueCommand.ExecuteAsync(null);
+        Assert.Equal(3, writes);
+        Assert.NotEqual(fixture.Requests[2].Body, fixture.Requests[^1].Body);
+    }
+
+    [Fact]
+    public async Task InvitationReplayNotFoundSurvivesAuthenticationLossDuringPermissionCheck()
+    {
+        var writes = 0;
+        using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
+            ? Json(new LedgerInvitationsInfo([]))
+            : ++writes == 1 ? new(HttpStatusCode.ServiceUnavailable) : Json(new { code = "not_found" }, HttpStatusCode.NotFound));
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+        await model.OpenInvitationsCommand.ExecuteAsync(null);
+        await model.IssueCommand.ExecuteAsync(null);
+        var draft = model.InvitationDraft;
+        Assert.NotNull(draft);
+        fixture.RejectPermissionAuthentication = true;
+
+        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => model.IssueCommand.ExecuteAsync(null));
+
+        Assert.Same(draft, model.InvitationDraft);
+        Assert.True(model.CanRestoreAuthentication);
+        Assert.True(model.InvitationReplayNotFound);
+        Assert.False(model.IssueCommand.CanExecute(null));
+        Assert.Equal(2, writes);
+
+        fixture.RejectPermissionAuthentication = false;
+        fixture.RestoreAuthentication();
+        await fixture.Context.Api.GetLedgerAsync(fixture.Context.LedgerId);
+        await model.ResumeAsync(default);
+
+        Assert.Null(model.InvitationDraft);
+        Assert.False(model.InvitationReplayNotFound);
+        Assert.Contains("元の発行結果は未確認", model.InvitationNotice);
+        Assert.Equal(2, writes);
+        Assert.Equal(HttpMethod.Get, fixture.Requests[^1].Method);
+    }
+
     [Fact]
     public async Task FailedInvitationRefreshKeepsTheListAndDisablesWrites()
     {
