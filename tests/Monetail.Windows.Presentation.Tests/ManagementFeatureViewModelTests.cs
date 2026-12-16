@@ -455,18 +455,110 @@ public sealed class ManagementFeatureViewModelTests
     }
 
     [Fact]
-    public async Task InvitationUnknownResultRetainsDraftAcrossNormalPageLeaveAndDoesNotRetryAutomatically()
+    public async Task FailedInvitationRefreshKeepsTheListAndDisablesWrites()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var invitation = new LedgerInvitationInfo(Guid.NewGuid(),
+            "https://synthetic-api.example/ledger-invitation#token=" + new string('a', 43), now, now.AddDays(1));
+        var reads = 0;
+        var writes = 0;
+        using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
+            ? ++reads == 2 ? new(HttpStatusCode.ServiceUnavailable) : Json(new LedgerInvitationsInfo([invitation]))
+            : ++writes == 1 ? new(HttpStatusCode.ServiceUnavailable)
+            : Json(new { code = "invitation_expired" }, HttpStatusCode.Conflict));
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+        await model.OpenInvitationsCommand.ExecuteAsync(null);
+        await model.IssueCommand.ExecuteAsync(null);
+        await model.IssueCommand.ExecuteAsync(null);
+
+        Assert.Equal(invitation.Url, model.InvitationRows.Single().Invitation.Url);
+        Assert.Null(model.InvitationDraft);
+        Assert.False(model.IssueCommand.CanExecute(null));
+        Assert.False(model.CancelCommand.CanExecute(model.InvitationRows[0].Invitation));
+        Assert.Equal(2, reads);
+        Assert.Equal(2, writes);
+        Assert.True(model.InvitationsRefreshFailed);
+        Assert.True(model.RetryInvitationsCommand.CanExecute(null));
+
+        await model.RetryInvitationsCommand.ExecuteAsync(null);
+
+        Assert.False(model.InvitationsRefreshFailed);
+        Assert.False(model.RetryInvitationsCommand.CanExecute(null));
+        Assert.True(model.IssueCommand.CanExecute(null));
+        Assert.True(model.CancelCommand.CanExecute(model.InvitationRows[0].Invitation));
+        Assert.Equal(3, reads);
+        Assert.Equal(2, writes);
+        Assert.Equal(HttpMethod.Get, fixture.Requests[^1].Method);
+    }
+
+    [Theory]
+    [InlineData("person")]
+    [InlineData("category")]
+    [InlineData("payment")]
+    public async Task CreationButtonsDistinguishUnknownAndEndedReplay(string kind)
+    {
+        var owner = Guid.NewGuid();
+        var people = new PeopleInfo([new(owner, "本人", null, null, 0, Guid.NewGuid())], owner, "Admin", Guid.NewGuid());
+        var payments = new PaymentMethodsInfo([], [new(owner, Guid.NewGuid())], owner, "Admin");
+        var writes = 0;
+        using var fixture = new ManagementTestContext(request =>
+        {
+            if (request.Method == HttpMethod.Get)
+                return request.RequestUri!.AbsolutePath.EndsWith("/people", StringComparison.Ordinal) ? Json(people) : Json(payments);
+            if (++writes == 1)
+                throw new HttpRequestException("応答を取得できません");
+            return Json(new { code = "created_result_deleted" }, HttpStatusCode.Conflict);
+        }, person: owner);
+        const string input = "保持する入力";
+        if (kind == "person")
+        {
+            using var model = new PeopleManagementViewModel(fixture.Context);
+            model.Apply(people);
+            await model.AddCommand.ExecuteAsync(null);
+            model.Name = input;
+            await VerifyAsync(() => model.SaveEditorAsync(null, null), () => (model.PrimaryText, model.CloseText, model.Name));
+        }
+        else if (kind == "category")
+        {
+            using var model = new CategoriesManagementViewModel(fixture.Context);
+            model.Apply(Categories);
+            await model.AddCommand.ExecuteAsync(null);
+            model.Name = input;
+            await VerifyAsync(() => model.SaveEditorAsync(null, null), () => (model.PrimaryText, model.CloseText, model.Name));
+        }
+        else
+        {
+            using var model = new PaymentMethodsManagementViewModel(fixture.Context);
+            await model.LoadAsync(default);
+            await model.AddCommand.ExecuteAsync(null);
+            model.SelectedOwner = model.Owners.Single();
+            model.Name = input;
+            await VerifyAsync(() => model.SaveEditorAsync(null, null), () => (model.PrimaryText, model.CloseText, model.Name));
+        }
+
+        static async Task VerifyAsync(Func<Task<bool>> save, Func<(string, string, string)> buttonsAndInput)
+        {
+            Assert.False(await save());
+            Assert.Equal(("再試行", "結果未確認のまま閉じる", input), buttonsAndInput());
+            Assert.False(await save());
+            Assert.Equal(("", "閉じる", input), buttonsAndInput());
+        }
+    }
+
+    [Fact]
+    public async Task ConfirmedInvitationLeaveDiscardsDraftAndNewIssueGetsNewId()
     {
         using var fixture = new ManagementTestContext(_ => new(HttpStatusCode.ServiceUnavailable));
         using var model = new ParticipantsManagementViewModel(fixture.Context);
         await model.IssueCommand.ExecuteAsync(null);
-        var draft = model.InvitationDraft;
-        Assert.NotNull(draft);
+        Assert.NotNull(model.InvitationDraft);
         Assert.Single(fixture.Requests);
+
         model.Leave();
-        Assert.Same(draft, model.InvitationDraft);
+
+        Assert.Null(model.InvitationDraft);
         Assert.Single(fixture.Requests);
         await model.IssueCommand.ExecuteAsync(null);
-        Assert.Equal(fixture.Requests[0].Body, fixture.Requests[1].Body);
+        Assert.NotEqual(fixture.Requests[0].Body, fixture.Requests[1].Body);
     }
 }

@@ -324,7 +324,11 @@ public sealed partial class MainWindow
     {
         if (closed || busy || ManagementDialogOpen)
             return false;
-        if (ManagementPage is not { } page || !page.ViewModel.HasOrderChanges)
+        if (ManagementPage is not { } page)
+            return true;
+        if (!await page.ConfirmLeaveAsync() || closed || !ReferenceEquals(page, CurrentPage))
+            return false;
+        if (!page.ViewModel.HasOrderChanges)
             return true;
         var ledgerId = currentLedger?.LedgerId;
         var accountId = account?.AuthUserId;

@@ -122,7 +122,7 @@ public partial class App
             await InvokeAsync(() => ParticipantDialogAction(root, "InvitationCancelDialog", true));
             await Wait(() => !ManagementDialogVisible(root, "InvitationCancelDialog"));
             Check(invitations.Items.Count == 3 && server.CancelCount == 1 && server.InvitationReads == inviteReads, "招待取消は成功応答の一覧を反映");
-            await InvokeAsync(() => Find<Button>(root, "BackToParticipantsButton")); await Wait(() => Find<Grid>(root, "ParticipantsContent").Visibility == Visibility.Visible);
+            await CheckInvitationRecoveryAndLeave(root, server, invitations);
         }
         // 権限拒否は再取得せず、閉じた後の参加者管理への入口を隠す。
         using (var fixture = new SyntheticConnection(saved: true))
@@ -147,6 +147,54 @@ public partial class App
                 "権限喪失後は管理画面から閉じて再入場不可");
         }
     }
+    private async Task CheckInvitationRecoveryAndLeave(FrameworkElement root, ParticipantsServer server, ListView invitations)
+    {
+        var issue = Find<Button>(root, "IssueInvitationButton");
+        var retry = Find<Button>(root, "RetryInvitationsButton");
+        var back = Find<Button>(root, "BackToParticipantsButton");
+        var invitationCount = invitations.Items.Count;
+        var reads = server.InvitationReads;
+        server.LoseCreation = true;
+        await InvokeAsync(() => issue);
+        await Wait(() => Equals(issue.Content, "再試行") && InvokeTargetReady(issue));
+        server.RejectInvitationReplay = server.FailInvitationRead = true;
+        await InvokeAsync(() => issue);
+        await Wait(() => InvokeTargetReady(retry));
+        var writes = server.CreateRequests.Count;
+        Check(invitations.Items.Count == invitationCount && !issue.IsEnabled && server.InvitationReads == reads + 1 &&
+            All(invitations).OfType<Button>().Any(button => Equals(button.Content, "取消") && !button.IsEnabled),
+            "招待一覧再取得失敗は既存一覧を保持し、発行と取消を停止する");
+        server.RejectInvitationReplay = server.FailInvitationRead = false;
+        await InvokeAsync(() => retry);
+        await Wait(() => retry.Visibility == Visibility.Collapsed && InvokeTargetReady(issue));
+        Check(server.InvitationReads == reads + 2 && server.CreateRequests.Count == writes && invitations.Items.Count == invitationCount + 1,
+            "明示再試行は招待一覧GETだけを実行し、取得後に発行を再開できる");
+
+        server.LoseCreation = true;
+        await InvokeAsync(() => issue);
+        await Wait(() => Equals(issue.Content, "再試行") && InvokeTargetReady(issue));
+        var abandoned = server.CreateRequests[^1];
+        var participantReads = server.ListReads;
+        await InvokeAsync(() => back);
+        await Wait(() => ManagementDialogVisible(root, "InvitationLeaveDialog"));
+        var dialog = Find<ContentDialog>(root, "InvitationLeaveDialog");
+        Check(dialog.DefaultButton == ContentDialogButton.Close && dialog.CloseButtonText == "結果の確認に戻る",
+            "招待の結果不明時は離脱確認で元の画面へ戻る操作を既定にする");
+        await InvokeAsync(() => ParticipantDialogAction(root, "InvitationLeaveDialog", false));
+        await Wait(() => ManagementDialogClosed(root, "InvitationLeaveDialog") && InvokeTargetReady(issue));
+        Check(Equals(issue.Content, "再試行") && server.CreateRequests[^1] == abandoned, "離脱取消は同じ要求を保持する");
+        await InvokeAsync(() => back);
+        await Wait(() => ManagementDialogVisible(root, "InvitationLeaveDialog"));
+        await InvokeAsync(() => ParticipantDialogAction(root, "InvitationLeaveDialog", true));
+        await Wait(() => Find<Grid>(root, "ParticipantsContent").Visibility == Visibility.Visible);
+        Check(server.ListReads == participantReads, "離脱確定では取得済みの参加者一覧に戻る");
+        await InvokeAsync(() => Find<Button>(root, "OpenInvitationsButton"));
+        await Wait(() => InvokeTargetReady(issue));
+        await InvokeAsync(() => issue);
+        await Wait(() => server.CreateRequests.Count == writes + 2 && InvokeTargetReady(issue));
+        Check(server.CreateRequests[^1] != abandoned, "再入場後の発行は破棄した要求IDを使わない");
+    }
+
     private async Task CheckParticipantAuthenticationRecovery(bool includeInvitation = true)
     {
         foreach (var sameAccount in new[] { true, false })
@@ -252,8 +300,8 @@ public partial class App
     private static async Task InvokeInvitationActionButton(ListView list, Guid id, string label)
     {
         list.ScrollIntoView(list.Items.Cast<LedgerInvitationRow>().First(row => row.Invitation.InvitationId == id));
-        await Wait(() => All(list).OfType<Button>().Any(button => button.Tag is LedgerInvitationInfo invite && invite.InvitationId == id && Equals(button.Content, label) && InvokeTargetReady(button)));
-        await InvokeAsync(() => All(list).OfType<Button>().First(button => button.Tag is LedgerInvitationInfo invite && invite.InvitationId == id && Equals(button.Content, label) && InvokeTargetReady(button)));
+        await Wait(() => All(list).OfType<Button>().Any(button => (button.CommandParameter ?? button.Tag) is LedgerInvitationInfo invite && invite.InvitationId == id && Equals(button.Content, label) && InvokeTargetReady(button)));
+        await InvokeAsync(() => All(list).OfType<Button>().First(button => (button.CommandParameter ?? button.Tag) is LedgerInvitationInfo invite && invite.InvitationId == id && Equals(button.Content, label) && InvokeTargetReady(button)));
     }
 
     private sealed class ParticipantsServer
@@ -266,6 +314,7 @@ public partial class App
         private bool excluded;
         internal int ListReads, EditReads, InvitationReads, Exclusions, CreatedCount, CancelCount;
         internal bool Conflict, AssignConflict, FailWrite, Deny, LoseCreation;
+        internal bool RejectInvitationReplay, FailInvitationRead;
         internal Guid LastRevision;
         internal readonly List<Guid> CreateRequests = [];
         private readonly Dictionary<Guid, LedgerInvitationInfo> results = [];
@@ -321,11 +370,17 @@ public partial class App
                 }
                 return Json(Members);
             }
-            if (request.Method == HttpMethod.Get) { InvitationReads++; return Json(new LedgerInvitationsInfo(invitations.ToArray())); }
+            if (request.Method == HttpMethod.Get)
+            {
+                InvitationReads++;
+                return FailInvitationRead ? new(HttpStatusCode.ServiceUnavailable) : Json(new LedgerInvitationsInfo(invitations.ToArray()));
+            }
             if (request.Method == HttpMethod.Post)
             {
                 using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
                 var id = body.RootElement.GetProperty("requestId").GetGuid(); CreateRequests.Add(id);
+                if (RejectInvitationReplay && results.ContainsKey(id))
+                    return Json(new { code = "invitation_expired" }, HttpStatusCode.Conflict);
                 if (!results.TryGetValue(id, out var created)) { created = NewInvitation(DateTimeOffset.UtcNow); results.Add(id, created); invitations.Add(created); CreatedCount++; }
                 if (LoseCreation) { LoseCreation = false; return new(HttpStatusCode.ServiceUnavailable); }
                 return Json(new { invitation = created, invitations = invitations.ToArray() });

@@ -68,7 +68,7 @@
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
-                <Button x:Name="BackToParticipantsButton" Content="← 参加者一覧に戻る" AutomationProperties.AutomationId="BackToParticipantsButton" Command="{x:Bind ViewModel.BackCommand, Mode=OneTime}"/>
+                <Button x:Name="BackToParticipantsButton" Content="← 参加者一覧に戻る" AutomationProperties.AutomationId="BackToParticipantsButton" Click="BackFromInvitations"/>
                 <StackPanel Grid.Row="1" Spacing="8">
                     <TextBlock Text="招待管理" Style="{ThemeResource TitleTextBlockStyle}"/>
                     <TextBlock Text="招待リンクは7日間有効です。参加時の役割は閲覧者です。リンクの送付先を限定してください。" TextWrapping="Wrap" Style="{StaticResource Description}"/>
@@ -76,6 +76,7 @@
                 <StackPanel Grid.Row="2" Spacing="8">
                     <Button x:Name="IssueInvitationButton" Content="{x:Bind ViewModel.IssueText, Mode=OneWay}" AutomationProperties.AutomationId="IssueInvitationButton" Command="{x:Bind ViewModel.IssueCommand, Mode=OneTime}"/>
                     <TextBlock x:Name="InvitationRetryNotice" Visibility="{x:Bind Show(ViewModel.HasInvitationDraft), Mode=OneWay}" Text="同じ要求IDで招待の発行を再試行できます。" TextWrapping="Wrap" Style="{StaticResource Description}"/>
+                    <Button x:Name="RetryInvitationsButton" Content="再試行" AutomationProperties.AutomationId="RetryInvitationsButton" Command="{x:Bind ViewModel.RetryInvitationsCommand, Mode=OneTime}" Visibility="{x:Bind Show(ViewModel.InvitationsRefreshFailed), Mode=OneWay}"/>
                     <TextBlock x:Name="InvitationNotice" Visibility="{x:Bind Error(ViewModel.InvitationNotice), Mode=OneWay, FallbackValue=Collapsed}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Text="{x:Bind ViewModel.InvitationNotice, Mode=OneWay}"/>
                 </StackPanel>
                 <Grid Grid.Row="3">
@@ -98,7 +99,7 @@
                                         <TextBlock Text="{x:Bind Expires, Mode=OneTime}" TextWrapping="Wrap"/>
                                     </StackPanel>
                                     <Button Grid.Column="1" Content="コピー" Tag="{x:Bind Invitation, Mode=OneTime}" Click="CopyInvitation" AutomationProperties.Name="招待リンクをコピー"/>
-                                    <Button Grid.Column="2" Content="取消" Tag="{x:Bind Invitation, Mode=OneTime}" Click="CancelInvitation" AutomationProperties.Name="招待リンクを取り消す"/>
+                                    <Button Grid.Column="2" Content="取消" Command="{x:Bind CancelCommand, Mode=OneTime}" CommandParameter="{x:Bind Invitation, Mode=OneTime}" AutomationProperties.Name="招待リンクを取り消す"/>
                                 </Grid>
                             </DataTemplate>
                         </ListView.ItemTemplate>

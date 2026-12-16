@@ -19,10 +19,11 @@ public sealed partial class MainWindow
     private bool closeApproved;
     private async void ConfirmWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
-        if (closeApproved || EditorAwaitingLogin || !RecordEditorActive)
+        var management = ManagementPage;
+        if (closeApproved || EditorAwaitingLogin || !RecordEditorActive && management?.RequiresLeaveConfirmation != true)
             return;
         args.Cancel = true;
-        if (await LeaveRecordEditorAsync())
+        if (await LeaveRecordEditorAsync() && (management is null || await management.ConfirmLeaveAsync()))
         {
             closeApproved = true;
             Close();

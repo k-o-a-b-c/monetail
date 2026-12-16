@@ -92,8 +92,8 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     public bool IsEmpty => Rows.Count == 0;
 
     public string Title => IsDeleting ? "科目の削除" : Editing is null ? "科目の追加" : "科目の編集";
-    public string CloseText => editorDenied ? "閉じる" : "キャンセル";
-    public string PrimaryText => editorDenied ? "" : Context.Permissions is null ? "再試行" : creationUncertain ? "再試行" : IsDeleting ? "削除" : Editing is null ? "登録" : "保存";
+    public string CloseText => editorDenied ? "閉じる" : creationUncertain ? "結果未確認のまま閉じる" : "キャンセル";
+    public string PrimaryText => editorDenied ? "" : Context.Permissions is null || creationUncertain ? "再試行" : IsDeleting ? "削除" : Editing is null ? "登録" : "保存";
     public string DeleteNotice => $"「{Editing?.Name}」を削除しますか。参照がある科目は削除できません。";
 
     public string LatestName => Latest?.Name ?? "";

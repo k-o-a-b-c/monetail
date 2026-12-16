@@ -99,8 +99,8 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     public bool IsEmpty => Groups.Count == 0;
 
     public string Title => IsDeleting ? "支払方法の削除" : Editing is null ? "支払方法の追加" : "支払方法の編集";
-    public string CloseText => editorDenied ? "閉じる" : "キャンセル";
-    public string PrimaryText => editorDenied ? "" : Context.Permissions is null ? "再試行" : creationUncertain ? "再試行" : IsDeleting ? "削除" : Editing is null ? "登録" : "保存";
+    public string CloseText => editorDenied ? "閉じる" : creationUncertain ? "結果未確認のまま閉じる" : "キャンセル";
+    public string PrimaryText => editorDenied ? "" : Context.Permissions is null || creationUncertain ? "再試行" : IsDeleting ? "削除" : Editing is null ? "登録" : "保存";
     public string DeleteNotice => $"「{OwnerLabel(Editing?.OwnerPersonId ?? Guid.Empty)}」の「{Editing?.Name}」を削除しますか。参照がある支払方法は削除できません。";
 
     public string LatestName => Latest?.Name ?? "";
