@@ -18,16 +18,6 @@ function continueAuthorization() {
     return true;
 }
 
-function decode(value) {
-    return Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/")), char => char.charCodeAt(0));
-}
-
-// 署名などのバイト列を、POST本文用のbase64urlへ変換する。
-function encode(buffer) {
-    return btoa(Array.from(new Uint8Array(buffer), byte => String.fromCharCode(byte)).join(""))
-        .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
 function normalizeSavedText(value) {
     return value.replace(/[\r\n\v\f\u0085\u2028\u2029]/g, "").replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
 }
@@ -107,41 +97,21 @@ async function explainForbidden(accountId, { admin = false, recent = false } = {
 }
 
 function createCredential(options) {
-    options.challenge = decode(options.challenge);
-    options.user.id = decode(options.user.id);
-    for (const credential of options.excludeCredentials || []) credential.id = decode(credential.id);
-    return navigator.credentials.create({ publicKey: options });
-}
-
-function encodeCreationCredential(credential) {
-    const response = credential.response;
-    return {
-        id: credential.id, rawId: encode(credential.rawId), type: credential.type,
-        response: { clientDataJSON: encode(response.clientDataJSON), attestationObject: encode(response.attestationObject),
-            transports: response.getTransports ? response.getTransports() : [] },
-        clientExtensionResults: credential.getClientExtensionResults()
-    };
+    const credentialType = window.PublicKeyCredential;
+    if (typeof credentialType?.parseCreationOptionsFromJSON !== "function")
+        throw new Error("対応するブラウザーでパスキーを作成してください。");
+    return navigator.credentials.create({ publicKey: credentialType.parseCreationOptionsFromJSON(options) });
 }
 
 async function authenticate(path, body) {
-    if (!window.isSecureContext || !window.PublicKeyCredential || !navigator.credentials)
+    const credentialType = window.PublicKeyCredential;
+    if (!window.isSecureContext || typeof credentialType?.parseRequestOptionsFromJSON !== "function" || !navigator.credentials)
         throw new Error("対応するブラウザーでHTTPSのログイン画面を開いてください。");
     const options = await send(`${path}/options`, body);
-    options.challenge = decode(options.challenge);
-    for (const credential of options.allowCredentials || []) credential.id = decode(credential.id);
-    const credential = await navigator.credentials.get({ publicKey: options });
+    const credential = await navigator.credentials.get({ publicKey: credentialType.parseRequestOptionsFromJSON(options) });
     if (!credential) throw new Error("本人確認を中止しました。やり直してください。");
-    const response = credential.response;
-    await send(`${path}/verify`, { credential: {
-        id: credential.id, rawId: encode(credential.rawId), type: credential.type,
-        response: {
-            clientDataJSON: encode(response.clientDataJSON), authenticatorData: encode(response.authenticatorData),
-            signature: encode(response.signature), userHandle: response.userHandle ? encode(response.userHandle) : null
-        },
-        clientExtensionResults: credential.getClientExtensionResults()
-    } });
+    await send(`${path}/verify`, { credential: credential.toJSON() });
 }
 
-
-window.AuthPasskeys = Object.freeze({ normalizeSavedText, decode, encode, send, createCredential, encodeCreationCredential, authenticate, continueAuthorization, authorizationTarget, readCurrentAccount, needsRecentVerification, explainForbidden });
+window.AuthPasskeys = Object.freeze({ normalizeSavedText, send, createCredential, authenticate, continueAuthorization, authorizationTarget, readCurrentAccount, needsRecentVerification, explainForbidden });
 })();

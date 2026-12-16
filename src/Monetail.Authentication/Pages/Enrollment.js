@@ -18,7 +18,7 @@
         const login = document.getElementById("login");
         const heading = document.getElementById("heading");
         const message = document.getElementById("message");
-        const { normalizeSavedText, send, createCredential, encodeCreationCredential, authenticate, continueAuthorization } = window.AuthPasskeys;
+        const { normalizeSavedText, send, createCredential, authenticate, continueAuthorization } = window.AuthPasskeys;
         function invalidInvitation() {
             form.hidden = true;
             message.textContent = "この招待リンクでは登録できません。リンクを確認するか、発行者へ連絡してください。登録できたパスキーがある場合はログインをお試しください。";
@@ -51,7 +51,7 @@
                 const credential = await createCredential(options);
                 if (!credential) throw new Error("登録を中止しました。登録操作をやり直してください。");
                 verifying = true;
-                await send(path + "/verify", { credential: encodeCreationCredential(credential) });
+                await send(path + "/verify", { credential: credential.toJSON() });
                 invitationToken = null;
                 form.hidden = true;
                 heading.textContent = "登録完了";

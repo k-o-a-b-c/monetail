@@ -1,5 +1,6 @@
 "use strict";
 const test = require("node:test"), assert = require("node:assert/strict"), vm = require("node:vm"), fs = require("node:fs"), path = require("node:path");
+const { PublicKeyCredential, assertionCredential } = require("./webauthn-fixture.js");
 const pages = path.resolve(__dirname, "../../src/Monetail.Authentication/Pages");
 function browser({ onlyOne = false, failRename = 0, cancelVerification = false, cancelCreation = false, afterRefusal } = {}) {
     const all = [], elements = new Map(), calls = [];
@@ -18,8 +19,7 @@ function browser({ onlyOne = false, failRename = 0, cancelVerification = false, 
     }
     function element(id) { if (!elements.has(id)) elements.set(id, node(buttons.has(id) ? "button" : "", id)); return elements.get(id); }
     const response = (status, value) => ({ status, ok: status >= 200 && status < 300, json: async () => value });
-    const bytes = new Uint8Array([1, 2, 3]).buffer;
-    const window = { isSecureContext: true, PublicKeyCredential() {}, confirm: () => true };
+    const window = { isSecureContext: true, PublicKeyCredential, confirm: () => true };
     const context = vm.createContext({ window, document: { getElementById: element, createElement: node,
         querySelectorAll: () => all.filter(n => n.tag === "button") },
         location: { origin: "https://monetail.example.test", search: "", assign() {} }, URL, URLSearchParams, Uint8Array, atob, btoa, Intl,
@@ -29,14 +29,16 @@ function browser({ onlyOne = false, failRename = 0, cancelVerification = false, 
                 assert.deepEqual([...new Uint8Array(publicKey.user.id)], [1, 2, 3]);
                 assert.deepEqual([...new Uint8Array(publicKey.excludeCredentials[0].id)], [1, 2, 3]);
                 if (cancelCreation) return null;
-                return { id: "-_8", rawId: publicKey.challenge, type: "public-key",
-                    response: { clientDataJSON: bytes, attestationObject: publicKey.challenge },
-                    getClientExtensionResults: () => ({ credProps: { rk: true } }) };
+                return { toJSON: () => ({ id: "-_8", rawId: "-_8", type: "public-key",
+                    response: { clientDataJSON: "AQID", attestationObject: "-_8", transports: [] },
+                    clientExtensionResults: { credProps: { rk: true } } }) };
             },
             async get() {
-            gets++; if (cancelVerification) throw { name: "NotAllowedError" };
-            return { id: "AQID", rawId: bytes, type: "public-key", response: { clientDataJSON: bytes, authenticatorData: bytes, signature: bytes, userHandle: bytes }, getClientExtensionResults: () => ({}) };
-        } } },
+                gets++;
+                if (cancelVerification) throw { name: "NotAllowedError" };
+                return assertionCredential();
+            }
+        } },
         async fetch(url, options) {
             calls.push({ url, ...options, body: options?.body && JSON.parse(options.body) });
             if (url === "/auth/me") {

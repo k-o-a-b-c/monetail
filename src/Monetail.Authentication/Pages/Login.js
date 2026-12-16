@@ -1,6 +1,6 @@
 "use strict";
 
-const { normalizeSavedText, createCredential, encodeCreationCredential, send, authenticate, continueAuthorization, authorizationTarget, readCurrentAccount, explainForbidden } = window.AuthPasskeys;
+const { normalizeSavedText, createCredential, send, authenticate, continueAuthorization, authorizationTarget, readCurrentAccount, explainForbidden } = window.AuthPasskeys;
 const registrationLink = document.getElementById("registration-link");
 if (registrationLink && authorizationTarget())
     registrationLink.href = "/auth/register?returnUrl=" + encodeURIComponent(authorizationTarget());
@@ -164,7 +164,7 @@ addPasskeyButton.addEventListener("click", async () => {
         const options = await send("/auth/passkeys/options");
         const credential = await createCredential(options);
         if (!credential) throw new Error("追加を中止しました。やり直してください。");
-        await send("/auth/passkeys/verify", { credential: encodeCreationCredential(credential) });
+        await send("/auth/passkeys/verify", { credential: credential.toJSON() });
         await refresh();
         message.textContent += "\nパスキーを追加しました。";
     } catch (error) {
