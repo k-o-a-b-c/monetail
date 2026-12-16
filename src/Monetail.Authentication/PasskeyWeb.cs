@@ -142,7 +142,13 @@ public static class PasskeyWeb
     /// <summary>追加保護経路で非圧縮の書込要求に適用する本文上限をバイトで指定する。</summary>
     /// <remarks>認証・管理・OAuth経路の上限は変更しない。圧縮本文の上限はホストの展開処理が適用する。</remarks>
     public static void MapAuthenticationWeb(this WebApplication app, int additionalRequestBodyLimit,
-        params string[] additionalProtectedPaths)
+        params string[] additionalProtectedPaths) =>
+        app.MapAuthenticationWeb(mapDefaultEnrollmentPages: true, additionalRequestBodyLimit, additionalProtectedPaths);
+
+    /// <summary>認証APIを登録し、標準の招待・自己登録画面を配信するか選択する。</summary>
+    /// <remarks>標準画面を省くホストは、既存の招待URLに対応する画面を自身で登録する。</remarks>
+    public static void MapAuthenticationWeb(this WebApplication app, bool mapDefaultEnrollmentPages,
+        int additionalRequestBodyLimit = DefaultAdditionalRequestBodyLimit, params string[] additionalProtectedPaths)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(additionalRequestBodyLimit);
         var settings = app.Services.GetRequiredService<PasskeySettings>();
@@ -236,6 +242,7 @@ public static class PasskeyWeb
         app.MapGet("/auth/csrf", (HttpContext http, IAntiforgery csrf) =>
             Results.Ok(new { token = csrf.GetAndStoreTokens(http).RequestToken })).AllowBrowser();
         app.MapPasskeyEnrollment();
+        if (mapDefaultEnrollmentPages) app.MapDefaultPasskeyEnrollmentPages();
         app.MapSelfRegistration();
         // ログイン画面を差し替えるホストでも、登録・管理画面が使う共有スクリプトは配信する。
         app.MapGet("/auth/passkey-client.js", (AuthApplication application) => Results.Content(PasskeyWeb.ReadPage("PasskeyClient.js")
