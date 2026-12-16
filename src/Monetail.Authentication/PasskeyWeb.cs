@@ -16,6 +16,9 @@ namespace Monetail.Authentication;
 /// <summary>パスキー・Cookie／APIトークン認証の共通設定とHTTP境界を構成する。</summary>
 public static class PasskeyWeb
 {
+    /// <summary>重要操作に直近のパスキー本人確認を要求する認可ポリシー名。</summary>
+    public const string RecentPasskeyPolicyName = "RecentPasskey";
+
     private const int DefaultAdditionalRequestBodyLimit = 64 * 1024;
 
     /// <summary>ホストの構成から認証設定を読み込み、デスクトップOAuthを含むWeb認証を登録する。</summary>
@@ -80,7 +83,7 @@ public static class PasskeyWeb
                 .RequireAuthenticatedUser())
             .AddPolicy(AuthRequestEndpoints.GlobalAdminPolicy, policy => policy.AddAuthenticationSchemes(application.CookieScheme)
                 .RequireAuthenticatedUser().RequireRole(SessionValidator.AdminRole))
-            .AddPolicy(RecentPasskeyRequirement.PolicyName, policy => policy.AddAuthenticationSchemes(application.CookieScheme)
+            .AddPolicy(RecentPasskeyPolicyName, policy => policy.AddAuthenticationSchemes(application.CookieScheme)
                 .RequireAuthenticatedUser().AddRequirements(new RecentPasskeyRequirement()));
         services.AddScoped<IPasskeyHandler<AuthUser>, PasskeyHandler<AuthUser>>();
         services.AddDataProtection().SetApplicationName(application.DataProtectionName)

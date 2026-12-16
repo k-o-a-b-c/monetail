@@ -14,7 +14,7 @@ internal static class PasskeyManagementEndpoints
             .AddAuthRequestFilter();
         group.MapPost("/options", async (HttpContext http, PasskeyManagementService service, PasskeyChallenges<PasskeyAdditionChallenge> challenges) =>
             challenges.Issue(http, await service.BeginAsync(http.GetCurrentSession(), http, http.RequestAborted), FailureMessage))
-            .RequireAuthorization(RecentPasskeyRequirement.PolicyName).AddAuthRequestFilter()
+            .RequireAuthorization(PasskeyWeb.RecentPasskeyPolicyName).AddAuthRequestFilter()
             .RequireRateLimiting("passkey-authentication");
         group.MapPost("/verify", async Task<IResult> (HttpContext http, PasskeyChallenges<PasskeyAdditionChallenge> challenges, PasskeyManagementService service) =>
         {
@@ -23,7 +23,7 @@ internal static class PasskeyManagementEndpoints
             return (await service.CompleteAsync(verification.Entry, verification.CredentialJson, http.GetCurrentSession(), http, http.RequestAborted))
                 .ToResponse(FailureMessage);
         })
-            .WithMetadata(new AuthJsonBody()).RequireAuthorization(RecentPasskeyRequirement.PolicyName)
+            .WithMetadata(new AuthJsonBody()).RequireAuthorization(PasskeyWeb.RecentPasskeyPolicyName)
             .AddAuthRequestFilter().RequireRateLimiting("passkey-authentication");
         group.MapPatch("/{id}", async (string id, HttpContext http, PasskeyManagementService service) =>
         {
@@ -36,7 +36,7 @@ internal static class PasskeyManagementEndpoints
                 PasskeyRenameResult.NotFound => AuthProblems.Create(404, "パスキーを確認できません。"),
                 _ => Rejected()
             };
-        }).WithMetadata(new AuthJsonBody()).RequireAuthorization(RecentPasskeyRequirement.PolicyName).AddAuthRequestFilter()
+        }).WithMetadata(new AuthJsonBody()).RequireAuthorization(PasskeyWeb.RecentPasskeyPolicyName).AddAuthRequestFilter()
             .RequireRateLimiting("passkey-authentication");
         group.MapDelete("/{id}", async (string id, HttpContext http, PasskeyManagementService service, AuthApplication application) =>
         {
@@ -52,7 +52,7 @@ internal static class PasskeyManagementEndpoints
                 PasskeyRemovalResult.LastPasskey => AuthProblems.Create(409, "最後のパスキーは削除できません。"),
                 _ => Rejected()
             };
-        }).RequireAuthorization(RecentPasskeyRequirement.PolicyName).AddAuthRequestFilter()
+        }).RequireAuthorization(PasskeyWeb.RecentPasskeyPolicyName).AddAuthRequestFilter()
             .RequireRateLimiting("passkey-authentication");
     }
 

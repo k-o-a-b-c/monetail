@@ -199,9 +199,9 @@ internal sealed class LoginTestApp : IAsyncDisposable
             {
                 endpoints.MapGet("/auth/test-default", () => "protected");
                 endpoints.MapGet("/auth/test-admin", () => "admin").RequireAuthorization(policy => policy.RequireRole("Admin"));
-                endpoints.MapGet("/auth/test-recent", () => "recent").RequireAuthorization(RecentPasskeyRequirement.PolicyName);
+                endpoints.MapGet("/auth/test-recent", () => "recent").RequireAuthorization(PasskeyWeb.RecentPasskeyPolicyName);
                 endpoints.MapGet("/auth/test-recent-admin", () => "recent-admin")
-                    .RequireAuthorization(RecentPasskeyRequirement.PolicyName).RequireAuthorization(policy => policy.RequireRole("Admin"));
+                    .RequireAuthorization(PasskeyWeb.RecentPasskeyPolicyName).RequireAuthorization(policy => policy.RequireRole("Admin"));
             });
         };
     }

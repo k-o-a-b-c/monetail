@@ -76,6 +76,14 @@ public sealed class AuthLibraryTests
     }
 
     [Fact]
+    public void RecentPasskeyPolicyExposesTheNameWithoutTheImplementation()
+    {
+        Assert.Equal("RecentPasskey", PasskeyWeb.RecentPasskeyPolicyName);
+        Assert.False(typeof(RecentPasskeyRequirement).IsPublic);
+        Assert.False(typeof(RecentPasskeyHandler).IsPublic);
+    }
+
+    [Fact]
     public void CurrentSessionAccessorHandlesARequestWithoutAValidatedSession()
     {
         var http = new DefaultHttpContext();
