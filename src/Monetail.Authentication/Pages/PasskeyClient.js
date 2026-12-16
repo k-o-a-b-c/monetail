@@ -106,6 +106,23 @@ async function explainForbidden(accountId, { admin = false, recent = false } = {
     return { reason: "denied", message: "現在の状態ではこの操作を行えません。" };
 }
 
+function createCredential(options) {
+    options.challenge = decode(options.challenge);
+    options.user.id = decode(options.user.id);
+    for (const credential of options.excludeCredentials || []) credential.id = decode(credential.id);
+    return navigator.credentials.create({ publicKey: options });
+}
+
+function encodeCreationCredential(credential) {
+    const response = credential.response;
+    return {
+        id: credential.id, rawId: encode(credential.rawId), type: credential.type,
+        response: { clientDataJSON: encode(response.clientDataJSON), attestationObject: encode(response.attestationObject),
+            transports: response.getTransports ? response.getTransports() : [] },
+        clientExtensionResults: credential.getClientExtensionResults()
+    };
+}
+
 async function authenticate(path, body) {
     if (!window.isSecureContext || !window.PublicKeyCredential || !navigator.credentials)
         throw new Error("対応するブラウザーでHTTPSのログイン画面を開いてください。");
@@ -126,5 +143,5 @@ async function authenticate(path, body) {
 }
 
 
-window.AuthPasskeys = Object.freeze({ normalizeSavedText, decode, encode, send, authenticate, continueAuthorization, authorizationTarget, readCurrentAccount, needsRecentVerification, explainForbidden });
+window.AuthPasskeys = Object.freeze({ normalizeSavedText, decode, encode, send, createCredential, encodeCreationCredential, authenticate, continueAuthorization, authorizationTarget, readCurrentAccount, needsRecentVerification, explainForbidden });
 })();

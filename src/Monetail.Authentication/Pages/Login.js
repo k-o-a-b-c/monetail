@@ -1,6 +1,6 @@
 "use strict";
 
-const { normalizeSavedText, decode, encode, send, authenticate, continueAuthorization, authorizationTarget, readCurrentAccount, explainForbidden } = window.AuthPasskeys;
+const { normalizeSavedText, createCredential, encodeCreationCredential, send, authenticate, continueAuthorization, authorizationTarget, readCurrentAccount, explainForbidden } = window.AuthPasskeys;
 const registrationLink = document.getElementById("registration-link");
 if (registrationLink && authorizationTarget())
     registrationLink.href = "/auth/register?returnUrl=" + encodeURIComponent(authorizationTarget());
@@ -162,18 +162,9 @@ addPasskeyButton.addEventListener("click", async () => {
     message.textContent = "端末で新しいパスキーを作成してください。";
     try {
         const options = await send("/auth/passkeys/options");
-        options.challenge = decode(options.challenge);
-        options.user.id = decode(options.user.id);
-        for (const credential of options.excludeCredentials || []) credential.id = decode(credential.id);
-        const credential = await navigator.credentials.create({ publicKey: options });
+        const credential = await createCredential(options);
         if (!credential) throw new Error("追加を中止しました。やり直してください。");
-        const response = credential.response;
-        await send("/auth/passkeys/verify", { credential: {
-            id: credential.id, rawId: encode(credential.rawId), type: credential.type,
-            response: { clientDataJSON: encode(response.clientDataJSON), attestationObject: encode(response.attestationObject),
-                transports: response.getTransports ? response.getTransports() : [] },
-            clientExtensionResults: credential.getClientExtensionResults()
-        } });
+        await send("/auth/passkeys/verify", { credential: encodeCreationCredential(credential) });
         await refresh();
         message.textContent += "\nパスキーを追加しました。";
     } catch (error) {
