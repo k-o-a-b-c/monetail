@@ -4,10 +4,27 @@ using Microsoft.EntityFrameworkCore;
 namespace Monetail.Authentication;
 
 /// <summary>初期の全体管理者作成と、登録リンクの明示的な再発行を行う。</summary>
-public sealed class AdminProvisioningService(AuthDbContext context, UserManager<AuthUser> users,
-    RoleManager<IdentityRole> roles, EnrollmentInvitationService invitations, TimeProvider time,
-    ILogger<AdminProvisioningService> logger)
+public sealed class AdminProvisioningService
 {
+    private readonly AuthDbContext context;
+    private readonly UserManager<AuthUser> users;
+    private readonly RoleManager<IdentityRole> roles;
+    private readonly EnrollmentInvitationService invitations;
+    private readonly TimeProvider time;
+    private readonly ILogger<AdminProvisioningService> logger;
+
+    internal AdminProvisioningService(AuthDbContext context, UserManager<AuthUser> users,
+        RoleManager<IdentityRole> roles, EnrollmentInvitationService invitations,
+        TimeProvider time, ILogger<AdminProvisioningService> logger)
+    {
+        this.context = context;
+        this.users = users;
+        this.roles = roles;
+        this.invitations = invitations;
+        this.time = time;
+        this.logger = logger;
+    }
+
     /// <summary>最初の管理者とリンクを同時に作成し、再実行では既存アカウントを変更しない。</summary>
     public async Task<IssuedEnrollmentInvitation?> InitializeAdminAsync(CancellationToken token = default)
     {

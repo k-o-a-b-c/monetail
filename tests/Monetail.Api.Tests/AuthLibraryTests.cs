@@ -61,6 +61,14 @@ public sealed class AuthLibraryTests
     }
 
     [Fact]
+    public void EnrollmentInvitationImplementationIsNotPartOfThePublicLibrarySurface()
+    {
+        Assert.False(typeof(EnrollmentInvitationService).IsPublic);
+        Assert.Empty(typeof(AdminProvisioningService).GetConstructors());
+        Assert.Empty(typeof(AuthenticationRevocationService).GetConstructors());
+    }
+
+    [Fact]
     public void CurrentSessionAccessorHandlesARequestWithoutAValidatedSession()
     {
         var http = new DefaultHttpContext();
@@ -94,6 +102,10 @@ public sealed class AuthLibraryTests
             invitations = provider.GetRequiredService<EnrollmentInvitationService>();
             Assert.Same(sessions, provider.GetRequiredService<SessionService>());
             Assert.Same(invitations, provider.GetRequiredService<EnrollmentInvitationService>());
+            Assert.Same(provider.GetRequiredService<AdminProvisioningService>(),
+                provider.GetRequiredService<AdminProvisioningService>());
+            Assert.Same(provider.GetRequiredService<AuthenticationRevocationService>(),
+                provider.GetRequiredService<AuthenticationRevocationService>());
             var openIddict = provider.GetRequiredService<IOpenIddictEntityFrameworkCoreContext>();
             Assert.Same(context, await openIddict.GetDbContextAsync(CancellationToken.None));
 
