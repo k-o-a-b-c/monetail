@@ -96,9 +96,10 @@ public sealed class AuthLibraryTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task AuthenticationRunsInAHostWithItsOwnIdentityAndNoBusinessModel(bool useDefaultLoginPage)
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task AuthenticationRunsInAHostWithItsOwnIdentityAndNoBusinessModel(bool useDefaultLoginPage, bool useDesktopOAuth)
     {
         foreach (var library in new[] { typeof(AuthDbContext).Assembly, typeof(AuthenticationConnection).Assembly })
         {
@@ -108,15 +109,24 @@ public sealed class AuthLibraryTests
         using var database = new AuthDatabaseFixture(createFile: false);
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
         builder.WebHost.UseApiTestSettings(database).UseTestServer();
+        if (!useDesktopOAuth)
+        {
+            builder.WebHost.UseSetting("DesktopOAuth:SigningCertificatePath", "")
+                .UseSetting("DesktopOAuth:EncryptionCertificatePath", "");
+        }
         builder.Services.AddDbContext<AuthDbContext, StandaloneAuthDbContext>(options => options.UseSqlite(database.ConnectionString));
         builder.Services.AddAuthenticationStores();
         const string applicationName = "別のアプリ <設定>";
         var application = new AuthApplication(applicationName, "Standalone", "Standalone.Auth",
-            "standalone:session", "standalone-api");
-        var desktop = new AuthenticationApplication("standalone-desktop", application.OAuthScope,
-            application.Name, "Standalone.Desktop.Auth");
+            "standalone:session", useDesktopOAuth ? "standalone-api" : "");
+        var desktop = useDesktopOAuth
+            ? new AuthenticationApplication("standalone-desktop", application.OAuthScope, application.Name, "Standalone.Desktop.Auth")
+            : null;
         var cancellation = TestContext.Current.CancellationToken;
-        builder.Services.AddAuthenticationWeb(builder.Configuration, application);
+        if (useDesktopOAuth)
+            builder.Services.AddAuthenticationWeb(builder.Configuration, application);
+        else
+            builder.Services.AddAuthenticationWeb(builder.Configuration, application, enableDesktopOAuth: false);
         await using var app = builder.Build();
         app.MapAuthenticationWeb();
         if (useDefaultLoginPage)
@@ -135,23 +145,26 @@ public sealed class AuthLibraryTests
             var context = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
             Assert.True(await context.Database.EnsureCreatedAsync());
             Assert.DoesNotContain(context.Model.GetEntityTypes(), type => type.GetTableName() is "ledgers" or "tax_categories");
-            var oauth = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
-            await oauth.CreateAsync(new OpenIddictApplicationDescriptor
+            if (desktop is not null)
             {
-                ClientId = desktop.ClientId,
-                DisplayName = desktop.DisplayName,
-                ApplicationType = ApplicationTypes.Native,
-                ClientType = ClientTypes.Public,
-                ConsentType = ConsentTypes.Implicit,
-                RedirectUris = { new Uri("http://127.0.0.1/callback/") },
-                Permissions =
+                var oauth = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
+                await oauth.CreateAsync(new OpenIddictApplicationDescriptor
                 {
-                    Permissions.Endpoints.Authorization, Permissions.Endpoints.Token,
-                    Permissions.GrantTypes.AuthorizationCode, Permissions.GrantTypes.RefreshToken,
-                    Permissions.ResponseTypes.Code, Permissions.Prefixes.Scope + desktop.ApiScope
-                },
-                Requirements = { Requirements.Features.ProofKeyForCodeExchange }
-            }, cancellation);
+                    ClientId = desktop.ClientId,
+                    DisplayName = desktop.DisplayName,
+                    ApplicationType = ApplicationTypes.Native,
+                    ClientType = ClientTypes.Public,
+                    ConsentType = ConsentTypes.Implicit,
+                    RedirectUris = { new Uri("http://127.0.0.1/callback/") },
+                    Permissions =
+                    {
+                        Permissions.Endpoints.Authorization, Permissions.Endpoints.Token,
+                        Permissions.GrantTypes.AuthorizationCode, Permissions.GrantTypes.RefreshToken,
+                        Permissions.ResponseTypes.Code, Permissions.Prefixes.Scope + desktop.ApiScope
+                    },
+                    Requirements = { Requirements.Features.ProofKeyForCodeExchange }
+                }, cancellation);
+            }
             var provisioning = scope.ServiceProvider.GetRequiredService<AdminProvisioningService>();
             invite = Assert.IsType<IssuedEnrollmentInvitation>(await provisioning.InitializeAdminAsync());
         }
@@ -186,9 +199,12 @@ public sealed class AuthLibraryTests
         Assert.Contains(csrf.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith("__Host-Standalone.Csrf=", StringComparison.Ordinal));
         var passkeyClient = await client.GetStringAsync("/auth/passkey-client.js");
         Assert.DoesNotContain("/ledger-invitation", passkeyClient);
-        using var discovery = await client.GetAsync("/.well-known/openid-configuration");
-        Assert.Equal(HttpStatusCode.OK, discovery.StatusCode);
-        Assert.Contains("standalone-api", await discovery.Content.ReadAsStringAsync());
+        if (useDesktopOAuth)
+        {
+            using var discovery = await client.GetAsync("/.well-known/openid-configuration");
+            Assert.Equal(HttpStatusCode.OK, discovery.StatusCode);
+            Assert.Contains("standalone-api", await discovery.Content.ReadAsStringAsync());
+        }
 
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var credentialId = RandomNumberGenerator.GetBytes(32);
@@ -221,10 +237,17 @@ public sealed class AuthLibraryTests
         Assert.Equal(displayName, account.GetProperty("displayName").GetString());
         Assert.True(account.GetProperty("isGlobalAdmin").GetBoolean());
 
-        using var desktopHttp = app.GetTestClient();
-        var directory = Path.Combine(Path.GetDirectoryName(database.DatabasePath)!, "Standalone.Desktop");
-        await RunDesktopSessionAsync(desktop, directory, desktopHttp, client, Guid.Parse(invite.AuthUserId),
-            displayName, cancellation);
+        if (desktop is not null)
+        {
+            using var desktopHttp = app.GetTestClient();
+            var directory = Path.Combine(Path.GetDirectoryName(database.DatabasePath)!, "Standalone.Desktop");
+            await RunDesktopSessionAsync(desktop, directory, desktopHttp, client, Guid.Parse(invite.AuthUserId),
+                displayName, cancellation);
+        }
+        else
+        {
+            await AssertBrowserOnlyAsync(client);
+        }
         using var browserStillSignedIn = await client.GetAsync("/auth/me", cancellation);
         Assert.Equal(HttpStatusCode.OK, browserStillSignedIn.StatusCode);
 
@@ -238,10 +261,30 @@ public sealed class AuthLibraryTests
         replayClient.DefaultRequestHeaders.Add("Cookie", sessionCookie);
         using var replay = await replayClient.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.Unauthorized, replay.StatusCode);
-        Assert.Equal("Bearer", Assert.Single(replay.Headers.WwwAuthenticate).ToString());
+        if (useDesktopOAuth)
+            Assert.Equal("Bearer", Assert.Single(replay.Headers.WwwAuthenticate).ToString());
+        else
+            Assert.Empty(replay.Headers.WwwAuthenticate);
         using var passkeys = await replayClient.GetAsync("/auth/passkeys");
         Assert.Equal(HttpStatusCode.Forbidden, passkeys.StatusCode);
         Assert.Empty(passkeys.Headers.WwwAuthenticate);
+    }
+
+    private static async Task AssertBrowserOnlyAsync(HttpClient client)
+    {
+        using var discovery = await client.GetAsync("/.well-known/openid-configuration");
+        Assert.Equal(HttpStatusCode.NotFound, discovery.StatusCode);
+        using var authorize = await client.GetAsync("/connect/authorize");
+        Assert.Equal(HttpStatusCode.NotFound, authorize.StatusCode);
+        using var token = await client.PostAsync("/connect/token", null);
+        Assert.Equal(HttpStatusCode.NotFound, token.StatusCode);
+
+        // 有効なCookieが送信されても、Authorization付きの要求をCookieには切り替えない。
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/auth/me");
+        request.Headers.Authorization = new("Bearer", "not-supported");
+        using var rejected = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.Unauthorized, rejected.StatusCode);
+        Assert.Empty(rejected.Headers.WwwAuthenticate);
     }
 
     private static async Task RunDesktopSessionAsync(AuthenticationApplication application, string directory,

@@ -2,6 +2,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -15,19 +16,26 @@ namespace Monetail.Authentication;
 /// <summary>パスキー・Cookie／APIトークン認証の共通設定とHTTP境界を構成する。</summary>
 public static class PasskeyWeb
 {
-    /// <summary>ホストの構成から認証設定を読み込み、Web認証を登録する。</summary>
-    public static void AddAuthenticationWeb(this IServiceCollection services, IConfiguration configuration, AuthApplication application)
+    /// <summary>ホストの構成から認証設定を読み込み、デスクトップOAuthを含むWeb認証を登録する。</summary>
+    public static void AddAuthenticationWeb(this IServiceCollection services, IConfiguration configuration, AuthApplication application) =>
+        services.AddAuthenticationWeb(configuration, application, enableDesktopOAuth: true);
+
+    /// <summary>ブラウザー専用ホストはデスクトップOAuthを登録しない構成を選べる。</summary>
+    public static void AddAuthenticationWeb(this IServiceCollection services, IConfiguration configuration,
+        AuthApplication application, bool enableDesktopOAuth)
     {
         var registration = RegistrationSettings.Read(configuration);
         var passkeys = PasskeySettings.Read(configuration);
-        var oauth = DesktopOAuthSettings.Read(configuration);
+        var oauth = enableDesktopOAuth ? DesktopOAuthSettings.Read(configuration) : null;
         services.AddAuthenticationWeb(passkeys, registration, oauth, application);
     }
 
-    /// <summary>パスキー検証・セッション認証・CSRF・既知プロキシ・試行回数制限を登録する。</summary>
+    /// <summary>Web認証を登録する。デスクトップOAuthの設定がない場合はCookie認証のみを公開する。</summary>
     public static void AddAuthenticationWeb(this IServiceCollection services, PasskeySettings settings,
-        RegistrationSettings registration, DesktopOAuthSettings oauth, AuthApplication application)
+        RegistrationSettings registration, DesktopOAuthSettings? oauth, AuthApplication application)
     {
+        if (oauth is not null && string.IsNullOrWhiteSpace(application.OAuthScope))
+            throw new InvalidOperationException("デスクトップOAuthを有効にするにはアプリのOAuthスコープを指定してください。");
         services.AddSingleton(application);
         services.AddSingleton(settings);
         services.AddSingleton(registration);
@@ -117,7 +125,10 @@ public static class PasskeyWeb
             // IP枠はOAuthの早期応答も数えられる共通処理で確認する。ここでは同じ要求を重ねて数えない。
             options.AddPolicy("passkey-authentication", _ => RateLimitPartition.GetNoLimiter("authentication-counted"));
         });
-        services.AddDesktopOAuth(oauth, settings, application);
+        if (oauth is not null)
+            services.AddDesktopOAuth(oauth, settings, application);
+        else
+            services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, DisabledBearerHandler>(application.BearerScheme, _ => { });
     }
 
     private static void AddChallenges<T>(IServiceCollection services, AuthApplication application, string cookie) =>
@@ -128,8 +139,10 @@ public static class PasskeyWeb
     public static void MapAuthenticationWeb(this WebApplication app, params string[] additionalProtectedPaths)
     {
         var settings = app.Services.GetRequiredService<PasskeySettings>();
+        var desktopOAuthEnabled = app.Services.GetService<DesktopOAuthSettings>() is not null;
+        bool IsDesktopOAuthPath(PathString path) => desktopOAuthEnabled && DesktopOAuth.IsPath(path);
         bool IsProtected(PathString path) => path.StartsWithSegments("/auth") || path.StartsWithSegments("/admin") ||
-            DesktopOAuth.IsPath(path) || additionalProtectedPaths.Any(prefix => path.StartsWithSegments(prefix));
+            IsDesktopOAuthPath(path) || additionalProtectedPaths.Any(prefix => path.StartsWithSegments(prefix));
         app.UseForwardedHeaders();
         app.UseWhen(http => settings.Matches(http.Request), branch => branch.UseHsts());
         app.Use(async (http, next) =>
@@ -155,7 +168,7 @@ public static class PasskeyWeb
                     HttpMethods.IsPut(http.Request.Method) || HttpMethods.IsPatch(http.Request.Method))
                 {
                     // Authorizationのある要求はCookie認証へ切り替わらない。OAuthは固有の検証を使う。
-                    if (!DesktopOAuth.IsPath(http.Request.Path) && !http.Request.Headers.ContainsKey("Authorization") &&
+                    if (!IsDesktopOAuthPath(http.Request.Path) && !http.Request.Headers.ContainsKey("Authorization") &&
                         !(await http.RequestServices.GetRequiredService<ICsrfProtection>().ValidateAsync(http)).IsAllowed)
                     {
                         http.Response.StatusCode = StatusCodes.Status403Forbidden;
@@ -188,11 +201,14 @@ public static class PasskeyWeb
         app.Use((http, next) => http.RequestServices.GetRequiredService<AuthenticationAttemptLimiter>().InvokeAsync(http, next));
         app.Use(SelfRegistrationEndpoints.Boundary);
         // OAuth標準処理が早期終了する要求も、認証API共通のIP枠と保存先の検証を通す。
-        app.UseWhen(http => DesktopOAuth.IsPath(http.Request.Path), branch =>
+        if (desktopOAuthEnabled)
         {
-            branch.Use(DesktopOAuth.StoreBoundary);
-            branch.Use(AuthHttpBoundary.RejectEncodedOAuthAsync);
-        });
+            app.UseWhen(http => IsDesktopOAuthPath(http.Request.Path), branch =>
+            {
+                branch.Use(DesktopOAuth.StoreBoundary);
+                branch.Use(AuthHttpBoundary.RejectEncodedOAuthAsync);
+            });
+        }
         app.UseAuthentication();
         // Cookie／Bearerを検証してから、確定したアカウント単位の回数制限を判定する。
         app.UseRateLimiter();
@@ -219,7 +235,7 @@ public static class PasskeyWeb
         app.MapPasskeyReauthentication();
         app.MapPasskeyManagement();
         app.MapAdminAccounts();
-        app.MapDesktopOAuth();
+        if (desktopOAuthEnabled) app.MapDesktopOAuth();
     }
 
     /// <summary>埋込済みの認証画面・スクリプトだけを読み込む。</summary>
