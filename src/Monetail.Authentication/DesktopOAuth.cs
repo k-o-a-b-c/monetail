@@ -90,8 +90,8 @@ internal static class DesktopOAuth
     /// <summary>検証済みの認可要求と、標準検証を通ったコード／更新トークンの交換を受け付ける。</summary>
     public static void MapDesktopOAuth(this WebApplication app)
     {
-        app.MapGet("/connect/authorize", AuthorizeAsync).AllowAnonymous().RequireRateLimiting("passkey-authentication");
-        app.MapPost("/connect/token", ExchangeAsync).AllowAnonymous().RequireRateLimiting("passkey-authentication");
+        app.MapGet("/connect/authorize", AuthorizeAsync).AllowAnonymous().WithMetadata(new AuthenticationAttemptLimit());
+        app.MapPost("/connect/token", ExchangeAsync).AllowAnonymous().WithMetadata(new AuthenticationAttemptLimit());
     }
 
     /// <summary>ブラウザーの本人を確認し、元の期限を引き継ぐ独立したWindowsセッションを作る。</summary>

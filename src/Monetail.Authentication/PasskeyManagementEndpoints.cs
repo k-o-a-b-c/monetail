@@ -15,7 +15,7 @@ internal static class PasskeyManagementEndpoints
         group.MapPost("/options", async (HttpContext http, PasskeyManagementService service, PasskeyChallenges<PasskeyAdditionChallenge> challenges) =>
             challenges.Issue(http, await service.BeginAsync(http.GetCurrentSession(), http, http.RequestAborted), FailureMessage))
             .RequireAuthorization(PasskeyWeb.RecentPasskeyPolicyName).AddAuthRequestFilter()
-            .RequireRateLimiting("passkey-authentication");
+            .WithMetadata(new AuthenticationAttemptLimit());
         group.MapPost("/verify", async Task<IResult> (HttpContext http, PasskeyChallenges<PasskeyAdditionChallenge> challenges, PasskeyManagementService service) =>
         {
             var attempt = await AuthJson.ReadVerificationAsync(http, challenges);
@@ -24,7 +24,7 @@ internal static class PasskeyManagementEndpoints
                 .ToResponse(FailureMessage);
         })
             .WithMetadata(new AuthJsonBody()).RequireAuthorization(PasskeyWeb.RecentPasskeyPolicyName)
-            .AddAuthRequestFilter().RequireRateLimiting("passkey-authentication");
+            .AddAuthRequestFilter().WithMetadata(new AuthenticationAttemptLimit());
         group.MapPatch("/{id}", async (string id, HttpContext http, PasskeyManagementService service) =>
         {
             var request = await AuthJson.ReadAsync<RenameRequest>(http);
@@ -37,7 +37,7 @@ internal static class PasskeyManagementEndpoints
                 _ => Rejected()
             };
         }).WithMetadata(new AuthJsonBody()).RequireAuthorization(PasskeyWeb.RecentPasskeyPolicyName).AddAuthRequestFilter()
-            .RequireRateLimiting("passkey-authentication");
+            .WithMetadata(new AuthenticationAttemptLimit());
         group.MapDelete("/{id}", async (string id, HttpContext http, PasskeyManagementService service, AuthApplication application) =>
         {
             var result = await service.RemoveAsync(id, http.GetCurrentSession(), http.RequestAborted);
@@ -53,7 +53,7 @@ internal static class PasskeyManagementEndpoints
                 _ => Rejected()
             };
         }).RequireAuthorization(PasskeyWeb.RecentPasskeyPolicyName).AddAuthRequestFilter()
-            .RequireRateLimiting("passkey-authentication");
+            .WithMetadata(new AuthenticationAttemptLimit());
     }
 
     private const string FailureMessage = "操作を完了できませんでした。本人確認をやり直してから操作してください。";

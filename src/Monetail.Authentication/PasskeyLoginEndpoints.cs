@@ -10,7 +10,7 @@ internal static class PasskeyLoginEndpoints
     {
         var group = app.MapGroup("/auth");
         var login = group.MapGroup("/login").AllowBrowser().AddAuthRequestFilter()
-            .RequireRateLimiting("passkey-authentication").WithMetadata(new RequiresSignedOutBrowser(), new AuthJsonBody());
+            .WithMetadata(new AuthenticationAttemptLimit(), new RequiresSignedOutBrowser(), new AuthJsonBody());
         login.MapPost("/options", async (HttpContext http, PasskeyLoginService service, PasskeyChallenges<LoginChallenge> challenges) =>
         {
             var request = await AuthJson.ReadAsync<LoginRequest>(http);
