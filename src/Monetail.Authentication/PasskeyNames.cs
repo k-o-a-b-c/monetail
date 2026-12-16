@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Identity;
 namespace Monetail.Authentication;
 
 /// <summary>Identity検証後の表示名だけを決める。認証・認可・安全性の判定には使わない。</summary>
-public static class PasskeyNames
+internal static class PasskeyNames
 {
     // MITのpasswordless-id/webauthnの主要項目。出典・ライセンスは同梱NOTICEを参照。
     private static readonly IReadOnlyDictionary<Guid, string> Providers = new Dictionary<Guid, string>

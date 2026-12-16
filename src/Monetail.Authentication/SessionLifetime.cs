@@ -1,7 +1,7 @@
 namespace Monetail.Authentication;
 
 /// <summary>端末の地域で13日経過後に迎える午前2時を、固定UTC期限にする。</summary>
-public static class SessionLifetime
+internal static class SessionLifetime
 {
     /// <summary>ブラウザーのIANA地域を解決し、取得不能時はサーバーの地域を使う。</summary>
     public static TimeZoneInfo ResolveTimeZone(string? id) => id is { Length: > 0 and <= 128 } &&
