@@ -5,7 +5,7 @@ const authPages=path.resolve(__dirname,'../../src/Monetail.Authentication/Pages'
 const passkeyClient=fs.readFileSync(path.join(authPages,'PasskeyClient.js'),'utf8');
 const account='11111111-1111-4111-8111-111111111111', ledger='22222222-2222-4222-8222-222222222222', token='S'.repeat(43);
 const flush=()=>new Promise(setImmediate);
-async function page({storage=new Map(),hash='#token='+token,pending=false,preview='valid',fail=false,logged=true,broken=false,previewFail=false,previewCode=null}={}) {
+async function page({storage=new Map(),hash='#token='+token,pending=false,preview='valid',fail=false,logged=true,broken=false,previewFail=false,previewCode=null,invalidPreviewBody=false,acceptStatus=200}={}) {
  const elements=new Map(),calls=[],moves=[];let who=account,checkStatus=200;
  if(pending)storage.set('monetail.ledgerInvitation',JSON.stringify({token,pending:{accountId:account,ledgerId:ledger}}));
  const el=id=>{if(!elements.has(id))elements.set(id,{hidden:false,textContent:'',disabled:false,handlers:{},addEventListener(n,f){this.handlers[n]=f;}});return elements.get(id);};
@@ -18,8 +18,9 @@ async function page({storage=new Map(),hash='#token='+token,pending=false,previe
  if(url==='/auth/me')return reply(logged?200:401,{authUserId:who});
  if(url==='/auth/csrf')return reply(200,{token:'csrf'});
  if(url.endsWith('/preview') && previewFail)throw Error('offline');
+ if(url.endsWith('/preview') && invalidPreviewBody)return {status:preview,ok:false,json:async()=>{throw new SyntaxError();}};
  if(url.endsWith('/preview'))return reply(typeof preview==='number'?preview:200,{code:previewCode,status:preview,ledgerId:ledger,ledgerName:'<家計簿>'});
- if(url.endsWith('/accept')){if(fail)throw Error('lost');return reply(200,{status:'joined',ledger:{ledgerId:ledger}});}
+ if(url.endsWith('/accept')){if(fail)throw Error('lost');return reply(acceptStatus,{status:'joined',ledger:{ledgerId:ledger}});}
  return reply(checkStatus,{ledgerId:ledger});}});
  vm.runInContext(passkeyClient,ctx);
  vm.runInContext(fs.readFileSync(path.join(pages,'LedgerInvitation.js'),'utf8'),ctx);
@@ -61,4 +62,28 @@ test('別アカウントからの再ログイン導線は記録を保持し、�
  assert.equal(loggedOut.el('invitation-login').hidden,false);assert.equal(p.storage.get('monetail.ledgerInvitation'),saved);
  const restored=await page({storage:p.storage,hash:''});assert.equal(restored.calls.length,0);await restored.click('check');
  assert.deepEqual(restored.calls.map(c=>c.url),['/auth/me','/ledgers/'+ledger]);assert.equal(p.storage.size,0);assert.match(restored.el('message').textContent,/Windows版/);
+});
+
+test('招待の確認・参加とも直前にCSRFトークンを取得する',async()=>{
+ const p=await page();await p.click('accept');
+ assert.deepEqual(p.calls.map(c=>c.url),['/auth/me','/auth/csrf','/ledger-invitations/preview','/auth/me','/auth/csrf','/ledger-invitations/accept']);
+ for(const i of [2,5]){
+  const request=p.calls[i].options;
+  assert.equal(request.method,'POST');assert.equal(request.credentials,'same-origin');assert.equal(request.cache,'no-store');
+  assert.equal(request.headers['X-CSRF-TOKEN'],'csrf');assert.equal(request.headers['Content-Type'],'application/json');
+  assert.deepEqual(JSON.parse(request.body),{token});
+ }
+});
+test('本文のない招待拒否でも従来の案内と記録削除を維持',async()=>{
+ const p=await page({preview:400,invalidPreviewBody:true});
+ assert.equal(p.el('message').textContent,'無効な招待です。');assert.equal(p.storage.size,0);
+});
+test('確認時に認証が失効したらログインを案内し招待を保持',async()=>{
+ const p=await page({preview:401});
+ assert.equal(p.el('message').textContent,'ログインしてください。');assert.equal(p.storage.size,1);
+});
+for(const acceptStatus of [401,409,503])test('参加エラーは結果不明の記録を保持:'+acceptStatus,async()=>{
+ const p=await page({acceptStatus});await p.click('accept');
+ assert.equal(p.el('message').textContent,acceptStatus===401?'ログインしてから参加状況を確認してください。':'参加できたか確認できませんでした。');
+ assert.ok(JSON.parse(p.storage.get('monetail.ledgerInvitation')).pending);
 });

@@ -63,7 +63,7 @@ flowchart LR
 - 認証ライブラリに認証用DbContext基底 `AuthDbContext` を置き、各アプリの業務DbContextが継承する。Monetailは単一SQLite DBと単一Scoped DbContext実体を共有し、認証・業務の外部キー制約と、各操作に必要なDB整合性・原子性を維持する。DbContextの共有を理由に業務処理中の認証再検証を追加しない。認可の確認時点は[共通HTTP境界・認可](../specs/api/common/http.md#共通http境界認可)、認証固有の確定前照合は[認証共通契約](../specs/api/auth/security.md#検証順序とエラー応答)に従う。
 - 認証側のEFモデル設定とホスト側の業務モデル設定を合成し、ホストの実体をIdentity・OpenIddict・認証サービス・業務サービスが使用する。初期化と構造検証はアプリ全体のモデルに対して行う。DB初期化・Migrationの準備と運用境界は[起動・DB準備](../deployment/api-operations.md#db初期化登録復旧コマンド)に従う。
 - ホストは `AddDbContext<AuthDbContext, ApiDbContext>` で単一Scoped実体を登録する。IdentityとOpenIddictは基底型で同じ実体を解決する。`ApiDbContext` が同じEFモデルに業務テーブルと公開OAuthクライアントの初期データを加える。`DatabaseInitializer` が待受け前に読取専用接続で構造と初期マスタを確認し、管理CLIは対象DBを操作前に検証する。稼働中のDB障害への応答と、確定前の認証・認可の責務は各操作に残す。
-- `AuthApplication` はアプリ名、Cookie・認証スキームの識別子、Data Protection識別子、セッションクレーム、OAuthスコープとホスト固有の固定戻り先を受け取る。認証画面・JSは認証アセンブリの埋め込みリソースから配信し、家計簿招待のHTML・JSはAPI側から配信する。ホスト側で業務の保護経路を加え、業務HTTP境界が既存の応答整形を担当する。
+- `AuthApplication` はアプリ名、Cookie・認証スキームの識別子、Data Protection識別子、セッションクレーム、OAuthスコープとホスト固有の固定戻り先を受け取る。認証画面・JSは認証アセンブリの埋め込みリソースから配信し、家計簿招待のHTML・JSはAPI側から配信する。ホスト側で業務の保護経路を加え、業務HTTP境界が既存の応答整形を担当する。家計簿招待画面は認証JSのCSRF付き送信を使い、返された業務応答は招待画面で解釈する。
 
 ### 認証機能内の責務
 
