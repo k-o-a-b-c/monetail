@@ -1,6 +1,7 @@
 "use strict";
 const test = require("node:test"), assert = require("node:assert/strict"), vm = require("node:vm");
 const fs = require("node:fs"), path = require("node:path");
+const { PublicKeyCredential, assertionCredential } = require("./webauthn-fixture.js");
 const pages = path.resolve(__dirname, "../../src/Monetail.Authentication/Pages");
 const url = "https://monetail.example.test/auth/enroll#token=" + "S".repeat(43);
 const row = (authUserId, registrationStatus = "active", adminNote = null, displayName = null) =>
@@ -26,15 +27,12 @@ async function browser(rows = [], { stale = false } = {}) {
     const el = id => { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); };
     const document = { getElementById: el, createElement: element, querySelectorAll: () => all.filter(e => e.tag === "button") };
     for (const id of ["invite", "reload", "confirm", "close", "verify", "copy"]) el(id).tag = "button";
-    const window = { isSecureContext: true, PublicKeyCredential: function () {},
+    const window = { isSecureContext: true, PublicKeyCredential,
         confirm(message) { closePrompts.push(message); return allowClose; } };
     for (const key of ["localStorage", "sessionStorage"]) Object.defineProperty(window, key, { get() { throw new Error("storage forbidden"); } });
     Object.defineProperty(document, "cookie", { get() { throw new Error("cookie forbidden"); }, set() { throw new Error("cookie forbidden"); } });
-    const bytes = new Uint8Array([1, 2, 3]).buffer;
-    const credential = { id: "AQID", rawId: bytes, type: "public-key", getClientExtensionResults: () => ({}),
-        response: { clientDataJSON: bytes, authenticatorData: bytes, signature: bytes, userHandle: bytes } };
     const context = vm.createContext({ window, document, navigator: {
-        credentials: { async get() { getCount++; if (cancel) throw { name: "NotAllowedError" }; return credential; } },
+        credentials: { async get() { getCount++; if (cancel) throw { name: "NotAllowedError" }; return assertionCredential(); } },
         clipboard: { async writeText(value) { copies.push(value); } } },
         crypto: { randomUUID() { return `11111111-1111-4111-8111-${String(++uuid).padStart(12, "0")}`; } },
         URL, URLSearchParams, Intl, Date, Uint8Array, atob, btoa,
