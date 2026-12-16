@@ -1,4 +1,5 @@
 using System.Net;
+using System.Reflection;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -13,6 +14,21 @@ namespace Monetail.Api.Tests;
 /// <summary>固定HTTPS設定と、プロキシの信頼境界を検証する。</summary>
 public class PasskeySettingsTests
 {
+    [Fact]
+    public void HostCanOnlyReadTheFixedOrigin()
+    {
+        var settingsType = typeof(PasskeySettings);
+        var property = Assert.Single(settingsType.GetProperties());
+        Assert.Equal(nameof(PasskeySettings.Origin), property.Name);
+        Assert.False(property.CanWrite);
+        Assert.Empty(settingsType.GetConstructors());
+
+        var method = Assert.Single(settingsType
+            .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
+            .Where(method => !method.IsSpecialName));
+        Assert.Equal(nameof(PasskeySettings.ReadOrigin), method.Name);
+    }
+
     [Theory]
     [InlineData("Passkeys:Origin", "http://monetail.example.test")]
     [InlineData("Passkeys:Origin", "https://monetail.example.test/other")]

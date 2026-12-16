@@ -5,13 +5,23 @@ namespace Monetail.Authentication;
 /// <summary>パスキー登録に使う固定オリジンと、信頼する配備設定を保持する。</summary>
 public sealed class PasskeySettings
 {
-    public required Uri Origin { get; init; }
-    public required string RpId { get; init; }
-    public required string DataProtectionKeysPath { get; init; }
-    public required IPAddress[] TrustedProxies { get; init; }
+    /// <summary>ホストが招待リンクなどの作成に使う、検証済みの固定HTTPSオリジン。</summary>
+    public Uri Origin { get; }
+
+    internal string RpId { get; }
+    internal string DataProtectionKeysPath { get; }
+    internal IPAddress[] TrustedProxies { get; }
+
+    private PasskeySettings(Uri origin, string rpId, string dataProtectionKeysPath, IPAddress[] trustedProxies)
+    {
+        Origin = origin;
+        RpId = rpId;
+        DataProtectionKeysPath = dataProtectionKeysPath;
+        TrustedProxies = trustedProxies;
+    }
 
     /// <summary>通常起動に必須の固定HTTPS設定を検証する。</summary>
-    public static PasskeySettings Read(IConfiguration configuration)
+    internal static PasskeySettings Read(IConfiguration configuration)
     {
         var section = configuration.GetSection("Passkeys");
         var origin = ReadOrigin(configuration);
@@ -29,11 +39,7 @@ public sealed class PasskeySettings
                 throw new InvalidOperationException("Passkeys:TrustedProxiesにはプロキシのIPアドレスを指定してください。");
             proxies.Add(address);
         }
-        return new PasskeySettings
-        {
-            Origin = origin, RpId = rpId!.ToLowerInvariant(),
-            DataProtectionKeysPath = keys, TrustedProxies = proxies.ToArray()
-        };
+        return new PasskeySettings(origin, rpId!.ToLowerInvariant(), keys, proxies.ToArray());
     }
 
     /// <summary>URL発行CLIでも、他のWeb認証設定を要求せず固定HTTPS Originだけを検証する。</summary>
@@ -47,7 +53,7 @@ public sealed class PasskeySettings
     }
 
     /// <summary>HTTP要求が設定したHTTPSオリジンへの要求か判定する。</summary>
-    public bool Matches(HttpRequest request) => request.IsHttps &&
+    internal bool Matches(HttpRequest request) => request.IsHttps &&
         Uri.TryCreate($"https://{request.Host}", UriKind.Absolute, out var actual) &&
         string.Equals(actual.GetLeftPart(UriPartial.Authority), Origin.GetLeftPart(UriPartial.Authority),
             StringComparison.OrdinalIgnoreCase);
