@@ -19,6 +19,19 @@ dotnet run
 
 ブラウザーが開発用証明書を信頼していることを確認してください。URLには `localhost` を使い、`127.0.0.1` に置き換えないでください。固定オリジンとパスキーのRP IDが一致する必要があります。
 
+## ブラウザーテストを実行する
+
+Linuxで .NET 11 SDK、Bash、curl、Node.js 22以降、WebAuthnのJSON変換に対応したChromium系ブラウザーを用意します。サンプルが停止していること（ポート7443が空いていること）を確認し、リポジトリのルートから実行します。
+
+```sh
+dotnet build -c Release samples/Authentication.Browser
+bash tests/Monetail.Api.Tests/browser-authentication-sample-smoke.sh --browser
+```
+
+既定では `chromium` を起動します。ChromeやChrome Headless Shellなど別の実行ファイルを指定する場合は、実行コマンドの前に `CHROMIUM=/path/to/chrome` を付けます。
+
+実ブラウザーと[DevToolsの仮想認証器](https://developer.chrome.com/docs/devtools/webauthn/)で、新規招待からのパスキー登録、ログイン、ログアウトを通します。ログイン前・ログイン後・ログアウト後の `/sample/whoami` が順に401・200・401になることを検証します。DB・証明書・ブラウザープロファイルは一時ディレクトリに作成し、普段のブラウザーやサンプルの `.local/` は使いません。このブラウザーテストは任意実行で、物理認証器やSafariは対象外です。
+
 ## 別アプリで行うこと
 
 - **起動前**: ホストで `AuthDbContext` の派生型とSQLite接続を登録し、`AddAuthenticationStores()` を呼びます。招待運用なら、DBの初期化後に管理用コマンドから `AdminProvisioningService.InitializeAdminAsync()` を呼んで初回の招待を発行します。
