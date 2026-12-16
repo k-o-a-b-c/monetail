@@ -116,8 +116,7 @@ public sealed class AuthLibraryTests
         var desktop = new AuthenticationApplication("standalone-desktop", application.OAuthScope,
             application.Name, "Standalone.Desktop.Auth");
         var cancellation = TestContext.Current.CancellationToken;
-        builder.Services.AddAuthenticationWeb(PasskeySettings.Read(builder.Configuration),
-            RegistrationSettings.Read(builder.Configuration), DesktopOAuthSettings.Read(builder.Configuration), application);
+        builder.Services.AddAuthenticationWeb(builder.Configuration, application);
         await using var app = builder.Build();
         app.MapAuthenticationWeb();
         if (useDefaultLoginPage)
