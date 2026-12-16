@@ -238,6 +238,9 @@ jobs:
         if: needs.changes.outputs.api == 'true'
         with:
           scope: api-foundation
+      - name: Build browser authentication sample
+        if: needs.changes.outputs.api == 'true'
+        run: dotnet build samples/Authentication.Browser/Monetail.Authentication.BrowserSample.csproj --configuration Release
       - name: Verify EF Core design-time host
         if: needs.changes.outputs.api == 'true'
         run: bash tests/Monetail.Api.Tests/ef-design-time-smoke.sh
