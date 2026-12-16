@@ -202,10 +202,13 @@ public sealed class AuthLibraryTests
     }
 
     [Theory]
-    [InlineData(true, true)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    public async Task AuthenticationRunsInAHostWithItsOwnIdentityAndNoBusinessModel(bool useDefaultLoginPage, bool useDesktopOAuth)
+    [InlineData(true, true, null)]
+    [InlineData(false, true, null)]
+    [InlineData(true, false, null)]
+    [InlineData(true, false, "InvitationOnly")]
+    [InlineData(false, false, "Public")]
+    public async Task AuthenticationRunsInAHostWithItsOwnIdentityAndNoBusinessModel(bool useDefaultLoginPage,
+        bool useDesktopOAuth, string? customRegistrationMode)
     {
         foreach (var library in new[] { typeof(AuthDbContext).Assembly, typeof(AuthenticationConnection).Assembly })
         {
@@ -215,6 +218,8 @@ public sealed class AuthLibraryTests
         using var database = new AuthDatabaseFixture(createFile: false);
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
         builder.WebHost.UseApiTestSettings(database).UseTestServer();
+        if (customRegistrationMode is not null)
+            builder.WebHost.UseSetting("Registration:Mode", customRegistrationMode);
         if (!useDesktopOAuth)
         {
             builder.WebHost.UseSetting("DesktopOAuth:SigningCertificatePath", "")
@@ -235,7 +240,19 @@ public sealed class AuthLibraryTests
             builder.Services.AddAuthenticationWeb(builder.Configuration, application, enableDesktopOAuth: false);
         await using var app = builder.Build();
         const int hostRequestBodyLimit = 32;
-        app.MapAuthenticationWeb(hostRequestBodyLimit, "/host");
+        if (customRegistrationMode is null)
+        {
+            app.MapAuthenticationWeb(hostRequestBodyLimit, "/host");
+        }
+        else
+        {
+            app.MapAuthenticationWeb(mapDefaultEnrollmentPages: false, additionalRequestBodyLimit: hostRequestBodyLimit,
+                additionalProtectedPaths: ["/host"]);
+            app.MapGet("/auth/enroll", () => "独自の招待登録画面").AllowAnonymous();
+            app.MapGet("/auth/enroll.js", () => "// 独自の登録画面").AllowAnonymous();
+            if (customRegistrationMode == "Public")
+                app.MapGet("/auth/register", () => "独自の自己登録画面").AllowAnonymous();
+        }
         app.MapPost("/host/protected", () => Results.NoContent()).RequireAuthorization()
             .RequireCookieCsrfProtection(static (_, failure) =>
                 Results.StatusCode(((IStatusCodeHttpResult)failure).StatusCode!.Value));
@@ -304,6 +321,18 @@ public sealed class AuthLibraryTests
             Assert.Equal("独自ログイン画面", html);
             Assert.Equal("// 独自ログイン画面", loginScript);
         }
+        if (customRegistrationMode is not null)
+        {
+            var invitation = new Uri(invite.EnrollmentUrl);
+            Assert.Equal("/auth/enroll", invitation.AbsolutePath);
+            using var enrollmentPage = await client.GetAsync(invitation.AbsolutePath, cancellation);
+            Assert.Equal(HttpStatusCode.OK, enrollmentPage.StatusCode);
+            Assert.Equal("独自の招待登録画面", await enrollmentPage.Content.ReadAsStringAsync(cancellation));
+            Assert.True(enrollmentPage.Headers.CacheControl?.NoStore);
+            Assert.Equal("// 独自の登録画面", await client.GetStringAsync("/auth/enroll.js", cancellation));
+            if (customRegistrationMode == "Public")
+                Assert.Equal("独自の自己登録画面", await client.GetStringAsync("/auth/register", cancellation));
+        }
         using var csrf = await client.GetAsync("/auth/csrf");
         Assert.Equal(HttpStatusCode.OK, csrf.StatusCode);
         Assert.Contains(csrf.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith("__Host-Standalone.Csrf=", StringComparison.Ordinal));
@@ -314,6 +343,28 @@ public sealed class AuthLibraryTests
             using var discovery = await client.GetAsync("/.well-known/openid-configuration");
             Assert.Equal(HttpStatusCode.OK, discovery.StatusCode);
             Assert.Contains("standalone-api", await discovery.Content.ReadAsStringAsync());
+        }
+
+        if (customRegistrationMode is not null)
+        {
+            await LoginTestApp.CsrfAsync(client);
+            using var options = await client.PostAsJsonAsync("/auth/self-registration/options",
+                new { displayName = "独自画面の自己登録" }, cancellation);
+            if (customRegistrationMode == "Public")
+            {
+                Assert.Equal(HttpStatusCode.OK, options.StatusCode);
+                using var selfKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+                var credential = PasskeyEnrollmentTests.Credential(
+                    await options.Content.ReadFromJsonAsync<JsonElement>(cancellation), id: RandomNumberGenerator.GetBytes(32),
+                    publicParameters: selfKey.ExportParameters(false));
+                using var verified = await client.PostAsJsonAsync("/auth/self-registration/verify",
+                    new { credential }, cancellation);
+                Assert.Equal(HttpStatusCode.NoContent, verified.StatusCode);
+            }
+            else
+            {
+                Assert.Equal(HttpStatusCode.Forbidden, options.StatusCode);
+            }
         }
 
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
