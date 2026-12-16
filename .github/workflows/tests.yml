@@ -241,6 +241,10 @@ jobs:
       - name: Build browser authentication sample
         if: needs.changes.outputs.api == 'true'
         run: dotnet build samples/Authentication.Browser/Monetail.Authentication.BrowserSample.csproj --configuration Release
+      - name: Smoke-test browser authentication sample
+        timeout-minutes: 3
+        if: needs.changes.outputs.api == 'true'
+        run: bash tests/Monetail.Api.Tests/browser-authentication-sample-smoke.sh
       - name: Verify EF Core design-time host
         if: needs.changes.outputs.api == 'true'
         run: bash tests/Monetail.Api.Tests/ef-design-time-smoke.sh
