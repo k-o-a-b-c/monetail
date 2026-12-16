@@ -7,13 +7,21 @@ internal static class AdminAccountEndpoints
 {
     private const string IdempotencyKey = "Idempotency-Key";
 
-    /// <summary>現在のAdminロールを要求し、発行には直近の本人確認とCSRFも要求する。</summary>
-    public static void MapAdminAccounts(this WebApplication app)
+    internal const string DefaultPageEndpointName = "Monetail.Authentication.DefaultAccountManagementPage";
+
+    /// <summary>標準管理画面と画面専用スクリプトを、全体管理者だけに配信する。</summary>
+    internal static void MapDefaultAccountManagementPage(this WebApplication app)
     {
         app.MapGet("/admin/account-management", (AuthApplication application) => Results.Content(PasskeyWeb.ReadPage("AdminAccounts.html", application), "text/html; charset=utf-8"))
+            .WithName(DefaultPageEndpointName)
             .RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy).AddAuthRequestFilter();
         app.MapGet("/admin/account-management.js", () => Results.Content(PasskeyWeb.ReadPage("AdminAccounts.js"), "text/javascript; charset=utf-8"))
             .RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy).AddAuthRequestFilter();
+    }
+
+    /// <summary>現在のAdminロールを要求し、発行には直近の本人確認とCSRFも要求する。</summary>
+    internal static void MapAdminAccounts(this WebApplication app)
+    {
         app.MapPatch("/admin/accounts/{id:guid}/admin-note", async Task<IResult> (Guid id, HttpContext http, AdminAccountProvisioningService service) =>
         {
             var request = await AuthJson.ReadAsync<UpdateNoteRequest>(http);

@@ -8,6 +8,7 @@ if (registrationLink && authorizationTarget())
 const loginButton = document.getElementById("login");
 const reauthenticationButton = document.getElementById("reauthenticate");
 const logoutButton = document.getElementById("logout");
+const accountManagement = document.getElementById("account-management");
 const passkeysSection = document.getElementById("passkeys");
 const passkeyList = document.getElementById("passkey-list");
 const addPasskeyButton = document.getElementById("add-passkey");
@@ -34,10 +35,9 @@ async function refresh() {
     passkeysSection.hidden = !loggedIn;
     passkeyList.replaceChildren();
     person.textContent = "";
-    document.getElementById("account-management").hidden = true;
+    if (accountManagement) accountManagement.hidden = !currentAccount?.isGlobalAdmin;
     if (loggedIn) {
         const current = currentAccount;
-        document.getElementById("account-management").hidden = !current.isGlobalAdmin;
         person.textContent = `${current.displayName} としてログインしています。`;
         message.textContent = `ログイン期限: ${new Date(current.expiresAtUtc).toLocaleString()}\n本人確認日時: ${new Date(current.verifiedAtUtc).toLocaleString()}`;
         try { await refreshPasskeys(); }
@@ -55,7 +55,7 @@ async function showForbidden(accountId, notice, recent = false) {
         passkeyList.replaceChildren();
         passkeysSection.hidden = true;
         person.textContent = "";
-        document.getElementById("account-management").hidden = true;
+        if (accountManagement) accountManagement.hidden = true;
         loginButton.hidden = false;
         reauthenticationButton.hidden = true;
         logoutButton.hidden = true;

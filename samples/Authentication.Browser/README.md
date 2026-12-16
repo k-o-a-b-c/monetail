@@ -49,4 +49,15 @@ app.MapGet("/auth/enroll", RenderEnrollmentPage).AllowAnonymous();
 
 `RenderEnrollmentPage` はホスト側で用意します。既存の招待リンクは引き続き `/auth/enroll#token=…` を指すので、独自画面でもトークンをフラグメントから読み取り、後続の処理に先立ってURLから除去してください。公開自己登録を有効にして独自画面を使う場合は `/auth/register` もホスト側で登録します。標準の `/auth/enroll.js` は配信されませんが、共通の `/auth/passkey-client.js` と[登録API](../../docs/specs/api/auth/registration.md)は引き続き利用できます。標準のログイン画面や管理画面の登録には影響しません。
 
+### 標準の管理画面を省く場合
+
+管理をCLIや別の管理ツールで行うホストは、標準の管理画面を省けます。
+
+```csharp
+app.MapAuthenticationWeb(mapDefaultEnrollmentPages: true, mapDefaultAccountManagementPage: false,
+    additionalProtectedPaths: ["/sample"]);
+```
+
+省略されるのは管理画面のHTML・専用JSと標準ログイン画面内の管理リンクだけです。管理APIとその管理者権限、CLIは変更されません。登録画面も差し替える場合は `mapDefaultEnrollmentPages: false` を指定します。
+
 この例はlocalhost専用です。`.local/` のSQLite DBとデータ保護キーはサンプル専用で、Gitには含めません。`initialize` を再実行しても既存管理者を変更したり、リンクを再発行したりしません。最初からやり直す場合はサーバーを止め、**サンプルのデータを破棄してよいときだけ** `.local/` を削除してから再実行してください。`EnsureCreatedAsync()` は新規サンプルDBの作成用で、既存DBへのスキーマ更新や本番DBの検証は行いません。

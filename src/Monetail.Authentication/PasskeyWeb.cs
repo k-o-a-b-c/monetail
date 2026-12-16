@@ -148,7 +148,14 @@ public static class PasskeyWeb
     /// <summary>認証APIを登録し、標準の招待・自己登録画面を配信するか選択する。</summary>
     /// <remarks>標準画面を省くホストは、既存の招待URLに対応する画面を自身で登録する。</remarks>
     public static void MapAuthenticationWeb(this WebApplication app, bool mapDefaultEnrollmentPages,
-        int additionalRequestBodyLimit = DefaultAdditionalRequestBodyLimit, params string[] additionalProtectedPaths)
+        int additionalRequestBodyLimit = DefaultAdditionalRequestBodyLimit, params string[] additionalProtectedPaths) =>
+        app.MapAuthenticationWeb(mapDefaultEnrollmentPages, mapDefaultAccountManagementPage: true,
+            additionalRequestBodyLimit, additionalProtectedPaths);
+
+    /// <summary>認証・管理APIと、ホストが選んだ標準の登録画面・管理画面を登録する。</summary>
+    public static void MapAuthenticationWeb(this WebApplication app, bool mapDefaultEnrollmentPages,
+        bool mapDefaultAccountManagementPage, int additionalRequestBodyLimit = DefaultAdditionalRequestBodyLimit,
+        params string[] additionalProtectedPaths)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(additionalRequestBodyLimit);
         var settings = app.Services.GetRequiredService<PasskeySettings>();
@@ -250,6 +257,7 @@ public static class PasskeyWeb
         app.MapPasskeyLogin();
         app.MapPasskeyReauthentication();
         app.MapPasskeyManagement();
+        if (mapDefaultAccountManagementPage) app.MapDefaultAccountManagementPage();
         app.MapAdminAccounts();
         if (desktopOAuthEnabled) app.MapDesktopOAuth();
     }
