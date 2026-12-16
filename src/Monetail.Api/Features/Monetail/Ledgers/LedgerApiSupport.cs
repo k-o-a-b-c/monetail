@@ -109,7 +109,7 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
     {
         await RequireLoginAsync(actor, token);
         var member = await context.Set<LedgerMember>().AsNoTracking().SingleOrDefaultAsync(
-            row => row.LedgerId == ledgerId && row.AuthUserId == actor.Session.AuthUserId, token)
+            row => row.LedgerId == ledgerId && row.AuthUserId == actor.AuthUserId, token)
             ?? throw Missing().WithPermissions(new(null, null));
         if (!permission(member)) throw Forbidden().WithPermissions(new(member.Role.ToString(), member.PersonId?.ToString("N")));
         return member;
@@ -144,7 +144,7 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
     private async Task<OperationRequest?> PreviousAsync(Guid requestId, string operation, byte[] hash, CurrentSession actor, CancellationToken token)
     {
         var previous = await context.Set<OperationRequest>().AsNoTracking().SingleOrDefaultAsync(row => row.RequestId == requestId, token);
-        if (previous is not null && !previous.Matches(operation, actor.Session.AuthUserId, hash))
+        if (previous is not null && !previous.Matches(operation, actor.AuthUserId, hash))
             throw new LedgerApiFault(409, "request_conflict", "この要求IDは別の作成操作で使用済みです。");
         return previous;
     }
@@ -152,7 +152,7 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
     private void Record(Guid requestId, string operation, byte[] hash, Guid resultId, CurrentSession actor) => context.Add(new OperationRequest
     {
         RequestId = requestId, OperationType = operation, RequestHash = hash, ResultId = resultId,
-        ActorAuthUserId = actor.Session.AuthUserId, CreatedAtUtc = Now
+        ActorAuthUserId = actor.AuthUserId, CreatedAtUtc = Now
     });
 
     private async Task<PeopleResponse> PeopleAsync(Guid ledgerId, CurrentSession actor, CancellationToken token)

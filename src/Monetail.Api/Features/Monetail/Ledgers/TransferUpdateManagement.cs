@@ -40,7 +40,7 @@ public sealed partial class LedgerManagementService
                     .ExecuteUpdateAsync(set => set.SetProperty(row => row.TransactionAt, input.TransactionAt).SetProperty(row => row.Name, input.Name)
                         .SetProperty(row => row.FromPaymentMethodId, input.FromPaymentMethodId).SetProperty(row => row.ToPaymentMethodId, input.ToPaymentMethodId)
                         .SetProperty(row => row.Amount, input.Amount).SetProperty(row => row.Memo, input.Memo).SetProperty(row => row.Revision, revision)
-                        .SetProperty(row => row.UpdatedByAuthUserId, actor.Session.AuthUserId).SetProperty(row => row.UpdatedAtUtc, now), token);
+                        .SetProperty(row => row.UpdatedByAuthUserId, actor.AuthUserId).SetProperty(row => row.UpdatedAtUtc, now), token);
                 if (count != 1) throw await TransferConflictAsync(ledger, id, owners, actor, token);
                 Record(input.RequestId, "transfer.update", hash, id, actor); await context.SaveChangesAsync(token);
             }
@@ -49,7 +49,7 @@ public sealed partial class LedgerManagementService
                 // 行をUPDATEせず、保存済み版が一致するときだけ成功記録を挿入する。
                 var count = await context.Database.ExecuteSqlAsync($"""
                     INSERT INTO operation_requests(request_id,operation_type,actor_auth_user_id,request_hash,result_id,created_at_utc)
-                    SELECT {input.RequestId},{"transfer.update"},{actor.Session.AuthUserId},{hash},{id},{Now}
+                    SELECT {input.RequestId},{"transfer.update"},{actor.AuthUserId},{hash},{id},{Now}
                     WHERE EXISTS(SELECT 1 FROM ledger_transfers WHERE ledger_id={ledger} AND id={id} AND revision={update.Revision})
                     """, token);
                 if (count != 1) throw await TransferConflictAsync(ledger, id, owners, actor, token);

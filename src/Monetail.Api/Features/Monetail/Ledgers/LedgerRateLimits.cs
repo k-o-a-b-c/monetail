@@ -25,7 +25,7 @@ public static class LedgerRateLimits
     /// <summary>有効なログインのアカウントIDで枠を共有し、未認証要求は認証処理へ渡す。</summary>
     private static RateLimitPartition<string> ForAccount(HttpContext http, int permitLimit) =>
         http.TryGetCurrentSession(out var current)
-            ? RateLimitPartition.GetFixedWindowLimiter(current.Session.AuthUserId, _ => new FixedWindowRateLimiterOptions
+            ? RateLimitPartition.GetFixedWindowLimiter(current.AuthUserId, _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = permitLimit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
             })

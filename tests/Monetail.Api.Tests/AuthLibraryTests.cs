@@ -37,6 +37,20 @@ public sealed class AuthLibraryTests
     }
 
     [Fact]
+    public void CurrentSessionExposesOnlyReadOnlyIdentity()
+    {
+        var current = new CurrentSession(new AuthSession { AuthUserId = "test-account" }, "テスト利用者");
+
+        Assert.Equal("test-account", current.AuthUserId);
+        Assert.Equal("テスト利用者", current.DisplayName);
+        var properties = typeof(CurrentSession).GetProperties().OrderBy(property => property.Name).ToArray();
+        Assert.Equal(new[] { nameof(CurrentSession.AuthUserId), nameof(CurrentSession.DisplayName) },
+            properties.Select(property => property.Name));
+        Assert.All(properties, property => Assert.False(property.CanWrite));
+        Assert.Empty(typeof(CurrentSession).GetConstructors());
+    }
+
+    [Fact]
     public void CurrentSessionAccessorHandlesARequestWithoutAValidatedSession()
     {
         var http = new DefaultHttpContext();

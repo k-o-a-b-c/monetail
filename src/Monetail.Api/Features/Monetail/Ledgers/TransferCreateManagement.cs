@@ -27,7 +27,7 @@ public sealed partial class LedgerManagementService
                 LedgerId = ledger, Id = id, TransactionAt = input.TransactionAt, Name = input.Name,
                 FromPaymentMethodId = input.FromPaymentMethodId, ToPaymentMethodId = input.ToPaymentMethodId,
                 Amount = input.Amount, Memo = input.Memo, Revision = Version(),
-                CreatedByAuthUserId = actor.Session.AuthUserId, UpdatedByAuthUserId = actor.Session.AuthUserId,
+                CreatedByAuthUserId = actor.AuthUserId, UpdatedByAuthUserId = actor.AuthUserId,
                 CreatedAtUtc = now, UpdatedAtUtc = now
             });
             await context.SaveChangesAsync(token);
