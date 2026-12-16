@@ -4,13 +4,13 @@ using Microsoft.Extensions.Options;
 namespace Monetail.Authentication;
 
 /// <summary>認証と保護APIのCSRFを確認し、秘密情報を含めない障害応答を返す。</summary>
-public sealed class AuthRequestFilter(IAntiforgery csrf, ILogger<AuthRequestFilter> logger,
+internal sealed class AuthRequestFilter(IAntiforgery csrf, ILogger<AuthRequestFilter> logger,
     IOptions<AntiforgeryOptions> options, AuthApplication application) : IEndpointFilter
 {
     private enum Failure { InvalidCsrf, StoreUnavailable }
 
     /// <summary>業務HTTP境界が本文等を拒否する前に認証・CSRFを確認する。</summary>
-    public async Task<IResult?> CheckAsync(HttpContext http, bool encoded) =>
+    internal async Task<IResult?> CheckHostAsync(HttpContext http, bool encoded) =>
         await CheckCoreAsync(http, encoded) is { } failure ? Response(failure, authResponse: false) : null;
 
     internal async Task<IResult?> CheckAuthAsync(HttpContext http, bool encoded) =>
@@ -48,11 +48,11 @@ public sealed class AuthRequestFilter(IAntiforgery csrf, ILogger<AuthRequestFilt
     ValueTask<object?> IEndpointFilter.InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next) =>
         InvokeCoreAsync(context, next, null);
 
-    public ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next,
-        Func<IResult, IResult> boundaryResult) => InvokeCoreAsync(context, next, boundaryResult);
+    internal ValueTask<object?> InvokeForHostAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next,
+        Func<HttpContext, IResult, IResult> formatFailure) => InvokeCoreAsync(context, next, formatFailure);
 
     private async ValueTask<object?> InvokeCoreAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next,
-        Func<IResult, IResult>? formatBusiness)
+        Func<HttpContext, IResult, IResult>? formatBusiness)
     {
         if (await CheckCoreAsync(context.HttpContext, encoded: false) is { } failure)
             return Format(failure);
@@ -74,7 +74,7 @@ public sealed class AuthRequestFilter(IAntiforgery csrf, ILogger<AuthRequestFilt
         }
 
         IResult Format(Failure value) => formatBusiness is null
-            ? Response(value, authResponse: true) : formatBusiness(Response(value, authResponse: false));
+            ? Response(value, authResponse: true) : formatBusiness(context.HttpContext, Response(value, authResponse: false));
     }
 
     private Failure ReportStoreFailure(Exception exception)

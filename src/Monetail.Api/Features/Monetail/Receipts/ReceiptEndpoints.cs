@@ -10,7 +10,7 @@ public static class ReceiptEndpoints
     public static void Map(WebApplication app)
     {
         var routes = app.MapGroup("/ledgers/{ledgerId}/receipts").RequireAuthorization()
-            .WithBusinessFormat().AddBusinessAuthRequestFilter().AddEndpointFilter<LedgerApiFilter>()
+            .WithBusinessFormat().RequireBusinessCsrfProtection().AddEndpointFilter<LedgerApiFilter>()
             .AddEndpointFilter(async (invocation, next) =>
             {
                 try { return await next(invocation); }

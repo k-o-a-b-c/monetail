@@ -69,6 +69,12 @@ public sealed class AuthLibraryTests
     }
 
     [Fact]
+    public void AuthRequestFilterIsNotPartOfThePublicLibrarySurface()
+    {
+        Assert.False(typeof(AuthRequestFilter).IsPublic);
+    }
+
+    [Fact]
     public void CurrentSessionAccessorHandlesARequestWithoutAValidatedSession()
     {
         var http = new DefaultHttpContext();
@@ -205,7 +211,10 @@ public sealed class AuthLibraryTests
         else
             builder.Services.AddAuthenticationWeb(builder.Configuration, application, enableDesktopOAuth: false);
         await using var app = builder.Build();
-        app.MapAuthenticationWeb();
+        app.MapAuthenticationWeb("/host");
+        app.MapPost("/host/protected", () => Results.NoContent()).RequireAuthorization()
+            .RequireCookieCsrfProtection(static (_, failure) =>
+                Results.StatusCode(((IStatusCodeHttpResult)failure).StatusCode!.Value));
         if (useDefaultLoginPage)
         {
             app.MapDefaultPasskeyLoginPage();
@@ -313,6 +322,14 @@ public sealed class AuthLibraryTests
         Assert.Equal(invite.AuthUserId.ToLowerInvariant(), account.GetProperty("authUserId").GetString());
         Assert.Equal(displayName, account.GetProperty("displayName").GetString());
         Assert.True(account.GetProperty("isGlobalAdmin").GetBoolean());
+
+        client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
+        using var missingCsrf = await client.PostAsync("/host/protected", null, cancellation);
+        Assert.Equal(HttpStatusCode.BadRequest, missingCsrf.StatusCode);
+        Assert.Empty(await missingCsrf.Content.ReadAsByteArrayAsync(cancellation));
+        await LoginTestApp.CsrfAsync(client);
+        using var withCsrf = await client.PostAsync("/host/protected", null, cancellation);
+        Assert.Equal(HttpStatusCode.NoContent, withCsrf.StatusCode);
 
         if (desktop is not null)
         {

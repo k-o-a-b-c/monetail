@@ -12,7 +12,7 @@ public static class LedgerManagementEndpoints
         global::Monetail.Api.Features.Monetail.Transfers.TransferEndpoints.Map(app);
         global::Monetail.Api.Features.Monetail.Receipts.ReceiptHistoryEndpoints.Map(app);
         var routes = app.MapGroup("/ledgers/{ledgerId:guid}").RequireAuthorization()
-            .WithBusinessFormat().AddBusinessAuthRequestFilter().AddEndpointFilter<LedgerApiFilter>();
+            .WithBusinessFormat().RequireBusinessCsrfProtection().AddEndpointFilter<LedgerApiFilter>();
         routes.MapGet("/tax-rates", async (Guid ledgerId, HttpContext http, LedgerManagementService service) =>
             Reply(await service.GetTaxRatesAsync(ledgerId, http.GetCurrentSession(), http.RequestAborted))).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         routes.MapGet("/categories", async (Guid ledgerId, HttpContext http, LedgerManagementService service) =>
@@ -69,7 +69,7 @@ public static class LedgerManagementEndpoints
             .WithMetadata(new BusinessBodyPolicy(BusinessBody.Secret | BusinessBody.NoRequest)).RequireRateLimiting(LedgerRateLimits.WritePolicy);
 
         var receive = app.MapGroup("/ledger-invitations").RequireAuthorization()
-            .WithBusinessFormat().WithMetadata(new BusinessBodyPolicy(BusinessBody.Secret)).AddBusinessAuthRequestFilter().AddEndpointFilter<LedgerApiFilter>();
+            .WithBusinessFormat().WithMetadata(new BusinessBodyPolicy(BusinessBody.Secret)).RequireBusinessCsrfProtection().AddEndpointFilter<LedgerApiFilter>();
         receive.MapPost("/preview", async (HttpContext http, LedgerManagementService service) =>
             Reply(await service.PreviewInvitationAsync((await LedgerPayload.ReadAsync(http, "token")).Text("token"), http.GetCurrentSession(), http.RequestAborted)))
             .RequireRateLimiting(LedgerRateLimits.ReadPolicy);
