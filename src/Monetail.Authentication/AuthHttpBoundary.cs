@@ -3,11 +3,11 @@ using OpenIddict.Server;
 
 namespace Monetail.Authentication;
 
-public static class AuthHttpBoundary
+internal static class AuthHttpBoundary
 {
-    public const int RequestLimit = 64 * 1024;
+    internal const int RequestLimit = 64 * 1024;
 
-    public static bool IsEncoded(HttpRequest request)
+    internal static bool IsEncoded(HttpRequest request)
     {
         var values = request.Headers.ContentEncoding;
         return values.Count != 0 &&
