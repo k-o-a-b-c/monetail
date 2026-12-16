@@ -1,7 +1,7 @@
 namespace Monetail.Authentication;
 
 /// <summary>登録リンクのハッシュ・用途・期限・消費状態。既存DBの表・列名を再利用する。</summary>
-public sealed class EnrollmentCode
+internal sealed class EnrollmentCode
 {
     public const string InvitationPurpose = "passkey-invitation";
     public const string InitialAdminPurpose = "passkey-initial-admin";

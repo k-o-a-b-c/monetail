@@ -51,10 +51,13 @@ public sealed class AuthLibraryTests
     }
 
     [Fact]
-    public void AuthSessionStoreIsNotPartOfThePublicLibrarySurface()
+    public void AuthPersistenceModelsAreNotPartOfThePublicLibrarySurface()
     {
         Assert.False(typeof(AuthSession).IsPublic);
         Assert.Null(typeof(AuthDbContext).GetProperty(nameof(AuthDbContext.Sessions)));
+        Assert.False(typeof(EnrollmentCode).IsPublic);
+        Assert.Null(typeof(AuthDbContext).GetProperty(nameof(AuthDbContext.EnrollmentCodes)));
+        Assert.True(typeof(IssuedEnrollmentInvitation).IsPublic);
     }
 
     [Fact]

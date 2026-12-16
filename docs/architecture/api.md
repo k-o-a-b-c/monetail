@@ -72,7 +72,7 @@ flowchart LR
 - 業務APIは認証済みセッションを `http.GetCurrentSession()` で取得し、認証前・未認証も扱う回数制限などでは `http.TryGetCurrentSession(out …)` を使う。どちらも認証処理がその要求で検証した結果を読み、トークンやDBを再検証しない。`CurrentSession` が公開する認証情報は読み取り専用の `AuthUserId` と `DisplayName` のみで、保存用の `AuthSession` と `AuthDbContext.Sessions` は認証ライブラリの内部に置く。エンドポイントの認証要求と、家計簿への参加・権限判定は従来どおり各ルートと業務側で行う。
 - 認証APIと標準ログイン画面は別々に登録する。Monetailは共通認証の `MapAuthenticationWeb` に加え、`MapDefaultPasskeyLoginPage` で `GET /auth/login` と `GET /auth/login.js` を登録する。独自画面を使うホストは後者を省き、既存画面からのリンクとOAuthの戻り先を受けられるよう、同じ `GET /auth/login` に画面を登録し、既存の `returnUrl` の検証を維持する。登録・管理・招待画面も使う `/auth/passkey-client.js` は共通の登録に残す。
 - `SessionValidator` は有効なアカウント・表示名・セッションを照合し、操作に応じて直近本人確認と全体管理者権限を確認する。確定前照合は現在のDB値を追跡なしで取得する。`SessionService` はセッション識別子の生成・ハッシュ化とセッションの作成・失効を担当し、固定期限の計算は `SessionLifetime` が担う。家計簿APIに既にあるセッションの有効性再確認は `SessionService.IsCurrentAsync` を呼び、同じScoped DbContextで追跡なしに照合する。再確認する時点と業務権限の判定は呼出元が持つ。
-- `EnrollmentInvitationService` はCLIとWebに共通する登録招待の対象・用途・期限・失効・発行を担当する。操作単位の認可、再送、トランザクション、確定は機能Serviceに置く。
+- `EnrollmentInvitationService` はCLIとWebに共通する登録招待の対象・用途・期限・失効・発行を担当する。保存用の `EnrollmentCode` と `AuthDbContext.EnrollmentCodes` は認証ライブラリの内部に置き、初期管理者作成などを行うホストには発行結果の `IssuedEnrollmentInvitation` を返す。操作単位の認可、再送、トランザクション、確定は機能Serviceに置く。
 - 認証Endpointは入力、認証ポリシー、検証済み本人の受け渡し、チャレンジ／セッションCookie、応答を担当する。パスキーの署名・証明検証はIdentityへ委譲し、そこで必要なHTTPコンテキストを渡す。保存先障害の分類を共用し、OAuth・認証API・業務APIは各HTTP境界で既存形式へ変換する。
 
 ### 認証APIの適合順序
