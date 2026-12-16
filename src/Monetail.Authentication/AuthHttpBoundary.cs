@@ -40,7 +40,7 @@ internal static class AuthHttpBoundary
 
         var encoded = IsEncoded(http.Request);
         if (endpoint.Metadata.Contains(typeof(AuthRequestFilter)) &&
-            await http.RequestServices.GetRequiredService<AuthRequestFilter>().CheckAuthAsync(http, encoded) is { } failure)
+            await http.RequestServices.GetRequiredService<AuthRequestFilter>().CheckAuthAsync(http) is { } failure)
         {
             await failure.ExecuteAsync(http);
             return;
