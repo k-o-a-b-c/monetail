@@ -12,12 +12,12 @@ public static class TransferEndpoints
     {
         app.MapGet("/ledgers/{ledgerId}/transfer-suggestions", async (string ledgerId, HttpContext http, LedgerManagementService service) =>
             Results.Ok(await service.TransferSuggestionsAsync(ReceiptPayload.Uuid(ledgerId, "ledgerId"), http.Request.Query,
-                (CurrentSession)http.Items[typeof(CurrentSession)]!, http.RequestAborted)))
+                http.GetCurrentSession(), http.RequestAborted)))
             .RequireAuthorization().WithBusinessFormat().AddBusinessAuthRequestFilter().AddEndpointFilter<LedgerApiFilter>()
             .RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         app.MapGet("/ledgers/{ledgerId}/transfer-autofill", async (string ledgerId, HttpContext http, LedgerManagementService service) =>
             Results.Ok(await service.TransferAutofillAsync(ReceiptPayload.Uuid(ledgerId, "ledgerId"), http.Request.Query,
-                (CurrentSession)http.Items[typeof(CurrentSession)]!, http.RequestAborted)))
+                http.GetCurrentSession(), http.RequestAborted)))
             .RequireAuthorization().WithBusinessFormat().AddBusinessAuthRequestFilter().AddEndpointFilter<LedgerApiFilter>()
             .AddEndpointFilter(WithPublicPermissionIdsAsync).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         var routes = app.MapGroup("/ledgers/{ledgerId}/transfers").RequireAuthorization()
@@ -25,31 +25,31 @@ public static class TransferEndpoints
             .AddEndpointFilter(WithPublicPermissionIdsAsync);
         routes.MapGet("", async (string ledgerId, HttpContext http, LedgerManagementService service, IDataProtectionProvider protection) =>
             Results.Ok(await service.ListTransfersAsync(ReceiptPayload.Uuid(ledgerId, "ledgerId"), http.Request.Query, protection,
-                (CurrentSession)http.Items[typeof(CurrentSession)]!, http.RequestAborted)))
+                http.GetCurrentSession(), http.RequestAborted)))
             .RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         routes.MapPost("", async (string ledgerId, HttpContext http, LedgerManagementService service) =>
         {
             var ledger = ReceiptPayload.Uuid(ledgerId, "ledgerId");
             var result = (TransferCreatedResult)await service.CreateTransferAsync(ledger,
-                await LedgerPayload.ReadAsync(http, TransferCreateInput.Fields), (CurrentSession)http.Items[typeof(CurrentSession)]!, http.RequestAborted);
+                await LedgerPayload.ReadAsync(http, TransferCreateInput.Fields), http.GetCurrentSession(), http.RequestAborted);
             http.Response.Headers.Location = $"/ledgers/{ledger:D}/transfers/{result.TransferId:D}";
             return Results.StatusCode(201);
         }).WithMetadata(new BusinessBodyPolicy(BusinessBody.NoSuccess)).RequireRateLimiting(LedgerRateLimits.WritePolicy);
         routes.MapPut("/{transferId}", async (string ledgerId, string transferId, HttpContext http, LedgerManagementService service) =>
         {
             await service.UpdateTransferAsync(ReceiptPayload.Uuid(ledgerId, "ledgerId"), ReceiptPayload.Uuid(transferId, "transferId"),
-                await LedgerPayload.ReadAsync(http, TransferUpdateInput.Fields), (CurrentSession)http.Items[typeof(CurrentSession)]!, http.RequestAborted);
+                await LedgerPayload.ReadAsync(http, TransferUpdateInput.Fields), http.GetCurrentSession(), http.RequestAborted);
             return Results.NoContent();
         }).WithMetadata(new BusinessBodyPolicy(BusinessBody.NoSuccess)).RequireRateLimiting(LedgerRateLimits.WritePolicy);
         routes.MapDelete("/{transferId}", async (string ledgerId, string transferId, HttpContext http, LedgerManagementService service) =>
         {
             await service.DeleteTransferAsync(ReceiptPayload.Uuid(ledgerId, "ledgerId"), ReceiptPayload.Uuid(transferId, "transferId"),
-                await LedgerPayload.ReadAsync(http, TransferDeleteInput.Fields), (CurrentSession)http.Items[typeof(CurrentSession)]!, http.RequestAborted);
+                await LedgerPayload.ReadAsync(http, TransferDeleteInput.Fields), http.GetCurrentSession(), http.RequestAborted);
             return Results.NoContent();
         }).WithMetadata(new BusinessBodyPolicy(BusinessBody.NoSuccess)).RequireRateLimiting(LedgerRateLimits.WritePolicy);
         routes.MapGet("/{transferId}", async (string ledgerId, string transferId, HttpContext http, LedgerManagementService service) =>
             Results.Ok(await service.GetTransferAsync(ReceiptPayload.Uuid(ledgerId, "ledgerId"), ReceiptPayload.Uuid(transferId, "transferId"),
-                (CurrentSession)http.Items[typeof(CurrentSession)]!, http.RequestAborted)))
+                http.GetCurrentSession(), http.RequestAborted)))
             .RequireRateLimiting(LedgerRateLimits.ReadPolicy);
     }
 

@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.AspNetCore.TestHost;
@@ -23,6 +24,28 @@ namespace Monetail.Api.Tests;
 
 public sealed class AuthLibraryTests
 {
+    [Fact]
+    public void CurrentSessionAccessorReturnsTheValidatedSession()
+    {
+        var http = new DefaultHttpContext();
+        var session = new CurrentSession(new AuthSession { AuthUserId = "test-account" }, "テスト利用者");
+        http.Items[typeof(CurrentSession)] = session;
+
+        Assert.Same(session, http.GetCurrentSession());
+        Assert.True(http.TryGetCurrentSession(out var current));
+        Assert.Same(session, current);
+    }
+
+    [Fact]
+    public void CurrentSessionAccessorHandlesARequestWithoutAValidatedSession()
+    {
+        var http = new DefaultHttpContext();
+
+        Assert.False(http.TryGetCurrentSession(out var current));
+        Assert.Null(current);
+        Assert.Throws<InvalidOperationException>(() => http.GetCurrentSession());
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
