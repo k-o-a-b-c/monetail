@@ -23,7 +23,7 @@ function normalizeSavedText(value) {
 }
 
 // 匿名・ログイン後の本人に対応するCSRFトークンを、その操作直前に取得する。
-async function send(path, body, method = "POST", { idempotencyKey, readSuccess } = {}) {
+async function sendWithCsrf(path, body, method = "POST", idempotencyKey) {
     const csrfResponse = await fetch("/auth/csrf", { credentials: "same-origin", cache: "no-store" });
     if (!csrfResponse.ok) throw new Error("認証処理を利用できません。時間をおいてやり直してください。");
     const { token } = await csrfResponse.json();
@@ -34,7 +34,11 @@ async function send(path, body, method = "POST", { idempotencyKey, readSuccess }
         headers["Content-Type"] = "application/json";
         request.body = JSON.stringify(body);
     }
-    const response = await fetch(path, request);
+    return fetch(path, request);
+}
+
+async function send(path, body, method = "POST", { idempotencyKey, readSuccess } = {}) {
+    const response = await sendWithCsrf(path, body, method, idempotencyKey);
     if (!response.ok) {
         if (response.status === 429) {
             const error = new Error("操作が続いています。時間をおいてやり直してください。");
@@ -48,9 +52,6 @@ async function send(path, body, method = "POST", { idempotencyKey, readSuccess }
             ? "既にログインしています。ログアウトしてからやり直してください。"
             : "操作を完了できませんでした。もう一度お試しください。");
         error.status = response.status;
-        if (!path.startsWith("/auth/") && !path.startsWith("/admin/")) {
-            try { error.code = (await response.json()).code; } catch { /* 業務APIでも本文なしの境界拒否を扱う。 */ }
-        }
         throw error;
     }
     if (readSuccess) return readSuccess(response);
@@ -113,5 +114,5 @@ async function authenticate(path, body) {
     await send(`${path}/verify`, { credential: credential.toJSON() });
 }
 
-window.AuthPasskeys = Object.freeze({ normalizeSavedText, send, createCredential, authenticate, continueAuthorization, authorizationTarget, readCurrentAccount, needsRecentVerification, explainForbidden });
+window.AuthPasskeys = Object.freeze({ normalizeSavedText, send, sendWithCsrf, createCredential, authenticate, continueAuthorization, authorizationTarget, readCurrentAccount, needsRecentVerification, explainForbidden });
 })();

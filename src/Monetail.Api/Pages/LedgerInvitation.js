@@ -37,17 +37,27 @@ async function run(action) {
 async function showPreview() {
     if (!state || state.pending) { if (state?.pending) unknown(); return; }
     const viewer = await me(); if (!viewer) return;
-    try {
-        const result = await window.AuthPasskeys.send("/ledger-invitations/preview", { token: state.token });
-        if (!uuid(result.ledgerId) || typeof result.ledgerName !== "string" || !["valid", "already_member"].includes(result.status)) throw new Error();
-        previewAccount = viewer.authUserId; preview = result; el("ledger-name").textContent = result.ledgerName;
-        if (result.status === "already_member") { clear(); buttons(); message("この家計簿には参加済みです。"); }
-        else { buttons("accept"); message(`「${result.ledgerName}」に参加しますか？`); }
-    } catch (error) {
-        if (error.status === 401) { loginAction(); message("ログインしてください。"); }
-        else if ([400, 404, 409].includes(error.status)) { clear(); buttons(); el("back").hidden = true; message(({ invitation_used: "この招待リンクは使用済みです。", invitation_expired: "招待の期限が切れています。", invitation_revoked: "無効な招待です。" })[error.code] ?? "無効な招待です。"); }
-        else throw error;
+    const response = await window.AuthPasskeys.sendWithCsrf("/ledger-invitations/preview", { token: state.token });
+    if (response.status === 401) {
+        loginAction();
+        message("ログインしてください。");
+        return;
     }
+    if ([400, 404, 409].includes(response.status)) {
+        let code;
+        try { code = (await response.json())?.code; } catch { /* 本文なしの境界拒否も扱う。 */ }
+        clear();
+        buttons();
+        el("back").hidden = true;
+        message(({ invitation_used: "この招待リンクは使用済みです。", invitation_expired: "招待の期限が切れています。", invitation_revoked: "無効な招待です。" })[code] ?? "無効な招待です。");
+        return;
+    }
+    if (!response.ok) throw new Error();
+    const result = await response.json();
+    if (!uuid(result.ledgerId) || typeof result.ledgerName !== "string" || !["valid", "already_member"].includes(result.status)) throw new Error();
+    previewAccount = viewer.authUserId; preview = result; el("ledger-name").textContent = result.ledgerName;
+    if (result.status === "already_member") { clear(); buttons(); message("この家計簿には参加済みです。"); }
+    else { buttons("accept"); message(`「${result.ledgerName}」に参加しますか？`); }
 }
 async function accept() {
     if (!state || (!preview && !state.pending)) return;
@@ -58,14 +68,18 @@ async function accept() {
     try { save(); } catch { buttons(); message("一時保存できないため参加処理を進められません。"); return; }
     unknown();
     try {
-        const result = await window.AuthPasskeys.send("/ledger-invitations/accept", { token: state.token });
+        const response = await window.AuthPasskeys.sendWithCsrf("/ledger-invitations/accept", { token: state.token });
+        if (response.status === 401) {
+            loginAction();
+            message("ログインしてから参加状況を確認してください。");
+            return;
+        }
+        if (!response.ok) return;
+        const result = await response.json();
         if (result.status === "joined" && same(result.ledger?.ledgerId, state.pending.ledgerId)) complete();
         else if (result.status === "already_member" && same(result.ledgerId, state.pending.ledgerId)) complete();
         else unknown();
-    } catch (error) {
-        if (error.status === 401) { loginAction(); message("ログインしてから参加状況を確認してください。"); }
-        else unknown();
-    }
+    } catch { unknown(); }
 }
 async function check() {
     if (!state?.pending || !await me()) return;
