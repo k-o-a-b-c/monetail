@@ -82,14 +82,10 @@ internal static class ApiBodyCoding
             });
         }
 
-        if ((encoded || noRequest || !validAccept) && endpoint.Metadata.Contains(typeof(AuthRequestFilter)))
+        if ((encoded || noRequest || !validAccept) && await http.CheckCookieCsrfBeforeBodyAsync() is { } failure)
         {
-            var auth = http.RequestServices.GetRequiredService<AuthRequestFilter>();
-            if (await auth.CheckAsync(http, encoded) is { } failure)
-            {
-                await format.BoundaryResult(failure).ExecuteAsync(http);
-                return;
-            }
+            await format.BoundaryResult(failure).ExecuteAsync(http);
+            return;
         }
 
         if (encoded)
@@ -234,11 +230,7 @@ internal static class ApiBodyCoding
 
 internal static class BusinessAuthEndpoints
 {
-    internal static TBuilder AddBusinessAuthRequestFilter<TBuilder>(this TBuilder builder) where TBuilder : IEndpointConventionBuilder =>
-        builder.WithMetadata(typeof(AuthRequestFilter)).AddEndpointFilter((invocation, next) =>
-        {
-            var services = invocation.HttpContext.RequestServices;
-            return services.GetRequiredService<AuthRequestFilter>().InvokeAsync(
-                invocation, next, services.GetRequiredService<BusinessResponseFormat>().BoundaryResult);
-        });
+    internal static TBuilder RequireBusinessCsrfProtection<TBuilder>(this TBuilder builder) where TBuilder : IEndpointConventionBuilder =>
+        builder.RequireCookieCsrfProtection(static (http, failure) =>
+            http.RequestServices.GetRequiredService<BusinessResponseFormat>().BoundaryResult(failure));
 }
