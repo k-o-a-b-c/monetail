@@ -102,9 +102,9 @@ public sealed partial class MonetailApiClient
             var result = await ReadMasterAsync(Masters.Capture(generation, token), ledger, operation, token);
             if (result.Confirmation is { } mismatch)
                 await ConfirmAsync(mismatch);
-            if (result.Denial is { } error)
-                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(error);
             Masters.RequirePermissions(generation, ledger, token);
+            if (result.Denial is { } denial)
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(denial.Error);
             return result.Value!;
         }
     }
@@ -123,7 +123,7 @@ public sealed partial class MonetailApiClient
         }
         catch (DefiniteApiResponseException error) when (IsPermissionDenial(error))
         {
-            return new(read, null, Masters.ObserveRead(read, ledger, token, observation: null), error);
+            return new(read, null, Masters.ObserveRead(read, ledger, token, observation: null), (ledger, error));
         }
         return new(read, result, observeSuccess ? Masters.ObserveRead(read, ledger, token, Observe(result)) : null);
     }

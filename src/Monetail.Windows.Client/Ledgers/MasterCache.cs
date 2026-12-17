@@ -48,7 +48,7 @@ internal sealed class MasterCache
         LedgerRequestException? Removal = null);
 
     internal readonly record struct ReadResult<T>(Generation Generation, T? Value, PermissionConfirmation? Confirmation,
-        DefiniteApiResponseException? Denial = null)
+        (Guid Ledger, DefiniteApiResponseException Error)? Denial = null)
         where T : class;
 
     private Entry For(Guid ledger)
@@ -486,8 +486,13 @@ internal sealed class MasterCache
             Check(generation, token);
             if (confirmed is { } confirmation)
                 AcceptPermissionResult(confirmation, result.Confirmation!.Ledger, token);
-            if (result.Denial is { } error)
-                ExceptionDispatchInfo.Throw(error);
+            if (result.Denial is { } denial)
+            {
+                // 一連の取得では権限を確認できた場合に限り業務上の拒否を返す。
+                if (confirmDenial)
+                    RequirePermissions(result.Generation, denial.Ledger, token);
+                ExceptionDispatchInfo.Throw(denial.Error);
+            }
             if (ledger is Guid id && confirm is not null)
                 RequirePermissions(generation, id, token);
             return slot.Value ?? result.Value!;
