@@ -212,6 +212,7 @@ public sealed class AuthLibraryTests
     [InlineData(false, false, "Public", true)]
     [InlineData(true, false, null, false)]
     [InlineData(true, false, "Public", false)]
+    [InlineData(false, false, "Public", false)]
     public async Task AuthenticationRunsInAHostWithItsOwnIdentityAndNoBusinessModel(bool useDefaultLoginPage,
         bool useDesktopOAuth, string? customRegistrationMode, bool useDefaultAccountManagementPage)
     {
