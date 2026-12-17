@@ -61,10 +61,11 @@ try {
     }
 
     await command("WebAuthn.enable");
-    await command("WebAuthn.addVirtualAuthenticator", { options: {
+    const addAuthenticator = () => command("WebAuthn.addVirtualAuthenticator", { options: {
         protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true,
         isUserVerified: true, automaticPresenceSimulation: true
     } });
+    const { authenticatorId } = await addAuthenticator();
 
     async function openPage(url, pathname, ready) {
         const navigation = await command("Page.navigate", { url });
@@ -75,10 +76,12 @@ try {
             " && document.readyState === 'complete' && !!window.AuthPasskeys && (" + ready + ")"));
     }
     const click = id => evaluate("document.getElementById(" + JSON.stringify(id) + ").click()");
-    const whoami = () => evaluate("(async () => {" +
-        "const response = await fetch('/sample/whoami', { cache: 'no-store' });" +
+    const readAccount = path => evaluate("(async () => {" +
+        "const response = await fetch(" + JSON.stringify(path) + ", { cache: 'no-store' });" +
         "return { status: response.status, user: response.ok ? await response.json() : null };" +
         "})()");
+    const whoami = () => readAccount("/sample/whoami");
+    const passkeyCount = () => evaluate("document.getElementById('passkey-list').children.length");
 
     await openPage(invitation, "/auth/enroll", "!document.getElementById('enrollment-form').hidden");
     await evaluate("document.getElementById('display-name').value = " + JSON.stringify(displayName));
@@ -94,10 +97,37 @@ try {
     assert.equal(authenticated.user?.displayName, displayName);
     assert.ok(/^[0-9a-f-]{36}$/i.test(authenticated.user?.authUserId), "Expected the authenticated account ID.");
 
+    assert.equal(await passkeyCount(), 1, "Expected exactly one passkey before adding another.");
+    const beforeVerification = await readAccount("/auth/me");
+    assert.equal(beforeVerification.status, 200);
+    const verifiedAt = Date.parse(beforeVerification.user.verifiedAtUtc);
+    assert.ok(Number.isFinite(verifiedAt), "Expected the initial verification time.");
+    await until("clock advanced beyond the initial verification", () => Date.now() > verifiedAt);
+
+    await click("reauthenticate");
+    await until("reauthentication completed", async () => {
+        if (!await evaluate("!document.getElementById('reauthenticate').disabled")) return false;
+        const current = await readAccount("/auth/me");
+        return current.status === 200 && Date.parse(current.user.verifiedAtUtc) > verifiedAt;
+    });
+    const afterVerification = await readAccount("/auth/me");
+    assert.equal(afterVerification.user.authUserId, authenticated.user.authUserId);
+    assert.equal(afterVerification.user.expiresAtUtc, beforeVerification.user.expiresAtUtc,
+        "Reauthentication must not extend the session.");
+
+    // 既存のパスキーはサーバーに残し、別の認証器に2本目を作る。
+    await command("WebAuthn.removeVirtualAuthenticator", { authenticatorId });
+    await addAuthenticator();
+    await click("add-passkey");
+    await until("second passkey added", async () => (await passkeyCount()) === 2 && await evaluate(
+        "!document.getElementById('add-passkey').disabled && " +
+        "document.getElementById('message').textContent.includes('パスキーを追加しました。')"));
+    assert.deepEqual(await whoami(), authenticated, "Adding a passkey must keep the same authenticated account.");
+
     await click("logout");
     await until("signed-out UI", () => evaluate("document.getElementById('message').textContent === 'ログアウトしました。'"));
     assert.equal((await whoami()).status, 401, "The protected API must refuse the browser again after logout.");
-    console.log("Browser authentication: new passkey registered; protected API returned 401 → 200 → 401.");
+    console.log("Browser authentication: registered, signed in, verified again, added a second passkey, signed out; protected API returned 401 → 200 → 401.");
 } finally {
     socket.close();
 }
