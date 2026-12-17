@@ -1,3 +1,4 @@
+using Microsoft.UI.Dispatching;
 using Monetail.Windows.Authentication;
 using Monetail.Windows.Presentation.Management;
 using Monetail.Windows.Presentation.Receipts;
@@ -142,6 +143,7 @@ public partial class App
         await CheckReceiptRecoveryIdentity();
         await CheckReceiptRecoveryPermissions();
         await CheckReceiptRecoveryCancellation();
+        await CheckQueuedEditorPositionRecovery(receipt: true);
     }
     private async Task CheckReceiptMasterRetry()
     {
@@ -322,6 +324,83 @@ public partial class App
         object? State(string name) => typeof(MainWindow).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(original);
         Check(State("receiptEditor") is null && closingModel.Context is null && closingModel.DetailInput is null && Equals(State("closed"), true) && server.Writes == 0,
             "再認証中の終了は編集・未反映下書き・復帰情報を破棄し、自動保存しない");
+    }
+
+    private async Task CheckQueuedEditorPositionRecovery(bool receipt)
+    {
+        using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
+        var server = new ReceiptRecoveryServer(fixture);
+        var root = await OpenSyntheticWindow(fixture);
+        await StartSyntheticAsync();
+        var currentWindow = window ?? throw new InvalidOperationException("編集Windowがありません。");
+        if (receipt)
+            await currentWindow.OpenReceiptEditorAsync(null);
+        else
+            await currentWindow.OpenTransferEditorAsync(null);
+        var page = receipt ? (Page?)CurrentReceiptPage : CurrentTransferPage;
+        if (page is null)
+            throw new InvalidOperationException("入力Pageがありません。");
+        object? SavedPosition() => page.GetType().GetField("position", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(page);
+        Task LoginAsync() => receipt ? CompleteReceiptLogin(fixture, root) : CompleteTransferLogin(fixture, root);
+        var memo = Find<TextBox>(root, receipt ? "ReceiptMemo" : "TransferMemo");
+        var scroll = Find<ScrollViewer>(root, receipt ? "ReceiptInputScroller" : "TransferInputScroller");
+        memo.Text = "入力と文字選択を保持する";
+        await ActivateReceiptInputWindowAsync();
+        await FocusTransferControl(memo);
+        memo.Select(2, 3);
+        await Settle();
+        var offset = scroll.VerticalOffset;
+
+        await ExpireReceiptLogin(fixture);
+        var original = SavedPosition() ?? throw new InvalidOperationException("初回の位置が保持されていません。");
+        server.FailAt = "people";
+        await LoginAsync();
+        await Settle();
+        Check(ReferenceEquals(original, SavedPosition()), "再取得失敗時は表示できても初回の保持位置を残す");
+        server.FailAt = null;
+
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var people = fixture.PeopleHandler ?? throw new InvalidOperationException("人物応答がありません。");
+        fixture.PeopleHandler = async (request, token) =>
+        {
+            entered.TrySetResult();
+            await release.Task;
+            return await people(request, token);
+        };
+
+        DispatcherQueueHandler? pending = null;
+        var resume = receipt ? CurrentReceiptPage!.ResumeAsync(default, restore => pending = restore)
+            : CurrentTransferPage!.ResumeAsync(default, restore => pending = restore);
+        await Wait(() => entered.Task.IsCompleted);
+        Check(pending is null && ReferenceEquals(original, SavedPosition()), "マスタの応答前には表示復元を予約しない");
+        release.SetResult();
+        await resume;
+        fixture.PeopleHandler = people;
+        var oldRestore = pending ?? throw new InvalidOperationException("表示復元が予約されていません。");
+        Check(ReferenceEquals(original, SavedPosition()), "Dispatcherの復元予約だけでは保持位置を破棄しない");
+
+        memo.Select(0, 1);
+        await ExpireReceiptLogin(fixture);
+        var selection = (memo.SelectionStart, memo.SelectionLength);
+        var staleOffset = scroll.VerticalOffset;
+        var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!page.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            try { oldRestore(); }
+            finally { drained.SetResult(); }
+        }))
+            throw new InvalidOperationException("旧復元をDispatcherへ投入できません。");
+        await drained.Task;
+        Check(Visible(root, "LoginPage") && ReferenceEquals(original, SavedPosition()) &&
+            (memo.SelectionStart, memo.SelectionLength) == selection && scroll.VerticalOffset == staleOffset,
+            "二度目の401後に旧Dispatcher処理が動いても、表示を変更せず初回位置を保持する");
+
+        await LoginAsync();
+        await Wait(() => SavedPosition() is null && ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), memo) &&
+            memo.SelectionStart == 2 && memo.SelectionLength == 3 && Math.Abs(offset - scroll.VerticalOffset) < 1);
+        Check(memo.Text == "入力と文字選択を保持する" && server.Writes == 0,
+            "現在の試行が最初の位置を復元してから保持を終了し、入力や保存状態を変えない");
     }
 
     private sealed class ReceiptRecoveryServer

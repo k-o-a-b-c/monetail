@@ -129,6 +129,7 @@ public partial class App
         await CheckTransferUnknownRecovery();
         await CheckTransferNotFoundRecovery();
         await CheckTransferRecoveryCancellation();
+        await CheckQueuedEditorPositionRecovery(receipt: false);
     }
 
     private async Task CheckTransferRawRecovery(bool retryMasters = true)
