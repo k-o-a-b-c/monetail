@@ -162,6 +162,7 @@ public sealed partial class ReceiptEditorPage
         RefreshRecovery();
         if (position is not { } saved)
             return;
+        saved.Retained = true;
         var completed = loaded && !model.ShowRetryMasters;
         if (schedule is null)
             DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, Restore);

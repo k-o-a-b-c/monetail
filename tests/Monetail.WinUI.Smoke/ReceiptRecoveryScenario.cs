@@ -345,14 +345,24 @@ public partial class App
         var memo = Find<TextBox>(root, receipt ? "ReceiptMemo" : "TransferMemo");
         var scroll = Find<ScrollViewer>(root, receipt ? "ReceiptInputScroller" : "TransferInputScroller");
         memo.Text = "入力と文字選択を保持する";
+        var input = receipt ? memo : Find<TextBox>(root, "TransferAmount");
+        if (!receipt)
+            input.Text = "123456";
         await ActivateReceiptInputWindowAsync();
-        await FocusTransferControl(memo);
-        memo.Select(2, 3);
         await Settle();
-        var offset = scroll.VerticalOffset;
+        await FocusTransferControl(input);
+        scroll.UpdateLayout();
+        // 末尾のレイアウト変化と区別できる位置を確定させてから退避する。
+        var offset = Math.Min(20, scroll.ScrollableHeight);
+        scroll.ChangeView(null, offset, null, true);
+        await Wait(() => Math.Abs(offset - scroll.VerticalOffset) < 1);
+        input.Select(2, 3);
 
         await ExpireReceiptLogin(fixture);
         var original = SavedPosition() ?? throw new InvalidOperationException("初回の位置が保持されていません。");
+        object? Captured(string property) => original.GetType().GetProperty(property)?.GetValue(original);
+        Check(ReferenceEquals(Captured("Focus"), input) && Equals(Captured("SelectionStart"), 2) && Equals(Captured("SelectionLength"), 3),
+            $"最初の退避で操作対象のフォーカスと選択を記録する: focus={(Captured("Focus") as FrameworkElement)?.Name}; selection={Captured("SelectionStart")},{Captured("SelectionLength")}");
         server.FailAt = "people";
         await LoginAsync();
         await Settle();
@@ -380,9 +390,9 @@ public partial class App
         var oldRestore = pending ?? throw new InvalidOperationException("表示復元が予約されていません。");
         Check(ReferenceEquals(original, SavedPosition()), "Dispatcherの復元予約だけでは保持位置を破棄しない");
 
-        memo.Select(0, 1);
+        input.Select(0, 1);
         await ExpireReceiptLogin(fixture);
-        var selection = (memo.SelectionStart, memo.SelectionLength);
+        var selection = (input.SelectionStart, input.SelectionLength);
         var staleOffset = scroll.VerticalOffset;
         var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!page.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
@@ -393,12 +403,22 @@ public partial class App
             throw new InvalidOperationException("旧復元をDispatcherへ投入できません。");
         await drained.Task;
         Check(Visible(root, "LoginPage") && ReferenceEquals(original, SavedPosition()) &&
-            (memo.SelectionStart, memo.SelectionLength) == selection && scroll.VerticalOffset == staleOffset,
+            (input.SelectionStart, input.SelectionLength) == selection && scroll.VerticalOffset == staleOffset,
             "二度目の401後に旧Dispatcher処理が動いても、表示を変更せず初回位置を保持する");
 
         await LoginAsync();
-        await Wait(() => SavedPosition() is null && ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), memo) &&
-            memo.SelectionStart == 2 && memo.SelectionLength == 3 && Math.Abs(offset - scroll.VerticalOffset) < 1);
+        try
+        {
+            await Wait(() => SavedPosition() is null && ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), input) &&
+                input.SelectionStart == 2 && input.SelectionLength == 3 && Math.Abs(offset - scroll.VerticalOffset) < 1);
+        }
+        catch (TaskCanceledException error)
+        {
+            var focus = FocusManager.GetFocusedElement(root.XamlRoot) as FrameworkElement;
+            throw new InvalidOperationException(
+                $"現在の試行の位置復元: receipt={receipt}; retained={SavedPosition() is not null}; focus={focus?.Name}; " +
+                $"selection={input.SelectionStart},{input.SelectionLength}; offset={scroll.VerticalOffset}/{offset}; loaded={input.IsLoaded}", error);
+        }
         Check(memo.Text == "入力と文字選択を保持する" && server.Writes == 0,
             "現在の試行が最初の位置を復元してから保持を終了し、入力や保存状態を変えない");
     }
