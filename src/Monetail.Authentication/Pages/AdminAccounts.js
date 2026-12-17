@@ -1,11 +1,11 @@
 "use strict";
 (() => {
-const { normalizeSavedText, send, authenticate, readCurrentAccount, needsRecentVerification, explainForbidden } = window.AuthPasskeys;
+const { normalizeSavedText, send, authenticate, signIn, readCurrentAccount, needsRecentVerification, explainForbidden } = window.AuthPasskeys;
 const el = id => document.getElementById(id);
 const labels = { invited: "招待中", unregistered: "未登録・招待なし", active: "利用中", suspended: "停止中" };
 const states = Object.keys(labels);
 const collator = new Intl.Collator("ja");
-let current, draft, busy = false;
+let current, draft, busy = false, awaitingLogin = false;
 let creationOutcomeUnknown = false;
 
 // 状態はAPIの判定を使い、メモ優先の五十音順とIDで表示順を安定させる。
@@ -35,6 +35,13 @@ async function identity(notice) {
     current = account;
     return true;
 }
+function availableModes(account) {
+    return account.registrationStatus === "invited" ? ["reissue", "cancel", "note"]
+        : account.registrationStatus === "unregistered" ? ["reissue", "note"] : ["note"];
+}
+function accountSummary(account) {
+    return `${account.adminNote || account.displayName || "名称未設定"}（${account.authUserId}）`;
+}
 async function load() {
     let rows;
     try { rows = await read("/admin/accounts"); }
@@ -57,9 +64,7 @@ async function load() {
             const cell = document.createElement("td"); cell.textContent = value; row.append(cell);
         }
         const actions = document.createElement("td");
-        const modes = account.registrationStatus === "invited" ? ["reissue", "cancel", "note"]
-            : account.registrationStatus === "unregistered" ? ["reissue", "note"] : ["note"];
-        for (const mode of modes) {
+        for (const mode of availableModes(account)) {
             const button = document.createElement("button"); button.type = "button";
             button.textContent = { reissue: "再発行", cancel: "取消", note: "メモ編集" }[mode];
             button.disabled = busy; button.addEventListener("click", () => open(mode, account)); actions.append(button);
@@ -67,20 +72,23 @@ async function load() {
         row.append(actions); el("accounts").append(row);
     }
     el("message").textContent = `${rows.length}件のアカウント`;
-    return true;
+    return rows;
 }
 function setBusy(value) {
     busy = value;
     for (const button of document.querySelectorAll("button")) button.disabled = value;
-    el("note").disabled = value;
+    el("note").disabled = value || awaitingLogin;
     el("note").readOnly = creationOutcomeUnknown || draft?.submission !== undefined;
-    el("invite").disabled = value || !current?.isGlobalAdmin;
+    el("invite").disabled = value || awaitingLogin || !current?.isGlobalAdmin;
+    el("reload").disabled = value || awaitingLogin;
+    if (!value && awaitingLogin) el("login-again").focus();
 }
 function open(mode, account) {
-    if (!current?.isGlobalAdmin) return;
+    if (busy || awaitingLogin || !current?.isGlobalAdmin) return;
+    el("operation-details").hidden = false;
     draft = { mode, id: account?.authUserId, accountId: current.authUserId, requestId: mode === "create" ? crypto.randomUUID() : null };
     el("dialog-title").textContent = { create: "新規招待", reissue: "招待を再発行", cancel: "招待を取り消す", note: "招待先メモを編集" }[mode];
-    el("target").textContent = account ? `${account.adminNote || account.displayName || "名称未設定"}（${account.authUserId}）` : "一般ユーザーを招待します。招待の有効期間は7日間です。";
+    el("target").textContent = account ? accountSummary(account) : "一般ユーザーを招待します。招待の有効期間は7日間です。";
     el("note-field").hidden = mode !== "create" && mode !== "note";
     el("note").readOnly = false;
     el("note").value = account?.adminNote ?? "";
@@ -93,7 +101,6 @@ function open(mode, account) {
     (el("note-field").hidden ? el("confirm") : el("note")).focus();
 }
 function errorMessage(error) {
-    if (error.status === 401) return "ログインが失効しました。別タブで同じアカウントにログインし直し、再試行してください。入力は保持しています。";
     if (error.status === 409) return "対象の状態が変わったため操作できません。一覧を確認してください。入力は保持しています。";
     if (error.status === 422) {
         const guidance = "この要求IDでは操作できません。一覧を確認してください。新規作成する場合はダイアログを開き直してください。";
@@ -118,17 +125,45 @@ function discardChangedAccount(text) {
     clearAccountList();
     el("message").textContent = text;
 }
+function clearIssuedInvitation() {
+    el("invitation-url").value = "";
+    el("issued").hidden = true;
+}
 function stopForPermissionLoss(notice) {
-    // 入力はダイアログに残し、権限が戻ってもこの操作は再送できないようにする。
     draft = null;
+    creationOutcomeUnknown = false;
+    awaitingLogin = false;
+    el("operation-details").hidden = true;
+    el("target").textContent = "";
+    el("note").value = "";
     el("confirm").hidden = true;
     el("verify").hidden = true;
+    el("login-again").hidden = true;
+    clearIssuedInvitation();
     clearAccountList();
     notice.textContent = "全体管理者の権限がありません。";
 }
+function requireLogin(notice) {
+    clearAccountList();
+    if (!el("issued").hidden) {
+        el("dialog-message").textContent = "招待は発行済みです。ログインの失効によりURLを非表示にしました。";
+    }
+    clearIssuedInvitation();
+    el("operation-details").hidden = true;
+    const message = "ログインが失効しました。";
+    if (!draft) {
+        notice.textContent = message + "ログインし直してください。";
+        return;
+    }
+    awaitingLogin = true;
+    el("confirm").hidden = true;
+    el("verify").hidden = true;
+    el("login-again").hidden = false;
+    el("dialog-message").textContent = message + "同じアカウントでログインし直すと、入力を確認して続けられます。";
+}
 function showOperationError(error, notice) {
-    if (error.status === 401) clearAccountList();
-    notice.textContent = errorMessage(error);
+    if (error.status === 401) requireLogin(notice);
+    else notice.textContent = errorMessage(error);
 }
 function showForbidden(recovery, notice) {
     if (recovery.reason === "differentAccount") {
@@ -139,8 +174,45 @@ function showForbidden(recovery, notice) {
         stopForPermissionLoss(notice);
         return;
     }
-    if (recovery.reason === "signedOut") clearAccountList();
-    notice.textContent = recovery.message;
+    if (recovery.reason === "signedOut") requireLogin(notice);
+    else notice.textContent = recovery.message;
+}
+
+async function loginAgain() {
+    if (busy || !awaitingLogin || !draft) return;
+    setBusy(true);
+    const notice = el("dialog-message");
+    notice.textContent = "端末でパスキーを選んでログインしてください。";
+    try {
+        try { await signIn(); }
+        catch (error) {
+            // 他のタブでログイン済みでも、本人と管理権限の照合を省かない。
+            if (error.status !== 409) throw error;
+        }
+        if (!await identity(notice)) return;
+        const rows = await load();
+        if (!rows) return;
+        if (draft.id) {
+            const target = rows.find(account => account.authUserId === draft.id);
+            if (!target || !availableModes(target).includes(draft.mode)) {
+                el("operation").close();
+                el("message").textContent = "対象の状態が変わったため操作を中止しました。一覧を確認してください。";
+                return;
+            }
+            el("target").textContent = accountSummary(target);
+        }
+        awaitingLogin = false;
+        el("operation-details").hidden = false;
+        el("login-again").hidden = true;
+        el("confirm").hidden = false;
+        notice.textContent = "ログインし直しました。内容を確認して操作してください。";
+    } catch (error) {
+        clearAccountList();
+        notice.textContent = error.name === "NotAllowedError" || error.name === "AbortError"
+            ? "ログインを中止しました。もう一度お試しください。"
+            : "ログインまたは認証状態の確認ができませんでした。もう一度お試しください。";
+    } finally { setBusy(false); }
+    if (!awaitingLogin) el("confirm").focus();
 }
 
 async function readCreationResult(response) {
@@ -181,7 +253,7 @@ async function createAccount(note) {
 }
 
 async function perform(verifyOnly = false) {
-    if (busy || !draft || (verifyOnly ? el("verify").hidden : el("confirm").hidden)) return;
+    if (busy || awaitingLogin || !draft || (verifyOnly ? el("verify").hidden : el("confirm").hidden)) return;
     const note = el("note").value;
     if (!draft.submission && normalizeSavedText(note).length > 100) { el("dialog-message").textContent = "招待先メモは100文字以内で入力してください。"; return; }
     setBusy(true); el("verify").hidden = true;
@@ -241,6 +313,7 @@ async function perform(verifyOnly = false) {
 el("invite").addEventListener("click", () => open("create"));
 el("operation-form").addEventListener("submit", event => { event.preventDefault(); return perform(); });
 el("verify").addEventListener("click", () => perform(true));
+el("login-again").addEventListener("click", loginAgain);
 function canCloseOperation() {
     return !busy && (!creationOutcomeUnknown || window.confirm("既にアカウントが作成されている可能性があります。閉じるとこの要求は再試行できなくなります。閉じますか？"));
 }
@@ -249,16 +322,21 @@ el("operation").addEventListener("cancel", event => { if (!canCloseOperation()) 
 el("operation").addEventListener("close", () => {
     draft = null;
     creationOutcomeUnknown = false;
-    el("invitation-url").value = "";
-    el("issued").hidden = true;
+    awaitingLogin = false;
+    el("login-again").hidden = true;
+    clearIssuedInvitation();
+    el("target").textContent = "";
     el("note").value = "";
+    setBusy(false);
 });
 el("copy").addEventListener("click", async () => {
+    if (el("issued").hidden) return;
     try { await navigator.clipboard.writeText(el("invitation-url").value); el("dialog-message").textContent = "コピーしました。送付先を限定してください。"; }
     catch { el("dialog-message").textContent = "コピーできませんでした。招待URLを選択してコピーしてください。"; }
 });
 el("reload").addEventListener("click", () => refresh());
 async function refresh() {
+    if (busy || awaitingLogin) return;
     setBusy(true);
     const notice = el("message");
     try { if (await identity(notice)) await load(); }

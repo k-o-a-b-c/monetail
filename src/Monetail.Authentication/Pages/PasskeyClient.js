@@ -114,5 +114,11 @@ async function authenticate(path, body) {
     await send(`${path}/verify`, { credential: credential.toJSON() });
 }
 
-window.AuthPasskeys = Object.freeze({ normalizeSavedText, send, sendWithCsrf, createCredential, authenticate, continueAuthorization, authorizationTarget, readCurrentAccount, needsRecentVerification, explainForbidden });
+async function signIn() {
+    let timeZone = null;
+    try { timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { /* サーバーの地域へ補完する。 */ }
+    await authenticate("/auth/login", { timeZone });
+}
+
+window.AuthPasskeys = Object.freeze({ normalizeSavedText, send, sendWithCsrf, createCredential, authenticate, signIn, continueAuthorization, authorizationTarget, readCurrentAccount, needsRecentVerification, explainForbidden });
 })();
