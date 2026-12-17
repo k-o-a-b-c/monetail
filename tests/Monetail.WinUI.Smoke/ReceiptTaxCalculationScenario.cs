@@ -150,15 +150,33 @@ public partial class App
         {
             var categories = new CategoryServer(); fixture.CategoriesHandler = categories.HandleAsync;
             var payments = new PaymentServer(); fixture.UsePaymentPermissions(payments); fixture.PaymentsHandler = payments.HandleAsync;
-            var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously); var cancelled = false;
-            fixture.TaxRatesHandler = (_, token) => { token.Register(() => cancelled = true); return pending.Task; };
-            var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync(); var opening = window!.OpenReceiptEditorAsync(null);
+            var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+            CancellationToken shared = default;
+            fixture.TaxRatesHandler = (_, token) =>
+            {
+                if (fixture.TaxRatesRequests != 1)
+                    return Task.FromResult(TaxHistoryResponse());
+                shared = token;
+                return pending.Task;
+            };
+            var root = await OpenSyntheticWindow(fixture);
+            await StartSyntheticAsync();
+            var opening = window!.OpenReceiptEditorAsync(null);
             await Wait(() => fixture.TaxRatesRequests == 1);
             var openingProgress = Find<ProgressRing>(root, "ReceiptOpenProgress");
-            await InvokeAsync(() => Find<Button>(root, "SettingsButton")); await Wait(() => Visible(root, "ManagementPage"));
-            pending.SetResult(TaxHistoryResponse()); await opening;
-            Check(cancelled && ReceiptEditing is null && !openingProgress.IsActive && Visible(root, "ManagementPage"),
-                "税率取得中の離脱は中断し、取消を無視した旧応答も入力画面へ適用しない");
+            await InvokeAsync(() => Find<Button>(root, "SettingsButton"));
+            await Wait(() => Visible(root, "ManagementPage"));
+            await opening;
+            Check(!shared.IsCancellationRequested && ReceiptEditing is null && !openingProgress.IsActive,
+                "税率取得中の離脱は画面の待機を終了し、共有通信を継続する");
+
+            pending.SetResult(TaxHistoryResponse());
+            await InvokeAsync(() => Find<Button>(root, "RecordButton"));
+            await Wait(() => Visible(root, "HomePage"));
+            Check(ReceiptEditing is null, "離脱した開く操作の税率応答で編集画面を開かない");
+            await window.OpenReceiptEditorAsync(null);
+            Check(ReceiptEditing is not null && fixture.TaxRatesRequests == 1,
+                "同じ認証と家計簿で開き直したときは先に開始した税率取得を再利用する");
         }
         using (var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true })
         {
