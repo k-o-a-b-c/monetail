@@ -28,7 +28,7 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
 
     private readonly Guid ledgerId;
     private MonetailApiClient? client;
-    private CancellationTokenSource? masterLifetime;
+    private CancellationToken windowLifetime;
 
     public RecordHomeViewModel(RecordSearchState search, ReceiptListViewModel receipts, TransferListViewModel transfers)
     {
@@ -42,17 +42,19 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
     {
         this.ledgerId = ledgerId;
         client = api;
-        masterLifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
+        windowLifetime = token;
         Search = new(today);
         Receipts = new(async (query, cancellation) =>
         {
-            var current = await GetMastersAsync(cancellation);
-            return await current.ListReceiptsAsync(ledgerId, query, cancellation);
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellation, windowLifetime);
+            var current = await GetMastersAsync(wait.Token);
+            return await current.ListReceiptsAsync(ledgerId, query, wait.Token);
         }, Search, id => client?.PaymentName(ledgerId, id) ?? "支払方法名未取得");
         Transfers = new(async (query, cancellation) =>
         {
-            var current = await GetMastersAsync(cancellation);
-            return await current.ListTransfersAsync(ledgerId, query, cancellation);
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellation, windowLifetime);
+            var current = await GetMastersAsync(wait.Token);
+            return await current.ListTransfersAsync(ledgerId, query, wait.Token);
         }, Search, id => client?.PaymentName(ledgerId, id) ?? "支払方法名未取得");
         MastersChanged(ledgerId);
     }
@@ -63,21 +65,17 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
         if (disposed || client is null || ReferenceEquals(client, api))
             return;
         Suspend();
-        masterLifetime?.Cancel();
-        masterLifetime?.Dispose();
-        masterLifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
+        windowLifetime = token;
         client = api;
     }
 
     private async Task<MonetailApiClient> GetMastersAsync(CancellationToken token)
     {
         var current = client ?? throw new InvalidOperationException();
-        var shared = masterLifetime?.Token ?? new CancellationToken(true);
+        await current.LoadTransferMastersAsync(ledgerId, token);
         token.ThrowIfCancellationRequested();
-        // 一覧片方の中断は待機だけを取り消し、もう片方も使うマスタ取得を中断しない。
-        await current.LoadTransferMastersAsync(ledgerId, shared).WaitAsync(token);
-        token.ThrowIfCancellationRequested();
-        shared.ThrowIfCancellationRequested();
+        if (!ReferenceEquals(current, client))
+            throw new OperationCanceledException(token);
         return current;
     }
 
@@ -252,9 +250,6 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
         if (disposed)
             return;
         disposed = true;
-        masterLifetime?.Cancel();
-        masterLifetime?.Dispose();
-        masterLifetime = null;
         Receipts.Dispose();
         Transfers.Dispose();
         RetryReceiptRequested = null;

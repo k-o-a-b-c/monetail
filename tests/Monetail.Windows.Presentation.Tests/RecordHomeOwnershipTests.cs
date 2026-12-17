@@ -67,36 +67,41 @@ public sealed class RecordHomeOwnershipTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task DisposalOrWindowCancellationStopsSharedReadWithoutClearingOtherScreensCache(bool windowClosed)
+    public async Task DisposalOrWindowCancellationEndsHomeWaitWithoutCancellingSharedRead(bool windowClosed)
     {
         using var fixture = new Fixture();
         using var window = new CancellationTokenSource();
-        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationToken shared = default;
         fixture.BeforePeople = async token =>
         {
-            try
-            {
-                await Task.Delay(Timeout.Infinite, token);
-            }
-            finally { cancelled.TrySetResult(); }
+            shared = token;
+            await gate.Task.WaitAsync(token);
         };
         var categories = new CategoriesInfo([], Guid.NewGuid(), "Admin");
         fixture.Cache.UpdateCategories(fixture.Cache.Capture(), fixture.Ledger, categories);
         using var home = fixture.Create(window.Token);
-        var read = home.StartAsync(window.Token);
+        var read = home.StartAsync();
         if (windowClosed)
             window.Cancel();
         else
             home.Dispose();
-        await cancelled.Task;
         await read;
+        Assert.False(shared.IsCancellationRequested);
+        Assert.Equal(0, fixture.Count("payment-methods"));
+
+        var other = fixture.Api.LoadTransferMastersAsync(fixture.Ledger, default);
+        gate.SetResult();
+        await other;
         home.Dispose();
         home.Dispose();
         await home.ResumeAsync();
         Assert.Empty(home.Receipts.Rows);
         Assert.Empty(home.Transfers.Rows);
         Assert.Equal(1, fixture.Count("people"));
-        Assert.Equal(0, fixture.Count("payment-methods"));
+        Assert.Equal(1, fixture.Count("payment-methods"));
+        Assert.Equal(0, fixture.Count("receipts"));
+        Assert.Equal(0, fixture.Count("transfers"));
         Assert.Same(categories, fixture.Cache.Categories(fixture.Ledger));
     }
 
@@ -217,7 +222,7 @@ public sealed class RecordHomeOwnershipTests
     }
 
     [Fact]
-    public async Task RebindCancelsOldSharedReadAndRejectsItsLateResult()
+    public async Task RebindEndsOldWaitAndCacheInvalidationCancelsItsSharedRead()
     {
         using var old = new Fixture();
         using var current = new Fixture("new-access");
@@ -247,6 +252,36 @@ public sealed class RecordHomeOwnershipTests
         Assert.Single(home.Transfers.Rows);
         Assert.Single(old.Paths);
         Assert.Equal(4, current.Paths.Count);
+    }
+
+    [Fact]
+    public async Task RebindAloneLeavesOldClientReadAvailableWithoutUpdatingTheNewHome()
+    {
+        using var old = new Fixture();
+        using var current = new Fixture("new-access");
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationToken shared = default;
+        old.BeforePeople = async token =>
+        {
+            shared = token;
+            await gate.Task.WaitAsync(token);
+        };
+        using var home = old.Create();
+        var read = home.StartAsync();
+        home.Rebind(current.Api, CancellationToken.None);
+        await read;
+        Assert.False(shared.IsCancellationRequested);
+
+        await home.StartAsync();
+        var other = old.Api.LoadTransferMastersAsync(old.Ledger, default);
+        gate.SetResult();
+        await other;
+
+        Assert.Equal(1, old.Count("people"));
+        Assert.Equal(0, old.Count("receipts"));
+        Assert.Equal(0, old.Count("transfers"));
+        Assert.Single(home.Receipts.Rows);
+        Assert.Single(home.Transfers.Rows);
     }
 
     [Theory]

@@ -325,6 +325,333 @@ public sealed class LedgerClientTests
     }
 
     [Fact]
+    public async Task WaiterWithConfirmationAvailableCanResolveReadStartedByAnotherOperation()
+    {
+        var payment = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var paymentStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var admin = First with { Role = "Admin" };
+        var confirmations = 0;
+        using var fixture = new Fixture(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (request.Method == HttpMethod.Post)
+                return Task.FromResult(Json(admin));
+            if (path.EndsWith("/people"))
+                return Task.FromResult(Json(new PeopleInfo([], null, "Viewer", Guid.NewGuid())));
+            if (path.EndsWith("/payment-methods"))
+            {
+                paymentStarted.TrySetResult();
+                return payment.Task;
+            }
+            return Task.FromResult(Json(++confirmations == 1 ? First : admin));
+        });
+        await fixture.Api.OpenLedgerAsync(First.LedgerId);
+        var first = fixture.Api.LoadTransferMastersAsync(First.LedgerId, default);
+        await paymentStarted.Task.WaitAsync(TestContext.Current.CancellationToken);
+        var second = fixture.Api.LoadTransferMastersAsync(First.LedgerId, default);
+        payment.SetResult(Json(new PaymentMethodsInfo([], [], null, "Admin")));
+
+        await Assert.ThrowsAsync<ApiConnectionException>(() => first);
+        await second;
+        Assert.Equal(2, confirmations);
+        Assert.Single(fixture.Requests, row => row.Path.EndsWith("/payment-methods"));
+        Assert.Equal(new PeoplePermissions("Admin", null), fixture.Api.LedgerPermissions(First.LedgerId));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task SharedConfirmationSurvivesFirstWaitCancellationAndLateWaiterDoesNotRepeatIt(bool succeeds, bool standalone)
+    {
+        using var cancel = new CancellationTokenSource();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var response = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var confirmations = 0;
+        var admin = First with { Role = "Admin" };
+        using var fixture = new Fixture(request =>
+        {
+            if (request.Method == HttpMethod.Post)
+                return Task.FromResult(Json(admin));
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/people"))
+                return Task.FromResult(Json(new PeopleInfo([], null, "Viewer", Guid.NewGuid())));
+            if (path.EndsWith("/payment-methods"))
+                return Task.FromResult(Json(new PaymentMethodsInfo([], [], null, "Viewer")));
+            if (++confirmations != 1)
+                return Task.FromResult(Json(First));
+            started.SetResult();
+            return response.Task;
+        });
+        await fixture.Api.OpenLedgerAsync(First.LedgerId);
+        var first = fixture.Api.LoadTransferMastersAsync(First.LedgerId, cancel.Token);
+        await started.Task.WaitAsync(TestContext.Current.CancellationToken);
+        cancel.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+
+        Task joined = standalone ? fixture.Api.GetPeopleAsync(First.LedgerId)
+            : fixture.Api.LoadTransferMastersAsync(First.LedgerId, default);
+        response.SetResult(succeeds ? Json(First) : new(HttpStatusCode.ServiceUnavailable));
+        if (succeeds)
+            await joined;
+        else
+            await Assert.ThrowsAsync<ApiConnectionException>(() => joined);
+        var late = fixture.Api.LoadTransferMastersAsync(First.LedgerId, default);
+        if (succeeds)
+            await late;
+        else
+            await Assert.ThrowsAsync<ApiConnectionException>(() => late);
+
+        Assert.Equal(1, confirmations);
+        Assert.Single(fixture.Requests, row => row.Path.EndsWith("/people"));
+        if (!succeeds)
+        {
+            Assert.Null(fixture.Api.CachedPeople(First.LedgerId));
+            await fixture.Api.GetLedgerAsync(First.LedgerId);
+            await fixture.Api.LoadTransferMastersAsync(First.LedgerId, default);
+            Assert.Equal(2, confirmations);
+        }
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK, true)]
+    [InlineData(HttpStatusCode.NotFound, true)]
+    [InlineData(HttpStatusCode.NotFound, false)]
+    public async Task SharedConfirmationAdoptsOnlyCurrentResponse(HttpStatusCode status, bool superseded)
+    {
+        var response = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var admin = First with { Role = "Admin" };
+        using var fixture = new Fixture(request =>
+        {
+            if (request.Method == HttpMethod.Post)
+                return Task.FromResult(Json(admin));
+            if (request.RequestUri!.AbsolutePath.EndsWith("/people"))
+                return Task.FromResult(Json(new PeopleInfo([], null, "Viewer", Guid.NewGuid())));
+            started.SetResult();
+            return response.Task;
+        });
+        await fixture.Api.OpenLedgerAsync(First.LedgerId);
+        var cache = fixture.Api.Masters;
+        MasterCache.Generation generation = default;
+        void CaptureBeforeConfirmation(Guid _, long __) => generation = cache.Capture();
+        cache.Changed += CaptureBeforeConfirmation;
+        var read = fixture.Api.LoadTransferMastersAsync(First.LedgerId, default);
+        await started.Task.WaitAsync(TestContext.Current.CancellationToken);
+        cache.Changed -= CaptureBeforeConfirmation;
+        if (superseded)
+            cache.InvalidateOnMismatch(generation, First.LedgerId, default);
+        response.SetResult(status == HttpStatusCode.OK ? Json(First) : new(status));
+
+        if (superseded)
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read);
+            Assert.True(cache.IsCurrent(generation.Ledger));
+            Assert.Null(cache.Permissions(First.LedgerId));
+        }
+        else
+        {
+            var error = await Assert.ThrowsAsync<LedgerRequestException>(() => read);
+            Assert.Equal(HttpStatusCode.NotFound, error.StatusCode);
+            Assert.False(cache.IsCurrent(generation.Ledger));
+            Assert.Equal(new PeoplePermissions(null, null), cache.Permissions(First.LedgerId));
+        }
+        Assert.Null(cache.People(First.LedgerId));
+        Assert.Single(fixture.Requests, row => row == (HttpMethod.Get, $"/ledgers/{First.LedgerId:N}"));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden, false, false)]
+    [InlineData(HttpStatusCode.NotFound, false, true)]
+    [InlineData(HttpStatusCode.Forbidden, true, true)]
+    [InlineData(HttpStatusCode.NotFound, true, false)]
+    public async Task SharedMasterDenialInvalidatesPermissionWithoutAnEligibleWaiter(HttpStatusCode status, bool tax, bool abandon)
+    {
+        var response = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var observed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var path = $"/ledgers/{First.LedgerId:N}";
+        using var fixture = new Fixture(request => request.Method == HttpMethod.Post
+            ? Task.FromResult(Json(First)) : response.Task);
+        await fixture.Api.OpenLedgerAsync(First.LedgerId);
+        fixture.Api.Masters.Changed += (_, _) => observed.TrySetResult();
+
+        using var cancel = new CancellationTokenSource();
+        Task ReadAsync() => tax ? fixture.Api.ListTaxRatesAsync(First.LedgerId, cancel.Token)
+            : fixture.Api.GetPeopleAsync(First.LedgerId, cancel.Token);
+        var read = ReadAsync();
+        if (abandon)
+        {
+            var joined = ReadAsync();
+            cancel.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => joined);
+        }
+        response.SetResult(new(status));
+        await observed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        if (!abandon && tax)
+            Assert.Equal(status, (await Assert.ThrowsAsync<TaxRateRequestException>(() => read)).StatusCode);
+        if (!abandon && !tax)
+            Assert.Equal(status, (await Assert.ThrowsAsync<PeopleRequestException>(() => read)).StatusCode);
+        Assert.Null(fixture.Api.LedgerPermissions(First.LedgerId));
+        Assert.Single(fixture.Requests, row => row.Method == HttpMethod.Get);
+        Assert.DoesNotContain((HttpMethod.Get, path), fixture.Requests);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, false)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, false)]
+    [InlineData(HttpStatusCode.NotFound, true)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, true)]
+    public async Task SharedConfirmationFailureCannotEscapeItsOldContext(HttpStatusCode status, bool authentication)
+    {
+        var response = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var admin = First with { Role = "Admin" };
+        using var fixture = new Fixture(request =>
+        {
+            if (request.Method == HttpMethod.Post)
+                return Task.FromResult(Json(admin));
+            if (request.RequestUri!.AbsolutePath.EndsWith("/people"))
+                return Task.FromResult(Json(new PeopleInfo([], null, "Viewer", Guid.NewGuid())));
+            started.SetResult();
+            return response.Task;
+        });
+        await fixture.Api.OpenLedgerAsync(First.LedgerId);
+        var read = fixture.Api.LoadTransferMastersAsync(First.LedgerId, default);
+        await started.Task.WaitAsync(TestContext.Current.CancellationToken);
+        if (authentication)
+            fixture.Api.Masters.Clear();
+        else
+            fixture.Api.ClearLedgerMasters();
+        fixture.Api.Masters.Activate(fixture.Api.Masters.Capture(), Second, default);
+        response.SetResult(new(status));
+
+        if (authentication)
+            await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => read);
+        else
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read);
+        Assert.Null(fixture.Api.LedgerPermissions(First.LedgerId));
+        Assert.Equal(new PeoplePermissions("Editor", null), fixture.Api.LedgerPermissions(Second.LedgerId));
+    }
+
+    [Theory]
+    [InlineData(false, HttpStatusCode.Forbidden, HttpStatusCode.OK)]
+    [InlineData(false, HttpStatusCode.NotFound, HttpStatusCode.NotFound)]
+    [InlineData(true, HttpStatusCode.Forbidden, HttpStatusCode.NotFound)]
+    [InlineData(true, HttpStatusCode.NotFound, HttpStatusCode.OK)]
+    public async Task SecondMasterDenialLeavesPermissionsUnconfirmedAndRejectsTheOlderConfirmation(
+        bool refresh, HttpStatusCode denial, HttpStatusCode oldConfirmation)
+    {
+        using var fixture = new Fixture(request => request.Method == HttpMethod.Post
+            ? Json(First) : new(denial));
+        await fixture.Api.OpenLedgerAsync(First.LedgerId);
+        var cache = fixture.Api.Masters;
+        var response = new TaskCompletionSource<HttpStatusCode>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var first = StartPermissionConfirmation(cache, response.Task);
+        var generation = cache.Capture();
+        var second = refresh ? fixture.Api.RefreshTransferMastersAsync(First.LedgerId, default)
+            : fixture.Api.LoadTransferMastersAsync(First.LedgerId, default);
+        var secondError = await Record.ExceptionAsync(() => second);
+
+        response.SetResult(oldConfirmation);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        Assert.IsType<ApiConnectionException>(secondError);
+        Assert.Null(fixture.Api.LedgerPermissions(First.LedgerId));
+        Assert.Null(fixture.Api.CachedPeople(First.LedgerId));
+        Assert.True(cache.IsCurrent(generation.Ledger));
+        Assert.Single(fixture.Requests, row => row.Path.EndsWith("/people"));
+        Assert.DoesNotContain((HttpMethod.Get, $"/ledgers/{First.LedgerId:N}"), fixture.Requests);
+    }
+
+    [Theory]
+    [InlineData(false, HttpStatusCode.OK)]
+    [InlineData(true, HttpStatusCode.OK)]
+    [InlineData(false, HttpStatusCode.ServiceUnavailable)]
+    [InlineData(true, HttpStatusCode.ServiceUnavailable)]
+    [InlineData(false, HttpStatusCode.NotFound)]
+    [InlineData(true, HttpStatusCode.NotFound)]
+    public async Task MasterDenialIsReturnedOnlyAfterCurrentMembershipIsConfirmed(bool refresh, HttpStatusCode confirmation)
+    {
+        using var fixture = new Fixture(request =>
+        {
+            if (request.Method == HttpMethod.Post)
+                return Json(First);
+            if (request.RequestUri!.AbsolutePath.EndsWith("/people"))
+                return new(HttpStatusCode.Forbidden);
+            return confirmation == HttpStatusCode.OK ? Json(First) : new(confirmation);
+        });
+        await fixture.Api.OpenLedgerAsync(First.LedgerId);
+        var error = await Record.ExceptionAsync(() => refresh
+            ? fixture.Api.RefreshTransferMastersAsync(First.LedgerId, default)
+            : fixture.Api.LoadTransferMastersAsync(First.LedgerId, default));
+
+        if (confirmation == HttpStatusCode.OK)
+            Assert.Equal(HttpStatusCode.Forbidden, Assert.IsType<PeopleRequestException>(error).StatusCode);
+        else if (confirmation == HttpStatusCode.NotFound)
+            Assert.Equal(HttpStatusCode.NotFound, Assert.IsType<LedgerRequestException>(error).StatusCode);
+        else
+            Assert.IsType<ApiConnectionException>(error);
+        Assert.Single(fixture.Requests, row => row == (HttpMethod.Get, $"/ledgers/{First.LedgerId:N}"));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task TaxDenialFromAnOlderReadDoesNotExposeAConfirmedRefusalWhilePermissionsAreUnknown(HttpStatusCode denial)
+    {
+        var taxResponse = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var taxStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var fixture = new Fixture(request =>
+        {
+            if (request.Method == HttpMethod.Post)
+                return Task.FromResult(Json(First));
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/people"))
+                return Task.FromResult(Json(new PeopleInfo([], null, "Viewer", Guid.NewGuid())));
+            if (path.EndsWith("/payment-methods"))
+                return Task.FromResult(Json(new PaymentMethodsInfo([], [], null, "Viewer")));
+            if (path.EndsWith("/categories"))
+                return Task.FromResult(Json(new CategoriesInfo([], Guid.NewGuid(), "Viewer")));
+            if (path.EndsWith("/tax-rates"))
+            {
+                taxStarted.TrySetResult();
+                return taxResponse.Task;
+            }
+            throw new InvalidOperationException("Unexpected request");
+        });
+        await fixture.Api.OpenLedgerAsync(First.LedgerId);
+        var receipt = fixture.Api.LoadReceiptMastersAsync(First.LedgerId, default);
+        await await Task.WhenAny(taxStarted.Task, receipt).WaitAsync(TestContext.Current.CancellationToken);
+        Assert.True(taxStarted.Task.IsCompletedSuccessfully);
+        var response = new TaskCompletionSource<HttpStatusCode>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var confirmation = StartPermissionConfirmation(fixture.Api.Masters, response.Task);
+        taxResponse.SetResult(new(denial));
+        var receiptError = await Record.ExceptionAsync(() => receipt);
+
+        response.SetResult(HttpStatusCode.ServiceUnavailable);
+        await Assert.ThrowsAsync<ApiConnectionException>(() => confirmation);
+        Assert.IsType<ApiConnectionException>(receiptError);
+        Assert.Null(fixture.Api.LedgerPermissions(First.LedgerId));
+        Assert.DoesNotContain((HttpMethod.Get, $"/ledgers/{First.LedgerId:N}"), fixture.Requests);
+    }
+
+    private static Task<MasterCache.Generation> StartPermissionConfirmation(MasterCache cache, Task<HttpStatusCode> response)
+    {
+        // 認証セッションの通信排他を介さず、別の読取と個別GETの確定順を制御する。
+        var mismatch = cache.ObserveRead(cache.Capture(), First.LedgerId, default, observation: null)!;
+        return cache.ConfirmReadAsync(mismatch, async (read, token) =>
+        {
+            var status = await response;
+            if (status == HttpStatusCode.ServiceUnavailable)
+                throw new ApiConnectionException();
+            var removed = status == HttpStatusCode.NotFound;
+            var confirmed = cache.ConfirmPermissions(read, First.LedgerId, new(removed ? null : First.Role, null), token);
+            return new(confirmed, removed ? null : First, removed ? new(status) : null);
+        }, default);
+    }
+
+    [Fact]
     public async Task RecoveryStopsAfterASecondMismatchAndCanExplicitlyConfirmAgain()
     {
         var ledger = First with { Role = "Admin" };
