@@ -1,6 +1,6 @@
 "use strict";
 
-const { normalizeSavedText, createCredential, send, authenticate, continueAuthorization, authorizationTarget, readCurrentAccount, explainForbidden } = window.AuthPasskeys;
+const { normalizeSavedText, createCredential, send, authenticate, signIn, continueAuthorization, authorizationTarget, readCurrentAccount, explainForbidden } = window.AuthPasskeys;
 const registrationLink = document.getElementById("registration-link");
 if (registrationLink && authorizationTarget())
     registrationLink.href = "/auth/register?returnUrl=" + encodeURIComponent(authorizationTarget());
@@ -78,9 +78,7 @@ async function verifyIdentity(reauthentication) {
         if (reauthentication) {
             await authenticate("/auth/reauthentication");
         } else {
-            let timeZone = null;
-            try { timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { /* サーバーの地域へ補完する。 */ }
-            await authenticate("/auth/login", { timeZone });
+            await signIn();
         }
         await refresh();
         if (!reauthentication) continueAuthorization();

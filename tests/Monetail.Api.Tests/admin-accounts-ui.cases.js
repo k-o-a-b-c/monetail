@@ -15,7 +15,7 @@ async function browser(rows = [], { stale = false } = {}) {
     let allowClose = true, invalidCreationResponse;
     const closePrompts = [], created = new Map();
     let current = { authUserId: "admin", displayName: "管理者", isGlobalAdmin: true, verifiedAtUtc: new Date(Date.now() - (stale ? 360000 : 0)).toISOString() };
-    let recovery, meStatus = 200, listFailure, loseRoleOnVerification = false;
+    let recovery, meStatus = 200, listFailure, loseRoleOnVerification = false, loginAccount;
     function element(tag = "div") {
         const item = { tag, value: "", textContent: "", hidden: false, disabled: false, children: [], listeners: {},
             addEventListener(event, action) { this.listeners[event] = action; }, append(child) { this.children.push(child); },
@@ -26,7 +26,8 @@ async function browser(rows = [], { stale = false } = {}) {
     }
     const el = id => { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); };
     const document = { getElementById: el, createElement: element, querySelectorAll: () => all.filter(e => e.tag === "button") };
-    for (const id of ["invite", "reload", "confirm", "close", "verify", "copy"]) el(id).tag = "button";
+    for (const id of ["invite", "reload", "confirm", "close", "verify", "login-again", "copy"]) el(id).tag = "button";
+    el("login-again").hidden = true;
     const window = { isSecureContext: true, PublicKeyCredential,
         confirm(message) { closePrompts.push(message); return allowClose; } };
     for (const key of ["localStorage", "sessionStorage"]) Object.defineProperty(window, key, { get() { throw new Error("storage forbidden"); } });
@@ -47,6 +48,15 @@ async function browser(rows = [], { stale = false } = {}) {
                 assert.equal(options.headers?.Authorization, undefined);
                 if (meStatus === 0) throw new TypeError("offline");
                 return response(meStatus, { ...current });
+            }
+            if (endpoint === "/auth/login/options") {
+                if (meStatus === 200) return response(409, {});
+                return response(200, { challenge: "AQID", allowCredentials: [] });
+            }
+            if (endpoint === "/auth/login/verify") {
+                meStatus = 200;
+                Object.assign(current, loginAccount, { verifiedAtUtc: new Date().toISOString() });
+                return response(200, {});
             }
             if (endpoint === "/auth/reauthentication/options") return response(200, { challenge: "AQID", allowCredentials: [] });
             if (endpoint === "/auth/reauthentication/verify") {
@@ -87,8 +97,10 @@ async function browser(rows = [], { stale = false } = {}) {
     return { el, calls, copies, rows, closePrompts, count: () => count, getCount: () => getCount,
         open: () => el("invite").listeners.click(), submit: () => el("operation-form").listeners.submit({ preventDefault() {} }),
         retry: () => el("verify").listeners.click(),
+        loginAgain: () => el("login-again").listeners.click(),
+        signInAs(account) { loginAccount = account; },
         reload: () => el("reload").listeners.click(),
-        failList(status, identityStatus) { listFailure = { status, identityStatus }; },
+        failList(status, identityStatus) { listFailure = status ? { status, identityStatus } : null; },
         setIdentity(status, account) { meStatus = status; Object.assign(current, account); },
         loseRoleWhileVerifying() { loseRoleOnVerification = true; },
         close: () => el("close").listeners.click(),
@@ -313,7 +325,8 @@ for (const [label, state, closes] of [
     await page.submit();
     assert.ok(page.el(closes ? "message" : "dialog-message").textContent.includes(label));
     assert.equal(page.el("operation").open, !closes);
-    assert.equal(page.el("note").value, closes ? "" : "未保存");
+    assert.equal(page.el("note").value, closes || state.account?.isGlobalAdmin === false ? "" : "未保存");
+    assert.equal(page.el("login-again").hidden, state.status !== 401);
     assert.equal(page.el("verify").hidden, true);
     assert.equal(page.calls.filter(c => c.method === "PATCH").length, 1);
 });
@@ -327,7 +340,7 @@ test("書込の403で全体Admin権限を失った操作は権限が戻っても
     assert.equal(page.el("accounts").children.length, 0);
     assert.equal(page.el("invite").disabled, true);
     assert.equal(page.el("operation").open, true);
-    assert.equal(page.el("note").value, "未保存");
+    assert.equal(page.el("note").value, "");
     assert.equal(page.el("confirm").hidden, true);
     assert.equal(page.el("verify").hidden, true);
 
@@ -340,7 +353,7 @@ test("書込の403で全体Admin権限を失った操作は権限が戻っても
 });
 
 for (const duringVerification of [false, true]) test(
-    `全体Admin権限が送信前に失われたら入力を残して操作を中止する（本人確認中: ${duringVerification}）`, async () => {
+    `全体Admin権限が送信前に失われたら入力を破棄して操作を中止する（本人確認中: ${duringVerification}）`, async () => {
     const page = await browser([row("target", "active", "元のメモ")], { stale: duringVerification });
     page.action("target", "メモ編集");
     page.el("note").value = "未保存";
@@ -352,7 +365,7 @@ for (const duringVerification of [false, true]) test(
     assert.equal(page.el("accounts").children.length, 0);
     assert.ok(page.el("dialog-message").textContent.includes("全体管理者の権限"));
     assert.equal(page.el("operation").open, true);
-    assert.equal(page.el("note").value, "未保存");
+    assert.equal(page.el("note").value, "");
     assert.equal(page.el("confirm").hidden, true);
     assert.equal(page.el("verify").hidden, true);
 });
@@ -369,25 +382,107 @@ for (const status of [401, 200]) test(
     assert.equal(page.calls.filter(c => c.endpoint === "/admin/accounts").length, 1);
 });
 
-test("認証失効後の同一利用者による明示再試行は元の入力と要求IDを使う", async () => {
+test("失効したら入力と一覧を隠し、同じ管理者の再ログイン後も明示保存を待つ", async () => {
     const page = await browser([row("target")]);
-    page.open();
-    page.el("note").value = "未保存";
-    page.fail(403, { status: 401 });
+    page.open(); page.el("note").value = "未保存";
+    page.setIdentity(401);
     await page.submit();
     assert.equal(page.el("accounts").children.length, 0);
     assert.equal(page.el("operation").open, true);
+    assert.equal(page.el("operation-details").hidden, true);
     assert.equal(page.el("note").value, "未保存");
-    assert.equal(page.el("confirm").hidden, false);
-    assert.equal(page.count(), 0);
-    page.fail(0);
-    page.setIdentity(200);
+    assert.equal(page.el("confirm").hidden, true);
+    assert.equal(page.el("login-again").hidden, false);
+    assert.equal(page.calls.filter(c => c.method === "POST").length, 0);
     await page.submit();
-    const writes = page.calls.filter(c => c.endpoint === "/admin/accounts" && c.method === "POST");
-    assert.equal(writes.length, 2);
-    assert.deepEqual(writes[1].body, writes[0].body);
-    assert.equal(writes[1].key, writes[0].key);
+    await page.loginAgain();
+    assert.deepEqual(page.calls.filter(c => c.method === "POST").map(c => c.endpoint),
+        ["/auth/login/options", "/auth/login/verify"]);
+    assert.equal(page.el("operation").open, true);
+    assert.equal(page.el("operation-details").hidden, false);
+    assert.equal(page.el("confirm").hidden, false);
+    assert.equal(page.el("login-again").hidden, true);
+    assert.equal(page.el("note").value, "未保存");
+    assert.equal(page.el("accounts").children.length, 1);
+    await page.submit();
     assert.equal(page.count(), 1);
+    assert.deepEqual(page.calls.find(c => c.endpoint === "/admin/accounts" && c.method === "POST").body,
+        { adminNote: "未保存" });
+});
+
+test("失効前に結果不明だった招待の再送は新しいログイン後も同じ本文と要求IDを使う", async () => {
+    const page = await browser();
+    page.open(); page.el("note").value = "送付先"; page.loseResponse();
+    await page.submit();
+    page.setIdentity(401);
+    await page.submit();
+    await page.loginAgain();
+    const writes = () => page.calls.filter(c => c.endpoint === "/admin/accounts" && c.method === "POST");
+    assert.equal(writes().length, 1);
+    assert.equal(page.el("note").readOnly, true);
+    page.el("note").value = "送信後のDOM値";
+    await page.submit();
+    assert.equal(writes().length, 2);
+    assert.equal(writes()[0].key, writes()[1].key);
+    assert.deepEqual(writes()[0].body, writes()[1].body);
+    assert.equal(page.count(), 1);
+    assert.equal(page.el("invitation-url").value, "");
+});
+
+for (const account of [{ authUserId: "other-admin" }, { isGlobalAdmin: false }]) {
+    test(`再ログイン時の本人・権限不一致では入力を引き継がない:${JSON.stringify(account)}`, async () => {
+        const page = await browser([row("target")]);
+        page.open(); page.el("note").value = "未保存";
+        page.setIdentity(401); await page.submit();
+        page.signInAs(account); await page.loginAgain();
+        assert.equal(page.el("note").value, "");
+        assert.equal(page.el("login-again").hidden, true);
+        assert.equal(page.el("accounts").children.length, 0);
+        await page.submit();
+        assert.equal(page.calls.filter(c => c.endpoint === "/admin/accounts" && c.method === "POST").length, 0);
+    });
+}
+
+test("再ログインの取消と一覧取得の失敗時は入力を隠したまま保存を停止する", async () => {
+    const page = await browser([row("target")]);
+    page.open(); page.el("note").value = "未保存";
+    page.setIdentity(401); await page.submit();
+    page.cancel(true); await page.loginAgain();
+    assert.match(page.el("dialog-message").textContent, /ログインを中止/);
+    page.cancel(false); page.failList(503); await page.loginAgain();
+    await page.submit();
+    assert.equal(page.el("operation-details").hidden, true);
+    assert.equal(page.el("note").value, "未保存");
+    assert.equal(page.el("confirm").hidden, true);
+    assert.equal(page.el("accounts").children.length, 0);
+    assert.equal(page.count(), 0);
+    // ログイン自体は成功済み。409の後にも現在の本人と一覧を再確認する。
+    page.failList(0); await page.loginAgain();
+    assert.equal(page.el("confirm").hidden, false);
+    assert.equal(page.el("note").value, "未保存");
+    assert.equal(page.count(), 0);
+});
+
+test("再ログイン後に対象を操作できない状態なら元の入力を破棄する", async () => {
+    const page = await browser([row("target", "invited", "元のメモ")]);
+    page.action("target", "取消");
+    page.setIdentity(401); await page.submit();
+    page.rows[0].registrationStatus = "active";
+    await page.loginAgain();
+    assert.equal(page.el("operation").open, false);
+    assert.match(page.el("message").textContent, /対象の状態が変わった/);
+    assert.equal(page.calls.filter(c => c.method === "DELETE").length, 0);
+});
+
+test("作業を中止すると失効中の入力を破棄し、再訪しても元の操作を復元しない", async () => {
+    const page = await browser();
+    page.open(); page.el("note").value = "未保存";
+    page.setIdentity(401); await page.submit(); page.close();
+    assert.equal(page.el("note").value, "");
+    assert.equal(page.el("login-again").hidden, true);
+    await page.loginAgain();
+    assert.equal(page.getCount(), 0);
+    assert.equal(page.count(), 0);
 });
 
 test("管理一覧の403は本人情報を再確認し、失効時に旧一覧を表示しない", async () => {
@@ -411,6 +506,17 @@ test("書込成功後の一覧再取得が401なら旧一覧を消し、書込�
     assert.equal(page.el("dialog-message").textContent, "保存しました。");
     assert.equal(page.rows[0].adminNote, "更新後のメモ");
     assert.equal(page.calls.filter(c => c.method === "PATCH").length, 1);
+});
+
+test("招待の成功直後に失効したら発行済みと通知してリンクを破棄する", async () => {
+    const page = await browser();
+    page.open(); page.failList(401);
+    await page.submit();
+    assert.equal(page.count(), 1);
+    assert.match(page.el("dialog-message").textContent, /招待は発行済み/);
+    assert.equal(page.el("issued").hidden, true);
+    assert.equal(page.el("invitation-url").value, "");
+    assert.equal(page.el("accounts").children.length, 0);
 });
 
 test("再発行と取消は対象確認後だけ実行し、取消でも一覧のアカウントは残す", async () => {
