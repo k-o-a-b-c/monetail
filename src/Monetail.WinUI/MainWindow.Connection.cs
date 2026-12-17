@@ -233,7 +233,7 @@ public sealed partial class MainWindow
             busy = false;
             if (ReceiptPage is { ViewModel.IsReadOnly: false } page &&
                 ReferenceEquals(page.ViewModel, receipt) && page.ViewModel.RecoveryVersion == recovery)
-                page.ForgetPosition();
+                page.ForgetProvisionalPosition();
             if (!closed)
             {
                 SetOperationsEnabled(true);

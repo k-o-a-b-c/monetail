@@ -120,7 +120,7 @@
 
 現行の2専用Pageの責務を示す。残高の専用Pageと記録内共有の支払メモパネルは未実装。各入力・表示・取得・保存・認証復帰の責務分離には同じ原則を適用し、固有の操作契約は[残高画面](../specs/winui/features/balances.md)・[支払メモ](../specs/winui/features/payment-memos.md)を正本とする。詳細なクラス構成は実装前の設計レビューで決める。
 
-`ReceiptEditorPage`と`TransferEditorPage`を必要時に生成する。Pageは確認ダイアログ、フォーカス・選択・スクロール、未確定文字列、候補の表示を所有する。既存EditorViewModelは操作可能状態、検証表示、通信・復帰の調整を行う。各Editorの復帰読取は専用の試行を持ち、後続の画面反映・表示位置復元でも同じ試行かを照合する。`RecordEditorContext`は現在のApi/Session/Masters、本人・家計簿・接続先、Window寿命を渡し、入力の複製を持たない。
+`ReceiptEditorPage`と`TransferEditorPage`を必要時に生成する。Pageは確認ダイアログ、フォーカス・選択・スクロール、未確定文字列、候補の表示を所有する。既存EditorViewModelは操作可能状態、検証表示、通信・復帰の調整を行う。各Editorの復帰読取は専用の試行を持ち、後続の画面反映・表示位置復元でも同じ試行かを照合する。復元をDispatcherに予約した後も、現在の試行が表示復元を終えるまで最初の位置を保持する。`RecordEditorContext`は現在のApi/Session/Masters、本人・家計簿・接続先、Window寿命を渡し、入力の複製を持たない。
 
 通常離脱の確認を取り消したらNavigateせず、元のPageを維持する。確定した離脱ではPage・購読・読取を解放して、保持中の一覧VMへ戻る。確定401・認証コンテキスト変更での退避では元のPage・VM・実入力コントロールを非表示で維持する。復帰時に現在のコンテキストを再接続し、Pageが入力位置を復元する。破棄条件・再取得・再試行は[認証復帰の画面仕様](../specs/winui/features/connection.md#編集中の認証失効と復帰)に従う。終了確認はShellで一度だけ行う。
 

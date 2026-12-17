@@ -235,40 +235,11 @@ public sealed partial class TransferEditorPage : Page
     }
     private void RememberPosition()
     {
-        if (ViewModel?.RecoveryBlocked == true && position is not null)
+        if (position is not null)
             return;
         var focus = XamlRoot is { } root ? FocusManager.GetFocusedElement(root) as Control : null;
         position = new(focus, (focus as TextBox)?.SelectionStart ?? 0, (focus as TextBox)?.SelectionLength ?? 0,
             TransferInputScroller.VerticalOffset);
-    }
-    private void RestorePosition(Func<bool> current)
-    {
-        var model = ViewModel;
-        var saved = position;
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
-        {
-            if (!current() || !ReferenceEquals(model, ViewModel) || saved is null)
-                return;
-            TransferInputScroller.UpdateLayout();
-            transferRestoringRecoveryView = true;
-            try
-            {
-                if (saved.Focus is { IsLoaded: true, IsEnabled: true, Visibility: Visibility.Visible } focus)
-                {
-                    focus.Focus(FocusState.Programmatic);
-                    if (current() && focus is TextBox text)
-                        text.Select(saved.SelectionStart, saved.SelectionLength);
-                }
-                if (current())
-                    TransferInputScroller.ChangeView(null, saved.ScrollOffset, null, true);
-            }
-            finally
-            {
-                transferRestoringRecoveryView = false;
-                if (current())
-                    SetDialogOpen(false);
-            }
-        });
     }
     private void FocusField(string field)
     {

@@ -1,3 +1,4 @@
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -12,7 +13,10 @@ public sealed partial class ReceiptEditorPage
 {
     private ContentDialog? confirmation;
     private bool leaving;
-    private sealed record EditPosition(Control? Focus, int SelectionStart, int SelectionLength, (ScrollViewer Viewer, double X, double Y)[] Scrolls);
+    private sealed record EditPosition(Control? Focus, int SelectionStart, int SelectionLength, (ScrollViewer Viewer, double X, double Y)[] Scrolls)
+    {
+        public bool Retained { get; set; }
+    }
     private EditPosition? position;
     public bool HasDialog => confirmation is not null;
 
@@ -109,7 +113,11 @@ public sealed partial class ReceiptEditorPage
         position = new(focus, (focus as TextBox)?.SelectionStart ?? 0, (focus as TextBox)?.SelectionLength ?? 0,
             Visuals(this).OfType<ScrollViewer>().Select(v => (v, v.HorizontalOffset, v.VerticalOffset)).ToArray());
     }
-    public void ForgetPosition() => position = null;
+    public void ForgetProvisionalPosition()
+    {
+        if (position is { Retained: false })
+            position = null;
+    }
     private static IEnumerable<DependencyObject> Visuals(DependencyObject root)
     {
         yield return root;
@@ -120,15 +128,12 @@ public sealed partial class ReceiptEditorPage
     public void SuspendForAuthentication()
     {
         RememberPosition();
+        if (position is { } saved)
+            saved.Retained = true;
         SuppressCompletion(true);
         ViewModel?.SuspendForAuthentication();
         confirmation?.Hide();
         RefreshRecovery();
-    }
-    private void RestorePosition(Func<bool> current)
-    {
-        if (position is { } saved)
-            RestorePosition(saved.Focus, saved.SelectionStart, saved.SelectionLength, saved.Scrolls, current);
     }
     public void MastersChanged()
     {
@@ -138,7 +143,7 @@ public sealed partial class ReceiptEditorPage
         if (!model.IsReadOnly)
             RefreshMasters(false);
     }
-    public async Task ResumeAsync(CancellationToken token)
+    internal async Task ResumeAsync(CancellationToken token, Action<DispatcherQueueHandler>? schedule = null)
     {
         if (ViewModel is not { Context: { } context } model)
             return;
@@ -155,9 +160,39 @@ public sealed partial class ReceiptEditorPage
         if (loaded)
             RefreshMasters(true);
         RefreshRecovery();
-        RestorePosition(() => Current() && IsLoaded && Visibility == Visibility.Visible);
-        if (!model.ShowRetryMasters)
-            ForgetPosition();
+        if (position is not { } saved)
+            return;
+        var completed = loaded && !model.ShowRetryMasters;
+        if (schedule is null)
+            DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, Restore);
+        else
+            schedule(Restore);
+
+        bool CanRestore() => Current() && ReferenceEquals(position, saved) && IsLoaded && Visibility == Visibility.Visible;
+        void Restore()
+        {
+            if (!CanRestore())
+                return;
+            ReceiptInputScroller.UpdateLayout();
+            if (CanRestore() && saved.Focus is { IsLoaded: true, IsEnabled: true, Visibility: Visibility.Visible } focus)
+            {
+                focus.Focus(FocusState.Programmatic);
+                if (CanRestore() && focus is TextBox text)
+                    text.Select(saved.SelectionStart, saved.SelectionLength);
+            }
+            foreach (var (viewer, x, y) in saved.Scrolls)
+            {
+                if (!CanRestore())
+                    return;
+                if (viewer.IsLoaded)
+                    viewer.ChangeView(x, y, null, true);
+            }
+            if (!CanRestore())
+                return;
+            SuppressCompletion(false);
+            if (completed && CanRestore())
+                position = null;
+        }
     }
     public void Release()
     {

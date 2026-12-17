@@ -221,7 +221,7 @@ public sealed partial class TransferEditorPage
         model.UpdateMasters(context.Api.CachedPeople(context.LedgerId), context.Api.CachedPayments(context.LedgerId));
         RefreshChoices();
     }
-    public async Task ResumeAsync(CancellationToken token)
+    internal async Task ResumeAsync(CancellationToken token, Action<DispatcherQueueHandler>? schedule = null)
     {
         if (ViewModel is not { Context: { } context } model)
             return;
@@ -237,7 +237,43 @@ public sealed partial class TransferEditorPage
             return;
         if (loaded)
             RefreshChoices();
-        RestorePosition(() => Current() && IsLoaded && Visibility == Visibility.Visible);
+        if (position is not { } saved)
+            return;
+        if (schedule is null)
+            DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, Restore);
+        else
+            schedule(Restore);
+
+        bool CanRestore() => Current() && ReferenceEquals(position, saved) && IsLoaded && Visibility == Visibility.Visible;
+        void Restore()
+        {
+            if (!CanRestore())
+                return;
+            TransferInputScroller.UpdateLayout();
+            if (!CanRestore())
+                return;
+            transferRestoringRecoveryView = true;
+            try
+            {
+                if (saved.Focus is { IsLoaded: true, IsEnabled: true, Visibility: Visibility.Visible } focus)
+                {
+                    focus.Focus(FocusState.Programmatic);
+                    if (CanRestore() && focus is TextBox text)
+                        text.Select(saved.SelectionStart, saved.SelectionLength);
+                }
+                if (CanRestore())
+                    TransferInputScroller.ChangeView(null, saved.ScrollOffset, null, true);
+            }
+            finally
+            {
+                transferRestoringRecoveryView = false;
+            }
+            if (!CanRestore())
+                return;
+            SetDialogOpen(false);
+            if (loaded && CanRestore())
+                position = null;
+        }
     }
     public void Release()
     {
