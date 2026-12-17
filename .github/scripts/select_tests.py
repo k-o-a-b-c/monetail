@@ -93,6 +93,9 @@ def selected_inputs(paths, *, strict=True):
             if path == "src/Directory.Build.targets":
                 result["docker"].add(path)
             continue
+        # 独立したブラウザーCI自身で検証し、必須CIの入力指紋には含めない。
+        if path == ".github/workflows/authentication-browser.yml":
+            continue
         if path == ".github/workflows/release-api.yml":
             for flag in ("api", "docker", "compose"):
                 result[flag].add(path)

@@ -87,7 +87,7 @@ SQLite移行・旧DB照合テストは[旧版の元DDLと更新SQL](../docs/lega
 
 [AuthDatabaseTests](Monetail.Api.Tests/AuthDatabaseTests.cs)・[HealthTests](Monetail.Api.Tests/HealthTests.cs)・[InitialMasterValidationTests](Monetail.Api.Tests/InitialMasterValidationTests.cs)・[DesktopOAuthTests](Monetail.Api.Tests/DesktopOAuthTests.cs)は、正常DBと未準備・不整合DBの起動条件、待受け開始後に構造照会を繰り返さないこと、稼働中に必要な保存先が失われた場合の503を確認する。Dockerスモークは未作成DBの起動拒否、明示初期化後の非root起動、発行されたライブラリとNOTICEを検査する。家計簿招待の許可された戻り先、別Origin・資格情報付き・クエリ付き・フラグメント付きの拒否はWebテストで確認する。
 
-[ブラウザー専用サンプルのスモーク](Monetail.Api.Tests/browser-authentication-sample-smoke.sh)は、CIの `api-foundation` でサンプルのReleaseビルドに続けて実行する。隔離した一時ディレクトリで空のSQLite DBを初期化し、初期管理者の招待リンクが一度だけ発行されること、一時証明書でHTTPS接続を検証できること、ログイン画面が200・未認証の `/sample/whoami` が401になることを確認する。ローカルではLinux（Bash・curl、空きポート7443）でサンプルをReleaseビルド後、同じスクリプトを実行する。実ブラウザーでのパスキー操作はCIの起動確認には含めない。必要な場合は[サンプルの手順](../samples/Authentication.Browser/README.md#ブラウザーテストを実行する)に従い `--browser` を付け、Chromiumの仮想認証器で新規登録・ログイン・本人再確認・2本目のパスキー追加・ログアウト後の2本目だけでの再ログインを検証する。
+[ブラウザー専用サンプルのスモーク](Monetail.Api.Tests/browser-authentication-sample-smoke.sh)は、CIの `api-foundation` でサンプルのReleaseビルドに続けて実行する。隔離した一時ディレクトリで空のSQLite DBを初期化し、初期管理者の招待リンクが一度だけ発行されること、一時証明書でHTTPS接続を検証できること、ログイン画面が200・未認証の `/sample/whoami` が401になることを確認する。ローカルではLinux（Bash・curl、空きポート7443）でサンプルをReleaseビルド後、同じスクリプトを実行する。実ブラウザーでのパスキー操作は起動確認と分け、認証関連の変更時に独立した非必須の [Authentication Browser CI](../.github/workflows/authentication-browser.yml) で実行する。Chromeの仮想認証器で新規登録・ログイン・本人再確認・2本目のパスキー追加・ログアウト後の2本目だけでの再ログインを検証する。ローカルでも[サンプルの手順](../samples/Authentication.Browser/README.md#ブラウザーテストを実行する)に従って `--browser` で実行できる。
 
 認証分離前の生成DB・トークンとの当時の照合結果は[工程1-Aの検証記録](https://github.com/k-o-a-b-c/monetail/blob/9c038730291e5d946b5fe93ad518c5190c7ae143/tests/README.md#認証ライブラリの独立化工程1-a)を参照する。
 
