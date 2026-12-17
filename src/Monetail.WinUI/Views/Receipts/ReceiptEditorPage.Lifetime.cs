@@ -147,7 +147,8 @@ public sealed partial class ReceiptEditorPage
         var load = model.LoadRecoveryMastersAsync(token);
         var version = model.RecoveryVersion;
         bool Current() => version != previous && !token.IsCancellationRequested && ReferenceEquals(ViewModel, model) &&
-            ReferenceEquals(model.Context, context) && ReferenceEquals(context.Api, api) && model.RecoveryVersion == version;
+            ReferenceEquals(model.Context, context) && ReferenceEquals(context.Api, api) && model.RecoveryVersion == version &&
+            !model.AwaitingLogin;
         var loaded = await load;
         if (!Current())
             return;
