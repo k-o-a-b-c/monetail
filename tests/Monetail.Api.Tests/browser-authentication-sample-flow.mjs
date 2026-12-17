@@ -159,9 +159,49 @@ try {
     // 1本目の仮想認証器は外したままにし、追加した鍵だけで再ログインする。
     const signedInAgain = await signIn("signed in with only the second passkey");
     assert.deepEqual(signedInAgain, authenticated, "Only the second passkey must restore access as the same account.");
+
+    await openPage(origin + "/admin/account-management", "/admin/account-management",
+        "!document.getElementById('invite').disabled && document.getElementById('accounts').rows.length === 1");
+    await click("invite");
+    assert.equal(await evaluate("document.getElementById('operation').open"), true);
+    const note = "ブラウザー検証用の招待メモ";
+    await evaluate("document.getElementById('note').value = " + JSON.stringify(note));
+
+    // 同じ管理画面を開いたまま通常のログアウトAPIで、現在のセッションを無効にする。
+    await evaluate("window.AuthPasskeys.send('/auth/logout')");
+    assert.equal((await whoami()).status, 401);
+    await click("confirm");
+    await until("admin operation waiting for sign-in", () => evaluate(
+        "document.getElementById('operation').open && document.getElementById('confirm').hidden && " +
+        "document.getElementById('operation-details').hidden && " +
+        "!document.getElementById('login-again').hidden && !document.getElementById('login-again').disabled"));
+
+    let invitationPosts = 0;
+    await command("Network.enable");
+    function countInvitationPosts(event) {
+        const data = JSON.parse(event.data);
+        const request = data.method === "Network.requestWillBeSent" ? data.params.request : null;
+        if (request?.method === "POST" && request.url === origin + "/admin/accounts") invitationPosts++;
+    }
+    socket.addEventListener("message", countInvitationPosts);
+    await click("login-again");
+    await until("admin operation restored after sign-in", () => evaluate(
+        "location.pathname === '/admin/account-management' && document.getElementById('operation').open && " +
+        "!document.getElementById('operation-details').hidden && document.getElementById('login-again').hidden && " +
+        "!document.getElementById('confirm').hidden && !document.getElementById('confirm').disabled"));
+    assert.deepEqual(await whoami(), authenticated, "The same administrator must be signed in again.");
+    assert.equal(await evaluate("document.getElementById('note').value"), note, "The invitation note must be restored.");
+    assert.equal(await evaluate("document.getElementById('accounts').rows.length"), 1, "No invitation should be created.");
+    await click("close");
+    await until("admin dialog closed", () => evaluate("!document.getElementById('operation').open"));
+    socket.removeEventListener("message", countInvitationPosts);
+    assert.equal(invitationPosts, 0, "Signing in again must not submit the invitation.");
+
+    await openPage(origin + "/auth/login", "/auth/login",
+        "!document.getElementById('logout').hidden && !document.getElementById('logout').disabled");
     await signOut();
 
-    console.log("Browser authentication: registered, signed in, verified again, added a second passkey, signed out, signed in with only the second passkey, signed out; protected API returned 401 → 200 → 401 → 200 → 401.");
+    console.log("Browser authentication: registered, signed in, verified again, added a second passkey, signed out, signed in with only the second passkey, restored the admin invitation draft without sending it, signed out; protected API returned 401 → 200 → 401 → 200 → 401 → 200 → 401.");
 } finally {
     socket.close();
 }
