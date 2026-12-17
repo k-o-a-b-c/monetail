@@ -26,19 +26,6 @@ namespace Monetail.Api.Tests;
 public sealed class AuthLibraryTests
 {
     [Fact]
-    public void HostRegistrationExposesOnlyTheCurrentEntryPoints()
-    {
-        var methods = typeof(PasskeyWeb).GetMethods();
-        var add = Assert.Single(methods, method => method.Name == nameof(PasskeyWeb.AddAuthenticationWeb));
-        Assert.Equal(true, add.GetParameters()[^1].DefaultValue);
-        var map = Assert.Single(methods, method => method.Name == nameof(PasskeyWeb.MapAuthenticationWeb));
-        Assert.Equal(true, map.GetParameters()[1].DefaultValue);
-        Assert.Equal(true, map.GetParameters()[2].DefaultValue);
-        Assert.Equal(64 * 1024, map.GetParameters()[3].DefaultValue);
-        Assert.Null(typeof(AuthAccountId).GetMethod(nameof(AuthAccountId.New)));
-    }
-
-    [Fact]
     public void CurrentSessionAccessorReturnsTheValidatedSession()
     {
         var http = new DefaultHttpContext();
@@ -106,16 +93,21 @@ public sealed class AuthLibraryTests
     }
 
     [Fact]
-    public void WebAuthenticationRegistrationOnlyExposesConfigurationBasedOverloads()
+    public void WebAuthenticationRegistrationExposesOneConfigurationBasedEntryPointPerOperation()
     {
         Assert.False(typeof(RegistrationMode).IsPublic);
         Assert.False(typeof(RegistrationSettings).IsPublic);
         Assert.False(typeof(DesktopOAuthSettings).IsPublic);
 
-        var methods = typeof(PasskeyWeb).GetMethods()
-            .Where(method => method.Name == nameof(PasskeyWeb.AddAuthenticationWeb)).ToArray();
-        Assert.Equal(2, methods.Length);
-        Assert.All(methods, method => Assert.Equal(typeof(IConfiguration), method.GetParameters()[1].ParameterType));
+        var methods = typeof(PasskeyWeb).GetMethods();
+        var add = Assert.Single(methods, method => method.Name == nameof(PasskeyWeb.AddAuthenticationWeb));
+        Assert.Equal(typeof(IConfiguration), add.GetParameters()[1].ParameterType);
+        Assert.Equal(true, add.GetParameters()[^1].DefaultValue);
+        var map = Assert.Single(methods, method => method.Name == nameof(PasskeyWeb.MapAuthenticationWeb));
+        Assert.Equal(true, map.GetParameters()[1].DefaultValue);
+        Assert.Equal(true, map.GetParameters()[2].DefaultValue);
+        Assert.Equal(64 * 1024, map.GetParameters()[3].DefaultValue);
+        Assert.Null(typeof(AuthAccountId).GetMethod(nameof(AuthAccountId.New)));
     }
 
     [Fact]
