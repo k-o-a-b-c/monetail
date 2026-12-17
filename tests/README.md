@@ -87,7 +87,7 @@ SQLite移行・旧DB照合テストは[旧版の元DDLと更新SQL](../docs/lega
 
 [AuthDatabaseTests](Monetail.Api.Tests/AuthDatabaseTests.cs)・[HealthTests](Monetail.Api.Tests/HealthTests.cs)・[InitialMasterValidationTests](Monetail.Api.Tests/InitialMasterValidationTests.cs)・[DesktopOAuthTests](Monetail.Api.Tests/DesktopOAuthTests.cs)は、正常DBと未準備・不整合DBの起動条件、待受け開始後に構造照会を繰り返さないこと、稼働中に必要な保存先が失われた場合の503を確認する。Dockerスモークは未作成DBの起動拒否、明示初期化後の非root起動、発行されたライブラリとNOTICEを検査する。家計簿招待の許可された戻り先、別Origin・資格情報付き・クエリ付き・フラグメント付きの拒否はWebテストで確認する。
 
-[ブラウザー専用サンプルのスモーク](Monetail.Api.Tests/browser-authentication-sample-smoke.sh)は、CIの `api-foundation` でサンプルのReleaseビルドに続けて実行する。隔離した一時ディレクトリで空のSQLite DBを初期化し、初期管理者の招待リンクが一度だけ発行されること、一時証明書でHTTPS接続を検証できること、ログイン画面が200・未認証の `/sample/whoami` が401になることを確認する。ローカルではLinux（Bash・curl、空きポート7443）でサンプルをReleaseビルド後、同じスクリプトを実行する。実ブラウザーでのパスキー操作は起動確認と分け、認証関連の変更時に独立した非必須の [Authentication Browser CI](../.github/workflows/authentication-browser.yml) で実行する。Chromeの仮想認証器で新規登録・ログイン・本人再確認・2本目のパスキー追加・ログアウト後の2本目だけでの再ログイン、管理画面内の再ログイン後に招待メモが保持され自動送信されないことを検証する。ローカルでも[サンプルの手順](../samples/Authentication.Browser/README.md#ブラウザーテストを実行する)に従って `--browser` で実行できる。
+[ブラウザー専用サンプルのスモーク](Monetail.Api.Tests/browser-authentication-sample-smoke.sh)は、CIの `api-foundation` でサンプルのReleaseビルドに続けて実行する。隔離した一時ディレクトリで空のSQLite DBを初期化し、初期管理者の招待リンクが一度だけ発行されること、一時証明書でHTTPS接続を検証できること、ログイン画面が200・未認証の `/sample/whoami` が401になることを確認する。ローカルではLinux（Bash・curl、空きポート7443）でサンプルをReleaseビルド後、同じスクリプトを実行する。実ブラウザーでのパスキー操作は起動確認と分け、認証関連の変更時に独立した非必須の [Authentication Browser CI](../.github/workflows/authentication-browser.yml) で実行する。Chromeの仮想認証器で新規登録・ログイン・パスキー追加操作からの本人再確認・2本目のパスキー追加と再ログインを確認する。本人再確認後に明示操作まで鍵を追加しないこと、管理画面でログインし直しても招待メモを自動送信しないことを検証する。物理認証器での操作とは区別する。ローカルでも[サンプルの手順](../samples/Authentication.Browser/README.md#ブラウザーテストを実行する)に従って `--browser` で実行できる。
 
 認証分離前の生成DB・トークンとの当時の照合結果は[工程1-Aの検証記録](https://github.com/k-o-a-b-c/monetail/blob/9c038730291e5d946b5fe93ad518c5190c7ae143/tests/README.md#認証ライブラリの独立化工程1-a)を参照する。
 
@@ -95,7 +95,7 @@ SQLite移行・旧DB照合テストは[旧版の元DDLと更新SQL](../docs/lega
 
 - [DesktopOAuthTests](Monetail.Api.Tests/DesktopOAuthTests.cs)でCookie・Bearerとその併送、空・未対応のAuthorization、招待登録・自己登録を含むブラウザー専用経路、401のチャレンジ、認証DB障害、OAuthと認証共通IP枠・`Retry-After` を実HTTP・隔離SQLiteで確認する。[独立認証ホスト](Monetail.Api.Tests/AuthLibraryTests.cs)と[圧縮境界](Monetail.Api.Tests/DesktopOAuthCompressionTests.cs)も回帰対象とする。
 - [PasskeyLoginTests](Monetail.Api.Tests/PasskeyLoginTests.cs)・[SelfRegistrationTests](Monetail.Api.Tests/SelfRegistrationTests.cs)でFetch Metadata・OriginとCSRFトークンの判定、事前拒否のチャレンジ非消費・DB非変更、固定HTTPSと信頼プロキシでのHSTS、HTTPのhealth、保護経路のセキュリティヘッダーを確認する。`/tax-rates` の現行実装状況は[API実装台帳](../docs/specs/api/README.md)を参照する。
-- [Webテスト](Monetail.Api.Tests/registration-ui.test.js)で403後の本人情報、入力保持、別アカウントへの非引き継ぎ、再確認後の明示実行を検証する。ブラウザーと認証器の入出力は合成する。実配備のTLS・リバースプロキシおよび実認証器での操作は検証範囲外。
+- [Webテスト](Monetail.Api.Tests/registration-ui.test.js)で本人情報の応答検証、403からの復帰、別アカウントへの非引継ぎ、再確認後の明示操作、書込結果不明時の一覧再試行と同画面での再登録停止を検証する。ブラウザーと認証器の入出力は合成する。実配備のTLS・リバースプロキシおよび実認証器での操作は検証範囲外。
 
 ## 認証APIのJSON境界とチャレンジ（工程2-B）
 
@@ -327,7 +327,7 @@ SDK・CIランナーイメージ・Dockerベースイメージ等のツールチ
 
 ## 新版Windowsの手動確認（未実施）
 
-実機では[認証API](../docs/specs/api/README.md#auth-api)・[文書の入口](../docs/INDEX.md#新版の仕様)・[入力コントロール設計](../docs/specs/winui/common/input.md)の契約に沿って確認する。ARM64、100／125／150／200%の物理端末、モニター間移動・ハイコントラスト・日本語IME・実キー入力、実ブラウザーのパスキー、本番配備・実DB移行は未検証。
+実機では[認証API](../docs/specs/api/README.md#auth-api)・[文書の入口](../docs/INDEX.md#新版の仕様)・[入力コントロール設計](../docs/specs/winui/common/input.md)の契約に沿って確認する。ARM64、100／125／150／200%の物理端末、モニター間移動・ハイコントラスト・日本語IME・実キー入力、物理認証器を使ったブラウザーのパスキー操作、本番配備・実DB移行は未検証。
 
 ## 旧Windowsで画面を手動確認する手順（利用者環境では未実施）
 
