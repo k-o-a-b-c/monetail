@@ -11,6 +11,7 @@ using Monetail.WinUI.Input;
 using Monetail.Windows.Client;
 using Monetail.Windows.Client.Receipts;
 using Monetail.Windows.Client.Transport;
+using Windows.Graphics;
 
 namespace Monetail.WinUI.Smoke;
 
@@ -349,7 +350,7 @@ public partial class App
         input.Text = receipt ? "入力する店名" : "123456";
         if (receipt)
         {
-            currentWindow.AppWindow.Resize(new Windows.Graphics.SizeInt32(700, 560));
+            currentWindow.AppWindow.Resize(new SizeInt32(700, 560));
             await Wait(() => scroll.ScrollableHeight > 20);
         }
         await ActivateReceiptInputWindowAsync();
