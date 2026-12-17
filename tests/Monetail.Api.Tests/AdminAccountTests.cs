@@ -79,6 +79,57 @@ public class AdminAccountTests
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 
+    [Theory]
+    [InlineData("POST", "", true)]
+    [InlineData("PATCH", "/{id}/admin-note", true)]
+    [InlineData("POST", "/{id}/enrollment-invitation", false)]
+    [InlineData("DELETE", "/{id}/enrollment-invitation", false)]
+    public async Task WritesCheckAdministratorAndFreshVerificationBeforeCsrfAndContentType(string method, string suffix, bool requiresJson)
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        var other = await app.AddAccountAsync();
+        var path = "/admin/accounts" + suffix.Replace("{id}", other.UserId, StringComparison.Ordinal);
+        async Task<HttpResponseMessage> SendAsync(HttpClient target)
+        {
+            using var request = new HttpRequestMessage(new HttpMethod(method), path)
+            {
+                Content = requiresJson ? new StringContent("{}") : null
+            };
+            return await target.SendAsync(request);
+        }
+
+        using var anonymous = app.Client();
+        using var noLogin = await SendAsync(anonymous);
+        Assert.Equal(HttpStatusCode.Forbidden, noLogin.StatusCode);
+
+        using var ordinary = app.Client();
+        var options = await app.BeginAsync(ordinary);
+        using var login = await app.VerifyAsync(ordinary, app.AssertionFor(options, other.UserId, other.CredentialId));
+        Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
+        ordinary.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
+        using var noRole = await SendAsync(ordinary);
+        Assert.Equal(HttpStatusCode.Forbidden, noRole.StatusCode);
+
+        using var admin = app.Client();
+        await app.LoginAsync(admin);
+        var before = app.Database.Snapshot(app.Database.Tables());
+        admin.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
+        using var noCsrf = await SendAsync(admin);
+        Assert.Equal(HttpStatusCode.BadRequest, noCsrf.StatusCode);
+        if (requiresJson)
+        {
+            await LoginTestApp.CsrfAsync(admin);
+            using var badContentType = await SendAsync(admin);
+            Assert.Equal(HttpStatusCode.UnsupportedMediaType, badContentType.StatusCode);
+        }
+
+        app.Time.Advance(TimeSpan.FromMinutes(5));
+        admin.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
+        using var stale = await SendAsync(admin);
+        Assert.Equal(HttpStatusCode.Forbidden, stale.StatusCode);
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+    }
+
     [Fact]
     public async Task RoleRemovalAndRestorationApplyImmediatelyToTheSameLoginCookie()
     {
