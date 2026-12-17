@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
 using Monetail.Api.Features.Monetail.Ledgers;
-using CalculationValidation = Monetail.Calculations.Receipts.ReceiptValidation;
 
 namespace Monetail.Api.Features.Monetail.Receipts;
 
@@ -57,8 +56,8 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
                     if (people.Contains(id)) throw Bad(personField);
                     people.Add(id);
                 }
-                var rate = CalculationValidation.ReadDecimal(discountRate);
-                var taxRate = CalculationValidation.ReadDecimal(tax);
+                var rate = ReadDecimal(discountRate);
+                var taxRate = ReadDecimal(tax);
                 details.Add(new(detailId, detailMemo, people.ToArray(),
                     new(name!, price, quantity, discount, rate, taxRate, expense!, occurrence!, order, tax is not null && taxRate is null),
                     Numeric(discountRate!, rate), tax is null ? null : Numeric(tax, taxRate)));
@@ -66,7 +65,7 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
             groups.Add(new(groupId, category, groupMemo, details.ToArray()));
         }
         return new(request, revision, payment, memo, at!,
-            new(CalculationValidation.ReadTransactionAt(at), shop!, location, (int)inclusion, rounding!, interval, unit,
+            new(ReadTransactionAt(at), shop!, location, (int)inclusion, rounding!, interval, unit,
                 groups.Select(g => new ReceiptCalculationGroup(g.CategoryId, g.Details.Select(d => d.Calculation).ToArray())).ToArray()), groups.ToArray());
     }
 
@@ -124,6 +123,31 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
             })).Order(StringComparer.Ordinal)
         })
     });
+    internal static DateTime? ReadTransactionAt(string? value)
+    {
+        // .NET 11は24:00:00を翌日へ繰り越すため、入力の暦日が変わる表記は受理しない。
+        return value is { Length: 19 } && !value.AsSpan(11, 3).SequenceEqual("24:") &&
+            DateTime.TryParseExact(value, "yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)
+            ? at : null;
+    }
+
+    internal static decimal? ReadDecimal(string? value)
+    {
+        const NumberStyles style = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint;
+        if (value is null || !decimal.TryParse(value, style, CultureInfo.InvariantCulture, out var parsed) ||
+            Canonical(value) != Canonical(parsed.ToString("0.############################", CultureInfo.InvariantCulture)))
+            return null;
+        return parsed;
+    }
+
+    private static string Canonical(string value)
+    {
+        var negative = value.StartsWith('-'); var parts = value.TrimStart('+', '-').Split('.');
+        var whole = parts[0].TrimStart('0'); if (whole.Length == 0) whole = "0";
+        var fraction = parts.Length == 2 ? parts[1].TrimEnd('0') : "";
+        return (negative && (whole != "0" || fraction.Length > 0) ? "-" : "") + whole + (fraction.Length > 0 ? "." + fraction : "");
+    }
+
     private static string Numeric(string raw, decimal? value) =>
         value?.ToString("0.############################", CultureInfo.InvariantCulture) ?? "invalid:" + raw;
 }

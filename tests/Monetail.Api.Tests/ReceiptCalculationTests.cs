@@ -201,8 +201,8 @@ public sealed class ReceiptCalculationTests
 
 internal static class ReceiptCalculationTestData
 {
-    internal static DateTime? ReadTransactionAt(string? value) => Monetail.Calculations.Receipts.ReceiptValidation.ReadTransactionAt(value);
-    internal static decimal? ReadDecimal(string? value) => Monetail.Calculations.Receipts.ReceiptValidation.ReadDecimal(value);
+    internal static DateTime? ReadTransactionAt(string? value) => ReceiptPayload.ReadTransactionAt(value);
+    internal static decimal? ReadDecimal(string? value) => ReceiptPayload.ReadDecimal(value);
 
     internal static readonly Guid Category = Guid.Parse("11111111-1111-4111-8111-111111111111");
     internal static readonly Guid OtherCategory = Guid.Parse("22222222-2222-4222-8222-222222222222");

@@ -1,5 +1,3 @@
-using System.Globalization;
-
 namespace Monetail.Calculations.Receipts;
 
 /// <summary>入力単独の検証。呼出元の追加検証を既存の判定順序で挿入できる。I/Oは行わない。</summary>
@@ -80,35 +78,8 @@ public static class ReceiptValidation
         return (int)value;
     }
 
-    public static DateTime? ReadTransactionAt(string? value)
-    {
-        // .NET 11は24:00:00を翌日へ繰り越すため、入力の暦日が変わる表記は受理しない。
-        return value is { Length: 19 } && !value.AsSpan(11, 3).SequenceEqual("24:") &&
-            DateTime.TryParseExact(value, "yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)
-            ? at : null;
-    }
-
-    public static decimal DecimalValue(string? value, string field) => ReadDecimal(value) ?? throw InvalidDecimal(field);
-
-    public static decimal? ReadDecimal(string? value)
-    {
-        const NumberStyles style = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint;
-        if (value is null || !decimal.TryParse(value, style, CultureInfo.InvariantCulture, out var parsed) ||
-            Canonical(value) != Canonical(parsed.ToString("0.############################", CultureInfo.InvariantCulture)))
-            return null;
-        return parsed;
-    }
-
     private static ReceiptValidationException InvalidDecimal(string field) =>
         Invalid(field, "正確にDecimalで表現できる数値文字列を指定してください。");
-
-    private static string Canonical(string value)
-    {
-        var negative = value.StartsWith('-'); var parts = value.TrimStart('+', '-').Split('.');
-        var whole = parts[0].TrimStart('0'); if (whole.Length == 0) whole = "0";
-        var fraction = parts.Length == 2 ? parts[1].TrimEnd('0') : "";
-        return (negative && (whole != "0" || fraction.Length > 0) ? "-" : "") + whole + (fraction.Length > 0 ? "." + fraction : "");
-    }
 
     public static ReceiptValidationException Invalid(string field, string message) => new(field, message);
 }
