@@ -5,6 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 const origin = "https://localhost:7443";
 const displayName = "ブラウザー検証";
 const work = process.argv[2];
+const browserPid = Number(process.argv[3]);
 
 // 初期化結果からテスト用リンクだけを取得し、成功・失敗時とも出力しない。
 const initial = await readFile(work + "/initialize.log", "utf8");
@@ -18,21 +19,40 @@ async function until(label, check) {
         if (result) return result;
         await delay(100);
     } while (Date.now() < end);
-    throw new Error("Timed out: " + label);
+    throw new Error("Timed out: " + (typeof label === "function" ? label() : label));
 }
 
-const target = await until("Chromium DevTools target", async () => {
+// URL・ポート・ログ原文は出さず、起動時に到達した段階だけを伝える。
+let startupStage = 0;
+const stages = ["Chromium DevTools port file", "Chromium DevTools HTTP response", "Chromium page target"];
+const target = await until(() => stages[startupStage], async () => {
+    try { process.kill(browserPid, 0); }
+    catch (error) {
+        if (error.code === "ESRCH") throw new Error("Chromium exited before DevTools was ready.");
+        throw new Error("Could not check Chromium process status.");
+    }
     try {
         const [port] = (await readFile(work + "/chromium/DevToolsActivePort", "utf8")).split("\n");
+        if (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) return null;
+        startupStage = Math.max(startupStage, 1);
         const response = await fetch("http://127.0.0.1:" + port + "/json/list", { signal: AbortSignal.timeout(1_000) });
-        return (await response.json()).find(tab => tab.type === "page")?.webSocketDebuggerUrl;
+        if (!response.ok) return null;
+        const tabs = await response.json();
+        if (!Array.isArray(tabs)) return null;
+        startupStage = 2;
+        return tabs.find(tab => tab?.type === "page")?.webSocketDebuggerUrl;
     } catch {
         return null;
     }
 });
-const socket = new WebSocket(target);
+let socket;
+try { socket = new WebSocket(target); }
+catch { throw new Error("Chromium DevTools WebSocket connection failed."); }
 try {
-    await until("DevTools connection", () => socket.readyState === WebSocket.OPEN);
+    await until("Chromium DevTools WebSocket connection", () => {
+        if (socket.readyState >= WebSocket.CLOSING) throw new Error("Chromium DevTools WebSocket connection failed.");
+        return socket.readyState === WebSocket.OPEN;
+    });
     let nextId = 0;
     // 1コマンドずつ実行し、失敗時は資格情報やURLを含まない操作名だけを表示する。
     function command(method, params = {}) {

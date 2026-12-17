@@ -103,8 +103,8 @@ if [[ $# -eq 1 ]]; then
         --no-proxy-server --remote-debugging-port=0 --user-data-dir="$work/chromium" \
         --ignore-certificate-errors-spki-list="$spki" about:blank >chromium.log 2>&1 &
     browser_pid=$!
-    if ! timeout 60s node "$root/tests/Monetail.Api.Tests/browser-authentication-sample-flow.mjs" "$work"; then
-        printf 'The browser authentication flow failed. Check that Chromium can run headless in this environment.\n' >&2
+    if ! timeout 60s node "$root/tests/Monetail.Api.Tests/browser-authentication-sample-flow.mjs" "$work" "$browser_pid"; then
+        printf 'The browser authentication flow failed.\n' >&2
         exit 1
     fi
 fi
