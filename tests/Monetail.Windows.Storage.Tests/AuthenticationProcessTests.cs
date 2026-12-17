@@ -17,7 +17,7 @@ public sealed class AuthenticationProcessTests : IDisposable
     [Fact]
     public async Task IndependentWindowsAppsUseOnlyTheAuthenticationLibraryAndSeparateStorage()
     {
-        await using var process = new Worker(directory, "independent");
+        await using var process = new Worker(directory);
         await process.ExpectAsync("independent-authentication-complete");
     }
 
@@ -267,7 +267,7 @@ public sealed class AuthenticationProcessTests : IDisposable
     {
         private readonly Process process;
 
-        public Worker(string directory, string mode)
+        public Worker(string directory, string? mode = null)
         {
             var dotnet = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet";
             var start = new ProcessStartInfo(dotnet)
@@ -275,9 +275,11 @@ public sealed class AuthenticationProcessTests : IDisposable
                 RedirectStandardError = true, RedirectStandardInput = true, RedirectStandardOutput = true,
                 UseShellExecute = false, CreateNoWindow = true
             };
-            start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "Monetail.Windows.Storage.ProcessWorker.dll"));
+            var executable = mode is null ? "Monetail.Windows.Authentication.IndependentApp.dll" : "Monetail.Windows.Storage.ProcessWorker.dll";
+            start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, executable));
             start.ArgumentList.Add(directory);
-            start.ArgumentList.Add(mode);
+            if (mode is not null)
+                start.ArgumentList.Add(mode);
             process = Process.Start(start) ?? throw new InvalidOperationException("検証プロセスを起動できませんでした。");
         }
 

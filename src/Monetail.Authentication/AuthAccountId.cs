@@ -3,7 +3,7 @@ namespace Monetail.Authentication;
 /// <summary>Identityの文字列キーをSQLiteのUUID表記に揃える。</summary>
 public static class AuthAccountId
 {
-    public static string New() => ForStorage(Guid.NewGuid());
+    internal static string New() => ForStorage(Guid.NewGuid());
 
     public static string ForStorage(Guid id) => id.ToString("D").ToUpperInvariant();
 

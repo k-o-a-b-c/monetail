@@ -1,7 +1,7 @@
 namespace Monetail.Windows.Authentication;
 
 // recordの自動ToStringでトークンを表示しない。
-public sealed class TokenSet(string accessToken, string? refreshToken, DateTimeOffset accessTokenExpiresAtUtc)
+internal sealed class TokenSet(string accessToken, string? refreshToken, DateTimeOffset accessTokenExpiresAtUtc)
 {
     public string AccessToken { get; } = !string.IsNullOrWhiteSpace(accessToken)
         ? accessToken : throw new ArgumentException("アクセストークンが必要です。", nameof(accessToken));

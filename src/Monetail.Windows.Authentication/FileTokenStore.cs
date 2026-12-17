@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace Monetail.Windows.Authentication;
 
-public sealed class FileTokenStore(string directory, IDataProtector protector) : ITokenStore
+internal sealed class FileTokenStore(string directory, IDataProtector protector) : ITokenStore
 {
     private readonly string path = Path.GetFullPath(Path.Combine(directory, "authentication.dat"));
 

@@ -1,14 +1,24 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using Monetail.Windows.Authentication;
 
-internal static class IndependentAuthenticationScenario
+await IndependentAuthenticationScenario.RunAsync(args[0]);
+Console.WriteLine("independent-authentication-complete");
+
+file static class IndependentAuthenticationScenario
 {
     private static readonly ApiEndpoint Endpoint = ApiEndpoint.Parse("https://independent.example.test/");
 
     public static async Task RunAsync(string root)
     {
-        var references = new[] { typeof(IndependentAuthenticationScenario).Assembly, typeof(AuthenticationConnection).Assembly };
+        var consumer = typeof(IndependentAuthenticationScenario).Assembly;
+        var library = typeof(AuthenticationConnection).Assembly;
+        var consumerName = consumer.GetName().Name;
+        Require(!library.GetCustomAttributes<InternalsVisibleToAttribute>().Any(attribute =>
+            new AssemblyName(attribute.AssemblyName).Name == consumerName), "独立利用の検証に内部アクセスが許可されています。");
+        var references = new[] { consumer, library };
         Require(references.SelectMany(assembly => assembly.GetReferencedAssemblies())
             .Where(reference => reference.Name!.StartsWith("Monetail.", StringComparison.Ordinal))
             .All(reference => reference.Name == "Monetail.Windows.Authentication"), "認証以外の製品参照があります。");

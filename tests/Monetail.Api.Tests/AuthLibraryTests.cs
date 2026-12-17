@@ -93,16 +93,21 @@ public sealed class AuthLibraryTests
     }
 
     [Fact]
-    public void WebAuthenticationRegistrationOnlyExposesConfigurationBasedOverloads()
+    public void WebAuthenticationRegistrationExposesOneConfigurationBasedEntryPointPerOperation()
     {
         Assert.False(typeof(RegistrationMode).IsPublic);
         Assert.False(typeof(RegistrationSettings).IsPublic);
         Assert.False(typeof(DesktopOAuthSettings).IsPublic);
 
-        var methods = typeof(PasskeyWeb).GetMethods()
-            .Where(method => method.Name == nameof(PasskeyWeb.AddAuthenticationWeb)).ToArray();
-        Assert.Equal(2, methods.Length);
-        Assert.All(methods, method => Assert.Equal(typeof(IConfiguration), method.GetParameters()[1].ParameterType));
+        var methods = typeof(PasskeyWeb).GetMethods();
+        var add = Assert.Single(methods, method => method.Name == nameof(PasskeyWeb.AddAuthenticationWeb));
+        Assert.Equal(typeof(IConfiguration), add.GetParameters()[1].ParameterType);
+        Assert.Equal(true, add.GetParameters()[^1].DefaultValue);
+        var map = Assert.Single(methods, method => method.Name == nameof(PasskeyWeb.MapAuthenticationWeb));
+        Assert.Equal(true, map.GetParameters()[1].DefaultValue);
+        Assert.Equal(true, map.GetParameters()[2].DefaultValue);
+        Assert.Equal(64 * 1024, map.GetParameters()[3].DefaultValue);
+        Assert.Null(typeof(AuthAccountId).GetMethod(nameof(AuthAccountId.New)));
     }
 
     [Fact]
@@ -259,15 +264,9 @@ public sealed class AuthLibraryTests
             builder.Services.AddAuthenticationWeb(builder.Configuration, application, enableDesktopOAuth: false);
         await using var app = builder.Build();
         const int hostRequestBodyLimit = 32;
-        if (!useDefaultAccountManagementPage)
-            app.MapAuthenticationWeb(mapDefaultEnrollmentPages: customRegistrationMode is null,
-                mapDefaultAccountManagementPage: false, additionalRequestBodyLimit: hostRequestBodyLimit,
-                additionalProtectedPaths: ["/host"]);
-        else if (customRegistrationMode is null)
-            app.MapAuthenticationWeb(hostRequestBodyLimit, "/host");
-        else
-            app.MapAuthenticationWeb(mapDefaultEnrollmentPages: false, additionalRequestBodyLimit: hostRequestBodyLimit,
-                additionalProtectedPaths: ["/host"]);
+        app.MapAuthenticationWeb(mapDefaultEnrollmentPages: customRegistrationMode is null,
+            mapDefaultAccountManagementPage: useDefaultAccountManagementPage,
+            additionalRequestBodyLimit: hostRequestBodyLimit, additionalProtectedPaths: ["/host"]);
 
         if (customRegistrationMode is not null)
         {
@@ -514,7 +513,8 @@ public sealed class AuthLibraryTests
             Assert.Equal(endpoint.Resolve("connect/authorize").AbsoluteUri, cachedRequest.GetLeftPart(UriPartial.Path));
             Assert.NotEmpty(QueryHelpers.ParseQuery(cachedRequest.Query)["request_uri"].ToString());
             var callback = await ReadRedirectAsync(browser, cachedRequest, token);
-            Assert.Equal(login.RedirectUri.GetLeftPart(UriPartial.Path), callback.GetLeftPart(UriPartial.Path));
+            var redirectUri = new Uri(query["redirect_uri"].ToString());
+            Assert.Equal(redirectUri.GetLeftPart(UriPartial.Path), callback.GetLeftPart(UriPartial.Path));
             Assert.NotEmpty(QueryHelpers.ParseQuery(callback.Query)["code"].ToString());
             var signingIn = login.CompleteAsync(cancellationToken: token);
             using var loopback = new HttpClient(new HttpClientHandler { UseProxy = false });

@@ -35,12 +35,12 @@ bash tests/Monetail.Api.Tests/browser-authentication-sample-smoke.sh --browser
 ## 別アプリで行うこと
 
 - **起動前**: ホストで `AuthDbContext` の派生型とSQLite接続を登録し、`AddAuthenticationStores()` を呼びます。招待運用なら、DBの初期化後に管理用コマンドから `AdminProvisioningService.InitializeAdminAsync()` を呼んで初回の招待を発行します。
-- **起動時**: [Program.cs](Program.cs) のとおり、固定HTTPSオリジン、RP ID、データ保護キーの保存先、アプリの識別情報を指定し、`AddAuthenticationWeb(..., enableDesktopOAuth: false)` と `MapAuthenticationWeb("/sample")` を呼びます。`/sample` はこのホストのAPI経路を共通のHTTP境界に含めるための指定です。標準ログイン画面を使う場合だけ `MapDefaultPasskeyLoginPage()` を追加します。
+- **起動時**: [Program.cs](Program.cs) のとおり、固定HTTPSオリジン、RP ID、データ保護キーの保存先、アプリの識別情報を指定し、`AddAuthenticationWeb(..., enableDesktopOAuth: false)` と `MapAuthenticationWeb(additionalProtectedPaths: ["/sample"])` を呼びます。`/sample` はこのホストのAPI経路を共通のHTTP境界に含めるための指定です。標準ログイン画面を使う場合だけ `MapDefaultPasskeyLoginPage()` を追加します。
 - **リクエスト時**: ホストはエンドポイントに `RequireAuthorization()` を指定します。Cookieの検証はライブラリが行うので、APIでは `http.GetCurrentSession()` で検証済みの利用者を取得します。
 
 ### 登録画面を差し替える場合
 
-標準の登録画面を使わない場合は、もとの `MapAuthenticationWeb("/sample")` を次の呼び出しに置き換えます。
+標準の登録画面を使わない場合は、もとの `MapAuthenticationWeb(additionalProtectedPaths: ["/sample"])` を次の呼び出しに置き換えます。
 
 ```csharp
 app.MapAuthenticationWeb(mapDefaultEnrollmentPages: false, additionalProtectedPaths: ["/sample"]);

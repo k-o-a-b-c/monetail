@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Monetail.Windows.Authentication;
 
-public sealed class ClientSettingsStore(string directory)
+internal sealed class ClientSettingsStore(string directory)
 {
     private readonly string path = Path.Combine(directory, "settings.json");
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);

@@ -3,11 +3,14 @@ using System.Runtime.Versioning;
 namespace Monetail.Windows.Authentication;
 
 /// <summary>アプリ専用の保存先から、現在の接続・認証セッションを構成する。</summary>
-public sealed class AuthenticationConnection(
-    AuthenticationApplication application, ClientSettingsStore settings, ITokenStore tokens, HttpClient http) : IDisposable
+public sealed class AuthenticationConnection : IDisposable
 {
     public static readonly TimeSpan ConnectionTimeout = TimeSpan.FromSeconds(10);
 
+    private readonly AuthenticationApplication application;
+    private readonly ClientSettingsStore settings;
+    private readonly ITokenStore tokens;
+    private readonly HttpClient http;
     private readonly object gate = new();
     private ClientSession? session;
     private bool disposed;
@@ -21,6 +24,14 @@ public sealed class AuthenticationConnection(
     public AuthenticationConnection(AuthenticationApplication application, string directory, HttpClient http)
         : this(application, new ClientSettingsStore(RequireAbsolutePath(directory)),
             new FileTokenStore(directory, new DpapiDataProtector(application.DataProtectionId)), http) { }
+
+    internal AuthenticationConnection(AuthenticationApplication application, ClientSettingsStore settings, ITokenStore tokens, HttpClient http)
+    {
+        this.application = application;
+        this.settings = settings;
+        this.tokens = tokens;
+        this.http = http;
+    }
 
     public static HttpClient CreateHttpClient() => new(new HttpClientHandler
     {

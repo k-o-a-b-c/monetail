@@ -4,12 +4,6 @@ using System.Net.Http.Json;
 
 var directory = args[0];
 var mode = args[1];
-if (mode == "independent")
-{
-    await IndependentAuthenticationScenario.RunAsync(directory);
-    Console.WriteLine("independent-authentication-complete");
-    return;
-}
 
 var application = new AuthenticationApplication("monetail-windows", "monetail-api", "Monetail", "Monetail.Windows.Authentication.v1");
 var settings = new ClientSettingsStore(directory);

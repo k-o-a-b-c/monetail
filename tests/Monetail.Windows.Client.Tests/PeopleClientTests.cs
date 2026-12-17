@@ -265,7 +265,7 @@ public sealed class PeopleClientTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(respond(request));
     }
-    public sealed class Store : ITokenStore
+    internal sealed class Store : ITokenStore
     {
         public TokenSet? Current { get; set; } = new("old", "refresh", DateTimeOffset.UtcNow.AddMinutes(10));
         public int Loads { get; private set; }

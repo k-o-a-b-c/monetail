@@ -24,7 +24,7 @@ public sealed class BrowserOAuthLogin : IAsyncDisposable
     private int status;
 
     public Uri AuthorizationUri { get; }
-    public Uri RedirectUri { get; }
+    private Uri RedirectUri { get; }
 
     internal BrowserOAuthLogin(AuthenticationApiClient api, ApiEndpoint endpoint, AuthenticationApplication application,
         Func<TokenSet, CancellationToken, Task<AuthenticatedAccount?>> acceptLogin)

@@ -328,7 +328,7 @@ public sealed class ClientSession
     }
 
     /// <summary>認証付き操作の中で、取得結果を共有状態へ反映する前に照合する。</summary>
-    public void EnsureCurrentContext()
+    private void EnsureCurrentContext()
     {
         lock (contextGate)
         {

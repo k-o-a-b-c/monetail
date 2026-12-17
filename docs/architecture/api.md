@@ -67,7 +67,7 @@ flowchart LR
 
 ### 認証機能内の責務
 
-- Webホストは `AddAuthenticationWeb(configuration, application)` に構成とアプリ識別情報を渡す。登録方式・パスキー・デスクトップOAuthの設定の読み込みは認証ライブラリにまとめる。登録方式とデスクトップOAuthの設定型は内部に置き、ホストは個別の設定オブジェクトを組み立てない。管理CLIの認証ストア登録と、招待リンク生成用の固定Origin読み込みはWeb認証の組み立てから独立させる。
+- Webホストは `AddAuthenticationWeb(configuration, application)` に構成とアプリ識別情報を渡す。デスクトップOAuthは既定で有効とし、ブラウザー専用ホストは `enableDesktopOAuth: false` を指定する。登録方式・パスキー・デスクトップOAuthの設定の読み込みは認証ライブラリにまとめる。登録方式とデスクトップOAuthの設定型は内部に置き、ホストは個別の設定オブジェクトを組み立てない。管理CLIの認証ストア登録と、招待リンク生成用の固定Origin読み込みはWeb認証の組み立てから独立させる。
 - パスキー設定からホストに公開するのは固定HTTPSオリジンだけとする。WebホストはDIから取得した `PasskeySettings.Origin` をリンク生成に使い、管理CLIは `PasskeySettings.ReadOrigin()` でオリジンだけを検証できる。RP ID、鍵の保存先、信頼するプロキシの詳細は認証ライブラリの内部に置く。
 - ブラウザー専用ホストは `AddAuthenticationWeb(configuration, application, enableDesktopOAuth: false)` を使う。デスクトップOAuthの証明書とスコープは不要で、認可・トークン・メタデータ経路を登録しない。`Authorization` 付きの要求をCookie認証には切り替えない。既定およびMonetailは従来どおりデスクトップOAuthを有効にし、DB構成も変えない。
 - 業務APIは認証済みセッションを `http.GetCurrentSession()` で取得し、認証前・未認証も扱う回数制限などでは `http.TryGetCurrentSession(out …)` を使う。どちらも認証処理がその要求で検証した結果を読み、トークンやDBを再検証しない。`CurrentSession` が公開する認証情報は読み取り専用の `AuthUserId` と `DisplayName` のみで、保存用の `AuthSession` と `AuthDbContext.Sessions` は認証ライブラリの内部に置く。エンドポイントの認証要求と、家計簿への参加・権限判定は従来どおり各ルートと業務側で行う。

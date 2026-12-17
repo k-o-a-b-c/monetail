@@ -12,6 +12,47 @@ public sealed class AuthenticationConnectionTests : IDisposable
     private static readonly AuthenticationApplication Application = new("test-desktop", "test-api", "検証", "test");
     private readonly string directory = Path.Combine(Path.GetTempPath(), "auth-connection-" + Guid.NewGuid().ToString("N"));
 
+    [Fact]
+    public void StorageAndContextImplementationAreNotPublic()
+    {
+        Type[] storageTypes = [typeof(ClientSettingsStore), typeof(FileTokenStore), typeof(DpapiDataProtector),
+            typeof(IDataProtector), typeof(ITokenStore), typeof(TokenSet)];
+        var exported = typeof(AuthenticationConnection).Assembly.GetExportedTypes();
+        Assert.All(storageTypes, type => Assert.DoesNotContain(type, exported));
+
+        var constructor = Assert.Single(typeof(AuthenticationConnection).GetConstructors());
+        Assert.Equal(new[] { typeof(AuthenticationApplication), typeof(string), typeof(HttpClient) },
+            constructor.GetParameters().Select(parameter => parameter.ParameterType));
+        Assert.Null(typeof(ClientSession).GetMethod("EnsureCurrentContext"));
+        Assert.Null(typeof(BrowserOAuthLogin).GetProperty("RedirectUri"));
+    }
+
+    [Fact]
+    public async Task EndpointReplacementDetectedInsideCallbackInvalidatesOnce()
+    {
+        var settings = new ClientSettingsStore(directory);
+        settings.Save(Endpoint);
+        var store = new PeopleClientTests.Store { Current = new("saved", "refresh", DateTimeOffset.UtcNow.AddMinutes(5)) };
+        var saved = store.Current;
+        using var http = new HttpClient();
+        using var connection = new AuthenticationConnection(Application, settings, store, http);
+        Assert.True(connection.LoadSettings());
+        var session = Assert.IsType<ClientSession>(connection.Session);
+        var invalidations = 0;
+        session.AuthenticationInvalidated += () => invalidations++;
+        var replacement = ApiEndpoint.Parse("https://other.example.test/");
+
+        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => session.ExecuteAuthenticatedAsync((_, _) =>
+        {
+            settings.Save(replacement);
+            return Task.FromResult(session.HasSavedAuthentication());
+        }));
+
+        Assert.Equal(1, invalidations);
+        Assert.Equal(replacement, settings.Load());
+        Assert.Same(saved, store.Current);
+    }
+
     [Theory]
     [InlineData("success")]
     [InlineData("rejected")]
