@@ -101,5 +101,6 @@ internal static class AdminAccountEndpoints
 
     private sealed record UpdateNoteRequest([property: JsonRequired] string? AdminNote);
 
-    private static IResult InvalidNote() => AuthProblems.Create(400, "招待先メモは100文字以内で入力してください。", "adminNote");
+    private static IResult InvalidNote() => AuthProblems.Create(400,
+        FormattableString.Invariant($"招待先メモは{AccountAdminNote.MaxLength}文字以内で入力してください。"), "adminNote");
 }

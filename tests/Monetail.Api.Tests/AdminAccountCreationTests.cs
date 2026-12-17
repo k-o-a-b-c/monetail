@@ -176,6 +176,36 @@ public class AdminAccountCreationTests
     }
 
     [Fact]
+    public async Task AdminNoteLimitAndErrorAreIdenticalOnCreationAndUpdate()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var admin = app.Client();
+        await LoginAsync(app, admin);
+        var tooLong = new string('あ', 101);
+        var requestId = Guid.NewGuid();
+
+        using var rejectedCreate = await CreateAsync(admin, requestId, tooLong);
+        await AssertInvalidNoteAsync(rejectedCreate);
+        using var created = await CreateAsync(admin, requestId, new string('あ', 100));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var account = await created.Content.ReadFromJsonAsync<JsonElement>();
+        var path = $"/admin/accounts/{account.GetProperty("authUserId").GetGuid():D}/admin-note";
+
+        using var rejectedUpdate = await admin.PatchAsJsonAsync(path, new { adminNote = tooLong });
+        await AssertInvalidNoteAsync(rejectedUpdate);
+        using var updated = await admin.PatchAsJsonAsync(path, new { adminNote = new string('い', 100) });
+        Assert.Equal(HttpStatusCode.NoContent, updated.StatusCode);
+
+        static async Task AssertInvalidNoteAsync(HttpResponseMessage response)
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("招待先メモは100文字以内で入力してください。",
+                problem.GetProperty("errors").GetProperty("adminNote")[0].GetString());
+        }
+    }
+
+    [Fact]
     public async Task ReplayComparesTheOriginalNormalizedNoteAfterTheCurrentNoteChanges()
     {
         await using var app = await LoginTestApp.CreateAsync();

@@ -15,7 +15,8 @@ internal static class AuthProblems
     {
         PasskeyStatus.Invalid => AuthProblems.Create(400, detail),
         PasskeyStatus.Forbidden => AuthProblems.Create(403, detail),
-        PasskeyStatus.LimitReached => AuthProblems.Create(409, "パスキーは20個まで登録できます。"),
+        PasskeyStatus.LimitReached => AuthProblems.Create(409,
+            FormattableString.Invariant($"パスキーは{PasskeyManagementService.MaximumPasskeys}個まで登録できます。")),
         _ => result.Options is null ? Results.NoContent() : Results.Content(result.Options, "application/json")
     };
 }
