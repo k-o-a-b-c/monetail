@@ -39,7 +39,7 @@ internal sealed class DesktopTokenHandler(IOptionsMonitor<AuthenticationSchemeOp
         catch (Exception exception) when (AuthStoreFailure.Is(exception))
         {
             Logger.LogWarning("APIセッションを確認できません。エラー種類={ErrorType}", exception.GetType().Name);
-            Context.Items[SessionCookieEvents.StoreFailureKey] = true;
+            AuthStoreFailure.MarkRequest(Context);
             return AuthenticateResult.Fail("認証処理を利用できません。");
         }
     }

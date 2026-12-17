@@ -8,9 +8,6 @@ namespace Monetail.Authentication;
 internal sealed class SessionCookieEvents(SessionValidator validator, AuthApplication application,
     ILogger<SessionCookieEvents> logger, DesktopOAuthSettings? desktopOAuth = null) : CookieAuthenticationEvents
 {
-
-    internal static readonly object StoreFailureKey = new();
-
     /// <summary>暗号保護済みCookieに対応する最新のDB状態を確認し、無効なら拒否する。</summary>
     public override async Task ValidatePrincipal(CookieValidatePrincipalContext cookie)
     {
@@ -34,7 +31,7 @@ internal sealed class SessionCookieEvents(SessionValidator validator, AuthApplic
         {
             logger.LogWarning("セッションを確認できません。エラー種類={ErrorType}", exception.GetType().Name);
             cookie.RejectPrincipal();
-            cookie.HttpContext.Items[StoreFailureKey] = true;
+            AuthStoreFailure.MarkRequest(cookie.HttpContext);
         }
     }
 
