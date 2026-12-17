@@ -18,20 +18,25 @@ public sealed partial class ReceiptEditorPage
 
     private async Task<ContentDialogResult> ShowConfirmationAsync(ContentDialog dialog)
     {
-        if (HasDialog || ViewModel is null || XamlRoot is null)
+        if (HasDialog || ViewModel is not { } model || XamlRoot is null)
             return ContentDialogResult.None;
         confirmation = dialog;
-        ViewModel.SetDialogOpen(true);
+        var version = model.RecoveryVersion;
+        bool Current() => ReferenceEquals(ViewModel, model) && model.RecoveryVersion == version;
+        model.SetDialogOpen(true);
         dialog.XamlRoot = XamlRoot;
         dialog.DefaultButton = ContentDialogButton.Close;
         try
         {
-            return await dialog.ShowAsync();
+            var choice = await dialog.ShowAsync();
+            return Current() ? choice : ContentDialogResult.None;
         }
         finally
         {
-            confirmation = null;
-            ViewModel?.SetDialogOpen(false);
+            if (ReferenceEquals(confirmation, dialog))
+                confirmation = null;
+            if (Current())
+                model.SetDialogOpen(false);
         }
     }
     private async Task<ReceiptDraftChoice> ConfirmAsync(ReceiptEditorConfirmation kind)
@@ -72,6 +77,7 @@ public sealed partial class ReceiptEditorPage
         if (ViewModel is not { } model)
             return true;
         Synchronize();
+        var version = model.RecoveryVersion;
         leaving = true;
         SuppressCompletion(true);
         try
@@ -89,7 +95,8 @@ public sealed partial class ReceiptEditorPage
         }
         finally
         {
-            SuppressCompletion(false);
+            if (ReferenceEquals(ViewModel, model) && model.RecoveryVersion == version)
+                SuppressCompletion(false);
             leaving = false;
         }
     }
@@ -114,8 +121,8 @@ public sealed partial class ReceiptEditorPage
     {
         RememberPosition();
         SuppressCompletion(true);
-        confirmation?.Hide();
         ViewModel?.SuspendForAuthentication();
+        confirmation?.Hide();
         RefreshRecovery();
     }
     private void RestorePosition(Func<bool> current)
@@ -133,15 +140,21 @@ public sealed partial class ReceiptEditorPage
     }
     public async Task ResumeAsync(CancellationToken token)
     {
-        if (ViewModel is not { } model)
+        if (ViewModel is not { Context: { } context } model)
             return;
-        var loaded = await model.LoadRecoveryMastersAsync(token);
-        if (!ReferenceEquals(ViewModel, model) || model.AwaitingLogin)
+        var api = context.Api;
+        var previous = model.RecoveryVersion;
+        var load = model.LoadRecoveryMastersAsync(token);
+        var version = model.RecoveryVersion;
+        bool Current() => version != previous && !token.IsCancellationRequested && ReferenceEquals(ViewModel, model) &&
+            ReferenceEquals(model.Context, context) && ReferenceEquals(context.Api, api) && model.RecoveryVersion == version;
+        var loaded = await load;
+        if (!Current())
             return;
         if (loaded)
             RefreshMasters(true);
         RefreshRecovery();
-        RestorePosition(() => ReferenceEquals(ViewModel, model) && !model.AwaitingLogin && IsLoaded && Visibility == Visibility.Visible);
+        RestorePosition(() => Current() && IsLoaded && Visibility == Visibility.Visible);
         if (!model.ShowRetryMasters)
             ForgetPosition();
     }

@@ -256,15 +256,17 @@ public sealed partial class TransferEditorPage : Page
                 if (saved.Focus is { IsLoaded: true, IsEnabled: true, Visibility: Visibility.Visible } focus)
                 {
                     focus.Focus(FocusState.Programmatic);
-                    if (focus is TextBox text)
+                    if (current() && focus is TextBox text)
                         text.Select(saved.SelectionStart, saved.SelectionLength);
                 }
-                TransferInputScroller.ChangeView(null, saved.ScrollOffset, null, true);
+                if (current())
+                    TransferInputScroller.ChangeView(null, saved.ScrollOffset, null, true);
             }
             finally
             {
                 transferRestoringRecoveryView = false;
-                SetDialogOpen(false);
+                if (current())
+                    SetDialogOpen(false);
             }
         });
     }

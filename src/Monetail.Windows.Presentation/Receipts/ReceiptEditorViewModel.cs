@@ -5,6 +5,7 @@ using Monetail.Windows.Client.Input;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Receipts;
 using Monetail.Windows.Client.Transport;
+using Monetail.Windows.Presentation.Records;
 
 namespace Monetail.Windows.Presentation.Receipts;
 
@@ -51,17 +52,16 @@ public sealed partial class ReceiptEditorViewModel : ObservableObject
     public string Title => Editor.ReceiptId is null ? "レシートの登録" : "レシートの編集";
     public bool IsNew => Editor.ReceiptId is null;
     public bool IsExisting => !IsNew;
-    public bool IsReadOnly => recovery != RecoveryPhase.None || availability().ReadOnly ||
+    public bool IsReadOnly => permissionLost || recovery.State != RecordEditorRecovery.Phase.Ready || availability().ReadOnly ||
         Context is { } context && context.Api.LedgerPermissions(context.LedgerId)?.CurrentRole is null;
-    public string RecoveryMessage => recovery == RecoveryPhase.None ? availability().Message : recovery switch
+    public string RecoveryMessage => recovery.State switch
     {
-        RecoveryPhase.Login => "入力を保持しています。再ログインしてください。",
-        RecoveryPhase.Loading => "マスタ情報を読み込み中…",
-        RecoveryPhase.Failed => "マスタ情報を取得できませんでした",
-        RecoveryPhase.Forbidden => "編集権限がなくなったため、保存できません",
-        _ => "レシートが削除されたか、アクセスできなくなりました。"
+        RecordEditorRecovery.Phase.Login => "入力を保持しています。再ログインしてください。",
+        RecordEditorRecovery.Phase.Loading => "マスタ情報を読み込み中…",
+        RecordEditorRecovery.Phase.Failed => "マスタ情報を取得できませんでした",
+        _ => permissionLost ? "編集権限がなくなったため、保存できません" : availability().Message
     };
-    public bool ShowRetryMasters => recovery == RecoveryPhase.Failed || availability().RetryMasters;
+    public bool ShowRetryMasters => recovery.State == RecordEditorRecovery.Phase.Failed || availability().RetryMasters;
     [ObservableProperty] private bool memoInvalid;
     [ObservableProperty] private bool intervalInvalid;
     [ObservableProperty] private bool paymentInvalid;

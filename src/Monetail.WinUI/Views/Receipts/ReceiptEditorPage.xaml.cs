@@ -190,13 +190,14 @@ public sealed partial class ReceiptEditorPage : Page
             if (focus is { IsLoaded: true, IsEnabled: true, Visibility: Visibility.Visible })
             {
                 focus.Focus(FocusState.Programmatic);
-                if (focus is TextBox text)
+                if (current() && focus is TextBox text)
                     text.Select(start, length);
             }
             foreach (var (viewer, x, y) in scrolls)
-                if (viewer.IsLoaded)
+                if (current() && viewer.IsLoaded)
                     viewer.ChangeView(x, y, null, true);
-            SuppressCompletion(false);
+            if (current())
+                SuppressCompletion(false);
         });
     }
     private static string? Choice(ComboBox box) => (box.SelectedItem as ComboBoxItem)?.Tag as string;

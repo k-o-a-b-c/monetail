@@ -105,7 +105,10 @@ public sealed partial class ManagementPage : Page
     public bool SuspendForAuthentication()
     {
         if (ViewModel.Context.IsSuspended)
+        {
+            CancelRecoveryRead();
             return true;
+        }
         if (!CanRestoreAuthentication)
             return false;
         ViewModel.Context.IsSuspended = true;
@@ -113,17 +116,53 @@ public sealed partial class ManagementPage : Page
         return true;
     }
 
-    public Task ResumeAsync(CancellationToken token, Action reveal) =>
-        Feature!.ResumeAsync(token, () =>
+    private CancellationTokenSource? recoveryRead;
+
+    public async Task<bool> ResumeAsync(CancellationToken token, Action reveal)
+    {
+        if (Feature is not { } feature || recoveryRead is not null)
+            return false;
+        var context = ViewModel.Context;
+        using var read = CancellationTokenSource.CreateLinkedTokenSource(token, context.Token);
+        recoveryRead = read;
+        try
         {
-            reveal();
-            ViewModel.Context.IsSuspended = false;
-        });
+            await feature.ResumeAsync(read.Token, () =>
+            {
+                read.Token.ThrowIfCancellationRequested();
+                if (!ReferenceEquals(Feature, feature) || !context.IsSuspended)
+                    throw new OperationCanceledException(read.Token);
+                reveal();
+                context.IsSuspended = false;
+            });
+            return ReferenceEquals(Feature, feature) && !context.IsSuspended;
+        }
+        catch (Exception error) when (read.IsCancellationRequested &&
+            error is OperationCanceledException or Monetail.Windows.Authentication.AuthenticationRejectedException or
+                Monetail.Windows.Authentication.AuthenticationContextChangedException or
+                Monetail.Windows.Authentication.DefiniteApiResponseException or Monetail.Windows.Authentication.ApiConnectionException)
+        {
+            return false;
+        }
+        finally
+        {
+            if (ReferenceEquals(recoveryRead, read))
+                recoveryRead = null;
+        }
+    }
 
     private void ReturnFromFeature(object? sender, EventArgs args) => ReturnRequested?.Invoke(this, EventArgs.Empty);
 
+    private void CancelRecoveryRead()
+    {
+        var read = recoveryRead;
+        recoveryRead = null;
+        read?.Cancel();
+    }
+
     private void ReleaseDetails()
     {
+        CancelRecoveryRead();
         if (Feature is { } feature)
         {
             feature.ReturnRequested -= ReturnFromFeature;

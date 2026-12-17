@@ -19,7 +19,11 @@ public sealed partial class MainWindow
     private bool SuspendWorkspaceForAuthentication()
     {
         if (EditorAwaitingLogin)
+        {
+            if (management?.Context.IsSuspended == true)
+                ManagementPage?.SuspendForAuthentication();
             return true;
+        }
         if (ReceiptPage is { ViewModel.Context: not null } receipt)
             receipt.SuspendForAuthentication();
         else if (TransferPage is { ViewModel.Context: not null } transfer)
@@ -67,9 +71,14 @@ public sealed partial class MainWindow
 
         var api = connection.Api;
         var page = WorkspaceHost.Content;
-        var authPage = authentication?.Page;
-        bool Current() => !closed && ReferenceEquals(api, connection.Api) && ReferenceEquals(page, WorkspaceHost.Content) &&
+        var authFlow = authentication;
+        var authPage = authFlow?.Page;
+        bool CurrentWorkspace() => !closed && ReferenceEquals(api, connection.Api) && ReferenceEquals(page, WorkspaceHost.Content) &&
             MatchesWorkspace(retained.AccountId, retained.Origin, retained.LedgerId, authenticated);
+        bool CurrentBeforeReveal() => CurrentWorkspace() && !token.IsCancellationRequested &&
+            ReferenceEquals(authFlow, authentication) && ReferenceEquals(authPage, authentication?.Page) &&
+            (authFlow is not null || ReferenceEquals(account, authenticated));
+        bool CurrentAfterReveal() => CurrentWorkspace() && authentication is null && ReferenceEquals(account, authenticated);
 
         if (await ConfirmRecoveryLedgerAsync() is not { } ledger)
             return true;
@@ -79,20 +88,25 @@ public sealed partial class MainWindow
             settings.Context.Rebind(api);
             try
             {
-                await managementPage.ResumeAsync(token, RevealManagement);
-
-                if (Current() && managementPage.ShouldReturnAfterRecovery)
+                if (await managementPage.ResumeAsync(token, RevealManagement) &&
+                    CurrentAfterReveal() && managementPage.ShouldReturnAfterRecovery)
                 {
                     var notice = settings.Participants.InvitationNotice;
                     NavigateWorkspace(WorkspaceScreen.HomePage);
                     ShowError(notice ?? "参加者・招待を管理する権限がなくなりました。");
                 }
             }
-            catch (LedgerRequestException error) when (error.StatusCode == HttpStatusCode.NotFound && Current())
+            catch (LedgerRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
             {
-                account = authenticated;
-                await ShowMembershipAfterRemovalAsync(api, lifetime.Token);
+                if (CurrentBeforeReveal())
+                    await MembershipRemovedAsync();
             }
+            catch (Exception error) when (error is AuthenticationRejectedException or AuthenticationContextChangedException)
+            {
+                if (CurrentBeforeReveal())
+                    StopEditorAuthentication();
+            }
+            catch (OperationCanceledException) when (!CurrentBeforeReveal()) { }
             catch (Exception error) when (error is ApiConnectionException or (DefiniteApiResponseException and not AuthenticationRejectedException))
             {
                 ReportRecoveryFailure("復帰に必要な一覧を取得できませんでした。");
@@ -102,8 +116,7 @@ public sealed partial class MainWindow
 
             void RevealManagement()
             {
-                token.ThrowIfCancellationRequested();
-                if (!Current() || !ReferenceEquals(authPage, authentication?.Page))
+                if (!CurrentBeforeReveal())
                     throw new OperationCanceledException(token);
                 account = authenticated;
                 settings.AccountName = authenticated.DisplayName;
@@ -134,52 +147,53 @@ public sealed partial class MainWindow
         }
         catch (Exception error) when (error is AuthenticationRejectedException or AuthenticationContextChangedException)
         {
-            if (Current())
+            if (CurrentAfterReveal())
                 StopEditorAuthentication();
         }
-        catch (LedgerRequestException error) when (error.StatusCode == HttpStatusCode.NotFound && Current())
+        catch (LedgerRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
         {
-            await ShowMembershipAfterRemovalAsync(api, lifetime.Token);
+            if (CurrentAfterReveal())
+                await MembershipRemovedAsync();
         }
         return true;
 
         async Task<LedgerInfo?> ConfirmRecoveryLedgerAsync()
         {
-            var source = authentication?.Page;
-            var readToken = source is null ? lifetime.Token : token;
-            bool CurrentRead() => Current() && !readToken.IsCancellationRequested && ReferenceEquals(source, authentication?.Page);
             try
             {
-                var latest = await api.GetLedgerAsync(retained.LedgerId, readToken);
-                return CurrentRead() ? latest : null;
+                var latest = await api.GetLedgerAsync(retained.LedgerId, token);
+                return CurrentBeforeReveal() ? latest : null;
             }
             catch (LedgerRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
             {
-                if (CurrentRead())
-                {
-                    account = authenticated;
-                    await ShowMembershipAfterRemovalAsync(api, lifetime.Token);
-                }
+                if (CurrentBeforeReveal())
+                    await MembershipRemovedAsync();
             }
             catch (Exception error) when (error is AuthenticationRejectedException or AuthenticationContextChangedException)
             {
-                if (CurrentRead())
+                if (CurrentBeforeReveal())
                     StopEditorAuthentication();
             }
             catch (Exception error) when (error is LedgerRequestException or ApiConnectionException)
             {
-                if (CurrentRead())
-                    ReportRecoveryFailure("家計簿への参加状態と権限を確認できませんでした。");
+                ReportRecoveryFailure("家計簿への参加状態と権限を確認できませんでした。");
             }
+            catch (OperationCanceledException) when (!CurrentBeforeReveal()) { }
             return null;
+        }
+
+        Task MembershipRemovedAsync()
+        {
+            account = authenticated;
+            return ShowMembershipAfterRemovalAsync(api, lifetime.Token);
         }
 
         void ReportRecoveryFailure(string message)
         {
-            if (!Current() || authentication is not null && (token.IsCancellationRequested || !ReferenceEquals(authPage, authentication.Page)))
+            if (!CurrentBeforeReveal())
                 return;
-            if (authentication is { } flow)
-                flow.ShowRecoveryFailure(message, next => RecoverRetainedWorkspaceAsync(authenticated, next));
+            if (authFlow is not null)
+                authFlow.ShowRecoveryFailure(message, next => RecoverRetainedWorkspaceAsync(authenticated, next));
             else
                 ShowError(message);
         }

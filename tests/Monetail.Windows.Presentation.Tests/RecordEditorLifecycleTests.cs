@@ -293,6 +293,63 @@ public sealed class RecordEditorLifecycleTests
         Assert.Null(model.DetailInput);
     }
 
+    [Fact]
+    public async Task ReceiptWithConfirmedPermissionLossStaysReadOnlyAfterAnotherLogin()
+    {
+        using var f = new Fixture();
+        var model = await ReceiptEditorViewModel.OpenAsync(f.Context, null, default);
+        var api = f.Context.Api;
+        var ledger = f.Context.LedgerId;
+        api.Masters.ConfirmPermissions(api.Masters.Capture(), ledger, new("Viewer", f.Person), default);
+        model.RefreshPermissions(api.CachedPayments(ledger));
+        Assert.True(model.IsReadOnly);
+
+        model.SuspendForAuthentication();
+        api.Masters.ConfirmPermissions(api.Masters.Capture(), ledger, new("Admin", f.Person), default);
+        Assert.True(await model.LoadRecoveryMastersAsync(default));
+        Assert.True(model.IsReadOnly);
+        Assert.Equal("編集権限がなくなったため、保存できません", model.RecoveryMessage);
+        Assert.Empty(f.Writes);
+    }
+
+    [Fact]
+    public async Task SupersededReceiptRecoveryDoesNotNotifyOrCompleteTheCurrentRecovery()
+    {
+        using var f = new Fixture();
+        var model = await ReceiptEditorViewModel.OpenAsync(f.Context, null, default);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var response = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.DelayTax = () =>
+        {
+            entered.TrySetResult();
+            return response.Task;
+        };
+        model.SuspendForAuthentication();
+        var old = model.LoadRecoveryMastersAsync(default);
+        await await Task.WhenAny(entered.Task, old).WaitAsync(TestContext.Current.CancellationToken);
+        Assert.True(entered.Task.IsCompletedSuccessfully);
+        var notifications = 0;
+        model.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(model.RecoveryMessage))
+                Interlocked.Increment(ref notifications);
+        };
+        model.SuspendForAuthentication();
+
+        Assert.False(await old);
+        Assert.Equal(1, notifications);
+        Assert.True(model.AwaitingLogin);
+        Assert.Null(model.TaxHistory);
+        f.DelayTax = null;
+        response.SetResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        var api = f.NewApi();
+        api.Masters.ConfirmPermissions(api.Masters.Capture(), f.Context.LedgerId, new("Admin", f.Person), default);
+        f.Context.Rebind(api);
+        Assert.True(await model.LoadRecoveryMastersAsync(default));
+        Assert.False(model.IsReadOnly);
+        Assert.NotNull(model.TaxHistory);
+    }
+
     [Theory]
     [InlineData("Viewer", true)]
     [InlineData("Editor", false)]
@@ -334,6 +391,7 @@ public sealed class RecordEditorLifecycleTests
         internal int PermissionReads;
         internal HttpStatusCode PermissionStatus = HttpStatusCode.OK;
         internal bool FailMasters;
+        internal Func<Task<HttpResponseMessage>>? DelayTax;
         internal string PaymentRole = "Admin";
         internal bool PaymentMapped = true;
         internal Fixture()
@@ -377,7 +435,7 @@ public sealed class RecordEditorLifecycleTests
                         rates = Array.Empty<object>()
                     });
                 throw new InvalidOperationException(path);
-            }));
+            }, () => DelayTax));
             var api = NewApi();
             api.Masters.ConfirmPermissions(api.Masters.Capture(), ledger, new("Admin", Person), default);
             Context = new(api, ledger, Guid.NewGuid(), endpoint.Value, default);
@@ -399,9 +457,13 @@ public sealed class RecordEditorLifecycleTests
         }
         private static HttpResponseMessage Json(object value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
         public void Dispose() => http.Dispose();
-        private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> send) : HttpMessageHandler
+        private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> send,
+            Func<Func<Task<HttpResponseMessage>>?> delayTax) : HttpMessageHandler
         {
-            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(send(request));
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+                request.RequestUri!.AbsolutePath.EndsWith("/tax-rates") && delayTax() is { } wait
+                    ? wait()
+                    : Task.FromResult(send(request));
         }
         private sealed class Tokens : ITokenStore
         {

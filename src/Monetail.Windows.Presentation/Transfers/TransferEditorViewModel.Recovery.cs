@@ -7,22 +7,18 @@ namespace Monetail.Windows.Presentation.Transfers;
 
 public sealed partial class TransferEditorViewModel
 {
-    private enum RecoveryPhase
-    {
-        None, Login, Loading, Failed
-    }
-    private RecoveryPhase recovery;
-    private CancellationTokenSource? recoveryLoading;
+    private readonly RecordEditorRecovery recovery = new();
+    public long RecoveryVersion => recovery.Version;
     private bool dialogOpen;
     public RecordEditorContext? Context
     {
         get; set;
     }
     public PaymentMethodsInfo? CurrentMethods => methods;
-    public bool AwaitingLogin => recovery == RecoveryPhase.Login;
-    public bool RecoveryBlocked => recovery != RecoveryPhase.None;
-    public bool MastersLoading => recovery == RecoveryPhase.Loading;
-    public bool MastersFailed => recovery == RecoveryPhase.Failed;
+    public bool AwaitingLogin => recovery.State == RecordEditorRecovery.Phase.Login;
+    public bool RecoveryBlocked => recovery.State != RecordEditorRecovery.Phase.Ready;
+    public bool MastersLoading => recovery.State == RecordEditorRecovery.Phase.Loading;
+    public bool MastersFailed => recovery.State == RecordEditorRecovery.Phase.Failed;
     private TransferEditorAvailability Availability
     {
         get
@@ -39,21 +35,21 @@ public sealed partial class TransferEditorViewModel
     }
     public void SuspendForAuthentication()
     {
-        recovery = RecoveryPhase.Login;
-        recoveryLoading?.Cancel();
+        recovery.Cancel(RecordEditorRecovery.Phase.Login);
+        dialogOpen = false;
+        IsPreparingSave = false;
         RememberAuthentication();
         UpdateMasters(null, null);
     }
     public async Task<bool> LoadRecoveryMastersAsync(CancellationToken token)
     {
-        if (Context is not { } context || recoveryLoading is not null)
+        if (Context is not { } context)
             return false;
-        using var loading = CancellationTokenSource.CreateLinkedTokenSource(token);
-        recoveryLoading = loading;
-        recovery = RecoveryPhase.Loading;
+        using var loading = recovery.Begin(token);
+        if (loading is null)
+            return false;
         var api = context.Api;
-        bool Current() => !loading.IsCancellationRequested && ReferenceEquals(Context, context) &&
-            ReferenceEquals(context.Api, api) && recovery == RecoveryPhase.Loading;
+        bool Current() => recovery.IsCurrent(loading) && ReferenceEquals(Context, context) && ReferenceEquals(context.Api, api);
         Refresh();
         try
         {
@@ -69,7 +65,9 @@ public sealed partial class TransferEditorViewModel
                     ShowNotice(PendingRequest is not null ? IsUnknown ? "保存結果を確認できていません。同じ要求で再試行してください。" : "再ログインしました。保存処理は再開していません。同じ要求で再試行してください。" : "再ログインしました。入力内容を確認してください。", TransferNoticeLevel.Information);
             }
             UpdateMasters(currentPeople, currentMethods);
-            recovery = RecoveryPhase.None;
+            if (!Current())
+                return false;
+            recovery.State = RecordEditorRecovery.Phase.Ready;
             return true;
         }
         catch (Exception error) when (error is AuthenticationRejectedException or AuthenticationContextChangedException)
@@ -85,16 +83,15 @@ public sealed partial class TransferEditorViewModel
         {
             if (Current())
             {
-                recovery = RecoveryPhase.Failed;
+                recovery.State = RecordEditorRecovery.Phase.Failed;
                 if (Editor.ReadOnlyReason != TransferReadOnlyReason.NotFound || PendingRequest is not null)
                     ShowNotice("マスタ情報を取得できませんでした");
             }
         }
         finally
         {
-            if (ReferenceEquals(recoveryLoading, loading))
-                recoveryLoading = null;
-            Refresh();
+            if (recovery.Finish(loading) && ReferenceEquals(Context, context) && ReferenceEquals(context.Api, api))
+                Refresh();
         }
         return false;
     }
@@ -131,7 +128,7 @@ public sealed partial class TransferEditorViewModel
 
     public void Release()
     {
-        recoveryLoading?.Cancel();
+        recovery.Cancel(RecordEditorRecovery.Phase.Ready);
         Context = null;
         ActionRequested = null;
         AuthenticationRequired = null;
