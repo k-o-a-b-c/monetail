@@ -92,7 +92,8 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     public bool IsEmpty => Rows.Count == 0;
 
     public string Title => IsDeleting ? "科目の削除" : Editing is null ? "科目の追加" : "科目の編集";
-    public string PrimaryText => Context.Permissions is null ? "再試行" : creationUncertain ? "再試行" : IsDeleting ? "削除" : Editing is null ? "登録" : "保存";
+    public string CloseText => editorDenied ? "閉じる" : creationUncertain ? "結果未確認のまま閉じる" : "キャンセル";
+    public string PrimaryText => editorDenied ? "" : Context.Permissions is null || creationUncertain ? "再試行" : IsDeleting ? "削除" : Editing is null ? "登録" : "保存";
     public string DeleteNotice => $"「{Editing?.Name}」を削除しますか。参照がある科目は削除できません。";
 
     public string LatestName => Latest?.Name ?? "";
@@ -245,6 +246,8 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
             }
             catch (CategoryRequestException error)
             {
+                if (!creationUncertain)
+                    Creation = null;
                 if (Context.Permissions is null)
                 {
                     ShowError(null, ManagementContext.PermissionCheckFailure);
@@ -255,12 +258,14 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
                     ShowError(null, "再試行は拒否されました。元の要求を保持しています。");
                     return;
                 }
-                if (error.Code == "created_result_deleted" && creationUncertain)
+                if (creationUncertain && error.Code is "created_result_deleted" or "request_conflict")
                 {
                     Creation = null;
                     creationUncertain = false;
                     editorDenied = true;
-                    ShowError(null, "作成済みのデータは削除されています。");
+                    ShowError(null, error.Code == "created_result_deleted"
+                        ? "作成済みのデータは削除されています。"
+                        : "保存結果を確認できませんでした。この要求の再試行を終了しました。");
                     NotifyState();
                     return;
                 }
@@ -508,7 +513,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
             nameof(CanSubmit),
             nameof(RecoveryReadOnly),
             nameof(Title),
-            nameof(PrimaryText),
+            nameof(PrimaryText), nameof(CloseText),
             nameof(DeleteNotice),
             nameof(LatestName),
             nameof(LatestIncome),

@@ -137,7 +137,7 @@ public sealed class TransferEditorWriteStateTests
         Assert.Equal(new[] { TransferEditorAction.RetryWrite }, actions);
         Assert.Same(request, model.PendingRequest);
         model.StartSending();
-        Assert.False(model.IsUnknown);
+        Assert.Equal(uncertain, model.IsUnknown);
         Assert.False(model.RetryAfterLogin);
         Assert.False(model.CanRetryWrite);
         Assert.Same(request, model.PendingRequest);

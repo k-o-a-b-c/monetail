@@ -11,6 +11,10 @@ public sealed partial class ManagementPage : Page
     public ManagementViewModel ViewModel { get; private set; } = null!;
     public bool HasDialog => Feature?.HasDialog == true;
     public bool CanRestoreAuthentication => Feature?.CanRestoreAuthentication == true;
+    public bool RequiresLeaveConfirmation => Feature is ParticipantsPage { RequiresLeaveConfirmation: true };
+
+    public Task<bool> ConfirmLeaveAsync() => Feature is ParticipantsPage participants
+        ? participants.ConfirmLeaveAsync() : Task.FromResult(true);
 
     public event EventHandler? ReturnRequested;
     public bool ShouldReturnAfterRecovery => Feature is ParticipantsPage { CanStay: false, HasDialog: false };
@@ -34,7 +38,13 @@ public sealed partial class ManagementPage : Page
         if (section == ManagementSection.Logout)
         {
             await OpenSectionAsync(ManagementSection.Account);
-            await ViewModel.LogoutAsync();
+            if (ViewModel.SelectedSection == ManagementSection.Account)
+                await ViewModel.LogoutAsync();
+            return;
+        }
+        if (!await ConfirmLeaveAsync())
+        {
+            RenderSelection();
             return;
         }
 

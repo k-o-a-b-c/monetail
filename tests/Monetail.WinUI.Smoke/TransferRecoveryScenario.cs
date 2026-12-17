@@ -127,6 +127,7 @@ public partial class App
         await CheckTransferRecoveryIdentity();
         await CheckTransferRecoveryPermissions();
         await CheckTransferUnknownRecovery();
+        await CheckTransferNotFoundRecovery();
         await CheckTransferRecoveryCancellation();
     }
 
@@ -388,6 +389,65 @@ public partial class App
         await InvokeAsync(() => Find<Button>(root, "TransferWriteRetry"));
         await Wait(() => TransferEditing is null);
         Check(server.Rows.Count == 1 && server.Writes.Count == 3 && server.Writes.All(w => w.Body == server.Writes[0].Body), "結果不明の再認証後も同じ要求だけを明示再送し二重登録しない");
+    }
+
+    private async Task CheckTransferNotFoundRecovery()
+    {
+        foreach (var stillMember in new[] { true, false })
+        {
+            using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
+            var masters = new PaymentServer();
+            var server = new TransferInputServer(masters) { LoseResponse = true };
+            var saved = server.Add();
+            fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People()));
+            fixture.UsePaymentPermissions(masters);
+            fixture.PaymentsHandler = masters.HandleAsync;
+            fixture.TransfersHandler = server.HandleAsync;
+            var root = await OpenSyntheticWindow(fixture);
+            await StartSyntheticAsync();
+            await window!.OpenTransferEditorAsync(saved.TransferId);
+            Find<TextBox>(root, "TransferAmount").Text = "2000";
+            await InvokeAsync(() => Find<Button>(root, "TransferSave"));
+            await ConfirmTransfer(root, ContentDialogResult.Primary);
+            await Wait(() => InvokeTargetReady(Find<Button>(root, "TransferWriteRetry")));
+            var model = TransferView.ViewModel!;
+            var editor = model.Editor;
+            var pending = model.PendingRequest;
+            var permissionReads = fixture.Requests.Count(path => path == fixture.LedgerDetailsPath);
+
+            server.WriteError = HttpStatusCode.NotFound;
+            fixture.LedgerPermissionFailure = HttpStatusCode.Unauthorized;
+            fixture.RejectAuthentication = true;
+            await InvokeAsync(() => Find<Button>(root, "TransferWriteRetry"));
+            await Wait(() => Visible(root, "LoginPage"));
+            Check(ReferenceEquals(model.PendingRequest, pending) && model.HasUnknownWrite && server.Writes.Count == 2 &&
+                server.Writes[0].Body == server.Writes[1].Body &&
+                fixture.Requests.Count(path => path == fixture.LedgerDetailsPath) == permissionReads + 1,
+                "振替再送の404後に権限確認で認証失効しても、元の入力と結果未確認の要求を保持する");
+
+            fixture.LedgerPermissionFailure = null;
+            if (stillMember)
+            {
+                await CompleteTransferLogin(fixture, root);
+                Check(ReferenceEquals(TransferEditing, editor) && editor.Revision == saved.Revision && editor.Draft.Amount == 2000 &&
+                    Find<TextBox>(root, "TransferAmount").IsReadOnly && model.PendingRequest is null && server.Writes.Count == 2 &&
+                    Find<Button>(root, "TransferWriteRetry").Visibility == Visibility.Collapsed &&
+                    Equals(Find<Button>(root, "TransferBack").Content, "← 一覧に戻る") &&
+                    model.NoticeMessage.Contains("保存結果を確認できませんでした", StringComparison.Ordinal),
+                    "参加を再確認できたら元の404を適用し、成否を未確認のまま入力と版を保持して再送を終了する");
+            }
+            else
+            {
+                fixture.CannotOpenLedger = true;
+                fixture.RejectAuthentication = false;
+                fixture.CompleteLogin = true;
+                await InvokeAsync(() => Find<Button>(root, "LoginButton"));
+                await Wait(() => Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
+                await fixture.CallbackTask!;
+                Check(TransferEditing is null && model.PendingRequest is null && server.Writes.Count == 2,
+                    "元の404を受けた後の再認証で参加解除が確定したら既存処理で入力と要求を破棄する");
+            }
+        }
     }
 
     private async Task CheckTransferRecoveryCancellation()

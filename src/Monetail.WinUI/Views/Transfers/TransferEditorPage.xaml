@@ -8,7 +8,7 @@
     <Grid Margin="32,0,32,32" RowSpacing="16">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <StackPanel Orientation="Horizontal" Spacing="16">
-            <Button x:Name="TransferBack" TabIndex="0" Content="← 戻る" Command="{x:Bind ViewModel.BackCommand, Mode=OneWay}" AutomationProperties.Name="振替一覧に戻る"/>
+            <Button x:Name="TransferBack" TabIndex="0" Content="{x:Bind ViewModel.BackText, Mode=OneWay}" Command="{x:Bind ViewModel.BackCommand, Mode=OneWay}" AutomationProperties.Name="振替一覧に戻る"/>
             <TextBlock x:Name="TransferEditorTitle" Style="{ThemeResource TitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level1" VerticalAlignment="Center" Text="{x:Bind ViewModel.Title, Mode=OneWay}"/>
         </StackPanel>
         <ScrollViewer x:Name="TransferInputScroller" TabIndex="1" IsTabStop="False" TabFocusNavigation="Local" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">

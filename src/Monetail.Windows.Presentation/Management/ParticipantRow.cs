@@ -1,3 +1,4 @@
+using System.Windows.Input;
 using Monetail.Windows.Client.Transport;
 
 namespace Monetail.Windows.Presentation.Management;
@@ -18,8 +19,9 @@ public sealed class ParticipantRow(MemberInfo member, bool isMe)
     };
 }
 
-public sealed class LedgerInvitationRow(LedgerInvitationInfo invitation)
+public sealed class LedgerInvitationRow(LedgerInvitationInfo invitation, ICommand cancelCommand)
 {
     public LedgerInvitationInfo Invitation { get; } = invitation;
+    public ICommand CancelCommand { get; } = cancelCommand;
     public string Expires { get; } = invitation.ExpiresAtUtc.ToLocalTime().ToString("yyyy/MM/dd HH:mm");
 }

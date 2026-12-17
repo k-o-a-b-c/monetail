@@ -319,6 +319,7 @@ public partial class App
         internal HttpStatusCode? LedgerPermissionFailure;
         internal bool RejectMembershipAfterRemoval;
         internal bool ConnectionCancelled, RateLimitOpening, RejectSession, CannotOpenLedger, FailLedgerSwitch;
+        internal HttpStatusCode? CreationFailure;
         internal bool CompleteLogin, FailCreation, FailLogout, FailConnection, FailLedgerRead, HasPreviousLedger, FailBrowser, RejectAuthentication;
         internal int ChoiceCount, BrowserOpens;
         internal bool OtherServerAuthenticated;
@@ -421,14 +422,16 @@ public partial class App
                 expiresAtUtc = DateTimeOffset.UtcNow.AddDays(2), verifiedAtUtc = DateTimeOffset.UtcNow
             });
             if (path == "/auth/logout") return new(FailLogout ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.NoContent);
-            if (path == "/ledgers/open-last" && LedgerReadGate is { } readGate)
+            var membershipCheck = path == "/ledgers/open-last" ||
+                path == "/ledgers" && request.Method == HttpMethod.Get && Creations.Count > 0;
+            if (membershipCheck && LedgerReadGate is { } readGate)
             {
                 if (IgnoreConnectionCancellation)
                     await readGate.Task;
                 else
                     await readGate.Task.WaitAsync(token);
             }
-            if (path == "/ledgers/open-last" && FailLedgerRead) return new(HttpStatusCode.ServiceUnavailable);
+            if (membershipCheck && FailLedgerRead) return new(HttpStatusCode.ServiceUnavailable);
             if (path == "/ledgers/open-last") return RateLimitOpening ? new(HttpStatusCode.TooManyRequests) :
                 Json(new { ledger = HasPreviousLedger ? FirstLedger : null });
             if (path == "/ledgers" && request.Method == HttpMethod.Get)
@@ -445,7 +448,7 @@ public partial class App
             if (path == "/ledgers" && request.Method == HttpMethod.Post)
             {
                 Creations.Add(await request.Content!.ReadAsStringAsync(token));
-                return FailCreation ? new(HttpStatusCode.ServiceUnavailable) : Json(FirstLedger);
+                return CreationFailure is { } failure ? new(failure) : FailCreation ? new(HttpStatusCode.ServiceUnavailable) : Json(FirstLedger);
             }
             if (path == $"/ledgers/{second.LedgerId:N}/open") return FailLedgerSwitch ? new(HttpStatusCode.ServiceUnavailable) : Json(second);
             if (path == $"/ledgers/{second.LedgerId:N}" && request.Method == HttpMethod.Get) return Json(second);

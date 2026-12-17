@@ -66,6 +66,11 @@ public sealed partial class TransferEditorPage
         var result = await model.SendPendingAsync();
         if (!ReferenceEquals(model, ViewModel))
             return false;
+        if (model.Context is { } context && context.Api.LedgerPermissions(context.LedgerId) is { CurrentRole: null })
+        {
+            await RetryMastersAsync();
+            return false;
+        }
         if (!TransferFrozen && result.Field is not null)
             FocusField(result.Field);
         if (result.OfferLatest)

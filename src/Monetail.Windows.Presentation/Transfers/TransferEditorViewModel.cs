@@ -37,6 +37,7 @@ public sealed partial class TransferEditorViewModel(
     public string Name => Editor.Draft.Name;
     public string Title => Editor.IsExisting ? "振替の編集" : "振替の登録";
     public string SaveText => Editor.IsExisting ? "更新" : "登録";
+    public string BackText => Editor.ReadOnlyReason == TransferReadOnlyReason.NotFound ? "← 一覧に戻る" : "← 戻る";
     public TransferWriteRequest? PendingRequest
     {
         get; private set;
@@ -71,17 +72,17 @@ public sealed partial class TransferEditorViewModel(
         Editor is { ReadOnlyReason: TransferReadOnlyReason.Conflict, Latest: not null };
     public bool HasUnknownWrite => PendingRequest is not null && IsUnknown;
     public bool CanRetryPendingWrite => !Availability.RecoveryBlocked && !IsStopped && Availability.HasAccount &&
-        PendingRequest is not null && (IsUnknown ? CanReplayUnknown : !Editor.IsReadOnly && RetryAfterLogin);
+        PendingRequest is not null && (IsUnknown ? CanReplayUnknown && Editor.ReadOnlyReason != TransferReadOnlyReason.NotFound : !Editor.IsReadOnly && RetryAfterLogin);
     private bool CanReplayUnknown => Permissions?.CurrentRole is "Admin" or "Editor";
     private PeoplePermissions? Permissions => Context is { } context ? context.Api.LedgerPermissions(context.LedgerId) : null;
     public bool ShowSave => !(Editor.IsReadOnly || IsStopped) || IsUnknown;
     public bool ShowExistingActions => Editor.IsExisting && !Editor.IsReadOnly && !IsStopped;
     public bool ShowRetryWrite => CanRetryPendingWrite;
-    public bool ShowRetryMasters => Availability.MastersFailed;
+    public bool ShowRetryMasters => Availability.MastersFailed || !AwaitingLogin && Context is not null && Permissions is null;
     public bool ShowLoadLatest => CanAdoptLatest;
     public bool CanDelete => Editor.IsExisting && !IsFrozen;
     public bool CanRetryWrite => ShowRetryWrite && !IsSending && !Availability.DialogOpen;
-    public bool CanRetryMasters => ShowRetryMasters && !Availability.MastersLoading && !Availability.DialogOpen;
+    public bool CanRetryMasters => ShowRetryMasters && !Availability.MastersLoading && !Availability.DialogOpen && !IsSending;
     public bool CanLoadLatest => ShowLoadLatest && !IsSending && !Availability.DialogOpen;
     public bool CanSave
     {
@@ -154,7 +155,6 @@ public sealed partial class TransferEditorViewModel(
     public void StartSending()
     {
         IsSending = true;
-        IsUnknown = false;
         RetryAfterLogin = false;
         NoticeOpen = false;
         Refresh();
@@ -178,6 +178,7 @@ public sealed partial class TransferEditorViewModel(
     {
         PendingRequest = null;
         PendingSnapshot = null;
+        IsUnknown = RetryAfterLogin = false;
         Refresh();
     }
     public void StopWriting()
@@ -255,7 +256,7 @@ public sealed partial class TransferEditorViewModel(
         ValidationMessage = ValidateDisplay();
         if (Editor.IsReadOnly && !NoticeOpen)
             ShowNotice("この振替は読み取り専用です。", TransferNoticeLevel.Information);
-        foreach (var name in new[] { nameof(Name), nameof(Title), nameof(SaveText), nameof(IsFrozen), nameof(IsSending), nameof(ShowSave),
+        foreach (var name in new[] { nameof(Name), nameof(Title), nameof(SaveText), nameof(BackText), nameof(IsFrozen), nameof(IsSending), nameof(ShowSave),
             nameof(ShowExistingActions), nameof(ShowRetryWrite), nameof(ShowRetryMasters), nameof(ShowLoadLatest), nameof(ToError),
             nameof(PendingRequest), nameof(PendingSnapshot), nameof(IsUnknown), nameof(IsStopped), nameof(RetryAfterLogin),
             nameof(IsPreparingSave), nameof(CanAdoptLatest), nameof(HasUnknownWrite), nameof(CanRetryPendingWrite) })

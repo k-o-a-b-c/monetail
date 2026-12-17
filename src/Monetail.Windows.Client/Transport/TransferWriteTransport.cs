@@ -24,10 +24,19 @@ public sealed partial class MonetailApiClient
     public Task DeleteTransferAsync(Guid ledgerId, TransferWriteRequest request, CancellationToken token = default) =>
         WriteTransferAsync(ledgerId, request, TransferWriteOperation.Delete, token);
 
-    private Task<Guid?> WriteTransferAsync(Guid ledgerId, TransferWriteRequest request, TransferWriteOperation operation, CancellationToken token)
+    public Task<Guid?> WriteTransferAsync(TransferWriteRequest request, CancellationToken token, Action onNotFound) =>
+        WriteTransferAsync(request.LedgerId, request, request.Operation, token, onNotFound);
+
+    private Task<Guid?> WriteTransferAsync(Guid ledgerId, TransferWriteRequest request, TransferWriteOperation operation,
+        CancellationToken token, Action? onNotFound = null)
     {
         request.CheckTarget(ledgerId, operation);
-        return Session.ExecuteAuthenticatedAsync((access, cancellation) => SendTransferWriteAsync(access, request, cancellation), token);
+        return ExecuteMasterAsync(ledgerId, (access, cancellation) => SendTransferWriteAsync(access, request, cancellation),
+            null, token, write: true, onPermissionDenial: error =>
+            {
+                if (error is TransferRequestException { StatusCode: HttpStatusCode.NotFound })
+                    onNotFound?.Invoke();
+            });
     }
 
     private async Task<Guid?> SendTransferWriteAsync(string access, TransferWriteRequest request, CancellationToken token)

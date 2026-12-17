@@ -9,7 +9,7 @@ using Monetail.Windows.Client.Transport;
 
 namespace Monetail.Windows.Presentation.Management;
 public sealed record ParticipantPersonChoice(Guid? PersonId, string Name, bool IsSelectable);
-/// <summary>参加者の編集と招待要求を保持する。招待の再送下書きは通常の一覧移動でも失わない。</summary>
+/// <summary>参加者の編集と、招待管理で保留中の発行要求を保持する。</summary>
 public sealed partial class ParticipantsManagementViewModel : ObservableObject, IDisposable
 {
     public ManagementContext Context { get; }
@@ -26,7 +26,9 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     public ParticipantPersonChoice[] PersonChoices { get; private set; } = [];
 
     private bool editorDenied;
-    private bool invitationResultUnknown;
+    private enum InvitationReplay { None, Unknown, NotFound }
+    private InvitationReplay invitationReplay;
+    private const string MissingInvitation = "発行した招待を確認できませんでした。";
     private CancellationToken readToken;
     [ObservableProperty]
     public partial bool IsInvitations { get; private set; }
@@ -70,10 +72,18 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     public bool CanSubmit => CanSave || Context.CanRetryPermissionCheck;
     public bool CanSubmitCancellation => CanCancelInvitation || Context.CanRetryPermissionCheck;
     public bool CanSave => Context.CanOperate && CanManage && !editorDenied && !HasLatest && HasEditor;
-    public bool CanCancelInvitation => Context.CanOperate && CanManage && Cancelling is not null;
+    public bool CanCancelInvitation => Context.CanOperate && CanManage && !InvitationsRefreshFailed && Cancelling is not null;
     public bool CanRestoreAuthentication => HasEditor && !IsExcluding || IsInvitations && InvitationDraft is not null;
     public bool HasInvitationDraft => InvitationDraft is not null;
-    public bool EmptyInvitations => InvitationRows.Count == 0;
+    private bool InvitationResultUnknown => invitationReplay != InvitationReplay.None;
+    public bool RequiresInvitationLeaveConfirmation => IsInvitations && InvitationResultUnknown;
+    public bool InvitationReplayNotFound => IsInvitations && invitationReplay == InvitationReplay.NotFound;
+    public bool ShowInvitationDraftNotice => HasInvitationDraft && !InvitationReplayNotFound;
+    public bool InvitationsRefreshFailed { get; private set; }
+    public bool ShowInvitationsRetry => InvitationsRefreshFailed || InvitationReplayNotFound;
+    private bool CanRetryInvitations => ShowInvitationsRetry && (CanOperate() || Context.CanRetryPermissionCheck);
+    public string IssueText => HasInvitationDraft ? "再試行" : "新しい招待リンクを発行";
+    public bool EmptyInvitations => !InvitationsRefreshFailed && InvitationRows.Count == 0;
     public string Title => IsExcluding ? "参加者の除外" : "参加者の編集";
     public string PrimaryText => Context.Permissions is null ? "再試行" : IsExcluding ? "除外する" : "保存";
     public string Name => Editing is { } edit ? edit.Member.DisplayName : "";
@@ -278,28 +288,87 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     }
 
     [RelayCommand]
-    private async Task BackAsync()
+    private void Back()
     {
-        if (!Context.CanOperate)
+        if (Context.IsBusy || Context.IsSuspended || Context.IsDisposed)
             return;
-        IsInvitations = false;
-        if (CanManage)
-            await LoadAsync(readToken);
+        LeaveInvitations();
     }
+
+    private void LeaveInvitations()
+    {
+        ClearInvitationDraft();
+        IsInvitations = false;
+        InvitationNotice = null;
+        NotifyState();
+    }
+
+    private void ClearInvitationDraft()
+    {
+        InvitationDraft = null;
+        invitationReplay = InvitationReplay.None;
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRetryInvitations))]
+    private Task RetryInvitationsAsync() => LoadInvitationsAsync(readToken);
 
     private Task LoadInvitationsAsync(CancellationToken token) => Context.ReadAsync(async () =>
     {
+        if (!CanManage)
+        {
+            ApplyConfirmedPermissionLoss();
+            return;
+        }
+        if (InvitationReplayNotFound)
+            await EndInvitationReplayAsync(MissingInvitation, refresh: true, token);
+        else
+            await RefreshInvitationsAsync(token);
+    }, token, message =>
+    {
+        if (InvitationReplayNotFound && Context.Permissions is null)
+            InvitationNotice = ManagementContext.PermissionCheckFailure;
+        else
+            ReportInvitationRefreshFailure(message);
+    });
+
+    private async Task EndInvitationReplayAsync(string reason, bool refresh, CancellationToken token)
+    {
+        ClearInvitationDraft();
+        InvitationNotice = reason + " 元の発行結果は未確認です。再試行を終了しました。";
+        if (refresh)
+            await RefreshInvitationsAsync(token, InvitationNotice);
+    }
+
+    private async Task RefreshInvitationsAsync(CancellationToken token, string? notice = null)
+    {
+        var api = Context.Api;
         try
         {
-            await ReadInvitationsAsync(token);
+            if (await ReadInvitationsAsync(token))
+                InvitationNotice = notice;
         }
-        catch (ParticipantRequestException error)
+        catch (Exception error) when (error is ApiConnectionException or ParticipantRequestException)
         {
             token.ThrowIfCancellationRequested();
-            ApplyConfirmedPermissionLoss();
-            InvitationNotice = Context.Permissions is null ? ManagementContext.PermissionCheckFailure : Message(error);
+            if (!ReferenceEquals(api, Context.Api))
+                return;
+            if (!CanManage)
+                ApplyConfirmedPermissionLoss();
+            var message = Context.Permissions is null ? ManagementContext.PermissionCheckFailure :
+                "有効な招待一覧を取得できませんでした。";
+            ReportInvitationRefreshFailure(notice is null ? message : notice + " " + message);
         }
-    }, token, message => InvitationNotice = message);
+    }
+
+    private void ReportInvitationRefreshFailure(string message)
+    {
+        if (Context.IsDisposed || Context.Permissions is { CurrentRole: not "Admin" })
+            return;
+        InvitationsRefreshFailed = true;
+        InvitationNotice = message;
+        NotifyState();
+    }
+
     private async Task<bool> ReadInvitationsAsync(CancellationToken token)
     {
         var api = Context.Api;
@@ -318,6 +387,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         if (!IsCurrentInvitationAccess(api, version, token))
             return false;
         invitations = (info, api, version);
+        InvitationsRefreshFailed = false;
         RenderInvitations();
         return true;
     }
@@ -326,16 +396,18 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     {
         InvitationRows.Clear();
         foreach (var invitation in (Invitations?.Invitations ?? []).Where(i => i.ExpiresAtUtc > DateTimeOffset.UtcNow).OrderByDescending(i => i.CreatedAtUtc).ThenBy(i => i.InvitationId))
-            InvitationRows.Add(new(invitation));
+            InvitationRows.Add(new(invitation, CancelCommand));
         NotifyState();
     }
 
-    [RelayCommand(CanExecute = nameof(CanOperate))]
+    private bool CanIssue() => !ShowInvitationsRetry && CanOperate();
+
+    [RelayCommand(CanExecute = nameof(CanIssue))]
     private async Task IssueAsync()
     {
         var api = Context.Api;
         var token = Context.Token;
-        if (!CanOperate() || api.AdminAccessVersion(Context.LedgerId) is not long version)
+        if (!CanIssue() || api.AdminAccessVersion(Context.LedgerId) is not long version)
             return;
         var draft = InvitationDraft ??= new();
         NotifyState();
@@ -343,32 +415,56 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         {
             try
             {
-                var result = await api.CreateInvitationAsync(Context.LedgerId, draft, token);
-                if (ReferenceEquals(api, Context.Api) && ReferenceEquals(InvitationDraft, draft))
+                var result = await api.CreateInvitationAsync(Context.LedgerId, draft, token, () =>
                 {
-                    InvitationDraft = null;
-                    invitationResultUnknown = false;
-                }
+                    if (InvitationResultUnknown && ReferenceEquals(api, Context.Api) && ReferenceEquals(InvitationDraft, draft))
+                        invitationReplay = InvitationReplay.NotFound;
+                });
+                if (ReferenceEquals(api, Context.Api) && ReferenceEquals(InvitationDraft, draft))
+                    ClearInvitationDraft();
                 if (ApplyInvitations(result, api, version, token))
                     InvitationNotice = "招待リンクを発行しました。";
             }
             catch (AuthenticationContextChangedException)
             {
-                invitationResultUnknown = ReferenceEquals(InvitationDraft, draft);
+                if (!InvitationResultUnknown && ReferenceEquals(InvitationDraft, draft))
+                    invitationReplay = InvitationReplay.Unknown;
                 throw;
             }
             catch (ApiConnectionException)
             {
                 if (!ReferenceEquals(InvitationDraft, draft))
                     return;
-                invitationResultUnknown = true;
+                invitationReplay = InvitationReplay.Unknown;
                 InvitationNotice = "保存結果を確認できませんでした。同じ要求で再試行してください。";
             }
             catch (ParticipantRequestException error)
             {
                 ApplyConfirmedPermissionLoss();
-                if (ReferenceEquals(InvitationDraft, draft))
+                if (!ReferenceEquals(InvitationDraft, draft))
+                    return;
+
+                if (!InvitationResultUnknown)
+                {
+                    InvitationDraft = null;
                     InvitationNotice = Context.Permissions is null ? ManagementContext.PermissionCheckFailure : Message(error);
+                    return;
+                }
+                if (Context.Permissions is null)
+                {
+                    InvitationNotice = ManagementContext.PermissionCheckFailure;
+                    return;
+                }
+
+                var reason = error.StatusCode == HttpStatusCode.NotFound
+                    ? MissingInvitation
+                    : error.StatusCode == HttpStatusCode.Forbidden ? "招待発行の再試行は拒否されました。" : Message(error);
+                var refresh = error.StatusCode == HttpStatusCode.NotFound ||
+                    error.Code is "invitation_expired" or "invitation_revoked" or "invitation_used";
+                if (refresh || error.Code == "request_conflict")
+                    await EndInvitationReplayAsync(reason, refresh, token);
+                else
+                    InvitationNotice = reason + " 元の要求を保持しています。";
             }
         }, message => InvitationNotice = message);
         NotifyState();
@@ -386,7 +482,8 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     }
 
     public void Copied(bool success) => InvitationNotice = success ? "招待リンクをコピーしました。送付先を限定してください。" : "コピーできませんでした。クリップボードへのアクセスを確認してください。";
-    [RelayCommand(CanExecute = nameof(CanUseInvitation))]
+    private bool CanCancel(LedgerInvitationInfo? invitation) => !InvitationsRefreshFailed && !InvitationResultUnknown && CanUseInvitation(invitation);
+    [RelayCommand(CanExecute = nameof(CanCancel))]
     private async Task CancelAsync(LedgerInvitationInfo? invitation)
     {
         Cancelling = invitation;
@@ -439,7 +536,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     {
         CloseEditor();
         CloseCancellation();
-        IsInvitations = false;
+        LeaveInvitations();
     }
 
     public void DropAdminData()
@@ -449,14 +546,14 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         Latest = null;
         Rows.Clear();
         invitations = null;
+        InvitationsRefreshFailed = false;
         Cancelling = null;
         InvitationRows.Clear();
-        if (invitationResultUnknown)
+        if (InvitationResultUnknown)
             InvitationNotice = ManagementContext.LostCreationReplayPermission;
         else if (InvitationDraft is not null)
             InvitationNotice = null;
-        InvitationDraft = null;
-        invitationResultUnknown = false;
+        ClearInvitationDraft();
         if (HasEditor)
             EditorError = "現在の権限では保存できません。未保存の入力は残しています。";
         NotifyState();
@@ -503,6 +600,10 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
             else if (!editorDenied)
                 EditorError = "未保存の入力と元の更新版を復元しました。内容を確認して保存してください。";
         }
+        else if (InvitationReplayNotFound)
+        {
+            await EndInvitationReplayAsync(MissingInvitation, refresh: true, token);
+        }
         else
         {
             try
@@ -533,7 +634,8 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
             nameof(RecoveryReadOnly),
             nameof(CanCancelInvitation),
             nameof(CanRestoreAuthentication),
-            nameof(HasInvitationDraft),
+            nameof(HasInvitationDraft), nameof(IssueText), nameof(InvitationReplayNotFound), nameof(ShowInvitationDraftNotice),
+            nameof(InvitationsRefreshFailed), nameof(ShowInvitationsRetry),
             nameof(EmptyInvitations),
             nameof(Title),
             nameof(PrimaryText),
@@ -550,6 +652,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         ExcludeCommand.NotifyCanExecuteChanged();
         OpenInvitationsCommand.NotifyCanExecuteChanged();
         IssueCommand.NotifyCanExecuteChanged();
+        RetryInvitationsCommand.NotifyCanExecuteChanged();
         CancelCommand.NotifyCanExecuteChanged();
     }
 

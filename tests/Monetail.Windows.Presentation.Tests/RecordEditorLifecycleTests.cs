@@ -100,6 +100,113 @@ public sealed class RecordEditorLifecycleTests
         Assert.Empty(f.Reads);
     }
 
+    [Theory]
+    [InlineData(false, HttpStatusCode.OK, "Editor", false)]
+    [InlineData(true, HttpStatusCode.OK, "Editor", true)]
+    [InlineData(true, HttpStatusCode.ServiceUnavailable, "Editor", true)]
+    [InlineData(true, HttpStatusCode.OK, "Viewer", false)]
+    [InlineData(true, HttpStatusCode.NotFound, "Editor", false)]
+    public async Task TransferDenialAfterUnknownWriteUsesConfirmedReplayPermission(
+        bool resultUnknown, HttpStatusCode confirmationStatus, string role, bool keepRequest)
+    {
+        using var f = new Fixture();
+        var model = f.Transfer();
+        model.PrepareWrite(f.Context.LedgerId, model.PrepareSave(false));
+        var pending = model.PendingRequest;
+        if (resultUnknown)
+        {
+            f.Write = _ => throw new HttpRequestException("cut");
+            await model.SendPendingAsync();
+        }
+        f.PaymentRole = role;
+        f.PaymentMapped = false;
+        f.PermissionStatus = confirmationStatus;
+        f.Write = _ => new(HttpStatusCode.Forbidden)
+        {
+            Content = JsonContent.Create(new { code = "forbidden" })
+        };
+
+        await model.SendPendingAsync();
+
+        Assert.Equal(1, f.PermissionReads);
+        Assert.Same(keepRequest ? pending : null, model.PendingRequest);
+        Assert.Equal(keepRequest, model.HasUnknownWrite);
+        if (confirmationStatus == HttpStatusCode.ServiceUnavailable)
+        {
+            Assert.False(model.CanRetryPendingWrite);
+            await model.SendPendingAsync();
+            Assert.Equal(2, f.Writes.Count);
+            f.PermissionStatus = HttpStatusCode.OK;
+            await f.Context.Api.GetLedgerAsync(f.Context.LedgerId);
+            Assert.Equal(2, f.Writes.Count);
+        }
+        if (keepRequest)
+        {
+            Assert.True(model.CanRetryPendingWrite);
+            if (confirmationStatus == HttpStatusCode.ServiceUnavailable)
+                Assert.Equal(2, f.PermissionReads);
+            f.Write = _ => new(HttpStatusCode.NoContent);
+            Assert.Same(pending, (await model.SendPendingAsync()).Completion!.Request);
+            Assert.All(f.Writes, body => Assert.Equal(f.Writes[0], body));
+        }
+        else
+        {
+            Assert.False(model.CanRetryPendingWrite);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, "Admin")]
+    [InlineData(true, "Admin")]
+    [InlineData(true, "Viewer")]
+    public async Task TransferNotFoundSurvivesAuthenticationLossDuringPermissionCheck(bool previouslyUnknown, string role)
+    {
+        using var f = new Fixture();
+        var model = f.Transfer();
+        model.Editor.Draft.Name = "未保存";
+        var draft = model.Editor.Draft;
+        var revision = model.Editor.Revision;
+        model.PrepareWrite(f.Context.LedgerId, model.PrepareSave(false));
+        var pending = model.PendingRequest;
+        if (previouslyUnknown)
+        {
+            f.Write = _ => throw new HttpRequestException("応答なし");
+            await model.SendPendingAsync();
+        }
+        model.AuthenticationRequired += model.SuspendForAuthentication;
+        f.PermissionStatus = HttpStatusCode.Unauthorized;
+        f.Write = _ => new(HttpStatusCode.NotFound) { Content = JsonContent.Create(new { code = "not_found" }) };
+
+        await model.SendPendingAsync();
+
+        Assert.Equal(TransferReadOnlyReason.NotFound, model.Editor.ReadOnlyReason);
+        Assert.True(model.AwaitingLogin);
+        Assert.Equal(previouslyUnknown, model.HasUnknownWrite);
+        Assert.Same(pending, model.PendingRequest);
+        Assert.False(model.CanRetryPendingWrite);
+        var writes = previouslyUnknown ? 2 : 1;
+        Assert.Equal(writes, f.Writes.Count);
+
+        using var restored = f.NewApi();
+        model.Context!.Rebind(restored);
+        f.PermissionStatus = HttpStatusCode.OK;
+        f.PaymentRole = role;
+        await restored.GetLedgerAsync(f.Context.LedgerId);
+        Assert.True(await model.LoadRecoveryMastersAsync(default));
+
+        Assert.Same(draft, model.Editor.Draft);
+        Assert.Equal("未保存", model.Editor.Draft.Name);
+        Assert.Equal(revision, model.Editor.Revision);
+        Assert.Equal(TransferReadOnlyReason.NotFound, model.Editor.ReadOnlyReason);
+        Assert.Null(model.PendingRequest);
+        Assert.False(model.CanRetryPendingWrite);
+        Assert.Equal("← 一覧に戻る", model.BackText);
+        Assert.Contains("振替が削除されたか、アクセスできなくなりました。", model.NoticeMessage);
+        Assert.Equal(previouslyUnknown, model.NoticeMessage.Contains("保存結果を確認できませんでした", StringComparison.Ordinal));
+        Assert.Null((await model.SendPendingAsync()).Completion);
+        Assert.Equal(writes, f.Writes.Count);
+    }
+
     [Fact]
     public async Task AuthenticationRecoveryRetainsTheSameDraftAndRequestWithoutResending()
     {
@@ -211,6 +318,7 @@ public sealed class RecordEditorLifecycleTests
     private sealed class Fixture : IDisposable
     {
         private readonly HttpClient http;
+        private readonly ApiEndpoint endpoint = ApiEndpoint.Parse("https://synthetic.example");
         internal RecordEditorContext Context
         {
             get;
@@ -223,17 +331,20 @@ public sealed class RecordEditorLifecycleTests
         internal List<string> Reads { get; } = [];
         internal List<string> Writes { get; } = [];
         internal Func<HttpRequestMessage, HttpResponseMessage>? Write;
+        internal int PermissionReads;
+        internal HttpStatusCode PermissionStatus = HttpStatusCode.OK;
         internal bool FailMasters;
         internal string PaymentRole = "Admin";
         internal bool PaymentMapped = true;
         internal Fixture()
         {
-            var endpoint = ApiEndpoint.Parse("https://synthetic.example");
             var ledger = Guid.NewGuid();
             Saved = new(Guid.CreateVersion7(), new(2026, 11, 22, 12, 0, 0), "振替", From, To, 100, null, Guid.NewGuid());
             http = new(new Handler(request =>
             {
                 var path = request.RequestUri!.AbsolutePath;
+                if (path == "/connect/token")
+                    return new(HttpStatusCode.BadRequest) { Content = JsonContent.Create(new { error = "invalid_grant" }) };
                 if (request.Method != HttpMethod.Get)
                 {
                     Writes.Add(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
@@ -245,7 +356,12 @@ public sealed class RecordEditorLifecycleTests
                     return response;
                 }
                 if (path == $"/ledgers/{ledger:N}")
-                    return Json(new LedgerInfo(ledger, "家計簿", PaymentRole, Guid.NewGuid().ToString(), PaymentMapped ? Person : null));
+                {
+                    PermissionReads++;
+                    return PermissionStatus == HttpStatusCode.OK
+                        ? Json(new LedgerInfo(ledger, "家計簿", PaymentRole, Guid.NewGuid().ToString(), PaymentMapped ? Person : null))
+                        : new(PermissionStatus);
+                }
                 Reads.Add(path);
                 if (FailMasters)
                     return new(HttpStatusCode.ServiceUnavailable);
@@ -262,10 +378,13 @@ public sealed class RecordEditorLifecycleTests
                     });
                 throw new InvalidOperationException(path);
             }));
-            var api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, new Tokens()), http);
+            var api = NewApi();
             api.Masters.ConfirmPermissions(api.Masters.Capture(), ledger, new("Admin", Person), default);
             Context = new(api, ledger, Guid.NewGuid(), endpoint.Value, default);
         }
+        internal MonetailApiClient NewApi() =>
+            new(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, new Tokens()), http);
+
         private PeopleInfo People() => new([new(Person, "本人", null, null, 0, Guid.NewGuid())], PaymentMapped ? Person : null, PaymentRole, Guid.NewGuid());
         private PaymentMethodsInfo Payments() => new([new(From, Person, "現金", 0, null, null, Guid.NewGuid()), new(To, Person, "銀行", 1, null, null, Guid.NewGuid())], [new(Person, Guid.NewGuid())], PaymentMapped ? Person : null, PaymentRole);
         internal TransferEditorViewModel Transfer()

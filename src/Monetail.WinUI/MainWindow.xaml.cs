@@ -61,6 +61,8 @@ public sealed partial class MainWindow : Window
     private async void ShowRecord(object sender, RoutedEventArgs e)
     {
         if (busy || ManagementDialogOpen || !await LeaveRecordEditorAsync()) return;
+        if (ManagementPage is { } page && !await page.ConfirmLeaveAsync())
+            return;
         NavigateWorkspace(WorkspaceScreen.HomePage);
     }
 

@@ -119,6 +119,7 @@ public sealed partial class MonetailApiClient
         PaymentMethodRequestException payment => payment.StatusCode,
         ParticipantRequestException participant => participant.StatusCode,
         TaxRateRequestException tax => tax.StatusCode,
+        TransferRequestException transfer => transfer.StatusCode,
         _ => (HttpStatusCode?)null
     }) is HttpStatusCode.Forbidden or HttpStatusCode.NotFound;
 
@@ -178,7 +179,7 @@ public sealed partial class MonetailApiClient
     private async Task<T> ExecuteMasterAsync<T>(Guid ledger, Func<string, CancellationToken, Task<T>> operation,
         Action<MasterCache.Generation, Guid, T>? update, CancellationToken token,
         Action<MasterCache.Generation, Guid, DefiniteApiResponseException>? conflict = null,
-        bool write = false, bool confirmPermissions = false)
+        bool write = false, bool confirmPermissions = false, Action<DefiniteApiResponseException>? onPermissionDenial = null)
     {
         var generation = Masters.Capture();
         T result;
@@ -196,7 +197,10 @@ public sealed partial class MonetailApiClient
                 PaymentMethodRequestException payment => payment.LatestPaymentMethods,
                 _ => null
             });
-            if (IsPermissionDenial(error) || observed is not null)
+            var denied = IsPermissionDenial(error);
+            if (denied)
+                onPermissionDenial?.Invoke(error);
+            if (denied || observed is not null)
                 await VerifyPermissionsAsync(generation, ledger, token, write, observation: observed);
             conflict?.Invoke(generation, ledger, error);
             Masters.Accept(generation, token);

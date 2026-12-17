@@ -1,3 +1,4 @@
+using System.Net;
 using System.Reflection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -115,6 +116,29 @@ public partial class App
             Check(fixture.Creations.Count == 2 && fixture.Creations[0] == fixture.Creations[1] && CreationDetached(page) && CreationScreen(root) is null &&
                 !fixture.Requests.Skip(before).Any(path => path == "/ledgers/open-last" || path.EndsWith("/open", StringComparison.Ordinal)),
                 "更新と失敗を挟んだ同名作成再試行もrequestIdを保持し、成功応答から直接ホームへ進みPageを解放する");
+        }
+        using (var fixture = new SyntheticConnection(saved: true))
+        {
+            var root = await OpenSyntheticWindow(fixture);
+            await StartSyntheticAsync();
+            var name = Find<TextBox>(root, "NewLedgerName");
+            name.Text = "結果未確認の家計簿";
+            fixture.CreationFailure = HttpStatusCode.ServiceUnavailable;
+            await InvokeAsync(() => Find<Button>(root, "CreateLedgerButton"));
+            await Wait(() => fixture.Creations.Count == 1 && Equals(TransferRuntime("busy"), false));
+            Check(name.IsReadOnly && Equals(Find<Button>(root, "CreateLedgerButton").Content, "再試行"),
+                "結果不明中の名前は読み取り専用で、元の要求だけを明示再送する");
+
+            fixture.CreationFailure = HttpStatusCode.NotFound;
+            var before = fixture.Requests.Count;
+            await InvokeAsync(() => Find<Button>(root, "CreateLedgerButton"));
+            await Wait(() => fixture.Creations.Count == 2 && Equals(TransferRuntime("busy"), false));
+            Check(fixture.Creations[0] == fixture.Creations[1] && name.IsReadOnly && TransferRuntime("creationDraft") is null &&
+                fixture.Requests.Skip(before).SequenceEqual(new[] { "/ledgers", "/ledgers" }) &&
+                Find<Button>(root, "CreateLedgerButton").Visibility == Visibility.Collapsed,
+                "作成再送の404では個別GETを行わず所属一覧を1回取得し、名前を保持して旧要求を終了する");
+            await InvokeAsync(() => Find<Button>(root, "CancelLedgerCreation"));
+            await Wait(() => Visible(root, "LedgerChoicePage"));
         }
         foreach (var (count, previous) in new[] { (1, false), (2, false), (1, true) })
         {

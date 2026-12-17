@@ -29,6 +29,43 @@ public sealed partial class ParticipantsPage : Page, IManagementFeature
     public bool CanStay => ViewModel.CanManage;
     public bool HasDialog => dialog is not null;
     public bool CanRestoreAuthentication => ViewModel.CanRestoreAuthentication;
+    public bool RequiresLeaveConfirmation => ViewModel.RequiresInvitationLeaveConfirmation;
+
+    public async Task<bool> ConfirmLeaveAsync()
+    {
+        if (!RequiresLeaveConfirmation)
+            return true;
+        if (HasDialog || ViewModel.Context is { IsBusy: true } or { IsSuspended: true } or { IsDisposed: true })
+            return false;
+
+        var confirmation = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Name = "InvitationLeaveDialog",
+            Title = "結果未確認の操作があります",
+            Content = "招待の発行結果を確認できていません。離れてもサーバー側の処理は取り消されません。",
+            PrimaryButtonText = "結果未確認のまま離れる",
+            CloseButtonText = "結果の確認に戻る",
+            DefaultButton = ContentDialogButton.Close
+        };
+        dialog = confirmation;
+        try
+        {
+            using var cancellation = ViewModel.Context.Token.Register(confirmation.Hide);
+            return await confirmation.ShowAsync() == ContentDialogResult.Primary && ReferenceEquals(dialog, confirmation);
+        }
+        finally
+        {
+            if (ReferenceEquals(dialog, confirmation))
+                dialog = null;
+        }
+    }
+
+    private async void BackFromInvitations(object sender, RoutedEventArgs args)
+    {
+        if (await ConfirmLeaveAsync())
+            ViewModel.BackCommand.Execute(null);
+    }
 
     private Task OpenEditorAsync()
     {
@@ -62,6 +99,8 @@ public sealed partial class ParticipantsPage : Page, IManagementFeature
             participant.Release();
         if (dialog is InvitationCancellationDialog invitation)
             invitation.Release();
+        else
+            dialog?.Hide();
         dialog = null;
     }
 
@@ -106,12 +145,6 @@ public sealed partial class ParticipantsPage : Page, IManagementFeature
     {
         if (sender is Button { Tag: MemberInfo member } && ViewModel.ExcludeCommand.CanExecute(member))
             await ViewModel.ExcludeCommand.ExecuteAsync(member);
-    }
-
-    private async void CancelInvitation(object sender, RoutedEventArgs args)
-    {
-        if (sender is Button { Tag: LedgerInvitationInfo invitation } && ViewModel.CancelCommand.CanExecute(invitation))
-            await ViewModel.CancelCommand.ExecuteAsync(invitation);
     }
 
     private void CopyInvitation(object sender, RoutedEventArgs args)

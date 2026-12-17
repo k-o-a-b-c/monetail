@@ -21,13 +21,13 @@ public sealed partial class LedgerManagementService
         {
             var update = TransferUpdateInput.Decode(payload); var input = update.Values;
             var hash = OperationRequest.Hash(ledger.ToString("N"), id.ToString("N"), update.Revision.ToString("N"), input.Canonical());
-            var replay = await PreviousAsync(input.RequestId, "transfer.update", hash, actor, token);
-            var old = await context.Set<LedgerTransfer>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == id, token);
-            if (old is null && replay is null) throw Missing();
-            if (old is not null) await Access(old.FromPaymentMethodId, old.ToPaymentMethodId);
+            if (await PreviousAsync(input.RequestId, "transfer.update", hash, actor, token) is not null)
+                return new object();
+            var old = await context.Set<LedgerTransfer>().AsNoTracking()
+                .SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == id, token) ?? throw Missing();
+            await Access(old.FromPaymentMethodId, old.ToPaymentMethodId);
             await Access(input.FromPaymentMethodId, input.ToPaymentMethodId);
-            if (replay is not null) return new object();
-            if (old!.Revision != update.Revision) throw await TransferConflictAsync(ledger, id, owners, actor, token);
+            if (old.Revision != update.Revision) throw await TransferConflictAsync(ledger, id, owners, actor, token);
             await ValidateTransferPeriodsAsync(ledger, input, token);
             await RequireMemberAsync(ledger, actor, Permission, token);
             var changed = old.TransactionAt != input.TransactionAt || old.Name != input.Name ||
