@@ -32,13 +32,13 @@ public sealed class ReceiptCalculationTests
                         DiscountRate = decimal.Parse(d.GetProperty("discountRate").GetString()!, CultureInfo.InvariantCulture) }).ToArray())).ToArray();
             var snapshot = Snapshot() with { TransactionAt = new(2026, 11, 12, 12, 0, 0), ShopName = "test", TaxInclusionMode = row.GetProperty("inclusion").GetInt32(), TaxRoundingMode = row.GetProperty("rounding").GetString()!, Groups = groups };
             // APIの旧VB照合と同じfixtureから期待入力を直接組み立て、変換漏れも検出する。
-            var input = new ReceiptCalculationInput("2026-11-12T12:00:00", "test", null,
+            var input = new ReceiptCalculationInput(new DateTime(2026, 11, 12, 12, 0, 0), "test", null,
                 row.GetProperty("inclusion").GetInt32(), row.GetProperty("rounding").GetString()!, null, null,
                 row.GetProperty("groups").EnumerateArray().Select((g, i) => new ReceiptCalculationGroup(
                     Guid.Parse($"00000000-0000-0000-0000-{i + 1:D12}"), g.GetProperty("details").EnumerateArray().Select((d, j) =>
                         new ReceiptCalculationDetail("item", d.GetProperty("price").GetInt64(), d.GetProperty("quantity").GetInt64(),
                             d.GetProperty("discount").GetInt64(), d.GetProperty("discountRate").GetString()!,
-                            d.GetProperty("taxable").GetBoolean() ? g.GetProperty("rate").GetInt32().ToString(CultureInfo.InvariantCulture) : null,
+                            d.GetProperty("taxable").GetBoolean() ? g.GetProperty("rate").GetDecimal() : null,
                             "Variable", "Irregular", j)).ToArray())).ToArray());
             Assert.Equal(JsonSerializer.Serialize(input), JsonSerializer.Serialize(ReceiptCalculations.FromSnapshot(snapshot)));
             var before = JsonSerializer.Serialize(snapshot);
@@ -74,21 +74,6 @@ public sealed class ReceiptCalculationTests
         var decimalOverflow = Assert.Throws<ReceiptValidationException>(() => ReceiptCalculations.Calculate(Snapshot(Detail(int.MaxValue, decimal.MaxValue))));
         Assert.Equal("groups[0].details[0]", decimalOverflow.Field); Assert.Equal("金額の計算が扱える範囲を超えています。", decimalOverflow.Message);
     }
-    [Fact]
-    public void ReplacingAnInputStringDoesNotReuseItsOriginalTypedValue()
-    {
-        var input = ReceiptCalculations.FromSnapshot(Snapshot(Detail(100)));
-        var dateError = Assert.Throws<ReceiptValidationException>(() =>
-            ReceiptCalculator.Calculate(input with { TransactionAt = "2026-11-10T24:00:00" }));
-        Assert.Equal("transactionAt", dateError.Field);
-
-        var group = input.Groups[0];
-        var detail = group.Details[0];
-        var replacement = input with { Groups = [group with { Details = [detail with { DiscountRate = "20", TaxRate = null }] }] };
-        Assert.Equal(80, ReceiptCalculator.Calculate(replacement).TotalAmount);
-        Assert.Equal(110, ReceiptCalculator.Calculate(input).TotalAmount);
-    }
-
     [Theory]
     [InlineData("date", "transactionAt", "有効なローカル日時を秒まで指定してください。")]
     [InlineData("quantity", "groups[0].details[0].quantity", "数量は1以上を指定してください。")]

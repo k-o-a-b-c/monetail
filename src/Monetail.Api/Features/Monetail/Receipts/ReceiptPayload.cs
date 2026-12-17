@@ -1,12 +1,13 @@
 using System.Globalization;
 using System.Text.Json;
 using Monetail.Api.Features.Monetail.Ledgers;
+using CalculationValidation = Monetail.Calculations.Receipts.ReceiptValidation;
 
 namespace Monetail.Api.Features.Monetail.Receipts;
 
 /// <summary>HTTPの型・省略・重複項目とD形式IDを検証する。業務値の検証は工程2へ渡す。</summary>
 internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid PaymentMethodId, string? Memo,
-    ReceiptCalculationInput Calculation, ReceiptPayloadGroup[] Groups)
+    string TransactionAt, ReceiptCalculationInput Calculation, ReceiptPayloadGroup[] Groups)
 {
     internal static async Task<JsonElement> ReadAsync(HttpContext http)
     {
@@ -56,12 +57,16 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
                     if (people.Contains(id)) throw Bad(personField);
                     people.Add(id);
                 }
-                details.Add(new(detailId, detailMemo, people.ToArray(), new(name!, price, quantity, discount, discountRate!, tax, expense!, occurrence!, order)));
+                var rate = CalculationValidation.ReadDecimal(discountRate);
+                var taxRate = CalculationValidation.ReadDecimal(tax);
+                details.Add(new(detailId, detailMemo, people.ToArray(),
+                    new(name!, price, quantity, discount, rate, taxRate, expense!, occurrence!, order, tax is not null && taxRate is null),
+                    Numeric(discountRate!, rate), tax is null ? null : Numeric(tax, taxRate)));
             }
             groups.Add(new(groupId, category, groupMemo, details.ToArray()));
         }
-        return new(request, revision, payment, memo,
-            new(at!, shop!, location, (int)inclusion, rounding!, interval, unit,
+        return new(request, revision, payment, memo, at!,
+            new(CalculationValidation.ReadTransactionAt(at), shop!, location, (int)inclusion, rounding!, interval, unit,
                 groups.Select(g => new ReceiptCalculationGroup(g.CategoryId, g.Details.Select(d => d.Calculation).ToArray())).ToArray()), groups.ToArray());
     }
 
@@ -106,7 +111,7 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
 
     internal string Canonical() => JsonSerializer.Serialize(new
     {
-        Calculation.TransactionAt, Calculation.ShopName, Calculation.ShopLocation, PaymentMethodId = PaymentMethodId.ToString("N"), Calculation.TaxInclusionMode,
+        TransactionAt, Calculation.ShopName, Calculation.ShopLocation, PaymentMethodId = PaymentMethodId.ToString("N"), Calculation.TaxInclusionMode,
         Calculation.TaxRoundingMode, Calculation.RecurrenceInterval, Calculation.RecurrenceUnit, Memo,
         Groups = Groups.OrderBy(g => g.CategoryId).Select(g => new
         {
@@ -114,18 +119,16 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
             Details = g.Details.Select(d => JsonSerializer.Serialize(new
             {
                 Id = d.Id?.ToString("N"), d.Calculation.Name, d.Calculation.DisplayOrder, d.Calculation.UnitPrice, d.Calculation.Quantity, d.Calculation.UnitDiscountAmount,
-                DiscountRate = Numeric(d.Calculation.DiscountRate), TaxRate = d.Calculation.TaxRate is null ? null : Numeric(d.Calculation.TaxRate),
+                DiscountRate = d.CanonicalDiscountRate, TaxRate = d.CanonicalTaxRate,
                 d.Calculation.ExpenseType, d.Calculation.OccurrenceType, d.Memo, PersonIds = d.PersonIds.Order().Select(id => id.ToString("N"))
             })).Order(StringComparer.Ordinal)
         })
     });
-    private static string Numeric(string value)
-    {
-        try { return ReceiptValidation.DecimalValue(value, "").ToString("0.############################", CultureInfo.InvariantCulture); }
-        catch (ReceiptValidationException) { return "invalid:" + value; }
-    }
+    private static string Numeric(string raw, decimal? value) =>
+        value?.ToString("0.############################", CultureInfo.InvariantCulture) ?? "invalid:" + raw;
 }
 
 internal sealed record ReceiptPayloadGroup(Guid? Id, Guid CategoryId, string? Memo, ReceiptPayloadDetail[] Details);
-internal sealed record ReceiptPayloadDetail(Guid? Id, string? Memo, Guid[] PersonIds, ReceiptCalculationDetail Calculation);
+internal sealed record ReceiptPayloadDetail(Guid? Id, string? Memo, Guid[] PersonIds, ReceiptCalculationDetail Calculation,
+    string CanonicalDiscountRate, string? CanonicalTaxRate);
 public sealed record ReceiptWriteResult(int Status, Guid ReceiptId);

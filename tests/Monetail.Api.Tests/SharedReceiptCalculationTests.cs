@@ -39,13 +39,13 @@ public sealed class SharedReceiptCalculationTests
     public void MasterAndBasicChecksKeepOriginalErrorPriorityAndMessages(string kind, string field, string message)
     {
         var line = Detail(100) with { OccurrenceType = "invalid" };
-        if (kind is "quantity" or "tax") line = line with { TaxRate = "9", ExpenseType = "invalid" };
+        if (kind is "quantity" or "tax") line = line with { TaxRate = 9m, ExpenseType = "invalid" };
         if (kind == "quantity") line = line with { Quantity = 0 };
         if (kind == "expense") line = line with { ExpenseType = "invalid" };
         var input = Input(Group(line));
         var categories = new Dictionary<Guid, IncomeExpenseKind> { [Category] = kind == "income" ? IncomeExpenseKind.Income : IncomeExpenseKind.Expense };
         if (kind is "header" or "category") { categories.Clear(); input = input with { Groups = [new(Category, [])] }; }
-        if (kind == "header") input = input with { TransactionAt = "invalid" };
+        if (kind == "header") input = input with { TransactionAt = ReadTransactionAt("invalid") };
         var before = JsonSerializer.Serialize(input);
         var exception = Assert.Throws<ReceiptValidationException>(() => ReceiptValidation.ValidateForSave(input,
             new(categories, [new(new(2026, 1, 1), null, 10m)])));

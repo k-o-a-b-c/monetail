@@ -55,7 +55,7 @@ public sealed partial class LedgerManagementService
     private static LedgerApiFault ReceiptMasterError(string field, ReceiptPayload input, ReceiptGraph? old, string message = "取引日に有効なマスタを指定してください。")
     {
         var changed = false;
-        if (old is not null && old.Root.TransactionAt.Date == DateTime.ParseExact(input.Calculation.TransactionAt, "yyyy-MM-dd'T'HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture).Date)
+        if (old is not null && old.Root.TransactionAt.Date == input.Calculation.TransactionAt?.Date)
         {
             if (field == "paymentMethodId") changed = old.Root.PaymentMethodId == input.PaymentMethodId;
             else
@@ -73,8 +73,7 @@ public sealed partial class LedgerManagementService
                         {
                             if (field.EndsWith(".taxRate", StringComparison.Ordinal))
                             {
-                                try { changed = saved.TaxRate == (d.Calculation.TaxRate is null ? null : ReceiptValidation.DecimalValue(d.Calculation.TaxRate, field)); }
-                                catch (ReceiptValidationException) { changed = false; }
+                                changed = !d.Calculation.InvalidTaxRate && saved.TaxRate == d.Calculation.TaxRate;
                             }
                             else if (field.EndsWith(".expenseType", StringComparison.Ordinal)) changed = saved.ExpenseType.ToString() == d.Calculation.ExpenseType && old.Groups.Any(row => row.Id == saved.GroupId && row.CategoryId == g.CategoryId);
                             else if (match.Groups[3].Success) changed = old.People.Any(row => row.DetailId == saved.Id && row.PersonId == d.PersonIds[int.Parse(match.Groups[3].Value, System.Globalization.CultureInfo.InvariantCulture)]);

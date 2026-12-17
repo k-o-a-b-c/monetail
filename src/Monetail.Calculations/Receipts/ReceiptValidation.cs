@@ -30,9 +30,10 @@ public static class ReceiptValidation
                 var quantity = Int32(detail.Quantity, path + ".quantity");
                 if (quantity < 1) throw Invalid(path + ".quantity", "数量は1以上を指定してください。");
                 var discountAmount = Int32(detail.UnitDiscountAmount, path + ".unitDiscountAmount");
-                var discountRate = detail.TypedDiscountRate ?? DecimalValue(detail.DiscountRate, path + ".discountRate");
+                var discountRate = detail.DiscountRate ?? throw InvalidDecimal(path + ".discountRate");
                 if (discountRate is < 0m or > 100m) throw Invalid(path + ".discountRate", "値引率は0〜100を指定してください。");
-                var taxRate = detail.TypedTaxRate ?? (detail.TaxRate is { } textRate ? DecimalValue(textRate, path + ".taxRate") : (decimal?)null);
+                if (detail.InvalidTaxRate) throw InvalidDecimal(path + ".taxRate");
+                var taxRate = detail.TaxRate;
                 checks?.ValidateTaxRate(taxRate, path + ".taxRate");
                 if (detail.ExpenseType is not ("Fixed" or "Variable" or "Excluded")) throw Invalid(path + ".expenseType", "費用区分を指定してください。");
                 checks?.ValidateExpenseType(group.CategoryId, detail.ExpenseType, path + ".expenseType");
@@ -49,7 +50,8 @@ public static class ReceiptValidation
     public static DateTime ParseHeader(ReceiptCalculationInput input)
     {
         ArgumentNullException.ThrowIfNull(input);
-        var at = TransactionAt(input);
+        if (input.TransactionAt is not DateTime at || at.Ticks % TimeSpan.TicksPerSecond != 0)
+            throw Invalid("transactionAt", "有効なローカル日時を秒まで指定してください。");
         Text(input.ShopName, "shopName", required: true, nonEmpty: true);
         Text(input.ShopLocation, "shopLocation", required: false);
         if (input.TaxInclusionMode is not (0 or 1)) throw Invalid("taxInclusionMode", "税込または税抜を指定してください。");
@@ -61,24 +63,7 @@ public static class ReceiptValidation
         if (input.RecurrenceUnit is not (null or "Week" or "Month" or "Year"))
             throw Invalid("recurrenceUnit", "週・月・年のいずれかを指定してください。");
         if (input.Groups is null || input.Groups.Count == 0) throw Invalid("groups", "科目を1件以上指定してください。");
-        return at;
-    }
-
-    private static DateTime TransactionAt(ReceiptCalculationInput input)
-    {
-        if (input.TypedTransactionAt is DateTime value)
-        {
-            if (value.Ticks % TimeSpan.TicksPerSecond != 0)
-                throw Invalid("transactionAt", "有効なローカル日時を秒まで指定してください。");
-            return DateTime.SpecifyKind(value, DateTimeKind.Unspecified);
-        }
-
-        // .NET 11は24:00:00を翌日へ繰り越すため、入力の暦日が変わる表記は受理しない。
-        var text = input.TransactionAt;
-        if (text is null || text.Length != 19 || text.AsSpan(11, 3).SequenceEqual("24:") ||
-            !DateTime.TryParseExact(text, "yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var at))
-            throw Invalid("transactionAt", "有効なローカル日時を秒まで指定してください。");
-        return at;
+        return DateTime.SpecifyKind(at, DateTimeKind.Unspecified);
     }
 
     private static void Text(string? value, string field, bool required, bool nonEmpty = false)
@@ -95,14 +80,27 @@ public static class ReceiptValidation
         return (int)value;
     }
 
-    public static decimal DecimalValue(string? value, string field)
+    public static DateTime? ReadTransactionAt(string? value)
+    {
+        // .NET 11は24:00:00を翌日へ繰り越すため、入力の暦日が変わる表記は受理しない。
+        return value is { Length: 19 } && !value.AsSpan(11, 3).SequenceEqual("24:") &&
+            DateTime.TryParseExact(value, "yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)
+            ? at : null;
+    }
+
+    public static decimal DecimalValue(string? value, string field) => ReadDecimal(value) ?? throw InvalidDecimal(field);
+
+    public static decimal? ReadDecimal(string? value)
     {
         const NumberStyles style = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint;
         if (value is null || !decimal.TryParse(value, style, CultureInfo.InvariantCulture, out var parsed) ||
             Canonical(value) != Canonical(parsed.ToString("0.############################", CultureInfo.InvariantCulture)))
-            throw Invalid(field, "正確にDecimalで表現できる数値文字列を指定してください。");
+            return null;
         return parsed;
     }
+
+    private static ReceiptValidationException InvalidDecimal(string field) =>
+        Invalid(field, "正確にDecimalで表現できる数値文字列を指定してください。");
 
     private static string Canonical(string value)
     {
