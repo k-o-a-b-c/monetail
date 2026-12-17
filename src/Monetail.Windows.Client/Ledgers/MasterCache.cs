@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Monetail.Windows.Authentication;
 using Monetail.Windows.Client.Transport;
 
@@ -36,11 +37,15 @@ internal sealed class MasterCache
 
     internal readonly record struct Generation(long Authentication, long Ledger, long Order);
 
-    internal sealed class PermissionConfirmation(Generation observation)
+    internal sealed class PermissionConfirmation(Guid ledger, Generation observation)
     {
+        public Guid Ledger { get; } = ledger;
         public Generation Observation { get; } = observation;
-        public (Generation Generation, Task<Generation> Task)? Request { get; set; }
+        public (Generation Generation, Task<PermissionRead> Task)? Request { get; set; }
     }
+
+    internal readonly record struct PermissionRead(Generation Generation, LedgerInfo? Ledger,
+        LedgerRequestException? Removal = null);
 
     internal readonly record struct ReadResult<T>(Generation Generation, T? Value, PermissionConfirmation? Confirmation,
         DefiniteApiResponseException? Denial = null)
@@ -178,7 +183,7 @@ internal sealed class MasterCache
         }
     }
 
-    public void ConfirmPermissions(Generation generation, Guid ledger, PeoplePermissions permissions, CancellationToken token)
+    public Generation ConfirmPermissions(Generation generation, Guid ledger, PeoplePermissions permissions, CancellationToken token)
     {
         bool changed;
         lock (gate)
@@ -201,7 +206,17 @@ internal sealed class MasterCache
         }
         if (changed)
             Notify(generation, ledger);
-        Accept(generation, token);
+        return generation;
+    }
+
+    public void AcceptPermissionResult(Generation generation, Guid ledger, CancellationToken token)
+    {
+        lock (gate)
+        {
+            Check(generation, token);
+            if (entries.GetValueOrDefault(ledger)?.PermissionOrder != generation.Order)
+                throw new OperationCanceledException();
+        }
     }
 
     private static void SetPermissions(Entry entry, Generation generation, PeoplePermissions permissions)
@@ -222,8 +237,6 @@ internal sealed class MasterCache
         (PeoplePermissions Permissions, bool RoleOnly)? observation)
     {
         InvalidateOnMismatch(generation, ledger, token, observation, share: true, out var confirmation);
-        if (confirmation is null)
-            RequirePermissions(generation, ledger, token);
         return confirmation;
     }
 
@@ -237,11 +250,6 @@ internal sealed class MasterCache
             if (activeLedger != ledger)
                 return false;
             var entry = For(ledger);
-            if (share && entry.Confirmation is { } existing && existing.Observation == generation)
-            {
-                confirmation = existing;
-                return false;
-            }
             if (entry.PermissionOrder > generation.Order || entry.Permissions is { CurrentRole: null })
                 return false;
             if (entry.Permissions is not { } permissions)
@@ -258,84 +266,70 @@ internal sealed class MasterCache
                 return false;
             entry.Permissions = null;
             entry.PermissionOrder = generation.Order;
-            entry.Confirmation = confirmation = share ? new(generation) : null;
+            entry.Confirmation = confirmation = share ? new(ledger, generation) : null;
         }
         Notify(generation, ledger);
         return true;
     }
 
-    public async Task<Generation> ConfirmReadAsync(Guid ledger, PermissionConfirmation confirmation,
-        Func<Generation, CancellationToken, Task> confirm, CancellationToken token)
+    public async Task<Generation> ConfirmReadAsync(PermissionConfirmation confirmation,
+        Func<Generation, CancellationToken, Task<PermissionRead>> confirm, CancellationToken token)
     {
-        Task<Generation> request;
-        TaskCompletionSource<Generation>? completion = null;
+        var ledger = confirmation.Ledger;
+        (Generation Generation, Task<PermissionRead> Task) request;
+        TaskCompletionSource<PermissionRead>? completion = null;
         PendingLoad? pending = null;
-        Generation generation = default;
         lock (gate)
         {
             Check(confirmation.Observation, token);
-            var entry = For(ledger);
+            var entry = entries[ledger];
             if (!ReferenceEquals(entry.Confirmation, confirmation))
                 throw new ApiConnectionException();
 
             if (confirmation.Request is { } existing)
-                request = existing.Task;
+                request = existing;
             else
             {
-                if (entry.PermissionOrder != confirmation.Observation.Order)
-                    throw new ApiConnectionException();
-                generation = CaptureLocked();
-                completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
-                request = completion.Task;
-                confirmation.Request = (generation, request);
-                pending = new();
-                loads.Add(pending);
+                request = StartLoad(out completion, out pending);
+                confirmation.Request = request;
             }
         }
 
         if (completion is not null)
-            _ = RunConfirmationAsync(completion, pending!, generation);
-        var confirmed = await request.WaitAsync(token);
-        RequireConfirmedPermissions(ledger, confirmed, token);
-        return confirmed;
+            _ = RunConfirmationAsync(completion, pending!, request.Generation);
 
-        async Task RunConfirmationAsync(TaskCompletionSource<Generation> result, PendingLoad owner, Generation read)
+        PermissionRead result;
+        try
+        {
+            result = await request.Task.WaitAsync(token);
+        }
+        catch (Exception error) when (error is not AuthenticationRejectedException)
+        {
+            AcceptPermissionRead(request.Generation, ledger, token);
+            throw;
+        }
+        AcceptPermissionResult(result.Generation, ledger, token);
+        if (result.Removal is { } removal)
+            ExceptionDispatchInfo.Throw(removal);
+        return result.Generation;
+
+        async Task RunConfirmationAsync(TaskCompletionSource<PermissionRead> result, PendingLoad owner, Generation read)
         {
             try
             {
-                lock (gate)
-                {
-                    Check(read, owner.Source.Token);
-                    if (!ReferenceEquals(For(ledger).Confirmation, confirmation))
-                        throw new ApiConnectionException();
-                }
-                await confirm(read, owner.Source.Token);
-                RequireConfirmedPermissions(ledger, read, owner.Source.Token);
-                result.SetResult(read);
-            }
-            catch (OperationCanceledException error)
-            {
-                result.SetCanceled(error.CancellationToken);
+                var value = await confirm(read, owner.Source.Token);
+                AcceptPermissionResult(value.Generation, ledger, owner.Source.Token);
+                result.SetResult(value);
             }
             catch (Exception error)
             {
-                SetObservedException(result, error);
+                lock (gate)
+                    Reject(result, read, error, owner.Source.Token);
             }
             finally
             {
                 await ReleaseAsync(owner);
             }
-        }
-    }
-
-    private void RequireConfirmedPermissions(Guid ledger, Generation confirmed, CancellationToken token)
-    {
-        lock (gate)
-        {
-            Check(confirmed, token);
-            if (For(ledger).PermissionOrder != confirmed.Order)
-                throw new ApiConnectionException();
-            RequirePermissions(confirmed, ledger, token);
         }
     }
 
@@ -415,42 +409,28 @@ internal sealed class MasterCache
             Changed?.Invoke(ledger, generation.Ledger);
     }
 
-    public Task<PeopleInfo> GetPeopleAsync(Guid ledger, Func<Generation, CancellationToken, Task<PeopleInfo>> load, CancellationToken token = default) =>
-        Get(ledger, e => e!.People, load, token);
-    public Task<PaymentMethodsInfo> GetPaymentsAsync(Guid ledger, Func<Generation, CancellationToken, Task<PaymentMethodsInfo>> load, CancellationToken token = default) =>
-        Get(ledger, e => e!.Payments, load, token);
-    public Task<CategoriesInfo> GetCategoriesAsync(Guid ledger, Func<Generation, CancellationToken, Task<CategoriesInfo>> load, CancellationToken token = default) =>
-        Get(ledger, e => e!.Categories, load, token);
-    public Task<TaxRatesInfo> GetTaxRatesAsync(Func<CancellationToken, Task<TaxRatesInfo>> load, CancellationToken token = default, bool refresh = false) =>
-        Get(null, _ => taxRates, (_, ct) => load(ct), token, refresh);
+    public Task<PeopleInfo> GetPeopleAsync(Guid ledger, Func<Generation, CancellationToken, Task<ReadResult<PeopleInfo>>> load,
+        CancellationToken token, Generation? expected = null, Func<PermissionConfirmation, Task<Generation>>? confirm = null,
+        bool confirmDenial = false) =>
+        Get(ledger, e => e!.People, load, token, expected, confirm, confirmDenial);
+    public Task<PaymentMethodsInfo> GetPaymentsAsync(Guid ledger, Func<Generation, CancellationToken, Task<ReadResult<PaymentMethodsInfo>>> load,
+        CancellationToken token, Generation? expected = null, Func<PermissionConfirmation, Task<Generation>>? confirm = null,
+        bool confirmDenial = false) =>
+        Get(ledger, e => e!.Payments, load, token, expected, confirm, confirmDenial);
+    public Task<CategoriesInfo> GetCategoriesAsync(Guid ledger, Func<Generation, CancellationToken, Task<ReadResult<CategoriesInfo>>> load,
+        CancellationToken token, Generation? expected = null, Func<PermissionConfirmation, Task<Generation>>? confirm = null,
+        bool confirmDenial = false) =>
+        Get(ledger, e => e!.Categories, load, token, expected, confirm, confirmDenial);
 
-    public Task<PeopleInfo> GetPeopleAsync(Guid ledger, Generation? expected,
-        Func<Generation, CancellationToken, Task<ReadResult<PeopleInfo>>> load, Func<PermissionConfirmation, Task<Generation>> confirm,
-        Func<Generation, Task>? onDenial, CancellationToken token) =>
-        Get(ledger, e => e!.People, load, confirm, token, expected, onDenial: onDenial);
-    public Task<PaymentMethodsInfo> GetPaymentsAsync(Guid ledger, Generation? expected,
-        Func<Generation, CancellationToken, Task<ReadResult<PaymentMethodsInfo>>> load, Func<PermissionConfirmation, Task<Generation>> confirm,
-        Func<Generation, Task>? onDenial, CancellationToken token) =>
-        Get(ledger, e => e!.Payments, load, confirm, token, expected, onDenial: onDenial);
-    public Task<CategoriesInfo> GetCategoriesAsync(Guid ledger, Generation? expected,
-        Func<Generation, CancellationToken, Task<ReadResult<CategoriesInfo>>> load, Func<PermissionConfirmation, Task<Generation>> confirm,
-        Func<Generation, Task>? onDenial, CancellationToken token) =>
-        Get(ledger, e => e!.Categories, load, confirm, token, expected, onDenial: onDenial);
-
-    public Task<TaxRatesInfo> GetTaxRatesAsync(Generation? expected,
-        Func<Generation, CancellationToken, Task<ReadResult<TaxRatesInfo>>> load,
-        Func<Generation, Task>? onDenial, CancellationToken token, bool refresh) =>
-        Get(null, _ => taxRates, load, confirm: null, token, expected, refresh, onDenial);
-
-    private Task<T> Get<T>(Guid? ledger, Func<Entry?, Slot<T>> select, Func<Generation, CancellationToken, Task<T>> load,
-        CancellationToken token, bool refresh = false, Generation? expected = null) where T : class =>
-        Get(ledger, select, async (read, ct) => new ReadResult<T>(read, await load(read, ct), null),
-            confirm: null, token, expected, refresh);
+    public Task<TaxRatesInfo> GetTaxRatesAsync(Func<Generation, CancellationToken, Task<ReadResult<TaxRatesInfo>>> load,
+        CancellationToken token, Generation? expected = null, Func<PermissionConfirmation, Task<Generation>>? confirm = null,
+        bool refresh = false) =>
+        Get(null, _ => taxRates, load, token, expected, confirm, confirmDenial: confirm is not null, refresh);
 
     private Task<T> Get<T>(Guid? ledger, Func<Entry?, Slot<T>> select,
         Func<Generation, CancellationToken, Task<ReadResult<T>>> load,
-        Func<PermissionConfirmation, Task<Generation>>? confirm, CancellationToken token,
-        Generation? expected, bool refresh = false, Func<Generation, Task>? onDenial = null) where T : class
+        CancellationToken token, Generation? expected, Func<PermissionConfirmation, Task<Generation>>? confirm,
+        bool confirmDenial, bool refresh = false) where T : class
     {
         token.ThrowIfCancellationRequested();
         Slot<T> slot;
@@ -460,66 +440,56 @@ internal sealed class MasterCache
         PendingLoad? pending = null;
         lock (gate)
         {
-            if (expected is { } parent)
-                Check(parent, token);
-            generation = CaptureLocked();
-            var entry = ledger is Guid id ? For(id) : null;
+            generation = expected ?? new(authenticationGeneration, ledgerGeneration, operationOrder);
+            Check(generation, token);
+            var entry = ledger is Guid ledgerId ? For(ledgerId) : null;
             slot = select(entry);
             if (slot.Pending is { IsCompletedSuccessfully: true } completed &&
-                !ReferenceEquals(completed.Result.Confirmation, entry?.Confirmation))
+                completed.Result.Confirmation is { } observed &&
+                !ReferenceEquals(observed, entries.GetValueOrDefault(observed.Ledger)?.Confirmation))
                 slot.Pending = null;
 
-            if (!refresh && slot.Value is { } cached && (confirm is null || entry!.Permissions is not null || slot.Pending is null))
+            if (!refresh && slot.Value is { } cached && (entry?.Permissions is not null || slot.Pending is null || ledger is null))
             {
-                if (confirm is not null)
-                    RequirePermissions(generation, ledger!.Value, token);
+                if (ledger is Guid id && confirm is not null)
+                    RequirePermissions(generation, id, token);
                 return Task.FromResult(cached);
             }
             if (slot.Pending is { } existing)
                 task = existing;
             else
             {
-                completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
-                pending = new();
-                loads.Add(pending);
-                slot.Pending = task = completion.Task;
+                (generation, task) = StartLoad(out completion, out pending);
+                slot.Pending = task;
             }
         }
 
         if (completion is not null)
-            _ = LoadAsync(completion, pending!, ledger, slot, generation, load, checkPermissions: confirm is not null);
-        return ReadCurrentAsync(task, ledger, slot, generation, confirm, onDenial, token);
+            _ = LoadAsync(completion, pending!, ledger, slot, generation, load, checkPermissions: ledger.HasValue && confirm is not null);
+        return ReadCurrentAsync(task, ledger, slot, generation, confirm, confirmDenial, token);
     }
 
     private async Task<T> ReadCurrentAsync<T>(Task<ReadResult<T>> task, Guid? ledger, Slot<T> slot,
         Generation generation, Func<PermissionConfirmation, Task<Generation>>? confirm,
-        Func<Generation, Task>? onDenial, CancellationToken token) where T : class
+        bool confirmDenial, CancellationToken token) where T : class
     {
         var result = await task.WaitAsync(token);
         Generation? confirmed = null;
-        if (result.Confirmation is { } mismatch)
+        if (result.Confirmation is { } mismatch && confirm is not null && (result.Denial is null || confirmDenial))
         {
-            confirmed = await confirm!(mismatch);
-            CompleteConfirmedRead(ledger!.Value, slot, task, result, confirmed.Value, token);
+            confirmed = await confirm(mismatch);
+            CompleteConfirmedRead(mismatch.Ledger, slot, task, result, confirmed.Value, token);
         }
 
-        if (result.Denial is { } error)
-        {
-            Accept(generation, token);
-            if (onDenial is not null)
-                await onDenial(result.Generation);
-            if (confirmed is { } confirmation)
-                RequireConfirmedPermissions(ledger!.Value, confirmation, token);
-            Accept(generation, token);
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(error);
-        }
         lock (gate)
         {
             Check(generation, token);
             if (confirmed is { } confirmation)
-                RequireConfirmedPermissions(ledger!.Value, confirmation, token);
-            else if (confirm is not null)
-                RequirePermissions(generation, ledger!.Value, token);
+                AcceptPermissionResult(confirmation, result.Confirmation!.Ledger, token);
+            if (result.Denial is { } error)
+                ExceptionDispatchInfo.Throw(error);
+            if (ledger is Guid id && confirm is not null)
+                RequirePermissions(generation, id, token);
             return slot.Value ?? result.Value!;
         }
     }
@@ -529,7 +499,7 @@ internal sealed class MasterCache
     {
         lock (gate)
         {
-            RequireConfirmedPermissions(ledger, confirmed, token);
+            AcceptPermissionResult(confirmed, ledger, token);
             if (ReferenceEquals(slot.Pending, task))
                 slot.Pending = null;
             if (result.Value is not { } value || slot.Version >= result.Generation.Order)
@@ -576,14 +546,7 @@ internal sealed class MasterCache
             {
                 if (ReferenceEquals(slot.Pending, result.Task))
                     slot.Pending = null;
-                if (error is AuthenticationRejectedException)
-                    SetObservedException(result, error);
-                else if (ended || generation.Authentication != authenticationGeneration)
-                    SetObservedException(result, new AuthenticationContextChangedException());
-                else if (generation.Ledger != ledgerGeneration || error is OperationCanceledException)
-                    result.SetCanceled(owner.Source.Token);
-                else
-                    SetObservedException(result, error);
+                Reject(result, generation, error, owner.Source.Token);
             }
         }
         finally
@@ -592,10 +555,29 @@ internal sealed class MasterCache
         }
     }
 
-    private static void SetObservedException<T>(TaskCompletionSource<T> completion, Exception error)
+    private (Generation, Task<T>) StartLoad<T>(out TaskCompletionSource<T> completion, out PendingLoad owner)
     {
+        var generation = CaptureLocked();
+        completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        owner = new();
+        loads.Add(owner);
+        return (generation, completion.Task);
+    }
+
+    private void Reject<T>(TaskCompletionSource<T> completion, Generation generation, Exception error, CancellationToken token)
+    {
+        if (error is not AuthenticationRejectedException)
+        {
+            if (ended || generation.Authentication != authenticationGeneration)
+                error = new AuthenticationContextChangedException();
+            else if (generation.Ledger != ledgerGeneration || error is OperationCanceledException)
+            {
+                completion.SetCanceled(token);
+                return;
+            }
+        }
         completion.SetException(error);
-        // 待機者が全員離脱しても失敗を観測する。待機者には通常どおり同じ例外を返す。
+        // 待機者が全員離脱しても失敗を観測する。
         _ = completion.Task.Exception;
     }
 

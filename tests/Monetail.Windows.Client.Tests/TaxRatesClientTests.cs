@@ -15,6 +15,9 @@ public sealed class TaxRatesClientTests
         new { taxCategoryCode = code, validFrom = from, validTo = to, rate };
     private static HttpResponseMessage Json(object value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
     private static HttpResponseMessage Raw(string value) => new(HttpStatusCode.OK) { Content = new StringContent(value, Encoding.UTF8, "application/json") };
+    private static Task<TaxRatesInfo> ReadTaxRates(MasterCache cache, Func<CancellationToken, Task<TaxRatesInfo>> load) =>
+        cache.GetTaxRatesAsync(async (read, ct) => new(read, await load(ct), null), default);
+
     [Fact]
     public async Task AllPeriodsAndNullableRatesAreKeptAndSharedAcrossLedgers()
     {
@@ -116,8 +119,8 @@ public sealed class TaxRatesClientTests
     public async Task ClearedContextRejectsAnOldPendingResultWithoutOverwritingNewCache()
     {
         var cache = new MasterCache(); var pending = new TaskCompletionSource<TaxRatesInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var old = cache.GetTaxRatesAsync(_ => pending.Task); cache.Clear(); var fresh = new TaxRatesInfo([]);
-        Assert.Same(fresh, await cache.GetTaxRatesAsync(_ => Task.FromResult(fresh)));
+        var old = ReadTaxRates(cache, _ => pending.Task); cache.Clear(); var fresh = new TaxRatesInfo([]);
+        Assert.Same(fresh, await ReadTaxRates(cache, _ => Task.FromResult(fresh)));
         pending.SetResult(new([new("Standard", DateOnly.MinValue, null, 10)]));
         await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => old); Assert.Same(fresh, cache.CurrentTaxRates);
     }
@@ -187,10 +190,10 @@ public sealed class TaxRatesClientTests
     {
         var cache = new MasterCache(); var gate = new TaskCompletionSource<TaxRatesInfo>(TaskCreationOptions.RunContinuationsAsynchronously); var reads = 0;
         Task<TaxRatesInfo> Load(CancellationToken _) { reads++; return gate.Task; }
-        var first = cache.GetTaxRatesAsync(Load); var second = cache.GetTaxRatesAsync(Load); var value = new TaxRatesInfo([]); gate.SetResult(value);
+        var first = ReadTaxRates(cache, Load); var second = ReadTaxRates(cache, Load); var value = new TaxRatesInfo([]); gate.SetResult(value);
         Assert.Same(value, await first); Assert.Same(value, await second); Assert.Equal(1, reads);
-        cache.Clear(); await Assert.ThrowsAsync<HttpRequestException>(() => cache.GetTaxRatesAsync(_ => throw new HttpRequestException()));
-        Assert.Null(cache.CurrentTaxRates); Assert.Same(value, await cache.GetTaxRatesAsync(_ => Task.FromResult(value)));
+        cache.Clear(); await Assert.ThrowsAsync<HttpRequestException>(() => ReadTaxRates(cache, _ => throw new HttpRequestException()));
+        Assert.Null(cache.CurrentTaxRates); Assert.Same(value, await ReadTaxRates(cache, _ => Task.FromResult(value)));
     }
     [Fact]
     public async Task LogoutFailureKeepsTheExistingLoginAndCache()

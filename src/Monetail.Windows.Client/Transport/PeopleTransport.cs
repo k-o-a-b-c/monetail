@@ -30,9 +30,9 @@ public sealed partial class MonetailApiClient
         ExecuteMasterAsync(ledgerId, (access, ct) => FetchPeopleAsync(access, ledgerId, ct), Masters.UpdatePeople, token);
 
     public Task<PeopleInfo> GetPeopleAsync(Guid ledgerId, CancellationToken token = default) =>
-        Masters.GetPeopleAsync(ledgerId, expected: null,
+        Masters.GetPeopleAsync(ledgerId,
             (read, ct) => ReadMasterAsync(read, ledgerId, (access, cancellation) => FetchPeopleAsync(access, ledgerId, cancellation), ct),
-            mismatch => ConfirmMasterReadAsync(ledgerId, mismatch, token), onDenial: null, token);
+            token, confirm: mismatch => ConfirmMasterReadAsync(ledgerId, mismatch, token));
 
     private Task<PeopleInfo> FetchPeopleAsync(string access, Guid ledgerId, CancellationToken token) =>
         SendPeopleAsync(HttpMethod.Get, PeoplePath(ledgerId), access, null, false, token);

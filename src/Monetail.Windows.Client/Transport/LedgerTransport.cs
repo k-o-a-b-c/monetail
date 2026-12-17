@@ -72,6 +72,16 @@ public sealed partial class MonetailApiClient
 
     private async Task<LedgerInfo> ConfirmLedgerAsync(MasterCache.Generation generation, Guid ledgerId, CancellationToken token)
     {
+        var result = await ReadLedgerPermissionAsync(generation, ledgerId, token);
+        Masters.AcceptPermissionResult(result.Generation, ledgerId, token);
+        if (result.Removal is { } removal)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(removal);
+        return result.Ledger!;
+    }
+
+    private async Task<MasterCache.PermissionRead> ReadLedgerPermissionAsync(MasterCache.Generation generation,
+        Guid ledgerId, CancellationToken token)
+    {
         LedgerInfo ledger;
         try
         {
@@ -79,11 +89,9 @@ public sealed partial class MonetailApiClient
         }
         catch (LedgerRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
         {
-            Masters.ConfirmPermissions(generation, ledgerId, new(null, null), token);
-            throw;
+            return new(Masters.ConfirmPermissions(generation, ledgerId, new(null, null), token), null, error);
         }
-        Masters.ConfirmPermissions(generation, ledgerId, new(ledger.Role, ledger.MyPersonId), token);
-        return ledger;
+        return new(Masters.ConfirmPermissions(generation, ledgerId, new(ledger.Role, ledger.MyPersonId), token), ledger);
     }
 
     public async Task<LedgerInfo> OpenLedgerAsync(Guid ledgerId, CancellationToken token = default)

@@ -30,23 +30,13 @@ public sealed class TaxRateRequestException(HttpStatusCode status, string? code,
 public sealed partial class MonetailApiClient
 {
     public Task<TaxRatesInfo> ListTaxRatesAsync(Guid ledgerId, CancellationToken token = default) =>
-        LoadTaxRatesAsync(null, ledgerId, token, refresh: false, onDenial: null);
+        LoadTaxRatesAsync(null, ledgerId, token, refresh: false, confirm: null);
 
     private Task<TaxRatesInfo> LoadTaxRatesAsync(MasterCache.Generation? generation, Guid ledgerId,
-        CancellationToken token, bool refresh, Func<MasterCache.Generation, Task>? onDenial) =>
-        Masters.GetTaxRatesAsync(generation, async (read, ct) =>
-        {
-            try
-            {
-                var value = await FetchMasterAsync(read, (access, cancellation) =>
-                    FetchTaxRatesAsync(access, ledgerId, cancellation), ct);
-                return new(read, value, null);
-            }
-            catch (TaxRateRequestException error) when (IsPermissionDenial(error))
-            {
-                return new(read, null, null, error);
-            }
-        }, onDenial, token, refresh);
+        CancellationToken token, bool refresh, Func<MasterCache.PermissionConfirmation, Task<MasterCache.Generation>>? confirm) =>
+        Masters.GetTaxRatesAsync((read, ct) => ReadMasterAsync(read, ledgerId,
+            (access, cancellation) => FetchTaxRatesAsync(access, ledgerId, cancellation), ct, observeSuccess: false),
+            token, generation, confirm, refresh);
 
     private async Task<TaxRatesInfo> FetchTaxRatesAsync(string access, Guid ledgerId, CancellationToken token)
     {
