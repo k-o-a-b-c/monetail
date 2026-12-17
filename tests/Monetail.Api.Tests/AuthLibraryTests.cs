@@ -30,7 +30,10 @@ public sealed class AuthLibraryTests
     {
         var http = new DefaultHttpContext();
         var session = new CurrentSession(new AuthSession { AuthUserId = "test-account" }, "テスト利用者");
-        http.Items[typeof(CurrentSession)] = session;
+        Assert.False(http.HasStoredCurrentSession());
+        http.SetCurrentSession(session);
+
+        Assert.True(http.HasStoredCurrentSession());
 
         Assert.Same(session, http.GetCurrentSession());
         Assert.True(http.TryGetCurrentSession(out var current));
@@ -209,6 +212,7 @@ public sealed class AuthLibraryTests
     [InlineData(false, false, "Public", true)]
     [InlineData(true, false, null, false)]
     [InlineData(true, false, "Public", false)]
+    [InlineData(false, false, "Public", false)]
     public async Task AuthenticationRunsInAHostWithItsOwnIdentityAndNoBusinessModel(bool useDefaultLoginPage,
         bool useDesktopOAuth, string? customRegistrationMode, bool useDefaultAccountManagementPage)
     {

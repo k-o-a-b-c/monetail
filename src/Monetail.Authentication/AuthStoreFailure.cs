@@ -6,6 +6,12 @@ namespace Monetail.Authentication;
 
 internal static class AuthStoreFailure
 {
+    private static readonly object RequestKey = new();
+
+    internal static void MarkRequest(HttpContext http) => http.Items[RequestKey] = true;
+
+    internal static bool IsRequestMarked(HttpContext http) => http.Items.ContainsKey(RequestKey);
+
     internal static bool Is(Exception exception) =>
         exception is SqliteException or DbUpdateException or InvalidOperationException;
 
