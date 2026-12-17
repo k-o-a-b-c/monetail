@@ -19,10 +19,13 @@ internal static class AdminAccountEndpoints
             .RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy).AddAuthRequestFilter();
     }
 
-    /// <summary>現在のAdminロールを要求し、発行には直近の本人確認とCSRFも要求する。</summary>
+    /// <summary>現在のAdminロールを要求し、更新には直近の本人確認とCSRFも要求する。</summary>
     internal static void MapAdminAccounts(this WebApplication app)
     {
-        app.MapPatch("/admin/accounts/{id:guid}/admin-note", async Task<IResult> (Guid id, HttpContext http, AdminAccountProvisioningService service) =>
+        var writes = app.MapGroup("/admin/accounts").RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
+            .RequireAuthorization(PasskeyWeb.RecentPasskeyPolicyName).AddAuthRequestFilter()
+            .WithMetadata(new AuthenticationAttemptLimit());
+        writes.MapPatch("/{id:guid}/admin-note", async Task<IResult> (Guid id, HttpContext http, AdminAccountProvisioningService service) =>
         {
             var request = await AuthJson.ReadAsync<UpdateNoteRequest>(http);
             var note = AuthText.Normalize(request.AdminNote);
@@ -33,10 +36,8 @@ internal static class AdminAccountEndpoints
                 AccountNoteUpdateStatus.NotFound => Results.NotFound(),
                 _ => Results.StatusCode(403)
             };
-        }).WithMetadata(new AuthJsonBody()).RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
-            .RequireAuthorization(PasskeyWeb.RecentPasskeyPolicyName).AddAuthRequestFilter()
-            .WithMetadata(new AuthenticationAttemptLimit());
-        app.MapDelete("/admin/accounts/{id:guid}/enrollment-invitation", async Task<IResult> (Guid id, HttpContext http, AdminAccountProvisioningService service) =>
+        }).WithMetadata(new AuthJsonBody());
+        writes.MapDelete("/{id:guid}/enrollment-invitation", async Task<IResult> (Guid id, HttpContext http, AdminAccountProvisioningService service) =>
         {
             var status = await service.CancelInvitationAsync(AuthAccountId.ForStorage(id), http.GetCurrentSession(), http.RequestAborted);
             return status switch
@@ -44,13 +45,11 @@ internal static class AdminAccountEndpoints
                 EnrollmentInvitationReissueStatus.Issued => Results.NoContent(),
                 _ => Results.StatusCode(403)
             };
-        }).RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
-            .RequireAuthorization(PasskeyWeb.RecentPasskeyPolicyName).AddAuthRequestFilter()
-            .WithMetadata(new AuthenticationAttemptLimit());
+        });
         app.MapGet("/admin/accounts", (HttpContext http, AdminAccountService service) => service.ListAsync(http.RequestAborted))
             .RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
             .AddAuthRequestFilter();
-        app.MapPost("/admin/accounts", async Task<IResult> (HttpContext http, AdminAccountProvisioningService service) =>
+        writes.MapPost("", async Task<IResult> (HttpContext http, AdminAccountProvisioningService service) =>
         {
             var request = await AuthJson.ReadAsync<CreateAccountRequest>(http);
             var note = AuthText.Normalize(request.AdminNote);
@@ -66,10 +65,8 @@ internal static class AdminAccountEndpoints
                 AccountCreationStatus.RequestConflict => AuthProblems.Create(422, "この要求IDは別の発行操作で使用済みです。"),
                 _ => AuthProblems.Create(403, "操作を完了できませんでした。本人確認をやり直してください。")
             };
-        }).WithMetadata(new AuthJsonBody()).RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
-            .RequireAuthorization(PasskeyWeb.RecentPasskeyPolicyName).AddAuthRequestFilter()
-            .WithMetadata(new AuthenticationAttemptLimit());
-        app.MapPost("/admin/accounts/{id:guid}/enrollment-invitation", async Task<IResult> (Guid id, HttpContext http, AdminAccountProvisioningService service) =>
+        }).WithMetadata(new AuthJsonBody());
+        writes.MapPost("/{id:guid}/enrollment-invitation", async Task<IResult> (Guid id, HttpContext http, AdminAccountProvisioningService service) =>
         {
             var result = await service.ReissueInvitationAsync(AuthAccountId.ForStorage(id), http.GetCurrentSession(), http.RequestAborted);
             return result.Status switch
@@ -79,9 +76,7 @@ internal static class AdminAccountEndpoints
                 EnrollmentInvitationReissueStatus.NotEligible => AuthProblems.Create(409, "利用中または状態が変わったアカウントです。未登録・パスキーなしの場合だけ再発行できます。"),
                 _ => AuthProblems.Create(403, "操作を完了できませんでした。本人確認をやり直してください。")
             };
-        }).RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)
-            .RequireAuthorization(PasskeyWeb.RecentPasskeyPolicyName).AddAuthRequestFilter()
-            .WithMetadata(new AuthenticationAttemptLimit());
+        });
 
         // 制約付きルートが優先される。不正なIDはこの操作の形に限り、フォールバック認可へ渡さず404にする。
         app.MapPatch("/admin/accounts/{id}/admin-note", () => Results.NotFound()).AllowAnonymous();
