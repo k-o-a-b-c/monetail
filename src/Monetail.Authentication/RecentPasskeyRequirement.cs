@@ -11,7 +11,7 @@ internal sealed class RecentPasskeyHandler(SessionValidator validator) : Authori
     /// <summary>未来の確認日時や期限切れを許可せず、5分ちょうどから再確認を要求する。</summary>
     protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, RecentPasskeyRequirement requirement)
     {
-        if (context.Resource is HttpContext http && http.Items[typeof(CurrentSession)] is CurrentSession current &&
+        if (context.Resource is HttpContext http && http.TryGetCurrentSession(out var current) &&
             validator.IsRecent(current))
             context.Succeed(requirement);
         return Task.CompletedTask;

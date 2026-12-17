@@ -30,7 +30,10 @@ public sealed class AuthLibraryTests
     {
         var http = new DefaultHttpContext();
         var session = new CurrentSession(new AuthSession { AuthUserId = "test-account" }, "テスト利用者");
-        http.Items[typeof(CurrentSession)] = session;
+        Assert.False(http.HasStoredCurrentSession());
+        http.SetCurrentSession(session);
+
+        Assert.True(http.HasStoredCurrentSession());
 
         Assert.Same(session, http.GetCurrentSession());
         Assert.True(http.TryGetCurrentSession(out var current));

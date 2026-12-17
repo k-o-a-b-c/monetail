@@ -124,7 +124,7 @@ internal static class AuthHttpBoundary
                 http.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
                 return;
             }
-            if (http.Items.ContainsKey(typeof(CurrentSession)))
+            if (http.HasStoredCurrentSession())
             {
                 await AuthProblems.Create(409, "既にログインしています。ログアウトしてからやり直してください。").ExecuteAsync(http);
                 return;
