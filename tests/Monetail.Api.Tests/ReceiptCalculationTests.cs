@@ -145,6 +145,23 @@ public sealed class ReceiptCalculationTests
     }
 
     [Fact]
+    public void LaterInputValidationCompletesBeforeEarlierAmountCalculation()
+    {
+        var excessiveAmount = Detail(2_000_000_000, null) with { Quantity = 2 };
+        var invalidQuantity = Detail(1) with { Quantity = 0 };
+
+        var invalid = Assert.Throws<ReceiptValidationException>(() => ReceiptCalculator.Calculate(
+            Input(Group(excessiveAmount), GroupB(invalidQuantity))));
+        Assert.Equal("groups[1].details[0].quantity", invalid.Field);
+        Assert.Equal("数量は1以上を指定してください。", invalid.Message);
+
+        var overflowing = Assert.Throws<ReceiptValidationException>(() => ReceiptCalculator.Calculate(
+            Input(Group(excessiveAmount), GroupB(Detail(1)))));
+        Assert.Equal("groups[0].details[0]", overflowing.Field);
+        Assert.Equal("金額がInt32の範囲を超えています。", overflowing.Message);
+    }
+
+    [Fact]
     public void CancellationCannotHideSignedGroupOrDetailOverflow()
     {
         foreach (var sign in new[] { 1, -1 })
