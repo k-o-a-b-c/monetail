@@ -345,9 +345,13 @@ public partial class App
         var memo = Find<TextBox>(root, receipt ? "ReceiptMemo" : "TransferMemo");
         var scroll = Find<ScrollViewer>(root, receipt ? "ReceiptInputScroller" : "TransferInputScroller");
         memo.Text = "入力と文字選択を保持する";
-        var input = receipt ? memo : Find<TextBox>(root, "TransferAmount");
-        if (!receipt)
-            input.Text = "123456";
+        var input = Find<TextBox>(root, receipt ? "ReceiptShopName" : "TransferAmount");
+        input.Text = receipt ? "入力する店名" : "123456";
+        if (receipt)
+        {
+            currentWindow.AppWindow.Resize(new Windows.Graphics.SizeInt32(700, 560));
+            await Wait(() => scroll.ScrollableHeight > 20);
+        }
         await ActivateReceiptInputWindowAsync();
         await Settle();
         await FocusTransferControl(input);
