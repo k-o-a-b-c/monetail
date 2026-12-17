@@ -44,27 +44,34 @@ public sealed partial class TransferEditorPage
             DefaultButton = ContentDialogButton.Close
         };
         confirmation = dialog;
+        var version = model.RecoveryVersion;
+        bool Current() => ReferenceEquals(ViewModel, model) && model.RecoveryVersion == version;
         model.SetDialogOpen(true);
         SetDialogOpen(true);
         try
         {
-            return await dialog.ShowAsync();
+            var choice = await dialog.ShowAsync();
+            return Current() ? choice : ContentDialogResult.None;
         }
         finally
         {
-            confirmation = null;
-            model.SetDialogOpen(false);
-            SetDialogOpen(false);
-            ViewModel?.Refresh();
+            if (ReferenceEquals(confirmation, dialog))
+                confirmation = null;
+            if (Current())
+            {
+                model.SetDialogOpen(false);
+                SetDialogOpen(false);
+            }
         }
     }
     private async Task<bool> SendPendingTransferAsync()
     {
         if (ViewModel is not { } model)
             return false;
+        var version = model.RecoveryVersion;
         CancelRequests();
         var result = await model.SendPendingAsync();
-        if (!ReferenceEquals(model, ViewModel))
+        if (!ReferenceEquals(model, ViewModel) || model.RecoveryVersion != version)
             return false;
         if (model.Context is { } context && context.Api.LedgerPermissions(context.LedgerId) is { CurrentRole: null })
         {
@@ -85,6 +92,8 @@ public sealed partial class TransferEditorPage
             TransferFrozen || HasDialog || model.IsPreparingSave)
             return false;
         // TextChangedは非同期。プレビュー表示を読み戻さず、利用者入力の通知を先に処理する。
+        var version = model.RecoveryVersion;
+        bool Current() => ReferenceEquals(model, ViewModel) && version == model.RecoveryVersion;
         model.SetPreparingSave(true);
         try
         {
@@ -95,9 +104,10 @@ public sealed partial class TransferEditorPage
         }
         finally
         {
-            model.SetPreparingSave(false);
+            if (Current())
+                model.SetPreparingSave(false);
         }
-        if (ViewModel?.Context is null || !ReferenceEquals(state, transferEditor) || TransferFrozen)
+        if (!Current() || model.Context is null || TransferFrozen)
             return false;
         CompleteInput();
         TransferSavePreparation prepared;
@@ -117,7 +127,7 @@ public sealed partial class TransferEditorPage
             warnings.Add("時刻が00:00:00です。このまま保存しますか？");
         if (warnings.Count != 0 && await ConfirmTransferAsync(reuse ? "流用登録の確認" : state.IsExisting ? "更新の確認" : "時刻の確認", string.Join("\n", warnings), reuse ? "流用登録" : state.IsExisting ? "更新" : "登録") != ContentDialogResult.Primary)
             return false;
-        if (!ReferenceEquals(state, transferEditor) || TransferFrozen || ViewModel?.Context is null)
+        if (!Current() || TransferFrozen || model.Context is null)
             return false;
         model.PrepareWrite(model.Context!.LedgerId, prepared);
         return await SendPendingTransferAsync();
@@ -200,6 +210,8 @@ public sealed partial class TransferEditorPage
     {
         SynchronizeInput();
         RememberPosition();
+        if (position is { } saved)
+            saved.Retained = true;
         ViewModel?.SuspendForAuthentication();
         confirmation?.Hide();
         Suspend();
@@ -211,16 +223,64 @@ public sealed partial class TransferEditorPage
         model.UpdateMasters(context.Api.CachedPeople(context.LedgerId), context.Api.CachedPayments(context.LedgerId));
         RefreshChoices();
     }
-    public async Task ResumeAsync(CancellationToken token)
+    internal async Task ResumeAsync(CancellationToken token, Action<DispatcherQueueHandler>? schedule = null)
     {
-        if (ViewModel is not { } model)
+        if (ViewModel is not { Context: { } context } model)
             return;
-        var loaded = await model.LoadRecoveryMastersAsync(token);
-        if (!ReferenceEquals(ViewModel, model) || model.AwaitingLogin)
+        var api = context.Api;
+        var previous = model.RecoveryVersion;
+        var load = model.LoadRecoveryMastersAsync(token);
+        var version = model.RecoveryVersion;
+        bool Current() => version != previous && !token.IsCancellationRequested && ReferenceEquals(ViewModel, model) &&
+            ReferenceEquals(model.Context, context) && ReferenceEquals(context.Api, api) && model.RecoveryVersion == version &&
+            !model.AwaitingLogin;
+        var loaded = await load;
+        if (!Current())
             return;
         if (loaded)
             RefreshChoices();
-        RestorePosition(() => ReferenceEquals(ViewModel, model) && !model.AwaitingLogin && IsLoaded && Visibility == Visibility.Visible);
+        if (position is not { } saved)
+            return;
+        saved.Retained = true;
+        if (schedule is null)
+            DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, Restore);
+        else
+            schedule(Restore);
+
+        bool CanRestore() => Current() && ReferenceEquals(position, saved) && IsLoaded && Visibility == Visibility.Visible;
+        void Restore()
+        {
+            if (!CanRestore())
+                return;
+            TransferInputScroller.UpdateLayout();
+            if (!CanRestore())
+                return;
+            transferRestoringRecoveryView = true;
+            var bringIntoView = TransferInputScroller.BringIntoViewOnFocusChange;
+            try
+            {
+                TransferInputScroller.BringIntoViewOnFocusChange = false;
+                if (saved.Focus is { IsLoaded: true, IsEnabled: true, Visibility: Visibility.Visible } focus)
+                {
+                    focus.Focus(FocusState.Programmatic);
+                    if (CanRestore() && focus is TextBox text)
+                        text.Select(saved.SelectionStart, saved.SelectionLength);
+                }
+            }
+            finally
+            {
+                TransferInputScroller.BringIntoViewOnFocusChange = bringIntoView;
+                transferRestoringRecoveryView = false;
+            }
+            if (!CanRestore())
+                return;
+            TransferInputScroller.ChangeView(null, saved.ScrollOffset, null, true);
+            if (!CanRestore())
+                return;
+            SetDialogOpen(false);
+            if (loaded && CanRestore())
+                position = null;
+        }
     }
     public void Release()
     {

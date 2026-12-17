@@ -58,20 +58,25 @@ public sealed partial class LedgerCreatePage : Page
         }
     }
 
-    public bool CreationUnknown => NewLedgerName.IsReadOnly && !CreationEnded;
-    public bool CreationEnded => CreateLedgerButton.Visibility == Visibility.Collapsed;
+    private enum CreationPhase { Editing, Unknown, MembershipPending, Ended }
+    private CreationPhase phase;
+    public bool CreationUnknown => phase == CreationPhase.Unknown;
+    public bool CreationEnded => phase is CreationPhase.MembershipPending or CreationPhase.Ended;
+    public bool MembershipPending => phase == CreationPhase.MembershipPending;
 
-    public void ShowCreationRecovery(bool ended)
+    public void ShowCreationRecovery(bool ended, bool checkMembership = false)
     {
+        phase = checkMembership ? CreationPhase.MembershipPending :
+            ended ? CreationPhase.Ended : CreationPhase.Unknown;
         NewLedgerName.IsReadOnly = true;
         CreateLedgerButton.Content = "再試行";
-        if (ended)
+        if (CreationEnded)
         {
             CreateLedgerButton.Visibility = Visibility.Collapsed;
             RefreshLedgersButton.Visibility = Visibility.Collapsed;
             CreatePageLogoutButton.Visibility = Visibility.Collapsed;
         }
-        CancelLedgerCreation.Content = ended ? "閉じる" : "キャンセル";
+        CancelLedgerCreation.Content = CreationEnded ? "閉じる" : "キャンセル";
         CancelLedgerCreation.Visibility = Visibility.Visible;
     }
 

@@ -6,19 +6,15 @@ namespace Monetail.Windows.Presentation.Receipts;
 
 public sealed partial class ReceiptEditorViewModel
 {
-    private enum RecoveryPhase
-    {
-        None, Login, Loading, Failed, Forbidden
-    }
-    private RecoveryPhase recovery;
-    private CancellationTokenSource? recoveryLoading;
+    private readonly RecordEditorRecovery recovery = new();
+    public long RecoveryVersion => recovery.Version;
     private bool dialogOpen;
     private bool permissionLost;
     public RecordEditorContext? Context
     {
         get; set;
     }
-    public bool AwaitingLogin => recovery == RecoveryPhase.Login;
+    public bool AwaitingLogin => recovery.State == RecordEditorRecovery.Phase.Login;
     public void SetDialogOpen(bool value)
     {
         dialogOpen = value;
@@ -26,8 +22,8 @@ public sealed partial class ReceiptEditorViewModel
     }
     public void SuspendForAuthentication()
     {
-        recovery = RecoveryPhase.Login;
-        recoveryLoading?.Cancel();
+        recovery.Cancel(RecordEditorRecovery.Phase.Login);
+        dialogOpen = false;
         TaxHistory = null;
         Refresh();
     }
@@ -36,28 +32,25 @@ public sealed partial class ReceiptEditorViewModel
         if (Context is not { } context)
             return;
         var permissions = context.Api.LedgerPermissions(context.LedgerId);
-        if (recovery == RecoveryPhase.None && permissions is { CurrentRole: not null })
+        if (recovery.State == RecordEditorRecovery.Phase.Ready && permissions is { CurrentRole: not null })
         {
             permissionLost |= permissions.CurrentRole != "Admin" &&
                 (permissions is not { CurrentRole: "Editor", MyPersonId: Guid person } ||
                     Editor.ReceiptId is not null && payments?.PaymentMethods.Any(p =>
                         p.PaymentMethodId == Editor.SavedPaymentMethodId && p.OwnerPersonId == person) != true);
-            if (permissionLost)
-                recovery = RecoveryPhase.Forbidden;
         }
         Refresh();
     }
 
     public async Task<bool> LoadRecoveryMastersAsync(CancellationToken token)
     {
-        if (Context is not { } context || recoveryLoading is not null)
+        if (Context is not { } context)
             return false;
-        using var loading = CancellationTokenSource.CreateLinkedTokenSource(token);
-        recoveryLoading = loading;
-        recovery = RecoveryPhase.Loading;
+        using var loading = recovery.Begin(token);
+        if (loading is null)
+            return false;
         var api = context.Api;
-        bool Current() => !loading.IsCancellationRequested && ReferenceEquals(Context, context) &&
-            ReferenceEquals(context.Api, api) && recovery == RecoveryPhase.Loading;
+        bool Current() => recovery.IsCurrent(loading) && ReferenceEquals(Context, context) && ReferenceEquals(context.Api, api);
         TaxHistory = null;
         Refresh();
         try
@@ -66,7 +59,7 @@ public sealed partial class ReceiptEditorViewModel
             if (!Current())
                 return false;
             TaxHistory = taxes;
-            recovery = RecoveryPhase.None;
+            recovery.State = RecordEditorRecovery.Phase.Ready;
             RefreshPermissions(payments);
             return true;
         }
@@ -83,13 +76,12 @@ public sealed partial class ReceiptEditorViewModel
             CategoryRequestException or TaxRateRequestException or ApiConnectionException or HttpRequestException or IOException or OperationCanceledException)
         {
             if (Current())
-                recovery = RecoveryPhase.Failed;
+                recovery.State = RecordEditorRecovery.Phase.Failed;
         }
         finally
         {
-            if (ReferenceEquals(recoveryLoading, loading))
-                recoveryLoading = null;
-            Refresh();
+            if (recovery.Finish(loading) && ReferenceEquals(Context, context) && ReferenceEquals(context.Api, api))
+                Refresh();
         }
         return false;
     }

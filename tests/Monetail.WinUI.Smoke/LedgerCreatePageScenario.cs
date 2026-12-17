@@ -140,6 +140,67 @@ public partial class App
             await InvokeAsync(() => Find<Button>(root, "CancelLedgerCreation"));
             await Wait(() => Visible(root, "LedgerChoicePage"));
         }
+        using (var fixture = new SyntheticConnection(saved: true))
+        {
+            var root = await OpenSyntheticWindow(fixture);
+            await StartSyntheticAsync();
+            var page = CreationScreen(root);
+            var name = Find<TextBox>(root, "NewLedgerName");
+            name.Text = "送信前の家計簿名";
+            fixture.RejectSession = true;
+            await InvokeAsync(() => Find<Button>(root, "RefreshLedgersButton"));
+            await Wait(() => Visible(root, "LoginPage") && Equals(TransferRuntime("busy"), false));
+            Check(ReferenceEquals(CreationScreen(root), page) && !VisibleAncestors(name) && fixture.Creations.Count == 0,
+                "作成要求がなくても、所属確認の401で同じ作成Pageを非表示で保持する");
+            fixture.RejectSession = false;
+            fixture.CompleteLogin = true;
+            await InvokeAsync(() => Find<Button>(root, "LoginButton"));
+            await Wait(() => VisibleAncestors(name) && Equals(TransferRuntime("busy"), false));
+            Check(ReferenceEquals(CreationScreen(root), page) && name.Text == "送信前の家計簿名" && fixture.Creations.Count == 0,
+                "同じ本人への再認証で未送信の作成入力を復元し、自動作成しない");
+        }
+        foreach (var terminalStatus in new[] { HttpStatusCode.NotFound, HttpStatusCode.Conflict })
+        {
+            using var fixture = new SyntheticConnection(saved: true);
+            var root = await OpenSyntheticWindow(fixture);
+            await StartSyntheticAsync();
+            var page = CreationScreen(root);
+            var name = Find<TextBox>(root, "NewLedgerName");
+            name.Text = "終了済みの作成要求";
+            fixture.CreationFailure = HttpStatusCode.ServiceUnavailable;
+            await InvokeAsync(() => Find<Button>(root, "CreateLedgerButton"));
+            await Wait(() => fixture.Creations.Count == 1 && Equals(TransferRuntime("busy"), false));
+            fixture.CreationFailure = terminalStatus;
+            fixture.RejectMembershipAfterRemoval = true;
+            await InvokeAsync(() => Find<Button>(root, "CreateLedgerButton"));
+            if (terminalStatus == HttpStatusCode.Conflict)
+            {
+                await Wait(() => fixture.Creations.Count == 2 && Equals(TransferRuntime("busy"), false));
+                Check(!Visible(root, "LoginPage") && Find<InfoBar>(root, "ErrorNotice").ActionButton is null &&
+                    Find<Button>(root, "CreateLedgerButton").Visibility == Visibility.Collapsed,
+                    "409は再送だけを終了し、所属一覧を取得しない");
+                continue;
+            }
+
+            await Wait(() => Visible(root, "LoginPage") && Equals(TransferRuntime("busy"), false));
+            fixture.RejectMembershipAfterRemoval = fixture.RejectAuthentication = false;
+            fixture.CompleteLogin = true;
+            fixture.ChoiceCount = 1;
+            var beforeLogin = fixture.Requests.Count;
+            await InvokeAsync(() => Find<Button>(root, "LoginButton"));
+            await Wait(() => VisibleAncestors(name) && Equals(TransferRuntime("busy"), false));
+            Check(ReferenceEquals(CreationScreen(root), page) && name.IsReadOnly &&
+                Find<Button>(root, "CreateLedgerButton").Visibility == Visibility.Collapsed &&
+                !fixture.Requests.Skip(beforeLogin).Any(path => path.StartsWith("/ledgers", StringComparison.Ordinal)),
+                "再送404後の401からは再送終了状態に戻り、所属一覧の取得も明示操作まで行わない");
+            var beforeRetry = fixture.Requests.Count;
+            await InvokeAsync(() => (Button)Find<InfoBar>(root, "ErrorNotice").ActionButton);
+            await Wait(() => fixture.Requests.Count > beforeRetry && Equals(TransferRuntime("busy"), false));
+            Check(fixture.Requests.Skip(beforeRetry).SequenceEqual(new[] { "/ledgers" }) &&
+                fixture.Creations.Count == 2 && fixture.Creations[0] == fixture.Creations[1] &&
+                Find<InfoBar>(root, "ErrorNotice").ActionButton is null && TransferRuntime("creationDraft") is null,
+                "再認証後の明示再試行は所属一覧GETだけを行い、終了済みの作成要求を復活させない");
+        }
         foreach (var (count, previous) in new[] { (1, false), (2, false), (1, true) })
         {
             using var fixture = new SyntheticConnection(saved: true);

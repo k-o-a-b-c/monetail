@@ -13,7 +13,6 @@ public sealed partial class ParticipantsPage : Page, IManagementFeature
     private CancellationTokenSource? reads;
     private ContentDialog? dialog;
     private Task dialogTask = Task.CompletedTask;
-    private bool suspended;
     public ParticipantsPage() => InitializeComponent();
     protected override void OnNavigatedTo(NavigationEventArgs args)
     {
@@ -82,7 +81,7 @@ public sealed partial class ParticipantsPage : Page, IManagementFeature
         }
         finally
         {
-            if (!suspended && ReferenceEquals(dialog, current))
+            if (!ViewModel.Context.IsSuspended && ReferenceEquals(dialog, current))
             {
                 ReleaseDialog();
                 ViewModel.CloseEditor();
@@ -95,18 +94,18 @@ public sealed partial class ParticipantsPage : Page, IManagementFeature
 
     private void ReleaseDialog()
     {
-        if (dialog is ParticipantEditorDialog participant)
+        var closing = dialog;
+        dialog = null;
+        if (closing is ParticipantEditorDialog participant)
             participant.Release();
-        if (dialog is InvitationCancellationDialog invitation)
+        else if (closing is InvitationCancellationDialog invitation)
             invitation.Release();
         else
-            dialog?.Hide();
-        dialog = null;
+            closing?.Hide();
     }
 
     public void SuspendForAuthentication()
     {
-        suspended = true;
         reads?.Cancel();
         if (dialog is ParticipantEditorDialog participant)
             participant.Suspend();
@@ -119,7 +118,7 @@ public sealed partial class ParticipantsPage : Page, IManagementFeature
 
     public async Task ResumeAsync(CancellationToken token, Action reveal)
     {
-        await dialogTask;
+        await dialogTask.WaitAsync(token);
         token.ThrowIfCancellationRequested();
         await ViewModel.ResumeAsync(token);
         token.ThrowIfCancellationRequested();
@@ -127,7 +126,6 @@ public sealed partial class ParticipantsPage : Page, IManagementFeature
         reads?.Dispose();
         reads = CancellationTokenSource.CreateLinkedTokenSource(ViewModel.Context.Token);
         ViewModel.ActivateReads(reads.Token);
-        suspended = false;
         if (dialog is ParticipantEditorDialog participant)
         {
             participant.Resuming();

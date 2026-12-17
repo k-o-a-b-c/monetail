@@ -1,3 +1,4 @@
+using Microsoft.UI.Dispatching;
 using Monetail.Windows.Authentication;
 using Monetail.Windows.Presentation.Management;
 using Monetail.Windows.Presentation.Receipts;
@@ -10,6 +11,7 @@ using Monetail.WinUI.Input;
 using Monetail.Windows.Client;
 using Monetail.Windows.Client.Receipts;
 using Monetail.Windows.Client.Transport;
+using Windows.Graphics;
 
 namespace Monetail.WinUI.Smoke;
 
@@ -37,7 +39,7 @@ public partial class App
         await InvokeAsync(() => Find<Button>(root, "LoginButton"));
         await Wait(() => fixture.BrowserOpens > browser && Equals(TransferRuntime("busy"), false) && (expiresAgain
             ? Visible(root, "LoginPage")
-            : Visible(root, editorRetained ? "ReceiptEditorPage" : "HomePage") && ReceiptRecoveryPhaseValue?.ToString() != "Loading"));
+            : Visible(root, editorRetained ? "ReceiptEditorPage" : "HomePage") && ReceiptRecoveryMessage != "マスタ情報を読み込み中…"));
         if (fixture.CallbackTask is { } callback)
             await callback;
     }
@@ -98,7 +100,7 @@ public partial class App
             await ExpireReceiptLogin(fixture);
             await Wait(() => Visible(root, "LoginPage"));
             var context = ReceiptRecoveryPosition;
-            string RetentionDiagnostic() => $"positionPresent={context is not null}; samePosition={ReferenceEquals(context, ReceiptRecoveryPosition)}; pricePreserved={price.Text == "12x"}; datePreserved={date.Text == "2026/"}; phase={ReceiptRecoveryPhaseValue}; suppress={date.SuppressCompletion}; focusChanges={string.Join(";", focusChanges)}";
+            string RetentionDiagnostic() => $"positionPresent={context is not null}; samePosition={ReferenceEquals(context, ReceiptRecoveryPosition)}; pricePreserved={price.Text == "12x"}; datePreserved={date.Text == "2026/"}; recovery={ReceiptRecoveryMessage}; suppress={date.SuppressCompletion}; focusChanges={string.Join(";", focusChanges)}";
             Check(context is not null && price.Text == "12x" && date.Text == "2026/", "401直後の未確定入力と最初の編集位置を保持する: " + RetentionDiagnostic());
             Check(ReferenceEquals(editor, ReceiptEditing) && ReferenceEquals(draft, editor.Draft) && ReferenceEquals(editorModel, ReceiptView.ViewModel) && ReferenceEquals(parent, ReceiptView.ViewModel?.ParentInput) &&
                 ReferenceEquals(input, ReceiptView.ViewModel?.DetailInput) && !VisibleAncestors(Find<Monetail.WinUI.Views.Receipts.ReceiptEditorPage>(root, "ReceiptEditorPage")), "レシート401は元の編集/親入力/未反映下書き/コントロールを保持して非表示にする");
@@ -122,7 +124,7 @@ public partial class App
                 var view = context?.GetType();
                 var positions = view?.GetProperty("Scrolls")?.GetValue(context) as (ScrollViewer Viewer, double X, double Y)[];
                 var captured = positions?.FirstOrDefault(position => ReferenceEquals(position.Viewer, scroller));
-                throw new InvalidOperationException($"レシート復帰位置: focus={(FocusManager.GetFocusedElement(root.XamlRoot) as FrameworkElement)?.Name}; selection={price.SelectionStart},{price.SelectionLength}; offset={scroller.VerticalOffset}/{offset}; capturedOffset={captured?.Y}; capturedFocus={(view?.GetProperty("Focus")?.GetValue(context) as FrameworkElement)?.Name}; capturedSelection={view?.GetProperty("SelectionStart")?.GetValue(context)},{view?.GetProperty("SelectionLength")?.GetValue(context)}; phase={ReceiptRecoveryPhaseValue}; loaded={price.IsLoaded}; readonly={price.IsReadOnly}", error);
+                throw new InvalidOperationException($"レシート復帰位置: focus={(FocusManager.GetFocusedElement(root.XamlRoot) as FrameworkElement)?.Name}; selection={price.SelectionStart},{price.SelectionLength}; offset={scroller.VerticalOffset}/{offset}; capturedOffset={captured?.Y}; capturedFocus={(view?.GetProperty("Focus")?.GetValue(context) as FrameworkElement)?.Name}; capturedSelection={view?.GetProperty("SelectionStart")?.GetValue(context)},{view?.GetProperty("SelectionLength")?.GetValue(context)}; recovery={ReceiptRecoveryMessage}; loaded={price.IsLoaded}; readonly={price.IsReadOnly}", error);
             }
             Check(ReferenceEquals(originalWindow, window) && ReferenceEquals(editor, ReceiptEditing) && ReferenceEquals(draft, editor.Draft) &&
                 ReferenceEquals(price, Find<TextBox>(root, "ReceiptItemPrice")) && people.All(p => Find<StackPanel>(root, "ReceiptDetailPeople").Children.Contains(p)),
@@ -141,7 +143,9 @@ public partial class App
         await CheckReceiptMasterRetry();
         await CheckReceiptRecoveryIdentity();
         await CheckReceiptRecoveryPermissions();
+        await CheckReceiptProvisionalPositionAfterPermissionLoss();
         await CheckReceiptRecoveryCancellation();
+        await CheckQueuedEditorPositionRecovery(receipt: true);
     }
     private async Task CheckReceiptMasterRetry()
     {
@@ -164,7 +168,7 @@ public partial class App
         await CompleteReceiptLogin(fixture, root);
         Check(price.IsReadOnly && price.IsEnabled && ReferenceEquals(editor, ReceiptEditing) && ReferenceEquals(input, ReceiptView.ViewModel?.DetailInput) && input is ReceiptDetailInput { HasChanges: true } &&
             Find<InfoBar>(root, "ReceiptRecoveryNotice").Message == "マスタ情報を取得できませんでした" && Find<Button>(root, "ReceiptMasterRetry").Visibility == Visibility.Visible,
-            $"マスタ失敗は空データに置き換えず入力をコピー可能なreadonlyで保持し手動再試行を示す: phase={ReceiptRecoveryPhaseValue}; readonly={price.IsReadOnly}; enabled={price.IsEnabled}; sameEditor={ReferenceEquals(editor, ReceiptEditing)}; sameInput={ReferenceEquals(input, ReceiptView.ViewModel?.DetailInput)}; notice={Find<InfoBar>(root, "ReceiptRecoveryNotice").Message}; retry={Find<Button>(root, "ReceiptMasterRetry").Visibility}");
+            $"マスタ失敗は空データに置き換えず入力をコピー可能なreadonlyで保持し手動再試行を示す: recovery={ReceiptRecoveryMessage}; readonly={price.IsReadOnly}; enabled={price.IsEnabled}; sameEditor={ReferenceEquals(editor, ReceiptEditing)}; sameInput={ReferenceEquals(input, ReceiptView.ViewModel?.DetailInput)}; notice={Find<InfoBar>(root, "ReceiptRecoveryNotice").Message}; retry={Find<Button>(root, "ReceiptMasterRetry").Visibility}");
         var before = editor.SelectedGroup?.Details.Count;
         global::Windows.ApplicationModel.DataTransfer.Clipboard.Clear();
         await FocusTransferControl(price);
@@ -189,7 +193,7 @@ public partial class App
             Name = "更新後科目"
         };
         await InvokeAsync(() => Find<Button>(root, "ReceiptMasterRetry"));
-        await Wait(() => ReceiptRecoveryPhaseValue?.ToString() == "None");
+        await Wait(() => CurrentReceiptPage?.ViewModel is { IsReadOnly: false, ShowRetryMasters: false });
         Check(!price.IsReadOnly && price.Text == "123x" && ReferenceEquals(input, ReceiptView.ViewModel?.DetailInput) && editor.Revision == revision &&
             ReferenceEquals(groupRow, Find<ListView>(root, "ReceiptCategories").Items[0]) && groupRow.Name == "更新後科目" &&
             Find<TextBlock>(root, "ReceiptItemTaxWarning").Visibility == Visibility.Visible,
@@ -288,6 +292,27 @@ public partial class App
                 "本人所有のEditorは編集再開、Viewer/人物未対応/保存済み所有権喪失は入力を保持し書込禁止、詳細GETなし");
         }
     }
+    private async Task CheckReceiptProvisionalPositionAfterPermissionLoss()
+    {
+        using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
+        var server = new ReceiptRecoveryServer(fixture);
+        var root = await OpenSyntheticWindow(fixture);
+        await StartSyntheticAsync();
+        await window!.OpenReceiptEditorAsync(null);
+        var page = ReceiptView;
+        var model = page.ViewModel ?? throw new InvalidOperationException("レシートの編集状態がありません。");
+        var context = model.Context ?? throw new InvalidOperationException("レシートの接続がありません。");
+        var cleanup = page.RememberProvisionalPosition() ?? throw new InvalidOperationException("仮の位置を記録できません。");
+
+        server.Payments.Role = "Viewer";
+        await context.Api.GetLedgerAsync(context.LedgerId);
+        page.MastersChanged();
+        Check(model.IsReadOnly && !model.AwaitingLogin && Visible(root, "ReceiptEditorPage") && ReceiptRecoveryPosition is not null,
+            "通常操作で閲覧者へ降格した場合は認証退避せず読み取り専用になる");
+
+        cleanup();
+        Check(ReceiptRecoveryPosition is null, "認証退避していない仮の表示位置は読み取り専用になっても操作終了時に破棄する");
+    }
     private async Task CheckReceiptRecoveryCancellation()
     {
         using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
@@ -322,6 +347,116 @@ public partial class App
         object? State(string name) => typeof(MainWindow).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(original);
         Check(State("receiptEditor") is null && closingModel.Context is null && closingModel.DetailInput is null && Equals(State("closed"), true) && server.Writes == 0,
             "再認証中の終了は編集・未反映下書き・復帰情報を破棄し、自動保存しない");
+    }
+
+    private async Task CheckQueuedEditorPositionRecovery(bool receipt)
+    {
+        using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
+        var server = new ReceiptRecoveryServer(fixture);
+        var root = await OpenSyntheticWindow(fixture);
+        await StartSyntheticAsync();
+        var currentWindow = window ?? throw new InvalidOperationException("編集Windowがありません。");
+        if (receipt)
+            await currentWindow.OpenReceiptEditorAsync(null);
+        else
+            await currentWindow.OpenTransferEditorAsync(null);
+        var page = receipt ? (Page?)CurrentReceiptPage : CurrentTransferPage;
+        if (page is null)
+            throw new InvalidOperationException("入力Pageがありません。");
+        object? SavedPosition() => page.GetType().GetField("position", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(page);
+        Task LoginAsync() => receipt ? CompleteReceiptLogin(fixture, root) : CompleteTransferLogin(fixture, root);
+        var memo = Find<TextBox>(root, receipt ? "ReceiptMemo" : "TransferMemo");
+        var scroll = Find<ScrollViewer>(root, receipt ? "ReceiptInputScroller" : "TransferInputScroller");
+        memo.Text = "入力と文字選択を保持する";
+        var input = Find<TextBox>(root, receipt ? "ReceiptShopName" : "TransferAmount");
+        input.Text = receipt ? "入力する店名" : "123456";
+        if (receipt)
+        {
+            currentWindow.AppWindow.Resize(new SizeInt32(700, 560));
+            await Wait(() => scroll.ScrollableHeight > 20);
+        }
+        await ActivateReceiptInputWindowAsync();
+        await Settle();
+        await FocusTransferControl(input);
+        scroll.UpdateLayout();
+        if (!receipt)
+        {
+            // 振替ではフォーカス移動の自動スクロールと異なる位置を確定させる。
+            var target = Math.Min(20, scroll.ScrollableHeight);
+            scroll.ChangeView(null, target, null, true);
+            await Wait(() => Math.Abs(target - scroll.VerticalOffset) < 1);
+        }
+        input.Select(2, 3);
+        var offset = scroll.VerticalOffset;
+
+        await ExpireReceiptLogin(fixture);
+        var original = SavedPosition() ?? throw new InvalidOperationException("初回の位置が保持されていません。");
+        object? Captured(string property) => original.GetType().GetProperty(property)?.GetValue(original);
+        Check(ReferenceEquals(Captured("Focus"), input) && Equals(Captured("SelectionStart"), 2) && Equals(Captured("SelectionLength"), 3),
+            $"最初の退避で操作対象のフォーカスと選択を記録する: focus={(Captured("Focus") as FrameworkElement)?.Name}; selection={Captured("SelectionStart")},{Captured("SelectionLength")}");
+        var savedOffset = receipt && Captured("Scrolls") is (ScrollViewer Viewer, double X, double Y)[] positions
+            ? positions.Single(item => ReferenceEquals(item.Viewer, scroll)).Y
+            : Captured("ScrollOffset") as double?;
+        Check(savedOffset is { } captured && Math.Abs(captured - offset) < 1,
+            $"初回退避でスクロール位置を記録する: offset={savedOffset}/{offset}");
+        server.FailAt = "people";
+        await LoginAsync();
+        await Settle();
+        Check(ReferenceEquals(original, SavedPosition()), "再取得失敗時は表示できても初回の保持位置を残す");
+        server.FailAt = null;
+
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var people = fixture.PeopleHandler ?? throw new InvalidOperationException("人物応答がありません。");
+        fixture.PeopleHandler = async (request, token) =>
+        {
+            entered.TrySetResult();
+            await release.Task;
+            return await people(request, token);
+        };
+
+        DispatcherQueueHandler? pending = null;
+        var resume = receipt ? CurrentReceiptPage!.ResumeAsync(default, restore => pending = restore)
+            : CurrentTransferPage!.ResumeAsync(default, restore => pending = restore);
+        await Wait(() => entered.Task.IsCompleted);
+        Check(pending is null && ReferenceEquals(original, SavedPosition()), "マスタの応答前には表示復元を予約しない");
+        release.SetResult();
+        await resume;
+        fixture.PeopleHandler = people;
+        var oldRestore = pending ?? throw new InvalidOperationException("表示復元が予約されていません。");
+        Check(ReferenceEquals(original, SavedPosition()), "Dispatcherの復元予約だけでは保持位置を破棄しない");
+
+        input.Select(0, 1);
+        await ExpireReceiptLogin(fixture);
+        var selection = (input.SelectionStart, input.SelectionLength);
+        var staleOffset = scroll.VerticalOffset;
+        var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!page.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            try { oldRestore(); }
+            finally { drained.SetResult(); }
+        }))
+            throw new InvalidOperationException("旧復元をDispatcherへ投入できません。");
+        await drained.Task;
+        Check(Visible(root, "LoginPage") && ReferenceEquals(original, SavedPosition()) &&
+            (input.SelectionStart, input.SelectionLength) == selection && scroll.VerticalOffset == staleOffset,
+            "二度目の401後に旧Dispatcher処理が動いても、表示を変更せず初回位置を保持する");
+
+        await LoginAsync();
+        try
+        {
+            await Wait(() => SavedPosition() is null && ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), input) &&
+                input.SelectionStart == 2 && input.SelectionLength == 3 && Math.Abs(offset - scroll.VerticalOffset) < 1);
+        }
+        catch (TaskCanceledException error)
+        {
+            var focus = FocusManager.GetFocusedElement(root.XamlRoot) as FrameworkElement;
+            throw new InvalidOperationException(
+                $"現在の試行の位置復元: receipt={receipt}; retained={SavedPosition() is not null}; focus={focus?.Name}; " +
+                $"selection={input.SelectionStart},{input.SelectionLength}; offset={scroll.VerticalOffset}/{offset}; loaded={input.IsLoaded}", error);
+        }
+        Check(memo.Text == "入力と文字選択を保持する" && server.Writes == 0,
+            "現在の試行が最初の位置を復元してから保持を終了し、入力や保存状態を変えない");
     }
 
     private sealed class ReceiptRecoveryServer
