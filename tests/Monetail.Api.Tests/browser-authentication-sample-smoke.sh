@@ -25,6 +25,13 @@ cleanup() {
         kill "$pid" 2>/dev/null || true
         wait "$pid" 2>/dev/null || true
     fi
+    # Chrome終了直後は子プロセスがプロファイルに書き込んでいる場合がある。
+    for attempt in {1..4}; do
+        if rm -rf -- "$work" 2>/dev/null; then
+            return
+        fi
+        sleep 0.5
+    done
     rm -rf -- "$work"
 }
 trap cleanup EXIT
