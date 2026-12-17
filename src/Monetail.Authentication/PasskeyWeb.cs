@@ -190,7 +190,7 @@ public static class PasskeyWeb
         app.Use(async (http, next) =>
         {
             if (http.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() is null &&
-                http.Items.ContainsKey(SessionCookieEvents.StoreFailureKey))
+                AuthStoreFailure.IsRequestMarked(http))
             {
                 http.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
                 return;

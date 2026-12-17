@@ -119,7 +119,7 @@ internal static class AuthHttpBoundary
         }
         if (endpoint.Metadata.GetMetadata<RequiresSignedOutBrowser>() is not null)
         {
-            if (http.Items.ContainsKey(SessionCookieEvents.StoreFailureKey))
+            if (AuthStoreFailure.IsRequestMarked(http))
             {
                 http.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
                 return;
