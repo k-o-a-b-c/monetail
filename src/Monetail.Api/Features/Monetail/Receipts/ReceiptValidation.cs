@@ -13,7 +13,6 @@ public static class ReceiptValidation
     }
     internal static Shared.ParsedReceipt Parse(ReceiptCalculationInput input) => Shared.ReceiptValidation.Parse(input);
     internal static DateTime ParseHeader(ReceiptCalculationInput input) => Shared.ReceiptValidation.ParseHeader(input);
-    internal static decimal DecimalValue(string? value, string field) => Shared.ReceiptValidation.DecimalValue(value, field);
     internal static ReceiptValidationException Invalid(string field, string message) => Shared.ReceiptValidation.Invalid(field, message);
 
     private sealed class MasterChecks(ReceiptMasterData masters) : Shared.IReceiptValidationChecks
