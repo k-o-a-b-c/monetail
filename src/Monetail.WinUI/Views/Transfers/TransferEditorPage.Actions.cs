@@ -256,21 +256,25 @@ public sealed partial class TransferEditorPage
             if (!CanRestore())
                 return;
             transferRestoringRecoveryView = true;
+            var bringIntoView = TransferInputScroller.BringIntoViewOnFocusChange;
             try
             {
+                TransferInputScroller.BringIntoViewOnFocusChange = false;
                 if (saved.Focus is { IsLoaded: true, IsEnabled: true, Visibility: Visibility.Visible } focus)
                 {
                     focus.Focus(FocusState.Programmatic);
                     if (CanRestore() && focus is TextBox text)
                         text.Select(saved.SelectionStart, saved.SelectionLength);
                 }
-                if (CanRestore())
-                    TransferInputScroller.ChangeView(null, saved.ScrollOffset, null, true);
             }
             finally
             {
+                TransferInputScroller.BringIntoViewOnFocusChange = bringIntoView;
                 transferRestoringRecoveryView = false;
             }
+            if (!CanRestore())
+                return;
+            TransferInputScroller.ChangeView(null, saved.ScrollOffset, null, true);
             if (!CanRestore())
                 return;
             SetDialogOpen(false);

@@ -357,12 +357,16 @@ public partial class App
         scroll.ChangeView(null, offset, null, true);
         await Wait(() => Math.Abs(offset - scroll.VerticalOffset) < 1);
         input.Select(2, 3);
+        await Wait(() => Math.Abs(offset - scroll.VerticalOffset) < 1);
 
         await ExpireReceiptLogin(fixture);
         var original = SavedPosition() ?? throw new InvalidOperationException("初回の位置が保持されていません。");
         object? Captured(string property) => original.GetType().GetProperty(property)?.GetValue(original);
         Check(ReferenceEquals(Captured("Focus"), input) && Equals(Captured("SelectionStart"), 2) && Equals(Captured("SelectionLength"), 3),
             $"最初の退避で操作対象のフォーカスと選択を記録する: focus={(Captured("Focus") as FrameworkElement)?.Name}; selection={Captured("SelectionStart")},{Captured("SelectionLength")}");
+        if (!receipt)
+            Check(Captured("ScrollOffset") is double savedOffset && Math.Abs(savedOffset - offset) < 1,
+                $"振替の初回退避でスクロール位置を記録する: offset={Captured("ScrollOffset")}/{offset}");
         server.FailAt = "people";
         await LoginAsync();
         await Settle();
