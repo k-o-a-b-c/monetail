@@ -33,7 +33,7 @@ internal sealed class DesktopTokenHandler(IOptionsMonitor<AuthenticationSchemeOp
             var current = await validator.FindAsync(id, sessionId, Context.RequestAborted);
             if (current is null) return AuthenticateResult.Fail("セッションを確認できません。");
             var principal = await validator.PrincipalAsync(current, sessionId!, application.BearerScheme, Context.RequestAborted);
-            Context.Items[typeof(CurrentSession)] = current;
+            Context.SetCurrentSession(current);
             return AuthenticateResult.Success(new AuthenticationTicket(principal, application.BearerScheme));
         }
         catch (Exception exception) when (AuthStoreFailure.Is(exception))

@@ -25,7 +25,7 @@ internal sealed class SessionCookieEvents(SessionValidator validator, AuthApplic
             var principal = await validator.PrincipalAsync(current, sessionId!, application.CookieScheme, token);
             cookie.ReplacePrincipal(principal);
             cookie.ShouldRenew = false;
-            cookie.HttpContext.Items[typeof(CurrentSession)] = current;
+            cookie.HttpContext.SetCurrentSession(current);
         }
         catch (Exception exception) when (AuthStoreFailure.Is(exception))
         {

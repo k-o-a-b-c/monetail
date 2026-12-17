@@ -11,5 +11,5 @@ public sealed record AuthApplication(string Name, string Identifier, string Data
 
     public bool IsAuthenticatedBearer(HttpContext http) =>
         http.User.Identity is { IsAuthenticated: true } identity &&
-        identity.AuthenticationType == BearerScheme && http.Items.ContainsKey(typeof(CurrentSession));
+        identity.AuthenticationType == BearerScheme && http.HasStoredCurrentSession();
 }
