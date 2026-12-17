@@ -9,7 +9,7 @@ const pages = path.resolve(__dirname, "../../src/Monetail.Authentication/Pages")
 const token = "S".repeat(43); // 実際の招待情報を使わない。
 
 // 製品スクリプトをそのまま実行し、DOM・WebAuthn・HTTPの境界だけを置き換える。
-function browser({ mode = "invitation", hash = "#token=" + token, search = "", cancel = false, fail = "", invalid = false, globalAdmin = false, accountManagementPage = true } = {}) {
+function browser({ mode = "invitation", hash = "#token=" + token, search = "", cancel = false, fail = "", invalid = false, globalAdmin = false, accountManagementPage = true, identityResponse } = {}) {
     const elements = new Map();
     function element(id) {
         if (!elements.has(id)) elements.set(id, { hidden: ["enrollment-form", "login"].includes(id), disabled: false,
@@ -57,7 +57,8 @@ function browser({ mode = "invitation", hash = "#token=" + token, search = "", c
         calls.push({ url, ...options, body: options?.body ? JSON.parse(options.body) : undefined });
         assert.ok(!url.includes(token));
         if (url === "/auth/csrf") return response(200, { token: "synthetic-csrf" });
-        if (url === "/auth/me") return response(loggedIn ? 200 : 401, { authUserId: "browser-user", isGlobalAdmin: globalAdmin, displayName: "名前", expiresAtUtc: "2030-01-01", verifiedAtUtc: "2026-01-01" });
+        if (url === "/auth/me" && identityResponse) return response(...identityResponse);
+        if (url === "/auth/me") return response(loggedIn ? 200 : 401, { authUserId: "11111111-1111-4111-8111-111111111111", isGlobalAdmin: globalAdmin, displayName: "名前", expiresAtUtc: "2030-01-01T00:00:00Z", verifiedAtUtc: "2026-01-01T00:00:00Z" });
         if (url === "/auth/passkeys") return response(200, []);
         if (invalid && url.includes("/options")) return response(400, {});
         if (!didFail && fail && url.endsWith(fail)) { didFail = true; throw new TypeError("synthetic network failure"); }
@@ -138,12 +139,11 @@ test("標準JSON変換がないブラウザーでは鍵を作成せず、登録�
     assert.equal(page.element("register").disabled, false);
 });
 
-for (const fail of ["/options", "/verify"]) test(`通信失敗${fail}で入力を保持して再試行できる`, async () => {
-    const page = browser({ fail });
+test("登録完了要求の前の通信失敗は入力を保持して再試行できる", async () => {
+    const page = browser({ fail: "/options" });
     await page.submit();
     assert.equal(page.element("display-name").value, " 名前 ");
     assert.equal(page.element("enrollment-form").hidden, false);
-    if (fail === "/verify") assert.equal(page.element("login").hidden, false);
     await page.submit();
     assert.equal(page.element("enrollment-form").hidden, true);
     assert.ok(page.calls.filter(c => c.url.endsWith("/options")).every(c => c.body.token === token));
@@ -226,3 +226,29 @@ test("管理リンクのない標準ログイン画面でも全体管理者が�
 require("./ledger-invitation-ui.cases.js");
 
 require("./passkey-management-ui.cases.js");
+
+const validIdentity = { authUserId: "11111111-1111-4111-8111-111111111111", displayName: "本人", isGlobalAdmin: false,
+    expiresAtUtc: "2030-01-01T00:00:00Z", verifiedAtUtc: "2026-01-01T00:00:00.1234567+00:00" };
+for (const [label, status, fields] of [
+    ["異常な2xx", 202, {}], ["不正な認証ID", 200, { authUserId: "invalid" }],
+    ["期限欠落", 200, { expiresAtUtc: undefined }], ["nullの期限", 200, { expiresAtUtc: null }],
+    ["存在しない暦日", 200, { expiresAtUtc: "2030-02-30T00:00:00Z" }], ["UTC以外", 200, { verifiedAtUtc: "2026-01-01T09:00:00+09:00" }]
+]) test(`本人情報を採用しない ${label}`, async () => {
+    const page = browser({ identityResponse: [status, { ...validIdentity, ...fields }] });
+    await assert.rejects(page.window.AuthPasskeys.readCurrentAccount());
+});
+
+test("登録完了応答を失った後は同じ画面で再登録しない", async () => {
+    const page = browser({ fail: "/verify" });
+    await page.submit();
+    assert.equal(page.element("enrollment-form").hidden, true);
+    assert.equal(page.element("login").hidden, false);
+    await page.submit();
+    assert.equal(page.calls.filter(c => c.url === "/auth/enrollment/options").length, 1);
+});
+
+
+test("本人情報はZと小数秒付きのUTCオフセットを採用する", async () => {
+    const page = browser({ identityResponse: [200, validIdentity] });
+    assert.deepEqual(await page.window.AuthPasskeys.readCurrentAccount(), validIdentity);
+});

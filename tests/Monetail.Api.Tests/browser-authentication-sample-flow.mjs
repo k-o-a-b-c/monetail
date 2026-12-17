@@ -135,12 +135,19 @@ try {
     assert.ok(Number.isFinite(verifiedAt), "Expected the initial verification time.");
     await until("clock advanced beyond the initial verification", () => Date.now() > verifiedAt);
 
-    await click("reauthenticate");
-    await until("reauthentication completed", async () => {
-        if (!await evaluate("!document.getElementById('reauthenticate').disabled")) return false;
-        const current = await readAccount("/auth/me");
-        return current.status === 200 && Date.parse(current.user.verifiedAtUtc) > verifiedAt;
-    });
+    await evaluate("globalThis.realNow = Date.now; Date.now = () => realNow() + 360000");
+    try {
+        await click("add-passkey");
+        await until("reauthentication returned to the original operation", async () => {
+            if (!await evaluate("!document.getElementById('add-passkey').disabled && " +
+                "document.getElementById('message').textContent.includes('本人確認が完了')")) return false;
+            const current = await readAccount("/auth/me");
+            return current.status === 200 && Date.parse(current.user.verifiedAtUtc) > verifiedAt;
+        });
+        assert.equal(await passkeyCount(), 1, "Reauthentication must wait for an explicit second operation.");
+    } finally {
+        await evaluate("Date.now = realNow; delete globalThis.realNow");
+    }
     const afterVerification = await readAccount("/auth/me");
     assert.equal(afterVerification.user.authUserId, authenticated.user.authUserId);
     assert.equal(afterVerification.user.expiresAtUtc, beforeVerification.user.expiresAtUtc,

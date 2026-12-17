@@ -25,8 +25,9 @@ function normalizeSavedText(value) {
 // 匿名・ログイン後の本人に対応するCSRFトークンを、その操作直前に取得する。
 async function sendWithCsrf(path, body, method = "POST", idempotencyKey) {
     const csrfResponse = await fetch("/auth/csrf", { credentials: "same-origin", cache: "no-store" });
-    if (!csrfResponse.ok) throw new Error("認証処理を利用できません。時間をおいてやり直してください。");
-    const { token } = await csrfResponse.json();
+    const token = csrfResponse.status === 200 ? (await csrfResponse.json().catch(() => null))?.token : null;
+    if (typeof token !== "string" || !token)
+        throw new Error("認証処理を利用できません。時間をおいてやり直してください。");
     const headers = { "X-CSRF-TOKEN": token };
     if (idempotencyKey !== undefined) headers["Idempotency-Key"] = `"${idempotencyKey}"`;
     const request = { method, credentials: "same-origin", cache: "no-store", headers };
@@ -34,43 +35,68 @@ async function sendWithCsrf(path, body, method = "POST", idempotencyKey) {
         headers["Content-Type"] = "application/json";
         request.body = JSON.stringify(body);
     }
-    return fetch(path, request);
+    try { return await fetch(path, request); }
+    catch {
+        throw Object.assign(new Error("通信を完了できませんでした。"), { outcomeUnknown: true });
+    }
 }
 
-async function send(path, body, method = "POST", { idempotencyKey, readSuccess } = {}) {
+async function confirmedStoreFailure(response) {
+    const mediaType = response.headers?.get("Content-Type")?.split(";", 1)[0].trim().toLowerCase();
+    if (mediaType === "application/problem+json") {
+        const problem = await response.json().catch(() => null);
+        return problem?.type === "about:blank" && problem.status === 503 && typeof problem.title === "string" && !!problem.title;
+    }
+    // 本文なしの拒否は共通HTTP境界のヘッダーで識別する。
+    return !mediaType && response.headers?.get("Cache-Control") === "no-store" &&
+        response.headers.get("Referrer-Policy") === "no-referrer" &&
+        response.headers.get("Permissions-Policy") === "publickey-credentials-create=(self), publickey-credentials-get=(self)" &&
+        await response.text().then(body => body === "", () => false);
+}
+
+async function send(path, body, method = "POST", { idempotencyKey, readSuccess, successStatus } = {}) {
     const response = await sendWithCsrf(path, body, method, idempotencyKey);
     if (!response.ok) {
-        if (response.status === 429) {
-            const error = new Error("操作が続いています。時間をおいてやり直してください。");
-            if (idempotencyKey !== undefined) error.status = 429;
-            throw error;
-        }
-        if (method === "DELETE" && path.startsWith("/auth/passkeys/") && response.status === 409)
-            throw new Error("最後のパスキーは削除できません。");
-        const signedOutRequired = response.status === 409 && /^(?:\/auth\/(?:login|enrollment|self-registration)\/)/.test(path);
-        const error = new Error(signedOutRequired
-            ? "既にログインしています。ログアウトしてからやり直してください。"
-            : "操作を完了できませんでした。もう一度お試しください。");
-        error.status = response.status;
-        throw error;
+        const status = response.status;
+        const signedOutRequired = status === 409 && /^(?:\/auth\/(?:login|enrollment|self-registration)\/)/.test(path);
+        const detail = status === 429 ? "操作が続いています。時間をおいてやり直してください。"
+            : status === 409 && method === "DELETE" && path.startsWith("/auth/passkeys/") ? "最後のパスキーは削除できません。"
+            : signedOutRequired ? "既にログインしています。ログアウトしてからやり直してください。"
+            : "操作を完了できませんでした。もう一度お試しください。";
+        const targetOperation = path.startsWith("/admin/accounts/") || path.startsWith("/auth/passkeys/") && method !== "POST";
+        const definite = [400, 401, 403, 413, 415, 429].includes(status) ||
+            status === 404 && targetOperation ||
+            status === 409 && (targetOperation || signedOutRequired || path === "/auth/passkeys/verify") ||
+            status === 422 && path === "/admin/accounts" ||
+            status === 503 && await confirmedStoreFailure(response);
+        throw Object.assign(new Error(detail), { status, outcomeUnknown: !definite });
     }
-    if (readSuccess) return readSuccess(response);
-    return response.status === 204 ? null : response.json();
+    try {
+        if (successStatus !== undefined && response.status !== successStatus) throw new Error();
+        if (readSuccess) return await readSuccess(response);
+        return response.status === 204 ? null : await response.json();
+    } catch {
+        throw Object.assign(new Error("応答を確認できませんでした。"), { outcomeUnknown: true });
+    }
+}
+
+function isUtcDateTime(value) {
+    if (typeof value !== "string" || !/^(?!0000)\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)$/.test(value))
+        return false;
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 19) === value.slice(0, 19);
 }
 
 async function readCurrentAccount() {
     const response = await fetch("/auth/me", { credentials: "same-origin", cache: "no-store" });
-    if (!response.ok) {
-        const error = new Error("ログイン状態を確認できません。時間をおいてやり直してください。");
-        error.status = response.status;
-        throw error;
-    }
-    const account = await response.json();
-    if (!account || typeof account.authUserId !== "string" || !account.authUserId ||
+    const failure = new Error("ログイン状態を確認できません。時間をおいてやり直してください。");
+    if (response.status !== 200) throw Object.assign(failure, { status: response.status });
+
+    const account = await response.json().catch(() => { throw failure; });
+    if (typeof account?.authUserId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(account.authUserId) ||
         typeof account.displayName !== "string" || !account.displayName.trim() ||
-        typeof account.isGlobalAdmin !== "boolean" || typeof account.verifiedAtUtc !== "string" ||
-        !Number.isFinite(Date.parse(account.verifiedAtUtc)))
-        throw new Error("ログイン状態を確認できません。時間をおいてやり直してください。");
+        typeof account.isGlobalAdmin !== "boolean" || !isUtcDateTime(account.expiresAtUtc) || !isUtcDateTime(account.verifiedAtUtc))
+        throw failure;
     return account;
 }
 
@@ -108,10 +134,13 @@ async function authenticate(path, body) {
     const credentialType = window.PublicKeyCredential;
     if (!window.isSecureContext || typeof credentialType?.parseRequestOptionsFromJSON !== "function" || !navigator.credentials)
         throw new Error("対応するブラウザーでHTTPSのログイン画面を開いてください。");
-    const options = await send(`${path}/options`, body);
+    const options = await send(`${path}/options`, body, "POST", { successStatus: 200 }).catch(error => {
+        error.outcomeUnknown = false; // まだ完了要求を送っていない。
+        throw error;
+    });
     const credential = await navigator.credentials.get({ publicKey: credentialType.parseRequestOptionsFromJSON(options) });
     if (!credential) throw new Error("本人確認を中止しました。やり直してください。");
-    await send(`${path}/verify`, { credential: credential.toJSON() });
+    await send(`${path}/verify`, { credential: credential.toJSON() }, "POST", { successStatus: 204 });
 }
 
 async function signIn() {

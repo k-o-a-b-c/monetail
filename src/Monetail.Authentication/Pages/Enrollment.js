@@ -18,7 +18,7 @@
         const login = document.getElementById("login");
         const heading = document.getElementById("heading");
         const message = document.getElementById("message");
-        const { normalizeSavedText, send, createCredential, authenticate, continueAuthorization } = window.AuthPasskeys;
+        const { normalizeSavedText, send, createCredential, signIn, readCurrentAccount, continueAuthorization } = window.AuthPasskeys;
         function invalidInvitation() {
             form.hidden = true;
             message.textContent = "この招待リンクでは登録できません。リンクを確認するか、発行者へ連絡してください。登録できたパスキーがある場合はログインをお試しください。";
@@ -28,7 +28,7 @@
         else form.hidden = false;
         form.addEventListener("submit", async event => {
             event.preventDefault();
-            if (register.disabled) return;
+            if (register.disabled || form.hidden) return;
             nameError.textContent = "";
             const displayName = normalizeSavedText(name.value);
             if (!displayName || displayName.length > 100) {
@@ -46,18 +46,26 @@
                 const path = invitation ? "/auth/enrollment" : "/auth/self-registration";
                 requestingOptions = true;
                 const options = await send(path + "/options", invitation
-                    ? { token: invitationToken, displayName } : { displayName });
+                    ? { token: invitationToken, displayName } : { displayName }, "POST", { successStatus: 200 });
                 requestingOptions = false;
                 const credential = await createCredential(options);
                 if (!credential) throw new Error("登録を中止しました。登録操作をやり直してください。");
+                const body = { credential: credential.toJSON() };
                 verifying = true;
-                await send(path + "/verify", { credential: credential.toJSON() });
+                await send(path + "/verify", body, "POST", { successStatus: 204 });
                 invitationToken = null;
                 form.hidden = true;
                 heading.textContent = "登録完了";
                 message.textContent = "登録が完了しました。";
                 login.hidden = false;
             } catch (error) {
+                if (verifying && error.outcomeUnknown) {
+                    invitationToken = null;
+                    form.hidden = true;
+                    login.hidden = false;
+                    message.textContent = "登録結果を確認できませんでした。作成したパスキーでログインをお試しください。";
+                    return;
+                }
                 if (invitation && requestingOptions && error.status === 400) invalidInvitation();
                 else message.textContent = error.name === "NotAllowedError" || error.name === "AbortError"
                     ? "登録が中止されたか、時間切れになりました。登録操作をやり直してください。"
@@ -73,9 +81,9 @@
             if (login.disabled) return;
             login.disabled = register.disabled = true;
             try {
-                let timeZone = null;
-                try { timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { /* サーバーの地域へ補完する。 */ }
-                await authenticate("/auth/login", { timeZone });
+                try { await signIn(); }
+                catch (error) { if (!error.outcomeUnknown && error.status !== 409) throw error; }
+                await readCurrentAccount();
                 if (!continueAuthorization()) location.assign("/auth/login");
             } catch {
                 message.textContent = "ログインできませんでした。パスキーを確認してやり直してください。";

@@ -2,14 +2,14 @@
 const test = require("node:test"), assert = require("node:assert/strict"), vm = require("node:vm"), fs = require("node:fs"), path = require("node:path");
 const { PublicKeyCredential, assertionCredential } = require("./webauthn-fixture.js");
 const pages = path.resolve(__dirname, "../../src/Monetail.Authentication/Pages");
-function browser({ onlyOne = false, failRename = 0, cancelVerification = false, cancelCreation = false, afterRefusal } = {}) {
+function browser({ onlyOne = false, failRename = 0, cancelVerification = false, cancelCreation = false, stale = false, afterRefusal, failDelete = false, beforeWrite } = {}) {
     const all = [], elements = new Map(), calls = [];
     let gets = 0, meStatus = 200;
-    const account = { authUserId: "owner", displayName: "本人", isGlobalAdmin: false,
-        expiresAtUtc: "2030-01-01", verifiedAtUtc: new Date().toISOString() };
+    const account = { authUserId: "11111111-1111-4111-8111-111111111111", displayName: "本人", isGlobalAdmin: false,
+        expiresAtUtc: "2030-01-01T00:00:00Z", verifiedAtUtc: new Date(Date.now() - (stale ? 360000 : 0)).toISOString() };
     const keys = [{ id: "first-key", name: "Windows Hello", createdAtUtc: "2026-01-01T00:00:00Z" },
         { id: "second-key", name: "パスキー", createdAtUtc: "2026-01-02T00:00:00Z" }].slice(0, onlyOne ? 1 : 2);
-    const buttons = new Set(["login", "reauthenticate", "logout", "add-passkey", "passkey-name-verify", "passkey-name-cancel"]);
+    const buttons = new Set(["login", "logout", "retry", "add-passkey", "passkey-name-cancel"]);
     function node(tag = "", id = "") {
         const n = { tag, id, hidden: false, disabled: false, value: "", textContent: "", dataset: {}, listeners: {}, children: [], open: false,
             focus() { this.focused = true; }, addEventListener(event, action) { this.listeners[event] = action; },
@@ -54,9 +54,11 @@ function browser({ onlyOne = false, failRename = 0, cancelVerification = false, 
             if (url === "/auth/reauthentication/options") return response(200, { challenge: "AQID", allowCredentials: [] });
             if (url === "/auth/reauthentication/verify") {
                 account.verifiedAtUtc = new Date().toISOString();
-                return response(200, {});
+                return response(204);
             }
+            if (options?.method === "DELETE" && failDelete) throw new TypeError("response lost");
             if (options?.method === "PATCH") {
+                if (beforeWrite) await beforeWrite;
                 assert.equal(options.headers["X-CSRF-TOKEN"], "synthetic-token");
                 assert.equal(options.credentials, "same-origin");
                 if (failRename) {
@@ -72,6 +74,7 @@ function browser({ onlyOne = false, failRename = 0, cancelVerification = false, 
         } });
     for (const file of ["PasskeyClient.js", "Login.js"]) vm.runInContext(fs.readFileSync(path.join(pages, file), "utf8"), context, { filename: file });
     return { element, keys, calls, gets: () => gets,
+        remove: () => element("passkey-list").children[0].children.find(n => n.textContent.startsWith("削除して")).listeners.click(),
         rename: () => element("passkey-list").children[0].children.find(n => n.textContent === "名前変更").listeners.click(),
         save: () => element("passkey-name-form").listeners.submit({ preventDefault() {} }),
         settled: () => new Promise(setImmediate) };
@@ -122,16 +125,15 @@ test("本人確認期限切れは名前を保持し、同じダイアログで�
         account: { verifiedAtUtc: new Date(Date.now() - 360000).toISOString() } } });
     await page.settled(); page.rename(); page.element("passkey-name").value = "入力を保持";
     await page.save(); assert.ok(page.element("passkey-name-message").textContent.includes("本人確認"));
-    await page.element("passkey-name-verify").listeners.click();
     assert.equal(page.element("passkey-name").value, "入力を保持"); assert.equal(page.gets(), 1);
     assert.equal(page.calls.filter(c => c.method === "PATCH").length, 1);
     await page.save(); assert.equal(page.keys[0].name, "入力を保持");
 });
 for (const [label, state, closes] of [
-    ["ログインが失効", { status: 401 }, false],
-    ["アカウントが変わった", { status: 200, account: { authUserId: "other" } }, true],
+    ["ログインが失効", { status: 401 }, true],
+    ["アカウントが変わった", { status: 200, account: { authUserId: "22222222-2222-4222-8222-222222222222" } }, true],
     ["現在の状態では", { status: 200 }, false],
-    ["現在の認証状態を取得できません", { status: 503 }, false]
+    ["現在の認証状態を取得できません", { status: 503 }, true]
 ]) test(`鍵の名前保存で403の復帰を判定する:${label}`, async () => {
     const page = browser({ failRename: 403, afterRefusal: state });
     await page.settled();
@@ -141,19 +143,61 @@ for (const [label, state, closes] of [
     assert.ok(page.element(closes ? "message" : "passkey-name-message").textContent.includes(label));
     assert.equal(page.element("passkey-name-dialog").open, !closes);
     assert.equal(page.element("passkey-name").value, closes ? "" : "未保存");
-    assert.equal(page.element("passkey-name-verify").hidden, true);
     assert.equal(page.calls.filter(c => c.method === "PATCH").length, 1);
     assert.equal(page.gets(), 0);
 });
 
-for (const status of [400, 401, 404, 503]) test(`名前保存のHTTP失敗は入力保持:${status}`, async () => {
+for (const status of [400, 401, 404, 503]) test(`名前保存の拒否・結果不明からの復旧:${status}`, async () => {
     const page = browser({ failRename: status }); await page.settled(); page.rename(); page.element("passkey-name").value = "未保存";
-    await page.save(); assert.equal(page.element("passkey-name").value, "未保存"); assert.equal(page.element("passkey-name-dialog").open, true);
-    assert.equal(page.calls.filter(c => c.method === "PATCH").length, 1); assert.equal(page.keys[0].name, "Windows Hello");
+    await page.save();
+    assert.equal(page.element("passkey-name").value, status === 400 ? "未保存" : "");
+    assert.equal(page.element("passkey-name-dialog").open, status === 400);
+    assert.equal(page.calls.filter(c => c.method === "PATCH").length, 1);
+    assert.equal(page.keys[0].name, "Windows Hello");
+    assert.equal(page.calls.filter(c => c.url === "/auth/passkeys").length, 1);
+    if (status === 404 || status === 503) {
+        assert.equal(page.element("retry").hidden, false);
+        const before = page.calls.length;
+        await page.element("retry").listeners.click();
+        assert.deepEqual(page.calls.slice(before).map(c => c.url), status === 404 ? ["/auth/passkeys"] : ["/auth/me", "/auth/passkeys"]);
+        assert.equal(page.element("retry").hidden, true);
+    }
 });
+
 test("キャンセルと本人確認中止は保存しない", async () => {
-    const page = browser({ cancelVerification: true }); await page.settled(); page.rename(); page.element("passkey-name").value = "残す";
-    await page.element("passkey-name-verify").listeners.click(); assert.equal(page.element("passkey-name").value, "残す");
+    const page = browser({ cancelVerification: true, stale: true }); await page.settled(); page.rename(); page.element("passkey-name").value = "残す";
+    await page.save(); assert.equal(page.element("passkey-name").value, "残す");
     await page.element("passkey-name-cancel").listeners.click(); assert.equal(page.element("passkey-name-dialog").open, false);
     assert.equal(page.calls.filter(c => c.method === "PATCH").length, 0);
+});
+
+
+test("削除結果不明はログアウトを停止し、明示再試行だけで本人と一覧を取得する", async () => {
+    const page = browser({ failDelete: true });
+    await page.settled(); page.remove(); await page.save();
+    assert.equal(page.element("passkey-name-dialog").open, false);
+    assert.equal(page.element("logout").hidden, true);
+    assert.equal(page.element("account-management").hidden, true);
+    const before = page.calls.length;
+    await page.element("logout").listeners.click();
+    assert.equal(page.calls.length, before);
+    await page.element("retry").listeners.click();
+    assert.deepEqual(page.calls.slice(before).map(c => c.url), ["/auth/me", "/auth/passkeys"]);
+    assert.equal(page.calls.filter(c => c.method === "DELETE").length, 1);
+});
+
+test("遅延した書込中は後続の保存・ログアウトを開始しない", async () => {
+    let finish;
+    const page = browser({ beforeWrite: new Promise(resolve => { finish = resolve; }) });
+    await page.settled(); page.rename(); page.element("passkey-name").value = "先行の名前";
+    const first = page.save();
+    await page.settled();
+    page.element("passkey-name").value = "後続の名前";
+    await page.save();
+    await page.element("logout").listeners.click();
+    finish();
+    await first;
+    assert.equal(page.keys[0].name, "先行の名前");
+    assert.equal(page.calls.filter(c => c.method === "PATCH").length, 1);
+    assert.equal(page.calls.some(c => c.url === "/auth/logout"), false);
 });

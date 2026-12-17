@@ -15,11 +15,15 @@ function clear() { sessionStorage.removeItem(key); state = null; }
 function complete() { clear(); buttons(); message("家計簿に参加しました。Windows版で家計簿を開いてください。"); }
 function unknown() { buttons("check"); message("参加できたか確認できませんでした。"); }
 async function me() {
-    const response = await fetch("/auth/me", { credentials: "same-origin", cache: "no-store" });
-    if (response.status === 401) { el("back").textContent = "ログイン画面に戻る"; loginAction(); message("ログインしてから操作を続けてください。"); return null; }
-    if (!response.ok) throw new Error();
-    const user = await response.json();
-    if (!uuid(user.authUserId)) throw new Error();
+    let user;
+    try { user = await window.AuthPasskeys.readCurrentAccount(); }
+    catch (error) {
+        if (error.status !== 401) throw error;
+        el("back").textContent = "ログイン画面に戻る";
+        loginAction();
+        message("ログインしてから操作を続けてください。");
+        return null;
+    }
     el("back").textContent = "ログイン情報に戻る";
     if (state.pending && !same(user.authUserId, state.pending.accountId)) {
         loginAction(); message("元の操作と異なるアカウントです。ログイン情報画面で、ご自身の操作でログアウトしてから元のアカウントでログインしてください。結果不明の記録は保持しています。");
