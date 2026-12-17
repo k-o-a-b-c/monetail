@@ -176,7 +176,7 @@ public sealed partial class MainWindow
                 if (error.StatusCode == HttpStatusCode.NotFound)
                 {
                     creationDraft = null;
-                    page.ShowCreationRecovery(ended: true);
+                    page.ShowCreationRecovery(ended: true, checkMembership: true);
                     await RefreshAfterCreationReplayAsync(page, api);
                 }
                 else if (error.StatusCode == HttpStatusCode.Conflict)
@@ -200,31 +200,47 @@ public sealed partial class MainWindow
         });
     }
 
+    private const string CreationMembershipNotice =
+        "作成結果を確認できませんでした。現在の参加を確認できないため、再試行を終了しました。";
+
+    private bool CanRefreshCreationMembership(LedgerCreatePage page, MonetailApiClient api) =>
+        !closed && account is not null && page.MembershipPending &&
+        ReferenceEquals(CreationView, page) && ReferenceEquals(connection.Api, api);
+
+    private void ShowCreationMembershipRetry(LedgerCreatePage page, MonetailApiClient api)
+    {
+        ShowError(CreationMembershipNotice + " 参加中の家計簿一覧を取得できませんでした。");
+        var retry = new Button { Content = "再試行" };
+        retry.Click += async (_, _) =>
+        {
+            if (CanRefreshCreationMembership(page, api))
+                await RunAsync(() => RefreshAfterCreationReplayAsync(page, api));
+        };
+        ErrorNotice.ActionButton = retry;
+    }
+
     private async Task RefreshAfterCreationReplayAsync(LedgerCreatePage page, MonetailApiClient api)
     {
-        const string message = "作成結果を確認できませんでした。現在の参加を確認できないため、再試行を終了しました。";
         try
         {
             var choices = await api.ListLedgersAsync(lifetime.Token);
-            if (!closed && ReferenceEquals(CreationView, page) && ReferenceEquals(connection.Api, api))
+            if (CanRefreshCreationMembership(page, api))
             {
                 ledgerChoices = choices;
+                page.ShowCreationRecovery(ended: true);
                 ErrorNotice.ActionButton = null;
-                ShowError(message);
+                ShowError(CreationMembershipNotice);
             }
         }
         catch (Exception error) when (error is ApiConnectionException or LedgerRequestException)
         {
-            if (closed || !ReferenceEquals(CreationView, page) || !ReferenceEquals(connection.Api, api))
-                return;
-            ShowError(message + " 参加中の家計簿一覧を取得できませんでした。");
-            var retry = new Button { Content = "再試行" };
-            retry.Click += async (_, _) =>
-            {
-                if (ReferenceEquals(CreationView, page) && ReferenceEquals(connection.Api, api))
-                    await RunAsync(() => RefreshAfterCreationReplayAsync(page, api));
-            };
-            ErrorNotice.ActionButton = retry;
+            if (CanRefreshCreationMembership(page, api))
+                ShowCreationMembershipRetry(page, api);
+        }
+        catch (Exception error) when ((error is AuthenticationRejectedException or AuthenticationContextChangedException) &&
+            !CanRefreshCreationMembership(page, api))
+        {
+            // 旧Pageの認証失敗を現在の画面へ通知しない。
         }
     }
 

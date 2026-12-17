@@ -51,7 +51,10 @@ public sealed partial class TransferEditorPage : Page
     private bool TransferFrozen => ViewModel?.IsFrozen != false;
     private readonly FormKeyboard transferKeyboard;
     private bool transferRendering, transferRestoringRecoveryView;
-    private sealed record EditPosition(Control? Focus, int SelectionStart, int SelectionLength, double ScrollOffset);
+    private sealed record EditPosition(Control? Focus, int SelectionStart, int SelectionLength, double ScrollOffset)
+    {
+        public bool Retained { get; set; }
+    }
     private EditPosition? position;
     private string SuggestionError
     {
@@ -233,40 +236,23 @@ public sealed partial class TransferEditorPage : Page
         TransferInputScroller.ChangeView(null, 0, null, true);
         position = null;
     }
-    private void RememberPosition()
+    private EditPosition? RememberPosition()
     {
-        if (ViewModel?.RecoveryBlocked == true && position is not null)
-            return;
+        if (ViewModel is null || position is not null)
+            return null;
         var focus = XamlRoot is { } root ? FocusManager.GetFocusedElement(root) as Control : null;
-        position = new(focus, (focus as TextBox)?.SelectionStart ?? 0, (focus as TextBox)?.SelectionLength ?? 0,
+        return position = new(focus, (focus as TextBox)?.SelectionStart ?? 0, (focus as TextBox)?.SelectionLength ?? 0,
             TransferInputScroller.VerticalOffset);
     }
-    private void RestorePosition(Func<bool> current)
+    internal Action? RememberProvisionalPosition()
     {
-        var model = ViewModel;
-        var saved = position;
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        if (RememberPosition() is not { } saved)
+            return null;
+        return () =>
         {
-            if (!current() || !ReferenceEquals(model, ViewModel) || saved is null)
-                return;
-            TransferInputScroller.UpdateLayout();
-            transferRestoringRecoveryView = true;
-            try
-            {
-                if (saved.Focus is { IsLoaded: true, IsEnabled: true, Visibility: Visibility.Visible } focus)
-                {
-                    focus.Focus(FocusState.Programmatic);
-                    if (focus is TextBox text)
-                        text.Select(saved.SelectionStart, saved.SelectionLength);
-                }
-                TransferInputScroller.ChangeView(null, saved.ScrollOffset, null, true);
-            }
-            finally
-            {
-                transferRestoringRecoveryView = false;
-                SetDialogOpen(false);
-            }
-        });
+            if (ReferenceEquals(position, saved) && !saved.Retained)
+                position = null;
+        };
     }
     private void FocusField(string field)
     {

@@ -10,9 +10,9 @@ public partial class App
 {
     private ReceiptEditorPage? CurrentReceiptPage => (window?.Content as FrameworkElement)?.FindName("WorkspaceHost") is Frame { Content: ReceiptEditorPage page } ? page : null;
     private TransferEditorPage? CurrentTransferPage => (window?.Content as FrameworkElement)?.FindName("WorkspaceHost") is Frame { Content: TransferEditorPage page } ? page : null;
-    private object? ReceiptRecoveryPhaseValue => CurrentReceiptPage?.ViewModel is { } model ? model.GetType().GetField("recovery", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(model) : null;
-    private object? ReceiptRecoveryPosition => ReceiptRecoveryPhaseValue?.ToString() is "Login" or "Loading" or "Failed"
-        ? CurrentReceiptPage?.GetType().GetField("position", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(CurrentReceiptPage) : null;
+    private string? ReceiptRecoveryMessage => CurrentReceiptPage?.ViewModel?.RecoveryMessage;
+    private object? ReceiptRecoveryPosition => CurrentReceiptPage is { } page
+        ? page.GetType().GetField("position", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(page) : null;
     private object? TransferRecoveryPosition => CurrentTransferPage?.ViewModel?.RecoveryBlocked == true
         ? CurrentTransferPage.GetType().GetField("position", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(CurrentTransferPage) : null;
     private static ContentDialog? EditorConfirmation(FrameworkElement page) => page.GetType()

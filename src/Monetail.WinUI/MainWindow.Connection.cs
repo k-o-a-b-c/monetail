@@ -65,12 +65,18 @@ public sealed partial class MainWindow
         if (creationOwner is { } owner)
         {
             creationOwner = null;
-            if (owner.AccountId == authenticated.AuthUserId && owner.Origin == connection.Endpoint?.Value && CreationView is not null)
+            if (owner.AccountId == authenticated.AuthUserId && owner.Origin == connection.Endpoint?.Value && CreationView is { } creation)
             {
                 account = authenticated;
                 ReleaseAuthentication();
                 LedgerPageHost.Visibility = Visibility.Visible;
-                ShowError("再ログインしました。作成するには入力を確認し、作成または再試行を選択してください。");
+                ErrorNotice.ActionButton = null;
+                if (creation.MembershipPending)
+                    ShowCreationMembershipRetry(creation, connection.Api);
+                else
+                    ShowError(creation.CreationEnded
+                        ? "作成結果を確認できませんでした。この要求の再試行は終了しています。"
+                        : "再ログインしました。作成するには入力を確認し、作成または再試行を選択してください。");
                 if (fromBrowser && !closed)
                     BringToFront();
                 return;
@@ -128,7 +134,7 @@ public sealed partial class MainWindow
     {
         if (closed)
             return;
-        if (creationDraft is not null && CreationView is not null && account is { } creator && connection.Endpoint is { } endpoint)
+        if (CreationView is not null && account is { } creator && connection.Endpoint is { } endpoint)
             creationOwner = (creator.AuthUserId, endpoint.Value);
         var suspended = creationOwner is not null || SuspendWorkspaceForAuthentication();
         account = null;
@@ -168,7 +174,7 @@ public sealed partial class MainWindow
         if (busy || closed)
             return;
         Action<string> report = failed ?? ShowError;
-        RememberReceiptAuthenticationView();
+        var forgetPosition = ReceiptPage?.RememberProvisionalPosition() ?? TransferPage?.RememberProvisionalPosition();
         busy = true;
         ErrorNotice.IsOpen = false;
         ErrorNotice.Visibility = Visibility.Collapsed;
@@ -223,8 +229,7 @@ public sealed partial class MainWindow
         finally
         {
             busy = false;
-            if (ReceiptPage?.ViewModel?.IsReadOnly == false)
-                ReceiptPage.ForgetPosition();
+            forgetPosition?.Invoke();
             if (!closed)
             {
                 SetOperationsEnabled(true);

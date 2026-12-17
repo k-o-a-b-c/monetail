@@ -164,7 +164,6 @@ public sealed partial class MainWindow
         CancelReceiptOpening();
         return true;
     }
-    private void RememberReceiptAuthenticationView() => ReceiptPage?.RememberPosition();
     private Task RetryReceiptMastersAsync() => RetryWorkspaceRecoveryAsync();
 
     private CancellationTokenSource? transferOpening;

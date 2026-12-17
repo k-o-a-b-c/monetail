@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.Input;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Receipts;
 using Monetail.Windows.Client.Transport;
+using Monetail.Windows.Presentation.Records;
 
 namespace Monetail.Windows.Presentation.Receipts;
 
@@ -68,7 +69,7 @@ public sealed partial class ReceiptEditorViewModel
     public void RebuildDetails() => Details = Editor.SelectedGroup?.Details.Select(d => new ReceiptDetailRow(d)).ToArray() ?? [];
     public void Discard()
     {
-        recoveryLoading?.Cancel();
+        recovery.Cancel(RecordEditorRecovery.Phase.Ready);
         Context = null;
         ActionRequested = null;
         ConfirmationRequested = null;

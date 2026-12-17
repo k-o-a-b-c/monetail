@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Globalization;
-using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -179,25 +178,6 @@ public sealed partial class ReceiptEditorPage : Page
             ReceiptItemTax.Items.Clear();
         }
         finally { rendering = false; }
-    }
-    private void RestorePosition(Control? focus, int start, int length, (ScrollViewer Viewer, double X, double Y)[] scrolls, Func<bool> current)
-    {
-        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
-        {
-            if (!current())
-                return;
-            ReceiptInputScroller.UpdateLayout();
-            if (focus is { IsLoaded: true, IsEnabled: true, Visibility: Visibility.Visible })
-            {
-                focus.Focus(FocusState.Programmatic);
-                if (focus is TextBox text)
-                    text.Select(start, length);
-            }
-            foreach (var (viewer, x, y) in scrolls)
-                if (viewer.IsLoaded)
-                    viewer.ChangeView(x, y, null, true);
-            SuppressCompletion(false);
-        });
     }
     private static string? Choice(ComboBox box) => (box.SelectedItem as ComboBoxItem)?.Tag as string;
     private Visibility Show(bool value) => value ? Visibility.Visible : Visibility.Collapsed;

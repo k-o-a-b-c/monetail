@@ -13,7 +13,6 @@ public sealed partial class CategoriesPage : Page, IManagementFeature
     private CancellationTokenSource? reads;
     private CategoryEditorDialog? dialog;
     private Task dialogTask = Task.CompletedTask;
-    private bool suspended;
     public CategoriesPage() => InitializeComponent();
     protected override void OnNavigatedTo(NavigationEventArgs args)
     {
@@ -50,10 +49,10 @@ public sealed partial class CategoriesPage : Page, IManagementFeature
         }
         finally
         {
-            if (!suspended && ReferenceEquals(dialog, current))
+            if (!ViewModel.Context.IsSuspended && ReferenceEquals(dialog, current))
             {
-                current.Release();
                 dialog = null;
+                current.Release();
                 ViewModel.CloseEditor();
                 if (!CanStay)
                     ReturnRequested?.Invoke(this, EventArgs.Empty);
@@ -63,19 +62,17 @@ public sealed partial class CategoriesPage : Page, IManagementFeature
 
     public void SuspendForAuthentication()
     {
-        suspended = true;
         reads?.Cancel();
         dialog?.Suspend();
     }
 
     public async Task ResumeAsync(CancellationToken token, Action reveal)
     {
-        await dialogTask;
+        await dialogTask.WaitAsync(token);
         token.ThrowIfCancellationRequested();
         await ViewModel.ResumeAsync(token);
         token.ThrowIfCancellationRequested();
         reveal();
-        suspended = false;
         if (dialog is not null)
             dialogTask = ShowDialogAsync(dialog);
     }
@@ -102,8 +99,9 @@ public sealed partial class CategoriesPage : Page, IManagementFeature
         reads?.Cancel();
         reads?.Dispose();
         reads = null;
-        dialog?.Release();
+        var closing = dialog;
         dialog = null;
+        closing?.Release();
         ViewModel.EditorRequested -= OpenEditorAsync;
         ViewModel.PropertyChanged -= ModelChanged;
         ViewModel.Leave();
