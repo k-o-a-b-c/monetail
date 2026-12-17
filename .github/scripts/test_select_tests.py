@@ -75,6 +75,9 @@ class SelectionTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assert_flags(["src/Monetail.Authentication/" + path], "api", "docker")
 
+    def test_browser_workflow_is_not_an_input_to_required_checks(self):
+        self.assertFalse(any(select([".github/workflows/authentication-browser.yml"]).values()))
+
     def test_browser_authentication_sample_selects_api_only(self):
         root = "samples/Authentication.Browser/"
         for path in (".gitignore", "Monetail.Authentication.BrowserSample.csproj", "Program.cs"):
