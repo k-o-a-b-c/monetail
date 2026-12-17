@@ -83,6 +83,19 @@ try {
     const whoami = () => readAccount("/sample/whoami");
     const passkeyCount = () => evaluate("document.getElementById('passkey-list').children.length");
 
+    async function signIn(label) {
+        await click("login");
+        await until(label, () => evaluate("!document.getElementById('logout').hidden && !document.getElementById('logout').disabled"));
+        return whoami();
+    }
+
+    async function signOut() {
+        await click("logout");
+        await until("signed-out UI", () => evaluate(
+            "document.getElementById('message').textContent === 'ログアウトしました。' && !document.getElementById('login').disabled"));
+        assert.equal((await whoami()).status, 401, "The protected API must refuse the browser again after logout.");
+    }
+
     await openPage(invitation, "/auth/enroll", "!document.getElementById('enrollment-form').hidden");
     await evaluate("document.getElementById('display-name').value = " + JSON.stringify(displayName));
     await click("register");
@@ -90,9 +103,7 @@ try {
 
     await openPage(origin + "/auth/login", "/auth/login", "!document.getElementById('login').hidden");
     assert.equal((await whoami()).status, 401, "The protected API must refuse the signed-out browser.");
-    await click("login");
-    await until("signed-in UI", () => evaluate("!document.getElementById('logout').hidden && !document.getElementById('logout').disabled"));
-    const authenticated = await whoami();
+    const authenticated = await signIn("signed in with the first passkey");
     assert.equal(authenticated.status, 200, "The protected API must accept the signed-in browser.");
     assert.equal(authenticated.user?.displayName, displayName);
     assert.ok(/^[0-9a-f-]{36}$/i.test(authenticated.user?.authUserId), "Expected the authenticated account ID.");
@@ -124,10 +135,13 @@ try {
         "document.getElementById('message').textContent.includes('パスキーを追加しました。')"));
     assert.deepEqual(await whoami(), authenticated, "Adding a passkey must keep the same authenticated account.");
 
-    await click("logout");
-    await until("signed-out UI", () => evaluate("document.getElementById('message').textContent === 'ログアウトしました。'"));
-    assert.equal((await whoami()).status, 401, "The protected API must refuse the browser again after logout.");
-    console.log("Browser authentication: registered, signed in, verified again, added a second passkey, signed out; protected API returned 401 → 200 → 401.");
+    await signOut();
+    // 1本目の仮想認証器は外したままにし、追加した鍵だけで再ログインする。
+    const signedInAgain = await signIn("signed in with only the second passkey");
+    assert.deepEqual(signedInAgain, authenticated, "Only the second passkey must restore access as the same account.");
+    await signOut();
+
+    console.log("Browser authentication: registered, signed in, verified again, added a second passkey, signed out, signed in with only the second passkey, signed out; protected API returned 401 → 200 → 401 → 200 → 401.");
 } finally {
     socket.close();
 }
