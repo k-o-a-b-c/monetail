@@ -19,13 +19,9 @@ public static class PasskeyWeb
 
     private const int DefaultAdditionalRequestBodyLimit = 64 * 1024;
 
-    /// <summary>ホストの構成から認証設定を読み込み、デスクトップOAuthを含むWeb認証を登録する。</summary>
-    public static void AddAuthenticationWeb(this IServiceCollection services, IConfiguration configuration, AuthApplication application) =>
-        services.AddAuthenticationWeb(configuration, application, enableDesktopOAuth: true);
-
-    /// <summary>ブラウザー専用ホストはデスクトップOAuthを登録しない構成を選べる。</summary>
+    /// <summary>ホストの構成からWeb認証を登録する。ブラウザー専用ホストはデスクトップOAuthを無効にできる。</summary>
     public static void AddAuthenticationWeb(this IServiceCollection services, IConfiguration configuration,
-        AuthApplication application, bool enableDesktopOAuth)
+        AuthApplication application, bool enableDesktopOAuth = true)
     {
         var registration = RegistrationSettings.Read(configuration);
         var passkeys = PasskeySettings.Read(configuration);
@@ -134,26 +130,10 @@ public static class PasskeyWeb
         services.AddSingleton(provider => new PasskeyChallenges<T>(provider.GetRequiredService<TimeProvider>(),
             application.CookieName(cookie)));
 
-    /// <summary>認証・管理・追加保護経路のHTTPS境界を構成し、追加経路にも既定の64 KiB上限を適用する。</summary>
-    public static void MapAuthenticationWeb(this WebApplication app, params string[] additionalProtectedPaths) =>
-        app.MapAuthenticationWeb(DefaultAdditionalRequestBodyLimit, additionalProtectedPaths);
-
-    /// <summary>追加保護経路で非圧縮の書込要求に適用する本文上限をバイトで指定する。</summary>
-    /// <remarks>認証・管理・OAuth経路の上限は変更しない。圧縮本文の上限はホストの展開処理が適用する。</remarks>
-    public static void MapAuthenticationWeb(this WebApplication app, int additionalRequestBodyLimit,
-        params string[] additionalProtectedPaths) =>
-        app.MapAuthenticationWeb(mapDefaultEnrollmentPages: true, additionalRequestBodyLimit, additionalProtectedPaths);
-
-    /// <summary>認証APIを登録し、標準の招待・自己登録画面を配信するか選択する。</summary>
-    /// <remarks>標準画面を省くホストは、既存の招待URLに対応する画面を自身で登録する。</remarks>
-    public static void MapAuthenticationWeb(this WebApplication app, bool mapDefaultEnrollmentPages,
-        int additionalRequestBodyLimit = DefaultAdditionalRequestBodyLimit, params string[] additionalProtectedPaths) =>
-        app.MapAuthenticationWeb(mapDefaultEnrollmentPages, mapDefaultAccountManagementPage: true,
-            additionalRequestBodyLimit, additionalProtectedPaths);
-
     /// <summary>認証・管理APIと、ホストが選んだ標準の登録画面・管理画面を登録する。</summary>
-    public static void MapAuthenticationWeb(this WebApplication app, bool mapDefaultEnrollmentPages,
-        bool mapDefaultAccountManagementPage, int additionalRequestBodyLimit = DefaultAdditionalRequestBodyLimit,
+    /// <remarks>追加経路の本文上限は認証・管理・OAuth経路に適用しない。標準画面を省くホストは対応する画面を登録する。</remarks>
+    public static void MapAuthenticationWeb(this WebApplication app, bool mapDefaultEnrollmentPages = true,
+        bool mapDefaultAccountManagementPage = true, int additionalRequestBodyLimit = DefaultAdditionalRequestBodyLimit,
         params string[] additionalProtectedPaths)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(additionalRequestBodyLimit);

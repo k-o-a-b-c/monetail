@@ -183,8 +183,8 @@ if (isAuthCommand)
     return;
 }
 app.Logger.LogInformation("セッション期限の既定地域={TimeZone}", TimeZoneInfo.Local.Id);
-app.MapAuthenticationWeb(ApiBodyCoding.RequestBodyLimit,
-    "/ledgers", "/tax-rates", "/ledger-invitations", "/ledger-invitation", "/ledger-invitation.js");
+app.MapAuthenticationWeb(additionalRequestBodyLimit: ApiBodyCoding.RequestBodyLimit,
+    additionalProtectedPaths: ["/ledgers", "/tax-rates", "/ledger-invitations", "/ledger-invitation", "/ledger-invitation.js"]);
 app.MapDefaultPasskeyLoginPage();
 app.UseApiBodyCoding();
 app.MapLedgerInvitationPage();

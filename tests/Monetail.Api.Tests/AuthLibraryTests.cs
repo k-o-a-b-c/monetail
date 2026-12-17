@@ -26,6 +26,19 @@ namespace Monetail.Api.Tests;
 public sealed class AuthLibraryTests
 {
     [Fact]
+    public void HostRegistrationExposesOnlyTheCurrentEntryPoints()
+    {
+        var methods = typeof(PasskeyWeb).GetMethods();
+        var add = Assert.Single(methods, method => method.Name == nameof(PasskeyWeb.AddAuthenticationWeb));
+        Assert.Equal(true, add.GetParameters()[^1].DefaultValue);
+        var map = Assert.Single(methods, method => method.Name == nameof(PasskeyWeb.MapAuthenticationWeb));
+        Assert.Equal(true, map.GetParameters()[1].DefaultValue);
+        Assert.Equal(true, map.GetParameters()[2].DefaultValue);
+        Assert.Equal(64 * 1024, map.GetParameters()[3].DefaultValue);
+        Assert.Null(typeof(AuthAccountId).GetMethod(nameof(AuthAccountId.New)));
+    }
+
+    [Fact]
     public void CurrentSessionAccessorReturnsTheValidatedSession()
     {
         var http = new DefaultHttpContext();
@@ -259,15 +272,9 @@ public sealed class AuthLibraryTests
             builder.Services.AddAuthenticationWeb(builder.Configuration, application, enableDesktopOAuth: false);
         await using var app = builder.Build();
         const int hostRequestBodyLimit = 32;
-        if (!useDefaultAccountManagementPage)
-            app.MapAuthenticationWeb(mapDefaultEnrollmentPages: customRegistrationMode is null,
-                mapDefaultAccountManagementPage: false, additionalRequestBodyLimit: hostRequestBodyLimit,
-                additionalProtectedPaths: ["/host"]);
-        else if (customRegistrationMode is null)
-            app.MapAuthenticationWeb(hostRequestBodyLimit, "/host");
-        else
-            app.MapAuthenticationWeb(mapDefaultEnrollmentPages: false, additionalRequestBodyLimit: hostRequestBodyLimit,
-                additionalProtectedPaths: ["/host"]);
+        app.MapAuthenticationWeb(mapDefaultEnrollmentPages: customRegistrationMode is null,
+            mapDefaultAccountManagementPage: useDefaultAccountManagementPage,
+            additionalRequestBodyLimit: hostRequestBodyLimit, additionalProtectedPaths: ["/host"]);
 
         if (customRegistrationMode is not null)
         {

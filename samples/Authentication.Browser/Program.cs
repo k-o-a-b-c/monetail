@@ -46,7 +46,7 @@ if (initialize)
     return 0;
 }
 
-app.MapAuthenticationWeb("/sample");
+app.MapAuthenticationWeb(additionalProtectedPaths: ["/sample"]);
 app.MapDefaultPasskeyLoginPage();
 app.MapGet("/sample/whoami", WhoAmI).RequireAuthorization();
 
