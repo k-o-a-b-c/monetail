@@ -98,6 +98,37 @@ public sealed partial class ReceiptWriteApiTests
     }
 
     [Fact]
+    public async Task TypedConversionPreservesDecimalReplayAndValidationPriority()
+    {
+        await using var f = await RecordApiFixture.Create();
+        var create = f.Input();
+        Line(create)["discountRate"] = "1.0";
+        var id = await f.CreateReceipt(create);
+        var old = await f.Get(id);
+        var before = f.Snapshot();
+        Line(create)["discountRate"] = "+01.000";
+        await f.Call("POST", create, 201);
+        Assert.Equal(before, f.Snapshot());
+
+        var update = f.Update(old);
+        update["memo"] = "最新";
+        await f.Call("PUT", update, 204, "/" + id);
+        var latest = await f.Get(id);
+        before = f.Snapshot();
+        var stale = f.Update(old);
+        Line(stale)["discountRate"] = "invalid";
+        var conflict = (await f.Call("PUT", stale, 409, "/" + id))!;
+        Assert.Equal("revision_conflict", conflict["code"]!.GetValue<string>());
+
+        var invalid = f.Update(latest);
+        Line(invalid)["discountRate"] = "invalid";
+        Line(invalid)["quantity"] = 0;
+        var error = (await f.Call("PUT", invalid, 400, "/" + id))!;
+        Assert.Equal("groups[0].details[0].quantity", error["field"]!.GetValue<string>());
+        Assert.Equal(before, f.Snapshot());
+    }
+
+    [Fact]
     public async Task ReplayAfterTargetDeletionReturnsPriorPostAndPutStatus()
     {
         await using var f = await RecordApiFixture.Create(); var create = f.Input(); var id = await f.CreateReceipt(create); var put = f.Update(await f.Get(id));

@@ -32,13 +32,13 @@ public sealed class ReceiptCalculationTests
                         DiscountRate = decimal.Parse(d.GetProperty("discountRate").GetString()!, CultureInfo.InvariantCulture) }).ToArray())).ToArray();
             var snapshot = Snapshot() with { TransactionAt = new(2026, 11, 12, 12, 0, 0), ShopName = "test", TaxInclusionMode = row.GetProperty("inclusion").GetInt32(), TaxRoundingMode = row.GetProperty("rounding").GetString()!, Groups = groups };
             // APIの旧VB照合と同じfixtureから期待入力を直接組み立て、変換漏れも検出する。
-            var input = new ReceiptCalculationInput("2026-11-12T12:00:00", "test", null,
+            var input = new ReceiptCalculationInput(new DateTime(2026, 11, 12, 12, 0, 0), "test", null,
                 row.GetProperty("inclusion").GetInt32(), row.GetProperty("rounding").GetString()!, null, null,
                 row.GetProperty("groups").EnumerateArray().Select((g, i) => new ReceiptCalculationGroup(
                     Guid.Parse($"00000000-0000-0000-0000-{i + 1:D12}"), g.GetProperty("details").EnumerateArray().Select((d, j) =>
                         new ReceiptCalculationDetail("item", d.GetProperty("price").GetInt64(), d.GetProperty("quantity").GetInt64(),
-                            d.GetProperty("discount").GetInt64(), d.GetProperty("discountRate").GetString()!,
-                            d.GetProperty("taxable").GetBoolean() ? g.GetProperty("rate").GetInt32().ToString(CultureInfo.InvariantCulture) : null,
+                            d.GetProperty("discount").GetInt64(), decimal.Parse(d.GetProperty("discountRate").GetString()!, CultureInfo.InvariantCulture),
+                            d.GetProperty("taxable").GetBoolean() ? g.GetProperty("rate").GetDecimal() : null,
                             "Variable", "Irregular", j)).ToArray())).ToArray());
             Assert.Equal(JsonSerializer.Serialize(input), JsonSerializer.Serialize(ReceiptCalculations.FromSnapshot(snapshot)));
             var before = JsonSerializer.Serialize(snapshot);

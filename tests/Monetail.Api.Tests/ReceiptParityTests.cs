@@ -41,13 +41,13 @@ public sealed class ReceiptParityTests
                             "item", d.GetProperty("price").GetInt64(),
                             d.GetProperty("quantity").GetInt64(),
                             d.GetProperty("discount").GetInt64(),
-                            d.GetProperty("discountRate").GetString()!,
+                            ReceiptPayload.ReadDecimal(d.GetProperty("discountRate").GetString()),
                             d.GetProperty("taxable").GetBoolean()
-                                ? g.GetProperty("rate").GetInt32().ToString(CultureInfo.InvariantCulture)
+                                ? g.GetProperty("rate").GetDecimal()
                                 : null,
                             "Variable", "Irregular", detailIndex)).ToArray()))
                 .ToArray();
-            var input = new ReceiptCalculationInput("2026-11-12T12:00:00", "test", null,
+            var input = new ReceiptCalculationInput(new DateTime(2026, 11, 12, 12, 0, 0), "test", null,
                 testCase.GetProperty("inclusion").GetInt32(), testCase.GetProperty("rounding").GetString()!,
                 null, null, groups);
             var actual = ReceiptCalculator.Calculate(input);

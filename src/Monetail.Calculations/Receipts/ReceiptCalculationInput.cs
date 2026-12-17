@@ -1,12 +1,12 @@
 namespace Monetail.Calculations.Receipts;
 
 // HTTP/EFモデルではない。保存APIの入力変換後に使用し、未保存値・保存済みモデルを変更しない。
-public sealed record ReceiptCalculationInput(string TransactionAt, string ShopName, string? ShopLocation,
+public sealed record ReceiptCalculationInput(DateTime? TransactionAt, string ShopName, string? ShopLocation,
     int TaxInclusionMode, string TaxRoundingMode, long? RecurrenceInterval, string? RecurrenceUnit,
     IReadOnlyList<ReceiptCalculationGroup> Groups);
 public sealed record ReceiptCalculationGroup(Guid CategoryId, IReadOnlyList<ReceiptCalculationDetail> Details);
 public sealed record ReceiptCalculationDetail(string Name, long UnitPrice, long Quantity, long UnitDiscountAmount,
-    string DiscountRate, string? TaxRate, string ExpenseType, string OccurrenceType, long DisplayOrder = 0);
+    decimal? DiscountRate, decimal? TaxRate, string ExpenseType, string OccurrenceType, long DisplayOrder = 0, bool InvalidTaxRate = false);
 
 public sealed record ReceiptAmounts(int TotalAmount, int IncomeAmount, int ExpenseAmount,
     IReadOnlyList<ReceiptGroupAmounts> Groups, IReadOnlyList<ReceiptTaxSubtotal> TaxSubtotals);

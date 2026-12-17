@@ -31,12 +31,12 @@ public sealed class ReceiptCalculationTests
     [Fact]
     public void DecimalDiscountAppliesUnitDiscountThenQuantityThenCeiling()
     {
-        var detail = Detail(1503) with { UnitDiscountAmount = 3, Quantity = 2, DiscountRate = "1.1" };
+        var detail = Detail(1503) with { UnitDiscountAmount = 3, Quantity = 2, DiscountRate = 1.1m };
         var input = Input(Group(detail));
         var floor = ReceiptCalculator.Calculate(input);
         Assert.Equal(2967m, floor.Groups[0].Details[0].NetAmount); Assert.Equal(3263, floor.TotalAmount);
         Assert.Equal(3264, ReceiptCalculator.Calculate(input with { TaxRoundingMode = "half_up" }).TotalAmount);
-        Assert.Equal("1.1", detail.DiscountRate); Assert.Equal(1503, detail.UnitPrice);
+        Assert.Equal(1.1m, detail.DiscountRate); Assert.Equal(1503, detail.UnitPrice);
     }
 
     [Theory]
@@ -52,7 +52,7 @@ public sealed class ReceiptCalculationTests
     [InlineData(-1, "0.1", -1)]
     public void DiscountFixedExpectations(long price, string rate, int expected)
     {
-        var result = ReceiptCalculator.Calculate(Input(Group(Detail(price) with { DiscountRate = rate })) with { TaxInclusionMode = 0 });
+        var result = ReceiptCalculator.Calculate(Input(Group(Detail(price) with { DiscountRate = ReadDecimal(rate) })) with { TaxInclusionMode = 0 });
         Assert.Equal(expected, result.TotalAmount); Assert.Equal(expected, result.Groups[0].Details[0].NetAmount);
     }
 
@@ -129,7 +129,7 @@ public sealed class ReceiptCalculationTests
     [Fact]
     public void WideIntermediateAmountWithFullDiscountIsAccepted()
     {
-        var result = ReceiptCalculator.Calculate(Input(Group(Detail(2_000_000_000) with { Quantity = 2, DiscountRate = "100" })));
+        var result = ReceiptCalculator.Calculate(Input(Group(Detail(2_000_000_000) with { Quantity = 2, DiscountRate = 100m })));
         Assert.Equal(0, result.TotalAmount); Assert.Equal(0m, result.Groups[0].Details[0].NetAmount);
     }
 
@@ -141,7 +141,7 @@ public sealed class ReceiptCalculationTests
     public void IndividualFinalAmountsOutsideInt32AreRejected(long price, long quantity, long discount, string rate)
     {
         Assert.Throws<ReceiptValidationException>(() => ReceiptCalculator.Calculate(Input(Group(Detail(price) with {
-            Quantity = quantity, UnitDiscountAmount = discount, DiscountRate = rate }))));
+            Quantity = quantity, UnitDiscountAmount = discount, DiscountRate = ReadDecimal(rate) }))));
     }
 
     [Fact]
@@ -186,7 +186,7 @@ public sealed class ReceiptCalculationTests
     {
         var input = Input(Group(Detail(price, "79228162514264337593543950335"))) with { TaxRoundingMode = rounding };
         Assert.Throws<ReceiptValidationException>(() => ReceiptCalculator.Calculate(input));
-        Assert.Equal("79228162514264337593543950335", input.Groups[0].Details[0].TaxRate);
+        Assert.Equal(decimal.MaxValue, input.Groups[0].Details[0].TaxRate);
     }
 
     [Fact]
@@ -201,10 +201,13 @@ public sealed class ReceiptCalculationTests
 
 internal static class ReceiptCalculationTestData
 {
+    internal static DateTime? ReadTransactionAt(string? value) => ReceiptPayload.ReadTransactionAt(value);
+    internal static decimal? ReadDecimal(string? value) => ReceiptPayload.ReadDecimal(value);
+
     internal static readonly Guid Category = Guid.Parse("11111111-1111-4111-8111-111111111111");
     internal static readonly Guid OtherCategory = Guid.Parse("22222222-2222-4222-8222-222222222222");
-    internal static ReceiptCalculationDetail Detail(long price, string? tax = "10") => new("明細", price, 1, 0, "0", tax, "Variable", "Irregular");
+    internal static ReceiptCalculationDetail Detail(long price, string? tax = "10") => new("明細", price, 1, 0, 0m, ReadDecimal(tax), "Variable", "Irregular", InvalidTaxRate: tax is not null && ReadDecimal(tax) is null);
     internal static ReceiptCalculationGroup Group(params ReceiptCalculationDetail[] details) => new(Category, details);
     internal static ReceiptCalculationGroup GroupB(params ReceiptCalculationDetail[] details) => new(OtherCategory, details);
-    internal static ReceiptCalculationInput Input(params ReceiptCalculationGroup[] groups) => new("2026-11-10T12:34:56", " 店舗 ", null, 1, "floor", null, null, groups);
+    internal static ReceiptCalculationInput Input(params ReceiptCalculationGroup[] groups) => new(new DateTime(2026, 11, 10, 12, 34, 56), " 店舗 ", null, 1, "floor", null, null, groups);
 }
