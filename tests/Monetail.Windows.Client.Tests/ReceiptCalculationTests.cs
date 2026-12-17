@@ -37,7 +37,7 @@ public sealed class ReceiptCalculationTests
                 row.GetProperty("groups").EnumerateArray().Select((g, i) => new ReceiptCalculationGroup(
                     Guid.Parse($"00000000-0000-0000-0000-{i + 1:D12}"), g.GetProperty("details").EnumerateArray().Select((d, j) =>
                         new ReceiptCalculationDetail("item", d.GetProperty("price").GetInt64(), d.GetProperty("quantity").GetInt64(),
-                            d.GetProperty("discount").GetInt64(), d.GetProperty("discountRate").GetString()!,
+                            d.GetProperty("discount").GetInt64(), decimal.Parse(d.GetProperty("discountRate").GetString()!, CultureInfo.InvariantCulture),
                             d.GetProperty("taxable").GetBoolean() ? g.GetProperty("rate").GetDecimal() : null,
                             "Variable", "Irregular", j)).ToArray())).ToArray());
             Assert.Equal(JsonSerializer.Serialize(input), JsonSerializer.Serialize(ReceiptCalculations.FromSnapshot(snapshot)));
