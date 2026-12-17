@@ -19,7 +19,7 @@ internal sealed class PasskeyManagementService(AuthDbContext context, UserManage
     SessionValidator validator, SessionService sessions,
     ILogger<PasskeyManagementService> logger, IUserStore<AuthUser> store)
 {
-    private const int MaximumPasskeys = 20;
+    internal const int MaximumPasskeys = 20;
 
     /// <summary>現在の本人のパスキーだけを、公開鍵や検証用データを含めず返す。</summary>
     public async Task<PasskeySummary[]> ListAsync(CurrentSession current, CancellationToken token)

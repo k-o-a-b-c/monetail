@@ -6,6 +6,8 @@ namespace Monetail.Authentication;
 /// <summary>本人のパスキー一覧・追加・名前変更・削除に必要なHTTP受付を構成する。</summary>
 internal static class PasskeyManagementEndpoints
 {
+    private const int MaximumNameLength = 100;
+
     /// <summary>一覧にはログイン、追加・名前変更・削除には直近の本人確認とCSRFを要求する。</summary>
     public static void MapPasskeyManagement(this WebApplication app)
     {
@@ -27,8 +29,9 @@ internal static class PasskeyManagementEndpoints
         writes.MapPatch("/{id}", async (string id, HttpContext http, PasskeyManagementService service) =>
         {
             var request = await AuthJson.ReadAsync<RenameRequest>(http);
-            if (AuthText.Normalize(request.Name) is not { Length: <= 100 } name)
-                return AuthProblems.Create(400, "パスキー名は1〜100文字で入力してください。", "name");
+            if (AuthText.Normalize(request.Name) is not { Length: <= MaximumNameLength } name)
+                return AuthProblems.Create(400,
+                    FormattableString.Invariant($"パスキー名は1〜{MaximumNameLength}文字で入力してください。"), "name");
             return await service.RenameAsync(id, name, http.GetCurrentSession(), http.RequestAborted) switch
             {
                 PasskeyRenameResult.Renamed => Results.NoContent(),

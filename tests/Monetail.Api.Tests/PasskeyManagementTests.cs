@@ -475,6 +475,9 @@ public class PasskeyManagementTests
         using var secondResult = await addSecond;
         Assert.Equal(new[] { HttpStatusCode.NoContent, HttpStatusCode.Conflict },
             new[] { firstResult.StatusCode, secondResult.StatusCode }.Order());
+        var rejectedResult = firstResult.StatusCode == HttpStatusCode.Conflict ? firstResult : secondResult;
+        var rejectedProblem = await rejectedResult.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("パスキーは20個まで登録できます。", rejectedProblem.GetProperty("detail").GetString());
         Assert.Equal(20L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
         var (rejectedClient, options, key) = firstResult.StatusCode == HttpStatusCode.Conflict
             ? (first, firstOptions, firstKey) : (second, secondOptions, secondKey);
@@ -489,6 +492,8 @@ public class PasskeyManagementTests
         Assert.Equal(HttpStatusCode.BadRequest, retry.StatusCode);
         using var capped = await rejectedClient.PostAsync("/auth/passkeys/options", null);
         Assert.Equal(HttpStatusCode.Conflict, capped.StatusCode);
+        var cappedProblem = await capped.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("パスキーは20個まで登録できます。", cappedProblem.GetProperty("detail").GetString());
         Assert.False(capped.Headers.Contains("Set-Cookie"));
         Assert.Equal(before, app.Database.Snapshot());
 
