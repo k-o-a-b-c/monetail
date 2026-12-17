@@ -30,9 +30,9 @@ public static class ReceiptValidation
                 var quantity = Int32(detail.Quantity, path + ".quantity");
                 if (quantity < 1) throw Invalid(path + ".quantity", "数量は1以上を指定してください。");
                 var discountAmount = Int32(detail.UnitDiscountAmount, path + ".unitDiscountAmount");
-                var discountRate = DecimalValue(detail.DiscountRate, path + ".discountRate");
+                var discountRate = detail.TypedDiscountRate ?? DecimalValue(detail.DiscountRate, path + ".discountRate");
                 if (discountRate is < 0m or > 100m) throw Invalid(path + ".discountRate", "値引率は0〜100を指定してください。");
-                var taxRate = detail.TaxRate is null ? (decimal?)null : DecimalValue(detail.TaxRate, path + ".taxRate");
+                var taxRate = detail.TypedTaxRate ?? (detail.TaxRate is { } textRate ? DecimalValue(textRate, path + ".taxRate") : (decimal?)null);
                 checks?.ValidateTaxRate(taxRate, path + ".taxRate");
                 if (detail.ExpenseType is not ("Fixed" or "Variable" or "Excluded")) throw Invalid(path + ".expenseType", "費用区分を指定してください。");
                 checks?.ValidateExpenseType(group.CategoryId, detail.ExpenseType, path + ".expenseType");
@@ -49,12 +49,7 @@ public static class ReceiptValidation
     public static DateTime ParseHeader(ReceiptCalculationInput input)
     {
         ArgumentNullException.ThrowIfNull(input);
-        // .NET 11は24:00:00を翌日へ繰り越すため、入力の暦日が変わる表記は受理しない。
-        if (input.TransactionAt is null || input.TransactionAt.Length != 19 ||
-            input.TransactionAt.AsSpan(11, 3).SequenceEqual("24:") ||
-            !DateTime.TryParseExact(input.TransactionAt, "yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture,
-                DateTimeStyles.None, out var at))
-            throw Invalid("transactionAt", "有効なローカル日時を秒まで指定してください。");
+        var at = TransactionAt(input);
         Text(input.ShopName, "shopName", required: true, nonEmpty: true);
         Text(input.ShopLocation, "shopLocation", required: false);
         if (input.TaxInclusionMode is not (0 or 1)) throw Invalid("taxInclusionMode", "税込または税抜を指定してください。");
@@ -66,6 +61,23 @@ public static class ReceiptValidation
         if (input.RecurrenceUnit is not (null or "Week" or "Month" or "Year"))
             throw Invalid("recurrenceUnit", "週・月・年のいずれかを指定してください。");
         if (input.Groups is null || input.Groups.Count == 0) throw Invalid("groups", "科目を1件以上指定してください。");
+        return at;
+    }
+
+    private static DateTime TransactionAt(ReceiptCalculationInput input)
+    {
+        if (input.TypedTransactionAt is DateTime value)
+        {
+            if (value.Ticks % TimeSpan.TicksPerSecond != 0)
+                throw Invalid("transactionAt", "有効なローカル日時を秒まで指定してください。");
+            return DateTime.SpecifyKind(value, DateTimeKind.Unspecified);
+        }
+
+        // .NET 11は24:00:00を翌日へ繰り越すため、入力の暦日が変わる表記は受理しない。
+        var text = input.TransactionAt;
+        if (text is null || text.Length != 19 || text.AsSpan(11, 3).SequenceEqual("24:") ||
+            !DateTime.TryParseExact(text, "yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var at))
+            throw Invalid("transactionAt", "有効なローカル日時を秒まで指定してください。");
         return at;
     }
 

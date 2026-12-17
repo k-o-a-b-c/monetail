@@ -74,6 +74,21 @@ public sealed class ReceiptCalculationTests
         var decimalOverflow = Assert.Throws<ReceiptValidationException>(() => ReceiptCalculations.Calculate(Snapshot(Detail(int.MaxValue, decimal.MaxValue))));
         Assert.Equal("groups[0].details[0]", decimalOverflow.Field); Assert.Equal("金額の計算が扱える範囲を超えています。", decimalOverflow.Message);
     }
+    [Fact]
+    public void ReplacingAnInputStringDoesNotReuseItsOriginalTypedValue()
+    {
+        var input = ReceiptCalculations.FromSnapshot(Snapshot(Detail(100)));
+        var dateError = Assert.Throws<ReceiptValidationException>(() =>
+            ReceiptCalculator.Calculate(input with { TransactionAt = "2026-11-10T24:00:00" }));
+        Assert.Equal("transactionAt", dateError.Field);
+
+        var group = input.Groups[0];
+        var detail = group.Details[0];
+        var replacement = input with { Groups = [group with { Details = [detail with { DiscountRate = "20", TaxRate = null }] }] };
+        Assert.Equal(80, ReceiptCalculator.Calculate(replacement).TotalAmount);
+        Assert.Equal(110, ReceiptCalculator.Calculate(input).TotalAmount);
+    }
+
     [Theory]
     [InlineData("date", "transactionAt", "有効なローカル日時を秒まで指定してください。")]
     [InlineData("quantity", "groups[0].details[0].quantity", "数量は1以上を指定してください。")]
