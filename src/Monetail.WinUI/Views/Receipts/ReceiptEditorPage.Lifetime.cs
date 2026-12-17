@@ -119,7 +119,7 @@ public sealed partial class ReceiptEditorPage
             return null;
         return () =>
         {
-            if (ReferenceEquals(position, saved) && !saved.Retained && ViewModel is { IsReadOnly: false })
+            if (ReferenceEquals(position, saved) && !saved.Retained)
                 position = null;
         };
     }

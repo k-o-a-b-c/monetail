@@ -143,6 +143,7 @@ public partial class App
         await CheckReceiptMasterRetry();
         await CheckReceiptRecoveryIdentity();
         await CheckReceiptRecoveryPermissions();
+        await CheckReceiptProvisionalPositionAfterPermissionLoss();
         await CheckReceiptRecoveryCancellation();
         await CheckQueuedEditorPositionRecovery(receipt: true);
     }
@@ -290,6 +291,27 @@ public partial class App
                 editor.Header.PaymentMethodId == currentId && Find<TextBox>(root, "ReceiptMemo").Text == "権限確認後も保持" && server.Writes == 0 && server.Details == 1 && Find<Button>(root, "ReceiptMasterRetry").Visibility == Visibility.Collapsed,
                 "本人所有のEditorは編集再開、Viewer/人物未対応/保存済み所有権喪失は入力を保持し書込禁止、詳細GETなし");
         }
+    }
+    private async Task CheckReceiptProvisionalPositionAfterPermissionLoss()
+    {
+        using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
+        var server = new ReceiptRecoveryServer(fixture);
+        var root = await OpenSyntheticWindow(fixture);
+        await StartSyntheticAsync();
+        await window!.OpenReceiptEditorAsync(null);
+        var page = ReceiptView;
+        var model = page.ViewModel ?? throw new InvalidOperationException("レシートの編集状態がありません。");
+        var context = model.Context ?? throw new InvalidOperationException("レシートの接続がありません。");
+        var cleanup = page.RememberProvisionalPosition() ?? throw new InvalidOperationException("仮の位置を記録できません。");
+
+        server.Payments.Role = "Viewer";
+        await context.Api.GetLedgerAsync(context.LedgerId);
+        page.MastersChanged();
+        Check(model.IsReadOnly && !model.AwaitingLogin && Visible(root, "ReceiptEditorPage") && ReceiptRecoveryPosition is not null,
+            "通常操作で閲覧者へ降格した場合は認証退避せず読み取り専用になる");
+
+        cleanup();
+        Check(ReceiptRecoveryPosition is null, "認証退避していない仮の表示位置は読み取り専用になっても操作終了時に破棄する");
     }
     private async Task CheckReceiptRecoveryCancellation()
     {
