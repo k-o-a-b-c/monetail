@@ -8,8 +8,11 @@
     <PackageReference Include="System.Security.Cryptography.ProtectedData" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Monetail.Api.Tests" />
+    <InternalsVisibleTo Include="Monetail.WinUI.Smoke" />
     <InternalsVisibleTo Include="Monetail.Windows.Client.Tests" />
     <InternalsVisibleTo Include="Monetail.Windows.Presentation.Tests" />
     <InternalsVisibleTo Include="Monetail.Windows.Storage.Tests" />
+    <InternalsVisibleTo Include="Monetail.Windows.Storage.ProcessWorker" />
   </ItemGroup>
 </Project>

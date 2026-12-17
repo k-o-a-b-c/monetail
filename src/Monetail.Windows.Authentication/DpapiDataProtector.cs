@@ -5,7 +5,7 @@ using System.Text;
 namespace Monetail.Windows.Authentication;
 
 [SupportedOSPlatform("windows")]
-public sealed class DpapiDataProtector(string applicationIdentifier) : IDataProtector
+internal sealed class DpapiDataProtector(string applicationIdentifier) : IDataProtector
 {
     private readonly byte[] entropy = Encoding.UTF8.GetBytes(applicationIdentifier);
 

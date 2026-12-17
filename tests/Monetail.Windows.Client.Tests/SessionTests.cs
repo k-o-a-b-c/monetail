@@ -340,7 +340,7 @@ public sealed class SessionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task CallbackContextChangeInvalidatesOnce(bool detectedBySession)
+    public async Task CallbackFailureOrSameEndpointTokenReplacementInvalidatesOnce(bool replaceTokens)
     {
         var saved = Saved();
         var store = new MemoryTokenStore(saved);
@@ -355,17 +355,15 @@ public sealed class SessionTests
             session.ExecuteAuthenticatedAsync<string>(async (_, _) =>
             {
                 await Task.Yield();
-                if (detectedBySession)
-                {
-                    store.Save(Endpoint, other);
-                    session.EnsureCurrentContext();
-                }
-                throw failure;
+                if (!replaceTokens)
+                    throw failure;
+                store.Save(Endpoint, other);
+                return "旧認証の応答";
             }));
 
-        if (!detectedBySession) Assert.Same(failure, error);
+        if (!replaceTokens) Assert.Same(failure, error);
         Assert.Equal(1, invalidations);
-        Assert.Same(detectedBySession ? other : saved, store.Current);
+        Assert.Same(replaceTokens ? other : saved, store.Current);
         Assert.Equal(0, store.ClearCount);
     }
 

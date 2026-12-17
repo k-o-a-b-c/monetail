@@ -521,7 +521,8 @@ public sealed class AuthLibraryTests
             Assert.Equal(endpoint.Resolve("connect/authorize").AbsoluteUri, cachedRequest.GetLeftPart(UriPartial.Path));
             Assert.NotEmpty(QueryHelpers.ParseQuery(cachedRequest.Query)["request_uri"].ToString());
             var callback = await ReadRedirectAsync(browser, cachedRequest, token);
-            Assert.Equal(login.RedirectUri.GetLeftPart(UriPartial.Path), callback.GetLeftPart(UriPartial.Path));
+            var redirectUri = new Uri(query["redirect_uri"].ToString());
+            Assert.Equal(redirectUri.GetLeftPart(UriPartial.Path), callback.GetLeftPart(UriPartial.Path));
             Assert.NotEmpty(QueryHelpers.ParseQuery(callback.Query)["code"].ToString());
             var signingIn = login.CompleteAsync(cancellationToken: token);
             using var loopback = new HttpClient(new HttpClientHandler { UseProxy = false });

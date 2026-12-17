@@ -1,6 +1,6 @@
 namespace Monetail.Windows.Authentication;
 
-public interface IDataProtector
+internal interface IDataProtector
 {
     byte[] Protect(byte[] plaintext);
     byte[] Unprotect(byte[] ciphertext);

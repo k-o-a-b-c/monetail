@@ -2,7 +2,7 @@ using System.Runtime.CompilerServices;
 
 namespace Monetail.Windows.Authentication;
 
-public interface ITokenStore
+internal interface ITokenStore
 {
     TokenSet? Load(ApiEndpoint endpoint);
 
