@@ -37,7 +37,7 @@ public partial class App
         await InvokeAsync(() => Find<Button>(root, "LoginButton"));
         await Wait(() => fixture.BrowserOpens > browser && Equals(TransferRuntime("busy"), false) && (expiresAgain
             ? Visible(root, "LoginPage")
-            : Visible(root, editorRetained ? "ReceiptEditorPage" : "HomePage") && ReceiptRecoveryPhaseValue?.ToString() != "Loading"));
+            : Visible(root, editorRetained ? "ReceiptEditorPage" : "HomePage") && ReceiptRecoveryMessage != "マスタ情報を読み込み中…"));
         if (fixture.CallbackTask is { } callback)
             await callback;
     }
@@ -98,7 +98,7 @@ public partial class App
             await ExpireReceiptLogin(fixture);
             await Wait(() => Visible(root, "LoginPage"));
             var context = ReceiptRecoveryPosition;
-            string RetentionDiagnostic() => $"positionPresent={context is not null}; samePosition={ReferenceEquals(context, ReceiptRecoveryPosition)}; pricePreserved={price.Text == "12x"}; datePreserved={date.Text == "2026/"}; phase={ReceiptRecoveryPhaseValue}; suppress={date.SuppressCompletion}; focusChanges={string.Join(";", focusChanges)}";
+            string RetentionDiagnostic() => $"positionPresent={context is not null}; samePosition={ReferenceEquals(context, ReceiptRecoveryPosition)}; pricePreserved={price.Text == "12x"}; datePreserved={date.Text == "2026/"}; recovery={ReceiptRecoveryMessage}; suppress={date.SuppressCompletion}; focusChanges={string.Join(";", focusChanges)}";
             Check(context is not null && price.Text == "12x" && date.Text == "2026/", "401直後の未確定入力と最初の編集位置を保持する: " + RetentionDiagnostic());
             Check(ReferenceEquals(editor, ReceiptEditing) && ReferenceEquals(draft, editor.Draft) && ReferenceEquals(editorModel, ReceiptView.ViewModel) && ReferenceEquals(parent, ReceiptView.ViewModel?.ParentInput) &&
                 ReferenceEquals(input, ReceiptView.ViewModel?.DetailInput) && !VisibleAncestors(Find<Monetail.WinUI.Views.Receipts.ReceiptEditorPage>(root, "ReceiptEditorPage")), "レシート401は元の編集/親入力/未反映下書き/コントロールを保持して非表示にする");
@@ -122,7 +122,7 @@ public partial class App
                 var view = context?.GetType();
                 var positions = view?.GetProperty("Scrolls")?.GetValue(context) as (ScrollViewer Viewer, double X, double Y)[];
                 var captured = positions?.FirstOrDefault(position => ReferenceEquals(position.Viewer, scroller));
-                throw new InvalidOperationException($"レシート復帰位置: focus={(FocusManager.GetFocusedElement(root.XamlRoot) as FrameworkElement)?.Name}; selection={price.SelectionStart},{price.SelectionLength}; offset={scroller.VerticalOffset}/{offset}; capturedOffset={captured?.Y}; capturedFocus={(view?.GetProperty("Focus")?.GetValue(context) as FrameworkElement)?.Name}; capturedSelection={view?.GetProperty("SelectionStart")?.GetValue(context)},{view?.GetProperty("SelectionLength")?.GetValue(context)}; phase={ReceiptRecoveryPhaseValue}; loaded={price.IsLoaded}; readonly={price.IsReadOnly}", error);
+                throw new InvalidOperationException($"レシート復帰位置: focus={(FocusManager.GetFocusedElement(root.XamlRoot) as FrameworkElement)?.Name}; selection={price.SelectionStart},{price.SelectionLength}; offset={scroller.VerticalOffset}/{offset}; capturedOffset={captured?.Y}; capturedFocus={(view?.GetProperty("Focus")?.GetValue(context) as FrameworkElement)?.Name}; capturedSelection={view?.GetProperty("SelectionStart")?.GetValue(context)},{view?.GetProperty("SelectionLength")?.GetValue(context)}; recovery={ReceiptRecoveryMessage}; loaded={price.IsLoaded}; readonly={price.IsReadOnly}", error);
             }
             Check(ReferenceEquals(originalWindow, window) && ReferenceEquals(editor, ReceiptEditing) && ReferenceEquals(draft, editor.Draft) &&
                 ReferenceEquals(price, Find<TextBox>(root, "ReceiptItemPrice")) && people.All(p => Find<StackPanel>(root, "ReceiptDetailPeople").Children.Contains(p)),
@@ -164,7 +164,7 @@ public partial class App
         await CompleteReceiptLogin(fixture, root);
         Check(price.IsReadOnly && price.IsEnabled && ReferenceEquals(editor, ReceiptEditing) && ReferenceEquals(input, ReceiptView.ViewModel?.DetailInput) && input is ReceiptDetailInput { HasChanges: true } &&
             Find<InfoBar>(root, "ReceiptRecoveryNotice").Message == "マスタ情報を取得できませんでした" && Find<Button>(root, "ReceiptMasterRetry").Visibility == Visibility.Visible,
-            $"マスタ失敗は空データに置き換えず入力をコピー可能なreadonlyで保持し手動再試行を示す: phase={ReceiptRecoveryPhaseValue}; readonly={price.IsReadOnly}; enabled={price.IsEnabled}; sameEditor={ReferenceEquals(editor, ReceiptEditing)}; sameInput={ReferenceEquals(input, ReceiptView.ViewModel?.DetailInput)}; notice={Find<InfoBar>(root, "ReceiptRecoveryNotice").Message}; retry={Find<Button>(root, "ReceiptMasterRetry").Visibility}");
+            $"マスタ失敗は空データに置き換えず入力をコピー可能なreadonlyで保持し手動再試行を示す: recovery={ReceiptRecoveryMessage}; readonly={price.IsReadOnly}; enabled={price.IsEnabled}; sameEditor={ReferenceEquals(editor, ReceiptEditing)}; sameInput={ReferenceEquals(input, ReceiptView.ViewModel?.DetailInput)}; notice={Find<InfoBar>(root, "ReceiptRecoveryNotice").Message}; retry={Find<Button>(root, "ReceiptMasterRetry").Visibility}");
         var before = editor.SelectedGroup?.Details.Count;
         global::Windows.ApplicationModel.DataTransfer.Clipboard.Clear();
         await FocusTransferControl(price);
@@ -189,7 +189,7 @@ public partial class App
             Name = "更新後科目"
         };
         await InvokeAsync(() => Find<Button>(root, "ReceiptMasterRetry"));
-        await Wait(() => ReceiptRecoveryPhaseValue?.ToString() == "None");
+        await Wait(() => CurrentReceiptPage?.ViewModel is { IsReadOnly: false, ShowRetryMasters: false });
         Check(!price.IsReadOnly && price.Text == "123x" && ReferenceEquals(input, ReceiptView.ViewModel?.DetailInput) && editor.Revision == revision &&
             ReferenceEquals(groupRow, Find<ListView>(root, "ReceiptCategories").Items[0]) && groupRow.Name == "更新後科目" &&
             Find<TextBlock>(root, "ReceiptItemTaxWarning").Visibility == Visibility.Visible,
