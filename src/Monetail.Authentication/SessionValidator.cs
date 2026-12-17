@@ -9,6 +9,17 @@ internal sealed class SessionValidator(AuthDbContext context, TimeProvider time,
     internal const string AdminRole = "Admin";
     private static readonly TimeSpan RecentWindow = TimeSpan.FromMinutes(5);
 
+    /// <summary>現在のセッションを照合し、有効な場合だけ要求用の認証情報を構成する。</summary>
+    internal async Task<(CurrentSession Current, ClaimsPrincipal Principal)?> ValidateRequestAsync(
+        string? userId, string? sessionId, string scheme, CancellationToken token)
+    {
+        var current = await FindAsync(userId, sessionId, token);
+        if (current is null) return null;
+
+        var principal = await PrincipalAsync(current, sessionId!, scheme, token);
+        return (current, principal);
+    }
+
     /// <summary>安定した認証IDとセッション識別子から、現在も有効な本人情報を取得する。</summary>
     public Task<CurrentSession?> FindAsync(string? userId, string? sessionId, CancellationToken token) =>
         FindCoreAsync(userId, SessionService.Hash(sessionId), token);
@@ -56,7 +67,7 @@ internal sealed class SessionValidator(AuthDbContext context, TimeProvider time,
     }
 
     /// <summary>検証済みアカウントの表示名と現在の全体ロールをプリンシパルへ反映する。</summary>
-    public async Task<ClaimsPrincipal> PrincipalAsync(CurrentSession current, string sessionId, string scheme, CancellationToken token = default)
+    private async Task<ClaimsPrincipal> PrincipalAsync(CurrentSession current, string sessionId, string scheme, CancellationToken token)
     {
         var identity = new ClaimsIdentity([
             new Claim(ClaimTypes.NameIdentifier, current.Session.AuthUserId),
