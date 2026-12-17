@@ -1,0 +1,47 @@
+name: Authentication Browser
+
+on:
+  pull_request:
+    branches: [main]
+    paths: &authentication_browser_paths
+      - '.github/workflows/authentication-browser.yml'
+      - 'global.json'
+      - 'Directory.Packages.props'
+      - 'src/Directory.Build.targets'
+      - 'src/Monetail.Authentication/**'
+      - 'samples/Authentication.Browser/**'
+      - '!samples/Authentication.Browser/README.md'
+      - 'tests/Monetail.Api.Tests/browser-authentication-sample-*'
+  push:
+    branches: [main]
+    paths: *authentication_browser_paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: authentication-browser-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  authentication-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.x
+      - name: Build browser authentication sample
+        run: dotnet build samples/Authentication.Browser/Monetail.Authentication.BrowserSample.csproj --configuration Release
+      - name: Verify passkey flow in Chrome
+        timeout-minutes: 3
+        env:
+          CHROMIUM: google-chrome
+        run: |
+          "$CHROMIUM" --version
+          node --version
+          bash tests/Monetail.Api.Tests/browser-authentication-sample-smoke.sh --browser

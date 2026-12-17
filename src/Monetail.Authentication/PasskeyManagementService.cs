@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
@@ -48,8 +47,7 @@ internal sealed class PasskeyManagementService(AuthDbContext context, UserManage
         CurrentSession current, HttpContext http, CancellationToken token)
     {
         var (challenge, expiresAt) = entry;
-        if (challenge.AuthUserId != current.Session.AuthUserId ||
-            !CryptographicOperations.FixedTimeEquals(challenge.SessionHash, current.Session.IdHash))
+        if (!current.MatchesSession(challenge.AuthUserId, challenge.SessionHash))
             return new(PasskeyStatus.Invalid);
         await using var transaction = await context.Database.BeginTransactionAsync(token);
         var user = await FindRecentUserAsync(current, token);

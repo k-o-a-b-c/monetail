@@ -30,11 +30,10 @@ internal sealed class DesktopTokenHandler(IOptionsMonitor<AuthenticationSchemeOp
                 return AuthenticateResult.Fail("APIトークンを確認できません。");
             var id = result.Principal.FindFirstValue(OpenIddictConstants.Claims.Subject);
             var sessionId = result.Principal.FindFirstValue(application.SessionClaim);
-            var current = await validator.FindAsync(id, sessionId, Context.RequestAborted);
-            if (current is null) return AuthenticateResult.Fail("セッションを確認できません。");
-            var principal = await validator.PrincipalAsync(current, sessionId!, application.BearerScheme, Context.RequestAborted);
-            Context.SetCurrentSession(current);
-            return AuthenticateResult.Success(new AuthenticationTicket(principal, application.BearerScheme));
+            var validated = await validator.ValidateRequestAsync(id, sessionId, application.BearerScheme, Context.RequestAborted);
+            if (validated is not { } session) return AuthenticateResult.Fail("セッションを確認できません。");
+            Context.SetCurrentSession(session.Current);
+            return AuthenticateResult.Success(new AuthenticationTicket(session.Principal, application.BearerScheme));
         }
         catch (Exception exception) when (AuthStoreFailure.Is(exception))
         {

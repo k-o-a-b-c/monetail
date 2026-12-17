@@ -30,7 +30,7 @@ bash tests/Monetail.Api.Tests/browser-authentication-sample-smoke.sh --browser
 
 既定では `chromium` を起動します。ChromeやChrome Headless Shellなど別の実行ファイルを指定する場合は、実行コマンドの前に `CHROMIUM=/path/to/chrome` を付けます。
 
-実ブラウザーと[DevToolsの仮想認証器](https://developer.chrome.com/docs/devtools/webauthn/)で、新規招待からのパスキー登録、ログイン、ログアウトを通します。ログイン前・ログイン後・ログアウト後の `/sample/whoami` が順に401・200・401になることを検証します。DB・証明書・ブラウザープロファイルは一時ディレクトリに作成し、普段のブラウザーやサンプルの `.local/` は使いません。このブラウザーテストは任意実行で、物理認証器やSafariは対象外です。
+実ブラウザーと[DevToolsの仮想認証器](https://developer.chrome.com/docs/devtools/webauthn/)で、新規招待からのパスキー登録、ログイン、本人再確認、2本目のパスキー追加、ログアウトを通します。本人確認日時が新しくなってもセッションの期限は延びず、同じアカウントの画面にパスキーが2本表示されることを確認します。1本目の仮想認証器を外したまま、ログアウト後に2本目だけで同じアカウントへ再ログインします。保護API `/sample/whoami` は順に401・200・401・200・401になることを検証します。DB・証明書・ブラウザープロファイルは一時ディレクトリに作成し、普段のブラウザーやサンプルの `.local/` は使いません。認証ライブラリ・サンプル・テストなどの変更時には、独立した非必須の [Authentication Browser CI](../../.github/workflows/authentication-browser.yml) でも同じフローを実行します。物理認証器やSafariは対象外です。
 
 ## 別アプリで行うこと
 

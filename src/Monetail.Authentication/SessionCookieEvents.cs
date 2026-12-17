@@ -16,16 +16,15 @@ internal sealed class SessionCookieEvents(SessionValidator validator, AuthApplic
             var id = cookie.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
             var token = cookie.HttpContext.RequestAborted;
             var sessionId = cookie.Principal?.FindFirstValue(application.SessionClaim);
-            var current = await validator.FindAsync(id, sessionId, token);
-            if (current is null)
+            var validated = await validator.ValidateRequestAsync(id, sessionId, application.CookieScheme, token);
+            if (validated is not { } session)
             {
                 cookie.RejectPrincipal();
                 return;
             }
-            var principal = await validator.PrincipalAsync(current, sessionId!, application.CookieScheme, token);
-            cookie.ReplacePrincipal(principal);
+            cookie.ReplacePrincipal(session.Principal);
             cookie.ShouldRenew = false;
-            cookie.HttpContext.SetCurrentSession(current);
+            cookie.HttpContext.SetCurrentSession(session.Current);
         }
         catch (Exception exception) when (AuthStoreFailure.Is(exception))
         {

@@ -41,6 +41,19 @@ public sealed class AuthLibraryTests
     }
 
     [Fact]
+    public void CurrentSessionRequiresBothMatchingAccountAndMatchingHash()
+    {
+        var hash = new byte[32];
+        var otherHash = new byte[32];
+        otherHash[^1] = 1;
+        var current = new CurrentSession(new AuthSession { AuthUserId = "test-account", IdHash = hash }, "テスト利用者");
+
+        Assert.True(current.MatchesSession("test-account", new byte[32]));
+        Assert.False(current.MatchesSession("other-account", hash));
+        Assert.False(current.MatchesSession("test-account", otherHash));
+    }
+
+    [Fact]
     public void CurrentSessionExposesOnlyReadOnlyIdentity()
     {
         var current = new CurrentSession(new AuthSession { AuthUserId = "test-account" }, "テスト利用者");
