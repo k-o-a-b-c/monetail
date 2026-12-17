@@ -174,9 +174,7 @@ public sealed partial class MainWindow
         if (busy || closed)
             return;
         Action<string> report = failed ?? ShowError;
-        var receipt = ReceiptPage?.ViewModel;
-        var recovery = receipt?.RecoveryVersion;
-        RememberReceiptAuthenticationView();
+        var forgetPosition = ReceiptPage?.RememberProvisionalPosition() ?? TransferPage?.RememberProvisionalPosition();
         busy = true;
         ErrorNotice.IsOpen = false;
         ErrorNotice.Visibility = Visibility.Collapsed;
@@ -231,9 +229,7 @@ public sealed partial class MainWindow
         finally
         {
             busy = false;
-            if (ReceiptPage is { ViewModel.IsReadOnly: false } page &&
-                ReferenceEquals(page.ViewModel, receipt) && page.ViewModel.RecoveryVersion == recovery)
-                page.ForgetProvisionalPosition();
+            forgetPosition?.Invoke();
             if (!closed)
             {
                 SetOperationsEnabled(true);

@@ -210,6 +210,8 @@ public sealed partial class TransferEditorPage
     {
         SynchronizeInput();
         RememberPosition();
+        if (position is { } saved)
+            saved.Retained = true;
         ViewModel?.SuspendForAuthentication();
         confirmation?.Hide();
         Suspend();
@@ -239,6 +241,7 @@ public sealed partial class TransferEditorPage
             RefreshChoices();
         if (position is not { } saved)
             return;
+        saved.Retained = true;
         if (schedule is null)
             DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, Restore);
         else

@@ -104,19 +104,24 @@ public sealed partial class ReceiptEditorPage
             leaving = false;
         }
     }
-    public void RememberPosition()
+    private EditPosition? RememberPosition()
     {
         if (ViewModel is null || position is not null)
-            return;
+            return null;
         Synchronize();
         var focus = XamlRoot is { } root ? FocusManager.GetFocusedElement(root) as Control : null;
-        position = new(focus, (focus as TextBox)?.SelectionStart ?? 0, (focus as TextBox)?.SelectionLength ?? 0,
+        return position = new(focus, (focus as TextBox)?.SelectionStart ?? 0, (focus as TextBox)?.SelectionLength ?? 0,
             Visuals(this).OfType<ScrollViewer>().Select(v => (v, v.HorizontalOffset, v.VerticalOffset)).ToArray());
     }
-    public void ForgetProvisionalPosition()
+    internal Action? RememberProvisionalPosition()
     {
-        if (position is { Retained: false })
-            position = null;
+        if (RememberPosition() is not { } saved)
+            return null;
+        return () =>
+        {
+            if (ReferenceEquals(position, saved) && !saved.Retained && ViewModel is { IsReadOnly: false })
+                position = null;
+        };
     }
     private static IEnumerable<DependencyObject> Visuals(DependencyObject root)
     {
