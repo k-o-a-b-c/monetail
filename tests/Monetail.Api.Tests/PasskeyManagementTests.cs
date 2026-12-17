@@ -316,33 +316,53 @@ public class PasskeyManagementTests
         finally { foreach (var response in results) response.Dispose(); }
     }
 
-    [Fact]
-    public async Task ChangesRequireSessionFreshVerificationCsrfAndSameOrigin()
+    [Theory]
+    [InlineData("POST", "/options", false)]
+    [InlineData("POST", "/verify", true)]
+    [InlineData("PATCH", null, true)]
+    [InlineData("DELETE", null, false)]
+    public async Task ChangesRequireSessionFreshVerificationCsrfAndSameOrigin(string method, string? suffix, bool requiresJson)
     {
         await using var app = await LoginTestApp.CreateAsync();
+        var path = "/auth/passkeys" + (suffix ?? "/" + WebEncoders.Base64UrlEncode(app.CredentialId));
+        async Task<HttpResponseMessage> SendAsync(HttpClient target)
+        {
+            using var request = new HttpRequestMessage(new HttpMethod(method), path)
+            {
+                Content = new StringContent("{}")
+            };
+            return await target.SendAsync(request);
+        }
+
         using var anonymous = app.Client();
-        using var noLogin = await anonymous.PostAsJsonAsync("/auth/passkeys/options", new { });
+        using var noLogin = await SendAsync(anonymous);
         Assert.Equal(HttpStatusCode.Forbidden, noLogin.StatusCode);
         using var client = app.Client();
         await app.LoginAsync(client);
-        using var staleCsrf = await client.PostAsJsonAsync("/auth/passkeys/options", new { });
+        var before = app.Database.Snapshot();
+        using var staleCsrf = await SendAsync(client);
         Assert.Equal(HttpStatusCode.BadRequest, staleCsrf.StatusCode);
         client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
-        using var missingCsrf = await RemoveAsync(client, app.CredentialId);
+        using var missingCsrf = await SendAsync(client);
         Assert.Equal(HttpStatusCode.BadRequest, missingCsrf.StatusCode);
         await LoginTestApp.CsrfAsync(client);
+        if (requiresJson)
+        {
+            using var unsupportedMedia = await SendAsync(client);
+            Assert.Equal(HttpStatusCode.UnsupportedMediaType, unsupportedMedia.StatusCode);
+            if (method == "PATCH")
+                Assert.Equal("application/json", Assert.Single(unsupportedMedia.Headers.GetValues("Accept-Patch")));
+        }
         client.DefaultRequestHeaders.Remove("Origin");
         client.DefaultRequestHeaders.Add("Origin", "https://other.example.test");
-        using var wrongOrigin = await RemoveAsync(client, app.CredentialId);
+        using var wrongOrigin = await SendAsync(client);
         Assert.Equal(HttpStatusCode.Forbidden, wrongOrigin.StatusCode);
         client.DefaultRequestHeaders.Remove("Origin");
         client.DefaultRequestHeaders.Add("Origin", LoginTestApp.Origin);
         app.Time.Advance(TimeSpan.FromMinutes(5));
-        var before = app.Database.Snapshot();
-        using var oldVerification = await client.PostAsJsonAsync("/auth/passkeys/options", new { });
-        using var oldRemoval = await RemoveAsync(client, app.CredentialId);
+        client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
+        using var oldVerification = await SendAsync(client);
         Assert.Equal(HttpStatusCode.Forbidden, oldVerification.StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, oldRemoval.StatusCode);
         Assert.Equal(before, app.Database.Snapshot());
     }
 
@@ -404,7 +424,7 @@ public class PasskeyManagementTests
     }
 
     [Fact]
-    public async Task AdditionAndDeletionShareTheExistingAuthenticationRateLimit()
+    public async Task AllWritesShareTheExistingAuthenticationRateLimit()
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var client = app.Client();
@@ -415,10 +435,16 @@ public class PasskeyManagementTests
         await LoginTestApp.CsrfAsync(bounded);
         for (var index = 0; index < 20; index++)
         {
-            using var response = index % 2 == 0
-                ? await bounded.PostAsJsonAsync("/auth/passkeys/options", new { })
-                : await RemoveAsync(bounded, app.CredentialId);
-            Assert.Equal(index % 2 == 0 ? HttpStatusCode.OK : HttpStatusCode.Conflict, response.StatusCode);
+            var (response, expected) = (index % 4) switch
+            {
+                0 => (await bounded.PostAsJsonAsync("/auth/passkeys/options", new { }), HttpStatusCode.OK),
+                1 => (await VerifyAsync(bounded, new { }), HttpStatusCode.BadRequest),
+                2 => (await bounded.PatchAsJsonAsync("/auth/passkeys/" + WebEncoders.Base64UrlEncode(app.CredentialId),
+                    new { name = "" }), HttpStatusCode.BadRequest),
+                _ => (await RemoveAsync(bounded, app.CredentialId), HttpStatusCode.Conflict)
+            };
+            using (response)
+                Assert.Equal(expected, response.StatusCode);
         }
         using var limited = await bounded.PostAsJsonAsync("/auth/login/options", new { });
         Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
