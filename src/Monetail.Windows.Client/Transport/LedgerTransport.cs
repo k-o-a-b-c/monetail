@@ -75,7 +75,7 @@ public sealed partial class MonetailApiClient
         LedgerInfo ledger;
         try
         {
-            ledger = await ReadLedgerAsync(HttpMethod.Get, $"ledgers/{ledgerId:N}", ledgerId, token);
+            ledger = await ReadLedgerAsync(HttpMethod.Get, $"ledgers/{ledgerId:N}", ledgerId, token, generation);
         }
         catch (LedgerRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
         {
@@ -94,9 +94,12 @@ public sealed partial class MonetailApiClient
         return ledger;
     }
 
-    private Task<LedgerInfo> ReadLedgerAsync(HttpMethod method, string path, Guid ledgerId, CancellationToken token) =>
+    private Task<LedgerInfo> ReadLedgerAsync(HttpMethod method, string path, Guid ledgerId, CancellationToken token,
+        MasterCache.Generation? generation = null) =>
         Session.ExecuteAuthenticatedAsync(async (accessToken, cancellation) =>
         {
+            if (generation is { } read)
+                Masters.AcceptPermissionRead(read, ledgerId, cancellation);
             var bytes = await SendResponseAsync(method, path, accessToken, cancellation, ReadBoundedAsync,
                 successStatus: HttpStatusCode.OK);
             using var document = Parse(bytes, LedgerJson);

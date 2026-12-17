@@ -13,6 +13,47 @@ public sealed class MasterCacheTests
     private static void Confirm(MasterCache cache, Guid? person) =>
         cache.ConfirmPermissions(cache.Capture(), Ledger, new("Admin", person), default);
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task CancellingWaitersDoesNotCancelStartedRead(bool cancelFirst, bool cancelSecond)
+    {
+        var cache = new MasterCache();
+        using var firstCancellation = new CancellationTokenSource();
+        using var secondCancellation = new CancellationTokenSource();
+        var response = new TaskCompletionSource<PeopleInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationToken shared = default;
+        var first = cache.GetPeopleAsync(Ledger, (_, token) =>
+        {
+            shared = token;
+            return response.Task;
+        }, firstCancellation.Token);
+        var second = cache.GetPeopleAsync(Ledger, (_, _) => throw new InvalidOperationException(), secondCancellation.Token);
+        if (cancelFirst)
+        {
+            firstCancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        }
+        if (cancelSecond)
+        {
+            secondCancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second);
+        }
+
+        Assert.True(shared.CanBeCanceled);
+        Assert.False(shared.IsCancellationRequested);
+        var late = cache.GetPeopleAsync(Ledger, (_, _) => throw new InvalidOperationException());
+        var people = People();
+        response.SetResult(people);
+        if (!cancelFirst)
+            Assert.Same(people, await first);
+        if (!cancelSecond)
+            Assert.Same(people, await second);
+        Assert.Same(people, await late);
+        Assert.Same(people, cache.People(Ledger));
+    }
+
     [Fact]
     public async Task CacheKeepsAllMastersAndReusesFirstLoadWithoutFilteringOrMutatingNames()
     {

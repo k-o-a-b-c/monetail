@@ -29,8 +29,9 @@ public sealed partial class MonetailApiClient
         ExecuteMasterAsync(ledgerId, (access, ct) => FetchCategoriesAsync(access, ledgerId, ct), Masters.UpdateCategories, token);
 
     public Task<CategoriesInfo> GetCategoriesAsync(Guid ledgerId, CancellationToken token = default) =>
-        Masters.GetCategoriesAsync(ledgerId, (generation, ct) => FetchCheckedMasterAsync(generation, ledgerId,
-            (access, cancellation) => FetchCategoriesAsync(access, ledgerId, cancellation), ct), token);
+        Masters.GetCategoriesAsync(ledgerId, expected: null,
+            (read, ct) => ReadMasterAsync(read, ledgerId, (access, cancellation) => FetchCategoriesAsync(access, ledgerId, cancellation), ct),
+            mismatch => ConfirmMasterReadAsync(ledgerId, mismatch, token), onDenial: null, token);
 
     private async Task<CategoriesInfo> FetchCategoriesAsync(string access, Guid ledgerId, CancellationToken cancellation)
     {
