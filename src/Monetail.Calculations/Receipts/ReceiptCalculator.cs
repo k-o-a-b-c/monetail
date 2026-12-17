@@ -27,7 +27,7 @@ public static class ReceiptCalculator
                     return basis - decimal.Ceiling(basis * detail.DiscountRate / 100m);
                 });
                 var item = new NetDetail(detail.TaxRate, net); nets.Add(item); all.Add(item);
-                var total = Sum([item], taxMode, field).Sum(row => row.TotalAmount);
+                var total = ApplyTax(item.Net, item.Rate, taxMode, field);
                 details.Add(new(net, AsInt32(total, field)));
             }
             var groupField = $"groups[{i}]";
@@ -49,13 +49,17 @@ public static class ReceiptCalculator
             var key = new TaxKey(item.Rate);
             buckets[key] = Amount(field, () => buckets.GetValueOrDefault(key) + item.Net);
         }
-        return buckets.Select(row => new ReceiptTaxSubtotal(row.Key.Rate, row.Value, Amount(field, () =>
-        {
-            if (row.Key.Rate is not decimal rate || taxMode == TaxMode.Included) return row.Value;
-            return taxMode == TaxMode.ExcludedFloor
-                ? decimal.Floor(row.Value * (1m + rate / 100m))
-                : row.Value + decimal.Round(row.Value * rate / 100m, 0, MidpointRounding.AwayFromZero);
-        }))).ToList().AsReadOnly();
+        return buckets.Select(row => new ReceiptTaxSubtotal(row.Key.Rate, row.Value,
+            ApplyTax(row.Value, row.Key.Rate, taxMode, field))).ToList().AsReadOnly();
+    }
+
+    private static decimal ApplyTax(decimal net, decimal? taxRate, TaxMode taxMode, string field)
+    {
+        if (taxRate is not decimal rate || taxMode == TaxMode.Included) return net;
+
+        return Amount(field, () => taxMode == TaxMode.ExcludedFloor
+            ? decimal.Floor(net * (1m + rate / 100m))
+            : net + decimal.Round(net * rate / 100m, 0, MidpointRounding.AwayFromZero));
     }
 
     private static decimal Amount(string field, Func<decimal> calculation)
