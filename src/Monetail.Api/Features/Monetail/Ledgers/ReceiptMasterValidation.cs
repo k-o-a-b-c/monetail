@@ -9,7 +9,14 @@ namespace Monetail.Api.Features.Monetail.Ledgers;
 
 public sealed partial class LedgerManagementService
 {
-    private async Task<(ReceiptAmounts Amounts, ParsedReceipt Parsed)> ValidateReceiptAsync(Guid ledger, ReceiptPayload input, ReceiptGraph? old, CancellationToken token)
+    private static (ReceiptAmounts Amounts, ParsedReceipt Parsed) CalculateReceiptForSave(ReceiptCalculationInput input, ReceiptMasterData master)
+    {
+        var amounts = ReceiptValidation.ValidateForSave(input, master, out var parsed);
+        return (amounts, parsed);
+    }
+
+    private async Task<TResult> ValidateReceiptAsync<TResult>(Guid ledger, ReceiptPayload input, ReceiptGraph? old,
+        Func<ReceiptCalculationInput, ReceiptMasterData, TResult> validate, CancellationToken token)
     {
         DateTime at;
         try
@@ -31,11 +38,10 @@ public sealed partial class LedgerManagementService
         var master = new ReceiptMasterData(categories.ToDictionary(pair => pair.Key, pair => pair.Value.IncomeExpense), periods);
         // 金額・費用区分・税率の共通検証を使用し、DB参照の有効期間/所属と最初のfieldを統合する。
         ReceiptValidationException? common = null;
-        ReceiptAmounts? amounts = null;
-        ParsedReceipt? parsed = null;
+        TResult result = default!;
         try
         {
-            amounts = ReceiptValidation.ValidateForSave(input.Calculation, master, out parsed);
+            result = validate(input.Calculation, master);
         }
         catch (ReceiptValidationException error)
         {
@@ -60,7 +66,7 @@ public sealed partial class LedgerManagementService
             }
         }
         if (common is not null) throw CommonError(common);
-        return (amounts!, parsed!);
+        return result;
 
         LedgerApiFault CommonError(ReceiptValidationException error) => error.Field.EndsWith(".taxRate", StringComparison.Ordinal) || error.Field.EndsWith(".expenseType", StringComparison.Ordinal)
             ? ReceiptMasterError(error.Field, input, old, error.Message) : LedgerPayload.Bad(error.Message, error.Field);
