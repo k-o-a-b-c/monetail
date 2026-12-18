@@ -37,7 +37,7 @@ public static class ReceiptValidation
                 checks?.ValidateExpenseType(group.CategoryId, detail.ExpenseType, path + ".expenseType");
                 if (detail.OccurrenceType is not ("Regular" or "Irregular" or "Temporary")) throw Invalid(path + ".occurrenceType", "発生区分を指定してください。");
                 regular |= detail.OccurrenceType == "Regular";
-                details.Add(new(price, quantity, discountAmount, discountRate, taxRate, detail.ExpenseType));
+                details.Add(new(price, quantity, discountAmount, discountRate, taxRate));
             }
             groups.Add(new(group.CategoryId, details.AsReadOnly()));
         }
