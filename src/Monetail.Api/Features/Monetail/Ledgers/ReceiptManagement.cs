@@ -5,6 +5,7 @@ using Monetail.Authentication;
 using Monetail.Api.Features.Monetail.Operations;
 using Monetail.Api.Features.Monetail.Receipts;
 using Monetail.Api.Features.Monetail.Taxes;
+using SharedReceiptValidation = Monetail.Calculations.Receipts.ReceiptValidation;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
@@ -35,7 +36,7 @@ public sealed partial class LedgerManagementService
                 throw await ReceiptConflictAsync(old, owners, actor, token);
             var amounts = await ValidateReceiptAsync(ledger, input, old, token);
             ValidateReceiptIds(input, old);
-            var parsed = ReceiptValidation.Parse(input.Calculation);
+            var parsed = SharedReceiptValidation.Parse(input.Calculation);
             var inclusion = input.Calculation.TaxInclusionMode == 0 ? TaxInclusionMode.Inclusive : TaxInclusionMode.Exclusive;
             var rounding = input.Calculation.TaxRoundingMode == "floor" ? TaxRoundingMode.Floor : TaxRoundingMode.HalfUp;
             var recurrence = input.Calculation.RecurrenceUnit is { } unit ? Enum.Parse<RecurrenceUnit>(unit) : (RecurrenceUnit?)null;
