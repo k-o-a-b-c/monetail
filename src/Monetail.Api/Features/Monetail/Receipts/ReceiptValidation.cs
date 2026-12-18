@@ -15,6 +15,9 @@ public static class ReceiptValidation
         return Shared.ReceiptCalculator.Calculate(input, out receipt, new MasterChecks(masters));
     }
 
+    internal static Shared.ParsedReceipt ParseForCommit(ReceiptCalculationInput input, ReceiptMasterData masters) =>
+        Shared.ReceiptValidation.Parse(input, new MasterChecks(masters));
+
     private sealed class MasterChecks(ReceiptMasterData masters) : Shared.IReceiptValidationChecks
     {
         private HashSet<decimal> rates = null!;
