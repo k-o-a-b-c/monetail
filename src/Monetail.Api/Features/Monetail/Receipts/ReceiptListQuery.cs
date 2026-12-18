@@ -48,7 +48,7 @@ internal sealed record ReceiptListQuery(string Month, Guid? OwnerPersonId, Guid?
     }
 
     private string Fingerprint => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { Month, OwnerPersonId = OwnerPersonId?.ToString("N"), PaymentMethodId = PaymentMethodId?.ToString("N"), Search = NormalizedSearch })));
-    private static IDataProtector Protector(IDataProtectionProvider provider) => provider.CreateProtector("Monetail.ReceiptList.Cursor.v2");
+    private static IDataProtector Protector(IDataProtectionProvider provider) => provider.CreateProtector("Monetail.ReceiptList.Cursor.v1");
     internal (DateTime TransactionAt, Guid ReceiptId)? Position(Guid ledger, IDataProtectionProvider provider)
     {
         if (Cursor is null) return null;

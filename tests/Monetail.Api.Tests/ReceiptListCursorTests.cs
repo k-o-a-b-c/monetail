@@ -56,11 +56,11 @@ public sealed partial class ReceiptListApiTests
     {
         await using var f = await RecordApiFixture.Create(); SeedList(f, 101);
         var cursor = (await ListPage(f, "month=all"))["nextCursor"]!.GetValue<string>();
-        var provider = f.App.Factory.Services.GetRequiredService<IDataProtectionProvider>(); var protector = provider.CreateProtector("Monetail.ReceiptList.Cursor.v2");
+        var provider = f.App.Factory.Services.GetRequiredService<IDataProtectionProvider>(); var protector = provider.CreateProtector("Monetail.ReceiptList.Cursor.v1");
         if (change == "tamper") cursor = cursor[..(cursor.Length / 2)] + (cursor[cursor.Length / 2] == 'A' ? 'B' : 'A') + cursor[(cursor.Length / 2 + 1)..];
         else if (change == "json") cursor = protector.Protect("{broken");
         else if (change == "purpose") cursor = provider.CreateProtector("other-purpose").Protect("{}");
-        else if (change == "keys") cursor = new EphemeralDataProtectionProvider().CreateProtector("Monetail.ReceiptList.Cursor.v2").Protect("{}");
+        else if (change == "keys") cursor = new EphemeralDataProtectionProvider().CreateProtector("Monetail.ReceiptList.Cursor.v1").Protect("{}");
         else
         {
             var payload = JsonNode.Parse(protector.Unprotect(cursor))!.AsObject(); payload[change == "date" ? "TransactionAt" : "ReceiptId"] = "bad";

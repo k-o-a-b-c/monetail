@@ -56,11 +56,11 @@ public sealed partial class TransferListApiTests
     {
         await using var f = await RecordApiFixture.Create(); SeedTransferList(f, 101);
         var cursor = (await TransferPage(f, "month=all"))["nextCursor"]!.GetValue<string>();
-        var provider = f.App.Factory.Services.GetRequiredService<IDataProtectionProvider>(); var protector = provider.CreateProtector("Monetail.TransferList.Cursor.v2");
+        var provider = f.App.Factory.Services.GetRequiredService<IDataProtectionProvider>(); var protector = provider.CreateProtector("Monetail.TransferList.Cursor.v1");
         if (change == "tamper") cursor = cursor[..(cursor.Length / 2)] + (cursor[cursor.Length / 2] == 'A' ? 'B' : 'A') + cursor[(cursor.Length / 2 + 1)..];
         else if (change == "json") cursor = protector.Protect("{broken");
         else if (change == "purpose") cursor = provider.CreateProtector("other-purpose").Protect("{}");
-        else if (change == "keys") cursor = new EphemeralDataProtectionProvider().CreateProtector("Monetail.TransferList.Cursor.v2").Protect("{}");
+        else if (change == "keys") cursor = new EphemeralDataProtectionProvider().CreateProtector("Monetail.TransferList.Cursor.v1").Protect("{}");
         else
         {
             var payload = JsonNode.Parse(protector.Unprotect(cursor))!.AsObject(); payload[change == "date" ? "TransactionAt" : "TransferId"] = "bad";
@@ -101,7 +101,7 @@ public sealed partial class TransferListApiTests
         Assert.Equal("invalid_cursor", (await TransferPage(f, "month=all&q=&cursor=" + Uri.EscapeDataString(transfer), 400))["code"]!.GetValue<string>());
         Assert.Equal("invalid_cursor", (await TransferPage(f, "month=all&cursor=" + Uri.EscapeDataString(receipt), 400))["code"]!.GetValue<string>());
         Assert.Equal("invalid_cursor", (await ListPage(f, "month=all&cursor=" + Uri.EscapeDataString(transfer), 400))["code"]!.GetValue<string>());
-        var protector = f.App.Factory.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("Monetail.TransferList.Cursor.v2");
+        var protector = f.App.Factory.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("Monetail.TransferList.Cursor.v1");
         var payload = JsonNode.Parse(protector.Unprotect(transfer))!.AsObject(); Assert.Equal(f.Ledger, payload["LedgerId"]!.GetValue<string>());
         Assert.Equal(64, payload["Conditions"]!.GetValue<string>().Length); Assert.Equal(before, f.Snapshot());
     }
