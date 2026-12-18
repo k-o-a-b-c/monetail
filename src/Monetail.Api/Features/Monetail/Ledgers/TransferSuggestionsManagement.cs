@@ -2,6 +2,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;
 using Monetail.Api.Features.Monetail.Transfers;
+using Monetail.Domain.Text;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
@@ -16,9 +17,9 @@ public sealed partial class LedgerManagementService
             if (search.Length > 0)
             {
                 ((SqliteConnection)context.Database.GetDbConnection()).CreateFunction<string, string, bool>("monetail_transfer_contains", (name, value) =>
-                    TransferSearchText.Normalize(name).Contains(value, StringComparison.Ordinal), isDeterministic: true);
+                    SearchText.Normalize(name).Contains(value, StringComparison.Ordinal), isDeterministic: true);
                 predicate += " AND monetail_transfer_contains(t.name,@search)=1";
-                parameters.Add(new SqliteParameter("@search", TransferSearchText.Normalize(search)));
+                parameters.Add(new SqliteParameter("@search", SearchText.Normalize(search)));
             }
             // 全履歴への検索と元文字列での重複排除後に、次候補の有無を含む101件を取得する。
             var sql = $"""

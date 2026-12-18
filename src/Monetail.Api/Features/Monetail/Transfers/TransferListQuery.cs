@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using Monetail.Api.Features.Monetail.Ledgers;
 using Monetail.Api.Features.Monetail.Receipts;
+using Monetail.Domain.Text;
 
 namespace Monetail.Api.Features.Monetail.Transfers;
 
@@ -24,8 +25,8 @@ internal sealed record TransferListQuery(ReceiptListQuery Filter, Guid? FocusTra
         return new(ReceiptListQuery.Read(remaining), id);
     }
 
-    private string Fingerprint(Guid ledger) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { LedgerId = ledger.ToString("N"), Filter.Month, OwnerPersonId = Filter.OwnerPersonId?.ToString("N"), PaymentMethodId = Filter.PaymentMethodId?.ToString("N"), Filter.Search })));
-    private static IDataProtector Protector(IDataProtectionProvider provider) => provider.CreateProtector("Monetail.TransferList.Cursor.v1");
+    private string Fingerprint(Guid ledger) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { LedgerId = ledger.ToString("N"), Filter.Month, OwnerPersonId = Filter.OwnerPersonId?.ToString("N"), PaymentMethodId = Filter.PaymentMethodId?.ToString("N"), Search = Filter.Search is null ? null : SearchText.Normalize(Filter.Search) })));
+    private static IDataProtector Protector(IDataProtectionProvider provider) => provider.CreateProtector("Monetail.TransferList.Cursor.v2");
     internal (DateTime TransactionAt, Guid TransferId)? Position(Guid ledger, IDataProtectionProvider provider)
     {
         if (Filter.Cursor is null) return null;

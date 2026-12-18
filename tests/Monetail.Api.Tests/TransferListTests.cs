@@ -61,9 +61,10 @@ public sealed partial class TransferListApiTests
     [Theory]
     [InlineData("ＡＢＣ１２３", "abc123", true)] [InlineData("abc123", "ＡｂＣ１２３", true)]
     [InlineData("100%_振替", "%_", true)] [InlineData("O'Brien", "'b", true)]
-    [InlineData("カナ", "かな", false)] [InlineData("ｶﾅ", "カナ", false)] [InlineData("①", "1", false)]
-    [InlineData("ﬁ", "fi", false)] [InlineData("！", "!", false)] [InlineData("Ａ　Ｂ", "a b", false)] [InlineData("Α", "α", false)]
-    public async Task TransferListNormalizesOnlyEnglishAlphanumericWidthAndCase(string name, string search, bool match)
+    [InlineData("カナ", "かな", true)] [InlineData("ｶﾅ", "カナ", true)] [InlineData("①", "1", true)]
+    [InlineData("ﬁ", "fi", true)] [InlineData("！", "!", true)] [InlineData("Ａ　Ｂ", "a b", true)] [InlineData("Α", "α", true)]
+    [InlineData("がす", "かす", false)] [InlineData("家　賃", "家賃", false)] [InlineData("家賃", " 家賃", false)]
+    public async Task TransferListNormalizesPartialSearchWithoutDiscardingSpacesOrVoicing(string name, string search, bool match)
     {
         await using var f = await RecordApiFixture.Create(); SeedTransferList(f, 1, name: name); var before = f.Snapshot();
         var original = CultureInfo.CurrentCulture;

@@ -11,7 +11,7 @@ namespace Monetail.Api.Tests;
 public sealed partial class TransferListApiTests
 {
     [Theory]
-    [InlineData("month")] [InlineData("owner")] [InlineData("payment")] [InlineData("q")] [InlineData("q-case")]
+    [InlineData("month")] [InlineData("owner")] [InlineData("payment")] [InlineData("q")]
     public async Task TransferListCursorCannotBeReusedWithDifferentSearchConditions(string change)
     {
         await using var f = await RecordApiFixture.Create(); SeedTransferList(f, 101, name: "スーパーABC");
@@ -22,11 +22,24 @@ public sealed partial class TransferListApiTests
             "month" => initial.Replace("month=all", "month=2026-11"),
             "owner" => initial.Replace(D(f.Owner), D(f.Other)),
             "payment" => initial.Replace(D(f.Payment), D(f.OtherPayment)),
-            "q-case" => initial.Replace("q=ABC", "q=abc"),
             _ => initial.Replace("q=ABC", "q=other")
         };
         var error = await TransferPage(f, next + "&cursor=" + Uri.EscapeDataString(cursor), 400);
         Assert.Equal("invalid_cursor", error["code"]!.GetValue<string>()); Assert.Null(error["latest"]);
+    }
+
+    [Fact]
+    public async Task TransferListCursorAcceptsEquivalentNormalizedSearch()
+    {
+        await using var f = await RecordApiFixture.Create();
+        SeedTransferList(f, 101, name: "ｶﾞｽ①Ａ");
+        var first = await TransferPage(f, "month=all&q=" + Uri.EscapeDataString("ガス①Ａ"));
+        var cursor = first["nextCursor"]!.GetValue<string>();
+
+        var next = await TransferPage(f, "month=all&q=" + Uri.EscapeDataString("がす1a") + "&cursor=" + Uri.EscapeDataString(cursor));
+
+        Assert.Single(next["transfers"]!.AsArray());
+        Assert.Null(next["nextCursor"]);
     }
 
     [Theory]
@@ -43,11 +56,11 @@ public sealed partial class TransferListApiTests
     {
         await using var f = await RecordApiFixture.Create(); SeedTransferList(f, 101);
         var cursor = (await TransferPage(f, "month=all"))["nextCursor"]!.GetValue<string>();
-        var provider = f.App.Factory.Services.GetRequiredService<IDataProtectionProvider>(); var protector = provider.CreateProtector("Monetail.TransferList.Cursor.v1");
+        var provider = f.App.Factory.Services.GetRequiredService<IDataProtectionProvider>(); var protector = provider.CreateProtector("Monetail.TransferList.Cursor.v2");
         if (change == "tamper") cursor = cursor[..(cursor.Length / 2)] + (cursor[cursor.Length / 2] == 'A' ? 'B' : 'A') + cursor[(cursor.Length / 2 + 1)..];
         else if (change == "json") cursor = protector.Protect("{broken");
         else if (change == "purpose") cursor = provider.CreateProtector("other-purpose").Protect("{}");
-        else if (change == "keys") cursor = new EphemeralDataProtectionProvider().CreateProtector("Monetail.TransferList.Cursor.v1").Protect("{}");
+        else if (change == "keys") cursor = new EphemeralDataProtectionProvider().CreateProtector("Monetail.TransferList.Cursor.v2").Protect("{}");
         else
         {
             var payload = JsonNode.Parse(protector.Unprotect(cursor))!.AsObject(); payload[change == "date" ? "TransactionAt" : "TransferId"] = "bad";
@@ -88,7 +101,7 @@ public sealed partial class TransferListApiTests
         Assert.Equal("invalid_cursor", (await TransferPage(f, "month=all&q=&cursor=" + Uri.EscapeDataString(transfer), 400))["code"]!.GetValue<string>());
         Assert.Equal("invalid_cursor", (await TransferPage(f, "month=all&cursor=" + Uri.EscapeDataString(receipt), 400))["code"]!.GetValue<string>());
         Assert.Equal("invalid_cursor", (await ListPage(f, "month=all&cursor=" + Uri.EscapeDataString(transfer), 400))["code"]!.GetValue<string>());
-        var protector = f.App.Factory.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("Monetail.TransferList.Cursor.v1");
+        var protector = f.App.Factory.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("Monetail.TransferList.Cursor.v2");
         var payload = JsonNode.Parse(protector.Unprotect(transfer))!.AsObject(); Assert.Equal(f.Ledger, payload["LedgerId"]!.GetValue<string>());
         Assert.Equal(64, payload["Conditions"]!.GetValue<string>().Length); Assert.Equal(before, f.Snapshot());
     }
