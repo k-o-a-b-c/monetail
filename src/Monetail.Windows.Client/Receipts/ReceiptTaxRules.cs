@@ -1,3 +1,4 @@
+using Monetail.Domain.Receipts;
 using Monetail.Windows.Client.Transport;
 
 namespace Monetail.Windows.Client.Receipts;
@@ -10,22 +11,33 @@ public static class ReceiptTaxRules
     public static IReadOnlyList<ReceiptTaxSelection> Candidates(TaxRatesInfo history, DateOnly? day)
     {
         ArgumentNullException.ThrowIfNull(history);
-        return new[] { ReceiptTaxSelection.Exempt }.Concat(day is DateOnly date
-            ? history.Rates.Where(r => r.IsValidOn(date) && r.Rate is not null).Select(r => r.Rate!.Value)
-                .Distinct().Order().Select(ReceiptTaxSelection.Taxed) : []).ToArray();
+        return day is DateOnly date
+            ? ReceiptTaxRates.TaxedOn(date, Periods(history)).Order().Select(ReceiptTaxSelection.Taxed).Prepend(ReceiptTaxSelection.Exempt).ToArray()
+            : [ReceiptTaxSelection.Exempt];
     }
+
     public static ReceiptTaxSelection Initial(TaxRatesInfo history, string categoryCode, DateOnly? day)
     {
         ArgumentNullException.ThrowIfNull(history);
-        if (categoryCode == "Exempt") return ReceiptTaxSelection.Exempt;
-        var row = day is DateOnly date ? history.Rates.FirstOrDefault(r => r.TaxCategoryCode == categoryCode && r.IsValidOn(date)) : null;
-        return row is null ? ReceiptTaxSelection.Unselected : row.Rate is decimal rate ? ReceiptTaxSelection.Taxed(rate) : ReceiptTaxSelection.Exempt;
+        var (selected, rate) = ReceiptTaxRates.InitialOn(categoryCode, day, Periods(history));
+        return !selected ? ReceiptTaxSelection.Unselected
+            : rate is decimal taxed ? ReceiptTaxSelection.Taxed(taxed) : ReceiptTaxSelection.Exempt;
     }
-    public static ReceiptTaxValidity Check(TaxRatesInfo? history, DateOnly? day, ReceiptTaxSelection value)
+
+    public static ReceiptTaxValidity Check(TaxRatesInfo? history, DateOnly? day, ReceiptTaxSelection value) =>
+        Check(TaxedOn(history, day), value);
+
+    internal static IReadOnlySet<decimal>? TaxedOn(TaxRatesInfo? history, DateOnly? day) =>
+        history is not null && day is DateOnly date ? ReceiptTaxRates.TaxedOn(date, Periods(history)) : null;
+
+    internal static ReceiptTaxValidity Check(IReadOnlySet<decimal>? rates, ReceiptTaxSelection value)
     {
         if (!value.IsSelected) return ReceiptTaxValidity.Unselected;
         if (value.Rate is null) return ReceiptTaxValidity.Valid;
-        if (history is null || day is null) return ReceiptTaxValidity.Unknown;
-        return history.Rates.Any(r => r.IsValidOn(day.Value) && r.Rate == value.Rate) ? ReceiptTaxValidity.Valid : ReceiptTaxValidity.NeedsReselection;
+        if (rates is null) return ReceiptTaxValidity.Unknown;
+        return ReceiptTaxRates.IsAllowed(value.Rate, rates) ? ReceiptTaxValidity.Valid : ReceiptTaxValidity.NeedsReselection;
     }
+
+    private static IEnumerable<TaxRatePeriod> Periods(TaxRatesInfo history) =>
+        history.Rates.Select(row => new TaxRatePeriod(row.TaxCategoryCode, row.ValidFrom, row.ValidTo, row.Rate));
 }

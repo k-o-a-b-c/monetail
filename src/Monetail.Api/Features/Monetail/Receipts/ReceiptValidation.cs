@@ -20,10 +20,8 @@ public static class ReceiptValidation
 
     private sealed class MasterChecks(ReceiptMasterData masters) : Shared.IReceiptValidationChecks
     {
-        private HashSet<decimal> rates = null!;
-        public void Initialize(DateOnly day) => rates = masters.TaxPeriods
-            .Where(period => period.ValidFrom <= day && (period.ValidTo is null || day <= period.ValidTo))
-            .Where(period => period.Rate is not null).Select(period => period.Rate!.Value).ToHashSet();
+        private IReadOnlySet<decimal> rates = null!;
+        public void Initialize(DateOnly day) => rates = Shared.ReceiptTaxRates.TaxedOn(day, masters.TaxPeriods);
         public void ValidateCategory(Guid categoryId, string field)
         {
             if (!masters.CategoryIncomeExpenses.TryGetValue(categoryId, out var found) || !Enum.IsDefined(found))
@@ -31,8 +29,7 @@ public static class ReceiptValidation
         }
         public void ValidateTaxRate(decimal? taxRate, string field)
         {
-            // 非課税は常に別候補。課税0%は取引日に適用される履歴が必要。
-            if (taxRate is decimal rate && !rates.Contains(rate))
+            if (!Shared.ReceiptTaxRates.IsAllowed(taxRate, rates))
                 throw Shared.ReceiptValidation.Invalid(field, "取引日に適用される税率を選択してください。");
         }
         public void ValidateExpenseType(Guid categoryId, string expenseType, string field)

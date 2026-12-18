@@ -36,6 +36,19 @@ public sealed partial class ReceiptEditorStateTests
         Assert.Equal(ReceiptTaxValidity.Unknown, ReceiptTaxRules.Check(history, null, ReceiptTaxSelection.Taxed(10)));
     }
     [Fact]
+    public void TaxRulesDistinguishUnavailableHistoryFromNonTaxableAndZero()
+    {
+        var history = History(new TaxRateInfo("Standard", TaxDay, TaxDay, 0));
+        Assert.Equal(new[] { ReceiptTaxSelection.Exempt }, ReceiptTaxRules.Candidates(history, null));
+        Assert.False(ReceiptTaxRules.Initial(history, "Standard", null).IsSelected);
+        Assert.Equal(ReceiptTaxValidity.Unselected, ReceiptTaxRules.Check(null, null, ReceiptTaxSelection.Unselected));
+        Assert.Equal(ReceiptTaxValidity.Valid, ReceiptTaxRules.Check(null, null, ReceiptTaxSelection.Exempt));
+        Assert.Equal(ReceiptTaxValidity.Unknown, ReceiptTaxRules.Check(null, TaxDay, ReceiptTaxSelection.Taxed(0)));
+        Assert.Equal(ReceiptTaxValidity.Valid, ReceiptTaxRules.Check(history, TaxDay, ReceiptTaxSelection.Taxed(0)));
+        Assert.Equal(ReceiptTaxValidity.NeedsReselection, ReceiptTaxRules.Check(history, TaxDay.AddDays(1), ReceiptTaxSelection.Taxed(0)));
+    }
+
+    [Fact]
     public void FormalDisplayIgnoresUnappliedDraftButOriginalCalculationEntryStillRejectsIt()
     {
         var editor = New(); editor.AddCategory(Category); Fill(editor); editor.ApplyDraft();
