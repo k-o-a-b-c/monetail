@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Monetail.Api.Features.Monetail.Receipts;
+using ParsedReceipt = Monetail.Calculations.Receipts.ParsedReceipt;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
@@ -30,9 +31,10 @@ public sealed partial class LedgerManagementService
         }
     }
 
-    private static bool ReceiptUnchanged(ReceiptPayload input, ReceiptGraph old, TaxInclusionMode inclusion, TaxRoundingMode rounding, RecurrenceUnit? recurrence)
+    private static bool ReceiptUnchanged(ReceiptPayload input, ParsedReceipt parsed, ReceiptGraph old, TaxInclusionMode inclusion, TaxRoundingMode rounding, RecurrenceUnit? recurrence)
     {
-        var r = old.Root; var c = input.Calculation; var parsed = ReceiptValidation.Parse(c);
+        var r = old.Root;
+        var c = input.Calculation;
         if (r.TransactionAt != parsed.TransactionAt || r.ShopName != c.ShopName || r.ShopLocation != c.ShopLocation || r.PaymentMethodId != input.PaymentMethodId ||
             r.TaxInclusionMode != inclusion || r.TaxRoundingMode != rounding || r.RecurrenceInterval != c.RecurrenceInterval ||
             r.RecurrenceUnit != recurrence || ReceiptPayload.NormalizeMemo(r.Memo) != input.Memo || old.Groups.Length != input.Groups.Length || old.Details.Length != input.Groups.Sum(g => g.Details.Length)) return false;
@@ -52,9 +54,8 @@ public sealed partial class LedgerManagementService
         return true;
     }
 
-    private async Task SaveReceiptChildrenAsync(Guid ledger, Guid receipt, ReceiptPayload input, ReceiptGraph? old, CancellationToken token)
+    private async Task SaveReceiptChildrenAsync(Guid ledger, Guid receipt, ReceiptPayload input, ParsedReceipt parsed, ReceiptGraph? old, CancellationToken token)
     {
-        var parsed = ReceiptValidation.Parse(input.Calculation);
         var keep = input.Groups.SelectMany(g => g.Details).Where(d => d.Id is not null).Select(d => d.Id!.Value).ToHashSet();
         var removed = old?.Details.Where(d => !keep.Contains(d.Id)).Select(d => d.Id).ToArray() ?? [];
         if (removed.Length > 0)
