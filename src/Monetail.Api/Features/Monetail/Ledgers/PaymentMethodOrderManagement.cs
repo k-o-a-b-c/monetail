@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;
 using Monetail.Domain.Masters;
@@ -18,26 +17,23 @@ public sealed partial class LedgerManagementService
                 .SingleOrDefaultAsync(row => row.LedgerId == id && row.Id == owner, token) ?? throw Missing();
             var revision = input.Uuid("revision");
             if (person.PaymentOrderRevision != revision) throw Conflict(await PaymentOrderAsync(id, owner, actor, token));
-            if (input.Value("paymentMethodIds").ValueKind != JsonValueKind.Array)
-                throw LedgerPayload.Bad("支払方法の一覧を指定してください。", "paymentMethodIds");
-            var ids = new List<Guid>();
-            foreach (var value in input.Value("paymentMethodIds").EnumerateArray())
-            {
-                if (value.ValueKind != JsonValueKind.String || !Guid.TryParse(value.GetString(), out var key) || key == Guid.Empty)
-                    throw LedgerPayload.Bad("支払方法の一覧を確認してください。", "paymentMethodIds");
-                ids.Add(key);
-            }
-            var rows = await context.Set<LedgerPaymentMethod>().Where(row => row.LedgerId == id && row.OwnerPersonId == owner).ToArrayAsync(token);
-            if (MasterOrder.Evaluate(rows.Select(row => row.Id).ToArray(), ids) == MasterOrderDecision.Invalid)
+            var ids = input.UuidList("paymentMethodIds", "支払方法の一覧を指定してください。", "支払方法の一覧を確認してください。");
+            var rows = await context.Set<LedgerPaymentMethod>().Where(row => row.LedgerId == id && row.OwnerPersonId == owner)
+                .OrderBy(row => row.DisplayOrder).ThenBy(row => row.Id).ToArrayAsync(token);
+            var decision = MasterOrder.Evaluate(rows.Select(row => row.Id).ToArray(), ids);
+            if (decision == MasterOrderDecision.Invalid)
                 throw LedgerPayload.Bad("対象人物の全支払方法を重複なく指定してください。", "paymentMethodIds");
-            // 同じ並びでも、人物編集版・支払方法の行版と独立した対象所有者の順序版を原子的に更新する。
-            var count = await context.Set<LedgerPerson>()
-                .Where(row => row.LedgerId == id && row.Id == owner && row.PaymentOrderRevision == revision)
-                .ExecuteUpdateAsync(set => set.SetProperty(row => row.PaymentOrderRevision, Version()), token);
-            if (count != 1) throw Conflict(await PaymentOrderAsync(id, owner, actor, token));
-            var positions = ids.Select((key, index) => (key, index)).ToDictionary(value => value.key, value => value.index);
-            foreach (var row in rows) row.DisplayOrder = positions[row.Id];
-            await context.SaveChangesAsync(token);
+            if (decision == MasterOrderDecision.Changed)
+            {
+                var count = await context.Set<LedgerPerson>()
+                    .Where(row => row.LedgerId == id && row.Id == owner && row.PaymentOrderRevision == revision)
+                    .ExecuteUpdateAsync(set => set.SetProperty(row => row.PaymentOrderRevision, Version()), token);
+                if (count != 1) throw Conflict(await PaymentOrderAsync(id, owner, actor, token));
+                var positions = ids.Select((key, index) => (key, index)).ToDictionary(value => value.key, value => value.index);
+                foreach (var row in rows)
+                    row.DisplayOrder = positions[row.Id];
+                await context.SaveChangesAsync(token);
+            }
             var result = await PaymentsAsync(id, actor, token);
             await PaymentAccessAsync(id, owner, actor, token);
             return result;

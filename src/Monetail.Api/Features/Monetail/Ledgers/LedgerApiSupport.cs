@@ -72,6 +72,22 @@ public sealed class LedgerPayload(JsonElement root)
         if (value.ValueKind != JsonValueKind.String) throw Bad("文字列を指定してください。", name);
         return value.GetString()!;
     }
+    internal List<Guid> UuidList(string name, string notArray, string invalidItem)
+    {
+        var array = Value(name);
+        if (array.ValueKind != JsonValueKind.Array)
+            throw Bad(notArray, name);
+
+        var ids = new List<Guid>();
+        foreach (var value in array.EnumerateArray())
+        {
+            if (value.ValueKind != JsonValueKind.String || !Guid.TryParse(value.GetString(), out var id) || id == Guid.Empty)
+                throw Bad(invalidItem, name);
+            ids.Add(id);
+        }
+        return ids;
+    }
+
     public Guid Uuid(string name)
     {
         if (!Guid.TryParse(Text(name), out var id) || id == Guid.Empty) throw Bad("有効な識別子を指定してください。", name);

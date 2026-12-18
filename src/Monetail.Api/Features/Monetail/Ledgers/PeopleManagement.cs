@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -91,14 +90,7 @@ public sealed partial class LedgerManagementService
         {
             var ledger = await context.Set<Ledger>().SingleAsync(row => row.Id == id, token);
             if (ledger.PeopleOrderRevision != input.Uuid("revision")) throw Conflict(await PeopleAsync(id, actor, token));
-            if (input.Value("personIds").ValueKind != JsonValueKind.Array) throw LedgerPayload.Bad("人物の一覧を指定してください。", "personIds");
-            var ids = new List<Guid>();
-            foreach (var value in input.Value("personIds").EnumerateArray())
-            {
-                if (value.ValueKind != JsonValueKind.String || !Guid.TryParse(value.GetString(), out var key) || key == Guid.Empty)
-                    throw LedgerPayload.Bad("人物の一覧を確認してください。", "personIds");
-                ids.Add(key);
-            }
+            var ids = input.UuidList("personIds", "人物の一覧を指定してください。", "人物の一覧を確認してください。");
             var people = await context.Set<LedgerPerson>().Where(row => row.LedgerId == id).ToArrayAsync(token);
             var currentOrder = people.OrderBy(person => person.DisplayOrder).ThenBy(person => person.Id).Select(person => person.Id).ToArray();
             var decision = MasterOrder.Evaluate(currentOrder, ids);

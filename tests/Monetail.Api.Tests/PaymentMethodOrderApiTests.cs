@@ -51,17 +51,30 @@ public sealed partial class PaymentMethodApiTests
     }
 
     [Theory]
-    [InlineData(0)] [InlineData(1)] [InlineData(3)]
-    public async Task OrderSameSequenceIncludingEmptyAlwaysAdvancesOnlyOrderVersion(int count)
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(3, false)]
+    [InlineData(3, true)]
+    public async Task OrderSameSequenceIncludingEmptyPreservesPositionsAndEveryVersion(int count, bool ties)
     {
-        await using var f = await Fixture.Create(); var ids = new List<string>();
-        for (var i = 0; i < count; i++) ids.Add(PaymentId(await f.Payment("方法" + i)));
-        var previous = f.OwnerVersion(); var other = f.OwnerVersion(f.Other);
-        await Order(f, ids.ToArray()); var first = f.OwnerVersion();
-        Assert.NotEqual(previous, first); Assert.NotEqual(Guid.Empty, Guid.Parse(first));
-        await Order(f, ids.ToArray()); Assert.NotEqual(first, f.OwnerVersion()); Assert.Equal(other, f.OwnerVersion(f.Other));
-        var before = f.Snapshot(); var stale = await Order(f, ids.ToArray(), first, 409);
-        AssertOrderLatest(stale, f.Owner, f.OwnerVersion(), ids.ToArray()); Assert.Equal(before, f.Snapshot());
+        await using var f = await Fixture.Create();
+        for (var i = 0; i < count; i++)
+            await f.Payment("方法" + i);
+
+        var position = ties ? "7" : "display_order * 2 + 7";
+        f.App.Database.Execute($"UPDATE ledger_payment_methods SET display_order={position} WHERE owner_person_id='{DbUuid(f.Owner)}'");
+        var state = await f.Call("GET");
+        var ids = state.GetProperty("paymentMethods").EnumerateArray().Select(PaymentId).ToArray();
+        Assert.Equal(count, ids.Length);
+        var before = f.Snapshot();
+        var version = f.OwnerVersion();
+
+        await Order(f, ids, version);
+        Assert.Equal(before, f.Snapshot());
+
+        var stale = await Order(f, ids, Guid.NewGuid().ToString("N"), 409);
+        AssertOrderLatest(stale, f.Owner, version, ids);
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]
@@ -123,8 +136,12 @@ public sealed partial class PaymentMethodApiTests
     [Fact]
     public async Task OrderConcurrentOldVersionOnlyOneSucceeds()
     {
-        await using var f = await Fixture.Create(); var a = PaymentId(await f.Payment()); var b = PaymentId(await f.Payment("カード")); var revision = f.OwnerVersion();
-        var inputs = new[] { new[] { a, b }, new[] { b, a } };
+        await using var f = await Fixture.Create();
+        var a = PaymentId(await f.Payment());
+        var b = PaymentId(await f.Payment("カード"));
+        var c = PaymentId(await f.Payment("現金"));
+        var revision = f.OwnerVersion();
+        var inputs = new[] { new[] { a, c, b }, new[] { b, a, c } };
         var responses = await Task.WhenAll(inputs.Select(ids => f.Client.PutAsJsonAsync(f.Root + "/order", new { ownerPersonId = f.Owner, revision, paymentMethodIds = ids })));
         try
         {
@@ -141,10 +158,14 @@ public sealed partial class PaymentMethodApiTests
     [Fact]
     public async Task OrderDbConditionRejectsWriteEvenWhenLoadedVersionMatched()
     {
-        await using var f = await Fixture.Create(); var row = await f.Payment();
+        await using var f = await Fixture.Create();
+        var a = PaymentId(await f.Payment());
+        var b = PaymentId(await f.Payment("カード"));
         f.App.Database.Execute("CREATE TRIGGER stop_order BEFORE UPDATE OF payment_order_revision ON ledger_people BEGIN SELECT RAISE(IGNORE); END");
-        var before = f.Snapshot(); var result = await Order(f, [PaymentId(row)], status: 409);
-        AssertOrderLatest(result, f.Owner, f.OwnerVersion(), [PaymentId(row)]); Assert.Equal(before, f.Snapshot());
+        var before = f.Snapshot();
+        var result = await Order(f, [b, a], status: 409);
+        AssertOrderLatest(result, f.Owner, f.OwnerVersion(), [a, b]);
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Fact]
