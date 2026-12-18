@@ -1,3 +1,4 @@
+using Monetail.Domain.Receipts;
 using Monetail.Windows.Authentication;
 using System.Net;
 using Monetail.Windows.Client.Ledgers;
@@ -56,7 +57,7 @@ public sealed partial class MonetailApiClient
         foreach (var detail in receipt.Groups.SelectMany(group => group.Details))
         {
             if (detail is null || !ids.Add(detail.DetailId) || detail.DisplayOrder < 0 || detail.Name is not { Length: <= 100 } || detail.Quantity <= 0 ||
-                detail.DiscountRate is < 0 or > 100 || detail.ExpenseType is not ("Fixed" or "Variable" or "Excluded") ||
+                detail.DiscountRate is < 0 or > 100 || !ReceiptExpenseType.IsKnown(detail.ExpenseType) ||
                 detail.OccurrenceType is not ("Regular" or "Irregular" or "Temporary") || detail.PersonIds is null ||
                 detail.PersonIds.Distinct().Count() != detail.PersonIds.Length) throw new ApiConnectionException();
         }

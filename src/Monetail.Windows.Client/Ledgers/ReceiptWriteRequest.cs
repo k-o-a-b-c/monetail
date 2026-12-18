@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json.Serialization;
+using Monetail.Domain.Receipts;
 using Monetail.Windows.Client.Transport;
 
 namespace Monetail.Windows.Client.Ledgers;
@@ -87,7 +88,7 @@ public sealed class ReceiptWriteRequest
         static void Check(bool valid, string field) { if (!valid) throw new ReceiptInputException(field, "入力内容を確認してください。"); }
         Check(row.DisplayOrder >= 0, field + ".displayOrder"); Check(row.Name is { Length: <= 100 }, field + ".name");
         Check(row.Quantity > 0, field + ".quantity"); Check(row.DiscountRate is >= 0 and <= 100, field + ".discountRate");
-        Check(row.ExpenseType is "Fixed" or "Variable" or "Excluded", field + ".expenseType");
+        Check(ReceiptExpenseType.IsKnown(row.ExpenseType), field + ".expenseType");
         Check(row.OccurrenceType is "Regular" or "Irregular" or "Temporary", field + ".occurrenceType");
         Check(row.PersonIds is not null, field + ".personIds"); var people = new HashSet<Guid>();
         for (var k = 0; k < row.PersonIds!.Count; k++) { var person = row.PersonIds[k]; ReceiptQueries.Id(person, field + $".personIds[{k}]"); Check(people.Add(person), field + $".personIds[{k}]"); }
