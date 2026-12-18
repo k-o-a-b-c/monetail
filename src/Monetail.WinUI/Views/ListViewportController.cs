@@ -93,12 +93,18 @@ internal sealed class ListViewportController
     {
         if (model is not { IsFindingSaved: true, SelectedItem: { } selected })
             return;
-        owner.DispatcherQueue.TryEnqueue(() =>
+        owner.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
         {
             if (!ReferenceEquals(current(), model) || !ReferenceEquals(model.SelectedItem, selected))
                 return;
+
+            // 保存行を含むページへ差し替えた後のレイアウトで、行の位置を決める。
+            list.UpdateLayout();
+            if (!ReferenceEquals(current(), model) || !ReferenceEquals(model.SelectedItem, selected))
+                return;
+
             IgnoreUserScroll();
-            list.ScrollIntoView(selected);
+            list.ScrollIntoView(selected, ScrollIntoViewAlignment.Leading);
         });
     }
 

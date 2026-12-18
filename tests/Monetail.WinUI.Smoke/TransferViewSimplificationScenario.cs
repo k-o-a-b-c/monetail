@@ -169,7 +169,9 @@ public partial class App
             await model.ShowSavedAsync(new("all"), id);
             try
             {
-                await Wait(() => list.SelectedItem is not null && list.ContainerFromItem(list.SelectedItem) is FrameworkElement { IsLoaded: true, ActualHeight: > 0 } item &&
+                await Wait(() => model.SelectedTransferId == id && list.SelectedItem is { } selected &&
+                    ReferenceEquals(model.SelectedItem, selected) &&
+                    list.ContainerFromItem(selected) is FrameworkElement { IsLoaded: true, ActualHeight: > 0 } item &&
                     item.TransformToVisual(scroll).TransformPoint(new Point()).Y >= 0 &&
                     item.TransformToVisual(scroll).TransformPoint(new Point()).Y < scroll.ViewportHeight);
             }
