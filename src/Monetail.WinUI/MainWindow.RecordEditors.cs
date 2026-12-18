@@ -89,7 +89,7 @@ public sealed partial class MainWindow
             model.ActionRequested += action => action switch
             {
                 ReceiptEditorAction.Back => BackFromReceiptEditorAsync(),
-                ReceiptEditorAction.RetryMasters => RetryReceiptMastersAsync(),
+                ReceiptEditorAction.RetryMasters => RetryWorkspaceRecoveryAsync(),
                 _ => ReportReceiptCategoryErrorAsync()
             };
             NavigateReceiptEditor(model);
@@ -164,7 +164,6 @@ public sealed partial class MainWindow
         CancelReceiptOpening();
         return true;
     }
-    private Task RetryReceiptMastersAsync() => RetryWorkspaceRecoveryAsync();
 
     private CancellationTokenSource? transferOpening;
     private Guid? transferOpenRetry;

@@ -67,9 +67,9 @@ flowchart LR
 
 ### 認証機能内の責務
 
-- Webホストは `AddAuthenticationWeb(configuration, application)` に構成とアプリ識別情報を渡す。デスクトップOAuthは既定で有効とし、ブラウザー専用ホストは `enableDesktopOAuth: false` を指定する。登録方式・パスキー・デスクトップOAuthの設定の読み込みは認証ライブラリにまとめる。登録方式とデスクトップOAuthの設定型は内部に置き、ホストは個別の設定オブジェクトを組み立てない。管理CLIの認証ストア登録と、招待リンク生成用の固定Origin読み込みはWeb認証の組み立てから独立させる。
+- Webホストは `AddAuthenticationWeb(configuration, application)` に構成とアプリ識別情報を渡す。デスクトップOAuthは既定で有効とし、ブラウザー専用ホストは `enableDesktopOAuth: false` を指定し、OAuthの証明書・スコープ・認可・トークン・メタデータ経路を使用しない。Authorization付きの要求をCookie認証に切り替えない。登録方式・パスキー・デスクトップOAuthの設定の読み込みは認証ライブラリにまとめる。登録方式とデスクトップOAuthの設定型は内部に置き、ホストは個別の設定オブジェクトを組み立てない。管理CLIの認証ストア登録と、招待リンク生成用の固定Origin読み込みはWeb認証の組み立てから独立させる。
 - パスキー設定からホストに公開するのは固定HTTPSオリジンだけとする。WebホストはDIから取得した `PasskeySettings.Origin` をリンク生成に使い、管理CLIは `PasskeySettings.ReadOrigin()` でオリジンだけを検証できる。RP ID、鍵の保存先、信頼するプロキシの詳細は認証ライブラリの内部に置く。
-- ブラウザー専用ホストは `AddAuthenticationWeb(configuration, application, enableDesktopOAuth: false)` を使う。デスクトップOAuthの証明書とスコープは不要で、認可・トークン・メタデータ経路を登録しない。`Authorization` 付きの要求をCookie認証には切り替えない。既定およびMonetailは従来どおりデスクトップOAuthを有効にし、DB構成も変えない。
+- ブラウザー用の標準WebAuthn変換と本人情報の応答検証は、認証ライブラリが配信する `PasskeyClient.js` に置く。認証画面とホスト側の家計簿招待画面で共用する。画面は本人確認完了後に元の操作へ戻り、書込は利用者の明示操作から開始する。対応状況は[Web画面台帳](../specs/web/screen-inventory.md)を参照する。
 - 業務APIは認証済みセッションを `http.GetCurrentSession()` で取得し、認証前・未認証も扱う回数制限などでは `http.TryGetCurrentSession(out …)` を使う。どちらも認証処理がその要求で検証した結果を読み、トークンやDBを再検証しない。`CurrentSession` が公開する認証情報は読み取り専用の `AuthUserId` と `DisplayName` のみで、保存用の `AuthSession` と `AuthDbContext.Sessions` は認証ライブラリの内部に置く。エンドポイントの認証要求と、家計簿への参加・権限判定は従来どおり各ルートと業務側で行う。
 - ホストは保護ルートに `RequireCookieCsrfProtection()` を指定し、認証・認可と業務応答の整形はホスト側に残す。業務HTTP境界が本文の拒否・展開より先に検証する場合は `CheckCookieCsrfBeforeBodyAsync()` を使う。両方で同じ検証結果を再利用し、フィルターの型は認証ライブラリの内部に置く。
 - 認証・管理・OAuth経路の本文上限は認証ライブラリが持つ。Monetailの業務HTTP境界は自身の上限を `MapAuthenticationWeb()` に渡し、非圧縮の書込要求には従来と同じ箇所で適用する。業務の圧縮要求では受信・展開後とも同じ業務上限を適用する。数値と拒否順は[共通HTTP契約](../specs/api/common/http.md)のままとする。

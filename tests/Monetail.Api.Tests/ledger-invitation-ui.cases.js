@@ -6,7 +6,7 @@ const passkeyClient=fs.readFileSync(path.join(authPages,'PasskeyClient.js'),'utf
 const account='11111111-1111-4111-8111-111111111111', ledger='22222222-2222-4222-8222-222222222222', token='S'.repeat(43);
 const flush=()=>new Promise(setImmediate);
 async function page({storage=new Map(),hash='#token='+token,pending=false,preview='valid',fail=false,logged=true,broken=false,previewFail=false,previewCode=null,invalidPreviewBody=false,acceptStatus=200}={}) {
- const elements=new Map(),calls=[],moves=[];let who=account,checkStatus=200;
+ const elements=new Map(),calls=[],moves=[];let who=account,checkStatus=200,expiry='2030-01-01T00:00:00Z';
  if(pending)storage.set('monetail.ledgerInvitation',JSON.stringify({token,pending:{accountId:account,ledgerId:ledger}}));
  const el=id=>{if(!elements.has(id))elements.set(id,{hidden:false,textContent:'',disabled:false,handlers:{},addEventListener(n,f){this.handlers[n]=f;}});return elements.get(id);};
  const location={hash,search:'',origin:'https://monetail.example.test',assign(v){moves.push(v);}};
@@ -15,7 +15,7 @@ async function page({storage=new Map(),hash='#token='+token,pending=false,previe
  const reply=(status,data)=>({status,ok:status>=200&&status<300,json:async()=>data});
  const ctx=vm.createContext({window,document:{getElementById:el,querySelectorAll:()=>[]},location,history:{replaceState(a,b,url){assert.equal(url,'/ledger-invitation');location.hash='';}},sessionStorage,URL,URLSearchParams,Uint8Array,atob,btoa,
  async fetch(url,options={}){assert.equal(location.hash,'');assert.ok(!url.includes(token));calls.push({url,options});
- if(url==='/auth/me')return reply(logged?200:401,{authUserId:who});
+ if(url==='/auth/me')return reply(logged?200:401,{authUserId:who,displayName:'本人',isGlobalAdmin:false,expiresAtUtc:expiry,verifiedAtUtc:'2026-01-01T00:00:00Z'});
  if(url==='/auth/csrf')return reply(200,{token:'csrf'});
  if(url.endsWith('/preview') && previewFail)throw Error('offline');
  if(url.endsWith('/preview') && invalidPreviewBody)return {status:preview,ok:false,json:async()=>{throw new SyntaxError();}};
@@ -24,7 +24,7 @@ async function page({storage=new Map(),hash='#token='+token,pending=false,previe
  return reply(checkStatus,{ledgerId:ledger});}});
  vm.runInContext(passkeyClient,ctx);
  vm.runInContext(fs.readFileSync(path.join(pages,'LedgerInvitation.js'),'utf8'),ctx);
- await flush();return {el,calls,moves,storage,click:async id=>{await el(id).handlers.click();await flush();},account(v){who=v;},check(v){checkStatus=v;}};
+ await flush();return {el,calls,moves,storage,click:async id=>{await el(id).handlers.click();await flush();},account(v){who=v;},expiry(v){expiry=v;},check(v){checkStatus=v;}};
 }
 test('参加は明示操作だけ、完了は同じ画面に継続表示しトークンを消す',async()=>{const p=await page();assert.equal(p.el('ledger-name').textContent,'<家計簿>');assert.equal(p.calls.filter(c=>c.url.endsWith('/accept')).length,0);await p.click('accept');assert.match(p.el('message').textContent,/Windows版/);assert.equal(p.storage.size,0);assert.equal(p.moves.length,0);});
 for(const status of ['already_member',400,404,409])test('参加済み・利用不可はトークンを削除:'+status,async()=>{const p=await page({preview:status});assert.equal(p.storage.size,0);assert.equal(p.el('accept').hidden,true);});
@@ -86,4 +86,11 @@ for(const acceptStatus of [401,409,503])test('参加エラーは結果不明の�
  const p=await page({acceptStatus});await p.click('accept');
  assert.equal(p.el('message').textContent,acceptStatus===401?'ログインしてから参加状況を確認してください。':'参加できたか確認できませんでした。');
  assert.ok(JSON.parse(p.storage.get('monetail.ledgerInvitation')).pending);
+});
+
+
+test('参加直前の本人情報が不正なら旧本人のまま参加しない',async()=>{
+ const p=await page();p.expiry(null);await p.click('accept');
+ assert.equal(p.calls.some(c=>c.url.endsWith('/accept')),false);
+ assert.equal(p.storage.size,1);
 });
