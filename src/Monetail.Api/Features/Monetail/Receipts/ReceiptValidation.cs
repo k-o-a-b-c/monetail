@@ -18,7 +18,6 @@ public static class ReceiptValidation
     private sealed class MasterChecks(ReceiptMasterData masters) : Shared.IReceiptValidationChecks
     {
         private HashSet<decimal> rates = null!;
-        private IncomeExpenseKind? kind;
         public void Initialize(DateOnly day) => rates = masters.TaxPeriods
             .Where(period => period.ValidFrom <= day && (period.ValidTo is null || day <= period.ValidTo))
             .Where(period => period.Rate is not null).Select(period => period.Rate!.Value).ToHashSet();
@@ -26,7 +25,6 @@ public static class ReceiptValidation
         {
             if (!masters.CategoryIncomeExpenses.TryGetValue(categoryId, out var found) || !Enum.IsDefined(found))
                 throw Invalid(field, "科目を確認してください。");
-            kind = found;
         }
         public void ValidateTaxRate(decimal? taxRate, string field)
         {
@@ -36,7 +34,7 @@ public static class ReceiptValidation
         }
         public void ValidateExpenseType(Guid categoryId, string expenseType, string field)
         {
-            if (kind == IncomeExpenseKind.Income && expenseType != "Excluded")
+            if (expenseType != "Excluded" && masters.CategoryIncomeExpenses[categoryId] == IncomeExpenseKind.Income)
                 throw Invalid(field, "収入科目の費用区分は対象外を指定してください。");
         }
     }
