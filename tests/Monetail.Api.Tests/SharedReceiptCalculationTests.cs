@@ -44,4 +44,27 @@ public sealed class SharedReceiptCalculationTests
         Assert.Equal(field, exception.Field); Assert.Equal(message, exception.Message);
         Assert.Equal(before, JsonSerializer.Serialize(input));
     }
+
+    [Theory]
+    [InlineData(false, "groups[1].details[0].expenseType")]
+    [InlineData(true, "groups[0].details[0].expenseType")]
+    public void ExpenseTypeUsesTheCategoryOfEachGroup(bool incomeFirst, string incomeField)
+    {
+        var categories = new Dictionary<Guid, IncomeExpenseKind>
+        {
+            [Category] = IncomeExpenseKind.Expense,
+            [OtherCategory] = IncomeExpenseKind.Income
+        };
+        var masters = new ReceiptMasterData(categories, [new(new(2026, 1, 1), null, 10m)]);
+        var expense = Group(Detail(100));
+        var income = GroupB(Detail(-200) with { ExpenseType = "Excluded" });
+        var valid = incomeFirst ? Input(income, expense) : Input(expense, income);
+        Assert.Equal(-90, ReceiptValidation.ValidateForSave(valid, masters).TotalAmount);
+
+        var invalidIncome = GroupB(Detail(-200));
+        var invalid = incomeFirst ? Input(invalidIncome, expense) : Input(expense, invalidIncome);
+        var error = Assert.Throws<ReceiptValidationException>(() => ReceiptValidation.ValidateForSave(invalid, masters));
+        Assert.Equal(incomeField, error.Field);
+        Assert.Equal("収入科目の費用区分は対象外を指定してください。", error.Message);
+    }
 }
