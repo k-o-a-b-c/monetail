@@ -3,6 +3,7 @@ using Monetail.Api.Features.Monetail.Receipts;
 using Monetail.Api.Features.Monetail.Taxes;
 using ParsedReceipt = Monetail.Domain.Receipts.ParsedReceipt;
 using SharedReceiptValidation = Monetail.Domain.Receipts.ReceiptValidation;
+using TaxRatePeriod = Monetail.Domain.Receipts.TaxRatePeriod;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
@@ -34,7 +35,7 @@ public sealed partial class LedgerManagementService
         if (!people.TryGetValue(payment.OwnerPersonId, out var owner)) throw Missing();
         if (!InPeriod(day, payment.ValidFrom, payment.ValidTo) || !InPeriod(day, owner.ValidFrom, owner.ValidTo))
             throw ReceiptMasterError("paymentMethodId", prior?.Root.PaymentMethodId == input.PaymentMethodId);
-        var periods = await context.Set<TaxRateHistory>().AsNoTracking().Select(row => new ReceiptTaxPeriod(row.ValidFrom, row.ValidTo, row.Rate)).ToArrayAsync(token);
+        var periods = await context.Set<TaxRateHistory>().AsNoTracking().Select(row => new TaxRatePeriod(row.TaxCategoryCode, row.ValidFrom, row.ValidTo, row.Rate)).ToArrayAsync(token);
         var master = new ReceiptMasterData(categories.ToDictionary(pair => pair.Key, pair => pair.Value.IncomeExpense), periods);
         // 金額・費用区分・税率の共通検証を使用し、DB参照の有効期間/所属と最初のfieldを統合する。
         ReceiptValidationException? common = null;

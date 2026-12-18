@@ -10,7 +10,8 @@ public sealed record ReceiptCalculationDisplay(ReceiptAmounts? Amounts, string? 
 {
     public static ReceiptCalculationDisplay Evaluate(ReceiptEditorState editor, TaxRatesInfo? history, DateOnly? day, bool headerConfirmed)
     {
-        var taxes = editor.Groups.SelectMany(g => g.Details).ToDictionary(d => d.Key, d => ReceiptTaxRules.Check(history, day, d.Values.Tax));
+        var rates = ReceiptTaxRules.TaxedOn(history, day);
+        var taxes = editor.Groups.SelectMany(g => g.Details).ToDictionary(d => d.Key, d => ReceiptTaxRules.Check(rates, d.Values.Tax));
         ReceiptCalculationDisplay Failed(string? field, string message) => new(null, field, message, taxes, new Dictionary<Guid, int>(), new Dictionary<Guid, int>());
         if (history is null) return Failed(null, "税率履歴を取得できていません。");
         if (day is null || !headerConfirmed) return Failed("transactionAt", "日時・周期の入力を確定してください。");

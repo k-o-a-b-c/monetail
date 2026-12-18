@@ -77,6 +77,7 @@ public sealed partial class ReceiptsClientTests
     [InlineData("detail", "wrongReceipt")] [InlineData("detail", "duplicatePerson")] [InlineData("detail", "decimalNumber")]
     [InlineData("detail", "decimalPrecision")] [InlineData("detail", "decimalWhitespace")] [InlineData("detail", "fractionalQuantity")]
     [InlineData("detail", "taxMode")] [InlineData("detail", "rounding")] [InlineData("detail", "period")] [InlineData("detail", "occurrence")]
+    [InlineData("detail", "expense")]
     [InlineData("suggestions", "missing")] [InlineData("suggestions", "nullName")] [InlineData("suggestions", "duplicateName")] [InlineData("suggestions", "hasMoreString")]
     [InlineData("autofill", "missing")] [InlineData("autofill", "emptyId")] [InlineData("autofill", "taxMode")] [InlineData("autofill", "period")]
     public async Task InvalidJsonOrWireTypesDoNotBecomeUsableData(string operation, string error)
@@ -109,6 +110,9 @@ public sealed partial class ReceiptsClientTests
                 case "taxMode": payload["taxInclusionMode"] = 2; break;
                 case "rounding": payload["taxRoundingMode"] = "round"; break;
                 case "period": payload["recurrenceInterval"] = 1; break;
+                case "expense":
+                    line["expenseType"] = "Unknown";
+                    break;
                 case "occurrence": line["occurrenceType"] = "Unknown"; break;
             }
         }

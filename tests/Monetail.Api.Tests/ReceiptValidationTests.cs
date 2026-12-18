@@ -175,7 +175,7 @@ public sealed class ReceiptValidationTests
     public void TaxHistoryPeriodBoundariesAreInclusiveAndUseTransactionDay(string at, bool valid)
     {
         var input = Input(Group(Detail(100))) with { TransactionAt = ReadTransactionAt(at) };
-        var masters = Masters(IncomeExpenseKind.Expense) with { TaxPeriods = [new(new(2026, 4, 1), new(2026, 9, 30), 10m)] };
+        var masters = Masters(IncomeExpenseKind.Expense) with { TaxPeriods = [new("Standard", new(2026, 4, 1), new(2026, 9, 30), 10m)] };
         if (valid) Assert.Equal(110, ReceiptValidation.ValidateForSave(input, masters).TotalAmount);
         else Assert.Equal("groups[0].details[0].taxRate", Assert.Throws<ReceiptValidationException>(() => ReceiptValidation.ValidateForSave(input, masters)).Field);
     }
@@ -187,7 +187,7 @@ public sealed class ReceiptValidationTests
         Assert.Equal(100, ReceiptValidation.ValidateForSave(Input(Group(Detail(100, null))), masters).TotalAmount);
         Assert.Throws<ReceiptValidationException>(() => ReceiptValidation.ValidateForSave(Input(Group(Detail(100, "0"))), masters));
         Assert.Throws<ReceiptValidationException>(() => ReceiptValidation.ValidateForSave(Input(Group(Detail(100))), masters));
-        masters = masters with { TaxPeriods = [new(new(2026, 1, 1), null, 0m)] };
+        masters = masters with { TaxPeriods = [new("Standard", new(2026, 1, 1), null, 0m)] };
         Assert.Equal(100, ReceiptValidation.ValidateForSave(Input(Group(Detail(100, "0"))), masters).TotalAmount);
     }
 
@@ -196,7 +196,7 @@ public sealed class ReceiptValidationTests
     {
         var input = Input(Group(Detail(100))) with { TransactionAt = ReadTransactionAt("2026-02-15T12:00:00") };
         var masters = Masters(IncomeExpenseKind.Expense) with { TaxPeriods = [
-            new(new(2026, 1, 1), new(2026, 1, 31), 10m), new(new(2026, 3, 1), null, 10m)] };
+            new("Standard", new(2026, 1, 1), new(2026, 1, 31), 10m), new("Standard", new(2026, 3, 1), null, 10m)] };
         Assert.Equal("groups[0].details[0].taxRate", Assert.Throws<ReceiptValidationException>(() => ReceiptValidation.ValidateForSave(input, masters)).Field);
     }
 
@@ -216,7 +216,7 @@ public sealed class ReceiptValidationTests
         try
         {
             CultureInfo.CurrentCulture = new("fr-FR");
-            var masters = Masters(IncomeExpenseKind.Expense) with { TaxPeriods = [new(new(2026, 1, 1), null, 8m), new(new(2026, 1, 1), null, 8.0m)] };
+            var masters = Masters(IncomeExpenseKind.Expense) with { TaxPeriods = [new("Standard", new(2026, 1, 1), null, 8m), new("Standard", new(2026, 1, 1), null, 8.0m)] };
             var result = ReceiptValidation.ValidateForSave(Input(Group(Detail(100, "08.00"), Detail(100, "8.0"))), masters);
             Assert.Single(result.TaxSubtotals); Assert.Equal(216, result.TotalAmount);
             // 最小桁のDecimalも入力として受理し、旧版と同じDecimal演算順で計算する。
@@ -229,7 +229,7 @@ public sealed class ReceiptValidationTests
     public void RemovedRateRejectsUnchangedInputWithoutRewritingItsRate()
     {
         var input = Input(Group(Detail(100))); var before = JsonSerializer.Serialize(input);
-        var masters = Masters(IncomeExpenseKind.Expense) with { TaxPeriods = [new(new(2026, 1, 1), null, 8m)] };
+        var masters = Masters(IncomeExpenseKind.Expense) with { TaxPeriods = [new("Standard", new(2026, 1, 1), null, 8m)] };
         Assert.Throws<ReceiptValidationException>(() => ReceiptValidation.ValidateForSave(input, masters));
         Assert.Equal(before, JsonSerializer.Serialize(input));
     }
@@ -245,7 +245,7 @@ public sealed class ReceiptValidationTests
         Reject(Input(Group(invalid, Detail(100) with { DiscountRate = ReadDecimal("invalid") })), "groups[0].details[0].quantity");
     }
 
-    private static ReceiptMasterData Masters(IncomeExpenseKind kind) => new(new Dictionary<Guid, IncomeExpenseKind> { [Category] = kind }, [new(new(2026, 1, 1), null, 10m)]);
+    private static ReceiptMasterData Masters(IncomeExpenseKind kind) => new(new Dictionary<Guid, IncomeExpenseKind> { [Category] = kind }, [new("Standard", new(2026, 1, 1), null, 10m)]);
     private static void Reject(ReceiptCalculationInput input, string field)
     {
         var before = JsonSerializer.Serialize(input);

@@ -12,5 +12,6 @@ public static class ReceiptExpenseType
         _ => false
     };
 
-    internal static bool IsKnown(string? expenseType) => expenseType is "Fixed" or "Variable" or Excluded;
+    /// <summary>明細で指定できる費用区分の値かを判定する。</summary>
+    public static bool IsKnown(string? expenseType) => expenseType is "Fixed" or "Variable" or Excluded;
 }

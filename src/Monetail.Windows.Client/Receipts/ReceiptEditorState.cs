@@ -1,3 +1,4 @@
+using Monetail.Domain.Receipts;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
 
@@ -123,7 +124,7 @@ public sealed class ReceiptEditorState
         var id = group.Rows.FirstOrDefault(d => d.Key == SelectedDetailKey)?.DetailId;
         var row = draft.Snapshot(id, 0, "detailDraft"); ReceiptWriteRequest.ValidateDetail(row, "detailDraft");
         var income = defaults(group.CategoryId, Header.TransactionAt).IncomeExpense;
-        if (income == "Income" && row.ExpenseType != "Excluded")
+        if (income is ("Income" or "Expense") && !ReceiptExpenseType.IsAllowed(income, row.ExpenseType))
             throw new ReceiptInputException("detailDraft.expenseType", "科目の収支区分に合う費用区分を選択してください。");
         validateDetail?.Invoke(row); return draft;
     }

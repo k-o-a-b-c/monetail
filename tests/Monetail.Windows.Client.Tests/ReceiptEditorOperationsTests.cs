@@ -16,6 +16,36 @@ public sealed partial class ReceiptEditorStateTests
         Assert.Single(first.Details); Assert.Single(second.Details); Assert.Equal("編集メモ", first.Memo); Assert.Equal("Variable", state.Draft!.ExpenseType);
         var snapshot = state.PrepareSave(ReceiptSaveKind.Register).Snapshot; Assert.Equal(2, snapshot.Groups.Count); Assert.Equal("編集メモ", snapshot.Groups[0].Memo);
     }
+    [Theory]
+    [InlineData(true, "Excluded", true)]
+    [InlineData(true, "Fixed", false)]
+    [InlineData(true, "Variable", false)]
+    [InlineData(false, "Excluded", true)]
+    [InlineData(false, "Fixed", true)]
+    [InlineData(false, "Variable", true)]
+    public void ApplyingDraftChecksExpenseTypeAgainstTheSelectedCategory(bool income, string expenseType, bool allowed)
+    {
+        var state = New();
+        state.AddCategory(income ? OtherCategory : Category);
+        var group = Assert.Single(state.Groups);
+        Fill(state);
+        var draft = state.Draft!;
+        draft.ExpenseType = expenseType;
+
+        if (allowed)
+        {
+            state.ApplyDraft();
+            Assert.Equal(expenseType, Assert.Single(group.Details).Values.ExpenseType);
+        }
+        else
+        {
+            var error = Assert.Throws<ReceiptInputException>(() => state.ApplyDraft());
+            Assert.Equal("detailDraft.expenseType", error.Field);
+            Assert.Empty(group.Details);
+            Assert.Same(draft, state.Draft);
+        }
+    }
+
     [Fact]
     public void UpdatePreservesIdsAndReuseOnlyDetachesTheFormUntilAdd()
     {

@@ -40,7 +40,7 @@ public sealed class SharedReceiptCalculationTests
         if (kind == "header") input = input with { TransactionAt = ReadTransactionAt("invalid") };
         var before = JsonSerializer.Serialize(input);
         var exception = Assert.Throws<ReceiptValidationException>(() => ReceiptValidation.ValidateForSave(input,
-            new(categories, [new(new(2026, 1, 1), null, 10m)])));
+            new(categories, [new("Standard", new(2026, 1, 1), null, 10m)])));
         Assert.Equal(field, exception.Field); Assert.Equal(message, exception.Message);
         Assert.Equal(before, JsonSerializer.Serialize(input));
     }
@@ -51,7 +51,7 @@ public sealed class SharedReceiptCalculationTests
         var at = new DateTime(2026, 11, 10, 12, 34, 56, DateTimeKind.Utc);
         var input = Input(Group(Detail(200) with { Quantity = 3, DiscountAmount = 100 })) with { TransactionAt = at };
         var masters = new ReceiptMasterData(new Dictionary<Guid, IncomeExpenseKind> { [Category] = IncomeExpenseKind.Expense },
-            [new(new(2026, 1, 1), null, 10m)]);
+            [new("Standard", new(2026, 1, 1), null, 10m)]);
 
         var amounts = ReceiptValidation.ValidateForSave(input, masters, out var parsed);
 
@@ -73,7 +73,7 @@ public sealed class SharedReceiptCalculationTests
             [Category] = IncomeExpenseKind.Expense,
             [OtherCategory] = IncomeExpenseKind.Income
         };
-        var masters = new ReceiptMasterData(categories, [new(new(2026, 1, 1), null, 10m)]);
+        var masters = new ReceiptMasterData(categories, [new("Standard", new(2026, 1, 1), null, 10m)]);
         var expense = Group(Detail(100));
         var income = GroupB(Detail(-200) with { ExpenseType = "Excluded" });
         var valid = incomeFirst ? Input(income, expense) : Input(expense, income);

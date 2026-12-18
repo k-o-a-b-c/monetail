@@ -15,6 +15,7 @@ public sealed partial class ReceiptsClientTests
     [InlineData("details", "groups[0].details")] [InlineData("quantity", "groups[0].details[0].quantity")]
     [InlineData("discount", "groups[0].details[0].discountRate")] [InlineData("order", "groups[0].details[0].displayOrder")]
     [InlineData("person", "groups[0].details[0].personIds[1]")] [InlineData("id", "groups[0].groupId")]
+    [InlineData("expense", "groups[0].details[0].expenseType")]
     [InlineData("period", "recurrenceUnit")] [InlineData("regular", "groups")]
     [InlineData("memo", "memo")] [InlineData("emojiMemo", "memo")]
     public void WriteInputRejectsInvalidValuesWithoutCorrection(string kind, string field)
@@ -26,6 +27,7 @@ public sealed partial class ReceiptsClientTests
             "memo" => input with { Memo = new string('a', 101) }, "emojiMemo" => input with { Memo = string.Concat(Enumerable.Repeat("😀", 51)) },
             "quantity" => input with { Groups = [group with { Details = [row with { Quantity = 0 }] }] },
             "discount" => input with { Groups = [group with { Details = [row with { DiscountRate = 100.01m }] }] },
+            "expense" => input with { Groups = [group with { Details = [row with { ExpenseType = "Unknown" }] }] },
             "order" => input with { Groups = [group with { Details = [row with { DisplayOrder = -1 }] }] },
             "person" => input with { Groups = [group with { Details = [row with { PersonIds = [Owner, Owner] }] }] },
             "id" => input with { Groups = [group with { GroupId = Guid.Empty }] },
