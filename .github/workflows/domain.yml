@@ -1,0 +1,34 @@
+name: Domain Tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/Monetail.Domain/**'
+      - 'src/Directory.Build.targets'
+      - 'tests/Monetail.Domain.Tests/**'
+      - '.github/workflows/domain.yml'
+      - 'Directory.Packages.props'
+      - 'global.json'
+  pull_request:
+    paths:
+      - 'src/Monetail.Domain/**'
+      - 'src/Directory.Build.targets'
+      - 'tests/Monetail.Domain.Tests/**'
+      - '.github/workflows/domain.yml'
+      - 'Directory.Packages.props'
+      - 'global.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  domain-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.x
+      - run: dotnet test --project tests/Monetail.Domain.Tests/Monetail.Domain.Tests.csproj --configuration Release
