@@ -78,6 +78,13 @@ class SelectionTests(unittest.TestCase):
     def test_browser_workflow_is_not_an_input_to_required_checks(self):
         self.assertFalse(any(select([".github/workflows/authentication-browser.yml"]).values()))
 
+    def test_independent_domain_workflow_and_tests_do_not_select_required_jobs(self):
+        for path in (".github/workflows/domain.yml",
+                     "tests/Monetail.Domain.Tests/Monetail.Domain.Tests.csproj",
+                     "tests/Monetail.Domain.Tests/BalanceEstimateCalculatorTests.cs"):
+            with self.subTest(path=path):
+                self.assertFalse(any(select([path]).values()))
+
     def test_browser_authentication_sample_selects_api_only(self):
         root = "samples/Authentication.Browser/"
         for path in (".gitignore", "Monetail.Authentication.BrowserSample.csproj", "Program.cs"):
