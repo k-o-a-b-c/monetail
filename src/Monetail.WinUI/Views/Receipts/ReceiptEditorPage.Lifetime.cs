@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Media;
 using Monetail.Windows.Client.Receipts;
 using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Presentation.Receipts;
+using Monetail.WinUI.Input;
 
 namespace Monetail.WinUI.Views.Receipts;
 
@@ -130,8 +131,10 @@ public sealed partial class ReceiptEditorPage
             foreach (var item in Visuals(VisualTreeHelper.GetChild(root, i)))
                 yield return item;
     }
+    private Action? cancelRecoveryCaretScroll;
     public void SuspendForAuthentication()
     {
+        cancelRecoveryCaretScroll?.Invoke();
         RememberPosition();
         if (position is { } saved)
             saved.Retained = true;
@@ -190,7 +193,14 @@ public sealed partial class ReceiptEditorPage
                 {
                     focus.Focus(FocusState.Programmatic);
                     if (CanRestore() && focus is TextBox text)
+                    {
                         text.Select(saved.SelectionStart, saved.SelectionLength);
+                        if (CanRestore())
+                        {
+                            cancelRecoveryCaretScroll?.Invoke();
+                            cancelRecoveryCaretScroll = RecoveryCaretScroll.SuppressNext(text);
+                        }
+                    }
                 }
             }
             finally
@@ -221,6 +231,8 @@ public sealed partial class ReceiptEditorPage
     }
     public void Release()
     {
+        cancelRecoveryCaretScroll?.Invoke();
+        cancelRecoveryCaretScroll = null;
         if (ViewModel is not { } model)
             return;
         ViewModel = null;
