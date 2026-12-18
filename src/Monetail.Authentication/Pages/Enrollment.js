@@ -16,6 +16,8 @@
         const nameError = document.getElementById("name-error");
         const register = document.getElementById("register");
         const login = document.getElementById("login");
+        const retry = document.getElementById("retry");
+        const loginMessage = document.getElementById("login-message");
         const heading = document.getElementById("heading");
         const message = document.getElementById("message");
         const { normalizeSavedText, send, createCredential, signIn, readCurrentAccount, continueAuthorization } = window.AuthPasskeys;
@@ -76,18 +78,46 @@
                 }
             } finally { register.disabled = login.disabled = false; }
         });
-        // 明示したログイン操作で同じ画面から標準WebAuthn認証を開始する。
+        async function confirmLogin() {
+            try {
+                await readCurrentAccount();
+            } catch (error) {
+                const signedOut = error.status === 401;
+                login.hidden = !signedOut;
+                retry.hidden = signedOut;
+                loginMessage.textContent = signedOut ? ""
+                    : "現在の認証状態を取得できません。再試行してください。";
+                return;
+            }
+            retry.hidden = true;
+            if (!continueAuthorization()) location.assign("/auth/login");
+        }
+
         login.addEventListener("click", async () => {
-            if (login.disabled) return;
+            if (login.hidden || login.disabled) return;
             login.disabled = register.disabled = true;
             try {
-                try { await signIn(); }
-                catch (error) { if (!error.outcomeUnknown && error.status !== 409) throw error; }
-                await readCurrentAccount();
-                if (!continueAuthorization()) location.assign("/auth/login");
+                try {
+                    await signIn();
+                } catch (error) {
+                    if (!error.outcomeUnknown && error.status !== 409) throw error;
+                }
+                form.hidden = login.hidden = true;
+                await confirmLogin();
             } catch {
-                message.textContent = "ログインできませんでした。パスキーを確認してやり直してください。";
-            } finally { login.disabled = register.disabled = false; }
+                loginMessage.textContent = "ログインできませんでした。パスキーを確認してやり直してください。";
+            } finally {
+                login.disabled = register.disabled = false;
+            }
+        });
+        retry.addEventListener("click", async () => {
+            if (retry.hidden || retry.disabled) return;
+            retry.disabled = true;
+            try {
+                await confirmLogin();
+            } finally {
+                retry.disabled = false;
+            }
         });
     }, { once: true });
 })();

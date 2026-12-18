@@ -40,11 +40,11 @@ function stopList(text, read = refresh) {
     renderAccount();
 }
 
-function stopAuthentication(text, expected) {
+function stopAuthentication(text, read) {
     if (keyDialog.open) keyDialog.close();
     currentAccount = null;
     ready = false;
-    stopList(text, () => refresh(expected));
+    stopList(text, read);
 }
 
 function signedOut(text) {
@@ -58,29 +58,33 @@ function signedOut(text) {
     message.textContent = text;
 }
 
-async function checkIdentity(expected) {
+async function checkIdentity(expected, read) {
     let account;
     try { account = await readCurrentAccount(); }
     catch (error) {
         if (error.status === 401)
             signedOut("ログインしてください。");
         else
-            stopAuthentication("現在の認証状態を取得できません。再試行してください。", expected ?? currentAccount?.authUserId);
+            stopAuthentication("現在の認証状態を取得できません。再試行してください。", read);
         return false;
+    }
+    if (currentAccount && account.authUserId !== currentAccount.authUserId) {
+        if (keyDialog.open) keyDialog.close();
+        passkeyList.replaceChildren();
     }
     currentAccount = account;
     ready = true;
     if (expected && account.authUserId !== expected) {
-        if (keyDialog.open) keyDialog.close();
-        stopList("ログイン中のアカウントが変わったため、操作を中止しました。", refreshPasskeys);
+        stopList("ログイン中のアカウントが変わったため、操作を中止しました。");
         return false;
     }
     renderAccount();
     return true;
 }
 
-async function refresh(expected) {
-    if (!await checkIdentity(expected)) return;
+async function refresh(followReturnUrl = false) {
+    if (!await checkIdentity(undefined, followReturnUrl ? () => refresh(true) : undefined)) return;
+    if (followReturnUrl && continueAuthorization()) return;
     message.textContent = `ログイン期限: ${new Date(currentAccount.expiresAtUtc).toLocaleString()}`;
     await refreshPasskeys();
 }
@@ -140,7 +144,7 @@ async function refreshPasskeys(success = "") {
         retryButton.hidden = true;
         if (success) message.textContent = success;
     } catch {
-        stopList((success ? success + "\n" : "") + "パスキー一覧を取得できません。再試行してください。", refreshPasskeys);
+        stopList((success ? success + "\n" : "") + "パスキー一覧を取得できません。再試行してください。");
     }
 }
 
@@ -238,9 +242,9 @@ async function changeKey(mode) {
             const text = unknown ? "パスキーの変更結果を確認できませんでした。再試行して一覧を確認してください。"
                 : error.message + " 再試行して一覧を確認してください。";
             if (unknown && mode === "delete")
-                stopAuthentication(text, accountId);
+                stopAuthentication(text);
             else
-                stopList(text, unknown ? () => refresh(accountId) : refreshPasskeys);
+                stopList(text);
         } else {
             notice.textContent = cancellationMessage(error, mode === "add" ? "追加" : "操作");
         }
@@ -264,8 +268,7 @@ loginButton.addEventListener("click", () => run(async () => {
             return;
         }
     }
-    if (!await checkIdentity()) return;
-    if (!continueAuthorization()) await refreshPasskeys();
+    await refresh(true);
 }));
 
 logoutButton.addEventListener("click", () => run(async () => {
@@ -293,4 +296,4 @@ keyDialog.addEventListener("close", () => {
     nameInput.value = "";
     keyMessage.textContent = "";
 });
-run(refresh);
+run(() => refresh(true));

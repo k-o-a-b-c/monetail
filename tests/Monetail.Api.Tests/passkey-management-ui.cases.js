@@ -4,7 +4,7 @@ const { PublicKeyCredential, assertionCredential } = require("./webauthn-fixture
 const pages = path.resolve(__dirname, "../../src/Monetail.Authentication/Pages");
 function browser({ onlyOne = false, failRename = 0, cancelVerification = false, cancelCreation = false, stale = false, afterRefusal, failDelete = false, beforeWrite } = {}) {
     const all = [], elements = new Map(), calls = [];
-    let gets = 0, meStatus = 200;
+    let gets = 0, meStatus = 200, listStatus = 200;
     const account = { authUserId: "11111111-1111-4111-8111-111111111111", displayName: "本人", isGlobalAdmin: false,
         expiresAtUtc: "2030-01-01T00:00:00Z", verifiedAtUtc: new Date(Date.now() - (stale ? 360000 : 0)).toISOString() };
     const keys = [{ id: "first-key", name: "Windows Hello", createdAtUtc: "2026-01-01T00:00:00Z" },
@@ -45,7 +45,7 @@ function browser({ onlyOne = false, failRename = 0, cancelVerification = false, 
                 assert.equal(options?.headers?.Authorization, undefined);
                 return response(meStatus, account);
             }
-            if (url === "/auth/passkeys") return response(200, keys.map(k => ({ ...k })));
+            if (url === "/auth/passkeys") return response(listStatus, keys.map(k => ({ ...k })));
             if (url === "/auth/passkeys/options") return response(200, {
                 challenge: "-_8", user: { id: "AQID" }, excludeCredentials: [{ id: "AQID", type: "public-key" }]
             });
@@ -74,6 +74,8 @@ function browser({ onlyOne = false, failRename = 0, cancelVerification = false, 
         } });
     for (const file of ["PasskeyClient.js", "Login.js"]) vm.runInContext(fs.readFileSync(path.join(pages, file), "utf8"), context, { filename: file });
     return { element, keys, calls, gets: () => gets,
+        setListStatus(status) { listStatus = status; },
+        setAccount(fields) { Object.assign(account, fields); },
         remove: () => element("passkey-list").children[0].children.find(n => n.textContent.startsWith("削除して")).listeners.click(),
         rename: () => element("passkey-list").children[0].children.find(n => n.textContent === "名前変更").listeners.click(),
         save: () => element("passkey-name-form").listeners.submit({ preventDefault() {} }),
@@ -159,7 +161,7 @@ for (const status of [400, 401, 404, 503]) test(`名前保存の拒否・結果�
         assert.equal(page.element("retry").hidden, false);
         const before = page.calls.length;
         await page.element("retry").listeners.click();
-        assert.deepEqual(page.calls.slice(before).map(c => c.url), status === 404 ? ["/auth/passkeys"] : ["/auth/me", "/auth/passkeys"]);
+        assert.deepEqual(page.calls.slice(before).map(c => c.url), ["/auth/me", "/auth/passkeys"]);
         assert.equal(page.element("retry").hidden, true);
     }
 });
@@ -200,4 +202,24 @@ test("遅延した書込中は後続の保存・ログアウトを開始しな�
     assert.equal(page.keys[0].name, "先行の名前");
     assert.equal(page.calls.filter(c => c.method === "PATCH").length, 1);
     assert.equal(page.calls.some(c => c.url === "/auth/logout"), false);
+});
+
+for (const listFailed of [false, true]) test(`鍵一覧の再試行で別本人の表示と鍵を揃える:${listFailed}`, async () => {
+    const page = browser({ failRename: listFailed ? 0 : 404 });
+    await page.settled();
+    page.rename(); page.element("passkey-name").value = "旧本人の入力";
+    if (listFailed) page.setListStatus(503);
+    await page.save();
+    assert.equal(page.element("retry").hidden, false);
+    page.setAccount({ authUserId: "22222222-2222-4222-8222-222222222222", displayName: "新しい本人", isGlobalAdmin: true });
+    page.keys.splice(0, page.keys.length, { id: "new-key", name: "新しい鍵", createdAtUtc: "2026-01-01T00:00:00Z" });
+    page.setListStatus(200);
+    const before = page.calls.length;
+    await page.element("retry").listeners.click();
+    assert.match(page.element("person").textContent, /新しい本人/);
+    assert.equal(page.element("account-management").hidden, false);
+    assert.equal(page.element("passkey-name-dialog").open, false);
+    assert.equal(page.element("passkey-name").value, "");
+    assert.match(page.element("passkey-list").children[0].children[0].textContent, /新しい鍵/);
+    assert.deepEqual(page.calls.slice(before).map(c => c.url), ["/auth/me", "/auth/passkeys"]);
 });

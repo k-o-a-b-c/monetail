@@ -9,10 +9,10 @@ const pages = path.resolve(__dirname, "../../src/Monetail.Authentication/Pages")
 const token = "S".repeat(43); // 実際の招待情報を使わない。
 
 // 製品スクリプトをそのまま実行し、DOM・WebAuthn・HTTPの境界だけを置き換える。
-function browser({ mode = "invitation", hash = "#token=" + token, search = "", cancel = false, fail = "", invalid = false, globalAdmin = false, accountManagementPage = true, identityResponse } = {}) {
+function browser({ mode = "invitation", hash = "#token=" + token, search = "", cancel = false, fail = "", invalid = false, globalAdmin = false, accountManagementPage = true, identityResponse, loginIdentityResponses = [], invitationReturn = false } = {}) {
     const elements = new Map();
     function element(id) {
-        if (!elements.has(id)) elements.set(id, { hidden: ["enrollment-form", "login"].includes(id), disabled: false,
+        if (!elements.has(id)) elements.set(id, { hidden: ["enrollment-form", "login", "retry"].includes(id), disabled: false,
             value: " 名前 ", textContent: "", listeners: {}, dataset: {}, focus() {}, replaceChildren() {}, append() {},
             addEventListener(event, action) { this.listeners[event] = action; } });
         return elements.get(id);
@@ -57,6 +57,8 @@ function browser({ mode = "invitation", hash = "#token=" + token, search = "", c
         calls.push({ url, ...options, body: options?.body ? JSON.parse(options.body) : undefined });
         assert.ok(!url.includes(token));
         if (url === "/auth/csrf") return response(200, { token: "synthetic-csrf" });
+        if (url === "/auth/me" && loggedIn && loginIdentityResponses.length)
+            return response(...loginIdentityResponses.shift());
         if (url === "/auth/me" && identityResponse) return response(...identityResponse);
         if (url === "/auth/me") return response(loggedIn ? 200 : 401, { authUserId: "11111111-1111-4111-8111-111111111111", isGlobalAdmin: globalAdmin, displayName: "名前", expiresAtUtc: "2030-01-01T00:00:00Z", verifiedAtUtc: "2026-01-01T00:00:00Z" });
         if (url === "/auth/passkeys") return response(200, []);
@@ -75,7 +77,11 @@ function browser({ mode = "invitation", hash = "#token=" + token, search = "", c
             return body;
         } };
     }
-    const run = file => vm.runInContext(fs.readFileSync(path.join(pages, file), "utf8"), context, { filename: file });
+    const run = file => {
+        const source = fs.readFileSync(path.join(pages, file), "utf8");
+        vm.runInContext(invitationReturn ? source.replace("/* additional-return-path */ null", '"/ledger-invitation"') : source,
+            context, { filename: file });
+    };
     run("Enrollment.js");
     assert.equal(location.hash, "");
     assert.equal(calls.length, 0); // 開封では送信・消費しない。
@@ -251,4 +257,60 @@ test("登録完了応答を失った後は同じ画面で再登録しない", as
 test("本人情報はZと小数秒付きのUTCオフセットを採用する", async () => {
     const page = browser({ identityResponse: [200, validIdentity] });
     assert.deepEqual(await page.window.AuthPasskeys.readCurrentAccount(), validIdentity);
+});
+
+for (const destination of ["/connect/authorize?client_id=desktop", "/ledger-invitation"]) test(
+    `ログイン後の本人情報の明示再試行で許可済み経路へ戻る:${destination}`, async () => {
+        const page = browser({ mode: "public", hash: "", search: "?returnUrl=" + encodeURIComponent(destination),
+            invitationReturn: true, loginIdentityResponses: [[503], [200, validIdentity]] });
+        page.run("Login.js");
+        await new Promise(setImmediate);
+        await page.login();
+        assert.deepEqual(page.transitions, []);
+        assert.equal(page.element("retry").hidden, false);
+        const before = page.calls.length;
+        await page.element("retry").listeners.click();
+        assert.deepEqual(page.calls.slice(before).map(c => c.url), ["/auth/me"]);
+        assert.deepEqual(page.transitions, ["https://monetail.example.test" + destination]);
+    });
+
+for (const [resultUnknown, retryStatus] of [[false, 200], [true, 200], [true, 401]]) test(
+    `登録からのログイン後は本人情報だけを再試行する:${resultUnknown}/${retryStatus}`, async () => {
+        const destination = "/connect/authorize?client_id=desktop";
+        const page = browser({ fail: resultUnknown ? "/verify" : "", search: "?returnUrl=" + encodeURIComponent(destination),
+            loginIdentityResponses: [[503], [503], [retryStatus, validIdentity]] });
+        await page.submit();
+        const registrationNotice = page.element("message").textContent;
+        await page.login();
+        assert.equal(page.element("login").hidden, true);
+        assert.equal(page.element("retry").hidden, false);
+        const before = page.calls.length;
+        await page.submit();
+        await page.login();
+        await page.element("retry").listeners.click();
+        assert.equal(page.element("retry").hidden, false);
+        assert.deepEqual(page.transitions, []);
+        await page.element("retry").listeners.click();
+        assert.deepEqual(page.calls.slice(before).map(c => c.url), ["/auth/me", "/auth/me"]);
+        assert.equal(page.element("enrollment-form").hidden, true);
+        if (retryStatus === 200) {
+            assert.deepEqual(page.transitions, ["https://monetail.example.test" + destination]);
+        } else {
+            assert.equal(page.element("login").hidden, false);
+            assert.equal(page.element("retry").hidden, true);
+            assert.equal(page.element("message").textContent, registrationNotice);
+        }
+    });
+
+test("ログイン画面の初回確認に失敗しても、本人情報の再取得だけで許可済み経路へ戻る", async () => {
+    const destination = "/connect/authorize?client_id=desktop";
+    const identityResponse = [503];
+    const page = browser({ mode: "public", hash: "", search: "?returnUrl=" + encodeURIComponent(destination), identityResponse });
+    page.run("Login.js");
+    await new Promise(setImmediate);
+    assert.equal(page.element("retry").hidden, false);
+    identityResponse.splice(0, 1, 200, validIdentity);
+    await page.element("retry").listeners.click();
+    assert.deepEqual(page.calls.map(c => c.url), ["/auth/me", "/auth/me"]);
+    assert.deepEqual(page.transitions, ["https://monetail.example.test" + destination]);
 });
