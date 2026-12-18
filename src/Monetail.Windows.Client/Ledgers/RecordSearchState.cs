@@ -1,5 +1,7 @@
 using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Client.Receipts;
+using Monetail.Domain.Text;
+using Monetail.Domain.Transfers;
 
 namespace Monetail.Windows.Client.Ledgers;
 
@@ -20,10 +22,13 @@ public sealed class RecordSearchState(DateOnly today)
     public void ApplySavedTransfer(TransferSnapshot saved, PaymentMethodsInfo methods)
     {
         Receipts.SelectMonth(DateOnly.FromDateTime(saved.TransactionAt));
-        var owners = methods.PaymentMethods.Where(p => p.PaymentMethodId == saved.FromPaymentMethodId || p.PaymentMethodId == saved.ToPaymentMethodId).Select(p => p.OwnerPersonId);
-        if (Receipts.OwnerPersonId is Guid owner && !owners.Contains(owner)) Receipts.OwnerPersonId = null;
-        if (Receipts.PaymentMethodId is Guid payment && payment != saved.FromPaymentMethodId && payment != saved.ToPaymentMethodId) Receipts.PaymentMethodId = null;
-        if (!Transfers.TransferEditorRules.NameMatches(saved.Name, AppliedTransferName)) AppliedTransferName = "";
+        var from = methods.PaymentMethods.FirstOrDefault(method => method.PaymentMethodId == saved.FromPaymentMethodId);
+        var to = methods.PaymentMethods.FirstOrDefault(method => method.PaymentMethodId == saved.ToPaymentMethodId);
+        var matches = TransferSearchFilter.Match((saved.FromPaymentMethodId, from?.OwnerPersonId), (saved.ToPaymentMethodId, to?.OwnerPersonId),
+            Receipts.OwnerPersonId, Receipts.PaymentMethodId);
+        if (!matches.OwnerMatches) Receipts.OwnerPersonId = null;
+        if (!matches.PaymentMethodMatches) Receipts.PaymentMethodId = null;
+        if (!SearchText.Contains(saved.Name, AppliedTransferName)) AppliedTransferName = "";
         TransferText = AppliedTransferName;
     }
     public TransferListQuery TransferQuery() => new(Receipts.AllPeriods ? "all" : Receipts.AppliedMonth, Receipts.OwnerPersonId, Receipts.PaymentMethodId, AppliedTransferName);

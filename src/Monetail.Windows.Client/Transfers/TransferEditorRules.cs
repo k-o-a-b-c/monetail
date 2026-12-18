@@ -24,18 +24,4 @@ public static class TransferEditorRules
         }
         Check(snapshot.FromPaymentMethodId, "fromPaymentMethodId"); Check(snapshot.ToPaymentMethodId, "toPaymentMethodId");
     }
-    /// <summary>保存後だけの条件調整。英数字以外は変換しない（APIの振替名検索契約）。</summary>
-    public static bool NameMatches(string name, string query) => SearchText(name).Contains(SearchText(query), StringComparison.Ordinal);
-    private static string SearchText(string text)
-    {
-        var characters = text.ToCharArray();
-        for (var i = 0; i < characters.Length; i++)
-        {
-            var value = characters[i];
-            if (value is >= '\uff10' and <= '\uff19' or >= '\uff21' and <= '\uff3a' or >= '\uff41' and <= '\uff5a') value = (char)(value - 0xfee0);
-            if (value is >= 'a' and <= 'z') value = (char)(value - ('a' - 'A'));
-            characters[i] = value;
-        }
-        return new(characters);
-    }
 }
