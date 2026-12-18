@@ -16,6 +16,10 @@ public readonly record struct ValidityPeriod
     public DateOnly? To { get; }
 
     public bool Contains(DateOnly day) => (From is null || From <= day) && (To is null || day <= To);
+
+    public bool Overlaps(ValidityPeriod other) =>
+        (To is null || other.From is null || other.From <= To) &&
+        (other.To is null || From is null || From <= other.To);
 }
 
 /// <summary>取引や推算の対象日には、支払方法とその所有人物の双方が有効であること。</summary>

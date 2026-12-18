@@ -8,6 +8,31 @@ public sealed class ReceiptTaxRatesTests
     private static readonly DateOnly Start = new(2026, 12, 10);
     private static readonly DateOnly End = new(2026, 12, 18);
 
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    [InlineData(3, false)]
+    public void WithinOneCategoryOverlapsIncludeTheBoundaryDayButAllowGaps(int daysAfterEnd, bool expected)
+    {
+        TaxRatePeriod[] history =
+        [
+            new("Standard", End.AddDays(daysAfterEnd), null, 8m),
+            new("Standard", Start, End, 10m)
+        ];
+
+        Assert.Equal(expected, ReceiptTaxRates.HasOverlappingPeriods(history));
+    }
+
+    [Fact]
+    public void AnOpenEndedPeriodOverlapsLaterRowsOfItsOwnCategoryOnly()
+    {
+        var open = new TaxRatePeriod("ReducedFood", Start, null, 8m);
+
+        Assert.False(ReceiptTaxRates.HasOverlappingPeriods([]));
+        Assert.False(ReceiptTaxRates.HasOverlappingPeriods([open, new("ReducedNewspaper", Start, null, 8m)]));
+        Assert.True(ReceiptTaxRates.HasOverlappingPeriods([new("ReducedFood", End, End, 0m), open]));
+    }
+
     [Fact]
     public void UsesBothPeriodEndsAndDeduplicatesTheSameRateAcrossCategories()
     {
