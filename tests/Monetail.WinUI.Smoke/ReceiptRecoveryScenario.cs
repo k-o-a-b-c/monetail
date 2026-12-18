@@ -442,21 +442,75 @@ public partial class App
             (input.SelectionStart, input.SelectionLength) == selection && scroll.VerticalOffset == staleOffset,
             "二度目の401後に旧Dispatcher処理が動いても、表示を変更せず初回位置を保持する");
 
-        await LoginAsync();
-        try
-        {
-            await Wait(() => SavedPosition() is null && ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), input) &&
-                input.SelectionStart == 2 && input.SelectionLength == 3 && Math.Abs(offset - scroll.VerticalOffset) < 1);
-        }
-        catch (TaskCanceledException error)
-        {
-            var focus = FocusManager.GetFocusedElement(root.XamlRoot) as FrameworkElement;
-            throw new InvalidOperationException(
-                $"現在の試行の位置復元: receipt={receipt}; retained={SavedPosition() is not null}; focus={focus?.Name}; " +
-                $"selection={input.SelectionStart},{input.SelectionLength}; offset={scroll.VerticalOffset}/{offset}; loaded={input.IsLoaded}", error);
-        }
+        await CheckSettledEditorPositionAsync(root, input, scroll, receipt, offset, SavedPosition, LoginAsync);
         Check(memo.Text == "入力と文字選択を保持する" && server.Writes == 0,
             "現在の試行が最初の位置を復元してから保持を終了し、入力や保存状態を変えない");
+    }
+
+    private async Task CheckSettledEditorPositionAsync(FrameworkElement root, TextBox input, ScrollViewer scroll,
+        bool receipt, double offset, Func<object?> savedPosition, Func<Task> login)
+    {
+        var trace = new Queue<string>();
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        var content = scroll.Content as FrameworkElement;
+
+        bool Matches() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), input) &&
+            input.SelectionStart == 2 && input.SelectionLength == 3 && Math.Abs(offset - scroll.VerticalOffset) < 1;
+
+        void Record(string reason)
+        {
+            if (trace.Count == 24)
+                trace.Dequeue();
+            var focus = FocusManager.GetFocusedElement(root.XamlRoot) as FrameworkElement;
+            trace.Enqueue($"{elapsed.ElapsedMilliseconds}ms {reason}: retained={savedPosition() is not null}, focus={focus?.Name}, " +
+                $"selection={input.SelectionStart},{input.SelectionLength}, offset={scroll.VerticalOffset}/{offset}, " +
+                $"height={scroll.ScrollableHeight}, viewport={scroll.ViewportHeight}, extent={scroll.ExtentHeight}");
+        }
+
+        void FocusChanged(object sender, RoutedEventArgs args) => Record($"focus {(args.OriginalSource as FrameworkElement)?.Name}");
+        void SelectionChanged(object sender, RoutedEventArgs args) => Record("selection");
+        void ViewChanged(object sender, ScrollViewerViewChangedEventArgs args) => Record($"view interim={args.IsIntermediate}");
+        void SizeChanged(object sender, SizeChangedEventArgs args) => Record(ReferenceEquals(sender, scroll) ? "viewport size" : "content size");
+        void BringIntoView(UIElement sender, BringIntoViewRequestedEventArgs args) =>
+            Record($"bring {(args.OriginalSource as FrameworkElement)?.Name} target={(args.TargetElement as FrameworkElement)?.Name} rect={args.TargetRect}");
+
+        root.GotFocus += FocusChanged;
+        input.SelectionChanged += SelectionChanged;
+        scroll.ViewChanged += ViewChanged;
+        scroll.SizeChanged += SizeChanged;
+        if (content is not null)
+        {
+            content.SizeChanged += SizeChanged;
+            content.BringIntoViewRequested += BringIntoView;
+        }
+        try
+        {
+            Record("before login");
+            await login();
+            Record("login completed");
+            await Wait(() => savedPosition() is null && Matches());
+            Record("first match");
+            await Settle();
+            Record("after settle");
+            Check(Matches(), "復元完了後の表示更新でもフォーカス、文字選択、スクロール位置を維持する");
+        }
+        catch (Exception error) when (error is TaskCanceledException or InvalidOperationException)
+        {
+            Record("failure");
+            throw new InvalidOperationException($"現在の試行の位置復元: receipt={receipt}; loaded={input.IsLoaded}\n{string.Join("\n", trace)}", error);
+        }
+        finally
+        {
+            root.GotFocus -= FocusChanged;
+            input.SelectionChanged -= SelectionChanged;
+            scroll.ViewChanged -= ViewChanged;
+            scroll.SizeChanged -= SizeChanged;
+            if (content is not null)
+            {
+                content.SizeChanged -= SizeChanged;
+                content.BringIntoViewRequested -= BringIntoView;
+            }
+        }
     }
 
     private sealed class ReceiptRecoveryServer

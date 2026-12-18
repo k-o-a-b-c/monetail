@@ -5,6 +5,7 @@ using Monetail.Windows.Client.Transfers;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Presentation.Transfers;
+using Monetail.WinUI.Input;
 
 namespace Monetail.WinUI.Views.Transfers;
 
@@ -206,8 +207,10 @@ public sealed partial class TransferEditorPage
         }
         finally { transferLeaving = false; }
     }
+    private Action? cancelRecoveryCaretScroll;
     public void SuspendForAuthentication()
     {
+        cancelRecoveryCaretScroll?.Invoke();
         SynchronizeInput();
         RememberPosition();
         if (position is { } saved)
@@ -264,7 +267,14 @@ public sealed partial class TransferEditorPage
                 {
                     focus.Focus(FocusState.Programmatic);
                     if (CanRestore() && focus is TextBox text)
+                    {
                         text.Select(saved.SelectionStart, saved.SelectionLength);
+                        if (CanRestore())
+                        {
+                            cancelRecoveryCaretScroll?.Invoke();
+                            cancelRecoveryCaretScroll = RecoveryCaretScroll.SuppressNext(text);
+                        }
+                    }
                 }
             }
             finally
@@ -272,6 +282,14 @@ public sealed partial class TransferEditorPage
                 TransferInputScroller.BringIntoViewOnFocusChange = bringIntoView;
                 transferRestoringRecoveryView = false;
             }
+            // フォーカスと文字選択による表示更新のあとで、保存した位置を適用する。
+            DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, RestoreScroll);
+        }
+        void RestoreScroll()
+        {
+            if (!CanRestore())
+                return;
+            TransferInputScroller.UpdateLayout();
             if (!CanRestore())
                 return;
             TransferInputScroller.ChangeView(null, saved.ScrollOffset, null, true);
@@ -284,6 +302,8 @@ public sealed partial class TransferEditorPage
     }
     public void Release()
     {
+        cancelRecoveryCaretScroll?.Invoke();
+        cancelRecoveryCaretScroll = null;
         if (ViewModel is not { } model)
             return;
         ViewModel = null;

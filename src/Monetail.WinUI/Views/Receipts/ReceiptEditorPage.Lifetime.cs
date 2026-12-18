@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Media;
 using Monetail.Windows.Client.Receipts;
 using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Presentation.Receipts;
+using Monetail.WinUI.Input;
 
 namespace Monetail.WinUI.Views.Receipts;
 
@@ -130,8 +131,10 @@ public sealed partial class ReceiptEditorPage
             foreach (var item in Visuals(VisualTreeHelper.GetChild(root, i)))
                 yield return item;
     }
+    private Action? cancelRecoveryCaretScroll;
     public void SuspendForAuthentication()
     {
+        cancelRecoveryCaretScroll?.Invoke();
         RememberPosition();
         if (position is { } saved)
             saved.Retained = true;
@@ -180,12 +183,38 @@ public sealed partial class ReceiptEditorPage
             if (!CanRestore())
                 return;
             ReceiptInputScroller.UpdateLayout();
-            if (CanRestore() && saved.Focus is { IsLoaded: true, IsEnabled: true, Visibility: Visibility.Visible } focus)
+            if (!CanRestore())
+                return;
+            var bringIntoView = ReceiptInputScroller.BringIntoViewOnFocusChange;
+            try
             {
-                focus.Focus(FocusState.Programmatic);
-                if (CanRestore() && focus is TextBox text)
-                    text.Select(saved.SelectionStart, saved.SelectionLength);
+                ReceiptInputScroller.BringIntoViewOnFocusChange = false;
+                if (saved.Focus is { IsLoaded: true, IsEnabled: true, Visibility: Visibility.Visible } focus)
+                {
+                    focus.Focus(FocusState.Programmatic);
+                    if (CanRestore() && focus is TextBox text)
+                    {
+                        text.Select(saved.SelectionStart, saved.SelectionLength);
+                        if (CanRestore())
+                        {
+                            cancelRecoveryCaretScroll?.Invoke();
+                            cancelRecoveryCaretScroll = RecoveryCaretScroll.SuppressNext(text);
+                        }
+                    }
+                }
             }
+            finally
+            {
+                ReceiptInputScroller.BringIntoViewOnFocusChange = bringIntoView;
+            }
+            // フォーカスと文字選択による表示更新のあとで、保存した位置を適用する。
+            DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, RestoreScroll);
+        }
+        void RestoreScroll()
+        {
+            if (!CanRestore())
+                return;
+            ReceiptInputScroller.UpdateLayout();
             foreach (var (viewer, x, y) in saved.Scrolls)
             {
                 if (!CanRestore())
@@ -202,6 +231,8 @@ public sealed partial class ReceiptEditorPage
     }
     public void Release()
     {
+        cancelRecoveryCaretScroll?.Invoke();
+        cancelRecoveryCaretScroll = null;
         if (ViewModel is not { } model)
             return;
         ViewModel = null;
