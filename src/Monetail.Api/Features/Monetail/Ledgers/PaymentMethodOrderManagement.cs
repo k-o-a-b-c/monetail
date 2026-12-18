@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;
+using Monetail.Domain.Masters;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
@@ -27,10 +28,9 @@ public sealed partial class LedgerManagementService
                 ids.Add(key);
             }
             var rows = await context.Set<LedgerPaymentMethod>().Where(row => row.LedgerId == id && row.OwnerPersonId == owner).ToArrayAsync(token);
-            if (ids.Count != rows.Length || ids.Distinct().Count() != ids.Count ||
-                !ids.ToHashSet().SetEquals(rows.Select(row => row.Id)))
+            if (MasterOrder.Evaluate(rows.Select(row => row.Id).ToArray(), ids) == MasterOrderDecision.Invalid)
                 throw LedgerPayload.Bad("対象人物の全支払方法を重複なく指定してください。", "paymentMethodIds");
-            // 人物編集版・支払方法の行版と独立した、対象所有者の順序版だけを原子的に更新する。
+            // 同じ並びでも、人物編集版・支払方法の行版と独立した対象所有者の順序版を原子的に更新する。
             var count = await context.Set<LedgerPerson>()
                 .Where(row => row.LedgerId == id && row.Id == owner && row.PaymentOrderRevision == revision)
                 .ExecuteUpdateAsync(set => set.SetProperty(row => row.PaymentOrderRevision, Version()), token);

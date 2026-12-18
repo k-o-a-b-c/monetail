@@ -3,6 +3,7 @@ using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;
+using Monetail.Domain.Masters;
 using Monetail.Api.Features.Monetail.Operations;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
@@ -99,11 +100,11 @@ public sealed partial class LedgerManagementService
                 ids.Add(key);
             }
             var people = await context.Set<LedgerPerson>().Where(row => row.LedgerId == id).ToArrayAsync(token);
-            if (ids.Count != people.Length || ids.Distinct().Count() != ids.Count ||
-                !ids.ToHashSet().SetEquals(people.Select(row => row.Id)))
+            var currentOrder = people.OrderBy(person => person.DisplayOrder).ThenBy(person => person.Id).Select(person => person.Id).ToArray();
+            var decision = MasterOrder.Evaluate(currentOrder, ids);
+            if (decision == MasterOrderDecision.Invalid)
                 throw LedgerPayload.Bad("現在の全人物を重複なく指定してください。", "personIds");
-            if (ids.SequenceEqual(people.OrderBy(person => person.DisplayOrder)
-                .ThenBy(person => person.Id).Select(person => person.Id)))
+            if (decision == MasterOrderDecision.Unchanged)
                 return await PeopleAsync(id, actor, token);
 
             var positions = ids.Select((key, index) => (key, index)).ToDictionary(value => value.key, value => value.index);
