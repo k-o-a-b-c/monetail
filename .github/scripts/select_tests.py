@@ -96,6 +96,9 @@ def selected_inputs(paths, *, strict=True):
         # 独立したブラウザーCI自身で検証し、必須CIの入力指紋には含めない。
         if path == ".github/workflows/authentication-browser.yml":
             continue
+        # DomainのテストとワークフローはDomain専用CIで検証する。
+        if path == ".github/workflows/domain.yml" or path.startswith("tests/Monetail.Domain.Tests/"):
+            continue
         if path == ".github/workflows/release-api.yml":
             for flag in ("api", "docker", "compose"):
                 result[flag].add(path)
