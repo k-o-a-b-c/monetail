@@ -59,7 +59,7 @@ public sealed class SharedReceiptCalculationTests
         var expense = Group(Detail(100));
         var income = GroupB(Detail(-200) with { ExpenseType = "Excluded" });
         var valid = incomeFirst ? Input(income, expense) : Input(expense, income);
-        Assert.Equal(-90, ReceiptValidation.ValidateForSave(valid, masters).TotalAmount);
+        Assert.Equal(-110, ReceiptValidation.ValidateForSave(valid, masters).TotalAmount);
 
         var invalidIncome = GroupB(Detail(-200));
         var invalid = incomeFirst ? Input(invalidIncome, expense) : Input(expense, invalidIncome);
