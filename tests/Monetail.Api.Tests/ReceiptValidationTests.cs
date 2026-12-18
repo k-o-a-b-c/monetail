@@ -3,6 +3,7 @@ using System.Text.Json;
 using Monetail.Api.Features.Monetail.Ledgers;
 using Monetail.Api.Features.Monetail.Receipts;
 using Xunit;
+using ReceiptCalculator = Monetail.Calculations.Receipts.ReceiptCalculator;
 using static Monetail.Api.Tests.ReceiptCalculationTestData;
 
 namespace Monetail.Api.Tests;
