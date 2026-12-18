@@ -38,7 +38,7 @@ public sealed partial class ReceiptEditorStateTests
         var editor = New(); editor.Header.PaymentMethodId = null; editor.AddCategory(Category); Fill(editor); editor.ApplyDraft();
         Assert.NotNull(ReceiptCalculations.Calculate(editor)); Assert.Null(editor.Header.PaymentMethodId);
         editor.AddCategory(OtherCategory);
-        var exception = Assert.Throws<Monetail.Calculations.Receipts.ReceiptValidationException>(() => ReceiptCalculations.Calculate(editor));
+        var exception = Assert.Throws<Monetail.Domain.Receipts.ReceiptValidationException>(() => ReceiptCalculations.Calculate(editor));
         Assert.Equal("groups[1].details", exception.Field); Assert.Equal(2, editor.Groups.Count);
     }
 }

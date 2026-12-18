@@ -22,9 +22,9 @@ class SelectionTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/tests.yml").read_text()
         self.assertIn("dotnet test --project tests/Monetail.Windows.Presentation.Tests/Monetail.Windows.Presentation.Tests.csproj", workflow)
 
-    def test_shared_calculations_select_both_consumers_and_container(self):
-        for path in ("src/Monetail.Calculations/Receipts/ReceiptCalculator.cs",
-                     "src/Monetail.Calculations/Monetail.Calculations.csproj"):
+    def test_shared_domain_selects_both_consumers_and_container(self):
+        for path in ("src/Monetail.Domain/Receipts/ReceiptCalculator.cs",
+                     "src/Monetail.Domain/Monetail.Domain.csproj"):
             self.assert_flags([path], "api", "docker", "windows_client", "windows_storage", "winui")
         # 旧VBの実出力照合はtests.ymlのapi条件で起動する。
         workflow = (ROOT / ".github/workflows/tests.yml").read_text()

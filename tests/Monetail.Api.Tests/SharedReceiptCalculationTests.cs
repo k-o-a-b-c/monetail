@@ -2,7 +2,7 @@ using System.Text.Json;
 using Monetail.Api.Features.Monetail.Ledgers;
 using Monetail.Api.Features.Monetail.Receipts;
 using Xunit;
-using Shared = Monetail.Calculations.Receipts;
+using Shared = Monetail.Domain.Receipts;
 using static Monetail.Api.Tests.ReceiptCalculationTestData;
 
 namespace Monetail.Api.Tests;
@@ -13,7 +13,7 @@ public sealed class SharedReceiptCalculationTests
     public void ApiReferencesDependencyFreeCalculationAssembly()
     {
         var assembly = typeof(Shared.ReceiptCalculator).Assembly;
-        Assert.Equal("Monetail.Calculations", assembly.GetName().Name);
+        Assert.Equal("Monetail.Domain", assembly.GetName().Name);
         Assert.Contains(typeof(Program).Assembly.GetReferencedAssemblies(), a => a.Name == assembly.GetName().Name);
         var runtimeDirectory = System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory();
         Assert.All(assembly.GetReferencedAssemblies(), reference =>

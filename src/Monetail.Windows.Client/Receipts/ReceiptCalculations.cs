@@ -1,4 +1,4 @@
-using Monetail.Calculations.Receipts;
+using Monetail.Domain.Receipts;
 using Monetail.Windows.Client.Ledgers;
 
 namespace Monetail.Windows.Client.Receipts;

@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Monetail.Api.Features.Monetail.Receipts;
-using ParsedReceipt = Monetail.Calculations.Receipts.ParsedReceipt;
+using ParsedReceipt = Monetail.Domain.Receipts.ParsedReceipt;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
 

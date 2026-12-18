@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
-using Monetail.Calculations.Receipts;
+using Monetail.Domain.Receipts;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Receipts;
 using Monetail.Windows.Client.Transport;

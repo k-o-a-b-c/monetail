@@ -1,5 +1,5 @@
 using Monetail.Api.Features.Monetail.Ledgers;
-using Shared = Monetail.Calculations.Receipts;
+using Shared = Monetail.Domain.Receipts;
 
 namespace Monetail.Api.Features.Monetail.Receipts;
 

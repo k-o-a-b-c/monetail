@@ -116,7 +116,7 @@ def selected_inputs(paths, *, strict=True):
 
         if path == ".config/dotnet-tools.json":
             enable("api")
-        if path.startswith("src/Monetail.Calculations/"):
+        if path.startswith("src/Monetail.Domain/"):
             enable("api", "docker", "windows_client", "windows_storage", "winui")
         if path.startswith(("src/Monetail.Api/", "src/Monetail.Authentication/")):
             enable("api", "docker")

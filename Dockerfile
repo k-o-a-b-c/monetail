@@ -4,11 +4,11 @@ COPY Directory.Packages.props ./
 COPY src/Directory.Build.targets src/
 COPY src/Monetail.Api/Monetail.Api.csproj src/Monetail.Api/
 COPY src/Monetail.Authentication/Monetail.Authentication.csproj src/Monetail.Authentication/
-COPY src/Monetail.Calculations/Monetail.Calculations.csproj src/Monetail.Calculations/
+COPY src/Monetail.Domain/Monetail.Domain.csproj src/Monetail.Domain/
 RUN dotnet restore src/Monetail.Api/Monetail.Api.csproj -p:Configuration=Release
 COPY src/Monetail.Api/ src/Monetail.Api/
 COPY src/Monetail.Authentication/ src/Monetail.Authentication/
-COPY src/Monetail.Calculations/ src/Monetail.Calculations/
+COPY src/Monetail.Domain/ src/Monetail.Domain/
 RUN dotnet publish src/Monetail.Api/Monetail.Api.csproj \
     --configuration Release --no-restore --output /app/publish /p:UseAppHost=false
 

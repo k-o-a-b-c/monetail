@@ -1,4 +1,4 @@
-namespace Monetail.Calculations.Receipts;
+namespace Monetail.Domain.Receipts;
 
 /// <summary>呼出元の追加検証を基本検証の元の位置で実行する。APIの型・取得処理は持ち込まない。</summary>
 public interface IReceiptValidationChecks

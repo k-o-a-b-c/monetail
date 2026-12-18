@@ -17,7 +17,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Monetail.Authentication/Monetail.Authentication.csproj" />
-    <ProjectReference Include="../Monetail.Calculations/Monetail.Calculations.csproj" />
+    <ProjectReference Include="../Monetail.Domain/Monetail.Domain.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Monetail.Api.Tests" />
