@@ -28,8 +28,8 @@ public sealed partial class LedgerManagementService
             Add("EXISTS (SELECT 1 FROM ledger_payment_methods p WHERE p.ledger_id = t.ledger_id AND (p.id = t.from_payment_method_id OR p.id = t.to_payment_method_id) AND p.owner_person_id = @owner)", "@owner", search.OwnerPersonId.Value);
         if (search.PaymentMethodId is not null)
             Add("(t.from_payment_method_id = @payment OR t.to_payment_method_id = @payment)", "@payment", search.PaymentMethodId.Value);
-        if (search.Search is not null)
-            Add("monetail_transfer_contains(t.name, @search) = 1", "@search", SearchText.Normalize(search.Search));
+        if (search.NormalizedSearch is { } normalized)
+            Add("monetail_transfer_contains(t.name, @search) = 1", "@search", normalized);
         var select = """
             SELECT t.id AS TransferId, t.transaction_at AS TransactionAt, t.name AS Name,
                    t.from_payment_method_id AS FromPaymentMethodId, t.to_payment_method_id AS ToPaymentMethodId, t.amount AS Amount, t.memo AS Memo

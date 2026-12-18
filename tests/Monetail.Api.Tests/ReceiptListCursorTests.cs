@@ -11,7 +11,7 @@ namespace Monetail.Api.Tests;
 public sealed partial class ReceiptListApiTests
 {
     [Theory]
-    [InlineData("month")] [InlineData("owner")] [InlineData("payment")] [InlineData("q")] [InlineData("q-case")]
+    [InlineData("month")] [InlineData("owner")] [InlineData("payment")] [InlineData("q")]
     public async Task ListCursorCannotBeReusedWithDifferentSearchConditions(string change)
     {
         await using var f = await RecordApiFixture.Create(); SeedList(f, 101, shop: "スーパーABC");
@@ -22,11 +22,24 @@ public sealed partial class ReceiptListApiTests
             "month" => initial.Replace("month=all", "month=2026-11"),
             "owner" => initial.Replace(D(f.Owner), D(f.Other)),
             "payment" => initial.Replace(D(f.Payment), D(f.OtherPayment)),
-            "q-case" => initial.Replace("q=ABC", "q=abc"),
             _ => initial.Replace("q=ABC", "q=other")
         };
         var error = await ListPage(f, next + "&cursor=" + Uri.EscapeDataString(cursor), 400);
         Assert.Equal("invalid_cursor", error["code"]!.GetValue<string>()); Assert.Null(error["latest"]);
+    }
+
+    [Fact]
+    public async Task ReceiptListCursorAcceptsEquivalentNormalizedSearch()
+    {
+        await using var f = await RecordApiFixture.Create();
+        SeedList(f, 101, shop: "ｶﾞｽ①Ａ");
+        var first = await ListPage(f, "month=all&q=" + Uri.EscapeDataString("ガス①Ａ"));
+        var cursor = first["nextCursor"]!.GetValue<string>();
+
+        var next = await ListPage(f, "month=all&q=" + Uri.EscapeDataString("がす1a") + "&cursor=" + Uri.EscapeDataString(cursor));
+
+        Assert.Single(next["receipts"]!.AsArray());
+        Assert.Null(next["nextCursor"]);
     }
 
     [Theory]
@@ -43,11 +56,11 @@ public sealed partial class ReceiptListApiTests
     {
         await using var f = await RecordApiFixture.Create(); SeedList(f, 101);
         var cursor = (await ListPage(f, "month=all"))["nextCursor"]!.GetValue<string>();
-        var provider = f.App.Factory.Services.GetRequiredService<IDataProtectionProvider>(); var protector = provider.CreateProtector("Monetail.ReceiptList.Cursor.v1");
+        var provider = f.App.Factory.Services.GetRequiredService<IDataProtectionProvider>(); var protector = provider.CreateProtector("Monetail.ReceiptList.Cursor.v2");
         if (change == "tamper") cursor = cursor[..(cursor.Length / 2)] + (cursor[cursor.Length / 2] == 'A' ? 'B' : 'A') + cursor[(cursor.Length / 2 + 1)..];
         else if (change == "json") cursor = protector.Protect("{broken");
         else if (change == "purpose") cursor = provider.CreateProtector("other-purpose").Protect("{}");
-        else if (change == "keys") cursor = new EphemeralDataProtectionProvider().CreateProtector("Monetail.ReceiptList.Cursor.v1").Protect("{}");
+        else if (change == "keys") cursor = new EphemeralDataProtectionProvider().CreateProtector("Monetail.ReceiptList.Cursor.v2").Protect("{}");
         else
         {
             var payload = JsonNode.Parse(protector.Unprotect(cursor))!.AsObject(); payload[change == "date" ? "TransactionAt" : "ReceiptId"] = "bad";

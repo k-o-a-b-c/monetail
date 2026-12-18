@@ -1,9 +1,9 @@
 using System.Globalization;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using Monetail.Api.Features.Monetail.Ledgers;
+using Monetail.Domain.Text;
 
 namespace Monetail.Api.Features.Monetail.Receipts;
 
@@ -11,6 +11,8 @@ namespace Monetail.Api.Features.Monetail.Receipts;
 internal sealed record ReceiptListQuery(string Month, Guid? OwnerPersonId, Guid? PaymentMethodId, string? Search,
     string? Cursor, DateTime? From, DateTime? To, Guid? FocusReceiptId = null)
 {
+    internal string? NormalizedSearch { get; } = Search is null ? null : SearchText.Normalize(Search);
+
     internal static ReceiptListQuery Read(IQueryCollection query)
     {
         foreach (var item in query)
@@ -45,8 +47,8 @@ internal sealed record ReceiptListQuery(string Month, Guid? OwnerPersonId, Guid?
         return Read(remaining) with { FocusReceiptId = id };
     }
 
-    private string Fingerprint => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { Month, OwnerPersonId = OwnerPersonId?.ToString("N"), PaymentMethodId = PaymentMethodId?.ToString("N"), Search })));
-    private static IDataProtector Protector(IDataProtectionProvider provider) => provider.CreateProtector("Monetail.ReceiptList.Cursor.v1");
+    private string Fingerprint => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { Month, OwnerPersonId = OwnerPersonId?.ToString("N"), PaymentMethodId = PaymentMethodId?.ToString("N"), Search = NormalizedSearch })));
+    private static IDataProtector Protector(IDataProtectionProvider provider) => provider.CreateProtector("Monetail.ReceiptList.Cursor.v2");
     internal (DateTime TransactionAt, Guid ReceiptId)? Position(Guid ledger, IDataProtectionProvider provider)
     {
         if (Cursor is null) return null;
@@ -67,15 +69,3 @@ internal sealed record ReceiptListQuery(string Month, Guid? OwnerPersonId, Guid?
 }
 
 internal sealed record ReceiptListPosition(string LedgerId, string Conditions, string TransactionAt, string ReceiptId);
-
-internal static class ReceiptSearchText
-{
-    internal static string Normalize(string text)
-    {
-        // NFKC後に濁点を一時分解し、ヷ等もひらがなへ統一する。濁点・空白は除去しない。
-        var characters = text.Normalize(NormalizationForm.FormKC).Normalize(NormalizationForm.FormD).ToCharArray();
-        for (var i = 0; i < characters.Length; i++)
-            if (characters[i] is >= '\u30a1' and <= '\u30f6' or '\u30fd' or '\u30fe') characters[i] = (char)(characters[i] - 0x60);
-        return new string(characters).Normalize(NormalizationForm.FormC).ToUpperInvariant();
-    }
-}
