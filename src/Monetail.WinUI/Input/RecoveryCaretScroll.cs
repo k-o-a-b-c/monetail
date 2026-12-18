@@ -11,8 +11,9 @@ internal static class RecoveryCaretScroll
         // 文字選択の復元は、フォーカス移動とは別に遅延したキャレット表示要求を発行する。
         var selectionStart = input.SelectionStart;
         var selectionLength = input.SelectionLength;
-        PointerEventHandler pointer = OnPointerPressed;
         var active = true;
+        PointerEventHandler? pointer = null;
+        pointer = OnPointerPressed;
 
         input.BringIntoViewRequested += OnBringIntoView;
         input.PreviewKeyDown += OnKeyDown;
@@ -49,7 +50,8 @@ internal static class RecoveryCaretScroll
             active = false;
             input.BringIntoViewRequested -= OnBringIntoView;
             input.PreviewKeyDown -= OnKeyDown;
-            input.RemoveHandler(UIElement.PointerPressedEvent, pointer);
+            if (pointer is not null)
+                input.RemoveHandler(UIElement.PointerPressedEvent, pointer);
             input.SelectionChanged -= OnSelectionChanged;
             input.TextChanged -= OnTextChanged;
             input.LostFocus -= OnEnd;
