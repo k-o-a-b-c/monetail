@@ -153,8 +153,8 @@ public sealed partial class ReceiptSchemaTests
     [InlineData("unit_price", "2147483648")]
     [InlineData("unit_price", "-2147483649")]
     [InlineData("unit_price", "0.5")]
-    [InlineData("unit_discount_amount", "2147483648")]
-    [InlineData("unit_discount_amount", "-2147483649")]
+    [InlineData("discount_amount", "2147483648")]
+    [InlineData("discount_amount", "-2147483649")]
     [InlineData("quantity", "0")]
     [InlineData("quantity", "-1")]
     [InlineData("quantity", "2147483648")]
@@ -210,7 +210,7 @@ public sealed partial class ReceiptSchemaTests
         Execute(connection, "UPDATE ledger_receipts SET recurrence_interval=NULL,recurrence_unit=NULL,tax_inclusion_mode='Exclusive',tax_rounding_mode='HalfUp'");
         foreach (var expense in new[] { "Fixed", "Variable", "Excluded" })
         foreach (var occurrence in new[] { "Regular", "Irregular", "Temporary" })
-            Execute(connection, "UPDATE ledger_receipt_details SET expense_type=$expense,occurrence_type=$occurrence,unit_price=-2147483648,unit_discount_amount=2147483647,quantity=2147483647",
+            Execute(connection, "UPDATE ledger_receipt_details SET expense_type=$expense,occurrence_type=$occurrence,unit_price=-2147483648,discount_amount=2147483647,quantity=2147483647",
                 ("$expense", expense), ("$occurrence", occurrence));
         InsertDetail(connection, seed.Ledger, Id(), tree.Group); // 同順位も許容。対象人物0人も許容。
     }
@@ -363,7 +363,7 @@ public sealed partial class ReceiptSchemaTests
                 INSERT INTO ledger_receipts(ledger_id,id,transaction_at,shop_name,payment_method_id,tax_inclusion_mode,tax_rounding_mode,total_amount,revision,created_by_auth_user_id,created_at_utc,updated_by_auth_user_id,updated_at_utc)
                 VALUES($ledger,$receipt,'2026-11-10 12:34:56','店舗',$payment,'Inclusive','Floor',100,$revision,$user,'2026-11-10 03:34:56',$user,'2026-11-10 03:34:56');
                 INSERT INTO ledger_receipt_groups(ledger_id,id,receipt_id,category_id) VALUES($ledger,$group,$receipt,$category);
-                INSERT INTO ledger_receipt_details(ledger_id,id,group_id,display_order,name,unit_price,quantity,unit_discount_amount,discount_rate,expense_type,occurrence_type)
+                INSERT INTO ledger_receipt_details(ledger_id,id,group_id,display_order,name,unit_price,quantity,discount_amount,discount_rate,expense_type,occurrence_type)
                 VALUES($ledger,$detail,$group,0,'明細',100,1,0,'0','Variable','Irregular');
                 INSERT INTO ledger_receipt_detail_people(ledger_id,detail_id,person_id) VALUES($ledger,$detail,'missing');
                 """;
@@ -439,7 +439,7 @@ public sealed partial class ReceiptSchemaTests
         "INSERT INTO ledger_receipt_groups(ledger_id,id,receipt_id,category_id) VALUES($ledger,$id,$receipt,$category)",
         ("$ledger", ledger), ("$id", id), ("$receipt", receipt), ("$category", category));
     private static void InsertDetail(SqliteConnection connection, string ledger, string id, string group, string? tax = "10") => Execute(connection, """
-        INSERT INTO ledger_receipt_details(ledger_id,id,group_id,display_order,name,unit_price,quantity,unit_discount_amount,discount_rate,tax_rate,expense_type,occurrence_type)
+        INSERT INTO ledger_receipt_details(ledger_id,id,group_id,display_order,name,unit_price,quantity,discount_amount,discount_rate,tax_rate,expense_type,occurrence_type)
         VALUES($ledger,$id,$group,0,'明細',100,1,0,'0',$tax,'Variable','Irregular')
         """, ("$ledger", ledger), ("$id", id), ("$group", group), ("$tax", tax));
     private static void InsertPerson(SqliteConnection connection, string ledger, string detail, string person) => Execute(connection,

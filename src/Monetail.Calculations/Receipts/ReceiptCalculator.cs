@@ -20,13 +20,16 @@ public static class ReceiptCalculator
             var group = input[i]; var nets = new List<NetDetail>(); var details = new List<ReceiptDetailAmounts>();
             for (var j = 0; j < group.Details.Count; j++)
             {
-                var detail = group.Details[j]; var field = $"groups[{i}].details[{j}]";
+                var detail = group.Details[j];
+                var field = $"groups[{i}].details[{j}]";
                 var net = Amount(field, () =>
                 {
-                    var basis = ((decimal)detail.UnitPrice - detail.UnitDiscountAmount) * detail.Quantity;
+                    var basis = (decimal)detail.UnitPrice * detail.Quantity - detail.DiscountAmount;
                     return basis - decimal.Ceiling(basis * detail.DiscountRate / 100m);
                 });
-                var item = new NetDetail(detail.TaxRate, net); nets.Add(item); all.Add(item);
+                var item = new NetDetail(detail.TaxRate, net);
+                nets.Add(item);
+                all.Add(item);
                 var total = ApplyTax(item.Net, item.Rate, taxMode, field);
                 details.Add(new(net, AsInt32(total, field)));
             }

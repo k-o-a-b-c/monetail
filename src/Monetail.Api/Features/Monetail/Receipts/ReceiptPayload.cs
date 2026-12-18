@@ -41,15 +41,20 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
             foreach (var line in Array(Value(value, "details", path), path + ".details"))
             {
                 var field = $"{path}.details[{j++}]";
-                Object(line, field, "detailId", "displayOrder", "name", "unitPrice", "quantity", "unitDiscountAmount", "discountRate", "taxRate", "expenseType", "occurrenceType", "memo", "personIds");
+                Object(line, field, "detailId", "displayOrder", "name", "unitPrice", "quantity", "discountAmount", "discountRate", "taxRate", "expenseType", "occurrenceType", "memo", "personIds");
                 var detailId = OptionalId(line, "detailId", field, update);
                 var order = Integer(Value(line, "displayOrder", field), field + ".displayOrder");
-                var name = Text(line, "name", field); var price = Integer(Value(line, "unitPrice", field), field + ".unitPrice");
+                var name = Text(line, "name", field);
+                var price = Integer(Value(line, "unitPrice", field), field + ".unitPrice");
                 var quantity = Integer(Value(line, "quantity", field), field + ".quantity");
-                var discount = Integer(Value(line, "unitDiscountAmount", field), field + ".unitDiscountAmount");
-                var discountRate = Text(line, "discountRate", field); var tax = Text(line, "taxRate", field, nullable: true);
-                var expense = Text(line, "expenseType", field); var occurrence = Text(line, "occurrenceType", field);
-                var detailMemo = MemoText(line, "memo", field); var people = new List<Guid>(); var k = 0;
+                var discount = Integer(Value(line, "discountAmount", field), field + ".discountAmount");
+                var discountRate = Text(line, "discountRate", field);
+                var tax = Text(line, "taxRate", field, nullable: true);
+                var expense = Text(line, "expenseType", field);
+                var occurrence = Text(line, "occurrenceType", field);
+                var detailMemo = MemoText(line, "memo", field);
+                var people = new List<Guid>();
+                var k = 0;
                 foreach (var person in Array(Value(line, "personIds", field), field + ".personIds"))
                 {
                     var personField = $"{field}.personIds[{k++}]"; var id = Uuid(person, personField);
@@ -117,7 +122,7 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
             Id = g.Id?.ToString("N"), CategoryId = g.CategoryId.ToString("N"), g.Memo,
             Details = g.Details.Select(d => JsonSerializer.Serialize(new
             {
-                Id = d.Id?.ToString("N"), d.Calculation.Name, d.Calculation.DisplayOrder, d.Calculation.UnitPrice, d.Calculation.Quantity, d.Calculation.UnitDiscountAmount,
+                Id = d.Id?.ToString("N"), d.Calculation.Name, d.Calculation.DisplayOrder, d.Calculation.UnitPrice, d.Calculation.Quantity, d.Calculation.DiscountAmount,
                 DiscountRate = d.CanonicalDiscountRate, TaxRate = d.CanonicalTaxRate,
                 d.Calculation.ExpenseType, d.Calculation.OccurrenceType, d.Memo, PersonIds = d.PersonIds.Order().Select(id => id.ToString("N"))
             })).Order(StringComparer.Ordinal)

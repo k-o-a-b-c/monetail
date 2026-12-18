@@ -27,7 +27,7 @@ public static class ReceiptValidation
                 var price = Int32(detail.UnitPrice, path + ".unitPrice");
                 var quantity = Int32(detail.Quantity, path + ".quantity");
                 if (quantity < 1) throw Invalid(path + ".quantity", "数量は1以上を指定してください。");
-                var discountAmount = Int32(detail.UnitDiscountAmount, path + ".unitDiscountAmount");
+                var discountAmount = Int32(detail.DiscountAmount, path + ".discountAmount");
                 var discountRate = detail.DiscountRate ?? throw InvalidDecimal(path + ".discountRate");
                 if (discountRate is < 0m or > 100m) throw Invalid(path + ".discountRate", "値引率は0〜100を指定してください。");
                 if (detail.InvalidTaxRate) throw InvalidDecimal(path + ".taxRate");

@@ -5,7 +5,7 @@ public sealed record ReceiptCalculationInput(DateTime? TransactionAt, string Sho
     int TaxInclusionMode, string TaxRoundingMode, long? RecurrenceInterval, string? RecurrenceUnit,
     IReadOnlyList<ReceiptCalculationGroup> Groups);
 public sealed record ReceiptCalculationGroup(Guid CategoryId, IReadOnlyList<ReceiptCalculationDetail> Details);
-public sealed record ReceiptCalculationDetail(string Name, long UnitPrice, long Quantity, long UnitDiscountAmount,
+public sealed record ReceiptCalculationDetail(string Name, long UnitPrice, long Quantity, long DiscountAmount,
     decimal? DiscountRate, decimal? TaxRate, string ExpenseType, string OccurrenceType, long DisplayOrder = 0, bool InvalidTaxRate = false);
 
 public sealed record ReceiptAmounts(int TotalAmount, int IncomeAmount, int ExpenseAmount,
@@ -24,5 +24,5 @@ public sealed class ReceiptValidationException(string field, string message) : E
 public sealed record ParsedReceipt(DateTime TransactionAt, int TaxInclusionMode, string TaxRoundingMode,
     IReadOnlyList<ParsedGroup> Groups);
 public sealed record ParsedGroup(Guid CategoryId, IReadOnlyList<ParsedDetail> Details);
-public sealed record ParsedDetail(int UnitPrice, int Quantity, int UnitDiscountAmount, decimal DiscountRate,
+public sealed record ParsedDetail(int UnitPrice, int Quantity, int DiscountAmount, decimal DiscountRate,
     decimal? TaxRate, string ExpenseType);

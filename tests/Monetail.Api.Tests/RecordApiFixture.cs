@@ -37,7 +37,7 @@ internal sealed class RecordApiFixture : IAsyncDisposable
         requestId = Guid.NewGuid().ToString("D"), transactionAt = "2026-11-10T12:34:56", shopName = "店舗", shopLocation = (string?)null,
         paymentMethodId = D(Payment), taxInclusionMode = 1, taxRoundingMode = "floor", recurrenceInterval = (int?)null, recurrenceUnit = (string?)null, memo = (string?)null,
         groups = new[] { new { categoryId = D(Category), memo = (string?)null, details = new[] { new {
-            displayOrder = 0, name = "明細", unitPrice = 100, quantity = 1, unitDiscountAmount = 0, discountRate = "0", taxRate = "10",
+            displayOrder = 0, name = "明細", unitPrice = 100, quantity = 1, discountAmount = 0, discountRate = "0", taxRate = "10",
             expenseType = "Variable", occurrenceType = "Irregular", memo = (string?)null, personIds = new[] { D(Other), D(Owner) }
         } } } }
     })!.AsObject();

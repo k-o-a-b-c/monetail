@@ -22,9 +22,9 @@ public sealed partial class ReceiptsClientTests
         receiptId = Receipt, transactionAt = "2026-11-10T23:59:59", shopName = "店舗", shopLocation = (string?)null, paymentMethodId = Payment,
         taxInclusionMode = 1, taxRoundingMode = "half_up", recurrenceInterval = (int?)null, recurrenceUnit = (string?)null, memo = (string?)null, revision = Guid.NewGuid(),
         groups = new[] { new { groupId = Guid.NewGuid(), categoryId = Guid.NewGuid(), memo = (string?)null, details = new[] {
-            new { detailId = Guid.NewGuid(), displayOrder = 7, name = "非課税", unitPrice = -100, quantity = 2, unitDiscountAmount = -3, discountRate = "12.50", taxRate = (string?)null,
+            new { detailId = Guid.NewGuid(), displayOrder = 7, name = "非課税", unitPrice = -100, quantity = 2, discountAmount = -3, discountRate = "12.50", taxRate = (string?)null,
                 expenseType = "Excluded", occurrenceType = "Irregular", memo = (string?)null, personIds = Array.Empty<Guid>() },
-            new { detailId = Guid.NewGuid(), displayOrder = 2, name = "課税0%", unitPrice = 10, quantity = 1, unitDiscountAmount = 0, discountRate = "0", taxRate = (string?)"0",
+            new { detailId = Guid.NewGuid(), displayOrder = 2, name = "課税0%", unitPrice = 10, quantity = 1, discountAmount = 0, discountRate = "0", taxRate = (string?)"0",
                 expenseType = "Variable", occurrenceType = "Temporary", memo = (string?)"メモ", personIds = new[] { Owner } }
         } } }
     };

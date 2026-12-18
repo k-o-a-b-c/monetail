@@ -44,7 +44,7 @@ public sealed partial class LedgerManagementService
             {
                 var d = group.Details[j]; var row = old.Details.SingleOrDefault(line => line.Id == d.Id); var p = parsed.Groups[i].Details[j];
                 if (row is null || row.GroupId != group.Id || row.DisplayOrder != d.Calculation.DisplayOrder || row.Name != d.Calculation.Name ||
-                    row.UnitPrice != p.UnitPrice || row.Quantity != p.Quantity || row.UnitDiscountAmount != p.UnitDiscountAmount || row.DiscountRate != p.DiscountRate ||
+                    row.UnitPrice != p.UnitPrice || row.Quantity != p.Quantity || row.DiscountAmount != p.DiscountAmount || row.DiscountRate != p.DiscountRate ||
                     row.TaxRate != p.TaxRate || row.ExpenseType.ToString() != d.Calculation.ExpenseType || row.OccurrenceType.ToString() != d.Calculation.OccurrenceType || ReceiptPayload.NormalizeMemo(row.Memo) != d.Memo ||
                     !old.People.Where(person => person.DetailId == row.Id).Select(person => person.PersonId).ToHashSet().SetEquals(d.PersonIds)) return false;
             }
@@ -76,13 +76,21 @@ public sealed partial class LedgerManagementService
         {
             for (var j = 0; j < input.Groups[i].Details.Length; j++)
             {
-                var line = input.Groups[i].Details[j]; var p = parsed.Groups[i].Details[j];
+                var line = input.Groups[i].Details[j];
+                var p = parsed.Groups[i].Details[j];
                 var row = line.Id is null ? new LedgerReceiptDetail { LedgerId = ledger, Id = ReceiptId() } : trackedDetails[line.Id.Value];
                 if (line.Id is null) context.Add(row);
-                row.GroupId = groups[i].Id; row.Name = line.Calculation.Name; row.DisplayOrder = (int)line.Calculation.DisplayOrder;
-                row.UnitPrice = p.UnitPrice; row.Quantity = p.Quantity; row.UnitDiscountAmount = p.UnitDiscountAmount;
-                row.DiscountRate = p.DiscountRate; row.TaxRate = p.TaxRate; row.ExpenseType = Enum.Parse<ExpenseType>(line.Calculation.ExpenseType);
-                row.OccurrenceType = Enum.Parse<OccurrenceType>(line.Calculation.OccurrenceType); row.Memo = line.Memo;
+                row.GroupId = groups[i].Id;
+                row.Name = line.Calculation.Name;
+                row.DisplayOrder = (int)line.Calculation.DisplayOrder;
+                row.UnitPrice = p.UnitPrice;
+                row.Quantity = p.Quantity;
+                row.DiscountAmount = p.DiscountAmount;
+                row.DiscountRate = p.DiscountRate;
+                row.TaxRate = p.TaxRate;
+                row.ExpenseType = Enum.Parse<ExpenseType>(line.Calculation.ExpenseType);
+                row.OccurrenceType = Enum.Parse<OccurrenceType>(line.Calculation.OccurrenceType);
+                row.Memo = line.Memo;
                 var previous = old?.People.Where(person => person.DetailId == row.Id).ToArray() ?? [];
                 var delete = previous.Where(person => !line.PersonIds.Contains(person.PersonId)).Select(person => person.PersonId).ToArray();
                 if (delete.Length > 0)

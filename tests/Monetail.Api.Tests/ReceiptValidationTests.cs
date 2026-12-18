@@ -56,8 +56,8 @@ public sealed class ReceiptValidationTests
     [InlineData("quantity", "0")]
     [InlineData("quantity", "-1")]
     [InlineData("quantity", "2147483648")]
-    [InlineData("unitDiscountAmount", "2147483648")]
-    [InlineData("unitDiscountAmount", "-2147483649")]
+    [InlineData("discountAmount", "2147483648")]
+    [InlineData("discountAmount", "-2147483649")]
     [InlineData("displayOrder", "-1")]
     [InlineData("displayOrder", "2147483648")]
     [InlineData("discountRate", "-0.1")]
@@ -85,7 +85,7 @@ public sealed class ReceiptValidationTests
         {
             "unitPrice" => detail with { UnitPrice = long.Parse(value!, CultureInfo.InvariantCulture) },
             "quantity" => detail with { Quantity = long.Parse(value!, CultureInfo.InvariantCulture) },
-            "unitDiscountAmount" => detail with { UnitDiscountAmount = long.Parse(value!, CultureInfo.InvariantCulture) },
+            "discountAmount" => detail with { DiscountAmount = long.Parse(value!, CultureInfo.InvariantCulture) },
             "displayOrder" => detail with { DisplayOrder = long.Parse(value!, CultureInfo.InvariantCulture) },
             "discountRate" => detail with { DiscountRate = ReadDecimal(value!) }, "taxRate" => detail with { TaxRate = ReadDecimal(value), InvalidTaxRate = value is not null && ReadDecimal(value) is null },
             "expenseType" => detail with { ExpenseType = value! }, "occurrenceType" => detail with { OccurrenceType = value! },
@@ -202,10 +202,10 @@ public sealed class ReceiptValidationTests
     [Fact]
     public void QuantityDisplayOrderAndSignedDiscountLimitsAreAccepted()
     {
-        var detail = Detail(int.MaxValue, null) with { UnitDiscountAmount = int.MaxValue, Quantity = int.MaxValue, DisplayOrder = int.MaxValue, DiscountRate = ReadDecimal("100") };
+        var detail = Detail(int.MaxValue, null) with { DiscountAmount = int.MaxValue, Quantity = int.MaxValue, DisplayOrder = int.MaxValue, DiscountRate = ReadDecimal("100") };
         Assert.Equal(0, ReceiptCalculator.Calculate(Input(Group(detail))).TotalAmount);
-        Assert.Equal(0, ReceiptCalculator.Calculate(Input(Group(detail with { UnitPrice = int.MinValue, UnitDiscountAmount = int.MinValue }))).TotalAmount);
-        Assert.Equal(110, ReceiptCalculator.Calculate(Input(Group(Detail(100, null) with { UnitDiscountAmount = -10 }))).TotalAmount);
+        Assert.Equal(0, ReceiptCalculator.Calculate(Input(Group(detail with { UnitPrice = int.MinValue, DiscountAmount = int.MinValue }))).TotalAmount);
+        Assert.Equal(110, ReceiptCalculator.Calculate(Input(Group(Detail(100, null) with { DiscountAmount = -10 }))).TotalAmount);
     }
 
     [Fact]

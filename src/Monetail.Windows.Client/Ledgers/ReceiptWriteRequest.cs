@@ -12,7 +12,7 @@ public sealed record ReceiptGroupSnapshot(
     Guid CategoryId, string? Memo, IReadOnlyList<ReceiptDetailSnapshot> Details);
 public sealed record ReceiptDetailSnapshot(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? DetailId,
-    int DisplayOrder, string Name, int UnitPrice, int Quantity, int UnitDiscountAmount, decimal DiscountRate, decimal? TaxRate,
+    int DisplayOrder, string Name, int UnitPrice, int Quantity, int DiscountAmount, decimal DiscountRate, decimal? TaxRate,
     string ExpenseType, string OccurrenceType, string? Memo, IReadOnlyList<Guid> PersonIds);
 public enum ReceiptWriteOperation { Create, Update, Delete }
 

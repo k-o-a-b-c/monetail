@@ -21,7 +21,7 @@ public sealed partial class ReceiptWriteApiTests
         foreach (var name in new[] { "shopLocation", "recurrenceInterval", "recurrenceUnit", "memo" }) Assert.Null(detail[name]);
         AssertD(detail["receiptId"]!, '7'); AssertD(detail["revision"]!, '4'); AssertD(detail["paymentMethodId"]!);
         var group = Group(detail); Keys(group, "groupId", "categoryId", "memo", "details"); AssertD(group["groupId"]!, '7');
-        var line = Line(detail); Keys(line, "detailId", "displayOrder", "name", "unitPrice", "quantity", "unitDiscountAmount", "discountRate", "taxRate", "expenseType", "occurrenceType", "memo", "personIds");
+        var line = Line(detail); Keys(line, "detailId", "displayOrder", "name", "unitPrice", "quantity", "discountAmount", "discountRate", "taxRate", "expenseType", "occurrenceType", "memo", "personIds");
         AssertD(line["detailId"]!, '7'); Assert.Null(group["memo"]); Assert.Null(line["memo"]);
         Assert.Equal(new[] { D(f.Owner), D(f.Other) }, line["personIds"]!.AsArray().Select(p => p!.GetValue<string>()));
         Assert.Equal(before, f.Snapshot());
@@ -43,6 +43,40 @@ public sealed partial class ReceiptWriteApiTests
         Line(unchanged)["personIds"] = new JsonArray(D(f.Other), D(f.Owner));
         await f.Call("PUT", unchanged, 204, "/" + id);
         Assert.Equal(before, f.BusinessSnapshot()); Assert.Equal(3L, f.App.Database.Scalar("SELECT COUNT(*) FROM operation_requests WHERE operation_type LIKE 'receipt.%'"));
+    }
+
+    [Fact]
+    public async Task FixedLineDiscountSurvivesQuantityChangesAndParticipatesInReplayMatching()
+    {
+        await using var f = await RecordApiFixture.Create();
+        var input = f.Input();
+        Line(input)["unitPrice"] = 200;
+        Line(input)["quantity"] = 3;
+        Line(input)["discountAmount"] = 100;
+        Line(input)["discountRate"] = "10";
+        var id = await f.CreateReceipt(input);
+        var original = await f.Get(id);
+        Assert.Equal(100, Line(original)["discountAmount"]!.GetValue<int>());
+        Assert.Equal(495L, f.App.Database.Scalar("SELECT total_amount FROM ledger_receipts"));
+        Assert.Equal(100L, f.App.Database.Scalar("SELECT discount_amount FROM ledger_receipt_details"));
+
+        var update = f.Update(original);
+        Line(update)["quantity"] = 2;
+        await f.Call("PUT", update, 204, "/" + id);
+        var latest = await f.Get(id);
+        Assert.Equal(100, Line(latest)["discountAmount"]!.GetValue<int>());
+        Assert.Equal(297L, f.App.Database.Scalar("SELECT total_amount FROM ledger_receipts"));
+        var snapshot = f.Snapshot();
+
+        await f.Call("PUT", update, 204, "/" + id);
+        Line(update)["discountAmount"] = 101;
+        var replayConflict = (await f.Call("PUT", update, 409, "/" + id))!;
+        Assert.Equal("request_conflict", replayConflict["code"]!.GetValue<string>());
+
+        var revisionConflict = (await f.Call("PUT", f.Update(original), 409, "/" + id))!;
+        Assert.Equal("revision_conflict", revisionConflict["code"]!.GetValue<string>());
+        Assert.True(JsonNode.DeepEquals(latest, revisionConflict["latest"]));
+        Assert.Equal(snapshot, f.Snapshot());
     }
 
     [Fact]
