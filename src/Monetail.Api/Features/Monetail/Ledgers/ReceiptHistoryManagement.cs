@@ -2,6 +2,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;
 using Monetail.Api.Features.Monetail.Receipts;
+using Monetail.Domain.Text;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
@@ -22,8 +23,8 @@ public sealed partial class LedgerManagementService
             if (search.Length > 0)
             {
                 ((SqliteConnection)context.Database.GetDbConnection()).CreateFunction<string?, string, bool>("monetail_history_contains", (value, q) =>
-                    value is not null && ReceiptSearchText.Normalize(value).Contains(q, StringComparison.Ordinal), isDeterministic: true);
-                conditions.Add($"monetail_history_contains({name},@search)=1"); parameters.Add(new SqliteParameter("@search", ReceiptSearchText.Normalize(search)));
+                    value is not null && SearchText.Normalize(value).Contains(q, StringComparison.Ordinal), isDeterministic: true);
+                conditions.Add($"monetail_history_contains({name},@search)=1"); parameters.Add(new SqliteParameter("@search", SearchText.Normalize(search)));
             }
             // NULLは文字列候補ではない。未確定の空文字/空白だけの文字列の除外処理は追加しない。
             var sql = $"""

@@ -3,6 +3,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;
 using Monetail.Api.Features.Monetail.Receipts;
+using Monetail.Domain.Text;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
@@ -15,7 +16,7 @@ public sealed partial class LedgerManagementService
         var position = filter.Position(ledger, protection);
         var connection = (SqliteConnection)context.Database.GetDbConnection();
         connection.CreateFunction<string, string, bool>("monetail_shop_contains", (name, search) =>
-            ReceiptSearchText.Normalize(name).Contains(search, StringComparison.Ordinal), isDeterministic: true);
+            SearchText.Normalize(name).Contains(search, StringComparison.Ordinal), isDeterministic: true);
         var predicates = new List<string> { "r.ledger_id = @ledger" };
         var parameters = new List<object> { new SqliteParameter("@ledger", ledger) };
         void Add(string sql, string name, object value) { predicates.Add(sql); parameters.Add(new SqliteParameter(name, value)); }
@@ -27,7 +28,7 @@ public sealed partial class LedgerManagementService
         if (filter.OwnerPersonId is not null)
             Add("EXISTS (SELECT 1 FROM ledger_payment_methods p WHERE p.ledger_id = r.ledger_id AND p.id = r.payment_method_id AND p.owner_person_id = @owner)", "@owner", filter.OwnerPersonId.Value);
         if (filter.PaymentMethodId is not null) Add("r.payment_method_id = @payment", "@payment", filter.PaymentMethodId.Value);
-        if (filter.Search is not null) Add("monetail_shop_contains(r.shop_name, @search) = 1", "@search", ReceiptSearchText.Normalize(filter.Search));
+        if (filter.NormalizedSearch is { } normalized) Add("monetail_shop_contains(r.shop_name, @search) = 1", "@search", normalized);
         var select = """
             SELECT r.id AS ReceiptId, r.transaction_at AS TransactionAt, r.shop_name AS ShopName,
                    r.shop_location AS ShopLocation, r.payment_method_id AS PaymentMethodId, r.total_amount AS TotalAmount, r.memo AS Memo

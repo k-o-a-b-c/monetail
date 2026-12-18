@@ -11,7 +11,7 @@ namespace Monetail.Api.Tests;
 public sealed partial class ReceiptListApiTests
 {
     [Theory]
-    [InlineData("month")] [InlineData("owner")] [InlineData("payment")] [InlineData("q")] [InlineData("q-case")]
+    [InlineData("month")] [InlineData("owner")] [InlineData("payment")] [InlineData("q")]
     public async Task ListCursorCannotBeReusedWithDifferentSearchConditions(string change)
     {
         await using var f = await RecordApiFixture.Create(); SeedList(f, 101, shop: "スーパーABC");
@@ -22,11 +22,24 @@ public sealed partial class ReceiptListApiTests
             "month" => initial.Replace("month=all", "month=2026-11"),
             "owner" => initial.Replace(D(f.Owner), D(f.Other)),
             "payment" => initial.Replace(D(f.Payment), D(f.OtherPayment)),
-            "q-case" => initial.Replace("q=ABC", "q=abc"),
             _ => initial.Replace("q=ABC", "q=other")
         };
         var error = await ListPage(f, next + "&cursor=" + Uri.EscapeDataString(cursor), 400);
         Assert.Equal("invalid_cursor", error["code"]!.GetValue<string>()); Assert.Null(error["latest"]);
+    }
+
+    [Fact]
+    public async Task ReceiptListCursorAcceptsEquivalentNormalizedSearch()
+    {
+        await using var f = await RecordApiFixture.Create();
+        SeedList(f, 101, shop: "ｶﾞｽ①Ａ");
+        var first = await ListPage(f, "month=all&q=" + Uri.EscapeDataString("ガス①Ａ"));
+        var cursor = first["nextCursor"]!.GetValue<string>();
+
+        var next = await ListPage(f, "month=all&q=" + Uri.EscapeDataString("がす1a") + "&cursor=" + Uri.EscapeDataString(cursor));
+
+        Assert.Single(next["receipts"]!.AsArray());
+        Assert.Null(next["nextCursor"]);
     }
 
     [Theory]

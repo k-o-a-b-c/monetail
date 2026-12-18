@@ -3,6 +3,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;
 using Monetail.Api.Features.Monetail.Transfers;
+using Monetail.Domain.Text;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
@@ -14,7 +15,7 @@ public sealed partial class LedgerManagementService
         var filter = TransferListQuery.Read(query); var position = filter.Position(ledger, protection); var search = filter.Filter;
         var connection = (SqliteConnection)context.Database.GetDbConnection();
         connection.CreateFunction<string, string, bool>("monetail_transfer_contains", (name, value) =>
-            TransferSearchText.Normalize(name).Contains(value, StringComparison.Ordinal), isDeterministic: true);
+            SearchText.Normalize(name).Contains(value, StringComparison.Ordinal), isDeterministic: true);
         var predicates = new List<string> { "t.ledger_id = @ledger" };
         var parameters = new List<object> { new SqliteParameter("@ledger", ledger) };
         void Add(string sql, string name, object value) { predicates.Add(sql); parameters.Add(new SqliteParameter(name, value)); }
@@ -27,8 +28,8 @@ public sealed partial class LedgerManagementService
             Add("EXISTS (SELECT 1 FROM ledger_payment_methods p WHERE p.ledger_id = t.ledger_id AND (p.id = t.from_payment_method_id OR p.id = t.to_payment_method_id) AND p.owner_person_id = @owner)", "@owner", search.OwnerPersonId.Value);
         if (search.PaymentMethodId is not null)
             Add("(t.from_payment_method_id = @payment OR t.to_payment_method_id = @payment)", "@payment", search.PaymentMethodId.Value);
-        if (search.Search is not null)
-            Add("monetail_transfer_contains(t.name, @search) = 1", "@search", TransferSearchText.Normalize(search.Search));
+        if (search.NormalizedSearch is { } normalized)
+            Add("monetail_transfer_contains(t.name, @search) = 1", "@search", normalized);
         var select = """
             SELECT t.id AS TransferId, t.transaction_at AS TransactionAt, t.name AS Name,
                    t.from_payment_method_id AS FromPaymentMethodId, t.to_payment_method_id AS ToPaymentMethodId, t.amount AS Amount, t.memo AS Memo

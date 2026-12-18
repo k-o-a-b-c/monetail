@@ -1,6 +1,4 @@
-using System.Net;
 using Monetail.Windows.Client.Ledgers;
-using Monetail.Windows.Client.Transfers;
 using Monetail.Windows.Client.Transport;
 using Xunit;
 
@@ -12,20 +10,32 @@ public sealed class TransferSavedListTests
     public void SavingAdjustsOnlyMismatchedConditionsAndPreservesShopDraft()
     {
         var state = new RecordSearchState(new(2026, 11, 1)); var from = Guid.NewGuid(); var to = Guid.NewGuid(); var owner = Guid.NewGuid();
-        Assert.True(state.ApplySharedText("atm"));
+        Assert.True(state.ApplySharedText("がす1"));
         state.Receipts.ShopText = "未確定店";
         state.Receipts.AllPeriods = true; state.Receipts.OwnerPersonId = owner; state.Receipts.PaymentMethodId = to;
         var methods = new PaymentMethodsInfo([new(from, owner, "現金", 0, null, null, Guid.NewGuid()), new(to, Guid.NewGuid(), "銀行", 0, null, null, Guid.NewGuid())], [], null, "Admin");
-        state.ApplySavedTransfer(new(new(2027, 1, 1), "ＡＴＭ入金", from, to, 10, null), methods);
+        state.ApplySavedTransfer(new(new(2027, 1, 1), "ｶﾞｽ①入金", from, to, 10, null), methods);
         Assert.Equal("2027-01", state.TransferQuery().Month); Assert.Equal(owner, state.TransferQuery().OwnerPersonId); Assert.Equal(to, state.TransferQuery().PaymentMethodId);
-        Assert.Equal("atm", state.TransferQuery().Q);
+        Assert.Equal("がす1", state.TransferQuery().Q);
         Assert.Equal("未確定店", state.Receipts.ShopText);
-        Assert.Equal("atm", state.Receipts.Query().Q);
+        Assert.Equal("がす1", state.Receipts.Query().Q);
     }
     [Theory]
     [InlineData("ATM", "ａｔｍ", true)] [InlineData("ＡＴＭ１", "atm1", true)]
-    [InlineData("カナ", "かな", false)] [InlineData("①", "1", false)] [InlineData("Ａ－Ｂ", "a-b", false)] [InlineData(" 銀行 ", " 銀行 ", true)]
-    public void SavedNameFilterMatchesOnlyApiApprovedCharacters(string name, string query, bool expected) => Assert.Equal(expected, TransferEditorRules.NameMatches(name, query));
+    [InlineData("カナ", "かな", true)] [InlineData("①", "1", true)] [InlineData("Ａ－Ｂ", "a-b", true)]
+    [InlineData("かす", "がす", false)] [InlineData("家　賃", "家賃", false)]
+    [InlineData("銀行", " 銀行 ", false)] [InlineData(" 銀行 ", " 銀行 ", true)]
+    public void SavingPreservesNameFilterOnlyWhenTheSavedNameMatchesLikeTheApi(string name, string query, bool expected)
+    {
+        var state = new RecordSearchState(new(2026, 11, 1));
+        Assert.True(state.ApplySharedText(query));
+        var methods = new PaymentMethodsInfo([], [], null, "Admin");
+
+        state.ApplySavedTransfer(new(new(2027, 2, 1), name, Guid.NewGuid(), Guid.NewGuid(), 100, null), methods);
+
+        Assert.Equal(expected ? query : "", state.TransferQuery().Q);
+        Assert.Equal(query, state.Receipts.Query().Q);
+    }
     [Fact]
     public void SavingClearsOnlyTheMismatchedOwnerPaymentAndNameButNeverShop()
     {

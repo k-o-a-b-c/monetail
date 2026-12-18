@@ -50,12 +50,15 @@ public sealed partial class TransferSuggestionsApiTests
     }
 
     [Theory]
-    [InlineData("かな", "カナ")] [InlineData("ｶﾅ", "カナ")] [InlineData("＋", "+")] [InlineData("①", "1")]
-    [InlineData("ﬀ", "ff")] [InlineData("K", "k")] [InlineData("é", "É")] [InlineData("長ー音", "長-音")] [InlineData("全　角", "全 角")]
-    public async Task TransferSuggestionsDoNotNormalizeKanaSymbolsCompatibilityOrOtherLetters(string name, string search)
+    [InlineData("かな", "カナ", true)] [InlineData("ｶﾅ", "カナ", true)] [InlineData("＋", "+", true)] [InlineData("①", "1", true)]
+    [InlineData("ﬀ", "ff", true)] [InlineData("K", "k", true)] [InlineData("é", "É", true)] [InlineData("全　角", "全 角", true)]
+    [InlineData("長ー音", "長-音", false)] [InlineData("がす", "かす", false)] [InlineData("家　賃", "家賃", false)]
+    public async Task TransferSuggestionsNormalizePartialSearchButKeepOriginalValues(string name, string search, bool match)
     {
         await using var f = await RecordApiFixture.Create(); TransferCandidate(f, 1, name); var before = f.Snapshot();
-        Assert.Empty(Names(await TransferSuggestions(f, "q=" + Uri.EscapeDataString(search)))); Assert.Equal(new[] { name }, Names(await TransferSuggestions(f, "q=" + Uri.EscapeDataString(name)))); Assert.Equal(before, f.Snapshot());
+        Assert.Equal(match ? new[] { name } : Array.Empty<string>(), Names(await TransferSuggestions(f, "q=" + Uri.EscapeDataString(search))));
+        Assert.Equal(new[] { name }, Names(await TransferSuggestions(f, "q=" + Uri.EscapeDataString(name))));
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Fact]

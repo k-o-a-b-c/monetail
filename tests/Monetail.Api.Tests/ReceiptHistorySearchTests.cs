@@ -43,9 +43,10 @@ public sealed partial class ReceiptSuggestionsApiTests
     [InlineData("shopName", "ＡＢＣ", "ABC|abc|ＡＢＣ")] [InlineData("shopLocation", "abc", "ABC|abc|ＡＢＣ")] [InlineData("itemName", "ＡＢＣ", "ABC|abc|ＡＢＣ")]
     [InlineData("shopName", "か", "かな|カナ|ｶﾅ")] [InlineData("shopLocation", "ｶ", "かな|カナ|ｶﾅ")] [InlineData("itemName", "カ", "かな|カナ|ｶﾅ")]
     [InlineData("shopName", "は", "は")] [InlineData("shopLocation", "は", "は")] [InlineData("itemName", "は", "は")]
+    [InlineData("shopName", "がす1 a", "ｶﾞｽ①　Ａ")] [InlineData("shopLocation", "がす1 a", "ｶﾞｽ①　Ａ")] [InlineData("itemName", "がす1 a", "ｶﾞｽ①　Ａ")]
     public async Task HistoryNormalizesSearchOnlyAndPreservesOriginalDuplicateIdentity(string kind, string search, string expected)
     {
-        await using var f = await RecordApiFixture.Create(); var values = new[] { "ABC", "ＡＢＣ", "abc", "かな", "カナ", "ｶﾅ", "は", "ば", "A B", "ABC" };
+        await using var f = await RecordApiFixture.Create(); var values = new[] { "ABC", "ＡＢＣ", "abc", "かな", "カナ", "ｶﾅ", "は", "ば", "A B", "ABC", "ｶﾞｽ①　Ａ" };
         for (var i = 0; i < values.Length; i++) HistoryCandidate(f, kind, i + 1, values[i]);
         Assert.Equal(expected.Split('|'), Names(await HistoryGet(f, "suggestions", HistoryScope(f, kind) + "&q=" + Uri.EscapeDataString(search))));
     }
