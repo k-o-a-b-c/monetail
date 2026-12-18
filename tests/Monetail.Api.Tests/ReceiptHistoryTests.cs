@@ -52,7 +52,7 @@ public sealed partial class ReceiptSuggestionsApiTests
         command.CommandText = """
             INSERT INTO ledger_receipt_groups(ledger_id,id,receipt_id,category_id,memo) VALUES(@ledger,@group,@receipt,@category,NULL)
             ON CONFLICT(ledger_id,receipt_id,category_id) DO NOTHING;
-            INSERT INTO ledger_receipt_details(ledger_id,id,group_id,display_order,name,unit_price,quantity,unit_discount_amount,discount_rate,tax_rate,expense_type,occurrence_type,memo)
+            INSERT INTO ledger_receipt_details(ledger_id,id,group_id,display_order,name,unit_price,quantity,discount_amount,discount_rate,tax_rate,expense_type,occurrence_type,memo)
             SELECT @ledger,@detail,id,0,@name,100,1,0,'0',NULL,'Variable','Irregular',NULL FROM ledger_receipt_groups
             WHERE ledger_id=@ledger AND receipt_id=@receipt AND category_id=@category
             """;

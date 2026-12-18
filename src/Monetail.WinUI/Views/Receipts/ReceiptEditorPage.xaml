@@ -95,7 +95,7 @@
                                 <TextBox x:Name="ReceiptItemQuantity" Grid.Column="1" Header="数量" TextChanged="ReceiptDetailTextChanged" AutomationProperties.AutomationId="ReceiptItemQuantity"/>
                             </Grid>
                             <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
-                                <TextBox x:Name="ReceiptItemDiscount" Header="単価値引（円）" TextChanged="ReceiptDetailTextChanged" AutomationProperties.AutomationId="ReceiptItemDiscount"/>
+                                <TextBox x:Name="ReceiptItemDiscount" Header="金額値引（円）" TextChanged="ReceiptDetailTextChanged" AutomationProperties.AutomationId="ReceiptItemDiscount"/>
                                 <TextBox x:Name="ReceiptItemRateDiscount" Grid.Column="1" Header="率値引（%）" TextChanged="ReceiptDetailTextChanged" AutomationProperties.AutomationId="ReceiptItemRateDiscount"/>
                             </Grid>
                             <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>

@@ -23,7 +23,7 @@ public static class ReceiptCalculator
                 var detail = group.Details[j]; var field = $"groups[{i}].details[{j}]";
                 var net = Amount(field, () =>
                 {
-                    var basis = ((decimal)detail.UnitPrice - detail.UnitDiscountAmount) * detail.Quantity;
+                    var basis = (decimal)detail.UnitPrice * detail.Quantity - detail.DiscountAmount;
                     return basis - decimal.Ceiling(basis * detail.DiscountRate / 100m);
                 });
                 var item = new NetDetail(detail.TaxRate, net); nets.Add(item); all.Add(item);

@@ -29,14 +29,38 @@ public sealed class ReceiptCalculationTests
     }
 
     [Fact]
-    public void DecimalDiscountAppliesUnitDiscountThenQuantityThenCeiling()
+    public void DecimalDiscountAppliesAmountAfterQuantityAndBeforeRateCeiling()
     {
-        var detail = Detail(1503) with { UnitDiscountAmount = 3, Quantity = 2, DiscountRate = 1.1m };
+        var detail = Detail(1503) with { DiscountAmount = 3, Quantity = 2, DiscountRate = 1.1m };
         var input = Input(Group(detail));
         var floor = ReceiptCalculator.Calculate(input);
-        Assert.Equal(2967m, floor.Groups[0].Details[0].NetAmount); Assert.Equal(3263, floor.TotalAmount);
-        Assert.Equal(3264, ReceiptCalculator.Calculate(input with { TaxRoundingMode = "half_up" }).TotalAmount);
+        Assert.Equal(2969m, floor.Groups[0].Details[0].NetAmount);
+        Assert.Equal(3265, floor.TotalAmount);
+        Assert.Equal(3266, ReceiptCalculator.Calculate(input with { TaxRoundingMode = "half_up" }).TotalAmount);
         Assert.Equal(1.1m, detail.DiscountRate); Assert.Equal(1503, detail.UnitPrice);
+    }
+
+    [Theory]
+    [InlineData(200, 3, 100, "0", 500)]
+    [InlineData(200, 3, 100, "10", 450)]
+    [InlineData(200, 3, 150, "0", 450)]
+    [InlineData(200, 2, 100, "0", 300)]
+    [InlineData(-200, 3, -100, "10", -450)]
+    [InlineData(200, 3, 600, "10", 0)]
+    public void FixedDiscountIsForTheEntireLine(int price, int quantity, int discount, string rate, int expected)
+    {
+        var result = ReceiptCalculator.Calculate(Input(Group(Detail(price, null) with
+        {
+            Quantity = quantity,
+            DiscountAmount = discount,
+            DiscountRate = ReadDecimal(rate)
+        })));
+
+        Assert.Equal(expected, result.TotalAmount);
+        Assert.Equal(expected, result.Groups[0].TotalAmount);
+        Assert.Equal(expected, result.Groups[0].Details[0].TotalAmount);
+        Assert.Equal(Math.Min(0, expected), result.IncomeAmount);
+        Assert.Equal(Math.Max(0, expected), result.ExpenseAmount);
     }
 
     [Theory]
@@ -141,7 +165,7 @@ public sealed class ReceiptCalculationTests
     public void IndividualFinalAmountsOutsideInt32AreRejected(long price, long quantity, long discount, string rate)
     {
         Assert.Throws<ReceiptValidationException>(() => ReceiptCalculator.Calculate(Input(Group(Detail(price) with {
-            Quantity = quantity, UnitDiscountAmount = discount, DiscountRate = ReadDecimal(rate) }))));
+            Quantity = quantity, DiscountAmount = discount, DiscountRate = ReadDecimal(rate) }))));
     }
 
     [Fact]

@@ -494,7 +494,7 @@ public partial class App
                     receiptId = Id, revision = Revision, transactionAt = DateTime.Today.ToString("yyyy-MM-dd") + "T00:00:00", shopName = "既存", shopLocation = (string?)null,
                     paymentMethodId = Payments.ActiveId, taxInclusionMode = 0, taxRoundingMode = "floor", recurrenceInterval = (int?)null, recurrenceUnit = (string?)null, memo = (string?)null,
                     groups = new[] { new { groupId = Guid.NewGuid(), categoryId = Categories.Rows[0].CategoryId, memo = (string?)null, details = new[] {
-                        new { detailId = Guid.NewGuid(), displayOrder = 0, name = "保存済み明細", unitPrice = 100, quantity = 1, unitDiscountAmount = 0, discountRate = "0", taxRate = "10",
+                        new { detailId = Guid.NewGuid(), displayOrder = 0, name = "保存済み明細", unitPrice = 100, quantity = 1, discountAmount = 0, discountRate = "0", taxRate = "10",
                             expenseType = "Variable", occurrenceType = "Irregular", memo = (string?)null, personIds = new[] { Payments.Mine } }
                     } } }
                 }));

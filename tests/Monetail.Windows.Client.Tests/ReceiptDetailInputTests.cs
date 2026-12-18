@@ -21,8 +21,8 @@ public sealed class ReceiptDetailInputTests
     [InlineData("1--2", 3)] [InlineData(" - 2 * 3 + 10 ", 4)]
     public void MoneyExpressionsKeepExistingPrecedence(string text, int expected)
     {
-        var input = new ReceiptDetailInput(new()) { UnitPrice = text, UnitDiscountAmount = text };
-        Assert.Equal(expected, input.Read().UnitPrice); Assert.Equal(expected, input.Read().UnitDiscountAmount);
+        var input = new ReceiptDetailInput(new()) { UnitPrice = text, DiscountAmount = text };
+        Assert.Equal(expected, input.Read().UnitPrice); Assert.Equal(expected, input.Read().DiscountAmount);
     }
     [Theory]
     [InlineData("1+")] [InlineData("2147483647+1-1")] [InlineData("50000*50000")]

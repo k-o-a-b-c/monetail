@@ -151,7 +151,7 @@ public sealed partial class ReceiptEditorPage
             ReceiptItemName.Text = value?.Name ?? "";
             ReceiptItemPrice.Text = input?.UnitPrice ?? "";
             ReceiptItemQuantity.Text = input?.Quantity ?? "";
-            ReceiptItemDiscount.Text = input?.UnitDiscountAmount ?? "";
+            ReceiptItemDiscount.Text = input?.DiscountAmount ?? "";
             ReceiptItemRateDiscount.Text = input?.DiscountRate ?? "";
             ReceiptItemMemo.Text = value?.Memo ?? "";
             RefreshReceiptTaxChoices();
@@ -226,7 +226,7 @@ public sealed partial class ReceiptEditorPage
         input.Values.Name = ReceiptItemName.Text;
         input.UnitPrice = ReceiptItemPrice.Text;
         input.Quantity = ReceiptItemQuantity.Text;
-        input.UnitDiscountAmount = ReceiptItemDiscount.Text;
+        input.DiscountAmount = ReceiptItemDiscount.Text;
         input.DiscountRate = ReceiptItemRateDiscount.Text;
         input.Values.Tax = ReceiptItemTax.SelectedItem is ComboBoxItem { Tag: ReceiptTaxSelection tax } ? tax : ReceiptTaxSelection.Unselected;
         input.Values.ExpenseType = Choice(ReceiptItemExpense) ?? "";

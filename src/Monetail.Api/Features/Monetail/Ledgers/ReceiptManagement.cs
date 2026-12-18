@@ -157,7 +157,7 @@ public sealed partial class LedgerManagementService
                 groupId = D(g.Id), categoryId = D(g.CategoryId), memo = ReceiptPayload.NormalizeMemo(g.Memo),
                 details = graph.Details.Where(d => d.GroupId == g.Id).OrderBy(d => d.DisplayOrder).ThenBy(d => d.Id).Select(d => new
                 {
-                    detailId = D(d.Id), displayOrder = d.DisplayOrder, name = d.Name, unitPrice = d.UnitPrice, quantity = d.Quantity, unitDiscountAmount = d.UnitDiscountAmount,
+                    detailId = D(d.Id), displayOrder = d.DisplayOrder, name = d.Name, unitPrice = d.UnitPrice, quantity = d.Quantity, discountAmount = d.DiscountAmount,
                     discountRate = Number(d.DiscountRate), taxRate = d.TaxRate is decimal rate ? Number(rate) : null,
                     expenseType = d.ExpenseType.ToString(), occurrenceType = d.OccurrenceType.ToString(), memo = ReceiptPayload.NormalizeMemo(d.Memo),
                     personIds = graph.People.Where(p => p.DetailId == d.Id).OrderBy(p => people[p.PersonId].DisplayOrder).ThenBy(p => p.PersonId).Select(p => D(p.PersonId)).ToArray()

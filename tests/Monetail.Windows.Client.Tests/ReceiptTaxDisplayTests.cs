@@ -121,11 +121,31 @@ public sealed partial class ReceiptEditorStateTests
         Assert.NotNull(result.Amounts); Assert.False(editor.NeedsLeaveConfirmation); Assert.Equal(saved.ReceiptId, editor.ReceiptId); Assert.Equal(saved.Revision, editor.Revision);
         Assert.Equal(before, JsonSerializer.Serialize(ReceiptCalculations.FromApplied(editor))); Assert.Equal(groupKey, editor.SelectedGroupKey); Assert.Equal(detailKey, editor.SelectedDetailKey); Assert.Same(draft, editor.Draft);
     }
-    [Theory] [InlineData("floor", 3286)] [InlineData("half_up", 3288)]
+    [Fact]
+    public void ApplyingAnotherQuantityKeepsTheEnteredLineDiscount()
+    {
+        var editor = AppliedTaxes((200, null));
+        var history = History(new TaxRateInfo("Standard", DateOnly.MinValue, null, 10));
+        editor.SelectDetail(editor.Groups[0].Details[0].Key);
+        editor.Draft!.DiscountAmount = 100;
+        editor.Draft.Quantity = 3;
+        editor.ApplyDraft();
+        Assert.Equal(500, ReceiptCalculationDisplay.Evaluate(editor, history, TaxDay, true).Amounts!.TotalAmount);
+
+        editor.SelectDetail(editor.Groups[0].Details[0].Key);
+        Assert.Equal(100, editor.Draft!.DiscountAmount);
+        editor.Draft.Quantity = 2;
+        editor.ApplyDraft();
+        Assert.Equal(300, ReceiptCalculationDisplay.Evaluate(editor, history, TaxDay, true).Amounts!.TotalAmount);
+        editor.SelectDetail(editor.Groups[0].Details[0].Key);
+        Assert.Equal(100, editor.Draft!.DiscountAmount);
+    }
+
+    [Theory] [InlineData("floor", 3288)] [InlineData("half_up", 3290)]
     public void MixedRatesNullZeroAndDiscountsUseTheSharedFormalResult(string rounding, int total)
     {
         var editor = AppliedTaxes((1503, 10), (19, 8), (1, null), (2, 0)); editor.Header.TaxRoundingMode = rounding;
-        editor.SelectDetail(editor.Groups[0].Details[0].Key); editor.Draft!.UnitDiscountAmount = 3; editor.Draft.Quantity = 2; editor.Draft.DiscountRate = 1.1m; editor.ApplyDraft();
+        editor.SelectDetail(editor.Groups[0].Details[0].Key); editor.Draft!.DiscountAmount = 3; editor.Draft.Quantity = 2; editor.Draft.DiscountRate = 1.1m; editor.ApplyDraft();
         var history = History(new TaxRateInfo("Standard", DateOnly.MinValue, null, 10), new("ReducedFood", DateOnly.MinValue, null, 8), new("ReducedNewspaper", DateOnly.MinValue, null, 0));
         var result = ReceiptCalculationDisplay.Evaluate(editor, history, TaxDay, true);
         Assert.Equal(total, result.Amounts!.TotalAmount); Assert.Equal(4, result.Amounts.TaxSubtotals.Count);

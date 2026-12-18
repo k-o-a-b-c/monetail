@@ -16,7 +16,7 @@ public static class ReceiptCalculations
         return new(snapshot.TransactionAt, snapshot.ShopName, snapshot.ShopLocation, snapshot.TaxInclusionMode, snapshot.TaxRoundingMode,
             snapshot.RecurrenceInterval, snapshot.RecurrenceUnit, snapshot.Groups?.Select(g => g is null ? null! :
                 new ReceiptCalculationGroup(g.CategoryId, g.Details?.Select(d => d is null ? null! :
-                    new ReceiptCalculationDetail(d.Name, d.UnitPrice, d.Quantity, d.UnitDiscountAmount, d.DiscountRate,
+                    new ReceiptCalculationDetail(d.Name, d.UnitPrice, d.Quantity, d.DiscountAmount, d.DiscountRate,
                         d.TaxRate, d.ExpenseType, d.OccurrenceType, d.DisplayOrder)).ToArray()!)).ToArray()!);
     }
 
@@ -39,7 +39,7 @@ public static class ReceiptCalculations
                 var value = row.Values; var path = $"groups[{i}].details[{j}]";
                 if (!value.Tax.IsSelected) throw new ReceiptInputException(path + ".taxRate", "税率を選択してください。");
                 return new ReceiptCalculationDetail(value.Name, Required(value.UnitPrice, path + ".unitPrice"), Required(value.Quantity, path + ".quantity"),
-                    Required(value.UnitDiscountAmount, path + ".unitDiscountAmount"), Required(value.DiscountRate, path + ".discountRate"),
+                    Required(value.DiscountAmount, path + ".discountAmount"), Required(value.DiscountRate, path + ".discountRate"),
                     value.Tax.Rate, value.ExpenseType, value.OccurrenceType, group.Order(j, group.IsOriginalOrder));
             }).ToArray())).ToArray());
     }

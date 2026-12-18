@@ -40,7 +40,7 @@ public sealed class ReceiptParityTests
                         new ReceiptCalculationDetail(
                             "item", d.GetProperty("price").GetInt64(),
                             d.GetProperty("quantity").GetInt64(),
-                            d.GetProperty("discount").GetInt64(),
+                            checked((int)(d.GetProperty("discount").GetInt64() * d.GetProperty("quantity").GetInt64())),
                             ReceiptPayload.ReadDecimal(d.GetProperty("discountRate").GetString()),
                             d.GetProperty("taxable").GetBoolean()
                                 ? g.GetProperty("rate").GetDecimal()

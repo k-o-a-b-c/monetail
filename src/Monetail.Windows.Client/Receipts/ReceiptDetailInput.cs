@@ -11,13 +11,13 @@ public sealed class ReceiptDetailInput
     public ReceiptDetailDraft Values { get; }
     public string UnitPrice { get; set; }
     public string Quantity { get; set; }
-    public string UnitDiscountAmount { get; set; }
+    public string DiscountAmount { get; set; }
     public string DiscountRate { get; set; }
     public ReceiptDetailInput(ReceiptDetailDraft draft)
     {
         baseline = draft.Copy(); Values = draft.Copy();
         UnitPrice = Format(draft.UnitPrice); Quantity = Format(draft.Quantity);
-        UnitDiscountAmount = Format(draft.UnitDiscountAmount); DiscountRate = Format(draft.DiscountRate);
+        DiscountAmount = Format(draft.DiscountAmount); DiscountRate = Format(draft.DiscountRate);
     }
     private static string Format<T>(T? value) where T : struct, IFormattable => value?.ToString(null, CultureInfo.InvariantCulture) ?? "";
     public bool HasChanges
@@ -29,7 +29,7 @@ public sealed class ReceiptDetailInput
         var result = Values.Copy();
         result.UnitPrice = Integer(UnitPrice, "unitPrice", expression: true);
         result.Quantity = Integer(Quantity, "quantity", expression: false);
-        result.UnitDiscountAmount = Integer(UnitDiscountAmount, "unitDiscountAmount", expression: true);
+        result.DiscountAmount = Integer(DiscountAmount, "discountAmount", expression: true);
         result.DiscountRate = DiscountRate == "" ? null : ExactDecimal(DiscountRate);
         return result;
     }
@@ -37,7 +37,7 @@ public sealed class ReceiptDetailInput
     {
         var value = Read();
         target.Name = value.Name; target.UnitPrice = value.UnitPrice; target.Quantity = value.Quantity;
-        target.UnitDiscountAmount = value.UnitDiscountAmount; target.DiscountRate = value.DiscountRate;
+        target.DiscountAmount = value.DiscountAmount; target.DiscountRate = value.DiscountRate;
         target.Tax = value.Tax; target.ExpenseType = value.ExpenseType; target.OccurrenceType = value.OccurrenceType; target.Memo = value.Memo;
         target.PersonIds.Clear(); target.PersonIds.AddRange(value.PersonIds);
     }

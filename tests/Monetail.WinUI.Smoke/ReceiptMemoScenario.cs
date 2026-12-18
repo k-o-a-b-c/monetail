@@ -55,7 +55,7 @@ public partial class App
                     memo = parentMemo,
                     revision,
                     groups = new[] { new { groupId, categoryId = categories.Rows[0].CategoryId, memo = groupMemo, details = new[] {
-                    new { detailId, displayOrder = 0, name = "明細", unitPrice = 100, quantity = 1, unitDiscountAmount = 0, discountRate = "0", taxRate = (string?)null,
+                    new { detailId, displayOrder = 0, name = "明細", unitPrice = 100, quantity = 1, discountAmount = 0, discountRate = "0", taxRate = (string?)null,
                         expenseType = "Variable", occurrenceType = "Irregular", memo = detailMemo, personIds = Array.Empty<Guid>() }
                 } } }
                 })
