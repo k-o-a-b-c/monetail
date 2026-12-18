@@ -1,4 +1,4 @@
-namespace Monetail.Calculations.Receipts;
+namespace Monetail.Domain.Receipts;
 
 /// <summary>入力単独の検証。呼出元の追加検証を既存の判定順序で挿入できる。I/Oは行わない。</summary>
 public static class ReceiptValidation

@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Monetail.Api.Features.Monetail.Receipts;
 using Xunit;
-using ReceiptCalculator = Monetail.Calculations.Receipts.ReceiptCalculator;
+using ReceiptCalculator = Monetail.Domain.Receipts.ReceiptCalculator;
 
 namespace Monetail.Api.Tests;
 

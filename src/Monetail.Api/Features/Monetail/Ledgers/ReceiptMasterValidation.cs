@@ -1,8 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Monetail.Api.Features.Monetail.Receipts;
 using Monetail.Api.Features.Monetail.Taxes;
-using ParsedReceipt = Monetail.Calculations.Receipts.ParsedReceipt;
-using SharedReceiptValidation = Monetail.Calculations.Receipts.ReceiptValidation;
+using ParsedReceipt = Monetail.Domain.Receipts.ParsedReceipt;
+using SharedReceiptValidation = Monetail.Domain.Receipts.ReceiptValidation;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
 

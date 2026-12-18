@@ -37,19 +37,19 @@ write_project Monetail.Api
 write_project Monetail.WinUI
 write_project Monetail.Authentication '<ItemGroup><ProjectReference Include="../Monetail.Api/Monetail.Api.csproj" /></ItemGroup>'
 write_project Monetail.Windows.Authentication '<ItemGroup><ProjectReference Include="../Monetail.WinUI/Monetail.WinUI.csproj" /></ItemGroup>'
-write_project Monetail.Calculations "<ItemGroup Condition=\"'\$(Configuration)' == 'Debug'\"><PackageReference Include=\"Newtonsoft.Json\" Version=\"13.0.3\" /></ItemGroup>"
+write_project Monetail.Domain "<ItemGroup Condition=\"'\$(Configuration)' == 'Debug'\"><PackageReference Include=\"Newtonsoft.Json\" Version=\"13.0.3\" /></ItemGroup>"
 write_project ExternalControls '<ItemGroup><ProjectReference Include="../Monetail.WinUI/Monetail.WinUI.csproj" /></ItemGroup>'
 write_project Monetail.Windows.Client '<ItemGroup><ProjectReference Include="../ExternalControls/ExternalControls.csproj" /></ItemGroup>'
 write_project Monetail.Windows.Presentation '<ItemGroup><Reference Include="System.Windows.Forms" /></ItemGroup>'
 
-for project in Monetail.Authentication Monetail.Windows.Authentication Monetail.Calculations Monetail.Windows.Client Monetail.Windows.Presentation; do
+for project in Monetail.Authentication Monetail.Windows.Authentication Monetail.Domain Monetail.Windows.Client Monetail.Windows.Presentation; do
     dotnet restore "$fixture/$project/$project.csproj" -p:Configuration=Release --verbosity quiet
 done
 
 # ソースのないfixtureで、使用前の参照も拒否することを確認する。
-dotnet build "$fixture/Monetail.Calculations/Monetail.Calculations.csproj" -c Release --no-restore -m:1 -nr:false -p:UseSharedCompilation=false --verbosity quiet
+dotnet build "$fixture/Monetail.Domain/Monetail.Domain.csproj" -c Release --no-restore -m:1 -nr:false -p:UseSharedCompilation=false --verbosity quiet
 must_reject Monetail.Authentication Release MNTARCH001 Monetail.Api.csproj
 must_reject Monetail.Windows.Authentication Release MNTARCH001 Monetail.WinUI.csproj
-must_reject Monetail.Calculations Debug MNTARCH002 Newtonsoft.Json
+must_reject Monetail.Domain Debug MNTARCH002 Newtonsoft.Json
 must_reject Monetail.Windows.Client Release MNTARCH003 Monetail.WinUI
 must_reject Monetail.Windows.Presentation Release MNTARCH003 System.Windows.Forms

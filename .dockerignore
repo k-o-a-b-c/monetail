@@ -8,8 +8,8 @@
 !src/Monetail.Api/**
 !src/Monetail.Authentication/
 !src/Monetail.Authentication/**
-!src/Monetail.Calculations/
-!src/Monetail.Calculations/**
+!src/Monetail.Domain/
+!src/Monetail.Domain/**
 **/bin/
 **/obj/
 **/.env

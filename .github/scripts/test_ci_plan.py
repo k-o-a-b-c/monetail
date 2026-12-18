@@ -37,8 +37,8 @@ class FingerprintTests(unittest.TestCase):
         self.assertEqual(set(expected), {flag for flag in FLAGS if before[flag] != after[flag]})
 
     def test_shared_calculation_inputs_invalidate_api_client_and_ui_proofs(self):
-        for path in ("src/Monetail.Calculations/Receipts/ReceiptCalculator.cs",
-                     "src/Monetail.Calculations/Monetail.Calculations.csproj"):
+        for path in ("src/Monetail.Domain/Receipts/ReceiptCalculator.cs",
+                     "src/Monetail.Domain/Monetail.Domain.csproj"):
             with self.subTest(path=path):
                 self.assert_changed(path, "api", "docker", "windows_client", "windows_storage", "winui")
 
