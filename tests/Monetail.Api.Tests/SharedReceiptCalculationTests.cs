@@ -45,6 +45,24 @@ public sealed class SharedReceiptCalculationTests
         Assert.Equal(before, JsonSerializer.Serialize(input));
     }
 
+    [Fact]
+    public void SaveValidationReturnsNormalizedInputUsedToCalculateAmounts()
+    {
+        var at = new DateTime(2026, 11, 10, 12, 34, 56, DateTimeKind.Utc);
+        var input = Input(Group(Detail(200) with { Quantity = 3, DiscountAmount = 100 })) with { TransactionAt = at };
+        var masters = new ReceiptMasterData(new Dictionary<Guid, IncomeExpenseKind> { [Category] = IncomeExpenseKind.Expense },
+            [new(new(2026, 1, 1), null, 10m)]);
+
+        var amounts = ReceiptValidation.ValidateForSave(input, masters, out var parsed);
+
+        Assert.Equal(550, amounts.TotalAmount);
+        Assert.Equal(at.Ticks, parsed.TransactionAt.Ticks);
+        Assert.Equal(DateTimeKind.Unspecified, parsed.TransactionAt.Kind);
+        var detail = Assert.Single(Assert.Single(parsed.Groups).Details);
+        Assert.Equal(3, detail.Quantity);
+        Assert.Equal(100, detail.DiscountAmount);
+    }
+
     [Theory]
     [InlineData(false, "groups[1].details[0].expenseType")]
     [InlineData(true, "groups[0].details[0].expenseType")]

@@ -3,9 +3,12 @@ namespace Monetail.Calculations.Receipts;
 /// <summary>値引→税率別合算→税端数処理。参考額を会計合計へ再加算しない。</summary>
 public static class ReceiptCalculator
 {
-    public static ReceiptAmounts Calculate(ReceiptCalculationInput input, IReceiptValidationChecks? checks = null)
+    public static ReceiptAmounts Calculate(ReceiptCalculationInput input, IReceiptValidationChecks? checks = null) =>
+        Calculate(input, out _, checks);
+
+    public static ReceiptAmounts Calculate(ReceiptCalculationInput input, out ParsedReceipt receipt, IReceiptValidationChecks? checks)
     {
-        var receipt = ReceiptValidation.Parse(input, checks);
+        receipt = ReceiptValidation.Parse(input, checks);
         var taxMode = receipt.TaxInclusionMode == 0
             ? TaxMode.Included
             : receipt.TaxRoundingMode == "floor" ? TaxMode.ExcludedFloor : TaxMode.ExcludedHalfUp;

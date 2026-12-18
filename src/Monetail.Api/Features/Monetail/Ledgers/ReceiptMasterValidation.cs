@@ -2,13 +2,14 @@ using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Api.Features.Monetail.Receipts;
 using Monetail.Api.Features.Monetail.Taxes;
+using ParsedReceipt = Monetail.Calculations.Receipts.ParsedReceipt;
 using SharedReceiptValidation = Monetail.Calculations.Receipts.ReceiptValidation;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
 public sealed partial class LedgerManagementService
 {
-    private async Task<ReceiptAmounts> ValidateReceiptAsync(Guid ledger, ReceiptPayload input, ReceiptGraph? old, CancellationToken token)
+    private async Task<(ReceiptAmounts Amounts, ParsedReceipt Parsed)> ValidateReceiptAsync(Guid ledger, ReceiptPayload input, ReceiptGraph? old, CancellationToken token)
     {
         DateTime at;
         try
@@ -29,9 +30,17 @@ public sealed partial class LedgerManagementService
         var periods = await context.Set<TaxRateHistory>().AsNoTracking().Select(row => new ReceiptTaxPeriod(row.ValidFrom, row.ValidTo, row.Rate)).ToArrayAsync(token);
         var master = new ReceiptMasterData(categories.ToDictionary(pair => pair.Key, pair => pair.Value.IncomeExpense), periods);
         // 金額・費用区分・税率の共通検証を使用し、DB参照の有効期間/所属と最初のfieldを統合する。
-        ReceiptValidationException? common = null; ReceiptAmounts? amounts = null;
-        try { amounts = ReceiptValidation.ValidateForSave(input.Calculation, master); }
-        catch (ReceiptValidationException error) { common = error; }
+        ReceiptValidationException? common = null;
+        ReceiptAmounts? amounts = null;
+        ParsedReceipt? parsed = null;
+        try
+        {
+            amounts = ReceiptValidation.ValidateForSave(input.Calculation, master, out parsed);
+        }
+        catch (ReceiptValidationException error)
+        {
+            common = error;
+        }
         for (var i = 0; i < input.Groups.Length; i++)
         {
             var group = input.Groups[i]; var path = $"groups[{i}]";
@@ -51,7 +60,7 @@ public sealed partial class LedgerManagementService
             }
         }
         if (common is not null) throw CommonError(common);
-        return amounts!;
+        return (amounts!, parsed!);
 
         LedgerApiFault CommonError(ReceiptValidationException error) => error.Field.EndsWith(".taxRate", StringComparison.Ordinal) || error.Field.EndsWith(".expenseType", StringComparison.Ordinal)
             ? ReceiptMasterError(error.Field, input, old, error.Message) : LedgerPayload.Bad(error.Message, error.Field);
