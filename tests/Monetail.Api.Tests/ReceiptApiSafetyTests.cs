@@ -49,6 +49,38 @@ public sealed partial class ReceiptWriteApiTests
         Assert.Equal(before, f.Snapshot());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SecondDetailTaxErrorPrecedesExpiredPersonAndUsesItsSavedValue(bool changeTax)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var input = f.Input();
+        var first = Line(input);
+        var second = (JsonObject)first.DeepClone();
+        second["displayOrder"] = 1;
+        first["taxRate"] = null;
+        first["personIds"] = new JsonArray(D(f.Owner));
+        ((JsonArray)Group(input)["details"]!).Add(second);
+        var id = await f.CreateReceipt(input);
+
+        var update = f.Update(await f.Get(id));
+        if (changeTax)
+            ((JsonArray)Group(update)["details"]!)[1]!["taxRate"] = "8";
+        f.App.Database.Execute("DELETE FROM tax_rate_history");
+        f.App.Database.Execute($"UPDATE ledger_people SET valid_to='2026-10-31' WHERE id='{DbUuid(f.Other)}'");
+
+        var before = f.Snapshot();
+        var error = (await f.Call("PUT", update, 400, "/" + id))!;
+        Assert.Equal("groups[0].details[1].taxRate", error["field"]!.GetValue<string>());
+        Assert.Equal("取引日に適用される税率を選択してください。", error["message"]!.GetValue<string>());
+        if (changeTax)
+            Assert.False(error.ContainsKey("reason"));
+        else
+            Assert.Equal("master_changed", error["reason"]!.GetValue<string>());
+        Assert.Equal(before, f.Snapshot());
+    }
+
     [Fact]
     public async Task MalformedChangedTaxStringIsNormalInputErrorAndNotAnUnhandledMasterError()
     {
