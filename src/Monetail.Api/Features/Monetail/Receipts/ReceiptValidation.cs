@@ -6,10 +6,13 @@ namespace Monetail.Api.Features.Monetail.Receipts;
 /// <summary>取得済みマスタの検証だけをAPIに残し、元の判定順序で共通計算へ接続する。</summary>
 public static class ReceiptValidation
 {
-    public static ReceiptAmounts ValidateForSave(ReceiptCalculationInput input, ReceiptMasterData masters)
+    public static ReceiptAmounts ValidateForSave(ReceiptCalculationInput input, ReceiptMasterData masters) =>
+        ValidateForSave(input, masters, out _);
+
+    internal static ReceiptAmounts ValidateForSave(ReceiptCalculationInput input, ReceiptMasterData masters, out Shared.ParsedReceipt receipt)
     {
         ArgumentNullException.ThrowIfNull(masters);
-        return Shared.ReceiptCalculator.Calculate(input, new MasterChecks(masters));
+        return Shared.ReceiptCalculator.Calculate(input, out receipt, new MasterChecks(masters));
     }
 
     private sealed class MasterChecks(ReceiptMasterData masters) : Shared.IReceiptValidationChecks

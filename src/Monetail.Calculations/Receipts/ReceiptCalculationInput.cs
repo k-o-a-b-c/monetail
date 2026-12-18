@@ -25,4 +25,4 @@ public sealed record ParsedReceipt(DateTime TransactionAt, int TaxInclusionMode,
     IReadOnlyList<ParsedGroup> Groups);
 public sealed record ParsedGroup(Guid CategoryId, IReadOnlyList<ParsedDetail> Details);
 public sealed record ParsedDetail(int UnitPrice, int Quantity, int DiscountAmount, decimal DiscountRate,
-    decimal? TaxRate, string ExpenseType);
+    decimal? TaxRate);
