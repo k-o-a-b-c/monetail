@@ -1,6 +1,7 @@
 using Monetail.Windows.Authentication;
 using System.Collections.ObjectModel;
 using System.Net;
+using Monetail.Domain.Receipts;
 using Monetail.Windows.Client.Ledgers;
 
 namespace Monetail.Windows.Client.Transport;
@@ -49,8 +50,9 @@ public sealed partial class MonetailApiClient
                 var error = ReadPeopleFailure(status, bytes, false);
                 return new TaxRateRequestException(status, error.Code, error.Field, error.Permissions);
             }, includeStoreFailure: true, successStatus: HttpStatusCode.OK);
-        if (result.Rates is null || result.Rates.Any(row => row is null || !CategoryInput.IsTax(row.TaxCategoryCode) ||
-            row.ValidTo < row.ValidFrom || row.TaxCategoryCode == "Exempt" && row.Rate is not null)) throw new ApiConnectionException();
+        if (result.Rates is null || result.Rates.Any(row => row is null ||
+            !ReceiptTaxRates.IsValidHistoryRow(row.TaxCategoryCode, row.ValidFrom, row.ValidTo, row.Rate)))
+            throw new ApiConnectionException();
         return new(result.Rates);
     }
 }

@@ -32,8 +32,7 @@ internal sealed record TaxRateSyncRow(string TaxCategoryCode, DateOnly ValidFrom
     {
         var rows = source.OrderBy(r => r.TaxCategoryCode, StringComparer.Ordinal).ThenBy(r => r.ValidFrom).ToArray();
         var firstInvalid = Array.FindIndex(rows, row =>
-            row.TaxCategoryCode is not ("Standard" or "ReducedFood" or "ReducedNewspaper" or "Exempt") ||
-            row.ValidTo < row.ValidFrom || row.TaxCategoryCode == "Exempt" && row.Rate is not null);
+            !ReceiptTaxRates.IsValidHistoryRow(row.TaxCategoryCode, row.ValidFrom, row.ValidTo, row.Rate));
 
         // 最初の不正行より前に重複があれば、従来どおり重複エラーを先に返す。
         var validPrefix = rows.Take(firstInvalid < 0 ? rows.Length : firstInvalid);
