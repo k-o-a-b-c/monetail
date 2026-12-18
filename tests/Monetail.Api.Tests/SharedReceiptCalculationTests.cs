@@ -10,23 +10,15 @@ namespace Monetail.Api.Tests;
 public sealed class SharedReceiptCalculationTests
 {
     [Fact]
-    public void ApiAdapterUsesSharedModelsAndDependencyFreeCalculationAssembly()
+    public void ApiReferencesDependencyFreeCalculationAssembly()
     {
         var assembly = typeof(Shared.ReceiptCalculator).Assembly;
         Assert.Equal("Monetail.Calculations", assembly.GetName().Name);
-        var method = typeof(ReceiptCalculator).GetMethod(nameof(ReceiptCalculator.Calculate))!;
-        Assert.Equal(assembly, method.ReturnType.Assembly);
-        Assert.Equal(assembly, method.GetParameters()[0].ParameterType.Assembly);
         Assert.Contains(typeof(Program).Assembly.GetReferencedAssemblies(), a => a.Name == assembly.GetName().Name);
         var runtimeDirectory = System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory();
         Assert.All(assembly.GetReferencedAssemblies(), reference =>
             Assert.True(File.Exists(Path.Combine(runtimeDirectory, reference.Name + ".dll")),
                 $"{assembly.GetName().Name} references a non-BCL assembly: {reference.Name}"));
-        foreach (var mode in new[] { "floor", "half_up" })
-        {
-            var input = Input(Group(Detail(19), Detail(-5, null)), GroupB(Detail(19, "0"))) with { TaxRoundingMode = mode };
-            Assert.Equal(JsonSerializer.Serialize(Shared.ReceiptCalculator.Calculate(input)), JsonSerializer.Serialize(ReceiptCalculator.Calculate(input)));
-        }
     }
 
     [Theory]

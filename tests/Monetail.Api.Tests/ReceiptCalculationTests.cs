@@ -1,5 +1,6 @@
 using Monetail.Api.Features.Monetail.Receipts;
 using Xunit;
+using ReceiptCalculator = Monetail.Calculations.Receipts.ReceiptCalculator;
 using static Monetail.Api.Tests.ReceiptCalculationTestData;
 
 namespace Monetail.Api.Tests;
