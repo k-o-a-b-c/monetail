@@ -272,6 +272,14 @@ public sealed partial class TransferEditorPage
                 TransferInputScroller.BringIntoViewOnFocusChange = bringIntoView;
                 transferRestoringRecoveryView = false;
             }
+            // フォーカスと文字選択による表示更新のあとで、保存した位置を適用する。
+            DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, RestoreScroll);
+        }
+        void RestoreScroll()
+        {
+            if (!CanRestore())
+                return;
+            TransferInputScroller.UpdateLayout();
             if (!CanRestore())
                 return;
             TransferInputScroller.ChangeView(null, saved.ScrollOffset, null, true);

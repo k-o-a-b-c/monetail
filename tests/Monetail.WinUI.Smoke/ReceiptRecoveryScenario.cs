@@ -455,6 +455,10 @@ public partial class App
                 $"現在の試行の位置復元: receipt={receipt}; retained={SavedPosition() is not null}; focus={focus?.Name}; " +
                 $"selection={input.SelectionStart},{input.SelectionLength}; offset={scroll.VerticalOffset}/{offset}; loaded={input.IsLoaded}", error);
         }
+        await Settle();
+        Check(ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), input) &&
+            input.SelectionStart == 2 && input.SelectionLength == 3 && Math.Abs(offset - scroll.VerticalOffset) < 1,
+            "復元完了後の表示更新でもフォーカス、文字選択、スクロール位置を維持する");
         Check(memo.Text == "入力と文字選択を保持する" && server.Writes == 0,
             "現在の試行が最初の位置を復元してから保持を終了し、入力や保存状態を変えない");
     }
