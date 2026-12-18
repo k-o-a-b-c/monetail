@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Api.Persistence;
+using Monetail.Domain.Receipts;
 
 namespace Monetail.Api.Features.Monetail.Taxes;
 
@@ -30,15 +31,18 @@ internal sealed record TaxRateSyncRow(string TaxCategoryCode, DateOnly ValidFrom
     public static TaxRateSyncRow[] Validate(IEnumerable<TaxRateSyncRow> source)
     {
         var rows = source.OrderBy(r => r.TaxCategoryCode, StringComparer.Ordinal).ThenBy(r => r.ValidFrom).ToArray();
-        TaxRateSyncRow? previous = null;
-        foreach (var row in rows)
-        {
-            if (row.TaxCategoryCode is not ("Standard" or "ReducedFood" or "ReducedNewspaper" or "Exempt") ||
-                row.ValidTo < row.ValidFrom || row.TaxCategoryCode == "Exempt" && row.Rate is not null) throw Invalid();
-            if (previous?.TaxCategoryCode == row.TaxCategoryCode && (previous.ValidTo is null || row.ValidFrom <= previous.ValidTo))
-                throw new InvalidOperationException("同一税区分の期間が重複しています（境界日を含む）。");
-            previous = row;
-        }
+        var firstInvalid = Array.FindIndex(rows, row =>
+            row.TaxCategoryCode is not ("Standard" or "ReducedFood" or "ReducedNewspaper" or "Exempt") ||
+            row.ValidTo < row.ValidFrom || row.TaxCategoryCode == "Exempt" && row.Rate is not null);
+
+        // 最初の不正行より前に重複があれば、従来どおり重複エラーを先に返す。
+        var validPrefix = rows.Take(firstInvalid < 0 ? rows.Length : firstInvalid);
+        if (ReceiptTaxRates.HasOverlappingPeriods(validPrefix.Select(row =>
+            new TaxRatePeriod(row.TaxCategoryCode, row.ValidFrom, row.ValidTo, row.Rate))))
+            throw new InvalidOperationException("同一税区分の期間が重複しています（境界日を含む）。");
+        if (firstInvalid >= 0)
+            throw Invalid();
+
         return rows;
     }
     private static void Properties(JsonElement element, string[] names)
