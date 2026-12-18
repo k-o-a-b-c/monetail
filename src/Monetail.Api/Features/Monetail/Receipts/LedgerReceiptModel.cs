@@ -66,7 +66,7 @@ public static class LedgerReceiptModel
             detail.ToTable("ledger_receipt_details", table =>
             {
                 table.HasCheckConstraint("ck_ledger_receipt_details_price", Int32("unit_price"));
-                table.HasCheckConstraint("ck_ledger_receipt_details_discount_amount", Int32("unit_discount_amount"));
+                table.HasCheckConstraint("ck_ledger_receipt_details_discount_amount", Int32("discount_amount"));
                 table.HasCheckConstraint("ck_ledger_receipt_details_quantity", "typeof(quantity) = 'integer' AND quantity BETWEEN 1 AND 2147483647");
                 table.HasCheckConstraint("ck_ledger_receipt_details_expense", "expense_type IN ('Fixed','Variable','Excluded')");
                 table.HasCheckConstraint("ck_ledger_receipt_details_occurrence", "occurrence_type IN ('Regular','Irregular','Temporary')");
@@ -79,7 +79,7 @@ public static class LedgerReceiptModel
             detail.Property(row => row.Name).HasColumnName("name").HasMaxLength(100).IsRequired();
             detail.Property(row => row.UnitPrice).HasColumnName("unit_price");
             detail.Property(row => row.Quantity).HasColumnName("quantity");
-            detail.Property(row => row.UnitDiscountAmount).HasColumnName("unit_discount_amount");
+            detail.Property(row => row.DiscountAmount).HasColumnName("discount_amount");
             detail.Property(row => row.DiscountRate).HasColumnName("discount_rate");
             detail.Property(row => row.TaxRate).HasColumnName("tax_rate");
             detail.Property(row => row.ExpenseType).HasColumnName("expense_type").HasConversion<string>().IsRequired();

@@ -21,7 +21,7 @@ public sealed partial class RecordQueryPerformanceTests
               SELECT ledger_id,printf('00000000-0000-0000-0000-%012X',1000000+rowid*2),id,'{DbUuid(f.Category)}',NULL FROM ledger_receipts
               UNION ALL SELECT ledger_id,printf('00000000-0000-0000-0000-%012X',1000001+rowid*2),id,'{DbUuid(f.OtherCategory)}',NULL FROM ledger_receipts;
             WITH RECURSIVE numbers(n) AS(SELECT 1 UNION ALL SELECT n+1 FROM numbers WHERE n<5)
-            INSERT INTO ledger_receipt_details(ledger_id,id,group_id,display_order,name,unit_price,quantity,unit_discount_amount,discount_rate,tax_rate,expense_type,occurrence_type,memo)
+            INSERT INTO ledger_receipt_details(ledger_id,id,group_id,display_order,name,unit_price,quantity,discount_amount,discount_rate,tax_rate,expense_type,occurrence_type,memo)
               SELECT g.ledger_id,printf('00000000-0000-0000-0000-%012X',2000000+g.rowid*5+n),g.id,n-1,'品名'||printf('%03d',(g.rowid+n)%150),100,1,0,'0',NULL,'Variable','Irregular',NULL
               FROM ledger_receipt_groups g CROSS JOIN numbers;
             """);

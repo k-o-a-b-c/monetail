@@ -85,7 +85,7 @@ public sealed partial class ReceiptEditorStateTests
     {
         var state = New(); state.AddCategory(kind == "income" ? OtherCategory : Category); var draft = state.Draft!;
         Assert.Equal(kind == "income" ? "Excluded" : "Variable", draft.ExpenseType); Assert.Equal("Irregular", draft.OccurrenceType);
-        Assert.Equal(1, draft.Quantity); Assert.Equal(0, draft.UnitDiscountAmount); Assert.Equal(0m, draft.DiscountRate); Assert.Empty(draft.PersonIds); Assert.False(state.HasUnappliedChanges);
+        Assert.Equal(1, draft.Quantity); Assert.Equal(0, draft.DiscountAmount); Assert.Equal(0m, draft.DiscountRate); Assert.Empty(draft.PersonIds); Assert.False(state.HasUnappliedChanges);
         Fill(state); draft.PersonIds.Add(Person); state.ApplyDraft(); Assert.Equal(new[] { Person }, state.Draft!.PersonIds); Assert.False(state.HasUnappliedChanges);
         var row = state.SelectedGroup!.Details[0]; state.SelectDetail(row.Key); state.Draft!.PersonIds.Clear(); state.ApplyDraft(); Assert.Empty(state.Draft!.PersonIds);
     }

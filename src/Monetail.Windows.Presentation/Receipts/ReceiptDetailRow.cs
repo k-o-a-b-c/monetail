@@ -61,7 +61,7 @@ public sealed class ReceiptDetailRow : INotifyPropertyChanged
         Name = value.Name;
         Price = value.UnitPrice?.ToString("N0", CultureInfo.CurrentCulture) ?? "";
         Quantity = value.Quantity?.ToString("N0", CultureInfo.CurrentCulture) ?? "";
-        var amount = value.UnitDiscountAmount is not (null or 0) ? value.UnitDiscountAmount.Value.ToString("N0", CultureInfo.CurrentCulture) + "円" : null;
+        var amount = value.DiscountAmount is not (null or 0) ? value.DiscountAmount.Value.ToString("N0", CultureInfo.CurrentCulture) + "円" : null;
         var rate = value.DiscountRate is not (null or 0) ? value.DiscountRate.Value.ToString("0.############################", CultureInfo.CurrentCulture) + "%" : null;
         Discount = amount is not null && rate is not null ? amount + " / " + rate : amount ?? rate ?? "—";
         Tax = TaxLabel(value.Tax);

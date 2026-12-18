@@ -38,7 +38,7 @@ public partial class App
                 info.ShopName, info.ShopLocation, info.PaymentMethodId, info.TaxInclusionMode, info.TaxRoundingMode,
                 info.RecurrenceInterval, info.RecurrenceUnit, info.Memo, info.Revision,
                 groups = info.Groups.Select(g => new { g.GroupId, g.CategoryId, g.Memo, details = g.Details.Select(d => new {
-                    d.DetailId, d.DisplayOrder, d.Name, d.UnitPrice, d.Quantity, d.UnitDiscountAmount,
+                    d.DetailId, d.DisplayOrder, d.Name, d.UnitPrice, d.Quantity, d.DiscountAmount,
                     discountRate = d.DiscountRate.ToString(CultureInfo.InvariantCulture), taxRate = d.TaxRate?.ToString(CultureInfo.InvariantCulture),
                     d.ExpenseType, d.OccurrenceType, d.Memo, d.PersonIds
                 }) })

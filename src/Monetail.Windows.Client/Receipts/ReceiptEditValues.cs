@@ -41,7 +41,7 @@ public sealed class ReceiptDetailDraft
     public string Name { get; set; } = "";
     public int? UnitPrice { get; set; }
     public int? Quantity { get; set; } = 1;
-    public int? UnitDiscountAmount { get; set; } = 0;
+    public int? DiscountAmount { get; set; } = 0;
     public decimal? DiscountRate { get; set; } = 0;
     public ReceiptTaxSelection Tax { get; set; }
     public string ExpenseType { get; set; } = "";
@@ -50,11 +50,11 @@ public sealed class ReceiptDetailDraft
     public List<Guid> PersonIds { get; } = [];
     public ReceiptDetailDraft Copy()
     {
-        var copy = new ReceiptDetailDraft { Name = Name, UnitPrice = UnitPrice, Quantity = Quantity, UnitDiscountAmount = UnitDiscountAmount,
+        var copy = new ReceiptDetailDraft { Name = Name, UnitPrice = UnitPrice, Quantity = Quantity, DiscountAmount = DiscountAmount,
             DiscountRate = DiscountRate, Tax = Tax, ExpenseType = ExpenseType, OccurrenceType = OccurrenceType, Memo = Memo };
         copy.PersonIds.AddRange(PersonIds); return copy;
     }
-    internal bool Same(ReceiptDetailDraft other) => Name == other.Name && UnitPrice == other.UnitPrice && Quantity == other.Quantity && UnitDiscountAmount == other.UnitDiscountAmount &&
+    internal bool Same(ReceiptDetailDraft other) => Name == other.Name && UnitPrice == other.UnitPrice && Quantity == other.Quantity && DiscountAmount == other.DiscountAmount &&
         DiscountRate == other.DiscountRate && Tax == other.Tax && ExpenseType == other.ExpenseType && OccurrenceType == other.OccurrenceType && ReceiptMemoValue.Normalize(Memo) == ReceiptMemoValue.Normalize(other.Memo) &&
         PersonIds.Count == other.PersonIds.Count && PersonIds.ToHashSet().SetEquals(other.PersonIds);
     internal ReceiptDetailSnapshot Snapshot(Guid? id, int order, string field)
@@ -62,12 +62,12 @@ public sealed class ReceiptDetailDraft
         static T Required<T>(T? value, string field) where T : struct => value ?? throw new ReceiptInputException(field, "入力してください。");
         if (!Tax.IsSelected) throw new ReceiptInputException(field + ".taxRate", "税率を選択してください。");
         return new(id, order, Name, Required(UnitPrice, field + ".unitPrice"), Required(Quantity, field + ".quantity"),
-            Required(UnitDiscountAmount, field + ".unitDiscountAmount"), Required(DiscountRate, field + ".discountRate"), Tax.Rate,
+            Required(DiscountAmount, field + ".discountAmount"), Required(DiscountRate, field + ".discountRate"), Tax.Rate,
             ExpenseType, OccurrenceType, ReceiptMemoValue.Normalize(Memo), PersonIds.ToArray());
     }
     internal static ReceiptDetailDraft From(ReceiptDetailInfo row)
     {
-        var result = new ReceiptDetailDraft { Name = row.Name, UnitPrice = row.UnitPrice, Quantity = row.Quantity, UnitDiscountAmount = row.UnitDiscountAmount,
+        var result = new ReceiptDetailDraft { Name = row.Name, UnitPrice = row.UnitPrice, Quantity = row.Quantity, DiscountAmount = row.DiscountAmount,
             DiscountRate = row.DiscountRate, Tax = ReceiptTaxSelection.Stored(row.TaxRate), ExpenseType = row.ExpenseType, OccurrenceType = row.OccurrenceType, Memo = ReceiptMemoValue.Normalize(row.Memo) };
         result.PersonIds.AddRange(row.PersonIds); return result;
     }

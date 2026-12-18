@@ -17,7 +17,7 @@
 
 ## レシート
 
-- DEC-512：明細の `unit_discount_amount` を[レシートDB](../features/receipts.md#ledger_receipt_details)の `discount_amount` へ置き換え、INTEGER NOT NULL・符号付きInt32のCHECKを維持する。EFモデル・構造検証・新規DB初期化・スキーマテストを整合させる。既存データと再送記録の扱いは[移行境界](../../../migration/data-calculation-audit.md#金額値引への変更に伴う移行境界dec-512)を参照。
+- DEC-512対応済み：[明細の `discount_amount`](../features/receipts.md#ledger_receipt_details)を新規DBに作成する。旧Windows版のデータは[移行時に別途扱う](../../../migration/data-calculation-audit.md#金額値引への変更に伴う移行境界dec-512)。
 
 [レシートDB](../features/receipts.md)に従い、現行LedgerReceiptModelの4表、複合PK/FK、グループの一意性、整数・周期制約、日時・明細順索引を維持する。仮登録列と0/1 CHECKを追加し、親子FKの削除動作を変更する。列挙値・日時・入力形式CHECKは工程1-B3で対応した。[レシートAPI実装台帳](../../api/implementation/transactions.md)の確定契約との差分も確認する。
 

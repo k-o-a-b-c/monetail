@@ -99,12 +99,12 @@ public sealed partial class ReceiptsClientTests
     public async Task SignedJsonIntegersAndExactDecimalExtremesAreNotRecalculated(int total)
     {
         var payload = System.Text.Json.JsonSerializer.SerializeToNode(Detail())!;
-        var line = payload["groups"]![0]!["details"]![0]!; line["unitPrice"] = int.MinValue; line["unitDiscountAmount"] = int.MinValue;
+        var line = payload["groups"]![0]!["details"]![0]!; line["unitPrice"] = int.MinValue; line["discountAmount"] = int.MinValue;
         line["quantity"] = int.MaxValue; line["taxRate"] = "79228162514264337593543950335";
         using var f = new Fixture(request => request.RequestUri!.AbsolutePath.EndsWith("/receipts", StringComparison.Ordinal) ? Json(Page([Summary() with { TotalAmount = total }])) : Json(payload));
         Assert.Equal(total, (await f.Api.ListReceiptsAsync(Ledger, new("all"))).Receipts[0].TotalAmount);
         var result = (await f.Api.GetReceiptAsync(Ledger, Receipt)).Groups[0].Details[0]; Assert.Equal(decimal.MaxValue, result.TaxRate);
-        Assert.Equal(int.MinValue, result.UnitPrice); Assert.Equal(int.MinValue, result.UnitDiscountAmount); Assert.Equal(int.MaxValue, result.Quantity);
+        Assert.Equal(int.MinValue, result.UnitPrice); Assert.Equal(int.MinValue, result.DiscountAmount); Assert.Equal(int.MaxValue, result.Quantity);
     }
 
     [Fact]

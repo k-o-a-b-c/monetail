@@ -60,9 +60,9 @@ public partial class App
                     memo = (string?)null,
                     revision,
                     groups = new[] { new { groupId, categoryId = categories.Rows[0].CategoryId, memo = (string?)null, details = new[] {
-                    new { detailId, displayOrder = 4, name = "既存0%", unitPrice = 1234, quantity = 2, unitDiscountAmount = 10, discountRate = "2.5", taxRate = (string?)"0",
+                    new { detailId, displayOrder = 4, name = "既存0%", unitPrice = 1234, quantity = 2, discountAmount = 10, discountRate = "2.5", taxRate = (string?)"0",
                         expenseType = "Excluded", occurrenceType = "Temporary", memo = (string?)null, personIds = new[] { payments.Other } },
-                    new { detailId = Guid.NewGuid(), displayOrder = 9, name = "既存非課税", unitPrice = -30, quantity = 1, unitDiscountAmount = 0, discountRate = "0", taxRate = (string?)null,
+                    new { detailId = Guid.NewGuid(), displayOrder = 9, name = "既存非課税", unitPrice = -30, quantity = 1, discountAmount = 0, discountRate = "0", taxRate = (string?)null,
                         expenseType = "Variable", occurrenceType = "Irregular", memo = (string?)null, personIds = Array.Empty<Guid>() }
                 } } }
                 })
@@ -85,9 +85,9 @@ public partial class App
             "有効期間外の対象人物も維持し、開いて選択しただけでは未変更");
         var rows = list.Items.OfType<ReceiptDetailRow>().ToArray();
         Check(rows[0].Price == 1234.ToString("N0") && rows[0].Discount == "10円 / 2.5%" && rows[0].Tax == "0%" && rows[1].Tax == "非課税" && rows[1].Discount == "—", "一覧の3桁区切り・値引単位・非課税/0%を区別");
-        Check(rows[0].ReferenceAmount == 2386.ToString("N0") && rows[1].ReferenceAmount == (-30).ToString("N0") &&
-            Find<TextBlock>(root, "ReceiptAccountingTotal").Text.EndsWith(2356.ToString("N0")),
-            "保存済みの単価値引/率値引・正負・0%/非課税を共通計算で3桁区切り表示");
+        Check(rows[0].ReferenceAmount == 2396.ToString("N0") && rows[1].ReferenceAmount == (-30).ToString("N0") &&
+            Find<TextBlock>(root, "ReceiptAccountingTotal").Text.EndsWith(2366.ToString("N0")),
+            "保存済みの金額値引/率値引・正負・0%/非課税を共通計算で3桁区切り表示");
         var itemName = Find<TextBox>(root, "ReceiptItemName");
         await Wait(() => itemName.IsLoaded && itemName.ActualWidth > 0);
         await ActivateReceiptInputWindowAsync();

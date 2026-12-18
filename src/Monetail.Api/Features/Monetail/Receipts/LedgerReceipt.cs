@@ -48,7 +48,7 @@ public sealed class LedgerReceiptDetail
     public string Name { get; set; } = null!;
     public int UnitPrice { get; set; }
     public int Quantity { get; set; }
-    public int UnitDiscountAmount { get; set; }
+    public int DiscountAmount { get; set; }
     public decimal DiscountRate { get; set; }
     public decimal? TaxRate { get; set; }
     public ExpenseType ExpenseType { get; set; }
