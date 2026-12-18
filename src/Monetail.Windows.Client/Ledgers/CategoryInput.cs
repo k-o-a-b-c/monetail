@@ -1,3 +1,4 @@
+using Monetail.Domain.Masters;
 using Monetail.Windows.Client.Transport;
 
 namespace Monetail.Windows.Client.Ledgers;
@@ -28,8 +29,7 @@ public sealed record CategoryInput
         return value;
     }
     internal static bool IsIncomeExpense(string? value) => value is "Income" or "Expense";
-    internal static bool IsTax(string? value) => value is "Standard" or "ReducedFood" or "ReducedNewspaper" or "Exempt";
-    internal static string CheckTax(string value) => IsTax(value) ? value : throw new CategoryInputException("taxCategoryCode", "税区分を選択してください。");
+    internal static string CheckTax(string value) => TaxCategoryCodes.IsKnown(value) ? value : throw new CategoryInputException("taxCategoryCode", "税区分を選択してください。");
     internal static void CheckPeriod(DateOnly? from, DateOnly? to)
     {
         if (from > to) throw new CategoryInputException("validTo", "有効開始日は有効終了日以前の日付にしてください。");

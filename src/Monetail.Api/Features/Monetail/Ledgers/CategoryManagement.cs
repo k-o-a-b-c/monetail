@@ -3,7 +3,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;
 using Monetail.Api.Features.Monetail.Operations;
-using Monetail.Api.Features.Monetail.Taxes;
+using Monetail.Domain.Masters;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
@@ -137,7 +137,7 @@ public sealed partial class LedgerManagementService
         "Income" => IncomeExpenseKind.Income, "Expense" => IncomeExpenseKind.Expense,
         _ => throw LedgerPayload.Bad("収支区分を選択してください。", "incomeExpense")
     };
-    private static string CategoryTax(string value) => value is TaxCategory.Standard or TaxCategory.ReducedFood or TaxCategory.ReducedNewspaper or TaxCategory.Exempt
+    private static string CategoryTax(string value) => TaxCategoryCodes.IsKnown(value)
         ? value : throw LedgerPayload.Bad("税区分を選択してください。", "taxCategoryCode");
     private static void CategoryPeriod(DateOnly? from, DateOnly? to)
     {
