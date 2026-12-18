@@ -37,7 +37,7 @@ public static class ReceiptValidation
         }
         public void ValidateExpenseType(Guid categoryId, string expenseType, string field)
         {
-            if (expenseType != "Excluded" && masters.CategoryIncomeExpenses[categoryId] == IncomeExpenseKind.Income)
+            if (!Shared.ReceiptExpenseType.IsAllowed(masters.CategoryIncomeExpenses[categoryId].ToString(), expenseType))
                 throw Shared.ReceiptValidation.Invalid(field, "収入科目の費用区分は対象外を指定してください。");
         }
     }
