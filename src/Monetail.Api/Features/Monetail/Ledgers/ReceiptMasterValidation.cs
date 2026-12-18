@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Api.Features.Monetail.Receipts;
 using Monetail.Api.Features.Monetail.Taxes;
+using SharedReceiptValidation = Monetail.Calculations.Receipts.ReceiptValidation;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
@@ -10,8 +11,14 @@ public sealed partial class LedgerManagementService
     private async Task<ReceiptAmounts> ValidateReceiptAsync(Guid ledger, ReceiptPayload input, ReceiptGraph? old, CancellationToken token)
     {
         DateTime at;
-        try { at = ReceiptValidation.ParseHeader(input.Calculation); }
-        catch (ReceiptValidationException error) { throw LedgerPayload.Bad(error.Message, error.Field); }
+        try
+        {
+            at = SharedReceiptValidation.ParseHeader(input.Calculation);
+        }
+        catch (ReceiptValidationException error)
+        {
+            throw LedgerPayload.Bad(error.Message, error.Field);
+        }
         var day = DateOnly.FromDateTime(at);
         var categories = await context.Set<LedgerCategory>().AsNoTracking().Where(row => row.LedgerId == ledger).ToDictionaryAsync(row => row.Id, token);
         var people = await context.Set<LedgerPerson>().AsNoTracking().Where(row => row.LedgerId == ledger).ToDictionaryAsync(row => row.Id, token);
