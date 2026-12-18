@@ -15,9 +15,12 @@ public sealed class ReceiptDetailInput
     public string DiscountRate { get; set; }
     public ReceiptDetailInput(ReceiptDetailDraft draft)
     {
-        baseline = draft.Copy(); Values = draft.Copy();
-        UnitPrice = Format(draft.UnitPrice); Quantity = Format(draft.Quantity);
-        DiscountAmount = Format(draft.DiscountAmount); DiscountRate = Format(draft.DiscountRate);
+        baseline = draft.Copy();
+        Values = draft.Copy();
+        UnitPrice = Format(draft.UnitPrice);
+        Quantity = Format(draft.Quantity);
+        DiscountAmount = Format(draft.DiscountAmount);
+        DiscountRate = Format(draft.DiscountRate);
     }
     private static string Format<T>(T? value) where T : struct, IFormattable => value?.ToString(null, CultureInfo.InvariantCulture) ?? "";
     public bool HasChanges
@@ -36,10 +39,17 @@ public sealed class ReceiptDetailInput
     public void ApplyTo(ReceiptDetailDraft target)
     {
         var value = Read();
-        target.Name = value.Name; target.UnitPrice = value.UnitPrice; target.Quantity = value.Quantity;
-        target.DiscountAmount = value.DiscountAmount; target.DiscountRate = value.DiscountRate;
-        target.Tax = value.Tax; target.ExpenseType = value.ExpenseType; target.OccurrenceType = value.OccurrenceType; target.Memo = value.Memo;
-        target.PersonIds.Clear(); target.PersonIds.AddRange(value.PersonIds);
+        target.Name = value.Name;
+        target.UnitPrice = value.UnitPrice;
+        target.Quantity = value.Quantity;
+        target.DiscountAmount = value.DiscountAmount;
+        target.DiscountRate = value.DiscountRate;
+        target.Tax = value.Tax;
+        target.ExpenseType = value.ExpenseType;
+        target.OccurrenceType = value.OccurrenceType;
+        target.Memo = value.Memo;
+        target.PersonIds.Clear();
+        target.PersonIds.AddRange(value.PersonIds);
     }
     private static int? Integer(string text, string field, bool expression)
     {
