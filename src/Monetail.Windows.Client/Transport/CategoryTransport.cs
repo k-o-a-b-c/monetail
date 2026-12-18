@@ -2,6 +2,7 @@ using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Monetail.Domain.Masters;
 using Monetail.Windows.Client.Ledgers;
 
 namespace Monetail.Windows.Client.Transport;
@@ -124,7 +125,7 @@ public sealed partial class MonetailApiClient
     private static CategoryInfo ReadCategory(JsonElement json)
     {
         if (json.ValueKind != JsonValueKind.Object || String(json, "name") is not { Length: > 0 and <= 100 } name || string.IsNullOrWhiteSpace(name) ||
-            !CategoryInput.IsIncomeExpense(String(json, "incomeExpense")) || !CategoryInput.IsTax(String(json, "taxCategoryCode")) ||
+            !CategoryInput.IsIncomeExpense(String(json, "incomeExpense")) || !TaxCategoryCodes.IsKnown(String(json, "taxCategoryCode")) ||
             !json.TryGetProperty("displayOrder", out var order) || order.ValueKind != JsonValueKind.Number || !order.TryGetInt32(out var position) || position < 0)
             throw new ApiConnectionException();
         var from = ReadPersonDate(json, "validFrom"); var to = ReadPersonDate(json, "validTo");

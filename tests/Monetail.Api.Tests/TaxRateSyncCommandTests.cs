@@ -153,6 +153,24 @@ public partial class AuthenticationCommandTests
         Assert.Equal(before, db.Snapshot(db.Tables()));
     }
 
+    [Theory]
+    [InlineData("Unknown", "2000-01-01", "1999-12-31", "期間が重複")]
+    [InlineData("Exempt", "2000-01-01", "1999-12-31", "契約に適合しません")]
+    [InlineData("Standard", "2026-06-01", "2026-05-31", "契約に適合しません")]
+    public async Task TaxSyncReportsTheFirstErrorInSortedOrder(string code, string from, string to, string message)
+    {
+        using var db = new AuthDatabaseFixture();
+        await db.InitializeAsync();
+        var before = db.Snapshot(db.Tables());
+        var file = SyncFile(db, SyncRow(code, from, to, rate: null),
+            SyncRow(from: "2026-09-30"), SyncRow(from: "2026-04-01", to: "2026-09-30"));
+
+        var result = await Sync(db, file, "--apply");
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains(message, result.StandardError);
+        Assert.Equal(before, db.Snapshot(db.Tables()));
+    }
+
     [Fact]
     public async Task TaxSyncRejectsOverlapAlreadyStoredWithoutMakingCorrections()
     {

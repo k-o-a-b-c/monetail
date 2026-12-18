@@ -14,6 +14,11 @@ public sealed class TaxRatePeriod(string categoryCode, DateOnly from, DateOnly? 
 /// <summary>取得済み税率履歴だけを参照し、税額計算は行わない。</summary>
 public static class ReceiptTaxRates
 {
+    /// <summary>税率履歴の1行が税区分・期間・税率の契約を満たすかを判定する。</summary>
+    public static bool IsValidHistoryRow(string? categoryCode, DateOnly from, DateOnly? to, decimal? rate) =>
+        TaxCategoryCodes.IsKnown(categoryCode) &&
+        (to is null || to >= from) && (categoryCode != "Exempt" || rate is null);
+
     public static bool HasOverlappingPeriods(IEnumerable<TaxRatePeriod> history)
     {
         TaxRatePeriod? previous = null;
