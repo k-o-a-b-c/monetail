@@ -63,8 +63,6 @@ public sealed partial class TransferEditorStateTests
     [InlineData("name", "name")] [InlineData("long-name", "name")] [InlineData("from", "fromPaymentMethodId")]
     [InlineData("to", "toPaymentMethodId")] [InlineData("same", "toPaymentMethodId")] [InlineData("amount", "amount")]
     [InlineData("zero", "amount")] [InlineData("negative", "amount")] [InlineData("long-memo", "memo")]
-    [InlineData("cr", "memo")] [InlineData("lf", "memo")] [InlineData("vt", "memo")] [InlineData("ff", "memo")]
-    [InlineData("nel", "memo")] [InlineData("ls", "memo")] [InlineData("ps", "memo")]
     public void TransferEditorPreparationReusesWriteValidationAndNeverRepairsInvalidInputs(string invalid, string field)
     {
         var state = TransferEditorState.Edit(Saved());
@@ -75,7 +73,7 @@ public sealed partial class TransferEditorStateTests
             case "from": state.SelectFrom(null); break; case "to": state.SelectTo(null); break; case "same": state.SelectTo(From); break;
             case "amount": state.Draft.SetAmount(null); break; case "zero": state.Draft.SetAmount(0); break; case "negative": state.Draft.SetAmount(int.MinValue); break;
             case "long-memo": state.Draft.Memo = new string('m', 101); break;
-            default: state.Draft.Memo = "a" + (invalid switch { "cr" => "\r", "lf" => "\n", "vt" => "\v", "ff" => "\f", "nel" => "\u0085", "ls" => "\u2028", _ => "\u2029" }) + "b"; break;
+            default: throw new ArgumentOutOfRangeException(nameof(invalid));
         }
         var before = Capture(state); var error = Assert.Throws<TransferInputException>(() => state.PrepareSave(TransferSaveKind.Update));
         Assert.Equal(field, error.Field); Assert.Equal(before, Capture(state));

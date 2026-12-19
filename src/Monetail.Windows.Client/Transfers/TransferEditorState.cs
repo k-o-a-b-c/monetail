@@ -84,9 +84,9 @@ public sealed class TransferEditorState
         if (Draft.TransactionAt is not DateTime at) throw new TransferInputException("transactionAt", "日時を確定してください。");
         if (Draft.UnresolvedAmountText is not null || Draft.Amount is null) throw new TransferInputException("amount", "金額を確定してください。");
         Guid Required(Guid? id, string field) => id ?? throw new TransferInputException(field, "支払方法を選択してください。");
-        var snapshot = new TransferSnapshot(at, Draft.Name, Required(Draft.From.PaymentMethodId, "fromPaymentMethodId"), Required(Draft.To.PaymentMethodId, "toPaymentMethodId"), Draft.Amount.Value, NormalizeMemo(Draft.Memo));
-        TransferWriteRequest.ValidateSnapshot(snapshot);
-        return new(kind, kind == TransferSaveKind.Update ? TransferId : null, kind == TransferSaveKind.Update ? Revision : null, snapshot);
+        var snapshot = new TransferSnapshot(at, Draft.Name, Required(Draft.From.PaymentMethodId, "fromPaymentMethodId"), Required(Draft.To.PaymentMethodId, "toPaymentMethodId"), Draft.Amount.Value, Draft.Memo);
+        var memo = TransferWriteRequest.ValidateSnapshot(snapshot);
+        return new(kind, kind == TransferSaveKind.Update ? TransferId : null, kind == TransferSaveKind.Update ? Revision : null, snapshot with { Memo = memo });
     }
     public TransferDeletePreparation PrepareDelete()
     {
