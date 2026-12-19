@@ -51,6 +51,12 @@ public sealed class LedgerApiFilter(ILogger<LedgerApiFilter> logger) : IEndpoint
 /// <summary>項目省略とnullを区別し、許可したJSON本文だけを受け付ける。</summary>
 public sealed class LedgerPayload(JsonElement root)
 {
+    internal static void RequireEmptyQuery(IQueryCollection query)
+    {
+        if (query.Count != 0)
+            throw Bad("検索項目を確認してください。", query.Keys.First());
+    }
+
     public static async Task<LedgerPayload> ReadAsync(HttpContext http, params string[] allowed)
     {
         try
