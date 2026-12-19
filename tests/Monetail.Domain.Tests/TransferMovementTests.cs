@@ -18,6 +18,8 @@ public sealed class TransferMovementTests
 
         Assert.Equal(From, movement.FromPaymentMethodId);
         Assert.Equal(To, movement.ToPaymentMethodId);
+        Assert.True(TransferMovement.IsValidAmount(amount));
+        Assert.True(TransferMovement.HasDistinctEndpoints(From, To));
         Assert.Equal(amount, movement.Amount);
         Assert.Equal(-amount, movement.FromBalanceDelta);
         Assert.Equal(amount, movement.ToBalanceDelta);
@@ -30,6 +32,7 @@ public sealed class TransferMovementTests
     [InlineData((long)int.MaxValue + 1)]
     public void AmountMustBeAPositiveInt32(long amount)
     {
+        Assert.False(TransferMovement.IsValidAmount(amount));
         Assert.Throws<ArgumentOutOfRangeException>("amount", () => new TransferMovement(From, To, amount));
     }
 

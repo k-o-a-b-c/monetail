@@ -53,6 +53,32 @@ public sealed partial class TransferUpdateApiTests
         else { Assert.Equal(field, (await TransferUpdateError(f, path, input, 400))["field"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot()); }
     }
 
+    [Theory]
+    [InlineData("amount", false)]
+    [InlineData("amount", true)]
+    [InlineData("toPaymentMethodId", false)]
+    [InlineData("toPaymentMethodId", true)]
+    public async Task TransferUpdateValidatesMovementAfterAccessAndBeforeRevision(string field, bool denied)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var path = await CreateTransfer(f, TransferInput(f));
+        var input = await TransferUpdateInput(f, path);
+        input["revision"] = Guid.NewGuid().ToString("D");
+        if (field == "amount")
+            input["amount"] = (long)int.MaxValue + 1;
+        else
+            input["toPaymentMethodId"] = input["fromPaymentMethodId"]!.GetValue<string>();
+        if (denied)
+            f.Role("Editor", f.Other);
+        var before = f.Snapshot();
+
+        var error = await TransferUpdateError(f, path, input, denied ? 403 : 400);
+
+        if (!denied)
+            Assert.Equal(field, error["field"]!.GetValue<string>());
+        Assert.Equal(before, f.Snapshot());
+    }
+
     [Fact]
     public async Task TransferUpdateRejectsSamePaymentAndInvalidUrlIds()
     {

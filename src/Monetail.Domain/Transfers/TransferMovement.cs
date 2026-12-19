@@ -9,15 +9,20 @@ public sealed class TransferMovement
             throw new ArgumentException("振替元を指定してください。", nameof(fromPaymentMethodId));
         if (toPaymentMethodId == Guid.Empty)
             throw new ArgumentException("振替先を指定してください。", nameof(toPaymentMethodId));
-        if (fromPaymentMethodId == toPaymentMethodId)
+        if (!HasDistinctEndpoints(fromPaymentMethodId, toPaymentMethodId))
             throw new ArgumentException("振替元と振替先は異なる支払方法を指定してください。", nameof(toPaymentMethodId));
-        if (amount is < 1 or > int.MaxValue)
+        if (!IsValidAmount(amount))
             throw new ArgumentOutOfRangeException(nameof(amount), "金額は1以上のInt32整数を指定してください。");
 
         FromPaymentMethodId = fromPaymentMethodId;
         ToPaymentMethodId = toPaymentMethodId;
         Amount = (int)amount;
     }
+
+    public static bool HasDistinctEndpoints(Guid fromPaymentMethodId, Guid toPaymentMethodId) =>
+        fromPaymentMethodId != toPaymentMethodId;
+
+    public static bool IsValidAmount(long amount) => amount is >= 1 and <= int.MaxValue;
 
     public Guid FromPaymentMethodId { get; }
     public Guid ToPaymentMethodId { get; }

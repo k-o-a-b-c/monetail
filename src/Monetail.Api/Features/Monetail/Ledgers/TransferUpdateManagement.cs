@@ -28,20 +28,20 @@ public sealed partial class LedgerManagementService
                 .SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == id, token) ?? throw Missing();
             await Access(old.FromPaymentMethodId, old.ToPaymentMethodId);
             await Access(input.FromPaymentMethodId, input.ToPaymentMethodId);
-            input.ValidateName();
+            var amount = input.ValidateValues();
             if (old.Revision != update.Revision) throw await TransferConflictAsync(ledger, id, owners, actor, token);
             await ValidateTransferPeriodsAsync(ledger, input, token);
             await RequireMemberAsync(ledger, actor, Permission, token);
             var changed = old.TransactionAt != input.TransactionAt || old.Name != input.Name ||
                 old.FromPaymentMethodId != input.FromPaymentMethodId || old.ToPaymentMethodId != input.ToPaymentMethodId ||
-                old.Amount != input.Amount || ReceiptPayload.NormalizeMemo(old.Memo) != input.Memo;
+                old.Amount != amount || ReceiptPayload.NormalizeMemo(old.Memo) != input.Memo;
             if (changed)
             {
                 var revision = Version(); var now = Now;
                 var count = await context.Set<LedgerTransfer>().Where(row => row.LedgerId == ledger && row.Id == id && row.Revision == update.Revision)
                     .ExecuteUpdateAsync(set => set.SetProperty(row => row.TransactionAt, input.TransactionAt).SetProperty(row => row.Name, input.Name)
                         .SetProperty(row => row.FromPaymentMethodId, input.FromPaymentMethodId).SetProperty(row => row.ToPaymentMethodId, input.ToPaymentMethodId)
-                        .SetProperty(row => row.Amount, input.Amount).SetProperty(row => row.Memo, input.Memo).SetProperty(row => row.Revision, revision)
+                        .SetProperty(row => row.Amount, amount).SetProperty(row => row.Memo, input.Memo).SetProperty(row => row.Revision, revision)
                         .SetProperty(row => row.UpdatedByAuthUserId, actor.AuthUserId).SetProperty(row => row.UpdatedAtUtc, now), token);
                 if (count != 1) throw await TransferConflictAsync(ledger, id, owners, actor, token);
                 Record(input.RequestId, "transfer.update", hash, id, actor); await context.SaveChangesAsync(token);
