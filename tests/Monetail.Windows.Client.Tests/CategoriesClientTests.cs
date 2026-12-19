@@ -79,7 +79,7 @@ public sealed class CategoriesClientTests
         var change = kind switch {
             "name" => new CategoryChanges("　生活費 "), "tax" => new(taxCategoryCode: "Standard"), "income" => new(incomeExpense: "Income"),
             "clearFrom" => new(validFrom: new(null)), "setTo" => new(validTo:new(new DateOnly(2026,12,31))),
-            _ => new("生活費", "Income", "Standard", new(null), new(null)) };
+            _ => new("生\u0085活費", "Income", "Standard", new(null), new(null)) };
         using var f = new Fixture(request => {
             Assert.Equal(HttpMethod.Patch, request.Method); Assert.EndsWith($"/{Row.CategoryId:N}", request.RequestUri!.AbsolutePath); var body = Body(request);
             Assert.Equal(Row.Revision, body.GetProperty("revision").GetGuid());

@@ -23,7 +23,7 @@ public sealed partial class CategoryApiTests
         var original = await f.Call("GET"); Assert.Empty(original.GetProperty("categories").EnumerateArray());
         var header = f.Header(); var order = f.Order();
         var requestId = Guid.NewGuid();
-        var created = await f.Call("POST", new { requestId, name = "　食費　", incomeExpense = "Expense", taxCategoryCode = "ReducedFood" }, 201);
+        var created = await f.Call("POST", new { requestId, name = "　食\r\n費　", incomeExpense = "Expense", taxCategoryCode = "ReducedFood" }, 201);
         var row = Row(created); Assert.Equal("食費", row.GetProperty("name").GetString());
         Assert.Equal(JsonValueKind.Null, row.GetProperty("validFrom").ValueKind); Assert.Equal(JsonValueKind.Null,row.GetProperty("validTo").ValueKind); Assert.Equal(0, row.GetProperty("displayOrder").GetInt32());
         AssertUuid(Id(row)); AssertUuid(Revision(row)); Assert.NotEqual(requestId.ToString("N"), Id(row));
@@ -32,12 +32,14 @@ public sealed partial class CategoryApiTests
         Assert.Equal("category.create", record);
         var replay = await f.Call("POST", new { requestId = requestId.ToString("N"), name = "食費", incomeExpense = "Expense", taxCategoryCode = "ReducedFood" });
         Assert.Equal(Id(row), replay.GetProperty("categoryId").GetString()); Assert.Equal(order, f.Order());
+        var duplicate = await f.Call("POST", new { requestId = Guid.NewGuid(), name = "食\u0085費", incomeExpense = "Expense", taxCategoryCode = "ReducedFood" }, 409);
+        Assert.Equal("duplicate_category_name", Code(duplicate));
         var updated = Row(await f.Call("PATCH", new { revision = Revision(row), name = "生活費", taxCategoryCode = "Exempt", validTo = "2000-01-01" }, suffix: Path(row)));
         Assert.Equal("Expense", updated.GetProperty("incomeExpense").GetString()); Assert.Equal(Id(row), Id(updated));
         Assert.Equal("Exempt", updated.GetProperty("taxCategoryCode").GetString()); Assert.Equal("2000-01-01",updated.GetProperty("validTo").GetString());
         Assert.NotEqual(Revision(row), Revision(updated)); Assert.Equal(order, f.Order()); Assert.Equal(header, f.Header());
         var before = f.Snapshot();
-        var unchanged = await f.Call("PATCH", new { revision = Revision(updated), name = " 生活費 ", taxCategoryCode = "Exempt", validTo = "2000-01-01" }, suffix: Path(row));
+        var unchanged = await f.Call("PATCH", new { revision = Revision(updated), name = " 生\u2028活費 ", taxCategoryCode = "Exempt", validTo = "2000-01-01" }, suffix: Path(row));
         Assert.Equal(Revision(updated), Revision(Row(unchanged))); Assert.Equal(before, f.Snapshot());
         var restored = Row(await f.Call("PATCH", new { revision = Revision(updated), validTo = (string?)null }, suffix: Path(row)));
         Assert.Equal(0, restored.GetProperty("displayOrder").GetInt32()); Assert.Equal(order, f.Order());

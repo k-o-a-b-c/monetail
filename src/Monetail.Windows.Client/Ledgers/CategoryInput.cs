@@ -1,4 +1,5 @@
 using Monetail.Domain.Masters;
+using Monetail.Domain.Text;
 using Monetail.Windows.Client.Transport;
 
 namespace Monetail.Windows.Client.Ledgers;
@@ -24,9 +25,9 @@ public sealed record CategoryInput
     }
     internal static string NormalizeName(string name)
     {
-        var value = name?.Trim();
-        if (value is not { Length: > 0 and <= 100 }) throw new CategoryInputException("name", "科目名は1〜100文字で入力してください。");
-        return value;
+        if (SavedText.TryNormalize(name, required: true, out var value))
+            return value!;
+        throw new CategoryInputException("name", "科目名は1〜100文字で入力してください。");
     }
     internal static bool IsIncomeExpense(string? value) => value is "Income" or "Expense";
     internal static string CheckTax(string value) => TaxCategoryCodes.IsKnown(value) ? value : throw new CategoryInputException("taxCategoryCode", "税区分を選択してください。");

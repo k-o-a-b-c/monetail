@@ -6,6 +6,7 @@ using Monetail.Authentication;
 using Monetail.Api.Features.Monetail.Operations;
 using Monetail.Api.Http;
 using Monetail.Api.Persistence;
+using Monetail.Domain.Text;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
@@ -67,14 +68,11 @@ public sealed class LedgerPayload(JsonElement root)
     }
 
     public bool Has(string name) => root.TryGetProperty(name, out _);
-    internal static string TrimmedName(string value, string lengthError, string? emptyError = null, int maxLength = 100)
+    internal static string SavedName(string value, string lengthError, string? emptyError = null)
     {
-        var name = value.Trim();
-        if (name.Length == 0)
-            throw Bad(emptyError ?? lengthError, "name");
-        if (name.Length > maxLength)
+        if (!SavedText.TryNormalize(value, required: false, out var name))
             throw Bad(lengthError, "name");
-        return name;
+        return name ?? throw Bad(emptyError ?? lengthError, "name");
     }
 
     public JsonElement Value(string name) => root.TryGetProperty(name, out var value) ? value : default;
