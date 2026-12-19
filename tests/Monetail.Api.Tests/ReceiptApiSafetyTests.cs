@@ -179,9 +179,43 @@ public sealed partial class ReceiptWriteApiTests
         await Check($"/ledgers/{f.Ledger}/people/{f.Owner}", new JsonObject { ["revision"] = personRevision, ["validFrom"] = "2026-11-11" },
             HttpStatusCode.Conflict, "person_period_conflict", "validFrom");
         var payRevision = (string)f.App.Database.Scalar($"SELECT revision FROM ledger_payment_methods WHERE id='{DbUuid(f.Payment)}'")!;
-        await Check($"/ledgers/{f.Ledger}/payment-methods/{f.Payment}", new JsonObject { ["revision"] = payRevision, ["validTo"] = "2026-10-31" }, HttpStatusCode.BadRequest);
+        await Check($"/ledgers/{f.Ledger}/payment-methods/{f.Payment}", new JsonObject { ["revision"] = payRevision, ["validTo"] = "2026-10-31" }, HttpStatusCode.Conflict, "period_conflict", "validTo");
         var catRevision = (string)f.App.Database.Scalar($"SELECT revision FROM ledger_categories WHERE id='{DbUuid(f.Category)}'")!;
         await Check($"/ledgers/{f.Ledger}/categories/{f.Category}", new JsonObject { ["revision"] = catRevision, ["incomeExpense"] = "Income" }, HttpStatusCode.BadRequest);
+        await Check($"/ledgers/{f.Ledger}/categories/{f.Category}", new JsonObject { ["revision"] = catRevision, ["validTo"] = "2026-11-09" }, HttpStatusCode.Conflict, "period_conflict", "validTo");
+        await Check($"/ledgers/{f.Ledger}/categories/{f.Category}", new JsonObject { ["revision"] = catRevision, ["validFrom"] = "2026-11-11" }, HttpStatusCode.Conflict, "period_conflict", "validFrom");
+    }
+
+    [Fact]
+    public async Task CategoryPeriodUsesInclusiveBoundsAndChecksTheWholePeriodWithoutDateChanges()
+    {
+        await using var f = await RecordApiFixture.Create();
+        await f.CreateReceipt(f.Input());
+        var category = DbUuid(f.Category);
+        var route = $"/ledgers/{f.Ledger}/categories/{f.Category}";
+        string CurrentRevision() => (string)f.App.Database.Scalar($"SELECT revision FROM ledger_categories WHERE id='{category}'")!;
+
+        using var boundary = await f.Client.PatchAsJsonAsync(route,
+            new { revision = CurrentRevision(), validFrom = "2026-11-10", validTo = "2026-11-10" });
+        Assert.Equal(HttpStatusCode.OK, boundary.StatusCode);
+        var revision = CurrentRevision();
+        var before = f.Snapshot();
+        using var unchanged = await f.Client.PatchAsJsonAsync(route, new { revision });
+        Assert.Equal(HttpStatusCode.OK, unchanged.StatusCode);
+        Assert.Equal(before, f.Snapshot());
+
+        f.App.Database.Execute($"UPDATE ledger_categories SET valid_to='2026-11-09', valid_from=NULL WHERE id='{category}'");
+        before = f.Snapshot();
+        using var conflict = await f.Client.PatchAsJsonAsync(route, new { revision, name = "名称変更" });
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        var error = (await conflict.Content.ReadFromJsonAsync<JsonObject>())!;
+        Assert.Equal("period_conflict", error["code"]!.GetValue<string>());
+        Assert.Equal("validTo", error["field"]!.GetValue<string>());
+        Assert.False(error.ContainsKey("latest"));
+        Assert.Equal(before, f.Snapshot());
+
+        using var cleared = await f.Client.PatchAsJsonAsync(route, new { revision, validTo = (string?)null });
+        Assert.Equal(HttpStatusCode.OK, cleared.StatusCode);
     }
 
     [Fact]
