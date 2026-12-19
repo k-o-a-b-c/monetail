@@ -25,9 +25,8 @@ internal sealed record TransferCreateInput(Guid RequestId, DateTime TransactionA
             throw Bad("amount");
         var memoValue = input.Value("memo");
         if (memoValue.ValueKind is not (JsonValueKind.String or JsonValueKind.Null)) throw Bad("memo");
-        if (!SavedText.TryNormalize(memoValue.ValueKind == JsonValueKind.Null ? null : memoValue.GetString(), required: false, out var memo))
-            throw Bad("memo");
-        return new(request, at, name, from, to, amount, memo);
+        var memo = memoValue.ValueKind == JsonValueKind.Null ? null : SavedText.Normalize(memoValue.GetString()!);
+        return new(request, at, name, from, to, amount, memo is "" ? null : memo);
     }
 
     internal int ValidateValues()
@@ -38,6 +37,8 @@ internal sealed record TransferCreateInput(Guid RequestId, DateTime TransactionA
             throw Bad("toPaymentMethodId");
         if (!TransferMovement.IsValidAmount(Amount))
             throw Bad("amount");
+        if (Memo is { Length: > SavedText.MaxLength })
+            throw Bad("memo");
         return (int)Amount;
     }
 

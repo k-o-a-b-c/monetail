@@ -1,3 +1,4 @@
+using SharedReceiptValidation = Monetail.Domain.Receipts.ReceiptValidation;
 using Monetail.Domain.Text;
 using System.Globalization;
 using System.Text.Json;
@@ -118,7 +119,7 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
         var memo = Text(value, key, path, nullable: true);
         return memo is null ? null : NormalizeMemo(SavedText.Normalize(memo));
     }
-    internal void ValidateSavedText()
+    internal void ValidateBeforeRevision()
     {
         Check(Calculation.ShopName, "shopName", required: true);
         Check(Calculation.ShopLocation, "shopLocation");
@@ -132,6 +133,14 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
                 var detail = group.Details[j];
                 Check(detail.Calculation.Name, $"groups[{i}].details[{j}].name", required: true);
                 Check(detail.Memo, $"groups[{i}].details[{j}].memo");
+                try
+                {
+                    SharedReceiptValidation.ParseQuantity(detail.Calculation.Quantity, $"groups[{i}].details[{j}].quantity");
+                }
+                catch (ReceiptValidationException error)
+                {
+                    throw LedgerPayload.Bad(error.Message, error.Field);
+                }
             }
         }
 

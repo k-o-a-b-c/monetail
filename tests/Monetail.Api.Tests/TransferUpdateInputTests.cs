@@ -58,7 +58,9 @@ public sealed partial class TransferUpdateApiTests
     [InlineData("amount", true)]
     [InlineData("toPaymentMethodId", false)]
     [InlineData("toPaymentMethodId", true)]
-    public async Task TransferUpdateValidatesMovementAfterAccessAndBeforeRevision(string field, bool denied)
+    [InlineData("memo", false)]
+    [InlineData("memo", true)]
+    public async Task TransferUpdateValidatesMovementAndMemoAfterAccessAndBeforeRevision(string field, bool denied)
     {
         await using var f = await RecordApiFixture.Create();
         var path = await CreateTransfer(f, TransferInput(f));
@@ -66,6 +68,8 @@ public sealed partial class TransferUpdateApiTests
         input["revision"] = Guid.NewGuid().ToString("D");
         if (field == "amount")
             input["amount"] = (long)int.MaxValue + 1;
+        else if (field == "memo")
+            input["memo"] = "  " + new string('x', 101) + "\r\n ";
         else
             input["toPaymentMethodId"] = input["fromPaymentMethodId"]!.GetValue<string>();
         if (denied)
