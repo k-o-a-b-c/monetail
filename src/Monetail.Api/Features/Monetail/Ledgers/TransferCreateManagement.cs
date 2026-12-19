@@ -14,12 +14,14 @@ public sealed partial class LedgerManagementService
         bool Permission(LedgerMember member) => member.Role == LedgerRole.Admin || member.Role == LedgerRole.Editor && owners.All(owner => owner == member.PersonId);
         return InLedgerAsync(ledger, actor, Permission, async _ =>
         {
-            var input = TransferCreateInput.Decode(payload); var hash = OperationRequest.Hash(ledger.ToString("N"), input.Canonical());
+            var input = TransferCreateInput.Decode(payload);
+            var hash = OperationRequest.Hash(ledger.ToString("N"), input.Canonical());
             var previous = await PreviousAsync(input.RequestId, "transfer.create", hash, actor, token);
             if (previous is not null)
                 return new TransferCreatedResult(previous.ResultId);
             await ReceiptPaymentAccessAsync(ledger, input.FromPaymentMethodId, owners, actor, token);
             await ReceiptPaymentAccessAsync(ledger, input.ToPaymentMethodId, owners, actor, token);
+            input.ValidateName();
             await ValidateTransferPeriodsAsync(ledger, input, token);
             await RequireMemberAsync(ledger, actor, Permission, token);
             var id = Guid.CreateVersion7(); var now = Now;

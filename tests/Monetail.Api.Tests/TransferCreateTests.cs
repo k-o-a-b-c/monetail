@@ -18,11 +18,14 @@ public sealed partial class TransferCreateApiTests
     [Fact]
     public async Task TransferCreateReturnsEmpty201LocationAndPreservesAllFieldsAndAudit()
     {
-        await using var f = await RecordApiFixture.Create(); var input = TransferInput(f); input["name"] = "  銀行 → 現金  "; input["amount"] = int.MaxValue;
+        await using var f = await RecordApiFixture.Create(); var input = TransferInput(f);
+        input["name"] = "  銀行\r\n → 現金  ";
+        input["amount"] = int.MaxValue;
         var other = f.App.Database.Tables().Except(["ledger_transfers", "operation_requests"]); var before = f.App.Database.Snapshot(other);
         var location = await CreateTransfer(f, input); var id = location.Split('/').Last();
         var detail = await ReadTransfer(f.Client, location); AssertD(detail["transferId"]!, '7'); AssertD(detail["revision"]!, '4');
-        Assert.Equal(input["name"]!.GetValue<string>(), detail["name"]!.GetValue<string>()); Assert.Equal(int.MaxValue, detail["amount"]!.GetValue<int>());
+        Assert.Equal("銀行 → 現金", detail["name"]!.GetValue<string>());
+        Assert.Equal(int.MaxValue, detail["amount"]!.GetValue<int>());
         Assert.Equal("2026-11-10T12:34:56", detail["transactionAt"]!.GetValue<string>()); Assert.Null(detail["memo"]);
         await using var services = f.App.Database.CreateServices(); await using var scope = services.CreateAsyncScope(); var db = scope.ServiceProvider.GetRequiredService<ApiDbContext>();
         var stored = await db.Set<LedgerTransfer>().SingleAsync(); Assert.Equal(Guid.Parse(id), stored.Id);

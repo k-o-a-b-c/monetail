@@ -85,13 +85,14 @@ public sealed partial class TransfersClientTests
     [InlineData("", null)]
     [InlineData(" \t\u3000", null)]
     [InlineData(" a\r\nb  c ", "ab  c")]
-    public async Task TransferWriteNormalizesMemoWithoutChangingNameOrSource(string? memo, string? expected)
+    public async Task TransferWriteNormalizesNameAndMemoWithoutChangingSource(string? memo, string? expected)
     {
-        var snapshot = TransferSnapshot() with { Name = " Ａ銀行　 ", Memo = memo, Amount = 1 };
+        var snapshot = TransferSnapshot() with { Name = " Ａ\r\n銀行  会計　 ", Memo = memo, Amount = 1 };
         using var f = new TransferWriteFixture((_, _) => Task.FromResult(TransferWritten(TransferWriteOperation.Create)));
         await f.Api.CreateTransferAsync(Ledger, TransferWriteRequest.Create(Ledger, snapshot));
         using var doc = JsonDocument.Parse(Assert.Single(f.Requests).Body);
-        Assert.Equal(snapshot.Name, doc.RootElement.GetProperty("name").GetString());
+        Assert.Equal("Ａ銀行  会計", doc.RootElement.GetProperty("name").GetString());
+        Assert.Equal(" Ａ\r\n銀行  会計　 ", snapshot.Name);
         Assert.Equal(expected, doc.RootElement.GetProperty("memo").GetString());
         Assert.Equal(memo, snapshot.Memo);
     }

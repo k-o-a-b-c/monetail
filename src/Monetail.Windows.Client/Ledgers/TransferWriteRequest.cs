@@ -32,7 +32,7 @@ public sealed class TransferWriteRequest
         if (snapshot is not null)
         {
             body["transactionAt"] = snapshot.TransactionAt;
-            body["name"] = snapshot.Name;
+            body["name"] = SavedText.Normalize(snapshot.Name);
             body["fromPaymentMethodId"] = snapshot.FromPaymentMethodId;
             body["toPaymentMethodId"] = snapshot.ToPaymentMethodId;
             body["amount"] = snapshot.Amount;
@@ -61,7 +61,7 @@ public sealed class TransferWriteRequest
                 throw new TransferInputException(field, "入力内容を確認してください。");
         }
         Check(snapshot.TransactionAt.Ticks % TimeSpan.TicksPerSecond == 0, "transactionAt");
-        Check(!string.IsNullOrWhiteSpace(snapshot.Name) && snapshot.Name.Length <= 100, "name");
+        Check(SavedText.TryNormalize(snapshot.Name, required: true, out _), "name");
         TransferQueries.Id(snapshot.FromPaymentMethodId, "fromPaymentMethodId");
         TransferQueries.Id(snapshot.ToPaymentMethodId, "toPaymentMethodId");
         Check(snapshot.FromPaymentMethodId != snapshot.ToPaymentMethodId, "toPaymentMethodId");

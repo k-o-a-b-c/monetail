@@ -1,3 +1,4 @@
+using Monetail.Domain.Text;
 using Monetail.Windows.Authentication;
 using System.Globalization;
 using Microsoft.UI.Input;
@@ -407,6 +408,8 @@ public sealed partial class TransferEditorPage : Page
         if (!keyboard && selected is null)
             return;
         editor.Draft.Name = selected ?? (transferNamePreview is null ? args.QueryText ?? editor.Draft.Name : editor.Draft.Name);
+        if (SavedText.TryNormalize(editor.Draft.Name, required: true, out var name))
+            editor.Draft.Name = name!;
         RestoreTransferTypedName();
         DismissTransferNames();
         RefreshPresentation();
@@ -486,7 +489,9 @@ public sealed partial class TransferEditorPage : Page
     {
         if (TransferFrozen || transferEditor is not { } editor || editor.IsExisting || editor.Draft.TransactionDate is not DateOnly date || editor.Draft.UnresolvedDateText is not null)
             return;
-        var key = (editor.Draft.Name, date, editor.Draft.From.Source == Monetail.Windows.Client.Transfers.TransferSelectionSource.Manual ? editor.Draft.From.PaymentMethodId : null);
+        if (!SavedText.TryNormalize(editor.Draft.Name, required: true, out var name))
+            return;
+        var key = (name!, date, editor.Draft.From.Source == Monetail.Windows.Client.Transfers.TransferSelectionSource.Manual ? editor.Draft.From.PaymentMethodId : null);
         if (transferAutofillKey == key)
             return;
         var context = editor.BeginAutofill();

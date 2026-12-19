@@ -236,7 +236,7 @@ public partial class App
         await PressReceiptKey(0x0D, 0x11);
         await Wait(() => TransferEditing is null && Find<ListView>(root, "TransferList").Items.Count == 1);
         var saved = server.Rows.Values.Single();
-        Check(saved.Amount == 1000 && saved.Memo is null && saved.Name == " A  TM " && server.Writes.Count == 1, "実Ctrl+Vの全行と内部空白を残して振替POSTを送り、保存行へ戻る");
+        Check(saved.Amount == 1000 && saved.Memo is null && saved.Name == "A  TM" && server.Writes.Count == 1, "実Ctrl+Vの全行と内部空白を残し、前後空白を除いた振替名でPOSTを送る");
         Check(((Monetail.Windows.Presentation.Transfers.TransferListItem)Find<ListView>(root, "TransferList").SelectedItem).Transfer.TransferId == saved.TransferId, "登録成功後は保存行を選択する");
         Find<ListView>(root, "TransferList").SelectedIndex = 0;
         await Settle();

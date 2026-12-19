@@ -1,3 +1,4 @@
+using Monetail.Domain.Text;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -284,12 +285,12 @@ public sealed partial class TransferEditorViewModel(
             }
         if (!IsFrozen && errorText.Length == 0)
         {
-            if (draft.Name.Length > 100 || draft.Name.Length > 0 && string.IsNullOrWhiteSpace(draft.Name))
+            if (draft.Name.Length > 0 && !SavedText.TryNormalize(draft.Name, required: true, out _))
                 return "振替名は空白のみを避け、100文字以内で入力してください。";
             if (draft.UnresolvedAmountText is not null)
                 return "金額は1〜2,147,483,647の整数で入力してください。";
-            if (draft.Memo is { } memo && (memo.Length > 100 || memo.IndexOfAny(['\r', '\n', '\v', '\f', '\u0085', '\u2028', '\u2029']) >= 0))
-                return "メモは改行なし・100文字以内で入力してください。";
+            if (draft.Memo is { } memo && !SavedText.TryNormalize(memo, required: false, out _))
+                return "メモは100文字以内で入力してください。";
         }
         return errorText;
     }

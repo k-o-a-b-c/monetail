@@ -83,7 +83,10 @@ public sealed partial class ReceiptWriteApiTests
     public async Task BlankMemosAreNullInStorageReadsAndPostReplay()
     {
         await using var f = await RecordApiFixture.Create();
-        var input = f.Input(); input["memo"] = ""; Group(input)["memo"] = ""; Line(input)["memo"] = "";
+        var input = f.Input();
+        input["memo"] = " \r\n ";
+        Group(input)["memo"] = "\u2028";
+        Line(input)["memo"] = "\t\u0085 ";
         var id = await f.CreateReceipt(input);
         Assert.Equal(1L, f.App.Database.Scalar("SELECT COUNT(*) FROM ledger_receipts WHERE memo IS NULL"));
         Assert.Equal(1L, f.App.Database.Scalar("SELECT COUNT(*) FROM ledger_receipt_groups WHERE memo IS NULL"));
@@ -208,6 +211,31 @@ public sealed partial class ReceiptWriteApiTests
         var error = (await f.Call("PUT", update, 400, "/" + id))!;
         Assert.Equal("invalid_input", error["code"]!.GetValue<string>());
         Assert.Equal("memo", error["field"]!.GetValue<string>());
+        Assert.Equal(before, f.Snapshot());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PutChecksNestedMemoLengthAfterOwnershipAndBeforeRevision(bool ownsNewPayment)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var id = await f.CreateReceipt(f.Input());
+        var update = f.Update(await f.Get(id));
+        update["revision"] = Guid.NewGuid().ToString("D");
+        Line(update)["memo"] = "  " + new string('x', 101) + "\r\n ";
+        if (!ownsNewPayment)
+            update["paymentMethodId"] = D(f.OtherPayment);
+        f.Role("Editor", f.Owner);
+        var before = f.Snapshot();
+
+        var error = await f.Call("PUT", update, ownsNewPayment ? 400 : 403, "/" + id);
+
+        if (ownsNewPayment)
+        {
+            Assert.Equal("invalid_input", error!["code"]!.GetValue<string>());
+            Assert.Equal("groups[0].details[0].memo", error["field"]!.GetValue<string>());
+        }
         Assert.Equal(before, f.Snapshot());
     }
 

@@ -81,14 +81,23 @@ public sealed partial class ReceiptsClientTests
     [Fact]
     public async Task ProactiveRefreshCannotChangeCapturedSnapshotAndNewAccountCannotSendIt()
     {
-        var input = Snapshot(); var rows = input.Groups.ToArray(); var request = WriteRequest(ReceiptWriteOperation.Update, input with { Groups = rows });
+        var input = Snapshot();
+        var rows = input.Groups.ToArray();
+        rows[0] = rows[0] with { Memo = " \r\n ", Details = rows[0].Details.Select(row => row with { Memo = " 明\r\n細  メモ " }).ToArray() };
+        var request = WriteRequest(ReceiptWriteOperation.Update, input with { Memo = " レシー\r\nト ", Groups = rows });
         using var f = new WriteFixture((message, _) => {
             if (message.RequestUri!.AbsolutePath == "/connect/token") { rows[0] = rows[0] with { Memo = "更新中に変更" }; return Task.FromResult(RefreshedTokens()); }
             return Task.FromResult(Written(ReceiptWriteOperation.Update));
         });
         f.Store.Current = new("old", "refresh", DateTimeOffset.UtcNow.AddSeconds(-1)); await Write(f, request);
         Assert.Equal(2, f.Requests.Count); Assert.Equal("/connect/token", new Uri(f.Requests[0].Uri).AbsolutePath);
-        using var json = JsonDocument.Parse(f.Requests[1].Body); Assert.Equal(request.RequestId, json.RootElement.GetProperty("requestId").GetGuid()); Assert.Equal(Owner, json.RootElement.GetProperty("revision").GetGuid()); Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("groups")[0].GetProperty("memo").ValueKind);
+        using var json = JsonDocument.Parse(f.Requests[1].Body);
+        Assert.Equal(request.RequestId, json.RootElement.GetProperty("requestId").GetGuid());
+        Assert.Equal(Owner, json.RootElement.GetProperty("revision").GetGuid());
+        Assert.Equal("レシート", json.RootElement.GetProperty("memo").GetString());
+        var group = json.RootElement.GetProperty("groups")[0];
+        Assert.Equal(JsonValueKind.Null, group.GetProperty("memo").ValueKind);
+        Assert.Equal("明細  メモ", group.GetProperty("details")[0].GetProperty("memo").GetString());
         f.Store.Current = new("other", "other-refresh", DateTimeOffset.UtcNow.AddMinutes(5));
         await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => Write(f, request)); Assert.Equal(2, f.Requests.Count);
     }
