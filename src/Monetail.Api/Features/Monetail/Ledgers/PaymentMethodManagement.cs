@@ -44,10 +44,10 @@ public sealed partial class LedgerManagementService
                 var replay = await PaymentsAsync(id, actor, token); await PaymentAccessAsync(id, owner, actor, token);
                 return new LedgerCreatedBody(new { paymentMethodId = previous.ResultId.ToString("N"), replay.PaymentMethods, replay.OwnerOrderRevisions, replay.MyPersonId, replay.CurrentRole }, true);
             }
-            var person = await context.Set<LedgerPerson>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == id && row.Id == owner, token)
-                ?? throw LedgerPayload.Bad("同じ家計簿の所有者を指定してください。", "ownerPersonId");
+            if (!await context.Set<LedgerPerson>().AnyAsync(row => row.LedgerId == id && row.Id == owner, token))
+                throw LedgerPayload.Bad("同じ家計簿の所有者を指定してください。", "ownerPersonId");
             await UniquePaymentNameAsync(id, owner, null, name, token);
-            await AdvancePaymentOrderAsync(person, actor, token);
+            await AdvancePaymentOrderAsync(id, owner, token);
             var last = await context.Set<LedgerPaymentMethod>().Where(row => row.LedgerId == id && row.OwnerPersonId == owner).MaxAsync(row => (int?)row.DisplayOrder, token);
             if (last == int.MaxValue) throw LedgerPayload.Bad("表示順の上限に達しています。");
             var row = new LedgerPaymentMethod { LedgerId = id, Id = Version(), OwnerPersonId = owner, Name = name, ValidFrom = from, ValidTo = to, DisplayOrder = (last ?? -1) + 1, Revision = Version() };
@@ -92,8 +92,7 @@ public sealed partial class LedgerManagementService
             var row = await PaymentRowAsync(id, key, token); await PaymentAccessAsync(id, row.OwnerPersonId, actor, token);
             var revision = input.Uuid("revision");
             if (row.Revision != revision) throw Conflict(PaymentInfo(row));
-            var owner = await context.Set<LedgerPerson>().AsNoTracking().SingleAsync(p => p.LedgerId == id && p.Id == row.OwnerPersonId, token);
-            await AdvancePaymentOrderAsync(owner, actor, token);
+            await AdvancePaymentOrderAsync(id, row.OwnerPersonId, token);
             // 将来の業務表は作らない。参照表追加後も実際のRESTRICT違反をここで変換する。
             try
             {
@@ -106,11 +105,12 @@ public sealed partial class LedgerManagementService
         }, token);
     private async Task<LedgerPaymentMethod> PaymentRowAsync(Guid id, Guid key, CancellationToken token) =>
         await context.Set<LedgerPaymentMethod>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == id && row.Id == key, token) ?? throw Missing();
-    private async Task AdvancePaymentOrderAsync(LedgerPerson person, CurrentSession actor, CancellationToken token)
+    private async Task AdvancePaymentOrderAsync(Guid ledgerId, Guid ownerId, CancellationToken token)
     {
-        var count = await context.Set<LedgerPerson>().Where(row => row.LedgerId == person.LedgerId && row.Id == person.Id && row.PaymentOrderRevision == person.PaymentOrderRevision)
+        var count = await context.Set<LedgerPerson>().Where(row => row.LedgerId == ledgerId && row.Id == ownerId)
             .ExecuteUpdateAsync(set => set.SetProperty(row => row.PaymentOrderRevision, Version()), token);
-        if (count != 1) throw Conflict(await PaymentsAsync(person.LedgerId, actor, token));
+        if (count != 1)
+            throw new InvalidOperationException("支払方法の順序版を保存できませんでした。");
     }
     private static string PaymentName(string value)
     {

@@ -182,7 +182,7 @@ public sealed partial class PaymentMethodApiTests
         await f.Call("POST",new {input.requestId,input.ownerPersonId,name="別"},409);
     }
     [Theory]
-    [InlineData("insert")] [InlineData("record")] [InlineData("permission")] [InlineData("cas")]
+    [InlineData("insert")] [InlineData("record")] [InlineData("permission")] [InlineData("orderVersion")]
     public async Task CreationFailureRollsBackOrderPaymentAndReplayRecord(string failure)
     {
         await using var f=await Fixture.Create();
@@ -192,7 +192,7 @@ public sealed partial class PaymentMethodApiTests
         "permission"=>"CREATE TRIGGER fail AFTER INSERT ON ledger_payment_methods BEGIN UPDATE ledger_members SET role='Viewer'; END",
         _=>"CREATE TRIGGER fail BEFORE UPDATE OF payment_order_revision ON ledger_people BEGIN SELECT RAISE(IGNORE); END"};
         f.App.Database.Execute(sql);var before=f.Snapshot();
-        await f.Call("POST",new {requestId=Guid.NewGuid(),ownerPersonId=f.Owner,name="カード"},failure=="permission"?403:failure=="cas"?409:503);
+        await f.Call("POST",new {requestId=Guid.NewGuid(),ownerPersonId=f.Owner,name="カード"},failure == "permission" ? 403 : 503);
         Assert.Equal(before,f.Snapshot());
     }
     [Theory]
@@ -224,13 +224,26 @@ public sealed partial class PaymentMethodApiTests
         await f.Call(method,method=="PATCH"?new {revision=Revision(row),name="未保存"}:(object)new {revision=Revision(row)},change=="session"?401:403,Path(row));
         Assert.Equal(before,f.Snapshot());
     }
-    [Fact]
-    public async Task DeleteOrderCasFailureRollsBackDeletedRow()
+    [Theory]
+    [InlineData("POST")]
+    [InlineData("DELETE")]
+    public async Task OrderVersionWriteFailureLeavesCompositionAndReplayUnchanged(string method)
     {
-        await using var f=await Fixture.Create();var row=await f.Payment();
-        f.App.Database.Execute("CREATE TRIGGER stop_order BEFORE UPDATE OF payment_order_revision ON ledger_people BEGIN SELECT RAISE(IGNORE); END");var before=f.Snapshot();
-        var conflict=await f.Call("DELETE",new {revision=Revision(row)},409,Path(row));Assert.Equal(before,f.Snapshot());
-        Assert.Single(conflict.GetProperty("latest").GetProperty("paymentMethods").EnumerateArray());
+        await using var f = await Fixture.Create();
+        var row = await f.Payment();
+        f.App.Database.Execute("CREATE TRIGGER stop_order BEFORE UPDATE OF payment_order_revision ON ledger_people BEGIN SELECT RAISE(IGNORE); END");
+        var before = f.Snapshot();
+        var request = new { requestId = Guid.NewGuid(), ownerPersonId = f.Owner, name = "電子マネー" };
+        var result = method == "POST"
+            ? await f.Call(method, request, 503)
+            : await f.Call(method, new { revision = Revision(row) }, 503, Path(row));
+        Assert.Equal("store_unavailable", result.GetProperty("code").GetString());
+        Assert.Equal(before, f.Snapshot());
+        if (method == "POST")
+        {
+            f.App.Database.Execute("DROP TRIGGER stop_order");
+            await f.Call("POST", request, 201);
+        }
     }
     [Fact]
     public async Task DuplicatePatchDoesNotChangeRowOrOrderAndAppendKeepsGaps()
