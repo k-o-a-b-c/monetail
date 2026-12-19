@@ -78,6 +78,9 @@ public sealed partial class LedgerManagementService
             var from = input.Has("validFrom") ? input.Date("validFrom") : row.ValidFrom;
             var to = input.Has("validTo") ? input.Date("validTo") : row.ValidTo;
             CategoryPeriod(from, to);
+            var invalidField = await FindCategoryPeriodViolationAsync(id, key, from, to, token);
+            if (invalidField is not null)
+                throw ReferencePeriodConflict(invalidField);
             if (name != row.Name || tax != row.TaxCategoryCode || income != row.IncomeExpense || from != row.ValidFrom || to != row.ValidTo)
             {
                 await UniqueCategoryNameAsync(id, key, name, token);

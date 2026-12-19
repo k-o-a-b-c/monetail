@@ -33,8 +33,9 @@ public sealed partial class MasterPeriodApiTests
         }
         else
         {
-            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-            Assert.Equal("invalid_input", body["code"]!.GetValue<string>());
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            Assert.Equal("period_conflict", body["code"]!.GetValue<string>());
+            Assert.False(body.ContainsKey("latest"));
             Assert.Equal(field, body["field"]!.GetValue<string>());
             Assert.Equal(before, f.Snapshot());
         }

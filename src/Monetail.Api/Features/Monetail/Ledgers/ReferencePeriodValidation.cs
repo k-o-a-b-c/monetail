@@ -15,6 +15,19 @@ public sealed partial class LedgerManagementService
         return null;
     }
 
+    private static LedgerApiFault ReferencePeriodConflict(string field) =>
+        new(409, "period_conflict", "既存の記録が期間外になるため変更できません。", field);
+
+    private Task<string?> FindCategoryPeriodViolationAsync(Guid ledger, Guid category, DateOnly? from, DateOnly? to, CancellationToken token)
+    {
+        var dates = from group in context.Set<LedgerReceiptGroup>()
+                    join receipt in context.Set<LedgerReceipt>() on new { group.LedgerId, Id = group.ReceiptId }
+                        equals new { receipt.LedgerId, receipt.Id }
+                    where group.LedgerId == ledger && group.CategoryId == category
+                    select receipt.TransactionAt;
+        return FindPeriodViolationAsync(dates, from, to, token);
+    }
+
     private Task<string?> FindPaymentMethodPeriodViolationAsync(Guid ledger, Guid paymentMethod, DateOnly? from, DateOnly? to, CancellationToken token)
     {
         var receipts = context.Set<LedgerReceipt>()

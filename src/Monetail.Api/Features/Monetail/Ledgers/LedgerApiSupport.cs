@@ -17,7 +17,9 @@ public sealed class LedgerApiFault(int status, string code, string message, stri
     public int Status { get; } = status;
     public bool HasLatest => latest is not null;
     public LedgerPermissions? Permissions { get; private set; } = permissions;
-    public object Body => reason is null
+    public object Body => code == "period_conflict"
+        ? new { code, message = Message, field = fieldName, permissions = Permissions }
+        : reason is null
         ? new { code, message = Message, field = fieldName, latest, permissions = Permissions }
         : (object)new { code, message = Message, field = fieldName, latest, permissions = Permissions, reason };
     public LedgerApiFault WithPermissions(LedgerPermissions current)

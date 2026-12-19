@@ -69,7 +69,7 @@ public sealed partial class LedgerManagementService
             var to = input.Has("validTo") ? input.Date("validTo") : row.ValidTo; Period(from, to);
             var invalidField = await FindPaymentMethodPeriodViolationAsync(id, key, from, to, token);
             if (invalidField is not null)
-                throw LedgerPayload.Bad("既存の記録が期間外になるため変更できません。", invalidField);
+                throw ReferencePeriodConflict(invalidField);
             if (name != row.Name || from != row.ValidFrom || to != row.ValidTo)
             {
                 await UniquePaymentNameAsync(id, row.OwnerPersonId, key, name, token);
