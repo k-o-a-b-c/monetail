@@ -14,6 +14,7 @@ public sealed partial class PaymentEditorDialog : ContentDialog
     {
         ViewModel = model;
         InitializeComponent();
+        SingleLineTextPaste.Attach(PaymentName);
         PaymentFrom.IsCancellationTarget = PaymentTo.IsCancellationTarget = focused => focused is Button button && Equals(button.Content, CloseButtonText);
         keyboard = FormKeyboard.ForDialog(this, SaveShortcutAsync, PaymentName, PaymentFrom, PaymentTo);
     }

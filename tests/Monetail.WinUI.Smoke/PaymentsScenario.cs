@@ -167,15 +167,17 @@ public partial class App
         await ActivateReceiptInputWindowAsync();
         name.Focus(FocusState.Keyboard);
         await Wait(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), name));
-        name.SelectAll();
+        const string before = "前置換後";
+        name.Text = before;
+        name.Select(1, 2);
         var clipboard = new DataPackage();
         clipboard.SetText("家\r\n賃  台帳");
         Clipboard.SetContent(clipboard);
         try
         {
             await PressReceiptKey(0x56, 0x11);
-            await Wait(() => name.Text.Length > 0);
-            Check(name.Text == "家賃  台帳", $"Ctrl+Vは全行を連結し内部空白を維持: text={JsonSerializer.Serialize(name.Text)}");
+            await Wait(() => name.Text != before);
+            Check(name.Text == "前家賃  台帳後" && name.SelectionStart == "前家賃  台帳".Length && name.SelectionLength == 0, $"Ctrl+Vは全行を連結し内部空白を維持: text={JsonSerializer.Serialize(name.Text)}");
         }
         finally
         {

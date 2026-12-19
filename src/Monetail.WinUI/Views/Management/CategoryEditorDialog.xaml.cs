@@ -14,6 +14,7 @@ public sealed partial class CategoryEditorDialog : ContentDialog
     {
         ViewModel = model;
         InitializeComponent();
+        SingleLineTextPaste.Attach(CategoryName);
         CategoryFrom.IsCancellationTarget = CategoryTo.IsCancellationTarget = focused => focused is Button button && Equals(button.Content, CloseButtonText);
         keyboard = FormKeyboard.ForDialog(this, SaveShortcutAsync, CategoryName, CategoryFrom, CategoryTo);
     }
