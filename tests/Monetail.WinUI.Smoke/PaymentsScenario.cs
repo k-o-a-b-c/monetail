@@ -271,7 +271,7 @@ public partial class App
                     foreach (var row in Rows.Where(r => r.OwnerPersonId == owner && r.Name != "競合時に追加された方法").ToArray()) Rows[Rows.IndexOf(row)] = row with { DisplayOrder = i++ };
                     orders[owner] = Guid.NewGuid();
                     var latest = Rows.Where(r => r.OwnerPersonId == owner).OrderBy(r => r.DisplayOrder).ToArray();
-                    return Json(new { code = "revision_conflict", latest = new PaymentMethodOrderInfo(owner, orders[owner], latest.Select(r => r.PaymentMethodId).ToArray(), latest) }, HttpStatusCode.Conflict);
+                    return Json(new { code = "revision_conflict", latest = new PaymentMethodOrderInfo(owner, orders[owner], latest) }, HttpStatusCode.Conflict);
                 }
                 if (body.GetProperty("revision").GetGuid() != orders[owner]) throw new InvalidOperationException("順序版が復元/更新されていません。");
                 var ids = body.GetProperty("paymentMethodIds").EnumerateArray().Select(p => p.GetGuid()).ToArray();

@@ -332,7 +332,8 @@ public sealed partial class PaymentMethodApiTests
     {
         Assert.Equal("revision_conflict", result.GetProperty("code").GetString()); var latest = result.GetProperty("latest");
         Assert.Equal(owner, latest.GetProperty("ownerPersonId").GetString()); Assert.Equal(revision, latest.GetProperty("orderRevision").GetString());
-        Assert.Equal(ids, latest.GetProperty("paymentMethodIds").EnumerateArray().Select(id => id.GetString()));
+        Assert.Equal(new[] { "orderRevision", "ownerPersonId", "paymentMethods" },
+            latest.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
         var rows = latest.GetProperty("paymentMethods").EnumerateArray().ToArray();
         Assert.Equal(ids, rows.Select(PaymentId));
         Assert.All(rows, row => { Assert.Equal(owner, row.GetProperty("ownerPersonId").GetString());

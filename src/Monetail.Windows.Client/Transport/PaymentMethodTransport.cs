@@ -12,7 +12,7 @@ public sealed record PaymentOwnerOrderInfo(Guid PersonId, Guid OrderRevision);
 public sealed record PaymentMethodsInfo(PaymentMethodInfo[] PaymentMethods, PaymentOwnerOrderInfo[] OwnerOrderRevisions,
     Guid? MyPersonId, string CurrentRole);
 public sealed record PaymentMethodCreationInfo(Guid PaymentMethodId, PaymentMethodsInfo State);
-public sealed record PaymentMethodOrderInfo(Guid OwnerPersonId, Guid OrderRevision, Guid[] PaymentMethodIds, PaymentMethodInfo[] PaymentMethods);
+public sealed record PaymentMethodOrderInfo(Guid OwnerPersonId, Guid OrderRevision, PaymentMethodInfo[] PaymentMethods);
 
 public sealed class PaymentMethodRequestException(HttpStatusCode status, string? code, string? field,
     PaymentMethodInfo? latestPaymentMethod = null, PaymentMethodsInfo? latestPaymentMethods = null,
@@ -151,15 +151,13 @@ public sealed partial class MonetailApiClient
     }
     private static PaymentMethodOrderInfo ReadPaymentOrder(JsonElement json)
     {
-        if (json.ValueKind != JsonValueKind.Object || !json.TryGetProperty("paymentMethodIds", out var rows) || rows.ValueKind != JsonValueKind.Array)
+        if (json.ValueKind != JsonValueKind.Object ||
+            !json.TryGetProperty("paymentMethods", out var values) || values.ValueKind != JsonValueKind.Array)
             throw new ApiConnectionException();
-        var ids = rows.EnumerateArray().Select(ReadUuid).ToArray();
-        if (ids.Distinct().Count() != ids.Length) throw new ApiConnectionException();
-        if (!json.TryGetProperty("paymentMethods", out var values) || values.ValueKind != JsonValueKind.Array) throw new ApiConnectionException();
         var owner = ReadUuidProperty(json, "ownerPersonId");
         var payments = values.EnumerateArray().Select(ReadPayment).ToArray();
-        if (payments.Any(row => row.OwnerPersonId != owner) || !ids.SequenceEqual(payments.Select(row => row.PaymentMethodId)))
+        if (payments.Any(row => row.OwnerPersonId != owner) || payments.Select(row => row.PaymentMethodId).Distinct().Count() != payments.Length)
             throw new ApiConnectionException();
-        return new(owner, ReadUuidProperty(json, "orderRevision"), ids, payments);
+        return new(owner, ReadUuidProperty(json, "orderRevision"), payments);
     }
 }
