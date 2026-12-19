@@ -81,4 +81,8 @@ internal sealed class ReceiptAutofillTaxRow
     public required string TaxInclusionMode { get; init; }
     public required string TaxRoundingMode { get; init; }
 }
-internal sealed class ReceiptAutofillPaymentRow { public required Guid PaymentMethodId { get; init; } }
+internal sealed class ReceiptAutofillOwnedRow
+{
+    public required Guid PaymentMethodId { get; init; }
+    public string? ShopLocation { get; init; }
+}
