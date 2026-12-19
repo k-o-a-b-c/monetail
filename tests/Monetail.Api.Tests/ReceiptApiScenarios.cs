@@ -117,11 +117,11 @@ public sealed partial class ReceiptWriteApiTests
         before = f.Snapshot();
         var stale = f.Update(old);
         Line(stale)["discountRate"] = "invalid";
-        var conflict = (await f.Call("PUT", stale, 409, "/" + id))!;
-        Assert.Equal("revision_conflict", conflict["code"]!.GetValue<string>());
+        var formatError = (await f.Call("PUT", stale, 400, "/" + id))!;
+        Assert.Equal("groups[0].details[0].discountRate", formatError["field"]!.GetValue<string>());
 
         var invalid = f.Update(latest);
-        Line(invalid)["discountRate"] = "invalid";
+        Line(invalid)["discountRate"] = "101";
         Line(invalid)["quantity"] = 0;
         var error = (await f.Call("PUT", invalid, 400, "/" + id))!;
         Assert.Equal("groups[0].details[0].quantity", error["field"]!.GetValue<string>());

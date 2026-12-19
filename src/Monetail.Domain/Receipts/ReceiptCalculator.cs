@@ -9,6 +9,11 @@ public static class ReceiptCalculator
     public static ReceiptAmounts Calculate(ReceiptCalculationInput input, out ParsedReceipt receipt, IReceiptValidationChecks? checks)
     {
         receipt = ReceiptValidation.Parse(input, checks);
+        return CalculateParsed(receipt);
+    }
+
+    public static ReceiptAmounts CalculateParsed(ParsedReceipt receipt)
+    {
         var taxMode = receipt.TaxInclusionMode == 0
             ? TaxMode.Included
             : receipt.TaxRoundingMode == "floor" ? TaxMode.ExcludedFloor : TaxMode.ExcludedHalfUp;

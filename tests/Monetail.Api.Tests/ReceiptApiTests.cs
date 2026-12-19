@@ -245,6 +245,44 @@ public sealed partial class ReceiptWriteApiTests
     }
 
     [Theory]
+    [InlineData("unitPrice", "2147483648")]
+    [InlineData("displayOrder", "-1")]
+    [InlineData("discountAmount", "2147483648")]
+    [InlineData("discountRate", "\"101\"")]
+    [InlineData("expenseType", "\"Unknown\"")]
+    [InlineData("occurrenceType", "\"Unknown\"")]
+    public async Task PutRejectsInputOnlyValuesBeforeCheckingRevision(string field, string raw)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var id = await f.CreateReceipt(f.Input());
+        var update = f.Update(await f.Get(id));
+        update["revision"] = Guid.NewGuid().ToString("D");
+        Line(update)[field] = JsonNode.Parse(raw);
+        var before = f.Snapshot();
+
+        var error = (await f.Call("PUT", update, 400, "/" + id))!;
+
+        Assert.Equal("groups[0].details[0]." + field, error["field"]!.GetValue<string>());
+        Assert.Equal(before, f.Snapshot());
+    }
+
+    [Fact]
+    public async Task PutChecksRevisionBeforeTaxMasterValidation()
+    {
+        await using var f = await RecordApiFixture.Create();
+        var id = await f.CreateReceipt(f.Input());
+        var update = f.Update(await f.Get(id));
+        update["revision"] = Guid.NewGuid().ToString("D");
+        Line(update)["taxRate"] = "99";
+        var before = f.Snapshot();
+
+        var error = (await f.Call("PUT", update, 409, "/" + id))!;
+
+        Assert.Equal("revision_conflict", error["code"]!.GetValue<string>());
+        Assert.Equal(before, f.Snapshot());
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task PutChecksQuantityRangeAfterOwnershipAndBeforeRevision(bool ownsNewPayment)
