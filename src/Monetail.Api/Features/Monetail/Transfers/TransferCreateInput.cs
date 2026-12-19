@@ -1,3 +1,4 @@
+using Monetail.Domain.Transfers;
 using System.Globalization;
 using System.Text.Json;
 using Monetail.Api.Features.Monetail.Ledgers;
@@ -7,7 +8,7 @@ using Monetail.Domain.Text;
 namespace Monetail.Api.Features.Monetail.Transfers;
 
 internal sealed record TransferCreateInput(Guid RequestId, DateTime TransactionAt, string Name,
-    Guid FromPaymentMethodId, Guid ToPaymentMethodId, int Amount, string? Memo)
+    Guid FromPaymentMethodId, Guid ToPaymentMethodId, long Amount, string? Memo)
 {
     internal static readonly string[] Fields = ["requestId", "transactionAt", "name", "fromPaymentMethodId", "toPaymentMethodId", "amount", "memo"];
 
@@ -19,9 +20,9 @@ internal sealed record TransferCreateInput(Guid RequestId, DateTime TransactionA
         var name = SavedText.Normalize(input.Text("name"));
         var from = Uuid(input, "fromPaymentMethodId");
         var to = Uuid(input, "toPaymentMethodId");
-        if (from == to) throw Bad("toPaymentMethodId");
         var amountValue = input.Value("amount");
-        if (amountValue.ValueKind != JsonValueKind.Number || !amountValue.TryGetInt32(out var amount) || amount < 1) throw Bad("amount");
+        if (amountValue.ValueKind != JsonValueKind.Number || !amountValue.TryGetInt64(out var amount))
+            throw Bad("amount");
         var memoValue = input.Value("memo");
         if (memoValue.ValueKind is not (JsonValueKind.String or JsonValueKind.Null)) throw Bad("memo");
         if (!SavedText.TryNormalize(memoValue.ValueKind == JsonValueKind.Null ? null : memoValue.GetString(), required: false, out var memo))
@@ -29,10 +30,15 @@ internal sealed record TransferCreateInput(Guid RequestId, DateTime TransactionA
         return new(request, at, name, from, to, amount, memo);
     }
 
-    internal void ValidateName()
+    internal int ValidateValues()
     {
         if (Name.Length is 0 or > SavedText.MaxLength)
             throw Bad("name");
+        if (!TransferMovement.HasDistinctEndpoints(FromPaymentMethodId, ToPaymentMethodId))
+            throw Bad("toPaymentMethodId");
+        if (!TransferMovement.IsValidAmount(Amount))
+            throw Bad("amount");
+        return (int)Amount;
     }
 
     internal static Guid V4Uuid(LedgerPayload input, string name)

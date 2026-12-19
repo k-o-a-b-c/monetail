@@ -1,3 +1,4 @@
+using Monetail.Domain.Transfers;
 using System.Text;
 using Monetail.Domain.Text;
 using Monetail.Windows.Client.Transport;
@@ -64,8 +65,8 @@ public sealed class TransferWriteRequest
         Check(SavedText.TryNormalize(snapshot.Name, required: true, out _), "name");
         TransferQueries.Id(snapshot.FromPaymentMethodId, "fromPaymentMethodId");
         TransferQueries.Id(snapshot.ToPaymentMethodId, "toPaymentMethodId");
-        Check(snapshot.FromPaymentMethodId != snapshot.ToPaymentMethodId, "toPaymentMethodId");
-        Check(snapshot.Amount > 0, "amount");
+        Check(TransferMovement.HasDistinctEndpoints(snapshot.FromPaymentMethodId, snapshot.ToPaymentMethodId), "toPaymentMethodId");
+        Check(TransferMovement.IsValidAmount(snapshot.Amount), "amount");
         Check(SavedText.TryNormalize(snapshot.Memo, required: false, out var memo), "memo");
         return memo;
     }

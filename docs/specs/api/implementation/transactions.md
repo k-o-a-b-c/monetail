@@ -42,6 +42,8 @@
 
 ### 振替API・振替履歴APIの未対応差分
 
+振替保存の元先相違・正のInt32金額はAPIとWindowsで `TransferMovement` に共通化済み。APIでは金額の整数形式とInt64の表現可能性を再送照合前に、元先相違と金額の値域を再送照合・個別認可の後、版照合前に検証する。
+
 正本は[振替API](../features/transfers.md)・[振替履歴API](../features/transfer-history.md)。既存7操作とClient接続はあるが、以下は利用者承認済みの最終契約への切替差分。コード・テスト・DBは今回変更しない。
 
 - UUID：現行の要求ID（旧JSON `requestId`、確定契約では `Idempotency-Key`）／`revision` のv4限定を廃止し、入力・応答・Locationを共通UUID契約に揃える。本文／クエリの全桁ゼロ拒否、パスのUUIDルート制約を適用する。UUID値として同一性を比較し、DB表記と生成規則は維持。TransferEndpoints.cs、TransferCreateInput.cs、TransferUpdateInput.cs、TransferDeleteInput.cs、TransferListQuery.cs、TransferAutofillQuery.cs、Client Transport、関連テストを照合する。

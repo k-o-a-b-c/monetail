@@ -21,7 +21,7 @@ public sealed partial class LedgerManagementService
                 return new TransferCreatedResult(previous.ResultId);
             await ReceiptPaymentAccessAsync(ledger, input.FromPaymentMethodId, owners, actor, token);
             await ReceiptPaymentAccessAsync(ledger, input.ToPaymentMethodId, owners, actor, token);
-            input.ValidateName();
+            var amount = input.ValidateValues();
             await ValidateTransferPeriodsAsync(ledger, input, token);
             await RequireMemberAsync(ledger, actor, Permission, token);
             var id = Guid.CreateVersion7(); var now = Now;
@@ -29,7 +29,7 @@ public sealed partial class LedgerManagementService
             {
                 LedgerId = ledger, Id = id, TransactionAt = input.TransactionAt, Name = input.Name,
                 FromPaymentMethodId = input.FromPaymentMethodId, ToPaymentMethodId = input.ToPaymentMethodId,
-                Amount = input.Amount, Memo = input.Memo, Revision = Version(),
+                Amount = amount, Memo = input.Memo, Revision = Version(),
                 CreatedByAuthUserId = actor.AuthUserId, UpdatedByAuthUserId = actor.AuthUserId,
                 CreatedAtUtc = now, UpdatedAtUtc = now
             });
