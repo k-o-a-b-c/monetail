@@ -14,6 +14,7 @@ public sealed partial class PersonEditorDialog : ContentDialog
     {
         ViewModel = model;
         InitializeComponent();
+        SingleLineTextPaste.Attach(PersonName);
         PersonValidFrom.IsCancellationTarget = PersonValidTo.IsCancellationTarget = focused => focused is Button button && Equals(button.Content, CloseButtonText);
         keyboard = FormKeyboard.ForDialog(this, SaveShortcutAsync, PersonName, PersonValidFrom, PersonValidTo);
     }
