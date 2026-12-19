@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Monetail.WinUI.Input;
 using Monetail.Windows.Client.Transport;
+using Windows.ApplicationModel.DataTransfer;
 
 namespace Monetail.WinUI.Smoke;
 
@@ -70,6 +71,7 @@ public partial class App
             Check(Find<ComboBox>(root, "PaymentOwnerChoice").SelectedIndex == -1 && !PaymentDialogFor(root).IsPrimaryButtonEnabled,
                 "管理者の追加所有者は未選択から始まり、選択前は登録不可");
             ChoosePaymentOwner(root, server.Mine);
+            await CheckPaymentNameMultilinePaste(root);
             var keyboard = (FormKeyboard)PaymentDialogFor(root).GetType().GetField("keyboard", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(PaymentDialogFor(root))!;
             Find<TextBox>(root, "PaymentName").Focus(FocusState.Programmatic);
             await keyboard.HandleEnter(false, false)!;
@@ -159,6 +161,29 @@ public partial class App
         }
         await CheckPaymentRecovery();
     }
+    private async Task CheckPaymentNameMultilinePaste(FrameworkElement root)
+    {
+        var name = Find<TextBox>(root, "PaymentName");
+        await ActivateReceiptInputWindowAsync();
+        name.Focus(FocusState.Keyboard);
+        await Wait(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), name));
+        name.SelectAll();
+        var clipboard = new DataPackage();
+        clipboard.SetText("家\\r\\n賃  台帳");
+        Clipboard.SetContent(clipboard);
+        try
+        {
+            await PressReceiptKey(0x56, 0x11);
+            await Wait(() => name.Text.Length > 0);
+            Check(name.Text == "家賃  台帳", $"Ctrl+Vは全行を連結し内部空白を維持: text={JsonSerializer.Serialize(name.Text)}");
+        }
+        finally
+        {
+            Clipboard.Clear();
+            name.Text = "";
+        }
+    }
+
     private async Task CheckPaymentRecovery()
     {
         foreach (var order in new[] { false, true })
