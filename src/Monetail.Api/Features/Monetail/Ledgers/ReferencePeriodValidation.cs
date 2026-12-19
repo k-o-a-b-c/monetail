@@ -20,10 +20,10 @@ public sealed partial class LedgerManagementService
 
     private Task<string?> FindCategoryPeriodViolationAsync(Guid ledger, Guid category, DateOnly? from, DateOnly? to, CancellationToken token)
     {
-        var dates = from group in context.Set<LedgerReceiptGroup>()
-                    join receipt in context.Set<LedgerReceipt>() on new { group.LedgerId, Id = group.ReceiptId }
+        var dates = from receiptGroup in context.Set<LedgerReceiptGroup>()
+                    join receipt in context.Set<LedgerReceipt>() on new { receiptGroup.LedgerId, Id = receiptGroup.ReceiptId }
                         equals new { receipt.LedgerId, receipt.Id }
-                    where group.LedgerId == ledger && group.CategoryId == category
+                    where receiptGroup.LedgerId == ledger && receiptGroup.CategoryId == category
                     select receipt.TransactionAt;
         return FindPeriodViolationAsync(dates, from, to, token);
     }
