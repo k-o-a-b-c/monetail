@@ -1,4 +1,3 @@
-using SharedReceiptValidation = Monetail.Domain.Receipts.ReceiptValidation;
 using Monetail.Domain.Text;
 using System.Globalization;
 using System.Text.Json;
@@ -24,7 +23,8 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
         Object(root, "", allowed);
         var request = Uuid(Value(root, "requestId"), "requestId");
         Guid? revision = update ? Uuid(Value(root, "revision"), "revision") : null;
-        var at = Text(root, "transactionAt");
+        var at = Text(root, "transactionAt")!;
+        var transactionAt = ReadTransactionAt(at) ?? throw Bad("transactionAt");
         var shop = SavedText.Normalize(Text(root, "shopName")!);
         var location = OptionalSavedText(root, "shopLocation");
         var payment = Uuid(Value(root, "paymentMethodId"), "paymentMethodId");
@@ -67,16 +67,16 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
                     if (people.Contains(id)) throw Bad(personField);
                     people.Add(id);
                 }
-                var rate = ReadDecimal(discountRate);
-                var taxRate = ReadDecimal(tax);
+                var rate = ReadDecimal(discountRate) ?? throw Bad(field + ".discountRate");
+                var taxRate = tax is null ? (decimal?)null : ReadDecimal(tax) ?? throw Bad(field + ".taxRate");
                 details.Add(new(detailId, detailMemo, people.ToArray(),
-                    new(name!, price, quantity, discount, rate, taxRate, expense!, occurrence!, order, tax is not null && taxRate is null),
+                    new(name!, price, quantity, discount, rate, taxRate, expense!, occurrence!, order),
                     Numeric(discountRate!, rate), tax is null ? null : Numeric(tax, taxRate)));
             }
             groups.Add(new(groupId, category, groupMemo, details.ToArray()));
         }
-        return new(request, revision, payment, memo, at!,
-            new(ReadTransactionAt(at), shop!, location, (int)inclusion, rounding!, interval, unit,
+        return new(request, revision, payment, memo, at,
+            new(transactionAt, shop!, location, (int)inclusion, rounding!, interval, unit,
                 groups.Select(g => new ReceiptCalculationGroup(g.CategoryId, g.Details.Select(d => d.Calculation).ToArray())).ToArray()), groups.ToArray());
     }
 
@@ -119,7 +119,7 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
         var memo = Text(value, key, path, nullable: true);
         return memo is null ? null : NormalizeMemo(SavedText.Normalize(memo));
     }
-    internal void ValidateBeforeRevision()
+    internal void ValidateSavedText()
     {
         Check(Calculation.ShopName, "shopName", required: true);
         Check(Calculation.ShopLocation, "shopLocation");
@@ -133,14 +133,6 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
                 var detail = group.Details[j];
                 Check(detail.Calculation.Name, $"groups[{i}].details[{j}].name", required: true);
                 Check(detail.Memo, $"groups[{i}].details[{j}].memo");
-                try
-                {
-                    SharedReceiptValidation.ParseQuantity(detail.Calculation.Quantity, $"groups[{i}].details[{j}].quantity");
-                }
-                catch (ReceiptValidationException error)
-                {
-                    throw LedgerPayload.Bad(error.Message, error.Field);
-                }
             }
         }
 

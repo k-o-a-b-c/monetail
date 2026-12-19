@@ -1,3 +1,5 @@
+using SharedReceiptValidation = Monetail.Domain.Receipts.ReceiptValidation;
+using ParsedReceipt = Monetail.Domain.Receipts.ParsedReceipt;
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -31,10 +33,19 @@ public sealed partial class LedgerManagementService
             var old = id is null ? null : await ReceiptGraphAsync(ledger, id.Value, token);
             if (old is not null) await ReceiptPaymentAccessAsync(ledger, old.Root.PaymentMethodId, owners, actor, token);
             await ReceiptPaymentAccessAsync(ledger, input.PaymentMethodId, owners, actor, token);
-            input.ValidateBeforeRevision();
+            input.ValidateSavedText();
+            ParsedReceipt parsed;
+            try
+            {
+                parsed = SharedReceiptValidation.Parse(input.Calculation);
+            }
+            catch (ReceiptValidationException error)
+            {
+                throw LedgerPayload.Bad(error.Message, error.Field);
+            }
             if (old is not null && old.Root.Revision != input.Revision)
                 throw await ReceiptConflictAsync(old, owners, actor, token);
-            var (amounts, parsed) = await ValidateReceiptAsync(ledger, input, old, CalculateReceiptForSave, token);
+            var amounts = (await ValidateReceiptMastersAsync(ledger, input, old, parsed, calculate: true, token))!;
             ValidateReceiptIds(input, old);
             var inclusion = parsed.TaxInclusionMode == 0 ? TaxInclusionMode.Inclusive : TaxInclusionMode.Exclusive;
             var rounding = parsed.TaxRoundingMode == "floor" ? TaxRoundingMode.Floor : TaxRoundingMode.HalfUp;
@@ -89,7 +100,7 @@ public sealed partial class LedgerManagementService
             }
             // 記録INSERTのトリガー等を含め、確定前にも最新マスタ・本人対応を照合する。
             await ReceiptPaymentAccessAsync(ledger, input.PaymentMethodId, owners, actor, token);
-            await ValidateReceiptAsync(ledger, input, old, ReceiptValidation.ParseForCommit, token);
+            await ValidateReceiptMastersAsync(ledger, input, old, parsed, calculate: false, token);
             return new ReceiptWriteResult(id is null ? 201 : 204, key);
         }, token);
     }
