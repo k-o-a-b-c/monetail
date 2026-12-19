@@ -14,6 +14,10 @@ public partial class App
     private async Task PressReceiptKey(ushort key, ushort modifier = 0)
     {
         await ActivateReceiptInputWindowAsync();
+        SendReceiptKey(key, modifier);
+    }
+    private static void SendReceiptKey(ushort key, ushort modifier = 0)
+    {
         ReceiptNativeInput Key(ushort code, bool up) => new() { Type = 1, Data = new() { Key = new() { VirtualKey = code, Flags = up ? 2u : 0u } } };
         var events = new List<ReceiptNativeInput>(); if (modifier != 0) events.Add(Key(modifier, false));
         events.Add(Key(key, false)); events.Add(Key(key, true)); if (modifier != 0) events.Add(Key(modifier, true));
