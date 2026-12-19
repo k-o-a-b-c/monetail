@@ -1,3 +1,4 @@
+using Monetail.Domain.Text;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -42,7 +43,7 @@ public sealed partial class ReceiptEditorViewModel : ObservableObject
         ConfirmedDate = editor.Header.TransactionAt is DateTime initialDate ? DateOnly.FromDateTime(initialDate) : null;
         ParentInput = new(editor.Header, editor.ReceiptId is not null);
         initialLocation = editor.Header.ShopLocation;
-        memoInvalid = editor.Header.Memo is { Length: > 100 };
+        memoInvalid = !SavedText.TryNormalize(editor.Header.Memo, required: false, out _);
         this.availability = availability;
         this.masters = masters;
         this.paymentName = paymentName;
@@ -90,7 +91,7 @@ public sealed partial class ReceiptEditorViewModel : ObservableObject
         header.ShopName = shopName;
         header.ShopLocation = location == (initialLocation ?? "") ? initialLocation : location;
         header.Memo = ReceiptMemoValue.Normalize(memo);
-        MemoInvalid = memo.Length > 100;
+        MemoInvalid = !SavedText.TryNormalize(memo, required: false, out _);
         // 未選択への暗黙変更は行わない。
         if (paymentId is not null)
             header.PaymentMethodId = paymentId;
