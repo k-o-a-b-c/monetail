@@ -31,7 +31,7 @@ public sealed partial class LedgerManagementService
             var old = id is null ? null : await ReceiptGraphAsync(ledger, id.Value, token);
             if (old is not null) await ReceiptPaymentAccessAsync(ledger, old.Root.PaymentMethodId, owners, actor, token);
             await ReceiptPaymentAccessAsync(ledger, input.PaymentMethodId, owners, actor, token);
-            input.ValidateSavedText();
+            input.ValidateBeforeRevision();
             if (old is not null && old.Root.Revision != input.Revision)
                 throw await ReceiptConflictAsync(old, owners, actor, token);
             var (amounts, parsed) = await ValidateReceiptAsync(ledger, input, old, CalculateReceiptForSave, token);

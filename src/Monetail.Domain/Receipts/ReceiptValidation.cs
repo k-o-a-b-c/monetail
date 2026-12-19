@@ -25,8 +25,7 @@ public static class ReceiptValidation
                 Int32(detail.DisplayOrder, path + ".displayOrder", nonNegative: true);
                 Text(detail.Name, path + ".name", required: true);
                 var price = Int32(detail.UnitPrice, path + ".unitPrice");
-                var quantity = Int32(detail.Quantity, path + ".quantity");
-                if (quantity < 1) throw Invalid(path + ".quantity", "数量は1以上を指定してください。");
+                var quantity = ParseQuantity(detail.Quantity, path + ".quantity");
                 var discountAmount = Int32(detail.DiscountAmount, path + ".discountAmount");
                 var discountRate = detail.DiscountRate ?? throw InvalidDecimal(path + ".discountRate");
                 if (discountRate is < 0m or > 100m) throw Invalid(path + ".discountRate", "値引率は0〜100を指定してください。");
@@ -69,6 +68,14 @@ public static class ReceiptValidation
         if (required && value is null || nonEmpty && value?.Length == 0 || value?.Length > 100)
             throw Invalid(field, "文字列は100 UTF-16コード単位以内で指定してください。");
         // Trim・空白除去・メモ上限等、未承認の書換えや入力条件は追加しない。
+    }
+
+    public static int ParseQuantity(long value, string field)
+    {
+        var quantity = Int32(value, field);
+        if (quantity < 1)
+            throw Invalid(field, "数量は1以上を指定してください。");
+        return quantity;
     }
 
     private static int Int32(long value, string field, bool nonNegative = false)
