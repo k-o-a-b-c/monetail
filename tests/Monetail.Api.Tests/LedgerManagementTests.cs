@@ -160,6 +160,53 @@ public sealed class LedgerManagementTests
         Assert.Equal(Revision(renamed.GetProperty("people")[0]), Revision(sorted.GetProperty("people")[1]));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task PersonCompositionAndOrderRespectTheFirstCommittedRequest(bool add, bool orderFirst)
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var owner = await LoginAsync(app);
+        var id = await LedgerAsync(owner);
+        var root = $"/ledgers/{id}/people";
+        var first = await PersonAsync(owner, id, "父");
+        var second = await PersonAsync(owner, id, "母");
+        var third = await PersonAsync(owner, id, "子");
+        var a = first.GetProperty("personId").GetString()!;
+        var b = second.GetProperty("personId").GetString()!;
+        var c = third.GetProperty("personId").GetString()!;
+        var state = await Call(owner, "GET", root);
+        var revision = state.GetProperty("orderRevision").GetString();
+        var requested = new { revision, personIds = new[] { c, a, b } };
+
+        if (orderFirst)
+            await Call(owner, "PUT", root + "/order", requested);
+
+        var added = add ? await PersonAsync(owner, id, "祖父") : default;
+        if (!add)
+            await Call(owner, "DELETE", root + "/" + a, new { revision = Revision(first) });
+
+        if (!orderFirst)
+        {
+            var before = app.Database.Snapshot(app.Database.Tables());
+            var conflict = await Call(owner, "PUT", root + "/order", requested, HttpStatusCode.Conflict);
+            Assert.Equal(new[] { b, c }, conflict.GetProperty("latest").GetProperty("people").EnumerateArray()
+                .Select(row => row.GetProperty("personId").GetString()));
+            Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        }
+
+        var current = await Call(owner, "GET", root);
+        Assert.NotEqual(revision, current.GetProperty("orderRevision").GetString());
+        var rows = current.GetProperty("people").EnumerateArray().ToArray();
+        var expected = add ? new[] { c, a, b, added.GetProperty("personId").GetString()! } : orderFirst ? new[] { c, b } : new[] { b, c };
+        Assert.Equal(expected, rows.Select(row => row.GetProperty("personId").GetString()));
+        Assert.Equal(add ? new[] { 0, 1, 2, 3 } : orderFirst ? new[] { 0, 2 } : new[] { 1, 2 },
+            rows.Select(row => row.GetProperty("displayOrder").GetInt32()));
+        Assert.Equal(Revision(second), Revision(rows.Single(row => row.GetProperty("personId").GetString() == b)));
+        Assert.Equal(Revision(third), Revision(rows.Single(row => row.GetProperty("personId").GetString() == c)));
+    }
+
     [Fact]
     public async Task SamePersonOrderPreservesRevisionEvenWhenEmptyOrDisplayOrdersHaveGaps()
     {
