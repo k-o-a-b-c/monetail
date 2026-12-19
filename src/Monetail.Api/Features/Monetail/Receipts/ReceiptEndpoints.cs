@@ -45,7 +45,7 @@ public static class ReceiptEndpoints
         var id = receiptId is null ? (Guid?)null : ReceiptPayload.Uuid(receiptId, "receiptId");
         var actor = http.GetCurrentSession();
         var token = http.RequestAborted;
-        await service.RequireReceiptWriterAsync(ledger, actor, token);
+        await service.RequireLedgerWriterAsync(ledger, actor, token);
 
         if (http.Request.Query.Count != 0)
             throw LedgerPayload.Bad("検索項目を確認してください。", http.Request.Query.Keys.First());

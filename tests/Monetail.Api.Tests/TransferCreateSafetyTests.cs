@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
@@ -15,6 +16,42 @@ namespace Monetail.Api.Tests;
 
 public sealed partial class TransferCreateApiTests
 {
+    [Theory]
+    [InlineData("POST")]
+    [InlineData("PUT")]
+    [InlineData("DELETE")]
+    public async Task TransferWriteAuthorizationPrecedesBodyAndQueryValidation(string method)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var createdPath = await CreateTransfer(f, TransferInput(f));
+        var path = method == "POST" ? TransferRoot(f) : createdPath;
+
+        async Task Check(string json, int status, string? field = null, string query = "")
+        {
+            var before = f.Snapshot();
+            using var request = new HttpRequestMessage(new HttpMethod(method), path + query);
+            request.Content = new StringContent(json, Encoding.UTF8, "application/json");
+            using var response = await f.Client.SendAsync(request);
+            var error = await response.Content.ReadFromJsonAsync<JsonObject>();
+
+            Assert.Equal(status, (int)response.StatusCode);
+            Assert.Equal(field, error?["field"]?.GetValue<string>());
+            Assert.Equal(before, f.Snapshot());
+        }
+
+        await Check("{", 400);
+        await Check("{}", 400, "unexpected", "?unexpected=1&unexpected=2");
+
+        f.Role("Viewer");
+        await Check("{", 403);
+        await Check("{\"unknown\":true}", 403);
+        await Check("{}", 403, query: "?unexpected=1");
+
+        var unknownLedger = Guid.NewGuid().ToString("D");
+        path = path.Replace($"/ledgers/{D(f.Ledger)}/", $"/ledgers/{unknownLedger}/", StringComparison.Ordinal);
+        await Check("{", 404);
+    }
+
     [Theory]
     [InlineData("amount")] [InlineData("name")] [InlineData("memo")] [InlineData("operation")] [InlineData("ledger")]
     public async Task TransferCreateRequestIdCannotBeReusedForDifferentContentOperationOrLedger(string kind)
