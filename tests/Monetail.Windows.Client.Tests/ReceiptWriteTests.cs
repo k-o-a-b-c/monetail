@@ -57,7 +57,7 @@ public sealed partial class ReceiptsClientTests
     }
 
     [Fact]
-    public async Task WriteNormalizesOnlyEmptyMemosAtAllLevels()
+    public async Task WriteNormalizesMemosAtAllLevelsWithoutChangingInput()
     {
         var baseSnapshot = Snapshot();
         var group = baseSnapshot.Groups[0];
@@ -75,7 +75,8 @@ public sealed partial class ReceiptsClientTests
         Assert.Equal(JsonValueKind.Null, body.GetProperty("memo").ValueKind);
         Assert.Equal(JsonValueKind.Null, body.GetProperty("groups")[0].GetProperty("memo").ValueKind);
         Assert.Equal(JsonValueKind.Null, body.GetProperty("groups")[0].GetProperty("details")[0].GetProperty("memo").ValueKind);
-        Assert.Equal(" ", body.GetProperty("groups")[0].GetProperty("details")[1].GetProperty("memo").GetString());
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("groups")[0].GetProperty("details")[1].GetProperty("memo").ValueKind);
+        Assert.Equal(" ", snapshot.Groups[0].Details[1].Memo);
         Assert.Equal("", snapshot.Memo);
         Assert.Equal("", group.Details[0].Memo ?? "");
     }
