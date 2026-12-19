@@ -1,3 +1,4 @@
+using Monetail.Domain.Text;
 using Monetail.Windows.Client.Transport;
 
 namespace Monetail.Windows.Client.Ledgers;
@@ -19,9 +20,9 @@ public sealed record PaymentMethodInput
     }
     internal static string NormalizeName(string name)
     {
-        var value = name.Trim();
-        if (value.Length is < 1 or > 100) throw new PaymentMethodInputException("name", "支払方法名は1〜100文字で入力してください。");
-        return value;
+        if (SavedText.TryNormalize(name, required: true, out var value))
+            return value!;
+        throw new PaymentMethodInputException("name", "支払方法名は1〜100文字で入力してください。");
     }
     internal static void CheckPeriod(DateOnly? from, DateOnly? to)
     {

@@ -25,7 +25,7 @@ public sealed class PeopleClientTests
             bodies.Add(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
             return bodies.Count == 1 ? new(HttpStatusCode.ServiceUnavailable) : Json(People);
         });
-        var draft = new PersonCreationDraft(new("  本人  ", new(2026, 4, 1), null));
+        var draft = new PersonCreationDraft(new("  本\r\n人  ", new(2026, 4, 1), null));
         await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CreatePersonAsync(LedgerId, draft));
         Assert.Equal(Person, Assert.Single((await fixture.Api.CreatePersonAsync(LedgerId, draft)).People));
         Assert.Equal(bodies[0], bodies[1]);

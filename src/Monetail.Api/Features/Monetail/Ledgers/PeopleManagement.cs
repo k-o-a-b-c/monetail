@@ -115,13 +115,8 @@ public sealed partial class LedgerManagementService
     }
 
     private static PersonInfo Person(LedgerPerson person) => new(person.Id.ToString("N"), person.Name, person.ValidFrom, person.ValidTo, person.DisplayOrder, person.Revision.ToString("N"));
-    private static string PersonName(string value)
-    {
-        var name = value.Trim();
-        if (name.Length == 0) throw LedgerPayload.Bad("人物名を入力してください。", "name");
-        if (name.Length > 100) throw LedgerPayload.Bad("人物名は100文字以内で入力してください。", "name");
-        return name;
-    }
+    private static string PersonName(string value) =>
+        LedgerPayload.SavedName(value, "人物名は100文字以内で入力してください。", emptyError: "人物名を入力してください。");
     private static void Period(DateOnly? from, DateOnly? to)
     {
         if (from > to) throw LedgerPayload.Bad("有効開始日は有効終了日以前の日付にしてください。", "validTo");

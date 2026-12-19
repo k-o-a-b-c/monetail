@@ -21,7 +21,7 @@ public sealed class PaymentMethodsClientTests
         state ??= State;
         return new { state.PaymentMethods, state.OwnerOrderRevisions, state.MyPersonId, state.CurrentRole, paymentMethodId = id ?? Row.PaymentMethodId };
     }
-    private static PaymentMethodCreationDraft Draft() => new(Owner, new("  現金  ", new(2026, 1, 1), null));
+    private static PaymentMethodCreationDraft Draft() => new(Owner, new("  現\u2028金  ", new(2026, 1, 1), null));
 
     [Fact]
     public async Task ListPreservesAllDatesApiArrayOrderTiesGapsAndZeroPaymentOwners()

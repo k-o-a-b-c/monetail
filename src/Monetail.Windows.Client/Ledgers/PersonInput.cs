@@ -1,3 +1,5 @@
+using Monetail.Domain.Text;
+
 namespace Monetail.Windows.Client.Ledgers;
 
 /// <summary>正規化済みの入力。同じ作成内容の通信再試行では同じ要求IDを維持する。</summary>
@@ -8,9 +10,9 @@ public sealed record PersonInput
     public DateOnly? ValidTo { get; }
     public PersonInput(string name, DateOnly? validFrom, DateOnly? validTo)
     {
-        Name = name.Trim();
-        if (Name.Length == 0) throw new PersonInputException("name", "人物名を入力してください。");
-        if (Name.Length > 100) throw new PersonInputException("name", "人物名は100文字以内で入力してください。");
+        if (!SavedText.TryNormalize(name, required: false, out var value))
+            throw new PersonInputException("name", "人物名は100文字以内で入力してください。");
+        Name = value ?? throw new PersonInputException("name", "人物名を入力してください。");
         if (validFrom > validTo) throw new PersonInputException("validTo", "有効開始日は有効終了日以前の日付にしてください。");
         ValidFrom = validFrom;
         ValidTo = validTo;

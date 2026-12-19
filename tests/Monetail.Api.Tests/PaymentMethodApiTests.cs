@@ -14,7 +14,7 @@ public sealed partial class PaymentMethodApiTests
         var original = await f.Call("GET"); var version = f.OwnerVersion(); var otherVersion = f.OwnerVersion(f.Other);
         var personRevision = f.App.Database.Scalar($"SELECT revision FROM ledger_people WHERE id='{DbUuid(f.Owner)}'");
         var request = Guid.NewGuid();
-        var created = await f.Call("POST",new { requestId=request, ownerPersonId=f.Owner, name="  現金  ", validFrom="2000-01-01", validTo="2001-01-01" },201);
+        var created = await f.Call("POST",new { requestId=request, ownerPersonId=f.Owner, name="  現\v金  ", validFrom="2000-01-01", validTo="2001-01-01" },201);
         Assert.Equal(2, original.GetProperty("ownerOrderRevisions").GetArrayLength());
         var row = created.GetProperty("paymentMethods")[0]; Assert.Equal("現金",row.GetProperty("name").GetString());
         Assert.NotEqual(version,f.OwnerVersion()); Assert.Equal(otherVersion,f.OwnerVersion(f.Other));
@@ -22,7 +22,7 @@ public sealed partial class PaymentMethodApiTests
         var replay=await f.Call("POST",new {requestId=request,ownerPersonId=f.Owner,name="現金",validFrom="2000-01-01",validTo="2001-01-01"});
         Assert.Equal(created.GetProperty("paymentMethodId").GetString(),replay.GetProperty("paymentMethodId").GetString()); Assert.Equal(version,f.OwnerVersion());
         var path="/"+row.GetProperty("paymentMethodId").GetString(); var revision=row.GetProperty("revision").GetString();
-        var unchanged=await f.Call("PATCH",new {revision,name=" 現金 "},suffix:path);
+        var unchanged=await f.Call("PATCH",new {revision,name=" 現\f金 "},suffix:path);
         Assert.Equal(revision,unchanged.GetProperty("paymentMethods")[0].GetProperty("revision").GetString());
         var updated=await f.Call("PATCH",new {revision,validTo=(string?)null},suffix:path);
         var changed=updated.GetProperty("paymentMethods")[0]; Assert.NotEqual(revision,changed.GetProperty("revision").GetString());

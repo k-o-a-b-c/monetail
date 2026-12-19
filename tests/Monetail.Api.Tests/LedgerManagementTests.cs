@@ -25,14 +25,14 @@ public sealed class LedgerManagementTests
         using var client = await LoginAsync(app);
         var id = await LedgerAsync(client);
         var requestId = Guid.NewGuid();
-        var input = new { requestId, name = "  父  ", validFrom = "2026-04-01", validTo = (string?)null };
+        var input = new { requestId, name = "  \r父\u2029  ", validFrom = "2026-04-01", validTo = (string?)null };
         var first = await Call(client, "POST", $"/ledgers/{id}/people", input, HttpStatusCode.Created);
         var person = first.GetProperty("people")[0];
         Assert.Equal("父", person.GetProperty("name").GetString());
         Assert.Equal("2026-04-01", person.GetProperty("validFrom").GetString());
         var key = person.GetProperty("personId").GetString();
         var changed = await Call(client, "PATCH", $"/ledgers/{id}/people/{key}", new { revision = Revision(person), name = "お父さん" });
-        var replay = await Call(client, "POST", $"/ledgers/{id}/people", input);
+        var replay = await Call(client, "POST", $"/ledgers/{id}/people", input with { name = "父" });
         Assert.Single(replay.GetProperty("people").EnumerateArray());
         Assert.Equal("お父さん", replay.GetProperty("people")[0].GetProperty("name").GetString());
         await Call(client, "POST", $"/ledgers/{id}/people", new { requestId, name = "別内容" }, HttpStatusCode.Conflict);
