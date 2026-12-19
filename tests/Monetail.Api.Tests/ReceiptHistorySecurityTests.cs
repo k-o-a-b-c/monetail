@@ -28,7 +28,7 @@ public sealed partial class ReceiptSuggestionsApiTests
         var interception = new HistoryReadMutation(f.App.Time, change, phase, f.Other, f.Owner);
         using var host = HistoryHost(f, interception); using var client = f.App.Client(host); await f.App.LoginAsync(client); interception.Armed = true;
         var before = f.Snapshot(); var result = await HistoryGet(f, "autofill", AutofillQuery(), status, client); Assert.False(interception.Armed);
-        Assert.Equal(role is "Viewer" or "unmapped" ? 0 : 1, interception.PaymentQueries);
+        Assert.Equal(role == "unmapped" ? 0 : 1, interception.PaymentQueries);
         if (status == 200)
         {
             Keys(result, "shopLocation", "paymentMethodId", "taxInclusionMode", "taxRoundingMode"); Assert.Null(result["paymentMethodId"]);

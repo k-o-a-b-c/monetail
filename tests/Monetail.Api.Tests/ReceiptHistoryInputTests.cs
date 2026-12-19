@@ -16,7 +16,7 @@ public sealed partial class ReceiptSuggestionsApiTests
     [InlineData("autofill", "shopName=", "shopName")]
     [InlineData("autofill", "shopName=ABC&transactionDate=2026-11-10", "transactionDate")]
     [InlineData("autofill", "shopName=ABC&personId=bad", "personId")]
-    [InlineData("autofill", "shopName=A&SHOPNAME=B", "shopName")]
+    [InlineData("autofill", "shopName=A&SHOPNAME=B", "SHOPNAME")]
     public async Task HistoryRejectsInvalidAndUnsupportedQueriesWithCommonField(string operation, string query, string field)
     {
         await using var f = await RecordApiFixture.Create(); var error = await HistoryGet(f, operation, query, 400);

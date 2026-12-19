@@ -47,7 +47,9 @@ public sealed partial class RecordQueryPerformanceTests
             }
             times.Sort(); Console.WriteLine($"{sample.Label}: median={times[2]:F1} ms; sample-p95={times[4]:F1} ms (n=5)");
             Assert.NotEmpty(capture.Commands);
-            using var connection = f.App.Database.OpenForeignKeyConnection(); connection.CreateFunction<string?, string, bool>("monetail_history_contains", (value, _) => value is not null, isDeterministic: true);
+            using var connection = f.App.Database.OpenForeignKeyConnection();
+            connection.CreateFunction<string?, string, bool>("monetail_history_contains", (value, _) => value is not null, isDeterministic: true);
+            connection.CreateFunction<string?, bool>("monetail_history_nonblank", value => !string.IsNullOrWhiteSpace(value), isDeterministic: true);
             foreach (var captured in capture.Commands.DistinctBy(item => item.Sql))
             {
                 using var plan = connection.CreateCommand(); plan.CommandText = "EXPLAIN QUERY PLAN " + captured.Sql;
