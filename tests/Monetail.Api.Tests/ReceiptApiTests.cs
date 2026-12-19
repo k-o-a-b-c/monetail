@@ -225,7 +225,7 @@ public sealed partial class ReceiptWriteApiTests
         update["revision"] = Guid.NewGuid().ToString("D");
         Line(update)["memo"] = "  " + new string('x', 101) + "\r\n ";
         if (!ownsNewPayment)
-            update["paymentMethodId"] = f.OtherPayment.ToString("D");
+            update["paymentMethodId"] = D(f.OtherPayment);
         f.Role("Editor", f.Owner);
         var before = f.Snapshot();
 
