@@ -153,7 +153,7 @@ public partial class App
         }
         using (var fixture = new SyntheticConnection(saved: true))
         {
-            var server = new PaymentServer { Role = "Editor", Mapped = false }; var root = await OpenPaymentsWindow(fixture, server);
+            var server = new PaymentServer(ownerIdsOpposeDisplayOrder: true) { Role = "Editor", Mapped = false }; var root = await OpenPaymentsWindow(fixture, server);
             Check(!Find<Button>(root, "AddPaymentButton").IsEnabled && ((PaymentRow)Find<ListView>(root, "PaymentsList").Items[0]).Payment.OwnerPersonId == server.Other,
                 "人物未対応Editorは追加不可、本人優先なしで人物共通順を表示");
         }
@@ -231,8 +231,13 @@ public partial class App
         internal Guid ActiveId => Rows.Single(r => r.Name is "本日有効" or "最新名").PaymentMethodId;
         internal Guid OtherActiveId => Rows.Single(r => r.Name == "母の現金").PaymentMethodId;
         internal Guid ExpiredId => Rows.Single(r => r.Name == "終了済み").PaymentMethodId;
-        internal PaymentServer()
+        internal PaymentServer(bool ownerIdsOpposeDisplayOrder = false)
         {
+            if (ownerIdsOpposeDisplayOrder)
+            {
+                Mine = Guid.Parse("00000000-0000-4000-8000-000000000001");
+                Other = Guid.Parse("00000000-0000-4000-8000-000000000002");
+            }
             foreach (var owner in new[] { Other, Mine, Empty }) orders.Add(owner, Guid.NewGuid());
             Rows.Add(new(Guid.NewGuid(), Mine, "本日有効", 0, Today, Today, Guid.NewGuid()));
             Rows.Add(new(Guid.NewGuid(), Mine, "終了済み", 1, null, Today.AddDays(-1), Guid.NewGuid()));
