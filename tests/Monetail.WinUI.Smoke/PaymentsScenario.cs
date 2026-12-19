@@ -242,7 +242,7 @@ public partial class App
         internal PeopleInfo People() => new([new(Other, "母", null, null, 0, Guid.NewGuid()), new(Mine, "父", null, null, 1, Guid.NewGuid()), new(Empty, "空人物", null, null, 2, Guid.NewGuid())], Mapped ? Mine : null, Role, Guid.NewGuid());
         private object Result(Guid? created = null) => new {
             paymentMethods = Rows.OrderBy(r => r.OwnerPersonId.ToString("N"), StringComparer.Ordinal).ThenBy(r => r.DisplayOrder).ThenBy(r => r.PaymentMethodId.ToString("N"), StringComparer.Ordinal).ToArray(),
-            ownerOrderRevisions = new[] { Other, Mine, Empty }.Select(p => new PaymentOwnerOrderInfo(p, orders[p])).ToArray(), myPersonId = Mapped ? (Guid?)Mine : null, currentRole = Role, paymentMethodId = created
+            ownerOrderRevisions = new[] { Other, Mine, Empty }.OrderBy(p => p.ToString("N"), StringComparer.Ordinal).Select(p => new PaymentOwnerOrderInfo(p, orders[p])).ToArray(), myPersonId = Mapped ? (Guid?)Mine : null, currentRole = Role, paymentMethodId = created
         };
         internal static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value) };
         internal async Task<HttpResponseMessage> HandleAsync(HttpRequestMessage request, CancellationToken token)
@@ -271,7 +271,7 @@ public partial class App
                     foreach (var row in Rows.Where(r => r.OwnerPersonId == owner && r.Name != "競合時に追加された方法").ToArray()) Rows[Rows.IndexOf(row)] = row with { DisplayOrder = i++ };
                     orders[owner] = Guid.NewGuid();
                     var latest = Rows.Where(r => r.OwnerPersonId == owner).OrderBy(r => r.DisplayOrder).ToArray();
-                    return Json(new { code = "revision_conflict", latest = new PaymentMethodOrderInfo(owner, orders[owner], latest.Select(r => r.PaymentMethodId).ToArray(), latest) }, HttpStatusCode.Conflict);
+                    return Json(new { code = "revision_conflict", latest = new PaymentMethodOrderInfo(owner, orders[owner], latest) }, HttpStatusCode.Conflict);
                 }
                 if (body.GetProperty("revision").GetGuid() != orders[owner]) throw new InvalidOperationException("順序版が復元/更新されていません。");
                 var ids = body.GetProperty("paymentMethodIds").EnumerateArray().Select(p => p.GetGuid()).ToArray();

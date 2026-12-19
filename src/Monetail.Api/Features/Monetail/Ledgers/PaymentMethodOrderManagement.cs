@@ -4,7 +4,7 @@ using Monetail.Domain.Masters;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
-public sealed record PaymentMethodOrderInfo(string OwnerPersonId, string OrderRevision, string[] PaymentMethodIds, PaymentMethodInfo[] PaymentMethods);
+public sealed record PaymentMethodOrderInfo(string OwnerPersonId, string OrderRevision, PaymentMethodInfo[] PaymentMethods);
 
 public sealed partial class LedgerManagementService
 {
@@ -47,6 +47,6 @@ public sealed partial class LedgerManagementService
         var rows = await context.Set<LedgerPaymentMethod>().AsNoTracking().Where(row => row.LedgerId == id && row.OwnerPersonId == owner)
             .OrderBy(row => row.DisplayOrder).ThenBy(row => row.Id).ToArrayAsync(token);
         await PaymentAccessAsync(id, owner, actor, token);
-        return new(owner.ToString("N"), revision.ToString("N"), rows.Select(row => row.Id.ToString("N")).ToArray(), rows.Select(PaymentInfo).ToArray());
+        return new(owner.ToString("N"), revision.ToString("N"), rows.Select(PaymentInfo).ToArray());
     }
 }

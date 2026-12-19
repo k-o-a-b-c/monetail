@@ -37,7 +37,7 @@ public sealed partial class PaymentMethodApiTests
         Assert.Equal(peopleOrder, f.App.Database.Scalar($"SELECT people_order_revision FROM ledgers WHERE id='{DbUuid(f.Ledger)}'"));
         Assert.Equal(personData, f.App.Database.Scalar("SELECT group_concat(revision || ':' || payment_order_revision) FROM ledger_people WHERE id='" + DbUuid(f.Other) + "'"));
         Assert.Equal(paymentData, f.App.Database.Scalar("SELECT group_concat(id || ':' || revision || ':' || name || ':' || coalesce(valid_to,'')) FROM ledger_payment_methods"));
-        Assert.Equal(f.OwnerVersion(), result.GetProperty("ownerOrderRevisions").EnumerateArray().Single(p => p.GetProperty("personId").GetString() == f.Owner).GetProperty("orderRevision").GetString());
+        Assert.Equal(f.OwnerVersion(), result.GetProperty("ownerOrderRevisions").EnumerateArray().Single(p => p.GetProperty("ownerPersonId").GetString() == f.Owner).GetProperty("orderRevision").GetString());
     }
 
     [Theory]
@@ -332,7 +332,8 @@ public sealed partial class PaymentMethodApiTests
     {
         Assert.Equal("revision_conflict", result.GetProperty("code").GetString()); var latest = result.GetProperty("latest");
         Assert.Equal(owner, latest.GetProperty("ownerPersonId").GetString()); Assert.Equal(revision, latest.GetProperty("orderRevision").GetString());
-        Assert.Equal(ids, latest.GetProperty("paymentMethodIds").EnumerateArray().Select(id => id.GetString()));
+        Assert.Equal(new[] { "orderRevision", "ownerPersonId", "paymentMethods" },
+            latest.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
         var rows = latest.GetProperty("paymentMethods").EnumerateArray().ToArray();
         Assert.Equal(ids, rows.Select(PaymentId));
         Assert.All(rows, row => { Assert.Equal(owner, row.GetProperty("ownerPersonId").GetString());

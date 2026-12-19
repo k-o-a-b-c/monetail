@@ -112,12 +112,12 @@ public sealed class PaymentMethodsClientTests
     [InlineData("create")] [InlineData("patch")] [InlineData("delete")] [InlineData("order")]
     public async Task RevisionConflictsHaveOperationSpecificTypedLatestAndNoAutomaticFetch(string operation)
     {
-        var order = new PaymentMethodOrderInfo(Owner, Guid.NewGuid(), [Expired.PaymentMethodId, Row.PaymentMethodId], [Expired, Row]);
+        var order = new PaymentMethodOrderInfo(Owner, Guid.NewGuid(), [Expired, Row]);
         object latest = operation == "create" ? Payload() : operation == "order" ? order : Row;
         using var f = new Fixture(_ => Json(new { code = "revision_conflict", latest }, HttpStatusCode.Conflict));
         var error = await Assert.ThrowsAsync<PaymentMethodRequestException>(() => Act(f, operation));
         if (operation == "create") { Assert.Equal(State.PaymentMethods, error.LatestPaymentMethods!.PaymentMethods); Assert.Null(error.LatestPaymentMethod); }
-        else if (operation == "order") { Assert.Equal(order.OrderRevision, error.LatestOrder!.OrderRevision); Assert.Equal(order.PaymentMethodIds, error.LatestOrder.PaymentMethodIds); Assert.Equal(order.PaymentMethods, error.LatestOrder.PaymentMethods); }
+        else if (operation == "order") { Assert.Equal(order.OrderRevision, error.LatestOrder!.OrderRevision); Assert.Equal(order.PaymentMethods, error.LatestOrder.PaymentMethods); }
         else Assert.Equal(Row, error.LatestPaymentMethod);
         Assert.Single(f.Paths); Assert.NotNull(f.Store.Current);
     }
@@ -208,6 +208,7 @@ public sealed class PaymentMethodsClientTests
 
     [Theory]
     [InlineData("duplicatePayment")] [InlineData("duplicateOwner")] [InlineData("missingOwner")]
+    [InlineData("oldOwnerKey")]
     [InlineData("unknownSelf")] [InlineData("role")] [InlineData("date")] [InlineData("period")]
     [InlineData("revision")] [InlineData("order")] [InlineData("ownerShape")]
     [InlineData("missingPeriod")] [InlineData("emptyName")]
@@ -220,6 +221,10 @@ public sealed class PaymentMethodsClientTests
             case "duplicatePayment": rows.Add(rows[0]!.DeepClone()); break;
             case "duplicateOwner": owners.Add(owners[0]!.DeepClone()); break;
             case "missingOwner": rows[0]!["ownerPersonId"] = Guid.NewGuid().ToString(); break;
+            case "oldOwnerKey":
+                owners[0]!["personId"] = owners[0]!["ownerPersonId"]!.DeepClone();
+                owners[0]!.AsObject().Remove("ownerPersonId");
+                break;
             case "unknownSelf": payload["myPersonId"] = Guid.NewGuid().ToString(); break;
             case "role": payload["currentRole"] = "Owner"; break;
             case "date": rows[0]!["validFrom"] = "2026-02-30"; break;
@@ -237,19 +242,18 @@ public sealed class PaymentMethodsClientTests
     [Theory]
     [InlineData("missing")] [InlineData("wrongRow")] [InlineData("wrongOwner")] [InlineData("duplicateIds")]
     [InlineData("badOrderRevision")] [InlineData("badOrderId")]
-    [InlineData("wrongRowOwner")] [InlineData("missingRows")] [InlineData("mismatchedRows")]
+    [InlineData("wrongRowOwner")] [InlineData("missingRows")]
     public async Task MalformedOrMisdirectedConflictsDoNotReplaceInput(string kind)
     {
-        var order = kind is "wrongOwner" or "duplicateIds" or "badOrderRevision" or "badOrderId" or "wrongRowOwner" or "missingRows" or "mismatchedRows";
+        var order = kind is "wrongOwner" or "duplicateIds" or "badOrderRevision" or "badOrderId" or "wrongRowOwner" or "missingRows";
         object? latest = kind switch {
-            "wrongRowOwner" => new PaymentMethodOrderInfo(Owner, Guid.NewGuid(), [Row.PaymentMethodId], [Row with { OwnerPersonId = Other }]),
-            "missingRows" => new { ownerPersonId = Owner, orderRevision = Guid.NewGuid(), paymentMethodIds = new[] { Row.PaymentMethodId } },
-            "mismatchedRows" => new PaymentMethodOrderInfo(Owner, Guid.NewGuid(), [Row.PaymentMethodId], [Expired]),
+            "wrongRowOwner" => new PaymentMethodOrderInfo(Owner, Guid.NewGuid(), [Row with { OwnerPersonId = Other }]),
+            "missingRows" => new { ownerPersonId = Owner, orderRevision = Guid.NewGuid() },
             "wrongRow" => Row with { PaymentMethodId = Guid.NewGuid() },
-            "wrongOwner" => new PaymentMethodOrderInfo(Other, Guid.NewGuid(), [Row.PaymentMethodId], [Row]),
-            "duplicateIds" => new PaymentMethodOrderInfo(Owner, Guid.NewGuid(), [Row.PaymentMethodId, Row.PaymentMethodId], [Row, Row]),
-            "badOrderRevision" => new PaymentMethodOrderInfo(Owner, Guid.Empty, [], []),
-            "badOrderId" => new PaymentMethodOrderInfo(Owner, Guid.NewGuid(), [Guid.Empty], []), _ => null
+            "wrongOwner" => new PaymentMethodOrderInfo(Other, Guid.NewGuid(), [Row]),
+            "duplicateIds" => new PaymentMethodOrderInfo(Owner, Guid.NewGuid(), [Row, Row]),
+            "badOrderRevision" => new PaymentMethodOrderInfo(Owner, Guid.Empty, []),
+            "badOrderId" => new PaymentMethodOrderInfo(Owner, Guid.NewGuid(), [Row with { PaymentMethodId = Guid.Empty }]), _ => null
         };
         using var f = new Fixture(_ => Json(new { code = "revision_conflict", latest }, HttpStatusCode.Conflict));
         await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, order ? "order" : "patch")); Assert.NotNull(f.Store.Current); Assert.Single(f.Paths);
