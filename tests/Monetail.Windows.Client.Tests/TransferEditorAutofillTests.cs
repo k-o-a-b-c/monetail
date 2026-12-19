@@ -14,8 +14,11 @@ public sealed partial class TransferEditorStateTests
     [Fact]
     public void TransferEditorAutofillUsesExactScopeReplacesAutomaticAndClearsOnlyAutomaticValues()
     {
-        var state = AutofillNew(); var context = state.BeginAutofill()!;
-        Assert.Equal(" Ａ銀行 ", context.Name); Assert.Equal(Day, context.TransactionDate); Assert.Null(context.FromPaymentMethodId);
+        var state = AutofillNew();
+        var context = state.BeginAutofill()!;
+        Assert.Equal("Ａ銀行", context.Name);
+        Assert.Equal(Day, context.TransactionDate);
+        Assert.Null(context.FromPaymentMethodId);
         Assert.True(state.TryApplyAutofill(context, new(From, To))); Assert.Equal(From, state.Draft.From.PaymentMethodId); Assert.Equal(To, state.Draft.To.PaymentMethodId);
         Assert.Equal(TransferSelectionSource.Automatic, state.Draft.From.Source); Assert.Equal(TransferSelectionSource.Automatic, state.Draft.To.Source);
         Assert.True(state.TryApplyAutofill(state.BeginAutofill()!, new(To, Other))); Assert.Equal(To, state.Draft.From.PaymentMethodId); Assert.Equal(Other, state.Draft.To.PaymentMethodId);
@@ -119,10 +122,17 @@ public sealed partial class TransferEditorStateTests
     }
 
     [Fact]
-    public void TransferEditorAutofillKeepsSurroundingUnicodeWhitespaceInNonblankName()
+    public void TransferEditorAutofillNormalizesExactKeyWithoutOverwritingDraft()
     {
-        var state = AutofillNew(); state.Draft.Name = " \u3000Ａ銀行\u00a0 "; var before = Capture(state);
-        var context = state.BeginAutofill(); Assert.NotNull(context); Assert.Equal(" \u3000Ａ銀行\u00a0 ", context.Name);
-        Assert.Equal(before, Capture(state)); Assert.True(state.TryApplyAutofill(context, new(From, To))); Assert.Equal(context.Name, state.Draft.Name);
+        var state = AutofillNew();
+        const string rawName = " \u3000Ａ\r\n銀行  会計\u00a0 ";
+        state.Draft.Name = rawName;
+        var before = Capture(state);
+        var context = state.BeginAutofill();
+        Assert.NotNull(context);
+        Assert.Equal("Ａ銀行  会計", context.Name);
+        Assert.Equal(before, Capture(state));
+        Assert.True(state.TryApplyAutofill(context, new(From, To)));
+        Assert.Equal(rawName, state.Draft.Name);
     }
 }

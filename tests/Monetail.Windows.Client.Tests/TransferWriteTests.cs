@@ -40,7 +40,8 @@ public sealed partial class TransfersClientTests
         using var json = JsonDocument.Parse(sent.Body); var body = json.RootElement;
         Assert.Equal(7, body.EnumerateObject().Count()); Assert.Equal(request.RequestId.ToString("D"), body.GetProperty("requestId").GetString());
         Assert.Equal(4, request.RequestId.Version); Assert.Equal(0x80, request.RequestId.ToByteArray()[8] & 0xc0);
-        Assert.Equal("2026-11-10T23:59:59", body.GetProperty("transactionAt").GetString()); Assert.Equal(snapshot.Name, body.GetProperty("name").GetString());
+        Assert.Equal("2026-11-10T23:59:59", body.GetProperty("transactionAt").GetString());
+        Assert.Equal("銀行→現金", body.GetProperty("name").GetString());
         Assert.Equal(From.ToString("D"), body.GetProperty("fromPaymentMethodId").GetString()); Assert.Equal(To.ToString("D"), body.GetProperty("toPaymentMethodId").GetString());
         Assert.Equal(int.MaxValue, body.GetProperty("amount").GetInt32()); Assert.Equal(JsonValueKind.Null, body.GetProperty("memo").ValueKind);
         Assert.Null(request.TransferId); Assert.Null(request.Revision); Assert.Equal("", snapshot.Memo); Assert.Equal("old", sent.Bearer);
