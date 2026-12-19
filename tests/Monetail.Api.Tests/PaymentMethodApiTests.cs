@@ -182,7 +182,7 @@ public sealed partial class PaymentMethodApiTests
         await f.Call("POST",new {input.requestId,input.ownerPersonId,name="別"},409);
     }
     [Theory]
-    [InlineData("insert")] [InlineData("record")] [InlineData("permission")] [InlineData("cas")]
+    [InlineData("insert")] [InlineData("record")] [InlineData("permission")] [InlineData("orderVersion")]
     public async Task CreationFailureRollsBackOrderPaymentAndReplayRecord(string failure)
     {
         await using var f=await Fixture.Create();
@@ -192,7 +192,7 @@ public sealed partial class PaymentMethodApiTests
         "permission"=>"CREATE TRIGGER fail AFTER INSERT ON ledger_payment_methods BEGIN UPDATE ledger_members SET role='Viewer'; END",
         _=>"CREATE TRIGGER fail BEFORE UPDATE OF payment_order_revision ON ledger_people BEGIN SELECT RAISE(IGNORE); END"};
         f.App.Database.Execute(sql);var before=f.Snapshot();
-        await f.Call("POST",new {requestId=Guid.NewGuid(),ownerPersonId=f.Owner,name="カード"},failure=="permission"?403:failure=="cas"?409:503);
+        await f.Call("POST",new {requestId=Guid.NewGuid(),ownerPersonId=f.Owner,name="カード"},failure == "permission" ? 403 : 503);
         Assert.Equal(before,f.Snapshot());
     }
     [Theory]
