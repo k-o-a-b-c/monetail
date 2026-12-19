@@ -128,12 +128,8 @@ public sealed partial class LedgerManagementService
         if (count != 1)
             throw new InvalidOperationException("科目の順序版を保存できませんでした。");
     }
-    private static string CategoryName(string value)
-    {
-        var name = value.Trim();
-        if (name.Length is < 1 or > LedgerCategory.NameMaxLength) throw LedgerPayload.Bad("科目名は1〜100文字で入力してください。", "name");
-        return name;
-    }
+    private static string CategoryName(string value) =>
+        LedgerPayload.TrimmedName(value, "科目名は1〜100文字で入力してください。", maxLength: LedgerCategory.NameMaxLength);
     private static IncomeExpenseKind CategoryIncome(string value) => value switch
     {
         "Income" => IncomeExpenseKind.Income, "Expense" => IncomeExpenseKind.Expense,

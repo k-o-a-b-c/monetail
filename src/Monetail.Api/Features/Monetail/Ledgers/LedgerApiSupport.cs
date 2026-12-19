@@ -67,6 +67,16 @@ public sealed class LedgerPayload(JsonElement root)
     }
 
     public bool Has(string name) => root.TryGetProperty(name, out _);
+    internal static string TrimmedName(string value, string lengthError, string? emptyError = null, int maxLength = 100)
+    {
+        var name = value.Trim();
+        if (name.Length == 0)
+            throw Bad(emptyError ?? lengthError, "name");
+        if (name.Length > maxLength)
+            throw Bad(lengthError, "name");
+        return name;
+    }
+
     public JsonElement Value(string name) => root.TryGetProperty(name, out var value) ? value : default;
     public string Text(string name)
     {
