@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Monetail.Api.Features.Monetail.Ledgers;
 using Monetail.Api.Features.Monetail.Receipts;
+using Monetail.Domain.Text;
 
 namespace Monetail.Api.Features.Monetail.Transfers;
 
@@ -23,8 +24,8 @@ internal sealed record TransferCreateInput(Guid RequestId, DateTime TransactionA
         if (amountValue.ValueKind != JsonValueKind.Number || !amountValue.TryGetInt32(out var amount) || amount < 1) throw Bad("amount");
         var memoValue = input.Value("memo");
         if (memoValue.ValueKind is not (JsonValueKind.String or JsonValueKind.Null)) throw Bad("memo");
-        var memo = ReceiptPayload.NormalizeMemo(memoValue.ValueKind == JsonValueKind.Null ? null : memoValue.GetString());
-        if (memo is not null && (memo.Length > 100 || memo.Any(character => character is '\r' or '\n' or '\v' or '\f' or '\u0085' or '\u2028' or '\u2029'))) throw Bad("memo");
+        if (!SavedText.TryNormalize(memoValue.ValueKind == JsonValueKind.Null ? null : memoValue.GetString(), required: false, out var memo))
+            throw Bad("memo");
         return new(request, at, name, from, to, amount, memo);
     }
 

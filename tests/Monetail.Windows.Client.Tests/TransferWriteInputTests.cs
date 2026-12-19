@@ -11,8 +11,6 @@ public sealed partial class TransfersClientTests
     [InlineData("unicode-space", "name")] [InlineData("long-name", "name")] [InlineData("surrogate-name", "name")]
     [InlineData("from", "fromPaymentMethodId")] [InlineData("to", "toPaymentMethodId")] [InlineData("same", "toPaymentMethodId")]
     [InlineData("zero", "amount")] [InlineData("negative", "amount")] [InlineData("long-memo", "memo")] [InlineData("surrogate-memo", "memo")]
-    [InlineData("cr", "memo")] [InlineData("lf", "memo")] [InlineData("vt", "memo")] [InlineData("ff", "memo")]
-    [InlineData("nel", "memo")] [InlineData("ls", "memo")] [InlineData("ps", "memo")]
     public void TransferWriteInputRejectsInvalidValuesWithoutCorrectingSource(string invalid, string field)
     {
         var original = TransferSnapshot();
@@ -23,7 +21,7 @@ public sealed partial class TransfersClientTests
             "from" => original with { FromPaymentMethodId = Guid.Empty }, "to" => original with { ToPaymentMethodId = Guid.Empty },
             "same" => original with { ToPaymentMethodId = From }, "zero" => original with { Amount = 0 }, "negative" => original with { Amount = int.MinValue },
             "long-memo" => original with { Memo = new string('m', 101) }, "surrogate-memo" => original with { Memo = string.Concat(Enumerable.Repeat("😀", 50)) + "a" },
-            _ => original with { Memo = "a" + (invalid switch { "cr" => "\r", "lf" => "\n", "vt" => "\v", "ff" => "\f", "nel" => "\u0085", "ls" => "\u2028", _ => "\u2029" }) + "b" }
+            _ => throw new ArgumentOutOfRangeException(nameof(invalid))
         };
         foreach (var operation in new[] { TransferWriteOperation.Create, TransferWriteOperation.Update })
         {
@@ -81,13 +79,16 @@ public sealed partial class TransfersClientTests
     }
 
     [Theory]
-    [InlineData(null)] [InlineData("")] [InlineData(" \t\u3000")]
-    public async Task TransferWriteNormalizesOnlyEmptyMemoAndNeverTrimsName(string? memo)
+    [InlineData(null, null)]
+    [InlineData("", null)]
+    [InlineData(" \t\u3000", null)]
+    [InlineData(" a\r\nb  c ", "ab  c")]
+    public async Task TransferWriteNormalizesMemoWithoutChangingNameOrSource(string? memo, string? expected)
     {
         var snapshot = TransferSnapshot() with { Name = " Ａ銀行　 ", Memo = memo, Amount = 1 };
         using var f = new TransferWriteFixture((_, _) => Task.FromResult(TransferWritten(TransferWriteOperation.Create)));
         await f.Api.CreateTransferAsync(Ledger, TransferWriteRequest.Create(Ledger, snapshot)); using var doc = JsonDocument.Parse(Assert.Single(f.Requests).Body);
-        Assert.Equal(snapshot.Name, doc.RootElement.GetProperty("name").GetString()); Assert.Equal(memo is "" ? null : memo, doc.RootElement.GetProperty("memo").GetString()); Assert.Equal(memo, snapshot.Memo);
+        Assert.Equal(snapshot.Name, doc.RootElement.GetProperty("name").GetString()); Assert.Equal(expected, doc.RootElement.GetProperty("memo").GetString()); Assert.Equal(memo, snapshot.Memo);
     }
 
     [Fact]

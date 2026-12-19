@@ -1,4 +1,5 @@
 using System.Text;
+using Monetail.Domain.Text;
 using Monetail.Windows.Client.Transport;
 
 namespace Monetail.Windows.Client.Ledgers;
@@ -21,7 +22,7 @@ public sealed class TransferWriteRequest
         TransferQueries.Id(ledgerId, "ledgerId");
         if (transferId is Guid id) TransferQueries.Id(id, "transferId");
         if (revision is Guid version) ValidateRevision(version);
-        if (snapshot is not null) ValidateSnapshot(snapshot);
+        var memo = snapshot is null ? null : ValidateSnapshot(snapshot);
         LedgerId = ledgerId; TransferId = transferId; Revision = revision; Operation = operation;
         var body = new Dictionary<string, object?> { ["requestId"] = RequestId };
         if (revision is not null) body["revision"] = revision;
@@ -29,7 +30,7 @@ public sealed class TransferWriteRequest
         {
             body["transactionAt"] = snapshot.TransactionAt; body["name"] = snapshot.Name;
             body["fromPaymentMethodId"] = snapshot.FromPaymentMethodId; body["toPaymentMethodId"] = snapshot.ToPaymentMethodId;
-            body["amount"] = snapshot.Amount; body["memo"] = snapshot.Memo is "" ? null : snapshot.Memo;
+            body["amount"] = snapshot.Amount; body["memo"] = memo;
         }
         json = TransferJson.Serialize(body);
     }
@@ -46,7 +47,7 @@ public sealed class TransferWriteRequest
         if (revision.Version != 4 || (revision.ToByteArray()[8] & 0xc0) != 0x80)
             throw new TransferInputException("revision", "取得したUUID v4の更新版を指定してください。");
     }
-    internal static void ValidateSnapshot(TransferSnapshot snapshot)
+    internal static string? ValidateSnapshot(TransferSnapshot snapshot)
     {
         static void Check(bool valid, string field) { if (!valid) throw new TransferInputException(field, "入力内容を確認してください。"); }
         Check(snapshot.TransactionAt.Ticks % TimeSpan.TicksPerSecond == 0, "transactionAt");
@@ -54,6 +55,7 @@ public sealed class TransferWriteRequest
         TransferQueries.Id(snapshot.FromPaymentMethodId, "fromPaymentMethodId"); TransferQueries.Id(snapshot.ToPaymentMethodId, "toPaymentMethodId");
         Check(snapshot.FromPaymentMethodId != snapshot.ToPaymentMethodId, "toPaymentMethodId");
         Check(snapshot.Amount > 0, "amount");
-        Check(snapshot.Memo is null || snapshot.Memo.Length <= 100 && snapshot.Memo.IndexOfAny(['\r', '\n', '\v', '\f', '\u0085', '\u2028', '\u2029']) < 0, "memo");
+        Check(SavedText.TryNormalize(snapshot.Memo, required: false, out var memo), "memo");
+        return memo;
     }
 }
