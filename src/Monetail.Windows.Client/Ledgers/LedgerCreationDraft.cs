@@ -1,3 +1,4 @@
+using Monetail.Domain.Text;
 using Monetail.Windows.Client.Transport;
 
 namespace Monetail.Windows.Client.Ledgers;
@@ -15,9 +16,8 @@ public sealed record LedgerCreationDraft
     /// <summary>入力検証だけを行い、再送要求やrequestIdを生成しない。</summary>
     public static string ValidateName(string name)
     {
-        var normalized = name.Trim();
-        if (normalized.Length is < 1 or > 100)
-            throw new FormatException("家計簿名は1〜100文字で入力してください。");
-        return normalized;
+        if (SavedText.TryNormalize(name, required: true, out var normalized))
+            return normalized!;
+        throw new FormatException("家計簿名は1〜100文字で入力してください。");
     }
 }

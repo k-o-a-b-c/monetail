@@ -145,8 +145,12 @@ public sealed partial class MainWindow
             return Task.CompletedTask;
         try
         {
-            if (!page.CreationUnknown && creationDraft?.Name != input.Trim())
-                creationDraft = new LedgerCreationDraft(input.Trim());
+            if (!page.CreationUnknown)
+            {
+                var name = LedgerCreationDraft.ValidateName(input);
+                if (creationDraft?.Name != name)
+                    creationDraft = new LedgerCreationDraft(name);
+            }
         }
         catch (FormatException error)
         {

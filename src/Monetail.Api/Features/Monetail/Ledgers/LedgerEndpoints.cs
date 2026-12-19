@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;
 using Monetail.Api.Http;
+using Monetail.Domain.Text;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
@@ -34,10 +35,9 @@ public static class LedgerEndpoints
         }).WithMetadata(new BusinessBodyPolicy(BusinessBody.NoRequest)).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         routes.MapPost("", async Task<IResult> (CreateLedgerRequest request, HttpContext http, LedgerService service) =>
         {
-            var name = request.Name?.Trim();
-            if (string.IsNullOrWhiteSpace(name) || name.Length > Ledger.NameMaxLength || request.RequestId == Guid.Empty)
+            if (!SavedText.TryNormalize(request.Name, required: true, out var name) || request.RequestId == Guid.Empty)
                 return Results.BadRequest(new { message = "家計簿名は1〜100文字で入力し、要求IDを指定してください。" });
-            var result = await service.CreateAsync(name, request.RequestId, http.GetCurrentSession(), http.RequestAborted);
+            var result = await service.CreateAsync(name!, request.RequestId, http.GetCurrentSession(), http.RequestAborted);
             return result.Status switch
             {
                 LedgerCreationStatus.Created => Results.Created($"/ledgers/{result.Response!.LedgerId}", result.Response),

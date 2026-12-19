@@ -24,7 +24,7 @@ public class LedgerApiTests
         app.Time.Advance(TimeSpan.FromMinutes(6));
         var preserved = app.Database.Tables().Where(table => !table.StartsWith("ledger", StringComparison.Ordinal) && table != "operation_requests").ToArray();
         var before = app.Database.Snapshot(preserved);
-        using var first = await CreateAsync(client, "  同じ名前  ");
+        using var first = await CreateAsync(client, "  同じ\r\n名前  ");
         Assert.Equal(HttpStatusCode.Created, first.StatusCode);
         var createdJson = await first.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(JsonValueKind.Null, createdJson.GetProperty("myPersonId").ValueKind);
@@ -121,7 +121,7 @@ public class LedgerApiTests
         using var client = await LoginAsync(app);
         var request = Guid.NewGuid();
         var name = new string('あ', 100);
-        using var first = await CreateAsync(client, $"  {name}  ", request);
+        using var first = await CreateAsync(client, $"  {name.Insert(50, "\r\n")}  ", request);
         Assert.Equal(HttpStatusCode.Created, first.StatusCode);
         var original = await first.Content.ReadFromJsonAsync<LedgerResponse>();
         var before = app.Database.Snapshot(app.Database.Tables());
