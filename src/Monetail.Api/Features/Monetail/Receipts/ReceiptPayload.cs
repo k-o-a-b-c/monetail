@@ -1,5 +1,4 @@
 using SharedReceiptValidation = Monetail.Domain.Receipts.ReceiptValidation;
-using ReceiptValidationException = Monetail.Domain.Receipts.ReceiptValidationException;
 using Monetail.Domain.Text;
 using System.Globalization;
 using System.Text.Json;
