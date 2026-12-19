@@ -23,7 +23,7 @@ public sealed partial class TransferUpdateApiTests
         Assert.Equal(initial.Id, actual.Id); Assert.NotEqual(initial.Revision, actual.Revision); Assert.Equal(4, actual.Revision.Version);
         Assert.Equal(initial.CreatedAtUtc, actual.CreatedAtUtc); Assert.Equal(initial.CreatedByAuthUserId, actual.CreatedByAuthUserId);
         Assert.Equal(f.App.Time.GetUtcNow().UtcDateTime.Ticks, actual.UpdatedAtUtc.Ticks); Assert.Equal(f.App.UserId, actual.UpdatedByAuthUserId);
-        Assert.Equal("  更新  ", actual.Name); Assert.Equal(123, actual.Amount); Assert.Equal("メモ", actual.Memo);
+        Assert.Equal("更新", actual.Name); Assert.Equal(123, actual.Amount); Assert.Equal("メモ", actual.Memo);
         Assert.Equal(initial.ToPaymentMethodId, actual.FromPaymentMethodId); Assert.Equal(initial.FromPaymentMethodId, actual.ToPaymentMethodId);
         Assert.Equal(before, f.App.Database.Snapshot(others)); Assert.Equal(1L, f.App.Database.Scalar("SELECT count(*) FROM operation_requests WHERE operation_type='transfer.update'"));
     }
@@ -67,8 +67,15 @@ public sealed partial class TransferUpdateApiTests
         f.App.Database.Execute("PRAGMA ignore_check_constraints=ON; UPDATE ledger_transfers SET memo=''; PRAGMA ignore_check_constraints=OFF");
         f.App.Database.Execute("CREATE TRIGGER forbid_transfer_update BEFORE UPDATE ON ledger_transfers BEGIN SELECT RAISE(ABORT,'unexpected_update'); END");
         var before = f.App.Database.Snapshot(["ledger_transfers"]); await UpdateTransfer(f, path, input); Assert.Equal(before, f.App.Database.Snapshot(["ledger_transfers"]));
-        f.App.Database.Execute("DROP TRIGGER forbid_transfer_update"); input = await TransferUpdateInput(f, path); input["name"] = " 振替 "; var revision = (await StoredTransfer(f)).Revision;
-        await UpdateTransfer(f, path, input); Assert.NotEqual(revision, (await StoredTransfer(f)).Revision); Assert.Equal(" 振替 ", (await StoredTransfer(f)).Name);
+        f.App.Database.Execute("DROP TRIGGER forbid_transfer_update");
+        f.App.Database.Execute("UPDATE ledger_transfers SET name=' 振替 '");
+        input = await TransferUpdateInput(f, path);
+        input["name"] = " 振替 ";
+        var revision = (await StoredTransfer(f)).Revision;
+        await UpdateTransfer(f, path, input);
+        var normalized = await StoredTransfer(f);
+        Assert.NotEqual(revision, normalized.Revision);
+        Assert.Equal("振替", normalized.Name);
     }
 
     [Fact]

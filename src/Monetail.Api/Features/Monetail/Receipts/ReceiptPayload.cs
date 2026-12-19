@@ -113,11 +113,27 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
     internal static string? NormalizeMemo(string? memo) => memo is "" ? null : memo;
     private static string? MemoText(JsonElement value, string key, string path = "")
     {
-        if (SavedText.TryNormalize(Text(value, key, path, nullable: true), required: false, out var memo))
-            return memo;
-
-        throw Bad(path.Length == 0 ? key : path + "." + key);
+        var memo = Text(value, key, path, nullable: true);
+        return memo is null ? null : NormalizeMemo(SavedText.Normalize(memo));
     }
+    internal void ValidateMemoLengths()
+    {
+        Check(Memo, "memo");
+        for (var i = 0; i < Groups.Length; i++)
+        {
+            var group = Groups[i];
+            Check(group.Memo, $"groups[{i}].memo");
+            for (var j = 0; j < group.Details.Length; j++)
+                Check(group.Details[j].Memo, $"groups[{i}].details[{j}].memo");
+        }
+
+        static void Check(string? memo, string field)
+        {
+            if (memo is { Length: > SavedText.MaxLength })
+                throw Bad(field);
+        }
+    }
+
     private static IEnumerable<JsonElement> Array(JsonElement value, string path) => value.ValueKind == JsonValueKind.Array ? value.EnumerateArray() : throw Bad(path);
     private static long Integer(JsonElement value, string path) => value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var result) ? result : throw Bad(path);
     private static LedgerApiFault Bad(string? field) => LedgerPayload.Bad("入力項目・型を確認してください。", field);
