@@ -1,3 +1,4 @@
+using Monetail.Domain.Masters;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;
@@ -19,7 +20,7 @@ public sealed partial class LedgerManagementService
             var payment = await context.Set<LedgerPaymentMethod>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == filter.FromPaymentMethodId, token) ?? throw Missing();
             if (initial.Role == LedgerRole.Editor && payment.OwnerPersonId != initial.PersonId) throw Forbidden().WithPermissions(new(initial.Role.ToString(), initial.PersonId?.ToString("N")));
             var person = await context.Set<LedgerPerson>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == payment.OwnerPersonId, token) ?? throw Missing();
-            validSource = InPeriod(filter.Date, payment.ValidFrom, payment.ValidTo) && InPeriod(filter.Date, person.ValidFrom, person.ValidTo);
+            validSource = ValidityPeriod.Contains(filter.Date, payment.ValidFrom, payment.ValidTo) && ValidityPeriod.Contains(filter.Date, person.ValidFrom, person.ValidTo);
         }
         TransferAutofillRow? selected = null;
         if (validSource)

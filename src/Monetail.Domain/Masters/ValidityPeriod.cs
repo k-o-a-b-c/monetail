@@ -15,7 +15,11 @@ public readonly record struct ValidityPeriod
     public DateOnly? From { get; }
     public DateOnly? To { get; }
 
-    public bool Contains(DateOnly day) => (From is null || From <= day) && (To is null || day <= To);
+    public bool Contains(DateOnly day) => Contains(day, From, To);
+
+    /// <summary>取得済みの期間に日付が含まれるかを、両端を含めて判定する。</summary>
+    public static bool Contains(DateOnly day, DateOnly? from, DateOnly? to) =>
+        (from is null || from <= day) && (to is null || day <= to);
 
     public bool Overlaps(ValidityPeriod other) =>
         (To is null || other.From is null || other.From <= To) &&

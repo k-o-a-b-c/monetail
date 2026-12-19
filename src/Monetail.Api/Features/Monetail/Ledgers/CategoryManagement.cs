@@ -37,7 +37,7 @@ public sealed partial class LedgerManagementService
             var income = CategoryIncome(input.Text("incomeExpense"));
             var tax = CategoryTax(input.Text("taxCategoryCode"));
             var from = input.Date("validFrom"); var to = input.Date("validTo");
-            CategoryPeriod(from, to);
+            Period(from, to);
             var request = input.Uuid("requestId");
             var hash = OperationRequest.Hash(id.ToString("N"), name, income.ToString(), tax, from?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), to?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
             var previous = await PreviousAsync(request, "category.create", hash, actor, token);
@@ -77,7 +77,7 @@ public sealed partial class LedgerManagementService
                 throw LedgerPayload.Bad("使用済み科目の収支区分は変更できません。", "incomeExpense");
             var from = input.Has("validFrom") ? input.Date("validFrom") : row.ValidFrom;
             var to = input.Has("validTo") ? input.Date("validTo") : row.ValidTo;
-            CategoryPeriod(from, to);
+            Period(from, to);
             var invalidField = await FindCategoryPeriodViolationAsync(id, key, from, to, token);
             if (invalidField is not null)
                 throw ReferencePeriodConflict(invalidField);
@@ -141,10 +141,6 @@ public sealed partial class LedgerManagementService
     };
     private static string CategoryTax(string value) => TaxCategoryCodes.IsKnown(value)
         ? value : throw LedgerPayload.Bad("税区分を選択してください。", "taxCategoryCode");
-    private static void CategoryPeriod(DateOnly? from, DateOnly? to)
-    {
-        if (from > to) throw LedgerPayload.Bad("有効開始日は有効終了日以前の日付にしてください。", "validTo");
-    }
     private static LedgerApiFault DuplicateCategoryName() => new(409, "duplicate_category_name", "この家計簿には同名の科目があります。", "name");
     private async Task UniqueCategoryNameAsync(Guid id, Guid? key, string name, CancellationToken token)
     {
