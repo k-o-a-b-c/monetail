@@ -334,7 +334,7 @@ public sealed partial class CategoryApiTests
     }
 
     [Theory]
-    [InlineData("insert")] [InlineData("record")] [InlineData("orderCas")] [InlineData("orderFailure")]
+    [InlineData("insert")] [InlineData("record")] [InlineData("orderIgnored")] [InlineData("orderFailure")]
     public async Task CreateFailureRollsBackCategoryOrderAndOperationRecord(string kind)
     {
         await using var f = await Fixture.Create();
@@ -342,23 +342,28 @@ public sealed partial class CategoryApiTests
         {
             "insert" => "CREATE TRIGGER fail BEFORE INSERT ON ledger_categories BEGIN SELECT RAISE(ABORT,'synthetic'); END",
             "record" => "CREATE TRIGGER fail BEFORE INSERT ON operation_requests BEGIN SELECT RAISE(ABORT,'synthetic'); END",
-            "orderCas" => "CREATE TRIGGER fail BEFORE UPDATE OF category_order_revision ON ledgers BEGIN SELECT RAISE(IGNORE); END",
+            "orderIgnored" => "CREATE TRIGGER fail BEFORE UPDATE OF category_order_revision ON ledgers BEGIN SELECT RAISE(IGNORE); END",
             _ => "CREATE TRIGGER fail BEFORE UPDATE OF category_order_revision ON ledgers BEGIN SELECT RAISE(ABORT,'synthetic'); END"
         });
-        var before = f.Snapshot(); var result = await f.Call("POST", CreateInput(), kind == "orderCas" ? 409 : 503);
-        Assert.Equal(kind == "orderCas" ? "revision_conflict" : "store_unavailable", Code(result)); Assert.Equal(before, f.Snapshot());
+        var before = f.Snapshot();
+        var result = await f.Call("POST", CreateInput(), 503);
+        Assert.Equal("store_unavailable", Code(result));
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]
     [InlineData("PATCH", "ignore")] [InlineData("PATCH", "fail")] [InlineData("DELETE", "ignore")] [InlineData("DELETE", "fail")]
-    [InlineData("DELETE", "orderCas")]
+    [InlineData("DELETE", "orderIgnored")]
     public async Task ConditionalRowAndOrderFailuresNeverPartiallySaveOrMisclassifyErrors(string method, string kind)
     {
         await using var f = await Fixture.Create(); var row = await f.Category();
-        f.App.Database.Execute(kind == "orderCas" ? "CREATE TRIGGER fail BEFORE UPDATE OF category_order_revision ON ledgers BEGIN SELECT RAISE(IGNORE); END" :
+        f.App.Database.Execute(kind == "orderIgnored" ? "CREATE TRIGGER fail BEFORE UPDATE OF category_order_revision ON ledgers BEGIN SELECT RAISE(IGNORE); END" :
             $"CREATE TRIGGER fail BEFORE {(method == "PATCH" ? "UPDATE" : "DELETE")} ON ledger_categories BEGIN SELECT RAISE({(kind == "ignore" ? "IGNORE" : "ABORT,'synthetic'")}); END");
-        var before = f.Snapshot(); var error = await f.Call(method, method == "PATCH" ? new { revision = Revision(row), name = "変更" } : new { revision = Revision(row) }, kind == "fail" ? 503 : 409, Path(row));
-        Assert.Equal(kind == "fail" ? "store_unavailable" : "revision_conflict", Code(error)); Assert.Equal(before, f.Snapshot());
+        var before = f.Snapshot();
+        var storeFailure = kind != "ignore";
+        var error = await f.Call(method, method == "PATCH" ? new { revision = Revision(row), name = "変更" } : new { revision = Revision(row) }, storeFailure ? 503 : 409, Path(row));
+        Assert.Equal(storeFailure ? "store_unavailable" : "revision_conflict", Code(error));
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]

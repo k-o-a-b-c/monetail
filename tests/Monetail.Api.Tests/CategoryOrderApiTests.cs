@@ -224,6 +224,33 @@ public sealed partial class CategoryApiTests
         finally { foreach (var response in responses) response.Dispose(); }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CompositionAfterReorderPreservesCategoryRowVersionsAndPositions(bool add)
+    {
+        await using var f = await Fixture.Create();
+        var a = await f.Category("A");
+        var b = await f.Category("B");
+        var c = await f.Category("C");
+        await Order(f, [Id(c), Id(a), Id(b)]);
+        var orderedRevision = f.Order();
+
+        if (add)
+            await f.Category("D");
+        else
+            await f.Call("DELETE", new { revision = Revision(a) }, suffix: Path(a));
+
+        Assert.NotEqual(orderedRevision, f.Order());
+        var rows = (await f.Call("GET")).GetProperty("categories").EnumerateArray().ToArray();
+        Assert.Equal(add ? new[] { "C", "A", "B", "D" } : new[] { "C", "B" },
+            rows.Select(row => row.GetProperty("name").GetString()));
+        Assert.Equal(add ? new[] { 0, 1, 2, 3 } : new[] { 0, 2 },
+            rows.Select(row => row.GetProperty("displayOrder").GetInt32()));
+        Assert.Equal(Revision(c), Revision(rows[0]));
+        Assert.Equal(Revision(b), Revision(rows[add ? 2 : 1]));
+    }
+
     [Fact]
     public async Task OrderConditionalDatabaseCheckRejectsIgnoredCasWithoutAnyChanges()
     {

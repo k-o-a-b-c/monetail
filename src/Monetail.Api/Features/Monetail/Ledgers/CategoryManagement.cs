@@ -120,11 +120,11 @@ public sealed partial class LedgerManagementService
         await context.Set<LedgerCategory>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == id && row.Id == key, token) ?? throw Missing();
     private async Task AdvanceCategoryOrderAsync(Guid id, CurrentSession actor, CancellationToken token)
     {
-        var revision = await context.Set<Ledger>().Where(row => row.Id == id).Select(row => row.CategoryOrderRevision).SingleAsync(token);
         await RequireMemberAsync(id, actor, CategoryAdmin, token);
-        var count = await context.Set<Ledger>().Where(row => row.Id == id && row.CategoryOrderRevision == revision)
+        var count = await context.Set<Ledger>().Where(row => row.Id == id)
             .ExecuteUpdateAsync(set => set.SetProperty(row => row.CategoryOrderRevision, Version()), token);
-        if (count != 1) throw Conflict(await CategoriesAsync(id, actor, token));
+        if (count != 1)
+            throw new InvalidOperationException("科目の順序版を保存できませんでした。");
     }
     private static string CategoryName(string value)
     {
