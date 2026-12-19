@@ -1,3 +1,4 @@
+using Monetail.Domain.Text;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
 
@@ -64,8 +65,8 @@ public sealed class TransferEditorState
     public TransferAutofillContext? BeginAutofill()
     {
         autofill = null;
-        if (IsExisting || IsReadOnly || string.IsNullOrWhiteSpace(Draft.Name) || Draft.Name.Length > 100 || Draft.UnresolvedDateText is not null || Draft.TransactionDate is not DateOnly date) return null;
-        return autofill = new(Draft.Name, date, Draft.From.Source == TransferSelectionSource.Manual ? Draft.From.PaymentMethodId : null);
+        if (IsExisting || IsReadOnly || !SavedText.TryNormalize(Draft.Name, required: true, out var name) || Draft.UnresolvedDateText is not null || Draft.TransactionDate is not DateOnly date) return null;
+        return autofill = new(name!, date, Draft.From.Source == TransferSelectionSource.Manual ? Draft.From.PaymentMethodId : null);
     }
     public bool TryApplyAutofill(TransferAutofillContext context, TransferAutofillInfo result)
     {

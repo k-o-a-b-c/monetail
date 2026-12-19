@@ -19,7 +19,8 @@ public sealed partial class LedgerManagementService
         }
         return InLedgerAsync(ledger, actor, Permission, async _ =>
         {
-            var update = TransferUpdateInput.Decode(payload); var input = update.Values;
+            var update = TransferUpdateInput.Decode(payload);
+            var input = update.Values;
             var hash = OperationRequest.Hash(ledger.ToString("N"), id.ToString("N"), update.Revision.ToString("N"), input.Canonical());
             if (await PreviousAsync(input.RequestId, "transfer.update", hash, actor, token) is not null)
                 return new object();
@@ -27,6 +28,7 @@ public sealed partial class LedgerManagementService
                 .SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == id, token) ?? throw Missing();
             await Access(old.FromPaymentMethodId, old.ToPaymentMethodId);
             await Access(input.FromPaymentMethodId, input.ToPaymentMethodId);
+            input.ValidateName();
             if (old.Revision != update.Revision) throw await TransferConflictAsync(ledger, id, owners, actor, token);
             await ValidateTransferPeriodsAsync(ledger, input, token);
             await RequireMemberAsync(ledger, actor, Permission, token);

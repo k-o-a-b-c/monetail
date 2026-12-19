@@ -16,8 +16,7 @@ internal sealed record TransferCreateInput(Guid RequestId, DateTime TransactionA
         var request = V4Uuid(input, "requestId");
         var text = input.Text("transactionAt");
         if (text.Length != 19 || !DateTime.TryParseExact(text, "yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)) throw Bad("transactionAt");
-        var name = input.Text("name");
-        if (string.IsNullOrWhiteSpace(name) || name.Length > 100) throw Bad("name");
+        var name = SavedText.Normalize(input.Text("name"));
         var from = Uuid(input, "fromPaymentMethodId");
         var to = Uuid(input, "toPaymentMethodId");
         if (from == to) throw Bad("toPaymentMethodId");
@@ -28,6 +27,12 @@ internal sealed record TransferCreateInput(Guid RequestId, DateTime TransactionA
         if (!SavedText.TryNormalize(memoValue.ValueKind == JsonValueKind.Null ? null : memoValue.GetString(), required: false, out var memo))
             throw Bad("memo");
         return new(request, at, name, from, to, amount, memo);
+    }
+
+    internal void ValidateName()
+    {
+        if (Name.Length is 0 or > SavedText.MaxLength)
+            throw Bad("name");
     }
 
     internal static Guid V4Uuid(LedgerPayload input, string name)

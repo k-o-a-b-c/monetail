@@ -29,17 +29,21 @@ public sealed partial class TransferUpdateApiTests
     }
 
     [Fact]
-    public async Task TransferUpdateNormalizesMemoAndReplaysEquivalentInput()
+    public async Task TransferUpdateNormalizesNameAndMemoAndReplaysEquivalentInput()
     {
         await using var f = await RecordApiFixture.Create();
         var location = await CreateTransfer(f, TransferInput(f));
         var input = await TransferUpdateInput(f, location);
+        input["name"] = "  振\r\n替  名  ";
         input["memo"] = "  メ\r\nモ  欄  ";
 
         await UpdateTransfer(f, location, input);
-        Assert.Equal("メモ  欄", (await StoredTransfer(f)).Memo);
+        var saved = await StoredTransfer(f);
+        Assert.Equal("振替  名", saved.Name);
+        Assert.Equal("メモ  欄", saved.Memo);
         var before = f.Snapshot();
 
+        input["name"] = "振替  名";
         input["memo"] = "メモ  欄";
         await UpdateTransfer(f, location, input);
         Assert.Equal(before, f.Snapshot());
