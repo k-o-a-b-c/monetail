@@ -2,6 +2,7 @@ using Monetail.Domain.Masters;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Api.Features.Monetail.Receipts;
 using Monetail.Api.Features.Monetail.Taxes;
+using ReceiptCalculator = Monetail.Domain.Receipts.ReceiptCalculator;
 using ParsedReceipt = Monetail.Domain.Receipts.ParsedReceipt;
 using TaxRatePeriod = Monetail.Domain.Receipts.TaxRatePeriod;
 
@@ -30,7 +31,7 @@ public sealed partial class LedgerManagementService
         {
             ReceiptValidation.ValidateMasters(input.Calculation, parsed, master);
             if (calculate)
-                result = Monetail.Domain.Receipts.ReceiptCalculator.CalculateParsed(parsed);
+                result = ReceiptCalculator.CalculateParsed(parsed);
         }
         catch (ReceiptValidationException error)
         {
