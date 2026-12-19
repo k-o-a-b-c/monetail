@@ -24,36 +24,63 @@ public partial class App
         var name = Find<AutoSuggestBox>(root, "TransferName");
         await Wait(() => name.IsLoaded && name.ActualWidth > 0 && All(name).OfType<TextBox>().Any(t => t.IsLoaded));
         await FocusTransferControl(All(name).OfType<TextBox>().First(t => t.IsLoaded));
-        try
+        const string typedName = "AT";
+        var viewType = typeof(Monetail.WinUI.Views.Transfers.TransferEditorPage);
+        var previewField = viewType.GetField("transferNamePreview", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var suppressionField = viewType.GetField("transferSuggestionsSuppressed", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var hasFocusMethod = viewType.GetMethod("TransferNameHasFocus", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+        string? Preview() => previewField.GetValue(TransferView) as string;
+        bool HasNameFocus() => hasFocusMethod.Invoke(TransferView, null) is true;
+        string Snapshot() =>
+            $"text='{name.Text}'; draft='{TransferEditing?.Draft.Name}'; preview='{Preview()}'; open={name.IsSuggestionListOpen}; " +
+            $"hasFocus={HasNameFocus()}; suppressed={suppressionField.GetValue(TransferView)}; requests={server.Suggestions}; " +
+            $"autofills={server.Autofills}; error={Find<TextBlock>(root, "TransferSuggestionError").Text}";
+
+        async Task WaitForNameState(string phase, Func<bool> ready)
         {
-            await Wait(() => server.Suggestions > 0 && name.IsSuggestionListOpen);
+            try
+            {
+                await Wait(ready);
+            }
+            catch (OperationCanceledException error)
+            {
+                throw new InvalidOperationException($"{phase}: {Snapshot()}", error);
+            }
         }
-        catch (TaskCanceledException error) { throw new InvalidOperationException($"初回候補: requests={server.Suggestions}; open={name.IsSuggestionListOpen}; suppressed={typeof(Monetail.WinUI.Views.Transfers.TransferEditorPage).GetField("transferSuggestionsSuppressed", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(TransferView)}; hasFocus={typeof(Monetail.WinUI.Views.Transfers.TransferEditorPage).GetMethod("TransferNameHasFocus", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(TransferView, null)}; error={Find<TextBlock>(root, "TransferSuggestionError").Text}", error); }
+
+        async Task<string> PreviewCandidate(string phase)
+        {
+            await PressReceiptKey(0x28);
+            await WaitForNameState(phase, () =>
+                Preview() is { } value && value != typedName && name.Text == value && name.IsSuggestionListOpen);
+            Check(TransferEditing!.Draft.Name == typedName, $"{phase}が業務値を変更しない: {Snapshot()}");
+            return Preview()!;
+        }
+
+        await WaitForNameState("初回候補", () => server.Suggestions > 0 && name.IsSuggestionListOpen);
         Check(TransferEditing!.Draft.Name == "" && !TransferEditing.HasUnsavedChanges && server.Autofills == 0, "空欄フォーカスで最近の振替名を取得し、表示だけで確定・補完しない");
-        await TypeTransferName(root, "AT");
-        await Wait(() => name.IsSuggestionListOpen && server.Suggestions >= 2);
+        await TypeTransferName(root, typedName);
+        await WaitForNameState("入力後の候補", () => name.IsSuggestionListOpen && server.Suggestions >= 2 && name.Text == typedName);
         var before = server.Autofills;
-        await PressReceiptKey(0x28);
-        await Settle();
-        Check(TransferEditing.Draft.Name == "AT" && server.Autofills == before, "候補の矢印プレビューは業務値を確定せず補完しない");
+        await PreviewCandidate("Esc前の矢印プレビュー");
+        Check(server.Autofills == before, $"矢印プレビューだけでは補完しない: {Snapshot()}");
         await PressReceiptKey(0x1B);
-        await Settle();
-        Check(!name.IsSuggestionListOpen && name.Text == "AT" && TransferEditing.Draft.Name == "AT", "Escはプレビューを戻して候補だけ閉じ入力を維持");
+        await WaitForNameState("Escで候補を閉じ表示を復元", () => !name.IsSuggestionListOpen && name.Text == typedName && Preview() is null);
+        Check(TransferEditing.Draft.Name == typedName && HasNameFocus(), $"Escは入力を維持して候補だけ閉じる: {Snapshot()}");
         Find<TextBox>(root, "TransferAmount").Focus(FocusState.Programmatic);
-        await Wait(() => server.Autofills > before);
+        await WaitForNameState("名前欄の離脱後の補完", () => server.Autofills > before);
         name.Focus(FocusState.Keyboard);
-        await Wait(() => name.IsSuggestionListOpen);
+        await WaitForNameState("Tab前の候補", () => HasNameFocus() && name.IsSuggestionListOpen);
         var searches = server.Suggestions;
-        await PressReceiptKey(0x28);
+        await PreviewCandidate("Tab前の矢印プレビュー");
         await PressReceiptKey(0x09);
-        await Settle();
-        Check(name.Text == "AT" && TransferEditing.Draft.Name == "AT" && !name.IsSuggestionListOpen && server.Suggestions == searches, "Tabは候補を確定せず自由入力を保ち、同条件の候補を再利用");
+        await WaitForNameState("Tabでフォーカスを移し表示を復元", () =>
+            !HasNameFocus() && !name.IsSuggestionListOpen && name.Text == typedName && Preview() is null);
+        Check(TransferEditing.Draft.Name == typedName && server.Suggestions == searches, $"Tabは候補を確定せず自由入力と候補キャッシュを維持: {Snapshot()}");
         name.Focus(FocusState.Keyboard);
-        await Wait(() => name.IsSuggestionListOpen);
-        await PressReceiptKey(0x28);
-        await Wait(() => typeof(Monetail.WinUI.Views.Transfers.TransferEditorPage).GetField("transferNamePreview", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(TransferView) is string);
-        var selected = (string)typeof(Monetail.WinUI.Views.Transfers.TransferEditorPage).GetField("transferNamePreview", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(TransferView)!;
-        Check(name.Text == selected && TransferEditing.Draft.Name == "AT", "標準の候補プレビューは表示だけを変更し業務値へ反映しない");
+        await WaitForNameState("Enter前の候補", () => HasNameFocus() && name.IsSuggestionListOpen);
+        var selected = await PreviewCandidate("Enter前の矢印プレビュー");
         await PressReceiptKey(0x0D);
         await Wait(() => TransferEditing.Draft.Name == selected && !name.IsSuggestionListOpen);
         Check(Find<ComboBox>(root, "TransferFrom").FocusState != FocusState.Unfocused && server.Writes.Count == 0, "Enter確定は元表記を採用して次の振替元へ移動し保存しない");
