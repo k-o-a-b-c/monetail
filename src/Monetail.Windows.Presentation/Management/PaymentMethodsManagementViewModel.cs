@@ -203,7 +203,12 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         Selected = null;
         Groups.Clear();
         var today = DateOnly.FromDateTime(DateTime.Now);
-        foreach (var owner in (Info?.OwnerOrderRevisions ?? []).OrderByDescending(p => p.OwnerPersonId == Context.Permissions?.MyPersonId))
+        var personOrder = (People?.People ?? []).ToDictionary(p => p.PersonId, p => p.DisplayOrder);
+        var ownersInDisplayOrder = (Info?.OwnerOrderRevisions ?? [])
+            .OrderByDescending(p => p.OwnerPersonId == Context.Permissions?.MyPersonId)
+            .ThenBy(p => personOrder.GetValueOrDefault(p.OwnerPersonId, int.MaxValue))
+            .ThenBy(p => p.OwnerPersonId.ToString("N"), StringComparer.Ordinal);
+        foreach (var owner in ownersInDisplayOrder)
         {
             var rows = (Info?.PaymentMethods ?? []).Where(p => p.OwnerPersonId == owner.OwnerPersonId && (IncludeInactive || (p.ValidFrom is null || p.ValidFrom <= today) && (p.ValidTo is null || p.ValidTo >= today))).OrderBy(p => p.DisplayOrder).ThenBy(p => p.PaymentMethodId.ToString("N"), StringComparer.Ordinal).Select(p => new PaymentRow(p)).ToArray();
             if (rows.Length != 0)
