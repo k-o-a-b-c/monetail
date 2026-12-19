@@ -23,6 +23,17 @@ public sealed class ValidityPeriodTests
     }
 
     [Fact]
+    public void ChecksStoredBoundsWithoutConstructingAPeriod()
+    {
+        Assert.True(ValidityPeriod.Contains(Day, Day, Day));
+        Assert.True(ValidityPeriod.Contains(DateOnly.MinValue, null, Day));
+        Assert.True(ValidityPeriod.Contains(DateOnly.MaxValue, Day, null));
+        Assert.False(ValidityPeriod.Contains(Day, Day.AddDays(1), null));
+        Assert.False(ValidityPeriod.Contains(Day, null, Day.AddDays(-1)));
+        Assert.False(ValidityPeriod.Contains(Day, Day, Day.AddDays(-1)));
+    }
+
+    [Fact]
     public void RejectsAnEndBeforeTheStart()
     {
         Assert.Throws<ArgumentException>("to", () => new ValidityPeriod(Day, Day.AddDays(-1)));

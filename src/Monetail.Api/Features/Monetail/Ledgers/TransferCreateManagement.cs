@@ -1,3 +1,4 @@
+using Monetail.Domain.Masters;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;
 using Monetail.Api.Features.Monetail.Operations;
@@ -47,7 +48,7 @@ public sealed partial class LedgerManagementService
         {
             var payment = await context.Set<LedgerPaymentMethod>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == id, token) ?? throw Missing();
             var person = await context.Set<LedgerPerson>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == payment.OwnerPersonId, token) ?? throw Missing();
-            if (!InPeriod(day, payment.ValidFrom, payment.ValidTo) || !InPeriod(day, person.ValidFrom, person.ValidTo))
+            if (!ValidityPeriod.Contains(day, payment.ValidFrom, payment.ValidTo) || !ValidityPeriod.Contains(day, person.ValidFrom, person.ValidTo))
                 throw LedgerPayload.Bad("取引日に有効な支払方法・所有人物を指定してください。", field);
         }
     }

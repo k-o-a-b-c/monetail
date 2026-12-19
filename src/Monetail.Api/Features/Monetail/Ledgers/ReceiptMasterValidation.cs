@@ -1,3 +1,4 @@
+using Monetail.Domain.Masters;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Api.Features.Monetail.Receipts;
 using Monetail.Api.Features.Monetail.Taxes;
@@ -33,7 +34,7 @@ public sealed partial class LedgerManagementService
         var people = await context.Set<LedgerPerson>().AsNoTracking().Where(row => row.LedgerId == ledger).ToDictionaryAsync(row => row.Id, token);
         var payment = await context.Set<LedgerPaymentMethod>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == input.PaymentMethodId, token) ?? throw Missing();
         if (!people.TryGetValue(payment.OwnerPersonId, out var owner)) throw Missing();
-        if (!InPeriod(day, payment.ValidFrom, payment.ValidTo) || !InPeriod(day, owner.ValidFrom, owner.ValidTo))
+        if (!ValidityPeriod.Contains(day, payment.ValidFrom, payment.ValidTo) || !ValidityPeriod.Contains(day, owner.ValidFrom, owner.ValidTo))
             throw ReceiptMasterError("paymentMethodId", prior?.Root.PaymentMethodId == input.PaymentMethodId);
         var periods = await context.Set<TaxRateHistory>().AsNoTracking().Select(row => new TaxRatePeriod(row.TaxCategoryCode, row.ValidFrom, row.ValidTo, row.Rate)).ToArrayAsync(token);
         var master = new ReceiptMasterData(categories.ToDictionary(pair => pair.Key, pair => pair.Value.IncomeExpense), periods);
@@ -53,7 +54,7 @@ public sealed partial class LedgerManagementService
             var group = input.Groups[i];
             var path = $"groups[{i}]";
             if (!categories.TryGetValue(group.CategoryId, out var category)) throw Missing();
-            if (!InPeriod(day, category.ValidFrom, category.ValidTo)) throw ReceiptMasterError(path + ".categoryId", prior?.Groups.Any(row => row.Id == group.Id && row.CategoryId == group.CategoryId) == true);
+            if (!ValidityPeriod.Contains(day, category.ValidFrom, category.ValidTo)) throw ReceiptMasterError(path + ".categoryId", prior?.Groups.Any(row => row.Id == group.Id && row.CategoryId == group.CategoryId) == true);
             if (common is not null && (common.Field == path || common.Field == path + ".details")) throw LedgerPayload.Bad(common.Message, common.Field);
             for (var j = 0; j < group.Details.Length; j++)
             {
@@ -77,7 +78,7 @@ public sealed partial class LedgerManagementService
                 {
                     var personId = detail.PersonIds[k];
                     if (!people.TryGetValue(personId, out var person)) throw Missing();
-                    if (!InPeriod(day, person.ValidFrom, person.ValidTo))
+                    if (!ValidityPeriod.Contains(day, person.ValidFrom, person.ValidTo))
                     {
                         var saved = prior?.Details.SingleOrDefault(row => row.Id == detail.Id);
                         var unchanged = saved is not null && prior!.People.Any(row => row.DetailId == saved.Id && row.PersonId == personId);
@@ -90,7 +91,6 @@ public sealed partial class LedgerManagementService
         return result;
     }
 
-    private static bool InPeriod(DateOnly day, DateOnly? from, DateOnly? to) => (from is null || from <= day) && (to is null || day <= to);
 
     private static LedgerApiFault ReceiptMasterError(string field, bool unchanged, string message = "取引日に有効なマスタを指定してください。") =>
         new(400, "invalid_input", message, field, reason: unchanged ? "master_changed" : null);
