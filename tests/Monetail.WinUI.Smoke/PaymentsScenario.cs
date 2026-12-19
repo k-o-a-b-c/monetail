@@ -169,7 +169,7 @@ public partial class App
         await Wait(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), name));
         name.SelectAll();
         var clipboard = new DataPackage();
-        clipboard.SetText("家\\r\\n賃  台帳");
+        clipboard.SetText("家\r\n賃  台帳");
         Clipboard.SetContent(clipboard);
         try
         {
