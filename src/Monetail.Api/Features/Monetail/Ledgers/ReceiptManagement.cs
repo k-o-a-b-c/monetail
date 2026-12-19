@@ -18,6 +18,9 @@ public sealed partial class LedgerManagementService
     public Task<object> GetReceiptAsync(Guid ledger, Guid id, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(ledger, actor, _ => true, async _ => await ReceiptInfoAsync(await ReceiptGraphAsync(ledger, id, token), token), token);
 
+    internal async Task RequireReceiptWriterAsync(Guid ledger, CurrentSession actor, CancellationToken token) =>
+        await RequireMemberAsync(ledger, actor, member => member.Role is LedgerRole.Admin or LedgerRole.Editor, token);
+
     public Task<object> WriteReceiptAsync(Guid ledger, Guid? id, JsonElement json, CurrentSession actor, CancellationToken token)
     {
         var owners = new HashSet<Guid>();

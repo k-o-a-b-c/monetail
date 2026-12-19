@@ -28,16 +28,35 @@ public static class ReceiptEndpoints
         routes.MapGet("/{receiptId}", async (string ledgerId, string receiptId, HttpContext http, LedgerManagementService service) =>
             Results.Ok(await service.GetReceiptAsync(ReceiptPayload.Uuid(ledgerId, "ledgerId"), ReceiptPayload.Uuid(receiptId, "receiptId"), http.GetCurrentSession(), http.RequestAborted)))
             .RequireRateLimiting(LedgerRateLimits.ReadPolicy);
-        routes.MapPost("", async (string ledgerId, HttpContext http, LedgerManagementService service) =>
-            Reply(http, ledgerId, await service.WriteReceiptAsync(ReceiptPayload.Uuid(ledgerId, "ledgerId"), null, await ReceiptPayload.ReadAsync(http), http.GetCurrentSession(), http.RequestAborted)))
-            .WithMetadata(new BusinessBodyPolicy(BusinessBody.NoSuccess)).RequireRateLimiting(LedgerRateLimits.WritePolicy);
-        routes.MapPut("/{receiptId}", async (string ledgerId, string receiptId, HttpContext http, LedgerManagementService service) =>
-            Reply(http, ledgerId, await service.WriteReceiptAsync(ReceiptPayload.Uuid(ledgerId, "ledgerId"), ReceiptPayload.Uuid(receiptId, "receiptId"), await ReceiptPayload.ReadAsync(http), http.GetCurrentSession(), http.RequestAborted)))
-            .WithMetadata(new BusinessBodyPolicy(BusinessBody.NoSuccess)).RequireRateLimiting(LedgerRateLimits.WritePolicy);
-        routes.MapDelete("/{receiptId}", async (string ledgerId, string receiptId, HttpContext http, LedgerManagementService service) =>
-            Reply(http, ledgerId, await service.DeleteReceiptAsync(ReceiptPayload.Uuid(ledgerId, "ledgerId"), ReceiptPayload.Uuid(receiptId, "receiptId"), await ReceiptPayload.ReadAsync(http), http.GetCurrentSession(), http.RequestAborted)))
-            .WithMetadata(new BusinessBodyPolicy(BusinessBody.NoSuccess)).RequireRateLimiting(LedgerRateLimits.WritePolicy);
+        var writes = routes.MapGroup("")
+            .WithMetadata(new BusinessBodyPolicy(BusinessBody.NoSuccess))
+            .RequireRateLimiting(LedgerRateLimits.WritePolicy);
+        writes.MapPost("", (string ledgerId, HttpContext http, LedgerManagementService service) =>
+            WriteAsync(ledgerId, null, http, service));
+        writes.MapPut("/{receiptId}", (string ledgerId, string receiptId, HttpContext http, LedgerManagementService service) =>
+            WriteAsync(ledgerId, receiptId, http, service));
+        writes.MapDelete("/{receiptId}", (string ledgerId, string receiptId, HttpContext http, LedgerManagementService service) =>
+            WriteAsync(ledgerId, receiptId, http, service));
     }
+
+    private static async Task<IResult> WriteAsync(string ledgerId, string? receiptId, HttpContext http, LedgerManagementService service)
+    {
+        var ledger = ReceiptPayload.Uuid(ledgerId, "ledgerId");
+        var id = receiptId is null ? (Guid?)null : ReceiptPayload.Uuid(receiptId, "receiptId");
+        var actor = http.GetCurrentSession();
+        var token = http.RequestAborted;
+        await service.RequireReceiptWriterAsync(ledger, actor, token);
+
+        if (http.Request.Query.Count != 0)
+            throw LedgerPayload.Bad("検索項目を確認してください。", http.Request.Query.Keys.First());
+
+        var json = await ReceiptPayload.ReadAsync(http);
+        var result = HttpMethods.IsDelete(http.Request.Method) && id is Guid deleteId
+            ? await service.DeleteReceiptAsync(ledger, deleteId, json, actor, token)
+            : await service.WriteReceiptAsync(ledger, id, json, actor, token);
+        return Reply(http, ledgerId, result);
+    }
+
     private static IResult Reply(HttpContext http, string ledger, object result)
     {
         var saved = (ReceiptWriteResult)result;
