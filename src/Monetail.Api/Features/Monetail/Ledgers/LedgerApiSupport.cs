@@ -131,6 +131,9 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
     private static LedgerApiFault Forbidden() => new(403, "forbidden", "この操作を行う権限がありません。");
     private static LedgerApiFault Conflict(object latest) => new(409, "revision_conflict", "ほかの操作で変更されています。最新の内容を確認してください。", latest: latest);
 
+    internal async Task RequireLedgerWriterAsync(Guid ledger, CurrentSession actor, CancellationToken token) =>
+        await RequireMemberAsync(ledger, actor, member => member.Role is LedgerRole.Admin or LedgerRole.Editor, token);
+
     private async Task<LedgerMember> RequireMemberAsync(Guid ledgerId, CurrentSession actor, Func<LedgerMember, bool> permission, CancellationToken token)
     {
         await RequireLoginAsync(actor, token);
