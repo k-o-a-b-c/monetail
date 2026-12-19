@@ -83,7 +83,10 @@ public sealed partial class ReceiptWriteApiTests
     public async Task BlankMemosAreNullInStorageReadsAndPostReplay()
     {
         await using var f = await RecordApiFixture.Create();
-        var input = f.Input(); input["memo"] = ""; Group(input)["memo"] = ""; Line(input)["memo"] = "";
+        var input = f.Input();
+        input["memo"] = " \r\n ";
+        Group(input)["memo"] = "\u2028";
+        Line(input)["memo"] = "\t\u0085 ";
         var id = await f.CreateReceipt(input);
         Assert.Equal(1L, f.App.Database.Scalar("SELECT COUNT(*) FROM ledger_receipts WHERE memo IS NULL"));
         Assert.Equal(1L, f.App.Database.Scalar("SELECT COUNT(*) FROM ledger_receipt_groups WHERE memo IS NULL"));

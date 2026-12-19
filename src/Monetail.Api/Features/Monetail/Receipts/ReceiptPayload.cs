@@ -1,3 +1,4 @@
+using Monetail.Domain.Text;
 using System.Globalization;
 using System.Text.Json;
 using Monetail.Api.Features.Monetail.Ledgers;
@@ -28,8 +29,8 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
         if (inclusion is < int.MinValue or > int.MaxValue) throw Bad("taxInclusionMode");
         var rounding = Text(root, "taxRoundingMode"); var intervalValue = Value(root, "recurrenceInterval");
         var interval = intervalValue.ValueKind == JsonValueKind.Null ? (long?)null : Integer(intervalValue, "recurrenceInterval");
-        var unit = Text(root, "recurrenceUnit", nullable: true); var memo = MemoText(root, "memo");
-        if (memo is { Length: > 100 }) throw Bad("memo");
+        var unit = Text(root, "recurrenceUnit", nullable: true);
+        var memo = MemoText(root, "memo");
         var groups = new List<ReceiptPayloadGroup>(); var index = 0;
         foreach (var value in Array(Value(root, "groups"), "groups"))
         {
@@ -37,7 +38,9 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
             Object(value, path, "groupId", "categoryId", "memo", "details");
             var groupId = OptionalId(value, "groupId", path, update);
             var category = Uuid(Value(value, "categoryId", path), path + ".categoryId");
-            var groupMemo = MemoText(value, "memo", path); var details = new List<ReceiptPayloadDetail>(); var j = 0;
+            var groupMemo = MemoText(value, "memo", path);
+            var details = new List<ReceiptPayloadDetail>();
+            var j = 0;
             foreach (var line in Array(Value(value, "details", path), path + ".details"))
             {
                 var field = $"{path}.details[{j++}]";
@@ -108,7 +111,13 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
     }
     // メモの未入力と空文字は同義。空白のみの文字列は保持する。
     internal static string? NormalizeMemo(string? memo) => memo is "" ? null : memo;
-    private static string? MemoText(JsonElement value, string key, string path = "") => NormalizeMemo(Text(value, key, path, nullable: true));
+    private static string? MemoText(JsonElement value, string key, string path = "")
+    {
+        if (SavedText.TryNormalize(Text(value, key, path, nullable: true), required: false, out var memo))
+            return memo;
+
+        throw Bad(path.Length == 0 ? key : path + "." + key);
+    }
     private static IEnumerable<JsonElement> Array(JsonElement value, string path) => value.ValueKind == JsonValueKind.Array ? value.EnumerateArray() : throw Bad(path);
     private static long Integer(JsonElement value, string path) => value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var result) ? result : throw Bad(path);
     private static LedgerApiFault Bad(string? field) => LedgerPayload.Bad("入力項目・型を確認してください。", field);
