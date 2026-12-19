@@ -26,7 +26,7 @@ public sealed partial class TransferUpdateApiTests
     [InlineData("requestId", "\"00000000-0000-7000-8000-000000000001\"")]
     [InlineData("amount", "0")] [InlineData("amount", "2147483648")] [InlineData("amount", "1.0")] [InlineData("amount", "\"1\"")]
     [InlineData("transactionAt", "\"2026-11-10T12:34:56Z\"")] [InlineData("transactionAt", "\"2026-02-29T00:00:00\"")]
-    [InlineData("name", "\"　 \\t\"")] [InlineData("memo", "\"a\\nb\"")] [InlineData("fromPaymentMethodId", "\"bad\"")]
+    [InlineData("name", "\"　 \\t\"")] [InlineData("memo", "false")] [InlineData("fromPaymentMethodId", "\"bad\"")]
     public async Task TransferUpdateUsesPostScalarValidationAndV4Revision(string field, string raw)
     {
         await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var input = await TransferUpdateInput(f, path); input[field] = JsonNode.Parse(raw); var before = f.Snapshot();
