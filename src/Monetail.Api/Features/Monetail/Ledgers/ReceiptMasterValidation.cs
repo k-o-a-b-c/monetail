@@ -3,31 +3,16 @@ using Microsoft.EntityFrameworkCore;
 using Monetail.Api.Features.Monetail.Receipts;
 using Monetail.Api.Features.Monetail.Taxes;
 using ParsedReceipt = Monetail.Domain.Receipts.ParsedReceipt;
-using SharedReceiptValidation = Monetail.Domain.Receipts.ReceiptValidation;
 using TaxRatePeriod = Monetail.Domain.Receipts.TaxRatePeriod;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
 public sealed partial class LedgerManagementService
 {
-    private static (ReceiptAmounts Amounts, ParsedReceipt Parsed) CalculateReceiptForSave(ReceiptCalculationInput input, ReceiptMasterData master)
+    private async Task<ReceiptAmounts?> ValidateReceiptMastersAsync(Guid ledger, ReceiptPayload input, ReceiptGraph? old,
+        ParsedReceipt parsed, bool calculate, CancellationToken token)
     {
-        var amounts = ReceiptValidation.ValidateForSave(input, master, out var parsed);
-        return (amounts, parsed);
-    }
-
-    private async Task<TResult> ValidateReceiptAsync<TResult>(Guid ledger, ReceiptPayload input, ReceiptGraph? old,
-        Func<ReceiptCalculationInput, ReceiptMasterData, TResult> validate, CancellationToken token)
-    {
-        DateTime at;
-        try
-        {
-            at = SharedReceiptValidation.ParseHeader(input.Calculation);
-        }
-        catch (ReceiptValidationException error)
-        {
-            throw LedgerPayload.Bad(error.Message, error.Field);
-        }
+        var at = parsed.TransactionAt;
         var day = DateOnly.FromDateTime(at);
         var prior = old?.Root.TransactionAt.Date == at.Date ? old : null;
         var categories = await context.Set<LedgerCategory>().AsNoTracking().Where(row => row.LedgerId == ledger).ToDictionaryAsync(row => row.Id, token);
@@ -40,10 +25,12 @@ public sealed partial class LedgerManagementService
         var master = new ReceiptMasterData(categories.ToDictionary(pair => pair.Key, pair => pair.Value.IncomeExpense), periods);
         // 金額・費用区分・税率の共通検証を使用し、DB参照の有効期間/所属と最初のfieldを統合する。
         ReceiptValidationException? common = null;
-        TResult result = default!;
+        ReceiptAmounts? result = null;
         try
         {
-            result = validate(input.Calculation, master);
+            ReceiptValidation.ValidateMasters(input.Calculation, parsed, master);
+            if (calculate)
+                result = Monetail.Domain.Receipts.ReceiptCalculator.CalculateParsed(parsed);
         }
         catch (ReceiptValidationException error)
         {

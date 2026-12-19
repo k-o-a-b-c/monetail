@@ -15,8 +15,23 @@ public static class ReceiptValidation
         return Shared.ReceiptCalculator.Calculate(input, out receipt, new MasterChecks(masters));
     }
 
-    internal static Shared.ParsedReceipt ParseForCommit(ReceiptCalculationInput input, ReceiptMasterData masters) =>
-        Shared.ReceiptValidation.Parse(input, new MasterChecks(masters));
+    internal static void ValidateMasters(ReceiptCalculationInput input, Shared.ParsedReceipt parsed, ReceiptMasterData masters)
+    {
+        var checks = new MasterChecks(masters);
+        checks.Initialize(DateOnly.FromDateTime(parsed.TransactionAt));
+        for (var i = 0; i < parsed.Groups.Count; i++)
+        {
+            var group = parsed.Groups[i];
+            var path = $"groups[{i}]";
+            checks.ValidateCategory(group.CategoryId, path + ".categoryId");
+            for (var j = 0; j < group.Details.Count; j++)
+            {
+                var field = $"{path}.details[{j}]";
+                checks.ValidateTaxRate(group.Details[j].TaxRate, field + ".taxRate");
+                checks.ValidateExpenseType(group.CategoryId, input.Groups[i].Details[j].ExpenseType, field + ".expenseType");
+            }
+        }
+    }
 
     private sealed class MasterChecks(ReceiptMasterData masters) : Shared.IReceiptValidationChecks
     {
