@@ -31,7 +31,7 @@ public sealed partial class ReceiptSuggestionsApiTests
         Assert.Equal(role is "Viewer" or "unmapped" ? 0 : 1, interception.PaymentQueries);
         if (status == 200)
         {
-            Keys(result, "paymentMethodId", "taxInclusionMode", "taxRoundingMode"); Assert.Null(result["paymentMethodId"]);
+            Keys(result, "shopLocation", "paymentMethodId", "taxInclusionMode", "taxRoundingMode"); Assert.Null(result["paymentMethodId"]);
             Assert.Equal(1, result["taxInclusionMode"]!.GetValue<int>()); Assert.Equal("half_up", result["taxRoundingMode"]!.GetValue<string>());
         }
         else { Assert.False(result.ContainsKey("paymentMethodId")); Assert.False(result.ContainsKey("taxInclusionMode")); Assert.Equal(before, f.Snapshot()); }
@@ -71,12 +71,12 @@ public sealed partial class ReceiptSuggestionsApiTests
     public async Task HistoryAnonymousExpiredAndNonmemberCannotReadEitherEndpoint()
     {
         await using var f = await RecordApiFixture.Create(); HistoryReceipt(f, 1, "店舗"); using var anonymous = f.App.Client();
-        foreach (var suffix in new[] { "receipt-suggestions?kind=shopName", "receipt-autofill?" + AutofillQuery() })
+        foreach (var suffix in new[] { "receipts/suggestions?kind=shopName", "receipts/autofill?" + AutofillQuery() })
         { using var denied = await anonymous.GetAsync($"/ledgers/{D(f.Ledger)}/" + suffix); Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode); }
         f.App.Database.Execute("DELETE FROM ledger_members");
         foreach (var (operation, query) in new[] { ("suggestions", "kind=shopName"), ("autofill", AutofillQuery()) })
         { var result = await HistoryGet(f, operation, query, 404); Assert.False(result.ContainsKey("suggestions")); Assert.False(result.ContainsKey("taxInclusionMode")); }
-        f.App.Time.Advance(TimeSpan.FromDays(15)); using var expired = await f.Client.GetAsync($"/ledgers/{D(f.Ledger)}/receipt-autofill?" + AutofillQuery()); Assert.Equal(HttpStatusCode.Unauthorized, expired.StatusCode);
+        f.App.Time.Advance(TimeSpan.FromDays(15)); using var expired = await f.Client.GetAsync($"/ledgers/{D(f.Ledger)}/receipts/autofill?" + AutofillQuery()); Assert.Equal(HttpStatusCode.Unauthorized, expired.StatusCode);
     }
 
     [Fact]

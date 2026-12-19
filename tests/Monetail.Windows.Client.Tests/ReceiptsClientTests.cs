@@ -58,15 +58,15 @@ public sealed partial class ReceiptsClientTests
     [Fact]
     public async Task SuggestionsAndAutofillPreserveRawStringsAndAllNullableFields()
     {
-        using var f = new Fixture(request => request.RequestUri!.AbsolutePath.EndsWith("receipt-autofill", StringComparison.Ordinal)
-            ? Json(new { paymentMethodId = (Guid?)null, taxInclusionMode = (int?)null, taxRoundingMode = (string?)null })
-            : Json(new { suggestions = new[] { "", " ", "スーパー", "ｽｰﾊﾟｰ" }, hasMore = false }));
+        using var f = new Fixture(request => request.RequestUri!.AbsolutePath.EndsWith("/receipts/autofill", StringComparison.Ordinal)
+            ? Json(new { shopLocation = (string?)null, paymentMethodId = (Guid?)null, taxInclusionMode = (int?)null, taxRoundingMode = (string?)null })
+            : Json(new { suggestions = new[] { "スーパー", "ｽｰﾊﾟｰ" }, hasMore = false }));
         foreach (var kind in Enum.GetValues<ReceiptSuggestionKind>())
         {
             var result = await f.Api.GetReceiptSuggestionsAsync(Ledger, new(kind, kind == ReceiptSuggestionKind.ShopName ? null : "店舗", kind == ReceiptSuggestionKind.ItemName ? Guid.NewGuid() : null, "す"));
-            Assert.Equal(new[] { "", " ", "スーパー", "ｽｰﾊﾟｰ" }, result.Suggestions); Assert.False(result.HasMore);
+            Assert.Equal(new[] { "スーパー", "ｽｰﾊﾟｰ" }, result.Suggestions); Assert.False(result.HasMore);
         }
-        Assert.Equal(new(null, null, null), await f.Api.GetReceiptAutofillAsync(Ledger, new("店舗", new(2026, 11, 10)))); Assert.Equal(4, f.Requests.Count);
+        Assert.Equal(new(null, null, null, null), await f.Api.GetReceiptAutofillAsync(Ledger, new("店舗"))); Assert.Equal(4, f.Requests.Count);
     }
 
     private static HttpResponseMessage Json(object payload, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(payload) };

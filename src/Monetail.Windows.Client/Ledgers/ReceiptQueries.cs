@@ -72,7 +72,10 @@ public sealed record ReceiptSuggestionQuery
             throw new ReceiptInputException("kind", "候補の種類に対応する条件を指定してください。");
         if (kind != ReceiptSuggestionKind.ShopName && string.IsNullOrEmpty(shopName)) throw new ReceiptInputException("shopName", "店名を指定してください。");
         if (kind == ReceiptSuggestionKind.ItemName) ReceiptQueries.Id(categoryId ?? Guid.Empty, "categoryId");
-        ReceiptQueries.Text(shopName, "shopName"); ReceiptQueries.Text(q, "q"); Kind = kind; ShopName = shopName; CategoryId = categoryId; Q = q;
+        Kind = kind;
+        ShopName = shopName;
+        CategoryId = categoryId;
+        Q = q;
     }
     internal string Query => ReceiptQueries.Encode(("kind", Kind switch { ReceiptSuggestionKind.ShopName => "shopName", ReceiptSuggestionKind.ShopLocation => "shopLocation", _ => "itemName" }),
         ("shopName", ShopName), ("categoryId", CategoryId?.ToString("D")), ("q", Q));
@@ -81,18 +84,19 @@ public sealed record ReceiptSuggestionQuery
 public sealed record ReceiptAutofillQuery
 {
     public string ShopName { get; }
-    public DateOnly TransactionDate { get; }
-    public ReceiptAutofillQuery(string shopName, DateOnly transactionDate)
+    public ReceiptAutofillQuery(string shopName)
     {
-        if (shopName is null) throw new ReceiptInputException("shopName", "店名を指定してください。");
-        ReceiptQueries.Text(shopName, "shopName"); ShopName = shopName; TransactionDate = transactionDate;
+        if (string.IsNullOrEmpty(shopName))
+            throw new ReceiptInputException("shopName", "店名を指定してください。");
+
+        ShopName = shopName;
     }
-    internal string Query => ReceiptQueries.Encode(("shopName", ShopName), ("transactionDate", TransactionDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
+
+    internal string Query => ReceiptQueries.Encode(("shopName", ShopName));
 }
 
 internal static class ReceiptQueries
 {
     internal static void Id(Guid id, string field) { if (id == Guid.Empty) throw new ReceiptInputException(field, "有効なIDを指定してください。"); }
-    internal static void Text(string? text, string field) { if (text?.Length > 100) throw new ReceiptInputException(field, "100文字以内で指定してください。"); }
     internal static string Encode(params (string Key, string? Value)[] fields) => string.Join("&", fields.Where(f => f.Value is not null).Select(f => f.Key + "=" + Uri.EscapeDataString(f.Value!)));
 }

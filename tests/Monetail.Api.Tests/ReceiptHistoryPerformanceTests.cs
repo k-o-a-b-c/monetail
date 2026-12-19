@@ -34,7 +34,7 @@ public sealed partial class RecordQueryPerformanceTests
             ("locations-search","suggestions","kind=shopLocation&shopName=" + Uri.EscapeDataString("店舗001") + "&q=" + Uri.EscapeDataString("所在地")),
             ("items-empty","suggestions","kind=itemName&shopName=" + Uri.EscapeDataString("店舗001") + "&categoryId=" + D(f.Category)),
             ("items-no-match","suggestions","kind=itemName&shopName=" + Uri.EscapeDataString("店舗001") + "&categoryId=" + D(f.Category) + "&q=" + new string('a', 100)),
-            ("autofill","autofill","shopName=" + Uri.EscapeDataString("店舗001") + "&transactionDate=2026-11-10")
+            ("autofill","autofill","shopName=" + Uri.EscapeDataString("店舗001"))
         };
         Console.WriteLine("Receipt history performance: 10000 receipts / 100000 details, 5 real HTTP samples per condition.");
         foreach (var sample in samples)
