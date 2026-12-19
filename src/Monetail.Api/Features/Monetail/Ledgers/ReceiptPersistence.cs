@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Monetail.Api.Features.Monetail.Receipts;
+using ReceiptGroupCategory = Monetail.Domain.Receipts.ReceiptGroupCategory;
 using ParsedReceipt = Monetail.Domain.Receipts.ParsedReceipt;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
@@ -8,17 +9,22 @@ public sealed partial class LedgerManagementService
 {
     private static void ValidateReceiptIds(ReceiptPayload input, ReceiptGraph? old)
     {
-        var groupIds = new HashSet<Guid>(); var detailIds = new HashSet<Guid>();
+        var groupIds = new HashSet<Guid>();
+        var detailIds = new HashSet<Guid>();
         for (var i = 0; i < input.Groups.Length; i++)
         {
-            var group = input.Groups[i]; var path = $"groups[{i}]";
+            var group = input.Groups[i];
+            var path = $"groups[{i}]";
+            LedgerReceiptGroup? storedGroup = null;
             if (group.Id is not null)
             {
                 if (!groupIds.Add(group.Id.Value)) throw LedgerPayload.Bad("科目グループIDを重複なく指定してください。", path + ".groupId");
-                if (old is null || !old.Groups.Any(g => g.Id == group.Id)) throw Missing();
+                storedGroup = old?.Groups.SingleOrDefault(g => g.Id == group.Id) ?? throw Missing();
             }
             var sameCategory = old?.Groups.SingleOrDefault(g => g.CategoryId == group.CategoryId);
             if (sameCategory is not null && sameCategory.Id != group.Id) throw LedgerPayload.Bad("既存の科目グループIDを指定してください。", path + ".groupId");
+            if (storedGroup is not null && !ReceiptGroupCategory.CanKeepGroupId(storedGroup.CategoryId, group.CategoryId))
+                throw LedgerPayload.Bad("既存の科目グループの科目は変更できません。", path + ".categoryId");
             for (var j = 0; j < group.Details.Length; j++)
             {
                 var detail = group.Details[j];

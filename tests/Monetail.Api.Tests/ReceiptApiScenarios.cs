@@ -56,6 +56,26 @@ public sealed partial class ReceiptWriteApiTests
         Assert.Equal(group ? "groups[1].groupId" : "groups[0].details[1].detailId", error["field"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
     }
 
+    [Theory]
+    [InlineData(false, 400, "invalid_input", "groups[0].categoryId")]
+    [InlineData(true, 409, "revision_conflict", null)]
+    public async Task ExistingGroupCannotChangeCategory(bool stale, int status, string code, string? field)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var id = await f.CreateReceipt(f.Input());
+        var update = f.Update(await f.Get(id));
+        Group(update)["categoryId"] = D(f.OtherCategory);
+        if (stale)
+            update["revision"] = Guid.NewGuid().ToString("D");
+        var before = f.Snapshot();
+
+        var error = (await f.Call("PUT", update, status, "/" + id))!;
+
+        Assert.Equal(code, error["code"]!.GetValue<string>());
+        Assert.Equal(field, error["field"]?.GetValue<string>());
+        Assert.Equal(before, f.Snapshot());
+    }
+
     [Fact]
     public async Task SnapshotUpdateAddsDeletesMovesAndPreservesExistingChildIds()
     {
