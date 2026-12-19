@@ -579,6 +579,25 @@ public sealed class LedgerManagementTests
     }
 
     [Theory]
+    [InlineData("POST")]
+    [InlineData("DELETE")]
+    public async Task PersonCompositionRollsBackWhenOrderVersionCannotBeSaved(string method)
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var owner = await LoginAsync(app);
+        var id = await LedgerAsync(owner);
+        var person = await PersonAsync(owner, id, "父");
+        app.Database.Execute("CREATE TRIGGER ignore_order BEFORE UPDATE OF people_order_revision ON ledgers BEGIN SELECT RAISE(IGNORE); END");
+        var before = app.Database.Snapshot(app.Database.Tables());
+        var result = method == "POST"
+            ? await Call(owner, method, $"/ledgers/{id}/people", new { requestId = Guid.NewGuid(), name = "母" }, HttpStatusCode.ServiceUnavailable)
+            : await Call(owner, method, $"/ledgers/{id}/people/{person.GetProperty("personId").GetString()}",
+                new { revision = Revision(person) }, HttpStatusCode.ServiceUnavailable);
+        Assert.Equal("store_unavailable", Code(result));
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task PersonDeletionDistinguishesIncomingReferencesFromStoreFailure(bool referenced)

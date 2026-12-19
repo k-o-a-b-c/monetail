@@ -106,8 +106,13 @@ public sealed partial class LedgerManagementService
             return await PeopleAsync(id, actor, token);
         }, token);
 
-    private async Task ChangeOrderVersionAsync(Guid ledgerId, CancellationToken token) =>
-        (await context.Set<Ledger>().SingleAsync(row => row.Id == ledgerId, token)).PeopleOrderRevision = Version();
+    private async Task ChangeOrderVersionAsync(Guid ledgerId, CancellationToken token)
+    {
+        var count = await context.Set<Ledger>().Where(row => row.Id == ledgerId)
+            .ExecuteUpdateAsync(set => set.SetProperty(row => row.PeopleOrderRevision, Version()), token);
+        if (count != 1)
+            throw new InvalidOperationException("人物の順序版を保存できませんでした。");
+    }
 
     private static PersonInfo Person(LedgerPerson person) => new(person.Id.ToString("N"), person.Name, person.ValidFrom, person.ValidTo, person.DisplayOrder, person.Revision.ToString("N"));
     private static string PersonName(string value)
