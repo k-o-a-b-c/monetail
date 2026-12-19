@@ -12,6 +12,7 @@
     "Monetail.Api.Tests.SelfRegistrationTests",
     "Monetail.Api.Tests.SessionLifetimeTests",
     "Monetail.Api.Tests.TransferDeleteApiTests",
+    "Monetail.Api.Tests.RecordDetailQueryTests",
     "Monetail.Api.Tests.TransferDetailApiTests"
   ],
   "2": [

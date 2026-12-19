@@ -15,8 +15,12 @@ public sealed partial class LedgerManagementService
     private static Guid ReceiptId() => Guid.CreateVersion7();
     private static string D(Guid id) => id.ToString("D");
 
-    public Task<object> GetReceiptAsync(Guid ledger, Guid id, CurrentSession actor, CancellationToken token) =>
-        InLedgerAsync(ledger, actor, _ => true, async _ => await ReceiptInfoAsync(await ReceiptGraphAsync(ledger, id, token), token), token);
+    public Task<object> GetReceiptAsync(Guid ledger, Guid id, IQueryCollection query, CurrentSession actor, CancellationToken token) =>
+        InLedgerAsync(ledger, actor, _ => true, async _ =>
+        {
+            LedgerPayload.RequireEmptyQuery(query);
+            return await ReceiptInfoAsync(await ReceiptGraphAsync(ledger, id, token), token);
+        }, token);
 
     public Task<object> WriteReceiptAsync(Guid ledger, Guid? id, JsonElement json, CurrentSession actor, CancellationToken token)
     {

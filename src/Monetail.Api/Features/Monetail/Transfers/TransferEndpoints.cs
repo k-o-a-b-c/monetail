@@ -56,7 +56,7 @@ public static class TransferEndpoints
         }).WithMetadata(new BusinessBodyPolicy(BusinessBody.NoSuccess)).RequireRateLimiting(LedgerRateLimits.WritePolicy);
         routes.MapGet("/{transferId}", async (string ledgerId, string transferId, HttpContext http, LedgerManagementService service) =>
             Results.Ok(await service.GetTransferAsync(ReceiptPayload.Uuid(ledgerId, "ledgerId"), ReceiptPayload.Uuid(transferId, "transferId"),
-                http.GetCurrentSession(), http.RequestAborted)))
+                http.Request.Query, http.GetCurrentSession(), http.RequestAborted)))
             .RequireRateLimiting(LedgerRateLimits.ReadPolicy);
     }
 
@@ -64,8 +64,7 @@ public static class TransferEndpoints
         LedgerManagementService service, string[] allowed)
     {
         await service.RequireLedgerWriterAsync(ledger, actor, http.RequestAborted);
-        if (http.Request.Query.Count != 0)
-            throw LedgerPayload.Bad("検索項目を確認してください。", http.Request.Query.Keys.First());
+        LedgerPayload.RequireEmptyQuery(http.Request.Query);
 
         return await LedgerPayload.ReadAsync(http, allowed);
     }

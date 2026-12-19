@@ -26,7 +26,7 @@ public static class ReceiptEndpoints
             Results.Ok(await service.ListReceiptsAsync(ReceiptPayload.Uuid(ledgerId, "ledgerId"), http.Request.Query, protection, http.GetCurrentSession(), http.RequestAborted)))
             .RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         routes.MapGet("/{receiptId}", async (string ledgerId, string receiptId, HttpContext http, LedgerManagementService service) =>
-            Results.Ok(await service.GetReceiptAsync(ReceiptPayload.Uuid(ledgerId, "ledgerId"), ReceiptPayload.Uuid(receiptId, "receiptId"), http.GetCurrentSession(), http.RequestAborted)))
+            Results.Ok(await service.GetReceiptAsync(ReceiptPayload.Uuid(ledgerId, "ledgerId"), ReceiptPayload.Uuid(receiptId, "receiptId"), http.Request.Query, http.GetCurrentSession(), http.RequestAborted)))
             .RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         var writes = routes.MapGroup("")
             .WithMetadata(new BusinessBodyPolicy(BusinessBody.NoSuccess))
@@ -47,8 +47,7 @@ public static class ReceiptEndpoints
         var token = http.RequestAborted;
         await service.RequireLedgerWriterAsync(ledger, actor, token);
 
-        if (http.Request.Query.Count != 0)
-            throw LedgerPayload.Bad("検索項目を確認してください。", http.Request.Query.Keys.First());
+        LedgerPayload.RequireEmptyQuery(http.Request.Query);
 
         var json = await ReceiptPayload.ReadAsync(http);
         var result = HttpMethods.IsDelete(http.Request.Method) && id is Guid deleteId
