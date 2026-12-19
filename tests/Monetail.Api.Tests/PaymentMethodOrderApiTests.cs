@@ -191,6 +191,62 @@ public sealed partial class PaymentMethodApiTests
         await Order(f, actual, revision, 409);
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task OrderAndCompositionRespectTheFirstCommittedRequest(bool add, bool orderFirst)
+    {
+        await using var f = await Fixture.Create();
+        var first = await f.Payment();
+        var second = await f.Payment("カード");
+        var third = await f.Payment("電子マネー");
+        var a = PaymentId(first);
+        var b = PaymentId(second);
+        var c = PaymentId(third);
+        var createdOther = await f.Call("POST", new { requestId = Guid.NewGuid(), ownerPersonId = f.Other, name = "他の人の口座" }, 201);
+        var otherId = createdOther.GetProperty("paymentMethodId").GetString()!;
+        var other = createdOther.GetProperty("paymentMethods").EnumerateArray().Single(row => PaymentId(row) == otherId);
+        var revision = f.OwnerVersion();
+        var otherVersion = f.OwnerVersion(f.Other);
+
+        if (orderFirst)
+        {
+            await Order(f, [c, a, b], revision);
+            Assert.NotEqual(revision, f.OwnerVersion());
+        }
+
+        var beforeComposition = f.OwnerVersion();
+        var composition = add
+            ? await f.Call("POST", new { requestId = Guid.NewGuid(), ownerPersonId = f.Owner, name = "銀行" }, 201)
+            : await f.Call("DELETE", new { revision = Revision(first) }, suffix: Path(first));
+        Assert.NotEqual(beforeComposition, f.OwnerVersion());
+        var desired = orderFirst ? new[] { c, a, b } : new[] { a, b, c };
+        var expected = add
+            ? desired.Append(composition.GetProperty("paymentMethodId").GetString()!).ToArray()
+            : desired.Where(id => id != a).ToArray();
+
+        if (!orderFirst)
+        {
+            var beforeRejectedOrder = f.Snapshot();
+            var conflict = await Order(f, [c, a, b], revision, 409);
+            AssertOrderLatest(conflict, f.Owner, f.OwnerVersion(), expected);
+            Assert.Equal(beforeRejectedOrder, f.Snapshot());
+        }
+
+        var rows = (await f.Call("GET")).GetProperty("paymentMethods").EnumerateArray().ToArray();
+        var own = rows.Where(row => PaymentId(row) != otherId).ToArray();
+        Assert.Equal(expected, own.Select(PaymentId));
+        var positions = add ? new[] { 0, 1, 2, 3 } : orderFirst ? new[] { 0, 2 } : new[] { 1, 2 };
+        Assert.Equal(positions, own.Select(row => row.GetProperty("displayOrder").GetInt32()));
+        foreach (var prior in new[] { first, second, third }.Where(row => add || PaymentId(row) != a))
+            Assert.Equal(Revision(prior), Revision(own.Single(row => PaymentId(row) == PaymentId(prior))));
+
+        Assert.Equal(other.GetRawText(), rows.Single(row => PaymentId(row) == otherId).GetRawText());
+        Assert.Equal(otherVersion, f.OwnerVersion(f.Other));
+    }
+
     [Fact]
     public async Task OrderDbConditionRejectsWriteEvenWhenLoadedVersionMatched()
     {
