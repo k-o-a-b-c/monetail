@@ -1,6 +1,6 @@
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;
+using Monetail.Domain.Masters;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
@@ -13,22 +13,14 @@ public sealed partial class LedgerManagementService
             var current = await context.Set<Ledger>().AsNoTracking().Where(row => row.Id == id)
                 .Select(row => row.CategoryOrderRevision).SingleAsync(token);
             if (current != revision) throw Conflict(await CategoriesAsync(id, actor, token));
-            if (input.Value("categoryIds").ValueKind != JsonValueKind.Array)
-                throw LedgerPayload.Bad("科目の一覧を指定してください。", "categoryIds");
-            var ids = new List<Guid>();
-            foreach (var value in input.Value("categoryIds").EnumerateArray())
-            {
-                if (value.ValueKind != JsonValueKind.String || !Guid.TryParse(value.GetString(), out var key) || key == Guid.Empty)
-                    throw LedgerPayload.Bad("科目の一覧を確認してください。", "categoryIds");
-                ids.Add(key);
-            }
+            var ids = input.UuidList("categoryIds", "科目の一覧を指定してください。", "科目の一覧を確認してください。");
             var rows = await context.Set<LedgerCategory>().Where(row => row.LedgerId == id)
                 .OrderBy(row => row.DisplayOrder).ThenBy(row => row.Id).ToArrayAsync(token);
-            if (ids.Count != rows.Length || ids.Distinct().Count() != ids.Count ||
-                !ids.ToHashSet().SetEquals(rows.Select(row => row.Id)))
+            var decision = MasterOrder.Evaluate(rows.Select(row => row.Id).ToArray(), ids);
+            if (decision == MasterOrderDecision.Invalid)
                 throw LedgerPayload.Bad("現在の全科目を重複なく指定してください。", "categoryIds");
             await RequireMemberAsync(id, actor, CategoryAdmin, token);
-            if (rows.Select(row => row.Id).SequenceEqual(ids))
+            if (decision == MasterOrderDecision.Unchanged)
                 return await CategoriesAsync(id, actor, token);
             var count = await context.Set<Ledger>().Where(row => row.Id == id && row.CategoryOrderRevision == revision)
                 .ExecuteUpdateAsync(set => set.SetProperty(row => row.CategoryOrderRevision, Version()), token);

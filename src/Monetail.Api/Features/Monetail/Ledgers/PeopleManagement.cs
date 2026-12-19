@@ -1,8 +1,8 @@
-using System.Text.Json;
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;
+using Monetail.Domain.Masters;
 using Monetail.Api.Features.Monetail.Operations;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
@@ -90,20 +90,13 @@ public sealed partial class LedgerManagementService
         {
             var ledger = await context.Set<Ledger>().SingleAsync(row => row.Id == id, token);
             if (ledger.PeopleOrderRevision != input.Uuid("revision")) throw Conflict(await PeopleAsync(id, actor, token));
-            if (input.Value("personIds").ValueKind != JsonValueKind.Array) throw LedgerPayload.Bad("人物の一覧を指定してください。", "personIds");
-            var ids = new List<Guid>();
-            foreach (var value in input.Value("personIds").EnumerateArray())
-            {
-                if (value.ValueKind != JsonValueKind.String || !Guid.TryParse(value.GetString(), out var key) || key == Guid.Empty)
-                    throw LedgerPayload.Bad("人物の一覧を確認してください。", "personIds");
-                ids.Add(key);
-            }
+            var ids = input.UuidList("personIds", "人物の一覧を指定してください。", "人物の一覧を確認してください。");
             var people = await context.Set<LedgerPerson>().Where(row => row.LedgerId == id).ToArrayAsync(token);
-            if (ids.Count != people.Length || ids.Distinct().Count() != ids.Count ||
-                !ids.ToHashSet().SetEquals(people.Select(row => row.Id)))
+            var currentOrder = people.OrderBy(person => person.DisplayOrder).ThenBy(person => person.Id).Select(person => person.Id).ToArray();
+            var decision = MasterOrder.Evaluate(currentOrder, ids);
+            if (decision == MasterOrderDecision.Invalid)
                 throw LedgerPayload.Bad("現在の全人物を重複なく指定してください。", "personIds");
-            if (ids.SequenceEqual(people.OrderBy(person => person.DisplayOrder)
-                .ThenBy(person => person.Id).Select(person => person.Id)))
+            if (decision == MasterOrderDecision.Unchanged)
                 return await PeopleAsync(id, actor, token);
 
             var positions = ids.Select((key, index) => (key, index)).ToDictionary(value => value.key, value => value.index);
