@@ -35,7 +35,7 @@ public sealed partial class LedgerManagementService
     {
         var r = old.Root;
         var c = input.Calculation;
-        if (r.TransactionAt != parsed.TransactionAt || r.ShopName != c.ShopName || r.ShopLocation != c.ShopLocation || r.PaymentMethodId != input.PaymentMethodId ||
+        if (r.TransactionAt != parsed.TransactionAt || r.ShopName != c.ShopName || (r.ShopLocation is "" ? null : r.ShopLocation) != c.ShopLocation || r.PaymentMethodId != input.PaymentMethodId ||
             r.TaxInclusionMode != inclusion || r.TaxRoundingMode != rounding || r.RecurrenceInterval != c.RecurrenceInterval ||
             r.RecurrenceUnit != recurrence || ReceiptPayload.NormalizeMemo(r.Memo) != input.Memo || old.Groups.Length != input.Groups.Length || old.Details.Length != input.Groups.Sum(g => g.Details.Length)) return false;
         for (var i = 0; i < input.Groups.Length; i++)
