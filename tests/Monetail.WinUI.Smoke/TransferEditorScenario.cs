@@ -27,6 +27,28 @@ public partial class App
         if (!target.Focus(FocusState.Keyboard)) throw new InvalidOperationException("振替入力へフォーカスできません: " + target.Name);
         await Wait(() => ReferenceEquals(FocusManager.GetFocusedElement(target.XamlRoot), target));
     }
+    private async Task PasteSavedInput(TextBox input, string raw, string expected)
+    {
+        await ActivateReceiptInputWindowAsync();
+        await FocusTransferControl(input);
+        input.SelectAll();
+        var data = new DataPackage();
+        data.SetText(raw);
+        Clipboard.SetContent(data);
+        try
+        {
+            await PressReceiptKey(0x56, 0x11);
+            await Wait(() => input.Text == expected);
+        }
+        catch (OperationCanceledException error)
+        {
+            throw new InvalidOperationException($"実Ctrl+Vの結果が不一致: input={input.Name}; text={JsonSerializer.Serialize(input.Text)}", error);
+        }
+        finally
+        {
+            Clipboard.Clear();
+        }
+    }
     private async Task TypeTransferName(FrameworkElement root, string text)
     {
         var box = Find<AutoSuggestBox>(root, "TransferName");
@@ -145,9 +167,9 @@ public partial class App
                 await FocusTransferControl(memo);
                 await PressReceiptKey(0x56, 0x11);
                 await Settle();
-                await Wait(() => memo.Text == "前" && editor.Draft.Memo == "前");
-                Check(memo.Text == "前" && editor.Draft.Memo == "前" && editor.HasUnsavedChanges && !memo.AcceptsReturn && memo.TextWrapping == TextWrapping.NoWrap, "CR/LF貼り付けは承認済みの標準1行TextBox動作で1行目を反映");
-                Check(Find<Button>(root, "TransferSave").IsEnabled && Find<TextBlock>(root, "TransferValidity").Visibility == Visibility.Collapsed && server.Writes.Count == 0 && await Clipboard.GetContent().GetTextAsync() == raw, "標準貼り付け後の1行は保存可能・自動送信なし、クリップボードの元文字列は変更しない");
+                await Wait(() => memo.Text == "前後" && editor.Draft.Memo == "前後");
+                Check(memo.Text == "前後" && editor.Draft.Memo == "前後" && editor.HasUnsavedChanges && !memo.AcceptsReturn && memo.TextWrapping == TextWrapping.NoWrap, "CR/LF貼り付けは1行入力を維持して全行を反映");
+                Check(Find<Button>(root, "TransferSave").IsEnabled && Find<TextBlock>(root, "TransferValidity").Visibility == Visibility.Collapsed && server.Writes.Count == 0 && await Clipboard.GetContent().GetTextAsync() == raw, "全行の連結後も保存可能・自動送信なし、クリップボードの元文字列は変更しない");
                 memo.Text = "";
                 await Wait(() => editor.Draft.Memo is null);
                 Check(Find<Button>(root, "TransferSave").IsEnabled && Find<TextBlock>(root, "TransferValidity").Visibility == Visibility.Collapsed, "貼り付け後の全削除は従来どおりメモnullとして扱う");
@@ -191,6 +213,10 @@ public partial class App
         Check(!TransferEditing!.HasUnsavedChanges && TransferEditing.Draft.Amount is null && TransferEditing.Draft.From.PaymentMethodId is null && TransferEditing.IsMidnight == true, "振替新規は当日0時・支払方法と金額未入力で未変更");
         Check(!Visible(root, "RecordContent") && Find<Monetail.WinUI.Views.Transfers.TransferEditorPage>(root, "TransferEditorPage").Visibility == Visibility.Visible && Find<Button>(root, "TransferDelete").Visibility == Visibility.Collapsed, "振替専用画面は3一覧を置き換え共通ヘッダーと左上戻るを保持");
         await FillTransfer(root, masters, " ATM ");
+        var nameBox = Find<AutoSuggestBox>(root, "TransferName");
+        var nameInput = All(nameBox).OfType<TextBox>().First(t => t.IsLoaded);
+        await PasteSavedInput(nameInput, " A\r\n  TM ", " A  TM ");
+        await Wait(() => TransferEditing!.Draft.Name == " A  TM ");
         var input = TransferEditing;
         Find<TextBox>(root, "TransferAmount").Text = "2147483648";
         await Wait(() => input!.Draft.UnresolvedAmountText == "2147483648" && !Find<Button>(root, "TransferSave").IsEnabled);
@@ -210,7 +236,7 @@ public partial class App
         await PressReceiptKey(0x0D, 0x11);
         await Wait(() => TransferEditing is null && Find<ListView>(root, "TransferList").Items.Count == 1);
         var saved = server.Rows.Values.Single();
-        Check(saved.Amount == 1000 && saved.Memo == " " && saved.Name == " ATM " && server.Writes.Count == 1, "振替POSTは入力通知を処理してからTrimせず現在の6項目を送り201空本文とLocationから保存行へ戻る");
+        Check(saved.Amount == 1000 && saved.Memo == " " && saved.Name == " A  TM " && server.Writes.Count == 1, "実Ctrl+Vの全行と内部空白を残して振替POSTを送り、保存行へ戻る");
         Check(((Monetail.Windows.Presentation.Transfers.TransferListItem)Find<ListView>(root, "TransferList").SelectedItem).Transfer.TransferId == saved.TransferId, "登録成功後は保存行を選択する");
         Find<ListView>(root, "TransferList").SelectedIndex = 0;
         await Settle();

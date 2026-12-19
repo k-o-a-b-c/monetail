@@ -14,6 +14,7 @@ public sealed partial class LedgerCreatePage : Page
     public LedgerCreatePage()
     {
         InitializeComponent();
+        SingleLineTextPaste.Attach(NewLedgerName);
         keyboard = new FormKeyboard(this, CreateLedgerButton, NotifyCreateAsync, NewLedgerName);
     }
 

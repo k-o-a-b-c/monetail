@@ -149,11 +149,11 @@ public sealed class LedgerClientTests
             if (!failed) { failed = true; return new(HttpStatusCode.ServiceUnavailable); }
             return Json(First);
         });
-        var draft = new LedgerCreationDraft("  家計簿  ");
+        var draft = new LedgerCreationDraft("  家計\r\n  簿  ");
         await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CreateLedgerAsync(draft));
         Assert.Equal(First, await fixture.Api.CreateLedgerAsync(draft));
         Assert.Equal(bodies[0].GetRawText(), bodies[1].GetRawText());
-        Assert.Equal("家計簿", bodies[1].GetProperty("name").GetString());
+        Assert.Equal("家計  簿", bodies[1].GetProperty("name").GetString());
         Assert.Equal(draft.RequestId, bodies[1].GetProperty("requestId").GetGuid());
         Assert.All(fixture.Requests, row => Assert.Equal("/ledgers", row.Path));
         Assert.Equal(2, fixture.Requests.Count);
