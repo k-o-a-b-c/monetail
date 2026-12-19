@@ -23,14 +23,16 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
         Object(root, "", allowed);
         var request = Uuid(Value(root, "requestId"), "requestId");
         Guid? revision = update ? Uuid(Value(root, "revision"), "revision") : null;
-        var at = Text(root, "transactionAt"); var shop = Text(root, "shopName"); var location = Text(root, "shopLocation", nullable: true);
+        var at = Text(root, "transactionAt");
+        var shop = SavedText.Normalize(Text(root, "shopName")!);
+        var location = OptionalSavedText(root, "shopLocation");
         var payment = Uuid(Value(root, "paymentMethodId"), "paymentMethodId");
         var inclusion = Integer(Value(root, "taxInclusionMode"), "taxInclusionMode");
         if (inclusion is < int.MinValue or > int.MaxValue) throw Bad("taxInclusionMode");
         var rounding = Text(root, "taxRoundingMode"); var intervalValue = Value(root, "recurrenceInterval");
         var interval = intervalValue.ValueKind == JsonValueKind.Null ? (long?)null : Integer(intervalValue, "recurrenceInterval");
         var unit = Text(root, "recurrenceUnit", nullable: true);
-        var memo = MemoText(root, "memo");
+        var memo = OptionalSavedText(root, "memo");
         var groups = new List<ReceiptPayloadGroup>(); var index = 0;
         foreach (var value in Array(Value(root, "groups"), "groups"))
         {
@@ -38,7 +40,7 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
             Object(value, path, "groupId", "categoryId", "memo", "details");
             var groupId = OptionalId(value, "groupId", path, update);
             var category = Uuid(Value(value, "categoryId", path), path + ".categoryId");
-            var groupMemo = MemoText(value, "memo", path);
+            var groupMemo = OptionalSavedText(value, "memo", path);
             var details = new List<ReceiptPayloadDetail>();
             var j = 0;
             foreach (var line in Array(Value(value, "details", path), path + ".details"))
@@ -47,7 +49,7 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
                 Object(line, field, "detailId", "displayOrder", "name", "unitPrice", "quantity", "discountAmount", "discountRate", "taxRate", "expenseType", "occurrenceType", "memo", "personIds");
                 var detailId = OptionalId(line, "detailId", field, update);
                 var order = Integer(Value(line, "displayOrder", field), field + ".displayOrder");
-                var name = Text(line, "name", field);
+                var name = SavedText.Normalize(Text(line, "name", field)!);
                 var price = Integer(Value(line, "unitPrice", field), field + ".unitPrice");
                 var quantity = Integer(Value(line, "quantity", field), field + ".quantity");
                 var discount = Integer(Value(line, "discountAmount", field), field + ".discountAmount");
@@ -55,7 +57,7 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
                 var tax = Text(line, "taxRate", field, nullable: true);
                 var expense = Text(line, "expenseType", field);
                 var occurrence = Text(line, "occurrenceType", field);
-                var detailMemo = MemoText(line, "memo", field);
+                var detailMemo = OptionalSavedText(line, "memo", field);
                 var people = new List<Guid>();
                 var k = 0;
                 foreach (var person in Array(Value(line, "personIds", field), field + ".personIds"))
@@ -111,25 +113,31 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
     }
     // メモの未入力と空文字は同義。空白のみの文字列は保持する。
     internal static string? NormalizeMemo(string? memo) => memo is "" ? null : memo;
-    private static string? MemoText(JsonElement value, string key, string path = "")
+    private static string? OptionalSavedText(JsonElement value, string key, string path = "")
     {
         var memo = Text(value, key, path, nullable: true);
         return memo is null ? null : NormalizeMemo(SavedText.Normalize(memo));
     }
-    internal void ValidateMemoLengths()
+    internal void ValidateSavedText()
     {
+        Check(Calculation.ShopName, "shopName", required: true);
+        Check(Calculation.ShopLocation, "shopLocation");
         Check(Memo, "memo");
         for (var i = 0; i < Groups.Length; i++)
         {
             var group = Groups[i];
             Check(group.Memo, $"groups[{i}].memo");
             for (var j = 0; j < group.Details.Length; j++)
-                Check(group.Details[j].Memo, $"groups[{i}].details[{j}].memo");
+            {
+                var detail = group.Details[j];
+                Check(detail.Calculation.Name, $"groups[{i}].details[{j}].name", required: true);
+                Check(detail.Memo, $"groups[{i}].details[{j}].memo");
+            }
         }
 
-        static void Check(string? memo, string field)
+        static void Check(string? value, string field, bool required = false)
         {
-            if (memo is { Length: > SavedText.MaxLength })
+            if (value is { Length: > SavedText.MaxLength } || (required && string.IsNullOrEmpty(value)))
                 throw Bad(field);
         }
     }

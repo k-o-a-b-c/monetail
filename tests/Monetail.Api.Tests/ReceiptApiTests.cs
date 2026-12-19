@@ -80,6 +80,49 @@ public sealed partial class ReceiptWriteApiTests
     }
 
     [Fact]
+    public async Task CreateReceiptNormalizesNamesAndLocationBeforeReplay()
+    {
+        await using var f = await RecordApiFixture.Create();
+        var input = f.Input();
+        input["shopName"] = "  店\r\n舗  名 ";
+        input["shopLocation"] = " \r\n ";
+        Line(input)["name"] = " 品\u2028名  A ";
+
+        var id = await f.CreateReceipt(input);
+        var detail = await f.Get(id);
+        Assert.Equal("店舗  名", detail["shopName"]!.GetValue<string>());
+        Assert.Null(detail["shopLocation"]);
+        Assert.Equal("品名  A", Line(detail)["name"]!.GetValue<string>());
+        var before = f.Snapshot();
+
+        input["shopName"] = "店舗  名";
+        input["shopLocation"] = null;
+        Line(input)["name"] = "品名  A";
+        await f.Call("POST", input, 201);
+        Assert.Equal(before, f.Snapshot());
+    }
+
+    [Theory]
+    [InlineData("shopName")]
+    [InlineData("groups[0].details[0].name")]
+    public async Task PutRejectsRequiredNameBlankAfterNormalizationBeforeRevision(string field)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var id = await f.CreateReceipt(f.Input());
+        var update = f.Update(await f.Get(id));
+        update["revision"] = Guid.NewGuid().ToString("D");
+        if (field == "shopName")
+            update["shopName"] = " \r\n ";
+        else
+            Line(update)["name"] = " \r\n ";
+        var before = f.Snapshot();
+
+        var error = (await f.Call("PUT", update, 400, "/" + id))!;
+        Assert.Equal(field, error["field"]!.GetValue<string>());
+        Assert.Equal(before, f.Snapshot());
+    }
+
+    [Fact]
     public async Task BlankMemosAreNullInStorageReadsAndPostReplay()
     {
         await using var f = await RecordApiFixture.Create();

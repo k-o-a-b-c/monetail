@@ -38,13 +38,19 @@ public sealed class ReceiptWriteRequest
         if (revision is not null) body["revision"] = revision;
         if (snapshot is not null)
         {
-            body["transactionAt"] = snapshot.TransactionAt; body["shopName"] = snapshot.ShopName; body["shopLocation"] = snapshot.ShopLocation;
+            body["transactionAt"] = snapshot.TransactionAt;
+            body["shopName"] = NormalizeText(snapshot.ShopName, "shopName", required: true);
+            body["shopLocation"] = NormalizeText(snapshot.ShopLocation, "shopLocation");
             body["paymentMethodId"] = snapshot.PaymentMethodId; body["taxInclusionMode"] = snapshot.TaxInclusionMode; body["taxRoundingMode"] = snapshot.TaxRoundingMode;
             body["recurrenceInterval"] = snapshot.RecurrenceInterval; body["recurrenceUnit"] = snapshot.RecurrenceUnit;
-            body["memo"] = NormalizeMemo(snapshot.Memo, "memo");
+            body["memo"] = NormalizeText(snapshot.Memo, "memo");
             body["groups"] = snapshot.Groups.Select((group, i) => group with {
-                Memo = NormalizeMemo(group.Memo, $"groups[{i}].memo"),
-                Details = group.Details.Select((row, j) => row with { Memo = NormalizeMemo(row.Memo, $"groups[{i}].details[{j}].memo") }).ToArray()
+                Memo = NormalizeText(group.Memo, $"groups[{i}].memo"),
+                Details = group.Details.Select((row, j) => row with
+                {
+                    Name = NormalizeText(row.Name, $"groups[{i}].details[{j}].name", required: true)!,
+                    Memo = NormalizeText(row.Memo, $"groups[{i}].details[{j}].memo")
+                }).ToArray()
             }).ToArray();
         }
         json = ReceiptJson.Serialize(body);
@@ -61,8 +67,9 @@ public sealed class ReceiptWriteRequest
     {
         static void Check(bool valid, string field) { if (!valid) throw new ReceiptInputException(field, "入力内容を確認してください。"); }
         Check(snapshot.TransactionAt.Ticks % TimeSpan.TicksPerSecond == 0, "transactionAt");
-        Check(snapshot.ShopName is { Length: > 0 and <= 100 }, "shopName"); ReceiptQueries.Text(snapshot.ShopLocation, "shopLocation");
-        _ = NormalizeMemo(snapshot.Memo, "memo");
+        _ = NormalizeText(snapshot.ShopName, "shopName", required: true);
+        _ = NormalizeText(snapshot.ShopLocation, "shopLocation");
+        _ = NormalizeText(snapshot.Memo, "memo");
         ReceiptQueries.Id(snapshot.PaymentMethodId, "paymentMethodId");
         Check(snapshot.TaxInclusionMode is 0 or 1, "taxInclusionMode"); Check(snapshot.TaxRoundingMode is "floor" or "half_up", "taxRoundingMode");
         Check(snapshot.RecurrenceInterval is null or > 0, "recurrenceInterval");
@@ -79,23 +86,28 @@ public sealed class ReceiptWriteRequest
             {
                 var row = group.Details[j]; var field = $"{path}.details[{j}]"; Check(row is not null, field);
                 if (row!.DetailId is Guid detailId) { ReceiptQueries.Id(detailId, field + ".detailId"); Check(details.Add(detailId), field + ".detailId"); }
-                ValidateDetail(row, field); regular |= row.OccurrenceType == "Regular";
+                ValidateDetail(row, field, saving: true);
+                regular |= row.OccurrenceType == "Regular";
             }
         }
         Check(snapshot.RecurrenceInterval is null || regular, "groups");
     }
-    private static string? NormalizeMemo(string? value, string field)
+    private static string? NormalizeText(string? value, string field, bool required = false)
     {
-        if (SavedText.TryNormalize(value, required: false, out var memo))
-            return memo;
+        if (SavedText.TryNormalize(value, required, out var normalized))
+            return normalized;
 
         throw new ReceiptInputException(field, "入力内容を確認してください。");
     }
 
-    internal static void ValidateDetail(ReceiptDetailSnapshot row, string field)
+    internal static void ValidateDetail(ReceiptDetailSnapshot row, string field, bool saving = false)
     {
         static void Check(bool valid, string field) { if (!valid) throw new ReceiptInputException(field, "入力内容を確認してください。"); }
-        Check(row.DisplayOrder >= 0, field + ".displayOrder"); Check(row.Name is { Length: <= 100 }, field + ".name");
+        Check(row.DisplayOrder >= 0, field + ".displayOrder");
+        if (saving)
+            _ = NormalizeText(row.Name, field + ".name", required: true);
+        else
+            Check(row.Name is { Length: <= 100 }, field + ".name");
         Check(row.Quantity > 0, field + ".quantity"); Check(row.DiscountRate is >= 0 and <= 100, field + ".discountRate");
         Check(ReceiptExpenseType.IsKnown(row.ExpenseType), field + ".expenseType");
         Check(row.OccurrenceType is "Regular" or "Irregular" or "Temporary", field + ".occurrenceType");

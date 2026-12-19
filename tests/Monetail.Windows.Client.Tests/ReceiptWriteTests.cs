@@ -41,7 +41,9 @@ public sealed partial class ReceiptsClientTests
         Assert.Equal(operation != ReceiptWriteOperation.Create, body.TryGetProperty("revision", out var revision)); if (operation != ReceiptWriteOperation.Create) Assert.Equal(Owner, revision.GetGuid());
         Assert.False(body.TryGetProperty("receiptId", out _)); Assert.False(body.TryGetProperty("totalAmount", out _));
         if (operation == ReceiptWriteOperation.Delete) return;
-        Assert.Equal("2026-11-10T23:59:59", body.GetProperty("transactionAt").GetString()); Assert.Equal(" 店舗 ", body.GetProperty("shopName").GetString());
+        Assert.Equal("2026-11-10T23:59:59", body.GetProperty("transactionAt").GetString());
+        Assert.Equal("店舗", body.GetProperty("shopName").GetString());
+        Assert.Equal(" 店舗 ", snapshot.ShopName);
         foreach (var field in new[] { "shopLocation", "memo", "recurrenceInterval", "recurrenceUnit" }) Assert.Equal(JsonValueKind.Null, body.GetProperty(field).ValueKind);
         var group = body.GetProperty("groups")[0]; var row = group.GetProperty("details")[0]; var other = group.GetProperty("details")[1];
         Assert.Equal(operation == ReceiptWriteOperation.Update, group.TryGetProperty("groupId", out var gid)); Assert.Equal(operation == ReceiptWriteOperation.Update, row.TryGetProperty("detailId", out var did));
@@ -54,6 +56,31 @@ public sealed partial class ReceiptsClientTests
         Assert.False(other.TryGetProperty("detailId", out _)); Assert.Equal(7, row.GetProperty("displayOrder").GetInt32()); Assert.Equal(int.MinValue, row.GetProperty("unitPrice").GetInt32());
         Assert.Equal("12.50", row.GetProperty("discountRate").GetString()); Assert.Equal(JsonValueKind.Null, row.GetProperty("taxRate").ValueKind);
         Assert.Equal("0", other.GetProperty("taxRate").GetString()); Assert.Equal(Owner.ToString("D"), other.GetProperty("personIds")[0].GetString());
+    }
+
+    [Fact]
+    public async Task WriteNormalizesReceiptNamesAndLocationWithoutChangingSnapshot()
+    {
+        var source = Snapshot();
+        var group = source.Groups[0];
+        var detail = group.Details[0] with { Name = " 品\r\n名  A " };
+        var snapshot = source with
+        {
+            ShopName = " 店\r\n舗 ",
+            ShopLocation = " \u2028 ",
+            Groups = [group with { Details = [detail, group.Details[1]] }]
+        };
+        using var f = new WriteFixture((_, _) => Task.FromResult(Written(ReceiptWriteOperation.Create)));
+
+        await Write(f, WriteRequest(ReceiptWriteOperation.Create, snapshot));
+
+        using var json = JsonDocument.Parse(Assert.Single(f.Requests).Body);
+        var body = json.RootElement;
+        Assert.Equal("店舗", body.GetProperty("shopName").GetString());
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("shopLocation").ValueKind);
+        Assert.Equal("品名  A", body.GetProperty("groups")[0].GetProperty("details")[0].GetProperty("name").GetString());
+        Assert.Equal(" 店\r\n舗 ", snapshot.ShopName);
+        Assert.Equal(" 品\r\n名  A ", detail.Name);
     }
 
     [Fact]
