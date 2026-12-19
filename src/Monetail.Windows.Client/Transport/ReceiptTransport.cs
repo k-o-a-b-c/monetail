@@ -13,7 +13,7 @@ public sealed record ReceiptGroupInfo(Guid GroupId, Guid CategoryId, string? Mem
 public sealed record ReceiptDetailInfo(Guid DetailId, int DisplayOrder, string Name, int UnitPrice, int Quantity, int DiscountAmount,
     decimal DiscountRate, decimal? TaxRate, string ExpenseType, string OccurrenceType, string? Memo, Guid[] PersonIds);
 public sealed record ReceiptSuggestionsInfo(string[] Suggestions, bool HasMore);
-public sealed record ReceiptAutofillInfo(Guid? PaymentMethodId, int? TaxInclusionMode, string? TaxRoundingMode);
+public sealed record ReceiptAutofillInfo(Guid? PaymentMethodId, int? TaxInclusionMode, string? TaxRoundingMode, string? ShopLocation);
 
 public sealed class ReceiptRequestException(HttpStatusCode status, string? code, string? field, PeoplePermissions? permissions = null, string? reason = null, ReceiptInfo? latestReceipt = null)
     : DefiniteApiResponseException("レシートの操作を完了できませんでした。")
@@ -72,14 +72,14 @@ public sealed partial class MonetailApiClient
     public Task<ReceiptSuggestionsInfo> GetReceiptSuggestionsAsync(Guid ledgerId, ReceiptSuggestionQuery query, CancellationToken token = default) =>
         Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
         {
-            var result = await SendReceiptAsync<ReceiptSuggestionsPayload>($"{ReceiptPath(ledgerId)}/receipt-suggestions?{query.Query}", access, cancellation);
+            var result = await SendReceiptAsync<ReceiptSuggestionsPayload>($"{ReceiptPath(ledgerId)}/receipts/suggestions?{query.Query}", access, cancellation);
             if (result.Suggestions is null || result.Suggestions.Distinct(StringComparer.Ordinal).Count() != result.Suggestions.Count) throw new ApiConnectionException();
             return new ReceiptSuggestionsInfo(result.Suggestions.ToArray(), result.HasMore);
         }, token);
     public Task<ReceiptAutofillInfo> GetReceiptAutofillAsync(Guid ledgerId, ReceiptAutofillQuery query, CancellationToken token = default) =>
         Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
         {
-            var result = await SendReceiptAsync<ReceiptAutofillInfo>($"{ReceiptPath(ledgerId)}/receipt-autofill?{query.Query}", access, cancellation);
+            var result = await SendReceiptAsync<ReceiptAutofillInfo>($"{ReceiptPath(ledgerId)}/receipts/autofill?{query.Query}", access, cancellation);
             if (result.TaxInclusionMode is null != (result.TaxRoundingMode is null)) throw new ApiConnectionException();
             if (result.TaxInclusionMode is int inclusion) CheckReceiptTax(inclusion, result.TaxRoundingMode!);
             return result;

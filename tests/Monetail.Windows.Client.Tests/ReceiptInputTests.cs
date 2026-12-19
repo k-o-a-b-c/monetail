@@ -13,7 +13,7 @@ public sealed partial class ReceiptsClientTests
     [InlineData("month")] [InlineData("monthRange")] [InlineData("monthCase")] [InlineData("monthMissing")]
     [InlineData("owner")] [InlineData("payment")] [InlineData("ledger")] [InlineData("receipt")]
     [InlineData("kind")] [InlineData("shopMissing")] [InlineData("categoryMissing")] [InlineData("scope")] [InlineData("extraCategory")]
-    [InlineData("qLength")] [InlineData("shopLength")] [InlineData("nullShop")]
+    [InlineData("emptyShop")] [InlineData("nullShop")]
     public async Task InvalidReadInputsNeverSendHttp(string kind)
     {
         using var f = new Fixture(_ => throw new InvalidOperationException());
@@ -32,33 +32,32 @@ public sealed partial class ReceiptsClientTests
                 case "categoryMissing": await f.Api.GetReceiptSuggestionsAsync(Ledger, new(ReceiptSuggestionKind.ItemName, "店舗")); break;
                 case "scope": await f.Api.GetReceiptSuggestionsAsync(Ledger, new(ReceiptSuggestionKind.ShopName, "店舗")); break;
                 case "extraCategory": await f.Api.GetReceiptSuggestionsAsync(Ledger, new(ReceiptSuggestionKind.ShopLocation, "店舗", Guid.NewGuid())); break;
-                case "qLength": await f.Api.GetReceiptSuggestionsAsync(Ledger, new(ReceiptSuggestionKind.ShopName, q: new string('あ', 101))); break;
-                case "shopLength": await f.Api.GetReceiptAutofillAsync(Ledger, new(new string('あ', 101), new(2026, 11, 10))); break;
-                default: await f.Api.GetReceiptAutofillAsync(Ledger, new(null!, new(2026, 11, 10))); break;
+                case "emptyShop": await f.Api.GetReceiptAutofillAsync(Ledger, new("")); break;
+                default: await f.Api.GetReceiptAutofillAsync(Ledger, new(null!)); break;
             }
         });
         Assert.Empty(f.Requests); Assert.NotNull(f.Store.Current);
     }
 
     [Fact]
-    public async Task QueriesRetainEmptyValuesUtf16BoundsAndLocalDateWithoutNormalization()
+    public async Task QueriesRetainRawTextWithoutLengthLimitsOrAutofillDate()
     {
-        var text = string.Concat(Enumerable.Repeat("😀", 50));
+        var text = string.Concat(Enumerable.Repeat("😀", 51));
         using var f = new Fixture(request => {
             var query = Query(request);
             if (request.RequestUri!.AbsolutePath.EndsWith("/receipts", StringComparison.Ordinal)) {
                 Assert.Equal("", query["cursor"]); Assert.Equal("", query["q"]); return Json(Page([]));
             }
-            if (request.RequestUri.AbsolutePath.EndsWith("receipt-suggestions", StringComparison.Ordinal)) {
+            if (request.RequestUri.AbsolutePath.EndsWith("/receipts/suggestions", StringComparison.Ordinal)) {
                 Assert.Equal(text, query["q"]); Assert.Equal(" すーぱー ", query["shopName"]);
                 return Json(new { suggestions = Array.Empty<string>(), hasMore = false });
             }
-            Assert.Equal(text, query["shopName"]); Assert.Equal("2024-02-29", query["transactionDate"]);
-            return Json(new { paymentMethodId = (Guid?)null, taxInclusionMode = (int?)null, taxRoundingMode = (string?)null });
+            Assert.Equal(text, query["shopName"]); Assert.Single(query);
+            return Json(new { shopLocation = (string?)null, paymentMethodId = (Guid?)null, taxInclusionMode = (int?)null, taxRoundingMode = (string?)null });
         });
         await f.Api.ListReceiptsAsync(Ledger, new("all", q: "", cursor: ""));
         await f.Api.GetReceiptSuggestionsAsync(Ledger, new(ReceiptSuggestionKind.ShopLocation, " すーぱー ", q: text));
-        await f.Api.GetReceiptAutofillAsync(Ledger, new(text, new(2024, 2, 29))); Assert.Equal(3, f.Requests.Count);
+        await f.Api.GetReceiptAutofillAsync(Ledger, new(text)); Assert.Equal(3, f.Requests.Count);
     }
 
     [Fact]
@@ -89,8 +88,9 @@ public sealed partial class ReceiptsClientTests
     [InlineData(false, 0, "floor")] [InlineData(true, 1, "half_up")]
     public async Task AutofillReadsNullableAndPresentPaymentWithoutChoosingAnother(bool payment, int mode, string rounding)
     {
-        using var f = new Fixture(_ => Json(new { paymentMethodId = payment ? (Guid?)Payment : null, taxInclusionMode = mode, taxRoundingMode = rounding }));
-        var result = await f.Api.GetReceiptAutofillAsync(Ledger, new("店舗", new(2026, 11, 10)));
+        using var f = new Fixture(_ => Json(new { shopLocation = " 店舗所在地 ", paymentMethodId = payment ? (Guid?)Payment : null, taxInclusionMode = mode, taxRoundingMode = rounding }));
+        var result = await f.Api.GetReceiptAutofillAsync(Ledger, new("店舗"));
+        Assert.Equal(" 店舗所在地 ", result.ShopLocation);
         Assert.Equal(payment ? (Guid?)Payment : null, result.PaymentMethodId); Assert.Equal(mode, result.TaxInclusionMode); Assert.Equal(rounding, result.TaxRoundingMode);
     }
 

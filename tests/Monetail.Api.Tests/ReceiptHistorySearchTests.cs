@@ -58,9 +58,9 @@ public sealed partial class ReceiptSuggestionsApiTests
         await using var f = await RecordApiFixture.Create(); var values = new[] { "", "\t", " " };
         for (var i = 0; i < values.Length; i++) HistoryCandidate(f, kind, i + 1, values[i]);
         if (kind == "shopLocation") HistoryReceipt(f, 10, "店舗"); // NULLは文字列候補ではない。
-        Assert.Equal(values, Names(await HistoryGet(f, "suggestions", HistoryScope(f, kind))));
+        Assert.Empty(Names(await HistoryGet(f, "suggestions", HistoryScope(f, kind))));
         // .NET 11のUriが日本語を含むクエリ末尾の%20を除去しない位置に置く。
-        Assert.Equal(new[] { " " }, Names(await HistoryGet(f, "suggestions", "q=%20&" + HistoryScope(f, kind))));
+        Assert.Empty(Names(await HistoryGet(f, "suggestions", "q=%20&" + HistoryScope(f, kind))));
     }
 
     [Theory]

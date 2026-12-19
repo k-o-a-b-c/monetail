@@ -102,7 +102,7 @@ public sealed partial class ReceiptsClientTests
 
     private static HttpResponseMessage ReadPayload(string operation) => Json(operation switch {
         "list" => Page(), "detail" => Detail(), "suggestions" => new { suggestions = Array.Empty<string>(), hasMore = false },
-        _ => new { paymentMethodId = (Guid?)null, taxInclusionMode = (int?)0, taxRoundingMode = "floor" }
+        _ => new { shopLocation = (string?)null, paymentMethodId = (Guid?)null, taxInclusionMode = (int?)0, taxRoundingMode = "floor" }
     });
     private static HttpResponseMessage RefreshedTokens() => Json(new { access_token = "updated", refresh_token = "rotated", token_type = "Bearer", expires_in = 900 });
     private sealed class CancelledStream(CancellationTokenSource caller) : Stream

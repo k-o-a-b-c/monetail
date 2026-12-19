@@ -34,7 +34,7 @@ public sealed partial class RecordQueryPerformanceTests
             ("locations-search","suggestions","kind=shopLocation&shopName=" + Uri.EscapeDataString("店舗001") + "&q=" + Uri.EscapeDataString("所在地")),
             ("items-empty","suggestions","kind=itemName&shopName=" + Uri.EscapeDataString("店舗001") + "&categoryId=" + D(f.Category)),
             ("items-no-match","suggestions","kind=itemName&shopName=" + Uri.EscapeDataString("店舗001") + "&categoryId=" + D(f.Category) + "&q=" + new string('a', 100)),
-            ("autofill","autofill","shopName=" + Uri.EscapeDataString("店舗001") + "&transactionDate=2026-11-10")
+            ("autofill","autofill","shopName=" + Uri.EscapeDataString("店舗001"))
         };
         Console.WriteLine("Receipt history performance: 10000 receipts / 100000 details, 5 real HTTP samples per condition.");
         foreach (var sample in samples)
@@ -47,7 +47,9 @@ public sealed partial class RecordQueryPerformanceTests
             }
             times.Sort(); Console.WriteLine($"{sample.Label}: median={times[2]:F1} ms; sample-p95={times[4]:F1} ms (n=5)");
             Assert.NotEmpty(capture.Commands);
-            using var connection = f.App.Database.OpenForeignKeyConnection(); connection.CreateFunction<string?, string, bool>("monetail_history_contains", (value, _) => value is not null, isDeterministic: true);
+            using var connection = f.App.Database.OpenForeignKeyConnection();
+            connection.CreateFunction<string?, string, bool>("monetail_history_contains", (value, _) => value is not null, isDeterministic: true);
+            connection.CreateFunction<string?, bool>("monetail_history_nonblank", value => !string.IsNullOrWhiteSpace(value), isDeterministic: true);
             foreach (var captured in capture.Commands.DistinctBy(item => item.Sql))
             {
                 using var plan = connection.CreateCommand(); plan.CommandText = "EXPLAIN QUERY PLAN " + captured.Sql;

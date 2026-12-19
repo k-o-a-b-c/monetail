@@ -60,13 +60,13 @@ public sealed partial class ReceiptsClientTests
         var detail = JsonSerializer.SerializeToNode(Detail())!; detail["groups"] = new JsonArray();
         using var f = new Fixture(_ => Json(operation switch {
             "list" => Page([]), "detail" => detail, "suggestions" => new { suggestions = Array.Empty<string>(), hasMore = false },
-            _ => new { paymentMethodId = (Guid?)null, taxInclusionMode = (int?)null, taxRoundingMode = (string?)null }
+            _ => new { shopLocation = (string?)null, paymentMethodId = (Guid?)null, taxInclusionMode = (int?)null, taxRoundingMode = (string?)null }
         }));
         switch (operation) {
             case "list": var page = await f.Api.ListReceiptsAsync(Ledger, new("all")); Assert.Empty(page.Receipts); Assert.Null(page.NextCursor); break;
             case "detail": Assert.Empty((await f.Api.GetReceiptAsync(Ledger, Receipt)).Groups); break;
             case "suggestions": Assert.Empty((await f.Api.GetReceiptSuggestionsAsync(Ledger, new(ReceiptSuggestionKind.ShopName))).Suggestions); break;
-            default: Assert.Equal(new(null, null, null), await f.Api.GetReceiptAutofillAsync(Ledger, new("店舗", new(2026, 11, 10)))); break;
+            default: Assert.Equal(new(null, null, null, null), await f.Api.GetReceiptAutofillAsync(Ledger, new("店舗"))); break;
         }
     }
 
@@ -84,7 +84,7 @@ public sealed partial class ReceiptsClientTests
     {
         JsonNode payload = JsonSerializer.SerializeToNode(operation switch {
             "list" => Page(), "detail" => Detail(), "suggestions" => new { suggestions = new[] { "候補" }, hasMore = false },
-            _ => new { paymentMethodId = (Guid?)Payment, taxInclusionMode = (int?)0, taxRoundingMode = "floor" }
+            _ => new { shopLocation = (string?)null, paymentMethodId = (Guid?)Payment, taxInclusionMode = (int?)0, taxRoundingMode = "floor" }
         }, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
         if (error == "missing") payload.AsObject().Remove(operation switch { "list" => "nextCursor", "detail" => "revision", "suggestions" => "hasMore", _ => "paymentMethodId" });
         else if (operation == "list") switch (error) {
@@ -133,7 +133,7 @@ public sealed partial class ReceiptsClientTests
 
     private static Task Read(Fixture f, string operation, CancellationToken token = default) => operation switch {
         "list" => f.Api.ListReceiptsAsync(Ledger, new("all"), token), "detail" => f.Api.GetReceiptAsync(Ledger, Receipt, token),
-        "suggestions" => f.Api.GetReceiptSuggestionsAsync(Ledger, new(ReceiptSuggestionKind.ShopName), token), _ => f.Api.GetReceiptAutofillAsync(Ledger, new("店舗", new(2026, 11, 10)), token)
+        "suggestions" => f.Api.GetReceiptSuggestionsAsync(Ledger, new(ReceiptSuggestionKind.ShopName), token), _ => f.Api.GetReceiptAutofillAsync(Ledger, new("店舗"), token)
     };
     private sealed class ChunkStream(byte[] bytes, int failAfter = int.MaxValue) : Stream
     {

@@ -65,7 +65,7 @@ internal static class RecordApiTestData
 
     internal static async Task<JsonObject> HistoryGet(RecordApiFixture f, string operation, string query, int status = 200, HttpClient? client = null)
     {
-        using var response = await (client ?? f.Client).GetAsync($"/ledgers/{D(f.Ledger)}/receipt-{operation}?{query}");
+        using var response = await (client ?? f.Client).GetAsync($"/ledgers/{D(f.Ledger)}/receipts/{operation}?{query}");
         var text = await response.Content.ReadAsStringAsync(); Assert.True((int)response.StatusCode == status, $"Expected {status}, got {(int)response.StatusCode}: {text}");
         return JsonNode.Parse(text)!.AsObject();
     }

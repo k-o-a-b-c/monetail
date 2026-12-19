@@ -32,8 +32,8 @@ public sealed partial class ReceiptSuggestionsApiTests
     {
         await using var f = await RecordApiFixture.Create(); f.Role("Editor", f.Owner);
         HistoryReceipt(f, 1, "店舗", updated: "2026-11-01 00:00:00"); HistoryReceipt(f, 2, "店舗", f.OtherPayment, updated: "2026-11-02 00:00:00", inclusion: 1, rounding: "half_up");
-        var before = f.Snapshot(); var result = await HistoryGet(f, "autofill", "shopName=" + Uri.EscapeDataString("店舗") + "&transactionDate=2026-11-10");
-        Keys(result, "paymentMethodId", "taxInclusionMode", "taxRoundingMode"); Assert.Equal(D(f.Payment), result["paymentMethodId"]!.GetValue<string>());
+        var before = f.Snapshot(); var result = await HistoryGet(f, "autofill", "shopName=" + Uri.EscapeDataString("店舗"));
+        Keys(result, "shopLocation", "paymentMethodId", "taxInclusionMode", "taxRoundingMode"); Assert.Equal(D(f.Payment), result["paymentMethodId"]!.GetValue<string>());
         Assert.Equal(1, result["taxInclusionMode"]!.GetValue<int>()); Assert.Equal("half_up", result["taxRoundingMode"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
     }
 
