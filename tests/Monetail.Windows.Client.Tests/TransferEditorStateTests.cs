@@ -58,17 +58,24 @@ public sealed partial class TransferEditorStateTests
     [InlineData("前\r後")]
     [InlineData("前\n後")]
     [InlineData("前\r\n後")]
-    public void TransferEditorRejectsNewlineMemoWithoutChangingInputOrSavedIdentity(string memo)
+    public void TransferEditorNormalizesNewlineMemoWithoutChangingInputOrSavedIdentity(string memo)
     {
-        var saved = Saved(); var state = TransferEditorState.Edit(saved); state.Draft.Memo = memo;
+        var saved = Saved();
+        var state = TransferEditorState.Edit(saved);
+        state.Draft.Memo = memo;
         var before = Capture(state);
         foreach (var kind in new[] { TransferSaveKind.Update, TransferSaveKind.ReuseRegistration })
         {
-            Assert.Equal("memo", Assert.Throws<TransferInputException>(() => state.PrepareSave(kind)).Field);
-            Assert.Equal(memo, state.Draft.Memo); Assert.Equal(before, Capture(state));
-            Assert.Equal(saved.TransferId, state.TransferId); Assert.Equal(saved.Revision, state.Revision);
+            var prepared = state.PrepareSave(kind);
+            Assert.Equal("前後", prepared.Snapshot.Memo);
+            Assert.Equal(memo, state.Draft.Memo);
+            Assert.Equal(before, Capture(state));
+            Assert.Equal(saved.TransferId, state.TransferId);
+            Assert.Equal(saved.Revision, state.Revision);
         }
-        Assert.True(state.HasUnsavedChanges); state.Draft.Memo = null; Assert.False(state.HasUnsavedChanges);
+        Assert.True(state.HasUnsavedChanges);
+        state.Draft.Memo = null;
+        Assert.False(state.HasUnsavedChanges);
     }
 
     [Fact]

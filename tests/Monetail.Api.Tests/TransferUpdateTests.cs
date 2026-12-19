@@ -29,6 +29,23 @@ public sealed partial class TransferUpdateApiTests
     }
 
     [Fact]
+    public async Task TransferUpdateNormalizesMemoAndReplaysEquivalentInput()
+    {
+        await using var f = await RecordApiFixture.Create();
+        var location = await CreateTransfer(f, TransferInput(f));
+        var input = await TransferUpdateInput(f, location);
+        input["memo"] = "  メ\r\nモ  欄  ";
+
+        await UpdateTransfer(f, location, input);
+        Assert.Equal("メモ  欄", (await StoredTransfer(f)).Memo);
+        var before = f.Snapshot();
+
+        input["memo"] = "メモ  欄";
+        await UpdateTransfer(f, location, input);
+        Assert.Equal(before, f.Snapshot());
+    }
+
+    [Fact]
     public async Task TransferUpdateNoChangeDoesNotUpdateRowButAtomicallyRecordsSuccessAndReplays()
     {
         await using var f = await RecordApiFixture.Create(); var location = await CreateTransfer(f, TransferInput(f)); var input = await TransferUpdateInput(f, location); input["memo"] = "";
