@@ -68,7 +68,6 @@ public sealed partial class LedgerManagementService
         {
             var row = await CategoryRowAsync(id, key, token);
             var revision = input.Uuid("revision");
-            if (!input.Has("name") && !input.Has("taxCategoryCode") && !input.Has("incomeExpense") && !input.Has("validFrom") && !input.Has("validTo")) throw LedgerPayload.Bad("変更項目を指定してください。");
             if (row.Revision != revision) throw Conflict(Category(row));
             var name = input.Has("name") ? CategoryName(input.Text("name")) : row.Name;
             var tax = input.Has("taxCategoryCode") ? CategoryTax(input.Text("taxCategoryCode")) : row.TaxCategoryCode;

@@ -146,8 +146,30 @@ public sealed partial class CategoryApiTests
         Assert.Equal("invalid_input", Code(await f.Call("POST", input, 400))); Assert.Equal(before, f.Snapshot());
     }
 
+    [Fact]
+    public async Task RevisionOnlyPatchKeepsAllDataAndEnforcesVersionAndAccess()
+    {
+        await using var f = await Fixture.Create();
+        var row = await f.Category();
+        var input = new { revision = Revision(row) };
+        var before = f.Snapshot();
+
+        var unchanged = await f.Call("PATCH", input, suffix: Path(row));
+        Assert.Equal(Revision(row), Revision(Row(unchanged)));
+        Assert.Equal(before, f.Snapshot());
+
+        await f.Call("PATCH", new { revision = Guid.NewGuid() }, 409, Path(row));
+        await f.Call("PATCH", input, 404, "/" + Guid.NewGuid().ToString("N"));
+        Assert.Equal(before, f.Snapshot());
+
+        f.Role("Viewer");
+        var unauthorized = f.Snapshot();
+        await f.Call("PATCH", input, 403, Path(row));
+        Assert.Equal(unauthorized, f.Snapshot());
+    }
+
     [Theory]
-    [InlineData("none")] [InlineData("missingRevision")] [InlineData("badRevision")] [InlineData("emptyRevision")]
+    [InlineData("missingRevision")] [InlineData("badRevision")] [InlineData("emptyRevision")]
     [InlineData("nameNull")] [InlineData("nameBlank")] [InlineData("nameLong")] [InlineData("taxNull")]
     [InlineData("taxUnknown")] [InlineData("enabledNull")] [InlineData("enabledString")] [InlineData("enabledNumber")]
     [InlineData("incomeExpense")] [InlineData("displayOrder")] [InlineData("cost")] [InlineData("requestId")]
@@ -157,7 +179,6 @@ public sealed partial class CategoryApiTests
         var input = new Dictionary<string, object?> { ["revision"] = Revision(row), ["name"] = "変更" };
         switch (kind)
         {
-            case "none": input.Remove("name"); break;
             case "missingRevision": input.Remove("revision"); break;
             case "badRevision": input["revision"] = "invalid"; break;
             case "emptyRevision": input["revision"] = Guid.Empty; break;

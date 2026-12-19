@@ -63,7 +63,6 @@ public sealed partial class LedgerManagementService
         {
             var row = await PaymentRowAsync(id, key, token); await PaymentAccessAsync(id, row.OwnerPersonId, actor, token);
             var revision = input.Uuid("revision");
-            if (!input.Has("name") && !input.Has("validFrom") && !input.Has("validTo")) throw LedgerPayload.Bad("変更項目を指定してください。");
             if (row.Revision != revision) throw Conflict(PaymentInfo(row));
             var name = input.Has("name") ? PaymentName(input.Text("name")) : row.Name;
             var from = input.Has("validFrom") ? input.Date("validFrom") : row.ValidFrom;
