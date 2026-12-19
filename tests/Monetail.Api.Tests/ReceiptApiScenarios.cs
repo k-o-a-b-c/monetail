@@ -32,6 +32,41 @@ public sealed partial class ReceiptWriteApiTests
     }
 
     [Theory]
+    [InlineData("POST")]
+    [InlineData("PUT")]
+    [InlineData("DELETE")]
+    public async Task WriteAuthorizationPrecedesBodyAndQueryValidation(string method)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var id = await f.CreateReceipt(f.Input());
+        var path = method == "POST" ? f.Root : f.Root + "/" + id;
+
+        async Task Check(string json, int status, string? field = null, string query = "")
+        {
+            var before = f.Snapshot();
+            using var request = new HttpRequestMessage(new HttpMethod(method), path + query);
+            request.Content = new StringContent(json, Encoding.UTF8, "application/json");
+            using var response = await f.Client.SendAsync(request);
+            var error = await response.Content.ReadFromJsonAsync<JsonObject>();
+
+            Assert.Equal(status, (int)response.StatusCode);
+            Assert.Equal(field, error?["field"]?.GetValue<string>());
+            Assert.Equal(before, f.Snapshot());
+        }
+
+        await Check("{", 400);
+        await Check("{}", 400, "unexpected", "?unexpected=1&unexpected=2");
+
+        f.Role("Viewer");
+        await Check("{", 403);
+        await Check("{\"unknown\":true}", 403, query: "?unexpected=1");
+
+        var unknownLedger = f.Root.Replace(D(f.Ledger), Guid.NewGuid().ToString("D"), StringComparison.Ordinal);
+        path = method == "POST" ? unknownLedger : unknownLedger + "/" + id;
+        await Check("{", 404);
+    }
+
+    [Theory]
     [InlineData(true)] [InlineData(false)]
     public async Task EditorMustOwnBothOldAndNewPaymentMethods(bool ownOld)
     {
