@@ -139,7 +139,7 @@ public sealed partial class PaymentMethodApiTests
         await using var f = await Fixture.Create();
         var a = PaymentId(await f.Payment());
         var b = PaymentId(await f.Payment("カード"));
-        var c = PaymentId(await f.Payment("現金"));
+        var c = PaymentId(await f.Payment("電子マネー"));
         var revision = f.OwnerVersion();
         var inputs = new[] { new[] { a, c, b }, new[] { b, a, c } };
         var responses = await Task.WhenAll(inputs.Select(ids => f.Client.PutAsJsonAsync(f.Root + "/order", new { ownerPersonId = f.Owner, revision, paymentMethodIds = ids })));
