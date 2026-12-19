@@ -37,7 +37,7 @@ public sealed partial class PaymentMethodApiTests
         Assert.Equal(peopleOrder, f.App.Database.Scalar($"SELECT people_order_revision FROM ledgers WHERE id='{DbUuid(f.Ledger)}'"));
         Assert.Equal(personData, f.App.Database.Scalar("SELECT group_concat(revision || ':' || payment_order_revision) FROM ledger_people WHERE id='" + DbUuid(f.Other) + "'"));
         Assert.Equal(paymentData, f.App.Database.Scalar("SELECT group_concat(id || ':' || revision || ':' || name || ':' || coalesce(valid_to,'')) FROM ledger_payment_methods"));
-        Assert.Equal(f.OwnerVersion(), result.GetProperty("ownerOrderRevisions").EnumerateArray().Single(p => p.GetProperty("personId").GetString() == f.Owner).GetProperty("orderRevision").GetString());
+        Assert.Equal(f.OwnerVersion(), result.GetProperty("ownerOrderRevisions").EnumerateArray().Single(p => p.GetProperty("ownerPersonId").GetString() == f.Owner).GetProperty("orderRevision").GetString());
     }
 
     [Theory]

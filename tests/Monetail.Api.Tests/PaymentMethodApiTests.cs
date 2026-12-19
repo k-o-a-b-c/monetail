@@ -85,7 +85,9 @@ public sealed partial class PaymentMethodApiTests
         var before=f.Snapshot();
         var result=await f.Call("GET");
         Assert.Equal(mapped?myId:null,result.GetProperty("myPersonId").GetString());
-        Assert.Equal(new[]{lastId,firstId,myId},result.GetProperty("ownerOrderRevisions").EnumerateArray().Select(p=>p.GetProperty("personId").GetString()));
+        var ownerVersions = result.GetProperty("ownerOrderRevisions").EnumerateArray().ToArray();
+        Assert.Equal(new[] { firstId, myId, lastId }, ownerVersions.Select(p => p.GetProperty("ownerPersonId").GetString()));
+        Assert.All(ownerVersions, row => Assert.False(row.TryGetProperty("personId", out _)));
         var rows=result.GetProperty("paymentMethods").EnumerateArray().ToArray();
         Assert.Equal(new[]{firstId,myId,lastId,lastId},rows.Select(p=>p.GetProperty("ownerPersonId").GetString()));
         Assert.Equal(new[]{"先","後"},rows.Where(p=>p.GetProperty("ownerPersonId").GetString()==lastId).Select(p=>p.GetProperty("name").GetString()));

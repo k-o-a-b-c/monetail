@@ -88,7 +88,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     public Guid OrderOwner { get; private set; }
 
     public string OwnerLabel(Guid owner) => People?.People.FirstOrDefault(p => p.PersonId == owner)?.Name ?? "人物情報を確認できません";
-    public bool CanManageOwner(Guid owner) => Info?.OwnerOrderRevisions.Any(p => p.PersonId == owner) == true && (IsAdmin || Context.Permissions?.CurrentRole == "Editor" && Context.Permissions?.MyPersonId == owner);
+    public bool CanManageOwner(Guid owner) => Info?.OwnerOrderRevisions.Any(p => p.OwnerPersonId == owner) == true && (IsAdmin || Context.Permissions?.CurrentRole == "Editor" && Context.Permissions?.MyPersonId == owner);
     partial void OnSelectedOwnerChanged(PersonRow? value) => NotifyState();
     public bool CanView => Context.Permissions?.CurrentRole is not null;
 
@@ -117,7 +117,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         : ChosenOwner is { } owner && CanManageOwner(owner);
     private bool CanEdit(PaymentMethodInfo row) => CanManageOwner(row.OwnerPersonId) && !missing.Contains(row.PaymentMethodId);
     private bool CanDelete(PaymentMethodInfo row) => CanEdit(row);
-    private bool CanAdd() => Context.CanOperate && Info?.OwnerOrderRevisions.Any(p => CanManageOwner(p.PersonId)) == true && !HasEditor && !IsOrdering;
+    private bool CanAdd() => Context.CanOperate && Info?.OwnerOrderRevisions.Any(p => CanManageOwner(p.OwnerPersonId)) == true && !HasEditor && !IsOrdering;
     private bool CanEditSelected() => Context.CanOperate && !HasEditor && !IsOrdering && Selected is { } row && CanEdit(row.Payment);
     private bool CanDeleteSelected() => Context.CanOperate && !HasEditor && !IsOrdering && Selected is { } row && CanDelete(row.Payment);
     private bool CanOrder(Guid owner) => Context.CanOperate && !HasEditor && !IsOrdering && CanManageOwner(owner);
@@ -203,16 +203,16 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         Selected = null;
         Groups.Clear();
         var today = DateOnly.FromDateTime(DateTime.Now);
-        foreach (var owner in (Info?.OwnerOrderRevisions ?? []).OrderByDescending(p => p.PersonId == Context.Permissions?.MyPersonId))
+        foreach (var owner in (Info?.OwnerOrderRevisions ?? []).OrderByDescending(p => p.OwnerPersonId == Context.Permissions?.MyPersonId))
         {
-            var rows = (Info?.PaymentMethods ?? []).Where(p => p.OwnerPersonId == owner.PersonId && (IncludeInactive || (p.ValidFrom is null || p.ValidFrom <= today) && (p.ValidTo is null || p.ValidTo >= today))).OrderBy(p => p.DisplayOrder).ThenBy(p => p.PaymentMethodId.ToString("N"), StringComparer.Ordinal).Select(p => new PaymentRow(p)).ToArray();
+            var rows = (Info?.PaymentMethods ?? []).Where(p => p.OwnerPersonId == owner.OwnerPersonId && (IncludeInactive || (p.ValidFrom is null || p.ValidFrom <= today) && (p.ValidTo is null || p.ValidTo >= today))).OrderBy(p => p.DisplayOrder).ThenBy(p => p.PaymentMethodId.ToString("N"), StringComparer.Ordinal).Select(p => new PaymentRow(p)).ToArray();
             if (rows.Length != 0)
-                Groups.Add(new(owner.PersonId, OwnerLabel(owner.PersonId), CanManageOwner(owner.PersonId), rows));
+                Groups.Add(new(owner.OwnerPersonId, OwnerLabel(owner.OwnerPersonId), CanManageOwner(owner.OwnerPersonId), rows));
         }
 
         OnPropertyChanged(nameof(IsEmpty));
         var previousOwner = SelectedOwner;
-        Owners = (People?.People ?? []).Where(p => Info?.OwnerOrderRevisions.Any(o => o.PersonId == p.PersonId) == true)
+        Owners = (People?.People ?? []).Where(p => Info?.OwnerOrderRevisions.Any(o => o.OwnerPersonId == p.PersonId) == true)
             .OrderBy(p => p.DisplayOrder).ThenBy(p => p.PersonId)
             .Select(p => new PersonRow(p, p.PersonId == Context.Permissions?.MyPersonId)).ToArray();
         OnPropertyChanged(nameof(Owners));
@@ -383,7 +383,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     public void ShowError(string? field, string message) => InputError = new(field, message);
 
     [RelayCommand(CanExecute = nameof(CanOrder))]
-    private void Order(Guid owner) => BeginOrder(owner, Info!.OwnerOrderRevisions.Single(p => p.PersonId == owner).OrderRevision, Info.PaymentMethods.Where(p => p.OwnerPersonId == owner).OrderBy(p => p.DisplayOrder).ThenBy(p => p.PaymentMethodId.ToString("N"), StringComparer.Ordinal));
+    private void Order(Guid owner) => BeginOrder(owner, Info!.OwnerOrderRevisions.Single(p => p.OwnerPersonId == owner).OrderRevision, Info.PaymentMethods.Where(p => p.OwnerPersonId == owner).OrderBy(p => p.DisplayOrder).ThenBy(p => p.PaymentMethodId.ToString("N"), StringComparer.Ordinal));
     private void BeginOrder(Guid owner, Guid revision, IEnumerable<PaymentMethodInfo> people)
     {
         OrderOwner = owner;
@@ -446,7 +446,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
                     Info = Info with
                     {
                         PaymentMethods = Info.PaymentMethods.Where(p => p.OwnerPersonId != OrderOwner).Concat(latest.PaymentMethods).ToArray(),
-                        OwnerOrderRevisions = Info.OwnerOrderRevisions.Select(p => p.PersonId == OrderOwner ? p with { OrderRevision = latest.OrderRevision } : p).ToArray()
+                        OwnerOrderRevisions = Info.OwnerOrderRevisions.Select(p => p.OwnerPersonId == OrderOwner ? p with { OrderRevision = latest.OrderRevision } : p).ToArray()
                     };
                     RenderRows();
                     BeginOrder(OrderOwner, latest.OrderRevision, latest.PaymentMethods);

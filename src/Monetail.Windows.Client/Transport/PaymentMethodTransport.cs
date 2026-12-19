@@ -8,7 +8,7 @@ namespace Monetail.Windows.Client.Transport;
 
 public sealed record PaymentMethodInfo(Guid PaymentMethodId, Guid OwnerPersonId, string Name, int DisplayOrder,
     DateOnly? ValidFrom, DateOnly? ValidTo, Guid Revision);
-public sealed record PaymentOwnerOrderInfo(Guid PersonId, Guid OrderRevision);
+public sealed record PaymentOwnerOrderInfo(Guid OwnerPersonId, Guid OrderRevision);
 public sealed record PaymentMethodsInfo(PaymentMethodInfo[] PaymentMethods, PaymentOwnerOrderInfo[] OwnerOrderRevisions,
     Guid? MyPersonId, string CurrentRole);
 public sealed record PaymentMethodCreationInfo(Guid PaymentMethodId, PaymentMethodsInfo State);
@@ -132,9 +132,9 @@ public sealed partial class MonetailApiClient
             String(json, "currentRole") is not ("Admin" or "Editor" or "Viewer") || !json.TryGetProperty("myPersonId", out var mine)) throw new ApiConnectionException();
         var payments = rows.EnumerateArray().Select(ReadPayment).ToArray();
         var versions = owners.EnumerateArray().Select(p => p.ValueKind == JsonValueKind.Object
-            ? new PaymentOwnerOrderInfo(ReadUuidProperty(p, "personId"), ReadUuidProperty(p, "orderRevision")) : throw new ApiConnectionException()).ToArray();
+            ? new PaymentOwnerOrderInfo(ReadUuidProperty(p, "ownerPersonId"), ReadUuidProperty(p, "orderRevision")) : throw new ApiConnectionException()).ToArray();
         Guid? myId = mine.ValueKind == JsonValueKind.Null ? null : ReadUuid(mine);
-        var ownerIds = versions.Select(p => p.PersonId).ToHashSet();
+        var ownerIds = versions.Select(p => p.OwnerPersonId).ToHashSet();
         if (ownerIds.Count != versions.Length || payments.Select(p => p.PaymentMethodId).Distinct().Count() != payments.Length ||
             payments.Any(p => !ownerIds.Contains(p.OwnerPersonId)) || myId is not null && !ownerIds.Contains(myId.Value)) throw new ApiConnectionException();
         // API配列順と有効期間外の行・0件人物の版をそのまま保持し、表示時の絞り込みは行わない。

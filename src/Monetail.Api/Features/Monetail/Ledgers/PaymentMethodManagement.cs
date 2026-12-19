@@ -7,7 +7,7 @@ using Monetail.Api.Features.Monetail.Operations;
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
 public sealed record PaymentMethodInfo(string PaymentMethodId, string OwnerPersonId, string Name, int DisplayOrder, DateOnly? ValidFrom, DateOnly? ValidTo, string Revision);
-public sealed record PaymentOwnerOrder(string PersonId, string OrderRevision);
+public sealed record PaymentOwnerOrder(string OwnerPersonId, string OrderRevision);
 public sealed record PaymentMethodsResponse(PaymentMethodInfo[] PaymentMethods, PaymentOwnerOrder[] OwnerOrderRevisions, string? MyPersonId, string CurrentRole);
 
 public sealed partial class LedgerManagementService
@@ -19,7 +19,7 @@ public sealed partial class LedgerManagementService
     private async Task<PaymentMethodsResponse> PaymentsAsync(Guid id, CurrentSession actor, CancellationToken token)
     {
         var member = await RequireMemberAsync(id, actor, _ => true, token);
-        var owners = await context.Set<LedgerPerson>().AsNoTracking().Where(row => row.LedgerId == id).OrderBy(row => row.DisplayOrder).ThenBy(row => row.Id)
+        var owners = await context.Set<LedgerPerson>().AsNoTracking().Where(row => row.LedgerId == id).OrderBy(row => row.Id)
             .Select(row => new PaymentOwnerOrder(row.Id.ToString("N"), row.PaymentOrderRevision.ToString("N"))).ToArrayAsync(token);
         var rows = await context.Set<LedgerPaymentMethod>().AsNoTracking().Where(row => row.LedgerId == id)
             .OrderBy(row => row.OwnerPersonId).ThenBy(row => row.DisplayOrder).ThenBy(row => row.Id).ToArrayAsync(token);

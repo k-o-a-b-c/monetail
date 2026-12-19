@@ -208,6 +208,7 @@ public sealed class PaymentMethodsClientTests
 
     [Theory]
     [InlineData("duplicatePayment")] [InlineData("duplicateOwner")] [InlineData("missingOwner")]
+    [InlineData("oldOwnerKey")]
     [InlineData("unknownSelf")] [InlineData("role")] [InlineData("date")] [InlineData("period")]
     [InlineData("revision")] [InlineData("order")] [InlineData("ownerShape")]
     [InlineData("missingPeriod")] [InlineData("emptyName")]
@@ -220,6 +221,10 @@ public sealed class PaymentMethodsClientTests
             case "duplicatePayment": rows.Add(rows[0]!.DeepClone()); break;
             case "duplicateOwner": owners.Add(owners[0]!.DeepClone()); break;
             case "missingOwner": rows[0]!["ownerPersonId"] = Guid.NewGuid().ToString(); break;
+            case "oldOwnerKey":
+                owners[0]!["personId"] = owners[0]!["ownerPersonId"]!.DeepClone();
+                owners[0]!.AsObject().Remove("ownerPersonId");
+                break;
             case "unknownSelf": payload["myPersonId"] = Guid.NewGuid().ToString(); break;
             case "role": payload["currentRole"] = "Owner"; break;
             case "date": rows[0]!["validFrom"] = "2026-02-30"; break;
