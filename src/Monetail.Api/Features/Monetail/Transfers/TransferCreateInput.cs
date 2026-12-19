@@ -18,7 +18,8 @@ internal sealed record TransferCreateInput(Guid RequestId, DateTime TransactionA
         if (text.Length != 19 || !DateTime.TryParseExact(text, "yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)) throw Bad("transactionAt");
         var name = input.Text("name");
         if (string.IsNullOrWhiteSpace(name) || name.Length > 100) throw Bad("name");
-        var from = Uuid(input, "fromPaymentMethodId"); var to = Uuid(input, "toPaymentMethodId");
+        var from = Uuid(input, "fromPaymentMethodId");
+        var to = Uuid(input, "toPaymentMethodId");
         if (from == to) throw Bad("toPaymentMethodId");
         var amountValue = input.Value("amount");
         if (amountValue.ValueKind != JsonValueKind.Number || !amountValue.TryGetInt32(out var amount) || amount < 1) throw Bad("amount");

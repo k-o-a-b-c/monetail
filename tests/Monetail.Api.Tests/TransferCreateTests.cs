@@ -112,17 +112,24 @@ public sealed partial class TransferCreateApiTests
     [Fact]
     public async Task TransferCreateTreatsWhitespaceMemoAsNullAndNormalizesUuidCaseForReplay()
     {
-        await using var f = await RecordApiFixture.Create(); var input = TransferInput(f); input["memo"] = " "; var location = await CreateTransfer(f, input);
+        await using var f = await RecordApiFixture.Create();
+        var input = TransferInput(f);
+        input["memo"] = " ";
+        var location = await CreateTransfer(f, input);
         Assert.Null((await ReadTransfer(f.Client, location))["memo"]);
         var before = f.Snapshot();
         input["memo"] = null;
         foreach (var field in new[] { "requestId", "fromPaymentMethodId", "toPaymentMethodId" }) input[field] = input[field]!.GetValue<string>().ToUpperInvariant();
-        Assert.Equal(location, await CreateTransfer(f, input)); Assert.Equal(before, f.Snapshot());
+        Assert.Equal(location, await CreateTransfer(f, input));
+        Assert.Equal(before, f.Snapshot());
     }
 
   private static async Task<JsonObject> TransferCreateError(RecordApiFixture f, JsonObject input, int status, HttpClient? client = null)
     {
-        using var response = await (client ?? f.Client).PostAsJsonAsync(TransferRoot(f), input); var body = await response.Content.ReadAsStringAsync();
-        Assert.True((int)response.StatusCode == status, body); Assert.Null(response.Headers.Location); return JsonNode.Parse(body)!.AsObject();
+        using var response = await (client ?? f.Client).PostAsJsonAsync(TransferRoot(f), input);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True((int)response.StatusCode == status, body);
+        Assert.Null(response.Headers.Location);
+        return JsonNode.Parse(body)!.AsObject();
     }
 }

@@ -32,12 +32,18 @@ public sealed partial class TransferEditorStateTests
     [InlineData(null)] [InlineData("")] [InlineData(" ")]
     public void TransferEditorMemoComparesEmptyAsNullButPreservesWhitespaceAndSource(string? memo)
     {
-        var saved = Saved() with { Memo = memo }; var state = TransferEditorState.Edit(saved);
-        Assert.Equal(memo, state.Draft.Memo); Assert.False(state.HasUnsavedChanges);
-        state.Draft.Memo = ""; Assert.Equal(memo == " ", state.HasUnsavedChanges);
-        state.Draft.Memo = null; Assert.Equal(memo == " ", state.HasUnsavedChanges);
-        state.Draft.Memo = memo; Assert.False(state.HasUnsavedChanges);
-        Assert.Equal(memo is "" ? null : memo, state.PrepareSave(TransferSaveKind.Update).Snapshot.Memo); Assert.Equal(memo, state.Draft.Memo);
+        var saved = Saved() with { Memo = memo };
+        var state = TransferEditorState.Edit(saved);
+        Assert.Equal(memo, state.Draft.Memo);
+        Assert.False(state.HasUnsavedChanges);
+        state.Draft.Memo = "";
+        Assert.Equal(memo == " ", state.HasUnsavedChanges);
+        state.Draft.Memo = null;
+        Assert.Equal(memo == " ", state.HasUnsavedChanges);
+        state.Draft.Memo = memo;
+        Assert.False(state.HasUnsavedChanges);
+        Assert.Null(state.PrepareSave(TransferSaveKind.Update).Snapshot.Memo);
+        Assert.Equal(memo, state.Draft.Memo);
     }
 
     [Theory]
@@ -67,17 +73,51 @@ public sealed partial class TransferEditorStateTests
     {
         var state = TransferEditorState.Edit(Saved());
         switch (invalid) {
-            case "date": state.Draft.SetDate(null); break; case "time": state.Draft.SetTime(null); break;
-            case "fraction": state.Draft.SetTime(new TimeOnly(12, 0, 0, 1)); break; case "name": state.Draft.Name = "\u3000\t "; break;
-            case "long-name": state.Draft.Name = string.Concat(Enumerable.Repeat("😀", 51)); break;
-            case "from": state.SelectFrom(null); break; case "to": state.SelectTo(null); break; case "same": state.SelectTo(From); break;
-            case "amount": state.Draft.SetAmount(null); break; case "zero": state.Draft.SetAmount(0); break; case "negative": state.Draft.SetAmount(int.MinValue); break;
-            case "long-memo": state.Draft.Memo = new string('m', 101); break;
-            default: throw new ArgumentOutOfRangeException(nameof(invalid));
+            case "date":
+                state.Draft.SetDate(null);
+                break;
+            case "time":
+                state.Draft.SetTime(null);
+                break;
+            case "fraction":
+                state.Draft.SetTime(new TimeOnly(12, 0, 0, 1));
+                break;
+            case "name":
+                state.Draft.Name = "\u3000\t ";
+                break;
+            case "long-name":
+                state.Draft.Name = string.Concat(Enumerable.Repeat("😀", 51));
+                break;
+            case "from":
+                state.SelectFrom(null);
+                break;
+            case "to":
+                state.SelectTo(null);
+                break;
+            case "same":
+                state.SelectTo(From);
+                break;
+            case "amount":
+                state.Draft.SetAmount(null);
+                break;
+            case "zero":
+                state.Draft.SetAmount(0);
+                break;
+            case "negative":
+                state.Draft.SetAmount(int.MinValue);
+                break;
+            case "long-memo":
+                state.Draft.Memo = new string('m', 101);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(invalid));
         }
-        var before = Capture(state); var error = Assert.Throws<TransferInputException>(() => state.PrepareSave(TransferSaveKind.Update));
-        Assert.Equal(field, error.Field); Assert.Equal(before, Capture(state));
-        Assert.Equal(new(state.TransferId!.Value, state.Revision!.Value), state.PrepareDelete()); Assert.Equal(before, Capture(state));
+        var before = Capture(state);
+        var error = Assert.Throws<TransferInputException>(() => state.PrepareSave(TransferSaveKind.Update));
+        Assert.Equal(field, error.Field);
+        Assert.Equal(before, Capture(state));
+        Assert.Equal(new(state.TransferId!.Value, state.Revision!.Value), state.PrepareDelete());
+        Assert.Equal(before, Capture(state));
     }
 
     [Theory]

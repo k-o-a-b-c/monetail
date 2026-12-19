@@ -23,14 +23,20 @@ public sealed class TransferWriteRequest
         if (transferId is Guid id) TransferQueries.Id(id, "transferId");
         if (revision is Guid version) ValidateRevision(version);
         var memo = snapshot is null ? null : ValidateSnapshot(snapshot);
-        LedgerId = ledgerId; TransferId = transferId; Revision = revision; Operation = operation;
+        LedgerId = ledgerId;
+        TransferId = transferId;
+        Revision = revision;
+        Operation = operation;
         var body = new Dictionary<string, object?> { ["requestId"] = RequestId };
         if (revision is not null) body["revision"] = revision;
         if (snapshot is not null)
         {
-            body["transactionAt"] = snapshot.TransactionAt; body["name"] = snapshot.Name;
-            body["fromPaymentMethodId"] = snapshot.FromPaymentMethodId; body["toPaymentMethodId"] = snapshot.ToPaymentMethodId;
-            body["amount"] = snapshot.Amount; body["memo"] = memo;
+            body["transactionAt"] = snapshot.TransactionAt;
+            body["name"] = snapshot.Name;
+            body["fromPaymentMethodId"] = snapshot.FromPaymentMethodId;
+            body["toPaymentMethodId"] = snapshot.ToPaymentMethodId;
+            body["amount"] = snapshot.Amount;
+            body["memo"] = memo;
         }
         json = TransferJson.Serialize(body);
     }
@@ -49,10 +55,15 @@ public sealed class TransferWriteRequest
     }
     internal static string? ValidateSnapshot(TransferSnapshot snapshot)
     {
-        static void Check(bool valid, string field) { if (!valid) throw new TransferInputException(field, "入力内容を確認してください。"); }
+        static void Check(bool valid, string field)
+        {
+            if (!valid)
+                throw new TransferInputException(field, "入力内容を確認してください。");
+        }
         Check(snapshot.TransactionAt.Ticks % TimeSpan.TicksPerSecond == 0, "transactionAt");
         Check(!string.IsNullOrWhiteSpace(snapshot.Name) && snapshot.Name.Length <= 100, "name");
-        TransferQueries.Id(snapshot.FromPaymentMethodId, "fromPaymentMethodId"); TransferQueries.Id(snapshot.ToPaymentMethodId, "toPaymentMethodId");
+        TransferQueries.Id(snapshot.FromPaymentMethodId, "fromPaymentMethodId");
+        TransferQueries.Id(snapshot.ToPaymentMethodId, "toPaymentMethodId");
         Check(snapshot.FromPaymentMethodId != snapshot.ToPaymentMethodId, "toPaymentMethodId");
         Check(snapshot.Amount > 0, "amount");
         Check(SavedText.TryNormalize(snapshot.Memo, required: false, out var memo), "memo");
