@@ -136,13 +136,35 @@ public sealed partial class PaymentMethodApiTests
         var outsider=(await Send(f.Client,"POST",$"/ledgers/{otherLedger}/people",new {requestId=Guid.NewGuid(),name="他人"},201)).GetProperty("people")[0].GetProperty("personId").GetString();
         await f.Call("POST",new {requestId=Guid.NewGuid(),ownerPersonId=outsider,name="不可"},400);
     }
+    [Fact]
+    public async Task RevisionOnlyPatchKeepsAllDataAndEnforcesVersionAndAccess()
+    {
+        await using var f = await Fixture.Create();
+        var row = await f.Payment();
+        var input = new { revision = Revision(row) };
+        var before = f.Snapshot();
+
+        var unchanged = await f.Call("PATCH", input, suffix: Path(row));
+        Assert.Equal(Revision(row), Revision(unchanged.GetProperty("paymentMethods")[0]));
+        Assert.Equal(before, f.Snapshot());
+
+        await f.Call("PATCH", new { revision = Guid.NewGuid() }, 409, Path(row));
+        await f.Call("PATCH", input, 404, "/" + Guid.NewGuid().ToString("N"));
+        Assert.Equal(before, f.Snapshot());
+
+        f.Role("Viewer", true);
+        var unauthorized = f.Snapshot();
+        await f.Call("PATCH", input, 403, Path(row));
+        Assert.Equal(unauthorized, f.Snapshot());
+    }
+
     [Theory]
-    [InlineData("ownerPersonId")] [InlineData("displayOrder")] [InlineData("name")] [InlineData("none")] [InlineData("date")]
+    [InlineData("ownerPersonId")] [InlineData("displayOrder")] [InlineData("name")] [InlineData("date")]
     public async Task PatchRejectsInvalidFields(string kind)
     {
         await using var f=await Fixture.Create();var row=await f.Payment();var before=f.Snapshot();
         object input=kind switch {"ownerPersonId"=>new {revision=Revision(row),ownerPersonId=f.Other},"displayOrder"=>new {revision=Revision(row),displayOrder=3},
-        "name"=>new {revision=Revision(row),name=(string?)null},"none"=>new {revision=Revision(row)},_=>new {revision=Revision(row),validTo="2026/01/01"}};
+        "name"=>new {revision=Revision(row),name=(string?)null},_=>new {revision=Revision(row),validTo="2026/01/01"}};
         await f.Call("PATCH",input,400,Path(row));Assert.Equal(before,f.Snapshot());
     }
     [Fact]
