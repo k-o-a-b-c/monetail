@@ -1,5 +1,6 @@
 using System.Net;
 using System.Reflection;
+using System.Text.Json;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -53,7 +54,7 @@ public partial class App
                 VisibleAncestors(refresh) && VisibleAncestors(logout) && Find<Button>(root, "CancelLedgerCreation").Visibility == Visibility.Collapsed,
                 "所属0件の同じPageは招待案内・更新・ログアウトを表示しキャンセルを出さない");
             await CheckCreationPresentation(root, page, name, create, refresh);
-            name.Text = "  保持する家計簿  ";
+            await PasteSavedInput(name, "  保持する\r\n家計簿  ", "  保持する家計簿  ");
             await ActivateReceiptInputWindowAsync();
             await FocusTransferControl(name);
             await PressReceiptKey(0x0D);
@@ -71,6 +72,8 @@ public partial class App
             fixture.FailCreation = true;
             await InvokeAsync(() => create);
             await Wait(() => fixture.Creations.Count == 1 && Equals(TransferRuntime("busy"), false));
+            using (var sent = JsonDocument.Parse(fixture.Creations[0]))
+                Check(sent.RootElement.GetProperty("name").GetString() == "保持する家計簿", "実Ctrl+Vの全行を連結した家計簿名で作成を送信する");
             var draft = TransferRuntime("creationDraft");
             await InvokeAsync(() => refresh);
             await Wait(() => Equals(TransferRuntime("busy"), false));

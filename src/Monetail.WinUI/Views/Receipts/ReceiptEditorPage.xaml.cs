@@ -70,6 +70,8 @@ public sealed partial class ReceiptEditorPage : Page
     public ReceiptEditorPage()
     {
         InitializeComponent();
+        foreach (var input in new[] { ReceiptShopName, ReceiptShopLocation, ReceiptMemo, ReceiptCategoryMemo, ReceiptItemName, ReceiptItemMemo })
+            SingleLineTextPaste.Attach(input);
         receiptEditorKeyboard = new FormKeyboard(this, null, null, TextInputs);
         ReceiptDate.IsCancellationTarget = ReceiptTime.IsCancellationTarget = element =>
         {

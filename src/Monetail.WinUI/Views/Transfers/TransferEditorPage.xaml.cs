@@ -70,6 +70,7 @@ public sealed partial class TransferEditorPage : Page
         transferKeyboard = new FormKeyboard(this, TransferSave,
             () => ViewModel?.SaveCommand.ExecuteAsync(null) ?? Task.CompletedTask, TransferDate, TransferTime, TransferAmount, TransferMemo);
         TransferName.Loaded += ObserveNameInput;
+        SingleLineTextPaste.Attach(TransferMemo);
         suggestionCallback = TransferName.RegisterPropertyChangedCallback(AutoSuggestBox.IsSuggestionListOpenProperty, SuggestionsClosed);
         TransferDate.IsCancellationTarget = TransferTime.IsCancellationTarget = element =>
         {
@@ -87,6 +88,7 @@ public sealed partial class TransferEditorPage : Page
             return;
         nameInput = input;
         transferKeyboard.ObserveInput(input);
+        SingleLineTextPaste.Attach(input);
         input.TextCompositionStarted += NameCompositionStarted;
         input.TextCompositionEnded += NameCompositionEnded;
     }
