@@ -84,19 +84,20 @@ internal sealed class AdminAccountProvisioningService(AuthDbContext context, Use
         status == EnrollmentTargetStatus.Missing ? EnrollmentInvitationReissueStatus.NotFound : EnrollmentInvitationReissueStatus.NotEligible;
 
     /// <summary>現在の管理者を保存前後で確認し、有効な未使用の通常・初期管理者招待だけを取消する。</summary>
-    public async Task<EnrollmentInvitationReissueStatus> CancelInvitationAsync(string id, CurrentSession current, CancellationToken token)
+    /// <returns>取消対象がなくても、管理者として処理を完了できればtrue。</returns>
+    public async Task<bool> TryCancelInvitationAsync(string id, CurrentSession current, CancellationToken token)
     {
         await using var transaction = await context.Database.BeginTransactionAsync(token);
-        if (!await validator.IsCurrentAdminAsync(current, token)) return EnrollmentInvitationReissueStatus.AuthenticationChanged;
+        if (!await validator.IsCurrentAdminAsync(current, token)) return false;
         var now = time.GetUtcNow().UtcDateTime;
         await context.EnrollmentCodes.Where(row => row.AuthUserId == id && row.ConsumedAtUtc == null &&
             row.RevokedAtUtc == null && row.ExpiresAtUtc > now &&
             (row.Purpose == EnrollmentCode.InvitationPurpose || row.Purpose == EnrollmentCode.InitialAdminPurpose))
             .ExecuteUpdateAsync(update => update.SetProperty(row => row.RevokedAtUtc, now), token);
-        if (!await validator.IsCurrentAdminAsync(current, token)) return EnrollmentInvitationReissueStatus.AuthenticationChanged;
+        if (!await validator.IsCurrentAdminAsync(current, token)) return false;
         await transaction.CommitAsync(token);
         logger.LogInformation("登録リンクを取消しました。実行者={ActorId} 認証ID={AuthUserId}", current.Session.AuthUserId, id);
-        return EnrollmentInvitationReissueStatus.Issued;
+        return true;
     }
 
     /// <summary>メモだけを更新し、途中で管理者権限や本人確認が失われた場合は巻き戻す。</summary>

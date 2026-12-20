@@ -39,12 +39,8 @@ internal static class AdminAccountEndpoints
         }).WithMetadata(new AuthJsonBody());
         writes.MapDelete("/{id:guid}/enrollment-invitation", async Task<IResult> (Guid id, HttpContext http, AdminAccountProvisioningService service) =>
         {
-            var status = await service.CancelInvitationAsync(AuthAccountId.ForStorage(id), http.GetCurrentSession(), http.RequestAborted);
-            return status switch
-            {
-                EnrollmentInvitationReissueStatus.Issued => Results.NoContent(),
-                _ => Results.StatusCode(403)
-            };
+            var completed = await service.TryCancelInvitationAsync(AuthAccountId.ForStorage(id), http.GetCurrentSession(), http.RequestAborted);
+            return completed ? Results.NoContent() : Results.StatusCode(403);
         });
         app.MapGet("/admin/accounts", (HttpContext http, AdminAccountService service) => service.ListAsync(http.RequestAborted))
             .RequireBrowserSession(AuthRequestEndpoints.GlobalAdminPolicy)

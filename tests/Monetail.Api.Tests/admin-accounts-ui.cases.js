@@ -41,7 +41,7 @@ async function browser(rows = [], { stale = false } = {}) {
         async fetch(endpoint, options = {}) {
             const body = options.body ? JSON.parse(options.body) : undefined;
             const key = options.headers?.["Idempotency-Key"];
-            calls.push({ endpoint, method: options.method || "GET", body, key });
+            calls.push({ endpoint, method: options.method || "GET", body, key, rawBody: options.body });
             const response = (status, data) => ({ status, ok: status >= 200 && status < 300, json: async () => data });
             if (endpoint === "/auth/csrf") return response(200, { token: "csrf" });
             if (endpoint === "/auth/me") {
@@ -153,7 +153,7 @@ test("作成成功後の応答喪失は同じヘッダーと送信済みの本�
     assert.equal(writes.length, 2);
     assert.equal(writes[0].key, writes[1].key);
     assert.deepEqual(writes[0].body, { adminNote: "送付先" });
-    assert.deepEqual(writes[0].body, writes[1].body);
+    assert.equal(writes[0].rawBody, writes[1].rawBody);
     assert.equal(page.count(), 1); assert.ok(page.el("dialog-message").textContent.includes("再発行"));
     assert.equal(page.el("invitation-url").value, "");
 });
@@ -411,7 +411,7 @@ test("失効前に結果不明だった招待の再送は新しいログイン�
     await page.submit();
     assert.equal(writes().length, 2);
     assert.equal(writes()[0].key, writes()[1].key);
-    assert.deepEqual(writes()[0].body, writes()[1].body);
+    assert.equal(writes()[0].rawBody, writes()[1].rawBody);
     assert.equal(page.count(), 1);
     assert.equal(page.el("invitation-url").value, "");
 });
@@ -493,6 +493,26 @@ test("書込成功後の一覧再取得が401なら旧一覧を消し、書込�
     assert.equal(page.el("dialog-message").textContent, "保存しました。");
     assert.equal(page.rows[0].adminNote, "更新後のメモ");
     assert.equal(page.calls.filter(c => c.method === "PATCH").length, 1);
+});
+
+test("取消成功後の一覧取得に失敗しても明示再試行では一覧だけを取得する", async () => {
+    const page = await browser([row("target", "invited")]);
+    page.action("target", "取消");
+    page.failList(503);
+    await page.submit();
+
+    const listAndCancel = () => page.calls
+        .filter(call => call.endpoint === "/admin/accounts" || call.endpoint === "/admin/accounts/target/enrollment-invitation")
+        .map(call => call.method);
+    assert.deepEqual(listAndCancel(), ["GET", "DELETE", "GET"]);
+    assert.match(page.el("message").textContent, /操作は成功しました/);
+    assert.equal(page.el("invite").disabled, true);
+
+    page.close();
+    page.failList(0);
+    await page.reload();
+    assert.deepEqual(listAndCancel(), ["GET", "DELETE", "GET", "GET"]);
+    assert.equal(page.el("invite").disabled, false);
 });
 
 test("招待の成功直後に失効したら発行済みと通知してリンクを破棄する", async () => {

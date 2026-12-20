@@ -127,8 +127,11 @@ public sealed class EnrollmentLinkTests
         using var completed = await client.PostAsJsonAsync("/auth/enrollment/verify", new { credential = PasskeyEnrollmentTests.Credential(options) });
         Assert.Equal(HttpStatusCode.BadRequest, completed.StatusCode);
         Assert.Equal(0L, app.Database.Scalar($"SELECT is_enabled FROM AspNetUsers WHERE Id='{id}'"));
+        var beforeMissing = app.Database.Snapshot(app.Database.Tables());
         using var missing = await admin.DeleteAsync("/admin/accounts/00000000-0000-0000-0000-000000000000/enrollment-invitation");
         Assert.Equal(HttpStatusCode.NoContent, missing.StatusCode);
+        Assert.Empty(await missing.Content.ReadAsByteArrayAsync());
+        Assert.Equal(beforeMissing, app.Database.Snapshot(app.Database.Tables()));
     }
 
     [Theory]

@@ -74,15 +74,21 @@ async function load() {
         for (const value of [account.authUserId, account.displayName ?? "—", account.adminNote ?? "—",
             account.isGlobalAdmin ? "全体管理者" : "一般ユーザー", labels[account.registrationStatus],
             account.invitationExpiresAtUtc ? new Date(account.invitationExpiresAtUtc).toLocaleString() : "—"]) {
-            const cell = document.createElement("td"); cell.textContent = value; row.append(cell);
+            const cell = document.createElement("td");
+            cell.textContent = value;
+            row.append(cell);
         }
         const actions = document.createElement("td");
         for (const mode of availableModes(account)) {
-            const button = document.createElement("button"); button.type = "button";
+            const button = document.createElement("button");
+            button.type = "button";
             button.textContent = { reissue: "再発行", cancel: "取消", note: "メモ編集" }[mode];
-            button.disabled = busy; button.addEventListener("click", () => open(mode, account)); actions.append(button);
+            button.disabled = busy;
+            button.addEventListener("click", () => open(mode, account));
+            actions.append(button);
         }
-        row.append(actions); el("accounts").append(row);
+        row.append(actions);
+        el("accounts").append(row);
     }
     listAvailable = true;
     el("reload").textContent = "再読み込み";
@@ -110,8 +116,10 @@ function open(mode, account) {
     el("dialog-message").textContent = mode === "reissue" ? "以前の招待リンクは使えなくなります。再発行しますか？"
         : mode === "cancel" ? "招待リンクを取り消しますか？ アカウントは削除されません。" : "";
     el("confirm").textContent = { create: "招待を発行", reissue: "再発行", cancel: "取り消す", note: "保存" }[mode];
-    el("confirm").hidden = false; el("issued").hidden = true;
-    el("invitation-url").value = ""; el("close").textContent = "キャンセル";
+    el("confirm").hidden = false;
+    el("issued").hidden = true;
+    el("invitation-url").value = "";
+    el("close").textContent = "キャンセル";
     el("operation").showModal();
     (el("note-field").hidden ? el("confirm") : el("note")).focus();
 }
@@ -261,6 +269,48 @@ async function confirmIdentity(notice) {
     }
 }
 
+function sendOperation(operation, note) {
+    const base = "/admin/accounts";
+    if (operation.mode === "create") {
+        operation.submission ??= { adminNote: note };
+        return send(base, operation.submission, "POST", {
+            idempotencyKey: operation.requestId, readSuccess: readCreationResult
+        });
+    }
+
+    const target = base + "/" + encodeURIComponent(operation.id);
+    if (operation.mode === "note")
+        return send(target + "/admin-note", { adminNote: note }, "PATCH", { successStatus: 204 });
+    if (operation.mode === "cancel")
+        return send(target + "/enrollment-invitation", undefined, "DELETE", { successStatus: 204 });
+
+    return send(target + "/enrollment-invitation", undefined, "POST", {
+        successStatus: 200, readSuccess: async response => {
+            const invitation = await response.json();
+            if (invitation?.authUserId !== operation.id) throw new Error();
+            return validateInvitation(invitation);
+        }
+    });
+}
+
+async function completeOperation(mode, result, notice) {
+    el("confirm").hidden = true;
+    el("close").textContent = "閉じる";
+    if (result?.enrollmentUrl) {
+        el("invitation-url").value = result.enrollmentUrl;
+        el("issued").hidden = false;
+        notice.textContent = "発行しました。招待URLはこの場でのみ表示できます。送付先を限定してください。";
+    } else {
+        notice.textContent = mode === "create"
+            ? `作成済みのアカウントです（${result.authUserId}）。URLは復元できません。一覧から招待を再発行してください。`
+            : "保存しました。";
+    }
+    draft = null;
+    creationOutcomeUnknown = false;
+    if (!await load())
+        el("message").textContent = "操作は成功しました。 " + el("message").textContent;
+}
+
 async function perform() {
     if (busy || awaitingLogin || !draft || el("confirm").hidden) return;
     const note = el("note").value;
@@ -277,47 +327,19 @@ async function perform() {
             return;
         }
 
-        const base = "/admin/accounts", target = base + "/" + encodeURIComponent(draft.id);
+        const operation = draft;
         let result;
         try {
-            if (draft.mode === "create") {
-                draft.submission ??= { adminNote: note };
-                result = await send(base, draft.submission, "POST", {
-                    idempotencyKey: draft.requestId, readSuccess: readCreationResult
-                });
-            } else if (draft.mode === "note") {
-                await send(target + "/admin-note", { adminNote: note }, "PATCH", { successStatus: 204 });
-            } else {
-                const cancel = draft.mode === "cancel";
-                result = await send(target + "/enrollment-invitation", undefined, cancel ? "DELETE" : "POST", {
-                    successStatus: cancel ? 204 : 200, readSuccess: cancel ? undefined : async response => {
-                        const invitation = await response.json();
-                        if (invitation?.authUserId !== draft.id) throw new Error();
-                        return validateInvitation(invitation);
-                    }
-                });
-            }
+            result = await sendOperation(operation, note);
         } catch (error) {
             await handleWriteFailure(error, notice);
             return;
         }
 
-        el("confirm").hidden = true;
-        el("close").textContent = "閉じる";
-        if (result?.enrollmentUrl) {
-            el("invitation-url").value = result.enrollmentUrl;
-            el("issued").hidden = false;
-            notice.textContent = "発行しました。招待URLはこの場でのみ表示できます。送付先を限定してください。";
-        } else {
-            notice.textContent = draft.mode === "create"
-                ? `作成済みのアカウントです（${result.authUserId}）。URLは復元できません。一覧から招待を再発行してください。`
-                : "保存しました。";
-        }
-        draft = null;
-        creationOutcomeUnknown = false;
-        if (!await load())
-            el("message").textContent = "操作は成功しました。 " + el("message").textContent;
-    } finally { setBusy(false); }
+        await completeOperation(operation.mode, result, notice);
+    } finally {
+        setBusy(false);
+    }
 }
 
 async function handleWriteFailure(error, notice) {
@@ -348,7 +370,10 @@ async function handleWriteFailure(error, notice) {
     }
 }
 el("invite").addEventListener("click", () => open("create"));
-el("operation-form").addEventListener("submit", event => { event.preventDefault(); return perform(); });
+el("operation-form").addEventListener("submit", event => {
+    event.preventDefault();
+    return perform();
+});
 el("login-again").addEventListener("click", loginAgain);
 function canCloseOperation() {
     return !busy && (!creationOutcomeUnknown || window.confirm("既にアカウントが作成されている可能性があります。閉じるとこの要求は再試行できなくなります。閉じますか？"));
@@ -370,7 +395,10 @@ el("operation").addEventListener("close", () => {
 });
 el("copy").addEventListener("click", async () => {
     if (el("issued").hidden) return;
-    try { await navigator.clipboard.writeText(el("invitation-url").value); el("dialog-message").textContent = "コピーしました。送付先を限定してください。"; }
+    try {
+        await navigator.clipboard.writeText(el("invitation-url").value);
+        el("dialog-message").textContent = "コピーしました。送付先を限定してください。";
+    }
     catch { el("dialog-message").textContent = "コピーできませんでした。招待URLを選択してコピーしてください。"; }
 });
 el("reload").addEventListener("click", () => refresh());
