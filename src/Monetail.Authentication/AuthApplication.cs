@@ -8,6 +8,21 @@ namespace Monetail.Authentication;
 public sealed record AuthApplication(string Name, string Identifier, string DataProtectionName,
     string SessionClaim, string OAuthScope = "", string? AdditionalReturnPath = null)
 {
+    // OpenIddictが発行時に除外・設定する標準Claim。内部Claimは予約接頭辞で判定する。
+    private static readonly HashSet<string> DesktopOAuthReservedClaims = new(StringComparer.OrdinalIgnoreCase)
+    {
+        Claims.Subject,
+        Claims.JwtId,
+        Claims.Issuer,
+        Claims.Audience,
+        Claims.ExpiresAt,
+        Claims.IssuedAt,
+        Claims.NotBefore,
+        Claims.Confirmation,
+        Claims.ClientId,
+        Claims.Scope
+    };
+
     internal string CookieScheme => Identifier + ".Session";
     internal string BearerScheme => Identifier + ".Desktop";
     internal string RequestScheme => Identifier + ".Request";
@@ -32,7 +47,8 @@ public sealed record AuthApplication(string Name, string Identifier, string Data
             string.Equals(SessionClaim, ClaimTypes.NameIdentifier, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(SessionClaim, ClaimTypes.Name, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(SessionClaim, ClaimTypes.Role, StringComparison.OrdinalIgnoreCase) ||
-            (enableDesktopOAuth && string.Equals(SessionClaim, Claims.Subject, StringComparison.OrdinalIgnoreCase)))
+            (enableDesktopOAuth && (DesktopOAuthReservedClaims.Contains(SessionClaim) ||
+                SessionClaim.StartsWith(Claims.Prefixes.Private, StringComparison.OrdinalIgnoreCase))))
             throw new InvalidOperationException("AuthApplication.SessionClaimには既存の認証Claimと区別できる名前を指定してください。");
         if (enableDesktopOAuth && string.IsNullOrWhiteSpace(OAuthScope))
             throw new InvalidOperationException("デスクトップOAuthを有効にするにはアプリのOAuthスコープを指定してください。");

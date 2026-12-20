@@ -253,7 +253,7 @@ public sealed class AuthLibraryTests
         builder.Services.AddAuthenticationStores();
         const string applicationName = "別のアプリ <設定>";
         var application = new AuthApplication(applicationName, "Standalone", "Standalone.Auth",
-            "standalone:session", useDesktopOAuth ? "standalone-api" : "");
+            useDesktopOAuth ? "standalone:session" : Claims.ExpiresAt, useDesktopOAuth ? "standalone-api" : "");
         var desktop = useDesktopOAuth
             ? new AuthenticationApplication("standalone-desktop", application.OAuthScope, application.Name, "Standalone.Desktop.Auth")
             : null;
