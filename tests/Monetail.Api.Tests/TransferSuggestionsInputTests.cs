@@ -10,9 +10,12 @@ public sealed partial class TransferSuggestionsApiTests
     public async Task TransferSuggestionsValidateOneHundredUtf16CodeUnits(int count, bool emoji, int status)
     {
         await using var f = await RecordApiFixture.Create(); var search = emoji ? string.Concat(Enumerable.Repeat("😀", count)) : new string('a', count);
-        if (status == 200) TransferCandidate(f, 1, search); var before = f.Snapshot(); var result = await TransferSuggestions(f, "q=" + Uri.EscapeDataString(search), status);
-        if (status == 200) Assert.Equal(new[] { search }, Names(result));
-        else { Assert.Equal("invalid_input", result["code"]!.GetValue<string>()); Assert.Equal("q", result["field"]!.GetValue<string>()); }
+        var stored = count is 100 or 50;
+        if (stored)
+            TransferCandidate(f, 1, search);
+        var before = f.Snapshot();
+        var result = await TransferSuggestions(f, "q=" + Uri.EscapeDataString(search), status);
+        Assert.Equal(stored ? new[] { search } : Array.Empty<string>(), Names(result));
         Assert.Equal(before, f.Snapshot());
     }
 

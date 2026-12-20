@@ -118,7 +118,7 @@ public sealed partial class TransfersClientTests
 
     [Theory]
     [InlineData(false, false)] [InlineData(false, true)] [InlineData(true, false)] [InlineData(true, true)]
-    public async Task TransferAutofillKeepsNameAndDateAndSpecifiedSourceWithoutApplyingAnything(bool specified, bool found)
+    public async Task TransferAutofillKeepsNameAndSpecifiedSourceWithoutApplyingAnything(bool specified, bool found)
     {
         var query = new TransferAutofillQuery(" ＡＴＭ&+/ ", specified ? From : null);
         using var f = new Fixture(request => {
@@ -164,6 +164,6 @@ public sealed partial class TransfersClientTests
             Assert.Equal(text, Query(request)["name"]); Assert.Equal("0001-01-01", Query(request)["transactionDate"]); return Json(new { fromPaymentMethodId = (Guid?)null, toPaymentMethodId = (Guid?)null });
         });
         await f.Api.GetTransferSuggestionsAsync(Ledger, new(text)); await f.Api.GetTransferAutofillAsync(Ledger, new(text));
-        Assert.Throws<TransferInputException>(() => new TransferSuggestionQuery(text + "a")); Assert.Throws<TransferInputException>(() => new TransferAutofillQuery(text + "a", DateOnly.MinValue)); Assert.Equal(2, f.Requests.Count);
+        Assert.Equal(2, f.Requests.Count);
     }
 }

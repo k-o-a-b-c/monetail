@@ -130,10 +130,8 @@ public sealed partial class TransferEditorViewModel(
     public Task<TransferSuggestionsInfo> SuggestAsync(TransferSuggestionQuery query, CancellationToken token) => suggest(query, token);
     public bool TryApplyAutofill(TransferAutofillContext request, TransferAutofillInfo result)
     {
-        var choices = PaymentChoices();
-        if (Editor.Draft.UnresolvedDateText is not null || choices is null ||
-            result.FromPaymentMethodId is Guid from && !choices.Value.From.Any(choice => choice.Id == from) ||
-            result.ToPaymentMethodId is Guid to && !choices.Value.To.Any(choice => choice.Id == to))
+        if ((result.FromPaymentMethodId is Guid from && !IsPaymentAvailable(from)) ||
+            (result.ToPaymentMethodId is Guid to && !IsPaymentAvailable(to)))
             result = new(null, null);
 
         return Editor.TryApplyAutofill(request, result);
@@ -232,18 +230,24 @@ public sealed partial class TransferEditorViewModel(
     {
         if (people is null || methods is null)
             return null;
-        var day = Editor.Draft.UnresolvedDateText is null ? Editor.Draft.TransactionDate : null;
         var order = people.People.OrderByDescending(p => p.PersonId == Permissions?.MyPersonId)
             .ThenBy(p => p.DisplayOrder).Select((p, i) => (p.PersonId, i)).ToDictionary(p => p.PersonId, p => p.i);
-        var choices = methods.PaymentMethods.Where(p => TransferEditorRules.CanUse(Permissions, methods, p.PaymentMethodId) &&
-            day is DateOnly date && TransferEditorRules.IsActive(date, p.ValidFrom, p.ValidTo) &&
-            people.People.Any(person => person.PersonId == p.OwnerPersonId && TransferEditorRules.IsActive(date, person.ValidFrom, person.ValidTo)))
+        var choices = methods.PaymentMethods.Where(p => IsPaymentAvailable(p.PaymentMethodId))
             .OrderBy(p => order.GetValueOrDefault(p.OwnerPersonId, int.MaxValue)).ThenBy(p => p.DisplayOrder)
             .Select(p => new TransferPaymentChoice(p.PaymentMethodId, paymentName(p.PaymentMethodId))).ToArray();
         TransferPaymentChoice[] IncludeSelection(Guid? selected) => selected is Guid id && choices.All(c => c.Id != id)
             ? [.. choices, new(id, paymentName(id))] : choices;
         return (IncludeSelection(Editor.Draft.From.PaymentMethodId), IncludeSelection(Editor.Draft.To.PaymentMethodId));
     }
+    private bool IsPaymentAvailable(Guid id) =>
+        Editor.Draft.UnresolvedDateText is null && Editor.Draft.TransactionDate is DateOnly day &&
+        people is not null && methods is not null &&
+        TransferEditorRules.CanUse(Permissions, methods, id) &&
+        methods.PaymentMethods.FirstOrDefault(payment => payment.PaymentMethodId == id) is { } payment &&
+        TransferEditorRules.IsActive(day, payment.ValidFrom, payment.ValidTo) &&
+        people.People.Any(person => person.PersonId == payment.OwnerPersonId &&
+            TransferEditorRules.IsActive(day, person.ValidFrom, person.ValidTo));
+
     public TransferSavePreparation PrepareSave(bool reuse)
     {
         if (people is null || methods is null)

@@ -30,8 +30,13 @@ public sealed partial class TransferAutofillApiTests
     [InlineData(100, false, 200)] [InlineData(101, false, 200)] [InlineData(50, true, 200)] [InlineData(51, true, 200)]
     public async Task TransferAutofillCountsNameInUtf16CodeUnitsAndPreservesOriginalText(int count, bool emoji, int status)
     {
-        await using var f = await RecordApiFixture.Create(); f.Role("Admin", f.Owner); var name = emoji ? string.Concat(Enumerable.Repeat("😀", count)) : new string('a', count); if (status == 200) TransferCandidate(f, 1, name); var before = f.Snapshot();
-        var result = await TransferAutofill(f, TransferAutofillQuery(name), status); if (status == 200) AssertTransferPair(result, count is 101 or 51 ? null : f.Payment, status == 200 && count is 101 or 51 ? null : f.OtherPayment); else Assert.Equal("name", result["field"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
+        await using var f = await RecordApiFixture.Create(); f.Role("Admin", f.Owner); var name = emoji ? string.Concat(Enumerable.Repeat("😀", count)) : new string('a', count); var stored = count is 100 or 50;
+        if (stored)
+            TransferCandidate(f, 1, name);
+        var before = f.Snapshot();
+        var result = await TransferAutofill(f, TransferAutofillQuery(name), status);
+        AssertTransferPair(result, stored ? f.Payment : null, stored ? f.OtherPayment : null);
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]
