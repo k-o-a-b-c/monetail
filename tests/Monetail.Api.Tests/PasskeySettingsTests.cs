@@ -1,5 +1,6 @@
 using System.Net;
 using System.Reflection;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -41,6 +42,36 @@ public class PasskeySettingsTests
         var values = Settings();
         values[key] = value;
         Assert.Throws<InvalidOperationException>(() => PasskeySettings.Read(new ConfigurationBuilder().AddInMemoryCollection(values).Build()));
+    }
+
+    [Theory]
+    [InlineData(nameof(AuthApplication.Identifier), "", false)]
+    [InlineData(nameof(AuthApplication.Identifier), "other app", false)]
+    [InlineData(nameof(AuthApplication.Identifier), "アプリ", false)]
+    [InlineData(nameof(AuthApplication.DataProtectionName), " ", false)]
+    [InlineData(nameof(AuthApplication.SessionClaim), "", false)]
+    [InlineData(nameof(AuthApplication.SessionClaim), ClaimTypes.NameIdentifier, false)]
+    [InlineData(nameof(AuthApplication.SessionClaim), ClaimTypes.Name, false)]
+    [InlineData(nameof(AuthApplication.SessionClaim), ClaimTypes.Role, false)]
+    [InlineData(nameof(AuthApplication.SessionClaim), "sub", true)]
+    public void InvalidApplicationIdentityRejectsWebRegistration(string property, string value, bool enableDesktopOAuth)
+    {
+        var application = new AuthApplication("別のアプリ", "OtherApp", "OtherApp.Auth", "otherapp:session", "otherapp-api");
+        application = property switch
+        {
+            nameof(AuthApplication.Identifier) => application with { Identifier = value },
+            nameof(AuthApplication.DataProtectionName) => application with { DataProtectionName = value },
+            nameof(AuthApplication.SessionClaim) => application with { SessionClaim = value },
+            _ => throw new ArgumentOutOfRangeException(nameof(property))
+        };
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(Settings()).Build();
+        var services = new ServiceCollection();
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            services.AddAuthenticationWeb(configuration, application, enableDesktopOAuth));
+
+        Assert.Contains($"AuthApplication.{property}", error.Message);
+        Assert.Empty(services);
     }
 
     [Fact]
