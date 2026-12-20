@@ -68,7 +68,10 @@ public sealed class TransferEditorState
     public TransferAutofillContext? BeginAutofill()
     {
         autofill = null;
-        if (IsExisting || IsReadOnly || !SavedText.TryNormalize(Draft.Name, required: true, out var name)) return null;
+        if (IsExisting || IsReadOnly ||
+            (Draft.From.Source == TransferSelectionSource.Manual && Draft.To.Source == TransferSelectionSource.Manual) ||
+            !SavedText.TryNormalize(Draft.Name, required: true, out var name))
+            return null;
         return autofill = new(name!, Draft.From.Source == TransferSelectionSource.Manual ? Draft.From.PaymentMethodId : null);
     }
     public bool TryApplyAutofill(TransferAutofillContext context, TransferAutofillInfo result)
@@ -79,7 +82,14 @@ public sealed class TransferEditorState
             throw new TransferInputException("autofill", "補完結果を確認してください。");
         static TransferPaymentSelection Apply(TransferPaymentSelection current, Guid? id) => current.Source is TransferSelectionSource.Unselected or TransferSelectionSource.Automatic
             ? new(id, id is null ? TransferSelectionSource.Unselected : TransferSelectionSource.Automatic) : current;
-        Draft.From = Apply(Draft.From, result.FromPaymentMethodId); Draft.To = Apply(Draft.To, result.ToPaymentMethodId); autofill = null; return true;
+        var fromCandidate = Draft.To.Source == TransferSelectionSource.Manual && Draft.To.PaymentMethodId == result.FromPaymentMethodId
+            ? null : result.FromPaymentMethodId;
+        var toCandidate = Draft.From.Source == TransferSelectionSource.Manual && Draft.From.PaymentMethodId == result.ToPaymentMethodId
+            ? null : result.ToPaymentMethodId;
+        Draft.From = Apply(Draft.From, fromCandidate);
+        Draft.To = Apply(Draft.To, toCandidate);
+        autofill = null;
+        return true;
     }
     public TransferSavePreparation PrepareSave(TransferSaveKind kind)
     {

@@ -26,7 +26,7 @@ public sealed partial class TransferEditorStateTests
     }
 
     [Theory]
-    [InlineData(false, false)] [InlineData(false, true)] [InlineData(true, false)] [InlineData(true, true)]
+    [InlineData(false, false)] [InlineData(false, true)] [InlineData(true, false)]
     public void TransferEditorAutofillProtectsManualChoicesIndependently(bool manualFrom, bool manualTo)
     {
         var state = AutofillNew(); if (manualFrom) state.SelectFrom(From); if (manualTo) state.SelectTo(Other);
@@ -37,6 +37,31 @@ public sealed partial class TransferEditorStateTests
         Assert.True(state.TryApplyAutofill(state.BeginAutofill()!, new(null, null)));
         Assert.Equal(manualFrom ? From : null, state.Draft.From.PaymentMethodId); Assert.Equal(manualTo ? Other : null, state.Draft.To.PaymentMethodId);
         Assert.Equal(manualTo ? TransferSelectionSource.Manual : TransferSelectionSource.Unselected, state.Draft.To.Source);
+    }
+
+    [Fact]
+    public void TransferEditorAutofillDoesNotStartWithBothSidesManuallySelected()
+    {
+        var state = AutofillNew();
+        state.SelectFrom(From);
+        state.SelectTo(To);
+
+        Assert.Null(state.BeginAutofill());
+    }
+
+    [Fact]
+    public void TransferEditorAutofillClearsOnlySourceIfItDuplicatesManualDestination()
+    {
+        var state = AutofillNew();
+        Assert.True(state.TryApplyAutofill(state.BeginAutofill()!, new(From, To)));
+        var request = state.BeginAutofill()!;
+        state.SelectTo(Other);
+
+        Assert.True(state.TryApplyAutofill(request, new(Other, To)));
+        Assert.Null(state.Draft.From.PaymentMethodId);
+        Assert.Equal(TransferSelectionSource.Unselected, state.Draft.From.Source);
+        Assert.Equal(Other, state.Draft.To.PaymentMethodId);
+        Assert.Equal(TransferSelectionSource.Manual, state.Draft.To.Source);
     }
 
     [Theory]
