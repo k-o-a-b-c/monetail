@@ -116,6 +116,13 @@ try {
         assert.equal((await whoami()).status, 401, "The protected API must refuse the browser again after logout.");
     }
 
+    // 専用ページを実ブラウザーで開くが、復旧操作はしない。発行・保存はCLI統合テストが検証する。
+    const recoveryPage = new URL(invitation);
+    recoveryPage.pathname = "/auth/recover";
+    await openPage(recoveryPage.href, "/auth/recover", "!document.getElementById('enrollment-form').hidden");
+    assert.equal(await evaluate("document.getElementById('heading').textContent"), "パスキーの再登録");
+    assert.equal(await evaluate("document.getElementById('display-name') === null && location.hash === ''"), true);
+
     await openPage(invitation, "/auth/enroll", "!document.getElementById('enrollment-form').hidden");
     await evaluate("document.getElementById('display-name').value = " + JSON.stringify(displayName));
     await click("register");

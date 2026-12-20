@@ -21,14 +21,23 @@ function browser({ mode = "invitation", hash = "#token=" + token, search = "", c
     const transitions = [];
     const sequence = [];
     let createCount = 0, getCount = 0, didFail = false, loggedIn = false;
-    const location = { origin: "https://monetail.example.test", pathname: mode === "public" ? "/auth/register" : "/auth/enroll",
+    const pathname = mode === "recovery" ? "/auth/recover" : mode === "public" ? "/auth/register" : "/auth/enroll";
+    const location = { origin: "https://monetail.example.test", pathname,
         hash, search, assign(value) { transitions.push(value); } };
     const window = { isSecureContext: true, PublicKeyCredential,
         addEventListener(name, action) { this[name] = action; } };
     Object.defineProperty(window, "localStorage", { get() { throw new Error("persistent storage forbidden"); } });
     Object.defineProperty(window, "sessionStorage", { get() { throw new Error("persistent storage forbidden"); } });
-    const document = { body: { dataset: { registration: mode } }, getElementById: id => id === "account-management" && !accountManagementPage ? null : element(id),
-        querySelectorAll: () => [], createElement: () => element("item") };
+    const document = {
+        body: { dataset: { registration: mode } },
+        getElementById(id) {
+            if (id === "account-management" && !accountManagementPage) return null;
+            if (mode === "recovery" && (id === "display-name" || id === "name-error")) return null;
+            return element(id);
+        },
+        querySelectorAll: () => [],
+        createElement: () => element("item")
+    };
     Object.defineProperty(document, "cookie", { get() { throw new Error("cookie access forbidden"); }, set() { throw new Error("cookie access forbidden"); } });
     const credential = { toJSON: () => ({ id: "AQID", rawId: "AQID", type: "public-key", authenticatorAttachment: "platform",
         response: { clientDataJSON: "AQID", attestationObject: "AQID", transports: ["internal"] }, clientExtensionResults: {} }) };
@@ -113,6 +122,17 @@ test("招待はフラグメント除去後にPOST本文だけで渡し、成功�
     const loginVerify = page.calls.find(c => c.url === "/auth/login/verify");
     assert.deepEqual(loginVerify.body, { credential: assertionCredential().toJSON() });
     assert.deepEqual(page.transitions, ["/auth/login"]);
+});
+
+test("緊急復旧は表示名の要素も送信項目もなく、明示操作までログインしない", async () => {
+    const page = browser({ mode: "recovery" });
+    await page.submit();
+    assert.equal(page.sequence[0], "history");
+    assert.deepEqual(page.calls.find(c => c.url === "/auth/enrollment/options").body, { token });
+    assert.ok(page.calls.some(c => c.url === "/auth/enrollment/verify"));
+    assert.equal(page.element("enrollment-form").hidden, true);
+    assert.equal(page.element("login").hidden, false);
+    assert.equal(page.getCount(), 0);
 });
 
 test("公開登録はDEC-112を使用し、招待トークンを送らない", async () => {

@@ -9,7 +9,9 @@
         if (location.hash) history.replaceState(null, "", location.pathname + location.search);
     }
     window.addEventListener("DOMContentLoaded", () => {
-        const invitation = document.body.dataset.registration === "invitation";
+        const mode = document.body.dataset.registration;
+        const recovery = mode === "recovery";
+        const invitation = mode === "invitation" || recovery;
         if (!invitation) invitationToken = null;
         const form = document.getElementById("enrollment-form");
         const name = document.getElementById("display-name");
@@ -31,12 +33,16 @@
         form.addEventListener("submit", async event => {
             event.preventDefault();
             if (register.disabled || form.hidden) return;
-            nameError.textContent = "";
-            const displayName = normalizeSavedText(name.value);
-            if (!displayName || displayName.length > 100) {
-                nameError.textContent = "表示名を100文字以内で入力してください。";
-                name.focus();
-                return;
+            const request = invitation ? { token: invitationToken } : {};
+            if (!recovery) {
+                nameError.textContent = "";
+                const displayName = normalizeSavedText(name.value);
+                if (!displayName || displayName.length > 100) {
+                    nameError.textContent = "表示名を100文字以内で入力してください。";
+                    name.focus();
+                    return;
+                }
+                request.displayName = displayName;
             }
             register.disabled = login.disabled = true;
             let verifying = false;
@@ -47,8 +53,7 @@
                     throw new Error("対応するブラウザーでHTTPSの登録画面を開いてください。");
                 const path = invitation ? "/auth/enrollment" : "/auth/self-registration";
                 requestingOptions = true;
-                const options = await send(path + "/options", invitation
-                    ? { token: invitationToken, displayName } : { displayName }, "POST", { successStatus: 200 });
+                const options = await send(path + "/options", request, "POST", { successStatus: 200 });
                 requestingOptions = false;
                 const credential = await createCredential(options);
                 if (!credential) throw new Error("登録を中止しました。登録操作をやり直してください。");

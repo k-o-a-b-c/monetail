@@ -271,6 +271,7 @@ public sealed class AuthLibraryTests
         if (customRegistrationMode is not null)
         {
             app.MapGet("/auth/enroll", () => "独自の招待登録画面").AllowAnonymous();
+            app.MapGet("/auth/recover", () => "独自の緊急復旧画面").AllowAnonymous();
             app.MapGet("/auth/enroll.js", () => "// 独自の登録画面").AllowAnonymous();
             if (customRegistrationMode == "Public")
                 app.MapGet("/auth/register", () => "独自の自己登録画面").AllowAnonymous();
@@ -352,6 +353,7 @@ public sealed class AuthLibraryTests
             using var enrollmentPage = await client.GetAsync(invitation.AbsolutePath, cancellation);
             Assert.Equal(HttpStatusCode.OK, enrollmentPage.StatusCode);
             Assert.Equal("独自の招待登録画面", await enrollmentPage.Content.ReadAsStringAsync(cancellation));
+            Assert.Equal("独自の緊急復旧画面", await client.GetStringAsync("/auth/recover", cancellation));
             Assert.True(enrollmentPage.Headers.CacheControl?.NoStore);
             Assert.Equal("// 独自の登録画面", await client.GetStringAsync("/auth/enroll.js", cancellation));
             if (customRegistrationMode == "Public")

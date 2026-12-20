@@ -6,7 +6,7 @@
 
 | 画面・機能 | 仕様 | 現行の主なHTML・JS | 関連テスト（tests/Monetail.Api.Tests） |
 | --- | --- | --- | --- |
-| 招待登録・自己登録・緊急復旧・登録完了 | [登録](features/registration.md) | Enrollment（復旧専用URLは未対応） | registration-ui.test.js、EnrollmentLinkTests、PasskeyEnrollmentTests、SelfRegistrationTests、SelfRegistrationStorageTests |
+| 招待登録・自己登録・緊急復旧・登録完了 | [登録](features/registration.md) | Enrollment（招待・自己登録・緊急復旧で共用） | registration-ui.test.js、EnrollmentLinkTests、PasskeyEnrollmentTests、SelfRegistrationTests、SelfRegistrationStorageTests |
 | ログイン・アカウント設定・ログアウト | [ログイン](features/login.md) | Login、PasskeyClient | registration-ui.test.js、PasskeyLoginTests、DesktopOAuthTests |
 | パスキー管理・本人再確認 | [パスキー管理](features/passkeys.md)、[復帰](common/errors.md#cookie専用apiの403からの復帰) | Login、PasskeyClient | passkey-management-ui.cases.js、PasskeyManagementTests、PasskeyRenameTests、PasskeyReauthenticationTests |
 | 全体アカウント管理 | [全体アカウント管理](features/admin-accounts.md) | AdminAccounts | admin-accounts-ui.cases.js、WebAdminAccountTests、AdminAccountCreationTests |
@@ -16,12 +16,11 @@
 
 ## 招待登録・自己登録・緊急復旧
 
-[登録画面の確定契約（DEC-539）](features/registration.md)に対し、招待・自己登録は画面を共用し、招待トークンをURLから先に除去する。登録成功は204で確定し、利用者の操作でログインする。登録完了要求の結果が不明なら、このページの登録を終了してログインを案内する。ログインに失敗しても登録を再開しない。
+[登録画面の確定契約（DEC-539）](features/registration.md)に対し、招待登録・自己登録・緊急復旧は画面のHTML・JSを共用し、招待登録と緊急復旧ではトークンをURLから先に除去する。緊急復旧は実装済みで、CLIが発行する `/auth/recover` では表示名欄を出さず、トークンだけを登録開始APIへ送る。登録成功は204で確定し、利用者の操作でログインする。登録完了要求の結果が不明なら、このページの登録を終了してログインを案内する。ログインに失敗しても登録を再開しない。
 
 | 項目 | 残る差分 |
 | --- | --- |
 | 招待リンクなし・利用不能 | 欠落・形式不正と開始時400で長い案内とログインボタンを表示する。共通招待エラーの表示と、失敗確定時の欄別案内・明示再試行の整合が残る |
-| 緊急復旧 | CLIは通常と同じ `/auth/enroll` を発行し、画面は表示名を必須にしている。専用URLと表示名入力なしの復旧は未対応 |
 | ログイン済み | 初回の本人情報取得、ログアウトから登録に戻る操作は未対応。登録完了・結果不明時の明示ログインは共通の本人情報検証を用い、確認失敗時は本人情報の取得のみ再試行する |
 | 入力・回数制限 | 処理中の表示名入力制限と、有効な `Retry-After` を使う案内は未対応 |
 

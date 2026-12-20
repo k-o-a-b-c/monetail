@@ -5,15 +5,32 @@ namespace Monetail.Authentication;
 /// <summary>登録リンクによるパスキー登録のHTTP受付と標準画面を提供する。</summary>
 internal static class PasskeyEnrollmentEndpoints
 {
-    /// <summary>標準の招待・自己登録画面とスクリプトを登録する。</summary>
+    private const string DisplayNameFields = """
+        <label for="display-name">表示名</label>
+        <input id="display-name" type="text" required autocomplete="nickname" aria-describedby="name-error">
+        <p id="name-error" role="alert"></p>
+        """;
+
+    /// <summary>標準の招待・自己登録・緊急復旧画面と共通スクリプトを登録する。</summary>
     internal static void MapDefaultPasskeyEnrollmentPages(this WebApplication app)
     {
         var group = app.MapGroup("/auth").AllowAnonymous();
-        group.MapGet("/enroll", (AuthApplication application) => Results.Content(PasskeyWeb.ReadPage("Enrollment.html", application), "text/html; charset=utf-8"));
+        group.MapGet("/enroll", (AuthApplication application) => RegistrationPage(application, "invitation"));
+        group.MapGet("/recover", (AuthApplication application) => RegistrationPage(application, "recovery"));
         group.MapGet("/register", IResult (RegistrationSettings settings, AuthApplication application) => settings.Mode == RegistrationMode.Public
-            ? Results.Content(PasskeyWeb.ReadPage("Enrollment.html", application).Replace("data-registration=\"invitation\"", "data-registration=\"public\""), "text/html; charset=utf-8")
+            ? RegistrationPage(application, "public")
             : Results.StatusCode(403));
         group.MapGet("/enroll.js", () => Results.Content(PasskeyWeb.ReadPage("Enrollment.js"), "text/javascript; charset=utf-8"));
+    }
+
+    private static IResult RegistrationPage(AuthApplication application, string mode)
+    {
+        var recovery = mode == "recovery";
+        var html = PasskeyWeb.ReadPage("Enrollment.html", application)
+            .Replace("{{RegistrationMode}}", mode, StringComparison.Ordinal)
+            .Replace("{{RegistrationHeading}}", recovery ? "パスキーの再登録" : "新規登録", StringComparison.Ordinal)
+            .Replace("<!-- display-name-fields -->", recovery ? "" : DisplayNameFields, StringComparison.Ordinal);
+        return Results.Content(html, "text/html; charset=utf-8");
     }
 
     /// <summary>招待登録のPOST経路を未認証で公開し、CSRF検証を付ける。</summary>

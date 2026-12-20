@@ -235,12 +235,12 @@ public partial class AuthenticationCommandTests
         Assert.Equal(HttpStatusCode.Unauthorized, me.StatusCode);
         var issued = await RunAsync(app.Database.ConnectionString, ["issue-recovery-link", "--account-id", app.UserId.ToLowerInvariant()]);
         Assert.Equal(0, issued.ExitCode);
-        Assert.Equal(1, issued.Output.Split('\n').Count(line => line.StartsWith(LoginTestApp.Origin + "/auth/enroll#token=", StringComparison.Ordinal)));
+        Assert.Equal(1, issued.Output.Split('\n').Count(line => line.StartsWith(LoginTestApp.Origin + "/auth/recover#token=", StringComparison.Ordinal)));
         Assert.DoesNotContain("Now listening", issued.Output);
         Assert.Equal(0L, app.Database.Scalar("SELECT is_enabled FROM AspNetUsers"));
         Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserRoles"));
         var url = issued.StandardOutput.Trim();
-        Assert.StartsWith(LoginTestApp.Origin + "/auth/enroll#token=", url);
+        Assert.StartsWith(LoginTestApp.Origin + "/auth/recover#token=", url);
         var token = url.EnrollmentToken();
         Assert.Equal(32, Microsoft.AspNetCore.WebUtilities.WebEncoders.Base64UrlDecode(token).Length);
         Assert.DoesNotContain(token, issued.StandardError);
@@ -252,8 +252,14 @@ public partial class AuthenticationCommandTests
             Assert.Equal(TimeSpan.FromMinutes(10), link.ExpiresAtUtc - link.CreatedAtUtc);
         }
         using var recovered = app.Client();
+        using var recoveryPage = await recovered.GetAsync(new Uri(url).AbsolutePath);
+        Assert.Equal(HttpStatusCode.OK, recoveryPage.StatusCode);
+        Assert.True(recoveryPage.Headers.CacheControl?.NoStore);
+        var html = await recoveryPage.Content.ReadAsStringAsync();
+        Assert.Contains("パスキーの再登録", html);
+        Assert.DoesNotContain("id=\"display-name\"", html);
         await LoginTestApp.CsrfAsync(recovered);
-        using var optionsResponse = await recovered.PostAsJsonAsync("/auth/enrollment/options", new { token, displayName = "改名を要求" });
+        using var optionsResponse = await recovered.PostAsJsonAsync("/auth/enrollment/options", new { token });
         Assert.Equal(HttpStatusCode.OK, optionsResponse.StatusCode);
         var options = await optionsResponse.Content.ReadFromJsonAsync<JsonElement>();
         var key = RandomNumberGenerator.GetBytes(32);

@@ -6,6 +6,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Monetail.Authentication;
 using Monetail.Api.Persistence;
@@ -34,6 +35,12 @@ public sealed class EnrollmentLinkTests
         Assert.Contains("id=\"display-name\"", html);
         Assert.Contains("id=\"login\"", html);
         Assert.Equal("no-store", invitation.Headers.CacheControl!.ToString());
+        using var recovery = await client.GetAsync("/auth/recover");
+        Assert.Equal(HttpStatusCode.OK, recovery.StatusCode);
+        var recoveryHtml = await recovery.Content.ReadAsStringAsync();
+        Assert.Contains("パスキーの再登録", recoveryHtml);
+        Assert.DoesNotContain("id=\"display-name\"", recoveryHtml);
+        Assert.Equal("no-store", recovery.Headers.CacheControl!.ToString());
         await app.LoginAsync(client);
         var issued = await CreateAsync(client);
         using var enrollee = app.Client(factory);
@@ -44,6 +51,36 @@ public sealed class EnrollmentLinkTests
         using var registered = await enrollee.PostAsJsonAsync("/auth/enrollment/verify", new
             { credential = PasskeyEnrollmentTests.Credential(await options.Content.ReadFromJsonAsync<JsonElement>()) });
         Assert.Equal(HttpStatusCode.NoContent, registered.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("https://another.example.test")]
+    [InlineData("invalid")]
+    public async Task WebInvitationsUseTheOriginFixedAtStartup(string changedOrigin)
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var admin = app.Client();
+        await app.LoginWithCsrfAsync(admin);
+        var configuration = app.Factory.Services.GetRequiredService<IConfiguration>();
+        var original = configuration["Passkeys:Origin"];
+        try
+        {
+            configuration["Passkeys:Origin"] = changedOrigin;
+            var created = await CreateAsync(admin);
+            var url = created.GetProperty("enrollmentUrl").GetString()!;
+            Assert.Equal(LoginTestApp.Origin, new Uri(url).GetLeftPart(UriPartial.Authority));
+
+            var account = created.GetProperty("authUserId").GetString();
+            using var reissued = await admin.PostAsync($"/admin/accounts/{account}/enrollment-invitation", null);
+            Assert.Equal(HttpStatusCode.OK, reissued.StatusCode);
+            var data = await reissued.Content.ReadFromJsonAsync<JsonElement>();
+            url = data.GetProperty("enrollmentUrl").GetString()!;
+            Assert.Equal(LoginTestApp.Origin, new Uri(url).GetLeftPart(UriPartial.Authority));
+        }
+        finally
+        {
+            configuration["Passkeys:Origin"] = original;
+        }
     }
 
     [Fact]
