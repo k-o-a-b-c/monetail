@@ -157,13 +157,24 @@ public sealed partial class TransfersClientTests
     }
 
     [Fact]
-    public async Task TransferQueryUtf16BoundsAndFirstCalendarDayAreNotChanged()
+    public async Task TransferHistoryQueriesSendLongTextWithoutDate()
     {
-        var text = string.Concat(Enumerable.Repeat("😀", 50)); using var f = new Fixture(request => {
-            if (request.RequestUri!.AbsolutePath.EndsWith("transfer-suggestions", StringComparison.Ordinal)) { Assert.Equal(text, Query(request)["q"]); return Json(new { suggestions = Array.Empty<string>(), hasMore = false }); }
-            Assert.Equal(text, Query(request)["name"]); Assert.Equal("0001-01-01", Query(request)["transactionDate"]); return Json(new { fromPaymentMethodId = (Guid?)null, toPaymentMethodId = (Guid?)null });
+        var text = string.Concat(Enumerable.Repeat("😀", 51));
+        using var f = new Fixture(request =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/transfers/suggestions", StringComparison.Ordinal))
+            {
+                Assert.Equal(text, Query(request)["q"]);
+                return Json(new { suggestions = Array.Empty<string>(), hasMore = false });
+            }
+            Assert.EndsWith("/transfers/autofill", request.RequestUri.AbsolutePath);
+            var query = Query(request);
+            Assert.Equal(text, query["name"]);
+            Assert.Single(query);
+            return Json(new { fromPaymentMethodId = (Guid?)null, toPaymentMethodId = (Guid?)null });
         });
-        await f.Api.GetTransferSuggestionsAsync(Ledger, new(text)); await f.Api.GetTransferAutofillAsync(Ledger, new(text));
+        await f.Api.GetTransferSuggestionsAsync(Ledger, new(text));
+        await f.Api.GetTransferAutofillAsync(Ledger, new(text));
         Assert.Equal(2, f.Requests.Count);
     }
 }

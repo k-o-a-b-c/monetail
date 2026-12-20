@@ -80,7 +80,9 @@ public sealed partial class TransferAutofillApiTests
     [InlineData(false)] [InlineData(true)]
     public async Task TransferAutofillStillRechecksRoleWhenHistoryIsEmptyOrSpecifiedSourceIsExpired(bool invalidSource)
     {
-        await using var f = await RecordApiFixture.Create(); if (invalidSource) f.App.Database.Execute($"UPDATE ledger_payment_methods SET valid_to='2026-11-09' WHERE id='{DbUuid(f.Payment)}'");
+        await using var f = await RecordApiFixture.Create();
+        f.Role("Admin", f.Owner);
+        if (invalidSource) f.App.Database.Execute($"UPDATE ledger_payment_methods SET valid_to='2026-11-09' WHERE id='{DbUuid(f.Payment)}'");
         var mutation = new TransferAutofillReadMutation(f.App.Time, invalidSource ? "source" : "history", "viewer", f.Other);
         using var host = HistoryHost(f, mutation); using var client = f.App.Client(host); await f.App.LoginAsync(client); var before = f.Snapshot(); mutation.Armed = true;
         await TransferAutofill(f, TransferAutofillQuery(from: invalidSource ? D(f.Payment) : null), 403, client); Assert.False(mutation.Armed); Assert.Equal(1, mutation.HistoryQueries); Assert.Equal(before, f.Snapshot());
