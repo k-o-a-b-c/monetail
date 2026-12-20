@@ -59,14 +59,28 @@ internal static class AuthJson
 
     private static async Task<ReadOnlyMemory<byte>> ReadBodyAsync(HttpContext http)
     {
-        var buffer = new byte[AuthHttpBoundary.RequestLimit + 1];
+        const int limit = AuthHttpBoundary.RequestLimit;
+        const int initialCapacity = 4 * 1024 + 1;
+        const int mediumCapacity = 16 * 1024 + 1;
+        // Content-Lengthは容量のヒントにだけ使い、受信した実際のバイト数で上限を確認する。
+        var declaredLength = http.Request.ContentLength;
+        var buffer = new byte[declaredLength is >= 0 and <= limit ? (int)declaredLength.Value + 1 : initialCapacity];
+        var length = 0;
         try
         {
-            var length = await http.Request.Body.ReadAtLeastAsync(buffer, buffer.Length, false,
-                cancellationToken: http.RequestAborted);
-            if (length > AuthHttpBoundary.RequestLimit)
-                throw new AuthInputException(StatusCodes.Status413PayloadTooLarge);
-            return buffer.AsMemory(0, length);
+            while (true)
+            {
+                length += await http.Request.Body.ReadAtLeastAsync(buffer.AsMemory(length), buffer.Length - length, false,
+                    cancellationToken: http.RequestAborted);
+                if (length > limit)
+                    throw new AuthInputException(StatusCodes.Status413PayloadTooLarge);
+                if (length < buffer.Length)
+                    return buffer.AsMemory(0, length);
+
+                var nextCapacity = buffer.Length < initialCapacity ? initialCapacity
+                    : buffer.Length < mediumCapacity ? mediumCapacity : limit + 1;
+                Array.Resize(ref buffer, nextCapacity);
+            }
         }
         catch (BadHttpRequestException error)
         {

@@ -25,6 +25,64 @@ namespace Monetail.Api.Tests;
 public sealed class AuthJsonBoundaryTests
 {
     [Theory]
+    [InlineData(null)]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(65_536)]
+    public async Task ReadsTheActualJsonLengthRegardlessOfTheDeclaredLength(int? declaredLength)
+    {
+        const int limit = 65_536;
+        const string json = "{\"name\":\"example\"}";
+        var http = new DefaultHttpContext();
+        http.Request.ContentType = "application/json";
+        http.Request.ContentLength = declaredLength;
+
+        using var acceptedBody = new MemoryStream(Encoding.UTF8.GetBytes(json.PadRight(limit)));
+        http.Request.Body = acceptedBody;
+        var accepted = await AuthJson.ReadAsync<Dictionary<string, string>>(http);
+        Assert.Equal("example", accepted["name"]);
+        Assert.Equal(limit, acceptedBody.Position);
+
+        using var oversizedBody = new MemoryStream(Encoding.UTF8.GetBytes(json.PadRight(limit + 1)));
+        http.Request.Body = oversizedBody;
+        var rejected = await Assert.ThrowsAsync<AuthInputException>(() => AuthJson.ReadAsync<Dictionary<string, string>>(http));
+        Assert.Equal(StatusCodes.Status413PayloadTooLarge, rejected.BoundaryStatus);
+        Assert.Equal(limit + 1, oversizedBody.Position);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ShortJsonDoesNotAllocateTheFullRequestLimit(bool knownLength)
+    {
+        var http = new DefaultHttpContext();
+        http.Request.ContentType = "application/json";
+        using var body = new MemoryStream(Encoding.UTF8.GetBytes("{\"name\":\"example\"}"));
+        http.Request.Body = body;
+        http.Request.ContentLength = knownLength ? body.Length : null;
+
+        // 同期完了するメモリストリームで、実際のReadAsyncを同じスレッドで計測する。
+        for (var i = 0; i < 32; i++)
+        {
+            body.Position = 0;
+            var read = AuthJson.ReadAsync<Dictionary<string, string>>(http);
+            Assert.True(read.IsCompletedSuccessfully);
+            await read;
+        }
+        const int repetitions = 32;
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < repetitions; i++)
+        {
+            body.Position = 0;
+            var read = AuthJson.ReadAsync<Dictionary<string, string>>(http);
+            Assert.True(read.IsCompletedSuccessfully);
+            await read;
+        }
+        var bytesPerRequest = (GC.GetAllocatedBytesForCurrentThread() - before) / repetitions;
+        Assert.True(bytesPerRequest < 16 * 1024, $"1要求の割当バイト数: {bytesPerRequest}");
+    }
+
+    [Theory]
     [InlineData("login")]
     [InlineData("reauthentication")]
     [InlineData("passkeys")]
@@ -345,8 +403,10 @@ public sealed class AuthJsonBoundaryTests
         Assert.Equal(HttpStatusCode.Unauthorized, me.StatusCode);
     }
 
-    [Fact]
-    public async Task KestrelRejectsAnOversizedChunkedVerificationWithoutConsumingTheChallenge()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task KestrelRejectsAnOversizedVerificationWithoutConsumingTheChallenge(bool chunked)
     {
         await using var app = await LoginTestApp.CreateAsync();
         await using var hosting = app.NewFactory().WithWebHostBuilder(builder =>
@@ -359,7 +419,7 @@ public sealed class AuthJsonBoundaryTests
         client.DefaultRequestHeaders.Add("Cookie", csrfCookie + "; " + candidate.Cookie);
         var before = app.Database.Snapshot();
 
-        // HTTP/1.1のチャンク転送でContent-Lengthを送らず、正常なJSONの直後の空白で上限を1バイト超える。
+        // 正常なJSONの直後の空白で上限を1バイト超える。既知長とHTTP/1.1のチャンク転送を確認する。
         const int limit = 65_536;
         var json = JsonSerializer.Serialize(new { credential = candidate.Credential });
         using var oversized = new HttpRequestMessage(HttpMethod.Post, "/auth/login/verify")
@@ -367,15 +427,20 @@ public sealed class AuthJsonBoundaryTests
             Version = HttpVersion.Version11,
             Content = new StringContent(json.PadRight(limit + 1), Encoding.UTF8, "application/json")
         };
-        oversized.Headers.TransferEncodingChunked = true;
+        oversized.Headers.TransferEncodingChunked = chunked;
         using var rejected = await client.SendAsync(oversized);
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, rejected.StatusCode);
         Assert.False(rejected.Headers.Contains("Set-Cookie"));
         Assert.Empty(await rejected.Content.ReadAsByteArrayAsync());
         Assert.Equal(before, app.Database.Snapshot());
 
-        using var completed = await client.PostAsync("/auth/login/verify",
-            new StringContent(json.PadRight(limit), Encoding.UTF8, "application/json"));
+        using var retry = new HttpRequestMessage(HttpMethod.Post, "/auth/login/verify")
+        {
+            Version = HttpVersion.Version11,
+            Content = new StringContent(json.PadRight(limit), Encoding.UTF8, "application/json")
+        };
+        retry.Headers.TransferEncodingChunked = chunked;
+        using var completed = await client.SendAsync(retry);
         Assert.Equal(HttpStatusCode.NoContent, completed.StatusCode);
     }
 
