@@ -275,6 +275,10 @@ public sealed partial class TransferEditorPage : Page
     private bool transferClosingSuggestions, transferSuggestionsSuppressed, transferNameFocusTransition, transferNameCompositionPending, transferNameKeyboardSubmit, transferNameKeyboardHadSuggestions;
     private string? transferNamePreview;
     private (string Name, Guid? From)? transferAutofillKey;
+    private bool transferAutofillSucceeded;
+    private bool transferAutofillFailed;
+    private string? transferConfirmedName;
+    private bool transferNameEditing;
     private static bool TransferKeyDown(VirtualKey key) => InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
     private void ResetTransferSuggestions()
     {
@@ -283,6 +287,8 @@ public sealed partial class TransferEditorPage : Page
         transferSuggestions.Clear();
         transferNamePreview = null;
         transferAutofillKey = null;
+        transferConfirmedName = null;
+        transferNameEditing = false;
         transferSuggestionsSuppressed = false;
         SuggestionError = "";
     }
@@ -307,7 +313,7 @@ public sealed partial class TransferEditorPage : Page
         if (transferRendering || TransferFrozen || transferEditor is not { } editor || args.Reason != AutoSuggestionBoxTextChangeReason.UserInput)
             return;
         transferAutofillCancellation?.Cancel();
-        transferAutofillKey = null;
+        transferNameEditing = true;
         editor.Draft.Name = sender.Text;
         transferNamePreview = null;
         transferSuggestionsSuppressed = false;
@@ -417,7 +423,7 @@ public sealed partial class TransferEditorPage : Page
             TransferFrom.Focus(FocusState.Programmatic);
             transferNameFocusTransition = false;
         }
-        _ = AutofillTransferAsync();
+        _ = AutofillTransferAsync(confirmName: true, allowRetry: true);
     }
     private void RestoreTransferTypedName()
     {
@@ -440,7 +446,7 @@ public sealed partial class TransferEditorPage : Page
         RestoreTransferTypedName();
         DismissTransferNames();
         if (!transferNameFocusTransition)
-            _ = AutofillTransferAsync();
+            _ = AutofillTransferAsync(confirmName: true);
     }
     private void TransferNamePreviewKeyDown(object sender, KeyRoutedEventArgs args)
     {
@@ -483,19 +489,32 @@ public sealed partial class TransferEditorPage : Page
                 _ = SearchTransferNamesAsync(true);
         }
     }
-    private async Task AutofillTransferAsync()
+    private async Task AutofillTransferAsync(bool confirmName = false, bool allowRetry = false)
     {
-        if (TransferFrozen || transferEditor is not { } editor || editor.IsExisting)
+        if (TransferFrozen || transferKeyboard.IsComposing || transferEditor is not { } editor || editor.IsExisting)
             return;
         if (!SavedText.TryNormalize(editor.Draft.Name, required: true, out var name))
             return;
+        if (confirmName)
+        {
+            transferConfirmedName = name;
+            transferNameEditing = false;
+        }
+        if (transferNameEditing || transferConfirmedName != name)
+            return;
         var key = (name!, editor.Draft.From.Source == Monetail.Windows.Client.Transfers.TransferSelectionSource.Manual ? editor.Draft.From.PaymentMethodId : null);
-        if (transferAutofillKey == key)
+        if (transferAutofillKey == key &&
+            (transferAutofillSucceeded || (transferAutofillFailed && !allowRetry) ||
+            transferAutofillCancellation is { IsCancellationRequested: false }))
             return;
         var context = editor.BeginAutofill();
         if (context is null)
             return;
         transferAutofillKey = key;
+        transferAutofillSucceeded = false;
+        transferAutofillFailed = false;
+        RefreshChoices();
+        RefreshPresentation();
         transferAutofillCancellation?.Cancel();
         transferAutofillCancellation?.Dispose();
         using var cancellation = new CancellationTokenSource();
@@ -506,6 +525,7 @@ public sealed partial class TransferEditorPage : Page
             var result = await model.AutofillAsync(new(context.Name, context.FromPaymentMethodId), cancellation.Token);
             if (!cancellation.IsCancellationRequested && ReferenceEquals(editor, transferEditor) && ReferenceEquals(ViewModel, model) && !TransferFrozen && model.TryApplyAutofill(context, result))
             {
+                transferAutofillSucceeded = true;
                 SuggestionError = "";
                 RefreshChoices();
                 RefreshPresentation();
@@ -515,7 +535,10 @@ public sealed partial class TransferEditorPage : Page
         catch (Exception error) when (error is TransferRequestException or ApiConnectionException or HttpRequestException or OperationCanceledException)
         {
             if (ReferenceEquals(editor, transferEditor) && !cancellation.IsCancellationRequested)
+            {
+                transferAutofillFailed = true;
                 SuggestionError = "支払方法を補完できませんでした。手動で選択できます。";
+            }
         }
         catch (Exception error) when (error is AuthenticationRejectedException or AuthenticationContextChangedException)
         {

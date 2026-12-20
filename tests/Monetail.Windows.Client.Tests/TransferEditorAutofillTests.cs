@@ -39,6 +39,23 @@ public sealed partial class TransferEditorStateTests
         Assert.Equal(manualTo ? TransferSelectionSource.Manual : TransferSelectionSource.Unselected, state.Draft.To.Source);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TransferEditorAutofillClearsOldAutomaticValuesBeforeNewRequest(bool changeName)
+    {
+        var state = AutofillNew();
+        Assert.True(state.TryApplyAutofill(state.BeginAutofill()!, new(From, To)));
+        if (changeName)
+            state.Draft.Name = "新しい名前";
+        else
+            state.SelectFrom(Other);
+
+        Assert.NotNull(state.BeginAutofill());
+        Assert.Equal(changeName ? (Guid?)null : Other, state.Draft.From.PaymentMethodId);
+        Assert.Null(state.Draft.To.PaymentMethodId);
+    }
+
     [Fact]
     public void TransferEditorAutofillDoesNotStartWithBothSidesManuallySelected()
     {

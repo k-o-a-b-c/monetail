@@ -32,6 +32,7 @@ public sealed class TransferEditorState
     public bool IsReadOnly => ReadOnlyReason != TransferReadOnlyReason.None;
     public TransferInfo? Latest { get; private set; }
     private TransferAutofillContext? autofill;
+    private (string Name, Guid? From)? lastAutofillScope;
     private sealed record Baseline(DateTime At, string Name, Guid? From, Guid? To, int? Amount, string? Memo);
     private Baseline baseline;
     public Guid? SavedFromPaymentMethodId => IsExisting ? baseline.From : null;
@@ -72,7 +73,17 @@ public sealed class TransferEditorState
             (Draft.From.Source == TransferSelectionSource.Manual && Draft.To.Source == TransferSelectionSource.Manual) ||
             !SavedText.TryNormalize(Draft.Name, required: true, out var name))
             return null;
-        return autofill = new(name!, Draft.From.Source == TransferSelectionSource.Manual ? Draft.From.PaymentMethodId : null);
+        var from = Draft.From.Source == TransferSelectionSource.Manual ? Draft.From.PaymentMethodId : null;
+        var scope = (Name: name!, From: from);
+        if (lastAutofillScope is { } previous && previous != scope)
+        {
+            if (previous.Name != scope.Name && Draft.From.Source == TransferSelectionSource.Automatic)
+                Draft.From = new(null, TransferSelectionSource.Unselected);
+            if (Draft.To.Source == TransferSelectionSource.Automatic)
+                Draft.To = new(null, TransferSelectionSource.Unselected);
+        }
+        lastAutofillScope = scope;
+        return autofill = new(scope.Name, scope.From);
     }
     public bool TryApplyAutofill(TransferAutofillContext context, TransferAutofillInfo result)
     {
