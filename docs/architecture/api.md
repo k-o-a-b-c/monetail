@@ -70,6 +70,7 @@ flowchart LR
 ### 認証機能内の責務
 
 - Webホストは `AddAuthenticationWeb(configuration, application)` に構成とアプリ識別情報を渡す。デスクトップOAuthは既定で有効とし、ブラウザー専用ホストは `enableDesktopOAuth: false` を指定し、OAuthの証明書・スコープ・認可・トークン・メタデータ経路を使用しない。Authorization付きの要求をCookie認証に切り替えない。登録方式・パスキー・デスクトップOAuthの設定の読み込みは認証ライブラリにまとめる。登録方式とデスクトップOAuthの設定型は内部に置き、ホストは個別の設定オブジェクトを組み立てない。管理CLIの認証ストア登録と、招待リンク生成用の固定Origin読み込みはWeb認証の組み立てから独立させる。
+- この構成は認証ライブラリがホストの既定認証方式・既定の認可方針・Data Protection・CSRF・リバースプロキシなどの共通設定を担当する前提で、既存認証との共存を提供しない。`AuthApplication` のCookie名用識別子、Data Protectionのアプリ名、セッション用Claim名はWeb認証の登録時に検証する。デスクトップOAuthを有効にする場合、トークン発行でOpenIddictが扱う標準Claim名と予約接頭辞 `oi_` はセッション用に使えない。ブラウザー専用構成にはこのOAuth固有の制限を適用しない。アプリ間で認証情報を共有せず、既存アプリの識別値を表示名変更に合わせて変更しない。
 - パスキー設定からホストに公開するのは固定HTTPSオリジンだけとする。WebホストはDIから取得した `PasskeySettings.Origin` をリンク生成に使い、管理CLIは `PasskeySettings.ReadOrigin()` でオリジンだけを検証できる。RP ID、鍵の保存先、信頼するプロキシの詳細は認証ライブラリの内部に置く。
 - ブラウザー用の標準WebAuthn変換と本人情報の応答検証は、認証ライブラリが配信する `PasskeyClient.js` に置く。認証画面とホスト側の家計簿招待画面で共用する。画面は本人確認完了後に元の操作へ戻り、書込は利用者の明示操作から開始する。対応状況は[Web画面台帳](../specs/web/screen-inventory.md)を参照する。
 - 業務APIは認証済みセッションを `http.GetCurrentSession()` で取得し、認証前・未認証も扱う回数制限などでは `http.TryGetCurrentSession(out …)` を使う。どちらも認証処理がその要求で検証した結果を読み、トークンやDBを再検証しない。`CurrentSession` が公開する認証情報は読み取り専用の `AuthUserId` と `DisplayName` のみで、保存用の `AuthSession` と `AuthDbContext.Sessions` は認証ライブラリの内部に置く。エンドポイントの認証要求と、家計簿への参加・権限判定は従来どおり各ルートと業務側で行う。

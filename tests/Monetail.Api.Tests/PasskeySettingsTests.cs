@@ -1,5 +1,6 @@
 using System.Net;
 using System.Reflection;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -8,6 +9,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Monetail.Authentication;
 using Xunit;
+using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace Monetail.Api.Tests;
 
@@ -41,6 +43,64 @@ public class PasskeySettingsTests
         var values = Settings();
         values[key] = value;
         Assert.Throws<InvalidOperationException>(() => PasskeySettings.Read(new ConfigurationBuilder().AddInMemoryCollection(values).Build()));
+    }
+
+    [Theory]
+    [InlineData(nameof(AuthApplication.Identifier), "")]
+    [InlineData(nameof(AuthApplication.Identifier), "other app")]
+    [InlineData(nameof(AuthApplication.Identifier), "アプリ")]
+    [InlineData(nameof(AuthApplication.DataProtectionName), " ")]
+    [InlineData(nameof(AuthApplication.SessionClaim), "")]
+    [InlineData(nameof(AuthApplication.SessionClaim), ClaimTypes.NameIdentifier)]
+    [InlineData(nameof(AuthApplication.SessionClaim), ClaimTypes.Name)]
+    [InlineData(nameof(AuthApplication.SessionClaim), ClaimTypes.Role)]
+    public void InvalidApplicationIdentityRejectsWebRegistration(string property, string value)
+    {
+        var application = new AuthApplication("別のアプリ", "OtherApp", "OtherApp.Auth", "otherapp:session", "otherapp-api");
+        application = property switch
+        {
+            nameof(AuthApplication.Identifier) => application with { Identifier = value },
+            nameof(AuthApplication.DataProtectionName) => application with { DataProtectionName = value },
+            nameof(AuthApplication.SessionClaim) => application with { SessionClaim = value },
+            _ => throw new ArgumentOutOfRangeException(nameof(property))
+        };
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(Settings()).Build();
+        var services = new ServiceCollection();
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            services.AddAuthenticationWeb(configuration, application, enableDesktopOAuth: false));
+
+        Assert.Contains($"AuthApplication.{property}", error.Message);
+        Assert.Empty(services);
+    }
+
+    [Theory]
+    [InlineData(Claims.Subject)]
+    [InlineData(Claims.JwtId)]
+    [InlineData(Claims.Issuer)]
+    [InlineData(Claims.Audience)]
+    [InlineData(Claims.ExpiresAt)]
+    [InlineData(Claims.IssuedAt)]
+    [InlineData(Claims.NotBefore)]
+    [InlineData(Claims.Confirmation)]
+    [InlineData(Claims.ClientId)]
+    [InlineData(Claims.Scope)]
+    [InlineData(Claims.Private.TokenId)]
+    [InlineData("OI_custom")]
+    [InlineData("JTI")]
+    public void OAuthManagedClaimsAreRejectedOnlyWithDesktopOAuth(string claim)
+    {
+        var application = new AuthApplication("別のアプリ", "OtherApp", "OtherApp.Auth", claim, "otherapp-api");
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(Settings()).Build();
+        var services = new ServiceCollection();
+
+        var error = Assert.Throws<InvalidOperationException>(() => services.AddAuthenticationWeb(configuration, application));
+        Assert.Contains("AuthApplication.SessionClaim", error.Message);
+        Assert.Empty(services);
+
+        services.AddAuthenticationWeb(configuration, application, enableDesktopOAuth: false);
+        Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(AuthApplication) &&
+            ReferenceEquals(descriptor.ImplementationInstance, application));
     }
 
     [Fact]

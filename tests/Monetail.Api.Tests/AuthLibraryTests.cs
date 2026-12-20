@@ -253,7 +253,7 @@ public sealed class AuthLibraryTests
         builder.Services.AddAuthenticationStores();
         const string applicationName = "別のアプリ <設定>";
         var application = new AuthApplication(applicationName, "Standalone", "Standalone.Auth",
-            "standalone:session", useDesktopOAuth ? "standalone-api" : "");
+            useDesktopOAuth ? "standalone:session" : Claims.ExpiresAt, useDesktopOAuth ? "standalone-api" : "");
         var desktop = useDesktopOAuth
             ? new AuthenticationApplication("standalone-desktop", application.OAuthScope, application.Name, "Standalone.Desktop.Auth")
             : null;
@@ -276,6 +276,8 @@ public sealed class AuthLibraryTests
             if (customRegistrationMode == "Public")
                 app.MapGet("/auth/register", () => "独自の自己登録画面").AllowAnonymous();
         }
+        app.MapGet("/host/fallback", () => Results.NoContent());
+        app.MapGet("/host/anonymous", () => Results.NoContent()).AllowAnonymous();
         app.MapPost("/host/protected", () => Results.NoContent()).RequireAuthorization()
             .RequireCookieCsrfProtection(static (_, failure) =>
                 Results.StatusCode(((IStatusCodeHttpResult)failure).StatusCode!.Value));
@@ -325,6 +327,10 @@ public sealed class AuthLibraryTests
             BaseAddress = new Uri(LoginTestApp.Origin)
         };
         client.DefaultRequestHeaders.Add("Origin", LoginTestApp.Origin);
+        using var anonymousFallback = await client.GetAsync("/host/fallback", cancellation);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymousFallback.StatusCode);
+        using var explicitAnonymous = await client.GetAsync("/host/anonymous", cancellation);
+        Assert.Equal(HttpStatusCode.NoContent, explicitAnonymous.StatusCode);
         using var login = await client.GetAsync("/auth/login");
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
         var html = await login.Content.ReadAsStringAsync();
@@ -417,6 +423,8 @@ public sealed class AuthLibraryTests
             invite.AuthUserId, credentialId, count: 1);
         using var signedIn = await client.PostAsJsonAsync("/auth/login/verify", new { credential = assertion });
         Assert.Equal(HttpStatusCode.NoContent, signedIn.StatusCode);
+        using var authenticatedFallback = await client.GetAsync("/host/fallback", cancellation);
+        Assert.Equal(HttpStatusCode.NoContent, authenticatedFallback.StatusCode);
         var sessionCookie = Assert.Single(signedIn.Headers.GetValues("Set-Cookie"),
             cookie => cookie.StartsWith("__Host-Standalone.Session=", StringComparison.Ordinal)).Split(';')[0];
         using var me = await client.GetAsync("/auth/me");

@@ -20,9 +20,12 @@ public static class PasskeyWeb
     private const int DefaultAdditionalRequestBodyLimit = 64 * 1024;
 
     /// <summary>ホストの構成からWeb認証を登録する。ブラウザー専用ホストはデスクトップOAuthを無効にできる。</summary>
+    /// <remarks>ホストの既定認証・認可、データ保護、CSRF、プロキシ等の共通設定も担当する。</remarks>
     public static void AddAuthenticationWeb(this IServiceCollection services, IConfiguration configuration,
         AuthApplication application, bool enableDesktopOAuth = true)
     {
+        ArgumentNullException.ThrowIfNull(application);
+        application.ValidateForWeb(enableDesktopOAuth);
         var registration = RegistrationSettings.Read(configuration);
         var passkeys = PasskeySettings.Read(configuration);
         var oauth = enableDesktopOAuth ? DesktopOAuthSettings.Read(configuration) : null;
@@ -33,8 +36,6 @@ public static class PasskeyWeb
     private static void ConfigureAuthenticationWeb(IServiceCollection services, PasskeySettings settings,
         RegistrationSettings registration, DesktopOAuthSettings? oauth, AuthApplication application)
     {
-        if (oauth is not null && string.IsNullOrWhiteSpace(application.OAuthScope))
-            throw new InvalidOperationException("デスクトップOAuthを有効にするにはアプリのOAuthスコープを指定してください。");
         services.AddSingleton(application);
         services.AddSingleton(settings);
         services.AddSingleton(registration);
@@ -55,17 +56,35 @@ public static class PasskeyWeb
         services.AddScoped<IAuthorizationHandler, RecentPasskeyHandler>();
         services.AddScoped<SessionCookieEvents>();
         services.AddScoped<SessionValidator>();
+        ConfigureHostAuthentication(services, application);
+        ConfigureHostSecurity(services, settings, application);
+
+        services.AddScoped<IPasskeyHandler<AuthUser>, PasskeyHandler<AuthUser>>();
+        services.Configure<IdentityPasskeyOptions>(options =>
+        {
+            options.ServerDomain = settings.RpId;
+            options.UserVerificationRequirement = "required";
+            options.ResidentKeyRequirement = "required";
+            options.AttestationConveyancePreference = "none";
+            options.ValidateOrigin = context => ValueTask.FromResult(!context.CrossOrigin &&
+                string.Equals(context.Origin, settings.Origin.GetLeftPart(UriPartial.Authority), StringComparison.Ordinal));
+        });
+        if (oauth is not null)
+            services.AddDesktopOAuth(oauth, settings, application);
+        else
+            services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, DisabledBearerHandler>(application.BearerScheme, _ => { });
+    }
+
+    // この認証がホストの既定方式と、明示の認可指定がないルートの保護を担当する。
+    private static void ConfigureHostAuthentication(IServiceCollection services, AuthApplication application)
+    {
         services.AddAuthentication(application.RequestScheme)
             .AddPolicyScheme(application.RequestScheme, null, options => options.ForwardDefaultSelector = http =>
                 http.Request.Headers.ContainsKey("Authorization")
                     ? application.BearerScheme : application.CookieScheme)
             .AddCookie(application.CookieScheme, options =>
         {
-            options.Cookie.Name = application.CookieName("Session");
-            options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
-            options.Cookie.HttpOnly = true;
-            options.Cookie.SameSite = SameSiteMode.Lax;
-            options.Cookie.Path = "/";
+            ConfigureHostCookie(options.Cookie, application.CookieName("Session"));
             options.SlidingExpiration = false;
             options.EventsType = typeof(SessionCookieEvents);
         });
@@ -79,7 +98,11 @@ public static class PasskeyWeb
                 .RequireAuthenticatedUser().RequireRole(SessionValidator.AdminRole))
             .AddPolicy(RecentPasskeyPolicyName, policy => policy.AddAuthenticationSchemes(application.CookieScheme)
                 .RequireAuthenticatedUser().AddRequirements(new RecentPasskeyRequirement()));
-        services.AddScoped<IPasskeyHandler<AuthUser>, PasskeyHandler<AuthUser>>();
+    }
+
+    // ホスト全体で同じHTTPS・転送ヘッダー・CSRF・データ保護設定を使う。
+    private static void ConfigureHostSecurity(IServiceCollection services, PasskeySettings settings, AuthApplication application)
+    {
         services.AddDataProtection().SetApplicationName(application.DataProtectionName)
             .PersistKeysToFileSystem(new DirectoryInfo(settings.DataProtectionKeysPath));
         services.AddHsts(options =>
@@ -92,20 +115,7 @@ public static class PasskeyWeb
         {
             options.HeaderName = "X-CSRF-TOKEN";
             options.SuppressReadingTokenFromFormBody = true;
-            options.Cookie.Name = application.CookieName("Csrf");
-            options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
-            options.Cookie.HttpOnly = true;
-            options.Cookie.SameSite = SameSiteMode.Lax;
-            options.Cookie.Path = "/";
-        });
-        services.Configure<IdentityPasskeyOptions>(options =>
-        {
-            options.ServerDomain = settings.RpId;
-            options.UserVerificationRequirement = "required";
-            options.ResidentKeyRequirement = "required";
-            options.AttestationConveyancePreference = "none";
-            options.ValidateOrigin = context => ValueTask.FromResult(!context.CrossOrigin &&
-                string.Equals(context.Origin, settings.Origin.GetLeftPart(UriPartial.Authority), StringComparison.Ordinal));
+            ConfigureHostCookie(options.Cookie, application.CookieName("Csrf"));
         });
         services.Configure<ForwardedHeadersOptions>(options =>
         {
@@ -120,10 +130,15 @@ public static class PasskeyWeb
         });
         // 認証共通IP枠は認証前に処理する。標準ミドルウェアはホスト側の回数制限に使う。
         services.AddRateLimiter(options => options.RejectionStatusCode = StatusCodes.Status429TooManyRequests);
-        if (oauth is not null)
-            services.AddDesktopOAuth(oauth, settings, application);
-        else
-            services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, DisabledBearerHandler>(application.BearerScheme, _ => { });
+    }
+
+    private static void ConfigureHostCookie(CookieBuilder cookie, string name)
+    {
+        cookie.Name = name;
+        cookie.SecurePolicy = CookieSecurePolicy.Always;
+        cookie.HttpOnly = true;
+        cookie.SameSite = SameSiteMode.Lax;
+        cookie.Path = "/";
     }
 
     private static void AddChallenges<T>(IServiceCollection services, AuthApplication application, string cookie) =>

@@ -34,8 +34,11 @@ bash tests/Monetail.Api.Tests/browser-authentication-sample-smoke.sh --browser
 
 ## 別アプリで行うこと
 
+この組み込み方では、ライブラリが[ホスト全体の認証・セキュリティ設定](../../docs/architecture/api.md#認証ライブラリとdb)を担当します。既定の認証方式や公開ルートの扱い、CSRF、Data Protection、転送ヘッダーの設定に関わるため、既存の認証を持つホストへそのまま追加する使い方は対象外です。公開する経路は明示して `AllowAnonymous()` を指定します。
+
 - **起動前**: ホストで `AuthDbContext` の派生型とSQLite接続を登録し、`AddAuthenticationStores()` を呼びます。招待運用なら、DBの初期化後に管理用コマンドから `AdminProvisioningService.InitializeAdminAsync()` を呼んで初回の招待を発行します。
 - **起動時**: [Program.cs](Program.cs) のとおり、固定HTTPSオリジン、RP ID、データ保護キーの保存先、アプリの識別情報を指定し、`AddAuthenticationWeb(..., enableDesktopOAuth: false)` と `MapAuthenticationWeb(additionalProtectedPaths: ["/sample"])` を呼びます。`/sample` はこのホストのAPI経路を共通のHTTP境界に含めるための指定です。標準ログイン画面を使う場合だけ `MapDefaultPasskeyLoginPage()` を追加します。
+- **アプリ識別**: `AuthApplication.Identifier` はCookie名に使える値、`DataProtectionName` はそのアプリ専用の名前、`SessionClaim` は他の認証Claimと重ならない名前を指定します。空欄や形式に合わない値はWeb起動時に分かります。画面表示名の変更だけなら、これらの識別値や既存の鍵・DBを変える必要はありません。
 - **リクエスト時**: ホストはエンドポイントに `RequireAuthorization()` を指定します。Cookieの検証はライブラリが行うので、APIでは `http.GetCurrentSession()` で検証済みの利用者を取得します。
 
 ### 登録画面を差し替える場合
