@@ -8,7 +8,7 @@
 | --- | --- |
 | `HouseholdAccountsBeta/` | [旧VB.NET／WinForms版のディレクトリ構成](../legacy/architecture.md#ディレクトリ) |
 | `src/Monetail.Api/` | ASP.NET Core API。現行契約は[認証API](../specs/api/README.md#auth-api)、家計簿設計は[文書の入口](../INDEX.md#新版の仕様) |
-| `src/Monetail.Domain/` | API/Windows Clientが共有する.NET 11の業務ルール。現時点ではレシート計算・入力検証・結果モデル。BCLだけに依存する |
+| `src/Monetail.Domain/` | API/Windows Clientが共有する.NET 11の業務ルール。業務enum、レシート計算・入力検証・結果モデルなどを保持する。BCLだけに依存する |
 | `src/Monetail.WinUI/` | Windows 11向けアプリ。ホーム・左ナビゲーションと右側の人物一覧。ClientConnectionで既存Clientを構成し、MainWindowの接続・認証・家計簿操作を分担する |
 | `tests/Monetail.WinUI.Smoke/` | 製品の起動と、同じXAML・コードを使った合成データの画面スモーク。単発画像の取得も担当 |
 | `src/Monetail.Windows.Client/` | UIから独立した業務API通信・家計簿操作・業務マスタキャッシュ・業務入力。認証は独立ライブラリを参照する |
