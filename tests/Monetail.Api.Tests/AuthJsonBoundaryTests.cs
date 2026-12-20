@@ -434,10 +434,11 @@ public sealed class AuthJsonBoundaryTests
         Assert.Empty(await rejected.Content.ReadAsByteArrayAsync());
         Assert.Equal(before, app.Database.Snapshot());
 
+        // チャンク転送ではKestrelが転送枠も上限に含めるため、枠込みで収まる同じ資格情報を送る。
         using var retry = new HttpRequestMessage(HttpMethod.Post, "/auth/login/verify")
         {
             Version = HttpVersion.Version11,
-            Content = new StringContent(json.PadRight(limit), Encoding.UTF8, "application/json")
+            Content = new StringContent(chunked ? json : json.PadRight(limit), Encoding.UTF8, "application/json")
         };
         retry.Headers.TransferEncodingChunked = chunked;
         using var completed = await client.SendAsync(retry);
