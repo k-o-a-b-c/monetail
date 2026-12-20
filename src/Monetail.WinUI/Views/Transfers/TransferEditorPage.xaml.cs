@@ -183,8 +183,6 @@ public sealed partial class TransferEditorPage : Page
         SynchronizeInput();
         if (ReferenceEquals(sender, TransferDate))
         {
-            transferAutofillCancellation?.Cancel();
-            transferAutofillKey = null;
             RefreshChoices();
         }
         RefreshPresentation();
@@ -276,7 +274,7 @@ public sealed partial class TransferEditorPage : Page
     private long transferSuggestionGeneration;
     private bool transferClosingSuggestions, transferSuggestionsSuppressed, transferNameFocusTransition, transferNameCompositionPending, transferNameKeyboardSubmit, transferNameKeyboardHadSuggestions;
     private string? transferNamePreview;
-    private (string Name, DateOnly Day, Guid? From)? transferAutofillKey;
+    private (string Name, Guid? From)? transferAutofillKey;
     private static bool TransferKeyDown(VirtualKey key) => InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
     private void ResetTransferSuggestions()
     {
@@ -487,11 +485,11 @@ public sealed partial class TransferEditorPage : Page
     }
     private async Task AutofillTransferAsync()
     {
-        if (TransferFrozen || transferEditor is not { } editor || editor.IsExisting || editor.Draft.TransactionDate is not DateOnly date || editor.Draft.UnresolvedDateText is not null)
+        if (TransferFrozen || transferEditor is not { } editor || editor.IsExisting)
             return;
         if (!SavedText.TryNormalize(editor.Draft.Name, required: true, out var name))
             return;
-        var key = (name!, date, editor.Draft.From.Source == Monetail.Windows.Client.Transfers.TransferSelectionSource.Manual ? editor.Draft.From.PaymentMethodId : null);
+        var key = (name!, editor.Draft.From.Source == Monetail.Windows.Client.Transfers.TransferSelectionSource.Manual ? editor.Draft.From.PaymentMethodId : null);
         if (transferAutofillKey == key)
             return;
         var context = editor.BeginAutofill();
@@ -505,8 +503,8 @@ public sealed partial class TransferEditorPage : Page
         var model = ViewModel!;
         try
         {
-            var result = await model.AutofillAsync(new(context.Name, context.TransactionDate, context.FromPaymentMethodId), cancellation.Token);
-            if (!cancellation.IsCancellationRequested && ReferenceEquals(editor, transferEditor) && ReferenceEquals(ViewModel, model) && !TransferFrozen && editor.TryApplyAutofill(context, result))
+            var result = await model.AutofillAsync(new(context.Name, context.FromPaymentMethodId), cancellation.Token);
+            if (!cancellation.IsCancellationRequested && ReferenceEquals(editor, transferEditor) && ReferenceEquals(ViewModel, model) && !TransferFrozen && model.TryApplyAutofill(context, result))
             {
                 SuggestionError = "";
                 RefreshChoices();
@@ -541,7 +539,6 @@ public sealed partial class TransferEditorPage : Page
             SynchronizeInput();
             RefreshChoices();
             RefreshPresentation();
-            _ = AutofillTransferAsync();
         }
     }
 }

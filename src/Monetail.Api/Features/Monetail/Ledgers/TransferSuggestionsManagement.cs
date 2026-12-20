@@ -12,7 +12,9 @@ public sealed partial class LedgerManagementService
         InLedgerAsync(ledger, actor, _ => true, async _ =>
         {
             var search = TransferSuggestionsQuery.Read(query);
-            var predicate = "t.ledger_id=@ledger";
+            ((SqliteConnection)context.Database.GetDbConnection()).CreateFunction<string?, bool>(
+                "monetail_history_nonblank", value => !string.IsNullOrWhiteSpace(value), isDeterministic: true);
+            var predicate = "t.ledger_id=@ledger AND monetail_history_nonblank(t.name)=1";
             var parameters = new List<object> { new SqliteParameter("@ledger", ledger) };
             if (search.Length > 0)
             {

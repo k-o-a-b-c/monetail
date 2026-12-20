@@ -41,14 +41,14 @@ public sealed partial class MonetailApiClient
         Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
         {
             var suffix = query.Query;
-            var result = await SendTransferAsync<TransferSuggestionsPayload>($"{TransferPath(ledgerId)}/transfer-suggestions" + (suffix.Length == 0 ? "" : "?" + suffix), access, cancellation);
+            var result = await SendTransferAsync<TransferSuggestionsPayload>($"{TransferPath(ledgerId)}/transfers/suggestions" + (suffix.Length == 0 ? "" : "?" + suffix), access, cancellation);
             if (result.Suggestions is null || result.Suggestions.Distinct(StringComparer.Ordinal).Count() != result.Suggestions.Count) throw new ApiConnectionException();
             return new TransferSuggestionsInfo(result.Suggestions.ToArray(), result.HasMore);
         }, token);
     public Task<TransferAutofillInfo> GetTransferAutofillAsync(Guid ledgerId, TransferAutofillQuery query, CancellationToken token = default) =>
         Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
         {
-            var result = await SendTransferAsync<TransferAutofillInfo>($"{TransferPath(ledgerId)}/transfer-autofill?{query.Query}", access, cancellation);
+            var result = await SendTransferAsync<TransferAutofillInfo>($"{TransferPath(ledgerId)}/transfers/autofill?{query.Query}", access, cancellation);
             if (result.FromPaymentMethodId is null != (result.ToPaymentMethodId is null) ||
                 result.FromPaymentMethodId is Guid from && (from == result.ToPaymentMethodId || query.FromPaymentMethodId is Guid requested && from != requested)) throw new ApiConnectionException();
             return result;

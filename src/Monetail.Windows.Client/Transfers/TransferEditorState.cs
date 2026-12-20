@@ -13,9 +13,12 @@ public sealed record TransferDeletePreparation(Guid TransferId, Guid Revision);
 public sealed class TransferAutofillContext
 {
     public string Name { get; }
-    public DateOnly TransactionDate { get; }
     public Guid? FromPaymentMethodId { get; }
-    internal TransferAutofillContext(string name, DateOnly date, Guid? from) { Name = name; TransactionDate = date; FromPaymentMethodId = from; }
+    internal TransferAutofillContext(string name, Guid? from)
+    {
+        Name = name;
+        FromPaymentMethodId = from;
+    }
 }
 
 /// <summary>HTTP・時計・requestId発行に依存しない振替編集状態。表示だけでは変更としない。</summary>
@@ -65,8 +68,8 @@ public sealed class TransferEditorState
     public TransferAutofillContext? BeginAutofill()
     {
         autofill = null;
-        if (IsExisting || IsReadOnly || !SavedText.TryNormalize(Draft.Name, required: true, out var name) || Draft.UnresolvedDateText is not null || Draft.TransactionDate is not DateOnly date) return null;
-        return autofill = new(name!, date, Draft.From.Source == TransferSelectionSource.Manual ? Draft.From.PaymentMethodId : null);
+        if (IsExisting || IsReadOnly || !SavedText.TryNormalize(Draft.Name, required: true, out var name)) return null;
+        return autofill = new(name!, Draft.From.Source == TransferSelectionSource.Manual ? Draft.From.PaymentMethodId : null);
     }
     public bool TryApplyAutofill(TransferAutofillContext context, TransferAutofillInfo result)
     {

@@ -128,6 +128,17 @@ public sealed partial class TransferEditorViewModel(
     private Task LoadLatestAsync() => RequestAsync(TransferEditorAction.LoadLatest);
     private Task RequestAsync(TransferEditorAction action) => ActionRequested?.Invoke(action) ?? Task.CompletedTask;
     public Task<TransferSuggestionsInfo> SuggestAsync(TransferSuggestionQuery query, CancellationToken token) => suggest(query, token);
+    public bool TryApplyAutofill(TransferAutofillContext request, TransferAutofillInfo result)
+    {
+        var choices = PaymentChoices();
+        if (Editor.Draft.UnresolvedDateText is not null || choices is null ||
+            result.FromPaymentMethodId is Guid from && !choices.Value.From.Any(choice => choice.Id == from) ||
+            result.ToPaymentMethodId is Guid to && !choices.Value.To.Any(choice => choice.Id == to))
+            result = new(null, null);
+
+        return Editor.TryApplyAutofill(request, result);
+    }
+
     public Task<TransferAutofillInfo> AutofillAsync(TransferAutofillQuery query, CancellationToken token) => autofill(query, token);
     public void RequireAuthentication() => AuthenticationRequired?.Invoke();
     public void SetPreparingSave(bool preparing)

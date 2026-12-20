@@ -36,8 +36,9 @@ public sealed class TransferDraft
     internal TransferDraft(Action editable, Action invalidateAutofill) { this.editable = editable; this.invalidateAutofill = invalidateAutofill; }
     public void SetDate(DateOnly? value, string? unresolvedText = null)
     {
-        editable(); if (TransactionDate != value || UnresolvedDateText != unresolvedText) invalidateAutofill();
-        TransactionDate = value; UnresolvedDateText = unresolvedText;
+        editable();
+        TransactionDate = value;
+        UnresolvedDateText = unresolvedText;
     }
     public void SetTime(TimeOnly? value, string? unresolvedText = null) { editable(); TransactionTime = value; UnresolvedTimeText = unresolvedText; }
     public void SetAmount(int? value, string? unresolvedText = null) { editable(); Amount = value; UnresolvedAmountText = unresolvedText; }
