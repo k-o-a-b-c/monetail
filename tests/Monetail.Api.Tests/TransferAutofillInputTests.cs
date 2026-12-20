@@ -5,6 +5,21 @@ namespace Monetail.Api.Tests;
 
 public sealed partial class TransferAutofillApiTests
 {
+    [Fact]
+    public async Task UnmappedWriterAcceptsValidSourceFormatWithoutCheckingExistence()
+    {
+        await using var f = await RecordApiFixture.Create();
+        var source = Guid.NewGuid().ToString("D");
+        var before = f.Snapshot();
+        AssertTransferPair(await TransferAutofill(f, TransferAutofillQuery(from: source)), null, null);
+        Assert.Equal(before, f.Snapshot());
+        foreach (var route in new[] { "transfer-suggestions", "transfer-autofill" })
+        {
+            using var response = await f.Client.GetAsync($"/ledgers/{D(f.Ledger)}/{route}");
+            Assert.Equal(404, (int)response.StatusCode);
+        }
+    }
+
     [Theory]
     [InlineData("", "name")]
     [InlineData("name=", "name")]
