@@ -13,7 +13,10 @@ internal static class AuthStoreFailure
     internal static bool IsRequestMarked(HttpContext http) => http.Items.ContainsKey(RequestKey);
 
     internal static bool Is(Exception exception) =>
-        exception is SqliteException or DbUpdateException or InvalidOperationException;
+        IsDatabaseFailure(exception) || exception is InvalidOperationException;
+
+    internal static bool IsDatabaseFailure(Exception? exception) =>
+        exception is SqliteException or DbUpdateException;
 
     internal static void RequireSuccess(this IdentityResult result, string message)
     {

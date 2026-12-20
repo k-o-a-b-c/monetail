@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -10,8 +11,12 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Net.Http.Headers;
+using Monetail.Api.Persistence;
 using Monetail.Authentication;
 using Xunit;
 
@@ -111,6 +116,72 @@ public sealed class AuthJsonBoundaryTests
             new StringContent("{\"credential\":" + credentialWithExtension + "}", Encoding.UTF8, "application/json"));
         Assert.Equal(HttpStatusCode.NoContent, completed.StatusCode);
         Assert.Empty(await completed.Content.ReadAsByteArrayAsync());
+    }
+
+    [Theory]
+    [InlineData("login", true)]
+    [InlineData("reauthentication", true)]
+    [InlineData("passkeys", true)]
+    [InlineData("enrollment", true)]
+    [InlineData("self-registration", true)]
+    [InlineData("login", false)]
+    public async Task FailureDuringIdentityCredentialReadConsumesChallengeWithoutChangingDatabase(string purpose, bool databaseFailure)
+    {
+        var publicRegistration = purpose == "self-registration";
+        await using var app = await LoginTestApp.CreateAsync(publicRegistration: publicRegistration);
+        var fault = new CredentialReadFault(databaseFailure);
+        await using var host = app.NewFactory(publicRegistration).WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.ConfigureDbContext<ApiDbContext>(options => options.AddInterceptors(fault))));
+        using var client = app.Client(host);
+        var input = await PrepareVerificationAsync(app, client, purpose);
+        var candidate = await StartVerificationAsync(app, client, purpose, input);
+        var before = app.Database.Snapshot();
+        var path = $"/auth/{purpose}/verify";
+
+        fault.Arm();
+        using var failed = await client.PostAsJsonAsync(path, new { credential = candidate.Credential });
+        Assert.Equal(1, fault.Failures);
+        var status = databaseFailure ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.BadRequest;
+        var problem = await AssertProblemAsync(failed, status);
+        Assert.DoesNotContain(CredentialReadFault.Diagnostic, problem.GetRawText());
+        Assert.Equal(before, app.Database.Snapshot());
+
+        using var consumed = new HttpRequestMessage(HttpMethod.Post, path)
+        {
+            Content = JsonContent.Create(new { credential = candidate.Credential })
+        };
+        consumed.Headers.Add("Cookie", candidate.Cookie);
+        using var replay = await client.SendAsync(consumed);
+        await AssertProblemAsync(replay, HttpStatusCode.BadRequest);
+        Assert.Equal(before, app.Database.Snapshot());
+
+        var fresh = await StartVerificationAsync(app, client, purpose, input);
+        using var completed = await client.PostAsJsonAsync(path, new { credential = fresh.Credential });
+        Assert.Equal(HttpStatusCode.NoContent, completed.StatusCode);
+    }
+
+    private sealed class CredentialReadFault(bool databaseFailure) : DbCommandInterceptor
+    {
+        internal const string Diagnostic = "Identityの資格情報照合に注入したテスト専用エラー";
+        private int armed;
+        public int Failures { get; private set; }
+
+        public void Arm() => Interlocked.Exchange(ref armed, 1);
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken token = default)
+        {
+            var where = command.CommandText.IndexOf("WHERE ", StringComparison.Ordinal);
+            // 登録対象確認のユーザー単位一覧ではなく、Identityが検証中に行う資格情報IDの照合だけを失敗させる。
+            if (where >= 0 && command.CommandText.Contains("\"AspNetUserPasskeys\"", StringComparison.Ordinal) &&
+                command.CommandText.AsSpan(where).Contains("\"CredentialId\"", StringComparison.Ordinal) &&
+                Interlocked.Exchange(ref armed, 0) == 1)
+            {
+                Failures++;
+                throw databaseFailure ? new SqliteException(Diagnostic, 10) : new InvalidOperationException(Diagnostic);
+            }
+            return base.ReaderExecutingAsync(command, eventData, result, token);
+        }
     }
 
     private static async Task<object?> PrepareVerificationAsync(LoginTestApp app, HttpClient client, string purpose)
