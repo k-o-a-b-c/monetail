@@ -1,3 +1,5 @@
+using Monetail.Domain.Receipts;
+using Monetail.Domain.Masters;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Receipts;
 using Xunit;
@@ -11,9 +13,9 @@ public sealed partial class ReceiptEditorStateTests
     {
         var state = New(); state.AddCategory(Category); var first = state.Groups[0]; Fill(state); state.Draft!.PersonIds.Add(Person); state.ApplyDraft(); state.SetGroupMemo("編集メモ");
         Assert.Throws<ReceiptInputException>(() => state.AddCategory(Category)); Assert.Single(state.Groups); Assert.Equal(first.Key, state.SelectedGroupKey);
-        state.AddCategory(OtherCategory); var second = state.Groups[1]; Assert.Equal("Excluded", state.Draft!.ExpenseType); Assert.Equal(new[] { Person }, state.Draft.PersonIds);
+        state.AddCategory(OtherCategory); var second = state.Groups[1]; Assert.Equal(ExpenseType.Excluded, state.Draft!.ExpenseType); Assert.Equal(new[] { Person }, state.Draft.PersonIds);
         Fill(state, "収入", 50); state.ApplyDraft(); state.SelectGroup(first.Key);
-        Assert.Single(first.Details); Assert.Single(second.Details); Assert.Equal("編集メモ", first.Memo); Assert.Equal("Variable", state.Draft!.ExpenseType);
+        Assert.Single(first.Details); Assert.Single(second.Details); Assert.Equal("編集メモ", first.Memo); Assert.Equal(ExpenseType.Variable, state.Draft!.ExpenseType);
         var snapshot = state.PrepareSave(ReceiptSaveKind.Register).Snapshot; Assert.Equal(2, snapshot.Groups.Count); Assert.Equal("編集メモ", snapshot.Groups[0].Memo);
     }
     [Theory]
@@ -30,12 +32,12 @@ public sealed partial class ReceiptEditorStateTests
         var group = Assert.Single(state.Groups);
         Fill(state);
         var draft = state.Draft!;
-        draft.ExpenseType = expenseType;
+        draft.ExpenseType = Enum.Parse<ExpenseType>(expenseType);
 
         if (allowed)
         {
             state.ApplyDraft();
-            Assert.Equal(expenseType, Assert.Single(group.Details).Values.ExpenseType);
+            Assert.Equal(Enum.Parse<ExpenseType>(expenseType), Assert.Single(group.Details).Values.ExpenseType);
         }
         else
         {
@@ -114,7 +116,7 @@ public sealed partial class ReceiptEditorStateTests
     public void NewDetailDefaultsAreCleanAndPeopleAreInheritedAfterAddAndUpdate(string kind)
     {
         var state = New(); state.AddCategory(kind == "income" ? OtherCategory : Category); var draft = state.Draft!;
-        Assert.Equal(kind == "income" ? "Excluded" : "Variable", draft.ExpenseType); Assert.Equal("Irregular", draft.OccurrenceType);
+        Assert.Equal(kind == "income" ? "Excluded" : "Variable", draft.ExpenseType?.ToString()); Assert.Equal(OccurrenceType.Irregular, draft.OccurrenceType);
         Assert.Equal(1, draft.Quantity); Assert.Equal(0, draft.DiscountAmount); Assert.Equal(0m, draft.DiscountRate); Assert.Empty(draft.PersonIds); Assert.False(state.HasUnappliedChanges);
         Fill(state); draft.PersonIds.Add(Person); state.ApplyDraft(); Assert.Equal(new[] { Person }, state.Draft!.PersonIds); Assert.False(state.HasUnappliedChanges);
         var row = state.SelectedGroup!.Details[0]; state.SelectDetail(row.Key); state.Draft!.PersonIds.Clear(); state.ApplyDraft(); Assert.Empty(state.Draft!.PersonIds);
@@ -124,7 +126,7 @@ public sealed partial class ReceiptEditorStateTests
     public void TaxHasThreeStatesAndOrdinaryInputDoesNotInheritPreviousActualRate(string mode)
     {
         var tax = mode switch { "exempt" => ReceiptTaxSelection.Exempt, "zero" => ReceiptTaxSelection.Taxed(0), _ => ReceiptTaxSelection.Unselected };
-        var state = ReceiptEditorState.Create(Header(), (_, _) => new("Expense", tax)); state.AddCategory(Category); Assert.Equal(tax, state.Draft!.Tax); Assert.False(state.HasUnappliedChanges);
+        var state = ReceiptEditorState.Create(Header(), (_, _) => new(IncomeExpenseKind.Expense, tax)); state.AddCategory(Category); Assert.Equal(tax, state.Draft!.Tax); Assert.False(state.HasUnappliedChanges);
         Fill(state); if (mode == "unselected") { Assert.Throws<ReceiptInputException>(() => state.ApplyDraft()); Assert.Empty(state.SelectedGroup!.Details); return; }
         state.Draft!.Tax = ReceiptTaxSelection.Taxed(15m); state.ApplyDraft(); Assert.Equal(tax, state.Draft!.Tax);
         Assert.Equal(ReceiptTaxSelection.Taxed(15m), state.SelectedGroup!.Details[0].Values.Tax);
@@ -134,7 +136,7 @@ public sealed partial class ReceiptEditorStateTests
     [Fact]
     public void ExplicitDefaultsRefreshOnlyChangesPristineNewFormAndDoesNotOverwriteManualOrStoredTax()
     {
-        var tax = ReceiptTaxSelection.Taxed(10); var state = ReceiptEditorState.Create(Header(), (_, _) => new("Expense", tax)); state.AddCategory(Category);
+        var tax = ReceiptTaxSelection.Taxed(10); var state = ReceiptEditorState.Create(Header(), (_, _) => new(IncomeExpenseKind.Expense, tax)); state.AddCategory(Category);
         tax = ReceiptTaxSelection.Exempt; Assert.True(state.RefreshNewDraftDefaults()); Assert.Equal(tax, state.Draft!.Tax); Assert.False(state.HasUnappliedChanges);
         state.Draft.Tax = ReceiptTaxSelection.Taxed(8); Assert.False(state.RefreshNewDraftDefaults()); Assert.Equal(ReceiptTaxSelection.Taxed(8), state.Draft.Tax);
         Fill(state); state.ApplyDraft(); state.SelectDetail(state.Groups[0].Details[0].Key); Assert.False(state.RefreshNewDraftDefaults()); Assert.Equal(ReceiptTaxSelection.Taxed(8), state.Draft!.Tax);

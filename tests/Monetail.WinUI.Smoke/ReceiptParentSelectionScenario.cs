@@ -1,3 +1,4 @@
+using Monetail.Domain.Receipts;
 using System.Reflection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -53,13 +54,13 @@ public partial class App
         Check(state.TaxRoundingSource == ReceiptInputSource.Manual && !editor.NeedsLeaveConfirmation, "選択済み切り捨ての再クリックも手動、値不変なら未変更");
         await SelectReceiptRadio(root, "ReceiptTaxExcluded", keyboard: true);
         await SelectReceiptRadio(root, "ReceiptTaxHalfUp", keyboard: true);
-        Check(editor.Header.TaxInclusionMode == 1 && editor.Header.TaxRoundingMode == "half_up" && editor.NeedsLeaveConfirmation, "Spaceキーの標準選択でも値と手動設定を反映");
+        Check(editor.Header.TaxInclusionMode == TaxInclusionMode.Exclusive && editor.Header.TaxRoundingMode == TaxRoundingMode.HalfUp && editor.NeedsLeaveConfirmation, "Spaceキーの標準選択でも値と手動設定を反映");
         await SelectReceiptRadio(root, "ReceiptTaxIncluded", keyboard: true); await SelectReceiptRadio(root, "ReceiptTaxFloor", keyboard: true);
-        Check(!editor.NeedsLeaveConfirmation && !state.TryAutofillTaxInclusion(1) && !state.TryAutofillTaxRounding("half_up"), "値を初期値へ戻すと未保存変更は解消し手動保護は残る");
+        Check(!editor.NeedsLeaveConfirmation && !state.TryAutofillTaxInclusion(TaxInclusionMode.Exclusive) && !state.TryAutofillTaxRounding(TaxRoundingMode.HalfUp), "値を初期値へ戻すと未保存変更は解消し手動保護は残る");
         ReceiptView.RenderTaxValues(); Check(ReferenceEquals(state, ParentInput) && state.TaxInclusionSource == ReceiptInputSource.Manual, "再描画は手動設定状態を再作成・解除しない");
         unit.SelectedIndex = 2; await Task.Yield();
         Check(editor.Header.RecurrenceInterval is null && editor.Header.RecurrenceUnit is null && !editor.NeedsLeaveConfirmation, "間隔空欄時の表示単位変更は保存対象を変更しない");
-        interval.Text = "2"; await Wait(() => editor.Header.RecurrenceInterval == 2 && editor.Header.RecurrenceUnit == "Year");
+        interval.Text = "2"; await Wait(() => editor.Header.RecurrenceInterval == 2 && editor.Header.RecurrenceUnit == RecurrenceUnit.Year);
         Check(editor.NeedsLeaveConfirmation, "正の間隔と単位を入力すると周期を設定する");
         interval.Text = "2147483648"; await Wait(() => Find<TextBlock>(root, "ReceiptIntervalError").Visibility == Visibility.Visible);
         Check(interval.Text == "2147483648" && editor.Header.RecurrenceInterval == 2, "不正な周期はエラーと文字列を保持し周期なしへ変換しない");
@@ -76,9 +77,9 @@ public partial class App
         await window.OpenReceiptEditorAsync(null); await Wait(() => Find<Button>(root, "ReceiptBack").ActualWidth > 0);
         var fresh = ParentInput; var secondEditor = ReceiptEditing!;
         Find<RadioButton>(root, "ReceiptTaxExcluded").IsChecked = true; Find<RadioButton>(root, "ReceiptTaxHalfUp").IsChecked = true;
-        await Wait(() => secondEditor.Header.TaxInclusionMode == 1 && secondEditor.Header.TaxRoundingMode == "half_up");
+        await Wait(() => secondEditor.Header.TaxInclusionMode == TaxInclusionMode.Exclusive && secondEditor.Header.TaxRoundingMode == TaxRoundingMode.HalfUp);
         Check(fresh.TaxInclusionSource == ReceiptInputSource.Initial && fresh.TaxRoundingSource == ReceiptInputSource.Initial, "プログラムによるIsChecked設定は手動扱いにしない");
-        Check(fresh.TryAutofillTaxInclusion(0) && fresh.TryAutofillTaxRounding("floor"), "未手動項目は表示値があっても自動補完できる");
+        Check(fresh.TryAutofillTaxInclusion(TaxInclusionMode.Inclusive) && fresh.TryAutofillTaxRounding(TaxRoundingMode.Floor), "未手動項目は表示値があっても自動補完できる");
         ReceiptView.RenderTaxValues();
         Check(Find<RadioButton>(root, "ReceiptTaxIncluded").IsChecked == true && fresh.TaxInclusionSource == ReceiptInputSource.Automatic && !secondEditor.NeedsLeaveConfirmation,
             "自動値の再描画は手動扱いにせず元の入力値なら未変更");

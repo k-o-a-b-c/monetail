@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Authentication;
 using Monetail.WinUI.Views.Management;
 using Microsoft.UI.Xaml;
@@ -140,7 +141,7 @@ public partial class App
             await Wait(() => Visible(root, "LoginPage") && EditorClosed(root));
             fixture.CannotOpenLedger = removed;
             server.Role = "Viewer";
-            fixture.LedgerPermissions = ledger => ledger with { Role = "Viewer", MyPersonId = server.MyPersonId };
+            fixture.LedgerPermissions = ledger => ledger with { Role = LedgerRole.Viewer, MyPersonId = server.MyPersonId };
             if (removed)
             {
                 fixture.RejectSession = false;
@@ -164,7 +165,7 @@ public partial class App
     {
         fixture.HasPreviousLedger = true;
         fixture.PeopleHandler = server.HandleAsync;
-        fixture.LedgerPermissions = ledger => ledger with { Role = server.Role, MyPersonId = server.MyPersonId };
+        fixture.LedgerPermissions = ledger => ledger with { Role = Enum.Parse<LedgerRole>(server.Role), MyPersonId = server.MyPersonId };
         var root = await OpenSyntheticWindow(fixture);
         await StartSyntheticAsync();
         await InvokeAsync(() => Find<Button>(root, "SettingsButton"));

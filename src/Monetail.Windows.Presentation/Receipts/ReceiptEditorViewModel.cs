@@ -1,3 +1,4 @@
+using Monetail.Domain.Receipts;
 using Monetail.Domain.Text;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -77,7 +78,7 @@ public sealed partial class ReceiptEditorViewModel : ObservableObject
     private Task RetryMastersAsync() => ActionRequested?.Invoke(ReceiptEditorAction.RetryMasters) ?? Task.CompletedTask;
 
     public bool UpdateHeader(string dateText, string timeText, string shopName, string location, string memo,
-        Guid? paymentId, int? inclusion, string? rounding, string intervalText, string? unit)
+        Guid? paymentId, TaxInclusionMode? inclusion, TaxRoundingMode? rounding, string intervalText, string? unit)
     {
         if (IsReadOnly)
             return false;

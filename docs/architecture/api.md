@@ -4,7 +4,7 @@
 
 同じリポジトリの`src/Monetail.Api/`にC#／ASP.NET Core／.NET 11 STSの独立プロジェクトを置く。Windows版のプロジェクト・モデルは参照しない。既存Windows版DBの一度きりのSQL引継ぎは[旧DBの引継ぎ](../migration/legacy-database.md)、Windows版を先にAPIへ接続する方針は[ロードマップ](../INDEX.md#ロードマップ)を参照する。リポジトリ直下の`global.json`はテストランナーを選択し、SDKの版は固定しない。新版のAPI・Windows Client・WinUIのCIは.NET 11 SDKを使う。旧版の検証環境は[テストの実行手順](../../tests/README.md#実行方法リポジトリ直下)を参照する。認証の現行契約は[認証API](../specs/api/README.md#auth-api)、起動・DB準備は[API起動・運用](../deployment/api-operations.md)を正本とする。
 
-## 共通計算の参照関係（工程6-D4-B実装済み）
+## 業務型・共通計算の参照関係
 
 ```mermaid
 flowchart LR
@@ -14,6 +14,8 @@ flowchart LR
 ```
 
 `Monetail.Domain`はAPIとClientで共有する業務ルールのプロジェクト。現在はレシートの入力・解析結果・計算結果・例外モデルと、入力単独の検証・金額計算を保持する。BCL以外のパッケージやAPI/Client/DB/認証/HTTP/WinUIへの依存を持たない。APIとClientは同じプロジェクトを参照し、計算式を複製しない。計算契約は[レシート業務仕様](../specs/business/features/receipts.md#5-計算集計)を参照。
+
+家計簿ロール、収支区分、税込／税抜、税端数、周期単位、費用区分、発生区分のCLR列挙型はDomainが所有する。APIのHTTP入出力とEFの列対応はAPIに置く。Windows Clientは応答・送信境界で現行の値を変換し、画面入力と表示はPresentation・WinUIが扱う。レシートの再送照合は業務値の変換前に、既存の正規化済みHTTP表現で行う。税区分コードは既存の文字列を使う。
 
 金額計算は`Monetail.Domain.Receipts.ReceiptCalculator`を直接呼ぶ。APIの`ReceiptValidation`は、取得済みマスタに基づく保存時検証を共通実装へ接続する。計算用の型は`Monetail.Domain.Receipts`へ移動し、API内部では型エイリアスを使う（HTTP DTOではない）。`ReceiptMasterData`と`IncomeExpenseKind`に基づく科目/費用区分/取引日の税率照合はAPI側に残し、共通の`IReceiptValidationChecks`で基本検証の元の位置から呼ぶ。マスタ検証を最後へ移すことで最初のエラーが変わることを避ける。最新マスタの取得・有効期間/所属・認証/参加/権限・トランザクション・HTTPエラー変換は既存APIの責務のままとする。
 

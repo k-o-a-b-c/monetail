@@ -32,11 +32,11 @@ public static class ReceiptValidation
                 if (detail.InvalidTaxRate) throw InvalidDecimal(path + ".taxRate");
                 var taxRate = detail.TaxRate;
                 checks?.ValidateTaxRate(taxRate, path + ".taxRate");
-                if (!ReceiptExpenseType.IsKnown(detail.ExpenseType)) throw Invalid(path + ".expenseType", "費用区分を指定してください。");
+                if (!Enum.IsDefined(detail.ExpenseType)) throw Invalid(path + ".expenseType", "費用区分を指定してください。");
                 checks?.ValidateExpenseType(group.CategoryId, detail.ExpenseType, path + ".expenseType");
-                if (detail.OccurrenceType is not ("Regular" or "Irregular" or "Temporary")) throw Invalid(path + ".occurrenceType", "発生区分を指定してください。");
-                regular |= detail.OccurrenceType == "Regular";
-                details.Add(new(price, quantity, discountAmount, discountRate, taxRate));
+                if (!Enum.IsDefined(detail.OccurrenceType)) throw Invalid(path + ".occurrenceType", "発生区分を指定してください。");
+                regular |= detail.OccurrenceType == OccurrenceType.Regular;
+                details.Add(new(price, quantity, discountAmount, discountRate, taxRate, detail.ExpenseType, detail.OccurrenceType));
             }
             groups.Add(new(group.CategoryId, details.AsReadOnly()));
         }
@@ -51,13 +51,13 @@ public static class ReceiptValidation
             throw Invalid("transactionAt", "有効なローカル日時を秒まで指定してください。");
         Text(input.ShopName, "shopName", required: true, nonEmpty: true);
         Text(input.ShopLocation, "shopLocation", required: false);
-        if (input.TaxInclusionMode is not (0 or 1)) throw Invalid("taxInclusionMode", "税込または税抜を指定してください。");
-        if (input.TaxRoundingMode is not ("floor" or "half_up")) throw Invalid("taxRoundingMode", "税端数方式を指定してください。");
+        if (!Enum.IsDefined(input.TaxInclusionMode)) throw Invalid("taxInclusionMode", "税込または税抜を指定してください。");
+        if (!Enum.IsDefined(input.TaxRoundingMode)) throw Invalid("taxRoundingMode", "税端数方式を指定してください。");
         if (input.RecurrenceInterval is long interval && (interval < 1 || interval > int.MaxValue))
             throw Invalid("recurrenceInterval", "周期の間隔は1以上のInt32整数を指定してください。");
         if (input.RecurrenceInterval is null && input.RecurrenceUnit is not null || input.RecurrenceInterval is not null && input.RecurrenceUnit is null)
             throw Invalid("recurrenceUnit", "周期の間隔と単位を両方指定するか、両方未設定にしてください。");
-        if (input.RecurrenceUnit is not (null or "Week" or "Month" or "Year"))
+        if (input.RecurrenceUnit is { } unit && !Enum.IsDefined(unit))
             throw Invalid("recurrenceUnit", "週・月・年のいずれかを指定してください。");
         if (input.Groups is null || input.Groups.Count == 0) throw Invalid("groups", "科目を1件以上指定してください。");
         return DateTime.SpecifyKind(at, DateTimeKind.Unspecified);

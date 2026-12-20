@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transfers;
 using Monetail.Windows.Client.Transport;
@@ -13,11 +14,11 @@ public sealed class TransferEditorViewModelTests
     private static readonly DateOnly Day = new(2026, 11, 19);
     private static PeopleInfo People() => new([
         new(OtherOwner, "他人", null, null, 0, Guid.NewGuid()),
-        new(Owner, "本人", null, null, 1, Guid.NewGuid())], Owner, "Admin", Guid.NewGuid());
+        new(Owner, "本人", null, null, 1, Guid.NewGuid())], Owner, LedgerRole.Admin, Guid.NewGuid());
     private static PaymentMethodsInfo Methods(string role = "Admin") => new([
         new(From, Owner, "現金", 0, null, null, Guid.NewGuid()),
         new(To, Owner, "銀行", 1, null, null, Guid.NewGuid()),
-        new(Outside, OtherOwner, "期限外", 0, null, Day.AddDays(-1), Guid.NewGuid())], [], Owner, role);
+        new(Outside, OtherOwner, "期限外", 0, null, Day.AddDays(-1), Guid.NewGuid())], [], Owner, Enum.Parse<LedgerRole>(role));
     private static TransferInfo Saved() => new(Guid.CreateVersion7(), Day.ToDateTime(new(12, 34, 56)), "振替", From, To, 1000, null, Guid.NewGuid());
     private static TransferEditorViewModel Create(TransferEditorState state, Func<TransferEditorAvailability>? availability = null) =>
         new(state, availability ?? (() => new(false, false, false, false, true)), id => id == From ? "現金" : id == To ? "銀行" : "期限外",
@@ -117,7 +118,7 @@ public sealed class TransferEditorViewModelTests
         Assert.Equal(new[] { From, To, Outside }, choices.To.Select(p => p.Id));
         Assert.Equal(Outside, state.Draft.To.PaymentMethodId);
         var context = model.Context!;
-        context.Api.Masters.ConfirmPermissions(context.Api.Masters.Capture(), context.LedgerId, new("Editor", Owner), default);
+        context.Api.Masters.ConfirmPermissions(context.Api.Masters.Capture(), context.LedgerId, new(LedgerRole.Editor, Owner), default);
         model.UpdateMasters(People(), Methods("Editor"));
         Assert.Equal(new[] { From, To }, model.PaymentChoices()!.Value.From.Select(p => p.Id));
         model.UpdateInput("未確定", "00:00:00", "", "");

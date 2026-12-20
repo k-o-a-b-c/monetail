@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Http.Json;
@@ -10,8 +11,8 @@ namespace Monetail.Windows.Client.Tests;
 
 public sealed class LedgerClientTests
 {
-    private static readonly LedgerInfo First = new(Guid.NewGuid(), "同じ家計簿名", "Viewer", Guid.NewGuid().ToString("N"), null);
-    private static readonly LedgerInfo Second = new(Guid.NewGuid(), "同じ家計簿名", "Editor", Guid.NewGuid().ToString("N"), null);
+    private static readonly LedgerInfo First = new(Guid.NewGuid(), "同じ家計簿名", LedgerRole.Viewer, Guid.NewGuid().ToString("N"), null);
+    private static readonly LedgerInfo Second = new(Guid.NewGuid(), "同じ家計簿名", LedgerRole.Editor, Guid.NewGuid().ToString("N"), null);
 
     [Theory]
     [InlineData(0)]
@@ -261,7 +262,7 @@ public sealed class LedgerClientTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => old);
         Assert.Null(fixture.Api.LedgerPermissions(First.LedgerId));
-        Assert.Equal(new PeoplePermissions("Editor", null), fixture.Api.LedgerPermissions(Second.LedgerId));
+        Assert.Equal(new PeoplePermissions(LedgerRole.Editor, null), fixture.Api.LedgerPermissions(Second.LedgerId));
     }
 
     [Theory]
@@ -273,7 +274,7 @@ public sealed class LedgerClientTests
     {
         var response = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         var reads = 0;
-        var latest = First with { Role = "Editor" };
+        var latest = First with { Role = LedgerRole.Editor };
         using var fixture = new Fixture(request =>
         {
             if (request.Method == HttpMethod.Post)
@@ -289,7 +290,7 @@ public sealed class LedgerClientTests
         cache.Changed += (_, _) => notifications++;
         var pending = fixture.Api.GetLedgerAsync(First.LedgerId);
         // 送信済みの個別GETより新しい順序で業務応答の拒否または不一致を検出する。
-        (PeoplePermissions Permissions, bool RoleOnly)? observation = hasHint ? (new("Editor", null), false) : null;
+        (PeoplePermissions Permissions, bool RoleOnly)? observation = hasHint ? (new(LedgerRole.Editor, null), false) : null;
         Assert.False(cache.InvalidateOnMismatch(cache.Capture(), First.LedgerId, default, observation));
         response.SetResult(status == HttpStatusCode.OK ? Json(First) : new(status));
 
@@ -300,7 +301,7 @@ public sealed class LedgerClientTests
         Assert.Equal(1, reads);
 
         Assert.Equal(latest, await fixture.Api.GetLedgerAsync(First.LedgerId));
-        Assert.Equal(new PeoplePermissions("Editor", null), fixture.Api.LedgerPermissions(First.LedgerId));
+        Assert.Equal(new PeoplePermissions(LedgerRole.Editor, null), fixture.Api.LedgerPermissions(First.LedgerId));
         Assert.Equal(2, reads);
         Assert.Equal(1, notifications);
     }
@@ -315,13 +316,13 @@ public sealed class LedgerClientTests
         await fixture.Api.OpenLedgerAsync(First.LedgerId);
         var pending = fixture.Api.ListPeopleAsync(First.LedgerId);
         var cache = fixture.Api.Masters;
-        cache.ConfirmPermissions(cache.Capture(), First.LedgerId, new("Viewer", mapping), default);
-        response.SetResult(Json(new PeopleInfo([], null, "Viewer", Guid.NewGuid())));
+        cache.ConfirmPermissions(cache.Capture(), First.LedgerId, new(LedgerRole.Viewer, mapping), default);
+        response.SetResult(Json(new PeopleInfo([], null, LedgerRole.Viewer, Guid.NewGuid())));
         await pending;
         await fixture.Api.GetPeopleAsync(First.LedgerId);
 
         Assert.DoesNotContain(fixture.Requests, request => request == (HttpMethod.Get, $"/ledgers/{First.LedgerId:N}"));
-        Assert.Equal(new PeoplePermissions("Viewer", mapping), fixture.Api.LedgerPermissions(First.LedgerId));
+        Assert.Equal(new PeoplePermissions(LedgerRole.Viewer, mapping), fixture.Api.LedgerPermissions(First.LedgerId));
     }
 
     [Fact]
@@ -329,7 +330,7 @@ public sealed class LedgerClientTests
     {
         var payment = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         var paymentStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var admin = First with { Role = "Admin" };
+        var admin = First with { Role = LedgerRole.Admin };
         var confirmations = 0;
         using var fixture = new Fixture(request =>
         {
@@ -337,7 +338,7 @@ public sealed class LedgerClientTests
             if (request.Method == HttpMethod.Post)
                 return Task.FromResult(Json(admin));
             if (path.EndsWith("/people"))
-                return Task.FromResult(Json(new PeopleInfo([], null, "Viewer", Guid.NewGuid())));
+                return Task.FromResult(Json(new PeopleInfo([], null, LedgerRole.Viewer, Guid.NewGuid())));
             if (path.EndsWith("/payment-methods"))
             {
                 paymentStarted.TrySetResult();
@@ -349,13 +350,13 @@ public sealed class LedgerClientTests
         var first = fixture.Api.LoadTransferMastersAsync(First.LedgerId, default);
         await paymentStarted.Task.WaitAsync(TestContext.Current.CancellationToken);
         var second = fixture.Api.LoadTransferMastersAsync(First.LedgerId, default);
-        payment.SetResult(Json(new PaymentMethodsInfo([], [], null, "Admin")));
+        payment.SetResult(Json(new PaymentMethodsInfo([], [], null, LedgerRole.Admin)));
 
         await Assert.ThrowsAsync<ApiConnectionException>(() => first);
         await second;
         Assert.Equal(2, confirmations);
         Assert.Single(fixture.Requests, row => row.Path.EndsWith("/payment-methods"));
-        Assert.Equal(new PeoplePermissions("Admin", null), fixture.Api.LedgerPermissions(First.LedgerId));
+        Assert.Equal(new PeoplePermissions(LedgerRole.Admin, null), fixture.Api.LedgerPermissions(First.LedgerId));
     }
 
     [Theory]
@@ -368,16 +369,16 @@ public sealed class LedgerClientTests
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var response = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         var confirmations = 0;
-        var admin = First with { Role = "Admin" };
+        var admin = First with { Role = LedgerRole.Admin };
         using var fixture = new Fixture(request =>
         {
             if (request.Method == HttpMethod.Post)
                 return Task.FromResult(Json(admin));
             var path = request.RequestUri!.AbsolutePath;
             if (path.EndsWith("/people"))
-                return Task.FromResult(Json(new PeopleInfo([], null, "Viewer", Guid.NewGuid())));
+                return Task.FromResult(Json(new PeopleInfo([], null, LedgerRole.Viewer, Guid.NewGuid())));
             if (path.EndsWith("/payment-methods"))
-                return Task.FromResult(Json(new PaymentMethodsInfo([], [], null, "Viewer")));
+                return Task.FromResult(Json(new PaymentMethodsInfo([], [], null, LedgerRole.Viewer)));
             if (++confirmations != 1)
                 return Task.FromResult(Json(First));
             started.SetResult();
@@ -421,13 +422,13 @@ public sealed class LedgerClientTests
     {
         var response = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var admin = First with { Role = "Admin" };
+        var admin = First with { Role = LedgerRole.Admin };
         using var fixture = new Fixture(request =>
         {
             if (request.Method == HttpMethod.Post)
                 return Task.FromResult(Json(admin));
             if (request.RequestUri!.AbsolutePath.EndsWith("/people"))
-                return Task.FromResult(Json(new PeopleInfo([], null, "Viewer", Guid.NewGuid())));
+                return Task.FromResult(Json(new PeopleInfo([], null, LedgerRole.Viewer, Guid.NewGuid())));
             started.SetResult();
             return response.Task;
         });
@@ -507,13 +508,13 @@ public sealed class LedgerClientTests
     {
         var response = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var admin = First with { Role = "Admin" };
+        var admin = First with { Role = LedgerRole.Admin };
         using var fixture = new Fixture(request =>
         {
             if (request.Method == HttpMethod.Post)
                 return Task.FromResult(Json(admin));
             if (request.RequestUri!.AbsolutePath.EndsWith("/people"))
-                return Task.FromResult(Json(new PeopleInfo([], null, "Viewer", Guid.NewGuid())));
+                return Task.FromResult(Json(new PeopleInfo([], null, LedgerRole.Viewer, Guid.NewGuid())));
             started.SetResult();
             return response.Task;
         });
@@ -532,7 +533,7 @@ public sealed class LedgerClientTests
         else
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read);
         Assert.Null(fixture.Api.LedgerPermissions(First.LedgerId));
-        Assert.Equal(new PeoplePermissions("Editor", null), fixture.Api.LedgerPermissions(Second.LedgerId));
+        Assert.Equal(new PeoplePermissions(LedgerRole.Editor, null), fixture.Api.LedgerPermissions(Second.LedgerId));
     }
 
     [Theory]
@@ -608,11 +609,11 @@ public sealed class LedgerClientTests
                 return Task.FromResult(Json(First));
             var path = request.RequestUri!.AbsolutePath;
             if (path.EndsWith("/people"))
-                return Task.FromResult(Json(new PeopleInfo([], null, "Viewer", Guid.NewGuid())));
+                return Task.FromResult(Json(new PeopleInfo([], null, LedgerRole.Viewer, Guid.NewGuid())));
             if (path.EndsWith("/payment-methods"))
-                return Task.FromResult(Json(new PaymentMethodsInfo([], [], null, "Viewer")));
+                return Task.FromResult(Json(new PaymentMethodsInfo([], [], null, LedgerRole.Viewer)));
             if (path.EndsWith("/categories"))
-                return Task.FromResult(Json(new CategoriesInfo([], Guid.NewGuid(), "Viewer")));
+                return Task.FromResult(Json(new CategoriesInfo([], Guid.NewGuid(), LedgerRole.Viewer)));
             if (path.EndsWith("/tax-rates"))
             {
                 taxStarted.TrySetResult();
@@ -654,12 +655,12 @@ public sealed class LedgerClientTests
     [Fact]
     public async Task RecoveryStopsAfterASecondMismatchAndCanExplicitlyConfirmAgain()
     {
-        var ledger = First with { Role = "Admin" };
+        var ledger = First with { Role = LedgerRole.Admin };
         var paymentRole = "Admin";
         using var fixture = new Fixture(request => request.RequestUri!.AbsolutePath switch
         {
-            var path when path.EndsWith("/people") => Json(new PeopleInfo([], null, "Viewer", Guid.NewGuid())),
-            var path when path.EndsWith("/payment-methods") => Json(new PaymentMethodsInfo([], [], null, paymentRole)),
+            var path when path.EndsWith("/people") => Json(new PeopleInfo([], null, LedgerRole.Viewer, Guid.NewGuid())),
+            var path when path.EndsWith("/payment-methods") => Json(new PaymentMethodsInfo([], [], null, Enum.Parse<LedgerRole>(paymentRole))),
             _ => Json(request.Method == HttpMethod.Post ? ledger : First)
         });
         await fixture.Api.OpenLedgerAsync(ledger.LedgerId);
@@ -672,7 +673,7 @@ public sealed class LedgerClientTests
         paymentRole = "Viewer";
         await fixture.Api.GetLedgerAsync(ledger.LedgerId);
         await fixture.Api.RefreshTransferMastersAsync(ledger.LedgerId, default);
-        Assert.Equal(new PeoplePermissions("Viewer", null), fixture.Api.LedgerPermissions(ledger.LedgerId));
+        Assert.Equal(new PeoplePermissions(LedgerRole.Viewer, null), fixture.Api.LedgerPermissions(ledger.LedgerId));
         Assert.Equal(2, fixture.Requests.Count(request => request == (HttpMethod.Get, $"/ledgers/{ledger.LedgerId:N}")));
     }
 
@@ -682,10 +683,10 @@ public sealed class LedgerClientTests
     public async Task SuccessfulWriteStaysSuccessfulWhenPermissionConfirmationFails(HttpStatusCode status)
     {
         var created = new PersonInfo(Guid.NewGuid(), "新しい人物", null, null, 0, Guid.NewGuid());
-        var result = new PeopleInfo([created], created.PersonId, "Editor", Guid.NewGuid());
+        var result = new PeopleInfo([created], created.PersonId, LedgerRole.Editor, Guid.NewGuid());
         using var fixture = new Fixture(request => request.RequestUri!.AbsolutePath switch
         {
-            var path when path.EndsWith("/open") => Json(First with { Role = "Admin" }),
+            var path when path.EndsWith("/open") => Json(First with { Role = LedgerRole.Admin }),
             var path when path.EndsWith("/people") => Json(result),
             _ => new(status)
         });
@@ -705,8 +706,8 @@ public sealed class LedgerClientTests
     {
         var created = new PersonInfo(Guid.NewGuid(), "新しい人物", null, null, 0, Guid.NewGuid());
         using var fixture = new Fixture(request => request.RequestUri!.AbsolutePath.EndsWith("/open")
-            ? Json(First with { Role = "Admin" })
-            : Json(new PeopleInfo([created], created.PersonId, "Editor", Guid.NewGuid())));
+            ? Json(First with { Role = LedgerRole.Admin })
+            : Json(new PeopleInfo([created], created.PersonId, LedgerRole.Editor, Guid.NewGuid())));
         await fixture.Api.OpenLedgerAsync(First.LedgerId);
         fixture.Api.MastersChanged += (_, ledger, _) =>
         {
@@ -721,7 +722,7 @@ public sealed class LedgerClientTests
         Assert.DoesNotContain(fixture.Requests, request => request.Method == HttpMethod.Get);
     }
 
-    private static HttpResponseMessage Json(object value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
+    private static HttpResponseMessage Json(object value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value, options: BusinessResponseJson.Options) };
 
     [Theory]
     [InlineData(false)]

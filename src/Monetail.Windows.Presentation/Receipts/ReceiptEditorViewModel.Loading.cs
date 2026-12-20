@@ -1,3 +1,4 @@
+using Monetail.Domain.Receipts;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Receipts;
 using Monetail.Windows.Presentation.Records;
@@ -18,8 +19,8 @@ public sealed partial class ReceiptEditorViewModel
             TransactionAt = DateTime.Today,
             ShopLocation = "",
             Memo = null,
-            TaxInclusionMode = 0,
-            TaxRoundingMode = "floor"
+            TaxInclusionMode = TaxInclusionMode.Inclusive,
+            TaxRoundingMode = TaxRoundingMode.Floor
         };
         var ledger = context.LedgerId;
         var info = id is Guid receiptId ? await context.Api.GetReceiptAsync(ledger, receiptId, token) : null;

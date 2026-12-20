@@ -1,3 +1,4 @@
+using Monetail.Domain.Receipts;
 using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Http.Json;
@@ -13,9 +14,9 @@ namespace Monetail.Windows.Client.Tests;
 
 public sealed partial class ReceiptsClientTests
 {
-    private static ReceiptSnapshot Snapshot() => new(At, " 店舗 ", null, Payment, 1, "half_up", null, null, null,
-        [new(null, Guid.NewGuid(), null, [new(null, 7, "非課税", int.MinValue, 1, -3, 12.50m, null, "Excluded", "Irregular", null, []),
-            new(null, 2, "課税0%", int.MaxValue, 1, 0, 0m, 0m, "Variable", "Temporary", "メモ", [Owner])])]);
+    private static ReceiptSnapshot Snapshot() => new(At, " 店舗 ", null, Payment, TaxInclusionMode.Exclusive, TaxRoundingMode.HalfUp, null, null, null,
+        [new(null, Guid.NewGuid(), null, [new(null, 7, "非課税", int.MinValue, 1, -3, 12.50m, null, ExpenseType.Excluded, OccurrenceType.Irregular, null, []),
+            new(null, 2, "課税0%", int.MaxValue, 1, 0, 0m, 0m, ExpenseType.Variable, OccurrenceType.Temporary, "メモ", [Owner])])]);
     private static ReceiptWriteRequest WriteRequest(ReceiptWriteOperation operation, ReceiptSnapshot? snapshot = null) => operation switch {
         ReceiptWriteOperation.Create => ReceiptWriteRequest.Create(Ledger, snapshot ?? Snapshot()),
         ReceiptWriteOperation.Update => ReceiptWriteRequest.Update(Ledger, Receipt, Owner, snapshot ?? Snapshot()),

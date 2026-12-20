@@ -1,3 +1,5 @@
+using Monetail.Domain.Masters;
+using Monetail.Domain.Receipts;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
 
@@ -16,7 +18,7 @@ public readonly record struct ReceiptTaxSelection
 }
 
 /// <summary>呼出側が科目と取引日から解決する。モデルは履歴取得や税率推測をしない。</summary>
-public sealed record ReceiptCategoryDefaults(string IncomeExpense, ReceiptTaxSelection Tax);
+public sealed record ReceiptCategoryDefaults(IncomeExpenseKind? IncomeExpense, ReceiptTaxSelection Tax);
 
 public sealed class ReceiptHeaderDraft
 {
@@ -24,10 +26,10 @@ public sealed class ReceiptHeaderDraft
     public string ShopName { get; set; } = "";
     public string? ShopLocation { get; set; }
     public Guid? PaymentMethodId { get; set; }
-    public int? TaxInclusionMode { get; set; }
-    public string? TaxRoundingMode { get; set; }
+    public TaxInclusionMode? TaxInclusionMode { get; set; }
+    public TaxRoundingMode? TaxRoundingMode { get; set; }
     public int? RecurrenceInterval { get; set; }
-    public string? RecurrenceUnit { get; set; }
+    public RecurrenceUnit? RecurrenceUnit { get; set; }
     public string? Memo { get; set; }
     internal ReceiptHeaderDraft Copy() => (ReceiptHeaderDraft)MemberwiseClone();
     internal bool Same(ReceiptHeaderDraft other) => TransactionAt == other.TransactionAt && ShopName == other.ShopName && ShopLocation == other.ShopLocation &&
@@ -44,8 +46,8 @@ public sealed class ReceiptDetailDraft
     public int? DiscountAmount { get; set; } = 0;
     public decimal? DiscountRate { get; set; } = 0;
     public ReceiptTaxSelection Tax { get; set; }
-    public string ExpenseType { get; set; } = "";
-    public string OccurrenceType { get; set; } = "Irregular";
+    public ExpenseType? ExpenseType { get; set; }
+    public OccurrenceType? OccurrenceType { get; set; } = global::Monetail.Domain.Receipts.OccurrenceType.Irregular;
     public string? Memo { get; set; }
     public List<Guid> PersonIds { get; } = [];
     public ReceiptDetailDraft Copy()
@@ -63,7 +65,7 @@ public sealed class ReceiptDetailDraft
         if (!Tax.IsSelected) throw new ReceiptInputException(field + ".taxRate", "税率を選択してください。");
         return new(id, order, Name, Required(UnitPrice, field + ".unitPrice"), Required(Quantity, field + ".quantity"),
             Required(DiscountAmount, field + ".discountAmount"), Required(DiscountRate, field + ".discountRate"), Tax.Rate,
-            ExpenseType, OccurrenceType, ReceiptMemoValue.Normalize(Memo), PersonIds.ToArray());
+            ExpenseType ?? (global::Monetail.Domain.Receipts.ExpenseType)(-1), OccurrenceType ?? (global::Monetail.Domain.Receipts.OccurrenceType)(-1), ReceiptMemoValue.Normalize(Memo), PersonIds.ToArray());
     }
     internal static ReceiptDetailDraft From(ReceiptDetailInfo row)
     {

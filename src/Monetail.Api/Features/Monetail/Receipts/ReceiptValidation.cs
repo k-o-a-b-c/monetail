@@ -1,3 +1,4 @@
+using Monetail.Domain.Receipts;
 using Monetail.Api.Features.Monetail.Ledgers;
 using Shared = Monetail.Domain.Receipts;
 
@@ -47,9 +48,9 @@ public static class ReceiptValidation
             if (!Shared.ReceiptTaxRates.IsAllowed(taxRate, rates))
                 throw Shared.ReceiptValidation.Invalid(field, "取引日に適用される税率を選択してください。");
         }
-        public void ValidateExpenseType(Guid categoryId, string expenseType, string field)
+        public void ValidateExpenseType(Guid categoryId, ExpenseType expenseType, string field)
         {
-            if (!Shared.ReceiptExpenseType.IsAllowed(masters.CategoryIncomeExpenses[categoryId].ToString(), expenseType))
+            if (!Shared.ReceiptExpenseType.IsAllowed(masters.CategoryIncomeExpenses[categoryId], expenseType))
                 throw Shared.ReceiptValidation.Invalid(field, "収入科目の費用区分は対象外を指定してください。");
         }
     }

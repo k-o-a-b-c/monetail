@@ -1,3 +1,4 @@
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
@@ -152,6 +153,130 @@ public sealed partial class ReceiptWriteApiTests
         Assert.Equal(before, f.Snapshot());
     }
 
+    [Theory]
+    [InlineData("Create", "POST", 201)]
+    [InlineData("Update", "PUT", 204)]
+    public async Task ReplaysStoredReceiptSuccessFromBeforeDomainEnums(string entry, string method, int status)
+    {
+        // 9999a2aの実HTTP・SQLiteで成功した要求と、その時点で保存された指紋。
+        var baseline = JsonNode.Parse("""
+            {
+              "Ledger": "77417e69f26e4947bceca6ecc32fad57",
+              "Id": "01a291d2-753d-7e5d-b42e-a8d18a858778",
+              "Create": {
+                "Body": {
+                  "requestId": "035b5805-e36e-4ae2-ad3b-78cbef8b8586",
+                  "transactionAt": "2026-11-10T12:34:56",
+                  "shopName": "店舗",
+                  "shopLocation": null,
+                  "paymentMethodId": "f05f0ba4-9ce8-4e16-b468-1641317b7c55",
+                  "taxInclusionMode": 1,
+                  "taxRoundingMode": "half_up",
+                  "recurrenceInterval": 2,
+                  "recurrenceUnit": "Month",
+                  "memo": null,
+                  "groups": [
+                    {
+                      "categoryId": "20624ff2-31eb-4629-bfa0-df8783a8df71",
+                      "memo": null,
+                      "details": [
+                        {
+                          "displayOrder": 0,
+                          "name": "明細",
+                          "unitPrice": 100,
+                          "quantity": 1,
+                          "discountAmount": 0,
+                          "discountRate": "0",
+                          "taxRate": "10",
+                          "expenseType": "Variable",
+                          "occurrenceType": "Regular",
+                          "memo": null,
+                          "personIds": [
+                            "3058739a-4c3e-4cf7-8f2a-fa4a009eeab1",
+                            "76295ba7-dace-4bd5-aaaf-2e8397dbd799"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "Hash": "024C58873E72C3EAF292F923024FF1DDB46F21BCE2625D11A44CFED098D60E53"
+              },
+              "Update": {
+                "Body": {
+                  "transactionAt": "2026-11-10T12:34:56",
+                  "shopName": "店舗",
+                  "shopLocation": null,
+                  "paymentMethodId": "f05f0ba4-9ce8-4e16-b468-1641317b7c55",
+                  "taxInclusionMode": 0,
+                  "taxRoundingMode": "half_up",
+                  "recurrenceInterval": 2,
+                  "recurrenceUnit": "Month",
+                  "memo": null,
+                  "revision": "2eb0d526-320b-47bf-a335-42cf612a6168",
+                  "groups": [
+                    {
+                      "groupId": "01a291d2-75a9-7b6f-89c3-0e956d6c1be9",
+                      "categoryId": "20624ff2-31eb-4629-bfa0-df8783a8df71",
+                      "memo": null,
+                      "details": [
+                        {
+                          "detailId": "01a291d2-75e7-7a5e-a602-03d2fcbe303f",
+                          "displayOrder": 0,
+                          "name": "明細",
+                          "unitPrice": 100,
+                          "quantity": 1,
+                          "discountAmount": 0,
+                          "discountRate": "0",
+                          "taxRate": "10",
+                          "expenseType": "Fixed",
+                          "occurrenceType": "Regular",
+                          "memo": null,
+                          "personIds": [
+                            "76295ba7-dace-4bd5-aaaf-2e8397dbd799",
+                            "3058739a-4c3e-4cf7-8f2a-fa4a009eeab1"
+                          ]
+                        }
+                      ]
+                    }
+                  ],
+                  "requestId": "c8f89d66-34a3-49b8-a705-227634e11122"
+                },
+                "Hash": "E8D06D8B7568E54883D5C1645AD95282F8F885B13F05D8D4686839D4666EE9F2"
+              }
+            }
+            """)!;
+        var body = baseline[entry]!["Body"]!.AsObject();
+        var hash = baseline[entry]!["Hash"]!.GetValue<string>();
+        var receipt = baseline["Id"]!.GetValue<string>();
+        var ledger = baseline["Ledger"]!.GetValue<string>();
+        var request = body["requestId"]!.GetValue<string>();
+        var operation = entry == "Create" ? "receipt.create" : "receipt.update";
+        await using var f = await RecordApiFixture.Create();
+        f.App.Database.Execute($"""
+            INSERT INTO ledgers(id, name, created_by_auth_user_id, created_at_utc, revision, people_order_revision, category_order_revision)
+            SELECT '{DbUuid(ledger)}', name, created_by_auth_user_id, created_at_utc, revision, people_order_revision, category_order_revision
+            FROM ledgers WHERE id='{DbUuid(f.Ledger)}';
+            INSERT INTO ledger_members(ledger_id, auth_user_id, role, joined_at_utc, revision)
+            SELECT '{DbUuid(ledger)}', auth_user_id, role, joined_at_utc, revision
+            FROM ledger_members WHERE ledger_id='{DbUuid(f.Ledger)}';
+            INSERT INTO operation_requests(request_id, operation_type, actor_auth_user_id, request_hash, result_id, created_at_utc)
+            SELECT '{DbUuid(request)}', '{operation}', created_by_auth_user_id, X'{hash}', '{DbUuid(receipt)}', created_at_utc
+            FROM ledgers WHERE id='{DbUuid(ledger)}';
+            """);
+        f.Ledger = ledger;
+        var before = f.Snapshot();
+        var suffix = method == "PUT" ? "/" + receipt : "";
+        using var message = new HttpRequestMessage(new HttpMethod(method), f.Root + suffix) { Content = JsonContent.Create(body) };
+        using var response = await f.Client.SendAsync(message);
+        Assert.Equal(status, (int)response.StatusCode);
+        if (method == "POST") Assert.EndsWith("/" + receipt, response.Headers.Location!.OriginalString);
+        body["taxRoundingMode"] = "floor";
+        var conflict = (await f.Call(method, body, 409, suffix))!;
+        Assert.Equal("request_conflict", conflict["code"]!.GetValue<string>());
+        Assert.Equal(before, f.Snapshot());
+    }
+
     [Fact]
     public async Task TypedConversionPreservesDecimalReplayAndValidationPriority()
     {
@@ -277,6 +402,29 @@ public sealed partial class ReceiptWriteApiTests
         }
         var before = f.Snapshot(); var error = (await f.Call("POST", input, 400))!;
         Assert.Equal("invalid_input", error["code"]!.GetValue<string>()); Assert.NotNull(error["field"]); Assert.False(error.ContainsKey("reason")); Assert.Equal(before, f.Snapshot());
+    }
+
+    [Theory]
+    [InlineData("taxInclusionMode", "0", "taxInclusionMode")]
+    [InlineData("taxRoundingMode", "FLOOR", "taxRoundingMode")]
+    [InlineData("taxRoundingMode", null, "taxRoundingMode")]
+    [InlineData("expenseType", "0", "groups[0].details[0].expenseType")]
+    [InlineData("expenseType", " Fixed ", "groups[0].details[0].expenseType")]
+    [InlineData("expenseType", "fixed", "groups[0].details[0].expenseType")]
+    [InlineData("expenseType", "Fixed, Variable", "groups[0].details[0].expenseType")]
+    public async Task NoncanonicalEnumJsonIsRejectedWithoutWrites(string property, string? value, string field)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var input = f.Input();
+        var target = property == "expenseType" ? Line(input) : input;
+        target[property] = value;
+        var before = f.Snapshot();
+
+        var error = (await f.Call("POST", input, 400))!;
+
+        Assert.Equal("invalid_input", error["code"]!.GetValue<string>());
+        Assert.Equal(field, error["field"]!.GetValue<string>());
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]

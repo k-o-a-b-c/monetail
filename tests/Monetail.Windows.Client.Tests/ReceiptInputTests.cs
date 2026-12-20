@@ -1,3 +1,4 @@
+using Monetail.Domain.Receipts;
 using Monetail.Windows.Authentication;
 using System.Net;
 using System.Text;
@@ -91,7 +92,7 @@ public sealed partial class ReceiptsClientTests
         using var f = new Fixture(_ => Json(new { shopLocation = " 店舗所在地 ", paymentMethodId = payment ? (Guid?)Payment : null, taxInclusionMode = mode, taxRoundingMode = rounding }));
         var result = await f.Api.GetReceiptAutofillAsync(Ledger, new("店舗"));
         Assert.Equal(" 店舗所在地 ", result.ShopLocation);
-        Assert.Equal(payment ? (Guid?)Payment : null, result.PaymentMethodId); Assert.Equal(mode, result.TaxInclusionMode); Assert.Equal(rounding, result.TaxRoundingMode);
+        Assert.Equal(payment ? (Guid?)Payment : null, result.PaymentMethodId); Assert.Equal(mode, (int?)result.TaxInclusionMode); Assert.Equal(rounding is null ? (TaxRoundingMode?)null : rounding == "floor" ? TaxRoundingMode.Floor : TaxRoundingMode.HalfUp, result.TaxRoundingMode);
     }
 
     [Theory]

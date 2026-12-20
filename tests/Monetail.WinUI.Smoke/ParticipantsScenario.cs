@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Presentation.Management;
 using System.Net;
 using System.Net.Http.Json;
@@ -18,7 +19,7 @@ public partial class App
             var server = new ParticipantsServer(fixture.AccountId);
             fixture.HasPreviousLedger = true;
             fixture.ParticipantsHandler = server.HandleAsync;
-            fixture.LedgerPermissions = ledger => ledger with { Role = server.Deny ? "Viewer" : "Admin", MyPersonId = server.OwnPersonId };
+            fixture.LedgerPermissions = ledger => ledger with { Role = server.Deny ? LedgerRole.Viewer : LedgerRole.Admin, MyPersonId = server.OwnPersonId };
             var root = await OpenSyntheticWindow(fixture);
             await StartSyntheticAsync();
             await InvokeAsync(() => Find<Button>(root, "SettingsButton"));
@@ -128,7 +129,7 @@ public partial class App
         using (var fixture = new SyntheticConnection(saved: true))
         {
             var server = new ParticipantsServer(fixture.AccountId); fixture.HasPreviousLedger = true; fixture.ParticipantsHandler = server.HandleAsync;
-            fixture.LedgerPermissions = ledger => ledger with { Role = server.Deny ? "Viewer" : "Admin", MyPersonId = server.OwnPersonId };
+            fixture.LedgerPermissions = ledger => ledger with { Role = server.Deny ? LedgerRole.Viewer : LedgerRole.Admin, MyPersonId = server.OwnPersonId };
             var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync(); await InvokeAsync(() => Find<Button>(root, "SettingsButton")); await Settle();
             Find<NavigationView>(root, "ManagementNavigation").SelectedItem = Find<NavigationViewItem>(root, "ParticipantsNavigation");
             var list = Find<ListView>(root, "ParticipantsList"); await Wait(() => list.Items.Count == 2); await Settle();
@@ -215,7 +216,7 @@ public partial class App
         {
             using var fixture = new SyntheticConnection(saved: true);
             var server = new ParticipantsServer(fixture.AccountId); fixture.HasPreviousLedger = true; fixture.ParticipantsHandler = server.HandleAsync;
-            fixture.LedgerPermissions = ledger => ledger with { Role = server.Deny ? "Viewer" : "Admin", MyPersonId = server.OwnPersonId };
+            fixture.LedgerPermissions = ledger => ledger with { Role = server.Deny ? LedgerRole.Viewer : LedgerRole.Admin, MyPersonId = server.OwnPersonId };
             var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync(); await InvokeAsync(() => Find<Button>(root, "SettingsButton")); await Settle();
             Find<NavigationView>(root, "ManagementNavigation").SelectedItem = Find<NavigationViewItem>(root, "ParticipantsNavigation");
             var list = Find<ListView>(root, "ParticipantsList"); await Wait(() => list.Items.Count == 2); await Settle();
@@ -259,7 +260,7 @@ public partial class App
         using (var fixture = new SyntheticConnection(saved: true))
         {
             var server = new ParticipantsServer(fixture.AccountId); fixture.HasPreviousLedger = true; fixture.ParticipantsHandler = server.HandleAsync;
-            fixture.LedgerPermissions = ledger => ledger with { Role = server.Deny ? "Viewer" : "Admin", MyPersonId = server.OwnPersonId };
+            fixture.LedgerPermissions = ledger => ledger with { Role = server.Deny ? LedgerRole.Viewer : LedgerRole.Admin, MyPersonId = server.OwnPersonId };
             var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync(); await InvokeAsync(() => Find<Button>(root, "SettingsButton")); await Settle();
             Find<NavigationView>(root, "ManagementNavigation").SelectedItem = Find<NavigationViewItem>(root, "ParticipantsNavigation");
             await Wait(() => Find<ListView>(root, "ParticipantsList").Items.Count == 2);
@@ -336,14 +337,14 @@ public partial class App
         internal ParticipantsServer(Guid account)
         {
             Account = account;
-            own = new(account, "同じ名前", "Admin", occupied, "父", 0, DateTimeOffset.UtcNow, Guid.NewGuid());
-            Other = new(Guid.NewGuid(), "同じ名前", "Viewer", null, null, null, DateTimeOffset.UtcNow.AddDays(-1), Guid.NewGuid());
+            own = new(account, "同じ名前", LedgerRole.Admin, occupied, "父", 0, DateTimeOffset.UtcNow, Guid.NewGuid());
+            Other = new(Guid.NewGuid(), "同じ名前", LedgerRole.Viewer, null, null, null, DateTimeOffset.UtcNow.AddDays(-1), Guid.NewGuid());
             invitations.Add(NewInvitation(DateTimeOffset.UtcNow.AddDays(-2)));
             invitations.Add(NewInvitation(DateTimeOffset.UtcNow.AddDays(-1)));
         }
         private MemberPersonCandidate[] Candidates(Guid id) => [new(occupied, "父", id == Account), new(free, "未使用の人物", true)];
         internal Guid? OwnPersonId => Deny ? null : own.PersonId;
-        private MembersInfo Members => new(excluded ? [own] : [Other, own], Account, "Admin");
+        private MembersInfo Members => new(excluded ? [own] : [Other, own], Account, LedgerRole.Admin);
         private static LedgerInvitationInfo NewInvitation(DateTimeOffset created) => new(Guid.NewGuid(), SyntheticConnection.Endpoint.Value + "ledger-invitation#token=" + new string('S', 43), created, created.AddDays(7));
         internal async Task<HttpResponseMessage> HandleAsync(HttpRequestMessage request, CancellationToken token)
         {
@@ -365,7 +366,7 @@ public partial class App
                 if (FailWrite) return new(HttpStatusCode.ServiceUnavailable);
                 if (Conflict)
                 {
-                    Conflict = false; Other = Other with { Role = "Editor", PersonId = free, PersonName = "未使用の人物", PersonDisplayOrder = 1, Revision = Guid.NewGuid() };
+                    Conflict = false; Other = Other with { Role = LedgerRole.Editor, PersonId = free, PersonName = "未使用の人物", PersonDisplayOrder = 1, Revision = Guid.NewGuid() };
                     return Json(new { code = "revision_conflict", latest = new MemberEditInfo(Other, Candidates(Other.AccountId)) }, HttpStatusCode.Conflict);
                 }
                 if (AssignConflict) { AssignConflict = false; return Json(new { code = "person_already_assigned", field = "personId" }, HttpStatusCode.Conflict); }
@@ -379,7 +380,7 @@ public partial class App
                         own = own with { PersonId = null, PersonName = null, PersonDisplayOrder = null, Revision = Guid.NewGuid() };
                         return Json(Members);
                     }
-                    Other = Other with { Role = body.RootElement.GetProperty("role").GetString()!, PersonId = person.ValueKind == JsonValueKind.Null ? null : person.GetGuid(),
+                    Other = Other with { Role = Enum.Parse<LedgerRole>(body.RootElement.GetProperty("role").GetString()!), PersonId = person.ValueKind == JsonValueKind.Null ? null : person.GetGuid(),
                         PersonName = person.ValueKind == JsonValueKind.Null ? null : "未使用の人物", PersonDisplayOrder = person.ValueKind == JsonValueKind.Null ? null : 1, Revision = Guid.NewGuid() };
                 }
                 return Json(Members);
@@ -402,6 +403,6 @@ public partial class App
             var inviteId = Guid.Parse(path.Split('/').Last()); invitations.RemoveAll(invite => invite.InvitationId == inviteId); CancelCount++;
             return Json(new LedgerInvitationsInfo(invitations.ToArray()));
         }
-        private static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value) };
+        private static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value, options: BusinessJson) };
     }
 }

@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Http.Json;
@@ -13,9 +14,9 @@ namespace Monetail.Windows.Client.Tests;
 public sealed class ParticipantsClientTests
 {
     private static readonly Guid Ledger = Guid.NewGuid(), Me = Guid.NewGuid();
-    private static readonly MemberInfo Own = new(Me, "同じ名前", "Admin", null, null, null, DateTimeOffset.UtcNow, Guid.NewGuid());
-    private static readonly MemberInfo Other = new(Guid.NewGuid(), "同じ名前", "Viewer", null, null, null, DateTimeOffset.UtcNow.AddDays(-1), Guid.NewGuid());
-    private static readonly MembersInfo Members = new([Own, Other], Me, "Admin");
+    private static readonly MemberInfo Own = new(Me, "同じ名前", LedgerRole.Admin, null, null, null, DateTimeOffset.UtcNow, Guid.NewGuid());
+    private static readonly MemberInfo Other = new(Guid.NewGuid(), "同じ名前", LedgerRole.Viewer, null, null, null, DateTimeOffset.UtcNow.AddDays(-1), Guid.NewGuid());
+    private static readonly MembersInfo Members = new([Own, Other], Me, LedgerRole.Admin);
     private static readonly MemberEditInfo Edit = new(Other, [new(Guid.NewGuid(), "使用中の人物", false), new(Guid.NewGuid(), "未使用", true)]);
     private static readonly LedgerInvitationInfo Invitation = new(Guid.NewGuid(), "https://synthetic-api.example/ledger-invitation#token=" + new string('S', 43), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(7));
 
@@ -46,7 +47,7 @@ public sealed class ParticipantsClientTests
     {
         using var fixture = new Fixture(_ => Json(Members));
         var member = self ? Own : Other;
-        await fixture.Api.UpdateMemberAsync(Ledger, member, self ? "Admin" : "Editor", null, Me);
+        await fixture.Api.UpdateMemberAsync(Ledger, member, self ? LedgerRole.Admin : LedgerRole.Editor, null, Me);
         var request = Assert.Single(fixture.Requests);
         Assert.Equal(HttpMethod.Patch, request.Method);
         using var body = JsonDocument.Parse(request.Body!);
@@ -59,7 +60,7 @@ public sealed class ParticipantsClientTests
     public async Task SelfRoleChangeAndExclusionNeverSendRequests()
     {
         using var fixture = new Fixture(_ => Json(Members));
-        await Assert.ThrowsAsync<ArgumentException>(() => fixture.Api.UpdateMemberAsync(Ledger, Own, "Viewer", null, Me));
+        await Assert.ThrowsAsync<ArgumentException>(() => fixture.Api.UpdateMemberAsync(Ledger, Own, LedgerRole.Viewer, null, Me));
         await Assert.ThrowsAsync<InvalidOperationException>(async () => await fixture.Api.ExcludeMemberAsync(Ledger, Own, Me));
         Assert.Empty(fixture.Requests);
     }
@@ -77,7 +78,7 @@ public sealed class ParticipantsClientTests
     public async Task RevisionConflictCarriesCompleteEditSnapshotWithoutFetchingOrRetrying()
     {
         using var fixture = new Fixture(_ => Json(new { code = "revision_conflict", latest = Edit }, HttpStatusCode.Conflict));
-        var error = await Assert.ThrowsAsync<ParticipantRequestException>(() => fixture.Api.UpdateMemberAsync(Ledger, Other, "Editor", null, Me));
+        var error = await Assert.ThrowsAsync<ParticipantRequestException>(() => fixture.Api.UpdateMemberAsync(Ledger, Other, LedgerRole.Editor, null, Me));
         Assert.Equal(Edit.Member, error.Latest!.Member);
         Assert.Equal(Edit.PersonCandidates, error.Latest.PersonCandidates);
         Assert.Single(fixture.Requests);
@@ -86,11 +87,11 @@ public sealed class ParticipantsClientTests
     [Fact]
     public async Task RevisionConflictRejectsNullDisplayNameInsteadOfReturningAnEditableSnapshot()
     {
-        var latest = JsonSerializer.SerializeToNode(Edit, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        var latest = JsonSerializer.SerializeToNode(Edit, BusinessResponseJson.Options)!;
         latest["member"]!["displayName"] = null;
         using var fixture = new Fixture(_ => Json(new { code = "revision_conflict", latest }, HttpStatusCode.Conflict));
 
-        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.UpdateMemberAsync(Ledger, Other, "Editor", null, Me));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.UpdateMemberAsync(Ledger, Other, LedgerRole.Editor, null, Me));
         Assert.Single(fixture.Requests);
     }
 
@@ -102,7 +103,7 @@ public sealed class ParticipantsClientTests
     {
         using var fixture = new Fixture(_ => Json(new { code = "forbidden", permissions = new { currentRole = role, myPersonId = (Guid?)null } }, (HttpStatusCode)status));
         var error = await Assert.ThrowsAsync<ParticipantRequestException>(() => fixture.Api.ListMembersAsync(Ledger));
-        Assert.Equal(role, error.Permissions!.CurrentRole);
+        Assert.Equal(role, error.Permissions!.CurrentRole?.ToString());
         Assert.Null(error.Latest);
         Assert.Single(fixture.Requests);
     }
@@ -113,7 +114,7 @@ public sealed class ParticipantsClientTests
     public async Task ConstraintsAndRateLimitAreTypedWithoutLosingAuthentication(int status, string? code, string? field)
     {
         using var fixture = new Fixture(_ => Json(new { code, field }, (HttpStatusCode)status));
-        var error = await Assert.ThrowsAsync<ParticipantRequestException>(() => fixture.Api.UpdateMemberAsync(Ledger, Other, "Editor", null, Me));
+        var error = await Assert.ThrowsAsync<ParticipantRequestException>(() => fixture.Api.UpdateMemberAsync(Ledger, Other, LedgerRole.Editor, null, Me));
         Assert.Equal((HttpStatusCode)status, error.StatusCode);
         Assert.Equal(code, error.Code); Assert.Equal(field, error.Field);
         Assert.NotNull(fixture.Store.Current);
@@ -154,7 +155,7 @@ public sealed class ParticipantsClientTests
     [InlineData("date")]
     public async Task InvalidMemberPayloadIsRejected(string change)
     {
-        var json = JsonSerializer.SerializeToNode(Members, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        var json = JsonSerializer.SerializeToNode(Members, BusinessResponseJson.Options)!;
         var member = json["members"]![0]!;
         switch (change)
         {
@@ -189,12 +190,12 @@ public sealed class ParticipantsClientTests
             ? Json(new { access_token = "new", refresh_token = "new-refresh", token_type = "Bearer", expires_in = 900 })
             : first ? Reject() : Json(Members));
         HttpResponseMessage Reject() { first = false; return new(HttpStatusCode.Unauthorized); }
-        await fixture.Api.UpdateMemberAsync(Ledger, Other, "Editor", null, Me);
+        await fixture.Api.UpdateMemberAsync(Ledger, Other, LedgerRole.Editor, null, Me);
         Assert.Equal(fixture.Requests[0].Body, fixture.Requests[2].Body);
         Assert.All(fixture.Requests, request => Assert.DoesNotContain("enrollment", request.Path));
     }
 
-    private static HttpResponseMessage Json(object data, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(data) };
+    private static HttpResponseMessage Json(object data, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(data, options: BusinessResponseJson.Options) };
     private sealed class Fixture : IDisposable
     {
         private readonly HttpClient http;

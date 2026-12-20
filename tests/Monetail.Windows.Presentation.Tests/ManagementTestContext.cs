@@ -1,3 +1,7 @@
+using Monetail.Domain.Masters;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Http.Json;
@@ -21,7 +25,7 @@ internal sealed class ManagementTestContext : IDisposable
     public ManagementTestContext(Func<HttpRequestMessage, HttpResponseMessage> respond, string role = "Admin", Guid? person = null)
     {
         var ledger = Guid.NewGuid();
-        ConfirmedPermissions = new(role, person);
+        ConfirmedPermissions = new(role is { } roleName ? Enum.Parse<LedgerRole>(roleName) : null, person);
         var endpoint = ApiEndpoint.Parse("https://synthetic-api.example");
         http = new(new Handler(request =>
         {
@@ -46,7 +50,7 @@ internal sealed class ManagementTestContext : IDisposable
     }
     public void SetPermissions(string role, Guid? person)
     {
-        ConfirmedPermissions = new(role, person);
+        ConfirmedPermissions = new(role is { } roleName ? Enum.Parse<LedgerRole>(roleName) : null, person);
         var cache = Context.Api.Masters;
         cache.ConfirmPermissions(cache.Capture(), Context.LedgerId, ConfirmedPermissions, default);
         Context.RefreshPermissions();
@@ -69,7 +73,12 @@ internal sealed class ManagementTestContext : IDisposable
         catch (ApiConnectionException) { failed?.Invoke("接続できませんでした。"); }
         finally { Context.IsBusy = false; }
     }
-    public static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value) };
+    internal static readonly JsonSerializerOptions BusinessJson = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter<LedgerRole>(), new JsonStringEnumConverter<IncomeExpenseKind>() }
+    };
+
+    public static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value, options: BusinessJson) };
     public void Dispose() { Context.Dispose(); http.Dispose(); }
     private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
     {

@@ -1,3 +1,5 @@
+using Monetail.Domain.Masters;
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Authentication;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
@@ -8,10 +10,10 @@ namespace Monetail.Windows.Client.Tests;
 public sealed class MasterCacheTests
 {
     private static readonly Guid Ledger = Guid.NewGuid(), Mine = Guid.NewGuid(), Other = Guid.NewGuid(), Cash = Guid.NewGuid(), OtherCash = Guid.NewGuid();
-    private static PeopleInfo People(string name = "花子") => new([new(Mine, "本人", null, null, 1, Guid.NewGuid()), new(Other, name, new(2000, 1, 1), new(2000, 1, 2), 0, Guid.NewGuid())], Mine, "Admin", Guid.NewGuid());
-    private static PaymentMethodsInfo Payments() => new([new(Cash, Mine, "現金", 0, null, null, Guid.NewGuid()), new(OtherCash, Other, "現金", 0, new(2000, 1, 1), new(2000, 1, 2), Guid.NewGuid())], [new(Mine, Guid.NewGuid()), new(Other, Guid.NewGuid())], Mine, "Admin");
+    private static PeopleInfo People(string name = "花子") => new([new(Mine, "本人", null, null, 1, Guid.NewGuid()), new(Other, name, new(2000, 1, 1), new(2000, 1, 2), 0, Guid.NewGuid())], Mine, LedgerRole.Admin, Guid.NewGuid());
+    private static PaymentMethodsInfo Payments() => new([new(Cash, Mine, "現金", 0, null, null, Guid.NewGuid()), new(OtherCash, Other, "現金", 0, new(2000, 1, 1), new(2000, 1, 2), Guid.NewGuid())], [new(Mine, Guid.NewGuid()), new(Other, Guid.NewGuid())], Mine, LedgerRole.Admin);
     private static void Confirm(MasterCache cache, Guid? person) =>
-        cache.ConfirmPermissions(cache.Capture(), Ledger, new("Admin", person), default);
+        cache.ConfirmPermissions(cache.Capture(), Ledger, new(LedgerRole.Admin, person), default);
 
     private static Task<PeopleInfo> ReadPeople(MasterCache cache, Func<MasterCache.Generation, CancellationToken, Task<PeopleInfo>> load,
         CancellationToken token = default) =>
@@ -122,7 +124,7 @@ public sealed class MasterCacheTests
     [Fact]
     public async Task CacheKeepsAllMastersAndReusesFirstLoadWithoutFilteringOrMutatingNames()
     {
-        var cache = new MasterCache(); var reads = 0; var people = People(); var payments = Payments(); var categories = new CategoriesInfo([new(Guid.NewGuid(), "科目", "Expense", "Standard", null, new(2000, 1, 1), 0, Guid.NewGuid())], Guid.NewGuid(), "Admin");
+        var cache = new MasterCache(); var reads = 0; var people = People(); var payments = Payments(); var categories = new CategoriesInfo([new(Guid.NewGuid(), "科目", IncomeExpenseKind.Expense, "Standard", null, new(2000, 1, 1), 0, Guid.NewGuid())], Guid.NewGuid(), LedgerRole.Admin);
         Confirm(cache, people.MyPersonId);
         await ReadPeople(cache, (_, _) => { reads++; return Task.FromResult(people); });
         await ReadPayments(cache, (_, _) => { reads++; return Task.FromResult(payments); });
@@ -146,7 +148,7 @@ public sealed class MasterCacheTests
     public async Task ContextClearDiscardsAllMastersAndIgnoredCancellationCannotRestoreThem()
     {
         var cache = new MasterCache(); var pending = new TaskCompletionSource<PeopleInfo>();
-        var read = ReadPeople(cache, (_, _) => pending.Task); cache.UpdatePayments(cache.Capture(), Ledger, Payments()); cache.UpdateCategories(cache.Capture(), Ledger, new([], Guid.NewGuid(), "Admin"));
+        var read = ReadPeople(cache, (_, _) => pending.Task); cache.UpdatePayments(cache.Capture(), Ledger, Payments()); cache.UpdateCategories(cache.Capture(), Ledger, new([], Guid.NewGuid(), LedgerRole.Admin));
         cache.Clear(); pending.SetResult(People());
         await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => read);
         Assert.Null(cache.People(Ledger)); Assert.Null(cache.Payments(Ledger)); Assert.Null(cache.Categories(Ledger)); Assert.Null(cache.Permissions(Ledger)?.MyPersonId);
@@ -175,7 +177,7 @@ public sealed class MasterCacheTests
         var recovery = cache.Capture();
         var people = People("新しい人物名");
         var payments = Payments();
-        var categories = new CategoriesInfo([], Guid.NewGuid(), "Admin");
+        var categories = new CategoriesInfo([], Guid.NewGuid(), LedgerRole.Admin);
         cache.UpdatePeople(cache.Capture(), Ledger, people);
         cache.UpdatePayments(cache.Capture(), Ledger, payments);
         cache.UpdateCategories(cache.Capture(), Ledger, categories);

@@ -1,3 +1,4 @@
+using Monetail.Domain.Receipts;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -155,10 +156,10 @@ public sealed partial class ReceiptEditorPage
             ReceiptItemRateDiscount.Text = input?.DiscountRate ?? "";
             ReceiptItemMemo.Text = value?.Memo ?? "";
             RefreshReceiptTaxChoices();
-            SetChoice(ReceiptItemExpense, value?.ExpenseType);
-            SetChoice(ReceiptItemOccurrence, value?.OccurrenceType);
+            SetChoice(ReceiptItemExpense, value?.ExpenseType?.ToString());
+            SetChoice(ReceiptItemOccurrence, value?.OccurrenceType?.ToString());
             foreach (var item in ReceiptItemExpense.Items.OfType<ComboBoxItem>())
-                item.IsEnabled = ViewModel?.IsIncome != true || (string)item.Tag == "Excluded";
+                item.IsEnabled = ViewModel?.IsIncome != true || (string)item.Tag == nameof(ExpenseType.Excluded);
             RenderReceiptDetailPeople();
         }
         finally { rendering = previous; }
@@ -229,8 +230,8 @@ public sealed partial class ReceiptEditorPage
         input.DiscountAmount = ReceiptItemDiscount.Text;
         input.DiscountRate = ReceiptItemRateDiscount.Text;
         input.Values.Tax = ReceiptItemTax.SelectedItem is ComboBoxItem { Tag: ReceiptTaxSelection tax } ? tax : ReceiptTaxSelection.Unselected;
-        input.Values.ExpenseType = Choice(ReceiptItemExpense) ?? "";
-        input.Values.OccurrenceType = Choice(ReceiptItemOccurrence) ?? "";
+        input.Values.ExpenseType = Enum.TryParse<ExpenseType>(Choice(ReceiptItemExpense), out var expense) ? expense : null;
+        input.Values.OccurrenceType = Enum.TryParse<OccurrenceType>(Choice(ReceiptItemOccurrence), out var occurrence) ? occurrence : null;
         input.Values.Memo = ReceiptMemoValue.Normalize(ReceiptItemMemo.Text);
         input.Values.PersonIds.Clear();
         input.Values.PersonIds.AddRange(ReceiptDetailPeople.Children.OfType<CheckBox>().Where(c => c.IsChecked == true).Select(c => (Guid)c.Tag));

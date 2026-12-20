@@ -1,3 +1,5 @@
+using Monetail.Domain.Masters;
+using Monetail.Domain.Ledgers;
 using System.Windows.Input;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
@@ -20,13 +22,13 @@ public sealed class ManagementOrderChangesTests
         var owner = first;
         var people = new PeopleInfo([
             new(first, "人物1", null, null, 0, Guid.NewGuid()),
-            new(second, "人物2", null, null, 1, Guid.NewGuid())], owner, "Admin", Guid.NewGuid());
+            new(second, "人物2", null, null, 1, Guid.NewGuid())], owner, LedgerRole.Admin, Guid.NewGuid());
         var categories = new CategoriesInfo([
-            new(first, "科目1", "Expense", "Standard", null, null, 0, Guid.NewGuid()),
-            new(second, "科目2", "Income", "Exempt", null, null, 1, Guid.NewGuid())], Guid.NewGuid(), "Admin");
+            new(first, "科目1", IncomeExpenseKind.Expense, "Standard", null, null, 0, Guid.NewGuid()),
+            new(second, "科目2", IncomeExpenseKind.Income, "Exempt", null, null, 1, Guid.NewGuid())], Guid.NewGuid(), LedgerRole.Admin);
         var payments = new PaymentMethodsInfo([
             new(first, owner, "現金", 0, null, null, Guid.NewGuid()),
-            new(second, owner, "銀行", 1, null, null, Guid.NewGuid())], [new(owner, Guid.NewGuid())], owner, "Admin");
+            new(second, owner, "銀行", 1, null, null, Guid.NewGuid())], [new(owner, Guid.NewGuid())], owner, LedgerRole.Admin);
         using var fixture = new ManagementTestContext(request => request.RequestUri!.AbsolutePath.EndsWith("/people")
             ? Json(people) : request.RequestUri.AbsolutePath.EndsWith("/categories") ? Json(categories) : Json(payments), person: owner);
         using var model = new ManagementViewModel(fixture.Context, () => true, (_, _) => Task.CompletedTask, () => Task.CompletedTask, "本人");

@@ -12,14 +12,14 @@ public sealed class CategoryInputException(string field, string message) : Excep
 public sealed record CategoryInput
 {
     public string Name { get; }
-    public string IncomeExpense { get; }
+    public IncomeExpenseKind IncomeExpense { get; }
     public string TaxCategoryCode { get; }
     public DateOnly? ValidFrom { get; }
     public DateOnly? ValidTo { get; }
-    public CategoryInput(string name, string incomeExpense, string taxCategoryCode, DateOnly? validFrom = null, DateOnly? validTo = null)
+    public CategoryInput(string name, IncomeExpenseKind incomeExpense, string taxCategoryCode, DateOnly? validFrom = null, DateOnly? validTo = null)
     {
         Name = NormalizeName(name);
-        if (!IsIncomeExpense(incomeExpense)) throw new CategoryInputException("incomeExpense", "収支区分を選択してください。");
+        if (!Enum.IsDefined(incomeExpense)) throw new CategoryInputException("incomeExpense", "収支区分を選択してください。");
         IncomeExpense = incomeExpense; TaxCategoryCode = CheckTax(taxCategoryCode);
         CheckPeriod(validFrom, validTo); ValidFrom = validFrom; ValidTo = validTo;
     }
@@ -29,7 +29,6 @@ public sealed record CategoryInput
             return value!;
         throw new CategoryInputException("name", "科目名は1〜100文字で入力してください。");
     }
-    internal static bool IsIncomeExpense(string? value) => value is "Income" or "Expense";
     internal static string CheckTax(string value) => TaxCategoryCodes.IsKnown(value) ? value : throw new CategoryInputException("taxCategoryCode", "税区分を選択してください。");
     internal static void CheckPeriod(DateOnly? from, DateOnly? to)
     {
@@ -53,16 +52,16 @@ public readonly record struct CategoryDateChange
 public sealed record CategoryChanges
 {
     public string? Name { get; }
-    public string? IncomeExpense { get; }
+    public IncomeExpenseKind? IncomeExpense { get; }
     public string? TaxCategoryCode { get; }
     public CategoryDateChange ValidFrom { get; }
     public CategoryDateChange ValidTo { get; }
-    public CategoryChanges(string? name = null, string? incomeExpense = null, string? taxCategoryCode = null,
+    public CategoryChanges(string? name = null, IncomeExpenseKind? incomeExpense = null, string? taxCategoryCode = null,
         CategoryDateChange validFrom = default, CategoryDateChange validTo = default)
     {
         if (name is null && incomeExpense is null && taxCategoryCode is null && !validFrom.IsSpecified && !validTo.IsSpecified)
             throw new CategoryInputException("name", "変更項目を指定してください。");
-        if (incomeExpense is not null && !CategoryInput.IsIncomeExpense(incomeExpense))
+        if (incomeExpense is { } kind && !Enum.IsDefined(kind))
             throw new CategoryInputException("incomeExpense", "収支区分を選択してください。");
         Name = name is null ? null : CategoryInput.NormalizeName(name); IncomeExpense = incomeExpense;
         TaxCategoryCode = taxCategoryCode is null ? null : CategoryInput.CheckTax(taxCategoryCode);
@@ -73,7 +72,7 @@ public sealed record CategoryChanges
         CategoryInput.CheckPeriod(ValidFrom.IsSpecified ? ValidFrom.Value : row.ValidFrom, ValidTo.IsSpecified ? ValidTo.Value : row.ValidTo);
         var body = new Dictionary<string, object?> { ["revision"] = row.Revision };
         if (Name is not null) body["name"] = Name;
-        if (IncomeExpense is not null) body["incomeExpense"] = IncomeExpense;
+        if (IncomeExpense is not null) body["incomeExpense"] = IncomeExpense.Value.ToString();
         if (TaxCategoryCode is not null) body["taxCategoryCode"] = TaxCategoryCode;
         if (ValidFrom.IsSpecified) body["validFrom"] = ValidFrom.Value;
         if (ValidTo.IsSpecified) body["validTo"] = ValidTo.Value;

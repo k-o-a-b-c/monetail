@@ -14,9 +14,9 @@ public static class ReceiptCalculator
 
     public static ReceiptAmounts CalculateParsed(ParsedReceipt receipt)
     {
-        var taxMode = receipt.TaxInclusionMode == 0
+        var taxMode = receipt.TaxInclusionMode == TaxInclusionMode.Inclusive
             ? TaxMode.Included
-            : receipt.TaxRoundingMode == "floor" ? TaxMode.ExcludedFloor : TaxMode.ExcludedHalfUp;
+            : receipt.TaxRoundingMode == TaxRoundingMode.Floor ? TaxMode.ExcludedFloor : TaxMode.ExcludedHalfUp;
         return CalculateAmounts(receipt.Groups, taxMode);
     }
 

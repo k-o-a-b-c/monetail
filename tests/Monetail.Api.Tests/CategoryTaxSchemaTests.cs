@@ -1,3 +1,4 @@
+using Monetail.Domain.Masters;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;

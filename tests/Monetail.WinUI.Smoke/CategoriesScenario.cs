@@ -1,3 +1,5 @@
+using Monetail.Domain.Masters;
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Presentation.Management;
 using System.Net;
 using System.Net.Http.Json;
@@ -23,7 +25,7 @@ public partial class App
     private async Task<FrameworkElement> OpenCategoriesWindow(SyntheticConnection fixture, CategoryServer server)
     {
         fixture.HasPreviousLedger = true; fixture.CategoriesHandler = server.HandleAsync;
-        fixture.LedgerPermissions = ledger => ledger with { Role = server.Role };
+        fixture.LedgerPermissions = ledger => ledger with { Role = Enum.Parse<LedgerRole>(server.Role) };
         var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync();
         await InvokeAsync(() => Find<Button>(root, "SettingsButton"));
         await Wait(() => Find<ListView>(root, "PeopleList").Items.Count == 1);
@@ -105,7 +107,7 @@ public partial class App
             ChooseCategory(root, "CategoryIncome", "Expense"); ChooseCategory(root, "CategoryTax", "ReducedNewspaper");
             Find<DateInputBox>(root, "CategoryFrom").Text = ""; Find<DateInputBox>(root, "CategoryTo").Text = "";
             await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => CategoryEditorClosed(root));
-            Check(server.Rows.Single(r => r.CategoryId == created.CategoryId) is { IncomeExpense: "Expense", TaxCategoryCode: "ReducedNewspaper", ValidFrom: null, ValidTo: null } && server.Reads == 1, "編集は収支税区分と期間の明示nullを保存し追加GETなし");
+            Check(server.Rows.Single(r => r.CategoryId == created.CategoryId) is { IncomeExpense: IncomeExpenseKind.Expense, TaxCategoryCode: "ReducedNewspaper", ValidFrom: null, ValidTo: null } && server.Reads == 1, "編集は収支税区分と期間の明示nullを保存し追加GETなし");
             SelectCategoryRow(root, created.CategoryId); await OpenCategoryDialog(root, "DeleteCategoryButton"); server.ReferenceDelete = true;
             await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => Find<TextBlock>(root, "CategorySaveError").Visibility == Visibility.Visible);
             Check(Find<TextBlock>(root, "CategorySaveError").Text.Contains("参照") && list.Items.Cast<CategoryRow>().Any(r => r.Category.CategoryId == created.CategoryId), "参照中科目は削除拒否し一覧保持");
@@ -216,13 +218,13 @@ public partial class App
         internal bool LoseCreateResponse, RowConflict, OrderConflict, ReferenceDelete, DuplicateName, Deny;
         internal CategoryServer()
         {
-            Rows.Add(new(Guid.NewGuid(), "本日有効", "Expense", "Standard", Today, Today, 0, Guid.NewGuid()));
-            Rows.Add(new(Guid.NewGuid(), "無期限", "Income", "ReducedFood", null, null, 1, Guid.NewGuid()));
-            Rows.Add(new(Guid.NewGuid(), "終了済み", "Expense", "ReducedNewspaper", null, Today.AddDays(-1), 2, Guid.NewGuid()));
-            Rows.Add(new(Guid.NewGuid(), "開始前", "Income", "Exempt", Today.AddDays(1), null, 3, Guid.NewGuid()));
+            Rows.Add(new(Guid.NewGuid(), "本日有効", IncomeExpenseKind.Expense, "Standard", Today, Today, 0, Guid.NewGuid()));
+            Rows.Add(new(Guid.NewGuid(), "無期限", IncomeExpenseKind.Income, "ReducedFood", null, null, 1, Guid.NewGuid()));
+            Rows.Add(new(Guid.NewGuid(), "終了済み", IncomeExpenseKind.Expense, "ReducedNewspaper", null, Today.AddDays(-1), 2, Guid.NewGuid()));
+            Rows.Add(new(Guid.NewGuid(), "開始前", IncomeExpenseKind.Income, "Exempt", Today.AddDays(1), null, 3, Guid.NewGuid()));
         }
         private object Result(Guid? created = null) => new { categories = Rows.ToArray(), orderRevision = revision, currentRole = Role, categoryId = created };
-        private static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value) };
+        private static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value, options: BusinessJson) };
         internal async Task<HttpResponseMessage> HandleAsync(HttpRequestMessage request, CancellationToken token)
         {
             if (request.Method == HttpMethod.Get) { Reads++; return Json(Result()); }
@@ -235,7 +237,7 @@ public partial class App
                 var requestId = body.GetProperty("requestId").GetGuid();
                 if (creates.TryGetValue(requestId, out var prior)) return Json(Result(prior));
                 var id = Guid.NewGuid(); creates.Add(requestId, id);
-                Rows.Add(new(id, body.GetProperty("name").GetString()!, body.GetProperty("incomeExpense").GetString()!, body.GetProperty("taxCategoryCode").GetString()!, Date(body, "validFrom"), Date(body, "validTo"), Rows.Count, Guid.NewGuid()));
+                Rows.Add(new(id, body.GetProperty("name").GetString()!, Enum.Parse<IncomeExpenseKind>(body.GetProperty("incomeExpense").GetString()!), body.GetProperty("taxCategoryCode").GetString()!, Date(body, "validFrom"), Date(body, "validTo"), Rows.Count, Guid.NewGuid()));
                 revision = Guid.NewGuid();
                 if (LoseCreateResponse) { LoseCreateResponse = false; throw new HttpRequestException("合成応答喪失"); }
                 return Json(Result(id), HttpStatusCode.Created);
@@ -244,7 +246,7 @@ public partial class App
             {
                 if (OrderConflict)
                 {
-                    OrderConflict = false; Rows.Insert(0, new(Guid.NewGuid(), "競合追加", "Income", "Standard", null, null, 0, Guid.NewGuid())); revision = Guid.NewGuid();
+                    OrderConflict = false; Rows.Insert(0, new(Guid.NewGuid(), "競合追加", IncomeExpenseKind.Income, "Standard", null, null, 0, Guid.NewGuid())); revision = Guid.NewGuid();
                     for (var i = 0; i < Rows.Count; i++) Rows[i] = Rows[i] with { DisplayOrder = i };
                     return Json(new { code = "revision_conflict", latest = Result() }, HttpStatusCode.Conflict);
                 }
@@ -256,7 +258,7 @@ public partial class App
             var key = Guid.Parse(request.RequestUri!.Segments.Last()); var index = Rows.FindIndex(r => r.CategoryId == key); var selected = Rows[index];
             if (RowConflict)
             {
-                RowConflict = false; selected = selected with { Name = "最新名", IncomeExpense = "Income", TaxCategoryCode = "ReducedFood", ValidFrom = Today, ValidTo = Today, Revision = Guid.NewGuid() }; Rows[index] = selected;
+                RowConflict = false; selected = selected with { Name = "最新名", IncomeExpense = IncomeExpenseKind.Income, TaxCategoryCode = "ReducedFood", ValidFrom = Today, ValidTo = Today, Revision = Guid.NewGuid() }; Rows[index] = selected;
                 return Json(new { code = "revision_conflict", latest = selected }, HttpStatusCode.Conflict);
             }
             if (body.GetProperty("revision").GetGuid() != selected.Revision) throw new InvalidOperationException("科目行版が維持/更新されていません。");
@@ -265,7 +267,7 @@ public partial class App
                 if (ReferenceDelete) return Json(new { code = "category_referenced" }, HttpStatusCode.Conflict);
                 Rows.RemoveAt(index); revision = Guid.NewGuid(); return Json(Result());
             }
-            Rows[index] = selected with { Name = body.GetProperty("name").GetString()!, IncomeExpense = body.GetProperty("incomeExpense").GetString()!, TaxCategoryCode = body.GetProperty("taxCategoryCode").GetString()!, ValidFrom = Date(body, "validFrom"), ValidTo = Date(body, "validTo"), Revision = Guid.NewGuid() };
+            Rows[index] = selected with { Name = body.GetProperty("name").GetString()!, IncomeExpense = Enum.Parse<IncomeExpenseKind>(body.GetProperty("incomeExpense").GetString()!), TaxCategoryCode = body.GetProperty("taxCategoryCode").GetString()!, ValidFrom = Date(body, "validFrom"), ValidTo = Date(body, "validTo"), Revision = Guid.NewGuid() };
             return Json(Result());
         }
         private static DateOnly? Date(JsonElement body, string key) => body.GetProperty(key).ValueKind == JsonValueKind.Null ? null : DateOnly.Parse(body.GetProperty(key).GetString()!);

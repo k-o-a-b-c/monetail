@@ -1,3 +1,6 @@
+using ReceiptValidation = Monetail.Api.Features.Monetail.Receipts.ReceiptValidation;
+using Monetail.Domain.Receipts;
+using Monetail.Domain.Masters;
 using System.Text.Json;
 using Monetail.Api.Features.Monetail.Ledgers;
 using Monetail.Api.Features.Monetail.Receipts;
@@ -30,10 +33,10 @@ public sealed class SharedReceiptCalculationTests
     [InlineData("expense", "groups[0].details[0].expenseType", "費用区分を指定してください。")]
     public void MasterAndBasicChecksKeepOriginalErrorPriorityAndMessages(string kind, string field, string message)
     {
-        var line = Detail(100) with { OccurrenceType = "invalid" };
-        if (kind is "quantity" or "tax") line = line with { TaxRate = 9m, ExpenseType = "invalid" };
+        var line = Detail(100) with { OccurrenceType = (OccurrenceType)(-1) };
+        if (kind is "quantity" or "tax") line = line with { TaxRate = 9m, ExpenseType = (ExpenseType)(-1) };
         if (kind == "quantity") line = line with { Quantity = 0 };
-        if (kind == "expense") line = line with { ExpenseType = "invalid" };
+        if (kind == "expense") line = line with { ExpenseType = (ExpenseType)(-1) };
         var input = Input(Group(line));
         var categories = new Dictionary<Guid, IncomeExpenseKind> { [Category] = kind == "income" ? IncomeExpenseKind.Income : IncomeExpenseKind.Expense };
         if (kind is "header" or "category") { categories.Clear(); input = input with { Groups = [new(Category, [])] }; }
@@ -75,7 +78,7 @@ public sealed class SharedReceiptCalculationTests
         };
         var masters = new ReceiptMasterData(categories, [new("Standard", new(2026, 1, 1), null, 10m)]);
         var expense = Group(Detail(100));
-        var income = GroupB(Detail(-200) with { ExpenseType = "Excluded" });
+        var income = GroupB(Detail(-200) with { ExpenseType = ExpenseType.Excluded });
         var valid = incomeFirst ? Input(income, expense) : Input(expense, income);
         Assert.Equal(-110, ReceiptValidation.ValidateForSave(valid, masters).TotalAmount);
 

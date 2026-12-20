@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Net;
 using System.Text.Json.Nodes;
@@ -18,7 +19,7 @@ public sealed partial class ReceiptsClientTests
         var error = await Assert.ThrowsAsync<ReceiptRequestException>(() => f.Api.ListReceiptsAsync(Ledger, new("all", cursor: "unchanged")));
         Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal("cursor", error.Field);
         Assert.DoesNotContain("SQL", error.Message); Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
-        if (status is 403 or 404) { Assert.Equal("Viewer", error.Permissions!.CurrentRole); Assert.Equal(Owner, error.Permissions.MyPersonId); }
+        if (status is 403 or 404) { Assert.Equal(LedgerRole.Viewer, error.Permissions!.CurrentRole); Assert.Equal(Owner, error.Permissions.MyPersonId); }
     }
 
     [Theory]

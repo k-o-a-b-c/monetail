@@ -1,3 +1,5 @@
+using ApiReceiptValidation = Monetail.Api.Features.Monetail.Receipts.ReceiptValidation;
+using Monetail.Domain.Receipts;
 using Monetail.Domain.Masters;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Api.Features.Monetail.Receipts;
@@ -10,7 +12,7 @@ namespace Monetail.Api.Features.Monetail.Ledgers;
 
 public sealed partial class LedgerManagementService
 {
-    private async Task<ReceiptAmounts?> ValidateReceiptMastersAsync(Guid ledger, ReceiptPayload input, ReceiptGraph? old,
+    private async Task<ReceiptAmounts?> ValidateReceiptMastersAsync(Guid ledger, ReceiptPayload input, ReceiptCalculationInput calculation, ReceiptGraph? old,
         ParsedReceipt parsed, bool calculate, CancellationToken token)
     {
         var at = parsed.TransactionAt;
@@ -29,7 +31,7 @@ public sealed partial class LedgerManagementService
         ReceiptAmounts? result = null;
         try
         {
-            ReceiptValidation.ValidateMasters(input.Calculation, parsed, master);
+            ApiReceiptValidation.ValidateMasters(calculation, parsed, master);
             if (calculate)
                 result = ReceiptCalculator.CalculateParsed(parsed);
         }
@@ -55,8 +57,8 @@ public sealed partial class LedgerManagementService
                     {
                         var saved = prior?.Details.SingleOrDefault(row => row.Id == detail.Id);
                         var unchanged = saved is not null && (common.Field == field + ".taxRate"
-                            ? !detail.Calculation.InvalidTaxRate && saved.TaxRate == detail.Calculation.TaxRate
-                            : saved.ExpenseType.ToString() == detail.Calculation.ExpenseType &&
+                            ? saved.TaxRate == detail.TaxRate
+                            : saved.ExpenseType == parsed.Groups[i].Details[j].ExpenseType &&
                                 prior!.Groups.Any(row => row.Id == saved.GroupId && row.CategoryId == group.CategoryId));
                         throw ReceiptMasterError(common.Field, unchanged, common.Message);
                     }

@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
 using Xunit;
@@ -13,7 +14,7 @@ public sealed class TransferSavedListTests
         Assert.True(state.ApplySharedText("がす1"));
         state.Receipts.ShopText = "未確定店";
         state.Receipts.AllPeriods = true; state.Receipts.OwnerPersonId = owner; state.Receipts.PaymentMethodId = to;
-        var methods = new PaymentMethodsInfo([new(from, owner, "現金", 0, null, null, Guid.NewGuid()), new(to, Guid.NewGuid(), "銀行", 0, null, null, Guid.NewGuid())], [], null, "Admin");
+        var methods = new PaymentMethodsInfo([new(from, owner, "現金", 0, null, null, Guid.NewGuid()), new(to, Guid.NewGuid(), "銀行", 0, null, null, Guid.NewGuid())], [], null, LedgerRole.Admin);
         state.ApplySavedTransfer(new(new(2027, 1, 1), "ｶﾞｽ①入金", from, to, 10, null), methods);
         Assert.Equal("2027-01", state.TransferQuery().Month); Assert.Equal(owner, state.TransferQuery().OwnerPersonId); Assert.Equal(to, state.TransferQuery().PaymentMethodId);
         Assert.Equal("がす1", state.TransferQuery().Q);
@@ -29,7 +30,7 @@ public sealed class TransferSavedListTests
     {
         var state = new RecordSearchState(new(2026, 11, 1));
         Assert.True(state.ApplySharedText(query));
-        var methods = new PaymentMethodsInfo([], [], null, "Admin");
+        var methods = new PaymentMethodsInfo([], [], null, LedgerRole.Admin);
 
         state.ApplySavedTransfer(new(new(2027, 2, 1), name, Guid.NewGuid(), Guid.NewGuid(), 100, null), methods);
 
@@ -46,7 +47,7 @@ public sealed class TransferSavedListTests
         state.Receipts.ShopText = "店の下書き";
         state.Receipts.OwnerPersonId = Guid.NewGuid();
         state.Receipts.PaymentMethodId = Guid.NewGuid();
-        var from = Guid.NewGuid(); var to = Guid.NewGuid(); var owner = Guid.NewGuid(); var methods = new PaymentMethodsInfo([new(from, owner, "現金", 0, null, null, Guid.NewGuid()), new(to, owner, "銀行", 1, null, null, Guid.NewGuid())], [], owner, "Admin");
+        var from = Guid.NewGuid(); var to = Guid.NewGuid(); var owner = Guid.NewGuid(); var methods = new PaymentMethodsInfo([new(from, owner, "現金", 0, null, null, Guid.NewGuid()), new(to, owner, "銀行", 1, null, null, Guid.NewGuid())], [], owner, LedgerRole.Admin);
         state.ApplySavedTransfer(new(new(2027, 2, 1), "振替", from, to, 100, null), methods);
         Assert.Null(state.TransferQuery().OwnerPersonId); Assert.Null(state.TransferQuery().PaymentMethodId); Assert.Equal("", state.TransferQuery().Q); Assert.Equal("", state.TransferText);
         Assert.Equal("確定店", state.Receipts.Query().Q); Assert.Equal("店の下書き", state.Receipts.ShopText); Assert.Equal("2027-02", state.Receipts.Query().Month);

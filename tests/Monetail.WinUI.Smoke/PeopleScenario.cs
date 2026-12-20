@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Presentation.Management;
 using System.Net;
 using System.Net.Http.Json;
@@ -18,7 +19,7 @@ public partial class App
             var server = new PeopleServer();
             fixture.HasPreviousLedger = true;
             fixture.PeopleHandler = server.HandleAsync;
-            fixture.LedgerPermissions = ledger => ledger with { Role = server.Role, MyPersonId = server.MyPersonId };
+            fixture.LedgerPermissions = ledger => ledger with { Role = Enum.Parse<LedgerRole>(server.Role), MyPersonId = server.MyPersonId };
             var root = await OpenSyntheticWindow(fixture);
             await StartSyntheticAsync();
             await InvokeAsync(() => Find<Button>(root, "SettingsButton"));
@@ -166,7 +167,7 @@ public partial class App
             var server = new PeopleServer();
             fixture.HasPreviousLedger = true;
             fixture.PeopleHandler = server.HandleAsync;
-            fixture.LedgerPermissions = ledger => ledger with { Role = server.Role, MyPersonId = server.MyPersonId };
+            fixture.LedgerPermissions = ledger => ledger with { Role = Enum.Parse<LedgerRole>(server.Role), MyPersonId = server.MyPersonId };
             var root = await OpenSyntheticWindow(fixture);
             await StartSyntheticAsync();
             await InvokeAsync(() => Find<Button>(root, "SettingsButton"));
@@ -326,11 +327,11 @@ public partial class App
             return Json(Result());
         }
 
-        private PeopleInfo Result() => new(people.ToArray(), mine, Role, orderRevision);
+        private PeopleInfo Result() => new(people.ToArray(), mine, Enum.Parse<LedgerRole>(Role), orderRevision);
         private static DateOnly? Date(JsonElement input, string name) => input.GetProperty(name).ValueKind == JsonValueKind.Null ? null :
             DateOnly.ParseExact(input.GetProperty(name).GetString()!, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
         private static HttpResponseMessage Denied(HttpStatusCode status, string? role, Guid? person) =>
             Json(new { code = "forbidden", permissions = new { currentRole = role, myPersonId = person } }, status);
-        private static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value) };
+        private static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value, options: BusinessJson) };
     }
 }

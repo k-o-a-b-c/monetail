@@ -285,7 +285,7 @@ public partial class App
             await CompleteReceiptLogin(fixture, root);
             var ledger = ((Guid LedgerId, string Name))TransferRuntime("currentLedger")!;
             var permissions = ((ClientConnection)TransferRuntime("connection")!).Api.LedgerPermissions(ledger.LedgerId);
-            Check(permissions?.CurrentRole == server.Payments.Role && permissions?.MyPersonId == (server.Payments.Mapped ? server.Payments.Mine : (Guid?)null),
+            Check(permissions?.CurrentRole?.ToString() == server.Payments.Role && permissions?.MyPersonId == (server.Payments.Mapped ? server.Payments.Mine : (Guid?)null),
                 "復帰後の権限は個別GETで確認した組を使う");
             Check(ReferenceEquals(editor, ReceiptEditing) && Find<TextBox>(root, "ReceiptMemo").IsReadOnly == (role != "Editor") &&
                 editor.Header.PaymentMethodId == currentId && Find<TextBox>(root, "ReceiptMemo").Text == "権限確認後も保持" && server.Writes == 0 && server.Details == 1 && Find<Button>(root, "ReceiptMasterRetry").Visibility == Visibility.Collapsed,

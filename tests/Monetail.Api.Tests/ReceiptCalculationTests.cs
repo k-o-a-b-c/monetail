@@ -1,3 +1,4 @@
+using Monetail.Domain.Receipts;
 using Monetail.Api.Features.Monetail.Receipts;
 using Xunit;
 using ReceiptCalculator = Monetail.Domain.Receipts.ReceiptCalculator;
@@ -22,10 +23,10 @@ public sealed class ReceiptCalculationTests
     {
         foreach (var mode in new[] { "floor", "half_up" })
         {
-            var result = ReceiptCalculator.Calculate(Input(Group(Detail(-100))) with { TaxRoundingMode = mode });
+            var result = ReceiptCalculator.Calculate(Input(Group(Detail(-100))) with { TaxRoundingMode = mode == "floor" ? TaxRoundingMode.Floor : TaxRoundingMode.HalfUp });
             Assert.Equal(-110, result.TotalAmount); Assert.Equal(-110, result.IncomeAmount);
             Assert.Equal(0, result.ExpenseAmount);
-            Assert.Equal(-6, ReceiptCalculator.Calculate(Input(Group(Detail(-5))) with { TaxRoundingMode = mode }).TotalAmount);
+            Assert.Equal(-6, ReceiptCalculator.Calculate(Input(Group(Detail(-5))) with { TaxRoundingMode = mode == "floor" ? TaxRoundingMode.Floor : TaxRoundingMode.HalfUp }).TotalAmount);
         }
     }
 
@@ -37,7 +38,7 @@ public sealed class ReceiptCalculationTests
         var floor = ReceiptCalculator.Calculate(input);
         Assert.Equal(2969m, floor.Groups[0].Details[0].NetAmount);
         Assert.Equal(3265, floor.TotalAmount);
-        Assert.Equal(3266, ReceiptCalculator.Calculate(input with { TaxRoundingMode = "half_up" }).TotalAmount);
+        Assert.Equal(3266, ReceiptCalculator.Calculate(input with { TaxRoundingMode = TaxRoundingMode.HalfUp }).TotalAmount);
         Assert.Equal(1.1m, detail.DiscountRate); Assert.Equal(1503, detail.UnitPrice);
     }
 
@@ -77,7 +78,7 @@ public sealed class ReceiptCalculationTests
     [InlineData(-1, "0.1", -1)]
     public void DiscountFixedExpectations(long price, string rate, int expected)
     {
-        var result = ReceiptCalculator.Calculate(Input(Group(Detail(price) with { DiscountRate = ReadDecimal(rate) })) with { TaxInclusionMode = 0 });
+        var result = ReceiptCalculator.Calculate(Input(Group(Detail(price) with { DiscountRate = ReadDecimal(rate) })) with { TaxInclusionMode = TaxInclusionMode.Inclusive });
         Assert.Equal(expected, result.TotalAmount); Assert.Equal(expected, result.Groups[0].Details[0].NetAmount);
     }
 
@@ -94,7 +95,7 @@ public sealed class ReceiptCalculationTests
     [InlineData(1, "half_up", -50, -55)]
     public void TaxRoundingFixedExpectations(int inclusion, string rounding, int price, int expected)
     {
-        var result = ReceiptCalculator.Calculate(Input(Group(Detail(price))) with { TaxInclusionMode = inclusion, TaxRoundingMode = rounding });
+        var result = ReceiptCalculator.Calculate(Input(Group(Detail(price))) with { TaxInclusionMode = (TaxInclusionMode)inclusion, TaxRoundingMode = rounding == "floor" ? TaxRoundingMode.Floor : TaxRoundingMode.HalfUp });
         Assert.Equal(expected, result.TotalAmount); Assert.Equal(expected, result.Groups[0].TotalAmount);
         Assert.Equal(expected, result.Groups[0].Details[0].TotalAmount);
     }
@@ -104,7 +105,7 @@ public sealed class ReceiptCalculationTests
     [InlineData("half_up", 4, -1, 6)]
     public void SignedTotalsDoNotReconstructAccountingTotal(string rounding, int total, int income, int expense)
     {
-        var result = ReceiptCalculator.Calculate(Input(Group(Detail(5), Detail(-1))) with { TaxRoundingMode = rounding });
+        var result = ReceiptCalculator.Calculate(Input(Group(Detail(5), Detail(-1))) with { TaxRoundingMode = rounding == "floor" ? TaxRoundingMode.Floor : TaxRoundingMode.HalfUp });
         Assert.Equal(total, result.TotalAmount); Assert.Equal(income, result.IncomeAmount); Assert.Equal(expense, result.ExpenseAmount);
         Assert.NotEqual(result.TotalAmount, result.IncomeAmount + result.ExpenseAmount);
     }
@@ -114,7 +115,7 @@ public sealed class ReceiptCalculationTests
     [InlineData("half_up", 42, 42)]
     public void SameRateAcrossDifferentGroupsRoundsOnlyAfterReceiptAggregation(string mode, int total, int references)
     {
-        var result = ReceiptCalculator.Calculate(Input(Group(Detail(19)), GroupB(Detail(19, "010.00"))) with { TaxRoundingMode = mode });
+        var result = ReceiptCalculator.Calculate(Input(Group(Detail(19)), GroupB(Detail(19, "010.00"))) with { TaxRoundingMode = mode == "floor" ? TaxRoundingMode.Floor : TaxRoundingMode.HalfUp });
         Assert.Equal(total, result.TotalAmount); Assert.Equal(references, result.Groups.Sum(row => row.TotalAmount));
         Assert.Single(result.TaxSubtotals);
     }
@@ -122,7 +123,7 @@ public sealed class ReceiptCalculationTests
     [Fact]
     public void HalfUpGroupAndDetailReferenceSumCanExceedTotal()
     {
-        var result = ReceiptCalculator.Calculate(Input(Group(Detail(15)), GroupB(Detail(15))) with { TaxRoundingMode = "half_up" });
+        var result = ReceiptCalculator.Calculate(Input(Group(Detail(15)), GroupB(Detail(15))) with { TaxRoundingMode = TaxRoundingMode.HalfUp });
         Assert.Equal(33, result.TotalAmount); Assert.Equal(34, result.Groups.Sum(row => row.TotalAmount));
     }
 
@@ -133,7 +134,7 @@ public sealed class ReceiptCalculationTests
     [InlineData(1, "half_up")]
     public void ExemptAndTaxableZeroRemainDistinctWithEqualFinancialEffect(int inclusion, string rounding)
     {
-        var result = ReceiptCalculator.Calculate(Input(Group(Detail(19, null), Detail(-1, "0"), Detail(5))) with { TaxInclusionMode = inclusion, TaxRoundingMode = rounding });
+        var result = ReceiptCalculator.Calculate(Input(Group(Detail(19, null), Detail(-1, "0"), Detail(5))) with { TaxInclusionMode = (TaxInclusionMode)inclusion, TaxRoundingMode = rounding == "floor" ? TaxRoundingMode.Floor : TaxRoundingMode.HalfUp });
         Assert.Equal(3, result.TaxSubtotals.Count);
         Assert.Equal(19m, result.TaxSubtotals.Single(row => row.TaxRate is null).TotalAmount);
         Assert.Equal(-1m, result.TaxSubtotals.Single(row => row.TaxRate == 0m).TotalAmount);
@@ -148,7 +149,7 @@ public sealed class ReceiptCalculationTests
         foreach (var mode in new[] { "floor", "half_up" })
         foreach (var inclusion in new[] { 0, 1 })
         foreach (var tax in new string?[] { null, "0" })
-            Assert.Equal(price, ReceiptCalculator.Calculate(Input(Group(Detail(price, tax))) with { TaxInclusionMode = inclusion, TaxRoundingMode = mode }).TotalAmount);
+            Assert.Equal(price, ReceiptCalculator.Calculate(Input(Group(Detail(price, tax))) with { TaxInclusionMode = (TaxInclusionMode)inclusion, TaxRoundingMode = mode == "floor" ? TaxRoundingMode.Floor : TaxRoundingMode.HalfUp }).TotalAmount);
     }
 
     [Fact]
@@ -209,7 +210,7 @@ public sealed class ReceiptCalculationTests
     [InlineData("half_up", 2)]
     public void DecimalIntermediateOverflowIsAValidationFailureWithoutChangingInput(string rounding, int price)
     {
-        var input = Input(Group(Detail(price, "79228162514264337593543950335"))) with { TaxRoundingMode = rounding };
+        var input = Input(Group(Detail(price, "79228162514264337593543950335"))) with { TaxRoundingMode = rounding == "floor" ? TaxRoundingMode.Floor : TaxRoundingMode.HalfUp };
         Assert.Throws<ReceiptValidationException>(() => ReceiptCalculator.Calculate(input));
         Assert.Equal(decimal.MaxValue, input.Groups[0].Details[0].TaxRate);
     }
@@ -219,7 +220,7 @@ public sealed class ReceiptCalculationTests
     {
         var result = ReceiptCalculator.Calculate(Input(Group(Detail(100, "8.25"), Detail(0, "10"))));
         Assert.Equal(108, result.TotalAmount);
-        Assert.Equal(108, ReceiptCalculator.Calculate(Input(Group(Detail(100, "8.25"))) with { TaxRoundingMode = "half_up" }).TotalAmount);
+        Assert.Equal(108, ReceiptCalculator.Calculate(Input(Group(Detail(100, "8.25"))) with { TaxRoundingMode = TaxRoundingMode.HalfUp }).TotalAmount);
         Assert.Equal(0, result.IncomeAmount);
     }
 }
@@ -231,8 +232,8 @@ internal static class ReceiptCalculationTestData
 
     internal static readonly Guid Category = Guid.Parse("11111111-1111-4111-8111-111111111111");
     internal static readonly Guid OtherCategory = Guid.Parse("22222222-2222-4222-8222-222222222222");
-    internal static ReceiptCalculationDetail Detail(long price, string? tax = "10") => new("明細", price, 1, 0, 0m, ReadDecimal(tax), "Variable", "Irregular", InvalidTaxRate: tax is not null && ReadDecimal(tax) is null);
+    internal static ReceiptCalculationDetail Detail(long price, string? tax = "10") => new("明細", price, 1, 0, 0m, ReadDecimal(tax), ExpenseType.Variable, OccurrenceType.Irregular, InvalidTaxRate: tax is not null && ReadDecimal(tax) is null);
     internal static ReceiptCalculationGroup Group(params ReceiptCalculationDetail[] details) => new(Category, details);
     internal static ReceiptCalculationGroup GroupB(params ReceiptCalculationDetail[] details) => new(OtherCategory, details);
-    internal static ReceiptCalculationInput Input(params ReceiptCalculationGroup[] groups) => new(new DateTime(2026, 11, 10, 12, 34, 56), " 店舗 ", null, 1, "floor", null, null, groups);
+    internal static ReceiptCalculationInput Input(params ReceiptCalculationGroup[] groups) => new(new DateTime(2026, 11, 10, 12, 34, 56), " 店舗 ", null, TaxInclusionMode.Exclusive, TaxRoundingMode.Floor, null, null, groups);
 }

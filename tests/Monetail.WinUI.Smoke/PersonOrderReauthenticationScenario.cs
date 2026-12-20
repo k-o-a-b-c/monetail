@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Authentication;
 using Monetail.WinUI.Views.Management;
 using Monetail.Windows.Presentation.Management;
@@ -70,7 +71,7 @@ public partial class App
             var ids = rejected.RootElement.GetProperty("personIds").EnumerateArray().Select(value => value.GetGuid()).ToArray();
             fixture.CannotOpenLedger = removed;
             server.Role = "Viewer";
-            fixture.LedgerPermissions = ledger => ledger with { Role = "Viewer", MyPersonId = server.MyPersonId };
+            fixture.LedgerPermissions = ledger => ledger with { Role = LedgerRole.Viewer, MyPersonId = server.MyPersonId };
             if (removed)
             {
                 fixture.RejectSession = false;

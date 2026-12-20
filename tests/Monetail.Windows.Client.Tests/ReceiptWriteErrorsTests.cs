@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Net;
 using System.Text;
@@ -67,7 +68,7 @@ public sealed partial class ReceiptsClientTests
         var error = await Assert.ThrowsAsync<ReceiptRequestException>(() => Write(f, request));
         Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal(reason, error.Reason); Assert.Null(error.LatestReceipt);
         if (status != 409) Assert.Equal("groups[0].details[1].taxRate", error.Field);
-        if (status is 403 or 404) { Assert.Equal("Viewer", error.Permissions!.CurrentRole); Assert.Equal(Owner, error.Permissions.MyPersonId); }
+        if (status is 403 or 404) { Assert.Equal(LedgerRole.Viewer, error.Permissions!.CurrentRole); Assert.Equal(Owner, error.Permissions.MyPersonId); }
         Assert.Single(f.Requests); Assert.NotNull(f.Store.Current); Assert.DoesNotContain("SQL", error.Message);
         var corrected = WriteRequest(ReceiptWriteOperation.Update); Assert.NotEqual(request.RequestId, corrected.RequestId);
     }

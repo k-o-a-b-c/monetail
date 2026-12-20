@@ -1,3 +1,4 @@
+using Monetail.Domain.Receipts;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
@@ -19,9 +20,9 @@ public partial class App
         var date = DateTime.SpecifyKind(DateTime.Today.AddDays(-1).AddHours(13).AddMinutes(24).AddSeconds(35), DateTimeKind.Unspecified);
         var summaries = Enumerable.Range(1, 100).Select(i => new ReceiptSummaryInfo(Guid.Parse(i.ToString("x32")), date, "保存店" + i, null, payments.ExpiredId, i, null)).ToArray();
         var noRecurrence = false;
-        ReceiptInfo Detail(Guid id) => new(id, date, "保存店", "保存所在地", payments.ExpiredId, 1, "floor", noRecurrence ? null : 2, noRecurrence ? null : "Month", null, Guid.NewGuid(), [
-            new(Guid.NewGuid(), categories.Rows[1].CategoryId, null, [new(Guid.NewGuid(), 0, "保存明細", 100, 1, 0, 0, null, "Excluded", noRecurrence ? "Irregular" : "Regular", null, [])]),
-            new(Guid.NewGuid(), categories.Rows[0].CategoryId, "保存科目メモ", [new(Guid.NewGuid(), 0, "別明細", -20, 2, 0, 0, 0, "Variable", "Irregular", null, [])])]);
+        ReceiptInfo Detail(Guid id) => new(id, date, "保存店", "保存所在地", payments.ExpiredId, TaxInclusionMode.Exclusive, TaxRoundingMode.Floor, noRecurrence ? null : 2, noRecurrence ? null : RecurrenceUnit.Month, null, Guid.NewGuid(), [
+            new(Guid.NewGuid(), categories.Rows[1].CategoryId, null, [new(Guid.NewGuid(), 0, "保存明細", 100, 1, 0, 0, null, ExpenseType.Excluded, noRecurrence ? OccurrenceType.Irregular : OccurrenceType.Regular, null, [])]),
+            new(Guid.NewGuid(), categories.Rows[0].CategoryId, "保存科目メモ", [new(Guid.NewGuid(), 0, "別明細", -20, 2, 0, 0, 0, ExpenseType.Variable, OccurrenceType.Irregular, null, [])])]);
         var reads = new List<Guid>(); var listReads = 0; var fail = false;
         TaskCompletionSource<bool>? gate = null; var cancelled = false;
         fixture.ReceiptsHandler = async (request, token) =>
@@ -35,12 +36,13 @@ public partial class App
             // 実APIと同じくDecimalは文字列、日時はオフセットなし、NULLは省略しない。
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new {
                 info.ReceiptId, transactionAt = info.TransactionAt.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture),
-                info.ShopName, info.ShopLocation, info.PaymentMethodId, info.TaxInclusionMode, info.TaxRoundingMode,
-                info.RecurrenceInterval, info.RecurrenceUnit, info.Memo, info.Revision,
+                info.ShopName, info.ShopLocation, info.PaymentMethodId, TaxInclusionMode = (int)info.TaxInclusionMode,
+                TaxRoundingMode = info.TaxRoundingMode == TaxRoundingMode.Floor ? "floor" : "half_up",
+                info.RecurrenceInterval, RecurrenceUnit = info.RecurrenceUnit?.ToString(), info.Memo, info.Revision,
                 groups = info.Groups.Select(g => new { g.GroupId, g.CategoryId, g.Memo, details = g.Details.Select(d => new {
                     d.DetailId, d.DisplayOrder, d.Name, d.UnitPrice, d.Quantity, d.DiscountAmount,
                     discountRate = d.DiscountRate.ToString(CultureInfo.InvariantCulture), taxRate = d.TaxRate?.ToString(CultureInfo.InvariantCulture),
-                    d.ExpenseType, d.OccurrenceType, d.Memo, d.PersonIds
+                    ExpenseType = d.ExpenseType.ToString(), OccurrenceType = d.OccurrenceType.ToString(), d.Memo, d.PersonIds
                 }) })
             }) };
         };
@@ -61,8 +63,8 @@ public partial class App
             Find<TimeInputBox>(root, "ReceiptTime").Text == "13:24:35" && Find<DateInputBox>(root, "ReceiptDate").Text == date.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture),
             "既存編集は詳細GET一回で保存済み取引日時を再現し新規初期値を適用しない");
         Check(editor.Header.ShopName == "保存店" && editor.Header.ShopLocation == "保存所在地" && editor.Header.PaymentMethodId == payments.ExpiredId &&
-            editor.Header.TaxInclusionMode == 1 && Find<RadioButton>(root, "ReceiptTaxExcluded").IsChecked == true &&
-            editor.Header.TaxRoundingMode == "floor" && editor.Header.RecurrenceInterval == 2 && editor.Header.RecurrenceUnit == "Month" && editor.Header.Memo is null && !editor.NeedsLeaveConfirmation,
+            editor.Header.TaxInclusionMode == TaxInclusionMode.Exclusive && Find<RadioButton>(root, "ReceiptTaxExcluded").IsChecked == true &&
+            editor.Header.TaxRoundingMode == TaxRoundingMode.Floor && editor.Header.RecurrenceInterval == 2 && editor.Header.RecurrenceUnit == RecurrenceUnit.Month && editor.Header.Memo is null && !editor.NeedsLeaveConfirmation,
             "既存親情報・NULL・税区分・周期を保持し、開いただけでは未変更");
         Check(ParentInput.TaxInclusionSource == ReceiptInputSource.Saved && !ParentInput.CanAutofillTaxInclusion && !ParentInput.CanAutofillTaxRounding,
             "既存レシートの税設定は保存済み由来として両項目の自動補完を禁止");

@@ -1,3 +1,4 @@
+using Monetail.Domain.Masters;
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
 /// <summary>家計簿共通の科目固有設定と、レシートグループ用の初期税区分。</summary>
@@ -25,5 +26,3 @@ public sealed class LedgerCategory
     public IncomeExpenseKind IncomeExpense { get; set; }
     public Guid Revision { get; set; }
 }
-
-public enum IncomeExpenseKind { Income, Expense }

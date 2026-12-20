@@ -1,3 +1,4 @@
+using Monetail.Domain.Receipts;
 using System.Text.Json;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Receipts;
@@ -30,7 +31,7 @@ public sealed partial class ReceiptEditorStateTests
     public void RawNumericErrorAndTaxMismatchRemainIndependentUntilEachIsCorrected()
     {
         var day = new DateOnly(2026, 11, 11); var rates = new TaxRatesInfo([new("Standard", day, null, 1)]);
-        var draft = new ReceiptDetailDraft { Name = "明細", UnitPrice = 19, ExpenseType = "Variable", Tax = ReceiptTaxSelection.Taxed(10) };
+        var draft = new ReceiptDetailDraft { Name = "明細", UnitPrice = 19, ExpenseType = ExpenseType.Variable, Tax = ReceiptTaxSelection.Taxed(10) };
         var input = new ReceiptDetailInput(draft) { UnitPrice = "不正な生文字列" };
         var error = Assert.Throws<ReceiptInputException>(() => input.Read()); Assert.Equal("detailDraft.unitPrice", error.Field);
         Assert.Equal(ReceiptTaxValidity.NeedsReselection, ReceiptTaxRules.Check(rates, day, input.Values.Tax));

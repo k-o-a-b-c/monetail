@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using System.Runtime.ExceptionServices;
 using Monetail.Windows.Authentication;
 using Monetail.Windows.Client.Transport;
@@ -152,7 +153,7 @@ internal sealed class MasterCache
     public long? AdminAccessVersion(Guid ledger)
     {
         lock (gate)
-            return activeLedger == ledger && entries.GetValueOrDefault(ledger) is { Permissions.CurrentRole: "Admin" } entry
+            return activeLedger == ledger && entries.GetValueOrDefault(ledger) is { Permissions.CurrentRole: LedgerRole.Admin } entry
                 ? entry.AdminAccessVersion : null;
     }
 
@@ -221,7 +222,7 @@ internal sealed class MasterCache
 
     private static void SetPermissions(Entry entry, Generation generation, PeoplePermissions permissions)
     {
-        if (permissions.CurrentRole != "Admin")
+        if (permissions.CurrentRole != LedgerRole.Admin)
             entry.AdminAccessVersion = generation.Order;
         entry.Permissions = permissions;
         entry.PermissionOrder = generation.Order;

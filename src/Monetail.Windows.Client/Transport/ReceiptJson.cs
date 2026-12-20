@@ -1,3 +1,4 @@
+using Monetail.Domain.Receipts;
 using Monetail.Windows.Authentication;
 using System.Collections.ObjectModel;
 using System.Globalization;
@@ -14,7 +15,11 @@ internal static class ReceiptJson
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase, NumberHandling = JsonNumberHandling.Strict,
         RespectRequiredConstructorParameters = true, RespectNullableAnnotations = true,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, AllowDuplicateProperties = false,
-        Converters = { new Identifier(), new LocalTimestamp(), new DecimalString() }
+        Converters =
+        {
+            new Identifier(), new LocalTimestamp(), new DecimalString(), new TaxInclusion(), new TaxRounding(),
+            new NamedEnum<RecurrenceUnit>(), new NamedEnum<ExpenseType>(), new NamedEnum<OccurrenceType>()
+        }
     };
     internal static string Serialize<T>(T value) => JsonSerializer.Serialize(value, Options);
     internal static async Task<T> ReadAsync<T>(HttpContent content, CancellationToken token) where T : class
@@ -31,6 +36,45 @@ internal static class ReceiptJson
         try { return JsonSerializer.Deserialize<T>(bytes, Options) ?? throw new JsonException(); }
         catch (JsonException) { throw new ApiConnectionException(); }
     }
+    private sealed class TaxInclusion : JsonConverter<TaxInclusionMode>
+    {
+        public override TaxInclusionMode Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>
+            reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out var value) && Enum.IsDefined((TaxInclusionMode)value)
+                ? (TaxInclusionMode)value : throw new JsonException();
+
+        public override void Write(Utf8JsonWriter writer, TaxInclusionMode value, JsonSerializerOptions options) =>
+            writer.WriteNumberValue((int)value);
+    }
+
+    private sealed class TaxRounding : JsonConverter<TaxRoundingMode>
+    {
+        public override TaxRoundingMode Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>
+            reader.TokenType == JsonTokenType.String ? reader.GetString() switch
+            {
+                "floor" => TaxRoundingMode.Floor,
+                "half_up" => TaxRoundingMode.HalfUp,
+                _ => throw new JsonException()
+            } : throw new JsonException();
+
+        public override void Write(Utf8JsonWriter writer, TaxRoundingMode value, JsonSerializerOptions options) =>
+            writer.WriteStringValue(value switch
+            {
+                TaxRoundingMode.Floor => "floor",
+                TaxRoundingMode.HalfUp => "half_up",
+                _ => throw new JsonException()
+            });
+    }
+
+    private sealed class NamedEnum<T> : JsonConverter<T> where T : struct, Enum
+    {
+        public override T Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>
+            reader.TokenType == JsonTokenType.String && MonetailApiClient.TryReadEnum<T>(reader.GetString(), out var value)
+                ? value : throw new JsonException();
+
+        public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) =>
+            writer.WriteStringValue(value.ToString());
+    }
+
     private sealed class Identifier : JsonConverter<Guid>
     {
         public override Guid Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>

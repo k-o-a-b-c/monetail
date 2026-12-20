@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transfers;
 using Monetail.Windows.Client.Transport;
@@ -23,9 +24,9 @@ public sealed class TransferEditorWriteStateTests
         {
             Context = TransferPermissionFixture.Create(Owner)
         };
-        model.UpdateMasters(new([new(Owner, "本人", null, null, 0, Guid.NewGuid())], Owner, "Admin", Guid.NewGuid()),
+        model.UpdateMasters(new([new(Owner, "本人", null, null, 0, Guid.NewGuid())], Owner, LedgerRole.Admin, Guid.NewGuid()),
             new([new(From, Owner, "現金", 0, null, null, Guid.NewGuid()),
-                new(To, Owner, "銀行", 1, null, null, Guid.NewGuid())], [], Owner, "Admin"));
+                new(To, Owner, "銀行", 1, null, null, Guid.NewGuid())], [], Owner, LedgerRole.Admin));
         return model;
     }
 

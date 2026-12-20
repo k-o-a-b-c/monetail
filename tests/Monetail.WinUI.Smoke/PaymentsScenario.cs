@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Presentation.Management;
 using System.Net;
 using System.Net.Http.Json;
@@ -191,7 +192,7 @@ public partial class App
         foreach (var order in new[] { false, true })
         {
             using var fixture = new SyntheticConnection(saved: true); var server = new PaymentServer();
-            fixture.LedgerPermissions = ledger => ledger with { Role = server.Role, MyPersonId = server.Mapped ? server.Mine : null };
+            fixture.LedgerPermissions = ledger => ledger with { Role = Enum.Parse<LedgerRole>(server.Role), MyPersonId = server.Mapped ? server.Mine : null };
             var root = await OpenPaymentsWindow(fixture, server);
             if (order)
             {
@@ -219,7 +220,7 @@ public partial class App
         }
         using (var fixture = new SyntheticConnection(saved: true))
         {
-            var server = new PaymentServer(); fixture.LedgerPermissions = ledger => ledger with { Role = server.Role, MyPersonId = server.Mapped ? server.Mine : null };
+            var server = new PaymentServer(); fixture.LedgerPermissions = ledger => ledger with { Role = Enum.Parse<LedgerRole>(server.Role), MyPersonId = server.Mapped ? server.Mine : null };
             var root = await OpenPaymentsWindow(fixture, server);
             await OpenPaymentDialog(root, "AddPaymentButton"); ChoosePaymentOwner(root, server.Other); Find<TextBox>(root, "PaymentName").Text = "元の所有者を維持";
             fixture.RejectSession = true; await InvokeAsync(() => PaymentFooter(root, true));
@@ -232,7 +233,7 @@ public partial class App
         }
         using (var fixture = new SyntheticConnection(saved: true))
         {
-            var server = new PaymentServer(); fixture.LedgerPermissions = ledger => ledger with { Role = server.Role, MyPersonId = server.Mapped ? server.Mine : null };
+            var server = new PaymentServer(); fixture.LedgerPermissions = ledger => ledger with { Role = Enum.Parse<LedgerRole>(server.Role), MyPersonId = server.Mapped ? server.Mine : null };
             var root = await OpenPaymentsWindow(fixture, server);
             await OpenPaymentDialog(root, "AddPaymentButton"); ChoosePaymentOwner(root, server.Mine); Find<TextBox>(root, "PaymentName").Text = "別人には渡さない";
             fixture.RejectSession = true; await InvokeAsync(() => PaymentFooter(root, true));
@@ -271,12 +272,12 @@ public partial class App
             Rows.Add(new(Guid.NewGuid(), Other, "母の現金", 0, null, null, Guid.NewGuid()));
             Rows.Add(new(Guid.NewGuid(), Other, "開始予定", 1, Tomorrow, null, Guid.NewGuid()));
         }
-        internal PeopleInfo People() => new([new(Other, "母", null, null, 0, Guid.NewGuid()), new(Mine, "父", null, null, 1, Guid.NewGuid()), new(Empty, "空人物", null, null, 2, Guid.NewGuid())], Mapped ? Mine : null, Role, Guid.NewGuid());
+        internal PeopleInfo People() => new([new(Other, "母", null, null, 0, Guid.NewGuid()), new(Mine, "父", null, null, 1, Guid.NewGuid()), new(Empty, "空人物", null, null, 2, Guid.NewGuid())], Mapped ? Mine : null, Enum.Parse<LedgerRole>(Role), Guid.NewGuid());
         private object Result(Guid? created = null) => new {
             paymentMethods = Rows.OrderBy(r => r.OwnerPersonId.ToString("N"), StringComparer.Ordinal).ThenBy(r => r.DisplayOrder).ThenBy(r => r.PaymentMethodId.ToString("N"), StringComparer.Ordinal).ToArray(),
             ownerOrderRevisions = new[] { Other, Mine, Empty }.OrderBy(p => p.ToString("N"), StringComparer.Ordinal).Select(p => new PaymentOwnerOrderInfo(p, orders[p])).ToArray(), myPersonId = Mapped ? (Guid?)Mine : null, currentRole = Role, paymentMethodId = created
         };
-        internal static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value) };
+        internal static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value, options: BusinessJson) };
         internal async Task<HttpResponseMessage> HandleAsync(HttpRequestMessage request, CancellationToken token)
         {
             if (request.Method == HttpMethod.Get) { Reads++; return Json(Result()); }

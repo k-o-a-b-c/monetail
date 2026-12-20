@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Net;
@@ -37,7 +38,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     public partial bool IsExcluding { get; private set; }
 
     [ObservableProperty]
-    public partial string Role { get; set; } = "Viewer";
+    public partial string Role { get; set; } = nameof(LedgerRole.Viewer);
 
     [ObservableProperty]
     public partial ParticipantPersonChoice? SelectedPerson { get; set; }
@@ -64,7 +65,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         context.PropertyChanged += ContextChanged;
     }
 
-    public bool CanManage => !Context.IsDisposed && Context.Permissions?.CurrentRole == "Admin";
+    public bool CanManage => !Context.IsDisposed && Context.Permissions?.CurrentRole == LedgerRole.Admin;
     public bool HasEditor => Editing is not null;
     public bool HasLatest => Latest is not null;
     public bool IsSelf => Editing?.Member.AccountId == Context.AccountId;
@@ -87,7 +88,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     public string Title => IsExcluding ? "参加者の除外" : "参加者の編集";
     public string PrimaryText => Context.Permissions is null ? "再試行" : IsExcluding ? "除外する" : "保存";
     public string Name => Editing is { } edit ? edit.Member.DisplayName : "";
-    public string OwnRole => $"家計簿内の役割：{ParticipantRow.RoleName(Editing?.Member.Role ?? "Viewer")}（本人の役割は変更できません）";
+    public string OwnRole => $"家計簿内の役割：{ParticipantRow.RoleName(Editing?.Member.Role ?? LedgerRole.Viewer)}（本人の役割は変更できません）";
     public string ExcludeNotice => $"「{Name}」をこの家計簿から除外しますか。アカウント・人物・過去の記録は削除しません。";
     public string LatestText => Latest is not { } latest ? "" : $"アカウント：{latest.Member.DisplayName}\n役割：{ParticipantRow.RoleName(latest.Member.Role)}\n対応する人物：{latest.Member.PersonName ?? "未設定"}\n参加日時：{latest.Member.JoinedAtUtc.ToLocalTime():yyyy/MM/dd HH:mm}\n人物候補：{string.Join("、", latest.PersonCandidates.Select(p => p.Name + (p.IsSelectable ? "" : "（設定不可）")))}";
     public string CancelPrimaryText => Context.Permissions is null ? "再試行" : "取消する";
@@ -180,7 +181,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
 
     private void FillFields(MemberEditInfo edit)
     {
-        Role = edit.Member.Role;
+        Role = edit.Member.Role.ToString();
         PersonChoices = new[]
         {
             new ParticipantPersonChoice(null, "未設定", true)
@@ -191,7 +192,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
 
     public async Task<bool> SaveEditorAsync()
     {
-        if (!CanSave || Editing is not { } edit || !IsExcluding && (Role is not ("Admin" or "Editor" or "Viewer") || SelectedPerson is not { IsSelectable: true }))
+        if (!CanSave || Editing is not { } edit || !IsExcluding && (Role is not (nameof(LedgerRole.Admin) or nameof(LedgerRole.Editor) or nameof(LedgerRole.Viewer)) || SelectedPerson is not { IsSelectable: true }))
             return false;
         var saved = false;
         EditorError = PersonError = null;
@@ -199,7 +200,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         {
             try
             {
-                var result = IsExcluding ? await Context.Api.ExcludeMemberAsync(Context.LedgerId, edit.Member, Context.AccountId, Context.Token) : await Context.Api.UpdateMemberAsync(Context.LedgerId, edit.Member, IsSelf ? edit.Member.Role : Role, SelectedPerson?.PersonId, Context.AccountId, Context.Token);
+                var result = IsExcluding ? await Context.Api.ExcludeMemberAsync(Context.LedgerId, edit.Member, Context.AccountId, Context.Token) : await Context.Api.UpdateMemberAsync(Context.LedgerId, edit.Member, IsSelf ? edit.Member.Role : Enum.Parse<LedgerRole>(Role), SelectedPerson?.PersonId, Context.AccountId, Context.Token);
                 Apply(result);
                 saved = !Context.IsDisposed;
             }
@@ -247,7 +248,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
 
     public void CloseEditor()
     {
-        Role = "Viewer";
+        Role = nameof(LedgerRole.Viewer);
         SelectedPerson = null;
         PersonChoices = [];
         OnPropertyChanged(nameof(PersonChoices));
@@ -259,7 +260,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
 
     private void ApplyConfirmedPermissionLoss()
     {
-        if (Context.Permissions is { CurrentRole: not "Admin" })
+        if (Context.Permissions is { CurrentRole: not LedgerRole.Admin })
             DropAdminData();
         else if (invitations is not null)
             RenderInvitations();
@@ -362,7 +363,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
 
     private void ReportInvitationRefreshFailure(string message)
     {
-        if (Context.IsDisposed || Context.Permissions is { CurrentRole: not "Admin" })
+        if (Context.IsDisposed || Context.Permissions is { CurrentRole: not LedgerRole.Admin })
             return;
         InvitationsRefreshFailed = true;
         InvitationNotice = message;
@@ -576,7 +577,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
             {
                 members = await Context.Api.ListMembersAsync(Context.LedgerId, token);
             }
-            catch (ParticipantRequestException) when (Context.Permissions is { CurrentRole: "Editor" or "Viewer" })
+            catch (ParticipantRequestException) when (Context.Permissions is { CurrentRole: LedgerRole.Editor or LedgerRole.Viewer })
             {
                 DropAdminData();
                 return;
@@ -611,7 +612,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
                 if (await ReadInvitationsAsync(token))
                     InvitationNotice = "未完了の発行要求を復元しました。再試行には同じ要求IDを使います。";
             }
-            catch (ParticipantRequestException) when (Context.Permissions is { CurrentRole: "Editor" or "Viewer" })
+            catch (ParticipantRequestException) when (Context.Permissions is { CurrentRole: LedgerRole.Editor or LedgerRole.Viewer })
             {
                 DropAdminData();
             }

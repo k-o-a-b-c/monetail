@@ -211,7 +211,7 @@ NAS構成の確認はLinux上のDocker・Bash・OpenSSL・Python 3・curlを使�
 
 ## 新版製品の依存関係
 
-[src/Directory.Build.targets](../src/Directory.Build.targets)は、両認証ライブラリからMonetail製品への参照、CalculationsのBCL外参照、UI非依存のWindowsライブラリからUIへの参照をビルドエラーにする。宣言と解決結果を検査し、APIのDockerビルドにも適用する。既存xUnitは実DLLの参照を確認する。
+[src/Directory.Build.targets](../src/Directory.Build.targets)は、両認証ライブラリからMonetail製品への参照、`Monetail.Domain`のBCL外参照、UI非依存のWindowsライブラリからUIへの参照をビルドエラーにする。宣言と解決結果を検査し、APIのDockerビルドにも適用する。既存xUnitは実DLLの参照を確認する。
 
 `bash tests/Monetail.Api.Tests/architecture-dependencies-smoke.sh` は隔離したプロジェクトで、条件付き・未使用・推移的な禁止参照を実ビルドで拒否することを確認する。CIでは既存の `api-foundation` で実行する。WinUI構造検査は従来どおり実行し、APIの機能内・機能間の構造は再設計時に扱う。
 

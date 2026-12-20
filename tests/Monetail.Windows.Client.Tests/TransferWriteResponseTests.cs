@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -120,7 +121,7 @@ public sealed partial class TransfersClientTests
         using var f = new TransferWriteFixture((_, _) => Task.FromResult(Json(new { code, message = "非公開SQL", field = "amount", latest = "非公開", permissions = new { currentRole = "Viewer", myPersonId = Owner } }, (HttpStatusCode)status)));
         var error = await Assert.ThrowsAsync<TransferRequestException>(() => f.Api.UpdateTransferAsync(Ledger, TransferRequest(TransferWriteOperation.Update)));
         Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal("amount", error.Field); Assert.Null(error.LatestTransfer); Assert.DoesNotContain("SQL", error.Message);
-        if (status is 403 or 404) Assert.Equal(new("Viewer", Owner), error.Permissions); else Assert.Null(error.Permissions);
+        if (status is 403 or 404) Assert.Equal(new(LedgerRole.Viewer, Owner), error.Permissions); else Assert.Null(error.Permissions);
         Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
     }
 

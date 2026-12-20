@@ -1,3 +1,4 @@
+using Monetail.Domain.Receipts;
 using Monetail.Windows.Authentication;
 using System.Globalization;
 using System.Net;
@@ -27,11 +28,11 @@ public sealed partial class ReceiptsClientTests
             "memo" => input with { Memo = new string('a', 101) }, "emojiMemo" => input with { Memo = string.Concat(Enumerable.Repeat("😀", 51)) },
             "quantity" => input with { Groups = [group with { Details = [row with { Quantity = 0 }] }] },
             "discount" => input with { Groups = [group with { Details = [row with { DiscountRate = 100.01m }] }] },
-            "expense" => input with { Groups = [group with { Details = [row with { ExpenseType = "Unknown" }] }] },
+            "expense" => input with { Groups = [group with { Details = [row with { ExpenseType = (ExpenseType)(-1) }] }] },
             "order" => input with { Groups = [group with { Details = [row with { DisplayOrder = -1 }] }] },
             "person" => input with { Groups = [group with { Details = [row with { PersonIds = [Owner, Owner] }] }] },
             "id" => input with { Groups = [group with { GroupId = Guid.Empty }] },
-            "period" => input with { RecurrenceInterval = 1 }, _ => input with { RecurrenceInterval = 1, RecurrenceUnit = "Month" }
+            "period" => input with { RecurrenceInterval = 1 }, _ => input with { RecurrenceInterval = 1, RecurrenceUnit = RecurrenceUnit.Month }
         };
         var error = Assert.Throws<ReceiptInputException>(() => ReceiptWriteRequest.Create(Ledger, input)); Assert.Equal(field, error.Field);
     }

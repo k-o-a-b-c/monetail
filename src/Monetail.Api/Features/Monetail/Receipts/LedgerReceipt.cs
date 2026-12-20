@@ -1,10 +1,6 @@
+using Monetail.Domain.Receipts;
 namespace Monetail.Api.Features.Monetail.Receipts;
 
-public enum TaxInclusionMode { Inclusive, Exclusive }
-public enum TaxRoundingMode { Floor, HalfUp }
-public enum RecurrenceUnit { Week, Month, Year }
-public enum ExpenseType { Fixed, Variable, Excluded }
-public enum OccurrenceType { Regular, Irregular, Temporary }
 
 /// <summary>子のグループ・明細・対象人物を含む一括保存単位。取引日時はローカル日時。</summary>
 public sealed class LedgerReceipt

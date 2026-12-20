@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Net;
 using Monetail.Windows.Client.Ledgers;
@@ -72,9 +73,21 @@ public sealed partial class MonetailApiClient
     private static TransferRequestException ReadTransferFailure(HttpStatusCode status, byte[] bytes)
     {
         if (bytes.Length == 0) return new(status, null, null);
-        var failure = TransferJson.Read<TransferFailurePayload>(bytes); var permission = failure.Permissions;
-        if (permission is not null && (permission.CurrentRole is not (null or "Admin" or "Editor" or "Viewer") ||
-            permission.CurrentRole is null && permission.MyPersonId is not null)) throw new ApiConnectionException();
+        var failure = TransferJson.Read<TransferFailurePayload>(bytes);
+        PeoplePermissions? permission = null;
+        if (failure.Permissions is { } payload)
+        {
+            if (payload.CurrentRole is { } name)
+            {
+                if (!TryReadEnum<LedgerRole>(name, out var role)) throw new ApiConnectionException();
+                permission = new(role, payload.MyPersonId);
+            }
+            else
+            {
+                if (payload.MyPersonId is not null) throw new ApiConnectionException();
+                permission = new(null, null);
+            }
+        }
         return new(status, failure.Code, failure.Field, status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound ? permission : null);
     }
 }

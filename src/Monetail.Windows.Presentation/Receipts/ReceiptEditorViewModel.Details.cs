@@ -1,3 +1,4 @@
+using Monetail.Domain.Masters;
 using CommunityToolkit.Mvvm.Input;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Receipts;
@@ -37,7 +38,7 @@ public sealed partial class ReceiptEditorViewModel
     public bool CanMoveDown => CanChangeDetail && Editor.SelectedGroup?.Details.LastOrDefault()?.Key != Editor.SelectedDetailKey;
     public bool CanRemoveCategory => !IsReadOnly && Editor.SelectedGroup is not null;
     public string ApplyText => Editor.SelectedDetailKey is null ? "追加" : "更新";
-    public bool IsIncome => Masters.Categories?.Categories.FirstOrDefault(c => c.CategoryId == Editor.SelectedGroup?.CategoryId)?.IncomeExpense == "Income";
+    public bool IsIncome => Masters.Categories?.Categories.FirstOrDefault(c => c.CategoryId == Editor.SelectedGroup?.CategoryId)?.IncomeExpense == IncomeExpenseKind.Income;
     public ReceiptPaymentChoice[] PaymentChoices()
     {
         var m = Masters;

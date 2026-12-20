@@ -1,3 +1,4 @@
+using Monetail.Domain.Receipts;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Api.Features.Monetail.Receipts;
 using ReceiptGroupCategory = Monetail.Domain.Receipts.ReceiptGroupCategory;
@@ -40,9 +41,8 @@ public sealed partial class LedgerManagementService
     private static bool ReceiptUnchanged(ReceiptPayload input, ParsedReceipt parsed, ReceiptGraph old, TaxInclusionMode inclusion, TaxRoundingMode rounding, RecurrenceUnit? recurrence)
     {
         var r = old.Root;
-        var c = input.Calculation;
-        if (r.TransactionAt != parsed.TransactionAt || r.ShopName != c.ShopName || (r.ShopLocation is "" ? null : r.ShopLocation) != c.ShopLocation || r.PaymentMethodId != input.PaymentMethodId ||
-            r.TaxInclusionMode != inclusion || r.TaxRoundingMode != rounding || r.RecurrenceInterval != c.RecurrenceInterval ||
+        if (r.TransactionAt != parsed.TransactionAt || r.ShopName != input.ShopName || (r.ShopLocation is "" ? null : r.ShopLocation) != input.ShopLocation || r.PaymentMethodId != input.PaymentMethodId ||
+            r.TaxInclusionMode != inclusion || r.TaxRoundingMode != rounding || r.RecurrenceInterval != input.RecurrenceInterval ||
             r.RecurrenceUnit != recurrence || ReceiptPayload.NormalizeMemo(r.Memo) != input.Memo || old.Groups.Length != input.Groups.Length || old.Details.Length != input.Groups.Sum(g => g.Details.Length)) return false;
         for (var i = 0; i < input.Groups.Length; i++)
         {
@@ -51,9 +51,9 @@ public sealed partial class LedgerManagementService
             for (var j = 0; j < group.Details.Length; j++)
             {
                 var d = group.Details[j]; var row = old.Details.SingleOrDefault(line => line.Id == d.Id); var p = parsed.Groups[i].Details[j];
-                if (row is null || row.GroupId != group.Id || row.DisplayOrder != d.Calculation.DisplayOrder || row.Name != d.Calculation.Name ||
+                if (row is null || row.GroupId != group.Id || row.DisplayOrder != d.DisplayOrder || row.Name != d.Name ||
                     row.UnitPrice != p.UnitPrice || row.Quantity != p.Quantity || row.DiscountAmount != p.DiscountAmount || row.DiscountRate != p.DiscountRate ||
-                    row.TaxRate != p.TaxRate || row.ExpenseType.ToString() != d.Calculation.ExpenseType || row.OccurrenceType.ToString() != d.Calculation.OccurrenceType || ReceiptPayload.NormalizeMemo(row.Memo) != d.Memo ||
+                    row.TaxRate != p.TaxRate || row.ExpenseType != p.ExpenseType || row.OccurrenceType != p.OccurrenceType || ReceiptPayload.NormalizeMemo(row.Memo) != d.Memo ||
                     !old.People.Where(person => person.DetailId == row.Id).Select(person => person.PersonId).ToHashSet().SetEquals(d.PersonIds)) return false;
             }
         }
@@ -88,15 +88,15 @@ public sealed partial class LedgerManagementService
                 var row = line.Id is null ? new LedgerReceiptDetail { LedgerId = ledger, Id = ReceiptId() } : trackedDetails[line.Id.Value];
                 if (line.Id is null) context.Add(row);
                 row.GroupId = groups[i].Id;
-                row.Name = line.Calculation.Name;
-                row.DisplayOrder = (int)line.Calculation.DisplayOrder;
+                row.Name = line.Name;
+                row.DisplayOrder = (int)line.DisplayOrder;
                 row.UnitPrice = p.UnitPrice;
                 row.Quantity = p.Quantity;
                 row.DiscountAmount = p.DiscountAmount;
                 row.DiscountRate = p.DiscountRate;
                 row.TaxRate = p.TaxRate;
-                row.ExpenseType = Enum.Parse<ExpenseType>(line.Calculation.ExpenseType);
-                row.OccurrenceType = Enum.Parse<OccurrenceType>(line.Calculation.OccurrenceType);
+                row.ExpenseType = p.ExpenseType;
+                row.OccurrenceType = p.OccurrenceType;
                 row.Memo = line.Memo;
                 var previous = old?.People.Where(person => person.DetailId == row.Id).ToArray() ?? [];
                 var delete = previous.Where(person => !line.PersonIds.Contains(person.PersonId)).Select(person => person.PersonId).ToArray();
