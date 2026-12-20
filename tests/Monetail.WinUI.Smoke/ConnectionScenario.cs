@@ -466,7 +466,7 @@ public partial class App
             }
             if (path.EndsWith("/receipts", StringComparison.Ordinal) || path.Contains("/receipts/", StringComparison.Ordinal))
                 return ReceiptsHandler is not null ? await ReceiptsHandler(request, token) : Json(new ReceiptListInfo([], null));
-            if (path.EndsWith("/transfers", StringComparison.Ordinal) || path.Contains("/transfers/", StringComparison.Ordinal) || path.EndsWith("/transfer-suggestions", StringComparison.Ordinal) || path.EndsWith("/transfer-autofill", StringComparison.Ordinal))
+            if (path.EndsWith("/transfers", StringComparison.Ordinal) || path.Contains("/transfers/", StringComparison.Ordinal))
                 return TransfersHandler is not null ? await TransfersHandler(request, token) : Json(new TransferListInfo([], null));
             var ledger = path.StartsWith($"/ledgers/{second.LedgerId:N}/", StringComparison.Ordinal) ? second : FirstLedger;
             if (path.EndsWith("/payment-methods", StringComparison.Ordinal) && PaymentsHandler is null)

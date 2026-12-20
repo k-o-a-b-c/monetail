@@ -25,7 +25,7 @@ public sealed partial class TransferSuggestionsApiTests
     {
         await using var f = await RecordApiFixture.Create(); TransferCandidate(f, 1, "非公開の候補"); using var anonymous = f.App.Client();
         if (kind == "expired") f.App.Time.Advance(TimeSpan.FromDays(15)); if (kind == "removed") f.App.Database.Execute("DELETE FROM ledger_members"); var before = f.Snapshot();
-        using var response = await (kind == "anonymous" ? anonymous : f.Client).GetAsync($"/ledgers/{(kind == "unknown-ledger" ? Guid.NewGuid().ToString("D") : D(f.Ledger))}/transfer-suggestions");
+        using var response = await (kind == "anonymous" ? anonymous : f.Client).GetAsync($"/ledgers/{(kind == "unknown-ledger" ? Guid.NewGuid().ToString("D") : D(f.Ledger))}/transfers/suggestions");
         Assert.Equal(status, (int)response.StatusCode); var text = await response.Content.ReadAsStringAsync(); Assert.DoesNotContain("非公開の候補", text); Assert.DoesNotContain("\"suggestions\"", text); Assert.Equal(before, f.Snapshot());
     }
 
@@ -46,7 +46,7 @@ public sealed partial class TransferSuggestionsApiTests
     {
         await using var f = await RecordApiFixture.Create(); var before = f.Snapshot();
         for (var i = 0; i < 60; i++) { await TransferSuggestions(f); await TransferPage(f, "month=all"); }
-        using var candidate = await f.Client.GetAsync($"/ledgers/{D(f.Ledger)}/transfer-suggestions"); Assert.Equal(HttpStatusCode.TooManyRequests, candidate.StatusCode);
+        using var candidate = await f.Client.GetAsync($"/ledgers/{D(f.Ledger)}/transfers/suggestions"); Assert.Equal(HttpStatusCode.TooManyRequests, candidate.StatusCode);
         using var people = await f.Client.GetAsync($"/ledgers/{D(f.Ledger)}/people"); Assert.Equal(HttpStatusCode.TooManyRequests, people.StatusCode); Assert.Equal(before, f.Snapshot());
     }
 

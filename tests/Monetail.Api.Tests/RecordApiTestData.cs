@@ -59,7 +59,7 @@ internal static class RecordApiTestData
 
     internal static async Task<JsonObject> TransferSuggestions(RecordApiFixture f, string? query = null, int status = 200, HttpClient? client = null, string? ledger = null)
     {
-        using var response = await (client ?? f.Client).GetAsync($"/ledgers/{D(ledger ?? f.Ledger)}/transfer-suggestions" + (query is null ? "" : "?" + query));
+        using var response = await (client ?? f.Client).GetAsync($"/ledgers/{D(ledger ?? f.Ledger)}/transfers/suggestions" + (query is null ? "" : "?" + query));
         var body = await response.Content.ReadAsStringAsync(); Assert.True((int)response.StatusCode == status, $"Expected {status}, got {(int)response.StatusCode}: {body}"); return JsonNode.Parse(body)!.AsObject();
     }
 

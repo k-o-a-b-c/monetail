@@ -17,7 +17,6 @@ public sealed partial class TransferEditorStateTests
         var state = AutofillNew();
         var context = state.BeginAutofill()!;
         Assert.Equal("Ａ銀行", context.Name);
-        Assert.Equal(Day, context.TransactionDate);
         Assert.Null(context.FromPaymentMethodId);
         Assert.True(state.TryApplyAutofill(context, new(From, To))); Assert.Equal(From, state.Draft.From.PaymentMethodId); Assert.Equal(To, state.Draft.To.PaymentMethodId);
         Assert.Equal(TransferSelectionSource.Automatic, state.Draft.From.Source); Assert.Equal(TransferSelectionSource.Automatic, state.Draft.To.Source);
@@ -41,8 +40,8 @@ public sealed partial class TransferEditorStateTests
     }
 
     [Theory]
-    [InlineData("name")] [InlineData("name-back")] [InlineData("date")] [InlineData("date-back")]
-    [InlineData("unresolved-date")] [InlineData("from")] [InlineData("from-back")]
+    [InlineData("name")] [InlineData("name-back")]
+    [InlineData("from")] [InlineData("from-back")]
     public void TransferEditorAutofillRejectsResponsesAfterScopeChangesEvenIfValuesReturn(string changed)
     {
         var state = AutofillNew(); var context = state.BeginAutofill()!;
@@ -101,7 +100,7 @@ public sealed partial class TransferEditorStateTests
     }
 
     [Theory]
-    [InlineData("name")] [InlineData("long-name")] [InlineData("date")] [InlineData("pending-date")]
+    [InlineData("name")] [InlineData("long-name")]
     public void TransferEditorAutofillIncompleteScopeIsRetainedWithoutPreparingARequest(string missing)
     {
         var state = AutofillNew();

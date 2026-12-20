@@ -21,9 +21,9 @@ public partial class App
         internal async Task<HttpResponseMessage> HandleAsync(HttpRequestMessage request, CancellationToken token)
         {
             var uri = request.RequestUri!; var path = uri.AbsolutePath; var query = TransferQueryValues(uri);
-            if (path.EndsWith("/transfer-suggestions"))
+            if (path.EndsWith("/transfers/suggestions"))
             { Suggestions++; if (SuggestionGate is { } gate) await gate.Task.WaitAsync(token); return RejectSuggestions ? new(HttpStatusCode.Unauthorized) : PaymentServer.Json(new TransferSuggestionsInfo(["ATM", "ＡＴＭ", "銀行振替"], false)); }
-            if (path.EndsWith("/transfer-autofill"))
+            if (path.EndsWith("/transfers/autofill"))
             { Autofills++; if (AutofillGate is { } gate) await gate.Task.WaitAsync(token); return PaymentServer.Json(new TransferAutofillInfo(masters.ActiveId, masters.OtherActiveId)); }
             var detail = !path.EndsWith("/transfers");
             Guid? id = detail ? Guid.Parse(path.Split('/')[^1]) : null;

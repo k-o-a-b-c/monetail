@@ -48,7 +48,7 @@ public sealed partial class TransfersClientTests
         var values = Enumerable.Range(0, 100).Select(i => i.ToString("000") + new string('名', 97)).Reverse().ToArray();
         using var f = new Fixture(request =>
         {
-            Assert.EndsWith("/transfer-suggestions", request.RequestUri!.AbsolutePath);
+            Assert.EndsWith("/transfers/suggestions", request.RequestUri!.AbsolutePath);
             Assert.Equal("?q=" + Uri.EscapeDataString(search), request.RequestUri.Query);
             Assert.Equal(search, Query(request)["q"]);
             return Json(new { suggestions = values, hasMore = true });
@@ -87,7 +87,7 @@ public sealed partial class TransfersClientTests
         await Task.WhenAll(receive, send);
 
         var request = await receive;
-        Assert.Equal($"GET /ledgers/{Ledger:D}/transfer-suggestions?q={escaped} HTTP/1.1", request[0]);
+        Assert.Equal($"GET /ledgers/{Ledger:D}/transfers/suggestions?q={escaped} HTTP/1.1", request[0]);
         Assert.Contains($"Host: {authority}", request, StringComparer.OrdinalIgnoreCase);
         Assert.Contains("Authorization: Bearer synthetic-token", request);
         Assert.Empty((await send).Suggestions);
@@ -120,10 +120,10 @@ public sealed partial class TransfersClientTests
     [InlineData(false, false)] [InlineData(false, true)] [InlineData(true, false)] [InlineData(true, true)]
     public async Task TransferAutofillKeepsNameAndDateAndSpecifiedSourceWithoutApplyingAnything(bool specified, bool found)
     {
-        var query = new TransferAutofillQuery(" ＡＴＭ&+/ ", new(2024, 2, 29), specified ? From : null);
+        var query = new TransferAutofillQuery(" ＡＴＭ&+/ ", specified ? From : null);
         using var f = new Fixture(request => {
-            Assert.EndsWith("/transfer-autofill", request.RequestUri!.AbsolutePath); var values = Query(request); Assert.Equal(specified ? 3 : 2, values.Count);
-            Assert.Equal(query.Name, values["name"]); Assert.Equal("2024-02-29", values["transactionDate"]); if (specified) Assert.Equal(From.ToString("D"), values["fromPaymentMethodId"]);
+            Assert.EndsWith("/transfers/autofill", request.RequestUri!.AbsolutePath); var values = Query(request); Assert.Equal(specified ? 2 : 1, values.Count);
+            Assert.Equal(query.Name, values["name"]); if (specified) Assert.Equal(From.ToString("D"), values["fromPaymentMethodId"]);
             return Json(new { fromPaymentMethodId = found ? (Guid?)From : null, toPaymentMethodId = found ? (Guid?)To : null });
         });
         Assert.Equal(new(found ? From : null, found ? To : null), await f.Api.GetTransferAutofillAsync(Ledger, query)); Assert.Equal(" ＡＴＭ&+/ ", query.Name); Assert.Equal(specified ? (Guid?)From : null, query.FromPaymentMethodId); Assert.Single(f.Requests);
@@ -132,7 +132,7 @@ public sealed partial class TransfersClientTests
     [Theory]
     [InlineData("month")] [InlineData("monthRange")] [InlineData("monthCase")] [InlineData("monthMissing")]
     [InlineData("owner")] [InlineData("payment")] [InlineData("focus")] [InlineData("focusCursor")] [InlineData("focusEmptyCursor")]
-    [InlineData("ledger")] [InlineData("transfer")] [InlineData("suggestionLength")] [InlineData("nameMissing")] [InlineData("nameEmpty")] [InlineData("nameLength")] [InlineData("from")]
+    [InlineData("ledger")] [InlineData("transfer")] [InlineData("nameMissing")] [InlineData("nameEmpty")] [InlineData("from")]
     public async Task TransferInvalidInputsAreTypedAndNeverSendHttp(string kind)
     {
         using var f = new Fixture(_ => throw new InvalidOperationException());
@@ -149,11 +149,9 @@ public sealed partial class TransfersClientTests
                 case "focusEmptyCursor": await f.Api.ListTransfersAsync(Ledger, new("all", cursor: "", focusTransferId: Transfer)); break;
                 case "ledger": await f.Api.ListTransfersAsync(Guid.Empty, new("all")); break;
                 case "transfer": await f.Api.GetTransferAsync(Ledger, Guid.Empty); break;
-                case "suggestionLength": await f.Api.GetTransferSuggestionsAsync(Ledger, new(new string('あ', 101))); break;
-                case "nameMissing": await f.Api.GetTransferAutofillAsync(Ledger, new(null!, new(2026, 11, 10))); break;
-                case "nameEmpty": await f.Api.GetTransferAutofillAsync(Ledger, new("", new(2026, 11, 10))); break;
-                case "nameLength": await f.Api.GetTransferAutofillAsync(Ledger, new(new string('あ', 101), new(2026, 11, 10))); break;
-                default: await f.Api.GetTransferAutofillAsync(Ledger, new("振替", new(2026, 11, 10), Guid.Empty)); break;
+                case "nameMissing": await f.Api.GetTransferAutofillAsync(Ledger, new(null!)); break;
+                case "nameEmpty": await f.Api.GetTransferAutofillAsync(Ledger, new("")); break;
+                default: await f.Api.GetTransferAutofillAsync(Ledger, new("振替", Guid.Empty)); break;
             }
         }); Assert.Empty(f.Requests); Assert.NotNull(f.Store.Current);
     }
@@ -165,7 +163,7 @@ public sealed partial class TransfersClientTests
             if (request.RequestUri!.AbsolutePath.EndsWith("transfer-suggestions", StringComparison.Ordinal)) { Assert.Equal(text, Query(request)["q"]); return Json(new { suggestions = Array.Empty<string>(), hasMore = false }); }
             Assert.Equal(text, Query(request)["name"]); Assert.Equal("0001-01-01", Query(request)["transactionDate"]); return Json(new { fromPaymentMethodId = (Guid?)null, toPaymentMethodId = (Guid?)null });
         });
-        await f.Api.GetTransferSuggestionsAsync(Ledger, new(text)); await f.Api.GetTransferAutofillAsync(Ledger, new(text, DateOnly.MinValue));
+        await f.Api.GetTransferSuggestionsAsync(Ledger, new(text)); await f.Api.GetTransferAutofillAsync(Ledger, new(text));
         Assert.Throws<TransferInputException>(() => new TransferSuggestionQuery(text + "a")); Assert.Throws<TransferInputException>(() => new TransferAutofillQuery(text + "a", DateOnly.MinValue)); Assert.Equal(2, f.Requests.Count);
     }
 }

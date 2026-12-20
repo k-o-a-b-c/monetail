@@ -12,7 +12,7 @@ public sealed partial class TransferAutofillApiTests
     [Fact]
     public async Task TransferAutofillSeparatesSameTransferIdsAndDoesNotExposeForeignSpecifiedSources()
     {
-        await using var f = await RecordApiFixture.Create(); TransferCandidate(f, 1, "振替");
+        await using var f = await RecordApiFixture.Create(); f.Role("Admin", f.Owner); TransferCandidate(f, 1, "振替");
         using var ledger = await f.Client.PostAsJsonAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }); Assert.Equal(HttpStatusCode.Created, ledger.StatusCode);
         var other = (await ledger.Content.ReadFromJsonAsync<JsonObject>())!["ledgerId"]!.GetValue<string>();
         using var person = await f.Client.PostAsJsonAsync($"/ledgers/{D(other)}/people", new { requestId = Guid.NewGuid(), name = "別人物" }); Assert.Equal(HttpStatusCode.Created, person.StatusCode);
@@ -24,8 +24,8 @@ public sealed partial class TransferAutofillApiTests
         }
         SeedTransferList(f, 1, payments[0], payments[1], ledger: other); var before = f.Snapshot();
         AssertTransferPair(await TransferAutofill(f), f.Payment, f.OtherPayment); AssertTransferPair(await TransferAutofill(f, ledger: other), payments[0], payments[1]);
-        var foreign = await TransferAutofill(f, TransferAutofillQuery(from: D(payments[0])), 404); var missing = await TransferAutofill(f, TransferAutofillQuery(from: Guid.NewGuid().ToString("D")), 404);
-        Assert.Equal("not_found", foreign["code"]!.GetValue<string>()); Assert.Equal(foreign.ToJsonString(), missing.ToJsonString()); Assert.Equal(before, f.Snapshot());
+        var foreign = await TransferAutofill(f, TransferAutofillQuery(from: D(payments[0])), 400); var missing = await TransferAutofill(f, TransferAutofillQuery(from: Guid.NewGuid().ToString("D")), 400);
+        Assert.Equal("invalid_input", foreign["code"]!.GetValue<string>()); Assert.Equal(foreign.ToJsonString(), missing.ToJsonString()); Assert.Equal(before, f.Snapshot());
         f.App.Database.Execute($"DELETE FROM ledger_members WHERE ledger_id='{DbUuid(other)}'"); before = f.Snapshot(); Assert.Equal("not_found", (await TransferAutofill(f, status: 404, ledger: other))["code"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
     }
 }
