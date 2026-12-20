@@ -1,3 +1,4 @@
+using Monetail.Domain.Receipts;
 using System.Globalization;
 using System.Text.Json;
 using Monetail.Api.Features.Monetail.Receipts;
@@ -46,10 +47,11 @@ public sealed class ReceiptParityTests
                             d.GetProperty("taxable").GetBoolean()
                                 ? g.GetProperty("rate").GetDecimal()
                                 : null,
-                            "Variable", "Irregular", detailIndex)).ToArray()))
+                            ExpenseType.Variable, OccurrenceType.Irregular, detailIndex)).ToArray()))
                 .ToArray();
             var input = new ReceiptCalculationInput(new DateTime(2026, 11, 12, 12, 0, 0), "test", null,
-                testCase.GetProperty("inclusion").GetInt32(), testCase.GetProperty("rounding").GetString()!,
+                (TaxInclusionMode)testCase.GetProperty("inclusion").GetInt32(),
+                testCase.GetProperty("rounding").GetString() == "floor" ? TaxRoundingMode.Floor : TaxRoundingMode.HalfUp,
                 null, null, groups);
             var actual = ReceiptCalculator.Calculate(input);
 

@@ -1,3 +1,6 @@
+using ReceiptValidation = Monetail.Api.Features.Monetail.Receipts.ReceiptValidation;
+using Monetail.Domain.Masters;
+using Monetail.Domain.Receipts;
 using System.Globalization;
 using System.Text.Json;
 using Monetail.Api.Features.Monetail.Ledgers;
@@ -42,10 +45,10 @@ public sealed class ReceiptValidationTests
         input = field switch
         {
             "transactionAt" => input with { TransactionAt = ReadTransactionAt(value!) }, "shopName" => input with { ShopName = value! },
-            "taxInclusionMode" => input with { TaxInclusionMode = int.Parse(value!, CultureInfo.InvariantCulture) },
-            "taxRoundingMode" => input with { TaxRoundingMode = value! },
-            "recurrenceInterval" => input with { RecurrenceInterval = long.Parse(value!, CultureInfo.InvariantCulture), RecurrenceUnit = "Month" },
-            _ => input with { RecurrenceInterval = 1, RecurrenceUnit = value }
+            "taxInclusionMode" => input with { TaxInclusionMode = (TaxInclusionMode)int.Parse(value!, CultureInfo.InvariantCulture) },
+            "taxRoundingMode" => input with { TaxRoundingMode = (TaxRoundingMode)(-1) },
+            "recurrenceInterval" => input with { RecurrenceInterval = long.Parse(value!, CultureInfo.InvariantCulture), RecurrenceUnit = RecurrenceUnit.Month },
+            _ => input with { RecurrenceInterval = 1, RecurrenceUnit = value is null ? null : (RecurrenceUnit)(-1) }
         };
         Reject(input, field);
     }
@@ -89,7 +92,7 @@ public sealed class ReceiptValidationTests
             "discountAmount" => detail with { DiscountAmount = long.Parse(value!, CultureInfo.InvariantCulture) },
             "displayOrder" => detail with { DisplayOrder = long.Parse(value!, CultureInfo.InvariantCulture) },
             "discountRate" => detail with { DiscountRate = ReadDecimal(value!) }, "taxRate" => detail with { TaxRate = ReadDecimal(value), InvalidTaxRate = value is not null && ReadDecimal(value) is null },
-            "expenseType" => detail with { ExpenseType = value! }, "occurrenceType" => detail with { OccurrenceType = value! },
+            "expenseType" => detail with { ExpenseType = (ExpenseType)(-1) }, "occurrenceType" => detail with { OccurrenceType = (OccurrenceType)(-1) },
             _ => detail with { Name = value! }
         };
         Reject(Input(Group(detail)), "groups[0].details[0]." + field);
@@ -141,14 +144,14 @@ public sealed class ReceiptValidationTests
     public void CyclesRequireARegularDetailButRegularDoesNotRequireACycle()
     {
         var input = Input(Group(Detail(100)));
-        Reject(input with { RecurrenceUnit = "Month" }, "recurrenceUnit");
-        Reject(input with { RecurrenceInterval = 1, RecurrenceUnit = "Month" }, "groups");
+        Reject(input with { RecurrenceUnit = RecurrenceUnit.Month }, "recurrenceUnit");
+        Reject(input with { RecurrenceInterval = 1, RecurrenceUnit = RecurrenceUnit.Month }, "groups");
         foreach (var unit in new[] { "Week", "Month", "Year" })
         foreach (var interval in new[] { 1L, int.MaxValue })
         {
-            var regular = Input(Group(Detail(100) with { OccurrenceType = "Regular" }));
+            var regular = Input(Group(Detail(100) with { OccurrenceType = OccurrenceType.Regular }));
             Assert.Equal(110, ReceiptCalculator.Calculate(regular).TotalAmount);
-            Assert.Equal(110, ReceiptCalculator.Calculate(regular with { RecurrenceInterval = interval, RecurrenceUnit = unit }).TotalAmount);
+            Assert.Equal(110, ReceiptCalculator.Calculate(regular with { RecurrenceInterval = interval, RecurrenceUnit = Enum.Parse<RecurrenceUnit>(unit) }).TotalAmount);
         }
     }
 
@@ -160,7 +163,7 @@ public sealed class ReceiptValidationTests
     {
         foreach (var price in new[] { 100, -100 })
         {
-            var input = Input(Group(Detail(price) with { ExpenseType = expense }));
+            var input = Input(Group(Detail(price) with { ExpenseType = Enum.Parse<ExpenseType>(expense) }));
             Assert.Equal(price * 11 / 10, ReceiptValidation.ValidateForSave(input, Masters(IncomeExpenseKind.Expense)).TotalAmount);
             if (expense == "Excluded") Assert.Equal(price * 11 / 10, ReceiptValidation.ValidateForSave(input, Masters(IncomeExpenseKind.Income)).TotalAmount);
             else Assert.Equal("groups[0].details[0].expenseType", Assert.Throws<ReceiptValidationException>(() => ReceiptValidation.ValidateForSave(input, Masters(IncomeExpenseKind.Income))).Field);
@@ -241,7 +244,7 @@ public sealed class ReceiptValidationTests
         var input = Input(Group(Detail(100)), GroupB(invalid));
         var masters = Masters(IncomeExpenseKind.Expense) with { CategoryIncomeExpenses = new Dictionary<Guid, IncomeExpenseKind>() };
         Assert.Equal("groups[0].categoryId", Assert.Throws<ReceiptValidationException>(() => ReceiptValidation.ValidateForSave(input, masters)).Field);
-        Reject(input with { TaxRoundingMode = "bad" }, "taxRoundingMode");
+        Reject(input with { TaxRoundingMode = (TaxRoundingMode)(-1) }, "taxRoundingMode");
         Reject(Input(Group(invalid, Detail(100) with { DiscountRate = ReadDecimal("invalid") })), "groups[0].details[0].quantity");
     }
 

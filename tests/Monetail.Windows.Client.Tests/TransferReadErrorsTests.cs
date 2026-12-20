@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Net;
 using System.Text;
@@ -18,7 +19,7 @@ public sealed partial class TransfersClientTests
         using var f = new Fixture(_ => Json(new { code, message = "非公開のSQLや接続情報", field = "cursor", latest = (object?)null, permissions = new { currentRole = "Viewer", myPersonId = Owner } }, (HttpStatusCode)status));
         var query = new TransferListQuery("all", cursor: "unchanged"); var error = await Assert.ThrowsAsync<TransferRequestException>(() => f.Api.ListTransfersAsync(Ledger, query));
         Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal("cursor", error.Field); Assert.DoesNotContain("SQL", error.Message); Assert.Equal("unchanged", query.Cursor);
-        if (status is 403 or 404) Assert.Equal(new("Viewer", Owner), error.Permissions); else Assert.Null(error.Permissions);
+        if (status is 403 or 404) Assert.Equal(new(LedgerRole.Viewer, Owner), error.Permissions); else Assert.Null(error.Permissions);
         Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
     }
 

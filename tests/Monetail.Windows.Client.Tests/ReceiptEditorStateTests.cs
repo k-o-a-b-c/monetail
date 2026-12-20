@@ -1,3 +1,5 @@
+using Monetail.Domain.Masters;
+using Monetail.Domain.Receipts;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Receipts;
 using Monetail.Windows.Client.Transport;
@@ -9,16 +11,16 @@ public sealed partial class ReceiptEditorStateTests
 {
     private static readonly Guid Category = Guid.NewGuid(), OtherCategory = Guid.NewGuid(), Person = Guid.NewGuid();
     private static readonly DateTime At = new(2026, 11, 10, 12, 34, 56);
-    private static ReceiptHeaderDraft Header() => new() { TransactionAt = At, ShopName = "店舗", PaymentMethodId = Guid.NewGuid(), TaxInclusionMode = 1, TaxRoundingMode = "half_up" };
-    private static ReceiptCategoryDefaults Defaults(Guid category, DateTime? at) => new(category == OtherCategory ? "Income" : "Expense", ReceiptTaxSelection.Taxed(category == OtherCategory ? 8m : 10m));
+    private static ReceiptHeaderDraft Header() => new() { TransactionAt = At, ShopName = "店舗", PaymentMethodId = Guid.NewGuid(), TaxInclusionMode = TaxInclusionMode.Exclusive, TaxRoundingMode = TaxRoundingMode.HalfUp };
+    private static ReceiptCategoryDefaults Defaults(Guid category, DateTime? at) => new(category == OtherCategory ? IncomeExpenseKind.Income : IncomeExpenseKind.Expense, ReceiptTaxSelection.Taxed(category == OtherCategory ? 8m : 10m));
     private static ReceiptEditorState New() => ReceiptEditorState.Create(Header(), Defaults);
     private static ReceiptInfo Saved()
     {
         var header = Header();
-        return new(Guid.NewGuid(), At, header.ShopName, null, header.PaymentMethodId!.Value, 1, "half_up", null, null, null, Guid.NewGuid(), [
-            new(Guid.NewGuid(), Category, "科目メモ", [new(Guid.NewGuid(), 4, "明細A", 100, 2, 3, 12.5m, null, "Variable", "Irregular", "Aメモ", [Person]),
-                new(Guid.NewGuid(), 9, "明細B", -20, 1, -1, 0m, 0m, "Fixed", "Temporary", null, [])]),
-            new(Guid.NewGuid(), OtherCategory, null, [new(Guid.NewGuid(), 0, "収入", 50, 1, 0, 0m, 8m, "Excluded", "Irregular", null, [])])
+        return new(Guid.NewGuid(), At, header.ShopName, null, header.PaymentMethodId!.Value, TaxInclusionMode.Exclusive, TaxRoundingMode.HalfUp, null, null, null, Guid.NewGuid(), [
+            new(Guid.NewGuid(), Category, "科目メモ", [new(Guid.NewGuid(), 4, "明細A", 100, 2, 3, 12.5m, null, ExpenseType.Variable, OccurrenceType.Irregular, "Aメモ", [Person]),
+                new(Guid.NewGuid(), 9, "明細B", -20, 1, -1, 0m, 0m, ExpenseType.Fixed, OccurrenceType.Temporary, null, [])]),
+            new(Guid.NewGuid(), OtherCategory, null, [new(Guid.NewGuid(), 0, "収入", 50, 1, 0, 0m, 8m, ExpenseType.Excluded, OccurrenceType.Irregular, null, [])])
         ]);
     }
     private static void Fill(ReceiptEditorState state, string name = "追加", int price = 100) { state.Draft!.Name = name; state.Draft.UnitPrice = price; }

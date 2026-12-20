@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Authentication;
 using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Presentation.Records;
@@ -34,8 +35,8 @@ public sealed partial class ReceiptEditorViewModel
         var permissions = context.Api.LedgerPermissions(context.LedgerId);
         if (recovery.State == RecordEditorRecovery.Phase.Ready && permissions is { CurrentRole: not null })
         {
-            permissionLost |= permissions.CurrentRole != "Admin" &&
-                (permissions is not { CurrentRole: "Editor", MyPersonId: Guid person } ||
+            permissionLost |= permissions.CurrentRole != LedgerRole.Admin &&
+                (permissions is not { CurrentRole: LedgerRole.Editor, MyPersonId: Guid person } ||
                     Editor.ReceiptId is not null && payments?.PaymentMethods.Any(p =>
                         p.PaymentMethodId == Editor.SavedPaymentMethodId && p.OwnerPersonId == person) != true);
         }

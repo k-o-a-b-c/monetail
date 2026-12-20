@@ -1,3 +1,4 @@
+using Monetail.Domain.Receipts;
 using System.ComponentModel;
 using System.Globalization;
 using Microsoft.UI.Xaml;
@@ -102,7 +103,7 @@ public sealed partial class ReceiptEditorPage : Page
             ReceiptMemo.Text = header.Memo ?? "";
             RenderTaxValues();
             ReceiptInterval.Text = header.RecurrenceInterval?.ToString(CultureInfo.InvariantCulture) ?? "";
-            ReceiptUnit.SelectedItem = ReceiptUnit.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string?)i.Tag == (header.RecurrenceUnit ?? "Month"));
+            ReceiptUnit.SelectedItem = ReceiptUnit.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string?)i.Tag == (header.RecurrenceUnit?.ToString() ?? nameof(RecurrenceUnit.Month)));
             model.Refresh();
         }
         finally { rendering = false; }
@@ -121,10 +122,10 @@ public sealed partial class ReceiptEditorPage : Page
         rendering = true;
         try
         {
-            ReceiptTaxIncluded.IsChecked = model.Editor.Header.TaxInclusionMode == 0;
-            ReceiptTaxExcluded.IsChecked = model.Editor.Header.TaxInclusionMode == 1;
-            ReceiptTaxFloor.IsChecked = model.Editor.Header.TaxRoundingMode == "floor";
-            ReceiptTaxHalfUp.IsChecked = model.Editor.Header.TaxRoundingMode == "half_up";
+            ReceiptTaxIncluded.IsChecked = model.Editor.Header.TaxInclusionMode == TaxInclusionMode.Inclusive;
+            ReceiptTaxExcluded.IsChecked = model.Editor.Header.TaxInclusionMode == TaxInclusionMode.Exclusive;
+            ReceiptTaxFloor.IsChecked = model.Editor.Header.TaxRoundingMode == TaxRoundingMode.Floor;
+            ReceiptTaxHalfUp.IsChecked = model.Editor.Header.TaxRoundingMode == TaxRoundingMode.HalfUp;
         }
         finally { rendering = previous; }
     }
@@ -134,8 +135,8 @@ public sealed partial class ReceiptEditorPage : Page
             return;
         var changed = model.UpdateHeader(ReceiptDate.Text, ReceiptTime.Text, ReceiptShopName.Text, ReceiptShopLocation.Text, ReceiptMemo.Text,
             (ReceiptEditorPayment.SelectedItem as ReceiptPaymentChoice)?.Id,
-            ReceiptTaxIncluded.IsChecked == true ? 0 : ReceiptTaxExcluded.IsChecked == true ? 1 : null,
-            ReceiptTaxFloor.IsChecked == true ? "floor" : ReceiptTaxHalfUp.IsChecked == true ? "half_up" : null,
+            ReceiptTaxIncluded.IsChecked == true ? TaxInclusionMode.Inclusive : ReceiptTaxExcluded.IsChecked == true ? TaxInclusionMode.Exclusive : null,
+            ReceiptTaxFloor.IsChecked == true ? TaxRoundingMode.Floor : ReceiptTaxHalfUp.IsChecked == true ? TaxRoundingMode.HalfUp : null,
             ReceiptInterval.Text, Choice(ReceiptUnit));
         if (changed)
             RefreshMasters(false);
@@ -191,9 +192,9 @@ public sealed partial class ReceiptEditorPage : Page
         if (rendering || ViewModel is not { IsReadOnly: false } model || sender is not RadioButton radio)
             return;
         if (radio.GroupName == "ReceiptInclusion")
-            model.ParentInput.SelectTaxInclusion(int.Parse((string)radio.Tag, CultureInfo.InvariantCulture));
+            model.ParentInput.SelectTaxInclusion(radio == ReceiptTaxIncluded ? TaxInclusionMode.Inclusive : TaxInclusionMode.Exclusive);
         else
-            model.ParentInput.SelectTaxRounding((string)radio.Tag);
+            model.ParentInput.SelectTaxRounding(radio == ReceiptTaxFloor ? TaxRoundingMode.Floor : TaxRoundingMode.HalfUp);
         SynchronizeParent();
     }
     private void ParentSizeChanged(object sender, SizeChangedEventArgs args)

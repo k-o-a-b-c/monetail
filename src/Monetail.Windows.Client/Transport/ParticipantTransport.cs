@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Net;
@@ -6,9 +7,9 @@ using System.Text.Json;
 
 namespace Monetail.Windows.Client.Transport;
 
-public sealed record MemberInfo(Guid AccountId, string DisplayName, string Role, Guid? PersonId,
+public sealed record MemberInfo(Guid AccountId, string DisplayName, LedgerRole Role, Guid? PersonId,
     string? PersonName, int? PersonDisplayOrder, DateTimeOffset JoinedAtUtc, Guid Revision);
-public sealed record MembersInfo(MemberInfo[] Members, Guid CurrentAccountId, string CurrentRole);
+public sealed record MembersInfo(MemberInfo[] Members, Guid CurrentAccountId, LedgerRole CurrentRole);
 public sealed record MemberPersonCandidate(Guid PersonId, string Name, bool IsSelectable);
 public sealed record MemberEditInfo(MemberInfo Member, MemberPersonCandidate[] PersonCandidates);
 
@@ -48,15 +49,15 @@ public sealed partial class MonetailApiClient
             return result;
         }, null, token);
 
-    public Task<MembersInfo> UpdateMemberAsync(Guid ledgerId, MemberInfo member, string role,
+    public Task<MembersInfo> UpdateMemberAsync(Guid ledgerId, MemberInfo member, LedgerRole role,
         Guid? personId, Guid currentAccountId, CancellationToken token = default) =>
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             var isSelf = member.AccountId == currentAccountId;
-            if (role is not ("Admin" or "Editor" or "Viewer") || isSelf && role != member.Role) throw new ArgumentException("自分の役割は変更できません。");
+            if (!Enum.IsDefined(role) || isSelf && role != member.Role) throw new ArgumentException("自分の役割は変更できません。");
             // 本人の人物対応変更には役割を含めない。
             using var json = await SendParticipantAsync(HttpMethod.Patch, $"{MemberPath(ledgerId)}/{member.AccountId:D}", access,
-                isSelf ? new { member.Revision, personId } : (object)new { member.Revision, role, personId }, cancellation);
+                isSelf ? new { member.Revision, personId } : (object)new { member.Revision, role = role.ToString(), personId }, cancellation);
             return ReadMembers(json.RootElement);
         }, null, token, write: true, confirmPermissions: true);
 
@@ -130,17 +131,17 @@ public sealed partial class MonetailApiClient
     private static MembersInfo ReadMembers(JsonElement json)
     {
         if (!json.TryGetProperty("members", out var rows) || rows.ValueKind != JsonValueKind.Array ||
-            String(json, "currentRole") is not ("Viewer" or "Editor" or "Admin")) throw new ApiConnectionException();
+            !TryReadEnum<LedgerRole>(String(json, "currentRole"), out var currentRole)) throw new ApiConnectionException();
         // 順序はAPIの契約。クライアントで並べ替えない。
         var members = rows.EnumerateArray().Select(ReadMember).ToArray();
         var me = ReadUuidProperty(json, "currentAccountId");
         if (members.Select(row => row.AccountId).Distinct().Count() != members.Length ||
-            !members.Any(row => row.AccountId == me && row.Role == String(json, "currentRole"))) throw new ApiConnectionException();
-        return new(members, me, String(json, "currentRole")!);
+            !members.Any(row => row.AccountId == me && row.Role == currentRole)) throw new ApiConnectionException();
+        return new(members, me, currentRole);
     }
     private static MemberInfo ReadMember(JsonElement json)
     {
-        if (json.ValueKind != JsonValueKind.Object || String(json, "role") is not ("Viewer" or "Editor" or "Admin") ||
+        if (json.ValueKind != JsonValueKind.Object || !TryReadEnum<LedgerRole>(String(json, "role"), out var role) ||
             !json.TryGetProperty("personId", out var person) || !Date(json, "joinedAtUtc", out var joined)) throw new ApiConnectionException();
         Guid? personId = person.ValueKind == JsonValueKind.Null ? null : ReadUuid(person);
         var personName = String(json, "personName");
@@ -154,7 +155,7 @@ public sealed partial class MonetailApiClient
         if (personId is null && (personName is not null || order is not null) ||
             personId is not null && (string.IsNullOrWhiteSpace(personName) || order is null)) throw new ApiConnectionException();
         if (String(json, "displayName") is not { Length: > 0 } displayName) throw new ApiConnectionException();
-        return new(ReadUuidProperty(json, "accountId"), displayName, String(json, "role")!, personId,
+        return new(ReadUuidProperty(json, "accountId"), displayName, role, personId,
             personName, order, joined, ReadUuidProperty(json, "revision"));
     }
     private static MemberEditInfo ReadMemberEdit(JsonElement json)

@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;

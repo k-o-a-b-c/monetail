@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
 /// <summary>家計簿の名前・作成者・更新版を保存する。</summary>
@@ -37,5 +38,3 @@ public sealed class LedgerMember
     /// <summary>同じ家計簿の人物との任意の対応を保持する。</summary>
     public Guid? PersonId { get; set; }
 }
-
-public enum LedgerRole { Viewer, Editor, Admin }

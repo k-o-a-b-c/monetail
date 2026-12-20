@@ -1,3 +1,6 @@
+using Monetail.Domain.Receipts;
+using Monetail.Domain.Masters;
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Receipts;
 using Monetail.Windows.Client.Transport;
@@ -15,14 +18,14 @@ public sealed class ReceiptEditorViewModelTests
         TransactionAt = At,
         ShopLocation = "",
         TaxInclusionMode = 0,
-        TaxRoundingMode = "floor"
-    }, (_, _) => new("Expense", ReceiptTaxSelection.Unselected));
+        TaxRoundingMode = TaxRoundingMode.Floor
+    }, (_, _) => new(IncomeExpenseKind.Expense, ReceiptTaxSelection.Unselected));
     private static ReceiptInfo Saved(string? location = null) => new(Guid.NewGuid(), At.AddHours(13), "保存店", location,
-        Payment, 1, "half_up", 2, "Month", "メモ", Guid.NewGuid(), []);
+        Payment, TaxInclusionMode.Exclusive, TaxRoundingMode.HalfUp, 2, RecurrenceUnit.Month, "メモ", Guid.NewGuid(), []);
     private static ReceiptEditorViewModel Model(ReceiptEditorState? state = null) => new(state ?? New(), () => new(false, "", false));
     private static bool Sync(ReceiptEditorViewModel model, string date = "2026/11/19", string time = "00:00:00",
         string name = "", string location = "", string memo = "", Guid? payment = null, string interval = "", string? unit = "Month") =>
-        model.UpdateHeader(date, time, name, location, memo, payment, 0, "floor", interval, unit);
+        model.UpdateHeader(date, time, name, location, memo, payment, 0, TaxRoundingMode.Floor, interval, unit);
 
     [Fact]
     public void NewModelUsesTheSameHeaderAndDoesNotDirtyInitialInputOrUiOnlyChoices()
@@ -45,7 +48,7 @@ public sealed class ReceiptEditorViewModelTests
     public void SavedModelKeepsIdentityValuesAndTaxSourcesAcrossRefresh()
     {
         var source = Saved();
-        var editor = ReceiptEditorState.Edit(source, (_, _) => new("Expense", ReceiptTaxSelection.Unselected));
+        var editor = ReceiptEditorState.Edit(source, (_, _) => new(IncomeExpenseKind.Expense, ReceiptTaxSelection.Unselected));
         var model = Model(editor);
         var parent = model.ParentInput;
         model.Refresh();
@@ -53,8 +56,8 @@ public sealed class ReceiptEditorViewModelTests
         Assert.Equal("レシートの編集", model.Title);
         Assert.Equal(source.ReceiptId, editor.ReceiptId);
         Assert.Equal(source.Revision, editor.Revision);
-        Assert.Equal(1, editor.Header.TaxInclusionMode);
-        Assert.Equal("half_up", editor.Header.TaxRoundingMode);
+        Assert.Equal(TaxInclusionMode.Exclusive, editor.Header.TaxInclusionMode);
+        Assert.Equal(TaxRoundingMode.HalfUp, editor.Header.TaxRoundingMode);
         Assert.Equal(ReceiptInputSource.Saved, parent.TaxInclusionSource);
         Assert.Equal(ReceiptInputSource.Saved, parent.TaxRoundingSource);
         Assert.Same(parent, model.ParentInput);
@@ -65,9 +68,9 @@ public sealed class ReceiptEditorViewModelTests
     {
         var model = Model();
         model.ParentInput.SelectTaxInclusion(0);
-        model.ParentInput.SelectTaxRounding("floor");
-        Assert.False(model.ParentInput.TryAutofillTaxInclusion(1));
-        Assert.False(model.ParentInput.TryAutofillTaxRounding("half_up"));
+        model.ParentInput.SelectTaxRounding(TaxRoundingMode.Floor);
+        Assert.False(model.ParentInput.TryAutofillTaxInclusion(TaxInclusionMode.Exclusive));
+        Assert.False(model.ParentInput.TryAutofillTaxRounding(TaxRoundingMode.HalfUp));
         model.Refresh();
         Assert.Equal(ReceiptInputSource.Manual, model.ParentInput.TaxInclusionSource);
         Assert.Equal(ReceiptInputSource.Manual, model.ParentInput.TaxRoundingSource);
@@ -82,7 +85,7 @@ public sealed class ReceiptEditorViewModelTests
         Sync(model, date: "2026/", time: "未確定", interval: "-1");
         Assert.Equal(At, model.Editor.Header.TransactionAt);
         Assert.Equal(2, model.Editor.Header.RecurrenceInterval);
-        Assert.Equal("Month", model.Editor.Header.RecurrenceUnit);
+        Assert.Equal(RecurrenceUnit.Month, model.Editor.Header.RecurrenceUnit);
         Assert.True(model.IntervalInvalid);
         Assert.True(model.HasUnresolvedInput("2026/", "未確定", "-1", "Month"));
         Sync(model);
@@ -97,9 +100,9 @@ public sealed class ReceiptEditorViewModelTests
     public void UnchangedLocationPreservesSavedNullAndEmptyDistinction(string? location)
     {
         var source = Saved(location);
-        var editor = ReceiptEditorState.Edit(source, (_, _) => new("Expense", ReceiptTaxSelection.Unselected));
+        var editor = ReceiptEditorState.Edit(source, (_, _) => new(IncomeExpenseKind.Expense, ReceiptTaxSelection.Unselected));
         var model = Model(editor);
-        model.UpdateHeader("2026/11/19", "13:00:00", "保存店", "", "メモ", Payment, 1, "half_up", "2", "Month");
+        model.UpdateHeader("2026/11/19", "13:00:00", "保存店", "", "メモ", Payment, TaxInclusionMode.Exclusive, TaxRoundingMode.HalfUp, "2", "Month");
         Assert.Equal(location, editor.Header.ShopLocation);
         Assert.False(editor.NeedsLeaveConfirmation);
     }
@@ -130,9 +133,9 @@ public sealed class ReceiptEditorViewModelTests
         var model = Model();
         Sync(model, payment: Outside);
         var people = new PeopleInfo([new(Other, "他人", null, null, 0, Guid.NewGuid()),
-            new(Mine, "本人", null, null, 1, Guid.NewGuid())], Mine, "Admin", Guid.NewGuid());
+            new(Mine, "本人", null, null, 1, Guid.NewGuid())], Mine, LedgerRole.Admin, Guid.NewGuid());
         var methods = new PaymentMethodsInfo([new(Payment, Mine, "現金", 1, null, null, Guid.NewGuid()),
-            new(Outside, Other, "終了", 0, null, new(2026, 11, 18), Guid.NewGuid())], [], Mine, "Admin");
+            new(Outside, Other, "終了", 0, null, new(2026, 11, 18), Guid.NewGuid())], [], Mine, LedgerRole.Admin);
         var choices = model.PaymentChoices(people, methods, Mine, id => id == Payment ? "現金" : "（他人）終了");
         Assert.Equal(new Guid?[] { Payment, Outside }, choices.Select(c => c.Id));
         Assert.True(model.PaymentInvalid);

@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Http.Json;
@@ -78,7 +79,7 @@ public sealed class RecordHomeOwnershipTests
             shared = token;
             await gate.Task.WaitAsync(token);
         };
-        var categories = new CategoriesInfo([], Guid.NewGuid(), "Admin");
+        var categories = new CategoriesInfo([], Guid.NewGuid(), LedgerRole.Admin);
         fixture.Cache.UpdateCategories(fixture.Cache.Capture(), fixture.Ledger, categories);
         using var home = fixture.Create(window.Token);
         var read = home.StartAsync();
@@ -166,7 +167,7 @@ public sealed class RecordHomeOwnershipTests
             Assert.Equal("（変更後）現金", transfer.FromName);
             Assert.Equal("変更後", home.Owners[1].Name);
             Assert.Equal("（変更後）現金", home.Payments[1].Name);
-            fixture.Cache.ConfirmPermissions(fixture.Cache.Capture(), fixture.Ledger, new("Admin", fixture.Person), default);
+            fixture.Cache.ConfirmPermissions(fixture.Cache.Capture(), fixture.Ledger, new(LedgerRole.Admin, fixture.Person), default);
             Assert.Equal("現金", receipt.PaymentName);
             Assert.Equal("現金", transfer.FromName);
             Assert.Equal("現金", home.Payments[1].Name);
@@ -182,7 +183,7 @@ public sealed class RecordHomeOwnershipTests
             Assert.Equal(home.Receipts.Rows[0].Receipt.PaymentMethodId, home.Payment?.Id);
             Assert.Equal(4, fixture.Paths.Count);
             home.Dispose();
-            fixture.Cache.ConfirmPermissions(fixture.Cache.Capture(), fixture.Ledger, new("Admin", null), default);
+            fixture.Cache.ConfirmPermissions(fixture.Cache.Capture(), fixture.Ledger, new(LedgerRole.Admin, null), default);
             Assert.Equal(2, changes);
         }
         finally { fixture.Cache.Changed -= Notify; }
@@ -290,7 +291,7 @@ public sealed class RecordHomeOwnershipTests
     public async Task FailedPermissionConfirmationStopsRecordLists(HttpStatusCode status)
     {
         using var fixture = new Fixture { PermissionFailure = status };
-        fixture.Cache.ConfirmPermissions(fixture.Cache.Capture(), fixture.Ledger, new("Viewer", null), default);
+        fixture.Cache.ConfirmPermissions(fixture.Cache.Capture(), fixture.Ledger, new(LedgerRole.Viewer, null), default);
         using var home = fixture.Create();
 
         await home.ResumeAsync();
@@ -314,7 +315,7 @@ public sealed class RecordHomeOwnershipTests
         {
             get;
         }
-        public PeopleInfo People => new([new(Person, "本人", null, null, 0, Guid.NewGuid())], null, "Admin", Guid.NewGuid());
+        public PeopleInfo People => new([new(Person, "本人", null, null, 0, Guid.NewGuid())], null, LedgerRole.Admin, Guid.NewGuid());
         public Func<CancellationToken, Task>? BeforePeople
         {
             get; set;
@@ -341,7 +342,7 @@ public sealed class RecordHomeOwnershipTests
                 }
                 if (path.EndsWith("/payment-methods", StringComparison.Ordinal))
                     return Json(new PaymentMethodsInfo([new(payment, Person, "現金", 0, null, null, Guid.NewGuid())],
-                        [new(Person, Guid.NewGuid())], null, "Admin"));
+                        [new(Person, Guid.NewGuid())], null, LedgerRole.Admin));
                 if (path.EndsWith("/receipts", StringComparison.Ordinal))
                     return Json(new ReceiptListInfo(ReceiptListViewModelTests.Rows(0, 1), null));
                 if (path.EndsWith("/transfers", StringComparison.Ordinal))
@@ -353,7 +354,7 @@ public sealed class RecordHomeOwnershipTests
         }
         public RecordHomeViewModel Create(CancellationToken token = default) => new(Ledger, new(2026, 11, 10), Api, token);
         public void Dispose() { Api.Dispose(); http.Dispose(); }
-        private static HttpResponseMessage Json(object value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
+        private static HttpResponseMessage Json(object value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value, options: ManagementTestContext.BusinessJson) };
         private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond) : HttpMessageHandler
         {
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => respond(request, token);

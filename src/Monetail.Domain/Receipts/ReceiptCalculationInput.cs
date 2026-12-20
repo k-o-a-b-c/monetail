@@ -2,11 +2,11 @@ namespace Monetail.Domain.Receipts;
 
 // HTTP/EFモデルではない。保存APIの入力変換後に使用し、未保存値・保存済みモデルを変更しない。
 public sealed record ReceiptCalculationInput(DateTime? TransactionAt, string ShopName, string? ShopLocation,
-    int TaxInclusionMode, string TaxRoundingMode, long? RecurrenceInterval, string? RecurrenceUnit,
+    TaxInclusionMode TaxInclusionMode, TaxRoundingMode TaxRoundingMode, long? RecurrenceInterval, RecurrenceUnit? RecurrenceUnit,
     IReadOnlyList<ReceiptCalculationGroup> Groups);
 public sealed record ReceiptCalculationGroup(Guid CategoryId, IReadOnlyList<ReceiptCalculationDetail> Details);
 public sealed record ReceiptCalculationDetail(string Name, long UnitPrice, long Quantity, long DiscountAmount,
-    decimal? DiscountRate, decimal? TaxRate, string ExpenseType, string OccurrenceType, long DisplayOrder = 0, bool InvalidTaxRate = false);
+    decimal? DiscountRate, decimal? TaxRate, ExpenseType ExpenseType, OccurrenceType OccurrenceType, long DisplayOrder = 0, bool InvalidTaxRate = false);
 
 public sealed record ReceiptAmounts(int TotalAmount, int IncomeAmount, int ExpenseAmount,
     IReadOnlyList<ReceiptGroupAmounts> Groups, IReadOnlyList<ReceiptTaxSubtotal> TaxSubtotals);
@@ -21,8 +21,8 @@ public sealed class ReceiptValidationException(string field, string message) : E
     public string Field { get; } = field;
 }
 
-public sealed record ParsedReceipt(DateTime TransactionAt, int TaxInclusionMode, string TaxRoundingMode,
+public sealed record ParsedReceipt(DateTime TransactionAt, TaxInclusionMode TaxInclusionMode, TaxRoundingMode TaxRoundingMode,
     IReadOnlyList<ParsedGroup> Groups);
 public sealed record ParsedGroup(Guid CategoryId, IReadOnlyList<ParsedDetail> Details);
 public sealed record ParsedDetail(int UnitPrice, int Quantity, int DiscountAmount, decimal DiscountRate,
-    decimal? TaxRate);
+    decimal? TaxRate, ExpenseType ExpenseType, OccurrenceType OccurrenceType);

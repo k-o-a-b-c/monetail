@@ -8,12 +8,12 @@ namespace Monetail.Windows.Client.Transport;
 public sealed record ReceiptSummaryInfo(Guid ReceiptId, DateTime TransactionAt, string ShopName, string? ShopLocation, Guid PaymentMethodId, int TotalAmount, string? Memo);
 public sealed record ReceiptListInfo(ReceiptSummaryInfo[] Receipts, string? NextCursor);
 public sealed record ReceiptInfo(Guid ReceiptId, DateTime TransactionAt, string ShopName, string? ShopLocation, Guid PaymentMethodId,
-    int TaxInclusionMode, string TaxRoundingMode, int? RecurrenceInterval, string? RecurrenceUnit, string? Memo, Guid Revision, ReceiptGroupInfo[] Groups);
+    TaxInclusionMode TaxInclusionMode, TaxRoundingMode TaxRoundingMode, int? RecurrenceInterval, RecurrenceUnit? RecurrenceUnit, string? Memo, Guid Revision, ReceiptGroupInfo[] Groups);
 public sealed record ReceiptGroupInfo(Guid GroupId, Guid CategoryId, string? Memo, ReceiptDetailInfo[] Details);
 public sealed record ReceiptDetailInfo(Guid DetailId, int DisplayOrder, string Name, int UnitPrice, int Quantity, int DiscountAmount,
-    decimal DiscountRate, decimal? TaxRate, string ExpenseType, string OccurrenceType, string? Memo, Guid[] PersonIds);
+    decimal DiscountRate, decimal? TaxRate, ExpenseType ExpenseType, OccurrenceType OccurrenceType, string? Memo, Guid[] PersonIds);
 public sealed record ReceiptSuggestionsInfo(string[] Suggestions, bool HasMore);
-public sealed record ReceiptAutofillInfo(Guid? PaymentMethodId, int? TaxInclusionMode, string? TaxRoundingMode, string? ShopLocation);
+public sealed record ReceiptAutofillInfo(Guid? PaymentMethodId, TaxInclusionMode? TaxInclusionMode, TaxRoundingMode? TaxRoundingMode, string? ShopLocation);
 
 public sealed class ReceiptRequestException(HttpStatusCode status, string? code, string? field, PeoplePermissions? permissions = null, string? reason = null, ReceiptInfo? latestReceipt = null)
     : DefiniteApiResponseException("レシートの操作を完了できませんでした。")
@@ -50,15 +50,13 @@ public sealed partial class MonetailApiClient
         if (receipt.ReceiptId != receiptId || receipt.Groups is null || receipt.Groups.Any(g => g is null || g.Details is null) ||
             receipt.Groups.Select(g => g.GroupId).Distinct().Count() != receipt.Groups.Length ||
             receipt.Groups.Select(g => g.CategoryId).Distinct().Count() != receipt.Groups.Length) throw new ApiConnectionException();
-        CheckReceiptText(receipt.ShopName, receipt.ShopLocation); CheckReceiptTax(receipt.TaxInclusionMode, receipt.TaxRoundingMode);
-        if (receipt.RecurrenceInterval is null != (receipt.RecurrenceUnit is null) || receipt.RecurrenceInterval <= 0 ||
-            receipt.RecurrenceUnit is not (null or "Week" or "Month" or "Year")) throw new ApiConnectionException();
+        CheckReceiptText(receipt.ShopName, receipt.ShopLocation);
+        if (receipt.RecurrenceInterval is null != (receipt.RecurrenceUnit is null) || receipt.RecurrenceInterval <= 0) throw new ApiConnectionException();
         var ids = new HashSet<Guid>();
         foreach (var detail in receipt.Groups.SelectMany(group => group.Details))
         {
             if (detail is null || !ids.Add(detail.DetailId) || detail.DisplayOrder < 0 || detail.Name is not { Length: <= 100 } || detail.Quantity <= 0 ||
-                detail.DiscountRate is < 0 or > 100 || !ReceiptExpenseType.IsKnown(detail.ExpenseType) ||
-                detail.OccurrenceType is not ("Regular" or "Irregular" or "Temporary") || detail.PersonIds is null ||
+                detail.DiscountRate is < 0 or > 100 || detail.PersonIds is null ||
                 detail.PersonIds.Distinct().Count() != detail.PersonIds.Length) throw new ApiConnectionException();
         }
         return receipt with {
@@ -81,7 +79,6 @@ public sealed partial class MonetailApiClient
         {
             var result = await SendReceiptAsync<ReceiptAutofillInfo>($"{ReceiptPath(ledgerId)}/receipts/autofill?{query.Query}", access, cancellation);
             if (result.TaxInclusionMode is null != (result.TaxRoundingMode is null)) throw new ApiConnectionException();
-            if (result.TaxInclusionMode is int inclusion) CheckReceiptTax(inclusion, result.TaxRoundingMode!);
             return result;
         }, token);
     private Task<T> SendReceiptAsync<T>(string path, string access, CancellationToken token, bool stream = false) where T : class =>
@@ -92,10 +89,6 @@ public sealed partial class MonetailApiClient
     private static void CheckReceiptText(string name, string? location)
     {
         if (name is not { Length: <= 100 } || location?.Length > 100) throw new ApiConnectionException();
-    }
-    private static void CheckReceiptTax(int inclusion, string rounding)
-    {
-        if (inclusion is not (0 or 1) || rounding is not ("floor" or "half_up")) throw new ApiConnectionException();
     }
     private static ReceiptRequestException ReadReceiptFailure(HttpStatusCode status, byte[] bytes)
     {

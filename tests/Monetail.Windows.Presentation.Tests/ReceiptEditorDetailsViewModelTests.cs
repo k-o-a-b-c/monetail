@@ -1,3 +1,6 @@
+using Monetail.Domain.Receipts;
+using Monetail.Domain.Masters;
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Receipts;
 using Monetail.Windows.Client.Transport;
@@ -11,19 +14,19 @@ public sealed class ReceiptEditorDetailsViewModelTests
     private static readonly Guid Category = Guid.NewGuid(), OtherCategory = Guid.NewGuid(), Person = Guid.NewGuid();
     private static readonly DateTime At = new(2026, 11, 19, 12, 0, 0);
     private static readonly CategoriesInfo Categories = new([
-        new(Category, "食費", "Expense", "Standard", null, null, 0, Guid.NewGuid()),
-        new(OtherCategory, "給料", "Income", "Exempt", null, null, 1, Guid.NewGuid())], Guid.NewGuid(), "Admin");
+        new(Category, "食費", IncomeExpenseKind.Expense, "Standard", null, null, 0, Guid.NewGuid()),
+        new(OtherCategory, "給料", IncomeExpenseKind.Income, "Exempt", null, null, 1, Guid.NewGuid())], Guid.NewGuid(), LedgerRole.Admin);
     private static ReceiptEditorViewModel Create()
     {
         var editor = ReceiptEditorState.Create(new()
         {
             TransactionAt = At,
-            TaxInclusionMode = 1,
-            TaxRoundingMode = "floor"
+            TaxInclusionMode = TaxInclusionMode.Exclusive,
+            TaxRoundingMode = TaxRoundingMode.Floor
         },
-            (category, _) => new(category == Category ? "Expense" : "Income", ReceiptTaxSelection.Exempt));
+            (category, _) => new(category == Category ? IncomeExpenseKind.Expense : IncomeExpenseKind.Income, ReceiptTaxSelection.Exempt));
         var model = new ReceiptEditorViewModel(editor, () => new(false, "", false),
-            () => (new PeopleInfo([new(Person, "本人", null, null, 0, Guid.NewGuid())], Person, "Admin", Guid.NewGuid()), null, Categories, Person))
+            () => (new PeopleInfo([new(Person, "本人", null, null, 0, Guid.NewGuid())], Person, LedgerRole.Admin, Guid.NewGuid()), null, Categories, Person))
         {
             TaxHistory = new([])
         };

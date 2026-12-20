@@ -1,3 +1,5 @@
+using Monetail.Domain.Receipts;
+using Monetail.Domain.Masters;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;

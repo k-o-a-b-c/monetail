@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Presentation.Management;
 using System.Net;
 using System.Net.Http.Json;
@@ -18,7 +19,7 @@ public partial class App
             var server = new PeopleServer();
             fixture.HasPreviousLedger = true;
             fixture.PeopleHandler = server.HandleAsync;
-            fixture.LedgerPermissions = ledger => ledger with { Role = server.Role, MyPersonId = server.MyPersonId };
+            fixture.LedgerPermissions = ledger => ledger with { Role = Enum.Parse<LedgerRole>(server.Role), MyPersonId = server.MyPersonId };
             var root = await OpenSyntheticWindow(fixture);
             await StartSyntheticAsync();
             await InvokeAsync(() => Find<Button>(root, "SettingsButton"));
@@ -166,7 +167,7 @@ public partial class App
             var server = new PeopleServer();
             fixture.HasPreviousLedger = true;
             fixture.PeopleHandler = server.HandleAsync;
-            fixture.LedgerPermissions = ledger => ledger with { Role = server.Role, MyPersonId = server.MyPersonId };
+            fixture.LedgerPermissions = ledger => ledger with { Role = Enum.Parse<LedgerRole>(server.Role), MyPersonId = server.MyPersonId };
             var root = await OpenSyntheticWindow(fixture);
             await StartSyntheticAsync();
             await InvokeAsync(() => Find<Button>(root, "SettingsButton"));

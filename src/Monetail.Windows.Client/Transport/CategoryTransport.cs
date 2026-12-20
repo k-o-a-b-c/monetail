@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Http.Json;
@@ -7,9 +8,9 @@ using Monetail.Windows.Client.Ledgers;
 
 namespace Monetail.Windows.Client.Transport;
 
-public sealed record CategoryInfo(Guid CategoryId, string Name, string IncomeExpense, string TaxCategoryCode,
+public sealed record CategoryInfo(Guid CategoryId, string Name, IncomeExpenseKind IncomeExpense, string TaxCategoryCode,
     DateOnly? ValidFrom, DateOnly? ValidTo, int DisplayOrder, Guid Revision);
-public sealed record CategoriesInfo(CategoryInfo[] Categories, Guid OrderRevision, string CurrentRole);
+public sealed record CategoriesInfo(CategoryInfo[] Categories, Guid OrderRevision, LedgerRole CurrentRole);
 public sealed record CategoryCreationInfo(Guid CategoryId, CategoriesInfo State);
 
 public sealed class CategoryRequestException(HttpStatusCode status, string? code, string? field,
@@ -44,7 +45,7 @@ public sealed partial class MonetailApiClient
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             using var json = await SendCategoryAsync(HttpMethod.Post, CategoryPath(ledgerId), access,
-                new { draft.RequestId, draft.Input.Name, draft.Input.IncomeExpense, draft.Input.TaxCategoryCode, draft.Input.ValidFrom, draft.Input.ValidTo }, cancellation);
+                new { draft.RequestId, draft.Input.Name, IncomeExpense = draft.Input.IncomeExpense.ToString(), draft.Input.TaxCategoryCode, draft.Input.ValidFrom, draft.Input.ValidTo }, cancellation);
             var state = ReadCategories(json.RootElement); var id = ReadUuidProperty(json.RootElement, "categoryId");
             if (!state.Categories.Any(row => row.CategoryId == id)) throw new ApiConnectionException();
             return new CategoryCreationInfo(id, state);
@@ -116,21 +117,21 @@ public sealed partial class MonetailApiClient
     private static CategoriesInfo ReadCategories(JsonElement json)
     {
         if (json.ValueKind != JsonValueKind.Object || !json.TryGetProperty("categories", out var rows) || rows.ValueKind != JsonValueKind.Array ||
-            String(json, "currentRole") is not ("Admin" or "Editor" or "Viewer")) throw new ApiConnectionException();
+            !TryReadEnum<LedgerRole>(String(json, "currentRole"), out var currentRole)) throw new ApiConnectionException();
         var categories = rows.EnumerateArray().Select(ReadCategory).ToArray();
         if (categories.Select(row => row.CategoryId).Distinct().Count() != categories.Length) throw new ApiConnectionException();
         // API配列順・同順位・欠番・有効期間外の科目を保持し、絞り込みや独自ソートをしない。
-        return new(categories, ReadUuidProperty(json, "orderRevision"), String(json, "currentRole")!);
+        return new(categories, ReadUuidProperty(json, "orderRevision"), currentRole);
     }
     private static CategoryInfo ReadCategory(JsonElement json)
     {
         if (json.ValueKind != JsonValueKind.Object || String(json, "name") is not { Length: > 0 and <= 100 } name || string.IsNullOrWhiteSpace(name) ||
-            !CategoryInput.IsIncomeExpense(String(json, "incomeExpense")) || !TaxCategoryCodes.IsKnown(String(json, "taxCategoryCode")) ||
+            !TryReadEnum<IncomeExpenseKind>(String(json, "incomeExpense"), out var incomeExpense) || !TaxCategoryCodes.IsKnown(String(json, "taxCategoryCode")) ||
             !json.TryGetProperty("displayOrder", out var order) || order.ValueKind != JsonValueKind.Number || !order.TryGetInt32(out var position) || position < 0)
             throw new ApiConnectionException();
         var from = ReadPersonDate(json, "validFrom"); var to = ReadPersonDate(json, "validTo");
         if (from > to) throw new ApiConnectionException();
-        return new(ReadUuidProperty(json, "categoryId"), name, String(json, "incomeExpense")!, String(json, "taxCategoryCode")!,
+        return new(ReadUuidProperty(json, "categoryId"), name, incomeExpense, String(json, "taxCategoryCode")!,
             from, to, position, ReadUuidProperty(json, "revision"));
     }
 }

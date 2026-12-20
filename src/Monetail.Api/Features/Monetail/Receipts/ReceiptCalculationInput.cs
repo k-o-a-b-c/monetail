@@ -1,4 +1,4 @@
-using Monetail.Api.Features.Monetail.Ledgers;
+using Monetail.Domain.Masters;
 using Monetail.Domain.Receipts;
 
 namespace Monetail.Api.Features.Monetail.Receipts;

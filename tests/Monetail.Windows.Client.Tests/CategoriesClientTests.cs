@@ -1,3 +1,5 @@
+using Monetail.Domain.Masters;
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Http.Json;
@@ -13,20 +15,20 @@ namespace Monetail.Windows.Client.Tests;
 public sealed class CategoriesClientTests
 {
     private static readonly Guid Ledger = Guid.NewGuid();
-    private static readonly CategoryInfo Row = new(Guid.NewGuid(), "食費", "Expense", "ReducedFood", new(2026,4,1), new(2026,9,30), 7, Guid.NewGuid());
-    private static readonly CategoryInfo Expired = new(Guid.NewGuid(), "給与", "Income", "Exempt", null, new(2000,1,1), 7, Guid.NewGuid());
-    private static readonly CategoriesInfo State = new([Expired, Row], Guid.NewGuid(), "Admin");
+    private static readonly CategoryInfo Row = new(Guid.NewGuid(), "食費", IncomeExpenseKind.Expense, "ReducedFood", new(2026,4,1), new(2026,9,30), 7, Guid.NewGuid());
+    private static readonly CategoryInfo Expired = new(Guid.NewGuid(), "給与", IncomeExpenseKind.Income, "Exempt", null, new(2000,1,1), 7, Guid.NewGuid());
+    private static readonly CategoriesInfo State = new([Expired, Row], Guid.NewGuid(), LedgerRole.Admin);
     private static object Payload(CategoriesInfo? state = null, Guid? id = null)
     {
         state ??= State; return new { state.Categories, state.OrderRevision, state.CurrentRole, categoryId = id ?? Row.CategoryId };
     }
-    private static CategoryCreationDraft Draft() => new(new("　食費　", "Expense", "ReducedFood", new(2026,4,1), new(2026,9,30)));
+    private static CategoryCreationDraft Draft() => new(new("　食費　", IncomeExpenseKind.Expense, "ReducedFood", new(2026,4,1), new(2026,9,30)));
 
     [Fact]
     public async Task ListKeepsApiOrderExpiredRowsTiesAndGapsWithoutExtraGet()
     {
         using var f = new Fixture(_ => Json(Payload())); var state = await f.Api.ListCategoriesAsync(Ledger);
-        Assert.Equal(State.Categories, state.Categories); Assert.Equal(State.OrderRevision, state.OrderRevision); Assert.Equal("Admin", state.CurrentRole);
+        Assert.Equal(State.Categories, state.Categories); Assert.Equal(State.OrderRevision, state.OrderRevision); Assert.Equal(LedgerRole.Admin, state.CurrentRole);
         Assert.Single(f.Paths); Assert.Equal((HttpMethod.Get, $"/ledgers/{Ledger:N}/categories"), f.Paths[0]);
     }
 
@@ -40,9 +42,9 @@ public sealed class CategoriesClientTests
             Assert.Equal(6, body.EnumerateObject().Count());
             Assert.Equal(JsonValueKind.Null,body.GetProperty("validFrom").ValueKind); Assert.Equal(JsonValueKind.Null,body.GetProperty("validTo").ValueKind); Assert.Equal("食費", body.GetProperty("name").GetString());
             Assert.Equal(income, body.GetProperty("incomeExpense").GetString()); Assert.Equal(tax, body.GetProperty("taxCategoryCode").GetString());
-            return Json(Payload(State with { Categories = [Row with { IncomeExpense = income, TaxCategoryCode = tax }] }), HttpStatusCode.Created);
+            return Json(Payload(State with { Categories = [Row with { IncomeExpense = Enum.Parse<IncomeExpenseKind>(income), TaxCategoryCode = tax }] }), HttpStatusCode.Created);
         });
-        var created = await f.Api.CreateCategoryAsync(Ledger, new(new(" 食費 ", income, tax)));
+        var created = await f.Api.CreateCategoryAsync(Ledger, new(new(" 食費 ", Enum.Parse<IncomeExpenseKind>(income), tax)));
         Assert.Equal(Row.CategoryId, created.CategoryId); Assert.Equal(tax, Assert.Single(created.State.Categories).TaxCategoryCode); Assert.Single(f.Paths);
     }
 
@@ -77,9 +79,9 @@ public sealed class CategoriesClientTests
     public async Task PatchSendsOnlySpecifiedMutableFieldsAndRowRevision(string kind)
     {
         var change = kind switch {
-            "name" => new CategoryChanges("　生活費 "), "tax" => new(taxCategoryCode: "Standard"), "income" => new(incomeExpense: "Income"),
+            "name" => new CategoryChanges("　生活費 "), "tax" => new(taxCategoryCode: "Standard"), "income" => new(incomeExpense: IncomeExpenseKind.Income),
             "clearFrom" => new(validFrom: new(null)), "setTo" => new(validTo:new(new DateOnly(2026,12,31))),
-            _ => new("生\u0085活費", "Income", "Standard", new(null), new(null)) };
+            _ => new("生\u0085活費", IncomeExpenseKind.Income, "Standard", new(null), new(null)) };
         using var f = new Fixture(request => {
             Assert.Equal(HttpMethod.Patch, request.Method); Assert.EndsWith($"/{Row.CategoryId:N}", request.RequestUri!.AbsolutePath); var body = Body(request);
             Assert.Equal(Row.Revision, body.GetProperty("revision").GetGuid());
@@ -123,8 +125,8 @@ public sealed class CategoriesClientTests
     [InlineData("Admin")] [InlineData("Editor")] [InlineData("Viewer")]
     public async Task ListPreservesTheRoleReportedByTheServer(string role)
     {
-        using var f = new Fixture(_ => Json(Payload(State with { CurrentRole = role })));
-        Assert.Equal(role, (await f.Api.ListCategoriesAsync(Ledger)).CurrentRole);
+        using var f = new Fixture(_ => Json(Payload(State with { CurrentRole = Enum.Parse<LedgerRole>(role) })));
+        Assert.Equal(role, (await f.Api.ListCategoriesAsync(Ledger)).CurrentRole.ToString());
     }
 
     [Theory]
@@ -160,7 +162,7 @@ public sealed class CategoriesClientTests
         Guid? mine = role is null ? null : Guid.NewGuid();
         using var f = new Fixture(_ => Json(new { code = "forbidden", permissions = new { currentRole = role, myPersonId = mine }, latest = "公開しない" }, (HttpStatusCode)status));
         var error = await Assert.ThrowsAsync<CategoryRequestException>(() => f.Api.UpdateCategoryAsync(Ledger, Row, new("未保存")));
-        Assert.Equal(role, error.Permissions!.CurrentRole); Assert.Equal(mine, error.Permissions.MyPersonId);
+        Assert.Equal(role, error.Permissions!.CurrentRole?.ToString()); Assert.Equal(mine, error.Permissions.MyPersonId);
         Assert.Null(error.LatestCategory); Assert.Null(error.LatestCategories); Assert.Single(f.Paths); Assert.NotNull(f.Store.Current);
     }
 
@@ -183,17 +185,17 @@ public sealed class CategoriesClientTests
         var error = await Assert.ThrowsAsync<CategoryInputException>(async () => {
             switch (kind)
             {
-                case "blank": await f.Api.CreateCategoryAsync(Ledger, new(new("　\t", "Income", "Standard"))); break;
-                case "long": await f.Api.CreateCategoryAsync(Ledger, new(new(new string('あ', 101), "Income", "Standard"))); break;
-                case "emoji": await f.Api.CreateCategoryAsync(Ledger, new(new(string.Concat(Enumerable.Repeat("😀", 51)), "Income", "Standard"))); break;
-                case "income": await f.Api.CreateCategoryAsync(Ledger, new(new("科目", "Other", "Standard"))); break;
-                case "incomeCase": await f.Api.CreateCategoryAsync(Ledger, new(new("科目", "income", "Standard"))); break;
-                case "tax": await f.Api.CreateCategoryAsync(Ledger, new(new("科目", "Income", "Other"))); break;
-                case "taxCase": await f.Api.CreateCategoryAsync(Ledger, new(new("科目", "Income", "standard"))); break;
+                case "blank": await f.Api.CreateCategoryAsync(Ledger, new(new("　\t", IncomeExpenseKind.Income, "Standard"))); break;
+                case "long": await f.Api.CreateCategoryAsync(Ledger, new(new(new string('あ', 101), IncomeExpenseKind.Income, "Standard"))); break;
+                case "emoji": await f.Api.CreateCategoryAsync(Ledger, new(new(string.Concat(Enumerable.Repeat("😀", 51)), IncomeExpenseKind.Income, "Standard"))); break;
+                case "income": await f.Api.CreateCategoryAsync(Ledger, new(new("科目", (IncomeExpenseKind)(-1), "Standard"))); break;
+                case "incomeCase": await f.Api.CreateCategoryAsync(Ledger, new(new("科目", (IncomeExpenseKind)(-1), "Standard"))); break;
+                case "tax": await f.Api.CreateCategoryAsync(Ledger, new(new("科目", IncomeExpenseKind.Income, "Other"))); break;
+                case "taxCase": await f.Api.CreateCategoryAsync(Ledger, new(new("科目", IncomeExpenseKind.Income, "standard"))); break;
                 case "emptyPatch": await f.Api.UpdateCategoryAsync(Ledger, Row, new()); break;
                 case "patchTax": await f.Api.UpdateCategoryAsync(Ledger, Row, new(taxCategoryCode: "Other")); break;
-                case "patchIncome": await f.Api.UpdateCategoryAsync(Ledger, Row,new(incomeExpense:"Other")); break;
-                case "period": await f.Api.CreateCategoryAsync(Ledger, new(new("科目","Income","Standard",new(2026,10,1),new(2026,9,30)))); break;
+                case "patchIncome": await f.Api.UpdateCategoryAsync(Ledger, Row,new(incomeExpense:(IncomeExpenseKind)(-1))); break;
+                case "period": await f.Api.CreateCategoryAsync(Ledger, new(new("科目",IncomeExpenseKind.Income,"Standard",new(2026,10,1),new(2026,9,30)))); break;
                 case "mergedPeriod": await f.Api.UpdateCategoryAsync(Ledger, Row,new(validTo:new(new DateOnly(2026,3,31)))); break;
                 case "ledger": await f.Api.ListCategoriesAsync(Guid.Empty); break;
                 case "row": await f.Api.DeleteCategoryAsync(Ledger, Row with { CategoryId = Guid.Empty }); break;
@@ -209,7 +211,7 @@ public sealed class CategoriesClientTests
     [Fact]
     public void Utf16NameBoundaryIsAllowedWithoutTruncation()
     {
-        Assert.Equal(100, new CategoryInput(" " + new string('あ', 100) + " ", "Income", "Standard").Name.Length);
+        Assert.Equal(100, new CategoryInput(" " + new string('あ', 100) + " ", IncomeExpenseKind.Income, "Standard").Name.Length);
         Assert.Equal(100, new CategoryChanges(string.Concat(Enumerable.Repeat("😀", 50))).Name!.Length);
     }
 
@@ -224,7 +226,7 @@ public sealed class CategoriesClientTests
             var body=Body(request); Assert.Equal(from,body.GetProperty("validFrom").GetString()); Assert.Equal(to,body.GetProperty("validTo").GetString());
             return Json(Payload(State with{Categories=[Row with{ValidFrom=start,ValidTo=end}]}));
         });
-        var result=await f.Api.CreateCategoryAsync(Ledger, new(new("科目","Income","Exempt",start,end)));
+        var result=await f.Api.CreateCategoryAsync(Ledger, new(new("科目",IncomeExpenseKind.Income,"Exempt",start,end)));
         Assert.Equal(start,Assert.Single(result.State.Categories).ValidFrom); Assert.Equal(end,result.State.Categories[0].ValidTo);
         Assert.Single(f.Paths);
     }
@@ -237,7 +239,7 @@ public sealed class CategoriesClientTests
     [InlineData("json")] [InlineData("array")]
     public async Task MalformedResponseNeverBecomesUsableState(string kind)
     {
-        var payload = JsonSerializer.SerializeToNode(Payload(), new JsonSerializerOptions(JsonSerializerDefaults.Web))!; var rows = payload["categories"]!.AsArray();
+        var payload = JsonSerializer.SerializeToNode(Payload(), BusinessResponseJson.Options)!; var rows = payload["categories"]!.AsArray();
         switch (kind)
         {
             case "missingRows": payload.AsObject().Remove("categories"); break;
@@ -416,7 +418,7 @@ public sealed class CategoriesClientTests
         {
             var path = request.RequestUri!.AbsolutePath;
             if (path.EndsWith("/people", StringComparison.Ordinal))
-                return Task.FromResult(Json(new PeopleInfo([], null, "Admin", Guid.NewGuid())));
+                return Task.FromResult(Json(new PeopleInfo([], null, LedgerRole.Admin, Guid.NewGuid())));
             if (path.EndsWith("/categories", StringComparison.Ordinal))
             {
                 categoriesStarted.SetResult();
@@ -440,7 +442,7 @@ public sealed class CategoriesClientTests
         }
         finally
         {
-            payments.SetResult(Json(new PaymentMethodsInfo([], [], null, "Admin")));
+            payments.SetResult(Json(new PaymentMethodsInfo([], [], null, LedgerRole.Admin)));
         }
 
         await recovery;
@@ -474,7 +476,7 @@ public sealed class CategoriesClientTests
         "delete" => f.Api.DeleteCategoryAsync(Ledger, Row), _ => f.Api.SaveCategoryOrderAsync(Ledger, State.OrderRevision, State.Categories.Select(r => r.CategoryId).ToArray())
     };
     private static JsonElement Body(HttpRequestMessage request) => JsonSerializer.Deserialize<JsonElement>(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
-    private static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value) };
+    private static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value, options: BusinessResponseJson.Options) };
     private static HttpResponseMessage Refreshed() => Json(new { access_token = "updated", refresh_token = "rotated", token_type = "Bearer", expires_in = 900 });
     private sealed class Fixture : IDisposable
     {

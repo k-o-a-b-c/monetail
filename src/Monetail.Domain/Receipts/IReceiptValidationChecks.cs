@@ -6,5 +6,5 @@ public interface IReceiptValidationChecks
     void Initialize(DateOnly transactionDate);
     void ValidateCategory(Guid categoryId, string field);
     void ValidateTaxRate(decimal? taxRate, string field);
-    void ValidateExpenseType(Guid categoryId, string expenseType, string field);
+    void ValidateExpenseType(Guid categoryId, ExpenseType expenseType, string field);
 }

@@ -7,7 +7,7 @@ using Monetail.Windows.Client.Transport;
 namespace Monetail.Windows.Client.Ledgers;
 
 public sealed record ReceiptSnapshot(DateTime TransactionAt, string ShopName, string? ShopLocation, Guid PaymentMethodId,
-    int TaxInclusionMode, string TaxRoundingMode, int? RecurrenceInterval, string? RecurrenceUnit, string? Memo,
+    TaxInclusionMode TaxInclusionMode, TaxRoundingMode TaxRoundingMode, int? RecurrenceInterval, RecurrenceUnit? RecurrenceUnit, string? Memo,
     IReadOnlyList<ReceiptGroupSnapshot> Groups);
 public sealed record ReceiptGroupSnapshot(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? GroupId,
@@ -15,7 +15,7 @@ public sealed record ReceiptGroupSnapshot(
 public sealed record ReceiptDetailSnapshot(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? DetailId,
     int DisplayOrder, string Name, int UnitPrice, int Quantity, int DiscountAmount, decimal DiscountRate, decimal? TaxRate,
-    string ExpenseType, string OccurrenceType, string? Memo, IReadOnlyList<Guid> PersonIds);
+    ExpenseType ExpenseType, OccurrenceType OccurrenceType, string? Memo, IReadOnlyList<Guid> PersonIds);
 public enum ReceiptWriteOperation { Create, Update, Delete }
 
 /// <summary>一操作の対象・版・JSONを固定する。入力の配列を後で変更しても再送本文は変わらない。</summary>
@@ -71,9 +71,9 @@ public sealed class ReceiptWriteRequest
         _ = NormalizeText(snapshot.ShopLocation, "shopLocation");
         _ = NormalizeText(snapshot.Memo, "memo");
         ReceiptQueries.Id(snapshot.PaymentMethodId, "paymentMethodId");
-        Check(snapshot.TaxInclusionMode is 0 or 1, "taxInclusionMode"); Check(snapshot.TaxRoundingMode is "floor" or "half_up", "taxRoundingMode");
+        Check(Enum.IsDefined(snapshot.TaxInclusionMode), "taxInclusionMode"); Check(Enum.IsDefined(snapshot.TaxRoundingMode), "taxRoundingMode");
         Check(snapshot.RecurrenceInterval is null or > 0, "recurrenceInterval");
-        Check((snapshot.RecurrenceInterval is null) == (snapshot.RecurrenceUnit is null) && snapshot.RecurrenceUnit is null or "Week" or "Month" or "Year", "recurrenceUnit");
+        Check((snapshot.RecurrenceInterval is null) == (snapshot.RecurrenceUnit is null) && (snapshot.RecurrenceUnit is null || Enum.IsDefined(snapshot.RecurrenceUnit.Value)), "recurrenceUnit");
         Check(snapshot.Groups is { Count: > 0 }, "groups");
         var categories = new HashSet<Guid>(); var groups = new HashSet<Guid>(); var details = new HashSet<Guid>(); var regular = false;
         for (var i = 0; i < snapshot.Groups!.Count; i++)
@@ -87,7 +87,7 @@ public sealed class ReceiptWriteRequest
                 var row = group.Details[j]; var field = $"{path}.details[{j}]"; Check(row is not null, field);
                 if (row!.DetailId is Guid detailId) { ReceiptQueries.Id(detailId, field + ".detailId"); Check(details.Add(detailId), field + ".detailId"); }
                 ValidateDetail(row, field, saving: true);
-                regular |= row.OccurrenceType == "Regular";
+                regular |= row.OccurrenceType == OccurrenceType.Regular;
             }
         }
         Check(snapshot.RecurrenceInterval is null || regular, "groups");
@@ -109,8 +109,8 @@ public sealed class ReceiptWriteRequest
         else
             Check(row.Name is { Length: <= 100 }, field + ".name");
         Check(row.Quantity > 0, field + ".quantity"); Check(row.DiscountRate is >= 0 and <= 100, field + ".discountRate");
-        Check(ReceiptExpenseType.IsKnown(row.ExpenseType), field + ".expenseType");
-        Check(row.OccurrenceType is "Regular" or "Irregular" or "Temporary", field + ".occurrenceType");
+        Check(Enum.IsDefined(row.ExpenseType), field + ".expenseType");
+        Check(Enum.IsDefined(row.OccurrenceType), field + ".occurrenceType");
         Check(row.PersonIds is not null, field + ".personIds"); var people = new HashSet<Guid>();
         for (var k = 0; k < row.PersonIds!.Count; k++) { var person = row.PersonIds[k]; ReceiptQueries.Id(person, field + $".personIds[{k}]"); Check(people.Add(person), field + $".personIds[{k}]"); }
     }

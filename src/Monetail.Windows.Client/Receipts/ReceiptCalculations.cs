@@ -33,14 +33,14 @@ public static class ReceiptCalculations
         ArgumentNullException.ThrowIfNull(editor);
         var header = editor.Header;
         return new(Required(header.TransactionAt, "transactionAt"), header.ShopName, header.ShopLocation,
-            Required(header.TaxInclusionMode, "taxInclusionMode"), header.TaxRoundingMode!, header.RecurrenceInterval, header.RecurrenceUnit,
+            Required(header.TaxInclusionMode, "taxInclusionMode"), header.TaxRoundingMode ?? (TaxRoundingMode)(-1), header.RecurrenceInterval, header.RecurrenceUnit,
             editor.Groups.Select((group, i) => new ReceiptCalculationGroup(group.CategoryId, group.Details.Select((row, j) =>
             {
                 var value = row.Values; var path = $"groups[{i}].details[{j}]";
                 if (!value.Tax.IsSelected) throw new ReceiptInputException(path + ".taxRate", "税率を選択してください。");
                 return new ReceiptCalculationDetail(value.Name, Required(value.UnitPrice, path + ".unitPrice"), Required(value.Quantity, path + ".quantity"),
                     Required(value.DiscountAmount, path + ".discountAmount"), Required(value.DiscountRate, path + ".discountRate"),
-                    value.Tax.Rate, value.ExpenseType, value.OccurrenceType, group.Order(j, group.IsOriginalOrder));
+                    value.Tax.Rate, value.ExpenseType ?? (ExpenseType)(-1), value.OccurrenceType ?? (OccurrenceType)(-1), group.Order(j, group.IsOriginalOrder));
             }).ToArray())).ToArray());
     }
     private static T Required<T>(T? value, string field) where T : struct => value ?? throw new ReceiptInputException(field, "入力してください。");

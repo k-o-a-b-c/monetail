@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Presentation.Management;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -76,7 +77,7 @@ public partial class App
         fixture.LedgerPermissions = ledger => ledger with { MyPersonId = father.PersonId };
         fixture.PeopleHandler = (_, _) => Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
         {
-            Content = System.Net.Http.Json.JsonContent.Create(new PeopleInfo([mother, father, child], father.PersonId, "Admin", Guid.NewGuid()))
+            Content = System.Net.Http.Json.JsonContent.Create(new PeopleInfo([mother, father, child], father.PersonId, LedgerRole.Admin, Guid.NewGuid()), options: BusinessJson)
         });
         var root = await OpenSyntheticWindow(fixture);
         await StartSyntheticAsync();

@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Authentication;
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -34,7 +35,7 @@ public sealed partial class ManagementViewModel : ObservableObject, IDisposable
     public bool HasAccount => !Context.IsSuspended;
     public bool PeopleEnabled => people?.CanView ?? Context.Permissions?.CurrentRole is not null;
     public bool CategoriesEnabled => categories?.CanView ?? Context.Permissions?.CurrentRole is not null;
-    public bool ParticipantsVisible => participants?.CanManage ?? Context.Permissions?.CurrentRole == "Admin";
+    public bool ParticipantsVisible => participants?.CanManage ?? Context.Permissions?.CurrentRole == LedgerRole.Admin;
     public PeopleManagementViewModel People => people ??= Observe(new PeopleManagementViewModel(Context));
     public CategoriesManagementViewModel Categories => categories ??= Observe(new CategoriesManagementViewModel(Context));
     public PaymentMethodsManagementViewModel Payments => payments ??= Observe(new PaymentMethodsManagementViewModel(Context));
@@ -96,7 +97,7 @@ public sealed partial class ManagementViewModel : ObservableObject, IDisposable
     }
     public void DropInaccessibleParticipants()
     {
-        if (Context.Permissions is { CurrentRole: not "Admin" } && SelectedSection != ManagementSection.Participants)
+        if (Context.Permissions is { CurrentRole: not LedgerRole.Admin } && SelectedSection != ManagementSection.Participants)
             participants?.DropAdminData();
     }
     public ConnectionSettingsViewModel CreateConnectionSettings() => new(ApiEndpoint.Parse(Context.Origin), connect);

@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Net;
@@ -73,7 +74,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     }
 
     public event Func<Task>? EditorRequested;
-    public bool IsAdmin => Context.Permissions?.CurrentRole == "Admin";
+    public bool IsAdmin => Context.Permissions?.CurrentRole == LedgerRole.Admin;
     public PeopleInfo? People { get; private set; }
     public ObservableCollection<PaymentGroup> Groups { get; } = [];
     public PersonRow[] Owners { get; private set; } = [];
@@ -88,7 +89,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     public Guid OrderOwner { get; private set; }
 
     public string OwnerLabel(Guid owner) => People?.People.FirstOrDefault(p => p.PersonId == owner)?.Name ?? "人物情報を確認できません";
-    public bool CanManageOwner(Guid owner) => Info?.OwnerOrderRevisions.Any(p => p.OwnerPersonId == owner) == true && (IsAdmin || Context.Permissions?.CurrentRole == "Editor" && Context.Permissions?.MyPersonId == owner);
+    public bool CanManageOwner(Guid owner) => Info?.OwnerOrderRevisions.Any(p => p.OwnerPersonId == owner) == true && (IsAdmin || Context.Permissions?.CurrentRole == LedgerRole.Editor && Context.Permissions?.MyPersonId == owner);
     partial void OnSelectedOwnerChanged(PersonRow? value) => NotifyState();
     public bool CanView => Context.Permissions?.CurrentRole is not null;
 
@@ -238,7 +239,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         Creation = null;
         creationUncertain = false;
         editorDenied = false;
-        SelectedOwner = person is null && Context.Permissions?.CurrentRole == "Editor"
+        SelectedOwner = person is null && Context.Permissions?.CurrentRole == LedgerRole.Editor
             ? Owners.FirstOrDefault(row => row.Person.PersonId == Context.Permissions?.MyPersonId) : null;
         Operation = deletion ? ManagementEditorOperation.Delete : person is null ? ManagementEditorOperation.Create : ManagementEditorOperation.Edit;
         Name = person?.Name ?? "";

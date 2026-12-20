@@ -1,3 +1,4 @@
+using Monetail.Domain.Receipts;
 using System.Globalization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -58,15 +59,15 @@ public partial class App
         Find<TextBox>(root, "ReceiptMemo").Text = "レシートメモ";
         var tax = Find<RadioButton>(root, "ReceiptTaxIncluded");
         tax.IsChecked = true;
-        await Wait(() => editor.Header.TaxInclusionMode == 0);
+        await Wait(() => editor.Header.TaxInclusionMode == TaxInclusionMode.Inclusive);
         Check(tax.Content.ToString() == "税込", "税込表示はAPIの0と一致");
         Find<RadioButton>(root, "ReceiptTaxExcluded").IsChecked = true;
         Find<RadioButton>(root, "ReceiptTaxHalfUp").IsChecked = true;
         Find<ComboBox>(root, "ReceiptEditorPayment").SelectedIndex = 0;
         Find<TextBox>(root, "ReceiptInterval").Text = "2";
         Find<ComboBox>(root, "ReceiptUnit").SelectedIndex = 1;
-        await Wait(() => editor.Header.RecurrenceInterval == 2 && editor.Header.TaxRoundingMode == "half_up" && editor.Header.PaymentMethodId is not null);
-        Check(editor.Header.TaxInclusionMode == 1 && Find<RadioButton>(root, "ReceiptTaxExcluded").IsChecked == true && editor.Header.RecurrenceUnit == "Month" &&
+        await Wait(() => editor.Header.RecurrenceInterval == 2 && editor.Header.TaxRoundingMode == TaxRoundingMode.HalfUp && editor.Header.PaymentMethodId is not null);
+        Check(editor.Header.TaxInclusionMode == TaxInclusionMode.Exclusive && Find<RadioButton>(root, "ReceiptTaxExcluded").IsChecked == true && editor.Header.RecurrenceUnit == RecurrenceUnit.Month &&
             editor.Header.ShopName == "親情報" && editor.Header.ShopLocation == "所在地" && editor.Header.Memo == "レシートメモ", "親情報・税設定・周期の変更をHeaderへ反映");
         var time = Find<TimeInputBox>(root, "ReceiptTime");
         time.Text = "９１５";

@@ -12,8 +12,8 @@ public sealed class ReceiptCalculationTests
 {
     private static readonly Guid Category = Guid.Parse("11111111-1111-4111-8111-111111111111");
     private static readonly DateTime At = new(2026, 11, 10, 12, 34, 56);
-    private static ReceiptDetailSnapshot Detail(int price, decimal? rate = 10m) => new(Guid.NewGuid(), 0, "明細", price, 1, 0, 0, rate, "Variable", "Irregular", null, []);
-    private static ReceiptSnapshot Snapshot(params ReceiptDetailSnapshot[] rows) => new(At, " 店舗 ", null, Guid.NewGuid(), 1, "floor", null, null, null, [new(Guid.NewGuid(), Category, null, rows)]);
+    private static ReceiptDetailSnapshot Detail(int price, decimal? rate = 10m) => new(Guid.NewGuid(), 0, "明細", price, 1, 0, 0, rate, ExpenseType.Variable, OccurrenceType.Irregular, null, []);
+    private static ReceiptSnapshot Snapshot(params ReceiptDetailSnapshot[] rows) => new(At, " 店舗 ", null, Guid.NewGuid(), TaxInclusionMode.Exclusive, TaxRoundingMode.Floor, null, null, null, [new(Guid.NewGuid(), Category, null, rows)]);
 
     [Fact]
     public void ClientUsesTheSameCalculationAssemblyForEveryLegacyParityInput()
@@ -30,16 +30,16 @@ public sealed class ReceiptCalculationTests
                     Detail(d.GetProperty("price").GetInt32(), d.GetProperty("taxable").GetBoolean() ? g.GetProperty("rate").GetDecimal() : null) with {
                         Name = "item", DisplayOrder = j, Quantity = d.GetProperty("quantity").GetInt32(), DiscountAmount = LegacyFixtureDiscountAmount(d),
                         DiscountRate = decimal.Parse(d.GetProperty("discountRate").GetString()!, CultureInfo.InvariantCulture) }).ToArray())).ToArray();
-            var snapshot = Snapshot() with { TransactionAt = new(2026, 11, 12, 12, 0, 0), ShopName = "test", TaxInclusionMode = row.GetProperty("inclusion").GetInt32(), TaxRoundingMode = row.GetProperty("rounding").GetString()!, Groups = groups };
+            var snapshot = Snapshot() with { TransactionAt = new(2026, 11, 12, 12, 0, 0), ShopName = "test", TaxInclusionMode = (TaxInclusionMode)row.GetProperty("inclusion").GetInt32(), TaxRoundingMode = row.GetProperty("rounding").GetString() == "floor" ? TaxRoundingMode.Floor : TaxRoundingMode.HalfUp, Groups = groups };
             // APIの旧VB照合と同じfixtureから期待入力を直接組み立て、変換漏れも検出する。
             var input = new ReceiptCalculationInput(new DateTime(2026, 11, 12, 12, 0, 0), "test", null,
-                row.GetProperty("inclusion").GetInt32(), row.GetProperty("rounding").GetString()!, null, null,
+                (TaxInclusionMode)row.GetProperty("inclusion").GetInt32(), row.GetProperty("rounding").GetString() == "floor" ? TaxRoundingMode.Floor : TaxRoundingMode.HalfUp, null, null,
                 row.GetProperty("groups").EnumerateArray().Select((g, i) => new ReceiptCalculationGroup(
                     Guid.Parse($"00000000-0000-0000-0000-{i + 1:D12}"), g.GetProperty("details").EnumerateArray().Select((d, j) =>
                         new ReceiptCalculationDetail("item", d.GetProperty("price").GetInt64(), d.GetProperty("quantity").GetInt64(),
                             LegacyFixtureDiscountAmount(d), decimal.Parse(d.GetProperty("discountRate").GetString()!, CultureInfo.InvariantCulture),
                             d.GetProperty("taxable").GetBoolean() ? g.GetProperty("rate").GetDecimal() : null,
-                            "Variable", "Irregular", j)).ToArray())).ToArray());
+                            ExpenseType.Variable, OccurrenceType.Irregular, j)).ToArray())).ToArray());
             Assert.Equal(JsonSerializer.Serialize(input), JsonSerializer.Serialize(ReceiptCalculations.FromSnapshot(snapshot)));
             var before = JsonSerializer.Serialize(snapshot);
             var expected = ReceiptCalculator.Calculate(input); var actual = ReceiptCalculations.Calculate(snapshot);
@@ -55,7 +55,7 @@ public sealed class ReceiptCalculationTests
     [InlineData("floor", 4, -2, 5)] [InlineData("half_up", 4, -1, 6)]
     public void SignedTotalsAndReferenceAmountsKeepFixedExpectations(string mode, int total, int income, int expense)
     {
-        var result = ReceiptCalculations.Calculate(Snapshot(Detail(5), Detail(-1)) with { TaxRoundingMode = mode });
+        var result = ReceiptCalculations.Calculate(Snapshot(Detail(5), Detail(-1)) with { TaxRoundingMode = mode == "floor" ? TaxRoundingMode.Floor : TaxRoundingMode.HalfUp });
         Assert.Equal(total, result.TotalAmount); Assert.Equal(income, result.IncomeAmount); Assert.Equal(expense, result.ExpenseAmount);
         Assert.NotEqual(result.TotalAmount, result.Groups[0].Details.Sum(d => d.TotalAmount));
     }

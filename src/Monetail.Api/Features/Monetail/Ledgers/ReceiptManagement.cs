@@ -1,3 +1,5 @@
+using Monetail.Domain.Receipts;
+using Monetail.Domain.Ledgers;
 using SharedReceiptValidation = Monetail.Domain.Receipts.ReceiptValidation;
 using ParsedReceipt = Monetail.Domain.Receipts.ParsedReceipt;
 using System.Globalization;
@@ -38,10 +40,11 @@ public sealed partial class LedgerManagementService
             if (old is not null) await ReceiptPaymentAccessAsync(ledger, old.Root.PaymentMethodId, owners, actor, token);
             await ReceiptPaymentAccessAsync(ledger, input.PaymentMethodId, owners, actor, token);
             input.ValidateSavedText();
+            var calculation = input.ToCalculationInput();
             ParsedReceipt parsed;
             try
             {
-                parsed = SharedReceiptValidation.Parse(input.Calculation);
+                parsed = SharedReceiptValidation.Parse(calculation);
             }
             catch (ReceiptValidationException error)
             {
@@ -49,11 +52,11 @@ public sealed partial class LedgerManagementService
             }
             if (old is not null && old.Root.Revision != input.Revision)
                 throw await ReceiptConflictAsync(old, owners, actor, token);
-            var amounts = (await ValidateReceiptMastersAsync(ledger, input, old, parsed, calculate: true, token))!;
+            var amounts = (await ValidateReceiptMastersAsync(ledger, input, calculation, old, parsed, calculate: true, token))!;
             ValidateReceiptIds(input, old);
-            var inclusion = parsed.TaxInclusionMode == 0 ? TaxInclusionMode.Inclusive : TaxInclusionMode.Exclusive;
-            var rounding = parsed.TaxRoundingMode == "floor" ? TaxRoundingMode.Floor : TaxRoundingMode.HalfUp;
-            var recurrence = input.Calculation.RecurrenceUnit is { } unit ? Enum.Parse<RecurrenceUnit>(unit) : (RecurrenceUnit?)null;
+            var inclusion = parsed.TaxInclusionMode;
+            var rounding = parsed.TaxRoundingMode;
+            var recurrence = calculation.RecurrenceUnit;
             var key = id ?? ReceiptId();
             var changed = old is null || !ReceiptUnchanged(input, parsed, old, inclusion, rounding, recurrence);
             await RequireMemberAsync(ledger, actor, Permission, token);
@@ -62,10 +65,10 @@ public sealed partial class LedgerManagementService
                 var createdAt = Now;
                 context.Add(new LedgerReceipt
                 {
-                    LedgerId = ledger, Id = key, TransactionAt = parsed.TransactionAt, ShopName = input.Calculation.ShopName,
-                    ShopLocation = input.Calculation.ShopLocation, PaymentMethodId = input.PaymentMethodId,
+                    LedgerId = ledger, Id = key, TransactionAt = parsed.TransactionAt, ShopName = input.ShopName,
+                    ShopLocation = input.ShopLocation, PaymentMethodId = input.PaymentMethodId,
                     TaxInclusionMode = inclusion, TaxRoundingMode = rounding,
-                    RecurrenceInterval = (int?)input.Calculation.RecurrenceInterval, RecurrenceUnit = recurrence,
+                    RecurrenceInterval = (int?)input.RecurrenceInterval, RecurrenceUnit = recurrence,
                     TotalAmount = amounts.TotalAmount, Memo = input.Memo, Revision = Version(),
                     CreatedByAuthUserId = actor.AuthUserId, UpdatedByAuthUserId = actor.AuthUserId,
                     CreatedAtUtc = createdAt, UpdatedAtUtc = createdAt
@@ -78,9 +81,9 @@ public sealed partial class LedgerManagementService
                 var revision = Version();
                 var count = await context.Set<LedgerReceipt>().Where(row => row.LedgerId == ledger && row.Id == key && row.Revision == input.Revision)
                     .ExecuteUpdateAsync(set => set.SetProperty(row => row.TransactionAt, parsed.TransactionAt)
-                        .SetProperty(row => row.ShopName, input.Calculation.ShopName).SetProperty(row => row.ShopLocation, input.Calculation.ShopLocation)
+                        .SetProperty(row => row.ShopName, input.ShopName).SetProperty(row => row.ShopLocation, input.ShopLocation)
                         .SetProperty(row => row.PaymentMethodId, input.PaymentMethodId).SetProperty(row => row.TaxInclusionMode, inclusion)
-                        .SetProperty(row => row.TaxRoundingMode, rounding).SetProperty(row => row.RecurrenceInterval, (int?)input.Calculation.RecurrenceInterval)
+                        .SetProperty(row => row.TaxRoundingMode, rounding).SetProperty(row => row.RecurrenceInterval, (int?)input.RecurrenceInterval)
                         .SetProperty(row => row.RecurrenceUnit, recurrence).SetProperty(row => row.Memo, input.Memo)
                         .SetProperty(row => row.TotalAmount, amounts.TotalAmount).SetProperty(row => row.Revision, revision)
                         .SetProperty(row => row.UpdatedByAuthUserId, actor.AuthUserId).SetProperty(row => row.UpdatedAtUtc, now), token);
@@ -104,7 +107,7 @@ public sealed partial class LedgerManagementService
             }
             // 記録INSERTのトリガー等を含め、確定前にも最新マスタ・本人対応を照合する。
             await ReceiptPaymentAccessAsync(ledger, input.PaymentMethodId, owners, actor, token);
-            await ValidateReceiptMastersAsync(ledger, input, old, parsed, calculate: false, token);
+            await ValidateReceiptMastersAsync(ledger, input, calculation, old, parsed, calculate: false, token);
             return new ReceiptWriteResult(id is null ? 201 : 204, key);
         }, token);
     }

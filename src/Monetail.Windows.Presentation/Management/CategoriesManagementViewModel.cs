@@ -1,3 +1,5 @@
+using Monetail.Domain.Masters;
+using Monetail.Domain.Ledgers;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Net;
@@ -82,7 +84,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     }
 
     public event Func<Task>? EditorRequested;
-    public bool IsAdmin => Info is not null && Context.Permissions?.CurrentRole == "Admin";
+    public bool IsAdmin => Info is not null && Context.Permissions?.CurrentRole == LedgerRole.Admin;
     public bool CanView => Context.Permissions?.CurrentRole is not null;
 
     public bool HasEditor => Operation != ManagementEditorOperation.None;
@@ -97,7 +99,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     public string DeleteNotice => $"「{Editing?.Name}」を削除しますか。参照がある科目は削除できません。";
 
     public string LatestName => Latest?.Name ?? "";
-    public string LatestIncome => CategoryRow.IncomeLabel(Latest?.IncomeExpense ?? "");
+    public string LatestIncome => CategoryRow.IncomeLabel(Latest?.IncomeExpense);
     public string LatestTax => CategoryRow.TaxLabel(Latest?.TaxCategoryCode ?? "");
     public string LatestFrom => DateTimeInput.FormatDate(Latest?.ValidFrom);
     public string LatestTo => DateTimeInput.FormatDate(Latest?.ValidTo);
@@ -200,7 +202,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
         Creation = null;
         creationUncertain = false;
         editorDenied = false;
-        Income = person?.IncomeExpense ?? "Expense";
+        Income = person?.IncomeExpense.ToString() ?? nameof(IncomeExpenseKind.Expense);
         Tax = person?.TaxCategoryCode ?? "Standard";
         Operation = deletion ? ManagementEditorOperation.Delete : person is null ? ManagementEditorOperation.Create : ManagementEditorOperation.Edit;
         Name = person?.Name ?? "";
@@ -222,7 +224,12 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
         {
             try
             {
-                input = new(Name, Income, Tax, from, to);
+                input = new(Name, Income switch
+                {
+                    nameof(IncomeExpenseKind.Income) => IncomeExpenseKind.Income,
+                    nameof(IncomeExpenseKind.Expense) => IncomeExpenseKind.Expense,
+                    _ => (IncomeExpenseKind)(-1)
+                }, Tax, from, to);
             }
             catch (CategoryInputException error)
             {
@@ -325,7 +332,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
             return;
         Editing = latest;
         Name = latest.Name;
-        Income = latest.IncomeExpense;
+        Income = latest.IncomeExpense.ToString();
         Tax = latest.TaxCategoryCode;
         FromText = DateTimeInput.FormatDate(latest.ValidFrom);
         ToText = DateTimeInput.FormatDate(latest.ValidTo);

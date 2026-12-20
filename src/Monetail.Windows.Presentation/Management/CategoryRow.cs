@@ -1,3 +1,4 @@
+using Monetail.Domain.Masters;
 using Monetail.Windows.Client.Input;
 using Monetail.Windows.Client.Transport;
 
@@ -11,10 +12,10 @@ public sealed class CategoryRow(CategoryInfo category)
     public string ValidFrom => DateTimeInput.FormatDate(Category.ValidFrom);
     public string ValidTo => DateTimeInput.FormatDate(Category.ValidTo);
 
-    public static string IncomeLabel(string code) => code switch
+    public static string IncomeLabel(IncomeExpenseKind? code) => code switch
     {
-        "Income" => "収入",
-        "Expense" => "支出",
+        IncomeExpenseKind.Income => "収入",
+        IncomeExpenseKind.Expense => "支出",
         _ => ""
     };
     public static string TaxLabel(string code) => code switch

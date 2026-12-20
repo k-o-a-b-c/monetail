@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Domain.Text;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -74,7 +75,7 @@ public sealed partial class TransferEditorViewModel(
     public bool HasUnknownWrite => PendingRequest is not null && IsUnknown;
     public bool CanRetryPendingWrite => !Availability.RecoveryBlocked && !IsStopped && Availability.HasAccount &&
         PendingRequest is not null && (IsUnknown ? CanReplayUnknown && Editor.ReadOnlyReason != TransferReadOnlyReason.NotFound : !Editor.IsReadOnly && RetryAfterLogin);
-    private bool CanReplayUnknown => Permissions?.CurrentRole is "Admin" or "Editor";
+    private bool CanReplayUnknown => Permissions?.CurrentRole is LedgerRole.Admin or LedgerRole.Editor;
     private PeoplePermissions? Permissions => Context is { } context ? context.Api.LedgerPermissions(context.LedgerId) : null;
     public bool ShowSave => !(Editor.IsReadOnly || IsStopped) || IsUnknown;
     public bool ShowExistingActions => Editor.IsExisting && !Editor.IsReadOnly && !IsStopped;

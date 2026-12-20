@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Http.Json;
@@ -10,7 +11,7 @@ public sealed record PaymentMethodInfo(Guid PaymentMethodId, Guid OwnerPersonId,
     DateOnly? ValidFrom, DateOnly? ValidTo, Guid Revision);
 public sealed record PaymentOwnerOrderInfo(Guid OwnerPersonId, Guid OrderRevision);
 public sealed record PaymentMethodsInfo(PaymentMethodInfo[] PaymentMethods, PaymentOwnerOrderInfo[] OwnerOrderRevisions,
-    Guid? MyPersonId, string CurrentRole);
+    Guid? MyPersonId, LedgerRole CurrentRole);
 public sealed record PaymentMethodCreationInfo(Guid PaymentMethodId, PaymentMethodsInfo State);
 public sealed record PaymentMethodOrderInfo(Guid OwnerPersonId, Guid OrderRevision, PaymentMethodInfo[] PaymentMethods);
 
@@ -129,7 +130,7 @@ public sealed partial class MonetailApiClient
     {
         if (json.ValueKind != JsonValueKind.Object || !json.TryGetProperty("paymentMethods", out var rows) || rows.ValueKind != JsonValueKind.Array ||
             !json.TryGetProperty("ownerOrderRevisions", out var owners) || owners.ValueKind != JsonValueKind.Array ||
-            String(json, "currentRole") is not ("Admin" or "Editor" or "Viewer") || !json.TryGetProperty("myPersonId", out var mine)) throw new ApiConnectionException();
+            !TryReadEnum<LedgerRole>(String(json, "currentRole"), out var currentRole) || !json.TryGetProperty("myPersonId", out var mine)) throw new ApiConnectionException();
         var payments = rows.EnumerateArray().Select(ReadPayment).ToArray();
         var versions = owners.EnumerateArray().Select(p => p.ValueKind == JsonValueKind.Object
             ? new PaymentOwnerOrderInfo(ReadUuidProperty(p, "ownerPersonId"), ReadUuidProperty(p, "orderRevision")) : throw new ApiConnectionException()).ToArray();
@@ -138,7 +139,7 @@ public sealed partial class MonetailApiClient
         if (ownerIds.Count != versions.Length || payments.Select(p => p.PaymentMethodId).Distinct().Count() != payments.Length ||
             payments.Any(p => !ownerIds.Contains(p.OwnerPersonId)) || myId is not null && !ownerIds.Contains(myId.Value)) throw new ApiConnectionException();
         // API配列順と有効期間外の行・0件人物の版をそのまま保持し、表示時の絞り込みは行わない。
-        return new(payments, versions, myId, String(json, "currentRole")!);
+        return new(payments, versions, myId, currentRole);
     }
     private static PaymentMethodInfo ReadPayment(JsonElement json)
     {

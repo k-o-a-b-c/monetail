@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
 
@@ -6,9 +7,9 @@ namespace Monetail.Windows.Client.Transfers;
 /// <summary>画面用の既存マスタ判定。保存確定時の最終検証はAPIが行う。</summary>
 public static class TransferEditorRules
 {
-    public static bool CanCreate(PeoplePermissions? permissions) => permissions?.CurrentRole == "Admin" || permissions is { CurrentRole: "Editor", MyPersonId: not null };
+    public static bool CanCreate(PeoplePermissions? permissions) => permissions?.CurrentRole == LedgerRole.Admin || permissions is { CurrentRole: LedgerRole.Editor, MyPersonId: not null };
     public static bool CanUse(PeoplePermissions? permissions, PaymentMethodsInfo methods, Guid paymentId) => methods.PaymentMethods.FirstOrDefault(p => p.PaymentMethodId == paymentId) is { } payment &&
-        (permissions?.CurrentRole == "Admin" || permissions?.CurrentRole == "Editor" && permissions.MyPersonId == payment.OwnerPersonId);
+        (permissions?.CurrentRole == LedgerRole.Admin || permissions?.CurrentRole == LedgerRole.Editor && permissions.MyPersonId == payment.OwnerPersonId);
     public static bool IsActive(DateOnly day, DateOnly? from, DateOnly? to) => (from is null || from <= day) && (to is null || day <= to);
     public static void Validate(TransferSnapshot snapshot, PeopleInfo people, PaymentMethodsInfo methods, PeoplePermissions? permissions)
     {

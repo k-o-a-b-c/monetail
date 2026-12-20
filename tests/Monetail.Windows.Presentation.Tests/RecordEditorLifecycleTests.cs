@@ -1,3 +1,6 @@
+using Monetail.Domain.Masters;
+using Monetail.Domain.Receipts;
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Http.Json;
@@ -289,7 +292,7 @@ public sealed class RecordEditorLifecycleTests
         model.LoadDetailInput();
         var input = model.DetailInput;
         var draft = model.Editor.Draft;
-        model.UpdateHeader("2026/", "9:", "店", "", "保持", f.From, 0, "floor", "", "Month");
+        model.UpdateHeader("2026/", "9:", "店", "", "保持", f.From, 0, TaxRoundingMode.Floor, "", "Month");
         Assert.Null(model.ConfirmedDate);
         var reads = f.Reads.Count;
         model.SuspendForAuthentication();
@@ -321,12 +324,12 @@ public sealed class RecordEditorLifecycleTests
         var model = await ReceiptEditorViewModel.OpenAsync(f.Context, null, default);
         var api = f.Context.Api;
         var ledger = f.Context.LedgerId;
-        api.Masters.ConfirmPermissions(api.Masters.Capture(), ledger, new("Viewer", f.Person), default);
+        api.Masters.ConfirmPermissions(api.Masters.Capture(), ledger, new(LedgerRole.Viewer, f.Person), default);
         model.RefreshPermissions(api.CachedPayments(ledger));
         Assert.True(model.IsReadOnly);
 
         model.SuspendForAuthentication();
-        api.Masters.ConfirmPermissions(api.Masters.Capture(), ledger, new("Admin", f.Person), default);
+        api.Masters.ConfirmPermissions(api.Masters.Capture(), ledger, new(LedgerRole.Admin, f.Person), default);
         Assert.True(await model.LoadRecoveryMastersAsync(default));
         Assert.True(model.IsReadOnly);
         Assert.Equal("編集権限がなくなったため、保存できません", model.RecoveryMessage);
@@ -364,7 +367,7 @@ public sealed class RecordEditorLifecycleTests
         f.DelayTax = null;
         response.SetResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
         var api = f.NewApi();
-        api.Masters.ConfirmPermissions(api.Masters.Capture(), f.Context.LedgerId, new("Admin", f.Person), default);
+        api.Masters.ConfirmPermissions(api.Masters.Capture(), f.Context.LedgerId, new(LedgerRole.Admin, f.Person), default);
         f.Context.Rebind(api);
         Assert.True(await model.LoadRecoveryMastersAsync(default));
         Assert.False(model.IsReadOnly);
@@ -389,7 +392,7 @@ public sealed class RecordEditorLifecycleTests
 
         Assert.True(receipt.IsReadOnly);
         Assert.True(transfer.Editor.IsReadOnly);
-        Assert.Equal(role, f.Context.Api.LedgerPermissions(f.Context.LedgerId)?.CurrentRole);
+        Assert.Equal(role, f.Context.Api.LedgerPermissions(f.Context.LedgerId)?.CurrentRole?.ToString());
         Assert.Equal(mapped ? f.Person : (Guid?)null, f.Context.Api.LedgerPermissions(f.Context.LedgerId)?.MyPersonId);
     }
 
@@ -438,7 +441,7 @@ public sealed class RecordEditorLifecycleTests
                 {
                     PermissionReads++;
                     return PermissionStatus == HttpStatusCode.OK
-                        ? Json(new LedgerInfo(ledger, "家計簿", PaymentRole, Guid.NewGuid().ToString(), PaymentMapped ? Person : null))
+                        ? Json(new LedgerInfo(ledger, "家計簿", Enum.Parse<LedgerRole>(PaymentRole), Guid.NewGuid().ToString(), PaymentMapped ? Person : null))
                         : new(PermissionStatus);
                 }
                 Reads.Add(path);
@@ -449,7 +452,7 @@ public sealed class RecordEditorLifecycleTests
                 if (path.EndsWith("/payment-methods"))
                     return Json(Payments());
                 if (path.EndsWith("/categories"))
-                    return Json(new CategoriesInfo([new(Category, "科目", "Expense", "Exempt", null, null, 0, Guid.NewGuid())], Guid.NewGuid(), PaymentRole));
+                    return Json(new CategoriesInfo([new(Category, "科目", IncomeExpenseKind.Expense, "Exempt", null, null, 0, Guid.NewGuid())], Guid.NewGuid(), Enum.Parse<LedgerRole>(PaymentRole)));
                 if (path.EndsWith("/tax-rates"))
                     return Json(new
                     {
@@ -458,14 +461,14 @@ public sealed class RecordEditorLifecycleTests
                 throw new InvalidOperationException(path);
             }, () => DelayTax));
             var api = NewApi();
-            api.Masters.ConfirmPermissions(api.Masters.Capture(), ledger, new("Admin", Person), default);
+            api.Masters.ConfirmPermissions(api.Masters.Capture(), ledger, new(LedgerRole.Admin, Person), default);
             Context = new(api, ledger, Guid.NewGuid(), endpoint.Value, default);
         }
         internal MonetailApiClient NewApi() =>
             new(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, new Tokens()), http);
 
-        private PeopleInfo People() => new([new(Person, "本人", null, null, 0, Guid.NewGuid())], PaymentMapped ? Person : null, PaymentRole, Guid.NewGuid());
-        private PaymentMethodsInfo Payments() => new([new(From, Person, "現金", 0, null, null, Guid.NewGuid()), new(To, Person, "銀行", 1, null, null, Guid.NewGuid())], [new(Person, Guid.NewGuid())], PaymentMapped ? Person : null, PaymentRole);
+        private PeopleInfo People() => new([new(Person, "本人", null, null, 0, Guid.NewGuid())], PaymentMapped ? Person : null, Enum.Parse<LedgerRole>(PaymentRole), Guid.NewGuid());
+        private PaymentMethodsInfo Payments() => new([new(From, Person, "現金", 0, null, null, Guid.NewGuid()), new(To, Person, "銀行", 1, null, null, Guid.NewGuid())], [new(Person, Guid.NewGuid())], PaymentMapped ? Person : null, Enum.Parse<LedgerRole>(PaymentRole));
         internal TransferEditorViewModel Transfer()
         {
             var model = new TransferEditorViewModel(TransferEditorState.Edit(Saved), static () => new(false, false, false, false, true),
@@ -476,7 +479,7 @@ public sealed class RecordEditorLifecycleTests
             model.UpdateMasters(People(), Payments());
             return model;
         }
-        private static HttpResponseMessage Json(object value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
+        private static HttpResponseMessage Json(object value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value, options: ManagementTestContext.BusinessJson) };
         public void Dispose() => http.Dispose();
         private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> send,
             Func<Func<Task<HttpResponseMessage>>?> delayTax) : HttpMessageHandler

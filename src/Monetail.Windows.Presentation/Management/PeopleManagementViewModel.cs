@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Net;
@@ -85,7 +86,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     }
 
     public event Func<Task>? EditorRequested;
-    public bool IsAdmin => Context.Permissions?.CurrentRole == "Admin";
+    public bool IsAdmin => Context.Permissions?.CurrentRole == LedgerRole.Admin;
     public bool CanView => Context.Permissions?.CurrentRole is not null;
     public bool HasEditor => Operation != ManagementEditorOperation.None;
     public bool IsDeleting => Operation == ManagementEditorOperation.Delete;

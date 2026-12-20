@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Presentation.Management;
 using System.Net;
 using System.Net.Http.Json;
@@ -33,7 +34,7 @@ public partial class App
                 Check(ids.Length == rows.Length && ids.ToHashSet().SetEquals(rows.Select(r => r.PersonId)), "人物全件並び替えは期間外も含める");
                 rows = ids.Select((id, i) => rows.Single(r => r.PersonId == id) with { DisplayOrder = i }).ToArray(); orderRevision = Guid.NewGuid();
             }
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new PeopleInfo(rows, mine, "Admin", orderRevision)) };
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new PeopleInfo(rows, mine, LedgerRole.Admin, orderRevision), options: BusinessJson) };
         };
         var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync(); await InvokeAsync(() => Find<Button>(root, "SettingsButton"));
         ListView list() => Find<ListView>(root, "PeopleList"); await Wait(() => list().Items.Count == 2);

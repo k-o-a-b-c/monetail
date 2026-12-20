@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Http.Json;
@@ -13,7 +14,7 @@ public sealed class PeopleManagementViewModelTests
 {
     private static readonly PersonInfo Person = new(Guid.NewGuid(), "本人", null, null, 0, Guid.NewGuid());
     private static readonly PersonInfo Other = new(Guid.NewGuid(), "別の人物", null, null, 1, Guid.NewGuid());
-    private static readonly PeopleInfo People = new([Person, Other], Person.PersonId, "Admin", Guid.NewGuid());
+    private static readonly PeopleInfo People = new([Person, Other], Person.PersonId, LedgerRole.Admin, Guid.NewGuid());
 
     [Fact]
     public async Task SelectionCommandsAndClientValidationKeepRawInput()
@@ -108,7 +109,7 @@ public sealed class PeopleManagementViewModelTests
     [Fact]
     public async Task ResumePermissionLossPreservesEditorAndPreventsSaving()
     {
-        using var fixture = new Fixture(_ => Json(People with { CurrentRole = "Viewer", MyPersonId = null }));
+        using var fixture = new Fixture(_ => Json(People with { CurrentRole = LedgerRole.Viewer, MyPersonId = null }));
         var model = fixture.Model;
         model.Apply(People);
         model.Selected = model.Rows[0];
@@ -139,7 +140,7 @@ public sealed class PeopleManagementViewModelTests
         Assert.True(model.AddCommand.ExecutionTask!.IsCompletedSuccessfully);
     }
 
-    private static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value) };
+    private static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value, options: ManagementTestContext.BusinessJson) };
     private sealed class Fixture : IDisposable
     {
         private readonly HttpClient http;
@@ -152,10 +153,10 @@ public sealed class PeopleManagementViewModelTests
             var endpoint = ApiEndpoint.Parse("https://synthetic-api.example");
             var ledger = Guid.NewGuid();
             http = new(new Handler(request => request.RequestUri!.AbsolutePath == $"/ledgers/{ledger:N}"
-                ? Json(new LedgerInfo(ledger, "家計簿", ConfirmedRole, Guid.NewGuid().ToString(), ConfirmedPerson))
+                ? Json(new LedgerInfo(ledger, "家計簿", Enum.Parse<LedgerRole>(ConfirmedRole), Guid.NewGuid().ToString(), ConfirmedPerson))
                 : respond(request)));
             var api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, new Store()), http);
-            api.Masters.ConfirmPermissions(api.Masters.Capture(), ledger, new("Admin", Person.PersonId), default);
+            api.Masters.ConfirmPermissions(api.Masters.Capture(), ledger, new(LedgerRole.Admin, Person.PersonId), default);
             Context = new(api, ledger, "家計簿", Guid.NewGuid(), endpoint.Value, ExecuteAsync);
             Model = new(Context);
         }

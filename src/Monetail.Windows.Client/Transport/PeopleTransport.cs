@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Globalization;
@@ -8,8 +9,8 @@ using System.Text.Json;
 namespace Monetail.Windows.Client.Transport;
 
 public sealed record PersonInfo(Guid PersonId, string Name, DateOnly? ValidFrom, DateOnly? ValidTo, int DisplayOrder, Guid Revision);
-public sealed record PeopleInfo(PersonInfo[] People, Guid? MyPersonId, string CurrentRole, Guid OrderRevision);
-public sealed record PeoplePermissions(string? CurrentRole, Guid? MyPersonId);
+public sealed record PeopleInfo(PersonInfo[] People, Guid? MyPersonId, LedgerRole CurrentRole, Guid OrderRevision);
+public sealed record PeoplePermissions(LedgerRole? CurrentRole, Guid? MyPersonId);
 
 /// <summary>人物管理の業務エラー。最新情報だけを型付きで受け取り、表示文はクライアントで選ぶ。</summary>
 public sealed class PeopleRequestException(HttpStatusCode statusCode, string? code, string? field,
@@ -88,10 +89,8 @@ public sealed partial class MonetailApiClient
             if (!context.TryGetProperty("permissions", out var permission) || permission.ValueKind == JsonValueKind.Null)
                 return new(status, String(context, "code"), String(context, "field"));
             if (permission.ValueKind != JsonValueKind.Object || !permission.TryGetProperty("currentRole", out var role) ||
-                role.ValueKind != JsonValueKind.Null && (role.ValueKind != JsonValueKind.String ||
-                    role.GetString() is not ("Viewer" or "Editor" or "Admin")) ||
                 !permission.TryGetProperty("myPersonId", out var mine)) throw new ApiConnectionException();
-            var currentRole = role.ValueKind == JsonValueKind.Null ? null : role.GetString();
+            var currentRole = ReadPermissionRole(role);
             Guid? myId = mine.ValueKind == JsonValueKind.Null ? null : ReadUuid(mine);
             if (currentRole is null && myId is not null) throw new ApiConnectionException();
             return new(status, String(context, "code"), String(context, "field"), permissions: new(currentRole, myId));
@@ -109,17 +108,27 @@ public sealed partial class MonetailApiClient
         return new(status, code, field);
     }
 
+    private static LedgerRole? ReadPermissionRole(JsonElement value)
+    {
+        if (value.ValueKind == JsonValueKind.Null) return null;
+        if (value.ValueKind == JsonValueKind.String && TryReadEnum<LedgerRole>(value.GetString(), out var role)) return role;
+        throw new ApiConnectionException();
+    }
+
+    internal static bool TryReadEnum<T>(string? name, out T value) where T : struct, Enum =>
+        Enum.TryParse(name, out value) && Enum.IsDefined(value) && value.ToString() == name;
+
     private static PeopleInfo ReadPeople(JsonElement json)
     {
         if (json.ValueKind != JsonValueKind.Object || !json.TryGetProperty("people", out var rows) || rows.ValueKind != JsonValueKind.Array ||
-            String(json, "currentRole") is not ("Viewer" or "Editor" or "Admin") ||
+            !TryReadEnum<LedgerRole>(String(json, "currentRole"), out var currentRole) ||
             !json.TryGetProperty("myPersonId", out var mine)) throw new ApiConnectionException();
         var people = rows.EnumerateArray().Select(ReadPerson).ToArray();
         Guid? myId = mine.ValueKind == JsonValueKind.Null ? null : ReadUuid(mine);
         if (people.Select(row => row.PersonId).Distinct().Count() != people.Length ||
             people.Select(row => row.DisplayOrder).Distinct().Count() != people.Length ||
             myId is not null && !people.Any(row => row.PersonId == myId)) throw new ApiConnectionException();
-        return new(people, myId, String(json, "currentRole")!, ReadUuidProperty(json, "orderRevision"));
+        return new(people, myId, currentRole, ReadUuidProperty(json, "orderRevision"));
     }
 
     private static PersonInfo ReadPerson(JsonElement json)

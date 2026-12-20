@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Net;
@@ -7,7 +8,7 @@ using System.Text.Json;
 namespace Monetail.Windows.Client.Transport;
 
 /// <summary>家計簿の表示に必要な、サーバーで検証された情報を保持する。</summary>
-public sealed record LedgerInfo(Guid LedgerId, string Name, string Role, string Revision, Guid? MyPersonId);
+public sealed record LedgerInfo(Guid LedgerId, string Name, LedgerRole Role, string Revision, Guid? MyPersonId);
 
 /// <summary>通信自体は成立した家計簿操作の拒否を表す。サーバー本文は表示しない。</summary>
 public sealed class LedgerRequestException(HttpStatusCode statusCode) : DefiniteApiResponseException("家計簿の操作を完了できませんでした。")
@@ -122,7 +123,7 @@ public sealed partial class MonetailApiClient
         if (json.ValueKind != JsonValueKind.Object ||
             !Guid.TryParse(String(json, "ledgerId"), out var id) || id == Guid.Empty ||
             String(json, "name") is not { Length: > 0 and <= 100 } name || string.IsNullOrWhiteSpace(name) ||
-            String(json, "role") is not ("Viewer" or "Editor" or "Admin") ||
+            !TryReadEnum<LedgerRole>(String(json, "role"), out var role) ||
             String(json, "revision") is not { } revision || !Guid.TryParse(revision, out var version) || version == Guid.Empty ||
             !json.TryGetProperty("myPersonId", out var person))
             throw new ApiConnectionException();
@@ -134,6 +135,6 @@ public sealed partial class MonetailApiClient
                 throw new ApiConnectionException();
             myPersonId = mapped;
         }
-        return new LedgerInfo(id, name, String(json, "role")!, revision, myPersonId);
+        return new LedgerInfo(id, name, role, revision, myPersonId);
     }
 }

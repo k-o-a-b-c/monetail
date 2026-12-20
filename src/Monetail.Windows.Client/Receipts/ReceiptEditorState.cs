@@ -1,3 +1,4 @@
+using Monetail.Domain.Masters;
 using Monetail.Domain.Receipts;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
@@ -108,7 +109,7 @@ public sealed class ReceiptEditorState
     private ReceiptDetailDraft NewDraft(Guid category, IEnumerable<Guid> people)
     {
         var settings = defaults(category, Header.TransactionAt);
-        var expense = settings.IncomeExpense switch { "Income" => "Excluded", "Expense" => "Variable", _ => throw new ReceiptInputException("categoryId", "科目の収支区分を確認してください。") };
+        var expense = settings.IncomeExpense switch { IncomeExpenseKind.Income => ExpenseType.Excluded, IncomeExpenseKind.Expense => ExpenseType.Variable, _ => throw new ReceiptInputException("categoryId", "科目の収支区分を確認してください。") };
         var draft = new ReceiptDetailDraft { ExpenseType = expense, Tax = settings.Tax }; draft.PersonIds.AddRange(people); return draft;
     }
     private void SetDraft(ReceiptDetailDraft? value) { Draft = value; draftBaseline = value?.Copy(); }
@@ -124,7 +125,7 @@ public sealed class ReceiptEditorState
         var id = group.Rows.FirstOrDefault(d => d.Key == SelectedDetailKey)?.DetailId;
         var row = draft.Snapshot(id, 0, "detailDraft"); ReceiptWriteRequest.ValidateDetail(row, "detailDraft");
         var income = defaults(group.CategoryId, Header.TransactionAt).IncomeExpense;
-        if (income is ("Income" or "Expense") && !ReceiptExpenseType.IsAllowed(income, row.ExpenseType))
+        if (income is IncomeExpenseKind.Income or IncomeExpenseKind.Expense && !ReceiptExpenseType.IsAllowed(income, row.ExpenseType))
             throw new ReceiptInputException("detailDraft.expenseType", "科目の収支区分に合う費用区分を選択してください。");
         validateDetail?.Invoke(row); return draft;
     }
@@ -177,7 +178,7 @@ public sealed class ReceiptEditorState
         T Required<T>(T? value, string field) where T : struct => value ?? throw new ReceiptInputException(field, "入力してください。");
         var keepIds = kind == ReceiptSaveKind.Update;
         var snapshot = new ReceiptSnapshot(Required(Header.TransactionAt, "transactionAt"), Header.ShopName, Header.ShopLocation, Required(Header.PaymentMethodId, "paymentMethodId"),
-            Required(Header.TaxInclusionMode, "taxInclusionMode"), Header.TaxRoundingMode!, Header.RecurrenceInterval, Header.RecurrenceUnit, ReceiptMemoValue.Normalize(Header.Memo),
+            Required(Header.TaxInclusionMode, "taxInclusionMode"), Header.TaxRoundingMode ?? (TaxRoundingMode)(-1), Header.RecurrenceInterval, Header.RecurrenceUnit, ReceiptMemoValue.Normalize(Header.Memo),
             groups.Select((g, i) => CaptureGroup(g, i, keepIds)).ToArray());
         ReceiptWriteRequest.ValidateSnapshot(snapshot); validateSnapshot?.Invoke(snapshot);
         return new(kind, keepIds ? ReceiptId : null, keepIds ? Revision : null, snapshot);

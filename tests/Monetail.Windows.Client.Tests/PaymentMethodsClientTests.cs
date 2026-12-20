@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Http.Json;
@@ -15,7 +16,7 @@ public sealed class PaymentMethodsClientTests
     private static readonly Guid Ledger = Guid.NewGuid(), Owner = Guid.NewGuid(), Other = Guid.NewGuid(), EmptyOwner = Guid.NewGuid();
     private static readonly PaymentMethodInfo Row = new(Guid.NewGuid(), Owner, "現金", 7, new(2026, 1, 1), new(2027, 12, 31), Guid.NewGuid());
     private static readonly PaymentMethodInfo Expired = new(Guid.NewGuid(), Owner, "終了済み", 7, null, new(2000, 1, 1), Guid.NewGuid());
-    private static readonly PaymentMethodsInfo State = new([Expired, Row], [new(Other, Guid.NewGuid()), new(Owner, Guid.NewGuid()), new(EmptyOwner, Guid.NewGuid())], Owner, "Admin");
+    private static readonly PaymentMethodsInfo State = new([Expired, Row], [new(Other, Guid.NewGuid()), new(Owner, Guid.NewGuid()), new(EmptyOwner, Guid.NewGuid())], Owner, LedgerRole.Admin);
     private static object Payload(PaymentMethodsInfo? state = null, Guid? id = null)
     {
         state ??= State;
@@ -28,7 +29,7 @@ public sealed class PaymentMethodsClientTests
     {
         using var f = new Fixture(_ => Json(Payload())); var value = await f.Api.ListPaymentMethodsAsync(Ledger);
         Assert.Equal(State.PaymentMethods, value.PaymentMethods); Assert.Equal(State.OwnerOrderRevisions, value.OwnerOrderRevisions);
-        Assert.Equal(Owner, value.MyPersonId); Assert.Equal("Admin", value.CurrentRole);
+        Assert.Equal(Owner, value.MyPersonId); Assert.Equal(LedgerRole.Admin, value.CurrentRole);
         Assert.Single(f.Paths); Assert.Equal((HttpMethod.Get, $"/ledgers/{Ledger:N}/payment-methods"), f.Paths[0]);
     }
 
@@ -138,12 +139,12 @@ public sealed class PaymentMethodsClientTests
     [InlineData("Viewer", true)] [InlineData("Admin", true)]
     public async Task ListPreservesTheRoleAndMappingReportedByTheServer(string role, bool mapped)
     {
-        var state = State with { CurrentRole = role, MyPersonId = mapped ? Owner : null };
+        var state = State with { CurrentRole = Enum.Parse<LedgerRole>(role), MyPersonId = mapped ? Owner : null };
         using var f = new Fixture(_ => Json(Payload(state)));
 
         var info = await f.Api.ListPaymentMethodsAsync(Ledger);
 
-        Assert.Equal(role, info.CurrentRole);
+        Assert.Equal(role, info.CurrentRole.ToString());
         Assert.Equal(state.MyPersonId, info.MyPersonId);
     }
 
@@ -154,7 +155,7 @@ public sealed class PaymentMethodsClientTests
         using var f = new Fixture(_ => status == 429 ? new((HttpStatusCode)status) : Json(new { code = "forbidden", permissions = new { currentRole = role, myPersonId = (Guid?)null } }, (HttpStatusCode)status));
         var error = await Assert.ThrowsAsync<PaymentMethodRequestException>(() => f.Api.UpdatePaymentMethodAsync(Ledger, Row, new("新しい名前")));
         Assert.Equal((HttpStatusCode)status, error.StatusCode);
-        if (status != 429) Assert.Equal(role, error.Permissions!.CurrentRole);
+        if (status != 429) Assert.Equal(role, error.Permissions!.CurrentRole?.ToString());
         Assert.NotNull(f.Store.Current); Assert.Single(f.Paths);
     }
 
@@ -214,7 +215,7 @@ public sealed class PaymentMethodsClientTests
     [InlineData("missingPeriod")] [InlineData("emptyName")]
     public async Task MalformedListsNeverBecomeUsableOrEmptyState(string kind)
     {
-        var payload = JsonSerializer.SerializeToNode(Payload(), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        var payload = JsonSerializer.SerializeToNode(Payload(), BusinessResponseJson.Options)!;
         var rows = payload["paymentMethods"]!.AsArray(); var owners = payload["ownerOrderRevisions"]!.AsArray();
         switch (kind)
         {
@@ -301,7 +302,7 @@ public sealed class PaymentMethodsClientTests
         "create" => f.Api.CreatePaymentMethodAsync(Ledger, Draft()), "patch" => f.Api.UpdatePaymentMethodAsync(Ledger, Row, new("変更")),
         "delete" => f.Api.DeletePaymentMethodAsync(Ledger, Row), _ => f.Api.SavePaymentMethodOrderAsync(Ledger, Owner, Guid.NewGuid(), [Row.PaymentMethodId])
     };
-    private static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value) };
+    private static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value, options: BusinessResponseJson.Options) };
     private sealed class Fixture : IDisposable
     {
         private readonly HttpClient http;

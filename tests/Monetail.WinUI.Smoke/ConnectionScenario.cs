@@ -1,3 +1,6 @@
+using System.Text.Json.Serialization;
+using Monetail.Domain.Masters;
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Authentication;
 using Monetail.Windows.Presentation.Management;
 using System.Net;
@@ -279,12 +282,17 @@ public partial class App
         public void Clear() => Current = null;
     }
 
+    private static readonly JsonSerializerOptions BusinessJson = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter<LedgerRole>(), new JsonStringEnumConverter<IncomeExpenseKind>() }
+    };
+
     private sealed class SyntheticConnection : HttpMessageHandler
     {
         internal static readonly ApiEndpoint Endpoint = ApiEndpoint.Parse("https://api.example.test/");
         private readonly string directory = Path.Combine(Path.GetTempPath(), "monetail-winui-" + Guid.NewGuid().ToString("N"));
-        private readonly LedgerInfo first = new(Guid.NewGuid(), "家族の家計簿", "Admin", Guid.NewGuid().ToString(), null);
-        private readonly LedgerInfo second = new(Guid.NewGuid(), "もう一つの家計簿", "Viewer", Guid.NewGuid().ToString(), null);
+        private readonly LedgerInfo first = new(Guid.NewGuid(), "家族の家計簿", LedgerRole.Admin, Guid.NewGuid().ToString(), null);
+        private readonly LedgerInfo second = new(Guid.NewGuid(), "もう一つの家計簿", LedgerRole.Viewer, Guid.NewGuid().ToString(), null);
         private readonly Guid person = Guid.NewGuid();
         private readonly Guid emptyPaymentOrderRevision = Guid.NewGuid();
         internal readonly ClientSettingsStore Settings;
@@ -311,7 +319,7 @@ public partial class App
         internal string LedgerDetailsPath => $"/ledgers/{first.LedgerId:N}";
         internal Func<LedgerInfo, LedgerInfo>? LedgerPermissions;
         internal void UsePaymentPermissions(PaymentServer server) =>
-            LedgerPermissions = ledger => ledger with { Role = server.Role, MyPersonId = server.Mapped ? server.Mine : null };
+            LedgerPermissions = ledger => ledger with { Role = Enum.Parse<LedgerRole>(server.Role), MyPersonId = server.Mapped ? server.Mine : null };
 
         private LedgerInfo FirstLedger => LedgerPermissions?.Invoke(first) ??
             first with { MyPersonId = PeopleHandler is null ? person : null };
@@ -485,7 +493,7 @@ public partial class App
             throw new InvalidOperationException("想定しない合成API要求: " + path);
         }
 
-        private static HttpResponseMessage Json<T>(T value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
+        private static HttpResponseMessage Json<T>(T value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value, options: BusinessJson) };
 
         protected override void Dispose(bool disposing)
         {

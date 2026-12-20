@@ -1,3 +1,5 @@
+using Monetail.Domain.Receipts;
+using Monetail.Domain.Masters;
 using System.Text.Json;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Receipts;
@@ -75,7 +77,7 @@ public sealed partial class ReceiptEditorStateTests
     [InlineData(0, "floor", 4)] [InlineData(0, "half_up", 4)] [InlineData(1, "floor", 4)] [InlineData(1, "half_up", 4)]
     public void FormalAmountsUseSharedRulesForSignedAmountsAndRounding(int inclusion, string rounding, int total)
     {
-        var editor = AppliedTaxes((5, 10), (-1, 10)); editor.Header.TaxInclusionMode = inclusion; editor.Header.TaxRoundingMode = rounding;
+        var editor = AppliedTaxes((5, 10), (-1, 10)); editor.Header.TaxInclusionMode = (TaxInclusionMode)inclusion; editor.Header.TaxRoundingMode = rounding == "floor" ? TaxRoundingMode.Floor : TaxRoundingMode.HalfUp;
         var result = ReceiptCalculationDisplay.Evaluate(editor, History(new TaxRateInfo("Standard", DateOnly.MinValue, null, 10)), TaxDay, true);
         Assert.Equal(total, result.Amounts!.TotalAmount);
         Assert.Equal(JsonSerializer.Serialize(ReceiptCalculations.Calculate(editor)), JsonSerializer.Serialize(result.Amounts));
@@ -84,8 +86,8 @@ public sealed partial class ReceiptEditorStateTests
     [Fact]
     public void FormalAccountingIsNotTheSumOfCategoryReferences()
     {
-        var editor = AppliedTaxes((19, 10)); editor.Header.TaxRoundingMode = "floor";
-        editor.AddCategory(OtherCategory); Fill(editor); editor.Draft!.Tax = ReceiptTaxSelection.Taxed(10); editor.Draft.ExpenseType = "Excluded"; editor.Draft.UnitPrice = 19; editor.ApplyDraft();
+        var editor = AppliedTaxes((19, 10)); editor.Header.TaxRoundingMode = TaxRoundingMode.Floor;
+        editor.AddCategory(OtherCategory); Fill(editor); editor.Draft!.Tax = ReceiptTaxSelection.Taxed(10); editor.Draft.ExpenseType = ExpenseType.Excluded; editor.Draft.UnitPrice = 19; editor.ApplyDraft();
         var result = ReceiptCalculationDisplay.Evaluate(editor, History(new TaxRateInfo("Standard", DateOnly.MinValue, null, 10)), TaxDay, true);
         Assert.Equal(41, result.Amounts!.TotalAmount); Assert.Equal(40, result.Groups.Values.Sum()); Assert.Equal(40, result.Details.Values.Sum());
     }
@@ -117,7 +119,7 @@ public sealed partial class ReceiptEditorStateTests
     public void NormalNextDraftUsesCategoryDefaultButReuseKeepsTheActualRate()
     {
         var history = History(new TaxRateInfo("Standard", DateOnly.MinValue, null, 10));
-        var editor = ReceiptEditorState.Create(Header(), (_, date) => new("Expense", ReceiptTaxRules.Initial(history, "Standard", DateOnly.FromDateTime(date!.Value))));
+        var editor = ReceiptEditorState.Create(Header(), (_, date) => new(IncomeExpenseKind.Expense, ReceiptTaxRules.Initial(history, "Standard", DateOnly.FromDateTime(date!.Value))));
         editor.AddCategory(Category); Assert.Equal(ReceiptTaxSelection.Taxed(10), editor.Draft!.Tax);
         Fill(editor); editor.Draft.Tax = ReceiptTaxSelection.Exempt; editor.ApplyDraft();
         Assert.Equal(ReceiptTaxSelection.Taxed(10), editor.Draft!.Tax);
@@ -157,7 +159,7 @@ public sealed partial class ReceiptEditorStateTests
     [Theory] [InlineData("floor", 3288)] [InlineData("half_up", 3290)]
     public void MixedRatesNullZeroAndDiscountsUseTheSharedFormalResult(string rounding, int total)
     {
-        var editor = AppliedTaxes((1503, 10), (19, 8), (1, null), (2, 0)); editor.Header.TaxRoundingMode = rounding;
+        var editor = AppliedTaxes((1503, 10), (19, 8), (1, null), (2, 0)); editor.Header.TaxRoundingMode = rounding == "floor" ? TaxRoundingMode.Floor : TaxRoundingMode.HalfUp;
         editor.SelectDetail(editor.Groups[0].Details[0].Key); editor.Draft!.DiscountAmount = 3; editor.Draft.Quantity = 2; editor.Draft.DiscountRate = 1.1m; editor.ApplyDraft();
         var history = History(new TaxRateInfo("Standard", DateOnly.MinValue, null, 10), new("ReducedFood", DateOnly.MinValue, null, 8), new("ReducedNewspaper", DateOnly.MinValue, null, 0));
         var result = ReceiptCalculationDisplay.Evaluate(editor, history, TaxDay, true);

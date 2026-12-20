@@ -1,3 +1,4 @@
+using Monetail.Domain.Receipts;
 using System.Globalization;
 using System.Reflection;
 using Microsoft.UI.Xaml;
@@ -50,7 +51,7 @@ public partial class App
             "画面枠のCommandはWindowの遷移・再認証調整へ接続する");
         Check(editor.Header.TransactionAt == today && Find<DateInputBox>(root, "ReceiptDate").Text == today.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture) &&
             Find<TimeInputBox>(root, "ReceiptTime").Text == "00:00:00", "新規親情報は画面を開いたローカル日付・午前0時");
-        Check(!editor.NeedsLeaveConfirmation && editor.Header.PaymentMethodId is null && editor.Header.TaxInclusionMode == 0 && editor.Header.TaxRoundingMode == "floor" &&
+        Check(!editor.NeedsLeaveConfirmation && editor.Header.PaymentMethodId is null && editor.Header.TaxInclusionMode == TaxInclusionMode.Inclusive && editor.Header.TaxRoundingMode == TaxRoundingMode.Floor &&
             editor.Header.RecurrenceInterval is null && editor.Header.RecurrenceUnit is null && editor.Header.ShopName == "" && editor.Header.ShopLocation == "" && editor.Header.Memo is null,
             "新規親情報の空欄・支払未選択・税込/切り捨て・周期なしは未保存変更にしない");
         Check(!Visible(root, "HomePage") && Visible(root, "ReceiptEditorPage") && !Visible(root, "RecordContent") && Find<Button>(root, "LedgerSelector").IsLoaded &&

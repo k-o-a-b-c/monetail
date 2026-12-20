@@ -1,3 +1,5 @@
+using Monetail.Domain.Masters;
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Http.Json;
@@ -11,8 +13,8 @@ namespace Monetail.Windows.Presentation.Tests;
 
 public sealed class ManagementFeatureViewModelTests
 {
-    private static readonly CategoryInfo Category = new(Guid.NewGuid(), "食品", "Expense", "ReducedFood", null, null, 0, Guid.NewGuid());
-    private static readonly CategoriesInfo Categories = new([Category], Guid.NewGuid(), "Admin");
+    private static readonly CategoryInfo Category = new(Guid.NewGuid(), "食品", IncomeExpenseKind.Expense, "ReducedFood", null, null, 0, Guid.NewGuid());
+    private static readonly CategoriesInfo Categories = new([Category], Guid.NewGuid(), LedgerRole.Admin);
 
     [Theory]
     [InlineData("Admin", true)]
@@ -33,7 +35,7 @@ public sealed class ManagementFeatureViewModelTests
         Assert.Same(Category, model.Editing);
 
         fixture.FailPermissionCheck = false;
-        fixture.ConfirmedPermissions = new(role, null);
+        fixture.ConfirmedPermissions = new(role is { } roleName ? Enum.Parse<LedgerRole>(roleName) : null, null);
         await fixture.Context.RetryPermissionCheckAsync(_ => throw new InvalidOperationException());
         fixture.Context.RefreshPermissions();
         Assert.Equal(canSave, model.CanSave);
@@ -114,7 +116,7 @@ public sealed class ManagementFeatureViewModelTests
     {
         var other = Category with { CategoryId = Guid.NewGuid(), DisplayOrder = 1 };
         var original = Categories with { Categories = [Category, other] };
-        var latest = original with { CurrentRole = "Viewer", OrderRevision = Guid.NewGuid() };
+        var latest = original with { CurrentRole = LedgerRole.Viewer, OrderRevision = Guid.NewGuid() };
         using var fixture = new ManagementTestContext(_ =>
             Json(new { code = "revision_conflict", latest }, HttpStatusCode.Conflict));
         using var model = new CategoriesManagementViewModel(fixture.Context);
@@ -155,7 +157,7 @@ public sealed class ManagementFeatureViewModelTests
     [Fact]
     public async Task CategoryDefaultsValidationConflictAndExplicitLatestKeepClientContracts()
     {
-        var latest = Category with { Name = "最新科目", IncomeExpense = "Income", TaxCategoryCode = "Exempt", Revision = Guid.NewGuid() };
+        var latest = Category with { Name = "最新科目", IncomeExpense = IncomeExpenseKind.Income, TaxCategoryCode = "Exempt", Revision = Guid.NewGuid() };
         using var fixture = new ManagementTestContext(_ => Json(new { code = "revision_conflict", latest }, HttpStatusCode.Conflict));
         using var model = new CategoriesManagementViewModel(fixture.Context);
         model.Apply(Categories);
@@ -210,7 +212,7 @@ public sealed class ManagementFeatureViewModelTests
     {
         using var fixture = new ManagementTestContext(_ => throw new InvalidOperationException(), role);
         using var model = new CategoriesManagementViewModel(fixture.Context);
-        model.Apply(Categories with { CurrentRole = role });
+        model.Apply(Categories with { CurrentRole = Enum.Parse<LedgerRole>(role) });
         Assert.Equal(writable, model.AddCommand.CanExecute(null));
         model.Selected = model.Rows[0];
         Assert.Equal(writable, model.EditCommand.CanExecute(null));
@@ -226,10 +228,10 @@ public sealed class ManagementFeatureViewModelTests
         var other = Guid.NewGuid();
         var person = new PersonInfo(mine, "本人", null, null, 0, Guid.NewGuid());
         var method = new PaymentMethodInfo(Guid.NewGuid(), mine, "現金", 0, null, null, Guid.NewGuid());
-        var state = new PaymentMethodsInfo([method], [new(mine, Guid.NewGuid()), new(other, Guid.NewGuid())], mine, "Admin");
+        var state = new PaymentMethodsInfo([method], [new(mine, Guid.NewGuid()), new(other, Guid.NewGuid())], mine, LedgerRole.Admin);
         var calls = 0;
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
-            ? request.RequestUri!.AbsolutePath.EndsWith("/people") ? Json(new PeopleInfo([person], mine, "Admin", Guid.NewGuid())) : Json(state)
+            ? request.RequestUri!.AbsolutePath.EndsWith("/people") ? Json(new PeopleInfo([person], mine, LedgerRole.Admin, Guid.NewGuid())) : Json(state)
             : ++calls == 1 ? new(HttpStatusCode.ServiceUnavailable) : Json(new { paymentMethodId = method.PaymentMethodId, state.PaymentMethods, state.OwnerOrderRevisions, state.MyPersonId, state.CurrentRole }), person: mine);
         using var model = new PaymentMethodsManagementViewModel(fixture.Context);
         await model.LoadAsync(default);
@@ -274,7 +276,7 @@ public sealed class ManagementFeatureViewModelTests
             new PersonInfo(mine, "本人", null, null, 0, Guid.NewGuid()),
             new PersonInfo(other, "別の人物", null, null, 1, Guid.NewGuid())
         };
-        var state = new PaymentMethodsInfo([], [new(mine, Guid.NewGuid()), new(other, Guid.NewGuid())], mine, initialRole);
+        var state = new PaymentMethodsInfo([], [new(mine, Guid.NewGuid()), new(other, Guid.NewGuid())], mine, Enum.Parse<LedgerRole>(initialRole));
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
             ? request.RequestUri!.AbsolutePath.EndsWith("/people")
                 ? Json(new PeopleInfo(people, state.MyPersonId, state.CurrentRole, Guid.NewGuid())) : Json(state)
@@ -291,8 +293,8 @@ public sealed class ManagementFeatureViewModelTests
         var creation = model.Creation;
         var writes = fixture.Requests.Where(request => request.Method == HttpMethod.Post).ToArray();
         Assert.Single(writes);
-        state = state with { CurrentRole = "Editor", MyPersonId = remapped ? other : mine };
-        fixture.SetPermissions(state.CurrentRole, state.MyPersonId);
+        state = state with { CurrentRole = LedgerRole.Editor, MyPersonId = remapped ? other : mine };
+        fixture.SetPermissions(state.CurrentRole.ToString(), state.MyPersonId);
         await model.ResumeAsync(default);
         Assert.Equal(chosen, model.ChosenOwner);
         Assert.Equal(people.Single(person => person.PersonId == chosen).Name, model.OwnerName);
@@ -311,8 +313,8 @@ public sealed class ManagementFeatureViewModelTests
     public async Task PaymentRecoveryEndsReplayWhenTheLaterReadLosesTheMapping()
     {
         var owner = Guid.NewGuid();
-        var payment = new PaymentMethodsInfo([], [new(owner, Guid.NewGuid())], owner, "Editor");
-        var people = new PeopleInfo([new(owner, "本人", null, null, 0, Guid.NewGuid())], owner, "Editor", Guid.NewGuid());
+        var payment = new PaymentMethodsInfo([], [new(owner, Guid.NewGuid())], owner, LedgerRole.Editor);
+        var people = new PeopleInfo([new(owner, "本人", null, null, 0, Guid.NewGuid())], owner, LedgerRole.Editor, Guid.NewGuid());
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Post
             ? throw new HttpRequestException("応答を取得できません")
             : request.RequestUri!.AbsolutePath.EndsWith("/people", StringComparison.Ordinal) ? Json(people) : Json(payment), "Editor", owner);
@@ -322,7 +324,7 @@ public sealed class ManagementFeatureViewModelTests
         model.Name = "同じ要求";
         Assert.False(await model.SaveEditorAsync(null, null));
         var request = model.Creation;
-        fixture.ConfirmedPermissions = new("Editor", null);
+        fixture.ConfirmedPermissions = new(LedgerRole.Editor, null);
         payment = payment with { MyPersonId = null, OwnerOrderRevisions = [] };
 
         await model.ResumeAsync(default);
@@ -341,16 +343,16 @@ public sealed class ManagementFeatureViewModelTests
     [Fact]
     public async Task CategoryRecoveryDisablesSaveWhenTheLaterReadShowsDemotion()
     {
-        using var fixture = new ManagementTestContext(_ => Json(Categories with { CurrentRole = "Viewer" }));
+        using var fixture = new ManagementTestContext(_ => Json(Categories with { CurrentRole = LedgerRole.Viewer }));
         using var model = new CategoriesManagementViewModel(fixture.Context);
         model.Apply(Categories);
         await model.AddCommand.ExecuteAsync(null);
         model.Name = "保持";
-        fixture.ConfirmedPermissions = new("Viewer", null);
+        fixture.ConfirmedPermissions = new(LedgerRole.Viewer, null);
 
         await model.ResumeAsync(default);
 
-        Assert.Equal("Viewer", fixture.Context.Permissions?.CurrentRole);
+        Assert.Equal(LedgerRole.Viewer, fixture.Context.Permissions?.CurrentRole);
         Assert.Equal("保持", model.Name);
         Assert.False(model.CanSave);
 
@@ -362,11 +364,11 @@ public sealed class ManagementFeatureViewModelTests
     [Fact]
     public async Task ParticipantRecoveryRetainsInputAndDisablesSaveWhenTargetIsMissing()
     {
-        var member = new MemberInfo(Guid.NewGuid(), "参加者", "Viewer", null, null, null, DateTimeOffset.UtcNow, Guid.NewGuid());
+        var member = new MemberInfo(Guid.NewGuid(), "参加者", LedgerRole.Viewer, null, null, null, DateTimeOffset.UtcNow, Guid.NewGuid());
         var edit = new MemberEditInfo(member, []);
         MembersInfo? latest = null;
         using var fixture = new ManagementTestContext(request => request.RequestUri!.AbsolutePath.EndsWith("/edit", StringComparison.Ordinal) ? Json(edit) : Json(latest!));
-        var actor = member with { AccountId = fixture.Context.AccountId, Role = "Admin" };
+        var actor = member with { AccountId = fixture.Context.AccountId, Role = LedgerRole.Admin };
         latest = new([actor], actor.AccountId, actor.Role);
         using var model = new ParticipantsManagementViewModel(fixture.Context);
         model.Apply(new([actor, member], actor.AccountId, actor.Role));
@@ -384,14 +386,14 @@ public sealed class ManagementFeatureViewModelTests
     [Fact]
     public async Task ParticipantConflictAndExplicitAdoptionDoNotFetchOrOverwriteRawChoice()
     {
-        var member = new MemberInfo(Guid.NewGuid(), "参加者", "Viewer", null, null, null, DateTimeOffset.UtcNow, Guid.NewGuid());
+        var member = new MemberInfo(Guid.NewGuid(), "参加者", LedgerRole.Viewer, null, null, null, DateTimeOffset.UtcNow, Guid.NewGuid());
         var choice = new MemberPersonCandidate(Guid.NewGuid(), "人物", true);
         var edit = new MemberEditInfo(member, [choice]);
-        var latest = new MemberEditInfo(member with { Role = "Editor", Revision = Guid.NewGuid() }, [choice]);
+        var latest = new MemberEditInfo(member with { Role = LedgerRole.Editor, Revision = Guid.NewGuid() }, [choice]);
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get ? Json(edit)
             : Json(new { code = "revision_conflict", latest }, HttpStatusCode.Conflict));
         using var model = new ParticipantsManagementViewModel(fixture.Context);
-        model.Apply(new([member], fixture.Context.AccountId, "Admin"));
+        model.Apply(new([member], fixture.Context.AccountId, LedgerRole.Admin));
         await model.EditCommand.ExecuteAsync(member);
         model.Role = "Admin";
         model.SelectedPerson = model.PersonChoices[1];
@@ -494,7 +496,7 @@ public sealed class ManagementFeatureViewModelTests
 
         Assert.Equal(2, fixture.PermissionReads);
         fixture.FailPermissionCheck = false;
-        fixture.ConfirmedPermissions = new(confirmedRole, null);
+        fixture.ConfirmedPermissions = new(confirmedRole is { } confirmedRoleName ? Enum.Parse<LedgerRole>(confirmedRoleName) : null, null);
         if (confirmedRole is null)
             await Assert.ThrowsAsync<LedgerRequestException>(() => model.RetryInvitationsCommand.ExecuteAsync(null));
         else
@@ -608,8 +610,8 @@ public sealed class ManagementFeatureViewModelTests
     public async Task CreationButtonsDistinguishUnknownAndEndedReplay(string kind)
     {
         var owner = Guid.NewGuid();
-        var people = new PeopleInfo([new(owner, "本人", null, null, 0, Guid.NewGuid())], owner, "Admin", Guid.NewGuid());
-        var payments = new PaymentMethodsInfo([], [new(owner, Guid.NewGuid())], owner, "Admin");
+        var people = new PeopleInfo([new(owner, "本人", null, null, 0, Guid.NewGuid())], owner, LedgerRole.Admin, Guid.NewGuid());
+        var payments = new PaymentMethodsInfo([], [new(owner, Guid.NewGuid())], owner, LedgerRole.Admin);
         var writes = 0;
         using var fixture = new ManagementTestContext(request =>
         {

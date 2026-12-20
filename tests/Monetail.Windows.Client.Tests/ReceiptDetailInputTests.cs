@@ -1,3 +1,4 @@
+using Monetail.Domain.Receipts;
 using Monetail.Windows.Client.Receipts;
 using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Client.Ledgers;
@@ -10,7 +11,7 @@ public sealed class ReceiptDetailInputTests
     [Fact]
     public void InitialAndRestoredValuesAreNotChanges()
     {
-        var input = new ReceiptDetailInput(new() { ExpenseType = "Variable" });
+        var input = new ReceiptDetailInput(new() { ExpenseType = ExpenseType.Variable });
         Assert.False(input.HasChanges); input.UnitPrice = "途中"; Assert.True(input.HasChanges);
         input.UnitPrice = ""; Assert.False(input.HasChanges);
         input.Quantity = "2"; Assert.True(input.HasChanges); input.Quantity = "1"; Assert.False(input.HasChanges);
@@ -59,15 +60,15 @@ public sealed partial class ReceiptEditorStateTests
     [InlineData("Fixed")] [InlineData("Variable")] [InlineData("Excluded")]
     public void ExpenseCategoryAllowsAllThreeExpenseTypes(string expense)
     {
-        var state = New(); state.AddCategory(Category); state.Draft!.UnitPrice = 1; state.Draft.ExpenseType = expense;
-        state.ApplyDraft(); Assert.Equal(expense, state.Groups.Single().Details.Single().Values.ExpenseType);
+        var state = New(); state.AddCategory(Category); state.Draft!.UnitPrice = 1; state.Draft.ExpenseType = Enum.Parse<ExpenseType>(expense);
+        state.ApplyDraft(); Assert.Equal(Enum.Parse<ExpenseType>(expense), state.Groups.Single().Details.Single().Values.ExpenseType);
     }
     [Theory]
     [InlineData("Fixed")] [InlineData("Variable")]
     public void IncomeStillRejectsNonExcludedWithoutMutatingRows(string expense)
     {
-        var state = New(); state.AddCategory(OtherCategory); state.Draft!.UnitPrice = 1; state.Draft.ExpenseType = expense;
+        var state = New(); state.AddCategory(OtherCategory); state.Draft!.UnitPrice = 1; state.Draft.ExpenseType = Enum.Parse<ExpenseType>(expense);
         Assert.Throws<ReceiptInputException>(() => state.ApplyDraft()); Assert.Empty(state.Groups.Single().Details);
-        Assert.Equal(expense, state.Draft.ExpenseType);
+        Assert.Equal(expense, state.Draft.ExpenseType?.ToString());
     }
 }

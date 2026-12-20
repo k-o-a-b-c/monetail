@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using System.Windows.Input;
 using Monetail.Windows.Client.Transport;
 
@@ -11,10 +12,10 @@ public sealed class ParticipantRow(MemberInfo member, bool isMe)
     public string Person { get; } = member.PersonName ?? "未設定";
     public bool CanExclude { get; } = !isMe;
 
-    public static string RoleName(string role) => role switch
+    public static string RoleName(LedgerRole role) => role switch
     {
-        "Admin" => "管理者",
-        "Editor" => "編集者",
+        LedgerRole.Admin => "管理者",
+        LedgerRole.Editor => "編集者",
         _ => "閲覧者"
     };
 }

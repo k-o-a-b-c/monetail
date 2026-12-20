@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Http.Json;
@@ -14,7 +15,7 @@ public sealed class PeopleClientTests
 {
     private static readonly Guid LedgerId = Guid.NewGuid();
     private static readonly PersonInfo Person = new(Guid.NewGuid(), "本人", new(2026, 4, 1), null, 0, Guid.NewGuid());
-    private static readonly PeopleInfo People = new([Person], Person.PersonId, "Admin", Guid.NewGuid());
+    private static readonly PeopleInfo People = new([Person], Person.PersonId, LedgerRole.Admin, Guid.NewGuid());
 
     [Fact]
     public async Task CreateRetryKeepsNormalizedInputAndRequestIdWithoutFetchingAgain()
@@ -65,7 +66,7 @@ public sealed class PeopleClientTests
             Assert.Equal(HttpMethod.Delete, request.Method);
             using var body = JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
             Assert.Equal(Person.Revision, body.RootElement.GetProperty("revision").GetGuid());
-            return Json(new PeopleInfo([], null, "Admin", Guid.NewGuid()));
+            return Json(new PeopleInfo([], null, LedgerRole.Admin, Guid.NewGuid()));
         });
         Assert.Empty((await fixture.Api.DeletePersonAsync(LedgerId, Person)).People);
         Assert.Single(fixture.Paths);
@@ -217,7 +218,7 @@ public sealed class PeopleClientTests
             code = "forbidden", permissions = new { currentRole = role, myPersonId = mine ? Person.PersonId : (Guid?)null }
         }, (HttpStatusCode)status));
         var error = await Assert.ThrowsAsync<PeopleRequestException>(() => fixture.Api.ListPeopleAsync(LedgerId));
-        Assert.Equal(role, error.Permissions!.CurrentRole);
+        Assert.Equal(role, error.Permissions!.CurrentRole?.ToString());
         Assert.Equal(mine ? Person.PersonId : (Guid?)null, error.Permissions.MyPersonId);
         Assert.Null(error.LatestPerson);
         Assert.Null(error.LatestPeople);
@@ -240,7 +241,7 @@ public sealed class PeopleClientTests
         Assert.NotNull(fixture.Store.Current);
     }
 
-    private static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value) };
+    private static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value, options: BusinessResponseJson.Options) };
     private sealed class Fixture : IDisposable
     {
         private readonly HttpClient http;
