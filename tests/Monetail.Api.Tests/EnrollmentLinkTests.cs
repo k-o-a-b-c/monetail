@@ -34,6 +34,12 @@ public sealed class EnrollmentLinkTests
         Assert.Contains("id=\"display-name\"", html);
         Assert.Contains("id=\"login\"", html);
         Assert.Equal("no-store", invitation.Headers.CacheControl!.ToString());
+        using var recovery = await client.GetAsync("/auth/recover");
+        Assert.Equal(HttpStatusCode.OK, recovery.StatusCode);
+        var recoveryHtml = await recovery.Content.ReadAsStringAsync();
+        Assert.Contains("パスキーの再登録", recoveryHtml);
+        Assert.DoesNotContain("id=\"display-name\"", recoveryHtml);
+        Assert.Equal("no-store", recovery.Headers.CacheControl!.ToString());
         await app.LoginAsync(client);
         var issued = await CreateAsync(client);
         using var enrollee = app.Client(factory);

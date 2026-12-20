@@ -6,7 +6,7 @@
 
 | 画面・機能 | 仕様 | 現行の主なHTML・JS | 関連テスト（tests/Monetail.Api.Tests） |
 | --- | --- | --- | --- |
-| 招待登録・自己登録・緊急復旧・登録完了 | [登録](features/registration.md) | Enrollment（復旧専用URLは未対応） | registration-ui.test.js、EnrollmentLinkTests、PasskeyEnrollmentTests、SelfRegistrationTests、SelfRegistrationStorageTests |
+| 招待登録・自己登録・緊急復旧・登録完了 | [登録](features/registration.md) | Enrollment（招待・自己登録・緊急復旧で共用） | registration-ui.test.js、EnrollmentLinkTests、PasskeyEnrollmentTests、SelfRegistrationTests、SelfRegistrationStorageTests |
 | ログイン・アカウント設定・ログアウト | [ログイン](features/login.md) | Login、PasskeyClient | registration-ui.test.js、PasskeyLoginTests、DesktopOAuthTests |
 | パスキー管理・本人再確認 | [パスキー管理](features/passkeys.md)、[復帰](common/errors.md#cookie専用apiの403からの復帰) | Login、PasskeyClient | passkey-management-ui.cases.js、PasskeyManagementTests、PasskeyRenameTests、PasskeyReauthenticationTests |
 | 全体アカウント管理 | [全体アカウント管理](features/admin-accounts.md) | AdminAccounts | admin-accounts-ui.cases.js、WebAdminAccountTests、AdminAccountCreationTests |
@@ -21,7 +21,7 @@
 | 項目 | 残る差分 |
 | --- | --- |
 | 招待リンクなし・利用不能 | 欠落・形式不正と開始時400で長い案内とログインボタンを表示する。共通招待エラーの表示と、失敗確定時の欄別案内・明示再試行の整合が残る |
-| 緊急復旧 | CLIは通常と同じ `/auth/enroll` を発行し、画面は表示名を必須にしている。専用URLと表示名入力なしの復旧は未対応 |
+| 緊急復旧 | CLIは `/auth/recover` を発行する。共通画面から表示名欄を除き、フラグメントのトークンだけを登録開始APIへ送る |
 | ログイン済み | 初回の本人情報取得、ログアウトから登録に戻る操作は未対応。登録完了・結果不明時の明示ログインは共通の本人情報検証を用い、確認失敗時は本人情報の取得のみ再試行する |
 | 入力・回数制限 | 処理中の表示名入力制限と、有効な `Retry-After` を使う案内は未対応 |
 

@@ -50,7 +50,8 @@ internal sealed class EnrollmentInvitationService(AuthDbContext context, UserMan
             CodeHash = Hash(rawCode), AuthUserId = userId,
             CreatedAtUtc = now, ExpiresAtUtc = expires, Purpose = purpose
         });
-        return new IssuedEnrollmentInvitation(userId, origin + "/auth/enroll#token=" + rawCode, expires);
+        var path = purpose == EnrollmentCode.RecoveryPurpose ? "/auth/recover" : "/auth/enroll";
+        return new IssuedEnrollmentInvitation(userId, origin + path + "#token=" + rawCode, expires);
     }
 
     internal Task RevokeUnusedAsync(string? userId, DateTime now, CancellationToken token) =>
