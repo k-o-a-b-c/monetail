@@ -47,7 +47,7 @@ app.MapAuthenticationWeb(mapDefaultEnrollmentPages: false, additionalProtectedPa
 app.MapGet("/auth/enroll", RenderEnrollmentPage).AllowAnonymous();
 ```
 
-`RenderEnrollmentPage` はホスト側で用意します。既存の招待リンクは引き続き `/auth/enroll#token=…` を指すので、独自画面でもトークンをフラグメントから読み取り、後続の処理に先立ってURLから除去してください。公開自己登録を有効にして独自画面を使う場合は `/auth/register` もホスト側で登録します。標準の `/auth/enroll.js` は配信されませんが、共通の `/auth/passkey-client.js` と[登録API](../../docs/specs/api/auth/registration.md)は引き続き利用できます。標準のログイン画面や管理画面の登録には影響しません。
+`RenderEnrollmentPage` はホスト側で用意します。既存の招待リンクは引き続き `/auth/enroll#token=…` を指すので、独自画面でもトークンをフラグメントから読み取り、後続の処理に先立ってURLから除去してください。緊急復旧を利用する場合は、表示名を求めない `/auth/recover` もホスト側で登録します。公開自己登録を有効にして独自画面を使う場合は `/auth/register` もホスト側で登録します。標準の `/auth/enroll.js` は配信されませんが、共通の `/auth/passkey-client.js` と[登録API](../../docs/specs/api/auth/registration.md)は引き続き利用できます。標準のログイン画面や管理画面の登録には影響しません。
 
 ### 標準の管理画面を省く場合
 

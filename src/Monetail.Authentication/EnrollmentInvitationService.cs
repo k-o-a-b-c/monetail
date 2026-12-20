@@ -10,7 +10,7 @@ internal enum EnrollmentTargetStatus { Missing, ActiveOrHasPasskeys, Unregistere
 
 /// <summary>CLIとWebに共通する登録招待の判定・保存を、呼出元のトランザクションで行う。</summary>
 internal sealed class EnrollmentInvitationService(AuthDbContext context, UserManager<AuthUser> users,
-    TimeProvider time, IConfiguration configuration)
+    TimeProvider time, IConfiguration configuration, PasskeySettings? webSettings = null)
 {
     internal async Task<(EnrollmentTargetStatus Status, AuthUser? User)> FindTargetAsync(string id, CancellationToken token)
     {
@@ -32,7 +32,8 @@ internal sealed class EnrollmentInvitationService(AuthDbContext context, UserMan
 
     internal async Task<IssuedEnrollmentInvitation> IssueAsync(string userId, string purpose, CancellationToken token)
     {
-        var origin = PasskeySettings.ReadOrigin(configuration).GetLeftPart(UriPartial.Authority);
+        // Webは要求受付と同じ起動時のOriginを使う。CLIはリンク発行時だけOriginの設定を必要とする。
+        var origin = (webSettings?.Origin ?? PasskeySettings.ReadOrigin(configuration)).GetLeftPart(UriPartial.Authority);
         var now = time.GetUtcNow().UtcDateTime;
         var validity = purpose switch
         {
@@ -50,7 +51,8 @@ internal sealed class EnrollmentInvitationService(AuthDbContext context, UserMan
             CodeHash = Hash(rawCode), AuthUserId = userId,
             CreatedAtUtc = now, ExpiresAtUtc = expires, Purpose = purpose
         });
-        return new IssuedEnrollmentInvitation(userId, origin + "/auth/enroll#token=" + rawCode, expires);
+        var path = purpose == EnrollmentCode.RecoveryPurpose ? "/auth/recover" : "/auth/enroll";
+        return new IssuedEnrollmentInvitation(userId, origin + path + "#token=" + rawCode, expires);
     }
 
     internal Task RevokeUnusedAsync(string? userId, DateTime now, CancellationToken token) =>

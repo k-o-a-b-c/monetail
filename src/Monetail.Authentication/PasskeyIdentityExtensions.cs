@@ -1,8 +1,9 @@
+using System.Runtime.ExceptionServices;
 using Microsoft.AspNetCore.Identity;
 
 namespace Monetail.Authentication;
 
-/// <summary>パスキーでIdentityに渡すデータの組み立てだけを共通化する。</summary>
+/// <summary>Identityへのパスキー入力と、検証結果に包まれた保存先障害の扱いを共通化する。</summary>
 internal static class PasskeyIdentityExtensions
 {
     internal static Task<PasskeyCreationOptionsResult> MakeRegistrationOptionsAsync(
@@ -12,17 +13,36 @@ internal static class PasskeyIdentityExtensions
             Id = userId, Name = displayName, DisplayName = displayName
         }, http);
 
-    internal static Task<PasskeyAttestationResult> VerifyRegistrationCredentialAsync(
-        this IPasskeyHandler<AuthUser> passkeys, HttpContext http, string credentialJson, string? attestationState) =>
-        passkeys.PerformAttestationAsync(new PasskeyAttestationContext
+    internal static async Task<PasskeyAttestationResult> VerifyRegistrationCredentialAsync(
+        this IPasskeyHandler<AuthUser> passkeys, HttpContext http, string credentialJson, string? attestationState)
+    {
+        var result = await passkeys.PerformAttestationAsync(new PasskeyAttestationContext
         {
-            HttpContext = http, CredentialJson = credentialJson, AttestationState = attestationState
+            HttpContext = http,
+            CredentialJson = credentialJson,
+            AttestationState = attestationState
         });
+        RethrowDatabaseFailure(result.Failure);
+        return result;
+    }
 
-    internal static Task<PasskeyAssertionResult<AuthUser>> VerifyAssertionCredentialAsync(
-        this IPasskeyHandler<AuthUser> passkeys, HttpContext http, string credentialJson, string assertionState) =>
-        passkeys.PerformAssertionAsync(new PasskeyAssertionContext
+    internal static async Task<PasskeyAssertionResult<AuthUser>> VerifyAssertionCredentialAsync(
+        this IPasskeyHandler<AuthUser> passkeys, HttpContext http, string credentialJson, string assertionState)
+    {
+        var result = await passkeys.PerformAssertionAsync(new PasskeyAssertionContext
         {
-            HttpContext = http, CredentialJson = credentialJson, AssertionState = assertionState
+            HttpContext = http,
+            CredentialJson = credentialJson,
+            AssertionState = assertionState
         });
+        RethrowDatabaseFailure(result.Failure);
+        return result;
+    }
+
+    private static void RethrowDatabaseFailure(PasskeyException? failure)
+    {
+        // Identityは検証中の例外を失敗結果に包む。既知のDB障害だけを既存の503境界へ戻す。
+        if (failure?.InnerException is { } cause && AuthStoreFailure.IsDatabaseFailure(cause))
+            ExceptionDispatchInfo.Throw(cause);
+    }
 }

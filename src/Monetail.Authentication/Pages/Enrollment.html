@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>新規登録 | {{ApplicationName}}</title>
+  <title>{{RegistrationHeading}} | {{ApplicationName}}</title>
   <script src="/auth/enroll.js"></script>
   <script src="/auth/passkey-client.js" defer></script>
   <style>
@@ -13,13 +13,11 @@
     #name-error { color: #b42318; }
   </style>
 </head>
-<body data-registration="invitation">
+<body data-registration="{{RegistrationMode}}">
   <main>
-    <h1 id="heading">新規登録</h1>
+    <h1 id="heading">{{RegistrationHeading}}</h1>
     <form id="enrollment-form" hidden>
-      <label for="display-name">表示名</label>
-      <input id="display-name" type="text" required autocomplete="nickname" aria-describedby="name-error">
-      <p id="name-error" role="alert"></p>
+      <!-- display-name-fields -->
       <button id="register" type="submit">登録</button>
     </form>
     <p id="message" role="status" aria-live="polite"></p>
