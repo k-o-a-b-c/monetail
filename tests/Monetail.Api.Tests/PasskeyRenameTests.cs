@@ -20,17 +20,19 @@ public sealed class PasskeyRenameTests
     public async Task RenameChangesOnlyOwnNameAndPreservesLoginWithTheSameKey()
     {
         await using var app = await LoginTestApp.CreateAsync();
-        using var client = app.Client(); await app.LoginAsync(client);
-        var keyBefore = await KeyAsync(app);
+        using var client = app.Client();
+        await app.LoginAsync(client);
+        // Identityの読取オブジェクトではなく、名前以外の保存値を比較する。
+        const string keyWithoutName = "SELECT json_array(hex(CredentialId), UserId, json_remove(Data, '$.Name')) FROM AspNetUserPasskeys";
+        var keyBefore = Assert.IsType<string>(app.Database.Scalar(keyWithoutName));
         var before = app.Database.Snapshot(app.Database.Tables().Except(["AspNetUserPasskeys"]).ToArray());
         var accountBefore = app.Database.Scalar("SELECT SecurityStamp FROM AspNetUsers");
         await LoginTestApp.CsrfAsync(client);
         using var renamed = await RenameAsync(client, app.CredentialId, "  自宅のパスキー  ");
         Assert.Equal(HttpStatusCode.NoContent, renamed.StatusCode);
         Assert.False(renamed.Headers.Contains("Set-Cookie"));
-        var keyAfter = await KeyAsync(app); Assert.Equal("自宅のパスキー", keyAfter.Name);
-        keyAfter.Name = keyBefore.Name;
-        Assert.Equal(JsonSerializer.Serialize(keyBefore), JsonSerializer.Serialize(keyAfter));
+        Assert.Equal("自宅のパスキー", (await KeyAsync(app)).Name);
+        Assert.Equal(keyBefore, Assert.IsType<string>(app.Database.Scalar(keyWithoutName)));
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables().Except(["AspNetUserPasskeys"]).ToArray()));
         Assert.Equal(accountBefore, app.Database.Scalar("SELECT SecurityStamp FROM AspNetUsers"));
         using var me = await client.GetAsync("/auth/me"); Assert.Equal(HttpStatusCode.OK, me.StatusCode);
