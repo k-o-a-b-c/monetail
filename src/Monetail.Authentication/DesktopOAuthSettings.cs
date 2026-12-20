@@ -59,9 +59,18 @@ internal sealed class DesktopOAuthCredentials : IDisposable
                 Encryption.NotAfter.ToUniversalTime() <= now)
                 throw new InvalidOperationException("OAuthには有効期限内の別々のRSA秘密鍵付き証明書（2048ビット以上）が必要です。");
         }
-        catch { Signing.Dispose(); Encryption?.Dispose(); throw; }
+        catch
+        {
+            Signing.Dispose();
+            Encryption?.Dispose();
+            throw;
+        }
     }
 
     /// <summary>読み込んだ秘密鍵と証明書を解放する。</summary>
-    public void Dispose() { Signing.Dispose(); Encryption.Dispose(); }
+    public void Dispose()
+    {
+        Signing.Dispose();
+        Encryption.Dispose();
+    }
 }
