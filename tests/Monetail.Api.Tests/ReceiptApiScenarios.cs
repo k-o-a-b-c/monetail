@@ -405,6 +405,29 @@ public sealed partial class ReceiptWriteApiTests
     }
 
     [Theory]
+    [InlineData("taxInclusionMode", "0", "taxInclusionMode")]
+    [InlineData("taxRoundingMode", "FLOOR", "taxRoundingMode")]
+    [InlineData("taxRoundingMode", null, "taxRoundingMode")]
+    [InlineData("expenseType", "0", "groups[0].details[0].expenseType")]
+    [InlineData("expenseType", " Fixed ", "groups[0].details[0].expenseType")]
+    [InlineData("expenseType", "fixed", "groups[0].details[0].expenseType")]
+    [InlineData("expenseType", "Fixed, Variable", "groups[0].details[0].expenseType")]
+    public async Task NoncanonicalEnumJsonIsRejectedWithoutWrites(string property, string? value, string field)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var input = f.Input();
+        var target = property == "expenseType" ? Line(input) : input;
+        target[property] = value;
+        var before = f.Snapshot();
+
+        var error = (await f.Call("POST", input, 400))!;
+
+        Assert.Equal("invalid_input", error["code"]!.GetValue<string>());
+        Assert.Equal(field, error["field"]!.GetValue<string>());
+        Assert.Equal(before, f.Snapshot());
+    }
+
+    [Theory]
     [InlineData("anonymous", 401)] [InlineData("csrf", 400)] [InlineData("origin", 403)] [InlineData("member", 404)]
     public async Task ExistingAuthenticationAndCsrfBoundariesAreMaintained(string kind, int status)
     {

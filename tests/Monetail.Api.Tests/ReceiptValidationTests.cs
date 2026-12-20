@@ -31,9 +31,7 @@ public sealed class ReceiptValidationTests
     [InlineData("shopName", "")]
     [InlineData("shopName", null)]
     [InlineData("taxInclusionMode", "2")]
-    [InlineData("taxInclusionMode", "-1")]
-    [InlineData("taxRoundingMode", "FLOOR")]
-    [InlineData("taxRoundingMode", null)]
+    [InlineData("taxRoundingMode", "-1")]
     [InlineData("recurrenceInterval", "0")]
     [InlineData("recurrenceInterval", "-1")]
     [InlineData("recurrenceInterval", "2147483648")]
@@ -46,7 +44,7 @@ public sealed class ReceiptValidationTests
         {
             "transactionAt" => input with { TransactionAt = ReadTransactionAt(value!) }, "shopName" => input with { ShopName = value! },
             "taxInclusionMode" => input with { TaxInclusionMode = (TaxInclusionMode)int.Parse(value!, CultureInfo.InvariantCulture) },
-            "taxRoundingMode" => input with { TaxRoundingMode = (TaxRoundingMode)(-1) },
+            "taxRoundingMode" => input with { TaxRoundingMode = (TaxRoundingMode)int.Parse(value!, CultureInfo.InvariantCulture) },
             "recurrenceInterval" => input with { RecurrenceInterval = long.Parse(value!, CultureInfo.InvariantCulture), RecurrenceUnit = RecurrenceUnit.Month },
             _ => input with { RecurrenceInterval = 1, RecurrenceUnit = value is null ? null : (RecurrenceUnit)(-1) }
         };

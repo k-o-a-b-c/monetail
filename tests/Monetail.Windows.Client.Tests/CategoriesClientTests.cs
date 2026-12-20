@@ -176,7 +176,7 @@ public sealed class CategoriesClientTests
     }
 
     [Theory]
-    [InlineData("blank")] [InlineData("long")] [InlineData("emoji")] [InlineData("income")] [InlineData("incomeCase")]
+    [InlineData("blank")] [InlineData("long")] [InlineData("emoji")] [InlineData("income")]
     [InlineData("tax")] [InlineData("taxCase")] [InlineData("emptyPatch")] [InlineData("patchTax")] [InlineData("patchIncome")] [InlineData("period")] [InlineData("mergedPeriod")]
     [InlineData("ledger")] [InlineData("row")] [InlineData("rowRevision")] [InlineData("orderRevision")] [InlineData("duplicateIds")] [InlineData("emptyId")]
     public async Task InvalidInputNeverSendsHttp(string kind)
@@ -189,7 +189,6 @@ public sealed class CategoriesClientTests
                 case "long": await f.Api.CreateCategoryAsync(Ledger, new(new(new string('あ', 101), IncomeExpenseKind.Income, "Standard"))); break;
                 case "emoji": await f.Api.CreateCategoryAsync(Ledger, new(new(string.Concat(Enumerable.Repeat("😀", 51)), IncomeExpenseKind.Income, "Standard"))); break;
                 case "income": await f.Api.CreateCategoryAsync(Ledger, new(new("科目", (IncomeExpenseKind)(-1), "Standard"))); break;
-                case "incomeCase": await f.Api.CreateCategoryAsync(Ledger, new(new("科目", (IncomeExpenseKind)(-1), "Standard"))); break;
                 case "tax": await f.Api.CreateCategoryAsync(Ledger, new(new("科目", IncomeExpenseKind.Income, "Other"))); break;
                 case "taxCase": await f.Api.CreateCategoryAsync(Ledger, new(new("科目", IncomeExpenseKind.Income, "standard"))); break;
                 case "emptyPatch": await f.Api.UpdateCategoryAsync(Ledger, Row, new()); break;
@@ -235,6 +234,7 @@ public sealed class CategoriesClientTests
     [InlineData("missingRows")] [InlineData("nullRows")] [InlineData("rowsObject")] [InlineData("duplicateId")] [InlineData("nullRow")]
     [InlineData("id")] [InlineData("rowRevision")] [InlineData("orderRevision")] [InlineData("missingRevision")] [InlineData("role")] [InlineData("missingRole")]
     [InlineData("name")] [InlineData("longName")] [InlineData("income")] [InlineData("missingIncome")] [InlineData("tax")] [InlineData("missingTax")]
+    [InlineData("numericIncome")] [InlineData("spacedIncome")] [InlineData("multipleIncome")] [InlineData("nullIncome")]
     [InlineData("date")] [InlineData("reversed")] [InlineData("missingDate")] [InlineData("order")] [InlineData("fractionalOrder")] [InlineData("missingOrder")]
     [InlineData("json")] [InlineData("array")]
     public async Task MalformedResponseNeverBecomesUsableState(string kind)
@@ -256,6 +256,10 @@ public sealed class CategoriesClientTests
             case "name": rows[0]!["name"] = " "; break;
             case "longName": rows[0]!["name"] = new string('あ', 101); break;
             case "income": rows[0]!["incomeExpense"] = "income"; break;
+            case "numericIncome": rows[0]!["incomeExpense"] = "0"; break;
+            case "spacedIncome": rows[0]!["incomeExpense"] = " Income "; break;
+            case "multipleIncome": rows[0]!["incomeExpense"] = "Income, Expense"; break;
+            case "nullIncome": rows[0]!["incomeExpense"] = null; break;
             case "missingIncome": rows[0]!.AsObject().Remove("incomeExpense"); break;
             case "tax": rows[0]!["taxCategoryCode"] = "Other"; break;
             case "missingTax": rows[0]!.AsObject().Remove("taxCategoryCode"); break;
