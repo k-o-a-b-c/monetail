@@ -269,6 +269,48 @@ async function confirmIdentity(notice) {
     }
 }
 
+function sendOperation(operation, note) {
+    const base = "/admin/accounts";
+    if (operation.mode === "create") {
+        operation.submission ??= { adminNote: note };
+        return send(base, operation.submission, "POST", {
+            idempotencyKey: operation.requestId, readSuccess: readCreationResult
+        });
+    }
+
+    const target = base + "/" + encodeURIComponent(operation.id);
+    if (operation.mode === "note")
+        return send(target + "/admin-note", { adminNote: note }, "PATCH", { successStatus: 204 });
+    if (operation.mode === "cancel")
+        return send(target + "/enrollment-invitation", undefined, "DELETE", { successStatus: 204 });
+
+    return send(target + "/enrollment-invitation", undefined, "POST", {
+        successStatus: 200, readSuccess: async response => {
+            const invitation = await response.json();
+            if (invitation?.authUserId !== operation.id) throw new Error();
+            return validateInvitation(invitation);
+        }
+    });
+}
+
+async function completeOperation(mode, result, notice) {
+    el("confirm").hidden = true;
+    el("close").textContent = "閉じる";
+    if (result?.enrollmentUrl) {
+        el("invitation-url").value = result.enrollmentUrl;
+        el("issued").hidden = false;
+        notice.textContent = "発行しました。招待URLはこの場でのみ表示できます。送付先を限定してください。";
+    } else {
+        notice.textContent = mode === "create"
+            ? `作成済みのアカウントです（${result.authUserId}）。URLは復元できません。一覧から招待を再発行してください。`
+            : "保存しました。";
+    }
+    draft = null;
+    creationOutcomeUnknown = false;
+    if (!await load())
+        el("message").textContent = "操作は成功しました。 " + el("message").textContent;
+}
+
 async function perform() {
     if (busy || awaitingLogin || !draft || el("confirm").hidden) return;
     const note = el("note").value;
@@ -285,47 +327,19 @@ async function perform() {
             return;
         }
 
-        const base = "/admin/accounts", target = base + "/" + encodeURIComponent(draft.id);
+        const operation = draft;
         let result;
         try {
-            if (draft.mode === "create") {
-                draft.submission ??= { adminNote: note };
-                result = await send(base, draft.submission, "POST", {
-                    idempotencyKey: draft.requestId, readSuccess: readCreationResult
-                });
-            } else if (draft.mode === "note") {
-                await send(target + "/admin-note", { adminNote: note }, "PATCH", { successStatus: 204 });
-            } else {
-                const cancel = draft.mode === "cancel";
-                result = await send(target + "/enrollment-invitation", undefined, cancel ? "DELETE" : "POST", {
-                    successStatus: cancel ? 204 : 200, readSuccess: cancel ? undefined : async response => {
-                        const invitation = await response.json();
-                        if (invitation?.authUserId !== draft.id) throw new Error();
-                        return validateInvitation(invitation);
-                    }
-                });
-            }
+            result = await sendOperation(operation, note);
         } catch (error) {
             await handleWriteFailure(error, notice);
             return;
         }
 
-        el("confirm").hidden = true;
-        el("close").textContent = "閉じる";
-        if (result?.enrollmentUrl) {
-            el("invitation-url").value = result.enrollmentUrl;
-            el("issued").hidden = false;
-            notice.textContent = "発行しました。招待URLはこの場でのみ表示できます。送付先を限定してください。";
-        } else {
-            notice.textContent = draft.mode === "create"
-                ? `作成済みのアカウントです（${result.authUserId}）。URLは復元できません。一覧から招待を再発行してください。`
-                : "保存しました。";
-        }
-        draft = null;
-        creationOutcomeUnknown = false;
-        if (!await load())
-            el("message").textContent = "操作は成功しました。 " + el("message").textContent;
-    } finally { setBusy(false); }
+        await completeOperation(operation.mode, result, notice);
+    } finally {
+        setBusy(false);
+    }
 }
 
 async function handleWriteFailure(error, notice) {
