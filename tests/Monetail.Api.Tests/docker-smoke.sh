@@ -60,6 +60,12 @@ for test_zone in Etc/UTC America/New_York; do
             docker exec "$container_id" sh -c 'test -r /app/Monetail.Api.deps.json &&
                 test ! -e /app/Microsoft.EntityFrameworkCore.Design.dll &&
                 ! grep -Fq "\"Microsoft.EntityFrameworkCore.Design/" /app/Monetail.Api.deps.json'
+            # 初回だけ、最終イメージの共有ランタイムと認証関連の実配布版を記録する。
+            if [ "$test_zone" = Etc/UTC ]; then
+                docker exec "$container_id" dotnet --list-runtimes
+                docker exec "$container_id" grep -oE '"(Microsoft\.AspNetCore\.Identity\.EntityFrameworkCore|Microsoft\.Bcl\.Cryptography)/[^"]+"' \
+                    /app/Monetail.Api.deps.json | sort -u
+            fi
             printf 'Docker /health: Healthy; non-root UID: %s; .NET timezone: %s; initialized DB\n' "$container_user" "$test_zone"
             healthy=true
             break

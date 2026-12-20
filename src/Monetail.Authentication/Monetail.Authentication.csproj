@@ -8,6 +8,8 @@
     <InternalsVisibleTo Include="Monetail.Api.Tests" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
+    <!-- OpenIddict が推移的に使うパッケージを CVE-2026-128145 の修正版に引き上げる。 -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <PackageReference Include="Microsoft.Data.Sqlite.Core" />
     <PackageReference Include="OpenIddict.EntityFrameworkCore" />
     <PackageReference Include="OpenIddict.Server.AspNetCore" />
