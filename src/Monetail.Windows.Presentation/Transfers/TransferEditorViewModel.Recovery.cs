@@ -10,6 +10,8 @@ public sealed partial class TransferEditorViewModel
     private readonly RecordEditorRecovery recovery = new();
     public long RecoveryVersion => recovery.Version;
     private bool dialogOpen;
+    public bool NeedsAutofillPermissionRecovery { get; private set; }
+    public void RequireAutofillPermissionRecovery() => NeedsAutofillPermissionRecovery = true;
     public RecordEditorContext? Context
     {
         get; set;
@@ -54,6 +56,21 @@ public sealed partial class TransferEditorViewModel
         try
         {
             StopIfPermissionLost(null);
+            if (NeedsAutofillPermissionRecovery)
+            {
+                await api.GetLedgerAsync(context.LedgerId, loading.Token);
+                if (!Current())
+                    return false;
+                if (!TransferEditorRules.CanCreate(Permissions))
+                {
+                    Editor.EnterReadOnly(TransferReadOnlyReason.Forbidden);
+                    ShowNotice("編集権限がなくなったため、保存できません");
+                    NeedsAutofillPermissionRecovery = false;
+                    recovery.State = RecordEditorRecovery.Phase.Ready;
+                    return true;
+                }
+            }
+
             var (currentPeople, currentMethods) = await api.RefreshTransferMastersAsync(context.LedgerId, loading.Token);
             if (!Current())
                 return false;
@@ -61,12 +78,15 @@ public sealed partial class TransferEditorViewModel
             {
                 if (Editor.ReadOnlyReason == TransferReadOnlyReason.Conflict)
                     ShowNotice("他の端末で更新されています。入力を保持して読み取り専用にしました。編集を再開するには最新情報を読み込んでください。", TransferNoticeLevel.Warning);
+                else if (NeedsAutofillPermissionRecovery)
+                    ShowNotice("振替の補完は拒否されました。入力を確認してください。", TransferNoticeLevel.Warning);
                 else if (!Editor.IsReadOnly)
                     ShowNotice(PendingRequest is not null ? IsUnknown ? "保存結果を確認できていません。同じ要求で再試行してください。" : "再ログインしました。保存処理は再開していません。同じ要求で再試行してください。" : "再ログインしました。入力内容を確認してください。", TransferNoticeLevel.Information);
             }
             UpdateMasters(currentPeople, currentMethods);
             if (!Current())
                 return false;
+            NeedsAutofillPermissionRecovery = false;
             recovery.State = RecordEditorRecovery.Phase.Ready;
             return true;
         }

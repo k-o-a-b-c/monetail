@@ -532,6 +532,16 @@ public sealed partial class TransferEditorPage : Page
             }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (TransferRequestException error) when (error.StatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound)
+        {
+            if (ReferenceEquals(editor, transferEditor) && ReferenceEquals(ViewModel, model) &&
+                !cancellation.IsCancellationRequested && !TransferFrozen)
+            {
+                transferAutofillFailed = true;
+                model.RequireAutofillPermissionRecovery();
+                await RetryMastersAsync();
+            }
+        }
         catch (Exception error) when (error is TransferRequestException or ApiConnectionException or HttpRequestException or OperationCanceledException)
         {
             if (ReferenceEquals(editor, transferEditor) && !cancellation.IsCancellationRequested)
