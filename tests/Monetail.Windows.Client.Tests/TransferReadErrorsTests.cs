@@ -58,6 +58,6 @@ public sealed partial class TransfersClientTests
         using var missing = new Fixture(_ => Json(new { code = "not_found" }, HttpStatusCode.NotFound));
         var error = await Assert.ThrowsAsync<TransferRequestException>(() => missing.Api.ListTransfersAsync(Ledger, new("all", focusTransferId: Transfer))); Assert.Equal(HttpStatusCode.NotFound, error.StatusCode); Assert.Single(missing.Requests);
         using var forbidden = new Fixture(_ => Json(new { code = "forbidden", permissions = new { currentRole = "Viewer", myPersonId = (Guid?)null } }, HttpStatusCode.Forbidden));
-        var denied = await Assert.ThrowsAsync<TransferRequestException>(() => forbidden.Api.GetTransferAutofillAsync(Ledger, new("振替", new(2026, 11, 10), From))); Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode); Assert.Single(forbidden.Requests);
+        var denied = await Assert.ThrowsAsync<TransferRequestException>(() => forbidden.Api.GetTransferAutofillAsync(Ledger, new("振替", From))); Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode); Assert.Single(forbidden.Requests);
     }
 }

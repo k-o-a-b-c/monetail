@@ -17,7 +17,6 @@ public sealed partial class TransferEditorStateTests
         var state = AutofillNew();
         var context = state.BeginAutofill()!;
         Assert.Equal("Ａ銀行", context.Name);
-        Assert.Equal(Day, context.TransactionDate);
         Assert.Null(context.FromPaymentMethodId);
         Assert.True(state.TryApplyAutofill(context, new(From, To))); Assert.Equal(From, state.Draft.From.PaymentMethodId); Assert.Equal(To, state.Draft.To.PaymentMethodId);
         Assert.Equal(TransferSelectionSource.Automatic, state.Draft.From.Source); Assert.Equal(TransferSelectionSource.Automatic, state.Draft.To.Source);
@@ -27,7 +26,7 @@ public sealed partial class TransferEditorStateTests
     }
 
     [Theory]
-    [InlineData(false, false)] [InlineData(false, true)] [InlineData(true, false)] [InlineData(true, true)]
+    [InlineData(false, false)] [InlineData(false, true)] [InlineData(true, false)]
     public void TransferEditorAutofillProtectsManualChoicesIndependently(bool manualFrom, bool manualTo)
     {
         var state = AutofillNew(); if (manualFrom) state.SelectFrom(From); if (manualTo) state.SelectTo(Other);
@@ -41,8 +40,50 @@ public sealed partial class TransferEditorStateTests
     }
 
     [Theory]
-    [InlineData("name")] [InlineData("name-back")] [InlineData("date")] [InlineData("date-back")]
-    [InlineData("unresolved-date")] [InlineData("from")] [InlineData("from-back")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TransferEditorAutofillClearsOldAutomaticValuesBeforeNewRequest(bool changeName)
+    {
+        var state = AutofillNew();
+        Assert.True(state.TryApplyAutofill(state.BeginAutofill()!, new(From, To)));
+        if (changeName)
+            state.Draft.Name = "新しい名前";
+        else
+            state.SelectFrom(Other);
+
+        Assert.NotNull(state.BeginAutofill());
+        Assert.Equal(changeName ? (Guid?)null : Other, state.Draft.From.PaymentMethodId);
+        Assert.Null(state.Draft.To.PaymentMethodId);
+    }
+
+    [Fact]
+    public void TransferEditorAutofillDoesNotStartWithBothSidesManuallySelected()
+    {
+        var state = AutofillNew();
+        state.SelectFrom(From);
+        state.SelectTo(To);
+
+        Assert.Null(state.BeginAutofill());
+    }
+
+    [Fact]
+    public void TransferEditorAutofillClearsOnlySourceIfItDuplicatesManualDestination()
+    {
+        var state = AutofillNew();
+        Assert.True(state.TryApplyAutofill(state.BeginAutofill()!, new(From, To)));
+        var request = state.BeginAutofill()!;
+        state.SelectTo(Other);
+
+        Assert.True(state.TryApplyAutofill(request, new(Other, To)));
+        Assert.Null(state.Draft.From.PaymentMethodId);
+        Assert.Equal(TransferSelectionSource.Unselected, state.Draft.From.Source);
+        Assert.Equal(Other, state.Draft.To.PaymentMethodId);
+        Assert.Equal(TransferSelectionSource.Manual, state.Draft.To.Source);
+    }
+
+    [Theory]
+    [InlineData("name")] [InlineData("name-back")]
+    [InlineData("from")] [InlineData("from-back")]
     public void TransferEditorAutofillRejectsResponsesAfterScopeChangesEvenIfValuesReturn(string changed)
     {
         var state = AutofillNew(); var context = state.BeginAutofill()!;
@@ -101,7 +142,7 @@ public sealed partial class TransferEditorStateTests
     }
 
     [Theory]
-    [InlineData("name")] [InlineData("long-name")] [InlineData("date")] [InlineData("pending-date")]
+    [InlineData("name")] [InlineData("long-name")]
     public void TransferEditorAutofillIncompleteScopeIsRetainedWithoutPreparingARequest(string missing)
     {
         var state = AutofillNew();

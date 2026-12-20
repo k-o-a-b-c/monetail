@@ -1,4 +1,3 @@
-using Monetail.Domain.Masters;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;
@@ -12,39 +11,34 @@ public sealed partial class LedgerManagementService
     {
         // マスタ・候補の参照と最後の認証/参加/役割照合を、既存補完APIと同じTxで行う。
         await using var transaction = await context.Database.BeginTransactionAsync(token);
-        static bool CanWrite(LedgerMember member) => member.Role == LedgerRole.Admin || member.Role == LedgerRole.Editor && member.PersonId is not null;
+        static bool CanWrite(LedgerMember member) => member.Role is LedgerRole.Admin or LedgerRole.Editor;
         var initial = await RequireMemberAsync(ledger, actor, CanWrite, token);
-        var filter = TransferAutofillQuery.Read(query); var validSource = true;
-        if (filter.FromPaymentMethodId is not null)
+        var filter = TransferAutofillQuery.Read(query);
+        var personId = initial.PersonId;
+        if (personId is not null && filter.FromPaymentMethodId is not null)
         {
-            var payment = await context.Set<LedgerPaymentMethod>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == filter.FromPaymentMethodId, token) ?? throw Missing();
+            var payment = await context.Set<LedgerPaymentMethod>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == filter.FromPaymentMethodId, token) ?? throw LedgerPayload.Bad("有効な支払方法を指定してください。", "fromPaymentMethodId");
             if (initial.Role == LedgerRole.Editor && payment.OwnerPersonId != initial.PersonId) throw Forbidden().WithPermissions(new(initial.Role.ToString(), initial.PersonId?.ToString("N")));
-            var person = await context.Set<LedgerPerson>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == payment.OwnerPersonId, token) ?? throw Missing();
-            validSource = ValidityPeriod.Contains(filter.Date, payment.ValidFrom, payment.ValidTo) && ValidityPeriod.Contains(filter.Date, person.ValidFrom, person.ValidTo);
         }
         TransferAutofillRow? selected = null;
-        if (validSource)
+        if (personId is not null)
         {
             var conditions = new List<string> { "t.ledger_id=@ledger", "t.name COLLATE BINARY=@name", "f.id<>p.id" };
-            var parameters = new List<object> { new SqliteParameter("@ledger", ledger), new SqliteParameter("@name", filter.Name), new SqliteParameter("@date", filter.Date) };
-            foreach (var alias in new[] { "f", "fp", "p", "pp" })
-                conditions.Add($"({alias}.valid_from IS NULL OR {alias}.valid_from<=@date) AND ({alias}.valid_to IS NULL OR {alias}.valid_to>=@date)");
-            if (initial.Role == LedgerRole.Editor)
-            {
-                conditions.Add("f.owner_person_id=@person AND p.owner_person_id=@person"); parameters.Add(new SqliteParameter("@person", initial.PersonId));
-            }
+            var parameters = new List<object> { new SqliteParameter("@ledger", ledger), new SqliteParameter("@name", filter.Name) };
+            conditions.Add(initial.Role == LedgerRole.Editor
+                ? "f.owner_person_id=@person AND p.owner_person_id=@person"
+                : "(f.owner_person_id=@person OR p.owner_person_id=@person)");
+            parameters.Add(new SqliteParameter("@person", personId.Value));
             if (filter.FromPaymentMethodId is not null)
             {
                 conditions.Add("t.from_payment_method_id=@from"); parameters.Add(new SqliteParameter("@from", filter.FromPaymentMethodId));
             }
-            // 両側が使える履歴を全件から絞った後で、同じ履歴の1組だけを取得する。
+            // 本人の所有条件に合う履歴を絞った後で、同じ履歴の1組だけを取得する。
             var sql = $"""
                 SELECT t.from_payment_method_id AS FromPaymentMethodId,t.to_payment_method_id AS ToPaymentMethodId
                 FROM ledger_transfers t
                 JOIN ledger_payment_methods f ON f.ledger_id=t.ledger_id AND f.id=t.from_payment_method_id
-                JOIN ledger_people fp ON fp.ledger_id=f.ledger_id AND fp.id=f.owner_person_id
                 JOIN ledger_payment_methods p ON p.ledger_id=t.ledger_id AND p.id=t.to_payment_method_id
-                JOIN ledger_people pp ON pp.ledger_id=p.ledger_id AND pp.id=p.owner_person_id
                 WHERE {string.Join(" AND ", conditions)}
                 ORDER BY t.updated_at_utc DESC,t.id COLLATE BINARY DESC LIMIT 1
                 """;

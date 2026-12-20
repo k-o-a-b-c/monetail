@@ -207,6 +207,27 @@ public sealed class RecordEditorLifecycleTests
         Assert.Equal(writes, f.Writes.Count);
     }
 
+    [Theory]
+    [InlineData("Admin")]
+    [InlineData("Viewer")]
+    public async Task TransferAutofillDenialRefreshesAccessWithoutResendingOrLosingDraft(string role)
+    {
+        using var f = new Fixture();
+        var model = f.Transfer();
+        model.Editor.Draft.Name = "未保存";
+        f.PaymentRole = role;
+        model.RequireAutofillPermissionRecovery();
+
+        Assert.True(await model.LoadRecoveryMastersAsync(default));
+
+        Assert.Equal(1, f.PermissionReads);
+        Assert.Equal("未保存", model.Editor.Draft.Name);
+        Assert.Equal(role == "Viewer", model.Editor.IsReadOnly);
+        Assert.Equal(role == "Viewer" ? 0 : 2, f.Reads.Count);
+        Assert.Empty(f.Writes);
+        Assert.False(model.NeedsAutofillPermissionRecovery);
+    }
+
     [Fact]
     public async Task AuthenticationRecoveryRetainsTheSameDraftAndRequestWithoutResending()
     {

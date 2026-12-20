@@ -13,11 +13,19 @@ public sealed partial class TransferAutofillApiTests
 {
     [Theory]
     [InlineData("Viewer", true)] [InlineData("Editor", false)]
-    public async Task TransferAutofillRejectsViewerAndUnmappedEditorBeforeReadingHistory(string role, bool mapped)
+    public async Task TransferAutofillChecksViewerAndUnmappedEditorBeforeReadingHistory(string role, bool mapped)
     {
         await using var f = await RecordApiFixture.Create(); TransferCandidate(f, 1, "振替"); f.Role(role, mapped ? f.Owner : null); var capture = new TransferListCommandCapture();
         using var host = HistoryHost(f, capture); using var client = f.App.Client(host); await f.App.LoginAsync(client); var before = f.Snapshot();
-        var error = await TransferAutofill(f, status: 403, client: client); Assert.Equal("forbidden", error["code"]!.GetValue<string>()); Assert.Null(capture.Sql); Assert.False(error.ContainsKey("fromPaymentMethodId"));
+        var error = await TransferAutofill(f, status: mapped ? 403 : 200, client: client);
+        if (!mapped)
+        {
+            AssertTransferPair(error, null, null);
+            Assert.Null(capture.Sql);
+            Assert.Equal(before, f.Snapshot());
+            return;
+        }
+         Assert.Equal("forbidden", error["code"]!.GetValue<string>()); Assert.Null(capture.Sql); Assert.False(error.ContainsKey("fromPaymentMethodId"));
         Assert.Equal(role, error["permissions"]!["currentRole"]!.GetValue<string>()); Assert.Equal(mapped ? D(f.Owner) : null, error["permissions"]!["myPersonId"]?.GetValue<string>()); Assert.Equal(before, f.Snapshot());
     }
 
@@ -35,13 +43,13 @@ public sealed partial class TransferAutofillApiTests
     {
         await using var f = await RecordApiFixture.Create(); TransferCandidate(f, 1, "振替"); using var anonymous = f.App.Client();
         if (change == "expired") f.App.Time.Advance(TimeSpan.FromDays(15)); if (change == "member") f.App.Database.Execute("DELETE FROM ledger_members"); var before = f.Snapshot();
-        using var response = await (change == "anonymous" ? anonymous : f.Client).GetAsync($"/ledgers/{(change == "unknown-ledger" ? Guid.NewGuid().ToString("D") : D(f.Ledger))}/transfer-autofill?" + TransferAutofillQuery());
+        using var response = await (change == "anonymous" ? anonymous : f.Client).GetAsync($"/ledgers/{(change == "unknown-ledger" ? Guid.NewGuid().ToString("D") : D(f.Ledger))}/transfers/autofill?" + TransferAutofillQuery());
         Assert.Equal(status, (int)response.StatusCode); var text = await response.Content.ReadAsStringAsync(); Assert.DoesNotContain("\"fromPaymentMethodId\"", text); Assert.DoesNotContain("\"toPaymentMethodId\"", text); Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]
     [InlineData("history", "viewer", 403)] [InlineData("source", "viewer", 403)]
-    [InlineData("history", "unmap", 403)] [InlineData("source", "unmap", 403)]
+    [InlineData("history", "unmap", 200)] [InlineData("source", "unmap", 200)]
     [InlineData("history", "person", 200)] [InlineData("source", "person", 200)]
     [InlineData("history", "admin", 200)] [InlineData("source", "admin", 200)]
     [InlineData("history", "editor", 200)] [InlineData("source", "editor", 200)]
@@ -72,10 +80,12 @@ public sealed partial class TransferAutofillApiTests
     [InlineData(false)] [InlineData(true)]
     public async Task TransferAutofillStillRechecksRoleWhenHistoryIsEmptyOrSpecifiedSourceIsExpired(bool invalidSource)
     {
-        await using var f = await RecordApiFixture.Create(); if (invalidSource) f.App.Database.Execute($"UPDATE ledger_payment_methods SET valid_to='2026-11-09' WHERE id='{DbUuid(f.Payment)}'");
+        await using var f = await RecordApiFixture.Create();
+        f.Role("Admin", f.Owner);
+        if (invalidSource) f.App.Database.Execute($"UPDATE ledger_payment_methods SET valid_to='2026-11-09' WHERE id='{DbUuid(f.Payment)}'");
         var mutation = new TransferAutofillReadMutation(f.App.Time, invalidSource ? "source" : "history", "viewer", f.Other);
         using var host = HistoryHost(f, mutation); using var client = f.App.Client(host); await f.App.LoginAsync(client); var before = f.Snapshot(); mutation.Armed = true;
-        await TransferAutofill(f, TransferAutofillQuery(from: invalidSource ? D(f.Payment) : null), 403, client); Assert.False(mutation.Armed); Assert.Equal(invalidSource ? 0 : 1, mutation.HistoryQueries); Assert.Equal(before, f.Snapshot());
+        await TransferAutofill(f, TransferAutofillQuery(from: invalidSource ? D(f.Payment) : null), 403, client); Assert.False(mutation.Armed); Assert.Equal(1, mutation.HistoryQueries); Assert.Equal(before, f.Snapshot());
     }
 
     [Fact]
@@ -83,7 +93,7 @@ public sealed partial class TransferAutofillApiTests
     {
         await using var f = await RecordApiFixture.Create(); var before = f.Snapshot();
         for (var i = 0; i < 60; i++) { await TransferAutofill(f); await TransferSuggestions(f); }
-        using var fill = await f.Client.GetAsync($"/ledgers/{D(f.Ledger)}/transfer-autofill?" + TransferAutofillQuery()); Assert.Equal(HttpStatusCode.TooManyRequests, fill.StatusCode);
+        using var fill = await f.Client.GetAsync($"/ledgers/{D(f.Ledger)}/transfers/autofill?" + TransferAutofillQuery()); Assert.Equal(HttpStatusCode.TooManyRequests, fill.StatusCode);
         using var list = await f.Client.GetAsync(TransferRoot(f) + "?month=all"); Assert.Equal(HttpStatusCode.TooManyRequests, list.StatusCode); Assert.Equal(before, f.Snapshot());
     }
 

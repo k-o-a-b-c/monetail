@@ -11,9 +11,9 @@ public sealed partial class TransferAutofillApiTests
     public async Task TransferAutofillSearchesAllHistoryBeforePickingUsablePairAndUsesExistingIndexes(bool editor, bool specified)
     {
         await using var f = await RecordApiFixture.Create(); var own = await OwnTransferPayment(f); AutofillTransfer(f, 1, f.Payment, own, updated: "2020-01-01 00:00:00");
-        SeedTransferList(f, 1001, f.OtherPayment, f.Payment, start: 1000); f.App.Database.Execute($"UPDATE ledger_payment_methods SET valid_to='2026-11-09' WHERE id='{DbUuid(f.OtherPayment)}'"); if (editor) f.Role("Editor", f.Owner);
+        SeedTransferList(f, 1001, f.OtherPayment, f.Payment, start: 1000); f.App.Database.Execute($"UPDATE ledger_payment_methods SET valid_to='2026-11-09' WHERE id='{DbUuid(f.OtherPayment)}'"); f.Role(editor ? "Editor" : "Admin", f.Owner);
         var capture = new TransferListCommandCapture(); using var host = HistoryHost(f, capture); using var client = f.App.Client(host); await f.App.LoginAsync(client); var before = f.Snapshot();
-        AssertTransferPair(await TransferAutofill(f, TransferAutofillQuery(from: specified ? D(f.Payment) : null), client: client), f.Payment, own);
+        AssertTransferPair(await TransferAutofill(f, TransferAutofillQuery(from: specified ? D(f.Payment) : null), client: client), editor || specified ? f.Payment : f.OtherPayment, editor || specified ? own : f.Payment);
         Assert.NotNull(capture.Sql); Assert.Contains("t.name COLLATE BINARY=@name", capture.Sql); Assert.Contains("ORDER BY t.updated_at_utc DESC,t.id COLLATE BINARY DESC LIMIT 1", capture.Sql);
         Assert.DoesNotContain("LIMIT 100", capture.Sql); Assert.DoesNotContain("OFFSET", capture.Sql, StringComparison.OrdinalIgnoreCase);
         using var connection = f.App.Database.OpenForeignKeyConnection(); using var command = connection.CreateCommand(); command.CommandText = "EXPLAIN QUERY PLAN " + capture.Sql;

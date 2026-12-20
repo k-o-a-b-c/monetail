@@ -10,12 +10,12 @@ public static class TransferEndpoints
 {
     public static void Map(WebApplication app)
     {
-        app.MapGet("/ledgers/{ledgerId}/transfer-suggestions", async (string ledgerId, HttpContext http, LedgerManagementService service) =>
+        app.MapGet("/ledgers/{ledgerId}/transfers/suggestions", async (string ledgerId, HttpContext http, LedgerManagementService service) =>
             Results.Ok(await service.TransferSuggestionsAsync(ReceiptPayload.Uuid(ledgerId, "ledgerId"), http.Request.Query,
                 http.GetCurrentSession(), http.RequestAborted)))
             .RequireAuthorization().WithBusinessFormat().RequireBusinessCsrfProtection().AddEndpointFilter<LedgerApiFilter>()
             .RequireRateLimiting(LedgerRateLimits.ReadPolicy);
-        app.MapGet("/ledgers/{ledgerId}/transfer-autofill", async (string ledgerId, HttpContext http, LedgerManagementService service) =>
+        app.MapGet("/ledgers/{ledgerId}/transfers/autofill", async (string ledgerId, HttpContext http, LedgerManagementService service) =>
             Results.Ok(await service.TransferAutofillAsync(ReceiptPayload.Uuid(ledgerId, "ledgerId"), http.Request.Query,
                 http.GetCurrentSession(), http.RequestAborted)))
             .RequireAuthorization().WithBusinessFormat().RequireBusinessCsrfProtection().AddEndpointFilter<LedgerApiFilter>()

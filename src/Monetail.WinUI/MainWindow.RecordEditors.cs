@@ -286,6 +286,20 @@ public sealed partial class MainWindow
         var permissions = context.Api.LedgerPermissions(context.LedgerId);
         if (permissions is { CurrentRole: null })
             return ShowMembershipAfterRemovalAsync(context.Api, lifetime.Token);
+        if (model.NeedsAutofillPermissionRecovery)
+            return RunAsync(async () =>
+            {
+                try
+                {
+                    if (TransferPage is { } page && ReferenceEquals(page.ViewModel, model))
+                        await page.ResumeAsync(lifetime.Token);
+                }
+                catch (LedgerRequestException error) when (error.StatusCode == HttpStatusCode.NotFound &&
+                    ReferenceEquals(TransferPage?.ViewModel, model) && EditorContextMatches(context))
+                {
+                    await ShowMembershipAfterRemovalAsync(context.Api, lifetime.Token);
+                }
+            });
         if (permissions is null && !model.RecoveryBlocked)
             return RunAsync(async () => { await context.Api.GetLedgerAsync(context.LedgerId, lifetime.Token); });
         return RetryWorkspaceRecoveryAsync();

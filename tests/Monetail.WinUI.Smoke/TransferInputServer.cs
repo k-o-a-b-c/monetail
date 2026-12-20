@@ -15,16 +15,23 @@ public partial class App
         internal int Details, Suggestions, Autofills;
         internal bool LoseResponse, RejectSuggestions;
         internal HttpStatusCode? WriteError;
+        internal bool RejectAutofill;
         internal string? WriteErrorCode;
         internal TaskCompletionSource<bool>? DetailGate, AutofillGate, SuggestionGate;
         private readonly Dictionary<Guid, Guid> created = [];
         internal async Task<HttpResponseMessage> HandleAsync(HttpRequestMessage request, CancellationToken token)
         {
             var uri = request.RequestUri!; var path = uri.AbsolutePath; var query = TransferQueryValues(uri);
-            if (path.EndsWith("/transfer-suggestions"))
+            if (path.EndsWith("/transfers/suggestions"))
             { Suggestions++; if (SuggestionGate is { } gate) await gate.Task.WaitAsync(token); return RejectSuggestions ? new(HttpStatusCode.Unauthorized) : PaymentServer.Json(new TransferSuggestionsInfo(["ATM", "ＡＴＭ", "銀行振替"], false)); }
-            if (path.EndsWith("/transfer-autofill"))
-            { Autofills++; if (AutofillGate is { } gate) await gate.Task.WaitAsync(token); return PaymentServer.Json(new TransferAutofillInfo(masters.ActiveId, masters.OtherActiveId)); }
+            if (path.EndsWith("/transfers/autofill"))
+            {
+                Autofills++;
+                if (AutofillGate is { } gate)
+                    await gate.Task.WaitAsync(token);
+                return RejectAutofill ? Fault(HttpStatusCode.ServiceUnavailable, "store_unavailable")
+                    : PaymentServer.Json(new TransferAutofillInfo(masters.ActiveId, masters.OtherActiveId));
+            }
             var detail = !path.EndsWith("/transfers");
             Guid? id = detail ? Guid.Parse(path.Split('/')[^1]) : null;
             if (request.Method == HttpMethod.Get)

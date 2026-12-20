@@ -16,6 +16,7 @@ public sealed partial class TransferSuggestionsApiTests
         Assert.DoesNotContain("OFFSET", capture.Sql, StringComparison.OrdinalIgnoreCase); Assert.DoesNotContain("COUNT(", capture.Sql, StringComparison.OrdinalIgnoreCase);
         using var connection = f.App.Database.OpenForeignKeyConnection();
         // EXPLAINのコンパイルにだけ必要。実検索はAPI接続の正規化関数を通して検証する。
+        connection.CreateFunction<string?, bool>("monetail_history_nonblank", _ => throw new InvalidOperationException("plan function must not execute"), isDeterministic: true);
         connection.CreateFunction<string, string, bool>("monetail_transfer_contains", (_, _) => throw new InvalidOperationException("plan function must not execute"), isDeterministic: true);
         using var command = connection.CreateCommand(); command.CommandText = "EXPLAIN QUERY PLAN " + capture.Sql;
         foreach (var (name, value) in capture.Parameters) command.Parameters.AddWithValue(name, value);

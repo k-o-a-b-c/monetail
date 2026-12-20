@@ -13,9 +13,12 @@ public sealed record TransferDeletePreparation(Guid TransferId, Guid Revision);
 public sealed class TransferAutofillContext
 {
     public string Name { get; }
-    public DateOnly TransactionDate { get; }
     public Guid? FromPaymentMethodId { get; }
-    internal TransferAutofillContext(string name, DateOnly date, Guid? from) { Name = name; TransactionDate = date; FromPaymentMethodId = from; }
+    internal TransferAutofillContext(string name, Guid? from)
+    {
+        Name = name;
+        FromPaymentMethodId = from;
+    }
 }
 
 /// <summary>HTTP・時計・requestId発行に依存しない振替編集状態。表示だけでは変更としない。</summary>
@@ -29,6 +32,7 @@ public sealed class TransferEditorState
     public bool IsReadOnly => ReadOnlyReason != TransferReadOnlyReason.None;
     public TransferInfo? Latest { get; private set; }
     private TransferAutofillContext? autofill;
+    private (string Name, Guid? From)? lastAutofillScope;
     private sealed record Baseline(DateTime At, string Name, Guid? From, Guid? To, int? Amount, string? Memo);
     private Baseline baseline;
     public Guid? SavedFromPaymentMethodId => IsExisting ? baseline.From : null;
@@ -65,8 +69,21 @@ public sealed class TransferEditorState
     public TransferAutofillContext? BeginAutofill()
     {
         autofill = null;
-        if (IsExisting || IsReadOnly || !SavedText.TryNormalize(Draft.Name, required: true, out var name) || Draft.UnresolvedDateText is not null || Draft.TransactionDate is not DateOnly date) return null;
-        return autofill = new(name!, date, Draft.From.Source == TransferSelectionSource.Manual ? Draft.From.PaymentMethodId : null);
+        if (IsExisting || IsReadOnly ||
+            (Draft.From.Source == TransferSelectionSource.Manual && Draft.To.Source == TransferSelectionSource.Manual) ||
+            !SavedText.TryNormalize(Draft.Name, required: true, out var name))
+            return null;
+        var from = Draft.From.Source == TransferSelectionSource.Manual ? Draft.From.PaymentMethodId : null;
+        var scope = (Name: name!, From: from);
+        if (lastAutofillScope is { } previous && previous != scope)
+        {
+            if (previous.Name != scope.Name && Draft.From.Source == TransferSelectionSource.Automatic)
+                Draft.From = new(null, TransferSelectionSource.Unselected);
+            if (Draft.To.Source == TransferSelectionSource.Automatic)
+                Draft.To = new(null, TransferSelectionSource.Unselected);
+        }
+        lastAutofillScope = scope;
+        return autofill = new(scope.Name, scope.From);
     }
     public bool TryApplyAutofill(TransferAutofillContext context, TransferAutofillInfo result)
     {
@@ -76,7 +93,14 @@ public sealed class TransferEditorState
             throw new TransferInputException("autofill", "補完結果を確認してください。");
         static TransferPaymentSelection Apply(TransferPaymentSelection current, Guid? id) => current.Source is TransferSelectionSource.Unselected or TransferSelectionSource.Automatic
             ? new(id, id is null ? TransferSelectionSource.Unselected : TransferSelectionSource.Automatic) : current;
-        Draft.From = Apply(Draft.From, result.FromPaymentMethodId); Draft.To = Apply(Draft.To, result.ToPaymentMethodId); autofill = null; return true;
+        var fromCandidate = Draft.To.Source == TransferSelectionSource.Manual && Draft.To.PaymentMethodId == result.FromPaymentMethodId
+            ? null : result.FromPaymentMethodId;
+        var toCandidate = Draft.From.Source == TransferSelectionSource.Manual && Draft.From.PaymentMethodId == result.ToPaymentMethodId
+            ? null : result.ToPaymentMethodId;
+        Draft.From = Apply(Draft.From, fromCandidate);
+        Draft.To = Apply(Draft.To, toCandidate);
+        autofill = null;
+        return true;
     }
     public TransferSavePreparation PrepareSave(TransferSaveKind kind)
     {

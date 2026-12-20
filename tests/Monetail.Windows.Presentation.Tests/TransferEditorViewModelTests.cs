@@ -27,6 +27,25 @@ public sealed class TransferEditorViewModelTests
             Context = TransferPermissionFixture.Create(Owner)
         };
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PendingAutofillUsesTheDateAtApplicationAndPreservesManualSelection(bool changeDate)
+    {
+        var state = TransferEditorState.Create(Day.AddDays(-1));
+        var model = Create(state);
+        model.UpdateMasters(People(), Methods());
+        state.Draft.Name = "振替";
+        state.SelectFrom(From);
+        var request = state.BeginAutofill()!;
+        if (changeDate)
+            state.Draft.SetDate(Day);
+
+        Assert.True(model.TryApplyAutofill(request, new(From, Outside)));
+        Assert.Equal(From, state.Draft.From.PaymentMethodId);
+        Assert.Equal(changeDate ? (Guid?)null : Outside, state.Draft.To.PaymentMethodId);
+    }
+
     [Fact]
     public void InitialPresentationUsesTheSameEditorAndDraftWithoutDirtyingOrDefaultingInput()
     {

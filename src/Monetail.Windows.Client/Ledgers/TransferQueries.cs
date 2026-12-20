@@ -35,7 +35,7 @@ public sealed record TransferSuggestionQuery
     public string? Q { get; }
     public TransferSuggestionQuery(string? q = null)
     {
-        TransferQueries.Text(q, "q"); Q = q;
+        Q = q;
     }
     internal string Query => TransferQueries.Encode(("q", Q));
 }
@@ -43,21 +43,20 @@ public sealed record TransferSuggestionQuery
 public sealed record TransferAutofillQuery
 {
     public string Name { get; }
-    public DateOnly TransactionDate { get; }
     public Guid? FromPaymentMethodId { get; }
-    public TransferAutofillQuery(string name, DateOnly transactionDate, Guid? fromPaymentMethodId = null)
+    public TransferAutofillQuery(string name, Guid? fromPaymentMethodId = null)
     {
         if (string.IsNullOrEmpty(name)) throw new TransferInputException("name", "振替名を指定してください。");
-        TransferQueries.Text(name, "name"); if (fromPaymentMethodId is Guid from) TransferQueries.Id(from, "fromPaymentMethodId");
-        Name = name; TransactionDate = transactionDate; FromPaymentMethodId = fromPaymentMethodId;
+        if (fromPaymentMethodId is Guid from) TransferQueries.Id(from, "fromPaymentMethodId");
+        Name = name;
+        FromPaymentMethodId = fromPaymentMethodId;
     }
-    internal string Query => TransferQueries.Encode(("name", Name), ("transactionDate", TransactionDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+    internal string Query => TransferQueries.Encode(("name", Name),
         ("fromPaymentMethodId", FromPaymentMethodId?.ToString("D")));
 }
 
 internal static class TransferQueries
 {
     internal static void Id(Guid id, string field) { if (id == Guid.Empty) throw new TransferInputException(field, "有効なIDを指定してください。"); }
-    internal static void Text(string? text, string field) { if (text?.Length > 100) throw new TransferInputException(field, "100文字以内で指定してください。"); }
     internal static string Encode(params (string Key, string? Value)[] fields) => string.Join("&", fields.Where(f => f.Value is not null).Select(f => f.Key + "=" + Uri.EscapeDataString(f.Value!)));
 }

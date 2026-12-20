@@ -114,7 +114,7 @@ public sealed partial class TransfersClientTests
     public async Task TransferFocusAndAutofillResponsesMustMatchRequestedTarget(bool focus)
     {
         using var f = new Fixture(_ => focus ? Json(Page([])) : Json(new { fromPaymentMethodId = To, toPaymentMethodId = From }));
-        await Assert.ThrowsAsync<ApiConnectionException>(() => focus ? (Task)f.Api.ListTransfersAsync(Ledger, new("all", focusTransferId: Transfer)) : f.Api.GetTransferAutofillAsync(Ledger, new("振替", new(2026, 11, 10), From))); Assert.Single(f.Requests);
+        await Assert.ThrowsAsync<ApiConnectionException>(() => focus ? (Task)f.Api.ListTransfersAsync(Ledger, new("all", focusTransferId: Transfer)) : f.Api.GetTransferAutofillAsync(Ledger, new("振替", From))); Assert.Single(f.Requests);
         if (focus) { using var wrong = new Fixture(_ => Json(Page([Summary(Guid.NewGuid())]))); await Assert.ThrowsAsync<ApiConnectionException>(() => wrong.Api.ListTransfersAsync(Ledger, new("all", focusTransferId: Transfer))); }
     }
 
@@ -153,6 +153,6 @@ public sealed partial class TransfersClientTests
     }, Web)!;
     private static Task Read(Fixture f, string operation, CancellationToken token = default) => operation switch {
         "list" => f.Api.ListTransfersAsync(Ledger, new("all", cursor: "opaque"), token), "detail" => f.Api.GetTransferAsync(Ledger, Transfer, token),
-        "suggestions" => f.Api.GetTransferSuggestionsAsync(Ledger, new("ＡＢＣ"), token), _ => f.Api.GetTransferAutofillAsync(Ledger, new("振替", new(2026, 11, 10)), token)
+        "suggestions" => f.Api.GetTransferSuggestionsAsync(Ledger, new("ＡＢＣ"), token), _ => f.Api.GetTransferAutofillAsync(Ledger, new("振替"), token)
     };
 }
