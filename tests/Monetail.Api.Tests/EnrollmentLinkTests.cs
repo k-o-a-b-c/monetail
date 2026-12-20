@@ -6,6 +6,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Monetail.Authentication;
 using Monetail.Api.Persistence;
@@ -50,6 +51,36 @@ public sealed class EnrollmentLinkTests
         using var registered = await enrollee.PostAsJsonAsync("/auth/enrollment/verify", new
             { credential = PasskeyEnrollmentTests.Credential(await options.Content.ReadFromJsonAsync<JsonElement>()) });
         Assert.Equal(HttpStatusCode.NoContent, registered.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("https://another.example.test")]
+    [InlineData("invalid")]
+    public async Task WebInvitationsUseTheOriginFixedAtStartup(string changedOrigin)
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var admin = app.Client();
+        await app.LoginWithCsrfAsync(admin);
+        var configuration = app.Factory.Services.GetRequiredService<IConfiguration>();
+        var original = configuration["Passkeys:Origin"];
+        try
+        {
+            configuration["Passkeys:Origin"] = changedOrigin;
+            var created = await CreateAsync(admin);
+            var url = created.GetProperty("enrollmentUrl").GetString()!;
+            Assert.Equal(LoginTestApp.Origin, new Uri(url).GetLeftPart(UriPartial.Authority));
+
+            var account = created.GetProperty("authUserId").GetString();
+            using var reissued = await admin.PostAsync($"/admin/accounts/{account}/enrollment-invitation", null);
+            Assert.Equal(HttpStatusCode.OK, reissued.StatusCode);
+            var data = await reissued.Content.ReadFromJsonAsync<JsonElement>();
+            url = data.GetProperty("enrollmentUrl").GetString()!;
+            Assert.Equal(LoginTestApp.Origin, new Uri(url).GetLeftPart(UriPartial.Authority));
+        }
+        finally
+        {
+            configuration["Passkeys:Origin"] = original;
+        }
     }
 
     [Fact]
