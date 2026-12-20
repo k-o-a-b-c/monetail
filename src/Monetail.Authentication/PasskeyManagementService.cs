@@ -81,7 +81,9 @@ internal sealed class PasskeyManagementService(AuthDbContext context, UserManage
             if (store is not IUserPasskeyStore<AuthUser> keyStore)
                 throw new InvalidOperationException("パスキー保存先を確認できません。");
             await keyStore.AddOrUpdatePasskeyAsync(user, key, token);
-            await context.SaveChangesAsync(token);
+            // 標準のEFストアは保存済み。保存を保留するストアでは残った変更を確定前に保存する。
+            if (context.ChangeTracker.HasChanges())
+                await context.SaveChangesAsync(token);
         }
         if (await validator.FindRecentAsync(current, token) is null) return PasskeyRenameResult.AuthenticationChanged;
         await transaction.CommitAsync(token);

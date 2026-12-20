@@ -1,3 +1,6 @@
+using System.Collections.Concurrent;
+using System.Data.Common;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -7,6 +10,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Monetail.Authentication;
 using Monetail.Api.Persistence;
@@ -14,13 +18,16 @@ using Xunit;
 
 namespace Monetail.Api.Tests;
 
-public sealed class PasskeyRenameTests
+public sealed class PasskeyRenameTests(ITestOutputHelper output)
 {
     [Fact]
     public async Task RenameChangesOnlyOwnNameAndPreservesLoginWithTheSameKey()
     {
         await using var app = await LoginTestApp.CreateAsync();
-        using var client = app.Client();
+        var saves = new SaveCount();
+        await using var factory = app.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.ConfigureDbContext<ApiDbContext>(options => options.AddInterceptors(saves))));
+        using var client = app.Client(factory);
         await app.LoginAsync(client);
         // Identityの読取オブジェクトではなく、名前以外の保存値を比較する。
         const string keyWithoutName = "SELECT json_array(hex(CredentialId), UserId, json_remove(Data, '$.Name')) FROM AspNetUserPasskeys";
@@ -28,9 +35,13 @@ public sealed class PasskeyRenameTests
         var before = app.Database.Snapshot(app.Database.Tables().Except(["AspNetUserPasskeys"]).ToArray());
         var accountBefore = app.Database.Scalar("SELECT SecurityStamp FROM AspNetUsers");
         await LoginTestApp.CsrfAsync(client);
+        var saveCountBefore = saves.Count;
         using var renamed = await RenameAsync(client, app.CredentialId, "  自宅のパスキー  ");
         Assert.Equal(HttpStatusCode.NoContent, renamed.StatusCode);
         Assert.False(renamed.Headers.Contains("Set-Cookie"));
+        var renameSaves = saves.Count - saveCountBefore;
+        output.WriteLine($"認証の改名処理での SaveChangesAsync 呼出: {renameSaves}");
+        Assert.Equal(1, renameSaves);
         Assert.Equal("自宅のパスキー", (await KeyAsync(app)).Name);
         Assert.Equal(keyBefore, Assert.IsType<string>(app.Database.Scalar(keyWithoutName)));
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables().Except(["AspNetUserPasskeys"]).ToArray()));
@@ -140,14 +151,64 @@ public sealed class PasskeyRenameTests
     [Fact]
     public async Task RenameAndRealAssertionDoNotOverwriteEachOthersNameOrSignatureCounter()
     {
-        await using var app = await LoginTestApp.CreateAsync(); using var client = app.Client(); await app.LoginAsync(client, count: 1); await LoginTestApp.CsrfAsync(client);
-        using var next = app.Client(); var challenge = await app.BeginAsync(next);
+        await using var app = await LoginTestApp.CreateAsync();
+        var timings = new TransactionTimings();
+        await using var factory = app.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.ConfigureDbContext<ApiDbContext>(options => options.AddInterceptors(timings))));
+        using var client = app.Client(factory);
+        await app.LoginAsync(client, count: 1);
+        await LoginTestApp.CsrfAsync(client);
+        using var next = app.Client(factory);
+        var challenge = await app.BeginAsync(next);
+        var samplesBefore = timings.Snapshot().Length;
         var rename = RenameAsync(client, app.CredentialId, "同時変更");
         var login = app.VerifyAsync(next, app.Assertion(challenge, count: 2));
         await Task.WhenAll(rename, login);
         using var renamed = await rename; using var loggedIn = await login;
         Assert.Equal(HttpStatusCode.NoContent, renamed.StatusCode); Assert.Equal(HttpStatusCode.NoContent, loggedIn.StatusCode);
-        var key = await KeyAsync(app); Assert.Equal("同時変更", key.Name); Assert.Equal(2u, key.SignCount);
+        var key = await KeyAsync(app);
+        Assert.Equal("同時変更", key.Name);
+        Assert.Equal(2u, key.SignCount);
+        var samples = timings.Snapshot().Skip(samplesBefore).ToArray();
+        Assert.Equal(2, samples.Length);
+        foreach (var sample in samples)
+            output.WriteLine(FormattableString.Invariant($"SQLite 書込トランザクション: 開始={sample.Begin.TotalMilliseconds:F3}ms、保持={sample.Held.TotalMilliseconds:F3}ms"));
+    }
+
+    private sealed class SaveCount : SaveChangesInterceptor
+    {
+        private int count;
+        public int Count => Volatile.Read(ref count);
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
+            InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref count);
+            return new(result);
+        }
+    }
+
+    private sealed class TransactionTimings : DbTransactionInterceptor
+    {
+        private readonly ConcurrentDictionary<Guid, (TimeSpan Begin, long Acquired)> pending = new();
+        private readonly ConcurrentQueue<(TimeSpan Begin, TimeSpan Held)> committed = new();
+
+        public (TimeSpan Begin, TimeSpan Held)[] Snapshot() => committed.ToArray();
+
+        public override ValueTask<DbTransaction> TransactionStartedAsync(DbConnection connection, TransactionEndEventData eventData,
+            DbTransaction result, CancellationToken cancellationToken = default)
+        {
+            pending[eventData.TransactionId] = (eventData.Duration, Stopwatch.GetTimestamp());
+            return new(result);
+        }
+
+        public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
+            CancellationToken cancellationToken = default)
+        {
+            if (pending.TryRemove(eventData.TransactionId, out var start))
+                committed.Enqueue((start.Begin, Stopwatch.GetElapsedTime(start.Acquired)));
+            return Task.CompletedTask;
+        }
     }
 
     private static async Task InvalidAsync(object body)
