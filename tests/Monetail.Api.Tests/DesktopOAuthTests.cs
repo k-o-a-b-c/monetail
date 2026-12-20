@@ -1,16 +1,24 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Monetail.Api.Persistence;
 using Monetail.Authentication;
 using OpenIddict.Abstractions;
 using Xunit;
@@ -627,6 +635,95 @@ public partial class DesktopOAuthTests
         using var response = await ExchangeAsync(native, code, verifier);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.DoesNotContain(code, await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task CookieAndBearerLoadCurrentSessionAndEveryRoleWithOneDatabaseRead()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        var queries = new SessionQueryCounter();
+        await using var factory = app.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        {
+            services.ConfigureDbContext<ApiDbContext>(options => options.AddInterceptors(queries));
+            services.AddSingleton<IStartupFilter, SessionClaimsProbe>();
+        }));
+        using var browser = app.Client(factory);
+        await app.LoginAsync(browser);
+        using var native = Native(app, factory);
+        await IssueAsync(app, browser, native);
+
+        await AssertSnapshotAsync("同じ名前", "Admin");
+
+        await using var scope = app.Factory.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<AuthUser>>();
+        var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
+        var user = (await users.FindByIdAsync(app.UserId))!;
+        Assert.True((await roles.CreateAsync(new IdentityRole("Auditor"))).Succeeded);
+        Assert.True((await users.AddToRoleAsync(user, "Auditor")).Succeeded);
+        user.DisplayName = "現在の表示名";
+        Assert.True((await users.UpdateAsync(user)).Succeeded);
+        await AssertSnapshotAsync("現在の表示名", "Admin", "Auditor");
+
+        Assert.True((await users.RemoveFromRoleAsync(user, "Admin")).Succeeded);
+        await AssertSnapshotAsync("現在の表示名", "Auditor");
+        Assert.True((await users.RemoveFromRoleAsync(user, "Auditor")).Succeeded);
+        await AssertSnapshotAsync("現在の表示名");
+
+        app.Database.Execute("DROP TABLE AspNetUserRoles");
+        foreach (var client in new[] { browser, native })
+        {
+            using var unavailable = await client.GetAsync("/auth/me");
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, unavailable.StatusCode);
+        }
+
+        async Task AssertSnapshotAsync(string name, params string[] expectedRoles)
+        {
+            foreach (var client in new[] { browser, native })
+            {
+                queries.Reset();
+                using var response = await client.GetAsync("/auth/test-session-claims");
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.Equal(name, result.GetProperty("displayName").GetString());
+                var actualRoles = result.GetProperty("roles").EnumerateArray().Select(role => role.GetString()!).ToArray();
+                Assert.Equal(expectedRoles, actualRoles);
+                Assert.Equal(1, queries.Count);
+            }
+        }
+    }
+
+    private sealed class SessionClaimsProbe : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            next(app);
+            app.UseEndpoints(endpoints =>
+            {
+                endpoints.MapGet("/auth/test-session-claims", (HttpContext http) => new
+                {
+                    displayName = http.User.Identity!.Name,
+                    roles = http.User.FindAll(ClaimTypes.Role).Select(claim => claim.Value).Order(StringComparer.Ordinal).ToArray()
+                }).RequireAuthorization();
+            });
+        };
+    }
+
+    private sealed class SessionQueryCounter : DbCommandInterceptor
+    {
+        public int Count { get; private set; }
+
+        public void Reset() => Count = 0;
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken token = default)
+        {
+            if (command.CommandText.Contains("\"auth_sessions\"", StringComparison.Ordinal) ||
+                command.CommandText.Contains("\"AspNetUserRoles\"", StringComparison.Ordinal) ||
+                command.CommandText.Contains("\"AspNetRoles\"", StringComparison.Ordinal))
+                Count++;
+
+            return base.ReaderExecutingAsync(command, eventData, result, token);
+        }
     }
 
     [Fact]
