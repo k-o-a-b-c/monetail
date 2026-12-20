@@ -87,6 +87,7 @@ public partial class App
         await Wait(() => TransferEditing.Draft.To.PaymentMethodId is not null);
         var failedCount = server.Autofills;
         server.RejectAutofill = true;
+        name.Text = "";
         await TypeTransferName(root, "再試行");
         Find<TextBox>(root, "TransferAmount").Focus(FocusState.Programmatic);
         await WaitForNameState("補完失敗と旧値解除", () => server.Autofills > failedCount &&
