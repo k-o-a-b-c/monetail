@@ -63,7 +63,8 @@ public class AdminAccountTests
         var other = await app.AddAccountAsync();
         using var anonymous = app.Client();
         using var denied = await anonymous.GetAsync("/admin/accounts");
-        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+        Assert.Empty(denied.Headers.WwwAuthenticate);
         Assert.Null(denied.Headers.Location);
         Assert.Equal("no-store", denied.Headers.CacheControl!.ToString());
         Assert.Empty(await denied.Content.ReadAsStringAsync());

@@ -37,8 +37,9 @@ public class AdminEnrollmentCodeReissueTests
             Assert.Empty(await rejected.Content.ReadAsByteArrayAsync());
         }
         using var zero = new HttpRequestMessage(new HttpMethod(method), $"/admin/accounts/{Guid.Empty:D}/{suffix}");
-        using var forbidden = await anonymous.SendAsync(zero);
-        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        using var unauthenticated = await anonymous.SendAsync(zero);
+        Assert.Equal(HttpStatusCode.Unauthorized, unauthenticated.StatusCode);
+        Assert.Empty(unauthenticated.Headers.WwwAuthenticate);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 
