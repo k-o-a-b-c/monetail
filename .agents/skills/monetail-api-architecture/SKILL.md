@@ -7,7 +7,7 @@ description: "monetail APIの機能別構成、Endpoint・Service/Handler・EF C
 
 ## 1. 適用範囲
 
-APIの内部設計・実装・リファクタリング・構造レビュー・Codex向け指示に適用する。[AGENTS.md](../../../AGENTS.md)と[karpathy-guidelines](../karpathy-guidelines/SKILL.md)に従う。外部契約・標準規格・認証セキュリティの検証は[monetail-api-design](../monetail-api-design/SKILL.md)、プロジェクト・機能の目標構成は[API構成](../../../docs/architecture/api.md)、テスト方針は[tests/README.md](../../../tests/README.md#apiの構造変更と検証)を参照する。目標構成を実装済みとみなさない。
+APIの内部設計・実装・リファクタリング・構造レビュー・引継ぎに適用する。[AGENTS.md](../../../AGENTS.md)と[karpathy-guidelines](../karpathy-guidelines/SKILL.md)に従う。外部契約・標準規格・認証セキュリティの検証は[monetail-api-design](../monetail-api-design/SKILL.md)、プロジェクト・機能の目標構成は[API構成](../../../docs/architecture/api.md)、テスト方針は[tests/README.md](../../../tests/README.md#apiの構造変更と検証)を参照する。目標構成を実装済みとみなさない。
 
 ## 2. 基本構造
 

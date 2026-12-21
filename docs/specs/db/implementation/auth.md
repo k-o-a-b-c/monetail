@@ -4,11 +4,11 @@
 
 本書は現在の物理実装との差分・検証事項・未決定事項を扱う。外部APIの実装差分は認証API実装台帳を参照する。
 
-| 対象 | 静的照合結果・未対応事項 |
+| 対象 | 実装・検証範囲 |
 | --- | --- |
 | アカウント・ロール・パスキー | Identity SchemaVersion 3の標準モデルを使用。SQLiteの `AspNetUserPasskeys.CredentialId` はBLOBの単独主キー、`UserId` はアカウント外部キー。鍵数と登録時の上書き禁止は認証サービスと標準の書込トランザクションで保証する。 |
-| セッション・登録コード | AuthSession / EnrollmentCode / AuthDbContextで表名、キー、必須性、削除制限、登録コードの部分一意索引を照合。実DBの物理列・索引の実行検証は未実施。 |
-| OAuth | AuthDbContextのUseOpenIddictとホストのDesktopOAuthModelの公開クライアント初期データ設定を照合。標準表の全列・索引・実生成スキーマは未照合。 |
+| セッション・登録コード | 新規SQLiteの表・列・索引は設計時と通常初期化の構造照合に含む。参照制約、招待コードの部分一意索引・再発行は[実SQLiteの構造・挙動試験](../../../../tests/README.md#db物理名の統一工程1-b2)、UTC日時は[再読込試験](../../../../tests/README.md#db保存形式の標準化工程1-b3)で確認する。 |
+| OAuth | OpenIddictの表・列・索引とデスクトップ公開クライアントの初期データは新規SQLiteの設計時・通常初期化の照合に含む。採用モデルと実生成の一致を確認する試験であり、OpenIddictの標準契約全体や実運用DBの個別照合ではない。 |
 | 管理メモ・作成再送 | 工程2-Dで、`AccountCreationRequest` に標準Guidマッピングの要求IDと初回入力ハッシュ `RequestHash`（32バイトの `BLOB NOT NULL`）を適用。既存のキー・削除動作・作成先IDの一意性を維持し、業務の再送記録と分離する。列が欠ける旧構造は共通の構造照合で拒否する。 |
 | 自己登録成功件数 | 工程2-Cで `auth_self_registration_completions` と付属索引をEFモデル・新規初期化の対象から除去した（DEC-456）。旧表が残るDBは共通の構造照合で余分な構造として拒否する。 |
 
@@ -23,7 +23,7 @@
 
 ## Migrationの設計時実行環境（認証・業務共通）
 
-工程1-Cで実装。ローカルの `dotnet-ef` とDebug限定のDesignパッケージはEF Core 11.0.0に揃える。EFツールは標準ホスト検出で `ApiDbContext` を生成する。設計時と通常実行時はSQLiteプロバイダーとストア登録を共用し、`AddAuthenticationStores` がIdentityのSchemaVersion 3とOpenIddictのEFストア設定を供給する。設計時ホストは固定のインメモリ接続を使い、HTTP待受けとDB初期化は行わない。DockerはRelease構成で復元・発行する。[操作手順](../../../deployment/api-operations.md#db初期化登録復旧コマンド)・[検証](https://github.com/k-o-a-b-c/monetail/blob/9c038730291e5d946b5fe93ad518c5190c7ae143/tests/README.md#migrationの設計時実行環境工程1-c)
+工程1-Cで実装。ローカルの `dotnet-ef` とDebug限定のDesignパッケージはEF Core 11.0.1に揃える（[#447](https://github.com/k-o-a-b-c/monetail/pull/447)）。参照元は[ツールマニフェスト](../../../../.config/dotnet-tools.json)と[中央パッケージ定義](../../../../Directory.Packages.props)。EFツールは標準ホスト検出で `ApiDbContext` を生成する。設計時と通常実行時はSQLiteプロバイダーとストア登録を共用し、`AddAuthenticationStores` がIdentityのSchemaVersion 3とOpenIddictのEFストア設定を供給する。設計時ホストは固定のインメモリ接続を使い、HTTP待受けとDB初期化は行わない。DockerはRelease構成で復元・発行する。[操作手順](../../../deployment/api-operations.md#db初期化登録復旧コマンド)・[設計時スキーマの検証範囲](../../../../tests/README.md#migrationの設計時実行環境工程1-c)。#447マージ後の[CI](https://github.com/k-o-a-b-c/monetail/actions/runs/50695990817/job/156433896137)ではSQLite構造109項目と初期データが一致した。
 
 ## ジャーナルモード・同期設定
 
@@ -47,7 +47,7 @@
 
 ## UUIDの保存形式
 
-[共通DB仕様](../common.md#uuidの保存)とDEC-515に従い、工程2-Cで全発行経路をUUID v4へ統一した。Identityの認証ID・参照列・照合パラメーターはMicrosoft.Data.Sqlite 11.0.0のGuidバインドに揃えた大文字D形式。APIの小文字D形式とは境界で変換する。その他の標準識別子は維持する。
+[共通DB仕様](../common.md#uuidの保存)とDEC-515に従い、工程2-Cで全発行経路をUUID v4へ統一した。Identityの認証ID・参照列・照合パラメーターは採用版のMicrosoft.Data.SqliteのGuidバインドに揃えた大文字D形式。APIの小文字D形式とは境界で変換する。その他の標準識別子は維持する。
 
 ## UTC日時の保存
 
