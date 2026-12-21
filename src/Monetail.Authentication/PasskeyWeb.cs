@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Microsoft.AspNetCore.Antiforgery;
@@ -18,6 +19,8 @@ public static class PasskeyWeb
     public const string RecentPasskeyPolicyName = "RecentPasskey";
 
     private const int DefaultAdditionalRequestBodyLimit = 64 * 1024;
+
+    private static readonly ConcurrentDictionary<string, string> EmbeddedPages = new(StringComparer.Ordinal);
 
     /// <summary>ホストの構成からWeb認証を登録する。ブラウザー専用ホストはデスクトップOAuthを無効にできる。</summary>
     /// <remarks>ホストの既定認証・認可、データ保護、CSRF、プロキシ等の共通設定も担当する。</remarks>
@@ -213,9 +216,13 @@ public static class PasskeyWeb
     /// <summary>埋込済みの認証画面・スクリプトだけを読み込む。</summary>
     internal static string ReadPage(string file, AuthApplication? application = null)
     {
-        using var stream = typeof(PasskeyWeb).Assembly.GetManifestResourceStream("Monetail.Authentication.Pages." + file)!;
-        using var reader = new StreamReader(stream);
-        var content = reader.ReadToEnd();
+        // 固定リソースの原文だけを共有し、ホストごとの置換結果は共有しない。
+        var content = EmbeddedPages.GetOrAdd(file, static name =>
+        {
+            using var stream = typeof(PasskeyWeb).Assembly.GetManifestResourceStream("Monetail.Authentication.Pages." + name)!;
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd();
+        });
         return application is null ? content :
             content.Replace("{{ApplicationName}}", HtmlEncoder.Default.Encode(application.Name), StringComparison.Ordinal);
     }
