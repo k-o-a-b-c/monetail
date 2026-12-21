@@ -13,9 +13,9 @@ description: MonetailのWeb画面仕様整理・設計・実装・レビュー�
 
 ## Modern Web Guidanceの利用
 
-- Webの該当論点は、同じ版・条件で確認済みのガイドIDや節を引き継ぐ。新規・変更・疑義・根拠不足の論点は、着手時に上流Skillの検索・取得手順を使い、関連ガイドと必要な共通ガイドを確認する。
-- CLIは開発時のみ使用する。Node.js 22以上を前提とし、上流Skillに従って必要な実行権限を取得する。すべてのCLIコマンドに `--telemetry=false` を付ける。検索語に製品固有の識別子、秘密情報、利用者データを含めない。製品依存、ビルド、CIの必須依存には追加しない。
-- CLIを利用できない場合は[公式ガイド一覧](https://developer.chrome.com/docs/modern-web-guidance)または[上流のガイド](https://github.com/GoogleChrome/modern-web-guidance/tree/v1.0.4/skills/modern-web-guidance/guides)から該当資料を参照する。取得できない資料・未実行の検証を明記し、取得できたと扱わない。
+- Webの該当論点は、同じ版・条件で確認済みのCLI版、ガイドID・節を引き継ぐ。新規・変更・疑義・根拠不足の論点だけ、上流Skillの手順に沿って関連ガイドと必要な共通ガイドを確認する。実行時は `modern-web-guidance@<確認済みのCLI版>` のように版を明示し、検索の `--skill-version` は同梱Skillの指定を使う。上流の記載にある `@latest` へ確認なしに切り替えず、版を選び直す必要がある場合は互換性を確認して使用版を記録する。
+- CLIは開発時のみ使用する。Node.js 22以上を前提とし、必要な実行権限を取得する。すべてのCLIコマンドに `--telemetry=false` を付ける。検索語に製品固有の識別子、秘密情報、利用者データを含めない。製品依存、ビルド、CIの必須依存には追加しない。
+- CLIが利用できない場合は[公式ガイド一覧](https://developer.chrome.com/docs/modern-web-guidance)または[採用版の上流ガイド](https://github.com/GoogleChrome/modern-web-guidance/tree/v1.0.4/skills/modern-web-guidance/guides)を参照する。該当ガイドがない場合はWHATWG・W3Cの規格やブラウザー提供元の公式資料など、論点に直接対応する一次資料で確認する。読んだ資料と適用範囲を記録し、CLI未実行や未確認事項を区別する。
 - 広範な旧式パターンの調査を依頼された場合のみ上流のlegacy-scan手順を適用し、誤検出と既存の必要なフォールバックを区別する。検出結果だけで修正しない。
 - ブラウザー互換性は[対応ブラウザーの正本](../../../docs/specs/web/README.md#対応ブラウザーdec-532)に従い、Baselineと対象ブラウザーの実際の対応状況を確認する。Modern Web Guidanceの互換性・フォールバックの推奨は対象環境に照らして適用し、確定方針の変更や追加依存を無断で決定しない。
 
