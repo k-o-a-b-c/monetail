@@ -18,23 +18,41 @@ function continueAuthorization() {
     return true;
 }
 
+// 復帰時に旧通信・WebAuthnの続きを新しい表示や操作に引き継がない。
+function pageLifetime(hide, restore) {
+    let lifetime = new AbortController();
+    window.addEventListener("pagehide", () => {
+        lifetime.abort();
+        hide();
+    });
+    window.addEventListener("pageshow", event => {
+        if (!event.persisted) return;
+        lifetime = new AbortController();
+        return restore();
+    });
+    return () => lifetime.signal;
+}
+
 function normalizeSavedText(value) {
     return value.replace(/[\r\n\v\f\u0085\u2028\u2029]/g, "").replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
 }
 
 // 匿名・ログイン後の本人に対応するCSRFトークンを、その操作直前に取得する。
-async function sendWithCsrf(path, body, method = "POST", idempotencyKey) {
-    const csrfResponse = await fetch("/auth/csrf", { credentials: "same-origin", cache: "no-store" });
+async function sendWithCsrf(path, body, method = "POST", idempotencyKey, { signal, beforeSend } = {}) {
+    signal?.throwIfAborted();
+    const csrfResponse = await fetch("/auth/csrf", { credentials: "same-origin", cache: "no-store", signal });
     const token = csrfResponse.status === 200 ? (await csrfResponse.json().catch(() => null))?.token : null;
     if (typeof token !== "string" || !token)
         throw new Error("認証処理を利用できません。時間をおいてやり直してください。");
     const headers = { "X-CSRF-TOKEN": token };
     if (idempotencyKey !== undefined) headers["Idempotency-Key"] = `"${idempotencyKey}"`;
-    const request = { method, credentials: "same-origin", cache: "no-store", headers };
+    const request = { method, credentials: "same-origin", cache: "no-store", headers, signal };
     if (body !== undefined) {
         headers["Content-Type"] = "application/json";
         request.body = JSON.stringify(body);
     }
+    signal?.throwIfAborted();
+    beforeSend?.();
     try { return await fetch(path, request); }
     catch {
         throw Object.assign(new Error("通信を完了できませんでした。"), { outcomeUnknown: true });
@@ -54,8 +72,9 @@ async function confirmedStoreFailure(response) {
         await response.text().then(body => body === "", () => false);
 }
 
-async function send(path, body, method = "POST", { idempotencyKey, readSuccess, successStatus } = {}) {
-    const response = await sendWithCsrf(path, body, method, idempotencyKey);
+async function send(path, body, method = "POST", { idempotencyKey, readSuccess, successStatus, signal, beforeSend } = {}) {
+    const response = await sendWithCsrf(path, body, method, idempotencyKey, { signal, beforeSend });
+    signal?.throwIfAborted();
     if (!response.ok) {
         const status = response.status;
         const signedOutRequired = status === 409 && /^(?:\/auth\/(?:login|enrollment|self-registration)\/)/.test(path);
@@ -87,8 +106,9 @@ function isUtcDateTime(value) {
     return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 19) === value.slice(0, 19);
 }
 
-async function readCurrentAccount() {
-    const response = await fetch("/auth/me", { credentials: "same-origin", cache: "no-store" });
+async function readCurrentAccount(signal) {
+    signal?.throwIfAborted();
+    const response = await fetch("/auth/me", { credentials: "same-origin", cache: "no-store", signal });
     const failure = new Error("ログイン状態を確認できません。時間をおいてやり直してください。");
     if (response.status !== 200) throw Object.assign(failure, { status: response.status });
 
@@ -106,9 +126,9 @@ function needsRecentVerification(account) {
 }
 
 // 403の本文に依存せず、現在の本人・権限を読み取り専用で確認する。
-async function explainForbidden(accountId, { admin = false, recent = false } = {}) {
+async function explainForbidden(accountId, { admin = false, recent = false, signal } = {}) {
     let account;
-    try { account = await readCurrentAccount(); }
+    try { account = await readCurrentAccount(signal); }
     catch (error) {
         return error.status === 401
             ? { reason: "signedOut", message: "ログインが失効しました。同じアカウントでログインし直してください。" }
@@ -123,31 +143,33 @@ async function explainForbidden(accountId, { admin = false, recent = false } = {
     return { reason: "denied", message: "現在の状態ではこの操作を行えません。" };
 }
 
-function createCredential(options) {
+function createCredential(options, signal) {
+    signal?.throwIfAborted();
     const credentialType = window.PublicKeyCredential;
     if (typeof credentialType?.parseCreationOptionsFromJSON !== "function")
         throw new Error("対応するブラウザーでパスキーを作成してください。");
-    return navigator.credentials.create({ publicKey: credentialType.parseCreationOptionsFromJSON(options) });
+    return navigator.credentials.create({ publicKey: credentialType.parseCreationOptionsFromJSON(options), signal });
 }
 
-async function authenticate(path, body) {
+async function authenticate(path, body, signal) {
     const credentialType = window.PublicKeyCredential;
     if (!window.isSecureContext || typeof credentialType?.parseRequestOptionsFromJSON !== "function" || !navigator.credentials)
         throw new Error("対応するブラウザーでHTTPSのログイン画面を開いてください。");
-    const options = await send(`${path}/options`, body, "POST", { successStatus: 200 }).catch(error => {
+    const options = await send(`${path}/options`, body, "POST", { successStatus: 200, signal }).catch(error => {
         error.outcomeUnknown = false; // まだ完了要求を送っていない。
         throw error;
     });
-    const credential = await navigator.credentials.get({ publicKey: credentialType.parseRequestOptionsFromJSON(options) });
+    signal?.throwIfAborted();
+    const credential = await navigator.credentials.get({ publicKey: credentialType.parseRequestOptionsFromJSON(options), signal });
     if (!credential) throw new Error("本人確認を中止しました。やり直してください。");
-    await send(`${path}/verify`, { credential: credential.toJSON() }, "POST", { successStatus: 204 });
+    await send(`${path}/verify`, { credential: credential.toJSON() }, "POST", { successStatus: 204, signal });
 }
 
-async function signIn() {
+async function signIn(signal) {
     let timeZone = null;
     try { timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { /* サーバーの地域へ補完する。 */ }
-    await authenticate("/auth/login", { timeZone });
+    await authenticate("/auth/login", { timeZone }, signal);
 }
 
-window.AuthPasskeys = Object.freeze({ normalizeSavedText, send, sendWithCsrf, createCredential, authenticate, signIn, continueAuthorization, authorizationTarget, readCurrentAccount, needsRecentVerification, explainForbidden });
+window.AuthPasskeys = Object.freeze({ pageLifetime, normalizeSavedText, send, sendWithCsrf, createCredential, authenticate, signIn, continueAuthorization, authorizationTarget, readCurrentAccount, needsRecentVerification, explainForbidden });
 })();

@@ -9,10 +9,10 @@ const pages = path.resolve(__dirname, "../../src/Monetail.Authentication/Pages")
 const token = "S".repeat(43); // 実際の招待情報を使わない。
 
 // 製品スクリプトをそのまま実行し、DOM・WebAuthn・HTTPの境界だけを置き換える。
-function browser({ mode = "invitation", hash = "#token=" + token, search = "", cancel = false, fail = "", invalid = false, globalAdmin = false, accountManagementPage = true, identityResponse, loginIdentityResponses = [], invitationReturn = false } = {}) {
+function browser({ mode = "invitation", hash = "#token=" + token, search = "", cancel = false, fail = "", invalid = false, globalAdmin = false, accountManagementPage = true, identityResponse, loginIdentityResponses = [], invitationReturn = false, waitFor } = {}) {
     const elements = new Map();
     function element(id) {
-        if (!elements.has(id)) elements.set(id, { hidden: ["enrollment-form", "login", "retry"].includes(id), disabled: false,
+        if (!elements.has(id)) elements.set(id, { hidden: ["enrollment-form", "login", "retry", "enrollment-account-settings"].includes(id), disabled: false,
             value: " 名前 ", textContent: "", listeners: {}, dataset: {}, focus() {}, replaceChildren() {}, append() {},
             addEventListener(event, action) { this.listeners[event] = action; } });
         return elements.get(id);
@@ -61,10 +61,13 @@ function browser({ mode = "invitation", hash = "#token=" + token, search = "", c
             return assertionCredential();
         }
     } }, URL, URLSearchParams, Uint8Array, atob, btoa, Intl,
+    AbortController,
     async fetch(url, options) {
         sequence.push("fetch");
         calls.push({ url, ...options, body: options?.body ? JSON.parse(options.body) : undefined });
         assert.ok(!url.includes(token));
+        const deferred = waitFor?.(url, options.signal);
+        if (deferred) await deferred;
         if (url === "/auth/csrf") return response(200, { token: "synthetic-csrf" });
         if (url === "/auth/me" && loggedIn && loginIdentityResponses.length)
             return response(...loginIdentityResponses.shift());
@@ -97,6 +100,9 @@ function browser({ mode = "invitation", hash = "#token=" + token, search = "", c
     run("PasskeyClient.js");
     window.DOMContentLoaded();
     return { elements, calls, sequence, transitions, run, window,
+        pagehide: () => window.pagehide({ persisted: true }),
+        pageshow: persisted => window.pageshow({ persisted }),
+        setIdentity(response) { identityResponse = response; },
         submit: () => element("enrollment-form").listeners.submit({ preventDefault() {} }),
         login: () => element("login").listeners.click(),
         element, createCount: () => createCount, getCount: () => getCount };
@@ -333,4 +339,117 @@ test("ログイン画面の初回確認に失敗しても、本人情報の再�
     await page.element("retry").listeners.click();
     assert.deepEqual(page.calls.map(c => c.url), ["/auth/me", "/auth/me"]);
     assert.deepEqual(page.transitions, ["https://monetail.example.test" + destination]);
+});
+
+test("キャッシュ復帰は完了要求をまだ送っていない招待の入力とトークンを保持する", async () => {
+    let ready, release, staleSignal;
+    const entered = new Promise(resolve => { ready = resolve; });
+    const wait = new Promise(resolve => { release = resolve; });
+    const page = browser({ waitFor(url, signal) {
+        if (url !== "/auth/enrollment/options" || staleSignal) return;
+        staleSignal = signal;
+        ready();
+        return wait;
+    } });
+    const old = page.submit();
+    await entered;
+    page.pagehide();
+    assert.ok(staleSignal.aborted);
+    await page.pageshow(false);
+    assert.equal(page.calls.some(c => c.url === "/auth/me"), false);
+    await page.pageshow(true);
+    assert.equal(page.element("enrollment-form").hidden, false);
+    assert.equal(page.element("display-name").value, " 名前 ");
+    assert.equal(page.createCount(), 0);
+    release();
+    await old;
+    assert.equal(page.createCount(), 0);
+    assert.equal(page.calls.some(c => c.url.endsWith("/verify")), false);
+    await page.submit();
+    assert.equal(page.calls.filter(c => c.url.endsWith("/options")).at(-1).body.token, token);
+    assert.equal(page.calls.filter(c => c.url.endsWith("/verify")).length, 1);
+});
+
+test("完了要求の送信後に戻ると旧成功を採用せず、状態確認だけを再試行する", async () => {
+    let ready, release;
+    const entered = new Promise(resolve => { ready = resolve; });
+    const wait = new Promise(resolve => { release = resolve; });
+    const page = browser({ identityResponse: [503], waitFor(url) {
+        if (url === "/auth/enrollment/verify") {
+            ready();
+            return wait;
+        }
+    } });
+    const old = page.submit();
+    await entered;
+    page.pagehide();
+    await page.pageshow(true);
+    assert.equal(page.element("enrollment-form").hidden, true);
+    assert.equal(page.element("login").hidden, true);
+    assert.equal(page.element("retry").hidden, false);
+    assert.match(page.element("message").textContent, /登録結果を確認できません/);
+    release();
+    await old;
+    assert.notEqual(page.element("heading").textContent, "登録完了");
+    page.setIdentity([401]);
+    await page.element("retry").listeners.click();
+    assert.equal(page.element("retry").hidden, true);
+    assert.equal(page.element("login").hidden, false);
+    await page.submit();
+    assert.deepEqual(page.calls.slice(-3).map(c => c.url), ["/auth/enrollment/verify", "/auth/me", "/auth/me"]);
+});
+
+test("完了を確認済みのキャッシュ復帰で有効な本人がいれば通常遷移、未ログインなら登録を再開しない", async () => {
+    const page = browser();
+    await page.submit();
+    page.pagehide();
+    await page.pageshow(true);
+    assert.equal(page.element("heading").textContent, "登録完了");
+    assert.equal(page.element("login").hidden, false);
+    page.setIdentity([200, { authUserId: "22222222-2222-4222-8222-222222222222", displayName: "別の本人",
+        isGlobalAdmin: false, expiresAtUtc: "2030-01-01T00:00:00Z", verifiedAtUtc: "2026-01-01T00:00:00Z" }]);
+    page.pagehide();
+    await page.pageshow(true);
+    assert.deepEqual(page.transitions, ["/auth/login"]);
+    assert.equal(page.element("enrollment-form").hidden, true);
+    assert.equal(page.calls.filter(c => c.url.endsWith("/verify")).length, 1);
+});
+
+test("完了要求のCSRF取得中は未送信で、復帰後にログイン済みなら登録を止める", async () => {
+    let csrfCount = 0, ready, release;
+    const entered = new Promise(resolve => { ready = resolve; });
+    const wait = new Promise(resolve => { release = resolve; });
+    const page = browser({ mode: "public", identityResponse: [200, {
+        authUserId: "22222222-2222-4222-8222-222222222222", displayName: "別の本人",
+        isGlobalAdmin: false, expiresAtUtc: "2030-01-01T00:00:00Z", verifiedAtUtc: "2026-01-01T00:00:00Z" }],
+    waitFor(url) {
+        if (url === "/auth/csrf" && ++csrfCount === 2) {
+            ready();
+            return wait;
+        }
+    } });
+    const old = page.submit();
+    await entered;
+    page.pagehide();
+    await page.pageshow(true);
+    assert.equal(page.element("enrollment-account-settings").hidden, false);
+    assert.equal(page.element("enrollment-form").hidden, true);
+    assert.doesNotMatch(page.element("message").textContent, /結果を確認できません/);
+    release();
+    await old;
+    assert.equal(page.calls.some(c => c.url.endsWith("/verify")), false);
+});
+
+test("招待エラーで終了した登録はキャッシュ復帰でも再開しない", async () => {
+    const page = browser({ invalid: true });
+    await page.submit();
+    assert.equal(page.element("enrollment-form").hidden, true);
+    assert.match(page.element("message").textContent, /この招待リンクでは登録できません/);
+    page.pagehide();
+    await page.pageshow(true);
+    assert.equal(page.element("enrollment-form").hidden, true);
+    assert.equal(page.element("login").hidden, false);
+    assert.match(page.element("message").textContent, /この招待リンクでは登録できません/);
+    await page.submit();
+    assert.equal(page.calls.filter(c => c.url === "/auth/enrollment/options").length, 1);
 });
