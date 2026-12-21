@@ -439,3 +439,17 @@ test("完了要求のCSRF取得中は未送信で、復帰後にログイン済�
     await old;
     assert.equal(page.calls.some(c => c.url.endsWith("/verify")), false);
 });
+
+test("招待エラーで終了した登録はキャッシュ復帰でも再開しない", async () => {
+    const page = browser({ invalid: true });
+    await page.submit();
+    assert.equal(page.element("enrollment-form").hidden, true);
+    assert.match(page.element("message").textContent, /この招待リンクでは登録できません/);
+    page.pagehide();
+    await page.pageshow(true);
+    assert.equal(page.element("enrollment-form").hidden, true);
+    assert.equal(page.element("login").hidden, false);
+    assert.match(page.element("message").textContent, /この招待リンクでは登録できません/);
+    await page.submit();
+    assert.equal(page.calls.filter(c => c.url === "/auth/enrollment/options").length, 1);
+});

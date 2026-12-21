@@ -38,6 +38,7 @@
             }
         }
         function invalidInvitation() {
+            invitationToken = null;
             form.hidden = true;
             message.textContent = "この招待リンクでは登録できません。リンクを確認するか、発行者へ連絡してください。登録できたパスキーがある場合はログインをお試しください。";
             login.hidden = false;
@@ -121,8 +122,11 @@
             if (signal.aborted) return;
             retry.hidden = true;
             if (restoringRegistration) {
-                loginMessage.textContent = "登録するにはログアウトしてください。";
-                accountSettings.hidden = false;
+                if (invitation && !invitationToken) invalidInvitation();
+                else {
+                    loginMessage.textContent = "登録するにはログアウトしてください。";
+                    accountSettings.hidden = false;
+                }
             } else if (!continueAuthorization()) {
                 location.assign("/auth/login");
             }
