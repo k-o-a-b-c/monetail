@@ -123,9 +123,25 @@ try {
     assert.equal(await evaluate("document.getElementById('heading').textContent"), "パスキーの再登録");
     assert.equal(await evaluate("document.getElementById('display-name') === null && location.hash === ''"), true);
 
-    await openPage(invitation, "/auth/enroll", "!document.getElementById('enrollment-form').hidden");
+    await openPage(invitation, "/auth/enroll", "!document.getElementById('enrollment-form').hidden && !document.getElementById('register').disabled");
+    await evaluate("document.getElementById('display-name').value = '　'");
+    await click("register");
+    assert.equal(await evaluate(
+        "document.getElementById('display-name').getAttribute('aria-invalid') === 'true' && document.activeElement.id === 'display-name'"), true);
+    await evaluate(`(() => {
+        const fetch = window.fetch;
+        window.fetch = function (...args) {
+            if (args[0] !== "/auth/enrollment/options") return fetch.apply(window, args);
+            window.fetch = fetch;
+            return new Promise(resolve => { window.releaseEnrollmentOptions = resolve; }).then(() => fetch.apply(window, args));
+        };
+    })()`);
     await evaluate("document.getElementById('display-name').value = " + JSON.stringify(displayName));
     await click("register");
+    await until("real form locks display name while registration options are pending", () => evaluate(
+        "typeof window.releaseEnrollmentOptions === 'function' && document.getElementById('display-name').disabled && " +
+        "document.getElementById('register').disabled && document.getElementById('message').textContent.includes('登録中')"));
+    await evaluate("window.releaseEnrollmentOptions()");
     await until("new passkey registered", () => evaluate("document.getElementById('heading').textContent === '登録完了'"));
 
     await openPage(origin + "/auth/login", "/auth/login", "!document.getElementById('login').hidden");
@@ -348,11 +364,37 @@ try {
     assert.equal(invitationPosts, 3, "Returning from history must not submit an invitation.");
     socket.removeEventListener("message", countInvitationPosts);
 
-    await openPage(origin + "/auth/login", "/auth/login",
-        "!document.getElementById('logout').hidden && !document.getElementById('logout').disabled");
-    await signOut();
+    let registrationPosts = 0;
+    function countRegistrationPosts(event) {
+        const data = JSON.parse(event.data);
+        const request = data.method === "Network.requestWillBeSent" ? data.params.request : null;
+        if (request?.method === "POST" && (request.url === origin + "/auth/enrollment/options" ||
+            request.url === origin + "/auth/enrollment/verify")) registrationPosts++;
+    }
+    socket.addEventListener("message", countRegistrationPosts);
+    await openPage(invitation, "/auth/enroll",
+        "!document.getElementById('enrollment-logout').hidden && !document.getElementById('enrollment-logout').disabled");
+    assert.equal(await evaluate("document.getElementById('enrollment-form').hidden && location.hash === ''"), true);
+    assert.deepEqual(await whoami(), authenticated, "Opening enrollment must not sign out the administrator.");
+    await evaluate("window.enrollmentSameDocument = true");
+    await click("enrollment-logout");
+    await until("explicit logout returns to enrollment in the same document", () => evaluate(
+        "window.enrollmentSameDocument === true && location.hash === '' && !document.getElementById('enrollment-form').hidden && " +
+        "document.getElementById('enrollment-logout').hidden && !document.getElementById('register').disabled"));
+    assert.equal((await whoami()).status, 401);
+    assert.equal(registrationPosts, 0, "Opening enrollment and logging out must not send registration requests.");
 
-    console.log("Browser authentication: registered, signed in, verified again, added a second passkey, signed out, signed in with only the second passkey, restored the admin invitation draft without sending it, signed out; protected API returned 401 → 200 → 401 → 200 → 401 → 200 → 401.");
+    // 既に使ったサンプル招待の実HTTP 400でも、リンク不正と断定せず手動再試行を残す。
+    await evaluate("document.getElementById('display-name').value = " + JSON.stringify(displayName));
+    await click("register");
+    await until("enrollment options 400 leaves the form available", () => evaluate(
+        "!document.getElementById('enrollment-form').hidden && !document.getElementById('register').disabled && " +
+        "document.getElementById('message').textContent.includes('入力や招待リンクを確認し')"));
+    assert.equal(registrationPosts, 1);
+    assert.equal(await evaluate("document.getElementById('display-name').value"), displayName);
+    socket.removeEventListener("message", countRegistrationPosts);
+
+    console.log("Browser authentication: registered, signed in, verified again, added a second passkey, signed out, signed in with only the second passkey, restored the admin invitation draft without sending it, and explicitly signed out on enrollment without auto-submitting registration.");
 } finally {
     socket.close();
 }
