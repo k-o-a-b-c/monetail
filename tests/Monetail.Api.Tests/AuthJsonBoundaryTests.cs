@@ -46,14 +46,12 @@ public sealed class AuthJsonBoundaryTests
         var accepted = await AuthJson.ReadAsync<Dictionary<string, string>>(http);
         Assert.Equal("example", accepted["name"]);
         Assert.Equal(limit, acceptedBody.Position);
-        await http.Request.BodyReader.CompleteAsync();
 
-        using var oversizedBody = new MemoryStream(Encoding.UTF8.GetBytes(json.PadRight(limit + 1)));
+        using var oversizedBody = new MemoryStream(Encoding.UTF8.GetBytes(json.PadRight(limit + 8)));
         http.Request.Body = oversizedBody;
         var rejected = await Assert.ThrowsAsync<AuthInputException>(() => AuthJson.ReadAsync<Dictionary<string, string>>(http));
         Assert.Equal(StatusCodes.Status413PayloadTooLarge, rejected.BoundaryStatus);
         Assert.Equal(limit + 1, oversizedBody.Position);
-        await http.Request.BodyReader.CompleteAsync();
     }
 
     [Theory]
@@ -61,27 +59,29 @@ public sealed class AuthJsonBoundaryTests
     [InlineData(false)]
     public async Task ShortJsonDoesNotAllocateTheFullRequestLimit(bool knownLength)
     {
-        var json = Encoding.UTF8.GetBytes("{\"name\":\"example\"}");
-        // BodyReaderは要求単位。完了済みのパイプを別要求の測定に使い回さない。
-        async Task ReadOnceAsync()
+        var http = new DefaultHttpContext();
+        http.Request.ContentType = "application/json";
+        using var body = new MemoryStream(Encoding.UTF8.GetBytes("{\"name\":\"example\"}"));
+        http.Request.Body = body;
+        http.Request.ContentLength = knownLength ? body.Length : null;
+
+        // 同期完了するメモリストリームで、実際のReadAsyncを同じスレッドで計測する。
+        for (var i = 0; i < 32; i++)
         {
-            var http = new DefaultHttpContext();
-            http.Request.ContentType = "application/json";
-            using var body = new MemoryStream(json);
-            http.Request.Body = body;
-            http.Request.ContentLength = knownLength ? body.Length : null;
+            body.Position = 0;
             var read = AuthJson.ReadAsync<Dictionary<string, string>>(http);
             Assert.True(read.IsCompletedSuccessfully);
             await read;
-            await http.Request.BodyReader.CompleteAsync();
         }
-
-        for (var i = 0; i < 32; i++)
-            await ReadOnceAsync();
         const int repetitions = 32;
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < repetitions; i++)
-            await ReadOnceAsync();
+        {
+            body.Position = 0;
+            var read = AuthJson.ReadAsync<Dictionary<string, string>>(http);
+            Assert.True(read.IsCompletedSuccessfully);
+            await read;
+        }
         var bytesPerRequest = (GC.GetAllocatedBytesForCurrentThread() - before) / repetitions;
         Assert.True(bytesPerRequest < 16 * 1024, $"1要求の割当バイト数: {bytesPerRequest}");
     }

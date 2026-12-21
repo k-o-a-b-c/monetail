@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -16,54 +15,60 @@ internal static class AuthJson
         RespectNullableAnnotations = true
     };
 
-    internal static Task<T> ReadAsync<T>(HttpContext http) where T : class =>
-        ReadBodyAsync(http, body =>
-        {
-            ValidateEncoding(http.Request, body.Span);
-            return JsonSerializer.Deserialize<T>(body.Span, Options) ?? throw new AuthInputException();
-        });
-
-    internal static Task<(PasskeyChallenges<T>.Entry Entry, string CredentialJson)?> ReadVerificationAsync<T>(
-        HttpContext http, PasskeyChallenges<T> challenges) =>
-        ReadBodyAsync<(PasskeyChallenges<T>.Entry, string)?>(http, body =>
-        {
-            // 受信上限はHTTP境界であり、JSONの検証と異なりチャレンジを消費しない。
-            var entry = challenges.Take(http);
-            if (entry is null)
-                return null;
-            ValidateEncoding(http.Request, body.Span);
-            return (entry, ReadCredentialJson(body.Span));
-        });
-
-    private static async Task<T> ReadBodyAsync<T>(HttpContext http, Func<ReadOnlyMemory<byte>, T> parse)
+    internal static async Task<T> ReadAsync<T>(HttpContext http) where T : class
     {
-        const int limit = AuthHttpBoundary.RequestLimit;
-        var reader = http.Request.BodyReader;
+        var body = await ReadBodyAsync(http);
+        ValidateEncoding(http.Request, body.Span);
         try
         {
-            // 実バイト数を先に確定し、超過では資格情報を解析せずチャレンジを消費しない。
-            var read = await reader.ReadAtLeastAsync(limit + 1, http.RequestAborted);
-            try
+            return JsonSerializer.Deserialize<T>(body.Span, Options) ?? throw new AuthInputException();
+        }
+        catch (JsonException)
+        {
+            throw new AuthInputException();
+        }
+    }
+
+    internal static async Task<(PasskeyChallenges<T>.Entry Entry, string CredentialJson)?> ReadVerificationAsync<T>(
+        HttpContext http, PasskeyChallenges<T> challenges)
+    {
+        // 受信上限はHTTP境界であり、JSONの検証と異なりチャレンジを消費しない。
+        var body = await ReadBodyAsync(http);
+        var entry = challenges.Take(http);
+        if (entry is null)
+            return null;
+        ValidateEncoding(http.Request, body.Span);
+        return (entry, ReadCredentialJson(body.Span));
+    }
+
+    private static async Task<ReadOnlyMemory<byte>> ReadBodyAsync(HttpContext http)
+    {
+        const int limit = AuthHttpBoundary.RequestLimit;
+        const int initialCapacity = 4 * 1024 + 1;
+        const int mediumCapacity = 16 * 1024 + 1;
+        // Content-Lengthは容量のヒントにだけ使い、受信した実際のバイト数で上限を確認する。
+        var declaredLength = http.Request.ContentLength;
+        var buffer = new byte[declaredLength is >= 0 and <= limit ? (int)declaredLength.Value + 1 : initialCapacity];
+        var length = 0;
+        try
+        {
+            while (true)
             {
-                if (read.IsCanceled)
-                    throw new OperationCanceledException(http.RequestAborted);
-                var buffer = read.Buffer;
-                if (buffer.Length > limit)
+                length += await http.Request.Body.ReadAtLeastAsync(buffer.AsMemory(length), buffer.Length - length, false,
+                    cancellationToken: http.RequestAborted);
+                if (length > limit)
                     throw new AuthInputException(StatusCodes.Status413PayloadTooLarge);
-                return parse(buffer.IsSingleSegment ? buffer.First : buffer.ToArray());
-            }
-            finally
-            {
-                reader.AdvanceTo(read.Buffer.End);
+                if (length < buffer.Length)
+                    return buffer.AsMemory(0, length);
+
+                var nextCapacity = buffer.Length < initialCapacity ? initialCapacity
+                    : buffer.Length < mediumCapacity ? mediumCapacity : limit + 1;
+                Array.Resize(ref buffer, nextCapacity);
             }
         }
         catch (BadHttpRequestException error)
         {
             throw new AuthInputException(error.StatusCode);
-        }
-        catch (JsonException)
-        {
-            throw new AuthInputException();
         }
     }
 
@@ -101,7 +106,7 @@ internal static class AuthJson
             }
             throw new AuthInputException();
         }
-        catch (InvalidOperationException)
+        catch (Exception error) when (error is JsonException or InvalidOperationException)
         {
             throw new AuthInputException();
         }
