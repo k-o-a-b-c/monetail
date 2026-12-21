@@ -257,7 +257,9 @@ async function changeKey(signal, mode, name) {
         } else {
             writing = true;
             await send(path + "/" + encodeURIComponent(keyEdit.keyId), mode === "rename" ? { name } : undefined,
-                mode === "rename" ? "PATCH" : "DELETE", { successStatus: 204, signal });
+                mode === "rename" ? "PATCH" : "DELETE", { successStatus: 204, signal,
+                    inputField: mode === "rename" ? "name" : undefined
+                });
         }
     } catch (error) {
         if (signal.aborted) return;
@@ -270,7 +272,7 @@ async function changeKey(signal, mode, name) {
                 applyAccountFailure(recovery, notice);
         } else if (error.status === 401) {
             signedOut("ログインが失効しました。");
-        } else if (mode === "rename" && error.passkeyNameRejected) {
+        } else if (mode === "rename" && error.fieldRejected) {
             setNameError(invalidNameMessage);
         } else if ((writing && error.outcomeUnknown) || error.status === 404 || error.status === 409) {
             if (keyDialog.open) keyDialog.close();

@@ -72,16 +72,16 @@ async function confirmedStoreFailure(response) {
         await response.text().then(body => body === "", () => false);
 }
 
-async function rejectedPasskeyName(response) {
+async function rejectedInputField(response, field) {
     const mediaType = response.headers?.get("Content-Type")?.split(";", 1)[0].trim().toLowerCase();
     if (mediaType !== "application/problem+json") return false;
     const problem = await response.json().catch(() => null);
-    const messages = problem?.errors?.name;
+    const messages = problem?.errors?.[field];
     return problem?.type === "about:blank" && problem.status === 400 && typeof problem.title === "string" &&
         Array.isArray(messages) && messages.every(message => typeof message === "string") && messages.some(Boolean);
 }
 
-async function send(path, body, method = "POST", { idempotencyKey, readSuccess, successStatus, signal, beforeSend } = {}) {
+async function send(path, body, method = "POST", { idempotencyKey, readSuccess, successStatus, signal, beforeSend, inputField } = {}) {
     const response = await sendWithCsrf(path, body, method, idempotencyKey, { signal, beforeSend });
     signal?.throwIfAborted();
     if (!response.ok) {
@@ -97,9 +97,8 @@ async function send(path, body, method = "POST", { idempotencyKey, readSuccess, 
             status === 409 && (targetOperation || signedOutRequired || path === "/auth/passkeys/verify") ||
             status === 422 && path === "/admin/accounts" ||
             status === 503 && await confirmedStoreFailure(response);
-        const passkeyNameRejected = status === 400 && method === "PATCH" && path.startsWith("/auth/passkeys/") &&
-            await rejectedPasskeyName(response);
-        throw Object.assign(new Error(detail), { status, outcomeUnknown: !definite, passkeyNameRejected });
+        const fieldRejected = status === 400 && inputField !== undefined && await rejectedInputField(response, inputField);
+        throw Object.assign(new Error(detail), { status, outcomeUnknown: !definite, fieldRejected });
     }
     try {
         if (successStatus !== undefined && response.status !== successStatus) throw new Error();
@@ -117,6 +116,10 @@ function isUtcDateTime(value) {
     return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 19) === value.slice(0, 19);
 }
 
+function isAuthUserId(value) {
+    return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
+}
+
 async function readCurrentAccount(signal) {
     signal?.throwIfAborted();
     const response = await fetch("/auth/me", { credentials: "same-origin", cache: "no-store", signal });
@@ -124,7 +127,7 @@ async function readCurrentAccount(signal) {
     if (response.status !== 200) throw Object.assign(failure, { status: response.status });
 
     const account = await response.json().catch(() => { throw failure; });
-    if (typeof account?.authUserId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(account.authUserId) ||
+    if (!isAuthUserId(account?.authUserId) ||
         typeof account.displayName !== "string" || !account.displayName.trim() ||
         typeof account.isGlobalAdmin !== "boolean" || !isUtcDateTime(account.expiresAtUtc) || !isUtcDateTime(account.verifiedAtUtc))
         throw failure;
@@ -182,5 +185,5 @@ async function signIn(signal) {
     await authenticate("/auth/login", { timeZone }, signal);
 }
 
-window.AuthPasskeys = Object.freeze({ pageLifetime, normalizeSavedText, send, sendWithCsrf, createCredential, authenticate, signIn, continueAuthorization, authorizationTarget, readCurrentAccount, needsRecentVerification, explainForbidden, isUtcDateTime });
+window.AuthPasskeys = Object.freeze({ pageLifetime, normalizeSavedText, send, sendWithCsrf, createCredential, authenticate, signIn, continueAuthorization, authorizationTarget, readCurrentAccount, needsRecentVerification, explainForbidden, isUtcDateTime, isAuthUserId });
 })();

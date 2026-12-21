@@ -4,23 +4,33 @@ const fs = require("node:fs"), path = require("node:path");
 const { PublicKeyCredential, assertionCredential } = require("./webauthn-fixture.js");
 const pages = path.resolve(__dirname, "../../src/Monetail.Authentication/Pages");
 const url = "https://monetail.example.test/auth/enroll#token=" + "S".repeat(43);
-const row = (authUserId, registrationStatus = "active", adminNote = null, displayName = null) =>
-    ({ authUserId, registrationStatus, adminNote, displayName, isGlobalAdmin: false, invitationExpiresAtUtc: null });
+const expiration = "2026-12-15T00:00:00Z";
+const testId = label => label.includes("-") ? label : `aaaaaaaa-aaaa-4aaa-8aaa-${Buffer.from(label).toString("hex").slice(0, 12).padEnd(12, "0")}`;
+const row = (label, registrationStatus = "active", adminNote = null, displayName = null) => ({
+    authUserId: testId(label), registrationStatus, adminNote,
+    displayName: registrationStatus === "active" || registrationStatus === "suspended" ? displayName ?? label : null,
+    isEnabled: registrationStatus === "active", isGlobalAdmin: false,
+    invitationExpiresAtUtc: registrationStatus === "invited" ? expiration : null
+});
 const flush = () => new Promise(setImmediate);
 
 // 製品のDOM操作・共通WebAuthn/CSRF処理を実行し、端末とHTTPだけを合成する。
 async function browser(rows = [], { stale = false, waitFor } = {}) {
     const elements = new Map(), all = [], calls = [], copies = [];
     let count = 0, getCount = 0, failure = 0, loseResponse = false, cancel = false, uuid = 0;
-    let allowClose = true, invalidCreationResponse;
-    const closePrompts = [], created = new Map();
+    let invalidCreationResponse, invalidReissueResponse, failedNote;
+    const created = new Map();
     let current = { authUserId: "11111111-1111-4111-8111-333333333333", expiresAtUtc: "2030-01-01T00:00:00Z", displayName: "管理者", isGlobalAdmin: true, verifiedAtUtc: new Date(Date.now() - (stale ? 360000 : 0)).toISOString() };
     let knownStoreFailure, recovery, meStatus = 200, listFailure, loseRoleOnVerification = false, loginAccount;
     function element(tag = "div") {
         const item = { tag, value: "", textContent: "", hidden: false, disabled: false, children: [], listeners: {},
             addEventListener(event, action) { this.listeners[event] = action; }, append(child) { this.children.push(child); },
-            replaceChildren() { this.children = []; }, focus() {}, showModal() { this.open = true; },
-            close() { this.open = false; this.listeners.close?.(); } };
+            replaceChildren() { this.children = []; }, focus() { this.focused = !this.disabled; }, showModal() { this.open = true; },
+            close(value) {
+                if (value !== undefined) this.returnValue = value;
+                this.open = false;
+                this.listeners.close?.();
+            } };
         Object.defineProperty(item, "innerHTML", { set() { throw new Error("HTML injection forbidden"); } });
         all.push(item); return item;
     }
@@ -29,7 +39,6 @@ async function browser(rows = [], { stale = false, waitFor } = {}) {
     for (const id of ["invite", "reload", "confirm", "close", "login-again", "copy"]) el(id).tag = "button";
     el("login-again").hidden = true;
     const window = { isSecureContext: true, PublicKeyCredential,
-        confirm(message) { closePrompts.push(message); return allowClose; },
         addEventListener(name, action) { this[name] = action; },
         removeEventListener(name, action) { if (this[name] === action) delete this[name]; } };
     for (const key of ["localStorage", "sessionStorage"]) Object.defineProperty(window, key, { get() { throw new Error("storage forbidden"); } });
@@ -77,6 +86,8 @@ async function browser(rows = [], { stale = false, waitFor } = {}) {
             }
             if (failure) {
                 if (recovery) { meStatus = recovery.status; Object.assign(current, recovery.account); }
+                if (failure === 400 && failedNote !== undefined) return { ...response(400, { type: "about:blank", title: "Bad Request", status: 400,
+                    errors: { adminNote: failedNote } }), headers: new Headers({ "Content-Type": "application/problem+json" }) };
                 if (failure === 503 && knownStoreFailure) return { ...response(503, { type: "about:blank", title: "保存先障害", status: 503 }),
                     headers: new Headers({ "Content-Type": "application/problem+json" }) };
                 return response(failure, {});
@@ -96,12 +107,22 @@ async function browser(rows = [], { stale = false, waitFor } = {}) {
                 rows.find(r => endpoint.includes("/" + r.authUserId + "/")).adminNote = body.adminNote;
                 return response(204);
             }
-            return response(options.method === "DELETE" ? 204 : 200, { authUserId: endpoint.split("/")[3], enrollmentUrl: url,
-                expiresAtUtc: "2026-12-15T00:00:00Z" });
+            const target = rows.find(r => endpoint.includes("/" + r.authUserId + "/"));
+            if (options.method === "DELETE") {
+                if (target) Object.assign(target, row(target.authUserId, "unregistered", target.adminNote));
+                return response(204);
+            }
+            Object.assign(target, row(target.authUserId, "invited", target.adminNote));
+            return response(200, invalidReissueResponse ?? { authUserId: target.authUserId, enrollmentUrl: url, expiresAtUtc: expiration });
         } });
     for (const file of ["PasskeyClient.js", "AdminAccounts.js"]) vm.runInContext(fs.readFileSync(path.join(pages, file), "utf8"), context, { filename: file });
     await flush();
-    return { el, calls, copies, rows, closePrompts, count: () => count, getCount: () => getCount,
+    const displayedRow = id => {
+        const model = rows.find(r => r.authUserId === testId(id));
+        return el("accounts").children.find(tr => tr.children[0].textContent === (model.displayName ?? "—") &&
+            tr.children[1].textContent === (model.adminNote ?? "—"));
+    };
+    return { el, calls, copies, rows, displayedRow, count: () => count, getCount: () => getCount,
         pagehide: () => window.pagehide({ persisted: true }), pageshow: persisted => window.pageshow({ persisted }),
         departureWarning() {
             let warned = false;
@@ -117,25 +138,40 @@ async function browser(rows = [], { stale = false, waitFor } = {}) {
         loseRoleWhileVerifying() { loseRoleOnVerification = true; },
         close: () => el("close").listeners.click(),
         escape() {
+            const dialog = el("discard-creation").open ? el("discard-creation") : el("operation");
             let blocked = false;
-            el("operation").listeners.cancel({ preventDefault() { blocked = true; } });
-            if (!blocked) el("operation").close();
+            dialog.listeners.cancel?.({ preventDefault() { blocked = true; } });
+            if (!blocked) dialog.close();
         },
-        allowClose(value) { allowClose = value; },
+        dismissPrompt: value => el("discard-creation").close(value),
         invalidCreation(status, data) { invalidCreationResponse = { ok: true, status, json: async () => data }; },
+        invalidReissue(data) { invalidReissueResponse = data; },
+        failNote(messages) {
+            failure = 400;
+            failedNote = messages;
+        },
         fail(status, afterWrite) { failure = status; recovery = afterWrite; },
         failStore() { failure = 503; knownStoreFailure = true; },
         loseResponse() { loseResponse = true; }, cancel(value) { cancel = value; },
-        action(id, label) { const tr = el("accounts").children.find(r => r.children[0].textContent === id);
-            return tr.children.at(-1).children.find(b => b.textContent === label).listeners.click(); } };
+        action(id, label) {
+            return displayedRow(id).children.at(-1).children.find(b => b.textContent === label).listeners.click();
+        } };
 }
 
 test("管理一覧は状態・メモ優先の五十音・欠損・IDの安定順で、操作は状態に対応する", async () => {
-    const page = await browser([row("z", "suspended", "あ"), row("b", "invited", null, "か"), row("c", "unregistered"),
-        row("d", "active"), row("a2", "invited", "あ", "さ"), row("a1", "invited", "あ"), row("x", "active", "<img onerror=evil>"),
-        row("d2", "active"), row("e", "unregistered", null, "さ")]);
-    assert.deepEqual(page.el("accounts").children.map(r => r.children[0].textContent), ["a1", "a2", "b", "e", "c", "x", "d", "d2", "z"]);
-    const buttons = id => page.el("accounts").children.find(r => r.children[0].textContent === id).children.at(-1).children.map(b => b.textContent);
+    const page = await browser([row("z", "suspended", "あ"), row("b", "invited", "か"), row("c", "unregistered"),
+        row("d", "active"), row("a2", "invited", "あ"), row("a1", "invited", "あ"), row("x", "active", "<img onerror=evil>"),
+        row("d2", "active"), row("e", "unregistered", "さ")]);
+    const shown = page.el("accounts").children;
+    const order = ["a1", "a2", "b", "e", "c", "x", "d", "d2", "z"];
+    for (const [index, id] of order.entries()) {
+        const cells = shown[index].children;
+        assert.ok(cells.every(cell => !cell.textContent.includes(testId(id))));
+        cells.at(-1).children.find(button => button.textContent === "メモ編集").listeners.click();
+        assert.match(page.el("target").textContent, new RegExp(testId(id)));
+        page.close();
+    }
+    const buttons = id => page.displayedRow(id).children.at(-1).children.map(b => b.textContent);
     assert.deepEqual(buttons("b"), ["再発行", "取消", "メモ編集"]);
     assert.deepEqual(buttons("c"), ["再発行", "メモ編集"]);
     assert.deepEqual(buttons("z"), ["メモ編集"]);
@@ -145,8 +181,10 @@ test("新規招待は明示コピーだけでURLを渡し、ダイアログを�
     const page = await browser(); page.open(); page.el("note").value = "送付先";
     await page.submit();
     assert.equal(page.count(), 1); assert.equal(page.el("invitation-url").value, url); assert.equal(page.copies.length, 0);
+    assert.equal(page.el("invitation-expiration").textContent, "有効期限：" + new Date(expiration).toLocaleString());
     await page.el("copy").listeners.click(); assert.deepEqual(page.copies, [url]);
     page.close(); assert.equal(page.el("invitation-url").value, ""); assert.equal(page.el("issued").hidden, true);
+    assert.equal(page.el("invitation-expiration").textContent, "");
     page.open(); assert.equal(page.el("invitation-url").value, "");
     assert.ok(page.calls.every(c => !c.endpoint.includes("token=")));
 });
@@ -183,6 +221,7 @@ for (const status of [500, 503]) for (const listFails of [false, true]) test(`�
     assert.equal(page.el("confirm").textContent, "同じ内容で再試行");
     assert.match(page.el("dialog-message").textContent, /処理済みの可能性/);
     page.close();
+    page.dismissPrompt("discard");
     assert.equal(page.el("invite").disabled, true);
     assert.deepEqual(methods(), ["GET", "POST"]);
     await page.reload();
@@ -195,14 +234,15 @@ test("結果不明時の閉じるボタンとEscは作成済みの可能性を�
     const page = await browser();
     page.open(); page.el("note").value = "未確定"; page.loseResponse();
     await page.submit();
-    page.allowClose(false);
-    page.close(); page.escape();
-    assert.equal(page.closePrompts.length, 2);
-    assert.ok(page.closePrompts.every(message => message.includes("作成されている可能性")));
+    page.close();
+    assert.equal(page.el("discard-creation").open, true);
+    page.escape();
+    assert.equal(page.el("discard-creation").open, false);
     assert.equal(page.el("operation").open, true);
     assert.equal(page.el("note").value, "未確定");
-    page.allowClose(true);
     page.escape();
+    assert.equal(page.el("discard-creation").open, true);
+    page.dismissPrompt("discard");
     assert.equal(page.el("operation").open, false);
     assert.equal(page.el("invite").disabled, true);
     await page.reload();
@@ -464,7 +504,7 @@ test("再ログイン後に対象を操作できない状態なら元の入力�
     const page = await browser([row("target", "invited", "元のメモ")]);
     page.action("target", "取消");
     page.setIdentity(401); await page.submit();
-    page.rows[0].registrationStatus = "active";
+    Object.assign(page.rows[0], row("target", "active", "元のメモ"));
     await page.loginAgain();
     assert.equal(page.el("operation").open, false);
     assert.match(page.el("message").textContent, /対象の状態が変わった/);
@@ -502,7 +542,8 @@ test("書込成功後の一覧再取得が401なら旧一覧を消し、書込�
     assert.equal(page.el("message").textContent.includes("ログインが失効"), true);
     assert.equal(page.el("accounts").children.length, 0);
     assert.equal(page.el("invite").disabled, true);
-    assert.equal(page.el("dialog-message").textContent, "保存しました。");
+    assert.match(page.el("message").textContent, /メモを保存しました/);
+    assert.equal(page.el("operation").open, false);
     assert.equal(page.rows[0].adminNote, "更新後のメモ");
     assert.equal(page.calls.filter(c => c.method === "PATCH").length, 1);
 });
@@ -514,13 +555,12 @@ test("取消成功後の一覧取得に失敗しても明示再試行では一�
     await page.submit();
 
     const listAndCancel = () => page.calls
-        .filter(call => call.endpoint === "/admin/accounts" || call.endpoint === "/admin/accounts/target/enrollment-invitation")
+        .filter(call => call.endpoint === "/admin/accounts" || call.endpoint === `/admin/accounts/${testId("target")}/enrollment-invitation`)
         .map(call => call.method);
     assert.deepEqual(listAndCancel(), ["GET", "DELETE", "GET"]);
-    assert.match(page.el("message").textContent, /操作は成功しました/);
+    assert.match(page.el("message").textContent, /招待を取り消しました.*一覧を取得できません/);
     assert.equal(page.el("invite").disabled, true);
-
-    page.close();
+    assert.equal(page.el("operation").open, false);
     page.failList(0);
     await page.reload();
     assert.deepEqual(listAndCancel(), ["GET", "DELETE", "GET", "GET"]);
@@ -538,7 +578,7 @@ for (const reissue of [false, true]) for (const status of [401, 403, 503]) {
         await page.submit();
 
         const denied = status === 401 || status === 403;
-        const target = reissue ? "/admin/accounts/target/enrollment-invitation" : "/admin/accounts";
+        const target = reissue ? `/admin/accounts/${testId("target")}/enrollment-invitation` : "/admin/accounts";
         assert.deepEqual(page.calls.slice(before).map(call => [call.method, call.endpoint]), [
             ["GET", "/auth/me"], ["GET", "/auth/csrf"], ["POST", target], ["GET", "/admin/accounts"]
         ]);
@@ -548,6 +588,7 @@ for (const reissue of [false, true]) for (const status of [401, 403, 503]) {
         assert.match(page.el("message").textContent, /操作は成功しました/);
         assert.equal(page.el("issued").hidden, denied);
         assert.equal(page.el("invitation-url").value, denied ? "" : url);
+        assert.equal(page.el("invitation-expiration").textContent, denied ? "" : "有効期限：" + new Date(expiration).toLocaleString());
 
         const notice = page.el("dialog-message").textContent;
         await page.el("copy").listeners.click();
@@ -558,7 +599,7 @@ for (const reissue of [false, true]) for (const status of [401, 403, 503]) {
 
 test("再発行と取消は対象確認後だけ実行し、取消でも一覧のアカウントは残す", async () => {
     const page = await browser([row("target", "invited", "招待先")]);
-    page.action("target", "再発行"); assert.ok(page.el("target").textContent.includes("target"));
+    page.action("target", "再発行"); assert.ok(page.el("target").textContent.includes(testId("target")));
     assert.equal(page.calls.filter(c => c.method === "POST").length, 0); page.close();
     page.action("target", "再発行"); await page.submit(); assert.equal(page.el("invitation-url").value, url); page.close();
     page.action("target", "取消"); await page.submit(); assert.equal(page.el("invitation-url").value, "");
@@ -567,7 +608,10 @@ test("再発行と取消は対象確認後だけ実行し、取消でも一覧�
 
 test("100文字超のメモは画面内に表示し送信しない", async () => {
     const page = await browser(); page.open(); page.el("note").value = "あ".repeat(101); await page.submit();
-    assert.equal(page.count(), 0); assert.ok(page.el("dialog-message").textContent.includes("100文字"));
+    assert.equal(page.count(), 0);
+    assert.match(page.el("note-error").textContent, /100文字/);
+    assert.equal(page.el("note").ariaInvalid, "true");
+    assert.equal(page.el("note").focused, true);
 });
 
 test("本人再確認が済んでも明示操作まで招待を発行しない", async () => {
@@ -630,6 +674,7 @@ test("履歴復帰で表示済み招待URL・ダイアログ・一覧を破棄�
     page.pagehide();
     assert.equal(page.el("operation").open, false);
     assert.equal(page.el("invitation-url").value, "");
+    assert.equal(page.el("invitation-expiration").textContent, "");
     assert.deepEqual(page.el("accounts").children, []);
     await page.el("copy").listeners.click();
     assert.deepEqual(page.copies, []);
@@ -687,4 +732,108 @@ test("通信中の離脱はブラウザー離脱確認を追加せず、古い�
     assert.equal(page.el("operation").open, false);
     assert.equal(page.departureWarning(), false);
     assert.equal(page.calls.filter(c => c.method === "POST" && c.endpoint === "/admin/accounts").length, 1);
+});
+
+for (const [label, bad] of [
+    ["不正なUUID", { authUserId: "invalid" }],
+    ["本人名欠落", { displayName: undefined }],
+    ["登録前なのに本人名あり", { displayName: "表示名" }],
+    ["誤った有効状態", { isEnabled: true }],
+    ["メモの型不正", { adminNote: 123 }],
+    ["権限の型不正", { isGlobalAdmin: "true" }],
+    ["未知の登録状態", { registrationStatus: "__proto__" }],
+    ["期限欠落", { invitationExpiresAtUtc: undefined }],
+    ["存在しない暦日", { invitationExpiresAtUtc: "2026-02-30T00:00:00Z" }],
+    ["UTCではない期限", { invitationExpiresAtUtc: "2026-12-15T09:00:00+09:00" }],
+    ["重複ID", { authUserId: testId("other") }]
+]) test(`管理一覧の異常を部分採用せず再取得を待つ：${label}`, async () => {
+    const rows = [row("other"), row("target", "invited")];
+    const page = await browser(rows);
+    assert.equal(page.el("accounts").children.length, 2);
+    Object.assign(rows[1], bad);
+    await page.reload();
+    assert.equal(page.el("accounts").children.length, 0);
+    assert.equal(page.el("invite").disabled, true);
+    assert.match(page.el("message").textContent, /一覧を取得できません/);
+    Object.assign(rows[1], row("target", "invited"), { unknown: "ignored", invitationExpiresAtUtc: "2026-12-15T00:00:00.1+00:00" });
+    await page.reload();
+    assert.equal(page.el("accounts").children.length, 2);
+    assert.equal(page.el("invite").disabled, false);
+});
+
+for (const state of ["invited", "active", "missing", "read failed"]) test(`同一作成再送後は最新の対象だけ案内する：${state}`, async () => {
+    const page = await browser();
+    page.open();
+    page.loseResponse();
+    await page.submit();
+    if (state === "active") Object.assign(page.rows[0], row(page.rows[0].authUserId, "active", null, "登録した本人"));
+    if (state === "missing") page.rows.splice(0);
+    if (state === "read failed") page.failList(503);
+    await page.submit();
+    assert.equal(page.count(), 1);
+    assert.match(page.el("dialog-message").textContent, /作成済み/);
+    assert.equal(page.el("issued").hidden, true);
+    assert.equal(page.el("invitation-url").value, "");
+    assert.equal(page.el("invitation-expiration").textContent, "");
+    assert.equal(page.el("dialog-message").textContent.includes("［再発行］"), state === "invited");
+    const badges = () => page.el("accounts").children.flatMap(tr => tr.children).filter(cell => cell.textContent.includes("（作成済み）"));
+    assert.equal(badges().length, state === "invited" || state === "active" ? 1 : 0);
+    if (state === "read failed") assert.match(page.el("message").textContent, /成功しました.*一覧を取得できません/);
+    page.close();
+    page.failList(0);
+    await page.reload();
+    assert.equal(badges().length, 0);
+    assert.equal(page.calls.filter(call => call.endpoint === "/admin/accounts" && call.method === "POST").length, 2);
+});
+
+for (const bad of [
+    { authUserId: testId("other") },
+    { expiresAtUtc: "2026-12-15T09:00:00+09:00" },
+    { expiresAtUtc: "2026-02-30T00:00:00Z" }
+]) test(`再発行応答が不正なら発行結果を表示しない：${Object.keys(bad)[0]}`, async () => {
+    const page = await browser([row("target", "invited")]);
+    page.action("target", "再発行");
+    page.invalidReissue({ authUserId: testId("target"), enrollmentUrl: url, expiresAtUtc: expiration, ...bad });
+    await page.submit();
+    assert.equal(page.el("operation").open, false);
+    assert.equal(page.el("invitation-url").value, "");
+    assert.equal(page.el("invitation-expiration").textContent, "");
+    assert.match(page.el("message").textContent, /結果を確認できません/);
+    assert.equal(page.calls.filter(call => call.endpoint === "/admin/accounts" && call.method === "GET").length, 1);
+});
+
+for (const [messages, field] of [[["invalid"], true], [["invalid", null], false]]) test(`招待先メモのサーバー400を欄別と共通に分ける：${field}`, async () => {
+    const page = await browser([row("target", "active", "旧メモ")]);
+    page.action("target", "メモ編集");
+    const input = page.el("note");
+    input.value = "変更案";
+    input.focused = false;
+    page.failNote(messages);
+    await page.submit();
+    assert.equal(page.rows[0].adminNote, "旧メモ");
+    assert.equal(page.el("operation").open, true);
+    assert.equal(input.value, "変更案");
+    assert.equal(page.el("note-error").hidden, !field);
+    assert.equal(input.ariaInvalid, field ? "true" : null);
+    assert.equal(input.focused, field);
+    assert.equal(page.el("dialog-message").textContent === "", field);
+});
+
+test("招待結果不明の確認を開いたまま離脱しても入力・要求ID・離脱確認を復元しない", async () => {
+    const page = await browser();
+    page.open();
+    page.el("note").value = "離脱前の入力";
+    page.loseResponse();
+    await page.submit();
+    const before = page.calls.length;
+    page.close();
+    assert.equal(page.el("discard-creation").open, true);
+    assert.equal(page.departureWarning(), true);
+    page.pagehide();
+    assert.equal(page.el("discard-creation").open, false);
+    assert.equal(page.el("operation").open, false);
+    assert.equal(page.departureWarning(), false);
+    await page.pageshow(true);
+    assert.equal(page.el("note").value, "");
+    assert.equal(page.calls.slice(before).some(call => call.method === "POST"), false);
 });
