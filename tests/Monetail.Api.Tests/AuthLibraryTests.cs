@@ -251,9 +251,15 @@ public sealed class AuthLibraryTests
         }
         builder.Services.AddDbContext<AuthDbContext, StandaloneAuthDbContext>(options => options.UseSqlite(database.ConnectionString));
         builder.Services.AddAuthenticationStores();
-        const string applicationName = "別のアプリ <設定>";
+        const string firstName = "別のアプリ <設定>";
+        const string secondName = "小さなアプリ <別設定>";
+        const string firstPath = "/standalone-return";
+        const string secondPath = "/other-return";
+        var applicationName = useDefaultAccountManagementPage ? firstName : secondName;
+        var returnPath = useDefaultAccountManagementPage ? firstPath : secondPath;
         var application = new AuthApplication(applicationName, "Standalone", "Standalone.Auth",
-            useDesktopOAuth ? "standalone:session" : Claims.ExpiresAt, useDesktopOAuth ? "standalone-api" : "");
+            useDesktopOAuth ? "standalone:session" : Claims.ExpiresAt, useDesktopOAuth ? "standalone-api" : "",
+            AdditionalReturnPath: returnPath);
         var desktop = useDesktopOAuth
             ? new AuthenticationApplication("standalone-desktop", application.OAuthScope, application.Name, "Standalone.Desktop.Auth")
             : null;
@@ -333,16 +339,20 @@ public sealed class AuthLibraryTests
         Assert.Equal(HttpStatusCode.NoContent, explicitAnonymous.StatusCode);
         using var login = await client.GetAsync("/auth/login");
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        Assert.True(login.Headers.CacheControl?.NoStore);
         var html = await login.Content.ReadAsStringAsync();
         using var scriptResponse = await client.GetAsync("/auth/login.js");
         Assert.Equal(HttpStatusCode.OK, scriptResponse.StatusCode);
+        Assert.True(scriptResponse.Headers.CacheControl?.NoStore);
         var loginScript = await scriptResponse.Content.ReadAsStringAsync();
         if (useDefaultLoginPage)
         {
             Assert.Equal("text/html", login.Content.Headers.ContentType?.MediaType);
             Assert.Equal("text/javascript", scriptResponse.Content.Headers.ContentType?.MediaType);
-            Assert.Contains(applicationName, WebUtility.HtmlDecode(html));
-            Assert.DoesNotContain("<設定>", html);
+            var decoded = WebUtility.HtmlDecode(html);
+            Assert.Contains(applicationName, decoded);
+            Assert.DoesNotContain(useDefaultAccountManagementPage ? secondName : firstName, decoded);
+            Assert.DoesNotContain(applicationName, html);
             Assert.Equal(useDefaultAccountManagementPage,
                 html.Contains("id=\"account-management\" href=\"/admin/account-management\" hidden", StringComparison.Ordinal));
             Assert.Contains("window.AuthPasskeys", loginScript);
@@ -370,7 +380,12 @@ public sealed class AuthLibraryTests
         using var csrf = await client.GetAsync("/auth/csrf");
         Assert.Equal(HttpStatusCode.OK, csrf.StatusCode);
         Assert.Contains(csrf.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith("__Host-Standalone.Csrf=", StringComparison.Ordinal));
-        var passkeyClient = await client.GetStringAsync("/auth/passkey-client.js");
+        using var sharedScript = await client.GetAsync("/auth/passkey-client.js", cancellation);
+        Assert.Equal(HttpStatusCode.OK, sharedScript.StatusCode);
+        Assert.True(sharedScript.Headers.CacheControl?.NoStore);
+        var passkeyClient = await sharedScript.Content.ReadAsStringAsync(cancellation);
+        Assert.Contains(JsonSerializer.Serialize(returnPath), passkeyClient);
+        Assert.DoesNotContain(JsonSerializer.Serialize(useDefaultAccountManagementPage ? secondPath : firstPath), passkeyClient);
         Assert.DoesNotContain("/ledger-invitation", passkeyClient);
         if (useDesktopOAuth)
         {
@@ -440,6 +455,12 @@ public sealed class AuthLibraryTests
         using var adminScript = await client.GetAsync("/admin/account-management.js", cancellation);
         Assert.Equal(adminPageStatus, adminPage.StatusCode);
         Assert.Equal(adminPageStatus, adminScript.StatusCode);
+        if (useDefaultAccountManagementPage)
+        {
+            Assert.True(adminPage.Headers.CacheControl?.NoStore);
+            Assert.True(adminScript.Headers.CacheControl?.NoStore);
+            Assert.Contains(applicationName, WebUtility.HtmlDecode(await adminPage.Content.ReadAsStringAsync(cancellation)));
+        }
 
         client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
         using var missingCsrf = await client.PostAsync("/host/protected", null, cancellation);
