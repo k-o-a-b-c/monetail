@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.WebUtilities;
@@ -27,26 +28,42 @@ namespace Monetail.Api.Tests;
 
 public sealed class AuthLibraryTests
 {
-    [Fact]
-    public async Task StandardStoreInAHostWithACustomPasskeyFilterKeepsTheFilter()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StandardStoreUsesTheHostsPasskeyReadModel(bool useView)
     {
         using var database = new AuthDatabaseFixture(createFile: false);
         var services = new ServiceCollection();
-        services.AddDbContext<AuthDbContext, FilteredKeyAuthDbContext>(options => options.UseSqlite(database.ConnectionString));
+        if (useView)
+            services.AddDbContext<AuthDbContext, ViewKeyAuthDbContext>(options => options.UseSqlite(database.ConnectionString));
+        else
+            services.AddDbContext<AuthDbContext, FilteredKeyAuthDbContext>(options => options.UseSqlite(database.ConnectionString));
         services.AddAuthenticationStores();
         await using var provider = services.BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
         var token = TestContext.Current.CancellationToken;
         await db.Database.EnsureCreatedAsync(token);
-        var user = new AuthUser { UserName = "filter-test", DisplayName = "合成利用者" };
+        if (useView)
+        {
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE VIEW host_passkey_read AS
+                SELECT "CredentialId", "UserId", json_set("Data", '$.Name', 'ビューの名前') AS "Data"
+                FROM "AspNetUserPasskeys"
+                WHERE "Data" ->> 'Name' <> '対象外'
+                """, token);
+        }
+        var user = new AuthUser { UserName = "read-model-test", DisplayName = "合成利用者" };
         db.Users.Add(user);
         db.UserPasskeys.AddRange(MakeKey(1, "可視"), MakeKey(2, "対象外"));
         await db.SaveChangesAsync(token);
         db.ChangeTracker.Clear();
 
+        var store = Assert.IsType<AuthUserStore>(scope.ServiceProvider.GetRequiredService<IUserStore<AuthUser>>());
+        Assert.Same(db, store.Context);
         var reads = scope.ServiceProvider.GetRequiredService<PasskeyReadQueries>();
-        Assert.Equal("可視", Assert.Single(await reads.ListAsync(user, token)).Name);
+        Assert.Equal(useView ? "ビューの名前" : "可視", Assert.Single(await reads.ListAsync(user, token)).Name);
         Assert.Equal(1, await reads.CountAsync(user, token));
         Assert.True(await reads.AnyAsync(user, token));
 
@@ -68,6 +85,43 @@ public sealed class AuthLibraryTests
             base.OnModelCreating(builder);
             builder.Entity<IdentityUserPasskey<string>>().HasQueryFilter(key => key.Data.Name != "対象外");
         }
+    }
+
+    private sealed class ViewKeyAuthDbContext(DbContextOptions<ViewKeyAuthDbContext> options) : AuthDbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder builder)
+        {
+            base.OnModelCreating(builder);
+            builder.Entity<IdentityUserPasskey<string>>().ToTable("AspNetUserPasskeys").ToView("host_passkey_read");
+        }
+    }
+
+    [Fact]
+    public async Task ExplicitUserStoreRegistrationKeepsItsOwnPasskeyReads()
+    {
+        using var database = new AuthDatabaseFixture(createFile: false);
+        var services = new ServiceCollection();
+        services.AddDbContext<AuthDbContext, FilteredKeyAuthDbContext>(options => options.UseSqlite(database.ConnectionString));
+        services.AddScoped<IUserStore<AuthUser>, CustomPasskeyStore>();
+        services.AddAuthenticationStores();
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        Assert.IsType<CustomPasskeyStore>(scope.ServiceProvider.GetRequiredService<IUserStore<AuthUser>>());
+        var reads = scope.ServiceProvider.GetRequiredService<PasskeyReadQueries>();
+        var token = TestContext.Current.CancellationToken;
+        var user = new AuthUser { UserName = "custom-store-test", DisplayName = "合成利用者" };
+
+        // EF側のDBは初期化していない。直接照会せず、独自ストアの応答を採用する。
+        Assert.Empty(await reads.ListAsync(user, token));
+        Assert.Equal(0, await reads.CountAsync(user, token));
+        Assert.False(await reads.AnyAsync(user, token));
+    }
+
+    private sealed class CustomPasskeyStore(AuthDbContext db, IdentityErrorDescriber errors)
+        : UserStore<AuthUser, IdentityRole, AuthDbContext>(db, errors)
+    {
+        public override Task<IList<UserPasskeyInfo>> GetPasskeysAsync(AuthUser user, CancellationToken cancellationToken) =>
+            Task.FromResult<IList<UserPasskeyInfo>>([]);
     }
 
     [Fact]

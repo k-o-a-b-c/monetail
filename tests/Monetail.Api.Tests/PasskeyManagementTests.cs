@@ -45,7 +45,7 @@ public class PasskeyManagementTests(ITestOutputHelper output)
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(20)]
-    public async Task ListProjectsOnlyMetadataAndAdditionCountsKeysInDatabase(int count)
+    public async Task ListUsesIdentityAndAdditionCountsStoredKeys(int count)
     {
         await using var app = await LoginTestApp.CreateAsync();
         var other = await app.AddAccountAsync();
@@ -79,26 +79,19 @@ public class PasskeyManagementTests(ITestOutputHelper output)
         reads.Reset();
         var list = await client.GetFromJsonAsync<JsonElement[]>("/auth/passkeys");
         Assert.NotNull(list);
-        var projected = Assert.Single(reads.Reads);
-        Assert.Equal(3, projected.Columns.Length);
-        Assert.DoesNotContain("Data", projected.Columns);
-        Assert.DoesNotContain("'PublicKey'", projected.Sql, StringComparison.Ordinal);
-        Assert.Contains("Name", projected.Sql, StringComparison.Ordinal);
-        Assert.Contains("CreatedAt", projected.Sql, StringComparison.Ordinal);
+        var listed = Assert.Single(reads.Reads);
+        Assert.Equal(fullRead.Columns, listed.Columns);
         var actual = list.Select(key => (Id: key.GetProperty("id").GetString()!,
             Name: key.GetProperty("name").GetString(),
             CreatedAtUtc: key.GetProperty("createdAtUtc").GetDateTimeOffset())).ToArray();
         Assert.Equal(expected, actual);
         Assert.DoesNotContain(actual, key => key.Id == WebEncoders.Base64UrlEncode(other.CredentialId));
 
-        var target = Convert.ToHexString(app.CredentialId);
         if (count == 20)
         {
-            // 隔離DBの一覧と登録数で不要な非表示項目だけを不正にする。
+            // 認証用の値が不正でも、保存行は上限に数える。
+            var target = Convert.ToHexString(app.CredentialId);
             app.Database.Execute($"UPDATE AspNetUserPasskeys SET Data=json_set(Data,'$.PublicKey',json('{{}}')) WHERE hex(CredentialId)='{target}'");
-            var metadataOnly = await client.GetFromJsonAsync<JsonElement[]>("/auth/passkeys");
-            Assert.NotNull(metadataOnly);
-            Assert.Equal(list.Select(key => key.GetRawText()), metadataOnly.Select(key => key.GetRawText()));
         }
 
         var beforeAddition = app.Database.Snapshot();
@@ -122,21 +115,44 @@ public class PasskeyManagementTests(ITestOutputHelper output)
             Assert.False(begin.Headers.Contains("Set-Cookie"));
             Assert.Equal(20L, app.Database.Scalar($"SELECT COUNT(*) FROM AspNetUserPasskeys WHERE UserId='{app.UserId}'"));
             Assert.Equal(beforeAddition, app.Database.Snapshot());
-
-            app.Database.Execute($"UPDATE AspNetUserPasskeys SET Data=json_set(Data,'$.Name',NULL) WHERE hex(CredentialId)='{target}'");
-            using var invalidName = await client.GetAsync("/auth/passkeys");
-            Assert.Equal(HttpStatusCode.ServiceUnavailable, invalidName.StatusCode);
-
-            app.Database.Execute($"UPDATE AspNetUserPasskeys SET Data=json_set(Data,'$.Name',123) WHERE hex(CredentialId)='{target}'");
-            using var numericName = await client.GetAsync("/auth/passkeys");
-            Assert.Equal(HttpStatusCode.ServiceUnavailable, numericName.StatusCode);
-
-            app.Database.Execute($"UPDATE AspNetUserPasskeys SET Data=json_set(Data,'$.Name','synthetic-login-key','$.CreatedAt','invalid-date') WHERE hex(CredentialId)='{target}'");
-            using var invalidDate = await client.GetAsync("/auth/passkeys");
-            Assert.Equal(HttpStatusCode.ServiceUnavailable, invalidDate.StatusCode);
         }
 
-        output.WriteLine($"鍵数={count}: 旧一覧ストアのSELECT列=[{string.Join(", ", fullRead.Columns)}] / 新一覧のSELECT列=[{string.Join(", ", projected.Columns)}] / 登録数SELECT列={beginCount.Columns.Length}");
+        output.WriteLine($"鍵数={count}: 一覧SELECT列=[{string.Join(", ", listed.Columns)}] / 登録数SELECT列={beginCount.Columns.Length}");
+    }
+
+    [Theory]
+    [InlineData("$.PublicKey", "{}", null)]
+    [InlineData("$.Name", "null", null)]
+    [InlineData("$.Name", "\"\"", null)]
+    [InlineData("$.Name", "123", "123")]
+    [InlineData("$.CreatedAt", "\"invalid-date\"", null)]
+    [InlineData("$.CreatedAt", "123", null)]
+    public async Task ListingUsesIdentityRestorationAndRejectsUnusableResults(string path, string storedJson, string? expectedName)
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        await SeedAdditionalKeysAsync(app, 1);
+        using var client = app.Client();
+        await app.LoginAsync(client);
+        var target = Convert.ToHexString(app.CredentialId);
+        app.Database.Execute($"UPDATE AspNetUserPasskeys SET Data=json_set(Data,'{path}',json('{storedJson}')) WHERE hex(CredentialId)='{target}'");
+        var before = app.Database.Snapshot();
+
+        using var response = await client.GetAsync("/auth/passkeys");
+        if (expectedName is null)
+        {
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+            Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        }
+        else
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var rows = await response.Content.ReadFromJsonAsync<JsonElement[]>();
+            Assert.NotNull(rows);
+            Assert.Equal(2, rows.Length);
+            var listed = Assert.Single(rows, row => row.GetProperty("id").GetString() == WebEncoders.Base64UrlEncode(app.CredentialId));
+            Assert.Equal(expectedName, listed.GetProperty("name").GetString());
+        }
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     private static bool IsCount((string Sql, string[] Columns) query) =>

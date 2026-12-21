@@ -9,6 +9,7 @@ public static class AuthDatabaseServices
     public static void AddAuthenticationStores(this IServiceCollection services)
     {
         services.AddLogging();
+        services.TryAddScoped<IUserStore<AuthUser>, AuthUserStore>();
         services.AddIdentityCore<AuthUser>(options =>
         {
             options.Stores.SchemaVersion = IdentitySchemaVersions.Version3;
