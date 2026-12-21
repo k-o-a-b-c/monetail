@@ -17,7 +17,8 @@ namespace Monetail.Authentication;
 internal sealed class PasskeyReadQueries(AuthDbContext context, UserManager<AuthUser> users, IUserStore<AuthUser> store)
 {
     // ホスト独自のストアやマネージャーの動作を迂回しない。
-    private bool UsesStandardStore => context.Database.IsSqlite() && users.GetType() == typeof(UserManager<AuthUser>) &&
+    private bool UsesStandardStore => context.Database.ProviderName == "Microsoft.EntityFrameworkCore.Sqlite" &&
+        users.GetType() == typeof(UserManager<AuthUser>) &&
         store is StandardPasskeyStore standard && store.GetType() == typeof(StandardPasskeyStore) &&
         ReferenceEquals(standard.Context, context);
 
