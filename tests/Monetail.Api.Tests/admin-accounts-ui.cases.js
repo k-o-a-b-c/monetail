@@ -3,7 +3,8 @@ const test = require("node:test"), assert = require("node:assert/strict"), vm = 
 const fs = require("node:fs"), path = require("node:path");
 const { PublicKeyCredential, assertionCredential } = require("./webauthn-fixture.js");
 const pages = path.resolve(__dirname, "../../src/Monetail.Authentication/Pages");
-const url = "https://monetail.example.test/auth/enroll#token=" + "S".repeat(43);
+const dummyToken = Buffer.alloc(32, 19).toString("base64url");
+const url = "https://monetail.example.test/auth/enroll#token=" + dummyToken;
 const expiration = "2026-12-15T00:00:00Z";
 const testId = label => label.includes("-") ? label : `aaaaaaaa-aaaa-4aaa-8aaa-${Buffer.from(label).toString("hex").slice(0, 12).padEnd(12, "0")}`;
 const row = (label, registrationStatus = "active", adminNote = null, displayName = null) => ({
@@ -840,6 +841,49 @@ for (const state of ["invited", "active", "missing", "read failed"]) test(`同�
     await page.reload();
     assert.equal(badges().length, 0);
     assert.equal(page.calls.filter(call => call.endpoint === "/admin/accounts" && call.method === "POST").length, 2);
+});
+
+for (const [label, link] of [
+    ["ルート相対", url.replace("https://monetail.example.test", "")],
+    ["スキーム相対", url.replace("https:", "")],
+    ["スラッシュ欠落", url.replace("https://", "https:/")],
+    ["検索クエリ", url.replace("#token=", "?extra=1#token=")],
+    ["別Origin", url.replace("monetail.example.test", "other.example.test")],
+    ["認証情報付き", url.replace("https://", "https://user@")],
+    ["空の認証情報付き", url.replace("https://", "https://@")],
+    ["余分なパディング", url + "="],
+    ["末尾の余分な改行", url + "\n"],
+    ["31バイト", url.replace(dummyToken, Buffer.alloc(31, 19).toString("base64url"))],
+    ["33バイト", url.replace(dummyToken, Buffer.alloc(33, 19).toString("base64url"))],
+    // 固定ダミーの末尾MをNにすると、同じ32バイトに復元されるが未使用ビットが非ゼロになる。
+    ["43文字の非正規表現", url.slice(0, -1) + "N"]
+]) test(`新規招待と再発行は契約外のURLを表示しない：${label}`, async () => {
+    const page = await browser([row("target", "invited")]);
+    page.open();
+    page.el("note").value = "送付先";
+    page.invalidCreation(201, { authUserId: testId("created"), enrollmentUrl: link, expiresAtUtc: expiration });
+    await page.submit();
+    assert.equal(page.el("invitation-url").value, "");
+    assert.equal(page.el("issued").hidden, true);
+    const creates = () => page.calls.filter(c => c.method === "POST" && c.endpoint === "/admin/accounts");
+    assert.equal(creates().length, 1);
+    assert.equal(page.el("confirm").textContent, "同じ内容で再試行");
+    await page.submit();
+    assert.equal(creates().length, 2);
+    assert.deepEqual(creates()[0], creates()[1]);
+
+    // 不明な再発行は同一要求の自動再送も、一覧の自動取得も行わない。
+    page.close();
+    page.action("target", "再発行");
+    page.invalidReissue({ authUserId: testId("target"), enrollmentUrl: link, expiresAtUtc: expiration });
+    const before = page.calls.length;
+    await page.submit();
+    assert.equal(page.el("invitation-url").value, "");
+    assert.equal(page.el("invitation-expiration").textContent, "");
+    assert.equal(page.el("operation").open, false);
+    assert.match(page.el("message").textContent, /結果を確認できません/);
+    assert.equal(page.calls.slice(before).filter(c => c.method === "POST").length, 1);
+    assert.equal(page.calls.slice(before).some(c => c.endpoint === "/admin/accounts"), false);
 });
 
 for (const bad of [

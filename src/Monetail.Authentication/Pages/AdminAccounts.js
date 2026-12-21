@@ -1,7 +1,7 @@
 "use strict";
 (() => {
 const { pageLifetime, normalizeSavedText, send, authenticate, signIn, readCurrentAccount,
-    needsRecentVerification, explainForbidden, isAuthUserId, isUtcDateTime } = window.AuthPasskeys;
+    needsRecentVerification, explainForbidden, isAuthUserId, isUtcDateTime, isCanonicalBase64Url } = window.AuthPasskeys;
 const el = id => document.getElementById(id);
 const labels = { invited: "招待中", unregistered: "未登録・招待なし", active: "利用中", suspended: "停止中" };
 const states = Object.keys(labels);
@@ -287,10 +287,13 @@ async function readCreationResult(response) {
 }
 
 function validateInvitation(result) {
-    if (typeof result?.enrollmentUrl !== "string" || !isUtcDateTime(result.expiresAtUtc)) throw new Error();
-    const url = new URL(result.enrollmentUrl);
-    if (url.protocol !== "https:" || url.origin !== location.origin || url.pathname !== "/auth/enroll" || url.username || url.password || url.search ||
-        !/^#token=[A-Za-z0-9_-]{43}$/.test(url.hash)) throw new Error();
+    const link = result?.enrollmentUrl;
+    if (typeof link !== "string" || !isUtcDateTime(result.expiresAtUtc)) throw new Error();
+    // URLの正規化で補われる入力ではなく、発行契約どおりの文字列を受け付ける。
+    const match = /^https:\/\/[^/\\?#@\s]+\/auth\/enroll#token=(.{43})$/.exec(link);
+    if (match?.[0] !== link || !isCanonicalBase64Url(match[1], 32)) throw new Error();
+    const url = new URL(link);
+    if (url.origin !== location.origin || url.username || url.password) throw new Error();
     return result;
 }
 

@@ -116,6 +116,17 @@ function isUtcDateTime(value) {
     return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 19) === value.slice(0, 19);
 }
 
+function isCanonicalBase64Url(value, minimumBytes, maximumBytes = minimumBytes) {
+    if (typeof value !== "string" || !/^[A-Za-z0-9_-]+$/.test(value)) return false;
+    try {
+        const bytes = atob(value.replaceAll("-", "+").replaceAll("_", "/"));
+        if (bytes.length < minimumBytes || bytes.length > maximumBytes) return false;
+        return btoa(bytes).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "") === value;
+    } catch {
+        return false;
+    }
+}
+
 function isAuthUserId(value) {
     return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
 }
@@ -185,5 +196,5 @@ async function signIn(signal) {
     await authenticate("/auth/login", { timeZone }, signal);
 }
 
-window.AuthPasskeys = Object.freeze({ pageLifetime, normalizeSavedText, send, sendWithCsrf, createCredential, authenticate, signIn, continueAuthorization, authorizationTarget, readCurrentAccount, needsRecentVerification, explainForbidden, isUtcDateTime, isAuthUserId });
+window.AuthPasskeys = Object.freeze({ pageLifetime, normalizeSavedText, send, sendWithCsrf, createCredential, authenticate, signIn, continueAuthorization, authorizationTarget, readCurrentAccount, needsRecentVerification, explainForbidden, isUtcDateTime, isAuthUserId, isCanonicalBase64Url });
 })();
