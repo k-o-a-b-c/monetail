@@ -76,8 +76,9 @@ async function rejectedPasskeyName(response) {
     const mediaType = response.headers?.get("Content-Type")?.split(";", 1)[0].trim().toLowerCase();
     if (mediaType !== "application/problem+json") return false;
     const problem = await response.json().catch(() => null);
+    const messages = problem?.errors?.name;
     return problem?.type === "about:blank" && problem.status === 400 && typeof problem.title === "string" &&
-        Array.isArray(problem.errors?.name) && problem.errors.name.some(message => typeof message === "string" && !!message);
+        Array.isArray(messages) && messages.every(message => typeof message === "string") && messages.some(Boolean);
 }
 
 async function send(path, body, method = "POST", { idempotencyKey, readSuccess, successStatus, signal, beforeSend } = {}) {

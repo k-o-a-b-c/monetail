@@ -3,7 +3,7 @@ const test = require("node:test"), assert = require("node:assert/strict"), vm = 
 const { PublicKeyCredential, assertionCredential } = require("./webauthn-fixture.js");
 const pages = path.resolve(__dirname, "../../src/Monetail.Authentication/Pages");
 function browser({ onlyOne = false, failRename = 0, cancelVerification = false, cancelCreation = false, stale = false, afterRefusal, failDelete = false, beforeWrite, waitFor,
-    initialKeys, maximum = 20, afterAdd, addOptionsStatus = 200, nameRejection = false } = {}) {
+    initialKeys, maximum = 20, afterAdd, addOptionsStatus = 200, nameErrors } = {}) {
     const all = [], elements = new Map(), calls = [];
     let gets = 0, meStatus = 200, listStatus = 200;
     const account = { authUserId: "11111111-1111-4111-8111-111111111111", displayName: "本人", isGlobalAdmin: false,
@@ -73,8 +73,8 @@ function browser({ onlyOne = false, failRename = 0, cancelVerification = false, 
                     const status = failRename;
                     failRename = 0;
                     if (afterRefusal) { meStatus = afterRefusal.status; Object.assign(account, afterRefusal.account); }
-                    if (nameRejection) return response(status, { type: "about:blank", status, title: "Bad Request",
-                        errors: { name: ["invalid"] } }, { get: () => "application/problem+json; charset=utf-8" });
+                    if (nameErrors !== undefined) return response(status, { type: "about:blank", status, title: "Bad Request",
+                        errors: { name: nameErrors } }, { get: () => "application/problem+json; charset=utf-8" });
                     return response(status, {});
                 }
                 keys.find(k => url.endsWith(k.id)).name = JSON.parse(options.body).name;
@@ -345,6 +345,7 @@ for (const [label, payload] of [
     ["空ID", [testKey(0), { ...testKey(1), id: "" }]],
     ["パディング付きID", [testKey(0), { ...testKey(1), id: "Ag==" }]],
     ["非正規ID", [testKey(0), { ...testKey(1), id: "Ah" }]],
+    ["1025バイトのID", [testKey(0), { ...testKey(1), id: Buffer.alloc(1025, 255).toString("base64url") }]],
     ["重複ID", [testKey(0), { ...testKey(1), id: testKey(0).id }]],
     ["名前欠落", [testKey(0), { ...testKey(1), name: undefined }]],
     ["空白名", [testKey(0), { ...testKey(1), name: "　" }]],
@@ -380,8 +381,27 @@ test("有効なUTCオフセットと未知の応答キーを許容し、APIの�
     assert.match(page.element("passkey-list").children[1].children[0].textContent, /^後/);
 });
 
-for (const nameRejection of [false, true]) test(`改名のサーバー400を欄別と共通通知に分ける：${nameRejection}`, async () => {
-    const page = browser({ failRename: 400, nameRejection });
+test("1024バイトの正規な資格情報IDを一覧に採用する", async () => {
+    const id = Buffer.alloc(1024, 255).toString("base64url");
+    const page = browser({ initialKeys: [{ ...testKey(0), id }] });
+    await page.settled();
+    assert.equal(page.element("passkey-count").textContent, "登録済み：1 / 20");
+    assert.equal(page.element("retry").hidden, true);
+    page.rename();
+    page.element("passkey-name").value = "入力を保持";
+    await page.save();
+    assert.equal(page.calls.find(call => call.method === "PATCH")?.url, "/auth/passkeys/" + id);
+});
+
+for (const [label, nameErrors, nameRejection] of [
+    ["汎用400", undefined, false],
+    ["有効な配列", ["invalid"], true],
+    ["空配列", [], false],
+    ["文字列とnullの混在", ["invalid", null], false],
+    ["空文字列だけ", [""], false],
+    ["空文字列と有効な説明", ["", "invalid"], true]
+]) test(`改名のサーバー400を欄別と共通通知に分ける：${label}`, async () => {
+    const page = browser({ failRename: 400, nameErrors });
     await page.settled();
     page.rename();
     const input = page.element("passkey-name");

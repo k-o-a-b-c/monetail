@@ -123,6 +123,7 @@ function isCredentialId(value) {
     if (typeof value !== "string" || !/^[A-Za-z0-9_-]+$/.test(value)) return false;
     try {
         const bytes = atob(value.replaceAll("-", "+").replaceAll("_", "/"));
+        if (bytes.length < 1 || bytes.length > 1024) return false;
         return btoa(bytes).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "") === value;
     } catch {
         return false;
