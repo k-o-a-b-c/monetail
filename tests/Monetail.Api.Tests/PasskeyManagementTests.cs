@@ -446,7 +446,9 @@ public class PasskeyManagementTests(ITestOutputHelper output)
         try
         {
             Assert.Single(results, response => response.StatusCode == HttpStatusCode.NoContent);
-            Assert.Single(results, response => response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Conflict);
+            // 一方が先に失効を確定した場合、もう一方は認証受付で401になる。
+            Assert.Single(results, response => response.StatusCode is
+                HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.Conflict);
             Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
             Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE revoked_at_utc IS NULL"));
         }
@@ -678,7 +680,8 @@ public class PasskeyManagementTests(ITestOutputHelper output)
         using var added = await add;
         using var removed = await remove;
         Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
-        Assert.Contains(added.StatusCode, new[] { HttpStatusCode.NoContent, HttpStatusCode.Forbidden });
+        // 削除が追加の認証受付より先に確定すれば401、受付後のセッション喪失は403。
+        Assert.Contains(added.StatusCode, new[] { HttpStatusCode.NoContent, HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden });
         var expected = (long)additionalKeys + (added.StatusCode == HttpStatusCode.NoContent ? 1 : 0);
         Assert.Equal(expected, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE revoked_at_utc IS NULL"));
