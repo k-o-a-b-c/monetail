@@ -88,6 +88,31 @@ public class PasskeyEnrollmentTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnreadableStoredPasskeyStillPreventsIssuingAndUsingAnInvitation(bool complete)
+    {
+        await using var app = await EnrollmentApp.CreateAsync();
+        using var client = app.Client();
+        await app.CsrfAsync(client);
+        var options = complete ? await app.BeginAsync(client) : default;
+        // 合成DBの既存鍵行だけを用意する。内容を読めなくても「鍵なし」にはならない。
+        app.Database.Execute("""
+            INSERT INTO AspNetUserPasskeys (CredentialId, UserId, Data)
+            SELECT X'01', Id, '{"PublicKey":{}}' FROM AspNetUsers
+            """);
+        var before = app.Database.Snapshot();
+        await using var scope = app.Factory.Services.CreateAsyncScope();
+        var provisioning = scope.ServiceProvider.GetRequiredService<AdminProvisioningService>();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => provisioning.IssueEnrollmentInvitationAsync(app.Code.AuthUserId));
+        using var response = complete
+            ? await app.VerifyAsync(client, Credential(options))
+            : await client.PostAsJsonAsync("/auth/enrollment/options", new { token = app.Code.Token(), displayName = "合成の登録名" });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(before, app.Database.Snapshot());
+    }
+
+    [Theory]
     [InlineData("origin")]
     [InlineData("challenge")]
     [InlineData("rp")]

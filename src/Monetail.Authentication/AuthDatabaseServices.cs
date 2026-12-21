@@ -16,6 +16,7 @@ public static class AuthDatabaseServices
         services.AddOpenIddict().AddCore(options => options.UseEntityFrameworkCore().UseDbContext<AuthDbContext>());
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<SessionService>();
+        services.AddScoped<PasskeyReadQueries>();
         services.AddScoped<EnrollmentInvitationService>();
         // 招待の実装型を公開せず、同じスコープのストアとサービスを渡す。
         services.AddScoped(provider => new AdminProvisioningService(

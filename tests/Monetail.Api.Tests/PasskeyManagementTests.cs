@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Net.Http.Json;
 using System.Net;
 using System.Security.Cryptography;
@@ -7,6 +8,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Monetail.Authentication;
 using Monetail.Api.Persistence;
@@ -15,7 +17,7 @@ using Xunit;
 namespace Monetail.Api.Tests;
 
 /// <summary>本人の鍵一覧・追加・削除と、最後の鍵保護・全端末失効を実際の認証経路で検証する。</summary>
-public class PasskeyManagementTests
+public class PasskeyManagementTests(ITestOutputHelper output)
 {
     [Fact]
     public async Task ListContainsOnlyOwnPublicMetadataAndDoesNotRequireRecentVerificationOrCsrf()
@@ -37,6 +39,122 @@ public class PasskeyManagementTests
         Assert.Equal("synthetic-login-key", row.GetProperty("name").GetString());
         Assert.DoesNotContain(WebEncoders.Base64UrlEncode(other.CredentialId), list.GetRawText());
         Assert.Equal(before, app.Database.Snapshot());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(20)]
+    public async Task ListProjectsOnlyMetadataAndAdditionCountsKeysInDatabase(int count)
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        var other = await app.AddAccountAsync();
+        if (count > 1)
+            await SeedAdditionalKeysAsync(app, count - 1);
+
+        var reads = new PasskeyReadCapture();
+        await using var factory = app.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.ConfigureDbContext<ApiDbContext>(options => options.AddInterceptors(reads))));
+        using var client = app.Client(factory);
+        await app.LoginAsync(client);
+        await LoginTestApp.CsrfAsync(client);
+        if (count == 0)
+            app.Database.Execute($"DELETE FROM AspNetUserPasskeys WHERE UserId='{app.UserId}'");
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<AuthUser>>();
+        var user = Assert.IsType<AuthUser>(await users.FindByIdAsync(app.UserId));
+        reads.Reset();
+        var baseline = await users.GetPasskeysAsync(user);
+        var fullRead = Assert.Single(reads.Reads);
+        Assert.Contains("Data", fullRead.Columns);
+        Assert.Equal(count, baseline.Count);
+
+        var expected = baseline.Select(key => (Id: WebEncoders.Base64UrlEncode(key.CredentialId),
+                Name: key.Name, CreatedAtUtc: key.CreatedAt.ToUniversalTime()))
+            .OrderBy(key => key.CreatedAtUtc).ThenBy(key => key.Id, StringComparer.Ordinal).ToArray();
+
+        reads.Reset();
+        var list = await client.GetFromJsonAsync<JsonElement[]>("/auth/passkeys");
+        Assert.NotNull(list);
+        var projected = Assert.Single(reads.Reads);
+        Assert.Equal(3, projected.Columns.Length);
+        Assert.DoesNotContain("Data", projected.Columns);
+        Assert.Contains("Name", projected.Sql, StringComparison.Ordinal);
+        Assert.Contains("CreatedAt", projected.Sql, StringComparison.Ordinal);
+        var actual = list.Select(key => (Id: key.GetProperty("id").GetString()!,
+            Name: key.GetProperty("name").GetString(),
+            CreatedAtUtc: key.GetProperty("createdAtUtc").GetDateTimeOffset())).ToArray();
+        Assert.Equal(expected, actual);
+        Assert.DoesNotContain(actual, key => key.Id == WebEncoders.Base64UrlEncode(other.CredentialId));
+
+        var target = Convert.ToHexString(app.CredentialId);
+        if (count == 20)
+        {
+            // 隔離DBの一覧と登録数で不要な非表示項目だけを不正にする。
+            app.Database.Execute($"UPDATE AspNetUserPasskeys SET Data=json_set(Data,'$.PublicKey',json('{{}}')) WHERE hex(CredentialId)='{target}'");
+            var metadataOnly = await client.GetFromJsonAsync<JsonElement[]>("/auth/passkeys");
+            Assert.NotNull(metadataOnly);
+            Assert.Equal(list.Select(key => key.GetRawText()), metadataOnly.Select(key => key.GetRawText()));
+        }
+
+        var beforeAddition = app.Database.Snapshot();
+        reads.Reset();
+        using var begin = await client.PostAsJsonAsync("/auth/passkeys/options", new { });
+        Assert.Equal(count == 20 ? HttpStatusCode.Conflict : HttpStatusCode.OK, begin.StatusCode);
+        var beginCount = Assert.Single(reads.Reads.Where(IsCount));
+        Assert.Single(beginCount.Columns);
+
+        if (count < 20)
+        {
+            var options = await begin.Content.ReadFromJsonAsync<JsonElement>();
+            reads.Reset();
+            using var verify = await VerifyAsync(client, app.Attestation(options, RandomNumberGenerator.GetBytes(32)));
+            Assert.Equal(HttpStatusCode.NoContent, verify.StatusCode);
+            var completeCount = Assert.Single(reads.Reads.Where(IsCount));
+            Assert.Single(completeCount.Columns);
+        }
+        else
+        {
+            Assert.False(begin.Headers.Contains("Set-Cookie"));
+            Assert.Equal(20L, app.Database.Scalar($"SELECT COUNT(*) FROM AspNetUserPasskeys WHERE UserId='{app.UserId}'"));
+            Assert.Equal(beforeAddition, app.Database.Snapshot());
+
+            app.Database.Execute($"UPDATE AspNetUserPasskeys SET Data=json_set(Data,'$.Name',NULL) WHERE hex(CredentialId)='{target}'");
+            using var invalidName = await client.GetAsync("/auth/passkeys");
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, invalidName.StatusCode);
+
+            app.Database.Execute($"UPDATE AspNetUserPasskeys SET Data=json_set(Data,'$.Name',123) WHERE hex(CredentialId)='{target}'");
+            using var numericName = await client.GetAsync("/auth/passkeys");
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, numericName.StatusCode);
+
+            app.Database.Execute($"UPDATE AspNetUserPasskeys SET Data=json_set(Data,'$.Name','synthetic-login-key','$.CreatedAt','invalid-date') WHERE hex(CredentialId)='{target}'");
+            using var invalidDate = await client.GetAsync("/auth/passkeys");
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, invalidDate.StatusCode);
+        }
+
+        output.WriteLine($"鍵数={count}: 旧一覧ストアのSELECT列=[{string.Join(", ", fullRead.Columns)}] / 新一覧のSELECT列=[{string.Join(", ", projected.Columns)}] / 登録数SELECT列={beginCount.Columns.Length}");
+    }
+
+    private static bool IsCount((string Sql, string[] Columns) query) =>
+        query.Sql.Contains("COUNT(", StringComparison.OrdinalIgnoreCase);
+
+    private sealed class PasskeyReadCapture : DbCommandInterceptor
+    {
+        public List<(string Sql, string[] Columns)> Reads { get; } = [];
+
+        public void Reset() => Reads.Clear();
+
+        public override ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData,
+            DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("\"AspNetUserPasskeys\"", StringComparison.Ordinal))
+            {
+                var columns = Enumerable.Range(0, result.FieldCount).Select(result.GetName).ToArray();
+                Reads.Add((command.CommandText, columns));
+            }
+            return base.ReaderExecutedAsync(command, eventData, result, cancellationToken);
+        }
     }
 
     [Fact]

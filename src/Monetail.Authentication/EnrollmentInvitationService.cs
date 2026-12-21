@@ -10,14 +10,14 @@ internal enum EnrollmentTargetStatus { Missing, ActiveOrHasPasskeys, Unregistere
 
 /// <summary>CLIとWebに共通する登録招待の判定・保存を、呼出元のトランザクションで行う。</summary>
 internal sealed class EnrollmentInvitationService(AuthDbContext context, UserManager<AuthUser> users,
-    TimeProvider time, IConfiguration configuration, PasskeySettings? webSettings = null)
+    PasskeyReadQueries reads, TimeProvider time, IConfiguration configuration, PasskeySettings? webSettings = null)
 {
     internal async Task<(EnrollmentTargetStatus Status, AuthUser? User)> FindTargetAsync(string id, CancellationToken token)
     {
         var user = await context.Users.AsNoTracking().SingleOrDefaultAsync(row => row.Id == id, token);
         if (user is null)
             return (EnrollmentTargetStatus.Missing, null);
-        if (user.IsEnabled || (await users.GetPasskeysAsync(user)).Count > 0)
+        if (user.IsEnabled || await reads.AnyAsync(user, token))
             return (EnrollmentTargetStatus.ActiveOrHasPasskeys, null);
         return (user.DisplayName is null ? EnrollmentTargetStatus.Unregistered : EnrollmentTargetStatus.Registered, user);
     }
