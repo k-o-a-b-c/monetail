@@ -3,13 +3,12 @@
 AstraとReviewerの確認・提案を統合した作業順のメモ。対象は `Monetail.Authentication` とその標準画面・独立ホスト。
 仕様を決定する文書ではない。[認証API](../specs/api/README.md#auth-api)・[Web仕様](../specs/web/README.md)・[API構成](api.md)を正本、実装との残差は[認証API](../specs/api/implementation/auth.md)・[Web画面](../specs/web/screen-inventory.md)・[認証DB](../specs/db/implementation/auth.md)の各台帳を正本とする。
 
-## P1：PR実装済み・レビュー待ち
+## 今回のPRで実装済み・レビュー待ち
 
-- **認証画面の履歴復帰と離脱確認。** [DEC-544](../specs/web/common/layout.md#ページ離脱キャッシュ復帰dec-544)に従い、標準 `pagehide`・`pageshow.persisted` で古い操作を停止し、現在の本人を確認する。登録の送信前は入力・メモリの招待情報を保持、送信後の結果不明は登録を再開しない。結果不明の新規招待だけ標準 `beforeunload` を使い、実際に離脱したら要求ID・入力・URLは復元しない。API・DB・招待自体の有効性を変えない。この項目の実装は本変更の対象とし、レビュー・CI・マージは別に確認する。
+- **パスキー管理。** 正常な一覧の登録数とサーバー由来の上限、最後の鍵の削除不可理由、改名の欄別エラーと一覧値の検証を実装。サーバーの上限・最後の鍵の保護は変更しない。共通の応答JSON重複キーは別項目。[台帳](../specs/web/screen-inventory.md#パスキー管理本人再確認)。
 
 ## P2：確定仕様に対して未対応
 
-- **パスキー管理。** 登録数の表示、20件で追加だけ停止、一覧項目の応答検証、改名の欄別エラー。上限の正本はサーバー側。最終鍵の保護やサーバーの競合判定を重複実装しない。[パスキー画面](../specs/web/features/passkeys.md)・[台帳](../specs/web/screen-inventory.md#パスキー管理本人再確認)。
 - **全体アカウント管理。** 一覧・成功応答の残る厳密な検証、対象ID・発行結果の期限・作成済み行の表示、取消・メモ保存後の遷移。成功・一覧再取得失敗・書込結果不明を分ける。ダイアログ内の閉鎖確認は標準HTML `dialog` に揃え、結果不明のまま閉じる際の保護を維持する。ブラウザー標準の離脱確認とは別。[管理画面](../specs/web/features/admin-accounts.md)。
 - **登録画面。** 初回のログイン済み判定、ログアウト後に同画面で登録へ戻る導線、処理中の入力制限、欄別エラー・429/Retry-After案内、登録開始400を招待不能と決めつけずに案内・再試行を分けること。招待・自己登録・緊急復旧で共用し、招待リンクの秘密はタブの外に保存しない。[登録画面](../specs/web/features/registration.md)。
 
@@ -49,6 +48,7 @@ AstraとReviewerの確認・提案を統合した作業順のメモ。対象は 
 
 ## 完了済み
 
+- [#453](https://github.com/k-o-a-b-c/monetail/pull/453)：認証画面の履歴復帰で古い操作を停止し、新規招待の結果不明中だけ標準の離脱確認を使う。実ブラウザーのキャッシュ復帰は上記の検証待ち。
 - [#444](https://github.com/k-o-a-b-c/monetail/pull/444)：緊急復旧の専用導線・保存名、Webの固定OriginとCLIの分離。パスキー5経路の既知DB障害を共通扱いに。
 - [#445](https://github.com/k-o-a-b-c/monetail/pull/445)：独立ホストの前提・起動時の識別子/Claim検証、Cookie設定整理。
 - [#446](https://github.com/k-o-a-b-c/monetail/pull/446)：1行複数文、招待取消結果の名前、管理画面の送信と成功後表示を整理。

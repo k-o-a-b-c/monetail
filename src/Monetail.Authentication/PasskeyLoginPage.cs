@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Encodings.Web;
 using Monetail.Authentication.Accounts;
 
@@ -14,6 +15,7 @@ public static class PasskeyLoginPage
         {
             var adminPath = routes.GetPathByName(AdminAccountEndpoints.DefaultPageEndpointName, values: null);
             var html = PasskeyWeb.ReadPage("Login.html", application)
+                .Replace("{{MaximumPasskeys}}", PasskeyManagementService.MaximumPasskeys.ToString(CultureInfo.InvariantCulture))
                 .Replace("<!--registration-entry-->", settings.Mode == RegistrationMode.Public
                     ? "<p><a id=\"registration-link\" href=\"/auth/register\">新規登録</a></p>" : "")
                 .Replace("<!--account-management-entry-->", adminPath is null ? "" :

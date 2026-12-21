@@ -136,6 +136,24 @@ try {
     assert.ok(/^[0-9a-f-]{36}$/i.test(authenticated.user?.authUserId), "Expected the authenticated account ID.");
 
     assert.equal(await passkeyCount(), 1, "Expected exactly one passkey before adding another.");
+    assert.equal(await evaluate("document.getElementById('passkey-count').textContent"), "登録済み：1 / 20");
+    assert.equal(await evaluate(`(() => {
+        const [rename, remove] = document.querySelectorAll("#passkey-list button");
+        const reason = document.getElementById("last-passkey-reason");
+        return !rename.disabled && remove.disabled && !reason.hidden && reason.textContent.includes("ログイン手段");
+    })()`), true, "Only deleting the last passkey must be disabled.");
+    await evaluate("document.querySelector('#passkey-list button').click()");
+    await evaluate("document.getElementById('passkey-name').value = '　'");
+    await click("passkey-name-save");
+    assert.equal(await evaluate(`(() => {
+        const input = document.getElementById("passkey-name");
+        const error = document.getElementById("passkey-name-error");
+        return input.value === "　" && input.getAttribute("aria-invalid") === "true" &&
+            input.getAttribute("aria-describedby") === error.id && !error.hidden &&
+            error.textContent.includes("100文字") && document.activeElement === input;
+    })()`), true, "An invalid name must remain focused with its field error.");
+    await click("passkey-name-cancel");
+    await until("passkey name dialog closed", () => evaluate("!document.getElementById('passkey-name-dialog').open"));
     const beforeVerification = await readAccount("/auth/me");
     assert.equal(beforeVerification.status, 200);
     const verifiedAt = Date.parse(beforeVerification.user.verifiedAtUtc);
@@ -167,6 +185,8 @@ try {
     await until("second passkey added", async () => (await passkeyCount()) === 2 && await evaluate(
         "!document.getElementById('add-passkey').disabled && " +
         "document.getElementById('message').textContent.includes('パスキーを追加しました。')"));
+    assert.equal(await evaluate("document.getElementById('passkey-count').textContent"), "登録済み：2 / 20");
+    assert.equal(await evaluate("document.getElementById('last-passkey-reason').hidden"), true);
     assert.deepEqual(await whoami(), authenticated, "Adding a passkey must keep the same authenticated account.");
 
     await signOut();
