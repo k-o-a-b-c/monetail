@@ -19,11 +19,13 @@
     <button id="login" type="button" hidden>ログイン</button>
     <!--registration-entry-->
     <!--account-management-entry-->
-    <section id="passkeys" hidden>
+    <section id="passkeys" data-maximum-passkeys="{{MaximumPasskeys}}" hidden>
       <h2>登録済みパスキー</h2>
       <ul id="passkey-list"></ul>
-      <p>追加・削除・名前変更には直近5分以内の本人確認が必要です。最後のパスキーは削除できません。</p>
-      <button id="add-passkey" type="button">パスキーを追加する</button>
+      <p id="passkey-count" hidden></p>
+      <p id="last-passkey-reason" hidden>ログイン手段を残すため、最後のパスキーは削除できません。</p>
+      <p>追加・削除・名前変更には直近5分以内の本人確認が必要です。</p>
+      <button id="add-passkey" type="button" disabled>パスキーを追加する</button>
     </section>
     <dialog id="passkey-name-dialog" aria-labelledby="passkey-name-title">
       <form id="passkey-name-form">
@@ -31,7 +33,8 @@
         <p id="passkey-name-description"></p>
         <div id="passkey-name-field">
           <label for="passkey-name">名前</label>
-          <input id="passkey-name" type="text" autocomplete="off">
+          <input id="passkey-name" type="text" autocomplete="off" aria-describedby="passkey-name-error">
+          <p id="passkey-name-error" role="status" hidden></p>
         </div>
         <p id="passkey-name-message" role="status" aria-live="polite"></p>
         <button id="passkey-name-save" type="submit">保存</button>

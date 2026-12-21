@@ -457,6 +457,7 @@ public sealed class AuthLibraryTests
             Assert.DoesNotContain(applicationName, html);
             Assert.Equal(useDefaultAccountManagementPage,
                 html.Contains("id=\"account-management\" href=\"/admin/account-management\" hidden", StringComparison.Ordinal));
+            Assert.Contains(FormattableString.Invariant($"data-maximum-passkeys=\"{PasskeyManagementService.MaximumPasskeys}\""), html);
             Assert.Contains("window.AuthPasskeys", loginScript);
         }
         else

@@ -1,7 +1,7 @@
 "use strict";
 
 const { pageLifetime, normalizeSavedText, createCredential, send, authenticate, signIn, continueAuthorization,
-    authorizationTarget, readCurrentAccount, needsRecentVerification, explainForbidden } = window.AuthPasskeys;
+    authorizationTarget, readCurrentAccount, needsRecentVerification, explainForbidden, isUtcDateTime } = window.AuthPasskeys;
 const el = id => document.getElementById(id);
 const registrationLink = el("registration-link");
 const accountManagement = el("account-management");
@@ -10,11 +10,15 @@ const logoutButton = el("logout");
 const retryButton = el("retry");
 const passkeysSection = el("passkeys");
 const passkeyList = el("passkey-list");
+const passkeyCountLabel = el("passkey-count");
+const maximumPasskeys = Number(passkeysSection.dataset.maximumPasskeys);
 const addPasskeyButton = el("add-passkey");
 const message = el("message");
 const keyDialog = el("passkey-name-dialog");
 const nameInput = el("passkey-name");
 const keyMessage = el("passkey-name-message");
+const nameError = el("passkey-name-error");
+let passkeyCount = null;
 let currentAccount = null, keyEdit = null, retry = null, busy = false, ready = false;
 
 const target = authorizationTarget();
@@ -29,11 +33,19 @@ function renderAccount() {
     if (registrationLink) registrationLink.hidden = loginButton.hidden;
     if (accountManagement) accountManagement.hidden = !currentAccount?.isGlobalAdmin;
     el("person").textContent = signedIn ? `${currentAccount.displayName} としてログインしています。` : "";
-    addPasskeyButton.disabled = busy || !!retry;
+    passkeyCountLabel.hidden = passkeyCount === null;
+    passkeyCountLabel.textContent = passkeyCount === null ? "" : `登録済み：${passkeyCount} / ${maximumPasskeys}`;
+    el("last-passkey-reason").hidden = passkeyCount !== 1;
+    addPasskeyButton.disabled = busy || !!retry || passkeyCount === null || passkeyCount >= maximumPasskeys;
+}
+
+function resetList() {
+    passkeyCount = null;
+    passkeyList.replaceChildren();
 }
 
 function stopList(text, read = refresh) {
-    passkeyList.replaceChildren();
+    resetList();
     retry = read;
     retryButton.hidden = false;
     message.textContent = text;
@@ -51,7 +63,7 @@ function signedOut(text) {
     if (keyDialog.open) keyDialog.close();
     currentAccount = null;
     ready = true;
-    passkeyList.replaceChildren();
+    resetList();
     retry = null;
     retryButton.hidden = true;
     renderAccount();
@@ -72,7 +84,7 @@ async function checkIdentity(signal, expected, read) {
     if (signal.aborted) return false;
     if (currentAccount && account.authUserId !== currentAccount.authUserId) {
         if (keyDialog.open) keyDialog.close();
-        passkeyList.replaceChildren();
+        resetList();
     }
     currentAccount = account;
     ready = true;
@@ -107,10 +119,20 @@ function setBusy(value) {
     renderAccount();
 }
 
+function isCredentialId(value) {
+    if (typeof value !== "string" || !/^[A-Za-z0-9_-]+$/.test(value)) return false;
+    try {
+        const bytes = atob(value.replaceAll("-", "+").replaceAll("_", "/"));
+        return btoa(bytes).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "") === value;
+    } catch {
+        return false;
+    }
+}
+
 async function refreshPasskeys(signal, success = "") {
-    const accountId = currentAccount?.authUserId;
-    if (!accountId) return;
-    passkeyList.replaceChildren();
+    if (!currentAccount) return;
+    resetList();
+    renderAccount();
     try {
         const response = await fetch("/auth/passkeys", { credentials: "same-origin", cache: "no-store", signal });
         if (signal.aborted) return;
@@ -121,9 +143,11 @@ async function refreshPasskeys(signal, success = "") {
         if (response.status !== 200) throw new Error();
         const keys = await response.json();
         if (signal.aborted) return;
-        if (!Array.isArray(keys) || keys.some(key => typeof key?.id !== "string" ||
-            typeof key.name !== "string" || typeof key.createdAtUtc !== "string" ||
-            !Number.isFinite(Date.parse(key.createdAtUtc)))) throw new Error();
+        if (!Number.isInteger(maximumPasskeys) || !Array.isArray(keys) || keys.length < 1 ||
+            keys.length > maximumPasskeys || keys.some(key => !isCredentialId(key?.id) ||
+                typeof key.name !== "string" || !/\P{White_Space}/u.test(key.name) || !isUtcDateTime(key.createdAtUtc)) ||
+            new Set(keys.map(key => key.id)).size !== keys.length)
+            throw new Error();
 
         for (const key of keys) {
             const item = document.createElement("li");
@@ -132,7 +156,7 @@ async function refreshPasskeys(signal, success = "") {
             const remove = document.createElement("button");
             remove.type = "button";
             remove.textContent = "削除して全端末からログアウト";
-            remove.dataset.lastPasskey = String(keys.length <= 1);
+            remove.dataset.lastPasskey = String(keys.length === 1);
             remove.addEventListener("click", () => openKeyDialog(key, true));
             const rename = document.createElement("button");
             rename.type = "button";
@@ -141,6 +165,7 @@ async function refreshPasskeys(signal, success = "") {
             item.append(label, rename, remove);
             passkeyList.append(item);
         }
+        passkeyCount = keys.length;
         retry = null;
         retryButton.hidden = true;
         if (success) message.textContent = success;
@@ -162,8 +187,14 @@ function applyAccountFailure(recovery, notice) {
     return true;
 }
 
+function setNameError(text) {
+    nameError.textContent = text;
+    nameError.hidden = !text;
+    nameInput.ariaInvalid = text ? "true" : null;
+}
+
 function openKeyDialog(key, deleting) {
-    if (busy || retry || !currentAccount || keyDialog.open) return;
+    if (busy || retry || !currentAccount || keyDialog.open || passkeyCount === null || deleting && passkeyCount === 1) return;
     keyEdit = { keyId: key.id, deleting };
     el("passkey-name-title").textContent = deleting ? "パスキーの削除" : "パスキーの名前変更";
     el("passkey-name-description").textContent = deleting ? `「${key.name}」を削除すると、すべての端末からログアウトします。`
@@ -171,6 +202,7 @@ function openKeyDialog(key, deleting) {
     el("passkey-name-field").hidden = deleting;
     el("passkey-name-save").textContent = deleting ? "削除" : "保存";
     nameInput.value = deleting ? "" : key.name;
+    setNameError("");
     keyMessage.textContent = "";
     keyDialog.showModal();
     (deleting ? el("passkey-name-save") : nameInput).focus();
@@ -198,20 +230,13 @@ function cancellationMessage(error, action) {
         ? action + "を中止しました。もう一度お試しください。" : error.message;
 }
 
-async function changeKey(signal, mode) {
-    if (!currentAccount || retry) return;
+const invalidNameMessage = "パスキー名は1〜100文字で入力してください。";
+
+async function changeKey(signal, mode, name) {
+    if (!currentAccount || retry || passkeyCount === null || mode === "add" && passkeyCount >= maximumPasskeys) return;
     const accountId = currentAccount.authUserId;
     const notice = mode === "add" ? message : keyMessage;
     const path = "/auth/passkeys";
-    let name;
-    if (mode === "rename") {
-        name = normalizeSavedText(nameInput.value);
-        if (!name || name.length > 100) {
-            notice.textContent = "パスキー名は1〜100文字で入力してください。";
-            nameInput.focus();
-            return;
-        }
-    }
 
     if (!await checkIdentity(signal, accountId) || signal.aborted) return;
     if (needsRecentVerification(currentAccount)) {
@@ -244,6 +269,8 @@ async function changeKey(signal, mode) {
                 applyAccountFailure(recovery, notice);
         } else if (error.status === 401) {
             signedOut("ログインが失効しました。");
+        } else if (mode === "rename" && error.passkeyNameRejected) {
+            setNameError(invalidNameMessage);
         } else if ((writing && error.outcomeUnknown) || error.status === 404 || error.status === 409) {
             if (keyDialog.open) keyDialog.close();
             const unknown = writing && error.outcomeUnknown;
@@ -294,16 +321,30 @@ logoutButton.addEventListener("click", () => run(async signal => {
 
 retryButton.addEventListener("click", () => { if (retry) return run(retry); });
 addPasskeyButton.addEventListener("click", () => run(signal => changeKey(signal, "add")));
-el("passkey-name-form").addEventListener("submit", event => {
+el("passkey-name-form").addEventListener("submit", async event => {
     event.preventDefault();
-    if (keyEdit) return run(signal => changeKey(signal, keyEdit.deleting ? "delete" : "rename"));
+    const signal = pageSignal();
+    if (signal.aborted || busy || !keyEdit) return;
+    if (keyEdit.deleting) return run(scope => changeKey(scope, "delete"));
+    const name = normalizeSavedText(nameInput.value);
+    keyMessage.textContent = "";
+    if (!name || name.length > 100) {
+        setNameError(invalidNameMessage);
+        nameInput.focus();
+        return;
+    }
+    setNameError("");
+    await run(scope => changeKey(scope, "rename", name));
+    if (!signal.aborted && keyDialog.open && !nameError.hidden) nameInput.focus();
 });
+nameInput.addEventListener("input", () => setNameError(""));
 el("passkey-name-cancel").addEventListener("click", () => { if (!busy) keyDialog.close(); });
 keyDialog.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
 keyDialog.addEventListener("close", () => {
     if (keyDialog.open) return;
     keyEdit = null;
     nameInput.value = "";
+    setNameError("");
     keyMessage.textContent = "";
 });
 const pageSignal = pageLifetime(() => {
@@ -311,6 +352,7 @@ const pageSignal = pageLifetime(() => {
     retryButton.hidden = true;
     keyEdit = null;
     nameInput.value = "";
+    setNameError("");
     keyMessage.textContent = "";
     el("passkey-name-description").textContent = "";
     setBusy(true);

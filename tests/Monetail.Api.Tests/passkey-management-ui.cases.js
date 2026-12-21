@@ -2,23 +2,25 @@
 const test = require("node:test"), assert = require("node:assert/strict"), vm = require("node:vm"), fs = require("node:fs"), path = require("node:path");
 const { PublicKeyCredential, assertionCredential } = require("./webauthn-fixture.js");
 const pages = path.resolve(__dirname, "../../src/Monetail.Authentication/Pages");
-function browser({ onlyOne = false, failRename = 0, cancelVerification = false, cancelCreation = false, stale = false, afterRefusal, failDelete = false, beforeWrite, waitFor } = {}) {
+function browser({ onlyOne = false, failRename = 0, cancelVerification = false, cancelCreation = false, stale = false, afterRefusal, failDelete = false, beforeWrite, waitFor,
+    initialKeys, maximum = 20, afterAdd, addOptionsStatus = 200, nameRejection = false } = {}) {
     const all = [], elements = new Map(), calls = [];
     let gets = 0, meStatus = 200, listStatus = 200;
     const account = { authUserId: "11111111-1111-4111-8111-111111111111", displayName: "本人", isGlobalAdmin: false,
         expiresAtUtc: "2030-01-01T00:00:00Z", verifiedAtUtc: new Date(Date.now() - (stale ? 360000 : 0)).toISOString() };
-    const keys = [{ id: "first-key", name: "Windows Hello", createdAtUtc: "2026-01-01T00:00:00Z" },
-        { id: "second-key", name: "パスキー", createdAtUtc: "2026-01-02T00:00:00Z" }].slice(0, onlyOne ? 1 : 2);
+    const keys = initialKeys ?? [{ id: "AQID", name: "Windows Hello", createdAtUtc: "2026-01-01T00:00:00Z" },
+        { id: "BAUG", name: "パスキー", createdAtUtc: "2026-01-02T00:00:00Z" }].slice(0, onlyOne ? 1 : 2);
     const buttons = new Set(["login", "logout", "retry", "add-passkey", "passkey-name-cancel"]);
     function node(tag = "", id = "") {
         const n = { tag, id, hidden: false, disabled: false, value: "", textContent: "", dataset: {}, listeners: {}, children: [], open: false,
-            focus() { this.focused = true; }, addEventListener(event, action) { this.listeners[event] = action; },
+            focus() { this.focused = !this.disabled; }, addEventListener(event, action) { this.listeners[event] = action; },
             replaceChildren() { this.children = []; }, append(...items) { this.children.push(...items); },
             showModal() { this.open = true; }, close() { this.open = false; this.listeners.close?.(); } };
         all.push(n); return n;
     }
     function element(id) { if (!elements.has(id)) elements.set(id, node(buttons.has(id) ? "button" : "", id)); return elements.get(id); }
-    const response = (status, value) => ({ status, ok: status >= 200 && status < 300, json: async () => value });
+    element("passkeys").dataset.maximumPasskeys = String(maximum);
+    const response = (status, value, headers) => ({ status, ok: status >= 200 && status < 300, headers, json: async () => value });
     const window = { isSecureContext: true, PublicKeyCredential, confirm: () => true,
         addEventListener(name, action) { this[name] = action; } };
     const context = vm.createContext({ window, document: { getElementById: element, createElement: node,
@@ -49,10 +51,13 @@ function browser({ onlyOne = false, failRename = 0, cancelVerification = false, 
                 return response(meStatus, account);
             }
             if (url === "/auth/passkeys") return response(listStatus, keys.map(k => ({ ...k })));
-            if (url === "/auth/passkeys/options") return response(200, {
+            if (url === "/auth/passkeys/options") return response(addOptionsStatus, {
                 challenge: "-_8", user: { id: "AQID" }, excludeCredentials: [{ id: "AQID", type: "public-key" }]
             });
-            if (url === "/auth/passkeys/verify") return response(204, null);
+            if (url === "/auth/passkeys/verify") {
+                if (afterAdd) keys.push(afterAdd);
+                return response(204, null);
+            }
             if (url === "/auth/csrf") return response(200, { token: "synthetic-token" });
             if (url === "/auth/reauthentication/options") return response(200, { challenge: "AQID", allowCredentials: [] });
             if (url === "/auth/reauthentication/verify") {
@@ -68,6 +73,8 @@ function browser({ onlyOne = false, failRename = 0, cancelVerification = false, 
                     const status = failRename;
                     failRename = 0;
                     if (afterRefusal) { meStatus = afterRefusal.status; Object.assign(account, afterRefusal.account); }
+                    if (nameRejection) return response(status, { type: "about:blank", status, title: "Bad Request",
+                        errors: { name: ["invalid"] } }, { get: () => "application/problem+json; charset=utf-8" });
                     return response(status, {});
                 }
                 keys.find(k => url.endsWith(k.id)).name = JSON.parse(options.body).name;
@@ -114,11 +121,13 @@ test("最後のパスキーも名前変更可能で、現在名を初期表示�
     const row = page.element("passkey-list").children[0];
     assert.equal(row.children.find(n => n.textContent === "名前変更").disabled, false);
     assert.equal(row.children.find(n => n.textContent.startsWith("削除して")).disabled, true);
+    assert.equal(page.element("passkey-count").textContent, "登録済み：1 / 20");
+    assert.equal(page.element("last-passkey-reason").hidden, false);
     page.rename(); assert.equal(page.element("passkey-name").value, "Windows Hello");
     page.element("passkey-name").value = "  自宅のキー  "; await page.save();
     assert.equal(page.keys[0].name, "自宅のキー");
     const call = page.calls.find(c => c.method === "PATCH"); assert.deepEqual(call.body, { name: "自宅のキー" });
-    assert.equal(call.url, "/auth/passkeys/first-key"); assert.equal(page.element("passkey-name-dialog").open, false);
+    assert.equal(call.url, "/auth/passkeys/AQID"); assert.equal(page.element("passkey-name-dialog").open, false);
     assert.equal(page.gets(), 0);
 });
 for (const status of [401, 403]) test(`保存後の鍵一覧の拒否は追加の本人照会・再送をしない:${status}`, async () => {
@@ -139,8 +148,14 @@ for (const status of [401, 403]) test(`保存後の鍵一覧の拒否は追加�
 
 for (const value of ["  ", "あ".repeat(101), "😀".repeat(51)]) test(`名前不正は送信せず入力保持:${value.length}`, async () => {
     const page = browser(); await page.settled(); page.rename(); page.element("passkey-name").value = value;
-    await page.save(); assert.ok(page.element("passkey-name-message").textContent.includes("100文字"));
-    assert.equal(page.calls.filter(c => c.method === "PATCH").length, 0); assert.equal(page.element("passkey-name").value, value);
+    const before = page.calls.length;
+    await page.save();
+    assert.match(page.element("passkey-name-error").textContent, /100文字/);
+    assert.equal(page.element("passkey-name-error").hidden, false);
+    assert.equal(page.element("passkey-name").ariaInvalid, "true");
+    assert.equal(page.element("passkey-name").focused, true);
+    assert.equal(page.element("passkey-name").value, value);
+    assert.equal(page.calls.length, before);
 });
 test("本人確認期限切れは名前を保持し、同じダイアログで再確認後に明示保存できる", async () => {
     const page = browser({ failRename: 403, afterRefusal: { status: 200,
@@ -232,7 +247,7 @@ for (const listFailed of [false, true]) test(`鍵一覧の再試行で別本人�
     await page.save();
     assert.equal(page.element("retry").hidden, false);
     page.setAccount({ authUserId: "22222222-2222-4222-8222-222222222222", displayName: "新しい本人", isGlobalAdmin: true });
-    page.keys.splice(0, page.keys.length, { id: "new-key", name: "新しい鍵", createdAtUtc: "2026-01-01T00:00:00Z" });
+    page.keys.splice(0, page.keys.length, { id: "Bw", name: "新しい鍵", createdAtUtc: "2026-01-01T00:00:00Z" });
     page.setListStatus(200);
     const before = page.calls.length;
     await page.element("retry").listeners.click();
@@ -266,12 +281,121 @@ test("戻ったアカウント設定は履歴に残る一覧と編集を破棄�
     assert.equal(page.element("add-passkey").disabled, true);
     assert.ok(staleSignal.aborted);
     page.setAccount({ authUserId: "22222222-2222-4222-8222-222222222222", displayName: "新しい本人" });
-    page.keys.splice(0);
+    page.keys.splice(0, page.keys.length, { id: "Bw", name: "新しい鍵", createdAtUtc: "2026-01-01T00:00:00+00:00" });
     await page.pageshow(true);
     assert.match(page.element("person").textContent, /新しい本人/);
-    assert.deepEqual(page.element("passkey-list").children, []);
-    release({ status: 200, json: async () => [{ id: "old", name: "以前の鍵", createdAtUtc: "2026-01-01T00:00:00Z" }] });
+    const fresh = page.element("passkey-list").children[0];
+    assert.match(fresh.children[0].textContent, /新しい鍵/);
+    assert.equal(page.element("passkey-count").textContent, "登録済み：1 / 20");
+    release({ status: 200, json: async () => [{ id: "Cw", name: "以前の鍵", createdAtUtc: "2026-01-01T00:00:00Z" }] });
     await old;
-    assert.deepEqual(page.element("passkey-list").children, []);
+    assert.equal(page.element("passkey-list").children[0], fresh);
+    assert.equal(page.element("passkey-count").textContent, "登録済み：1 / 20");
     assert.equal(page.calls.filter(c => c.method === "PATCH").length, 1);
+});
+
+const testKey = index => ({
+    id: Buffer.from([index + 1]).toString("base64url"), name: `鍵 ${index + 1}`, createdAtUtc: "2026-01-01T00:00:00Z"
+});
+
+test("上限はHTMLの値を使い、上限でも改名・削除は有効", async () => {
+    const page = browser({ maximum: 2 });
+    await page.settled();
+    assert.equal(page.element("passkey-count").textContent, "登録済み：2 / 2");
+    assert.equal(page.element("last-passkey-reason").hidden, true);
+    assert.equal(page.element("add-passkey").disabled, true);
+    assert.equal(page.element("passkey-list").children[0].children[1].disabled, false);
+    assert.equal(page.element("passkey-list").children[0].children[2].disabled, false);
+    const before = page.calls.length;
+    await page.element("add-passkey").listeners.click();
+    assert.equal(page.calls.length, before);
+});
+
+test("19本から追加成功後の最新一覧が20本なら追加だけを無効にする", async () => {
+    const page = browser({ initialKeys: Array.from({ length: 19 }, (_, index) => testKey(index)), afterAdd: testKey(19) });
+    await page.settled();
+    assert.equal(page.element("passkey-count").textContent, "登録済み：19 / 20");
+    assert.equal(page.element("add-passkey").disabled, false);
+    await page.element("add-passkey").listeners.click();
+    assert.equal(page.element("passkey-count").textContent, "登録済み：20 / 20");
+    assert.equal(page.element("add-passkey").disabled, true);
+    assert.equal(page.element("passkey-list").children[19].children[1].disabled, false);
+    assert.equal(page.element("passkey-list").children[19].children[2].disabled, false);
+});
+
+test("表示後に別タブが上限へ達した場合は拒否を維持し、一覧は明示再試行だけで更新する", async () => {
+    const page = browser({ initialKeys: Array.from({ length: 19 }, (_, index) => testKey(index)), addOptionsStatus: 409 });
+    await page.settled();
+    page.keys.push(testKey(19));
+    const before = page.calls.length;
+    await page.element("add-passkey").listeners.click();
+    assert.deepEqual(page.calls.slice(before).map(c => c.url), ["/auth/me", "/auth/csrf", "/auth/passkeys/options"]);
+    assert.equal(page.element("passkey-count").hidden, true);
+    assert.equal(page.element("retry").hidden, false);
+    await page.element("retry").listeners.click();
+    assert.equal(page.element("passkey-count").textContent, "登録済み：20 / 20");
+    assert.equal(page.element("add-passkey").disabled, true);
+});
+
+for (const [label, payload] of [
+    ["空一覧", []],
+    ["配列以外", {}],
+    ["上限外", Array.from({ length: 21 }, (_, index) => testKey(index))],
+    ["null行", [testKey(0), null]],
+    ["空ID", [testKey(0), { ...testKey(1), id: "" }]],
+    ["パディング付きID", [testKey(0), { ...testKey(1), id: "Ag==" }]],
+    ["非正規ID", [testKey(0), { ...testKey(1), id: "Ah" }]],
+    ["重複ID", [testKey(0), { ...testKey(1), id: testKey(0).id }]],
+    ["名前欠落", [testKey(0), { ...testKey(1), name: undefined }]],
+    ["空白名", [testKey(0), { ...testKey(1), name: "　" }]],
+    ["日付欠落", [testKey(0), { ...testKey(1), createdAtUtc: undefined }]],
+    ["存在しない日付", [testKey(0), { ...testKey(1), createdAtUtc: "2026-02-30T00:00:00Z" }]],
+    ["UTC以外", [testKey(0), { ...testKey(1), createdAtUtc: "2026-01-01T09:00:00+09:00" }]]
+]) test(`不正な一覧を部分採用せず、再取得まで操作不可：${label}`, async () => {
+    let read = 0;
+    const page = browser({ waitFor(path) {
+        if (path === "/auth/passkeys" && ++read === 1) return { status: 200, json: async () => payload };
+    } });
+    await page.settled();
+    assert.equal(page.element("passkey-list").children.length, 0);
+    assert.equal(page.element("passkey-count").hidden, true);
+    assert.equal(page.element("passkey-count").textContent, "");
+    assert.equal(page.element("add-passkey").disabled, true);
+    assert.equal(page.element("logout").disabled, false);
+    assert.equal(page.element("retry").hidden, false);
+    assert.match(page.element("message").textContent, /一覧を取得できません/);
+    await page.element("retry").listeners.click();
+    assert.equal(page.element("passkey-count").textContent, "登録済み：2 / 20");
+    assert.equal(page.element("add-passkey").disabled, false);
+});
+
+test("有効なUTCオフセットと未知の応答キーを許容し、APIの順序を表示に保つ", async () => {
+    const page = browser({ initialKeys: [
+        { id: "AQ", name: "先", createdAtUtc: "2026-01-01T00:00:00.1234567+00:00", extra: "ignored" },
+        { id: "Ag", name: "後", createdAtUtc: "2026-01-02T00:00:00Z" }
+    ] });
+    await page.settled();
+    assert.equal(page.element("passkey-count").textContent, "登録済み：2 / 20");
+    assert.match(page.element("passkey-list").children[0].children[0].textContent, /^先/);
+    assert.match(page.element("passkey-list").children[1].children[0].textContent, /^後/);
+});
+
+for (const nameRejection of [false, true]) test(`改名のサーバー400を欄別と共通通知に分ける：${nameRejection}`, async () => {
+    const page = browser({ failRename: 400, nameRejection });
+    await page.settled();
+    page.rename();
+    const input = page.element("passkey-name");
+    input.value = "入力を保持";
+    input.focused = false;
+    await page.save();
+    assert.equal(page.calls.filter(call => call.method === "PATCH").length, 1);
+    assert.equal(input.value, "入力を保持");
+    assert.equal(page.element("passkey-name-dialog").open, true);
+    assert.equal(page.element("passkey-name-error").hidden, !nameRejection);
+    assert.equal(input.ariaInvalid, nameRejection ? "true" : null);
+    assert.equal(input.focused, nameRejection);
+    assert.equal(page.element("passkey-name-message").textContent === "", nameRejection);
+    input.listeners.input();
+    assert.equal(page.element("passkey-name-error").hidden, true);
+    assert.equal(input.ariaInvalid, null);
 });

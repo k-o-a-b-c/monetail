@@ -72,6 +72,14 @@ async function confirmedStoreFailure(response) {
         await response.text().then(body => body === "", () => false);
 }
 
+async function rejectedPasskeyName(response) {
+    const mediaType = response.headers?.get("Content-Type")?.split(";", 1)[0].trim().toLowerCase();
+    if (mediaType !== "application/problem+json") return false;
+    const problem = await response.json().catch(() => null);
+    return problem?.type === "about:blank" && problem.status === 400 && typeof problem.title === "string" &&
+        Array.isArray(problem.errors?.name) && problem.errors.name.some(message => typeof message === "string" && !!message);
+}
+
 async function send(path, body, method = "POST", { idempotencyKey, readSuccess, successStatus, signal, beforeSend } = {}) {
     const response = await sendWithCsrf(path, body, method, idempotencyKey, { signal, beforeSend });
     signal?.throwIfAborted();
@@ -88,7 +96,9 @@ async function send(path, body, method = "POST", { idempotencyKey, readSuccess, 
             status === 409 && (targetOperation || signedOutRequired || path === "/auth/passkeys/verify") ||
             status === 422 && path === "/admin/accounts" ||
             status === 503 && await confirmedStoreFailure(response);
-        throw Object.assign(new Error(detail), { status, outcomeUnknown: !definite });
+        const passkeyNameRejected = status === 400 && method === "PATCH" && path.startsWith("/auth/passkeys/") &&
+            await rejectedPasskeyName(response);
+        throw Object.assign(new Error(detail), { status, outcomeUnknown: !definite, passkeyNameRejected });
     }
     try {
         if (successStatus !== undefined && response.status !== successStatus) throw new Error();
@@ -171,5 +181,5 @@ async function signIn(signal) {
     await authenticate("/auth/login", { timeZone }, signal);
 }
 
-window.AuthPasskeys = Object.freeze({ pageLifetime, normalizeSavedText, send, sendWithCsrf, createCredential, authenticate, signIn, continueAuthorization, authorizationTarget, readCurrentAccount, needsRecentVerification, explainForbidden });
+window.AuthPasskeys = Object.freeze({ pageLifetime, normalizeSavedText, send, sendWithCsrf, createCredential, authenticate, signIn, continueAuthorization, authorizationTarget, readCurrentAccount, needsRecentVerification, explainForbidden, isUtcDateTime });
 })();

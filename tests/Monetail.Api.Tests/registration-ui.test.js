@@ -17,6 +17,7 @@ function browser({ mode = "invitation", hash = "#token=" + token, search = "", c
             addEventListener(event, action) { this.listeners[event] = action; } });
         return elements.get(id);
     }
+    element("passkeys").dataset.maximumPasskeys = "20";
     const calls = [];
     const transitions = [];
     const sequence = [];
@@ -73,7 +74,7 @@ function browser({ mode = "invitation", hash = "#token=" + token, search = "", c
             return response(...loginIdentityResponses.shift());
         if (url === "/auth/me" && identityResponse) return response(...identityResponse);
         if (url === "/auth/me") return response(loggedIn ? 200 : 401, { authUserId: "11111111-1111-4111-8111-111111111111", isGlobalAdmin: globalAdmin, displayName: "名前", expiresAtUtc: "2030-01-01T00:00:00Z", verifiedAtUtc: "2026-01-01T00:00:00Z" });
-        if (url === "/auth/passkeys") return response(200, []);
+        if (url === "/auth/passkeys") return response(200, [{ id: "AQID", name: "パスキー", createdAtUtc: "2026-01-01T00:00:00Z" }]);
         if (invalid && url.includes("/options")) return response(400, {});
         if (!didFail && fail && url.endsWith(fail)) { didFail = true; throw new TypeError("synthetic network failure"); }
         if (url === "/auth/login/options") return response(200, { challenge: "AQID", allowCredentials: [] });
