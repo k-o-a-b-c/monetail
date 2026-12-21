@@ -67,7 +67,9 @@ public class PasskeyManagementTests(ITestOutputHelper output)
         reads.Reset();
         var baseline = await users.GetPasskeysAsync(user);
         var fullRead = Assert.Single(reads.Reads);
-        Assert.Contains("Data", fullRead.Columns);
+        // 標準ストアは、JSON全体または個別のJSONスカラーで検証用データも読み込む。
+        Assert.Contains(fullRead.Columns, column =>
+            column == "Data" || column.Contains("'PublicKey'", StringComparison.Ordinal));
         Assert.Equal(count, baseline.Count);
 
         var expected = baseline.Select(key => (Id: WebEncoders.Base64UrlEncode(key.CredentialId),
@@ -80,6 +82,7 @@ public class PasskeyManagementTests(ITestOutputHelper output)
         var projected = Assert.Single(reads.Reads);
         Assert.Equal(3, projected.Columns.Length);
         Assert.DoesNotContain("Data", projected.Columns);
+        Assert.DoesNotContain("'PublicKey'", projected.Sql, StringComparison.Ordinal);
         Assert.Contains("Name", projected.Sql, StringComparison.Ordinal);
         Assert.Contains("CreatedAt", projected.Sql, StringComparison.Ordinal);
         var actual = list.Select(key => (Id: key.GetProperty("id").GetString()!,
