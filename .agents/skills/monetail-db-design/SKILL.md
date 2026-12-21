@@ -1,6 +1,6 @@
 ---
 name: monetail-db-design
-description: "monetail新APIのSQLite/EF Core物理DB仕様整理、キー・制約・索引・永続化・初期化の設計、実装・レビュー、Codex向け指示用。旧Windows版には適用しない。"
+description: "monetail新APIのSQLite/EF Core物理DB仕様整理、キー・制約・索引・永続化・初期化の設計、実装・レビュー・引継ぎ用。旧Windows版には適用しない。"
 ---
 
 # monetail DB設計・仕様整理・レビュー
