@@ -253,6 +253,13 @@ try {
     await command("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", clickCount: 1, ...point });
     await until("unknown invitation result", () => evaluate(
         "document.getElementById('confirm').textContent === '同じ内容で再試行' && !document.getElementById('confirm').disabled"));
+    await click("close");
+    assert.equal(await evaluate("document.getElementById('discard-creation').open && document.getElementById('operation').open"), true);
+    await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await until("native confirmation dismissed without discarding the invitation", () => evaluate(
+        "!document.getElementById('discard-creation').open && document.getElementById('operation').open && " +
+        "document.getElementById('note').value === '応答喪失のブラウザー検証'"));
     let pendingDialog;
     function seeDialog(event) {
         const data = JSON.parse(event.data);
@@ -274,8 +281,54 @@ try {
         "!document.getElementById('close').disabled && document.getElementById('accounts').rows.length === 2 && " +
         "document.getElementById('dialog-message').textContent.includes('作成済み')"));
     assert.equal(invitationPosts, 2, "Only the initial invitation and its explicit identical retry may be submitted.");
+    assert.equal(await evaluate(`(() => {
+        const table = document.querySelector("table");
+        const rows = Array.from(document.getElementById("accounts").rows);
+        return !table.tHead.textContent.includes("アカウントID") && rows.every(row => row.cells.length === 6) &&
+            rows.filter(row => row.textContent.includes("（作成済み）")).length === 1 &&
+            document.getElementById("invitation-url").value === "";
+    })()`), true);
     await click("close");
     await until("completed invitation dialog closed", () => evaluate("!document.getElementById('operation').open"));
+
+    await click("invite");
+    await evaluate("document.getElementById('note').value = '期限表示のブラウザー検証'");
+    await click("confirm");
+    await until("new invitation result and expiry shown", () => evaluate(
+        "!document.getElementById('issued').hidden && !document.getElementById('close').disabled && " +
+        "document.getElementById('invitation-url').value.includes('/auth/enroll#token=') && " +
+        "document.getElementById('invitation-expiration').textContent.startsWith('有効期限：')"));
+    await click("close");
+    await until("closed invitation clears URL and expiry", () => evaluate(
+        "!document.getElementById('operation').open && document.getElementById('invitation-url').value === '' && " +
+        "document.getElementById('invitation-expiration').textContent === ''"));
+
+    const invitationRow = "Array.from(document.getElementById('accounts').rows).find(row => row.cells[1].textContent === " +
+        "'期限表示のブラウザー検証')";
+    const rowAction = (row, label) => "Array.from((" + row + ").querySelectorAll('button')).find(button => button.textContent === " +
+        JSON.stringify(label) + ")";
+    await evaluate("(() => { const button = " + rowAction(invitationRow, "取消") + "; button.focus(); button.click(); })()");
+    await until("invitation cancellation dialog opened", () => evaluate(
+        "document.getElementById('operation').open && document.getElementById('dialog-title').textContent.includes('取り消す')"));
+    await evaluate("document.getElementById('confirm').focus()");
+    await click("confirm");
+    await until("cancelled invitation restores focus to the same account", () => evaluate(
+        "!document.getElementById('operation').open && !document.getElementById('reload').disabled && " +
+        "document.activeElement === " + rowAction(invitationRow, "再発行")));
+
+    for (const type of ["rawKeyDown", "keyUp"])
+        await command("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    await until("keyboard tab continues to the next action in the same account", () => evaluate(
+        "document.activeElement === " + rowAction(invitationRow, "メモ編集")));
+    await evaluate("document.activeElement.click()");
+    await until("note dialog opened", () => evaluate(
+        "document.getElementById('operation').open && document.getElementById('dialog-title').textContent.includes('メモを編集')"));
+    await evaluate("document.getElementById('note').value = 'メモ編集後のフォーカス検証'; document.getElementById('confirm').focus()");
+    await click("confirm");
+    const editedRow = invitationRow.replace("期限表示のブラウザー検証", "メモ編集後のフォーカス検証");
+    await until("saved note restores focus to the edited account", () => evaluate(
+        "!document.getElementById('operation').open && !document.getElementById('reload').disabled && " +
+        "document.activeElement === " + rowAction(editedRow, "メモ編集")));
 
     await click("invite");
     await evaluate("document.getElementById('note').value = '履歴に引き継がない入力'; globalThis.oldAdminDocument = true;");
@@ -285,14 +338,14 @@ try {
     await command("Page.navigateToHistoryEntry", { entryId: adminEntry });
     await until("admin history returned safely", () => evaluate(
         "location.pathname === '/admin/account-management' && document.readyState === 'complete' && " +
-        "document.getElementById('accounts').rows.length === 2 && !document.getElementById('invite').disabled"));
+        "document.getElementById('accounts').rows.length === 3 && !document.getElementById('invite').disabled"));
     assert.equal(await evaluate(
         "!document.getElementById('operation').open && document.getElementById('note').value === '' && " +
         "document.getElementById('invitation-url').value === ''"), true);
     const fromCache = await evaluate("globalThis.oldAdminDocument === true");
     console.log("Browser history return: " + (fromCache ? "same document (bfcache)" : "fresh document (no bfcache)") +
         "; dialog, note and URL cleared.");
-    assert.equal(invitationPosts, 2, "Returning from history must not submit an invitation.");
+    assert.equal(invitationPosts, 3, "Returning from history must not submit an invitation.");
     socket.removeEventListener("message", countInvitationPosts);
 
     await openPage(origin + "/auth/login", "/auth/login",

@@ -1,7 +1,7 @@
 "use strict";
 
 const { pageLifetime, normalizeSavedText, createCredential, send, authenticate, signIn, continueAuthorization,
-    authorizationTarget, readCurrentAccount, needsRecentVerification, explainForbidden, isUtcDateTime } = window.AuthPasskeys;
+    authorizationTarget, readCurrentAccount, needsRecentVerification, explainForbidden, isUtcDateTime, isCanonicalBase64Url } = window.AuthPasskeys;
 const el = id => document.getElementById(id);
 const registrationLink = el("registration-link");
 const accountManagement = el("account-management");
@@ -119,17 +119,6 @@ function setBusy(value) {
     renderAccount();
 }
 
-function isCredentialId(value) {
-    if (typeof value !== "string" || !/^[A-Za-z0-9_-]+$/.test(value)) return false;
-    try {
-        const bytes = atob(value.replaceAll("-", "+").replaceAll("_", "/"));
-        if (bytes.length < 1 || bytes.length > 1024) return false;
-        return btoa(bytes).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "") === value;
-    } catch {
-        return false;
-    }
-}
-
 async function refreshPasskeys(signal, success = "") {
     if (!currentAccount) return;
     resetList();
@@ -145,7 +134,7 @@ async function refreshPasskeys(signal, success = "") {
         const keys = await response.json();
         if (signal.aborted) return;
         if (!Number.isInteger(maximumPasskeys) || !Array.isArray(keys) || keys.length < 1 ||
-            keys.length > maximumPasskeys || keys.some(key => !isCredentialId(key?.id) ||
+            keys.length > maximumPasskeys || keys.some(key => !isCanonicalBase64Url(key?.id, 1, 1024) ||
                 typeof key.name !== "string" || !/\P{White_Space}/u.test(key.name) || !isUtcDateTime(key.createdAtUtc)) ||
             new Set(keys.map(key => key.id)).size !== keys.length)
             throw new Error();
@@ -257,7 +246,9 @@ async function changeKey(signal, mode, name) {
         } else {
             writing = true;
             await send(path + "/" + encodeURIComponent(keyEdit.keyId), mode === "rename" ? { name } : undefined,
-                mode === "rename" ? "PATCH" : "DELETE", { successStatus: 204, signal });
+                mode === "rename" ? "PATCH" : "DELETE", { successStatus: 204, signal,
+                    inputField: mode === "rename" ? "name" : undefined
+                });
         }
     } catch (error) {
         if (signal.aborted) return;
@@ -270,7 +261,7 @@ async function changeKey(signal, mode, name) {
                 applyAccountFailure(recovery, notice);
         } else if (error.status === 401) {
             signedOut("ログインが失効しました。");
-        } else if (mode === "rename" && error.passkeyNameRejected) {
+        } else if (mode === "rename" && error.fieldRejected) {
             setNameError(invalidNameMessage);
         } else if ((writing && error.outcomeUnknown) || error.status === 404 || error.status === 409) {
             if (keyDialog.open) keyDialog.close();
