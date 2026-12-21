@@ -206,7 +206,11 @@ public class AuthenticationRevocationTests
         var revoke = Task.Run(() => RevokeAsync(app, app.UserId, emergency: true));
         await Task.WhenAll(verify, revoke);
         using var result = await verify;
-        Assert.Contains(result.StatusCode, new[] { HttpStatusCode.NoContent, HttpStatusCode.BadRequest, HttpStatusCode.Forbidden });
+        // 本人再確認の受付前に全失効した場合だけ401。匿名で始めるログインはチャレンジで検証する。
+        if (result.StatusCode == HttpStatusCode.Unauthorized)
+            Assert.True(reauthentication);
+        else
+            Assert.Contains(result.StatusCode, new[] { HttpStatusCode.NoContent, HttpStatusCode.BadRequest, HttpStatusCode.Forbidden });
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers WHERE is_enabled<>0"));
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE revoked_at_utc IS NULL"));

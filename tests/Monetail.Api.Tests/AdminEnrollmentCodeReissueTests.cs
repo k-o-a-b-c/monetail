@@ -37,8 +37,9 @@ public class AdminEnrollmentCodeReissueTests
             Assert.Empty(await rejected.Content.ReadAsByteArrayAsync());
         }
         using var zero = new HttpRequestMessage(new HttpMethod(method), $"/admin/accounts/{Guid.Empty:D}/{suffix}");
-        using var forbidden = await anonymous.SendAsync(zero);
-        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        using var unauthenticated = await anonymous.SendAsync(zero);
+        Assert.Equal(HttpStatusCode.Unauthorized, unauthenticated.StatusCode);
+        Assert.Empty(unauthenticated.Headers.WwwAuthenticate);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 
@@ -251,13 +252,13 @@ public class AdminEnrollmentCodeReissueTests
     }
 
     [Theory]
-    [InlineData("anonymous", HttpStatusCode.Forbidden)]
+    [InlineData("anonymous", HttpStatusCode.Unauthorized)]
     [InlineData("role", HttpStatusCode.Forbidden)]
     [InlineData("stale", HttpStatusCode.Forbidden)]
     [InlineData("future", HttpStatusCode.Forbidden)]
-    [InlineData("disabled", HttpStatusCode.Forbidden)]
-    [InlineData("revoked", HttpStatusCode.Forbidden)]
-    [InlineData("expired", HttpStatusCode.Forbidden)]
+    [InlineData("disabled", HttpStatusCode.Unauthorized)]
+    [InlineData("revoked", HttpStatusCode.Unauthorized)]
+    [InlineData("expired", HttpStatusCode.Unauthorized)]
     public async Task InvalidCallerCannotReissue(string change, HttpStatusCode expected)
     {
         await using var app = await LoginTestApp.CreateAsync();

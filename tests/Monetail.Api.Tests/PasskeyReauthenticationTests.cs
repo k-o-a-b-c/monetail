@@ -124,9 +124,9 @@ public class PasskeyReauthenticationTests
     }
 
     [Theory]
-    [InlineData("disabled", HttpStatusCode.Forbidden)]
-    [InlineData("revoked", HttpStatusCode.Forbidden)]
-    [InlineData("expired", HttpStatusCode.Forbidden)]
+    [InlineData("disabled", HttpStatusCode.Unauthorized)]
+    [InlineData("revoked", HttpStatusCode.Unauthorized)]
+    [InlineData("expired", HttpStatusCode.Unauthorized)]
     [InlineData("key", HttpStatusCode.BadRequest)]
     [InlineData("challenge", HttpStatusCode.BadRequest)]
     [InlineData("store", HttpStatusCode.InternalServerError)]
@@ -287,7 +287,9 @@ public class PasskeyReauthenticationTests
         foreach (var path in new[] { "/auth/reauthentication/options", "/auth/reauthentication/verify" })
         {
             using var denied = await anonymous.PostAsJsonAsync(path, new { credential = new { } });
-            Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+            Assert.Empty(denied.Headers.WwwAuthenticate);
+            Assert.Null(denied.Headers.Location);
         }
         using var client = app.Client();
         await app.LoginAsync(client);

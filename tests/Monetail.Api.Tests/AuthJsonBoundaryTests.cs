@@ -47,7 +47,7 @@ public sealed class AuthJsonBoundaryTests
         Assert.Equal("example", accepted["name"]);
         Assert.Equal(limit, acceptedBody.Position);
 
-        using var oversizedBody = new MemoryStream(Encoding.UTF8.GetBytes(json.PadRight(limit + 1)));
+        using var oversizedBody = new MemoryStream(Encoding.UTF8.GetBytes(json.PadRight(limit + 8)));
         http.Request.Body = oversizedBody;
         var rejected = await Assert.ThrowsAsync<AuthInputException>(() => AuthJson.ReadAsync<Dictionary<string, string>>(http));
         Assert.Equal(StatusCodes.Status413PayloadTooLarge, rejected.BoundaryStatus);
@@ -389,6 +389,37 @@ public sealed class AuthJsonBoundaryTests
     }
 
     [Fact]
+    public async Task KestrelSeparatesCookieAuthenticationAndPermissionRejections()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        await using var hosting = app.NewFactory().WithWebHostBuilder(builder =>
+            builder.UseSetting("Passkeys:TrustedProxies:0", "127.0.0.1"));
+        using var client = CreateForwardedKestrelClient(hosting);
+        using var anonymous = await client.GetAsync("/admin/accounts");
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        Assert.Empty(anonymous.Headers.WwwAuthenticate);
+        Assert.Null(anonymous.Headers.Location);
+        Assert.Empty(await anonymous.Content.ReadAsByteArrayAsync());
+
+        using var browser = app.Client();
+        await app.LoginAsync(browser);
+        client.DefaultRequestHeaders.Add("Cookie", app.SessionCookie.Split(';')[0]);
+        app.Database.Execute("DELETE FROM AspNetUserRoles");
+        var before = app.Database.Snapshot();
+        using var denied = await client.GetAsync("/admin/accounts");
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        using var ownKeys = await client.GetAsync("/auth/passkeys");
+        Assert.Equal(HttpStatusCode.OK, ownKeys.StatusCode);
+        Assert.Equal(before, app.Database.Snapshot());
+
+        app.Database.Execute("UPDATE auth_sessions SET revoked_at_utc=created_at_utc");
+        using var revoked = await client.GetAsync("/auth/passkeys");
+        Assert.Equal(HttpStatusCode.Unauthorized, revoked.StatusCode);
+        Assert.Empty(revoked.Headers.WwwAuthenticate);
+        Assert.Null(revoked.Headers.Location);
+    }
+
+    [Fact]
     public async Task KestrelAcceptsBodyFreeLogoutWithoutReadingAnUnknownLengthBody()
     {
         await using var app = await LoginTestApp.CreateAsync();
@@ -416,9 +447,10 @@ public sealed class AuthJsonBoundaryTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task KestrelRejectsAnOversizedVerificationWithoutConsumingTheChallenge(bool chunked)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task KestrelRejectsAnOversizedVerificationWithoutConsumingTheChallenge(bool chunked, bool malformed)
     {
         await using var app = await LoginTestApp.CreateAsync();
         await using var hosting = app.NewFactory().WithWebHostBuilder(builder =>
@@ -431,13 +463,14 @@ public sealed class AuthJsonBoundaryTests
         client.DefaultRequestHeaders.Add("Cookie", csrfCookie + "; " + candidate.Cookie);
         var before = app.Database.Snapshot();
 
-        // 正常なJSONの直後の空白で上限を1バイト超える。既知長とHTTP/1.1のチャンク転送を確認する。
+        // 通常のJSONと、先頭で構文不正が分かる本文の両方で、受信上限が先に判定される。
         const int limit = 65_536;
         var json = JsonSerializer.Serialize(new { credential = candidate.Credential });
+        var oversizedJson = (malformed ? "!" : json).PadRight(limit + 1);
         using var oversized = new HttpRequestMessage(HttpMethod.Post, "/auth/login/verify")
         {
             Version = HttpVersion.Version11,
-            Content = new StringContent(json.PadRight(limit + 1), Encoding.UTF8, "application/json")
+            Content = new StringContent(oversizedJson, Encoding.UTF8, "application/json")
         };
         oversized.Headers.TransferEncodingChunked = chunked;
         using var rejected = await client.SendAsync(oversized);

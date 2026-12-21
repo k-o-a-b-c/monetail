@@ -37,13 +37,9 @@ internal sealed class SessionCookieEvents(SessionValidator validator, AuthApplic
     /// <summary>未認証のAPI要求には、経路に対応するHTTP状態を画面転送なしで返す。</summary>
     public override Task RedirectToLogin(RedirectContext<CookieAuthenticationOptions> context)
     {
-        if (context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<BrowserOnly>() is not null)
-            context.Response.StatusCode = StatusCodes.Status403Forbidden;
-        else
-        {
-            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-            if (desktopOAuth is not null) context.Response.Headers.WWWAuthenticate = "Bearer";
-        }
+        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        if (desktopOAuth is not null && context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<BrowserOnly>() is null)
+            context.Response.Headers.WWWAuthenticate = "Bearer";
         return Task.CompletedTask;
     }
 

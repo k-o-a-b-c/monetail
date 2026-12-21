@@ -26,7 +26,7 @@ public class PasskeyManagementTests(ITestOutputHelper output)
         var other = await app.AddAccountAsync();
         using var anonymous = app.Client();
         using var denied = await anonymous.GetAsync("/auth/passkeys");
-        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
         using var client = app.Client();
         await app.LoginAsync(client);
         app.Time.Advance(TimeSpan.FromMinutes(6));
@@ -226,9 +226,9 @@ public class PasskeyManagementTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData("disabled", HttpStatusCode.Forbidden)]
-    [InlineData("revoked", HttpStatusCode.Forbidden)]
-    [InlineData("expired", HttpStatusCode.Forbidden)]
+    [InlineData("disabled", HttpStatusCode.Unauthorized)]
+    [InlineData("revoked", HttpStatusCode.Unauthorized)]
+    [InlineData("expired", HttpStatusCode.Unauthorized)]
     [InlineData("stale", HttpStatusCode.Forbidden)]
     [InlineData("store", HttpStatusCode.InternalServerError)]
     public async Task PendingAdditionRechecksLiveIdentityAndSession(string change, HttpStatusCode expected)
@@ -446,7 +446,9 @@ public class PasskeyManagementTests(ITestOutputHelper output)
         try
         {
             Assert.Single(results, response => response.StatusCode == HttpStatusCode.NoContent);
-            Assert.Single(results, response => response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Conflict);
+            // 一方が先に失効を確定した場合、もう一方は認証受付で401になる。
+            Assert.Single(results, response => response.StatusCode is
+                HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.Conflict);
             Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
             Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE revoked_at_utc IS NULL"));
         }
@@ -473,7 +475,7 @@ public class PasskeyManagementTests(ITestOutputHelper output)
 
         using var anonymous = app.Client();
         using var noLogin = await SendAsync(anonymous);
-        Assert.Equal(HttpStatusCode.Forbidden, noLogin.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, noLogin.StatusCode);
         using var client = app.Client();
         await app.LoginAsync(client);
         var before = app.Database.Snapshot();
@@ -678,7 +680,8 @@ public class PasskeyManagementTests(ITestOutputHelper output)
         using var added = await add;
         using var removed = await remove;
         Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
-        Assert.Contains(added.StatusCode, new[] { HttpStatusCode.NoContent, HttpStatusCode.Forbidden });
+        // 削除が追加の認証受付より先に確定すれば401、受付後のセッション喪失は403。
+        Assert.Contains(added.StatusCode, new[] { HttpStatusCode.NoContent, HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden });
         var expected = (long)additionalKeys + (added.StatusCode == HttpStatusCode.NoContent ? 1 : 0);
         Assert.Equal(expected, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE revoked_at_utc IS NULL"));

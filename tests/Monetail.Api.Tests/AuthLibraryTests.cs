@@ -478,7 +478,7 @@ public sealed class AuthLibraryTests
                 Assert.Equal("独自の自己登録画面", await client.GetStringAsync("/auth/register", cancellation));
         }
         using var anonymousAdminList = await client.GetAsync("/admin/accounts", cancellation);
-        Assert.Equal(HttpStatusCode.Forbidden, anonymousAdminList.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymousAdminList.StatusCode);
         using var csrf = await client.GetAsync("/auth/csrf");
         Assert.Equal(HttpStatusCode.OK, csrf.StatusCode);
         Assert.Contains(csrf.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith("__Host-Standalone.Csrf=", StringComparison.Ordinal));
@@ -620,7 +620,7 @@ public sealed class AuthLibraryTests
         else
             Assert.Empty(replay.Headers.WwwAuthenticate);
         using var passkeys = await replayClient.GetAsync("/auth/passkeys");
-        Assert.Equal(HttpStatusCode.Forbidden, passkeys.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, passkeys.StatusCode);
         Assert.Empty(passkeys.Headers.WwwAuthenticate);
     }
 
