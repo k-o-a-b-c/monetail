@@ -39,6 +39,12 @@ description: "monetailのWinUI 3画面追加・遷移・オンデマンド生成
 - 非同期処理の所有者をWindow/Shell・画面・Client/Presentationのいずれかに定める。離脱・検索条件変更で不要な読取を取消し、取消不能な旧応答も対象・要求世代を照合して適用しない。離脱後のView更新を禁止し、イベント・参照を解放する。保存等の二重実行は既存Command/状態で防ぐ。
 - 保存・削除は離脱だけで未実行・失敗とみなさない。結果不明・再送・requestId・競合・401復帰・未保存保護は個別契約を優先する。全画面busy管理・汎用非同期Service・フラグ/イベント層を先回りで増やさない。
 
+## 開発・CIと製品配布
+
+- 既存の通常開発・[WinUI CI](../../../.github/workflows/winui.yml)は [WinUI.props](../../../src/Monetail.WinUI/WinUI.props) の非パッケージ構成（`WindowsPackageType=None`）を使い、既存プロジェクトのビルドとEXEによるスモークを行う。起動の切り分けでパッケージ種別を変更しない。上流Skillのpackaged既定・登録・アクティベーションは、packaged構成を扱う場合の手順であり、既存の開発構成を無断で切り替える理由にしない。
+- 製品配布のMSIX Bundle・署名・App Installerは[確定仕様（DEC-526）](../../../docs/architecture/winui.md#製品配布更新削除dec-526)の別工程。通常のCI成功をインストール・更新・署名の検証とみなさない。未対応差分は[画面台帳](../../../docs/specs/winui/screen-inventory.md#配布更新アンインストール)に従う。
+- 上流`winui-ui-testing` の修正・再実行2回までの指示は、その対話的なUI自動操作手順の制限。リポジトリCIの原因調査と承認範囲内の修正・再検証をそこで打ち切るルールではない。同じ失敗を根拠なく再実行せず、原因・修正または一過性と判断した根拠を残す。
+
 ## イベント・画面状態・性能のレビュー基準
 
 - 非同期メソッドは原則 `async Task`、`async void` はイベント等の不可避な境界だけ。DispatcherQueueの非同期ラムダ・fire-and-forgetも例外、取消、寿命を扱い、UIスレッドで同期待機しない。
