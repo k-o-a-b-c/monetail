@@ -22,7 +22,21 @@
         const loginMessage = document.getElementById("login-message");
         const heading = document.getElementById("heading");
         const message = document.getElementById("message");
-        const { normalizeSavedText, send, createCredential, signIn, readCurrentAccount, continueAuthorization } = window.AuthPasskeys;
+        const accountSettings = document.getElementById("enrollment-account-settings");
+        const { pageLifetime, normalizeSavedText, send, createCredential, signIn, readCurrentAccount, continueAuthorization } = window.AuthPasskeys;
+        let registrationResult, verifying = false, restoring = false;
+        function finishRegistration(result) {
+            registrationResult = result;
+            invitationToken = null;
+            form.hidden = true;
+            login.hidden = false;
+            if (result === "completed") {
+                heading.textContent = "登録完了";
+                message.textContent = "登録が完了しました。";
+            } else {
+                message.textContent = "登録結果を確認できませんでした。作成したパスキーでログインをお試しください。";
+            }
+        }
         function invalidInvitation() {
             form.hidden = true;
             message.textContent = "この招待リンクでは登録できません。リンクを確認するか、発行者へ連絡してください。登録できたパスキーがある場合はログインをお試しください。";
@@ -32,7 +46,8 @@
         else form.hidden = false;
         form.addEventListener("submit", async event => {
             event.preventDefault();
-            if (register.disabled || form.hidden) return;
+            const signal = pageSignal();
+            if (signal.aborted || register.disabled || form.hidden) return;
             const request = invitation ? { token: invitationToken } : {};
             if (!recovery) {
                 nameError.textContent = "";
@@ -45,7 +60,6 @@
                 request.displayName = displayName;
             }
             register.disabled = login.disabled = true;
-            let verifying = false;
             let requestingOptions = false;
             message.textContent = "端末でパスキーを作成してください。";
             try {
@@ -53,24 +67,19 @@
                     throw new Error("対応するブラウザーでHTTPSの登録画面を開いてください。");
                 const path = invitation ? "/auth/enrollment" : "/auth/self-registration";
                 requestingOptions = true;
-                const options = await send(path + "/options", request, "POST", { successStatus: 200 });
+                const options = await send(path + "/options", request, "POST", { successStatus: 200, signal });
                 requestingOptions = false;
-                const credential = await createCredential(options);
+                const credential = await createCredential(options, signal);
                 if (!credential) throw new Error("登録を中止しました。登録操作をやり直してください。");
                 const body = { credential: credential.toJSON() };
-                verifying = true;
-                await send(path + "/verify", body, "POST", { successStatus: 204 });
-                invitationToken = null;
-                form.hidden = true;
-                heading.textContent = "登録完了";
-                message.textContent = "登録が完了しました。";
-                login.hidden = false;
+                await send(path + "/verify", body, "POST", { successStatus: 204, signal,
+                    beforeSend: () => { verifying = true; }
+                });
+                if (!signal.aborted) finishRegistration("completed");
             } catch (error) {
+                if (signal.aborted) return;
                 if (verifying && error.outcomeUnknown) {
-                    invitationToken = null;
-                    form.hidden = true;
-                    login.hidden = false;
-                    message.textContent = "登録結果を確認できませんでした。作成したパスキーでログインをお試しください。";
+                    finishRegistration("unknown");
                     return;
                 }
                 if (invitation && requestingOptions && error.status === 400) invalidInvitation();
@@ -81,47 +90,88 @@
                     message.textContent += "\n登録できたパスキーがある場合は、ログインをお試しください。";
                     login.hidden = false;
                 }
-            } finally { register.disabled = login.disabled = false; }
+            } finally {
+                if (!signal.aborted) {
+                    verifying = false;
+                    register.disabled = login.disabled = false;
+                }
+            }
         });
-        async function confirmLogin() {
+
+        async function confirmLogin(signal, restoringRegistration = false) {
             try {
-                await readCurrentAccount();
+                await readCurrentAccount(signal);
             } catch (error) {
+                if (signal.aborted) return;
                 const signedOut = error.status === 401;
-                login.hidden = !signedOut;
                 retry.hidden = signedOut;
                 loginMessage.textContent = signedOut ? ""
                     : "現在の認証状態を取得できません。再試行してください。";
+                if (signedOut && restoringRegistration) {
+                    if (invitation && !invitationToken) invalidInvitation();
+                    else {
+                        form.hidden = false;
+                        message.textContent = "";
+                    }
+                } else {
+                    login.hidden = !signedOut;
+                }
                 return;
             }
+            if (signal.aborted) return;
             retry.hidden = true;
-            if (!continueAuthorization()) location.assign("/auth/login");
+            if (restoringRegistration) {
+                loginMessage.textContent = "登録するにはログアウトしてください。";
+                accountSettings.hidden = false;
+            } else if (!continueAuthorization()) {
+                location.assign("/auth/login");
+            }
         }
 
+        async function restore() {
+            const signal = pageSignal();
+            loginMessage.textContent = "";
+            restoring = !registrationResult;
+            await confirmLogin(signal, restoring);
+            if (!signal.aborted) register.disabled = login.disabled = retry.disabled = false;
+        }
+        const pageSignal = pageLifetime(() => {
+            if (verifying && !registrationResult) finishRegistration("unknown");
+            verifying = false;
+            form.hidden = login.hidden = retry.hidden = accountSettings.hidden = true;
+            if (!registrationResult) message.textContent = "";
+            loginMessage.textContent = "現在の認証状態を確認しています。";
+            register.disabled = login.disabled = retry.disabled = true;
+        }, restore);
+
         login.addEventListener("click", async () => {
-            if (login.hidden || login.disabled) return;
+            const signal = pageSignal();
+            if (signal.aborted || login.hidden || login.disabled) return;
             login.disabled = register.disabled = true;
             try {
                 try {
-                    await signIn();
+                    await signIn(signal);
                 } catch (error) {
                     if (!error.outcomeUnknown && error.status !== 409) throw error;
                 }
+                if (signal.aborted) return;
                 form.hidden = login.hidden = true;
-                await confirmLogin();
+                restoring = false;
+                await confirmLogin(signal);
             } catch {
-                loginMessage.textContent = "ログインできませんでした。パスキーを確認してやり直してください。";
+                if (!signal.aborted) loginMessage.textContent = "ログインできませんでした。パスキーを確認してやり直してください。";
             } finally {
-                login.disabled = register.disabled = false;
+                if (!signal.aborted) login.disabled = register.disabled = false;
             }
         });
         retry.addEventListener("click", async () => {
-            if (retry.hidden || retry.disabled) return;
+            const signal = pageSignal();
+            if (signal.aborted || retry.hidden || retry.disabled) return;
             retry.disabled = true;
             try {
-                await confirmLogin();
+                await confirmLogin(signal, restoring);
             } finally {
-                retry.disabled = false;
+                if (!signal.aborted) retry.disabled = false;
             }
         });
     }, { once: true });

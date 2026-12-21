@@ -2,7 +2,7 @@
 const test = require("node:test"), assert = require("node:assert/strict"), vm = require("node:vm"), fs = require("node:fs"), path = require("node:path");
 const { PublicKeyCredential, assertionCredential } = require("./webauthn-fixture.js");
 const pages = path.resolve(__dirname, "../../src/Monetail.Authentication/Pages");
-function browser({ onlyOne = false, failRename = 0, cancelVerification = false, cancelCreation = false, stale = false, afterRefusal, failDelete = false, beforeWrite } = {}) {
+function browser({ onlyOne = false, failRename = 0, cancelVerification = false, cancelCreation = false, stale = false, afterRefusal, failDelete = false, beforeWrite, waitFor } = {}) {
     const all = [], elements = new Map(), calls = [];
     let gets = 0, meStatus = 200, listStatus = 200;
     const account = { authUserId: "11111111-1111-4111-8111-111111111111", displayName: "本人", isGlobalAdmin: false,
@@ -19,10 +19,11 @@ function browser({ onlyOne = false, failRename = 0, cancelVerification = false, 
     }
     function element(id) { if (!elements.has(id)) elements.set(id, node(buttons.has(id) ? "button" : "", id)); return elements.get(id); }
     const response = (status, value) => ({ status, ok: status >= 200 && status < 300, json: async () => value });
-    const window = { isSecureContext: true, PublicKeyCredential, confirm: () => true };
+    const window = { isSecureContext: true, PublicKeyCredential, confirm: () => true,
+        addEventListener(name, action) { this[name] = action; } };
     const context = vm.createContext({ window, document: { getElementById: element, createElement: node,
         querySelectorAll: () => all.filter(n => n.tag === "button") },
-        location: { origin: "https://monetail.example.test", search: "", assign() {} }, URL, URLSearchParams, Uint8Array, atob, btoa, Intl,
+        location: { origin: "https://monetail.example.test", search: "", assign() {} }, URL, URLSearchParams, Uint8Array, atob, btoa, Intl, AbortController,
         navigator: { credentials: {
             async create({ publicKey }) {
                 assert.deepEqual([...new Uint8Array(publicKey.challenge)], [251, 255]);
@@ -41,6 +42,8 @@ function browser({ onlyOne = false, failRename = 0, cancelVerification = false, 
         } },
         async fetch(url, options) {
             calls.push({ url, ...options, body: options?.body && JSON.parse(options.body) });
+            const deferred = waitFor?.(url, options.signal);
+            if (deferred) return deferred;
             if (url === "/auth/me") {
                 assert.equal(options?.headers?.Authorization, undefined);
                 return response(meStatus, account);
@@ -74,6 +77,7 @@ function browser({ onlyOne = false, failRename = 0, cancelVerification = false, 
         } });
     for (const file of ["PasskeyClient.js", "Login.js"]) vm.runInContext(fs.readFileSync(path.join(pages, file), "utf8"), context, { filename: file });
     return { element, keys, calls, gets: () => gets,
+        pagehide: () => window.pagehide({ persisted: true }), pageshow: persisted => window.pageshow({ persisted }),
         setListStatus(status) { listStatus = status; },
         setAccount(fields) { Object.assign(account, fields); },
         remove: () => element("passkey-list").children[0].children.find(n => n.textContent.startsWith("削除して")).listeners.click(),
@@ -238,4 +242,36 @@ for (const listFailed of [false, true]) test(`鍵一覧の再試行で別本人�
     assert.equal(page.element("passkey-name").value, "");
     assert.match(page.element("passkey-list").children[0].children[0].textContent, /新しい鍵/);
     assert.deepEqual(page.calls.slice(before).map(c => c.url), ["/auth/me", "/auth/passkeys"]);
+});
+
+test("戻ったアカウント設定は履歴に残る一覧と編集を破棄し、遅い旧応答を新しい本人に表示しない", async () => {
+    let staleSignal, release;
+    const stale = new Promise(resolve => { release = resolve; });
+    let listReads = 0;
+    const page = browser({ waitFor(url, signal) {
+        if (url !== "/auth/passkeys" || ++listReads !== 2) return;
+        staleSignal = signal;
+        return stale;
+    } });
+    await page.settled();
+    page.rename();
+    page.element("passkey-name").value = "前のアカウントの入力";
+    const old = page.save();
+    await page.settled();
+    assert.equal(listReads, 2);
+    page.pagehide();
+    assert.equal(page.element("passkey-name-dialog").open, false);
+    assert.equal(page.element("passkey-name").value, "");
+    assert.deepEqual(page.element("passkey-list").children, []);
+    assert.equal(page.element("add-passkey").disabled, true);
+    assert.ok(staleSignal.aborted);
+    page.setAccount({ authUserId: "22222222-2222-4222-8222-222222222222", displayName: "新しい本人" });
+    page.keys.splice(0);
+    await page.pageshow(true);
+    assert.match(page.element("person").textContent, /新しい本人/);
+    assert.deepEqual(page.element("passkey-list").children, []);
+    release({ status: 200, json: async () => [{ id: "old", name: "以前の鍵", createdAtUtc: "2026-01-01T00:00:00Z" }] });
+    await old;
+    assert.deepEqual(page.element("passkey-list").children, []);
+    assert.equal(page.calls.filter(c => c.method === "PATCH").length, 1);
 });

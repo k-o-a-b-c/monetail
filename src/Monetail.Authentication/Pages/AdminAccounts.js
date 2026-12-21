@@ -1,6 +1,6 @@
 "use strict";
 (() => {
-const { normalizeSavedText, send, authenticate, signIn, readCurrentAccount, needsRecentVerification, explainForbidden } = window.AuthPasskeys;
+const { pageLifetime, normalizeSavedText, send, authenticate, signIn, readCurrentAccount, needsRecentVerification, explainForbidden } = window.AuthPasskeys;
 const el = id => document.getElementById(id);
 const labels = { invited: "招待中", unregistered: "未登録・招待なし", active: "利用中", suspended: "停止中" };
 const states = Object.keys(labels);
@@ -17,20 +17,23 @@ function compare(a, b) {
     if (left && !right) return -1;
     return (left && right ? collator.compare(left, right) : 0) || (a.authUserId < b.authUserId ? -1 : a.authUserId > b.authUserId ? 1 : 0);
 }
-async function read(path) {
-    const response = await fetch(path, { credentials: "same-origin", cache: "no-store" });
+async function read(path, signal) {
+    signal.throwIfAborted();
+    const response = await fetch(path, { credentials: "same-origin", cache: "no-store", signal });
     if (response.status !== 200) throw Object.assign(new Error(), { status: response.status });
     return response.json();
 }
-async function identity(notice) {
+async function identity(notice, signal) {
     let account;
-    try { account = await readCurrentAccount(); }
+    try { account = await readCurrentAccount(signal); }
     catch (error) {
+        if (signal.aborted) return false;
         if (error.status === 401) requireLogin(notice);
         else if (awaitingLogin) throw error;
         else discardChangedAccount("現在の認証状態を取得できません。再試行してください。");
         return false;
     }
+    if (signal.aborted) return false;
     if (draft && account.authUserId !== draft.accountId) {
         discardChangedAccount("ログイン中のアカウントが変わったため、操作を中止しました。");
         return false;
@@ -49,13 +52,15 @@ function availableModes(account) {
 function accountSummary(account) {
     return `${account.adminNote || account.displayName || "名称未設定"}（${account.authUserId}）`;
 }
-async function load() {
+async function load(signal) {
     let rows;
     try {
-        rows = await read("/admin/accounts");
+        rows = await read("/admin/accounts", signal);
+        if (signal.aborted) return false;
         if (!Array.isArray(rows) || rows.some(row => typeof row?.authUserId !== "string")) throw new Error();
     }
     catch (error) {
+        if (signal.aborted) return false;
         if (error.status === 401) {
             requireLogin(el("message"));
             return false;
@@ -140,7 +145,7 @@ function clearAccountList() {
 }
 
 function discardChangedAccount(text) {
-    draft = null;
+    clearOperation();
     if (el("operation").open) el("operation").close();
     clearAccountList();
     el("message").textContent = text;
@@ -151,7 +156,7 @@ function clearIssuedInvitation() {
 }
 function stopForPermissionLoss(notice) {
     draft = null;
-    creationOutcomeUnknown = false;
+    setCreationOutcomeUnknown(false);
     awaitingLogin = false;
     el("operation-details").hidden = true;
     el("target").textContent = "";
@@ -196,19 +201,20 @@ function showForbidden(recovery, notice) {
 }
 
 async function loginAgain() {
-    if (busy || !awaitingLogin || !draft) return;
+    const signal = pageSignal();
+    if (signal.aborted || busy || !awaitingLogin || !draft) return;
     setBusy(true);
     const notice = el("dialog-message");
     notice.textContent = "端末でパスキーを選んでログインしてください。";
     try {
-        try { await signIn(); }
+        try { await signIn(signal); }
         catch (error) {
             // 他のタブでログイン済みでも、本人と管理権限の照合を省かない。
             if (error.status !== 409) throw error;
         }
-        if (!await identity(notice)) return;
-        const rows = await load();
-        if (!rows) return;
+        if (signal.aborted || !await identity(notice, signal) || signal.aborted) return;
+        const rows = await load(signal);
+        if (signal.aborted || !rows) return;
         if (draft.id) {
             const target = rows.find(account => account.authUserId === draft.id);
             if (!target || !availableModes(target).includes(draft.mode)) {
@@ -224,11 +230,12 @@ async function loginAgain() {
         el("confirm").hidden = false;
         notice.textContent = "ログインし直しました。内容を確認して操作してください。";
     } catch (error) {
+        if (signal.aborted) return;
         clearAccountList();
         notice.textContent = error.name === "NotAllowedError" || error.name === "AbortError"
             ? "ログインを中止しました。もう一度お試しください。"
             : "ログインまたは認証状態の確認ができませんでした。もう一度お試しください。";
-    } finally { setBusy(false); }
+    } finally { if (!signal.aborted) setBusy(false); }
     if (!awaitingLogin) el("confirm").focus();
 }
 
@@ -251,16 +258,18 @@ function validateInvitation(result) {
     return result;
 }
 
-async function confirmIdentity(notice) {
+async function confirmIdentity(notice, signal) {
     notice.textContent = "端末でパスキーを選んで本人確認してください。";
     try {
-        await authenticate("/auth/reauthentication");
-        if (await identity(notice))
+        await authenticate("/auth/reauthentication", undefined, signal);
+        if (!signal.aborted && await identity(notice, signal) && !signal.aborted)
             notice.textContent = "本人確認が完了しました。入力内容を確認して操作してください。";
     } catch (error) {
-        if (error.status === 403)
-            showForbidden(await explainForbidden(draft.accountId, { admin: true }), notice);
-        else if (error.status === 401)
+        if (signal.aborted) return;
+        if (error.status === 403) {
+            const recovery = await explainForbidden(draft.accountId, { admin: true, signal });
+            if (!signal.aborted) showForbidden(recovery, notice);
+        } else if (error.status === 401)
             requireLogin(notice);
         else
             notice.textContent = error.outcomeUnknown
@@ -268,23 +277,23 @@ async function confirmIdentity(notice) {
     }
 }
 
-function sendOperation(operation, note) {
+function sendOperation(operation, note, signal) {
     const base = "/admin/accounts";
     if (operation.mode === "create") {
         operation.submission ??= { adminNote: note };
         return send(base, operation.submission, "POST", {
-            idempotencyKey: operation.requestId, readSuccess: readCreationResult
+            idempotencyKey: operation.requestId, readSuccess: readCreationResult, signal
         });
     }
 
     const target = base + "/" + encodeURIComponent(operation.id);
     if (operation.mode === "note")
-        return send(target + "/admin-note", { adminNote: note }, "PATCH", { successStatus: 204 });
+        return send(target + "/admin-note", { adminNote: note }, "PATCH", { successStatus: 204, signal });
     if (operation.mode === "cancel")
-        return send(target + "/enrollment-invitation", undefined, "DELETE", { successStatus: 204 });
+        return send(target + "/enrollment-invitation", undefined, "DELETE", { successStatus: 204, signal });
 
     return send(target + "/enrollment-invitation", undefined, "POST", {
-        successStatus: 200, readSuccess: async response => {
+        successStatus: 200, signal, readSuccess: async response => {
             const invitation = await response.json();
             if (invitation?.authUserId !== operation.id) throw new Error();
             return validateInvitation(invitation);
@@ -292,7 +301,7 @@ function sendOperation(operation, note) {
     });
 }
 
-async function completeOperation(mode, result, notice) {
+async function completeOperation(mode, result, notice, signal) {
     el("confirm").hidden = true;
     el("close").textContent = "閉じる";
     if (result?.enrollmentUrl) {
@@ -305,13 +314,14 @@ async function completeOperation(mode, result, notice) {
             : "保存しました。";
     }
     draft = null;
-    creationOutcomeUnknown = false;
-    if (!await load())
+    setCreationOutcomeUnknown(false);
+    if (!await load(signal) && !signal.aborted)
         el("message").textContent = "操作は成功しました。 " + el("message").textContent;
 }
 
 async function perform() {
-    if (busy || awaitingLogin || !draft || el("confirm").hidden) return;
+    const signal = pageSignal();
+    if (signal.aborted || busy || awaitingLogin || !draft || el("confirm").hidden) return;
     const note = el("note").value;
     const notice = el("dialog-message");
     if (!draft.submission && normalizeSavedText(note).length > 100) {
@@ -320,47 +330,48 @@ async function perform() {
     }
     setBusy(true);
     try {
-        if (!await identity(notice)) return;
+        if (!await identity(notice, signal) || signal.aborted) return;
         if (needsRecentVerification(current)) {
-            await confirmIdentity(notice);
+            await confirmIdentity(notice, signal);
             return;
         }
 
         const operation = draft;
         let result;
         try {
-            result = await sendOperation(operation, note);
+            result = await sendOperation(operation, note, signal);
         } catch (error) {
-            await handleWriteFailure(error, notice);
+            if (!signal.aborted) await handleWriteFailure(error, notice, signal);
             return;
         }
 
-        await completeOperation(operation.mode, result, notice);
+        if (!signal.aborted) await completeOperation(operation.mode, result, notice, signal);
     } finally {
-        setBusy(false);
+        if (!signal.aborted) setBusy(false);
     }
 }
 
-async function handleWriteFailure(error, notice) {
+async function handleWriteFailure(error, notice, signal) {
     const creation = draft.mode === "create";
     if (creation && !creationOutcomeUnknown && !error.outcomeUnknown)
         delete draft.submission;
     if (error.status === 403) {
-        const recovery = await explainForbidden(draft.accountId, { admin: true, recent: true });
+        const recovery = await explainForbidden(draft.accountId, { admin: true, recent: true, signal });
+        if (signal.aborted) return;
         if (recovery.reason === "verification")
-            await confirmIdentity(notice);
+            await confirmIdentity(notice, signal);
         else
             showForbidden(recovery, notice);
     } else if (error.status === 401) {
         requireLogin(notice);
     } else if (creation && error.outcomeUnknown) {
-        creationOutcomeUnknown = true;
+        setCreationOutcomeUnknown(true);
         el("confirm").textContent = "同じ内容で再試行";
         notice.textContent = "処理済みの可能性があります。同じ内容で再試行してください。";
     } else if (creation && error.status === 422 || !creation && (error.outcomeUnknown || [404, 409].includes(error.status))) {
         const unresolved = creationOutcomeUnknown || error.outcomeUnknown;
         draft = null;
-        creationOutcomeUnknown = false;
+        setCreationOutcomeUnknown(false);
         el("operation").close();
         stopList(unresolved ? "書込結果を確認できませんでした。一覧を再試行してください。"
             : "この操作は続行できません。一覧を再試行してください。");
@@ -379,35 +390,60 @@ function canCloseOperation() {
 }
 el("close").addEventListener("click", () => { if (canCloseOperation()) el("operation").close(); });
 el("operation").addEventListener("cancel", event => { if (!canCloseOperation()) event.preventDefault(); });
-el("operation").addEventListener("close", () => {
-    if (el("operation").open) return;
-    if (creationOutcomeUnknown)
-        stopList("作成結果は未確認です。一覧を再試行してください。");
+function confirmPageDeparture(event) {
+    event.preventDefault();
+}
+function setCreationOutcomeUnknown(value) {
+    if (value === creationOutcomeUnknown) return;
+    creationOutcomeUnknown = value;
+    if (value) window.addEventListener("beforeunload", confirmPageDeparture);
+    else window.removeEventListener("beforeunload", confirmPageDeparture);
+}
+function clearOperation() {
     draft = null;
-    creationOutcomeUnknown = false;
+    setCreationOutcomeUnknown(false);
     awaitingLogin = false;
     el("login-again").hidden = true;
     clearIssuedInvitation();
     el("target").textContent = "";
     el("note").value = "";
+    el("dialog-message").textContent = "";
+}
+el("operation").addEventListener("close", () => {
+    if (el("operation").open) return;
+    if (creationOutcomeUnknown)
+        stopList("作成結果は未確認です。一覧を再試行してください。");
+    clearOperation();
     setBusy(busy);
 });
 el("copy").addEventListener("click", async () => {
-    if (el("issued").hidden) return;
+    const signal = pageSignal();
+    if (signal.aborted || el("issued").hidden) return;
     try {
         await navigator.clipboard.writeText(el("invitation-url").value);
-        el("dialog-message").textContent = "コピーしました。送付先を限定してください。";
+        if (!signal.aborted) el("dialog-message").textContent = "コピーしました。送付先を限定してください。";
     }
-    catch { el("dialog-message").textContent = "コピーできませんでした。招待URLを選択してコピーしてください。"; }
+    catch { if (!signal.aborted) el("dialog-message").textContent = "コピーできませんでした。招待URLを選択してコピーしてください。"; }
 });
 el("reload").addEventListener("click", () => refresh());
 async function refresh() {
-    if (busy || awaitingLogin || el("operation").open) return;
+    const signal = pageSignal();
+    if (signal.aborted || busy || awaitingLogin || el("operation").open) return;
     setBusy(true);
     const notice = el("message");
-    try { if (await identity(notice)) await load(); }
-    catch { stopList("一覧を取得できませんでした。再試行してください。"); }
-    finally { setBusy(false); }
+    try { if (await identity(notice, signal) && !signal.aborted) await load(signal); }
+    catch { if (!signal.aborted) stopList("一覧を取得できませんでした。再試行してください。"); }
+    finally { if (!signal.aborted) setBusy(false); }
 }
+const pageSignal = pageLifetime(() => {
+    clearOperation();
+    if (el("operation").open) el("operation").close();
+    clearAccountList();
+    el("message").textContent = "現在の認証状態を確認しています。";
+    setBusy(true);
+}, () => {
+    busy = false;
+    return refresh();
+});
 refresh();
 })();

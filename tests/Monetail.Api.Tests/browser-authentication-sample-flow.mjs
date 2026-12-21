@@ -208,8 +208,72 @@ try {
     assert.equal(await evaluate("document.getElementById('accounts').rows.length"), 1, "No invitation should be created.");
     await click("close");
     await until("admin dialog closed", () => evaluate("!document.getElementById('operation').open"));
-    socket.removeEventListener("message", countInvitationPosts);
     assert.equal(invitationPosts, 0, "Signing in again must not submit the invitation.");
+
+    // Chromiumの利用者操作で新規招待を送信し、保存成功後の応答喪失を合成する。
+    await command("Page.enable");
+    await click("invite");
+    await evaluate(`(() => {
+        document.getElementById("note").value = "応答喪失のブラウザー検証";
+        const originalFetch = window.fetch;
+        window.fetch = async (path, options) => {
+            const response = await originalFetch(path, options);
+            if (path === "/admin/accounts" && options?.method === "POST" && response.status === 201) {
+                window.fetch = originalFetch;
+                throw new TypeError("Synthetic lost response after the real successful write");
+            }
+            return response;
+        };
+    })()`);
+    const point = await evaluate(`(() => {
+        const rect = document.getElementById("confirm").getBoundingClientRect();
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    })()`);
+    await command("Input.dispatchMouseEvent", { type: "mousePressed", button: "left", clickCount: 1, ...point });
+    await command("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", clickCount: 1, ...point });
+    await until("unknown invitation result", () => evaluate(
+        "document.getElementById('confirm').textContent === '同じ内容で再試行' && !document.getElementById('confirm').disabled"));
+    let pendingDialog;
+    function seeDialog(event) {
+        const data = JSON.parse(event.data);
+        if (data.method === "Page.javascriptDialogOpening") pendingDialog = data.params.type;
+    }
+    socket.addEventListener("message", seeDialog);
+    const departure = command("Page.navigate", { url: origin + "/auth/login" });
+    try {
+        await until("native departure warning", () => pendingDialog === "beforeunload");
+        await command("Page.handleJavaScriptDialog", { accept: false });
+    } finally {
+        await departure;
+        socket.removeEventListener("message", seeDialog);
+    }
+    assert.equal(await evaluate("location.pathname"), "/admin/account-management");
+    assert.equal(await evaluate("document.getElementById('note').value"), "応答喪失のブラウザー検証");
+    await click("confirm");
+    await until("same invitation replayed", () => evaluate(
+        "!document.getElementById('close').disabled && document.getElementById('accounts').rows.length === 2 && " +
+        "document.getElementById('dialog-message').textContent.includes('作成済み')"));
+    assert.equal(invitationPosts, 2, "Only the initial invitation and its explicit identical retry may be submitted.");
+    await click("close");
+    await until("completed invitation dialog closed", () => evaluate("!document.getElementById('operation').open"));
+
+    await click("invite");
+    await evaluate("document.getElementById('note').value = '履歴に引き継がない入力'; globalThis.oldAdminDocument = true;");
+    const history = await command("Page.getNavigationHistory");
+    const adminEntry = history.entries[history.currentIndex].id;
+    await openPage(origin + "/auth/login", "/auth/login", "!document.getElementById('logout').disabled");
+    await command("Page.navigateToHistoryEntry", { entryId: adminEntry });
+    await until("admin history returned safely", () => evaluate(
+        "location.pathname === '/admin/account-management' && document.readyState === 'complete' && " +
+        "document.getElementById('accounts').rows.length === 2 && !document.getElementById('invite').disabled"));
+    assert.equal(await evaluate(
+        "!document.getElementById('operation').open && document.getElementById('note').value === '' && " +
+        "document.getElementById('invitation-url').value === ''"), true);
+    const fromCache = await evaluate("globalThis.oldAdminDocument === true");
+    console.log("Browser history return: " + (fromCache ? "same document (bfcache)" : "fresh document (no bfcache)") +
+        "; dialog, note and URL cleared.");
+    assert.equal(invitationPosts, 2, "Returning from history must not submit an invitation.");
+    socket.removeEventListener("message", countInvitationPosts);
 
     await openPage(origin + "/auth/login", "/auth/login",
         "!document.getElementById('logout').hidden && !document.getElementById('logout').disabled");

@@ -9,7 +9,7 @@ const row = (authUserId, registrationStatus = "active", adminNote = null, displa
 const flush = () => new Promise(setImmediate);
 
 // 製品のDOM操作・共通WebAuthn/CSRF処理を実行し、端末とHTTPだけを合成する。
-async function browser(rows = [], { stale = false } = {}) {
+async function browser(rows = [], { stale = false, waitFor } = {}) {
     const elements = new Map(), all = [], calls = [], copies = [];
     let count = 0, getCount = 0, failure = 0, loseResponse = false, cancel = false, uuid = 0;
     let allowClose = true, invalidCreationResponse;
@@ -29,20 +29,24 @@ async function browser(rows = [], { stale = false } = {}) {
     for (const id of ["invite", "reload", "confirm", "close", "login-again", "copy"]) el(id).tag = "button";
     el("login-again").hidden = true;
     const window = { isSecureContext: true, PublicKeyCredential,
-        confirm(message) { closePrompts.push(message); return allowClose; } };
+        confirm(message) { closePrompts.push(message); return allowClose; },
+        addEventListener(name, action) { this[name] = action; },
+        removeEventListener(name, action) { if (this[name] === action) delete this[name]; } };
     for (const key of ["localStorage", "sessionStorage"]) Object.defineProperty(window, key, { get() { throw new Error("storage forbidden"); } });
     Object.defineProperty(document, "cookie", { get() { throw new Error("cookie forbidden"); }, set() { throw new Error("cookie forbidden"); } });
     const context = vm.createContext({ window, document, navigator: {
         credentials: { async get() { getCount++; if (cancel) throw { name: "NotAllowedError" }; return assertionCredential(); } },
         clipboard: { async writeText(value) { copies.push(value); } } },
         crypto: { randomUUID() { return `11111111-1111-4111-8111-${String(++uuid).padStart(12, "0")}`; } },
-        URL, URLSearchParams, Intl, Date, Uint8Array, atob, btoa,
+        URL, URLSearchParams, Intl, Date, Uint8Array, atob, btoa, AbortController,
         location: { origin: "https://monetail.example.test", search: "", assign() { throw new Error("unexpected navigation"); } },
         async fetch(endpoint, options = {}) {
             const body = options.body ? JSON.parse(options.body) : undefined;
             const key = options.headers?.["Idempotency-Key"];
             calls.push({ endpoint, method: options.method || "GET", body, key, rawBody: options.body });
             const response = (status, data) => ({ status, ok: status >= 200 && status < 300, json: async () => data });
+            const deferred = waitFor?.(endpoint, options);
+            if (deferred) return deferred;
             if (endpoint === "/auth/csrf") return response(200, { token: "csrf" });
             if (endpoint === "/auth/me") {
                 assert.equal(options.headers?.Authorization, undefined);
@@ -98,6 +102,12 @@ async function browser(rows = [], { stale = false } = {}) {
     for (const file of ["PasskeyClient.js", "AdminAccounts.js"]) vm.runInContext(fs.readFileSync(path.join(pages, file), "utf8"), context, { filename: file });
     await flush();
     return { el, calls, copies, rows, closePrompts, count: () => count, getCount: () => getCount,
+        pagehide: () => window.pagehide({ persisted: true }), pageshow: persisted => window.pageshow({ persisted }),
+        departureWarning() {
+            let warned = false;
+            window.beforeunload?.({ preventDefault() { warned = true; } });
+            return warned;
+        },
         open: () => el("invite").listeners.click(), submit: () => el("operation-form").listeners.submit({ preventDefault() {} }),
         loginAgain: () => el("login-again").listeners.click(),
         signInAs(account) { loginAccount = account; },
@@ -590,4 +600,91 @@ for (const previousUnknown of [false, true]) test(`確定503でも先行する�
     assert.equal(page.el("dialog-message").textContent.includes("未確定"), previousUnknown);
     assert.equal(page.calls.filter(c => c.endpoint === "/admin/accounts" && c.method === "GET").length, 1);
     assert.equal(new Set(page.calls.filter(c => c.key).map(c => c.key)).size, 1);
+});
+
+test("ブラウザー標準の離脱確認は新規招待の結果不明中だけ有効で、取消なら再送情報を保持する", async () => {
+    const page = await browser();
+    page.open();
+    page.el("note").value = "失いたくない入力";
+    assert.equal(page.departureWarning(), false);
+    page.loseResponse();
+    await page.submit();
+    assert.equal(page.departureWarning(), true);
+    assert.equal(page.el("operation").open, true);
+    assert.equal(page.el("note").value, "失いたくない入力");
+    await page.submit();
+    const posts = page.calls.filter(c => c.method === "POST" && c.endpoint === "/admin/accounts");
+    assert.equal(posts.length, 2);
+    assert.equal(posts[0].key, posts[1].key);
+    assert.equal(posts[0].rawBody, posts[1].rawBody);
+    assert.equal(page.count(), 1);
+    assert.equal(page.departureWarning(), false);
+});
+
+test("履歴復帰で表示済み招待URL・ダイアログ・一覧を破棄し、現在の権限を確認する", async () => {
+    const page = await browser();
+    page.open();
+    await page.submit();
+    assert.equal(page.el("invitation-url").value, url);
+    assert.equal(page.departureWarning(), false);
+    page.pagehide();
+    assert.equal(page.el("operation").open, false);
+    assert.equal(page.el("invitation-url").value, "");
+    assert.deepEqual(page.el("accounts").children, []);
+    await page.el("copy").listeners.click();
+    assert.deepEqual(page.copies, []);
+    page.setIdentity(200, { isGlobalAdmin: false });
+    const length = page.calls.length;
+    await page.pageshow(true);
+    assert.deepEqual(page.calls.slice(length).map(c => c.endpoint), ["/auth/me"]);
+    assert.equal(page.el("invite").disabled, true);
+    assert.equal(page.count(), 1);
+});
+
+test("離脱で結果不明の招待を破棄し、復帰で再送せず新規操作には新しい要求IDを使う", async () => {
+    const page = await browser();
+    page.open();
+    page.el("note").value = "旧入力";
+    page.loseResponse();
+    await page.submit();
+    assert.equal(page.departureWarning(), true);
+    page.pagehide();
+    assert.equal(page.departureWarning(), false);
+    assert.equal(page.el("note").value, "");
+    await page.pageshow(true);
+    assert.equal(page.count(), 1);
+    assert.equal(page.el("operation").open, false);
+    page.open();
+    await page.submit();
+    const posts = page.calls.filter(c => c.method === "POST" && c.endpoint === "/admin/accounts");
+    assert.equal(posts.length, 2);
+    assert.notEqual(posts[0].key, posts[1].key);
+    assert.equal(page.count(), 2);
+});
+
+test("通信中の離脱はブラウザー離脱確認を追加せず、古い発行応答を後から表示しない", async () => {
+    let ready, release, staleSignal;
+    const entered = new Promise(resolve => { ready = resolve; });
+    const wait = new Promise(resolve => { release = resolve; });
+    const page = await browser([], { waitFor(endpoint, options) {
+        if (endpoint !== "/admin/accounts" || options.method !== "POST") return;
+        staleSignal = options.signal;
+        ready();
+        return wait;
+    } });
+    page.open();
+    const pending = page.submit();
+    await entered;
+    assert.equal(page.departureWarning(), false);
+    page.pagehide();
+    assert.ok(staleSignal.aborted);
+    await page.pageshow(true);
+    release({ status: 201, ok: true, json: async () => ({
+        authUserId: "11111111-1111-4111-8111-111111111111", enrollmentUrl: url, expiresAtUtc: "2027-01-01T00:00:00Z"
+    }) });
+    await pending;
+    assert.equal(page.el("invitation-url").value, "");
+    assert.equal(page.el("operation").open, false);
+    assert.equal(page.departureWarning(), false);
+    assert.equal(page.calls.filter(c => c.method === "POST" && c.endpoint === "/admin/accounts").length, 1);
 });
