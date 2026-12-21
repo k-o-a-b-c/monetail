@@ -303,6 +303,33 @@ try {
         "!document.getElementById('operation').open && document.getElementById('invitation-url').value === '' && " +
         "document.getElementById('invitation-expiration').textContent === ''"));
 
+    const invitationRow = "Array.from(document.getElementById('accounts').rows).find(row => row.cells[1].textContent === " +
+        "'期限表示のブラウザー検証')";
+    const rowAction = (row, label) => "Array.from((" + row + ").querySelectorAll('button')).find(button => button.textContent === " +
+        JSON.stringify(label) + ")";
+    const enter = async () => {
+        await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+        await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+    };
+    await evaluate(rowAction(invitationRow, "取消") + ".focus()");
+    await enter();
+    assert.match(await evaluate("document.getElementById('dialog-title').textContent"), /取り消す/);
+    await evaluate("document.getElementById('confirm').focus()");
+    await enter();
+    await until("cancelled invitation restores focus to the same account", () => evaluate(
+        "!document.getElementById('operation').open && !document.getElementById('reload').disabled && " +
+        "document.activeElement === " + rowAction(invitationRow, "再発行")));
+
+    await evaluate(rowAction(invitationRow, "メモ編集") + ".focus()");
+    await enter();
+    assert.match(await evaluate("document.getElementById('dialog-title').textContent"), /メモを編集/);
+    await evaluate("document.getElementById('note').value = 'メモ編集後のフォーカス検証'; document.getElementById('confirm').focus()");
+    await enter();
+    const editedRow = invitationRow.replace("期限表示のブラウザー検証", "メモ編集後のフォーカス検証");
+    await until("saved note restores focus to the edited account", () => evaluate(
+        "!document.getElementById('operation').open && !document.getElementById('reload').disabled && " +
+        "document.activeElement === " + rowAction(editedRow, "メモ編集")));
+
     await click("invite");
     await evaluate("document.getElementById('note').value = '履歴に引き継がない入力'; globalThis.oldAdminDocument = true;");
     const history = await command("Page.getNavigationHistory");

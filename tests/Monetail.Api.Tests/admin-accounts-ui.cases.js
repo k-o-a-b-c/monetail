@@ -22,20 +22,32 @@ async function browser(rows = [], { stale = false, waitFor } = {}) {
     const created = new Map();
     let current = { authUserId: "11111111-1111-4111-8111-333333333333", expiresAtUtc: "2030-01-01T00:00:00Z", displayName: "管理者", isGlobalAdmin: true, verifiedAtUtc: new Date(Date.now() - (stale ? 360000 : 0)).toISOString() };
     let knownStoreFailure, recovery, meStatus = 200, listFailure, loseRoleOnVerification = false, loginAccount;
+    const body = {};
+    let activeElement = body;
     function element(tag = "div") {
         const item = { tag, value: "", textContent: "", hidden: false, disabled: false, children: [], listeners: {},
             addEventListener(event, action) { this.listeners[event] = action; }, append(child) { this.children.push(child); },
-            replaceChildren() { this.children = []; }, focus() { this.focused = !this.disabled; }, showModal() { this.open = true; },
+            replaceChildren() { this.children = []; },
+            focus() {
+                this.focused = !this.disabled;
+                if (this.focused) activeElement = this;
+            },
+            showModal() {
+                this.previousFocus = activeElement;
+                this.open = true;
+            },
             close(value) {
                 if (value !== undefined) this.returnValue = value;
                 this.open = false;
+                activeElement = this.previousFocus?.disabled ? body : this.previousFocus ?? body;
                 this.listeners.close?.();
             } };
         Object.defineProperty(item, "innerHTML", { set() { throw new Error("HTML injection forbidden"); } });
         all.push(item); return item;
     }
     const el = id => { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); };
-    const document = { getElementById: el, createElement: element, querySelectorAll: () => all.filter(e => e.tag === "button") };
+    const document = { body, get activeElement() { return activeElement; }, hasFocus: () => true,
+        getElementById: el, createElement: element, querySelectorAll: () => all.filter(e => e.tag === "button") };
     for (const id of ["invite", "reload", "confirm", "close", "login-again", "copy"]) el(id).tag = "button";
     el("login-again").hidden = true;
     const window = { isSecureContext: true, PublicKeyCredential,
@@ -122,7 +134,7 @@ async function browser(rows = [], { stale = false, waitFor } = {}) {
         return el("accounts").children.find(tr => tr.children[0].textContent === (model.displayName ?? "—") &&
             tr.children[1].textContent === (model.adminNote ?? "—"));
     };
-    return { el, calls, copies, rows, displayedRow, count: () => count, getCount: () => getCount,
+    return { el, calls, copies, rows, displayedRow, focused: () => document.activeElement, count: () => count, getCount: () => getCount,
         pagehide: () => window.pagehide({ persisted: true }), pageshow: persisted => window.pageshow({ persisted }),
         departureWarning() {
             let warned = false;
@@ -533,13 +545,14 @@ for (const status of [401, 403]) test(`管理一覧の拒否は追加の本人�
     assert.equal(page.el("invite").disabled, true);
 });
 
-test("書込成功後の一覧再取得が401なら旧一覧を消し、書込の成功表示を保持する", async () => {
+for (const status of [401, 403]) test(`書込成功後の一覧再取得の拒否は成功表示を保ち設定への導線にフォーカスする：${status}`, async () => {
     const page = await browser([row("target", "active", "元のメモ")]);
     page.action("target", "メモ編集");
     page.el("note").value = "更新後のメモ";
-    page.failList(401);
+    page.failList(status);
     await page.submit();
-    assert.equal(page.el("message").textContent.includes("ログインが失効"), true);
+    assert.match(page.el("message").textContent, status === 401 ? /ログインが失効/ : /一覧を取得できません/);
+    assert.equal(page.focused(), page.el("account-settings"));
     assert.equal(page.el("accounts").children.length, 0);
     assert.equal(page.el("invite").disabled, true);
     assert.match(page.el("message").textContent, /メモを保存しました/);
@@ -561,10 +574,40 @@ test("取消成功後の一覧取得に失敗しても明示再試行では一�
     assert.match(page.el("message").textContent, /招待を取り消しました.*一覧を取得できません/);
     assert.equal(page.el("invite").disabled, true);
     assert.equal(page.el("operation").open, false);
+    assert.equal(page.focused(), page.el("reload"));
     page.failList(0);
     await page.reload();
     assert.deepEqual(listAndCancel(), ["GET", "DELETE", "GET", "GET"]);
     assert.equal(page.el("invite").disabled, false);
+});
+
+for (const [action, next] of [["メモ編集", "メモ編集"], ["取消", "再発行"]]) test(`成功後の一覧で同じ対象にフォーカスを戻す：${action}`, async () => {
+    const page = await browser([row("other", "invited"), row("target", "invited", "対象")]);
+    const actions = () => page.displayedRow("target").children.at(-1).children;
+    const before = actions().find(button => button.textContent === action);
+    page.action("target", action);
+    await page.submit();
+    const after = actions().find(button => button.textContent === next);
+    assert.notEqual(after, before);
+    assert.equal(after.disabled, false);
+    assert.equal(page.focused(), after);
+});
+
+test("書込後の一覧取得が遅くても、先に移したフォーカスを奪わない", async () => {
+    let resolveList;
+    const page = await browser([row("target", "invited")], { waitFor(endpoint, options) {
+        if (endpoint === "/admin/accounts" && !options.method && resolveList !== undefined)
+            return new Promise(resolve => { resolveList = resolve; });
+    } });
+    page.action("target", "メモ編集");
+    resolveList = null;
+    const save = page.submit();
+    await flush();
+    assert.equal(page.el("operation").open, false);
+    page.el("account-settings").focus();
+    resolveList({ status: 200, json: async () => page.rows });
+    await save;
+    assert.equal(page.focused(), page.el("account-settings"));
 });
 
 for (const reissue of [false, true]) for (const status of [401, 403, 503]) {
@@ -759,6 +802,19 @@ for (const [label, bad] of [
     await page.reload();
     assert.equal(page.el("accounts").children.length, 2);
     assert.equal(page.el("invite").disabled, false);
+});
+
+test("停止中の空白名は受理し、型不正と利用中の空白名は採用しない", async () => {
+    const rows = [row("other"), row("target", "suspended", "対象", "　 ")];
+    const page = await browser(rows);
+    assert.equal(page.el("accounts").children.length, 2);
+    assert.equal(page.displayedRow("target").children[3].textContent, "停止中");
+    rows[1].displayName = null;
+    await page.reload();
+    assert.equal(page.el("accounts").children.length, 0);
+    Object.assign(rows[1], { registrationStatus: "active", isEnabled: true, displayName: "　 " });
+    await page.reload();
+    assert.equal(page.el("accounts").children.length, 0);
 });
 
 for (const state of ["invited", "active", "missing", "read failed"]) test(`同一作成再送後は最新の対象だけ案内する：${state}`, async () => {

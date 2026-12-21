@@ -68,7 +68,8 @@ function validAccountRow(row) {
     const state = row.registrationStatus;
     const registered = state === "active" || state === "suspended";
     return row.isEnabled === (state === "active") &&
-        (registered ? typeof row.displayName === "string" && /\P{White_Space}/u.test(row.displayName) : row.displayName === null) &&
+        (registered ? typeof row.displayName === "string" && (state !== "active" || /\P{White_Space}/u.test(row.displayName))
+            : row.displayName === null) &&
         (state === "invited" ? isUtcDateTime(row.invitationExpiresAtUtc) : row.invitationExpiresAtUtc === null);
 }
 
@@ -76,28 +77,29 @@ function localDateTime(value) {
     return new Date(value).toLocaleString();
 }
 
-async function load(signal, createdId) {
+async function load(signal, { createdId, operation } = {}) {
     let rows;
     try {
         rows = await read("/admin/accounts", signal);
-        if (signal.aborted) return false;
+        if (signal.aborted) return {};
         if (!Array.isArray(rows) || rows.some(row => !validAccountRow(row)) ||
             new Set(rows.map(row => row.authUserId)).size !== rows.length)
             throw new Error();
     }
     catch (error) {
-        if (signal.aborted) return false;
+        if (signal.aborted) return {};
         if (error.status === 401) {
             requireLogin(el("message"));
-            return false;
+            return { status: 401 };
         }
         if (error.status === 403 && !el("issued").hidden) {
             clearIssuedInvitation();
             el("dialog-message").textContent = "招待は発行済みです。管理権限を確認できないためURLを非表示にしました。";
         }
         stopList("一覧を取得できませんでした。再試行してください。");
-        return false;
+        return { status: error.status };
     }
+    let focusButton;
     el("accounts").replaceChildren();
     for (const account of rows.sort(compare)) {
         const row = document.createElement("tr");
@@ -116,6 +118,7 @@ async function load(signal, createdId) {
             button.textContent = { reissue: "再発行", cancel: "取消", note: "メモ編集" }[mode];
             button.disabled = busy;
             button.addEventListener("click", () => open(mode, account));
+            if (account.authUserId === operation?.id && (!focusButton || mode === operation.mode)) focusButton = button;
             actions.append(button);
         }
         row.append(actions);
@@ -124,7 +127,7 @@ async function load(signal, createdId) {
     listAvailable = true;
     el("reload").textContent = "再読み込み";
     el("message").textContent = `${rows.length}件のアカウント`;
-    return rows;
+    return { rows, focusButton };
 }
 function setBusy(value) {
     busy = value;
@@ -249,7 +252,7 @@ async function loginAgain() {
             if (error.status !== 409) throw error;
         }
         if (signal.aborted || !await identity(notice, signal) || signal.aborted) return;
-        const rows = await load(signal);
+        const { rows } = await load(signal);
         if (signal.aborted || !rows) return;
         if (draft.id) {
             const target = rows.find(account => account.authUserId === draft.id);
@@ -334,7 +337,8 @@ function sendOperation(operation, note, signal) {
     });
 }
 
-async function completeOperation(mode, result, notice, signal) {
+async function completeOperation(operation, result, notice, signal) {
+    const { mode } = operation;
     draft = null;
     setCreationOutcomeUnknown(false);
     const replay = mode === "create" && result.enrollmentUrl === null;
@@ -357,14 +361,11 @@ async function completeOperation(mode, result, notice, signal) {
         }
     }
 
-    const rows = await load(signal, returnedId);
+    const { rows, focusButton, status } = await load(signal, { createdId: returnedId, operation: success ? operation : undefined });
     if (signal.aborted) return;
-    if (!rows) {
-        el("message").textContent = (success || "操作は成功しました。") + " " + el("message").textContent;
-        return;
-    }
-    if (success) el("message").textContent = success + " " + el("message").textContent;
-    const account = replay && rows.find(row => row.authUserId === returnedId);
+    if (success || !rows) el("message").textContent = (success || "操作は成功しました。") + " " + el("message").textContent;
+    if (success) return status === 401 || status === 403 ? el("account-settings") : focusButton ?? el("reload");
+    const account = replay && rows?.find(row => row.authUserId === returnedId);
     if (account && availableModes(account).includes("reissue"))
         notice.textContent += " 一覧でこのアカウントの［再発行］を選べます。";
 }
@@ -382,6 +383,7 @@ async function perform() {
         return;
     }
     setBusy(true);
+    let focusAfter;
     try {
         if (!await identity(notice, signal) || signal.aborted) return;
         if (needsRecentVerification(current)) {
@@ -398,10 +400,13 @@ async function perform() {
             return;
         }
 
-        if (!signal.aborted) await completeOperation(operation.mode, result, notice, signal);
+        if (!signal.aborted) focusAfter = await completeOperation(operation, result, notice, signal);
     } finally {
         if (!signal.aborted) {
             setBusy(false);
+            // 一覧の置換でフォーカス先が消えたときだけ、次に操作できる場所へ移す。
+            if (focusAfter && !operationDialog.open && !discardDialog.open && document.hasFocus() && document.activeElement === document.body)
+                focusAfter.focus();
             if (operationDialog.open && !noteError.hidden && !awaitingLogin) noteInput.focus();
         }
     }
