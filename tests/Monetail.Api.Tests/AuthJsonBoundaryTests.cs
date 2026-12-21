@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -185,7 +186,13 @@ public sealed class AuthJsonBoundaryTests
     [InlineData("passkeys", 1, HttpStatusCode.InternalServerError)]
     [InlineData("enrollment", 10, HttpStatusCode.InternalServerError)]
     [InlineData("self-registration", 11, HttpStatusCode.InternalServerError)]
+    [InlineData("login", 11, HttpStatusCode.InternalServerError)]
+    [InlineData("reauthentication", 11, HttpStatusCode.InternalServerError)]
+    [InlineData("passkeys", 5, HttpStatusCode.ServiceUnavailable)]
+    [InlineData("enrollment", 6, HttpStatusCode.ServiceUnavailable)]
+    [InlineData("self-registration", 5, HttpStatusCode.ServiceUnavailable)]
     [InlineData("login", null, HttpStatusCode.InternalServerError)]
+    [InlineData("enrollment", null, HttpStatusCode.InternalServerError)]
     public async Task FailureDuringIdentityCredentialReadConsumesChallengeWithoutChangingDatabase(
         string purpose, int? sqliteCode, HttpStatusCode status)
     {
@@ -509,6 +516,68 @@ public sealed class AuthJsonBoundaryTests
         public override Task<IList<UserPasskeyInfo>> GetPasskeysAsync(AuthUser user) => fault.Armed
             ? throw new ArgumentOutOfRangeException(nameof(user), ListingManagerFault.Diagnostic)
             : base.GetPasskeysAsync(user);
+    }
+
+    [Theory]
+    [InlineData("healthy", HttpStatusCode.NoContent)]
+    [InlineData("wrong-challenge", HttpStatusCode.BadRequest)]
+    [InlineData("opaque-key", HttpStatusCode.BadRequest)]
+    [InlineData("empty-key", HttpStatusCode.InternalServerError)]
+    [InlineData("empty-key-wrong-challenge", HttpStatusCode.InternalServerError)]
+    [InlineData("malformed-storage", HttpStatusCode.InternalServerError)]
+    public async Task KestrelKeepsIdentityRejectionsSeparateFromKnownStoredKeyFailures(string scenario, HttpStatusCode expected)
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        await using var hosting = app.NewFactory().WithWebHostBuilder(builder =>
+            builder.UseSetting("Passkeys:TrustedProxies:0", "127.0.0.1"));
+        using var client = CreateForwardedKestrelClient(hosting);
+        var csrfCookie = await FetchKestrelCsrfCookieAsync(client);
+        client.DefaultRequestHeaders.Add("Cookie", csrfCookie);
+        using var begin = await client.PostAsJsonAsync("/auth/login/options", new { });
+        Assert.Equal(HttpStatusCode.OK, begin.StatusCode);
+        var options = await begin.Content.ReadFromJsonAsync<JsonElement>();
+        var challengeCookie = Assert.Single(begin.Headers.GetValues("Set-Cookie")).Split(';')[0];
+        client.DefaultRequestHeaders.Remove("Cookie");
+        client.DefaultRequestHeaders.Add("Cookie", csrfCookie + "; " + challengeCookie);
+
+        var target = Convert.ToHexString(app.CredentialId);
+        if (scenario is "empty-key" or "empty-key-wrong-challenge" or "opaque-key")
+        {
+            await using var scope = app.Factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<ApiDbContext>();
+            var stored = await db.UserPasskeys.SingleAsync(key => key.UserId == app.UserId);
+            stored.Data.PublicKey = scenario == "opaque-key" ? [1] : [];
+            await db.SaveChangesAsync();
+        }
+        if (scenario == "malformed-storage")
+            app.Database.Execute($"UPDATE AspNetUserPasskeys SET Data=json_set(Data,'$.PublicKey',json('{{}}')) WHERE hex(CredentialId)='{target}'");
+
+        // JSON形式は正しいが元のオプションとは異なるチャレンジで、Identityの不一致を検証する。
+        var assertionOptions = options;
+        if (scenario is "wrong-challenge" or "empty-key-wrong-challenge")
+        {
+            var different = WebEncoders.Base64UrlDecode(options.GetProperty("challenge").GetString()!);
+            different[0] ^= 1;
+            assertionOptions = JsonSerializer.SerializeToElement(new { challenge = WebEncoders.Base64UrlEncode(different) });
+        }
+        var credential = app.Assertion(assertionOptions);
+        var before = app.Database.Snapshot();
+        using var response = await client.PostAsJsonAsync("/auth/login/verify", new { credential });
+        Assert.Equal(expected, response.StatusCode);
+        if (expected == HttpStatusCode.NoContent)
+        {
+            Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions"));
+            return;
+        }
+
+        var problem = await AssertProblemAsync(response, expected);
+        Assert.DoesNotContain("PublicKey", problem.GetRawText());
+        Assert.DoesNotContain("AspNetUserPasskeys", problem.GetRawText());
+        Assert.DoesNotContain(target, problem.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(before, app.Database.Snapshot());
+        using var replay = await client.PostAsJsonAsync("/auth/login/verify", new { credential });
+        await AssertProblemAsync(replay, HttpStatusCode.BadRequest);
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     private static HttpClient CreateForwardedKestrelClient(WebApplicationFactory<Program> hosting)
