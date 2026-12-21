@@ -46,12 +46,14 @@ public sealed class AuthJsonBoundaryTests
         var accepted = await AuthJson.ReadAsync<Dictionary<string, string>>(http);
         Assert.Equal("example", accepted["name"]);
         Assert.Equal(limit, acceptedBody.Position);
+        await http.Request.BodyReader.CompleteAsync();
 
         using var oversizedBody = new MemoryStream(Encoding.UTF8.GetBytes(json.PadRight(limit + 1)));
         http.Request.Body = oversizedBody;
         var rejected = await Assert.ThrowsAsync<AuthInputException>(() => AuthJson.ReadAsync<Dictionary<string, string>>(http));
         Assert.Equal(StatusCodes.Status413PayloadTooLarge, rejected.BoundaryStatus);
         Assert.Equal(limit + 1, oversizedBody.Position);
+        await http.Request.BodyReader.CompleteAsync();
     }
 
     [Theory]
@@ -59,29 +61,27 @@ public sealed class AuthJsonBoundaryTests
     [InlineData(false)]
     public async Task ShortJsonDoesNotAllocateTheFullRequestLimit(bool knownLength)
     {
-        var http = new DefaultHttpContext();
-        http.Request.ContentType = "application/json";
-        using var body = new MemoryStream(Encoding.UTF8.GetBytes("{\"name\":\"example\"}"));
-        http.Request.Body = body;
-        http.Request.ContentLength = knownLength ? body.Length : null;
-
-        // 同期完了するメモリストリームで、実際のReadAsyncを同じスレッドで計測する。
-        for (var i = 0; i < 32; i++)
+        var json = Encoding.UTF8.GetBytes("{\"name\":\"example\"}");
+        // BodyReaderは要求単位。完了済みのパイプを別要求の測定に使い回さない。
+        async Task ReadOnceAsync()
         {
-            body.Position = 0;
+            var http = new DefaultHttpContext();
+            http.Request.ContentType = "application/json";
+            using var body = new MemoryStream(json);
+            http.Request.Body = body;
+            http.Request.ContentLength = knownLength ? body.Length : null;
             var read = AuthJson.ReadAsync<Dictionary<string, string>>(http);
             Assert.True(read.IsCompletedSuccessfully);
             await read;
+            await http.Request.BodyReader.CompleteAsync();
         }
+
+        for (var i = 0; i < 32; i++)
+            await ReadOnceAsync();
         const int repetitions = 32;
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < repetitions; i++)
-        {
-            body.Position = 0;
-            var read = AuthJson.ReadAsync<Dictionary<string, string>>(http);
-            Assert.True(read.IsCompletedSuccessfully);
-            await read;
-        }
+            await ReadOnceAsync();
         var bytesPerRequest = (GC.GetAllocatedBytesForCurrentThread() - before) / repetitions;
         Assert.True(bytesPerRequest < 16 * 1024, $"1要求の割当バイト数: {bytesPerRequest}");
     }
@@ -447,9 +447,10 @@ public sealed class AuthJsonBoundaryTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task KestrelRejectsAnOversizedVerificationWithoutConsumingTheChallenge(bool chunked)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task KestrelRejectsAnOversizedVerificationWithoutConsumingTheChallenge(bool chunked, bool malformed)
     {
         await using var app = await LoginTestApp.CreateAsync();
         await using var hosting = app.NewFactory().WithWebHostBuilder(builder =>
@@ -462,13 +463,14 @@ public sealed class AuthJsonBoundaryTests
         client.DefaultRequestHeaders.Add("Cookie", csrfCookie + "; " + candidate.Cookie);
         var before = app.Database.Snapshot();
 
-        // 正常なJSONの直後の空白で上限を1バイト超える。既知長とHTTP/1.1のチャンク転送を確認する。
+        // 通常のJSONと、先頭で構文不正が分かる本文の両方で、受信上限が先に判定される。
         const int limit = 65_536;
         var json = JsonSerializer.Serialize(new { credential = candidate.Credential });
+        var oversizedJson = (malformed ? "!" : json).PadRight(limit + 1);
         using var oversized = new HttpRequestMessage(HttpMethod.Post, "/auth/login/verify")
         {
             Version = HttpVersion.Version11,
-            Content = new StringContent(json.PadRight(limit + 1), Encoding.UTF8, "application/json")
+            Content = new StringContent(oversizedJson, Encoding.UTF8, "application/json")
         };
         oversized.Headers.TransferEncodingChunked = chunked;
         using var rejected = await client.SendAsync(oversized);
