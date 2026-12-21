@@ -5,7 +5,7 @@ namespace Monetail.Authentication;
 
 /// <summary>登録リンクの対象へパスキーを登録し、成功時だけ利用可能にする。</summary>
 internal sealed class PasskeyEnrollmentService(AuthDbContext context, UserManager<AuthUser> users,
-    IPasskeyHandler<AuthUser> passkeys, TimeProvider time,
+    IPasskeyHandler<AuthUser> passkeys, PasskeyReadQueries reads, TimeProvider time,
     ILogger<PasskeyEnrollmentService> logger)
 {
     /// <summary>有効な登録リンクの対象に固定した、端末向けの作成オプションを発行する。</summary>
@@ -62,7 +62,7 @@ internal sealed class PasskeyEnrollmentService(AuthDbContext context, UserManage
     {
         var user = await context.Users.AsNoTracking().SingleOrDefaultAsync(row => row.Id == code.AuthUserId, token);
         if (user is null || user.IsEnabled || !AuthAccountId.IsStored(user.Id) ||
-            (await users.GetPasskeysAsync(user)).Count > 0) return null;
+            await reads.AnyAsync(user, token)) return null;
         var eligible = code.Purpose == EnrollmentCode.RecoveryPurpose
             ? !string.IsNullOrWhiteSpace(user.DisplayName) : user.DisplayName is null;
         return eligible ? user : null;

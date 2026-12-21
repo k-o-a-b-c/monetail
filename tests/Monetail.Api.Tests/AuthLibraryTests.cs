@@ -6,12 +6,15 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Monetail.Api.Features.Monetail.Ledgers;
 using Monetail.Api.Persistence;
 using Monetail.Authentication;
@@ -25,6 +28,102 @@ namespace Monetail.Api.Tests;
 
 public sealed class AuthLibraryTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StandardStoreUsesTheHostsPasskeyReadModel(bool useView)
+    {
+        using var database = new AuthDatabaseFixture(createFile: false);
+        var services = new ServiceCollection();
+        if (useView)
+            services.AddDbContext<AuthDbContext, ViewKeyAuthDbContext>(options => options.UseSqlite(database.ConnectionString));
+        else
+            services.AddDbContext<AuthDbContext, FilteredKeyAuthDbContext>(options => options.UseSqlite(database.ConnectionString));
+        services.AddAuthenticationStores();
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+        var token = TestContext.Current.CancellationToken;
+        await db.Database.EnsureCreatedAsync(token);
+        if (useView)
+        {
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE VIEW host_passkey_read AS
+                SELECT "CredentialId", "UserId", json_set("Data", '$.Name', 'ビューの名前') AS "Data"
+                FROM "AspNetUserPasskeys"
+                WHERE "Data" ->> 'Name' <> '対象外'
+                """, token);
+        }
+        var user = new AuthUser { UserName = "read-model-test", DisplayName = "合成利用者" };
+        db.Users.Add(user);
+        db.UserPasskeys.AddRange(MakeKey(1, "可視"), MakeKey(2, "対象外"));
+        await db.SaveChangesAsync(token);
+        db.ChangeTracker.Clear();
+
+        var store = Assert.IsType<AuthUserStore>(scope.ServiceProvider.GetRequiredService<IUserStore<AuthUser>>());
+        Assert.Same(db, store.Context);
+        var reads = scope.ServiceProvider.GetRequiredService<PasskeyReadQueries>();
+        Assert.Equal(useView ? "ビューの名前" : "可視", Assert.Single(await reads.ListAsync(user, token)).Name);
+        Assert.Equal(1, await reads.CountAsync(user, token));
+        Assert.True(await reads.AnyAsync(user, token));
+
+        IdentityUserPasskey<string> MakeKey(byte id, string name) => new()
+        {
+            CredentialId = [id], UserId = user.Id,
+            Data = new IdentityPasskeyData
+            {
+                Name = name, CreatedAt = DateTimeOffset.UnixEpoch, PublicKey = [],
+                AttestationObject = [], ClientDataJson = []
+            }
+        };
+    }
+
+    private sealed class FilteredKeyAuthDbContext(DbContextOptions<FilteredKeyAuthDbContext> options) : AuthDbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder builder)
+        {
+            base.OnModelCreating(builder);
+            builder.Entity<IdentityUserPasskey<string>>().HasQueryFilter(key => key.Data.Name != "対象外");
+        }
+    }
+
+    private sealed class ViewKeyAuthDbContext(DbContextOptions<ViewKeyAuthDbContext> options) : AuthDbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder builder)
+        {
+            base.OnModelCreating(builder);
+            builder.Entity<IdentityUserPasskey<string>>().ToTable("AspNetUserPasskeys").ToView("host_passkey_read");
+        }
+    }
+
+    [Fact]
+    public async Task ExplicitUserStoreRegistrationKeepsItsOwnPasskeyReads()
+    {
+        using var database = new AuthDatabaseFixture(createFile: false);
+        var services = new ServiceCollection();
+        services.AddDbContext<AuthDbContext, FilteredKeyAuthDbContext>(options => options.UseSqlite(database.ConnectionString));
+        services.AddScoped<IUserStore<AuthUser>, CustomPasskeyStore>();
+        services.AddAuthenticationStores();
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        Assert.IsType<CustomPasskeyStore>(scope.ServiceProvider.GetRequiredService<IUserStore<AuthUser>>());
+        var reads = scope.ServiceProvider.GetRequiredService<PasskeyReadQueries>();
+        var token = TestContext.Current.CancellationToken;
+        var user = new AuthUser { UserName = "custom-store-test", DisplayName = "合成利用者" };
+
+        // EF側のDBは初期化していない。直接照会せず、独自ストアの応答を採用する。
+        Assert.Empty(await reads.ListAsync(user, token));
+        Assert.Equal(0, await reads.CountAsync(user, token));
+        Assert.False(await reads.AnyAsync(user, token));
+    }
+
+    private sealed class CustomPasskeyStore(AuthDbContext db, IdentityErrorDescriber errors)
+        : UserStore<AuthUser, IdentityRole, AuthDbContext>(db, errors)
+    {
+        public override Task<IList<UserPasskeyInfo>> GetPasskeysAsync(AuthUser user, CancellationToken cancellationToken) =>
+            Task.FromResult<IList<UserPasskeyInfo>>([]);
+    }
+
     [Fact]
     public void CurrentSessionAccessorReturnsTheValidatedSession()
     {
@@ -223,16 +322,17 @@ public sealed class AuthLibraryTests
     }
 
     [Theory]
-    [InlineData(true, true, null, true)]
-    [InlineData(false, true, null, true)]
-    [InlineData(true, false, null, true)]
-    [InlineData(true, false, "InvitationOnly", true)]
-    [InlineData(false, false, "Public", true)]
-    [InlineData(true, false, null, false)]
-    [InlineData(true, false, "Public", false)]
-    [InlineData(false, false, "Public", false)]
+    [InlineData(true, true, null, true, false)]
+    [InlineData(false, true, null, true, false)]
+    [InlineData(true, false, null, true, false)]
+    [InlineData(true, false, "InvitationOnly", true, false)]
+    [InlineData(false, false, "Public", true, false)]
+    [InlineData(true, false, null, false, false)]
+    [InlineData(true, false, "Public", false, false)]
+    [InlineData(false, false, "Public", false, false)]
+    [InlineData(true, false, null, true, true)]
     public async Task AuthenticationRunsInAHostWithItsOwnIdentityAndNoBusinessModel(bool useDefaultLoginPage,
-        bool useDesktopOAuth, string? customRegistrationMode, bool useDefaultAccountManagementPage)
+        bool useDesktopOAuth, string? customRegistrationMode, bool useDefaultAccountManagementPage, bool customUserManager)
     {
         foreach (var library in new[] { typeof(AuthDbContext).Assembly, typeof(AuthenticationConnection).Assembly })
         {
@@ -268,6 +368,8 @@ public sealed class AuthLibraryTests
             builder.Services.AddAuthenticationWeb(builder.Configuration, application);
         else
             builder.Services.AddAuthenticationWeb(builder.Configuration, application, enableDesktopOAuth: false);
+        if (customUserManager)
+            builder.Services.AddScoped<UserManager<AuthUser>, CustomPasskeyUserManager>();
         await using var app = builder.Build();
         const int hostRequestBodyLimit = 32;
         app.MapAuthenticationWeb(mapDefaultEnrollmentPages: customRegistrationMode is null,
@@ -448,6 +550,21 @@ public sealed class AuthLibraryTests
         Assert.Equal(invite.AuthUserId.ToLowerInvariant(), account.GetProperty("authUserId").GetString());
         Assert.Equal(displayName, account.GetProperty("displayName").GetString());
         Assert.True(account.GetProperty("isGlobalAdmin").GetBoolean());
+        using var listed = await client.GetAsync("/auth/passkeys", cancellation);
+        Assert.Equal(HttpStatusCode.OK, listed.StatusCode);
+        var listedKey = Assert.Single((await listed.Content.ReadFromJsonAsync<JsonElement>(cancellation)).EnumerateArray());
+        Assert.Equal(WebEncoders.Base64UrlEncode(credentialId), listedKey.GetProperty("id").GetString());
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var manager = scope.ServiceProvider.GetRequiredService<UserManager<AuthUser>>();
+            Assert.Equal(customUserManager ? typeof(CustomPasskeyUserManager) : typeof(UserManager<AuthUser>), manager.GetType());
+            var user = (await manager.FindByIdAsync(invite.AuthUserId))!;
+            var store = Assert.IsAssignableFrom<IUserPasskeyStore<AuthUser>>(scope.ServiceProvider.GetRequiredService<IUserStore<AuthUser>>());
+            var storedKey = Assert.Single(await store.GetPasskeysAsync(user, cancellation));
+            Assert.NotEqual(CustomPasskeyUserManager.DisplayName, storedKey.Name);
+            Assert.Equal(customUserManager ? CustomPasskeyUserManager.DisplayName : storedKey.Name,
+                listedKey.GetProperty("name").GetString());
+        }
         using var adminList = await client.GetAsync("/admin/accounts", cancellation);
         Assert.Equal(HttpStatusCode.OK, adminList.StatusCode);
         var adminPageStatus = useDefaultAccountManagementPage ? HttpStatusCode.OK : HttpStatusCode.NotFound;
@@ -590,6 +707,24 @@ public sealed class AuthLibraryTests
     {
         public byte[] Protect(byte[] plaintext) => protector.Protect(plaintext);
         public byte[] Unprotect(byte[] ciphertext) => protector.Unprotect(ciphertext);
+    }
+
+    private sealed class CustomPasskeyUserManager(
+        IUserStore<AuthUser> store, IOptions<IdentityOptions> options, IPasswordHasher<AuthUser> passwordHasher,
+        IEnumerable<IUserValidator<AuthUser>> userValidators, IEnumerable<IPasswordValidator<AuthUser>> passwordValidators,
+        ILookupNormalizer keyNormalizer, IdentityErrorDescriber errors, IServiceProvider services,
+        ILogger<UserManager<AuthUser>> logger)
+        : UserManager<AuthUser>(store, options, passwordHasher, userValidators, passwordValidators, keyNormalizer, errors, services, logger)
+    {
+        internal const string DisplayName = "カスタムの表示名";
+
+        public override async Task<IList<UserPasskeyInfo>> GetPasskeysAsync(AuthUser user)
+        {
+            var passkeys = await base.GetPasskeysAsync(user);
+            foreach (var passkey in passkeys)
+                passkey.Name = DisplayName;
+            return passkeys;
+        }
     }
 
     private sealed class StandaloneAuthDbContext(DbContextOptions<StandaloneAuthDbContext> options) : AuthDbContext(options);

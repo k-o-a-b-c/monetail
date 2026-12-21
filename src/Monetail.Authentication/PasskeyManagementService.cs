@@ -15,7 +15,7 @@ internal enum PasskeyRenameResult { Renamed, NotFound, AuthenticationChanged }
 /// <summary>現在の本人のパスキーを一覧・追加・名前変更・削除し、削除時は全セッションを失効させる。</summary>
 internal sealed class PasskeyManagementService(AuthDbContext context, UserManager<AuthUser> users,
     IPasskeyHandler<AuthUser> passkeys, TimeProvider time,
-    SessionValidator validator, SessionService sessions,
+    SessionValidator validator, SessionService sessions, PasskeyReadQueries reads,
     ILogger<PasskeyManagementService> logger, IUserStore<AuthUser> store)
 {
     internal const int MaximumPasskeys = 20;
@@ -24,10 +24,7 @@ internal sealed class PasskeyManagementService(AuthDbContext context, UserManage
     public async Task<PasskeySummary[]> ListAsync(CurrentSession current, CancellationToken token)
     {
         var user = await context.Users.AsNoTracking().SingleAsync(row => row.Id == current.Session.AuthUserId, token);
-        return (await users.GetPasskeysAsync(user))
-            .Select(key => new PasskeySummary(WebEncoders.Base64UrlEncode(key.CredentialId),
-                key.Name ?? throw new InvalidOperationException("保存済みのパスキー名が不正です。"), key.CreatedAt.ToUniversalTime()))
-            .OrderBy(key => key.CreatedAtUtc).ThenBy(key => key.Id, StringComparer.Ordinal).ToArray();
+        return await reads.ListAsync(user, token);
     }
 
     /// <summary>直近に確認した本人とセッションへ、新しいパスキーの作成を結び付ける。</summary>
@@ -35,7 +32,7 @@ internal sealed class PasskeyManagementService(AuthDbContext context, UserManage
     {
         var user = await FindRecentUserAsync(current, token);
         if (user is null) return (new(PasskeyStatus.Forbidden), null);
-        if ((await users.GetPasskeysAsync(user)).Count >= MaximumPasskeys) return (new(PasskeyStatus.LimitReached), null);
+        if (await reads.CountAsync(user, token) >= MaximumPasskeys) return (new(PasskeyStatus.LimitReached), null);
         var options = await passkeys.MakeRegistrationOptionsAsync(user.Id, user.DisplayName!, http);
         if (options.AttestationState is null) return (new(PasskeyStatus.Forbidden), null);
         return (new(PasskeyStatus.Succeeded, options.CreationOptionsJson),
@@ -54,7 +51,7 @@ internal sealed class PasskeyManagementService(AuthDbContext context, UserManage
         if (user is null) return new(PasskeyStatus.Forbidden);
         var result = await passkeys.VerifyRegistrationCredentialAsync(http, credentialJson, challenge.AttestationState);
         if (!result.Succeeded || result.UserEntity.Id != user.Id || expiresAt <= time.GetUtcNow()) return new(PasskeyStatus.Invalid);
-        if ((await users.GetPasskeysAsync(user)).Count >= MaximumPasskeys) return new(PasskeyStatus.LimitReached);
+        if (await reads.CountAsync(user, token) >= MaximumPasskeys) return new(PasskeyStatus.LimitReached);
         result.Passkey.Name = PasskeyNames.ForVerifiedRegistration(result.Passkey);
         (await users.AddOrUpdatePasskeyAsync(user, result.Passkey)).RequireSuccess("パスキーを保存できません。");
         if (expiresAt <= time.GetUtcNow()) return new(PasskeyStatus.Invalid);

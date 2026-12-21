@@ -315,10 +315,10 @@ public partial class DesktopOAuthTests
         await AssertEmptyStatusAsync(limited, 429);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
 
-        // 稼働中に認証の読取先が失われた場合も、圧縮形式の拒否より503を優先する。
+        // 稼働中に認証の読取先が失われた場合も、圧縮形式の拒否より500を優先する。
         app.Database.Execute("ALTER TABLE auth_sessions RENAME TO unavailable_sessions");
         using var unavailable = await SendBodyCodingAsync(native, HttpMethod.Get, "/ledgers", "*;q=0", EncodedContent([1]));
-        await AssertEmptyStatusAsync(unavailable, 503);
+        await AssertEmptyStatusAsync(unavailable, 500);
     }
 
     [Fact]

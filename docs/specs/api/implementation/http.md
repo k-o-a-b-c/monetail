@@ -52,7 +52,7 @@
 
 正本は[認証共通契約](../auth/security.md#401応答の認証ヘッダー)。
 
-- **工程2-Aで対応済み**。認証の受付時に、Cookie・Bearer両対応の保護APIは `WWW-Authenticate` に `Bearer` または `Bearer error="invalid_token"` を返す。業務APIの受付時認証も同じチャレンジを使う。空のAuthorizationや未対応方式からCookieに切り替えず、通常の権限不足403・認証DB障害503と区別する。Cookie専用経路とOAuthにはそれぞれの契約を適用する。[認証実装台帳](auth.md#auth-implementation) · [工程2-Aの検証](https://github.com/k-o-a-b-c/monetail/blob/9c038730291e5d946b5fe93ad518c5190c7ae143/tests/README.md#認証apiの共通http境界工程2-a)
+- **工程2-Aで対応済み**。認証の受付時に、Cookie・Bearer両対応の保護APIは `WWW-Authenticate` に `Bearer` または `Bearer error="invalid_token"` を返す。業務APIの受付時認証も同じチャレンジを使う。空のAuthorizationや未対応方式からCookieに切り替えず、通常の権限不足403・認証障害500／503と区別する。Cookie専用経路とOAuthにはそれぞれの契約を適用する。[認証実装台帳](auth.md#auth-implementation) · [工程2-Aの検証](https://github.com/k-o-a-b-c/monetail/blob/9c038730291e5d946b5fe93ad518c5190c7ae143/tests/README.md#認証apiの共通http境界工程2-a)
 - **業務処理中の未対応差分**。`LedgerApiSupport.RequireLoginAsync` の `authentication_changed` や、`LedgerEndpoints` の処理中の `Results.Unauthorized()` は、受付時の認証チャレンジを経由しない。これらは[業務APIの認証・認可の単純化](#業務apiの認証認可の単純化dec-362363利用者確認済み)で、セッション・アカウントの再検証を受付時に集約する際に整理する。その工程で残る401を棚卸しし、本文の有無にかかわらず所定のヘッダーが付くこととClientの認証復帰を検証する。
 
 ### 405のAllowヘッダー（DEC-417）
@@ -73,9 +73,9 @@
 
 ### 429・503のRetry-After（DEC-421）
 
-業務APIの正本は[共通HTTP契約](../common/http.md#retry-after)・[共通再送](../common/retries.md#clientの再送通信失敗)。現行 `LedgerRateLimits` は標準の固定窓を使用し、`Retry-After` の付与は未対応。書込・参照それぞれの枠での残り秒数の切り上げ、本文なし429での付与、保存先・認証DB障害503での非付与、既存の制限・非変更・明示再試行を検証する。
+業務APIの正本は[共通HTTP契約](../common/http.md#retry-after)・[共通再送](../common/retries.md#clientの再送通信失敗)。現行 `LedgerRateLimits` は標準の固定窓を使用し、`Retry-After` の付与は未対応。書込・参照それぞれの枠での残り秒数の切り上げ、本文なし429での付与、業務保存障害503・認証障害500／503での非付与、既存の制限・非変更・明示再試行を検証する。
 
-[認証共通契約](../auth/security.md#retry-after)のDEC-465は対応済み。工程2-AでOAuth認可・交換を含む認証共通IP枠に、工程2-Cで自己登録開始の追加IP枠（DEC-455）に付与した。両枠は独立し、`AuthenticationAttemptLimiter` が標準の拒否メタデータから残り秒数を切り上げる。チャレンジ容量超過429・保存先障害503には付与しない。[認証の実装・検証](auth.md#auth-implementation)を参照する。
+[認証共通契約](../auth/security.md#retry-after)のDEC-465は対応済み。工程2-AでOAuth認可・交換を含む認証共通IP枠に、工程2-Cで自己登録開始の追加IP枠（DEC-455）に付与した。両枠は独立し、`AuthenticationAttemptLimiter` が標準の拒否メタデータから残り秒数を切り上げる。チャレンジ容量超過429・認証障害500／503には付与しない。[認証の実装・検証](auth.md#auth-implementation)を参照する。
 
 ### DELETE要求のクエリ化（DEC-422）
 

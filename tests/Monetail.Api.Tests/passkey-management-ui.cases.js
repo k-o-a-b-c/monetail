@@ -149,7 +149,7 @@ for (const [label, state, closes] of [
     assert.equal(page.gets(), 0);
 });
 
-for (const status of [400, 401, 404, 503]) test(`名前保存の拒否・結果不明からの復旧:${status}`, async () => {
+for (const status of [400, 401, 404, 500, 503]) test(`名前保存の拒否・結果不明からの復旧:${status}`, async () => {
     const page = browser({ failRename: status }); await page.settled(); page.rename(); page.element("passkey-name").value = "未保存";
     await page.save();
     assert.equal(page.element("passkey-name").value, status === 400 ? "未保存" : "");
@@ -157,7 +157,7 @@ for (const status of [400, 401, 404, 503]) test(`名前保存の拒否・結果�
     assert.equal(page.calls.filter(c => c.method === "PATCH").length, 1);
     assert.equal(page.keys[0].name, "Windows Hello");
     assert.equal(page.calls.filter(c => c.url === "/auth/passkeys").length, 1);
-    if (status === 404 || status === 503) {
+    if (status === 404 || status === 500 || status === 503) {
         assert.equal(page.element("retry").hidden, false);
         const before = page.calls.length;
         await page.element("retry").listeners.click();

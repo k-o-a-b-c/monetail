@@ -14,7 +14,7 @@
 - 認可は各操作に必要な条件を一度ずつ確認する。対象データの所属・所有者等による個別権限は対象取得時に確認する。参照・自動補完ともに確認済みの参加・ロール・本人対応・個別権限を使用し、応答直前の再確認は行わない。認可確認後の他要求による変更だけを理由に応答を変更せず、次の要求で新しい状態を確認する。
 - 書込の認可・整合性は[更新版・原子性](concurrency.md)に従う。
 - 既存の全失効コマンドに家計簿参照を追加しない。
-- 業務APIは共通HTTP境界に従う。家計簿に依存しない共通税区分・税率履歴の認証・認可は[共通税区分・税率履歴API](../features/tax-rates.md)に従う。ログイン、固定HTTPS・ホスト検証、[共通のセキュリティヘッダー](../auth/security.md#webセキュリティヘッダー)、認証／保存障害時503を適用する。POST・PATCH・PUT・DELETEには本文64 KiB上限を適用する。本文不要のGETにはMonetail独自の64 KiB上限を追加せず、非圧縮本文の未読処理・HTTPサーバー側の制限は[共通の本文契約](validation.md#jsonクエリ)と標準処理に従う。Cookie認証のPOST・PATCH・PUT・DELETEでは[標準クロスオリジンCSRF保護とCSRFトークン検証](../auth/security.md#httpsorigincsrf)を適用する。有効なBearer認証の業務API要求はCookie用の両検証の対象外とする。認証方式ごとの詳細は[セッション保護](../auth/security.md)・[Windows認証](../../../architecture/windows-authentication.md)に従う。GETは追加の本人再確認を要求しない。認証APIの既存のIP単位の回数制限は維持する。
+- 業務APIは共通HTTP境界に従う。家計簿に依存しない共通税区分・税率履歴の認証・認可は[共通税区分・税率履歴API](../features/tax-rates.md)に従う。ログイン、固定HTTPS・ホスト検証、[共通のセキュリティヘッダー](../auth/security.md#webセキュリティヘッダー)、受付時の認証障害は[認証共通区分](../auth/security.md#検証順序とエラー応答)に従い500または503、業務処理の保存先障害は503とする。POST・PATCH・PUT・DELETEには本文64 KiB上限を適用する。本文不要のGETにはMonetail独自の64 KiB上限を追加せず、非圧縮本文の未読処理・HTTPサーバー側の制限は[共通の本文契約](validation.md#jsonクエリ)と標準処理に従う。Cookie認証のPOST・PATCH・PUT・DELETEでは[標準クロスオリジンCSRF保護とCSRFトークン検証](../auth/security.md#httpsorigincsrf)を適用する。有効なBearer認証の業務API要求はCookie用の両検証の対象外とする。認証方式ごとの詳細は[セッション保護](../auth/security.md)・[Windows認証](../../../architecture/windows-authentication.md)に従う。GETは追加の本人再確認を要求しない。認証APIの既存のIP単位の回数制限は維持する。
 
 ### PATCHの対応形式通知
 
@@ -95,4 +95,4 @@ JSON本文の形式は[共通入力・検証](validation.md)に従う。圧縮�
 
 ### Retry-After
 
-業務APIの回数制限による429応答では、[RFC 6585 §4](https://www.rfc-editor.org/rfc/rfc6585.html#section-4)・[RFC 9110 §10.2.3](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3)に従い、該当する回数枠の制限解除までの残り時間を秒単位の非負整数（端数切り上げ）で `Retry-After` ヘッダーに返す。本文を省略する場合も付与する。保存先障害・認証DB障害による503では復旧時期が不明なため付与しない。既存の制限値・回数枠・認証固有の契約は維持する。Clientの再試行は[共通再送](retries.md#clientの再送通信失敗)に従う。
+業務APIの回数制限による429応答では、[RFC 6585 §4](https://www.rfc-editor.org/rfc/rfc6585.html#section-4)・[RFC 9110 §10.2.3](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3)に従い、該当する回数枠の制限解除までの残り時間を秒単位の非負整数（端数切り上げ）で `Retry-After` ヘッダーに返す。本文を省略する場合も付与する。業務処理の保存先障害による503や認証障害による500・503には付与しない。既存の制限値・回数枠・認証固有の契約は維持する。Clientの再試行は[共通再送](retries.md#clientの再送通信失敗)に従う。

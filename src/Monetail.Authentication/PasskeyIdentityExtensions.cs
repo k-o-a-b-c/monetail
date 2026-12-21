@@ -22,7 +22,7 @@ internal static class PasskeyIdentityExtensions
             CredentialJson = credentialJson,
             AttestationState = attestationState
         });
-        RethrowDatabaseFailure(result.Failure);
+        RethrowServerFailure(result.Failure);
         return result;
     }
 
@@ -35,14 +35,16 @@ internal static class PasskeyIdentityExtensions
             CredentialJson = credentialJson,
             AssertionState = assertionState
         });
-        RethrowDatabaseFailure(result.Failure);
+        RethrowServerFailure(result.Failure);
         return result;
     }
 
-    private static void RethrowDatabaseFailure(PasskeyException? failure)
+    private static void RethrowServerFailure(PasskeyException? failure)
     {
-        // Identityは検証中の例外を失敗結果に包む。既知のDB障害だけを既存の503境界へ戻す。
-        if (failure?.InnerException is { } cause && AuthStoreFailure.IsDatabaseFailure(cause))
+        if (failure?.InnerException is not { } cause) return;
+        // 標準の検証失敗にも内部例外がある。発生源が明らかな保存障害と取消だけを復元する。
+        if (cause is OperationCanceledException or AuthUserStore.StoredPasskeyFailure ||
+            AuthStoreFailure.IsDatabaseFailure(cause))
             ExceptionDispatchInfo.Throw(cause);
     }
 }

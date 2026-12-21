@@ -202,7 +202,7 @@ public sealed class SelfRegistrationTests
             app.Database.Execute($"CREATE TRIGGER fail_registration {operation} BEGIN SELECT RAISE(ABORT,'synthetic failure'); END");
         var before = app.Database.Snapshot();
         using var response = await VerifyAsync(client, PasskeyEnrollmentTests.Credential(options));
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
         Assert.Equal(before, app.Database.Snapshot());
         AssertEmpty(app);
         using var reused = await VerifyAsync(client, PasskeyEnrollmentTests.Credential(options));
@@ -467,6 +467,10 @@ public sealed class SelfRegistrationTests
         using var retry = await VerifyAsync(client, PasskeyEnrollmentTests.Credential(options));
         Assert.Equal(HttpStatusCode.BadRequest, retry.StatusCode);
         AssertEmpty(app);
+
+        var fresh = await BeginAsync(client);
+        using var registered = await VerifyAsync(client, PasskeyEnrollmentTests.Credential(fresh));
+        Assert.Equal(HttpStatusCode.NoContent, registered.StatusCode);
     }
 
     private static void AssertEmpty(SelfRegistrationTestApp app)

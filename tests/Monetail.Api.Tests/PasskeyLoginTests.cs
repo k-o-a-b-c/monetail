@@ -212,7 +212,7 @@ public class PasskeyLoginTests
     [InlineData("revoked", HttpStatusCode.Unauthorized)]
     [InlineData("expired", HttpStatusCode.Unauthorized)]
     [InlineData("disabled", HttpStatusCode.Unauthorized)]
-    [InlineData("store", HttpStatusCode.ServiceUnavailable)]
+    [InlineData("store", HttpStatusCode.InternalServerError)]
     public async Task EveryProtectedRequestChecksLiveDatabaseState(string change, HttpStatusCode expected)
     {
         await using var app = await LoginTestApp.CreateAsync();
@@ -228,6 +228,12 @@ public class PasskeyLoginTests
         using var response = await client.GetAsync("/auth/me");
         Assert.Equal(expected, response.StatusCode);
         Assert.Null(response.Headers.Location);
+        if (change == "store")
+        {
+            Assert.Empty(response.Headers.WwwAuthenticate);
+            Assert.Equal("no-store", response.Headers.CacheControl!.ToString());
+            Assert.Empty(await response.Content.ReadAsStringAsync());
+        }
     }
 
     [Fact]
@@ -304,7 +310,7 @@ public class PasskeyLoginTests
         using var client = app.Client();
         var options = await app.BeginAsync(client);
         using var response = await app.VerifyAsync(client, app.Assertion(options, count: 1));
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
         Assert.Equal(before, app.Database.Snapshot());
         app.Database.Execute("DROP TRIGGER fail_login");
         await app.LoginAsync(client, count: 1);
@@ -515,7 +521,7 @@ public class PasskeyLoginTests
         await app.LoginWithCsrfAsync(client);
         app.Database.Execute("CREATE TRIGGER fail_logout BEFORE UPDATE ON auth_sessions BEGIN SELECT RAISE(ABORT,'injected'); END");
         using var failed = await client.PostAsJsonAsync("/auth/logout", new { });
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
+        Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
         Assert.False(failed.Headers.Contains("Set-Cookie"));
         using var me = await client.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.OK, me.StatusCode);

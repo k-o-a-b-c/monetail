@@ -300,7 +300,7 @@ public class AdminAccountCreationTests
         var before = app.Database.Snapshot();
         var request = Guid.NewGuid();
         using var failed = await CreateAsync(admin, request);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
+        Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
         Assert.DoesNotContain("synthetic-private-error", await failed.Content.ReadAsStringAsync());
         Assert.Equal(before, app.Database.Snapshot());
         app.Database.Execute("DROP TRIGGER reject_creation");
@@ -473,7 +473,7 @@ public class AdminAccountCreationTests
             await scope.ServiceProvider.GetRequiredService<ApiDbContext>().Database.ExecuteSqlRawAsync("DROP TABLE auth_account_creation_requests");
         var before = app.Database.Snapshot();
         using var result = await CreateAsync(admin, Guid.NewGuid());
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, result.StatusCode);
+        Assert.Equal(HttpStatusCode.InternalServerError, result.StatusCode);
         Assert.Equal(before, app.Database.Snapshot());
         Assert.DoesNotContain("auth_account_creation_requests", app.Database.Tables());
     }

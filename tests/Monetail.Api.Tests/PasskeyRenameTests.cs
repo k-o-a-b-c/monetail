@@ -127,7 +127,7 @@ public sealed class PasskeyRenameTests(ITestOutputHelper output)
         await using var app = await LoginTestApp.CreateAsync(); using var client = app.Client(); await app.LoginAsync(client); await LoginTestApp.CsrfAsync(client);
         app.Database.Execute("CREATE TRIGGER fail_name BEFORE UPDATE ON AspNetUserPasskeys BEGIN SELECT RAISE(ABORT,'injected'); END");
         var before = app.Database.Snapshot(app.Database.Tables());
-        using var failed = await RenameAsync(client, app.CredentialId, "変更"); Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
+        using var failed = await RenameAsync(client, app.CredentialId, "変更"); Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables())); app.Database.Execute("DROP TRIGGER fail_name");
         // ログインの2回と失敗の1回を含む既存20回/IP枠を共有する。
         for (var i = 0; i < 17; i++) { using var result = await RenameAsync(client, app.CredentialId, "変更"); Assert.Equal(HttpStatusCode.NoContent, result.StatusCode); }
