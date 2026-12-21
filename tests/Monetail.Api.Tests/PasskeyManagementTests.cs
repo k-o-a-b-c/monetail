@@ -26,7 +26,7 @@ public class PasskeyManagementTests(ITestOutputHelper output)
         var other = await app.AddAccountAsync();
         using var anonymous = app.Client();
         using var denied = await anonymous.GetAsync("/auth/passkeys");
-        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
         using var client = app.Client();
         await app.LoginAsync(client);
         app.Time.Advance(TimeSpan.FromMinutes(6));
@@ -226,9 +226,9 @@ public class PasskeyManagementTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData("disabled", HttpStatusCode.Forbidden)]
-    [InlineData("revoked", HttpStatusCode.Forbidden)]
-    [InlineData("expired", HttpStatusCode.Forbidden)]
+    [InlineData("disabled", HttpStatusCode.Unauthorized)]
+    [InlineData("revoked", HttpStatusCode.Unauthorized)]
+    [InlineData("expired", HttpStatusCode.Unauthorized)]
     [InlineData("stale", HttpStatusCode.Forbidden)]
     [InlineData("store", HttpStatusCode.InternalServerError)]
     public async Task PendingAdditionRechecksLiveIdentityAndSession(string change, HttpStatusCode expected)
@@ -473,7 +473,7 @@ public class PasskeyManagementTests(ITestOutputHelper output)
 
         using var anonymous = app.Client();
         using var noLogin = await SendAsync(anonymous);
-        Assert.Equal(HttpStatusCode.Forbidden, noLogin.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, noLogin.StatusCode);
         using var client = app.Client();
         await app.LoginAsync(client);
         var before = app.Database.Snapshot();

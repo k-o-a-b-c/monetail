@@ -31,7 +31,7 @@ public sealed class WebAdminAccountTests
     }
 
     [Theory]
-    [InlineData("anonymous", 403)]
+    [InlineData("anonymous", 401)]
     [InlineData("ordinary", 403)]
     [InlineData("admin", 200)]
     public async Task HtmlScriptAndListRequireCurrentGlobalAdminWithoutRecentVerification(string actor, int status)
@@ -46,6 +46,8 @@ public sealed class WebAdminAccountTests
             using var response = await client.GetAsync(path);
             Assert.Equal((HttpStatusCode)status, response.StatusCode);
             Assert.Equal("no-store", response.Headers.CacheControl!.ToString());
+            Assert.Empty(response.Headers.WwwAuthenticate);
+            Assert.Null(response.Headers.Location);
             if (status != 200) Assert.DoesNotContain("<dialog", await response.Content.ReadAsStringAsync());
         }
         if (actor != "anonymous")
@@ -154,7 +156,7 @@ public sealed class WebAdminAccountTests
     }
 
     [Theory]
-    [InlineData("anonymous", 403)]
+    [InlineData("anonymous", 401)]
     [InlineData("ordinary", 403)]
     [InlineData("stale", 403)]
     [InlineData("csrf", 400)]

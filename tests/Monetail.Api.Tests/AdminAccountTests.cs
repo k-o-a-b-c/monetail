@@ -100,7 +100,7 @@ public class AdminAccountTests
 
         using var anonymous = app.Client();
         using var noLogin = await SendAsync(anonymous);
-        Assert.Equal(HttpStatusCode.Forbidden, noLogin.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, noLogin.StatusCode);
 
         using var ordinary = app.Client();
         var options = await app.BeginAsync(ordinary);
@@ -161,9 +161,9 @@ public class AdminAccountTests
     }
 
     [Theory]
-    [InlineData("disabled", HttpStatusCode.Forbidden)]
-    [InlineData("revoked", HttpStatusCode.Forbidden)]
-    [InlineData("expired", HttpStatusCode.Forbidden)]
+    [InlineData("disabled", HttpStatusCode.Unauthorized)]
+    [InlineData("revoked", HttpStatusCode.Unauthorized)]
+    [InlineData("expired", HttpStatusCode.Unauthorized)]
     [InlineData("store", HttpStatusCode.InternalServerError)]
     public async Task LiveSessionFailuresRefuseTheListWithoutWritingData(string change, HttpStatusCode expected)
     {

@@ -389,6 +389,37 @@ public sealed class AuthJsonBoundaryTests
     }
 
     [Fact]
+    public async Task KestrelSeparatesCookieAuthenticationAndPermissionRejections()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        await using var hosting = app.NewFactory().WithWebHostBuilder(builder =>
+            builder.UseSetting("Passkeys:TrustedProxies:0", "127.0.0.1"));
+        using var client = CreateForwardedKestrelClient(hosting);
+        using var anonymous = await client.GetAsync("/admin/accounts");
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        Assert.Empty(anonymous.Headers.WwwAuthenticate);
+        Assert.Null(anonymous.Headers.Location);
+        Assert.Empty(await anonymous.Content.ReadAsByteArrayAsync());
+
+        using var browser = app.Client();
+        await app.LoginAsync(browser);
+        client.DefaultRequestHeaders.Add("Cookie", app.SessionCookie.Split(';')[0]);
+        app.Database.Execute("DELETE FROM AspNetUserRoles");
+        var before = app.Database.Snapshot();
+        using var denied = await client.GetAsync("/admin/accounts");
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        using var ownKeys = await client.GetAsync("/auth/passkeys");
+        Assert.Equal(HttpStatusCode.OK, ownKeys.StatusCode);
+        Assert.Equal(before, app.Database.Snapshot());
+
+        app.Database.Execute("UPDATE auth_sessions SET revoked_at_utc=created_at_utc");
+        using var revoked = await client.GetAsync("/auth/passkeys");
+        Assert.Equal(HttpStatusCode.Unauthorized, revoked.StatusCode);
+        Assert.Empty(revoked.Headers.WwwAuthenticate);
+        Assert.Null(revoked.Headers.Location);
+    }
+
+    [Fact]
     public async Task KestrelAcceptsBodyFreeLogoutWithoutReadingAnUnknownLengthBody()
     {
         await using var app = await LoginTestApp.CreateAsync();

@@ -251,13 +251,13 @@ public class AdminEnrollmentCodeReissueTests
     }
 
     [Theory]
-    [InlineData("anonymous", HttpStatusCode.Forbidden)]
+    [InlineData("anonymous", HttpStatusCode.Unauthorized)]
     [InlineData("role", HttpStatusCode.Forbidden)]
     [InlineData("stale", HttpStatusCode.Forbidden)]
     [InlineData("future", HttpStatusCode.Forbidden)]
-    [InlineData("disabled", HttpStatusCode.Forbidden)]
-    [InlineData("revoked", HttpStatusCode.Forbidden)]
-    [InlineData("expired", HttpStatusCode.Forbidden)]
+    [InlineData("disabled", HttpStatusCode.Unauthorized)]
+    [InlineData("revoked", HttpStatusCode.Unauthorized)]
+    [InlineData("expired", HttpStatusCode.Unauthorized)]
     public async Task InvalidCallerCannotReissue(string change, HttpStatusCode expected)
     {
         await using var app = await LoginTestApp.CreateAsync();

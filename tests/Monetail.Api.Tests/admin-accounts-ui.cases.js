@@ -472,11 +472,13 @@ test("作業を中止すると失効中の入力を破棄し、再訪しても�
     assert.equal(page.count(), 0);
 });
 
-test("管理一覧の403は本人情報を再確認し、失効時に旧一覧を表示しない", async () => {
+for (const status of [401, 403]) test(`管理一覧の拒否は追加の本人照会をせず旧一覧を消す:${status}`, async () => {
     const page = await browser([row("target")]);
-    page.failList(403, 401);
+    const before = page.calls.length;
+    page.failList(status);
     await page.reload();
-    assert.ok(page.el("message").textContent.includes("ログインが失効"));
+    assert.deepEqual(page.calls.slice(before).map(call => call.endpoint), ["/auth/me", "/admin/accounts"]);
+    assert.match(page.el("message").textContent, status === 401 ? /ログインが失効/ : /一覧を取得できませんでした/);
     assert.equal(page.el("accounts").children.length, 0);
     assert.equal(page.el("invite").disabled, true);
 });

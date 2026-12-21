@@ -117,6 +117,22 @@ test("最後のパスキーも名前変更可能で、現在名を初期表示�
     assert.equal(call.url, "/auth/passkeys/first-key"); assert.equal(page.element("passkey-name-dialog").open, false);
     assert.equal(page.gets(), 0);
 });
+for (const status of [401, 403]) test(`保存後の鍵一覧の拒否は追加の本人照会・再送をしない:${status}`, async () => {
+    const page = browser();
+    await page.settled();
+    page.rename();
+    page.element("passkey-name").value = "新しい名前";
+    page.setListStatus(status);
+    const before = page.calls.length;
+    await page.save();
+    const calls = page.calls.slice(before);
+    assert.equal(calls.filter(call => call.url === "/auth/me").length, 1);
+    assert.equal(calls.filter(call => call.method === "PATCH").length, 1);
+    assert.equal(page.element("passkey-list").children.length, 0);
+    assert.equal(page.element("retry").hidden, status === 401);
+    assert.equal(page.keys[0].name, "新しい名前");
+});
+
 for (const value of ["  ", "あ".repeat(101), "😀".repeat(51)]) test(`名前不正は送信せず入力保持:${value.length}`, async () => {
     const page = browser(); await page.settled(); page.rename(); page.element("passkey-name").value = value;
     await page.save(); assert.ok(page.element("passkey-name-message").textContent.includes("100文字"));

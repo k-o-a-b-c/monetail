@@ -113,11 +113,6 @@ async function refreshPasskeys(success = "") {
             signedOut(success || "ログインしてください。");
             return;
         }
-        if (response.status === 403) {
-            const recovery = await explainForbidden(accountId);
-            if (applyAccountFailure(recovery, message)) return;
-            throw new Error();
-        }
         if (response.status !== 200) throw new Error();
         const keys = await response.json();
         if (!Array.isArray(keys) || keys.some(key => typeof key?.id !== "string" ||
