@@ -517,16 +517,34 @@ test("取消成功後の一覧取得に失敗しても明示再試行では一�
     assert.equal(page.el("invite").disabled, false);
 });
 
-test("招待の成功直後に失効したら発行済みと通知してリンクを破棄する", async () => {
-    const page = await browser();
-    page.open(); page.failList(401);
-    await page.submit();
-    assert.equal(page.count(), 1);
-    assert.match(page.el("dialog-message").textContent, /招待は発行済み/);
-    assert.equal(page.el("issued").hidden, true);
-    assert.equal(page.el("invitation-url").value, "");
-    assert.equal(page.el("accounts").children.length, 0);
-});
+for (const reissue of [false, true]) for (const status of [401, 403, 503]) {
+    test(`招待の成功直後の一覧拒否で結果を区別する:${reissue ? "再発行" : "新規"}/${status}`, async () => {
+        const rows = reissue ? [row("target", "unregistered")] : [];
+        const page = await browser(rows);
+        const before = page.calls.length;
+        if (reissue) page.action("target", "再発行");
+        else page.open();
+        page.failList(status);
+        await page.submit();
+
+        const denied = status === 401 || status === 403;
+        const target = reissue ? "/admin/accounts/target/enrollment-invitation" : "/admin/accounts";
+        assert.deepEqual(page.calls.slice(before).map(call => [call.method, call.endpoint]), [
+            ["GET", "/auth/me"], ["GET", "/auth/csrf"], ["POST", target], ["GET", "/admin/accounts"]
+        ]);
+        assert.equal(page.rows.length, 1);
+        assert.equal(page.el("accounts").children.length, 0);
+        assert.equal(page.el("invite").disabled, true);
+        assert.match(page.el("message").textContent, /操作は成功しました/);
+        assert.equal(page.el("issued").hidden, denied);
+        assert.equal(page.el("invitation-url").value, denied ? "" : url);
+
+        const notice = page.el("dialog-message").textContent;
+        await page.el("copy").listeners.click();
+        assert.deepEqual(page.copies, denied ? [] : [url]);
+        assert.match(notice, denied ? /招待は発行済み/ : /発行しました/);
+    });
+}
 
 test("再発行と取消は対象確認後だけ実行し、取消でも一覧のアカウントは残す", async () => {
     const page = await browser([row("target", "invited", "招待先")]);

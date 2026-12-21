@@ -60,6 +60,10 @@ async function load() {
             requireLogin(el("message"));
             return false;
         }
+        if (error.status === 403 && !el("issued").hidden) {
+            clearIssuedInvitation();
+            el("dialog-message").textContent = "招待は発行済みです。管理権限を確認できないためURLを非表示にしました。";
+        }
         stopList("一覧を取得できませんでした。再試行してください。");
         return false;
     }
