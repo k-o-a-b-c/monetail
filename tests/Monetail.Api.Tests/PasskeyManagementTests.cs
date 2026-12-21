@@ -140,7 +140,7 @@ public class PasskeyManagementTests(ITestOutputHelper output)
         using var response = await client.GetAsync("/auth/passkeys");
         if (expectedName is null)
         {
-            Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+            Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
             Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         }
         else
@@ -230,7 +230,7 @@ public class PasskeyManagementTests(ITestOutputHelper output)
     [InlineData("revoked", HttpStatusCode.Forbidden)]
     [InlineData("expired", HttpStatusCode.Forbidden)]
     [InlineData("stale", HttpStatusCode.Forbidden)]
-    [InlineData("store", HttpStatusCode.ServiceUnavailable)]
+    [InlineData("store", HttpStatusCode.InternalServerError)]
     public async Task PendingAdditionRechecksLiveIdentityAndSession(string change, HttpStatusCode expected)
     {
         await using var app = await LoginTestApp.CreateAsync();
@@ -343,7 +343,7 @@ public class PasskeyManagementTests(ITestOutputHelper output)
         var options = await BeginAsync(client);
         var id = RandomNumberGenerator.GetBytes(32);
         using var failed = await VerifyAsync(client, app.Attestation(options, id));
-        Assert.Equal(failure == "revoked-during-save" ? HttpStatusCode.Forbidden : HttpStatusCode.ServiceUnavailable, failed.StatusCode);
+        Assert.Equal(failure == "revoked-during-save" ? HttpStatusCode.Forbidden : HttpStatusCode.InternalServerError, failed.StatusCode);
         Assert.Equal(before, app.Database.Snapshot());
         app.Database.Execute("DROP TRIGGER fail_addition");
         options = await BeginAsync(client);
@@ -424,7 +424,7 @@ public class PasskeyManagementTests(ITestOutputHelper output)
         app.Database.Execute($"CREATE TRIGGER fail_deletion BEFORE {operation} ON {table} BEGIN SELECT RAISE(ABORT,'injected'); END");
         var before = app.Database.Snapshot();
         using var failed = await RemoveAsync(client, app.CredentialId);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
+        Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
         Assert.False(failed.Headers.Contains("Set-Cookie"));
         Assert.Equal(before, app.Database.Snapshot());
         app.Database.Execute("DROP TRIGGER fail_deletion");

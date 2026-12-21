@@ -79,7 +79,7 @@ UTF-8の `application/x-www-form-urlencoded` を使用する。トークン交�
 
 認可要求の失敗は[RFC 6749 §4.1.2.1](https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2.1)に従う。検証できた復帰先だけに `error`、必要に応じて `error_description`・`error_uri`、要求にあれば `state` を返す。復帰先そのものが無効なら転送しない。交換の不正は原則400で[RFC 6749 §5.2](https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2)のJSON（`error` は必須文字列、`error_description`・`error_uri` は任意文字列）。期限切れ・失効・使用済みのグラントは `invalid_grant`。認証状態や失効原因の詳細は開示しない。
 
-認可・交換は[認証のIP共通枠](security.md#回数制限)を共有し、超過は429。HTTP境界で識別できる保存先障害は503。トークン交換の保存障害がOpenIddict内部で標準の400 `invalid_grant` に変換された場合はその応答を使用し、独自の変換を行わない。Clientは[認証情報管理](../../../architecture/windows-authentication.md#復元失効と排他)に従うため、一時的な保存障害でも再認証が必要になる場合がある。Monetail固有の認証JSONエラー形式をOAuthに適用しない。
+認可・交換は[認証のIP共通枠](security.md#回数制限)を共有し、超過は429。HTTP境界で識別できる認証・保存先障害は[共通区分](security.md#検証順序とエラー応答)に従い500または503。トークン交換の保存障害がOpenIddict内部で標準の400 `invalid_grant` に変換された場合はその応答を使用し、独自の変換を行わない。Clientは[認証情報管理](../../../architecture/windows-authentication.md#復元失効と排他)に従うため、一時的な保存障害でも再認証が必要になる場合がある。Monetail固有の認証JSONエラー形式をOAuthに適用しない。
 
 ## 操作別の検証・確定条件
 

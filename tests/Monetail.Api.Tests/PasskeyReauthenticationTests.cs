@@ -129,7 +129,7 @@ public class PasskeyReauthenticationTests
     [InlineData("expired", HttpStatusCode.Forbidden)]
     [InlineData("key", HttpStatusCode.BadRequest)]
     [InlineData("challenge", HttpStatusCode.BadRequest)]
-    [InlineData("store", HttpStatusCode.ServiceUnavailable)]
+    [InlineData("store", HttpStatusCode.InternalServerError)]
     public async Task PendingConfirmationRechecksCurrentAuthenticationState(string change, HttpStatusCode expected)
     {
         await using var app = await LoginTestApp.CreateAsync();
@@ -245,7 +245,7 @@ public class PasskeyReauthenticationTests
         var before = app.Database.Snapshot();
         var options = await BeginAsync(client);
         using var failed = await VerifyAsync(client, app.Assertion(options, count: 1));
-        Assert.Equal(failure == "revoked-during-save" ? HttpStatusCode.Forbidden : HttpStatusCode.ServiceUnavailable, failed.StatusCode);
+        Assert.Equal(failure == "revoked-during-save" ? HttpStatusCode.Forbidden : HttpStatusCode.InternalServerError, failed.StatusCode);
         Assert.Equal(before, app.Database.Snapshot());
         app.Database.Execute("DROP TRIGGER fail_reauthentication");
         var retryOptions = await BeginAsync(client);

@@ -22,7 +22,7 @@ internal static class PasskeyIdentityExtensions
             CredentialJson = credentialJson,
             AttestationState = attestationState
         });
-        RethrowDatabaseFailure(result.Failure);
+        RethrowServerFailure(passkeys, result.Failure);
         return result;
     }
 
@@ -35,14 +35,17 @@ internal static class PasskeyIdentityExtensions
             CredentialJson = credentialJson,
             AssertionState = assertionState
         });
-        RethrowDatabaseFailure(result.Failure);
+        RethrowServerFailure(passkeys, result.Failure);
         return result;
     }
 
-    private static void RethrowDatabaseFailure(PasskeyException? failure)
+    private static void RethrowServerFailure(IPasskeyHandler<AuthUser> handler, PasskeyException? failure)
     {
-        // Identityは検証中の例外を失敗結果に包む。既知のDB障害だけを既存の503境界へ戻す。
-        if (failure?.InnerException is { } cause && AuthStoreFailure.IsDatabaseFailure(cause))
+        if (failure?.InnerException is not { } cause) return;
+        // Identity 11の既定実装は、送出済みの検証例外をそのまま返し、予期しない例外だけを未送出の失敗に包む。
+        // 通常の検証失敗にも内部例外がある。メッセージで判定せず、独自ハンドラーには既知の障害だけを適用する。
+        if (cause is OperationCanceledException || AuthStoreFailure.IsDatabaseFailure(cause) ||
+            handler is PasskeyHandler<AuthUser> && failure.StackTrace is null && cause.StackTrace is not null)
             ExceptionDispatchInfo.Throw(cause);
     }
 }

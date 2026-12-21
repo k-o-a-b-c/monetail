@@ -6,8 +6,6 @@ namespace Monetail.Authentication;
 internal sealed class AuthRequestFilter(IAntiforgery csrf, ILogger<AuthRequestFilter> logger,
     AuthApplication application) : IEndpointFilter
 {
-    private enum Failure { InvalidCsrf, StoreUnavailable }
-
     /// <summary>業務HTTP境界が本文等を拒否する前に認証・CSRFを確認する。</summary>
     internal async Task<IResult?> CheckHostAsync(HttpContext http) =>
         await CheckCoreAsync(http) is { } failure ? Response(failure, authResponse: false) : null;
@@ -15,7 +13,7 @@ internal sealed class AuthRequestFilter(IAntiforgery csrf, ILogger<AuthRequestFi
     internal async Task<IResult?> CheckAuthAsync(HttpContext http) =>
         await CheckCoreAsync(http) is { } failure ? Response(failure, authResponse: true) : null;
 
-    private async Task<Failure?> CheckCoreAsync(HttpContext http)
+    private async Task<int?> CheckCoreAsync(HttpContext http)
     {
         if (http.Items.ContainsKey(typeof(AuthRequestFilter))) return null;
         try
@@ -31,11 +29,11 @@ internal sealed class AuthRequestFilter(IAntiforgery csrf, ILogger<AuthRequestFi
         }
         catch (AntiforgeryValidationException)
         {
-            return Failure.InvalidCsrf;
+            return StatusCodes.Status400BadRequest;
         }
-        catch (Exception exception) when (AuthStoreFailure.Is(exception))
+        catch (Exception exception) when (AuthStoreFailure.CanHandle(exception))
         {
-            return ReportStoreFailure(exception);
+            return ReportFailure(exception, AuthStoreFailure.StatusCode(exception));
         }
     }
 
@@ -60,29 +58,41 @@ internal sealed class AuthRequestFilter(IAntiforgery csrf, ILogger<AuthRequestFi
         }
         catch (AntiforgeryValidationException)
         {
-            return Format(Failure.InvalidCsrf);
+            return Format(StatusCodes.Status400BadRequest);
         }
-        catch (Exception exception) when (AuthStoreFailure.Is(exception))
+        catch (Exception exception) when (formatBusiness is null && AuthStoreFailure.CanHandle(exception))
         {
-            return Format(ReportStoreFailure(exception));
+            if (context.HttpContext.Response.HasStarted) throw;
+            return Format(ReportFailure(exception, AuthStoreFailure.StatusCode(exception)));
+        }
+        catch (Exception exception) when (formatBusiness is not null &&
+            (AuthStoreFailure.IsDatabaseFailure(exception) || exception is InvalidOperationException))
+        {
+            // ホストの業務処理は従来の保存先障害の契約を維持する。
+            return Format(ReportFailure(exception, StatusCodes.Status503ServiceUnavailable));
         }
 
-        IResult Format(Failure value) => formatBusiness is null
+        IResult Format(int value) => formatBusiness is null
             ? Response(value, authResponse: true) : formatBusiness(context.HttpContext, Response(value, authResponse: false));
     }
 
-    private Failure ReportStoreFailure(Exception exception)
+    private int ReportFailure(Exception exception, int status)
     {
-        logger.LogWarning("認証処理に失敗しました。エラー種類={ErrorType}", exception.GetType().Name);
-        return Failure.StoreUnavailable;
+        logger.LogWarning("認証処理に失敗しました。状態={Status} エラー種類={ErrorType}", status, exception.GetType().Name);
+        return status;
     }
 
-    private static IResult Response(Failure failure, bool authResponse)
+    private static IResult Response(int status, bool authResponse)
     {
-        var (status, detail) = failure == Failure.InvalidCsrf
-            ? (400, "操作を確認できません。画面を更新してやり直してください。")
-            : (503, "認証処理を利用できません。時間をおいてやり直してください。");
-        return authResponse ? AuthProblems.Create(status, detail) : Results.Json(new { message = detail }, statusCode: status);
+        var detail = status switch
+        {
+            StatusCodes.Status400BadRequest => "操作を確認できません。画面を更新してやり直してください。",
+            StatusCodes.Status503ServiceUnavailable => "認証処理を利用できません。時間をおいてやり直してください。",
+            _ => "認証処理を完了できませんでした。"
+        };
+        if (authResponse) return AuthProblems.Create(status, detail);
+        if (status == StatusCodes.Status500InternalServerError) return Results.StatusCode(status);
+        return Results.Json(new { message = detail }, statusCode: status);
     }
 }
 

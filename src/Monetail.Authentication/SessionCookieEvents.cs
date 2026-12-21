@@ -26,11 +26,11 @@ internal sealed class SessionCookieEvents(SessionValidator validator, AuthApplic
             cookie.ShouldRenew = false;
             cookie.HttpContext.SetCurrentSession(session.Current);
         }
-        catch (Exception exception) when (AuthStoreFailure.Is(exception))
+        catch (Exception exception) when (AuthStoreFailure.CanHandle(exception))
         {
             logger.LogWarning("セッションを確認できません。エラー種類={ErrorType}", exception.GetType().Name);
             cookie.RejectPrincipal();
-            AuthStoreFailure.MarkRequest(cookie.HttpContext);
+            AuthStoreFailure.MarkRequest(cookie.HttpContext, exception);
         }
     }
 

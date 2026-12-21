@@ -67,20 +67,23 @@ internal static class DesktopOAuth
         services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, DesktopTokenHandler>(application.BearerScheme, _ => { });
     }
 
-    /// <summary>OAuthの標準処理中のDB障害を秘密情報なしの503へ変換する。</summary>
+    /// <summary>OAuthの標準処理から送出された内部障害を、秘密情報を含まないHTTP応答へ変換する。</summary>
     public static async Task StoreBoundary(HttpContext http, RequestDelegate next)
     {
         try
         {
             await next(http);
         }
-        catch (Exception exception) when (AuthStoreFailure.Is(exception))
+        catch (Exception exception) when (AuthStoreFailure.CanHandle(exception))
         {
             if (http.Response.HasStarted) throw;
+            var status = AuthStoreFailure.StatusCode(exception);
             http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("DesktopOAuth")
-                .LogWarning("OAuthの保存先を利用できません。エラー種類={ErrorType}", exception.GetType().Name);
+                .LogWarning("OAuth処理に失敗しました。状態={Status} エラー種類={ErrorType}", status, exception.GetType().Name);
+            var hsts = http.Response.Headers.StrictTransportSecurity;
             http.Response.Clear();
-            http.Response.StatusCode = 503;
+            if (hsts.Count > 0) http.Response.Headers.StrictTransportSecurity = hsts;
+            http.Response.StatusCode = status;
         }
     }
 
@@ -104,8 +107,8 @@ internal static class DesktopOAuth
         var browser = await http.AuthenticateAsync(application.CookieScheme);
         if (!browser.Succeeded)
         {
-            if (AuthStoreFailure.IsRequestMarked(http))
-                return Results.StatusCode(503);
+            if (AuthStoreFailure.GetRequestStatus(http) is { } status)
+                return Results.StatusCode(status);
             var target = http.Request.PathBase + http.Request.Path + http.Request.QueryString;
             return Results.Redirect(QueryHelpers.AddQueryString("/auth/login", "returnUrl", target));
         }

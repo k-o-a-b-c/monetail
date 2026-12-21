@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 
@@ -21,17 +20,7 @@ internal sealed class PasskeyReadQueries(UserManager<AuthUser> users, IUserStore
     internal async Task<PasskeySummary[]> ListAsync(AuthUser user, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        IList<UserPasskeyInfo> keys;
-        try
-        {
-            keys = await users.GetPasskeysAsync(user);
-        }
-        catch (Exception exception) when (exception is JsonException or FormatException or OverflowException ||
-            exception is ArgumentOutOfRangeException && RowStore is not null)
-        {
-            throw new InvalidOperationException("保存済みのパスキーを復元できません。", exception);
-        }
-
+        var keys = await users.GetPasskeysAsync(user);
         return keys.Select(Summarize).OrderBy(key => key.CreatedAtUtc)
             .ThenBy(key => key.Id, StringComparer.Ordinal).ToArray();
     }

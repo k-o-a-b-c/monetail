@@ -158,13 +158,13 @@ test("作成成功後の応答喪失は同じヘッダーと送信済みの本�
     assert.equal(page.el("invitation-url").value, "");
 });
 
-for (const listFails of [false, true]) test(`招待作成の不明な503は一覧の明示再試行を待つ（一覧取得失敗=${listFails}）`, async () => {
+for (const status of [500, 503]) for (const listFails of [false, true]) test(`招待作成の不明な${status}は一覧の明示再試行を待つ（一覧取得失敗=${listFails}）`, async () => {
     const page = await browser([row("old")]);
     page.open();
     page.el("note").value = "送付先";
     page.rows.push(row("another"));
-    page.fail(503);
-    if (listFails) page.failList(503);
+    page.fail(status);
+    if (listFails) page.failList(status);
     await page.submit();
     const methods = () => page.calls.filter(c => c.endpoint === "/admin/accounts").map(c => c.method);
     assert.deepEqual(methods(), ["GET", "POST"]);

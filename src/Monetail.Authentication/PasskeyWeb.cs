@@ -188,9 +188,9 @@ public static class PasskeyWeb
         app.Use(async (http, next) =>
         {
             if (http.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() is null &&
-                AuthStoreFailure.IsRequestMarked(http))
+                AuthStoreFailure.GetRequestStatus(http) is { } status)
             {
-                http.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                http.Response.StatusCode = status;
                 return;
             }
             await next(http);

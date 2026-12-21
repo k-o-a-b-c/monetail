@@ -10,11 +10,14 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 using Monetail.Api.Persistence;
 using Monetail.Authentication;
@@ -177,17 +180,18 @@ public sealed class AuthJsonBoundaryTests
     }
 
     [Theory]
-    [InlineData("login", true)]
-    [InlineData("reauthentication", true)]
-    [InlineData("passkeys", true)]
-    [InlineData("enrollment", true)]
-    [InlineData("self-registration", true)]
-    [InlineData("login", false)]
-    public async Task FailureDuringIdentityCredentialReadConsumesChallengeWithoutChangingDatabase(string purpose, bool databaseFailure)
+    [InlineData("login", 5, HttpStatusCode.ServiceUnavailable)]
+    [InlineData("reauthentication", 6, HttpStatusCode.ServiceUnavailable)]
+    [InlineData("passkeys", 1, HttpStatusCode.InternalServerError)]
+    [InlineData("enrollment", 10, HttpStatusCode.InternalServerError)]
+    [InlineData("self-registration", 11, HttpStatusCode.InternalServerError)]
+    [InlineData("login", null, HttpStatusCode.InternalServerError)]
+    public async Task FailureDuringIdentityCredentialReadConsumesChallengeWithoutChangingDatabase(
+        string purpose, int? sqliteCode, HttpStatusCode status)
     {
         var publicRegistration = purpose == "self-registration";
         await using var app = await LoginTestApp.CreateAsync(publicRegistration: publicRegistration);
-        var fault = new CredentialReadFault(databaseFailure);
+        var fault = new CredentialReadFault(sqliteCode);
         await using var host = app.NewFactory(publicRegistration).WithWebHostBuilder(builder => builder.ConfigureServices(services =>
             services.ConfigureDbContext<ApiDbContext>(options => options.AddInterceptors(fault))));
         using var client = app.Client(host);
@@ -199,8 +203,9 @@ public sealed class AuthJsonBoundaryTests
         fault.Arm();
         using var failed = await client.PostAsJsonAsync(path, new { credential = candidate.Credential });
         Assert.Equal(1, fault.Failures);
-        var status = databaseFailure ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.BadRequest;
         var problem = await AssertProblemAsync(failed, status);
+        Assert.False(failed.Headers.Contains("Retry-After"));
+        Assert.False(failed.Headers.Contains("WWW-Authenticate"));
         Assert.DoesNotContain(CredentialReadFault.Diagnostic, problem.GetRawText());
         Assert.Equal(before, app.Database.Snapshot());
 
@@ -218,7 +223,7 @@ public sealed class AuthJsonBoundaryTests
         Assert.Equal(HttpStatusCode.NoContent, completed.StatusCode);
     }
 
-    private sealed class CredentialReadFault(bool databaseFailure) : DbCommandInterceptor
+    private sealed class CredentialReadFault(int? sqliteCode) : DbCommandInterceptor
     {
         internal const string Diagnostic = "Identityの資格情報照合に注入したテスト専用エラー";
         private int armed;
@@ -236,7 +241,7 @@ public sealed class AuthJsonBoundaryTests
                 Interlocked.Exchange(ref armed, 0) == 1)
             {
                 Failures++;
-                throw databaseFailure ? new SqliteException(Diagnostic, 10) : new InvalidOperationException(Diagnostic);
+                throw sqliteCode is int code ? new SqliteException(Diagnostic, code) : new InvalidOperationException(Diagnostic);
             }
             return base.ReaderExecutingAsync(command, eventData, result, token);
         }
@@ -443,6 +448,67 @@ public sealed class AuthJsonBoundaryTests
         retry.Headers.TransferEncodingChunked = chunked;
         using var completed = await client.SendAsync(retry);
         Assert.Equal(HttpStatusCode.NoContent, completed.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task KestrelClassifiesCorruptStoredDatesAndUnexpectedManagerFailuresAsInternalErrors(
+        bool derivedManager, bool managerFailure)
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var browser = app.Client();
+        await app.LoginAsync(browser);
+        var fault = new ListingManagerFault();
+        await using var hosting = app.NewFactory().WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Passkeys:TrustedProxies:0", "127.0.0.1");
+            if (!derivedManager) return;
+            builder.ConfigureServices(services =>
+            {
+                services.AddSingleton(fault);
+                services.AddScoped<UserManager<AuthUser>, ListingUserManager>();
+            });
+        });
+        using var client = CreateForwardedKestrelClient(hosting);
+        client.DefaultRequestHeaders.Add("Cookie", app.SessionCookie.Split(';')[0]);
+        using var healthy = await client.GetAsync("/auth/passkeys");
+        Assert.Equal(HttpStatusCode.OK, healthy.StatusCode);
+
+        if (managerFailure)
+            fault.Armed = true;
+        else
+        {
+            var id = Convert.ToHexString(app.CredentialId);
+            app.Database.Execute($"UPDATE AspNetUserPasskeys SET Data=json_set(Data,'$.CreatedAt',123) WHERE hex(CredentialId)='{id}'");
+        }
+        var before = app.Database.Snapshot();
+
+        using var failed = await client.GetAsync("/auth/passkeys");
+        var problem = await AssertProblemAsync(failed, HttpStatusCode.InternalServerError);
+        Assert.DoesNotContain(ListingManagerFault.Diagnostic, problem.GetRawText());
+        Assert.DoesNotContain("CreatedAt", problem.GetRawText());
+        Assert.False(failed.Headers.Contains("Retry-After"));
+        Assert.False(failed.Headers.Contains("WWW-Authenticate"));
+        Assert.Equal(before, app.Database.Snapshot());
+    }
+
+    private sealed class ListingManagerFault
+    {
+        internal const string Diagnostic = "一覧Managerの合成試験専用障害";
+        internal bool Armed { get; set; }
+    }
+
+    private sealed class ListingUserManager(IUserStore<AuthUser> store, IOptions<IdentityOptions> options,
+        IPasswordHasher<AuthUser> hasher, IEnumerable<IUserValidator<AuthUser>> userValidators,
+        IEnumerable<IPasswordValidator<AuthUser>> passwordValidators, ILookupNormalizer normalizer,
+        IdentityErrorDescriber errors, IServiceProvider services, ILogger<UserManager<AuthUser>> logger, ListingManagerFault fault)
+        : UserManager<AuthUser>(store, options, hasher, userValidators, passwordValidators, normalizer, errors, services, logger)
+    {
+        public override Task<IList<UserPasskeyInfo>> GetPasskeysAsync(AuthUser user) => fault.Armed
+            ? throw new ArgumentOutOfRangeException(nameof(user), ListingManagerFault.Diagnostic)
+            : base.GetPasskeysAsync(user);
     }
 
     private static HttpClient CreateForwardedKestrelClient(WebApplicationFactory<Program> hosting)

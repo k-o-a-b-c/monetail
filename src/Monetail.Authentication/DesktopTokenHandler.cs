@@ -35,10 +35,10 @@ internal sealed class DesktopTokenHandler(IOptionsMonitor<AuthenticationSchemeOp
             Context.SetCurrentSession(session.Current);
             return AuthenticateResult.Success(new AuthenticationTicket(session.Principal, application.BearerScheme));
         }
-        catch (Exception exception) when (AuthStoreFailure.Is(exception))
+        catch (Exception exception) when (AuthStoreFailure.CanHandle(exception))
         {
             Logger.LogWarning("APIセッションを確認できません。エラー種類={ErrorType}", exception.GetType().Name);
-            AuthStoreFailure.MarkRequest(Context);
+            AuthStoreFailure.MarkRequest(Context, exception);
             return AuthenticateResult.Fail("認証処理を利用できません。");
         }
     }

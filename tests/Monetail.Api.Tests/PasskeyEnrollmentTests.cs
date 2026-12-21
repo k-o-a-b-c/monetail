@@ -197,7 +197,7 @@ public class PasskeyEnrollmentTests
         using var client = app.Client();
         var options = await app.BeginAsync(client);
         using var response = await app.VerifyAsync(client, Credential(options));
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
         AssertUnregistered(app);
         app.Database.Execute("DROP TRIGGER fail_registration");
         options = await app.BeginAsync(client);

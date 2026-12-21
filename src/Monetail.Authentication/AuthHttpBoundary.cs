@@ -23,16 +23,17 @@ internal static class AuthHttpBoundary
             return;
         }
 
-        // 標準認証処理が応答を作った後にも、保護対象のキャッシュ契約を適用する。
+        // 標準認証処理が応答を作り直した場合にも、保護対象のヘッダーを適用する。
         http.Response.OnStarting(static state =>
         {
-            ((HttpResponse)state).Headers.CacheControl = "no-store";
+            var headers = ((HttpResponse)state).Headers;
+            headers.CacheControl = "no-store";
+            headers["Referrer-Policy"] = "no-referrer";
+            headers["X-Content-Type-Options"] = "nosniff";
+            headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+            headers["Permissions-Policy"] = "publickey-credentials-create=(self), publickey-credentials-get=(self)";
             return Task.CompletedTask;
         }, http.Response);
-        http.Response.Headers["Referrer-Policy"] = "no-referrer";
-        http.Response.Headers["X-Content-Type-Options"] = "nosniff";
-        http.Response.Headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
-        http.Response.Headers["Permissions-Policy"] = "publickey-credentials-create=(self), publickey-credentials-get=(self)";
         if (!settings.Matches(request))
         {
             http.Response.StatusCode = StatusCodes.Status400BadRequest;
@@ -119,9 +120,9 @@ internal static class AuthHttpBoundary
         }
         if (endpoint.Metadata.GetMetadata<RequiresSignedOutBrowser>() is not null)
         {
-            if (AuthStoreFailure.IsRequestMarked(http))
+            if (AuthStoreFailure.GetRequestStatus(http) is { } status)
             {
-                http.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                http.Response.StatusCode = status;
                 return;
             }
             if (http.HasStoredCurrentSession())

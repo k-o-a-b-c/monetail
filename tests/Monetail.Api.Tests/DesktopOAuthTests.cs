@@ -15,6 +15,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -669,11 +670,31 @@ public partial class DesktopOAuthTests
         Assert.True((await users.RemoveFromRoleAsync(user, "Auditor")).Succeeded);
         await AssertSnapshotAsync("現在の表示名");
 
+        foreach (var code in new[] { 5, 6 })
+        {
+            queries.FailureCode = code;
+            foreach (var client in new[] { browser, native })
+            {
+                using var temporary = await client.GetAsync("/auth/me");
+                Assert.Equal(HttpStatusCode.ServiceUnavailable, temporary.StatusCode);
+                Assert.Empty(temporary.Headers.WwwAuthenticate);
+                Assert.Null(temporary.Headers.RetryAfter);
+                Assert.Equal("no-store", temporary.Headers.CacheControl!.ToString());
+                Assert.Equal("no-referrer", temporary.Headers.GetValues("Referrer-Policy").Single());
+                Assert.Empty(await temporary.Content.ReadAsStringAsync());
+            }
+            queries.FailureCode = null;
+            await AssertSnapshotAsync("現在の表示名");
+        }
+
         app.Database.Execute("DROP TABLE AspNetUserRoles");
         foreach (var client in new[] { browser, native })
         {
             using var unavailable = await client.GetAsync("/auth/me");
-            Assert.Equal(HttpStatusCode.ServiceUnavailable, unavailable.StatusCode);
+            Assert.Equal(HttpStatusCode.InternalServerError, unavailable.StatusCode);
+            Assert.Empty(unavailable.Headers.WwwAuthenticate);
+            Assert.Equal("no-store", unavailable.Headers.CacheControl!.ToString());
+            Assert.Empty(await unavailable.Content.ReadAsStringAsync());
         }
 
         async Task AssertSnapshotAsync(string name, params string[] expectedRoles)
@@ -711,6 +732,7 @@ public partial class DesktopOAuthTests
     private sealed class SessionQueryCounter : DbCommandInterceptor
     {
         public int Count { get; private set; }
+        public int? FailureCode { get; set; }
 
         public void Reset() => Count = 0;
 
@@ -720,7 +742,11 @@ public partial class DesktopOAuthTests
             if (command.CommandText.Contains("\"auth_sessions\"", StringComparison.Ordinal) ||
                 command.CommandText.Contains("\"AspNetUserRoles\"", StringComparison.Ordinal) ||
                 command.CommandText.Contains("\"AspNetRoles\"", StringComparison.Ordinal))
+            {
                 Count++;
+                if (FailureCode is { } code)
+                    throw new SqliteException("synthetic temporary session read failure", code);
+            }
 
             return base.ReaderExecutingAsync(command, eventData, result, token);
         }
@@ -766,7 +792,7 @@ public partial class DesktopOAuthTests
     }
 
     [Fact]
-    public async Task MissingSessionStoreReturns503WithoutRecreatingTablesOrReturningCredentials()
+    public async Task MissingSessionStoreReturns500WithoutRecreatingTablesOrReturningCredentials()
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var browser = app.Client();
@@ -775,9 +801,11 @@ public partial class DesktopOAuthTests
         var tokens = await IssueAsync(app, browser, native);
         app.Database.Execute("DROP TABLE auth_sessions");
         using var response = await native.GetAsync("/ledgers");
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
         Assert.Empty(response.Headers.WwwAuthenticate);
         Assert.Null(response.Headers.RetryAfter);
+        Assert.Equal("no-store", response.Headers.CacheControl!.ToString());
+        Assert.Empty(await response.Content.ReadAsStringAsync());
         Assert.DoesNotContain("auth_sessions", await response.Content.ReadAsStringAsync());
         Assert.DoesNotContain(tokens.GetProperty("access_token").GetString()!, await response.Content.ReadAsStringAsync());
         Assert.DoesNotContain("auth_sessions", app.Database.Tables());

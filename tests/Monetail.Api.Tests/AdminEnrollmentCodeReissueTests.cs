@@ -290,7 +290,7 @@ public class AdminEnrollmentCodeReissueTests
         app.Database.Execute($"CREATE TRIGGER reject_reissue BEFORE {operation} ON auth_enrollment_codes BEGIN SELECT RAISE(ABORT,'synthetic-private-failure'); END");
         var before = app.Database.Snapshot(app.Database.Tables());
         using var result = await ReissueAsync(admin, target.Id);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, result.StatusCode);
+        Assert.Equal(HttpStatusCode.InternalServerError, result.StatusCode);
         Assert.DoesNotContain("synthetic-private-failure", await result.Content.ReadAsStringAsync());
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
         app.Database.Execute("DROP TRIGGER reject_reissue");
