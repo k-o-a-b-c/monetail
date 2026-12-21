@@ -1,4 +1,3 @@
-using System.Formats.Cbor;
 using Microsoft.AspNetCore.Identity;
 
 namespace Monetail.Authentication;
@@ -20,30 +19,12 @@ internal static class PasskeyNames
         [new("dd4ec289-e01d-41c9-bb89-70fa845d4bf2")] = "iCloud キーチェーン（管理対象）"
     };
 
-    /// <summary>登録検証に成功した鍵のCBORを標準Readerで読み、解析不能でも登録を妨げない。</summary>
+    /// <summary>Identityが検証済みの登録結果に設定したAAGUIDで初期名を決める。</summary>
     public static string ForVerifiedRegistration(UserPasskeyInfo passkey)
     {
-        try
-        {
-            var reader = new CborReader(passkey.AttestationObject, CborConformanceMode.Strict);
-            reader.ReadStartMap();
-            byte[]? authenticatorData = null;
-            while (reader.PeekState() != CborReaderState.EndMap)
-            {
-                if (reader.ReadTextString() == "authData") authenticatorData = reader.ReadByteString();
-                else reader.SkipValue();
-            }
-            reader.ReadEndMap();
-            // rpIdHash(32) + flags(1) + signCount(4) の次がAAGUID(16)。ATフラグ必須。
-            if (reader.BytesRemaining != 0 || authenticatorData is not { Length: >= 55 } data || (data[32] & 0x40) == 0)
-                return "パスキー";
-            // WebAuthnのUUIDはネットワーク順。.NET既定の混在エンディアンへ取り違えない。
-            var aaguid = new Guid(data.AsSpan(37, 16), bigEndian: true);
-            return Providers.GetValueOrDefault(aaguid, "パスキー");
-        }
-        catch (Exception error) when (error is CborContentException or InvalidOperationException or ArgumentException or OverflowException)
-        {
-            return "パスキー";
-        }
+        const string fallback = "パスキー";
+        return passkey.Aaguid is { Length: 16 } aaguid
+            ? Providers.GetValueOrDefault(new Guid(aaguid, bigEndian: true), fallback)
+            : fallback;
     }
 }

@@ -47,6 +47,7 @@ public class PasskeyEnrollmentTests
     [Theory]
     [InlineData("bada5566-a7aa-401f-bd96-45619a55120d", "1Password")]
     [InlineData("00000000-0000-0000-0000-000000000000", "パスキー")]
+    [InlineData("07070707-0707-0707-0707-070707070707", "パスキー")]
     public async Task InitialRegistrationNamesOnlyTheVerifiedKey(string aaguid, string expected)
     {
         await using var app = await EnrollmentApp.CreateAsync();

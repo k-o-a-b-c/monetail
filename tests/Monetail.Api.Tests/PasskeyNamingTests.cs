@@ -1,4 +1,3 @@
-using System.Formats.Cbor;
 using Microsoft.AspNetCore.Identity;
 using Monetail.Authentication;
 using Xunit;
@@ -22,67 +21,22 @@ public sealed class PasskeyNamingTests
 
     [Theory, MemberData(nameof(Known))]
     public void KnownNetworkOrderAaguidsHaveExpectedNames(string aaguid, string expected) =>
-        Assert.Equal(expected, Name(Attestation(Convert.FromHexString(aaguid.Replace("-", "")))));
+        Assert.Equal(expected, Name(Convert.FromHexString(aaguid.Replace("-", ""))));
 
     [Theory]
-    [InlineData("missing")]
-    [InlineData("zero")]
-    [InlineData("unknown")]
-    [InlineData("mixed-endian")]
-    [InlineData("empty")]
-    [InlineData("null")]
-    [InlineData("truncated")]
-    [InlineData("not-map")]
-    [InlineData("short-data")]
-    [InlineData("no-at")]
-    [InlineData("wrong-type")]
-    [InlineData("nested-spoof")]
-    [InlineData("trailing")]
-    [InlineData("duplicate")]
-    public void MissingOrUnusableAttestationFallsBackWithoutThrowing(string mode)
-    {
-        var bytes = Convert.FromHexString("bada5566a7aa401fbd9645619a55120d");
-        var writer = new CborWriter(CborConformanceMode.Lax, allowMultipleRootLevelValues: true);
-        writer.WriteStartMap(null);
-        if (mode is "nested-spoof") { writer.WriteTextString("attStmt"); writer.WriteStartMap(1); }
-        if (mode != "missing")
-        {
-            writer.WriteTextString("authData");
-            if (mode == "wrong-type") writer.WriteTextString("invalid");
-            else writer.WriteByteString(mode == "short-data" ? [1] : Data(mode switch {
-                "zero" => new byte[16], "unknown" => Enumerable.Repeat((byte)7, 16).ToArray(),
-                "mixed-endian" => new Guid("bada5566-a7aa-401f-bd96-45619a55120d").ToByteArray(), _ => bytes
-            }, mode == "no-at" ? (byte)0 : (byte)0x40));
-        }
-        if (mode == "nested-spoof") writer.WriteEndMap();
-        if (mode == "duplicate") { writer.WriteTextString("authData"); writer.WriteByteString(Data(bytes)); }
-        writer.WriteEndMap();
-        if (mode == "trailing") writer.WriteInt32(0);
-        byte[]? encoded = mode switch {
-            "empty" => [], "null" => null, "truncated" => [0xa1, 0x68], "not-map" => [0x80], _ => writer.Encode()
-        };
-        Assert.Equal("パスキー", Name(encoded!));
-    }
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("bada5566a7aa401fbd9645619a5512")]
+    [InlineData("bada5566a7aa401fbd9645619a55120d00")]
+    [InlineData("00000000000000000000000000000000")]
+    [InlineData("07070707070707070707070707070707")]
+    [InlineData("6655dabaaaa71f40bd9645619a55120d")]
+    public void MissingOrUnknownAaguidUsesTheGenericName(string? aaguid) =>
+        Assert.Equal("パスキー", Name(aaguid is null ? null : Convert.FromHexString(aaguid)));
 
-    [Fact]
-    public void IndefiniteCborAndUnknownNestedFieldsAreHandledStructurally()
-    {
-        var data = Data(Convert.FromHexString("bada5566a7aa401fbd9645619a55120d"));
-        var writer = new CborWriter();
-        writer.WriteStartMap(null);
-        writer.WriteTextString("attStmt"); writer.WriteStartArray(1); writer.WriteStartMap(1);
-        writer.WriteTextString("authData"); writer.WriteTextString("not the root authData"); writer.WriteEndMap(); writer.WriteEndArray();
-        writer.WriteTextString("authData"); writer.WriteStartIndefiniteLengthByteString();
-        writer.WriteByteString(data[..20]); writer.WriteByteString(data[20..]); writer.WriteEndIndefiniteLengthByteString();
-        writer.WriteTextString("fmt"); writer.WriteTextString("none"); writer.WriteEndMap();
-        Assert.Equal("1Password", Name(writer.Encode()));
-    }
-    private static byte[] Data(byte[] aaguid, byte flags = 0x40) => [.. new byte[32], flags, 0, 0, 0, 0, .. aaguid, 0, 1, 1];
-    private static byte[] Attestation(byte[] aaguid)
-    {
-        var writer = new CborWriter(); writer.WriteStartMap(1); writer.WriteTextString("authData");
-        writer.WriteByteString(Data(aaguid)); writer.WriteEndMap(); return writer.Encode();
-    }
-    private static string Name(byte[] attestation) => PasskeyNames.ForVerifiedRegistration(
-        new UserPasskeyInfo([1], [2], DateTimeOffset.UnixEpoch, 0, [], true, false, false, attestation, []));
+    private static string Name(byte[]? aaguid) => PasskeyNames.ForVerifiedRegistration(
+        new UserPasskeyInfo([1], [2], DateTimeOffset.UnixEpoch, 0, [], true, false, false, [], [])
+        {
+            Aaguid = aaguid
+        });
 }

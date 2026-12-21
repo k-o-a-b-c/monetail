@@ -57,35 +57,50 @@ public sealed class PasskeyNamingFlowTests
         else { Assert.Equal(2, keys.Count); Assert.Single(keys, k => k.Name == "synthetic-login-key"); }
     }
     [Fact]
-    public async Task OptionalNamingParseFailureDoesNotFailValidRegistration()
+    public async Task MissingPublicAaguidUsesGenericNameEvenWhenAttestationContainsKnownAaguid()
     {
-        await using var app = await LoginTestApp.CreateAsync(); using var client = app.Client(); await app.LoginAsync(client);
+        await using var app = await LoginTestApp.CreateAsync();
+        using var client = app.Client();
+        await app.LoginAsync(client);
         await using var factory = app.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services =>
         {
             services.AddScoped<PasskeyHandler<AuthUser>>();
-            services.AddScoped<IPasskeyHandler<AuthUser>>(provider => new LostOptionalMetadata(provider.GetRequiredService<PasskeyHandler<AuthUser>>()));
+            services.AddScoped<IPasskeyHandler<AuthUser>>(provider => new WithoutPublicAaguid(provider.GetRequiredService<PasskeyHandler<AuthUser>>()));
         }));
-        using var current = app.Client(factory); current.DefaultRequestHeaders.Add("Cookie", app.SessionCookie.Split(';')[0]); await LoginTestApp.CsrfAsync(current);
+
+        using var current = app.Client(factory);
+        current.DefaultRequestHeaders.Add("Cookie", app.SessionCookie.Split(';')[0]);
+        await LoginTestApp.CsrfAsync(current);
         using var begin = await current.PostAsJsonAsync("/auth/passkeys/options", new { });
+        Assert.Equal(HttpStatusCode.OK, begin.StatusCode);
         var options = await begin.Content.ReadFromJsonAsync<JsonElement>();
         using var complete = await current.PostAsJsonAsync("/auth/passkeys/verify", new { credential = app.Attestation(options, RandomNumberGenerator.GetBytes(32), aaguid: Provider) });
         Assert.Equal(HttpStatusCode.NoContent, complete.StatusCode);
-        await using var scope = app.Factory.Services.CreateAsyncScope(); var users = scope.ServiceProvider.GetRequiredService<UserManager<AuthUser>>();
-        Assert.Single(await users.GetPasskeysAsync((await users.FindByIdAsync(app.UserId))!), k => k.Name == "パスキー");
+
+        await using var scope = app.Factory.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<AuthUser>>();
+        var keys = await users.GetPasskeysAsync((await users.FindByIdAsync(app.UserId))!);
+        Assert.Equal(2, keys.Count);
+        Assert.Single(keys, k => k.Name == "パスキー");
+        Assert.Single(keys, k => k.Name == "synthetic-login-key");
     }
 
-    // 検証自体は実Identityに任せ、成功後の任意表示用メタデータだけを欠損させる。
-    private sealed class LostOptionalMetadata(IPasskeyHandler<AuthUser> inner) : IPasskeyHandler<AuthUser>
+    // 検証済みの登録結果から公開AAGUIDだけを除き、元のattestationはそのままにする。
+    private sealed class WithoutPublicAaguid(IPasskeyHandler<AuthUser> inner) : IPasskeyHandler<AuthUser>
     {
         public Task<PasskeyCreationOptionsResult> MakeCreationOptionsAsync(PasskeyUserEntity user, Microsoft.AspNetCore.Http.HttpContext http) => inner.MakeCreationOptionsAsync(user, http);
         public Task<PasskeyRequestOptionsResult> MakeRequestOptionsAsync(AuthUser? user, Microsoft.AspNetCore.Http.HttpContext http) => inner.MakeRequestOptionsAsync(user, http);
         public Task<PasskeyAssertionResult<AuthUser>> PerformAssertionAsync(PasskeyAssertionContext context) => inner.PerformAssertionAsync(context);
+
         public async Task<PasskeyAttestationResult> PerformAttestationAsync(PasskeyAttestationContext context)
         {
-            var result = await inner.PerformAttestationAsync(context); if (!result.Succeeded) return result;
-            var k = result.Passkey;
-            return PasskeyAttestationResult.Success(new(k.CredentialId, k.PublicKey, k.CreatedAt, k.SignCount, k.Transports,
-                k.IsUserVerified, k.IsBackupEligible, k.IsBackedUp, [0xff], k.ClientDataJson), result.UserEntity);
+            var result = await inner.PerformAttestationAsync(context);
+            if (result.Succeeded)
+            {
+                Assert.Equal(Provider.ToByteArray(bigEndian: true), result.Passkey.Aaguid);
+                result.Passkey.Aaguid = null;
+            }
+            return result;
         }
     }
 }

@@ -21,7 +21,9 @@ flowchart LR
 
 ## パスキー表示名の保守
 
-Identityの登録検証後に、保存対象のattestationのCBORからAAGUIDを取得して名前を決める。ATフラグと最小長を確認し、ネットワーク順の16バイトをUUIDとして読む。表示用の[対応表](../../src/Monetail.Authentication/PasskeyNames.cs)と[同梱NOTICE・ライセンス](../../src/Monetail.Authentication/PasskeyNames.NOTICE)を同時に保守する。対応表はMITの `passwordless-id/webauthn` の固定コミットから抽出している。更新時は出典・ライセンス、既知・未知・バイト順のテストを確認する。実行時に外部照会は行わない。初期名の外部契約は[パスキーAPI](../specs/api/auth/passkeys.md#初期名と改名)を参照する。
+Identityの登録検証成功時に公開される `UserPasskeyInfo.Aaguid`（ネットワーク順の16バイト）から初期名を決める。
+attestationのCBORは命名処理で再解析しない。
+表示用の[対応表](../../src/Monetail.Authentication/PasskeyNames.cs)と[同梱NOTICE・ライセンス](../../src/Monetail.Authentication/PasskeyNames.NOTICE)を同時に保守する。対応表はMITの `passwordless-id/webauthn` の固定コミットから抽出している。更新時は出典・ライセンス、既知・未知・バイト順のテストを確認する。実行時に外部照会は行わない。初期名の外部契約は[パスキーAPI](../specs/api/auth/passkeys.md#初期名と改名)を参照する。
 
 ## HTTP圧縮の実現方針
 
