@@ -6,7 +6,7 @@ AstraとReviewerの確認・提案を統合した作業順のメモ。対象は 
 ## P3：検証待ち
 
 - **OAuth障害の残る検証。** 保存障害と並行処理の組み合わせ、失効情報が永続化できなかった場合の復旧・再起動、実配備の経路は未検証。永続化できなかった失効を保証しない現在の契約は維持する。[認証API台帳](../specs/api/implementation/auth.md#認証全体アカウント管理の実装台帳)。
-- **対応ブラウザー・認証器。** Ubuntu 24.04のGoogle Chrome・Ubuntu 26.04のMicrosoft Edgeで標準認証フロー、幅320 CSS pxの管理画面、標準キー操作とフォーカスを回帰確認する。WindowsのEdge、Safari（macOS・iPhone/iPad）、AndroidのChrome、物理認証器、実際のキャッシュ復帰・テーマ・拡大・実IME等は引き続き検証する。合成DOMとChromium仮想認証器の成功を実機の保証にしない。[対応環境](../specs/web/README.md#対応ブラウザーdec-532)・[検証台帳](../specs/web/screen-inventory.md#ブラウザー検証)。
+- **対応ブラウザー・認証器。** Ubuntu 24.04のGoogle Chrome・Windows Server 2025のMicrosoft Edgeで標準認証フロー、幅320 CSS pxの管理画面、標準キー操作とフォーカスを回帰確認する。Windowsの家庭用PCやWindows Hello、Safari（macOS・iPhone/iPad）、AndroidのChrome、物理認証器、実際のキャッシュ復帰・テーマ・拡大・実IME等は引き続き検証する。合成DOMとChromium仮想認証器の成功を実機の保証にしない。[対応環境](../specs/web/README.md#対応ブラウザーdec-532)・[検証台帳](../specs/web/screen-inventory.md#ブラウザー検証)。
 - **配備時の点検。** HTTPS終端・固定Origin・信頼済みのプロキシ・直接HTTP公開範囲、Data ProtectionキーとOAuth秘密鍵、DB・バックアップのアクセス権、ログへの秘密情報非出力、復元後の失効を実配備条件で確認。配備や追加暗号化は本リストの承認範囲外。[運用契約](../deployment/api-operations.md)・[認証共通契約](../specs/api/auth/security.md)。
 
 ## 次に仕様判断が必要

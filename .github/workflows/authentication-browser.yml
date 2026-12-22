@@ -35,8 +35,8 @@ jobs:
             runner: ubuntu-24.04
             executable: google-chrome
           - browser: Microsoft Edge
-            runner: ubuntu-26.04
-            executable: microsoft-edge
+            runner: windows-2025
+            executable: /c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     steps:
@@ -48,11 +48,18 @@ jobs:
           dotnet-version: 11.0.x
       - name: Build browser authentication sample
         run: dotnet build samples/Authentication.Browser/Monetail.Authentication.BrowserSample.csproj --configuration Release
+      - name: Report installed Microsoft Edge version
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $binary = Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'
+          (Get-Item -LiteralPath $binary).VersionInfo.ProductVersion
       - name: Verify passkey flow
+        shell: bash
         timeout-minutes: 3
         env:
           CHROMIUM: ${{ matrix.executable }}
         run: |
-          "$CHROMIUM" --version
+          if [[ "$RUNNER_OS" != Windows ]]; then "$CHROMIUM" --version; fi
           node --version
           bash tests/Monetail.Api.Tests/browser-authentication-sample-smoke.sh --browser

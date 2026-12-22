@@ -46,7 +46,17 @@ export XDG_RUNTIME_DIR="$work/runtime"
 mkdir -p -- "$HOME" "$XDG_RUNTIME_DIR"
 export ASPNETCORE_CONTENTROOT="$work" DOTNET_CONTENTROOT="$work"
 cd -- "$work"
-dotnet dev-certs https --export-path "$work/localhost.pem" --format PEM
+if [[ ${OSTYPE:-} == msys* ]]; then
+    # Windowsの利用者証明書ストアには登録せず、一時ファイルだけをKestrelへ渡す。
+    MSYS2_ARG_CONV_EXCL='*' openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' \
+        -addext 'subjectAltName=DNS:localhost' -out localhost.pem -keyout localhost.key
+    openssl pkcs12 -export -in localhost.pem -inkey localhost.key -out localhost.pfx -passout pass:smoke-test
+    export ASPNETCORE_Kestrel__Certificates__Default__Path
+    ASPNETCORE_Kestrel__Certificates__Default__Path=$(cygpath -am "$work/localhost.pfx")
+    export ASPNETCORE_Kestrel__Certificates__Default__Password=smoke-test
+else
+    dotnet dev-certs https --export-path "$work/localhost.pem" --format PEM
+fi
 
 # 招待リンクは初回だけ発行する。失敗時にもリンクを含む出力は表示しない。
 if ! timeout 30s dotnet "$sample" initialize >initialize.log 2>&1 ||
@@ -99,8 +109,10 @@ if [[ $# -eq 1 ]]; then
     spki=$(node -p 'const { X509Certificate, createHash } = require("node:crypto");
         const key = new X509Certificate(require("node:fs").readFileSync("localhost.pem")).publicKey;
         createHash("sha256").update(key.export({ type: "spki", format: "der" })).digest("base64")')
+    profile="$work/chromium"
+    if [[ ${OSTYPE:-} == msys* ]]; then profile=$(cygpath -am "$profile"); fi
     "$chromium" --headless --no-first-run --no-default-browser-check --disable-background-networking \
-        --no-proxy-server --remote-debugging-port=0 --user-data-dir="$work/chromium" \
+        --no-proxy-server --remote-debugging-port=0 --user-data-dir="$profile" \
         --ignore-certificate-errors-spki-list="$spki" about:blank >chromium.log 2>&1 &
     browser_pid=$!
     if ! timeout 60s node "$root/tests/Monetail.Api.Tests/browser-authentication-sample-flow.mjs" "$work" "$browser_pid"; then

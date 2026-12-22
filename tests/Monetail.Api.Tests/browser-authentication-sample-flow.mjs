@@ -26,10 +26,13 @@ async function until(label, check) {
 let startupStage = 0;
 const stages = ["Chromium DevTools port file", "Chromium DevTools HTTP response", "Chromium page target"];
 const target = await until(() => stages[startupStage], async () => {
-    try { process.kill(browserPid, 0); }
-    catch (error) {
-        if (error.code === "ESRCH") throw new Error("Chromium exited before DevTools was ready.");
-        throw new Error("Could not check Chromium process status.");
+    // Git BashのPIDはWindows版NodeのPIDと同じとは限らないため、Windowsではポートファイルを待つ。
+    if (process.platform !== "win32") {
+        try { process.kill(browserPid, 0); }
+        catch (error) {
+            if (error.code === "ESRCH") throw new Error("Chromium exited before DevTools was ready.");
+            throw new Error("Could not check Chromium process status.");
+        }
     }
     try {
         const [port] = (await readFile(work + "/chromium/DevToolsActivePort", "utf8")).split("\n");
