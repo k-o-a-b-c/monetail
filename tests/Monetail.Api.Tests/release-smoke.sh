@@ -36,6 +36,7 @@ docker tag "$image" "$tag"
     umask 022
     bash "$package/deploy/docker/initialize-files.sh" "$work/data" "$tag" >/dev/null
 )
+test "$(stat -c %a "$work/data")" = 711
 test "$(find "$work/data" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 3
 # 秘密値を読み出さず、実イメージの非rootユーザーから生成物の所有者とモードだけを確認する。
 docker run --rm --entrypoint sh --mount "type=bind,src=$work/data,dst=/data,readonly" "$image" -ec '
