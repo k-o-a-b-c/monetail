@@ -381,6 +381,51 @@ for (const [label, next] of [["同じ本人", [200, validIdentity]], ["ログア
         }
     });
 
+for (const [label, next] of [
+    ["別の本人", [200, { ...validIdentity, authUserId: "22222222-2222-4222-8222-222222222222" }]],
+    ["同じ本人", [200, validIdentity]],
+    ["失効", [401]]
+]) test(`ログアウト前の本人確認失敗は比較元を保持し、GETだけで再確認する：${label}`, async () => {
+    const page = browser();
+    await page.ready;
+    const name = page.element("display-name");
+    const nameError = page.element("name-error");
+    name.value = "　";
+    await page.submit();
+    assert.equal(name.ariaInvalid, "true");
+    const draftError = nameError.textContent;
+    page.pagehide();
+    page.setIdentity([200, validIdentity]);
+    await page.pageshow(true);
+
+    page.queue("/auth/me", [503], [503], next);
+    const before = page.calls.length;
+    await page.logout();
+    await page.retry();
+    assert.equal(page.element("retry").hidden, false);
+    assert.equal(page.element("enrollment-logout").hidden, true);
+    assert.equal(page.element("enrollment-form").hidden, true);
+    assert.equal(name.value, "　");
+    assert.equal(nameError.textContent, draftError);
+
+    await page.retry();
+    assert.deepEqual(page.calls.slice(before).map(c => c.url), ["/auth/me", "/auth/me", "/auth/me"]);
+    assert.equal(page.element("retry").hidden, true);
+    assert.equal(page.element("enrollment-form").hidden, next[0] !== 401);
+    assert.equal(page.element("enrollment-logout").hidden, next[0] !== 200);
+    if (label === "別の本人") {
+        assert.equal(name.value, "");
+        assert.equal(nameError.textContent, "");
+        assert.equal(name.ariaInvalid, null);
+        assert.match(page.element("login-message").textContent, /アカウントが変わりました/);
+    } else {
+        assert.equal(name.value, "　");
+        assert.equal(nameError.textContent, draftError);
+        assert.equal(name.ariaInvalid, "true");
+        assert.doesNotMatch(page.element("login-message").textContent, /ログアウトしました/);
+    }
+});
+
 test("ログアウト直前に別の本人になった場合はログアウト要求を送らない", async () => {
     const page = browser({ signedIn: true });
     await page.ready;

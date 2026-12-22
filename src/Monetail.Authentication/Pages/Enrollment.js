@@ -20,7 +20,7 @@
             continueAuthorization, isCanonicalBase64Url } = window.AuthPasskeys;
         if (!invitation || !isCanonicalBase64Url(invitationToken, 32)) invitationToken = null;
 
-        let registrationResult, accountId, logoutAttemptId, verifying = false, busy = false;
+        let registrationResult, accountId, logoutCheckId, logoutAttemptId, verifying = false, busy = false;
         function setBusy(value) {
             busy = value;
             register.disabled = login.disabled = logout.disabled = retry.disabled = value;
@@ -44,7 +44,7 @@
             name.ariaInvalid = text ? "true" : null;
         }
 
-        async function confirmAccount(signal, expectedLogoutId = logoutAttemptId) {
+        async function confirmAccount(signal, expectedLogoutId = logoutCheckId ?? logoutAttemptId) {
             form.hidden = login.hidden = logout.hidden = retry.hidden = true;
             accountId = null;
             if (!registrationResult && invitation && !invitationToken) {
@@ -67,6 +67,7 @@
             }
             if (signal.aborted) return;
 
+            logoutCheckId = null;
             loginMessage.textContent = "";
             if (registrationResult) {
                 if (!account) login.hidden = false;
@@ -165,7 +166,9 @@
             if (logout.hidden || !accountId) return;
             return run(async signal => {
                 const expectedId = accountId;
-                await confirmAccount(signal, expectedId);
+                // 本人確認の再試行でも比較元を保持し、ログアウトを送信したかどうかとは区別する。
+                logoutCheckId = expectedId;
+                await confirmAccount(signal);
                 if (signal.aborted || accountId !== expectedId) return;
 
                 // ログアウトを始める直前に確認した同じ本人だけを対象にする。
