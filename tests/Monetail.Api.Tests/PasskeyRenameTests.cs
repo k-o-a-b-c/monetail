@@ -80,7 +80,9 @@ public sealed class PasskeyRenameTests(ITestOutputHelper output)
         await LoginTestApp.CsrfAsync(client);
         using var tooLong = await RenameAsync(client, app.CredentialId, new string('あ', 101));
         Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
-        var problem = await tooLong.Content.ReadFromJsonAsync<JsonElement>();
+        using var problemDocument = JsonDocument.Parse(await tooLong.Content.ReadAsByteArrayAsync(),
+            new JsonDocumentOptions { AllowDuplicateProperties = false });
+        var problem = problemDocument.RootElement;
         Assert.Equal("パスキー名は1〜100文字で入力してください。",
             problem.GetProperty("errors").GetProperty("name")[0].GetString());
         using var surrogate = await RenameAsync(client, app.CredentialId, string.Concat(Enumerable.Repeat("😀", 51))); Assert.Equal(HttpStatusCode.BadRequest, surrogate.StatusCode);

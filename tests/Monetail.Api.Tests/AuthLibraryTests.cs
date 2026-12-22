@@ -547,7 +547,9 @@ public sealed class AuthLibraryTests
             cookie => cookie.StartsWith("__Host-Standalone.Session=", StringComparison.Ordinal)).Split(';')[0];
         using var me = await client.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.OK, me.StatusCode);
-        var account = await me.Content.ReadFromJsonAsync<JsonElement>();
+        using var identityDocument = JsonDocument.Parse(await me.Content.ReadAsByteArrayAsync(cancellation),
+            new JsonDocumentOptions { AllowDuplicateProperties = false });
+        var account = identityDocument.RootElement;
         Assert.Equal(invite.AuthUserId.ToLowerInvariant(), account.GetProperty("authUserId").GetString());
         Assert.Equal(displayName, account.GetProperty("displayName").GetString());
         Assert.True(account.GetProperty("isGlobalAdmin").GetBoolean());
