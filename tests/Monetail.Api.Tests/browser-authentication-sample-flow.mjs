@@ -98,6 +98,24 @@ try {
             "location.pathname === " + JSON.stringify(pathname) +
             " && document.readyState === 'complete' && !!window.AuthPasskeys && (" + ready + ")"));
     }
+    // OSの設定を変えず、ブラウザーの利用する配色と実際の要素色の切替を確認する。
+    async function checkColorSchemes(textSelector, surfaceSelector) {
+        const colors = [];
+        for (const scheme of ["light", "dark"]) {
+            await command("Emulation.setEmulatedMedia", {
+                features: [{ name: "prefers-color-scheme", value: scheme }]
+            });
+            const pair = await evaluate(`(() => {
+                const text = document.querySelector(${JSON.stringify(textSelector)});
+                const surface = document.querySelector(${JSON.stringify(surfaceSelector)});
+                return [getComputedStyle(text).color, getComputedStyle(surface).backgroundColor];
+            })()`);
+            colors.push(pair);
+        }
+        await command("Emulation.setEmulatedMedia", { features: [] });
+        assert.notEqual(colors[0][0], colors[1][0], textSelector + " text must follow the browser theme.");
+        assert.notEqual(colors[0][1], colors[1][1], surfaceSelector + " background must follow the browser theme.");
+    }
     const click = id => evaluate("document.getElementById(" + JSON.stringify(id) + ").click()");
     const readAccount = path => evaluate("(async () => {" +
         "const response = await fetch(" + JSON.stringify(path) + ", { cache: 'no-store' });" +
@@ -131,6 +149,7 @@ try {
     await click("register");
     assert.equal(await evaluate(
         "document.getElementById('display-name').getAttribute('aria-invalid') === 'true' && document.activeElement.id === 'display-name'"), true);
+    await checkColorSchemes("#name-error", "#display-name");
     await evaluate(`(() => {
         const fetch = window.fetch;
         window.fetch = function (...args) {
@@ -149,6 +168,7 @@ try {
 
     await openPage(origin + "/auth/login", "/auth/login", "!document.getElementById('login').hidden");
     assert.equal((await whoami()).status, 401, "The protected API must refuse the signed-out browser.");
+    await checkColorSchemes("h1", "#login");
     const authenticated = await signIn("signed in with the first passkey");
     assert.equal(authenticated.status, 200, "The protected API must accept the signed-in browser.");
     assert.equal(authenticated.user?.displayName, displayName);
@@ -215,6 +235,7 @@ try {
 
     await openPage(origin + "/admin/account-management", "/admin/account-management",
         "!document.getElementById('invite').disabled && document.getElementById('accounts').rows.length === 1");
+    await checkColorSchemes(".table", ".table");
     // モバイル端末ではなく、同じブラウザーの表示幅と標準キーボード動作を確認する。
     await command("Emulation.setDeviceMetricsOverride", { width: 320, height: 720, deviceScaleFactor: 1, mobile: false });
     const pressKey = async (key, windowsVirtualKeyCode, text = "") => {

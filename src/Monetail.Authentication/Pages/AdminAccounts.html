@@ -2,21 +2,22 @@
 <html lang="ja">
 <head>
   <meta charset="utf-8">
+  <meta name="color-scheme" content="light dark">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>アカウント管理 | {{ApplicationName}}</title>
   <style>
-    :root { font-family: system-ui, sans-serif; color: #202938; background: #f6f7fa; line-height: 1.6; }
+    :root { font-family: system-ui, sans-serif; color-scheme: light dark; line-height: 1.6; }
     body { margin: 0; padding: 2rem; } main { max-width: 78rem; margin: auto; }
-    a { color: #245bb5; } header, .actions { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
+    header, .actions { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
     header { justify-content: space-between; margin: 1rem 0; } h1, h2 { margin: .4rem 0; }
-    .muted { color: #536173; } .table { background: white; border: 1px solid #dce1e8; border-radius: .75rem; overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; text-align: left; } th, td { padding: .85rem; border-bottom: 1px solid #e8ebf0; vertical-align: top; }
-    th { font-size: .9rem; background: #fafbfd; white-space: nowrap; } td { overflow-wrap: anywhere; }
-    button, input { font: inherit; border: 1px solid #bac4d3; border-radius: .4rem; padding: .5rem .8rem; }
-    button { cursor: pointer; background: white; color: inherit; } button.primary { background: #245bb5; border-color: #245bb5; color: white; }
-    button:disabled { cursor: default; opacity: .55; } :focus-visible { outline: 3px solid #5394ed; outline-offset: 2px; }
-    dialog { width: min(32rem, calc(100vw - 4rem)); border: 1px solid #c8d0dc; border-radius: .9rem; padding: 1.7rem; color: inherit; }
-    dialog::backdrop { background: #14263b66; } input { display: block; box-sizing: border-box; width: 100%; margin: .4rem 0 1rem; }
+    .muted { font-size: .9rem; } .table { background: Canvas; border: 1px solid ButtonBorder; border-radius: .75rem; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; } th, td { padding: .85rem; border-bottom: 1px solid ButtonBorder; vertical-align: top; }
+    th { font-size: .9rem; white-space: nowrap; } td { overflow-wrap: anywhere; }
+    button, input { font: inherit; border-radius: .4rem; padding: .5rem .8rem; }
+    button { cursor: pointer; } button.primary { font-weight: bold; }
+    button:disabled { cursor: default; }
+    dialog { width: min(32rem, calc(100vw - 4rem)); border: 1px solid ButtonBorder; border-radius: .9rem; padding: 1.7rem; }
+    input { display: block; box-sizing: border-box; width: 100%; margin: .4rem 0 1rem; }
     #target { overflow-wrap: anywhere; } #target, #dialog-message, #message { white-space: pre-line; } .actions { margin-top: 1rem; }
     [hidden] { display: none !important; } @media (max-width: 600px) { body { padding: 1rem; } }
   </style>
