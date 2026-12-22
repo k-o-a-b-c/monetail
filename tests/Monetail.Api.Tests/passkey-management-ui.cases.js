@@ -105,6 +105,7 @@ test("鍵追加は共通変換した資格情報を既存の形式で送信す�
         clientExtensionResults: { credProps: { rk: true } }
     } });
     assert.match(page.element("message").textContent, /パスキーを追加しました/);
+    assert.equal(page.element("session-expiry").textContent, `ログイン期限: ${new Date("2030-01-01T00:00:00Z").toLocaleString()}`);
 });
 
 test("鍵追加を中止した場合は完了要求を送信しない", async () => {
@@ -143,6 +144,7 @@ for (const status of [401, 403]) test(`保存後の鍵一覧の拒否は追加�
     assert.equal(calls.filter(call => call.method === "PATCH").length, 1);
     assert.equal(page.element("passkey-list").children.length, 0);
     assert.equal(page.element("retry").hidden, status === 401);
+    assert.equal(page.element("session-expiry").textContent !== "", status !== 401);
     assert.equal(page.keys[0].name, "新しい名前");
 });
 
@@ -275,15 +277,17 @@ test("戻ったアカウント設定は履歴に残る一覧と編集を破棄�
     await page.settled();
     assert.equal(listReads, 2);
     page.pagehide();
+    assert.equal(page.element("session-expiry").textContent, "");
     assert.equal(page.element("passkey-name-dialog").open, false);
     assert.equal(page.element("passkey-name").value, "");
     assert.deepEqual(page.element("passkey-list").children, []);
     assert.equal(page.element("add-passkey").disabled, true);
     assert.ok(staleSignal.aborted);
-    page.setAccount({ authUserId: "22222222-2222-4222-8222-222222222222", displayName: "新しい本人" });
+    page.setAccount({ authUserId: "22222222-2222-4222-8222-222222222222", displayName: "新しい本人", expiresAtUtc: "2031-01-01T00:00:00Z" });
     page.keys.splice(0, page.keys.length, { id: "Bw", name: "新しい鍵", createdAtUtc: "2026-01-01T00:00:00+00:00" });
     await page.pageshow(true);
     assert.match(page.element("person").textContent, /新しい本人/);
+    assert.equal(page.element("session-expiry").textContent, `ログイン期限: ${new Date("2031-01-01T00:00:00Z").toLocaleString()}`);
     const fresh = page.element("passkey-list").children[0];
     assert.match(fresh.children[0].textContent, /新しい鍵/);
     assert.equal(page.element("passkey-count").textContent, "登録済み：1 / 20");

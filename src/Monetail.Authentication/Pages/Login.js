@@ -25,6 +25,12 @@ const target = authorizationTarget();
 if (registrationLink && target)
     registrationLink.href = "/auth/register?returnUrl=" + encodeURIComponent(target);
 
+function setAccount(account) {
+    currentAccount = account;
+    el("person").textContent = account ? `${account.displayName} としてログインしています。` : "";
+    el("session-expiry").textContent = account ? `ログイン期限: ${new Date(account.expiresAtUtc).toLocaleString()}` : "";
+}
+
 function renderAccount() {
     const signedIn = currentAccount !== null;
     loginButton.hidden = signedIn || !ready;
@@ -32,7 +38,6 @@ function renderAccount() {
     passkeysSection.hidden = !signedIn;
     if (registrationLink) registrationLink.hidden = busy || loginButton.hidden;
     if (accountManagement) accountManagement.hidden = busy || !currentAccount?.isGlobalAdmin;
-    el("person").textContent = signedIn ? `${currentAccount.displayName} としてログインしています。` : "";
     passkeyCountLabel.hidden = passkeyCount === null;
     passkeyCountLabel.textContent = passkeyCount === null ? "" : `登録済み：${passkeyCount} / ${maximumPasskeys}`;
     el("last-passkey-reason").hidden = passkeyCount !== 1;
@@ -54,14 +59,14 @@ function stopList(text, read = refresh) {
 
 function stopAuthentication(text, read) {
     if (keyDialog.open) keyDialog.close();
-    currentAccount = null;
+    setAccount(null);
     ready = false;
     stopList(text, read);
 }
 
 function signedOut(text) {
     if (keyDialog.open) keyDialog.close();
-    currentAccount = null;
+    setAccount(null);
     ready = true;
     resetList();
     retry = null;
@@ -86,7 +91,7 @@ async function checkIdentity(signal, expected, read) {
         if (keyDialog.open) keyDialog.close();
         resetList();
     }
-    currentAccount = account;
+    setAccount(account);
     ready = true;
     if (expected && account.authUserId !== expected) {
         stopList("ログイン中のアカウントが変わったため、操作を中止しました。");
@@ -97,10 +102,10 @@ async function checkIdentity(signal, expected, read) {
 }
 
 const refreshAndContinue = signal => refresh(signal, true);
-async function refresh(signal, followReturnUrl = false) {
+async function refresh(signal, followReturnUrl = false, notice = "") {
     if (!await checkIdentity(signal, undefined, followReturnUrl ? refreshAndContinue : undefined) || signal.aborted) return;
     if (followReturnUrl && continueAuthorization()) return;
-    message.textContent = `ログイン期限: ${new Date(currentAccount.expiresAtUtc).toLocaleString()}`;
+    message.textContent = notice;
     await refreshPasskeys(signal);
 }
 
@@ -289,8 +294,10 @@ async function changeKey(signal, mode, name) {
 loginButton.addEventListener("click", () => run(async signal => {
     if (!ready || currentAccount) return;
     message.textContent = "ログイン中…";
+    let notice = "";
     try {
         await signIn(signal);
+        notice = "ログインしました。";
     } catch (error) {
         if (signal.aborted) return;
         if (!error.outcomeUnknown && error.status !== 409) {
@@ -298,7 +305,7 @@ loginButton.addEventListener("click", () => run(async signal => {
             return;
         }
     }
-    if (!signal.aborted) await refreshAndContinue(signal);
+    if (!signal.aborted) await refresh(signal, true, notice);
 }));
 
 logoutButton.addEventListener("click", () => run(async signal => {

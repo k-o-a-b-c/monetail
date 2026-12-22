@@ -7,7 +7,7 @@
   <title>ログイン | {{ApplicationName}}</title>
   <style>
     :root { color-scheme: light dark; }
-    body { font-family: system-ui, sans-serif; margin: 3rem auto; padding: 0 1rem; max-width: 32rem; line-height: 1.7; }
+    body { font-family: system-ui, sans-serif; margin: 3rem auto; padding: 0 1rem; max-width: 32rem; line-height: 1.7; overflow-wrap: anywhere; }
     button { width: 100%; font: inherit; padding: .6rem; margin: .4rem 0 1rem; }
     #message { white-space: pre-line; }
   </style>
@@ -18,6 +18,7 @@
   <main>
     <h1>{{ApplicationName}}</h1>
     <p id="person"></p>
+    <p id="session-expiry"></p>
     <button id="login" type="button" hidden>ログイン</button>
     <!--registration-entry-->
     <!--account-management-entry-->
