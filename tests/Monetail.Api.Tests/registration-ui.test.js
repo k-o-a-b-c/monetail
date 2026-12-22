@@ -353,7 +353,7 @@ test("標準認証画面は応答の文字コード処理をブラウザーに�
     const invalidByte = Buffer.from([0xff]);
     const source = fs.readFileSync(path.join(pages, "PasskeyClient.js"), "utf8");
     let body;
-    const context = { window: {}, fetch: async () => new Response(body) };
+    const context = { window: {}, fetch: async () => new Response(body, { headers: { "Content-Type": "application/json" } }) };
     vm.runInNewContext(source, context);
     for (const [bytes, name] of [
         [Buffer.from("\uFEFF" + json), validIdentity.displayName],
