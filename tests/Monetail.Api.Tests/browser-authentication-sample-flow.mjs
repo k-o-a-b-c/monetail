@@ -212,6 +212,37 @@ try {
 
     await openPage(origin + "/admin/account-management", "/admin/account-management",
         "!document.getElementById('invite').disabled && document.getElementById('accounts').rows.length === 1");
+    // モバイル端末ではなく、同じブラウザーの表示幅と標準キーボード動作を確認する。
+    await command("Emulation.setDeviceMetricsOverride", { width: 320, height: 720, deviceScaleFactor: 1, mobile: false });
+    const pressKey = async (key, windowsVirtualKeyCode, text = "") => {
+        const params = { key, code: key, windowsVirtualKeyCode };
+        await command("Input.dispatchKeyEvent", { ...params, type: text ? "keyDown" : "rawKeyDown", text });
+        await command("Input.dispatchKeyEvent", { ...params, type: "keyUp" });
+    };
+    assert.equal(await evaluate(`(() => {
+        const root = document.documentElement;
+        const list = document.querySelector(".table");
+        return innerWidth === 320 && root.scrollWidth <= root.clientWidth &&
+            list.scrollWidth > list.clientWidth && ["auto", "scroll"].includes(getComputedStyle(list).overflowX);
+    })()`), true, "At 320 CSS px, horizontal scrolling must stay within the account list.");
+    await evaluate("document.getElementById('reload').focus()");
+    await pressKey("Tab", 9);
+    assert.equal(await evaluate("document.activeElement.id"), "invite");
+    await pressKey("Enter", 13, "\r");
+    await until("keyboard opens the invitation dialog and focuses the note", () => evaluate(
+        "document.getElementById('operation').open && document.activeElement.id === 'note'"));
+    assert.equal(await evaluate(`(() => {
+        const { left, right } = document.getElementById("operation").getBoundingClientRect();
+        return left >= 0 && right <= innerWidth;
+    })()`), true, "The invitation dialog must fit the narrow viewport.");
+    await pressKey("Tab", 9);
+    assert.equal(await evaluate("document.activeElement.id"), "confirm");
+    await pressKey("Escape", 27);
+    await until("Escape closes the dialog and restores focus to its trigger", () => evaluate(
+        "!document.getElementById('operation').open && document.activeElement.id === 'invite'"));
+    await command("Emulation.clearDeviceMetricsOverride");
+    console.log("Admin at 320 CSS px: list scrolls locally; Tab, Enter and Escape kept the expected focus.");
+
     await click("invite");
     assert.equal(await evaluate("document.getElementById('operation').open"), true);
     const note = "ブラウザー検証用の招待メモ";
@@ -379,7 +410,11 @@ try {
         "document.activeElement === " + rowAction(editedRow, "メモ編集")));
 
     await click("invite");
-    await evaluate("document.getElementById('note').value = '履歴に引き継がない入力'; globalThis.oldAdminDocument = true;");
+    await evaluate(`(() => {
+        document.getElementById("note").value = "履歴に引き継がない入力";
+        window.oldAdminDocument = true;
+        window.addEventListener("pageshow", event => { window.oldAdminPagePersisted = event.persisted; }, { once: true });
+    })()`);
     const history = await command("Page.getNavigationHistory");
     const adminEntry = history.entries[history.currentIndex].id;
     await openPage(origin + "/auth/login", "/auth/login", "!document.getElementById('logout').disabled");
@@ -390,8 +425,10 @@ try {
     assert.equal(await evaluate(
         "!document.getElementById('operation').open && document.getElementById('note').value === '' && " +
         "document.getElementById('invitation-url').value === ''"), true);
-    const fromCache = await evaluate("globalThis.oldAdminDocument === true");
-    console.log("Browser history return: " + (fromCache ? "same document (bfcache)" : "fresh document (no bfcache)") +
+    const sameDocument = await evaluate("window.oldAdminDocument === true");
+    if (sameDocument)
+        assert.equal(await evaluate("window.oldAdminPagePersisted"), true, "Expected a real persisted pageshow after cache restoration.");
+    console.log("Browser history return: " + (sameDocument ? "same document (pageshow.persisted = true)" : "fresh document (no bfcache)") +
         "; dialog, note and URL cleared.");
     assert.equal(invitationPosts, 3, "Returning from history must not submit an invitation.");
     socket.removeEventListener("message", countInvitationPosts);

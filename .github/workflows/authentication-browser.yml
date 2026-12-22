@@ -45,3 +45,10 @@ jobs:
           "$CHROMIUM" --version
           node --version
           bash tests/Monetail.Api.Tests/browser-authentication-sample-smoke.sh --browser
+      - name: Verify passkey flow in Microsoft Edge
+        timeout-minutes: 3
+        env:
+          CHROMIUM: microsoft-edge
+        run: |
+          "$CHROMIUM" --version
+          bash tests/Monetail.Api.Tests/browser-authentication-sample-smoke.sh --browser
