@@ -254,6 +254,64 @@ test("通常のログイン画面も共通WebAuthn処理で認証できる", asy
     assert.ok(page.calls.some(c => c.url === "/auth/login/verify"));
 });
 
+test("ログイン中は登録リンクを隠し、429の待ち時間を示してから手動再試行を待つ", async () => {
+    const pending = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    const page = browser({ loginPage: true, mode: "public", hash: "", waitFor(url) {
+        if (url === "/auth/login/options") {
+            started.resolve();
+            return pending.promise;
+        }
+    } });
+    page.run("Login.js");
+    await new Promise(setImmediate);
+    assert.equal(page.element("registration-link").hidden, false);
+    page.queue("/auth/login/options", [429, undefined, { "Retry-After": "12" }]);
+    const login = page.login();
+    await started.promise;
+    assert.equal(page.element("registration-link").hidden, true);
+    assert.match(page.element("message").textContent, /ログイン中/);
+    pending.resolve();
+    await login;
+    assert.match(page.element("message").textContent, /12秒以上/);
+    assert.equal(page.element("registration-link").hidden, false);
+    assert.equal(page.calls.filter(call => call.url === "/auth/login/options").length, 1);
+    assert.equal(page.getCount(), 0);
+});
+
+test("管理者のログアウト中は管理リンクを隠し、失敗後は同じ本人の権限に従って戻す", async () => {
+    const pending = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    const page = browser({ loginPage: true, hash: "", signedIn: true, globalAdmin: true, waitFor(url) {
+        if (url === "/auth/logout") {
+            started.resolve();
+            return pending.promise;
+        }
+    } });
+    page.run("Login.js");
+    await new Promise(setImmediate);
+    assert.equal(page.element("account-management").hidden, false);
+    page.queue("/auth/logout", [503]);
+    const logout = page.element("logout").listeners.click();
+    await started.promise;
+    assert.equal(page.element("account-management").hidden, true);
+    pending.resolve();
+    await logout;
+    assert.equal(page.element("account-management").hidden, false);
+    assert.equal(page.calls.filter(call => call.url === "/auth/logout").length, 1);
+});
+
+test("登録後の明示ログインでも429の待ち時間を表示し、登録をやり直さない", async () => {
+    const page = browser();
+    await page.submit();
+    page.queue("/auth/login/options", [429, undefined, { "Retry-After": "15" }]);
+    await page.login();
+    assert.match(page.element("login-message").textContent, /15秒以上/);
+    assert.equal(page.element("enrollment-form").hidden, true);
+    assert.equal(page.calls.filter(call => call.url === "/auth/enrollment/verify").length, 1);
+    assert.equal(page.calls.filter(call => call.url === "/auth/login/options").length, 1);
+});
+
 // 共通CIの同じNode実行で、管理画面の製品スクリプトも検証する。
 require("./admin-accounts-ui.cases.js");
 

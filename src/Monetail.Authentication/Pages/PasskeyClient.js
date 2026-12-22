@@ -87,7 +87,11 @@ async function send(path, body, method = "POST", { idempotencyKey, readSuccess, 
     if (!response.ok) {
         const status = response.status;
         const signedOutRequired = status === 409 && /^(?:\/auth\/(?:login|enrollment|self-registration)\/)/.test(path);
-        const detail = status === 429 ? "操作が続いています。時間をおいてやり直してください。"
+        const retryAfter = status === 429 ? response.headers?.get("Retry-After") : null;
+        const seconds = /^\d+$/.test(retryAfter ?? "") ? Number(retryAfter) : NaN;
+        const retryAfterSeconds = Number.isSafeInteger(seconds) ? seconds : undefined;
+        const wait = retryAfterSeconds === undefined ? "時間をおいて" : `${retryAfterSeconds}秒以上おいて`;
+        const detail = status === 429 ? `操作が続いています。${wait}やり直してください。`
             : status === 409 && method === "DELETE" && path.startsWith("/auth/passkeys/") ? "最後のパスキーは削除できません。"
             : signedOutRequired ? "既にログインしています。ログアウトしてからやり直してください。"
             : "操作を完了できませんでした。もう一度お試しください。";
@@ -98,9 +102,6 @@ async function send(path, body, method = "POST", { idempotencyKey, readSuccess, 
             status === 422 && path === "/admin/accounts" ||
             status === 503 && await confirmedStoreFailure(response);
         const fieldRejected = status === 400 && inputField !== undefined && await rejectedInputField(response, inputField);
-        const retryAfter = status === 429 ? response.headers?.get("Retry-After") : null;
-        const seconds = /^\d+$/.test(retryAfter ?? "") ? Number(retryAfter) : NaN;
-        const retryAfterSeconds = Number.isSafeInteger(seconds) ? seconds : undefined;
         throw Object.assign(new Error(detail), { status, outcomeUnknown: !definite, fieldRejected, retryAfterSeconds });
     }
     try {

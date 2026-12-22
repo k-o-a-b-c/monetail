@@ -30,8 +30,8 @@ function renderAccount() {
     loginButton.hidden = signedIn || !ready;
     logoutButton.hidden = !signedIn;
     passkeysSection.hidden = !signedIn;
-    if (registrationLink) registrationLink.hidden = loginButton.hidden;
-    if (accountManagement) accountManagement.hidden = !currentAccount?.isGlobalAdmin;
+    if (registrationLink) registrationLink.hidden = busy || loginButton.hidden;
+    if (accountManagement) accountManagement.hidden = busy || !currentAccount?.isGlobalAdmin;
     el("person").textContent = signedIn ? `${currentAccount.displayName} としてログインしています。` : "";
     passkeyCountLabel.hidden = passkeyCount === null;
     passkeyCountLabel.textContent = passkeyCount === null ? "" : `登録済み：${passkeyCount} / ${maximumPasskeys}`;
@@ -288,6 +288,7 @@ async function changeKey(signal, mode, name) {
 
 loginButton.addEventListener("click", () => run(async signal => {
     if (!ready || currentAccount) return;
+    message.textContent = "ログイン中…";
     try {
         await signIn(signal);
     } catch (error) {

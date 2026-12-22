@@ -25,7 +25,12 @@ public sealed class EnrollmentLinkTests
         await using var factory = app.NewFactory().WithWebHostBuilder(builder => builder.UseSetting("Registration:Mode", mode));
         using var client = app.Client(factory);
         using var login = await client.GetAsync("/auth/login");
-        Assert.Equal(isPublic, (await login.Content.ReadAsStringAsync()).Contains("id=\"registration-link\""));
+        var loginHtml = await login.Content.ReadAsStringAsync();
+        Assert.Contains("ログイン状態を確認中…", loginHtml);
+        if (isPublic)
+            Assert.Matches("<a[^>]*id=\"registration-link\"[^>]*\\bhidden\\b[^>]*>", loginHtml);
+        else
+            Assert.DoesNotContain("id=\"registration-link\"", loginHtml);
         using var register = await client.GetAsync("/auth/register");
         Assert.Equal(isPublic ? HttpStatusCode.OK : HttpStatusCode.Forbidden, register.StatusCode);
         using var invitation = await client.GetAsync("/auth/enroll");

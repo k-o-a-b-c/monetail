@@ -104,10 +104,7 @@
             }
         }
         function registrationError(error) {
-            if (error.status === 429)
-                return error.retryAfterSeconds === undefined
-                    ? "操作が続いています。時間をおいてやり直してください。"
-                    : `操作が続いています。${error.retryAfterSeconds}秒以上おいてやり直してください。`;
+            if (error.status === 429) return error.message;
             if (error.name === "NotAllowedError" || error.name === "AbortError")
                 return "登録が中止されたか、時間切れになりました。登録操作をやり直してください。";
             if (error.status === 400)
@@ -190,12 +187,14 @@
         login.addEventListener("click", () => {
             if (login.hidden) return;
             return run(async signal => {
+                loginMessage.textContent = "ログイン中…";
                 try {
                     await signIn(signal);
                 } catch (error) {
                     if (signal.aborted) return;
                     if (!error.outcomeUnknown && error.status !== 409) {
-                        loginMessage.textContent = "ログインできませんでした。パスキーを確認してやり直してください。";
+                        loginMessage.textContent = error.status === 429 ? error.message
+                            : "ログインできませんでした。パスキーを確認してやり直してください。";
                         return;
                     }
                 }
