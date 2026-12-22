@@ -38,6 +38,11 @@ const target = await until(() => startupStage, async () => {
     try {
         [port] = (await readFile(work + "/chromium/DevToolsActivePort", "utf8")).split("\n");
     } catch (error) {
+        // Windowsではブラウザーがファイルを書き終えるまで共有違反になることがある。
+        if (error.code === "EBUSY") {
+            startupStage = "Chromium DevTools port file availability";
+            return null;
+        }
         if (error.code !== "ENOENT") throw new Error("Chromium DevTools port file could not be read.");
         startupStage = "Chromium DevTools port file creation";
         return null;
