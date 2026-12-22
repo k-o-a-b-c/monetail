@@ -277,11 +277,12 @@ dc pull api
 # バックアップのDB形式に対応する固定イメージを使う。
 # initialize-dbで旧DBを変換・再作成しない。
 dc run --rm --no-deps api reset-authentication --after-restore
+# 以下は登録済み管理者の例。未登録ならこの1行を issue-enrollment-invitation に置き換える。
 dc run --rm --no-deps api issue-recovery-link --account-id REPLACE_ADMIN_ACCOUNT_ID
 dc up -d --no-build --force-recreate api
 ```
 
-過去へ戻る復元では、失効情報も巻き戻るため**停止中に全体の認証リセットを行う**。まず管理者、次に他利用者へ`issue-recovery-link`で10分間の復旧リンクを発行し、パスキーを再登録する。Windowsアプリも再ログインする。DBを再初期化したり、`initialize-admin`で管理者を作り直したりしない。管理者IDはバックアップ前に控え、既存のアカウントを使う。
+過去へ戻る復元では、失効情報も巻き戻るため**停止中に全体の認証リセットを行う**。まず管理者、次に他利用者へ、**復元したDBでの登録状態**に応じてリンクを明示発行する。登録済みなら `issue-recovery-link` でパスキーを再登録する。初回登録を終えていないアカウント（初期管理者を含む）には `issue-enrollment-invitation --account-id ID` で招待を再発行する。Windowsアプリも再ログインする。DBを再初期化したり、`initialize-admin`で管理者を作り直したりしない。管理者IDはバックアップ前に控え、既存のアカウントを使う。
 
 同じDB・RP ID・鍵を保つ、ロールバックを伴わない通常移設は[移設方針](https://github.com/k-o-a-b-c/monetail/blob/main/docs/deployment/api-operations.md#db移行登録復旧コマンド)に従う。新サーバーでは実行UID/GIDやDockerのuser namespace設定を再確認する。アクセスできなくてもDBや鍵を削除して直そうとしない。
 

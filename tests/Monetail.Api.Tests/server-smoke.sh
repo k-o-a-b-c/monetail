@@ -115,27 +115,37 @@ if [ -n "$package" ]; then
         cd /test
         # 親シェルのumaskはコンテナに引き継がれない。検証用バックアップも所有者だけに限定する。
         umask 077
-        sha256sum db/monetail.db keys/* oauth/* > data-before.sha256
+        sha256sum db/monetail.db > db-before.sha256
+        sha256sum keys/* oauth/* server.env > config-before.sha256
         tar -cf backup.tar db keys oauth server.env
         test "$(stat -c %a backup.tar)" = 600
         mkdir restored
         tar -xf backup.tar -C restored
         cd restored
-        sha256sum --check --status ../data-before.sha256'
+        sha256sum --check --status ../db-before.sha256 ../config-before.sha256'
     # イメージ差替えと同じコンテナ再作成でも、DB・DPキー・PFX・stateを初期化しない。
     "${compose[@]}" up -d --no-deps --no-build --force-recreate api >/dev/null
     container_id="$("${compose[@]}" ps -q api)"
     port="$(docker inspect --format '{{(index (index .NetworkSettings.Ports "8080/tcp") 0).HostPort}}' "$container_id")"
     wait_healthy
     "${compose[@]}" stop api >/dev/null
-    MONETAIL_DATA_DIR="$test_dir/restored" "${compose[@]}" run --rm --no-deps api initialize-admin > "$test_dir/restored-admin-private.log" 2>&1
-    python3 - "$test_dir/restored-admin-private.log" <<'PY'
-from pathlib import Path
-import sys
-assert '初期管理者は作成済みです' in Path(sys.argv[1]).read_text()
-PY
-    docker run --rm --user 0 --entrypoint bash --mount "type=bind,src=$test_dir,dst=/test,readonly" "$image_name" -c '
-        cd /test; sha256sum --check --status data-before.sha256
-        cd restored; sha256sum --check --status ../data-before.sha256'
+    # 復元先だけでリセットする。初回登録前の管理者は「復旧」ではなく「招待再発行」の対象。
+    admin_id="$(sed -n 's/^管理者アカウントID: //p' "$test_dir/admin-after-restart-private.log")"
+    (
+        export MONETAIL_DATA_DIR="$test_dir/restored"
+        "${compose[@]}" run --rm --no-deps api reset-authentication --after-restore > "$test_dir/reset-private.log" 2>&1
+        if "${compose[@]}" run --rm --no-deps api issue-recovery-link --account-id "$admin_id" > "$test_dir/recovery-private.log" 2>&1; then
+            printf '未登録の管理者への復旧リンク発行が拒否されませんでした。\n' >&2
+            exit 1
+        fi
+        grep -Fq '未登録アカウントにはissue-enrollment-invitationを使用してください。' "$test_dir/recovery-private.log"
+        "${compose[@]}" run --rm --no-deps api issue-enrollment-invitation --account-id "$admin_id" > "$test_dir/reissued-private.log" 2>&1
+        grep -Eq '^https://monetail\.example\.test/auth/enroll#token=.+' "$test_dir/reissued-private.log"
+    )
+    docker run --rm --user 0 --entrypoint bash --mount "type=bind,src=$test_dir,dst=/test,readonly" "$image_name" -ec '
+        cd /test
+        sha256sum --check --status db-before.sha256 config-before.sha256
+        cd restored
+        sha256sum --check --status ../config-before.sha256'
 fi
 printf 'Server smoke: externally managed proxy, host-only loopback configuration, secrets, PFX/DB preservation, non-root startup and HTTPS forwarded host boundary passed.\n'

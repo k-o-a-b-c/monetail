@@ -274,20 +274,35 @@ public partial class AuthenticationCommandTests
     }
 
     [Fact]
-    public async Task RestoreCommandResetsAllAccountsWithoutCodeOrHistoryChanges()
+    public async Task RestoreCommandRevokesOnlyTheRestoredDatabase()
     {
         await using var app = await LoginTestApp.CreateAsync();
         await app.AddAccountAsync();
-        var tables = app.Database.Tables().Where(table => table is not
+        using var client = app.Client();
+        await app.LoginAsync(client);
+        using var restored = new AuthDatabaseFixture(createFile: false);
+        using (var source = app.Database.OpenForeignKeyConnection())
+        using (var destination = restored.OpenForeignKeyConnection())
+        {
+            source.BackupDatabase(destination);
+        }
+
+        var sourceBefore = app.Database.Snapshot();
+        var tables = restored.Tables().Where(table => table is not
             ("AspNetUsers" or "AspNetUserPasskeys" or "auth_sessions" or "auth_enrollment_codes")).ToArray();
-        var before = app.Database.Snapshot(tables);
-        var result = await RunAsync(app.Database.ConnectionString, ["reset-authentication", "--after-restore"]);
+        var before = restored.Snapshot(tables);
+        const string activeSessions = "SELECT COUNT(*) FROM auth_sessions WHERE revoked_at_utc IS NULL";
+        Assert.Equal(1L, restored.Scalar(activeSessions));
+
+        var result = await RunAsync(restored.ConnectionString, ["reset-authentication", "--after-restore"]);
         Assert.Equal(0, result.ExitCode);
-        Assert.DoesNotContain("登録コード:", result.Output);
+        Assert.DoesNotContain("#token=", result.Output);
         Assert.DoesNotContain("Now listening", result.Output);
-        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUsers WHERE is_enabled<>0"));
-        Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
-        Assert.Equal(before, app.Database.Snapshot(tables));
+        Assert.Equal(0L, restored.Scalar("SELECT COUNT(*) FROM AspNetUsers WHERE is_enabled<>0"));
+        Assert.Equal(0L, restored.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
+        Assert.Equal(0L, restored.Scalar(activeSessions));
+        Assert.Equal(before, restored.Snapshot(tables));
+        Assert.Equal(sourceBefore, app.Database.Snapshot());
     }
 
     [Theory]
