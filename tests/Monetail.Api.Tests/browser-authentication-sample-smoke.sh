@@ -92,7 +92,7 @@ printf 'Browser authentication sample: database initialized, enrollment link iss
 if [[ $# -eq 1 ]]; then
     chromium=${CHROMIUM:-chromium}
     if ! command -v "$chromium" >/dev/null || ! command -v node >/dev/null; then
-        printf 'The browser flow requires Chromium (or CHROMIUM=/path/to/chrome) and Node.js 22 or newer.\n' >&2
+        printf 'The browser flow requires a Chromium-based browser (or CHROMIUM=/path/to/browser) and Node.js 22 or newer.\n' >&2
         exit 1
     fi
     # この起動で作ったテスト証明書の公開鍵だけを許可する。普段のChromeプロファイルは開かない。
@@ -104,6 +104,25 @@ if [[ $# -eq 1 ]]; then
         --ignore-certificate-errors-spki-list="$spki" about:blank >chromium.log 2>&1 &
     browser_pid=$!
     if ! timeout 60s node "$root/tests/Monetail.Api.Tests/browser-authentication-sample-flow.mjs" "$work" "$browser_pid"; then
+        if ! kill -0 "$browser_pid" 2>/dev/null; then
+            status=0
+            wait "$browser_pid" || status=$?
+            browser_pid=
+            printf 'The browser process exited with status %s.\n' "$status" >&2
+        fi
+        # 証明書・URL・環境パスを含み得るため、生ログではなく既知の診断項目だけを出す。
+        if grep -qiE 'No usable sandbox|Failed to move to new namespace|namespace sandbox|apparmor' chromium.log; then
+            printf 'Browser startup diagnostic: sandbox or namespace initialization.\n' >&2
+        fi
+        if grep -qiE 'crashpad_handler:|Failed to start crashpad' chromium.log; then
+            printf 'Browser startup diagnostic: crash reporter initialization.\n' >&2
+        fi
+        if grep -qiE 'No space left|Permission denied|cannot create|failed to create|Failed to open' chromium.log; then
+            printf 'Browser startup diagnostic: file or directory access.\n' >&2
+        fi
+        if grep -qiE 'error while loading shared libraries|Missing X server|Missing .* library' chromium.log; then
+            printf 'Browser startup diagnostic: host dependencies.\n' >&2
+        fi
         printf 'The browser authentication flow failed.\n' >&2
         exit 1
     fi
