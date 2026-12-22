@@ -102,10 +102,10 @@ async function checkIdentity(signal, expected, read) {
 }
 
 const refreshAndContinue = signal => refresh(signal, true);
-async function refresh(signal, followReturnUrl = false) {
+async function refresh(signal, followReturnUrl = false, notice = "") {
     if (!await checkIdentity(signal, undefined, followReturnUrl ? refreshAndContinue : undefined) || signal.aborted) return;
     if (followReturnUrl && continueAuthorization()) return;
-    message.textContent = "";
+    message.textContent = notice;
     await refreshPasskeys(signal);
 }
 
@@ -294,8 +294,10 @@ async function changeKey(signal, mode, name) {
 loginButton.addEventListener("click", () => run(async signal => {
     if (!ready || currentAccount) return;
     message.textContent = "ログイン中…";
+    let notice = "";
     try {
         await signIn(signal);
+        notice = "ログインしました。";
     } catch (error) {
         if (signal.aborted) return;
         if (!error.outcomeUnknown && error.status !== 409) {
@@ -303,7 +305,7 @@ loginButton.addEventListener("click", () => run(async signal => {
             return;
         }
     }
-    if (!signal.aborted) await refreshAndContinue(signal);
+    if (!signal.aborted) await refresh(signal, true, notice);
 }));
 
 logoutButton.addEventListener("click", () => run(async signal => {

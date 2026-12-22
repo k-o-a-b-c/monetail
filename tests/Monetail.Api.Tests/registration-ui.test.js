@@ -252,6 +252,7 @@ test("通常のログイン画面も共通WebAuthn処理で認証できる", asy
     await page.element("login").listeners.click();
     assert.equal(page.getCount(), 1);
     assert.ok(page.calls.some(c => c.url === "/auth/login/verify"));
+    assert.equal(page.element("message").textContent, "ログインしました。");
 });
 
 test("ログイン中は登録リンクを隠し、429の待ち時間を示してから手動再試行を待つ", async () => {
