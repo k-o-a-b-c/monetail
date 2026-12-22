@@ -245,6 +245,8 @@ sudo openssl pkcs12 -in "$SERVER_DATA/oauth/encryption.pfx" -nokeys | openssl x5
 
 ### 停止バックアップ
 
+バックアップと対応する配布版（`VERSION`）と使用中のAPIの固定イメージ参照（digest推奨、または固定バージョンタグ）を運用記録に残す。
+
 バックアップには`db/`（DBと残っていればWAL/SHM）、`keys/`、`oauth/`（PFXとパスワードJSON）、`server.env`を含める。Tailscaleのstate・設定は別コンテナの運用側で管理する。サーバーとは別の保護された保存先へ複製し、媒体の暗号化・アクセス制限・保管世代は運用側で管理する。
 
 ```bash
@@ -262,26 +264,44 @@ dc start api
 
 ### 過去のバックアップから復元
 
-バックアップ時と対応するDocker配布アーカイブと固定APIイメージを用意し、`SERVER_PACKAGE`を該当版へ設定する。復元先のパスを確認する。復元時も既存Tailscaleコンテナを操作しない。
+バックアップ時の記録から対応する配布版と固定イメージ参照を選び、`SERVER_PACKAGE` と `RESTORE_IMAGE` に設定する。`RESTORE_IMAGE` は現在のCompose出力から転記しない。`SERVER_DATA` は意図した復元先の絶対パス、`SERVER_ENV` はその直下の `server.env` を指定する。復元時も既存Tailscaleコンテナを操作しない。
+
+[Composeの変数展開](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/#ways-to-set-variables-with-interpolation)では、export済みのシェル変数が `--env-file` に優先する。以下では `jq` を使い、復元した設定で[Composeが実際に解決した](https://docs.docker.com/reference/cli/docker/compose/config/)DBマウント元とAPIイメージだけを照合する。設定全体を画面やログに出さない。
+
+以下は登録状態に合う発行コマンドを選んでから、ブロック全体を実行する。復元・全失効・リンク発行のいずれかが失敗したらAPIを起動せず、原因を確認する。
 
 ```bash
-dc down
-# 空の復元先を用意する。現在のデータは削除せず退避する。
-sudo mv "$SERVER_DATA" "${SERVER_DATA}.before-restore-$(date -u +%Y%m%dT%H%M%SZ)"
-# BACKUPは自分が取得した信頼できるアーカイブの絶対パスへ設定する。
-sudo tar --extract --file "$BACKUP" --numeric-owner --same-owner \
-  --directory "$(dirname "$SERVER_DATA")"
-# SERVER_DATA/server.envが復元される。配置・Origin・実行UID/GID・PFX期限を確認する。
-sudo test -f "$SERVER_DATA/db/monetail.db"
-dc pull api
-# バックアップのDB形式に対応する固定イメージを使う。
-# initialize-dbで旧DBを変換・再作成しない。
-dc run --rm --no-deps api reset-authentication --after-restore
-dc run --rm --no-deps api issue-recovery-link --account-id REPLACE_ADMIN_ACCOUNT_ID
-dc up -d --no-build --force-recreate api
+(
+  set -eo pipefail
+  command -v jq >/dev/null
+  : "${RESTORE_IMAGE:?バックアップ時に記録した固定イメージ参照を設定してください}"
+  test "$SERVER_ENV" = "$SERVER_DATA/server.env"
+  dc down
+  # 空の復元先を用意する。現在のデータは削除せず退避する。
+  sudo mv "$SERVER_DATA" "${SERVER_DATA}.before-restore-$(date -u +%Y%m%dT%H%M%SZ)"
+  # BACKUPは自分が取得した信頼できるアーカイブの絶対パスへ設定する。
+  sudo tar --extract --file "$BACKUP" --numeric-owner --same-owner \
+    --directory "$(dirname "$SERVER_DATA")"
+  # SERVER_DATA/server.envが復元される。配置・Origin・実行UID/GID・PFX期限を確認する。
+  sudo test -f "$SERVER_DATA/db/monetail.db"
+  dc config --format json | jq -e --arg db "$SERVER_DATA/db" --arg image "$RESTORE_IMAGE" '
+    .services.api | .image == $image and
+    ([.volumes[] | select(.type == "bind" and .target == "/var/lib/monetail/db") | .source] == [$db])
+  ' >/dev/null || {
+    printf '復元先DBまたは固定イメージを照合できません。全失効も起動も行いません。\n' >&2
+    exit 1
+  }
+  dc pull api
+  # バックアップのDB形式に対応する固定イメージを使う。
+  # initialize-dbで旧DBを変換・再作成しない。
+  dc run --rm --no-deps api reset-authentication --after-restore
+  # 以下は登録済み管理者の例。未登録ならこの1行を issue-enrollment-invitation に置き換える。
+  dc run --rm --no-deps api issue-recovery-link --account-id REPLACE_ADMIN_ACCOUNT_ID
+  dc up -d --no-build --force-recreate api
+)
 ```
 
-過去へ戻る復元では、失効情報も巻き戻るため**停止中に全体の認証リセットを行う**。まず管理者、次に他利用者へ`issue-recovery-link`で10分間の復旧リンクを発行し、パスキーを再登録する。Windowsアプリも再ログインする。DBを再初期化したり、`initialize-admin`で管理者を作り直したりしない。管理者IDはバックアップ前に控え、既存のアカウントを使う。
+過去へ戻る復元では、失効情報も巻き戻るため**停止中に全体の認証リセットを行う**。まず管理者、次に他利用者へ、**復元したDBでの登録状態**に応じてリンクを明示発行する。登録済みなら `issue-recovery-link` でパスキーを再登録する。初回登録を終えていないアカウント（初期管理者を含む）には `issue-enrollment-invitation --account-id ID` で招待を再発行する。Windowsアプリも再ログインする。DBを再初期化したり、`initialize-admin`で管理者を作り直したりしない。管理者IDはバックアップ前に控え、既存のアカウントを使う。
 
 同じDB・RP ID・鍵を保つ、ロールバックを伴わない通常移設は[移設方針](https://github.com/k-o-a-b-c/monetail/blob/main/docs/deployment/api-operations.md#db移行登録復旧コマンド)に従う。新サーバーでは実行UID/GIDやDockerのuser namespace設定を再確認する。アクセスできなくてもDBや鍵を削除して直そうとしない。
 
