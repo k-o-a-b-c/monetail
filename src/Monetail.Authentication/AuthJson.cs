@@ -94,8 +94,8 @@ internal static class AuthJson
             var start = (int)reader.TokenStartIndex;
             while (reader.Read())
             {
-                // JSON文字列のUnicodeを検証する。資格情報の項目と値の意味はIdentityに委ねる。
-                if (reader.TokenType is JsonTokenType.PropertyName or JsonTokenType.String)
+                // 本文のUTF-8は検証済み。エスケープされた文字列だけ展開してサロゲートを検証する。
+                if (reader.TokenType is (JsonTokenType.PropertyName or JsonTokenType.String) && reader.ValueIsEscaped)
                     _ = reader.GetString();
                 if (reader.TokenType != JsonTokenType.EndObject || reader.CurrentDepth != 1)
                     continue;

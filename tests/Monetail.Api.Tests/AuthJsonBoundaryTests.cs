@@ -99,7 +99,8 @@ public sealed class AuthJsonBoundaryTests
         var input = await PrepareVerificationAsync(app, client, purpose);
         var path = $"/auth/{purpose}";
 
-        foreach (var corruption in new[] { "charset", "bom", "utf8", "syntax", "surrogate" })
+        string[] corruptions = ["charset", "bom", "utf8", "syntax", "surrogate"];
+        foreach (var corruption in purpose == "login" ? corruptions.Append("surrogateName") : corruptions)
         {
             var candidate = await StartVerificationAsync(app, client, purpose, input);
             var before = app.Database.Snapshot();
@@ -113,6 +114,7 @@ public sealed class AuthJsonBoundaryTests
                 "utf8" => new ByteArrayContent([.. Encoding.UTF8.GetBytes(extension), 0xFF, .. "\"}}"u8]),
                 "syntax" => new StringContent(json[..^1], Encoding.UTF8, "application/json"),
                 "surrogate" => new StringContent(extension + "\\ud800\"}}", Encoding.UTF8, "application/json"),
+                "surrogateName" => new StringContent(json[..^2] + ",\"\\udc00\":true}}", Encoding.UTF8, "application/json"),
                 _ => throw new InvalidOperationException(corruption)
             };
             if (corruption == "utf8") badBody.Headers.ContentType = new("application/json");
@@ -173,7 +175,7 @@ public sealed class AuthJsonBoundaryTests
         client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", csrf);
         Assert.Equal(before, app.Database.Snapshot());
 
-        var credentialWithExtension = JsonSerializer.Serialize(candidate.Credential)[..^1] + ",\"vendorExtension\":true}";
+        var credentialWithExtension = JsonSerializer.Serialize(candidate.Credential)[..^1] + ",\"vendor\\u0045xtension\":\"拡張\\ud83d\\ude00\"}";
         using var completed = await client.PostAsync(path + "/verify",
             new StringContent("{\"credential\":" + credentialWithExtension + "}", Encoding.UTF8, "application/json"));
         Assert.Equal(HttpStatusCode.NoContent, completed.StatusCode);
