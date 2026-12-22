@@ -92,9 +92,9 @@
 
 ## ブラウザー検証
 
-[Authentication Browser CI](../../../.github/workflows/authentication-browser.yml)は実HTTPSのサンプルをChromeで開き、Chromiumの仮想認証器で招待登録・ログイン・元操作からの本人再確認・別の鍵の追加と再ログインを検証する。登録画面の欄別エラー・処理中の入力制限・同画面での明示ログアウト・登録400後の再試行案内と、同じ管理画面でログインし直した後の入力復元と自動書込禁止も確認する。実行方法と合成DOMテストとの違いは[テスト文書](../../../tests/README.md)、成否は対象PRのCIを参照する。
+[Authentication Browser CI](../../../.github/workflows/authentication-browser.yml)は実HTTPSのサンプルをUbuntu 24.04のGoogle Chrome・Windows Server 2025のMicrosoft Edgeで開き、各Chromium系ブラウザーの仮想認証器で招待登録・ログイン・元操作からの本人再確認・別の鍵の追加と再ログインを検証する。登録画面の欄別エラー・処理中の入力制限・同画面での明示ログアウト・登録400後の再試行案内と、同じ管理画面でログインし直した後の入力復元と自動書込禁止も確認する。管理画面では幅320 CSS pxでの一覧・ダイアログ、Tab・Enter・Escとフォーカス復帰を確認する。履歴は復帰時の古い入力・表示の破棄を確認し、実際の `pageshow.persisted` と新規文書をログで区別する。実行方法と合成DOMテストとの違いは[テスト文書](../../../tests/README.md)、成否は対象PRのCIを参照する。
 
-[対応ブラウザー（DEC-532）](README.md#対応ブラウザーdec-532)全体での操作と物理認証器は未検証。キャッシュからの復帰、テーマ・拡大・レイアウト、フォーカス、WCAG 2.2 AA、実IMEも別途検証が必要。
+[対応ブラウザー（DEC-532）](README.md#対応ブラウザーdec-532)のうちWindowsの家庭用PC・Windows Hello、macOS・iOS/iPadOSのSafari、Android Chromeおよび物理認証器は未検証。幅320 CSS pxの管理画面以外のレイアウト、テーマ・実際の拡大、タッチ・実IME、WCAG 2.2 AA全体も別途検証が必要。履歴の試験で新規文書になった場合は、実キャッシュ復元の検証済みとは扱わない。
 
 ## 未決定事項・対象外
 

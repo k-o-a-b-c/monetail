@@ -28,9 +28,9 @@ dotnet build -c Release samples/Authentication.Browser
 bash tests/Monetail.Api.Tests/browser-authentication-sample-smoke.sh --browser
 ```
 
-既定では `chromium` を起動します。ChromeやChrome Headless Shellなど別の実行ファイルを指定する場合は、実行コマンドの前に `CHROMIUM=/path/to/chrome` を付けます。
+既定では `chromium` を起動します。インストール済みのMicrosoft Edgeで実行するには `CHROMIUM=microsoft-edge bash tests/Monetail.Api.Tests/browser-authentication-sample-smoke.sh --browser` を使います。ほかのChromium系ブラウザーは同じ環境変数に実行ファイルを指定します。
 
-実ブラウザーと[DevToolsの仮想認証器](https://developer.chrome.com/docs/devtools/webauthn/)で、新規招待からのパスキー登録、ログイン、本人再確認、2本目のパスキー追加、ログアウトを通します。本人確認日時が新しくなってもセッションの期限は延びず、同じアカウントの画面にパスキーが2本表示されることを確認します。1本目の仮想認証器を外したまま、ログアウト後に2本目だけで同じアカウントへ再ログインします。続けて、管理画面で新規招待のメモを入力中にログアウトし、同じ画面で同じ管理者として再ログインするとメモが復元され、招待は自動送信されないことを確認します。保護API `/sample/whoami` は順に401・200・401・200・401・200・401になることを検証します。DB・証明書・ブラウザープロファイルは一時ディレクトリに作成し、普段のブラウザーやサンプルの `.local/` は使いません。認証ライブラリ・サンプル・テストなどの変更時には、独立した非必須の [Authentication Browser CI](../../.github/workflows/authentication-browser.yml) でも同じフローを実行します。物理認証器やSafariは対象外です。
+実ブラウザーと[DevToolsの仮想認証器](https://developer.chrome.com/docs/devtools/webauthn/)で、新規招待からのパスキー登録、ログイン、本人再確認、2本目のパスキー追加、ログアウトを通します。本人確認日時が新しくなってもセッションの期限は延びず、同じアカウントの画面にパスキーが2本表示されることを確認します。1本目の仮想認証器を外したまま、ログアウト後に2本目だけで同じアカウントへ再ログインします。続けて、管理画面で新規招待のメモを入力中にログアウトし、同じ画面で同じ管理者として再ログインするとメモが復元され、招待は自動送信されないことを確認します。保護API `/sample/whoami` は順に401・200・401・200・401・200・401になることを検証します。DB・証明書・ブラウザープロファイルは一時ディレクトリに作成し、普段のブラウザーやサンプルの `.local/` は使いません。認証ライブラリ・サンプル・テストなどの変更時には、独立した非必須の [Authentication Browser CI](../../.github/workflows/authentication-browser.yml) では、Ubuntu 24.04のGoogle ChromeとWindows Server 2025のMicrosoft Edgeで同じフローを実行します。幅320 CSS pxでの一覧・ダイアログと標準キー操作を確認し、履歴復帰がキャッシュ復元か新規文書かをログで区別します。仮想認証器とDevToolsで送るキーイベントを使い、物理認証器・端末・OSのキー入力・拡大表示は検証しません。
 
 ## 別アプリで行うこと
 
