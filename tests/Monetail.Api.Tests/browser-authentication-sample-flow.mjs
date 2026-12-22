@@ -12,8 +12,8 @@ const initial = await readFile(work + "/initialize.log", "utf8");
 const invitation = initial.match(/^https:\/\/localhost:7443\/auth\/enroll#token=[A-Za-z0-9_-]{43}$/m)?.[0];
 assert.ok(invitation, "The isolated sample did not issue an invitation.");
 
-async function until(label, check) {
-    const end = Date.now() + 10_000;
+async function until(label, check, timeout = 10_000) {
+    const end = Date.now() + timeout;
     do {
         const result = await check();
         if (result) return result;
@@ -23,9 +23,9 @@ async function until(label, check) {
 }
 
 // URL・ポート・ログ原文は出さず、起動時に到達した段階だけを伝える。
-let startupStage = 0;
-const stages = ["Chromium DevTools port file", "Chromium DevTools HTTP response", "Chromium page target"];
-const target = await until(() => stages[startupStage], async () => {
+const startupBegan = performance.now();
+let startupStage = "Chromium DevTools port file creation";
+const target = await until(() => startupStage, async () => {
     // Git BashのPIDはWindows版NodeのPIDと同じとは限らないため、Windowsではポートファイルを待つ。
     if (process.platform !== "win32") {
         try { process.kill(browserPid, 0); }
@@ -34,20 +34,36 @@ const target = await until(() => stages[startupStage], async () => {
             throw new Error("Could not check Chromium process status.");
         }
     }
+    let port;
     try {
-        const [port] = (await readFile(work + "/chromium/DevToolsActivePort", "utf8")).split("\n");
-        if (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) return null;
-        startupStage = Math.max(startupStage, 1);
+        [port] = (await readFile(work + "/chromium/DevToolsActivePort", "utf8")).split("\n");
+    } catch (error) {
+        // Windowsではブラウザーがファイルを書き終えるまで共有違反になることがある。
+        if (error.code === "EBUSY") {
+            startupStage = "Chromium DevTools port file availability";
+            return null;
+        }
+        if (error.code !== "ENOENT") throw new Error("Chromium DevTools port file could not be read.");
+        startupStage = "Chromium DevTools port file creation";
+        return null;
+    }
+    if (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) {
+        startupStage = "Chromium DevTools valid port";
+        return null;
+    }
+    startupStage = "Chromium DevTools HTTP response";
+    try {
         const response = await fetch("http://127.0.0.1:" + port + "/json/list", { signal: AbortSignal.timeout(1_000) });
         if (!response.ok) return null;
         const tabs = await response.json();
         if (!Array.isArray(tabs)) return null;
-        startupStage = 2;
+        startupStage = "Chromium page target";
         return tabs.find(tab => tab?.type === "page")?.webSocketDebuggerUrl;
     } catch {
         return null;
     }
-});
+}, 30_000);
+console.log(`Chromium DevTools page target ready after ${Math.round(performance.now() - startupBegan)} ms.`);
 let socket;
 try { socket = new WebSocket(target); }
 catch { throw new Error("Chromium DevTools WebSocket connection failed."); }
