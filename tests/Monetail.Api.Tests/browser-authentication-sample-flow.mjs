@@ -432,7 +432,7 @@ try {
     if (sameDocument)
         assert.equal(await evaluate("window.oldAdminPagePersisted"), true, "Expected a real persisted pageshow after cache restoration.");
     console.log("Browser history return: " + (sameDocument ? "same document (pageshow.persisted = true)" : "fresh document (no bfcache)") +
-        "; dialog, note and URL cleared.");
+        "; dialog and unsaved note not restored; invitation URL not redisplayed.");
     assert.equal(invitationPosts, 3, "Returning from history must not submit an invitation.");
     socket.removeEventListener("message", countInvitationPosts);
 
