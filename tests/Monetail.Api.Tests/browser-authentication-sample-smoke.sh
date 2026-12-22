@@ -110,7 +110,11 @@ if [[ $# -eq 1 ]]; then
         const key = new X509Certificate(require("node:fs").readFileSync("localhost.pem")).publicKey;
         createHash("sha256").update(key.export({ type: "spki", format: "der" })).digest("base64")')
     profile="$work/chromium"
-    if [[ ${OSTYPE:-} == msys* ]]; then profile=$(cygpath -am "$profile"); fi
+    if [[ ${OSTYPE:-} == msys* ]]; then
+        profile=$(cygpath -am "$profile")
+        # 証明書ピンが / から始まってもGit Bashがパスに変換しないようにする。
+        export MSYS2_ARG_CONV_EXCL='--user-data-dir=;--ignore-certificate-errors-spki-list='
+    fi
     "$chromium" --headless --no-first-run --no-default-browser-check --disable-background-networking \
         --no-proxy-server --remote-debugging-port=0 --user-data-dir="$profile" \
         --ignore-certificate-errors-spki-list="$spki" about:blank >chromium.log 2>&1 &

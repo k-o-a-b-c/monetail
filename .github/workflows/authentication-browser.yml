@@ -60,6 +60,8 @@ jobs:
         env:
           CHROMIUM: ${{ matrix.executable }}
         run: |
-          if [[ "$RUNNER_OS" != Windows ]]; then "$CHROMIUM" --version; fi
+          if [[ "$RUNNER_OS" != Windows ]]; then
+            "$CHROMIUM" --version
+          fi
           node --version
           bash tests/Monetail.Api.Tests/browser-authentication-sample-smoke.sh --browser
