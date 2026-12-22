@@ -264,22 +264,27 @@ dc start api
 
 バックアップ時と対応するDocker配布アーカイブと固定APIイメージを用意し、`SERVER_PACKAGE`を該当版へ設定する。復元先のパスを確認する。復元時も既存Tailscaleコンテナを操作しない。
 
+以下は登録状態に合う発行コマンドを選んでから、ブロック全体を実行する。復元・全失効・リンク発行のいずれかが失敗したらAPIを起動せず、原因を確認する。
+
 ```bash
-dc down
-# 空の復元先を用意する。現在のデータは削除せず退避する。
-sudo mv "$SERVER_DATA" "${SERVER_DATA}.before-restore-$(date -u +%Y%m%dT%H%M%SZ)"
-# BACKUPは自分が取得した信頼できるアーカイブの絶対パスへ設定する。
-sudo tar --extract --file "$BACKUP" --numeric-owner --same-owner \
-  --directory "$(dirname "$SERVER_DATA")"
-# SERVER_DATA/server.envが復元される。配置・Origin・実行UID/GID・PFX期限を確認する。
-sudo test -f "$SERVER_DATA/db/monetail.db"
-dc pull api
-# バックアップのDB形式に対応する固定イメージを使う。
-# initialize-dbで旧DBを変換・再作成しない。
-dc run --rm --no-deps api reset-authentication --after-restore
-# 以下は登録済み管理者の例。未登録ならこの1行を issue-enrollment-invitation に置き換える。
-dc run --rm --no-deps api issue-recovery-link --account-id REPLACE_ADMIN_ACCOUNT_ID
-dc up -d --no-build --force-recreate api
+(
+  set -e
+  dc down
+  # 空の復元先を用意する。現在のデータは削除せず退避する。
+  sudo mv "$SERVER_DATA" "${SERVER_DATA}.before-restore-$(date -u +%Y%m%dT%H%M%SZ)"
+  # BACKUPは自分が取得した信頼できるアーカイブの絶対パスへ設定する。
+  sudo tar --extract --file "$BACKUP" --numeric-owner --same-owner \
+    --directory "$(dirname "$SERVER_DATA")"
+  # SERVER_DATA/server.envが復元される。配置・Origin・実行UID/GID・PFX期限を確認する。
+  sudo test -f "$SERVER_DATA/db/monetail.db"
+  dc pull api
+  # バックアップのDB形式に対応する固定イメージを使う。
+  # initialize-dbで旧DBを変換・再作成しない。
+  dc run --rm --no-deps api reset-authentication --after-restore
+  # 以下は登録済み管理者の例。未登録ならこの1行を issue-enrollment-invitation に置き換える。
+  dc run --rm --no-deps api issue-recovery-link --account-id REPLACE_ADMIN_ACCOUNT_ID
+  dc up -d --no-build --force-recreate api
+)
 ```
 
 過去へ戻る復元では、失効情報も巻き戻るため**停止中に全体の認証リセットを行う**。まず管理者、次に他利用者へ、**復元したDBでの登録状態**に応じてリンクを明示発行する。登録済みなら `issue-recovery-link` でパスキーを再登録する。初回登録を終えていないアカウント（初期管理者を含む）には `issue-enrollment-invitation --account-id ID` で招待を再発行する。Windowsアプリも再ログインする。DBを再初期化したり、`initialize-admin`で管理者を作り直したりしない。管理者IDはバックアップ前に控え、既存のアカウントを使う。

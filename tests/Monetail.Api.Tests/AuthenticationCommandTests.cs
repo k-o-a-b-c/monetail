@@ -292,7 +292,9 @@ public partial class AuthenticationCommandTests
             ("AspNetUsers" or "AspNetUserPasskeys" or "auth_sessions" or "auth_enrollment_codes")).ToArray();
         var before = restored.Snapshot(tables);
         const string activeSessions = "SELECT COUNT(*) FROM auth_sessions WHERE revoked_at_utc IS NULL";
+        const string pendingInvitations = "SELECT COUNT(*) FROM auth_enrollment_codes WHERE consumed_at_utc IS NULL AND revoked_at_utc IS NULL";
         Assert.Equal(1L, restored.Scalar(activeSessions));
+        Assert.Equal(1L, restored.Scalar(pendingInvitations));
 
         var result = await RunAsync(restored.ConnectionString, ["reset-authentication", "--after-restore"]);
         Assert.Equal(0, result.ExitCode);
@@ -301,6 +303,7 @@ public partial class AuthenticationCommandTests
         Assert.Equal(0L, restored.Scalar("SELECT COUNT(*) FROM AspNetUsers WHERE is_enabled<>0"));
         Assert.Equal(0L, restored.Scalar("SELECT COUNT(*) FROM AspNetUserPasskeys"));
         Assert.Equal(0L, restored.Scalar(activeSessions));
+        Assert.Equal(0L, restored.Scalar(pendingInvitations));
         Assert.Equal(before, restored.Snapshot(tables));
         Assert.Equal(sourceBefore, app.Database.Snapshot());
     }
