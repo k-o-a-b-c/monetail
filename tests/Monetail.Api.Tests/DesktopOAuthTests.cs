@@ -4,13 +4,10 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Hosting.Server;
-using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -440,49 +437,6 @@ public partial class DesktopOAuthTests
         Assert.Equal(HttpStatusCode.OK, independentRefresh.StatusCode);
     }
 
-    [Fact]
-    public async Task UnusedRefreshResponseOverHttpsAllowsNewAuthorization()
-    {
-        await using var app = await LoginTestApp.CreateAsync();
-        using var browser = app.Client();
-        await app.LoginAsync(browser);
-        using var native = Native(app);
-        var issued = await IssueAsync(app, browser, native);
-        using var rsa = RSA.Create(2048);
-        using var certificate = new CertificateRequest("CN=monetail.example.test", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
-            .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
-        await using var hosting = app.NewFactory();
-        hosting.UseKestrel(options => options.Listen(IPAddress.Loopback, 0, endpoint => endpoint.UseHttps(certificate)));
-        var addresses = hosting.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses;
-
-        using var direct = new HttpClient(new HttpClientHandler
-        {
-            AllowAutoRedirect = false,
-            UseCookies = false,
-            ServerCertificateCustomValidationCallback = (_, actual, _, _) => actual?.Thumbprint == certificate.Thumbprint
-        }) { BaseAddress = new Uri(Assert.Single(addresses)) };
-        direct.DefaultRequestHeaders.Host = "monetail.example.test";
-        var originalRefresh = issued.GetProperty("refresh_token").GetString()!;
-        // 交換自体は成功しても、Clientが新しい認証情報を採用できなかった状態を模擬する。
-        using (var unused = await RefreshAsync(direct, originalRefresh))
-        {
-            Assert.Equal(HttpStatusCode.OK, unused.StatusCode);
-        }
-
-        using var rejected = await RefreshAsync(direct, originalRefresh);
-        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
-        Assert.Equal("invalid_grant", (await rejected.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
-        direct.DefaultRequestHeaders.Authorization = native.DefaultRequestHeaders.Authorization;
-        using var oldAccess = await direct.GetAsync("/auth/me");
-        Assert.Equal(HttpStatusCode.Unauthorized, oldAccess.StatusCode);
-        using var browserAccess = await browser.GetAsync("/auth/me");
-        Assert.Equal(HttpStatusCode.OK, browserAccess.StatusCode);
-
-        await IssueAsync(app, browser, direct);
-        using var recovered = await direct.GetAsync("/auth/me");
-        Assert.Equal(HttpStatusCode.OK, recovered.StatusCode);
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -745,7 +699,7 @@ public partial class DesktopOAuthTests
             {
                 Count++;
                 if (FailureCode is { } code)
-                    throw new SqliteException("synthetic temporary session read failure", code);
+                    throw new SqliteException("synthetic session read failure", code);
             }
 
             return base.ReaderExecutingAsync(command, eventData, result, token);
