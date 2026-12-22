@@ -234,11 +234,35 @@ try {
         if (request?.method === "POST" && request.url === origin + "/admin/accounts") invitationPosts++;
     }
     socket.addEventListener("message", countInvitationPosts);
+    await evaluate(`(() => {
+        const fetch = window.fetch;
+        let failList = true;
+        window.adminRecoveryRequests = [];
+        window.fetch = function (path, ...args) {
+            window.adminRecoveryRequests.push(path);
+            if (path === "/admin/accounts" && failList) {
+                failList = false;
+                return Promise.resolve(new Response(null, { status: 503 }));
+            }
+            return fetch.call(window, path, ...args);
+        };
+        window.restoreAdminRecoveryFetch = () => { window.fetch = fetch; };
+    })()`);
+    await click("login-again");
+    await until("admin list failure after successful sign-in is shown in the dialog", () => evaluate(
+        "document.getElementById('operation-details').hidden && document.getElementById('confirm').hidden && " +
+        "document.getElementById('login-again').textContent === '再試行' && !document.getElementById('login-again').disabled && " +
+        "document.getElementById('dialog-message').textContent.includes('一覧を取得できません')"));
+    assert.deepEqual(await whoami(), authenticated, "The first explicit sign-in succeeded.");
+    await evaluate("window.adminRecoveryRequests.length = 0");
     await click("login-again");
     await until("admin operation restored after sign-in", () => evaluate(
         "location.pathname === '/admin/account-management' && document.getElementById('operation').open && " +
         "!document.getElementById('operation-details').hidden && document.getElementById('login-again').hidden && " +
         "!document.getElementById('confirm').hidden && !document.getElementById('confirm').disabled"));
+    assert.deepEqual(await evaluate("window.adminRecoveryRequests"), ["/auth/me", "/admin/accounts"],
+        "Retry after a successful sign-in must repeat only account and list reads.");
+    await evaluate("window.restoreAdminRecoveryFetch()");
     assert.deepEqual(await whoami(), authenticated, "The same administrator must be signed in again.");
     assert.equal(await evaluate("document.getElementById('note').value"), note, "The invitation note must be restored.");
     assert.equal(await evaluate("document.getElementById('accounts').rows.length"), 1, "No invitation should be created.");

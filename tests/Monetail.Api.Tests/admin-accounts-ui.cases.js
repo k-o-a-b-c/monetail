@@ -51,6 +51,7 @@ async function browser(rows = [], { stale = false, waitFor } = {}) {
         getElementById: el, createElement: element, querySelectorAll: () => all.filter(e => e.tag === "button") };
     for (const id of ["invite", "reload", "confirm", "close", "login-again", "copy"]) el(id).tag = "button";
     el("login-again").hidden = true;
+    el("login-again").textContent = "パスキーでログインし直す";
     const window = { isSecureContext: true, PublicKeyCredential,
         addEventListener(name, action) { this[name] = action; },
         removeEventListener(name, action) { if (this[name] === action) delete this[name]; } };
@@ -471,7 +472,14 @@ test("失効前に結果不明だった招待の再送は新しいログイン�
     await page.submit();
     page.setIdentity(401);
     await page.submit();
+    page.failList(503);
     await page.loginAgain();
+    assert.equal(page.departureWarning(), true);
+    assert.equal(page.el("operation-details").hidden, true);
+    page.failList(0);
+    const before = page.calls.length;
+    await page.loginAgain();
+    assert.deepEqual(page.calls.slice(before).map(c => c.endpoint), ["/auth/me", "/admin/accounts"]);
     const writes = () => page.calls.filter(c => c.endpoint === "/admin/accounts" && c.method === "POST");
     assert.equal(writes().length, 1);
     assert.equal(page.el("note").readOnly, true);
@@ -513,11 +521,82 @@ test("再ログインの取消と一覧取得の失敗時は入力を隠した�
     assert.equal(page.el("confirm").hidden, true);
     assert.equal(page.el("accounts").children.length, 0);
     assert.equal(page.count(), 0);
-    // ログイン自体は成功済み。409の後にも現在の本人と一覧を再確認する。
-    page.failList(0); await page.loginAgain();
+    assert.equal(page.el("login-again").textContent, "再試行");
+    assert.match(page.el("dialog-message").textContent, /一覧を取得できません/);
+    page.failList(0);
+    const before = page.calls.length;
+    await page.loginAgain();
+    assert.deepEqual(page.calls.slice(before).map(c => c.endpoint), ["/auth/me", "/admin/accounts"]);
     assert.equal(page.el("confirm").hidden, false);
     assert.equal(page.el("note").value, "未保存");
     assert.equal(page.count(), 0);
+});
+
+test("再ログイン後の本人情報失敗は認証をやり直さず、明示再試行まで入力を隠す", async () => {
+    let failIdentity = false;
+    const page = await browser([row("target")], { waitFor(endpoint) {
+        if (failIdentity && endpoint === "/auth/me") return { status: 503 };
+    } });
+    page.open();
+    page.el("note").value = "未保存";
+    page.setIdentity(401);
+    await page.submit();
+    failIdentity = true;
+    await page.loginAgain();
+    assert.match(page.el("dialog-message").textContent, /現在の認証状態を取得できません/);
+    assert.equal(page.el("login-again").textContent, "再試行");
+    assert.equal(page.el("operation-details").hidden, true);
+    assert.equal(page.el("confirm").hidden, true);
+
+    failIdentity = false;
+    const before = page.calls.length;
+    await page.loginAgain();
+    assert.deepEqual(page.calls.slice(before).map(c => c.endpoint), ["/auth/me", "/admin/accounts"]);
+    assert.equal(page.el("operation-details").hidden, false);
+    assert.equal(page.el("note").value, "未保存");
+    assert.equal(page.count(), 0);
+});
+
+for (const account of [{ authUserId: "22222222-2222-4222-8222-222222222222" }, { isGlobalAdmin: false }])
+    test(`再ログイン後の一覧403からの取得再試行でも、確認した本人と権限を照合する：${JSON.stringify(account)}`, async () => {
+        const page = await browser([row("target")]);
+        page.open();
+        page.el("note").value = "未保存";
+        page.setIdentity(401);
+        await page.submit();
+        page.failList(403);
+        await page.loginAgain();
+        assert.deepEqual(page.navigations, []);
+        assert.equal(page.el("login-again").textContent, "再試行");
+        assert.match(page.el("dialog-message").textContent, /一覧を取得できません/);
+        assert.equal(page.el("operation-details").hidden, true);
+
+        page.failList(0);
+        page.setIdentity(200, account);
+        const before = page.calls.length;
+        await page.loginAgain();
+        assert.deepEqual(page.calls.slice(before).map(c => c.endpoint), ["/auth/me"]);
+        assert.deepEqual(page.navigations, ["/auth/login"]);
+        assert.equal(page.el("operation").open, false);
+        assert.equal(page.el("note").value, "");
+        assert.equal(page.count(), 0);
+    });
+
+test("再ログイン後に一覧が401なら、書込を止めて明示ログインを再度案内する", async () => {
+    const page = await browser([row("target")]);
+    page.open();
+    page.el("note").value = "未保存";
+    page.setIdentity(401);
+    await page.submit();
+    page.failList(401, 401);
+    await page.loginAgain();
+    assert.equal(page.el("login-again").textContent, "パスキーでログインし直す");
+    assert.match(page.el("dialog-message").textContent, /ログインが失効/);
+    assert.equal(page.el("operation-details").hidden, true);
+    assert.equal(page.el("confirm").hidden, true);
+    assert.equal(page.el("note").value, "未保存");
+    assert.equal(page.count(), 0);
+    assert.equal(page.calls.filter(c => c.endpoint === "/auth/login/verify").length, 1);
 });
 
 test("再ログイン後に対象を操作できない状態なら元の入力を破棄する", async () => {

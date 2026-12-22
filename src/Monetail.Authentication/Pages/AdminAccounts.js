@@ -11,7 +11,8 @@ const discardDialog = el("discard-creation");
 const noteInput = el("note");
 const noteError = el("note-error");
 const invalidNoteMessage = "招待先メモは100文字以内で入力してください。";
-let current, lastAccountId, draft, busy = false, awaitingLogin = false;
+const listUnavailableMessage = "一覧を取得できませんでした。再試行してください。";
+let current, lastAccountId, draft, busy = false, recoveryStep = null;
 let creationOutcomeUnknown = false, listAvailable = false, retryListOnly = false;
 
 // 状態はAPIの判定を使い、メモ優先の五十音順とIDで表示順を安定させる。
@@ -35,7 +36,7 @@ async function identity(notice, signal) {
     catch (error) {
         if (signal.aborted) return false;
         if (error.status === 401) requireLogin(notice);
-        else if (awaitingLogin) throw error;
+        else if (recoveryStep) throw error;
         else stopOperation("現在の認証状態を取得できません。再試行してください。");
         return false;
     }
@@ -102,7 +103,7 @@ async function load(signal, { createdId, operation } = {}) {
             }
         }
         // 通常の一覧取得だけの失敗では、確認済みの本人を読み直さない。
-        stopList("一覧を取得できませんでした。再試行してください。", !!current && !awaitingLogin);
+        stopList(listUnavailableMessage, !!current && !recoveryStep);
         return { status: error.status };
     }
     let focusButton;
@@ -138,12 +139,13 @@ async function load(signal, { createdId, operation } = {}) {
 }
 function setBusy(value) {
     busy = value;
+    const recovering = recoveryStep !== null;
     for (const button of document.querySelectorAll("button")) button.disabled = value;
-    noteInput.disabled = value || awaitingLogin;
+    noteInput.disabled = value || recovering;
     noteInput.readOnly = creationOutcomeUnknown || draft?.submission !== undefined;
-    el("invite").disabled = value || awaitingLogin || !current?.isGlobalAdmin || !listAvailable;
-    el("reload").disabled = value || awaitingLogin;
-    if (!value && awaitingLogin) el("login-again").focus();
+    el("invite").disabled = value || recovering || !current?.isGlobalAdmin || !listAvailable;
+    el("reload").disabled = value || recovering;
+    if (!value && recovering) el("login-again").focus();
 }
 
 function setNoteError(text) {
@@ -153,7 +155,7 @@ function setNoteError(text) {
 }
 
 function open(mode, account) {
-    if (busy || awaitingLogin || operationDialog.open || !current?.isGlobalAdmin || !listAvailable) return;
+    if (busy || recoveryStep || operationDialog.open || !current?.isGlobalAdmin || !listAvailable) return;
     el("operation-details").hidden = false;
     draft = { mode, id: account?.authUserId, accountId: current.authUserId, requestId: mode === "create" ? crypto.randomUUID() : null };
     el("dialog-title").textContent = { create: "新規招待", reissue: "招待を再発行", cancel: "招待を取り消す", note: "招待先メモを編集" }[mode];
@@ -207,6 +209,12 @@ function returnToAccountSettings(text) {
     stopOperation(text);
     location.assign("/auth/login");
 }
+function setRecoveryStep(step) {
+    recoveryStep = step;
+    const button = el("login-again");
+    button.hidden = step === null;
+    if (step) button.textContent = step === "login" ? "パスキーでログインし直す" : "再試行";
+}
 function requireLogin(notice) {
     clearAccountList();
     if (!el("issued").hidden) {
@@ -219,14 +227,12 @@ function requireLogin(notice) {
         notice.textContent = message + "ログインし直してください。";
         return;
     }
-    awaitingLogin = true;
+    setRecoveryStep("login");
     el("confirm").hidden = true;
-
-    el("login-again").hidden = false;
     el("dialog-message").textContent = message + "同じアカウントでログインし直すと、入力を確認して続けられます。";
 }
 function showForbidden(recovery, notice) {
-    if (recovery.reason === "unavailable" && awaitingLogin) {
+    if (recovery.reason === "unavailable" && recoveryStep) {
         clearAccountList();
         notice.textContent = recovery.message;
     } else if (recovery.reason === "differentAccount" || recovery.reason === "permission")
@@ -239,21 +245,31 @@ function showForbidden(recovery, notice) {
         notice.textContent = recovery.message;
 }
 
-async function loginAgain() {
+async function recoverOperation() {
     const signal = pageSignal();
-    if (signal.aborted || busy || !awaitingLogin || !draft) return;
+    if (signal.aborted || busy || !recoveryStep || !draft) return;
     setBusy(true);
     const notice = el("dialog-message");
-    notice.textContent = "端末でパスキーを選んでログインしてください。";
     try {
-        try { await signIn(signal); }
-        catch (error) {
-            // 他のタブでログイン済みでも、本人と管理権限の照合を省かない。
-            if (error.status !== 409) throw error;
+        if (recoveryStep === "login") {
+            notice.textContent = "端末でパスキーを選んでログインしてください。";
+            try {
+                await signIn(signal);
+            } catch (error) {
+                // 他のタブでログイン済みでも、本人と管理権限の照合を省かない。
+                if (error.status !== 409) throw error;
+            }
+            if (signal.aborted) return;
+            setRecoveryStep("read");
         }
-        if (signal.aborted || !await identity(notice, signal) || signal.aborted) return;
-        const { rows } = await load(signal);
-        if (signal.aborted || !rows) return;
+        notice.textContent = "現在の認証状態と一覧を確認しています。";
+        if (!await identity(notice, signal) || signal.aborted) return;
+        const { rows, status } = await load(signal);
+        if (signal.aborted) return;
+        if (!rows) {
+            if (status !== 401) notice.textContent = listUnavailableMessage;
+            return;
+        }
         if (draft.id) {
             const target = rows.find(account => account.authUserId === draft.id);
             if (!target || !availableModes(target).includes(draft.mode)) {
@@ -263,20 +279,20 @@ async function loginAgain() {
             }
             el("target").textContent = accountSummary(target);
         }
-        awaitingLogin = false;
+        setRecoveryStep(null);
         el("operation-details").hidden = false;
-        el("login-again").hidden = true;
         el("confirm").hidden = false;
         notice.textContent = "ログインし直しました。内容を確認して操作してください。";
     } catch (error) {
         if (signal.aborted) return;
         clearAccountList();
-        notice.textContent = error.status === 429 ? errorMessage(error)
-            : error.name === "NotAllowedError" || error.name === "AbortError"
-                ? "ログインを中止しました。もう一度お試しください。"
-                : "ログインまたは認証状態の確認ができませんでした。もう一度お試しください。";
+        notice.textContent = recoveryStep === "read" ? "現在の認証状態を取得できません。再試行してください。"
+            : error.status === 429 ? errorMessage(error)
+                : error.name === "NotAllowedError" || error.name === "AbortError"
+                    ? "ログインを中止しました。もう一度お試しください。"
+                    : "ログインできませんでした。もう一度お試しください。";
     } finally { if (!signal.aborted) setBusy(false); }
-    if (!awaitingLogin) el("confirm").focus();
+    if (!recoveryStep) el("confirm").focus();
 }
 
 async function readCreationResult(response) {
@@ -376,7 +392,7 @@ async function completeOperation(operation, result, notice, signal) {
 
 async function perform() {
     const signal = pageSignal();
-    if (signal.aborted || busy || discardDialog.open || awaitingLogin || !draft || el("confirm").hidden) return;
+    if (signal.aborted || busy || discardDialog.open || recoveryStep || !draft || el("confirm").hidden) return;
     const note = noteInput.value;
     const notice = el("dialog-message");
     setNoteError("");
@@ -411,7 +427,7 @@ async function perform() {
             // 一覧の置換でフォーカス先が消えたときだけ、次に操作できる場所へ移す。
             if (focusAfter && !operationDialog.open && !discardDialog.open && document.hasFocus() && document.activeElement === document.body)
                 focusAfter.focus();
-            if (operationDialog.open && !noteError.hidden && !awaitingLogin) noteInput.focus();
+            if (operationDialog.open && !noteError.hidden && !recoveryStep) noteInput.focus();
         }
     }
 }
@@ -452,7 +468,7 @@ el("operation-form").addEventListener("submit", event => {
     event.preventDefault();
     return perform();
 });
-el("login-again").addEventListener("click", loginAgain);
+el("login-again").addEventListener("click", recoverOperation);
 noteInput.addEventListener("input", () => setNoteError(""));
 function requestOperationClose() {
     if (busy || discardDialog.open) return;
@@ -487,9 +503,8 @@ function setCreationOutcomeUnknown(value) {
 function clearOperation() {
     draft = null;
     setCreationOutcomeUnknown(false);
-    awaitingLogin = false;
+    setRecoveryStep(null);
     if (discardDialog.open) discardDialog.close();
-    el("login-again").hidden = true;
     clearIssuedInvitation();
     el("target").textContent = "";
     noteInput.value = "";
@@ -517,13 +532,13 @@ el("copy").addEventListener("click", async () => {
 el("reload").addEventListener("click", () => refresh());
 async function refresh() {
     const signal = pageSignal();
-    if (signal.aborted || busy || awaitingLogin || operationDialog.open) return;
+    if (signal.aborted || busy || recoveryStep || operationDialog.open) return;
     setBusy(true);
     const notice = el("message");
     try {
         if ((retryListOnly || await identity(notice, signal)) && !signal.aborted) await load(signal);
     } catch {
-        if (!signal.aborted) stopList("一覧を取得できませんでした。再試行してください。");
+        if (!signal.aborted) stopList(listUnavailableMessage);
     } finally {
         if (!signal.aborted) setBusy(false);
     }
