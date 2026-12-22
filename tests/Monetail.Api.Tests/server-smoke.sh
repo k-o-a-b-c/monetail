@@ -111,10 +111,13 @@ import sys
 assert '初期管理者は作成済みです' in Path(sys.argv[1]).read_text()
 PY
 if [ -n "$package" ]; then
-    docker run --rm --user 0 --entrypoint bash --mount "type=bind,src=$test_dir,dst=/test" "$image_name" -c '
+    docker run --rm --user 0 --entrypoint bash --mount "type=bind,src=$test_dir,dst=/test" "$image_name" -ec '
         cd /test
+        # 親シェルのumaskはコンテナに引き継がれない。検証用バックアップも所有者だけに限定する。
+        umask 077
         sha256sum db/monetail.db keys/* oauth/* > data-before.sha256
         tar -cf backup.tar db keys oauth server.env
+        test "$(stat -c %a backup.tar)" = 600
         mkdir restored
         tar -xf backup.tar -C restored
         cd restored
