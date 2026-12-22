@@ -174,9 +174,7 @@ function open(mode, account) {
     (el("note-field").hidden ? el("confirm") : el("note")).focus();
 }
 function errorMessage(error) {
-    if (error.status === 429)
-        return error.retryAfterSeconds === undefined ? "操作が続いています。時間をおいてやり直してください。"
-            : `操作が続いています。${error.retryAfterSeconds}秒以上おいてやり直してください。`;
+    if (error.status === 429) return error.message;
     if (error.status === 400) return "入力内容や操作の状態を確認し、もう一度お試しください。";
     if (error.name === "NotAllowedError" || error.name === "AbortError") return "本人確認を中止しました。入力は保持しています。もう一度お試しください。";
     return "操作を完了できませんでした。入力は保持しています。もう一度お試しください。";

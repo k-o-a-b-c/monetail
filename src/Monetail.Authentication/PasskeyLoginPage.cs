@@ -17,7 +17,7 @@ public static class PasskeyLoginPage
             var html = PasskeyWeb.ReadPage("Login.html", application)
                 .Replace("{{MaximumPasskeys}}", PasskeyManagementService.MaximumPasskeys.ToString(CultureInfo.InvariantCulture))
                 .Replace("<!--registration-entry-->", settings.Mode == RegistrationMode.Public
-                    ? "<p><a id=\"registration-link\" href=\"/auth/register\">新規登録</a></p>" : "")
+                    ? "<p><a id=\"registration-link\" href=\"/auth/register\" hidden>新規登録</a></p>" : "")
                 .Replace("<!--account-management-entry-->", adminPath is null ? "" :
                     $"<p><a id=\"account-management\" href=\"{HtmlEncoder.Default.Encode(adminPath)}\" hidden>アカウント管理</a></p>");
             return Results.Content(html, "text/html; charset=utf-8");
