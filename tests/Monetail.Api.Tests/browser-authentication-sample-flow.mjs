@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 
 const origin = "https://localhost:7443";
-const displayName = "ブラウザー検証";
+const displayName = "A".repeat(100);
 const work = process.argv[2];
 const browserPid = Number(process.argv[3]);
 
@@ -215,6 +215,20 @@ try {
     })()`), true, "An invalid name must remain focused with its field error.");
     await click("passkey-name-cancel");
     await until("passkey name dialog closed", () => evaluate("!document.getElementById('passkey-name-dialog').open"));
+    await command("Emulation.setDeviceMetricsOverride", { width: 320, height: 720, deviceScaleFactor: 1, mobile: false });
+    const longKeyName = "K".repeat(100);
+    await evaluate("document.querySelector('#passkey-list button').click()");
+    await evaluate("document.getElementById('passkey-name').value = " + JSON.stringify(longKeyName));
+    await click("passkey-name-save");
+    await until("renamed passkey is shown", () => evaluate("document.querySelector('#passkey-list span')?.textContent.startsWith(" + JSON.stringify(longKeyName) + ")"));
+    assert.equal(await evaluate(`(() => {
+        const root = document.documentElement;
+        return innerWidth === 320 && root.scrollWidth <= root.clientWidth &&
+            document.getElementById("person").textContent.includes(${JSON.stringify(displayName)}) &&
+            document.getElementById("session-expiry").textContent.startsWith("ログイン期限:") &&
+            document.getElementById("message").textContent.includes("パスキー名を変更しました");
+    })()`), true, "At 320 CSS px the full names must fit, and the save notice must not replace session expiry.");
+    await command("Emulation.clearDeviceMetricsOverride");
     const beforeVerification = await readAccount("/auth/me");
     assert.equal(beforeVerification.status, 200);
     const verifiedAt = Date.parse(beforeVerification.user.verifiedAtUtc);
