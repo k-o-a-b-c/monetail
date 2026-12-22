@@ -107,8 +107,14 @@ try {
             });
             const pair = await evaluate(`(() => {
                 const text = document.querySelector(${JSON.stringify(textSelector)});
-                const surface = document.querySelector(${JSON.stringify(surfaceSelector)});
-                return [getComputedStyle(text).color, getComputedStyle(surface).backgroundColor];
+                let surface = document.querySelector(${JSON.stringify(surfaceSelector)});
+                // 透明なセルでは、背後に見える最も近い祖先の背景を比較する。
+                let background = getComputedStyle(surface).backgroundColor;
+                while (background === "rgba(0, 0, 0, 0)" && surface.parentElement) {
+                    surface = surface.parentElement;
+                    background = getComputedStyle(surface).backgroundColor;
+                }
+                return [getComputedStyle(text).color, background];
             })()`);
             colors.push(pair);
         }
@@ -235,7 +241,7 @@ try {
 
     await openPage(origin + "/admin/account-management", "/admin/account-management",
         "!document.getElementById('invite').disabled && document.getElementById('accounts').rows.length === 1");
-    await checkColorSchemes(".table", ".table");
+    await checkColorSchemes("#accounts td", "#accounts td");
     // モバイル端末ではなく、同じブラウザーの表示幅と標準キーボード動作を確認する。
     await command("Emulation.setDeviceMetricsOverride", { width: 320, height: 720, deviceScaleFactor: 1, mobile: false });
     const pressKey = async (key, windowsVirtualKeyCode, text = "") => {
