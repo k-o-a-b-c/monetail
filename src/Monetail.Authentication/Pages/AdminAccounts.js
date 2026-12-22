@@ -11,8 +11,8 @@ const discardDialog = el("discard-creation");
 const noteInput = el("note");
 const noteError = el("note-error");
 const invalidNoteMessage = "招待先メモは100文字以内で入力してください。";
-let current, draft, busy = false, awaitingLogin = false;
-let creationOutcomeUnknown = false, listAvailable = false;
+let current, lastAccountId, draft, busy = false, awaitingLogin = false;
+let creationOutcomeUnknown = false, listAvailable = false, retryListOnly = false;
 
 // 状態はAPIの判定を使い、メモ優先の五十音順とIDで表示順を安定させる。
 function compare(a, b) {
@@ -36,19 +36,21 @@ async function identity(notice, signal) {
         if (signal.aborted) return false;
         if (error.status === 401) requireLogin(notice);
         else if (awaitingLogin) throw error;
-        else discardChangedAccount("現在の認証状態を取得できません。再試行してください。");
+        else stopOperation("現在の認証状態を取得できません。再試行してください。");
         return false;
     }
     if (signal.aborted) return false;
-    if (draft && account.authUserId !== draft.accountId) {
-        discardChangedAccount("ログイン中のアカウントが変わったため、操作を中止しました。");
+    const expected = draft?.accountId ?? lastAccountId;
+    if (expected && account.authUserId !== expected) {
+        returnToAccountSettings("ログイン中のアカウントが変わったため、操作を中止しました。");
         return false;
     }
     if (!account.isGlobalAdmin) {
-        stopForPermissionLoss(notice);
+        returnToAccountSettings("全体管理者の権限がありません。");
         return false;
     }
     current = account;
+    lastAccountId = account.authUserId;
     return true;
 }
 function availableModes(account) {
@@ -92,11 +94,15 @@ async function load(signal, { createdId, operation } = {}) {
             requireLogin(el("message"));
             return { status: 401 };
         }
-        if (error.status === 403 && !el("issued").hidden) {
-            clearIssuedInvitation();
-            el("dialog-message").textContent = "招待は発行済みです。管理権限を確認できないためURLを非表示にしました。";
+        if (error.status === 403) {
+            current = null;
+            if (!el("issued").hidden) {
+                clearIssuedInvitation();
+                el("dialog-message").textContent = "招待は発行済みです。管理権限を確認できないためURLを非表示にしました。";
+            }
         }
-        stopList("一覧を取得できませんでした。再試行してください。");
+        // 通常の一覧取得だけの失敗では、確認済みの本人を読み直さない。
+        stopList("一覧を取得できませんでした。再試行してください。", !!current && !awaitingLogin);
         return { status: error.status };
     }
     let focusButton;
@@ -125,6 +131,7 @@ async function load(signal, { createdId, operation } = {}) {
         el("accounts").append(row);
     }
     listAvailable = true;
+    retryListOnly = false;
     el("reload").textContent = "再読み込み";
     el("message").textContent = `${rows.length}件のアカウント`;
     return { rows, focusButton };
@@ -165,23 +172,27 @@ function open(mode, account) {
     (el("note-field").hidden ? el("confirm") : el("note")).focus();
 }
 function errorMessage(error) {
-    if (error.status === 429) return "操作が続いています。時間をおいてやり直してください。";
+    if (error.status === 429)
+        return error.retryAfterSeconds === undefined ? "操作が続いています。時間をおいてやり直してください。"
+            : `操作が続いています。${error.retryAfterSeconds}秒以上おいてやり直してください。`;
     if (error.status === 400) return "入力内容や操作の状態を確認し、もう一度お試しください。";
     if (error.name === "NotAllowedError" || error.name === "AbortError") return "本人確認を中止しました。入力は保持しています。もう一度お試しください。";
     return "操作を完了できませんでした。入力は保持しています。もう一度お試しください。";
 }
-function stopList(text) {
+function stopList(text, listOnly = false) {
+    retryListOnly = listOnly;
     listAvailable = false;
     el("accounts").replaceChildren();
     el("reload").textContent = "再試行";
     el("message").textContent = text;
 }
 function clearAccountList() {
+    // 確認済み状態は破棄し、最後の本人IDは次回の照合だけに使う。
     current = null;
     stopList("");
 }
 
-function discardChangedAccount(text) {
+function stopOperation(text) {
     clearOperation();
     if (operationDialog.open) operationDialog.close();
     clearAccountList();
@@ -192,20 +203,9 @@ function clearIssuedInvitation() {
     el("invitation-expiration").textContent = "";
     el("issued").hidden = true;
 }
-function stopForPermissionLoss(notice) {
-    draft = null;
-    setCreationOutcomeUnknown(false);
-    awaitingLogin = false;
-    el("operation-details").hidden = true;
-    el("target").textContent = "";
-    noteInput.value = "";
-    setNoteError("");
-    el("confirm").hidden = true;
-
-    el("login-again").hidden = true;
-    clearIssuedInvitation();
-    clearAccountList();
-    notice.textContent = "全体管理者の権限がありません。";
+function returnToAccountSettings(text) {
+    stopOperation(text);
+    location.assign("/auth/login");
 }
 function requireLogin(notice) {
     clearAccountList();
@@ -229,10 +229,10 @@ function showForbidden(recovery, notice) {
     if (recovery.reason === "unavailable" && awaitingLogin) {
         clearAccountList();
         notice.textContent = recovery.message;
-    } else if (recovery.reason === "differentAccount" || recovery.reason === "unavailable")
-        discardChangedAccount(recovery.message);
-    else if (recovery.reason === "permission")
-        stopForPermissionLoss(notice);
+    } else if (recovery.reason === "differentAccount" || recovery.reason === "permission")
+        returnToAccountSettings(recovery.message);
+    else if (recovery.reason === "unavailable")
+        stopOperation(recovery.message);
     else if (recovery.reason === "signedOut")
         requireLogin(notice);
     else
@@ -271,9 +271,10 @@ async function loginAgain() {
     } catch (error) {
         if (signal.aborted) return;
         clearAccountList();
-        notice.textContent = error.name === "NotAllowedError" || error.name === "AbortError"
-            ? "ログインを中止しました。もう一度お試しください。"
-            : "ログインまたは認証状態の確認ができませんでした。もう一度お試しください。";
+        notice.textContent = error.status === 429 ? errorMessage(error)
+            : error.name === "NotAllowedError" || error.name === "AbortError"
+                ? "ログインを中止しました。もう一度お試しください。"
+                : "ログインまたは認証状態の確認ができませんでした。もう一度お試しください。";
     } finally { if (!signal.aborted) setBusy(false); }
     if (!awaitingLogin) el("confirm").focus();
 }
@@ -519,9 +520,13 @@ async function refresh() {
     if (signal.aborted || busy || awaitingLogin || operationDialog.open) return;
     setBusy(true);
     const notice = el("message");
-    try { if (await identity(notice, signal) && !signal.aborted) await load(signal); }
-    catch { if (!signal.aborted) stopList("一覧を取得できませんでした。再試行してください。"); }
-    finally { if (!signal.aborted) setBusy(false); }
+    try {
+        if ((retryListOnly || await identity(notice, signal)) && !signal.aborted) await load(signal);
+    } catch {
+        if (!signal.aborted) stopList("一覧を取得できませんでした。再試行してください。");
+    } finally {
+        if (!signal.aborted) setBusy(false);
+    }
 }
 const pageSignal = pageLifetime(() => {
     clearOperation();

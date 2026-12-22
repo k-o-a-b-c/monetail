@@ -17,9 +17,9 @@ const flush = () => new Promise(setImmediate);
 
 // 製品のDOM操作・共通WebAuthn/CSRF処理を実行し、端末とHTTPだけを合成する。
 async function browser(rows = [], { stale = false, waitFor } = {}) {
-    const elements = new Map(), all = [], calls = [], copies = [];
+    const elements = new Map(), all = [], calls = [], copies = [], navigations = [];
     let count = 0, getCount = 0, failure = 0, loseResponse = false, cancel = false, uuid = 0;
-    let invalidCreationResponse, invalidReissueResponse, failedNote;
+    let invalidCreationResponse, invalidReissueResponse, failedNote, retryAfter;
     const created = new Map();
     let current = { authUserId: "11111111-1111-4111-8111-333333333333", expiresAtUtc: "2030-01-01T00:00:00Z", displayName: "管理者", isGlobalAdmin: true, verifiedAtUtc: new Date(Date.now() - (stale ? 360000 : 0)).toISOString() };
     let knownStoreFailure, recovery, meStatus = 200, listFailure, loseRoleOnVerification = false, loginAccount;
@@ -61,7 +61,7 @@ async function browser(rows = [], { stale = false, waitFor } = {}) {
         clipboard: { async writeText(value) { copies.push(value); } } },
         crypto: { randomUUID() { return `11111111-1111-4111-8111-${String(++uuid).padStart(12, "0")}`; } },
         URL, URLSearchParams, Intl, Date, Uint8Array, atob, btoa, AbortController,
-        location: { origin: "https://monetail.example.test", search: "", assign() { throw new Error("unexpected navigation"); } },
+        location: { origin: "https://monetail.example.test", search: "", assign(path) { navigations.push(path); } },
         async fetch(endpoint, options = {}) {
             const body = options.body ? JSON.parse(options.body) : undefined;
             const key = options.headers?.["Idempotency-Key"];
@@ -103,6 +103,8 @@ async function browser(rows = [], { stale = false, waitFor } = {}) {
                     errors: { adminNote: failedNote } }), headers: new Headers({ "Content-Type": "application/problem+json" }) };
                 if (failure === 503 && knownStoreFailure) return { ...response(503, { type: "about:blank", title: "保存先障害", status: 503 }),
                     headers: new Headers({ "Content-Type": "application/problem+json" }) };
+                if (failure === 429 && retryAfter !== undefined)
+                    return { ...response(429, {}), headers: new Headers({ "Retry-After": retryAfter }) };
                 return response(failure, {});
             }
             if (endpoint === "/admin/accounts") {
@@ -135,7 +137,7 @@ async function browser(rows = [], { stale = false, waitFor } = {}) {
         return el("accounts").children.find(tr => tr.children[0].textContent === (model.displayName ?? "—") &&
             tr.children[1].textContent === (model.adminNote ?? "—"));
     };
-    return { el, calls, copies, rows, displayedRow, focused: () => document.activeElement, count: () => count, getCount: () => getCount,
+    return { el, calls, copies, navigations, rows, displayedRow, focused: () => document.activeElement, count: () => count, getCount: () => getCount,
         pagehide: () => window.pagehide({ persisted: true }), pageshow: persisted => window.pageshow({ persisted }),
         departureWarning() {
             let warned = false;
@@ -164,6 +166,7 @@ async function browser(rows = [], { stale = false, waitFor } = {}) {
             failedNote = messages;
         },
         fail(status, afterWrite) { failure = status; recovery = afterWrite; },
+        failRate(header) { failure = 429; retryAfter = header; },
         failStore() { failure = 503; knownStoreFailure = true; },
         loseResponse() { loseResponse = true; }, cancel(value) { cancel = value; },
         action(id, label) {
@@ -368,7 +371,7 @@ test("管理APIの403が本人確認期限切れなら元のダイアログで�
 for (const [label, state, closes] of [
     ["ログインが失効", { status: 401 }, false],
     ["アカウントが変わった", { status: 200, account: { authUserId: "22222222-2222-4222-8222-222222222222" } }, true],
-    ["全体管理者の権限", { status: 200, account: { isGlobalAdmin: false } }, false],
+    ["全体管理者の権限", { status: 200, account: { isGlobalAdmin: false } }, true],
     ["現在の認証状態を取得できません", { status: 503 }, true],
     ["現在の認証状態を取得できません", { status: 0 }, true]
 ]) test(`管理APIの403後に本人情報で復帰先を判定する:${label}/${state.status}`, async () => {
@@ -381,6 +384,7 @@ for (const [label, state, closes] of [
     assert.equal(page.el("operation").open, !closes);
     assert.equal(page.el("note").value, closes || state.account?.isGlobalAdmin === false ? "" : "未保存");
     assert.equal(page.el("login-again").hidden, state.status !== 401);
+    assert.deepEqual(page.navigations, state.account ? ["/auth/login"] : []);
     assert.equal(page.calls.filter(c => c.method === "PATCH").length, 1);
 });
 
@@ -392,9 +396,9 @@ test("書込の403で全体Admin権限を失った操作は権限が戻っても
     await page.submit();
     assert.equal(page.el("accounts").children.length, 0);
     assert.equal(page.el("invite").disabled, true);
-    assert.equal(page.el("operation").open, true);
+    assert.equal(page.el("operation").open, false);
     assert.equal(page.el("note").value, "");
-    assert.equal(page.el("confirm").hidden, true);
+    assert.deepEqual(page.navigations, ["/auth/login"]);
 
     page.fail(0);
     page.setIdentity(200, { isGlobalAdmin: true });
@@ -414,10 +418,10 @@ for (const duringVerification of [false, true]) test(
     assert.equal(page.getCount(), duringVerification ? 1 : 0);
     assert.equal(page.calls.filter(c => c.method === "PATCH").length, 0);
     assert.equal(page.el("accounts").children.length, 0);
-    assert.ok(page.el("dialog-message").textContent.includes("全体管理者の権限"));
-    assert.equal(page.el("operation").open, true);
+    assert.ok(page.el("message").textContent.includes("全体管理者の権限"));
+    assert.equal(page.el("operation").open, false);
     assert.equal(page.el("note").value, "");
-    assert.equal(page.el("confirm").hidden, true);
+    assert.deepEqual(page.navigations, ["/auth/login"]);
 });
 
 for (const status of [401, 200]) test(
@@ -427,6 +431,7 @@ for (const status of [401, 200]) test(
     page.setIdentity(status, { isGlobalAdmin: false });
     await page.reload();
     assert.ok(page.el("message").textContent.includes(status === 401 ? "ログインが失効" : "全体管理者の権限"));
+    assert.deepEqual(page.navigations, status === 401 ? [] : ["/auth/login"]);
     assert.equal(page.el("accounts").children.length, 0);
     assert.equal(page.el("invite").disabled, true);
     assert.equal(page.calls.filter(c => c.endpoint === "/admin/accounts").length, 1);
@@ -488,6 +493,8 @@ for (const account of [{ authUserId: "22222222-2222-4222-8222-222222222222" }, {
         assert.equal(page.el("note").value, "");
         assert.equal(page.el("login-again").hidden, true);
         assert.equal(page.el("accounts").children.length, 0);
+        assert.equal(page.el("operation").open, false);
+        assert.deepEqual(page.navigations, ["/auth/login"]);
         await page.submit();
         assert.equal(page.calls.filter(c => c.endpoint === "/admin/accounts" && c.method === "POST").length, 0);
     });
@@ -546,6 +553,128 @@ for (const status of [401, 403]) test(`管理一覧の拒否は追加の本人�
     assert.equal(page.el("invite").disabled, true);
 });
 
+for (const status of [503, 200]) test(`通常の一覧取得失敗の再試行は一覧GETのみ：${status}`, async () => {
+    const page = await browser([row("target")]);
+    page.failList(status);
+    await page.reload();
+    assert.equal(page.el("accounts").children.length, 0);
+    assert.equal(page.el("invite").disabled, true);
+    assert.equal(page.el("reload").textContent, "再試行");
+
+    const before = page.calls.length;
+    await page.reload();
+    page.failList(0);
+    await page.reload();
+    assert.deepEqual(page.calls.slice(before).map(c => c.endpoint), ["/admin/accounts", "/admin/accounts"]);
+    assert.equal(page.el("invite").disabled, false);
+    assert.equal(page.el("reload").textContent, "再読み込み");
+
+    const after = page.calls.length;
+    await page.reload();
+    assert.deepEqual(page.calls.slice(after).map(c => c.endpoint), ["/auth/me", "/admin/accounts"]);
+});
+
+for (const [label, account] of [["権限喪失", { isGlobalAdmin: false }], ["別本人",
+    { authUserId: "22222222-2222-4222-8222-222222222222" }], ["同じAdmin", {}]])
+    test(`一覧の403は本人確認に戻し、確定の結果で復帰先を決める：${label}`, async () => {
+        const page = await browser([row("target")]);
+        page.failList(503);
+        await page.reload();
+        const refused = page.calls.length;
+        page.failList(403);
+        await page.reload();
+        assert.deepEqual(page.calls.slice(refused).map(c => c.endpoint), ["/admin/accounts"]);
+        assert.deepEqual(page.navigations, []);
+        const before = page.calls.length;
+        page.failList(0);
+        page.setIdentity(200, account);
+        await page.reload();
+        const same = label === "同じAdmin";
+        assert.deepEqual(page.calls.slice(before).map(c => c.endpoint), same ? ["/auth/me", "/admin/accounts"] : ["/auth/me"]);
+        assert.deepEqual(page.navigations, same ? [] : ["/auth/login"]);
+        assert.equal(page.el("invite").disabled, !same);
+    });
+
+test("本人情報の失敗を挟んでも旧本人を比較し、別Adminなら一覧を取得しない", async () => {
+    const page = await browser([row("target")]);
+    page.setIdentity(503);
+    await page.reload();
+    assert.equal(page.el("invite").disabled, true);
+    assert.deepEqual(page.navigations, []);
+    const before = page.calls.length;
+    page.setIdentity(200, { authUserId: "22222222-2222-4222-8222-222222222222" });
+    await page.reload();
+    assert.deepEqual(page.calls.slice(before).map(c => c.endpoint), ["/auth/me"]);
+    assert.deepEqual(page.navigations, ["/auth/login"]);
+});
+
+test("一覧だけの再試行は書込前の本人確認を省略せず、別Adminへ旧操作を引き継がない", async () => {
+    const page = await browser([row("target")]);
+    page.failList(503);
+    await page.reload();
+    page.failList(0);
+    page.setIdentity(200, { authUserId: "22222222-2222-4222-8222-222222222222" });
+    await page.reload();
+    page.open();
+    page.el("note").value = "旧入力";
+    const before = page.calls.length;
+    await page.submit();
+    assert.deepEqual(page.calls.slice(before).map(c => c.endpoint), ["/auth/me"]);
+    assert.deepEqual(page.navigations, ["/auth/login"]);
+    assert.equal(page.el("note").value, "");
+    assert.equal(page.el("operation").open, false);
+    assert.equal(page.count(), 0);
+});
+
+for (const [header, expected] of [["11", /11秒/], [undefined, /時間をおいて/], ["1.5", /時間をおいて/]])
+    test(`管理書込429は確定した待ち時間のみを示し、自動再送しない：${header}`, async () => {
+        const page = await browser();
+        page.open();
+        page.el("note").value = "保持するメモ";
+        page.failRate(header);
+        await page.submit();
+        assert.match(page.el("dialog-message").textContent, expected);
+        assert.equal(page.el("note").value, "保持するメモ");
+        assert.equal(page.calls.filter(c => c.method === "POST" && c.endpoint === "/admin/accounts").length, 1);
+        assert.equal(page.count(), 0);
+    });
+
+test("別本人の確定は結果不明の招待の入力と離脱保護を破棄し、旧要求は再送しない", async () => {
+    const page = await browser();
+    page.open();
+    page.el("note").value = "結果不明の入力";
+    page.loseResponse();
+    await page.submit();
+    assert.equal(page.departureWarning(), true);
+    page.setIdentity(200, { authUserId: "22222222-2222-4222-8222-222222222222" });
+    const before = page.calls.length;
+    await page.submit();
+    assert.deepEqual(page.calls.slice(before).map(c => c.endpoint), ["/auth/me"]);
+    assert.deepEqual(page.navigations, ["/auth/login"]);
+    assert.equal(page.departureWarning(), false);
+    assert.equal(page.el("note").value, "");
+    assert.equal(page.el("operation").open, false);
+    assert.equal(page.el("invitation-url").value, "");
+    assert.equal(page.count(), 1);
+});
+
+test("先行の招待結果不明と429の待ち時間を合わせて案内し、同じ要求を保持する", async () => {
+    const page = await browser();
+    page.open();
+    page.el("note").value = "送付先";
+    page.loseResponse();
+    await page.submit();
+    page.failRate("7");
+    await page.submit();
+    assert.match(page.el("dialog-message").textContent, /結果は未確定.*7秒/);
+    assert.equal(page.departureWarning(), true);
+    assert.equal(page.el("note").readOnly, true);
+    const writes = page.calls.filter(c => c.method === "POST" && c.endpoint === "/admin/accounts");
+    assert.equal(writes.length, 2);
+    assert.equal(writes[0].key, writes[1].key);
+    assert.equal(writes[0].rawBody, writes[1].rawBody);
+});
+
 for (const status of [401, 403]) test(`書込成功後の一覧再取得の拒否は成功表示を保ち設定への導線にフォーカスする：${status}`, async () => {
     const page = await browser([row("target", "active", "元のメモ")]);
     page.action("target", "メモ編集");
@@ -577,7 +706,9 @@ test("取消成功後の一覧取得に失敗しても明示再試行では一�
     assert.equal(page.el("operation").open, false);
     assert.equal(page.focused(), page.el("reload"));
     page.failList(0);
+    const beforeRetry = page.calls.length;
     await page.reload();
+    assert.deepEqual(page.calls.slice(beforeRetry).map(c => c.endpoint), ["/admin/accounts"]);
     assert.deepEqual(listAndCancel(), ["GET", "DELETE", "GET", "GET"]);
     assert.equal(page.el("invite").disabled, false);
 });
@@ -726,6 +857,7 @@ test("履歴復帰で表示済み招待URL・ダイアログ・一覧を破棄�
     const length = page.calls.length;
     await page.pageshow(true);
     assert.deepEqual(page.calls.slice(length).map(c => c.endpoint), ["/auth/me"]);
+    assert.deepEqual(page.navigations, ["/auth/login"]);
     assert.equal(page.el("invite").disabled, true);
     assert.equal(page.count(), 1);
 });

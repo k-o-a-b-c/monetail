@@ -364,6 +364,30 @@ try {
     assert.equal(invitationPosts, 3, "Returning from history must not submit an invitation.");
     socket.removeEventListener("message", countInvitationPosts);
 
+    await evaluate(`(() => {
+        const fetch = window.fetch;
+        let failList = true;
+        window.adminReloadRequests = [];
+        window.fetch = function (path, ...args) {
+            if (path === "/auth/me" || path === "/admin/accounts") window.adminReloadRequests.push(path);
+            if (path === "/admin/accounts" && failList) {
+                failList = false;
+                return Promise.resolve(new Response(null, { status: 503 }));
+            }
+            return fetch.call(window, path, ...args);
+        };
+    })()`);
+    await click("reload");
+    await until("ordinary admin list failure clears old rows and stops writes", () => evaluate(
+        "document.getElementById('reload').textContent === '再試行' && !document.getElementById('reload').disabled && " +
+        "document.getElementById('accounts').rows.length === 0 && document.getElementById('invite').disabled"));
+    await click("reload");
+    await until("admin list retry gets actual HTTPS rows", () => evaluate(
+        "document.getElementById('reload').textContent === '再読み込み' && !document.getElementById('invite').disabled && " +
+        "document.getElementById('accounts').rows.length === 3"));
+    assert.deepEqual(await evaluate("window.adminReloadRequests"), ["/auth/me", "/admin/accounts", "/admin/accounts"],
+        "Retrying an ordinary admin list failure must not repeat the confirmed identity read.");
+
     let registrationPosts = 0;
     function countRegistrationPosts(event) {
         const data = JSON.parse(event.data);
