@@ -123,6 +123,10 @@ if [[ $# -eq 1 ]]; then
         if grep -qiE 'error while loading shared libraries|Missing X server|Missing .* library' chromium.log; then
             printf 'Browser startup diagnostic: host dependencies.\n' >&2
         fi
+        source_errors=$(grep -Eo '(FATAL|ERROR):[A-Za-z0-9_]+\.(cc|c|h)(\([0-9]+\)|:[0-9]+)' chromium.log | sort -u | sed -n '1,4p' || true)
+        if [[ -n "$source_errors" ]]; then
+            printf 'Browser diagnostic sources:\n%s\n' "$source_errors" >&2
+        fi
         printf 'The browser authentication flow failed.\n' >&2
         exit 1
     fi

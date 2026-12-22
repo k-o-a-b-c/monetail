@@ -26,7 +26,18 @@ concurrency:
 
 jobs:
   authentication-browser:
-    runs-on: ubuntu-24.04
+    name: Authentication Browser (${{ matrix.browser }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - browser: Chrome
+            runner: ubuntu-24.04
+            executable: google-chrome
+          - browser: Microsoft Edge
+            runner: ubuntu-26.04
+            executable: microsoft-edge
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -37,18 +48,11 @@ jobs:
           dotnet-version: 11.0.x
       - name: Build browser authentication sample
         run: dotnet build samples/Authentication.Browser/Monetail.Authentication.BrowserSample.csproj --configuration Release
-      - name: Verify passkey flow in Chrome
+      - name: Verify passkey flow
         timeout-minutes: 3
         env:
-          CHROMIUM: google-chrome
+          CHROMIUM: ${{ matrix.executable }}
         run: |
           "$CHROMIUM" --version
           node --version
-          bash tests/Monetail.Api.Tests/browser-authentication-sample-smoke.sh --browser
-      - name: Verify passkey flow in Microsoft Edge
-        timeout-minutes: 3
-        env:
-          CHROMIUM: microsoft-edge
-        run: |
-          "$CHROMIUM" --version
           bash tests/Monetail.Api.Tests/browser-authentication-sample-smoke.sh --browser
