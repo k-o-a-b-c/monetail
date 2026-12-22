@@ -532,6 +532,70 @@ test("再ログインの取消と一覧取得の失敗時は入力を隠した�
     assert.equal(page.count(), 0);
 });
 
+for (const [label, status, account] of [
+    ["同じ管理者", 200],
+    ["未認証", 401],
+    ["本人確認不能", 503],
+    ["別の管理者", 200, { authUserId: "22222222-2222-4222-8222-222222222222" }],
+    ["権限喪失", 200, { isGlobalAdmin: false }]
+]) test(`再ログインの完了応答を失ったら本人情報を確認する：${label}`, async () => {
+    const page = await browser([row("target")], { waitFor(endpoint) {
+        if (endpoint !== "/auth/login/verify") return;
+        page.setIdentity(status, account);
+        return Promise.reject(new TypeError("synthetic lost login response"));
+    } });
+    page.open();
+    page.el("note").value = "未保存";
+    page.setIdentity(401);
+    await page.submit();
+
+    const before = page.calls.length;
+    await page.loginAgain();
+    const restored = label === "同じ管理者";
+    const redirected = !!account;
+    const paths = ["/auth/csrf", "/auth/login/options", "/auth/csrf", "/auth/login/verify", "/auth/me"];
+    if (restored) paths.push("/admin/accounts");
+    assert.deepEqual(page.calls.slice(before).map(c => c.endpoint), paths);
+    assert.deepEqual(page.navigations, redirected ? ["/auth/login"] : []);
+    assert.equal(page.el("note").value, redirected ? "" : "未保存");
+    assert.equal(page.el("operation").open, !redirected);
+    assert.equal(page.count(), 0);
+    if (!redirected) assert.equal(page.el("operation-details").hidden, !restored);
+    if (status === 401) {
+        assert.equal(page.el("login-again").textContent, "パスキーでログインし直す");
+        assert.match(page.el("dialog-message").textContent, /ログインが失効/);
+    }
+    if (status === 503) {
+        assert.equal(page.el("login-again").textContent, "再試行");
+        assert.match(page.el("dialog-message").textContent, /現在の認証状態を取得できません/);
+        page.setIdentity(200);
+        const retry = page.calls.length;
+        await page.loginAgain();
+        assert.deepEqual(page.calls.slice(retry).map(c => c.endpoint), ["/auth/me", "/admin/accounts"]);
+        assert.equal(page.el("note").value, "未保存");
+        assert.equal(page.el("operation-details").hidden, false);
+        assert.equal(page.count(), 0);
+    }
+});
+
+test("ログイン開始要求の通信失敗は完了結果不明として照合しない", async () => {
+    const page = await browser([row("target")], { waitFor(endpoint) {
+        if (endpoint === "/auth/login/options") return Promise.reject(new TypeError("synthetic options failure"));
+    } });
+    page.open();
+    page.el("note").value = "未保存";
+    page.setIdentity(401);
+    await page.submit();
+    const before = page.calls.length;
+    await page.loginAgain();
+    assert.deepEqual(page.calls.slice(before).map(c => c.endpoint), ["/auth/csrf", "/auth/login/options"]);
+    assert.match(page.el("dialog-message").textContent, /ログインできませんでした/);
+    assert.equal(page.el("login-again").textContent, "パスキーでログインし直す");
+    assert.equal(page.el("operation-details").hidden, true);
+    assert.equal(page.el("note").value, "未保存");
+    assert.equal(page.count(), 0);
+});
+
 test("再ログイン後の本人情報失敗は認証をやり直さず、明示再試行まで入力を隠す", async () => {
     let failIdentity = false;
     const page = await browser([row("target")], { waitFor(endpoint) {

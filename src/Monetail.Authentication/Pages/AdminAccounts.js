@@ -256,8 +256,8 @@ async function recoverOperation() {
             try {
                 await signIn(signal);
             } catch (error) {
-                // 他のタブでログイン済みでも、本人と管理権限の照合を省かない。
-                if (error.status !== 409) throw error;
+                // 完了応答を失った場合や他のタブでログイン済みの場合も、本人を確認する。
+                if (!error.outcomeUnknown && error.status !== 409) throw error;
             }
             if (signal.aborted) return;
             setRecoveryStep("read");

@@ -240,6 +240,13 @@ try {
         window.adminRecoveryRequests = [];
         window.fetch = function (path, ...args) {
             window.adminRecoveryRequests.push(path);
+            if (path === "/auth/login/verify") {
+                return fetch.call(window, path, ...args).then(response => {
+                    if (response.status !== 204) return response;
+                    window.adminLoginResultDropped = true;
+                    throw new TypeError("synthetic lost login response");
+                });
+            }
             if (path === "/admin/accounts" && failList) {
                 failList = false;
                 return Promise.resolve(new Response(null, { status: 503 }));
@@ -249,8 +256,9 @@ try {
         window.restoreAdminRecoveryFetch = () => { window.fetch = fetch; };
     })()`);
     await click("login-again");
-    await until("admin list failure after successful sign-in is shown in the dialog", () => evaluate(
-        "document.getElementById('operation-details').hidden && document.getElementById('confirm').hidden && " +
+    await until("lost admin login result is checked and subsequent list failure is shown in the dialog", () => evaluate(
+        "window.adminLoginResultDropped === true && document.getElementById('operation-details').hidden && " +
+        "document.getElementById('confirm').hidden && " +
         "document.getElementById('login-again').textContent === '再試行' && !document.getElementById('login-again').disabled && " +
         "document.getElementById('dialog-message').textContent.includes('一覧を取得できません')"));
     assert.deepEqual(await whoami(), authenticated, "The first explicit sign-in succeeded.");
