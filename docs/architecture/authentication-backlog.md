@@ -3,16 +3,11 @@
 AstraとReviewerの確認・提案を統合した作業順のメモ。対象は `Monetail.Authentication` とその標準画面・独立ホスト。
 仕様を決定する文書ではない。[認証API](../specs/api/README.md#auth-api)・[Web仕様](../specs/web/README.md)・[API構成](api.md)を正本、実装との残差は[認証API](../specs/api/implementation/auth.md)・[Web画面](../specs/web/screen-inventory.md)・[認証DB](../specs/db/implementation/auth.md)の各台帳を正本とする。
 
-## 今回のPRで実装済み・レビュー待ち
-
-- **全体アカウント管理の復帰。** 通常の一覧失敗では一覧のみ再試行し、本人不明や403では確認を維持する。別本人・権限喪失の確定後にアカウント設定へ戻し、429では有効な待ち時間だけを案内する。[管理画面](../specs/web/screen-inventory.md#全体アカウント管理)。
-
 ## P3：検証待ち
 
-- **OAuthの失敗時。** 保存障害の隔離試験を再現可能な回帰に移し、SQLite書込競合、更新成功応答の実通信切断、関連トークンの失効、再起動後を確認する。既知のKestrel途中切断テストの断続失敗は原因を調べる。標準OpenIddictの動作や再送禁止を、独自のトークン実装で置き換えない。[認証API台帳](../specs/api/implementation/auth.md#認証全体アカウント管理の実装台帳)。
+- **OAuth障害の残る検証。** 保存障害と並行処理の組み合わせ、失効情報が永続化できなかった場合の復旧・再起動、実配備の経路は未検証。永続化できなかった失効を保証しない現在の契約は維持する。[認証API台帳](../specs/api/implementation/auth.md#認証全体アカウント管理の実装台帳)。
 - **対応ブラウザー・認証器。** Edge、Safari（macOS・iPhone/iPad）、AndroidのChrome、仮想とは別の物理認証器。履歴復帰、標準ダイアログ・フォーカス、テーマ・拡大・狭幅・IME、キーボード等を実際の操作で確認する。合成DOMとChromium仮想認証器の成功を実機の保証にしない。[対応環境](../specs/web/README.md#対応ブラウザーdec-532)・[検証台帳](../specs/web/screen-inventory.md#ブラウザー検証)。
 - **配備時の点検。** HTTPS終端・固定Origin・信頼済みのプロキシ・直接HTTP公開範囲、Data ProtectionキーとOAuth秘密鍵、DB・バックアップのアクセス権、ログへの秘密情報非出力、復元後の失効を実配備条件で確認。配備や追加暗号化は本リストの承認範囲外。[運用契約](../deployment/api-operations.md)・[認証共通契約](../specs/api/auth/security.md)。
-- **DB台帳の証跡整合。** 台帳に残る採用版11.0.0表記、セッション・登録コードの物理索引、OAuth全生成スキーマは、[#447](https://github.com/k-o-a-b-c/monetail/pull/447)の11.0.1更新、[現行のテスト方針](../../tests/README.md#検証する範囲)・該当CIを先に照合する。実行済みと未検証を区別し、台帳の記載だけで未実装と断定しない。
 
 ## 次に仕様判断が必要
 
@@ -43,6 +38,9 @@ AstraとReviewerの確認・提案を統合した作業順のメモ。対象は 
 
 ## 完了済み
 
+- **OAuthの障害回帰。** 隔離SQLiteの保存先障害・書込競合、ループバックHTTPSの更新応答切断からの再認可を[テスト台帳](../../tests/README.md#oauth標準設定工程2-f)に記録した。
+- **DB台帳の証跡整合。** [#447](https://github.com/k-o-a-b-c/monetail/pull/447)・[#454](https://github.com/k-o-a-b-c/monetail/pull/454)により、[認証DB実装台帳](../specs/db/implementation/auth.md)にEF Core 11.0.1と、新規SQLiteの構造109項目・初期データの照合範囲を記録済み。セッション・登録コードの表／列／索引、およびOpenIddictの表／列／索引を含む。標準契約全体・実運用DBを照合したとは扱わない。
+- [#458](https://github.com/k-o-a-b-c/monetail/pull/458)：管理一覧の再試行、本人・権限変更時の復帰と429の案内。再ログイン完了後や完了応答を失った場合も、書込を自動再送せず本人確認・一覧の取得へ復帰する。
 - [#457](https://github.com/k-o-a-b-c/monetail/pull/457)：登録・復旧の本人確認、同画面のログアウト、入力制限、400・429案内、本人確認失敗からの比較元保持。
 - [#456](https://github.com/k-o-a-b-c/monetail/pull/456)：全体アカウント管理の一覧・発行結果検証、対象確認、期限・作成済み行、成功後遷移、欄別エラーと標準ダイアログ。
 - [#455](https://github.com/k-o-a-b-c/monetail/pull/455)：パスキー管理の登録数・上限、最後の鍵の削除不可理由、改名の欄別エラー、一覧値の検証。

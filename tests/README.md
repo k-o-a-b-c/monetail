@@ -129,7 +129,9 @@ Clientの `SessionTests` と `TransportTests` で更新トークンの欠落・�
 
 ## OAuth標準設定（工程2-F）
 
-[DesktopOAuthTests](Monetail.Api.Tests/DesktopOAuthTests.cs)で、通常のトークン更新、認可コードと更新トークンの再利用拒否、関連認可の失効、独立したブラウザー・Windowsセッションの維持、再認可、固定期限、再起動相当ホストでの失効維持を確認する。隔離SQLiteとWebApplicationFactoryを使用する。通常の並行更新要求も確認する。実Kestrel HTTPSでは更新成功応答を採用しない状態を模擬して再認可を確認し、実際の通信切断や保存障害の注入とは区別する。
+[DesktopOAuthTests](Monetail.Api.Tests/DesktopOAuthTests.cs)で、通常のトークン更新、認可コードと更新トークンの再利用拒否、関連認可の失効、独立したブラウザー・Windowsセッションの維持、再認可、固定期限、再起動相当ホストでの失効維持を確認する。隔離SQLiteとWebApplicationFactoryを使用する。通常の並行更新要求も確認する。
+[更新障害の回帰](Monetail.Api.Tests/DesktopOAuthRecoveryTests.cs)では、隔離SQLiteのセッション読込に既知の障害を注入し、HTTP境界の500・503、トークンの未発行、解除後の更新成功を確認する。別接続による実SQLite書込競合ではOpenIddict標準の400 `invalid_grant` とトークンの未発行、解除・新規ホスト後の再認可、別端末・ブラウザーの維持を確認する。
+実KestrelのループバックHTTPSでは、テスト側で更新成功応答の書き出し直前に接続を切断し、確定済みの更新と通信失敗を区別する。新規ホストで明示的なやり直しの拒否、関連アクセスの失効、別端末・ブラウザーの維持、再認可を確認する。中継装置、実プロセス停止、失効が永続化できない複合障害の試験ではない。
 
 ## WinUI構造検査（新規違反のみ）
 
