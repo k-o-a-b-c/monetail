@@ -368,6 +368,16 @@ test("標準認証画面は応答の文字コード処理をブラウザーに�
     await assert.rejects(context.window.AuthPasskeys.readCurrentAccount());
 });
 
+test("標準認証画面は成功JSONのContent-Typeだけで本人情報を拒否しない", async () => {
+    const body = Buffer.from(JSON.stringify(validIdentity));
+    const source = fs.readFileSync(path.join(pages, "PasskeyClient.js"), "utf8");
+    for (const headers of [{}, { "Content-Type": "text/plain" }, { "Content-Type": "application/json; charset=Shift_JIS" }]) {
+        const context = { window: {}, fetch: async () => new Response(body, { headers }) };
+        vm.runInNewContext(source, context);
+        assert.equal((await context.window.AuthPasskeys.readCurrentAccount()).displayName, validIdentity.displayName);
+    }
+});
+
 for (const [label, status, fields] of [
     ["異常な2xx", 202, {}], ["不正な認証ID", 200, { authUserId: "invalid" }],
     ["期限欠落", 200, { expiresAtUtc: undefined }], ["nullの期限", 200, { expiresAtUtc: null }],

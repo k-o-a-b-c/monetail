@@ -37,7 +37,7 @@ AstraとReviewerの確認・提案を統合した作業順のメモ。対象は 
 
 ## 完了済み
 
-- **標準認証Web画面の応答JSON。** 重複キーと文字コード・Unicodeの受信を[ブラウザー標準に揃えた（DEC-545・546）](../specs/api/common/validation.md#clientの応答検証)。同じJSを使う家計簿招待は対象外。[Web画面台帳](../specs/web/screen-inventory.md#認証アカウント管理)を参照。
+- **標準認証Web画面の応答JSON。** 重複キーと文字コード・Unicodeの受信、および独自成功JSONのContent-Typeの扱いを[ブラウザー標準に揃えた（DEC-545〜547）](../specs/api/common/validation.md#clientの応答検証)。同じJSを使う家計簿招待は対象外。[Web画面台帳](../specs/web/screen-inventory.md#認証アカウント管理)を参照。
 
 - **OAuthの障害回帰。** 隔離SQLiteの保存先障害・書込競合、ループバックHTTPSの更新応答切断からの再認可を[テスト台帳](../../tests/README.md#oauth標準設定工程2-f)に記録した。
 - **DB台帳の証跡整合。** [#447](https://github.com/k-o-a-b-c/monetail/pull/447)・[#454](https://github.com/k-o-a-b-c/monetail/pull/454)により、[認証DB実装台帳](../specs/db/implementation/auth.md)にEF Core 11.0.1と、新規SQLiteの構造109項目・初期データの照合範囲を記録済み。セッション・登録コードの表／列／索引、およびOpenIddictの表／列／索引を含む。標準契約全体・実運用DBを照合したとは扱わない。
