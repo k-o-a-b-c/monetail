@@ -17,6 +17,8 @@ flowchart LR
 
 [残高](../specs/business/features/balances.md)は、入力だけから保存意図を決める `BalanceRegistration.Decide` と、保存行の期間・評価額属性の検証を分ける。無変更更新でも保存時は最新マスタを照合する。期間は既存の `PaymentMethodAvailability.IsActiveOn`、評価額は `BalanceRegistration.CanRecordValuation` で独立に判定する。削除・無操作にこの2判定は適用しない。`BalanceEstimateCalculator` は取得済みの保存値を使って日末残高を推算する。
 
+[集計・分析](../specs/business/features/analytics.md)では、`DetailPersonFilter` が科目別集計の人物条件と1人分の適用可否を判定し、`BalanceReportValue` が1つの支払方法について月次と前年比基準で参照する金額を選ぶ。いずれもDomainのみ。通常残高の取得・比較月の選定、人物按分の最終丸め・期間合計、API・画面は含まない。
+
 [支払メモ](../specs/business/features/payment-memos.md)は、`SavedText.TryNormalize` で検証した任意メモと確認日を `PaymentMemoRegistration.Decide` に渡し、実際の保存値と比較して保存・削除・無変更を決める。残高・推算・支払メモはいずれもDomainまでで、DB・API・画面との[接続は未実装](../specs/api/implementation/balances.md)。マスタの同名判定はEFの存在照会とDBの一意制約を使い、Domainへ照合用の全行を読み込まない。
 
 家計簿ロール、収支区分、税込／税抜、税端数、周期単位、費用区分、発生区分のCLR列挙型はDomainが所有する。APIのHTTP入出力とEFの列対応はAPIに置く。Windows Clientは応答・送信境界で現行の値を変換し、画面入力と表示はPresentation・WinUIが扱う。レシートの再送照合は業務値の変換前に、既存の正規化済みHTTP表現で行う。税区分コードは既存の文字列を使う。
