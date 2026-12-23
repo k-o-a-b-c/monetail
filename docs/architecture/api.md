@@ -13,7 +13,11 @@ flowchart LR
   API[Monetail.Api] --> Calc
 ```
 
-`Monetail.Domain`はAPIとClientで共有する業務ルールのプロジェクト。現在はレシートの入力・解析結果・計算結果・例外モデルと、入力単独の検証・金額計算を保持する。BCL以外のパッケージやAPI/Client/DB/認証/HTTP/WinUIへの依存を持たない。APIとClientは同じプロジェクトを参照し、計算式を複製しない。計算契約は[レシート業務仕様](../specs/business/features/receipts.md#5-計算集計)を参照。
+`Monetail.Domain`はAPIとClientで共有する業務ルールのプロジェクト。レシート・振替・マスタ・権限・テキストの確定済みの純粋処理を保持する。BCL以外のパッケージやAPI/Client/DB/認証/HTTP/WinUIへの依存を持たない。APIとClientは同じプロジェクトを参照し、計算式を複製しない。計算契約は[レシート業務仕様](../specs/business/features/receipts.md#5-計算集計)を参照。
+
+[残高](../specs/business/features/balances.md)は、入力だけから保存意図を決める `BalanceRegistration.Decide` と、保存行の期間・評価額属性の検証を分ける。無変更更新でも保存時は最新マスタを照合する。期間は既存の `PaymentMethodAvailability.IsActiveOn`、評価額は `BalanceRegistration.CanRecordValuation` で独立に判定する。削除・無操作にこの2判定は適用しない。`BalanceEstimateCalculator` は取得済みの保存値を使って日末残高を推算する。
+
+[支払メモ](../specs/business/features/payment-memos.md)は、`SavedText.TryNormalize` で検証した任意メモと確認日を `PaymentMemoRegistration.Decide` に渡し、実際の保存値と比較して保存・削除・無変更を決める。残高・推算・支払メモはいずれもDomainまでで、DB・API・画面との[接続は未実装](../specs/api/implementation/balances.md)。マスタの同名判定はEFの存在照会とDBの一意制約を使い、Domainへ照合用の全行を読み込まない。
 
 家計簿ロール、収支区分、税込／税抜、税端数、周期単位、費用区分、発生区分のCLR列挙型はDomainが所有する。APIのHTTP入出力とEFの列対応はAPIに置く。Windows Clientは応答・送信境界で現行の値を変換し、画面入力と表示はPresentation・WinUIが扱う。レシートの再送照合は業務値の変換前に、既存の正規化済みHTTP表現で行う。税区分コードは既存の文字列を使う。
 
