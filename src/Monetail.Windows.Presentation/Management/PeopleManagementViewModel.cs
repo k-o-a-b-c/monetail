@@ -146,7 +146,11 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
             return;
         if (!creationUncertain)
         {
-            editorDenied |= !CanWriteEditor;
+            if (!editorDenied && !CanWriteEditor)
+            {
+                editorDenied = true;
+                ShowError(null, "現在の権限ではこの編集を保存できません。未保存の入力は残しています。");
+            }
             return;
         }
         if (CanReplayCreation)
@@ -497,11 +501,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
         {
             if (Editing is not null && Info?.People.Any(p => p.PersonId == Editing.PersonId) != true)
                 missing.Add(Editing.PersonId);
-            var wasAwaitingReplay = creationUncertain;
-            var wasEditorDenied = editorDenied;
             ReevaluatePermissions();
-            if (!wasAwaitingReplay && !wasEditorDenied && editorDenied)
-                ShowError(null, "現在の権限ではこの編集を保存できません。未保存の入力は残しています。");
         }
 
         NotifyState();

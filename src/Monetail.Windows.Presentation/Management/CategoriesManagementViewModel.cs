@@ -141,7 +141,11 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
             return;
         if (!creationUncertain)
         {
-            editorDenied |= !IsAdmin || Editing is { } row && !CanEdit(row);
+            if (!editorDenied && (!IsAdmin || Editing is { } row && !CanEdit(row)))
+            {
+                editorDenied = true;
+                ShowError(null, "現在の権限ではこの編集を保存できません。未保存の入力は残しています。");
+            }
             return;
         }
         if (CanReplayCreation)
@@ -503,11 +507,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
         {
             if (Editing is not null && Info?.Categories.Any(p => p.CategoryId == Editing.CategoryId) != true)
                 missing.Add(Editing.CategoryId);
-            var wasAwaitingReplay = creationUncertain;
-            var wasEditorDenied = editorDenied;
             ReevaluatePermissions();
-            if (!wasAwaitingReplay && !wasEditorDenied && editorDenied)
-                ShowError(null, "現在の権限ではこの編集を保存できません。未保存の入力は残しています。");
         }
 
         NotifyState();

@@ -150,7 +150,11 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
             return;
         if (!creationUncertain)
         {
-            editorDenied |= (Editing is not null || ChosenOwner is not null) && !CanWriteEditor;
+            if (!editorDenied && (Editing is not null || ChosenOwner is not null) && !CanWriteEditor)
+            {
+                editorDenied = true;
+                ShowError(null, "現在の権限ではこの編集を保存できません。未保存の入力は残しています。");
+            }
             return;
         }
         if (CanReplayCreation)
@@ -543,11 +547,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         {
             if (Editing is not null && Info?.PaymentMethods.Any(p => p.PaymentMethodId == Editing.PaymentMethodId) != true)
                 missing.Add(Editing.PaymentMethodId);
-            var wasAwaitingReplay = creationUncertain;
-            var wasEditorDenied = editorDenied;
             ReevaluatePermissions();
-            if (!wasAwaitingReplay && !wasEditorDenied && editorDenied)
-                ShowError(null, "現在の権限ではこの編集を保存できません。未保存の入力は残しています。");
         }
 
         NotifyState();

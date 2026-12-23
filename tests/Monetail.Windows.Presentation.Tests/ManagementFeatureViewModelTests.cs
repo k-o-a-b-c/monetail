@@ -668,14 +668,20 @@ public sealed class ManagementFeatureViewModelTests
     }
 
     [Theory]
-    [InlineData("person", false)]
-    [InlineData("person", true)]
-    [InlineData("category", false)]
-    [InlineData("category", true)]
-    [InlineData("payment", false)]
-    [InlineData("payment", true)]
-    public async Task CreationRequestConflictStopsUntilAnExplicitNewOperation(string kind, bool unknown)
+    [InlineData("person", "initial")]
+    [InlineData("person", "replay")]
+    [InlineData("person", "demotion")]
+    [InlineData("category", "initial")]
+    [InlineData("category", "replay")]
+    [InlineData("category", "demotion")]
+    [InlineData("payment", "initial")]
+    [InlineData("payment", "replay")]
+    [InlineData("payment", "demotion")]
+    public async Task CreationStopsWithItsReasonUntilAnExplicitNewOperation(string kind, string reason)
     {
+        var unknown = reason == "replay";
+        var expectedWrites = reason == "demotion" ? 0 : unknown ? 2 : 1;
+        var role = LedgerRole.Admin;
         var owner = Guid.NewGuid();
         var people = new PeopleInfo([new(owner, "本人", null, null, 0, Guid.NewGuid())], owner, LedgerRole.Admin, Guid.NewGuid());
         var payments = new PaymentMethodsInfo([], [new(owner, Guid.NewGuid())], owner, LedgerRole.Admin);
@@ -685,13 +691,14 @@ public sealed class ManagementFeatureViewModelTests
             if (request.Method == HttpMethod.Get)
             {
                 var path = request.RequestUri!.AbsolutePath;
-                return path.EndsWith("/people", StringComparison.Ordinal) ? Json(people)
-                    : path.EndsWith("/categories", StringComparison.Ordinal) ? Json(Categories) : Json(payments);
+                return path.EndsWith("/people", StringComparison.Ordinal) ? Json(people with { CurrentRole = role })
+                    : path.EndsWith("/categories", StringComparison.Ordinal) ? Json(Categories with { CurrentRole = role })
+                    : Json(payments with { CurrentRole = role, OwnerOrderRevisions = role == LedgerRole.Admin ? payments.OwnerOrderRevisions : [] });
             }
             writes++;
             if (unknown && writes == 1)
                 throw new HttpRequestException("応答を取得できません");
-            if (writes > (unknown ? 2 : 1))
+            if (writes > expectedWrites)
                 return Json(new { code = "invalid_input" }, HttpStatusCode.BadRequest);
             return new(HttpStatusCode.UnprocessableEntity)
             {
@@ -737,35 +744,57 @@ public sealed class ManagementFeatureViewModelTests
         {
             await add();
             enter();
-            if (unknown)
+            if (reason == "demotion")
             {
-                Assert.False(await save());
-                Assert.Equal("再試行", state().Primary);
+                // 復帰先APIの権限通知が一覧の再取得より先になる経路。
+                fixture.RestoreAuthentication();
+                role = LedgerRole.Viewer;
+                fixture.SetPermissions("Viewer", owner);
             }
-            Assert.False(await save());
+            else
+            {
+                if (unknown)
+                {
+                    Assert.False(await save());
+                    Assert.Equal("再試行", state().Primary);
+                }
+                Assert.False(await save());
+            }
             var rejected = fixture.Requests.Where(request => request.Method == HttpMethod.Post).ToArray();
-            var expected = unknown ? 2 : 1;
-            Assert.Equal(expected, rejected.Length);
-            Assert.NotNull(rejected[0].Key);
+            Assert.Equal(expectedWrites, rejected.Length);
+            Assert.All(rejected, request => Assert.NotNull(request.Key));
             Assert.All(rejected, request => Assert.Equal(rejected[0].Key, request.Key));
             Assert.Equal(("", "閉じる", input, false), (state().Primary, state().Close, state().Name, state().CanSave));
             var message = state().Error;
-            Assert.Contains(unknown ? "保存結果を確認できませんでした" : "保存要求の内容が一致しません", message);
+            Assert.Contains(reason switch
+            {
+                "demotion" => "現在の権限ではこの編集を保存できません。",
+                "replay" => "保存結果を確認できませんでした",
+                _ => "保存要求の内容が一致しません"
+            }, message);
             Assert.False(await save());
-            fixture.RestoreAuthentication();
+            if (reason != "demotion")
+            {
+                fixture.RestoreAuthentication();
+                role = LedgerRole.Viewer;
+                fixture.SetPermissions("Viewer", owner);
+            }
+            await resume();
+            Assert.Equal(message, state().Error);
+            role = LedgerRole.Admin;
             fixture.SetPermissions("Admin", owner);
             await resume();
             Assert.Equal(("", "閉じる", input, false), (state().Primary, state().Close, state().Name, state().CanSave));
             Assert.Equal(message, state().Error);
             Assert.False(await save());
-            Assert.Equal(expected, writes);
+            Assert.Equal(expectedWrites, writes);
             close();
             await add();
             enter();
             Assert.False(await save());
-            Assert.Equal(expected + 1, writes);
+            Assert.Equal(expectedWrites + 1, writes);
             Assert.NotNull(fixture.Requests[^1].Key);
-            Assert.NotEqual(rejected[0].Key, fixture.Requests[^1].Key);
+            Assert.All(rejected, request => Assert.NotEqual(request.Key, fixture.Requests[^1].Key));
             Assert.Equal(input, state().Name);
             Assert.True(state().CanSave); // 別の追加操作の通常400では入力修正・再送信が可能。
         }
