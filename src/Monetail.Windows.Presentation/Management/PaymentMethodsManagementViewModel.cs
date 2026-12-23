@@ -90,7 +90,8 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     public Guid OrderOwner { get; private set; }
 
     public string OwnerLabel(Guid owner) => People?.People.FirstOrDefault(p => p.PersonId == owner)?.Name ?? "人物情報を確認できません";
-    public bool CanManageOwner(Guid owner) => Info?.OwnerOrderRevisions.Any(p => p.OwnerPersonId == owner) == true && (IsAdmin || Context.Permissions?.CurrentRole == LedgerRole.Editor && Context.Permissions?.MyPersonId == owner);
+    public bool CanManageOwner(Guid owner) => Info?.OwnerOrderRevisions.Any(p => p.OwnerPersonId == owner) == true &&
+        LedgerWriteRules.CanWriteForPaymentOwner(Context.Permissions?.CurrentRole, Context.Permissions?.MyPersonId, owner);
     partial void OnSelectedOwnerChanged(PersonRow? value) => NotifyState();
     public bool CanView => Context.Permissions?.CurrentRole is not null;
 

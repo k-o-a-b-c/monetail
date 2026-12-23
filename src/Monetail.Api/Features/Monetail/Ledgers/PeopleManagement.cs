@@ -47,8 +47,8 @@ public sealed partial class LedgerManagementService
         }, token);
 
     public Task<object> UpdatePersonAsync(Guid id, Guid personId, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
-        InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin ||
-            member.PersonId == personId && !input.Has("validFrom") && !input.Has("validTo"), async _ =>
+        InLedgerAsync(id, actor, member => LedgerWriteRules.CanRenamePerson(member.Role, member.PersonId, personId) &&
+            (member.Role == LedgerRole.Admin || !input.Has("validFrom") && !input.Has("validTo")), async _ =>
         {
             var person = await context.Set<LedgerPerson>().SingleOrDefaultAsync(row => row.LedgerId == id && row.Id == personId, token) ?? throw Missing();
             if (person.Revision != input.Uuid("revision")) throw Conflict(Person(person));

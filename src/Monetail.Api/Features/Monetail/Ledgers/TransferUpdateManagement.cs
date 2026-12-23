@@ -1,4 +1,3 @@
-using Monetail.Domain.Ledgers;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;
 using Monetail.Api.Features.Monetail.Operations;
@@ -12,7 +11,7 @@ public sealed partial class LedgerManagementService
     public Task<object> UpdateTransferAsync(Guid ledger, Guid id, LedgerPayload payload, CurrentSession actor, CancellationToken token)
     {
         var owners = new HashSet<Guid>();
-        bool Permission(LedgerMember member) => member.Role == LedgerRole.Admin || member.Role == LedgerRole.Editor && owners.All(owner => owner == member.PersonId);
+        bool Permission(LedgerMember member) => CanWriteRecord(member, owners);
         async Task Access(Guid from, Guid to)
         {
             await ReceiptPaymentAccessAsync(ledger, from, owners, actor, token);

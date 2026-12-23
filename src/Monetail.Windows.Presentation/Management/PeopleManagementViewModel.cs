@@ -113,7 +113,8 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     private bool CanWriteEditor => Editing is { } row
         ? IsDeleting ? CanDelete(row) : CanEdit(row) && (!IncludesPeriod || IsAdmin)
         : IsAdmin;
-    private bool CanEdit(PersonInfo row) => CanView && !missing.Contains(row.PersonId) && (IsAdmin || Context.Permissions?.MyPersonId == row.PersonId);
+    private bool CanEdit(PersonInfo row) => !missing.Contains(row.PersonId) &&
+        LedgerWriteRules.CanRenamePerson(Context.Permissions?.CurrentRole, Context.Permissions?.MyPersonId, row.PersonId);
     private bool CanDelete(PersonInfo row) => IsAdmin && CanEdit(row);
     private bool CanAdd() => Context.CanOperate && IsAdmin && !HasEditor && !IsOrdering;
     private bool CanEditSelected() => Context.CanOperate && !HasEditor && !IsOrdering && Selected is { } row && CanEdit(row.Person);

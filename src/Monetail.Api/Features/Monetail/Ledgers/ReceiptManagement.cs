@@ -1,5 +1,4 @@
 using Monetail.Domain.Receipts;
-using Monetail.Domain.Ledgers;
 using SharedReceiptValidation = Monetail.Domain.Receipts.ReceiptValidation;
 using ParsedReceipt = Monetail.Domain.Receipts.ParsedReceipt;
 using System.Globalization;
@@ -27,7 +26,7 @@ public sealed partial class LedgerManagementService
     public Task<object> WriteReceiptAsync(Guid ledger, Guid? id, JsonElement json, CurrentSession actor, CancellationToken token)
     {
         var owners = new HashSet<Guid>();
-        bool Permission(LedgerMember member) => member.Role == LedgerRole.Admin || member.Role == LedgerRole.Editor && owners.All(owner => owner == member.PersonId);
+        bool Permission(LedgerMember member) => CanWriteRecord(member, owners);
         return InLedgerAsync(ledger, actor, Permission, async _ =>
         {
             var input = ReceiptPayload.Decode(json, id is not null);
@@ -115,7 +114,7 @@ public sealed partial class LedgerManagementService
     public Task<object> DeleteReceiptAsync(Guid ledger, Guid id, JsonElement json, CurrentSession actor, CancellationToken token)
     {
         var owners = new HashSet<Guid>();
-        bool Permission(LedgerMember member) => member.Role == LedgerRole.Admin || member.Role == LedgerRole.Editor && owners.All(owner => owner == member.PersonId);
+        bool Permission(LedgerMember member) => CanWriteRecord(member, owners);
         return InLedgerAsync(ledger, actor, Permission, async _ =>
         {
             var (request, revision) = ReceiptPayload.Delete(json);
@@ -140,7 +139,7 @@ public sealed partial class LedgerManagementService
     {
         var row = await context.Set<LedgerPaymentMethod>().AsNoTracking().SingleOrDefaultAsync(p => p.LedgerId == ledger && p.Id == payment, token) ?? throw Missing();
         owners.Add(row.OwnerPersonId);
-        await RequireMemberAsync(ledger, actor, member => member.Role == LedgerRole.Admin || member.Role == LedgerRole.Editor && owners.All(owner => owner == member.PersonId), token);
+        await RequireMemberAsync(ledger, actor, member => CanWriteRecord(member, owners), token);
     }
 
     private async Task<LedgerApiFault> ReceiptConflictAsync(ReceiptGraph graph, HashSet<Guid> owners, CurrentSession actor, CancellationToken token)
