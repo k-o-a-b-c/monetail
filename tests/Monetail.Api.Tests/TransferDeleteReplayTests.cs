@@ -14,8 +14,34 @@ public sealed partial class TransferDeleteApiTests
     {
         await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var input = await TransferDeleteInput(f, path); await DeleteTransfer(f, path, input);
         using var host = f.App.NewFactory(); using var client = f.App.Client(host); await f.App.LoginAsync(client); await LoginTestApp.CsrfAsync(client);
-        foreach (var field in new[] { "requestId", "revision" }) input[field] = input[field]!.GetValue<string>().ToUpperInvariant();
+        foreach (var field in new[] { "requestId", "revision" }) input[field] = Guid.Parse(input[field]!.GetValue<string>()).ToString("N").ToUpperInvariant();
         var before = f.Snapshot(); await DeleteTransfer(f, path, input, client); Assert.Equal(before, f.Snapshot());
+    }
+
+    [Theory]
+    [InlineData("receipt")]
+    [InlineData("transfer")]
+    public async Task DeleteReplaysPreviouslyRecordedJsonRequests(string kind)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var id = Guid.NewGuid();
+        var revision = Guid.NewGuid();
+        var key = Guid.NewGuid();
+        // 旧JSON方式の成功記録と同じ、対象3値の小文字N形式のJSON配列をハッシュ化する。
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes($"[\"{Guid.Parse(f.Ledger):N}\",\"{id:N}\",\"{revision:N}\"]")));
+        f.App.Database.Execute($"""
+            INSERT INTO operation_requests(request_id, operation_type, actor_auth_user_id, request_hash, result_id, created_at_utc)
+            SELECT '{DbUuid(key)}', '{kind}.delete', created_by_auth_user_id, X'{hash}', '{DbUuid(id)}', created_at_utc
+            FROM ledgers WHERE id='{DbUuid(f.Ledger)}';
+            """);
+        var before = f.Snapshot();
+        var root = kind == "receipt" ? f.Root : TransferRoot(f);
+        using var request = new HttpRequestMessage(HttpMethod.Delete, $"{root}/{id:D}?REVISION={revision:N}");
+        request.Headers.TryAddWithoutValidation("Idempotency-Key", $"\"{key:N}\"");
+        using var replay = await f.Client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.NoContent, replay.StatusCode);
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]

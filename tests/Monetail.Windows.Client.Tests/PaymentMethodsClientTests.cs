@@ -88,8 +88,9 @@ public sealed class PaymentMethodsClientTests
     {
         using var f = new Fixture(request => {
             Assert.Equal(HttpMethod.Delete, request.Method); Assert.EndsWith($"/{Row.PaymentMethodId:N}", request.RequestUri!.AbsolutePath);
-            using var json = JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
-            Assert.Equal(Row.Revision, json.RootElement.GetProperty("revision").GetGuid());
+            Assert.Null(request.Content);
+            Assert.Equal($"?revision={Row.Revision:D}", request.RequestUri!.Query);
+            Assert.False(request.Headers.Contains("Idempotency-Key"));
             return Json(Payload(State with { PaymentMethods = [] }));
         });
         Assert.Empty((await f.Api.DeletePaymentMethodAsync(Ledger, Row)).PaymentMethods); Assert.Single(f.Paths);

@@ -190,7 +190,7 @@ public sealed partial class PaymentMethodApiTests
     public async Task CompetingChangesOnlyOneOldRevisionSucceeds(string method)
     {
         await using var f=await Fixture.Create();var row=await f.Payment();var route=f.Root+Path(row);
-        var requests=Enumerable.Range(0,2).Select(i=>f.Client.SendAsync(new HttpRequestMessage(new HttpMethod(method),route){Content=JsonContent.Create(method=="PATCH"?new {revision=Revision(row),name="変更"+i}:(object)new {revision=Revision(row)})})).ToArray();
+        var requests=Enumerable.Range(0,2).Select(i=>f.Client.SendAsync(BusinessDeleteRequest.Create(method, route, method == "PATCH" ? new { revision = Revision(row), name = "変更" + i } : (object)new { revision = Revision(row) }))).ToArray();
         var results=await Task.WhenAll(requests);
         Assert.Single(results,r=>r.StatusCode==HttpStatusCode.OK); Assert.Single(results,r=>r.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.NotFound);
         foreach(var r in results)r.Dispose();
@@ -301,7 +301,7 @@ public sealed partial class PaymentMethodApiTests
     private static string Path(JsonElement row)=>"/"+row.GetProperty("paymentMethodId").GetString();
     private static async Task<JsonElement> Send(HttpClient client,string method,string path,object? input=null,int status=200)
     {
-        using var request=new HttpRequestMessage(new HttpMethod(method),path);if(input is not null)request.Content=JsonContent.Create(input);
+        using var request = BusinessDeleteRequest.Create(method, path, input);
         using var response=await client.SendAsync(request);Assert.Equal((HttpStatusCode)status,response.StatusCode);return await response.Content.ReadFromJsonAsync<JsonElement>();
     }
     private sealed class Fixture : IAsyncDisposable

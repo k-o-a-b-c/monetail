@@ -20,7 +20,10 @@ public sealed partial class TransfersClientTests
         var edited = snapshot with { Name = "変更後", Amount = 1, Memo = " 編集 " };
         await TransferWrite(f, request); Assert.Equal(f.Requests[0], f.Requests[1]);
         var next = TransferRequest(operation, edited); Assert.NotEqual(request.RequestId, next.RequestId); Assert.Equal(4, next.RequestId.Version);
-        await TransferWrite(f, next); Assert.NotEqual(f.Requests[1].Body, f.Requests[2].Body); Assert.Equal(Revision, operation == TransferWriteOperation.Create ? Revision : request.Revision);
+        await TransferWrite(f, next);
+        if (operation == TransferWriteOperation.Delete) Assert.NotEqual(f.Requests[1].Key, f.Requests[2].Key);
+        else Assert.NotEqual(f.Requests[1].Body, f.Requests[2].Body);
+        Assert.Equal(Revision, operation == TransferWriteOperation.Create ? Revision : request.Revision);
     }
 
     [Theory]
@@ -30,6 +33,7 @@ public sealed partial class TransfersClientTests
         using var f = new TransferWriteFixture((http, _) => Task.FromResult(http.RequestUri!.AbsolutePath == "/connect/token" ? RefreshedTokens() : http.Headers.Authorization?.Parameter == "old" ? new(HttpStatusCode.Unauthorized) : TransferWritten(operation)));
         var request = TransferRequest(operation); await TransferWrite(f, request); Assert.Equal(3, f.Requests.Count);
         Assert.Equal(f.Requests[0].Body, f.Requests[2].Body); Assert.Equal(f.Requests[0].Method, f.Requests[2].Method); Assert.Equal(f.Requests[0].Uri, f.Requests[2].Uri);
+        Assert.Equal(f.Requests[0].Key, f.Requests[2].Key);
         Assert.Equal("old", f.Requests[0].Bearer); Assert.Equal("updated", f.Requests[2].Bearer); Assert.Equal("rotated", f.Store.Current!.RefreshToken);
     }
 

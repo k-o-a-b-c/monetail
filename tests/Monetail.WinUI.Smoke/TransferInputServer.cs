@@ -48,7 +48,10 @@ public partial class App
                 { start = Array.FindIndex(all, r => r.TransferId == Guid.Parse(focus)); if (start < 0) return Fault(HttpStatusCode.NotFound, "not_found"); }
                 return PaymentServer.Json(new TransferListInfo(all.Skip(start).Take(100).Select(r => new TransferSummaryInfo(r.TransferId, r.TransactionAt, r.Name, r.FromPaymentMethodId, r.ToPaymentMethodId, r.Amount, r.Memo)).ToArray(), all.Length > start + 100 ? (start + 100).ToString() : null));
             }
-            var body = await request.Content!.ReadAsStringAsync(token); Writes.Add((request.Method, body));
+            var body = request.Method == HttpMethod.Delete
+                ? DeleteRequestCapture.Read(request, replay: true)
+                : await request.Content!.ReadAsStringAsync(token);
+            Writes.Add((request.Method, body));
             if (WriteError is { } status)
             {
                 var code = WriteErrorCode ?? (status == HttpStatusCode.Conflict ? "revision_conflict" : status == HttpStatusCode.Forbidden ? "forbidden" : status == HttpStatusCode.NotFound ? "not_found" : "invalid_input");

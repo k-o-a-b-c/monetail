@@ -33,6 +33,7 @@ public sealed partial class MonetailApiClient
     {
         var method = request.Operation switch { ReceiptWriteOperation.Create => HttpMethod.Post, ReceiptWriteOperation.Update => HttpMethod.Put, _ => HttpMethod.Delete };
         var path = $"{ReceiptPath(request.LedgerId)}/receipts" + (request.ReceiptId is Guid id ? $"/{id:D}" : "");
+        if (request.Operation == ReceiptWriteOperation.Delete) path += $"?revision={request.Revision:D}";
         try
         {
             return await SendResponseAsync(method, path, access, token, async (content, ct) =>
@@ -40,13 +41,14 @@ public sealed partial class MonetailApiClient
                 await using var stream = await content.ReadAsStreamAsync(ct);
                 if (await stream.ReadAsync(new byte[1], ct) != 0) throw new ApiConnectionException();
                 return true;
-            }, request.Content(), successStatus: request.Operation == ReceiptWriteOperation.Create ? HttpStatusCode.Created : HttpStatusCode.NoContent,
-                readFailure: (response, ct) => ReadReceiptWriteFailureAsync(response, request.ReceiptId, ct),
+            }, request.Content(), idempotencyKey: request.Operation == ReceiptWriteOperation.Delete ? request.RequestId : null,
+                successStatus: request.Operation == ReceiptWriteOperation.Create ? HttpStatusCode.Created : HttpStatusCode.NoContent,
+                readFailure: (response, ct) => ReadReceiptWriteFailureAsync(response, request.ReceiptId, request.Operation == ReceiptWriteOperation.Delete, ct),
                 connectionFailure: error => new ReceiptWriteUncertainException(error is OperationCanceledException ? ReceiptWriteFailureKind.Timeout : ReceiptWriteFailureKind.Connection));
         }
         catch (ApiConnectionException) { throw new ReceiptWriteUncertainException(ReceiptWriteFailureKind.InvalidResponse); }
     }
-    private static async Task<Exception> ReadReceiptWriteFailureAsync(HttpResponseMessage response, Guid? receiptId, CancellationToken token)
+    private static async Task<Exception> ReadReceiptWriteFailureAsync(HttpResponseMessage response, Guid? receiptId, bool deleting, CancellationToken token)
     {
         if (response.StatusCode == HttpStatusCode.Conflict)
         {
@@ -57,6 +59,8 @@ public sealed partial class MonetailApiClient
             throw new ApiConnectionException();
         }
         var bytes = await ReadBoundedAsync(response.Content, token);
+        if (deleting && TryReadDeleteValidation(response.StatusCode, bytes, out var field))
+            return new ReceiptRequestException(response.StatusCode, "invalid_input", field);
         if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
             return ReadReceiptFailure(response.StatusCode, bytes);
         throw new ApiConnectionException();

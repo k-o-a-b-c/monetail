@@ -59,13 +59,14 @@ public sealed class PeopleClientTests
     }
 
     [Fact]
-    public async Task DeleteSendsRevisionInBodyAndUsesReturnedList()
+    public async Task DeleteSendsRevisionInQueryAndUsesReturnedList()
     {
         using var fixture = new Fixture(request =>
         {
             Assert.Equal(HttpMethod.Delete, request.Method);
-            using var body = JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
-            Assert.Equal(Person.Revision, body.RootElement.GetProperty("revision").GetGuid());
+            Assert.Null(request.Content);
+            Assert.Equal($"?revision={Person.Revision:D}", request.RequestUri!.Query);
+            Assert.False(request.Headers.Contains("Idempotency-Key"));
             return Json(new PeopleInfo([], null, LedgerRole.Admin, Guid.NewGuid()));
         });
         Assert.Empty((await fixture.Api.DeletePersonAsync(LedgerId, Person)).People);

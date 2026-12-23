@@ -102,7 +102,9 @@ public sealed class CategoriesClientTests
     {
         using var f = new Fixture(request => {
             Assert.Equal(HttpMethod.Delete, request.Method); Assert.EndsWith($"/{Row.CategoryId:N}", request.RequestUri!.AbsolutePath);
-            var body = Body(request); Assert.Single(body.EnumerateObject()); Assert.Equal(Row.Revision, body.GetProperty("revision").GetGuid());
+            Assert.Null(request.Content);
+            Assert.Equal($"?revision={Row.Revision:D}", request.RequestUri.Query);
+            Assert.False(request.Headers.Contains("Idempotency-Key"));
             return Json(Payload(State with { Categories = [] }));
         });
         Assert.Empty((await f.Api.DeleteCategoryAsync(Ledger, Row)).Categories); Assert.Single(f.Paths);

@@ -16,7 +16,7 @@
 
 ### HTTP圧縮（DEC-394・API側実装済み）
 
-正本は[HTTP本文の圧縮](../common/http.md#http本文の圧縮)。APIは有効なBearerの対象JSONにzstdを適用し、応答形式の選択、認証などの境界拒否の優先順位、受信・展開後各64 KiB、RFC 9659の最大8 MiBウィンドウを共通HTTP境界で扱う。応答形式の選択は上記DEC-448に対応し、DB確定から分離した。レシート・振替の本文なし成功は従来どおり返す。家計簿一覧GETの管理行の必要時初期化およびDELETE要求の本文からクエリへの移行（DEC-422）は別の未対応差分。現行DELETEの要求圧縮は拒否する。Windows Clientの圧縮・展開と受信上限は後続工程。検証は[テスト記録](../../../../tests/README.md#apiのhttp圧縮)を参照。
+正本は[HTTP本文の圧縮](../common/http.md#http本文の圧縮)。APIは有効なBearerの対象JSONにzstdを適用し、応答形式の選択、認証などの境界拒否の優先順位、受信・展開後各64 KiB、RFC 9659の最大8 MiBウィンドウを共通HTTP境界で扱う。応答形式の選択は上記DEC-448に対応し、DB確定から分離した。レシート・振替の本文なし成功は従来どおり返す。家計簿一覧GETの管理行の必要時初期化は未対応。業務DELETEの要求圧縮は拒否し、本文を操作に使用しない（下記DEC-422）。Windows Clientの圧縮・展開と受信上限は後続工程。検証は[テスト記録](../../../../tests/README.md#apiのhttp圧縮)を参照。
 
 ### Clientの通信制限（DEC-398・業務APIの受信上限変更は実装未対応）
 
@@ -36,7 +36,7 @@
 
 ### 本文不要操作・Decimal文字列（DEC-403・440・442）
 
-本文不要の認証・業務APIではClientは本文を送信せず、APIは本文を操作入力として使用しない。非空本文のみを理由とする拒否・独自読み捨ては不要とし、Kestrelの標準処理を優先する。DELETEはDEC-422のクエリ契約に従う。本文なし・0バイト・`{}`・`null`・空白・非JSON・サイズ不明の本文で、HTTP境界の制限を満たす場合に操作・認可・再送結果が本文に依存しないこと、サイズ上限・圧縮拒否・認証／認可の既存契約を検証する。Decimal文字列は同値の入力表記を許容し、応答は標準十進表記とする。出力専用の末尾ゼロ除去を不要とし、標準の数値文字列出力を優先する。入力の厳密な表現可能性検証と要求ハッシュの既存互換性は維持する。レシート・税率履歴のAPI／Clientで先頭符号・前ゼロ・小数点のみの不正値・指数・空白・JSON数値・表現不能値・負のゼロ・小数末尾ゼロ・`null`、正確な数値の保持・再送／無変更判定・版競合との優先順位を照合し検証する。正本は[JSON・クエリ](../common/validation.md#jsonクエリ)・[数値](../common/validation.md#数値)。既存業務GET・家計簿を開く2つのPOST・招待取消DELETEは、非圧縮本文の有無や内容を検証しない。家計簿・アカウントの選択はパスと認証済み本人による。その他の業務DELETEのクエリ化、Decimal文字列の入出力は未対応。
+本文不要の認証・業務APIではClientは本文を送信せず、APIは本文を操作入力として使用しない。非空本文のみを理由とする拒否・独自読み捨ては不要とし、Kestrelの標準処理を優先する。DELETEはDEC-422のクエリ契約に従う。本文なし・0バイト・`{}`・`null`・空白・非JSON・サイズ不明の本文で、HTTP境界の制限を満たす場合に操作・認可・再送結果が本文に依存しないこと、サイズ上限・圧縮拒否・認証／認可の既存契約を検証する。Decimal文字列は同値の入力表記を許容し、応答は標準十進表記とする。出力専用の末尾ゼロ除去を不要とし、標準の数値文字列出力を優先する。入力の厳密な表現可能性検証と要求ハッシュの既存互換性は維持する。レシート・税率履歴のAPI／Clientで先頭符号・前ゼロ・小数点のみの不正値・指数・空白・JSON数値・表現不能値・負のゼロ・小数末尾ゼロ・`null`、正確な数値の保持・再送／無変更判定・版競合との優先順位を照合し検証する。正本は[JSON・クエリ](../common/validation.md#jsonクエリ)・[数値](../common/validation.md#数値)。既存業務GET・家計簿を開く2つのPOST・招待取消DELETEは、非圧縮本文の有無や内容を検証しない。家計簿・アカウントの選択はパスと認証済み本人による。更新版を使うDELETEは下記DEC-422に対応。Decimal文字列の全面的な入出力適合は別工程。
 
 ### ClientのHTTP境界エラー・JSON文字コード（DEC-406・DEC-408）
 
@@ -63,7 +63,7 @@
 
 ### 要求Content-Type（DEC-419・437・468・473）
 
-正本は[共通入力・検証](../common/validation.md#jsonクエリ)。業務APIのJSON本文をapplication/jsonに限定し、欠落・他のメディアタイプは415、既存の文字エンコーディング不正は400とする。既存の圧縮境界・本文不要操作・認証固有の契約を維持する。認証・業務APIとも標準のHTTPメディアタイプ／charset解析機能を優先し、現行のapplication/json限定・欠落／未対応415・文字エンコーディング不正400を維持する。標準の `HasJsonContentType` のみでは +json も許容するため、必要な許可条件は残す。OAuthフォーム・WebAuthn標準オブジェクトの固有契約には独自検証を機械的に適用しない。全業務書込・認証独自JSONの受付処理、Clientの415通知、非変更を照合・検証する。業務側のJSON本文を使う経路は共通HTTP境界で標準型付きヘッダー解析を使い、application/json以外を415で拒否する。既存の本文付きDELETEも対象。文字エンコーディング不正の段階4検証・Clientの対応は別項目で管理し、この変更では完了扱いにしない。
+正本は[共通入力・検証](../common/validation.md#jsonクエリ)。業務APIのJSON本文をapplication/jsonに限定し、欠落・他のメディアタイプは415、既存の文字エンコーディング不正は400とする。既存の圧縮境界・本文不要操作・認証固有の契約を維持する。認証・業務APIとも標準のHTTPメディアタイプ／charset解析機能を優先し、現行のapplication/json限定・欠落／未対応415・文字エンコーディング不正400を維持する。標準の `HasJsonContentType` のみでは +json も許容するため、必要な許可条件は残す。OAuthフォーム・WebAuthn標準オブジェクトの固有契約には独自検証を機械的に適用しない。全業務書込・認証独自JSONの受付処理、Clientの415通知、非変更を照合・検証する。業務側のJSON本文を使う経路は共通HTTP境界で標準型付きヘッダー解析を使い、application/json以外を415で拒否する。本文不要のDELETEは対象外。文字エンコーディング不正の段階4検証・Clientの対応は別項目で管理し、この変更では完了扱いにしない。
 
 ### 415のAccept-Encoding（DEC-420）
 
@@ -71,10 +71,10 @@
 
 ### 429・503のRetry-After（DEC-421）
 
-業務APIの正本は[共通HTTP契約](../common/http.md#retry-after)・[共通再送](../common/retries.md#clientの再送通信失敗)。`LedgerRateLimits` は標準固定窓の拒否メタデータ（[.NET 11.0.1](https://github.com/dotnet/runtime/blob/v11.0.1/src/libraries/System.Threading.RateLimiting/src/System/Threading/RateLimiting/FixedWindowRateLimiter.cs#L198-L210)）から残り時間を取得し、秒単位に切り上げて本文なし429に付与する。[既存の回数制限テスト](../../../../tests/Monetail.Api.Tests/LedgerRateLimitTests.cs)で書込20回・参照120回の各枠と、別アカウント・別枠の独立を確認する。業務保存障害503・認証障害500／503には付与しない。
+業務APIの正本は[共通HTTP契約](../common/http.md#retry-after)・[共通再送](../common/retries.md#clientの再送通信失敗)。`LedgerRateLimits` は標準固定窓の拒否メタデータ（[.NET 11.0.1](https://github.com/dotnet/runtime/blob/v11.0.1/src/libraries/System.Threading.RateLimiting/src/System/Threading/RateLimiting/FixedWindowRateLimiter.cs#L217-L229)）から残り時間を取得し、秒単位に切り上げて本文なし429に付与する。[既存の回数制限テスト](../../../../tests/Monetail.Api.Tests/LedgerRateLimitTests.cs)で書込20回・参照120回の各枠と、別アカウント・別枠の独立を確認する。業務保存障害503・認証障害500／503には付与しない。
 
 [認証共通契約](../auth/security.md#retry-after)のDEC-465は対応済み。工程2-AでOAuth認可・交換を含む認証共通IP枠に、工程2-Cで自己登録開始の追加IP枠（DEC-455）に付与した。両枠は独立し、`AuthenticationAttemptLimiter` が標準の拒否メタデータから残り秒数を切り上げる。チャレンジ容量超過429・認証障害500／503には付与しない。[認証の実装・検証](auth.md#auth-implementation)を参照する。
 
 ### DELETE要求のクエリ化（DEC-422）
 
-正本は[共通入力・検証](../common/validation.md#delete要求)および対象7機能別API。現行の `LedgerManagementEndpoints`・`ReceiptEndpoints`・`TransferEndpoints` は削除の入力をJSON本文から読み取る。API・Clientの対象経路をクエリ指定へ揃え、本文を操作入力に用いない。家計簿DELETEは未実装。認可・クエリの段階4・本人除外禁止の優先順位・UUID同値・版競合・同一成功再送・異内容再送・非変更・応答圧縮の独立性を検証する。招待取消DELETE・認証固有契約・DBの再送記録は維持。全実装照合・実行テスト未実施。
+正本は[DELETE要求](../common/validation.md#delete要求)。実装済みの人物・参加者・科目・支払方法・レシート・振替の削除はAPIとWindows Clientを同時に更新。本文不要、更新版は単一の `revision` クエリ、レシート・振替だけが [Idempotency-Key](../common/retries.md#idempotency-keyヘッダー) を使う。旧形式だけの要求は拒否する。参加・基本権限・本人除外禁止の順序を保ち、入力の不備は対象や現在版の照合より前に通知する。既存の再送記録に使ったUUID値とハッシュは変えない。招待取消は従来どおり版・要求IDなし。家計簿削除は未実装。異内容再送の409から422への切替と業務エラー全体の移行は[別工程](contracts.md)。

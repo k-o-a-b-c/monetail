@@ -39,6 +39,12 @@ public sealed class LedgerApiFilter(ILogger<LedgerApiFilter> logger) : IEndpoint
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next)
     {
         try { return await next(invocation); }
+        catch (DeleteInputError error)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]> { [error.Field] = [error.Message] },
+                type: "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input",
+                title: "入力内容を確認してください。", detail: error.Message);
+        }
         catch (LedgerApiFault error) { return Results.Json(error.Body, statusCode: error.Status); }
         catch (Exception error) when (error is DbUpdateException or SqliteException or InvalidOperationException)
         {

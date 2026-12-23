@@ -51,7 +51,10 @@ public sealed partial class ReceiptWriteApiTests
             var error = await response.Content.ReadFromJsonAsync<JsonObject>();
 
             Assert.Equal(status, (int)response.StatusCode);
-            Assert.Equal(field, error?["field"]?.GetValue<string>());
+            if (method == "DELETE" && status == 400)
+                Assert.NotNull(error?["errors"]?[(field ?? "revision")]);
+            else
+                Assert.Equal(field, error?["field"]?.GetValue<string>());
             Assert.Equal(before, f.Snapshot());
         }
 

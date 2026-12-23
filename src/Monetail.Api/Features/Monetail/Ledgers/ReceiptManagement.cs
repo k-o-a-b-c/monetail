@@ -111,13 +111,12 @@ public sealed partial class LedgerManagementService
         }, token);
     }
 
-    public Task<object> DeleteReceiptAsync(Guid ledger, Guid id, JsonElement json, CurrentSession actor, CancellationToken token)
+    public Task<object> DeleteReceiptAsync(Guid ledger, Guid id, Guid request, Guid revision, CurrentSession actor, CancellationToken token)
     {
         var owners = new HashSet<Guid>();
         bool Permission(LedgerMember member) => CanWriteRecord(member, owners);
         return InLedgerAsync(ledger, actor, Permission, async _ =>
         {
-            var (request, revision) = ReceiptPayload.Delete(json);
             var hash = OperationRequest.Hash(ledger.ToString("N"), id.ToString("N"), revision.ToString("N"));
             if (await PreviousAsync(request, "receipt.delete", hash, actor, token) is not null) return new ReceiptWriteResult(204, id);
             var graph = await ReceiptGraphAsync(ledger, id, token);
@@ -129,7 +128,8 @@ public sealed partial class LedgerManagementService
             await context.Set<LedgerReceiptGroup>().Where(row => row.LedgerId == ledger && row.ReceiptId == id).ExecuteDeleteAsync(token);
             var count = await context.Set<LedgerReceipt>().Where(row => row.LedgerId == ledger && row.Id == id && row.Revision == revision).ExecuteDeleteAsync(token);
             if (count != 1) throw await ReceiptConflictAsync(graph, owners, actor, token);
-            Record(request, "receipt.delete", hash, id, actor); await context.SaveChangesAsync(token);
+            Record(request, "receipt.delete", hash, id, actor);
+            await context.SaveChangesAsync(token);
             await RequireMemberAsync(ledger, actor, Permission, token);
             return new ReceiptWriteResult(204, id);
         }, token);

@@ -78,7 +78,7 @@ internal static class ApiBodyCoding
             return;
         }
 
-        var noRequest = policy is { } body && (HttpMethods.IsGet(request.Method) || body.HasFlag(BusinessBody.NoRequest));
+        var noRequest = policy is { } body && (HttpMethods.IsGet(request.Method) || HttpMethods.IsDelete(request.Method) || body.HasFlag(BusinessBody.NoRequest));
         if (await http.CheckCookieCsrfBeforeBodyAsync() is { } failure)
         {
             await failure.ExecuteAsync(http);
@@ -88,8 +88,7 @@ internal static class ApiBodyCoding
         if (encoded)
         {
             var codings = request.Headers.ContentEncoding;
-            // DELETEの現行JSON契約は維持し、要求圧縮の適用範囲だけを制限する。
-            var acceptsZstd = !noRequest && !HttpMethods.IsDelete(request.Method) && CanCompress(http);
+            var acceptsZstd = !noRequest && CanCompress(http);
             if (!acceptsZstd || codings.Count != 1 ||
                 !string.Equals(codings[0]?.Trim(' ', '\t'), "zstd", StringComparison.OrdinalIgnoreCase))
             {

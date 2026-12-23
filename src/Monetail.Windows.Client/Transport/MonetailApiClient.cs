@@ -45,7 +45,7 @@ public sealed partial class MonetailApiClient : IDisposable
         Func<HttpContent, CancellationToken, Task<T>> readSuccess, HttpContent? body = null,
         Func<HttpStatusCode, byte[], Exception>? failure = null, bool includeStoreFailure = false,
         HttpStatusCode? successStatus = null, Func<HttpResponseMessage, CancellationToken, Task<Exception>>? readFailure = null,
-        Func<Exception, Exception>? connectionFailure = null, Action<HttpResponseMessage>? validateSuccess = null)
+        Func<Exception, Exception>? connectionFailure = null, Action<HttpResponseMessage>? validateSuccess = null, Guid? idempotencyKey = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(AuthenticationConnection.ConnectionTimeout);
@@ -53,6 +53,7 @@ public sealed partial class MonetailApiClient : IDisposable
         {
             using var request = new HttpRequestMessage(method, ResolveRequestUri(path));
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+            if (idempotencyKey is Guid key) request.Headers.Add("Idempotency-Key", $"\"{key:D}\"");
             if (body is not null) request.Content = body;
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             if (response.StatusCode == HttpStatusCode.Unauthorized) throw new AuthenticationRejectedException();
@@ -116,6 +117,28 @@ public sealed partial class MonetailApiClient : IDisposable
         }
         catch (JsonException) { }
         throw new ApiConnectionException();
+    }
+
+    private static bool TryReadDeleteValidation(HttpStatusCode status, byte[] bytes, out string? field)
+    {
+        field = null;
+        if (status != HttpStatusCode.BadRequest || bytes.Length == 0) return false;
+        using var document = Parse(bytes);
+        var root = document.RootElement;
+        if (String(root, "type") != "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input")
+            return false;
+        if (!root.TryGetProperty("status", out var value) || value.ValueKind != JsonValueKind.Number ||
+            !value.TryGetInt32(out var number) || number != 400 ||
+            !root.TryGetProperty("errors", out var errors) || errors.ValueKind != JsonValueKind.Object)
+            throw new ApiConnectionException();
+        foreach (var error in errors.EnumerateObject())
+        {
+            if (error.Value.ValueKind != JsonValueKind.Array || error.Value.GetArrayLength() == 0 ||
+                error.Value.EnumerateArray().Any(message => message.ValueKind != JsonValueKind.String))
+                throw new ApiConnectionException();
+            field ??= error.Name;
+        }
+        return true;
     }
 
     private static string? String(JsonElement json, string name) =>

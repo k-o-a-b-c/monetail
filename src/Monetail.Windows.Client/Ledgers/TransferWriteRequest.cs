@@ -16,7 +16,7 @@ public sealed class TransferWriteRequest
     public Guid? TransferId { get; }
     public Guid? Revision { get; }
     public TransferWriteOperation Operation { get; }
-    private readonly string json;
+    private readonly string? json;
 
     private TransferWriteRequest(Guid ledgerId, Guid? transferId, Guid? revision, TransferWriteOperation operation, TransferSnapshot? snapshot)
     {
@@ -28,6 +28,7 @@ public sealed class TransferWriteRequest
         TransferId = transferId;
         Revision = revision;
         Operation = operation;
+        if (operation == TransferWriteOperation.Delete) return;
         var body = new Dictionary<string, object?> { ["requestId"] = RequestId };
         if (revision is not null) body["revision"] = revision;
         if (snapshot is not null)
@@ -44,7 +45,7 @@ public sealed class TransferWriteRequest
     public static TransferWriteRequest Create(Guid ledgerId, TransferSnapshot snapshot) => new(ledgerId, null, null, TransferWriteOperation.Create, snapshot ?? throw new ArgumentNullException(nameof(snapshot)));
     public static TransferWriteRequest Update(Guid ledgerId, Guid transferId, Guid revision, TransferSnapshot snapshot) => new(ledgerId, transferId, revision, TransferWriteOperation.Update, snapshot ?? throw new ArgumentNullException(nameof(snapshot)));
     public static TransferWriteRequest Delete(Guid ledgerId, Guid transferId, Guid revision) => new(ledgerId, transferId, revision, TransferWriteOperation.Delete, null);
-    internal HttpContent Content() => new StringContent(json, Encoding.UTF8, "application/json");
+    internal HttpContent? Content() => json is null ? null : new StringContent(json, Encoding.UTF8, "application/json");
     internal void CheckTarget(Guid ledgerId, TransferWriteOperation operation)
     {
         if (LedgerId != ledgerId || Operation != operation) throw new TransferInputException("requestId", "元の家計簿・操作の要求を使用してください。");

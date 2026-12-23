@@ -68,11 +68,12 @@ public sealed partial class LedgerManagementService
             return await PeopleAsync(id, actor, token);
         }, token);
 
-    public Task<object> DeletePersonAsync(Guid id, Guid personId, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
+    internal Task<object> DeletePersonAsync(Guid id, Guid personId, BusinessDeleteInput input, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ =>
         {
+            var revision = input.RequireRevision();
             var person = await context.Set<LedgerPerson>().SingleOrDefaultAsync(row => row.LedgerId == id && row.Id == personId, token) ?? throw Missing();
-            if (person.Revision != input.Uuid("revision")) throw Conflict(Person(person));
+            if (person.Revision != revision) throw Conflict(Person(person));
             context.Remove(person);
             await ChangeOrderVersionAsync(id, token);
             try { await context.SaveChangesAsync(token); }

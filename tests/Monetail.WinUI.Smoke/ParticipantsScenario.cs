@@ -360,7 +360,9 @@ public partial class App
                     }
                     ListReads++; return Json(Members);
                 }
-                using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+                using var body = JsonDocument.Parse(request.Method == HttpMethod.Delete
+                    ? DeleteRequestCapture.Read(request)
+                    : await request.Content!.ReadAsStringAsync(token));
                 LastRevision = body.RootElement.GetProperty("revision").GetGuid();
                 if (Deny) return Json(new { code = "forbidden", permissions = new { currentRole = "Viewer", myPersonId = (Guid?)null } }, HttpStatusCode.Forbidden);
                 if (FailWrite) return new(HttpStatusCode.ServiceUnavailable);

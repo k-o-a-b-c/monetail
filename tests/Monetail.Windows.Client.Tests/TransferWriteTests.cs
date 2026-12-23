@@ -57,6 +57,15 @@ public sealed partial class TransfersClientTests
             await TransferWrite(f, request); var sent = Assert.Single(f.Requests);
             Assert.Equal(operation == TransferWriteOperation.Update ? HttpMethod.Put : HttpMethod.Delete, sent.Method);
             Assert.Equal($"/ledgers/{Ledger:D}/transfers/{Transfer:D}", new Uri(sent.Uri).AbsolutePath);
+            if (operation == TransferWriteOperation.Delete)
+            {
+                Assert.Equal($"?revision={Revision:D}", new Uri(sent.Uri).Query);
+                Assert.Empty(sent.Body);
+                Assert.Null(sent.MediaType);
+                Assert.Equal($"\"{request.RequestId:D}\"", sent.Key);
+                continue;
+            }
+            Assert.Null(sent.Key);
             using var json = JsonDocument.Parse(sent.Body); var body = json.RootElement;
             Assert.Equal(operation == TransferWriteOperation.Update ? 8 : 2, body.EnumerateObject().Count());
             Assert.Equal(Revision.ToString("D"), body.GetProperty("revision").GetString()); Assert.Equal(request.RequestId, body.GetProperty("requestId").GetGuid());
@@ -64,17 +73,30 @@ public sealed partial class TransfersClientTests
         }
     }
 
+    [Fact]
+    public async Task DeleteValidationProblemIsDefiniteAndFieldSpecific()
+    {
+        using var fixture = new TransferWriteFixture((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
+        {
+            Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input","status":400,"errors":{"revision":["invalid"]}}""",
+                System.Text.Encoding.UTF8, "application/problem+json")
+        }));
+        var exception = await Assert.ThrowsAsync<TransferRequestException>(() => TransferWrite(fixture, TransferRequest(TransferWriteOperation.Delete)));
+        Assert.Equal("invalid_input", exception.Code);
+        Assert.Equal("revision", exception.Field);
+    }
+
     private sealed class TransferWriteFixture : IDisposable
     {
         private readonly HttpClient http;
         public PeopleClientTests.Store Store { get; } = new();
-        public List<(HttpMethod Method, string Uri, string Body, string? Bearer, string? MediaType)> Requests { get; } = [];
+        public List<(HttpMethod Method, string Uri, string Body, string? Bearer, string? MediaType, string? Key)> Requests { get; } = [];
         public MonetailApiClient Api { get; }
         public TransferWriteFixture(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond)
         {
             var endpoint = ApiEndpoint.Parse("https://synthetic-transfer-write.example");
             http = new(new Handler(async (request, token) => {
-                Requests.Add((request.Method, request.RequestUri!.OriginalString, request.Content is null ? "" : await request.Content.ReadAsStringAsync(token), request.Headers.Authorization?.Parameter, request.Content?.Headers.ContentType?.MediaType));
+                Requests.Add((request.Method, request.RequestUri!.OriginalString, request.Content is null ? "" : await request.Content.ReadAsStringAsync(token), request.Headers.Authorization?.Parameter, request.Content?.Headers.ContentType?.MediaType, request.Headers.TryGetValues("Idempotency-Key", out var keys) ? keys.Single() : null));
                 return await respond(request, token);
             }));
             Api = new(new ClientSession(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), http);

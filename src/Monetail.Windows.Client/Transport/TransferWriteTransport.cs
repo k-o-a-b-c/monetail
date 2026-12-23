@@ -44,6 +44,7 @@ public sealed partial class MonetailApiClient
         var method = request.Operation switch { TransferWriteOperation.Create => HttpMethod.Post, TransferWriteOperation.Update => HttpMethod.Put, _ => HttpMethod.Delete };
         var path = $"{TransferPath(request.LedgerId)}/transfers" + (request.TransferId is Guid id ? $"/{id:D}" : "");
         Guid? createdId = null;
+        if (request.Operation == TransferWriteOperation.Delete) path += $"?revision={request.Revision:D}";
         try
         {
             await SendResponseAsync(method, path, access, token, async (content, ct) =>
@@ -51,8 +52,9 @@ public sealed partial class MonetailApiClient
                 await using var stream = await content.ReadAsStreamAsync(ct);
                 if (await stream.ReadAsync(new byte[1], ct) != 0) throw new ApiConnectionException();
                 return true;
-            }, request.Content(), successStatus: request.Operation == TransferWriteOperation.Create ? HttpStatusCode.Created : HttpStatusCode.NoContent,
-                readFailure: (response, ct) => ReadTransferWriteFailureAsync(response, request.TransferId, ct),
+            }, request.Content(), idempotencyKey: request.Operation == TransferWriteOperation.Delete ? request.RequestId : null,
+                successStatus: request.Operation == TransferWriteOperation.Create ? HttpStatusCode.Created : HttpStatusCode.NoContent,
+                readFailure: (response, ct) => ReadTransferWriteFailureAsync(response, request.TransferId, request.Operation == TransferWriteOperation.Delete, ct),
                 connectionFailure: error => new TransferWriteUncertainException(error is OperationCanceledException ? TransferWriteFailureKind.Timeout : TransferWriteFailureKind.Connection),
                 validateSuccess: response => { if (request.Operation == TransferWriteOperation.Create) createdId = ReadCreatedTransferId(response, request.LedgerId); });
             return createdId;
@@ -79,9 +81,11 @@ public sealed partial class MonetailApiClient
             parts[4].Length != 36 || !Guid.TryParseExact(parts[4], "D", out var transfer) || transfer == Guid.Empty) throw new ApiConnectionException();
         return transfer;
     }
-    private static async Task<Exception> ReadTransferWriteFailureAsync(HttpResponseMessage response, Guid? transferId, CancellationToken token)
+    private static async Task<Exception> ReadTransferWriteFailureAsync(HttpResponseMessage response, Guid? transferId, bool deleting, CancellationToken token)
     {
         var bytes = await ReadBoundedAsync(response.Content, token);
+        if (deleting && TryReadDeleteValidation(response.StatusCode, bytes, out var field))
+            return new TransferRequestException(response.StatusCode, "invalid_input", field);
         if (response.StatusCode == HttpStatusCode.Conflict)
         {
             var error = TransferJson.Read<TransferConflictPayload>(bytes);

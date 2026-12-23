@@ -220,7 +220,9 @@ public sealed partial class CategoryApiTests
             "null" => null, "invalid" => "invalid", "empty" => Guid.Empty, _ => Revision(row)
         };
         if (kind == "unsupported") input["name"] = "不可";
-        Assert.Equal("invalid_input", Code(await f.Call("DELETE", input, 400, Path(row))));
+        var error = await f.Call("DELETE", input, 400, Path(row));
+        Assert.True(error.GetProperty("errors").TryGetProperty(kind == "unsupported" ? "name" : "revision", out _));
+        Assert.False(error.TryGetProperty("latest", out _));
         Assert.Equal(before, f.Snapshot());
     }
 
@@ -276,8 +278,7 @@ public sealed partial class CategoryApiTests
     public async Task ConcurrentWritesCannotOverwriteWithTheSameOldRevision(string firstMethod, string secondMethod)
     {
         await using var f = await Fixture.Create(); var row = await f.Category();
-        async Task<HttpResponseMessage> Request(string method) => await f.Client.SendAsync(new HttpRequestMessage(new HttpMethod(method), f.Root + Path(row))
-        { Content = JsonContent.Create<object>(method == "PATCH" ? new { revision = Revision(row), name = Guid.NewGuid().ToString("N") } : new { revision = Revision(row) }) });
+        async Task<HttpResponseMessage> Request(string method) => await f.Client.SendAsync(BusinessDeleteRequest.Create(method, f.Root + Path(row), method == "PATCH" ? (object)new { revision = Revision(row), name = Guid.NewGuid().ToString("N") } : new { revision = Revision(row) }));
         var results = await Task.WhenAll(Request(firstMethod), Request(secondMethod));
         Assert.Single(results, response => response.StatusCode == HttpStatusCode.OK);
         Assert.Single(results, response => response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.NotFound);
@@ -410,8 +411,7 @@ public sealed partial class CategoryApiTests
         var interceptor = new ReadMutation(f.App.Time, "expire");
         using var host = f.App.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddDbContext<ApiDbContext>(options => options.AddInterceptors(interceptor))));
         using var client = f.App.Client(host); await f.App.LoginAsync(client, count: 1); await LoginTestApp.CsrfAsync(client); interceptor.Armed = true;
-        using var response = await client.SendAsync(new HttpRequestMessage(new HttpMethod(method), f.Root + Path(row))
-        { Content = JsonContent.Create<object>(method == "PATCH" ? new { revision = Guid.NewGuid(), name = "未保存" } : new { revision = Guid.NewGuid() }) });
+        using var response = await client.SendAsync(BusinessDeleteRequest.Create(method, f.Root + Path(row), method == "PATCH" ? (object)new { revision = Guid.NewGuid(), name = "未保存" } : new { revision = Guid.NewGuid() }));
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync(); var error = JsonSerializer.Deserialize<JsonElement>(body);
         Assert.Equal("authentication_changed", Code(error));
@@ -503,7 +503,7 @@ public sealed partial class CategoryApiTests
     private static void AssertUuid(string value) { Assert.True(Guid.TryParseExact(value, "N", out _)); Assert.Equal('4', value[12]); }
     private static async Task<JsonElement> Send(HttpClient client, string method, string path, object? input = null, int status = 200)
     {
-        using var request = new HttpRequestMessage(new HttpMethod(method), path); if (input is not null) request.Content = JsonContent.Create(input);
+        using var request = BusinessDeleteRequest.Create(method, path, input);
         using var response = await client.SendAsync(request); Assert.Equal((HttpStatusCode)status, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync(); return string.IsNullOrEmpty(body) ? default : JsonSerializer.Deserialize<JsonElement>(body);
     }

@@ -72,7 +72,8 @@ public sealed class ParticipantsClientTests
         Assert.Single(updated.Members);
         var request = Assert.Single(fixture.Requests);
         Assert.Equal(HttpMethod.Delete, request.Method);
-        Assert.Equal(Other.Revision, JsonNode.Parse(request.Body!)!["revision"]!.GetValue<Guid>());
+        Assert.Null(request.Body);
+        Assert.Equal($"?revision={Other.Revision:D}", request.Query);
     }
     [Fact]
     public async Task RevisionConflictCarriesCompleteEditSnapshotWithoutFetchingOrRetrying()
@@ -200,14 +201,14 @@ public sealed class ParticipantsClientTests
     {
         private readonly HttpClient http;
         internal PeopleClientTests.Store Store { get; } = new();
-        internal List<(HttpMethod Method, string Path, string? Body)> Requests { get; } = [];
+        internal List<(HttpMethod Method, string Path, string? Body, string Query)> Requests { get; } = [];
         internal MonetailApiClient Api { get; }
         internal Fixture(Func<HttpRequestMessage, HttpResponseMessage> respond)
         {
             var endpoint = ApiEndpoint.Parse("https://synthetic-api.example");
             http = new(new Handler(request =>
             {
-                Requests.Add((request.Method, request.RequestUri!.AbsolutePath, request.Content?.ReadAsStringAsync().GetAwaiter().GetResult()));
+                Requests.Add((request.Method, request.RequestUri!.AbsolutePath, request.Content?.ReadAsStringAsync().GetAwaiter().GetResult(), request.RequestUri.Query));
                 return respond(request);
             }));
             Api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), http);
