@@ -667,6 +667,110 @@ public sealed class ManagementFeatureViewModelTests
         }
     }
 
+    [Theory]
+    [InlineData("person", false)]
+    [InlineData("person", true)]
+    [InlineData("category", false)]
+    [InlineData("category", true)]
+    [InlineData("payment", false)]
+    [InlineData("payment", true)]
+    public async Task CreationRequestConflictStopsUntilAnExplicitNewOperation(string kind, bool unknown)
+    {
+        var owner = Guid.NewGuid();
+        var people = new PeopleInfo([new(owner, "本人", null, null, 0, Guid.NewGuid())], owner, LedgerRole.Admin, Guid.NewGuid());
+        var payments = new PaymentMethodsInfo([], [new(owner, Guid.NewGuid())], owner, LedgerRole.Admin);
+        var writes = 0;
+        using var fixture = new ManagementTestContext(request =>
+        {
+            if (request.Method == HttpMethod.Get)
+            {
+                var path = request.RequestUri!.AbsolutePath;
+                return path.EndsWith("/people", StringComparison.Ordinal) ? Json(people)
+                    : path.EndsWith("/categories", StringComparison.Ordinal) ? Json(Categories) : Json(payments);
+            }
+            writes++;
+            if (unknown && writes == 1)
+                throw new HttpRequestException("応答を取得できません");
+            if (writes > (unknown ? 2 : 1))
+                return Json(new { code = "invalid_input" }, HttpStatusCode.BadRequest);
+            return new(HttpStatusCode.UnprocessableEntity)
+            {
+                Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#request_conflict","title":"要求の競合","status":422,"detail":"要求を確認してください。"}""",
+                    System.Text.Encoding.UTF8, "application/problem+json")
+            };
+        }, person: owner);
+        const string input = "保持する入力";
+        if (kind == "person")
+        {
+            using var model = new PeopleManagementViewModel(fixture.Context);
+            model.Apply(people);
+            await VerifyAsync(() => model.AddCommand.ExecuteAsync(null), model.CloseEditor,
+                () => model.SaveEditorAsync(null, null), () => model.ResumeAsync(default),
+                () => (model.PrimaryText, model.CloseText, model.Name, model.SaveError, model.CanSave),
+                () => model.Name = input);
+        }
+        else if (kind == "category")
+        {
+            using var model = new CategoriesManagementViewModel(fixture.Context);
+            model.Apply(Categories);
+            await VerifyAsync(() => model.AddCommand.ExecuteAsync(null), model.CloseEditor,
+                () => model.SaveEditorAsync(null, null), () => model.ResumeAsync(default),
+                () => (model.PrimaryText, model.CloseText, model.Name, model.SaveError, model.CanSave),
+                () => model.Name = input);
+        }
+        else
+        {
+            using var model = new PaymentMethodsManagementViewModel(fixture.Context);
+            await model.LoadAsync(default);
+            await VerifyAsync(() => model.AddCommand.ExecuteAsync(null), model.CloseEditor,
+                () => model.SaveEditorAsync(null, null), () => model.ResumeAsync(default),
+                () => (model.PrimaryText, model.CloseText, model.Name, model.SaveError, model.CanSave),
+                () =>
+                {
+                    model.SelectedOwner = model.Owners.Single();
+                    model.Name = input;
+                });
+        }
+
+        async Task VerifyAsync(Func<Task> add, Action close, Func<Task<bool>> save, Func<Task> resume,
+            Func<(string Primary, string Close, string Name, string? Error, bool CanSave)> state, Action enter)
+        {
+            await add();
+            enter();
+            if (unknown)
+            {
+                Assert.False(await save());
+                Assert.Equal("再試行", state().Primary);
+            }
+            Assert.False(await save());
+            var rejected = fixture.Requests.Where(request => request.Method == HttpMethod.Post).ToArray();
+            var expected = unknown ? 2 : 1;
+            Assert.Equal(expected, rejected.Length);
+            Assert.NotNull(rejected[0].Key);
+            Assert.All(rejected, request => Assert.Equal(rejected[0].Key, request.Key));
+            Assert.Equal(("", "閉じる", input, false), (state().Primary, state().Close, state().Name, state().CanSave));
+            var message = state().Error;
+            Assert.Contains(unknown ? "保存結果を確認できませんでした" : "保存要求の内容が一致しません", message);
+            Assert.False(await save());
+            fixture.RestoreAuthentication();
+            fixture.SetPermissions("Admin", owner);
+            await resume();
+            Assert.Equal(("", "閉じる", input, false), (state().Primary, state().Close, state().Name, state().CanSave));
+            Assert.Equal(message, state().Error);
+            Assert.False(await save());
+            Assert.Equal(expected, writes);
+            close();
+            await add();
+            enter();
+            Assert.False(await save());
+            Assert.Equal(expected + 1, writes);
+            Assert.NotNull(fixture.Requests[^1].Key);
+            Assert.NotEqual(rejected[0].Key, fixture.Requests[^1].Key);
+            Assert.Equal(input, state().Name);
+            Assert.True(state().CanSave); // 別の追加操作の通常400では入力修正・再送信が可能。
+        }
+    }
+
     [Fact]
     public async Task ConfirmedInvitationLeaveDiscardsDraftAndNewIssueGetsNewId()
     {

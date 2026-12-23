@@ -265,14 +265,19 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
                     ShowError(null, "再試行は拒否されました。元の要求を保持しています。");
                     return;
                 }
-                if (creationUncertain && error.Code is "created_result_deleted" or "request_conflict")
+                if (Operation == ManagementEditorOperation.Create &&
+                    (error.StatusCode == HttpStatusCode.UnprocessableEntity && error.Code == "request_conflict" ||
+                        creationUncertain && error.Code == "created_result_deleted"))
                 {
+                    var message = error.Code == "created_result_deleted"
+                        ? "作成済みのデータは削除されています。"
+                        : creationUncertain
+                            ? "保存結果を確認できませんでした。この要求の再試行を終了しました。"
+                            : "保存要求の内容が一致しません。この登録操作を続けられません。閉じて追加し直してください。";
                     Creation = null;
                     creationUncertain = false;
                     editorDenied = true;
-                    ShowError(null, error.Code == "created_result_deleted"
-                        ? "作成済みのデータは削除されています。"
-                        : "保存結果を確認できませんでした。この要求の再試行を終了しました。");
+                    ShowError(null, message);
                     NotifyState();
                     return;
                 }
@@ -499,8 +504,9 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
             if (Editing is not null && Info?.Categories.Any(p => p.CategoryId == Editing.CategoryId) != true)
                 missing.Add(Editing.CategoryId);
             var wasAwaitingReplay = creationUncertain;
+            var wasEditorDenied = editorDenied;
             ReevaluatePermissions();
-            if (!wasAwaitingReplay && editorDenied)
+            if (!wasAwaitingReplay && !wasEditorDenied && editorDenied)
                 ShowError(null, "現在の権限ではこの編集を保存できません。未保存の入力は残しています。");
         }
 

@@ -102,6 +102,8 @@ public sealed partial class MainWindow
                 ErrorNotice.ActionButton = null;
                 if (creation.MembershipPending)
                     ShowCreationMembershipRetry(creation, connection.Api);
+                else if (creation.CreationInitiallyRejected)
+                    ShowError("作成要求の内容が一致しません。この要求は終了しています。");
                 else
                     ShowError(creation.CreationEnded
                         ? "作成結果を確認できませんでした。この要求の再試行は終了しています。"
