@@ -94,9 +94,27 @@ public partial class App
                 var scroller = Find<ScrollViewer>(root, "TransferInputScroller");
                 await Wait(() => scroller.ScrollableHeight > 0); scroller.ChangeView(null, scroller.ScrollableHeight, null, true);
                 await Wait(() => scroller.VerticalOffset > 0);
-                await FocusTransferControl(amount); amount.SelectAll(); await PressReceiptKey(0x43, 0x11); await Settle();
-                try { Check(await Clipboard.GetContent().GetTextAsync() == "2000", "競合後も実Ctrl+Cで未保存金額をコピーしスクロールできる"); }
-                finally { Clipboard.Clear(); }
+                await ActivateReceiptInputWindowAsync();
+                await FocusTransferControl(amount);
+                amount.SelectAll();
+                await Wait(() => amount.SelectedText == "2000");
+                try
+                {
+                    Clipboard.Clear();
+                    await Wait(() => !Clipboard.GetContent().Contains(StandardDataFormats.Text));
+                    SendReceiptKey(0x43, 0x11);
+                    DataPackageView? copied = null;
+                    await Wait(() =>
+                    {
+                        copied = Clipboard.GetContent();
+                        return copied.Contains(StandardDataFormats.Text);
+                    });
+                    Check(await copied!.GetTextAsync() == "2000", "競合後も実Ctrl+Cで未保存金額をコピーしスクロールできる");
+                }
+                finally
+                {
+                    Clipboard.Clear();
+                }
                 await PressReceiptKey(0x0D, 0x11); await Settle();
                 Check(server.Writes.Count == 1 && editor.Revision == saved.Revision, "競合中のCtrl+Enterは古い版で再保存しない");
                 await InvokeAsync(() => Find<Button>(root, "TransferLoadLatest")); await WaitTransferDialog(root, "現在の入力を破棄しますか？");
