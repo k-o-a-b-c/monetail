@@ -404,7 +404,13 @@ public sealed partial class ReceiptWriteApiTests
             default: Line(input)["unitPrice"] = int.MaxValue; break;
         }
         var before = f.Snapshot(); var error = (await f.Call("POST", input, 400))!;
-        Assert.Equal("invalid_input", error["code"]!.GetValue<string>()); Assert.NotNull(error["field"]); Assert.False(error.ContainsKey("reason")); Assert.Equal(before, f.Snapshot());
+        Assert.Equal("invalid_input", error["code"]!.GetValue<string>());
+        if (kind is "extra" or "revision")
+            Assert.Null(error["field"]);
+        else
+            Assert.NotNull(error["field"]);
+        Assert.False(error.ContainsKey("reason"));
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]

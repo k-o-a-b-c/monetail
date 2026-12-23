@@ -268,6 +268,35 @@ public sealed partial class ReceiptWriteApiTests
     }
 
     [Fact]
+    public async Task CommonJsonValidationRejectsNestedUnknownDuplicateAndUnpairedSurrogates()
+    {
+        await using var f = await RecordApiFixture.Create();
+        var input = f.Input();
+        Line(input)["name"] = "LINE_MARKER";
+        input["shopName"] = "SHOP_MARKER";
+        var text = input.ToJsonString();
+        var before = f.Snapshot();
+        var invalid = new[]
+        {
+            text.Replace("\"unitPrice\":", "\"unitPrice\":100,\"unitPrice\":"),
+            text.Replace("\"unitPrice\":", "\"unknown\":true,\"unitPrice\":"),
+            text.Replace("\"unitPrice\":", "\"\\uD800\":true,\"unitPrice\":"),
+            text.Replace("LINE_MARKER", "\\uDC00"),
+            text.Replace("SHOP_MARKER", "\\uD800")
+        };
+        foreach (var json in invalid)
+        {
+            using var content = new StringContent(json, Encoding.UTF8, "application/json");
+            using var response = await f.Client.PostAsync(f.Root, content);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            var error = await response.Content.ReadFromJsonAsync<JsonObject>();
+            Assert.Equal("invalid_input", error?["code"]?.GetValue<string>());
+            Assert.Null(error?["field"]);
+            Assert.Equal(before, f.Snapshot());
+        }
+    }
+
+    [Fact]
     public async Task DuplicateJsonKeysAndInvalidUrlUuidsAreRejected()
     {
         await using var f = await RecordApiFixture.Create(); var text = f.Input().ToJsonString().Replace("\"shopName\":", "\"shopName\":\"duplicate\",\"shopName\":");

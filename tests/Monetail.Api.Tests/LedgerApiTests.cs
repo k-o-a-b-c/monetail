@@ -16,6 +16,45 @@ namespace Monetail.Api.Tests;
 public class LedgerApiTests
 {
     [Fact]
+    public async Task LedgerCreationRejectsMalformedEncodingBeforeWritingAndAcceptsUnicode()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var client = await LoginAsync(app);
+        var json = $$"""{"name":"ASCII日本語\uD83D\uDE00","requestId":"{{Guid.NewGuid():D}}"}""";
+        var bytes = Encoding.UTF8.GetBytes(json);
+        var invalid = new (byte[] Body, string? Charset)[]
+        {
+            ([0xEF, 0xBB, 0xBF, .. bytes], null),
+            (bytes, "iso-8859-1"),
+            (Encoding.Unicode.GetBytes(json), "utf-16"),
+            ([.. Encoding.UTF8.GetBytes("{\"name\":\""), 0xC0, 0xAF, .. Encoding.UTF8.GetBytes($"\",\"requestId\":\"{Guid.NewGuid():D}\"}}")], null),
+            (Encoding.UTF8.GetBytes(json.Replace("ASCII日本語\\uD83D\\uDE00", "\\uD800")), null),
+            (Encoding.UTF8.GetBytes(json.Replace("\"name\"", "\"\\uDC00\"")), null),
+            (Encoding.UTF8.GetBytes(json.Replace("\"name\":", "\"name\":\"duplicate\",\"name\":")), null),
+            (Encoding.UTF8.GetBytes(json.Replace("\"name\":", "\"unknown\":true,\"name\":")), null)
+        };
+        var before = app.Database.Snapshot(app.Database.Tables());
+        foreach (var (body, charset) in invalid)
+        {
+            using var content = new ByteArrayContent(body);
+            content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json") { CharSet = charset };
+            using var response = await client.PostAsync("/ledgers", content);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        }
+        using var conflictingCharset = new ByteArrayContent(bytes);
+        conflictingCharset.Headers.ContentType = System.Net.Http.Headers.MediaTypeHeaderValue.Parse("application/json; charset=utf-8; charset=utf-16");
+        using var conflicting = await client.PostAsync("/ledgers", conflictingCharset);
+        Assert.Equal(HttpStatusCode.BadRequest, conflicting.StatusCode);
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        using var goodBody = new ByteArrayContent(bytes);
+        goodBody.Headers.ContentType = System.Net.Http.Headers.MediaTypeHeaderValue.Parse("application/json; charset=Utf-8; charset=utf-8");
+        using var good = await client.PostAsync("/ledgers", goodBody);
+        Assert.Equal(HttpStatusCode.Created, good.StatusCode);
+        Assert.Equal("ASCII日本語😀", (await good.Content.ReadFromJsonAsync<LedgerResponse>())!.Name);
+    }
+
+    [Fact]
     public async Task OrdinaryAccountCanCreateSameNamedLedgersWithoutRecentVerificationOrPeople()
     {
         await using var app = await LoginTestApp.CreateAsync();

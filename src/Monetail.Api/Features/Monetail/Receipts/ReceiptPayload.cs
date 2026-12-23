@@ -11,12 +11,6 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
     string TransactionAt, DateTime LocalTransactionAt, string ShopName, string? ShopLocation,
     int TaxInclusionMode, string TaxRoundingMode, long? RecurrenceInterval, string? RecurrenceUnit, ReceiptPayloadGroup[] Groups)
 {
-    internal static async Task<JsonElement> ReadAsync(HttpContext http)
-    {
-        try { return await http.Request.ReadFromJsonAsync<JsonElement>(http.RequestAborted); }
-        catch (JsonException) { throw Bad(null); }
-    }
-
     internal static ReceiptPayload Decode(JsonElement root, bool update)
     {
         var allowed = new[] { "requestId", "transactionAt", "shopName", "shopLocation", "paymentMethodId", "taxInclusionMode",
@@ -111,9 +105,9 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
     private static void Object(JsonElement value, string path, params string[] allowed)
     {
         if (value.ValueKind != JsonValueKind.Object) throw Bad(path);
-        var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var property in value.EnumerateObject())
-            if (!allowed.Contains(property.Name, StringComparer.Ordinal) || !seen.Add(property.Name)) throw Bad(path.Length == 0 ? property.Name : path + "." + property.Name);
+            if (!allowed.Contains(property.Name, StringComparer.Ordinal))
+                throw Bad(null);
     }
     private static JsonElement Value(JsonElement value, string key, string path = "") => value.TryGetProperty(key, out var result) ? result : throw Bad(path.Length == 0 ? key : path + "." + key);
     private static string? Text(JsonElement value, string key, string path = "", bool nullable = false)

@@ -471,6 +471,16 @@ public partial class DesktopOAuthTests
             Assert.Equal(HttpStatusCode.OK, bodyless.StatusCode);
             Assert.Equal(await client.GetStringAsync("/ledgers"), await bodyless.Content.ReadAsStringAsync());
 
+            var beforeOversized = app.Database.Snapshot(app.Database.Tables());
+            using var plainLarge = new HttpRequestMessage(HttpMethod.Post, "/ledgers")
+            {
+                Content = JsonContent.Create(new { name = new string('x', 65537), requestId = Guid.NewGuid() })
+            };
+            plainLarge.Headers.TransferEncodingChunked = true;
+            using var plainLimit = await client.SendAsync(plainLarge);
+            await AssertEmptyStatusAsync(plainLimit, 413);
+            Assert.Equal(beforeOversized, app.Database.Snapshot(app.Database.Tables()));
+
             var frame = Compress("{}"u8.ToArray());
             using var large = new HttpRequestMessage(HttpMethod.Post, "/ledgers") { Content = EncodedContent(PadWithSkippableFrame(frame, 65537)) };
             large.Headers.TransferEncodingChunked = true;

@@ -1,4 +1,4 @@
-using System.Text.Json.Serialization;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;
 using Monetail.Api.Http;
@@ -33,11 +33,29 @@ public static class LedgerEndpoints
                 _ => Results.Unauthorized()
             };
         }).WithMetadata(new BusinessBodyPolicy(BusinessBody.NoRequest)).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
-        routes.MapPost("", async Task<IResult> (CreateLedgerRequest request, HttpContext http, LedgerService service) =>
+        routes.MapPost("", async Task<IResult> (HttpContext http, LedgerService service) =>
         {
-            if (!SavedText.TryNormalize(request.Name, required: true, out var name) || request.RequestId == Guid.Empty)
-                return Results.BadRequest(new { message = "家計簿名は1〜100文字で入力し、要求IDを指定してください。" });
-            var result = await service.CreateAsync(name!, request.RequestId, http.GetCurrentSession(), http.RequestAborted);
+            string? name;
+            Guid key;
+            const string invalid = "家計簿名は1〜100文字で入力し、要求IDを指定してください。";
+            try
+            {
+                LedgerPayload.RequireEmptyQuery(http.Request.Query);
+                var input = await LedgerPayload.ReadAsync(http, "name", "requestId");
+                var requestId = input.Value("requestId");
+                if (!SavedText.TryNormalize(input.Text("name"), required: true, out name) ||
+                    requestId.ValueKind != JsonValueKind.String || !requestId.TryGetGuid(out key) || key == Guid.Empty)
+                    return Results.BadRequest(new { message = invalid });
+            }
+            catch (LedgerApiFault)
+            {
+                return Results.BadRequest(new { message = invalid });
+            }
+            catch (BadHttpRequestException error)
+            {
+                return Results.StatusCode(error.StatusCode);
+            }
+            var result = await service.CreateAsync(name!, key, http.GetCurrentSession(), http.RequestAborted);
             return result.Status switch
             {
                 LedgerCreationStatus.Created => Results.Created($"/ledgers/{result.Response!.LedgerId}", result.Response),
@@ -64,9 +82,5 @@ public static class LedgerEndpoints
             return row is null ? Results.NotFound() : Results.Ok(row);
         }).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
     }
-
-    /// <summary>家計簿名と再送識別子だけを受け付ける。</summary>
-    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-    public sealed record CreateLedgerRequest(string? Name, Guid RequestId);
 
 }
