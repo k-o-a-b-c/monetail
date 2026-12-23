@@ -92,19 +92,25 @@ public sealed class ReceiptWriteRequest
         }
         Check(snapshot.RecurrenceInterval is null || regular, "groups");
     }
-    internal static string? NormalizeText(string? value, string field, bool required = false)
+    internal static string? NormalizeText(string? value, string field, bool required = false, string? label = null)
     {
         if (SavedText.TryNormalize(value, required, out var normalized))
             return normalized;
 
-        throw new ReceiptInputException(field, "入力内容を確認してください。");
+        var message = label switch
+        {
+            null => "入力内容を確認してください。",
+            _ when required && string.IsNullOrWhiteSpace(value) => $"{label}を入力してください。",
+            _ => $"{label}は{SavedText.MaxLength}文字以内で入力してください。"
+        };
+        throw new ReceiptInputException(field, message);
     }
 
-    internal static void ValidateDetail(ReceiptDetailSnapshot row, string field)
+    internal static void ValidateDetail(ReceiptDetailSnapshot row, string field, string? nameLabel = null)
     {
         static void Check(bool valid, string field) { if (!valid) throw new ReceiptInputException(field, "入力内容を確認してください。"); }
         Check(row.DisplayOrder >= 0, field + ".displayOrder");
-        _ = NormalizeText(row.Name, field + ".name", required: true);
+        _ = NormalizeText(row.Name, field + ".name", required: true, label: nameLabel);
         Check(row.Quantity > 0, field + ".quantity"); Check(row.DiscountRate is >= 0 and <= 100, field + ".discountRate");
         Check(Enum.IsDefined(row.ExpenseType), field + ".expenseType");
         Check(Enum.IsDefined(row.OccurrenceType), field + ".occurrenceType");

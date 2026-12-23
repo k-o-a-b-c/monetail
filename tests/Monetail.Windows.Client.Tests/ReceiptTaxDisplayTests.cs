@@ -156,6 +156,7 @@ public sealed partial class ReceiptEditorStateTests
         var draft = editor.Draft;
         var error = Assert.Throws<ReceiptInputException>(editor.ApplyDraft);
         Assert.Equal("detailDraft." + field, error.Field);
+        Assert.Equal(field == "name" ? "品名を入力してください。" : "明細メモは100文字以内で入力してください。", error.Message);
         Assert.Same(draft, editor.Draft);
         Assert.True(editor.HasUnappliedChanges);
         Assert.Single(editor.Groups[0].Details);

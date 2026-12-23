@@ -124,8 +124,8 @@ public sealed class ReceiptEditorState
         var draft = (Draft ?? throw new ReceiptInputException("detailDraft", "明細を入力してください。")).Copy();
         var id = group.Rows.FirstOrDefault(d => d.Key == SelectedDetailKey)?.DetailId;
         var row = draft.Snapshot(id, 0, "detailDraft");
-        ReceiptWriteRequest.ValidateDetail(row, "detailDraft");
-        _ = ReceiptWriteRequest.NormalizeText(row.Memo, "detailDraft.memo");
+        ReceiptWriteRequest.ValidateDetail(row, "detailDraft", nameLabel: "品名");
+        _ = ReceiptWriteRequest.NormalizeText(row.Memo, "detailDraft.memo", label: "明細メモ");
         var income = defaults(group.CategoryId, Header.TransactionAt).IncomeExpense;
         if (income is IncomeExpenseKind.Income or IncomeExpenseKind.Expense && !ReceiptExpenseType.IsAllowed(income, row.ExpenseType))
             throw new ReceiptInputException("detailDraft.expenseType", "科目の収支区分に合う費用区分を選択してください。");

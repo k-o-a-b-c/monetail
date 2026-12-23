@@ -31,20 +31,20 @@ public static class ReceiptCalculations
     public static ReceiptCalculationInput FromApplied(ReceiptEditorState editor, bool validateEditText = false)
     {
         ArgumentNullException.ThrowIfNull(editor);
-        string? Text(string? value, string field, bool required = false) =>
-            validateEditText ? ReceiptWriteRequest.NormalizeText(value, field, required) : value;
+        string? Text(string? value, string field, string label, bool required = false) =>
+            validateEditText ? ReceiptWriteRequest.NormalizeText(value, field, required, label) : value;
 
         var header = editor.Header;
         var at = Required(header.TransactionAt, "transactionAt");
-        var shop = Text(header.ShopName, "shopName", required: true)!;
-        var location = Text(header.ShopLocation, "shopLocation");
-        _ = Text(header.Memo, "memo");
+        var shop = Text(header.ShopName, "shopName", "店名", required: true)!;
+        var location = Text(header.ShopLocation, "shopLocation", "所在地");
+        _ = Text(header.Memo, "memo", "レシートメモ");
         return new(at, shop, location,
             Required(header.TaxInclusionMode, "taxInclusionMode"), header.TaxRoundingMode ?? (TaxRoundingMode)(-1), header.RecurrenceInterval, header.RecurrenceUnit,
             editor.Groups.Select((group, i) =>
             {
                 var groupPath = $"groups[{i}]";
-                _ = Text(group.Memo, groupPath + ".memo");
+                _ = Text(group.Memo, groupPath + ".memo", "科目メモ");
                 var originalOrder = group.IsOriginalOrder;
                 var details = group.Details.Select((row, j) =>
                 {
@@ -52,8 +52,8 @@ public static class ReceiptCalculations
                     var path = $"{groupPath}.details[{j}]";
                     if (!value.Tax.IsSelected)
                         throw new ReceiptInputException(path + ".taxRate", "税率を選択してください。");
-                    var name = Text(value.Name, path + ".name", required: true)!;
-                    _ = Text(value.Memo, path + ".memo");
+                    var name = Text(value.Name, path + ".name", "品名", required: true)!;
+                    _ = Text(value.Memo, path + ".memo", "明細メモ");
                     return new ReceiptCalculationDetail(name, Required(value.UnitPrice, path + ".unitPrice"), Required(value.Quantity, path + ".quantity"),
                         Required(value.DiscountAmount, path + ".discountAmount"), Required(value.DiscountRate, path + ".discountRate"),
                         value.Tax.Rate, value.ExpenseType ?? (ExpenseType)(-1), value.OccurrenceType ?? (OccurrenceType)(-1), group.Order(j, originalOrder));
