@@ -267,6 +267,22 @@ public sealed partial class ReceiptWriteApiTests
     }
 
     [Fact]
+    public async Task PostRejectsInvalidQuantityBeforeCheckingAnAbsentCategory()
+    {
+        await using var f = await RecordApiFixture.Create();
+        var input = f.Input();
+        input["groups"]![0]!["categoryId"] = Guid.NewGuid().ToString("D");
+        Line(input)["quantity"] = 0;
+        var before = f.Snapshot();
+
+        var error = (await f.Call("POST", input, 400))!;
+
+        Assert.Equal("invalid_input", error["code"]!.GetValue<string>());
+        Assert.Equal("groups[0].details[0].quantity", error["field"]!.GetValue<string>());
+        Assert.Equal(before, f.Snapshot());
+    }
+
+    [Fact]
     public async Task PutChecksRevisionBeforeTaxMasterValidation()
     {
         await using var f = await RecordApiFixture.Create();

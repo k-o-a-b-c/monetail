@@ -19,7 +19,7 @@ flowchart LR
 
 支払方法の所有人物に基づく書込可否と人物名変更の可否は、取得済みのロール・本人対応を渡して `LedgerWriteRules` で判定する。[支払方法](../specs/business/features/payment-methods.md#3-権限)・[人物](../specs/business/features/persons.md#3-権限)のルールをWindowsの操作可否とも共有する。参加・所有者・現在の権限の照合、再送の許可とトランザクションはAPI、一覧・画面の操作状態はWindowsが扱う。
 
-金額計算は`Monetail.Domain.Receipts.ReceiptCalculator`を直接呼ぶ。APIの`ReceiptValidation`は、取得済みマスタに基づく保存時検証を共通実装へ接続する。計算用の型は`Monetail.Domain.Receipts`へ移動し、API内部では型エイリアスを使う（HTTP DTOではない）。`ReceiptMasterData`と`IncomeExpenseKind`に基づく科目/費用区分/取引日の税率照合はAPI側に残し、共通の`IReceiptValidationChecks`で基本検証の元の位置から呼ぶ。マスタ検証を最後へ移すことで最初のエラーが変わることを避ける。最新マスタの取得・有効期間/所属・認証/参加/権限・トランザクション・HTTPエラー変換は既存APIの責務のままとする。
+入力だけで検証できる項目を `ReceiptValidation.Parse` が解析する。保存時はAPIが版を照合し、同じトランザクション内で科目区分・税率履歴を取得する。`ReceiptMasterData.Validate` はその情報と解析済みレシートを照合する。検証と計算は同じ解析済み明細を使用し、確定前は最新マスタを再取得して照合するが金額を再計算しない。APIがDB上の実在・所属・期間・認可・版・エラー応答を扱い、Windowsの編集中の金額はマスタ照合を追加せず共通の `ReceiptCalculator` で計算する。
 
 ## パスキー表示名の保守
 

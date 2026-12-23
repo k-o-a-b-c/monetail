@@ -42,12 +42,13 @@ public sealed class ValidityPeriodTests
     [Fact]
     public void RequiresBothThePaymentMethodAndItsOwnerToBeActiveOnTheTargetDay()
     {
-        var payment = new ValidityPeriod(Day, null);
-        var owner = new ValidityPeriod(null, Day);
-        var availability = new PaymentMethodAvailability(payment, owner);
+        (DateOnly? From, DateOnly? To) payment = (Day, null);
+        (DateOnly? From, DateOnly? To) owner = (null, Day);
 
-        Assert.False(availability.IsActiveOn(Day.AddDays(-1)));
-        Assert.True(availability.IsActiveOn(Day));
-        Assert.False(availability.IsActiveOn(Day.AddDays(1)));
+        Assert.False(PaymentMethodAvailability.IsActiveOn(Day.AddDays(-1), payment, owner));
+        Assert.True(PaymentMethodAvailability.IsActiveOn(Day, payment, owner));
+        Assert.False(PaymentMethodAvailability.IsActiveOn(Day.AddDays(1), payment, owner));
+        Assert.False(PaymentMethodAvailability.IsActiveOn(Day, (Day, Day.AddDays(-1)), owner));
+        Assert.False(PaymentMethodAvailability.IsActiveOn(Day, payment, (Day.AddDays(1), Day)));
     }
 }

@@ -50,7 +50,7 @@ public sealed partial class LedgerManagementService
         {
             var payment = await context.Set<LedgerPaymentMethod>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == id, token) ?? throw Missing();
             var person = await context.Set<LedgerPerson>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == payment.OwnerPersonId, token) ?? throw Missing();
-            if (!ValidityPeriod.Contains(day, payment.ValidFrom, payment.ValidTo) || !ValidityPeriod.Contains(day, person.ValidFrom, person.ValidTo))
+            if (!PaymentMethodAvailability.IsActiveOn(day, (payment.ValidFrom, payment.ValidTo), (person.ValidFrom, person.ValidTo)))
                 throw LedgerPayload.Bad("取引日に有効な支払方法・所有人物を指定してください。", field);
         }
     }

@@ -27,7 +27,8 @@ public readonly record struct ValidityPeriod
 }
 
 /// <summary>取引や推算の対象日には、支払方法とその所有人物の双方が有効であること。</summary>
-public readonly record struct PaymentMethodAvailability(ValidityPeriod PaymentMethod, ValidityPeriod Owner)
+public static class PaymentMethodAvailability
 {
-    public bool IsActiveOn(DateOnly day) => PaymentMethod.Contains(day) && Owner.Contains(day);
+    public static bool IsActiveOn(DateOnly day, (DateOnly? From, DateOnly? To) payment, (DateOnly? From, DateOnly? To) owner) =>
+        ValidityPeriod.Contains(day, payment.From, payment.To) && ValidityPeriod.Contains(day, owner.From, owner.To);
 }

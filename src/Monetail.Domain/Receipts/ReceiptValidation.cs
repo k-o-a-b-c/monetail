@@ -1,26 +1,27 @@
 namespace Monetail.Domain.Receipts;
 
-/// <summary>入力単独の検証。呼出元の追加検証を既存の判定順序で挿入できる。I/Oは行わない。</summary>
+/// <summary>入力だけで判定できる値と組み合わせを検証する。マスタの取得・照合は行わない。</summary>
 public static class ReceiptValidation
 {
-    public static ParsedReceipt Parse(ReceiptCalculationInput input, IReceiptValidationChecks? checks = null)
+    public static ParsedReceipt Parse(ReceiptCalculationInput input)
     {
         var at = ParseHeader(input);
-        var day = DateOnly.FromDateTime(at);
-        checks?.Initialize(day);
-        var groups = new List<ParsedGroup>(); var categories = new HashSet<Guid>(); var regular = false;
+        var groups = new List<ParsedGroup>();
+        var categories = new HashSet<Guid>();
+        var regular = false;
         for (var i = 0; i < input.Groups.Count; i++)
         {
-            var group = input.Groups[i]; var field = $"groups[{i}]";
+            var group = input.Groups[i];
+            var field = $"groups[{i}]";
             if (group is null) throw Invalid(field, "科目を指定してください。");
             if (group.CategoryId == Guid.Empty || !categories.Add(group.CategoryId))
                 throw Invalid(field + ".categoryId", "科目を重複なく指定してください。");
-            checks?.ValidateCategory(group.CategoryId, field + ".categoryId");
             if (group.Details is null || group.Details.Count == 0) throw Invalid(field + ".details", "明細を1件以上指定してください。");
             var details = new List<ParsedDetail>();
             for (var j = 0; j < group.Details.Count; j++)
             {
-                var detail = group.Details[j]; var path = $"{field}.details[{j}]";
+                var detail = group.Details[j];
+                var path = $"{field}.details[{j}]";
                 if (detail is null) throw Invalid(path, "明細を指定してください。");
                 Int32(detail.DisplayOrder, path + ".displayOrder", nonNegative: true);
                 Text(detail.Name, path + ".name", required: true);
@@ -31,9 +32,7 @@ public static class ReceiptValidation
                 if (discountRate is < 0m or > 100m) throw Invalid(path + ".discountRate", "値引率は0〜100を指定してください。");
                 if (detail.InvalidTaxRate) throw InvalidDecimal(path + ".taxRate");
                 var taxRate = detail.TaxRate;
-                checks?.ValidateTaxRate(taxRate, path + ".taxRate");
                 if (!Enum.IsDefined(detail.ExpenseType)) throw Invalid(path + ".expenseType", "費用区分を指定してください。");
-                checks?.ValidateExpenseType(group.CategoryId, detail.ExpenseType, path + ".expenseType");
                 if (!Enum.IsDefined(detail.OccurrenceType)) throw Invalid(path + ".occurrenceType", "発生区分を指定してください。");
                 regular |= detail.OccurrenceType == OccurrenceType.Regular;
                 details.Add(new(price, quantity, discountAmount, discountRate, taxRate, detail.ExpenseType, detail.OccurrenceType));
@@ -44,7 +43,7 @@ public static class ReceiptValidation
         return new(at, input.TaxInclusionMode, input.TaxRoundingMode, groups.AsReadOnly());
     }
 
-    public static DateTime ParseHeader(ReceiptCalculationInput input)
+    private static DateTime ParseHeader(ReceiptCalculationInput input)
     {
         ArgumentNullException.ThrowIfNull(input);
         if (input.TransactionAt is not DateTime at || at.Ticks % TimeSpan.TicksPerSecond != 0)
@@ -70,7 +69,7 @@ public static class ReceiptValidation
         // Trim・空白除去・メモ上限等、未承認の書換えや入力条件は追加しない。
     }
 
-    public static int ParseQuantity(long value, string field)
+    private static int ParseQuantity(long value, string field)
     {
         var quantity = Int32(value, field);
         if (quantity < 1)
@@ -88,5 +87,5 @@ public static class ReceiptValidation
     private static ReceiptValidationException InvalidDecimal(string field) =>
         Invalid(field, "正確にDecimalで表現できる数値文字列を指定してください。");
 
-    public static ReceiptValidationException Invalid(string field, string message) => new(field, message);
+    private static ReceiptValidationException Invalid(string field, string message) => new(field, message);
 }
