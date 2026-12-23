@@ -14,7 +14,7 @@ public static class CategoryReportAmount
         return (long)byRate.Sum(bucket => tax.Apply(bucket.Sum(), bucket.Key));
     }
 
-    /// <summary>同じ科目の対象月または年の金額。0件は0円、範囲超過は最終結果で判定する。</summary>
+    /// <summary>対象月・年のレシート別科目額を、科目行または全科目の計として合算する。0件は0円、範囲超過は最終結果で判定する。</summary>
     public static long? Total(IEnumerable<long> receiptGroupAmounts)
     {
         Int128 total = 0;

@@ -110,7 +110,7 @@ docs/specs/api/
 ### 集計・分析の未決定事項
 
 - APIの取得単位・要求／応答・権限、対象年の許容範囲、各集計の詳細条件と、業務仕様で未確定の金額範囲・丸め・0件の表現は後続設計。[1人分の期間参考額](../business/features/analytics.md#1人分の期間参考額)の按分・最終丸めは業務仕様に従う。個別グループの表示、取得対象・範囲・0件の表現は別に設計する。
-- [収支集計の区分・税端数・期間合計と0件／範囲](../business/features/analytics.md#収支集計の収入支出差引)は確定しDomainのみ実装。対象レシートと科目区分の取得・応答は未実装。[通常の科目別金額](../business/features/analytics.md#通常の科目別金額)もDomainのみ実装。対象科目の選定、科目横断の計、取得と表示は後続。
+- [収支集計の区分・税端数・期間合計と0件／範囲](../business/features/analytics.md#収支集計の収入支出差引)は確定しDomainのみ実装。対象レシートと科目区分の取得・応答は未実装。[通常の科目別金額](../business/features/analytics.md#通常の科目別金額)と[全科目の計](../business/features/analytics.md#科目別表の全科目の計)もDomainのみ実装。対象科目の選定、取得と表示は後続。
 - [月末の実残高・推算・評価額の選択、前年比の共通比較月と前年12月基準](../business/features/analytics.md#残高集計の参照値)、[月別・前年比合計の欠測・0件・金額範囲](../business/features/analytics.md#残高表の合計と金額範囲)は確定。対象支払方法の詳細範囲、取得・一括集約方法、未終了月の月次表示、応答での欠測理由・USD換算は後続設計。
 - 内訳対象セルの範囲、内訳API・条件の受渡し・取得単位、画面への復帰時の選択／スクロールは後続設計。旧版の観察は[比較資料](../../migration/feature-comparison.md)・[旧計算契約](../../legacy/calculation-contract.md#4-人別分類集計)を参照し、そのまま新版の確定契約とは扱わない。
 
