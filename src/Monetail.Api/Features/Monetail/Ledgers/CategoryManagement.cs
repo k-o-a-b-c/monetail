@@ -31,7 +31,7 @@ public sealed partial class LedgerManagementService
     public Task<object> GetCategoriesAsync(Guid id, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, _ => true, async _ => await CategoriesAsync(id, actor, token), token);
 
-    public Task<object> CreateCategoryAsync(Guid id, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
+    internal Task<object> CreateCategoryAsync(Guid id, LedgerPayload input, BusinessRequestId requestKey, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, CategoryAdmin, async _ =>
         {
             var name = CategoryName(input.Text("name"));
@@ -39,7 +39,7 @@ public sealed partial class LedgerManagementService
             var tax = CategoryTax(input.Text("taxCategoryCode"));
             var from = input.Date("validFrom"); var to = input.Date("validTo");
             Period(from, to);
-            var request = input.Uuid("requestId");
+            var request = requestKey.Require();
             var hash = OperationRequest.Hash(id.ToString("N"), name, income.ToString(), tax, from?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), to?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
             var previous = await PreviousAsync(request, "category.create", hash, actor, token);
             if (previous is not null)

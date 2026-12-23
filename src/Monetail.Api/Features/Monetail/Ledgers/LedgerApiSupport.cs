@@ -41,12 +41,8 @@ public sealed class LedgerApiFilter(ILogger<LedgerApiFilter> logger) : IEndpoint
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next)
     {
         try { return await next(invocation); }
-        catch (DeleteInputError error)
-        {
-            return Results.ValidationProblem(new Dictionary<string, string[]> { [error.Field] = [error.Message] },
-                type: "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input",
-                title: "入力内容を確認してください。", detail: error.Message);
-        }
+        catch (BusinessInputError error) { return BusinessErrors.Input(error); }
+        catch (LedgerApiFault error) when (error.Status == 422) { return BusinessErrors.RequestConflict(); }
         catch (LedgerApiFault error) { return Results.Json(error.Body, statusCode: error.Status); }
         catch (BadHttpRequestException error) { return Results.StatusCode(error.StatusCode); }
         catch (Exception error) when (error is DbUpdateException or SqliteException or InvalidOperationException)
@@ -55,6 +51,19 @@ public sealed class LedgerApiFilter(ILogger<LedgerApiFilter> logger) : IEndpoint
             return Results.Json(new { code = "store_unavailable", message = "保存先を利用できません。時間をおいてやり直してください。" }, statusCode: 503);
         }
     }
+}
+
+internal static class BusinessErrors
+{
+    private const string TypePrefix = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#";
+
+    internal static IResult Input(BusinessInputError error) =>
+        Results.ValidationProblem(new Dictionary<string, string[]> { [error.Field] = [error.Message] },
+            type: TypePrefix + "invalid_input", title: "入力内容を確認してください。", detail: error.Message);
+
+    internal static IResult RequestConflict() =>
+        Results.Problem(statusCode: 422, type: TypePrefix + "request_conflict",
+            title: "要求IDが使用済みです。", detail: "この要求IDは別の操作で使用済みです。");
 }
 
 /// <summary>項目省略とnullを区別し、許可したJSON本文だけを受け付ける。</summary>
@@ -240,7 +249,7 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
     {
         var previous = await context.Set<OperationRequest>().AsNoTracking().SingleOrDefaultAsync(row => row.RequestId == requestId, token);
         if (previous is not null && !previous.Matches(operation, actor.AuthUserId, hash))
-            throw new LedgerApiFault(409, "request_conflict", "この要求IDは別の作成操作で使用済みです。");
+            throw new LedgerApiFault(422, "request_conflict", "この要求IDは別の操作で使用済みです。");
         return previous;
     }
 

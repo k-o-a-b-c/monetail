@@ -38,7 +38,9 @@ public sealed partial class TransfersClientTests
         var result = await f.Api.CreateTransferAsync(Ledger, request); Assert.Equal(new TransferCreatedInfo(CreatedTransfer), result);
         var sent = Assert.Single(f.Requests); Assert.Equal(HttpMethod.Post, sent.Method); Assert.Equal($"/ledgers/{Ledger:D}/transfers", new Uri(sent.Uri).AbsolutePath);
         using var json = JsonDocument.Parse(sent.Body); var body = json.RootElement;
-        Assert.Equal(7, body.EnumerateObject().Count()); Assert.Equal(request.RequestId.ToString("D"), body.GetProperty("requestId").GetString());
+        Assert.Equal(6, body.EnumerateObject().Count());
+        Assert.False(body.TryGetProperty("requestId", out _));
+        Assert.Equal($"\"{request.RequestId:D}\"", sent.Key);
         Assert.Equal(4, request.RequestId.Version); Assert.Equal(0x80, request.RequestId.ToByteArray()[8] & 0xc0);
         Assert.Equal("2026-11-10T23:59:59", body.GetProperty("transactionAt").GetString());
         Assert.Equal("銀行→現金", body.GetProperty("name").GetString());
@@ -65,10 +67,10 @@ public sealed partial class TransfersClientTests
                 Assert.Equal($"\"{request.RequestId:D}\"", sent.Key);
                 continue;
             }
-            Assert.Null(sent.Key);
+            Assert.Equal($"\"{request.RequestId:D}\"", sent.Key);
             using var json = JsonDocument.Parse(sent.Body); var body = json.RootElement;
-            Assert.Equal(operation == TransferWriteOperation.Update ? 8 : 2, body.EnumerateObject().Count());
-            Assert.Equal(Revision.ToString("D"), body.GetProperty("revision").GetString()); Assert.Equal(request.RequestId, body.GetProperty("requestId").GetGuid());
+            Assert.Equal(7, body.EnumerateObject().Count());
+            Assert.Equal(Revision.ToString("D"), body.GetProperty("revision").GetString()); Assert.False(body.TryGetProperty("requestId", out _));
             Assert.False(body.TryGetProperty("transferId", out _)); Assert.Equal(Transfer, request.TransferId); Assert.Equal(Revision, request.Revision);
         }
     }

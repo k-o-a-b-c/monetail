@@ -142,7 +142,7 @@ public class LedgerRateLimitTests
 
     /// <summary>新しい要求IDで家計簿作成を送信する。</summary>
     private static Task<HttpResponseMessage> CreateAsync(HttpClient client, string name) =>
-        client.PostAsJsonAsync("/ledgers", new { name, requestId = Guid.NewGuid() });
+        client.PostBusinessAsync("/ledgers", new { name, requestId = Guid.NewGuid() });
 
     /// <summary>同じテストホスト内で送信元IPの異なる端末を再現する。</summary>
     private sealed class RemoteAddressFilter : IStartupFilter

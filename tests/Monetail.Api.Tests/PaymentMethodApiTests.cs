@@ -57,8 +57,8 @@ public sealed partial class PaymentMethodApiTests
         Assert.Equal(code,replay.GetProperty("code").GetString());
         if(role=="Admin")
         {
-            var conflict=await f.Call("POST",new {input.requestId,input.ownerPersonId,name="別の内容"},409);
-            Assert.Equal("request_conflict",conflict.GetProperty("code").GetString());
+            var conflict=await f.Call("POST",new {input.requestId,input.ownerPersonId,name="別の内容"},422);
+            Assert.Equal(BusinessRequest.ConflictType,conflict.GetProperty("type").GetString());
             var missingOwner=await f.Call("POST",new {requestId=Guid.NewGuid(),input.ownerPersonId,input.name},400);
             Assert.Equal("invalid_input",missingOwner.GetProperty("code").GetString());
         }
@@ -101,6 +101,25 @@ public sealed partial class PaymentMethodApiTests
         await using var f=await Fixture.Create(); f.Role(role,own);
         await f.Call("POST",new {requestId=Guid.NewGuid(),ownerPersonId=f.Owner,name="カード"},expected);
     }
+    [Fact]
+    public async Task CreateChecksJsonShapeBeforeOwnerPermissionAndHeaderAfterPermission()
+    {
+        await using var f = await Fixture.Create();
+        f.Role("Editor", true);
+        var before = f.Snapshot();
+        foreach (var (input, status) in new (object Input, int Status)[]
+        {
+            (new { ownerPersonId = f.Other, name = 1 }, 400),
+            (new { ownerPersonId = f.Other, name = "カード", validFrom = "2026-02-30" }, 400),
+            (new { ownerPersonId = f.Other, name = "カード" }, 403)
+        })
+        {
+            using var response = await f.Client.PostAsJsonAsync(f.Root, input);
+            Assert.Equal(status, (int)response.StatusCode);
+            Assert.Equal(before, f.Snapshot());
+        }
+    }
+
     [Theory]
     [InlineData("PATCH")] [InlineData("DELETE")]
     public async Task EditorCannotChangeOtherOwners(string method)
@@ -190,7 +209,7 @@ public sealed partial class PaymentMethodApiTests
     public async Task CompetingChangesOnlyOneOldRevisionSucceeds(string method)
     {
         await using var f=await Fixture.Create();var row=await f.Payment();var route=f.Root+Path(row);
-        var requests=Enumerable.Range(0,2).Select(i=>f.Client.SendAsync(BusinessDeleteRequest.Create(method, route, method == "PATCH" ? new { revision = Revision(row), name = "変更" + i } : (object)new { revision = Revision(row) }))).ToArray();
+        var requests=Enumerable.Range(0,2).Select(i=>f.Client.SendAsync(BusinessRequest.Create(method, route, method == "PATCH" ? new { revision = Revision(row), name = "変更" + i } : (object)new { revision = Revision(row) }))).ToArray();
         var results=await Task.WhenAll(requests);
         Assert.Single(results,r=>r.StatusCode==HttpStatusCode.OK); Assert.Single(results,r=>r.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.NotFound);
         foreach(var r in results)r.Dispose();
@@ -199,11 +218,11 @@ public sealed partial class PaymentMethodApiTests
     public async Task ConcurrentReplayCreatesOneAndDifferentPayloadConflicts()
     {
         await using var f=await Fixture.Create();var input=new {requestId=Guid.NewGuid(),ownerPersonId=f.Owner,name="カード"};
-        var results=await Task.WhenAll(f.Client.PostAsJsonAsync(f.Root,input),f.Client.PostAsJsonAsync(f.Root,input));
+        var results=await Task.WhenAll(f.Client.PostBusinessAsync(f.Root,input),f.Client.PostBusinessAsync(f.Root,input));
         Assert.Single(results,r=>r.StatusCode==HttpStatusCode.Created);Assert.Single(results,r=>r.StatusCode==HttpStatusCode.OK);
         foreach(var r in results)r.Dispose();
         Assert.Equal(1L,f.App.Database.Scalar("SELECT COUNT(*) FROM ledger_payment_methods"));
-        await f.Call("POST",new {input.requestId,input.ownerPersonId,name="別"},409);
+        await f.Call("POST",new {input.requestId,input.ownerPersonId,name="別"},422);
     }
     [Theory]
     [InlineData("insert")] [InlineData("record")] [InlineData("permission")] [InlineData("orderVersion")]
@@ -294,14 +313,14 @@ public sealed partial class PaymentMethodApiTests
         if(kind=="csrf")client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
         if (kind == "origin") client.DefaultRequestHeaders.Add("Sec-Fetch-Site", "cross-site");
         if(kind=="notMember")f.App.Database.Execute("DELETE FROM ledger_members");var before=f.Snapshot();
-        using var response=await client.PostAsJsonAsync(f.Root,new {requestId=Guid.NewGuid(),ownerPersonId=f.Owner,name="不可"});
+        using var response=await client.PostBusinessAsync(f.Root,new {requestId=Guid.NewGuid(),ownerPersonId=f.Owner,name="不可"});
         Assert.Equal((HttpStatusCode)status,response.StatusCode);Assert.Equal(before,f.Snapshot());
     }
     private static string Revision(JsonElement row)=>row.GetProperty("revision").GetString()!;
     private static string Path(JsonElement row)=>"/"+row.GetProperty("paymentMethodId").GetString();
     private static async Task<JsonElement> Send(HttpClient client,string method,string path,object? input=null,int status=200)
     {
-        using var request = BusinessDeleteRequest.Create(method, path, input);
+        using var request = BusinessRequest.Create(method, path, input);
         using var response=await client.SendAsync(request);Assert.Equal((HttpStatusCode)status,response.StatusCode);return await response.Content.ReadFromJsonAsync<JsonElement>();
     }
     private sealed class Fixture : IAsyncDisposable

@@ -52,9 +52,9 @@ public sealed partial class MonetailApiClient
                 await using var stream = await content.ReadAsStreamAsync(ct);
                 if (await stream.ReadAsync(new byte[1], ct) != 0) throw new ApiConnectionException();
                 return true;
-            }, request.Content(), idempotencyKey: request.Operation == TransferWriteOperation.Delete ? request.RequestId : null,
+            }, request.Content(), idempotencyKey: request.RequestId,
                 successStatus: request.Operation == TransferWriteOperation.Create ? HttpStatusCode.Created : HttpStatusCode.NoContent,
-                readFailure: (response, ct) => ReadTransferWriteFailureAsync(response, request.TransferId, request.Operation == TransferWriteOperation.Delete, ct),
+                readFailure: (response, ct) => ReadTransferWriteFailureAsync(response, request.TransferId, ct),
                 connectionFailure: error => new TransferWriteUncertainException(error is OperationCanceledException ? TransferWriteFailureKind.Timeout : TransferWriteFailureKind.Connection),
                 validateSuccess: response => { if (request.Operation == TransferWriteOperation.Create) createdId = ReadCreatedTransferId(response, request.LedgerId); });
             return createdId;
@@ -81,17 +81,16 @@ public sealed partial class MonetailApiClient
             parts[4].Length != 36 || !Guid.TryParseExact(parts[4], "D", out var transfer) || transfer == Guid.Empty) throw new ApiConnectionException();
         return transfer;
     }
-    private static async Task<Exception> ReadTransferWriteFailureAsync(HttpResponseMessage response, Guid? transferId, bool deleting, CancellationToken token)
+    private static async Task<Exception> ReadTransferWriteFailureAsync(HttpResponseMessage response, Guid? transferId, CancellationToken token)
     {
         var bytes = await ReadBoundedAsync(response.Content, token);
-        if (deleting && ReadDeleteValidation(response.StatusCode, bytes, response.Content.Headers) is { } field)
-            return new TransferRequestException(response.StatusCode, "invalid_input", field);
+        if (ReadWriteProblem(response.StatusCode, bytes, response.Content.Headers) is { } problem)
+            return new TransferRequestException(response.StatusCode, problem.Code, problem.Field);
         if (response.StatusCode == HttpStatusCode.Conflict)
         {
             var error = TransferJson.Read<TransferConflictPayload>(bytes);
             if (error.Code == "revision_conflict" && transferId is Guid id && error.Latest is not null)
                 return new TransferRequestException(response.StatusCode, error.Code, error.Field, latestTransfer: ValidateTransfer(error.Latest, id));
-            if (error.Code == "request_conflict" && error.Latest is null) return new TransferRequestException(response.StatusCode, error.Code, error.Field);
             throw new ApiConnectionException();
         }
         if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)

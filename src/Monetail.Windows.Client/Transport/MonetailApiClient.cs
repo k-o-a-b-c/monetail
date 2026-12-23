@@ -36,9 +36,9 @@ public sealed partial class MonetailApiClient : IDisposable
 
     private Task<byte[]> SendAsync(HttpMethod method, string path, string bearer,
         CancellationToken cancellationToken, HttpContent? body = null,
-        Func<HttpStatusCode, byte[], Exception>? failure = null, bool includeStoreFailure = false, Func<string, Exception>? deleteValidationFailure = null) =>
+        Func<HttpStatusCode, byte[], Exception>? failure = null, bool includeStoreFailure = false, Func<HttpStatusCode, string, string?, Exception>? problemFailure = null, Guid? idempotencyKey = null) =>
         SendResponseAsync(method, path, bearer, cancellationToken, ReadBoundedAsync, body, failure, includeStoreFailure,
-            deleteValidationFailure: deleteValidationFailure);
+            problemFailure: problemFailure, idempotencyKey: idempotencyKey);
 
     // 送信/認証/エラー境界は共用し、成功本文の読取方式だけを選ぶ。既存APIは引き続き64KiB以内。
     private async Task<T> SendResponseAsync<T>(HttpMethod method, string path, string bearer,
@@ -46,7 +46,7 @@ public sealed partial class MonetailApiClient : IDisposable
         Func<HttpContent, CancellationToken, Task<T>> readSuccess, HttpContent? body = null,
         Func<HttpStatusCode, byte[], Exception>? failure = null, bool includeStoreFailure = false,
         HttpStatusCode? successStatus = null, Func<HttpResponseMessage, CancellationToken, Task<Exception>>? readFailure = null,
-        Func<Exception, Exception>? connectionFailure = null, Action<HttpResponseMessage>? validateSuccess = null, Guid? idempotencyKey = null, Func<string, Exception>? deleteValidationFailure = null)
+        Func<Exception, Exception>? connectionFailure = null, Action<HttpResponseMessage>? validateSuccess = null, Guid? idempotencyKey = null, Func<HttpStatusCode, string, string?, Exception>? problemFailure = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(AuthenticationConnection.ConnectionTimeout);
@@ -68,9 +68,9 @@ public sealed partial class MonetailApiClient : IDisposable
             }
             if (readFailure is not null) throw await readFailure(response, timeout.Token);
             var bytes = await ReadBoundedAsync(response.Content, timeout.Token);
-            if (method == HttpMethod.Delete && deleteValidationFailure is not null &&
-                ReadDeleteValidation(response.StatusCode, bytes, response.Content.Headers) is { } field)
-                throw deleteValidationFailure(field);
+            if ((method == HttpMethod.Delete || idempotencyKey is not null) && problemFailure is not null &&
+                ReadWriteProblem(response.StatusCode, bytes, response.Content.Headers) is { } problem)
+                throw problemFailure(response.StatusCode, problem.Code, problem.Field);
             if (failure is not null && (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or
                 HttpStatusCode.NotFound or HttpStatusCode.Conflict or HttpStatusCode.TooManyRequests ||
                 includeStoreFailure && response.StatusCode == HttpStatusCode.ServiceUnavailable))
@@ -123,20 +123,27 @@ public sealed partial class MonetailApiClient : IDisposable
         throw new ApiConnectionException();
     }
 
-    private static string? ReadDeleteValidation(HttpStatusCode status, byte[] bytes, HttpContentHeaders headers)
+    private static (string Code, string? Field)? ReadWriteProblem(HttpStatusCode status, byte[] bytes, HttpContentHeaders headers)
     {
-        if (status != HttpStatusCode.BadRequest || bytes.Length == 0) return null;
-        const string type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input";
+        if (status is not (HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity or HttpStatusCode.Conflict) || bytes.Length == 0) return null;
+        const string prefix = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#";
         const string media = "application/problem+json";
         try
         {
             using var document = Parse(bytes, new JsonDocumentOptions { AllowDuplicateProperties = false });
             var root = document.RootElement;
-            var isValidation = String(root, "type") == type;
-            var isProblemMedia = string.Equals(headers.ContentType?.MediaType, media, StringComparison.OrdinalIgnoreCase);
-            if (!isValidation)
+            if (status == HttpStatusCode.Conflict)
             {
-                if (isProblemMedia || root.TryGetProperty("type", out _)) throw new ApiConnectionException();
+                if (String(root, "code") == "request_conflict" || String(root, "type") == prefix + "request_conflict")
+                    throw new ApiConnectionException();
+                return null;
+            }
+            var code = status == HttpStatusCode.BadRequest ? "invalid_input" : "request_conflict";
+            var matchingType = String(root, "type") == prefix + code;
+            var isProblemMedia = string.Equals(headers.ContentType?.MediaType, media, StringComparison.OrdinalIgnoreCase);
+            if (!matchingType)
+            {
+                if (status == HttpStatusCode.UnprocessableEntity || isProblemMedia || root.TryGetProperty("type", out _)) throw new ApiConnectionException();
                 return null;
             }
             if (!isProblemMedia ||
@@ -144,10 +151,16 @@ public sealed partial class MonetailApiClient : IDisposable
                 String(root, "title") is null || String(root, "detail") is null ||
                 root.TryGetProperty("field", out _) || root.TryGetProperty("latest", out _) ||
                 !root.TryGetProperty("status", out var value) || value.ValueKind != JsonValueKind.Number ||
-                !value.TryGetInt32(out var number) || number != 400 ||
-                !root.TryGetProperty("errors", out var errors) || errors.ValueKind != JsonValueKind.Object)
+                !value.TryGetInt32(out var number) || number != (int)status)
                 throw new ApiConnectionException();
             ValidateStrings(root);
+            if (status == HttpStatusCode.UnprocessableEntity)
+            {
+                if (root.TryGetProperty("errors", out _) || root.TryGetProperty("permissions", out _)) throw new ApiConnectionException();
+                return (code, null);
+            }
+            if (!root.TryGetProperty("errors", out var errors) || errors.ValueKind != JsonValueKind.Object)
+                throw new ApiConnectionException();
             string? field = null;
             foreach (var error in errors.EnumerateObject())
             {
@@ -156,7 +169,7 @@ public sealed partial class MonetailApiClient : IDisposable
                     throw new ApiConnectionException();
                 field ??= error.Name;
             }
-            return field ?? throw new ApiConnectionException();
+            return (code, field ?? throw new ApiConnectionException());
         }
         catch (InvalidOperationException)
         {

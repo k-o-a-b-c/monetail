@@ -29,13 +29,17 @@ public sealed partial class LedgerManagementService
     public Task<object> GetPaymentMethodsAsync(Guid id, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, _ => true, async _ => await PaymentsAsync(id, actor, token), token);
 
-    public Task<object> CreatePaymentMethodAsync(Guid id, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
+    internal Task<object> CreatePaymentMethodAsync(Guid id, LedgerPayload input, BusinessRequestId requestKey, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, PaymentWriter, async _ =>
         {
             var owner = input.Uuid("ownerPersonId");
+            var rawName = input.Text("name");
+            var from = input.Date("validFrom");
+            var to = input.Date("validTo");
             await PaymentAccessAsync(id, owner, actor, token);
-            var name = PaymentName(input.Text("name")); var from = input.Date("validFrom"); var to = input.Date("validTo"); Period(from, to);
-            var request = input.Uuid("requestId");
+            var request = requestKey.Require();
+            var name = PaymentName(rawName);
+            Period(from, to);
             var hash = OperationRequest.Hash(id.ToString("N"), owner.ToString("N"), name, from?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), to?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
             var previous = await PreviousAsync(request, "payment_method.create", hash, actor, token);
             if (previous is not null)

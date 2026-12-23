@@ -61,7 +61,10 @@ public sealed partial class MonetailApiClient
         var ledger = await Session.ExecuteAuthenticatedAsync(async (accessToken, cancellation) =>
         {
             using var document = Parse(await SendAsync(HttpMethod.Post, "ledgers", accessToken, cancellation,
-                JsonContent.Create(new { name = draft.Name, requestId = draft.RequestId })), LedgerJson);
+                JsonContent.Create(new { name = draft.Name }),
+                failure: (status, _) => status is HttpStatusCode.BadRequest or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests
+                    ? new LedgerRequestException(status) : new ApiConnectionException(),
+                problemFailure: (status, _, _) => new LedgerRequestException(status), idempotencyKey: draft.RequestId), LedgerJson);
             return ReadLedger(document.RootElement);
         }, token);
         Masters.Activate(generation, ledger, token);

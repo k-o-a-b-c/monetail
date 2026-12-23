@@ -129,7 +129,7 @@ public sealed partial class TransferCreateApiTests
 
   private static async Task<JsonObject> TransferCreateError(RecordApiFixture f, JsonObject input, int status, HttpClient? client = null)
     {
-        using var response = await (client ?? f.Client).PostAsJsonAsync(TransferRoot(f), input);
+        using var response = await (client ?? f.Client).PostBusinessAsync(TransferRoot(f), input);
         var body = await response.Content.ReadAsStringAsync();
         Assert.True((int)response.StatusCode == status, body);
         Assert.Null(response.Headers.Location);

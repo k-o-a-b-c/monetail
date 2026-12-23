@@ -36,14 +36,12 @@ public sealed partial class ReceiptsClientTests
 
     [Theory]
     [InlineData(ReceiptWriteOperation.Create)] [InlineData(ReceiptWriteOperation.Update)] [InlineData(ReceiptWriteOperation.Delete)]
-    public async Task ActualRequestConflictEnvelopeWithNullFieldsIsAConfirmedBusinessError(ReceiptWriteOperation operation)
+    public async Task RequestConflictProblemIsAConfirmedBusinessError(ReceiptWriteOperation operation)
     {
-        var payload = LedgerConflictBody("request_conflict", null);
-        Assert.Equal(5, payload.Count); Assert.Null(payload["field"]); Assert.Null(payload["latest"]); Assert.Null(payload["permissions"]);
-        using var f = new WriteFixture((_, _) => Task.FromResult(Json(payload, HttpStatusCode.Conflict)));
+        using var f = new WriteFixture((_, _) => Task.FromResult(RequestConflictResponse.Create()));
         var request = WriteRequest(operation);
         var error = await Assert.ThrowsAsync<ReceiptRequestException>(() => Write(f, request));
-        Assert.Equal(HttpStatusCode.Conflict, error.StatusCode); Assert.Equal("request_conflict", error.Code);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, error.StatusCode); Assert.Equal("request_conflict", error.Code);
         Assert.Null(error.Field); Assert.Null(error.LatestReceipt); Assert.Null(error.Permissions);
         Assert.DoesNotContain("内部接続情報", error.ToString()); Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
     }

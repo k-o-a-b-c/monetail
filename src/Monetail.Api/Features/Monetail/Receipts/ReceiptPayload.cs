@@ -11,12 +11,11 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
     string TransactionAt, DateTime LocalTransactionAt, string ShopName, string? ShopLocation,
     int TaxInclusionMode, string TaxRoundingMode, long? RecurrenceInterval, string? RecurrenceUnit, ReceiptPayloadGroup[] Groups)
 {
-    internal static ReceiptPayload Decode(JsonElement root, bool update)
+    internal static ReceiptPayload Decode(JsonElement root, bool update, BusinessRequestId requestKey)
     {
-        var allowed = new[] { "requestId", "transactionAt", "shopName", "shopLocation", "paymentMethodId", "taxInclusionMode",
+        var allowed = new[] { "transactionAt", "shopName", "shopLocation", "paymentMethodId", "taxInclusionMode",
             "taxRoundingMode", "recurrenceInterval", "recurrenceUnit", "memo", "groups" }.Concat(update ? ["revision"] : System.Array.Empty<string>()).ToArray();
         Object(root, "", allowed);
-        var request = Uuid(Value(root, "requestId"), "requestId");
         Guid? revision = update ? Uuid(Value(root, "revision"), "revision") : null;
         var at = Text(root, "transactionAt")!;
         var transactionAt = ReadTransactionAt(at) ?? throw Bad("transactionAt");
@@ -70,7 +69,7 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
             }
             groups.Add(new(groupId, category, groupMemo, details.ToArray()));
         }
-        return new(request, revision, payment, memo, at, transactionAt, shop!, location, (int)inclusion, rounding!, interval, unit, groups.ToArray());
+        return new(requestKey.Require(), revision, payment, memo, at, transactionAt, shop!, location, (int)inclusion, rounding!, interval, unit, groups.ToArray());
     }
 
     internal ReceiptCalculationInput ToCalculationInput() => new(LocalTransactionAt, ShopName, ShopLocation,

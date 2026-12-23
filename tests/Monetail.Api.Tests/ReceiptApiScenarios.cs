@@ -150,9 +150,9 @@ public sealed partial class ReceiptWriteApiTests
         var before = f.Snapshot(); await f.Call(method, input, method == "POST" ? 201 : 204, method == "POST" ? "" : "/" + id); Assert.Equal(before, f.Snapshot());
         var changed = input.DeepClone().AsObject();
         if (method == "DELETE") changed["revision"] = Guid.NewGuid().ToString("D"); else changed["shopName"] = "異なる要求";
-        var conflict = await f.Call(method, changed, 409, method == "POST" ? "" : "/" + id); Assert.Equal("request_conflict", conflict!["code"]!.GetValue<string>());
+        var conflict = await f.Call(method, changed, 422, method == "POST" ? "" : "/" + id); Assert.Equal(BusinessRequest.ConflictType, conflict!["type"]!.GetValue<string>());
         var create = f.Input(); create["requestId"] = input["requestId"]!.GetValue<string>();
-        if (method != "POST") Assert.Equal("request_conflict", (await f.Call("POST", create, 409))!["code"]!.GetValue<string>());
+        if (method != "POST") Assert.Equal(BusinessRequest.ConflictType, (await f.Call("POST", create, 422))!["type"]!.GetValue<string>());
         Assert.Equal(before, f.Snapshot());
     }
 
@@ -270,13 +270,13 @@ public sealed partial class ReceiptWriteApiTests
         f.Ledger = ledger;
         var before = f.Snapshot();
         var suffix = method == "PUT" ? "/" + receipt : "";
-        using var message = new HttpRequestMessage(new HttpMethod(method), f.Root + suffix) { Content = JsonContent.Create(body) };
+        using var message = BusinessRequest.Create(method, f.Root + suffix, body);
         using var response = await f.Client.SendAsync(message);
         Assert.Equal(status, (int)response.StatusCode);
         if (method == "POST") Assert.EndsWith("/" + receipt, response.Headers.Location!.OriginalString);
         body["taxRoundingMode"] = "floor";
-        var conflict = (await f.Call(method, body, 409, suffix))!;
-        Assert.Equal("request_conflict", conflict["code"]!.GetValue<string>());
+        var conflict = (await f.Call(method, body, 422, suffix))!;
+        Assert.Equal(BusinessRequest.ConflictType, conflict["type"]!.GetValue<string>());
         Assert.Equal(before, f.Snapshot());
     }
 
@@ -348,7 +348,7 @@ public sealed partial class ReceiptWriteApiTests
     {
         await using var f = await RecordApiFixture.Create(); var id = await f.CreateReceipt(f.Input()); var row = await f.Get(id);
         var a = f.Update(row); a["memo"] = "A"; var b = f.Update(row); b["memo"] = "B";
-        var responses = await Task.WhenAll(f.Client.PutAsJsonAsync(f.Root + "/" + id, a), f.Client.PutAsJsonAsync(f.Root + "/" + id, b));
+        var responses = await Task.WhenAll(f.Client.PutBusinessAsync(f.Root + "/" + id, a), f.Client.PutBusinessAsync(f.Root + "/" + id, b));
         try { Assert.Equal(new[] { 204, 409 }, responses.Select(r => (int)r.StatusCode).Order()); }
         finally { foreach (var response in responses) response.Dispose(); }
         Assert.Equal(1L, f.App.Database.Scalar("SELECT COUNT(*) FROM operation_requests WHERE operation_type='receipt.update'"));
@@ -358,7 +358,7 @@ public sealed partial class ReceiptWriteApiTests
     public async Task ConcurrentSameCreateRequestCommitsOnlyOneTree()
     {
         await using var f = await RecordApiFixture.Create(); var input = f.Input();
-        var responses = await Task.WhenAll(f.Client.PostAsJsonAsync(f.Root, input), f.Client.PostAsJsonAsync(f.Root, input));
+        var responses = await Task.WhenAll(f.Client.PostBusinessAsync(f.Root, input), f.Client.PostBusinessAsync(f.Root, input));
         try { Assert.All(responses, response => Assert.Equal(HttpStatusCode.Created, response.StatusCode)); }
         finally { foreach (var response in responses) response.Dispose(); }
         Assert.Equal(1L, f.App.Database.Scalar("SELECT COUNT(*) FROM ledger_receipts"));
@@ -388,7 +388,7 @@ public sealed partial class ReceiptWriteApiTests
         await using var f = await RecordApiFixture.Create(); var input = f.Input();
         switch (kind)
         {
-            case "requestId": input["requestId"] = Guid.NewGuid().ToString("N"); break;
+            case "requestId": input.Remove("requestId"); break;
             case "revision": input["revision"] = Guid.NewGuid().ToString("D"); break;
             case "nullableMissing": input.Remove("shopLocation"); break;
             case "extra": input["totalAmount"] = 1; break;
@@ -404,6 +404,12 @@ public sealed partial class ReceiptWriteApiTests
             default: Line(input)["unitPrice"] = int.MaxValue; break;
         }
         var before = f.Snapshot(); var error = (await f.Call("POST", input, 400))!;
+        if (kind == "requestId")
+        {
+            Assert.NotNull(error["errors"]?["Idempotency-Key"]);
+            Assert.Equal(before, f.Snapshot());
+            return;
+        }
         Assert.Equal("invalid_input", error["code"]!.GetValue<string>());
         if (kind is "extra" or "revision")
             Assert.Null(error["field"]);
@@ -444,6 +450,6 @@ public sealed partial class ReceiptWriteApiTests
         if (kind == "csrf") client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
         if (kind == "origin") client.DefaultRequestHeaders.Add("Sec-Fetch-Site", "cross-site");
         if (kind == "member") f.App.Database.Execute("DELETE FROM ledger_members");
-        var before = f.Snapshot(); using var response = await client.PostAsJsonAsync(f.Root, f.Input()); Assert.Equal(status, (int)response.StatusCode); Assert.Equal(before, f.Snapshot());
+        var before = f.Snapshot(); using var response = await client.PostBusinessAsync(f.Root, f.Input()); Assert.Equal(status, (int)response.StatusCode); Assert.Equal(before, f.Snapshot());
     }
 }

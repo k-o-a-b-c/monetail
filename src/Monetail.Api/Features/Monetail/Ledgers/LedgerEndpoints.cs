@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;
 using Monetail.Api.Http;
@@ -37,15 +36,19 @@ public static class LedgerEndpoints
         {
             string? name;
             Guid key;
-            const string invalid = "家計簿名は1〜100文字で入力し、要求IDを指定してください。";
+            const string invalid = "家計簿名は1〜100文字で入力してください。";
             try
             {
                 LedgerPayload.RequireEmptyQuery(http.Request.Query);
-                var input = await LedgerPayload.ReadAsync(http, "name", "requestId");
-                var requestId = input.Value("requestId");
-                if (!SavedText.TryNormalize(input.Text("name"), required: true, out name) ||
-                    requestId.ValueKind != JsonValueKind.String || !requestId.TryGetGuid(out key) || key == Guid.Empty)
+                var input = await LedgerPayload.ReadAsync(http, "name");
+                var rawName = input.Text("name");
+                key = BusinessRequestId.Read(http.Request.Headers).Require();
+                if (!SavedText.TryNormalize(rawName, required: true, out name))
                     return Results.BadRequest(new { message = invalid });
+            }
+            catch (BusinessInputError error)
+            {
+                return BusinessErrors.Input(error);
             }
             catch (LedgerApiFault)
             {
@@ -60,7 +63,7 @@ public static class LedgerEndpoints
             {
                 LedgerCreationStatus.Created => Results.Created($"/ledgers/{result.Response!.LedgerId}", result.Response),
                 LedgerCreationStatus.Replayed => Results.Ok(result.Response),
-                LedgerCreationStatus.Conflict => Results.Conflict(new { message = "この要求IDは別の作成操作で使用済みです。" }),
+                LedgerCreationStatus.Conflict => BusinessErrors.RequestConflict(),
                 LedgerCreationStatus.NotFound => Results.NotFound(),
                 _ => Results.Unauthorized()
             };

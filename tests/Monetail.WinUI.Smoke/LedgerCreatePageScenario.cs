@@ -162,7 +162,7 @@ public partial class App
             Check(ReferenceEquals(CreationScreen(root), page) && name.Text == "送信前の家計簿名" && fixture.Creations.Count == 0,
                 "同じ本人への再認証で未送信の作成入力を復元し、自動作成しない");
         }
-        foreach (var terminalStatus in new[] { HttpStatusCode.NotFound, HttpStatusCode.Conflict })
+        foreach (var terminalStatus in new[] { HttpStatusCode.NotFound, HttpStatusCode.UnprocessableEntity })
         {
             using var fixture = new SyntheticConnection(saved: true);
             var root = await OpenSyntheticWindow(fixture);
@@ -176,12 +176,12 @@ public partial class App
             fixture.CreationFailure = terminalStatus;
             fixture.RejectMembershipAfterRemoval = true;
             await InvokeAsync(() => Find<Button>(root, "CreateLedgerButton"));
-            if (terminalStatus == HttpStatusCode.Conflict)
+            if (terminalStatus == HttpStatusCode.UnprocessableEntity)
             {
                 await Wait(() => fixture.Creations.Count == 2 && Equals(TransferRuntime("busy"), false));
                 Check(!Visible(root, "LoginPage") && Find<InfoBar>(root, "ErrorNotice").ActionButton is null &&
                     Find<Button>(root, "CreateLedgerButton").Visibility == Visibility.Collapsed,
-                    "409は再送だけを終了し、所属一覧を取得しない");
+                    "422は再送だけを終了し、所属一覧を取得しない");
                 continue;
             }
 

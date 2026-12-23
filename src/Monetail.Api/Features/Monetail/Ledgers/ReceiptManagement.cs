@@ -23,13 +23,13 @@ public sealed partial class LedgerManagementService
             return await ReceiptInfoAsync(await ReceiptGraphAsync(ledger, id, token), token);
         }, token);
 
-    public Task<object> WriteReceiptAsync(Guid ledger, Guid? id, JsonElement json, CurrentSession actor, CancellationToken token)
+    internal Task<object> WriteReceiptAsync(Guid ledger, Guid? id, JsonElement json, BusinessRequestId requestKey, CurrentSession actor, CancellationToken token)
     {
         var owners = new HashSet<Guid>();
         bool Permission(LedgerMember member) => CanWriteRecord(member, owners);
         return InLedgerAsync(ledger, actor, Permission, async _ =>
         {
-            var input = ReceiptPayload.Decode(json, id is not null);
+            var input = ReceiptPayload.Decode(json, id is not null, requestKey);
             var operation = id is null ? "receipt.create" : "receipt.update";
             var hash = OperationRequest.Hash(ledger.ToString("N"), id?.ToString("N"), input.Revision?.ToString("N"), input.Canonical());
             var replay = await PreviousAsync(input.RequestId, operation, hash, actor, token);

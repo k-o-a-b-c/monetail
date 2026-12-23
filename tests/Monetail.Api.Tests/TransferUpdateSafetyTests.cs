@@ -29,7 +29,7 @@ public sealed partial class TransferUpdateApiTests
     public async Task TransferUpdateConcurrentRequestsHaveOneWinnerUnlessExactReplay(bool sameRequest)
     {
         await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var a = await TransferUpdateInput(f, path); a["amount"] = 2; var b = a.DeepClone().AsObject(); if (!sameRequest) { b["requestId"] = Guid.NewGuid().ToString("D"); b["amount"] = 3; }
-        var responses = await Task.WhenAll(f.Client.PutAsJsonAsync(path, a), f.Client.PutAsJsonAsync(path, b));
+        var responses = await Task.WhenAll(f.Client.PutBusinessAsync(path, a), f.Client.PutBusinessAsync(path, b));
         try { Assert.Equal(sameRequest ? new[] { 204, 204 } : [204, 409], responses.Select(r => (int)r.StatusCode).Order()); }
         finally { foreach (var response in responses) response.Dispose(); }
         Assert.Equal(1L, f.App.Database.Scalar("SELECT count(*) FROM operation_requests WHERE operation_type='transfer.update'")); Assert.Contains((await StoredTransfer(f)).Amount, new[] { 2, 3 });
@@ -88,7 +88,7 @@ public sealed partial class TransferUpdateApiTests
         var mutation = new TransferUpdateReadMutation(sql);
         using var host = f.App.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddDbContext<ApiDbContext>(options => options.AddInterceptors(mutation))));
         using var client = f.App.Client(host); await f.App.LoginAsync(client); await LoginTestApp.CsrfAsync(client); var before = f.Snapshot(); mutation.Armed = true;
-        using var response = await client.PutAsJsonAsync(path, input); Assert.Equal(status, (int)response.StatusCode); Assert.False(mutation.Armed); Assert.DoesNotContain("\"transferId\"", await response.Content.ReadAsStringAsync()); Assert.Equal(before, f.Snapshot());
+        using var response = await client.PutBusinessAsync(path, input); Assert.Equal(status, (int)response.StatusCode); Assert.False(mutation.Armed); Assert.DoesNotContain("\"transferId\"", await response.Content.ReadAsStringAsync()); Assert.Equal(before, f.Snapshot());
     }
 
     [Fact]

@@ -86,7 +86,7 @@ public sealed partial class MonetailApiClient
     public Task<LedgerInvitationsInfo> CreateInvitationAsync(Guid ledgerId, LedgerInvitationDraft draft, CancellationToken token, Action? onNotFound) =>
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
-            using var json = await SendParticipantAsync(HttpMethod.Post, InvitationPath(ledgerId), access, new { requestId = draft.RequestId }, cancellation);
+            using var json = await SendParticipantAsync(HttpMethod.Post, InvitationPath(ledgerId), access, new { }, cancellation, idempotencyKey: draft.RequestId);
             if (!json.RootElement.TryGetProperty("invitation", out var created)) throw new ApiConnectionException();
             var issued = ReadInvitation(created);
             var result = ReadInvitations(json.RootElement);
@@ -106,11 +106,11 @@ public sealed partial class MonetailApiClient
         }, null, token, write: true);
     private static string MemberPath(Guid ledgerId) => $"ledgers/{ledgerId:N}/members";
     private static string InvitationPath(Guid ledgerId) => $"ledgers/{ledgerId:N}/invitations";
-    private async Task<JsonDocument> SendParticipantAsync(HttpMethod method, string path, string access, object? input, CancellationToken token)
+    private async Task<JsonDocument> SendParticipantAsync(HttpMethod method, string path, string access, object? input, CancellationToken token, Guid? idempotencyKey = null)
     {
         using var body = input is null ? null : JsonContent.Create(input);
         return Parse(await SendAsync(method, path, access, token, body, ReadParticipantFailure,
-            deleteValidationFailure: field => new ParticipantRequestException(HttpStatusCode.BadRequest, "invalid_input", field)));
+            problemFailure: (status, code, field) => new ParticipantRequestException(status, code, field), idempotencyKey: idempotencyKey));
     }
     private static ParticipantRequestException ReadParticipantFailure(HttpStatusCode status, byte[] bytes)
     {

@@ -20,9 +20,11 @@ public sealed class PeopleClientTests
     [Fact]
     public async Task CreateRetryKeepsNormalizedInputAndRequestIdWithoutFetchingAgain()
     {
+        var keys = new List<string>();
         var bodies = new List<string>();
         using var fixture = new Fixture(request =>
         {
+            keys.Add(request.Headers.GetValues("Idempotency-Key").Single());
             bodies.Add(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
             return bodies.Count == 1 ? new(HttpStatusCode.ServiceUnavailable) : Json(People);
         });
@@ -31,7 +33,8 @@ public sealed class PeopleClientTests
         Assert.Equal(Person, Assert.Single((await fixture.Api.CreatePersonAsync(LedgerId, draft)).People));
         Assert.Equal(bodies[0], bodies[1]);
         using var document = JsonDocument.Parse(bodies[1]);
-        Assert.Equal(draft.RequestId, document.RootElement.GetProperty("requestId").GetGuid());
+        Assert.All(keys, key => Assert.Equal($"\"{draft.RequestId:D}\"", key));
+        Assert.All(bodies, body => Assert.DoesNotContain("requestId", body));
         Assert.Equal("本人", document.RootElement.GetProperty("name").GetString());
         Assert.Equal("2026-04-01", document.RootElement.GetProperty("validFrom").GetString());
         Assert.Equal(JsonValueKind.Null, document.RootElement.GetProperty("validTo").ValueKind);

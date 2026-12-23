@@ -41,26 +41,25 @@ public sealed partial class MonetailApiClient
                 await using var stream = await content.ReadAsStreamAsync(ct);
                 if (await stream.ReadAsync(new byte[1], ct) != 0) throw new ApiConnectionException();
                 return true;
-            }, request.Content(), idempotencyKey: request.Operation == ReceiptWriteOperation.Delete ? request.RequestId : null,
+            }, request.Content(), idempotencyKey: request.RequestId,
                 successStatus: request.Operation == ReceiptWriteOperation.Create ? HttpStatusCode.Created : HttpStatusCode.NoContent,
-                readFailure: (response, ct) => ReadReceiptWriteFailureAsync(response, request.ReceiptId, request.Operation == ReceiptWriteOperation.Delete, ct),
+                readFailure: (response, ct) => ReadReceiptWriteFailureAsync(response, request.ReceiptId, ct),
                 connectionFailure: error => new ReceiptWriteUncertainException(error is OperationCanceledException ? ReceiptWriteFailureKind.Timeout : ReceiptWriteFailureKind.Connection));
         }
         catch (ApiConnectionException) { throw new ReceiptWriteUncertainException(ReceiptWriteFailureKind.InvalidResponse); }
     }
-    private static async Task<Exception> ReadReceiptWriteFailureAsync(HttpResponseMessage response, Guid? receiptId, bool deleting, CancellationToken token)
+    private static async Task<Exception> ReadReceiptWriteFailureAsync(HttpResponseMessage response, Guid? receiptId, CancellationToken token)
     {
         if (response.StatusCode == HttpStatusCode.Conflict)
         {
             var error = await ReceiptJson.ReadAsync<ReceiptConflictPayload>(response.Content, token);
             if (error.Code == "revision_conflict" && receiptId is Guid id && error.Latest is not null)
                 return new ReceiptRequestException(response.StatusCode, error.Code, error.Field, latestReceipt: ValidateReceipt(error.Latest, id));
-            if (error.Code == "request_conflict" && error.Latest is null) return new ReceiptRequestException(response.StatusCode, error.Code, error.Field);
             throw new ApiConnectionException();
         }
         var bytes = await ReadBoundedAsync(response.Content, token);
-        if (deleting && ReadDeleteValidation(response.StatusCode, bytes, response.Content.Headers) is { } field)
-            return new ReceiptRequestException(response.StatusCode, "invalid_input", field);
+        if (ReadWriteProblem(response.StatusCode, bytes, response.Content.Headers) is { } problem)
+            return new ReceiptRequestException(response.StatusCode, problem.Code, problem.Field);
         if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
             return ReadReceiptFailure(response.StatusCode, bytes);
         throw new ApiConnectionException();

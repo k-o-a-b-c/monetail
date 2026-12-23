@@ -52,7 +52,7 @@ public sealed partial class ReceiptSuggestionsApiTests
     public async Task HistoryAutofillUsesUpdatedUtcThenBinaryIdWithoutFallingBackToOlderPayment()
     {
         await using var f = await RecordApiFixture.Create(); f.Role("Editor", f.Owner);
-        using var created = await f.Client.PostAsJsonAsync($"/ledgers/{f.Ledger}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = f.Owner, name = "もう一つ" });
+        using var created = await f.Client.PostBusinessAsync($"/ledgers/{f.Ledger}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = f.Owner, name = "もう一つ" });
         var second = (await created.Content.ReadFromJsonAsync<JsonObject>())!["paymentMethodId"]!.GetValue<string>();
         HistoryReceipt(f, 1, "店舗", second); HistoryReceipt(f, 2, "店舗", inclusion: 1, rounding: "half_up");
         var initial = await HistoryGet(f, "autofill", AutofillQuery()); Assert.Equal(D(f.Payment), initial["paymentMethodId"]!.GetValue<string>()); Assert.Equal(1, initial["taxInclusionMode"]!.GetValue<int>());

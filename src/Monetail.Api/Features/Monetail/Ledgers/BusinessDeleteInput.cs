@@ -16,30 +16,7 @@ internal readonly record struct BusinessDeleteInput(Guid Revision, string? Inval
     }
 
     internal Guid RequireRevision() => InvalidField is null ? Revision
-        : throw new DeleteInputError(InvalidField, InvalidField == "revision"
+        : throw new BusinessInputError(InvalidField, InvalidField == "revision"
             ? "更新版を有効なUUIDで1つ指定してください。" : "未定義のクエリ項目です。");
 
-    internal static Guid ReadRequestId(IHeaderDictionary headers)
-    {
-        const string name = "Idempotency-Key";
-        var values = headers[name];
-        if (values.Count == 1)
-        {
-            var value = values[0].AsSpan().Trim(' ');
-            if (value.Length >= 2 && value[0] == '"' && value[^1] == '"')
-            {
-                var uuid = value[1..^1];
-                // Structured Field Stringの引用符・逆斜線は、UUIDそのものには現れない。
-                if (!uuid.ContainsAnyExceptInRange(' ', '~') && !uuid.ContainsAny('"', '\\') &&
-                    Guid.TryParse(uuid, out var id) && id != Guid.Empty)
-                    return id;
-            }
-        }
-        throw new DeleteInputError(name, "有効な要求IDを引用符付きで1つ指定してください。");
-    }
-}
-
-internal sealed class DeleteInputError(string field, string message) : Exception(message)
-{
-    internal string Field { get; } = field;
 }

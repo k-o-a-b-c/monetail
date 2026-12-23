@@ -49,11 +49,12 @@ public partial class App
                 return PaymentServer.Json(new TransferListInfo(all.Skip(start).Take(100).Select(r => new TransferSummaryInfo(r.TransferId, r.TransactionAt, r.Name, r.FromPaymentMethodId, r.ToPaymentMethodId, r.Amount, r.Memo)).ToArray(), all.Length > start + 100 ? (start + 100).ToString() : null));
             }
             var body = request.Method == HttpMethod.Delete
-                ? DeleteRequestCapture.Read(request, replay: true)
-                : await request.Content!.ReadAsStringAsync(token);
+                ? WriteRequestCapture.Read(request, replay: true)
+                : await WriteRequestCapture.ReadReplayBodyAsync(request, token);
             Writes.Add((request.Method, body));
             if (WriteError is { } status)
             {
+                if (status == HttpStatusCode.UnprocessableEntity) return WriteRequestCapture.RequestConflict();
                 var code = WriteErrorCode ?? (status == HttpStatusCode.Conflict ? "revision_conflict" : status == HttpStatusCode.Forbidden ? "forbidden" : status == HttpStatusCode.NotFound ? "not_found" : "invalid_input");
                 return Fault(status, code, code == "revision_conflict" && id is Guid target && Rows.TryGetValue(target, out var current) ? current with { Name = "最新", Revision = Guid.NewGuid() } : null);
             }

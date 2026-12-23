@@ -50,7 +50,7 @@ public sealed partial class MonetailApiClient
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             using var json = await SendPaymentAsync(HttpMethod.Post, PaymentPath(ledgerId), access,
-                new { draft.RequestId, draft.OwnerPersonId, draft.Input.Name, draft.Input.ValidFrom, draft.Input.ValidTo }, PaymentConflict.Collection, cancellation);
+                new { draft.OwnerPersonId, draft.Input.Name, draft.Input.ValidFrom, draft.Input.ValidTo }, PaymentConflict.Collection, cancellation, idempotencyKey: draft.RequestId);
             var state = ReadPayments(json.RootElement);
             var id = ReadUuidProperty(json.RootElement, "paymentMethodId");
             if (!state.PaymentMethods.Any(row => row.PaymentMethodId == id && row.OwnerPersonId == draft.OwnerPersonId)) throw new ApiConnectionException();
@@ -98,12 +98,12 @@ public sealed partial class MonetailApiClient
         PaymentMethodInput.CheckId(ledgerId, "ledgerId"); return $"ledgers/{ledgerId:N}/payment-methods";
     }
     private async Task<JsonDocument> SendPaymentAsync(HttpMethod method, string path, string access, object? input,
-        PaymentConflict conflict, CancellationToken token, PaymentMethodInfo? row = null, Guid? owner = null)
+        PaymentConflict conflict, CancellationToken token, PaymentMethodInfo? row = null, Guid? owner = null, Guid? idempotencyKey = null)
     {
         using var body = input is null ? null : JsonContent.Create(input);
         return Parse(await SendAsync(method, path, access, token, body,
             (status, bytes) => ReadPaymentFailure(status, bytes, conflict, row, owner),
-            deleteValidationFailure: field => new PaymentMethodRequestException(HttpStatusCode.BadRequest, "invalid_input", field)));
+            problemFailure: (status, code, field) => new PaymentMethodRequestException(status, code, field), idempotencyKey: idempotencyKey));
     }
     private static PaymentMethodRequestException ReadPaymentFailure(HttpStatusCode status, byte[] bytes,
         PaymentConflict conflict, PaymentMethodInfo? row, Guid? owner)

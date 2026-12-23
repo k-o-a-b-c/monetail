@@ -107,16 +107,16 @@ public partial class DesktopOAuthTests
         await app.LoginAsync(browser);
         using var native = Native(app);
         await IssueAsync(app, browser, native);
-        using var created = await native.PostAsJsonAsync("/ledgers", new { name = "Windowsの家計簿", requestId = Guid.NewGuid() });
+        using var created = await native.PostBusinessAsync("/ledgers", new { name = "Windowsの家計簿", requestId = Guid.NewGuid() });
         var ledger = await created.Content.ReadFromJsonAsync<JsonElement>();
         var id = ledger.GetProperty("ledgerId").GetString();
-        using var added = await native.PostAsJsonAsync($"/ledgers/{id}/people", new { name = "本人", requestId = Guid.NewGuid() });
+        using var added = await native.PostBusinessAsync($"/ledgers/{id}/people", new { name = "本人", requestId = Guid.NewGuid() });
         Assert.Equal(HttpStatusCode.Created, added.StatusCode);
         var person = (await added.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("people")[0];
         using var edited = await native.PatchAsJsonAsync($"/ledgers/{id}/people/{person.GetProperty("personId").GetString()}",
             new { revision = person.GetProperty("revision").GetString(), name = "変更後" });
         Assert.Equal(HttpStatusCode.OK, edited.StatusCode);
-        using var invitation = await native.PostAsJsonAsync($"/ledgers/{id}/invitations", new { requestId = Guid.NewGuid() });
+        using var invitation = await native.PostBusinessAsync($"/ledgers/{id}/invitations", new { requestId = Guid.NewGuid() });
         Assert.Equal(HttpStatusCode.Created, invitation.StatusCode);
     }
 
@@ -128,7 +128,7 @@ public partial class DesktopOAuthTests
         await app.LoginAsync(browser);
         using var native = Native(app);
         await IssueAsync(app, browser, native);
-        using var created = await native.PostAsJsonAsync("/ledgers", new { name = "Windowsの家計簿", requestId = Guid.NewGuid() });
+        using var created = await native.PostBusinessAsync("/ledgers", new { name = "Windowsの家計簿", requestId = Guid.NewGuid() });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var ledger = (await created.Content.ReadFromJsonAsync<Monetail.Api.Features.Monetail.Ledgers.LedgerResponse>())!;
         using var opened = await native.PostAsync($"/ledgers/{ledger.LedgerId}/open", null);
@@ -176,7 +176,7 @@ public partial class DesktopOAuthTests
         Assert.Equal(original.GetProperty("verifiedAtUtc").GetString(), current.GetProperty("verifiedAtUtc").GetString());
         Assert.Equal(2L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions"));
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions WHERE revoked_at_utc IS NOT NULL"));
-        using var create = await native.PostAsJsonAsync("/ledgers", new { name = "Windowsからの家計簿", requestId = Guid.NewGuid() });
+        using var create = await native.PostBusinessAsync("/ledgers", new { name = "Windowsからの家計簿", requestId = Guid.NewGuid() });
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         var list = await native.GetFromJsonAsync<JsonElement>("/ledgers");
         Assert.Single(list.EnumerateArray());
@@ -568,10 +568,10 @@ public partial class DesktopOAuthTests
         await LoginTestApp.CsrfAsync(browser);
         for (var index = 0; index < 20; index++)
         {
-            using var invalid = await browser.PostAsJsonAsync("/ledgers", new { name = "", requestId = Guid.NewGuid() });
+            using var invalid = await browser.PostBusinessAsync("/ledgers", new { name = "", requestId = Guid.NewGuid() });
             Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
         }
-        using var limited = await native.PostAsJsonAsync("/ledgers", new { name = "", requestId = Guid.NewGuid() });
+        using var limited = await native.PostBusinessAsync("/ledgers", new { name = "", requestId = Guid.NewGuid() });
         Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
         using var read = await native.GetAsync("/ledgers");
         Assert.Equal(HttpStatusCode.OK, read.StatusCode);

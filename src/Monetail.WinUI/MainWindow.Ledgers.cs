@@ -183,7 +183,7 @@ public sealed partial class MainWindow
                     page.ShowCreationRecovery(ended: true, checkMembership: true);
                     await RefreshAfterCreationReplayAsync(page, api);
                 }
-                else if (error.StatusCode == HttpStatusCode.Conflict)
+                else if (error.StatusCode == HttpStatusCode.UnprocessableEntity)
                 {
                     creationDraft = null;
                     page.ShowCreationRecovery(ended: true);

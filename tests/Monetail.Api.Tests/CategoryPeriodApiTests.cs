@@ -73,7 +73,7 @@ public sealed partial class CategoryApiTests
         var input=new{requestId=request,name="期間",incomeExpense="Expense",taxCategoryCode="Standard",validFrom="2026-04-01",validTo="2026-09-30"};
         var created=await f.Call("POST",input,201); var before=f.Snapshot();
         Assert.Equal(created.GetRawText(),(await f.Call("POST",input)).GetRawText());
-        Assert.Equal("request_conflict",Code(await f.Call("POST",new{requestId=request,name="期間",incomeExpense="Expense",taxCategoryCode="Standard",validFrom="2026-04-01",validTo="2026-10-01"},409)));
+        Assert.Equal(BusinessRequest.ConflictType,(await f.Call("POST",new{requestId=request,name="期間",incomeExpense="Expense",taxCategoryCode="Standard",validFrom="2026-04-01",validTo="2026-10-01"},422)).GetProperty("type").GetString());
         Assert.Equal(before,f.Snapshot());
         request=Guid.NewGuid(); await f.Call("POST",CreateInput("無制限",request),201); before=f.Snapshot();
         await f.Call("POST",new{requestId=request,name="無制限",incomeExpense="Expense",taxCategoryCode="Standard",validFrom=(string?)null,validTo=(string?)null});

@@ -29,7 +29,7 @@ public sealed partial class TransferDeleteApiTests
         if (mode == "missing") path = TransferRoot(f) + "/" + Guid.NewGuid();
         if (mode == "ledger")
         {
-            using var created = await f.Client.PostAsJsonAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }); Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            using var created = await f.Client.PostBusinessAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }); Assert.Equal(HttpStatusCode.Created, created.StatusCode);
             var other = (await created.Content.ReadFromJsonAsync<JsonObject>())!["ledgerId"]!.GetValue<string>(); path = $"/ledgers/{D(other)}/transfers/{path.Split('/').Last()}";
         }
         if (mode == "member") f.App.Database.Execute("DELETE FROM ledger_members"); var before = f.Snapshot();
@@ -53,6 +53,6 @@ public sealed partial class TransferDeleteApiTests
         await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var input = await TransferDeleteInput(f, path);
         for (var i = 0; i < 12; i++) await DeleteTransfer(f, path, input); // 初期マスタ7 + POST1 + DELETE/再送12。
         var before = f.Snapshot(); using var response = await SendTransferDelete(f.Client, path, input); Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
-        using var shared = await f.Client.PostAsJsonAsync($"/ledgers/{D(f.Ledger)}/people", new { requestId = Guid.NewGuid(), name = "共有枠" }); Assert.Equal(HttpStatusCode.TooManyRequests, shared.StatusCode); Assert.Equal(before, f.Snapshot());
+        using var shared = await f.Client.PostBusinessAsync($"/ledgers/{D(f.Ledger)}/people", new { requestId = Guid.NewGuid(), name = "共有枠" }); Assert.Equal(HttpStatusCode.TooManyRequests, shared.StatusCode); Assert.Equal(before, f.Snapshot());
     }
 }

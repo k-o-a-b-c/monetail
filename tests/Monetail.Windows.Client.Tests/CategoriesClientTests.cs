@@ -39,7 +39,7 @@ public sealed class CategoriesClientTests
     {
         using var f = new Fixture(request => {
             Assert.Equal(HttpMethod.Post, request.Method); var body = Body(request);
-            Assert.Equal(6, body.EnumerateObject().Count());
+            Assert.Equal(5, body.EnumerateObject().Count());
             Assert.Equal(JsonValueKind.Null,body.GetProperty("validFrom").ValueKind); Assert.Equal(JsonValueKind.Null,body.GetProperty("validTo").ValueKind); Assert.Equal("食費", body.GetProperty("name").GetString());
             Assert.Equal(income, body.GetProperty("incomeExpense").GetString()); Assert.Equal(tax, body.GetProperty("taxCategoryCode").GetString());
             return Json(Payload(State with { Categories = [Row with { IncomeExpense = Enum.Parse<IncomeExpenseKind>(income), TaxCategoryCode = tax }] }), HttpStatusCode.Created);
@@ -52,9 +52,11 @@ public sealed class CategoriesClientTests
     [InlineData("network")] [InlineData("store")] [InlineData("refresh")]
     public async Task CreationRetryKeepsRequestIdAndNormalizedInput(string failure)
     {
+        var keys = new List<string>();
         var bodies = new List<string>();
         using var f = new Fixture(request => {
             if (request.RequestUri!.AbsolutePath == "/connect/token") return Refreshed();
+            keys.Add(request.Headers.GetValues("Idempotency-Key").Single());
             bodies.Add(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
             if (bodies.Count == 1)
             {
@@ -68,7 +70,8 @@ public sealed class CategoriesClientTests
         if (failure == "store") await Assert.ThrowsAsync<CategoryRequestException>(() => f.Api.CreateCategoryAsync(Ledger, draft));
         var created = await f.Api.CreateCategoryAsync(Ledger, draft);
         Assert.Equal(Row.CategoryId, created.CategoryId); Assert.Equal(bodies[0], bodies[1]);
-        using var json = JsonDocument.Parse(bodies[1]); Assert.Equal(draft.RequestId, json.RootElement.GetProperty("requestId").GetGuid());
+        using var json = JsonDocument.Parse(bodies[1]); Assert.All(keys, key => Assert.Equal($"\"{draft.RequestId:D}\"", key));
+        Assert.All(bodies, body => Assert.DoesNotContain("requestId", body));
         Assert.Equal("2026-04-01",json.RootElement.GetProperty("validFrom").GetString()); Assert.Equal("2026-09-30",json.RootElement.GetProperty("validTo").GetString());
         Assert.Equal("食費", json.RootElement.GetProperty("name").GetString()); Assert.Equal(failure == "refresh" ? 3 : 2, f.Paths.Count);
         Assert.NotEqual(draft.RequestId, Draft().RequestId);
@@ -148,12 +151,12 @@ public sealed class CategoriesClientTests
 
     [Theory]
     [InlineData(400, "invalid_input")] [InlineData(409, "duplicate_category_name")] [InlineData(409, "category_referenced")]
-    [InlineData(409, "request_conflict")] [InlineData(409, "created_result_deleted")] [InlineData(503, "store_unavailable")]
+    [InlineData(422, "request_conflict")] [InlineData(409, "created_result_deleted")] [InlineData(503, "store_unavailable")]
     public async Task BusinessErrorsKeepCodeAndFieldWithoutReadingLatestOrFetching(int status, string code)
     {
-        using var f = new Fixture(_ => Json(new { code, field = "name", message = "表示しないサーバー本文", latest = "不正でも参照しない" }, (HttpStatusCode)status));
+        using var f = new Fixture(_ => status == 422 ? RequestConflictResponse.Create() : Json(new { code, field = "name", message = "表示しないサーバー本文", latest = "不正でも参照しない" }, (HttpStatusCode)status));
         var error = await Assert.ThrowsAsync<CategoryRequestException>(() => f.Api.CreateCategoryAsync(Ledger, Draft()));
-        Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal("name", error.Field);
+        Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal(status == 422 ? null : "name", error.Field);
         Assert.Null(error.LatestCategory); Assert.Null(error.LatestCategories); Assert.DoesNotContain("サーバー本文", error.Message); Assert.Single(f.Paths); Assert.NotNull(f.Store.Current);
     }
 
@@ -334,10 +337,12 @@ public sealed class CategoriesClientTests
     [Fact]
     public async Task RejectedLoginNeverParsesPrivateLatestAndExplicitSameAccountLoginCanReuseDraft()
     {
-        var authenticated = false; var user = Guid.NewGuid(); var bodies = new List<string>();
+        var authenticated = false; var user = Guid.NewGuid(); var keys = new List<string>();
+        var bodies = new List<string>();
         using var f = new Fixture(request => {
             if (request.RequestUri!.AbsolutePath == "/connect/token") return Json(new { error = "invalid_grant" }, HttpStatusCode.BadRequest);
             if (request.RequestUri.AbsolutePath == "/auth/me") return Json(new { authUserId = user, displayName = "本人", expiresAtUtc = DateTimeOffset.UtcNow.AddDays(1), verifiedAtUtc = DateTimeOffset.UtcNow });
+            keys.Add(request.Headers.GetValues("Idempotency-Key").Single());
             bodies.Add(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
             return authenticated ? Json(Payload()) : new(HttpStatusCode.Unauthorized) { Content = new StringContent("不正な非公開latest") };
         });
@@ -346,7 +351,8 @@ public sealed class CategoriesClientTests
         var login = await f.Session.BeginLoginAsync();
         var account = await f.Session.AcceptLoginAsync(login, new("new-login", "new-refresh", DateTimeOffset.UtcNow.AddMinutes(10)));
         Assert.Equal(user, account!.AuthUserId);
-        await f.Api.CreateCategoryAsync(Ledger, draft); Assert.Equal(bodies[0], bodies[1]); Assert.Equal(draft.RequestId, JsonSerializer.Deserialize<JsonElement>(bodies[1]).GetProperty("requestId").GetGuid());
+        await f.Api.CreateCategoryAsync(Ledger, draft); Assert.Equal(bodies[0], bodies[1]); Assert.All(keys, key => Assert.Equal($"\"{draft.RequestId:D}\"", key));
+        Assert.All(bodies, body => Assert.DoesNotContain("requestId", body));
     }
 
     [Fact]

@@ -90,10 +90,10 @@ public sealed partial class TransferUpdateApiTests
 
     private static async Task UpdateTransfer(RecordApiFixture f, string location, JsonObject input, HttpClient? client = null)
     {
-        using var response = await (client ?? f.Client).PutAsJsonAsync(location, input); var body = await response.Content.ReadAsStringAsync(); Assert.True(response.StatusCode == HttpStatusCode.NoContent, body); Assert.Empty(body); Assert.Null(response.Headers.Location);
+        using var response = await (client ?? f.Client).PutBusinessAsync(location, input); var body = await response.Content.ReadAsStringAsync(); Assert.True(response.StatusCode == HttpStatusCode.NoContent, body); Assert.Empty(body); Assert.Null(response.Headers.Location);
     }
     private static async Task<JsonObject> TransferUpdateError(RecordApiFixture f, string location, JsonObject input, int status, HttpClient? client = null)
     {
-        using var response = await (client ?? f.Client).PutAsJsonAsync(location, input); var body = await response.Content.ReadAsStringAsync(); Assert.True((int)response.StatusCode == status, body); Assert.Null(response.Headers.Location); return JsonNode.Parse(body)!.AsObject();
+        using var response = await (client ?? f.Client).PutBusinessAsync(location, input); var body = await response.Content.ReadAsStringAsync(); Assert.True((int)response.StatusCode == status, body); Assert.Null(response.Headers.Location); return JsonNode.Parse(body)!.AsObject();
     }
 }

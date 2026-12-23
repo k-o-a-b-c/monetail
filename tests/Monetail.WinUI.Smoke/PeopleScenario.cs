@@ -245,7 +245,8 @@ public partial class App
         {
             if (request.Method == HttpMethod.Get) { Reads++; return Json(Result()); }
             var body = request.Method == HttpMethod.Delete
-                ? DeleteRequestCapture.Read(request)
+                ? WriteRequestCapture.Read(request)
+                : request.Method == HttpMethod.Post ? await WriteRequestCapture.ReadReplayBodyAsync(request, token)
                 : await request.Content!.ReadAsStringAsync(token);
             Writes.Add((request.Method, body));
             if (request.Method == HttpMethod.Delete)

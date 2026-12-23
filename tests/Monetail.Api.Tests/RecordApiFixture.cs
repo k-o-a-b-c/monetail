@@ -19,7 +19,7 @@ internal sealed class RecordApiFixture : IAsyncDisposable
         await f.App.LoginAsync(f.Client); await LoginTestApp.CsrfAsync(f.Client);
         async Task<JsonObject> Send(string path, object input)
         {
-            using var response = await f.Client.PostAsJsonAsync(path, input); Assert.Equal(201, (int)response.StatusCode);
+            using var response = await f.Client.PostBusinessAsync(path, input); Assert.Equal(201, (int)response.StatusCode);
             return (await response.Content.ReadFromJsonAsync<JsonObject>())!;
         }
         f.Ledger = (await Send("/ledgers", new { requestId = Guid.NewGuid(), name = "家計簿" }))["ledgerId"]!.GetValue<string>();
@@ -47,14 +47,14 @@ internal sealed class RecordApiFixture : IAsyncDisposable
     }
     public async Task<string> CreateReceipt(JsonObject input)
     {
-        using var response = await Client.PostAsJsonAsync(Root, input);
+        using var response = await Client.PostBusinessAsync(Root, input);
         var body = await response.Content.ReadAsStringAsync(); Assert.True(response.StatusCode == HttpStatusCode.Created, body);
         Assert.Empty(body); return response.Headers.Location!.OriginalString.Split('/').Last();
     }
     public async Task<JsonObject> Get(string id) => (await Call("GET", null, 200, "/" + id))!;
     public async Task<JsonObject?> Call(string method, JsonObject? input, int expected, string suffix = "")
     {
-        using var request = BusinessDeleteRequest.Create(method, Root + suffix, input);
+        using var request = BusinessRequest.Create(method, Root + suffix, input);
         using var response = await Client.SendAsync(request); var body = await response.Content.ReadAsStringAsync();
         Assert.True((int)response.StatusCode == expected, $"Expected {expected}, got {(int)response.StatusCode}: {body}");
         if (expected is 201 or 204) { Assert.Empty(body); return null; }

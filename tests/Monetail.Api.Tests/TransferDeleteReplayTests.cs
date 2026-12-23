@@ -74,11 +74,11 @@ public sealed partial class TransferDeleteApiTests
             if (kind == "transfer") path = TransferRoot(f) + "/" + Guid.NewGuid();
             if (kind == "ledger")
             {
-                using var response = await f.Client.PostAsJsonAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }); Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+                using var response = await f.Client.PostBusinessAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }); Assert.Equal(HttpStatusCode.Created, response.StatusCode);
                 var ledger = (await response.Content.ReadFromJsonAsync<JsonObject>())!["ledgerId"]!.GetValue<string>(); path = $"/ledgers/{D(ledger)}/transfers/{path.Split('/').Last()}";
             }
         }
-        var before = f.Snapshot(); var error = await TransferDeleteError(f, path, input, 409); Assert.Equal("request_conflict", error["code"]!.GetValue<string>()); Assert.Null(error["latest"]); Assert.Equal(before, f.Snapshot());
+        var before = f.Snapshot(); var error = await TransferDeleteError(f, path, input, 422); Assert.Equal(BusinessRequest.ConflictType, error["type"]!.GetValue<string>()); Assert.Null(error["latest"]); Assert.Equal(before, f.Snapshot());
     }
 
     [Fact]
@@ -87,7 +87,7 @@ public sealed partial class TransferDeleteApiTests
         await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var input = await TransferDeleteInput(f, path); await DeleteTransfer(f, path, input); var account = await f.App.AddAccountAsync();
         f.App.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id,role,joined_at_utc,revision) VALUES('{DbUuid(f.Ledger)}','{account.UserId}','Admin','2026-11-10','{DbUuid(Guid.NewGuid())}')");
         using var client = f.App.Client(); var options = await f.App.BeginAsync(client); using var login = await f.App.VerifyAsync(client, f.App.AssertionFor(options, account.UserId, account.CredentialId)); Assert.Equal(HttpStatusCode.NoContent, login.StatusCode); await LoginTestApp.CsrfAsync(client); var before = f.Snapshot();
-        Assert.Equal("request_conflict", (await TransferDeleteError(f, path, input, 409, client))["code"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
+        Assert.Equal(BusinessRequest.ConflictType, (await TransferDeleteError(f, path, input, 422, client))["type"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]
@@ -110,14 +110,15 @@ public sealed partial class TransferDeleteApiTests
     public async Task TransferDeleteAndPutHaveOnlyOneWinnerAndNeverPartiallyCommit(bool sameRequest)
     {
         await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var delete = await TransferDeleteInput(f, path); var update = await TransferUpdateInput(f, path); update["amount"] = 2; if (sameRequest) update["requestId"] = delete["requestId"]!.GetValue<string>();
-        var responses = await Task.WhenAll(SendTransferDelete(f.Client, path, delete), f.Client.PutAsJsonAsync(path, update));
+        var responses = await Task.WhenAll(SendTransferDelete(f.Client, path, delete), f.Client.PutBusinessAsync(path, update));
         try
         {
             var removed = responses[0].StatusCode == HttpStatusCode.NoContent;
-            if (removed) Assert.Equal(sameRequest ? 409 : 404, (int)responses[1].StatusCode);
-            else { Assert.Equal(HttpStatusCode.Conflict, responses[0].StatusCode); Assert.Equal(HttpStatusCode.NoContent, responses[1].StatusCode); Assert.Equal(2, (await StoredTransfer(f)).Amount); }
-            var conflict = responses.FirstOrDefault(r => r.StatusCode == HttpStatusCode.Conflict);
-            if (conflict is not null) Assert.Equal(sameRequest ? "request_conflict" : "revision_conflict", (await conflict.Content.ReadFromJsonAsync<JsonObject>())!["code"]!.GetValue<string>());
+            if (removed) Assert.Equal(sameRequest ? 422 : 404, (int)responses[1].StatusCode);
+            else { Assert.Equal(sameRequest ? (HttpStatusCode)422 : HttpStatusCode.Conflict, responses[0].StatusCode); Assert.Equal(HttpStatusCode.NoContent, responses[1].StatusCode); Assert.Equal(2, (await StoredTransfer(f)).Amount); }
+            var conflict = responses.FirstOrDefault(r => (int)r.StatusCode is 409 or 422);
+            if (conflict is not null)
+                Assert.Equal(sameRequest ? BusinessRequest.ConflictType : "revision_conflict", (await conflict.Content.ReadFromJsonAsync<JsonObject>())![sameRequest ? "type" : "code"]!.GetValue<string>());
             Assert.Equal(removed ? 0L : 1L, f.App.Database.Scalar("SELECT count(*) FROM ledger_transfers"));
         }
         finally { foreach (var response in responses) response.Dispose(); }

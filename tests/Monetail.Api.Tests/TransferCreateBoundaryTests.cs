@@ -12,11 +12,11 @@ public sealed partial class TransferCreateApiTests
     [InlineData("fromPaymentMethodId")] [InlineData("toPaymentMethodId")]
     public async Task TransferCreateRejectsOtherLedgerPaymentsWithoutLeakingExistence(string field)
     {
-        await using var f = await RecordApiFixture.Create(); using var created = await f.Client.PostAsJsonAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" });
+        await using var f = await RecordApiFixture.Create(); using var created = await f.Client.PostBusinessAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" });
         var ledger = (await created.Content.ReadFromJsonAsync<JsonObject>())!["ledgerId"]!.GetValue<string>();
-        using var person = await f.Client.PostAsJsonAsync($"/ledgers/{D(ledger)}/people", new { requestId = Guid.NewGuid(), name = "別人物" });
+        using var person = await f.Client.PostBusinessAsync($"/ledgers/{D(ledger)}/people", new { requestId = Guid.NewGuid(), name = "別人物" });
         var owner = (await person.Content.ReadFromJsonAsync<JsonObject>())!["people"]![0]!["personId"]!.GetValue<string>();
-        using var payment = await f.Client.PostAsJsonAsync($"/ledgers/{D(ledger)}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = D(owner), name = "別口座" });
+        using var payment = await f.Client.PostBusinessAsync($"/ledgers/{D(ledger)}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = D(owner), name = "別口座" });
         var foreign = (await payment.Content.ReadFromJsonAsync<JsonObject>())!["paymentMethodId"]!.GetValue<string>();
         var input = TransferInput(f); input[field] = D(foreign); var before = f.Snapshot(); var denied = await TransferCreateError(f, input, 404);
         input[field] = Guid.NewGuid().ToString("D"); var absent = await TransferCreateError(f, input, 404);
@@ -39,7 +39,7 @@ public sealed partial class TransferCreateApiTests
     {
         await using var f = await RecordApiFixture.Create(); using var anonymous = f.App.Client();
         if (kind == "removed") f.App.Database.Execute("DELETE FROM ledger_members"); if (kind == "expired") f.App.Time.Advance(TimeSpan.FromDays(15));
-        var before = f.Snapshot(); using var response = await (kind == "anonymous" ? anonymous : f.Client).PostAsJsonAsync(TransferRoot(f), TransferInput(f));
+        var before = f.Snapshot(); using var response = await (kind == "anonymous" ? anonymous : f.Client).PostBusinessAsync(TransferRoot(f), TransferInput(f));
         Assert.Equal(status, (int)response.StatusCode); Assert.Null(response.Headers.Location); Assert.Equal(before, f.Snapshot());
     }
 
@@ -49,7 +49,7 @@ public sealed partial class TransferCreateApiTests
     {
         await using var f = await RecordApiFixture.Create(); if (kind == "csrf") f.Client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
         else { f.Client.DefaultRequestHeaders.Remove("Origin"); f.Client.DefaultRequestHeaders.Add("Origin", "https://other.example.test"); }
-        var before = f.Snapshot(); using var response = await f.Client.PostAsJsonAsync(TransferRoot(f), TransferInput(f)); Assert.Equal(status, (int)response.StatusCode); Assert.Equal(before, f.Snapshot());
+        var before = f.Snapshot(); using var response = await f.Client.PostBusinessAsync(TransferRoot(f), TransferInput(f)); Assert.Equal(status, (int)response.StatusCode); Assert.Equal(before, f.Snapshot());
     }
 
     [Fact]
@@ -57,7 +57,7 @@ public sealed partial class TransferCreateApiTests
     {
         await using var f = await RecordApiFixture.Create();
         for (var i = 0; i < 13; i++) await CreateTransfer(f, TransferInput(f)); // fixtureの7操作と合わせ20回。
-        var before = f.Snapshot(); using var limited = await f.Client.PostAsJsonAsync(TransferRoot(f), TransferInput(f)); Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
-        using var shared = await f.Client.PostAsJsonAsync($"/ledgers/{D(f.Ledger)}/people", new { requestId = Guid.NewGuid(), name = "回数制限" }); Assert.Equal(HttpStatusCode.TooManyRequests, shared.StatusCode); Assert.Equal(before, f.Snapshot());
+        var before = f.Snapshot(); using var limited = await f.Client.PostBusinessAsync(TransferRoot(f), TransferInput(f)); Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        using var shared = await f.Client.PostBusinessAsync($"/ledgers/{D(f.Ledger)}/people", new { requestId = Guid.NewGuid(), name = "回数制限" }); Assert.Equal(HttpStatusCode.TooManyRequests, shared.StatusCode); Assert.Equal(before, f.Snapshot());
     }
 }

@@ -29,7 +29,7 @@ public sealed class TransferWriteRequest
         Revision = revision;
         Operation = operation;
         if (operation == TransferWriteOperation.Delete) return;
-        var body = new Dictionary<string, object?> { ["requestId"] = RequestId };
+        var body = new Dictionary<string, object?>();
         if (revision is not null) body["revision"] = revision;
         if (snapshot is not null)
         {

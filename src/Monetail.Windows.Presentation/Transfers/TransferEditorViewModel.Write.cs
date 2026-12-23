@@ -102,7 +102,7 @@ public sealed partial class TransferEditorViewModel
             return default;
         }
 
-        if (error.StatusCode == HttpStatusCode.Conflict)
+        if (error.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.UnprocessableEntity)
         {
             ClearPendingWrite();
             if (request.Operation is TransferWriteOperation.Update or TransferWriteOperation.Delete &&

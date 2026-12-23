@@ -142,7 +142,7 @@ public sealed partial class PaymentMethodApiTests
         var c = PaymentId(await f.Payment("電子マネー"));
         var revision = f.OwnerVersion();
         var inputs = new[] { new[] { a, c, b }, new[] { b, a, c } };
-        var responses = await Task.WhenAll(inputs.Select(ids => f.Client.PutAsJsonAsync(f.Root + "/order", new { ownerPersonId = f.Owner, revision, paymentMethodIds = ids })));
+        var responses = await Task.WhenAll(inputs.Select(ids => f.Client.PutBusinessAsync(f.Root + "/order", new { ownerPersonId = f.Owner, revision, paymentMethodIds = ids })));
         try
         {
             Assert.Single(responses, r => r.StatusCode == HttpStatusCode.OK); Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Conflict);
@@ -167,7 +167,7 @@ public sealed partial class PaymentMethodApiTests
         var c = PaymentId(await f.Payment("電子マネー"));
         var revision = f.OwnerVersion();
         var otherVersion = f.OwnerVersion(f.Other);
-        var order = f.Client.PutAsJsonAsync(f.Root + "/order", new { ownerPersonId = f.Owner, revision, paymentMethodIds = new[] { c, a, b } });
+        var order = f.Client.PutBusinessAsync(f.Root + "/order", new { ownerPersonId = f.Owner, revision, paymentMethodIds = new[] { c, a, b } });
         var composition = add
             ? f.Call("POST", new { requestId = Guid.NewGuid(), ownerPersonId = f.Owner, name = "銀行" }, 201)
             : f.Call("DELETE", new { revision = Revision(first) }, suffix: Path(first));
@@ -287,7 +287,7 @@ public sealed partial class PaymentMethodApiTests
         if (kind == "csrf") client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
         if (kind == "origin") client.DefaultRequestHeaders.Add("Sec-Fetch-Site", "cross-site");
         if (kind == "notMember") f.App.Database.Execute("DELETE FROM ledger_members");
-        var before = f.Snapshot(); using var response = await client.PutAsJsonAsync(f.Root + "/order", new { ownerPersonId = f.Owner, revision, paymentMethodIds = Array.Empty<string>() });
+        var before = f.Snapshot(); using var response = await client.PutBusinessAsync(f.Root + "/order", new { ownerPersonId = f.Owner, revision, paymentMethodIds = Array.Empty<string>() });
         Assert.Equal((HttpStatusCode)status, response.StatusCode); Assert.Equal(before, f.Snapshot());
     }
 

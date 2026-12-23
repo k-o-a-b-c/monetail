@@ -435,9 +435,11 @@ public partial class App
             if (RejectSession)
             {
                 if (path.Contains("/people", StringComparison.Ordinal) && request.Content is not null)
-                    RejectedPeopleBodies.Add(await request.Content.ReadAsStringAsync(token));
+                    RejectedPeopleBodies.Add(request.Headers.Contains("Idempotency-Key")
+                        ? await WriteRequestCapture.ReadReplayBodyAsync(request, token) : await request.Content.ReadAsStringAsync(token));
                 if (request.Content is not null && (path.Contains("/categories", StringComparison.Ordinal) || path.Contains("/payment-methods", StringComparison.Ordinal) || path.Contains("/members", StringComparison.Ordinal) || path.Contains("/invitations", StringComparison.Ordinal)))
-                    RejectedManagementBodies.Add(await request.Content.ReadAsStringAsync(token));
+                    RejectedManagementBodies.Add(request.Headers.Contains("Idempotency-Key")
+                        ? await WriteRequestCapture.ReadReplayBodyAsync(request, token) : await request.Content.ReadAsStringAsync(token));
                 return new(HttpStatusCode.Unauthorized);
             }
             if (path == "/auth/me" && FailConnection) return new(HttpStatusCode.ServiceUnavailable);
@@ -472,7 +474,8 @@ public partial class App
             }
             if (path == "/ledgers" && request.Method == HttpMethod.Post)
             {
-                Creations.Add(await request.Content!.ReadAsStringAsync(token));
+                Creations.Add(await WriteRequestCapture.ReadReplayBodyAsync(request, token));
+                if (CreationFailure == HttpStatusCode.UnprocessableEntity) return WriteRequestCapture.RequestConflict();
                 return CreationFailure is { } failure ? new(failure) : FailCreation ? new(HttpStatusCode.ServiceUnavailable) : Json(FirstLedger);
             }
             if (path == $"/ledgers/{second.LedgerId:N}/open") return FailLedgerSwitch ? new(HttpStatusCode.ServiceUnavailable) : Json(second);

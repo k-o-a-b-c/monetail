@@ -106,12 +106,68 @@ public sealed partial class TransfersClientTests
 
     [Theory]
     [InlineData(TransferWriteOperation.Create)] [InlineData(TransferWriteOperation.Update)] [InlineData(TransferWriteOperation.Delete)]
-    public async Task TransferWriteRequestConflictIsConfirmedWithExplicitNullLatest(TransferWriteOperation operation)
+    public async Task TransferWriteRequestConflictIsConfirmedWithoutLatest(TransferWriteOperation operation)
     {
-        using var f = new TransferWriteFixture((_, _) => Task.FromResult(Json(TransferConflict("request_conflict", null), HttpStatusCode.Conflict)));
+        using var f = new TransferWriteFixture((_, _) => Task.FromResult(RequestConflictResponse.Create()));
         var request = TransferRequest(operation); var error = await Assert.ThrowsAsync<TransferRequestException>(() => TransferWrite(f, request));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, error.StatusCode);
         Assert.Equal("request_conflict", error.Code); Assert.Null(error.LatestTransfer); Assert.Null(error.Permissions); Assert.DoesNotContain("SQL", error.Message);
         Assert.Equal(Revision, operation == TransferWriteOperation.Create ? Revision : request.Revision); Assert.Single(f.Requests);
+    }
+
+    [Theory]
+    [InlineData("old")]
+    [InlineData("latest")]
+    [InlineData("wrong-status")]
+    [InlineData("wrong-type")]
+    [InlineData("permissions")]
+    [InlineData("errors")]
+    public async Task TransferWriteMalformedRequestConflictRetainsOriginalRequest(string kind)
+    {
+        var calls = 0;
+        using var f = new TransferWriteFixture((_, _) => Task.FromResult(++calls > 1 ? new HttpResponseMessage(HttpStatusCode.NoContent) : kind == "old"
+            ? Json(TransferConflict("request_conflict", null), HttpStatusCode.Conflict)
+            : RequestConflictResponse.Create(new StringContent(kind switch
+            {
+                "latest" => RequestConflictResponse.Body[..^1] + ",\"latest\":null}",
+                "permissions" => RequestConflictResponse.Body[..^1] + ",\"permissions\":null}",
+                "errors" => RequestConflictResponse.Body[..^1] + ",\"errors\":{}}",
+                "wrong-status" => RequestConflictResponse.Body.Replace("422", "409"),
+                _ => RequestConflictResponse.Body.Replace("#request_conflict", "#invalid_input")
+            }))));
+        var request = TransferRequest(TransferWriteOperation.Delete);
+        var error = await Assert.ThrowsAsync<TransferWriteUncertainException>(() => TransferWrite(f, request));
+        Assert.Equal(TransferWriteFailureKind.InvalidResponse, error.Kind);
+        Assert.Single(f.Requests);
+        await TransferWrite(f, request);
+        Assert.Equal(2, f.Requests.Count);
+        Assert.Equal(f.Requests[0], f.Requests[1]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HeaderValidationProblemRequiresValidResponseBeforeConfirmingRejection(bool malformed)
+    {
+        var body = """{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input","title":"入力不正","status":400,"detail":"要求IDが不正です。","errors":{"Idempotency-Key":["invalid"]}}""";
+        if (malformed) body = body.Replace("""["invalid"]""", """[]""");
+        using var f = new TransferWriteFixture((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/problem+json")
+        }));
+        var request = TransferRequest(TransferWriteOperation.Create);
+        if (malformed)
+        {
+            var error = await Assert.ThrowsAsync<TransferWriteUncertainException>(() => TransferWrite(f, request));
+            Assert.Equal(TransferWriteFailureKind.InvalidResponse, error.Kind);
+        }
+        else
+        {
+            var error = await Assert.ThrowsAsync<TransferRequestException>(() => TransferWrite(f, request));
+            Assert.Equal("invalid_input", error.Code);
+            Assert.Equal("Idempotency-Key", error.Field);
+        }
+        Assert.Single(f.Requests);
     }
 
     [Theory]
@@ -129,12 +185,12 @@ public sealed partial class TransfersClientTests
     [InlineData(false)] [InlineData(true)]
     public async Task TransferWriteErrorsIncludingConflictKeep64KiBBoundary(bool chunked)
     {
-        foreach (var status in new[] { HttpStatusCode.Conflict, HttpStatusCode.Forbidden })
+        foreach (var status in new[] { HttpStatusCode.UnprocessableEntity, HttpStatusCode.Forbidden })
         foreach (var length in new[] { 65536, 65537 })
         {
-            var payload = JsonSerializer.Serialize(status == HttpStatusCode.Conflict ? TransferConflict("request_conflict", null) : (object)new { code = "forbidden" }, Web);
+            var payload = status == HttpStatusCode.UnprocessableEntity ? RequestConflictResponse.Body : JsonSerializer.Serialize(new { code = "forbidden" }, Web);
             var bytes = Encoding.UTF8.GetBytes(new string(' ', length - Encoding.UTF8.GetByteCount(payload)) + payload);
-            using var f = new TransferWriteFixture((_, _) => Task.FromResult(new HttpResponseMessage(status) { Content = chunked ? new StreamContent(new ChunkStream(bytes)) : new ByteArrayContent(bytes) }));
+            using var f = new TransferWriteFixture((_, _) => Task.FromResult(status == HttpStatusCode.UnprocessableEntity ? RequestConflictResponse.Create(chunked ? new StreamContent(new ChunkStream(bytes)) : new ByteArrayContent(bytes)) : new HttpResponseMessage(status) { Content = chunked ? new StreamContent(new ChunkStream(bytes)) : new ByteArrayContent(bytes) }));
             if (length == 65536) Assert.Equal(status, (await Assert.ThrowsAsync<TransferRequestException>(() => f.Api.DeleteTransferAsync(Ledger, TransferRequest(TransferWriteOperation.Delete)))).StatusCode);
             else Assert.Equal(TransferWriteFailureKind.InvalidResponse, (await Assert.ThrowsAsync<TransferWriteUncertainException>(() => f.Api.DeleteTransferAsync(Ledger, TransferRequest(TransferWriteOperation.Delete)))).Kind);
             Assert.Single(f.Requests);
