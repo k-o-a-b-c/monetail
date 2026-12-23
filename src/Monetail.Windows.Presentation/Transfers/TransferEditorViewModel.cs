@@ -246,9 +246,8 @@ public sealed partial class TransferEditorViewModel(
         people is not null && methods is not null &&
         TransferEditorRules.CanUse(Permissions, methods, id) &&
         methods.PaymentMethods.FirstOrDefault(payment => payment.PaymentMethodId == id) is { } payment &&
-        ValidityPeriod.Contains(day, payment.ValidFrom, payment.ValidTo) &&
         people.People.Any(person => person.PersonId == payment.OwnerPersonId &&
-            ValidityPeriod.Contains(day, person.ValidFrom, person.ValidTo));
+            PaymentMethodAvailability.IsActiveOn(day, (payment.ValidFrom, payment.ValidTo), (person.ValidFrom, person.ValidTo)));
 
     public TransferSavePreparation PrepareSave(bool reuse)
     {

@@ -22,7 +22,7 @@ public sealed partial class LedgerManagementService
         var people = await context.Set<LedgerPerson>().AsNoTracking().Where(row => row.LedgerId == ledger).ToDictionaryAsync(row => row.Id, token);
         var payment = await context.Set<LedgerPaymentMethod>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == input.PaymentMethodId, token) ?? throw Missing();
         if (!people.TryGetValue(payment.OwnerPersonId, out var owner)) throw Missing();
-        if (!ValidityPeriod.Contains(day, payment.ValidFrom, payment.ValidTo) || !ValidityPeriod.Contains(day, owner.ValidFrom, owner.ValidTo))
+        if (!PaymentMethodAvailability.IsActiveOn(day, (payment.ValidFrom, payment.ValidTo), (owner.ValidFrom, owner.ValidTo)))
             throw ReceiptMasterError("paymentMethodId", prior?.Root.PaymentMethodId == input.PaymentMethodId);
         var periods = await context.Set<TaxRateHistory>().AsNoTracking().Select(row => new TaxRatePeriod(row.TaxCategoryCode, row.ValidFrom, row.ValidTo, row.Rate)).ToArrayAsync(token);
         var master = new ReceiptMasterData(categories.ToDictionary(pair => pair.Key, pair => pair.Value.IncomeExpense), periods);
