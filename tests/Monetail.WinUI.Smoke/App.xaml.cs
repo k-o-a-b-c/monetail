@@ -42,9 +42,7 @@ public partial class App : Application
             if (capture)
                 Resources["ContentControlThemeFontFamily"] = new FontFamily("ms-appx:///Assets/PreviewFont.otf#Noto Sans CJK JP");
             // 単独の入力コントロール試験が自分のWindowを閉じても、最終Window閉鎖でアプリを早期終了させない。
-            window = new MainWindow();
-            ObserveDialogs((FrameworkElement)window.Content);
-            window.Activate();
+            window = WindowComposition.Open(beforeActivate: current => ObserveDialogs((FrameworkElement)current.Content));
             await Wait(() => ((FrameworkElement)window.Content).IsLoaded);
             SaveResult(false);
             foreach (var scenario in selected)

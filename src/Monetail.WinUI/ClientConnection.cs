@@ -1,6 +1,5 @@
 using Monetail.Windows.Authentication;
 using Monetail.Windows.Client.Transport;
-using Windows.System;
 
 namespace Monetail.WinUI;
 
@@ -8,22 +7,12 @@ namespace Monetail.WinUI;
 internal sealed class ClientConnection(AuthenticationConnection authentication, HttpClient http,
     Func<Uri, Task<bool>> openBrowser) : IDisposable
 {
-    internal static readonly AuthenticationApplication Application =
-        new("monetail-windows", "monetail-api", "Monetail", "Monetail.Windows.Authentication.v1");
-
     public AuthenticationConnection Authentication => authentication;
     public event Action<MonetailApiClient, Guid, long>? MastersChanged;
     public ApiEndpoint? Endpoint => authentication.Session?.Endpoint;
     public MonetailApiClient Api { get; private set; } = null!;
     public ClientSession Session => authentication.Session!;
     public Func<Uri, Task<bool>> OpenBrowser { get; } = openBrowser;
-
-    public static ClientConnection CreateDefault()
-    {
-        var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Monetail");
-        var http = AuthenticationConnection.CreateHttpClient();
-        return new(new AuthenticationConnection(Application, directory, http), http, async uri => await Launcher.LaunchUriAsync(uri));
-    }
 
     public bool LoadSettings()
     {

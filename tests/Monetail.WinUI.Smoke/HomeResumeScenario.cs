@@ -197,9 +197,8 @@ public partial class App
                 ?? throw new InvalidOperationException("終了時の復帰所有者がありません。");
             var closingNotice = Find<InfoBar>(root, "ErrorNotice");
             // 最終Windowを閉じても、後続の非同期終了確認とシナリオを継続する。
-            using var next = new SyntheticConnection();
-            var keeper = new MainWindow(next.CreateConnection());
-            keeper.Activate();
+            using var next = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
+            var keeper = WindowComposition.Open(next.CreateConnection);
             await Wait(() => ((FrameworkElement)keeper.Content).IsLoaded);
             window.Close();
             gate.SetResult(true);
@@ -207,7 +206,12 @@ public partial class App
             Check(scope.IsCancellationRequested && TransferRuntime("homeResume") is null &&
                 !closingNotice.IsOpen,
                 "Window終了で復帰を取り消し、終了後の非同期失敗を観測して旧表示を更新しない");
+            Check(fixture.HttpWasDisposed(), "閉じたWindowのHTTPクライアントだけが破棄される");
+
             window = keeper;
+            await StartSyntheticAsync();
+            Check(next.Requests.Contains("/auth/me") && Visible((FrameworkElement)keeper.Content, "HomePage"),
+                "一方のWindowを閉じても、もう一方の接続で本人と家計簿のホームを取得できる");
         }
     }
 }

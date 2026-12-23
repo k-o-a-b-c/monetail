@@ -23,6 +23,24 @@ public partial class App
                 $"通常起動の所属{count}件は件数にかかわらず家計簿を自動で開かず、0件は作成・1件以上は選択へ進む");
             if (count == 1)
             {
+                // 起動中の別Windowで想定外の例外が起きても、このWindowの接続はそのまま使える。
+                using var other = new SyntheticConnection(saved: true)
+                {
+                    ConnectionGate = new(TaskCreationOptions.RunContinuationsAsynchronously)
+                };
+                var failedWindow = WindowComposition.Open(other.CreateConnection);
+                var start = failedWindow.StartAsync();
+                await Wait(() => other.Requests.Contains("/auth/me"));
+                var failure = new NotSupportedException("合成の起動失敗");
+                other.ConnectionGate.SetException(failure);
+                try
+                {
+                    await start;
+                    throw new InvalidOperationException("予期しない起動失敗が通知されませんでした。");
+                }
+                catch (NotSupportedException error) when (ReferenceEquals(error, failure)) { }
+                Check(other.HttpWasDisposed(), "非同期起動失敗は元の例外を維持し、失敗したWindowの接続を破棄する");
+
                 var page = Find<Monetail.WinUI.Views.LedgerChoiceView>(root, "LedgerChoicePage");
                 var choices = Find<ListView>(page, "LedgerChoices");
                 var open = Find<Button>(page, "OpenLedgerButton");

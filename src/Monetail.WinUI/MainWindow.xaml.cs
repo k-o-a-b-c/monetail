@@ -9,12 +9,12 @@ namespace Monetail.WinUI;
 
 public sealed partial class MainWindow : Window
 {
-    public MainWindow()
-        : this(ClientConnection.CreateDefault()) { }
+    private readonly Action releaseWindowServices;
 
-    internal MainWindow(ClientConnection connection)
+    internal MainWindow(ClientConnection connection, Action releaseWindowServices)
     {
         this.connection = connection;
+        this.releaseWindowServices = releaseWindowServices;
         InitializeComponent();
         Title = "Monetail";
         SizeInitialWindow();
