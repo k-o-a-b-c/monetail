@@ -55,7 +55,7 @@ public static class ReceiptEndpoints
         }
         LedgerPayload.RequireEmptyQuery(http.Request.Query);
 
-        var json = await ReceiptPayload.ReadAsync(http);
+        var json = await LedgerPayload.ReadRootAsync(http);
         var result = await service.WriteReceiptAsync(ledger, id, json, actor, token);
         return Reply(http, ledgerId, result);
     }

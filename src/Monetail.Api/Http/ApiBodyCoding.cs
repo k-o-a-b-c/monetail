@@ -180,7 +180,7 @@ internal static class ApiBodyCoding
         }
     }
 
-    private static async Task ReadBoundedAsync(Stream source, MemoryStream destination, CancellationToken token)
+    internal static async Task ReadBoundedAsync(Stream source, MemoryStream destination, CancellationToken token)
     {
         var buffer = new byte[8192];
         while (true)

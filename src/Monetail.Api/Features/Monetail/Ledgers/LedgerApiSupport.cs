@@ -1,6 +1,8 @@
 using Monetail.Domain.Ledgers;
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Unicode;
+using Monetail.Api.Http;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;
@@ -46,6 +48,7 @@ public sealed class LedgerApiFilter(ILogger<LedgerApiFilter> logger) : IEndpoint
                 title: "入力内容を確認してください。", detail: error.Message);
         }
         catch (LedgerApiFault error) { return Results.Json(error.Body, statusCode: error.Status); }
+        catch (BadHttpRequestException error) { return Results.StatusCode(error.StatusCode); }
         catch (Exception error) when (error is DbUpdateException or SqliteException or InvalidOperationException)
         {
             logger.LogWarning("家計簿の保存処理に失敗しました。エラー種類={ErrorType}", error.GetType().Name);
@@ -65,17 +68,58 @@ public sealed class LedgerPayload(JsonElement root)
 
     public static async Task<LedgerPayload> ReadAsync(HttpContext http, params string[] allowed)
     {
+        var root = await ReadRootAsync(http);
+        if (root.ValueKind != JsonValueKind.Object) throw Bad("入力内容を確認してください。");
+        foreach (var property in root.EnumerateObject())
+            if (!allowed.Contains(property.Name, StringComparer.Ordinal))
+                throw Bad("入力項目を確認してください。");
+        return new(root);
+    }
+
+    // 文字コードとJSONの形式は、個別の業務値を読む前に本文全体で確認する。
+    internal static async Task<JsonElement> ReadRootAsync(HttpContext http)
+    {
+        using var body = new MemoryStream();
+        await ApiBodyCoding.ReadBoundedAsync(http.Request.Body, body, http.RequestAborted);
+        var bytes = body.GetBuffer().AsMemory(0, (int)body.Length);
+        var parameters = http.Request.GetTypedHeaders().ContentType?.Parameters;
+        if (parameters?.Any(parameter => parameter.Name.Equals("charset", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(parameter.Value.ToString().Trim('"'), "utf-8", StringComparison.OrdinalIgnoreCase)) == true ||
+            bytes.Span.StartsWith("\uFEFF"u8) || !Utf8.IsValid(bytes.Span))
+            throw Bad("入力内容を確認してください。");
+
         try
         {
-            var root = await http.Request.ReadFromJsonAsync<JsonElement>(http.RequestAborted);
-            if (root.ValueKind != JsonValueKind.Object) throw Bad("入力内容を確認してください。");
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var property in root.EnumerateObject())
-                if (!allowed.Contains(property.Name, StringComparer.Ordinal) || !seen.Add(property.Name))
-                    throw Bad("入力項目を確認してください。");
-            return new(root);
+            using var document = JsonDocument.Parse(bytes, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            ValidateStrings(document.RootElement);
+            return document.RootElement.Clone();
         }
-        catch (JsonException) { throw Bad("入力内容を確認してください。"); }
+        catch (Exception error) when (error is JsonException or InvalidOperationException)
+        {
+            throw Bad("入力内容を確認してください。");
+        }
+    }
+
+    private static void ValidateStrings(JsonElement element)
+    {
+        // 標準JSONの文字列展開で、不正なサロゲート等を未使用の値も含めて拒否する。
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                foreach (var property in element.EnumerateObject())
+                {
+                    _ = property.Name;
+                    ValidateStrings(property.Value);
+                }
+                break;
+            case JsonValueKind.Array:
+                foreach (var item in element.EnumerateArray())
+                    ValidateStrings(item);
+                break;
+            case JsonValueKind.String:
+                _ = element.GetString();
+                break;
+        }
     }
 
     public bool Has(string name) => root.TryGetProperty(name, out _);
@@ -150,6 +194,12 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
 
     internal async Task RequireLedgerWriterAsync(Guid ledger, CurrentSession actor, CancellationToken token) =>
         await RequireMemberAsync(ledger, actor, member => member.Role is LedgerRole.Admin or LedgerRole.Editor, token);
+
+    internal async Task RequireLedgerAdminAsync(Guid ledger, CurrentSession actor, CancellationToken token) =>
+        await RequireMemberAsync(ledger, actor, member => member.Role == LedgerRole.Admin, token);
+
+    internal async Task RequireLedgerParticipantAsync(Guid ledger, CurrentSession actor, CancellationToken token) =>
+        await RequireMemberAsync(ledger, actor, _ => true, token);
 
     private async Task<LedgerMember> RequireMemberAsync(Guid ledgerId, CurrentSession actor, Func<LedgerMember, bool> permission, CancellationToken token)
     {

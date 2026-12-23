@@ -18,6 +18,69 @@ namespace Monetail.Api.Tests;
 /// <summary>実HTTPと隔離SQLiteで、人物・参加者・招待の権限と保存の原子性を確認する。</summary>
 public sealed class LedgerManagementTests
 {
+    [Theory]
+    [InlineData("Viewer", true)]
+    [InlineData("Viewer", false)]
+    public async Task ManagementWriteParticipationAndBasicRolePrecedeMalformedJson(string role, bool member)
+    {
+        await using var f = await RecordApiFixture.Create();
+        if (member)
+            f.Role(role);
+        else
+            f.App.Database.Execute("DELETE FROM ledger_members");
+        var root = $"/ledgers/{f.Ledger}";
+        var before = f.Snapshot();
+        foreach (var (method, target) in new[]
+        {
+            (HttpMethod.Post, "/categories"),
+            (HttpMethod.Put, "/categories/order"),
+            (HttpMethod.Patch, $"/categories/{f.Category}"),
+            (HttpMethod.Post, "/payment-methods"),
+            (HttpMethod.Put, "/payment-methods/order"),
+            (HttpMethod.Patch, $"/payment-methods/{f.Payment}"),
+            (HttpMethod.Post, "/people"),
+            (HttpMethod.Put, "/people/order"),
+            (HttpMethod.Patch, $"/people/{f.Other}"),
+            (HttpMethod.Patch, $"/members/{f.App.UserId}"),
+            (HttpMethod.Post, "/invitations")
+        })
+        {
+            using var request = new HttpRequestMessage(method, root + target)
+            {
+                Content = new StringContent("{", Encoding.UTF8, "application/json")
+            };
+            using var response = await f.Client.SendAsync(request);
+            var expected = !member ? 404 : target == $"/people/{f.Other}" ? 400 : 403;
+            Assert.Equal(expected, (int)response.StatusCode);
+            Assert.Equal(before, f.Snapshot());
+        }
+    }
+
+    [Theory]
+    [InlineData(401)]
+    [InlineData(403)]
+    [InlineData(404)]
+    public async Task ManagementAuthorizationPrecedesJsonKeysAndCharset(int expected)
+    {
+        await using var f = await RecordApiFixture.Create();
+        if (expected == 403)
+            f.Role("Viewer");
+        else if (expected == 404)
+            f.App.Database.Execute("DELETE FROM ledger_members");
+        using var anonymous = f.App.Client();
+        var client = expected == 401 ? anonymous : f.Client;
+        var path = $"/ledgers/{f.Ledger}/people";
+        var before = f.Snapshot();
+        foreach (var (json, charset) in new[] { ("{", "utf-8"), ("{\"unknown\":true}", "utf-8"), ("{}", "utf-16") })
+        {
+            using var content = new ByteArrayContent(Encoding.UTF8.GetBytes(json));
+            content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json") { CharSet = charset };
+            using var response = await client.PostAsync(path, content);
+            Assert.Equal(expected, (int)response.StatusCode);
+            Assert.Equal(before, f.Snapshot());
+        }
+    }
+
     [Fact]
     public async Task PersonReplaySurvivesRenameAndDeletionWithoutRecreation()
     {
