@@ -60,15 +60,24 @@ public sealed partial class ReceiptEditorStateTests
     [InlineData("Fixed")] [InlineData("Variable")] [InlineData("Excluded")]
     public void ExpenseCategoryAllowsAllThreeExpenseTypes(string expense)
     {
-        var state = New(); state.AddCategory(Category); state.Draft!.UnitPrice = 1; state.Draft.ExpenseType = Enum.Parse<ExpenseType>(expense);
-        state.ApplyDraft(); Assert.Equal(Enum.Parse<ExpenseType>(expense), state.Groups.Single().Details.Single().Values.ExpenseType);
+        var state = New();
+        state.AddCategory(Category);
+        Fill(state, price: 1);
+        state.Draft!.ExpenseType = Enum.Parse<ExpenseType>(expense);
+        state.ApplyDraft();
+        Assert.Equal(Enum.Parse<ExpenseType>(expense), state.Groups.Single().Details.Single().Values.ExpenseType);
     }
     [Theory]
     [InlineData("Fixed")] [InlineData("Variable")]
     public void IncomeStillRejectsNonExcludedWithoutMutatingRows(string expense)
     {
-        var state = New(); state.AddCategory(OtherCategory); state.Draft!.UnitPrice = 1; state.Draft.ExpenseType = Enum.Parse<ExpenseType>(expense);
-        Assert.Throws<ReceiptInputException>(() => state.ApplyDraft()); Assert.Empty(state.Groups.Single().Details);
+        var state = New();
+        state.AddCategory(OtherCategory);
+        Fill(state, price: 1);
+        state.Draft!.ExpenseType = Enum.Parse<ExpenseType>(expense);
+        var error = Assert.Throws<ReceiptInputException>(state.ApplyDraft);
+        Assert.Equal("detailDraft.expenseType", error.Field);
+        Assert.Empty(state.Groups.Single().Details);
         Assert.Equal(expense, state.Draft.ExpenseType?.ToString());
     }
 }

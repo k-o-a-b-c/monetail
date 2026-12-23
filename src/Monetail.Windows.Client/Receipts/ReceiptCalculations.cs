@@ -28,20 +28,38 @@ public static class ReceiptCalculations
     }
 
     /// <summary>表示専用。反映済み明細だけをコピーし、未反映フォームは読取/適用/破棄しない。</summary>
-    public static ReceiptCalculationInput FromApplied(ReceiptEditorState editor)
+    public static ReceiptCalculationInput FromApplied(ReceiptEditorState editor, bool validateEditText = false)
     {
         ArgumentNullException.ThrowIfNull(editor);
+        string? Text(string? value, string field, string label, bool required = false) =>
+            validateEditText ? ReceiptWriteRequest.NormalizeText(value, field, required, label) : value;
+
         var header = editor.Header;
-        return new(Required(header.TransactionAt, "transactionAt"), header.ShopName, header.ShopLocation,
+        var at = Required(header.TransactionAt, "transactionAt");
+        var shop = Text(header.ShopName, "shopName", "店名", required: true)!;
+        var location = Text(header.ShopLocation, "shopLocation", "所在地");
+        _ = Text(header.Memo, "memo", "レシートメモ");
+        return new(at, shop, location,
             Required(header.TaxInclusionMode, "taxInclusionMode"), header.TaxRoundingMode ?? (TaxRoundingMode)(-1), header.RecurrenceInterval, header.RecurrenceUnit,
-            editor.Groups.Select((group, i) => new ReceiptCalculationGroup(group.CategoryId, group.Details.Select((row, j) =>
+            editor.Groups.Select((group, i) =>
             {
-                var value = row.Values; var path = $"groups[{i}].details[{j}]";
-                if (!value.Tax.IsSelected) throw new ReceiptInputException(path + ".taxRate", "税率を選択してください。");
-                return new ReceiptCalculationDetail(value.Name, Required(value.UnitPrice, path + ".unitPrice"), Required(value.Quantity, path + ".quantity"),
-                    Required(value.DiscountAmount, path + ".discountAmount"), Required(value.DiscountRate, path + ".discountRate"),
-                    value.Tax.Rate, value.ExpenseType ?? (ExpenseType)(-1), value.OccurrenceType ?? (OccurrenceType)(-1), group.Order(j, group.IsOriginalOrder));
-            }).ToArray())).ToArray());
+                var groupPath = $"groups[{i}]";
+                _ = Text(group.Memo, groupPath + ".memo", "科目メモ");
+                var originalOrder = group.IsOriginalOrder;
+                var details = group.Details.Select((row, j) =>
+                {
+                    var value = row.Values;
+                    var path = $"{groupPath}.details[{j}]";
+                    if (!value.Tax.IsSelected)
+                        throw new ReceiptInputException(path + ".taxRate", "税率を選択してください。");
+                    var name = Text(value.Name, path + ".name", "品名", required: true)!;
+                    _ = Text(value.Memo, path + ".memo", "明細メモ");
+                    return new ReceiptCalculationDetail(name, Required(value.UnitPrice, path + ".unitPrice"), Required(value.Quantity, path + ".quantity"),
+                        Required(value.DiscountAmount, path + ".discountAmount"), Required(value.DiscountRate, path + ".discountRate"),
+                        value.Tax.Rate, value.ExpenseType ?? (ExpenseType)(-1), value.OccurrenceType ?? (OccurrenceType)(-1), group.Order(j, originalOrder));
+                }).ToArray();
+                return new ReceiptCalculationGroup(group.CategoryId, details);
+            }).ToArray());
     }
     private static T Required<T>(T? value, string field) where T : struct => value ?? throw new ReceiptInputException(field, "入力してください。");
 }

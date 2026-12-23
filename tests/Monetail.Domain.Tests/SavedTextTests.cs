@@ -12,6 +12,12 @@ public sealed class SavedTextTests
         Assert.Equal("ＡBCDEF  ｶ\té", normalized);
     }
 
+    [Fact]
+    public void NormalizeRejectsNullRatherThanTreatingItAsEmpty()
+    {
+        Assert.Throws<ArgumentNullException>(() => SavedText.Normalize(null!));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

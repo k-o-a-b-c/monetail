@@ -12,6 +12,8 @@ public sealed partial class ReceiptEditorViewModel
     {
         get; private set;
     }
+    // 認証待ち等による一時的な入力禁止とは区別し、閲覧として開いた保存値は再検証しない。
+    private bool viewingSavedReceipt;
     public static async Task<ReceiptEditorViewModel> OpenAsync(RecordEditorContext context, Guid? id, CancellationToken token)
     {
         var initial = new ReceiptHeaderDraft
@@ -43,6 +45,7 @@ public sealed partial class ReceiptEditorViewModel
             Context = context
         };
         model.RefreshPermissions(context.Api.CachedPayments(ledger));
+        model.viewingSavedReceipt = info is not null && model.permissionLost;
         return model;
     }
 }

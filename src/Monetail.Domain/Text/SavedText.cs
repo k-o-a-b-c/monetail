@@ -5,8 +5,12 @@ public static class SavedText
 {
     public const int MaxLength = 100;
 
-    public static string Normalize(string value) =>
-        string.Concat(value.Where(character => character is not ('\r' or '\n' or '\v' or '\f' or '\u0085' or '\u2028' or '\u2029'))).Trim();
+    public static string Normalize(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        // ReplaceLineEndingsの対象外である垂直タブもDEC-383の改行に含む。
+        return value.ReplaceLineEndings("").Replace("\v", "").Trim();
+    }
 
     public static bool TryNormalize(string? value, bool required, out string? normalized)
     {

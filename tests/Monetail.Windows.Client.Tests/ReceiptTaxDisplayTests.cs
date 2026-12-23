@@ -63,6 +63,106 @@ public sealed partial class ReceiptEditorStateTests
         Assert.Equal(before.Amounts!.TotalAmount, after.Amounts!.TotalAmount); Assert.Same(draft, editor.Draft);
         Assert.Equal(snapshot, JsonSerializer.Serialize(editor.Groups)); Assert.Equal(key, editor.SelectedGroupKey); Assert.True(editor.HasUnappliedChanges);
     }
+    [Fact]
+    public async Task FormalDisplayAndWriteUseTheSameTextWithoutChangingInput()
+    {
+        var editor = New();
+        var text = new string('地', 100);
+        var entered = " " + text + " ";
+        editor.Header.ShopName = entered;
+        editor.Header.ShopLocation = entered;
+        editor.AddCategory(Category);
+        Fill(editor, entered);
+        editor.Draft!.Tax = ReceiptTaxSelection.Exempt;
+        editor.ApplyDraft();
+
+        var display = ReceiptCalculationDisplay.Evaluate(editor, History(), TaxDay, true);
+        Assert.Equal(100, display.Amounts!.TotalAmount);
+        var snapshot = editor.PrepareSave(ReceiptSaveKind.Register).Snapshot;
+        var request = ReceiptWriteRequest.Create(Guid.NewGuid(), snapshot);
+        using var content = request.Content();
+        using var body = JsonDocument.Parse(await content.ReadAsStringAsync());
+        Assert.Equal(text, body.RootElement.GetProperty("shopName").GetString());
+        Assert.Equal(text, body.RootElement.GetProperty("shopLocation").GetString());
+        Assert.Equal(text, body.RootElement.GetProperty("groups")[0].GetProperty("details")[0].GetProperty("name").GetString());
+        Assert.Equal(entered, editor.Header.ShopName);
+        Assert.Equal(entered, editor.Header.ShopLocation);
+        Assert.Equal(entered, editor.Groups[0].Details[0].Values.Name);
+    }
+
+    [Theory]
+    [InlineData("shopName")]
+    [InlineData("shopLocation")]
+    [InlineData("memo")]
+    [InlineData("groups[0].memo")]
+    [InlineData("groups[0].details[0].name")]
+    [InlineData("groups[0].details[0].memo")]
+    public void InvalidAppliedTextIdentifiesTheSameFieldForFormalDisplayAndWrite(string field)
+    {
+        var text = field is "shopName" or "groups[0].details[0].name" ? " \v　" : new string('あ', 101);
+        var saved = Saved();
+        var group = saved.Groups[0];
+        var detail = group.Details[0];
+        detail = field switch
+        {
+            "groups[0].details[0].name" => detail with { Name = text },
+            "groups[0].details[0].memo" => detail with { Memo = text },
+            _ => detail
+        };
+        group = group with { Memo = field == "groups[0].memo" ? text : group.Memo, Details = [detail] };
+        saved = saved with
+        {
+            ShopName = field == "shopName" ? text : saved.ShopName,
+            ShopLocation = field == "shopLocation" ? text : saved.ShopLocation,
+            Memo = field == "memo" ? text : saved.Memo,
+            Groups = [group]
+        };
+        var editor = ReceiptEditorState.Edit(saved, Defaults);
+        var result = ReceiptCalculationDisplay.Evaluate(editor, History(), TaxDay, true);
+        Assert.Equal(field, result.Field);
+        Assert.Null(result.Amounts);
+        Assert.Empty(result.Groups);
+        Assert.Empty(result.Details);
+        var error = Assert.Throws<ReceiptInputException>(() =>
+            ReceiptWriteRequest.Update(Guid.NewGuid(), saved.ReceiptId, saved.Revision, editor.PrepareSave(ReceiptSaveKind.Update).Snapshot));
+        Assert.Equal(field, error.Field);
+        Assert.False(editor.NeedsLeaveConfirmation);
+    }
+
+    [Fact]
+    public void ViewingSavedTextDoesNotApplyWriteValidation()
+    {
+        var saved = Saved() with { ShopName = " " };
+        var editor = ReceiptEditorState.Edit(saved, Defaults);
+        var history = History(new TaxRateInfo("Standard", TaxDay, TaxDay, 0), new("ReducedFood", TaxDay, TaxDay, 8));
+        var result = ReceiptCalculationDisplay.Evaluate(editor, history, TaxDay, true, viewingSavedReceipt: true);
+        Assert.Equal(ReceiptCalculations.CalculateApplied(editor).TotalAmount, result.Amounts!.TotalAmount);
+        Assert.Equal(" ", editor.Header.ShopName);
+        Assert.False(editor.NeedsLeaveConfirmation);
+    }
+
+    [Theory]
+    [InlineData("name")]
+    [InlineData("memo")]
+    public void InvalidDraftTextDoesNotChangeAppliedAmountOrDiscardInput(string field)
+    {
+        var editor = AppliedTaxes((100, null));
+        Fill(editor);
+        if (field == "name")
+            editor.Draft!.Name = " \r\n ";
+        else
+            editor.Draft!.Memo = new string('あ', 101);
+
+        var draft = editor.Draft;
+        var error = Assert.Throws<ReceiptInputException>(editor.ApplyDraft);
+        Assert.Equal("detailDraft." + field, error.Field);
+        Assert.Equal(field == "name" ? "品名を入力してください。" : "明細メモは100文字以内で入力してください。", error.Message);
+        Assert.Same(draft, editor.Draft);
+        Assert.True(editor.HasUnappliedChanges);
+        Assert.Single(editor.Groups[0].Details);
+        Assert.Equal(100, ReceiptCalculationDisplay.Evaluate(editor, History(), TaxDay, true).Amounts!.TotalAmount);
+    }
+
     private static ReceiptEditorState AppliedTaxes(params (int Price, decimal? Tax)[] rows)
     {
         var editor = New(); editor.AddCategory(Category);
