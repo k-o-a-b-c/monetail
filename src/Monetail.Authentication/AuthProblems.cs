@@ -26,8 +26,8 @@ internal static class AuthText
     internal static string? Normalize(string? value)
     {
         if (value is null) return null;
-        var normalized = string.Concat(value.Where(character =>
-            character is not ('\r' or '\n' or '\v' or '\f' or '\u0085' or '\u2028' or '\u2029'))).Trim();
+        // DEC-383の改行のうち、標準のReplaceLineEndingsが扱わない垂直タブも除去する。
+        var normalized = value.ReplaceLineEndings("").Replace("\v", "").Trim();
         return normalized.Length == 0 ? null : normalized;
     }
 }

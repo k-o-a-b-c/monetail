@@ -27,7 +27,7 @@ public sealed class SelfRegistrationTests
         await using var app = await CreateAsync();
         using var client = app.Client();
         var before = app.Database.Snapshot();
-        var options = await BeginAsync(client, "  表示名  ");
+        var options = await BeginAsync(client, "　表\r\n\v\f示\u0085\u2028\u2029名\t ");
         Assert.Equal(before, app.Database.Snapshot());
         Assert.Equal("表示名", options.GetProperty("user").GetProperty("displayName").GetString());
         var storedId = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(options.GetProperty("user").GetProperty("id").GetString()!));
