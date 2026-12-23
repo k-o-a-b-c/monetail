@@ -21,6 +21,13 @@ public static class PersonShareAmount
         return total;
     }
 
+    /// <summary>全科目の未丸め参考額を足し、最後に一度だけ円に丸めて範囲を判定する。</summary>
+    public static long? TotalForReport(IEnumerable<decimal> unroundedGroupAmounts)
+    {
+        var rounded = RoundForDisplay(unroundedGroupAmounts.Sum());
+        return rounded < long.MinValue || rounded > long.MaxValue ? null : (long)rounded;
+    }
+
     /// <summary>表示する集計範囲の未丸め値をすべて足した後で一度だけ適用する。</summary>
     public static decimal RoundForDisplay(decimal unroundedTotal) =>
         decimal.Round(unroundedTotal, 0, MidpointRounding.AwayFromZero);

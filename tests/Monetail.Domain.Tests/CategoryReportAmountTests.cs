@@ -69,6 +69,43 @@ public sealed class CategoryReportAmountTests
     }
 
     [Fact]
+    public void AllCategoriesAddSignedReceiptGroupsWithoutRecomputingTax()
+    {
+        long Group(decimal net, decimal? rate) =>
+            CategoryReportAmount.ForReceiptGroup(TaxInclusionMode.Exclusive, TaxRoundingMode.Floor, [(net, rate)]);
+
+        Assert.Equal(-15L, CategoryReportAmount.Total([Group(-20, null), Group(5, null)]));
+        Assert.Equal(40L, CategoryReportAmount.Total([Group(19, 10), Group(19, 10)]));
+        long[] categoryAboveRange = [long.MaxValue, 1];
+        Assert.Null(CategoryReportAmount.Total(categoryAboveRange));
+        Assert.Equal(long.MaxValue, CategoryReportAmount.Total(categoryAboveRange.Append(-1L)));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void AllCategoriesRoundOnePersonSharesAfterAddingThem(int sign)
+    {
+        var a = Guid.NewGuid();
+        IReadOnlySet<Guid> people = new HashSet<Guid> { a, Guid.NewGuid() };
+        var share = PersonShareAmount.CalculateUnroundedGroup(a, TaxInclusionMode.Inclusive, [(sign, null, people)]);
+        Assert.Equal((decimal)sign, PersonShareAmount.RoundForDisplay(share));
+        Assert.Equal((long)sign, PersonShareAmount.TotalForReport([share, share]));
+    }
+
+    [Fact]
+    public void OnePersonReportTestsRangeAfterSummationAndRounding()
+    {
+        Assert.Equal(0L, PersonShareAmount.TotalForReport([]));
+        Assert.Equal(0L, PersonShareAmount.TotalForReport([1.5m, -1.5m]));
+        Assert.Equal(long.MaxValue, PersonShareAmount.TotalForReport([long.MaxValue, 0.49m]));
+        Assert.Equal(long.MinValue, PersonShareAmount.TotalForReport([long.MinValue, -0.49m]));
+        Assert.Null(PersonShareAmount.TotalForReport([long.MaxValue, 0.5m]));
+        Assert.Null(PersonShareAmount.TotalForReport([long.MinValue, -0.5m]));
+        Assert.Equal(long.MaxValue, PersonShareAmount.TotalForReport([long.MaxValue, 1m, -1m]));
+    }
+
+    [Fact]
     public void RangeDependsOnFinalPeriodTotalNotInputOrder()
     {
         Assert.Equal(0L, CategoryReportAmount.Total([]));
