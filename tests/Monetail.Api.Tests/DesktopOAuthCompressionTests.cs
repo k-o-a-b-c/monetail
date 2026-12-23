@@ -356,6 +356,16 @@ public partial class DesktopOAuthTests
             Assert.Equal(await normal.Content.ReadAsStringAsync(), await plain.Content.ReadAsStringAsync());
         }
 
+        var missingPeople = $"/ledgers/{missing:D}/people";
+        using var plainError = await SendBodyCodingAsync(native, HttpMethod.Get, missingPeople, "identity");
+        using var compressedError = await SendBodyCodingAsync(native, HttpMethod.Get, missingPeople, "zstd");
+        Assert.Equal(HttpStatusCode.NotFound, compressedError.StatusCode);
+        Assert.Equal(plainError.Content.Headers.ContentType, compressedError.Content.Headers.ContentType);
+        Assert.Equal("zstd", Assert.Single(compressedError.Content.Headers.ContentEncoding));
+        await using var decoded = new ZstandardStream(await compressedError.Content.ReadAsStreamAsync(), CompressionMode.Decompress);
+        using var reader = new StreamReader(decoded);
+        Assert.Equal(await plainError.Content.ReadAsStringAsync(), await reader.ReadToEndAsync());
+
         using var emptyNotFound = await SendBodyCodingAsync(native, HttpMethod.Get, $"/ledgers/{missing:D}", "*;q=0");
         await AssertEmptyStatusAsync(emptyNotFound, 404);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
