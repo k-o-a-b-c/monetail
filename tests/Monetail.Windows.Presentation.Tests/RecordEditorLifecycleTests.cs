@@ -69,6 +69,38 @@ public sealed class RecordEditorLifecycleTests
         Assert.Empty(f.Reads);
     }
 
+    [Fact]
+    public async Task MalformedDeleteExtensionKeepsRevisionAndRequestIdUntilExplicitRetry()
+    {
+        using var f = new Fixture();
+        f.Write = _ => f.Writes.Count == 1
+            ? new(HttpStatusCode.BadRequest)
+            {
+                Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input","status":400,"title":"入力不正","detail":"版が不正です。","errors":{"revision":["invalid"]},"extension":{"items":["\uD800"]}}""",
+                    System.Text.Encoding.UTF8, "application/problem+json")
+            }
+            : new(HttpStatusCode.NoContent);
+        var model = f.Transfer();
+        model.PrepareDeleteWrite(f.Context.LedgerId);
+        var request = Assert.IsType<TransferWriteRequest>(model.PendingRequest);
+
+        Assert.Null((await model.SendPendingAsync()).Completion);
+        Assert.Same(request, model.PendingRequest);
+        Assert.True(model.HasUnknownWrite);
+        Assert.True(model.CanRetryPendingWrite);
+        Assert.False(model.DeleteCommand.CanExecute(null));
+        var firstWrite = Assert.Single(f.Writes);
+        Assert.Equal($"?revision={request.Revision:D}\n\"{request.RequestId:D}\"", firstWrite);
+        Assert.Empty(f.Reads);
+
+        var retry = await model.SendPendingAsync();
+        Assert.Same(request, retry.Completion!.Request);
+        Assert.Equal(2, f.Writes.Count);
+        Assert.Equal(firstWrite, f.Writes[1]);
+        Assert.Null(model.PendingRequest);
+        Assert.Empty(f.Reads);
+    }
+
     [Theory]
     [InlineData("revision_conflict")]
     [InlineData("request_conflict")]

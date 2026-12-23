@@ -78,7 +78,7 @@ public sealed partial class TransfersClientTests
     {
         using var fixture = new TransferWriteFixture((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
         {
-            Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input","status":400,"title":"入力不正","detail":"版が不正です。","errors":{"revision":["invalid"]}}""",
+            Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input","status":400,"title":"入力不正","detail":"版が不正です。","errors":{"revision":["invalid"]},"extension":{"items":[{"name":"正常"}]}}""",
                 System.Text.Encoding.UTF8, "application/problem+json")
         }));
         var exception = await Assert.ThrowsAsync<TransferRequestException>(() => TransferWrite(fixture, TransferRequest(TransferWriteOperation.Delete)));
@@ -103,6 +103,9 @@ public sealed partial class TransfersClientTests
     [InlineData("null-type")]
     [InlineData("bad-message-unicode")]
     [InlineData("bad-key-unicode")]
+    [InlineData("bad-extension-value")]
+    [InlineData("bad-extension-key")]
+    [InlineData("bad-extension-utf8")]
     public async Task InvalidDeleteValidationProblemRetainsUncertainResult(string kind)
     {
         var body = """{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input","status":400,"title":"入力不正","detail":"版が不正です。","errors":{"revision":["invalid"]}}""";
@@ -122,6 +125,9 @@ public sealed partial class TransfersClientTests
             "null-type" => body.Replace("\"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input\"", "null"),
             "bad-message-unicode" => body.Replace("""["invalid"]""", """["\uD800"]"""),
             "bad-key-unicode" => body.Replace("""{"revision":["invalid"]}""", """{"\uD800":["invalid"]}"""),
+            "bad-extension-value" => body[..^1] + ""","extension":{"items":[{"name":"\uD800"}]}}""",
+            "bad-extension-key" => body[..^1] + ""","extension":[{"\uD800":"value"}]}""",
+            "bad-extension-utf8" => body[..^1] + ""","extension":{"items":["!"]}}""",
             _ => body
         };
         using var fixture = new TransferWriteFixture((_, _) =>
@@ -132,6 +138,14 @@ public sealed partial class TransfersClientTests
                     kind is "media" or "unknown-type" or "null-type" ? "application/json" : "application/problem+json")
             };
             if (kind == "charset") response.Content.Headers.ContentType!.CharSet = "utf-16";
+            if (kind == "bad-extension-utf8")
+            {
+                var bytes = System.Text.Encoding.UTF8.GetBytes(body);
+                bytes[Array.IndexOf(bytes, (byte)'!')] = 0xff;
+                response.Content.Dispose();
+                response.Content = new ByteArrayContent(bytes);
+                response.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/problem+json");
+            }
             return Task.FromResult(response);
         });
         var exception = await Assert.ThrowsAsync<TransferWriteUncertainException>(() => TransferWrite(fixture, TransferRequest(TransferWriteOperation.Delete)));

@@ -12,14 +12,16 @@ public sealed partial class TransferDeleteApiTests
     [InlineData("revision", "?revision=")]
     [InlineData("revision", "?revision=invalid")]
     [InlineData("revision", "?revision=00000000-0000-0000-0000-000000000000")]
-    [InlineData("revision", "?revision=bad&Revision=bad")]
+    [InlineData("revision", "?revision={valid}&Revision={valid}")]
     [InlineData("unexpected", "?unexpected=1")]
     public async Task TransferDeleteRejectsInvalidQuery(string field, string query)
     {
         await using var f = await RecordApiFixture.Create();
         var path = await CreateTransfer(f, TransferInput(f));
         var input = await TransferDeleteInput(f, path);
-        if (field == "unexpected") query += "&revision=" + input["revision"]!.GetValue<string>();
+        var revision = input["revision"]!.GetValue<string>();
+        query = query.Replace("{valid}", revision);
+        if (field == "unexpected") query += "&revision=" + revision;
         using var request = new HttpRequestMessage(HttpMethod.Delete, path + query);
         request.Headers.TryAddWithoutValidation("Idempotency-Key", "\"" + input["requestId"]!.GetValue<string>() + "\"");
         var before = f.Snapshot();

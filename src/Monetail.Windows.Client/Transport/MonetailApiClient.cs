@@ -147,14 +147,14 @@ public sealed partial class MonetailApiClient : IDisposable
                 !value.TryGetInt32(out var number) || number != 400 ||
                 !root.TryGetProperty("errors", out var errors) || errors.ValueKind != JsonValueKind.Object)
                 throw new ApiConnectionException();
+            ValidateStrings(root);
             string? field = null;
             foreach (var error in errors.EnumerateObject())
             {
                 if (error.Value.ValueKind != JsonValueKind.Array || error.Value.GetArrayLength() == 0 ||
-                    error.Value.EnumerateArray().Any(message => message.ValueKind != JsonValueKind.String || message.GetString() is null))
+                    error.Value.EnumerateArray().Any(message => message.ValueKind != JsonValueKind.String))
                     throw new ApiConnectionException();
-                var name = error.Name;
-                field ??= name;
+                field ??= error.Name;
             }
             return field ?? throw new ApiConnectionException();
         }
@@ -162,6 +162,28 @@ public sealed partial class MonetailApiClient : IDisposable
         {
             // JSON文字列の不正UTF-8や不正なサロゲートは、標準パーサーの文字列変換時にも判明する。
             throw new ApiConnectionException();
+        }
+
+        // JsonDocumentは遅延デコードする。未知の拡張も含め、同じ文書の全キーと文字列を検証する。
+        static void ValidateStrings(JsonElement element)
+        {
+            switch (element.ValueKind)
+            {
+                case JsonValueKind.Object:
+                    foreach (var property in element.EnumerateObject())
+                    {
+                        _ = property.Name;
+                        ValidateStrings(property.Value);
+                    }
+                    break;
+                case JsonValueKind.Array:
+                    foreach (var item in element.EnumerateArray())
+                        ValidateStrings(item);
+                    break;
+                case JsonValueKind.String:
+                    _ = element.GetString();
+                    break;
+            }
         }
     }
 
