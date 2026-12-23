@@ -51,7 +51,7 @@ public sealed partial class LedgerManagementService
             }
             if (old is not null && old.Root.Revision != input.Revision)
                 throw await ReceiptConflictAsync(old, owners, actor, token);
-            var amounts = (await ValidateReceiptMastersAsync(ledger, input, calculation, old, parsed, calculate: true, token))!;
+            var amounts = (await ValidateReceiptMastersAsync(ledger, input, old, parsed, calculate: true, token))!;
             ValidateReceiptIds(input, old);
             var inclusion = parsed.TaxInclusionMode;
             var rounding = parsed.TaxRoundingMode;
@@ -106,7 +106,7 @@ public sealed partial class LedgerManagementService
             }
             // 記録INSERTのトリガー等を含め、確定前にも最新マスタ・本人対応を照合する。
             await ReceiptPaymentAccessAsync(ledger, input.PaymentMethodId, owners, actor, token);
-            await ValidateReceiptMastersAsync(ledger, input, calculation, old, parsed, calculate: false, token);
+            await ValidateReceiptMastersAsync(ledger, input, old, parsed, calculate: false, token);
             return new ReceiptWriteResult(id is null ? 201 : 204, key);
         }, token);
     }

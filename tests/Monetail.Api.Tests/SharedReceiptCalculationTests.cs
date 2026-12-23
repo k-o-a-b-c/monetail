@@ -1,4 +1,3 @@
-using ReceiptValidation = Monetail.Api.Features.Monetail.Receipts.ReceiptValidation;
 using Monetail.Domain.Receipts;
 using Monetail.Domain.Masters;
 using System.Text.Json;
@@ -31,20 +30,26 @@ public sealed class SharedReceiptCalculationTests
     [InlineData("tax", "groups[0].details[0].taxRate", "取引日に適用される税率を選択してください。")]
     [InlineData("income", "groups[0].details[0].expenseType", "収入科目の費用区分は対象外を指定してください。")]
     [InlineData("expense", "groups[0].details[0].expenseType", "費用区分を指定してください。")]
-    public void MasterAndBasicChecksKeepOriginalErrorPriorityAndMessages(string kind, string field, string message)
+    public void BasicAndMasterChecksKeepTheirFieldPathsAndMessages(string kind, string field, string message)
     {
-        var line = Detail(100) with { OccurrenceType = (OccurrenceType)(-1) };
-        if (kind is "quantity" or "tax") line = line with { TaxRate = 9m, ExpenseType = (ExpenseType)(-1) };
-        if (kind == "quantity") line = line with { Quantity = 0 };
-        if (kind == "expense") line = line with { ExpenseType = (ExpenseType)(-1) };
+        var line = kind switch
+        {
+            "quantity" => Detail(100) with { Quantity = 0, OccurrenceType = (OccurrenceType)(-1) },
+            "tax" => Detail(100) with { TaxRate = 9m },
+            "expense" => Detail(100) with { ExpenseType = (ExpenseType)(-1) },
+            _ => Detail(100)
+        };
         var input = Input(Group(line));
-        var categories = new Dictionary<Guid, IncomeExpenseKind> { [Category] = kind == "income" ? IncomeExpenseKind.Income : IncomeExpenseKind.Expense };
-        if (kind is "header" or "category") { categories.Clear(); input = input with { Groups = [new(Category, [])] }; }
-        if (kind == "header") input = input with { TransactionAt = ReadTransactionAt("invalid") };
+        var categories = new Dictionary<Guid, IncomeExpenseKind> { [Category] = kind is "income" or "tax" ? IncomeExpenseKind.Income : IncomeExpenseKind.Expense };
+        if (kind is "header" or "category")
+            categories.Clear();
+        if (kind == "header")
+            input = input with { TransactionAt = ReadTransactionAt("invalid") };
         var before = JsonSerializer.Serialize(input);
-        var exception = Assert.Throws<ReceiptValidationException>(() => ReceiptValidation.ValidateForSave(input,
+        var exception = Assert.Throws<ReceiptValidationException>(() => CalculateWithMasters(input,
             new(categories, [new("Standard", new(2026, 1, 1), null, 10m)])));
-        Assert.Equal(field, exception.Field); Assert.Equal(message, exception.Message);
+        Assert.Equal(field, exception.Field);
+        Assert.Equal(message, exception.Message);
         Assert.Equal(before, JsonSerializer.Serialize(input));
     }
 
@@ -56,7 +61,9 @@ public sealed class SharedReceiptCalculationTests
         var masters = new ReceiptMasterData(new Dictionary<Guid, IncomeExpenseKind> { [Category] = IncomeExpenseKind.Expense },
             [new("Standard", new(2026, 1, 1), null, 10m)]);
 
-        var amounts = ReceiptValidation.ValidateForSave(input, masters, out var parsed);
+        var parsed = ReceiptValidation.Parse(input);
+        masters.Validate(parsed);
+        var amounts = ReceiptCalculator.CalculateParsed(parsed);
 
         Assert.Equal(550, amounts.TotalAmount);
         Assert.Equal(at.Ticks, parsed.TransactionAt.Ticks);
@@ -80,11 +87,11 @@ public sealed class SharedReceiptCalculationTests
         var expense = Group(Detail(100));
         var income = GroupB(Detail(-200) with { ExpenseType = ExpenseType.Excluded });
         var valid = incomeFirst ? Input(income, expense) : Input(expense, income);
-        Assert.Equal(-110, ReceiptValidation.ValidateForSave(valid, masters).TotalAmount);
+        Assert.Equal(-110, CalculateWithMasters(valid, masters).TotalAmount);
 
         var invalidIncome = GroupB(Detail(-200));
         var invalid = incomeFirst ? Input(invalidIncome, expense) : Input(expense, invalidIncome);
-        var error = Assert.Throws<ReceiptValidationException>(() => ReceiptValidation.ValidateForSave(invalid, masters));
+        var error = Assert.Throws<ReceiptValidationException>(() => CalculateWithMasters(invalid, masters));
         Assert.Equal(incomeField, error.Field);
         Assert.Equal("収入科目の費用区分は対象外を指定してください。", error.Message);
     }

@@ -22,7 +22,7 @@ public static class TransferEditorRules
             if (payment is null || person is null) throw new TransferInputException(field, "支払方法と所有人物を確認してください。");
             if (!LedgerWriteRules.CanWriteForPaymentOwner(permissions?.CurrentRole, permissions?.MyPersonId, payment.OwnerPersonId))
                 throw new TransferInputException(field, "使用できる支払方法を選択してください。");
-            if (!ValidityPeriod.Contains(day, payment.ValidFrom, payment.ValidTo) || !ValidityPeriod.Contains(day, person.ValidFrom, person.ValidTo))
+            if (!PaymentMethodAvailability.IsActiveOn(day, (payment.ValidFrom, payment.ValidTo), (person.ValidFrom, person.ValidTo)))
                 throw new TransferInputException(field, "取引日に有効な支払方法と人物を選択してください。");
         }
         Check(snapshot.FromPaymentMethodId, "fromPaymentMethodId");

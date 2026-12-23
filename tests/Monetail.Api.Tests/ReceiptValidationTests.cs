@@ -1,4 +1,3 @@
-using ReceiptValidation = Monetail.Api.Features.Monetail.Receipts.ReceiptValidation;
 using Monetail.Domain.Masters;
 using Monetail.Domain.Receipts;
 using System.Globalization;
@@ -14,10 +13,10 @@ namespace Monetail.Api.Tests;
 public sealed class ReceiptValidationTests
 {
     [Fact]
-    public void MissingInputOrMasterSnapshotCannotBypassValidation()
+    public void CalculationAndMasterValidationRejectMissingReceiptInput()
     {
         Assert.Throws<ArgumentNullException>(() => ReceiptCalculator.Calculate(null!));
-        Assert.Throws<ArgumentNullException>(() => ReceiptValidation.ValidateForSave(Input(Group(Detail(100))), null!));
+        Assert.Throws<ArgumentNullException>(() => Masters(IncomeExpenseKind.Expense).Validate(null!));
     }
 
     [Theory]
@@ -162,9 +161,9 @@ public sealed class ReceiptValidationTests
         foreach (var price in new[] { 100, -100 })
         {
             var input = Input(Group(Detail(price) with { ExpenseType = Enum.Parse<ExpenseType>(expense) }));
-            Assert.Equal(price * 11 / 10, ReceiptValidation.ValidateForSave(input, Masters(IncomeExpenseKind.Expense)).TotalAmount);
-            if (expense == "Excluded") Assert.Equal(price * 11 / 10, ReceiptValidation.ValidateForSave(input, Masters(IncomeExpenseKind.Income)).TotalAmount);
-            else Assert.Equal("groups[0].details[0].expenseType", Assert.Throws<ReceiptValidationException>(() => ReceiptValidation.ValidateForSave(input, Masters(IncomeExpenseKind.Income))).Field);
+            Assert.Equal(price * 11 / 10, CalculateWithMasters(input, Masters(IncomeExpenseKind.Expense)).TotalAmount);
+            if (expense == "Excluded") Assert.Equal(price * 11 / 10, CalculateWithMasters(input, Masters(IncomeExpenseKind.Income)).TotalAmount);
+            else Assert.Equal("groups[0].details[0].expenseType", Assert.Throws<ReceiptValidationException>(() => CalculateWithMasters(input, Masters(IncomeExpenseKind.Income))).Field);
         }
     }
 
@@ -177,19 +176,19 @@ public sealed class ReceiptValidationTests
     {
         var input = Input(Group(Detail(100))) with { TransactionAt = ReadTransactionAt(at) };
         var masters = Masters(IncomeExpenseKind.Expense) with { TaxPeriods = [new("Standard", new(2026, 4, 1), new(2026, 9, 30), 10m)] };
-        if (valid) Assert.Equal(110, ReceiptValidation.ValidateForSave(input, masters).TotalAmount);
-        else Assert.Equal("groups[0].details[0].taxRate", Assert.Throws<ReceiptValidationException>(() => ReceiptValidation.ValidateForSave(input, masters)).Field);
+        if (valid) Assert.Equal(110, CalculateWithMasters(input, masters).TotalAmount);
+        else Assert.Equal("groups[0].details[0].taxRate", Assert.Throws<ReceiptValidationException>(() => CalculateWithMasters(input, masters)).Field);
     }
 
     [Fact]
     public void MissingHistoryNeverFallsBackAndExemptIsNotTaxableZero()
     {
         var masters = Masters(IncomeExpenseKind.Expense) with { TaxPeriods = [] };
-        Assert.Equal(100, ReceiptValidation.ValidateForSave(Input(Group(Detail(100, null))), masters).TotalAmount);
-        Assert.Throws<ReceiptValidationException>(() => ReceiptValidation.ValidateForSave(Input(Group(Detail(100, "0"))), masters));
-        Assert.Throws<ReceiptValidationException>(() => ReceiptValidation.ValidateForSave(Input(Group(Detail(100))), masters));
+        Assert.Equal(100, CalculateWithMasters(Input(Group(Detail(100, null))), masters).TotalAmount);
+        Assert.Throws<ReceiptValidationException>(() => CalculateWithMasters(Input(Group(Detail(100, "0"))), masters));
+        Assert.Throws<ReceiptValidationException>(() => CalculateWithMasters(Input(Group(Detail(100))), masters));
         masters = masters with { TaxPeriods = [new("Standard", new(2026, 1, 1), null, 0m)] };
-        Assert.Equal(100, ReceiptValidation.ValidateForSave(Input(Group(Detail(100, "0"))), masters).TotalAmount);
+        Assert.Equal(100, CalculateWithMasters(Input(Group(Detail(100, "0"))), masters).TotalAmount);
     }
 
     [Fact]
@@ -198,7 +197,7 @@ public sealed class ReceiptValidationTests
         var input = Input(Group(Detail(100))) with { TransactionAt = ReadTransactionAt("2026-02-15T12:00:00") };
         var masters = Masters(IncomeExpenseKind.Expense) with { TaxPeriods = [
             new("Standard", new(2026, 1, 1), new(2026, 1, 31), 10m), new("Standard", new(2026, 3, 1), null, 10m)] };
-        Assert.Equal("groups[0].details[0].taxRate", Assert.Throws<ReceiptValidationException>(() => ReceiptValidation.ValidateForSave(input, masters)).Field);
+        Assert.Equal("groups[0].details[0].taxRate", Assert.Throws<ReceiptValidationException>(() => CalculateWithMasters(input, masters)).Field);
     }
 
     [Fact]
@@ -218,7 +217,7 @@ public sealed class ReceiptValidationTests
         {
             CultureInfo.CurrentCulture = new("fr-FR");
             var masters = Masters(IncomeExpenseKind.Expense) with { TaxPeriods = [new("Standard", new(2026, 1, 1), null, 8m), new("Standard", new(2026, 1, 1), null, 8.0m)] };
-            var result = ReceiptValidation.ValidateForSave(Input(Group(Detail(100, "08.00"), Detail(100, "8.0"))), masters);
+            var result = CalculateWithMasters(Input(Group(Detail(100, "08.00"), Detail(100, "8.0"))), masters);
             Assert.Single(result.TaxSubtotals); Assert.Equal(216, result.TotalAmount);
             // 最小桁のDecimalも入力として受理し、旧版と同じDecimal演算順で計算する。
             Assert.Equal(1, ReceiptCalculator.Calculate(Input(Group(Detail(1) with { DiscountRate = ReadDecimal("0.0000000000000000000000000001") }))).TotalAmount);
@@ -231,17 +230,18 @@ public sealed class ReceiptValidationTests
     {
         var input = Input(Group(Detail(100))); var before = JsonSerializer.Serialize(input);
         var masters = Masters(IncomeExpenseKind.Expense) with { TaxPeriods = [new("Standard", new(2026, 1, 1), null, 8m)] };
-        Assert.Throws<ReceiptValidationException>(() => ReceiptValidation.ValidateForSave(input, masters));
+        Assert.Throws<ReceiptValidationException>(() => CalculateWithMasters(input, masters));
         Assert.Equal(before, JsonSerializer.Serialize(input));
     }
 
     [Fact]
-    public void FirstErrorFollowsParentGroupAndDetailOrderIncludingMasterChecks()
+    public void InputOnlyErrorsPrecedeMasterChecksAcrossGroups()
     {
         var invalid = Detail(100) with { Quantity = 0 };
         var input = Input(Group(Detail(100)), GroupB(invalid));
         var masters = Masters(IncomeExpenseKind.Expense) with { CategoryIncomeExpenses = new Dictionary<Guid, IncomeExpenseKind>() };
-        Assert.Equal("groups[0].categoryId", Assert.Throws<ReceiptValidationException>(() => ReceiptValidation.ValidateForSave(input, masters)).Field);
+        Assert.Equal("groups[1].details[0].quantity", Assert.Throws<ReceiptValidationException>(() => CalculateWithMasters(input, masters)).Field);
+        Assert.Equal("groups[0].categoryId", Assert.Throws<ReceiptValidationException>(() => CalculateWithMasters(Input(Group(Detail(100))), masters)).Field);
         Reject(input with { TaxRoundingMode = (TaxRoundingMode)(-1) }, "taxRoundingMode");
         Reject(Input(Group(invalid, Detail(100) with { DiscountRate = ReadDecimal("invalid") })), "groups[0].details[0].quantity");
     }
