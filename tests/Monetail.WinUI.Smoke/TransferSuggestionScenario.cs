@@ -87,8 +87,7 @@ public partial class App
         await Wait(() => TransferEditing.Draft.To.PaymentMethodId is not null);
         var failedCount = server.Autofills;
         server.RejectAutofill = true;
-        name.Text = "";
-        await TypeTransferName(root, "再試行");
+        await TypeTransferName(root, "再試行", replaceExisting: true);
         Find<TextBox>(root, "TransferAmount").Focus(FocusState.Programmatic);
         await WaitForNameState("補完失敗と旧値解除", () => server.Autofills > failedCount &&
             Find<TextBlock>(root, "TransferSuggestionError").Text.Contains("補完", StringComparison.Ordinal));
@@ -106,8 +105,7 @@ public partial class App
         Check(TransferEditing.Draft.From.Source == TransferSelectionSource.Manual, "振替元の明示選択は手動由来として保護");
         // 旧応答はモデルの文脈と画面世代でも拒否する。
         server.AutofillGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        name.Text = "";
-        await TypeTransferName(root, "New");
+        await TypeTransferName(root, "New", replaceExisting: true);
         Find<TextBox>(root, "TransferAmount").Focus(FocusState.Programmatic);
         await Settle();
         var manual = TransferEditing.Draft.From.PaymentMethodId;

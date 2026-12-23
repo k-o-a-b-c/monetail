@@ -49,24 +49,63 @@ public partial class App
             Clipboard.Clear();
         }
     }
-    private async Task TypeTransferName(FrameworkElement root, string text)
+    private async Task TypeTransferName(FrameworkElement root, string text, bool replaceExisting = false)
     {
         var box = Find<AutoSuggestBox>(root, "TransferName");
         await Wait(() => box.IsLoaded && box.ActualWidth > 0 && All(box).OfType<TextBox>().Any(t => t.IsLoaded));
-        await ActivateReceiptInputWindowAsync(); var input = All(box).OfType<TextBox>().First(t => t.IsLoaded);
-        input.Focus(FocusState.Keyboard); await Wait(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), input));
+        await ActivateReceiptInputWindowAsync();
+        var input = All(box).OfType<TextBox>().First(t => t.IsLoaded);
+        input.Focus(FocusState.Keyboard);
+        await Wait(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), input));
+        if (replaceExisting)
+        {
+            input.SelectAll();
+            if (!input.IsEnabled || input.IsReadOnly || input.SelectionStart != 0 || input.SelectionLength != input.Text.Length)
+                throw new InvalidOperationException("振替名の置換対象を選択できません。");
+        }
+
         var events = text.SelectMany(c => new[] {
             new ReceiptNativeInput { Type = 1, Data = new() { Key = new() { Scan = c, Flags = 4 } } },
             new ReceiptNativeInput { Type = 1, Data = new() { Key = new() { Scan = c, Flags = 6 } } }
         }).ToArray();
-        if (SendInput((uint)events.Length, events, Marshal.SizeOf<ReceiptNativeInput>()) != events.Length) throw new Win32Exception(Marshal.GetLastWin32Error());
+        var original = input.Text;
+        var characters = 0;
+        var beforeChanges = 0;
+        var userChanges = 0;
+        var restoredOriginal = false;
+        AutoSuggestionBoxTextChangeReason? lastReason = null;
+        void OnCharacterReceived(object sender, CharacterReceivedRoutedEventArgs args) => characters++;
+        void OnBeforeTextChanging(TextBox sender, TextBoxBeforeTextChangingEventArgs args) => beforeChanges++;
+        void OnTextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+        {
+            lastReason = args.Reason;
+            if (args.Reason == AutoSuggestionBoxTextChangeReason.UserInput) userChanges++;
+            if (userChanges != 0 && args.Reason == AutoSuggestionBoxTextChangeReason.ProgrammaticChange &&
+                sender.Text == original && original != text) restoredOriginal = true;
+        }
+
+        input.CharacterReceived += OnCharacterReceived;
+        input.BeforeTextChanging += OnBeforeTextChanging;
+        box.TextChanged += OnTextChanged;
         try
         {
+            if (SendInput((uint)events.Length, events, Marshal.SizeOf<ReceiptNativeInput>()) != events.Length)
+                throw new Win32Exception(Marshal.GetLastWin32Error());
             await Wait(() => TransferEditing?.Draft.Name == text);
         }
         catch (OperationCanceledException error)
         {
-            throw new InvalidOperationException($"振替名の実キー入力が未反映: focused={ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), input)}; textMatches={box.Text == text}; draftMatches={TransferEditing?.Draft.Name == text}; foreground={window is { } active && GetForegroundWindow() == WinRT.Interop.WindowNative.GetWindowHandle(active)}", error);
+            throw new InvalidOperationException(
+                $"振替名の実キー入力が未反映: focused={ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), input)}; " +
+                $"foreground={window is { } active && GetForegroundWindow() == WinRT.Interop.WindowNative.GetWindowHandle(active)}; " +
+                $"characters={characters}; beforeChanges={beforeChanges}; userChanges={userChanges}; lastReason={lastReason}; restoredOriginal={restoredOriginal}; " +
+                $"inputMatches={input.Text == text}; textMatches={box.Text == text}; draftMatches={TransferEditing?.Draft.Name == text}", error);
+        }
+        finally
+        {
+            box.TextChanged -= OnTextChanged;
+            input.BeforeTextChanging -= OnBeforeTextChanging;
+            input.CharacterReceived -= OnCharacterReceived;
         }
     }
     private static Button TransferDialogFooter(FrameworkElement root, ContentDialogResult action)
