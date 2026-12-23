@@ -70,7 +70,11 @@ public sealed partial class MonetailApiClient : IDisposable
             var bytes = await ReadBoundedAsync(response.Content, timeout.Token);
             if ((method == HttpMethod.Delete || idempotencyKey is not null) && problemFailure is not null &&
                 ReadWriteProblem(response.StatusCode, bytes, response.Content.Headers) is { } problem)
+            {
+                if (response.StatusCode == HttpStatusCode.UnprocessableEntity && idempotencyKey is null)
+                    throw new ApiConnectionException();
                 throw problemFailure(response.StatusCode, problem.Code, problem.Field);
+            }
             if (failure is not null && (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or
                 HttpStatusCode.NotFound or HttpStatusCode.Conflict or HttpStatusCode.TooManyRequests ||
                 includeStoreFailure && response.StatusCode == HttpStatusCode.ServiceUnavailable))
@@ -147,7 +151,9 @@ public sealed partial class MonetailApiClient : IDisposable
                 return null;
             }
             if (!isProblemMedia ||
-                headers.ContentType?.CharSet is { } charset && !string.Equals(charset.Trim('"'), "utf-8", StringComparison.OrdinalIgnoreCase) ||
+                headers.ContentType!.Parameters.Any(parameter =>
+                    string.Equals(parameter.Name, "charset", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(parameter.Value?.Trim('"'), "utf-8", StringComparison.OrdinalIgnoreCase)) ||
                 String(root, "title") is null || String(root, "detail") is null ||
                 root.TryGetProperty("field", out _) || root.TryGetProperty("latest", out _) ||
                 !root.TryGetProperty("status", out var value) || value.ValueKind != JsonValueKind.Number ||

@@ -18,6 +18,7 @@ public sealed class LedgerApiFault(int status, string code, string message, stri
     : Exception(message)
 {
     public int Status { get; } = status;
+    internal string Code => code;
     public bool HasLatest => latest is not null;
     public LedgerPermissions? Permissions { get; private set; } = permissions;
     public object Body => code == "period_conflict"
@@ -42,7 +43,7 @@ public sealed class LedgerApiFilter(ILogger<LedgerApiFilter> logger) : IEndpoint
     {
         try { return await next(invocation); }
         catch (BusinessInputError error) { return BusinessErrors.Input(error); }
-        catch (LedgerApiFault error) when (error.Status == 422) { return BusinessErrors.RequestConflict(); }
+        catch (LedgerApiFault error) when (error.Status == 422 && error.Code == "request_conflict") { return BusinessErrors.RequestConflict(); }
         catch (LedgerApiFault error) { return Results.Json(error.Body, statusCode: error.Status); }
         catch (BadHttpRequestException error) { return Results.StatusCode(error.StatusCode); }
         catch (Exception error) when (error is DbUpdateException or SqliteException or InvalidOperationException)

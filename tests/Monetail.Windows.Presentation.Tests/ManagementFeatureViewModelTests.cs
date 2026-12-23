@@ -99,6 +99,7 @@ public sealed class ManagementFeatureViewModelTests
         Assert.NotNull(draft);
         Assert.Same(draft, model.Creation);
         Assert.Equal(fixture.Requests[0].Body, fixture.Requests[1].Body);
+        Assert.Equal(fixture.Requests[0].Key, fixture.Requests[1].Key);
 
         fixture.SetPermissions("Admin", null);
         Assert.True(model.CanSave);
@@ -256,6 +257,7 @@ public sealed class ManagementFeatureViewModelTests
         Assert.True(await model.SaveEditorAsync(null, null));
         Assert.Same(creation, model.Creation);
         Assert.Equal(fixture.Requests.Where(r => r.Method == HttpMethod.Post).First().Body, fixture.Requests[^1].Body);
+        Assert.Equal(fixture.Requests.Where(r => r.Method == HttpMethod.Post).First().Key, fixture.Requests[^1].Key);
         model.CloseEditor();
         fixture.SetPermissions("Editor", mine);
         model.Apply(state);
@@ -306,6 +308,7 @@ public sealed class ManagementFeatureViewModelTests
         var retried = fixture.Requests.Where(request => request.Method == HttpMethod.Post).ToArray();
         Assert.Equal(canSave ? 2 : 1, retried.Length);
         Assert.Equal(writes[0].Body, retried[^1].Body);
+        Assert.Equal(writes[0].Key, retried[^1].Key);
         Assert.Same(canSave ? creation : null, model.Creation);
     }
 
@@ -453,6 +456,7 @@ public sealed class ManagementFeatureViewModelTests
         Assert.Contains("未確認", model.InvitationNotice);
         Assert.Equal(3, fixture.Requests.Count);
         Assert.Equal(fixture.Requests[0].Body, fixture.Requests[1].Body);
+        Assert.Equal(fixture.Requests[0].Key, fixture.Requests[1].Key);
         Assert.Equal(HttpMethod.Get, fixture.Requests[2].Method);
     }
 
@@ -486,7 +490,10 @@ public sealed class ManagementFeatureViewModelTests
         Assert.Equal(ManagementContext.PermissionCheckFailure, model.InvitationNotice);
         Assert.Equal(1, reads);
         Assert.Equal(2, writes);
+        Assert.Equal("{}", fixture.Requests[1].Body);
         Assert.Equal(fixture.Requests[1].Body, fixture.Requests[2].Body);
+        Assert.Equal($"\"{draft.RequestId:D}\"", fixture.Requests[1].Key);
+        Assert.Equal(fixture.Requests[1].Key, fixture.Requests[2].Key);
         Assert.True(model.RetryInvitationsCommand.CanExecute(null));
 
         await model.RetryInvitationsCommand.ExecuteAsync(null);
@@ -529,7 +536,10 @@ public sealed class ManagementFeatureViewModelTests
         Assert.True(model.IssueCommand.CanExecute(null));
         await model.IssueCommand.ExecuteAsync(null);
         Assert.Equal(3, writes);
-        Assert.NotEqual(fixture.Requests[2].Body, fixture.Requests[^1].Body);
+        Assert.Equal("{}", fixture.Requests[2].Body);
+        Assert.Equal("{}", fixture.Requests[^1].Body);
+        Assert.NotNull(fixture.Requests[^1].Key);
+        Assert.NotEqual(fixture.Requests[2].Key, fixture.Requests[^1].Key);
     }
 
     [Fact]
@@ -671,6 +681,8 @@ public sealed class ManagementFeatureViewModelTests
         Assert.Null(model.InvitationDraft);
         Assert.Single(fixture.Requests);
         await model.IssueCommand.ExecuteAsync(null);
-        Assert.NotEqual(fixture.Requests[0].Body, fixture.Requests[1].Body);
+        Assert.All(fixture.Requests, request => Assert.Equal("{}", request.Body));
+        Assert.All(fixture.Requests, request => Assert.NotNull(request.Key));
+        Assert.NotEqual(fixture.Requests[0].Key, fixture.Requests[1].Key);
     }
 }

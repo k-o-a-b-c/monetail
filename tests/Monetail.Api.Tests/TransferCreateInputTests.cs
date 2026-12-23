@@ -23,7 +23,15 @@ public sealed partial class TransferCreateApiTests
     public async Task TransferCreateRejectsInvalidScalarValuesAndTypes(string field, string raw)
     {
         await using var f = await RecordApiFixture.Create(); var input = TransferInput(f); input[field] = JsonNode.Parse(raw); var before = f.Snapshot();
-        var error = await TransferCreateError(f, input, 400); if (field == "requestId") Assert.NotNull(error["errors"]?["Idempotency-Key"]); else { Assert.Equal("invalid_input", error["code"]!.GetValue<string>()); Assert.Equal(field, error["field"]!.GetValue<string>()); } Assert.Equal(before, f.Snapshot());
+        var error = await TransferCreateError(f, input, 400);
+        if (field == "requestId")
+            Assert.NotNull(error["errors"]?["Idempotency-Key"]);
+        else
+        {
+            Assert.Equal("invalid_input", error["code"]!.GetValue<string>());
+            Assert.Equal(field, error["field"]!.GetValue<string>());
+        }
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]
@@ -31,7 +39,15 @@ public sealed partial class TransferCreateApiTests
     public async Task TransferCreateRequiresEveryDeclaredPropertyIncludingNullableMemo(string field)
     {
         await using var f = await RecordApiFixture.Create(); var input = TransferInput(f); input.Remove(field); var before = f.Snapshot();
-        var error = await TransferCreateError(f, input, 400); if (field == "requestId") Assert.NotNull(error["errors"]?["Idempotency-Key"]); else { Assert.Equal("invalid_input", error["code"]!.GetValue<string>()); Assert.Equal(field, error["field"]!.GetValue<string>()); } Assert.Equal(before, f.Snapshot());
+        var error = await TransferCreateError(f, input, 400);
+        if (field == "requestId")
+            Assert.NotNull(error["errors"]?["Idempotency-Key"]);
+        else
+        {
+            Assert.Equal("invalid_input", error["code"]!.GetValue<string>());
+            Assert.Equal(field, error["field"]!.GetValue<string>());
+        }
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]

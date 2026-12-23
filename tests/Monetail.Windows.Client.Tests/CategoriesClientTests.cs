@@ -113,6 +113,14 @@ public sealed class CategoriesClientTests
         Assert.Empty((await f.Api.DeleteCategoryAsync(Ledger, Row)).Categories); Assert.Single(f.Paths);
     }
 
+    [Fact]
+    public async Task DeleteWithoutRequestIdCannotConfirmARequestConflict()
+    {
+        using var f = new Fixture(_ => RequestConflictResponse.Create());
+        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.DeleteCategoryAsync(Ledger, Row));
+        Assert.Single(f.Paths);
+    }
+
     [Theory]
     [InlineData(0)] [InlineData(1)] [InlineData(2)]
     public async Task OrderSendsCollectionRevisionAndFullArrayIncludingExpired(int count)

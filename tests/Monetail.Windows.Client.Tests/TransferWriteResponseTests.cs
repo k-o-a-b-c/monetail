@@ -145,6 +145,26 @@ public sealed partial class TransfersClientTests
     }
 
     [Theory]
+    [InlineData("utf-8", false)]
+    [InlineData("utf-16", true)]
+    public async Task RequestConflictValidatesEveryCharsetParameter(string extra, bool malformed)
+    {
+        using var f = new TransferWriteFixture((_, _) =>
+        {
+            var response = RequestConflictResponse.Create();
+            response.Content.Headers.ContentType!.CharSet = "utf-8";
+            response.Content.Headers.ContentType.Parameters.Add(new("charset", extra));
+            return Task.FromResult(response);
+        });
+        var request = TransferRequest(TransferWriteOperation.Delete);
+        if (malformed)
+            await Assert.ThrowsAsync<TransferWriteUncertainException>(() => TransferWrite(f, request));
+        else
+            Assert.Equal("request_conflict", (await Assert.ThrowsAsync<TransferRequestException>(() => TransferWrite(f, request))).Code);
+        Assert.Single(f.Requests);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task HeaderValidationProblemRequiresValidResponseBeforeConfirmingRejection(bool malformed)

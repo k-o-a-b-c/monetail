@@ -24,13 +24,27 @@ public sealed partial class TransferCreateApiTests
     }
 
     [Theory]
-    [InlineData("requestId", false)] [InlineData("requestId", true)]
     [InlineData("fromPaymentMethodId", false)] [InlineData("fromPaymentMethodId", true)]
     [InlineData("toPaymentMethodId", false)] [InlineData("toPaymentMethodId", true)]
     public async Task TransferCreateRequiresStrictDUuidForm(string field, bool whitespace)
     {
         await using var f = await RecordApiFixture.Create(); var input = TransferInput(f); var value = input[field]!.GetValue<string>(); input[field] = whitespace ? " " + value + " " : Guid.Parse(value).ToString("N");
         var before = f.Snapshot(); Assert.Equal(field, (await TransferCreateError(f, input, 400))["field"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
+    }
+
+    [Fact]
+    public async Task TransferRequestIdUsesStandardGuidParsingAndReplay()
+    {
+        await using var f = await RecordApiFixture.Create();
+        var input = TransferInput(f);
+        var key = Guid.CreateVersion7();
+        input["requestId"] = key.ToString("N");
+        var path = await CreateTransfer(f, input);
+        var before = f.Snapshot();
+        input["requestId"] = " " + key.ToString("D").ToUpperInvariant() + " ";
+        var replay = await CreateTransfer(f, input);
+        Assert.Equal(path, replay);
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]

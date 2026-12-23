@@ -14,7 +14,15 @@ public sealed partial class TransferUpdateApiTests
     public async Task TransferUpdateRequiresAllEightProperties(string field)
     {
         await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var input = await TransferUpdateInput(f, path); input.Remove(field); var before = f.Snapshot();
-        var error = await TransferUpdateError(f, path, input, 400); if (field == "requestId") Assert.NotNull(error["errors"]?["Idempotency-Key"]); else { Assert.Equal("invalid_input", error["code"]!.GetValue<string>()); Assert.Equal(field, error["field"]!.GetValue<string>()); } Assert.Equal(before, f.Snapshot());
+        var error = await TransferUpdateError(f, path, input, 400);
+        if (field == "requestId")
+            Assert.NotNull(error["errors"]?["Idempotency-Key"]);
+        else
+        {
+            Assert.Equal("invalid_input", error["code"]!.GetValue<string>());
+            Assert.Equal(field, error["field"]!.GetValue<string>());
+        }
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]
@@ -29,7 +37,15 @@ public sealed partial class TransferUpdateApiTests
     public async Task TransferUpdateUsesPostScalarValidationAndV4Revision(string field, string raw)
     {
         await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var input = await TransferUpdateInput(f, path); input[field] = JsonNode.Parse(raw); var before = f.Snapshot();
-        var error = await TransferUpdateError(f, path, input, 400); if (field == "requestId") Assert.NotNull(error["errors"]?["Idempotency-Key"]); else { Assert.Equal("invalid_input", error["code"]!.GetValue<string>()); Assert.Equal(field, error["field"]!.GetValue<string>()); } Assert.Equal(before, f.Snapshot());
+        var error = await TransferUpdateError(f, path, input, 400);
+        if (field == "requestId")
+            Assert.NotNull(error["errors"]?["Idempotency-Key"]);
+        else
+        {
+            Assert.Equal("invalid_input", error["code"]!.GetValue<string>());
+            Assert.Equal(field, error["field"]!.GetValue<string>());
+        }
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]
@@ -82,7 +98,13 @@ public sealed partial class TransferUpdateApiTests
         var error = await TransferUpdateError(f, path, input, denied ? 403 : 400);
 
         if (!denied)
-            if (field == "requestId") Assert.NotNull(error["errors"]?["Idempotency-Key"]); else { Assert.Equal("invalid_input", error["code"]!.GetValue<string>()); Assert.Equal(field, error["field"]!.GetValue<string>()); }
+            if (field == "requestId")
+                Assert.NotNull(error["errors"]?["Idempotency-Key"]);
+            else
+            {
+                Assert.Equal("invalid_input", error["code"]!.GetValue<string>());
+                Assert.Equal(field, error["field"]!.GetValue<string>());
+            }
         Assert.Equal(before, f.Snapshot());
     }
 
