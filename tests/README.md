@@ -202,11 +202,9 @@ CIでは[固定分割表](Monetail.Api.Tests/api-shards.json)から `--filter-cl
 
 ### APIのHTTP圧縮
 
-以下は既存テストの検証範囲。確定済み契約との差分は[HTTP実装台帳](../docs/specs/api/implementation/http.md)を参照する。
+[圧縮のHTTPテスト](Monetail.Api.Tests/DesktopOAuthCompressionTests.cs)は、実OAuth経路のBearerと隔離SQLiteを使う。zstd・非圧縮でJSONの意味を保ち、不正な品質値・重複・受理形式なしでも応答のためだけに業務処理や保存・再送を拒否しないことを確認する。Cookie・秘密を含む家計簿招待・認証関連・healthは圧縮しない。要求の415通知、受信・展開後64 KiBと8 MiBウィンドウ、破損、本文なし201/204を検証する。実Kestrelでは直接HTTPS・信頼プロキシ経由の通信と要求途中の切断を確認する。
 
-[DesktopOAuthCompressionTests.cs](Monetail.Api.Tests/DesktopOAuthCompressionTests.cs)で、既存のOAuth経路から取得したBearerと隔離SQLiteを使用する。zstdと非圧縮の応答選択、q値と重複、対象外の通信、415の受理形式通知、エラーの優先順位、受信・展開後の64 KiBと最大8 MiBウィンドウ、破損・途中切断を確認する。406における家計簿・順序版・成功再送記録の非変更、圧縮／非圧縮をまたぐ再送、201／204本文なし成功も検証する。Kestrelでは直接HTTPSと、信頼プロキシからのHTTPS転送ヘッダーを通す場合を確認する。
-
-追加の回帰テストで、同じ優先度の既知長1,023／1,024バイトと長さ不明、実ルーティング上の全対象業務ルートの圧縮メタデータ、招待参加・取消の406と全DB非変更を確認する。境界の403・404、および本文なしの404は状態を維持し、本文付き業務403・404は受理可能な形式がなければ本文なし406になる。[圧縮境界テスト](Monetail.Api.Tests/DesktopOAuthCompressionBoundaryTests.cs)・[招待の回帰テスト](Monetail.Api.Tests/LedgerManagementTests.cs)を参照。
+[境界テスト](Monetail.Api.Tests/DesktopOAuthCompressionBoundaryTests.cs)では全業務ルートのメタデータ、JSONとProblem Detailsの圧縮設定、小さい本文の既知長・不明長を確認する。[招待の回帰テスト](Monetail.Api.Tests/LedgerManagementTests.cs)は招待参加・取消の非圧縮成功とDB状態を確認する。その他のHTTP仕様との差分は[HTTP実装台帳](../docs/specs/api/implementation/http.md)を参照する。
 
 旧Windowsでは`dotnet run --project tests/PersistenceTests/PersistenceTests.vbproj`で画面・実SQLiteを確認する。性能計測は同コマンドに`--measure-receipt-reads CSVのパス`を渡し、通常テストと区別する（[測定条件](../docs/legacy/receipt-read-performance.md)）。APIのDocker確認は[起動・運用](../docs/deployment/api-operations.md)を参照する。
 
