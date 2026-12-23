@@ -1,4 +1,3 @@
-using ApiReceiptValidation = Monetail.Api.Features.Monetail.Receipts.ReceiptValidation;
 using Monetail.Domain.Receipts;
 using Monetail.Domain.Masters;
 using Microsoft.EntityFrameworkCore;
@@ -12,7 +11,7 @@ namespace Monetail.Api.Features.Monetail.Ledgers;
 
 public sealed partial class LedgerManagementService
 {
-    private async Task<ReceiptAmounts?> ValidateReceiptMastersAsync(Guid ledger, ReceiptPayload input, ReceiptCalculationInput calculation, ReceiptGraph? old,
+    private async Task<ReceiptAmounts?> ValidateReceiptMastersAsync(Guid ledger, ReceiptPayload input, ReceiptGraph? old,
         ParsedReceipt parsed, bool calculate, CancellationToken token)
     {
         var at = parsed.TransactionAt;
@@ -31,7 +30,7 @@ public sealed partial class LedgerManagementService
         ReceiptAmounts? result = null;
         try
         {
-            ApiReceiptValidation.ValidateMasters(calculation, parsed, master);
+            master.Validate(parsed);
             if (calculate)
                 result = ReceiptCalculator.CalculateParsed(parsed);
         }

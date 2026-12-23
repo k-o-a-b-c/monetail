@@ -3,14 +3,8 @@ namespace Monetail.Domain.Receipts;
 /// <summary>値引→税率別合算→税端数処理。参考額を会計合計へ再加算しない。</summary>
 public static class ReceiptCalculator
 {
-    public static ReceiptAmounts Calculate(ReceiptCalculationInput input, IReceiptValidationChecks? checks = null) =>
-        Calculate(input, out _, checks);
-
-    public static ReceiptAmounts Calculate(ReceiptCalculationInput input, out ParsedReceipt receipt, IReceiptValidationChecks? checks)
-    {
-        receipt = ReceiptValidation.Parse(input, checks);
-        return CalculateParsed(receipt);
-    }
+    public static ReceiptAmounts Calculate(ReceiptCalculationInput input) =>
+        CalculateParsed(ReceiptValidation.Parse(input));
 
     public static ReceiptAmounts CalculateParsed(ParsedReceipt receipt)
     {

@@ -227,6 +227,13 @@ public sealed class ReceiptCalculationTests
 
 internal static class ReceiptCalculationTestData
 {
+    internal static ReceiptAmounts CalculateWithMasters(ReceiptCalculationInput input, ReceiptMasterData masters)
+    {
+        var parsed = ReceiptValidation.Parse(input);
+        masters.Validate(parsed);
+        return ReceiptCalculator.CalculateParsed(parsed);
+    }
+
     internal static DateTime? ReadTransactionAt(string? value) => ReceiptPayload.ReadTransactionAt(value);
     internal static decimal? ReadDecimal(string? value) => ReceiptPayload.ReadDecimal(value);
 
