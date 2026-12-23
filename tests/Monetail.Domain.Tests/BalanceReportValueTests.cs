@@ -85,6 +85,54 @@ public sealed class BalanceReportValueTests
         Assert.Null(BalanceReportValue.ComparisonMonthEnd(2027, october, available));
     }
 
+    [Theory]
+    [InlineData(60L, 100L, -40L)]
+    [InlineData(0L, -10L, 10L)]
+    [InlineData(100L, 100L, 0L)]
+    [InlineData(null, 100L, null)]
+    [InlineData(0L, null, null)]
+    [InlineData(long.MaxValue, 0L, long.MaxValue)]
+    [InlineData(long.MinValue, 0L, long.MinValue)]
+    [InlineData(long.MaxValue, -1L, null)]
+    [InlineData(long.MinValue, 1L, null)]
+    public void YearOverYearRequiresBothAmountsAndAnInt64Difference(long? current, long? previous, long? expected)
+    {
+        Assert.Equal(expected, BalanceReportValue.YearOverYearChange(current, previous));
+    }
+
+    [Fact]
+    public void TotalRequiresAtLeastOneRowAndAllTargetAmounts()
+    {
+        Assert.Null(BalanceReportValue.CompleteTotal([]));
+        Assert.Null(BalanceReportValue.CompleteTotal([100, null]));
+        Assert.Equal(0L, BalanceReportValue.CompleteTotal([0]));
+        Assert.Equal(0L, BalanceReportValue.CompleteTotal([100, -100]));
+    }
+
+    [Theory]
+    [InlineData(long.MaxValue, 1L, -1L)]
+    [InlineData(long.MinValue, -1L, 1L)]
+    public void TotalChecksTheFinalRangeNotTheInputOrder(long limit, long beyond, long offset)
+    {
+        Assert.Null(BalanceReportValue.CompleteTotal([limit, beyond]));
+        Assert.Equal(limit, BalanceReportValue.CompleteTotal([limit, beyond, offset]));
+        Assert.Equal(limit, BalanceReportValue.CompleteTotal([offset, beyond, limit]));
+    }
+
+    [Fact]
+    public void YearOverYearTotalUsesRowChangesNotTheDifferenceOfColumnTotals()
+    {
+        var outsideRange = BalanceReportValue.YearOverYearChange(long.MaxValue, -1);
+        var opposite = BalanceReportValue.YearOverYearChange(-1, 0);
+        Assert.Null(BalanceReportValue.CompleteTotal([outsideRange, opposite]));
+
+        // 月次合計は範囲外でも、各行の差額が有効なら前年比合計を算出できる。
+        Assert.Null(BalanceReportValue.CompleteTotal([long.MaxValue, 1]));
+        var unchanged = BalanceReportValue.YearOverYearChange(long.MaxValue, long.MaxValue);
+        var increase = BalanceReportValue.YearOverYearChange(1, 0);
+        Assert.Equal(1L, BalanceReportValue.CompleteTotal([unchanged, increase]));
+    }
+
     [Fact]
     public void CompletedYearAlwaysUsesDecemberEvenWhenAllItsAmountsAreMissing()
     {
