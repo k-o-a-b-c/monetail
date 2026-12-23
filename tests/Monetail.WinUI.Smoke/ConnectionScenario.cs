@@ -343,12 +343,25 @@ public partial class App
             Tokens.Current = new("synthetic-access", "synthetic-refresh", DateTimeOffset.UtcNow.AddMinutes(10));
         }
 
-        internal HttpClient Http { get; private set; } = null!;
+        private HttpClient http = null!;
+
+        internal bool HttpWasDisposed()
+        {
+            try
+            {
+                http.CancelPendingRequests();
+                return false;
+            }
+            catch (ObjectDisposedException)
+            {
+                return true;
+            }
+        }
 
         internal ClientConnection CreateConnection()
         {
-            Http = new HttpClient(this, disposeHandler: false);
-            return new(new AuthenticationConnection(WindowComposition.Application, Settings, Tokens, Http), Http, OpenBrowserAsync);
+            http = new HttpClient(this, disposeHandler: false);
+            return new(new AuthenticationConnection(WindowComposition.Application, Settings, Tokens, http), http, OpenBrowserAsync);
         }
 
         private async Task<bool> OpenBrowserAsync(Uri uri)

@@ -23,11 +23,11 @@ internal static class WindowComposition
             window.Activate();
             return window;
         }
-        catch
+        catch (Exception startupFailure)
         {
             try
             {
-                window?.Close();
+                window?.CloseAfterStartupFailure(startupFailure);
             }
             finally
             {

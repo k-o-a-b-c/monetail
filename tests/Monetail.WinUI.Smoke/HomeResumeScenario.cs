@@ -206,12 +206,7 @@ public partial class App
             Check(scope.IsCancellationRequested && TransferRuntime("homeResume") is null &&
                 !closingNotice.IsOpen,
                 "Window終了で復帰を取り消し、終了後の非同期失敗を観測して旧表示を更新しない");
-            try
-            {
-                fixture.Http.CancelPendingRequests();
-                throw new InvalidOperationException("閉じたWindowのHTTPクライアントが破棄されていません。");
-            }
-            catch (ObjectDisposedException) { }
+            Check(fixture.HttpWasDisposed(), "閉じたWindowのHTTPクライアントだけが破棄される");
 
             window = keeper;
             await StartSyntheticAsync();

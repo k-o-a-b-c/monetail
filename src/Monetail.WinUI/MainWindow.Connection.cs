@@ -52,7 +52,36 @@ public sealed partial class MainWindow
 
     private object? CurrentPage => authentication?.Page ?? (LedgerPageHost.Content as Frame)?.Content ?? WorkspaceHost.Content;
 
-    internal Task StartAsync() => authentication?.StartAsync() ?? Task.CompletedTask;
+    internal async Task StartAsync()
+    {
+        if (authentication is not { } flow)
+            return;
+
+        try
+        {
+            await flow.StartAsync();
+        }
+        catch (Exception startupFailure)
+        {
+            CloseAfterStartupFailure(startupFailure);
+            throw;
+        }
+    }
+
+    internal void CloseAfterStartupFailure(Exception startupFailure)
+    {
+        if (closed)
+            return;
+        try
+        {
+            Close();
+        }
+        catch (Exception closeFailure)
+        {
+            throw new AggregateException(startupFailure, closeFailure);
+        }
+    }
+
     private Task RunAuthenticationAsync(Func<Task> action, Action<string> failed) => RunAsync(action, message =>
     {
         if (ShowAuthentication() is not null)
