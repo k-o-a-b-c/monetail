@@ -247,11 +247,13 @@ public partial class App
     private async Task<FrameworkElement> OpenSyntheticWindow(SyntheticConnection fixture, Action<MainWindow, FrameworkElement>? beforeActivate = null)
     {
         var previous = window;
-        window = new MainWindow(fixture.CreateConnection());
+        window = WindowComposition.Open(fixture.CreateConnection, current =>
+        {
+            var content = (FrameworkElement)current.Content;
+            ObserveDialogs(content);
+            beforeActivate?.Invoke(current, content);
+        });
         var root = (FrameworkElement)window.Content;
-        ObserveDialogs(root);
-        beforeActivate?.Invoke(window, root);
-        window.Activate();
         await Wait(() => root.IsLoaded);
         previous?.Close();
         return root;
@@ -341,10 +343,12 @@ public partial class App
             Tokens.Current = new("synthetic-access", "synthetic-refresh", DateTimeOffset.UtcNow.AddMinutes(10));
         }
 
+        internal HttpClient Http { get; private set; } = null!;
+
         internal ClientConnection CreateConnection()
         {
-            var http = new HttpClient(this);
-            return new(new AuthenticationConnection(ClientConnection.Application, Settings, Tokens, http), http, OpenBrowserAsync);
+            Http = new HttpClient(this, disposeHandler: false);
+            return new(new AuthenticationConnection(WindowComposition.Application, Settings, Tokens, Http), Http, OpenBrowserAsync);
         }
 
         private async Task<bool> OpenBrowserAsync(Uri uri)

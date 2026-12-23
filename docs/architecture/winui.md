@@ -47,6 +47,10 @@
 
 ## 接続と認証
 
+起動時に `WindowComposition` がWindowごとの標準DIコンテナーを作り、そこから解決した `ClientConnection` と解放処理を `MainWindow` に渡す。認証接続・現在の業務Client・共有HttpClientはこの接続だけが所有し、二重に登録しない。閉じる操作が確定すると、Shellは画面の購読・読取を終了し、Windowのコンテナーを破棄する。メモリ上の接続・セッションとマスタキャッシュは他のWindowと共有しない。ローカル設定・認証情報の保存先は従来どおりアプリ単位である。
+
+接続先や認証セッションが変わる業務Client、家計簿・本人単位の編集状態、Frameが生成するPageはコンテナーの常駐サービスにしない。再ログイン時の照合・再接続や画面離脱時の解放はそれぞれの所有者が行う。
+
 初回の`ConnectionSetupPage`と管理内の接続設定は、共通の`ConnectionSettingsView`を使う。双方向のx:Bind、Enter・IME・フォーカスはView、URLの生入力と検証・Commandは`ConnectionSettingsViewModel`が保持する。URLの解析・検証と接続確認・保存は認証ライブラリに委譲する。`ClientConnection` はホスト固有の設定を渡し、認証ライブラリが所有する現セッションに対応する `MonetailApiClient` を組み立てる。業務操作は `MonetailApiClient` の機能別partialを入口とし、事前検証・要求の組み立て・認証付き実行をまとめる。認証復帰では保持中の画面コンテキストに現在のAPIを渡す。開発版は `%LOCALAPPDATA%\Monetail` を渡す。製品版の確定方針は[ローカル保存先](#windowsクライアントのローカル保存先)、認証情報の保存・分離は[Windows Clientの認証](windows-authentication.md#ライブラリとホスト)に従う。
 
 業務APIクライアントは認証セッションごとに1つの `MasterCache` を所有し、認証無効化の通知で全マスタを同期的に無効化する。通知から認証処理や画面更新へ再入しない。業務APIクライアントの破棄時に購読を解除し、終了した世代の応答はキャッシュにも画面にも反映しない。

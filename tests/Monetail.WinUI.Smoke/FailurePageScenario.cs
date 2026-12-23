@@ -95,8 +95,7 @@ public partial class App
             var host = Find<ContentControl>(root, "AuthenticationHost");
             // 終了ボタンで検証Windowを閉じても、後続シナリオ用のアプリを維持する。
             using var next = new SyntheticConnection();
-            var keeper = new MainWindow(next.CreateConnection());
-            keeper.Activate();
+            var keeper = WindowComposition.Open(next.CreateConnection);
             await Wait(() => ((FrameworkElement)keeper.Content).IsLoaded);
             await ActivateReceiptInputWindowAsync();
             await FocusTransferControl(Find<Button>(root, "FailureExit"));

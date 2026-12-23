@@ -296,18 +296,32 @@ public sealed partial class MainWindow
 
     private void CloseConnection(object sender, WindowEventArgs args)
     {
+        if (closed)
+            return;
         closed = true;
-        AppWindow.Closing -= ConfirmWindowClosing;
-        RecordPage?.Suspend();
-        ReleaseAuthentication();
-        ReleaseLedgerPage();
-        ResetTransferEditor();
-        ResetReceiptEditor();
-        ResetRecordHome();
-        ReleaseWorkspace();
-        connection.MastersChanged -= ReceiptMasterChanged;
-        DiscardManagement();
-        lifetime.Cancel();
-        connection.Dispose();
+        try
+        {
+            AppWindow.Closing -= ConfirmWindowClosing;
+            RecordPage?.Suspend();
+            ReleaseAuthentication();
+            ReleaseLedgerPage();
+            ResetTransferEditor();
+            ResetReceiptEditor();
+            ResetRecordHome();
+            ReleaseWorkspace();
+            connection.MastersChanged -= ReceiptMasterChanged;
+            DiscardManagement();
+        }
+        finally
+        {
+            try
+            {
+                lifetime.Cancel();
+            }
+            finally
+            {
+                releaseWindowServices();
+            }
+        }
     }
 }

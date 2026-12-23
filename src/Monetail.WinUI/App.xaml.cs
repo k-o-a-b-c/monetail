@@ -10,8 +10,7 @@ public partial class App : Application
 
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
-        window = new MainWindow();
-        window.Activate();
+        window = WindowComposition.Open();
         await window.StartAsync();
     }
 }

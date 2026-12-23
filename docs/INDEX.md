@@ -59,7 +59,7 @@ Windows版の操作とデータ保全を尊重し、Webでの業務入力より�
 | 段階 | 範囲・順序 | 現在地 |
 | --- | --- | --- |
 | D | Domainの業務型・共通ルールの整備 | D-1〜D-5の共通処理を実装・接続。D-6・D-7はDomainのみ。D-8で公開範囲と依存を点検 |
-| DI | API・Windowsの依存関係と寿命の整理 | 後続 |
+| DI | API・Windowsの依存関係と寿命の整理 | DI-1は既存APIの標準登録・同一Scoped DbContextと実HTTPホスト／テスト構成を点検。DI-2・DI-3は[WindowsのWindow単位の合成・解放](architecture/winui.md#接続と認証)を実装 |
 | A | 業務API・DBの確定仕様への適合と内部構造整理 | 後続（既存の実装・先行PRを再利用） |
 | W | Windows Client・Presentation・WinUIの確定仕様への適合 | 後続（同時変更が必要なAPI契約はAで同期） |
 | F | 集計・分析、データ点検、未決定機能 | 詳細設計は後続 |
