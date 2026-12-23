@@ -49,6 +49,21 @@ public sealed class PersonShareAmountTests
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void RepeatingSharesCanReachEitherSideOfTheDisplayBoundary(int sign)
+    {
+        IReadOnlySet<Guid> three = new HashSet<Guid> { A, B, C };
+        IReadOnlySet<Guid> two = new HashSet<Guid> { A, B };
+        var total = PersonShareAmount.CalculateUnroundedGroup(A, TaxInclusionMode.Inclusive,
+            [(sign, null, three), (sign, null, three), (sign, null, three), (sign, null, two)]);
+
+        // 1/3 + 1/3 + 1/3 + 1/2 は数学上1.5円。有限精度の誤差そのものを期待値にはしない。
+        Assert.Equal(sign * 1.5m, total, precision: 1);
+        Assert.InRange(sign * PersonShareAmount.RoundForDisplay(total), 1m, 2m);
+    }
+
+    [Theory]
     [InlineData(5, 3)]
     [InlineData(-5, -3)]
     public void HalfYenIsRoundedAwayFromZeroOnlyForDisplay(int net, int expected)
