@@ -105,22 +105,22 @@ public partial class App
             RoutedEventHandler onGotFocus = (_, _) => gotFocus = true;
             KeyEventHandler onEnter = (_, args) =>
             {
-                if (args.Key != Windows.System.VirtualKey.Enter ||
+                if (args.Key != global::Windows.System.VirtualKey.Enter ||
                     !ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), memo)) return;
                 receivedEnter = true;
                 composingAtEnter = keyboard.IsComposing;
             };
-            string InputState() => $"{memo.Name}: lostFocus={lostFocus}; gotFocus={gotFocus}; receivedEnter={receivedEnter}; composingAtEnter={composingAtEnter}; composing={keyboard.IsComposing}; active={GetForegroundWindow() == handle}";
+            string InputState() => $"{memo.Name}: lostFocus={lostFocus}; gotFocus={gotFocus}; receivedEnter={receivedEnter}; composingAtEnter={composingAtEnter}; composing={keyboard.IsComposing}; active={GetForegroundWindow() == handle}; focus={(FocusManager.GetFocusedElement(root.XamlRoot) as FrameworkElement)?.Name}; details={group.Details.Count}; savedMemoUnchanged={group.Details.Count == 1 && group.Details[0].Values.Memo == detailMemo}";
             memo.LostFocus += onLostFocus;
             try
             {
                 await PressReceiptKey(0x0D, 0x10);
                 await Wait(() => lostFocus && ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), previous));
 
-                await ActivateReceiptInputWindowAsync();
                 memo.GotFocus += onGotFocus;
                 try
                 {
+                    await ActivateReceiptInputWindowAsync();
                     memo.Focus(FocusState.Keyboard);
                     await Wait(() => gotFocus && GetForegroundWindow() == handle &&
                         ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), memo));
