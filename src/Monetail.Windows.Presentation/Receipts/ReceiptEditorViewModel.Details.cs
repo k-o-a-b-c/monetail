@@ -48,7 +48,7 @@ public sealed partial class ReceiptEditorViewModel
     {
         var date = Editor.Header.TransactionAt is DateTime at ? DateOnly.FromDateTime(at) : (DateOnly?)null;
         var choices = (Masters.Categories?.Categories ?? []).Where(c => date is DateOnly day &&
-            (c.ValidFrom is null || c.ValidFrom <= day) && (c.ValidTo is null || c.ValidTo >= day))
+            ValidityPeriod.Contains(day, c.ValidFrom, c.ValidTo))
             .OrderBy(c => c.DisplayOrder).ThenBy(c => c.CategoryId).Select(c => new ReceiptPaymentChoice(c.CategoryId, c.Name)).ToList();
         if (preserve && previous is { Id: Guid id } && choices.All(c => c.Id != id))
             choices.Add(previous);

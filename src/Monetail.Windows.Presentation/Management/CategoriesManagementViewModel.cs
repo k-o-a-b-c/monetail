@@ -182,7 +182,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
         var id = Selected?.Category.CategoryId;
         Rows.Clear();
         var today = DateOnly.FromDateTime(DateTime.Now);
-        foreach (var person in (Info?.Categories ?? []).Where(p => IncludeInactive || (p.ValidFrom is null || p.ValidFrom <= today) && (p.ValidTo is null || p.ValidTo >= today)).OrderBy(p => p.DisplayOrder))
+        foreach (var person in (Info?.Categories ?? []).Where(p => IncludeInactive || ValidityPeriod.Contains(today, p.ValidFrom, p.ValidTo)).OrderBy(p => p.DisplayOrder))
             Rows.Add(new(person));
         Selected = Rows.FirstOrDefault(p => p.Category.CategoryId == id);
         OnPropertyChanged(nameof(IsEmpty));

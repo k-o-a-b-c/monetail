@@ -1,3 +1,4 @@
+using Monetail.Domain.Masters;
 using Monetail.Domain.Receipts;
 using Monetail.Domain.Text;
 using System.Globalization;
@@ -117,7 +118,7 @@ public sealed partial class ReceiptEditorViewModel : ObservableObject
         var owners = (people?.People ?? []).OrderByDescending(p => p.PersonId == mine).ThenBy(p => p.DisplayOrder)
             .Select((p, i) => (p.PersonId, i)).ToDictionary(p => p.PersonId, p => p.i);
         var date = Editor.Header.TransactionAt is DateTime at ? DateOnly.FromDateTime(at) : (DateOnly?)null;
-        bool Valid(DateOnly? from, DateOnly? to) => date is DateOnly day && (from is null || from <= day) && (to is null || to >= day);
+        bool Valid(DateOnly? from, DateOnly? to) => date is DateOnly day && ValidityPeriod.Contains(day, from, to);
         var methods = (payments?.PaymentMethods ?? []).OrderBy(p => owners.GetValueOrDefault(p.OwnerPersonId, int.MaxValue))
             .ThenBy(p => p.DisplayOrder).ThenBy(p => p.PaymentMethodId).ToArray();
         var selected = Editor.Header.PaymentMethodId;

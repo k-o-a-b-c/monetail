@@ -1,3 +1,4 @@
+using Monetail.Domain.Masters;
 using Monetail.Domain.Ledgers;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -185,7 +186,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
         var id = Selected?.Person.PersonId;
         Rows.Clear();
         var today = DateOnly.FromDateTime(DateTime.Now);
-        foreach (var person in (Info?.People ?? []).Where(p => IncludeInactive || (p.ValidFrom is null || p.ValidFrom <= today) && (p.ValidTo is null || p.ValidTo >= today)).OrderByDescending(p => p.PersonId == Context.Permissions?.MyPersonId).ThenBy(p => p.DisplayOrder))
+        foreach (var person in (Info?.People ?? []).Where(p => IncludeInactive || ValidityPeriod.Contains(today, p.ValidFrom, p.ValidTo)).OrderByDescending(p => p.PersonId == Context.Permissions?.MyPersonId).ThenBy(p => p.DisplayOrder))
             Rows.Add(new(person, person.PersonId == Context.Permissions?.MyPersonId));
         Selected = Rows.FirstOrDefault(p => p.Person.PersonId == id);
         OnPropertyChanged(nameof(IsEmpty));

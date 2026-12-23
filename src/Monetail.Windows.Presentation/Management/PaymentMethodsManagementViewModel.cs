@@ -1,3 +1,4 @@
+using Monetail.Domain.Masters;
 using Monetail.Domain.Ledgers;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -211,7 +212,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
             .ThenBy(p => p.OwnerPersonId.ToString("N"), StringComparer.Ordinal);
         foreach (var owner in ownersInDisplayOrder)
         {
-            var rows = (Info?.PaymentMethods ?? []).Where(p => p.OwnerPersonId == owner.OwnerPersonId && (IncludeInactive || (p.ValidFrom is null || p.ValidFrom <= today) && (p.ValidTo is null || p.ValidTo >= today))).OrderBy(p => p.DisplayOrder).ThenBy(p => p.PaymentMethodId.ToString("N"), StringComparer.Ordinal).Select(p => new PaymentRow(p)).ToArray();
+            var rows = (Info?.PaymentMethods ?? []).Where(p => p.OwnerPersonId == owner.OwnerPersonId && (IncludeInactive || ValidityPeriod.Contains(today, p.ValidFrom, p.ValidTo))).OrderBy(p => p.DisplayOrder).ThenBy(p => p.PaymentMethodId.ToString("N"), StringComparer.Ordinal).Select(p => new PaymentRow(p)).ToArray();
             if (rows.Length != 0)
                 Groups.Add(new(owner.OwnerPersonId, OwnerLabel(owner.OwnerPersonId), CanManageOwner(owner.OwnerPersonId), rows));
         }

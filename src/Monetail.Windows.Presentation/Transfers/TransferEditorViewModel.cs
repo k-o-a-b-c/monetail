@@ -1,3 +1,4 @@
+using Monetail.Domain.Masters;
 using Monetail.Domain.Ledgers;
 using Monetail.Domain.Text;
 using System.Globalization;
@@ -245,9 +246,9 @@ public sealed partial class TransferEditorViewModel(
         people is not null && methods is not null &&
         TransferEditorRules.CanUse(Permissions, methods, id) &&
         methods.PaymentMethods.FirstOrDefault(payment => payment.PaymentMethodId == id) is { } payment &&
-        TransferEditorRules.IsActive(day, payment.ValidFrom, payment.ValidTo) &&
+        ValidityPeriod.Contains(day, payment.ValidFrom, payment.ValidTo) &&
         people.People.Any(person => person.PersonId == payment.OwnerPersonId &&
-            TransferEditorRules.IsActive(day, person.ValidFrom, person.ValidTo));
+            ValidityPeriod.Contains(day, person.ValidFrom, person.ValidTo));
 
     public TransferSavePreparation PrepareSave(bool reuse)
     {
