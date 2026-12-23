@@ -347,6 +347,27 @@ require("./passkey-management-ui.cases.js");
 
 const validIdentity = { authUserId: "11111111-1111-4111-8111-111111111111", displayName: "本人", isGlobalAdmin: false,
     expiresAtUtc: "2030-01-01T00:00:00Z", verifiedAtUtc: "2026-01-01T00:00:00.1234567+00:00" };
+test("標準認証画面は応答の文字コード処理をブラウザーに任せ、解析後の本人情報を検証する", async () => {
+    const json = JSON.stringify(validIdentity);
+    const [beforeName, afterName] = json.split(validIdentity.displayName);
+    const invalidByte = Buffer.from([0xff]);
+    const source = fs.readFileSync(path.join(pages, "PasskeyClient.js"), "utf8");
+    let body;
+    const context = { window: {}, fetch: async () => new Response(body, { headers: { "Content-Type": "application/json" } }) };
+    vm.runInNewContext(source, context);
+    for (const [bytes, name] of [
+        [Buffer.from("\uFEFF" + json), validIdentity.displayName],
+        [Buffer.concat([Buffer.from(beforeName), invalidByte, Buffer.from(afterName)]), "\uFFFD"],
+        [beforeName + "\\ud800" + afterName, "\ud800"]
+    ]) {
+        body = bytes;
+        assert.equal((await context.window.AuthPasskeys.readCurrentAccount()).displayName, name);
+    }
+    const [beforeId, afterId] = json.split(validIdentity.authUserId);
+    body = Buffer.concat([Buffer.from(beforeId), invalidByte, Buffer.from(afterId)]);
+    await assert.rejects(context.window.AuthPasskeys.readCurrentAccount());
+});
+
 for (const [label, status, fields] of [
     ["異常な2xx", 202, {}], ["不正な認証ID", 200, { authUserId: "invalid" }],
     ["期限欠落", 200, { expiresAtUtc: undefined }], ["nullの期限", 200, { expiresAtUtc: null }],
