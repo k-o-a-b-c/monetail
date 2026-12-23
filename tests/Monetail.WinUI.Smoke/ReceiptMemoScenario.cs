@@ -95,24 +95,74 @@ public partial class App
             await Wait(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), memo));
             var options = new FindNextElementOptions { SearchRoot = root.XamlRoot.Content };
             var previous = FocusManager.FindNextElement(FocusNavigationDirection.Previous, options);
-            await PressReceiptKey(0x0D, 0x10);
-            await Wait(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), previous));
-            memo.Focus(FocusState.Keyboard);
-            await Wait(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), memo));
-            // 入力窓を先にアクティブにし、擬似合成状態を設定した後は再アクティブ化しない。
-            await ActivateReceiptInputWindowAsync();
-            memo.Focus(FocusState.Keyboard);
-            await Wait(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), memo));
-            composing.Add(memo);
-            SendReceiptKey(0x0D);
-            await Settle();
-            Check(ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), memo) && group.Details.Count == 1 && group.Details[0].Values.Memo == detailMemo,
-                $"{memo.Name}のIME変換確定Enterはフォーカス移動も明細反映もしない: focus={(FocusManager.GetFocusedElement(root.XamlRoot) as FrameworkElement)?.Name}; composing={keyboard.IsComposing}; details={group.Details.Count}; savedMemoUnchanged={group.Details.Count == 1 && group.Details[0].Values.Memo == detailMemo}; active={GetForegroundWindow() == WinRT.Interop.WindowNative.GetWindowHandle(window!)}");
-            composing.Clear();
-            // 合成終了がKeyDownに先行する場合も既存の共通ガードを通す。
-            typeof(FormKeyboard).GetField("completingWithEnter", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(keyboard, true);
-            Check(keyboard.HandleEnter(false, false) is null, $"{memo.Name}の変換終了直後のEnterも移動しない");
-            typeof(FormKeyboard).GetField("completingWithEnter", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(keyboard, false);
+            var lostFocus = false;
+            var gotFocus = false;
+            var receivedEnter = false;
+            var composingAtEnter = false;
+            var handle = WinRT.Interop.WindowNative.GetWindowHandle(window!);
+            var completingWithEnter = typeof(FormKeyboard).GetField("completingWithEnter", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            RoutedEventHandler onLostFocus = (_, _) => lostFocus = true;
+            RoutedEventHandler onGotFocus = (_, _) => gotFocus = true;
+            KeyEventHandler onEnter = (_, args) =>
+            {
+                if (args.Key != global::Windows.System.VirtualKey.Enter ||
+                    !ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), memo)) return;
+                receivedEnter = true;
+                composingAtEnter = keyboard.IsComposing;
+            };
+            string InputState() => $"{memo.Name}: lostFocus={lostFocus}; gotFocus={gotFocus}; receivedEnter={receivedEnter}; composingAtEnter={composingAtEnter}; composing={keyboard.IsComposing}; active={GetForegroundWindow() == handle}; focus={(FocusManager.GetFocusedElement(root.XamlRoot) as FrameworkElement)?.Name}; details={group.Details.Count}; savedMemoUnchanged={group.Details.Count == 1 && group.Details[0].Values.Memo == detailMemo}";
+            memo.LostFocus += onLostFocus;
+            try
+            {
+                await PressReceiptKey(0x0D, 0x10);
+                await Wait(() => lostFocus && ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), previous));
+
+                memo.GotFocus += onGotFocus;
+                try
+                {
+                    await ActivateReceiptInputWindowAsync();
+                    memo.Focus(FocusState.Keyboard);
+                    await Wait(() => gotFocus && GetForegroundWindow() == handle &&
+                        ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), memo));
+                }
+                finally
+                {
+                    memo.GotFocus -= onGotFocus;
+                }
+
+                memo.AddHandler(UIElement.KeyDownEvent, onEnter, true);
+                try
+                {
+                    // 実際のフォーカス通知を受け取った後に擬似合成を始める。
+                    composing.Add(memo);
+                    SendReceiptKey(0x0D);
+                    await Wait(() => receivedEnter);
+                    await Settle();
+                    Check(composingAtEnter && ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), memo) &&
+                        group.Details.Count == 1 && group.Details[0].Values.Memo == detailMemo,
+                        $"IME変換確定Enterはフォーカス移動も明細反映もしない: {InputState()}");
+
+                    composing.Remove(memo);
+                    // 合成終了がKeyDownに先行する場合も既存の共通ガードを通す。
+                    completingWithEnter.SetValue(keyboard, true);
+                    Check(keyboard.HandleEnter(false, false) is null, $"{memo.Name}の変換終了直後のEnterも移動しない");
+                }
+                finally
+                {
+                    memo.RemoveHandler(UIElement.KeyDownEvent, onEnter);
+                    composing.Remove(memo);
+                    completingWithEnter.SetValue(keyboard, false);
+                }
+            }
+            catch
+            {
+                TraceInvocation(InputState());
+                throw;
+            }
+            finally
+            {
+                memo.LostFocus -= onLostFocus;
+            }
             await PressReceiptKey(0x0D);
             await Wait(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), next[index]));
             Check(group.Details.Count == 1 && editor.SelectedDetailKey == group.Details[0].Key && group.Details[0].Values.Memo == detailMemo,
