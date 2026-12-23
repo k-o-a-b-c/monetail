@@ -17,7 +17,7 @@ flowchart LR
 
 [残高](../specs/business/features/balances.md)は、入力だけから保存意図を決める `BalanceRegistration.Decide` と、保存行の期間・評価額属性の検証を分ける。無変更更新でも保存時は最新マスタを照合する。期間は既存の `PaymentMethodAvailability.IsActiveOn`、評価額は `BalanceRegistration.CanRecordValuation` で独立に判定する。削除・無操作にこの2判定は適用しない。`BalanceEstimateCalculator` は取得済みの保存値を使って日末残高を推算する。
 
-[集計・分析](../specs/business/features/analytics.md)では、`DetailPersonFilter` が科目別集計の人物条件と1人分の適用可否を判定し、`BalanceReportValue` が1つの支払方法の月末値・前年12月基準と、表全体の共通比較月末を選ぶ。個別の前年比と、月別・前年比それぞれの対象行の完全な合計を算出する。対象支払方法・期間・列で事前に絞った登録候補と必要な推算結果を使え、共通月の選定に必要なのは対象年で月末値のある月末日（最大12種類）だけ。`PersonShareAmount` は選択した人物の値引後金額から集計用の未丸め税込相当額を求める。集計範囲の合計だけを円表示に丸める。`CashFlowReport` は1レシート分の科目区分・実税率・値引後金額から収支を求め、対象レシートの収支から期間合計と差引を出す。いずれもDomainのみで、DB取得・API・画面は含まない。
+[集計・分析](../specs/business/features/analytics.md)では、`DetailPersonFilter` が科目別集計の人物条件と1人分の適用可否を判定し、`BalanceReportValue` が1つの支払方法の月末値・前年12月基準と、表全体の共通比較月末を選ぶ。個別の前年比と、月別・前年比それぞれの対象行の完全な合計を算出する。対象支払方法・期間・列で事前に絞った登録候補と必要な推算結果を使え、共通月の選定に必要なのは対象年で月末値のある月末日（最大12種類）だけ。`PersonShareAmount` は選択した人物の値引後金額から集計用の未丸め税込相当額を求める。集計範囲の合計だけを円表示に丸める。`CategoryReportAmount` は人物条件に一致した明細の値引後金額と実税率から通常の科目別金額を計算する。`CashFlowReport` は1レシート分の科目区分・実税率・値引後金額から収支を求め、対象レシートの収支から期間合計と差引を出す。いずれもDomainのみで、DB取得・API・画面は含まない。
 
 [支払メモ](../specs/business/features/payment-memos.md)は、`SavedText.TryNormalize` で検証した任意メモと確認日を `PaymentMemoRegistration.Decide` に渡し、実際の保存値と比較して保存・削除・無変更を決める。残高・推算・支払メモはいずれもDomainまでで、DB・API・画面との[接続は未実装](../specs/api/implementation/balances.md)。マスタの同名判定はEFの存在照会とDBの一意制約を使い、Domainへ照合用の全行を読み込まない。
 
