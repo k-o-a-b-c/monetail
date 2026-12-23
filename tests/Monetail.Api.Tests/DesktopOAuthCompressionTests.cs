@@ -63,24 +63,15 @@ public partial class DesktopOAuthTests
 
         foreach (var accept in new[] { "identity;q=0.1234", "zstd;q=1.1", "gzip;q=-1", "zstd;q=.2", "zstd,zstd;q=0", "identity;q=bogus" })
         {
-            var json = JsonSerializer.SerializeToUtf8Bytes(new { name = "不正ヘッダー", requestId = Guid.NewGuid() });
-            using var stream = new MemoryStream(json);
-            // HttpClientが品質値を整形する前のヘッダー文字列を渡す。
-            var response = await app.Factory.Server.SendAsync(http =>
+            // JSON本文は通常のPOSTと同じ経路で送り、整形させたくないヘッダーだけを差し替える。
+            using var raw = new HttpClient(app.Factory.Server.CreateHandler(http => http.Request.Headers.AcceptEncoding = accept))
             {
-                http.Request.Method = "POST";
-                http.Request.Scheme = "https";
-                http.Request.Host = new HostString("monetail.example.test");
-                http.Request.Path = "/ledgers";
-                http.Request.Headers.Authorization = native.DefaultRequestHeaders.Authorization!.ToString();
-                http.Request.Headers.AcceptEncoding = accept;
-                http.Request.ContentType = "application/json";
-                http.Request.ContentLength = json.Length;
-                http.Request.Body = stream;
-            });
-            Assert.True(response.Response.StatusCode == 201, accept);
-            Assert.False(string.IsNullOrEmpty(response.Response.Headers.Location));
-            await response.Response.Body.CopyToAsync(Stream.Null);
+                BaseAddress = native.BaseAddress
+            };
+            raw.DefaultRequestHeaders.Authorization = native.DefaultRequestHeaders.Authorization;
+            using var response = await raw.PostAsJsonAsync("/ledgers", new { name = "不正ヘッダー", requestId = Guid.NewGuid() });
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            Assert.NotNull(response.Headers.Location);
         }
     }
 
