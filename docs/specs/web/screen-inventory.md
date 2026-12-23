@@ -54,7 +54,7 @@
 
 - [本人情報の応答検証](../api/auth/sessions.md#本人情報)は `PasskeyClient.js` の `readCurrentAccount()` に集約した。登録からのログイン、アカウント設定、全体アカウント管理、家計簿招待で使用する。200と、UUID・表示名・全体Adminフラグ・期限と本人確認日時を検証する。401と確認失敗を区別し、本人情報が確認できなければ旧本人の権限で操作しない。Cookie専用APIの403は[共通の復帰契約](common/errors.md#cookie専用apiの403からの復帰)に従う。
 - 標準認証3画面は[独自応答の受信契約（DEC-545〜547）](../api/common/validation.md#clientの応答検証)に従い `Response.json()` を使用する。本人情報を読む製品JSに標準の `Response` を渡し、先頭のUTF-8 BOMは除去され、表示名の不正なUTF-8は置換文字、エスケープされた単独サロゲートは文字列中に残ることと、不正な認証IDは採用しないことを確認する。本人情報の成功JSONではContent-Typeの欠落・異なるメディアタイプ・異なるcharsetがあっても、正しいUTF-8本文を採用する。
-- 共通JSを利用する家計簿招待画面はこの例外の対象外。[共通契約](../api/common/validation.md#clientの応答検証)の重複キー・BOM・不正UTF-8・単独サロゲートの一律拒否は未対応。
+- 共通JSを利用する家計簿招待画面はこの例外の対象外。[共通契約](../api/common/validation.md#clientの応答検証)の重複キー・BOM・不正UTF-8・単独サロゲートの一律拒否は未対応。共有の `readCurrentAccount()` で読む本人情報の成功応答では、Content-Type・charsetの不整合も検出していない。
 - 登録・ログイン・本人再確認・パスキー追加では、ブラウザー標準の `parseCreationOptionsFromJSON()`・`parseRequestOptionsFromJSON()`・`toJSON()` を使用する。資格情報は `credential` に入れて送信し、サーバーのIdentityが検証する。検証範囲は[ブラウザー検証](#ブラウザー検証)を参照する。
 
 ## 家計簿招待・参加確認
