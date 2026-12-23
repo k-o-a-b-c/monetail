@@ -693,7 +693,7 @@ public sealed class ManagementFeatureViewModelTests
                 var path = request.RequestUri!.AbsolutePath;
                 return path.EndsWith("/people", StringComparison.Ordinal) ? Json(people with { CurrentRole = role })
                     : path.EndsWith("/categories", StringComparison.Ordinal) ? Json(Categories with { CurrentRole = role })
-                    : Json(payments with { CurrentRole = role, OwnerOrderRevisions = role == LedgerRole.Admin ? payments.OwnerOrderRevisions : [] });
+                    : Json(payments with { CurrentRole = role });
             }
             writes++;
             if (unknown && writes == 1)
