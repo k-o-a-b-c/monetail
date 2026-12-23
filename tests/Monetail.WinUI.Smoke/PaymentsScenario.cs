@@ -281,7 +281,10 @@ public partial class App
         internal async Task<HttpResponseMessage> HandleAsync(HttpRequestMessage request, CancellationToken token)
         {
             if (request.Method == HttpMethod.Get) { Reads++; return Json(Result()); }
-            var text = await request.Content!.ReadAsStringAsync(token); Writes.Add((request.Method, text));
+            var text = request.Method == HttpMethod.Delete
+                ? DeleteRequestCapture.Read(request)
+                : await request.Content!.ReadAsStringAsync(token);
+            Writes.Add((request.Method, text));
             using var json = JsonDocument.Parse(text); var body = json.RootElement;
             if (Deny) { Deny = false; Role = "Viewer"; return Json(new { code = "forbidden", permissions = new { currentRole = Role, myPersonId = Mine } }, HttpStatusCode.Forbidden); }
             if (FailSave) { FailSave = false; return new(HttpStatusCode.ServiceUnavailable); }

@@ -34,7 +34,20 @@ public sealed partial class ReceiptsClientTests
         var snapshot = Snapshot(); var groupId = Guid.NewGuid(); var detailId = Guid.NewGuid();
         if (operation == ReceiptWriteOperation.Update) snapshot = snapshot with { Groups = [snapshot.Groups[0] with { GroupId = groupId, Details = [snapshot.Groups[0].Details[0] with { DetailId = detailId }, snapshot.Groups[0].Details[1]] }, snapshot.Groups[0] with { CategoryId = Guid.NewGuid() }] };
         var request = WriteRequest(operation, snapshot); using var f = new WriteFixture((_, _) => Task.FromResult(Written(operation)));
-        await Write(f, request); var sent = Assert.Single(f.Requests); using var json = JsonDocument.Parse(sent.Body); var body = json.RootElement;
+        await Write(f, request);
+        var sent = Assert.Single(f.Requests);
+        if (operation == ReceiptWriteOperation.Delete)
+        {
+            Assert.Equal(HttpMethod.Delete, sent.Method);
+            Assert.Equal($"/ledgers/{Ledger:D}/receipts/{Receipt:D}?revision={Owner:D}", new Uri(sent.Uri).PathAndQuery);
+            Assert.Empty(sent.Body);
+            Assert.Equal($"\"{request.RequestId:D}\"", sent.Key);
+            Assert.Equal("old", sent.Bearer);
+            return;
+        }
+        Assert.Null(sent.Key);
+        using var json = JsonDocument.Parse(sent.Body);
+        var body = json.RootElement;
         Assert.Equal(request.RequestId, body.GetProperty("requestId").GetGuid()); Assert.Equal("old", sent.Bearer);
         Assert.Equal($"/ledgers/{Ledger:D}/receipts" + (operation == ReceiptWriteOperation.Create ? "" : $"/{Receipt:D}"), new Uri(sent.Uri).AbsolutePath);
         Assert.Equal(operation switch { ReceiptWriteOperation.Create => HttpMethod.Post, ReceiptWriteOperation.Update => HttpMethod.Put, _ => HttpMethod.Delete }, sent.Method);
@@ -119,7 +132,11 @@ public sealed partial class ReceiptsClientTests
         var error = await Assert.ThrowsAsync<ReceiptWriteUncertainException>(() => Write(f, request)); Assert.Equal(ReceiptWriteFailureKind.Connection, error.Kind); Assert.Single(f.Requests);
         people[0] = Guid.NewGuid(); rows[0] = rows[0] with { Name = "変更後" }; groups[0] = groups[0] with { Memo = "変更後" };
         await Write(f, request); Assert.Equal(f.Requests[0], f.Requests[1]); Assert.NotNull(f.Store.Current);
-        var next = WriteRequest(operation, snapshot); Assert.NotEqual(request.RequestId, next.RequestId); await Write(f, next); Assert.NotEqual(f.Requests[1].Body, f.Requests[2].Body);
+        var next = WriteRequest(operation, snapshot);
+        Assert.NotEqual(request.RequestId, next.RequestId);
+        await Write(f, next);
+        if (operation == ReceiptWriteOperation.Delete) Assert.NotEqual(f.Requests[1].Key, f.Requests[2].Key);
+        else Assert.NotEqual(f.Requests[1].Body, f.Requests[2].Body);
     }
 
     [Theory]
@@ -129,20 +146,34 @@ public sealed partial class ReceiptsClientTests
         using var f = new WriteFixture((request, _) => Task.FromResult(request.RequestUri!.AbsolutePath == "/connect/token" ? RefreshedTokens() : request.Headers.Authorization?.Parameter == "old" ? new(HttpStatusCode.Unauthorized) : Written(operation)));
         var request = WriteRequest(operation); await Write(f, request);
         Assert.Equal(3, f.Requests.Count); Assert.Equal(f.Requests[0].Body, f.Requests[2].Body); Assert.Equal(f.Requests[0].Uri, f.Requests[2].Uri);
+        Assert.Equal(f.Requests[0].Key, f.Requests[2].Key);
         Assert.Equal("updated", f.Requests[2].Bearer); Assert.Equal("rotated", f.Store.Current!.RefreshToken);
+    }
+
+    [Fact]
+    public async Task DeleteValidationProblemIsDefiniteAndFieldSpecific()
+    {
+        using var fixture = new WriteFixture((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
+        {
+            Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input","status":400,"title":"入力不正","detail":"版が不正です。","errors":{"revision":["invalid"]}}""",
+                System.Text.Encoding.UTF8, "application/problem+json")
+        }));
+        var exception = await Assert.ThrowsAsync<ReceiptRequestException>(() => Write(fixture, WriteRequest(ReceiptWriteOperation.Delete)));
+        Assert.Equal("invalid_input", exception.Code);
+        Assert.Equal("revision", exception.Field);
     }
 
     private sealed class WriteFixture : IDisposable
     {
         private readonly HttpClient http;
         public PeopleClientTests.Store Store { get; } = new();
-        public List<(HttpMethod Method, string Uri, string Body, string? Bearer)> Requests { get; } = [];
+        public List<(HttpMethod Method, string Uri, string Body, string? Bearer, string? Key)> Requests { get; } = [];
         public MonetailApiClient Api { get; }
         public WriteFixture(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond)
         {
             var endpoint = ApiEndpoint.Parse("https://synthetic-write.example");
             http = new(new Handler(async (request, token) => {
-                Requests.Add((request.Method, request.RequestUri!.OriginalString, request.Content is null ? "" : await request.Content.ReadAsStringAsync(token), request.Headers.Authorization?.Parameter));
+                Requests.Add((request.Method, request.RequestUri!.OriginalString, request.Content is null ? "" : await request.Content.ReadAsStringAsync(token), request.Headers.Authorization?.Parameter, request.Headers.TryGetValues("Idempotency-Key", out var keys) ? keys.Single() : null));
                 return await respond(request, token);
             }));
             Api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), http);

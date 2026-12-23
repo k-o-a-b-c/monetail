@@ -207,8 +207,7 @@ public sealed partial class CategoryApiTests
     {
         await using var f = await Fixture.Create(); var a = await f.Category("A"); var b = await f.Category("B"); var revision = f.Order();
         var reorder = f.Client.PutAsJsonAsync(f.Root + "/order", new { revision, categoryIds = new[] { Id(b), Id(a) } });
-        var crud = f.Client.SendAsync(new HttpRequestMessage(change == "add" ? HttpMethod.Post : HttpMethod.Delete, f.Root + (change == "add" ? "" : Path(a)))
-        { Content = JsonContent.Create<object>(change == "add" ? CreateInput("C") : new { revision = Revision(a) }) });
+        var crud = f.Client.SendAsync(BusinessDeleteRequest.Create(change == "add" ? "POST" : "DELETE", f.Root + (change == "add" ? "" : Path(a)), change == "add" ? CreateInput("C") : new { revision = Revision(a) }));
         var responses = await Task.WhenAll(reorder, crud);
         try
         {

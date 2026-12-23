@@ -37,7 +37,8 @@ public sealed partial class TransferDeleteApiTests
     };
     private static async Task<HttpResponseMessage> SendTransferDelete(HttpClient client, string path, JsonObject input)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Delete, path) { Content = JsonContent.Create(input) }; return await client.SendAsync(request);
+        using var request = BusinessDeleteRequest.Create("DELETE", path, input);
+        return await client.SendAsync(request);
     }
     private static async Task DeleteTransfer(RecordApiFixture f, string path, JsonObject input, HttpClient? client = null)
     {

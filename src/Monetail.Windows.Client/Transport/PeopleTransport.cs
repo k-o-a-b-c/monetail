@@ -50,8 +50,8 @@ public sealed partial class MonetailApiClient
                 (object)new { person.Revision, input.Name }, true, ct), Masters.UpdatePeople, token, write: true);
 
     public Task<PeopleInfo> DeletePersonAsync(Guid ledgerId, PersonInfo person, CancellationToken token = default) =>
-        ExecuteMasterAsync(ledgerId, (access, ct) => SendPeopleAsync(HttpMethod.Delete, $"{PeoplePath(ledgerId)}/{person.PersonId:N}", access,
-            new { person.Revision }, true, ct), Masters.UpdatePeople, token, write: true);
+        ExecuteMasterAsync(ledgerId, (access, ct) => SendPeopleAsync(HttpMethod.Delete, $"{PeoplePath(ledgerId)}/{person.PersonId:N}?revision={person.Revision:D}", access,
+            null, true, ct), Masters.UpdatePeople, token, write: true);
 
     public Task<PeopleInfo> SavePeopleOrderAsync(Guid ledgerId, Guid revision,
         IReadOnlyList<Guid> personIds, CancellationToken token = default)
@@ -72,7 +72,8 @@ public sealed partial class MonetailApiClient
     {
         using var body = input is null ? null : JsonContent.Create(input);
         var bytes = await SendAsync(method, path, access, token, body,
-            (status, bytes) => ReadPeopleFailure(status, bytes, personConflict));
+            (status, bytes) => ReadPeopleFailure(status, bytes, personConflict),
+            deleteValidationFailure: field => new PeopleRequestException(HttpStatusCode.BadRequest, "invalid_input", field));
         using var document = Parse(bytes);
         return ReadPeople(document.RootElement);
     }

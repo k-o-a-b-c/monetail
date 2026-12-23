@@ -80,7 +80,7 @@ public sealed partial class ReceiptEditorStateTests
         Assert.Equal(100, display.Amounts!.TotalAmount);
         var snapshot = editor.PrepareSave(ReceiptSaveKind.Register).Snapshot;
         var request = ReceiptWriteRequest.Create(Guid.NewGuid(), snapshot);
-        using var content = request.Content();
+        using var content = request.Content()!;
         using var body = JsonDocument.Parse(await content.ReadAsStringAsync());
         Assert.Equal(text, body.RootElement.GetProperty("shopName").GetString());
         Assert.Equal(text, body.RootElement.GetProperty("shopLocation").GetString());

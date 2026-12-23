@@ -58,14 +58,15 @@ public sealed partial class LedgerManagementService
             return await MembersAsync(id, actor, token);
         }, token);
 
-    public Task<object> ExcludeMemberAsync(Guid id, string accountId, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
+    internal Task<object> ExcludeMemberAsync(Guid id, string accountId, BusinessDeleteInput input, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ =>
         {
             accountId = ReadMemberAccountId(accountId);
             if (accountId == actor.AuthUserId)
                 throw new LedgerApiFault(403, "self_exclusion", "自分を除外できません。別の管理者に依頼してください。");
+            var revision = input.RequireRevision();
             var member = await context.Set<LedgerMember>().SingleOrDefaultAsync(row => row.LedgerId == id && row.AuthUserId == accountId, token) ?? throw Missing();
-            if (member.Revision != input.Uuid("revision")) throw Conflict(await MemberEditAsync(id, accountId, token));
+            if (member.Revision != revision) throw Conflict(await MemberEditAsync(id, accountId, token));
             context.Remove(member);
             await context.SaveChangesAsync(token);
             return await MembersAsync(id, actor, token);

@@ -26,7 +26,7 @@ public sealed class ReceiptWriteRequest
     public Guid? ReceiptId { get; }
     public Guid? Revision { get; }
     public ReceiptWriteOperation Operation { get; }
-    private readonly string json;
+    private readonly string? json;
     private ReceiptWriteRequest(Guid ledgerId, Guid? receiptId, Guid? revision, ReceiptWriteOperation operation, ReceiptSnapshot? snapshot)
     {
         ReceiptQueries.Id(ledgerId, "ledgerId");
@@ -34,6 +34,7 @@ public sealed class ReceiptWriteRequest
         if (revision is Guid version) ReceiptQueries.Id(version, "revision");
         if (snapshot is not null) ValidateSnapshot(snapshot);
         LedgerId = ledgerId; ReceiptId = receiptId; Revision = revision; Operation = operation;
+        if (operation == ReceiptWriteOperation.Delete) return;
         var body = new Dictionary<string, object?> { ["requestId"] = RequestId };
         if (revision is not null) body["revision"] = revision;
         if (snapshot is not null)
@@ -58,7 +59,7 @@ public sealed class ReceiptWriteRequest
     public static ReceiptWriteRequest Create(Guid ledgerId, ReceiptSnapshot snapshot) => new(ledgerId, null, null, ReceiptWriteOperation.Create, snapshot ?? throw new ArgumentNullException(nameof(snapshot)));
     public static ReceiptWriteRequest Update(Guid ledgerId, Guid receiptId, Guid revision, ReceiptSnapshot snapshot) => new(ledgerId, receiptId, revision, ReceiptWriteOperation.Update, snapshot ?? throw new ArgumentNullException(nameof(snapshot)));
     public static ReceiptWriteRequest Delete(Guid ledgerId, Guid receiptId, Guid revision) => new(ledgerId, receiptId, revision, ReceiptWriteOperation.Delete, null);
-    internal HttpContent Content() => new StringContent(json, Encoding.UTF8, "application/json");
+    internal HttpContent? Content() => json is null ? null : new StringContent(json, Encoding.UTF8, "application/json");
     internal void CheckTarget(Guid ledger, ReceiptWriteOperation operation)
     {
         if (LedgerId != ledger || Operation != operation) throw new ReceiptInputException("requestId", "元の家計簿・操作の要求を使用してください。");

@@ -50,8 +50,10 @@ public static class TransferEndpoints
             var ledger = ReceiptPayload.Uuid(ledgerId, "ledgerId");
             var id = ReceiptPayload.Uuid(transferId, "transferId");
             var actor = http.GetCurrentSession();
-            var input = await ReadWriteInputAsync(ledger, actor, http, service, TransferDeleteInput.Fields);
-            await service.DeleteTransferAsync(ledger, id, input, actor, http.RequestAborted);
+            await service.RequireLedgerWriterAsync(ledger, actor, http.RequestAborted);
+            var revision = BusinessDeleteInput.Read(http.Request.Query).RequireRevision();
+            var requestId = BusinessDeleteInput.ReadRequestId(http.Request.Headers);
+            await service.DeleteTransferAsync(ledger, id, requestId, revision, actor, http.RequestAborted);
             return Results.NoContent();
         }).RequireRateLimiting(LedgerRateLimits.WritePolicy);
         routes.MapGet("/{transferId}", async (string ledgerId, string transferId, HttpContext http, LedgerManagementService service) =>

@@ -96,11 +96,6 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
         Enum.TryParse<T>(name, out var value) && Enum.IsDefined(value) && value.ToString() == name
             ? value : (T)Enum.ToObject(typeof(T), -1);
 
-    internal static (Guid RequestId, Guid Revision) Delete(JsonElement root)
-    {
-        Object(root, "", "requestId", "revision");
-        return (Uuid(Value(root, "requestId"), "requestId"), Uuid(Value(root, "revision"), "revision"));
-    }
     internal static Guid Uuid(string value, string field) => Uuid(JsonSerializer.SerializeToElement(value), field);
     private static Guid Uuid(JsonElement value, string field)
     {

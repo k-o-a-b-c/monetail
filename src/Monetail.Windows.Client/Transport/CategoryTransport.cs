@@ -61,7 +61,7 @@ public sealed partial class MonetailApiClient
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             CheckCategoryRow(row);
-            using var json = await SendCategoryAsync(HttpMethod.Delete, $"{CategoryPath(ledgerId)}/{row.CategoryId:N}", access, new { row.Revision }, cancellation, row);
+            using var json = await SendCategoryAsync(HttpMethod.Delete, $"{CategoryPath(ledgerId)}/{row.CategoryId:N}?revision={row.Revision:D}", access, null, cancellation, row);
             return ReadCategories(json.RootElement);
         }, Masters.UpdateCategories, token, write: true);
     public Task<CategoriesInfo> SaveCategoryOrderAsync(Guid ledgerId, Guid revision, IReadOnlyList<Guid> categoryIds,
@@ -94,7 +94,8 @@ public sealed partial class MonetailApiClient
     {
         using var body = input is null ? null : JsonContent.Create(input);
         return Parse(await SendAsync(method, path, access, token, body,
-            (status, bytes) => ReadCategoryFailure(status, bytes, row), includeStoreFailure: true));
+            (status, bytes) => ReadCategoryFailure(status, bytes, row), includeStoreFailure: true,
+            deleteValidationFailure: field => new CategoryRequestException(HttpStatusCode.BadRequest, "invalid_input", field)));
     }
     private static CategoryRequestException ReadCategoryFailure(HttpStatusCode status, byte[] bytes, CategoryInfo? row)
     {

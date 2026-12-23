@@ -302,6 +302,7 @@ public sealed class LedgerManagementTests
         var before = app.Database.Snapshot(app.Database.Tables());
         await Call(owner, "PATCH", $"/ledgers/{id}/members/{app.UserId}", new { revision = Revision(self), role = "Viewer" }, HttpStatusCode.Forbidden);
         await Call(owner, "DELETE", $"/ledgers/{id}/members/{app.UserId}", new { revision = Revision(self) }, HttpStatusCode.Forbidden);
+        await Call(owner, "DELETE", $"/ledgers/{id}/members/{app.UserId}", expected: HttpStatusCode.Forbidden);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 
@@ -493,8 +494,7 @@ public sealed class LedgerManagementTests
         var members = await Call(owner, "GET", $"/ledgers/{id}/members");
         async Task<HttpResponseMessage> Exclude(HttpClient client, string accountId)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Delete, $"/ledgers/{id}/members/{accountId}")
-            { Content = JsonContent.Create(new { revision = Revision(Member(members, accountId)) }) };
+            using var request = BusinessDeleteRequest.Create("DELETE", $"/ledgers/{id}/members/{accountId}", new { revision = Revision(Member(members, accountId)) });
             return await client.SendAsync(request);
         }
         var responses = await Task.WhenAll(Exclude(owner, account.UserId), Exclude(other, app.UserId));
@@ -808,8 +808,7 @@ public sealed class LedgerManagementTests
     }
     private static async Task<JsonElement> Call(HttpClient client, string method, string path, object? body = null, HttpStatusCode expected = HttpStatusCode.OK)
     {
-        using var request = new HttpRequestMessage(new HttpMethod(method), path);
-        if (body is not null) request.Content = JsonContent.Create(body);
+        using var request = BusinessDeleteRequest.Create(method, path, body);
         using var response = await client.SendAsync(request);
         var text = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == expected, $"{method} {path}: expected {expected}, got {response.StatusCode}: {text}");

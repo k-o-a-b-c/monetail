@@ -69,8 +69,8 @@ public sealed partial class MonetailApiClient
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             CheckPaymentRowIds(row);
-            using var json = await SendPaymentAsync(HttpMethod.Delete, $"{PaymentPath(ledgerId)}/{row.PaymentMethodId:N}", access,
-                new { row.Revision }, PaymentConflict.Row, cancellation, row);
+            using var json = await SendPaymentAsync(HttpMethod.Delete, $"{PaymentPath(ledgerId)}/{row.PaymentMethodId:N}?revision={row.Revision:D}", access,
+                null, PaymentConflict.Row, cancellation, row);
             return ReadPayments(json.RootElement);
         }, Masters.UpdatePayments, token, write: true);
     public Task<PaymentMethodsInfo> SavePaymentMethodOrderAsync(Guid ledgerId, Guid ownerPersonId, Guid revision,
@@ -102,7 +102,8 @@ public sealed partial class MonetailApiClient
     {
         using var body = input is null ? null : JsonContent.Create(input);
         return Parse(await SendAsync(method, path, access, token, body,
-            (status, bytes) => ReadPaymentFailure(status, bytes, conflict, row, owner)));
+            (status, bytes) => ReadPaymentFailure(status, bytes, conflict, row, owner),
+            deleteValidationFailure: field => new PaymentMethodRequestException(HttpStatusCode.BadRequest, "invalid_input", field)));
     }
     private static PaymentMethodRequestException ReadPaymentFailure(HttpStatusCode status, byte[] bytes,
         PaymentConflict conflict, PaymentMethodInfo? row, Guid? owner)

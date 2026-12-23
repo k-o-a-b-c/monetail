@@ -36,8 +36,9 @@ public sealed partial class MonetailApiClient : IDisposable
 
     private Task<byte[]> SendAsync(HttpMethod method, string path, string bearer,
         CancellationToken cancellationToken, HttpContent? body = null,
-        Func<HttpStatusCode, byte[], Exception>? failure = null, bool includeStoreFailure = false) =>
-        SendResponseAsync(method, path, bearer, cancellationToken, ReadBoundedAsync, body, failure, includeStoreFailure);
+        Func<HttpStatusCode, byte[], Exception>? failure = null, bool includeStoreFailure = false, Func<string, Exception>? deleteValidationFailure = null) =>
+        SendResponseAsync(method, path, bearer, cancellationToken, ReadBoundedAsync, body, failure, includeStoreFailure,
+            deleteValidationFailure: deleteValidationFailure);
 
     // 送信/認証/エラー境界は共用し、成功本文の読取方式だけを選ぶ。既存APIは引き続き64KiB以内。
     private async Task<T> SendResponseAsync<T>(HttpMethod method, string path, string bearer,
@@ -45,7 +46,7 @@ public sealed partial class MonetailApiClient : IDisposable
         Func<HttpContent, CancellationToken, Task<T>> readSuccess, HttpContent? body = null,
         Func<HttpStatusCode, byte[], Exception>? failure = null, bool includeStoreFailure = false,
         HttpStatusCode? successStatus = null, Func<HttpResponseMessage, CancellationToken, Task<Exception>>? readFailure = null,
-        Func<Exception, Exception>? connectionFailure = null, Action<HttpResponseMessage>? validateSuccess = null)
+        Func<Exception, Exception>? connectionFailure = null, Action<HttpResponseMessage>? validateSuccess = null, Guid? idempotencyKey = null, Func<string, Exception>? deleteValidationFailure = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(AuthenticationConnection.ConnectionTimeout);
@@ -53,6 +54,7 @@ public sealed partial class MonetailApiClient : IDisposable
         {
             using var request = new HttpRequestMessage(method, ResolveRequestUri(path));
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+            if (idempotencyKey is Guid key) request.Headers.Add("Idempotency-Key", $"\"{key:D}\"");
             if (body is not null) request.Content = body;
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             if (response.StatusCode == HttpStatusCode.Unauthorized) throw new AuthenticationRejectedException();
@@ -66,6 +68,9 @@ public sealed partial class MonetailApiClient : IDisposable
             }
             if (readFailure is not null) throw await readFailure(response, timeout.Token);
             var bytes = await ReadBoundedAsync(response.Content, timeout.Token);
+            if (method == HttpMethod.Delete && deleteValidationFailure is not null &&
+                ReadDeleteValidation(response.StatusCode, bytes, response.Content.Headers) is { } field)
+                throw deleteValidationFailure(field);
             if (failure is not null && (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or
                 HttpStatusCode.NotFound or HttpStatusCode.Conflict or HttpStatusCode.TooManyRequests ||
                 includeStoreFailure && response.StatusCode == HttpStatusCode.ServiceUnavailable))
@@ -116,6 +121,70 @@ public sealed partial class MonetailApiClient : IDisposable
         }
         catch (JsonException) { }
         throw new ApiConnectionException();
+    }
+
+    private static string? ReadDeleteValidation(HttpStatusCode status, byte[] bytes, HttpContentHeaders headers)
+    {
+        if (status != HttpStatusCode.BadRequest || bytes.Length == 0) return null;
+        const string type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input";
+        const string media = "application/problem+json";
+        try
+        {
+            using var document = Parse(bytes, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            var root = document.RootElement;
+            var isValidation = String(root, "type") == type;
+            var isProblemMedia = string.Equals(headers.ContentType?.MediaType, media, StringComparison.OrdinalIgnoreCase);
+            if (!isValidation)
+            {
+                if (isProblemMedia || root.TryGetProperty("type", out _)) throw new ApiConnectionException();
+                return null;
+            }
+            if (!isProblemMedia ||
+                headers.ContentType?.CharSet is { } charset && !string.Equals(charset.Trim('"'), "utf-8", StringComparison.OrdinalIgnoreCase) ||
+                String(root, "title") is null || String(root, "detail") is null ||
+                root.TryGetProperty("field", out _) || root.TryGetProperty("latest", out _) ||
+                !root.TryGetProperty("status", out var value) || value.ValueKind != JsonValueKind.Number ||
+                !value.TryGetInt32(out var number) || number != 400 ||
+                !root.TryGetProperty("errors", out var errors) || errors.ValueKind != JsonValueKind.Object)
+                throw new ApiConnectionException();
+            ValidateStrings(root);
+            string? field = null;
+            foreach (var error in errors.EnumerateObject())
+            {
+                if (error.Value.ValueKind != JsonValueKind.Array || error.Value.GetArrayLength() == 0 ||
+                    error.Value.EnumerateArray().Any(message => message.ValueKind != JsonValueKind.String))
+                    throw new ApiConnectionException();
+                field ??= error.Name;
+            }
+            return field ?? throw new ApiConnectionException();
+        }
+        catch (InvalidOperationException)
+        {
+            // JSON文字列の不正UTF-8や不正なサロゲートは、標準パーサーの文字列変換時にも判明する。
+            throw new ApiConnectionException();
+        }
+
+        // JsonDocumentは遅延デコードする。未知の拡張も含め、同じ文書の全キーと文字列を検証する。
+        static void ValidateStrings(JsonElement element)
+        {
+            switch (element.ValueKind)
+            {
+                case JsonValueKind.Object:
+                    foreach (var property in element.EnumerateObject())
+                    {
+                        _ = property.Name;
+                        ValidateStrings(property.Value);
+                    }
+                    break;
+                case JsonValueKind.Array:
+                    foreach (var item in element.EnumerateArray())
+                        ValidateStrings(item);
+                    break;
+                case JsonValueKind.String:
+                    _ = element.GetString();
+                    break;
+            }
+        }
     }
 
     private static string? String(JsonElement json, string name) =>

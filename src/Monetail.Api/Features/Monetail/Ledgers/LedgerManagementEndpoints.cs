@@ -24,7 +24,7 @@ public static class LedgerManagementEndpoints
         routes.MapPatch("/categories/{categoryId:guid}", async (Guid ledgerId, Guid categoryId, HttpContext http, LedgerManagementService service) =>
             Reply(await service.UpdateCategoryAsync(ledgerId, categoryId, await LedgerPayload.ReadAsync(http, "revision", "name", "incomeExpense", "taxCategoryCode", "validFrom", "validTo"), http.GetCurrentSession(), http.RequestAborted))).RequireRateLimiting(LedgerRateLimits.WritePolicy);
         routes.MapDelete("/categories/{categoryId:guid}", async (Guid ledgerId, Guid categoryId, HttpContext http, LedgerManagementService service) =>
-            Reply(await service.DeleteCategoryAsync(ledgerId, categoryId, await LedgerPayload.ReadAsync(http, "revision"), http.GetCurrentSession(), http.RequestAborted))).RequireRateLimiting(LedgerRateLimits.WritePolicy);
+            Reply(await service.DeleteCategoryAsync(ledgerId, categoryId, BusinessDeleteInput.Read(http.Request.Query), http.GetCurrentSession(), http.RequestAborted))).RequireRateLimiting(LedgerRateLimits.WritePolicy);
         routes.MapGet("/payment-methods", async (Guid ledgerId, HttpContext http, LedgerManagementService service) =>
             Reply(await service.GetPaymentMethodsAsync(ledgerId, http.GetCurrentSession(), http.RequestAborted))).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         routes.MapPost("/payment-methods", async (Guid ledgerId, HttpContext http, LedgerManagementService service) =>
@@ -34,7 +34,7 @@ public static class LedgerManagementEndpoints
         routes.MapPatch("/payment-methods/{paymentMethodId:guid}", async (Guid ledgerId, Guid paymentMethodId, HttpContext http, LedgerManagementService service) =>
             Reply(await service.UpdatePaymentMethodAsync(ledgerId, paymentMethodId, await LedgerPayload.ReadAsync(http, "revision", "name", "validFrom", "validTo"), http.GetCurrentSession(), http.RequestAborted))).RequireRateLimiting(LedgerRateLimits.WritePolicy);
         routes.MapDelete("/payment-methods/{paymentMethodId:guid}", async (Guid ledgerId, Guid paymentMethodId, HttpContext http, LedgerManagementService service) =>
-            Reply(await service.DeletePaymentMethodAsync(ledgerId, paymentMethodId, await LedgerPayload.ReadAsync(http, "revision"), http.GetCurrentSession(), http.RequestAborted))).RequireRateLimiting(LedgerRateLimits.WritePolicy);
+            Reply(await service.DeletePaymentMethodAsync(ledgerId, paymentMethodId, BusinessDeleteInput.Read(http.Request.Query), http.GetCurrentSession(), http.RequestAborted))).RequireRateLimiting(LedgerRateLimits.WritePolicy);
         routes.MapGet("/people", async (Guid ledgerId, HttpContext http, LedgerManagementService service) =>
             Reply(await service.GetPeopleAsync(ledgerId, http.GetCurrentSession(), http.RequestAborted))).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         routes.MapPost("/people", async (Guid ledgerId, HttpContext http, LedgerManagementService service) =>
@@ -44,7 +44,7 @@ public static class LedgerManagementEndpoints
             Reply(await service.UpdatePersonAsync(ledgerId, personId, await LedgerPayload.ReadAsync(http, "revision", "name", "validFrom", "validTo"), http.GetCurrentSession(), http.RequestAborted)))
             .RequireRateLimiting(LedgerRateLimits.WritePolicy);
         routes.MapDelete("/people/{personId:guid}", async (Guid ledgerId, Guid personId, HttpContext http, LedgerManagementService service) =>
-            Reply(await service.DeletePersonAsync(ledgerId, personId, await LedgerPayload.ReadAsync(http, "revision"), http.GetCurrentSession(), http.RequestAborted)))
+            Reply(await service.DeletePersonAsync(ledgerId, personId, BusinessDeleteInput.Read(http.Request.Query), http.GetCurrentSession(), http.RequestAborted)))
             .RequireRateLimiting(LedgerRateLimits.WritePolicy);
         routes.MapPut("/people/order", async (Guid ledgerId, HttpContext http, LedgerManagementService service) =>
             Reply(await service.SaveOrderAsync(ledgerId, await LedgerPayload.ReadAsync(http, "revision", "personIds"), http.GetCurrentSession(), http.RequestAborted)))
@@ -57,7 +57,7 @@ public static class LedgerManagementEndpoints
             Reply(await service.UpdateMemberAsync(ledgerId, accountId, await LedgerPayload.ReadAsync(http, "revision", "role", "personId"), http.GetCurrentSession(), http.RequestAborted)))
             .RequireRateLimiting(LedgerRateLimits.WritePolicy);
         routes.MapDelete("/members/{accountId}", async (Guid ledgerId, string accountId, HttpContext http, LedgerManagementService service) =>
-            Reply(await service.ExcludeMemberAsync(ledgerId, accountId, await LedgerPayload.ReadAsync(http, "revision"), http.GetCurrentSession(), http.RequestAborted)))
+            Reply(await service.ExcludeMemberAsync(ledgerId, accountId, BusinessDeleteInput.Read(http.Request.Query), http.GetCurrentSession(), http.RequestAborted)))
             .RequireRateLimiting(LedgerRateLimits.WritePolicy);
         routes.MapGet("/invitations", async (Guid ledgerId, HttpContext http, LedgerManagementService service) =>
             Reply(await service.GetInvitationsAsync(ledgerId, http.GetCurrentSession(), http.RequestAborted))).WithMetadata(new BusinessBodyPolicy(BusinessBody.Secret)).RequireRateLimiting(LedgerRateLimits.ReadPolicy);

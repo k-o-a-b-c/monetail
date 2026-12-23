@@ -244,7 +244,9 @@ public partial class App
         internal async Task<HttpResponseMessage> HandleAsync(HttpRequestMessage request, CancellationToken token)
         {
             if (request.Method == HttpMethod.Get) { Reads++; return Json(Result()); }
-            var body = await request.Content!.ReadAsStringAsync(token);
+            var body = request.Method == HttpMethod.Delete
+                ? DeleteRequestCapture.Read(request)
+                : await request.Content!.ReadAsStringAsync(token);
             Writes.Add((request.Method, body));
             if (request.Method == HttpMethod.Delete)
             {

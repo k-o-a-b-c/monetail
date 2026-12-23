@@ -31,7 +31,7 @@
 - 成功済みPOST／PUT／DELETEの再送は現在の認証・参加・書込ロールと同一性だけを検証し、既存処理を繰り返さない。現行 `ReceiptManagement.cs` の再送分岐はこの方式。所有者変更・Viewer・参加喪失・対象削除後の成功再送、異内容の422（DEC-445）、成功記録と業務データの原子性を回帰確認する。
 - レシート履歴候補・自動補完は `receipts/suggestions`・`receipts/autofill` へ切替済み。旧ルートの互換受付なし。候補の空白のみの値は除外し、検索入力の100 UTF-16単位上限を廃止。自動補完は店名のみを取り、本人所有の最新履歴から所在地と支払方法（Viewerは支払方法のみnull）、全人物の最新から税設定を返す。APIは支払方法・人物の期間で絞らない（DEC-364・366）。Windows Clientの通信は整合済み、画面適用時の日付による期間確認・候補UI・保護は未対応。税設定の通信値はDEC-369の後続範囲。
 - `ReceiptApiSafetyTests.cs`、`ReceiptApiTests.cs`、`ReceiptListFocusTests.cs`、`ReceiptHistoryInputTests.cs`、`ReceiptHistorySearchTests.cs`、`ReceiptAutofillTests.cs`、Clientの読取・書込・競合・フォーカス・編集状態テスト等を更新・追加して確定契約を確認する。既存コード維持を前提としないが、レシートと振替で共有するUUID・カーソル・エラー処理の変更により、振替の確定契約に反する変更を行わない。DB構造は確定した変更範囲に限定し、認証・共有制限・既存データは維持する。
-- レシートの検証順は[共通の検証原則](../common/validation.md#共通の検証原則)を参照。POST／PUT／DELETEは参加・基本書込ロール確認後に未定義クエリを拒否し、JSON本文を検証する（DEC-452）。本文の読み取りは書込トランザクション外で行い、書込時の認可は維持する。POST／PUTは日時・Decimal形式／表現可能性を再送前、入力だけで確定する保存値の範囲等を個別認可後・版照合前、DB依存の検証を版照合後に行う（DEC-449）。
+- レシートの検証順は[共通の検証原則](../common/validation.md#共通の検証原則)を参照。POST／PUTは参加・基本書込ロール確認後に未定義クエリを拒否し、JSON本文を検証する（DEC-452）。本文の読み取りは書込トランザクション外で行い、書込時の認可は維持する。POST／PUTは日時・Decimal形式／表現可能性を再送前、入力だけで確定する保存値の範囲等を個別認可後・版照合前、DB依存の検証を版照合後に行う（DEC-449）。
 - 文書移行ではコード・テストを変更しない。URL全体の独自バイト上限、検索性能保証値、旧版100文字超名称の移行は未決定であり、今回のAPI仕様には追加しない。[人物別の期間参考額](../../business/features/analytics.md#1人分の期間参考額)はDomainのみ。これを返す集計APIは未実装。
 - 詳細GETの全階層と更新版の整合性は現行 `ReceiptManagement.cs` の `GetReceiptAsync`・`ReceiptGraphAsync` と `LedgerApiSupport.cs` の `InLedgerAsync` に基づく既存の取得保証として維持する。 一覧・詳細・履歴候補・自動補完の取得障害時は部分的な成功応答を返さないことも関連テストで確認する。
 - レシート一覧・履歴APIのクエリ名の照合は共通クエリ契約に従う。一覧の空文字メモのNULL正規化、計算範囲超過時の明細／科目グループ／レシート全体の `errors` のキー（それぞれ `groups[i].details[j]`／`groups[i]`／`groups`）は現行契約・実装に沿って維持する。関連テストで確認する。
@@ -43,13 +43,13 @@
 
 ### 振替API・振替履歴APIの未対応差分
 
-振替POST／PUT／DELETEは家計簿参加・基本書込ロール確認後に未定義クエリを拒否し、JSON本文を検証する（DEC-452）。本文の読み取りは書込トランザクション外で行い、書込時の認可を維持する。DELETEの現行の本文形式など、未対応の要求形式はこの変更の対象外。
+振替POST／PUTは家計簿参加・基本書込ロール確認後に未定義クエリを拒否し、JSON本文を検証する（DEC-452）。本文の読み取りは書込トランザクション外で行い、書込時の認可を維持する。DELETEは[共通HTTPの実装記録](http.md#delete要求のクエリ化dec-422)のとおり本文を使わない。
 
 振替保存の元先相違・正のInt32金額はAPIとWindowsで `TransferMovement` に共通化済み。APIでは金額の整数形式とInt64の表現可能性を再送照合前に、元先相違と金額の値域を再送照合・個別認可の後、版照合前に検証する。
 
 正本は[振替API](../features/transfers.md)・[振替履歴API](../features/transfer-history.md)。既存7操作とClient接続はあるが、以下は利用者承認済みの最終契約への切替差分。コード・テスト・DBは今回変更しない。
 
-- UUID：現行の要求ID（旧JSON `requestId`、確定契約では `Idempotency-Key`）／`revision` のv4限定を廃止し、入力・応答・Locationを共通UUID契約に揃える。本文／クエリの全桁ゼロ拒否、パスのUUIDルート制約を適用する。UUID値として同一性を比較し、DB表記と生成規則は維持。TransferEndpoints.cs、TransferCreateInput.cs、TransferUpdateInput.cs、TransferDeleteInput.cs、TransferListQuery.cs、TransferAutofillQuery.cs、Client Transport、関連テストを照合する。
+- UUID：DELETEの要求ID・版は空でないUUIDとして受理し、v4に限定しない。POST／PUTに残る本文の要求ID（`requestId`）・版のv4限定を廃止し、入力・応答・Locationを共通UUID契約に揃える。本文／クエリの全桁ゼロ拒否、パスのUUIDルート制約を適用する。UUID値として同一性を比較し、DB表記と生成規則は維持。TransferEndpoints.cs、TransferCreateInput.cs、TransferUpdateInput.cs、TransferListQuery.cs、TransferAutofillQuery.cs、Client Transport、関連テストを照合する。
 - 業務エラー：permissionsを除くProblem Details（503も共通形式）、未知／重複JSONキーの項目特定なし、未知クエリ拒否、入力支払方法不存在の400、PUTの期間不整合master_changedとfield指定を実装する。Clientは403／404で家計簿APIから参加・ロール・本人対応を再取得、master_changedでは人物・支払方法を再取得して入力保持・自動保存なし。TransferUpdateInputTests.cs、TransferUpdateAccessTests.cs、TransferUpdateSafetyTests.cs等で検証する。
 - 検証順・再送：POST／PUTもDELETEと同様に、現在の参加・書込ロールと既存の要求同一性の照合で元の成功を返す。成功済み再送では所有権・マスタ・版を再検証しない。新規要求の両側（PUTは旧新）の所有権・期間、版・原子性および既存成功記録との互換性を維持する。共通原則への段階整合とInt64表現可能性・Int32保存値制約の分離は未対応。TransferCreateManagement.cs、TransferUpdateManagement.cs、TransferDeleteManagement.cs、TransferUpdateReplayTests.cs、TransferDeleteReplayTests.cs等を照合する。共通認証1回化は[共通HTTP境界の実装台帳](http.md)に従う。UUID表記・受理形式・入力解析の変更で既存成功記録の要求ハッシュとの互換性を壊さないことを実装前に照合し、既存の成功記録による再送・元の結果ID・業務データ不変を検証する。
 - 一覧：TransferListQuery.cs・TransferListManagement.csの月指定100件制限とfocusTransferId分岐を除去し、月指定全件・全期間100件へ。月のcursor指定と未知のfocusTransferIdは400。全期間カーソルの家計簿・検索条件・改ざん保護・再起動後利用を維持する。既存永続Data Protection鍵と振替専用purpose Monetail.TransferList.Cursor.v1を利用する現行方式を基本に、契約を満たす単純な構造を選ぶ。Clientの保存行300件探索・focus専用復帰・［先頭に戻る］を除去し、月全件取得からIDで選択・表示する。TransferListFocusTests.cs、TransferListFocusSecurityTests.cs等を新契約に整合させ、月100件超／300件超・月境界・条件AND・全期間継続・不正カーソル、保存後不一致条件のみ解除、旧応答破棄、応答サイズを検証する。

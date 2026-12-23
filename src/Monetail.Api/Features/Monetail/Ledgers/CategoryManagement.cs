@@ -100,11 +100,11 @@ public sealed partial class LedgerManagementService
             return await CategoriesAsync(id, actor, token);
         }, token);
 
-    public Task<object> DeleteCategoryAsync(Guid id, Guid key, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
+    internal Task<object> DeleteCategoryAsync(Guid id, Guid key, BusinessDeleteInput input, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, CategoryAdmin, async _ =>
         {
+            var revision = input.RequireRevision();
             var row = await CategoryRowAsync(id, key, token);
-            var revision = input.Uuid("revision");
             if (row.Revision != revision) throw Conflict(Category(row));
             await AdvanceCategoryOrderAsync(id, actor, token);
             await RequireMemberAsync(id, actor, CategoryAdmin, token);

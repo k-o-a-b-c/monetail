@@ -1,5 +1,4 @@
 using System.Net.Http.Json;
-using System.Text;
 using System.Text.Json.Nodes;
 using Xunit;
 using static Monetail.Api.Tests.RecordApiTestData;
@@ -9,37 +8,52 @@ namespace Monetail.Api.Tests;
 public sealed partial class TransferDeleteApiTests
 {
     [Theory]
-    [InlineData("requestId")] [InlineData("revision")]
-    public async Task TransferDeleteRequiresBothProperties(string field)
+    [InlineData("revision", "")]
+    [InlineData("revision", "?revision=")]
+    [InlineData("revision", "?revision=invalid")]
+    [InlineData("revision", "?revision=00000000-0000-0000-0000-000000000000")]
+    [InlineData("revision", "?revision={valid}&Revision={valid}")]
+    [InlineData("unexpected", "?unexpected=1")]
+    public async Task TransferDeleteRejectsInvalidQuery(string field, string query)
     {
-        await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var input = await TransferDeleteInput(f, path); input.Remove(field); var before = f.Snapshot();
-        var error = await TransferDeleteError(f, path, input, 400); Assert.Equal("invalid_input", error["code"]!.GetValue<string>()); Assert.Equal(field, error["field"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
-    }
-
-    [Theory]
-    [InlineData("null")] [InlineData("123")] [InlineData("true")] [InlineData("[]")] [InlineData("{}")]
-    [InlineData("\"bad\"")] [InlineData("\"00000000-0000-0000-0000-000000000000\"")]
-    [InlineData("\"00000000-0000-7000-8000-000000000001\"")] [InlineData("\"00000000-0000-4000-0000-000000000001\"")]
-    [InlineData("\"00000000000040008000000000000001\"")] [InlineData("\" 00000000-0000-4000-8000-000000000001 \"")]
-    public async Task TransferDeleteRejectsNonV4AndInvalidTypesForEachUuid(string raw)
-    {
-        await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var valid = await TransferDeleteInput(f, path); var before = f.Snapshot();
-        foreach (var field in new[] { "requestId", "revision" })
-        {
-            var input = valid.DeepClone().AsObject(); input[field] = JsonNode.Parse(raw); var error = await TransferDeleteError(f, path, input, 400);
-            Assert.Equal("invalid_input", error["code"]!.GetValue<string>()); Assert.Equal(field, error["field"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
-        }
-    }
-
-    [Theory]
-    [InlineData("extra")] [InlineData("duplicate-request")] [InlineData("duplicate-revision")] [InlineData("array")] [InlineData("malformed")]
-    public async Task TransferDeleteStrictJsonAcceptsOnlyTwoUniqueProperties(string kind)
-    {
-        await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var text = (await TransferDeleteInput(f, path)).ToJsonString();
-        text = kind switch { "extra" => text[..^1] + ",\"transferId\":null}", "duplicate-request" => text[..^1] + ",\"requestId\":null}", "duplicate-revision" => text[..^1] + ",\"revision\":null}", "array" => "[]", "malformed" => "{bad", _ => text };
-        using var request = new HttpRequestMessage(HttpMethod.Delete, path) { Content = new StringContent(text, Encoding.UTF8, "application/json") };
+        await using var f = await RecordApiFixture.Create();
+        var path = await CreateTransfer(f, TransferInput(f));
+        var input = await TransferDeleteInput(f, path);
+        var revision = input["revision"]!.GetValue<string>();
+        query = query.Replace("{valid}", revision);
+        if (field == "unexpected") query += "&revision=" + revision;
+        using var request = new HttpRequestMessage(HttpMethod.Delete, path + query);
+        request.Headers.TryAddWithoutValidation("Idempotency-Key", "\"" + input["requestId"]!.GetValue<string>() + "\"");
         var before = f.Snapshot();
-        using var response = await f.Client.SendAsync(request); Assert.Equal(400, (int)response.StatusCode); Assert.Equal("invalid_input", (await response.Content.ReadFromJsonAsync<JsonObject>())!["code"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
+        using var response = await f.Client.SendAsync(request);
+        Assert.Equal(400, (int)response.StatusCode);
+        var error = await response.Content.ReadFromJsonAsync<JsonObject>();
+        Assert.NotNull(error?["errors"]?[field]);
+        Assert.False(error!.ContainsKey("latest"));
+        Assert.Equal(before, f.Snapshot());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("not-quoted")]
+    [InlineData("\"bad\"")]
+    [InlineData("\"00000000-0000-0000-0000-000000000000\"")]
+    [InlineData("\"00000000-0000-4000-8000-000000000001\", \"00000000-0000-4000-8000-000000000002\"")]
+    public async Task TransferDeleteRejectsMissingOrInvalidIdempotencyKey(string? key)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var path = await CreateTransfer(f, TransferInput(f));
+        var input = await TransferDeleteInput(f, path);
+        using var request = new HttpRequestMessage(HttpMethod.Delete, path + "?revision=" + input["revision"]!.GetValue<string>());
+        if (key is not null) request.Headers.TryAddWithoutValidation("Idempotency-Key", key);
+        var before = f.Snapshot();
+        using var response = await f.Client.SendAsync(request);
+        Assert.Equal(400, (int)response.StatusCode);
+        var error = await response.Content.ReadFromJsonAsync<JsonObject>();
+        Assert.NotNull(error?["errors"]?["Idempotency-Key"]);
+        Assert.False(error!.ContainsKey("latest"));
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]

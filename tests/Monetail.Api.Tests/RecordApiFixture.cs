@@ -54,8 +54,7 @@ internal sealed class RecordApiFixture : IAsyncDisposable
     public async Task<JsonObject> Get(string id) => (await Call("GET", null, 200, "/" + id))!;
     public async Task<JsonObject?> Call(string method, JsonObject? input, int expected, string suffix = "")
     {
-        using var request = new HttpRequestMessage(new HttpMethod(method), Root + suffix);
-        if (input is not null) request.Content = JsonContent.Create(input);
+        using var request = BusinessDeleteRequest.Create(method, Root + suffix, input);
         using var response = await Client.SendAsync(request); var body = await response.Content.ReadAsStringAsync();
         Assert.True((int)response.StatusCode == expected, $"Expected {expected}, got {(int)response.StatusCode}: {body}");
         if (expected is 201 or 204) { Assert.Empty(body); return null; }

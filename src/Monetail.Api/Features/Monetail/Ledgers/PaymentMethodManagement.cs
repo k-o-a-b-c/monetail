@@ -86,11 +86,12 @@ public sealed partial class LedgerManagementService
             var result = await PaymentsAsync(id, actor, token); await PaymentAccessAsync(id, row.OwnerPersonId, actor, token); return result;
         }, token);
 
-    public Task<object> DeletePaymentMethodAsync(Guid id, Guid key, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
+    internal Task<object> DeletePaymentMethodAsync(Guid id, Guid key, BusinessDeleteInput input, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, PaymentWriter, async _ =>
         {
-            var row = await PaymentRowAsync(id, key, token); await PaymentAccessAsync(id, row.OwnerPersonId, actor, token);
-            var revision = input.Uuid("revision");
+            var revision = input.RequireRevision();
+            var row = await PaymentRowAsync(id, key, token);
+            await PaymentAccessAsync(id, row.OwnerPersonId, actor, token);
             if (row.Revision != revision) throw Conflict(PaymentInfo(row));
             await AdvancePaymentOrderAsync(id, row.OwnerPersonId, token);
             // 将来の業務表は作らない。参照表追加後も実際のRESTRICT違反をここで変換する。
@@ -101,7 +102,9 @@ public sealed partial class LedgerManagementService
             }
             catch (SqliteException error) when (error.SqliteExtendedErrorCode == 787 || error.SqliteExtendedErrorCode == 1811 && error.Message.Contains("FOREIGN KEY constraint failed", StringComparison.Ordinal))
             { throw new LedgerApiFault(409, "payment_method_referenced", "この支払方法は参照されているため削除できません。"); }
-            var result = await PaymentsAsync(id, actor, token); await PaymentAccessAsync(id, row.OwnerPersonId, actor, token); return result;
+            var result = await PaymentsAsync(id, actor, token);
+            await PaymentAccessAsync(id, row.OwnerPersonId, actor, token);
+            return result;
         }, token);
     private async Task<LedgerPaymentMethod> PaymentRowAsync(Guid id, Guid key, CancellationToken token) =>
         await context.Set<LedgerPaymentMethod>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == id && row.Id == key, token) ?? throw Missing();
