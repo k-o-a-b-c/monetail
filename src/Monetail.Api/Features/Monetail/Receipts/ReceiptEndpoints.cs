@@ -10,7 +10,7 @@ public static class ReceiptEndpoints
     public static void Map(WebApplication app)
     {
         var routes = app.MapGroup("/ledgers/{ledgerId}/receipts").RequireAuthorization()
-            .WithBusinessFormat().RequireBusinessCsrfProtection().AddEndpointFilter<LedgerApiFilter>()
+            .RequireBusinessBodyProtection().AddEndpointFilter<LedgerApiFilter>()
             .AddEndpointFilter(async (invocation, next) =>
             {
                 try { return await next(invocation); }
@@ -29,7 +29,6 @@ public static class ReceiptEndpoints
             Results.Ok(await service.GetReceiptAsync(ReceiptPayload.Uuid(ledgerId, "ledgerId"), ReceiptPayload.Uuid(receiptId, "receiptId"), http.Request.Query, http.GetCurrentSession(), http.RequestAborted)))
             .RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         var writes = routes.MapGroup("")
-            .WithMetadata(new BusinessBodyPolicy(BusinessBody.NoSuccess))
             .RequireRateLimiting(LedgerRateLimits.WritePolicy);
         writes.MapPost("", (string ledgerId, HttpContext http, LedgerManagementService service) =>
             WriteAsync(ledgerId, null, http, service));

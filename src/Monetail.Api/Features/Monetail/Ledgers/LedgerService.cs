@@ -1,7 +1,6 @@
 using Monetail.Domain.Ledgers;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;
-using Monetail.Api.Http;
 using Monetail.Api.Persistence;
 using Monetail.Api.Features.Monetail.Operations;
 
@@ -22,7 +21,7 @@ public sealed record LedgerCreationResult(LedgerCreationStatus Status, LedgerRes
 
 /// <summary>家計簿を原子的に作成し、現在の参加範囲だけを参照する。</summary>
 public sealed class LedgerService(ApiDbContext context, TimeProvider time, ILogger<LedgerService> logger,
-    BusinessResponseFormat responseFormat, SessionService sessions)
+    SessionService sessions)
 {
     /// <summary>指定された家計簿を開く。</summary>
     public Task<LedgerOpenResult> OpenAsync(Guid ledgerId, CurrentSession current, CancellationToken token) =>
@@ -46,7 +45,6 @@ public sealed class LedgerService(ApiDbContext context, TimeProvider time, ILogg
         if (!await sessions.IsCurrentAsync(current, token)) return new(LedgerOpenStatus.AuthenticationChanged);
         ledger = await VisibleLedgers(current, ledgerId).SingleOrDefaultAsync(token);
         if (ledger is null) return new(LedgerOpenStatus.NotFound);
-        responseFormat.RequireSuccessfulResponse();
         await transaction.CommitAsync(token);
         return new(LedgerOpenStatus.Opened, ledger);
     }
@@ -82,7 +80,6 @@ public sealed class LedgerService(ApiDbContext context, TimeProvider time, ILogg
             if (!await sessions.IsCurrentAsync(current, token)) return new(LedgerCreationStatus.AuthenticationChanged);
             replay = await VisibleLedgers(current, previous.ResultId).SingleOrDefaultAsync(token);
             if (replay is null) return new(LedgerCreationStatus.NotFound);
-            responseFormat.RequireSuccessfulResponse();
             await transaction.CommitAsync(token);
             return new(LedgerCreationStatus.Replayed, replay);
         }
@@ -110,7 +107,6 @@ public sealed class LedgerService(ApiDbContext context, TimeProvider time, ILogg
             row.AuthUserId == current.AuthUserId && row.Role == LedgerRole.Admin, token))
             throw new InvalidOperationException("家計簿の作成者の参加状態を確認できません。");
         if (!await sessions.IsCurrentAsync(current, token)) return new(LedgerCreationStatus.AuthenticationChanged);
-        responseFormat.RequireSuccessfulResponse();
         await transaction.CommitAsync(token);
         logger.LogInformation("家計簿を作成しました。実行者={ActorId} 家計簿ID={LedgerId} 日時={OccurredAtUtc}",
             current.AuthUserId, ledger.Id, now);

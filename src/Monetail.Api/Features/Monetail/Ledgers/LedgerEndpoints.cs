@@ -12,7 +12,7 @@ public static class LedgerEndpoints
     /// <summary>ログイン・CSRF・DB準備確認を共通に要求する家計簿APIを登録する。</summary>
     public static void MapLedgers(this WebApplication app)
     {
-        var routes = app.MapGroup("/ledgers").RequireAuthorization().WithBusinessFormat().RequireBusinessCsrfProtection();
+        var routes = app.MapGroup("/ledgers").RequireAuthorization().RequireBusinessBodyProtection();
         routes.MapPost("/open-last", async Task<IResult> (HttpContext http, LedgerService service) =>
         {
             var opened = await service.OpenLastAsync(http.GetCurrentSession(), http.RequestAborted);

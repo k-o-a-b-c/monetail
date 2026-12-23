@@ -1,56 +1,26 @@
 using System.IO.Compression;
-using System.Net;
-using System.Net.Http.Json;
-using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Xunit;
-using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
 public partial class DesktopOAuthTests
 {
     [Fact]
-    public async Task EqualAcceptEncodingWeightsUseKnownSizeWithoutBufferingUnknownSize()
+    public async Task StandardResponseCompressionWritesKnownAndUnknownLengthJson()
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var browser = app.Client();
         await app.LoginAsync(browser);
         using var native = Native(app);
         await IssueAsync(app, browser, native);
-        var ids = new List<string>();
-        for (var index = 0; index < 6; index++)
+        var expected = await native.GetByteArrayAsync("/ledgers");
+        foreach (var length in new long?[] { expected.Length, null })
         {
-            using var created = await native.PostAsJsonAsync("/ledgers", new { name = "a", requestId = Guid.NewGuid() });
-            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-            var ledger = await created.Content.ReadFromJsonAsync<JsonElement>();
-            ids.Add(ledger.GetProperty("ledgerId").GetString()!);
-        }
-
-        var originalSize = (await native.GetByteArrayAsync("/ledgers")).Length;
-        foreach (var (size, length, encoding) in new (int Size, long? Length, string Encoding)[]
-        {
-            (1023, 1023, ""),
-            (1024, 1024, "zstd"),
-            (1023, null, "zstd")
-        })
-        {
-            var padding = size - originalSize;
-            foreach (var id in ids)
-            {
-                var extra = Math.Min(padding, 99);
-                var name = new string('a', 1 + extra);
-                app.Database.Execute($"UPDATE ledgers SET name='{name}' WHERE id='{DbUuid(id)}'");
-                padding -= extra;
-            }
-            Assert.Equal(0, padding);
-            var expected = await native.GetByteArrayAsync("/ledgers");
-            Assert.Equal(size, expected.Length);
-
             var result = await app.Factory.Server.SendAsync(http =>
             {
                 http.Request.Method = "GET";
@@ -62,21 +32,32 @@ public partial class DesktopOAuthTests
                 http.Response.ContentLength = length;
             });
             Assert.Equal(200, result.Response.StatusCode);
-            Assert.Equal(encoding, result.Response.Headers.ContentEncoding.ToString());
+            Assert.Equal("zstd", result.Response.Headers.ContentEncoding.ToString());
+            Assert.Null(result.Response.ContentLength);
             await using var output = new MemoryStream();
             await using var body = result.Response.Body;
-            if (encoding == "zstd")
-            {
-                await using var decoded = new ZstandardStream(body, new ZstandardDecompressionOptions { MaxWindowLog2 = 23 });
-                await decoded.CopyToAsync(output);
-            }
-            else
-            {
-                Assert.Equal((long)size, result.Response.ContentLength);
-                await body.CopyToAsync(output);
-            }
+            await using var decoded = new ZstandardStream(body, new ZstandardDecompressionOptions { MaxWindowLog2 = 23 });
+            await decoded.CopyToAsync(output);
             Assert.Equal(expected, output.ToArray());
         }
+    }
+
+    [Fact]
+    public async Task BusinessCompressionProviderAllowsOnlyJsonAndProblemJson()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        var provider = app.Factory.Services.GetRequiredService<IResponseCompressionProvider>();
+        var http = new DefaultHttpContext();
+        http.Request.Scheme = "https";
+        http.Request.Headers.AcceptEncoding = "zstd";
+        foreach (var type in new[] { "application/json; charset=utf-8", "application/problem+json" })
+        {
+            http.Response.ContentType = type;
+            Assert.True(provider.ShouldCompressResponse(http));
+            Assert.Equal("zstd", provider.GetCompressionProvider(http)?.EncodingName);
+        }
+        http.Response.ContentType = "text/html";
+        Assert.False(provider.ShouldCompressResponse(http));
     }
 
     [Fact]
@@ -93,12 +74,6 @@ public partial class DesktopOAuthTests
             [("DELETE", "/ledgers/{ledgerId:guid}/invitations/{invitationId:guid}")] = "NoRequest, Secret",
             [("POST", "/ledger-invitations/preview")] = "Secret",
             [("POST", "/ledger-invitations/accept")] = "Secret",
-            [("POST", "/ledgers/{ledgerId}/receipts")] = "NoSuccess",
-            [("PUT", "/ledgers/{ledgerId}/receipts/{receiptId}")] = "NoSuccess",
-            [("DELETE", "/ledgers/{ledgerId}/receipts/{receiptId}")] = "NoSuccess",
-            [("POST", "/ledgers/{ledgerId}/transfers")] = "NoSuccess",
-            [("PUT", "/ledgers/{ledgerId}/transfers/{transferId}")] = "NoSuccess",
-            [("DELETE", "/ledgers/{ledgerId}/transfers/{transferId}")] = "NoSuccess",
         };
         var classified = 0;
         foreach (var endpoint in endpoints)

@@ -2,7 +2,6 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.RequestDecompression;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.AspNetCore.Routing;
-using Microsoft.Extensions.Options;
 using Monetail.Authentication;
 using Monetail.Api.Features.Monetail.Ledgers;
 
@@ -15,7 +14,6 @@ internal static class ApiBodyCoding
 
     internal static void AddApiBodyCoding(this IServiceCollection services)
     {
-        services.AddScoped<BusinessResponseFormat>();
         services.AddRequestDecompression(options =>
         {
             var zstd = options.DecompressionProviders["zstd"];
@@ -25,7 +23,7 @@ internal static class ApiBodyCoding
         services.AddResponseCompression(options =>
         {
             options.EnableForHttps = true;
-            options.MimeTypes = ["application/json"];
+            options.MimeTypes = ["application/json", "application/problem+json"];
             options.Providers.Add<ZstandardCompressionProvider>();
         });
         services.Configure<ZstandardCompressionProviderOptions>(options =>
@@ -34,13 +32,28 @@ internal static class ApiBodyCoding
             options.CompressionOptions.Quality = 1;
             options.CompressionOptions.WindowLog2 = 23;
         });
-        services.AddSingleton<IResponseCompressionProvider, BusinessCompressionProvider>();
     }
 
     internal static void UseApiBodyCoding(this WebApplication app)
     {
-        app.UseResponseCompression();
+        app.UseWhen(http => CanCompress(http) && !WildcardOverridesZstdRefusal(http.Request),
+            branch => branch.UseResponseCompression());
         app.Use(ReceiveAsync);
+    }
+
+    private static bool CanCompress(HttpContext http) =>
+        http.GetEndpoint()?.Metadata.GetMetadata<BusinessBodyPolicy>() is { } policy &&
+        !policy.Body.HasFlag(BusinessBody.Secret) &&
+        http.RequestServices.GetRequiredService<AuthApplication>().IsAuthenticatedBearer(http);
+
+    private static bool WildcardOverridesZstdRefusal(HttpRequest request)
+    {
+        // ASP.NET Core 11.0.1は * で明示拒否したzstdも選び得る。通常の選択は標準に任せる。
+        if (!request.Headers.AcceptEncoding.Any(value => value?.Contains('*') == true)) return false;
+        var encodings = request.GetTypedHeaders().AcceptEncoding;
+        if (!encodings.Any(value => value.Value == "*" && value.Quality != 0)) return false;
+        var explicitZstd = encodings.Where(value => value.Value.Equals("zstd", StringComparison.OrdinalIgnoreCase));
+        return explicitZstd.Any() && explicitZstd.All(value => value.Quality == 0);
     }
 
     private static void RejectRequestEncoding(HttpResponse response, bool acceptsZstd)
@@ -66,25 +79,10 @@ internal static class ApiBodyCoding
             return;
         }
 
-        var format = http.RequestServices.GetRequiredService<BusinessResponseFormat>();
         var noRequest = policy is { } body && (HttpMethods.IsGet(request.Method) || body.HasFlag(BusinessBody.NoRequest));
-        var canCompress = policy is { } supported && !supported.HasFlag(BusinessBody.Secret) &&
-            http.RequestServices.GetRequiredService<AuthApplication>().IsAuthenticatedBearer(http);
-        var validAccept = policy is not { } business ||
-            format.SetPreferences(request, canCompress, !business.HasFlag(BusinessBody.NoSuccess));
-        if (policy is not null)
+        if ((encoded || noRequest) && await http.CheckCookieCsrfBeforeBodyAsync() is { } failure)
         {
-            http.Response.OnStarting(() =>
-            {
-                if (!http.Response.Headers.GetCommaSeparatedValues("Vary").Contains("Accept-Encoding", StringComparer.OrdinalIgnoreCase))
-                    http.Response.Headers.AppendCommaSeparatedValues("Vary", "Accept-Encoding");
-                return Task.CompletedTask;
-            });
-        }
-
-        if ((encoded || noRequest || !validAccept) && await http.CheckCookieCsrfBeforeBodyAsync() is { } failure)
-        {
-            await format.BoundaryResult(failure).ExecuteAsync(http);
+            await failure.ExecuteAsync(http);
             return;
         }
 
@@ -92,7 +90,7 @@ internal static class ApiBodyCoding
         {
             var codings = request.Headers.ContentEncoding;
             // DELETEの現行JSON契約は維持し、要求圧縮の適用範囲だけを制限する。
-            var acceptsZstd = canCompress && !noRequest && !HttpMethods.IsDelete(request.Method);
+            var acceptsZstd = !noRequest && !HttpMethods.IsDelete(request.Method) && CanCompress(http);
             if (!acceptsZstd || codings.Count != 1 ||
                 !string.Equals(codings[0]?.Trim(' ', '\t'), "zstd", StringComparison.OrdinalIgnoreCase))
             {
@@ -100,20 +98,14 @@ internal static class ApiBodyCoding
                 return;
             }
 
-            await ReceiveZstdAsync(http, validAccept, next);
+            await ReceiveZstdAsync(http, next);
             return;
         }
 
         if (noRequest && await HasBodyAsync(request, http.RequestAborted))
         {
             var error = LedgerPayload.Bad("本文を送信しないでください。");
-            await format.BoundaryResult(Results.BadRequest(error.Body)).ExecuteAsync(http);
-            return;
-        }
-
-        if (!validAccept)
-        {
-            http.Response.StatusCode = 400;
+            await Results.BadRequest(error.Body).ExecuteAsync(http);
             return;
         }
 
@@ -134,7 +126,7 @@ internal static class ApiBodyCoding
         return await request.Body.ReadAsync(new byte[1], token) != 0;
     }
 
-    private static async Task ReceiveZstdAsync(HttpContext http, bool validAccept, RequestDelegate next)
+    private static async Task ReceiveZstdAsync(HttpContext http, RequestDelegate next)
     {
         var request = http.Request;
         var wireBody = request.Body;
@@ -163,12 +155,6 @@ internal static class ApiBodyCoding
             catch (BadHttpRequestException error)
             {
                 http.Response.StatusCode = error.StatusCode;
-                return;
-            }
-
-            if (!validAccept)
-            {
-                http.Response.StatusCode = 400;
                 return;
             }
 
@@ -217,27 +203,22 @@ internal static class ApiBodyCoding
         }
         destination.Position = 0;
     }
-
-    private sealed class BusinessCompressionProvider(IServiceProvider services, IOptions<ResponseCompressionOptions> options,
-        IOptions<ZstandardCompressionProviderOptions> zstd) : ResponseCompressionProvider(services, options)
-    {
-        private readonly ZstandardCompressionProvider provider = new(zstd);
-
-        public override bool ShouldCompressResponse(HttpContext context) =>
-            context.Response.StatusCode is not (204 or 304) && context.Response.ContentLength != 0 &&
-            context.RequestServices.GetRequiredService<BusinessResponseFormat>().Compress(context.Response.ContentLength) &&
-            base.ShouldCompressResponse(context);
-
-        public override ICompressionProvider? GetCompressionProvider(HttpContext context) =>
-            context.RequestServices.GetRequiredService<BusinessResponseFormat>().Compress(context.Response.ContentLength)
-                ? provider : null;
-    }
 }
 
+[Flags]
+internal enum BusinessBody
+{
+    Json = 0,
+    NoRequest = 1,
+    Secret = 2,
+}
+
+internal sealed record BusinessBodyPolicy(BusinessBody Body);
 
 internal static class BusinessAuthEndpoints
 {
-    internal static TBuilder RequireBusinessCsrfProtection<TBuilder>(this TBuilder builder) where TBuilder : IEndpointConventionBuilder =>
-        builder.RequireCookieCsrfProtection(static (http, failure) =>
-            http.RequestServices.GetRequiredService<BusinessResponseFormat>().BoundaryResult(failure));
+    /// <summary>業務本文の対象区分と、Cookie利用時のCSRF保護をルートに付ける。</summary>
+    internal static TBuilder RequireBusinessBodyProtection<TBuilder>(this TBuilder builder, BusinessBody body = BusinessBody.Json)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.WithMetadata(new BusinessBodyPolicy(body)).RequireCookieCsrfProtection(static (_, failure) => failure);
 }
