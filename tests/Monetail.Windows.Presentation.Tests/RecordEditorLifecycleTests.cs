@@ -39,7 +39,9 @@ public sealed class RecordEditorLifecycleTests
         Assert.Equal(operation, result.Completion.Request.Operation);
         Assert.Null(model.PendingRequest);
         Assert.False(model.IsSending);
-        Assert.Single(f.Writes);
+        var write = Assert.Single(f.Writes);
+        if (operation == TransferWriteOperation.Delete)
+            Assert.Equal($"?revision={result.Completion.Request.Revision:D}\n\"{result.Completion.Request.RequestId:D}\"", write);
         Assert.Empty(f.Reads);
     }
 
@@ -429,7 +431,13 @@ public sealed class RecordEditorLifecycleTests
                     return new(HttpStatusCode.BadRequest) { Content = JsonContent.Create(new { error = "invalid_grant" }) };
                 if (request.Method != HttpMethod.Get)
                 {
-                    Writes.Add(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+                    if (request.Method == HttpMethod.Delete)
+                    {
+                        Assert.Null(request.Content);
+                        Writes.Add(request.RequestUri.Query + "\n" + request.Headers.GetValues("Idempotency-Key").Single());
+                    }
+                    else
+                        Writes.Add(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
                     if (Write is not null)
                         return Write(request);
                     var response = new HttpResponseMessage(request.Method == HttpMethod.Post ? HttpStatusCode.Created : HttpStatusCode.NoContent);

@@ -78,12 +78,65 @@ public sealed partial class TransfersClientTests
     {
         using var fixture = new TransferWriteFixture((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
         {
-            Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input","status":400,"errors":{"revision":["invalid"]}}""",
+            Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input","status":400,"title":"入力不正","detail":"版が不正です。","errors":{"revision":["invalid"]}}""",
                 System.Text.Encoding.UTF8, "application/problem+json")
         }));
         var exception = await Assert.ThrowsAsync<TransferRequestException>(() => TransferWrite(fixture, TransferRequest(TransferWriteOperation.Delete)));
         Assert.Equal("invalid_input", exception.Code);
         Assert.Equal("revision", exception.Field);
+    }
+
+    [Theory]
+    [InlineData("missing-title")]
+    [InlineData("missing-detail")]
+    [InlineData("null-title")]
+    [InlineData("bad-detail")]
+    [InlineData("empty-errors")]
+    [InlineData("empty-messages")]
+    [InlineData("bad-messages")]
+    [InlineData("latest")]
+    [InlineData("field")]
+    [InlineData("duplicate")]
+    [InlineData("media")]
+    [InlineData("charset")]
+    [InlineData("unknown-type")]
+    [InlineData("null-type")]
+    [InlineData("bad-message-unicode")]
+    [InlineData("bad-key-unicode")]
+    public async Task InvalidDeleteValidationProblemRetainsUncertainResult(string kind)
+    {
+        var body = """{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input","status":400,"title":"入力不正","detail":"版が不正です。","errors":{"revision":["invalid"]}}""";
+        body = kind switch
+        {
+            "missing-title" => body.Replace("\"title\":\"入力不正\",", ""),
+            "missing-detail" => body.Replace("\"detail\":\"版が不正です。\",", ""),
+            "null-title" => body.Replace("\"title\":\"入力不正\"", "\"title\":null"),
+            "bad-detail" => body.Replace("\"detail\":\"版が不正です。\"", "\"detail\":3"),
+            "empty-errors" => body.Replace("""{"revision":["invalid"]}""", "{}"),
+            "empty-messages" => body.Replace("""["invalid"]""", "[]"),
+            "bad-messages" => body.Replace("""["invalid"]""", """["invalid",null]"""),
+            "latest" => body[..^1] + ",\"latest\":null}",
+            "field" => body[..^1] + ",\"field\":\"revision\"}",
+            "duplicate" => body.Replace("""{"revision":["invalid"]}""", """{"revision":["invalid"],"revision":["duplicate"]}"""),
+            "unknown-type" => body.Replace("#invalid_input", "#unknown"),
+            "null-type" => body.Replace("\"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input\"", "null"),
+            "bad-message-unicode" => body.Replace("""["invalid"]""", """["\uD800"]"""),
+            "bad-key-unicode" => body.Replace("""{"revision":["invalid"]}""", """{"\uD800":["invalid"]}"""),
+            _ => body
+        };
+        using var fixture = new TransferWriteFixture((_, _) =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.BadRequest)
+            {
+                Content = new StringContent(body, System.Text.Encoding.UTF8,
+                    kind is "media" or "unknown-type" or "null-type" ? "application/json" : "application/problem+json")
+            };
+            if (kind == "charset") response.Content.Headers.ContentType!.CharSet = "utf-16";
+            return Task.FromResult(response);
+        });
+        var exception = await Assert.ThrowsAsync<TransferWriteUncertainException>(() => TransferWrite(fixture, TransferRequest(TransferWriteOperation.Delete)));
+        Assert.Equal(TransferWriteFailureKind.InvalidResponse, exception.Kind);
+        Assert.Single(fixture.Requests);
     }
 
     private sealed class TransferWriteFixture : IDisposable

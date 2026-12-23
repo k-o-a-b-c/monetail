@@ -109,8 +109,8 @@ public sealed partial class MonetailApiClient
     private async Task<JsonDocument> SendParticipantAsync(HttpMethod method, string path, string access, object? input, CancellationToken token)
     {
         using var body = input is null ? null : JsonContent.Create(input);
-        return Parse(await SendAsync(method, path, access, token, body, (status, bytes) => method == HttpMethod.Delete && TryReadDeleteValidation(status, bytes, out var field)
-            ? new ParticipantRequestException(status, "invalid_input", field) : ReadParticipantFailure(status, bytes)));
+        return Parse(await SendAsync(method, path, access, token, body, ReadParticipantFailure,
+            deleteValidationFailure: field => new ParticipantRequestException(HttpStatusCode.BadRequest, "invalid_input", field)));
     }
     private static ParticipantRequestException ReadParticipantFailure(HttpStatusCode status, byte[] bytes)
     {

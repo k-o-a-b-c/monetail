@@ -208,6 +208,18 @@ public partial class DesktopOAuthTests
         await AssertEmptyStatusAsync(compressedDeletion, 415);
         AssertRequestFormats(compressedDeletion, "identity");
         Assert.Equal(savedSnapshot, fixture.Snapshot());
+        using var legacyDelete = await SendBodyCodingAsync(native, HttpMethod.Delete, saved.Headers.Location.OriginalString, noEncoding, JsonContent.Create(deletion));
+        Assert.Equal(HttpStatusCode.BadRequest, legacyDelete.StatusCode);
+        var invalidDelete = await legacyDelete.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(invalidDelete.GetProperty("errors").TryGetProperty("revision", out _));
+        Assert.Equal(savedSnapshot, fixture.Snapshot());
+        using var oversized = BusinessDeleteRequest.Create("DELETE", saved.Headers.Location.OriginalString, deletion);
+        const int oversizedLength = 64 * 1024 + 1;
+        oversized.Content = new ByteArrayContent(new byte[oversizedLength]);
+        oversized.Content.Headers.ContentLength = oversizedLength;
+        using var tooLarge = await native.SendAsync(oversized);
+        await AssertEmptyStatusAsync(tooLarge, 413);
+        Assert.Equal(savedSnapshot, fixture.Snapshot());
         using var deleteRequest = BusinessDeleteRequest.Create("DELETE", saved.Headers.Location.OriginalString, deletion);
         deleteRequest.Content = new StringContent("ignored, not JSON");
         using var deleted = await native.SendAsync(deleteRequest);

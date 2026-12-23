@@ -59,7 +59,7 @@ public sealed partial class MonetailApiClient
             throw new ApiConnectionException();
         }
         var bytes = await ReadBoundedAsync(response.Content, token);
-        if (deleting && TryReadDeleteValidation(response.StatusCode, bytes, out var field))
+        if (deleting && ReadDeleteValidation(response.StatusCode, bytes, response.Content.Headers) is { } field)
             return new ReceiptRequestException(response.StatusCode, "invalid_input", field);
         if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
             return ReadReceiptFailure(response.StatusCode, bytes);

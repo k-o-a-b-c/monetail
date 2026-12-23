@@ -155,7 +155,7 @@ public sealed partial class ReceiptsClientTests
     {
         using var fixture = new WriteFixture((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
         {
-            Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input","status":400,"errors":{"revision":["invalid"]}}""",
+            Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input","status":400,"title":"入力不正","detail":"版が不正です。","errors":{"revision":["invalid"]}}""",
                 System.Text.Encoding.UTF8, "application/problem+json")
         }));
         var exception = await Assert.ThrowsAsync<ReceiptRequestException>(() => Write(fixture, WriteRequest(ReceiptWriteOperation.Delete)));

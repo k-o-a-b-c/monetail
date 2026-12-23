@@ -84,7 +84,7 @@ public sealed partial class MonetailApiClient
     private static async Task<Exception> ReadTransferWriteFailureAsync(HttpResponseMessage response, Guid? transferId, bool deleting, CancellationToken token)
     {
         var bytes = await ReadBoundedAsync(response.Content, token);
-        if (deleting && TryReadDeleteValidation(response.StatusCode, bytes, out var field))
+        if (deleting && ReadDeleteValidation(response.StatusCode, bytes, response.Content.Headers) is { } field)
             return new TransferRequestException(response.StatusCode, "invalid_input", field);
         if (response.StatusCode == HttpStatusCode.Conflict)
         {

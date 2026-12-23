@@ -72,8 +72,8 @@ public sealed partial class MonetailApiClient
     {
         using var body = input is null ? null : JsonContent.Create(input);
         var bytes = await SendAsync(method, path, access, token, body,
-            (status, bytes) => method == HttpMethod.Delete && TryReadDeleteValidation(status, bytes, out var field)
-                ? new PeopleRequestException(status, "invalid_input", field) : ReadPeopleFailure(status, bytes, personConflict));
+            (status, bytes) => ReadPeopleFailure(status, bytes, personConflict),
+            deleteValidationFailure: field => new PeopleRequestException(HttpStatusCode.BadRequest, "invalid_input", field));
         using var document = Parse(bytes);
         return ReadPeople(document.RootElement);
     }

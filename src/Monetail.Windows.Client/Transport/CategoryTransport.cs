@@ -94,8 +94,8 @@ public sealed partial class MonetailApiClient
     {
         using var body = input is null ? null : JsonContent.Create(input);
         return Parse(await SendAsync(method, path, access, token, body,
-            (status, bytes) => method == HttpMethod.Delete && TryReadDeleteValidation(status, bytes, out var field)
-                ? new CategoryRequestException(status, "invalid_input", field) : ReadCategoryFailure(status, bytes, row), includeStoreFailure: true));
+            (status, bytes) => ReadCategoryFailure(status, bytes, row), includeStoreFailure: true,
+            deleteValidationFailure: field => new CategoryRequestException(HttpStatusCode.BadRequest, "invalid_input", field)));
     }
     private static CategoryRequestException ReadCategoryFailure(HttpStatusCode status, byte[] bytes, CategoryInfo? row)
     {
