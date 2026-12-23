@@ -28,6 +28,51 @@ namespace Monetail.Api.Tests;
 
 public sealed class AuthLibraryTests
 {
+    [Fact]
+    public async Task SharedPasskeyScriptKeepsEachHostsFixedReturnPath()
+    {
+        using var database = new AuthDatabaseFixture(createFile: false);
+        const string customPath = "/return&continue";
+        await using var first = CreateHost(null);
+        await first.StartAsync(TestContext.Current.CancellationToken);
+        using var firstClient = first.GetTestClient();
+        var firstBody = await ReadScript(firstClient);
+        Assert.Contains("const additionalReturnPath = null;", firstBody);
+
+        await using var second = CreateHost(customPath);
+        await second.StartAsync(TestContext.Current.CancellationToken);
+        using var secondClient = second.GetTestClient();
+        var secondBody = await ReadScript(secondClient);
+        Assert.Contains($"const additionalReturnPath = {JsonSerializer.Serialize(customPath)};", secondBody);
+        Assert.DoesNotContain(customPath, secondBody);
+        Assert.Equal(firstBody, await ReadScript(firstClient));
+
+        WebApplication CreateHost(string? returnPath)
+        {
+            var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
+            builder.WebHost.UseApiTestSettings(database).UseTestServer();
+            builder.Services.AddDbContext<AuthDbContext, StandaloneAuthDbContext>(options => options.UseSqlite(database.ConnectionString));
+            builder.Services.AddAuthenticationStores();
+            builder.Services.AddAuthenticationWeb(builder.Configuration,
+                new AuthApplication("独立ホスト", "Standalone", "Standalone.Auth", "standalone:session", AdditionalReturnPath: returnPath),
+                enableDesktopOAuth: false);
+            var app = builder.Build();
+            app.MapAuthenticationWeb();
+            return app;
+        }
+
+        static async Task<string> ReadScript(HttpClient client)
+        {
+            var token = TestContext.Current.CancellationToken;
+            using var response = await client.GetAsync(LoginTestApp.Origin + "/auth/passkey-client.js", token);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("text/javascript", response.Content.Headers.ContentType?.MediaType);
+            Assert.Equal("utf-8", response.Content.Headers.ContentType?.CharSet);
+            Assert.True(response.Headers.CacheControl?.NoStore);
+            return await response.Content.ReadAsStringAsync(token);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

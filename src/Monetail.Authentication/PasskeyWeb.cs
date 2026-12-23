@@ -202,9 +202,11 @@ public static class PasskeyWeb
         app.MapPasskeyEnrollment();
         if (mapDefaultEnrollmentPages) app.MapDefaultPasskeyEnrollmentPages();
         app.MapSelfRegistration();
-        // ログイン画面を差し替えるホストでも、登録・管理画面が使う共有スクリプトは配信する。
-        app.MapGet("/auth/passkey-client.js", (AuthApplication application) => Results.Content(PasskeyWeb.ReadPage("PasskeyClient.js")
-            .Replace("/* additional-return-path */ null", JsonSerializer.Serialize(application.AdditionalReturnPath), StringComparison.Ordinal), "text/javascript; charset=utf-8")).AllowAnonymous();
+        // 独自画面でも使う共有スクリプトは、ホスト固定の戻り先を一度だけ埋め込んで配信する。
+        var returnPath = app.Services.GetRequiredService<AuthApplication>().AdditionalReturnPath;
+        var clientScript = ReadPage("PasskeyClient.js")
+            .Replace("/* additional-return-path */ null", JsonSerializer.Serialize(returnPath), StringComparison.Ordinal);
+        app.MapGet("/auth/passkey-client.js", () => Results.Content(clientScript, "text/javascript; charset=utf-8")).AllowAnonymous();
         app.MapPasskeyLogin();
         app.MapPasskeyReauthentication();
         app.MapPasskeyManagement();
@@ -216,7 +218,7 @@ public static class PasskeyWeb
     /// <summary>埋込済みの認証画面・スクリプトだけを読み込む。</summary>
     internal static string ReadPage(string file, AuthApplication? application = null)
     {
-        // 固定リソースの原文だけを共有し、ホストごとの置換結果は共有しない。
+        // 静的キャッシュには原文だけを置き、置換後の本文をホスト間で共有しない。
         var content = EmbeddedPages.GetOrAdd(file, static name =>
         {
             using var stream = typeof(PasskeyWeb).Assembly.GetManifestResourceStream("Monetail.Authentication.Pages." + name)!;
