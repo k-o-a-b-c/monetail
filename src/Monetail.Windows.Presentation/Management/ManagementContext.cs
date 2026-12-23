@@ -57,7 +57,9 @@ public sealed partial class ManagementContext : ObservableObject, IDisposable
     internal const string LostCreationReplayPermission = "保存結果を確認できませんでした。現在の権限では再試行できません";
 
     internal static bool CanReplayCreation(PeoplePermissions? permission, Guid? owner = null) =>
-        permission?.CurrentRole == LedgerRole.Admin || owner is Guid id && permission?.CurrentRole == LedgerRole.Editor && permission.MyPersonId == id;
+        owner is Guid id
+            ? LedgerWriteRules.CanWriteForPaymentOwner(permission?.CurrentRole, permission?.MyPersonId, id)
+            : permission?.CurrentRole == LedgerRole.Admin;
 
     internal Task RunEditorSaveAsync(Func<Task> action, Action<string> failed, Action? markCreationUncertain) =>
         RunAsync(async () =>

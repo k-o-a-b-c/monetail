@@ -138,6 +138,12 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
     private static LedgerApiFault Forbidden() => new(403, "forbidden", "この操作を行う権限がありません。");
     private static LedgerApiFault Conflict(object latest) => new(409, "revision_conflict", "ほかの操作で変更されています。最新の内容を確認してください。", latest: latest);
 
+    // 所有者未取得時（成功済みの再送を含む）は基本ロールだけを確認する。
+    private static bool CanWriteRecord(LedgerMember member, HashSet<Guid> owners) =>
+        owners.Count == 0
+            ? member.Role is LedgerRole.Admin or LedgerRole.Editor
+            : owners.All(owner => LedgerWriteRules.CanWriteForPaymentOwner(member.Role, member.PersonId, owner));
+
     internal async Task RequireLedgerWriterAsync(Guid ledger, CurrentSession actor, CancellationToken token) =>
         await RequireMemberAsync(ledger, actor, member => member.Role is LedgerRole.Admin or LedgerRole.Editor, token);
 

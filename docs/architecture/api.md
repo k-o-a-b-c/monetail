@@ -17,6 +17,8 @@ flowchart LR
 
 家計簿ロール、収支区分、税込／税抜、税端数、周期単位、費用区分、発生区分のCLR列挙型はDomainが所有する。APIのHTTP入出力とEFの列対応はAPIに置く。Windows Clientは応答・送信境界で現行の値を変換し、画面入力と表示はPresentation・WinUIが扱う。レシートの再送照合は業務値の変換前に、既存の正規化済みHTTP表現で行う。税区分コードは既存の文字列を使う。
 
+支払方法の所有人物に基づく書込可否と人物名変更の可否は、取得済みのロール・本人対応を渡して `LedgerWriteRules` で判定する。[支払方法](../specs/business/features/payment-methods.md#3-権限)・[人物](../specs/business/features/persons.md#3-権限)のルールをWindowsの操作可否とも共有する。参加・所有者・現在の権限の照合、再送の許可とトランザクションはAPI、一覧・画面の操作状態はWindowsが扱う。
+
 金額計算は`Monetail.Domain.Receipts.ReceiptCalculator`を直接呼ぶ。APIの`ReceiptValidation`は、取得済みマスタに基づく保存時検証を共通実装へ接続する。計算用の型は`Monetail.Domain.Receipts`へ移動し、API内部では型エイリアスを使う（HTTP DTOではない）。`ReceiptMasterData`と`IncomeExpenseKind`に基づく科目/費用区分/取引日の税率照合はAPI側に残し、共通の`IReceiptValidationChecks`で基本検証の元の位置から呼ぶ。マスタ検証を最後へ移すことで最初のエラーが変わることを避ける。最新マスタの取得・有効期間/所属・認証/参加/権限・トランザクション・HTTPエラー変換は既存APIの責務のままとする。
 
 ## パスキー表示名の保守

@@ -35,10 +35,10 @@ public sealed partial class ReceiptEditorViewModel
         var permissions = context.Api.LedgerPermissions(context.LedgerId);
         if (recovery.State == RecordEditorRecovery.Phase.Ready && permissions is { CurrentRole: not null })
         {
-            permissionLost |= permissions.CurrentRole != LedgerRole.Admin &&
-                (permissions is not { CurrentRole: LedgerRole.Editor, MyPersonId: Guid person } ||
-                    Editor.ReceiptId is not null && payments?.PaymentMethods.Any(p =>
-                        p.PaymentMethodId == Editor.SavedPaymentMethodId && p.OwnerPersonId == person) != true);
+            permissionLost |= !LedgerWriteRules.CanStartPaymentRecord(permissions.CurrentRole, permissions.MyPersonId) ||
+                (permissions.CurrentRole == LedgerRole.Editor && Editor.ReceiptId is not null &&
+                    payments?.PaymentMethods.Any(p => p.PaymentMethodId == Editor.SavedPaymentMethodId &&
+                        p.OwnerPersonId == permissions.MyPersonId) != true);
         }
         Refresh();
     }

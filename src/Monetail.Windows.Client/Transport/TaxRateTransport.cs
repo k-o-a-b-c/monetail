@@ -1,3 +1,4 @@
+using Monetail.Domain.Masters;
 using Monetail.Windows.Authentication;
 using System.Collections.ObjectModel;
 using System.Net;
@@ -8,7 +9,7 @@ namespace Monetail.Windows.Client.Transport;
 
 public sealed record TaxRateInfo(string TaxCategoryCode, DateOnly ValidFrom, DateOnly? ValidTo, decimal? Rate)
 {
-    public bool IsValidOn(DateOnly date) => ValidFrom <= date && (ValidTo is null || date <= ValidTo);
+    public bool IsValidOn(DateOnly date) => ValidityPeriod.Contains(date, ValidFrom, ValidTo);
 }
 
 /// <summary>全期間を保持する不変の読取結果。候補化・初期値の選択は呼出側の明示操作で行う。</summary>
