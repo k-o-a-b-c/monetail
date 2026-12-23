@@ -86,13 +86,13 @@ public sealed class ReceiptWriteRequest
             {
                 var row = group.Details[j]; var field = $"{path}.details[{j}]"; Check(row is not null, field);
                 if (row!.DetailId is Guid detailId) { ReceiptQueries.Id(detailId, field + ".detailId"); Check(details.Add(detailId), field + ".detailId"); }
-                ValidateDetail(row, field, saving: true);
+                ValidateDetail(row, field);
                 regular |= row.OccurrenceType == OccurrenceType.Regular;
             }
         }
         Check(snapshot.RecurrenceInterval is null || regular, "groups");
     }
-    private static string? NormalizeText(string? value, string field, bool required = false)
+    internal static string? NormalizeText(string? value, string field, bool required = false)
     {
         if (SavedText.TryNormalize(value, required, out var normalized))
             return normalized;
@@ -100,14 +100,11 @@ public sealed class ReceiptWriteRequest
         throw new ReceiptInputException(field, "入力内容を確認してください。");
     }
 
-    internal static void ValidateDetail(ReceiptDetailSnapshot row, string field, bool saving = false)
+    internal static void ValidateDetail(ReceiptDetailSnapshot row, string field)
     {
         static void Check(bool valid, string field) { if (!valid) throw new ReceiptInputException(field, "入力内容を確認してください。"); }
         Check(row.DisplayOrder >= 0, field + ".displayOrder");
-        if (saving)
-            _ = NormalizeText(row.Name, field + ".name", required: true);
-        else
-            Check(row.Name is { Length: <= 100 }, field + ".name");
+        _ = NormalizeText(row.Name, field + ".name", required: true);
         Check(row.Quantity > 0, field + ".quantity"); Check(row.DiscountRate is >= 0 and <= 100, field + ".discountRate");
         Check(Enum.IsDefined(row.ExpenseType), field + ".expenseType");
         Check(Enum.IsDefined(row.OccurrenceType), field + ".occurrenceType");

@@ -53,6 +53,27 @@ public partial class App
             Find<ListView>(root, "ReceiptDetailsList").Items.OfType<ReceiptDetailRow>().All(r => r.ReferenceAmount == "20") &&
             Find<ListView>(root, "ReceiptCategories").Items.OfType<ReceiptCategoryRow>().Single().ReferenceAmount.EndsWith("41"),
             "正式表示は共通計算の明細20円ずつ・グループ41円・会計41円、次の新規も科目初期値");
+        var shop = Find<TextBox>(root, "ReceiptShopName");
+        var location = Find<TextBox>(root, "ReceiptShopLocation");
+        var total = Find<TextBlock>(root, "ReceiptAccountingTotal");
+        var padded = " " + new string('地', 100) + " ";
+        location.Text = padded;
+        await Wait(() => editor.Header.ShopLocation == padded && total.Text.EndsWith("41"));
+        Check(location.Text == padded, "正規化後100文字の所在地は原入力を保持して正式額を表示");
+        location.Text = new string('地', 101);
+        await Wait(() => total.Text.EndsWith("未計算"));
+        location.Text = "";
+        await Wait(() => total.Text.EndsWith("41"));
+        shop.Text = " ";
+        await Wait(() => total.Text.EndsWith("未計算"));
+        shop.Text = "計算確認";
+        await Wait(() => total.Text.EndsWith("41"));
+        var groupMemo = Find<TextBox>(root, "ReceiptCategoryMemo");
+        groupMemo.Text = new string('メ', 101);
+        await Wait(() => total.Text.EndsWith("未計算"));
+        groupMemo.Text = "";
+        await Wait(() => total.Text.EndsWith("41"));
+        Check(writes == 0, "所在地・店名・科目メモは修正だけで正式額へ復帰し、APIへ送信しない");
         Find<RadioButton>(root, "ReceiptTaxHalfUp").IsChecked = true;
         Check(Find<TextBlock>(root, "ReceiptAccountingTotal").Text.EndsWith("42"), "税端数方式変更で会計合計を共通計算し直す");
         Find<RadioButton>(root, "ReceiptTaxIncluded").IsChecked = true;

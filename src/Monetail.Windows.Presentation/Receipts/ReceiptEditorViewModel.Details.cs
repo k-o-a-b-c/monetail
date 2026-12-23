@@ -250,7 +250,7 @@ public sealed partial class ReceiptEditorViewModel
     }
     public (string TaxWarning, string InputError) Calculate(DateOnly? day, bool confirmed)
     {
-        var result = ReceiptCalculationDisplay.Evaluate(Editor, TaxHistory, day, confirmed);
+        var result = ReceiptCalculationDisplay.Evaluate(Editor, TaxHistory, day, confirmed, viewingSavedReceipt);
         foreach (var row in Groups)
             row.SetAmount(result.Groups.TryGetValue(row.Key, out var amount) ? amount : null);
         foreach (var row in Details)

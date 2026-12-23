@@ -8,7 +8,7 @@ namespace Monetail.Windows.Client.Receipts;
 public sealed record ReceiptCalculationDisplay(ReceiptAmounts? Amounts, string? Field, string? Message,
     IReadOnlyDictionary<Guid, ReceiptTaxValidity> Taxes, IReadOnlyDictionary<Guid, int> Groups, IReadOnlyDictionary<Guid, int> Details)
 {
-    public static ReceiptCalculationDisplay Evaluate(ReceiptEditorState editor, TaxRatesInfo? history, DateOnly? day, bool headerConfirmed)
+    public static ReceiptCalculationDisplay Evaluate(ReceiptEditorState editor, TaxRatesInfo? history, DateOnly? day, bool headerConfirmed, bool viewingSavedReceipt = false)
     {
         var rates = ReceiptTaxRules.TaxedOn(history, day);
         var taxes = editor.Groups.SelectMany(g => g.Details).ToDictionary(d => d.Key, d => ReceiptTaxRules.Check(rates, d.Values.Tax));
@@ -18,7 +18,8 @@ public sealed record ReceiptCalculationDisplay(ReceiptAmounts? Amounts, string? 
         if (taxes.Values.Any(v => v != ReceiptTaxValidity.Valid)) return Failed("groups", "未選択または取引日に適用できない税率があります。税率を再選択してください。");
         try
         {
-            var result = ReceiptCalculations.CalculateApplied(editor);
+            var input = ReceiptCalculations.FromApplied(editor, validateEditText: !viewingSavedReceipt);
+            var result = ReceiptCalculator.Calculate(input);
             var groups = new Dictionary<Guid, int>(); var details = new Dictionary<Guid, int>();
             for (var i = 0; i < editor.Groups.Count; i++)
             {

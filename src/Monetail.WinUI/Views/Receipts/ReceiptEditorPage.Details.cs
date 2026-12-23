@@ -121,7 +121,11 @@ public sealed partial class ReceiptEditorPage
             }
         return false;
     }
-    private void ReceiptGroupMemoChanged(object sender, TextChangedEventArgs args) => SyncReceiptGroupMemo();
+    private void ReceiptGroupMemoChanged(object sender, TextChangedEventArgs args)
+    {
+        SyncReceiptGroupMemo();
+        RefreshReceiptCalculation();
+    }
     private void SyncReceiptGroupMemo()
     {
         if (!rendering)
