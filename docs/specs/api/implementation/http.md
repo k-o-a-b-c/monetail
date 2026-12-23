@@ -32,11 +32,11 @@
 
 ### PATCH対応形式の通知（DEC-479）
 
-認証・全体アカウント管理・業務APIのPATCHのContent-Type欠落／未対応メディアタイプによる415に `Accept-Patch: application/json` を追加する。正本は[共通HTTP](../common/http.md#patchの対応形式通知)。全PATCH経路で共通のHTTP境界を優先し、圧縮形式拒否の415の `Accept-Encoding` との区別、他メソッドへの非適用、既存の認可・検証順・正常応答・DB非変更を検証する。通知専用OPTIONS・新規パッチ形式・Client自動再送は追加しない。認証・全体アカウント管理は[工程2-B](auth.md#auth-implementation)で対応。業務APIの全経路照合・コード変更・実行検証は未実施。
+認証・全体アカウント管理・業務APIのPATCHのContent-Type欠落／未対応メディアタイプによる415に `Accept-Patch: application/json` を追加する。正本は[共通HTTP](../common/http.md#patchの対応形式通知)。全PATCH経路で共通のHTTP境界を優先し、圧縮形式拒否の415の `Accept-Encoding` との区別、他メソッドへの非適用、既存の認可・検証順・正常応答・DB非変更を検証する。通知専用OPTIONS・新規パッチ形式・Client自動再送は追加しない。認証・全体アカウント管理は[工程2-B](auth.md#auth-implementation)で対応。業務APIは共通の本文判定で実装。受理するメディアタイプは下記「要求Content-Type」を参照。4業務PATCH経路について、メディアタイプ不適合の415だけにAccept-Patchを付け、圧縮形式による415ではAccept-Encodingだけを付けることをHTTPテストで確認する。
 
 ### 本文不要操作・Decimal文字列（DEC-403・440・442）
 
-本文不要の認証・業務APIではClientは本文を送信せず、APIは本文を操作入力として使用しない。非空本文のみを理由とする拒否・独自読み捨ては不要とし、Kestrelの標準処理を優先する。DELETEはDEC-422のクエリ契約に従う。本文なし・0バイト・`{}`・`null`・空白・非JSON・サイズ不明の本文で、HTTP境界の制限を満たす場合に操作・認可・再送結果が本文に依存しないこと、サイズ上限・圧縮拒否・認証／認可の既存契約を検証する。Decimal文字列は同値の入力表記を許容し、応答は標準十進表記とする。出力専用の末尾ゼロ除去を不要とし、標準の数値文字列出力を優先する。入力の厳密な表現可能性検証と要求ハッシュの既存互換性は維持する。レシート・税率履歴のAPI／Clientで先頭符号・前ゼロ・小数点のみの不正値・指数・空白・JSON数値・表現不能値・負のゼロ・小数末尾ゼロ・`null`、正確な数値の保持・再送／無変更判定・版競合との優先順位を照合し検証する。正本は[JSON・クエリ](../common/validation.md#jsonクエリ)・[数値](../common/validation.md#数値)。実装照合・実行テスト未実施。
+本文不要の認証・業務APIではClientは本文を送信せず、APIは本文を操作入力として使用しない。非空本文のみを理由とする拒否・独自読み捨ては不要とし、Kestrelの標準処理を優先する。DELETEはDEC-422のクエリ契約に従う。本文なし・0バイト・`{}`・`null`・空白・非JSON・サイズ不明の本文で、HTTP境界の制限を満たす場合に操作・認可・再送結果が本文に依存しないこと、サイズ上限・圧縮拒否・認証／認可の既存契約を検証する。Decimal文字列は同値の入力表記を許容し、応答は標準十進表記とする。出力専用の末尾ゼロ除去を不要とし、標準の数値文字列出力を優先する。入力の厳密な表現可能性検証と要求ハッシュの既存互換性は維持する。レシート・税率履歴のAPI／Clientで先頭符号・前ゼロ・小数点のみの不正値・指数・空白・JSON数値・表現不能値・負のゼロ・小数末尾ゼロ・`null`、正確な数値の保持・再送／無変更判定・版競合との優先順位を照合し検証する。正本は[JSON・クエリ](../common/validation.md#jsonクエリ)・[数値](../common/validation.md#数値)。既存業務GET・家計簿を開く2つのPOST・招待取消DELETEは、非圧縮本文の有無や内容を検証しない。家計簿・アカウントの選択はパスと認証済み本人による。その他の業務DELETEのクエリ化、Decimal文字列の入出力は未対応。
 
 ### ClientのHTTP境界エラー・JSON文字コード（DEC-406・DEC-408）
 
@@ -44,7 +44,7 @@
 
 ### HTTP境界・応答処理の補足（DEC-409〜415）
 
-正本は[HTTP圧縮](../common/http.md#http本文の圧縮)・[JSON・クエリ](../common/validation.md#jsonクエリ)・[共通エラー本文](../common/errors.md#業務エラー本文)・[Clientの再送・通信失敗](../common/retries.md#clientの再送通信失敗)。圧縮データ不正の本文なし400と正常な業務400・不正な400応答の識別、認証／回数制限／要求圧縮／本文上限等の境界拒否、業務エラー、本文なし成功、Accept-Encodingの標準動作（DEC-448）、Clientのzstd/identity指定、想定外HTTPエラー・未定義の成功状態・不正JSON／展開失敗時の入力保持と結果不明・同一再送を検証する。本文不要操作で既知／不明長の本文を操作に使用しないこと（DEC-442）、既存HTTP境界の維持、JSON成功のapplication/json・Problem Detailsのapplication/problem+json、charset、圧縮時のContent-Type保持、正しいUnicodeエスケープ・絵文字・単独／不正サロゲート（キー・値、入れ子を含む）の段階4拒否と置換なし、応答異常を検証する。独自JSONパーサー・独自ヘッダー・新規エラーコード・GET専用本文上限は追加しない。現行の64 KiB制限は `PasskeyWeb.cs` のPOST・PATCH・PUT・DELETEおよび対象圧縮要求に適用されており、GETは標準サーバー制限に委ねる。`LedgerRateLimits.cs` は `CurrentSession` がないCookie・Bearer要求をアカウント枠に計上しない。既存条件の回帰を確認する。機能別の業務契約は維持する。APIの圧縮・形式選択の検証は上記の実装記録を参照。本文不要操作の新契約を含む差分は実装照合・実行テスト未実施。
+正本は[HTTP圧縮](../common/http.md#http本文の圧縮)・[JSON・クエリ](../common/validation.md#jsonクエリ)・[共通エラー本文](../common/errors.md#業務エラー本文)・[Clientの再送・通信失敗](../common/retries.md#clientの再送通信失敗)。圧縮データ不正の本文なし400と正常な業務400・不正な400応答の識別、認証／回数制限／要求圧縮／本文上限等の境界拒否、業務エラー、本文なし成功、Accept-Encodingの標準動作（DEC-448）、Clientのzstd/identity指定、想定外HTTPエラー・未定義の成功状態・不正JSON／展開失敗時の入力保持と結果不明・同一再送を検証する。本文不要操作で既知／不明長の本文を操作に使用しないこと（DEC-442）、既存HTTP境界の維持、JSON成功のapplication/json・Problem Detailsのapplication/problem+json、charset、圧縮時のContent-Type保持、正しいUnicodeエスケープ・絵文字・単独／不正サロゲート（キー・値、入れ子を含む）の段階4拒否と置換なし、応答異常を検証する。独自JSONパーサー・独自ヘッダー・新規エラーコード・GET専用本文上限は追加しない。現行の64 KiB制限は `PasskeyWeb.cs` のPOST・PATCH・PUT・DELETEおよび対象圧縮要求に適用されており、GETは標準サーバー制限に委ねる。`LedgerRateLimits.cs` は `CurrentSession` がないCookie・Bearer要求をアカウント枠に計上しない。既存条件の回帰を確認する。機能別の業務契約は維持する。APIの圧縮・形式選択の検証は上記の実装記録を参照。実装済みの本文不要操作は上記のとおり。エラーの全体移行や文字エンコーディングの全経路照合は別途対応する。
 
 ### 401の認証ヘッダー（DEC-416）
 
@@ -55,7 +55,7 @@
 
 ### 405のAllowヘッダー（DEC-417）
 
-正本は[共通HTTP境界・認可](../common/http.md#共通http境界認可)。現行 `PasskeyWeb` は標準の `UseRouting` を使用し、振替APIテストに未対応メソッドの405・非変更確認がある。標準ルーティングの405に正しい `Allow` が付くこと、既存の認証・認可・404・非変更が維持されることを確認する。現行のヘッダー出力・全経路の照合・実行テストは未確認。独自メソッド管理や業務エラーコードは追加しない。
+正本は[共通HTTP境界・認可](../common/http.md#共通http境界認可)。現行 `PasskeyWeb` は標準の `UseRouting` を使用し、振替APIテストに未対応メソッドの405・非変更確認がある。標準ルーティングの405に正しい `Allow` が付くこと、既存の認証・認可・404・非変更が維持されることを確認する。家計簿一覧・作成のパスに対し、標準の405でAllowがGET・POSTのみとなることをHTTPテストで確認する。全パスのAllowを列挙する独自処理は設けない。独自メソッド管理や業務エラーコードは追加しない。
 
 ### 作成成功のLocation（DEC-418）
 
@@ -63,7 +63,7 @@
 
 ### 要求Content-Type（DEC-419・437・468・473）
 
-正本は[共通入力・検証](../common/validation.md#jsonクエリ)。現行 `LedgerApiSupport`・`ReceiptPayload` の `HasJsonContentType` は `+json` も受理し、不適合時に入力エラーを返す。業務APIのJSON本文をapplication/jsonに限定し、欠落・他のメディアタイプは415、既存の文字エンコーディング不正は400とする。既存の圧縮境界・本文不要操作・認証固有の契約を維持する。認証・業務APIとも標準のHTTPメディアタイプ／charset解析機能を優先し、現行のapplication/json限定・欠落／未対応415・文字エンコーディング不正400を維持する。標準の `HasJsonContentType` のみでは +json も許容するため、必要な許可条件は残す。OAuthフォーム・WebAuthn標準オブジェクトの固有契約には独自検証を機械的に適用しない。全業務書込・認証独自JSONの受付処理、Clientの415通知、非変更を照合・検証する。現行コード照合は上記箇所のみ、全経路の置換可能性・実行テスト未検証。
+正本は[共通入力・検証](../common/validation.md#jsonクエリ)。業務APIのJSON本文をapplication/jsonに限定し、欠落・他のメディアタイプは415、既存の文字エンコーディング不正は400とする。既存の圧縮境界・本文不要操作・認証固有の契約を維持する。認証・業務APIとも標準のHTTPメディアタイプ／charset解析機能を優先し、現行のapplication/json限定・欠落／未対応415・文字エンコーディング不正400を維持する。標準の `HasJsonContentType` のみでは +json も許容するため、必要な許可条件は残す。OAuthフォーム・WebAuthn標準オブジェクトの固有契約には独自検証を機械的に適用しない。全業務書込・認証独自JSONの受付処理、Clientの415通知、非変更を照合・検証する。業務側のJSON本文を使う経路は共通HTTP境界で標準型付きヘッダー解析を使い、application/json以外を415で拒否する。既存の本文付きDELETEも対象。文字エンコーディング不正の段階4検証・Clientの対応は別項目で管理し、この変更では完了扱いにしない。
 
 ### 415のAccept-Encoding（DEC-420）
 
@@ -71,7 +71,7 @@
 
 ### 429・503のRetry-After（DEC-421）
 
-業務APIの正本は[共通HTTP契約](../common/http.md#retry-after)・[共通再送](../common/retries.md#clientの再送通信失敗)。現行 `LedgerRateLimits` は標準の固定窓を使用し、`Retry-After` の付与は未対応。書込・参照それぞれの枠での残り秒数の切り上げ、本文なし429での付与、業務保存障害503・認証障害500／503での非付与、既存の制限・非変更・明示再試行を検証する。
+業務APIの正本は[共通HTTP契約](../common/http.md#retry-after)・[共通再送](../common/retries.md#clientの再送通信失敗)。`LedgerRateLimits` は標準固定窓の拒否メタデータ（[.NET 11.0.1](https://github.com/dotnet/runtime/blob/v11.0.1/src/libraries/System.Threading.RateLimiting/src/System/Threading/RateLimiting/FixedWindowRateLimiter.cs#L198-L210)）から残り時間を取得し、秒単位に切り上げて本文なし429に付与する。[既存の回数制限テスト](../../../../tests/Monetail.Api.Tests/LedgerRateLimitTests.cs)で書込20回・参照120回の各枠と、別アカウント・別枠の独立を確認する。業務保存障害503・認証障害500／503には付与しない。
 
 [認証共通契約](../auth/security.md#retry-after)のDEC-465は対応済み。工程2-AでOAuth認可・交換を含む認証共通IP枠に、工程2-Cで自己登録開始の追加IP枠（DEC-455）に付与した。両枠は独立し、`AuthenticationAttemptLimiter` が標準の拒否メタデータから残り秒数を切り上げる。チャレンジ容量超過429・認証障害500／503には付与しない。[認証の実装・検証](auth.md#auth-implementation)を参照する。
 

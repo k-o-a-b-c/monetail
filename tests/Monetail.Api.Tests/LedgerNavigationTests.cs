@@ -86,7 +86,7 @@ public sealed class LedgerNavigationTests
     }
 
     [Fact]
-    public async Task OpenRequestsRejectUnexpectedBodyWithoutChangingEitherAccountSelection()
+    public async Task OpenRequestsUseThePathAndCurrentAccountRegardlessOfBody()
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var client = await LoginAsync(app);
@@ -95,16 +95,15 @@ public sealed class LedgerNavigationTests
         var otherAccount = await app.AddAccountAsync();
         using var other = await LoginAsync(app, otherAccount);
         var hidden = await CreateAsync(other, "秘密");
-        var before = app.Database.Snapshot(app.Database.Tables());
-        foreach (var path in new[] { $"/ledgers/{mine.LedgerId}/open", "/ledgers/open-last" })
-        {
-            using var response = await client.PostAsJsonAsync(path,
-                new { authUserId = otherAccount.UserId, ledgerId = hidden.LedgerId });
-            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-            Assert.Equal("invalid_input", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
-        }
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
-        Assert.Equal(DbUuid(selected.LedgerId), app.Database.Scalar($"SELECT last_opened_ledger_id FROM ledger_navigation WHERE auth_user_id='{app.UserId}'"));
+        var ignored = new { authUserId = otherAccount.UserId, ledgerId = hidden.LedgerId };
+        using var last = await client.PostAsJsonAsync("/ledgers/open-last", ignored);
+        Assert.Equal(HttpStatusCode.OK, last.StatusCode);
+        Assert.Equal(selected.LedgerId,
+            (await last.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("ledger").GetProperty("ledgerId").GetString());
+        using var opened = await client.PostAsJsonAsync($"/ledgers/{mine.LedgerId}/open", ignored);
+        Assert.Equal(HttpStatusCode.OK, opened.StatusCode);
+        Assert.Equal(mine.LedgerId, (await opened.Content.ReadFromJsonAsync<LedgerResponse>())!.LedgerId);
+        Assert.Equal(DbUuid(mine.LedgerId), app.Database.Scalar($"SELECT last_opened_ledger_id FROM ledger_navigation WHERE auth_user_id='{app.UserId}'"));
         Assert.Equal(DbUuid(hidden.LedgerId), app.Database.Scalar($"SELECT last_opened_ledger_id FROM ledger_navigation WHERE auth_user_id='{otherAccount.UserId}'"));
     }
 
@@ -208,6 +207,7 @@ public sealed class LedgerNavigationTests
         var before = app.Database.Snapshot(app.Database.Tables());
         using var failed = await client.PostAsJsonAsync("/ledgers", new { name = "対象", requestId });
         Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
+        Assert.Null(failed.Headers.RetryAfter);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
         Assert.DoesNotContain("synthetic-private-error", await failed.Content.ReadAsStringAsync());
         app.Database.Execute("DROP TRIGGER fail_creation_navigation");

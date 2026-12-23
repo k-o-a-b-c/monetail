@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Threading.RateLimiting;
 using Monetail.Authentication;
 
@@ -17,6 +18,15 @@ public static class LedgerRateLimits
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.OnRejected = static (context, _) =>
+            {
+                if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var remaining))
+                {
+                    var seconds = Math.Max(0, Math.Ceiling(remaining.TotalSeconds));
+                    context.HttpContext.Response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
+                }
+                return ValueTask.CompletedTask;
+            };
             options.AddPolicy(WritePolicy, http => ForAccount(http, 20));
             options.AddPolicy(ReadPolicy, http => ForAccount(http, 120));
         });

@@ -61,7 +61,6 @@ public sealed class LedgerPayload(JsonElement root)
     {
         try
         {
-            if (!http.Request.HasJsonContentType()) throw Bad("JSON形式で入力内容を指定してください。");
             var root = await http.Request.ReadFromJsonAsync<JsonElement>(http.RequestAborted);
             if (root.ValueKind != JsonValueKind.Object) throw Bad("入力内容を確認してください。");
             var seen = new HashSet<string>(StringComparer.Ordinal);

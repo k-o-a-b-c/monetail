@@ -204,6 +204,8 @@ CIでは[固定分割表](Monetail.Api.Tests/api-shards.json)から `--filter-cl
 
 [圧縮のHTTPテスト](Monetail.Api.Tests/DesktopOAuthCompressionTests.cs)は、実OAuth経路のBearerと隔離SQLiteを使う。zstd・非圧縮でJSONの意味を保ち、不正な品質値・重複・受理形式なしでも応答のためだけに業務処理や保存・再送を拒否しないことを確認する。Cookie・秘密を含む家計簿招待・認証関連・healthは圧縮しない。要求の415通知、受信・展開後64 KiBと8 MiBウィンドウ、破損、本文なし201/204を検証する。実Kestrelでは直接HTTPS・信頼プロキシ経由の通信と要求途中の切断を確認する。
 
+業務JSONのContent-Type不適合は415、PATCHはAccept-Patch、圧縮形式拒否はAccept-Encodingだけで区別する。本文を使わないGET・家計簿を開く操作・招待取消では、非圧縮本文を操作入力にしない。[家計簿の選択](Monetail.Api.Tests/LedgerNavigationTests.cs)・[招待取消](Monetail.Api.Tests/LedgerManagementTests.cs)・実Kestrelの長さ不明GETで照合する。標準ルーティングの405 Allowと[業務回数制限の429 Retry-After](Monetail.Api.Tests/LedgerRateLimitTests.cs)も確認する。
+
 [境界テスト](Monetail.Api.Tests/DesktopOAuthCompressionBoundaryTests.cs)では全業務ルートのメタデータ、JSONとProblem Detailsの圧縮設定、小さい本文の既知長・不明長を確認する。[招待の回帰テスト](Monetail.Api.Tests/LedgerManagementTests.cs)は招待参加・取消の非圧縮成功とDB状態を確認する。その他のHTTP仕様との差分は[HTTP実装台帳](../docs/specs/api/implementation/http.md)を参照する。
 
 旧Windowsでは`dotnet run --project tests/PersistenceTests/PersistenceTests.vbproj`で画面・実SQLiteを確認する。性能計測は同コマンドに`--measure-receipt-reads CSVのパス`を渡し、通常テストと区別する（[測定条件](../docs/legacy/receipt-read-performance.md)）。APIのDocker確認は[起動・運用](../docs/deployment/api-operations.md)を参照する。

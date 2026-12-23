@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.RequestDecompression;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.AspNetCore.Routing;
 using Monetail.Authentication;
-using Monetail.Api.Features.Monetail.Ledgers;
 
 namespace Monetail.Api.Http;
 
@@ -80,7 +79,7 @@ internal static class ApiBodyCoding
         }
 
         var noRequest = policy is { } body && (HttpMethods.IsGet(request.Method) || body.HasFlag(BusinessBody.NoRequest));
-        if ((encoded || noRequest) && await http.CheckCookieCsrfBeforeBodyAsync() is { } failure)
+        if (await http.CheckCookieCsrfBeforeBodyAsync() is { } failure)
         {
             await failure.ExecuteAsync(http);
             return;
@@ -97,19 +96,18 @@ internal static class ApiBodyCoding
                 RejectRequestEncoding(http.Response, acceptsZstd);
                 return;
             }
-
-            await ReceiveZstdAsync(http, next);
-            return;
         }
 
-        if (noRequest && await HasBodyAsync(request, http.RequestAborted))
+        if (policy is not null && !noRequest &&
+            !(request.GetTypedHeaders().ContentType is { } type && type.MediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase)))
         {
-            var error = LedgerPayload.Bad("本文を送信しないでください。");
-            await Results.BadRequest(error.Body).ExecuteAsync(http);
+            if (HttpMethods.IsPatch(request.Method)) http.Response.Headers["Accept-Patch"] = "application/json";
+            http.Response.StatusCode = StatusCodes.Status415UnsupportedMediaType;
             return;
         }
 
-        await next(http);
+        if (encoded) await ReceiveZstdAsync(http, next);
+        else await next(http);
     }
 
     private static bool IsEncoded(HttpRequest request)
@@ -117,13 +115,6 @@ internal static class ApiBodyCoding
         var values = request.Headers.ContentEncoding;
         return values.Count != 0 &&
             !(values.Count == 1 && string.Equals(values[0]?.Trim(' ', '\t'), "identity", StringComparison.OrdinalIgnoreCase));
-    }
-
-    private static async Task<bool> HasBodyAsync(HttpRequest request, CancellationToken token)
-    {
-        if (request.ContentLength is long length) return length != 0;
-        if (request.HttpContext.Features.Get<IHttpRequestBodyDetectionFeature>() is { CanHaveBody: false }) return false;
-        return await request.Body.ReadAsync(new byte[1], token) != 0;
     }
 
     private static async Task ReceiveZstdAsync(HttpContext http, RequestDelegate next)
