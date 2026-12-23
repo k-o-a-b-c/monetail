@@ -49,18 +49,19 @@ public partial class DesktopOAuthTests
     }
 
     [Fact]
-    public async Task SqliteWriterLockRejectsRefreshWithoutIssuingTokensAndAllowsNewAuthorization()
+    public async Task ConcurrentSessionRefreshesDuringSqliteWriterLockAllowRecoveryOnNewHost()
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var browser = app.Client();
         await app.LoginAsync(browser);
-        using var native = Native(app);
-        var issued = await IssueAsync(app, browser, native);
+        using var first = Native(app);
+        var firstTokens = await IssueAsync(app, browser, first);
+        using var second = Native(app);
+        var secondTokens = await IssueAsync(app, browser, second);
         using var independent = Native(app);
         await IssueAsync(app, browser, independent);
         var before = TokenCounts(app);
 
-        // 待機だけを短縮し、書込競合は別のSQLite接続で発生させる。
         var connection = new SqliteConnectionStringBuilder(app.Database.ConnectionString) { DefaultTimeout = 1 };
         await using (var factory = app.NewFactory().WithWebHostBuilder(builder =>
             builder.UseSetting("ConnectionStrings:Monetail", connection.ToString())))
@@ -68,25 +69,33 @@ public partial class DesktopOAuthTests
             using var faulted = Native(app, factory);
             using var writer = app.Database.OpenForeignKeyConnection();
             using var transaction = writer.BeginTransaction();
-            using var rejected = await RefreshAsync(faulted, issued.GetProperty("refresh_token").GetString()!);
-            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
-            var error = await rejected.Content.ReadFromJsonAsync<JsonElement>();
-            Assert.Equal("invalid_grant", error.GetProperty("error").GetString());
-            Assert.False(error.TryGetProperty("access_token", out _));
-            Assert.False(error.TryGetProperty("refresh_token", out _));
+            // 一つの書込ロックを保ったまま、別々の有効なセッションの通常更新を並行して送る。
+            await Task.WhenAll(CheckRejectedAsync(firstTokens), CheckRejectedAsync(secondTokens));
+
+            async Task CheckRejectedAsync(JsonElement tokens)
+            {
+                using var rejected = await RefreshAsync(faulted, tokens.GetProperty("refresh_token").GetString()!);
+                Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+                var error = await rejected.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.Equal("invalid_grant", error.GetProperty("error").GetString());
+                Assert.False(error.TryGetProperty("access_token", out _));
+                Assert.False(error.TryGetProperty("refresh_token", out _));
+            }
         }
 
         Assert.Equal(before, TokenCounts(app));
-        // 解除後の再認可は、書込不能だった認可の失効を証明するものではない。
+        // 同じDBと鍵の新しいホストで、既存Cookieによる認可からトークン交換までを確認する。
         await using var restarted = app.NewFactory();
+        using var resumedBrowser = app.Client(restarted);
+        resumedBrowser.DefaultRequestHeaders.Add("Cookie", app.SessionCookie.Split(';')[0]);
         using var next = Native(app, restarted);
-        await IssueAsync(app, browser, next);
+        await IssueAsync(app, resumedBrowser, next);
         using var recovered = await next.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.OK, recovered.StatusCode);
         next.DefaultRequestHeaders.Authorization = independent.DefaultRequestHeaders.Authorization;
         using var unaffected = await next.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.OK, unaffected.StatusCode);
-        using var browserAccess = await browser.GetAsync("/auth/me");
+        using var browserAccess = await resumedBrowser.GetAsync("/auth/me");
         Assert.Equal(HttpStatusCode.OK, browserAccess.StatusCode);
     }
 
