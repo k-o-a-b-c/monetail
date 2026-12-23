@@ -377,7 +377,10 @@ public sealed class LedgerManagementTests
         {
             Content = JsonContent.Create(acceptInput)
         };
-        using var revoke = new HttpRequestMessage(HttpMethod.Delete, revokePath);
+        using var revoke = new HttpRequestMessage(HttpMethod.Delete, revokePath)
+        {
+            Content = new StringContent("not JSON")
+        };
         accept.Headers.AcceptEncoding.ParseAdd("identity;q=0,zstd");
         revoke.Headers.AcceptEncoding.ParseAdd("identity;q=0,zstd");
 

@@ -214,6 +214,54 @@ public partial class DesktopOAuthTests
     }
 
     [Fact]
+    public async Task BusinessJsonMediaRejectionsIdentifyTheReasonWithoutWriting()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var browser = app.Client();
+        await app.LoginWithCsrfAsync(browser);
+        using var native = Native(app);
+        await IssueAsync(app, browser, native);
+        var id = Guid.NewGuid().ToString("D");
+        var ledger = $"/ledgers/{id}";
+        var before = app.Database.Snapshot(app.Database.Tables());
+        foreach (var (method, path, media) in new[]
+        {
+            (HttpMethod.Post, "/ledgers", "application/problem+json"),
+            (HttpMethod.Post, $"{ledger}/transfers", "text/plain"),
+            (HttpMethod.Put, $"{ledger}/transfers/{id}", "text/plain"),
+            (HttpMethod.Delete, $"{ledger}/transfers/{id}", "text/plain"),
+            (HttpMethod.Put, $"{ledger}/receipts/{id}", "application/vendor+json"),
+            (HttpMethod.Patch, $"{ledger}/people/{id}", ""),
+            (HttpMethod.Patch, $"{ledger}/categories/{id}", "application/problem+json"),
+            (HttpMethod.Patch, $"{ledger}/payment-methods/{id}", "text/plain"),
+            (HttpMethod.Patch, $"{ledger}/members/{id}", "text/json")
+        })
+        {
+            using var payload = new ByteArrayContent(media.Length == 0 ? [] : "{}"u8.ToArray());
+            if (media.Length != 0) payload.Headers.ContentType = new MediaTypeHeaderValue(media);
+            using var response = await SendBodyCodingAsync(native, method, path, null, payload);
+            await AssertEmptyStatusAsync(response, 415);
+            Assert.False(response.Headers.Contains("Accept-Encoding"));
+            if (method == HttpMethod.Patch)
+                Assert.Equal("application/json", Assert.Single(response.Headers.GetValues("Accept-Patch")));
+            else
+                Assert.False(response.Headers.Contains("Accept-Patch"));
+        }
+
+        var patch = $"{ledger}/people/{id}";
+        using var unsupported = await SendBodyCodingAsync(native, HttpMethod.Patch, patch, null, EncodedContent([1], "gzip"));
+        await AssertEmptyStatusAsync(unsupported, 415);
+        AssertRequestFormats(unsupported, "zstd", "identity");
+        Assert.False(unsupported.Headers.Contains("Accept-Patch"));
+        browser.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
+        using var csrf = await SendBodyCodingAsync(browser, HttpMethod.Patch, patch, null, new StringContent("not JSON"));
+        Assert.Equal(HttpStatusCode.BadRequest, csrf.StatusCode);
+        Assert.False(csrf.Headers.Contains("Accept-Patch"));
+        Assert.False(csrf.Headers.Contains("Accept-Encoding"));
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+    }
+
+    [Fact]
     public async Task CodingRespectsAuthorizationNoBodyAndExcludedEndpointBoundaries()
     {
         await using var app = await LoginTestApp.CreateAsync();
@@ -227,11 +275,11 @@ public partial class DesktopOAuthTests
         await IssueAsync(app, browser, native);
 
         using var bodyless = await SendBodyCodingAsync(native, HttpMethod.Post, "/ledgers/open-last", "*;q=0", EncodedContent("{}"u8.ToArray(), "identity"));
-        Assert.Equal(HttpStatusCode.BadRequest, bodyless.StatusCode);
-        Assert.Equal("invalid_input", (await bodyless.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        Assert.Equal(HttpStatusCode.OK, bodyless.StatusCode);
+        Assert.Equal(JsonValueKind.Null, (await bodyless.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("ledger").ValueKind);
         using var bodylessGet = await SendBodyCodingAsync(native, HttpMethod.Get, "/ledgers", "identity", JsonContent.Create(new { }));
-        Assert.Equal(HttpStatusCode.BadRequest, bodylessGet.StatusCode);
-        Assert.Equal("invalid_input", (await bodylessGet.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        Assert.Equal(HttpStatusCode.OK, bodylessGet.StatusCode);
+        Assert.Empty((await bodylessGet.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray());
         using var encodedGet = await SendBodyCodingAsync(native, HttpMethod.Get, "/ledgers", "*;q=0", EncodedContent(content));
         await AssertEmptyStatusAsync(encodedGet, 415);
         AssertRequestFormats(encodedGet, "identity");
@@ -297,6 +345,7 @@ public partial class DesktopOAuthTests
         await AssertEmptyStatusAsync(noRoute, 404);
         using var badMethod = await SendBodyCodingAsync(native, HttpMethod.Put, "/ledgers", "*;q=0", EncodedContent([1]));
         await AssertEmptyStatusAsync(badMethod, 405);
+        Assert.Equal(new[] { "GET", "POST" }, badMethod.Content.Headers.Allow.Order(StringComparer.Ordinal));
         browser.DefaultRequestHeaders.Add("Sec-Fetch-Site", "cross-site");
         using var badOrigin = await SendBodyCodingAsync(browser, HttpMethod.Post, "/ledgers", "*;q=0", EncodedContent([1]));
         await AssertEmptyStatusAsync(badOrigin, 403);
@@ -314,6 +363,7 @@ public partial class DesktopOAuthTests
         app.Database.Execute("ALTER TABLE auth_sessions RENAME TO unavailable_sessions");
         using var unavailable = await SendBodyCodingAsync(native, HttpMethod.Get, "/ledgers", "*;q=0", EncodedContent([1]));
         await AssertEmptyStatusAsync(unavailable, 500);
+        Assert.Null(unavailable.Headers.RetryAfter);
     }
 
     [Fact]
@@ -406,8 +456,8 @@ public partial class DesktopOAuthTests
             chunked.Headers.TransferEncodingChunked = true;
             chunked.Headers.AcceptEncoding.ParseAdd("*;q=0");
             using var bodyless = await client.SendAsync(chunked);
-            Assert.Equal(HttpStatusCode.BadRequest, bodyless.StatusCode);
-            Assert.Equal("invalid_input", (await bodyless.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+            Assert.Equal(HttpStatusCode.OK, bodyless.StatusCode);
+            Assert.Equal(await client.GetStringAsync("/ledgers"), await bodyless.Content.ReadAsStringAsync());
 
             var frame = Compress("{}"u8.ToArray());
             using var large = new HttpRequestMessage(HttpMethod.Post, "/ledgers") { Content = EncodedContent(PadWithSkippableFrame(frame, 65537)) };

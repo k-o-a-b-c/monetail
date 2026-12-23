@@ -25,6 +25,8 @@ public class LedgerRateLimitTests
         }
         using var blocked = await CreateAsync(client, "家計簿");
         Assert.Equal(HttpStatusCode.TooManyRequests, blocked.StatusCode);
+        Assert.InRange(blocked.Headers.RetryAfter!.Delta!.Value.TotalSeconds, 0, 60);
+        Assert.Empty(await blocked.Content.ReadAsByteArrayAsync());
         using var readable = await client.GetAsync("/ledgers");
         Assert.Equal(HttpStatusCode.OK, readable.StatusCode);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
@@ -62,6 +64,8 @@ public class LedgerRateLimitTests
         using var blockedList = await first.GetAsync("/ledgers");
         using var blockedDetail = await second.GetAsync($"/ledgers/{ledger.LedgerId}");
         Assert.Equal(HttpStatusCode.TooManyRequests, blockedList.StatusCode);
+        Assert.InRange(blockedList.Headers.RetryAfter!.Delta!.Value.TotalSeconds, 0, 60);
+        Assert.Empty(await blockedList.Content.ReadAsByteArrayAsync());
         Assert.Equal(HttpStatusCode.TooManyRequests, blockedDetail.StatusCode);
         using var blockedOpen = await first.PostAsync($"/ledgers/{ledger.LedgerId}/open", null);
         using var blockedLast = await second.PostAsync("/ledgers/open-last", null);

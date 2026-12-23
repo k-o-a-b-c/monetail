@@ -34,12 +34,13 @@ public sealed partial class TransferUpdateApiTests
     }
 
     [Theory]
-    [InlineData("extra")] [InlineData("duplicate")] [InlineData("array")] [InlineData("malformed")] [InlineData("content-type")]
+    [InlineData("extra")] [InlineData("duplicate")] [InlineData("array")] [InlineData("malformed")]
     public async Task TransferUpdateStrictJsonRejectsUnknownDuplicateAndMalformedBodies(string kind)
     {
         await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var text = (await TransferUpdateInput(f, path)).ToJsonString();
         text = kind switch { "extra" => text[..^1] + ",\"transferId\":null}", "duplicate" => text[..^1] + ",\"revision\":null}", "array" => "[]", "malformed" => "{bad", _ => text };
-        using var content = new StringContent(text, Encoding.UTF8, kind == "content-type" ? "text/plain" : "application/json"); var before = f.Snapshot();
+        using var content = new StringContent(text, Encoding.UTF8, "application/json");
+        var before = f.Snapshot();
         using var response = await f.Client.PutAsync(path, content); Assert.Equal(400, (int)response.StatusCode);
         Assert.Equal("invalid_input", (await response.Content.ReadFromJsonAsync<JsonObject>())!["code"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
     }

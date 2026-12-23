@@ -32,12 +32,13 @@ public sealed partial class TransferDeleteApiTests
     }
 
     [Theory]
-    [InlineData("extra")] [InlineData("duplicate-request")] [InlineData("duplicate-revision")] [InlineData("array")] [InlineData("malformed")] [InlineData("content-type")]
+    [InlineData("extra")] [InlineData("duplicate-request")] [InlineData("duplicate-revision")] [InlineData("array")] [InlineData("malformed")]
     public async Task TransferDeleteStrictJsonAcceptsOnlyTwoUniqueProperties(string kind)
     {
         await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var text = (await TransferDeleteInput(f, path)).ToJsonString();
         text = kind switch { "extra" => text[..^1] + ",\"transferId\":null}", "duplicate-request" => text[..^1] + ",\"requestId\":null}", "duplicate-revision" => text[..^1] + ",\"revision\":null}", "array" => "[]", "malformed" => "{bad", _ => text };
-        using var request = new HttpRequestMessage(HttpMethod.Delete, path) { Content = new StringContent(text, Encoding.UTF8, kind == "content-type" ? "text/plain" : "application/json") }; var before = f.Snapshot();
+        using var request = new HttpRequestMessage(HttpMethod.Delete, path) { Content = new StringContent(text, Encoding.UTF8, "application/json") };
+        var before = f.Snapshot();
         using var response = await f.Client.SendAsync(request); Assert.Equal(400, (int)response.StatusCode); Assert.Equal("invalid_input", (await response.Content.ReadFromJsonAsync<JsonObject>())!["code"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
     }
 

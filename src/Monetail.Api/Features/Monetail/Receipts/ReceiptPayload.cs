@@ -13,7 +13,6 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
 {
     internal static async Task<JsonElement> ReadAsync(HttpContext http)
     {
-        if (!http.Request.HasJsonContentType()) throw Bad(null);
         try { return await http.Request.ReadFromJsonAsync<JsonElement>(http.RequestAborted); }
         catch (JsonException) { throw Bad(null); }
     }
