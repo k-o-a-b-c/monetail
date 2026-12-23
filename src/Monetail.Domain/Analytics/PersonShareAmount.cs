@@ -2,23 +2,24 @@ using Monetail.Domain.Receipts;
 
 namespace Monetail.Domain.Analytics;
 
-/// <summary>1人分の期間集計に使う税込相当の参考額。会計額や丸め済みのグループ表示額とは別に求める。</summary>
+/// <summary>1人分の参考額。個別グループの表示額と、期間集計に使う未丸めの額を区別する。</summary>
 public static class PersonShareAmount
 {
-    /// <summary>1グループの値引後金額を明細の全対象人数で割り、税率別に合算する。結果は円に丸めない。</summary>
+    /// <summary>1グループの税込相当額を円に丸めず、期間集計に渡す。</summary>
     public static decimal CalculateUnroundedGroup(Guid selectedPerson, TaxInclusionMode taxMode,
+        IEnumerable<(decimal NetAmount, decimal? TaxRate, IReadOnlySet<Guid> PersonIds)> details) =>
+        SharesByRate(selectedPerson, details).Sum(bucket =>
+            taxMode == TaxInclusionMode.Exclusive && bucket.Rate is decimal rate
+                ? bucket.Share * (1m + rate / 100m)
+                : bucket.Share);
+
+    /// <summary>1グループの内訳表示用。親の方式で税率別に税計算し、合算後に残る端数を円に丸める。</summary>
+    public static decimal CalculateGroupForDisplay(Guid selectedPerson, TaxInclusionMode inclusion, TaxRoundingMode rounding,
         IEnumerable<(decimal NetAmount, decimal? TaxRate, IReadOnlySet<Guid> PersonIds)> details)
     {
-        var byRate = details.Where(detail => detail.PersonIds.Contains(selectedPerson)).GroupBy(detail => detail.TaxRate);
-        decimal total = 0;
-        foreach (var group in byRate)
-        {
-            var share = group.Sum(detail => detail.NetAmount / detail.PersonIds.Count);
-            total += taxMode == TaxInclusionMode.Exclusive && group.Key is decimal rate
-                ? share * (1m + rate / 100m)
-                : share;
-        }
-        return total;
+        var tax = new ReceiptTax(inclusion, rounding);
+        var total = SharesByRate(selectedPerson, details).Sum(bucket => tax.Apply(bucket.Share, bucket.Rate));
+        return rounding == TaxRoundingMode.Floor ? decimal.Floor(total) : RoundForDisplay(total);
     }
 
     /// <summary>全科目の未丸め参考額を足し、最後に一度だけ円に丸めて範囲を判定する。</summary>
@@ -28,7 +29,13 @@ public static class PersonShareAmount
         return rounded < long.MinValue || rounded > long.MaxValue ? null : (long)rounded;
     }
 
-    /// <summary>表示する集計範囲の未丸め値をすべて足した後で一度だけ適用する。</summary>
+    /// <summary>円単位で四捨五入する。期間集計では未丸め値をすべて足した後に一度だけ適用する。</summary>
     public static decimal RoundForDisplay(decimal unroundedTotal) =>
         decimal.Round(unroundedTotal, 0, MidpointRounding.AwayFromZero);
+
+    private static IEnumerable<(decimal? Rate, decimal Share)> SharesByRate(Guid selectedPerson,
+        IEnumerable<(decimal NetAmount, decimal? TaxRate, IReadOnlySet<Guid> PersonIds)> details) =>
+        details.Where(detail => detail.PersonIds.Contains(selectedPerson))
+            .GroupBy(detail => detail.TaxRate, detail => detail.NetAmount / detail.PersonIds.Count)
+            .Select(bucket => (bucket.Key, bucket.Sum()));
 }

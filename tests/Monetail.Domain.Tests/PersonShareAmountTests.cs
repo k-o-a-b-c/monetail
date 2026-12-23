@@ -74,6 +74,44 @@ public sealed class PersonShareAmountTests
         Assert.Equal((decimal)expected, PersonShareAmount.RoundForDisplay(contribution));
     }
 
+    [Theory]
+    [InlineData(TaxInclusionMode.Inclusive, TaxRoundingMode.Floor, 5, 2)]
+    [InlineData(TaxInclusionMode.Inclusive, TaxRoundingMode.HalfUp, 5, 3)]
+    [InlineData(TaxInclusionMode.Inclusive, TaxRoundingMode.Floor, -5, -3)]
+    [InlineData(TaxInclusionMode.Inclusive, TaxRoundingMode.HalfUp, -5, -3)]
+    [InlineData(TaxInclusionMode.Exclusive, TaxRoundingMode.Floor, 19, 10)]
+    [InlineData(TaxInclusionMode.Exclusive, TaxRoundingMode.HalfUp, 19, 11)]
+    [InlineData(TaxInclusionMode.Exclusive, TaxRoundingMode.Floor, -19, -11)]
+    [InlineData(TaxInclusionMode.Exclusive, TaxRoundingMode.HalfUp, -19, -11)]
+    public void GroupDisplayUsesReceiptTaxThenItsFinalYenRounding(TaxInclusionMode inclusion,
+        TaxRoundingMode rounding, int net, int expected)
+    {
+        IReadOnlySet<Guid> both = new HashSet<Guid> { A, B };
+        Assert.Equal((decimal)expected, PersonShareAmount.CalculateGroupForDisplay(A, inclusion, rounding,
+            [(net, 10m, both), (999m, 10m, new HashSet<Guid> { B }), (999m, null, new HashSet<Guid>())]));
+    }
+
+    [Fact]
+    public void GroupDisplayRoundsRateBucketsIndependentlyButNeverFeedsPeriodTotals()
+    {
+        IReadOnlySet<Guid> both = new HashSet<Guid> { A, B };
+        (decimal NetAmount, decimal? TaxRate, IReadOnlySet<Guid> PersonIds)[] details =
+            [(5m, 10m, both), (1m, null, both)];
+
+        // 課税分は先に Floor(2.5 × 1.1) = 2。非課税0.5を足し、最後に2円。
+        Assert.Equal(2m, PersonShareAmount.CalculateGroupForDisplay(A, TaxInclusionMode.Exclusive, TaxRoundingMode.Floor, details));
+        Assert.Equal(3.25m, PersonShareAmount.CalculateUnroundedGroup(A, TaxInclusionMode.Exclusive, details));
+        Assert.Equal(0m, PersonShareAmount.CalculateGroupForDisplay(C, TaxInclusionMode.Exclusive, TaxRoundingMode.Floor, details));
+
+        // 同じ10%の2明細は按分後に合算。課税0%と非課税は合算しない。
+        Assert.Equal(5m, PersonShareAmount.CalculateGroupForDisplay(A, TaxInclusionMode.Exclusive, TaxRoundingMode.Floor,
+            [(5m, 10m, both), (5m, 10m, both)]));
+        Assert.Equal(4m, PersonShareAmount.CalculateGroupForDisplay(A, TaxInclusionMode.Exclusive, TaxRoundingMode.Floor,
+            [(5m, 8m, both), (5m, 10m, both)]));
+        Assert.Equal(-1m, PersonShareAmount.CalculateGroupForDisplay(A, TaxInclusionMode.Exclusive, TaxRoundingMode.Floor,
+            [(-1m, 0m, both), (1m, null, both)]));
+    }
+
     [Fact]
     public void TakesTheCalculatedNetWithoutChangingReceiptAmounts()
     {
