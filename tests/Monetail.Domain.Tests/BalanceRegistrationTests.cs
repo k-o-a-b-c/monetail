@@ -18,4 +18,16 @@ public sealed class BalanceRegistrationTests
     {
         Assert.Equal(expected, BalanceRegistration.Decide(hasExisting, balance, valuation, hasMemo));
     }
+
+    [Theory]
+    [InlineData(false, null, true)]
+    [InlineData(false, 0L, false)]
+    [InlineData(false, -1L, false)]
+    [InlineData(true, null, true)]
+    [InlineData(true, 0L, true)]
+    [InlineData(true, long.MinValue, true)]
+    public void OnlyAnAllowedPaymentMethodCanRecordANonNullValuation(bool allowed, long? valuation, bool expected)
+    {
+        Assert.Equal(expected, BalanceRegistration.CanRecordValuation(allowed, valuation));
+    }
 }

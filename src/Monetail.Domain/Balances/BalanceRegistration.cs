@@ -13,4 +13,8 @@ public static class BalanceRegistration
             return BalanceRegistrationAction.RejectMemoOnly;
         return hasExisting ? BalanceRegistrationAction.Delete : BalanceRegistrationAction.NoOperation;
     }
+
+    /// <summary>保存する行について、取得済みの支払方法属性で評価額を登録できるか判定する。</summary>
+    public static bool CanRecordValuation(bool allowsValuation, long? valuation) =>
+        allowsValuation || valuation is null;
 }
