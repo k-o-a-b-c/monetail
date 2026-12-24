@@ -12,7 +12,7 @@ const ledgerResponse={ledgerId:ledger,name:'家計簿',role:'Viewer',revision:ac
 const storageKey='monetail.ledgerInvitation';
 const confirmed404=()=>new Response(JSON.stringify(problem('not_found',404)),{status:404,headers:{'Content-Type':'application/problem+json'}});
 const confirmed409=code=>new Response(JSON.stringify(problem(code)),{status:409,headers:{'Content-Type':'application/problem+json'}});
-const invalid404=()=>new Response(JSON.stringify(legacyInvalid),{status:404,headers:{'Content-Type':'application/json'}});
+const invalid404=()=>raw(JSON.stringify(problem('invitation_invalid',404)),404);
 const raw=(body,status=409,media='application/problem+json')=>new Response(body,{status,headers:media?{'Content-Type':media}:{}});
 const saved=p=>JSON.parse(p.storage.get(storageKey));
 async function page({storage=new Map(),hash='#token='+token,pending=false,preview='valid',fail=false,logged=true,broken=false,previewFail=false,previewCode=null,invalidPreviewBody=false,acceptStatus=200,previewReply,acceptReply,checkReplies=[],switchOnCall,failTokenRemoval=false,failRemove=false,failWrite=false,failClearWrite=false}={}) {
@@ -172,7 +172,23 @@ const anomalous409=[
  ['不正UTF8',()=>raw(Buffer.concat([Buffer.from(canonical.slice(0,-1)+',"ext":"'),Buffer.from([0xff]),Buffer.from('"}')]))],
  ...['field','latest','errors','permissions'].map(key=>[key+'の混入',()=>raw(JSON.stringify({...problem('invitation_used'),[key]:null}))])
 ];
-for(const [name,response] of anomalous409)test('異常応答はpreview/初回accept/復旧acceptの記録を維持:'+name,async()=>{
+const missing=JSON.stringify(problem('invitation_invalid',404));
+const anomalous404=[
+ ['旧404',()=>raw(JSON.stringify(legacyInvalid),404,'application/json')],
+ ['旧404の媒体だけ変更',()=>raw(JSON.stringify(legacyInvalid),404)],
+ ['404本文なし',()=>raw(null,404,null)],
+ ['404別操作',confirmed404],
+ ['404別URI',()=>raw(missing.replace(base,'https://example.test/#'),404)],
+ ['404媒体',()=>raw(missing,404,'application/json')],
+ ['404文字コード',()=>raw(missing,404,'application/problem+json; charset=shift_jis')],
+ ['404本文status',()=>raw(missing.replace('"status":404','"status":409'),404)],
+ ['404が409に誤着',()=>raw(missing,409)],
+ ['409種別が404に誤着',()=>raw(JSON.stringify(problem('invitation_used',404)),404)],
+ ['404重複キー',()=>raw(missing.replace('"status":404','"status":404,"status":404'),404)],
+ ['404未知拡張不正Unicode',()=>raw(missing.slice(0,-1)+',"ext":["\\ud800"]}',404)],
+ ['404禁止項目',()=>raw(JSON.stringify({...problem('invitation_invalid',404),permissions:null}),404)]
+];
+for(const [name,response] of [...anomalous409,...anomalous404])test('異常応答はpreview/初回accept/復旧acceptの記録を維持:'+name,async()=>{
  const p=await page({previewReply:response});assert.equal(saved(p).token,token);assert.equal(p.el('preview').hidden,false);
  const q=await page({acceptReply:response});await q.click('accept');assert.deepEqual(saved(q),{token,pending:{accountId:account,ledgerId:ledger}});
  const r=await page({pending:true,hash:'',acceptReply:response});r.check(404);await r.click('check');
@@ -181,6 +197,11 @@ for(const [name,response] of anomalous409)test('異常応答はpreview/初回acc
 test('有効な未知拡張・code・入れ子の異なるキー集合は無視',async()=>{
  const p=await page({previewReply:()=>raw(JSON.stringify({...problem('invitation_used'),code:'invitation_revoked',extension:[{value:'😀'},{value:'{"x":0}'}]}),409,'Application/Problem+Json; charset="UTF-8"')});
  assert.equal(p.storage.size,0);assert.match(p.el('message').textContent,/使用済み/);
+});
+test('招待404の未知拡張・codeではなく固定URIを採用',async()=>{
+ const p=await page({previewReply:()=>raw(JSON.stringify({...problem('invitation_invalid',404),code:'not_found',extra:{value:'😀'}}),404)});
+ assert.equal(p.storage.size,0);
+ assert.equal(p.el('message').textContent,'無効な招待です。');
 });
 for(const [name,response] of [
  ['本文なし',()=>raw(null,404,null)],['旧形式',()=>raw(JSON.stringify({code:'not_found'}),404,'application/json')],

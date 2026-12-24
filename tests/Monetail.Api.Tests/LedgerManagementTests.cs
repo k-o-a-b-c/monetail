@@ -536,6 +536,43 @@ public sealed class LedgerManagementTests
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 
+    [Theory]
+    [InlineData("preview")]
+    [InlineData("accept")]
+    public async Task MissingInvitationTokenIsDistinctFromInvalidInput(string operation)
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var owner = await LoginAsync(app);
+        var ledgerId = await LedgerAsync(owner);
+        await Call(owner, "POST", $"/ledgers/{ledgerId}/invitations", new { requestId = Guid.NewGuid() }, HttpStatusCode.Created);
+        // 大小文字・前後空白を変換しないことを固定のテストデータで検証する。
+        var activeToken = "Aa" + new string('b', 41);
+        app.Database.Execute($"UPDATE ledger_invitations SET token='{activeToken}'");
+        using var guest = await LoginAsync(app, await app.AddAccountAsync());
+        var before = app.Database.Snapshot(app.Database.Tables());
+        var path = "/ledger-invitations/" + operation;
+        using var anonymous = app.Client();
+        using var unauthenticated = await anonymous.PostBusinessAsync(path, new { token = 123 });
+        Assert.Equal(HttpStatusCode.Unauthorized, unauthenticated.StatusCode);
+        Assert.DoesNotContain("invitation_invalid", await unauthenticated.Content.ReadAsStringAsync());
+        foreach (var value in new[] { "", " ", "unmatched-invitation", activeToken.ToUpperInvariant(), " " + activeToken, activeToken + " " })
+        {
+            using var response = await guest.PostBusinessAsync(path, new { token = value });
+            await AssertInvitationStateAsync(response, "invitation_invalid", activeToken, HttpStatusCode.NotFound);
+            if (!string.IsNullOrWhiteSpace(value))
+                Assert.DoesNotContain(value.Trim(), await response.Content.ReadAsStringAsync());
+        }
+        foreach (var input in new object[] { new { }, new { token = (string?)null }, new { token = 123 } })
+        {
+            using var response = await guest.PostBusinessAsync(path, input);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+            Assert.Equal("token", InvalidInputAssertions.ReadField(await response.Content.ReadFromJsonAsync<JsonElement>()));
+        }
+        Assert.Equal("valid", (await Call(guest, "POST", "/ledger-invitations/preview", new { token = activeToken })).GetProperty("status").GetString());
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+    }
+
     [Fact]
     public async Task InvitationReplayPreviewAcceptAndRejoinPreserveTheContract()
     {
@@ -1052,14 +1089,15 @@ public sealed class LedgerManagementTests
         }
     }
 
-    private static async Task AssertInvitationStateAsync(HttpResponseMessage response, string code, string token)
+    private static async Task AssertInvitationStateAsync(HttpResponseMessage response, string code, string token,
+        HttpStatusCode expected = HttpStatusCode.Conflict)
     {
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal(expected, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#" + code,
             problem.GetProperty("type").GetString());
-        Assert.Equal(409, problem.GetProperty("status").GetInt32());
+        Assert.Equal((int)expected, problem.GetProperty("status").GetInt32());
         Assert.False(string.IsNullOrEmpty(problem.GetProperty("title").GetString()));
         Assert.False(string.IsNullOrEmpty(problem.GetProperty("detail").GetString()));
         foreach (var key in new[] { "permissions", "field", "latest", "errors", "code", "message", "token", "url", "ledgerId", "accountId" })

@@ -61,7 +61,8 @@ public sealed class LedgerApiFilter(ILogger<LedgerApiFilter> logger) : IEndpoint
         {
             return BusinessErrors.MasterConflict(error);
         }
-        catch (LedgerApiFault error) when (error.Status == 409 && error.Code is "invitation_used" or "invitation_revoked" or "invitation_expired")
+        catch (LedgerApiFault error) when (error.Status == 404 && error.Code == "invitation_invalid" ||
+            error.Status == 409 && error.Code is "invitation_used" or "invitation_revoked" or "invitation_expired")
         {
             return BusinessErrors.InvitationState(error);
         }
@@ -103,7 +104,7 @@ internal static class BusinessErrors
             title: "家計簿を確認できません。", detail: "指定した家計簿を確認できません。");
 
     internal static IResult InvitationState(LedgerApiFault error) =>
-        Results.Problem(statusCode: StatusCodes.Status409Conflict, type: TypePrefix + error.Code,
+        Results.Problem(statusCode: error.Status, type: TypePrefix + error.Code,
             title: "この招待リンクは利用できません。", detail: error.Message);
 
     internal static IResult StoreUnavailable() =>
