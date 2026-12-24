@@ -15,7 +15,7 @@ const confirmed409=code=>new Response(JSON.stringify(problem(code)),{status:409,
 const invalid404=()=>new Response(JSON.stringify(legacyInvalid),{status:404,headers:{'Content-Type':'application/json'}});
 const raw=(body,status=409,media='application/problem+json')=>new Response(body,{status,headers:media?{'Content-Type':media}:{}});
 const saved=p=>JSON.parse(p.storage.get(storageKey));
-async function page({storage=new Map(),hash='#token='+token,pending=false,preview='valid',fail=false,logged=true,broken=false,previewFail=false,previewCode=null,invalidPreviewBody=false,acceptStatus=200,previewReply,acceptReply,checkReplies=[],switchOnCall,failTokenRemoval=false,failRemove=false,failWrite=false}={}) {
+async function page({storage=new Map(),hash='#token='+token,pending=false,preview='valid',fail=false,logged=true,broken=false,previewFail=false,previewCode=null,invalidPreviewBody=false,acceptStatus=200,previewReply,acceptReply,checkReplies=[],switchOnCall,failTokenRemoval=false,failRemove=false,failWrite=false,failClearWrite=false}={}) {
  const elements=new Map(),calls=[],moves=[];let who=account,checkStatus=200,expiry='2030-01-01T00:00:00Z';
  if(pending)storage.set('monetail.ledgerInvitation',JSON.stringify({token,pending:{accountId:account,ledgerId:ledger}}));
  const el=id=>{if(!elements.has(id))elements.set(id,{hidden:false,textContent:'',disabled:false,handlers:{},addEventListener(n,f){this.handlers[n]=f;}});return elements.get(id);};
@@ -23,7 +23,7 @@ async function page({storage=new Map(),hash='#token='+token,pending=false,previe
  const window={};Object.defineProperty(window,'localStorage',{get(){throw Error('forbidden');}});
  const sessionStorage={
   getItem(k){if(broken)throw Error();return storage.get(k)||null;},
-  setItem(k,v){if(broken||failWrite||failTokenRemoval&&JSON.parse(v)?.pending&&!JSON.parse(v).token){if(failTokenRemoval==='once')failTokenRemoval=false;throw Error();}storage.set(k,v);},
+  setItem(k,v){if(broken||failWrite||failClearWrite&&v==='null'||failTokenRemoval&&JSON.parse(v)?.pending&&!JSON.parse(v).token){if(failTokenRemoval==='once')failTokenRemoval=false;throw Error();}storage.set(k,v);},
   removeItem(k){if(broken||failRemove)throw Error();storage.delete(k);}
  };
  const reply=(status,data)=>raw(JSON.stringify(data),status,'application/json');
@@ -267,22 +267,39 @@ for(const [failure,removeFails] of [[true,false],['once',false],['once',true],[t
   assert.deepEqual(saved(p),{token,pending:{accountId:account,ledgerId:ledger}});
  }
 });
-for(const [name,make,trigger] of [
- ['初回accept成功',()=>page({failRemove:true}),p=>p.click('accept')],
- ['初回accept利用不能',()=>page({failRemove:true,acceptReply:()=>confirmed409('invitation_used')}),p=>p.click('accept')],
- ['結果確認成功',()=>page({pending:true,hash:'',failRemove:true}),p=>p.click('check')],
- ['別本人確認',()=>page({pending:true,hash:'',failRemove:true}),p=>{p.account(ledger);return p.click('check');}],
- ['preview参加済み',()=>page({preview:'already_member',failRemove:true}),async()=>{}],
- ['preview利用不能',()=>page({previewReply:()=>confirmed409('invitation_expired'),failRemove:true}),async()=>{}],
- ['通常離脱',()=>page({failRemove:true}),p=>p.click('back')]
-])test('確定後の記録削除失敗は通信を停止し旧記録を上書き:'+name,async()=>{
- const p=await make();await trigger(p);await assertStopped(p);
- assert.equal(saved(p),null);
- const q=await page({storage:p.storage,hash:''});assert.equal(q.calls.length,0);
+const joinedMessage='家計簿に参加しました。Windows版で家計簿を開いてください。';
+const terminalCases=[
+ ['初回accept成功',{},p=>p.click('accept'),joinedMessage,true],
+ ['初回accept利用不能',{acceptReply:()=>confirmed409('invitation_used')},p=>p.click('accept'),'この招待リンクは使用済みです。',false],
+ ['結果確認成功',{pending:true,hash:''},p=>p.click('check'),joinedMessage,true],
+ ['別本人確認',{pending:true,hash:''},p=>{p.account(ledger);return p.click('check');},'元の操作と異なるアカウントです。元の操作を終了しました。',true],
+ ['preview参加済み',{preview:'already_member'},async()=>{},'この家計簿には参加済みです。',true],
+ ['preview利用不能',{previewReply:()=>confirmed409('invitation_expired')},async()=>{},'招待の期限が切れています。',false],
+ ['未参加確定',{hash:'',checkReplies:[confirmed404]},p=>p.click('check'),'家計簿に参加できませんでした。',false]
+];
+for(const [name,options,trigger,expected,allowBack] of terminalCases)for(const failClearWrite of [false,true])test('確定結果は一時保存削除の成否と分けて表示:'+name+'/'+failClearWrite,async()=>{
+ const preset=name==='未参加確定'?{storage:new Map([[storageKey,JSON.stringify({pending:{accountId:account,ledgerId:ledger}})]])}:{};
+ const p=await page({...options,...preset,checkReplies:[...(options.checkReplies??[])],failRemove:true,failClearWrite});await trigger(p);
+ assert.equal(p.el('message').textContent,failClearWrite?expected+'\n招待情報の一時保存を削除できません。操作を終了しました。':expected);
+ for(const id of ['preview','accept','check','invitation-login'])assert.equal(p.el(id).hidden,true,id);
+ assert.equal(p.el('back').hidden,failClearWrite||!allowBack);
+ const count=p.calls.length;
+ await Promise.all([p.click('check'),p.click('check'),p.click('accept')]);await p.click('preview');
+ assert.equal(p.calls.length,count);
+ await p.click('back');
+ assert.deepEqual(p.moves,failClearWrite||!allowBack?[]:['/auth/login']);
+ if(failClearWrite)assert.ok(saved(p));
+ else{
+  assert.equal(saved(p),null);const q=await page({storage:p.storage,hash:''});assert.equal(q.calls.length,0);
+ }
 });
-test('確定後の削除と上書きがともに失敗しても同じ画面から参加操作を再開しない',async()=>{
- const p=await page({pending:true,hash:'',failRemove:true,failWrite:true});await p.click('check');
- await assertStopped(p);assert.deepEqual(saved(p),{token,pending:{accountId:account,ledgerId:ledger}});
+for(const failClearWrite of [false,true])test('戻る操作の旧記録無効化で遷移可否を区別:'+failClearWrite,async()=>{
+ const p=await page({failRemove:true,failClearWrite});await p.click('back');
+ if(failClearWrite){await assertStopped(p);assert.equal(saved(p).token,token);}
+ else{
+  assert.deepEqual(p.moves,['/auth/login']);assert.equal(saved(p),null);
+  const q=await page({storage:p.storage,hash:''});assert.equal(q.calls.length,0);
+ }
 });
 test('初回送信前の一時保存失敗は再操作でも通信を進めない',async()=>{
  const p=await page({failWrite:true,hash:'',storage:new Map([[storageKey,JSON.stringify({token})]])});

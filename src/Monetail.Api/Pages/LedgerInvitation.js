@@ -82,10 +82,7 @@ async function unavailable(response) {
     }
 }
 function showUnavailable(code) {
-    if (!clear()) return;
-    buttons();
-    el("back").hidden = true;
-    message(unavailableMessages[code]);
+    finish(unavailableMessages[code], false);
 }
 function validName(value) {
     return typeof value === "string" && value.length >= 1 && value.length <= 100 &&
@@ -119,15 +116,21 @@ function clear() {
         return true;
     } catch {
         // 削除できない場合も、上書きできれば旧記録を復元させない。
-        try { sessionStorage.setItem(key, "null"); } catch { /* 保存先が利用できない。 */ }
-        stopStorage();
-        return false;
+        try {
+            sessionStorage.setItem(key, "null");
+            return true;
+        } catch { return false; }
     }
 }
-function complete() {
-    if (!clear()) return;
+function finish(text, allowBack = true) {
+    const cleared = clear();
     buttons();
-    message("家計簿に参加しました。Windows版で家計簿を開いてください。");
+    el("back").hidden = !cleared || !allowBack;
+    // APIで確定した結果と、一時保存の削除可否を区別する。
+    message(cleared ? text : text + "\n招待情報の一時保存を削除できません。操作を終了しました。");
+}
+function complete() {
+    finish("家計簿に参加しました。Windows版で家計簿を開いてください。");
 }
 function unknown() { buttons("check"); message("参加できたか確認できませんでした。"); }
 async function me() {
@@ -142,10 +145,8 @@ async function me() {
     }
     el("back").textContent = "ログイン情報に戻る";
     if (state.pending && !same(user.authUserId, state.pending.accountId)) {
-        if (!clear()) return null;
-        buttons();
         el("back").textContent = "アカウント設定に戻る";
-        message("元の操作と異なるアカウントです。元の操作を終了しました。");
+        finish("元の操作と異なるアカウントです。元の操作を終了しました。");
         return null;
     }
     return user;
@@ -176,9 +177,7 @@ async function showPreview() {
     if (!validPreview(result) || !["valid", "already_member"].includes(result.status)) throw new Error();
     previewAccount = viewer.authUserId; preview = result; el("ledger-name").textContent = result.ledgerName;
     if (result.status === "already_member") {
-        if (!clear()) return;
-        buttons();
-        message("この家計簿には参加済みです。");
+        finish("この家計簿には参加済みです。");
     }
     else { buttons("accept"); message(`「${result.ledgerName}」に参加しますか？`); }
 }
@@ -223,10 +222,7 @@ async function checkMembership() {
     } else if (response.status === 404) {
         if (await readProblem(response, 404) !== problemBase + "not_found") throw new Error();
         if (state.token) return true;
-        if (!clear()) return false;
-        buttons();
-        el("back").hidden = true;
-        message("家計簿に参加できませんでした。");
+        finish("家計簿に参加できませんでした。", false);
     } else if (response.status === 401) {
         loginAction();
         message("ログインしてから参加状況を確認してください。");
@@ -245,7 +241,8 @@ el("accept").addEventListener("click", () => run(accept));
 el("check").addEventListener("click", () => run(check));
 el("back").addEventListener("click", () => {
     if (busy || state?.pending || el("back").hidden) return;
-    if (clear()) location.assign("/auth/login");
+    if (!state || clear()) location.assign("/auth/login");
+    else stopStorage();
 });
 // フラグメントは保存・通信に先立って除去する。結果不明の記録を別リンクで置き換えない。
 const hash = location.hash;
