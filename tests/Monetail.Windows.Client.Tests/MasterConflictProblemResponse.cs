@@ -6,8 +6,17 @@ namespace Monetail.Windows.Client.Tests;
 public static class MasterConflictProblemResponse
 {
     private const string Prefix = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#";
-    private static string Body(string code) =>
-        $$"""{"type":"{{Prefix}}{{code}}","title":"競合","status":409,"detail":"サーバー本文を表示しない","extension":{"items":["未知の項目"]}{{(code == "duplicate_name" ? ",\"field\":\"name\"" : code == "period_conflict" ? ",\"field\":\"validFrom\"" : "")}}}""";
+    private static string Body(string code)
+    {
+        var field = code switch
+        {
+            "duplicate_name" => "name",
+            "period_conflict" => "validFrom",
+            "category_income_expense_conflict" => "incomeExpense",
+            _ => null
+        };
+        return $$"""{"type":"{{Prefix}}{{code}}","title":"競合","status":409,"detail":"サーバー本文を表示しない","extension":{"items":["未知の項目"]}{{(field is null ? "" : ",\"field\":\"" + field + "\"")}}}""";
+    }
 
     internal static HttpResponseMessage Create(string code, string variant = "valid")
     {
@@ -44,8 +53,8 @@ public static class MasterConflictProblemResponse
             case "missingTitle": body = body.Replace("\"title\":\"競合\",", ""); break;
             case "nullDetail": body = body.Replace("\"サーバー本文を表示しない\"", "null"); break;
             case "extraField": body = body.Insert(body.Length - 1, ",\"field\":null"); break;
-            case "wrongField": body = body.Replace("\"field\":\"name\"", "\"field\":\"revision\"").Replace("\"field\":\"validFrom\"", "\"field\":\"revision\""); break;
-            case "missingField": body = body.Replace(",\"field\":\"name\"", "").Replace(",\"field\":\"validFrom\"", ""); break;
+            case "wrongField": body = body.Replace("\"field\":\"name\"", "\"field\":\"revision\"").Replace("\"field\":\"validFrom\"", "\"field\":\"revision\"").Replace("\"field\":\"incomeExpense\"", "\"field\":\"revision\""); break;
+            case "missingField": body = body.Replace(",\"field\":\"name\"", "").Replace(",\"field\":\"validFrom\"", "").Replace(",\"field\":\"incomeExpense\"", ""); break;
             case "latest": body = body.Insert(body.Length - 1, ",\"latest\":null"); break;
             case "errors": body = body.Insert(body.Length - 1, ",\"errors\":{\"name\":[\"不正\"]}"); break;
             case "permissions": body = body.Insert(body.Length - 1, ",\"permissions\":null"); break;
@@ -79,7 +88,7 @@ public static class MasterConflictProblemResponse
     {
         foreach (var status in new[] { 403, 404, 429 })
         {
-            foreach (var code in new[] { "duplicate_name", "created_result_deleted", "referenced", "period_conflict" })
+            foreach (var code in new[] { "duplicate_name", "created_result_deleted", "referenced", "period_conflict", "category_income_expense_conflict" })
             {
                 yield return [status, code, "valid"];
                 yield return [status, code, "old"];
@@ -98,10 +107,10 @@ public static class MasterConflictProblemResponse
 
     public static IEnumerable<object[]> InvalidCases()
     {
-        foreach (var code in new[] { "duplicate_name", "created_result_deleted", "referenced", "period_conflict" })
+        foreach (var code in new[] { "duplicate_name", "created_result_deleted", "referenced", "period_conflict", "category_income_expense_conflict" })
         {
             foreach (var kind in new[] { "empty", "html", "old", "oldWrongHttp", "oldPerson", "oldCategory", "oldPayment", "unknownLegacy", "media", "uri", "about", "status", "wrongHttp", "missingStatus", "missingTitle", "nullDetail", "latest", "errors", "permissions", "duplicateType", "nestedDuplicate", "unicode", "bom", "charset", "invalidUtf8" })
-                yield return [code switch { "referenced" => "delete", "period_conflict" => "patch", _ => "create" }, code, kind, 0];
+                yield return [code switch { "referenced" => "delete", "period_conflict" or "category_income_expense_conflict" => "patch", _ => "create" }, code, kind, 0];
             foreach (var operation in new[] { "list", "create", "patch", "delete", "order" })
             {
                 var valid = code switch
@@ -116,6 +125,10 @@ public static class MasterConflictProblemResponse
             }
         }
         yield return ["create", "duplicate_name", "wrongField", 0];
+        yield return ["patch", "category_income_expense_conflict", "missingField", 0];
+        yield return ["patch", "category_income_expense_conflict", "wrongField", 0];
+        yield return ["patch", "category_income_expense_conflict", "valid", 422];
+        yield return ["patch", "category_income_expense_conflict", "valid", 503];
         yield return ["patch", "duplicate_name", "missingField", 0];
         yield return ["patch", "duplicate_name", "wrongHttp", 0];
         yield return ["patch", "duplicate_name", "oldWrongHttp", 0];

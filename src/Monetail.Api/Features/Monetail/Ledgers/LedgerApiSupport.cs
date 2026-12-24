@@ -43,7 +43,10 @@ public sealed class LedgerApiFilter(ILogger<LedgerApiFilter> logger) : IEndpoint
         try { return await next(invocation); }
         catch (BusinessInputError error) { return BusinessErrors.Input(error); }
         catch (LedgerApiFault error) when (error.Status == 422 && error.Code == "request_conflict") { return BusinessErrors.RequestConflict(); }
-        catch (LedgerApiFault error) when (error.Status == 409 && error.Code is "duplicate_name" or "created_result_deleted" or "referenced" or "period_conflict") { return BusinessErrors.MasterConflict(error); }
+        catch (LedgerApiFault error) when (error.Status == 409 && error.Code is "duplicate_name" or "created_result_deleted" or "referenced" or "period_conflict" or "category_income_expense_conflict")
+        {
+            return BusinessErrors.MasterConflict(error);
+        }
         catch (LedgerApiFault error) { return Results.Json(error.Body, statusCode: error.Status); }
         catch (BadHttpRequestException error) { return Results.StatusCode(error.StatusCode); }
         catch (Exception error) when (error is DbUpdateException or SqliteException or InvalidOperationException)
@@ -73,6 +76,7 @@ internal static class BusinessErrors
                 "duplicate_name" => "同じ名前が登録されています。",
                 "created_result_deleted" => "作成結果は削除されています。",
                 "referenced" => "参照されているため削除できません。",
+                "category_income_expense_conflict" => "使用済み科目の収支区分は変更できません。",
                 _ => "既存の記録が期間外になります。"
             },
             detail: error.Message, extensions: error.FieldName is { } field

@@ -96,8 +96,9 @@
 | 同じ作成要求の再送 | `created_result_deleted`（`field` なし） |
 | 削除 | `referenced`（`field` なし） |
 | 更新 | `period_conflict`（`field=validFrom` または `validTo`） |
+| 科目の更新のみ | `category_income_expense_conflict`（`field=incomeExpense`） |
 
-他機能の再送結果には適用しない。更新版競合と機能固有の問題種別の移行は後続。家計簿の `referenced` は[家計簿DELETEの実装時](ledger-management.md)、残高・支払メモに伴う参照／期間制約は[各機能の実装時](masters.md)に接続する。
+他機能の再送結果には適用しない。更新版競合と残る機能固有の問題種別の移行は後続。家計簿の `referenced` は[家計簿DELETEの実装時](ledger-management.md)、残高・支払メモに伴う参照／期間制約は[各機能の実装時](masters.md)に接続する。
 
 ### 更新版の方式の見直し（既存契約維持）
 

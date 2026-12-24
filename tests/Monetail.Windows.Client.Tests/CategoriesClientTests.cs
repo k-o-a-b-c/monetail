@@ -505,14 +505,18 @@ public sealed class CategoriesClientTests
     [InlineData("patch", "duplicate_name", "valid", "name")]
     [InlineData("create", "created_result_deleted", "valid", null)]
     [InlineData("delete", "referenced", "valid", null)]
+    [InlineData("patch", "category_income_expense_conflict", "valid", "incomeExpense")]
     [InlineData("patch", "period_conflict", "valid", "validFrom")]
     [InlineData("patch", "period_conflict", "validTo", "validTo")]
     public async Task MasterConflictProblemIsTypedForItsOperation(string operation, string code, string variant, string? field)
     {
         using var f = new Fixture(_ => MasterConflictProblemResponse.Create(code, variant));
-        var error = await Assert.ThrowsAsync<CategoryRequestException>(() => code == "period_conflict"
-            ? f.Api.UpdateCategoryAsync(Ledger, Row, new(validFrom: new(new DateOnly(2026, 5, 1)), validTo: new(new DateOnly(2026, 8, 1))))
-            : Act(f, operation));
+        var error = await Assert.ThrowsAsync<CategoryRequestException>(() => code switch
+        {
+            "category_income_expense_conflict" => f.Api.UpdateCategoryAsync(Ledger, Row, new(incomeExpense: IncomeExpenseKind.Income)),
+            "period_conflict" => f.Api.UpdateCategoryAsync(Ledger, Row, new(validFrom: new(new DateOnly(2026, 5, 1)), validTo: new(new DateOnly(2026, 8, 1)))),
+            _ => Act(f, operation)
+        });
         Assert.Equal(HttpStatusCode.Conflict, error.StatusCode);
         Assert.Equal(code, error.Code);
         Assert.Equal(field, error.Field);

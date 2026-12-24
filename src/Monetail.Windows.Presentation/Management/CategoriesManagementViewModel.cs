@@ -58,12 +58,13 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     public partial string ToText { get; set; } = "";
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(NameError), nameof(PeriodError), nameof(SaveError), nameof(ChoiceError))]
+    [NotifyPropertyChangedFor(nameof(NameError), nameof(PeriodError), nameof(SaveError), nameof(IncomeError), nameof(TaxError))]
     public partial ManagementInputError? InputError { get; private set; }
     public string? NameError => InputError?.Field == "name" ? InputError.Message : null;
     public string? PeriodError => InputError?.Field is "validFrom" or "validTo" ? InputError.Message : null;
-    public string? ChoiceError => InputError?.Field is "incomeExpense" or "taxCategoryCode" ? InputError.Message : null;
-    public string? SaveError => InputError is not null && NameError is null && PeriodError is null && ChoiceError is null ? InputError.Message : null;
+    public string? IncomeError => InputError?.Field == "incomeExpense" ? InputError.Message : null;
+    public string? TaxError => InputError?.Field == "taxCategoryCode" ? InputError.Message : null;
+    public string? SaveError => InputError is not null && NameError is null && PeriodError is null && IncomeError is null && TaxError is null ? InputError.Message : null;
 
     [ObservableProperty]
     public partial string? ListError { get; private set; }
@@ -328,6 +329,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
                     "duplicate_name" when error.StatusCode == HttpStatusCode.Conflict => "同じ名前の科目が登録されています。",
                     "created_result_deleted" when error.StatusCode == HttpStatusCode.Conflict => "作成した科目は削除されています。",
                     "request_conflict" => "この登録操作を続けられません。キャンセルして追加し直してください。",
+                    "category_income_expense_conflict" when error.StatusCode == HttpStatusCode.Conflict => "使用済み科目の収支区分は変更できません。",
                     "period_conflict" when error.StatusCode == HttpStatusCode.Conflict => "既存の記録が期間外になるため変更できません。",
                     "revision_conflict" => "ほかの操作で変更されています。入力を確認して再試行してください。",
                     _ => "科目の操作を完了できませんでした。入力内容を確認してください。"

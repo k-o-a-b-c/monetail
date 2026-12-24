@@ -96,7 +96,7 @@ public sealed partial class MonetailApiClient
         return Parse(await SendAsync(method, path, access, token, body,
             (status, bytes) => ReadCategoryFailure(status, bytes, row),
             problemFailure: (status, code, field) => new CategoryRequestException(status, code, field), idempotencyKey: idempotencyKey,
-            masterConflicts: true));
+            master: MasterResource.Categories));
     }
     private static CategoryRequestException ReadCategoryFailure(HttpStatusCode status, byte[] bytes, CategoryInfo? row)
     {

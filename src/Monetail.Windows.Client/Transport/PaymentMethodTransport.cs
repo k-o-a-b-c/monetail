@@ -104,7 +104,7 @@ public sealed partial class MonetailApiClient
         return Parse(await SendAsync(method, path, access, token, body,
             (status, bytes) => ReadPaymentFailure(status, bytes, conflict, row, owner),
             problemFailure: (status, code, field) => new PaymentMethodRequestException(status, code, field), idempotencyKey: idempotencyKey,
-            masterConflicts: true));
+            master: MasterResource.PaymentMethods));
     }
     private static PaymentMethodRequestException ReadPaymentFailure(HttpStatusCode status, byte[] bytes,
         PaymentConflict conflict, PaymentMethodInfo? row, Guid? owner)
