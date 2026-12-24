@@ -48,6 +48,10 @@ public sealed class LedgerApiFilter(ILogger<LedgerApiFilter> logger) : IEndpoint
         {
             return BusinessErrors.FieldProblem(error);
         }
+        catch (LedgerApiFault error) when (error.Status == 403 && error.Code is "self_role_change" or "self_exclusion")
+        {
+            return BusinessErrors.SelfOperationForbidden(error);
+        }
         catch (LedgerApiFault error) when (error.Status == 422 && error.Code == "request_conflict") { return BusinessErrors.RequestConflict(); }
         catch (LedgerApiFault error) when (error.Status == 409 && error.Code == "revision_conflict")
         {
@@ -85,6 +89,10 @@ internal static class BusinessErrors
         Results.Problem(statusCode: StatusCodes.Status400BadRequest, type: TypePrefix + error.Code,
             title: error.Code == "invalid_cursor" ? "続きの取得位置を確認できません。" : "参照しているマスタが変更されています。", detail: error.Message,
             extensions: new Dictionary<string, object?> { ["field"] = error.FieldName });
+
+    internal static IResult SelfOperationForbidden(LedgerApiFault error) =>
+        Results.Problem(statusCode: StatusCodes.Status403Forbidden, type: TypePrefix + error.Code,
+            title: "自分に対してこの操作はできません。", detail: error.Message);
 
     internal static IResult StoreUnavailable() =>
         Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, type: TypePrefix + "store_unavailable",

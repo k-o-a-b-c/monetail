@@ -382,7 +382,7 @@ public sealed class LedgerManagementTests
         var unassigned = await Call(owner, "PATCH", firstPath, new { revision = Guid.NewGuid() }, HttpStatusCode.Conflict);
         RecordRevisionAssertions.Check(unassigned);
         Assert.Equal(JsonValueKind.Null, unassigned.GetProperty("latest").GetProperty("personId").ValueKind);
-        var changed = Member(await Call(owner, "PATCH", firstPath, new { revision = Revision(firstMember), role = "Editor", personId = person.GetProperty("personId").GetString() }), first.UserId);
+        var changed = Member(await Call(owner, "PATCH", firstPath, new { revision = Revision(firstMember), role = "eDiToR", personId = person.GetProperty("personId").GetString() }), first.UserId);
         var saved = app.Database.Snapshot(app.Database.Tables());
         foreach (var method in new[] { "PATCH", "DELETE" })
         {
@@ -438,10 +438,86 @@ public sealed class LedgerManagementTests
         using var owner = await LoginAsync(app);
         var id = await LedgerAsync(owner);
         var self = Member(await Call(owner, "GET", $"/ledgers/{id}/members"), app.UserId);
+        var path = $"/ledgers/{id}/members/{app.UserId}";
         var before = app.Database.Snapshot(app.Database.Tables());
-        await Call(owner, "PATCH", $"/ledgers/{id}/members/{app.UserId}", new { revision = Revision(self), role = "Viewer" }, HttpStatusCode.Forbidden);
-        await Call(owner, "DELETE", $"/ledgers/{id}/members/{app.UserId}", new { revision = Revision(self) }, HttpStatusCode.Forbidden);
-        await Call(owner, "DELETE", $"/ledgers/{id}/members/{app.UserId}", expected: HttpStatusCode.Forbidden);
+        var noChange = await Call(owner, "PATCH", path, new { revision = Revision(self), role = "aDmIn" });
+        Assert.Equal(Revision(self), Revision(Member(noChange, app.UserId)));
+        var stale = await Call(owner, "PATCH", path, new { revision = Guid.NewGuid(), role = "Viewer", personId = Guid.NewGuid() }, HttpStatusCode.Conflict);
+        RecordRevisionAssertions.Check(stale);
+        foreach (var (method, suffix, input, code) in new (string, string, object?, string)[]
+        {
+            ("PATCH", "", new { revision = Revision(self), role = "Viewer", personId = Guid.NewGuid() }, "self_role_change"),
+            ("DELETE", "", new { revision = Revision(self) }, "self_exclusion"),
+            ("DELETE", "", null, "self_exclusion"),
+            ("DELETE", "?revision=bad&revision=bad&extra=1", null, "self_exclusion")
+        })
+        {
+            using var request = BusinessRequest.Create(method, path + suffix, input);
+            using var response = await owner.SendAsync(request);
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#" + code,
+                problem.GetProperty("type").GetString());
+            Assert.Equal(403, problem.GetProperty("status").GetInt32());
+            Assert.False(string.IsNullOrEmpty(problem.GetProperty("title").GetString()));
+            Assert.False(string.IsNullOrEmpty(problem.GetProperty("detail").GetString()));
+            foreach (var key in new[] { "permissions", "field", "latest", "errors", "code", "message" })
+                Assert.False(problem.TryGetProperty(key, out _), key);
+        }
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+    }
+
+    [Theory]
+    [InlineData("revision", null)]
+    [InlineData("revision", "00000000-0000-0000-0000-000000000000")]
+    [InlineData("role", "2")]
+    [InlineData("role", " Admin")]
+    [InlineData("role", "Admin,Editor")]
+    [InlineData("role", "Unknown")]
+    [InlineData("role", null)]
+    [InlineData("personId", "00000000-0000-0000-0000-000000000000")]
+    public async Task MemberPatchValidatesInputBeforeTargetAndRevision(string field, string? value)
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var owner = await LoginAsync(app);
+        var id = await LedgerAsync(owner);
+        var before = app.Database.Snapshot(app.Database.Tables());
+        var input = new Dictionary<string, object?> { ["revision"] = Guid.NewGuid(), ["role"] = "Viewer", [field] = value };
+        foreach (var target in new[] { app.UserId, Guid.NewGuid().ToString("D") })
+        {
+            var error = await Call(owner, "PATCH", $"/ledgers/{id}/members/{target}", input, HttpStatusCode.BadRequest);
+            Assert.Equal(field, InvalidInputAssertions.ReadField(error));
+        }
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+    }
+
+    [Fact]
+    public async Task MissingOrForeignMemberPersonIsInputErrorOnlyAfterTargetAndRevisionMatch()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var owner = await LoginAsync(app);
+        var id = await LedgerAsync(owner);
+        var other = await LedgerAsync(owner);
+        var foreign = (await PersonAsync(owner, other, "別家計簿の人物")).GetProperty("personId").GetString();
+        var account = await app.AddAccountAsync();
+        AddMember(app, id, account.UserId);
+        var member = Member(await Call(owner, "GET", $"/ledgers/{id}/members"), account.UserId);
+        var before = app.Database.Snapshot(app.Database.Tables());
+        var path = $"/ledgers/{id}/members";
+        string? missingDetail = null;
+        foreach (var personId in new[] { Guid.NewGuid().ToString("D"), foreign })
+        {
+            var input = new { revision = Revision(member), role = "Editor", personId };
+            var error = await Call(owner, "PATCH", $"{path}/{account.UserId}", input, HttpStatusCode.BadRequest);
+            Assert.Equal("personId", InvalidInputAssertions.ReadField(error));
+            missingDetail ??= error.GetProperty("detail").GetString();
+            Assert.Equal(missingDetail, error.GetProperty("detail").GetString());
+            var missing = await Call(owner, "PATCH", $"{path}/{Guid.NewGuid():D}", input, HttpStatusCode.NotFound);
+            Assert.Equal("not_found", Code(missing));
+            var stale = await Call(owner, "PATCH", $"{path}/{account.UserId}", input with { revision = Guid.NewGuid().ToString("D") }, HttpStatusCode.Conflict);
+            RecordRevisionAssertions.Check(stale);
+        }
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 
