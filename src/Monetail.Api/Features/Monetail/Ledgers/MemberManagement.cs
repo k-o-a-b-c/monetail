@@ -26,12 +26,26 @@ public sealed partial class LedgerManagementService
         return new(member with { AccountId = AuthAccountId.ForApi(member.AccountId) }, people.Select(row => new PersonCandidate(row.Id.ToString("N"), row.Name, !assigned.Contains(row.Id))).ToArray());
     }
 
+    private async Task<LedgerApiFault> MemberConflictAsync(LedgerMember member, CancellationToken token)
+    {
+        var name = await context.Users.AsNoTracking().Where(account => account.Id == member.AuthUserId)
+            .Select(account => account.DisplayName).SingleAsync(token);
+        return Conflict(new
+        {
+            AccountId = AuthAccountId.ForApi(member.AuthUserId),
+            DisplayName = name ?? throw new InvalidOperationException("参加者の表示名がありません。"),
+            Role = member.Role.ToString(),
+            member.PersonId,
+            member.Revision
+        });
+    }
+
     public Task<object> UpdateMemberAsync(Guid id, string accountId, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ =>
         {
             accountId = ReadMemberAccountId(accountId);
             var member = await context.Set<LedgerMember>().SingleOrDefaultAsync(row => row.LedgerId == id && row.AuthUserId == accountId, token) ?? throw Missing();
-            if (member.Revision != input.Uuid("revision")) throw Conflict(await MemberEditAsync(id, accountId, token), legacyMember: true);
+            if (member.Revision != input.Uuid("revision")) throw await MemberConflictAsync(member, token);
             var role = member.Role;
             if (input.Has("role"))
                 role = input.Text("role") switch
@@ -66,7 +80,7 @@ public sealed partial class LedgerManagementService
                 throw new LedgerApiFault(403, "self_exclusion", "自分を除外できません。別の管理者に依頼してください。");
             var revision = input.RequireRevision();
             var member = await context.Set<LedgerMember>().SingleOrDefaultAsync(row => row.LedgerId == id && row.AuthUserId == accountId, token) ?? throw Missing();
-            if (member.Revision != revision) throw Conflict(await MemberEditAsync(id, accountId, token), legacyMember: true);
+            if (member.Revision != revision) throw await MemberConflictAsync(member, token);
             context.Remove(member);
             await context.SaveChangesAsync(token);
             return await MembersAsync(id, actor, token);

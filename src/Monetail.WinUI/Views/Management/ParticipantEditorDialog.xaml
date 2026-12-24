@@ -18,7 +18,7 @@
                     <TextBlock Text="ほかの操作で変更されています。最新の保存内容" FontWeight="SemiBold" TextWrapping="Wrap"/>
                     <TextBlock x:Name="LatestParticipant" TextWrapping="Wrap" Text="{x:Bind ViewModel.LatestText, Mode=OneWay}"/>
                     <TextBlock Text="読み込むと、未保存の入力・更新版を最新の内容に置き換えます。" TextWrapping="Wrap"/>
-                    <Button x:Name="UseLatestParticipantButton" Content="最新の内容を読み込む" Click="UseLatestParticipant" AutomationProperties.AutomationId="UseLatestParticipantButton"/>
+                    <Button x:Name="UseLatestParticipantButton" Content="{x:Bind ViewModel.LatestActionText, Mode=OneWay}" Click="UseLatestParticipant" AutomationProperties.AutomationId="UseLatestParticipantButton"/>
                 </StackPanel>
             </Border>
             <TextBlock x:Name="ParticipantError" Visibility="{x:Bind Error(ViewModel.EditorError), Mode=OneWay, FallbackValue=Collapsed}" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite" Text="{x:Bind ViewModel.EditorError, Mode=OneWay}"/>

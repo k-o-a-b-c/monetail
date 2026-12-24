@@ -16,7 +16,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     public ManagementContext Context { get; }
     public MembersInfo? Info { get; private set; }
     public MemberEditInfo? Editing { get; private set; }
-    public MemberEditInfo? Latest { get; private set; }
+    public MemberConflictInfo? Latest { get; private set; }
     private (LedgerInvitationsInfo Value, MonetailApiClient Api, long Version)? invitations;
     public LedgerInvitationsInfo? Invitations => invitations is { } current &&
         IsCurrentInvitationAccess(current.Api, current.Version, Context.Token) ? current.Value : null;
@@ -27,6 +27,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     public ParticipantPersonChoice[] PersonChoices { get; private set; } = [];
 
     private bool editorDenied;
+    private bool personRefreshPending;
     private enum InvitationReplay { None, Unknown, NotFound }
     private InvitationReplay invitationReplay;
     private const string MissingInvitation = "発行した招待を確認できませんでした。";
@@ -43,7 +44,14 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     [ObservableProperty]
     public partial ParticipantPersonChoice? SelectedPerson { get; set; }
 
+    partial void OnSelectedPersonChanged(ParticipantPersonChoice? value)
+    {
+        OnPropertyChanged(nameof(CanSave));
+        OnPropertyChanged(nameof(CanSubmit));
+    }
+
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LatestActionText))]
     public partial string? EditorError { get; private set; }
 
     [ObservableProperty]
@@ -70,9 +78,11 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     public bool HasLatest => Latest is not null;
     public bool IsSelf => Editing?.Member.AccountId == Context.AccountId;
     public bool RecoveryReadOnly => Context.Permissions is null || editorDenied;
-    public bool CanSubmit => CanSave || Context.CanRetryPermissionCheck;
+    public bool CanSubmit => CanSave || Context.CanRetryPermissionCheck || CanRetryPersonChoices;
+    public bool CanRetryPersonChoices => personRefreshPending && HasEditor && !editorDenied && CanManage && Context.CanOperate;
     public bool CanSubmitCancellation => CanCancelInvitation || Context.CanRetryPermissionCheck;
-    public bool CanSave => Context.CanOperate && CanManage && !editorDenied && !HasLatest && HasEditor;
+    public bool CanSave => Context.CanOperate && CanManage && !editorDenied && !HasLatest && !personRefreshPending && HasEditor &&
+        (IsExcluding || SelectedPerson is { IsSelectable: true });
     public bool CanCancelInvitation => Context.CanOperate && CanManage && !InvitationsRefreshFailed && Cancelling is not null;
     public bool CanRestoreAuthentication => HasEditor && !IsExcluding || IsInvitations && InvitationDraft is not null;
     public bool HasInvitationDraft => InvitationDraft is not null;
@@ -86,11 +96,17 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     public string IssueText => HasInvitationDraft ? "再試行" : "新しい招待リンクを発行";
     public bool EmptyInvitations => !InvitationsRefreshFailed && InvitationRows.Count == 0;
     public string Title => IsExcluding ? "参加者の除外" : "参加者の編集";
-    public string PrimaryText => Context.Permissions is null ? "再試行" : IsExcluding ? "除外する" : "保存";
+    public string PrimaryText => Context.Permissions is null || personRefreshPending ? "再試行" : IsExcluding ? "除外する" : "保存";
     public string Name => Editing is { } edit ? edit.Member.DisplayName : "";
     public string OwnRole => $"家計簿内の役割：{ParticipantRow.RoleName(Editing?.Member.Role ?? LedgerRole.Viewer)}（本人の役割は変更できません）";
     public string ExcludeNotice => $"「{Name}」をこの家計簿から除外しますか。アカウント・人物・過去の記録は削除しません。";
-    public string LatestText => Latest is not { } latest ? "" : $"アカウント：{latest.Member.DisplayName}\n役割：{ParticipantRow.RoleName(latest.Member.Role)}\n対応する人物：{latest.Member.PersonName ?? "未設定"}\n参加日時：{latest.Member.JoinedAtUtc.ToLocalTime():yyyy/MM/dd HH:mm}\n人物候補：{string.Join("、", latest.PersonCandidates.Select(p => p.Name + (p.IsSelectable ? "" : "（設定不可）")))}";
+    public string LatestActionText => EditorError is null ? "最新を読み込む" : "再試行";
+    public string LatestText => Latest is not { } latest ? "" : $"アカウント：{latest.DisplayName}\n役割：{ParticipantRow.RoleName(latest.Role)}\n対応する人物：{PersonName(latest.PersonId)}";
+
+    private string PersonName(Guid? id) => id is null ? "未設定" :
+        Context.Api.CachedPeople(Context.LedgerId)?.People.FirstOrDefault(person => person.PersonId == id)?.Name ??
+        PersonChoices.FirstOrDefault(person => person.PersonId == id)?.Name ??
+        Info?.Members.FirstOrDefault(member => member.PersonId == id)?.PersonName ?? "取得できない人物";
     public string CancelPrimaryText => Context.Permissions is null ? "再試行" : "取消する";
     public string CancelTarget => $"有効期限が{Cancelling?.ExpiresAtUtc.ToLocalTime():yyyy/MM/dd HH:mm}の招待リンクを取り消しますか。既に参加した人は除外されません。";
 
@@ -173,6 +189,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         Latest = null;
         IsExcluding = excluding;
         editorDenied = false;
+        personRefreshPending = false;
         EditorError = PersonError = null;
         FillFields(edit);
         NotifyState();
@@ -182,17 +199,34 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     private void FillFields(MemberEditInfo edit)
     {
         Role = edit.Member.Role.ToString();
-        PersonChoices = new[]
-        {
-            new ParticipantPersonChoice(null, "未設定", true)
-        }.Concat(edit.PersonCandidates.Select(p => new ParticipantPersonChoice(p.PersonId, p.Name, p.IsSelectable))).ToArray();
-        OnPropertyChanged(nameof(PersonChoices));
-        SelectedPerson = PersonChoices.FirstOrDefault(p => p.PersonId == edit.Member.PersonId);
+        FillPersonChoices(edit.PersonCandidates, edit.Member.PersonId);
     }
+
+    private void FillPersonChoices(MemberPersonCandidate[] candidates, Guid? selected)
+    {
+        var choices = new[] { new ParticipantPersonChoice(null, "未設定", true) }
+            .Concat(candidates.Select(p => new ParticipantPersonChoice(p.PersonId, p.Name, p.IsSelectable)));
+        if (selected is Guid id && !candidates.Any(candidate => candidate.PersonId == id))
+            choices = choices.Append(new(id, "取得できない人物", false));
+        PersonChoices = choices.ToArray();
+        OnPropertyChanged(nameof(PersonChoices));
+        SelectedPerson = PersonChoices.Single(p => p.PersonId == selected);
+    }
+
+    private bool IsCurrentEditor(MonetailApiClient api, CancellationToken token, MemberEditInfo edit) =>
+        !Context.IsDisposed && !Context.IsSuspended && !token.IsCancellationRequested &&
+        ReferenceEquals(api, Context.Api) && ReferenceEquals(edit, Editing);
+
+    private bool IsCurrentEditorAccess(MonetailApiClient api, long version, CancellationToken token, MemberEditInfo edit) =>
+        IsCurrentEditor(api, token, edit) && CanManage && api.AdminAccessVersion(Context.LedgerId) == version && !editorDenied;
 
     public async Task<bool> SaveEditorAsync()
     {
         if (!CanSave || Editing is not { } edit || !IsExcluding && (Role is not (nameof(LedgerRole.Admin) or nameof(LedgerRole.Editor) or nameof(LedgerRole.Viewer)) || SelectedPerson is not { IsSelectable: true }))
+            return false;
+        var api = Context.Api;
+        var token = Context.Token;
+        if (api.AdminAccessVersion(Context.LedgerId) is not long version)
             return false;
         var saved = false;
         EditorError = PersonError = null;
@@ -200,12 +234,15 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         {
             try
             {
-                var result = IsExcluding ? await Context.Api.ExcludeMemberAsync(Context.LedgerId, edit.Member, Context.AccountId, Context.Token) : await Context.Api.UpdateMemberAsync(Context.LedgerId, edit.Member, IsSelf ? edit.Member.Role : Enum.Parse<LedgerRole>(Role), SelectedPerson?.PersonId, Context.AccountId, Context.Token);
-                Apply(result);
-                saved = !Context.IsDisposed;
+                var result = IsExcluding ? await api.ExcludeMemberAsync(Context.LedgerId, edit.Member, Context.AccountId, token) : await api.UpdateMemberAsync(Context.LedgerId, edit.Member, IsSelf ? edit.Member.Role : Enum.Parse<LedgerRole>(Role), SelectedPerson?.PersonId, Context.AccountId, token);
+                saved = IsCurrentEditor(api, token, edit) && result.CurrentAccountId == Context.AccountId;
+                if (saved && IsCurrentEditorAccess(api, version, token, edit))
+                    Apply(result);
             }
             catch (ParticipantRequestException error)
             {
+                if (!IsCurrentEditor(api, token, edit))
+                    return;
                 if (Context.Permissions is null)
                 {
                     EditorError = ManagementContext.PermissionCheckFailure;
@@ -213,37 +250,147 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
                 }
                 if (error.Latest is { } latest)
                 {
-                    if (latest.Member.AccountId != edit.Member.AccountId)
-                        EditorError = "応答を確認できませんでした。入力は保持しています。";
-                    else
+                    if (IsCurrentEditorAccess(api, version, token, edit) && latest.AccountId == edit.Member.AccountId)
                         Latest = latest;
+                    else if (CanManage && ReferenceEquals(edit, Editing))
+                        EditorError = "応答を確認できませんでした。入力は保持しています。";
                 }
                 else
                 {
                     ApplyConfirmedPermissionLoss();
                     editorDenied |= error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound;
-                    if (error.Code == "person_already_assigned")
+                    if (error.Code == "person_already_assigned" && IsCurrentEditorAccess(api, version, token, edit))
+                    {
                         PersonError = "この人物は別の参加者に設定されています。人物を選び直してください。";
+                        personRefreshPending = true;
+                        await RefreshEditorChoicesAsync(api, version, token, edit, adopt: false);
+                    }
                     else
                         EditorError = Message(error);
                 }
 
                 NotifyState();
             }
-        }, message => EditorError = message);
+        }, message =>
+        {
+            if (IsCurrentEditor(api, token, edit))
+                EditorError = message;
+        });
         return saved;
     }
 
     [RelayCommand]
-    private void AdoptLatest()
+    private async Task AdoptLatestAsync()
     {
-        if (!Context.CanOperate || Latest is not { } latest)
+        if (!Context.CanOperate || !CanManage || editorDenied || Latest is not { } latest || Editing is not { } edit)
             return;
-        Editing = latest;
-        Latest = null;
-        FillFields(latest);
-        EditorError = PersonError = null;
-        NotifyState();
+        if (IsExcluding)
+        {
+            Editing = new(edit.Member with
+            {
+                DisplayName = latest.DisplayName,
+                Role = latest.Role,
+                PersonId = latest.PersonId,
+                PersonName = latest.PersonId is null ? null : PersonName(latest.PersonId),
+                PersonDisplayOrder = latest.PersonId is null ? null : Context.Api.CachedPeople(Context.LedgerId)?.People
+                    .FirstOrDefault(person => person.PersonId == latest.PersonId)?.DisplayOrder,
+                Revision = latest.Revision
+            }, []);
+            Latest = null;
+            EditorError = PersonError = null;
+            NotifyState();
+            return;
+        }
+
+        var api = Context.Api;
+        var token = Context.Token;
+        if (api.AdminAccessVersion(Context.LedgerId) is long version)
+            await Context.RunAsync(() => RefreshEditorChoicesAsync(api, version, token, edit, adopt: true),
+                message =>
+                {
+                    if (IsCurrentEditor(api, token, edit))
+                        EditorError = message;
+                });
+    }
+
+    public Task RetryPersonChoicesAsync()
+    {
+        var api = Context.Api;
+        var token = Context.Token;
+        return CanRetryPersonChoices && Editing is { } edit && api.AdminAccessVersion(Context.LedgerId) is long version
+            ? Context.RunAsync(() => RefreshEditorChoicesAsync(api, version, token, edit, adopt: false),
+                message =>
+                {
+                    if (IsCurrentEditor(api, token, edit))
+                        EditorError = message;
+                })
+            : Task.CompletedTask;
+    }
+
+    private async Task RefreshEditorChoicesAsync(MonetailApiClient api, long version, CancellationToken token, MemberEditInfo edit, bool adopt)
+    {
+        try
+        {
+            var members = await api.ListMembersAsync(Context.LedgerId, token);
+            if (!IsCurrentEditorAccess(api, version, token, edit))
+                return;
+            if (members.CurrentAccountId != Context.AccountId || members.CurrentRole != LedgerRole.Admin)
+                throw new ApiConnectionException();
+
+            var target = members.Members.SingleOrDefault(row => row.AccountId == edit.Member.AccountId);
+            if (target is null)
+            {
+                Apply(members);
+                editorDenied = true;
+                Latest = null;
+                personRefreshPending = false;
+                EditorError = "この参加者は除外されています。未保存の入力は残しています。";
+                NotifyState();
+                return;
+            }
+
+            var selected = adopt ? target.PersonId : SelectedPerson?.PersonId;
+            var candidates = edit.PersonCandidates;
+            if (adopt || members.Members.Any(row => row.PersonId is Guid id && !candidates.Any(candidate => candidate.PersonId == id)))
+            {
+                var people = await api.ListPeopleAsync(Context.LedgerId, token);
+                if (!IsCurrentEditorAccess(api, version, token, edit))
+                    return;
+                if (people.CurrentRole != LedgerRole.Admin)
+                    throw new ApiConnectionException();
+                candidates = people.People.Select(person => new MemberPersonCandidate(person.PersonId, person.Name, true)).ToArray();
+            }
+            var assigned = members.Members.Where(row => row.AccountId != edit.Member.AccountId)
+                .Select(row => row.PersonId).ToHashSet();
+            candidates = candidates.Select(person => person with { IsSelectable = !assigned.Contains(person.PersonId) }).ToArray();
+
+            // 一覧・候補の取得完了時だけ反映し、明示採用以外で版・役割を変更しない。
+            Apply(members);
+            if (adopt)
+            {
+                Editing = new(target, candidates);
+                Latest = null;
+                Role = target.Role.ToString();
+                PersonError = null;
+            }
+            else
+                Editing = edit with { PersonCandidates = candidates };
+            FillPersonChoices(candidates, selected);
+            personRefreshPending = false;
+            EditorError = null;
+            NotifyState();
+        }
+        catch (Exception error) when (error is ApiConnectionException or ParticipantRequestException or PeopleRequestException)
+        {
+            if (!IsCurrentEditor(api, token, edit))
+                return;
+            ApplyConfirmedPermissionLoss();
+            if (CanManage)
+                EditorError = "最新の参加者・人物情報を取得できませんでした。再試行してください。";
+            else if (Context.Permissions is null)
+                EditorError = ManagementContext.PermissionCheckFailure;
+            NotifyState();
+        }
     }
 
     public void CloseEditor()
@@ -252,7 +399,9 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         SelectedPerson = null;
         PersonChoices = [];
         OnPropertyChanged(nameof(PersonChoices));
-        Editing = Latest = null;
+        Editing = null;
+        Latest = null;
+        personRefreshPending = false;
         IsExcluding = false;
         EditorError = PersonError = null;
         NotifyState();
@@ -547,6 +696,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     public void DropAdminData()
     {
         editorDenied = true;
+        personRefreshPending = false;
         Info = null;
         Latest = null;
         Rows.Clear();
@@ -634,6 +784,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
             nameof(IsSelf),
             nameof(CanSave),
             nameof(CanSubmit),
+            nameof(CanRetryPersonChoices),
             nameof(CanSubmitCancellation),
             nameof(CancelPrimaryText),
             nameof(RecoveryReadOnly),

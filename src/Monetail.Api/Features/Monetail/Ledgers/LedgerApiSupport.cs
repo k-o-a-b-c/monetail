@@ -20,7 +20,6 @@ public sealed class LedgerApiFault(int status, string code, string message, stri
     public int Status { get; } = status;
     internal string Code => code;
     internal string? FieldName => fieldName;
-    internal bool IsStandardRevision { get; init; }
     internal object? Latest => latest;
     public bool HasLatest => latest is not null;
     public LedgerPermissions? Permissions { get; private set; } = permissions;
@@ -50,11 +49,11 @@ public sealed class LedgerApiFilter(ILogger<LedgerApiFilter> logger) : IEndpoint
             return BusinessErrors.FieldProblem(error);
         }
         catch (LedgerApiFault error) when (error.Status == 422 && error.Code == "request_conflict") { return BusinessErrors.RequestConflict(); }
-        catch (LedgerApiFault error) when (error.IsStandardRevision)
+        catch (LedgerApiFault error) when (error.Status == 409 && error.Code == "revision_conflict")
         {
             return BusinessErrors.RevisionConflict(error);
         }
-        catch (LedgerApiFault error) when (error.Status == 409 && error.Code is "duplicate_name" or "created_result_deleted" or "referenced" or "period_conflict" or "category_income_expense_conflict")
+        catch (LedgerApiFault error) when (error.Status == 409 && error.Code is "duplicate_name" or "created_result_deleted" or "referenced" or "period_conflict" or "category_income_expense_conflict" or "person_already_assigned")
         {
             return BusinessErrors.MasterConflict(error);
         }
@@ -102,6 +101,7 @@ internal static class BusinessErrors
             {
                 "duplicate_name" => "同じ名前が登録されています。",
                 "created_result_deleted" => "作成結果は削除されています。",
+                "person_already_assigned" => "この人物は別の参加者に設定されています。",
                 "referenced" => "参照されているため削除できません。",
                 "category_income_expense_conflict" => "使用済み科目の収支区分は変更できません。",
                 _ => "既存の記録が期間外になります。"
@@ -245,11 +245,8 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
     private DateTime Now => time.GetUtcNow().UtcDateTime;
     private static LedgerApiFault Missing() => new(404, "not_found", "対象が見つからないか、この家計簿に参加していません。");
     private static LedgerApiFault Forbidden() => new(403, "forbidden", "この操作を行う権限がありません。");
-    private static LedgerApiFault Conflict(object latest, bool legacyMember = false) =>
-        new(409, "revision_conflict", "ほかの操作で変更されています。最新の内容を確認してください。", latest: latest)
-        {
-            IsStandardRevision = !legacyMember
-        };
+    private static LedgerApiFault Conflict(object latest) =>
+        new(409, "revision_conflict", "ほかの操作で変更されています。最新の内容を確認してください。", latest: latest);
 
     // 所有者未取得時（成功済みの再送を含む）は基本ロールだけを確認する。
     private static bool CanWriteRecord(LedgerMember member, HashSet<Guid> owners) =>

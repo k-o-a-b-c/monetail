@@ -75,25 +75,142 @@ public sealed class ParticipantsClientTests
         Assert.Null(request.Body);
         Assert.Equal($"?revision={Other.Revision:D}", request.Query);
     }
-    [Fact]
-    public async Task RevisionConflictCarriesCompleteEditSnapshotWithoutFetchingOrRetrying()
+    private static readonly MemberConflictInfo Latest = new(Other.AccountId, "同じ名前", LedgerRole.Editor, Guid.NewGuid(), Guid.NewGuid());
+
+    private static HttpResponseMessage Problem(string code, object? latest = null, string? field = null, int http = 409)
     {
-        using var fixture = new Fixture(_ => Json(new { code = "revision_conflict", latest = Edit }, HttpStatusCode.Conflict));
-        var error = await Assert.ThrowsAsync<ParticipantRequestException>(() => fixture.Api.UpdateMemberAsync(Ledger, Other, LedgerRole.Editor, null, Me));
-        Assert.Equal(Edit.Member, error.Latest!.Member);
-        Assert.Equal(Edit.PersonCandidates, error.Latest.PersonCandidates);
+        var body = new Dictionary<string, object?>
+        {
+            ["type"] = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#" + code,
+            ["title"] = "競合",
+            ["detail"] = "変更されています。",
+            ["status"] = 409,
+            ["extension"] = new { arbitrary = 7 }
+        };
+        if (latest is not null) body["latest"] = latest;
+        if (field is not null) body["field"] = field;
+        return new((HttpStatusCode)http)
+        {
+            Content = JsonContent.Create(body, mediaType: new("application/problem+json"), options: BusinessResponseJson.Options)
+        };
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task RevisionConflictCarriesOnlyTargetMemberWithoutFetchingOrRetrying(bool delete, bool assigned)
+    {
+        var latest = Latest with { PersonId = assigned ? Latest.PersonId : null };
+        using var fixture = new Fixture(_ => Problem("revision_conflict", latest));
+        var error = await Assert.ThrowsAsync<ParticipantRequestException>(() => delete
+            ? fixture.Api.ExcludeMemberAsync(Ledger, Other, Me)
+            : fixture.Api.UpdateMemberAsync(Ledger, Other, LedgerRole.Editor, null, Me));
+        Assert.Equal(latest, error.Latest);
         Assert.Single(fixture.Requests);
     }
 
-    [Fact]
-    public async Task RevisionConflictRejectsNullDisplayNameInsteadOfReturningAnEditableSnapshot()
+    [Theory]
+    [InlineData("old")]
+    [InlineData("oldEdit")]
+    [InlineData("another")]
+    [InlineData("invalidName")]
+    [InlineData("blankName")]
+    [InlineData("longName")]
+    [InlineData("invalidRole")]
+    [InlineData("missingPerson")]
+    [InlineData("emptyPerson")]
+    [InlineData("emptyVersion")]
+    [InlineData("sameVersion")]
+    [InlineData("wrongType")]
+    [InlineData("wrongField")]
+    [InlineData("wrongStatus")]
+    public async Task InvalidConflictCannotReplaceMemberOrVersion(string change)
     {
-        var latest = JsonSerializer.SerializeToNode(Edit, BusinessResponseJson.Options)!;
-        latest["member"]!["displayName"] = null;
-        using var fixture = new Fixture(_ => Json(new { code = "revision_conflict", latest }, HttpStatusCode.Conflict));
-
+        var latest = JsonSerializer.SerializeToNode(Latest, BusinessResponseJson.Options)!.AsObject();
+        switch (change)
+        {
+            case "another":
+                latest["accountId"] = Me;
+                break;
+            case "invalidName":
+                latest["displayName"] = null;
+                break;
+            case "blankName":
+                latest["displayName"] = " ";
+                break;
+            case "longName":
+                latest["displayName"] = new string('x', 101);
+                break;
+            case "invalidRole":
+                latest["role"] = "Owner";
+                break;
+            case "missingPerson":
+                latest.Remove("personId");
+                break;
+            case "emptyPerson":
+                latest["personId"] = Guid.Empty;
+                break;
+            case "emptyVersion":
+                latest["revision"] = Guid.Empty;
+                break;
+            case "sameVersion":
+                latest["revision"] = Other.Revision;
+                break;
+        }
+        using var fixture = new Fixture(_ => change switch
+        {
+            "old" => Json(new { code = "revision_conflict", latest = Edit }, HttpStatusCode.Conflict),
+            "oldEdit" => Problem("revision_conflict", Edit),
+            "wrongType" => Problem("duplicate_name", field: "name"),
+            "wrongField" => Problem("revision_conflict", latest, field: "personId"),
+            "wrongStatus" => Problem("revision_conflict", latest, http: 429),
+            _ => Problem("revision_conflict", latest)
+        });
         await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.UpdateMemberAsync(Ledger, Other, LedgerRole.Editor, null, Me));
         Assert.Single(fixture.Requests);
+    }
+
+    [Theory]
+    [InlineData("old")]
+    [InlineData("latest")]
+    [InlineData("missingField")]
+    [InlineData("wrongField")]
+    [InlineData("wrongStatus")]
+    [InlineData("delete")]
+    [InlineData("clear")]
+    public async Task DuplicateAssignmentOnlyAppliesToAssigningPersonOnPatch(string change)
+    {
+        const string code = "person_already_assigned";
+        using var fixture = new Fixture(_ => change switch
+        {
+            "old" => Json(new { code, field = "personId" }, HttpStatusCode.Conflict),
+            "latest" => Problem(code, Latest, "personId"),
+            "missingField" => Problem(code),
+            "wrongField" => Problem(code, field: "role"),
+            "wrongStatus" => Problem(code, field: "personId", http: 403),
+            _ => Problem(code, field: "personId")
+        });
+        await Assert.ThrowsAsync<ApiConnectionException>(() => change == "delete"
+            ? fixture.Api.ExcludeMemberAsync(Ledger, Other, Me)
+            : fixture.Api.UpdateMemberAsync(Ledger, Other, LedgerRole.Editor, change == "clear" ? null : Guid.NewGuid(), Me));
+        Assert.Single(fixture.Requests);
+    }
+
+    [Theory]
+    [InlineData("revision_conflict", 409)]
+    [InlineData("person_already_assigned", 409)]
+    [InlineData("person_already_assigned", 429)]
+    public async Task WrongParticipantProblemCannotEndInvitationIssuance(string code, int status)
+    {
+        using var fixture = new Fixture(_ => code == "revision_conflict" ? Problem(code, Latest) : Problem(code, field: "personId", http: status));
+        var draft = new LedgerInvitationDraft();
+        for (var attempt = 0; attempt < 2; attempt++)
+            await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CreateInvitationAsync(Ledger, draft));
+        Assert.Equal(2, fixture.Requests.Count);
+        Assert.All(fixture.Requests, request => Assert.Equal($"\"{draft.RequestId:D}\"", request.Key));
+        Assert.Equal(fixture.Requests[0].Body, fixture.Requests[1].Body);
     }
 
     [Theory]
@@ -114,8 +231,8 @@ public sealed class ParticipantsClientTests
     [InlineData(429, null, null)]
     public async Task ConstraintsAndRateLimitAreTypedWithoutLosingAuthentication(int status, string? code, string? field)
     {
-        using var fixture = new Fixture(_ => status == 400 ? InputProblemResponse.Create(field) : Json(new { code, field }, (HttpStatusCode)status));
-        var error = await Assert.ThrowsAsync<ParticipantRequestException>(() => fixture.Api.UpdateMemberAsync(Ledger, Other, LedgerRole.Editor, null, Me));
+        using var fixture = new Fixture(_ => status == 400 ? InputProblemResponse.Create(field) : status == 409 ? Problem(code!, field: field) : Json(new { code, field }, (HttpStatusCode)status));
+        var error = await Assert.ThrowsAsync<ParticipantRequestException>(() => fixture.Api.UpdateMemberAsync(Ledger, Other, LedgerRole.Editor, Guid.NewGuid(), Me));
         Assert.Equal((HttpStatusCode)status, error.StatusCode);
         Assert.Equal(code, error.Code); Assert.Equal(field, error.Field);
         Assert.NotNull(fixture.Store.Current);

@@ -34,7 +34,7 @@ public sealed partial class MonetailApiClient : IDisposable
         Masters.Changed -= NotifyMastersChanged;
     }
 
-    private enum MasterResource { People, Categories, PaymentMethods }
+    private enum MasterResource { People, Categories, PaymentMethods, Members }
 
     private Task<byte[]> SendAsync(HttpMethod method, string path, string bearer,
         CancellationToken cancellationToken, HttpContent? body = null,
@@ -162,6 +162,7 @@ public sealed partial class MonetailApiClient : IDisposable
             var masterCode = type switch
             {
                 RecordRevisionType => "revision_conflict",
+                prefix + "person_already_assigned" => "person_already_assigned",
                 prefix + "duplicate_name" => "duplicate_name",
                 prefix + "created_result_deleted" => "created_result_deleted",
                 prefix + "category_income_expense_conflict" => "category_income_expense_conflict",
@@ -198,7 +199,7 @@ public sealed partial class MonetailApiClient : IDisposable
                 {
                     // 旧409のうち、移行対象外の既知業務エラーだけを従来の処理へ渡す。
                     if (isProblemMedia || root.TryGetProperty("type", out _) ||
-                        conflictCode == "request_conflict" || IsMasterConflictCode(conflictCode) ||
+                        conflictCode is "request_conflict" or "revision_conflict" || IsMasterConflictCode(conflictCode) ||
                         master.HasValue)
                         throw new ApiConnectionException();
                     return null;
@@ -206,6 +207,8 @@ public sealed partial class MonetailApiClient : IDisposable
                 var validOperation = masterCode switch
                 {
                     "revision_conflict" => revisionConflict is not null && (method == HttpMethod.Put || method == HttpMethod.Patch || method == HttpMethod.Delete),
+                    "person_already_assigned" => master == MasterResource.Members && method == HttpMethod.Patch,
+                    _ when master == MasterResource.Members => false,
                     "duplicate_name" => method == HttpMethod.Post || method == HttpMethod.Patch,
                     "created_result_deleted" => method == HttpMethod.Post,
                     "category_income_expense_conflict" => master == MasterResource.Categories && method == HttpMethod.Patch,
@@ -230,6 +233,7 @@ public sealed partial class MonetailApiClient : IDisposable
             {
                 "master_changed" => problemField is not null && acceptsMasterField!(problemField),
                 "invalid_cursor" => problemField == "cursor",
+                "person_already_assigned" => problemField == "personId",
                 "duplicate_name" => problemField == "name",
                 "category_income_expense_conflict" => problemField == "incomeExpense",
                 "period_conflict" => problemField is "validFrom" or "validTo",
@@ -270,7 +274,7 @@ public sealed partial class MonetailApiClient : IDisposable
         }
 
         static bool IsMasterConflictCode(string? code) =>
-            code is "category_income_expense_conflict" or "duplicate_name" or "created_result_deleted" or "referenced" or "period_conflict" or
+            code is "person_already_assigned" or "category_income_expense_conflict" or "duplicate_name" or "created_result_deleted" or "referenced" or "period_conflict" or
                 "duplicate_person_name" or "duplicate_category_name" or "duplicate_payment_method_name" or
                 "person_referenced" or "category_referenced" or "payment_method_referenced" or
                 "person_period_conflict" or "category_period_conflict" or "payment_method_period_conflict";

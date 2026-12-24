@@ -9,18 +9,19 @@ namespace Monetail.Windows.Client.Transport;
 
 public sealed record MemberInfo(Guid AccountId, string DisplayName, LedgerRole Role, Guid? PersonId,
     string? PersonName, int? PersonDisplayOrder, DateTimeOffset JoinedAtUtc, Guid Revision);
+public sealed record MemberConflictInfo(Guid AccountId, string DisplayName, LedgerRole Role, Guid? PersonId, Guid Revision);
 public sealed record MembersInfo(MemberInfo[] Members, Guid CurrentAccountId, LedgerRole CurrentRole);
 public sealed record MemberPersonCandidate(Guid PersonId, string Name, bool IsSelectable);
 public sealed record MemberEditInfo(MemberInfo Member, MemberPersonCandidate[] PersonCandidates);
 
 /// <summary>参加者・家計簿招待の業務拒否。サーバーの任意の本文や秘密URLを表示しない。</summary>
 public sealed class ParticipantRequestException(HttpStatusCode status, string? code, string? field,
-    MemberEditInfo? latest = null, PeoplePermissions? permissions = null) : DefiniteApiResponseException("参加者・招待の操作を完了できませんでした。")
+    MemberConflictInfo? latest = null, PeoplePermissions? permissions = null) : DefiniteApiResponseException("参加者・招待の操作を完了できませんでした。")
 {
     public HttpStatusCode StatusCode { get; } = status;
     public string? Code { get; } = code;
     public string? Field { get; } = field;
-    public MemberEditInfo? Latest { get; } = latest;
+    public MemberConflictInfo? Latest { get; } = latest;
     public PeoplePermissions? Permissions { get; } = permissions;
 }
 
@@ -57,7 +58,7 @@ public sealed partial class MonetailApiClient
             if (!Enum.IsDefined(role) || isSelf && role != member.Role) throw new ArgumentException("自分の役割は変更できません。");
             // 本人の人物対応変更には役割を含めない。
             using var json = await SendParticipantAsync(HttpMethod.Patch, $"{MemberPath(ledgerId)}/{member.AccountId:D}", access,
-                isSelf ? new { member.Revision, personId } : (object)new { member.Revision, role = role.ToString(), personId }, cancellation);
+                isSelf ? new { member.Revision, personId } : (object)new { member.Revision, role = role.ToString(), personId }, cancellation, member: member, assignsPerson: personId.HasValue);
             return ReadMembers(json.RootElement);
         }, null, token, write: true, confirmPermissions: true);
 
@@ -69,7 +70,7 @@ public sealed partial class MonetailApiClient
 
         return ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
-            using var json = await SendParticipantAsync(HttpMethod.Delete, $"{MemberPath(ledgerId)}/{member.AccountId:D}?revision={member.Revision:D}", access, null, cancellation);
+            using var json = await SendParticipantAsync(HttpMethod.Delete, $"{MemberPath(ledgerId)}/{member.AccountId:D}?revision={member.Revision:D}", access, null, cancellation, member: member);
             return ReadMembers(json.RootElement);
         }, null, token, write: true);
     }
@@ -106,11 +107,21 @@ public sealed partial class MonetailApiClient
         }, null, token, write: true);
     private static string MemberPath(Guid ledgerId) => $"ledgers/{ledgerId:N}/members";
     private static string InvitationPath(Guid ledgerId) => $"ledgers/{ledgerId:N}/invitations";
-    private async Task<JsonDocument> SendParticipantAsync(HttpMethod method, string path, string access, object? input, CancellationToken token, Guid? idempotencyKey = null)
+    private async Task<JsonDocument> SendParticipantAsync(HttpMethod method, string path, string access, object? input, CancellationToken token, Guid? idempotencyKey = null, MemberInfo? member = null, bool assignsPerson = false)
     {
         using var body = input is null ? null : JsonContent.Create(input);
         return Parse(await SendAsync(method, path, access, token, body, ReadParticipantFailure,
-            problemFailure: (status, code, field) => new ParticipantRequestException(status, code, field), idempotencyKey: idempotencyKey));
+            problemFailure: (status, code, field) => code == "person_already_assigned" && !assignsPerson
+                ? new ApiConnectionException() : new ParticipantRequestException(status, code, field),
+            idempotencyKey: idempotencyKey,
+            master: member is null ? null : MasterResource.Members,
+            revisionConflict: member is null ? null : latest =>
+            {
+                var value = ReadMemberConflict(latest);
+                if (value.AccountId != member.AccountId || value.Revision == member.Revision)
+                    throw new ApiConnectionException();
+                return new ParticipantRequestException(HttpStatusCode.Conflict, "revision_conflict", null, value);
+            }));
     }
     private static ParticipantRequestException ReadParticipantFailure(HttpStatusCode status, byte[] bytes)
     {
@@ -121,14 +132,18 @@ public sealed partial class MonetailApiClient
         }
         using var json = Parse(bytes);
         var code = String(json.RootElement, "code");
-        MemberEditInfo? latest = null;
-        if (status == HttpStatusCode.Conflict && code == "revision_conflict")
-        {
-            if (!json.RootElement.TryGetProperty("latest", out var item)) throw new ApiConnectionException();
-            latest = ReadMemberEdit(item);
-        }
-        return new(status, code, String(json.RootElement, "field"), latest);
+        return new(status, code, String(json.RootElement, "field"));
     }
+
+    private static MemberConflictInfo ReadMemberConflict(JsonElement row)
+    {
+        if (String(row, "displayName") is not { Length: > 0 and <= 100 } name || string.IsNullOrWhiteSpace(name) ||
+            !TryReadEnum<LedgerRole>(String(row, "role"), out var role) || !row.TryGetProperty("personId", out var person))
+            throw new ApiConnectionException();
+        return new(ReadUuidProperty(row, "accountId"), name, role,
+            person.ValueKind == JsonValueKind.Null ? null : ReadUuid(person), ReadUuidProperty(row, "revision"));
+    }
+
     private static MembersInfo ReadMembers(JsonElement json)
     {
         if (!json.TryGetProperty("members", out var rows) || rows.ValueKind != JsonValueKind.Array ||
