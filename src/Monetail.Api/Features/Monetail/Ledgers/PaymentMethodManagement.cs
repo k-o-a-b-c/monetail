@@ -121,7 +121,7 @@ public sealed partial class LedgerManagementService
     }
     private static string PaymentName(string value) =>
         LedgerPayload.SavedName(value, "支払方法名は1〜100文字で入力してください。");
-    private static LedgerApiFault DuplicatePaymentName() => new(409, "duplicate_payment_method_name", "同じ所有者に同名の支払方法があります。", "name");
+    private static LedgerApiFault DuplicatePaymentName() => new(409, "duplicate_name", "同じ所有者に同名の支払方法があります。", "name");
     private async Task UniquePaymentNameAsync(Guid id, Guid owner, Guid? key, string name, CancellationToken token)
     {
         if (await context.Set<LedgerPaymentMethod>().AnyAsync(row => row.LedgerId == id && row.OwnerPersonId == owner && row.Id != key && row.Name == name, token)) throw DuplicatePaymentName();

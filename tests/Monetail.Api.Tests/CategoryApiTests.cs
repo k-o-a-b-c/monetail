@@ -33,7 +33,7 @@ public sealed partial class CategoryApiTests
         var replay = await f.Call("POST", new { requestId = requestId.ToString("N"), name = "食費", incomeExpense = "Expense", taxCategoryCode = "ReducedFood" });
         Assert.Equal(Id(row), replay.GetProperty("categoryId").GetString()); Assert.Equal(order, f.Order());
         var duplicate = await f.Call("POST", new { requestId = Guid.NewGuid(), name = "食\u0085費", incomeExpense = "Expense", taxCategoryCode = "ReducedFood" }, 409);
-        Assert.Equal("duplicate_category_name", Code(duplicate));
+        MasterConflictAssertions.AssertBody(duplicate, "duplicate_name");
         var updated = Row(await f.Call("PATCH", new { revision = Revision(row), name = "生活費", taxCategoryCode = "Exempt", validTo = "2000-01-01" }, suffix: Path(row)));
         Assert.Equal("Expense", updated.GetProperty("incomeExpense").GetString()); Assert.Equal(Id(row), Id(updated));
         Assert.Equal("Exempt", updated.GetProperty("taxCategoryCode").GetString()); Assert.Equal("2000-01-01",updated.GetProperty("validTo").GetString());
@@ -49,7 +49,7 @@ public sealed partial class CategoryApiTests
         Assert.Empty(removed.GetProperty("categories").EnumerateArray()); Assert.NotEqual(order, f.Order()); Assert.Equal(header, f.Header());
         order = f.Order(); before = f.Snapshot();
         var deleted = await f.Call("POST", new { requestId, name = "食費", incomeExpense = "Expense", taxCategoryCode = "ReducedFood" }, 409);
-        Assert.Equal("created_result_deleted", Code(deleted)); Assert.Equal(before, f.Snapshot()); Assert.Equal(order, f.Order());
+        MasterConflictAssertions.AssertBody(deleted, "created_result_deleted"); Assert.Equal(before, f.Snapshot()); Assert.Equal(order, f.Order());
     }
 
     [Theory]
@@ -105,9 +105,9 @@ public sealed partial class CategoryApiTests
         await f.Call("PATCH", new { revision = Revision(row), validTo = "2000-01-01" }, suffix: Path(row));
         await f.Category("a"); await f.Category(new string('あ', 100)); await f.Category(string.Concat(Enumerable.Repeat("😀", 50)));
         var before = f.Snapshot(); var duplicate = await f.Call("POST", CreateInput("　A "), 409);
-        Assert.Equal("duplicate_category_name", Code(duplicate)); Assert.Equal("name", duplicate.GetProperty("field").GetString()); Assert.Equal(before, f.Snapshot());
+        MasterConflictAssertions.AssertBody(duplicate, "duplicate_name"); Assert.Equal(before, f.Snapshot());
         var other = await f.Category("別名"); before = f.Snapshot();
-        Assert.Equal("duplicate_category_name", Code(await f.Call("PATCH", new { revision = Revision(other), name = " A " }, 409, Path(other))));
+        MasterConflictAssertions.AssertBody(await f.Call("PATCH", new { revision = Revision(other), name = " A " }, 409, Path(other)), "duplicate_name");
         Assert.Equal(before, f.Snapshot());
     }
 
@@ -263,7 +263,7 @@ public sealed partial class CategoryApiTests
         Assert.Equal(HttpStatusCode.NoContent, login.StatusCode); await LoginTestApp.CsrfAsync(other);
         Assert.Equal(BusinessRequest.ConflictType, (await Send(other, "POST", f.Root, CreateInput("A", request), 422)).GetProperty("type").GetString());
         await f.Call("DELETE", new { revision = Revision(row) }, suffix: Path(row)); await f.Category("A"); var before = f.Snapshot();
-        Assert.Equal("created_result_deleted", Code(await f.Call("POST", CreateInput("A", request), 409))); Assert.Equal(before, f.Snapshot());
+        MasterConflictAssertions.AssertBody(await f.Call("POST", CreateInput("A", request), 409), "created_result_deleted"); Assert.Equal(before, f.Snapshot());
         f.Role("Viewer"); before = f.Snapshot(); await f.Call("POST", CreateInput("A", request), 403); Assert.Equal(before, f.Snapshot());
     }
 
@@ -299,6 +299,8 @@ public sealed partial class CategoryApiTests
         var responses = await Task.WhenAll(f.Client.PostBusinessAsync(f.Root, a), f.Client.PostBusinessAsync(f.Root, b));
         Assert.Equal(kind == "distinct" ? 2 : 1, responses.Count(response => response.StatusCode == HttpStatusCode.Created));
         if (kind != "distinct") Assert.Single(responses, response => response.StatusCode == (kind == "sameRequest" ? HttpStatusCode.OK : HttpStatusCode.Conflict));
+        if (kind == "sameName")
+            await MasterConflictAssertions.AssertResponseAsync(Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Conflict), "duplicate_name");
         foreach (var response in responses) response.Dispose();
         var result = await f.Call("GET"); var rows = result.GetProperty("categories").EnumerateArray().ToArray();
         Assert.Equal(kind == "distinct" ? 2 : 1, rows.Length); Assert.Equal(Enumerable.Range(0, rows.Length), rows.Select(row => row.GetProperty("displayOrder").GetInt32()));
@@ -408,7 +410,7 @@ public sealed partial class CategoryApiTests
             "INSERT INTO ledger_categories(ledger_id,id,name,valid_to,display_order,tax_category_code,income_expense,revision) " +
             "VALUES(NEW.ledger_id,lower(hex(randomblob(16))),NEW.name,NULL,99,'Standard','Expense',lower(hex(randomblob(16)))); END");
         var before = f.Snapshot(); var error = await f.Call(method, method == "POST" ? CreateInput("衝突") : new { revision = Revision(row), name = "衝突" }, 409, method == "POST" ? "" : Path(row));
-        Assert.Equal("duplicate_category_name", Code(error)); Assert.Equal(before, f.Snapshot());
+        MasterConflictAssertions.AssertBody(error, "duplicate_name"); Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]
@@ -513,7 +515,10 @@ public sealed partial class CategoryApiTests
     {
         using var request = BusinessRequest.Create(method, path, input);
         using var response = await client.SendAsync(request); Assert.Equal((HttpStatusCode)status, response.StatusCode);
-        var body = await response.Content.ReadAsStringAsync(); return string.IsNullOrEmpty(body) ? default : JsonSerializer.Deserialize<JsonElement>(body);
+        var body = await response.Content.ReadAsStringAsync();
+        var result = string.IsNullOrEmpty(body) ? default : JsonSerializer.Deserialize<JsonElement>(body);
+        MasterConflictAssertions.AssertMediaIfMasterConflict(response, result);
+        return result;
     }
     private sealed class Fixture : IAsyncDisposable
     {

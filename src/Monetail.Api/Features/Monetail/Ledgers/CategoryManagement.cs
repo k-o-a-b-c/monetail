@@ -138,7 +138,7 @@ public sealed partial class LedgerManagementService
     };
     private static string CategoryTax(string value) => TaxCategoryCodes.IsKnown(value)
         ? value : throw LedgerPayload.Bad("税区分を選択してください。", "taxCategoryCode");
-    private static LedgerApiFault DuplicateCategoryName() => new(409, "duplicate_category_name", "この家計簿には同名の科目があります。", "name");
+    private static LedgerApiFault DuplicateCategoryName() => new(409, "duplicate_name", "この家計簿には同名の科目があります。", "name");
     private async Task UniqueCategoryNameAsync(Guid id, Guid? key, string name, CancellationToken token)
     {
         if (await context.Set<LedgerCategory>().AnyAsync(row => row.LedgerId == id && row.Id != key && row.Name == name, token)) throw DuplicateCategoryName();

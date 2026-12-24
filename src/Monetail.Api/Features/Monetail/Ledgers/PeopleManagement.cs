@@ -126,6 +126,6 @@ public sealed partial class LedgerManagementService
     private async Task UniqueNameAsync(Guid id, Guid? personId, string name, CancellationToken token)
     {
         if (await context.Set<LedgerPerson>().AnyAsync(row => row.LedgerId == id && row.Id != personId && row.Name == name, token))
-            throw new LedgerApiFault(409, "duplicate_person_name", "同じ名前の人物が登録されています。", "name");
+            throw new LedgerApiFault(409, "duplicate_name", "同じ名前の人物が登録されています。", "name");
     }
 }
