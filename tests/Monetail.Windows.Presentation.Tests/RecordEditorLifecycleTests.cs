@@ -226,7 +226,7 @@ public sealed class RecordEditorLifecycleTests
         }
         model.AuthenticationRequired += model.SuspendForAuthentication;
         f.PermissionStatus = HttpStatusCode.Unauthorized;
-        f.Write = _ => new(HttpStatusCode.NotFound) { Content = JsonContent.Create(new { code = "not_found" }) };
+        f.Write = _ => ManagementTestContext.IndividualFailure(HttpStatusCode.NotFound);
 
         await model.SendPendingAsync();
 

@@ -155,7 +155,7 @@ public sealed class PeopleClientTests
     [InlineData(HttpStatusCode.TooManyRequests)]
     public async Task AuthorityLossAndLimitsDoNotClearLoginOrFetchLatest(HttpStatusCode status)
     {
-        using var fixture = new Fixture(_ => new(status));
+        using var fixture = new Fixture(_ => LedgerClientTests.IndividualFailure(status));
         var error = await Assert.ThrowsAsync<PeopleRequestException>(() => fixture.Api.ListPeopleAsync(LedgerId));
         Assert.Equal(status, error.StatusCode);
         Assert.Null(error.LatestOrder);
@@ -222,8 +222,6 @@ public sealed class PeopleClientTests
     [Theory]
     [InlineData(403, "Viewer", true)]
     [InlineData(403, "Editor", false)]
-    [InlineData(404, "Admin", false)]
-    [InlineData(404, null, false)]
     public async Task PermissionErrorsCarryCurrentRoleAndOwnPersonWithoutAnotherRequest(int status, string? role, bool mine)
     {
         using var fixture = new Fixture(_ => Json(new

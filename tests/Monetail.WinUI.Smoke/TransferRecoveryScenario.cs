@@ -417,12 +417,23 @@ public partial class App
             var permissionReads = fixture.Requests.Count(path => path == fixture.LedgerDetailsPath);
 
             server.WriteError = HttpStatusCode.NotFound;
+            server.MalformedNotFound = true;
+            await InvokeAsync(() => Find<Button>(root, "TransferWriteRetry"));
+            await Wait(() => server.Writes.Count == 2 && InvokeTargetReady(Find<Button>(root, "TransferWriteRetry")));
+            Check(ReferenceEquals(model.PendingRequest, pending) && model.HasUnknownWrite &&
+                editor.Draft.Amount == 2000 && editor.Revision == saved.Revision &&
+                Find<TextBox>(root, "TransferAmount").IsReadOnly &&
+                server.Writes[0].Body == server.Writes[1].Body &&
+                fixture.Requests.Count(path => path == fixture.LedgerDetailsPath) == permissionReads,
+                "振替再送の不正404は権限確認せず元要求・入力・版を保持し、明示再試行を許可する");
+
+            server.MalformedNotFound = false;
             fixture.LedgerPermissionFailure = HttpStatusCode.Unauthorized;
             fixture.RejectAuthentication = true;
             await InvokeAsync(() => Find<Button>(root, "TransferWriteRetry"));
             await Wait(() => Visible(root, "LoginPage"));
-            Check(ReferenceEquals(model.PendingRequest, pending) && model.HasUnknownWrite && server.Writes.Count == 2 &&
-                server.Writes[0].Body == server.Writes[1].Body &&
+            Check(ReferenceEquals(model.PendingRequest, pending) && model.HasUnknownWrite && server.Writes.Count == 3 &&
+                server.Writes.All(write => write.Body == server.Writes[0].Body) &&
                 fixture.Requests.Count(path => path == fixture.LedgerDetailsPath) == permissionReads + 1,
                 "振替再送の404後に権限確認で認証失効しても、元の入力と結果未確認の要求を保持する");
 
@@ -431,7 +442,7 @@ public partial class App
             {
                 await CompleteTransferLogin(fixture, root);
                 Check(ReferenceEquals(TransferEditing, editor) && editor.Revision == saved.Revision && editor.Draft.Amount == 2000 &&
-                    Find<TextBox>(root, "TransferAmount").IsReadOnly && model.PendingRequest is null && server.Writes.Count == 2 &&
+                    Find<TextBox>(root, "TransferAmount").IsReadOnly && model.PendingRequest is null && server.Writes.Count == 3 &&
                     Find<Button>(root, "TransferWriteRetry").Visibility == Visibility.Collapsed &&
                     Equals(Find<Button>(root, "TransferBack").Content, "← 一覧に戻る") &&
                     model.NoticeMessage.Contains("保存結果を確認できませんでした", StringComparison.Ordinal),
@@ -445,7 +456,7 @@ public partial class App
                 await InvokeAsync(() => Find<Button>(root, "LoginButton"));
                 await Wait(() => Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
                 await fixture.CallbackTask!;
-                Check(TransferEditing is null && model.PendingRequest is null && server.Writes.Count == 2,
+                Check(TransferEditing is null && model.PendingRequest is null && server.Writes.Count == 3,
                     "元の404を受けた後の再認証で参加解除が確定したら既存処理で入力と要求を破棄する");
             }
         }

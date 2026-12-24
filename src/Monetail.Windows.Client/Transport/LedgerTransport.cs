@@ -36,7 +36,7 @@ public sealed partial class MonetailApiClient
     public Task<LedgerInfo[]> ListLedgersAsync(CancellationToken token = default) =>
         Session.ExecuteAuthenticatedAsync(async (accessToken, cancellation) =>
         {
-            var bytes = await SendAsync(HttpMethod.Get, "ledgers", accessToken, cancellation, ledgerNotFound: LedgerNotFound.Unexpected);
+            var bytes = await SendAsync(HttpMethod.Get, "ledgers", accessToken, cancellation, acceptsNotFound: false);
             try
             {
                 using var document = JsonDocument.Parse(bytes, LedgerJson);
@@ -50,7 +50,7 @@ public sealed partial class MonetailApiClient
 
     private async Task<LedgerInfo?> OpenLastLedgerAsync(string accessToken, CancellationToken token)
     {
-        using var document = Parse(await SendAsync(HttpMethod.Post, "ledgers/open-last", accessToken, token, ledgerNotFound: LedgerNotFound.Unexpected), LedgerJson);
+        using var document = Parse(await SendAsync(HttpMethod.Post, "ledgers/open-last", accessToken, token, acceptsNotFound: false), LedgerJson);
         if (!document.RootElement.TryGetProperty("ledger", out var ledger)) throw new ApiConnectionException();
         return ledger.ValueKind == JsonValueKind.Null ? null : ReadLedger(ledger);
     }
@@ -65,7 +65,7 @@ public sealed partial class MonetailApiClient
                 failure: (status, _) => status is HttpStatusCode.BadRequest or HttpStatusCode.TooManyRequests
                     ? new LedgerRequestException(status) : new ApiConnectionException(),
                 problemFailure: (status, _, _) => new LedgerRequestException(status), idempotencyKey: draft.RequestId,
-                ledgerNotFound: replay ? LedgerNotFound.Accepted : LedgerNotFound.Unexpected), LedgerJson);
+                acceptsNotFound: replay), LedgerJson);
             return ReadLedger(document.RootElement);
         }, token);
         Masters.Activate(generation, ledger, token);
@@ -114,7 +114,7 @@ public sealed partial class MonetailApiClient
             if (generation is { } read)
                 Masters.AcceptPermissionRead(read, ledgerId, cancellation);
             var bytes = await SendResponseAsync(method, path, accessToken, cancellation, ReadBoundedAsync,
-                successStatus: HttpStatusCode.OK, ledgerNotFound: LedgerNotFound.Accepted);
+                successStatus: HttpStatusCode.OK);
             using var document = Parse(bytes, LedgerJson);
             var ledger = ReadLedger(document.RootElement);
             if (ledger.LedgerId != ledgerId)

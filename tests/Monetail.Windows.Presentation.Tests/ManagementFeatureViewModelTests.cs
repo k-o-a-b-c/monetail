@@ -1056,6 +1056,56 @@ public sealed class ManagementFeatureViewModelTests
         Assert.Equal(HttpMethod.Get, fixture.Requests[3].Method);
     }
 
+    [Theory]
+    [InlineData("old")]
+    [InlineData("status")]
+    [InlineData("permissions")]
+    [InlineData("empty")]
+    public async Task InvalidInvitationNotFoundKeepsOriginalRequestUntilNormalReplay(string variant)
+    {
+        var writes = 0;
+        using var fixture = new ManagementTestContext(request =>
+        {
+            if (request.Method == HttpMethod.Get)
+                return Json(new LedgerInvitationsInfo([]));
+            if (++writes > 2)
+                return IndividualFailure(HttpStatusCode.NotFound);
+            return variant switch
+            {
+                "old" => Json(new { code = "not_found", permissions = new { currentRole = (string?)null, myPersonId = (Guid?)null } }, HttpStatusCode.NotFound),
+                "status" => new(HttpStatusCode.NotFound)
+                {
+                    Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#not_found","title":"不存在","status":409,"detail":"確認できません。"}""", System.Text.Encoding.UTF8, "application/problem+json")
+                },
+                "permissions" => new(HttpStatusCode.NotFound)
+                {
+                    Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#not_found","title":"不存在","status":404,"detail":"確認できません。","permissions":{"currentRole":null,"myPersonId":null}}""", System.Text.Encoding.UTF8, "application/problem+json")
+                },
+                _ => new(HttpStatusCode.NotFound)
+            };
+        });
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+
+        await model.IssueCommand.ExecuteAsync(null);
+        var draft = model.InvitationDraft;
+        Assert.NotNull(draft);
+        Assert.True(model.IssueCommand.CanExecute(null));
+
+        await model.IssueCommand.ExecuteAsync(null);
+        Assert.Same(draft, model.InvitationDraft);
+        Assert.Equal(0, fixture.PermissionReads);
+        Assert.Equal(2, fixture.Requests.Count);
+        Assert.True(model.IssueCommand.CanExecute(null));
+
+        await model.IssueCommand.ExecuteAsync(null);
+        Assert.Null(model.InvitationDraft);
+        Assert.Equal(1, fixture.PermissionReads);
+        Assert.Equal(4, fixture.Requests.Count);
+        Assert.All(fixture.Requests.Take(3), request => Assert.Equal($"\"{draft.RequestId:D}\"", request.Key));
+        Assert.All(fixture.Requests.Take(3), request => Assert.Equal(fixture.Requests[0].Body, request.Body));
+        Assert.Equal(HttpMethod.Get, fixture.Requests[3].Method);
+    }
+
     [Fact]
     public async Task InvitationRecoveryReadCannotApplyAfterLeaving()
     {
@@ -1097,7 +1147,7 @@ public sealed class ManagementFeatureViewModelTests
         var writes = 0;
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
             ? ++reads == 2 && failRefresh ? new(HttpStatusCode.ServiceUnavailable) : Json(new LedgerInvitationsInfo([invitation]))
-            : ++writes == 1 ? new(HttpStatusCode.ServiceUnavailable) : Json(new { code = "not_found" }, HttpStatusCode.NotFound));
+            : ++writes == 1 ? new(HttpStatusCode.ServiceUnavailable) : IndividualFailure(HttpStatusCode.NotFound));
         using var model = new ParticipantsManagementViewModel(fixture.Context);
         fixture.Context.Api.MastersChanged += (_, _, _) => fixture.Context.RefreshPermissions();
         await model.OpenInvitationsCommand.ExecuteAsync(null);
@@ -1171,7 +1221,7 @@ public sealed class ManagementFeatureViewModelTests
         var writes = 0;
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
             ? Json(new LedgerInvitationsInfo([]))
-            : ++writes == 1 ? new(HttpStatusCode.ServiceUnavailable) : Json(new { code = "not_found" }, HttpStatusCode.NotFound));
+            : ++writes == 1 ? new(HttpStatusCode.ServiceUnavailable) : IndividualFailure(HttpStatusCode.NotFound));
         using var model = new ParticipantsManagementViewModel(fixture.Context);
         await model.OpenInvitationsCommand.ExecuteAsync(null);
         await model.IssueCommand.ExecuteAsync(null);

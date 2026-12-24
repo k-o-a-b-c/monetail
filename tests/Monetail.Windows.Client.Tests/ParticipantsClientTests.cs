@@ -306,8 +306,6 @@ public sealed class ParticipantsClientTests
 
     [Theory]
     [InlineData(403, "Editor")]
-    [InlineData(404, null)]
-    [InlineData(404, "Admin")]
     public async Task PermissionFailureCarriesCurrentContextWithoutAnotherRequest(int status, string? role)
     {
         using var fixture = new Fixture(_ => Json(new { code = "forbidden", permissions = new { currentRole = role, myPersonId = (Guid?)null } }, (HttpStatusCode)status));

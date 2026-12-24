@@ -100,7 +100,7 @@ public sealed partial class MonetailApiClient
         if (ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers, method,
             acceptsMasterField: method == HttpMethod.Put ? static field => field is "fromPaymentMethodId" or "toPaymentMethodId" : null) is { } problem)
             return new TransferRequestException(response.StatusCode, problem.Code, problem.Field);
-        if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests)
+        if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
             return ReadTransferFailure(response.StatusCode, bytes);
         throw new ApiConnectionException();
     }

@@ -293,6 +293,15 @@ public partial class App
         }, new("application/problem+json"), BusinessJson)
     };
 
+    private static HttpResponseMessage NotFoundProblem(bool malformed = false) => new(HttpStatusCode.NotFound)
+    {
+        Content = JsonContent.Create(new
+        {
+            type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#not_found",
+            title = "不存在", detail = "確認できません。", status = malformed ? 409 : 404
+        }, mediaType: new("application/problem+json"))
+    };
+
     private static readonly JsonSerializerOptions BusinessJson = new(JsonSerializerDefaults.Web)
     {
         Converters = { new JsonStringEnumConverter<LedgerRole>(), new JsonStringEnumConverter<IncomeExpenseKind>() }
@@ -328,14 +337,7 @@ public partial class App
         internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? CategoriesHandler;
         internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? ParticipantsHandler;
         private HttpResponseMessage LedgerPermissionProblem(HttpStatusCode status) => status == HttpStatusCode.NotFound
-            ? new(status)
-            {
-                Content = JsonContent.Create(new
-                {
-                    type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#not_found",
-                    title = "不存在", detail = "確認できません。", status = MalformedLedgerNotFound ? 409 : 404
-                }, mediaType: new("application/problem+json"))
-            }
+            ? NotFoundProblem(MalformedLedgerNotFound)
             : new(status);
         internal string LedgerDetailsPath => $"/ledgers/{first.LedgerId:N}";
         internal Func<LedgerInfo, LedgerInfo>? LedgerPermissions;

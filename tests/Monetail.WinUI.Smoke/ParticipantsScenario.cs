@@ -491,7 +491,7 @@ public partial class App
                 using var body = JsonDocument.Parse(await WriteRequestCapture.ReadReplayBodyAsync(request, token));
                 var id = body.RootElement.GetProperty("requestId").GetGuid(); CreateRequests.Add(id);
                 if (RejectInvitationReplay && results.ContainsKey(id))
-                    return Json(new { code = "not_found" }, HttpStatusCode.NotFound);
+                    return NotFoundProblem();
                 if (ReplayStateProblem is { } state && results.TryGetValue(id, out var inactive))
                 {
                     invitations.RemoveAll(invite => invite.InvitationId == inactive.InvitationId);

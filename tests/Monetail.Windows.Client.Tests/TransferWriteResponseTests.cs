@@ -106,6 +106,23 @@ public sealed partial class TransfersClientTests
     }
 
     [Theory]
+    [InlineData("empty")] [InlineData("html")] [InlineData("oldPermissions")]
+    [InlineData("wrongStatus")] [InlineData("wrongMedia")] [InlineData("permissions")]
+    [InlineData("403")] [InlineData("429")] [InlineData("invitationInvalid")]
+    public async Task MalformedNotFoundPreservesOriginalRequest(string variant)
+    {
+        using var f = new TransferWriteFixture((_, _) => Task.FromResult(LedgerClientTests.InvalidNotFound(variant)));
+        var request = TransferRequest(TransferWriteOperation.Update);
+        var failure = await Assert.ThrowsAsync<TransferWriteUncertainException>(() => TransferWrite(f, request));
+        Assert.Equal(TransferWriteFailureKind.InvalidResponse, failure.Kind);
+        var first = Assert.Single(f.Requests);
+        Assert.NotNull(f.Store.Current);
+        await Assert.ThrowsAsync<TransferWriteUncertainException>(() => TransferWrite(f, request));
+        Assert.Equal(2, f.Requests.Count);
+        Assert.Equal(first, f.Requests[1]);
+    }
+
+    [Theory]
     [InlineData(409, "duplicate_name", "valid")] [InlineData(409, "created_result_deleted", "valid")]
     [InlineData(409, "duplicate_name", "old")] [InlineData(409, "created_result_deleted", "old")]
     [InlineData(409, "referenced", "valid")] [InlineData(409, "period_conflict", "valid")]
@@ -125,7 +142,7 @@ public sealed partial class TransfersClientTests
 
     [Theory]
     [InlineData(403)] [InlineData(404)] [InlineData(429)]
-    public async Task TransferWriteBoundaryDenialDoesNotNeedABody(int status)
+    public async Task TransferWriteBoundaryDenialUsesExpectedResponse(int status)
     {
         using var f = new TransferWriteFixture((_, _) => Task.FromResult(new HttpResponseMessage((HttpStatusCode)status)));
         var error = await Assert.ThrowsAsync<TransferRequestException>(() => TransferWrite(f, TransferRequest(TransferWriteOperation.Create)));
@@ -317,10 +334,10 @@ public sealed partial class TransfersClientTests
     [InlineData(400, "invalid_input")] [InlineData(403, "forbidden")] [InlineData(404, "not_found")] [InlineData(429, "rate_limited")] [InlineData(503, "store_unavailable")]
     public async Task TransferWriteConfirmedErrorsKeepFieldAndPermissionsButNoPrivateLatest(int status, string code)
     {
-        using var f = new TransferWriteFixture((_, _) => Task.FromResult(status == 400 ? InputProblemResponse.Create("amount") : status == 503 ? StoreProblemResponse.Create() : Json(new { code, message = "非公開SQL", field = "amount", latest = "非公開", permissions = new { currentRole = "Viewer", myPersonId = Owner } }, (HttpStatusCode)status)));
+        using var f = new TransferWriteFixture((_, _) => Task.FromResult(status == 400 ? InputProblemResponse.Create("amount") : status == 503 ? StoreProblemResponse.Create() : status == 404 ? LedgerClientTests.IndividualFailure(HttpStatusCode.NotFound) : Json(new { code, message = "非公開SQL", field = "amount", latest = "非公開", permissions = new { currentRole = "Viewer", myPersonId = Owner } }, (HttpStatusCode)status)));
         var error = await Assert.ThrowsAsync<TransferRequestException>(() => f.Api.UpdateTransferAsync(Ledger, TransferRequest(TransferWriteOperation.Update)));
-        Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal(status == 503 ? null : "amount", error.Field); Assert.Null(error.LatestTransfer); Assert.DoesNotContain("SQL", error.Message);
-        if (status is 403 or 404) Assert.Equal(new(LedgerRole.Viewer, Owner), error.Permissions); else Assert.Null(error.Permissions);
+        Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal(status is 503 or 404 ? null : "amount", error.Field); Assert.Null(error.LatestTransfer); Assert.DoesNotContain("SQL", error.Message);
+        if (status == 403) Assert.Equal(new(LedgerRole.Viewer, Owner), error.Permissions); else Assert.Null(error.Permissions);
         Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
     }
 

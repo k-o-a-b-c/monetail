@@ -320,11 +320,13 @@ public sealed class LedgerClientTests
         Assert.False(fixture.Api.Masters.IsCurrent(generation.Ledger));
     }
 
-    [Fact]
-    public async Task MalformedNotFoundDuringPermissionConfirmationRemainsUnknown()
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task MalformedNotFoundDuringPermissionConfirmationRemainsUnknown(HttpStatusCode denial)
     {
         using var fixture = new Fixture(request => request.Method == HttpMethod.Post ? Json(First) :
-            request.RequestUri!.AbsolutePath.EndsWith("/people") ? new(HttpStatusCode.Forbidden) : InvalidNotFound("wrongStatus"));
+            request.RequestUri!.AbsolutePath.EndsWith("/people") ? IndividualFailure(denial) : InvalidNotFound("wrongStatus"));
         await fixture.Api.OpenLedgerAsync(First.LedgerId);
         var generation = fixture.Api.Masters.Capture();
 
@@ -334,10 +336,102 @@ public sealed class LedgerClientTests
         Assert.True(fixture.Api.Masters.IsCurrent(generation.Ledger));
     }
 
-    private static HttpResponseMessage InvalidNotFound(string defect)
+    [Theory]
+    [InlineData("empty")]
+    [InlineData("html")]
+    [InlineData("old")]
+    [InlineData("oldPermissions")]
+    [InlineData("invitationInvalid")]
+    [InlineData("wrongType")]
+    [InlineData("wrongStatus")]
+    [InlineData("wrongMedia")]
+    [InlineData("missingStatus")]
+    [InlineData("missingType")]
+    [InlineData("429")]
+    [InlineData("403")]
+    [InlineData("field")]
+    [InlineData("latest")]
+    [InlineData("errors")]
+    [InlineData("permissions")]
+    [InlineData("title")]
+    [InlineData("detail")]
+    [InlineData("status")]
+    [InlineData("duplicate")]
+    [InlineData("invalidUnicode")]
+    [InlineData("charset")]
+    public async Task MalformedBusinessNotFoundDoesNotRemoveMembershipOrCache(string defect)
+    {
+        var people = new PeopleInfo([], null, First.Role, Guid.NewGuid());
+        var seeded = false;
+        using var fixture = new Fixture(request => request.Method == HttpMethod.Post ? Json(First) :
+            request.RequestUri!.AbsolutePath.EndsWith("/people") && !seeded ? Json(people) : InvalidNotFound(defect));
+        await fixture.Api.OpenLedgerAsync(First.LedgerId);
+        await fixture.Api.GetPeopleAsync(First.LedgerId);
+        seeded = true;
+        var generation = fixture.Api.Masters.Capture();
+        var cached = fixture.Api.CachedPeople(First.LedgerId);
+        Assert.NotNull(cached);
+
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.ListPeopleAsync(First.LedgerId));
+
+        Assert.Equal(new PeoplePermissions(First.Role, First.MyPersonId), fixture.Api.LedgerPermissions(First.LedgerId));
+        Assert.Same(cached, fixture.Api.CachedPeople(First.LedgerId));
+        Assert.True(fixture.Api.Masters.IsCurrent(generation.Ledger));
+        Assert.NotNull(fixture.Store.Current);
+        Assert.Equal(3, fixture.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData("member")]
+    [InlineData("removed")]
+    [InlineData("unknown")]
+    public async Task BusinessNotFoundUsesIndividualGetToConfirmMembership(string confirmation)
+    {
+        var people = new PeopleInfo([], null, First.Role, Guid.NewGuid());
+        var seeded = false;
+        using var fixture = new Fixture(request => request.Method == HttpMethod.Post ? Json(First) :
+            request.RequestUri!.AbsolutePath.EndsWith("/people")
+                ? seeded ? IndividualFailure(HttpStatusCode.NotFound) : Json(people)
+                : confirmation == "member" ? Json(First)
+                    : confirmation == "removed" ? IndividualFailure(HttpStatusCode.NotFound) : InvalidNotFound("wrongStatus"));
+        await fixture.Api.OpenLedgerAsync(First.LedgerId);
+        await fixture.Api.GetPeopleAsync(First.LedgerId);
+        seeded = true;
+        var generation = fixture.Api.Masters.Capture();
+        var cached = fixture.Api.CachedPeople(First.LedgerId);
+        Assert.NotNull(cached);
+
+        if (confirmation == "member")
+        {
+            var error = await Assert.ThrowsAsync<PeopleRequestException>(() => fixture.Api.ListPeopleAsync(First.LedgerId));
+            Assert.Equal("not_found", error.Code);
+            Assert.Null(error.Permissions);
+            Assert.Equal(new PeoplePermissions(First.Role, First.MyPersonId), fixture.Api.LedgerPermissions(First.LedgerId));
+        }
+        else if (confirmation == "removed")
+        {
+            var error = await Assert.ThrowsAsync<LedgerRequestException>(() => fixture.Api.ListPeopleAsync(First.LedgerId));
+            Assert.Equal(HttpStatusCode.NotFound, error.StatusCode);
+            Assert.Equal(new PeoplePermissions(null, null), fixture.Api.LedgerPermissions(First.LedgerId));
+            Assert.Null(fixture.Api.CachedPeople(First.LedgerId));
+            Assert.False(fixture.Api.Masters.IsCurrent(generation.Ledger));
+        }
+        else
+        {
+            await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.ListPeopleAsync(First.LedgerId));
+            Assert.Null(fixture.Api.LedgerPermissions(First.LedgerId));
+            Assert.True(fixture.Api.Masters.IsCurrent(generation.Ledger));
+        }
+        Assert.Equal(4, fixture.Requests.Count);
+        Assert.Equal((HttpMethod.Get, $"/ledgers/{First.LedgerId:N}"), fixture.Requests[^1]);
+        Assert.NotNull(fixture.Store.Current);
+    }
+
+    internal static HttpResponseMessage InvalidNotFound(string defect)
     {
         if (defect == "empty") return new(HttpStatusCode.NotFound);
         if (defect == "html") return new(HttpStatusCode.NotFound) { Content = new StringContent("<html>404</html>", System.Text.Encoding.UTF8, "text/html") };
+        if (defect == "oldPermissions") return new(HttpStatusCode.NotFound) { Content = JsonContent.Create(new { code = "not_found", permissions = new { currentRole = "Admin", myPersonId = Guid.NewGuid() } }) };
         if (defect == "old") return new(HttpStatusCode.NotFound) { Content = JsonContent.Create(new { code = "not_found" }) };
         if (defect == "duplicate" || defect == "invalidUnicode")
         {
@@ -367,7 +461,7 @@ public sealed class LedgerClientTests
         };
     }
 
-    private static HttpResponseMessage IndividualFailure(HttpStatusCode status) => status == HttpStatusCode.NotFound
+    internal static HttpResponseMessage IndividualFailure(HttpStatusCode status) => status == HttpStatusCode.NotFound
         ? new(status)
         {
             Content = JsonContent.Create(new
@@ -700,7 +794,7 @@ public sealed class LedgerClientTests
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read);
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => joined);
         }
-        response.SetResult(new(status));
+        response.SetResult(IndividualFailure(status));
         await observed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
         if (!abandon && tax)
@@ -758,7 +852,7 @@ public sealed class LedgerClientTests
         bool refresh, HttpStatusCode denial, HttpStatusCode oldConfirmation)
     {
         using var fixture = new Fixture(request => request.Method == HttpMethod.Post
-            ? Json(First) : new(denial));
+            ? Json(First) : IndividualFailure(denial));
         await fixture.Api.OpenLedgerAsync(First.LedgerId);
         var cache = fixture.Api.Masters;
         var response = new TaskCompletionSource<HttpStatusCode>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -840,7 +934,7 @@ public sealed class LedgerClientTests
         Assert.True(taxStarted.Task.IsCompletedSuccessfully);
         var response = new TaskCompletionSource<HttpStatusCode>(TaskCreationOptions.RunContinuationsAsynchronously);
         var confirmation = StartPermissionConfirmation(fixture.Api.Masters, response.Task);
-        taxResponse.SetResult(new(denial));
+        taxResponse.SetResult(IndividualFailure(denial));
         var receiptError = await Record.ExceptionAsync(() => receipt);
 
         response.SetResult(HttpStatusCode.ServiceUnavailable);

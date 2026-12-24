@@ -85,6 +85,23 @@ public sealed partial class ReceiptsClientTests
     }
 
     [Theory]
+    [InlineData("empty")] [InlineData("html")] [InlineData("oldPermissions")]
+    [InlineData("wrongStatus")] [InlineData("wrongMedia")] [InlineData("permissions")]
+    [InlineData("403")] [InlineData("429")] [InlineData("invitationInvalid")]
+    public async Task MalformedNotFoundPreservesOriginalRequest(string variant)
+    {
+        using var f = new WriteFixture((_, _) => Task.FromResult(LedgerClientTests.InvalidNotFound(variant)));
+        var request = WriteRequest(ReceiptWriteOperation.Update);
+        var failure = await Assert.ThrowsAsync<ReceiptWriteUncertainException>(() => Write(f, request));
+        Assert.Equal(ReceiptWriteFailureKind.InvalidResponse, failure.Kind);
+        var first = Assert.Single(f.Requests);
+        Assert.NotNull(f.Store.Current);
+        await Assert.ThrowsAsync<ReceiptWriteUncertainException>(() => Write(f, request));
+        Assert.Equal(2, f.Requests.Count);
+        Assert.Equal(first, f.Requests[1]);
+    }
+
+    [Theory]
     [InlineData(409, "duplicate_name", "valid")] [InlineData(409, "created_result_deleted", "valid")]
     [InlineData(409, "duplicate_name", "old")] [InlineData(409, "created_result_deleted", "old")]
     [InlineData(409, "referenced", "valid")] [InlineData(409, "period_conflict", "valid")]
@@ -104,7 +121,7 @@ public sealed partial class ReceiptsClientTests
 
     [Theory]
     [InlineData(403)] [InlineData(404)] [InlineData(429)]
-    public async Task ReceiptWriteBoundaryDenialDoesNotNeedABody(int status)
+    public async Task ReceiptWriteBoundaryDenialUsesExpectedResponse(int status)
     {
         using var f = new WriteFixture((_, _) => Task.FromResult(new HttpResponseMessage((HttpStatusCode)status)));
         var error = await Assert.ThrowsAsync<ReceiptRequestException>(() => Write(f, WriteRequest(ReceiptWriteOperation.Create)));
@@ -170,14 +187,15 @@ public sealed partial class ReceiptsClientTests
     [InlineData(429, "rate_limited")] [InlineData(503, "store_unavailable")]
     public async Task ConfirmedErrorsKeepFieldAndPermissionsWithoutBusinessRetries(int status, string code)
     {
-        using var f = new WriteFixture((_, _) => Task.FromResult(status == 400 ? InputProblemResponse.Create("groups[0].details[1].taxRate") : status == 503 ? StoreProblemResponse.Create() : Json(new {
+        using var f = new WriteFixture((_, _) => Task.FromResult(status == 400 ? InputProblemResponse.Create("groups[0].details[1].taxRate") : status == 503 ? StoreProblemResponse.Create() : status == 404 ? LedgerClientTests.IndividualFailure(HttpStatusCode.NotFound) : Json(new {
             code, field = "groups[0].details[1].taxRate", message = "非公開SQL", latest = "読んではいけない", permissions = new { currentRole = "Viewer", myPersonId = Owner }
         }, (HttpStatusCode)status)));
         var request = WriteRequest(ReceiptWriteOperation.Update);
         var error = await Assert.ThrowsAsync<ReceiptRequestException>(() => Write(f, request));
         Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Null(error.LatestReceipt);
-        if (status != 409) Assert.Equal(status == 503 ? null : "groups[0].details[1].taxRate", error.Field);
-        if (status is 403 or 404) { Assert.Equal(LedgerRole.Viewer, error.Permissions!.CurrentRole); Assert.Equal(Owner, error.Permissions.MyPersonId); }
+        if (status != 409) Assert.Equal(status is 503 or 404 ? null : "groups[0].details[1].taxRate", error.Field);
+        if (status == 403) { Assert.Equal(LedgerRole.Viewer, error.Permissions!.CurrentRole); Assert.Equal(Owner, error.Permissions.MyPersonId); }
+        else if (status == 404) Assert.Null(error.Permissions);
         Assert.Single(f.Requests); Assert.NotNull(f.Store.Current); Assert.DoesNotContain("SQL", error.Message);
         var corrected = WriteRequest(ReceiptWriteOperation.Update); Assert.NotEqual(request.RequestId, corrected.RequestId);
     }
