@@ -128,7 +128,7 @@ public sealed class PaymentMethodsClientTests
     }
 
     [Theory]
-    [InlineData("duplicate_name")] [InlineData("payment_method_referenced")]
+    [InlineData("duplicate_name")] 
     [InlineData("created_result_deleted")] [InlineData("request_conflict")]
     public async Task OtherConflictsPreserveCodesAndDoNotRequireLatest(string code)
     {
@@ -303,16 +303,21 @@ public sealed class PaymentMethodsClientTests
     }
 
     [Theory]
-    [InlineData("create", "duplicate_name")]
-    [InlineData("patch", "duplicate_name")]
-    [InlineData("create", "created_result_deleted")]
-    public async Task MasterConflictProblemIsTypedForItsOperation(string operation, string code)
+    [InlineData("create", "duplicate_name", "valid", "name")]
+    [InlineData("patch", "duplicate_name", "valid", "name")]
+    [InlineData("create", "created_result_deleted", "valid", null)]
+    [InlineData("delete", "referenced", "valid", null)]
+    [InlineData("patch", "period_conflict", "valid", "validFrom")]
+    [InlineData("patch", "period_conflict", "validTo", "validTo")]
+    public async Task MasterConflictProblemIsTypedForItsOperation(string operation, string code, string variant, string? field)
     {
-        using var f = new Fixture(_ => MasterConflictProblemResponse.Create(code));
-        var error = await Assert.ThrowsAsync<PaymentMethodRequestException>(() => Act(f, operation));
+        using var f = new Fixture(_ => MasterConflictProblemResponse.Create(code, variant));
+        var error = await Assert.ThrowsAsync<PaymentMethodRequestException>(() => code == "period_conflict"
+            ? f.Api.UpdatePaymentMethodAsync(Ledger, Row, new(validFrom: new(new DateOnly(2026, 2, 1)), validTo: new(new DateOnly(2027, 11, 1))))
+            : Act(f, operation));
         Assert.Equal(HttpStatusCode.Conflict, error.StatusCode);
         Assert.Equal(code, error.Code);
-        Assert.Equal(code == "duplicate_name" ? "name" : null, error.Field);
+        Assert.Equal(field, error.Field);
         Assert.Null(error.Permissions);
         Assert.DoesNotContain("サーバー本文", error.Message);
         Assert.Single(f.Paths);

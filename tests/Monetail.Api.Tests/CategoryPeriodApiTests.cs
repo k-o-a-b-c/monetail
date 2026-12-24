@@ -41,7 +41,8 @@ public sealed partial class CategoryApiTests
         var before=f.Snapshot();
         await f.Call("PATCH",new{revision=Revision(edited),incomeExpense="Income",validFrom=(string?)null,validTo=(string?)null},suffix:Path(row));
         Assert.Equal(before,f.Snapshot()); Assert.Equal(order,f.Order()); Assert.Equal(header,f.Header()); Assert.Equal(saved,f.App.Database.Snapshot(new[]{"category_use_probe"}));
-        Assert.Equal("category_referenced",Code(await f.Call("DELETE",new{revision=Revision(edited)},409,Path(row))));
+        MasterConflictAssertions.AssertBody(await f.Call("DELETE",new{revision=Revision(edited)},409,Path(row)), "referenced");
+        Assert.Equal(before,f.Snapshot());
     }
 
     [Theory]

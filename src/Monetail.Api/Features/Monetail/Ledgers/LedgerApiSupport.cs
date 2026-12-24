@@ -22,9 +22,7 @@ public sealed class LedgerApiFault(int status, string code, string message, stri
     internal string? FieldName => fieldName;
     public bool HasLatest => latest is not null;
     public LedgerPermissions? Permissions { get; private set; } = permissions;
-    public object Body => code == "period_conflict"
-        ? new { code, message = Message, field = fieldName, permissions = Permissions }
-        : reason is null
+    public object Body => reason is null
         ? new { code, message = Message, field = fieldName, latest, permissions = Permissions }
         : (object)new { code, message = Message, field = fieldName, latest, permissions = Permissions, reason };
     public LedgerApiFault WithPermissions(LedgerPermissions current)
@@ -45,7 +43,7 @@ public sealed class LedgerApiFilter(ILogger<LedgerApiFilter> logger) : IEndpoint
         try { return await next(invocation); }
         catch (BusinessInputError error) { return BusinessErrors.Input(error); }
         catch (LedgerApiFault error) when (error.Status == 422 && error.Code == "request_conflict") { return BusinessErrors.RequestConflict(); }
-        catch (LedgerApiFault error) when (error.Status == 409 && error.Code is "duplicate_name" or "created_result_deleted") { return BusinessErrors.MasterConflict(error); }
+        catch (LedgerApiFault error) when (error.Status == 409 && error.Code is "duplicate_name" or "created_result_deleted" or "referenced" or "period_conflict") { return BusinessErrors.MasterConflict(error); }
         catch (LedgerApiFault error) { return Results.Json(error.Body, statusCode: error.Status); }
         catch (BadHttpRequestException error) { return Results.StatusCode(error.StatusCode); }
         catch (Exception error) when (error is DbUpdateException or SqliteException or InvalidOperationException)
@@ -70,7 +68,13 @@ internal static class BusinessErrors
 
     internal static IResult MasterConflict(LedgerApiFault error) =>
         Results.Problem(statusCode: StatusCodes.Status409Conflict, type: TypePrefix + error.Code,
-            title: error.Code == "duplicate_name" ? "同じ名前が登録されています。" : "作成結果は削除されています。",
+            title: error.Code switch
+            {
+                "duplicate_name" => "同じ名前が登録されています。",
+                "created_result_deleted" => "作成結果は削除されています。",
+                "referenced" => "参照されているため削除できません。",
+                _ => "既存の記録が期間外になります。"
+            },
             detail: error.Message, extensions: error.FieldName is { } field
                 ? new Dictionary<string, object?> { ["field"] = field }
                 : null);

@@ -225,7 +225,7 @@ public sealed class LedgerManagementTests
         var linked = await Call(owner, "PATCH", $"/ledgers/{id}/members/{app.UserId}", new { revision = Revision(member), personId = person.GetProperty("personId").GetString() });
         var before = app.Database.Snapshot(app.Database.Tables());
         var refused = await Call(owner, "DELETE", $"/ledgers/{id}/people/{person.GetProperty("personId").GetString()}", new { revision = Revision(person) }, HttpStatusCode.Conflict);
-        Assert.Equal("person_referenced", Code(refused));
+        MasterConflictAssertions.AssertBody(refused, "referenced");
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
         await Call(owner, "PATCH", $"/ledgers/{id}/members/{app.UserId}", new { revision = Revision(Member(linked, app.UserId)), personId = (string?)null });
         var deleted = await Call(owner, "DELETE", $"/ledgers/{id}/people/{person.GetProperty("personId").GetString()}", new { revision = Revision(person) });
@@ -753,7 +753,7 @@ public sealed class LedgerManagementTests
         var failure = await Call(owner, "DELETE", $"/ledgers/{id}/people/{person.GetProperty("personId").GetString()}",
             new { revision = Revision(person) }, referenced ? HttpStatusCode.Conflict : HttpStatusCode.ServiceUnavailable);
         if (referenced)
-            Assert.Equal("person_referenced", Code(failure));
+            MasterConflictAssertions.AssertBody(failure, "referenced");
         else
             StoreProblemAssertions.AssertBody(failure);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));

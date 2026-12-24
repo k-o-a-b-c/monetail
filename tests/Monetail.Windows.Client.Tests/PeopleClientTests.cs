@@ -246,16 +246,21 @@ public sealed class PeopleClientTests
     }
 
     [Theory]
-    [InlineData("create", "duplicate_name")]
-    [InlineData("patch", "duplicate_name")]
-    [InlineData("create", "created_result_deleted")]
-    public async Task MasterConflictProblemIsTypedForItsOperation(string operation, string code)
+    [InlineData("create", "duplicate_name", "valid", "name")]
+    [InlineData("patch", "duplicate_name", "valid", "name")]
+    [InlineData("create", "created_result_deleted", "valid", null)]
+    [InlineData("delete", "referenced", "valid", null)]
+    [InlineData("patch", "period_conflict", "valid", "validFrom")]
+    [InlineData("patch", "period_conflict", "validTo", "validTo")]
+    public async Task MasterConflictProblemIsTypedForItsOperation(string operation, string code, string variant, string? field)
     {
-        using var f = new Fixture(_ => MasterConflictProblemResponse.Create(code));
-        var error = await Assert.ThrowsAsync<PeopleRequestException>(() => Act(f, operation));
+        using var f = new Fixture(_ => MasterConflictProblemResponse.Create(code, variant));
+        var error = await Assert.ThrowsAsync<PeopleRequestException>(() => code == "period_conflict"
+            ? f.Api.UpdatePersonAsync(LedgerId, Person, new("変更", new DateOnly(2026, 5, 1), new DateOnly(2026, 8, 1)), true)
+            : Act(f, operation));
         Assert.Equal(HttpStatusCode.Conflict, error.StatusCode);
         Assert.Equal(code, error.Code);
-        Assert.Equal(code == "duplicate_name" ? "name" : null, error.Field);
+        Assert.Equal(field, error.Field);
         Assert.Null(error.Permissions);
         Assert.DoesNotContain("サーバー本文", error.Message);
         Assert.Single(f.Paths);
@@ -278,6 +283,30 @@ public sealed class PeopleClientTests
     [InlineData(503, "duplicate_person_name")]
     [InlineData(503, "duplicate_category_name")]
     [InlineData(503, "duplicate_payment_method_name")]
+    [InlineData(400, "referenced")]
+    [InlineData(400, "period_conflict")]
+    [InlineData(400, "person_referenced")]
+    [InlineData(400, "category_referenced")]
+    [InlineData(400, "payment_method_referenced")]
+    [InlineData(400, "person_period_conflict")]
+    [InlineData(400, "category_period_conflict")]
+    [InlineData(400, "payment_method_period_conflict")]
+    [InlineData(422, "referenced")]
+    [InlineData(422, "period_conflict")]
+    [InlineData(422, "person_referenced")]
+    [InlineData(422, "category_referenced")]
+    [InlineData(422, "payment_method_referenced")]
+    [InlineData(422, "person_period_conflict")]
+    [InlineData(422, "category_period_conflict")]
+    [InlineData(422, "payment_method_period_conflict")]
+    [InlineData(503, "referenced")]
+    [InlineData(503, "period_conflict")]
+    [InlineData(503, "person_referenced")]
+    [InlineData(503, "category_referenced")]
+    [InlineData(503, "payment_method_referenced")]
+    [InlineData(503, "person_period_conflict")]
+    [InlineData(503, "category_period_conflict")]
+    [InlineData(503, "payment_method_period_conflict")]
     public async Task OtherProblemTypesIgnoreUnknownLegacyCodeExtension(int status, string extension)
     {
         var body = status switch

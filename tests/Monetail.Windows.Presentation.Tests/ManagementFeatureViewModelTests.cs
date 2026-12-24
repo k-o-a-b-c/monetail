@@ -17,6 +17,112 @@ public sealed class ManagementFeatureViewModelTests
     private static readonly CategoriesInfo Categories = new([Category], Guid.NewGuid(), LedgerRole.Admin);
 
     [Theory]
+    [InlineData("person", null)] [InlineData("person", "validFrom")] [InlineData("person", "validTo")]
+    [InlineData("category", null)] [InlineData("category", "validFrom")] [InlineData("category", "validTo")]
+    [InlineData("payment", null)] [InlineData("payment", "validFrom")] [InlineData("payment", "validTo")]
+    public async Task MasterReferenceAndPeriodConflictsKeepTargetAndEditor(string kind, string? field)
+    {
+        var owner = Guid.NewGuid();
+        var person = new PersonInfo(owner, "本人", null, null, 0, Guid.NewGuid());
+        var payment = new PaymentMethodInfo(Guid.NewGuid(), owner, "現金", 0, null, null, Guid.NewGuid());
+        var code = field is null ? "referenced" : "period_conflict";
+        var body = $$"""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#{{code}}","title":"競合","status":409,"detail":"内部の文言"{{(field is null ? "" : ",\"field\":\"" + field + "\"")}}}""";
+        using var fixture = new ManagementTestContext(_ => new(HttpStatusCode.Conflict)
+        {
+            Content = new StringContent(body, System.Text.Encoding.UTF8, "application/problem+json")
+        }, person: owner);
+        const string name = "保持する入力";
+        const string fromText = "2026/05/01";
+        const string toText = "2026/08/01";
+        var from = new DateOnly(2026, 5, 1);
+        var to = new DateOnly(2026, 8, 1);
+
+        if (kind == "person")
+        {
+            using var model = new PeopleManagementViewModel(fixture.Context);
+            model.Apply(new([person], owner, LedgerRole.Admin, Guid.NewGuid()));
+            model.Selected = model.Rows.Single();
+            await (field is null ? model.DeleteCommand.ExecuteAsync(null) : model.EditCommand.ExecuteAsync(null));
+            var initial = (model.Name, model.FromText, model.ToText);
+            if (field is not null)
+            {
+                model.Name = name;
+                model.FromText = fromText;
+                model.ToText = toText;
+            }
+            Assert.False(await model.SaveEditorAsync(from, to));
+            Assert.Same(person, model.Editing);
+            Assert.Same(person, model.Rows.Single().Person);
+            Assert.Null(model.Latest);
+            Assert.Equal(field is null ? initial : (name, fromText, toText), (model.Name, model.FromText, model.ToText));
+            Verify(model.InputError, model.SaveError, model.PeriodError, model.CanSave);
+        }
+        else if (kind == "category")
+        {
+            using var model = new CategoriesManagementViewModel(fixture.Context);
+            model.Apply(Categories);
+            model.Selected = model.Rows.Single();
+            await (field is null ? model.DeleteCommand.ExecuteAsync(null) : model.EditCommand.ExecuteAsync(null));
+            var initial = (model.Name, model.FromText, model.ToText);
+            if (field is not null)
+            {
+                model.Name = name;
+                model.FromText = fromText;
+                model.ToText = toText;
+            }
+            Assert.False(await model.SaveEditorAsync(from, to));
+            Assert.Same(Category, model.Editing);
+            Assert.Same(Category, model.Rows.Single().Category);
+            Assert.Null(model.Latest);
+            Assert.Equal(field is null ? initial : (name, fromText, toText), (model.Name, model.FromText, model.ToText));
+            Verify(model.InputError, model.SaveError, model.PeriodError, model.CanSave);
+        }
+        else
+        {
+            using var model = new PaymentMethodsManagementViewModel(fixture.Context);
+            model.Apply(new([payment], [new(owner, Guid.NewGuid())], owner, LedgerRole.Admin));
+            model.Selected = model.Groups.Single().Single();
+            await (field is null ? model.DeleteCommand.ExecuteAsync(null) : model.EditCommand.ExecuteAsync(null));
+            var initial = (model.Name, model.FromText, model.ToText);
+            if (field is not null)
+            {
+                model.Name = name;
+                model.FromText = fromText;
+                model.ToText = toText;
+            }
+            Assert.False(await model.SaveEditorAsync(from, to));
+            Assert.Same(payment, model.Editing);
+            Assert.Same(payment, model.Groups.Single().Single().Payment);
+            Assert.Null(model.Latest);
+            Assert.Equal(field is null ? initial : (name, fromText, toText), (model.Name, model.FromText, model.ToText));
+            Verify(model.InputError, model.SaveError, model.PeriodError, model.CanSave);
+        }
+
+        void Verify(ManagementInputError? error, string? saveError, string? periodError, bool canSave)
+        {
+            Assert.NotNull(error);
+            Assert.Equal(field, error.Field);
+            Assert.DoesNotContain("内部の文言", error.Message);
+            if (field is null)
+            {
+                Assert.NotNull(saveError);
+                Assert.Contains("参照", saveError);
+                Assert.Null(periodError);
+            }
+            else
+            {
+                Assert.NotNull(periodError);
+                Assert.Contains("期間外", periodError);
+                Assert.Null(saveError);
+            }
+            Assert.True(canSave);
+            Assert.Equal(0, fixture.PermissionReads);
+            var request = Assert.Single(fixture.Requests);
+            Assert.Equal(field is null ? HttpMethod.Delete : HttpMethod.Patch, request.Method);
+        }
+    }
+
+    [Theory]
     [InlineData("Admin", true)]
     [InlineData("Viewer", false)]
     public async Task FailedConfirmationKeepsEditorUntilPermissionsAreKnown(string role, bool canSave)

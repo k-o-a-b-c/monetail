@@ -115,7 +115,7 @@ public sealed partial class LedgerManagementService
             }
             catch (SqliteException error) when (error.SqliteExtendedErrorCode == 787 || error.SqliteExtendedErrorCode == 1811 &&
                 error.Message.Contains("FOREIGN KEY constraint failed", StringComparison.Ordinal))
-            { throw new LedgerApiFault(409, "category_referenced", "この科目は参照されているため削除できません。"); }
+            { throw new LedgerApiFault(409, "referenced", "この科目は参照されているため削除できません。"); }
             return await CategoriesAsync(id, actor, token);
         }, token);
 

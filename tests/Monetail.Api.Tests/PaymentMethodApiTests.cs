@@ -277,7 +277,7 @@ public sealed partial class PaymentMethodApiTests
         // テスト専用の参照表で将来の業務FKを再現。本番モデルには業務表を追加しない。
         f.App.Database.Execute($"CREATE TABLE test_payment_reference(ledger_id TEXT NOT NULL,payment_method_id TEXT NOT NULL,FOREIGN KEY(ledger_id,payment_method_id) REFERENCES ledger_payment_methods(ledger_id,id) ON DELETE RESTRICT); INSERT INTO test_payment_reference VALUES('{DbUuid(f.Ledger)}','{DbUuid(id)}')");
         var before=f.Snapshot();var result=await f.Call("DELETE",new {revision=Revision(row)},409,Path(row));
-        Assert.Equal("payment_method_referenced",result.GetProperty("code").GetString());Assert.Equal(before,f.Snapshot());
+        MasterConflictAssertions.AssertBody(result, "referenced");Assert.Equal(before,f.Snapshot());
     }
     [Theory]
     [InlineData("PATCH","owner")] [InlineData("DELETE","owner")]

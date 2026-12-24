@@ -24,19 +24,16 @@ public sealed partial class MasterPeriodApiTests
         var input = new JsonObject { ["revision"] = revision, [field] = date };
         var before = f.Snapshot();
         using var response = await f.Client.PatchAsJsonAsync($"/ledgers/{D(f.Ledger)}/people/{D(person)}", input);
-        var body = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
         if (boundary)
         {
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var body = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
             var updated = body["people"]!.AsArray().Single(row => row!["personId"]!.GetValue<string>() == person)!.AsObject();
             Assert.Equal(date, updated[field]!.GetValue<string>());
         }
         else
         {
-            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-            Assert.Equal("person_period_conflict", body["code"]!.GetValue<string>());
-            Assert.Equal(field, body["field"]!.GetValue<string>());
-            Assert.Null(body["latest"]);
+            await MasterConflictAssertions.AssertResponseAsync(response, "period_conflict", field);
             Assert.Equal(before, f.Snapshot());
         }
     }

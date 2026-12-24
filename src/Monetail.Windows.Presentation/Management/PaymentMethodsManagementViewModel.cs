@@ -358,11 +358,11 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
                 HttpStatusCode.TooManyRequests => "操作回数の上限に達しました。しばらく待って再試行してください。",
                 _ => error.Code switch
                 {
-                    "payment_method_referenced" => "参照が残っているため削除できません。使用を終了する場合は有効終了日を設定してください。",
+                    "referenced" when error.StatusCode == HttpStatusCode.Conflict => "参照が残っているため削除できません。使用を終了する場合は有効終了日を設定してください。",
                     "duplicate_name" when error.StatusCode == HttpStatusCode.Conflict => "この人物には同じ名前の支払方法が登録されています。",
                     "created_result_deleted" when error.StatusCode == HttpStatusCode.Conflict => "作成した支払方法は削除されています。",
                     "request_conflict" => "この登録操作を続けられません。キャンセルして追加し直してください。",
-                    "period_conflict" => "既存の記録が期間外になるため変更できません。",
+                    "period_conflict" when error.StatusCode == HttpStatusCode.Conflict => "既存の記録が期間外になるため変更できません。",
                     "revision_conflict" => "ほかの操作で変更されています。入力を確認して再試行してください。",
                     _ => "支払方法の操作を完了できませんでした。入力内容を確認してください。"
                 }});

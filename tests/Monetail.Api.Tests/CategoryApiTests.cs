@@ -335,7 +335,7 @@ public sealed partial class CategoryApiTests
         Assert.Equal(saved, f.App.Database.Snapshot(new[] { "category_reference_probe" }));
         Assert.Equal("新名称", f.App.Database.Scalar("SELECT c.name FROM category_reference_probe p JOIN ledger_categories c ON c.ledger_id=p.ledger_id AND c.id=p.category_id"));
         var before = f.Snapshot(); var error = await f.Call("DELETE", new { revision = Revision(row) }, 409, Path(row));
-        Assert.Equal("category_referenced", Code(error)); Assert.Equal(before, f.Snapshot());
+        MasterConflictAssertions.AssertBody(error, "referenced"); Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]

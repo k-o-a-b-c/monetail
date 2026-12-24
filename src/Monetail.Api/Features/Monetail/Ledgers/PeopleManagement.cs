@@ -59,7 +59,7 @@ public sealed partial class LedgerManagementService
             await UniqueNameAsync(id, personId, name, token);
             var invalidField = await FindPersonPeriodViolationAsync(id, personId, from, to, token);
             if (invalidField is not null)
-                throw new LedgerApiFault(409, "person_period_conflict", "既存の記録が期間外になるため変更できません。", invalidField);
+                throw ReferencePeriodConflict(invalidField);
             if (person.Name != name || person.ValidFrom != from || person.ValidTo != to)
             {
                 person.Name = name; person.ValidFrom = from; person.ValidTo = to; person.Revision = Version();
@@ -82,7 +82,7 @@ public sealed partial class LedgerManagementService
                     sqlite.Message.Contains("FOREIGN KEY constraint failed", StringComparison.Ordinal)))
             {
                 // RESTRICTによる拒否だけを参照エラーとし、他の保存障害は503へ渡す。
-                throw new LedgerApiFault(409, "person_referenced", "この人物は参照されているため削除できません。");
+                throw new LedgerApiFault(409, "referenced", "この人物は参照されているため削除できません。");
             }
             return await PeopleAsync(id, actor, token);
         }, token);

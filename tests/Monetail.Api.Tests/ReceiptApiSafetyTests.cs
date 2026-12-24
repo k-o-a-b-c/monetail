@@ -166,25 +166,62 @@ public sealed partial class ReceiptWriteApiTests
             Assert.Equal(status, response.StatusCode);
             if (code is not null)
             {
-                var error = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
-                Assert.Equal(code, error["code"]!.GetValue<string>());
-                Assert.Equal(field, error["field"]!.GetValue<string>());
-                Assert.Null(error["latest"]);
+                await MasterConflictAssertions.AssertResponseAsync(response, code, field);
             }
             Assert.Equal(before, f.Snapshot());
         }
         var personRevision = (string)f.App.Database.Scalar($"SELECT revision FROM ledger_people WHERE id='{DbUuid(f.Other)}'")!;
         await Check($"/ledgers/{f.Ledger}/people/{f.Other}", new JsonObject { ["revision"] = personRevision, ["validTo"] = "2026-10-31" },
-            HttpStatusCode.Conflict, "person_period_conflict", "validTo");
+            HttpStatusCode.Conflict, "period_conflict", "validTo");
         personRevision = (string)f.App.Database.Scalar($"SELECT revision FROM ledger_people WHERE id='{DbUuid(f.Owner)}'")!;
         await Check($"/ledgers/{f.Ledger}/people/{f.Owner}", new JsonObject { ["revision"] = personRevision, ["validFrom"] = "2026-11-11" },
-            HttpStatusCode.Conflict, "person_period_conflict", "validFrom");
+            HttpStatusCode.Conflict, "period_conflict", "validFrom");
         var payRevision = (string)f.App.Database.Scalar($"SELECT revision FROM ledger_payment_methods WHERE id='{DbUuid(f.Payment)}'")!;
         await Check($"/ledgers/{f.Ledger}/payment-methods/{f.Payment}", new JsonObject { ["revision"] = payRevision, ["validTo"] = "2026-10-31" }, HttpStatusCode.Conflict, "period_conflict", "validTo");
         var catRevision = (string)f.App.Database.Scalar($"SELECT revision FROM ledger_categories WHERE id='{DbUuid(f.Category)}'")!;
         await Check($"/ledgers/{f.Ledger}/categories/{f.Category}", new JsonObject { ["revision"] = catRevision, ["incomeExpense"] = "Income" }, HttpStatusCode.BadRequest);
         await Check($"/ledgers/{f.Ledger}/categories/{f.Category}", new JsonObject { ["revision"] = catRevision, ["validTo"] = "2026-11-09" }, HttpStatusCode.Conflict, "period_conflict", "validTo");
         await Check($"/ledgers/{f.Ledger}/categories/{f.Category}", new JsonObject { ["revision"] = catRevision, ["validFrom"] = "2026-11-11" }, HttpStatusCode.Conflict, "period_conflict", "validFrom");
+    }
+
+    [Theory]
+    [InlineData("people", "ledger_people")]
+    [InlineData("categories", "ledger_categories")]
+    [InlineData("payment-methods", "ledger_payment_methods")]
+    public async Task ReferencedMasterDeletionAndPeriodChangeStillPreferStaleRevision(string collection, string table)
+    {
+        await using var f = await RecordApiFixture.Create();
+        await f.CreateReceipt(f.Input());
+        var target = collection switch
+        {
+            "people" => f.Other,
+            "categories" => f.Category,
+            _ => f.Payment
+        };
+        var route = $"/ledgers/{f.Ledger}/{collection}/{target}";
+        var revision = (string)f.App.Database.Scalar($"SELECT revision FROM {table} WHERE id='{DbUuid(target)}'")!;
+        var stale = Guid.NewGuid().ToString("N");
+        var before = f.Snapshot();
+
+        using var stalePatch = await f.Client.PatchAsJsonAsync(route, new { revision = stale, validTo = "2026-11-09" });
+        Assert.Equal(HttpStatusCode.Conflict, stalePatch.StatusCode);
+        var patchError = (await stalePatch.Content.ReadFromJsonAsync<JsonObject>())!;
+        Assert.Equal("revision_conflict", patchError["code"]!.GetValue<string>());
+        Assert.NotNull(patchError["latest"]);
+        Assert.Equal(before, f.Snapshot());
+
+        using var staleRequest = BusinessRequest.Create("DELETE", route, new { revision = stale });
+        using var staleDelete = await f.Client.SendAsync(staleRequest);
+        Assert.Equal(HttpStatusCode.Conflict, staleDelete.StatusCode);
+        var deleteError = (await staleDelete.Content.ReadFromJsonAsync<JsonObject>())!;
+        Assert.Equal("revision_conflict", deleteError["code"]!.GetValue<string>());
+        Assert.NotNull(deleteError["latest"]);
+        Assert.Equal(before, f.Snapshot());
+
+        using var request = BusinessRequest.Create("DELETE", route, new { revision });
+        using var response = await f.Client.SendAsync(request);
+        await MasterConflictAssertions.AssertResponseAsync(response, "referenced");
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Fact]
@@ -208,11 +245,7 @@ public sealed partial class ReceiptWriteApiTests
         f.App.Database.Execute($"UPDATE ledger_categories SET valid_to='2026-11-09', valid_from=NULL WHERE id='{category}'");
         before = f.Snapshot();
         using var conflict = await f.Client.PatchAsJsonAsync(route, new { revision, name = "名称変更" });
-        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
-        var error = (await conflict.Content.ReadFromJsonAsync<JsonObject>())!;
-        Assert.Equal("period_conflict", error["code"]!.GetValue<string>());
-        Assert.Equal("validTo", error["field"]!.GetValue<string>());
-        Assert.False(error.ContainsKey("latest"));
+        await MasterConflictAssertions.AssertResponseAsync(conflict, "period_conflict", "validTo");
         Assert.Equal(before, f.Snapshot());
 
         using var cleared = await f.Client.PatchAsJsonAsync(route, new { revision, validTo = (string?)null });

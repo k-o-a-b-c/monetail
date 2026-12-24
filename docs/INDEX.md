@@ -60,7 +60,7 @@ Windows版の操作とデータ保全を尊重し、Webでの業務入力より�
 | --- | --- | --- |
 | D | Domainの業務型・共通ルールの整備 | D-1〜D-5の共通処理を実装・接続。D-6・D-7はDomainのみ。[D-8の横断点検と保存文字列の整合修正を完了](https://github.com/k-o-a-b-c/monetail/pull/485)。残高・支払メモ・集計のAPI／画面への接続は後続 |
 | DI | API・Windowsの依存関係と寿命の整理 | DI-1は既存APIの標準登録・同一Scoped DbContextと実HTTPホスト／テスト構成を点検。DI-2・DI-3は[WindowsのWindow単位の合成・解放](architecture/winui.md#接続と認証)を実装 |
-| A | 業務API・DBの確定仕様への適合と内部構造整理 | A-1の業務応答圧縮・要求メディアタイプ・本文不要操作・429通知・実装済みDELETEのAPI／Windows接続・業務JSONの厳密読取と読取前の基本ロール確認を整備し、A-2の実装済み業務要求IDのヘッダー化・不一致再使用の422・業務保存先障害503・3マスタの同名／作成結果削除済み409のProblem Detailsを実装。[共通HTTPの残る差分](specs/api/implementation/http.md)は別途対応 |
+| A | 業務API・DBの確定仕様への適合と内部構造整理 | A-1の業務応答圧縮・要求メディアタイプ・本文不要操作・429通知・実装済みDELETEのAPI／Windows接続・業務JSONの厳密読取と読取前の基本ロール確認を整備し、A-2の実装済み業務要求IDのヘッダー化・不一致再使用の422・業務保存先障害503・3マスタの同名・作成結果削除済み・参照・期間競合409のProblem Detailsを実装。[共通HTTPの残る差分](specs/api/implementation/http.md)は別途対応 |
 | W | Windows Client・Presentation・WinUIの確定仕様への適合 | 後続（同時変更が必要なAPI契約はAで同期） |
 | F | 集計・分析、データ点検、未決定機能 | 詳細設計は後続 |
 | B | Web業務画面 | Windows業務画面の後続 |

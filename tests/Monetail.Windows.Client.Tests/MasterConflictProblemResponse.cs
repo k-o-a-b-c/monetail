@@ -7,7 +7,7 @@ public static class MasterConflictProblemResponse
 {
     private const string Prefix = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#";
     private static string Body(string code) =>
-        $$"""{"type":"{{Prefix}}{{code}}","title":"競合","status":409,"detail":"サーバー本文を表示しない","extension":{"items":["未知の項目"]}{{(code == "duplicate_name" ? ",\"field\":\"name\"" : "")}}}""";
+        $$"""{"type":"{{Prefix}}{{code}}","title":"競合","status":409,"detail":"サーバー本文を表示しない","extension":{"items":["未知の項目"]}{{(code == "duplicate_name" ? ",\"field\":\"name\"" : code == "period_conflict" ? ",\"field\":\"validFrom\"" : "")}}}""";
 
     internal static HttpResponseMessage Create(string code, string variant = "valid")
     {
@@ -27,6 +27,13 @@ public static class MasterConflictProblemResponse
             case "oldPerson": body = """{"code":"duplicate_person_name","field":"name"}"""; media = "application/json"; break;
             case "oldCategory": body = """{"code":"duplicate_category_name","field":"name"}"""; media = "application/json"; break;
             case "oldPayment": body = """{"code":"duplicate_payment_method_name","field":"name"}"""; media = "application/json"; break;
+            case "oldPersonReference": body = """{"code":"person_referenced"}"""; media = "application/json"; break;
+            case "oldCategoryReference": body = """{"code":"category_referenced"}"""; media = "application/json"; break;
+            case "oldPaymentReference": body = """{"code":"payment_method_referenced"}"""; media = "application/json"; break;
+            case "oldPersonPeriod": body = """{"code":"person_period_conflict","field":"validFrom"}"""; media = "application/json"; break;
+            case "oldCategoryPeriod": body = """{"code":"category_period_conflict","field":"validFrom"}"""; media = "application/json"; break;
+            case "oldPaymentPeriod": body = """{"code":"payment_method_period_conflict","field":"validFrom"}"""; media = "application/json"; break;
+            case "validTo": body = body.Replace("\"field\":\"validFrom\"", "\"field\":\"validTo\""); break;
             case "unknownLegacy": body = """{"code":"not_defined","field":"name"}"""; media = "application/json"; break;
             case "media": media = "application/json"; break;
             case "uri": body = body.Replace(Prefix + code, "https://example.org/#" + code); break;
@@ -37,8 +44,8 @@ public static class MasterConflictProblemResponse
             case "missingTitle": body = body.Replace("\"title\":\"競合\",", ""); break;
             case "nullDetail": body = body.Replace("\"サーバー本文を表示しない\"", "null"); break;
             case "extraField": body = body.Insert(body.Length - 1, ",\"field\":null"); break;
-            case "wrongField": body = body.Replace("\"field\":\"name\"", "\"field\":\"revision\""); break;
-            case "missingField": body = body.Replace(",\"field\":\"name\"", ""); break;
+            case "wrongField": body = body.Replace("\"field\":\"name\"", "\"field\":\"revision\"").Replace("\"field\":\"validFrom\"", "\"field\":\"revision\""); break;
+            case "missingField": body = body.Replace(",\"field\":\"name\"", "").Replace(",\"field\":\"validFrom\"", ""); break;
             case "latest": body = body.Insert(body.Length - 1, ",\"latest\":null"); break;
             case "errors": body = body.Insert(body.Length - 1, ",\"errors\":{\"name\":[\"不正\"]}"); break;
             case "permissions": body = body.Insert(body.Length - 1, ",\"permissions\":null"); break;
@@ -72,7 +79,7 @@ public static class MasterConflictProblemResponse
     {
         foreach (var status in new[] { 403, 404, 429 })
         {
-            foreach (var code in new[] { "duplicate_name", "created_result_deleted" })
+            foreach (var code in new[] { "duplicate_name", "created_result_deleted", "referenced", "period_conflict" })
             {
                 yield return [status, code, "valid"];
                 yield return [status, code, "old"];
@@ -80,26 +87,50 @@ public static class MasterConflictProblemResponse
             yield return [status, "duplicate_name", "oldPerson"];
             yield return [status, "duplicate_name", "oldCategory"];
             yield return [status, "duplicate_name", "oldPayment"];
+            yield return [status, "referenced", "oldPersonReference"];
+            yield return [status, "referenced", "oldCategoryReference"];
+            yield return [status, "referenced", "oldPaymentReference"];
+            yield return [status, "period_conflict", "oldPersonPeriod"];
+            yield return [status, "period_conflict", "oldCategoryPeriod"];
+            yield return [status, "period_conflict", "oldPaymentPeriod"];
         }
     }
 
     public static IEnumerable<object[]> InvalidCases()
     {
-        foreach (var code in new[] { "duplicate_name", "created_result_deleted" })
+        foreach (var code in new[] { "duplicate_name", "created_result_deleted", "referenced", "period_conflict" })
         {
             foreach (var kind in new[] { "empty", "html", "old", "oldWrongHttp", "oldPerson", "oldCategory", "oldPayment", "unknownLegacy", "media", "uri", "about", "status", "wrongHttp", "missingStatus", "missingTitle", "nullDetail", "latest", "errors", "permissions", "duplicateType", "nestedDuplicate", "unicode", "bom", "charset", "invalidUtf8" })
-                yield return ["create", code, kind, 0];
-            foreach (var operation in new[] { "list", "delete", "order" })
-                yield return [operation, code, "valid", 0];
+                yield return [code switch { "referenced" => "delete", "period_conflict" => "patch", _ => "create" }, code, kind, 0];
+            foreach (var operation in new[] { "list", "create", "patch", "delete", "order" })
+            {
+                var valid = code switch
+                {
+                    "duplicate_name" => operation is "create" or "patch",
+                    "created_result_deleted" => operation == "create",
+                    "referenced" => operation == "delete",
+                    _ => operation == "patch"
+                };
+                if (!valid)
+                    yield return [operation, code, "valid", 0];
+            }
         }
         yield return ["create", "duplicate_name", "wrongField", 0];
         yield return ["patch", "duplicate_name", "missingField", 0];
         yield return ["patch", "duplicate_name", "wrongHttp", 0];
         yield return ["patch", "duplicate_name", "oldWrongHttp", 0];
         yield return ["create", "created_result_deleted", "extraField", 0];
-        yield return ["patch", "created_result_deleted", "valid", 0];
+        yield return ["delete", "referenced", "extraField", 0];
+        yield return ["delete", "referenced", "oldPersonReference", 0];
+        yield return ["delete", "referenced", "oldCategoryReference", 0];
+        yield return ["delete", "referenced", "oldPaymentReference", 0];
+        yield return ["patch", "period_conflict", "missingField", 0];
+        yield return ["patch", "period_conflict", "wrongField", 0];
+        yield return ["patch", "period_conflict", "oldPersonPeriod", 0];
+        yield return ["patch", "period_conflict", "oldCategoryPeriod", 0];
+        yield return ["patch", "period_conflict", "oldPaymentPeriod", 0];
         foreach (var row in BoundaryMismatchCases())
-            foreach (var operation in new[] { "list", "create", "patch" })
+            foreach (var operation in new[] { "list", "create", "patch", "delete" })
                 yield return [operation, row[1], row[2], row[0]];
     }
 }
