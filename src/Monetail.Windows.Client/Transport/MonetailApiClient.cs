@@ -35,13 +35,15 @@ public sealed partial class MonetailApiClient : IDisposable
     }
 
     private enum MasterResource { People, Categories, PaymentMethods, Members }
+    private enum LedgerNotFound { Legacy, Accepted, Unexpected }
 
     private Task<byte[]> SendAsync(HttpMethod method, string path, string bearer,
         CancellationToken cancellationToken, HttpContent? body = null,
         Func<HttpStatusCode, byte[], Exception>? failure = null, Func<HttpStatusCode, string, string?, Exception>? problemFailure = null, Guid? idempotencyKey = null,
-        MasterResource? master = null, Func<JsonElement, Exception>? revisionConflict = null, bool invitationReplay = false) =>
+        MasterResource? master = null, Func<JsonElement, Exception>? revisionConflict = null, bool invitationReplay = false,
+        LedgerNotFound ledgerNotFound = LedgerNotFound.Legacy) =>
         SendResponseAsync(method, path, bearer, cancellationToken, ReadBoundedAsync, body, failure,
-            problemFailure: problemFailure, idempotencyKey: idempotencyKey, master: master, revisionConflict: revisionConflict, invitationReplay: invitationReplay);
+            problemFailure: problemFailure, idempotencyKey: idempotencyKey, master: master, revisionConflict: revisionConflict, invitationReplay: invitationReplay, ledgerNotFound: ledgerNotFound);
 
     // 送信/認証/エラー境界は共用し、成功本文の読取方式だけを選ぶ。既存APIは引き続き64KiB以内。
     private async Task<T> SendResponseAsync<T>(HttpMethod method, string path, string bearer,
@@ -50,7 +52,7 @@ public sealed partial class MonetailApiClient : IDisposable
         Func<HttpStatusCode, byte[], Exception>? failure = null,
         HttpStatusCode? successStatus = null, Func<HttpResponseMessage, CancellationToken, Task<Exception>>? readFailure = null,
         Func<Exception, Exception>? connectionFailure = null, Action<HttpResponseMessage>? validateSuccess = null, Guid? idempotencyKey = null, Func<HttpStatusCode, string, string?, Exception>? problemFailure = null,
-        MasterResource? master = null, bool cursorSent = false, Func<JsonElement, Exception>? revisionConflict = null, bool invitationReplay = false, bool ledgerPermissionRead = false)
+        MasterResource? master = null, bool cursorSent = false, Func<JsonElement, Exception>? revisionConflict = null, bool invitationReplay = false, LedgerNotFound ledgerNotFound = LedgerNotFound.Legacy)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(AuthenticationConnection.ConnectionTimeout);
@@ -72,7 +74,7 @@ public sealed partial class MonetailApiClient : IDisposable
             }
             if (readFailure is not null) throw await readFailure(response, timeout.Token);
             var bytes = await ReadBoundedAsync(response.Content, timeout.Token);
-            if (ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers, method, master, cursorSent: cursorSent, revisionConflict: revisionConflict, invitationReplay: invitationReplay, ledgerPermissionRead: ledgerPermissionRead) is { } problem)
+            if (ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers, method, master, cursorSent: cursorSent, revisionConflict: revisionConflict, invitationReplay: invitationReplay, ledgerNotFound: ledgerNotFound) is { } problem)
             {
                 if (response.StatusCode == HttpStatusCode.UnprocessableEntity && idempotencyKey is null)
                     throw new ApiConnectionException();
@@ -130,10 +132,12 @@ public sealed partial class MonetailApiClient : IDisposable
     }
 
     private static (string Code, string? Field)? ReadBusinessProblem(HttpStatusCode status, byte[] bytes, HttpContentHeaders headers,
-        HttpMethod method, MasterResource? master = null, bool cursorSent = false, Func<string, bool>? acceptsMasterField = null, Func<JsonElement, Exception>? revisionConflict = null, bool invitationReplay = false, bool ledgerPermissionRead = false)
+        HttpMethod method, MasterResource? master = null, bool cursorSent = false, Func<string, bool>? acceptsMasterField = null, Func<JsonElement, Exception>? revisionConflict = null, bool invitationReplay = false, LedgerNotFound ledgerNotFound = LedgerNotFound.Legacy)
     {
-        // 家計簿個別GETの404だけは参加解除の確定に使うため、境界404を業務拒否として扱わない。
-        var notFoundProblem = ledgerPermissionRead && status == HttpStatusCode.NotFound;
+        // 移行済み家計簿操作では境界404を業務拒否として扱わない。
+        if (ledgerNotFound == LedgerNotFound.Unexpected && status == HttpStatusCode.NotFound)
+            throw new ApiConnectionException();
+        var notFoundProblem = ledgerNotFound == LedgerNotFound.Accepted && status == HttpStatusCode.NotFound;
         var boundary = status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests;
         if (!boundary && status is not (HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity or HttpStatusCode.Conflict or HttpStatusCode.ServiceUnavailable))
             return null;
@@ -161,7 +165,8 @@ public sealed partial class MonetailApiClient : IDisposable
             var root = document.RootElement;
             var conflictCode = String(root, "code");
             var type = String(root, "type");
-            if (ledgerPermissionRead && !notFoundProblem && type == prefix + "not_found")
+            if (ledgerNotFound != LedgerNotFound.Legacy && !notFoundProblem &&
+                (type == prefix + "not_found" || string.IsNullOrWhiteSpace(type) && conflictCode == "not_found"))
                 throw new ApiConnectionException();
             // 本人の役割変更と除外はWindowsから送信しない。正常な業務拒否として採用できる操作はない。
             if (type is prefix + "self_role_change" or prefix + "self_exclusion" ||

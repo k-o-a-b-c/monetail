@@ -179,6 +179,34 @@ public partial class App
             Check(ReferenceEquals(CreationScreen(root), page) && name.Text == "送信前の家計簿名" && fixture.Creations.Count == 0,
                 "同じ本人への再認証で未送信の作成入力を復元し、自動作成しない");
         }
+        using (var fixture = new SyntheticConnection(saved: true) { CreationFailure = HttpStatusCode.NotFound })
+        {
+            var root = await OpenSyntheticWindow(fixture);
+            await StartSyntheticAsync();
+            var name = Find<TextBox>(root, "NewLedgerName");
+            name.Text = "未確認の作成要求";
+            var before = fixture.Requests.Count;
+            await InvokeAsync(() => Find<Button>(root, "CreateLedgerButton"));
+            await Wait(() => fixture.Creations.Count == 1 && Equals(TransferRuntime("busy"), false));
+            var draft = TransferRuntime("creationDraft");
+            Check(draft is not null && name.IsReadOnly && Equals(Find<Button>(root, "CreateLedgerButton").Content, "再試行") &&
+                fixture.Requests.Skip(before).SequenceEqual(new[] { "/ledgers" }),
+                "正規404でも初回作成の応答なら結果不明として元要求を保持する");
+            fixture.MalformedLedgerNotFound = true;
+            await InvokeAsync(() => Find<Button>(root, "CreateLedgerButton"));
+            await Wait(() => fixture.Creations.Count == 2 && Equals(TransferRuntime("busy"), false));
+            Check(ReferenceEquals(draft, TransferRuntime("creationDraft")) && name.Text == "未確認の作成要求" && name.IsReadOnly &&
+                fixture.Creations[0] == fixture.Creations[1] && fixture.Requests.Skip(before).SequenceEqual(new[] { "/ledgers", "/ledgers" }),
+                "再送時も不正404は元要求と入力を保持し所属一覧を自動取得しない");
+            fixture.MalformedLedgerNotFound = false;
+            fixture.ChoiceCount = 1;
+            await InvokeAsync(() => Find<Button>(root, "CreateLedgerButton"));
+            await Wait(() => fixture.Creations.Count == 3 && Equals(TransferRuntime("busy"), false));
+            Check(name.Text == "未確認の作成要求" && name.IsReadOnly && TransferRuntime("creationDraft") is null &&
+                fixture.Creations[1] == fixture.Creations[2] && Find<Button>(root, "CreateLedgerButton").Visibility == Visibility.Collapsed &&
+                fixture.Requests.Skip(before).SequenceEqual(new[] { "/ledgers", "/ledgers", "/ledgers", "/ledgers" }),
+                "正規再送404だけで要求を終了し所属一覧を1回確認する");
+        }
         foreach (var (terminalStatus, wasUnknown) in new[] {
             (HttpStatusCode.NotFound, true), (HttpStatusCode.UnprocessableEntity, true), (HttpStatusCode.UnprocessableEntity, false) })
         {
