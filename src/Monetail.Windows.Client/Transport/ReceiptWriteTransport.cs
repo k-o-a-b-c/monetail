@@ -52,6 +52,9 @@ public sealed partial class MonetailApiClient
     {
         if (response.StatusCode == HttpStatusCode.Conflict)
         {
+            // 旧版競合の大きな latest は逐次読む。Problem Details を旧形式としては受理しない。
+            if (string.Equals(response.Content.Headers.ContentType?.MediaType, "application/problem+json", StringComparison.OrdinalIgnoreCase))
+                throw new ApiConnectionException();
             var error = await ReceiptJson.ReadAsync<ReceiptConflictPayload>(response.Content, token);
             if (error.Code == "revision_conflict" && receiptId is Guid id && error.Latest is not null)
                 return new ReceiptRequestException(response.StatusCode, error.Code, error.Field, latestReceipt: ValidateReceipt(error.Latest, id));

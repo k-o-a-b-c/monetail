@@ -11,6 +11,18 @@ namespace Monetail.Windows.Client.Tests;
 
 public sealed partial class TransfersClientTests
 {
+    [Theory]
+    [InlineData("list", "invalid_input")]
+    [InlineData("detail", "invalid_cursor")]
+    [InlineData("suggestions", "invalid_cursor")]
+    public async Task UnmigratedCursorCannotValidateOtherResponses(string operation, string code)
+    {
+        using var f = new Fixture(_ => Json(new { code, field = "cursor" }, HttpStatusCode.BadRequest));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => Read(f, operation));
+        Assert.Single(f.Requests);
+        Assert.NotNull(f.Store.Current);
+    }
+
     [Fact]
     public async Task Empty503IsNotAConfirmedBusinessStoreFailure()
     {

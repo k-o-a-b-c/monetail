@@ -13,6 +13,26 @@ namespace Monetail.Windows.Client.Tests;
 public sealed partial class ReceiptsClientTests
 {
     [Theory]
+    [InlineData(ReceiptWriteOperation.Create, "empty")] [InlineData(ReceiptWriteOperation.Update, "legacy")]
+    [InlineData(ReceiptWriteOperation.Create, "master_changed")] [InlineData(ReceiptWriteOperation.Delete, "master_changed")]
+    public async Task UnconfirmedInputDoesNotRetryOrChangeTheOriginalRequest(ReceiptWriteOperation operation, string variant)
+    {
+        using var f = new WriteFixture((_, _) => Task.FromResult(variant == "empty"
+            ? new HttpResponseMessage(HttpStatusCode.BadRequest)
+            : Json(new { code = "invalid_input", reason = variant == "master_changed" ? variant : null, field = "name" }, HttpStatusCode.BadRequest)));
+        var request = WriteRequest(operation);
+        var failure = await Assert.ThrowsAsync<ReceiptWriteUncertainException>(() => Write(f, request));
+        Assert.Equal(ReceiptWriteFailureKind.InvalidResponse, failure.Kind);
+        var first = Assert.Single(f.Requests);
+        Assert.Equal($"\"{request.RequestId:D}\"", first.Key);
+        Assert.NotNull(f.Store.Current);
+        // 明示再試行にも同じ要求ID・本文・対象・認証を使う。
+        await Assert.ThrowsAsync<ReceiptWriteUncertainException>(() => Write(f, request));
+        Assert.Equal(2, f.Requests.Count);
+        Assert.Equal(first, f.Requests[1]);
+    }
+
+    [Theory]
     [InlineData(409, "duplicate_name", "valid")] [InlineData(409, "created_result_deleted", "valid")]
     [InlineData(409, "duplicate_name", "old")] [InlineData(409, "created_result_deleted", "old")]
     [InlineData(409, "referenced", "valid")] [InlineData(409, "period_conflict", "valid")]
@@ -60,6 +80,7 @@ public sealed partial class ReceiptsClientTests
     [InlineData("missing-latest")] [InlineData("null-latest")] [InlineData("other-receipt")] [InlineData("missing-null-field")]
     [InlineData("offset-time")] [InlineData("bad-guid")] [InlineData("numeric-decimal")] [InlineData("decimal-precision")]
     [InlineData("duplicate-detail")] [InlineData("null-people")] [InlineData("extra-property")] [InlineData("unknown-code")]
+    [InlineData("input-type")] [InlineData("problem-media")]
     public async Task MalformedConflictCannotBecomeAdoptableLatest(string invalid)
     {
         var latest = JsonSerializer.SerializeToNode(Detail())!.AsObject(); var payload = LedgerConflictBody("revision_conflict", latest);
@@ -78,8 +99,15 @@ public sealed partial class ReceiptsClientTests
             case "null-people": row["personIds"] = null; break;
             case "extra-property": latest["totalAmount"] = 100; break;
             case "unknown-code": payload["code"] = "unknown"; break;
+            case "input-type": payload["type"] = InputProblemResponse.Type; break;
         }
-        using var f = new WriteFixture((_, _) => Task.FromResult(Json(payload, HttpStatusCode.Conflict)));
+        using var f = new WriteFixture((_, _) =>
+        {
+            var response = Json(payload, HttpStatusCode.Conflict);
+            if (invalid == "problem-media")
+                response.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/problem+json");
+            return Task.FromResult(response);
+        });
         var error = await Assert.ThrowsAsync<ReceiptWriteUncertainException>(() => Write(f, WriteRequest(ReceiptWriteOperation.Update)));
         Assert.Equal(ReceiptWriteFailureKind.InvalidResponse, error.Kind); Assert.Single(f.Requests); Assert.DoesNotContain("latest", error.Message);
     }

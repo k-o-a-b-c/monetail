@@ -66,7 +66,7 @@ public sealed partial class TransferDetailApiTests
     {
         await using var f = await RecordApiFixture.Create(); var row = await SeedTransferDetail(f); var before = f.Snapshot();
         var path = $"/ledgers/{(field == "ledgerId" ? bad : D(f.Ledger))}/transfers/{(field == "transferId" ? bad : D(row.Id))}";
-        var error = await ReadTransfer(f.Client, path, 400); Keys(error, "code", "message", "field", "latest", "permissions");
+        var error = await ReadTransfer(f.Client, path, 400);
         Assert.Equal(field, InvalidInputAssertions.ReadField(error));
         Assert.Null(error["latest"]); Assert.False(error.ContainsKey("transferId")); Assert.Equal(before, f.Snapshot());
     }

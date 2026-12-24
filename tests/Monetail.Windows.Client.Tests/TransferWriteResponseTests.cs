@@ -12,6 +12,26 @@ namespace Monetail.Windows.Client.Tests;
 public sealed partial class TransfersClientTests
 {
     [Theory]
+    [InlineData(TransferWriteOperation.Create, "empty")] [InlineData(TransferWriteOperation.Update, "legacy")]
+    [InlineData(TransferWriteOperation.Update, "master_changed")]
+    public async Task UnconfirmedInputDoesNotRetryOrChangeTheOriginalRequest(TransferWriteOperation operation, string variant)
+    {
+        using var f = new TransferWriteFixture((_, _) => Task.FromResult(variant == "empty"
+            ? new HttpResponseMessage(HttpStatusCode.BadRequest)
+            : Json(new { code = "invalid_input", reason = variant == "master_changed" ? variant : null, field = "name" }, HttpStatusCode.BadRequest)));
+        var request = TransferRequest(operation);
+        var failure = await Assert.ThrowsAsync<TransferWriteUncertainException>(() => TransferWrite(f, request));
+        Assert.Equal(TransferWriteFailureKind.InvalidResponse, failure.Kind);
+        var first = Assert.Single(f.Requests);
+        Assert.Equal($"\"{request.RequestId:D}\"", first.Key);
+        Assert.NotNull(f.Store.Current);
+        // 明示再試行にも同じ要求ID・本文・対象・認証を使う。
+        await Assert.ThrowsAsync<TransferWriteUncertainException>(() => TransferWrite(f, request));
+        Assert.Equal(2, f.Requests.Count);
+        Assert.Equal(first, f.Requests[1]);
+    }
+
+    [Theory]
     [InlineData(409, "duplicate_name", "valid")] [InlineData(409, "created_result_deleted", "valid")]
     [InlineData(409, "duplicate_name", "old")] [InlineData(409, "created_result_deleted", "old")]
     [InlineData(409, "referenced", "valid")] [InlineData(409, "period_conflict", "valid")]
