@@ -15,6 +15,8 @@ public sealed partial class ReceiptsClientTests
     [Theory]
     [InlineData(409, "duplicate_name", "valid")] [InlineData(409, "created_result_deleted", "valid")]
     [InlineData(409, "duplicate_name", "old")] [InlineData(409, "created_result_deleted", "old")]
+    [InlineData(409, "referenced", "valid")] [InlineData(409, "period_conflict", "valid")]
+    [InlineData(409, "referenced", "old")] [InlineData(409, "period_conflict", "old")]
     [MemberData(nameof(MasterConflictProblemResponse.BoundaryMismatchCases), MemberType = typeof(MasterConflictProblemResponse))]
     public async Task ReceiptWriteDoesNotRecognizeMasterConflictProblem(int status, string code, string variant)
     {

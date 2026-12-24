@@ -321,7 +321,8 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
                 HttpStatusCode.TooManyRequests => "操作回数の上限に達しました。しばらく待って再試行してください。",
                 _ => error.Code switch
                 {
-                    "person_referenced" => "参照が残っているため削除できません。参加者との対応など、人物の使用箇所を確認してください。",
+                    "referenced" when error.StatusCode == HttpStatusCode.Conflict => "参照が残っているため削除できません。参加者との対応など、人物の使用箇所を確認してください。",
+                    "period_conflict" when error.StatusCode == HttpStatusCode.Conflict => "既存の記録が期間外になるため変更できません。",
                     "duplicate_name" when error.StatusCode == HttpStatusCode.Conflict => "同じ名前の人物が登録されています。",
                     "created_result_deleted" when error.StatusCode == HttpStatusCode.Conflict => "作成した人物は削除されています。",
                     "request_conflict" => "この登録操作を続けられません。キャンセルして、追加し直してください。",

@@ -37,9 +37,9 @@ public sealed partial class MonetailApiClient : IDisposable
     private Task<byte[]> SendAsync(HttpMethod method, string path, string bearer,
         CancellationToken cancellationToken, HttpContent? body = null,
         Func<HttpStatusCode, byte[], Exception>? failure = null, Func<HttpStatusCode, string, string?, Exception>? problemFailure = null, Guid? idempotencyKey = null,
-        string[]? legacyMasterConflicts = null) =>
+        bool masterConflicts = false) =>
         SendResponseAsync(method, path, bearer, cancellationToken, ReadBoundedAsync, body, failure,
-            problemFailure: problemFailure, idempotencyKey: idempotencyKey, legacyMasterConflicts: legacyMasterConflicts);
+            problemFailure: problemFailure, idempotencyKey: idempotencyKey, masterConflicts: masterConflicts);
 
     // 送信/認証/エラー境界は共用し、成功本文の読取方式だけを選ぶ。既存APIは引き続き64KiB以内。
     private async Task<T> SendResponseAsync<T>(HttpMethod method, string path, string bearer,
@@ -48,7 +48,7 @@ public sealed partial class MonetailApiClient : IDisposable
         Func<HttpStatusCode, byte[], Exception>? failure = null,
         HttpStatusCode? successStatus = null, Func<HttpResponseMessage, CancellationToken, Task<Exception>>? readFailure = null,
         Func<Exception, Exception>? connectionFailure = null, Action<HttpResponseMessage>? validateSuccess = null, Guid? idempotencyKey = null, Func<HttpStatusCode, string, string?, Exception>? problemFailure = null,
-        string[]? legacyMasterConflicts = null)
+        bool masterConflicts = false)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(AuthenticationConnection.ConnectionTimeout);
@@ -72,9 +72,9 @@ public sealed partial class MonetailApiClient : IDisposable
             var bytes = await ReadBoundedAsync(response.Content, timeout.Token);
             if ((response.StatusCode is HttpStatusCode.ServiceUnavailable or HttpStatusCode.Conflict or
                     HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests ||
-                response.StatusCode == HttpStatusCode.BadRequest && legacyMasterConflicts is not null ||
+                response.StatusCode == HttpStatusCode.BadRequest && masterConflicts ||
                 (method == HttpMethod.Delete || idempotencyKey is not null) && problemFailure is not null) &&
-                ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers, method, legacyMasterConflicts) is { } problem)
+                ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers, method, masterConflicts) is { } problem)
             {
                 if (response.StatusCode == HttpStatusCode.UnprocessableEntity && idempotencyKey is null)
                     throw new ApiConnectionException();
@@ -132,14 +132,14 @@ public sealed partial class MonetailApiClient : IDisposable
     }
 
     private static (string Code, string? Field)? ReadBusinessProblem(HttpStatusCode status, byte[] bytes, HttpContentHeaders headers,
-        HttpMethod? method = null, string[]? legacyMasterConflicts = null)
+        HttpMethod? method = null, bool masterConflicts = false)
     {
         var boundary = status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests;
         if (!boundary && status is not (HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity or HttpStatusCode.Conflict or HttpStatusCode.ServiceUnavailable))
             return null;
         if (bytes.Length == 0)
         {
-            if (status == HttpStatusCode.ServiceUnavailable || status == HttpStatusCode.Conflict && legacyMasterConflicts is not null)
+            if (status == HttpStatusCode.ServiceUnavailable || status == HttpStatusCode.Conflict && masterConflicts)
                 throw new ApiConnectionException();
             return null;
         }
@@ -158,9 +158,16 @@ public sealed partial class MonetailApiClient : IDisposable
             var root = document.RootElement;
             var conflictCode = String(root, "code");
             var type = String(root, "type");
+            var masterCode = type switch
+            {
+                prefix + "duplicate_name" => "duplicate_name",
+                prefix + "created_result_deleted" => "created_result_deleted",
+                prefix + "referenced" => "referenced",
+                prefix + "period_conflict" => "period_conflict",
+                _ => null
+            };
             if (status != HttpStatusCode.Conflict &&
-                (!root.TryGetProperty("type", out _) && IsMasterConflictCode(conflictCode) ||
-                 type == prefix + "duplicate_name" || type == prefix + "created_result_deleted"))
+                (!root.TryGetProperty("type", out _) && IsMasterConflictCode(conflictCode) || masterCode is not null))
                 throw new ApiConnectionException();
             if (boundary)
             {
@@ -171,24 +178,31 @@ public sealed partial class MonetailApiClient : IDisposable
             }
             if (status == HttpStatusCode.Conflict)
             {
-                if (type != prefix + "duplicate_name" && type != prefix + "created_result_deleted")
+                if (masterCode is null)
                 {
                     // 旧409のうち、移行対象外の既知業務エラーだけを従来の処理へ渡す。
                     if (isProblemMedia || root.TryGetProperty("type", out _) ||
                         conflictCode == "request_conflict" || IsMasterConflictCode(conflictCode) ||
-                        legacyMasterConflicts is not null && (conflictCode is null || !legacyMasterConflicts.Contains(conflictCode)))
+                        masterConflicts && conflictCode != "revision_conflict")
                         throw new ApiConnectionException();
                     return null;
                 }
-                if (legacyMasterConflicts is null ||
-                    (type == prefix + "duplicate_name" ? method != HttpMethod.Post && method != HttpMethod.Patch : method != HttpMethod.Post))
+                var validOperation = masterCode switch
+                {
+                    "duplicate_name" => method == HttpMethod.Post || method == HttpMethod.Patch,
+                    "created_result_deleted" => method == HttpMethod.Post,
+                    "referenced" => method == HttpMethod.Delete,
+                    "period_conflict" => method == HttpMethod.Patch,
+                    _ => false
+                };
+                if (!masterConflicts || !validOperation)
                     throw new ApiConnectionException();
             }
             var code = status switch
             {
                 HttpStatusCode.ServiceUnavailable => "store_unavailable",
                 HttpStatusCode.UnprocessableEntity => "request_conflict",
-                HttpStatusCode.Conflict => type == prefix + "duplicate_name" ? "duplicate_name" : "created_result_deleted",
+                HttpStatusCode.Conflict => masterCode!,
                 _ => "invalid_input"
             };
             var matchingType = String(root, "type") == prefix + code;
@@ -197,9 +211,15 @@ public sealed partial class MonetailApiClient : IDisposable
                 if (status is HttpStatusCode.UnprocessableEntity or HttpStatusCode.ServiceUnavailable || isProblemMedia || root.TryGetProperty("type", out _)) throw new ApiConnectionException();
                 return null;
             }
+            var problemField = String(root, "field");
+            var validField = code switch
+            {
+                "duplicate_name" => problemField == "name",
+                "period_conflict" => problemField is "validFrom" or "validTo",
+                _ => !root.TryGetProperty("field", out _)
+            };
             if (!isProblemMedia ||
-                String(root, "title") is null || String(root, "detail") is null ||
-                (code == "duplicate_name" ? String(root, "field") != "name" : root.TryGetProperty("field", out _)) ||
+                String(root, "title") is null || String(root, "detail") is null || !validField ||
                 root.TryGetProperty("latest", out _) ||
                 !root.TryGetProperty("status", out var value) || value.ValueKind != JsonValueKind.Number ||
                 !value.TryGetInt32(out var number) || number != (int)status)
@@ -208,7 +228,7 @@ public sealed partial class MonetailApiClient : IDisposable
             if (status is HttpStatusCode.UnprocessableEntity or HttpStatusCode.ServiceUnavailable or HttpStatusCode.Conflict)
             {
                 if (root.TryGetProperty("errors", out _) || root.TryGetProperty("permissions", out _)) throw new ApiConnectionException();
-                return (code, code == "duplicate_name" ? "name" : null);
+                return (code, problemField);
             }
             if (!root.TryGetProperty("errors", out var errors) || errors.ValueKind != JsonValueKind.Object)
                 throw new ApiConnectionException();
@@ -229,8 +249,9 @@ public sealed partial class MonetailApiClient : IDisposable
         }
 
         static bool IsMasterConflictCode(string? code) =>
-            code is "duplicate_name" or "created_result_deleted" or
-                "duplicate_person_name" or "duplicate_category_name" or "duplicate_payment_method_name";
+            code is "duplicate_name" or "created_result_deleted" or "referenced" or "period_conflict" or
+                "duplicate_person_name" or "duplicate_category_name" or "duplicate_payment_method_name" or
+                "person_referenced" or "category_referenced" or "payment_method_referenced" or "person_period_conflict";
 
         JsonDocument? ReadDocument()
         {

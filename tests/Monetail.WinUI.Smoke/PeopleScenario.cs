@@ -310,7 +310,13 @@ public partial class App
                 return Json(new { code = "revision_conflict", latest = people[position] }, HttpStatusCode.Conflict);
             if (request.Method == HttpMethod.Delete)
             {
-                if (target == mine) return Json(new { code = "person_referenced" }, HttpStatusCode.Conflict);
+                if (target == mine)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.Conflict)
+                    {
+                        Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#referenced","title":"参照が残っています。","status":409,"detail":"参照箇所を確認してください。"}""", System.Text.Encoding.UTF8, "application/problem+json")
+                    };
+                }
                 people.RemoveAt(position);
                 orderRevision = Guid.NewGuid();
                 if (LoseDeleteResponse) { LoseDeleteResponse = false; return new(HttpStatusCode.ServiceUnavailable); }
