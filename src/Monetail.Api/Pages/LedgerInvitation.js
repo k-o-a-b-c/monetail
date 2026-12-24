@@ -74,11 +74,8 @@ async function unavailable(response) {
         return ["invitation_used", "invitation_revoked", "invitation_expired"].find(code => type === problemBase + code);
     }
     if (response.status === 404) {
-        // invitation_invalidの標準化までは、現行の業務エラー形式だけを受け入れる。
-        const result = await readJson(response, "application/json");
-        if (result.code === "invitation_invalid" && typeof result.message === "string" &&
-            result.field === null && result.latest === null && result.permissions === null &&
-            !["type", "title", "status", "detail", "errors"].some(key => Object.hasOwn(result, key))) return result.code;
+        const type = await readProblem(response, 404);
+        if (type === problemBase + "invitation_invalid") return "invitation_invalid";
     }
 }
 function showUnavailable(code) {

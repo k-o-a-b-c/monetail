@@ -199,6 +199,7 @@ public sealed class LedgerClientTests
     [InlineData("empty")]
     [InlineData("html")]
     [InlineData("old")]
+    [InlineData("invitationInvalid")]
     [InlineData("wrongType")]
     [InlineData("wrongStatus")]
     [InlineData("wrongMedia")]
@@ -288,6 +289,7 @@ public sealed class LedgerClientTests
         {
             case "wrongStatus": body["status"] = 409; break;
             case "wrongType": body["type"] = "urn:not_found"; break;
+            case "invitationInvalid": body["type"] = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invitation_invalid"; break;
             case "missingType": body.Remove("type"); break;
             case "missingStatus": body.Remove("status"); break;
             case "wrongMedia": case "charset": case "429": case "403": break;
@@ -306,7 +308,7 @@ public sealed class LedgerClientTests
             Content = JsonContent.Create(new
             {
                 type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#not_found",
-                title = "不存在", detail = "確認できません。", status = 404, extension = new { extra = 1 }
+                title = "不存在", detail = "確認できません。", status = 404, extension = new { extra = 1 }, code = "invitation_invalid"
             }, mediaType: new("application/problem+json"))
         }
         : new(status);
