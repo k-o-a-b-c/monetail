@@ -74,7 +74,9 @@ public sealed partial class TransferUpdateApiTests
             _ => $"UPDATE ledger_people SET valid_to='2026-11-09' WHERE id='{DbUuid(f.Owner)}'"
         };
         f.App.Database.Execute($"CREATE TRIGGER mutate_transfer AFTER INSERT ON operation_requests WHEN NEW.operation_type='transfer.update' BEGIN {sql}; END"); var before = f.Snapshot();
-        var error = await TransferUpdateError(f, path, input, status); Assert.Null(error["latest"]); Assert.Equal(before, f.Snapshot());
+        var error = await TransferUpdateError(f, path, input, status);
+        if (status == 400) MasterChangeAssertions.Field(error, change == "payment-to" ? "toPaymentMethodId" : "fromPaymentMethodId");
+        Assert.Null(error["latest"]); Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]

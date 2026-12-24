@@ -251,6 +251,60 @@ public sealed class RecordEditorLifecycleTests
     }
 
     [Theory]
+    [InlineData(false, "fromPaymentMethodId")] [InlineData(false, "toPaymentMethodId")]
+    [InlineData(true, "fromPaymentMethodId")] [InlineData(true, "toPaymentMethodId")]
+    public async Task MasterChangeRefreshesOnlyRelatedMastersAndNeverReplaysTheWrite(bool previouslyUnknown, string field)
+    {
+        using var f = new Fixture();
+        var model = f.Transfer();
+        model.Editor.Draft.Name = "修正前の入力";
+        model.PrepareWrite(f.Context.LedgerId, model.PrepareSave(false));
+        var original = Assert.IsType<TransferWriteRequest>(model.PendingRequest);
+        var snapshot = model.PendingSnapshot;
+        if (previouslyUnknown)
+        {
+            f.Write = _ => throw new HttpRequestException("応答なし");
+            Assert.False((await model.SendPendingAsync()).RefreshMasters);
+            Assert.True(model.HasUnknownWrite);
+        }
+        f.Write = _ => new(HttpStatusCode.BadRequest)
+        {
+            Content = JsonContent.Create(new { type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#master_changed",
+                status = 400, title = "マスタ変更", detail = "参照を確認してください。", field },
+                new System.Net.Http.Headers.MediaTypeHeaderValue("application/problem+json"))
+        };
+        var refusal = await model.SendPendingAsync();
+        Assert.Equal(field, refusal.Field); Assert.True(refusal.RefreshMasters);
+        Assert.True(model.RecoveryBlocked); Assert.Empty(f.Reads);
+        f.FailMasters = true;
+        Assert.False(await model.LoadRecoveryMastersAsync(default));
+        Assert.True(model.IsFrozen); Assert.False(model.CanSave); Assert.True(model.CanRetryMasters);
+        Assert.False(model.CanRetryPendingWrite);
+        f.FailMasters = false;
+        Assert.True(await model.LoadRecoveryMastersAsync(default));
+        Assert.False(model.RecoveryBlocked); Assert.False(model.NeedsChangedMasterRecovery);
+        Assert.Equal("修正前の入力", model.Editor.Draft.Name);
+        Assert.Equal(f.From, model.Editor.Draft.From.PaymentMethodId); Assert.Equal(f.To, model.Editor.Draft.To.PaymentMethodId);
+        Assert.Equal(0, f.PermissionReads);
+        Assert.Equal(new[] { "people", "people", "payment-methods" }, f.Reads.Select(path => path.Split('/')[^1]));
+        Assert.Equal(previouslyUnknown ? 2 : 1, f.Writes.Count);
+        if (previouslyUnknown)
+        {
+            Assert.Same(original, model.PendingRequest); Assert.Same(snapshot, model.PendingSnapshot);
+            Assert.True(model.HasUnknownWrite); Assert.True(model.CanRetryPendingWrite);
+            f.Write = _ => new(HttpStatusCode.NoContent);
+            Assert.Same(original, (await model.SendPendingAsync()).Completion!.Request);
+            Assert.All(f.Writes, write => Assert.Equal(f.Writes[0], write));
+        }
+        else
+        {
+            Assert.False(model.IsFrozen); Assert.Null(model.PendingRequest);
+            model.PrepareWrite(f.Context.LedgerId, model.PrepareSave(false));
+            Assert.NotEqual(original.RequestId, model.PendingRequest!.RequestId);
+        }
+    }
+
+    [Theory]
     [InlineData("Admin")]
     [InlineData("Viewer")]
     public async Task TransferAutofillDenialRefreshesAccessWithoutResendingOrLosingDraft(string role)

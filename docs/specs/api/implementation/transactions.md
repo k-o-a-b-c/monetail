@@ -4,9 +4,9 @@
 
 ## 現行実装の概要
 
-- **レシート**：一覧・詳細・書込・保存行focus、計算／検証・メモ正規化は実装済み。UUID・業務エラー・存在しないマスタID・未知／重複JSONキーの応答、所在地のNULL正規化・品名の空文字拒否・全階層のメモの100 UTF-16コード単位制限・税設定のAPI文字列列挙値への統一・月指定全件取得とfocus廃止、仮登録フラグ、Clientの権限再取得は未対応。保存用フリーテキストの共通契約への切替も未対応（DEC-383）。
+- **レシート**：一覧・詳細・書込・保存行focus、計算／検証・メモ正規化は実装済み。UUID・残る業務エラー・未知／重複JSONキーの応答、所在地のNULL正規化・品名の空文字拒否・全階層のメモの100 UTF-16コード単位制限・税設定のAPI文字列列挙値への統一・月指定全件取得とfocus廃止、仮登録フラグ、Clientの権限再取得は未対応。保存用フリーテキストの共通契約への切替も未対応（DEC-383）。
 - **レシート履歴候補・自動補完**：2 GETの処理は実装済み。URLのreceipts配下への変更、UUID・エラー形式・補完の空店名拒否・検索文字数制限の廃止・空候補除外・所在地追加・補完履歴の選定変更・補完の取引日クエリ廃止とClient整合が未対応
-- **振替**：5操作を実装済み。UUID・業務エラー・再送・検証順・月全件取得・保存行復帰・マスタ不整合・検索用正規化の確定契約への切替が未対応。保存用フリーテキストの共通契約への切替も未対応（DEC-383）。
+- **振替**：5操作を実装済み。UUID・業務エラー・再送・検証順・月全件取得・保存行復帰・検索用正規化の確定契約への切替が未対応。保存用フリーテキストの共通契約への切替も未対応（DEC-383）。
 - **振替履歴**：名称候補・自動補完GETを実装済み。URL・検索語制限・検索用正規化・UUID・業務エラー・本人所有最新履歴の取得・Client期間判定への切替が未対応。
 
 ## 実装差分・検証事項
@@ -22,7 +22,8 @@
 - DEC-371・374の仮登録フラグは未実装。[レシートAPI](../features/receipts.md)・[DB](../../db/features/receipts.md)・[画面](../../winui/features/receipts.md)に従い、親の列とCHECK、POST／PUTの必須真偽値、一覧／詳細／409のlatest、Clientのモデル・送受信・編集状態・一覧表示を整合させる。欠落・null・型不正の400（`errors` のキーは `isProvisional`）、true／falseの往復、フラグだけの変更時の更新版更新・同値PUTの版保持、同一再送と異なるフラグによる422 `request_conflict`、通常登録と同じ認可・入力検証・金額計算・集計対象・原子性、履歴候補・自動補完への包含、流用登録で現在の編集値の仮登録状態をPOSTに反映することを検証する。既存DBと成功再送記録の互換性は実装前に確認し、必要なデータ是正は別途承認を得る。Migrationや既存DBの自動更新は行わない。仮登録の絞り込みおよび要確認一覧（仮登録、対象人物0人の明細を含むレシート等の抽出）は後続開発とし、今回のクエリ・専用API・警告専用フラグ／テーブルは追加しない。
 
 - レシート／履歴APIのパス・本文・クエリのUUIDを共通契約に、応答とLocationを共通UUID契約に揃える。現行 `ReceiptPayload.cs`・`ReceiptEndpoints.cs`・`ReceiptHistoryEndpoints.cs`・`ReceiptListQuery.cs` 等はD形式を使用し、不正パスを400とする。Clientの送受信も整合させる。全桁ゼロの本文／クエリは400、パスは通常の認可・存在確認。DB形式は[共通DB仕様](../../db/common.md#uuidの保存)に従い、生成UUID版は維持。
-- 業務エラー・503のProblem Details、未知・重複JSONキーの項目特定なし、入力エラーの `errors` の配列パスを検証する。現行の `permissions` と `reason` をレシート／履歴APIの契約から除き、PUTのマスタ不整合は400 master_changedへ変更する。Clientの403／404時の家計簿個別GET、入力保持・保存不可、[DEC-376のfield別マスタ再取得](../../winui/features/receipts.md#マスタ不整合による保存拒否)を整合させる。全対象fieldで該当マスタだけを再取得すること（paymentMethodIdは支払方法・人物の両方）、入力保持・自動保存なし、再取得失敗時の読み取り専用・明示再試行・成功後の編集復帰を検証する。現行の参照マスタ不存在404を400 invalid_inputへ変更（`errors` のキーは入力パス）。他家計簿の有無を漏らさず、対象レシート・既存子IDの不存在404は維持。 DEC-373に従い、全階層（段階4）の未知・重複JSONキーは項目の特定不要、定義済み項目の型不正・必須キー欠落は具体的な項目パスとする。関連テストで検証する。
+- レシートのPOST／PUTの入力参照先不存在（他家計簿も同じ応答）は400 `invalid_input` と入力パス。対象レシート・既存子IDの不存在は404を維持する。PUTでは保存済みの日付部分・該当参照／設定が変わらず、現マスタとの不整合を確認できたときだけ400 `master_changed` と `field` を返す。Windows Clientは送信済み入力の対象fieldを検証する。旧 `reason` 形式は受理しない。
+- レシート画面の全体保存は未接続。[DEC-376のfield別マスタ再取得](../../winui/features/receipts.md#マスタ不整合による保存拒否)（支払方法は人物も対象）・入力保持・自動保存なし・失敗時の読み取り専用と明示再試行・編集復帰は全体保存と合わせて実装する。403／404の権限復帰、旧409と全階層の未知／重複キーの取扱いはそれぞれの台帳で追跡する。
 - DEC-370に従い、月指定の一覧GETは件数制限なし・`nextCursor=null`、全期間は従来の100件カーソル取得とする。月指定での `cursor` は400 `invalid_input`（`errors` のキーは `cursor`）、廃止した `focusReceiptId` も未知クエリとして400とする。`ReceiptListQuery.cs`・`ReceiptListManagement.cs` のレシート専用focus分岐・SQLを除き、Clientのクエリ・応答検証（100件上限は全期間のみ）・保存行探索・focusの404復帰／先頭復帰UIを整理する。DEC-377に従い、保存成功後は取引月へ切り替え、不一致の人物・支払方法・店名条件だけ解除して月全件を取得し、対象IDを選択・表示する。一致条件の保持、共通キーワード解除時の振替側との同期、全期間から月指定への切替、失敗・競合・取消・結果不明時の条件保持を検証する。振替の月指定・保存行復帰の切替は下記の振替API差分を参照。月指定0件・100件超・300件超・64KiB超の応答、月境界、複合検索・同日時順、全期間の後続／不正カーソル、月指定のcursor拒否、保存行の選択・中断復帰・古い応答の破棄を検証する。月指定の件数・通信量の実測とClientの応答サイズ制限を確認し、追加の業務件数上限は設けない。
 - DEC-369に従い、税設定のAPIの値を文字列列挙値 `Inclusive`／`Exclusive`・`Floor`／`HalfUp` に統一する。書込・詳細・競合・自動補完応答のHTTP表現を整合させる。工程D-1でCLRの税設定・周期・費用区分・発生区分をDomainのenumに揃えた。現行のHTTP数値／文字列、DEC-493に沿ったSQLiteのTEXTとCHECK、再送指紋を維持した。JSON数値・null・型不正は入力表現の検証で拒否し、文字列の未定義値は列挙値の業務検証で拒否し、大小文字違いは共通列挙値契約（DEC-443）に従い同値とする。自動補完の履歴なしのnullは維持する。4組の設定の往復・エラー優先順位・同値更新・再送・旧VBとの計算照合を検証し、計算式・期待金額は変更しない。旧Windows版は変更しない。既存新版DBの値変換と成功記録のハッシュ互換性は実装前に照合し、必要なデータ是正は別途確認する。正式リリース前のMigrationは追加しない。
 - レシート・科目グループ・明細の各メモはDEC-368の上限を維持し、DEC-383の共通契約へ切り替える。上限超過の400 `invalid_input`（`memo`・`groups[i].memo`・`groups[i].details[j].memo`）、100/101 UTF-16単位・サロゲートペア・入力保持・原子性を検証する。
@@ -50,7 +51,7 @@
 正本は[振替API](../features/transfers.md)・[振替履歴API](../features/transfer-history.md)。既存7操作とClient接続はあるが、以下は利用者承認済みの最終契約への切替差分。コード・テスト・DBは今回変更しない。
 
 - UUID：全書込の要求IDはIdempotency-Keyヘッダーで空でないUUIDとして受理し、v4に限定しない。DELETEの版も同様。PUTの版のv4限定を廃止し、入力・応答・Locationを共通UUID契約に揃える。本文／クエリの全桁ゼロ拒否、パスのUUIDルート制約を適用する。UUID値として同一性を比較し、DB表記と生成規則は維持。TransferEndpoints.cs、TransferCreateInput.cs、TransferUpdateInput.cs、TransferListQuery.cs、TransferAutofillQuery.cs、Client Transport、関連テストを照合する。
-- 業務エラー：permissionsを除くProblem Details（503も共通形式）、未知／重複JSONキーの項目特定なし、未知クエリ拒否、入力支払方法不存在の400、PUTの期間不整合master_changedとfield指定を実装する。Clientは403／404で家計簿APIから参加・ロール・本人対応を再取得、master_changedでは人物・支払方法を再取得して入力保持・自動保存なし。TransferUpdateInputTests.cs、TransferUpdateAccessTests.cs、TransferUpdateSafetyTests.cs等で検証する。
+- 振替のPOST／PUTの入力口座不存在は400 `invalid_input`。PUTは元・先それぞれの保存値と日付部分を照合し、変更していない支払方法または所有者の期間不整合だけを400 `master_changed` とその側のfieldで返す。ClientはPUTに限り2種類のfieldを受け付ける。画面は人物・支払方法のみ再取得し、編集中の入力を保持して自動保存しない。失敗時は編集停止・明示的な再取得、成功後も結果不明の元要求は維持する。旧409や境界拒否等は[共通台帳](contracts.md)で追跡する。
 - 検証順・再送：POST／PUTもDELETEと同様に、現在の参加・書込ロールと既存の要求同一性の照合で元の成功を返す。成功済み再送では所有権・マスタ・版を再検証しない。新規要求の両側（PUTは旧新）の所有権・期間、版・原子性および既存成功記録との互換性を維持する。共通原則への段階整合とInt64表現可能性・Int32保存値制約の分離は未対応。TransferCreateManagement.cs、TransferUpdateManagement.cs、TransferDeleteManagement.cs、TransferUpdateReplayTests.cs、TransferDeleteReplayTests.cs等を照合する。共通認証1回化は[共通HTTP境界の実装台帳](http.md)に従う。UUID表記・受理形式・入力解析の変更で既存成功記録の要求ハッシュとの互換性を壊さないことを実装前に照合し、既存の成功記録による再送・元の結果ID・業務データ不変を検証する。
 - 一覧：TransferListQuery.cs・TransferListManagement.csの月指定100件制限とfocusTransferId分岐を除去し、月指定全件・全期間100件へ。月のcursor指定と未知のfocusTransferIdは400。全期間カーソルの家計簿・検索条件・改ざん保護・再起動後利用を維持する。既存永続Data Protection鍵と振替専用purpose Monetail.TransferList.Cursor.v1を利用する現行方式を基本に、契約を満たす単純な構造を選ぶ。Clientの保存行300件探索・focus専用復帰・［先頭に戻る］を除去し、月全件取得からIDで選択・表示する。TransferListFocusTests.cs、TransferListFocusSecurityTests.cs等を新契約に整合させ、月100件超／300件超・月境界・条件AND・全期間継続・不正カーソル、保存後不一致条件のみ解除、旧応答破棄、応答サイズを検証する。
 - 振替候補と補完は `transfers/suggestions`／`transfers/autofill` に切替。検索語の文字数制限を廃止し、空白のみの候補は除外する。保存名上限・完全一致・候補最大100件・部分一致での空白区別を維持。自動補完は取引日なしで本人所有条件の最新1件を返し、Windows側が適用時の取引日とマスタで有効性を確認する。保存契約は変更しない。
