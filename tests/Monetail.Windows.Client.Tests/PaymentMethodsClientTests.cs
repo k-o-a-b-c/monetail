@@ -412,12 +412,11 @@ public sealed class PaymentMethodsClientTests
     {
         var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         var newer = new PaymentMethodOrderInfo(Other, Guid.NewGuid(), [Row with { OwnerPersonId = Other, PaymentMethodId = Guid.NewGuid() }]);
-        var writes = 0;
-        using var f = new Fixture((request, _) => request.Method == HttpMethod.Get ? Task.FromResult(Json(Payload())) :
-            ++writes == 1 ? pending.Task : Task.FromResult(RecordRevisionResponse.Row(newer)));
+        using var f = new Fixture((request, token) => request.Method == HttpMethod.Get ? Task.FromResult(Json(Payload())) : pending.Task.WaitAsync(token));
         await f.Api.ListPaymentMethodsAsync(Ledger);
         var earlier = Act(f, "order");
-        await Assert.ThrowsAsync<PaymentMethodRequestException>(() => f.Api.SavePaymentMethodOrderAsync(Ledger, Other, Guid.NewGuid(), []));
+        // 新しい所有者別応答の公開と古いPUTのcache反映の順を、認証の排他と独立に再現する。
+        f.Api.Masters.UpdatePaymentsOrder(f.Api.Masters.Capture(), Ledger, newer);
         var before = f.Api.CachedPayments(Ledger);
         pending.SetResult(RecordRevisionResponse.Row(new PaymentMethodOrderInfo(Owner, Guid.NewGuid(), [])));
         await Assert.ThrowsAsync<PaymentMethodRequestException>(() => earlier);
@@ -425,7 +424,7 @@ public sealed class PaymentMethodsClientTests
         Assert.Same(before, latest);
         Assert.Equal(newer.OrderRevision, latest.OwnerOrderRevisions.Single(row => row.OwnerPersonId == Other).OrderRevision);
         Assert.Equal(newer.PaymentMethods, latest.PaymentMethods.Where(row => row.OwnerPersonId == Other));
-        Assert.Equal(3, f.Paths.Count);
+        Assert.Equal(2, f.Paths.Count);
     }
 
     [Theory]

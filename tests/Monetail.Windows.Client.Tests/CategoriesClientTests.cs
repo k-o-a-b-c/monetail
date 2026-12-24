@@ -664,17 +664,18 @@ public sealed class CategoriesClientTests
     }
 
     [Fact]
-    public async Task OlderOrderConflictDoesNotOverwriteNewerMasterResponse()
+    public async Task OlderOrderConflictDoesNotOverwriteMoreRecentlyPublishedMasterResponse()
     {
         var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         var newer = State with { OrderRevision = Guid.NewGuid() };
-        using var f = new Fixture((request, _) => request.Method == HttpMethod.Put ? pending.Task : Task.FromResult(Json(Payload(newer))));
+        using var f = new Fixture((_, token) => pending.Task.WaitAsync(token));
         var saving = Act(f, "order");
-        await f.Api.ListCategoriesAsync(Ledger);
+        // 認証セッションはHTTPを直列化する。確定済みの新しい読取結果だけをキャッシュ境界に先に届ける。
+        f.Api.Masters.UpdateCategories(f.Api.Masters.Capture(), Ledger, newer);
         pending.SetResult(RecordRevisionResponse.Row(new { State.Categories, State.OrderRevision }));
         await Assert.ThrowsAsync<CategoryRequestException>(() => saving);
         Assert.Equal(newer.OrderRevision, f.Api.CachedCategories(Ledger)!.OrderRevision);
-        Assert.Equal(2, f.Paths.Count);
+        Assert.Single(f.Paths);
     }
 
     private static Task Act(Fixture f, string operation, CategoryCreationDraft? draft = null) => operation switch {
