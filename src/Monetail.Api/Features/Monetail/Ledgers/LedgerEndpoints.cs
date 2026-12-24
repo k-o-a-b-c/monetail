@@ -64,7 +64,7 @@ public static class LedgerEndpoints
             var key = id;
             var row = await service.VisibleLedgers(current, key).SingleOrDefaultAsync(http.RequestAborted);
             if (!await sessions.IsCurrentAsync(current, http.RequestAborted)) return Results.Unauthorized();
-            return row is null ? Results.NotFound() : Results.Ok(row);
+            return row is null ? BusinessErrors.LedgerNotFound() : Results.Ok(row);
         }).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
     }
 

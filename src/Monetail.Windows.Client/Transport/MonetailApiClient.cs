@@ -39,9 +39,9 @@ public sealed partial class MonetailApiClient : IDisposable
     private Task<byte[]> SendAsync(HttpMethod method, string path, string bearer,
         CancellationToken cancellationToken, HttpContent? body = null,
         Func<HttpStatusCode, byte[], Exception>? failure = null, Func<HttpStatusCode, string, string?, Exception>? problemFailure = null, Guid? idempotencyKey = null,
-        MasterResource? master = null, Func<JsonElement, Exception>? revisionConflict = null) =>
+        MasterResource? master = null, Func<JsonElement, Exception>? revisionConflict = null, bool invitationReplay = false) =>
         SendResponseAsync(method, path, bearer, cancellationToken, ReadBoundedAsync, body, failure,
-            problemFailure: problemFailure, idempotencyKey: idempotencyKey, master: master, revisionConflict: revisionConflict);
+            problemFailure: problemFailure, idempotencyKey: idempotencyKey, master: master, revisionConflict: revisionConflict, invitationReplay: invitationReplay);
 
     // 送信/認証/エラー境界は共用し、成功本文の読取方式だけを選ぶ。既存APIは引き続き64KiB以内。
     private async Task<T> SendResponseAsync<T>(HttpMethod method, string path, string bearer,
@@ -50,7 +50,7 @@ public sealed partial class MonetailApiClient : IDisposable
         Func<HttpStatusCode, byte[], Exception>? failure = null,
         HttpStatusCode? successStatus = null, Func<HttpResponseMessage, CancellationToken, Task<Exception>>? readFailure = null,
         Func<Exception, Exception>? connectionFailure = null, Action<HttpResponseMessage>? validateSuccess = null, Guid? idempotencyKey = null, Func<HttpStatusCode, string, string?, Exception>? problemFailure = null,
-        MasterResource? master = null, bool cursorSent = false, Func<JsonElement, Exception>? revisionConflict = null)
+        MasterResource? master = null, bool cursorSent = false, Func<JsonElement, Exception>? revisionConflict = null, bool invitationReplay = false, bool ledgerPermissionRead = false)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(AuthenticationConnection.ConnectionTimeout);
@@ -72,7 +72,7 @@ public sealed partial class MonetailApiClient : IDisposable
             }
             if (readFailure is not null) throw await readFailure(response, timeout.Token);
             var bytes = await ReadBoundedAsync(response.Content, timeout.Token);
-            if (ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers, method, master, cursorSent: cursorSent, revisionConflict: revisionConflict) is { } problem)
+            if (ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers, method, master, cursorSent: cursorSent, revisionConflict: revisionConflict, invitationReplay: invitationReplay, ledgerPermissionRead: ledgerPermissionRead) is { } problem)
             {
                 if (response.StatusCode == HttpStatusCode.UnprocessableEntity && idempotencyKey is null)
                     throw new ApiConnectionException();
@@ -130,14 +130,16 @@ public sealed partial class MonetailApiClient : IDisposable
     }
 
     private static (string Code, string? Field)? ReadBusinessProblem(HttpStatusCode status, byte[] bytes, HttpContentHeaders headers,
-        HttpMethod method, MasterResource? master = null, bool cursorSent = false, Func<string, bool>? acceptsMasterField = null, Func<JsonElement, Exception>? revisionConflict = null)
+        HttpMethod method, MasterResource? master = null, bool cursorSent = false, Func<string, bool>? acceptsMasterField = null, Func<JsonElement, Exception>? revisionConflict = null, bool invitationReplay = false, bool ledgerPermissionRead = false)
     {
+        // 家計簿個別GETの404だけは参加解除の確定に使うため、境界404を業務拒否として扱わない。
+        var notFoundProblem = ledgerPermissionRead && status == HttpStatusCode.NotFound;
         var boundary = status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests;
         if (!boundary && status is not (HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity or HttpStatusCode.Conflict or HttpStatusCode.ServiceUnavailable))
             return null;
         if (bytes.Length == 0)
         {
-            if (status == HttpStatusCode.ServiceUnavailable || status == HttpStatusCode.Conflict && master.HasValue ||
+            if (notFoundProblem || status == HttpStatusCode.ServiceUnavailable || status == HttpStatusCode.Conflict && master.HasValue ||
                 status == HttpStatusCode.BadRequest && method != HttpMethod.Get)
                 throw new ApiConnectionException();
             return null;
@@ -145,23 +147,35 @@ public sealed partial class MonetailApiClient : IDisposable
         const string prefix = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#";
         var media = headers.ContentType?.MediaType;
         var isProblemMedia = string.Equals(media, "application/problem+json", StringComparison.OrdinalIgnoreCase);
-        var requiresJson = isProblemMedia || boundary && (string.Equals(media, "application/json", StringComparison.OrdinalIgnoreCase) ||
+        var requiresJson = notFoundProblem || isProblemMedia || boundary && (string.Equals(media, "application/json", StringComparison.OrdinalIgnoreCase) ||
             media?.EndsWith("+json", StringComparison.OrdinalIgnoreCase) == true);
         try
         {
             using var document = ReadDocument();
             if (document is null)
                 return null;
-            if (requiresJson && headers.ContentType!.Parameters.Any(parameter =>
+            if (requiresJson && headers.ContentType?.Parameters.Any(parameter =>
                 string.Equals(parameter.Name, "charset", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(parameter.Value?.Trim('"'), "utf-8", StringComparison.OrdinalIgnoreCase)))
+                !string.Equals(parameter.Value?.Trim('"'), "utf-8", StringComparison.OrdinalIgnoreCase)) == true)
                 throw new ApiConnectionException();
             var root = document.RootElement;
             var conflictCode = String(root, "code");
             var type = String(root, "type");
+            if (ledgerPermissionRead && !notFoundProblem && type == prefix + "not_found")
+                throw new ApiConnectionException();
             // 本人の役割変更と除外はWindowsから送信しない。正常な業務拒否として採用できる操作はない。
             if (type is prefix + "self_role_change" or prefix + "self_exclusion" ||
                 type is null && conflictCode is "self_role_change" or "self_exclusion")
+                throw new ApiConnectionException();
+            var invitationCode = type switch
+            {
+                prefix + "invitation_used" => "invitation_used",
+                prefix + "invitation_revoked" => "invitation_revoked",
+                prefix + "invitation_expired" => "invitation_expired",
+                _ => null
+            };
+            if (invitationCode is not null && (status != HttpStatusCode.Conflict || method != HttpMethod.Post || !invitationReplay) ||
+                type is null && conflictCode is "invitation_used" or "invitation_revoked" or "invitation_expired")
                 throw new ApiConnectionException();
             var masterCode = type switch
             {
@@ -190,14 +204,14 @@ public sealed partial class MonetailApiClient : IDisposable
             if (cursorProblem && (status != HttpStatusCode.BadRequest || !cursorSent) ||
                 !root.TryGetProperty("type", out _) && conflictCode == "invalid_cursor")
                 throw new ApiConnectionException();
-            if (boundary)
+            if (boundary && !notFoundProblem)
             {
                 // JSONと明示された境界応答では、未知項目のキーと文字列も検証する。
                 if (requiresJson)
                     ValidateStrings(root);
                 return null;
             }
-            if (status == HttpStatusCode.Conflict)
+            if (status == HttpStatusCode.Conflict && invitationCode is null)
             {
                 if (masterCode is null)
                 {
@@ -226,8 +240,9 @@ public sealed partial class MonetailApiClient : IDisposable
             var code = status switch
             {
                 HttpStatusCode.ServiceUnavailable => "store_unavailable",
+                HttpStatusCode.NotFound => "not_found",
                 HttpStatusCode.UnprocessableEntity => "request_conflict",
-                HttpStatusCode.Conflict => masterCode!,
+                HttpStatusCode.Conflict => invitationCode ?? masterCode!,
                 _ => changedMaster ? "master_changed" : cursorProblem ? "invalid_cursor" : "invalid_input"
             };
             if (type != prefix + code)

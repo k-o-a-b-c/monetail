@@ -224,6 +224,22 @@ public partial class App
         server.LoseCreation = true;
         await InvokeAsync(() => issue);
         await Wait(() => Equals(issue.Content, "再試行") && InvokeTargetReady(issue));
+        var replayId = server.CreateRequests[^1];
+        var replayReads = server.InvitationReads;
+        server.ReplayStateProblem = "invitation_expired";
+        await InvokeAsync(() => issue);
+        await Wait(() => Equals(issue.Content, "新しい招待リンクを発行") && InvokeTargetReady(issue));
+        Check(server.CreateRequests.Count == writes + 2 && server.CreateRequests[^1] == replayId &&
+            server.InvitationReads == replayReads + 1 &&
+            Find<TextBlock>(root, "InvitationNotice").Text.Contains("期限切れ", StringComparison.Ordinal) &&
+            Find<TextBlock>(root, "InvitationNotice").Text.Contains("元の発行結果は未確認", StringComparison.Ordinal),
+            "招待の再送で期限切れ409を受けると同じ要求を結果未確認で終了し、一覧だけを更新する");
+        server.ReplayStateProblem = null;
+        writes = server.CreateRequests.Count;
+
+        server.LoseCreation = true;
+        await InvokeAsync(() => issue);
+        await Wait(() => Equals(issue.Content, "再試行") && InvokeTargetReady(issue));
         var abandoned = server.CreateRequests[^1];
         var participantReads = server.ListReads;
         await InvokeAsync(() => back);
@@ -368,6 +384,7 @@ public partial class App
         internal int ListReads, EditReads, PeopleReads, InvitationReads, Exclusions, CreatedCount, CancelCount;
         internal bool Conflict, AssignConflict, MissingPerson, FailWrite, Deny, LoseCreation;
         internal bool RejectInvitationReplay, FailInvitationRead;
+        internal string? ReplayStateProblem;
         internal Guid LastRevision;
         internal readonly List<Guid> CreateRequests = [];
         private readonly Dictionary<Guid, LedgerInvitationInfo> results = [];
@@ -475,6 +492,18 @@ public partial class App
                 var id = body.RootElement.GetProperty("requestId").GetGuid(); CreateRequests.Add(id);
                 if (RejectInvitationReplay && results.ContainsKey(id))
                     return Json(new { code = "not_found" }, HttpStatusCode.NotFound);
+                if (ReplayStateProblem is { } state && results.TryGetValue(id, out var inactive))
+                {
+                    invitations.RemoveAll(invite => invite.InvitationId == inactive.InvitationId);
+                    return new(HttpStatusCode.Conflict)
+                    {
+                        Content = JsonContent.Create(new
+                        {
+                            type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#" + state,
+                            title = "競合", detail = "状態が変わりました。", status = 409
+                        }, mediaType: new("application/problem+json"))
+                    };
+                }
                 if (!results.TryGetValue(id, out var created)) { created = NewInvitation(DateTimeOffset.UtcNow); results.Add(id, created); invitations.Add(created); CreatedCount++; }
                 if (LoseCreation) { LoseCreation = false; return new(HttpStatusCode.ServiceUnavailable); }
                 return Json(new { invitation = created, invitations = invitations.ToArray() });

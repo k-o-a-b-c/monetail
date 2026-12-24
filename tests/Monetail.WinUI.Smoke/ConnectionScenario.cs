@@ -327,6 +327,16 @@ public partial class App
         internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? PaymentsHandler;
         internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? CategoriesHandler;
         internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? ParticipantsHandler;
+        private HttpResponseMessage LedgerPermissionProblem(HttpStatusCode status) => status == HttpStatusCode.NotFound
+            ? new(status)
+            {
+                Content = JsonContent.Create(new
+                {
+                    type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#not_found",
+                    title = "不存在", detail = "確認できません。", status = MalformedLedgerNotFound ? 409 : 404
+                }, mediaType: new("application/problem+json"))
+            }
+            : new(status);
         internal string LedgerDetailsPath => $"/ledgers/{first.LedgerId:N}";
         internal Func<LedgerInfo, LedgerInfo>? LedgerPermissions;
         internal void UsePaymentPermissions(PaymentServer server) =>
@@ -336,6 +346,7 @@ public partial class App
             first with { MyPersonId = PeopleHandler is null ? person : null };
 
         internal HttpStatusCode? LedgerPermissionFailure;
+        internal bool MalformedLedgerNotFound;
         internal bool RejectMembershipAfterRemoval;
         internal bool ConnectionCancelled, RateLimitOpening, RejectSession, CannotOpenLedger, FailLedgerSwitch;
         internal HttpStatusCode? CreationFailure;
@@ -499,8 +510,8 @@ public partial class App
             if (path == LedgerDetailsPath && request.Method == HttpMethod.Get)
             {
                 if (LedgerPermissionFailure is { } failure)
-                    return new(failure);
-                return CannotOpenLedger ? new(HttpStatusCode.NotFound) : Json(FirstLedger);
+                    return LedgerPermissionProblem(failure);
+                return CannotOpenLedger ? LedgerPermissionProblem(HttpStatusCode.NotFound) : Json(FirstLedger);
             }
             if (path == $"/ledgers/{first.LedgerId:N}/open") return CannotOpenLedger ? new(HttpStatusCode.NotFound) : Json(FirstLedger);
             if (path.EndsWith("/tax-rates", StringComparison.Ordinal))

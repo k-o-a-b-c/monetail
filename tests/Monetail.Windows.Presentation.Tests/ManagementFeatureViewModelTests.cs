@@ -936,6 +936,15 @@ public sealed class ManagementFeatureViewModelTests
         Assert.False(fixture.Context.CanOperate);
     }
 
+    private static HttpResponseMessage InvitationStateProblem(string code) => new(HttpStatusCode.Conflict)
+    {
+        Content = JsonContent.Create(new
+        {
+            type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#" + code,
+            title = "競合", detail = "状態が変わりました。", status = 409, extension = new { extra = 1 }
+        }, mediaType: new("application/problem+json"))
+    };
+
     [Theory]
     [InlineData(HttpStatusCode.NotFound, "not_found")]
     [InlineData(HttpStatusCode.Conflict, "invitation_expired")]
@@ -947,7 +956,7 @@ public sealed class ManagementFeatureViewModelTests
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
             ? Json(new LedgerInvitationsInfo([]))
             : ++writes == 1 ? new(HttpStatusCode.ServiceUnavailable)
-            : new(status) { Content = JsonContent.Create(new { code }) });
+            : status == HttpStatusCode.Conflict ? InvitationStateProblem(code) : new(status) { Content = JsonContent.Create(new { code }) });
         using var model = new ParticipantsManagementViewModel(fixture.Context);
 
         await model.IssueCommand.ExecuteAsync(null);
@@ -957,10 +966,64 @@ public sealed class ManagementFeatureViewModelTests
         Assert.Null(model.InvitationDraft);
         Assert.False(model.HasInvitationDraft);
         Assert.Contains("未確認", model.InvitationNotice);
+        if (status == HttpStatusCode.Conflict)
+            Assert.Contains(code switch { "invitation_expired" => "期限切れ", "invitation_revoked" => "取消済み", _ => "使用済み" }, model.InvitationNotice);
         Assert.Equal(3, fixture.Requests.Count);
         Assert.Equal(fixture.Requests[0].Body, fixture.Requests[1].Body);
         Assert.Equal(fixture.Requests[0].Key, fixture.Requests[1].Key);
         Assert.Equal(HttpMethod.Get, fixture.Requests[2].Method);
+    }
+
+    [Fact]
+    public async Task MisplacedAndOldInvitationStateProblemsKeepSameRequestUntilValidReplay()
+    {
+        var writes = 0;
+        using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
+            ? Json(new LedgerInvitationsInfo([]))
+            : ++writes == 2 ? Json(new { code = "invitation_used" }, HttpStatusCode.Conflict)
+            : InvitationStateProblem("invitation_used"));
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+
+        await model.IssueCommand.ExecuteAsync(null);
+        var draft = model.InvitationDraft;
+        Assert.NotNull(draft);
+        await model.IssueCommand.ExecuteAsync(null);
+        Assert.Same(draft, model.InvitationDraft);
+        Assert.Equal(2, fixture.Requests.Count);
+        await model.IssueCommand.ExecuteAsync(null);
+        Assert.Null(model.InvitationDraft);
+        Assert.Contains("使用済み", model.InvitationNotice);
+        Assert.Contains("未確認", model.InvitationNotice);
+        Assert.Equal(4, fixture.Requests.Count);
+        Assert.All(fixture.Requests.Take(3), request => Assert.Equal($"\"{draft.RequestId:D}\"", request.Key));
+        Assert.Equal(HttpMethod.Get, fixture.Requests[3].Method);
+    }
+
+    [Fact]
+    public async Task InvitationRecoveryReadCannotApplyAfterLeaving()
+    {
+        ParticipantsManagementViewModel? model = null;
+        var reads = 0;
+        var writes = 0;
+        using var fixture = new ManagementTestContext(request =>
+        {
+            if (request.Method != HttpMethod.Get)
+                return ++writes == 1 ? new(HttpStatusCode.ServiceUnavailable) : InvitationStateProblem("invitation_revoked");
+            if (++reads == 2)
+                model!.Leave();
+            return Json(new LedgerInvitationsInfo([]));
+        });
+        using var view = new ParticipantsManagementViewModel(fixture.Context);
+        model = view;
+        await view.OpenInvitationsCommand.ExecuteAsync(null);
+        await view.IssueCommand.ExecuteAsync(null);
+        await view.IssueCommand.ExecuteAsync(null);
+
+        Assert.False(view.IsInvitations);
+        Assert.Null(view.InvitationNotice);
+        Assert.Null(view.InvitationDraft);
+        Assert.Equal(2, writes);
+        Assert.Equal(2, reads);
     }
 
     [Theory]
@@ -1090,7 +1153,7 @@ public sealed class ManagementFeatureViewModelTests
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
             ? ++reads == 2 ? new(HttpStatusCode.ServiceUnavailable) : Json(new LedgerInvitationsInfo([invitation]))
             : ++writes == 1 ? new(HttpStatusCode.ServiceUnavailable)
-            : Json(new { code = "invitation_expired" }, HttpStatusCode.Conflict));
+            : InvitationStateProblem("invitation_expired"));
         using var model = new ParticipantsManagementViewModel(fixture.Context);
         await model.OpenInvitationsCommand.ExecuteAsync(null);
         await model.IssueCommand.ExecuteAsync(null);
@@ -1104,8 +1167,12 @@ public sealed class ManagementFeatureViewModelTests
         Assert.Equal(2, writes);
         Assert.True(model.InvitationsRefreshFailed);
         Assert.True(model.RetryInvitationsCommand.CanExecute(null));
+        Assert.Contains("期限切れ", model.InvitationNotice);
+        Assert.Contains("未確認", model.InvitationNotice);
 
         await model.RetryInvitationsCommand.ExecuteAsync(null);
+        Assert.Contains("期限切れ", model.InvitationNotice);
+        Assert.Contains("未確認", model.InvitationNotice);
 
         Assert.False(model.InvitationsRefreshFailed);
         Assert.False(model.RetryInvitationsCommand.CanExecute(null));

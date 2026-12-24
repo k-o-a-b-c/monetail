@@ -327,6 +327,108 @@ public sealed class ParticipantsClientTests
         Assert.NotNull(fixture.Store.Current);
         Assert.Single(fixture.Requests);
     }
+    [Theory]
+    [InlineData("invitation_used")]
+    [InlineData("invitation_revoked")]
+    [InlineData("invitation_expired")]
+    public async Task InvitationStateProblemRequiresReplay(string code)
+    {
+        using var fixture = new Fixture(_ => Problem(code));
+        var draft = new LedgerInvitationDraft();
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CreateInvitationAsync(Ledger, draft));
+        var error = await Assert.ThrowsAsync<ParticipantRequestException>(() =>
+            fixture.Api.CreateInvitationAsync(Ledger, draft, default, null, replay: true));
+        Assert.Equal(code, error.Code);
+        Assert.Equal(HttpStatusCode.Conflict, error.StatusCode);
+        Assert.Equal(2, fixture.Requests.Count);
+        Assert.All(fixture.Requests, request => Assert.Equal($"\"{draft.RequestId:D}\"", request.Key));
+        Assert.Equal(fixture.Requests[0].Body, fixture.Requests[1].Body);
+    }
+
+    [Theory]
+    [InlineData("invitation_used", 400)]
+    [InlineData("invitation_revoked", 403)]
+    [InlineData("invitation_expired", 404)]
+    [InlineData("invitation_used", 429)]
+    [InlineData("invitation_revoked", 422)]
+    [InlineData("invitation_expired", 503)]
+    public async Task InvitationStateProblemCannotBeBoundaryOrOtherStatus(string code, int status)
+    {
+        using var fixture = new Fixture(_ => Problem(code, http: status));
+        await Assert.ThrowsAsync<ApiConnectionException>(() =>
+            fixture.Api.CreateInvitationAsync(Ledger, new(), default, null, replay: true));
+    }
+
+    [Theory]
+    [InlineData("field")]
+    [InlineData("latest")]
+    [InlineData("errors")]
+    [InlineData("permissions")]
+    [InlineData("title")]
+    [InlineData("detail")]
+    [InlineData("status")]
+    [InlineData("type")]
+    [InlineData("old")]
+    [InlineData("media")]
+    [InlineData("innerStatus")]
+    public async Task MalformedInvitationStateProblemCannotEndReplay(string defect)
+    {
+        using var fixture = new Fixture(_ =>
+        {
+            var data = new Dictionary<string, object?>
+            {
+                ["type"] = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invitation_used",
+                ["title"] = "競合", ["detail"] = "使用済み", ["status"] = 409
+            };
+            if (defect == "old")
+                return Json(new { code = "invitation_used" }, HttpStatusCode.Conflict);
+            if (defect == "innerStatus") data["status"] = 400;
+            else if (defect != "media") data[defect] = null;
+            return new(HttpStatusCode.Conflict)
+            {
+                Content = JsonContent.Create(data, mediaType: new(defect == "media" ? "application/json" : "application/problem+json"))
+            };
+        });
+        await Assert.ThrowsAsync<ApiConnectionException>(() =>
+            fixture.Api.CreateInvitationAsync(Ledger, new(), default, null, replay: true));
+    }
+
+    [Theory]
+    [InlineData("\"extension\":{\"key\":1,\"key\":2}")]
+    [InlineData("\"extension\":\"\\ud800\"")]
+    public async Task InvitationStateProblemRejectsInvalidJsonExtensions(string extension)
+    {
+        const string prefix = """{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invitation_used","status":409,"title":"競合","detail":"使用済み",""";
+        using var fixture = new Fixture(_ => new(HttpStatusCode.Conflict)
+        {
+            Content = new StringContent(prefix + extension + "}", System.Text.Encoding.UTF8, "application/problem+json")
+        });
+        await Assert.ThrowsAsync<ApiConnectionException>(() =>
+            fixture.Api.CreateInvitationAsync(Ledger, new(), default, null, replay: true));
+    }
+
+    [Fact]
+    public async Task BodylessRateLimitRemainsDefiniteForInvitationIssuance()
+    {
+        using var fixture = new Fixture(_ => new(HttpStatusCode.TooManyRequests));
+        var error = await Assert.ThrowsAsync<ParticipantRequestException>(() =>
+            fixture.Api.CreateInvitationAsync(Ledger, new()));
+        Assert.Equal(HttpStatusCode.TooManyRequests, error.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("invitation_used")]
+    [InlineData("invitation_revoked")]
+    [InlineData("invitation_expired")]
+    public async Task InvitationStateProblemCannotBeReceivedByOtherOperations(string code)
+    {
+        using var fixture = new Fixture(_ => Problem(code));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.ListInvitationsAsync(Ledger));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CancelLedgerInvitationAsync(Ledger, Invitation.InvitationId));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.UpdateMemberAsync(Ledger, Other, LedgerRole.Editor, null, Me));
+        Assert.Equal(3, fixture.Requests.Count);
+    }
+
     [Fact]
     public async Task FailedInvitationCreationReusesRequestIdAndSuccessDoesNotFetchListAgain()
     {

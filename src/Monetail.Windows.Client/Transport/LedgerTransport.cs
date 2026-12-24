@@ -113,7 +113,7 @@ public sealed partial class MonetailApiClient
             if (generation is { } read)
                 Masters.AcceptPermissionRead(read, ledgerId, cancellation);
             var bytes = await SendResponseAsync(method, path, accessToken, cancellation, ReadBoundedAsync,
-                successStatus: HttpStatusCode.OK);
+                successStatus: HttpStatusCode.OK, ledgerPermissionRead: generation.HasValue);
             using var document = Parse(bytes, LedgerJson);
             var ledger = ReadLedger(document.RootElement);
             if (ledger.LedgerId != ledgerId)

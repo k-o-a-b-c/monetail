@@ -450,7 +450,19 @@ public partial class DesktopOAuthTests
         using var reader = new StreamReader(decoded);
         Assert.Equal(await plainError.Content.ReadAsStringAsync(), await reader.ReadToEndAsync());
 
-        using var emptyNotFound = await SendBodyCodingAsync(native, HttpMethod.Get, $"/ledgers/{missing:D}", "*;q=0");
+        var detailsPath = $"/ledgers/{missing:D}";
+        using var details = await SendBodyCodingAsync(native, HttpMethod.Get, detailsPath, "identity");
+        using var plainDetails = await SendBodyCodingAsync(native, HttpMethod.Get, detailsPath, "*;q=0");
+        Assert.Equal(HttpStatusCode.NotFound, plainDetails.StatusCode);
+        Assert.Empty(plainDetails.Content.Headers.ContentEncoding);
+        Assert.Equal("application/problem+json", plainDetails.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(await details.Content.ReadAsStringAsync(), await plainDetails.Content.ReadAsStringAsync());
+        var problem = await plainDetails.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(404, problem.GetProperty("status").GetInt32());
+        Assert.Equal("https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#not_found", problem.GetProperty("type").GetString());
+
+        // 個別GETだけが移行対象。本文を持たない未移行の拒否も406で上書きしない。
+        using var emptyNotFound = await SendBodyCodingAsync(native, HttpMethod.Post, detailsPath + "/open", "*;q=0");
         await AssertEmptyStatusAsync(emptyNotFound, 404);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
