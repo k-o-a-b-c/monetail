@@ -93,7 +93,8 @@ public sealed partial class ReceiptsClientTests
         f.Store.Current = new("old", "refresh", DateTimeOffset.UtcNow.AddSeconds(-1)); await Write(f, request);
         Assert.Equal(2, f.Requests.Count); Assert.Equal("/connect/token", new Uri(f.Requests[0].Uri).AbsolutePath);
         using var json = JsonDocument.Parse(f.Requests[1].Body);
-        Assert.Equal(request.RequestId, json.RootElement.GetProperty("requestId").GetGuid());
+        Assert.False(json.RootElement.TryGetProperty("requestId", out _));
+        Assert.Equal($"\"{request.RequestId:D}\"", f.Requests[1].Key);
         Assert.Equal(Owner, json.RootElement.GetProperty("revision").GetGuid());
         Assert.Equal("レシート", json.RootElement.GetProperty("memo").GetString());
         var group = json.RootElement.GetProperty("groups")[0];

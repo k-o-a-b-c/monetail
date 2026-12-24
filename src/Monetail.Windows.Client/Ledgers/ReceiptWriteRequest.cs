@@ -35,7 +35,7 @@ public sealed class ReceiptWriteRequest
         if (snapshot is not null) ValidateSnapshot(snapshot);
         LedgerId = ledgerId; ReceiptId = receiptId; Revision = revision; Operation = operation;
         if (operation == ReceiptWriteOperation.Delete) return;
-        var body = new Dictionary<string, object?> { ["requestId"] = RequestId };
+        var body = new Dictionary<string, object?>();
         if (revision is not null) body["revision"] = revision;
         if (snapshot is not null)
         {

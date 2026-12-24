@@ -18,13 +18,20 @@ public sealed partial class TransferCreateApiTests
     [InlineData("transactionAt", "\"2026-11-10T12:34:56.001\"")] [InlineData("transactionAt", "\"2026-02-29T00:00:00\"")]
     [InlineData("transactionAt", "\"2026-11-10 12:34:56\"")]
     [InlineData("requestId", "null")] [InlineData("requestId", "\"00000000-0000-0000-0000-000000000000\"")]
-    [InlineData("requestId", "\"00000000-0000-4000-0000-000000000001\"")] [InlineData("requestId", "\"00000000-0000-7000-8000-000000000001\"")]
     [InlineData("fromPaymentMethodId", "null")] [InlineData("fromPaymentMethodId", "\"bad\"")]
     [InlineData("toPaymentMethodId", "[]")] [InlineData("toPaymentMethodId", "\"00000000-0000-0000-0000-000000000000\"")]
     public async Task TransferCreateRejectsInvalidScalarValuesAndTypes(string field, string raw)
     {
         await using var f = await RecordApiFixture.Create(); var input = TransferInput(f); input[field] = JsonNode.Parse(raw); var before = f.Snapshot();
-        var error = await TransferCreateError(f, input, 400); Assert.Equal("invalid_input", error["code"]!.GetValue<string>()); Assert.Equal(field, error["field"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
+        var error = await TransferCreateError(f, input, 400);
+        if (field == "requestId")
+            Assert.NotNull(error["errors"]?["Idempotency-Key"]);
+        else
+        {
+            Assert.Equal("invalid_input", error["code"]!.GetValue<string>());
+            Assert.Equal(field, error["field"]!.GetValue<string>());
+        }
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]
@@ -32,14 +39,25 @@ public sealed partial class TransferCreateApiTests
     public async Task TransferCreateRequiresEveryDeclaredPropertyIncludingNullableMemo(string field)
     {
         await using var f = await RecordApiFixture.Create(); var input = TransferInput(f); input.Remove(field); var before = f.Snapshot();
-        var error = await TransferCreateError(f, input, 400); Assert.Equal("invalid_input", error["code"]!.GetValue<string>()); Assert.Equal(field, error["field"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
+        var error = await TransferCreateError(f, input, 400);
+        if (field == "requestId")
+            Assert.NotNull(error["errors"]?["Idempotency-Key"]);
+        else
+        {
+            Assert.Equal("invalid_input", error["code"]!.GetValue<string>());
+            Assert.Equal(field, error["field"]!.GetValue<string>());
+        }
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]
     [InlineData("extra")] [InlineData("duplicate")] [InlineData("array")] [InlineData("malformed")]
     public async Task TransferCreateStrictJsonRejectsUnknownDuplicateAndMalformedBodies(string kind)
     {
-        await using var f = await RecordApiFixture.Create(); var text = TransferInput(f).ToJsonString();
+        await using var f = await RecordApiFixture.Create(); var input = TransferInput(f);
+        f.Client.DefaultRequestHeaders.Add("Idempotency-Key", $"\"{input["requestId"]!.GetValue<string>()}\"");
+        input.Remove("requestId");
+        var text = input.ToJsonString();
         text = kind switch { "extra" => text[..^1] + ",\"revision\":null}", "duplicate" => text[..^1] + ",\"name\":\"duplicate\"}", "array" => "[]", "malformed" => "{bad", _ => text };
         using var content = new StringContent(text, Encoding.UTF8, "application/json");
         var before = f.Snapshot();
@@ -53,6 +71,8 @@ public sealed partial class TransferCreateApiTests
         await using var f = await RecordApiFixture.Create();
         var input = TransferInput(f);
         input["name"] = "NAME_MARKER";
+        f.Client.DefaultRequestHeaders.Add("Idempotency-Key", $"\"{input["requestId"]!.GetValue<string>()}\"");
+        input.Remove("requestId");
         var json = input.ToJsonString();
         var bytes = Encoding.UTF8.GetBytes(json);
         var before = f.Snapshot();

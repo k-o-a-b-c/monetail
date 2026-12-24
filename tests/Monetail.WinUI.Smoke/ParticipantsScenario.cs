@@ -361,7 +361,7 @@ public partial class App
                     ListReads++; return Json(Members);
                 }
                 using var body = JsonDocument.Parse(request.Method == HttpMethod.Delete
-                    ? DeleteRequestCapture.Read(request)
+                    ? WriteRequestCapture.Read(request)
                     : await request.Content!.ReadAsStringAsync(token));
                 LastRevision = body.RootElement.GetProperty("revision").GetGuid();
                 if (Deny) return Json(new { code = "forbidden", permissions = new { currentRole = "Viewer", myPersonId = (Guid?)null } }, HttpStatusCode.Forbidden);
@@ -394,7 +394,7 @@ public partial class App
             }
             if (request.Method == HttpMethod.Post)
             {
-                using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+                using var body = JsonDocument.Parse(await WriteRequestCapture.ReadReplayBodyAsync(request, token));
                 var id = body.RootElement.GetProperty("requestId").GetGuid(); CreateRequests.Add(id);
                 if (RejectInvitationReplay && results.ContainsKey(id))
                     return Json(new { code = "not_found" }, HttpStatusCode.NotFound);

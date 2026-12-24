@@ -98,7 +98,7 @@ public sealed class LedgerManagementTests
         var replay = await Call(client, "POST", $"/ledgers/{id}/people", input with { name = "父" });
         Assert.Single(replay.GetProperty("people").EnumerateArray());
         Assert.Equal("お父さん", replay.GetProperty("people")[0].GetProperty("name").GetString());
-        await Call(client, "POST", $"/ledgers/{id}/people", new { requestId, name = "別内容" }, HttpStatusCode.Conflict);
+        await Call(client, "POST", $"/ledgers/{id}/people", new { requestId, name = "別内容" }, (HttpStatusCode)422);
         await Call(client, "DELETE", $"/ledgers/{id}/people/{key}", new { revision = Revision(changed.GetProperty("people")[0]) });
         var deleted = await Call(client, "POST", $"/ledgers/{id}/people", input, HttpStatusCode.Conflict);
         Assert.Equal("created_result_deleted", Code(deleted));
@@ -514,7 +514,7 @@ public sealed class LedgerManagementTests
         using var first = await LoginAsync(app, await app.AddAccountAsync());
         using var second = await LoginAsync(app, await app.AddAccountAsync());
         var body = new { token = InviteToken(invitation) };
-        var responses = await Task.WhenAll(first.PostAsJsonAsync("/ledger-invitations/accept", body), second.PostAsJsonAsync("/ledger-invitations/accept", body));
+        var responses = await Task.WhenAll(first.PostBusinessAsync("/ledger-invitations/accept", body), second.PostBusinessAsync("/ledger-invitations/accept", body));
         try
         {
             Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
@@ -557,7 +557,7 @@ public sealed class LedgerManagementTests
         var members = await Call(owner, "GET", $"/ledgers/{id}/members");
         async Task<HttpResponseMessage> Exclude(HttpClient client, string accountId)
         {
-            using var request = BusinessDeleteRequest.Create("DELETE", $"/ledgers/{id}/members/{accountId}", new { revision = Revision(Member(members, accountId)) });
+            using var request = BusinessRequest.Create("DELETE", $"/ledgers/{id}/members/{accountId}", new { revision = Revision(Member(members, accountId)) });
             return await client.SendAsync(request);
         }
         var responses = await Task.WhenAll(Exclude(owner, account.UserId), Exclude(other, app.UserId));
@@ -582,10 +582,10 @@ public sealed class LedgerManagementTests
         await Call(owner, "PATCH", $"/ledgers/{id}/members/{app.UserId}", new { revision = Revision(self), personId = (string?)null });
         for (var i = 0; i < 16; i++)
             await Call(owner, "PATCH", $"/ledgers/{id}/people/{person.GetProperty("personId").GetString()}", new { revision = Guid.NewGuid(), name = "変更" }, HttpStatusCode.Conflict);
-        using var blocked = await owner.PostAsJsonAsync($"/ledgers/{id}/people", new { requestId = Guid.NewGuid(), name = "追加" });
+        using var blocked = await owner.PostBusinessAsync($"/ledgers/{id}/people", new { requestId = Guid.NewGuid(), name = "追加" });
         Assert.Equal(HttpStatusCode.TooManyRequests, blocked.StatusCode);
         using var sameAccount = await LoginAsync(app);
-        using var alsoBlocked = await sameAccount.PostAsJsonAsync($"/ledgers/{id}/invitations", new { requestId = Guid.NewGuid() });
+        using var alsoBlocked = await sameAccount.PostBusinessAsync($"/ledgers/{id}/invitations", new { requestId = Guid.NewGuid() });
         Assert.Equal(HttpStatusCode.TooManyRequests, alsoBlocked.StatusCode);
         await Call(owner, "GET", $"/ledgers/{id}/people");
         using var another = await LoginAsync(app, await app.AddAccountAsync());
@@ -604,7 +604,7 @@ public sealed class LedgerManagementTests
             if (i % 4 == 0) await Call(owner, "POST", "/ledger-invitations/preview", new { token = InviteToken(invite) });
             else await Call(owner, "GET", $"/ledgers/{id}/{(i % 4 == 1 ? "people" : i % 4 == 2 ? "members" : "invitations")}");
         }
-        using var blocked = await owner.PostAsJsonAsync("/ledger-invitations/preview", new { token = InviteToken(invite) });
+        using var blocked = await owner.PostBusinessAsync("/ledger-invitations/preview", new { token = InviteToken(invite) });
         Assert.Equal(HttpStatusCode.TooManyRequests, blocked.StatusCode);
         await PersonAsync(owner, id, "書込枠は独立");
     }
@@ -671,16 +671,16 @@ public sealed class LedgerManagementTests
         if (mismatch == "ledger")
         {
             var another = await LedgerAsync(owner);
-            var failure = await Call(owner, "POST", $"/ledgers/{another}/people", new { requestId, name = "父" }, HttpStatusCode.Conflict);
-            Assert.Equal("request_conflict", Code(failure));
+            var failure = await Call(owner, "POST", $"/ledgers/{another}/people", new { requestId, name = "父" }, (HttpStatusCode)422);
+            Assert.Equal(BusinessRequest.ConflictType, failure.GetProperty("type").GetString());
         }
         else if (mismatch == "operation")
-            Assert.Equal("request_conflict", Code(await Call(owner, "POST", $"/ledgers/{id}/invitations", new { requestId }, HttpStatusCode.Conflict)));
+            Assert.Equal(BusinessRequest.ConflictType, (await Call(owner, "POST", $"/ledgers/{id}/invitations", new { requestId }, (HttpStatusCode)422)).GetProperty("type").GetString());
         else
         {
             var account = await app.AddAccountAsync(); AddMember(app, id, account.UserId, "Admin");
             using var other = await LoginAsync(app, account);
-            Assert.Equal("request_conflict", Code(await Call(other, "POST", $"/ledgers/{id}/people", new { requestId, name = "父" }, HttpStatusCode.Conflict)));
+            Assert.Equal(BusinessRequest.ConflictType, (await Call(other, "POST", $"/ledgers/{id}/people", new { requestId, name = "父" }, (HttpStatusCode)422)).GetProperty("type").GetString());
         }
         Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM ledger_people"));
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM ledger_invitations"));
@@ -871,7 +871,7 @@ public sealed class LedgerManagementTests
     }
     private static async Task<JsonElement> Call(HttpClient client, string method, string path, object? body = null, HttpStatusCode expected = HttpStatusCode.OK)
     {
-        using var request = BusinessDeleteRequest.Create(method, path, body);
+        using var request = BusinessRequest.Create(method, path, body);
         using var response = await client.SendAsync(request);
         var text = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == expected, $"{method} {path}: expected {expected}, got {response.StatusCode}: {text}");

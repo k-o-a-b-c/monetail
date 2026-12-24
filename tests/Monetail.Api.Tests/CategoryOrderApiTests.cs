@@ -180,7 +180,7 @@ public sealed partial class CategoryApiTests
     {
         await using var f = await Fixture.Create(); var a = Id(await f.Category("A")); var b = Id(await f.Category("B")); var revision = f.Order();
         var inputs = new[] { new[] { a, b }, new[] { b, a } };
-        var responses = await Task.WhenAll(inputs.Select(ids => f.Client.PutAsJsonAsync(f.Root + "/order", new { revision, categoryIds = ids })));
+        var responses = await Task.WhenAll(inputs.Select(ids => f.Client.PutBusinessAsync(f.Root + "/order", new { revision, categoryIds = ids })));
         try
         {
             // 無変更が先なら版を消費しないため両方200。変更が先なら無変更は409。
@@ -206,8 +206,8 @@ public sealed partial class CategoryApiTests
     public async Task OrderConcurrentWithCrudSerializesCompositionAndOrder(string change)
     {
         await using var f = await Fixture.Create(); var a = await f.Category("A"); var b = await f.Category("B"); var revision = f.Order();
-        var reorder = f.Client.PutAsJsonAsync(f.Root + "/order", new { revision, categoryIds = new[] { Id(b), Id(a) } });
-        var crud = f.Client.SendAsync(BusinessDeleteRequest.Create(change == "add" ? "POST" : "DELETE", f.Root + (change == "add" ? "" : Path(a)), change == "add" ? CreateInput("C") : new { revision = Revision(a) }));
+        var reorder = f.Client.PutBusinessAsync(f.Root + "/order", new { revision, categoryIds = new[] { Id(b), Id(a) } });
+        var crud = f.Client.SendAsync(BusinessRequest.Create(change == "add" ? "POST" : "DELETE", f.Root + (change == "add" ? "" : Path(a)), change == "add" ? CreateInput("C") : new { revision = Revision(a) }));
         var responses = await Task.WhenAll(reorder, crud);
         try
         {
@@ -337,7 +337,7 @@ public sealed partial class CategoryApiTests
     {
         await using var f = await Fixture.Create();
         for (var i = 0; i < 19; i++) await Order(f, []); // 家計簿作成を含め既存の20回枠を消費。
-        using var denied = await f.Client.PutAsJsonAsync(f.Root + "/order", new { revision = f.Order(), categoryIds = Array.Empty<string>() });
+        using var denied = await f.Client.PutBusinessAsync(f.Root + "/order", new { revision = f.Order(), categoryIds = Array.Empty<string>() });
         Assert.Equal(HttpStatusCode.TooManyRequests, denied.StatusCode); await f.Call("GET");
     }
 

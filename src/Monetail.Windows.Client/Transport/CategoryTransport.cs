@@ -45,7 +45,7 @@ public sealed partial class MonetailApiClient
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             using var json = await SendCategoryAsync(HttpMethod.Post, CategoryPath(ledgerId), access,
-                new { draft.RequestId, draft.Input.Name, IncomeExpense = draft.Input.IncomeExpense.ToString(), draft.Input.TaxCategoryCode, draft.Input.ValidFrom, draft.Input.ValidTo }, cancellation);
+                new { draft.Input.Name, IncomeExpense = draft.Input.IncomeExpense.ToString(), draft.Input.TaxCategoryCode, draft.Input.ValidFrom, draft.Input.ValidTo }, cancellation, idempotencyKey: draft.RequestId);
             var state = ReadCategories(json.RootElement); var id = ReadUuidProperty(json.RootElement, "categoryId");
             if (!state.Categories.Any(row => row.CategoryId == id)) throw new ApiConnectionException();
             return new CategoryCreationInfo(id, state);
@@ -90,12 +90,12 @@ public sealed partial class MonetailApiClient
         CategoryInput.CheckId(ledgerId, "ledgerId"); return $"ledgers/{ledgerId:N}/categories";
     }
     private async Task<JsonDocument> SendCategoryAsync(HttpMethod method, string path, string access, object? input,
-        CancellationToken token, CategoryInfo? row = null)
+        CancellationToken token, CategoryInfo? row = null, Guid? idempotencyKey = null)
     {
         using var body = input is null ? null : JsonContent.Create(input);
         return Parse(await SendAsync(method, path, access, token, body,
             (status, bytes) => ReadCategoryFailure(status, bytes, row), includeStoreFailure: true,
-            deleteValidationFailure: field => new CategoryRequestException(HttpStatusCode.BadRequest, "invalid_input", field)));
+            problemFailure: (status, code, field) => new CategoryRequestException(status, code, field), idempotencyKey: idempotencyKey));
     }
     private static CategoryRequestException ReadCategoryFailure(HttpStatusCode status, byte[] bytes, CategoryInfo? row)
     {

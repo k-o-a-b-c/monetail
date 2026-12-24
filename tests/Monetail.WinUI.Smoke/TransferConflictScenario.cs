@@ -144,7 +144,7 @@ public partial class App
         }
         using (var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true })
         {
-            var masters = new PaymentServer(); var server = new TransferInputServer(masters) { WriteError = HttpStatusCode.Conflict, WriteErrorCode = "request_conflict" }; var saved = server.Add();
+            var masters = new PaymentServer(); var server = new TransferInputServer(masters) { WriteError = HttpStatusCode.UnprocessableEntity, WriteErrorCode = "request_conflict" }; var saved = server.Add();
             fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People())); fixture.UsePaymentPermissions(masters); fixture.PaymentsHandler = masters.HandleAsync; fixture.TransfersHandler = server.HandleAsync;
             var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync();
             var editorWindow = window ?? throw new InvalidOperationException("振替入力のWindowがありません。"); await editorWindow.OpenTransferEditorAsync(saved.TransferId);

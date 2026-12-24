@@ -292,7 +292,7 @@ public partial class AuthenticationCommandTests
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var client = app.Client(); await app.LoginAsync(client); await LoginTestApp.CsrfAsync(client);
-        using var created = await client.PostAsJsonAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "同期試験" });
+        using var created = await client.PostBusinessAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "同期試験" });
         Assert.Equal(System.Net.HttpStatusCode.Created, created.StatusCode);
         var ledger = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("ledgerId").GetString();
         var otherTables = app.Database.Tables().Except(["tax_rate_history"]).ToArray();

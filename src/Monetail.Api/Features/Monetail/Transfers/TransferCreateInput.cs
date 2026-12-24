@@ -10,11 +10,10 @@ namespace Monetail.Api.Features.Monetail.Transfers;
 internal sealed record TransferCreateInput(Guid RequestId, DateTime TransactionAt, string Name,
     Guid FromPaymentMethodId, Guid ToPaymentMethodId, long Amount, string? Memo)
 {
-    internal static readonly string[] Fields = ["requestId", "transactionAt", "name", "fromPaymentMethodId", "toPaymentMethodId", "amount", "memo"];
+    internal static readonly string[] Fields = ["transactionAt", "name", "fromPaymentMethodId", "toPaymentMethodId", "amount", "memo"];
 
-    internal static TransferCreateInput Decode(LedgerPayload input)
+    internal static TransferCreateInput Decode(LedgerPayload input, BusinessRequestId requestKey)
     {
-        var request = V4Uuid(input, "requestId");
         var text = input.Text("transactionAt");
         if (text.Length != 19 || !DateTime.TryParseExact(text, "yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)) throw Bad("transactionAt");
         var name = SavedText.Normalize(input.Text("name"));
@@ -26,7 +25,7 @@ internal sealed record TransferCreateInput(Guid RequestId, DateTime TransactionA
         var memoValue = input.Value("memo");
         if (memoValue.ValueKind is not (JsonValueKind.String or JsonValueKind.Null)) throw Bad("memo");
         var memo = memoValue.ValueKind == JsonValueKind.Null ? null : SavedText.Normalize(memoValue.GetString()!);
-        return new(request, at, name, from, to, amount, memo is "" ? null : memo);
+        return new(requestKey.Require(), at, name, from, to, amount, memo is "" ? null : memo);
     }
 
     internal int ValidateValues()

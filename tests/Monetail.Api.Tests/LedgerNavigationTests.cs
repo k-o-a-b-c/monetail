@@ -96,11 +96,11 @@ public sealed class LedgerNavigationTests
         using var other = await LoginAsync(app, otherAccount);
         var hidden = await CreateAsync(other, "秘密");
         var ignored = new { authUserId = otherAccount.UserId, ledgerId = hidden.LedgerId };
-        using var last = await client.PostAsJsonAsync("/ledgers/open-last", ignored);
+        using var last = await client.PostBusinessAsync("/ledgers/open-last", ignored);
         Assert.Equal(HttpStatusCode.OK, last.StatusCode);
         Assert.Equal(selected.LedgerId,
             (await last.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("ledger").GetProperty("ledgerId").GetString());
-        using var opened = await client.PostAsJsonAsync($"/ledgers/{mine.LedgerId}/open", ignored);
+        using var opened = await client.PostBusinessAsync($"/ledgers/{mine.LedgerId}/open", ignored);
         Assert.Equal(HttpStatusCode.OK, opened.StatusCode);
         Assert.Equal(mine.LedgerId, (await opened.Content.ReadFromJsonAsync<LedgerResponse>())!.LedgerId);
         Assert.Equal(DbUuid(mine.LedgerId), app.Database.Scalar($"SELECT last_opened_ledger_id FROM ledger_navigation WHERE auth_user_id='{app.UserId}'"));
@@ -175,14 +175,14 @@ public sealed class LedgerNavigationTests
         await using var app = await LoginTestApp.CreateAsync();
         using var client = await LoginAsync(app);
         var requestId = Guid.NewGuid();
-        using var first = await client.PostAsJsonAsync("/ledgers", new { name = "家計簿A", requestId });
+        using var first = await client.PostBusinessAsync("/ledgers", new { name = "家計簿A", requestId });
         Assert.Equal(HttpStatusCode.Created, first.StatusCode);
         var ledger = (await first.Content.ReadFromJsonAsync<LedgerResponse>())!;
         Assert.Equal(DbUuid(ledger.LedgerId), app.Database.Scalar("SELECT last_opened_ledger_id FROM ledger_navigation"));
         await CreateAsync(client, "家計簿B");
         var preserved = app.Database.Tables().Where(table => table != "ledger_navigation").ToArray();
         var before = app.Database.Snapshot(preserved);
-        using var replay = await client.PostAsJsonAsync("/ledgers", new { name = "家計簿A", requestId });
+        using var replay = await client.PostBusinessAsync("/ledgers", new { name = "家計簿A", requestId });
         Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
         Assert.Equal(ledger, await replay.Content.ReadFromJsonAsync<LedgerResponse>());
         Assert.Equal(DbUuid(ledger.LedgerId), app.Database.Scalar("SELECT last_opened_ledger_id FROM ledger_navigation"));
@@ -199,19 +199,19 @@ public sealed class LedgerNavigationTests
         var requestId = Guid.NewGuid();
         if (replay)
         {
-            using var first = await client.PostAsJsonAsync("/ledgers", new { name = "対象", requestId });
+            using var first = await client.PostBusinessAsync("/ledgers", new { name = "対象", requestId });
             Assert.Equal(HttpStatusCode.Created, first.StatusCode);
         }
         await CreateAsync(client, "前回の家計簿");
         app.Database.Execute("CREATE TRIGGER fail_creation_navigation BEFORE UPDATE ON ledger_navigation BEGIN SELECT RAISE(ABORT,'synthetic-private-error'); END");
         var before = app.Database.Snapshot(app.Database.Tables());
-        using var failed = await client.PostAsJsonAsync("/ledgers", new { name = "対象", requestId });
+        using var failed = await client.PostBusinessAsync("/ledgers", new { name = "対象", requestId });
         Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
         Assert.Null(failed.Headers.RetryAfter);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
         Assert.DoesNotContain("synthetic-private-error", await failed.Content.ReadAsStringAsync());
         app.Database.Execute("DROP TRIGGER fail_creation_navigation");
-        using var retry = await client.PostAsJsonAsync("/ledgers", new { name = "対象", requestId });
+        using var retry = await client.PostBusinessAsync("/ledgers", new { name = "対象", requestId });
         Assert.Equal(replay ? HttpStatusCode.OK : HttpStatusCode.Created, retry.StatusCode);
         var ledger = (await retry.Content.ReadFromJsonAsync<LedgerResponse>())!;
         Assert.Equal(DbUuid(ledger.LedgerId), app.Database.Scalar("SELECT last_opened_ledger_id FROM ledger_navigation"));
@@ -228,13 +228,13 @@ public sealed class LedgerNavigationTests
         var requestId = Guid.NewGuid();
         if (replay)
         {
-            using var first = await client.PostAsJsonAsync("/ledgers", new { name = "対象", requestId });
+            using var first = await client.PostBusinessAsync("/ledgers", new { name = "対象", requestId });
             Assert.Equal(HttpStatusCode.Created, first.StatusCode);
         }
         await CreateAsync(client, "前回");
         app.Database.Execute("CREATE TRIGGER revoke_on_navigation AFTER UPDATE ON ledger_navigation BEGIN UPDATE auth_sessions SET revoked_at_utc=created_at_utc WHERE auth_user_id=NEW.auth_user_id; END");
         var before = app.Database.Snapshot(app.Database.Tables());
-        using var failed = await client.PostAsJsonAsync("/ledgers", new { name = "対象", requestId });
+        using var failed = await client.PostBusinessAsync("/ledgers", new { name = "対象", requestId });
         Assert.Equal(HttpStatusCode.Unauthorized, failed.StatusCode);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
@@ -289,7 +289,7 @@ public sealed class LedgerNavigationTests
 
     private static async Task<LedgerResponse> CreateAsync(HttpClient client, string name)
     {
-        using var response = await client.PostAsJsonAsync("/ledgers", new { name, requestId = Guid.NewGuid() });
+        using var response = await client.PostBusinessAsync("/ledgers", new { name, requestId = Guid.NewGuid() });
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<LedgerResponse>())!;
     }

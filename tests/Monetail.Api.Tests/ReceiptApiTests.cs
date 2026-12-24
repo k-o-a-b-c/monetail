@@ -70,8 +70,8 @@ public sealed partial class ReceiptWriteApiTests
 
         await f.Call("PUT", update, 204, "/" + id);
         Line(update)["discountAmount"] = 101;
-        var replayConflict = (await f.Call("PUT", update, 409, "/" + id))!;
-        Assert.Equal("request_conflict", replayConflict["code"]!.GetValue<string>());
+        var replayConflict = (await f.Call("PUT", update, 422, "/" + id))!;
+        Assert.Equal(BusinessRequest.ConflictType, replayConflict["type"]!.GetValue<string>());
 
         var revisionConflict = (await f.Call("PUT", f.Update(original), 409, "/" + id))!;
         Assert.Equal("revision_conflict", revisionConflict["code"]!.GetValue<string>());

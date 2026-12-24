@@ -85,7 +85,7 @@ public sealed partial class TransferListApiTests
     {
         await using var f = await RecordApiFixture.Create(); SeedTransferList(f, 101);
         var cursor = (await TransferPage(f, "month=all"))["nextCursor"]!.GetValue<string>();
-        using var create = await f.Client.PostAsJsonAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" });
+        using var create = await f.Client.PostBusinessAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" });
         var other = (await create.Content.ReadFromJsonAsync<JsonObject>())!["ledgerId"]!.GetValue<string>();
         using var response = await f.Client.GetAsync($"/ledgers/{D(other)}/transfers?month=all&cursor={Uri.EscapeDataString(cursor)}");
         Assert.Equal(400, (int)response.StatusCode); Assert.Equal("invalid_cursor", (await response.Content.ReadFromJsonAsync<JsonObject>())!["code"]!.GetValue<string>());

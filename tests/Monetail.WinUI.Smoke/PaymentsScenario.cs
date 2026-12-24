@@ -282,7 +282,8 @@ public partial class App
         {
             if (request.Method == HttpMethod.Get) { Reads++; return Json(Result()); }
             var text = request.Method == HttpMethod.Delete
-                ? DeleteRequestCapture.Read(request)
+                ? WriteRequestCapture.Read(request)
+                : request.Method == HttpMethod.Post ? await WriteRequestCapture.ReadReplayBodyAsync(request, token)
                 : await request.Content!.ReadAsStringAsync(token);
             Writes.Add((request.Method, text));
             using var json = JsonDocument.Parse(text); var body = json.RootElement;

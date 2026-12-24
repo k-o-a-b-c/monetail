@@ -172,22 +172,25 @@ public sealed partial class MainWindow
             }
             catch (LedgerRequestException error) when (Current())
             {
-                if (!page.CreationUnknown)
+                if (error.StatusCode == HttpStatusCode.UnprocessableEntity)
+                {
+                    var wasUnknown = page.CreationUnknown;
+                    creationDraft = null;
+                    page.ShowCreationConflict(currentLedger is null && ledgerChoices.Count == 0);
+                    ShowError(wasUnknown
+                        ? "作成結果を確認できませんでした。この要求の再試行を終了しました。"
+                        : "作成要求の内容が一致しません。この要求は終了しました。新しい作成操作を開始してください。");
+                }
+                else if (!page.CreationUnknown)
                 {
                     creationDraft = null;
                     throw;
                 }
-                if (error.StatusCode == HttpStatusCode.NotFound)
+                else if (error.StatusCode == HttpStatusCode.NotFound)
                 {
                     creationDraft = null;
                     page.ShowCreationRecovery(ended: true, checkMembership: true);
                     await RefreshAfterCreationReplayAsync(page, api);
-                }
-                else if (error.StatusCode == HttpStatusCode.Conflict)
-                {
-                    creationDraft = null;
-                    page.ShowCreationRecovery(ended: true);
-                    ShowError("作成結果を確認できませんでした。この要求の再試行を終了しました。");
                 }
                 else
                 {
@@ -318,6 +321,19 @@ public sealed partial class MainWindow
             };
             if (await dialog.ShowAsync() != ContentDialogResult.Primary || closed || !ReferenceEquals(page, CreationView))
                 return;
+        }
+        if (page.CreationConflict)
+        {
+            if (currentLedger is not null)
+                NavigateWorkspace(WorkspaceScreen.HomePage);
+            else if (ledgerChoices.Count == 0)
+            {
+                ReleaseLedgerPage();
+                ShowCreation();
+            }
+            else
+                NavigateWorkspace(WorkspaceScreen.LedgerChoicePage);
+            return;
         }
         NavigateWorkspace(page.CreationEnded || page.CreationUnknown || currentLedger is null ? WorkspaceScreen.LedgerChoicePage : WorkspaceScreen.HomePage);
     }

@@ -49,14 +49,14 @@ public static class ReceiptEndpoints
         if (HttpMethods.IsDelete(http.Request.Method) && id is Guid deleteId)
         {
             var revision = BusinessDeleteInput.Read(http.Request.Query).RequireRevision();
-            var requestId = BusinessDeleteInput.ReadRequestId(http.Request.Headers);
+            var requestId = BusinessRequestId.Read(http.Request.Headers).Require();
             await service.DeleteReceiptAsync(ledger, deleteId, requestId, revision, actor, token);
             return Results.NoContent();
         }
         LedgerPayload.RequireEmptyQuery(http.Request.Query);
 
         var json = await LedgerPayload.ReadRootAsync(http);
-        var result = await service.WriteReceiptAsync(ledger, id, json, actor, token);
+        var result = await service.WriteReceiptAsync(ledger, id, json, BusinessRequestId.Read(http.Request.Headers), actor, token);
         return Reply(http, ledgerId, result);
     }
 

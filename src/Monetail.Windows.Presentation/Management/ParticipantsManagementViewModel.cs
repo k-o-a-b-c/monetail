@@ -447,8 +447,11 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
 
                 if (!InvitationResultUnknown)
                 {
-                    InvitationDraft = null;
-                    InvitationNotice = Context.Permissions is null ? ManagementContext.PermissionCheckFailure : Message(error);
+                    ClearInvitationDraft();
+                    InvitationNotice = Context.Permissions is null ? ManagementContext.PermissionCheckFailure :
+                        error.Code == "request_conflict"
+                            ? "この招待発行の要求を終了しました。続ける場合は新しい招待リンクを発行してください。"
+                            : Message(error);
                     return;
                 }
                 if (Context.Permissions is null)

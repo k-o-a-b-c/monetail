@@ -18,7 +18,7 @@ internal static class RecordApiTestData
 {
     internal static async Task<string> CreateTransfer(RecordApiFixture f, JsonObject input, HttpClient? client = null)
     {
-        using var response = await (client ?? f.Client).PostAsJsonAsync(TransferRoot(f), input); var body = await response.Content.ReadAsStringAsync();
+        using var response = await (client ?? f.Client).PostBusinessAsync(TransferRoot(f), input); var body = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.Created, body); Assert.Empty(body);
         Assert.NotNull(response.Headers.Location); var location = response.Headers.Location.OriginalString;
         Assert.StartsWith($"/ledgers/{D(f.Ledger)}/transfers/", location); Assert.True(Guid.TryParseExact(location.Split('/').Last(), "D", out _)); return location;
@@ -34,7 +34,7 @@ internal static class RecordApiTestData
 
     internal static async Task<string> OwnTransferPayment(RecordApiFixture f)
     {
-        using var response = await f.Client.PostAsJsonAsync($"/ledgers/{D(f.Ledger)}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = D(f.Owner), name = "本人の預金" });
+        using var response = await f.Client.PostBusinessAsync($"/ledgers/{D(f.Ledger)}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = D(f.Owner), name = "本人の預金" });
         Assert.Equal(HttpStatusCode.Created, response.StatusCode); return (await response.Content.ReadFromJsonAsync<JsonObject>())!["paymentMethodId"]!.GetValue<string>();
     }
 

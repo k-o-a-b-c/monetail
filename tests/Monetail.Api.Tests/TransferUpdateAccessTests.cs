@@ -51,7 +51,7 @@ public sealed partial class TransferUpdateApiTests
         if (mode == "missing") path = TransferRoot(f) + "/" + Guid.NewGuid();
         if (mode == "ledger")
         {
-            using var response = await f.Client.PostAsJsonAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }); Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            using var response = await f.Client.PostBusinessAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }); Assert.Equal(HttpStatusCode.Created, response.StatusCode);
             var other = (await response.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonObject>())!["ledgerId"]!.GetValue<string>(); path = $"/ledgers/{D(other)}/transfers/{path.Split('/').Last()}";
         }
         if (mode == "member") f.App.Database.Execute("DELETE FROM ledger_members");
@@ -63,11 +63,11 @@ public sealed partial class TransferUpdateApiTests
     public async Task TransferUpdateRejectsUnknownAndOtherHouseholdPayment(string side)
     {
         await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var input = await TransferUpdateInput(f, path);
-        using var ledgerResponse = await f.Client.PostAsJsonAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }); Assert.Equal(HttpStatusCode.Created, ledgerResponse.StatusCode);
+        using var ledgerResponse = await f.Client.PostBusinessAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }); Assert.Equal(HttpStatusCode.Created, ledgerResponse.StatusCode);
         var otherLedger = (await ledgerResponse.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonObject>())!["ledgerId"]!.GetValue<string>();
-        using var personResponse = await f.Client.PostAsJsonAsync($"/ledgers/{D(otherLedger)}/people", new { requestId = Guid.NewGuid(), name = "別人物" }); Assert.Equal(HttpStatusCode.Created, personResponse.StatusCode);
+        using var personResponse = await f.Client.PostBusinessAsync($"/ledgers/{D(otherLedger)}/people", new { requestId = Guid.NewGuid(), name = "別人物" }); Assert.Equal(HttpStatusCode.Created, personResponse.StatusCode);
         var otherPerson = (await personResponse.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonObject>())!["people"]![0]!["personId"]!.GetValue<string>();
-        using var paymentResponse = await f.Client.PostAsJsonAsync($"/ledgers/{D(otherLedger)}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = D(otherPerson), name = "別口座" }); Assert.Equal(HttpStatusCode.Created, paymentResponse.StatusCode);
+        using var paymentResponse = await f.Client.PostBusinessAsync($"/ledgers/{D(otherLedger)}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = D(otherPerson), name = "別口座" }); Assert.Equal(HttpStatusCode.Created, paymentResponse.StatusCode);
         var otherPayment = (await paymentResponse.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonObject>())!["paymentMethodId"]!.GetValue<string>();
         input[side + "PaymentMethodId"] = D(otherPayment); var before = f.Snapshot(); Assert.Equal("not_found", (await TransferUpdateError(f, path, input, 404))["code"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
         input[side + "PaymentMethodId"] = Guid.NewGuid().ToString("D"); await TransferUpdateError(f, path, input, 404); Assert.Equal(before, f.Snapshot());

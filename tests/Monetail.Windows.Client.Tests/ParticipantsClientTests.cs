@@ -130,7 +130,8 @@ public sealed class ParticipantsClientTests
         await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CreateInvitationAsync(Ledger, draft));
         Assert.Equal(Invitation, Assert.Single((await fixture.Api.CreateInvitationAsync(Ledger, draft)).Invitations));
         Assert.Equal(fixture.Requests[0].Body, fixture.Requests[1].Body);
-        Assert.Equal(draft.RequestId, JsonNode.Parse(fixture.Requests[1].Body!)!["requestId"]!.GetValue<Guid>());
+        Assert.Equal("{}", fixture.Requests[1].Body);
+        Assert.All(fixture.Requests, request => Assert.Equal($"\"{draft.RequestId:D}\"", request.Key));
         Assert.NotEqual(draft.RequestId, new LedgerInvitationDraft().RequestId);
         Assert.Equal(2, fixture.Requests.Count);
     }
@@ -201,14 +202,14 @@ public sealed class ParticipantsClientTests
     {
         private readonly HttpClient http;
         internal PeopleClientTests.Store Store { get; } = new();
-        internal List<(HttpMethod Method, string Path, string? Body, string Query)> Requests { get; } = [];
+        internal List<(HttpMethod Method, string Path, string? Body, string Query, string? Key)> Requests { get; } = [];
         internal MonetailApiClient Api { get; }
         internal Fixture(Func<HttpRequestMessage, HttpResponseMessage> respond)
         {
             var endpoint = ApiEndpoint.Parse("https://synthetic-api.example");
             http = new(new Handler(request =>
             {
-                Requests.Add((request.Method, request.RequestUri!.AbsolutePath, request.Content?.ReadAsStringAsync().GetAwaiter().GetResult(), request.RequestUri.Query));
+                Requests.Add((request.Method, request.RequestUri!.AbsolutePath, request.Content?.ReadAsStringAsync().GetAwaiter().GetResult(), request.RequestUri.Query, request.Headers.TryGetValues("Idempotency-Key", out var keys) ? keys.Single() : null));
                 return respond(request);
             }));
             Api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), http);

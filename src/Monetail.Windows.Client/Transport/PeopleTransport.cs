@@ -40,7 +40,7 @@ public sealed partial class MonetailApiClient
 
     public Task<PeopleInfo> CreatePersonAsync(Guid ledgerId, PersonCreationDraft draft, CancellationToken token = default) =>
         ExecuteMasterAsync(ledgerId, (access, ct) => SendPeopleAsync(HttpMethod.Post, PeoplePath(ledgerId), access,
-            new { requestId = draft.RequestId, draft.Input.Name, draft.Input.ValidFrom, draft.Input.ValidTo }, false, ct), Masters.UpdatePeople, token, write: true);
+            new { draft.Input.Name, draft.Input.ValidFrom, draft.Input.ValidTo }, false, ct, idempotencyKey: draft.RequestId), Masters.UpdatePeople, token, write: true);
 
     /// <summary>本人の名前だけの変更では、管理者専用の期間項目を本文へ含めない。</summary>
     public Task<PeopleInfo> UpdatePersonAsync(Guid ledgerId, PersonInfo person, PersonInput input,
@@ -68,12 +68,12 @@ public sealed partial class MonetailApiClient
     private static string PeoplePath(Guid ledgerId) => $"ledgers/{ledgerId:N}/people";
 
     private async Task<PeopleInfo> SendPeopleAsync(HttpMethod method, string path, string access, object? input,
-        bool personConflict, CancellationToken token)
+        bool personConflict, CancellationToken token, Guid? idempotencyKey = null)
     {
         using var body = input is null ? null : JsonContent.Create(input);
         var bytes = await SendAsync(method, path, access, token, body,
             (status, bytes) => ReadPeopleFailure(status, bytes, personConflict),
-            deleteValidationFailure: field => new PeopleRequestException(HttpStatusCode.BadRequest, "invalid_input", field));
+            problemFailure: (status, code, field) => new PeopleRequestException(status, code, field), idempotencyKey: idempotencyKey);
         using var document = Parse(bytes);
         return ReadPeople(document.RootElement);
     }

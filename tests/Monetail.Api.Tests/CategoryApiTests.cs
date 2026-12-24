@@ -145,7 +145,12 @@ public sealed partial class CategoryApiTests
             case "caseTax": input["taxCategoryCode"] = "standard"; break;
             default: input[kind] = kind == "isEnabled" ? false : 1; break;
         }
-        Assert.Equal("invalid_input", Code(await f.Call("POST", input, 400))); Assert.Equal(before, f.Snapshot());
+        var error = await f.Call("POST", input, 400);
+        if (kind is "missingRequest" or "badRequest" or "emptyRequest")
+            Assert.True(error.GetProperty("errors").TryGetProperty("Idempotency-Key", out _));
+        else
+            Assert.Equal("invalid_input", Code(error));
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Fact]
@@ -235,8 +240,8 @@ public sealed partial class CategoryApiTests
         var ownRequest = Guid.NewGuid(); var own = Row(await f.Call("POST", CreateInput("同名", ownRequest), 201)); var before = f.Snapshot();
         await f.Call("PATCH", new { revision = Revision(foreign), name = "不可" }, 404, Path(foreign));
         await f.Call("DELETE", new { revision = Revision(foreign) }, 404, Path(foreign));
-        var conflict = await Send(f.Client, "POST", $"/ledgers/{other}/categories", CreateInput("同名", ownRequest), 409);
-        Assert.Equal("request_conflict", Code(conflict)); Assert.Equal(before, f.Snapshot());
+        var conflict = await Send(f.Client, "POST", $"/ledgers/{other}/categories", CreateInput("同名", ownRequest), 422);
+        Assert.Equal(BusinessRequest.ConflictType, conflict.GetProperty("type").GetString()); Assert.Equal(before, f.Snapshot());
         Assert.Equal(Id(own), Id(Row(await f.Call("GET"))));
         f.App.Database.Execute($"DELETE FROM ledger_members WHERE ledger_id='{DbUuid(other)}'"); before = f.Snapshot();
         await Send(f.Client, "GET", $"/ledgers/{other}/categories", status: 404);
@@ -249,14 +254,14 @@ public sealed partial class CategoryApiTests
     {
         await using var f = await Fixture.Create(); var request = Guid.NewGuid(); var row = Row(await f.Call("POST", CreateInput("A", request), 201));
         foreach (var input in new[] { CreateInput("B", request), CreateInput("A", request, "Income"), CreateInput("A", request, tax: "Exempt") })
-            Assert.Equal("request_conflict", Code(await f.Call("POST", input, 409)));
-        Assert.Equal("request_conflict", Code(await Send(f.Client, "POST", $"/ledgers/{f.Ledger}/people", new { requestId = request, name = "A" }, 409)));
+            Assert.Equal(BusinessRequest.ConflictType, (await f.Call("POST", input, 422)).GetProperty("type").GetString());
+        Assert.Equal(BusinessRequest.ConflictType, (await Send(f.Client, "POST", $"/ledgers/{f.Ledger}/people", new { requestId = request, name = "A" }, 422)).GetProperty("type").GetString());
         var account = await f.App.AddAccountAsync();
         f.App.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id,role,joined_at_utc,revision) VALUES('{DbUuid(f.Ledger)}','{account.UserId}','Admin','2026-01-01','{DbUuid(Guid.NewGuid())}')");
         using var other = f.App.Client(); var options = await f.App.BeginAsync(other);
         using var login = await f.App.VerifyAsync(other, f.App.AssertionFor(options, account.UserId, account.CredentialId));
         Assert.Equal(HttpStatusCode.NoContent, login.StatusCode); await LoginTestApp.CsrfAsync(other);
-        Assert.Equal("request_conflict", Code(await Send(other, "POST", f.Root, CreateInput("A", request), 409)));
+        Assert.Equal(BusinessRequest.ConflictType, (await Send(other, "POST", f.Root, CreateInput("A", request), 422)).GetProperty("type").GetString());
         await f.Call("DELETE", new { revision = Revision(row) }, suffix: Path(row)); await f.Category("A"); var before = f.Snapshot();
         Assert.Equal("created_result_deleted", Code(await f.Call("POST", CreateInput("A", request), 409))); Assert.Equal(before, f.Snapshot());
         f.Role("Viewer"); before = f.Snapshot(); await f.Call("POST", CreateInput("A", request), 403); Assert.Equal(before, f.Snapshot());
@@ -278,7 +283,7 @@ public sealed partial class CategoryApiTests
     public async Task ConcurrentWritesCannotOverwriteWithTheSameOldRevision(string firstMethod, string secondMethod)
     {
         await using var f = await Fixture.Create(); var row = await f.Category();
-        async Task<HttpResponseMessage> Request(string method) => await f.Client.SendAsync(BusinessDeleteRequest.Create(method, f.Root + Path(row), method == "PATCH" ? (object)new { revision = Revision(row), name = Guid.NewGuid().ToString("N") } : new { revision = Revision(row) }));
+        async Task<HttpResponseMessage> Request(string method) => await f.Client.SendAsync(BusinessRequest.Create(method, f.Root + Path(row), method == "PATCH" ? (object)new { revision = Revision(row), name = Guid.NewGuid().ToString("N") } : new { revision = Revision(row) }));
         var results = await Task.WhenAll(Request(firstMethod), Request(secondMethod));
         Assert.Single(results, response => response.StatusCode == HttpStatusCode.OK);
         Assert.Single(results, response => response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.NotFound);
@@ -291,7 +296,7 @@ public sealed partial class CategoryApiTests
     {
         await using var f = await Fixture.Create(); var request = Guid.NewGuid();
         var a = CreateInput("A", request); var b = CreateInput(kind == "distinct" ? "B" : "A", kind == "sameRequest" ? request : Guid.NewGuid());
-        var responses = await Task.WhenAll(f.Client.PostAsJsonAsync(f.Root, a), f.Client.PostAsJsonAsync(f.Root, b));
+        var responses = await Task.WhenAll(f.Client.PostBusinessAsync(f.Root, a), f.Client.PostBusinessAsync(f.Root, b));
         Assert.Equal(kind == "distinct" ? 2 : 1, responses.Count(response => response.StatusCode == HttpStatusCode.Created));
         if (kind != "distinct") Assert.Single(responses, response => response.StatusCode == (kind == "sameRequest" ? HttpStatusCode.OK : HttpStatusCode.Conflict));
         foreach (var response in responses) response.Dispose();
@@ -411,7 +416,7 @@ public sealed partial class CategoryApiTests
         var interceptor = new ReadMutation(f.App.Time, "expire");
         using var host = f.App.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddDbContext<ApiDbContext>(options => options.AddInterceptors(interceptor))));
         using var client = f.App.Client(host); await f.App.LoginAsync(client, count: 1); await LoginTestApp.CsrfAsync(client); interceptor.Armed = true;
-        using var response = await client.SendAsync(BusinessDeleteRequest.Create(method, f.Root + Path(row), method == "PATCH" ? (object)new { revision = Guid.NewGuid(), name = "未保存" } : new { revision = Guid.NewGuid() }));
+        using var response = await client.SendAsync(BusinessRequest.Create(method, f.Root + Path(row), method == "PATCH" ? (object)new { revision = Guid.NewGuid(), name = "未保存" } : new { revision = Guid.NewGuid() }));
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync(); var error = JsonSerializer.Deserialize<JsonElement>(body);
         Assert.Equal("authentication_changed", Code(error));
@@ -458,7 +463,7 @@ public sealed partial class CategoryApiTests
     {
         await using var f = await Fixture.Create();
         for (var i = 0; i < 19; i++) await f.Call("POST", CreateInput(""), 400); // 家計簿作成で同じ20回枠を1回消費済み。
-        using var denied = await f.Client.PostAsJsonAsync($"/ledgers/{f.Ledger}/people", new { requestId = Guid.NewGuid(), name = "不可" });
+        using var denied = await f.Client.PostBusinessAsync($"/ledgers/{f.Ledger}/people", new { requestId = Guid.NewGuid(), name = "不可" });
         Assert.Equal(HttpStatusCode.TooManyRequests, denied.StatusCode); await f.Call("GET");
     }
 
@@ -503,7 +508,7 @@ public sealed partial class CategoryApiTests
     private static void AssertUuid(string value) { Assert.True(Guid.TryParseExact(value, "N", out _)); Assert.Equal('4', value[12]); }
     private static async Task<JsonElement> Send(HttpClient client, string method, string path, object? input = null, int status = 200)
     {
-        using var request = BusinessDeleteRequest.Create(method, path, input);
+        using var request = BusinessRequest.Create(method, path, input);
         using var response = await client.SendAsync(request); Assert.Equal((HttpStatusCode)status, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync(); return string.IsNullOrEmpty(body) ? default : JsonSerializer.Deserialize<JsonElement>(body);
     }

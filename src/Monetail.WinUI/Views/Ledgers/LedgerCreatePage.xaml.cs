@@ -59,10 +59,12 @@ public sealed partial class LedgerCreatePage : Page
         }
     }
 
-    private enum CreationPhase { Editing, Unknown, MembershipPending, Ended }
+    private enum CreationPhase { Editing, Unknown, MembershipPending, Ended, Conflict, ConflictAfterUnknown }
     private CreationPhase phase;
     public bool CreationUnknown => phase == CreationPhase.Unknown;
-    public bool CreationEnded => phase is CreationPhase.MembershipPending or CreationPhase.Ended;
+    public bool CreationEnded => phase is CreationPhase.MembershipPending or CreationPhase.Ended || CreationConflict;
+    internal bool CreationConflict => phase is CreationPhase.Conflict or CreationPhase.ConflictAfterUnknown;
+    internal bool CreationInitiallyRejected => phase == CreationPhase.Conflict;
     public bool MembershipPending => phase == CreationPhase.MembershipPending;
 
     public void ShowCreationRecovery(bool ended, bool checkMembership = false)
@@ -79,6 +81,15 @@ public sealed partial class LedgerCreatePage : Page
         }
         CancelLedgerCreation.Content = CreationEnded ? "閉じる" : "キャンセル";
         CancelLedgerCreation.Visibility = Visibility.Visible;
+    }
+
+    internal void ShowCreationConflict(bool canStartNew)
+    {
+        var wasUnknown = CreationUnknown;
+        ShowCreationRecovery(ended: true);
+        phase = wasUnknown ? CreationPhase.ConflictAfterUnknown : CreationPhase.Conflict;
+        if (canStartNew)
+            CancelLedgerCreation.Content = "新しい家計簿を作成";
     }
 
     public void ShowEmptyMembership() => MembershipResult.Visibility = Visibility.Visible;

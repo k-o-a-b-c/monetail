@@ -37,10 +37,12 @@ public sealed class PaymentMethodsClientTests
     [InlineData(false)] [InlineData(true)]
     public async Task CreationRetryAndAuthenticationRefreshKeepDraftIdAndExactBody(bool refresh)
     {
+        var keys = new List<string>();
         var bodies = new List<string>();
         using var f = new Fixture(request => {
             if (request.RequestUri!.AbsolutePath == "/connect/token") return Json(new { access_token = "updated", refresh_token = "rotated", token_type = "Bearer", expires_in = 900 });
             Assert.Equal(HttpMethod.Post, request.Method);
+            keys.Add(request.Headers.GetValues("Idempotency-Key").Single());
             bodies.Add(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
             return bodies.Count == 1 ? new(refresh ? HttpStatusCode.Unauthorized : HttpStatusCode.ServiceUnavailable) : Json(Payload());
         });
@@ -49,7 +51,8 @@ public sealed class PaymentMethodsClientTests
         var created = await f.Api.CreatePaymentMethodAsync(Ledger, draft);
         Assert.Equal(Row.PaymentMethodId, created.PaymentMethodId); Assert.Equal(State.PaymentMethods, created.State.PaymentMethods);
         Assert.Equal(bodies[0], bodies[1]); using var json = JsonDocument.Parse(bodies[1]);
-        Assert.Equal(draft.RequestId, json.RootElement.GetProperty("requestId").GetGuid());
+        Assert.All(keys, key => Assert.Equal($"\"{draft.RequestId:D}\"", key));
+        Assert.All(bodies, body => Assert.DoesNotContain("requestId", body));
         Assert.Equal(Owner, json.RootElement.GetProperty("ownerPersonId").GetGuid()); Assert.Equal("現金", json.RootElement.GetProperty("name").GetString());
         Assert.Equal("2026-01-01", json.RootElement.GetProperty("validFrom").GetString()); Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("validTo").ValueKind);
         Assert.Equal(refresh ? 3 : 2, f.Paths.Count);
@@ -129,9 +132,9 @@ public sealed class PaymentMethodsClientTests
     [InlineData("created_result_deleted")] [InlineData("request_conflict")]
     public async Task OtherConflictsPreserveCodesAndDoNotRequireLatest(string code)
     {
-        using var f = new Fixture(_ => Json(new { code, field = "name", message = "表示しないサーバー本文" }, HttpStatusCode.Conflict));
+        using var f = new Fixture(_ => code == "request_conflict" ? RequestConflictResponse.Create() : Json(new { code, field = "name", message = "表示しないサーバー本文" }, HttpStatusCode.Conflict));
         var error = await Assert.ThrowsAsync<PaymentMethodRequestException>(() => f.Api.CreatePaymentMethodAsync(Ledger, Draft()));
-        Assert.Equal(code, error.Code); Assert.Equal("name", error.Field); Assert.Null(error.LatestPaymentMethod); Assert.Null(error.LatestPaymentMethods); Assert.Null(error.LatestOrder);
+        Assert.Equal(code, error.Code); Assert.Equal(code == "request_conflict" ? null : "name", error.Field); Assert.Null(error.LatestPaymentMethod); Assert.Null(error.LatestPaymentMethods); Assert.Null(error.LatestOrder);
         Assert.DoesNotContain("サーバー本文", error.Message); Assert.Single(f.Paths);
     }
 

@@ -22,7 +22,7 @@ public sealed partial class TransferUpdateApiTests
             if (change == "revision") input["revision"] = Guid.NewGuid().ToString("D");
             if (change == "target") path = TransferRoot(f) + "/" + Guid.NewGuid();
         }
-        var before = f.Snapshot(); var error = await TransferUpdateError(f, path, input, 409); Assert.Equal("request_conflict", error["code"]!.GetValue<string>()); Assert.Null(error["latest"]); Assert.Equal(before, f.Snapshot());
+        var before = f.Snapshot(); var error = await TransferUpdateError(f, path, input, 422); Assert.Equal(BusinessRequest.ConflictType, error["type"]!.GetValue<string>()); Assert.Null(error["latest"]); Assert.Equal(before, f.Snapshot());
     }
 
     [Fact]
@@ -41,7 +41,7 @@ public sealed partial class TransferUpdateApiTests
     {
         await using var f = await RecordApiFixture.Create(); var own = await OwnTransferPayment(f); var create = TransferInput(f); create["toPaymentMethodId"] = D(own); var path = await CreateTransfer(f, create); var input = await TransferUpdateInput(f, path); input["amount"] = 2; f.Role("Editor", f.Owner); await UpdateTransfer(f, path, input);
         f.App.Database.Execute(change switch { "role" => "UPDATE ledger_members SET role='Viewer'", "mapping" => $"UPDATE ledger_members SET person_id='{DbUuid(f.Other)}'", "member" => "DELETE FROM ledger_members", _ => "UPDATE auth_sessions SET revoked_at_utc=created_at_utc" }); var before = f.Snapshot();
-        using var response = await f.Client.PutAsJsonAsync(path, input);
+        using var response = await f.Client.PutBusinessAsync(path, input);
         Assert.Equal(status, (int)response.StatusCode);
         Assert.Equal(before, f.Snapshot());
         if (change == "mapping")
@@ -59,7 +59,7 @@ public sealed partial class TransferUpdateApiTests
         await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var initial = await StoredTransfer(f); var input = await TransferUpdateInput(f, path); input["amount"] = 2; await UpdateTransfer(f, path, input);
         var account = await f.App.AddAccountAsync(); f.App.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id,role,joined_at_utc,revision) VALUES('{DbUuid(f.Ledger)}','{account.UserId}','Admin','2026-11-10','{DbUuid(Guid.NewGuid())}')");
         using var client = f.App.Client(); var options = await f.App.BeginAsync(client); using var login = await f.App.VerifyAsync(client, f.App.AssertionFor(options, account.UserId, account.CredentialId)); Assert.Equal(HttpStatusCode.NoContent, login.StatusCode); await LoginTestApp.CsrfAsync(client);
-        var before = f.Snapshot(); Assert.Equal("request_conflict", (await TransferUpdateError(f, path, input, 409, client))["code"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
+        var before = f.Snapshot(); Assert.Equal(BusinessRequest.ConflictType, (await TransferUpdateError(f, path, input, 422, client))["type"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
         var next = await TransferUpdateInput(f, path); next["amount"] = 3; f.App.Time.Advance(TimeSpan.FromSeconds(5)); await UpdateTransfer(f, path, next, client); var actual = await StoredTransfer(f);
         Assert.Equal(initial.CreatedByAuthUserId, actual.CreatedByAuthUserId); Assert.Equal(initial.CreatedAtUtc, actual.CreatedAtUtc); Assert.Equal(account.UserId, actual.UpdatedByAuthUserId); Assert.Equal(f.App.Time.GetUtcNow().UtcDateTime.Ticks, actual.UpdatedAtUtc.Ticks);
     }
@@ -69,8 +69,8 @@ public sealed partial class TransferUpdateApiTests
     {
         await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var input = await TransferUpdateInput(f, path);
         for (var i = 0; i < 12; i++) { input["requestId"] = Guid.NewGuid().ToString("D"); await UpdateTransfer(f, path, input); }
-        using var response = await f.Client.PutAsJsonAsync(path, input); Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
-        using var other = await f.Client.PostAsJsonAsync($"/ledgers/{D(f.Ledger)}/people", new { requestId = Guid.NewGuid(), name = "回数枠確認" }); Assert.Equal(HttpStatusCode.TooManyRequests, other.StatusCode);
+        using var response = await f.Client.PutBusinessAsync(path, input); Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+        using var other = await f.Client.PostBusinessAsync($"/ledgers/{D(f.Ledger)}/people", new { requestId = Guid.NewGuid(), name = "回数枠確認" }); Assert.Equal(HttpStatusCode.TooManyRequests, other.StatusCode);
         Assert.Equal(12L, f.App.Database.Scalar("SELECT count(*) FROM operation_requests WHERE operation_type='transfer.update'"));
     }
 
@@ -81,6 +81,6 @@ public sealed partial class TransferUpdateApiTests
         await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var input = await TransferUpdateInput(f, path); using var client = f.App.Client();
         if (kind != "anonymous") await f.App.LoginAsync(client);
         if (kind == "origin") { await LoginTestApp.CsrfAsync(client); client.DefaultRequestHeaders.Remove("Origin"); client.DefaultRequestHeaders.Add("Origin", "https://invalid.example"); }
-        var before = f.Snapshot(); using var response = await client.PutAsJsonAsync(path, input); Assert.Equal(kind == "anonymous" ? 401 : kind == "csrf" ? 400 : 403, (int)response.StatusCode); Assert.Equal(before, f.Snapshot());
+        var before = f.Snapshot(); using var response = await client.PutBusinessAsync(path, input); Assert.Equal(kind == "anonymous" ? 401 : kind == "csrf" ? 400 : 403, (int)response.StatusCode); Assert.Equal(before, f.Snapshot());
     }
 }

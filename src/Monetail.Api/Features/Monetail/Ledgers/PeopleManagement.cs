@@ -16,14 +16,14 @@ public sealed partial class LedgerManagementService
     public Task<object> GetPeopleAsync(Guid id, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, _ => true, async _ => await PeopleAsync(id, actor, token), token);
 
-    public Task<object> CreatePersonAsync(Guid id, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
+    internal Task<object> CreatePersonAsync(Guid id, LedgerPayload input, BusinessRequestId requestKey, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ =>
         {
             var name = PersonName(input.Text("name"));
             var from = input.Date("validFrom");
             var to = input.Date("validTo");
             Period(from, to);
-            var requestId = input.Uuid("requestId");
+            var requestId = requestKey.Require();
             var hash = OperationRequest.Hash(id.ToString("N"), name, from?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), to?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
             var previous = await PreviousAsync(requestId, "person.create", hash, actor, token);
             if (previous is not null)

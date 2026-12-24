@@ -115,17 +115,23 @@ public sealed class RecordEditorLifecycleTests
             Name = "最新",
             Revision = Guid.NewGuid()
         };
-        f.Write = _ => new(HttpStatusCode.Conflict)
-        {
-            Content = JsonContent.Create(new
+        f.Write = _ => code == "request_conflict"
+            ? new(HttpStatusCode.UnprocessableEntity)
             {
-                code,
-                message = "internal",
-                field = (string?)null,
-                latest = code == "revision_conflict" ? latest : null,
-                permissions = (object?)null
-            })
-        };
+                Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#request_conflict","title":"要求の競合","status":422,"detail":"要求を確認してください。"}""",
+                    System.Text.Encoding.UTF8, "application/problem+json")
+            }
+            : new(HttpStatusCode.Conflict)
+            {
+                Content = JsonContent.Create(new
+                {
+                    code,
+                    message = "internal",
+                    field = (string?)null,
+                    latest,
+                    permissions = (object?)null
+                })
+            };
         model.PrepareWrite(f.Context.LedgerId, model.PrepareSave(false));
         var result = await model.SendPendingAsync();
         Assert.Null(result.Completion);
@@ -469,7 +475,7 @@ public sealed class RecordEditorLifecycleTests
                         Writes.Add(request.RequestUri.Query + "\n" + request.Headers.GetValues("Idempotency-Key").Single());
                     }
                     else
-                        Writes.Add(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+                        Writes.Add(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult() + "\n" + request.Headers.GetValues("Idempotency-Key").Single());
                     if (Write is not null)
                         return Write(request);
                     var response = new HttpResponseMessage(request.Method == HttpMethod.Post ? HttpStatusCode.Created : HttpStatusCode.NoContent);

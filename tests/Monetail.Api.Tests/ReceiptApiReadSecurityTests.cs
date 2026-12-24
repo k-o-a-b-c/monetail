@@ -25,7 +25,7 @@ public sealed partial class ReceiptWriteApiTests
         using var host = f.App.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddDbContext<ApiDbContext>(options => options.AddInterceptors(mutation))));
         using var client = f.App.Client(host); await f.App.LoginAsync(client); await LoginTestApp.CsrfAsync(client);
         mutation.Armed = true; var before = f.Snapshot();
-        using var response = conflict ? await client.PutAsJsonAsync(f.Root + "/" + id, input) : await client.GetAsync(f.Root + "/" + id);
+        using var response = conflict ? await client.PutBusinessAsync(f.Root + "/" + id, input) : await client.GetAsync(f.Root + "/" + id);
         Assert.Equal(expected, (int)response.StatusCode); Assert.False(mutation.Armed);
         var text = await response.Content.ReadAsStringAsync(); Assert.DoesNotContain("\"receiptId\"", text);
         Assert.Equal(before, f.Snapshot());
@@ -48,7 +48,7 @@ public sealed partial class ReceiptWriteApiTests
         var created = 0;
         for (var i = 0; i < 14; i++)
         {
-            using var write = await f.Client.PostAsJsonAsync(f.Root, f.Input());
+            using var write = await f.Client.PostBusinessAsync(f.Root, f.Input());
             if (write.StatusCode == HttpStatusCode.TooManyRequests) break;
             Assert.Equal(HttpStatusCode.Created, write.StatusCode); created++;
         }

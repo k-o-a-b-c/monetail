@@ -16,6 +16,55 @@ namespace Monetail.Api.Tests;
 
 public sealed partial class TransferCreateApiTests
 {
+    [Fact]
+    public async Task EveryReplayWriteRequiresTheHeaderNotTheOldJsonProperty()
+    {
+        await using var f = await RecordApiFixture.Create();
+        var receiptId = await f.CreateReceipt(f.Input());
+        var transferPath = await CreateTransfer(f, TransferInput(f));
+        var receiptUpdate = f.Update(await f.Get(receiptId));
+        var transferUpdate = await TransferUpdateInput(f, transferPath);
+        var ledger = $"/ledgers/{f.Ledger}";
+        var before = f.Snapshot();
+        foreach (var (method, path, input) in new (string Method, string Path, object Input)[]
+        {
+            ("POST", "/ledgers", new { name = "別家計簿" }),
+            ("POST", ledger + "/people", new { name = "別人物" }),
+            ("POST", ledger + "/categories", new { name = "別科目", incomeExpense = "Expense", taxCategoryCode = "Standard" }),
+            ("POST", ledger + "/payment-methods", new { name = "別支払方法", ownerPersonId = f.Owner }),
+            ("POST", ledger + "/invitations", new { }),
+            ("POST", f.Root, f.Input()),
+            ("PUT", f.Root + "/" + receiptId, receiptUpdate),
+            ("POST", TransferRoot(f), TransferInput(f)),
+            ("PUT", transferPath, transferUpdate)
+        })
+        {
+            var body = System.Text.Json.JsonSerializer.SerializeToNode(input)!.AsObject();
+            body.Remove("requestId");
+            using var request = new HttpRequestMessage(new HttpMethod(method), path)
+            {
+                Content = JsonContent.Create(body)
+            };
+            using var response = await f.Client.SendAsync(request);
+            Assert.Equal(400, (int)response.StatusCode);
+            var error = await response.Content.ReadFromJsonAsync<JsonObject>();
+            Assert.NotNull(error?["errors"]?["Idempotency-Key"]);
+            Assert.Equal(before, f.Snapshot());
+        }
+        transferUpdate["requestId"] = Guid.NewGuid().ToString("D");
+        using var obsolete = new HttpRequestMessage(HttpMethod.Put, transferPath)
+        {
+            Content = JsonContent.Create(transferUpdate)
+        };
+        obsolete.Headers.TryAddWithoutValidation("Idempotency-Key", $"\"{Guid.NewGuid():D}\"");
+        using var refused = await f.Client.SendAsync(obsolete);
+        Assert.Equal(400, (int)refused.StatusCode);
+        var invalid = await refused.Content.ReadFromJsonAsync<JsonObject>();
+        Assert.Equal("invalid_input", invalid?["code"]?.GetValue<string>());
+        Assert.Null(invalid?["field"]);
+        Assert.Equal(before, f.Snapshot());
+    }
+
     [Theory]
     [InlineData("POST")]
     [InlineData("PUT")]
@@ -62,19 +111,19 @@ public sealed partial class TransferCreateApiTests
         await using var f = await RecordApiFixture.Create(); var input = TransferInput(f); await CreateTransfer(f, input); var before = f.Snapshot();
         if (kind == "operation")
         {
-            var receipt = f.Input(); receipt["requestId"] = input["requestId"]!.GetValue<string>(); Assert.Equal("request_conflict", (await f.Call("POST", receipt, 409))!["code"]!.GetValue<string>());
+            var receipt = f.Input(); receipt["requestId"] = input["requestId"]!.GetValue<string>(); Assert.Equal(BusinessRequest.ConflictType, (await f.Call("POST", receipt, 422))!["type"]!.GetValue<string>());
         }
         else if (kind == "ledger")
         {
-            using var created = await f.Client.PostAsJsonAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }); Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            using var created = await f.Client.PostBusinessAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }); Assert.Equal(HttpStatusCode.Created, created.StatusCode);
             var other = (await created.Content.ReadFromJsonAsync<JsonObject>())!["ledgerId"]!.GetValue<string>(); before = f.Snapshot();
-            using var response = await f.Client.PostAsJsonAsync($"/ledgers/{D(other)}/transfers", input); Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-            Assert.Equal("request_conflict", (await response.Content.ReadFromJsonAsync<JsonObject>())!["code"]!.GetValue<string>());
+            using var response = await f.Client.PostBusinessAsync($"/ledgers/{D(other)}/transfers", input); Assert.Equal((HttpStatusCode)422, response.StatusCode);
+            Assert.Equal(BusinessRequest.ConflictType, (await response.Content.ReadFromJsonAsync<JsonObject>())!["type"]!.GetValue<string>());
         }
         else
         {
             if (kind == "amount") input["amount"] = 2; else input[kind] = "変更";
-            Assert.Equal("request_conflict", (await TransferCreateError(f, input, 409))["code"]!.GetValue<string>());
+            Assert.Equal(BusinessRequest.ConflictType, (await TransferCreateError(f, input, 422))["type"]!.GetValue<string>());
         }
         Assert.Equal(before, f.Snapshot());
     }
@@ -86,14 +135,14 @@ public sealed partial class TransferCreateApiTests
         f.App.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id,role,joined_at_utc,revision) VALUES('{DbUuid(f.Ledger)}','{account.UserId}','Admin','2026-11-10','{DbUuid(Guid.NewGuid())}')");
         using var client = f.App.Client(); var options = await f.App.BeginAsync(client); using var login = await f.App.VerifyAsync(client, f.App.AssertionFor(options, account.UserId, account.CredentialId)); Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
         await LoginTestApp.CsrfAsync(client); var before = f.Snapshot();
-        Assert.Equal("request_conflict", (await TransferCreateError(f, input, 409, client))["code"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
+        Assert.Equal(BusinessRequest.ConflictType, (await TransferCreateError(f, input, 422, client))["type"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
     }
 
     [Fact]
     public async Task TransferCreateConcurrentSameRequestCommitsOnlyOneTransferAndRecord()
     {
         await using var f = await RecordApiFixture.Create(); var input = TransferInput(f);
-        var responses = await Task.WhenAll(f.Client.PostAsJsonAsync(TransferRoot(f), input), f.Client.PostAsJsonAsync(TransferRoot(f), input));
+        var responses = await Task.WhenAll(f.Client.PostBusinessAsync(TransferRoot(f), input), f.Client.PostBusinessAsync(TransferRoot(f), input));
         try
         {
             Assert.All(responses, response => Assert.Equal(HttpStatusCode.Created, response.StatusCode));
@@ -108,8 +157,8 @@ public sealed partial class TransferCreateApiTests
     public async Task TransferCreateConcurrentRequestIdWithDifferentBodyHasOnlyOneWinner()
     {
         await using var f = await RecordApiFixture.Create(); var a = TransferInput(f); var b = a.DeepClone().AsObject(); b["amount"] = 2;
-        var responses = await Task.WhenAll(f.Client.PostAsJsonAsync(TransferRoot(f), a), f.Client.PostAsJsonAsync(TransferRoot(f), b));
-        try { Assert.Equal(new[] { 201, 409 }, responses.Select(r => (int)r.StatusCode).Order()); }
+        var responses = await Task.WhenAll(f.Client.PostBusinessAsync(TransferRoot(f), a), f.Client.PostBusinessAsync(TransferRoot(f), b));
+        try { Assert.Equal(new[] { 201, 422 }, responses.Select(r => (int)r.StatusCode).Order()); }
         finally { foreach (var response in responses) response.Dispose(); }
         Assert.Equal(1L, f.App.Database.Scalar("SELECT count(*) FROM ledger_transfers")); Assert.Equal(1L, f.App.Database.Scalar("SELECT count(*) FROM operation_requests WHERE operation_type='transfer.create'"));
     }
@@ -145,7 +194,7 @@ public sealed partial class TransferCreateApiTests
             _ => "UPDATE auth_sessions SET revoked_at_utc=created_at_utc"
         });
         var before = f.Snapshot();
-        using var response = await f.Client.PostAsJsonAsync(TransferRoot(f), input);
+        using var response = await f.Client.PostBusinessAsync(TransferRoot(f), input);
 
         Assert.Equal(status, (int)response.StatusCode);
         Assert.Equal(status == 201 ? location : null, response.Headers.Location?.ToString());

@@ -151,7 +151,7 @@ public sealed partial class ReceiptListApiTests
     {
         await using var f = await RecordApiFixture.Create();
         SeedList(f, 1);
-        using var create = await f.Client.PostAsJsonAsync("/ledgers", new
+        using var create = await f.Client.PostBusinessAsync("/ledgers", new
         {
             requestId = Guid.NewGuid(),
             name = "別家計簿"

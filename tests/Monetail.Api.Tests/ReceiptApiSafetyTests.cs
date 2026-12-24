@@ -224,7 +224,7 @@ public sealed partial class ReceiptWriteApiTests
         await using var f = await RecordApiFixture.Create(); var id = await f.CreateReceipt(f.Input());
         async Task<JsonObject> Post(string path, object body)
         {
-            using var response = await f.Client.PostAsJsonAsync(path, body); Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            using var response = await f.Client.PostBusinessAsync(path, body); Assert.Equal(HttpStatusCode.Created, response.StatusCode);
             return (await response.Content.ReadFromJsonAsync<JsonObject>())!;
         }
         var ledger = (await Post("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }))["ledgerId"]!.GetValue<string>();
@@ -250,8 +250,8 @@ public sealed partial class ReceiptWriteApiTests
         f.App.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id,role,joined_at_utc,revision,person_id) VALUES('{DbUuid(f.Ledger)}','{account.UserId}','Admin','2026-11-10','{DbUuid(Guid.NewGuid())}',NULL)");
         using var other = f.App.Client(); var options = await f.App.BeginAsync(other);
         using var login = await f.App.VerifyAsync(other, f.App.AssertionFor(options, account.UserId, account.CredentialId)); Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
-        await LoginTestApp.CsrfAsync(other); var before = f.Snapshot(); using var response = await other.PostAsJsonAsync(f.Root, input);
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode); Assert.Equal("request_conflict", (await response.Content.ReadFromJsonAsync<JsonObject>())!["code"]!.GetValue<string>());
+        await LoginTestApp.CsrfAsync(other); var before = f.Snapshot(); using var response = await other.PostBusinessAsync(f.Root, input);
+        Assert.Equal((HttpStatusCode)422, response.StatusCode); Assert.Equal(BusinessRequest.ConflictType, (await response.Content.ReadFromJsonAsync<JsonObject>())!["type"]!.GetValue<string>());
         Assert.Equal(before, f.Snapshot());
     }
 
@@ -272,6 +272,8 @@ public sealed partial class ReceiptWriteApiTests
     {
         await using var f = await RecordApiFixture.Create();
         var input = f.Input();
+        f.Client.DefaultRequestHeaders.Add("Idempotency-Key", $"\"{input["requestId"]!.GetValue<string>()}\"");
+        input.Remove("requestId");
         Line(input)["name"] = "LINE_MARKER";
         input["shopName"] = "SHOP_MARKER";
         var text = input.ToJsonString();

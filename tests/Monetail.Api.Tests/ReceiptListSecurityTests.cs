@@ -61,11 +61,11 @@ public sealed partial class ReceiptListApiTests
     public async Task ListKeepsSameReceiptIdsAndForeignMasterFiltersIsolatedByLedger()
     {
         await using var f = await RecordApiFixture.Create(); SeedList(f, 1);
-        using var create = await f.Client.PostAsJsonAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" });
+        using var create = await f.Client.PostBusinessAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" });
         var otherLedger = (await create.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonObject>())!["ledgerId"]!.GetValue<string>();
-        using var person = await f.Client.PostAsJsonAsync($"/ledgers/{otherLedger}/people", new { requestId = Guid.NewGuid(), name = "別の人物" });
+        using var person = await f.Client.PostBusinessAsync($"/ledgers/{otherLedger}/people", new { requestId = Guid.NewGuid(), name = "別の人物" });
         var otherPerson = (await person.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonObject>())!["people"]![0]!["personId"]!.GetValue<string>();
-        using var payment = await f.Client.PostAsJsonAsync($"/ledgers/{otherLedger}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = otherPerson, name = "別の支払方法" });
+        using var payment = await f.Client.PostBusinessAsync($"/ledgers/{otherLedger}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = otherPerson, name = "別の支払方法" });
         var otherPayment = (await payment.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonObject>())!["paymentMethodId"]!.GetValue<string>();
         var originalLedger = f.Ledger; f.Ledger = otherLedger; SeedList(f, 1, otherPayment, shop: "非公開の店"); f.Ledger = originalLedger;
         var page = await ListPage(f, "month=all"); Assert.Single(page["receipts"]!.AsArray()); Assert.Equal("店舗", page["receipts"]![0]!["shopName"]!.GetValue<string>());

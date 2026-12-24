@@ -141,11 +141,13 @@ public sealed class LedgerClientTests
     [Fact]
     public async Task CreationRetryUsesTheSameNormalizedNameAndRequestId()
     {
+        var keys = new List<string>();
         var bodies = new List<JsonElement>();
         var failed = false;
         using var fixture = new Fixture(request =>
         {
             if (request.RequestUri!.AbsolutePath != "/ledgers") return Json(First);
+            keys.Add(request.Headers.GetValues("Idempotency-Key").Single());
             bodies.Add(JsonSerializer.Deserialize<JsonElement>(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult()));
             if (!failed) { failed = true; return new(HttpStatusCode.ServiceUnavailable); }
             return Json(First);
@@ -155,7 +157,8 @@ public sealed class LedgerClientTests
         Assert.Equal(First, await fixture.Api.CreateLedgerAsync(draft));
         Assert.Equal(bodies[0].GetRawText(), bodies[1].GetRawText());
         Assert.Equal("家計  簿", bodies[1].GetProperty("name").GetString());
-        Assert.Equal(draft.RequestId, bodies[1].GetProperty("requestId").GetGuid());
+        Assert.All(keys, key => Assert.Equal($"\"{draft.RequestId:D}\"", key));
+        Assert.All(bodies, body => Assert.DoesNotContain("requestId", body.GetRawText()));
         Assert.All(fixture.Requests, row => Assert.Equal("/ledgers", row.Path));
         Assert.Equal(2, fixture.Requests.Count);
     }

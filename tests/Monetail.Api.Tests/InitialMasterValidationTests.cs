@@ -19,7 +19,7 @@ public sealed class InitialMasterValidationTests
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var client = app.Client(); await app.LoginAsync(client); await LoginTestApp.CsrfAsync(client);
-        using var created = await client.PostAsJsonAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "保持する家計簿" });
+        using var created = await client.PostBusinessAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "保持する家計簿" });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         app.Database.Execute(Change(app, change));
         var before = app.Database.Snapshot(app.Database.Tables());
@@ -57,7 +57,7 @@ public sealed class InitialMasterValidationTests
     {
         await using var app = await LoginTestApp.CreateAsync(); using var client = app.Client();
         await app.LoginAsync(client); await LoginTestApp.CsrfAsync(client);
-        using var ledger = await client.PostAsJsonAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "運用中" });
+        using var ledger = await client.PostBusinessAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "運用中" });
         Assert.Equal(HttpStatusCode.Created, ledger.StatusCode);
         app.Database.Execute("""
             UPDATE OpenIddictApplications SET ConcurrencyToken='operational-revision',DisplayName='運用表示名',

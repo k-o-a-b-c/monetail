@@ -32,7 +32,7 @@ public static class TransferEndpoints
             var ledger = ReceiptPayload.Uuid(ledgerId, "ledgerId");
             var actor = http.GetCurrentSession();
             var input = await ReadWriteInputAsync(ledger, actor, http, service, TransferCreateInput.Fields);
-            var result = (TransferCreatedResult)await service.CreateTransferAsync(ledger, input, actor, http.RequestAborted);
+            var result = (TransferCreatedResult)await service.CreateTransferAsync(ledger, input, BusinessRequestId.Read(http.Request.Headers), actor, http.RequestAborted);
             http.Response.Headers.Location = $"/ledgers/{ledger:D}/transfers/{result.TransferId:D}";
             return Results.StatusCode(201);
         }).RequireRateLimiting(LedgerRateLimits.WritePolicy);
@@ -42,7 +42,7 @@ public static class TransferEndpoints
             var id = ReceiptPayload.Uuid(transferId, "transferId");
             var actor = http.GetCurrentSession();
             var input = await ReadWriteInputAsync(ledger, actor, http, service, TransferUpdateInput.Fields);
-            await service.UpdateTransferAsync(ledger, id, input, actor, http.RequestAborted);
+            await service.UpdateTransferAsync(ledger, id, input, BusinessRequestId.Read(http.Request.Headers), actor, http.RequestAborted);
             return Results.NoContent();
         }).RequireRateLimiting(LedgerRateLimits.WritePolicy);
         routes.MapDelete("/{transferId}", async (string ledgerId, string transferId, HttpContext http, LedgerManagementService service) =>
@@ -52,7 +52,7 @@ public static class TransferEndpoints
             var actor = http.GetCurrentSession();
             await service.RequireLedgerWriterAsync(ledger, actor, http.RequestAborted);
             var revision = BusinessDeleteInput.Read(http.Request.Query).RequireRevision();
-            var requestId = BusinessDeleteInput.ReadRequestId(http.Request.Headers);
+            var requestId = BusinessRequestId.Read(http.Request.Headers).Require();
             await service.DeleteTransferAsync(ledger, id, requestId, revision, actor, http.RequestAborted);
             return Results.NoContent();
         }).RequireRateLimiting(LedgerRateLimits.WritePolicy);

@@ -17,7 +17,7 @@ internal sealed class ManagementTestContext : IDisposable
     private readonly HttpClient http;
     private readonly Store tokens = new();
     public ManagementContext Context { get; }
-    public List<(HttpMethod Method, string Path, string? Body)> Requests { get; } = [];
+    public List<(HttpMethod Method, string Path, string? Body, string? Key)> Requests { get; } = [];
     public bool FailPermissionCheck { get; set; }
     public int PermissionReads { get; private set; }
     public bool RejectPermissionAuthentication { get; set; }
@@ -40,7 +40,8 @@ internal sealed class ManagementTestContext : IDisposable
             }
             if (RejectPermissionAuthentication && request.RequestUri!.AbsolutePath == "/connect/token")
                 return Json(new { error = "invalid_grant" }, HttpStatusCode.BadRequest);
-            Requests.Add((request.Method, request.RequestUri!.AbsolutePath, request.Content?.ReadAsStringAsync().GetAwaiter().GetResult()));
+            Requests.Add((request.Method, request.RequestUri!.AbsolutePath, request.Content?.ReadAsStringAsync().GetAwaiter().GetResult(),
+                request.Headers.TryGetValues("Idempotency-Key", out var keys) ? keys.Single() : null));
             return respond(request);
         }));
         var api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, tokens), http);

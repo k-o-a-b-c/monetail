@@ -62,14 +62,14 @@ public sealed partial class TransferListApiTests
     public async Task TransferListSeparatesSameIdsAndForeignMasterFiltersByLedger()
     {
         await using var f = await RecordApiFixture.Create(); SeedTransferList(f, 1);
-        using var create = await f.Client.PostAsJsonAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }); Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        using var create = await f.Client.PostBusinessAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }); Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         var otherLedger = (await create.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonObject>())!["ledgerId"]!.GetValue<string>();
-        using var person = await f.Client.PostAsJsonAsync($"/ledgers/{otherLedger}/people", new { requestId = Guid.NewGuid(), name = "別人物" }); Assert.Equal(HttpStatusCode.Created, person.StatusCode);
+        using var person = await f.Client.PostBusinessAsync($"/ledgers/{otherLedger}/people", new { requestId = Guid.NewGuid(), name = "別人物" }); Assert.Equal(HttpStatusCode.Created, person.StatusCode);
         var otherPerson = (await person.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonObject>())!["people"]![0]!["personId"]!.GetValue<string>();
         var payments = new List<string>();
         foreach (var name in new[] { "別元", "別先" })
         {
-            using var payment = await f.Client.PostAsJsonAsync($"/ledgers/{otherLedger}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = otherPerson, name }); Assert.Equal(HttpStatusCode.Created, payment.StatusCode);
+            using var payment = await f.Client.PostBusinessAsync($"/ledgers/{otherLedger}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = otherPerson, name }); Assert.Equal(HttpStatusCode.Created, payment.StatusCode);
             payments.Add((await payment.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonObject>())!["paymentMethodId"]!.GetValue<string>());
         }
         // 支払方法IDも家計簿間で同じ値を許す。EXISTSの家計簿条件が欠けると、この別所有者が漏れる。

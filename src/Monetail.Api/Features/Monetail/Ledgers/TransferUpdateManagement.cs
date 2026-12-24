@@ -8,7 +8,7 @@ namespace Monetail.Api.Features.Monetail.Ledgers;
 
 public sealed partial class LedgerManagementService
 {
-    public Task<object> UpdateTransferAsync(Guid ledger, Guid id, LedgerPayload payload, CurrentSession actor, CancellationToken token)
+    internal Task<object> UpdateTransferAsync(Guid ledger, Guid id, LedgerPayload payload, BusinessRequestId requestKey, CurrentSession actor, CancellationToken token)
     {
         var owners = new HashSet<Guid>();
         bool Permission(LedgerMember member) => CanWriteRecord(member, owners);
@@ -19,7 +19,7 @@ public sealed partial class LedgerManagementService
         }
         return InLedgerAsync(ledger, actor, Permission, async _ =>
         {
-            var update = TransferUpdateInput.Decode(payload);
+            var update = TransferUpdateInput.Decode(payload, requestKey);
             var input = update.Values;
             var hash = OperationRequest.Hash(ledger.ToString("N"), id.ToString("N"), update.Revision.ToString("N"), input.Canonical());
             if (await PreviousAsync(input.RequestId, "transfer.update", hash, actor, token) is not null)

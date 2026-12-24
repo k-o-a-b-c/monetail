@@ -58,7 +58,7 @@ public sealed partial class ReceiptsClientTests
     [Theory]
     [InlineData(400, "invalid_input", null)] [InlineData(400, "invalid_input", "master_changed")]
     [InlineData(403, "forbidden", null)] [InlineData(404, "not_found", null)]
-    [InlineData(409, "request_conflict", null)] [InlineData(429, "rate_limited", null)] [InlineData(503, "store_unavailable", null)]
+    [InlineData(429, "rate_limited", null)] [InlineData(503, "store_unavailable", null)]
     public async Task ConfirmedErrorsKeepFieldReasonAndPermissionsWithoutBusinessRetries(int status, string code, string? reason)
     {
         using var f = new WriteFixture((_, _) => Task.FromResult(Json(status == 409 ? LedgerConflictBody(code, null) : (object)new {

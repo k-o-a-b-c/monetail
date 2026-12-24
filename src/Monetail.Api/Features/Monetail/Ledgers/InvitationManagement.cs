@@ -29,10 +29,10 @@ public sealed partial class LedgerManagementService
         return new(rows.Select(Invitation).ToArray());
     }
 
-    public Task<object> CreateInvitationAsync(Guid id, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
+    internal Task<object> CreateInvitationAsync(Guid id, BusinessRequestId requestKey, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ =>
         {
-            var requestId = input.Uuid("requestId");
+            var requestId = requestKey.Require();
             var hash = OperationRequest.Hash(id.ToString("N"));
             var previous = await PreviousAsync(requestId, "ledger-invitation.create", hash, actor, token);
             LedgerInvitation invite;

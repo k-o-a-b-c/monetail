@@ -45,13 +45,13 @@ public sealed partial class ReceiptsClientTests
             Assert.Equal("old", sent.Bearer);
             return;
         }
-        Assert.Null(sent.Key);
+        Assert.Equal($"\"{request.RequestId:D}\"", sent.Key);
         using var json = JsonDocument.Parse(sent.Body);
         var body = json.RootElement;
-        Assert.Equal(request.RequestId, body.GetProperty("requestId").GetGuid()); Assert.Equal("old", sent.Bearer);
+        Assert.False(body.TryGetProperty("requestId", out _)); Assert.Equal("old", sent.Bearer);
         Assert.Equal($"/ledgers/{Ledger:D}/receipts" + (operation == ReceiptWriteOperation.Create ? "" : $"/{Receipt:D}"), new Uri(sent.Uri).AbsolutePath);
         Assert.Equal(operation switch { ReceiptWriteOperation.Create => HttpMethod.Post, ReceiptWriteOperation.Update => HttpMethod.Put, _ => HttpMethod.Delete }, sent.Method);
-        Assert.Equal(operation == ReceiptWriteOperation.Create ? 11 : operation == ReceiptWriteOperation.Update ? 12 : 2, body.EnumerateObject().Count());
+        Assert.Equal(operation == ReceiptWriteOperation.Create ? 10 : 11, body.EnumerateObject().Count());
         Assert.Equal(operation != ReceiptWriteOperation.Create, body.TryGetProperty("revision", out var revision)); if (operation != ReceiptWriteOperation.Create) Assert.Equal(Owner, revision.GetGuid());
         Assert.False(body.TryGetProperty("receiptId", out _)); Assert.False(body.TryGetProperty("totalAmount", out _));
         if (operation == ReceiptWriteOperation.Delete) return;
@@ -135,8 +135,7 @@ public sealed partial class ReceiptsClientTests
         var next = WriteRequest(operation, snapshot);
         Assert.NotEqual(request.RequestId, next.RequestId);
         await Write(f, next);
-        if (operation == ReceiptWriteOperation.Delete) Assert.NotEqual(f.Requests[1].Key, f.Requests[2].Key);
-        else Assert.NotEqual(f.Requests[1].Body, f.Requests[2].Body);
+        Assert.NotEqual(f.Requests[1].Key, f.Requests[2].Key);
     }
 
     [Theory]

@@ -16,18 +16,76 @@ namespace Monetail.Api.Tests;
 public class LedgerApiTests
 {
     [Fact]
+    public async Task CreationRequiresOnlyOneStructuredIdempotencyKeyAndRejectsOldJsonKey()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var client = await LoginAsync(app);
+        var before = app.Database.Snapshot(app.Database.Tables());
+        var key = Guid.Parse("00000000-0000-7000-8000-000000000001");
+        foreach (var raw in new string?[] { null, "", key.ToString("D"), "\"bad\"", "\"00000000-0000-0000-0000-000000000000\"", $"\"{key:D}\", \"{key:D}\"" })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/ledgers")
+            {
+                Content = JsonContent.Create(new { name = "家計簿" })
+            };
+            if (raw is not null) request.Headers.TryAddWithoutValidation("Idempotency-Key", raw);
+            using var response = await client.SendAsync(request);
+            Assert.Equal(400, (int)response.StatusCode);
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.True(problem.GetProperty("errors").TryGetProperty("Idempotency-Key", out _));
+            Assert.False(problem.TryGetProperty("latest", out _));
+            Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        }
+        using var legacy = new HttpRequestMessage(HttpMethod.Post, "/ledgers")
+        {
+            Content = JsonContent.Create(new { name = "家計簿", requestId = key })
+        };
+        legacy.Headers.TryAddWithoutValidation("Idempotency-Key", $"\"{key:D}\"");
+        using var invalid = await client.SendAsync(legacy);
+        Assert.Equal(400, (int)invalid.StatusCode);
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+
+        async Task<HttpResponseMessage> Send(string name, string format)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/ledgers")
+            {
+                Content = JsonContent.Create(new { name })
+            };
+            request.Headers.TryAddWithoutValidation("idempotency-key", $"\"{key.ToString(format)}\"");
+            return await client.SendAsync(request);
+        }
+        using var first = await Send("家計簿", "N");
+        Assert.Equal(201, (int)first.StatusCode);
+        var saved = app.Database.Snapshot(app.Database.Tables());
+        using var replay = await Send("家計簿", "D");
+        Assert.Equal(200, (int)replay.StatusCode);
+        using var conflict = await Send("別内容", "D");
+        Assert.Equal(422, (int)conflict.StatusCode);
+        Assert.Equal("application/problem+json", conflict.Content.Headers.ContentType?.MediaType);
+        var error = await conflict.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(BusinessRequest.ConflictType, error.GetProperty("type").GetString());
+        Assert.Equal(422, error.GetProperty("status").GetInt32());
+        Assert.False(string.IsNullOrWhiteSpace(error.GetProperty("title").GetString()));
+        Assert.False(string.IsNullOrWhiteSpace(error.GetProperty("detail").GetString()));
+        foreach (var property in new[] { "field", "latest", "errors", "permissions" })
+            Assert.False(error.TryGetProperty(property, out _));
+        Assert.Equal(saved, app.Database.Snapshot(app.Database.Tables()));
+    }
+
+    [Fact]
     public async Task LedgerCreationRejectsMalformedEncodingBeforeWritingAndAcceptsUnicode()
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var client = await LoginAsync(app);
-        var json = $$"""{"name":"ASCII日本語\uD83D\uDE00","requestId":"{{Guid.NewGuid():D}}"}""";
+        var json = """{"name":"ASCII日本語\uD83D\uDE00"}""";
+        client.DefaultRequestHeaders.Add("Idempotency-Key", $"\"{Guid.NewGuid():D}\"");
         var bytes = Encoding.UTF8.GetBytes(json);
         var invalid = new (byte[] Body, string? Charset)[]
         {
             ([0xEF, 0xBB, 0xBF, .. bytes], null),
             (bytes, "iso-8859-1"),
             (Encoding.Unicode.GetBytes(json), "utf-16"),
-            ([.. Encoding.UTF8.GetBytes("{\"name\":\""), 0xC0, 0xAF, .. Encoding.UTF8.GetBytes($"\",\"requestId\":\"{Guid.NewGuid():D}\"}}")], null),
+            ([.. Encoding.UTF8.GetBytes("{\"name\":\""), 0xC0, 0xAF, .. Encoding.UTF8.GetBytes("\"}")], null),
             (Encoding.UTF8.GetBytes(json.Replace("ASCII日本語\\uD83D\\uDE00", "\\uD800")), null),
             (Encoding.UTF8.GetBytes(json.Replace("\"name\"", "\"\\uDC00\"")), null),
             (Encoding.UTF8.GetBytes(json.Replace("\"name\":", "\"name\":\"duplicate\",\"name\":")), null),
@@ -148,7 +206,7 @@ public class LedgerApiTests
             case "creator": data["createdByAuthUserId"] = "another-account"; break;
         }
         var before = app.Database.Snapshot(app.Database.Tables());
-        using var response = await client.PostAsJsonAsync("/ledgers", data);
+        using var response = await client.PostBusinessAsync("/ledgers", data);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
@@ -168,7 +226,7 @@ public class LedgerApiTests
         Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
         Assert.Equal(original, await replay.Content.ReadFromJsonAsync<LedgerResponse>());
         using var changed = await CreateAsync(client, "異なる名前", request);
-        Assert.Equal(HttpStatusCode.Conflict, changed.StatusCode);
+        Assert.Equal((HttpStatusCode)422, changed.StatusCode);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 
@@ -268,7 +326,7 @@ public class LedgerApiTests
         using var other = await LoginAsync(app, await app.AddAccountAsync());
         var before = app.Database.Snapshot(app.Database.Tables());
         using var replay = await CreateAsync(other, "非公開の名前", request);
-        Assert.Equal(HttpStatusCode.Conflict, replay.StatusCode);
+        Assert.Equal((HttpStatusCode)422, replay.StatusCode);
         var body = await replay.Content.ReadAsStringAsync();
         Assert.DoesNotContain(ledger.LedgerId, body);
         Assert.DoesNotContain(ledger.Name, body);
@@ -390,5 +448,5 @@ public class LedgerApiTests
 
     /// <summary>家計簿名と作成要求IDだけを送信する。</summary>
     private static Task<HttpResponseMessage> CreateAsync(HttpClient client, string name, Guid? request = null) =>
-        client.PostAsJsonAsync("/ledgers", new { name, requestId = request ?? Guid.NewGuid() });
+        client.PostBusinessAsync("/ledgers", new { name, requestId = request ?? Guid.NewGuid() });
 }

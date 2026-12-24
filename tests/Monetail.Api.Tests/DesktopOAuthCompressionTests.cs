@@ -29,7 +29,7 @@ public partial class DesktopOAuthTests
         await app.LoginAsync(browser);
         using var native = Native(app);
         await IssueAsync(app, browser, native);
-        using var created = await native.PostAsJsonAsync("/ledgers", new { name = "圧縮対象", requestId = Guid.NewGuid() });
+        using var created = await native.PostBusinessAsync("/ledgers", new { name = "圧縮対象", requestId = Guid.NewGuid() });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var expected = await native.GetStringAsync("/ledgers");
 
@@ -69,7 +69,7 @@ public partial class DesktopOAuthTests
                 BaseAddress = native.BaseAddress
             };
             raw.DefaultRequestHeaders.Authorization = native.DefaultRequestHeaders.Authorization;
-            using var response = await raw.PostAsJsonAsync("/ledgers", new { name = "不正ヘッダー", requestId = Guid.NewGuid() });
+            using var response = await raw.PostBusinessAsync("/ledgers", new { name = "不正ヘッダー", requestId = Guid.NewGuid() });
             Assert.Equal(HttpStatusCode.Created, response.StatusCode);
             Assert.NotNull(response.Headers.Location);
         }
@@ -84,7 +84,7 @@ public partial class DesktopOAuthTests
         await app.LoginAsync(browser);
         using var native = Native(app);
         await IssueAsync(app, browser, native);
-        byte[] Json() => JsonSerializer.SerializeToUtf8Bytes(new { name = "小さな家計簿", requestId = Guid.NewGuid() });
+        byte[] Json() => JsonSerializer.SerializeToUtf8Bytes(new { name = "小さな家計簿" });
         byte[] PaddedJson(int length)
         {
             var data = new byte[length];
@@ -94,11 +94,11 @@ public partial class DesktopOAuthTests
         }
 
         using var expandedLimit = await SendBodyCodingAsync(native, HttpMethod.Post, "/ledgers", "zstd",
-            EncodedContent(Compress(PaddedJson(limit))));
+            EncodedContent(Compress(PaddedJson(limit))), Guid.NewGuid());
         Assert.Equal(HttpStatusCode.Created, expandedLimit.StatusCode);
         Assert.Equal("zstd", Assert.Single(expandedLimit.Content.Headers.ContentEncoding));
         using var wireLimit = await SendBodyCodingAsync(native, HttpMethod.Post, "/ledgers", null,
-            EncodedContent(PadWithSkippableFrame(Compress(Json()), limit)));
+            EncodedContent(PadWithSkippableFrame(Compress(Json()), limit)), Guid.NewGuid());
         Assert.Equal(HttpStatusCode.Created, wireLimit.StatusCode);
 
         var before = app.Database.Snapshot(app.Database.Tables());
@@ -130,12 +130,15 @@ public partial class DesktopOAuthTests
         oversizeWindow[5] = 0x70;
         using var tooWide = await SendBodyCodingAsync(native, HttpMethod.Post, "/ledgers", null, EncodedContent(oversizeWindow));
         await AssertEmptyStatusAsync(tooWide, 400);
+        using var bom = await SendBodyCodingAsync(native, HttpMethod.Post, "/ledgers", null,
+            EncodedContent(Compress([0xEF, 0xBB, 0xBF, .. Json()])), Guid.NewGuid());
+        Assert.Equal(HttpStatusCode.BadRequest, bom.StatusCode);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
 
         compressed[5] = 0x68;
-        using var maxWindow = await SendBodyCodingAsync(native, HttpMethod.Post, "/ledgers", null, EncodedContent(compressed));
+        using var maxWindow = await SendBodyCodingAsync(native, HttpMethod.Post, "/ledgers", null, EncodedContent(compressed), Guid.NewGuid());
         Assert.Equal(HttpStatusCode.Created, maxWindow.StatusCode);
-        using var identity = await SendBodyCodingAsync(native, HttpMethod.Post, "/ledgers", null, EncodedContent(Json(), "identity"));
+        using var identity = await SendBodyCodingAsync(native, HttpMethod.Post, "/ledgers", null, EncodedContent(Json(), "identity"), Guid.NewGuid());
         Assert.Equal(HttpStatusCode.Created, identity.StatusCode);
     }
 
@@ -147,13 +150,14 @@ public partial class DesktopOAuthTests
         await IssueAsync(fixture.App, fixture.Client, native);
         const string noEncoding = "*;q=0";
         fixture.App.Database.Execute("DELETE FROM ledger_navigation");
-        var input = new { name = "同じ要求", requestId = Guid.NewGuid() };
+        var input = new { name = "同じ要求" };
+        var key = Guid.NewGuid();
         var people = $"/ledgers/{fixture.Ledger}/people";
-        using var newPerson = await SendBodyCodingAsync(native, HttpMethod.Post, people, noEncoding, JsonContent.Create(input));
+        using var newPerson = await SendBodyCodingAsync(native, HttpMethod.Post, people, noEncoding, JsonContent.Create(input), key);
         Assert.Equal(HttpStatusCode.Created, newPerson.StatusCode);
         Assert.Empty(newPerson.Content.Headers.ContentEncoding);
         using var newLedger = await SendBodyCodingAsync(native, HttpMethod.Post, "/ledgers", noEncoding,
-            JsonContent.Create(new { name = "追加", requestId = Guid.NewGuid() }));
+            JsonContent.Create(new { name = "追加" }), Guid.NewGuid());
         Assert.Equal(HttpStatusCode.Created, newLedger.StatusCode);
         var createdId = (await newLedger.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("ledgerId").GetString();
         using var open = await SendBodyCodingAsync(native, HttpMethod.Post, $"/ledgers/{fixture.Ledger}/open", noEncoding);
@@ -166,16 +170,28 @@ public partial class DesktopOAuthTests
             row => row.GetProperty("ledgerId").GetString() == createdId);
 
         var after = fixture.Snapshot();
-        using var invalid = await SendBodyCodingAsync(native, HttpMethod.Post, people, noEncoding, JsonContent.Create(new { name = "" }));
+        using var invalid = await SendBodyCodingAsync(native, HttpMethod.Post, people, noEncoding, JsonContent.Create(new { name = "" }), Guid.NewGuid());
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
         Assert.Equal("invalid_input", (await invalid.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
-        using var plainReplay = await SendBodyCodingAsync(native, HttpMethod.Post, people, noEncoding, JsonContent.Create(input));
+        using var plainReplay = await SendBodyCodingAsync(native, HttpMethod.Post, people, noEncoding, JsonContent.Create(input), key);
         Assert.Equal(HttpStatusCode.OK, plainReplay.StatusCode);
         Assert.Empty(plainReplay.Content.Headers.ContentEncoding);
         Assert.Equal(after, fixture.Snapshot());
-        using var replay = await SendBodyCodingAsync(native, HttpMethod.Post, people, "zstd", EncodedContent(Compress(JsonSerializer.SerializeToUtf8Bytes(input))));
+        using var replay = await SendBodyCodingAsync(native, HttpMethod.Post, people, "zstd", EncodedContent(Compress(JsonSerializer.SerializeToUtf8Bytes(input))), key);
         Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
         Assert.Equal("zstd", Assert.Single(replay.Content.Headers.ContentEncoding));
+        Assert.Equal(after, fixture.Snapshot());
+        using var mismatch = await SendBodyCodingAsync(native, HttpMethod.Post, people, "zstd",
+            JsonContent.Create(new { name = "異なる要求" }), key);
+        Assert.Equal((HttpStatusCode)422, mismatch.StatusCode);
+        Assert.Equal("application/problem+json", mismatch.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("zstd", Assert.Single(mismatch.Content.Headers.ContentEncoding));
+        await using var decodedMismatch = new ZstandardStream(await mismatch.Content.ReadAsStreamAsync(), CompressionMode.Decompress);
+        using var problem = await JsonDocument.ParseAsync(decodedMismatch);
+        Assert.Equal("https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#request_conflict",
+            problem.RootElement.GetProperty("type").GetString());
+        Assert.Equal(422, problem.RootElement.GetProperty("status").GetInt32());
+        Assert.False(problem.RootElement.TryGetProperty("latest", out _));
         Assert.Equal(after, fixture.Snapshot());
 
         var order = await native.GetFromJsonAsync<JsonElement>($"/ledgers/{fixture.Ledger}/categories");
@@ -191,12 +207,14 @@ public partial class DesktopOAuthTests
         Assert.Equal(desiredOrder.categoryIds, ordered.GetProperty("categories").EnumerateArray().Select(row => row.GetProperty("categoryId").GetString()));
 
         var receipt = fixture.Input();
+        var receiptKey = Guid.Parse(receipt["requestId"]!.GetValue<string>());
+        receipt.Remove("requestId");
         using var saved = await SendBodyCodingAsync(native, HttpMethod.Post, fixture.Root, noEncoding,
-            EncodedContent(Compress(JsonSerializer.SerializeToUtf8Bytes(receipt))));
+            EncodedContent(Compress(JsonSerializer.SerializeToUtf8Bytes(receipt))), receiptKey);
         await AssertEmptyStatusAsync(saved, 201);
         Assert.NotNull(saved.Headers.Location);
         var savedSnapshot = fixture.Snapshot();
-        using var savedReplay = await SendBodyCodingAsync(native, HttpMethod.Post, fixture.Root, noEncoding, JsonContent.Create(receipt));
+        using var savedReplay = await SendBodyCodingAsync(native, HttpMethod.Post, fixture.Root, noEncoding, JsonContent.Create(receipt), receiptKey);
         await AssertEmptyStatusAsync(savedReplay, 201);
         Assert.Equal(saved.Headers.Location, savedReplay.Headers.Location);
         Assert.Equal(savedSnapshot, fixture.Snapshot());
@@ -213,14 +231,14 @@ public partial class DesktopOAuthTests
         var invalidDelete = await legacyDelete.Content.ReadFromJsonAsync<JsonElement>();
         Assert.True(invalidDelete.GetProperty("errors").TryGetProperty("revision", out _));
         Assert.Equal(savedSnapshot, fixture.Snapshot());
-        using var oversized = BusinessDeleteRequest.Create("DELETE", saved.Headers.Location.OriginalString, deletion);
+        using var oversized = BusinessRequest.Create("DELETE", saved.Headers.Location.OriginalString, deletion);
         const int oversizedLength = 64 * 1024 + 1;
         oversized.Content = new ByteArrayContent(new byte[oversizedLength]);
         oversized.Content.Headers.ContentLength = oversizedLength;
         using var tooLarge = await native.SendAsync(oversized);
         await AssertEmptyStatusAsync(tooLarge, 413);
         Assert.Equal(savedSnapshot, fixture.Snapshot());
-        using var deleteRequest = BusinessDeleteRequest.Create("DELETE", saved.Headers.Location.OriginalString, deletion);
+        using var deleteRequest = BusinessRequest.Create("DELETE", saved.Headers.Location.OriginalString, deletion);
         deleteRequest.Content = new StringContent("ignored, not JSON");
         using var deleted = await native.SendAsync(deleteRequest);
         await AssertEmptyStatusAsync(deleted, 204);
@@ -330,16 +348,17 @@ public partial class DesktopOAuthTests
         await AssertEmptyStatusAsync(token, 415);
         AssertRequestFormats(token, "identity");
 
-        using var created = await native.PostAsJsonAsync("/ledgers", new { name = "招待", requestId = Guid.NewGuid() });
+        using var created = await native.PostBusinessAsync("/ledgers", new { name = "招待", requestId = Guid.NewGuid() });
         var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("ledgerId").GetString();
         var inviteRoute = $"/ledgers/{id}/invitations";
-        var invite = new { requestId = Guid.NewGuid() };
+        var invite = new { };
+        var inviteKey = Guid.NewGuid();
         var before = app.Database.Snapshot(app.Database.Tables());
-        using var encodedInvite = await SendBodyCodingAsync(native, HttpMethod.Post, inviteRoute, "zstd", EncodedContent(Compress(JsonSerializer.SerializeToUtf8Bytes(invite))));
+        using var encodedInvite = await SendBodyCodingAsync(native, HttpMethod.Post, inviteRoute, "zstd", EncodedContent(Compress(JsonSerializer.SerializeToUtf8Bytes(invite))), inviteKey);
         await AssertEmptyStatusAsync(encodedInvite, 415);
         AssertRequestFormats(encodedInvite, "identity");
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
-        using var acceptedInvite = await SendBodyCodingAsync(native, HttpMethod.Post, inviteRoute, "identity;q=0,zstd", JsonContent.Create(invite));
+        using var acceptedInvite = await SendBodyCodingAsync(native, HttpMethod.Post, inviteRoute, "identity;q=0,zstd", JsonContent.Create(invite), inviteKey);
         Assert.Equal(HttpStatusCode.Created, acceptedInvite.StatusCode);
         Assert.Empty(acceptedInvite.Content.Headers.ContentEncoding);
     }
@@ -386,7 +405,7 @@ public partial class DesktopOAuthTests
         await app.LoginAsync(browser);
         using var native = Native(app);
         await IssueAsync(app, browser, native);
-        using var created = await native.PostAsJsonAsync("/ledgers", new { name = "権限確認", requestId = Guid.NewGuid() });
+        using var created = await native.PostBusinessAsync("/ledgers", new { name = "権限確認", requestId = Guid.NewGuid() });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var ledger = await created.Content.ReadFromJsonAsync<JsonElement>();
         var id = ledger.GetProperty("ledgerId").GetString();
@@ -460,7 +479,7 @@ public partial class DesktopOAuthTests
         {
             client.DefaultRequestHeaders.Authorization = native.DefaultRequestHeaders.Authorization;
             using var written = await SendBodyCodingAsync(client, HttpMethod.Post, "/ledgers", "zstd",
-                EncodedContent(Compress(JsonSerializer.SerializeToUtf8Bytes(new { name = "実HTTP", requestId = Guid.NewGuid() }))));
+                EncodedContent(Compress(JsonSerializer.SerializeToUtf8Bytes(new { name = "実HTTP" }))), Guid.NewGuid());
             Assert.Equal(HttpStatusCode.Created, written.StatusCode);
             Assert.Equal("zstd", Assert.Single(written.Content.Headers.ContentEncoding));
 
@@ -474,9 +493,10 @@ public partial class DesktopOAuthTests
             var beforeOversized = app.Database.Snapshot(app.Database.Tables());
             using var plainLarge = new HttpRequestMessage(HttpMethod.Post, "/ledgers")
             {
-                Content = JsonContent.Create(new { name = new string('x', 65537), requestId = Guid.NewGuid() })
+                Content = JsonContent.Create(new { name = new string('x', 65537) })
             };
             plainLarge.Headers.TransferEncodingChunked = true;
+            plainLarge.Headers.Add("Idempotency-Key", $"\"{Guid.NewGuid():D}\"");
             using var plainLimit = await client.SendAsync(plainLarge);
             await AssertEmptyStatusAsync(plainLimit, 413);
             Assert.Equal(beforeOversized, app.Database.Snapshot(app.Database.Tables()));
@@ -506,9 +526,10 @@ public partial class DesktopOAuthTests
     }
 
     private static async Task<HttpResponseMessage> SendBodyCodingAsync(HttpClient client, HttpMethod method, string path, string? accept,
-        HttpContent? content = null)
+        HttpContent? content = null, Guid? key = null)
     {
         using var request = new HttpRequestMessage(method, path) { Content = content };
+        if (key is Guid requestId) request.Headers.Add("Idempotency-Key", $"\"{requestId:D}\"");
         if (accept is not null) Assert.True(request.Headers.TryAddWithoutValidation("Accept-Encoding", accept));
         return await client.SendAsync(request);
     }

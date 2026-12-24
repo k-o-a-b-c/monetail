@@ -162,7 +162,8 @@ public partial class App
             Check(ReferenceEquals(CreationScreen(root), page) && name.Text == "送信前の家計簿名" && fixture.Creations.Count == 0,
                 "同じ本人への再認証で未送信の作成入力を復元し、自動作成しない");
         }
-        foreach (var terminalStatus in new[] { HttpStatusCode.NotFound, HttpStatusCode.Conflict })
+        foreach (var (terminalStatus, wasUnknown) in new[] {
+            (HttpStatusCode.NotFound, true), (HttpStatusCode.UnprocessableEntity, true), (HttpStatusCode.UnprocessableEntity, false) })
         {
             using var fixture = new SyntheticConnection(saved: true);
             var root = await OpenSyntheticWindow(fixture);
@@ -170,18 +171,51 @@ public partial class App
             var page = CreationScreen(root);
             var name = Find<TextBox>(root, "NewLedgerName");
             name.Text = "終了済みの作成要求";
-            fixture.CreationFailure = HttpStatusCode.ServiceUnavailable;
-            await InvokeAsync(() => Find<Button>(root, "CreateLedgerButton"));
-            await Wait(() => fixture.Creations.Count == 1 && Equals(TransferRuntime("busy"), false));
+            if (wasUnknown)
+            {
+                fixture.CreationFailure = HttpStatusCode.ServiceUnavailable;
+                await InvokeAsync(() => Find<Button>(root, "CreateLedgerButton"));
+                await Wait(() => fixture.Creations.Count == 1 && Equals(TransferRuntime("busy"), false));
+            }
             fixture.CreationFailure = terminalStatus;
             fixture.RejectMembershipAfterRemoval = true;
+            var beforeTerminal = fixture.Requests.Count;
             await InvokeAsync(() => Find<Button>(root, "CreateLedgerButton"));
-            if (terminalStatus == HttpStatusCode.Conflict)
+            if (terminalStatus == HttpStatusCode.UnprocessableEntity)
             {
-                await Wait(() => fixture.Creations.Count == 2 && Equals(TransferRuntime("busy"), false));
-                Check(!Visible(root, "LoginPage") && Find<InfoBar>(root, "ErrorNotice").ActionButton is null &&
-                    Find<Button>(root, "CreateLedgerButton").Visibility == Visibility.Collapsed,
-                    "409は再送だけを終了し、所属一覧を取得しない");
+                var attempts = wasUnknown ? 2 : 1;
+                await Wait(() => fixture.Creations.Count == attempts && Equals(TransferRuntime("busy"), false));
+                var notice = Find<InfoBar>(root, "ErrorNotice");
+                Check(!Visible(root, "LoginPage") && notice.ActionButton is null &&
+                    name.IsReadOnly && name.Text == "終了済みの作成要求" &&
+                    Find<Button>(root, "CreateLedgerButton").Visibility == Visibility.Collapsed &&
+                    notice.Message.Contains(wasUnknown ? "結果を確認できません" : "内容が一致しません", StringComparison.Ordinal) &&
+                    fixture.Requests.Skip(beforeTerminal).SequenceEqual(new[] { "/ledgers" }),
+                    "422は初回と結果不明後を区別して入力を保持し、書込を終了して所属一覧を取得しない");
+                if (wasUnknown)
+                    Check(fixture.Creations[0] == fixture.Creations[1], "422までの明示再送は元の要求IDと本文を維持する");
+                await (Task)typeof(MainWindow).GetMethod("CreateLedgerAsync", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(window, [name.Text])!;
+                Check(fixture.Creations.Count == attempts, "終了したPageから再び送信できない");
+                var oldRequest = JsonDocument.Parse(fixture.Creations[0]);
+                using (oldRequest)
+                {
+                    var oldId = oldRequest.RootElement.GetProperty("requestId").GetGuid();
+                    var startNew = Find<Button>(root, "CancelLedgerCreation");
+                    Check(Equals(startNew.Content, "新しい家計簿を作成"), "所属0件でも新しい作成操作へ明示的に進める");
+                    fixture.RejectMembershipAfterRemoval = false;
+                    await InvokeAsync(() => startNew);
+                    await Wait(() => CreationScreen(root) is { IsLoaded: true } current && !ReferenceEquals(current, page));
+                    var next = Find<TextBox>(root, "NewLedgerName");
+                    Check(CreationDetached(page!) && next.Text.Length == 0 && !next.IsReadOnly &&
+                        fixture.Creations.Count == attempts && TransferRuntime("creationDraft") is null, "新規作成を明示すると旧Pageを解放し、未送信の空の入力から開始する");
+                    fixture.CreationFailure = null;
+                    next.Text = "終了済みの作成要求";
+                    await InvokeAsync(() => Find<Button>(root, "CreateLedgerButton"));
+                    await Wait(() => Visible(root, "HomePage") && Equals(TransferRuntime("busy"), false));
+                    using var sent = JsonDocument.Parse(fixture.Creations.Last());
+                    Check(fixture.Creations.Count == attempts + 1 && sent.RootElement.GetProperty("requestId").GetGuid() != oldId,
+                        "明示的な新規作成の送信時だけ新しい要求IDを生成する");
+                }
                 continue;
             }
 
@@ -257,11 +291,30 @@ public partial class App
             Check(!ReferenceEquals(first, second) && name.Text.Length == 0 && !CreationDetached(second),
                 "作成Pageの通常再訪は新しい入力と4通知で開始する");
             name.Text = "追加の家計簿";
+            fixture.CreationFailure = HttpStatusCode.UnprocessableEntity;
+            await InvokeAsync(() => Find<Button>(root, "CreateLedgerButton"));
+            await Wait(() => fixture.Creations.Count == 1 && Equals(TransferRuntime("busy"), false));
+            Check(name.IsReadOnly && name.Text == "追加の家計簿" &&
+                Equals(Find<Button>(root, "CancelLedgerCreation").Content, "閉じる"), "所属ありの初回422でも入力を保持して終了する");
+            await InvokeAsync(() => Find<Button>(root, "CancelLedgerCreation"));
+            await Wait(() => Visible(root, "HomePage"));
+            Check(CreationDetached(second) && Equals(TransferRuntime("currentLedger"), ledger),
+                "終了済みの作成Pageを閉じると元家計簿へ戻る");
+            await OpenLedgerAdditionAsync(root);
+            var fresh = CreationScreen(root) ?? throw new InvalidOperationException("新規追加Pageがありません。");
+            name = Find<TextBox>(root, "NewLedgerName");
+            Check(name.Text.Length == 0 && fixture.Creations.Count == 1, "新たな追加操作では空の入力から始まり未送信");
+            fixture.CreationFailure = null;
+            name.Text = "追加の家計簿";
             await ActivateReceiptInputWindowAsync();
             await FocusTransferControl(name);
             await PressReceiptKey(0x0D, 0x11);
             await Wait(() => Visible(root, "HomePage") && Equals(TransferRuntime("busy"), false));
-            Check(fixture.Creations.Count == 1 && CreationDetached(second), "追加Pageでも既存Ctrl+Enterは作成を1回だけ通知する");
+            using var oldRequest = JsonDocument.Parse(fixture.Creations[0]);
+            using var newRequest = JsonDocument.Parse(fixture.Creations[1]);
+            Check(fixture.Creations.Count == 2 && CreationDetached(fresh) &&
+                oldRequest.RootElement.GetProperty("requestId").GetGuid() != newRequest.RootElement.GetProperty("requestId").GetGuid(),
+                "追加Pageでも既存Ctrl+Enterは新しい要求IDで作成を1回だけ通知する");
         }
         foreach (var closing in new[] { false, true })
         {

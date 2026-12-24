@@ -21,8 +21,7 @@ public sealed partial class TransfersClientTests
         await TransferWrite(f, request); Assert.Equal(f.Requests[0], f.Requests[1]);
         var next = TransferRequest(operation, edited); Assert.NotEqual(request.RequestId, next.RequestId); Assert.Equal(4, next.RequestId.Version);
         await TransferWrite(f, next);
-        if (operation == TransferWriteOperation.Delete) Assert.NotEqual(f.Requests[1].Key, f.Requests[2].Key);
-        else Assert.NotEqual(f.Requests[1].Body, f.Requests[2].Body);
+        Assert.NotEqual(f.Requests[1].Key, f.Requests[2].Key);
         Assert.Equal(Revision, operation == TransferWriteOperation.Create ? Revision : request.Revision);
     }
 
