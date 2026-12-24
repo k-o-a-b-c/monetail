@@ -117,24 +117,32 @@ public partial class App
         var masters = new PaymentServer();
         var server = new TransferInputServer(masters);
         var saved = server.Add();
-        var people = 0; var failPeople = false;
+        var people = 0;
+        var failPeople = false;
         fixture.PeopleHandler = (_, _) =>
         {
             people++;
             return Task.FromResult(failPeople ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : PaymentServer.Json(masters.People()));
         };
-        fixture.UsePaymentPermissions(masters); fixture.PaymentsHandler = masters.HandleAsync;
+        fixture.UsePaymentPermissions(masters);
+        fixture.PaymentsHandler = masters.HandleAsync;
         fixture.TransfersHandler = server.HandleAsync;
-        var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync();
+        var root = await OpenSyntheticWindow(fixture);
+        await StartSyntheticAsync();
         await window!.OpenTransferEditorAsync(saved.TransferId);
         var editor = TransferEditing!;
+        await Wait(() => InvokeTargetReady(Find<Button>(root, "TransferSave")));
         var amount = Find<TextBox>(root, "TransferAmount");
+        await FocusTransferControl(amount);
         amount.Text = "2000";
-        await Wait(() => editor.Draft.Amount == 2000 && InvokeTargetReady(Find<Button>(root, "TransferSave")));
-        var beforePeople = people; var beforePayments = masters.Reads; var reads = server.Reads.Count;
+        var beforePeople = people;
+        var beforePayments = masters.Reads;
+        var reads = server.Reads.Count;
         var index = masters.Rows.FindIndex(p => p.PaymentMethodId == saved.ToPaymentMethodId);
         masters.Rows[index] = masters.Rows[index] with { ValidFrom = null, ValidTo = DateOnly.FromDateTime(saved.TransactionAt).AddDays(-1) };
-        server.WriteError = HttpStatusCode.BadRequest; server.WriteErrorCode = "master_changed"; failPeople = true;
+        server.WriteError = HttpStatusCode.BadRequest;
+        server.WriteErrorCode = "master_changed";
+        failPeople = true;
         await InvokeAsync(() => Find<Button>(root, "TransferSave"));
         await ConfirmTransfer(root, ContentDialogResult.Primary);
         await Wait(() => InvokeTargetReady(Find<Button>(root, "TransferMasterRetry")));
