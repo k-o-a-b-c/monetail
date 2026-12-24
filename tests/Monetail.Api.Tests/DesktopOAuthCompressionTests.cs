@@ -220,6 +220,18 @@ public partial class DesktopOAuthTests
         Assert.Equal(savedSnapshot, fixture.Snapshot());
 
         var detail = await native.GetFromJsonAsync<JsonElement>(saved.Headers.Location);
+        using (var stale = await SendBodyCodingAsync(native, HttpMethod.Delete,
+            saved.Headers.Location!.OriginalString + "?revision=" + Guid.NewGuid().ToString("D"), "zstd", key: Guid.NewGuid()))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+            Assert.Equal("application/problem+json", stale.Content.Headers.ContentType?.MediaType);
+            Assert.Equal("zstd", Assert.Single(stale.Content.Headers.ContentEncoding));
+            await using var decoded = new ZstandardStream(await stale.Content.ReadAsStreamAsync(), CompressionMode.Decompress);
+            var conflict = (await System.Text.Json.Nodes.JsonNode.ParseAsync(decoded))!.AsObject();
+            RecordRevisionAssertions.Check(conflict);
+            Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(System.Text.Json.Nodes.JsonNode.Parse(detail.GetRawText()), conflict["latest"]));
+            Assert.Equal(savedSnapshot, fixture.Snapshot());
+        }
         var deletion = new { requestId = Guid.NewGuid(), revision = detail.GetProperty("revision").GetString() };
         using var compressedDeletion = await SendBodyCodingAsync(native, HttpMethod.Delete, saved.Headers.Location!.OriginalString, noEncoding,
             EncodedContent(Compress(JsonSerializer.SerializeToUtf8Bytes(deletion))));

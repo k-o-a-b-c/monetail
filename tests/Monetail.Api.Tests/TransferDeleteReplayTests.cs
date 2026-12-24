@@ -118,8 +118,10 @@ public sealed partial class TransferDeleteApiTests
             else { Assert.Equal(sameRequest ? (HttpStatusCode)422 : HttpStatusCode.Conflict, responses[0].StatusCode); Assert.Equal(HttpStatusCode.NoContent, responses[1].StatusCode); Assert.Equal(2, (await StoredTransfer(f)).Amount); }
             var conflict = responses.FirstOrDefault(r => (int)r.StatusCode is 409 or 422);
             if (conflict is not null)
+            {
                 Assert.Equal("application/problem+json", conflict.Content.Headers.ContentType?.MediaType);
                 Assert.Equal(sameRequest ? BusinessRequest.ConflictType : RecordRevisionAssertions.Type, (await conflict.Content.ReadFromJsonAsync<JsonObject>())!["type"]!.GetValue<string>());
+            }
             Assert.Equal(removed ? 0L : 1L, f.App.Database.Scalar("SELECT count(*) FROM ledger_transfers"));
         }
         finally { foreach (var response in responses) response.Dispose(); }

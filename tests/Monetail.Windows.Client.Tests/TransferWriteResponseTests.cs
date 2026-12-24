@@ -340,6 +340,28 @@ public sealed partial class TransfersClientTests
         }
     }
 
+    [Theory]
+    [InlineData(65536, false)] [InlineData(65536, true)]
+    [InlineData(65537, false)] [InlineData(65537, true)]
+    public async Task RevisionProblemStillUsesTransferErrorLimit(int length, bool chunked)
+    {
+        var payload = TransferConflict(Detail());
+        payload["latest"]!["future"] = new JsonArray("𠮷", 1);
+        var text = payload.ToJsonString();
+        var bytes = Encoding.UTF8.GetBytes(new string(' ', length - Encoding.UTF8.GetByteCount(text)) + text);
+        using var f = new TransferWriteFixture((_, _) => Task.FromResult(RecordRevisionResponse.WithContent(chunked
+            ? new StreamContent(new ChunkStream(bytes)) : new ByteArrayContent(bytes))));
+        var request = TransferRequest(TransferWriteOperation.Update);
+        if (length == 65536)
+        {
+            var conflict = await Assert.ThrowsAsync<TransferRequestException>(() => TransferWrite(f, request));
+            Assert.Equal(Transfer, conflict.LatestTransfer!.TransferId);
+        }
+        else
+            await Assert.ThrowsAsync<TransferWriteUncertainException>(() => TransferWrite(f, request));
+        Assert.Single(f.Requests);
+    }
+
     [Fact]
     public async Task TransferWritePostCannotExposeRevisionConflictAndMalformedJsonIsUncertain()
     {

@@ -72,4 +72,27 @@ public sealed partial class ReceiptsClientTests
         Assert.DoesNotContain("内部接続情報", error.ToString()); Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
     }
 
+    [Theory]
+    [InlineData("trailing")] [InlineData("unicode")] [InlineData("duplicate")] [InlineData("duplicate-value")]
+    public async Task LargeChunkedLatestRejectsLateCorruptionAndRetainsKey(string variant)
+    {
+        var latest = JsonSerializer.SerializeToNode(Detail())!;
+        latest["memo"] = new string('x', 70000);
+        latest["groups"]![0]!["details"]![1]!["future"] = new JsonObject { ["inner"] = "marker" };
+        var text = RecordRevisionResponse.Body(latest).ToJsonString();
+        text = variant switch
+        {
+            "unicode" => text.Replace("marker", "\\uD800"),
+            "duplicate" => text.Replace("\"future\":", "\"future\":null,\"future\":"),
+            "duplicate-value" => text.Replace("\"inner\":", "\"inner\":0,\"inner\":"),
+            _ => text + "]"
+        };
+        var bytes = System.Text.Encoding.UTF8.GetBytes(text);
+        using var f = new WriteFixture((_, _) => Task.FromResult(RecordRevisionResponse.WithContent(new StreamContent(new ChunkStream(bytes)))));
+        var request = WriteRequest(ReceiptWriteOperation.Delete);
+        await Assert.ThrowsAsync<ReceiptWriteUncertainException>(() => Write(f, request));
+        var first = Assert.Single(f.Requests);
+        await Assert.ThrowsAsync<ReceiptWriteUncertainException>(() => Write(f, request));
+        Assert.Equal(first, f.Requests[1]);
+    }
 }
