@@ -614,10 +614,13 @@ public sealed class ManagementFeatureViewModelTests
     }
 
     [Theory]
-    [InlineData("person")]
-    [InlineData("category")]
-    [InlineData("payment")]
-    public async Task CreationSeparatesStoreFailureFromUnknownAndEndedReplay(string kind)
+    [InlineData("person", 503, null)] [InlineData("person", 409, null)]
+    [InlineData("person", 429, 403)] [InlineData("person", 429, 404)] [InlineData("person", 429, 429)]
+    [InlineData("category", 503, null)] [InlineData("category", 409, null)]
+    [InlineData("category", 429, 403)] [InlineData("category", 429, 404)] [InlineData("category", 429, 429)]
+    [InlineData("payment", 503, null)] [InlineData("payment", 409, null)]
+    [InlineData("payment", 429, 403)] [InlineData("payment", 429, 404)] [InlineData("payment", 429, 429)]
+    public async Task CreationSeparatesDefiniteRejectionFromUnknownAndEndedReplay(string kind, int definiteStatus, int? wrongStatus)
     {
         var owner = Guid.NewGuid();
         var people = new PeopleInfo([new(owner, "本人", null, null, 0, Guid.NewGuid())], owner, LedgerRole.Admin, Guid.NewGuid());
@@ -629,10 +632,22 @@ public sealed class ManagementFeatureViewModelTests
                 return request.RequestUri!.AbsolutePath.EndsWith("/people", StringComparison.Ordinal) ? Json(people) : Json(payments);
             writes++;
             if (writes is 1 or 3)
-                return ManagementTestContext.StoreUnavailable();
+                return definiteStatus switch
+                {
+                    409 => DuplicateName(HttpStatusCode.Conflict),
+                    429 => new(HttpStatusCode.TooManyRequests),
+                    _ => ManagementTestContext.StoreUnavailable()
+                };
             if (writes == 2)
+            {
+                if (wrongStatus is { } status)
+                    return DuplicateName((HttpStatusCode)status);
                 throw new HttpRequestException("応答を取得できません");
-            return Json(new { code = "created_result_deleted" }, HttpStatusCode.Conflict);
+            }
+            return new HttpResponseMessage(HttpStatusCode.Conflict)
+            {
+                Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#created_result_deleted","title":"作成結果の削除","status":409,"detail":"作成済みのデータは削除されています。"}""", System.Text.Encoding.UTF8, "application/problem+json")
+            };
         }, person: owner);
         const string input = "保持する入力";
         if (kind == "person")
@@ -661,8 +676,15 @@ public sealed class ManagementFeatureViewModelTests
             await VerifyAsync(() => model.SaveEditorAsync(null, null), () => (model.PrimaryText, model.CloseText, model.Name, model.RecoveryReadOnly));
         }
 
+        static HttpResponseMessage DuplicateName(HttpStatusCode status) => new(status)
+        {
+            Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#duplicate_name","title":"同名","status":409,"detail":"名前を確認してください。","field":"name"}""",
+                System.Text.Encoding.UTF8, "application/problem+json")
+        };
+
         async Task VerifyAsync(Func<Task<bool>> save, Func<(string, string, string, bool)> buttonsAndInput)
         {
+            var permissionReads = fixture.PermissionReads;
             Assert.False(await save());
             Assert.Equal(("登録", "キャンセル", input, false), buttonsAndInput());
             Assert.Equal(1, writes);
@@ -677,7 +699,10 @@ public sealed class ManagementFeatureViewModelTests
             Assert.Equal(("", "閉じる", input, true), buttonsAndInput());
             var posts = fixture.Requests.Where(r => r.Method == HttpMethod.Post).ToArray();
             Assert.Equal(4, posts.Length);
+            Assert.Equal(permissionReads, fixture.PermissionReads);
+            Assert.NotNull(posts[0].Key);
             Assert.NotNull(posts[1].Key);
+            Assert.NotEqual(posts[0].Key, posts[1].Key);
             Assert.Equal(posts[1], posts[2]);
             Assert.Equal(posts[1], posts[3]);
         }

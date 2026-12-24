@@ -86,10 +86,10 @@
 
 正本は[数値](../common/validation.md#数値)・[残高API](../features/balances.md)。標準 `long.TryParse` の `NumberStyles.AllowLeadingSign` と `CultureInfo.InvariantCulture` を優先し、末尾NULを無視する標準解析の挙動に対して制御文字拒否を維持する。残高・評価額・推算残高のJSON文字列／null、値域・計算精度・正規出力、解析後の整数値による無変更・再送判定を維持する。API・Client・テストで `+123`・`00123`・`-0` の許容、空白・桁区切り・小数・指数・全角数字・制御文字・JSON数値・範囲外の拒否、Int64両端、0とnull、同値再送・異値422、版照合前の入力検証を確認する。DB・業務計算は変更しない。実装・実行検証未実施。
 
-### 共通エラーコード（DEC-397・コード名の変更は実装未対応）
+### 共通エラーコード（DEC-397・同名の統一は実装済み）
 
 正本は[共通エラーコード](../common/errors.md#共通エラーコード)。既存9種類と以下の統一後3種類を共通定義とする。API／Client／WinUIの分岐・関連テストを旧コードから切り替え、旧コードを最終契約として残さない。旧コードの互換動作は新設しない。HTTP状態・成立条件・認可・エラー箇所・latest・エラー優先順位は維持し、エラー箇所の表現は[Problem Detailsの共通契約](../common/errors.md#エラー箇所の指定)に従う。旧コードの使用箇所は実装時に検索・照合する。
-- `duplicate_person_name`・`duplicate_category_name`・`duplicate_payment_method_name` → `duplicate_name`
+- 人物・科目・支払方法の作成／更新の同名拒否は `duplicate_name`（`field=name`）に統一済み。同じ3マスタの作成成功再送で作成結果が削除済みの場合は `created_result_deleted`（`field` なし）とし、両方を標準の409 Problem Detailsで返す。Windowsは呼出操作・HTTP状態・問題種別URIと項目を照合し、旧コード形式を受理しない。家計簿・招待・記録等の再送結果には適用しない。
 - `ledger_referenced`・`person_referenced`・`category_referenced`・`payment_method_referenced` → `referenced`
 - `person_period_conflict`・`category_period_conflict`・`payment_method_period_conflict` → `period_conflict`
 

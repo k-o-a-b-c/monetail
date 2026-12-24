@@ -19,6 +19,7 @@ public sealed class LedgerApiFault(int status, string code, string message, stri
 {
     public int Status { get; } = status;
     internal string Code => code;
+    internal string? FieldName => fieldName;
     public bool HasLatest => latest is not null;
     public LedgerPermissions? Permissions { get; private set; } = permissions;
     public object Body => code == "period_conflict"
@@ -44,6 +45,7 @@ public sealed class LedgerApiFilter(ILogger<LedgerApiFilter> logger) : IEndpoint
         try { return await next(invocation); }
         catch (BusinessInputError error) { return BusinessErrors.Input(error); }
         catch (LedgerApiFault error) when (error.Status == 422 && error.Code == "request_conflict") { return BusinessErrors.RequestConflict(); }
+        catch (LedgerApiFault error) when (error.Status == 409 && error.Code is "duplicate_name" or "created_result_deleted") { return BusinessErrors.MasterConflict(error); }
         catch (LedgerApiFault error) { return Results.Json(error.Body, statusCode: error.Status); }
         catch (BadHttpRequestException error) { return Results.StatusCode(error.StatusCode); }
         catch (Exception error) when (error is DbUpdateException or SqliteException or InvalidOperationException)
@@ -65,6 +67,13 @@ internal static class BusinessErrors
     internal static IResult StoreUnavailable() =>
         Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, type: TypePrefix + "store_unavailable",
             title: "保存先を利用できません。", detail: "保存先を利用できません。時間をおいてやり直してください。");
+
+    internal static IResult MasterConflict(LedgerApiFault error) =>
+        Results.Problem(statusCode: StatusCodes.Status409Conflict, type: TypePrefix + error.Code,
+            title: error.Code == "duplicate_name" ? "同じ名前が登録されています。" : "作成結果は削除されています。",
+            detail: error.Message, extensions: error.FieldName is { } field
+                ? new Dictionary<string, object?> { ["field"] = field }
+                : null);
 
     internal static IResult RequestConflict() =>
         Results.Problem(statusCode: 422, type: TypePrefix + "request_conflict",

@@ -33,7 +33,7 @@ public sealed partial class PaymentMethodApiTests
         await f.Call("DELETE",new {revision=changed.GetProperty("revision").GetString()},suffix:path);
         Assert.NotEqual(version,f.OwnerVersion()); Assert.Equal(otherVersion,f.OwnerVersion(f.Other));
         var removed=await f.Call("POST",new {requestId=request,ownerPersonId=f.Owner,name="現金",validFrom="2000-01-01",validTo="2001-01-01"},409);
-        Assert.Equal("created_result_deleted",removed.GetProperty("code").GetString());
+        MasterConflictAssertions.AssertBody(removed, "created_result_deleted");
     }
     [Theory]
     [InlineData("Admin",409,"created_result_deleted")]
@@ -54,7 +54,8 @@ public sealed partial class PaymentMethodApiTests
         else f.Role(role,false);
         var before=f.Snapshot();
         var replay=await f.Call("POST",input,status);
-        Assert.Equal(code,replay.GetProperty("code").GetString());
+        if (role == "Admin") MasterConflictAssertions.AssertBody(replay, code);
+        else Assert.Equal(code, replay.GetProperty("code").GetString());
         if(role=="Admin")
         {
             var conflict=await f.Call("POST",new {input.requestId,input.ownerPersonId,name="別の内容"},422);
@@ -148,8 +149,10 @@ public sealed partial class PaymentMethodApiTests
     {
         await using var f=await Fixture.Create();
         foreach(var name in new[]{"A","a",new string('あ',100),string.Concat(Enumerable.Repeat("😀",50))}) await f.Payment(name);
+        var before = f.Snapshot();
         var duplicate=await f.Call("POST",new {requestId=Guid.NewGuid(),ownerPersonId=f.Owner,name=" A "},409);
-        Assert.Equal("duplicate_payment_method_name",duplicate.GetProperty("code").GetString());
+        MasterConflictAssertions.AssertBody(duplicate, "duplicate_name");
+        Assert.Equal(before, f.Snapshot());
         await f.Call("POST",new {requestId=Guid.NewGuid(),ownerPersonId=f.Other,name="A"},201);
         var otherLedger=(await Send(f.Client,"POST","/ledgers",new {requestId=Guid.NewGuid(),name="別"},201)).GetProperty("ledgerId").GetString();
         var outsider=(await Send(f.Client,"POST",$"/ledgers/{otherLedger}/people",new {requestId=Guid.NewGuid(),name="他人"},201)).GetProperty("people")[0].GetProperty("personId").GetString();
@@ -224,6 +227,27 @@ public sealed partial class PaymentMethodApiTests
         Assert.Equal(1L,f.App.Database.Scalar("SELECT COUNT(*) FROM ledger_payment_methods"));
         await f.Call("POST",new {input.requestId,input.ownerPersonId,name="別"},422);
     }
+    [Fact]
+    public async Task ConcurrentSameNameCreatesOneAndReturnsStandardConflict()
+    {
+        await using var f = await Fixture.Create();
+        var results = await Task.WhenAll(
+            f.Client.PostBusinessAsync(f.Root, new { requestId = Guid.NewGuid(), ownerPersonId = f.Owner, name = "カード" }),
+            f.Client.PostBusinessAsync(f.Root, new { requestId = Guid.NewGuid(), ownerPersonId = f.Owner, name = "カード" }));
+        try
+        {
+            Assert.Single(results, response => response.StatusCode == HttpStatusCode.Created);
+            var duplicate = Assert.Single(results, response => response.StatusCode == HttpStatusCode.Conflict);
+            await MasterConflictAssertions.AssertResponseAsync(duplicate, "duplicate_name");
+            Assert.Equal(1L, f.App.Database.Scalar("SELECT COUNT(*) FROM ledger_payment_methods"));
+            Assert.Equal(1L, f.App.Database.Scalar("SELECT COUNT(*) FROM operation_requests WHERE operation_type='payment_method.create'"));
+        }
+        finally
+        {
+            foreach (var response in results) response.Dispose();
+        }
+    }
+
     [Theory]
     [InlineData("insert")] [InlineData("record")] [InlineData("permission")] [InlineData("orderVersion")]
     public async Task CreationFailureRollsBackOrderPaymentAndReplayRecord(string failure)
@@ -293,7 +317,7 @@ public sealed partial class PaymentMethodApiTests
     {
         await using var f=await Fixture.Create();var first=await f.Payment();var second=await f.Payment("カード");var before=f.Snapshot();
         var duplicate=await f.Call("PATCH",new {revision=Revision(second),name=" 現金 "},409,Path(second));
-        Assert.Equal("duplicate_payment_method_name",duplicate.GetProperty("code").GetString());Assert.Equal(before,f.Snapshot());
+        MasterConflictAssertions.AssertBody(duplicate, "duplicate_name");Assert.Equal(before,f.Snapshot());
         await f.Call("DELETE",new {revision=Revision(first)},suffix:Path(first));var next=await f.Payment("新規");Assert.Equal(2,next.GetProperty("displayOrder").GetInt32());
     }
     [Theory]
@@ -321,7 +345,10 @@ public sealed partial class PaymentMethodApiTests
     private static async Task<JsonElement> Send(HttpClient client,string method,string path,object? input=null,int status=200)
     {
         using var request = BusinessRequest.Create(method, path, input);
-        using var response=await client.SendAsync(request);Assert.Equal((HttpStatusCode)status,response.StatusCode);return await response.Content.ReadFromJsonAsync<JsonElement>();
+        using var response=await client.SendAsync(request);Assert.Equal((HttpStatusCode)status,response.StatusCode);
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+        MasterConflictAssertions.AssertMediaIfMasterConflict(response, result);
+        return result;
     }
     private sealed class Fixture : IAsyncDisposable
     {

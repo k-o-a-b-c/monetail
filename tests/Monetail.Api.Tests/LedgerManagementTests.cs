@@ -101,7 +101,7 @@ public sealed class LedgerManagementTests
         await Call(client, "POST", $"/ledgers/{id}/people", new { requestId, name = "別内容" }, (HttpStatusCode)422);
         await Call(client, "DELETE", $"/ledgers/{id}/people/{key}", new { revision = Revision(changed.GetProperty("people")[0]) });
         var deleted = await Call(client, "POST", $"/ledgers/{id}/people", input, HttpStatusCode.Conflict);
-        Assert.Equal("created_result_deleted", Code(deleted));
+        MasterConflictAssertions.AssertBody(deleted, "created_result_deleted");
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM ledger_people"));
         Assert.Equal(2L, app.Database.Scalar("SELECT COUNT(*) FROM operation_requests"));
     }
@@ -141,9 +141,40 @@ public sealed class LedgerManagementTests
         var id = await LedgerAsync(client);
         foreach (var name in new[] { "A", "a", "Ａ", "é", "e\u0301", new string('あ', 100), string.Concat(Enumerable.Repeat("😀", 50)) })
             await PersonAsync(client, id, name);
+        var before = app.Database.Snapshot(app.Database.Tables());
         var duplicate = await Call(client, "POST", $"/ledgers/{id}/people", new { requestId = Guid.NewGuid(), name = " A " }, HttpStatusCode.Conflict);
-        Assert.Equal("duplicate_person_name", Code(duplicate));
+        MasterConflictAssertions.AssertBody(duplicate, "duplicate_name");
+        var people = (await Call(client, "GET", $"/ledgers/{id}/people")).GetProperty("people");
+        var other = people.EnumerateArray().Single(row => row.GetProperty("name").GetString() == "a");
+        var renamed = await Call(client, "PATCH", $"/ledgers/{id}/people/{other.GetProperty("personId").GetString()}",
+            new { revision = Revision(other), name = " A " }, HttpStatusCode.Conflict);
+        MasterConflictAssertions.AssertBody(renamed, "duplicate_name");
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
         Assert.Equal(7L, app.Database.Scalar("SELECT COUNT(*) FROM ledger_people"));
+    }
+
+    [Fact]
+    public async Task ConcurrentPersonCreatesWithSameNameLeaveOneSuccessRecord()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var client = await LoginAsync(app);
+        var id = await LedgerAsync(client);
+        var path = $"/ledgers/{id}/people";
+        var responses = await Task.WhenAll(
+            client.PostBusinessAsync(path, new { requestId = Guid.NewGuid(), name = "本人" }),
+            client.PostBusinessAsync(path, new { requestId = Guid.NewGuid(), name = "本人" }));
+        try
+        {
+            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Created);
+            var duplicate = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Conflict);
+            await MasterConflictAssertions.AssertResponseAsync(duplicate, "duplicate_name");
+            Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM ledger_people"));
+            Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM operation_requests WHERE operation_type='person.create'"));
+        }
+        finally
+        {
+            foreach (var response in responses) response.Dispose();
+        }
     }
 
     [Theory]
@@ -879,6 +910,7 @@ public sealed class LedgerManagementTests
         var text = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == expected, $"{method} {path}: expected {expected}, got {response.StatusCode}: {text}");
         using var json = JsonDocument.Parse(text);
+        MasterConflictAssertions.AssertMediaIfMasterConflict(response, json.RootElement);
         return json.RootElement.Clone();
     }
 }

@@ -128,13 +128,13 @@ public sealed class PaymentMethodsClientTests
     }
 
     [Theory]
-    [InlineData("duplicate_payment_method_name")] [InlineData("payment_method_referenced")]
+    [InlineData("duplicate_name")] [InlineData("payment_method_referenced")]
     [InlineData("created_result_deleted")] [InlineData("request_conflict")]
     public async Task OtherConflictsPreserveCodesAndDoNotRequireLatest(string code)
     {
-        using var f = new Fixture(_ => code == "request_conflict" ? RequestConflictResponse.Create() : Json(new { code, field = "name", message = "表示しないサーバー本文" }, HttpStatusCode.Conflict));
+        using var f = new Fixture(_ => code == "request_conflict" ? RequestConflictResponse.Create() : code is "duplicate_name" or "created_result_deleted" ? MasterConflictProblemResponse.Create(code) : Json(new { code, field = "name", message = "表示しないサーバー本文" }, HttpStatusCode.Conflict));
         var error = await Assert.ThrowsAsync<PaymentMethodRequestException>(() => f.Api.CreatePaymentMethodAsync(Ledger, Draft()));
-        Assert.Equal(code, error.Code); Assert.Equal(code == "request_conflict" ? null : "name", error.Field); Assert.Null(error.LatestPaymentMethod); Assert.Null(error.LatestPaymentMethods); Assert.Null(error.LatestOrder);
+        Assert.Equal(code, error.Code); Assert.Equal(code is "request_conflict" or "created_result_deleted" ? null : "name", error.Field); Assert.Null(error.LatestPaymentMethod); Assert.Null(error.LatestPaymentMethods); Assert.Null(error.LatestOrder);
         Assert.DoesNotContain("サーバー本文", error.Message); Assert.Single(f.Paths);
     }
 
@@ -302,8 +302,45 @@ public sealed class PaymentMethodsClientTests
         Assert.Equal(2, bodies.Count); Assert.Equal(bodies[0], bodies[1]); Assert.Equal("rotated", f.Store.Current!.RefreshToken);
     }
 
+    [Theory]
+    [InlineData("create", "duplicate_name")]
+    [InlineData("patch", "duplicate_name")]
+    [InlineData("create", "created_result_deleted")]
+    public async Task MasterConflictProblemIsTypedForItsOperation(string operation, string code)
+    {
+        using var f = new Fixture(_ => MasterConflictProblemResponse.Create(code));
+        var error = await Assert.ThrowsAsync<PaymentMethodRequestException>(() => Act(f, operation));
+        Assert.Equal(HttpStatusCode.Conflict, error.StatusCode);
+        Assert.Equal(code, error.Code);
+        Assert.Equal(code == "duplicate_name" ? "name" : null, error.Field);
+        Assert.Null(error.Permissions);
+        Assert.DoesNotContain("サーバー本文", error.Message);
+        Assert.Single(f.Paths);
+        Assert.NotNull(f.Store.Current);
+    }
+
+    [Theory]
+    [MemberData(nameof(MasterConflictProblemResponse.InvalidCases), MemberType = typeof(MasterConflictProblemResponse))]
+    public async Task InvalidMasterConflictProblemIsNotADefiniteRejection(string operation, string code, string variant, int status)
+    {
+        using var f = new Fixture(_ => MasterConflictProblemResponse.CreateAtStatus(code, variant, status));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, operation));
+        var collectionPath = $"/ledgers/{Ledger:N}/payment-methods";
+        var expected = operation switch
+        {
+            "list" => (HttpMethod.Get, collectionPath),
+            "create" => (HttpMethod.Post, collectionPath),
+            "patch" => (HttpMethod.Patch, $"{collectionPath}/{Row.PaymentMethodId:N}"),
+            "delete" => (HttpMethod.Delete, $"{collectionPath}/{Row.PaymentMethodId:N}"),
+            "order" => (HttpMethod.Put, $"{collectionPath}/order"),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation))
+        };
+        Assert.Equal(expected, Assert.Single(f.Paths));
+        Assert.NotNull(f.Store.Current);
+    }
+
     private static Task Act(Fixture f, string operation) => operation switch {
-        "create" => f.Api.CreatePaymentMethodAsync(Ledger, Draft()), "patch" => f.Api.UpdatePaymentMethodAsync(Ledger, Row, new("変更")),
+        "list" => f.Api.ListPaymentMethodsAsync(Ledger), "create" => f.Api.CreatePaymentMethodAsync(Ledger, Draft()), "patch" => f.Api.UpdatePaymentMethodAsync(Ledger, Row, new("変更")),
         "delete" => f.Api.DeletePaymentMethodAsync(Ledger, Row), _ => f.Api.SavePaymentMethodOrderAsync(Ledger, Owner, Guid.NewGuid(), [Row.PaymentMethodId])
     };
     private static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value, options: BusinessResponseJson.Options) };

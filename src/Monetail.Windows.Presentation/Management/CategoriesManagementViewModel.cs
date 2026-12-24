@@ -271,7 +271,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
                 }
                 if (Operation == ManagementEditorOperation.Create &&
                     (error.StatusCode == HttpStatusCode.UnprocessableEntity && error.Code == "request_conflict" ||
-                        creationUncertain && error.Code == "created_result_deleted"))
+                        creationUncertain && error.StatusCode == HttpStatusCode.Conflict && error.Code == "created_result_deleted"))
                 {
                     var message = error.Code == "created_result_deleted"
                         ? "作成済みのデータは削除されています。"
@@ -325,8 +325,8 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
                 _ => error.Code switch
                 {
                     "category_referenced" => "参照が残っているため削除できません。使用を終了する場合は有効終了日を設定してください。",
-                    "duplicate_category_name" => "同じ名前の科目が登録されています。",
-                    "created_result_deleted" => "作成した科目は削除されています。",
+                    "duplicate_name" when error.StatusCode == HttpStatusCode.Conflict => "同じ名前の科目が登録されています。",
+                    "created_result_deleted" when error.StatusCode == HttpStatusCode.Conflict => "作成した科目は削除されています。",
                     "request_conflict" => "この登録操作を続けられません。キャンセルして追加し直してください。",
                     "period_conflict" => "既存の記録が期間外になるため変更できません。",
                     "revision_conflict" => "ほかの操作で変更されています。入力を確認して再試行してください。",
