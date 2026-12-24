@@ -301,10 +301,35 @@ public sealed class PeopleClientTests
     }
 
     [Theory]
-    [MemberData(nameof(MasterConflictProblemResponse.InvalidCases), MemberType = typeof(MasterConflictProblemResponse))]
-    public async Task InvalidMasterConflictProblemIsNotADefiniteRejection(string operation, string code, string variant)
+    [InlineData(403, "otherType")]
+    [InlineData(404, "otherType")]
+    [InlineData(429, "otherType")]
+    [InlineData(429, "html")]
+    [InlineData(429, "text")]
+    [InlineData(429, "empty")]
+    public async Task BoundaryResponseDoesNotRequireBusinessProblemJson(int status, string variant)
     {
-        using var f = new Fixture(_ => MasterConflictProblemResponse.Create(code, variant));
+        using var f = new Fixture(_ => new((HttpStatusCode)status)
+        {
+            Content = variant switch
+            {
+                "otherType" => new StringContent("""{"type":"about:blank","code":"duplicate_name","title":"拒否","status":403,"detail":"境界応答"}""".Replace("\"status\":403", $"\"status\":{status}"), Encoding.UTF8, "application/problem+json"),
+                "html" => new StringContent("<html>rate limited</html>", Encoding.UTF8, "text/html"),
+                "text" => new StringContent("rate limited", Encoding.UTF8, "text/plain"),
+                _ => new ByteArrayContent([])
+            }
+        });
+        var error = await Assert.ThrowsAsync<PeopleRequestException>(() => Act(f, "create"));
+        Assert.Equal((HttpStatusCode)status, error.StatusCode);
+        Assert.Equal((HttpMethod.Post, $"/ledgers/{LedgerId:N}/people"), Assert.Single(f.Paths));
+        Assert.NotNull(f.Store.Current);
+    }
+
+    [Theory]
+    [MemberData(nameof(MasterConflictProblemResponse.InvalidCases), MemberType = typeof(MasterConflictProblemResponse))]
+    public async Task InvalidMasterConflictProblemIsNotADefiniteRejection(string operation, string code, string variant, int status)
+    {
+        using var f = new Fixture(_ => MasterConflictProblemResponse.CreateAtStatus(code, variant, status));
         await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, operation));
         var collectionPath = $"/ledgers/{LedgerId:N}/people";
         var expected = operation switch

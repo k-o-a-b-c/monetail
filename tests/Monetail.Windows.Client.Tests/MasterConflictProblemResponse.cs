@@ -59,20 +59,46 @@ public static class MasterConflictProblemResponse
         return new(HttpStatusCode.Conflict) { Content = new StringContent(body, Encoding.UTF8, media) };
     }
 
+    internal static HttpResponseMessage CreateAtStatus(string code, string variant, int status)
+    {
+        var response = Create(code, variant);
+        if (status != 0)
+            response.StatusCode = (HttpStatusCode)status;
+        return response;
+    }
+
+    public static IEnumerable<object[]> BoundaryMismatchCases()
+    {
+        foreach (var status in new[] { 403, 404, 429 })
+        {
+            foreach (var code in new[] { "duplicate_name", "created_result_deleted" })
+            {
+                yield return [status, code, "valid"];
+                yield return [status, code, "old"];
+            }
+            yield return [status, "duplicate_name", "oldPerson"];
+            yield return [status, "duplicate_name", "oldCategory"];
+            yield return [status, "duplicate_name", "oldPayment"];
+        }
+    }
+
     public static IEnumerable<object[]> InvalidCases()
     {
         foreach (var code in new[] { "duplicate_name", "created_result_deleted" })
         {
             foreach (var kind in new[] { "empty", "html", "old", "oldWrongHttp", "oldPerson", "oldCategory", "oldPayment", "unknownLegacy", "media", "uri", "about", "status", "wrongHttp", "missingStatus", "missingTitle", "nullDetail", "latest", "errors", "permissions", "duplicateType", "nestedDuplicate", "unicode", "bom", "charset", "invalidUtf8" })
-                yield return ["create", code, kind];
+                yield return ["create", code, kind, 0];
             foreach (var operation in new[] { "list", "delete", "order" })
-                yield return [operation, code, "valid"];
+                yield return [operation, code, "valid", 0];
         }
-        yield return ["create", "duplicate_name", "wrongField"];
-        yield return ["patch", "duplicate_name", "missingField"];
-        yield return ["patch", "duplicate_name", "wrongHttp"];
-        yield return ["patch", "duplicate_name", "oldWrongHttp"];
-        yield return ["create", "created_result_deleted", "extraField"];
-        yield return ["patch", "created_result_deleted", "valid"];
+        yield return ["create", "duplicate_name", "wrongField", 0];
+        yield return ["patch", "duplicate_name", "missingField", 0];
+        yield return ["patch", "duplicate_name", "wrongHttp", 0];
+        yield return ["patch", "duplicate_name", "oldWrongHttp", 0];
+        yield return ["create", "created_result_deleted", "extraField", 0];
+        yield return ["patch", "created_result_deleted", "valid", 0];
+        foreach (var row in BoundaryMismatchCases())
+            foreach (var operation in new[] { "list", "create", "patch" })
+                yield return [operation, row[1], row[2], row[0]];
     }
 }
