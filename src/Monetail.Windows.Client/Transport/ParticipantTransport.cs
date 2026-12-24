@@ -84,10 +84,10 @@ public sealed partial class MonetailApiClient
     public Task<LedgerInvitationsInfo> CreateInvitationAsync(Guid ledgerId, LedgerInvitationDraft draft, CancellationToken token = default) =>
         CreateInvitationAsync(ledgerId, draft, token, null);
 
-    public Task<LedgerInvitationsInfo> CreateInvitationAsync(Guid ledgerId, LedgerInvitationDraft draft, CancellationToken token, Action? onNotFound) =>
+    public Task<LedgerInvitationsInfo> CreateInvitationAsync(Guid ledgerId, LedgerInvitationDraft draft, CancellationToken token, Action? onNotFound, bool replay = false) =>
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
-            using var json = await SendParticipantAsync(HttpMethod.Post, InvitationPath(ledgerId), access, new { }, cancellation, idempotencyKey: draft.RequestId);
+            using var json = await SendParticipantAsync(HttpMethod.Post, InvitationPath(ledgerId), access, new { }, cancellation, idempotencyKey: draft.RequestId, invitationReplay: replay);
             if (!json.RootElement.TryGetProperty("invitation", out var created)) throw new ApiConnectionException();
             var issued = ReadInvitation(created);
             var result = ReadInvitations(json.RootElement);
@@ -107,13 +107,13 @@ public sealed partial class MonetailApiClient
         }, null, token, write: true);
     private static string MemberPath(Guid ledgerId) => $"ledgers/{ledgerId:N}/members";
     private static string InvitationPath(Guid ledgerId) => $"ledgers/{ledgerId:N}/invitations";
-    private async Task<JsonDocument> SendParticipantAsync(HttpMethod method, string path, string access, object? input, CancellationToken token, Guid? idempotencyKey = null, MemberInfo? member = null, bool assignsPerson = false)
+    private async Task<JsonDocument> SendParticipantAsync(HttpMethod method, string path, string access, object? input, CancellationToken token, Guid? idempotencyKey = null, MemberInfo? member = null, bool assignsPerson = false, bool invitationReplay = false)
     {
         using var body = input is null ? null : JsonContent.Create(input);
         return Parse(await SendAsync(method, path, access, token, body, ReadParticipantFailure,
             problemFailure: (status, code, field) => code == "person_already_assigned" && !assignsPerson
                 ? new ApiConnectionException() : new ParticipantRequestException(status, code, field),
-            idempotencyKey: idempotencyKey,
+            idempotencyKey: idempotencyKey, invitationReplay: invitationReplay,
             master: member is null ? null : MasterResource.Members,
             revisionConflict: member is null ? null : latest =>
             {
