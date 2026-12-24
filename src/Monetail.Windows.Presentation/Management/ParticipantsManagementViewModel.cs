@@ -303,17 +303,27 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         }
 
         var api = Context.Api;
+        var token = Context.Token;
         if (api.AdminAccessVersion(Context.LedgerId) is long version)
-            await Context.RunAsync(() => RefreshEditorChoicesAsync(api, version, Context.Token, edit, adopt: true),
-                message => EditorError = message);
+            await Context.RunAsync(() => RefreshEditorChoicesAsync(api, version, token, edit, adopt: true),
+                message =>
+                {
+                    if (IsCurrentEditor(api, token, edit))
+                        EditorError = message;
+                });
     }
 
     public Task RetryPersonChoicesAsync()
     {
         var api = Context.Api;
+        var token = Context.Token;
         return CanRetryPersonChoices && Editing is { } edit && api.AdminAccessVersion(Context.LedgerId) is long version
-            ? Context.RunAsync(() => RefreshEditorChoicesAsync(api, version, Context.Token, edit, adopt: false),
-                message => EditorError = message)
+            ? Context.RunAsync(() => RefreshEditorChoicesAsync(api, version, token, edit, adopt: false),
+                message =>
+                {
+                    if (IsCurrentEditor(api, token, edit))
+                        EditorError = message;
+                })
             : Task.CompletedTask;
     }
 
@@ -335,6 +345,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
                 Latest = null;
                 personRefreshPending = false;
                 EditorError = "この参加者は除外されています。未保存の入力は残しています。";
+                NotifyState();
                 return;
             }
 
@@ -367,19 +378,17 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
             FillPersonChoices(candidates, selected);
             personRefreshPending = false;
             EditorError = null;
+            NotifyState();
         }
         catch (Exception error) when (error is ApiConnectionException or ParticipantRequestException or PeopleRequestException)
         {
-            if (token.IsCancellationRequested || Context.IsDisposed || !ReferenceEquals(api, Context.Api))
+            if (!IsCurrentEditor(api, token, edit))
                 return;
             ApplyConfirmedPermissionLoss();
             if (CanManage)
                 EditorError = "最新の参加者・人物情報を取得できませんでした。再試行してください。";
             else if (Context.Permissions is null)
                 EditorError = ManagementContext.PermissionCheckFailure;
-        }
-        finally
-        {
             NotifyState();
         }
     }

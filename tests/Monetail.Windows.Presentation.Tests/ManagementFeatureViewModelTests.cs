@@ -720,6 +720,65 @@ public sealed class ManagementFeatureViewModelTests
         Assert.Equal(failFirstRead ? 4 : 3, fixture.Requests.Count);
     }
 
+    [Theory]
+    [InlineData("adopt", false)] [InlineData("adopt", true)]
+    [InlineData("assignment", false)] [InlineData("assignment", true)]
+    [InlineData("retry", false)] [InlineData("retry", true)]
+    public async Task ParticipantOldRefreshCannotChangeReplacementEditor(string operation, bool failed)
+    {
+        var member = new MemberInfo(Guid.NewGuid(), "元参加者", LedgerRole.Viewer, null, null, null, DateTimeOffset.UtcNow, Guid.NewGuid());
+        var replacement = member with { AccountId = Guid.NewGuid(), DisplayName = "別参加者", Revision = Guid.NewGuid() };
+        var choice = new MemberPersonCandidate(Guid.NewGuid(), "人物", true);
+        var latest = new MemberConflictInfo(member.AccountId, member.DisplayName, LedgerRole.Editor, null, Guid.NewGuid());
+        MembersInfo? members = null;
+        ParticipantsManagementViewModel? model = null;
+        var reads = 0;
+        using var fixture = new ManagementTestContext(request =>
+        {
+            if (request.Method == HttpMethod.Patch)
+                return operation == "adopt" ? RevisionProblem(latest) : new(HttpStatusCode.Conflict)
+                {
+                    Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#person_already_assigned","title":"競合","status":409,"detail":"内部の文言","field":"personId"}""", System.Text.Encoding.UTF8, "application/problem+json")
+                };
+            if (request.RequestUri!.AbsolutePath.EndsWith("/edit", StringComparison.Ordinal))
+                return Json(new MemberEditInfo(member, [choice]));
+            Assert.EndsWith("/members", request.RequestUri.AbsolutePath);
+            if (++reads == 1 && operation == "retry")
+                return StoreUnavailable();
+
+            // 応答受信前に旧画面を破棄。ネットワークへ再入しない除外ダイアログを開く。
+            model!.CloseEditor();
+            Assert.True(model.ExcludeCommand.ExecuteAsync(replacement).IsCompletedSuccessfully);
+            return failed ? StoreUnavailable() : Json(members!);
+        });
+        var actor = member with { AccountId = fixture.Context.AccountId, Role = LedgerRole.Admin };
+        members = new([actor, member, replacement], actor.AccountId, actor.Role);
+        using var current = new ParticipantsManagementViewModel(fixture.Context);
+        model = current;
+        model.Apply(members);
+        await model.EditCommand.ExecuteAsync(member);
+        model.Role = "Admin";
+        model.SelectedPerson = model.PersonChoices[1];
+        Assert.False(await model.SaveEditorAsync());
+        if (operation == "adopt")
+            await model.AdoptLatestCommand.ExecuteAsync(null);
+        else if (operation == "retry")
+        {
+            Assert.True(model.CanRetryPersonChoices);
+            await model.RetryPersonChoicesAsync();
+        }
+
+        Assert.True(model.IsExcluding);
+        Assert.Equal(replacement, model.Editing!.Member);
+        Assert.Null(model.Latest);
+        Assert.Null(model.EditorError);
+        Assert.Null(model.PersonError);
+        Assert.False(model.CanRetryPersonChoices);
+        Assert.True(model.CanSave);
+        Assert.Single(fixture.Requests.Where(row => row.Method == HttpMethod.Patch));
+        Assert.Equal(operation == "retry" ? 2 : 1, reads);
+    }
+
     [Fact]
     public async Task CancelledReadCannotStartAuthenticationOrApplyDataAndDisposeIsIdempotent()
     {
