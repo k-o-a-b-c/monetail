@@ -1,6 +1,5 @@
 using Monetail.Windows.Authentication;
 using System.Net;
-using System.Text.Json.Serialization;
 using Monetail.Windows.Client.Ledgers;
 
 namespace Monetail.Windows.Client.Transport;
@@ -52,13 +51,17 @@ public sealed partial class MonetailApiClient
     {
         if (response.StatusCode == HttpStatusCode.Conflict)
         {
-            // 旧版競合の大きな latest は逐次読む。Problem Details を旧形式としては受理しない。
-            if (string.Equals(response.Content.Headers.ContentType?.MediaType, "application/problem+json", StringComparison.OrdinalIgnoreCase))
+            var id = RequireRecordRevision(response, method, request.ReceiptId);
+            try
+            {
+                var revision = await ReadStreamedRevisionAsync<RecordRevisionProblem<ReceiptInfo>>(response.Content, ReceiptJson.RevisionOptions, token);
+                return new ReceiptRequestException(response.StatusCode, "revision_conflict", null, latestReceipt: ValidateReceipt(revision.ReadLatest(), id));
+            }
+            catch (Exception error) when (error is InvalidOperationException or System.Text.Json.JsonException)
+            {
+                // JSON文字列の遅延デコードで判明する不正Unicodeも応答異常とする。
                 throw new ApiConnectionException();
-            var error = await ReceiptJson.ReadAsync<ReceiptConflictPayload>(response.Content, token);
-            if (error.Code == "revision_conflict" && request.ReceiptId is Guid id && error.Latest is not null)
-                return new ReceiptRequestException(response.StatusCode, error.Code, error.Field, latestReceipt: ValidateReceipt(error.Latest, id));
-            throw new ApiConnectionException();
+            }
         }
         var bytes = await ReadBoundedAsync(response.Content, token);
         if (ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers, method, acceptsMasterField: method == HttpMethod.Put ? request.HasMasterField : null) is { } problem)
@@ -66,11 +69,5 @@ public sealed partial class MonetailApiClient
         if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests)
             return ReadReceiptFailure(response.StatusCode, bytes);
         throw new ApiConnectionException();
-    }
-    private sealed record ReceiptConflictPayload(string Code, ReceiptInfo? Latest = null, string? Field = null)
-    {
-        // LedgerApiFault.Bodyの共通項目を受理するが、409の表示文や権限更新には使わない。
-        [JsonIgnore] public object? Message => null;
-        [JsonIgnore] public object? Permissions => null;
     }
 }
