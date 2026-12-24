@@ -821,7 +821,7 @@ public sealed class ManagementFeatureViewModelTests
                     status = 403,
                     title = "禁止",
                     detail = "非公開"
-                }, new("application/problem+json"))
+                }, mediaType: new("application/problem+json"))
             });
         using var model = new ParticipantsManagementViewModel(fixture.Context);
         await (exclude ? model.ExcludeCommand.ExecuteAsync(member) : model.EditCommand.ExecuteAsync(member));
@@ -849,7 +849,7 @@ public sealed class ManagementFeatureViewModelTests
             type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input",
             status = 400, title = "入力不正", detail = "非公開",
             errors = fields.ToDictionary(field => field, _ => new[] { "非公開" })
-        }, new("application/problem+json"))
+        }, mediaType: new("application/problem+json"))
     };
 
     [Theory]

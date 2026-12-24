@@ -239,7 +239,7 @@ public sealed class ParticipantsClientTests
                     title = "禁止",
                     detail = "禁止されています。",
                     extension = new { extra = 1 }
-                }, new("application/problem+json"))
+                }, mediaType: new("application/problem+json"))
             });
         var draft = new LedgerInvitationDraft();
         var personId = Guid.NewGuid();
@@ -274,7 +274,7 @@ public sealed class ParticipantsClientTests
                     title = "入力不正",
                     detail = "入力不正です。",
                     code = "self_role_change"
-                }, new("application/problem+json"))
+                }, mediaType: new("application/problem+json"))
             });
         var refusal = await Assert.ThrowsAsync<ParticipantRequestException>(() => fixture.Api.ListMembersAsync(Ledger));
         Assert.Equal(HttpStatusCode.Forbidden, refusal.StatusCode);
@@ -293,7 +293,7 @@ public sealed class ParticipantsClientTests
         using var fixture = new Fixture(_ => new(HttpStatusCode.BadRequest)
         {
             Content = JsonContent.Create(new { type = InputProblemResponse.Type, status = 400, title = "入力不正", detail = "入力不正", errors },
-                new("application/problem+json"))
+                mediaType: new("application/problem+json"))
         });
         var error = await Assert.ThrowsAsync<ParticipantRequestException>(() =>
             fixture.Api.UpdateMemberAsync(Ledger, Other, LedgerRole.Editor, Guid.NewGuid(), Me));
