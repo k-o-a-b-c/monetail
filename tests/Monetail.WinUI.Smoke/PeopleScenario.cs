@@ -237,7 +237,8 @@ public partial class App
         {
             people.RemoveAll(person => person.PersonId != mine);
             people[0] = people[0] with { DisplayOrder = 1 };
-            people.Add(new(Guid.NewGuid(), "子供", null, null, 0, Guid.NewGuid()));
+            // APIは保存順（子供→父）に整列した配列を返す。
+            people.Insert(0, new(Guid.NewGuid(), "子供", null, null, 0, Guid.NewGuid()));
             orderRevision = Guid.NewGuid();
         }
 
