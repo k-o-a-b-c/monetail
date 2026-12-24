@@ -157,7 +157,7 @@ public sealed class PeopleClientTests
     [Fact]
     public async Task FieldErrorIsSeparatedFromRevisionConflict()
     {
-        using var fixture = new Fixture(_ => Json(new { code = "duplicate_person_name", field = "name", latest = (object?)null }, HttpStatusCode.Conflict));
+        using var fixture = new Fixture(_ => MasterConflictProblemResponse.Create("duplicate_name"));
         var error = await Assert.ThrowsAsync<PeopleRequestException>(() => fixture.Api.CreatePersonAsync(LedgerId, new(new("本人", null, null))));
         Assert.Equal("name", error.Field);
         Assert.Null(error.LatestPerson);
@@ -244,6 +244,42 @@ public sealed class PeopleClientTests
         await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.ListPeopleAsync(LedgerId));
         Assert.NotNull(fixture.Store.Current);
     }
+
+    [Theory]
+    [InlineData("create", "duplicate_name")]
+    [InlineData("patch", "duplicate_name")]
+    [InlineData("create", "created_result_deleted")]
+    public async Task MasterConflictProblemIsTypedForItsOperation(string operation, string code)
+    {
+        using var f = new Fixture(_ => MasterConflictProblemResponse.Create(code));
+        var error = await Assert.ThrowsAsync<PeopleRequestException>(() => Act(f, operation));
+        Assert.Equal(HttpStatusCode.Conflict, error.StatusCode);
+        Assert.Equal(code, error.Code);
+        Assert.Equal(code == "duplicate_name" ? "name" : null, error.Field);
+        Assert.Null(error.Permissions);
+        Assert.DoesNotContain("サーバー本文", error.Message);
+        Assert.Single(f.Paths);
+        Assert.NotNull(f.Store.Current);
+    }
+
+    [Theory]
+    [MemberData(nameof(MasterConflictProblemResponse.InvalidCases), MemberType = typeof(MasterConflictProblemResponse))]
+    public async Task InvalidMasterConflictProblemIsNotADefiniteRejection(string operation, string code, string variant)
+    {
+        using var f = new Fixture(_ => MasterConflictProblemResponse.Create(code, variant));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, operation));
+        Assert.Single(f.Paths);
+        Assert.NotNull(f.Store.Current);
+    }
+
+    private static Task Act(Fixture f, string operation) => operation switch
+    {
+        "list" => f.Api.ListPeopleAsync(LedgerId),
+        "create" => f.Api.CreatePersonAsync(LedgerId, new(new("本人", null, null))),
+        "patch" => f.Api.UpdatePersonAsync(LedgerId, Person, new("変更", null, null), false),
+        "delete" => f.Api.DeletePersonAsync(LedgerId, Person),
+        _ => f.Api.SavePeopleOrderAsync(LedgerId, People.OrderRevision, [Person.PersonId])
+    };
 
     private static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value, options: BusinessResponseJson.Options) };
     private sealed class Fixture : IDisposable

@@ -167,13 +167,13 @@ public sealed class CategoriesClientTests
     }
 
     [Theory]
-    [InlineData(400, "invalid_input")] [InlineData(409, "duplicate_category_name")] [InlineData(409, "category_referenced")]
+    [InlineData(400, "invalid_input")] [InlineData(409, "duplicate_name")] [InlineData(409, "category_referenced")]
     [InlineData(422, "request_conflict")] [InlineData(409, "created_result_deleted")] [InlineData(503, "store_unavailable")]
     public async Task BusinessErrorsKeepCodeAndFieldWithoutReadingLatestOrFetching(int status, string code)
     {
-        using var f = new Fixture(_ => status == 503 ? StoreProblemResponse.Create() : status == 422 ? RequestConflictResponse.Create() : Json(new { code, field = "name", message = "表示しないサーバー本文", latest = "不正でも参照しない" }, (HttpStatusCode)status));
+        using var f = new Fixture(_ => status == 503 ? StoreProblemResponse.Create() : status == 422 ? RequestConflictResponse.Create() : code is "duplicate_name" or "created_result_deleted" ? MasterConflictProblemResponse.Create(code) : Json(new { code, field = "name", message = "表示しないサーバー本文", latest = "不正でも参照しない" }, (HttpStatusCode)status));
         var error = await Assert.ThrowsAsync<CategoryRequestException>(() => f.Api.CreateCategoryAsync(Ledger, Draft()));
-        Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal(status is 422 or 503 ? null : "name", error.Field);
+        Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal(status is 422 or 503 || code == "created_result_deleted" ? null : "name", error.Field);
         Assert.Null(error.LatestCategory); Assert.Null(error.LatestCategories); Assert.DoesNotContain("サーバー本文", error.Message); Assert.Single(f.Paths); Assert.NotNull(f.Store.Current);
     }
 
@@ -417,7 +417,7 @@ public sealed class CategoriesClientTests
 
         Task request = operation switch
         {
-            "get" => f.Api.ListCategoriesAsync(Ledger),
+            "get" or "list" => f.Api.ListCategoriesAsync(Ledger),
             "create" => f.Api.CreateCategoryAsync(Ledger, Draft()),
             _ => f.Api.SaveCategoryOrderAsync(Ledger, State.OrderRevision, [Row.CategoryId])
         };
@@ -498,6 +498,33 @@ public sealed class CategoriesClientTests
         Assert.NotNull(notification);
         Assert.False(f.Api.IsMasterChangeCurrent(notification.Value));
         Assert.Null(f.Api.CachedCategories(Ledger));
+    }
+
+    [Theory]
+    [InlineData("create", "duplicate_name")]
+    [InlineData("patch", "duplicate_name")]
+    [InlineData("create", "created_result_deleted")]
+    public async Task MasterConflictProblemIsTypedForItsOperation(string operation, string code)
+    {
+        using var f = new Fixture(_ => MasterConflictProblemResponse.Create(code));
+        var error = await Assert.ThrowsAsync<CategoryRequestException>(() => Act(f, operation));
+        Assert.Equal(HttpStatusCode.Conflict, error.StatusCode);
+        Assert.Equal(code, error.Code);
+        Assert.Equal(code == "duplicate_name" ? "name" : null, error.Field);
+        Assert.Null(error.Permissions);
+        Assert.DoesNotContain("サーバー本文", error.Message);
+        Assert.Single(f.Paths);
+        Assert.NotNull(f.Store.Current);
+    }
+
+    [Theory]
+    [MemberData(nameof(MasterConflictProblemResponse.InvalidCases), MemberType = typeof(MasterConflictProblemResponse))]
+    public async Task InvalidMasterConflictProblemIsNotADefiniteRejection(string operation, string code, string variant)
+    {
+        using var f = new Fixture(_ => MasterConflictProblemResponse.Create(code, variant));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, operation));
+        Assert.Single(f.Paths);
+        Assert.NotNull(f.Store.Current);
     }
 
     private static Task Act(Fixture f, string operation, CategoryCreationDraft? draft = null) => operation switch {

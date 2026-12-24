@@ -319,7 +319,10 @@ public partial class App
             if (DuplicateNextSave)
             {
                 DuplicateNextSave = false;
-                return Json(new { code = "duplicate_person_name", field = "name" }, HttpStatusCode.Conflict);
+                return new HttpResponseMessage(HttpStatusCode.Conflict)
+                {
+                    Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#duplicate_name","title":"同じ名前","status":409,"detail":"名前を確認してください。","field":"name"}""", System.Text.Encoding.UTF8, "application/problem+json")
+                };
             }
             people[position] = people[position] with
             {

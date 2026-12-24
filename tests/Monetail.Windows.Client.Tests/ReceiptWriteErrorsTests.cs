@@ -13,6 +13,19 @@ namespace Monetail.Windows.Client.Tests;
 public sealed partial class ReceiptsClientTests
 {
     [Theory]
+    [InlineData("duplicate_name", "valid")] [InlineData("created_result_deleted", "valid")]
+    [InlineData("duplicate_name", "old")] [InlineData("created_result_deleted", "old")]
+    public async Task ReceiptWriteDoesNotRecognizeMasterConflictProblem(string code, string variant)
+    {
+        using var f = new WriteFixture((_, _) => Task.FromResult(MasterConflictProblemResponse.Create(code, variant)));
+        var request = WriteRequest(ReceiptWriteOperation.Create);
+        var error = await Assert.ThrowsAsync<ReceiptWriteUncertainException>(() => Write(f, request));
+        Assert.Equal(ReceiptWriteFailureKind.InvalidResponse, error.Kind);
+        Assert.Single(f.Requests);
+        Assert.NotNull(f.Store.Current);
+    }
+
+    [Theory]
     [InlineData(ReceiptWriteOperation.Update, false)] [InlineData(ReceiptWriteOperation.Update, true)]
     [InlineData(ReceiptWriteOperation.Delete, false)] [InlineData(ReceiptWriteOperation.Delete, true)]
     public async Task LargeConflictIsStreamedAndValidatedLikeDetailWithoutChangingInputs(ReceiptWriteOperation operation, bool chunked)

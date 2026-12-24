@@ -12,6 +12,19 @@ namespace Monetail.Windows.Client.Tests;
 public sealed partial class TransfersClientTests
 {
     [Theory]
+    [InlineData("duplicate_name", "valid")] [InlineData("created_result_deleted", "valid")]
+    [InlineData("duplicate_name", "old")] [InlineData("created_result_deleted", "old")]
+    public async Task TransferWriteDoesNotRecognizeMasterConflictProblem(string code, string variant)
+    {
+        using var f = new TransferWriteFixture((_, _) => Task.FromResult(MasterConflictProblemResponse.Create(code, variant)));
+        var request = TransferRequest(TransferWriteOperation.Create);
+        var error = await Assert.ThrowsAsync<TransferWriteUncertainException>(() => TransferWrite(f, request));
+        Assert.Equal(TransferWriteFailureKind.InvalidResponse, error.Kind);
+        Assert.Single(f.Requests);
+        Assert.NotNull(f.Store.Current);
+    }
+
+    [Theory]
     [InlineData(false)] [InlineData(true)]
     public async Task TransferWriteLocationAcceptsCanonicalResourceAndSameOriginAbsoluteUrl(bool absolute)
     {

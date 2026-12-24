@@ -103,7 +103,8 @@ public sealed partial class MonetailApiClient
         using var body = input is null ? null : JsonContent.Create(input);
         return Parse(await SendAsync(method, path, access, token, body,
             (status, bytes) => ReadPaymentFailure(status, bytes, conflict, row, owner),
-            problemFailure: (status, code, field) => new PaymentMethodRequestException(status, code, field), idempotencyKey: idempotencyKey));
+            problemFailure: (status, code, field) => new PaymentMethodRequestException(status, code, field), idempotencyKey: idempotencyKey,
+            legacyMasterConflicts: ["revision_conflict", "period_conflict", "payment_method_referenced"]));
     }
     private static PaymentMethodRequestException ReadPaymentFailure(HttpStatusCode status, byte[] bytes,
         PaymentConflict conflict, PaymentMethodInfo? row, Guid? owner)
