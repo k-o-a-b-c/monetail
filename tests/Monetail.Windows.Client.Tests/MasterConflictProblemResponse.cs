@@ -17,6 +17,11 @@ public static class MasterConflictProblemResponse
         {
             case "empty": return new(HttpStatusCode.Conflict);
             case "html": body = "<html>conflict</html>"; media = "text/html"; break;
+            case "oldWrongHttp":
+                return new(HttpStatusCode.BadRequest)
+                {
+                    Content = new StringContent($$"""{"code":"{{code}}","message":"旧形式","field":"name"}""", Encoding.UTF8, "application/json")
+                };
             case "old": body = $$"""{"code":"{{code}}","message":"旧形式","field":"name"}"""; media = "application/json"; break;
             case "oldPerson": body = """{"code":"duplicate_person_name","field":"name"}"""; media = "application/json"; break;
             case "oldCategory": body = """{"code":"duplicate_category_name","field":"name"}"""; media = "application/json"; break;
@@ -58,7 +63,7 @@ public static class MasterConflictProblemResponse
     {
         foreach (var code in new[] { "duplicate_name", "created_result_deleted" })
         {
-            foreach (var kind in new[] { "empty", "html", "old", "oldPerson", "oldCategory", "oldPayment", "unknownLegacy", "media", "uri", "about", "status", "wrongHttp", "missingStatus", "missingTitle", "nullDetail", "latest", "errors", "permissions", "duplicateType", "nestedDuplicate", "unicode", "bom", "charset", "invalidUtf8" })
+            foreach (var kind in new[] { "empty", "html", "old", "oldWrongHttp", "oldPerson", "oldCategory", "oldPayment", "unknownLegacy", "media", "uri", "about", "status", "wrongHttp", "missingStatus", "missingTitle", "nullDetail", "latest", "errors", "permissions", "duplicateType", "nestedDuplicate", "unicode", "bom", "charset", "invalidUtf8" })
                 yield return ["create", code, kind];
             foreach (var operation in new[] { "list", "delete", "order" })
                 yield return [operation, code, "valid"];
@@ -66,6 +71,7 @@ public static class MasterConflictProblemResponse
         yield return ["create", "duplicate_name", "wrongField"];
         yield return ["patch", "duplicate_name", "missingField"];
         yield return ["patch", "duplicate_name", "wrongHttp"];
+        yield return ["patch", "duplicate_name", "oldWrongHttp"];
         yield return ["create", "created_result_deleted", "extraField"];
         yield return ["patch", "created_result_deleted", "valid"];
     }

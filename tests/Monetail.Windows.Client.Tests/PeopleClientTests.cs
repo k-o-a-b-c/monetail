@@ -263,12 +263,60 @@ public sealed class PeopleClientTests
     }
 
     [Theory]
+    [InlineData(400, "duplicate_name")]
+    [InlineData(400, "created_result_deleted")]
+    [InlineData(400, "duplicate_person_name")]
+    [InlineData(400, "duplicate_category_name")]
+    [InlineData(400, "duplicate_payment_method_name")]
+    [InlineData(422, "duplicate_name")]
+    [InlineData(422, "created_result_deleted")]
+    [InlineData(422, "duplicate_person_name")]
+    [InlineData(422, "duplicate_category_name")]
+    [InlineData(422, "duplicate_payment_method_name")]
+    [InlineData(503, "duplicate_name")]
+    [InlineData(503, "created_result_deleted")]
+    [InlineData(503, "duplicate_person_name")]
+    [InlineData(503, "duplicate_category_name")]
+    [InlineData(503, "duplicate_payment_method_name")]
+    public async Task OtherProblemTypesIgnoreUnknownLegacyCodeExtension(int status, string extension)
+    {
+        var body = status switch
+        {
+            400 => """{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input","title":"入力エラー","status":400,"detail":"入力内容を確認してください。","errors":{"name":["名前を確認してください。"]}}""",
+            422 => RequestConflictResponse.Body,
+            _ => StoreProblemResponse.Body
+        };
+        var extended = body.Insert(body.Length - 1, ",\"code\":\"" + extension + "\"");
+        using var f = new Fixture(_ => new((HttpStatusCode)status)
+        {
+            Content = new StringContent(extended, Encoding.UTF8, "application/problem+json")
+        });
+
+        var error = await Assert.ThrowsAsync<PeopleRequestException>(() => Act(f, "create"));
+        Assert.Equal((HttpStatusCode)status, error.StatusCode);
+        Assert.Equal(status switch { 400 => "invalid_input", 422 => "request_conflict", _ => "store_unavailable" }, error.Code);
+        Assert.Equal(status == 400 ? "name" : null, error.Field);
+        Assert.Equal((HttpMethod.Post, $"/ledgers/{LedgerId:N}/people"), Assert.Single(f.Paths));
+        Assert.NotNull(f.Store.Current);
+    }
+
+    [Theory]
     [MemberData(nameof(MasterConflictProblemResponse.InvalidCases), MemberType = typeof(MasterConflictProblemResponse))]
     public async Task InvalidMasterConflictProblemIsNotADefiniteRejection(string operation, string code, string variant)
     {
         using var f = new Fixture(_ => MasterConflictProblemResponse.Create(code, variant));
         await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, operation));
-        Assert.Single(f.Paths);
+        var collectionPath = $"/ledgers/{LedgerId:N}/people";
+        var expected = operation switch
+        {
+            "list" => (HttpMethod.Get, collectionPath),
+            "create" => (HttpMethod.Post, collectionPath),
+            "patch" => (HttpMethod.Patch, $"{collectionPath}/{Person.PersonId:N}"),
+            "delete" => (HttpMethod.Delete, $"{collectionPath}/{Person.PersonId:N}"),
+            "order" => (HttpMethod.Put, $"{collectionPath}/order"),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation))
+        };
+        Assert.Equal(expected, Assert.Single(f.Paths));
         Assert.NotNull(f.Store.Current);
     }
 

@@ -150,9 +150,10 @@ public sealed partial class MonetailApiClient : IDisposable
             var isProblemMedia = string.Equals(headers.ContentType?.MediaType, media, StringComparison.OrdinalIgnoreCase);
             var conflictCode = String(root, "code");
             var type = String(root, "type");
-            if (status != HttpStatusCode.Conflict && (conflictCode is "duplicate_name" or "created_result_deleted" or
-                "duplicate_person_name" or "duplicate_category_name" or "duplicate_payment_method_name" ||
-                type == prefix + "duplicate_name" || type == prefix + "created_result_deleted"))
+            if (status != HttpStatusCode.Conflict &&
+                (!root.TryGetProperty("type", out _) && conflictCode is ("duplicate_name" or "created_result_deleted" or
+                    "duplicate_person_name" or "duplicate_category_name" or "duplicate_payment_method_name") ||
+                 type == prefix + "duplicate_name" || type == prefix + "created_result_deleted"))
                 throw new ApiConnectionException();
             if (status == HttpStatusCode.Conflict)
             {

@@ -417,7 +417,7 @@ public sealed class CategoriesClientTests
 
         Task request = operation switch
         {
-            "get" or "list" => f.Api.ListCategoriesAsync(Ledger),
+            "get" => f.Api.ListCategoriesAsync(Ledger),
             "create" => f.Api.CreateCategoryAsync(Ledger, Draft()),
             _ => f.Api.SaveCategoryOrderAsync(Ledger, State.OrderRevision, [Row.CategoryId])
         };
@@ -523,12 +523,22 @@ public sealed class CategoriesClientTests
     {
         using var f = new Fixture(_ => MasterConflictProblemResponse.Create(code, variant));
         await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, operation));
-        Assert.Single(f.Paths);
+        var collectionPath = $"/ledgers/{Ledger:N}/categories";
+        var expected = operation switch
+        {
+            "list" => (HttpMethod.Get, collectionPath),
+            "create" => (HttpMethod.Post, collectionPath),
+            "patch" => (HttpMethod.Patch, $"{collectionPath}/{Row.CategoryId:N}"),
+            "delete" => (HttpMethod.Delete, $"{collectionPath}/{Row.CategoryId:N}"),
+            "order" => (HttpMethod.Put, $"{collectionPath}/order"),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation))
+        };
+        Assert.Equal(expected, Assert.Single(f.Paths));
         Assert.NotNull(f.Store.Current);
     }
 
     private static Task Act(Fixture f, string operation, CategoryCreationDraft? draft = null) => operation switch {
-        "get" => f.Api.ListCategoriesAsync(Ledger), "create" => f.Api.CreateCategoryAsync(Ledger, draft ?? Draft()), "patch" => f.Api.UpdateCategoryAsync(Ledger, Row, new("未保存")),
+        "get" or "list" => f.Api.ListCategoriesAsync(Ledger), "create" => f.Api.CreateCategoryAsync(Ledger, draft ?? Draft()), "patch" => f.Api.UpdateCategoryAsync(Ledger, Row, new("未保存")),
         "delete" => f.Api.DeleteCategoryAsync(Ledger, Row), _ => f.Api.SaveCategoryOrderAsync(Ledger, State.OrderRevision, State.Categories.Select(r => r.CategoryId).ToArray())
     };
     private static JsonElement Body(HttpRequestMessage request) => JsonSerializer.Deserialize<JsonElement>(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
