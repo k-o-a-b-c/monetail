@@ -10,13 +10,14 @@
                     <ComboBoxItem Content="収入" Tag="Income"/>
                     <ComboBoxItem Content="支出" Tag="Expense"/>
                 </ComboBox>
+                <TextBlock x:Name="CategoryIncomeError" Visibility="{x:Bind Error(ViewModel.IncomeError), Mode=OneWay, FallbackValue=Collapsed}" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite" Text="{x:Bind ViewModel.IncomeError, Mode=OneWay}"/>
                 <ComboBox x:Name="CategoryTax" IsEnabled="{x:Bind Not(ViewModel.RecoveryReadOnly), Mode=OneWay}" Header="初期税区分" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="CategoryTax" SelectedValuePath="Tag" SelectedValue="{x:Bind ViewModel.Tax, Mode=TwoWay}">
                     <ComboBoxItem Content="標準" Tag="Standard"/>
                     <ComboBoxItem Content="食品軽減" Tag="ReducedFood"/>
                     <ComboBoxItem Content="新聞軽減" Tag="ReducedNewspaper"/>
                     <ComboBoxItem Content="非課税" Tag="Exempt"/>
                 </ComboBox>
-                <TextBlock x:Name="CategoryChoiceError" Visibility="{x:Bind Error(ViewModel.ChoiceError), Mode=OneWay, FallbackValue=Collapsed}" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite" Text="{x:Bind ViewModel.ChoiceError, Mode=OneWay}"/>
+                <TextBlock x:Name="CategoryTaxError" Visibility="{x:Bind Error(ViewModel.TaxError), Mode=OneWay, FallbackValue=Collapsed}" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite" Text="{x:Bind ViewModel.TaxError, Mode=OneWay}"/>
                 <input:DateInputBox x:Name="CategoryFrom" IsReadOnly="{x:Bind ViewModel.RecoveryReadOnly, Mode=OneWay}" Header="有効開始日" AllowEmpty="True" AutomationProperties.AutomationId="CategoryFrom" Text="{x:Bind ViewModel.FromText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                 <input:DateInputBox x:Name="CategoryTo" IsReadOnly="{x:Bind ViewModel.RecoveryReadOnly, Mode=OneWay}" Header="有効終了日" AllowEmpty="True" AutomationProperties.AutomationId="CategoryTo" Text="{x:Bind ViewModel.ToText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                 <TextBlock x:Name="CategoryPeriodError" Visibility="{x:Bind Error(ViewModel.PeriodError), Mode=OneWay, FallbackValue=Collapsed}" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite" Text="{x:Bind ViewModel.PeriodError, Mode=OneWay}"/>

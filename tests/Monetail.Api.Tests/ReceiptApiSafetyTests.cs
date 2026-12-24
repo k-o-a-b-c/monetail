@@ -179,9 +179,63 @@ public sealed partial class ReceiptWriteApiTests
         var payRevision = (string)f.App.Database.Scalar($"SELECT revision FROM ledger_payment_methods WHERE id='{DbUuid(f.Payment)}'")!;
         await Check($"/ledgers/{f.Ledger}/payment-methods/{f.Payment}", new JsonObject { ["revision"] = payRevision, ["validTo"] = "2026-10-31" }, HttpStatusCode.Conflict, "period_conflict", "validTo");
         var catRevision = (string)f.App.Database.Scalar($"SELECT revision FROM ledger_categories WHERE id='{DbUuid(f.Category)}'")!;
-        await Check($"/ledgers/{f.Ledger}/categories/{f.Category}", new JsonObject { ["revision"] = catRevision, ["incomeExpense"] = "Income" }, HttpStatusCode.BadRequest);
+        await Check($"/ledgers/{f.Ledger}/categories/{f.Category}", new JsonObject { ["revision"] = catRevision, ["incomeExpense"] = "Income" },
+            HttpStatusCode.Conflict, "category_income_expense_conflict", "incomeExpense");
+        await Check($"/ledgers/{f.Ledger}/categories/{f.Category}", new JsonObject { ["revision"] = catRevision, ["incomeExpense"] = "Income", ["validTo"] = "2026-11-09" },
+            HttpStatusCode.Conflict, "category_income_expense_conflict", "incomeExpense");
+        await Check($"/ledgers/{f.Ledger}/categories/{f.Category}", new JsonObject { ["revision"] = catRevision, ["incomeExpense"] = "Expense" }, HttpStatusCode.OK);
         await Check($"/ledgers/{f.Ledger}/categories/{f.Category}", new JsonObject { ["revision"] = catRevision, ["validTo"] = "2026-11-09" }, HttpStatusCode.Conflict, "period_conflict", "validTo");
         await Check($"/ledgers/{f.Ledger}/categories/{f.Category}", new JsonObject { ["revision"] = catRevision, ["validFrom"] = "2026-11-11" }, HttpStatusCode.Conflict, "period_conflict", "validFrom");
+        using var rename = await f.Client.PatchAsJsonAsync($"/ledgers/{f.Ledger}/categories/{f.Category}",
+            new { revision = catRevision, name = "使用済みの新名称", taxCategoryCode = "ReducedFood" });
+        Assert.Equal(HttpStatusCode.OK, rename.StatusCode);
+        var renamed = (await rename.Content.ReadFromJsonAsync<JsonObject>())!["categories"]!.AsArray()
+            .Single(row => row!["categoryId"]!.GetValue<string>() == f.Category)!;
+        Assert.Equal("使用済みの新名称", renamed["name"]!.GetValue<string>());
+        Assert.Equal("ReducedFood", renamed["taxCategoryCode"]!.GetValue<string>());
+        Assert.Equal("Expense", renamed["incomeExpense"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CategoryIncomeChangeAndReceiptWriteCannotCommitAnIncompatibleGroup(bool updating)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var input = f.Input();
+        var receiptRoute = f.Root;
+        if (updating)
+        {
+            Group(input)["categoryId"] = D(f.OtherCategory);
+            var id = await f.CreateReceipt(input);
+            receiptRoute += "/" + id;
+            input = f.Update(await f.Get(id));
+            input["groups"]!.AsArray().Add(Group(f.Input()).DeepClone());
+        }
+        var key = DbUuid(f.Category);
+        var revision = (string)f.App.Database.Scalar($"SELECT revision FROM ledger_categories WHERE id='{key}'")!;
+        var receiptWrite = updating
+            ? f.Client.PutBusinessAsync(receiptRoute, input)
+            : f.Client.PostBusinessAsync(receiptRoute, input);
+        var categoryWrite = f.Client.PatchAsJsonAsync($"/ledgers/{f.Ledger}/categories/{f.Category}", new { revision, incomeExpense = "Income" });
+        await Task.WhenAll(receiptWrite, categoryWrite);
+        using var receipt = await receiptWrite;
+        using var category = await categoryWrite;
+        var groupCount = f.App.Database.Scalar($"SELECT COUNT(*) FROM ledger_receipt_groups WHERE category_id='{key}'");
+        var incomeExpense = f.App.Database.Scalar($"SELECT income_expense FROM ledger_categories WHERE id='{key}'");
+        if (category.StatusCode == HttpStatusCode.OK)
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, receipt.StatusCode);
+            Assert.Equal("Income", incomeExpense);
+            Assert.Equal(0L, groupCount);
+        }
+        else
+        {
+            await MasterConflictAssertions.AssertResponseAsync(category, "category_income_expense_conflict", "incomeExpense");
+            Assert.Equal(updating ? HttpStatusCode.NoContent : HttpStatusCode.Created, receipt.StatusCode);
+            Assert.Equal("Expense", incomeExpense);
+            Assert.Equal(1L, groupCount);
+        }
     }
 
     [Theory]
@@ -203,7 +257,9 @@ public sealed partial class ReceiptWriteApiTests
         var stale = Guid.NewGuid().ToString("N");
         var before = f.Snapshot();
 
-        using var stalePatch = await f.Client.PatchAsJsonAsync(route, new { revision = stale, validTo = "2026-11-09" });
+        var changes = new JsonObject { ["revision"] = stale, ["validTo"] = "2026-11-09" };
+        if (collection == "categories") changes["incomeExpense"] = "Income";
+        using var stalePatch = await f.Client.PatchAsJsonAsync(route, changes);
         Assert.Equal(HttpStatusCode.Conflict, stalePatch.StatusCode);
         var patchError = (await stalePatch.Content.ReadFromJsonAsync<JsonObject>())!;
         Assert.Equal("revision_conflict", patchError["code"]!.GetValue<string>());

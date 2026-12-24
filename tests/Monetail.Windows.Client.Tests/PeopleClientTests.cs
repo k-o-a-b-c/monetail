@@ -268,16 +268,19 @@ public sealed class PeopleClientTests
     }
 
     [Theory]
+    [InlineData(400, "category_income_expense_conflict")]
     [InlineData(400, "duplicate_name")]
     [InlineData(400, "created_result_deleted")]
     [InlineData(400, "duplicate_person_name")]
     [InlineData(400, "duplicate_category_name")]
     [InlineData(400, "duplicate_payment_method_name")]
+    [InlineData(422, "category_income_expense_conflict")]
     [InlineData(422, "duplicate_name")]
     [InlineData(422, "created_result_deleted")]
     [InlineData(422, "duplicate_person_name")]
     [InlineData(422, "duplicate_category_name")]
     [InlineData(422, "duplicate_payment_method_name")]
+    [InlineData(503, "category_income_expense_conflict")]
     [InlineData(503, "duplicate_name")]
     [InlineData(503, "created_result_deleted")]
     [InlineData(503, "duplicate_person_name")]
@@ -377,6 +380,7 @@ public sealed class PeopleClientTests
     }
 
     [Theory]
+    [InlineData("patch", "category_income_expense_conflict", "valid", 0)]
     [MemberData(nameof(MasterConflictProblemResponse.InvalidCases), MemberType = typeof(MasterConflictProblemResponse))]
     public async Task InvalidMasterConflictProblemIsNotADefiniteRejection(string operation, string code, string variant, int status)
     {

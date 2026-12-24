@@ -325,6 +325,7 @@ public sealed class PaymentMethodsClientTests
     }
 
     [Theory]
+    [InlineData("patch", "category_income_expense_conflict", "valid", 0)]
     [MemberData(nameof(MasterConflictProblemResponse.InvalidCases), MemberType = typeof(MasterConflictProblemResponse))]
     public async Task InvalidMasterConflictProblemIsNotADefiniteRejection(string operation, string code, string variant, int status)
     {

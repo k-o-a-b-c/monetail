@@ -16,6 +16,33 @@ public sealed class ManagementFeatureViewModelTests
     private static readonly CategoryInfo Category = new(Guid.NewGuid(), "食品", IncomeExpenseKind.Expense, "ReducedFood", null, null, 0, Guid.NewGuid());
     private static readonly CategoriesInfo Categories = new([Category], Guid.NewGuid(), LedgerRole.Admin);
 
+    [Fact]
+    public async Task UsedCategoryRetainsSelectionAndUnsavedValuesAndShowsReasonAtIncomeField()
+    {
+        using var fixture = new ManagementTestContext(_ => new(HttpStatusCode.Conflict)
+        {
+            Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#category_income_expense_conflict","title":"競合","status":409,"detail":"内部の文言","field":"incomeExpense"}""", System.Text.Encoding.UTF8, "application/problem+json")
+        });
+        using var model = new CategoriesManagementViewModel(fixture.Context);
+        model.Apply(Categories);
+        model.Selected = model.Rows.Single();
+        await model.EditCommand.ExecuteAsync(null);
+        model.Name = "未保存";
+        model.Income = "Income";
+        model.Tax = "Standard";
+        Assert.False(await model.SaveEditorAsync(null, null));
+        Assert.Same(Category, model.Selected?.Category);
+        Assert.Same(Category, model.Editing);
+        Assert.Null(model.Latest);
+        Assert.Equal(("未保存", "Income", "Standard"), (model.Name, model.Income, model.Tax));
+        Assert.Contains("使用済み", model.IncomeError);
+        Assert.Null(model.TaxError);
+        Assert.Null(model.SaveError);
+        Assert.True(model.CanSave);
+        Assert.Single(fixture.Requests);
+        Assert.Equal(0, fixture.PermissionReads);
+    }
+
     [Theory]
     [InlineData("person", null)] [InlineData("person", "validFrom")] [InlineData("person", "validTo")]
     [InlineData("category", null)] [InlineData("category", "validFrom")] [InlineData("category", "validTo")]

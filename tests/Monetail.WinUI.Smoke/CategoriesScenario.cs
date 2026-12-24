@@ -109,6 +109,20 @@ public partial class App
             await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => CategoryEditorClosed(root));
             Check(server.Rows.Single(r => r.CategoryId == created.CategoryId) is { IncomeExpense: IncomeExpenseKind.Expense, TaxCategoryCode: "ReducedNewspaper", ValidFrom: null, ValidTo: null } && server.Reads == 1, "編集は収支税区分と期間の明示nullを保存し追加GETなし");
             SelectCategoryRow(root, created.CategoryId); await OpenCategoryDialog(root, "EditCategoryButton");
+            name().Text = "保存前の科目名";
+            ChooseCategory(root, "CategoryIncome", "Income");
+            server.IncomeConflict = true;
+            var incomeWrites = server.Writes.Count;
+            await InvokeAsync(() => CategoryFooter(root, true));
+            await Wait(() => Find<TextBlock>(root, "CategoryIncomeError").Visibility == Visibility.Visible);
+            Check(Find<TextBlock>(root, "CategoryIncomeError").Text.Contains("使用済み") &&
+                Find<TextBlock>(root, "CategoryTaxError").Visibility != Visibility.Visible && name().Text == "保存前の科目名" &&
+                Equals(((ComboBoxItem)Find<ComboBox>(root, "CategoryIncome").SelectedItem).Tag, "Income") &&
+                ((CategoryRow)list.SelectedItem).Category.CategoryId == created.CategoryId &&
+                server.Rows.Single(r => r.CategoryId == created.CategoryId).IncomeExpense == IncomeExpenseKind.Expense &&
+                CategoryDialogFor(root).IsPrimaryButtonEnabled && server.Writes.Count == incomeWrites + 1 && server.Reads == 1,
+                "収支区分の競合は収支欄に表示し、選択・入力を保持して自動再送しない");
+            ChooseCategory(root, "CategoryIncome", "Expense");
             name().Text = "期間変更の入力を保持";
             var periodText = server.Today.ToString("yyyy/MM/dd");
             Find<DateInputBox>(root, "CategoryFrom").Text = periodText;
@@ -227,7 +241,7 @@ public partial class App
         private Guid revision = Guid.NewGuid();
         internal int Reads;
         internal string Role = "Admin";
-        internal bool LoseCreateResponse, RowConflict, OrderConflict, ReferenceDelete, DuplicateName, Deny, PeriodConflict;
+        internal bool LoseCreateResponse, RowConflict, OrderConflict, ReferenceDelete, DuplicateName, Deny, PeriodConflict, IncomeConflict;
         internal CategoryServer()
         {
             Rows.Add(new(Guid.NewGuid(), "本日有効", IncomeExpenseKind.Expense, "Standard", Today, Today, 0, Guid.NewGuid()));
@@ -295,6 +309,14 @@ public partial class App
                     };
                 }
                 Rows.RemoveAt(index); revision = Guid.NewGuid(); return Json(Result());
+            }
+            if (IncomeConflict)
+            {
+                IncomeConflict = false;
+                return new HttpResponseMessage(HttpStatusCode.Conflict)
+                {
+                    Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#category_income_expense_conflict","title":"収支区分の競合","status":409,"detail":"変更できません。","field":"incomeExpense"}""", System.Text.Encoding.UTF8, "application/problem+json")
+                };
             }
             if (PeriodConflict)
             {

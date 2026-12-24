@@ -15,6 +15,8 @@ public sealed partial class TransfersClientTests
     [InlineData(409, "duplicate_name", "valid")] [InlineData(409, "created_result_deleted", "valid")]
     [InlineData(409, "duplicate_name", "old")] [InlineData(409, "created_result_deleted", "old")]
     [InlineData(409, "referenced", "valid")] [InlineData(409, "period_conflict", "valid")]
+    [InlineData(409, "category_income_expense_conflict", "valid")]
+    [InlineData(409, "category_income_expense_conflict", "old")]
     [InlineData(409, "referenced", "old")] [InlineData(409, "period_conflict", "old")]
     [MemberData(nameof(MasterConflictProblemResponse.BoundaryMismatchCases), MemberType = typeof(MasterConflictProblemResponse))]
     public async Task TransferWriteDoesNotRecognizeMasterConflictProblem(int status, string code, string variant)
