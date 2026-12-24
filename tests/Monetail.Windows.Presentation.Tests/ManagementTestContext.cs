@@ -35,7 +35,7 @@ internal sealed class ManagementTestContext : IDisposable
                 if (RejectPermissionAuthentication)
                     return new(HttpStatusCode.Unauthorized);
                 return FailPermissionCheck ? new(HttpStatusCode.ServiceUnavailable) :
-                    ConfirmedPermissions.CurrentRole is not { } confirmedRole ? new(HttpStatusCode.NotFound) :
+                    ConfirmedPermissions.CurrentRole is not { } confirmedRole ? IndividualFailure(HttpStatusCode.NotFound) :
                     Json(new LedgerInfo(ledger, "家計簿", confirmedRole, Guid.NewGuid().ToString(), ConfirmedPermissions.MyPersonId));
             }
             if (RejectPermissionAuthentication && request.RequestUri!.AbsolutePath == "/connect/token")
@@ -49,6 +49,16 @@ internal sealed class ManagementTestContext : IDisposable
         Context = new(api, ledger, "家計簿",
             Guid.NewGuid(), endpoint.Value, ExecuteAsync);
     }
+    internal static HttpResponseMessage IndividualFailure(HttpStatusCode status) => status == HttpStatusCode.NotFound
+        ? new(status)
+        {
+            Content = JsonContent.Create(new
+            {
+                type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#not_found",
+                title = "不存在", detail = "確認できません。", status = 404
+            }, mediaType: new("application/problem+json"))
+        }
+        : new(status);
     internal static HttpResponseMessage StoreUnavailable() => new(HttpStatusCode.ServiceUnavailable)
     {
         Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#store_unavailable","title":"一時停止","status":503,"detail":"非公開の文言"}""",

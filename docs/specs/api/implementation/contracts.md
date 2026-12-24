@@ -76,7 +76,7 @@ Windowsは共通の業務応答読取で固定URI・HTTP状態・メディアタ
 
 人物・科目・支払方法の個別PATCH／DELETEでも同じ409を使い、認可済みの対象行だけを `latest` に返す。Windowsは対象ID（支払方法は所有者IDも）を照合し、明示採用前の編集内容・版を変更しない。3マスタの順序PUTも同じ標準409に統一。人物・科目は最新の全行と順序版だけ、支払方法は対象所有者IDとその全行・順序版だけを返す。Windowsは行版と順序版の形を区別し、3マスタの旧409は受け付けない。参加者PATCH／DELETEの版競合は対象参加者の5項目のみ、PATCHの人物対応重複は `field=personId` の標準409に移行した。参加者の本人役割変更・本人除外の403も標準形式。Windowsはこれらの自己操作を送らず、別の要求への誤着や旧形式を確定拒否として採用しない。家計簿の版競合、行の `displayOrder` 廃止、支払方法の `hasValuation` 追加は別工程。
 
-家計簿招待の状態409（`invitation_used`・`invitation_revoked`・`invitation_expired`）は標準Problem Detailsに移行した。実装済みの発行再送・受領preview／acceptに限定し、状態や認可情報の拡張は返さない。受領画面の結果不明を解決する家計簿個別GETの未参加・不存在も同一の標準404 `not_found`。招待トークン不在の404 `invitation_invalid`、その他の404・一般403は別工程。
+家計簿招待の状態409（`invitation_used`・`invitation_revoked`・`invitation_expired`）は標準Problem Detailsに移行した。実装済みの発行再送・受領preview／acceptに限定し、状態や認可情報の拡張は返さない。受領画面の結果不明を解決する家計簿個別GETの未参加・不存在も同一の標準404 `not_found`。Web・Windowsとも、個別GETの404はHTTP状態だけで現在の未参加を確定しない。Windowsは正本の問題種別・本文・メディアタイプを検証した場合だけ参加解除を確定し、不正応答で取得済みキャッシュを未参加として破棄しない。招待トークン不在の404 `invitation_invalid`、その他の404・一般403は別工程。
 
 実装済みの業務APIで、業務処理中の保存先障害503 `store_unavailable` は標準 `Results.Problem` へ移行した。家計簿の一覧・個別・開く・作成も管理・記録と同じフィルターを使う。Windowsは業務503の固定URI・必須項目・形式を検証し、従来の独自JSONや別形式の503を書込の確定拒否にしない。認証受付時の独自エラー・HTTP境界・他の業務エラーはこの移行に含まない。
 

@@ -332,7 +332,7 @@ public sealed class RecordHomeOwnershipTests
                 var path = request.RequestUri!.AbsolutePath;
                 Paths.Add(path);
                 if (path == $"/ledgers/{Ledger:N}" && PermissionFailure is { } status)
-                    return new(status);
+                    return ManagementTestContext.IndividualFailure(status);
                 AccessTokens.Add(request.Headers.Authorization?.Parameter);
                 if (path.EndsWith("/people", StringComparison.Ordinal))
                 {

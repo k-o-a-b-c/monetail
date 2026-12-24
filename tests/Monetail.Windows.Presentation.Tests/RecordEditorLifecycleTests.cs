@@ -550,7 +550,7 @@ public sealed class RecordEditorLifecycleTests
                     PermissionReads++;
                     return PermissionStatus == HttpStatusCode.OK
                         ? Json(new LedgerInfo(ledger, "家計簿", Enum.Parse<LedgerRole>(PaymentRole), Guid.NewGuid().ToString(), PaymentMapped ? Person : null))
-                        : new(PermissionStatus);
+                        : ManagementTestContext.IndividualFailure(PermissionStatus);
                 }
                 Reads.Add(path);
                 if (FailMasters)

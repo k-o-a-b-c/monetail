@@ -154,11 +154,18 @@ public partial class App
             await Settle();
             name().Text = "除外後の入力";
             server.Joined = false;
-            fixture.CannotOpenLedger = true;
+            fixture.CannotOpenLedger = fixture.MalformedLedgerNotFound = true;
+            await InvokeAsync(() => Save());
+            await Wait(() => Find<ContentDialog>(root, "PersonDialog").PrimaryButtonText == "再試行" && Save().IsEnabled);
+            var deniedWrites = server.Writes.Count;
+            Check(!EditorClosed(root) && name().Text == "除外後の入力" && ManagementFeature(root) is not null &&
+                fixture.Requests.Count(path => path == fixture.LedgerDetailsPath) == 2,
+                "個別GETのHTTP404と本文status409の不一致では参加解除を確定せず未保存入力を保持する");
+            fixture.MalformedLedgerNotFound = false;
             await InvokeAsync(() => Save());
             await Wait(() => Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
-            Check(EditorClosed(root) && ManagementFeature(root) is null && server.Reads == reads &&
-                fixture.Requests.Count(path => path == fixture.LedgerDetailsPath) == 2,
+            Check(EditorClosed(root) && ManagementFeature(root) is null && server.Reads == reads && server.Writes.Count == deniedWrites &&
+                fixture.Requests.Count(path => path == fixture.LedgerDetailsPath) == 3,
                 "降格と参加解除を個別GETで確認し、参加解除時は未保存入力を破棄して所属一覧へ戻る");
         }
 

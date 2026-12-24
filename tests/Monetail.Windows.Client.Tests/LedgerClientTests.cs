@@ -195,6 +195,122 @@ public sealed class LedgerClientTests
         await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.GetLedgerAsync(First.LedgerId));
     }
 
+    [Theory]
+    [InlineData("empty")]
+    [InlineData("html")]
+    [InlineData("old")]
+    [InlineData("wrongType")]
+    [InlineData("wrongStatus")]
+    [InlineData("wrongMedia")]
+    [InlineData("missingStatus")]
+    [InlineData("missingType")]
+    [InlineData("429")]
+    [InlineData("403")]
+    [InlineData("field")]
+    [InlineData("latest")]
+    [InlineData("errors")]
+    [InlineData("permissions")]
+    [InlineData("title")]
+    [InlineData("detail")]
+    [InlineData("status")]
+    [InlineData("duplicate")]
+    [InlineData("invalidUnicode")]
+    [InlineData("charset")]
+    public async Task MalformedIndividualNotFoundDoesNotRemoveMembershipOrCache(string defect)
+    {
+        var people = new PeopleInfo([], null, First.Role, Guid.NewGuid());
+        using var fixture = new Fixture(request => request.Method == HttpMethod.Post ? Json(First) :
+            request.RequestUri!.AbsolutePath.EndsWith("/people") ? Json(people) : InvalidNotFound(defect));
+        await fixture.Api.OpenLedgerAsync(First.LedgerId);
+        await fixture.Api.GetPeopleAsync(First.LedgerId);
+        var generation = fixture.Api.Masters.Capture();
+        var cached = fixture.Api.CachedPeople(First.LedgerId);
+        Assert.NotNull(cached);
+
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.GetLedgerAsync(First.LedgerId));
+
+        Assert.Equal(new PeoplePermissions(First.Role, First.MyPersonId), fixture.Api.LedgerPermissions(First.LedgerId));
+        Assert.Same(cached, fixture.Api.CachedPeople(First.LedgerId));
+        Assert.True(fixture.Api.Masters.IsCurrent(generation.Ledger));
+        Assert.NotNull(fixture.Store.Current);
+    }
+
+    [Fact]
+    public async Task ValidIndividualNotFoundConfirmsRemovalAndClearsCache()
+    {
+        var people = new PeopleInfo([], null, First.Role, Guid.NewGuid());
+        using var fixture = new Fixture(request => request.Method == HttpMethod.Post ? Json(First) :
+            request.RequestUri!.AbsolutePath.EndsWith("/people") ? Json(people) : IndividualFailure(HttpStatusCode.NotFound));
+        await fixture.Api.OpenLedgerAsync(First.LedgerId);
+        await fixture.Api.GetPeopleAsync(First.LedgerId);
+        var generation = fixture.Api.Masters.Capture();
+        Assert.NotNull(fixture.Api.CachedPeople(First.LedgerId));
+
+        var error = await Assert.ThrowsAsync<LedgerRequestException>(() => fixture.Api.GetLedgerAsync(First.LedgerId));
+
+        Assert.Equal(HttpStatusCode.NotFound, error.StatusCode);
+        Assert.Equal(new PeoplePermissions(null, null), fixture.Api.LedgerPermissions(First.LedgerId));
+        Assert.Null(fixture.Api.CachedPeople(First.LedgerId));
+        Assert.False(fixture.Api.Masters.IsCurrent(generation.Ledger));
+    }
+
+    [Fact]
+    public async Task MalformedNotFoundDuringPermissionConfirmationRemainsUnknown()
+    {
+        using var fixture = new Fixture(request => request.Method == HttpMethod.Post ? Json(First) :
+            request.RequestUri!.AbsolutePath.EndsWith("/people") ? new(HttpStatusCode.Forbidden) : InvalidNotFound("wrongStatus"));
+        await fixture.Api.OpenLedgerAsync(First.LedgerId);
+        var generation = fixture.Api.Masters.Capture();
+
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.LoadTransferMastersAsync(First.LedgerId, default));
+
+        Assert.Null(fixture.Api.LedgerPermissions(First.LedgerId));
+        Assert.True(fixture.Api.Masters.IsCurrent(generation.Ledger));
+    }
+
+    private static HttpResponseMessage InvalidNotFound(string defect)
+    {
+        if (defect == "empty") return new(HttpStatusCode.NotFound);
+        if (defect == "html") return new(HttpStatusCode.NotFound) { Content = new StringContent("<html>404</html>", System.Text.Encoding.UTF8, "text/html") };
+        if (defect == "old") return new(HttpStatusCode.NotFound) { Content = JsonContent.Create(new { code = "not_found" }) };
+        if (defect == "duplicate" || defect == "invalidUnicode")
+        {
+            const string prefix = """{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#not_found","title":"不存在","detail":"確認できません。","status":404,""";
+            var suffix = defect == "duplicate" ? """ "extension":{"key":1,"key":2}} """ : """ "extension":"\uD800"} """;
+            return new(HttpStatusCode.NotFound) { Content = new StringContent(prefix + suffix, System.Text.Encoding.UTF8, "application/problem+json") };
+        }
+        var body = new Dictionary<string, object?>
+        {
+            ["type"] = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#not_found",
+            ["title"] = "不存在", ["detail"] = "確認できません。", ["status"] = 404
+        };
+        switch (defect)
+        {
+            case "wrongStatus": body["status"] = 409; break;
+            case "wrongType": body["type"] = "urn:not_found"; break;
+            case "missingType": body.Remove("type"); break;
+            case "missingStatus": body.Remove("status"); break;
+            case "wrongMedia": case "charset": case "429": case "403": break;
+            default: body[defect] = null; break;
+        }
+        return new(defect == "429" ? HttpStatusCode.TooManyRequests : defect == "403" ? HttpStatusCode.Forbidden : HttpStatusCode.NotFound)
+        {
+            Content = JsonContent.Create(body, mediaType: System.Net.Http.Headers.MediaTypeHeaderValue.Parse(
+                defect == "wrongMedia" ? "application/json" : defect == "charset" ? "application/problem+json; charset=utf-16" : "application/problem+json"))
+        };
+    }
+
+    private static HttpResponseMessage IndividualFailure(HttpStatusCode status) => status == HttpStatusCode.NotFound
+        ? new(status)
+        {
+            Content = JsonContent.Create(new
+            {
+                type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#not_found",
+                title = "不存在", detail = "確認できません。", status = 404, extension = new { extra = 1 }
+            }, mediaType: new("application/problem+json"))
+        }
+        : new(status);
+
     [Fact]
     public async Task OpeningReturnsDataAndRecordsTheSelectionInOneRequest()
     {
@@ -261,7 +377,7 @@ public sealed class LedgerClientTests
 
         var cache = fixture.Api.Masters;
         cache.Activate(cache.Capture(), Second, default);
-        response.SetResult(status == HttpStatusCode.OK ? Json(First) : new(status));
+        response.SetResult(status == HttpStatusCode.OK ? Json(First) : IndividualFailure(status));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => old);
         Assert.Null(fixture.Api.LedgerPermissions(First.LedgerId));
@@ -295,7 +411,7 @@ public sealed class LedgerClientTests
         // 送信済みの個別GETより新しい順序で業務応答の拒否または不一致を検出する。
         (PeoplePermissions Permissions, bool RoleOnly)? observation = hasHint ? (new(LedgerRole.Editor, null), false) : null;
         Assert.False(cache.InvalidateOnMismatch(cache.Capture(), First.LedgerId, default, observation));
-        response.SetResult(status == HttpStatusCode.OK ? Json(First) : new(status));
+        response.SetResult(status == HttpStatusCode.OK ? Json(First) : IndividualFailure(status));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
         Assert.Null(fixture.Api.LedgerPermissions(First.LedgerId));
@@ -445,7 +561,7 @@ public sealed class LedgerClientTests
         cache.Changed -= CaptureBeforeConfirmation;
         if (superseded)
             cache.InvalidateOnMismatch(generation, First.LedgerId, default);
-        response.SetResult(status == HttpStatusCode.OK ? Json(First) : new(status));
+        response.SetResult(status == HttpStatusCode.OK ? Json(First) : IndividualFailure(status));
 
         if (superseded)
         {
@@ -529,7 +645,7 @@ public sealed class LedgerClientTests
         else
             fixture.Api.ClearLedgerMasters();
         fixture.Api.Masters.Activate(fixture.Api.Masters.Capture(), Second, default);
-        response.SetResult(new(status));
+        response.SetResult(IndividualFailure(status));
 
         if (authentication)
             await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => read);
@@ -583,7 +699,7 @@ public sealed class LedgerClientTests
                 return Json(First);
             if (request.RequestUri!.AbsolutePath.EndsWith("/people"))
                 return new(HttpStatusCode.Forbidden);
-            return confirmation == HttpStatusCode.OK ? Json(First) : new(confirmation);
+            return confirmation == HttpStatusCode.OK ? Json(First) : IndividualFailure(confirmation);
         });
         await fixture.Api.OpenLedgerAsync(First.LedgerId);
         var error = await Record.ExceptionAsync(() => refresh
@@ -691,7 +807,7 @@ public sealed class LedgerClientTests
         {
             var path when path.EndsWith("/open") => Json(First with { Role = LedgerRole.Admin }),
             var path when path.EndsWith("/people") => Json(result),
-            _ => new(status)
+            _ => IndividualFailure(status)
         });
         await fixture.Api.OpenLedgerAsync(First.LedgerId);
 
