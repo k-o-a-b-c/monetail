@@ -16,11 +16,15 @@ public sealed partial class ReceiptsClientTests
     [InlineData(ReceiptWriteOperation.Create, "empty")] [InlineData(ReceiptWriteOperation.Update, "legacy")]
     [InlineData(ReceiptWriteOperation.Create, "master_changed")] [InlineData(ReceiptWriteOperation.Delete, "master_changed")]
     [InlineData(ReceiptWriteOperation.Create, "malformed429")]
+    [InlineData(ReceiptWriteOperation.Create, "cursor")]
+    [InlineData(ReceiptWriteOperation.Create, "cursor429")]
     public async Task UnconfirmedInputDoesNotRetryOrChangeTheOriginalRequest(ReceiptWriteOperation operation, string variant)
     {
         using var f = new WriteFixture((_, _) => Task.FromResult(variant switch
         {
             "empty" => new HttpResponseMessage(HttpStatusCode.BadRequest),
+            "cursor" => CursorProblemResponse.Create(),
+            "cursor429" => CursorProblemResponse.Create(status: 429),
             "malformed429" => InputProblemResponse.MalformedRateLimit(),
             _ => Json(new { code = "invalid_input", reason = variant == "master_changed" ? variant : null, field = "name" }, HttpStatusCode.BadRequest)
         }));

@@ -46,6 +46,10 @@ public sealed class LedgerApiFilter(ILogger<LedgerApiFilter> logger) : IEndpoint
         {
             return BusinessErrors.Input(error);
         }
+        catch (LedgerApiFault error) when (error.Status == 400 && error.Code == "invalid_cursor")
+        {
+            return BusinessErrors.InvalidCursor(error);
+        }
         catch (LedgerApiFault error) when (error.Status == 422 && error.Code == "request_conflict") { return BusinessErrors.RequestConflict(); }
         catch (LedgerApiFault error) when (error.Status == 409 && error.Code is "duplicate_name" or "created_result_deleted" or "referenced" or "period_conflict" or "category_income_expense_conflict")
         {
@@ -74,6 +78,11 @@ internal static class BusinessErrors
                 type: type, title: title, detail: error.Message)
             : Results.Problem(statusCode: StatusCodes.Status400BadRequest, type: type, title: title, detail: error.Message);
     }
+
+    internal static IResult InvalidCursor(LedgerApiFault error) =>
+        Results.Problem(statusCode: StatusCodes.Status400BadRequest, type: TypePrefix + "invalid_cursor",
+            title: "続きの取得位置を確認できません。", detail: error.Message,
+            extensions: new Dictionary<string, object?> { ["field"] = error.FieldName });
 
     internal static IResult StoreUnavailable() =>
         Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, type: TypePrefix + "store_unavailable",

@@ -25,7 +25,7 @@ public sealed partial class ReceiptListApiTests
             _ => initial.Replace("q=ABC", "q=other")
         };
         var error = await ListPage(f, next + "&cursor=" + Uri.EscapeDataString(cursor), 400);
-        Assert.Equal("invalid_cursor", error["code"]!.GetValue<string>()); Assert.Null(error["latest"]);
+        AssertInvalidCursor(error);
     }
 
     [Fact]
@@ -47,7 +47,9 @@ public sealed partial class ReceiptListApiTests
     public async Task ListRejectsMalformedCursorWithoutLeakingData(string cursor)
     {
         await using var f = await RecordApiFixture.Create(); SeedList(f, 1);
-        var error = await ListPage(f, "month=all&cursor=" + cursor, 400); Assert.Equal("invalid_cursor", error["code"]!.GetValue<string>()); Assert.False(error.ContainsKey("receipts"));
+        var error = await ListPage(f, "month=all&cursor=" + cursor, 400);
+        AssertInvalidCursor(error);
+        Assert.False(error.ContainsKey("receipts"));
     }
 
     [Theory]
@@ -66,7 +68,7 @@ public sealed partial class ReceiptListApiTests
             var payload = JsonNode.Parse(protector.Unprotect(cursor))!.AsObject(); payload[change == "date" ? "TransactionAt" : "ReceiptId"] = "bad";
             cursor = protector.Protect(payload.ToJsonString());
         }
-        Assert.Equal("invalid_cursor", (await ListPage(f, "month=all&cursor=" + Uri.EscapeDataString(cursor), 400))["code"]!.GetValue<string>());
+        AssertInvalidCursor(await ListPage(f, "month=all&cursor=" + Uri.EscapeDataString(cursor), 400));
     }
 
     [Fact]
@@ -88,7 +90,9 @@ public sealed partial class ReceiptListApiTests
         using var create = await f.Client.PostBusinessAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" });
         var other = (await create.Content.ReadFromJsonAsync<JsonObject>())!["ledgerId"]!.GetValue<string>();
         using var response = await f.Client.GetAsync($"/ledgers/{D(other)}/receipts?month=all&cursor={Uri.EscapeDataString(cursor)}");
-        Assert.Equal(400, (int)response.StatusCode); Assert.Equal("invalid_cursor", (await response.Content.ReadFromJsonAsync<JsonObject>())!["code"]!.GetValue<string>());
+        Assert.Equal(400, (int)response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        AssertInvalidCursor((await response.Content.ReadFromJsonAsync<JsonObject>())!);
         using var plain = await f.Client.GetAsync($"/ledgers/{D(other)}/receipts?month=all");
         Assert.Empty((await plain.Content.ReadFromJsonAsync<JsonObject>())!["receipts"]!.AsArray());
     }
