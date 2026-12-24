@@ -167,7 +167,7 @@ public sealed class CategoriesClientTests
     }
 
     [Theory]
-    [InlineData(400, "invalid_input")] [InlineData(409, "duplicate_name")] [InlineData(409, "category_referenced")]
+    [InlineData(400, "invalid_input")] [InlineData(409, "duplicate_name")] 
     [InlineData(422, "request_conflict")] [InlineData(409, "created_result_deleted")] [InlineData(503, "store_unavailable")]
     public async Task BusinessErrorsKeepCodeAndFieldWithoutReadingLatestOrFetching(int status, string code)
     {
@@ -501,16 +501,21 @@ public sealed class CategoriesClientTests
     }
 
     [Theory]
-    [InlineData("create", "duplicate_name")]
-    [InlineData("patch", "duplicate_name")]
-    [InlineData("create", "created_result_deleted")]
-    public async Task MasterConflictProblemIsTypedForItsOperation(string operation, string code)
+    [InlineData("create", "duplicate_name", "valid", "name")]
+    [InlineData("patch", "duplicate_name", "valid", "name")]
+    [InlineData("create", "created_result_deleted", "valid", null)]
+    [InlineData("delete", "referenced", "valid", null)]
+    [InlineData("patch", "period_conflict", "valid", "validFrom")]
+    [InlineData("patch", "period_conflict", "validTo", "validTo")]
+    public async Task MasterConflictProblemIsTypedForItsOperation(string operation, string code, string variant, string? field)
     {
-        using var f = new Fixture(_ => MasterConflictProblemResponse.Create(code));
-        var error = await Assert.ThrowsAsync<CategoryRequestException>(() => Act(f, operation));
+        using var f = new Fixture(_ => MasterConflictProblemResponse.Create(code, variant));
+        var error = await Assert.ThrowsAsync<CategoryRequestException>(() => code == "period_conflict"
+            ? f.Api.UpdateCategoryAsync(Ledger, Row, new(validFrom: new(new DateOnly(2026, 5, 1)), validTo: new(new DateOnly(2026, 8, 1))))
+            : Act(f, operation));
         Assert.Equal(HttpStatusCode.Conflict, error.StatusCode);
         Assert.Equal(code, error.Code);
-        Assert.Equal(code == "duplicate_name" ? "name" : null, error.Field);
+        Assert.Equal(field, error.Field);
         Assert.Null(error.Permissions);
         Assert.DoesNotContain("サーバー本文", error.Message);
         Assert.Single(f.Paths);

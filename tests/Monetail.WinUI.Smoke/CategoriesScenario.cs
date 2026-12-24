@@ -108,6 +108,18 @@ public partial class App
             Find<DateInputBox>(root, "CategoryFrom").Text = ""; Find<DateInputBox>(root, "CategoryTo").Text = "";
             await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => CategoryEditorClosed(root));
             Check(server.Rows.Single(r => r.CategoryId == created.CategoryId) is { IncomeExpense: IncomeExpenseKind.Expense, TaxCategoryCode: "ReducedNewspaper", ValidFrom: null, ValidTo: null } && server.Reads == 1, "編集は収支税区分と期間の明示nullを保存し追加GETなし");
+            SelectCategoryRow(root, created.CategoryId); await OpenCategoryDialog(root, "EditCategoryButton");
+            name().Text = "期間変更の入力を保持";
+            var periodText = server.Today.ToString("yyyy/MM/dd");
+            Find<DateInputBox>(root, "CategoryFrom").Text = periodText;
+            server.PeriodConflict = true;
+            var periodWrites = server.Writes.Count;
+            await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => Find<TextBlock>(root, "CategoryPeriodError").Visibility == Visibility.Visible);
+            Check(Find<TextBlock>(root, "CategoryPeriodError").Text.Contains("期間外") && name().Text == "期間変更の入力を保持" &&
+                Find<DateInputBox>(root, "CategoryFrom").Text == periodText && server.Rows.Single(r => r.CategoryId == created.CategoryId).ValidFrom is null &&
+                server.Writes.Count == periodWrites + 1 && server.Reads == 1 && CategoryDialogFor(root).IsPrimaryButtonEnabled,
+                "期間競合は入力欄の通知、元データと入力保持、追加GETや自動保存なし");
+            await InvokeAsync(() => CategoryFooter(root, false)); await Wait(() => CategoryEditorClosed(root));
             SelectCategoryRow(root, created.CategoryId); await OpenCategoryDialog(root, "DeleteCategoryButton"); server.ReferenceDelete = true;
             await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => Find<TextBlock>(root, "CategorySaveError").Visibility == Visibility.Visible);
             Check(Find<TextBlock>(root, "CategorySaveError").Text.Contains("参照") && list.Items.Cast<CategoryRow>().Any(r => r.Category.CategoryId == created.CategoryId), "参照中科目は削除拒否し一覧保持");
@@ -215,7 +227,7 @@ public partial class App
         private Guid revision = Guid.NewGuid();
         internal int Reads;
         internal string Role = "Admin";
-        internal bool LoseCreateResponse, RowConflict, OrderConflict, ReferenceDelete, DuplicateName, Deny;
+        internal bool LoseCreateResponse, RowConflict, OrderConflict, ReferenceDelete, DuplicateName, Deny, PeriodConflict;
         internal CategoryServer()
         {
             Rows.Add(new(Guid.NewGuid(), "本日有効", IncomeExpenseKind.Expense, "Standard", Today, Today, 0, Guid.NewGuid()));
@@ -275,8 +287,22 @@ public partial class App
             if (body.GetProperty("revision").GetGuid() != selected.Revision) throw new InvalidOperationException("科目行版が維持/更新されていません。");
             if (request.Method == HttpMethod.Delete)
             {
-                if (ReferenceDelete) return Json(new { code = "category_referenced" }, HttpStatusCode.Conflict);
+                if (ReferenceDelete)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.Conflict)
+                    {
+                        Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#referenced","title":"参照が残っています。","status":409,"detail":"参照箇所を確認してください。"}""", System.Text.Encoding.UTF8, "application/problem+json")
+                    };
+                }
                 Rows.RemoveAt(index); revision = Guid.NewGuid(); return Json(Result());
+            }
+            if (PeriodConflict)
+            {
+                PeriodConflict = false;
+                return new HttpResponseMessage(HttpStatusCode.Conflict)
+                {
+                    Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#period_conflict","title":"期間競合","status":409,"detail":"期間を確認してください。","field":"validFrom"}""", System.Text.Encoding.UTF8, "application/problem+json")
+                };
             }
             Rows[index] = selected with { Name = body.GetProperty("name").GetString()!, IncomeExpense = Enum.Parse<IncomeExpenseKind>(body.GetProperty("incomeExpense").GetString()!), TaxCategoryCode = body.GetProperty("taxCategoryCode").GetString()!, ValidFrom = Date(body, "validFrom"), ValidTo = Date(body, "validTo"), Revision = Guid.NewGuid() };
             return Json(Result());

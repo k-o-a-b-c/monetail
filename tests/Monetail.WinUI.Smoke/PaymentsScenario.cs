@@ -325,7 +325,13 @@ public partial class App
             if (body.GetProperty("revision").GetGuid() != selected.Revision) throw new InvalidOperationException("行更新版が最新に切り替わっていません。");
             if (request.Method == HttpMethod.Delete)
             {
-                if (ReferenceDelete) return Json(new { code = "payment_method_referenced" }, HttpStatusCode.Conflict);
+                if (ReferenceDelete)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.Conflict)
+                    {
+                        Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#referenced","title":"参照が残っています。","status":409,"detail":"参照箇所を確認してください。"}""", System.Text.Encoding.UTF8, "application/problem+json")
+                    };
+                }
                 Rows.RemoveAt(indexOf); orders[selected.OwnerPersonId] = Guid.NewGuid(); return Json(Result());
             }
             Rows[indexOf] = selected with { Name = body.GetProperty("name").GetString()!, ValidFrom = Date(body, "validFrom"), ValidTo = Date(body, "validTo"), Revision = Guid.NewGuid() };
