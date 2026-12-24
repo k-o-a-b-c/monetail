@@ -10,6 +10,7 @@ public sealed partial class TransferEditorViewModel
     private readonly RecordEditorRecovery recovery = new();
     public long RecoveryVersion => recovery.Version;
     private bool dialogOpen;
+    public bool NeedsChangedMasterRecovery { get; private set; }
     public bool NeedsAutofillPermissionRecovery { get; private set; }
     public void RequireAutofillPermissionRecovery() => NeedsAutofillPermissionRecovery = true;
     public RecordEditorContext? Context
@@ -80,6 +81,8 @@ public sealed partial class TransferEditorViewModel
                     ShowNotice("他の端末で更新されています。入力を保持して読み取り専用にしました。編集を再開するには最新情報を読み込んでください。", TransferNoticeLevel.Warning);
                 else if (NeedsAutofillPermissionRecovery)
                     ShowNotice("振替の補完は拒否されました。入力を確認してください。", TransferNoticeLevel.Warning);
+                else if (NeedsChangedMasterRecovery && !Editor.IsReadOnly)
+                    ShowNotice(HasUnknownWrite ? "保存結果は未確認です。元の要求を保持しています。" : "マスタを再取得しました。入力内容を確認してください。", TransferNoticeLevel.Warning);
                 else if (!Editor.IsReadOnly)
                     ShowNotice(PendingRequest is not null ? IsUnknown ? "保存結果を確認できていません。同じ要求で再試行してください。" : "再ログインしました。保存処理は再開していません。同じ要求で再試行してください。" : "再ログインしました。入力内容を確認してください。", TransferNoticeLevel.Information);
             }
@@ -87,6 +90,7 @@ public sealed partial class TransferEditorViewModel
             if (!Current())
                 return false;
             NeedsAutofillPermissionRecovery = false;
+            NeedsChangedMasterRecovery = false;
             recovery.State = RecordEditorRecovery.Phase.Ready;
             return true;
         }

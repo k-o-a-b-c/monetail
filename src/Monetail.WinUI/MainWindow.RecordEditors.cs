@@ -286,7 +286,7 @@ public sealed partial class MainWindow
         var permissions = context.Api.LedgerPermissions(context.LedgerId);
         if (permissions is { CurrentRole: null })
             return ShowMembershipAfterRemovalAsync(context.Api, lifetime.Token);
-        if (model.NeedsAutofillPermissionRecovery)
+        if (model.NeedsAutofillPermissionRecovery || model.NeedsChangedMasterRecovery)
             return RunAsync(async () =>
             {
                 try

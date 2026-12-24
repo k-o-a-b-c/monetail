@@ -59,6 +59,38 @@ public sealed class ReceiptWriteRequest
     public static ReceiptWriteRequest Create(Guid ledgerId, ReceiptSnapshot snapshot) => new(ledgerId, null, null, ReceiptWriteOperation.Create, snapshot ?? throw new ArgumentNullException(nameof(snapshot)));
     public static ReceiptWriteRequest Update(Guid ledgerId, Guid receiptId, Guid revision, ReceiptSnapshot snapshot) => new(ledgerId, receiptId, revision, ReceiptWriteOperation.Update, snapshot ?? throw new ArgumentNullException(nameof(snapshot)));
     public static ReceiptWriteRequest Delete(Guid ledgerId, Guid receiptId, Guid revision) => new(ledgerId, receiptId, revision, ReceiptWriteOperation.Delete, null);
+    // エラー時だけ固定済み送信本文を参照し、実際に存在する0始まりの項目パスと照合する。
+    internal bool HasMasterField(string field)
+    {
+        if (field == "paymentMethodId")
+            return true;
+        using var document = System.Text.Json.JsonDocument.Parse(json!);
+        var groups = document.RootElement.GetProperty("groups");
+        for (var i = 0; i < groups.GetArrayLength(); i++)
+        {
+            var group = $"groups[{i}].";
+            if (!field.StartsWith(group, StringComparison.Ordinal))
+                continue;
+            if (field == group + "categoryId")
+                return true;
+            var details = groups[i].GetProperty("details");
+            for (var j = 0; j < details.GetArrayLength(); j++)
+            {
+                var detail = $"{group}details[{j}].";
+                if (!field.StartsWith(detail, StringComparison.Ordinal))
+                    continue;
+                if (field == detail + "expenseType" || field == detail + "taxRate")
+                    return true;
+                var people = details[j].GetProperty("personIds");
+                for (var k = 0; k < people.GetArrayLength(); k++)
+                    if (field == $"{detail}personIds[{k}]")
+                        return true;
+                return false;
+            }
+            return false;
+        }
+        return false;
+    }
     internal HttpContent? Content() => json is null ? null : new StringContent(json, Encoding.UTF8, "application/json");
     internal void CheckTarget(Guid ledger, ReceiptWriteOperation operation)
     {

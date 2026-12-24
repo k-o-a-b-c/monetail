@@ -19,8 +19,8 @@ public sealed partial class LedgerManagementService
             var previous = await PreviousAsync(input.RequestId, "transfer.create", hash, actor, token);
             if (previous is not null)
                 return new TransferCreatedResult(previous.ResultId);
-            await ReceiptPaymentAccessAsync(ledger, input.FromPaymentMethodId, owners, actor, token);
-            await ReceiptPaymentAccessAsync(ledger, input.ToPaymentMethodId, owners, actor, token);
+            await ReceiptPaymentAccessAsync(ledger, input.FromPaymentMethodId, owners, actor, token, "fromPaymentMethodId");
+            await ReceiptPaymentAccessAsync(ledger, input.ToPaymentMethodId, owners, actor, token, "toPaymentMethodId");
             var amount = input.ValidateValues();
             await ValidateTransferPeriodsAsync(ledger, input, token);
             await RequireMemberAsync(ledger, actor, Permission, token);
@@ -36,22 +36,23 @@ public sealed partial class LedgerManagementService
             await context.SaveChangesAsync(token);
             Record(input.RequestId, "transfer.create", hash, id, actor); await context.SaveChangesAsync(token);
             // 記録INSERTによる変化も含め、確定前に最新の本人対応・所有者・期間を取り直す。
-            await ReceiptPaymentAccessAsync(ledger, input.FromPaymentMethodId, owners, actor, token);
-            await ReceiptPaymentAccessAsync(ledger, input.ToPaymentMethodId, owners, actor, token);
+            await ReceiptPaymentAccessAsync(ledger, input.FromPaymentMethodId, owners, actor, token, "fromPaymentMethodId");
+            await ReceiptPaymentAccessAsync(ledger, input.ToPaymentMethodId, owners, actor, token, "toPaymentMethodId");
             await ValidateTransferPeriodsAsync(ledger, input, token);
             return new TransferCreatedResult(id);
         }, token);
     }
 
-    private async Task ValidateTransferPeriodsAsync(Guid ledger, TransferCreateInput input, CancellationToken token)
+    private async Task ValidateTransferPeriodsAsync(Guid ledger, TransferCreateInput input, CancellationToken token, LedgerTransfer? old = null)
     {
         var day = DateOnly.FromDateTime(input.TransactionAt);
-        foreach (var (id, field) in new[] { (input.FromPaymentMethodId, "fromPaymentMethodId"), (input.ToPaymentMethodId, "toPaymentMethodId") })
+        foreach (var (id, saved, field) in new[] { (input.FromPaymentMethodId, old?.FromPaymentMethodId, "fromPaymentMethodId"), (input.ToPaymentMethodId, old?.ToPaymentMethodId, "toPaymentMethodId") })
         {
-            var payment = await context.Set<LedgerPaymentMethod>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == id, token) ?? throw Missing();
-            var person = await context.Set<LedgerPerson>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == payment.OwnerPersonId, token) ?? throw Missing();
+            var payment = await context.Set<LedgerPaymentMethod>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == id, token) ?? throw MissingInputReference(field);
+            var person = await context.Set<LedgerPerson>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == payment.OwnerPersonId, token) ?? throw MissingInputReference(field);
             if (!PaymentMethodAvailability.IsActiveOn(day, (payment.ValidFrom, payment.ValidTo), (person.ValidFrom, person.ValidTo)))
-                throw LedgerPayload.Bad("取引日に有効な支払方法・所有人物を指定してください。", field);
+                throw MasterValueError(field, old?.TransactionAt.Date == input.TransactionAt.Date && saved == id,
+                    "取引日に有効な支払方法・所有人物を指定してください。");
         }
     }
 }

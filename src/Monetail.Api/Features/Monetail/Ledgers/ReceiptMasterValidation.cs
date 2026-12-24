@@ -19,10 +19,10 @@ public sealed partial class LedgerManagementService
         var prior = old?.Root.TransactionAt.Date == at.Date ? old : null;
         var categories = await context.Set<LedgerCategory>().AsNoTracking().Where(row => row.LedgerId == ledger).ToDictionaryAsync(row => row.Id, token);
         var people = await context.Set<LedgerPerson>().AsNoTracking().Where(row => row.LedgerId == ledger).ToDictionaryAsync(row => row.Id, token);
-        var payment = await context.Set<LedgerPaymentMethod>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == input.PaymentMethodId, token) ?? throw Missing();
-        if (!people.TryGetValue(payment.OwnerPersonId, out var owner)) throw Missing();
+        var payment = await context.Set<LedgerPaymentMethod>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == input.PaymentMethodId, token) ?? throw MissingInputReference("paymentMethodId");
+        if (!people.TryGetValue(payment.OwnerPersonId, out var owner)) throw MissingInputReference("paymentMethodId");
         if (!PaymentMethodAvailability.IsActiveOn(day, (payment.ValidFrom, payment.ValidTo), (owner.ValidFrom, owner.ValidTo)))
-            throw ReceiptMasterError("paymentMethodId", prior?.Root.PaymentMethodId == input.PaymentMethodId);
+            throw MasterValueError("paymentMethodId", prior?.Root.PaymentMethodId == input.PaymentMethodId);
         var periods = await context.Set<TaxRateHistory>().AsNoTracking().Select(row => new TaxRatePeriod(row.TaxCategoryCode, row.ValidFrom, row.ValidTo, row.Rate)).ToArrayAsync(token);
         var master = new ReceiptMasterData(categories.ToDictionary(pair => pair.Key, pair => pair.Value.IncomeExpense), periods);
         // 金額・費用区分・税率の共通検証を使用し、DB参照の有効期間/所属と最初のfieldを統合する。
@@ -42,8 +42,8 @@ public sealed partial class LedgerManagementService
         {
             var group = input.Groups[i];
             var path = $"groups[{i}]";
-            if (!categories.TryGetValue(group.CategoryId, out var category)) throw Missing();
-            if (!ValidityPeriod.Contains(day, category.ValidFrom, category.ValidTo)) throw ReceiptMasterError(path + ".categoryId", prior?.Groups.Any(row => row.Id == group.Id && row.CategoryId == group.CategoryId) == true);
+            if (!categories.TryGetValue(group.CategoryId, out var category)) throw MissingInputReference(path + ".categoryId");
+            if (!ValidityPeriod.Contains(day, category.ValidFrom, category.ValidTo)) throw MasterValueError(path + ".categoryId", prior?.Groups.Any(row => row.Id == group.Id && row.CategoryId == group.CategoryId) == true);
             if (common is not null && (common.Field == path || common.Field == path + ".details")) throw LedgerPayload.Bad(common.Message, common.Field);
             for (var j = 0; j < group.Details.Length; j++)
             {
@@ -59,19 +59,19 @@ public sealed partial class LedgerManagementService
                             ? saved.TaxRate == detail.TaxRate
                             : saved.ExpenseType == parsed.Groups[i].Details[j].ExpenseType &&
                                 prior!.Groups.Any(row => row.Id == saved.GroupId && row.CategoryId == group.CategoryId));
-                        throw ReceiptMasterError(common.Field, unchanged, common.Message);
+                        throw MasterValueError(common.Field, unchanged, common.Message);
                     }
                     throw LedgerPayload.Bad(common.Message, common.Field);
                 }
                 for (var k = 0; k < detail.PersonIds.Length; k++)
                 {
                     var personId = detail.PersonIds[k];
-                    if (!people.TryGetValue(personId, out var person)) throw Missing();
+                    if (!people.TryGetValue(personId, out var person)) throw MissingInputReference($"{field}.personIds[{k}]");
                     if (!ValidityPeriod.Contains(day, person.ValidFrom, person.ValidTo))
                     {
                         var saved = prior?.Details.SingleOrDefault(row => row.Id == detail.Id);
                         var unchanged = saved is not null && prior!.People.Any(row => row.DetailId == saved.Id && row.PersonId == personId);
-                        throw ReceiptMasterError($"{field}.personIds[{k}]", unchanged);
+                        throw MasterValueError($"{field}.personIds[{k}]", unchanged);
                     }
                 }
             }
@@ -81,6 +81,6 @@ public sealed partial class LedgerManagementService
     }
 
 
-    private static LedgerApiFault ReceiptMasterError(string field, bool unchanged, string message = "取引日に有効なマスタを指定してください。") =>
-        new(400, "invalid_input", message, field, reason: unchanged ? "master_changed" : null);
+    private static LedgerApiFault MasterValueError(string field, bool unchanged, string message = "取引日に有効なマスタを指定してください。") =>
+        new(400, unchanged ? "master_changed" : "invalid_input", message, field);
 }

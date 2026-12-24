@@ -130,7 +130,7 @@ public sealed partial class MonetailApiClient : IDisposable
     }
 
     private static (string Code, string? Field)? ReadBusinessProblem(HttpStatusCode status, byte[] bytes, HttpContentHeaders headers,
-        HttpMethod method, MasterResource? master = null, bool cursorSent = false, bool allowLegacyMasterChange = false)
+        HttpMethod method, MasterResource? master = null, bool cursorSent = false, Func<string, bool>? acceptsMasterField = null)
     {
         var boundary = status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests;
         if (!boundary && status is not (HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity or HttpStatusCode.Conflict or HttpStatusCode.ServiceUnavailable))
@@ -174,6 +174,10 @@ public sealed partial class MonetailApiClient : IDisposable
             if (status != HttpStatusCode.BadRequest &&
                 (type == prefix + "invalid_input" || !root.TryGetProperty("type", out _) && conflictCode == "invalid_input"))
                 throw new ApiConnectionException();
+            var changedMaster = type == prefix + "master_changed";
+            if (changedMaster && (status != HttpStatusCode.BadRequest || method != HttpMethod.Put || acceptsMasterField is null) ||
+                !root.TryGetProperty("type", out _) && conflictCode == "master_changed")
+                throw new ApiConnectionException();
             var cursorProblem = type == prefix + "invalid_cursor";
             if (cursorProblem && (status != HttpStatusCode.BadRequest || !cursorSent) ||
                 !root.TryGetProperty("type", out _) && conflictCode == "invalid_cursor")
@@ -213,20 +217,14 @@ public sealed partial class MonetailApiClient : IDisposable
                 HttpStatusCode.ServiceUnavailable => "store_unavailable",
                 HttpStatusCode.UnprocessableEntity => "request_conflict",
                 HttpStatusCode.Conflict => masterCode!,
-                _ => cursorProblem ? "invalid_cursor" : "invalid_input"
+                _ => changedMaster ? "master_changed" : cursorProblem ? "invalid_cursor" : "invalid_input"
             };
-            var matchingType = String(root, "type") == prefix + code;
-            if (!matchingType)
-            {
-                // 保存済み参照値の不整合だけ、専用の旧形式読取へ戻す。
-                if (allowLegacyMasterChange && !isProblemMedia && !root.TryGetProperty("type", out _) && status == HttpStatusCode.BadRequest &&
-                    conflictCode == "invalid_input" && String(root, "reason") == "master_changed")
-                    return null;
+            if (type != prefix + code)
                 throw new ApiConnectionException();
-            }
             var problemField = String(root, "field");
             var validField = code switch
             {
+                "master_changed" => problemField is not null && acceptsMasterField!(problemField),
                 "invalid_cursor" => problemField == "cursor",
                 "duplicate_name" => problemField == "name",
                 "category_income_expense_conflict" => problemField == "incomeExpense",
