@@ -29,7 +29,7 @@ public sealed partial class TransferCreateApiTests
     public async Task TransferCreateRequiresStrictDUuidForm(string field, bool whitespace)
     {
         await using var f = await RecordApiFixture.Create(); var input = TransferInput(f); var value = input[field]!.GetValue<string>(); input[field] = whitespace ? " " + value + " " : Guid.Parse(value).ToString("N");
-        var before = f.Snapshot(); Assert.Equal(field, (await TransferCreateError(f, input, 400))["field"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
+        var before = f.Snapshot(); Assert.Equal(field, InvalidInputAssertions.ReadField((await TransferCreateError(f, input, 400)))); Assert.Equal(before, f.Snapshot());
     }
 
     [Fact]

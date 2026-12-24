@@ -50,7 +50,7 @@ public sealed partial class MonetailApiClient : IDisposable
         Func<HttpStatusCode, byte[], Exception>? failure = null,
         HttpStatusCode? successStatus = null, Func<HttpResponseMessage, CancellationToken, Task<Exception>>? readFailure = null,
         Func<Exception, Exception>? connectionFailure = null, Action<HttpResponseMessage>? validateSuccess = null, Guid? idempotencyKey = null, Func<HttpStatusCode, string, string?, Exception>? problemFailure = null,
-        MasterResource? master = null)
+        MasterResource? master = null, bool allowLegacyCursor = false)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(AuthenticationConnection.ConnectionTimeout);
@@ -72,11 +72,7 @@ public sealed partial class MonetailApiClient : IDisposable
             }
             if (readFailure is not null) throw await readFailure(response, timeout.Token);
             var bytes = await ReadBoundedAsync(response.Content, timeout.Token);
-            if ((response.StatusCode is HttpStatusCode.ServiceUnavailable or HttpStatusCode.Conflict or
-                    HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests ||
-                response.StatusCode == HttpStatusCode.BadRequest && master.HasValue ||
-                (method == HttpMethod.Delete || idempotencyKey is not null) && problemFailure is not null) &&
-                ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers, method, master) is { } problem)
+            if (ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers, method, master, allowLegacyCursor: allowLegacyCursor) is { } problem)
             {
                 if (response.StatusCode == HttpStatusCode.UnprocessableEntity && idempotencyKey is null)
                     throw new ApiConnectionException();
@@ -134,14 +130,15 @@ public sealed partial class MonetailApiClient : IDisposable
     }
 
     private static (string Code, string? Field)? ReadBusinessProblem(HttpStatusCode status, byte[] bytes, HttpContentHeaders headers,
-        HttpMethod? method = null, MasterResource? master = null)
+        HttpMethod method, MasterResource? master = null, bool allowLegacyCursor = false, bool allowLegacyMasterChange = false)
     {
         var boundary = status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests;
         if (!boundary && status is not (HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity or HttpStatusCode.Conflict or HttpStatusCode.ServiceUnavailable))
             return null;
         if (bytes.Length == 0)
         {
-            if (status == HttpStatusCode.ServiceUnavailable || status == HttpStatusCode.Conflict && master.HasValue)
+            if (status == HttpStatusCode.ServiceUnavailable || status == HttpStatusCode.Conflict && master.HasValue ||
+                status == HttpStatusCode.BadRequest && method != HttpMethod.Get)
                 throw new ApiConnectionException();
             return null;
         }
@@ -171,6 +168,9 @@ public sealed partial class MonetailApiClient : IDisposable
             };
             if (status != HttpStatusCode.Conflict &&
                 (!root.TryGetProperty("type", out _) && IsMasterConflictCode(conflictCode) || masterCode is not null))
+                throw new ApiConnectionException();
+            if (status != HttpStatusCode.BadRequest &&
+                (type == prefix + "invalid_input" || !root.TryGetProperty("type", out _) && conflictCode == "invalid_input"))
                 throw new ApiConnectionException();
             if (boundary)
             {
@@ -212,8 +212,12 @@ public sealed partial class MonetailApiClient : IDisposable
             var matchingType = String(root, "type") == prefix + code;
             if (!matchingType)
             {
-                if (status is HttpStatusCode.UnprocessableEntity or HttpStatusCode.ServiceUnavailable || isProblemMedia || root.TryGetProperty("type", out _)) throw new ApiConnectionException();
-                return null;
+                // 移行対象外のカーソルと保存済み参照値の不整合だけ、専用の旧形式読取へ戻す。
+                if (!isProblemMedia && !root.TryGetProperty("type", out _) && status == HttpStatusCode.BadRequest &&
+                    (allowLegacyCursor && conflictCode == "invalid_cursor" ||
+                     allowLegacyMasterChange && conflictCode == "invalid_input" && String(root, "reason") == "master_changed"))
+                    return null;
+                throw new ApiConnectionException();
             }
             var problemField = String(root, "field");
             var validField = code switch
@@ -225,17 +229,19 @@ public sealed partial class MonetailApiClient : IDisposable
             };
             if (!isProblemMedia ||
                 String(root, "title") is null || String(root, "detail") is null || !validField ||
-                root.TryGetProperty("latest", out _) ||
+                root.TryGetProperty("latest", out _) || root.TryGetProperty("permissions", out _) ||
                 !root.TryGetProperty("status", out var value) || value.ValueKind != JsonValueKind.Number ||
                 !value.TryGetInt32(out var number) || number != (int)status)
                 throw new ApiConnectionException();
             ValidateStrings(root);
             if (status is HttpStatusCode.UnprocessableEntity or HttpStatusCode.ServiceUnavailable or HttpStatusCode.Conflict)
             {
-                if (root.TryGetProperty("errors", out _) || root.TryGetProperty("permissions", out _)) throw new ApiConnectionException();
+                if (root.TryGetProperty("errors", out _)) throw new ApiConnectionException();
                 return (code, problemField);
             }
-            if (!root.TryGetProperty("errors", out var errors) || errors.ValueKind != JsonValueKind.Object)
+            if (!root.TryGetProperty("errors", out var errors))
+                return (code, null);
+            if (errors.ValueKind != JsonValueKind.Object)
                 throw new ApiConnectionException();
             string? field = null;
             foreach (var error in errors.EnumerateObject())

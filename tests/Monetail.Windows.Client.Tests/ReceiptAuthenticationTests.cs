@@ -24,7 +24,7 @@ public sealed partial class ReceiptsClientTests
     [InlineData(404, "not_found")] [InlineData(429, "rate_limited")] [InlineData(503, "store_unavailable")]
     public async Task BusinessErrorsRemainTypedAndDoNotRetryClearTokensOrExposePrivatePayload(int status, string code)
     {
-        using var f = new Fixture(_ => status == 503 ? StoreProblemResponse.Create() : Json(new { code, field = "cursor", message = "非公開のSQLや接続情報", latest = "参照禁止", permissions = new { currentRole = "Viewer", myPersonId = Owner } }, (HttpStatusCode)status));
+        using var f = new Fixture(_ => code == "invalid_input" ? InputProblemResponse.Create("cursor") : status == 503 ? StoreProblemResponse.Create() : Json(new { code, field = "cursor", message = "非公開のSQLや接続情報", latest = "参照禁止", permissions = new { currentRole = "Viewer", myPersonId = Owner } }, (HttpStatusCode)status));
         var error = await Assert.ThrowsAsync<ReceiptRequestException>(() => f.Api.ListReceiptsAsync(Ledger, new("all", cursor: "unchanged")));
         Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal(status == 503 ? null : "cursor", error.Field);
         Assert.DoesNotContain("SQL", error.Message); Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);

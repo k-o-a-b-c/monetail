@@ -107,8 +107,7 @@ public sealed partial class CategoryApiTests
             await f.Category("科目");
         var before = f.Snapshot();
         var error = await Order(f, [Guid.NewGuid().ToString("N")], status: 400);
-        Assert.Equal("invalid_input", Code(error));
-        Assert.Equal("categoryIds", error.GetProperty("field").GetString());
+        Assert.Equal("categoryIds", InvalidInputAssertions.ReadField(error));
         Assert.Equal(before, f.Snapshot());
     }
 
@@ -131,7 +130,7 @@ public sealed partial class CategoryApiTests
             "null" => null, "object" => new { a, b }, "string" => a, "number" => 1, _ => new[] { a, b }
         };
         var before = f.Snapshot(); object input = kind == "absent" ? new { revision = f.Order() } : new { revision = f.Order(), categoryIds = ids };
-        Assert.Equal("invalid_input", Code(await f.Call("PUT", input, 400, "/order"))); Assert.Equal(before, f.Snapshot());
+        InvalidInputAssertions.ReadField(await f.Call("PUT", input, 400, "/order")); Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]

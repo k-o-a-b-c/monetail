@@ -25,7 +25,10 @@ public sealed class RecordDetailQueryTests
             var json = await response.Content.ReadFromJsonAsync<JsonObject>();
 
             Assert.Equal(status, (int)response.StatusCode);
-            Assert.Equal(field, json?["field"]?.GetValue<string>());
+            if (status == 400)
+                Assert.Equal(field, InvalidInputAssertions.ReadField(json));
+            else
+                Assert.Equal(field, json?["field"]?.GetValue<string>());
         }
 
         await Check(path, 200);

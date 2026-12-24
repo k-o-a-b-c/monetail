@@ -289,7 +289,10 @@ public partial class App
                 var ids = input.GetProperty("personIds").EnumerateArray().Select(value => value.GetGuid()).ToArray();
                 if (ids.Length != people.Count || ids.Distinct().Count() != ids.Length ||
                     !ids.ToHashSet().SetEquals(people.Select(person => person.PersonId)))
-                    return Json(new { code = "invalid_input", field = "personIds" }, HttpStatusCode.BadRequest);
+                    return new HttpResponseMessage(HttpStatusCode.BadRequest)
+                {
+                    Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input","title":"入力不正","status":400,"detail":"確認してください。","errors":{"personIds":["不正です。"]}}""", System.Text.Encoding.UTF8, "application/problem+json")
+                };
                 for (var index = 0; index < people.Count; index++)
                     people[index] = people[index] with { DisplayOrder = Array.IndexOf(ids, people[index].PersonId) };
                 orderRevision = Guid.NewGuid();

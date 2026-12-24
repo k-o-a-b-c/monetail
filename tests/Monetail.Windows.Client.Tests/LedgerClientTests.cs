@@ -241,7 +241,7 @@ public sealed class LedgerClientTests
     [InlineData(HttpStatusCode.TooManyRequests)]
     public async Task OperationRejectionDoesNotExpireLogin(HttpStatusCode status)
     {
-        using var fixture = new Fixture(_ => new(status));
+        using var fixture = new Fixture(_ => status == HttpStatusCode.BadRequest ? InputProblemResponse.Create() : new(status));
         var error = await Assert.ThrowsAsync<LedgerRequestException>(() => fixture.Api.OpenLedgerAsync(First.LedgerId));
         Assert.Equal(status, error.StatusCode);
         Assert.NotNull(fixture.Store.Current);

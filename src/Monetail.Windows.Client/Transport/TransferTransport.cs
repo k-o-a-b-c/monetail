@@ -26,7 +26,7 @@ public sealed partial class MonetailApiClient
     public Task<TransferListInfo> ListTransfersAsync(Guid ledgerId, TransferListQuery query, CancellationToken token = default) =>
         Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
         {
-            var page = await SendTransferAsync<TransferPagePayload>($"{TransferPath(ledgerId)}/transfers?{query.Query}", access, cancellation, stream: true);
+            var page = await SendTransferAsync<TransferPagePayload>($"{TransferPath(ledgerId)}/transfers?{query.Query}", access, cancellation, stream: true, allowLegacyCursor: true);
             if (page.Transfers is null || page.Transfers.Select(row => row.TransferId).Distinct().Count() != page.Transfers.Count ||
                 query.FocusTransferId is Guid focus && (page.Transfers.Count == 0 || page.Transfers[0].TransferId != focus)) throw new ApiConnectionException();
             return new TransferListInfo(page.Transfers.Select(row => row with { Memo = CheckTransfer(row.Name, row.FromPaymentMethodId, row.ToPaymentMethodId, row.Amount, row.Memo) }).ToArray(), page.NextCursor);
@@ -54,10 +54,10 @@ public sealed partial class MonetailApiClient
                 result.FromPaymentMethodId is Guid from && (from == result.ToPaymentMethodId || query.FromPaymentMethodId is Guid requested && from != requested)) throw new ApiConnectionException();
             return result;
         }, token);
-    private Task<T> SendTransferAsync<T>(string path, string access, CancellationToken token, bool stream = false) where T : class =>
+    private Task<T> SendTransferAsync<T>(string path, string access, CancellationToken token, bool stream = false, bool allowLegacyCursor = false) where T : class =>
         SendResponseAsync<T>(HttpMethod.Get, path, access, token,
             stream ? TransferJson.ReadAsync<T> : async (content, ct) => TransferJson.Read<T>(await ReadBoundedAsync(content, ct)),
-            failure: ReadTransferFailure, problemFailure: (status, code, field) => new TransferRequestException(status, code, field), successStatus: HttpStatusCode.OK);
+            failure: ReadTransferFailure, problemFailure: (status, code, field) => new TransferRequestException(status, code, field), successStatus: HttpStatusCode.OK, allowLegacyCursor: allowLegacyCursor);
     private static string TransferPath(Guid ledgerId) { TransferQueries.Id(ledgerId, "ledgerId"); return $"ledgers/{ledgerId:D}"; }
     private static TransferInfo ValidateTransfer(TransferInfo row, Guid transferId)
     {

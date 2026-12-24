@@ -15,6 +15,29 @@ namespace Monetail.Api.Tests;
 /// <summary>家計簿の作成・再送・参加範囲・認証と原子的保存を実HTTPとSQLiteで検証する。</summary>
 public class LedgerApiTests
 {
+    [Theory]
+    [InlineData("{", null)]
+    [InlineData("""{"extra":"x"}""", null)]
+    [InlineData("""{"name":"a","name":"b"}""", null)]
+    [InlineData("""{"name":"  "}""", "name")]
+    [InlineData("""{"name":false}""", "name")]
+    public async Task BusinessInputUsesStandardProblemWithoutWriting(string json, string? field)
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var client = await LoginAsync(app);
+        var before = app.Database.Snapshot(app.Database.Tables());
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/ledgers")
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json")
+        };
+        request.Headers.Add("Idempotency-Key", $"\"{Guid.NewGuid():D}\"");
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(field, InvalidInputAssertions.ReadField(await response.Content.ReadFromJsonAsync<JsonElement>()));
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+    }
+
     [Fact]
     public async Task CreationRequiresOnlyOneStructuredIdempotencyKeyAndRejectsOldJsonKey()
     {

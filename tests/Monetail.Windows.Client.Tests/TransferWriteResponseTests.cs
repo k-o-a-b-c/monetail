@@ -223,7 +223,7 @@ public sealed partial class TransfersClientTests
     [InlineData(400, "invalid_input")] [InlineData(403, "forbidden")] [InlineData(404, "not_found")] [InlineData(429, "rate_limited")] [InlineData(503, "store_unavailable")]
     public async Task TransferWriteConfirmedErrorsKeepFieldAndPermissionsButNoPrivateLatest(int status, string code)
     {
-        using var f = new TransferWriteFixture((_, _) => Task.FromResult(status == 503 ? StoreProblemResponse.Create() : Json(new { code, message = "非公開SQL", field = "amount", latest = "非公開", permissions = new { currentRole = "Viewer", myPersonId = Owner } }, (HttpStatusCode)status)));
+        using var f = new TransferWriteFixture((_, _) => Task.FromResult(status == 400 ? InputProblemResponse.Create("amount") : status == 503 ? StoreProblemResponse.Create() : Json(new { code, message = "非公開SQL", field = "amount", latest = "非公開", permissions = new { currentRole = "Viewer", myPersonId = Owner } }, (HttpStatusCode)status)));
         var error = await Assert.ThrowsAsync<TransferRequestException>(() => f.Api.UpdateTransferAsync(Ledger, TransferRequest(TransferWriteOperation.Update)));
         Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal(status == 503 ? null : "amount", error.Field); Assert.Null(error.LatestTransfer); Assert.DoesNotContain("SQL", error.Message);
         if (status is 403 or 404) Assert.Equal(new(LedgerRole.Viewer, Owner), error.Permissions); else Assert.Null(error.Permissions);

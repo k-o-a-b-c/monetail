@@ -19,8 +19,7 @@ public sealed partial class TransferUpdateApiTests
             Assert.NotNull(error["errors"]?["Idempotency-Key"]);
         else
         {
-            Assert.Equal("invalid_input", error["code"]!.GetValue<string>());
-            Assert.Equal(field, error["field"]!.GetValue<string>());
+            Assert.Equal(field, InvalidInputAssertions.ReadField(error));
         }
         Assert.Equal(before, f.Snapshot());
     }
@@ -42,8 +41,7 @@ public sealed partial class TransferUpdateApiTests
             Assert.NotNull(error["errors"]?["Idempotency-Key"]);
         else
         {
-            Assert.Equal("invalid_input", error["code"]!.GetValue<string>());
-            Assert.Equal(field, error["field"]!.GetValue<string>());
+            Assert.Equal(field, InvalidInputAssertions.ReadField(error));
         }
         Assert.Equal(before, f.Snapshot());
     }
@@ -60,7 +58,7 @@ public sealed partial class TransferUpdateApiTests
         using var content = new StringContent(text, Encoding.UTF8, "application/json");
         var before = f.Snapshot();
         using var response = await f.Client.PutAsync(path, content); Assert.Equal(400, (int)response.StatusCode);
-        Assert.Equal("invalid_input", (await response.Content.ReadFromJsonAsync<JsonObject>())!["code"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
+        InvalidInputAssertions.ReadField((await response.Content.ReadFromJsonAsync<JsonObject>())); Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]
@@ -69,7 +67,7 @@ public sealed partial class TransferUpdateApiTests
     {
         await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var input = await TransferUpdateInput(f, path); var value = string.Concat(Enumerable.Repeat("😀", count)); input[field] = value; var before = f.Snapshot();
         if (valid) { await UpdateTransfer(f, path, input); Assert.Equal(value, (await ReadTransfer(f.Client, path))[field]!.GetValue<string>()); }
-        else { Assert.Equal(field, (await TransferUpdateError(f, path, input, 400))["field"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot()); }
+        else { Assert.Equal(field, InvalidInputAssertions.ReadField((await TransferUpdateError(f, path, input, 400)))); Assert.Equal(before, f.Snapshot()); }
     }
 
     [Theory]
@@ -102,8 +100,7 @@ public sealed partial class TransferUpdateApiTests
                 Assert.NotNull(error["errors"]?["Idempotency-Key"]);
             else
             {
-                Assert.Equal("invalid_input", error["code"]!.GetValue<string>());
-                Assert.Equal(field, error["field"]!.GetValue<string>());
+                Assert.Equal(field, InvalidInputAssertions.ReadField(error));
             }
         Assert.Equal(before, f.Snapshot());
     }
@@ -112,8 +109,8 @@ public sealed partial class TransferUpdateApiTests
     public async Task TransferUpdateRejectsSamePaymentAndInvalidUrlIds()
     {
         await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var input = await TransferUpdateInput(f, path); input["toPaymentMethodId"] = input["fromPaymentMethodId"]!.GetValue<string>(); var before = f.Snapshot();
-        Assert.Equal("toPaymentMethodId", (await TransferUpdateError(f, path, input, 400))["field"]!.GetValue<string>());
-        Assert.Equal("transferId", (await TransferUpdateError(f, TransferRoot(f) + "/bad", input, 400))["field"]!.GetValue<string>());
-        Assert.Equal("ledgerId", (await TransferUpdateError(f, "/ledgers/bad/transfers/" + Guid.NewGuid(), input, 400))["field"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
+        Assert.Equal("toPaymentMethodId", InvalidInputAssertions.ReadField((await TransferUpdateError(f, path, input, 400))));
+        Assert.Equal("transferId", InvalidInputAssertions.ReadField((await TransferUpdateError(f, TransferRoot(f) + "/bad", input, 400))));
+        Assert.Equal("ledgerId", InvalidInputAssertions.ReadField((await TransferUpdateError(f, "/ledgers/bad/transfers/" + Guid.NewGuid(), input, 400)))); Assert.Equal(before, f.Snapshot());
     }
 }

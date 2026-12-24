@@ -20,6 +20,7 @@ public sealed class LedgerApiFault(int status, string code, string message, stri
     public int Status { get; } = status;
     internal string Code => code;
     internal string? FieldName => fieldName;
+    internal bool HasReason => reason is not null;
     public bool HasLatest => latest is not null;
     public LedgerPermissions? Permissions { get; private set; } = permissions;
     public object Body => reason is null
@@ -41,7 +42,10 @@ public sealed class LedgerApiFilter(ILogger<LedgerApiFilter> logger) : IEndpoint
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next)
     {
         try { return await next(invocation); }
-        catch (BusinessInputError error) { return BusinessErrors.Input(error); }
+        catch (LedgerApiFault error) when (error.Status == 400 && error.Code == "invalid_input" && !error.HasReason)
+        {
+            return BusinessErrors.Input(error);
+        }
         catch (LedgerApiFault error) when (error.Status == 422 && error.Code == "request_conflict") { return BusinessErrors.RequestConflict(); }
         catch (LedgerApiFault error) when (error.Status == 409 && error.Code is "duplicate_name" or "created_result_deleted" or "referenced" or "period_conflict" or "category_income_expense_conflict")
         {
@@ -61,9 +65,15 @@ internal static class BusinessErrors
 {
     private const string TypePrefix = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#";
 
-    internal static IResult Input(BusinessInputError error) =>
-        Results.ValidationProblem(new Dictionary<string, string[]> { [error.Field] = [error.Message] },
-            type: TypePrefix + "invalid_input", title: "入力内容を確認してください。", detail: error.Message);
+    internal static IResult Input(LedgerApiFault error)
+    {
+        const string type = TypePrefix + "invalid_input";
+        const string title = "入力内容を確認してください。";
+        return error.FieldName is { } field
+            ? Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [error.Message] },
+                type: type, title: title, detail: error.Message)
+            : Results.Problem(statusCode: StatusCodes.Status400BadRequest, type: type, title: title, detail: error.Message);
+    }
 
     internal static IResult StoreUnavailable() =>
         Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, type: TypePrefix + "store_unavailable",

@@ -82,6 +82,6 @@ public sealed partial class ReceiptListApiTests
     public async Task ListRejectsMalformedOrAdditionalQueryInputs(string query)
     {
         await using var f = await RecordApiFixture.Create();
-        Assert.Equal("invalid_input", (await ListPage(f, query, 400))["code"]!.GetValue<string>());
+        InvalidInputAssertions.ReadField((await ListPage(f, query, 400)));
     }
 }

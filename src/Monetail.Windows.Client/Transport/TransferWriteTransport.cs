@@ -54,7 +54,7 @@ public sealed partial class MonetailApiClient
                 return true;
             }, request.Content(), idempotencyKey: request.RequestId,
                 successStatus: request.Operation == TransferWriteOperation.Create ? HttpStatusCode.Created : HttpStatusCode.NoContent,
-                readFailure: (response, ct) => ReadTransferWriteFailureAsync(response, request.TransferId, ct),
+                readFailure: (response, ct) => ReadTransferWriteFailureAsync(response, method, request.TransferId, ct),
                 connectionFailure: error => new TransferWriteUncertainException(error is OperationCanceledException ? TransferWriteFailureKind.Timeout : TransferWriteFailureKind.Connection),
                 validateSuccess: response => { if (request.Operation == TransferWriteOperation.Create) createdId = ReadCreatedTransferId(response, request.LedgerId); });
             return createdId;
@@ -81,10 +81,10 @@ public sealed partial class MonetailApiClient
             parts[4].Length != 36 || !Guid.TryParseExact(parts[4], "D", out var transfer) || transfer == Guid.Empty) throw new ApiConnectionException();
         return transfer;
     }
-    private static async Task<Exception> ReadTransferWriteFailureAsync(HttpResponseMessage response, Guid? transferId, CancellationToken token)
+    private static async Task<Exception> ReadTransferWriteFailureAsync(HttpResponseMessage response, HttpMethod method, Guid? transferId, CancellationToken token)
     {
         var bytes = await ReadBoundedAsync(response.Content, token);
-        if (ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers) is { } problem)
+        if (ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers, method) is { } problem)
             return new TransferRequestException(response.StatusCode, problem.Code, problem.Field);
         if (response.StatusCode == HttpStatusCode.Conflict)
         {

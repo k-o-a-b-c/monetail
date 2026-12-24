@@ -753,6 +753,7 @@ public sealed class ManagementFeatureViewModelTests
     [InlineData("category", 429, 403)] [InlineData("category", 429, 404)] [InlineData("category", 429, 429)]
     [InlineData("payment", 503, null)] [InlineData("payment", 409, null)]
     [InlineData("payment", 429, 403)] [InlineData("payment", 429, 404)] [InlineData("payment", 429, 429)]
+    [InlineData("person", 400, 429)] [InlineData("category", 400, 403)] [InlineData("payment", 400, 404)]
     public async Task CreationSeparatesDefiniteRejectionFromUnknownAndEndedReplay(string kind, int definiteStatus, int? wrongStatus)
     {
         var owner = Guid.NewGuid();
@@ -767,6 +768,7 @@ public sealed class ManagementFeatureViewModelTests
             if (writes is 1 or 3)
                 return definiteStatus switch
                 {
+                    400 => InputProblem(HttpStatusCode.BadRequest),
                     409 => DuplicateName(HttpStatusCode.Conflict),
                     429 => new(HttpStatusCode.TooManyRequests),
                     _ => ManagementTestContext.StoreUnavailable()
@@ -774,7 +776,7 @@ public sealed class ManagementFeatureViewModelTests
             if (writes == 2)
             {
                 if (wrongStatus is { } status)
-                    return DuplicateName((HttpStatusCode)status);
+                    return definiteStatus == 400 ? InputProblem((HttpStatusCode)status) : DuplicateName((HttpStatusCode)status);
                 throw new HttpRequestException("応答を取得できません");
             }
             return new HttpResponseMessage(HttpStatusCode.Conflict)
@@ -808,6 +810,12 @@ public sealed class ManagementFeatureViewModelTests
             model.Name = input;
             await VerifyAsync(() => model.SaveEditorAsync(null, null), () => (model.PrimaryText, model.CloseText, model.Name, model.RecoveryReadOnly));
         }
+
+        static HttpResponseMessage InputProblem(HttpStatusCode status) => new(status)
+        {
+            Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input","title":"入力不正","status":400,"detail":"名前を確認してください。","errors":{"name":["入力不正"]}}""",
+                System.Text.Encoding.UTF8, "application/problem+json")
+        };
 
         static HttpResponseMessage DuplicateName(HttpStatusCode status) => new(status)
         {
@@ -873,7 +881,10 @@ public sealed class ManagementFeatureViewModelTests
             if (unknown && writes == 1)
                 throw new HttpRequestException("応答を取得できません");
             if (writes > expectedWrites)
-                return Json(new { code = "invalid_input" }, HttpStatusCode.BadRequest);
+                return new HttpResponseMessage(HttpStatusCode.BadRequest)
+                {
+                    Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input","title":"入力不正","status":400,"detail":"確認してください。"}""", System.Text.Encoding.UTF8, "application/problem+json")
+                };
             return new(HttpStatusCode.UnprocessableEntity)
             {
                 Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#request_conflict","title":"要求の競合","status":422,"detail":"要求を確認してください。"}""",

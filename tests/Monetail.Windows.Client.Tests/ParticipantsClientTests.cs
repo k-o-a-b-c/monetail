@@ -114,7 +114,7 @@ public sealed class ParticipantsClientTests
     [InlineData(429, null, null)]
     public async Task ConstraintsAndRateLimitAreTypedWithoutLosingAuthentication(int status, string? code, string? field)
     {
-        using var fixture = new Fixture(_ => Json(new { code, field }, (HttpStatusCode)status));
+        using var fixture = new Fixture(_ => status == 400 ? InputProblemResponse.Create(field) : Json(new { code, field }, (HttpStatusCode)status));
         var error = await Assert.ThrowsAsync<ParticipantRequestException>(() => fixture.Api.UpdateMemberAsync(Ledger, Other, LedgerRole.Editor, null, Me));
         Assert.Equal((HttpStatusCode)status, error.StatusCode);
         Assert.Equal(code, error.Code); Assert.Equal(field, error.Field);

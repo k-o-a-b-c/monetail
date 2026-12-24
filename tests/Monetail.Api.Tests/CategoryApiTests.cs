@@ -149,7 +149,7 @@ public sealed partial class CategoryApiTests
         if (kind is "missingRequest" or "badRequest" or "emptyRequest")
             Assert.True(error.GetProperty("errors").TryGetProperty("Idempotency-Key", out _));
         else
-            Assert.Equal("invalid_input", Code(error));
+            InvalidInputAssertions.ReadField(error);
         Assert.Equal(before, f.Snapshot());
     }
 
@@ -199,7 +199,7 @@ public sealed partial class CategoryApiTests
             case "enabledNumber": input["isEnabled"] = 1; break;
             default: input[kind] = kind == "incomeExpense" ? "Unknown" : 1; break;
         }
-        Assert.Equal("invalid_input", Code(await f.Call("PATCH", input, 400, Path(row)))); Assert.Equal(before, f.Snapshot());
+        InvalidInputAssertions.ReadField(await f.Call("PATCH", input, 400, Path(row))); Assert.Equal(before, f.Snapshot());
     }
 
     [Fact]
@@ -460,7 +460,7 @@ public sealed partial class CategoryApiTests
     public async Task AppendOverflowDoesNotAdvanceOrderOrRecordRequest()
     {
         await using var f = await Fixture.Create(); await f.Category(); f.App.Database.Execute("UPDATE ledger_categories SET display_order=2147483647"); var before = f.Snapshot();
-        Assert.Equal("invalid_input", Code(await f.Call("POST", CreateInput("追加不可"), 400))); Assert.Equal(before, f.Snapshot());
+        InvalidInputAssertions.ReadField(await f.Call("POST", CreateInput("追加不可"), 400)); Assert.Equal(before, f.Snapshot());
     }
 
     [Fact]

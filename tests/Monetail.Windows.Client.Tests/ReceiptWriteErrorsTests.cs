@@ -90,7 +90,7 @@ public sealed partial class ReceiptsClientTests
     [InlineData(429, "rate_limited", null)] [InlineData(503, "store_unavailable", null)]
     public async Task ConfirmedErrorsKeepFieldReasonAndPermissionsWithoutBusinessRetries(int status, string code, string? reason)
     {
-        using var f = new WriteFixture((_, _) => Task.FromResult(status == 503 ? StoreProblemResponse.Create() : Json(status == 409 ? LedgerConflictBody(code, null) : (object)new {
+        using var f = new WriteFixture((_, _) => Task.FromResult(status == 400 && reason is null ? InputProblemResponse.Create("groups[0].details[1].taxRate") : status == 503 ? StoreProblemResponse.Create() : Json(status == 409 ? LedgerConflictBody(code, null) : (object)new {
             code, field = "groups[0].details[1].taxRate", reason, message = "非公開SQL", latest = "読んではいけない", permissions = new { currentRole = "Viewer", myPersonId = Owner }
         }, (HttpStatusCode)status)));
         var request = WriteRequest(ReceiptWriteOperation.Update);

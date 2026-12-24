@@ -51,8 +51,8 @@ public sealed partial class ReceiptWriteApiTests
             var error = await response.Content.ReadFromJsonAsync<JsonObject>();
 
             Assert.Equal(status, (int)response.StatusCode);
-            if (method == "DELETE" && status == 400)
-                Assert.NotNull(error?["errors"]?[(field ?? "revision")]);
+            if (status == 400)
+                Assert.Equal(field ?? (method == "DELETE" ? "revision" : null), InvalidInputAssertions.ReadField(error));
             else
                 Assert.Equal(field, error?["field"]?.GetValue<string>());
             Assert.Equal(before, f.Snapshot());
@@ -92,7 +92,7 @@ public sealed partial class ReceiptWriteApiTests
         }
         else Group(input)["details"]!.AsArray().Add(Line(input).DeepClone());
         var before = f.Snapshot(); var error = (await f.Call("PUT", input, 400, "/" + id))!;
-        Assert.Equal(group ? "groups[1].groupId" : "groups[0].details[1].detailId", error["field"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
+        Assert.Equal(group ? "groups[1].groupId" : "groups[0].details[1].detailId", InvalidInputAssertions.ReadField(error)); Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]
@@ -110,8 +110,13 @@ public sealed partial class ReceiptWriteApiTests
 
         var error = (await f.Call("PUT", update, status, "/" + id))!;
 
-        Assert.Equal(code, error["code"]!.GetValue<string>());
-        Assert.Equal(field, error["field"]?.GetValue<string>());
+        if (status == 400)
+            Assert.Equal(field, InvalidInputAssertions.ReadField(error));
+        else
+        {
+            Assert.Equal(code, error["code"]!.GetValue<string>());
+            Assert.Equal(field, error["field"]?.GetValue<string>());
+        }
         Assert.Equal(before, f.Snapshot());
     }
 
@@ -301,13 +306,13 @@ public sealed partial class ReceiptWriteApiTests
         var stale = f.Update(old);
         Line(stale)["discountRate"] = "invalid";
         var formatError = (await f.Call("PUT", stale, 400, "/" + id))!;
-        Assert.Equal("groups[0].details[0].discountRate", formatError["field"]!.GetValue<string>());
+        Assert.Equal("groups[0].details[0].discountRate", InvalidInputAssertions.ReadField(formatError));
 
         var invalid = f.Update(latest);
         Line(invalid)["discountRate"] = "101";
         Line(invalid)["quantity"] = 0;
         var error = (await f.Call("PUT", invalid, 400, "/" + id))!;
-        Assert.Equal("groups[0].details[0].quantity", error["field"]!.GetValue<string>());
+        Assert.Equal("groups[0].details[0].quantity", InvalidInputAssertions.ReadField(error));
         Assert.Equal(before, f.Snapshot());
     }
 
@@ -410,11 +415,11 @@ public sealed partial class ReceiptWriteApiTests
             Assert.Equal(before, f.Snapshot());
             return;
         }
-        Assert.Equal("invalid_input", error["code"]!.GetValue<string>());
+        InvalidInputAssertions.ReadField(error);
         if (kind is "extra" or "revision")
-            Assert.Null(error["field"]);
+            Assert.Null(InvalidInputAssertions.ReadField(error));
         else
-            Assert.NotNull(error["field"]);
+            Assert.NotNull(InvalidInputAssertions.ReadField(error));
         Assert.False(error.ContainsKey("reason"));
         Assert.Equal(before, f.Snapshot());
     }
@@ -437,8 +442,7 @@ public sealed partial class ReceiptWriteApiTests
 
         var error = (await f.Call("POST", input, 400))!;
 
-        Assert.Equal("invalid_input", error["code"]!.GetValue<string>());
-        Assert.Equal(field, error["field"]!.GetValue<string>());
+        Assert.Equal(field, InvalidInputAssertions.ReadField(error));
         Assert.Equal(before, f.Snapshot());
     }
 

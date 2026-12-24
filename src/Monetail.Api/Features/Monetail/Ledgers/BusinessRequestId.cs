@@ -24,10 +24,5 @@ internal readonly record struct BusinessRequestId(Guid Value)
     }
 
     internal Guid Require() => Value != Guid.Empty ? Value
-        : throw new BusinessInputError(HeaderName, "有効な要求IDを引用符付きで1つ指定してください。");
-}
-
-internal sealed class BusinessInputError(string field, string message) : Exception(message)
-{
-    internal string Field { get; } = field;
+        : throw LedgerPayload.Bad("有効な要求IDを引用符付きで1つ指定してください。", HeaderName);
 }

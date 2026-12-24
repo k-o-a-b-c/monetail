@@ -71,7 +71,7 @@ public sealed partial class ReceiptsClientTests
     [InlineData(400, "invalid_input")]
     public async Task ReceiptFocusBusinessFailureDoesNotAutomaticallySearchFromTheStart(int status, string code)
     {
-        using var f = new Fixture(_ => Json(new { code, field = "focusReceiptId" }, (HttpStatusCode)status));
+        using var f = new Fixture(_ => status == 400 ? InputProblemResponse.Create("focusReceiptId") : Json(new { code, field = "focusReceiptId" }, (HttpStatusCode)status));
         var error = await Assert.ThrowsAsync<ReceiptRequestException>(() => f.Api.ListReceiptsAsync(Ledger, new("all", focusReceiptId: Receipt)));
         Assert.Equal(code, error.Code);
         Assert.Equal("focusReceiptId", error.Field);
