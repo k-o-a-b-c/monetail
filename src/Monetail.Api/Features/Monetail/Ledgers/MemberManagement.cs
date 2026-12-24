@@ -44,23 +44,30 @@ public sealed partial class LedgerManagementService
         InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ =>
         {
             accountId = ReadMemberAccountId(accountId);
-            var member = await context.Set<LedgerMember>().SingleOrDefaultAsync(row => row.LedgerId == id && row.AuthUserId == accountId, token) ?? throw Missing();
-            if (member.Revision != input.Uuid("revision")) throw await MemberConflictAsync(member, token);
-            var role = member.Role;
+            var revision = input.Uuid("revision");
+            LedgerRole? requestedRole = null;
             if (input.Has("role"))
-                role = input.Text("role") switch
-                {
-                    "Viewer" => LedgerRole.Viewer,
-                    "Editor" => LedgerRole.Editor,
-                    "Admin" => LedgerRole.Admin,
-                    _ => throw LedgerPayload.Bad("役割を確認してください。", "role")
-                };
+            {
+                var name = input.Text("role");
+                if (!Enum.TryParse<LedgerRole>(name, ignoreCase: true, out var parsed) ||
+                    !string.Equals(Enum.GetName(parsed), name, StringComparison.OrdinalIgnoreCase))
+                    throw LedgerPayload.Bad("役割を確認してください。", "role");
+                requestedRole = parsed;
+            }
+            var personValue = input.Value("personId");
+            Guid? requestedPerson = personValue.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null
+                ? null : input.Uuid("personId");
+
+            var member = await context.Set<LedgerMember>().SingleOrDefaultAsync(row => row.LedgerId == id && row.AuthUserId == accountId, token) ?? throw Missing();
+            if (member.Revision != revision) throw await MemberConflictAsync(member, token);
+            var role = requestedRole ?? member.Role;
             if (accountId == actor.AuthUserId && role != member.Role)
                 throw new LedgerApiFault(403, "self_role_change", "自分の役割は変更できません。別の管理者に依頼してください。");
-            var personId = !input.Has("personId") ? member.PersonId : input.Value("personId").ValueKind == JsonValueKind.Null ? null : input.Uuid("personId");
+            var personId = personValue.ValueKind == JsonValueKind.Undefined ? member.PersonId : requestedPerson;
             if (personId is not null)
             {
-                if (!await context.Set<LedgerPerson>().AnyAsync(row => row.LedgerId == id && row.Id == personId, token)) throw Missing();
+                if (!await context.Set<LedgerPerson>().AnyAsync(row => row.LedgerId == id && row.Id == personId, token))
+                    throw LedgerPayload.Bad("指定した人物を確認できません。", "personId");
                 if (await context.Set<LedgerMember>().AnyAsync(row => row.LedgerId == id && row.AuthUserId != accountId && row.PersonId == personId, token))
                     throw new LedgerApiFault(409, "person_already_assigned", "この人物は別の参加者に設定されています。", "personId");
             }

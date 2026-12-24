@@ -99,6 +99,32 @@ public partial class App
             server.FailWrite = false;
             await InvokeAsync(() => ParticipantDialogAction(root, "ParticipantDialog", false)); await Wait(() => ParticipantEditorClosed(root));
 
+            // 選択後に別の操作で削除された未使用人物を、人物不在400として返す。
+            server.MissingPerson = true;
+            await InvokeAsync(() => ParticipantActionButton(list, server.Other.AccountId, "編集"));
+            await Wait(() => !ParticipantEditorClosed(root)); await Settle();
+            role().SelectedIndex = 2;
+            person().SelectedItem = person().Items.OfType<ComboBoxItem>().Single(item =>
+                item.Tag is ParticipantPersonChoice choice && choice.PersonId == server.VanishingPersonId);
+            var missingRevision = server.Other.Revision;
+            reads = server.ListReads;
+            peopleReads = server.PeopleReads;
+            await InvokeAsync(() => ParticipantDialogAction(root, "ParticipantDialog", true));
+            await Wait(() => Find<TextBlock>(root, "ParticipantPersonError").Visibility == Visibility.Visible &&
+                Find<ContentDialog>(root, "ParticipantDialog").IsEnabled && server.PeopleReads == peopleReads + 1 &&
+                person().SelectedItem is ComboBoxItem { IsEnabled: false });
+            Check(server.ListReads == reads && server.PeopleReads == peopleReads + 1 && role().SelectedIndex == 2 &&
+                person().SelectedItem is ComboBoxItem { IsEnabled: false, Tag: ParticipantPersonChoice { IsSelectable: false } missingChoice } &&
+                missingChoice.PersonId == server.VanishingPersonId && !ParticipantDialogAction(root, "ParticipantDialog", true).IsEnabled &&
+                server.LastRevision == missingRevision, "人物不在400は人物GETだけで候補を更新し、元入力・版を保持して保存を停止する");
+            person().SelectedIndex = 0;
+            await WaitParticipantDialogReady(root);
+            await InvokeAsync(() => ParticipantDialogAction(root, "ParticipantDialog", true));
+            await Wait(() => ParticipantEditorClosed(root));
+            Check(server.LastRevision == missingRevision && server.Other.Role == LedgerRole.Admin &&
+                server.Other.PersonId is null && server.ListReads == reads && server.PeopleReads == peopleReads + 1,
+                "人物不在後の明示選び直しは元の更新版と役割を送信し、成功一覧を反映する");
+
             await InvokeAsync(() => ParticipantActionButton(list, server.Other.AccountId, "除外"));
             await Wait(() => !ParticipantEditorClosed(root)); await Settle();
             Check(Find<ContentDialog>(root, "ParticipantDialog").DefaultButton == ContentDialogButton.Close && server.Exclusions == 0, "除外は対象名を確認しキャンセルを既定にする");
@@ -337,9 +363,10 @@ public partial class App
         private MemberInfo own;
         internal bool OwnPersonCleared => own.PersonId is null;
         private readonly Guid occupied = Guid.NewGuid(), free = Guid.NewGuid();
+        internal readonly Guid VanishingPersonId = Guid.NewGuid();
         private bool excluded;
         internal int ListReads, EditReads, PeopleReads, InvitationReads, Exclusions, CreatedCount, CancelCount;
-        internal bool Conflict, AssignConflict, FailWrite, Deny, LoseCreation;
+        internal bool Conflict, AssignConflict, MissingPerson, FailWrite, Deny, LoseCreation;
         internal bool RejectInvitationReplay, FailInvitationRead;
         internal Guid LastRevision;
         internal readonly List<Guid> CreateRequests = [];
@@ -363,7 +390,8 @@ public partial class App
         private MemberPersonCandidate[] Candidates(Guid id) =>
         [
             new(occupied, "父", !Members.Members.Any(member => member.AccountId != id && member.PersonId == occupied)),
-            new(free, "未使用の人物", !Members.Members.Any(member => member.AccountId != id && member.PersonId == free))
+            new(free, "未使用の人物", !Members.Members.Any(member => member.AccountId != id && member.PersonId == free)),
+            .. (MissingPerson ? new MemberPersonCandidate[] { new(VanishingPersonId, "削除される人物", true) } : [])
         ];
         internal Task<HttpResponseMessage> PeopleAsync(HttpRequestMessage request, CancellationToken token)
         {
@@ -409,6 +437,16 @@ public partial class App
                     return new(HttpStatusCode.Conflict)
                     {
                         Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#person_already_assigned","title":"競合","status":409,"detail":"人物対応が重複しています。","field":"personId"}""", System.Text.Encoding.UTF8, "application/problem+json")
+                    };
+                }
+                if (MissingPerson)
+                {
+                    if (request.Method != HttpMethod.Patch || body.RootElement.GetProperty("personId").GetGuid() != VanishingPersonId)
+                        throw new InvalidOperationException("人物不在には削除された人物の指定が必要です。");
+                    MissingPerson = false;
+                    return new(HttpStatusCode.BadRequest)
+                    {
+                        Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input","title":"入力不正","status":400,"detail":"指定人物が存在しません。","errors":{"personId":["指定人物が存在しません。"]}}""", System.Text.Encoding.UTF8, "application/problem+json")
                     };
                 }
                 if (request.Method == HttpMethod.Delete) { excluded = true; Exclusions++; }

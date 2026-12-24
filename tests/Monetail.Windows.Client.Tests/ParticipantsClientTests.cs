@@ -214,6 +214,95 @@ public sealed class ParticipantsClientTests
     }
 
     [Theory]
+    [InlineData("self_role_change", 403, "selfPatch", false)]
+    [InlineData("self_role_change", 403, "otherPatch", false)]
+    [InlineData("self_exclusion", 403, "delete", false)]
+    [InlineData("self_exclusion", 403, "selfPatch", false)]
+    [InlineData("self_role_change", 404, "otherPatch", false)]
+    [InlineData("self_exclusion", 429, "delete", false)]
+    [InlineData("self_role_change", 409, "otherPatch", false)]
+    [InlineData("self_role_change", 403, "selfPatch", true)]
+    [InlineData("self_exclusion", 403, "delete", true)]
+    [InlineData("self_exclusion", 429, "invitation", true)]
+    [InlineData("self_role_change", 403, "invitation", false)]
+    [InlineData("self_role_change", 429, "invitation", false)]
+    public async Task ImpossibleSelfOperationRejectionsAreNotDefinite(string code, int status, string operation, bool old)
+    {
+        using var fixture = new Fixture(_ => old
+            ? Json(new { code }, (HttpStatusCode)status)
+            : new((HttpStatusCode)status)
+            {
+                Content = JsonContent.Create(new
+                {
+                    type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#" + code,
+                    status,
+                    title = "禁止",
+                    detail = "禁止されています。",
+                    extension = new { extra = 1 }
+                }, mediaType: new("application/problem+json"))
+            });
+        var draft = new LedgerInvitationDraft();
+        var personId = Guid.NewGuid();
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            await Assert.ThrowsAsync<ApiConnectionException>(() => operation switch
+            {
+                "selfPatch" => (Task)fixture.Api.UpdateMemberAsync(Ledger, Own, Own.Role, personId, Me),
+                "otherPatch" => fixture.Api.UpdateMemberAsync(Ledger, Other, LedgerRole.Editor, null, Me),
+                "delete" => fixture.Api.ExcludeMemberAsync(Ledger, Other, Me),
+                _ => fixture.Api.CreateInvitationAsync(Ledger, draft)
+            });
+        }
+        Assert.Equal(2, fixture.Requests.Count);
+        if (operation == "invitation")
+            Assert.All(fixture.Requests, request => Assert.Equal($"\"{draft.RequestId:D}\"", request.Key));
+        Assert.Equal(fixture.Requests[0].Body, fixture.Requests[1].Body);
+        Assert.NotNull(fixture.Store.Current);
+    }
+
+    [Fact]
+    public async Task KnownTypeTakesPrecedenceOverUnknownCodeExtensionAndBodylessForbiddenRemainsDefinite()
+    {
+        using var fixture = new Fixture(request => request.Method == HttpMethod.Get
+            ? new(HttpStatusCode.Forbidden)
+            : new(HttpStatusCode.BadRequest)
+            {
+                Content = JsonContent.Create(new
+                {
+                    type = InputProblemResponse.Type,
+                    status = 400,
+                    title = "入力不正",
+                    detail = "入力不正です。",
+                    code = "self_role_change"
+                }, mediaType: new("application/problem+json"))
+            });
+        var refusal = await Assert.ThrowsAsync<ParticipantRequestException>(() => fixture.Api.ListMembersAsync(Ledger));
+        Assert.Equal(HttpStatusCode.Forbidden, refusal.StatusCode);
+        var input = await Assert.ThrowsAsync<ParticipantRequestException>(() => fixture.Api.UpdateMemberAsync(Ledger, Other, LedgerRole.Editor, null, Me));
+        Assert.Equal("invalid_input", input.Code);
+    }
+
+    [Theory]
+    [InlineData(false, "personId")]
+    [InlineData(true, null)]
+    public async Task OnlySinglePersonInputErrorIdentifiesPersonField(bool multiple, string? field)
+    {
+        var errors = new Dictionary<string, string[]> { ["personId"] = ["入力不正です。"] };
+        if (multiple)
+            errors.Add("role", ["入力不正です。"]);
+        using var fixture = new Fixture(_ => new(HttpStatusCode.BadRequest)
+        {
+            Content = JsonContent.Create(new { type = InputProblemResponse.Type, status = 400, title = "入力不正", detail = "入力不正", errors },
+                mediaType: new("application/problem+json"))
+        });
+        var error = await Assert.ThrowsAsync<ParticipantRequestException>(() =>
+            fixture.Api.UpdateMemberAsync(Ledger, Other, LedgerRole.Editor, Guid.NewGuid(), Me));
+        Assert.Equal("invalid_input", error.Code);
+        Assert.Equal(field, error.Field);
+        Assert.Single(fixture.Requests);
+    }
+
+    [Theory]
     [InlineData(403, "Editor")]
     [InlineData(404, null)]
     [InlineData(404, "Admin")]

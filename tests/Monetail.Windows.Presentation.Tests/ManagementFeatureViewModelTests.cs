@@ -721,9 +721,143 @@ public sealed class ManagementFeatureViewModelTests
     }
 
     [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public async Task ParticipantMissingPersonRefreshesPeopleOnlyAndRetainsOriginalInput(bool failFirstRead)
+    {
+        var member = new MemberInfo(Guid.NewGuid(), "参加者", LedgerRole.Viewer, null, null, null, DateTimeOffset.UtcNow, Guid.NewGuid());
+        var missing = new MemberPersonCandidate(Guid.NewGuid(), "消えた人物", true);
+        var assigned = new MemberPersonCandidate(Guid.NewGuid(), "別の参加者の人物", false);
+        var available = new MemberPersonCandidate(Guid.NewGuid(), "選び直せる人物", true);
+        var fail = failFirstRead;
+        using var fixture = new ManagementTestContext(request =>
+        {
+            if (request.Method == HttpMethod.Patch)
+                return MemberInputProblem("personId");
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/edit", StringComparison.Ordinal))
+                return Json(new MemberEditInfo(member, [missing, assigned]));
+            Assert.EndsWith("/people", path);
+            if (fail)
+            {
+                fail = false;
+                return StoreUnavailable();
+            }
+            return Json(new PeopleInfo([
+                new(assigned.PersonId, assigned.Name, null, null, 0, Guid.NewGuid()),
+                new(available.PersonId, available.Name, null, null, 1, Guid.NewGuid())
+            ], null, LedgerRole.Admin, Guid.NewGuid()));
+        });
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+        await model.EditCommand.ExecuteAsync(member);
+        model.Role = "Editor";
+        model.SelectedPerson = model.PersonChoices.Single(person => person.PersonId == missing.PersonId);
+        Assert.False(await model.SaveEditorAsync());
+        Assert.Equal("Editor", model.Role);
+        Assert.Equal(member.Revision, model.Editing!.Member.Revision);
+        Assert.Equal(missing.PersonId, model.SelectedPerson!.PersonId);
+        Assert.Contains("存在しません", model.PersonError);
+        Assert.False(model.CanSave);
+        if (failFirstRead)
+        {
+            Assert.True(model.CanRetryPersonChoices);
+            Assert.Equal("再試行", model.PrimaryText);
+            Assert.NotNull(model.EditorError);
+            await model.RetryPersonChoicesAsync();
+        }
+        Assert.False(model.CanRetryPersonChoices);
+        Assert.Null(model.EditorError);
+        Assert.Equal("Editor", model.Role);
+        Assert.Equal(member.Revision, model.Editing!.Member.Revision);
+        Assert.Equal(missing.PersonId, model.SelectedPerson!.PersonId);
+        Assert.False(model.SelectedPerson.IsSelectable);
+        Assert.False(model.PersonChoices.Single(choice => choice.PersonId == assigned.PersonId).IsSelectable);
+        Assert.False(model.CanSave);
+        model.SelectedPerson = model.PersonChoices.Single(choice => choice.PersonId == available.PersonId);
+        Assert.True(model.CanSave);
+        Assert.Single(fixture.Requests.Where(row => row.Method == HttpMethod.Patch));
+        Assert.Equal(failFirstRead ? 4 : 3, fixture.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData("multiple", true)]
+    [InlineData("role", true)]
+    [InlineData("personId", false)]
+    public async Task ParticipantInputErrorCannotAssumePersonMissingForOtherFieldsOrNullPerson(string kind, bool assign)
+    {
+        var member = new MemberInfo(Guid.NewGuid(), "参加者", LedgerRole.Viewer, null, null, null, DateTimeOffset.UtcNow, Guid.NewGuid());
+        var candidate = new MemberPersonCandidate(Guid.NewGuid(), "人物", true);
+        using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Patch
+            ? MemberInputProblem(kind == "multiple" ? ["personId", "role"] : [kind])
+            : Json(new MemberEditInfo(member, [candidate])));
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+        await model.EditCommand.ExecuteAsync(member);
+        model.Role = "Editor";
+        if (assign)
+            model.SelectedPerson = model.PersonChoices[1];
+        Assert.False(await model.SaveEditorAsync());
+        Assert.Equal("Editor", model.Role);
+        Assert.Equal(member.Revision, model.Editing!.Member.Revision);
+        Assert.Equal(assign ? candidate.PersonId : (Guid?)null, model.SelectedPerson!.PersonId);
+        Assert.Null(model.PersonError);
+        Assert.NotNull(model.EditorError);
+        Assert.False(model.CanRetryPersonChoices);
+        Assert.True(model.CanSave);
+        Assert.Equal(2, fixture.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public async Task ParticipantImpossibleSelfProblemRetainsEditorAndAllowsManualRetry(bool exclude)
+    {
+        var member = new MemberInfo(Guid.NewGuid(), "参加者", LedgerRole.Viewer, null, null, null, DateTimeOffset.UtcNow, Guid.NewGuid());
+        var code = exclude ? "self_exclusion" : "self_role_change";
+        using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
+            ? Json(new MemberEditInfo(member, []))
+            : new(HttpStatusCode.Forbidden)
+            {
+                Content = JsonContent.Create(new
+                {
+                    type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#" + code,
+                    status = 403,
+                    title = "禁止",
+                    detail = "非公開"
+                }, mediaType: new("application/problem+json"))
+            });
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+        await (exclude ? model.ExcludeCommand.ExecuteAsync(member) : model.EditCommand.ExecuteAsync(member));
+        model.Role = "Editor";
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            Assert.False(await model.SaveEditorAsync());
+            Assert.Equal(member.Revision, model.Editing!.Member.Revision);
+            Assert.Equal("Editor", model.Role);
+            Assert.Equal(exclude, model.IsExcluding);
+            Assert.Null(model.Latest);
+            Assert.NotNull(model.EditorError);
+            Assert.True(model.CanSave);
+        }
+        Assert.Equal(0, fixture.PermissionReads);
+        var writes = fixture.Requests.Where(row => row.Method != HttpMethod.Get).ToArray();
+        Assert.Equal(2, writes.Length);
+        Assert.Equal(writes[0], writes[1]);
+    }
+
+    private static HttpResponseMessage MemberInputProblem(params string[] fields) => new(HttpStatusCode.BadRequest)
+    {
+        Content = JsonContent.Create(new
+        {
+            type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input",
+            status = 400, title = "入力不正", detail = "非公開",
+            errors = fields.ToDictionary(field => field, _ => new[] { "非公開" })
+        }, mediaType: new("application/problem+json"))
+    };
+
+    [Theory]
     [InlineData("adopt", false)] [InlineData("adopt", true)]
     [InlineData("assignment", false)] [InlineData("assignment", true)]
     [InlineData("retry", false)] [InlineData("retry", true)]
+    [InlineData("missing", false)] [InlineData("missing", true)]
+    [InlineData("missingRetry", false)] [InlineData("missingRetry", true)]
     public async Task ParticipantOldRefreshCannotChangeReplacementEditor(string operation, bool failed)
     {
         var member = new MemberInfo(Guid.NewGuid(), "元参加者", LedgerRole.Viewer, null, null, null, DateTimeOffset.UtcNow, Guid.NewGuid());
@@ -733,23 +867,27 @@ public sealed class ManagementFeatureViewModelTests
         MembersInfo? members = null;
         ParticipantsManagementViewModel? model = null;
         var reads = 0;
+        var missing = operation is "missing" or "missingRetry";
+        var retry = operation is "retry" or "missingRetry";
         using var fixture = new ManagementTestContext(request =>
         {
             if (request.Method == HttpMethod.Patch)
-                return operation == "adopt" ? RevisionProblem(latest) : new(HttpStatusCode.Conflict)
+                return operation == "adopt" ? RevisionProblem(latest) : missing ? MemberInputProblem("personId") : new(HttpStatusCode.Conflict)
                 {
                     Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#person_already_assigned","title":"競合","status":409,"detail":"内部の文言","field":"personId"}""", System.Text.Encoding.UTF8, "application/problem+json")
                 };
             if (request.RequestUri!.AbsolutePath.EndsWith("/edit", StringComparison.Ordinal))
                 return Json(new MemberEditInfo(member, [choice]));
-            Assert.EndsWith("/members", request.RequestUri.AbsolutePath);
-            if (++reads == 1 && operation == "retry")
+            Assert.EndsWith(missing ? "/people" : "/members", request.RequestUri.AbsolutePath);
+            if (++reads == 1 && retry)
                 return StoreUnavailable();
 
             // 応答受信前に旧画面を破棄。ネットワークへ再入しない除外ダイアログを開く。
             model!.CloseEditor();
             Assert.True(model.ExcludeCommand.ExecuteAsync(replacement).IsCompletedSuccessfully);
-            return failed ? StoreUnavailable() : Json(members!);
+            return failed ? StoreUnavailable() : missing
+                ? Json(new PeopleInfo([], null, LedgerRole.Admin, Guid.NewGuid()))
+                : Json(members!);
         });
         var actor = member with { AccountId = fixture.Context.AccountId, Role = LedgerRole.Admin };
         members = new([actor, member, replacement], actor.AccountId, actor.Role);
@@ -762,7 +900,7 @@ public sealed class ManagementFeatureViewModelTests
         Assert.False(await model.SaveEditorAsync());
         if (operation == "adopt")
             await model.AdoptLatestCommand.ExecuteAsync(null);
-        else if (operation == "retry")
+        else if (retry)
         {
             Assert.True(model.CanRetryPersonChoices);
             await model.RetryPersonChoicesAsync();
@@ -776,7 +914,7 @@ public sealed class ManagementFeatureViewModelTests
         Assert.False(model.CanRetryPersonChoices);
         Assert.True(model.CanSave);
         Assert.Single(fixture.Requests.Where(row => row.Method == HttpMethod.Patch));
-        Assert.Equal(operation == "retry" ? 2 : 1, reads);
+        Assert.Equal(retry ? 2 : 1, reads);
     }
 
     [Fact]
