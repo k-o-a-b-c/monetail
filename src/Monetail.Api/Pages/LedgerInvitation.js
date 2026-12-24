@@ -13,9 +13,18 @@ function loginAction() {
 }
 function save() { sessionStorage.setItem(key, JSON.stringify(state)); }
 function saveWithoutToken() {
-    const next = { pending: state.pending };
-    sessionStorage.setItem(key, JSON.stringify(next));
-    state = next;
+    // 利用不能が確定したトークンは、保存の成否に関係なく使用しない。
+    state = { pending: state.pending };
+    try {
+        save();
+        return true;
+    } catch {
+        // 古いトークンを残さないようにし、可能ならトークンなしの結果不明記録だけを保存する。
+        try { sessionStorage.removeItem(key); } catch { /* 保存先が利用できない。 */ }
+        try { save(); } catch { /* 記録の復元は保証できない。 */ }
+        stopStorage();
+        return false;
+    }
 }
 const problemBase = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#";
 const unavailableMessages = {
@@ -73,7 +82,7 @@ async function unavailable(response) {
     }
 }
 function showUnavailable(code) {
-    clear();
+    if (!clear()) return;
     buttons();
     el("back").hidden = true;
     message(unavailableMessages[code]);
@@ -91,14 +100,35 @@ function validPreview(result) {
     return validUuid(result.ledgerId) && validName(result.ledgerName) &&
         window.AuthPasskeys.isUtcDateTime(result.expiresAtUtc);
 }
-function clear() {
-    sessionStorage.removeItem(key);
+function discardMemory() {
     state = null;
     preview = null;
     previewAccount = null;
     el("ledger-name").textContent = "";
 }
-function complete() { clear(); buttons(); message("家計簿に参加しました。Windows版で家計簿を開いてください。"); }
+function stopStorage() {
+    discardMemory();
+    buttons();
+    el("back").hidden = true;
+    message("招待情報を一時保存・復元できません。参加処理を中止しました。");
+}
+function clear() {
+    discardMemory();
+    try {
+        sessionStorage.removeItem(key);
+        return true;
+    } catch {
+        // 削除できない場合も、上書きできれば旧記録を復元させない。
+        try { sessionStorage.setItem(key, "null"); } catch { /* 保存先が利用できない。 */ }
+        stopStorage();
+        return false;
+    }
+}
+function complete() {
+    if (!clear()) return;
+    buttons();
+    message("家計簿に参加しました。Windows版で家計簿を開いてください。");
+}
 function unknown() { buttons("check"); message("参加できたか確認できませんでした。"); }
 async function me() {
     let user;
@@ -112,7 +142,7 @@ async function me() {
     }
     el("back").textContent = "ログイン情報に戻る";
     if (state.pending && !same(user.authUserId, state.pending.accountId)) {
-        clear();
+        if (!clear()) return null;
         buttons();
         el("back").textContent = "アカウント設定に戻る";
         message("元の操作と異なるアカウントです。元の操作を終了しました。");
@@ -145,7 +175,11 @@ async function showPreview() {
     const result = await readJson(response, "application/json");
     if (!validPreview(result) || !["valid", "already_member"].includes(result.status)) throw new Error();
     previewAccount = viewer.authUserId; preview = result; el("ledger-name").textContent = result.ledgerName;
-    if (result.status === "already_member") { clear(); buttons(); message("この家計簿には参加済みです。"); }
+    if (result.status === "already_member") {
+        if (!clear()) return;
+        buttons();
+        message("この家計簿には参加済みです。");
+    }
     else { buttons("accept"); message(`「${result.ledgerName}」に参加しますか？`); }
 }
 async function accept() {
@@ -154,7 +188,7 @@ async function accept() {
     if (!same(user.authUserId, previewAccount)) { buttons(); message("確認時と異なるアカウントです。招待を開き直してください。"); return; }
     // 保存できた場合だけ送信する。応答より先に結果不明を記録し、再読込でも自動再送しない。
     state.pending = { accountId: user.authUserId, ledgerId: preview.ledgerId };
-    try { save(); } catch { buttons(); message("一時保存できないため参加処理を進められません。"); return; }
+    try { save(); } catch { stopStorage(); return; }
     unknown();
     await sendAccept(false);
 }
@@ -168,10 +202,7 @@ async function sendAccept(recovering) {
     const unavailableCode = await unavailable(response);
     if (unavailableCode) {
         if (!recovering) showUnavailable(unavailableCode);
-        else {
-            saveWithoutToken();
-            return true;
-        }
+        else return saveWithoutToken();
         return false;
     }
     if (response.status !== 200) return false;
@@ -192,7 +223,7 @@ async function checkMembership() {
     } else if (response.status === 404) {
         if (await readProblem(response, 404) !== problemBase + "not_found") throw new Error();
         if (state.token) return true;
-        clear();
+        if (!clear()) return false;
         buttons();
         el("back").hidden = true;
         message("家計簿に参加できませんでした。");
@@ -212,7 +243,10 @@ async function check() {
 el("preview").addEventListener("click", () => run(showPreview));
 el("accept").addEventListener("click", () => run(accept));
 el("check").addEventListener("click", () => run(check));
-el("back").addEventListener("click", () => { if (busy || state?.pending || el("back").hidden) return; try { clear(); location.assign("/auth/login"); } catch { buttons(); message("一時保存を削除できませんでした。"); } });
+el("back").addEventListener("click", () => {
+    if (busy || state?.pending || el("back").hidden) return;
+    if (clear()) location.assign("/auth/login");
+});
 // フラグメントは保存・通信に先立って除去する。結果不明の記録を別リンクで置き換えない。
 const hash = location.hash;
 history.replaceState(null, "", "/ledger-invitation");
@@ -229,5 +263,5 @@ try {
     if (!state) { buttons(); el("back").hidden = true; message("招待リンクを開き直してください。"); }
     else if (state.pending) unknown();
     else run(showPreview);
-} catch { buttons(); el("back").hidden = true; message("招待情報を一時保存・復元できません。元のリンクから開き直してください。"); }
+} catch { stopStorage(); }
 })();

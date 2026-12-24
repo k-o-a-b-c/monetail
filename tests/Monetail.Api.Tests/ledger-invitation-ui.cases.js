@@ -15,13 +15,17 @@ const confirmed409=code=>new Response(JSON.stringify(problem(code)),{status:409,
 const invalid404=()=>new Response(JSON.stringify(legacyInvalid),{status:404,headers:{'Content-Type':'application/json'}});
 const raw=(body,status=409,media='application/problem+json')=>new Response(body,{status,headers:media?{'Content-Type':media}:{}});
 const saved=p=>JSON.parse(p.storage.get(storageKey));
-async function page({storage=new Map(),hash='#token='+token,pending=false,preview='valid',fail=false,logged=true,broken=false,previewFail=false,previewCode=null,invalidPreviewBody=false,acceptStatus=200,previewReply,acceptReply,checkReplies=[],switchOnCall,failTokenRemoval=false}={}) {
+async function page({storage=new Map(),hash='#token='+token,pending=false,preview='valid',fail=false,logged=true,broken=false,previewFail=false,previewCode=null,invalidPreviewBody=false,acceptStatus=200,previewReply,acceptReply,checkReplies=[],switchOnCall,failTokenRemoval=false,failRemove=false,failWrite=false}={}) {
  const elements=new Map(),calls=[],moves=[];let who=account,checkStatus=200,expiry='2030-01-01T00:00:00Z';
  if(pending)storage.set('monetail.ledgerInvitation',JSON.stringify({token,pending:{accountId:account,ledgerId:ledger}}));
  const el=id=>{if(!elements.has(id))elements.set(id,{hidden:false,textContent:'',disabled:false,handlers:{},addEventListener(n,f){this.handlers[n]=f;}});return elements.get(id);};
  const location={hash,search:'',origin:'https://monetail.example.test',assign(v){moves.push(v);}};
  const window={};Object.defineProperty(window,'localStorage',{get(){throw Error('forbidden');}});
- const sessionStorage={getItem(k){if(broken)throw Error();return storage.get(k)||null;},setItem(k,v){if(broken||failTokenRemoval&&!JSON.parse(v).token)throw Error();storage.set(k,v);},removeItem(k){if(broken)throw Error();storage.delete(k);}};
+ const sessionStorage={
+  getItem(k){if(broken)throw Error();return storage.get(k)||null;},
+  setItem(k,v){if(broken||failWrite||failTokenRemoval&&JSON.parse(v)?.pending&&!JSON.parse(v).token){if(failTokenRemoval==='once')failTokenRemoval=false;throw Error();}storage.set(k,v);},
+  removeItem(k){if(broken||failRemove)throw Error();storage.delete(k);}
+ };
  const reply=(status,data)=>raw(JSON.stringify(data),status,'application/json');
  const ctx=vm.createContext({window,document:{getElementById:el,querySelectorAll:()=>[]},location,history:{replaceState(a,b,url){assert.equal(url,'/ledger-invitation');location.hash='';}},sessionStorage,URL,URLSearchParams,Uint8Array,TextDecoder,atob,btoa,
  async fetch(url,options={}){assert.equal(location.hash,'');assert.ok(!url.includes(token));calls.push({url,options});if(switchOnCall?.(url,calls))who=ledger;
@@ -236,8 +240,51 @@ for(const state of [
  const p=await page({hash:'',storage:new Map([[storageKey,JSON.stringify(state)]])});assert.equal(p.calls.length,0);
  assert.equal(p.el('accept').hidden,true);assert.equal(p.el('check').hidden,true);
 });
-test('利用不能確定後のトークン削除保存が失敗したら再GETせず元記録を保持',async()=>{
- const p=await page({pending:true,hash:'',acceptReply:()=>confirmed409('invitation_used'),failTokenRemoval:true});
- p.check(404);await p.click('check');assert.deepEqual(saved(p),{token,pending:{accountId:account,ledgerId:ledger}});
- assert.equal(p.calls.filter(c=>c.url.startsWith('/ledgers/')).length,1);assert.equal(p.el('check').hidden,false);
+async function assertStopped(p){
+ const count=p.calls.length;const moves=p.moves.length;
+ assert.match(p.el('message').textContent,/参加処理を中止/);
+ for(const id of ['preview','accept','check','back','invitation-login'])assert.equal(p.el(id).hidden,true,id);
+ await Promise.all([p.click('check'),p.click('check'),p.click('accept')]);
+ await p.click('preview');await p.click('back');
+ assert.equal(p.calls.length,count);assert.equal(p.moves.length,moves);
+}
+for(const [failure,removeFails] of [[true,false],['once',false],['once',true],[true,true]])test('利用不能確定後の保存失敗は参加処理を停止し旧トークンを再送しない:'+failure+'/'+removeFails,async()=>{
+ const p=await page({pending:true,hash:'',acceptReply:()=>confirmed409('invitation_used'),failTokenRemoval:failure,failRemove:removeFails});
+ p.check(404);await p.click('check');
+ assert.equal(p.calls.filter(c=>c.url.startsWith('/ledgers/')).length,1);
+ assert.equal(p.calls.filter(c=>c.url.endsWith('/accept')).length,1);
+ await assertStopped(p);
+ if(failure==='once'){
+  assert.deepEqual(saved(p),{pending:{accountId:account,ledgerId:ledger}});
+  const q=await page({storage:p.storage,hash:''});q.check(404);await q.click('check');
+  assert.deepEqual(q.calls.map(c=>c.url),['/auth/me','/ledgers/'+ledger]);
+  assert.equal(q.storage.size,0);
+ }else if(!removeFails){
+  assert.equal(p.storage.size,0);
+  const q=await page({storage:p.storage,hash:''});assert.equal(q.calls.length,0);
+ }else{
+  // 保存先の削除・上書きがともに失敗した場合は、このページでの通信停止を保証する。
+  assert.deepEqual(saved(p),{token,pending:{accountId:account,ledgerId:ledger}});
+ }
+});
+for(const [name,make,trigger] of [
+ ['初回accept成功',()=>page({failRemove:true}),p=>p.click('accept')],
+ ['初回accept利用不能',()=>page({failRemove:true,acceptReply:()=>confirmed409('invitation_used')}),p=>p.click('accept')],
+ ['結果確認成功',()=>page({pending:true,hash:'',failRemove:true}),p=>p.click('check')],
+ ['別本人確認',()=>page({pending:true,hash:'',failRemove:true}),p=>{p.account(ledger);return p.click('check');}],
+ ['preview参加済み',()=>page({preview:'already_member',failRemove:true}),async()=>{}],
+ ['preview利用不能',()=>page({previewReply:()=>confirmed409('invitation_expired'),failRemove:true}),async()=>{}],
+ ['通常離脱',()=>page({failRemove:true}),p=>p.click('back')]
+])test('確定後の記録削除失敗は通信を停止し旧記録を上書き:'+name,async()=>{
+ const p=await make();await trigger(p);await assertStopped(p);
+ assert.equal(saved(p),null);
+ const q=await page({storage:p.storage,hash:''});assert.equal(q.calls.length,0);
+});
+test('確定後の削除と上書きがともに失敗しても同じ画面から参加操作を再開しない',async()=>{
+ const p=await page({pending:true,hash:'',failRemove:true,failWrite:true});await p.click('check');
+ await assertStopped(p);assert.deepEqual(saved(p),{token,pending:{accountId:account,ledgerId:ledger}});
+});
+test('初回送信前の一時保存失敗は再操作でも通信を進めない',async()=>{
+ const p=await page({failWrite:true,hash:'',storage:new Map([[storageKey,JSON.stringify({token})]])});
+ await p.click('accept');await assertStopped(p);assert.equal(p.calls.filter(c=>c.url.endsWith('/accept')).length,0);
 });
