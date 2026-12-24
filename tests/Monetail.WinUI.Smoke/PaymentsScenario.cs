@@ -320,7 +320,7 @@ public partial class App
             if (RowConflict)
             {
                 RowConflict = false; selected = selected with { Name = "最新名", Revision = Guid.NewGuid() }; Rows[indexOf] = selected;
-                return Json(new { code = "revision_conflict", latest = selected }, HttpStatusCode.Conflict);
+                return RowRevision(selected);
             }
             if (body.GetProperty("revision").GetGuid() != selected.Revision) throw new InvalidOperationException("行更新版が最新に切り替わっていません。");
             if (request.Method == HttpMethod.Delete)

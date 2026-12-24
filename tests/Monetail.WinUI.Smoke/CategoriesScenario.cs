@@ -296,7 +296,7 @@ public partial class App
             if (RowConflict)
             {
                 RowConflict = false; selected = selected with { Name = "最新名", IncomeExpense = IncomeExpenseKind.Income, TaxCategoryCode = "ReducedFood", ValidFrom = Today, ValidTo = Today, Revision = Guid.NewGuid() }; Rows[index] = selected;
-                return Json(new { code = "revision_conflict", latest = selected }, HttpStatusCode.Conflict);
+                return RowRevision(selected);
             }
             if (body.GetProperty("revision").GetGuid() != selected.Revision) throw new InvalidOperationException("科目行版が維持/更新されていません。");
             if (request.Method == HttpMethod.Delete)

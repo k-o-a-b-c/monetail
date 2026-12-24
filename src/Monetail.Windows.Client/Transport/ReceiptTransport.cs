@@ -93,7 +93,7 @@ public sealed partial class MonetailApiClient
     {
         if (status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
         {
-            var error = ReadPeopleFailure(status, bytes, false);
+            var error = ReadPeopleFailure(status, bytes);
             return new(status, error.Code, error.Field, error.Permissions);
         }
         if (bytes.Length == 0) return new(status, null, null);

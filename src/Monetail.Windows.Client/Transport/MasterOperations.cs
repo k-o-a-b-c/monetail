@@ -201,7 +201,6 @@ public sealed partial class MonetailApiClient
             {
                 PeopleRequestException people => people.LatestPeople,
                 CategoryRequestException category => category.LatestCategories,
-                PaymentMethodRequestException payment => payment.LatestPaymentMethods,
                 _ => null
             });
             var denied = IsPermissionDenial(error);

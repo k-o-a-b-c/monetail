@@ -77,15 +77,14 @@ public sealed class PeopleClientTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ConflictsCarryTypedLatestWithoutAnotherRequest(bool order)
+    [InlineData("order")] [InlineData("patch")] [InlineData("delete")]
+    public async Task ConflictsCarryTypedLatestWithoutAnotherRequest(string operation)
     {
-        using var fixture = new Fixture(request => Json(new { code = "revision_conflict", field = (string?)null,
-            message = "合成エラー", latest = order ? (object)People : Person }, HttpStatusCode.Conflict));
-        var error = await Assert.ThrowsAsync<PeopleRequestException>(() => order
-            ? fixture.Api.SavePeopleOrderAsync(LedgerId, Guid.NewGuid(), [Person.PersonId])
-            : fixture.Api.UpdatePersonAsync(LedgerId, Person, new("入力を保持", null, null), false));
+        var order = operation == "order";
+        using var fixture = new Fixture(_ => order
+            ? Json(new { code = "revision_conflict", latest = People }, HttpStatusCode.Conflict)
+            : RecordRevisionResponse.Row(Person));
+        var error = await Assert.ThrowsAsync<PeopleRequestException>(() => Act(fixture, operation));
         Assert.Equal("revision_conflict", error.Code);
         if (order)
         {
@@ -96,6 +95,16 @@ public sealed class PeopleClientTests
         else { Assert.Equal(Person, error.LatestPerson); Assert.Null(error.LatestPeople); }
         Assert.Single(fixture.Paths);
         Assert.NotNull(fixture.Store.Current);
+    }
+
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public async Task RowRevisionBindsToTargetAndRequiresAValidRevision(bool wrongTarget)
+    {
+        var latest = wrongTarget ? Person with { PersonId = Guid.NewGuid() } : Person with { Revision = Guid.Empty };
+        using var f = new Fixture(_ => RecordRevisionResponse.Row(latest));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, "patch"));
+        Assert.Single(f.Paths);
     }
 
     [Fact]
@@ -397,6 +406,21 @@ public sealed class PeopleClientTests
             _ => throw new ArgumentOutOfRangeException(nameof(operation))
         };
         Assert.Equal(expected, Assert.Single(f.Paths));
+        Assert.NotNull(f.Store.Current);
+    }
+
+    [Theory]
+    [MemberData(nameof(RecordRevisionResponse.InvalidMasterRows), MemberType = typeof(RecordRevisionResponse))]
+    public async Task InvalidRowRevisionIsNotADefiniteRejection(string operation, string variant, int status)
+    {
+        using var f = new Fixture(_ => variant switch
+        {
+            "legacy-row" => Json(new { code = "revision_conflict", latest = Person }, HttpStatusCode.Conflict),
+            "legacy-list" => Json(new { code = "revision_conflict", latest = People }, HttpStatusCode.Conflict),
+            _ => RecordRevisionResponse.Row(Person, status, variant)
+        });
+        await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, operation));
+        Assert.Single(f.Paths);
         Assert.NotNull(f.Store.Current);
     }
 

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Monetail.Windows.Client.Tests;
@@ -14,6 +15,25 @@ internal static class RecordRevisionResponse
         ["type"] = Type, ["status"] = 409, ["title"] = "更新されています。", ["detail"] = "非公開SQL",
         ["latest"] = latest, ["extension"] = new JsonObject { ["nested"] = "ok" }
     };
+
+    internal static HttpResponseMessage Row(object? latest, int status = 409, string variant = "")
+    {
+        var problem = Body(JsonSerializer.SerializeToNode(latest, BusinessResponseJson.Options));
+        if (variant == "missing-latest") problem.Remove("latest");
+        return Create(problem, status, variant);
+    }
+
+    public static IEnumerable<object[]> InvalidMasterRows()
+    {
+        // 行操作のみが新形式、順序だけが旧形式。GET/POSTではどちらも定義されない。
+        foreach (var operation in new[] { "list", "create", "order" }) yield return [operation, "", 409];
+        foreach (var operation in new[] { "list", "create", "patch", "delete", "order" }) yield return [operation, "legacy-row", 409];
+        foreach (var operation in new[] { "list", "create", "patch", "delete" }) yield return [operation, "legacy-list", 409];
+        foreach (var status in new[] { 400, 403, 404, 422, 429, 503 }) yield return ["patch", "", status];
+        foreach (var variant in new[] { "missing-latest", "missing-title", "null-detail", "field", "errors", "permissions",
+            "status", "media", "charset", "extension-duplicate", "key-unicode", "unicode", "bom", "trailing" })
+            yield return ["delete", variant, 409];
+    }
 
     internal static HttpResponseMessage WithContent(HttpContent content, int status = 409)
     {

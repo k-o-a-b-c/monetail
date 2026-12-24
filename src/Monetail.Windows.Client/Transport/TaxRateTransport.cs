@@ -47,7 +47,7 @@ public sealed partial class MonetailApiClient
         var result = await SendResponseAsync<TaxRatesPayload>(HttpMethod.Get, $"ledgers/{ledgerId:D}/tax-rates", access,
             token, ReceiptJson.ReadAsync<TaxRatesPayload>, failure: (status, bytes) =>
             {
-                var error = ReadPeopleFailure(status, bytes, false);
+                var error = ReadPeopleFailure(status, bytes);
                 return new TaxRateRequestException(status, error.Code, error.Field, error.Permissions);
             }, problemFailure: (status, code, field) => new TaxRateRequestException(status, code, field, null), successStatus: HttpStatusCode.OK);
         if (result.Rates is null || result.Rates.Any(row => row is null ||

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Xunit;
 
@@ -6,6 +7,8 @@ namespace Monetail.Api.Tests;
 internal static class RecordRevisionAssertions
 {
     internal const string Type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#revision_conflict";
+    internal static void Check(JsonElement problem) => Check(JsonNode.Parse(problem.GetRawText())!.AsObject());
+
     internal static void Check(JsonObject problem)
     {
         Assert.Equal(Type, problem["type"]!.GetValue<string>());
