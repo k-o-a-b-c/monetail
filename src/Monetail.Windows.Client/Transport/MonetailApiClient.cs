@@ -169,7 +169,7 @@ public sealed partial class MonetailApiClient : IDisposable
                 throw new ApiConnectionException();
             // 招待の受領はWeb専用。どのWindows操作でもこの404を確定した拒否にできない。
             if (type == prefix + "invitation_invalid" ||
-                !root.TryGetProperty("type", out _) && conflictCode == "invitation_invalid")
+                string.IsNullOrWhiteSpace(type) && conflictCode == "invitation_invalid")
                 throw new ApiConnectionException();
             var invitationCode = type switch
             {

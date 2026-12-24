@@ -1000,24 +1000,40 @@ public sealed class ManagementFeatureViewModelTests
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.Forbidden, false)]
-    [InlineData(HttpStatusCode.NotFound, false)]
-    [InlineData(HttpStatusCode.TooManyRequests, false)]
-    [InlineData(HttpStatusCode.Forbidden, true)]
-    [InlineData(HttpStatusCode.NotFound, true)]
-    [InlineData(HttpStatusCode.TooManyRequests, true)]
-    public async Task MisplacedInvitationInvalidKeepsSameRequestUntilValidReplay(HttpStatusCode status, bool old)
+    [InlineData(HttpStatusCode.Forbidden, "valid")]
+    [InlineData(HttpStatusCode.NotFound, "valid")]
+    [InlineData(HttpStatusCode.TooManyRequests, "valid")]
+    [InlineData(HttpStatusCode.Forbidden, "old")]
+    [InlineData(HttpStatusCode.NotFound, "old")]
+    [InlineData(HttpStatusCode.TooManyRequests, "old")]
+    [InlineData(HttpStatusCode.Forbidden, "null")]
+    [InlineData(HttpStatusCode.NotFound, "null")]
+    [InlineData(HttpStatusCode.TooManyRequests, "null")]
+    [InlineData(HttpStatusCode.Forbidden, "number")]
+    [InlineData(HttpStatusCode.NotFound, "number")]
+    [InlineData(HttpStatusCode.TooManyRequests, "number")]
+    [InlineData(HttpStatusCode.NotFound, "empty")]
+    [InlineData(HttpStatusCode.NotFound, "whitespace")]
+    public async Task MisplacedInvitationInvalidKeepsSameRequestUntilValidReplay(HttpStatusCode status, string variant)
     {
         var writes = 0;
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
             ? Json(new LedgerInvitationsInfo([]))
-            : ++writes <= 2 ? (old
+            : ++writes <= 2 ? (variant == "old"
                 ? Json(new { code = "invitation_invalid" }, status)
                 : new(status)
                 {
                     Content = JsonContent.Create(new
                     {
-                        type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invitation_invalid",
+                        type = variant switch
+                        {
+                            "null" => (object?)null,
+                            "number" => 7,
+                            "empty" => "",
+                            "whitespace" => " ",
+                            _ => "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invitation_invalid"
+                        },
+                        code = "invitation_invalid",
                         title = "招待不明", detail = "招待を確認できません。", status = 404
                     }, mediaType: new("application/problem+json"))
                 })
