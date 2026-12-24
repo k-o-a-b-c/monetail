@@ -59,6 +59,8 @@ public partial class App
             if (WriteError is { } status)
             {
                 if (status == HttpStatusCode.UnprocessableEntity) return WriteRequestCapture.RequestConflict();
+                if (status == HttpStatusCode.BadRequest && WriteErrorCode == "master_changed")
+                    return new(status) { Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#master_changed","title":"マスタ変更","status":400,"detail":"支払方法を確認してください。","field":"toPaymentMethodId"}""", System.Text.Encoding.UTF8, "application/problem+json") };
                 if (status == HttpStatusCode.BadRequest) return new HttpResponseMessage(HttpStatusCode.BadRequest)
                 {
                     Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input","title":"入力不正","status":400,"detail":"確認してください。"}""", System.Text.Encoding.UTF8, "application/problem+json")

@@ -13,7 +13,51 @@ namespace Monetail.Windows.Client.Tests;
 public sealed partial class ReceiptsClientTests
 {
     [Theory]
+    [InlineData("paymentMethodId")]
+    [InlineData("groups[0].categoryId")]
+    [InlineData("groups[0].details[1].taxRate")]
+    [InlineData("groups[0].details[0].expenseType")]
+    [InlineData("groups[0].details[1].personIds[0]")]
+    public async Task UpdateReadsMasterChangeForOnlyItsOwnFields(string field)
+    {
+        using var f = new WriteFixture((_, _) => Task.FromResult(MasterChangedResponse.Create(field)));
+        var error = await Assert.ThrowsAsync<ReceiptRequestException>(() => Write(f, WriteRequest(ReceiptWriteOperation.Update)));
+        Assert.Equal("master_changed", error.Code); Assert.Equal(field, error.Field); Assert.Single(f.Requests);
+    }
+
+    [Theory]
+    [InlineData(ReceiptWriteOperation.Create, "paymentMethodId")]
+    [InlineData(ReceiptWriteOperation.Delete, "paymentMethodId")]
+    [InlineData(ReceiptWriteOperation.Update, "fromPaymentMethodId")]
+    [InlineData(ReceiptWriteOperation.Update, "groups[00].categoryId")]
+    [InlineData(ReceiptWriteOperation.Update, "groups[1].categoryId")]
+    [InlineData(ReceiptWriteOperation.Update, "groups[0].details[0].personIds[0]")]
+    [InlineData(ReceiptWriteOperation.Update, "groups[0].details[2].expenseType")]
+    [InlineData(ReceiptWriteOperation.Update, "name")]
+    public async Task InapplicableMasterChangePreservesOriginalRequest(ReceiptWriteOperation operation, string field)
+    {
+        using var f = new WriteFixture((_, _) => Task.FromResult(MasterChangedResponse.Create(field)));
+        var request = WriteRequest(operation);
+        await Assert.ThrowsAsync<ReceiptWriteUncertainException>(() => Write(f, request));
+        var first = Assert.Single(f.Requests);
+        await Assert.ThrowsAsync<ReceiptWriteUncertainException>(() => Write(f, request));
+        Assert.Equal(first, f.Requests[1]);
+    }
+
+    [Theory]
+    [MemberData(nameof(MasterChangedResponse.InvalidCases), MemberType = typeof(MasterChangedResponse))]
+    public async Task MalformedMasterChangeIsNotAConfirmedRefusal(string variant, int status)
+    {
+        using var f = new WriteFixture((_, _) => Task.FromResult(MasterChangedResponse.Create("paymentMethodId", variant, status)));
+        var request = WriteRequest(ReceiptWriteOperation.Update);
+        var failure = await Assert.ThrowsAsync<ReceiptWriteUncertainException>(() => Write(f, request));
+        Assert.Equal(ReceiptWriteFailureKind.InvalidResponse, failure.Kind);
+        Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
+    }
+
+    [Theory]
     [InlineData(ReceiptWriteOperation.Create, "empty")] [InlineData(ReceiptWriteOperation.Update, "legacy")]
+    [InlineData(ReceiptWriteOperation.Update, "master_changed")]
     [InlineData(ReceiptWriteOperation.Create, "master_changed")] [InlineData(ReceiptWriteOperation.Delete, "master_changed")]
     [InlineData(ReceiptWriteOperation.Create, "malformed429")]
     [InlineData(ReceiptWriteOperation.Create, "cursor")]
@@ -121,17 +165,17 @@ public sealed partial class ReceiptsClientTests
     }
 
     [Theory]
-    [InlineData(400, "invalid_input", null)] [InlineData(400, "invalid_input", "master_changed")]
-    [InlineData(403, "forbidden", null)] [InlineData(404, "not_found", null)]
-    [InlineData(429, "rate_limited", null)] [InlineData(503, "store_unavailable", null)]
-    public async Task ConfirmedErrorsKeepFieldReasonAndPermissionsWithoutBusinessRetries(int status, string code, string? reason)
+    [InlineData(400, "invalid_input")]
+    [InlineData(403, "forbidden")] [InlineData(404, "not_found")]
+    [InlineData(429, "rate_limited")] [InlineData(503, "store_unavailable")]
+    public async Task ConfirmedErrorsKeepFieldAndPermissionsWithoutBusinessRetries(int status, string code)
     {
-        using var f = new WriteFixture((_, _) => Task.FromResult(status == 400 && reason is null ? InputProblemResponse.Create("groups[0].details[1].taxRate") : status == 503 ? StoreProblemResponse.Create() : Json(status == 409 ? LedgerConflictBody(code, null) : (object)new {
-            code, field = "groups[0].details[1].taxRate", reason, message = "非公開SQL", latest = "読んではいけない", permissions = new { currentRole = "Viewer", myPersonId = Owner }
+        using var f = new WriteFixture((_, _) => Task.FromResult(status == 400 ? InputProblemResponse.Create("groups[0].details[1].taxRate") : status == 503 ? StoreProblemResponse.Create() : Json(status == 409 ? LedgerConflictBody(code, null) : (object)new {
+            code, field = "groups[0].details[1].taxRate", message = "非公開SQL", latest = "読んではいけない", permissions = new { currentRole = "Viewer", myPersonId = Owner }
         }, (HttpStatusCode)status)));
         var request = WriteRequest(ReceiptWriteOperation.Update);
         var error = await Assert.ThrowsAsync<ReceiptRequestException>(() => Write(f, request));
-        Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal(reason, error.Reason); Assert.Null(error.LatestReceipt);
+        Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Null(error.LatestReceipt);
         if (status != 409) Assert.Equal(status == 503 ? null : "groups[0].details[1].taxRate", error.Field);
         if (status is 403 or 404) { Assert.Equal(LedgerRole.Viewer, error.Permissions!.CurrentRole); Assert.Equal(Owner, error.Permissions.MyPersonId); }
         Assert.Single(f.Requests); Assert.NotNull(f.Store.Current); Assert.DoesNotContain("SQL", error.Message);

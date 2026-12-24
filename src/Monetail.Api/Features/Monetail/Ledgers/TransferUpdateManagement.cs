@@ -12,10 +12,10 @@ public sealed partial class LedgerManagementService
     {
         var owners = new HashSet<Guid>();
         bool Permission(LedgerMember member) => CanWriteRecord(member, owners);
-        async Task Access(Guid from, Guid to)
+        async Task Access(Guid from, Guid to, bool inputReference = false)
         {
-            await ReceiptPaymentAccessAsync(ledger, from, owners, actor, token);
-            await ReceiptPaymentAccessAsync(ledger, to, owners, actor, token);
+            await ReceiptPaymentAccessAsync(ledger, from, owners, actor, token, inputReference ? "fromPaymentMethodId" : null);
+            await ReceiptPaymentAccessAsync(ledger, to, owners, actor, token, inputReference ? "toPaymentMethodId" : null);
         }
         return InLedgerAsync(ledger, actor, Permission, async _ =>
         {
@@ -27,10 +27,10 @@ public sealed partial class LedgerManagementService
             var old = await context.Set<LedgerTransfer>().AsNoTracking()
                 .SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == id, token) ?? throw Missing();
             await Access(old.FromPaymentMethodId, old.ToPaymentMethodId);
-            await Access(input.FromPaymentMethodId, input.ToPaymentMethodId);
+            await Access(input.FromPaymentMethodId, input.ToPaymentMethodId, inputReference: true);
             var amount = input.ValidateValues();
             if (old.Revision != update.Revision) throw await TransferConflictAsync(ledger, id, owners, actor, token);
-            await ValidateTransferPeriodsAsync(ledger, input, token);
+            await ValidateTransferPeriodsAsync(ledger, input, token, old);
             await RequireMemberAsync(ledger, actor, Permission, token);
             var changed = old.TransactionAt != input.TransactionAt || old.Name != input.Name ||
                 old.FromPaymentMethodId != input.FromPaymentMethodId || old.ToPaymentMethodId != input.ToPaymentMethodId ||
@@ -57,8 +57,8 @@ public sealed partial class LedgerManagementService
                 if (count != 1) throw await TransferConflictAsync(ledger, id, owners, actor, token);
             }
             await Access(old.FromPaymentMethodId, old.ToPaymentMethodId);
-            await Access(input.FromPaymentMethodId, input.ToPaymentMethodId);
-            await ValidateTransferPeriodsAsync(ledger, input, token);
+            await Access(input.FromPaymentMethodId, input.ToPaymentMethodId, inputReference: true);
+            await ValidateTransferPeriodsAsync(ledger, input, token, old);
             return new object();
         }, token);
     }

@@ -37,10 +37,41 @@ public sealed partial class TransferUpdateApiTests
         var id = person ? (side == "from" ? f.Owner : f.Other) : (side == "from" ? f.Payment : f.OtherPayment);
         var table = person ? "ledger_people" : "ledger_payment_methods";
         f.App.Database.Execute($"UPDATE {table} SET valid_from='{(boundary ? "2026-11-10" : "2026-11-11")}',valid_to='2026-11-11' WHERE id='{DbUuid(id)}'"); var before = f.Snapshot();
-        if (!boundary) { Assert.Equal(side + "PaymentMethodId", InvalidInputAssertions.ReadField((await TransferUpdateError(f, path, input, 400)))); Assert.Equal(before, f.Snapshot()); return; }
+        if (!boundary)
+        {
+            input["transactionAt"] = "2026-11-10T23:59:59";
+            using var response = await f.Client.PutBusinessAsync(path, input);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+            MasterChangeAssertions.Field((await response.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonObject>())!, side + "PaymentMethodId");
+            Assert.Equal(before, f.Snapshot()); return;
+        }
         await UpdateTransfer(f, path, input); input = await TransferUpdateInput(f, path); input["transactionAt"] = "2026-11-11T23:59:59"; await UpdateTransfer(f, path, input);
         input = await TransferUpdateInput(f, path); input["transactionAt"] = "2026-11-12T00:00:00"; before = f.Snapshot();
         Assert.Equal(side + "PaymentMethodId", InvalidInputAssertions.ReadField((await TransferUpdateError(f, path, input, 400)))); Assert.Equal(before, f.Snapshot());
+    }
+
+    [Theory]
+    [InlineData("from", false)] [InlineData("to", false)] [InlineData("from", true)] [InlineData("to", true)]
+    public async Task ChangedPaymentOnSameDayIsOrdinaryInputEvenWhenItsMasterIsOutOfPeriod(string side, bool owner)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var alternative = await OwnTransferPayment(f);
+        // 新しく選ぶ口座・所有者は保存済みの反対側と共有しない。
+        var create = TransferInput(f);
+        if (owner && side == "to")
+        {
+            create["fromPaymentMethodId"] = D(f.OtherPayment);
+            create["toPaymentMethodId"] = D(f.Payment);
+        }
+        var path = await CreateTransfer(f, create);
+        var input = await TransferUpdateInput(f, path);
+        var field = side + "PaymentMethodId"; input[field] = D(alternative);
+        var table = owner ? "ledger_people" : "ledger_payment_methods";
+        f.App.Database.Execute($"UPDATE {table} SET valid_to='2026-11-09' WHERE id='{DbUuid(owner ? f.Owner : alternative)}'");
+        var before = f.Snapshot();
+        Assert.Equal(field, InvalidInputAssertions.ReadField(await TransferUpdateError(f, path, input, 400)));
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]
@@ -69,7 +100,9 @@ public sealed partial class TransferUpdateApiTests
         var otherPerson = (await personResponse.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonObject>())!["people"]![0]!["personId"]!.GetValue<string>();
         using var paymentResponse = await f.Client.PostBusinessAsync($"/ledgers/{D(otherLedger)}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = D(otherPerson), name = "別口座" }); Assert.Equal(HttpStatusCode.Created, paymentResponse.StatusCode);
         var otherPayment = (await paymentResponse.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonObject>())!["paymentMethodId"]!.GetValue<string>();
-        input[side + "PaymentMethodId"] = D(otherPayment); var before = f.Snapshot(); Assert.Equal("not_found", (await TransferUpdateError(f, path, input, 404))["code"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
-        input[side + "PaymentMethodId"] = Guid.NewGuid().ToString("D"); await TransferUpdateError(f, path, input, 404); Assert.Equal(before, f.Snapshot());
+        var field = side + "PaymentMethodId"; input[field] = D(otherPayment); var before = f.Snapshot();
+        var foreign = await TransferUpdateError(f, path, input, 400); Assert.Equal(field, InvalidInputAssertions.ReadField(foreign));
+        input[field] = Guid.NewGuid().ToString("D"); var missing = await TransferUpdateError(f, path, input, 400);
+        Assert.Equal(foreign.ToJsonString(), missing.ToJsonString()); Assert.Equal(before, f.Snapshot());
     }
 }

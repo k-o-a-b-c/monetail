@@ -19,6 +19,7 @@ public sealed partial class ReceiptWriteApiTests
     {
         await using var f = await RecordApiFixture.Create(); var id = await f.CreateReceipt(f.Input());
         var input = mode == "POST" ? f.Input() : f.Update(await f.Get(id));
+        if (mode == "same") input["transactionAt"] = "2026-11-10T23:59:59";
         if (mode == "date") input["transactionAt"] = "2026-11-11T12:34:56";
         var payment = f.Payment; var person = kind == "person" ? f.Other : f.Owner; var category = f.Category;
         if (mode == "value")
@@ -46,9 +47,14 @@ public sealed partial class ReceiptWriteApiTests
         var before = f.Snapshot(); var error = (await f.Call(mode == "POST" ? "POST" : "PUT", input, 400, mode == "POST" ? "" : "/" + id))!;
         if (mode == "same")
         {
-            Assert.Equal("invalid_input", error["code"]!.GetValue<string>());
-            Assert.NotNull(error["field"]);
-            Assert.Equal("master_changed", error["reason"]!.GetValue<string>());
+            var field = kind switch
+            {
+                "tax" => "groups[0].details[0].taxRate", "category" => "groups[0].categoryId",
+                "expense" => "groups[0].details[0].expenseType",
+                "person" => $"groups[0].details[0].personIds[{Line(input)["personIds"]!.AsArray().Select(x => x!.GetValue<string>()).ToList().IndexOf(D(person))}]",
+                _ => "paymentMethodId"
+            };
+            MasterChangeAssertions.Field(error, field);
         }
         else
             Assert.NotNull(InvalidInputAssertions.ReadField(error));
@@ -82,10 +88,9 @@ public sealed partial class ReceiptWriteApiTests
             Assert.Equal("groups[0].details[1].taxRate", InvalidInputAssertions.ReadField(error));
         else
         {
-            Assert.Equal("groups[0].details[1].taxRate", error["field"]!.GetValue<string>());
-            Assert.Equal("master_changed", error["reason"]!.GetValue<string>());
+            MasterChangeAssertions.Field(error, "groups[0].details[1].taxRate");
         }
-        Assert.Equal("取引日に適用される税率を選択してください。", error[changeTax ? "detail" : "message"]!.GetValue<string>());
+        Assert.Equal("取引日に適用される税率を選択してください。", error["detail"]!.GetValue<string>());
         Assert.Equal(before, f.Snapshot());
     }
 
@@ -154,13 +159,21 @@ public sealed partial class ReceiptWriteApiTests
         Assert.Equal(before, f.Snapshot());
     }
 
-    [Fact]
-    public async Task MasterChangeAfterBusinessWritesIsRevalidatedBeforeCommit()
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public async Task MasterChangeAfterBusinessWritesIsRevalidatedBeforeCommit(bool update)
     {
         await using var f = await RecordApiFixture.Create();
-        f.App.Database.Execute("CREATE TRIGGER change_rates AFTER INSERT ON operation_requests WHEN NEW.operation_type='receipt.create' BEGIN DELETE FROM tax_rate_history; END");
-        var before = f.Snapshot(); var error = (await f.Call("POST", f.Input(), 400))!;
-        Assert.False(error.ContainsKey("reason")); Assert.Equal(before, f.Snapshot());
+        var id = update ? await f.CreateReceipt(f.Input()) : null;
+        var input = id is null ? f.Input() : f.Update(await f.Get(id));
+        input["memo"] = "未確定";
+        var operation = update ? "receipt.update" : "receipt.create";
+        f.App.Database.Execute($"CREATE TRIGGER change_rates AFTER INSERT ON operation_requests WHEN NEW.operation_type='{operation}' BEGIN DELETE FROM tax_rate_history; END");
+        var before = f.Snapshot(); var error = (await f.Call(update ? "PUT" : "POST", input, 400, id is null ? "" : "/" + id))!;
+        const string field = "groups[0].details[0].taxRate";
+        if (update) MasterChangeAssertions.Field(error, field);
+        else Assert.Equal(field, InvalidInputAssertions.ReadField(error));
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Fact]
@@ -317,7 +330,7 @@ public sealed partial class ReceiptWriteApiTests
     }
 
     [Fact]
-    public async Task ActualForeignLedgerReferencesAndReceiptScopeReturn404WithoutLeakingRows()
+    public async Task ForeignLedgerInputReferencesAreInvalidWithoutExposingReceiptScope()
     {
         await using var f = await RecordApiFixture.Create(); var id = await f.CreateReceipt(f.Input());
         async Task<JsonObject> Post(string path, object body)
@@ -335,7 +348,9 @@ public sealed partial class ReceiptWriteApiTests
             if (kind == "payment") input["paymentMethodId"] = D(payment);
             else if (kind == "category") Group(input)["categoryId"] = D(category);
             else Line(input)["personIds"] = new JsonArray(D(person));
-            var before = f.Snapshot(); await f.Call("POST", input, 404); Assert.Equal(before, f.Snapshot());
+            var before = f.Snapshot(); var error = await f.Call("POST", input, 400);
+            Assert.Equal(kind switch { "payment" => "paymentMethodId", "category" => "groups[0].categoryId", _ => "groups[0].details[0].personIds[0]" }, InvalidInputAssertions.ReadField(error));
+            Assert.Equal(before, f.Snapshot());
         }
         using var get = await f.Client.GetAsync($"/ledgers/{D(ledger)}/receipts/{id}"); Assert.Equal(HttpStatusCode.NotFound, get.StatusCode);
     }

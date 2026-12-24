@@ -381,7 +381,11 @@ public sealed partial class ReceiptWriteApiTests
         else if (kind == "category") Group(input)["categoryId"] = Guid.NewGuid().ToString("D");
         else if (kind == "payment") input["paymentMethodId"] = Guid.NewGuid().ToString("D");
         else if (kind == "person") Line(input)["personIds"] = new JsonArray(Guid.NewGuid().ToString("D"));
-        var before = f.Snapshot(); await f.Call("PUT", input, 404, "/" + (kind == "receipt" ? Guid.NewGuid().ToString("D") : first)); Assert.Equal(before, f.Snapshot());
+        var before = f.Snapshot();
+        var field = kind switch { "category" => "groups[0].categoryId", "payment" => "paymentMethodId", "person" => "groups[0].details[0].personIds[0]", _ => null };
+        var error = await f.Call("PUT", input, field is null ? 404 : 400, "/" + (kind == "receipt" ? Guid.NewGuid().ToString("D") : first));
+        if (field is not null) Assert.Equal(field, InvalidInputAssertions.ReadField(error));
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]

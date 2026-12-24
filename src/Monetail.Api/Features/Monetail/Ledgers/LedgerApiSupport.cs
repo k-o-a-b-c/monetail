@@ -14,18 +14,15 @@ namespace Monetail.Api.Features.Monetail.Ledgers;
 
 /// <summary>利用者へ公開できる業務エラーだけをHTTP境界へ渡す。</summary>
 public sealed class LedgerApiFault(int status, string code, string message, string? fieldName = null, object? latest = null,
-    LedgerPermissions? permissions = null, string? reason = null)
+    LedgerPermissions? permissions = null)
     : Exception(message)
 {
     public int Status { get; } = status;
     internal string Code => code;
     internal string? FieldName => fieldName;
-    internal bool HasReason => reason is not null;
     public bool HasLatest => latest is not null;
     public LedgerPermissions? Permissions { get; private set; } = permissions;
-    public object Body => reason is null
-        ? new { code, message = Message, field = fieldName, latest, permissions = Permissions }
-        : (object)new { code, message = Message, field = fieldName, latest, permissions = Permissions, reason };
+    public object Body => new { code, message = Message, field = fieldName, latest, permissions = Permissions };
     public LedgerApiFault WithPermissions(LedgerPermissions current)
     {
         Permissions = current;
@@ -42,13 +39,13 @@ public sealed class LedgerApiFilter(ILogger<LedgerApiFilter> logger) : IEndpoint
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next)
     {
         try { return await next(invocation); }
-        catch (LedgerApiFault error) when (error.Status == 400 && error.Code == "invalid_input" && !error.HasReason)
+        catch (LedgerApiFault error) when (error.Status == 400 && error.Code == "invalid_input")
         {
             return BusinessErrors.Input(error);
         }
-        catch (LedgerApiFault error) when (error.Status == 400 && error.Code == "invalid_cursor")
+        catch (LedgerApiFault error) when (error.Status == 400 && error.Code is "invalid_cursor" or "master_changed")
         {
-            return BusinessErrors.InvalidCursor(error);
+            return BusinessErrors.FieldProblem(error);
         }
         catch (LedgerApiFault error) when (error.Status == 422 && error.Code == "request_conflict") { return BusinessErrors.RequestConflict(); }
         catch (LedgerApiFault error) when (error.Status == 409 && error.Code is "duplicate_name" or "created_result_deleted" or "referenced" or "period_conflict" or "category_income_expense_conflict")
@@ -79,9 +76,9 @@ internal static class BusinessErrors
             : Results.Problem(statusCode: StatusCodes.Status400BadRequest, type: type, title: title, detail: error.Message);
     }
 
-    internal static IResult InvalidCursor(LedgerApiFault error) =>
-        Results.Problem(statusCode: StatusCodes.Status400BadRequest, type: TypePrefix + "invalid_cursor",
-            title: "続きの取得位置を確認できません。", detail: error.Message,
+    internal static IResult FieldProblem(LedgerApiFault error) =>
+        Results.Problem(statusCode: StatusCodes.Status400BadRequest, type: TypePrefix + error.Code,
+            title: error.Code == "invalid_cursor" ? "続きの取得位置を確認できません。" : "参照しているマスタが変更されています。", detail: error.Message,
             extensions: new Dictionary<string, object?> { ["field"] = error.FieldName });
 
     internal static IResult StoreUnavailable() =>

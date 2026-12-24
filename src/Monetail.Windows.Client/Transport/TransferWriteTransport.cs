@@ -84,7 +84,8 @@ public sealed partial class MonetailApiClient
     private static async Task<Exception> ReadTransferWriteFailureAsync(HttpResponseMessage response, HttpMethod method, Guid? transferId, CancellationToken token)
     {
         var bytes = await ReadBoundedAsync(response.Content, token);
-        if (ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers, method) is { } problem)
+        if (ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers, method,
+            acceptsMasterField: method == HttpMethod.Put ? static field => field is "fromPaymentMethodId" or "toPaymentMethodId" : null) is { } problem)
             return new TransferRequestException(response.StatusCode, problem.Code, problem.Field);
         if (response.StatusCode == HttpStatusCode.Conflict)
         {

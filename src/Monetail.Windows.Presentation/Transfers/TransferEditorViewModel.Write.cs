@@ -1,5 +1,6 @@
 using Monetail.Windows.Authentication;
 using System.Net;
+using Monetail.Windows.Presentation.Records;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transfers;
 using Monetail.Windows.Client.Transport;
@@ -7,7 +8,7 @@ using Monetail.Windows.Client.Transport;
 namespace Monetail.Windows.Presentation.Transfers;
 
 public sealed record TransferWriteCompletion(TransferWriteRequest Request, TransferSnapshot? Snapshot, Guid? SavedId);
-public readonly record struct TransferWriteResult(TransferWriteCompletion? Completion = null, string? Field = null, bool OfferLatest = false);
+public readonly record struct TransferWriteResult(TransferWriteCompletion? Completion = null, string? Field = null, bool OfferLatest = false, bool RefreshMasters = false);
 
 public sealed partial class TransferEditorViewModel
 {
@@ -122,6 +123,13 @@ public sealed partial class TransferEditorViewModel
 
         if (!wasUnknown)
             ClearPendingWrite();
+        if (error.Code == "master_changed")
+        {
+            NeedsChangedMasterRecovery = true;
+            recovery.State = RecordEditorRecovery.Phase.Failed;
+            ShowNotice("参照している支払方法または人物が変更されました。入力を保持してマスタを再取得します。", TransferNoticeLevel.Warning);
+            return new(Field: error.Field, RefreshMasters: true);
+        }
         var message = error.StatusCode switch
         {
             HttpStatusCode.TooManyRequests => "操作回数の上限に達しました。",

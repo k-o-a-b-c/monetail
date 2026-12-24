@@ -79,6 +79,12 @@ public sealed partial class TransferEditorPage
             await RetryMastersAsync();
             return false;
         }
+        if (result.RefreshMasters)
+        {
+            await RetryMastersAsync();
+            if (!ReferenceEquals(model, ViewModel) || model.RecoveryBlocked)
+                return false;
+        }
         if (!TransferFrozen && result.Field is not null)
             FocusField(result.Field);
         if (result.OfferLatest)

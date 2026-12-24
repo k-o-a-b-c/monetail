@@ -12,6 +12,43 @@ namespace Monetail.Windows.Client.Tests;
 public sealed partial class TransfersClientTests
 {
     [Theory]
+    [InlineData("fromPaymentMethodId")]
+    [InlineData("toPaymentMethodId")]
+    public async Task UpdateReadsMasterChangeForOnlyItsOwnFields(string field)
+    {
+        using var f = new TransferWriteFixture((_, _) => Task.FromResult(MasterChangedResponse.Create(field)));
+        var error = await Assert.ThrowsAsync<TransferRequestException>(() => TransferWrite(f, TransferRequest(TransferWriteOperation.Update)));
+        Assert.Equal("master_changed", error.Code); Assert.Equal(field, error.Field); Assert.Single(f.Requests);
+    }
+
+    [Theory]
+    [InlineData(TransferWriteOperation.Create, "fromPaymentMethodId")]
+    [InlineData(TransferWriteOperation.Delete, "fromPaymentMethodId")]
+    [InlineData(TransferWriteOperation.Update, "groups[0].categoryId")]
+    [InlineData(TransferWriteOperation.Update, "paymentMethodId")]
+    [InlineData(TransferWriteOperation.Update, "name")]
+    public async Task InapplicableMasterChangePreservesOriginalRequest(TransferWriteOperation operation, string field)
+    {
+        using var f = new TransferWriteFixture((_, _) => Task.FromResult(MasterChangedResponse.Create(field)));
+        var request = TransferRequest(operation);
+        await Assert.ThrowsAsync<TransferWriteUncertainException>(() => TransferWrite(f, request));
+        var first = Assert.Single(f.Requests);
+        await Assert.ThrowsAsync<TransferWriteUncertainException>(() => TransferWrite(f, request));
+        Assert.Equal(first, f.Requests[1]);
+    }
+
+    [Theory]
+    [MemberData(nameof(MasterChangedResponse.InvalidCases), MemberType = typeof(MasterChangedResponse))]
+    public async Task MalformedMasterChangeIsNotAConfirmedRefusal(string variant, int status)
+    {
+        using var f = new TransferWriteFixture((_, _) => Task.FromResult(MasterChangedResponse.Create("fromPaymentMethodId", variant, status)));
+        var request = TransferRequest(TransferWriteOperation.Update);
+        var failure = await Assert.ThrowsAsync<TransferWriteUncertainException>(() => TransferWrite(f, request));
+        Assert.Equal(TransferWriteFailureKind.InvalidResponse, failure.Kind);
+        Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
+    }
+
+    [Theory]
     [InlineData(TransferWriteOperation.Create, "empty")] [InlineData(TransferWriteOperation.Update, "legacy")]
     [InlineData(TransferWriteOperation.Update, "master_changed")]
     [InlineData(TransferWriteOperation.Create, "malformed429")]

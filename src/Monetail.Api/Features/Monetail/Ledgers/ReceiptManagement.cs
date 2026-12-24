@@ -37,7 +37,7 @@ public sealed partial class LedgerManagementService
             if (replay is not null) return new ReceiptWriteResult(id is null ? 201 : 204, replay.ResultId);
             var old = id is null ? null : await ReceiptGraphAsync(ledger, id.Value, token);
             if (old is not null) await ReceiptPaymentAccessAsync(ledger, old.Root.PaymentMethodId, owners, actor, token);
-            await ReceiptPaymentAccessAsync(ledger, input.PaymentMethodId, owners, actor, token);
+            await ReceiptPaymentAccessAsync(ledger, input.PaymentMethodId, owners, actor, token, "paymentMethodId");
             input.ValidateSavedText();
             var calculation = input.ToCalculationInput();
             ParsedReceipt parsed;
@@ -105,7 +105,7 @@ public sealed partial class LedgerManagementService
                 await context.SaveChangesAsync(token);
             }
             // 記録INSERTのトリガー等を含め、確定前にも最新マスタ・本人対応を照合する。
-            await ReceiptPaymentAccessAsync(ledger, input.PaymentMethodId, owners, actor, token);
+            await ReceiptPaymentAccessAsync(ledger, input.PaymentMethodId, owners, actor, token, "paymentMethodId");
             await ValidateReceiptMastersAsync(ledger, input, old, parsed, calculate: false, token);
             return new ReceiptWriteResult(id is null ? 201 : 204, key);
         }, token);
@@ -135,9 +135,12 @@ public sealed partial class LedgerManagementService
         }, token);
     }
 
-    private async Task ReceiptPaymentAccessAsync(Guid ledger, Guid payment, HashSet<Guid> owners, CurrentSession actor, CancellationToken token)
+    private static LedgerApiFault MissingInputReference(string field) => LedgerPayload.Bad("この家計簿のマスタを指定してください。", field);
+
+    private async Task ReceiptPaymentAccessAsync(Guid ledger, Guid payment, HashSet<Guid> owners, CurrentSession actor, CancellationToken token, string? inputField = null)
     {
-        var row = await context.Set<LedgerPaymentMethod>().AsNoTracking().SingleOrDefaultAsync(p => p.LedgerId == ledger && p.Id == payment, token) ?? throw Missing();
+        var row = await context.Set<LedgerPaymentMethod>().AsNoTracking().SingleOrDefaultAsync(p => p.LedgerId == ledger && p.Id == payment, token)
+            ?? throw (inputField is null ? Missing() : MissingInputReference(inputField));
         owners.Add(row.OwnerPersonId);
         await RequireMemberAsync(ledger, actor, member => CanWriteRecord(member, owners), token);
     }

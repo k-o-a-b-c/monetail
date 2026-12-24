@@ -15,14 +15,13 @@ public sealed record ReceiptDetailInfo(Guid DetailId, int DisplayOrder, string N
 public sealed record ReceiptSuggestionsInfo(string[] Suggestions, bool HasMore);
 public sealed record ReceiptAutofillInfo(Guid? PaymentMethodId, TaxInclusionMode? TaxInclusionMode, TaxRoundingMode? TaxRoundingMode, string? ShopLocation);
 
-public sealed class ReceiptRequestException(HttpStatusCode status, string? code, string? field, PeoplePermissions? permissions = null, string? reason = null, ReceiptInfo? latestReceipt = null)
+public sealed class ReceiptRequestException(HttpStatusCode status, string? code, string? field, PeoplePermissions? permissions = null, ReceiptInfo? latestReceipt = null)
     : DefiniteApiResponseException("レシートの操作を完了できませんでした。")
 {
     public HttpStatusCode StatusCode { get; } = status;
     public string? Code { get; } = code;
     public string? Field { get; } = field;
     public PeoplePermissions? Permissions { get; } = permissions;
-    public string? Reason { get; } = reason;
     public ReceiptInfo? LatestReceipt { get; } = latestReceipt;
 }
 
@@ -99,7 +98,6 @@ public sealed partial class MonetailApiClient
         }
         if (bytes.Length == 0) return new(status, null, null);
         using var json = Parse(bytes);
-        return new(status, String(json.RootElement, "code"), String(json.RootElement, "field"),
-            reason: status == HttpStatusCode.BadRequest ? String(json.RootElement, "reason") : null);
+        return new(status, String(json.RootElement, "code"), String(json.RootElement, "field"));
     }
 }
