@@ -24,7 +24,10 @@ public sealed partial class TransferAutofillApiTests
     private static async Task<JsonObject> TransferAutofill(RecordApiFixture f, string? query = null, int status = 200, HttpClient? client = null, string? ledger = null)
     {
         using var response = await (client ?? f.Client).GetAsync($"/ledgers/{D(ledger ?? f.Ledger)}/transfers/autofill?" + (query ?? TransferAutofillQuery()));
-        var text = await response.Content.ReadAsStringAsync(); Assert.True((int)response.StatusCode == status, $"Expected {status}, got {(int)response.StatusCode}: {text}"); return JsonNode.Parse(text)!.AsObject();
+        var text = await response.Content.ReadAsStringAsync(); Assert.True((int)response.StatusCode == status, $"Expected {status}, got {(int)response.StatusCode}: {text}");
+        var result = JsonNode.Parse(text)!.AsObject();
+        if (status == 404) NotFoundAssertions.AssertResponse(response, result);
+        return result;
     }
     private static string TransferAutofillQuery(string name = "振替", string? date = null, string? from = null) =>
         "name=" + Uri.EscapeDataString(name) + (date is null ? "" : "&transactionDate=" + Uri.EscapeDataString(date)) + (from is null ? "" : "&fromPaymentMethodId=" + Uri.EscapeDataString(from));

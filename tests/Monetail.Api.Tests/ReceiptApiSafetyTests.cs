@@ -357,7 +357,8 @@ public sealed partial class ReceiptWriteApiTests
             Assert.Equal(kind switch { "payment" => "paymentMethodId", "category" => "groups[0].categoryId", _ => "groups[0].details[0].personIds[0]" }, InvalidInputAssertions.ReadField(error));
             Assert.Equal(before, f.Snapshot());
         }
-        using var get = await f.Client.GetAsync($"/ledgers/{D(ledger)}/receipts/{id}"); Assert.Equal(HttpStatusCode.NotFound, get.StatusCode);
+        using var get = await f.Client.GetAsync($"/ledgers/{D(ledger)}/receipts/{id}");
+        await NotFoundAssertions.AssertResponseAsync(get);
     }
 
     [Fact]

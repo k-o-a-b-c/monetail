@@ -94,6 +94,9 @@ public sealed partial class TransferUpdateApiTests
     }
     private static async Task<JsonObject> TransferUpdateError(RecordApiFixture f, string location, JsonObject input, int status, HttpClient? client = null)
     {
-        using var response = await (client ?? f.Client).PutBusinessAsync(location, input); var body = await response.Content.ReadAsStringAsync(); Assert.True((int)response.StatusCode == status, body); Assert.Null(response.Headers.Location); return JsonNode.Parse(body)!.AsObject();
+        using var response = await (client ?? f.Client).PutBusinessAsync(location, input); var body = await response.Content.ReadAsStringAsync(); Assert.True((int)response.StatusCode == status, body); Assert.Null(response.Headers.Location);
+        var result = JsonNode.Parse(body)!.AsObject();
+        if (status == 404) NotFoundAssertions.AssertResponse(response, result);
+        return result;
     }
 }

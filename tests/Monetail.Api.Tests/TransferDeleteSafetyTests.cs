@@ -32,7 +32,7 @@ public sealed partial class TransferDeleteApiTests
         if (kind == "revision")
             RecordRevisionAssertions.Check(error);
         else
-            Assert.Equal("not_found", error["code"]!.GetValue<string>());
+            NotFoundAssertions.AssertBody(error);
         Assert.False(mutation.Armed);
         Assert.Equal(before, f.Snapshot());
     }

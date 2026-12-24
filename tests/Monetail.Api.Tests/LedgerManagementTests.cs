@@ -52,6 +52,7 @@ public sealed class LedgerManagementTests
             using var response = await f.Client.SendAsync(request);
             var expected = !member ? 404 : target == $"/people/{f.Other}" ? 400 : 403;
             Assert.Equal(expected, (int)response.StatusCode);
+            if (expected == 404) await NotFoundAssertions.AssertResponseAsync(response);
             Assert.Equal(before, f.Snapshot());
         }
     }
@@ -77,8 +78,56 @@ public sealed class LedgerManagementTests
             content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json") { CharSet = charset };
             using var response = await client.PostAsync(path, content);
             Assert.Equal(expected, (int)response.StatusCode);
+            if (expected == 404) await NotFoundAssertions.AssertResponseAsync(response);
             Assert.Equal(before, f.Snapshot());
         }
+    }
+
+    [Fact]
+    public async Task BusinessReadNotFoundDoesNotDistinguishParticipationOrTargetExistence()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var owner = await LoginAsync(app);
+        var ledger = await LedgerAsync(owner);
+        var guestAccount = await app.AddAccountAsync();
+        using var guest = await LoginAsync(app, guestAccount);
+        var missingLedger = Guid.NewGuid().ToString("D");
+        var missingTarget = Guid.NewGuid().ToString("D");
+        var before = app.Database.Snapshot(app.Database.Tables());
+
+        using var reference = await guest.GetAsync($"/ledgers/{missingLedger}");
+        await NotFoundAssertions.AssertResponseAsync(reference);
+        var problem = await reference.Content.ReadAsStringAsync();
+        foreach (var path in new[]
+        {
+            "", "/tax-rates", "/categories", "/payment-methods", "/people", "/members",
+            $"/members/{app.UserId}/edit", "/invitations", "/receipts?month=all", $"/receipts/{missingTarget}",
+            $"/receipts?month=all&focusReceiptId={missingTarget}", "/receipts/suggestions?kind=shopName",
+            "/receipts/autofill?shopName=shop", "/transfers?month=all", $"/transfers/{missingTarget}",
+            $"/transfers?month=all&focusTransferId={missingTarget}", "/transfers/suggestions?q=transfer",
+            "/transfers/autofill?name=transfer"
+        })
+        {
+            foreach (var id in new[] { ledger, missingLedger })
+            {
+                using var response = await guest.GetAsync($"/ledgers/{id}{path}");
+                await NotFoundAssertions.AssertResponseAsync(response);
+                Assert.Equal(problem, await response.Content.ReadAsStringAsync());
+            }
+        }
+
+        foreach (var path in new[]
+        {
+            $"/members/{guestAccount.UserId}/edit", $"/receipts/{missingTarget}", $"/transfers/{missingTarget}",
+            $"/receipts?month=all&focusReceiptId={missingTarget}",
+            $"/transfers?month=all&focusTransferId={missingTarget}"
+        })
+        {
+            using var response = await owner.GetAsync($"/ledgers/{ledger}{path}");
+            await NotFoundAssertions.AssertResponseAsync(response);
+            Assert.Equal(problem, await response.Content.ReadAsStringAsync());
+        }
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 
     [Fact]
@@ -514,7 +563,7 @@ public sealed class LedgerManagementTests
             missingDetail ??= error.GetProperty("detail").GetString();
             Assert.Equal(missingDetail, error.GetProperty("detail").GetString());
             var missing = await Call(owner, "PATCH", $"{path}/{Guid.NewGuid():D}", input, HttpStatusCode.NotFound);
-            Assert.Equal("not_found", Code(missing));
+            NotFoundAssertions.AssertBody(missing);
             var stale = await Call(owner, "PATCH", $"{path}/{account.UserId}", input with { revision = Guid.NewGuid().ToString("D") }, HttpStatusCode.Conflict);
             RecordRevisionAssertions.Check(stale);
         }
@@ -1054,7 +1103,7 @@ public sealed class LedgerManagementTests
         var id = await LedgerAsync(owner);
         var missingPerson = await Call(owner, "PATCH", $"/ledgers/{id}/people/{Guid.NewGuid():N}",
             new { revision = Guid.NewGuid(), name = "存在しない人物" }, HttpStatusCode.NotFound);
-        Assert.Equal("Admin", missingPerson.GetProperty("permissions").GetProperty("currentRole").GetString());
+        NotFoundAssertions.AssertBody(missingPerson);
 
         var account = await app.AddAccountAsync();
         AddMember(app, id, account.UserId);
@@ -1064,10 +1113,8 @@ public sealed class LedgerManagementTests
         foreach (var ledgerId in new[] { id, Guid.NewGuid().ToString("N") })
         {
             var refused = await Call(member, "GET", $"/ledgers/{ledgerId}/people", expected: HttpStatusCode.NotFound);
-            var permission = refused.GetProperty("permissions");
-            Assert.Equal(JsonValueKind.Null, permission.GetProperty("currentRole").ValueKind);
-            Assert.Equal(JsonValueKind.Null, permission.GetProperty("myPersonId").ValueKind);
-            Assert.Equal(JsonValueKind.Null, refused.GetProperty("latest").ValueKind);
+            NotFoundAssertions.AssertBody(refused);
+            Assert.Equal(missingPerson.GetRawText(), refused.GetRawText());
         }
         using var anonymous = app.Client();
         using var response = await anonymous.GetAsync($"/ledgers/{id}/people");
@@ -1132,6 +1179,7 @@ public sealed class LedgerManagementTests
         Assert.True(response.StatusCode == expected, $"{method} {path}: expected {expected}, got {response.StatusCode}: {text}");
         using var json = JsonDocument.Parse(text);
         MasterConflictAssertions.AssertMediaIfMasterConflict(response, json.RootElement);
+        if (expected == HttpStatusCode.NotFound) NotFoundAssertions.AssertResponse(response, json.RootElement);
         return json.RootElement.Clone();
     }
 }

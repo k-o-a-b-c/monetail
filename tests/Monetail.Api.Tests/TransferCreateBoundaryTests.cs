@@ -54,7 +54,9 @@ public sealed partial class TransferCreateApiTests
         await using var f = await RecordApiFixture.Create(); using var anonymous = f.App.Client();
         if (kind == "removed") f.App.Database.Execute("DELETE FROM ledger_members"); if (kind == "expired") f.App.Time.Advance(TimeSpan.FromDays(15));
         var before = f.Snapshot(); using var response = await (kind == "anonymous" ? anonymous : f.Client).PostBusinessAsync(TransferRoot(f), TransferInput(f));
-        Assert.Equal(status, (int)response.StatusCode); Assert.Null(response.Headers.Location); Assert.Equal(before, f.Snapshot());
+        Assert.Equal(status, (int)response.StatusCode); Assert.Null(response.Headers.Location);
+        if (status == 404) await NotFoundAssertions.AssertResponseAsync(response);
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]

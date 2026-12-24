@@ -79,10 +79,9 @@ public sealed partial class TransferDetailApiTests
         var path = kind == "missing-ledger" ? $"/ledgers/{Guid.NewGuid():D}/transfers/{D(row.Id)}" : TransferPath(f, kind == "missing-transfer" ? Guid.NewGuid() : row.Id);
         if (kind == "not-member") f.App.Database.Execute("DELETE FROM ledger_members");
         var before = f.Snapshot(); var error = await ReadTransfer(f.Client, path, 404);
-        Keys(error, "code", "message", "field", "latest", "permissions"); Assert.Equal("not_found", error["code"]!.GetValue<string>());
+        NotFoundAssertions.AssertBody(error);
         Assert.Null(error["latest"]); Assert.DoesNotContain(row.Name, error.ToJsonString());
-        if (kind == "missing-transfer") Assert.Equal(D(f.Owner), error["permissions"]!["myPersonId"]!.GetValue<string>());
-        else { Assert.Null(error["permissions"]!["myPersonId"]); Assert.Null(error["permissions"]!["currentRole"]); }
+        Assert.False(error.ContainsKey("permissions"));
         Assert.Equal(before, f.Snapshot());
     }
 

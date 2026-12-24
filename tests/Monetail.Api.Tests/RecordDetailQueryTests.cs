@@ -25,6 +25,7 @@ public sealed class RecordDetailQueryTests
             var json = await response.Content.ReadFromJsonAsync<JsonObject>();
 
             Assert.Equal(status, (int)response.StatusCode);
+            if (status == 404) NotFoundAssertions.AssertResponse(response, json);
             if (status == 400)
                 Assert.Equal(field, InvalidInputAssertions.ReadField(json));
             else

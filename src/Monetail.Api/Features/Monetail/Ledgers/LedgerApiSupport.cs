@@ -61,6 +61,10 @@ public sealed class LedgerApiFilter(ILogger<LedgerApiFilter> logger) : IEndpoint
         {
             return BusinessErrors.MasterConflict(error);
         }
+        catch (LedgerApiFault error) when (error.Status == 404 && error.Code == "not_found")
+        {
+            return BusinessErrors.NotFound();
+        }
         catch (LedgerApiFault error) when (error.Status == 404 && error.Code == "invitation_invalid" ||
             error.Status == 409 && error.Code is "invitation_used" or "invitation_revoked" or "invitation_expired")
         {
@@ -99,9 +103,9 @@ internal static class BusinessErrors
         Results.Problem(statusCode: StatusCodes.Status403Forbidden, type: TypePrefix + error.Code,
             title: "自分に対してこの操作はできません。", detail: error.Message);
 
-    internal static IResult LedgerNotFound() =>
+    internal static IResult NotFound() =>
         Results.Problem(statusCode: StatusCodes.Status404NotFound, type: TypePrefix + "not_found",
-            title: "家計簿を確認できません。", detail: "指定した家計簿を確認できません。");
+            title: "対象を確認できません。", detail: "指定した対象が見つからないか、この家計簿に参加していません。");
 
     internal static IResult InvitationState(LedgerApiFault error) =>
         Results.Problem(statusCode: error.Status, type: TypePrefix + error.Code,
@@ -289,7 +293,7 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
         await RequireLoginAsync(actor, token);
         var member = await context.Set<LedgerMember>().AsNoTracking().SingleOrDefaultAsync(
             row => row.LedgerId == ledgerId && row.AuthUserId == actor.AuthUserId, token)
-            ?? throw Missing().WithPermissions(new(null, null));
+            ?? throw Missing();
         if (!permission(member)) throw Forbidden().WithPermissions(new(member.Role.ToString(), member.PersonId?.ToString("N")));
         return member;
     }
@@ -310,7 +314,7 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
         {
             // 競合による早期応答でも、最新情報を読み込んだ後の本人・権限を確認する。
             if (error.HasLatest) await RequireMemberAsync(ledgerId, actor, permission, token);
-            if (error.Status is 403 or 404 && error.Permissions is null)
+            if (error.Status == 403 && error.Permissions is null)
                 error.WithPermissions(new(member.Role.ToString(), member.PersonId?.ToString("N")));
             throw;
         }
