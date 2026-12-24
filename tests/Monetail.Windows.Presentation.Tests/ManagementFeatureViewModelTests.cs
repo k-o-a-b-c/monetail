@@ -292,7 +292,7 @@ public sealed class ManagementFeatureViewModelTests
     public async Task CategoryDefaultsValidationConflictAndExplicitLatestKeepClientContracts()
     {
         var latest = Category with { Name = "最新科目", IncomeExpense = IncomeExpenseKind.Income, TaxCategoryCode = "Exempt", Revision = Guid.NewGuid() };
-        using var fixture = new ManagementTestContext(_ => Json(new { code = "revision_conflict", latest }, HttpStatusCode.Conflict));
+        using var fixture = new ManagementTestContext(_ => RowRevision(latest));
         using var model = new CategoriesManagementViewModel(fixture.Context);
         model.Apply(Categories);
         await model.AddCommand.ExecuteAsync(null);
@@ -754,6 +754,7 @@ public sealed class ManagementFeatureViewModelTests
     [InlineData("payment", 503, null)] [InlineData("payment", 409, null)]
     [InlineData("payment", 429, 403)] [InlineData("payment", 429, 404)] [InlineData("payment", 429, 429)]
     [InlineData("person", 400, 429)] [InlineData("category", 400, 403)] [InlineData("payment", 400, 404)]
+    [InlineData("person", 409, 409)] [InlineData("category", 409, 409)] [InlineData("payment", 409, 409)]
     public async Task CreationSeparatesDefiniteRejectionFromUnknownAndEndedReplay(string kind, int definiteStatus, int? wrongStatus)
     {
         var owner = Guid.NewGuid();
@@ -775,6 +776,14 @@ public sealed class ManagementFeatureViewModelTests
                 };
             if (writes == 2)
             {
+                // 行版競合はPATCH/DELETE専用。初回POSTなら同じ要求ID・本文でのみ再送する。
+                if (wrongStatus == 409)
+                    return RowRevision(kind switch
+                    {
+                        "person" => (object)people.People[0],
+                        "category" => Category,
+                        _ => new PaymentMethodInfo(Guid.NewGuid(), owner, "現金", 0, null, null, Guid.NewGuid())
+                    });
                 if (wrongStatus is { } status)
                     return definiteStatus == 400 ? InputProblem((HttpStatusCode)status) : DuplicateName((HttpStatusCode)status);
                 throw new HttpRequestException("応答を取得できません");

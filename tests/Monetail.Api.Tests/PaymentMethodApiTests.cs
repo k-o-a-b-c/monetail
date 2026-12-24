@@ -126,7 +126,12 @@ public sealed partial class PaymentMethodApiTests
     public async Task EditorCannotChangeOtherOwners(string method)
     {
         await using var f=await Fixture.Create(); var row=await f.Payment(); f.Role("Editor",false); var before=f.Snapshot();
-        await f.Call(method,method=="PATCH"?new {revision=Revision(row),name="変更"}:(object)new {revision=Revision(row)},403,Path(row));
+        var stale = Guid.NewGuid();
+        object input = method == "PATCH" ? new { revision = stale, name = "変更" } : new { revision = stale };
+        var denied = await f.Call(method, input, 403, Path(row));
+        Assert.Equal(JsonValueKind.Null, denied.GetProperty("latest").ValueKind);
+        var missing = await f.Call(method, input, 404, "/" + Guid.NewGuid().ToString("N"));
+        Assert.Equal(JsonValueKind.Null, missing.GetProperty("latest").ValueKind);
         Assert.Equal(before,f.Snapshot());
     }
     [Theory]

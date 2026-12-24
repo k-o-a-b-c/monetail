@@ -116,7 +116,7 @@ public sealed partial class MonetailApiClient
     {
         if (status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests)
         {
-            var error = ReadPeopleFailure(status, bytes, false);
+            var error = ReadPeopleFailure(status, bytes);
             return new(status, error.Code, error.Field, permissions: error.Permissions);
         }
         using var json = Parse(bytes);

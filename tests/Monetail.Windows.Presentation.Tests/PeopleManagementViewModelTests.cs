@@ -69,7 +69,7 @@ public sealed class PeopleManagementViewModelTests
         using var fixture = new Fixture(_ =>
         {
             calls++;
-            return Json(new { code = "revision_conflict", latest, field = (string?)null }, HttpStatusCode.Conflict);
+            return ManagementTestContext.RowRevision(latest);
         });
         var model = fixture.Model;
         model.Apply(People);

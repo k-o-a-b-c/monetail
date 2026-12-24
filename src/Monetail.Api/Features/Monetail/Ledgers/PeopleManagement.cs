@@ -51,7 +51,7 @@ public sealed partial class LedgerManagementService
             (member.Role == LedgerRole.Admin || !input.Has("validFrom") && !input.Has("validTo")), async _ =>
         {
             var person = await context.Set<LedgerPerson>().SingleOrDefaultAsync(row => row.LedgerId == id && row.Id == personId, token) ?? throw Missing();
-            if (person.Revision != input.Uuid("revision")) throw Conflict(Person(person));
+            if (person.Revision != input.Uuid("revision")) throw Conflict(Person(person), rowRevision: true);
             var name = input.Has("name") ? PersonName(input.Text("name")) : person.Name;
             var from = input.Has("validFrom") ? input.Date("validFrom") : person.ValidFrom;
             var to = input.Has("validTo") ? input.Date("validTo") : person.ValidTo;
@@ -73,7 +73,7 @@ public sealed partial class LedgerManagementService
         {
             var revision = input.RequireRevision();
             var person = await context.Set<LedgerPerson>().SingleOrDefaultAsync(row => row.LedgerId == id && row.Id == personId, token) ?? throw Missing();
-            if (person.Revision != revision) throw Conflict(Person(person));
+            if (person.Revision != revision) throw Conflict(Person(person), rowRevision: true);
             context.Remove(person);
             await ChangeOrderVersionAsync(id, token);
             try { await context.SaveChangesAsync(token); }

@@ -275,7 +275,7 @@ public sealed partial class CategoryApiTests
         var current = Row(await f.Call("PATCH", new { revision = Revision(row), name = "最新", taxCategoryCode = "Exempt", validTo = "2000-01-01" }, suffix: Path(row)));
         var before = f.Snapshot();
         var result = await f.Call(method, method == "PATCH" ? new { revision = Revision(row), name = "古い入力" } : new { revision = Revision(row) }, 409, Path(row));
-        Assert.Equal("revision_conflict", Code(result)); Assert.Equal(current.GetRawText(), result.GetProperty("latest").GetRawText()); Assert.Equal(before, f.Snapshot());
+        RecordRevisionAssertions.Check(result); Assert.Equal(current.GetRawText(), result.GetProperty("latest").GetRawText()); Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]
@@ -396,7 +396,7 @@ public sealed partial class CategoryApiTests
         if (storeFailure)
             StoreProblemAssertions.AssertBody(error);
         else
-            Assert.Equal("revision_conflict", Code(error));
+            RecordRevisionAssertions.Check(error);
         Assert.Equal(before, f.Snapshot());
     }
 

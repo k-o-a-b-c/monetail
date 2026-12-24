@@ -273,6 +273,7 @@ public sealed partial class ReceiptWriteApiTests
             "categories" => f.Category,
             _ => f.Payment
         };
+        var idField = collection switch { "people" => "personId", "categories" => "categoryId", _ => "paymentMethodId" };
         var route = $"/ledgers/{f.Ledger}/{collection}/{target}";
         var revision = (string)f.App.Database.Scalar($"SELECT revision FROM {table} WHERE id='{DbUuid(target)}'")!;
         var stale = Guid.NewGuid().ToString("N");
@@ -283,16 +284,20 @@ public sealed partial class ReceiptWriteApiTests
         using var stalePatch = await f.Client.PatchAsJsonAsync(route, changes);
         Assert.Equal(HttpStatusCode.Conflict, stalePatch.StatusCode);
         var patchError = (await stalePatch.Content.ReadFromJsonAsync<JsonObject>())!;
-        Assert.Equal("revision_conflict", patchError["code"]!.GetValue<string>());
-        Assert.NotNull(patchError["latest"]);
+        Assert.Equal("application/problem+json", stalePatch.Content.Headers.ContentType?.MediaType);
+        RecordRevisionAssertions.Check(patchError);
+        Assert.Equal(Guid.Parse(target), Guid.Parse(patchError["latest"]![idField]!.GetValue<string>()));
+        Assert.Equal(Guid.Parse(revision), Guid.Parse(patchError["latest"]!["revision"]!.GetValue<string>()));
         Assert.Equal(before, f.Snapshot());
 
         using var staleRequest = BusinessRequest.Create("DELETE", route, new { revision = stale });
         using var staleDelete = await f.Client.SendAsync(staleRequest);
         Assert.Equal(HttpStatusCode.Conflict, staleDelete.StatusCode);
         var deleteError = (await staleDelete.Content.ReadFromJsonAsync<JsonObject>())!;
-        Assert.Equal("revision_conflict", deleteError["code"]!.GetValue<string>());
-        Assert.NotNull(deleteError["latest"]);
+        Assert.Equal("application/problem+json", staleDelete.Content.Headers.ContentType?.MediaType);
+        RecordRevisionAssertions.Check(deleteError);
+        Assert.Equal(Guid.Parse(target), Guid.Parse(deleteError["latest"]![idField]!.GetValue<string>()));
+        Assert.Equal(Guid.Parse(revision), Guid.Parse(deleteError["latest"]!["revision"]!.GetValue<string>()));
         Assert.Equal(before, f.Snapshot());
 
         using var request = BusinessRequest.Create("DELETE", route, new { revision });

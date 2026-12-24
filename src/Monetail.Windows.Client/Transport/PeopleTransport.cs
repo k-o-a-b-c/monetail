@@ -36,29 +36,29 @@ public sealed partial class MonetailApiClient
             token, confirm: mismatch => ConfirmMasterReadAsync(ledgerId, mismatch, token));
 
     private Task<PeopleInfo> FetchPeopleAsync(string access, Guid ledgerId, CancellationToken token) =>
-        SendPeopleAsync(HttpMethod.Get, PeoplePath(ledgerId), access, null, false, token);
+        SendPeopleAsync(HttpMethod.Get, PeoplePath(ledgerId), access, null, null, token);
 
     public Task<PeopleInfo> CreatePersonAsync(Guid ledgerId, PersonCreationDraft draft, CancellationToken token = default) =>
         ExecuteMasterAsync(ledgerId, (access, ct) => SendPeopleAsync(HttpMethod.Post, PeoplePath(ledgerId), access,
-            new { draft.Input.Name, draft.Input.ValidFrom, draft.Input.ValidTo }, false, ct, idempotencyKey: draft.RequestId), Masters.UpdatePeople, token, write: true);
+            new { draft.Input.Name, draft.Input.ValidFrom, draft.Input.ValidTo }, null, ct, idempotencyKey: draft.RequestId), Masters.UpdatePeople, token, write: true);
 
     /// <summary>本人の名前だけの変更では、管理者専用の期間項目を本文へ含めない。</summary>
     public Task<PeopleInfo> UpdatePersonAsync(Guid ledgerId, PersonInfo person, PersonInput input,
         bool includePeriod, CancellationToken token = default) =>
         ExecuteMasterAsync(ledgerId, (access, ct) => SendPeopleAsync(HttpMethod.Patch, $"{PeoplePath(ledgerId)}/{person.PersonId:N}", access,
             includePeriod ? new { person.Revision, input.Name, input.ValidFrom, input.ValidTo } :
-                (object)new { person.Revision, input.Name }, true, ct), Masters.UpdatePeople, token, write: true);
+                (object)new { person.Revision, input.Name }, person, ct), Masters.UpdatePeople, token, write: true);
 
     public Task<PeopleInfo> DeletePersonAsync(Guid ledgerId, PersonInfo person, CancellationToken token = default) =>
         ExecuteMasterAsync(ledgerId, (access, ct) => SendPeopleAsync(HttpMethod.Delete, $"{PeoplePath(ledgerId)}/{person.PersonId:N}?revision={person.Revision:D}", access,
-            null, true, ct), Masters.UpdatePeople, token, write: true);
+            null, person, ct), Masters.UpdatePeople, token, write: true);
 
     public Task<PeopleInfo> SavePeopleOrderAsync(Guid ledgerId, Guid revision,
         IReadOnlyList<Guid> personIds, CancellationToken token = default)
     {
         var ids = personIds.ToArray();
         return ExecuteMasterAsync(ledgerId, (access, ct) => SendPeopleAsync(HttpMethod.Put, $"{PeoplePath(ledgerId)}/order", access,
-            new { revision, personIds = ids }, false, ct), Masters.UpdatePeople, token, (generation, ledger, error) =>
+            new { revision, personIds = ids }, null, ct), Masters.UpdatePeople, token, (generation, ledger, error) =>
             {
                 if (error is PeopleRequestException { Code: "revision_conflict", LatestPeople: { } latest })
                     Masters.UpdatePeople(generation, ledger, latest);
@@ -68,18 +68,23 @@ public sealed partial class MonetailApiClient
     private static string PeoplePath(Guid ledgerId) => $"ledgers/{ledgerId:N}/people";
 
     private async Task<PeopleInfo> SendPeopleAsync(HttpMethod method, string path, string access, object? input,
-        bool personConflict, CancellationToken token, Guid? idempotencyKey = null)
+        PersonInfo? row, CancellationToken token, Guid? idempotencyKey = null)
     {
         using var body = input is null ? null : JsonContent.Create(input);
         var bytes = await SendAsync(method, path, access, token, body,
-            (status, bytes) => ReadPeopleFailure(status, bytes, personConflict),
+            ReadPeopleFailure,
             problemFailure: (status, code, field) => new PeopleRequestException(status, code, field), idempotencyKey: idempotencyKey,
-            master: MasterResource.People);
+            master: MasterResource.People, rowConflict: row is null ? null : latest =>
+            {
+                var value = ReadPerson(latest);
+                if (value.PersonId != row.PersonId) throw new ApiConnectionException();
+                return new PeopleRequestException(HttpStatusCode.Conflict, "revision_conflict", null, latestPerson: value);
+            });
         using var document = Parse(bytes);
         return ReadPeople(document.RootElement);
     }
 
-    private static PeopleRequestException ReadPeopleFailure(HttpStatusCode status, byte[] bytes, bool personConflict)
+    private static PeopleRequestException ReadPeopleFailure(HttpStatusCode status, byte[] bytes)
     {
         // 回数制限や共通の権限拒否は、業務エラー本文がなくても区別する。
         if (status == HttpStatusCode.TooManyRequests) return new(status, null, null);
@@ -104,8 +109,7 @@ public sealed partial class MonetailApiClient
         if (code == "revision_conflict" && status == HttpStatusCode.Conflict)
         {
             if (!json.TryGetProperty("latest", out var latest)) throw new ApiConnectionException();
-            return personConflict ? new(status, code, field, latestPerson: ReadPerson(latest)) :
-                new(status, code, field, latestPeople: ReadPeople(latest));
+            return new(status, code, field, latestPeople: ReadPeople(latest));
         }
         return new(status, code, field);
     }

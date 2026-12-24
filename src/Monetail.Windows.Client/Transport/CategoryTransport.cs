@@ -94,26 +94,26 @@ public sealed partial class MonetailApiClient
     {
         using var body = input is null ? null : JsonContent.Create(input);
         return Parse(await SendAsync(method, path, access, token, body,
-            (status, bytes) => ReadCategoryFailure(status, bytes, row),
+            ReadCategoryFailure,
             problemFailure: (status, code, field) => new CategoryRequestException(status, code, field), idempotencyKey: idempotencyKey,
-            master: MasterResource.Categories));
+            master: MasterResource.Categories, rowConflict: row is null ? null : latest =>
+            {
+                var value = ReadCategory(latest);
+                if (value.CategoryId != row.CategoryId) throw new ApiConnectionException();
+                return new CategoryRequestException(HttpStatusCode.Conflict, "revision_conflict", null, latestCategory: value);
+            }));
     }
-    private static CategoryRequestException ReadCategoryFailure(HttpStatusCode status, byte[] bytes, CategoryInfo? row)
+    private static CategoryRequestException ReadCategoryFailure(HttpStatusCode status, byte[] bytes)
     {
         if (status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests)
         {
-            var error = ReadPeopleFailure(status, bytes, false);
+            var error = ReadPeopleFailure(status, bytes);
             return new(status, error.Code, error.Field, permissions: error.Permissions);
         }
         using var json = Parse(bytes); var root = json.RootElement; var code = String(root, "code"); var field = String(root, "field");
         if (status != HttpStatusCode.Conflict || code != "revision_conflict") return new(status, code, field);
         if (!root.TryGetProperty("latest", out var latest) || latest.ValueKind != JsonValueKind.Object) throw new ApiConnectionException();
-        // DELETEの内部順序版CAS競合など、行操作でも全件のlatestが返る場合がある。
-        if (latest.TryGetProperty("categories", out _)) return new(status, code, field, latestCategories: ReadCategories(latest));
-        if (row is null) throw new ApiConnectionException();
-        var value = ReadCategory(latest);
-        if (value.CategoryId != row.CategoryId) throw new ApiConnectionException();
-        return new(status, code, field, latestCategory: value);
+        return new(status, code, field, latestCategories: ReadCategories(latest));
     }
     private static CategoriesInfo ReadCategories(JsonElement json)
     {

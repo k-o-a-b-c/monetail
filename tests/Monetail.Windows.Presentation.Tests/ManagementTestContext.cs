@@ -80,6 +80,15 @@ internal sealed class ManagementTestContext : IDisposable
         catch (ApiConnectionException) { failed?.Invoke("接続できませんでした。"); }
         finally { Context.IsBusy = false; }
     }
+    internal static HttpResponseMessage RowRevision(object latest) => new(HttpStatusCode.Conflict)
+    {
+        Content = JsonContent.Create(new
+        {
+            type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#revision_conflict",
+            status = 409, title = "更新されています。", detail = "最新の行を確認してください。", latest
+        }, new("application/problem+json"), BusinessJson)
+    };
+
     internal static readonly JsonSerializerOptions BusinessJson = new(JsonSerializerDefaults.Web)
     {
         Converters = { new JsonStringEnumConverter<LedgerRole>(), new JsonStringEnumConverter<IncomeExpenseKind>() }

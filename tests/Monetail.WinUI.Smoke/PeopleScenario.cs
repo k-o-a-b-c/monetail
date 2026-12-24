@@ -310,7 +310,7 @@ public partial class App
                 people[position] = people[position] with { Name = people[position].Name + "・最新", ValidFrom = new(2020, 1, 1), ValidTo = new(2030, 12, 31), Revision = Guid.NewGuid() };
             }
             if (people[position].Revision != input.GetProperty("revision").GetGuid())
-                return Json(new { code = "revision_conflict", latest = people[position] }, HttpStatusCode.Conflict);
+                return RowRevision(people[position]);
             if (request.Method == HttpMethod.Delete)
             {
                 if (target == mine)

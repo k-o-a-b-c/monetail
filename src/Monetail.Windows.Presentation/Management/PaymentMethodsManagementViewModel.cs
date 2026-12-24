@@ -343,8 +343,6 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
             Latest = latest;
         else
         {
-            if (error.LatestPaymentMethods is { } collection)
-                Apply(collection);
             ApplyFailure(error);
             if (error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
                 editorDenied = true;

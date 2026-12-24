@@ -152,13 +152,12 @@ public sealed class CategoriesClientTests
     }
 
     [Theory]
-    [InlineData("create", true)] [InlineData("patch", false)] [InlineData("delete", false)]
-    [InlineData("delete", true)] [InlineData("order", true)]
+    [InlineData("patch", false)] [InlineData("delete", false)] [InlineData("order", true)]
     public async Task ConflictReadsLatestRowOrCollectionWithoutApplyingOrFetching(string operation, bool collection)
     {
         var row = Row with { Name = "最新名称", ValidTo = new DateOnly(2026,6,30), Revision = Guid.NewGuid() };
         var state = State with { OrderRevision = Guid.NewGuid(), Categories = [Expired, row, Row with { CategoryId = Guid.NewGuid(), Name = "追加" }] };
-        using var f = new Fixture(_ => Json(new { code = "revision_conflict", latest = collection ? (object)Payload(state) : row }, HttpStatusCode.Conflict));
+        using var f = new Fixture(_ => collection ? Json(new { code = "revision_conflict", latest = Payload(state) }, HttpStatusCode.Conflict) : RecordRevisionResponse.Row(row));
         var error = await Assert.ThrowsAsync<CategoryRequestException>(() => Act(f, operation));
         Assert.Equal("revision_conflict", error.Code);
         if (collection) { Assert.Equal(state.Categories, error.LatestCategories!.Categories); Assert.Equal(state.OrderRevision, error.LatestCategories.OrderRevision); Assert.Null(error.LatestCategory); }
@@ -298,12 +297,12 @@ public sealed class CategoriesClientTests
 
     [Theory]
     [InlineData("missing")] [InlineData("null")] [InlineData("wrongId")] [InlineData("wrongShape")]
-    [InlineData("rowForOrder")] [InlineData("badCollection")]
+    [InlineData("rowForOrder")] [InlineData("badCollection")] [InlineData("emptyRevision")]
     public async Task MalformedOrMisdirectedLatestIsRejected(string kind)
     {
         object? latest = kind switch { "wrongId" => Row with { CategoryId = Guid.NewGuid() }, "wrongShape" => new { revision = Row.Revision },
-            "rowForOrder" => Row, "badCollection" => State with { OrderRevision = Guid.Empty }, _ => null };
-        using var f = new Fixture(_ => Json(kind == "missing" ? new { code = "revision_conflict" } : (object)new { code = "revision_conflict", latest }, HttpStatusCode.Conflict));
+            "rowForOrder" => Row, "emptyRevision" => Row with { Revision = Guid.Empty }, "badCollection" => State with { OrderRevision = Guid.Empty }, _ => null };
+        using var f = new Fixture(_ => kind == "rowForOrder" ? Json(new { code = "revision_conflict", latest }, HttpStatusCode.Conflict) : RecordRevisionResponse.Row(latest, variant: kind == "missing" ? "missing-latest" : ""));
         await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, kind == "rowForOrder" ? "order" : "patch")); Assert.Single(f.Paths); Assert.NotNull(f.Store.Current);
     }
 
@@ -637,6 +636,21 @@ public sealed class CategoriesClientTests
         Content = new StringContent($$"""{"type":"{{InputProblemResponse.Type}}","title":"入力不正","detail":"修正してください。","status":400{{members}}}""",
             System.Text.Encoding.UTF8, "application/problem+json")
     };
+
+    [Theory]
+    [MemberData(nameof(RecordRevisionResponse.InvalidMasterRows), MemberType = typeof(RecordRevisionResponse))]
+    public async Task InvalidRowRevisionIsNotADefiniteRejection(string operation, string variant, int status)
+    {
+        using var f = new Fixture(_ => variant switch
+        {
+            "legacy-row" => Json(new { code = "revision_conflict", latest = Row }, HttpStatusCode.Conflict),
+            "legacy-list" => Json(new { code = "revision_conflict", latest = Payload() }, HttpStatusCode.Conflict),
+            _ => RecordRevisionResponse.Row(Row, status, variant)
+        });
+        await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, operation));
+        Assert.Single(f.Paths);
+        Assert.NotNull(f.Store.Current);
+    }
 
     private static Task Act(Fixture f, string operation, CategoryCreationDraft? draft = null) => operation switch {
         "get" or "list" => f.Api.ListCategoriesAsync(Ledger), "create" => f.Api.CreateCategoryAsync(Ledger, draft ?? Draft()), "patch" => f.Api.UpdateCategoryAsync(Ledger, Row, new("未保存")),
