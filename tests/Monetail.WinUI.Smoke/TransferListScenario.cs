@@ -23,14 +23,27 @@ public partial class App
         await CheckTransferMvvmBoundary();
         using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
         var masters = new PaymentServer(); var transfers = new List<Uri>(); var receipts = new List<Uri>();
-        var count = 0; var fail = false; var invalidCursor = false;
+        var count = 0;
+        var fail = false;
+        string? cursorErrorField = null;
         fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People())); fixture.UsePaymentPermissions(masters); fixture.PaymentsHandler = masters.HandleAsync;
         fixture.ReceiptsHandler = (request, _) => { receipts.Add(request.RequestUri!); return Task.FromResult(PaymentServer.Json(new ReceiptListInfo([], null))); };
         fixture.TransfersHandler = (request, _) =>
         {
             transfers.Add(request.RequestUri!); var q = TransferQueryValues(request.RequestUri!);
             if (fail) { fail = false; return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)); }
-            if (invalidCursor && q.ContainsKey("cursor")) { invalidCursor = false; return Task.FromResult(PaymentServer.Json(new { code = "invalid_cursor", field = "cursor", message = "internal", latest = (object?)null, permissions = (object?)null }, HttpStatusCode.BadRequest)); }
+            if (cursorErrorField is { } field && q.ContainsKey("cursor"))
+            {
+                cursorErrorField = null;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
+                {
+                    Content = System.Net.Http.Json.JsonContent.Create(new
+                    {
+                        type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_cursor",
+                        title = "取得位置", status = 400, detail = "続きの取得位置を確認してください。", field
+                    }, new System.Net.Http.Headers.MediaTypeHeaderValue("application/problem+json"))
+                });
+            }
             var offset = q.ContainsKey("cursor") ? 100 : 0;
             var rows = Enumerable.Range(offset, Math.Min(100, Math.Max(0, count - offset))).Select(i => new TransferSummaryInfo(
                 Guid.Parse((i + 1).ToString("x32")), new(2026, 11, 10, 12, 34, 56), "振替" + i, masters.ActiveId, masters.OtherActiveId, 12345, null)).ToArray();
@@ -91,12 +104,21 @@ public partial class App
         var state = Find<Monetail.WinUI.Views.Transfers.TransferListView>(root, "TransfersView").ViewModel!;
         var offset = filter.HorizontalOffset; list.ScrollIntoView(list.Items[79]); await Settle();
         Check(filter.HorizontalOffset == offset, "振替一覧の縦スクロールは共通フィルターから独立");
-        fail = true; await state.ObserveViewportAsync(79, true, true); await Wait(() => Find<StackPanel>(root, "TransferNextFailure").Visibility == Visibility.Visible);
+        fail = true;
+        await state.ObserveViewportAsync(79, true, true);
+        await Wait(() => Find<StackPanel>(root, "TransferNextFailure").Visibility == Visibility.Visible);
         var failures = transfers.Count; await Settle(); Check(transfers.Count == failures && list.Items.Count == 100 && ReferenceEquals(list.SelectedItem, first), "追加取得失敗は行・選択を保持し自動再試行しない");
+        cursorErrorField = "q";
+        await InvokeAsync(() => Find<Button>(root, "TransferNextRetry"));
+        await Wait(() => transfers.Count > failures && !state.IsLoading);
+        Check(transfers.Count == failures + 1 && state.IsContinuationFailure && list.Items.Count == 100 && ReferenceEquals(list.SelectedItem, first),
+            "field不正のinvalid_cursorは先頭を再取得せず、行・選択を保持");
         await InvokeAsync(() => Find<Button>(root, "TransferNextRetry")); await Wait(() => list.Items.Count == 101 && !state.IsLoading);
-        Check(ReferenceEquals(list.SelectedItem, first), "追加ページの明示再試行は選択を維持して末尾へ追記");
+        Check(ReferenceEquals(list.SelectedItem, first) && transfers[^1] == transfers[failures - 1], "異常なカーソル応答の明示再試行は同じカーソル・選択を維持して末尾へ追記");
         await InvokeAsync(() => Find<Button>(root, "RecordKeywordSearch")); await Wait(() => list.Items.Count == 100 && !state.IsLoading);
-        invalidCursor = true; var beforeRecovery = transfers.Count; await state.ObserveViewportAsync(79, true, true);
+        cursorErrorField = "cursor";
+        var beforeRecovery = transfers.Count;
+        await state.ObserveViewportAsync(79, true, true);
         await Wait(() => !state.IsLoading && transfers.Count == beforeRecovery + 2);
         Check(list.Items.Count == 100 && state.Failure is null && TransferQueryValues(transfers[^1])["month"] == "2027-01" && !TransferQueryValues(transfers[^1]).ContainsKey("cursor"), "invalid_cursorは同じ条件で先頭を1回だけ自動再取得");
         fail = true; await InvokeAsync(() => Find<Button>(root, "RecordKeywordSearch")); await Wait(() => state.IsInitialFailure);

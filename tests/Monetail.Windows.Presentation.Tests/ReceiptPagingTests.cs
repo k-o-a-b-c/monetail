@@ -102,7 +102,7 @@ public sealed class ReceiptPagingTests
         {
             cursors.Add(q.Cursor);
             calls++;
-            return q.Cursor is not null ? Task.FromException<ReceiptListInfo>(new ReceiptRequestException(HttpStatusCode.BadRequest, "invalid_cursor", null))
+            return q.Cursor is not null ? Task.FromException<ReceiptListInfo>(new ReceiptRequestException(HttpStatusCode.BadRequest, "invalid_cursor", "cursor"))
                 : Task.FromResult(new ReceiptListInfo(ReceiptListViewModelTests.Rows(calls * 100, 100), "next"));
         });
         await state.StartAsync(new("all"));
@@ -171,7 +171,7 @@ public sealed class ReceiptPagingTests
     {
         var calls = 0;
         using var state = ReceiptListViewModelTests.Create((_, _) => ++calls == 2
-            ? Task.FromException<ReceiptListInfo>(new ReceiptRequestException(HttpStatusCode.BadRequest, "invalid_cursor", null))
+            ? Task.FromException<ReceiptListInfo>(new ReceiptRequestException(HttpStatusCode.BadRequest, "invalid_cursor", "cursor"))
             : Task.FromResult(new ReceiptListInfo(ReceiptListViewModelTests.Rows(calls * 100, 100), "next")));
         await state.StartAsync(new("all"));
         await state.ObserveViewportAsync(99, false, false);

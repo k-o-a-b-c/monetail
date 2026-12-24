@@ -103,7 +103,7 @@ public sealed class TransferPagingTests
         {
             cursors.Add(q.Cursor);
             calls++;
-            return q.Cursor is not null ? Task.FromException<TransferListInfo>(new TransferRequestException(HttpStatusCode.BadRequest, "invalid_cursor", null))
+            return q.Cursor is not null ? Task.FromException<TransferListInfo>(new TransferRequestException(HttpStatusCode.BadRequest, "invalid_cursor", "cursor"))
                 : Task.FromResult(new TransferListInfo(TransferListViewModelTests.Rows(calls * 100, 100), "next"));
         });
         await state.StartAsync(new("all"));
@@ -172,7 +172,7 @@ public sealed class TransferPagingTests
     {
         var calls = 0;
         using var state = Create((_, _) => ++calls == 2
-            ? Task.FromException<TransferListInfo>(new TransferRequestException(HttpStatusCode.BadRequest, "invalid_cursor", null))
+            ? Task.FromException<TransferListInfo>(new TransferRequestException(HttpStatusCode.BadRequest, "invalid_cursor", "cursor"))
             : Task.FromResult(new TransferListInfo(TransferListViewModelTests.Rows(calls * 100, 100), "next")));
         await state.StartAsync(new("all"));
         await state.ObserveViewportAsync(99, false, false);

@@ -148,6 +148,17 @@ internal static class RecordApiTestData
         command.ExecuteNonQuery(); return Enumerable.Range(start + 1, count).Select(n => n.ToString("x32", CultureInfo.InvariantCulture)).ToArray();
     }
 
+    internal static void AssertInvalidCursor(JsonObject error)
+    {
+        Assert.Equal("https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_cursor", error["type"]!.GetValue<string>());
+        Assert.Equal(400, error["status"]!.GetValue<int>());
+        Assert.False(string.IsNullOrWhiteSpace(error["title"]!.GetValue<string>()));
+        Assert.False(string.IsNullOrWhiteSpace(error["detail"]!.GetValue<string>()));
+        Assert.Equal("cursor", error["field"]!.GetValue<string>());
+        foreach (var name in new[] { "code", "message", "errors", "latest", "permissions" })
+            Assert.False(error.ContainsKey(name), name);
+    }
+
     internal static Task<JsonObject> TransferPage(RecordApiFixture f, string query, int status = 200, HttpClient? client = null) =>
         ReadTransfer(client ?? f.Client, $"/ledgers/{D(f.Ledger)}/transfers?{query}", status);
 

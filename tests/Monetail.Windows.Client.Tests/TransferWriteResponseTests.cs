@@ -15,11 +15,15 @@ public sealed partial class TransfersClientTests
     [InlineData(TransferWriteOperation.Create, "empty")] [InlineData(TransferWriteOperation.Update, "legacy")]
     [InlineData(TransferWriteOperation.Update, "master_changed")]
     [InlineData(TransferWriteOperation.Create, "malformed429")]
+    [InlineData(TransferWriteOperation.Create, "cursor")]
+    [InlineData(TransferWriteOperation.Create, "cursor429")]
     public async Task UnconfirmedInputDoesNotRetryOrChangeTheOriginalRequest(TransferWriteOperation operation, string variant)
     {
         using var f = new TransferWriteFixture((_, _) => Task.FromResult(variant switch
         {
             "empty" => new HttpResponseMessage(HttpStatusCode.BadRequest),
+            "cursor" => CursorProblemResponse.Create(),
+            "cursor429" => CursorProblemResponse.Create(status: 429),
             "malformed429" => InputProblemResponse.MalformedRateLimit(),
             _ => Json(new { code = "invalid_input", reason = variant == "master_changed" ? variant : null, field = "name" }, HttpStatusCode.BadRequest)
         }));
