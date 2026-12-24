@@ -10,7 +10,10 @@ namespace Monetail.Api.Features.Monetail.Ledgers;
 
 public sealed record CategoryInfo(string CategoryId, string Name, string IncomeExpense, string TaxCategoryCode,
     DateOnly? ValidFrom, DateOnly? ValidTo, int DisplayOrder, string Revision);
-public sealed record CategoriesResponse(CategoryInfo[] Categories, string OrderRevision, string CurrentRole);
+public sealed record CategoriesResponse(CategoryInfo[] Categories, string OrderRevision, string CurrentRole)
+{
+    internal object OrderSnapshot() => new { Categories, OrderRevision };
+}
 
 /// <summary>科目のCRUDを、共通の参加・認証再検証とSQLite書込トランザクション内で実行する。</summary>
 public sealed partial class LedgerManagementService
@@ -69,7 +72,7 @@ public sealed partial class LedgerManagementService
         {
             var row = await CategoryRowAsync(id, key, token);
             var revision = input.Uuid("revision");
-            if (row.Revision != revision) throw Conflict(Category(row), rowRevision: true);
+            if (row.Revision != revision) throw Conflict(Category(row));
             var name = input.Has("name") ? CategoryName(input.Text("name")) : row.Name;
             var tax = input.Has("taxCategoryCode") ? CategoryTax(input.Text("taxCategoryCode")) : row.TaxCategoryCode;
             var income = input.Has("incomeExpense") ? CategoryIncome(input.Text("incomeExpense")) : row.IncomeExpense;
@@ -92,7 +95,7 @@ public sealed partial class LedgerManagementService
                         .ExecuteUpdateAsync(set => set.SetProperty(p => p.Name, name).SetProperty(p => p.TaxCategoryCode, tax)
                             .SetProperty(p => p.IncomeExpense, income).SetProperty(p => p.ValidFrom, from)
                             .SetProperty(p => p.ValidTo, to).SetProperty(p => p.Revision, Version()), token);
-                    if (count != 1) throw Conflict(Category(await CategoryRowAsync(id, key, token)), rowRevision: true);
+                    if (count != 1) throw Conflict(Category(await CategoryRowAsync(id, key, token)));
                 }
                 catch (SqliteException error) when (CategoryNameCollision(error)) { throw DuplicateCategoryName(); }
             }
@@ -105,13 +108,13 @@ public sealed partial class LedgerManagementService
         {
             var revision = input.RequireRevision();
             var row = await CategoryRowAsync(id, key, token);
-            if (row.Revision != revision) throw Conflict(Category(row), rowRevision: true);
+            if (row.Revision != revision) throw Conflict(Category(row));
             await AdvanceCategoryOrderAsync(id, actor, token);
             await RequireMemberAsync(id, actor, CategoryAdmin, token);
             try
             {
                 var count = await context.Set<LedgerCategory>().Where(p => p.LedgerId == id && p.Id == key && p.Revision == revision).ExecuteDeleteAsync(token);
-                if (count != 1) throw Conflict(Category(await CategoryRowAsync(id, key, token)), rowRevision: true);
+                if (count != 1) throw Conflict(Category(await CategoryRowAsync(id, key, token)));
             }
             catch (SqliteException error) when (error.SqliteExtendedErrorCode == 787 || error.SqliteExtendedErrorCode == 1811 &&
                 error.Message.Contains("FOREIGN KEY constraint failed", StringComparison.Ordinal))

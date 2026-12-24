@@ -31,7 +31,7 @@ public sealed partial class LedgerManagementService
         {
             accountId = ReadMemberAccountId(accountId);
             var member = await context.Set<LedgerMember>().SingleOrDefaultAsync(row => row.LedgerId == id && row.AuthUserId == accountId, token) ?? throw Missing();
-            if (member.Revision != input.Uuid("revision")) throw Conflict(await MemberEditAsync(id, accountId, token));
+            if (member.Revision != input.Uuid("revision")) throw Conflict(await MemberEditAsync(id, accountId, token), legacyMember: true);
             var role = member.Role;
             if (input.Has("role"))
                 role = input.Text("role") switch
@@ -66,7 +66,7 @@ public sealed partial class LedgerManagementService
                 throw new LedgerApiFault(403, "self_exclusion", "自分を除外できません。別の管理者に依頼してください。");
             var revision = input.RequireRevision();
             var member = await context.Set<LedgerMember>().SingleOrDefaultAsync(row => row.LedgerId == id && row.AuthUserId == accountId, token) ?? throw Missing();
-            if (member.Revision != revision) throw Conflict(await MemberEditAsync(id, accountId, token));
+            if (member.Revision != revision) throw Conflict(await MemberEditAsync(id, accountId, token), legacyMember: true);
             context.Remove(member);
             await context.SaveChangesAsync(token);
             return await MembersAsync(id, actor, token);

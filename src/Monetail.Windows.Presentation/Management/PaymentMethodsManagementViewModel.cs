@@ -462,11 +462,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
                 }
                 if (error.Code == "revision_conflict" && error.LatestOrder is { } latest && Info is not null)
                 {
-                    Info = Info with
-                    {
-                        PaymentMethods = Info.PaymentMethods.Where(p => p.OwnerPersonId != OrderOwner).Concat(latest.PaymentMethods).ToArray(),
-                        OwnerOrderRevisions = Info.OwnerOrderRevisions.Select(p => p.OwnerPersonId == OrderOwner ? p with { OrderRevision = latest.OrderRevision } : p).ToArray()
-                    };
+                    Info = latest.ApplyTo(Info);
                     RenderRows();
                     BeginOrder(OrderOwner, latest.OrderRevision, latest.PaymentMethods);
                     OrderNoticeInformational = true;

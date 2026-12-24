@@ -344,7 +344,11 @@ public sealed partial class CategoryApiTests
 
     private static void AssertCategoryOrderLatest(JsonElement error, JsonElement expected)
     {
-        Assert.Equal("revision_conflict", Code(error)); Assert.Equal(expected.GetRawText(), error.GetProperty("latest").GetRawText());
+        RecordRevisionAssertions.Check(error);
+        var latest = error.GetProperty("latest");
+        Assert.Equal(new[] { "categories", "orderRevision" }, latest.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(expected.GetProperty("orderRevision").GetString(), latest.GetProperty("orderRevision").GetString());
+        Assert.Equal(expected.GetProperty("categories").GetRawText(), latest.GetProperty("categories").GetRawText());
     }
     private static void AssertNoLatest(JsonElement error) => Assert.True(!error.TryGetProperty("latest", out var latest) || latest.ValueKind == JsonValueKind.Null);
 

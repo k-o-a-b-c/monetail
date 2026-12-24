@@ -51,7 +51,7 @@ public sealed partial class LedgerManagementService
             (member.Role == LedgerRole.Admin || !input.Has("validFrom") && !input.Has("validTo")), async _ =>
         {
             var person = await context.Set<LedgerPerson>().SingleOrDefaultAsync(row => row.LedgerId == id && row.Id == personId, token) ?? throw Missing();
-            if (person.Revision != input.Uuid("revision")) throw Conflict(Person(person), rowRevision: true);
+            if (person.Revision != input.Uuid("revision")) throw Conflict(Person(person));
             var name = input.Has("name") ? PersonName(input.Text("name")) : person.Name;
             var from = input.Has("validFrom") ? input.Date("validFrom") : person.ValidFrom;
             var to = input.Has("validTo") ? input.Date("validTo") : person.ValidTo;
@@ -73,7 +73,7 @@ public sealed partial class LedgerManagementService
         {
             var revision = input.RequireRevision();
             var person = await context.Set<LedgerPerson>().SingleOrDefaultAsync(row => row.LedgerId == id && row.Id == personId, token) ?? throw Missing();
-            if (person.Revision != revision) throw Conflict(Person(person), rowRevision: true);
+            if (person.Revision != revision) throw Conflict(Person(person));
             context.Remove(person);
             await ChangeOrderVersionAsync(id, token);
             try { await context.SaveChangesAsync(token); }
@@ -91,7 +91,7 @@ public sealed partial class LedgerManagementService
         InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ =>
         {
             var ledger = await context.Set<Ledger>().SingleAsync(row => row.Id == id, token);
-            if (ledger.PeopleOrderRevision != input.Uuid("revision")) throw Conflict(await PeopleAsync(id, actor, token));
+            if (ledger.PeopleOrderRevision != input.Uuid("revision")) throw Conflict((await PeopleAsync(id, actor, token)).OrderSnapshot());
             var ids = input.UuidList("personIds", "人物の一覧を指定してください。", "人物の一覧を確認してください。");
             var people = await context.Set<LedgerPerson>().Where(row => row.LedgerId == id).ToArrayAsync(token);
             var currentOrder = people.OrderBy(person => person.DisplayOrder).ThenBy(person => person.Id).Select(person => person.Id).ToArray();

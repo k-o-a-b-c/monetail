@@ -285,7 +285,7 @@ public partial class App
                     ChangePeopleAndOrder();
                 }
                 if (input.GetProperty("revision").GetGuid() != orderRevision)
-                    return Json(new { code = "revision_conflict", latest = Result() }, HttpStatusCode.Conflict);
+                    return RevisionProblem(new { people = OrderedPeople(), orderRevision });
                 var ids = input.GetProperty("personIds").EnumerateArray().Select(value => value.GetGuid()).ToArray();
                 if (ids.Length != people.Count || ids.Distinct().Count() != ids.Length ||
                     !ids.ToHashSet().SetEquals(people.Select(person => person.PersonId)))
@@ -310,7 +310,7 @@ public partial class App
                 people[position] = people[position] with { Name = people[position].Name + "・最新", ValidFrom = new(2020, 1, 1), ValidTo = new(2030, 12, 31), Revision = Guid.NewGuid() };
             }
             if (people[position].Revision != input.GetProperty("revision").GetGuid())
-                return RowRevision(people[position]);
+                return RevisionProblem(people[position]);
             if (request.Method == HttpMethod.Delete)
             {
                 if (target == mine)
@@ -342,7 +342,9 @@ public partial class App
             return Json(Result());
         }
 
-        private PeopleInfo Result() => new(people.ToArray(), mine, Enum.Parse<LedgerRole>(Role), orderRevision);
+        // 実APIと同様に、版競合・成功とも保存順を返す。内部リストの挿入順には依存しない。
+        private PersonInfo[] OrderedPeople() => people.OrderBy(row => row.DisplayOrder).ThenBy(row => row.PersonId).ToArray();
+        private PeopleInfo Result() => new(OrderedPeople(), mine, Enum.Parse<LedgerRole>(Role), orderRevision);
         private static DateOnly? Date(JsonElement input, string name) => input.GetProperty(name).ValueKind == JsonValueKind.Null ? null :
             DateOnly.ParseExact(input.GetProperty(name).GetString()!, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
         private static HttpResponseMessage Denied(HttpStatusCode status, string? role, Guid? person) =>

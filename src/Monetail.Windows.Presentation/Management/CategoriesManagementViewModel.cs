@@ -305,13 +305,11 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
 
     private void HandleFailure(CategoryRequestException error)
     {
-        var row = error.LatestCategory ?? error.LatestCategories?.Categories.FirstOrDefault(row => row.CategoryId == Editing?.CategoryId);
+        var row = error.LatestCategory;
         if (error.Code == "revision_conflict" && row is { } latest)
             Latest = latest;
         else
         {
-            if (error.LatestCategories is { } collection)
-                Apply(collection);
             ApplyFailure(error);
             if (error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
                 editorDenied = true;
@@ -430,10 +428,10 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
                     OrderNotice = ManagementContext.PermissionCheckFailure;
                     return;
                 }
-                if (error.Code == "revision_conflict" && error.LatestCategories is { } latest)
+                if (error.Code == "revision_conflict" && error.LatestOrder is { } latest && Info is not null)
                 {
-                    Apply(latest);
-                    BeginOrder(latest.Categories.OrderBy(p => p.DisplayOrder), latest.OrderRevision);
+                    Apply(latest.ApplyTo(Info));
+                    BeginOrder(latest.Categories, latest.OrderRevision);
                     OrderNoticeInformational = true;
                     OrderNotice = "ほかの操作で変更されています。未保存の並び順を破棄し、最新の内容に切り替えました。";
                 }

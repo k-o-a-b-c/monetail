@@ -25,14 +25,36 @@ internal static class RecordRevisionResponse
 
     public static IEnumerable<object[]> InvalidMasterRows()
     {
-        // 行操作のみが新形式、順序だけが旧形式。GET/POSTではどちらも定義されない。
+        // 行と順序は異なるlatest。GET/POSTに版競合はなく、旧形式は3マスタの全操作で拒否する。
         foreach (var operation in new[] { "list", "create", "order" }) yield return [operation, "", 409];
         foreach (var operation in new[] { "list", "create", "patch", "delete", "order" }) yield return [operation, "legacy-row", 409];
-        foreach (var operation in new[] { "list", "create", "patch", "delete" }) yield return [operation, "legacy-list", 409];
+        foreach (var operation in new[] { "list", "create", "patch", "delete", "order" }) yield return [operation, "legacy-list", 409];
         foreach (var status in new[] { 400, 403, 404, 422, 429, 503 }) yield return ["patch", "", status];
         foreach (var variant in new[] { "missing-latest", "missing-title", "null-detail", "field", "errors", "permissions",
             "status", "media", "charset", "extension-duplicate", "key-unicode", "unicode", "bom", "trailing" })
             yield return ["delete", variant, 409];
+    }
+
+    public static IEnumerable<object[]> InvalidMasterOrders()
+    {
+        foreach (var operation in new[] { "list", "create", "patch", "delete" }) yield return [operation, "", 409];
+        foreach (var status in new[] { 400, 403, 404, 422, 429, 503 }) yield return ["order", "", status];
+        foreach (var variant in new[] { "legacy", "empty-revision", "missing-rows", "duplicate-id", "row-revision",
+            "missing-latest", "status", "media", "charset", "field", "permissions", "errors", "extension-duplicate", "unicode" })
+            yield return ["order", variant, 409];
+    }
+
+    internal static HttpResponseMessage MasterOrder(string field, object row, Guid? owner, string variant, int status)
+    {
+        var value = JsonSerializer.SerializeToNode(row, BusinessResponseJson.Options)!;
+        if (variant == "row-revision") value["revision"] = Guid.Empty;
+        var rows = new JsonArray(value);
+        if (variant == "duplicate-id") rows.Add(value.DeepClone());
+        var latest = new JsonObject { ["orderRevision"] = variant == "empty-revision" ? Guid.Empty : Guid.NewGuid() };
+        if (variant != "missing-rows") latest[field] = rows;
+        if (owner is Guid id) latest["ownerPersonId"] = id;
+        if (variant == "legacy") return new(HttpStatusCode.Conflict) { Content = System.Net.Http.Json.JsonContent.Create(new { code = "revision_conflict", latest }) };
+        return Row(latest, status, variant);
     }
 
     internal static HttpResponseMessage WithContent(HttpContent content, int status = 409)

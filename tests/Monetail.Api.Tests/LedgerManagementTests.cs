@@ -243,6 +243,8 @@ public sealed class LedgerManagementTests
         var initial = await Call(owner, "GET", $"/ledgers/{id}/people");
         var second = await PersonAsync(owner, id, "母");
         var stale = await Call(owner, "PUT", $"/ledgers/{id}/people/order", new { revision = initial.GetProperty("orderRevision").GetString(), personIds = new[] { first.GetProperty("personId").GetString() } }, HttpStatusCode.Conflict);
+        RecordRevisionAssertions.Check(stale);
+        Assert.Equal(new[] { "orderRevision", "people" }, stale.GetProperty("latest").EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
         Assert.Equal(2, stale.GetProperty("latest").GetProperty("people").GetArrayLength());
         var revision = stale.GetProperty("latest").GetProperty("orderRevision").GetString();
         await Call(owner, "PUT", $"/ledgers/{id}/people/order", new { revision, personIds = new[] { first.GetProperty("personId").GetString(), first.GetProperty("personId").GetString() } }, HttpStatusCode.BadRequest);
@@ -341,7 +343,7 @@ public sealed class LedgerManagementTests
         Assert.Equal(changedRevision, repeated.GetProperty("orderRevision").GetString());
 
         var stale = await Call(owner, "PUT", path, new { revision, personIds = reversed }, HttpStatusCode.Conflict);
-        Assert.Equal("revision_conflict", Code(stale));
+        RecordRevisionAssertions.Check(stale);
         Assert.Equal(changedRevision, stale.GetProperty("latest").GetProperty("orderRevision").GetString());
     }
 

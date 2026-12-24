@@ -197,17 +197,11 @@ public sealed partial class MonetailApiClient
         catch (DefiniteApiResponseException error) when (error is not AuthenticationRejectedException)
         {
             Masters.Accept(generation, token);
-            var observed = Observe(error switch
+            if (IsPermissionDenial(error))
             {
-                PeopleRequestException people => people.LatestPeople,
-                CategoryRequestException category => category.LatestCategories,
-                _ => null
-            });
-            var denied = IsPermissionDenial(error);
-            if (denied)
                 onPermissionDenial?.Invoke(error);
-            if (denied || observed is not null)
-                await VerifyPermissionsAsync(generation, ledger, token, write, observation: observed);
+                await VerifyPermissionsAsync(generation, ledger, token, write);
+            }
             conflict?.Invoke(generation, ledger, error);
             Masters.Accept(generation, token);
             throw;

@@ -308,7 +308,7 @@ public partial class App
                     foreach (var row in Rows.Where(r => r.OwnerPersonId == owner && r.Name != "競合時に追加された方法").ToArray()) Rows[Rows.IndexOf(row)] = row with { DisplayOrder = i++ };
                     orders[owner] = Guid.NewGuid();
                     var latest = Rows.Where(r => r.OwnerPersonId == owner).OrderBy(r => r.DisplayOrder).ToArray();
-                    return Json(new { code = "revision_conflict", latest = new PaymentMethodOrderInfo(owner, orders[owner], latest) }, HttpStatusCode.Conflict);
+                    return RevisionProblem(new PaymentMethodOrderInfo(owner, orders[owner], latest));
                 }
                 if (body.GetProperty("revision").GetGuid() != orders[owner]) throw new InvalidOperationException("順序版が復元/更新されていません。");
                 var ids = body.GetProperty("paymentMethodIds").EnumerateArray().Select(p => p.GetGuid()).ToArray();
@@ -320,7 +320,7 @@ public partial class App
             if (RowConflict)
             {
                 RowConflict = false; selected = selected with { Name = "最新名", Revision = Guid.NewGuid() }; Rows[indexOf] = selected;
-                return RowRevision(selected);
+                return RevisionProblem(selected);
             }
             if (body.GetProperty("revision").GetGuid() != selected.Revision) throw new InvalidOperationException("行更新版が最新に切り替わっていません。");
             if (request.Method == HttpMethod.Delete)
