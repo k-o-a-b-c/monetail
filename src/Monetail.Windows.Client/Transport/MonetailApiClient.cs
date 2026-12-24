@@ -159,6 +159,10 @@ public sealed partial class MonetailApiClient : IDisposable
             var root = document.RootElement;
             var conflictCode = String(root, "code");
             var type = String(root, "type");
+            // 本人の役割変更と除外はWindowsから送信しない。正常な業務拒否として採用できる操作はない。
+            if (type is prefix + "self_role_change" or prefix + "self_exclusion" ||
+                type is null && conflictCode is "self_role_change" or "self_exclusion")
+                throw new ApiConnectionException();
             var masterCode = type switch
             {
                 RecordRevisionType => "revision_conflict",
@@ -258,14 +262,19 @@ public sealed partial class MonetailApiClient : IDisposable
             if (errors.ValueKind != JsonValueKind.Object)
                 throw new ApiConnectionException();
             string? field = null;
+            var count = 0;
             foreach (var error in errors.EnumerateObject())
             {
                 if (error.Value.ValueKind != JsonValueKind.Array || error.Value.GetArrayLength() == 0 ||
                     error.Value.EnumerateArray().Any(message => message.ValueKind != JsonValueKind.String))
                     throw new ApiConnectionException();
                 field ??= error.Name;
+                count++;
             }
-            return (code, field ?? throw new ApiConnectionException());
+            if (field is null)
+                throw new ApiConnectionException();
+            // 参加者編集では単独の人物欄エラーだけを人物不在からの復旧に使う。
+            return (code, master == MasterResource.Members && method == HttpMethod.Patch && count != 1 ? null : field);
         }
         catch (InvalidOperationException)
         {
