@@ -268,7 +268,17 @@ public sealed class PeopleClientTests
     {
         using var f = new Fixture(_ => MasterConflictProblemResponse.Create(code, variant));
         await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, operation));
-        Assert.Single(f.Paths);
+        var collectionPath = $"/ledgers/{LedgerId:N}/people";
+        var expected = operation switch
+        {
+            "list" => (HttpMethod.Get, collectionPath),
+            "create" => (HttpMethod.Post, collectionPath),
+            "patch" => (HttpMethod.Patch, $"{collectionPath}/{Person.PersonId:N}"),
+            "delete" => (HttpMethod.Delete, $"{collectionPath}/{Person.PersonId:N}"),
+            "order" => (HttpMethod.Put, $"{collectionPath}/order"),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation))
+        };
+        Assert.Equal(expected, Assert.Single(f.Paths));
         Assert.NotNull(f.Store.Current);
     }
 

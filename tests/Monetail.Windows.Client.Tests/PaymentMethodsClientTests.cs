@@ -325,7 +325,17 @@ public sealed class PaymentMethodsClientTests
     {
         using var f = new Fixture(_ => MasterConflictProblemResponse.Create(code, variant));
         await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, operation));
-        Assert.Single(f.Paths);
+        var collectionPath = $"/ledgers/{Ledger:N}/payment-methods";
+        var expected = operation switch
+        {
+            "list" => (HttpMethod.Get, collectionPath),
+            "create" => (HttpMethod.Post, collectionPath),
+            "patch" => (HttpMethod.Patch, $"{collectionPath}/{Row.PaymentMethodId:N}"),
+            "delete" => (HttpMethod.Delete, $"{collectionPath}/{Row.PaymentMethodId:N}"),
+            "order" => (HttpMethod.Put, $"{collectionPath}/order"),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation))
+        };
+        Assert.Equal(expected, Assert.Single(f.Paths));
         Assert.NotNull(f.Store.Current);
     }
 
