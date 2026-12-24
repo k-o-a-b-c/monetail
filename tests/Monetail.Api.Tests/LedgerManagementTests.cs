@@ -844,6 +844,7 @@ public sealed class LedgerManagementTests
             kind == "member" ? new { revision = Guid.NewGuid(), personId = (string?)null } :
             new { revision = Guid.NewGuid(), personIds = new[] { person.GetProperty("personId").GetString() } };
         var rejected = await Call(client, kind == "order" ? "PUT" : "PATCH", path, body, HttpStatusCode.Unauthorized);
+        Assert.False(interceptor.Armed);
         Assert.DoesNotContain("最新内容を公開しない人物", rejected.ToString());
         Assert.Equal(JsonValueKind.Null, rejected.GetProperty("latest").ValueKind);
         Assert.Equal("最新内容を公開しない人物", app.Database.Scalar("SELECT name FROM ledger_people"));
@@ -858,7 +859,9 @@ public sealed class LedgerManagementTests
         {
             var target = kind switch
             {
-                "member" => command.CommandText.Contains("LEFT JOIN \"ledger_people\"", StringComparison.Ordinal),
+                // 参加者の競合は候補を結合せず、対象アカウントの表示名だけを読み込む。
+                "member" => command.CommandText.Split('\n', 2)[0].EndsWith(".\"display_name\"", StringComparison.Ordinal) &&
+                    command.CommandText.Contains("FROM \"AspNetUsers\"", StringComparison.Ordinal),
                 "order" => command.CommandText.Split('\n', 2)[0].EndsWith(".\"people_order_revision\"", StringComparison.Ordinal),
                 _ => command.CommandText.Contains("FROM \"ledger_people\"", StringComparison.Ordinal)
             };
