@@ -246,13 +246,11 @@ public sealed class ManagementFeatureViewModelTests
     }
 
     [Fact]
-    public async Task FailedConfirmationDuringOrderConflictKeepsUnsavedOrderAndRevision()
+    public async Task FailedPermissionConfirmationDuringOrderDenialKeepsUnsavedOrderAndRevision()
     {
         var other = Category with { CategoryId = Guid.NewGuid(), DisplayOrder = 1 };
         var original = Categories with { Categories = [Category, other] };
-        var latest = original with { CurrentRole = LedgerRole.Viewer, OrderRevision = Guid.NewGuid() };
-        using var fixture = new ManagementTestContext(_ =>
-            Json(new { code = "revision_conflict", latest }, HttpStatusCode.Conflict));
+        using var fixture = new ManagementTestContext(_ => new(HttpStatusCode.Forbidden));
         using var model = new CategoriesManagementViewModel(fixture.Context);
         model.Apply(original);
         model.OrderCommand.Execute(null);
@@ -268,6 +266,34 @@ public sealed class ManagementFeatureViewModelTests
         fixture.SetPermissions("Admin", null);
         Assert.True(model.SaveOrderCommand.CanExecute(null));
         Assert.Single(fixture.Requests);
+    }
+
+    [Theory]
+    [InlineData("valid")] [InlineData("invalid")] [InlineData("legacy")]
+    public async Task OrderRevisionReplacesOnlyAValidServerOrderWithoutCheckingActorOrSavingAgain(string variant)
+    {
+        var other = Category with { CategoryId = Guid.NewGuid(), DisplayOrder = 3 };
+        var added = Category with { CategoryId = Guid.NewGuid(), DisplayOrder = 7 };
+        var original = Categories with { Categories = [Category, other] };
+        var latest = new CategoriesOrderInfo([added, Category], Guid.NewGuid());
+        using var fixture = new ManagementTestContext(_ => variant switch
+        {
+            "legacy" => Json(new { code = "revision_conflict", latest = original }, HttpStatusCode.Conflict),
+            "invalid" => RevisionProblem(latest with { OrderRevision = Guid.Empty }),
+            _ => RevisionProblem(latest)
+        });
+        using var model = new CategoriesManagementViewModel(fixture.Context);
+        model.Apply(original);
+        model.OrderCommand.Execute(null);
+        model.SelectedOrder = model.OrderRows[1];
+        model.MoveUpCommand.Execute(null);
+        await model.SaveOrderCommand.ExecuteAsync(null);
+        Assert.Equal(variant == "valid" ? new[] { added.CategoryId, Category.CategoryId } : new[] { other.CategoryId, Category.CategoryId },
+            model.OrderRows.Select(row => row.Category.CategoryId));
+        Assert.Equal(variant == "valid" ? latest.OrderRevision : original.OrderRevision, model.OrderRevision);
+        Assert.Equal(0, fixture.PermissionReads);
+        Assert.Equal(HttpMethod.Put, Assert.Single(fixture.Requests).Method);
+        Assert.Equal(LedgerRole.Admin, fixture.Context.Permissions!.CurrentRole);
     }
 
     [Fact]
@@ -292,7 +318,7 @@ public sealed class ManagementFeatureViewModelTests
     public async Task CategoryDefaultsValidationConflictAndExplicitLatestKeepClientContracts()
     {
         var latest = Category with { Name = "最新科目", IncomeExpense = IncomeExpenseKind.Income, TaxCategoryCode = "Exempt", Revision = Guid.NewGuid() };
-        using var fixture = new ManagementTestContext(_ => RowRevision(latest));
+        using var fixture = new ManagementTestContext(_ => RevisionProblem(latest));
         using var model = new CategoriesManagementViewModel(fixture.Context);
         model.Apply(Categories);
         await model.AddCommand.ExecuteAsync(null);
@@ -778,7 +804,7 @@ public sealed class ManagementFeatureViewModelTests
             {
                 // 行版競合はPATCH/DELETE専用。初回POSTなら同じ要求ID・本文でのみ再送する。
                 if (wrongStatus == 409)
-                    return RowRevision(kind switch
+                    return RevisionProblem(kind switch
                     {
                         "person" => (object)people.People[0],
                         "category" => Category,

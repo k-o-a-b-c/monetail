@@ -119,7 +119,7 @@ public sealed class PaymentMethodsClientTests
     {
         var order = new PaymentMethodOrderInfo(Owner, Guid.NewGuid(), [Expired, Row]);
         using var f = new Fixture(_ => operation == "order"
-            ? Json(new { code = "revision_conflict", latest = order }, HttpStatusCode.Conflict)
+            ? RecordRevisionResponse.Row(order)
             : RecordRevisionResponse.Row(Row));
         var error = await Assert.ThrowsAsync<PaymentMethodRequestException>(() => Act(f, operation));
         Assert.Equal("revision_conflict", error.Code);
@@ -263,7 +263,7 @@ public sealed class PaymentMethodsClientTests
             "badOrderRevision" => new PaymentMethodOrderInfo(Owner, Guid.Empty, []),
             "badOrderId" => new PaymentMethodOrderInfo(Owner, Guid.NewGuid(), [Row with { PaymentMethodId = Guid.Empty }]), _ => null
         };
-        using var f = new Fixture(_ => order ? Json(new { code = "revision_conflict", latest }, HttpStatusCode.Conflict) : RecordRevisionResponse.Row(latest));
+        using var f = new Fixture(_ => RecordRevisionResponse.Row(latest));
         await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, order ? "order" : "patch")); Assert.NotNull(f.Store.Current); Assert.Single(f.Paths);
     }
 
@@ -363,6 +363,85 @@ public sealed class PaymentMethodsClientTests
         Assert.NotNull(f.Store.Current);
     }
 
+    [Theory]
+    [MemberData(nameof(RecordRevisionResponse.InvalidMasterOrders), MemberType = typeof(RecordRevisionResponse))]
+    public async Task InvalidOrderRevisionDoesNotReplaceTheOrder(string operation, string variant, int status)
+    {
+        using var f = new Fixture(_ => RecordRevisionResponse.MasterOrder("paymentMethods", Row, Owner, variant, status));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, operation));
+        Assert.Single(f.Paths);
+        Assert.NotNull(f.Store.Current);
+    }
+
+    [Theory]
+    [InlineData("empty")] [InlineData("replacement")] [InlineData("foreign-id")]
+    public async Task OrderConflictOnlyChangesSelectedOwnersCachedRowsAndRevision(string kind)
+    {
+        var outside = Row with { OwnerPersonId = Other, PaymentMethodId = Guid.NewGuid(), Name = "別の所有者" };
+        var current = State with { PaymentMethods = [outside, Expired, Row] };
+        var revision = Guid.NewGuid();
+        PaymentMethodInfo[] replacement = kind switch
+        {
+            "empty" => [],
+            "foreign-id" => [Row with { PaymentMethodId = outside.PaymentMethodId }],
+            _ => [Row with { PaymentMethodId = Guid.NewGuid(), DisplayOrder = 12 }, Row]
+        };
+        using var f = new Fixture(request => request.Method == HttpMethod.Get ? Json(Payload(current))
+            : RecordRevisionResponse.Row(new PaymentMethodOrderInfo(Owner, revision, replacement)));
+        var before = await f.Api.ListPaymentMethodsAsync(Ledger);
+        if (kind == "foreign-id")
+        {
+            await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, "order"));
+            Assert.Same(before, f.Api.CachedPayments(Ledger));
+        }
+        else
+        {
+            await Assert.ThrowsAsync<PaymentMethodRequestException>(() => Act(f, "order"));
+            var after = f.Api.CachedPayments(Ledger)!;
+            Assert.Equal(replacement, after.PaymentMethods.Where(row => row.OwnerPersonId == Owner));
+            Assert.Equal(outside, Assert.Single(after.PaymentMethods, row => row.OwnerPersonId == Other));
+            Assert.Equal(revision, after.OwnerOrderRevisions.Single(row => row.OwnerPersonId == Owner).OrderRevision);
+            Assert.Equal(before.OwnerOrderRevisions.Where(row => row.OwnerPersonId != Owner), after.OwnerOrderRevisions.Where(row => row.OwnerPersonId != Owner));
+            Assert.Equal((before.CurrentRole, before.MyPersonId), (after.CurrentRole, after.MyPersonId));
+        }
+        Assert.Equal(2, f.Paths.Count);
+    }
+
+    [Fact]
+    public async Task DelayedConflictForAnotherOwnerCannotRollBackNewerCachedOrder()
+    {
+        var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var newer = new PaymentMethodOrderInfo(Other, Guid.NewGuid(), [Row with { OwnerPersonId = Other, PaymentMethodId = Guid.NewGuid() }]);
+        var writes = 0;
+        using var f = new Fixture((request, _) => request.Method == HttpMethod.Get ? Task.FromResult(Json(Payload())) :
+            ++writes == 1 ? pending.Task : Task.FromResult(RecordRevisionResponse.Row(newer)));
+        await f.Api.ListPaymentMethodsAsync(Ledger);
+        var earlier = Act(f, "order");
+        await Assert.ThrowsAsync<PaymentMethodRequestException>(() => f.Api.SavePaymentMethodOrderAsync(Ledger, Other, Guid.NewGuid(), []));
+        var before = f.Api.CachedPayments(Ledger);
+        pending.SetResult(RecordRevisionResponse.Row(new PaymentMethodOrderInfo(Owner, Guid.NewGuid(), [])));
+        await Assert.ThrowsAsync<PaymentMethodRequestException>(() => earlier);
+        var latest = f.Api.CachedPayments(Ledger)!;
+        Assert.Same(before, latest);
+        Assert.Equal(newer.OrderRevision, latest.OwnerOrderRevisions.Single(row => row.OwnerPersonId == Other).OrderRevision);
+        Assert.Equal(newer.PaymentMethods, latest.PaymentMethods.Where(row => row.OwnerPersonId == Other));
+        Assert.Equal(3, f.Paths.Count);
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public async Task OwnerRevisionNeverFabricatesAMissingSnapshotOrOwner(bool cached)
+    {
+        var unknownOwner = Guid.NewGuid();
+        using var f = new Fixture(request => request.Method == HttpMethod.Get ? Json(Payload()) :
+            RecordRevisionResponse.Row(new PaymentMethodOrderInfo(unknownOwner, Guid.NewGuid(), [])));
+        if (cached) await f.Api.ListPaymentMethodsAsync(Ledger);
+        var before = f.Api.CachedPayments(Ledger);
+        await Assert.ThrowsAsync<PaymentMethodRequestException>(() => f.Api.SavePaymentMethodOrderAsync(Ledger, unknownOwner, Guid.NewGuid(), []));
+        Assert.Same(before, f.Api.CachedPayments(Ledger));
+        Assert.Equal(cached ? 2 : 1, f.Paths.Count);
+    }
+
     private static Task Act(Fixture f, string operation) => operation switch {
         "list" => f.Api.ListPaymentMethodsAsync(Ledger), "create" => f.Api.CreatePaymentMethodAsync(Ledger, Draft()), "patch" => f.Api.UpdatePaymentMethodAsync(Ledger, Row, new("変更")),
         "delete" => f.Api.DeletePaymentMethodAsync(Ledger, Row), _ => f.Api.SavePaymentMethodOrderAsync(Ledger, Owner, Guid.NewGuid(), [Row.PaymentMethodId])
@@ -374,20 +453,21 @@ public sealed class PaymentMethodsClientTests
         public PeopleClientTests.Store Store { get; } = new();
         public List<(HttpMethod, string)> Paths { get; } = [];
         public MonetailApiClient Api { get; }
-        public Fixture(Func<HttpRequestMessage, HttpResponseMessage> respond)
+        public Fixture(Func<HttpRequestMessage, HttpResponseMessage> respond) : this((request, _) => Task.FromResult(respond(request))) { }
+        public Fixture(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond)
         {
             var endpoint = ApiEndpoint.Parse("https://synthetic-api.example");
-            http = new(new Handler(request => {
+            http = new(new Handler((request, token) => {
                 Assert.Equal("https", request.RequestUri!.Scheme);
                 if (request.RequestUri.AbsolutePath != "/connect/token") Assert.NotNull(request.Headers.Authorization);
-                Paths.Add((request.Method, request.RequestUri.AbsolutePath)); return respond(request);
+                Paths.Add((request.Method, request.RequestUri.AbsolutePath)); return respond(request, token);
             }));
             Api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, Store), http);
         }
         public void Dispose() => http.Dispose();
     }
-    private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(respond(request));
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => respond(request, token);
     }
 }

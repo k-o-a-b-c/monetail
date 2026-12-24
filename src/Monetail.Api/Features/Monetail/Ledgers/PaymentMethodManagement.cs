@@ -68,7 +68,7 @@ public sealed partial class LedgerManagementService
         {
             var row = await PaymentRowAsync(id, key, token); await PaymentAccessAsync(id, row.OwnerPersonId, actor, token);
             var revision = input.Uuid("revision");
-            if (row.Revision != revision) throw Conflict(PaymentInfo(row), rowRevision: true);
+            if (row.Revision != revision) throw Conflict(PaymentInfo(row));
             var name = input.Has("name") ? PaymentName(input.Text("name")) : row.Name;
             var from = input.Has("validFrom") ? input.Date("validFrom") : row.ValidFrom;
             var to = input.Has("validTo") ? input.Date("validTo") : row.ValidTo; Period(from, to);
@@ -82,7 +82,7 @@ public sealed partial class LedgerManagementService
                 {
                     var count = await context.Set<LedgerPaymentMethod>().Where(p => p.LedgerId == id && p.Id == key && p.Revision == revision)
                         .ExecuteUpdateAsync(set => set.SetProperty(p => p.Name, name).SetProperty(p => p.ValidFrom, from).SetProperty(p => p.ValidTo, to).SetProperty(p => p.Revision, Version()), token);
-                    if (count != 1) throw Conflict(PaymentInfo(await PaymentRowAsync(id, key, token)), rowRevision: true);
+                    if (count != 1) throw Conflict(PaymentInfo(await PaymentRowAsync(id, key, token)));
                 }
                 catch (SqliteException error) when (PaymentNameCollision(error)) { throw DuplicatePaymentName(); }
             }
@@ -96,13 +96,13 @@ public sealed partial class LedgerManagementService
             var revision = input.RequireRevision();
             var row = await PaymentRowAsync(id, key, token);
             await PaymentAccessAsync(id, row.OwnerPersonId, actor, token);
-            if (row.Revision != revision) throw Conflict(PaymentInfo(row), rowRevision: true);
+            if (row.Revision != revision) throw Conflict(PaymentInfo(row));
             await AdvancePaymentOrderAsync(id, row.OwnerPersonId, token);
             // 将来の業務表は作らない。参照表追加後も実際のRESTRICT違反をここで変換する。
             try
             {
                 var count = await context.Set<LedgerPaymentMethod>().Where(p => p.LedgerId == id && p.Id == key && p.Revision == revision).ExecuteDeleteAsync(token);
-                if (count != 1) throw Conflict(PaymentInfo(await PaymentRowAsync(id, key, token)), rowRevision: true);
+                if (count != 1) throw Conflict(PaymentInfo(await PaymentRowAsync(id, key, token)));
             }
             catch (SqliteException error) when (error.SqliteExtendedErrorCode == 787 || error.SqliteExtendedErrorCode == 1811 && error.Message.Contains("FOREIGN KEY constraint failed", StringComparison.Ordinal))
             { throw new LedgerApiFault(409, "referenced", "この支払方法は参照されているため削除できません。"); }

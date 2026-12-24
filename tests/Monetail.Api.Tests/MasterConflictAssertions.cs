@@ -33,7 +33,7 @@ internal static class MasterConflictAssertions
     {
         if (body.ValueKind != JsonValueKind.Object || !body.TryGetProperty("type", out var type)) return;
         var uri = type.GetString();
-        if (uri == Prefix + "duplicate_name" || uri == Prefix + "created_result_deleted" ||
+        if (uri == Prefix + "revision_conflict" || uri == Prefix + "duplicate_name" || uri == Prefix + "created_result_deleted" ||
             uri == Prefix + "referenced" || uri == Prefix + "period_conflict")
             Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
     }

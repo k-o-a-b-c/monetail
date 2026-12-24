@@ -157,11 +157,11 @@ public sealed class CategoriesClientTests
     {
         var row = Row with { Name = "最新名称", ValidTo = new DateOnly(2026,6,30), Revision = Guid.NewGuid() };
         var state = State with { OrderRevision = Guid.NewGuid(), Categories = [Expired, row, Row with { CategoryId = Guid.NewGuid(), Name = "追加" }] };
-        using var f = new Fixture(_ => collection ? Json(new { code = "revision_conflict", latest = Payload(state) }, HttpStatusCode.Conflict) : RecordRevisionResponse.Row(row));
+        using var f = new Fixture(_ => collection ? RecordRevisionResponse.Row(new { state.Categories, state.OrderRevision }) : RecordRevisionResponse.Row(row));
         var error = await Assert.ThrowsAsync<CategoryRequestException>(() => Act(f, operation));
         Assert.Equal("revision_conflict", error.Code);
-        if (collection) { Assert.Equal(state.Categories, error.LatestCategories!.Categories); Assert.Equal(state.OrderRevision, error.LatestCategories.OrderRevision); Assert.Null(error.LatestCategory); }
-        else { Assert.Equal(row, error.LatestCategory); Assert.Null(error.LatestCategories); }
+        if (collection) { Assert.Equal(state.Categories, error.LatestOrder!.Categories); Assert.Equal(state.OrderRevision, error.LatestOrder.OrderRevision); Assert.Null(error.LatestCategory); }
+        else { Assert.Equal(row, error.LatestCategory); Assert.Null(error.LatestOrder); }
         Assert.Equal("食費", Row.Name); Assert.NotEqual(state.OrderRevision, State.OrderRevision); Assert.Single(f.Paths); Assert.NotNull(f.Store.Current);
     }
 
@@ -173,7 +173,7 @@ public sealed class CategoriesClientTests
         using var f = new Fixture(_ => status == 503 ? StoreProblemResponse.Create() : status == 422 ? RequestConflictResponse.Create() : code is "duplicate_name" or "created_result_deleted" ? MasterConflictProblemResponse.Create(code) : InputProblemResponse.Create("name"));
         var error = await Assert.ThrowsAsync<CategoryRequestException>(() => f.Api.CreateCategoryAsync(Ledger, Draft()));
         Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal(status is 422 or 503 || code == "created_result_deleted" ? null : "name", error.Field);
-        Assert.Null(error.LatestCategory); Assert.Null(error.LatestCategories); Assert.DoesNotContain("サーバー本文", error.Message); Assert.Single(f.Paths); Assert.NotNull(f.Store.Current);
+        Assert.Null(error.LatestCategory); Assert.Null(error.LatestOrder); Assert.DoesNotContain("サーバー本文", error.Message); Assert.Single(f.Paths); Assert.NotNull(f.Store.Current);
     }
 
     [Theory]
@@ -184,7 +184,7 @@ public sealed class CategoriesClientTests
         using var f = new Fixture(_ => Json(new { code = "forbidden", permissions = new { currentRole = role, myPersonId = mine }, latest = "公開しない" }, (HttpStatusCode)status));
         var error = await Assert.ThrowsAsync<CategoryRequestException>(() => f.Api.UpdateCategoryAsync(Ledger, Row, new("未保存")));
         Assert.Equal(role, error.Permissions!.CurrentRole?.ToString()); Assert.Equal(mine, error.Permissions.MyPersonId);
-        Assert.Null(error.LatestCategory); Assert.Null(error.LatestCategories); Assert.Single(f.Paths); Assert.NotNull(f.Store.Current);
+        Assert.Null(error.LatestCategory); Assert.Null(error.LatestOrder); Assert.Single(f.Paths); Assert.NotNull(f.Store.Current);
     }
 
     [Theory]
@@ -302,7 +302,7 @@ public sealed class CategoriesClientTests
     {
         object? latest = kind switch { "wrongId" => Row with { CategoryId = Guid.NewGuid() }, "wrongShape" => new { revision = Row.Revision },
             "rowForOrder" => Row, "emptyRevision" => Row with { Revision = Guid.Empty }, "badCollection" => State with { OrderRevision = Guid.Empty }, _ => null };
-        using var f = new Fixture(_ => kind == "rowForOrder" ? Json(new { code = "revision_conflict", latest }, HttpStatusCode.Conflict) : RecordRevisionResponse.Row(latest, variant: kind == "missing" ? "missing-latest" : ""));
+        using var f = new Fixture(_ => RecordRevisionResponse.Row(latest, variant: kind == "missing" ? "missing-latest" : ""));
         await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, kind == "rowForOrder" ? "order" : "patch")); Assert.Single(f.Paths); Assert.NotNull(f.Store.Current);
     }
 
@@ -424,7 +424,7 @@ public sealed class CategoriesClientTests
         f.Api.ClearLedgerMasters();
         pending.SetResult(operation switch
         {
-            "conflict" => Json(new { code = "revision_conflict", latest = Payload() }, HttpStatusCode.Conflict),
+            "conflict" => RecordRevisionResponse.Row(new { State.Categories, State.OrderRevision }),
             "create" => Json(new { categoryId = Row.CategoryId, categories = State.Categories, orderRevision = State.OrderRevision, currentRole = State.CurrentRole }),
             _ => Json(Payload())
         });
@@ -482,9 +482,10 @@ public sealed class CategoriesClientTests
     [InlineData(true)]
     public async Task ManagementResultIsRejectedWhenNotificationInvalidatesItsGeneration(bool conflict)
     {
-        using var f = new Fixture(_ => conflict
-            ? Json(new { code = "revision_conflict", latest = Payload() }, HttpStatusCode.Conflict)
+        using var f = new Fixture(request => conflict && request.Method == HttpMethod.Put
+            ? RecordRevisionResponse.Row(new { State.Categories, State.OrderRevision })
             : Json(Payload()));
+        await f.Api.ListCategoriesAsync(Ledger);
         long? notification = null;
         f.Api.MastersChanged += (_, _, version) =>
         {
@@ -650,6 +651,30 @@ public sealed class CategoriesClientTests
         await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, operation));
         Assert.Single(f.Paths);
         Assert.NotNull(f.Store.Current);
+    }
+
+    [Theory]
+    [MemberData(nameof(RecordRevisionResponse.InvalidMasterOrders), MemberType = typeof(RecordRevisionResponse))]
+    public async Task InvalidOrderRevisionDoesNotReplaceTheOrder(string operation, string variant, int status)
+    {
+        using var f = new Fixture(_ => RecordRevisionResponse.MasterOrder("categories", Row, null, variant, status));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, operation));
+        Assert.Single(f.Paths);
+        Assert.NotNull(f.Store.Current);
+    }
+
+    [Fact]
+    public async Task OlderOrderConflictDoesNotOverwriteNewerMasterResponse()
+    {
+        var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var newer = State with { OrderRevision = Guid.NewGuid() };
+        using var f = new Fixture((request, _) => request.Method == HttpMethod.Put ? pending.Task : Task.FromResult(Json(Payload(newer))));
+        var saving = Act(f, "order");
+        await f.Api.ListCategoriesAsync(Ledger);
+        pending.SetResult(RecordRevisionResponse.Row(new { State.Categories, State.OrderRevision }));
+        await Assert.ThrowsAsync<CategoryRequestException>(() => saving);
+        Assert.Equal(newer.OrderRevision, f.Api.CachedCategories(Ledger)!.OrderRevision);
+        Assert.Equal(2, f.Paths.Count);
     }
 
     private static Task Act(Fixture f, string operation, CategoryCreationDraft? draft = null) => operation switch {

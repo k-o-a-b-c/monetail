@@ -330,7 +330,8 @@ public sealed partial class PaymentMethodApiTests
 
     private static void AssertOrderLatest(JsonElement result, string owner, string revision, string[] ids)
     {
-        Assert.Equal("revision_conflict", result.GetProperty("code").GetString()); var latest = result.GetProperty("latest");
+        RecordRevisionAssertions.Check(result);
+        var latest = result.GetProperty("latest");
         Assert.Equal(owner, latest.GetProperty("ownerPersonId").GetString()); Assert.Equal(revision, latest.GetProperty("orderRevision").GetString());
         Assert.Equal(new[] { "orderRevision", "ownerPersonId", "paymentMethods" },
             latest.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));

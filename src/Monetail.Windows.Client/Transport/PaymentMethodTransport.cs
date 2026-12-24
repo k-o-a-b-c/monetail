@@ -13,7 +13,21 @@ public sealed record PaymentOwnerOrderInfo(Guid OwnerPersonId, Guid OrderRevisio
 public sealed record PaymentMethodsInfo(PaymentMethodInfo[] PaymentMethods, PaymentOwnerOrderInfo[] OwnerOrderRevisions,
     Guid? MyPersonId, LedgerRole CurrentRole);
 public sealed record PaymentMethodCreationInfo(Guid PaymentMethodId, PaymentMethodsInfo State);
-public sealed record PaymentMethodOrderInfo(Guid OwnerPersonId, Guid OrderRevision, PaymentMethodInfo[] PaymentMethods);
+public sealed record PaymentMethodOrderInfo(Guid OwnerPersonId, Guid OrderRevision, PaymentMethodInfo[] PaymentMethods)
+{
+    public PaymentMethodsInfo ApplyTo(PaymentMethodsInfo current)
+    {
+        var others = current.PaymentMethods.Where(row => row.OwnerPersonId != OwnerPersonId).ToArray();
+        if (others.Select(row => row.PaymentMethodId).Intersect(PaymentMethods.Select(row => row.PaymentMethodId)).Any())
+            throw new ApiConnectionException();
+        return current with
+        {
+            PaymentMethods = others.Concat(PaymentMethods).OrderBy(row => row.OwnerPersonId.ToString("N"), StringComparer.Ordinal).ToArray(),
+            OwnerOrderRevisions = current.OwnerOrderRevisions.Select(row => row.OwnerPersonId == OwnerPersonId
+                ? row with { OrderRevision = OrderRevision } : row).ToArray()
+        };
+    }
+}
 
 public sealed class PaymentMethodRequestException(HttpStatusCode status, string? code, string? field,
     PaymentMethodInfo? latestPaymentMethod = null,
@@ -84,7 +98,11 @@ public sealed partial class MonetailApiClient
             using var json = await SendPaymentAsync(HttpMethod.Put, $"{PaymentPath(ledgerId)}/order", access,
                 new { ownerPersonId, revision, paymentMethodIds = ids }, cancellation, owner: ownerPersonId);
             return ReadPayments(json.RootElement);
-        }, Masters.UpdatePayments, token, write: true);
+        }, Masters.UpdatePayments, token, (generation, ledger, error) =>
+        {
+            if (error is PaymentMethodRequestException { LatestOrder: { } latest })
+                Masters.UpdatePaymentsOrder(generation, ledger, latest);
+        }, write: true);
     }
     private static void CheckPaymentRowIds(PaymentMethodInfo row)
     {
@@ -100,16 +118,21 @@ public sealed partial class MonetailApiClient
     {
         using var body = input is null ? null : JsonContent.Create(input);
         return Parse(await SendAsync(method, path, access, token, body,
-            (status, bytes) => ReadPaymentFailure(status, bytes, owner),
+            ReadPaymentFailure,
             problemFailure: (status, code, field) => new PaymentMethodRequestException(status, code, field), idempotencyKey: idempotencyKey,
-            master: MasterResource.PaymentMethods, rowConflict: row is null ? null : latest =>
+            master: MasterResource.PaymentMethods, revisionConflict: owner is Guid target ? latest =>
+            {
+                var order = ReadPaymentOrder(latest);
+                if (order.OwnerPersonId != target) throw new ApiConnectionException();
+                return new PaymentMethodRequestException(HttpStatusCode.Conflict, "revision_conflict", null, latestOrder: order);
+            } : row is null ? null : latest =>
             {
                 var value = ReadPayment(latest);
                 if (value.PaymentMethodId != row.PaymentMethodId || value.OwnerPersonId != row.OwnerPersonId) throw new ApiConnectionException();
                 return new PaymentMethodRequestException(HttpStatusCode.Conflict, "revision_conflict", null, latestPaymentMethod: value);
             }));
     }
-    private static PaymentMethodRequestException ReadPaymentFailure(HttpStatusCode status, byte[] bytes, Guid? owner)
+    private static PaymentMethodRequestException ReadPaymentFailure(HttpStatusCode status, byte[] bytes)
     {
         if (status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests)
         {
@@ -117,11 +140,7 @@ public sealed partial class MonetailApiClient
             return new(status, error.Code, error.Field, permissions: error.Permissions);
         }
         using var json = Parse(bytes); var root = json.RootElement; var code = String(root, "code"); var field = String(root, "field");
-        if (status != HttpStatusCode.Conflict || code != "revision_conflict") return new(status, code, field);
-        if (!root.TryGetProperty("latest", out var latest)) throw new ApiConnectionException();
-        var order = ReadPaymentOrder(latest);
-        if (order.OwnerPersonId != owner) throw new ApiConnectionException();
-        return new(status, code, field, latestOrder: order);
+        return new(status, code, field);
     }
     private static PaymentMethodsInfo ReadPayments(JsonElement json)
     {

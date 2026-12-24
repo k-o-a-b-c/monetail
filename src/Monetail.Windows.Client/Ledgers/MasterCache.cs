@@ -355,6 +355,28 @@ internal sealed class MasterCache
     public void UpdateCategories(Generation generation, Guid ledger, CategoriesInfo value) =>
         Put(generation, ledger, e => e.Categories, value);
 
+    public void UpdatePeopleOrder(Generation generation, Guid ledger, PeopleOrderInfo latest) =>
+        PatchOrder(generation, ledger, e => e.People, latest.ApplyTo);
+    public void UpdateCategoriesOrder(Generation generation, Guid ledger, CategoriesOrderInfo latest) =>
+        PatchOrder(generation, ledger, e => e.Categories, latest.ApplyTo);
+    public void UpdatePaymentsOrder(Generation generation, Guid ledger, PaymentMethodOrderInfo latest) =>
+        PatchOrder(generation, ledger, e => e.Payments, current => current.OwnerOrderRevisions.Any(row => row.OwnerPersonId == latest.OwnerPersonId)
+            ? latest.ApplyTo(current) : null);
+
+    // 順序競合は操作者情報を含まない。既存の一覧だけを更新し、他世代や未取得の権限を合成しない。
+    private void PatchOrder<T>(Generation generation, Guid ledger, Func<Entry, Slot<T>> select, Func<T, T?> apply) where T : class
+    {
+        lock (gate)
+        {
+            Check(generation);
+            if (!entries.TryGetValue(ledger, out var entry)) return;
+            var slot = select(entry);
+            if (slot.Version > generation.Order || slot.Value is not { } current || apply(current) is not { } updated) return;
+            Set(slot, updated, generation.Order);
+        }
+        Notify(generation, ledger);
+    }
+
     public (PeopleInfo People, PaymentMethodsInfo Payments, TaxRatesInfo? Taxes) UpdateRecovery(
         Generation generation, Guid ledger, PeopleInfo people, PaymentMethodsInfo payments,
         CategoriesInfo? categories, CancellationToken token)

@@ -424,10 +424,10 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
                     OrderNotice = ManagementContext.PermissionCheckFailure;
                     return;
                 }
-                if (error.Code == "revision_conflict" && error.LatestPeople is { } latest)
+                if (error.Code == "revision_conflict" && error.LatestOrder is { } latest && Info is not null)
                 {
-                    Apply(latest);
-                    BeginOrder(latest.People.OrderBy(p => p.DisplayOrder), latest.OrderRevision);
+                    Apply(latest.ApplyTo(Info));
+                    BeginOrder(latest.People, latest.OrderRevision);
                     OrderNoticeInformational = true;
                     OrderNotice = "ほかの操作で変更されています。最新の並び順を読み込みます。";
                 }

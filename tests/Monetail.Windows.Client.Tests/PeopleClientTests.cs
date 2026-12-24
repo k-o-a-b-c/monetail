@@ -82,17 +82,17 @@ public sealed class PeopleClientTests
     {
         var order = operation == "order";
         using var fixture = new Fixture(_ => order
-            ? Json(new { code = "revision_conflict", latest = People }, HttpStatusCode.Conflict)
+            ? RecordRevisionResponse.Row(new { People.People, People.OrderRevision })
             : RecordRevisionResponse.Row(Person));
         var error = await Assert.ThrowsAsync<PeopleRequestException>(() => Act(fixture, operation));
         Assert.Equal("revision_conflict", error.Code);
         if (order)
         {
-            Assert.Equal(People.OrderRevision, error.LatestPeople!.OrderRevision);
-            Assert.Equal(Person, Assert.Single(error.LatestPeople.People));
+            Assert.Equal(People.OrderRevision, error.LatestOrder!.OrderRevision);
+            Assert.Equal(Person, Assert.Single(error.LatestOrder.People));
             Assert.Null(error.LatestPerson);
         }
-        else { Assert.Equal(Person, error.LatestPerson); Assert.Null(error.LatestPeople); }
+        else { Assert.Equal(Person, error.LatestPerson); Assert.Null(error.LatestOrder); }
         Assert.Single(fixture.Paths);
         Assert.NotNull(fixture.Store.Current);
     }
@@ -158,7 +158,7 @@ public sealed class PeopleClientTests
         using var fixture = new Fixture(_ => new(status));
         var error = await Assert.ThrowsAsync<PeopleRequestException>(() => fixture.Api.ListPeopleAsync(LedgerId));
         Assert.Equal(status, error.StatusCode);
-        Assert.Null(error.LatestPeople);
+        Assert.Null(error.LatestOrder);
         Assert.NotNull(fixture.Store.Current);
         Assert.Single(fixture.Paths);
     }
@@ -170,7 +170,7 @@ public sealed class PeopleClientTests
         var error = await Assert.ThrowsAsync<PeopleRequestException>(() => fixture.Api.CreatePersonAsync(LedgerId, new(new("本人", null, null))));
         Assert.Equal("name", error.Field);
         Assert.Null(error.LatestPerson);
-        Assert.Null(error.LatestPeople);
+        Assert.Null(error.LatestOrder);
     }
 
     [Fact]
@@ -234,7 +234,7 @@ public sealed class PeopleClientTests
         Assert.Equal(role, error.Permissions!.CurrentRole?.ToString());
         Assert.Equal(mine ? Person.PersonId : (Guid?)null, error.Permissions.MyPersonId);
         Assert.Null(error.LatestPerson);
-        Assert.Null(error.LatestPeople);
+        Assert.Null(error.LatestOrder);
         Assert.Single(fixture.Paths);
         Assert.NotNull(fixture.Store.Current);
     }
@@ -422,6 +422,29 @@ public sealed class PeopleClientTests
         await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, operation));
         Assert.Single(f.Paths);
         Assert.NotNull(f.Store.Current);
+    }
+
+    [Theory]
+    [MemberData(nameof(RecordRevisionResponse.InvalidMasterOrders), MemberType = typeof(RecordRevisionResponse))]
+    public async Task InvalidOrderRevisionDoesNotReplaceTheOrder(string operation, string variant, int status)
+    {
+        using var f = new Fixture(_ => RecordRevisionResponse.MasterOrder("people", Person, null, variant, status));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, operation));
+        Assert.Single(f.Paths);
+        Assert.NotNull(f.Store.Current);
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public async Task OrderUsesReturnedArrayIncludingAddedAndRemovedRowsWithoutAssumingActor(bool empty)
+    {
+        var latest = new PeopleOrderInfo(empty ? [] : [Person with { PersonId = Guid.NewGuid(), DisplayOrder = 8 }, Person with { DisplayOrder = 8 }], Guid.NewGuid());
+        using var f = new Fixture(_ => RecordRevisionResponse.Row(new { latest.People, latest.OrderRevision, extra = new { name = "拡張" } }));
+        var error = await Assert.ThrowsAsync<PeopleRequestException>(() => Act(f, "order"));
+        Assert.Equal(latest.People, error.LatestOrder!.People);
+        Assert.Equal(latest.OrderRevision, error.LatestOrder.OrderRevision);
+        Assert.Null(f.Api.CachedPeople(LedgerId));
+        Assert.Single(f.Paths);
     }
 
     private static Task Act(Fixture f, string operation) => operation switch
