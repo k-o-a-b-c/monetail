@@ -545,32 +545,179 @@ public sealed class ManagementFeatureViewModelTests
         Assert.True(model.RecoveryReadOnly);
     }
 
-    [Fact]
-    public async Task ParticipantConflictAndExplicitAdoptionDoNotFetchOrOverwriteRawChoice()
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public async Task ParticipantConflictKeepsRawChoiceAndOnlyExplicitAdoptionReadsCurrentCandidates(bool failFirstRead)
     {
         var member = new MemberInfo(Guid.NewGuid(), "参加者", LedgerRole.Viewer, null, null, null, DateTimeOffset.UtcNow, Guid.NewGuid());
         var choice = new MemberPersonCandidate(Guid.NewGuid(), "人物", true);
         var edit = new MemberEditInfo(member, [choice]);
-        var latest = new MemberEditInfo(member with { Role = LedgerRole.Editor, Revision = Guid.NewGuid() }, [choice]);
-        using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get ? Json(edit)
-            : Json(new { code = "revision_conflict", latest }, HttpStatusCode.Conflict));
+        var latest = new MemberConflictInfo(member.AccountId, member.DisplayName, LedgerRole.Editor, null, Guid.NewGuid());
+        var refreshed = member with { Role = LedgerRole.Admin, Revision = Guid.NewGuid() };
+        MembersInfo? members = null;
+        var fail = failFirstRead;
+        using var fixture = new ManagementTestContext(request =>
+        {
+            if (request.Method == HttpMethod.Patch)
+                return RevisionProblem(latest);
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/edit", StringComparison.Ordinal))
+                return Json(edit);
+            if (path.EndsWith("/members", StringComparison.Ordinal))
+            {
+                if (fail)
+                {
+                    fail = false;
+                    return StoreUnavailable();
+                }
+                return Json(members!);
+            }
+            Assert.EndsWith("/people", path);
+            return Json(new PeopleInfo([new(choice.PersonId, "人物", null, null, 0, Guid.NewGuid())], choice.PersonId, LedgerRole.Admin, Guid.NewGuid()));
+        }, person: choice.PersonId);
+        var actor = member with { AccountId = fixture.Context.AccountId, Role = LedgerRole.Admin, PersonId = choice.PersonId, PersonName = choice.Name, PersonDisplayOrder = 0 };
+        members = new([actor, refreshed], actor.AccountId, actor.Role);
         using var model = new ParticipantsManagementViewModel(fixture.Context);
-        model.Apply(new([member], fixture.Context.AccountId, LedgerRole.Admin));
+        model.Apply(new([actor, member], actor.AccountId, actor.Role));
         await model.EditCommand.ExecuteAsync(member);
-        model.Role = "Admin";
+        model.Role = "Editor";
         model.SelectedPerson = model.PersonChoices[1];
         Assert.False(await model.SaveEditorAsync());
+        Assert.Equal("Editor", model.Role);
+        Assert.Equal(choice.PersonId, model.SelectedPerson!.PersonId);
+        Assert.Equal(member.Revision, model.Editing!.Member.Revision);
+        Assert.Equal(latest, model.Latest);
+        Assert.False(model.CanSave);
+        Assert.Equal(2, fixture.Requests.Count);
+
+        await model.AdoptLatestCommand.ExecuteAsync(null);
+        if (failFirstRead)
+        {
+            Assert.Equal(latest, model.Latest);
+            Assert.Equal(member.Revision, model.Editing!.Member.Revision);
+            Assert.Equal(choice.PersonId, model.SelectedPerson!.PersonId);
+            Assert.Equal("再試行", model.LatestActionText);
+            Assert.False(model.CanSave);
+            await model.AdoptLatestCommand.ExecuteAsync(null);
+        }
+        Assert.Null(model.Latest);
+        Assert.Equal(refreshed, model.Editing!.Member);
         Assert.Equal("Admin", model.Role);
+        Assert.Null(model.SelectedPerson!.PersonId);
+        Assert.False(model.PersonChoices.Single(person => person.PersonId == choice.PersonId).IsSelectable);
+        Assert.True(model.CanSave);
+        Assert.Equal(failFirstRead ? 5 : 4, fixture.Requests.Count);
+        Assert.Single(fixture.Requests.Where(row => row.Method == HttpMethod.Patch));
+    }
+
+    [Fact]
+    public async Task ParticipantExcludeLatestAdoptionDoesNotReadAndRequiresSecondConfirmation()
+    {
+        var person = Guid.NewGuid();
+        var member = new MemberInfo(Guid.NewGuid(), "参加者", LedgerRole.Viewer, person, "人物", 0, DateTimeOffset.UtcNow, Guid.NewGuid());
+        var latest = new MemberConflictInfo(member.AccountId, "最新名", LedgerRole.Editor, person, Guid.NewGuid());
+        MembersInfo? result = null;
+        var deletes = 0;
+        using var fixture = new ManagementTestContext(request =>
+        {
+            Assert.Equal(HttpMethod.Delete, request.Method);
+            return ++deletes == 1 ? RevisionProblem(latest) : Json(result!);
+        });
+        var actor = member with { AccountId = fixture.Context.AccountId, Role = LedgerRole.Admin, PersonId = null, PersonName = null, PersonDisplayOrder = null };
+        result = new([actor], actor.AccountId, actor.Role);
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+        model.Apply(new([actor, member], actor.AccountId, actor.Role));
+        await model.ExcludeCommand.ExecuteAsync(member);
+        Assert.False(await model.SaveEditorAsync());
+        Assert.Equal(member.Revision, model.Editing!.Member.Revision);
+        Assert.False(model.CanSave);
+        Assert.Contains("最新名", model.LatestText);
+        await model.AdoptLatestCommand.ExecuteAsync(null);
+        Assert.Equal(latest.Revision, model.Editing!.Member.Revision);
+        Assert.Contains("最新名", model.ExcludeNotice);
+        Assert.True(model.CanSave);
+        Assert.Single(fixture.Requests);
+        Assert.True(await model.SaveEditorAsync());
+        Assert.Equal(2, fixture.Requests.Count);
+        Assert.Single(model.Rows);
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public async Task ParticipantSuccessfulPatchRemainsSavedWhenPermissionConfirmationFailsOrDemotes(bool failed)
+    {
+        var member = new MemberInfo(Guid.NewGuid(), "参加者", LedgerRole.Viewer, null, null, null, DateTimeOffset.UtcNow, Guid.NewGuid());
+        MembersInfo? result = null;
+        using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
+            ? Json(new MemberEditInfo(member, []))
+            : Json(result!));
+        var actor = member with { AccountId = fixture.Context.AccountId, Role = LedgerRole.Admin };
+        result = new([actor, member with { Role = LedgerRole.Editor, Revision = Guid.NewGuid() }], actor.AccountId, actor.Role);
+        fixture.FailPermissionCheck = failed;
+        fixture.ConfirmedPermissions = new(LedgerRole.Viewer, null);
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+        model.Apply(new([actor, member], actor.AccountId, actor.Role));
+        await model.EditCommand.ExecuteAsync(member);
+        model.Role = "Editor";
+        Assert.True(await model.SaveEditorAsync());
+        Assert.Equal(1, fixture.PermissionReads);
+        Assert.Single(fixture.Requests.Where(row => row.Method == HttpMethod.Patch));
+        Assert.False(model.CanSave);
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public async Task ParticipantAssignmentConflictRefreshesChoicesWithoutChangingInputOrRevision(bool failFirstRead)
+    {
+        var member = new MemberInfo(Guid.NewGuid(), "参加者", LedgerRole.Viewer, null, null, null, DateTimeOffset.UtcNow, Guid.NewGuid());
+        var choice = new MemberPersonCandidate(Guid.NewGuid(), "人物", true);
+        var edit = new MemberEditInfo(member, [choice]);
+        MembersInfo? members = null;
+        var fail = failFirstRead;
+        using var fixture = new ManagementTestContext(request =>
+        {
+            if (request.Method == HttpMethod.Patch)
+                return new(HttpStatusCode.Conflict)
+                {
+                    Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#person_already_assigned","title":"競合","status":409,"detail":"内部の文言","field":"personId"}""", System.Text.Encoding.UTF8, "application/problem+json")
+                };
+            if (request.RequestUri!.AbsolutePath.EndsWith("/edit", StringComparison.Ordinal))
+                return Json(edit);
+            Assert.EndsWith("/members", request.RequestUri.AbsolutePath);
+            if (fail)
+            {
+                fail = false;
+                return StoreUnavailable();
+            }
+            return Json(members!);
+        }, person: choice.PersonId);
+        var actor = member with { AccountId = fixture.Context.AccountId, Role = LedgerRole.Admin, PersonId = choice.PersonId, PersonName = choice.Name, PersonDisplayOrder = 0 };
+        members = new([actor, member with { Revision = Guid.NewGuid() }], actor.AccountId, actor.Role);
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+        await model.EditCommand.ExecuteAsync(member);
+        model.Role = "Editor";
+        model.SelectedPerson = model.PersonChoices[1];
+        Assert.False(await model.SaveEditorAsync());
+        Assert.Equal("Editor", model.Role);
+        Assert.Equal(member.Revision, model.Editing!.Member.Revision);
+        Assert.Equal(choice.PersonId, model.SelectedPerson!.PersonId);
+        Assert.NotNull(model.PersonError);
+        Assert.False(model.CanSave);
+        if (failFirstRead)
+        {
+            Assert.True(model.CanRetryPersonChoices);
+            Assert.Equal("再試行", model.PrimaryText);
+            await model.RetryPersonChoicesAsync();
+        }
+        Assert.False(model.CanRetryPersonChoices);
+        Assert.False(model.SelectedPerson!.IsSelectable);
+        Assert.False(model.CanSave);
         Assert.Equal(choice.PersonId, model.SelectedPerson.PersonId);
         Assert.Equal(member.Revision, model.Editing!.Member.Revision);
-        Assert.Equal(latest.Member, model.Latest!.Member);
-        Assert.Equal(latest.PersonCandidates, model.Latest.PersonCandidates);
-        Assert.False(model.CanSave);
-        var adopted = model.Latest;
-        model.AdoptLatestCommand.Execute(null);
-        Assert.Same(adopted, model.Editing);
-        Assert.Equal("Editor", model.Role);
-        Assert.Equal(2, fixture.Requests.Count);
+        model.SelectedPerson = model.PersonChoices[0];
+        Assert.True(model.CanSave);
+        Assert.Single(fixture.Requests.Where(row => row.Method == HttpMethod.Patch));
+        Assert.Equal(failFirstRead ? 4 : 3, fixture.Requests.Count);
     }
 
     [Fact]

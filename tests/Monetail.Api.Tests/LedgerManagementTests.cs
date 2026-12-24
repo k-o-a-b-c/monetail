@@ -378,14 +378,57 @@ public sealed class LedgerManagementTests
         AddMember(app, id, first.UserId); AddMember(app, id, second.UserId);
         var members = await Call(owner, "GET", $"/ledgers/{id}/members");
         var firstMember = Member(members, first.UserId);
-        await Call(owner, "PATCH", $"/ledgers/{id}/members/{first.UserId}", new { revision = Revision(firstMember), role = "Editor", personId = person.GetProperty("personId").GetString() });
-        var conflict = await Call(owner, "PATCH", $"/ledgers/{id}/members/{first.UserId}", new { revision = Revision(firstMember), role = "Viewer" }, HttpStatusCode.Conflict);
-        Assert.Equal("Editor", conflict.GetProperty("latest").GetProperty("member").GetProperty("role").GetString());
+        var firstPath = $"/ledgers/{id}/members/{first.UserId}";
+        var unassigned = await Call(owner, "PATCH", firstPath, new { revision = Guid.NewGuid() }, HttpStatusCode.Conflict);
+        RecordRevisionAssertions.Check(unassigned);
+        Assert.Equal(JsonValueKind.Null, unassigned.GetProperty("latest").GetProperty("personId").ValueKind);
+        var changed = Member(await Call(owner, "PATCH", firstPath, new { revision = Revision(firstMember), role = "Editor", personId = person.GetProperty("personId").GetString() }), first.UserId);
+        var saved = app.Database.Snapshot(app.Database.Tables());
+        foreach (var method in new[] { "PATCH", "DELETE" })
+        {
+            var conflict = await Call(owner, method, firstPath, new { revision = Revision(firstMember) }, HttpStatusCode.Conflict);
+            RecordRevisionAssertions.Check(conflict);
+            var latest = conflict.GetProperty("latest");
+            var keys = latest.EnumerateObject().Select(property => property.Name).Order().ToArray();
+            Assert.Equal(new[] { "accountId", "displayName", "personId", "revision", "role" }, keys);
+            Assert.Equal(first.UserId.ToLowerInvariant(), latest.GetProperty("accountId").GetString());
+            Assert.Equal(changed.GetProperty("displayName").GetString(), latest.GetProperty("displayName").GetString());
+            Assert.Equal("Editor", latest.GetProperty("role").GetString());
+            Assert.Equal(Guid.Parse(person.GetProperty("personId").GetString()!).ToString("D"), latest.GetProperty("personId").GetString());
+            Assert.Equal(Guid.Parse(Revision(changed)).ToString("D"), Revision(latest));
+        }
         var rejected = await Call(owner, "PATCH", $"/ledgers/{id}/members/{second.UserId}", new { revision = Revision(Member(members, second.UserId)), role = "Admin", personId = person.GetProperty("personId").GetString() }, HttpStatusCode.Conflict);
-        Assert.Equal("person_already_assigned", Code(rejected));
-        Assert.Equal("Viewer", app.Database.Scalar($"SELECT role FROM ledger_members WHERE auth_user_id='{second.UserId}'"));
+        MasterConflictAssertions.AssertBody(rejected, "person_already_assigned", "personId");
+        Assert.Equal(saved, app.Database.Snapshot(app.Database.Tables()));
         var edit = await Call(owner, "GET", $"/ledgers/{id}/members/{second.UserId}/edit");
         Assert.False(edit.GetProperty("personCandidates")[0].GetProperty("isSelectable").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData("PATCH", false)]
+    [InlineData("PATCH", true)]
+    [InlineData("DELETE", false)]
+    [InlineData("DELETE", true)]
+    public async Task StaleMemberWriteRequiresCurrentAdminBeforeReturningLatest(string method, bool removed)
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var owner = await LoginAsync(app);
+        var id = await LedgerAsync(owner);
+        var account = await app.AddAccountAsync();
+        AddMember(app, id, account.UserId, "Admin");
+        using var other = await LoginAsync(app, account);
+        var members = await Call(owner, "GET", $"/ledgers/{id}/members");
+        var actor = Member(members, account.UserId);
+        var actorPath = $"/ledgers/{id}/members/{account.UserId}";
+        if (removed)
+            await Call(owner, "DELETE", actorPath, new { revision = Revision(actor) });
+        else
+            await Call(owner, "PATCH", actorPath, new { revision = Revision(actor), role = "Viewer" });
+        var before = app.Database.Snapshot(app.Database.Tables());
+        var rejection = await Call(other, method, $"/ledgers/{id}/members/{app.UserId}", new { revision = Guid.NewGuid() },
+            removed ? HttpStatusCode.NotFound : HttpStatusCode.Forbidden);
+        Assert.False(rejection.TryGetProperty("latest", out var latest) && latest.ValueKind != JsonValueKind.Null);
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 
     [Fact]

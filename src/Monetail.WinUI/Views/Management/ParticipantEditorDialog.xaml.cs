@@ -30,11 +30,15 @@ public sealed partial class ParticipantEditorDialog : ContentDialog
             IsEnabled = choice.IsSelectable
         }).ToArray();
         RenderPersonSelection();
-        ParticipantPerson.SelectionChanged += SelectPerson;
     }
 
-    private void RenderPersonSelection() => ParticipantPerson.SelectedItem = ParticipantPerson.Items.OfType<ComboBoxItem>()
-        .FirstOrDefault(item => ReferenceEquals(item.Tag, ViewModel.SelectedPerson));
+    private void RenderPersonSelection()
+    {
+        ParticipantPerson.SelectionChanged -= SelectPerson;
+        ParticipantPerson.SelectedItem = ParticipantPerson.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(item => Equals(item.Tag, ViewModel.SelectedPerson));
+        ParticipantPerson.SelectionChanged += SelectPerson;
+    }
 
     private void ModelChanged(object? sender, PropertyChangedEventArgs args)
     {
@@ -56,6 +60,8 @@ public sealed partial class ParticipantEditorDialog : ContentDialog
         {
             if (ViewModel.Context.CanRetryPermissionCheck)
                 await ViewModel.RetryPermissionCheckAsync();
+            else if (ViewModel.CanRetryPersonChoices)
+                await ViewModel.RetryPersonChoicesAsync();
             else
                 args.Cancel = keyboard.IsComposing || !await ViewModel.SaveEditorAsync();
         }
@@ -71,7 +77,7 @@ public sealed partial class ParticipantEditorDialog : ContentDialog
             Hide();
     }
 
-    private void UseLatestParticipant(object sender, RoutedEventArgs args) => ViewModel.AdoptLatestCommand.Execute(null);
+    private async void UseLatestParticipant(object sender, RoutedEventArgs args) => await ViewModel.AdoptLatestCommand.ExecuteAsync(null);
     public void Suspend()
     {
         suspended = true;

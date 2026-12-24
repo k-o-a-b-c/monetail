@@ -19,6 +19,7 @@ public partial class App
             var server = new ParticipantsServer(fixture.AccountId);
             fixture.HasPreviousLedger = true;
             fixture.ParticipantsHandler = server.HandleAsync;
+            fixture.PeopleHandler = server.PeopleAsync;
             fixture.LedgerPermissions = ledger => ledger with { Role = server.Deny ? LedgerRole.Viewer : LedgerRole.Admin, MyPersonId = server.OwnPersonId };
             var root = await OpenSyntheticWindow(fixture);
             await StartSyntheticAsync();
@@ -47,6 +48,7 @@ public partial class App
             await InvokeAsync(() => ParticipantDialogAction(root, "ParticipantDialog", true));
             await Wait(() => ParticipantEditorClosed(root));
             Check(server.OwnPersonCleared, "本人の人物対応だけは編集・解除でき、役割は送らない");
+            server.SetOwnPerson(true);
 
             await InvokeAsync(() => ParticipantActionButton(list, server.Other.AccountId, "編集"));
             await Wait(() => !ParticipantEditorClosed(root)); await Settle();
@@ -61,26 +63,35 @@ public partial class App
             role().SelectedIndex = 2; person().SelectedIndex = 0;
             server.Conflict = true;
             var reads = server.ListReads;
+            var peopleReads = server.PeopleReads;
             await InvokeAsync(() => ParticipantDialogAction(root, "ParticipantDialog", true));
             await Wait(() => Find<Border>(root, "ParticipantConflict").Visibility == Visibility.Visible);
             Check(role().SelectedIndex == 2 && person().SelectedIndex == 0 && !ParticipantDialogAction(root, "ParticipantDialog", true).IsEnabled && server.ListReads == reads,
                 "更新版競合は未保存入力と元の版を保持し、追加GETや自動上書きをしない");
             var latestText = Find<TextBlock>(root, "LatestParticipant").Text;
-            Check(latestText.Contains("アカウント：同じ名前") && latestText.Contains("編集者") && latestText.Contains("未使用の人物"), "競合の最新表示名・役割・人物・候補を読み取り専用で表示");
+            Check(latestText.Contains("アカウント：同じ名前") && latestText.Contains("編集者") && latestText.Contains("未使用の人物") && !latestText.Contains("人物候補："), "競合の最新表示名・役割・人物を読み取り専用表示し、候補は含めない");
             await InvokeAsync(() => Find<Button>(root, "UseLatestParticipantButton"));
-            Check(role().SelectedIndex == 1 && person().SelectedIndex == 2, "明示的な最新読込だけで入力と更新版を切替");
+            await Wait(() => Find<Border>(root, "ParticipantConflict").Visibility == Visibility.Collapsed &&
+                ParticipantDialogAction(root, "ParticipantDialog", true).IsEnabled);
+            Check(role().SelectedIndex == 1 && person().SelectedIndex == 2 && server.ListReads == reads + 1 && server.PeopleReads == peopleReads + 1, "明示的な最新読込で参加者一覧・人物マスタを再取得し入力と更新版を切替");
+            reads = server.ListReads;
             var latestRevision = server.Other.Revision;
             await InvokeAsync(() => ParticipantDialogAction(root, "ParticipantDialog", true));
             await Wait(() => ParticipantEditorClosed(root));
             Check(server.LastRevision == latestRevision && server.ListReads == reads && list.Items.Count == 2, "保存の成功一覧を使い追加GETなしで戻る");
 
+            server.SetOwnPerson(false);
             await InvokeAsync(() => ParticipantActionButton(list, server.Other.AccountId, "編集"));
             await Wait(() => !ParticipantEditorClosed(root)); await Settle();
-            role().SelectedIndex = 2; person().SelectedIndex = 0;
+            role().SelectedIndex = 2; person().SelectedIndex = 1;
             server.AssignConflict = true;
+            reads = server.ListReads;
             await InvokeAsync(() => ParticipantDialogAction(root, "ParticipantDialog", true));
             await Wait(() => Find<TextBlock>(root, "ParticipantPersonError").Visibility == Visibility.Visible);
-            Check(role().SelectedIndex == 2 && person().SelectedIndex == 0, "人物対応の重複は欄エラーで入力保持");
+            await Wait(() => Find<ContentDialog>(root, "ParticipantDialog").IsEnabled && server.ListReads == reads + 1);
+            Check(role().SelectedIndex == 2 && person().SelectedIndex == 1 && person().SelectedItem is ComboBoxItem { IsEnabled: false } &&
+                !ParticipantDialogAction(root, "ParticipantDialog", true).IsEnabled, "人物対応の重複は参加者一覧を再取得し、元入力を保持して選び直しまで保存不可");
+            person().SelectedIndex = 0;
             server.FailWrite = true;
             await InvokeAsync(() => ParticipantDialogAction(root, "ParticipantDialog", true));
             await Wait(() => Find<TextBlock>(root, "ParticipantError").Visibility == Visibility.Visible);
@@ -327,7 +338,7 @@ public partial class App
         internal bool OwnPersonCleared => own.PersonId is null;
         private readonly Guid occupied = Guid.NewGuid(), free = Guid.NewGuid();
         private bool excluded;
-        internal int ListReads, EditReads, InvitationReads, Exclusions, CreatedCount, CancelCount;
+        internal int ListReads, EditReads, PeopleReads, InvitationReads, Exclusions, CreatedCount, CancelCount;
         internal bool Conflict, AssignConflict, FailWrite, Deny, LoseCreation;
         internal bool RejectInvitationReplay, FailInvitationRead;
         internal Guid LastRevision;
@@ -342,7 +353,25 @@ public partial class App
             invitations.Add(NewInvitation(DateTimeOffset.UtcNow.AddDays(-2)));
             invitations.Add(NewInvitation(DateTimeOffset.UtcNow.AddDays(-1)));
         }
-        private MemberPersonCandidate[] Candidates(Guid id) => [new(occupied, "父", id == Account), new(free, "未使用の人物", true)];
+        internal void SetOwnPerson(bool assigned) => own = own with
+        {
+            PersonId = assigned ? occupied : null,
+            PersonName = assigned ? "父" : null,
+            PersonDisplayOrder = assigned ? 0 : null,
+            Revision = Guid.NewGuid()
+        };
+        private MemberPersonCandidate[] Candidates(Guid id) =>
+        [
+            new(occupied, "父", !Members.Members.Any(member => member.AccountId != id && member.PersonId == occupied)),
+            new(free, "未使用の人物", !Members.Members.Any(member => member.AccountId != id && member.PersonId == free))
+        ];
+        internal Task<HttpResponseMessage> PeopleAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            PeopleReads++;
+            return Task.FromResult(Json(new PeopleInfo(
+                [new(occupied, "父", null, null, 0, Guid.NewGuid()), new(free, "未使用の人物", null, null, 1, Guid.NewGuid())],
+                OwnPersonId, Deny ? LedgerRole.Viewer : LedgerRole.Admin, Guid.NewGuid())));
+        }
         internal Guid? OwnPersonId => Deny ? null : own.PersonId;
         private MembersInfo Members => new(excluded ? [own] : [Other, own], Account, LedgerRole.Admin);
         private static LedgerInvitationInfo NewInvitation(DateTimeOffset created) => new(Guid.NewGuid(), SyntheticConnection.Endpoint.Value + "ledger-invitation#token=" + new string('S', 43), created, created.AddDays(7));
@@ -369,9 +398,19 @@ public partial class App
                 if (Conflict)
                 {
                     Conflict = false; Other = Other with { Role = LedgerRole.Editor, PersonId = free, PersonName = "未使用の人物", PersonDisplayOrder = 1, Revision = Guid.NewGuid() };
-                    return Json(new { code = "revision_conflict", latest = new MemberEditInfo(Other, Candidates(Other.AccountId)) }, HttpStatusCode.Conflict);
+                    return RevisionProblem(new MemberConflictInfo(Other.AccountId, Other.DisplayName, Other.Role, Other.PersonId, Other.Revision));
                 }
-                if (AssignConflict) { AssignConflict = false; return Json(new { code = "person_already_assigned", field = "personId" }, HttpStatusCode.Conflict); }
+                if (AssignConflict)
+                {
+                    AssignConflict = false;
+                    if (body.RootElement.GetProperty("personId").GetGuid() != occupied)
+                        throw new InvalidOperationException("対応人物の重複には競合した人物の指定が必要です。");
+                    SetOwnPerson(true);
+                    return new(HttpStatusCode.Conflict)
+                    {
+                        Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#person_already_assigned","title":"競合","status":409,"detail":"人物対応が重複しています。","field":"personId"}""", System.Text.Encoding.UTF8, "application/problem+json")
+                    };
+                }
                 if (request.Method == HttpMethod.Delete) { excluded = true; Exclusions++; }
                 else
                 {
