@@ -15,11 +15,7 @@ public sealed class InvitationRequestConflictTests
         var sends = 0;
         using var fixture = new ManagementTestContext(_ => ++sends == 1 && wasUnknown
             ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
-            : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
-            {
-                Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#store_unavailable","title":"一時停止","status":503,"detail":"非公開の文言"}""",
-                    Encoding.UTF8, "application/problem+json")
-            });
+            : ManagementTestContext.StoreUnavailable());
         using var model = new ParticipantsManagementViewModel(fixture.Context);
         await model.IssueCommand.ExecuteAsync(null);
         if (wasUnknown)

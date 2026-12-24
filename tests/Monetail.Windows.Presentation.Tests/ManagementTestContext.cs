@@ -49,6 +49,12 @@ internal sealed class ManagementTestContext : IDisposable
         Context = new(api, ledger, "家計簿",
             Guid.NewGuid(), endpoint.Value, ExecuteAsync);
     }
+    internal static HttpResponseMessage StoreUnavailable() => new(HttpStatusCode.ServiceUnavailable)
+    {
+        Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#store_unavailable","title":"一時停止","status":503,"detail":"非公開の文言"}""",
+            System.Text.Encoding.UTF8, "application/problem+json")
+    };
+
     public void SetPermissions(string role, Guid? person)
     {
         ConfirmedPermissions = new(role is { } roleName ? Enum.Parse<LedgerRole>(roleName) : null, person);
