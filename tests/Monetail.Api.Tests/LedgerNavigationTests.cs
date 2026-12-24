@@ -76,11 +76,15 @@ public sealed class LedgerNavigationTests
         using var other = await LoginAsync(app, await app.AddAccountAsync());
         var hidden = await CreateAsync(other, "秘密");
         var before = app.Database.Snapshot(app.Database.Tables());
+        using var hiddenDetails = await client.GetAsync($"/ledgers/{hidden.LedgerId}");
+        Assert.Equal(HttpStatusCode.NotFound, hiddenDetails.StatusCode);
+        var expected = await hiddenDetails.Content.ReadAsStringAsync();
         foreach (var id in new[] { hidden.LedgerId, Guid.NewGuid().ToString("N") })
         {
             using var response = await client.PostAsync($"/ledgers/{id}/open", null);
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-            Assert.Equal("", await response.Content.ReadAsStringAsync());
+            Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+            Assert.Equal(expected, await response.Content.ReadAsStringAsync());
         }
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }

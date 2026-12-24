@@ -503,6 +503,7 @@ public partial class App
                             System.Text.Encoding.UTF8, "application/problem+json")
                     };
                 if (CreationFailure == HttpStatusCode.UnprocessableEntity) return WriteRequestCapture.RequestConflict();
+                if (CreationFailure == HttpStatusCode.NotFound) return LedgerPermissionProblem(HttpStatusCode.NotFound);
                 return CreationFailure is { } failure ? new(failure) : FailCreation ? new(HttpStatusCode.ServiceUnavailable) : Json(FirstLedger);
             }
             if (path == $"/ledgers/{second.LedgerId:N}/open") return FailLedgerSwitch ? new(HttpStatusCode.ServiceUnavailable) : Json(second);
@@ -513,7 +514,7 @@ public partial class App
                     return LedgerPermissionProblem(failure);
                 return CannotOpenLedger ? LedgerPermissionProblem(HttpStatusCode.NotFound) : Json(FirstLedger);
             }
-            if (path == $"/ledgers/{first.LedgerId:N}/open") return CannotOpenLedger ? new(HttpStatusCode.NotFound) : Json(FirstLedger);
+            if (path == $"/ledgers/{first.LedgerId:N}/open") return CannotOpenLedger ? LedgerPermissionProblem(HttpStatusCode.NotFound) : Json(FirstLedger);
             if (path.EndsWith("/tax-rates", StringComparison.Ordinal))
             {
                 TaxRatesRequests++;

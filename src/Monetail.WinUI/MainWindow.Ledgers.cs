@@ -166,7 +166,7 @@ public sealed partial class MainWindow
         {
             try
             {
-                var opened = await api.CreateLedgerAsync(draft, lifetime.Token);
+                var opened = await api.CreateLedgerAsync(draft, replay: page.CreationUnknown, token: lifetime.Token);
                 if (Current())
                     DisplayLedger(opened);
             }

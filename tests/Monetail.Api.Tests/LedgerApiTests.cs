@@ -329,20 +329,55 @@ public class LedgerApiTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ReplayDoesNotRestoreRemovedMembershipOrManagementRole(bool removed)
+    [InlineData("viewer")]
+    [InlineData("unjoined")]
+    [InlineData("deleted")]
+    public async Task ReplayDoesNotRestoreMissingLedgerMembershipOrManagementRole(string state)
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var client = await LoginAsync(app);
         var request = Guid.NewGuid();
-        using var created = await CreateAsync(client, "家計簿", request);
+        const string name = "private-ledger";
+        using var created = await CreateAsync(client, name, request);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var ledger = (await created.Content.ReadFromJsonAsync<LedgerResponse>())!;
-        app.Database.Execute(removed ? "DELETE FROM ledger_members" : "UPDATE ledger_members SET role='Viewer'");
+        if (state == "viewer")
+            app.Database.Execute("UPDATE ledger_members SET role='Viewer'");
+        else
+        {
+            app.Database.Execute("DELETE FROM ledger_members");
+            if (state == "deleted")
+            {
+                app.Database.Execute("DELETE FROM ledger_navigation");
+                app.Database.Execute("DELETE FROM ledgers");
+            }
+        }
         var before = app.Database.Snapshot(app.Database.Tables());
-        using var replay = await CreateAsync(client, "家計簿", request);
-        Assert.Equal(removed ? HttpStatusCode.NotFound : HttpStatusCode.OK, replay.StatusCode);
-        if (!removed) Assert.Equal("Viewer", (await replay.Content.ReadFromJsonAsync<LedgerResponse>())!.Role);
+        using var replay = await CreateAsync(client, name, request);
+        if (state == "viewer")
+        {
+            Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+            Assert.Equal("Viewer", (await replay.Content.ReadFromJsonAsync<LedgerResponse>())!.Role);
+        }
+        else
+        {
+            Assert.Equal(HttpStatusCode.NotFound, replay.StatusCode);
+            Assert.Equal("application/problem+json", replay.Content.Headers.ContentType?.MediaType);
+            using var details = await client.GetAsync($"/ledgers/{ledger.LedgerId}");
+            Assert.Equal(HttpStatusCode.NotFound, details.StatusCode);
+            var body = await replay.Content.ReadAsStringAsync();
+            Assert.Equal(await details.Content.ReadAsStringAsync(), body);
+            Assert.DoesNotContain(name, body);
+            Assert.DoesNotContain(ledger.LedgerId, body);
+            Assert.DoesNotContain(request.ToString("D"), body);
+
+            // 同じ要求IDでも内容が異なる場合、現在の参加状態を公開せず不一致として拒否する。
+            using var mismatch = await CreateAsync(client, "changed-name", request);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, mismatch.StatusCode);
+            var conflict = await mismatch.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#request_conflict",
+                conflict.GetProperty("type").GetString());
+        }
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 

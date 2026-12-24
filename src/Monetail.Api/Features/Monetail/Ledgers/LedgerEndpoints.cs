@@ -28,7 +28,7 @@ public static class LedgerEndpoints
             return opened.Status switch
             {
                 LedgerOpenStatus.Opened => Results.Ok(opened.Response),
-                LedgerOpenStatus.NotFound => Results.NotFound(),
+                LedgerOpenStatus.NotFound => BusinessErrors.LedgerNotFound(),
                 _ => Results.Unauthorized()
             };
         }).WithMetadata(new BusinessBodyPolicy(BusinessBody.NoRequest)).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
@@ -46,7 +46,7 @@ public static class LedgerEndpoints
                 LedgerCreationStatus.Created => Results.Created($"/ledgers/{result.Response!.LedgerId}", result.Response),
                 LedgerCreationStatus.Replayed => Results.Ok(result.Response),
                 LedgerCreationStatus.Conflict => BusinessErrors.RequestConflict(),
-                LedgerCreationStatus.NotFound => Results.NotFound(),
+                LedgerCreationStatus.NotFound => BusinessErrors.LedgerNotFound(),
                 _ => Results.Unauthorized()
             };
         }).RequireRateLimiting(LedgerRateLimits.WritePolicy);

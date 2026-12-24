@@ -61,6 +61,13 @@ public partial class App
                 fixture.Requests.Count(path => path == "/ledgers") == 1 &&
                 fixture.Requests.Count(path => path.EndsWith("/open", StringComparison.Ordinal)) == 1,
                 $"所属{count}件の明示オープンが参加解除で404になっても、選択と再操作を保持し自動再取得しない");
+            fixture.MalformedLedgerNotFound = true;
+            await InvokeAsync(() => open); await Wait(() => Equals(TransferRuntime("busy"), false));
+            Check(Visible(root, "LedgerChoicePage") && choices.SelectedIndex == 0 && open.IsEnabled &&
+                Find<InfoBar>(root, "ErrorNotice").Message.Contains("接続", StringComparison.Ordinal) &&
+                fixture.Requests.Count(path => path == "/ledgers") == 1 &&
+                fixture.Requests.Count(path => path.EndsWith("/open", StringComparison.Ordinal)) == 2,
+                "不正404の明示オープンは通信異常を表示し、選択を保持して再取得しない");
             fixture.RejectSession = fixture.RejectAuthentication = true;
             await InvokeAsync(() => open); await Wait(() => Visible(root, "LoginPage"));
             Check(choices.Items.Count == 0 && choices.SelectedItem is null && !open.IsEnabled && page.Ledgers.Count == 0,

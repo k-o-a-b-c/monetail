@@ -154,7 +154,7 @@ public sealed class LedgerClientTests
         });
         var draft = new LedgerCreationDraft("  家計\r\n  簿  ");
         await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CreateLedgerAsync(draft));
-        Assert.Equal(First, await fixture.Api.CreateLedgerAsync(draft));
+        Assert.Equal(First, await fixture.Api.CreateLedgerAsync(draft, replay: true));
         Assert.Equal(bodies[0].GetRawText(), bodies[1].GetRawText());
         Assert.Equal("家計  簿", bodies[1].GetProperty("name").GetString());
         Assert.All(keys, key => Assert.Equal($"\"{draft.RequestId:D}\"", key));
@@ -233,6 +233,71 @@ public sealed class LedgerClientTests
         Assert.Equal(new PeoplePermissions(First.Role, First.MyPersonId), fixture.Api.LedgerPermissions(First.LedgerId));
         Assert.Same(cached, fixture.Api.CachedPeople(First.LedgerId));
         Assert.True(fixture.Api.Masters.IsCurrent(generation.Ledger));
+        Assert.NotNull(fixture.Store.Current);
+    }
+
+    [Theory]
+    [InlineData("empty")]
+    [InlineData("html")]
+    [InlineData("old")]
+    [InlineData("invitationInvalid")]
+    [InlineData("wrongType")]
+    [InlineData("wrongStatus")]
+    [InlineData("wrongMedia")]
+    [InlineData("missingStatus")]
+    [InlineData("missingType")]
+    [InlineData("429")]
+    [InlineData("403")]
+    [InlineData("field")]
+    [InlineData("latest")]
+    [InlineData("errors")]
+    [InlineData("permissions")]
+    [InlineData("title")]
+    [InlineData("detail")]
+    [InlineData("status")]
+    [InlineData("duplicate")]
+    [InlineData("invalidUnicode")]
+    [InlineData("charset")]
+    public async Task MalformedNotFoundDoesNotEndCreationReplayOrOpenAnotherLedger(string defect)
+    {
+        var sent = new List<(string Key, string Body)>();
+        using var fixture = new Fixture(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/ledgers")
+            {
+                sent.Add((request.Headers.GetValues("Idempotency-Key").Single(), request.Content!.ReadAsStringAsync().GetAwaiter().GetResult()));
+                return sent.Count is 1 or 3 ? IndividualFailure(HttpStatusCode.NotFound) : InvalidNotFound(defect);
+            }
+            return request.RequestUri.AbsolutePath.Contains(First.LedgerId.ToString("N")) ? Json(First) : InvalidNotFound(defect);
+        });
+        await fixture.Api.OpenLedgerAsync(First.LedgerId);
+        var generation = fixture.Api.Masters.Capture();
+        var draft = new LedgerCreationDraft("作成中");
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CreateLedgerAsync(draft));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CreateLedgerAsync(draft, replay: true));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.OpenLedgerAsync(Second.LedgerId));
+        Assert.Equal(HttpStatusCode.NotFound, (await Assert.ThrowsAsync<LedgerRequestException>(() =>
+            fixture.Api.CreateLedgerAsync(draft, replay: true))).StatusCode);
+        Assert.Equal(3, sent.Count);
+        Assert.All(sent, row => Assert.Equal(sent[0], row));
+        Assert.Equal($"\"{draft.RequestId:D}\"", sent[0].Key);
+        Assert.True(fixture.Api.Masters.IsCurrent(generation.Ledger));
+        Assert.Equal(new PeoplePermissions(First.Role, First.MyPersonId), fixture.Api.LedgerPermissions(First.LedgerId));
+        Assert.NotNull(fixture.Store.Current);
+        Assert.Equal(5, fixture.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MembershipAndOpenLastCannotAdoptNotFound(bool openLast)
+    {
+        using var fixture = new Fixture(_ => IndividualFailure(HttpStatusCode.NotFound));
+        if (openLast)
+            await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.StartLedgersAsync());
+        else
+            await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.ListLedgersAsync());
+        Assert.Single(fixture.Requests);
         Assert.NotNull(fixture.Store.Current);
     }
 
@@ -341,6 +406,33 @@ public sealed class LedgerClientTests
         Assert.Equal(3, fixture.Requests.Count);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CreationAuthenticationRefreshDoesNotChangeExplicitReplayClassification(bool replay)
+    {
+        var sent = new List<(string Key, string Body)>();
+        using var fixture = new Fixture(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/connect/token")
+                return Json(new { access_token = "new-access", refresh_token = "new-refresh", token_type = "Bearer", expires_in = 900 });
+            Assert.Equal("/ledgers", request.RequestUri.AbsolutePath);
+            sent.Add((request.Headers.GetValues("Idempotency-Key").Single(), request.Content!.ReadAsStringAsync().GetAwaiter().GetResult()));
+            return request.Headers.Authorization!.Parameter == "old-access" ? new(HttpStatusCode.Unauthorized) : IndividualFailure(HttpStatusCode.NotFound);
+        });
+        var draft = new LedgerCreationDraft("作成中");
+        var error = await Record.ExceptionAsync(() => fixture.Api.CreateLedgerAsync(draft, replay: replay));
+        if (replay)
+            Assert.Equal(HttpStatusCode.NotFound, Assert.IsType<LedgerRequestException>(error).StatusCode);
+        else
+            Assert.IsType<ApiConnectionException>(error);
+        Assert.Equal(2, sent.Count);
+        Assert.Equal(sent[0], sent[1]);
+        Assert.Equal($"\"{draft.RequestId:D}\"", sent[0].Key);
+        Assert.Equal("new-refresh", fixture.Store.Current!.RefreshToken);
+        Assert.Equal(new[] { (HttpMethod.Post, "/ledgers"), (HttpMethod.Post, "/connect/token"), (HttpMethod.Post, "/ledgers") }, fixture.Requests);
+    }
+
     [Fact]
     public async Task DefinitiveRejectionAfterRefreshClearsLogin()
     {
@@ -359,7 +451,7 @@ public sealed class LedgerClientTests
     [InlineData(HttpStatusCode.TooManyRequests)]
     public async Task OperationRejectionDoesNotExpireLogin(HttpStatusCode status)
     {
-        using var fixture = new Fixture(_ => status == HttpStatusCode.BadRequest ? InputProblemResponse.Create() : new(status));
+        using var fixture = new Fixture(_ => status == HttpStatusCode.BadRequest ? InputProblemResponse.Create() : IndividualFailure(status));
         var error = await Assert.ThrowsAsync<LedgerRequestException>(() => fixture.Api.OpenLedgerAsync(First.LedgerId));
         Assert.Equal(status, error.StatusCode);
         Assert.NotNull(fixture.Store.Current);

@@ -36,7 +36,7 @@ public sealed partial class MonetailApiClient
     public Task<LedgerInfo[]> ListLedgersAsync(CancellationToken token = default) =>
         Session.ExecuteAuthenticatedAsync(async (accessToken, cancellation) =>
         {
-            var bytes = await SendAsync(HttpMethod.Get, "ledgers", accessToken, cancellation);
+            var bytes = await SendAsync(HttpMethod.Get, "ledgers", accessToken, cancellation, ledgerNotFound: LedgerNotFound.Unexpected);
             try
             {
                 using var document = JsonDocument.Parse(bytes, LedgerJson);
@@ -50,21 +50,22 @@ public sealed partial class MonetailApiClient
 
     private async Task<LedgerInfo?> OpenLastLedgerAsync(string accessToken, CancellationToken token)
     {
-        using var document = Parse(await SendAsync(HttpMethod.Post, "ledgers/open-last", accessToken, token), LedgerJson);
+        using var document = Parse(await SendAsync(HttpMethod.Post, "ledgers/open-last", accessToken, token, ledgerNotFound: LedgerNotFound.Unexpected), LedgerJson);
         if (!document.RootElement.TryGetProperty("ledger", out var ledger)) throw new ApiConnectionException();
         return ledger.ValueKind == JsonValueKind.Null ? null : ReadLedger(ledger);
     }
 
-    public async Task<LedgerInfo> CreateLedgerAsync(LedgerCreationDraft draft, CancellationToken token = default)
+    public async Task<LedgerInfo> CreateLedgerAsync(LedgerCreationDraft draft, bool replay = false, CancellationToken token = default)
     {
         var generation = Masters.Capture();
         var ledger = await Session.ExecuteAuthenticatedAsync(async (accessToken, cancellation) =>
         {
             using var document = Parse(await SendAsync(HttpMethod.Post, "ledgers", accessToken, cancellation,
                 JsonContent.Create(new { name = draft.Name }),
-                failure: (status, _) => status is HttpStatusCode.BadRequest or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests
+                failure: (status, _) => status is HttpStatusCode.BadRequest or HttpStatusCode.TooManyRequests
                     ? new LedgerRequestException(status) : new ApiConnectionException(),
-                problemFailure: (status, _, _) => new LedgerRequestException(status), idempotencyKey: draft.RequestId), LedgerJson);
+                problemFailure: (status, _, _) => new LedgerRequestException(status), idempotencyKey: draft.RequestId,
+                ledgerNotFound: replay ? LedgerNotFound.Accepted : LedgerNotFound.Unexpected), LedgerJson);
             return ReadLedger(document.RootElement);
         }, token);
         Masters.Activate(generation, ledger, token);
@@ -113,7 +114,7 @@ public sealed partial class MonetailApiClient
             if (generation is { } read)
                 Masters.AcceptPermissionRead(read, ledgerId, cancellation);
             var bytes = await SendResponseAsync(method, path, accessToken, cancellation, ReadBoundedAsync,
-                successStatus: HttpStatusCode.OK, ledgerPermissionRead: generation.HasValue);
+                successStatus: HttpStatusCode.OK, ledgerNotFound: LedgerNotFound.Accepted);
             using var document = Parse(bytes, LedgerJson);
             var ledger = ReadLedger(document.RootElement);
             if (ledger.LedgerId != ledgerId)

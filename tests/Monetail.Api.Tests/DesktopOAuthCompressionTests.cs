@@ -461,9 +461,15 @@ public partial class DesktopOAuthTests
         Assert.Equal(404, problem.GetProperty("status").GetInt32());
         Assert.Equal("https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#not_found", problem.GetProperty("type").GetString());
 
-        // 個別GETだけが移行対象。本文を持たない未移行の拒否も406で上書きしない。
-        using var emptyNotFound = await SendBodyCodingAsync(native, HttpMethod.Post, detailsPath + "/open", "*;q=0");
-        await AssertEmptyStatusAsync(emptyNotFound, 404);
+        using var open = await SendBodyCodingAsync(native, HttpMethod.Post, detailsPath + "/open", "*;q=0");
+        Assert.Equal(HttpStatusCode.NotFound, open.StatusCode);
+        Assert.Empty(open.Content.Headers.ContentEncoding);
+        Assert.Equal(plainDetails.Content.Headers.ContentType, open.Content.Headers.ContentType);
+        Assert.Equal(await plainDetails.Content.ReadAsStringAsync(), await open.Content.ReadAsStringAsync());
+
+        // ルートに一致しないパスは業務404の対象外。本文なしのルーティング拒否を維持する。
+        using var unmatched = await SendBodyCodingAsync(native, HttpMethod.Post, "/ledgers/not-a-guid/open", "*;q=0");
+        await AssertEmptyStatusAsync(unmatched, 404);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 
