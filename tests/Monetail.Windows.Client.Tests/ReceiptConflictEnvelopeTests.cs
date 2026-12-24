@@ -9,29 +9,55 @@ namespace Monetail.Windows.Client.Tests;
 
 public sealed partial class ReceiptsClientTests
 {
-    // LedgerApiFault.Bodyのreasonなし分岐と同じ5項目。nullable項目も省略しない。
-    private static JsonObject LedgerConflictBody(string code, JsonNode? latest, bool withMetadata = false) => new()
+    [Theory]
+    [InlineData("legacy", 409)] [InlineData("missing-title", 409)] [InlineData("null-detail", 409)] [InlineData("status", 409)]
+    [InlineData("field", 409)] [InlineData("errors", 409)] [InlineData("permissions", 409)]
+    [InlineData("type-duplicate", 409)] [InlineData("unknown-duplicate", 409)] [InlineData("extension-duplicate", 409)]
+    [InlineData("unicode", 409)] [InlineData("key-unicode", 409)] [InlineData("utf8", 409)] [InlineData("bom", 409)]
+    [InlineData("trailing", 409)] [InlineData("media", 409)] [InlineData("charset", 409)]
+    [InlineData("", 400)] [InlineData("", 403)] [InlineData("", 404)] [InlineData("", 422)] [InlineData("", 429)] [InlineData("", 503)]
+    public async Task InvalidRevisionEnvelopeKeepsOriginalRequest(string variant, int status)
     {
-        ["code"] = code, ["message"] = "非公開メッセージ・SQL・内部接続情報",
-        ["field"] = withMetadata ? "revision" : null, ["latest"] = latest,
-        ["permissions"] = withMetadata ? JsonSerializer.SerializeToNode(new { currentRole = "Admin", myPersonId = Owner.ToString("N") }) : null
-    };
+        var payload = RecordRevisionResponse.Body(JsonSerializer.SerializeToNode(Detail()));
+        using var f = new WriteFixture((_, _) => Task.FromResult(RecordRevisionResponse.Create(payload, status, variant)));
+        var request = WriteRequest(ReceiptWriteOperation.Update);
+        var error = await Assert.ThrowsAsync<ReceiptWriteUncertainException>(() => Write(f, request));
+        Assert.Equal(ReceiptWriteFailureKind.InvalidResponse, error.Kind);
+        var first = Assert.Single(f.Requests);
+        await Assert.ThrowsAsync<ReceiptWriteUncertainException>(() => Write(f, request));
+        Assert.Equal(first, f.Requests[1]);
+    }
+
+    [Fact]
+    public async Task RevisionProblemIsNotDefinedOnCreateOrDetail()
+    {
+        var payload = RecordRevisionResponse.Body(JsonSerializer.SerializeToNode(Detail()));
+        using var f = new WriteFixture((_, _) => Task.FromResult(RecordRevisionResponse.Create(payload)));
+        var request = WriteRequest(ReceiptWriteOperation.Create);
+        await Assert.ThrowsAsync<ReceiptWriteUncertainException>(() => Write(f, request));
+        await Assert.ThrowsAsync<Monetail.Windows.Authentication.ApiConnectionException>(() => f.Api.GetReceiptAsync(Ledger, Receipt));
+    }
 
     [Theory]
-    [InlineData(ReceiptWriteOperation.Update, false)] [InlineData(ReceiptWriteOperation.Delete, false)]
-    [InlineData(ReceiptWriteOperation.Update, true)] [InlineData(ReceiptWriteOperation.Delete, true)]
-    public async Task ActualRevisionConflictEnvelopeKeepsValidatedLatestButDoesNotExposeServerMessage(ReceiptWriteOperation operation, bool metadata)
+    [InlineData(ReceiptWriteOperation.Update)] [InlineData(ReceiptWriteOperation.Delete)]
+    public async Task RevisionProblemReturnsValidatedLatestAndIgnoresOnlyUnknownExtensions(ReceiptWriteOperation operation)
     {
-        var payload = LedgerConflictBody("revision_conflict", JsonSerializer.SerializeToNode(Detail()), metadata);
-        Assert.Equal(new[] { "code", "message", "field", "latest", "permissions" }, payload.Select(p => p.Key));
-        if (!metadata) { Assert.Null(payload["field"]); Assert.Null(payload["permissions"]); }
-        using var f = new WriteFixture((_, _) => Task.FromResult(Json(payload, HttpStatusCode.Conflict)));
+        var latest = JsonSerializer.SerializeToNode(Detail())!.AsObject();
+        latest["other"] = 1;
+        latest["groups"]![0]!["extension"] = "𠮷";
+        latest["groups"]![0]!["details"]![1]!["extension"] = new JsonArray("追加");
+        using var f = new WriteFixture((_, _) => Task.FromResult(RecordRevisionResponse.Create(RecordRevisionResponse.Body(latest))));
         var error = await Assert.ThrowsAsync<ReceiptRequestException>(() => Write(f, WriteRequest(operation)));
-        Assert.Equal(HttpStatusCode.Conflict, error.StatusCode); Assert.Equal("revision_conflict", error.Code);
-        Assert.Equal(metadata ? "revision" : null, error.Field); Assert.Null(error.Permissions);
-        Assert.Equal(Receipt, error.LatestReceipt!.ReceiptId); Assert.Equal(2, Assert.Single(error.LatestReceipt.Groups).Details.Length);
-        Assert.Null(error.LatestReceipt.Groups[0].Details[0].TaxRate); Assert.Equal(0m, error.LatestReceipt.Groups[0].Details[1].TaxRate);
-        Assert.DoesNotContain("非公開", error.ToString()); Assert.DoesNotContain("SQL", error.ToString()); Assert.Single(f.Requests);
+        Assert.Equal("revision_conflict", error.Code);
+        Assert.Equal(HttpStatusCode.Conflict, error.StatusCode);
+        Assert.Null(error.Field);
+        Assert.Null(error.Permissions);
+        Assert.Equal(Receipt, error.LatestReceipt!.ReceiptId);
+        Assert.Equal(2, Assert.Single(error.LatestReceipt.Groups).Details.Length);
+        Assert.Null(error.LatestReceipt.Groups[0].Details[0].TaxRate);
+        Assert.Equal(0m, error.LatestReceipt.Groups[0].Details[1].TaxRate);
+        Assert.DoesNotContain("SQL", error.ToString());
+        Assert.Single(f.Requests);
     }
 
     [Theory]
@@ -46,12 +72,4 @@ public sealed partial class ReceiptsClientTests
         Assert.DoesNotContain("内部接続情報", error.ToString()); Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
     }
 
-    [Fact]
-    public async Task AcceptingCommonEnvelopeDoesNotAcceptUnknownPrivateProperties()
-    {
-        var payload = LedgerConflictBody("revision_conflict", JsonSerializer.SerializeToNode(Detail())); payload["internalSql"] = "非公開";
-        using var f = new WriteFixture((_, _) => Task.FromResult(Json(payload, HttpStatusCode.Conflict)));
-        var error = await Assert.ThrowsAsync<ReceiptWriteUncertainException>(() => Write(f, WriteRequest(ReceiptWriteOperation.Update)));
-        Assert.Equal(ReceiptWriteFailureKind.InvalidResponse, error.Kind); Assert.DoesNotContain("非公開", error.ToString());
-    }
 }

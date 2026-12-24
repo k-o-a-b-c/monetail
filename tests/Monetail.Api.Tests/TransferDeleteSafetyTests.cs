@@ -16,7 +16,7 @@ public sealed partial class TransferDeleteApiTests
     public async Task TransferDeleteStaleRevisionReturnsSameEightFieldsAsDetailAndLeavesDatabaseUntouched()
     {
         await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var latest = await ReadTransfer(f.Client, path); var input = await TransferDeleteInput(f, path); input["revision"] = Guid.NewGuid().ToString("D"); var before = f.Snapshot();
-        var error = await TransferDeleteError(f, path, input, 409); Assert.Equal("revision_conflict", error["code"]!.GetValue<string>()); Assert.True(JsonNode.DeepEquals(latest, error["latest"]));
+        var error = await TransferDeleteError(f, path, input, 409); RecordRevisionAssertions.Check(error); Assert.True(JsonNode.DeepEquals(latest, error["latest"]));
         Keys(error["latest"]!.AsObject(), "transferId", "transactionAt", "name", "fromPaymentMethodId", "toPaymentMethodId", "amount", "memo", "revision"); Assert.Equal(before, f.Snapshot());
     }
 
@@ -28,7 +28,13 @@ public sealed partial class TransferDeleteApiTests
         var mutation = new TransferUpdateWriteMutation("DELETE FROM \"ledger_transfers\"", kind == "revision" ? $"UPDATE ledger_transfers SET revision='{DbUuid(Guid.NewGuid())}'" : "DELETE FROM ledger_transfers");
         using var host = f.App.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddDbContext<ApiDbContext>(options => options.AddInterceptors(mutation))));
         using var client = f.App.Client(host); await f.App.LoginAsync(client); await LoginTestApp.CsrfAsync(client); var before = f.Snapshot(); mutation.Armed = true;
-        Assert.Equal(kind == "revision" ? "revision_conflict" : "not_found", (await TransferDeleteError(f, path, input, status, client))["code"]!.GetValue<string>()); Assert.False(mutation.Armed); Assert.Equal(before, f.Snapshot());
+        var error = await TransferDeleteError(f, path, input, status, client);
+        if (kind == "revision")
+            RecordRevisionAssertions.Check(error);
+        else
+            Assert.Equal("not_found", error["code"]!.GetValue<string>());
+        Assert.False(mutation.Armed);
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]

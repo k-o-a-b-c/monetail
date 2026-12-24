@@ -19,7 +19,7 @@ public sealed partial class TransferUpdateApiTests
     public async Task TransferUpdateStaleRevisionReturnsExactlyDetailLatestWithoutChangingData(bool unchanged)
     {
         await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var latest = await ReadTransfer(f.Client, path); var input = await TransferUpdateInput(f, path); input["revision"] = Guid.NewGuid().ToString("D"); if (!unchanged) input["amount"] = 9;
-        var before = f.Snapshot(); var error = await TransferUpdateError(f, path, input, 409); Assert.Equal("revision_conflict", error["code"]!.GetValue<string>());
+        var before = f.Snapshot(); var error = await TransferUpdateError(f, path, input, 409); RecordRevisionAssertions.Check(error);
         Keys(error["latest"]!.AsObject(), "transferId", "transactionAt", "name", "fromPaymentMethodId", "toPaymentMethodId", "amount", "memo", "revision");
         Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(latest, error["latest"])); Assert.Equal(before, f.Snapshot());
     }
@@ -54,7 +54,7 @@ public sealed partial class TransferUpdateApiTests
         var mutation = new TransferUpdateWriteMutation(unchanged ? "INSERT INTO operation_requests" : "UPDATE \"ledger_transfers\"", "UPDATE ledger_transfers SET revision='" + DbUuid(Guid.NewGuid()) + "'");
         using var host = f.App.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddDbContext<ApiDbContext>(options => options.AddInterceptors(mutation))));
         using var client = f.App.Client(host); await f.App.LoginAsync(client); await LoginTestApp.CsrfAsync(client); var before = f.Snapshot(); mutation.Armed = true;
-        Assert.Equal("revision_conflict", (await TransferUpdateError(f, path, input, 409, client))["code"]!.GetValue<string>()); Assert.False(mutation.Armed); Assert.Equal(before, f.Snapshot());
+        RecordRevisionAssertions.Check(await TransferUpdateError(f, path, input, 409, client)); Assert.False(mutation.Armed); Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]

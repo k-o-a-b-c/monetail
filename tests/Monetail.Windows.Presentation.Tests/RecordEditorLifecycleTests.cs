@@ -125,12 +125,9 @@ public sealed class RecordEditorLifecycleTests
             {
                 Content = JsonContent.Create(new
                 {
-                    code,
-                    message = "internal",
-                    field = (string?)null,
-                    latest,
-                    permissions = (object?)null
-                })
+                    type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#revision_conflict",
+                    title = "版競合", status = 409, detail = "最新の内容を確認してください。", latest
+                }, new System.Net.Http.Headers.MediaTypeHeaderValue("application/problem+json"))
             };
         model.PrepareWrite(f.Context.LedgerId, model.PrepareSave(false));
         var result = await model.SendPendingAsync();
