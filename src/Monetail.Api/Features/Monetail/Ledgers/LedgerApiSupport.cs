@@ -49,7 +49,7 @@ public sealed class LedgerApiFilter(ILogger<LedgerApiFilter> logger) : IEndpoint
         catch (Exception error) when (error is DbUpdateException or SqliteException or InvalidOperationException)
         {
             logger.LogWarning("家計簿の保存処理に失敗しました。エラー種類={ErrorType}", error.GetType().Name);
-            return Results.Json(new { code = "store_unavailable", message = "保存先を利用できません。時間をおいてやり直してください。" }, statusCode: 503);
+            return BusinessErrors.StoreUnavailable();
         }
     }
 }
@@ -61,6 +61,10 @@ internal static class BusinessErrors
     internal static IResult Input(BusinessInputError error) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { [error.Field] = [error.Message] },
             type: TypePrefix + "invalid_input", title: "入力内容を確認してください。", detail: error.Message);
+
+    internal static IResult StoreUnavailable() =>
+        Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, type: TypePrefix + "store_unavailable",
+            title: "保存先を利用できません。", detail: "保存先を利用できません。時間をおいてやり直してください。");
 
     internal static IResult RequestConflict() =>
         Results.Problem(statusCode: 422, type: TypePrefix + "request_conflict",

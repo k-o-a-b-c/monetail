@@ -37,7 +37,8 @@ public sealed partial class TransferDeleteApiTests
     {
         await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var input = await TransferDeleteInput(f, path);
         f.App.Database.Execute(where == "row" ? "CREATE TRIGGER fail_transfer_delete BEFORE DELETE ON ledger_transfers BEGIN SELECT RAISE(ABORT,'synthetic_failure'); END" : "CREATE TRIGGER fail_transfer_delete BEFORE INSERT ON operation_requests BEGIN SELECT RAISE(ABORT,'synthetic_failure'); END"); var before = f.Snapshot();
-        Assert.Equal("store_unavailable", (await TransferDeleteError(f, path, input, 503))["code"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
+        StoreProblemAssertions.AssertBody(await TransferDeleteError(f, path, input, 503));
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]

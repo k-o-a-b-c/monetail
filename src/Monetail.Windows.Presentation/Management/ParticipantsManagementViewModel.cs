@@ -272,6 +272,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     {
         HttpStatusCode.Forbidden => "この操作を行う権限がありません。入力内容は保存されていません。",
         HttpStatusCode.NotFound => "対象が存在しないか、この家計簿に参加していません。入力内容は保存されていません。",
+        HttpStatusCode.ServiceUnavailable => ManagementContext.StoreUnavailable,
         HttpStatusCode.TooManyRequests => "操作回数の上限に達しました。しばらく待って再試行してください。",
         _ => error.Code switch
         {

@@ -84,7 +84,7 @@ public sealed partial class MonetailApiClient
     private Task<T> SendReceiptAsync<T>(string path, string access, CancellationToken token, bool stream = false) where T : class =>
         SendResponseAsync<T>(HttpMethod.Get, path, access, token,
             stream ? ReceiptJson.ReadAsync<T> : async (content, ct) => ReceiptJson.Read<T>(await ReadBoundedAsync(content, ct)),
-            failure: ReadReceiptFailure, includeStoreFailure: true);
+            failure: ReadReceiptFailure, problemFailure: (status, code, field) => new ReceiptRequestException(status, code, field));
     private static string ReceiptPath(Guid ledgerId) { ReceiptQueries.Id(ledgerId, "ledgerId"); return $"ledgers/{ledgerId:D}"; }
     private static void CheckReceiptText(string name, string? location)
     {

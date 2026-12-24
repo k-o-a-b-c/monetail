@@ -84,7 +84,7 @@ public sealed partial class MonetailApiClient
     private static async Task<Exception> ReadTransferWriteFailureAsync(HttpResponseMessage response, Guid? transferId, CancellationToken token)
     {
         var bytes = await ReadBoundedAsync(response.Content, token);
-        if (ReadWriteProblem(response.StatusCode, bytes, response.Content.Headers) is { } problem)
+        if (ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers) is { } problem)
             return new TransferRequestException(response.StatusCode, problem.Code, problem.Field);
         if (response.StatusCode == HttpStatusCode.Conflict)
         {
@@ -93,7 +93,7 @@ public sealed partial class MonetailApiClient
                 return new TransferRequestException(response.StatusCode, error.Code, error.Field, latestTransfer: ValidateTransfer(error.Latest, id));
             throw new ApiConnectionException();
         }
-        if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
+        if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests)
             return ReadTransferFailure(response.StatusCode, bytes);
         throw new ApiConnectionException();
     }

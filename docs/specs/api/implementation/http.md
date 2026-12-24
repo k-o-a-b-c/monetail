@@ -71,7 +71,7 @@
 
 ### 429・503のRetry-After（DEC-421）
 
-業務APIの正本は[共通HTTP契約](../common/http.md#retry-after)・[共通再送](../common/retries.md#clientの再送通信失敗)。`LedgerRateLimits` は標準固定窓の拒否メタデータ（[.NET 11.0.1](https://github.com/dotnet/runtime/blob/v11.0.1/src/libraries/System.Threading.RateLimiting/src/System/Threading/RateLimiting/FixedWindowRateLimiter.cs#L217-L229)）から残り時間を取得し、秒単位に切り上げて本文なし429に付与する。[既存の回数制限テスト](../../../../tests/Monetail.Api.Tests/LedgerRateLimitTests.cs)で書込20回・参照120回の各枠と、別アカウント・別枠の独立を確認する。業務保存障害503・認証障害500／503には付与しない。
+業務APIの正本は[共通HTTP契約](../common/http.md#retry-after)・[共通再送](../common/retries.md#clientの再送通信失敗)。`LedgerRateLimits` は標準固定窓の拒否メタデータ（[.NET 11.0.1](https://github.com/dotnet/runtime/blob/v11.0.1/src/libraries/System.Threading.RateLimiting/src/System/Threading/RateLimiting/FixedWindowRateLimiter.cs#L217-L229)）から残り時間を取得し、秒単位に切り上げて本文なし429に付与する。[既存の回数制限テスト](../../../../tests/Monetail.Api.Tests/LedgerRateLimitTests.cs)で書込20回・参照120回の各枠と、別アカウント・別枠の独立を確認する。業務保存障害503・認証障害500／503には付与しない。業務処理の503本文は[共通Problem Details](contracts.md#problem-detailsdec-444)に対応。
 
 [認証共通契約](../auth/security.md#retry-after)のDEC-465は対応済み。工程2-AでOAuth認可・交換を含む認証共通IP枠に、工程2-Cで自己登録開始の追加IP枠（DEC-455）に付与した。両枠は独立し、`AuthenticationAttemptLimiter` が標準の拒否メタデータから残り秒数を切り上げる。チャレンジ容量超過429・認証障害500／503には付与しない。[認証の実装・検証](auth.md#auth-implementation)を参照する。
 

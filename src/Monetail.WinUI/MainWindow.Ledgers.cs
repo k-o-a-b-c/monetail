@@ -194,7 +194,9 @@ public sealed partial class MainWindow
                 }
                 else
                 {
-                    ShowError("再試行は拒否されました。作成結果は未確認です。元の要求を保持しています。");
+                    ShowError(error.StatusCode == HttpStatusCode.ServiceUnavailable
+                        ? "サーバーが一時的に利用できません。 作成結果は未確認です。元の要求を保持しています。"
+                        : "再試行は拒否されました。作成結果は未確認です。元の要求を保持しています。");
                 }
             }
             catch (Exception error) when (Current() && error is ApiConnectionException or AuthenticationContextChangedException or OperationCanceledException)

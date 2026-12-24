@@ -61,13 +61,13 @@ public sealed partial class ReceiptsClientTests
     [InlineData(429, "rate_limited", null)] [InlineData(503, "store_unavailable", null)]
     public async Task ConfirmedErrorsKeepFieldReasonAndPermissionsWithoutBusinessRetries(int status, string code, string? reason)
     {
-        using var f = new WriteFixture((_, _) => Task.FromResult(Json(status == 409 ? LedgerConflictBody(code, null) : (object)new {
+        using var f = new WriteFixture((_, _) => Task.FromResult(status == 503 ? StoreProblemResponse.Create() : Json(status == 409 ? LedgerConflictBody(code, null) : (object)new {
             code, field = "groups[0].details[1].taxRate", reason, message = "非公開SQL", latest = "読んではいけない", permissions = new { currentRole = "Viewer", myPersonId = Owner }
         }, (HttpStatusCode)status)));
         var request = WriteRequest(ReceiptWriteOperation.Update);
         var error = await Assert.ThrowsAsync<ReceiptRequestException>(() => Write(f, request));
         Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal(reason, error.Reason); Assert.Null(error.LatestReceipt);
-        if (status != 409) Assert.Equal("groups[0].details[1].taxRate", error.Field);
+        if (status != 409) Assert.Equal(status == 503 ? null : "groups[0].details[1].taxRate", error.Field);
         if (status is 403 or 404) { Assert.Equal(LedgerRole.Viewer, error.Permissions!.CurrentRole); Assert.Equal(Owner, error.Permissions.MyPersonId); }
         Assert.Single(f.Requests); Assert.NotNull(f.Store.Current); Assert.DoesNotContain("SQL", error.Message);
         var corrected = WriteRequest(ReceiptWriteOperation.Update); Assert.NotEqual(request.RequestId, corrected.RequestId);

@@ -10,6 +10,42 @@ public sealed class InvitationRequestConflictTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task StoreFailureDistinguishesFirstRefusalFromUnknownPreviousRequest(bool wasUnknown)
+    {
+        var sends = 0;
+        using var fixture = new ManagementTestContext(_ => ++sends == 1 && wasUnknown
+            ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+            : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+            {
+                Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#store_unavailable","title":"一時停止","status":503,"detail":"非公開の文言"}""",
+                    Encoding.UTF8, "application/problem+json")
+            });
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+        await model.IssueCommand.ExecuteAsync(null);
+        if (wasUnknown)
+        {
+            var draft = model.InvitationDraft;
+            Assert.NotNull(draft);
+            await model.IssueCommand.ExecuteAsync(null);
+            Assert.Same(draft, model.InvitationDraft);
+            Assert.Equal(fixture.Requests[0], fixture.Requests[1]);
+            Assert.Equal("再試行", model.IssueText);
+            Assert.Contains("元の要求を保持", model.InvitationNotice);
+        }
+        else
+        {
+            Assert.Null(model.InvitationDraft);
+            Assert.True(model.IssueCommand.CanExecute(null));
+        }
+        Assert.Equal(wasUnknown ? 2 : 1, fixture.Requests.Count);
+        Assert.Contains("一時的に利用できません", model.InvitationNotice);
+        Assert.DoesNotContain("非公開", model.InvitationNotice);
+        Assert.Equal(0, fixture.PermissionReads);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task InvitationConflictEndsOldRequestAndNewIssueRequiresExplicitAction(bool wasUnknown)
     {
         var writes = 0;

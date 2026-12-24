@@ -194,9 +194,9 @@ public sealed partial class TransfersClientTests
     [InlineData(400, "invalid_input")] [InlineData(403, "forbidden")] [InlineData(404, "not_found")] [InlineData(429, "rate_limited")] [InlineData(503, "store_unavailable")]
     public async Task TransferWriteConfirmedErrorsKeepFieldAndPermissionsButNoPrivateLatest(int status, string code)
     {
-        using var f = new TransferWriteFixture((_, _) => Task.FromResult(Json(new { code, message = "非公開SQL", field = "amount", latest = "非公開", permissions = new { currentRole = "Viewer", myPersonId = Owner } }, (HttpStatusCode)status)));
+        using var f = new TransferWriteFixture((_, _) => Task.FromResult(status == 503 ? StoreProblemResponse.Create() : Json(new { code, message = "非公開SQL", field = "amount", latest = "非公開", permissions = new { currentRole = "Viewer", myPersonId = Owner } }, (HttpStatusCode)status)));
         var error = await Assert.ThrowsAsync<TransferRequestException>(() => f.Api.UpdateTransferAsync(Ledger, TransferRequest(TransferWriteOperation.Update)));
-        Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal("amount", error.Field); Assert.Null(error.LatestTransfer); Assert.DoesNotContain("SQL", error.Message);
+        Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal(status == 503 ? null : "amount", error.Field); Assert.Null(error.LatestTransfer); Assert.DoesNotContain("SQL", error.Message);
         if (status is 403 or 404) Assert.Equal(new(LedgerRole.Viewer, Owner), error.Permissions); else Assert.Null(error.Permissions);
         Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
     }
@@ -225,6 +225,67 @@ public sealed partial class TransfersClientTests
             using var f = new TransferWriteFixture((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Conflict) { Content = new StringContent(text) }));
             Assert.Equal(TransferWriteFailureKind.InvalidResponse, (await Assert.ThrowsAsync<TransferWriteUncertainException>(() => f.Api.CreateTransferAsync(Ledger, TransferRequest(TransferWriteOperation.Create)))).Kind);
         }
+    }
+
+    [Theory]
+    [InlineData("empty")]
+    [InlineData("proxy")]
+    [InlineData("old")]
+    [InlineData("auth")]
+    [InlineData("status")]
+    [InlineData("detail")]
+    [InlineData("field")]
+    [InlineData("latest")]
+    [InlineData("errors")]
+    [InlineData("permissions")]
+    [InlineData("duplicate")]
+    [InlineData("unknown-unicode")]
+    [InlineData("bom")]
+    [InlineData("utf8")]
+    [InlineData("media")]
+    [InlineData("charset")]
+    public async Task InvalidStoreProblemDoesNotConfirmWriteOrReplaceRetry(string kind)
+    {
+        var body = StoreProblemResponse.Body;
+        var bytes = Encoding.UTF8.GetBytes(kind switch
+        {
+            "empty" => "",
+            "proxy" => "<html>503</html>",
+            "old" => """{"code":"store_unavailable","message":"old"}""",
+            "auth" => body.Replace("https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#store_unavailable", "about:blank"),
+            "status" => body.Replace("\"status\":503", "\"status\":500"),
+            "detail" => body.Replace("\"detail\":", "\"missing\":"),
+            "field" or "latest" or "errors" or "permissions" => body[..^1] + ",\"" + kind + "\":null}",
+            "duplicate" => body[..^1] + ",\"status\":503}",
+            "unknown-unicode" => body.Replace("未知の項目", "\\uD800"),
+            "bom" => "\uFEFF" + body,
+            _ => body
+        });
+        if (kind == "utf8")
+            bytes[Array.IndexOf(bytes, (byte)'S')] = 0xff;
+        var sends = 0;
+        using var f = new TransferWriteFixture((_, _) =>
+        {
+            if (++sends != 1)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+            var response = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = new ByteArrayContent(bytes) };
+            response.Content.Headers.ContentType = System.Net.Http.Headers.MediaTypeHeaderValue.Parse(kind switch
+            {
+                "media" or "proxy" => "text/html",
+                "charset" => "application/problem+json; charset=utf-16",
+                _ => "application/problem+json"
+            });
+            return Task.FromResult(response);
+        });
+        var request = TransferRequest(TransferWriteOperation.Update);
+        var error = await Assert.ThrowsAsync<TransferWriteUncertainException>(() => TransferWrite(f, request));
+        Assert.Equal(TransferWriteFailureKind.InvalidResponse, error.Kind);
+        Assert.Single(f.Requests);
+        Assert.NotNull(f.Store.Current);
+
+        await TransferWrite(f, request);
+        Assert.Equal(2, f.Requests.Count);
+        Assert.Equal(f.Requests[0], f.Requests[1]);
     }
 
     private static JsonObject TransferConflict(string code, TransferInfo? latest) => new()

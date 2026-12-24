@@ -94,7 +94,7 @@ public sealed partial class MonetailApiClient
     {
         using var body = input is null ? null : JsonContent.Create(input);
         return Parse(await SendAsync(method, path, access, token, body,
-            (status, bytes) => ReadCategoryFailure(status, bytes, row), includeStoreFailure: true,
+            (status, bytes) => ReadCategoryFailure(status, bytes, row),
             problemFailure: (status, code, field) => new CategoryRequestException(status, code, field), idempotencyKey: idempotencyKey));
     }
     private static CategoryRequestException ReadCategoryFailure(HttpStatusCode status, byte[] bytes, CategoryInfo? row)
@@ -104,7 +104,6 @@ public sealed partial class MonetailApiClient
             var error = ReadPeopleFailure(status, bytes, false);
             return new(status, error.Code, error.Field, permissions: error.Permissions);
         }
-        if (status == HttpStatusCode.ServiceUnavailable && bytes.Length == 0) return new(status, null, null);
         using var json = Parse(bytes); var root = json.RootElement; var code = String(root, "code"); var field = String(root, "field");
         if (status != HttpStatusCode.Conflict || code != "revision_conflict") return new(status, code, field);
         if (!root.TryGetProperty("latest", out var latest) || latest.ValueKind != JsonValueKind.Object) throw new ApiConnectionException();

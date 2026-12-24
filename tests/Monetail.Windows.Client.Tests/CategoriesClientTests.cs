@@ -32,6 +32,15 @@ public sealed class CategoriesClientTests
         Assert.Single(f.Paths); Assert.Equal((HttpMethod.Get, $"/ledgers/{Ledger:N}/categories"), f.Paths[0]);
     }
 
+    [Fact]
+    public async Task Empty503IsNotAConfirmedBusinessStoreFailure()
+    {
+        using var f = new Fixture(_ => new(HttpStatusCode.ServiceUnavailable));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ListCategoriesAsync(Ledger));
+        Assert.Single(f.Paths);
+        Assert.NotNull(f.Store.Current);
+    }
+
     [Theory]
     [InlineData("Income", "Standard")] [InlineData("Expense", "ReducedFood")]
     [InlineData("Expense", "ReducedNewspaper")] [InlineData("Income", "Exempt")]
@@ -61,7 +70,7 @@ public sealed class CategoriesClientTests
             if (bodies.Count == 1)
             {
                 if (failure == "network") throw new HttpRequestException("synthetic");
-                return failure == "refresh" ? new(HttpStatusCode.Unauthorized) : Json(new { code = "store_unavailable" }, HttpStatusCode.ServiceUnavailable);
+                return failure == "refresh" ? new(HttpStatusCode.Unauthorized) : StoreProblemResponse.Create();
             }
             return Json(Payload());
         });
@@ -162,9 +171,9 @@ public sealed class CategoriesClientTests
     [InlineData(422, "request_conflict")] [InlineData(409, "created_result_deleted")] [InlineData(503, "store_unavailable")]
     public async Task BusinessErrorsKeepCodeAndFieldWithoutReadingLatestOrFetching(int status, string code)
     {
-        using var f = new Fixture(_ => status == 422 ? RequestConflictResponse.Create() : Json(new { code, field = "name", message = "表示しないサーバー本文", latest = "不正でも参照しない" }, (HttpStatusCode)status));
+        using var f = new Fixture(_ => status == 503 ? StoreProblemResponse.Create() : status == 422 ? RequestConflictResponse.Create() : Json(new { code, field = "name", message = "表示しないサーバー本文", latest = "不正でも参照しない" }, (HttpStatusCode)status));
         var error = await Assert.ThrowsAsync<CategoryRequestException>(() => f.Api.CreateCategoryAsync(Ledger, Draft()));
-        Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal(status == 422 ? null : "name", error.Field);
+        Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal(status is 422 or 503 ? null : "name", error.Field);
         Assert.Null(error.LatestCategory); Assert.Null(error.LatestCategories); Assert.DoesNotContain("サーバー本文", error.Message); Assert.Single(f.Paths); Assert.NotNull(f.Store.Current);
     }
 
@@ -180,7 +189,7 @@ public sealed class CategoriesClientTests
     }
 
     [Theory]
-    [InlineData(403)] [InlineData(404)] [InlineData(429)] [InlineData(503)]
+    [InlineData(403)] [InlineData(404)] [InlineData(429)]
     public async Task EmptyKnownErrorResponsesRemainTypedWithoutAuthenticationLoss(int status)
     {
         using var f = new Fixture(_ => new((HttpStatusCode)status));

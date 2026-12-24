@@ -208,6 +208,9 @@ public sealed class LedgerNavigationTests
         using var failed = await client.PostBusinessAsync("/ledgers", new { name = "対象", requestId });
         Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
         Assert.Null(failed.Headers.RetryAfter);
+        Assert.Equal("application/problem+json", failed.Content.Headers.ContentType?.MediaType);
+        using var problem = JsonDocument.Parse(await failed.Content.ReadAsByteArrayAsync());
+        StoreProblemAssertions.AssertBody(problem.RootElement);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
         Assert.DoesNotContain("synthetic-private-error", await failed.Content.ReadAsStringAsync());
         app.Database.Execute("DROP TRIGGER fail_creation_navigation");

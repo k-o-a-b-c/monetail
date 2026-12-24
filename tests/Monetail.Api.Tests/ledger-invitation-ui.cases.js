@@ -12,7 +12,8 @@ async function page({storage=new Map(),hash='#token='+token,pending=false,previe
  const location={hash,search:'',origin:'https://monetail.example.test',assign(v){moves.push(v);}};
  const window={};Object.defineProperty(window,'localStorage',{get(){throw Error('forbidden');}});
  const sessionStorage={getItem(k){if(broken)throw Error();return storage.get(k)||null;},setItem(k,v){if(broken)throw Error();storage.set(k,v);},removeItem(k){if(broken)throw Error();storage.delete(k);}};
- const reply=(status,data)=>({status,ok:status>=200&&status<300,json:async()=>data});
+ const reply=(status,data)=>({status,ok:status>=200&&status<300,json:async()=>status===503
+  ? {type:'https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#store_unavailable',title:'保存先障害',status:503,detail:'再試行してください。'} : data});
  const ctx=vm.createContext({window,document:{getElementById:el,querySelectorAll:()=>[]},location,history:{replaceState(a,b,url){assert.equal(url,'/ledger-invitation');location.hash='';}},sessionStorage,URL,URLSearchParams,Uint8Array,atob,btoa,
  async fetch(url,options={}){assert.equal(location.hash,'');assert.ok(!url.includes(token));calls.push({url,options});
  if(url==='/auth/me')return reply(logged?200:401,{authUserId:who,displayName:'本人',isGlobalAdmin:false,expiresAtUtc:expiry,verifiedAtUtc:'2026-01-01T00:00:00Z'});
@@ -88,6 +89,15 @@ for(const acceptStatus of [401,409,503])test('参加エラーは結果不明の�
  assert.ok(JSON.parse(p.storage.get('monetail.ledgerInvitation')).pending);
 });
 
+
+test('確認の503では招待を保持し、明示操作までプレビューも参加も再送しない',async()=>{
+ const p=await page({preview:503});
+ assert.equal(JSON.parse(p.storage.get('monetail.ledgerInvitation')).token,token);
+ assert.equal(p.el('preview').hidden,false);
+ assert.equal(p.el('accept').hidden,true);
+ assert.equal(p.calls.filter(c=>c.url.endsWith('/preview')).length,1);
+ assert.equal(p.calls.filter(c=>c.url.endsWith('/accept')).length,0);
+});
 
 test('参加直前の本人情報が不正なら旧本人のまま参加しない',async()=>{
  const p=await page();p.expiry(null);await p.click('accept');

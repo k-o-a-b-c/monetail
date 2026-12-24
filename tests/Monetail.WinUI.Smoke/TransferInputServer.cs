@@ -29,7 +29,11 @@ public partial class App
                 Autofills++;
                 if (AutofillGate is { } gate)
                     await gate.Task.WaitAsync(token);
-                return RejectAutofill ? Fault(HttpStatusCode.ServiceUnavailable, "store_unavailable")
+                return RejectAutofill ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                {
+                    Content = System.Net.Http.Json.JsonContent.Create(new { type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#store_unavailable", title = "保存先を利用できません。", status = 503, detail = "時間をおいて再試行してください。" },
+                        new System.Net.Http.Headers.MediaTypeHeaderValue("application/problem+json"))
+                }
                     : PaymentServer.Json(new TransferAutofillInfo(masters.ActiveId, masters.OtherActiveId));
             }
             var detail = !path.EndsWith("/transfers");

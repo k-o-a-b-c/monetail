@@ -11,14 +11,23 @@ namespace Monetail.Windows.Client.Tests;
 
 public sealed partial class TransfersClientTests
 {
+    [Fact]
+    public async Task Empty503IsNotAConfirmedBusinessStoreFailure()
+    {
+        using var f = new Fixture(_ => new(HttpStatusCode.ServiceUnavailable));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ListTransfersAsync(Ledger, new("all")));
+        Assert.Single(f.Requests);
+        Assert.NotNull(f.Store.Current);
+    }
+
     [Theory]
     [InlineData(400, "invalid_cursor")] [InlineData(400, "invalid_input")] [InlineData(403, "forbidden")]
     [InlineData(404, "not_found")] [InlineData(429, "rate_limited")] [InlineData(503, "store_unavailable")]
     public async Task TransferBusinessErrorsRemainTypedAndNeverRequeryClearTokensOrExposeMessage(int status, string code)
     {
-        using var f = new Fixture(_ => Json(new { code, message = "非公開のSQLや接続情報", field = "cursor", latest = (object?)null, permissions = new { currentRole = "Viewer", myPersonId = Owner } }, (HttpStatusCode)status));
+        using var f = new Fixture(_ => status == 503 ? StoreProblemResponse.Create() : Json(new { code, message = "非公開のSQLや接続情報", field = "cursor", latest = (object?)null, permissions = new { currentRole = "Viewer", myPersonId = Owner } }, (HttpStatusCode)status));
         var query = new TransferListQuery("all", cursor: "unchanged"); var error = await Assert.ThrowsAsync<TransferRequestException>(() => f.Api.ListTransfersAsync(Ledger, query));
-        Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal("cursor", error.Field); Assert.DoesNotContain("SQL", error.Message); Assert.Equal("unchanged", query.Cursor);
+        Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal(status == 503 ? null : "cursor", error.Field); Assert.DoesNotContain("SQL", error.Message); Assert.Equal("unchanged", query.Cursor);
         if (status is 403 or 404) Assert.Equal(new(LedgerRole.Viewer, Owner), error.Permissions); else Assert.Null(error.Permissions);
         Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
     }
@@ -47,7 +56,7 @@ public sealed partial class TransfersClientTests
     }
 
     [Theory]
-    [InlineData(400)] [InlineData(403)] [InlineData(404)] [InlineData(429)] [InlineData(503)]
+    [InlineData(400)] [InlineData(403)] [InlineData(404)] [InlineData(429)]
     public async Task TransferEmptyErrorBodyStillRetainsKnownHttpStatus(int status)
     {
         using var f = new Fixture(_ => new((HttpStatusCode)status)); var error = await Assert.ThrowsAsync<TransferRequestException>(() => f.Api.ListTransfersAsync(Ledger, new("all"))); Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.NotNull(f.Store.Current);
