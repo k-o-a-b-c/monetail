@@ -956,7 +956,7 @@ public sealed class ManagementFeatureViewModelTests
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
             ? Json(new LedgerInvitationsInfo([]))
             : ++writes == 1 ? new(HttpStatusCode.ServiceUnavailable)
-            : status == HttpStatusCode.Conflict ? InvitationStateProblem(code) : new(status) { Content = JsonContent.Create(new { code }) });
+            : status == HttpStatusCode.Conflict ? InvitationStateProblem(code) : IndividualFailure(HttpStatusCode.NotFound));
         using var model = new ParticipantsManagementViewModel(fixture.Context);
 
         await model.IssueCommand.ExecuteAsync(null);
@@ -968,6 +968,7 @@ public sealed class ManagementFeatureViewModelTests
         Assert.Contains("未確認", model.InvitationNotice);
         if (status == HttpStatusCode.Conflict)
             Assert.Contains(code switch { "invitation_expired" => "期限切れ", "invitation_revoked" => "取消済み", _ => "使用済み" }, model.InvitationNotice);
+        Assert.Equal(status == HttpStatusCode.NotFound ? 1 : 0, fixture.PermissionReads);
         Assert.Equal(3, fixture.Requests.Count);
         Assert.Equal(fixture.Requests[0].Body, fixture.Requests[1].Body);
         Assert.Equal(fixture.Requests[0].Key, fixture.Requests[1].Key);
