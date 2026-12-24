@@ -237,8 +237,7 @@ public partial class App
         {
             people.RemoveAll(person => person.PersonId != mine);
             people[0] = people[0] with { DisplayOrder = 1 };
-            // APIは保存順（子供→父）に整列した配列を返す。
-            people.Insert(0, new(Guid.NewGuid(), "子供", null, null, 0, Guid.NewGuid()));
+            people.Add(new(Guid.NewGuid(), "子供", null, null, 0, Guid.NewGuid()));
             orderRevision = Guid.NewGuid();
         }
 
@@ -286,7 +285,7 @@ public partial class App
                     ChangePeopleAndOrder();
                 }
                 if (input.GetProperty("revision").GetGuid() != orderRevision)
-                    return RevisionProblem(new { people = people.ToArray(), orderRevision });
+                    return RevisionProblem(new { people = OrderedPeople(), orderRevision });
                 var ids = input.GetProperty("personIds").EnumerateArray().Select(value => value.GetGuid()).ToArray();
                 if (ids.Length != people.Count || ids.Distinct().Count() != ids.Length ||
                     !ids.ToHashSet().SetEquals(people.Select(person => person.PersonId)))
@@ -343,7 +342,9 @@ public partial class App
             return Json(Result());
         }
 
-        private PeopleInfo Result() => new(people.ToArray(), mine, Enum.Parse<LedgerRole>(Role), orderRevision);
+        // 実APIと同様に、版競合・成功とも保存順を返す。内部リストの挿入順には依存しない。
+        private PersonInfo[] OrderedPeople() => people.OrderBy(row => row.DisplayOrder).ThenBy(row => row.PersonId).ToArray();
+        private PeopleInfo Result() => new(OrderedPeople(), mine, Enum.Parse<LedgerRole>(Role), orderRevision);
         private static DateOnly? Date(JsonElement input, string name) => input.GetProperty(name).ValueKind == JsonValueKind.Null ? null :
             DateOnly.ParseExact(input.GetProperty(name).GetString()!, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
         private static HttpResponseMessage Denied(HttpStatusCode status, string? role, Guid? person) =>
