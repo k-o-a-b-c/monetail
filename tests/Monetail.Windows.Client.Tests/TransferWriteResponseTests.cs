@@ -14,11 +14,15 @@ public sealed partial class TransfersClientTests
     [Theory]
     [InlineData(TransferWriteOperation.Create, "empty")] [InlineData(TransferWriteOperation.Update, "legacy")]
     [InlineData(TransferWriteOperation.Update, "master_changed")]
+    [InlineData(TransferWriteOperation.Create, "malformed429")]
     public async Task UnconfirmedInputDoesNotRetryOrChangeTheOriginalRequest(TransferWriteOperation operation, string variant)
     {
-        using var f = new TransferWriteFixture((_, _) => Task.FromResult(variant == "empty"
-            ? new HttpResponseMessage(HttpStatusCode.BadRequest)
-            : Json(new { code = "invalid_input", reason = variant == "master_changed" ? variant : null, field = "name" }, HttpStatusCode.BadRequest)));
+        using var f = new TransferWriteFixture((_, _) => Task.FromResult(variant switch
+        {
+            "empty" => new HttpResponseMessage(HttpStatusCode.BadRequest),
+            "malformed429" => InputProblemResponse.MalformedRateLimit(),
+            _ => Json(new { code = "invalid_input", reason = variant == "master_changed" ? variant : null, field = "name" }, HttpStatusCode.BadRequest)
+        }));
         var request = TransferRequest(operation);
         var failure = await Assert.ThrowsAsync<TransferWriteUncertainException>(() => TransferWrite(f, request));
         Assert.Equal(TransferWriteFailureKind.InvalidResponse, failure.Kind);

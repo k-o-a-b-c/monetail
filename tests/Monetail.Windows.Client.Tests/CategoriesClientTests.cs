@@ -582,6 +582,56 @@ public sealed class CategoriesClientTests
         Assert.NotNull(f.Store.Current);
     }
 
+    [Theory]
+    [InlineData(403, """{"code":"invalid_input","code":"forbidden"}""", "application/json")]
+    [InlineData(404, """{"nested":{"value":1,"value":2}}""", "application/json")]
+    [InlineData(429, """{"code":"invalid_input","code":"other"}""", "application/json")]
+    [InlineData(403, "{", "application/json")]
+    [InlineData(404, "{", "application/vnd.monetail+json")]
+    [InlineData(429, "{", "Application/JSON")]
+    [InlineData(403, """{"extension":{"name":"\uD800"}}""", "application/json")]
+    [InlineData(404, """{"extension":{"\uD800":1}}""", "application/json")]
+    [InlineData(429, """{"extension":["\uD800"]}""", "application/vnd.monetail+json")]
+    public async Task MalformedDeclaredJsonIsNotABoundaryRejection(int status, string body, string media)
+    {
+        using var f = new Fixture(_ => new((HttpStatusCode)status) { Content = new StringContent(body, Encoding.UTF8, media) });
+        await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, "create"));
+        Assert.Single(f.Paths);
+        Assert.NotNull(f.Store.Current);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task JsonRateLimitRequiresValidUtf8IncludingUnknownMembers(bool wrongCharset)
+    {
+        var bytes = """{"extension":"!"}"""u8.ToArray();
+        if (!wrongCharset)
+            bytes[Array.IndexOf(bytes, (byte)'!')] = 0xFF;
+        using var f = new Fixture(_ =>
+        {
+            var content = new ByteArrayContent(bytes);
+            content.Headers.ContentType = new("application/json") { CharSet = wrongCharset ? "utf-16" : "utf-8" };
+            return new(HttpStatusCode.TooManyRequests) { Content = content };
+        });
+        await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, "create"));
+        Assert.Single(f.Paths);
+        Assert.NotNull(f.Store.Current);
+    }
+
+    [Theory]
+    [InlineData("<html>Too many requests</html>", "text/html")]
+    [InlineData("", "application/json")]
+    [InlineData("""{"extension":["𠮷"]}""", "application/json")]
+    public async Task RateLimitStillAcceptsOrdinaryBoundaryResponses(string body, string media)
+    {
+        using var f = new Fixture(_ => new(HttpStatusCode.TooManyRequests) { Content = new StringContent(body, Encoding.UTF8, media) });
+        var error = await Assert.ThrowsAsync<CategoryRequestException>(() => Act(f, "create"));
+        Assert.Equal(HttpStatusCode.TooManyRequests, error.StatusCode);
+        Assert.Single(f.Paths);
+        Assert.NotNull(f.Store.Current);
+    }
+
     private static HttpResponseMessage InputResponse(string members, int status) => new((HttpStatusCode)status)
     {
         Content = new StringContent($$"""{"type":"{{InputProblemResponse.Type}}","title":"入力不正","detail":"修正してください。","status":400{{members}}}""",

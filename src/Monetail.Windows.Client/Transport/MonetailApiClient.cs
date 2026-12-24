@@ -143,14 +143,16 @@ public sealed partial class MonetailApiClient : IDisposable
             return null;
         }
         const string prefix = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#";
-        const string media = "application/problem+json";
-        var isProblemMedia = string.Equals(headers.ContentType?.MediaType, media, StringComparison.OrdinalIgnoreCase);
+        var media = headers.ContentType?.MediaType;
+        var isProblemMedia = string.Equals(media, "application/problem+json", StringComparison.OrdinalIgnoreCase);
+        var requiresJson = isProblemMedia || boundary && (string.Equals(media, "application/json", StringComparison.OrdinalIgnoreCase) ||
+            media?.EndsWith("+json", StringComparison.OrdinalIgnoreCase) == true);
         try
         {
             using var document = ReadDocument();
             if (document is null)
                 return null;
-            if (isProblemMedia && headers.ContentType!.Parameters.Any(parameter =>
+            if (requiresJson && headers.ContentType!.Parameters.Any(parameter =>
                 string.Equals(parameter.Name, "charset", StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(parameter.Value?.Trim('"'), "utf-8", StringComparison.OrdinalIgnoreCase)))
                 throw new ApiConnectionException();
@@ -174,8 +176,8 @@ public sealed partial class MonetailApiClient : IDisposable
                 throw new ApiConnectionException();
             if (boundary)
             {
-                // 本文なしの拒否は許可する。Problem Detailsと明示された本文の文字列は検証する。
-                if (isProblemMedia)
+                // JSONと明示された境界応答では、未知項目のキーと文字列も検証する。
+                if (requiresJson)
                     ValidateStrings(root);
                 return null;
             }
@@ -268,7 +270,7 @@ public sealed partial class MonetailApiClient : IDisposable
         JsonDocument? ReadDocument()
         {
             try { return Parse(bytes, new JsonDocumentOptions { AllowDuplicateProperties = false }); }
-            catch (ApiConnectionException) when (boundary && !isProblemMedia)
+            catch (ApiConnectionException) when (boundary && !requiresJson)
             {
                 // HTML等の境界応答には、業務JSONの本文を要求しない。
                 return null;

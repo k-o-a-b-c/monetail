@@ -8,6 +8,11 @@ internal static class InputProblemResponse
 {
     internal const string Type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input";
 
+    internal static HttpResponseMessage MalformedRateLimit() => new(HttpStatusCode.TooManyRequests)
+    {
+        Content = new StringContent("""{"code":"invalid_input","code":"invalid_input"}""", System.Text.Encoding.UTF8, "application/json")
+    };
+
     internal static HttpResponseMessage Create(string? field = null)
     {
         var body = new Dictionary<string, object>

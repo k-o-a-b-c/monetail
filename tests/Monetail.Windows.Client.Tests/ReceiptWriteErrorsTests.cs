@@ -15,11 +15,15 @@ public sealed partial class ReceiptsClientTests
     [Theory]
     [InlineData(ReceiptWriteOperation.Create, "empty")] [InlineData(ReceiptWriteOperation.Update, "legacy")]
     [InlineData(ReceiptWriteOperation.Create, "master_changed")] [InlineData(ReceiptWriteOperation.Delete, "master_changed")]
+    [InlineData(ReceiptWriteOperation.Create, "malformed429")]
     public async Task UnconfirmedInputDoesNotRetryOrChangeTheOriginalRequest(ReceiptWriteOperation operation, string variant)
     {
-        using var f = new WriteFixture((_, _) => Task.FromResult(variant == "empty"
-            ? new HttpResponseMessage(HttpStatusCode.BadRequest)
-            : Json(new { code = "invalid_input", reason = variant == "master_changed" ? variant : null, field = "name" }, HttpStatusCode.BadRequest)));
+        using var f = new WriteFixture((_, _) => Task.FromResult(variant switch
+        {
+            "empty" => new HttpResponseMessage(HttpStatusCode.BadRequest),
+            "malformed429" => InputProblemResponse.MalformedRateLimit(),
+            _ => Json(new { code = "invalid_input", reason = variant == "master_changed" ? variant : null, field = "name" }, HttpStatusCode.BadRequest)
+        }));
         var request = WriteRequest(operation);
         var failure = await Assert.ThrowsAsync<ReceiptWriteUncertainException>(() => Write(f, request));
         Assert.Equal(ReceiptWriteFailureKind.InvalidResponse, failure.Kind);

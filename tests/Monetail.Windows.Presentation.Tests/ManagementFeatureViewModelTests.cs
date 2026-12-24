@@ -849,6 +849,33 @@ public sealed class ManagementFeatureViewModelTests
         }
     }
 
+    [Fact]
+    public async Task MalformedJsonRateLimitKeepsTheInitialCreationRequestAcrossExplicitRetries()
+    {
+        using var fixture = new ManagementTestContext(_ => new(HttpStatusCode.TooManyRequests)
+        {
+            Content = new StringContent("""{"code":"invalid_input","code":"invalid_input"}""", System.Text.Encoding.UTF8, "application/json")
+        });
+        using var model = new CategoriesManagementViewModel(fixture.Context);
+        model.Apply(Categories);
+        await model.AddCommand.ExecuteAsync(null);
+        model.Name = "保持する入力";
+
+        for (var attempt = 1; attempt <= 3; attempt++)
+        {
+            Assert.False(await model.SaveEditorAsync(null, null));
+            Assert.Equal(("再試行", "結果未確認のまま閉じる", "保持する入力", true),
+                (model.PrimaryText, model.CloseText, model.Name, model.RecoveryReadOnly));
+            Assert.Equal(attempt, fixture.Requests.Count);
+            var first = fixture.Requests[0];
+            Assert.Equal(HttpMethod.Post, first.Method);
+            Assert.NotNull(first.Key);
+            Assert.NotNull(first.Body);
+            Assert.Equal(first, fixture.Requests[^1]);
+        }
+        Assert.Equal(0, fixture.PermissionReads);
+    }
+
     [Theory]
     [InlineData("person", "initial")]
     [InlineData("person", "replay")]
