@@ -251,7 +251,8 @@ public sealed partial class MonetailApiClient : IDisposable
         static bool IsMasterConflictCode(string? code) =>
             code is "duplicate_name" or "created_result_deleted" or "referenced" or "period_conflict" or
                 "duplicate_person_name" or "duplicate_category_name" or "duplicate_payment_method_name" or
-                "person_referenced" or "category_referenced" or "payment_method_referenced" or "person_period_conflict";
+                "person_referenced" or "category_referenced" or "payment_method_referenced" or
+                "person_period_conflict" or "category_period_conflict" or "payment_method_period_conflict";
 
         JsonDocument? ReadDocument()
         {

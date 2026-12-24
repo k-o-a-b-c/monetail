@@ -31,6 +31,8 @@ public static class MasterConflictProblemResponse
             case "oldCategoryReference": body = """{"code":"category_referenced"}"""; media = "application/json"; break;
             case "oldPaymentReference": body = """{"code":"payment_method_referenced"}"""; media = "application/json"; break;
             case "oldPersonPeriod": body = """{"code":"person_period_conflict","field":"validFrom"}"""; media = "application/json"; break;
+            case "oldCategoryPeriod": body = """{"code":"category_period_conflict","field":"validFrom"}"""; media = "application/json"; break;
+            case "oldPaymentPeriod": body = """{"code":"payment_method_period_conflict","field":"validFrom"}"""; media = "application/json"; break;
             case "validTo": body = body.Replace("\"field\":\"validFrom\"", "\"field\":\"validTo\""); break;
             case "unknownLegacy": body = """{"code":"not_defined","field":"name"}"""; media = "application/json"; break;
             case "media": media = "application/json"; break;
@@ -89,6 +91,8 @@ public static class MasterConflictProblemResponse
             yield return [status, "referenced", "oldCategoryReference"];
             yield return [status, "referenced", "oldPaymentReference"];
             yield return [status, "period_conflict", "oldPersonPeriod"];
+            yield return [status, "period_conflict", "oldCategoryPeriod"];
+            yield return [status, "period_conflict", "oldPaymentPeriod"];
         }
     }
 
@@ -123,6 +127,8 @@ public static class MasterConflictProblemResponse
         yield return ["patch", "period_conflict", "missingField", 0];
         yield return ["patch", "period_conflict", "wrongField", 0];
         yield return ["patch", "period_conflict", "oldPersonPeriod", 0];
+        yield return ["patch", "period_conflict", "oldCategoryPeriod", 0];
+        yield return ["patch", "period_conflict", "oldPaymentPeriod", 0];
         foreach (var row in BoundaryMismatchCases())
             foreach (var operation in new[] { "list", "create", "patch", "delete" })
                 yield return [operation, row[1], row[2], row[0]];
