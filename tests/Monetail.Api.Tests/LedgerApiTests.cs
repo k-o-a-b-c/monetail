@@ -306,6 +306,14 @@ public class LedgerApiTests
         using var absent = await admin.GetAsync($"/ledgers/{Guid.NewGuid():N}");
         Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
         Assert.Equal(hidden.StatusCode, absent.StatusCode);
+        Assert.Equal("application/problem+json", hidden.Content.Headers.ContentType?.MediaType);
+        var problem = await hidden.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#not_found", problem.GetProperty("type").GetString());
+        Assert.Equal(404, problem.GetProperty("status").GetInt32());
+        Assert.False(string.IsNullOrEmpty(problem.GetProperty("title").GetString()));
+        Assert.False(string.IsNullOrEmpty(problem.GetProperty("detail").GetString()));
+        foreach (var key in new[] { "field", "errors", "latest", "permissions", "code", "message", "ledgerId" })
+            Assert.False(problem.TryGetProperty(key, out _), key);
         Assert.Equal(await hidden.Content.ReadAsStringAsync(), await absent.Content.ReadAsStringAsync());
         app.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id,role,joined_at_utc,revision) VALUES('{DbUuid(ledger.LedgerId)}','{app.UserId}','{role}','2026-10-27','{DbUuid(Guid.NewGuid())}')");
         var before = app.Database.Snapshot(app.Database.Tables());

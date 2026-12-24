@@ -61,6 +61,10 @@ public sealed class LedgerApiFilter(ILogger<LedgerApiFilter> logger) : IEndpoint
         {
             return BusinessErrors.MasterConflict(error);
         }
+        catch (LedgerApiFault error) when (error.Status == 409 && error.Code is "invitation_used" or "invitation_revoked" or "invitation_expired")
+        {
+            return BusinessErrors.InvitationState(error);
+        }
         catch (LedgerApiFault error) { return Results.Json(error.Body, statusCode: error.Status); }
         catch (BadHttpRequestException error) { return Results.StatusCode(error.StatusCode); }
         catch (Exception error) when (error is DbUpdateException or SqliteException or InvalidOperationException)
@@ -93,6 +97,14 @@ internal static class BusinessErrors
     internal static IResult SelfOperationForbidden(LedgerApiFault error) =>
         Results.Problem(statusCode: StatusCodes.Status403Forbidden, type: TypePrefix + error.Code,
             title: "自分に対してこの操作はできません。", detail: error.Message);
+
+    internal static IResult LedgerNotFound() =>
+        Results.Problem(statusCode: StatusCodes.Status404NotFound, type: TypePrefix + "not_found",
+            title: "家計簿を確認できません。", detail: "指定した家計簿を確認できません。");
+
+    internal static IResult InvitationState(LedgerApiFault error) =>
+        Results.Problem(statusCode: StatusCodes.Status409Conflict, type: TypePrefix + error.Code,
+            title: "この招待リンクは利用できません。", detail: error.Message);
 
     internal static IResult StoreUnavailable() =>
         Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, type: TypePrefix + "store_unavailable",
