@@ -108,7 +108,46 @@ public partial class App
             await Wait(() => TransferEditing is null);
             Check(server.Writes.Count == 0, "読み取り専用を開いて戻るだけでは確認も書込も行わない");
         }
+        await CheckTransferChangedMasterRecovery();
         await CheckTransferSavedNavigationAuthentication();
+    }
+    private async Task CheckTransferChangedMasterRecovery()
+    {
+        using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
+        var masters = new PaymentServer();
+        var server = new TransferInputServer(masters);
+        var saved = server.Add();
+        var people = 0; var failPeople = false;
+        fixture.PeopleHandler = (_, _) =>
+        {
+            people++;
+            return Task.FromResult(failPeople ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : PaymentServer.Json(masters.People()));
+        };
+        fixture.UsePaymentPermissions(masters); fixture.PaymentsHandler = masters.HandleAsync;
+        fixture.TransfersHandler = server.HandleAsync;
+        var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync();
+        await window!.OpenTransferEditorAsync(saved.TransferId);
+        var editor = TransferEditing!;
+        var amount = Find<TextBox>(root, "TransferAmount");
+        amount.Text = "2000";
+        await Wait(() => editor.Draft.Amount == 2000 && InvokeTargetReady(Find<Button>(root, "TransferSave")));
+        var beforePeople = people; var beforePayments = masters.Reads; var reads = server.Reads.Count;
+        var index = masters.Rows.FindIndex(p => p.PaymentMethodId == saved.ToPaymentMethodId);
+        masters.Rows[index] = masters.Rows[index] with { ValidFrom = null, ValidTo = DateOnly.FromDateTime(saved.TransactionAt).AddDays(-1) };
+        server.WriteError = HttpStatusCode.BadRequest; server.WriteErrorCode = "master_changed"; failPeople = true;
+        await InvokeAsync(() => Find<Button>(root, "TransferSave"));
+        await ConfirmTransfer(root, ContentDialogResult.Primary);
+        await Wait(() => InvokeTargetReady(Find<Button>(root, "TransferMasterRetry")));
+        Check(amount.IsReadOnly && server.Writes.Count == 1 && people == beforePeople + 1 && masters.Reads == beforePayments,
+            "マスタ変更後の人物取得失敗は入力を読み取り専用で保持し、保存を再送しない");
+        failPeople = false;
+        await InvokeAsync(() => Find<Button>(root, "TransferMasterRetry"));
+        await Wait(() => !amount.IsReadOnly && CurrentTransferPage?.ViewModel?.RecoveryBlocked == false);
+        Check(editor.Draft.To.PaymentMethodId == saved.ToPaymentMethodId && editor.Draft.Amount == 2000 &&
+            !Find<Button>(root, "TransferSave").IsEnabled && !string.IsNullOrEmpty(CurrentTransferPage!.ViewModel!.ValidationMessage),
+            "再取得後は編集に戻り、期限外の振替先を保持してエラーを表示し、修正まで保存を禁止");
+        Check(server.Writes.Count == 1 && server.Reads.Count == reads && people == beforePeople + 2 && masters.Reads == beforePayments + 1,
+            "マスタ再試行は人物・支払方法のみを取得し、詳細GET・自動PUTをしない");
     }
     private async Task CheckTransferSavedNavigationAuthentication()
     {

@@ -159,13 +159,21 @@ public sealed partial class ReceiptWriteApiTests
         Assert.Equal(before, f.Snapshot());
     }
 
-    [Fact]
-    public async Task MasterChangeAfterBusinessWritesIsRevalidatedBeforeCommit()
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public async Task MasterChangeAfterBusinessWritesIsRevalidatedBeforeCommit(bool update)
     {
         await using var f = await RecordApiFixture.Create();
-        f.App.Database.Execute("CREATE TRIGGER change_rates AFTER INSERT ON operation_requests WHEN NEW.operation_type='receipt.create' BEGIN DELETE FROM tax_rate_history; END");
-        var before = f.Snapshot(); var error = (await f.Call("POST", f.Input(), 400))!;
-        Assert.False(error.ContainsKey("reason")); Assert.Equal(before, f.Snapshot());
+        var id = update ? await f.CreateReceipt(f.Input()) : null;
+        var input = id is null ? f.Input() : f.Update(await f.Get(id));
+        input["memo"] = "未確定";
+        var operation = update ? "receipt.update" : "receipt.create";
+        f.App.Database.Execute($"CREATE TRIGGER change_rates AFTER INSERT ON operation_requests WHEN NEW.operation_type='{operation}' BEGIN DELETE FROM tax_rate_history; END");
+        var before = f.Snapshot(); var error = (await f.Call(update ? "PUT" : "POST", input, 400, id is null ? "" : "/" + id))!;
+        const string field = "groups[0].details[0].taxRate";
+        if (update) MasterChangeAssertions.Field(error, field);
+        else Assert.Equal(field, InvalidInputAssertions.ReadField(error));
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Fact]

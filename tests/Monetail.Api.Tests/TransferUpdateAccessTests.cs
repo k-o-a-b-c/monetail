@@ -52,6 +52,29 @@ public sealed partial class TransferUpdateApiTests
     }
 
     [Theory]
+    [InlineData("from", false)] [InlineData("to", false)] [InlineData("from", true)] [InlineData("to", true)]
+    public async Task ChangedPaymentOnSameDayIsOrdinaryInputEvenWhenItsMasterIsOutOfPeriod(string side, bool owner)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var alternative = await OwnTransferPayment(f);
+        // 新しく選ぶ口座・所有者は保存済みの反対側と共有しない。
+        var create = TransferInput(f);
+        if (owner && side == "to")
+        {
+            create["fromPaymentMethodId"] = D(f.OtherPayment);
+            create["toPaymentMethodId"] = D(f.Payment);
+        }
+        var path = await CreateTransfer(f, create);
+        var input = await TransferUpdateInput(f, path);
+        var field = side + "PaymentMethodId"; input[field] = D(alternative);
+        var table = owner ? "ledger_people" : "ledger_payment_methods";
+        f.App.Database.Execute($"UPDATE {table} SET valid_to='2026-11-09' WHERE id='{DbUuid(owner ? f.Owner : alternative)}'");
+        var before = f.Snapshot();
+        Assert.Equal(field, InvalidInputAssertions.ReadField(await TransferUpdateError(f, path, input, 400)));
+        Assert.Equal(before, f.Snapshot());
+    }
+
+    [Theory]
     [InlineData("missing")] [InlineData("ledger")] [InlineData("member")]
     public async Task TransferUpdateDoesNotExposeMissingOrOtherHouseholdTargets(string mode)
     {
