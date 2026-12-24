@@ -24,21 +24,34 @@ public sealed partial class MasterPeriodApiTests
         var input = new JsonObject { ["revision"] = revision, [field] = date };
         var before = f.Snapshot();
         using var response = await f.Client.PatchAsJsonAsync($"/ledgers/{D(f.Ledger)}/payment-methods/{D(payment)}", input);
-        var body = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
         if (boundary)
         {
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var body = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
             var updated = body["paymentMethods"]!.AsArray().Single(row => row!["paymentMethodId"]!.GetValue<string>() == payment)!.AsObject();
             Assert.Equal(date, updated[field]!.GetValue<string>());
         }
         else
         {
-            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-            Assert.Equal("period_conflict", body["code"]!.GetValue<string>());
-            Assert.False(body.ContainsKey("latest"));
-            Assert.Equal(field, body["field"]!.GetValue<string>());
+            await MasterConflictAssertions.AssertResponseAsync(response, "period_conflict", field);
             Assert.Equal(before, f.Snapshot());
         }
+    }
+
+    [Theory]
+    [InlineData("from")]
+    [InlineData("to")]
+    public async Task PaymentMethodReferencedByTransferCannotBeDeleted(string side)
+    {
+        await using var f = await RecordApiFixture.Create();
+        await CreateTransfer(f, TransferInput(f));
+        var payment = side == "from" ? f.Payment : f.OtherPayment;
+        var revision = (string)f.App.Database.Scalar($"SELECT revision FROM ledger_payment_methods WHERE id='{DbUuid(payment)}'")!;
+        var before = f.Snapshot();
+        using var request = BusinessRequest.Create("DELETE", $"/ledgers/{D(f.Ledger)}/payment-methods/{D(payment)}", new { revision });
+        using var response = await f.Client.SendAsync(request);
+        await MasterConflictAssertions.AssertResponseAsync(response, "referenced");
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Fact]

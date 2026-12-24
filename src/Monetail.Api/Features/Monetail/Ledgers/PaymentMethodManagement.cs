@@ -105,7 +105,7 @@ public sealed partial class LedgerManagementService
                 if (count != 1) throw Conflict(PaymentInfo(await PaymentRowAsync(id, key, token)));
             }
             catch (SqliteException error) when (error.SqliteExtendedErrorCode == 787 || error.SqliteExtendedErrorCode == 1811 && error.Message.Contains("FOREIGN KEY constraint failed", StringComparison.Ordinal))
-            { throw new LedgerApiFault(409, "payment_method_referenced", "この支払方法は参照されているため削除できません。"); }
+            { throw new LedgerApiFault(409, "referenced", "この支払方法は参照されているため削除できません。"); }
             var result = await PaymentsAsync(id, actor, token);
             await PaymentAccessAsync(id, row.OwnerPersonId, actor, token);
             return result;
