@@ -36,15 +36,15 @@ public sealed partial class MonetailApiClient : IDisposable
 
     private Task<byte[]> SendAsync(HttpMethod method, string path, string bearer,
         CancellationToken cancellationToken, HttpContent? body = null,
-        Func<HttpStatusCode, byte[], Exception>? failure = null, bool includeStoreFailure = false, Func<HttpStatusCode, string, string?, Exception>? problemFailure = null, Guid? idempotencyKey = null) =>
-        SendResponseAsync(method, path, bearer, cancellationToken, ReadBoundedAsync, body, failure, includeStoreFailure,
+        Func<HttpStatusCode, byte[], Exception>? failure = null, Func<HttpStatusCode, string, string?, Exception>? problemFailure = null, Guid? idempotencyKey = null) =>
+        SendResponseAsync(method, path, bearer, cancellationToken, ReadBoundedAsync, body, failure,
             problemFailure: problemFailure, idempotencyKey: idempotencyKey);
 
     // 送信/認証/エラー境界は共用し、成功本文の読取方式だけを選ぶ。既存APIは引き続き64KiB以内。
     private async Task<T> SendResponseAsync<T>(HttpMethod method, string path, string bearer,
         CancellationToken cancellationToken,
         Func<HttpContent, CancellationToken, Task<T>> readSuccess, HttpContent? body = null,
-        Func<HttpStatusCode, byte[], Exception>? failure = null, bool includeStoreFailure = false,
+        Func<HttpStatusCode, byte[], Exception>? failure = null,
         HttpStatusCode? successStatus = null, Func<HttpResponseMessage, CancellationToken, Task<Exception>>? readFailure = null,
         Func<Exception, Exception>? connectionFailure = null, Action<HttpResponseMessage>? validateSuccess = null, Guid? idempotencyKey = null, Func<HttpStatusCode, string, string?, Exception>? problemFailure = null)
     {
@@ -68,16 +68,16 @@ public sealed partial class MonetailApiClient : IDisposable
             }
             if (readFailure is not null) throw await readFailure(response, timeout.Token);
             var bytes = await ReadBoundedAsync(response.Content, timeout.Token);
-            if ((method == HttpMethod.Delete || idempotencyKey is not null) && problemFailure is not null &&
-                ReadWriteProblem(response.StatusCode, bytes, response.Content.Headers) is { } problem)
+            if ((response.StatusCode == HttpStatusCode.ServiceUnavailable ||
+                (method == HttpMethod.Delete || idempotencyKey is not null) && problemFailure is not null) &&
+                ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers) is { } problem)
             {
                 if (response.StatusCode == HttpStatusCode.UnprocessableEntity && idempotencyKey is null)
                     throw new ApiConnectionException();
-                throw problemFailure(response.StatusCode, problem.Code, problem.Field);
+                throw problemFailure?.Invoke(response.StatusCode, problem.Code, problem.Field) ?? new LedgerRequestException(response.StatusCode);
             }
-            if (failure is not null && (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or
-                HttpStatusCode.NotFound or HttpStatusCode.Conflict or HttpStatusCode.TooManyRequests ||
-                includeStoreFailure && response.StatusCode == HttpStatusCode.ServiceUnavailable))
+            if (failure is not null && response.StatusCode is (HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or
+                HttpStatusCode.NotFound or HttpStatusCode.Conflict or HttpStatusCode.TooManyRequests))
                 throw failure(response.StatusCode, bytes);
             if (path.StartsWith("ledgers", StringComparison.Ordinal) && response.StatusCode is
                 HttpStatusCode.BadRequest or HttpStatusCode.NotFound or HttpStatusCode.Conflict or HttpStatusCode.TooManyRequests)
@@ -127,9 +127,16 @@ public sealed partial class MonetailApiClient : IDisposable
         throw new ApiConnectionException();
     }
 
-    private static (string Code, string? Field)? ReadWriteProblem(HttpStatusCode status, byte[] bytes, HttpContentHeaders headers)
+    private static (string Code, string? Field)? ReadBusinessProblem(HttpStatusCode status, byte[] bytes, HttpContentHeaders headers)
     {
-        if (status is not (HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity or HttpStatusCode.Conflict) || bytes.Length == 0) return null;
+        if (status is not (HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity or HttpStatusCode.Conflict or HttpStatusCode.ServiceUnavailable))
+            return null;
+        if (bytes.Length == 0)
+        {
+            if (status == HttpStatusCode.ServiceUnavailable)
+                throw new ApiConnectionException();
+            return null;
+        }
         const string prefix = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#";
         const string media = "application/problem+json";
         try
@@ -142,12 +149,17 @@ public sealed partial class MonetailApiClient : IDisposable
                     throw new ApiConnectionException();
                 return null;
             }
-            var code = status == HttpStatusCode.BadRequest ? "invalid_input" : "request_conflict";
+            var code = status switch
+            {
+                HttpStatusCode.ServiceUnavailable => "store_unavailable",
+                HttpStatusCode.UnprocessableEntity => "request_conflict",
+                _ => "invalid_input"
+            };
             var matchingType = String(root, "type") == prefix + code;
             var isProblemMedia = string.Equals(headers.ContentType?.MediaType, media, StringComparison.OrdinalIgnoreCase);
             if (!matchingType)
             {
-                if (status == HttpStatusCode.UnprocessableEntity || isProblemMedia || root.TryGetProperty("type", out _)) throw new ApiConnectionException();
+                if (status is HttpStatusCode.UnprocessableEntity or HttpStatusCode.ServiceUnavailable || isProblemMedia || root.TryGetProperty("type", out _)) throw new ApiConnectionException();
                 return null;
             }
             if (!isProblemMedia ||
@@ -160,7 +172,7 @@ public sealed partial class MonetailApiClient : IDisposable
                 !value.TryGetInt32(out var number) || number != (int)status)
                 throw new ApiConnectionException();
             ValidateStrings(root);
-            if (status == HttpStatusCode.UnprocessableEntity)
+            if (status is HttpStatusCode.UnprocessableEntity or HttpStatusCode.ServiceUnavailable)
             {
                 if (root.TryGetProperty("errors", out _) || root.TryGetProperty("permissions", out _)) throw new ApiConnectionException();
                 return (code, null);

@@ -376,7 +376,7 @@ public sealed partial class CategoryApiTests
         });
         var before = f.Snapshot();
         var result = await f.Call("POST", CreateInput(), 503);
-        Assert.Equal("store_unavailable", Code(result));
+        StoreProblemAssertions.AssertBody(result);
         Assert.Equal(before, f.Snapshot());
     }
 
@@ -391,7 +391,10 @@ public sealed partial class CategoryApiTests
         var before = f.Snapshot();
         var storeFailure = kind != "ignore";
         var error = await f.Call(method, method == "PATCH" ? new { revision = Revision(row), name = "変更" } : new { revision = Revision(row) }, storeFailure ? 503 : 409, Path(row));
-        Assert.Equal(storeFailure ? "store_unavailable" : "revision_conflict", Code(error));
+        if (storeFailure)
+            StoreProblemAssertions.AssertBody(error);
+        else
+            Assert.Equal("revision_conflict", Code(error));
         Assert.Equal(before, f.Snapshot());
     }
 

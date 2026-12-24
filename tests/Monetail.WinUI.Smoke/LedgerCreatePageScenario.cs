@@ -126,17 +126,34 @@ public partial class App
             await StartSyntheticAsync();
             var name = Find<TextBox>(root, "NewLedgerName");
             name.Text = "結果未確認の家計簿";
-            fixture.CreationFailure = HttpStatusCode.ServiceUnavailable;
+            fixture.CreationStoreUnavailable = true;
             await InvokeAsync(() => Find<Button>(root, "CreateLedgerButton"));
             await Wait(() => fixture.Creations.Count == 1 && Equals(TransferRuntime("busy"), false));
+            Check(!name.IsReadOnly && name.Text == "結果未確認の家計簿" && TransferRuntime("creationDraft") is null &&
+                Find<InfoBar>(root, "ErrorNotice").Message.Contains("一時的に利用できません", StringComparison.Ordinal),
+                "家計簿作成の初回の保存先503は入力を残し、編集と明示操作での登録を許可する");
+
+            fixture.CreationStoreUnavailable = false;
+            fixture.CreationFailure = HttpStatusCode.ServiceUnavailable;
+            await InvokeAsync(() => Find<Button>(root, "CreateLedgerButton"));
+            await Wait(() => fixture.Creations.Count == 2 && Equals(TransferRuntime("busy"), false));
             Check(name.IsReadOnly && Equals(Find<Button>(root, "CreateLedgerButton").Content, "再試行"),
                 "結果不明中の名前は読み取り専用で、元の要求だけを明示再送する");
 
+            fixture.CreationStoreUnavailable = true;
+            await InvokeAsync(() => Find<Button>(root, "CreateLedgerButton"));
+            await Wait(() => fixture.Creations.Count == 3 && Equals(TransferRuntime("busy"), false));
+            Check(name.IsReadOnly && name.Text == "結果未確認の家計簿" && fixture.Creations[1] == fixture.Creations[2] &&
+                Equals(Find<Button>(root, "CreateLedgerButton").Content, "再試行") &&
+                Find<InfoBar>(root, "ErrorNotice").Message.Contains("作成結果は未確認", StringComparison.Ordinal),
+                "家計簿作成の結果不明後の保存先503では同じID・本文を保持し、自動再送しない");
+
+            fixture.CreationStoreUnavailable = false;
             fixture.CreationFailure = HttpStatusCode.NotFound;
             var before = fixture.Requests.Count;
             await InvokeAsync(() => Find<Button>(root, "CreateLedgerButton"));
-            await Wait(() => fixture.Creations.Count == 2 && Equals(TransferRuntime("busy"), false));
-            Check(fixture.Creations[0] == fixture.Creations[1] && name.IsReadOnly && TransferRuntime("creationDraft") is null &&
+            await Wait(() => fixture.Creations.Count == 4 && Equals(TransferRuntime("busy"), false));
+            Check(fixture.Creations[2] == fixture.Creations[3] && name.IsReadOnly && TransferRuntime("creationDraft") is null &&
                 fixture.Requests.Skip(before).SequenceEqual(new[] { "/ledgers", "/ledgers" }) &&
                 Find<Button>(root, "CreateLedgerButton").Visibility == Visibility.Collapsed,
                 "作成再送の404では個別GETを行わず所属一覧を1回取得し、名前を保持して旧要求を終了する");

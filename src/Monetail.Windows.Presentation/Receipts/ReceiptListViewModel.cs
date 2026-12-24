@@ -43,6 +43,7 @@ public sealed partial class ReceiptListViewModel(
     {
         ReceiptRequestException { StatusCode: HttpStatusCode.NotFound } => "この家計簿は開けません。参加状態を確認してください。",
         ReceiptRequestException { StatusCode: HttpStatusCode.Forbidden } => "この操作を行う権限がありません。",
+        ReceiptRequestException { StatusCode: HttpStatusCode.ServiceUnavailable } => "サーバーが一時的に利用できません。",
         ReceiptRequestException { StatusCode: HttpStatusCode.TooManyRequests } => "操作回数の上限に達しました。しばらく待って再試行してください。",
         PeopleRequestException or PaymentMethodRequestException => "マスタ情報を取得できませんでした。参加状態と権限を確認してください。",
         _ => "レシートを取得できませんでした"

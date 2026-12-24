@@ -330,6 +330,7 @@ public partial class App
         internal bool RejectMembershipAfterRemoval;
         internal bool ConnectionCancelled, RateLimitOpening, RejectSession, CannotOpenLedger, FailLedgerSwitch;
         internal HttpStatusCode? CreationFailure;
+        internal bool CreationStoreUnavailable;
         internal bool CompleteLogin, FailCreation, FailLogout, FailConnection, FailLedgerRead, HasPreviousLedger, FailBrowser, RejectAuthentication;
         internal int ChoiceCount, BrowserOpens;
         internal bool OtherServerAuthenticated;
@@ -475,6 +476,12 @@ public partial class App
             if (path == "/ledgers" && request.Method == HttpMethod.Post)
             {
                 Creations.Add(await WriteRequestCapture.ReadReplayBodyAsync(request, token));
+                if (CreationStoreUnavailable)
+                    return new(HttpStatusCode.ServiceUnavailable)
+                    {
+                        Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#store_unavailable","title":"一時停止","status":503,"detail":"時間をおいてください。"}""",
+                            System.Text.Encoding.UTF8, "application/problem+json")
+                    };
                 if (CreationFailure == HttpStatusCode.UnprocessableEntity) return WriteRequestCapture.RequestConflict();
                 return CreationFailure is { } failure ? new(failure) : FailCreation ? new(HttpStatusCode.ServiceUnavailable) : Json(FirstLedger);
             }

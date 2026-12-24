@@ -477,7 +477,7 @@ public sealed class LedgerManagementTests
         app.Database.Execute($"CREATE TRIGGER fail_join BEFORE {operation} ON {table} BEGIN SELECT RAISE(ABORT,'synthetic-private-error'); END");
         var before = app.Database.Snapshot(app.Database.Tables());
         var failure = await Call(guest, "POST", "/ledger-invitations/accept", new { token = InviteToken(issued.GetProperty("invitation")) }, HttpStatusCode.ServiceUnavailable);
-        Assert.Equal("store_unavailable", Code(failure));
+        StoreProblemAssertions.AssertBody(failure);
         Assert.DoesNotContain("synthetic", failure.ToString());
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
         app.Database.Execute("DROP TRIGGER fail_join");
@@ -701,7 +701,7 @@ public sealed class LedgerManagementTests
             ? await Call(owner, method, $"/ledgers/{id}/people", new { requestId = Guid.NewGuid(), name = "母" }, HttpStatusCode.ServiceUnavailable)
             : await Call(owner, method, $"/ledgers/{id}/people/{person.GetProperty("personId").GetString()}",
                 new { revision = Revision(person) }, HttpStatusCode.ServiceUnavailable);
-        Assert.Equal("store_unavailable", Code(result));
+        StoreProblemAssertions.AssertBody(result);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 
@@ -721,7 +721,10 @@ public sealed class LedgerManagementTests
         var before = app.Database.Snapshot(app.Database.Tables());
         var failure = await Call(owner, "DELETE", $"/ledgers/{id}/people/{person.GetProperty("personId").GetString()}",
             new { revision = Revision(person) }, referenced ? HttpStatusCode.Conflict : HttpStatusCode.ServiceUnavailable);
-        Assert.Equal(referenced ? "person_referenced" : "store_unavailable", Code(failure));
+        if (referenced)
+            Assert.Equal("person_referenced", Code(failure));
+        else
+            StoreProblemAssertions.AssertBody(failure);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 

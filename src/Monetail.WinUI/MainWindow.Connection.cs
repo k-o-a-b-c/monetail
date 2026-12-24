@@ -230,10 +230,18 @@ public sealed partial class MainWindow
             {
                 HttpStatusCode.NotFound => "この家計簿は開けません。参加状態を確認してください。",
                 HttpStatusCode.Forbidden => "この操作を行う権限がありません。",
+                HttpStatusCode.ServiceUnavailable => "サーバーが一時的に利用できません。",
                 HttpStatusCode.TooManyRequests => "操作回数の上限に達しました。しばらく待って再試行してください。",
                 _ => "家計簿の操作を完了できませんでした。内容を確認して再試行してください。"
             };
             report(message);
+        }
+        catch (Exception error) when (error is CategoryRequestException { StatusCode: HttpStatusCode.ServiceUnavailable }
+            or PeopleRequestException { StatusCode: HttpStatusCode.ServiceUnavailable }
+            or ParticipantRequestException { StatusCode: HttpStatusCode.ServiceUnavailable }
+            or PaymentMethodRequestException { StatusCode: HttpStatusCode.ServiceUnavailable })
+        {
+            report("サーバーが一時的に利用できません。");
         }
         catch (CategoryRequestException)
         {

@@ -352,6 +352,9 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
             {
                 HttpStatusCode.Forbidden => "この操作を行う権限がありません。入力内容は保存されていません。",
                 HttpStatusCode.NotFound => "対象は削除されているか、この家計簿を操作できません。",
+                HttpStatusCode.ServiceUnavailable => creationUncertain
+                    ? ManagementContext.StoreUnavailable + " 保存結果は未確認です。元の要求を保持しています。"
+                    : ManagementContext.StoreUnavailable,
                 HttpStatusCode.TooManyRequests => "操作回数の上限に達しました。しばらく待って再試行してください。",
                 _ => error.Code switch
                 {
@@ -480,6 +483,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
                     {
                         HttpStatusCode.Forbidden => "並び順を変更する権限がありません。変更内容は保存されていません。",
                         HttpStatusCode.NotFound => "この家計簿を操作できません。変更内容は保存されていません。",
+                        HttpStatusCode.ServiceUnavailable => ManagementContext.StoreUnavailable,
                         HttpStatusCode.TooManyRequests => "操作回数の上限に達しました。しばらく待って再試行してください。",
                         _ => "並び順を保存できませんでした。内容を確認してください。"
                     };

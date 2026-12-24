@@ -56,7 +56,8 @@ public sealed partial class ReceiptSuggestionsApiTests
         var interception = new HistoryReadMutation(f.App.Time, "store", operation == "suggestions" ? "suggestions" : "tax", f.Other, f.Owner);
         using var host = HistoryHost(f, interception); using var client = f.App.Client(host); await f.App.LoginAsync(client); interception.Armed = true;
         var before = f.Snapshot(); var error = await HistoryGet(f, operation, operation == "suggestions" ? "kind=shopName" : AutofillQuery(), 503, client);
-        Assert.Equal("store_unavailable", error["code"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
+        StoreProblemAssertions.AssertBody(error);
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]

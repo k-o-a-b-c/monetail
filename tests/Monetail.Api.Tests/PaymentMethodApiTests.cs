@@ -280,7 +280,7 @@ public sealed partial class PaymentMethodApiTests
         var result = method == "POST"
             ? await f.Call(method, request, 503)
             : await f.Call(method, new { revision = Revision(row) }, 503, Path(row));
-        Assert.Equal("store_unavailable", result.GetProperty("code").GetString());
+        StoreProblemAssertions.AssertBody(result);
         Assert.Equal(before, f.Snapshot());
         if (method == "POST")
         {

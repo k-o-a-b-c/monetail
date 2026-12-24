@@ -266,7 +266,9 @@ public sealed partial class CategoryApiTests
         await using var f = await Fixture.Create(); var a = await f.Category("A"); var b = await f.Category("B");
         f.App.Database.Execute(stage == "version" ? "CREATE TRIGGER fail_order BEFORE UPDATE OF category_order_revision ON ledgers BEGIN SELECT RAISE(ABORT,'synthetic'); END" :
             "CREATE TABLE test_category_order_writes(value INTEGER); CREATE TRIGGER fail_order BEFORE UPDATE OF display_order ON ledger_categories BEGIN INSERT INTO test_category_order_writes VALUES(1); SELECT CASE WHEN (SELECT COUNT(*) FROM test_category_order_writes)=2 THEN RAISE(ABORT,'synthetic') END; END");
-        var before = f.Snapshot(); Assert.Equal("store_unavailable", Code(await Order(f, [Id(b), Id(a)], status: 503))); Assert.Equal(before, f.Snapshot());
+        var before = f.Snapshot();
+        StoreProblemAssertions.AssertBody(await Order(f, [Id(b), Id(a)], status: 503));
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]

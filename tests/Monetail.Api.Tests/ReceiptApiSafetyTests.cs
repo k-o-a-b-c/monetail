@@ -126,7 +126,8 @@ public sealed partial class ReceiptWriteApiTests
         await using var f = await RecordApiFixture.Create();
         f.App.Database.Execute($"CREATE TRIGGER fail_write BEFORE INSERT ON {table} BEGIN SELECT RAISE(ABORT,'synthetic_failure'); END");
         var before = f.Snapshot(); var error = (await f.Call("POST", f.Input(), 503))!;
-        Assert.Equal("store_unavailable", error["code"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
+        StoreProblemAssertions.AssertBody(error);
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]

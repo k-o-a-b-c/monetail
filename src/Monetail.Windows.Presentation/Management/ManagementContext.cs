@@ -54,6 +54,7 @@ public sealed partial class ManagementContext : ObservableObject, IDisposable
         RefreshPermissions();
     }
 
+    internal const string StoreUnavailable = "サーバーが一時的に利用できません。";
     internal const string LostCreationReplayPermission = "保存結果を確認できませんでした。現在の権限では再試行できません";
 
     internal static bool CanReplayCreation(PeoplePermissions? permission, Guid? owner = null) =>

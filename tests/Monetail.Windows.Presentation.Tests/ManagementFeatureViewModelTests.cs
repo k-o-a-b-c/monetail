@@ -617,7 +617,7 @@ public sealed class ManagementFeatureViewModelTests
     [InlineData("person")]
     [InlineData("category")]
     [InlineData("payment")]
-    public async Task CreationButtonsDistinguishUnknownAndEndedReplay(string kind)
+    public async Task CreationSeparatesStoreFailureFromUnknownAndEndedReplay(string kind)
     {
         var owner = Guid.NewGuid();
         var people = new PeopleInfo([new(owner, "本人", null, null, 0, Guid.NewGuid())], owner, LedgerRole.Admin, Guid.NewGuid());
@@ -627,7 +627,10 @@ public sealed class ManagementFeatureViewModelTests
         {
             if (request.Method == HttpMethod.Get)
                 return request.RequestUri!.AbsolutePath.EndsWith("/people", StringComparison.Ordinal) ? Json(people) : Json(payments);
-            if (++writes == 1)
+            writes++;
+            if (writes is 1 or 3)
+                return ManagementTestContext.StoreUnavailable();
+            if (writes == 2)
                 throw new HttpRequestException("応答を取得できません");
             return Json(new { code = "created_result_deleted" }, HttpStatusCode.Conflict);
         }, person: owner);
@@ -638,7 +641,7 @@ public sealed class ManagementFeatureViewModelTests
             model.Apply(people);
             await model.AddCommand.ExecuteAsync(null);
             model.Name = input;
-            await VerifyAsync(() => model.SaveEditorAsync(null, null), () => (model.PrimaryText, model.CloseText, model.Name));
+            await VerifyAsync(() => model.SaveEditorAsync(null, null), () => (model.PrimaryText, model.CloseText, model.Name, model.RecoveryReadOnly));
         }
         else if (kind == "category")
         {
@@ -646,7 +649,7 @@ public sealed class ManagementFeatureViewModelTests
             model.Apply(Categories);
             await model.AddCommand.ExecuteAsync(null);
             model.Name = input;
-            await VerifyAsync(() => model.SaveEditorAsync(null, null), () => (model.PrimaryText, model.CloseText, model.Name));
+            await VerifyAsync(() => model.SaveEditorAsync(null, null), () => (model.PrimaryText, model.CloseText, model.Name, model.RecoveryReadOnly));
         }
         else
         {
@@ -655,15 +658,28 @@ public sealed class ManagementFeatureViewModelTests
             await model.AddCommand.ExecuteAsync(null);
             model.SelectedOwner = model.Owners.Single();
             model.Name = input;
-            await VerifyAsync(() => model.SaveEditorAsync(null, null), () => (model.PrimaryText, model.CloseText, model.Name));
+            await VerifyAsync(() => model.SaveEditorAsync(null, null), () => (model.PrimaryText, model.CloseText, model.Name, model.RecoveryReadOnly));
         }
 
-        static async Task VerifyAsync(Func<Task<bool>> save, Func<(string, string, string)> buttonsAndInput)
+        async Task VerifyAsync(Func<Task<bool>> save, Func<(string, string, string, bool)> buttonsAndInput)
         {
             Assert.False(await save());
-            Assert.Equal(("再試行", "結果未確認のまま閉じる", input), buttonsAndInput());
+            Assert.Equal(("登録", "キャンセル", input, false), buttonsAndInput());
+            Assert.Equal(1, writes);
+
             Assert.False(await save());
-            Assert.Equal(("", "閉じる", input), buttonsAndInput());
+            Assert.Equal(("再試行", "結果未確認のまま閉じる", input, true), buttonsAndInput());
+            Assert.False(await save());
+            Assert.Equal(("再試行", "結果未確認のまま閉じる", input, true), buttonsAndInput());
+            Assert.Equal(3, writes);
+
+            Assert.False(await save());
+            Assert.Equal(("", "閉じる", input, true), buttonsAndInput());
+            var posts = fixture.Requests.Where(r => r.Method == HttpMethod.Post).ToArray();
+            Assert.Equal(4, posts.Length);
+            Assert.NotNull(posts[1].Key);
+            Assert.Equal(posts[1], posts[2]);
+            Assert.Equal(posts[1], posts[3]);
         }
     }
 

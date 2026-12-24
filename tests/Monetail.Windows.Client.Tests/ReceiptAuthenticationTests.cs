@@ -10,20 +10,29 @@ namespace Monetail.Windows.Client.Tests;
 
 public sealed partial class ReceiptsClientTests
 {
+    [Fact]
+    public async Task Empty503IsNotAConfirmedBusinessStoreFailure()
+    {
+        using var f = new Fixture(_ => new(HttpStatusCode.ServiceUnavailable));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ListReceiptsAsync(Ledger, new("all")));
+        Assert.Single(f.Requests);
+        Assert.NotNull(f.Store.Current);
+    }
+
     [Theory]
     [InlineData(400, "invalid_cursor")] [InlineData(400, "invalid_input")] [InlineData(403, "forbidden")]
     [InlineData(404, "not_found")] [InlineData(429, "rate_limited")] [InlineData(503, "store_unavailable")]
     public async Task BusinessErrorsRemainTypedAndDoNotRetryClearTokensOrExposePrivatePayload(int status, string code)
     {
-        using var f = new Fixture(_ => Json(new { code, field = "cursor", message = "非公開のSQLや接続情報", latest = "参照禁止", permissions = new { currentRole = "Viewer", myPersonId = Owner } }, (HttpStatusCode)status));
+        using var f = new Fixture(_ => status == 503 ? StoreProblemResponse.Create() : Json(new { code, field = "cursor", message = "非公開のSQLや接続情報", latest = "参照禁止", permissions = new { currentRole = "Viewer", myPersonId = Owner } }, (HttpStatusCode)status));
         var error = await Assert.ThrowsAsync<ReceiptRequestException>(() => f.Api.ListReceiptsAsync(Ledger, new("all", cursor: "unchanged")));
-        Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal("cursor", error.Field);
+        Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal(status == 503 ? null : "cursor", error.Field);
         Assert.DoesNotContain("SQL", error.Message); Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
         if (status is 403 or 404) { Assert.Equal(LedgerRole.Viewer, error.Permissions!.CurrentRole); Assert.Equal(Owner, error.Permissions.MyPersonId); }
     }
 
     [Theory]
-    [InlineData(400)] [InlineData(403)] [InlineData(404)] [InlineData(429)] [InlineData(503)]
+    [InlineData(400)] [InlineData(403)] [InlineData(404)] [InlineData(429)]
     public async Task EmptyErrorBodyRetainsKnownStatus(int status)
     {
         using var f = new Fixture(_ => new((HttpStatusCode)status));
