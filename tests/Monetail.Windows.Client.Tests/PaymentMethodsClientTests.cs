@@ -321,9 +321,9 @@ public sealed class PaymentMethodsClientTests
 
     [Theory]
     [MemberData(nameof(MasterConflictProblemResponse.InvalidCases), MemberType = typeof(MasterConflictProblemResponse))]
-    public async Task InvalidMasterConflictProblemIsNotADefiniteRejection(string operation, string code, string variant)
+    public async Task InvalidMasterConflictProblemIsNotADefiniteRejection(string operation, string code, string variant, int status)
     {
-        using var f = new Fixture(_ => MasterConflictProblemResponse.Create(code, variant));
+        using var f = new Fixture(_ => MasterConflictProblemResponse.CreateAtStatus(code, variant, status));
         await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, operation));
         var collectionPath = $"/ledgers/{Ledger:N}/payment-methods";
         var expected = operation switch

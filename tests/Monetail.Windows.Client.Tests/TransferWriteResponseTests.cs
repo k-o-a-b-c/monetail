@@ -12,14 +12,26 @@ namespace Monetail.Windows.Client.Tests;
 public sealed partial class TransfersClientTests
 {
     [Theory]
-    [InlineData("duplicate_name", "valid")] [InlineData("created_result_deleted", "valid")]
-    [InlineData("duplicate_name", "old")] [InlineData("created_result_deleted", "old")]
-    public async Task TransferWriteDoesNotRecognizeMasterConflictProblem(string code, string variant)
+    [InlineData(409, "duplicate_name", "valid")] [InlineData(409, "created_result_deleted", "valid")]
+    [InlineData(409, "duplicate_name", "old")] [InlineData(409, "created_result_deleted", "old")]
+    [MemberData(nameof(MasterConflictProblemResponse.BoundaryMismatchCases), MemberType = typeof(MasterConflictProblemResponse))]
+    public async Task TransferWriteDoesNotRecognizeMasterConflictProblem(int status, string code, string variant)
     {
-        using var f = new TransferWriteFixture((_, _) => Task.FromResult(MasterConflictProblemResponse.Create(code, variant)));
+        using var f = new TransferWriteFixture((_, _) => Task.FromResult(MasterConflictProblemResponse.CreateAtStatus(code, variant, status)));
         var request = TransferRequest(TransferWriteOperation.Create);
         var error = await Assert.ThrowsAsync<TransferWriteUncertainException>(() => TransferWrite(f, request));
         Assert.Equal(TransferWriteFailureKind.InvalidResponse, error.Kind);
+        Assert.Single(f.Requests);
+        Assert.NotNull(f.Store.Current);
+    }
+
+    [Theory]
+    [InlineData(403)] [InlineData(404)] [InlineData(429)]
+    public async Task TransferWriteBoundaryDenialDoesNotNeedABody(int status)
+    {
+        using var f = new TransferWriteFixture((_, _) => Task.FromResult(new HttpResponseMessage((HttpStatusCode)status)));
+        var error = await Assert.ThrowsAsync<TransferRequestException>(() => TransferWrite(f, TransferRequest(TransferWriteOperation.Create)));
+        Assert.Equal((HttpStatusCode)status, error.StatusCode);
         Assert.Single(f.Requests);
         Assert.NotNull(f.Store.Current);
     }

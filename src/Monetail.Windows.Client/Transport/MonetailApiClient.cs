@@ -70,7 +70,8 @@ public sealed partial class MonetailApiClient : IDisposable
             }
             if (readFailure is not null) throw await readFailure(response, timeout.Token);
             var bytes = await ReadBoundedAsync(response.Content, timeout.Token);
-            if ((response.StatusCode is HttpStatusCode.ServiceUnavailable or HttpStatusCode.Conflict ||
+            if ((response.StatusCode is HttpStatusCode.ServiceUnavailable or HttpStatusCode.Conflict or
+                    HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests ||
                 response.StatusCode == HttpStatusCode.BadRequest && legacyMasterConflicts is not null ||
                 (method == HttpMethod.Delete || idempotencyKey is not null) && problemFailure is not null) &&
                 ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers, method, legacyMasterConflicts) is { } problem)
@@ -133,7 +134,8 @@ public sealed partial class MonetailApiClient : IDisposable
     private static (string Code, string? Field)? ReadBusinessProblem(HttpStatusCode status, byte[] bytes, HttpContentHeaders headers,
         HttpMethod? method = null, string[]? legacyMasterConflicts = null)
     {
-        if (status is not (HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity or HttpStatusCode.Conflict or HttpStatusCode.ServiceUnavailable))
+        var boundary = status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests;
+        if (!boundary && status is not (HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity or HttpStatusCode.Conflict or HttpStatusCode.ServiceUnavailable))
             return null;
         if (bytes.Length == 0)
         {
@@ -143,26 +145,37 @@ public sealed partial class MonetailApiClient : IDisposable
         }
         const string prefix = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#";
         const string media = "application/problem+json";
+        var isProblemMedia = string.Equals(headers.ContentType?.MediaType, media, StringComparison.OrdinalIgnoreCase);
         try
         {
-            using var document = Parse(bytes, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            using var document = ReadDocument();
+            if (document is null)
+                return null;
+            if (isProblemMedia && headers.ContentType!.Parameters.Any(parameter =>
+                string.Equals(parameter.Name, "charset", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(parameter.Value?.Trim('"'), "utf-8", StringComparison.OrdinalIgnoreCase)))
+                throw new ApiConnectionException();
             var root = document.RootElement;
-            var isProblemMedia = string.Equals(headers.ContentType?.MediaType, media, StringComparison.OrdinalIgnoreCase);
             var conflictCode = String(root, "code");
             var type = String(root, "type");
             if (status != HttpStatusCode.Conflict &&
-                (!root.TryGetProperty("type", out _) && conflictCode is ("duplicate_name" or "created_result_deleted" or
-                    "duplicate_person_name" or "duplicate_category_name" or "duplicate_payment_method_name") ||
+                (!root.TryGetProperty("type", out _) && IsMasterConflictCode(conflictCode) ||
                  type == prefix + "duplicate_name" || type == prefix + "created_result_deleted"))
                 throw new ApiConnectionException();
+            if (boundary)
+            {
+                // 本文なしの拒否は許可する。Problem Detailsと明示された本文の文字列は検証する。
+                if (isProblemMedia)
+                    ValidateStrings(root);
+                return null;
+            }
             if (status == HttpStatusCode.Conflict)
             {
                 if (type != prefix + "duplicate_name" && type != prefix + "created_result_deleted")
                 {
                     // 旧409のうち、移行対象外の既知業務エラーだけを従来の処理へ渡す。
                     if (isProblemMedia || root.TryGetProperty("type", out _) ||
-                        conflictCode is "request_conflict" or "duplicate_name" or "created_result_deleted" or
-                            "duplicate_person_name" or "duplicate_category_name" or "duplicate_payment_method_name" ||
+                        conflictCode == "request_conflict" || IsMasterConflictCode(conflictCode) ||
                         legacyMasterConflicts is not null && (conflictCode is null || !legacyMasterConflicts.Contains(conflictCode)))
                         throw new ApiConnectionException();
                     return null;
@@ -185,9 +198,6 @@ public sealed partial class MonetailApiClient : IDisposable
                 return null;
             }
             if (!isProblemMedia ||
-                headers.ContentType!.Parameters.Any(parameter =>
-                    string.Equals(parameter.Name, "charset", StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(parameter.Value?.Trim('"'), "utf-8", StringComparison.OrdinalIgnoreCase)) ||
                 String(root, "title") is null || String(root, "detail") is null ||
                 (code == "duplicate_name" ? String(root, "field") != "name" : root.TryGetProperty("field", out _)) ||
                 root.TryGetProperty("latest", out _) ||
@@ -216,6 +226,20 @@ public sealed partial class MonetailApiClient : IDisposable
         {
             // JSON文字列の不正UTF-8や不正なサロゲートは、標準パーサーの文字列変換時にも判明する。
             throw new ApiConnectionException();
+        }
+
+        static bool IsMasterConflictCode(string? code) =>
+            code is "duplicate_name" or "created_result_deleted" or
+                "duplicate_person_name" or "duplicate_category_name" or "duplicate_payment_method_name";
+
+        JsonDocument? ReadDocument()
+        {
+            try { return Parse(bytes, new JsonDocumentOptions { AllowDuplicateProperties = false }); }
+            catch (ApiConnectionException) when (boundary && !isProblemMedia)
+            {
+                // HTML等の境界応答には、業務JSONの本文を要求しない。
+                return null;
+            }
         }
 
         // JsonDocumentは遅延デコードする。未知の拡張も含め、同じ文書の全キーと文字列を検証する。

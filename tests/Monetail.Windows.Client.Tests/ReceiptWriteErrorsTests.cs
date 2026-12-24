@@ -13,14 +13,26 @@ namespace Monetail.Windows.Client.Tests;
 public sealed partial class ReceiptsClientTests
 {
     [Theory]
-    [InlineData("duplicate_name", "valid")] [InlineData("created_result_deleted", "valid")]
-    [InlineData("duplicate_name", "old")] [InlineData("created_result_deleted", "old")]
-    public async Task ReceiptWriteDoesNotRecognizeMasterConflictProblem(string code, string variant)
+    [InlineData(409, "duplicate_name", "valid")] [InlineData(409, "created_result_deleted", "valid")]
+    [InlineData(409, "duplicate_name", "old")] [InlineData(409, "created_result_deleted", "old")]
+    [MemberData(nameof(MasterConflictProblemResponse.BoundaryMismatchCases), MemberType = typeof(MasterConflictProblemResponse))]
+    public async Task ReceiptWriteDoesNotRecognizeMasterConflictProblem(int status, string code, string variant)
     {
-        using var f = new WriteFixture((_, _) => Task.FromResult(MasterConflictProblemResponse.Create(code, variant)));
+        using var f = new WriteFixture((_, _) => Task.FromResult(MasterConflictProblemResponse.CreateAtStatus(code, variant, status)));
         var request = WriteRequest(ReceiptWriteOperation.Create);
         var error = await Assert.ThrowsAsync<ReceiptWriteUncertainException>(() => Write(f, request));
         Assert.Equal(ReceiptWriteFailureKind.InvalidResponse, error.Kind);
+        Assert.Single(f.Requests);
+        Assert.NotNull(f.Store.Current);
+    }
+
+    [Theory]
+    [InlineData(403)] [InlineData(404)] [InlineData(429)]
+    public async Task ReceiptWriteBoundaryDenialDoesNotNeedABody(int status)
+    {
+        using var f = new WriteFixture((_, _) => Task.FromResult(new HttpResponseMessage((HttpStatusCode)status)));
+        var error = await Assert.ThrowsAsync<ReceiptRequestException>(() => Write(f, WriteRequest(ReceiptWriteOperation.Create)));
+        Assert.Equal((HttpStatusCode)status, error.StatusCode);
         Assert.Single(f.Requests);
         Assert.NotNull(f.Store.Current);
     }
