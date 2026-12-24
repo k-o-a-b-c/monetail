@@ -95,7 +95,8 @@ public sealed partial class MonetailApiClient
         using var body = input is null ? null : JsonContent.Create(input);
         return Parse(await SendAsync(method, path, access, token, body,
             (status, bytes) => ReadCategoryFailure(status, bytes, row),
-            problemFailure: (status, code, field) => new CategoryRequestException(status, code, field), idempotencyKey: idempotencyKey));
+            problemFailure: (status, code, field) => new CategoryRequestException(status, code, field), idempotencyKey: idempotencyKey,
+            legacyMasterConflicts: ["revision_conflict", "period_conflict", "category_referenced"]));
     }
     private static CategoryRequestException ReadCategoryFailure(HttpStatusCode status, byte[] bytes, CategoryInfo? row)
     {

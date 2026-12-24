@@ -73,7 +73,8 @@ public sealed partial class MonetailApiClient
         using var body = input is null ? null : JsonContent.Create(input);
         var bytes = await SendAsync(method, path, access, token, body,
             (status, bytes) => ReadPeopleFailure(status, bytes, personConflict),
-            problemFailure: (status, code, field) => new PeopleRequestException(status, code, field), idempotencyKey: idempotencyKey);
+            problemFailure: (status, code, field) => new PeopleRequestException(status, code, field), idempotencyKey: idempotencyKey,
+            legacyMasterConflicts: ["revision_conflict", "person_period_conflict", "person_referenced"]);
         using var document = Parse(bytes);
         return ReadPeople(document.RootElement);
     }

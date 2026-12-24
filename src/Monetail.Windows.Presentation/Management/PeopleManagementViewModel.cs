@@ -271,7 +271,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
                 }
                 if (Operation == ManagementEditorOperation.Create &&
                     (error.StatusCode == HttpStatusCode.UnprocessableEntity && error.Code == "request_conflict" ||
-                        creationUncertain && error.Code == "created_result_deleted"))
+                        creationUncertain && error.StatusCode == HttpStatusCode.Conflict && error.Code == "created_result_deleted"))
                 {
                     var message = error.Code == "created_result_deleted"
                         ? "作成済みのデータは削除されています。"
@@ -322,8 +322,8 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
                 _ => error.Code switch
                 {
                     "person_referenced" => "参照が残っているため削除できません。参加者との対応など、人物の使用箇所を確認してください。",
-                    "duplicate_person_name" => "同じ名前の人物が登録されています。",
-                    "created_result_deleted" => "作成した人物は削除されています。",
+                    "duplicate_name" when error.StatusCode == HttpStatusCode.Conflict => "同じ名前の人物が登録されています。",
+                    "created_result_deleted" when error.StatusCode == HttpStatusCode.Conflict => "作成した人物は削除されています。",
                     "request_conflict" => "この登録操作を続けられません。キャンセルして、追加し直してください。",
                     "invalid_input" when error.Field == "name" => "人物名を1〜100文字で入力してください。",
                     "invalid_input" when error.Field is "validFrom" or "validTo" => "有効開始日は有効終了日以前の日付にしてください。",

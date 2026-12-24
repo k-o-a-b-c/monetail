@@ -614,10 +614,10 @@ public sealed class ManagementFeatureViewModelTests
     }
 
     [Theory]
-    [InlineData("person")]
-    [InlineData("category")]
-    [InlineData("payment")]
-    public async Task CreationSeparatesStoreFailureFromUnknownAndEndedReplay(string kind)
+    [InlineData("person", false)] [InlineData("person", true)]
+    [InlineData("category", false)] [InlineData("category", true)]
+    [InlineData("payment", false)] [InlineData("payment", true)]
+    public async Task CreationSeparatesDefiniteRejectionFromUnknownAndEndedReplay(string kind, bool duplicateName)
     {
         var owner = Guid.NewGuid();
         var people = new PeopleInfo([new(owner, "本人", null, null, 0, Guid.NewGuid())], owner, LedgerRole.Admin, Guid.NewGuid());
@@ -629,10 +629,18 @@ public sealed class ManagementFeatureViewModelTests
                 return request.RequestUri!.AbsolutePath.EndsWith("/people", StringComparison.Ordinal) ? Json(people) : Json(payments);
             writes++;
             if (writes is 1 or 3)
-                return ManagementTestContext.StoreUnavailable();
+                return duplicateName
+                    ? new HttpResponseMessage(HttpStatusCode.Conflict)
+                    {
+                        Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#duplicate_name","title":"同じ名前","status":409,"detail":"名前を確認してください。","field":"name"}""", System.Text.Encoding.UTF8, "application/problem+json")
+                    }
+                    : ManagementTestContext.StoreUnavailable();
             if (writes == 2)
                 throw new HttpRequestException("応答を取得できません");
-            return Json(new { code = "created_result_deleted" }, HttpStatusCode.Conflict);
+            return new HttpResponseMessage(HttpStatusCode.Conflict)
+            {
+                Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#created_result_deleted","title":"作成結果の削除","status":409,"detail":"作成済みのデータは削除されています。"}""", System.Text.Encoding.UTF8, "application/problem+json")
+            };
         }, person: owner);
         const string input = "保持する入力";
         if (kind == "person")

@@ -235,7 +235,14 @@ public partial class App
             Writes.Add((request.Method, text));
             using var json = JsonDocument.Parse(text); var body = json.RootElement;
             if (Deny) { Role = "Viewer"; return Json(new { code = "forbidden", permissions = new { currentRole = Role, myPersonId = (Guid?)null } }, HttpStatusCode.Forbidden); }
-            if (DuplicateName) { DuplicateName = false; return Json(new { code = "duplicate_category_name", field = "name" }, HttpStatusCode.Conflict); }
+            if (DuplicateName)
+            {
+                DuplicateName = false;
+                return new HttpResponseMessage(HttpStatusCode.Conflict)
+                {
+                    Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#duplicate_name","title":"同じ名前","status":409,"detail":"名前を確認してください。","field":"name"}""", System.Text.Encoding.UTF8, "application/problem+json")
+                };
+            }
             if (request.Method == HttpMethod.Post)
             {
                 var requestId = body.GetProperty("requestId").GetGuid();
