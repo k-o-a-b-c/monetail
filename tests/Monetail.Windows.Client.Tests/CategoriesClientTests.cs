@@ -171,7 +171,7 @@ public sealed class CategoriesClientTests
     [InlineData(422, "request_conflict")] [InlineData(409, "created_result_deleted")] [InlineData(503, "store_unavailable")]
     public async Task BusinessErrorsKeepCodeAndFieldWithoutReadingLatestOrFetching(int status, string code)
     {
-        using var f = new Fixture(_ => status == 503 ? StoreProblemResponse.Create() : status == 422 ? RequestConflictResponse.Create() : code is "duplicate_name" or "created_result_deleted" ? MasterConflictProblemResponse.Create(code) : Json(new { code, field = "name", message = "表示しないサーバー本文", latest = "不正でも参照しない" }, (HttpStatusCode)status));
+        using var f = new Fixture(_ => status == 503 ? StoreProblemResponse.Create() : status == 422 ? RequestConflictResponse.Create() : code is "duplicate_name" or "created_result_deleted" ? MasterConflictProblemResponse.Create(code) : InputProblemResponse.Create("name"));
         var error = await Assert.ThrowsAsync<CategoryRequestException>(() => f.Api.CreateCategoryAsync(Ledger, Draft()));
         Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal(status is 422 or 503 || code == "created_result_deleted" ? null : "name", error.Field);
         Assert.Null(error.LatestCategory); Assert.Null(error.LatestCategories); Assert.DoesNotContain("サーバー本文", error.Message); Assert.Single(f.Paths); Assert.NotNull(f.Store.Current);
@@ -545,6 +545,98 @@ public sealed class CategoriesClientTests
         Assert.Equal(expected, Assert.Single(f.Paths));
         Assert.NotNull(f.Store.Current);
     }
+
+    [Theory]
+    [InlineData("", null)]
+    [InlineData(""","errors":{"name":["一","二"],"validFrom":["三"]},"将来":{"values":["𠮷"]}""", "name")]
+    public async Task InputProblemAcceptsFieldlessAndValidatedExtendedErrors(string members, string? field)
+    {
+        using var f = new Fixture(_ => InputResponse(members, 400));
+        var error = await Assert.ThrowsAsync<CategoryRequestException>(() => Act(f, "create"));
+        Assert.Equal("invalid_input", error.Code);
+        Assert.Equal(field, error.Field);
+        Assert.Single(f.Paths);
+        Assert.NotNull(f.Store.Current);
+    }
+
+    [Theory]
+    [InlineData("", 403)]
+    [InlineData("", 404)]
+    [InlineData("", 409)]
+    [InlineData("", 422)]
+    [InlineData("", 429)]
+    [InlineData("", 503)]
+    [InlineData(""","errors":{}""", 400)]
+    [InlineData(""","errors":null""", 400)]
+    [InlineData(""","errors":{"name":[]}""", 400)]
+    [InlineData(""","errors":{"name":["一"],"other":[null]}""", 400)]
+    [InlineData(""","errors":{"name":["一"],"name":["二"]}""", 400)]
+    [InlineData(""","extension":{"text":"\uD800"}""", 400)]
+    [InlineData(""","permissions":null""", 400)]
+    [InlineData(""","field":"name" """, 400)]
+    public async Task InvalidInputProblemIsNeverAConfirmedCreationRejection(string members, int status)
+    {
+        using var f = new Fixture(_ => InputResponse(members, status));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, "create"));
+        Assert.Single(f.Paths);
+        Assert.NotNull(f.Store.Current);
+    }
+
+    [Theory]
+    [InlineData(403, """{"code":"invalid_input","code":"forbidden"}""", "application/json")]
+    [InlineData(404, """{"nested":{"value":1,"value":2}}""", "application/json")]
+    [InlineData(429, """{"code":"invalid_input","code":"other"}""", "application/json")]
+    [InlineData(403, "{", "application/json")]
+    [InlineData(404, "{", "application/vnd.monetail+json")]
+    [InlineData(429, "{", "Application/JSON")]
+    [InlineData(403, """{"extension":{"name":"\uD800"}}""", "application/json")]
+    [InlineData(404, """{"extension":{"\uD800":1}}""", "application/json")]
+    [InlineData(429, """{"extension":["\uD800"]}""", "application/vnd.monetail+json")]
+    public async Task MalformedDeclaredJsonIsNotABoundaryRejection(int status, string body, string media)
+    {
+        using var f = new Fixture(_ => new((HttpStatusCode)status) { Content = new StringContent(body, Encoding.UTF8, media) });
+        await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, "create"));
+        Assert.Single(f.Paths);
+        Assert.NotNull(f.Store.Current);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task JsonRateLimitRequiresValidUtf8IncludingUnknownMembers(bool wrongCharset)
+    {
+        var bytes = """{"extension":"!"}"""u8.ToArray();
+        if (!wrongCharset)
+            bytes[Array.IndexOf(bytes, (byte)'!')] = 0xFF;
+        using var f = new Fixture(_ =>
+        {
+            var content = new ByteArrayContent(bytes);
+            content.Headers.ContentType = new("application/json") { CharSet = wrongCharset ? "utf-16" : "utf-8" };
+            return new(HttpStatusCode.TooManyRequests) { Content = content };
+        });
+        await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, "create"));
+        Assert.Single(f.Paths);
+        Assert.NotNull(f.Store.Current);
+    }
+
+    [Theory]
+    [InlineData("<html>Too many requests</html>", "text/html")]
+    [InlineData("", "application/json")]
+    [InlineData("""{"extension":["𠮷"]}""", "application/json")]
+    public async Task RateLimitStillAcceptsOrdinaryBoundaryResponses(string body, string media)
+    {
+        using var f = new Fixture(_ => new(HttpStatusCode.TooManyRequests) { Content = new StringContent(body, Encoding.UTF8, media) });
+        var error = await Assert.ThrowsAsync<CategoryRequestException>(() => Act(f, "create"));
+        Assert.Equal(HttpStatusCode.TooManyRequests, error.StatusCode);
+        Assert.Single(f.Paths);
+        Assert.NotNull(f.Store.Current);
+    }
+
+    private static HttpResponseMessage InputResponse(string members, int status) => new((HttpStatusCode)status)
+    {
+        Content = new StringContent($$"""{"type":"{{InputProblemResponse.Type}}","title":"入力不正","detail":"修正してください。","status":400{{members}}}""",
+            System.Text.Encoding.UTF8, "application/problem+json")
+    };
 
     private static Task Act(Fixture f, string operation, CategoryCreationDraft? draft = null) => operation switch {
         "get" or "list" => f.Api.ListCategoriesAsync(Ledger), "create" => f.Api.CreateCategoryAsync(Ledger, draft ?? Draft()), "patch" => f.Api.UpdateCategoryAsync(Ledger, Row, new("未保存")),

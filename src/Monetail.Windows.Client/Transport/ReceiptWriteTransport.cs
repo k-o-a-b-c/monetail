@@ -43,22 +43,25 @@ public sealed partial class MonetailApiClient
                 return true;
             }, request.Content(), idempotencyKey: request.RequestId,
                 successStatus: request.Operation == ReceiptWriteOperation.Create ? HttpStatusCode.Created : HttpStatusCode.NoContent,
-                readFailure: (response, ct) => ReadReceiptWriteFailureAsync(response, request.ReceiptId, ct),
+                readFailure: (response, ct) => ReadReceiptWriteFailureAsync(response, method, request.ReceiptId, ct),
                 connectionFailure: error => new ReceiptWriteUncertainException(error is OperationCanceledException ? ReceiptWriteFailureKind.Timeout : ReceiptWriteFailureKind.Connection));
         }
         catch (ApiConnectionException) { throw new ReceiptWriteUncertainException(ReceiptWriteFailureKind.InvalidResponse); }
     }
-    private static async Task<Exception> ReadReceiptWriteFailureAsync(HttpResponseMessage response, Guid? receiptId, CancellationToken token)
+    private static async Task<Exception> ReadReceiptWriteFailureAsync(HttpResponseMessage response, HttpMethod method, Guid? receiptId, CancellationToken token)
     {
         if (response.StatusCode == HttpStatusCode.Conflict)
         {
+            // 旧版競合の大きな latest は逐次読む。Problem Details を旧形式としては受理しない。
+            if (string.Equals(response.Content.Headers.ContentType?.MediaType, "application/problem+json", StringComparison.OrdinalIgnoreCase))
+                throw new ApiConnectionException();
             var error = await ReceiptJson.ReadAsync<ReceiptConflictPayload>(response.Content, token);
             if (error.Code == "revision_conflict" && receiptId is Guid id && error.Latest is not null)
                 return new ReceiptRequestException(response.StatusCode, error.Code, error.Field, latestReceipt: ValidateReceipt(error.Latest, id));
             throw new ApiConnectionException();
         }
         var bytes = await ReadBoundedAsync(response.Content, token);
-        if (ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers) is { } problem)
+        if (ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers, method, allowLegacyMasterChange: method == HttpMethod.Put) is { } problem)
             return new ReceiptRequestException(response.StatusCode, problem.Code, problem.Field);
         if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests)
             return ReadReceiptFailure(response.StatusCode, bytes);

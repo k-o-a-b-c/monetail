@@ -44,8 +44,14 @@ public sealed partial class ReceiptWriteApiTests
             _ => $"UPDATE ledger_people SET valid_to='2026-10-31' WHERE id='{DbUuid(person)}'"
         });
         var before = f.Snapshot(); var error = (await f.Call(mode == "POST" ? "POST" : "PUT", input, 400, mode == "POST" ? "" : "/" + id))!;
-        Assert.Equal("invalid_input", error["code"]!.GetValue<string>()); Assert.NotNull(error["field"]);
-        if (mode == "same") Assert.Equal("master_changed", error["reason"]!.GetValue<string>()); else Assert.False(error.ContainsKey("reason"));
+        if (mode == "same")
+        {
+            Assert.Equal("invalid_input", error["code"]!.GetValue<string>());
+            Assert.NotNull(error["field"]);
+            Assert.Equal("master_changed", error["reason"]!.GetValue<string>());
+        }
+        else
+            Assert.NotNull(InvalidInputAssertions.ReadField(error));
         Assert.Equal(before, f.Snapshot());
     }
 
@@ -72,12 +78,14 @@ public sealed partial class ReceiptWriteApiTests
 
         var before = f.Snapshot();
         var error = (await f.Call("PUT", update, 400, "/" + id))!;
-        Assert.Equal("groups[0].details[1].taxRate", error["field"]!.GetValue<string>());
-        Assert.Equal("取引日に適用される税率を選択してください。", error["message"]!.GetValue<string>());
         if (changeTax)
-            Assert.False(error.ContainsKey("reason"));
+            Assert.Equal("groups[0].details[1].taxRate", InvalidInputAssertions.ReadField(error));
         else
+        {
+            Assert.Equal("groups[0].details[1].taxRate", error["field"]!.GetValue<string>());
             Assert.Equal("master_changed", error["reason"]!.GetValue<string>());
+        }
+        Assert.Equal("取引日に適用される税率を選択してください。", error[changeTax ? "detail" : "message"]!.GetValue<string>());
         Assert.Equal(before, f.Snapshot());
     }
 
@@ -86,7 +94,7 @@ public sealed partial class ReceiptWriteApiTests
     {
         await using var f = await RecordApiFixture.Create(); var id = await f.CreateReceipt(f.Input()); var input = f.Update(await f.Get(id));
         Line(input)["taxRate"] = "not-a-number"; var before = f.Snapshot();
-        var error = (await f.Call("PUT", input, 400, "/" + id))!; Assert.Equal("groups[0].details[0].taxRate", error["field"]!.GetValue<string>());
+        var error = (await f.Call("PUT", input, 400, "/" + id))!; Assert.Equal("groups[0].details[0].taxRate", InvalidInputAssertions.ReadField(error));
         Assert.False(error.ContainsKey("reason")); Assert.Equal(before, f.Snapshot());
     }
 
@@ -382,8 +390,7 @@ public sealed partial class ReceiptWriteApiTests
             using var response = await f.Client.PostAsync(f.Root, content);
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
             var error = await response.Content.ReadFromJsonAsync<JsonObject>();
-            Assert.Equal("invalid_input", error?["code"]?.GetValue<string>());
-            Assert.Null(error?["field"]);
+            Assert.Null(InvalidInputAssertions.ReadField(error));
             Assert.Equal(before, f.Snapshot());
         }
     }

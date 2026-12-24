@@ -30,7 +30,7 @@ public sealed partial class TransferAutofillApiTests
     public async Task TransferAutofillRejectsMissingDuplicateAndUnknownQueryFields(string query, string field)
     {
         await using var f = await RecordApiFixture.Create(); f.Role("Admin", f.Owner); var before = f.Snapshot(); var error = await TransferAutofill(f, query, 400);
-        Assert.Equal("invalid_input", error["code"]!.GetValue<string>()); Assert.Equal(field, error["field"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
+        Assert.Equal(field, InvalidInputAssertions.ReadField(error)); Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]
@@ -38,7 +38,7 @@ public sealed partial class TransferAutofillApiTests
     [InlineData("2026-11-10T00:00:00")] [InlineData("2026-11-10Z")] [InlineData("2026-11-10+09:00")] [InlineData(" 2026-11-10 ")]
     public async Task TransferAutofillRequiresExactRealCalendarDate(string date)
     {
-        await using var f = await RecordApiFixture.Create(); f.Role("Admin", f.Owner); var before = f.Snapshot(); Assert.Equal("transactionDate", (await TransferAutofill(f, TransferAutofillQuery(date: date), 400))["field"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
+        await using var f = await RecordApiFixture.Create(); f.Role("Admin", f.Owner); var before = f.Snapshot(); Assert.Equal("transactionDate", InvalidInputAssertions.ReadField((await TransferAutofill(f, TransferAutofillQuery(date: date), 400)))); Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]
@@ -59,6 +59,6 @@ public sealed partial class TransferAutofillApiTests
     [InlineData("00000000000040008000000000000001")] [InlineData(" 00000000-0000-4000-8000-000000000001 ")]
     public async Task TransferAutofillRequiresNonemptyDUuidForSpecifiedSource(string source)
     {
-        await using var f = await RecordApiFixture.Create(); f.Role("Admin", f.Owner); var before = f.Snapshot(); Assert.Equal("fromPaymentMethodId", (await TransferAutofill(f, TransferAutofillQuery(from: source), 400))["field"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
+        await using var f = await RecordApiFixture.Create(); f.Role("Admin", f.Owner); var before = f.Snapshot(); Assert.Equal("fromPaymentMethodId", InvalidInputAssertions.ReadField((await TransferAutofill(f, TransferAutofillQuery(from: source), 400)))); Assert.Equal(before, f.Snapshot());
     }
 }

@@ -20,7 +20,7 @@ public sealed partial class ReceiptSuggestionsApiTests
     public async Task HistoryRejectsInvalidAndUnsupportedQueriesWithCommonField(string operation, string query, string field)
     {
         await using var f = await RecordApiFixture.Create(); var error = await HistoryGet(f, operation, query, 400);
-        Assert.Equal("invalid_input", error["code"]!.GetValue<string>()); Assert.Equal(field, error["field"]!.GetValue<string>());
+        Assert.Equal(field, InvalidInputAssertions.ReadField(error));
     }
 
     [Theory]

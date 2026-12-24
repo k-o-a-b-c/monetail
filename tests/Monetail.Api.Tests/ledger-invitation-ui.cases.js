@@ -13,7 +13,7 @@ async function page({storage=new Map(),hash='#token='+token,pending=false,previe
  const window={};Object.defineProperty(window,'localStorage',{get(){throw Error('forbidden');}});
  const sessionStorage={getItem(k){if(broken)throw Error();return storage.get(k)||null;},setItem(k,v){if(broken)throw Error();storage.set(k,v);},removeItem(k){if(broken)throw Error();storage.delete(k);}};
  const reply=(status,data)=>({status,ok:status>=200&&status<300,json:async()=>status===503
-  ? {type:'https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#store_unavailable',title:'保存先障害',status:503,detail:'再試行してください。'} : data});
+  ? {type:'https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#store_unavailable',title:'保存先障害',status:503,detail:'再試行してください。'} : status===400 && !data?.code ? {type:'https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input',title:'入力不正',status:400,detail:'入力を確認してください。'} : data});
  const ctx=vm.createContext({window,document:{getElementById:el,querySelectorAll:()=>[]},location,history:{replaceState(a,b,url){assert.equal(url,'/ledger-invitation');location.hash='';}},sessionStorage,URL,URLSearchParams,Uint8Array,atob,btoa,
  async fetch(url,options={}){assert.equal(location.hash,'');assert.ok(!url.includes(token));calls.push({url,options});
  if(url==='/auth/me')return reply(logged?200:401,{authUserId:who,displayName:'本人',isGlobalAdmin:false,expiresAtUtc:expiry,verifiedAtUtc:'2026-01-01T00:00:00Z'});
@@ -83,7 +83,7 @@ test('確認時に認証が失効したらログインを案内し招待を保�
  const p=await page({preview:401});
  assert.equal(p.el('message').textContent,'ログインしてください。');assert.equal(p.storage.size,1);
 });
-for(const acceptStatus of [401,409,503])test('参加エラーは結果不明の記録を保持:'+acceptStatus,async()=>{
+for(const acceptStatus of [400,401,409,503])test('参加エラーは結果不明の記録を保持:'+acceptStatus,async()=>{
  const p=await page({acceptStatus});await p.click('accept');
  assert.equal(p.el('message').textContent,acceptStatus===401?'ログインしてから参加状況を確認してください。':'参加できたか確認できませんでした。');
  assert.ok(JSON.parse(p.storage.get('monetail.ledgerInvitation')).pending);

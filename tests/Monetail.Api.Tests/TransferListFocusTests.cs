@@ -66,7 +66,7 @@ public sealed partial class TransferListApiTests
         if (kind == "cursor") query += "&cursor=broken";
         if (kind == "empty-cursor") query += "&cursor=";
         var before = f.Snapshot(); var error = await TransferPage(f, query, 400);
-        Assert.Equal("invalid_input", error["code"]!.GetValue<string>()); Assert.Equal("focusTransferId", error["field"]!.GetValue<string>());
+        Assert.Equal("focusTransferId", InvalidInputAssertions.ReadField(error));
         Assert.Null(error["latest"]); Assert.Equal(before, f.Snapshot());
     }
 
@@ -96,7 +96,7 @@ public sealed partial class TransferListApiTests
         var denied = await TransferPage(f, "month=all&focusTransferId=" + D(foreign), 404);
         var missing = await TransferPage(f, "month=all&focusTransferId=" + Guid.NewGuid().ToString("D"), 404);
         Assert.Equal(missing.ToJsonString(), denied.ToJsonString());
-        var receipt = await ListPage(f, "month=all&focusTransferId=" + D(foreign), 400); Assert.Equal("invalid_input", receipt["code"]!.GetValue<string>());
+        var receipt = await ListPage(f, "month=all&focusTransferId=" + D(foreign), 400); InvalidInputAssertions.ReadField(receipt);
         Assert.Equal(before, f.Snapshot());
     }
 

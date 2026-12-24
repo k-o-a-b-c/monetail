@@ -34,30 +34,12 @@ public static class LedgerEndpoints
         }).WithMetadata(new BusinessBodyPolicy(BusinessBody.NoRequest)).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         routes.MapPost("", async Task<IResult> (HttpContext http, LedgerService service) =>
         {
-            string? name;
-            Guid key;
-            const string invalid = "家計簿名は1〜100文字で入力してください。";
-            try
-            {
-                LedgerPayload.RequireEmptyQuery(http.Request.Query);
-                var input = await LedgerPayload.ReadAsync(http, "name");
-                var rawName = input.Text("name");
-                key = BusinessRequestId.Read(http.Request.Headers).Require();
-                if (!SavedText.TryNormalize(rawName, required: true, out name))
-                    return Results.BadRequest(new { message = invalid });
-            }
-            catch (BusinessInputError error)
-            {
-                return BusinessErrors.Input(error);
-            }
-            catch (LedgerApiFault)
-            {
-                return Results.BadRequest(new { message = invalid });
-            }
-            catch (BadHttpRequestException error)
-            {
-                return Results.StatusCode(error.StatusCode);
-            }
+            LedgerPayload.RequireEmptyQuery(http.Request.Query);
+            var input = await LedgerPayload.ReadAsync(http, "name");
+            var rawName = input.Text("name");
+            var key = BusinessRequestId.Read(http.Request.Headers).Require();
+            if (!SavedText.TryNormalize(rawName, required: true, out var name))
+                throw LedgerPayload.Bad("家計簿名は1〜100文字で入力してください。", "name");
             var result = await service.CreateAsync(name!, key, http.GetCurrentSession(), http.RequestAborted);
             return result.Status switch
             {

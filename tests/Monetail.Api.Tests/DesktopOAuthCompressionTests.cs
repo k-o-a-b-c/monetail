@@ -172,7 +172,7 @@ public partial class DesktopOAuthTests
         var after = fixture.Snapshot();
         using var invalid = await SendBodyCodingAsync(native, HttpMethod.Post, people, noEncoding, JsonContent.Create(new { name = "" }), Guid.NewGuid());
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
-        Assert.Equal("invalid_input", (await invalid.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        InvalidInputAssertions.ReadField((await invalid.Content.ReadFromJsonAsync<JsonElement>()));
         using var plainReplay = await SendBodyCodingAsync(native, HttpMethod.Post, people, noEncoding, JsonContent.Create(input), key);
         Assert.Equal(HttpStatusCode.OK, plainReplay.StatusCode);
         Assert.Empty(plainReplay.Content.Headers.ContentEncoding);

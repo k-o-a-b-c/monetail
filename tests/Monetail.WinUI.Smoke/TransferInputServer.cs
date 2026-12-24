@@ -59,6 +59,10 @@ public partial class App
             if (WriteError is { } status)
             {
                 if (status == HttpStatusCode.UnprocessableEntity) return WriteRequestCapture.RequestConflict();
+                if (status == HttpStatusCode.BadRequest) return new HttpResponseMessage(HttpStatusCode.BadRequest)
+                {
+                    Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input","title":"入力不正","status":400,"detail":"確認してください。"}""", System.Text.Encoding.UTF8, "application/problem+json")
+                };
                 var code = WriteErrorCode ?? (status == HttpStatusCode.Conflict ? "revision_conflict" : status == HttpStatusCode.Forbidden ? "forbidden" : status == HttpStatusCode.NotFound ? "not_found" : "invalid_input");
                 return Fault(status, code, code == "revision_conflict" && id is Guid target && Rows.TryGetValue(target, out var current) ? current with { Name = "最新", Revision = Guid.NewGuid() } : null);
             }

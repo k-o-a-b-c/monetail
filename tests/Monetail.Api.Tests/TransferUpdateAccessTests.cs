@@ -37,10 +37,10 @@ public sealed partial class TransferUpdateApiTests
         var id = person ? (side == "from" ? f.Owner : f.Other) : (side == "from" ? f.Payment : f.OtherPayment);
         var table = person ? "ledger_people" : "ledger_payment_methods";
         f.App.Database.Execute($"UPDATE {table} SET valid_from='{(boundary ? "2026-11-10" : "2026-11-11")}',valid_to='2026-11-11' WHERE id='{DbUuid(id)}'"); var before = f.Snapshot();
-        if (!boundary) { Assert.Equal(side + "PaymentMethodId", (await TransferUpdateError(f, path, input, 400))["field"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot()); return; }
+        if (!boundary) { Assert.Equal(side + "PaymentMethodId", InvalidInputAssertions.ReadField((await TransferUpdateError(f, path, input, 400)))); Assert.Equal(before, f.Snapshot()); return; }
         await UpdateTransfer(f, path, input); input = await TransferUpdateInput(f, path); input["transactionAt"] = "2026-11-11T23:59:59"; await UpdateTransfer(f, path, input);
         input = await TransferUpdateInput(f, path); input["transactionAt"] = "2026-11-12T00:00:00"; before = f.Snapshot();
-        Assert.Equal(side + "PaymentMethodId", (await TransferUpdateError(f, path, input, 400))["field"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
+        Assert.Equal(side + "PaymentMethodId", InvalidInputAssertions.ReadField((await TransferUpdateError(f, path, input, 400)))); Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]

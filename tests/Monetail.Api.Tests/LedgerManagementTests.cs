@@ -129,7 +129,7 @@ public sealed class LedgerManagementTests
             _ => new { requestId = Guid.NewGuid(), name = "父", authUserId = app.UserId }
         };
         var result = await Call(client, "POST", $"/ledgers/{id}/people", input, HttpStatusCode.BadRequest);
-        Assert.Equal("invalid_input", Code(result));
+        InvalidInputAssertions.ReadField(result);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 

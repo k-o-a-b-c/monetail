@@ -12,6 +12,30 @@ namespace Monetail.Windows.Client.Tests;
 public sealed partial class TransfersClientTests
 {
     [Theory]
+    [InlineData(TransferWriteOperation.Create, "empty")] [InlineData(TransferWriteOperation.Update, "legacy")]
+    [InlineData(TransferWriteOperation.Update, "master_changed")]
+    [InlineData(TransferWriteOperation.Create, "malformed429")]
+    public async Task UnconfirmedInputDoesNotRetryOrChangeTheOriginalRequest(TransferWriteOperation operation, string variant)
+    {
+        using var f = new TransferWriteFixture((_, _) => Task.FromResult(variant switch
+        {
+            "empty" => new HttpResponseMessage(HttpStatusCode.BadRequest),
+            "malformed429" => InputProblemResponse.MalformedRateLimit(),
+            _ => Json(new { code = "invalid_input", reason = variant == "master_changed" ? variant : null, field = "name" }, HttpStatusCode.BadRequest)
+        }));
+        var request = TransferRequest(operation);
+        var failure = await Assert.ThrowsAsync<TransferWriteUncertainException>(() => TransferWrite(f, request));
+        Assert.Equal(TransferWriteFailureKind.InvalidResponse, failure.Kind);
+        var first = Assert.Single(f.Requests);
+        Assert.Equal($"\"{request.RequestId:D}\"", first.Key);
+        Assert.NotNull(f.Store.Current);
+        // 明示再試行にも同じ要求ID・本文・対象・認証を使う。
+        await Assert.ThrowsAsync<TransferWriteUncertainException>(() => TransferWrite(f, request));
+        Assert.Equal(2, f.Requests.Count);
+        Assert.Equal(first, f.Requests[1]);
+    }
+
+    [Theory]
     [InlineData(409, "duplicate_name", "valid")] [InlineData(409, "created_result_deleted", "valid")]
     [InlineData(409, "duplicate_name", "old")] [InlineData(409, "created_result_deleted", "old")]
     [InlineData(409, "referenced", "valid")] [InlineData(409, "period_conflict", "valid")]
@@ -223,7 +247,7 @@ public sealed partial class TransfersClientTests
     [InlineData(400, "invalid_input")] [InlineData(403, "forbidden")] [InlineData(404, "not_found")] [InlineData(429, "rate_limited")] [InlineData(503, "store_unavailable")]
     public async Task TransferWriteConfirmedErrorsKeepFieldAndPermissionsButNoPrivateLatest(int status, string code)
     {
-        using var f = new TransferWriteFixture((_, _) => Task.FromResult(status == 503 ? StoreProblemResponse.Create() : Json(new { code, message = "非公開SQL", field = "amount", latest = "非公開", permissions = new { currentRole = "Viewer", myPersonId = Owner } }, (HttpStatusCode)status)));
+        using var f = new TransferWriteFixture((_, _) => Task.FromResult(status == 400 ? InputProblemResponse.Create("amount") : status == 503 ? StoreProblemResponse.Create() : Json(new { code, message = "非公開SQL", field = "amount", latest = "非公開", permissions = new { currentRole = "Viewer", myPersonId = Owner } }, (HttpStatusCode)status)));
         var error = await Assert.ThrowsAsync<TransferRequestException>(() => f.Api.UpdateTransferAsync(Ledger, TransferRequest(TransferWriteOperation.Update)));
         Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal(status == 503 ? null : "amount", error.Field); Assert.Null(error.LatestTransfer); Assert.DoesNotContain("SQL", error.Message);
         if (status is 403 or 404) Assert.Equal(new(LedgerRole.Viewer, Owner), error.Permissions); else Assert.Null(error.Permissions);

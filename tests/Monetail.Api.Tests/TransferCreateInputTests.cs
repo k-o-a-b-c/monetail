@@ -28,8 +28,7 @@ public sealed partial class TransferCreateApiTests
             Assert.NotNull(error["errors"]?["Idempotency-Key"]);
         else
         {
-            Assert.Equal("invalid_input", error["code"]!.GetValue<string>());
-            Assert.Equal(field, error["field"]!.GetValue<string>());
+            Assert.Equal(field, InvalidInputAssertions.ReadField(error));
         }
         Assert.Equal(before, f.Snapshot());
     }
@@ -44,8 +43,7 @@ public sealed partial class TransferCreateApiTests
             Assert.NotNull(error["errors"]?["Idempotency-Key"]);
         else
         {
-            Assert.Equal("invalid_input", error["code"]!.GetValue<string>());
-            Assert.Equal(field, error["field"]!.GetValue<string>());
+            Assert.Equal(field, InvalidInputAssertions.ReadField(error));
         }
         Assert.Equal(before, f.Snapshot());
     }
@@ -62,7 +60,7 @@ public sealed partial class TransferCreateApiTests
         using var content = new StringContent(text, Encoding.UTF8, "application/json");
         var before = f.Snapshot();
         using var response = await f.Client.PostAsync(TransferRoot(f), content); Assert.Equal(400, (int)response.StatusCode);
-        var error = (await response.Content.ReadFromJsonAsync<JsonObject>())!; Assert.Equal("invalid_input", error["code"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
+        var error = (await response.Content.ReadFromJsonAsync<JsonObject>())!; InvalidInputAssertions.ReadField(error); Assert.Equal(before, f.Snapshot());
     }
 
     [Fact]
@@ -90,8 +88,7 @@ public sealed partial class TransferCreateApiTests
             using var response = await f.Client.PostAsync(TransferRoot(f), content);
             Assert.Equal(400, (int)response.StatusCode);
             var error = await response.Content.ReadFromJsonAsync<JsonObject>();
-            Assert.Equal("invalid_input", error?["code"]?.GetValue<string>());
-            Assert.Null(error?["field"]);
+            Assert.Null(InvalidInputAssertions.ReadField(error));
             Assert.Equal(before, f.Snapshot());
         }
 
@@ -106,6 +103,6 @@ public sealed partial class TransferCreateApiTests
     public async Task TransferCreateRejectsSamePaymentOnBothSides()
     {
         await using var f = await RecordApiFixture.Create(); var input = TransferInput(f); input["toPaymentMethodId"] = input["fromPaymentMethodId"]!.GetValue<string>(); var before = f.Snapshot();
-        Assert.Equal("toPaymentMethodId", (await TransferCreateError(f, input, 400))["field"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
+        Assert.Equal("toPaymentMethodId", InvalidInputAssertions.ReadField((await TransferCreateError(f, input, 400)))); Assert.Equal(before, f.Snapshot());
     }
 }

@@ -105,8 +105,8 @@ public sealed partial class TransferListApiTests
     public async Task TransferListRejectsInvalidAndUnsupportedQueryFields(string query)
     {
         await using var f = await RecordApiFixture.Create(); var before = f.Snapshot(); var error = await TransferPage(f, query, 400);
-        Assert.Equal("invalid_input", error["code"]!.GetValue<string>()); Assert.Null(error["latest"]); Assert.Equal(before, f.Snapshot());
-        if (query.Contains("focusTransferId", StringComparison.Ordinal)) Assert.Equal("focusTransferId", error["field"]!.GetValue<string>());
+        InvalidInputAssertions.ReadField(error); Assert.Null(error["latest"]); Assert.Equal(before, f.Snapshot());
+        if (query.Contains("focusTransferId", StringComparison.Ordinal)) Assert.Equal("focusTransferId", InvalidInputAssertions.ReadField(error));
     }
 
     [Fact]

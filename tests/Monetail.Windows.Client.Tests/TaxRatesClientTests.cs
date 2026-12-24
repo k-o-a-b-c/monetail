@@ -63,7 +63,7 @@ public sealed class TaxRatesClientTests
     [InlineData(400)] [InlineData(403)] [InlineData(404)] [InlineData(429)] [InlineData(503)]
     public async Task BusinessErrorIsTypedAndNotRetriedOrCached(int status)
     {
-        using var f = new Fixture(_ => status == 503 ? StoreProblemResponse.Create() : new((HttpStatusCode)status) { Content = JsonContent.Create(new { code = "store_unavailable", message = "private SQL", field = (string?)null, latest = (object?)null, permissions = new { currentRole = (string?)null, myPersonId = (Guid?)null } }) });
+        using var f = new Fixture(_ => status == 400 ? InputProblemResponse.Create() : status == 503 ? StoreProblemResponse.Create() : new((HttpStatusCode)status) { Content = JsonContent.Create(new { code = "store_unavailable", message = "private SQL", field = (string?)null, latest = (object?)null, permissions = new { currentRole = (string?)null, myPersonId = (Guid?)null } }) });
         var error = await Assert.ThrowsAsync<TaxRateRequestException>(() => f.Api.ListTaxRatesAsync(f.Ledger)); Assert.Equal((HttpStatusCode)status, error.StatusCode);
         Assert.DoesNotContain("SQL", error.Message); Assert.Single(f.Requests); Assert.Null(f.Api.Masters.CurrentTaxRates);
     }

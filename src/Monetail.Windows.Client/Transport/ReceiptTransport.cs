@@ -31,7 +31,7 @@ public sealed partial class MonetailApiClient
     public Task<ReceiptListInfo> ListReceiptsAsync(Guid ledgerId, ReceiptListQuery query, CancellationToken token = default) =>
         Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
         {
-            var page = await SendReceiptAsync<ReceiptPagePayload>($"{ReceiptPath(ledgerId)}/receipts?{query.Query}", access, cancellation, stream: true);
+            var page = await SendReceiptAsync<ReceiptPagePayload>($"{ReceiptPath(ledgerId)}/receipts?{query.Query}", access, cancellation, stream: true, allowLegacyCursor: true);
             if (page.Receipts is null || page.Receipts.Select(row => row.ReceiptId).Distinct().Count() != page.Receipts.Count ||
                 query.FocusReceiptId is Guid focus && (page.Receipts.Count == 0 || page.Receipts[0].ReceiptId != focus))
                 throw new ApiConnectionException();
@@ -81,10 +81,10 @@ public sealed partial class MonetailApiClient
             if (result.TaxInclusionMode is null != (result.TaxRoundingMode is null)) throw new ApiConnectionException();
             return result;
         }, token);
-    private Task<T> SendReceiptAsync<T>(string path, string access, CancellationToken token, bool stream = false) where T : class =>
+    private Task<T> SendReceiptAsync<T>(string path, string access, CancellationToken token, bool stream = false, bool allowLegacyCursor = false) where T : class =>
         SendResponseAsync<T>(HttpMethod.Get, path, access, token,
             stream ? ReceiptJson.ReadAsync<T> : async (content, ct) => ReceiptJson.Read<T>(await ReadBoundedAsync(content, ct)),
-            failure: ReadReceiptFailure, problemFailure: (status, code, field) => new ReceiptRequestException(status, code, field));
+            failure: ReadReceiptFailure, problemFailure: (status, code, field) => new ReceiptRequestException(status, code, field), allowLegacyCursor: allowLegacyCursor);
     private static string ReceiptPath(Guid ledgerId) { ReceiptQueries.Id(ledgerId, "ledgerId"); return $"ledgers/{ledgerId:D}"; }
     private static void CheckReceiptText(string name, string? location)
     {

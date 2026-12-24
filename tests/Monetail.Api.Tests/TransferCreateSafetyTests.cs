@@ -60,8 +60,7 @@ public sealed partial class TransferCreateApiTests
         using var refused = await f.Client.SendAsync(obsolete);
         Assert.Equal(400, (int)refused.StatusCode);
         var invalid = await refused.Content.ReadFromJsonAsync<JsonObject>();
-        Assert.Equal("invalid_input", invalid?["code"]?.GetValue<string>());
-        Assert.Null(invalid?["field"]);
+        Assert.Null(InvalidInputAssertions.ReadField(invalid));
         Assert.Equal(before, f.Snapshot());
     }
 
@@ -84,8 +83,8 @@ public sealed partial class TransferCreateApiTests
             var error = await response.Content.ReadFromJsonAsync<JsonObject>();
 
             Assert.Equal(status, (int)response.StatusCode);
-            if (method == "DELETE" && status == 400)
-                Assert.NotNull(error?["errors"]?[(field ?? "revision")]);
+            if (status == 400)
+                Assert.Equal(field ?? (method == "DELETE" ? "revision" : null), InvalidInputAssertions.ReadField(error));
             else
                 Assert.Equal(field, error?["field"]?.GetValue<string>());
             Assert.Equal(before, f.Snapshot());

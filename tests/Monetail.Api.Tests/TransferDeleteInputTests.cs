@@ -62,6 +62,6 @@ public sealed partial class TransferDeleteApiTests
     {
         await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var input = await TransferDeleteInput(f, path); var before = f.Snapshot();
         path = kind == "ledger" ? "/ledgers/bad/transfers/" + Guid.NewGuid() : TransferRoot(f) + "/bad";
-        Assert.Equal(kind + "Id", (await TransferDeleteError(f, path, input, 400))["field"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
+        Assert.Equal(kind + "Id", InvalidInputAssertions.ReadField((await TransferDeleteError(f, path, input, 400)))); Assert.Equal(before, f.Snapshot());
     }
 }

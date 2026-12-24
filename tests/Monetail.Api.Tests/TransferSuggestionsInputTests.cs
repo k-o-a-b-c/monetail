@@ -26,6 +26,6 @@ public sealed partial class TransferSuggestionsApiTests
     public async Task TransferSuggestionsRejectUnknownDuplicateAndMalformedQueryKeys(string query, string field)
     {
         await using var f = await RecordApiFixture.Create(); var before = f.Snapshot(); var error = await TransferSuggestions(f, query, 400);
-        Assert.Equal("invalid_input", error["code"]!.GetValue<string>()); Assert.Equal(field, error["field"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
+        Assert.Equal(field, InvalidInputAssertions.ReadField(error)); Assert.Equal(before, f.Snapshot());
     }
 }

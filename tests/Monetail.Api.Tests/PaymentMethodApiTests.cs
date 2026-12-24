@@ -61,7 +61,7 @@ public sealed partial class PaymentMethodApiTests
             var conflict=await f.Call("POST",new {input.requestId,input.ownerPersonId,name="別の内容"},422);
             Assert.Equal(BusinessRequest.ConflictType,conflict.GetProperty("type").GetString());
             var missingOwner=await f.Call("POST",new {requestId=Guid.NewGuid(),input.ownerPersonId,input.name},400);
-            Assert.Equal("invalid_input",missingOwner.GetProperty("code").GetString());
+            InvalidInputAssertions.ReadField(missingOwner);
         }
         Assert.Equal(before,f.Snapshot());
     }
@@ -197,7 +197,7 @@ public sealed partial class PaymentMethodApiTests
         var snapshot = fixture.Snapshot();
         var rejected = await fixture.Call("PATCH",
             new { revision = Revision(row), ownerPersonId = fixture.Other, name = "変更" }, 400, Path(row));
-        Assert.Equal("invalid_input", rejected.GetProperty("code").GetString());
+        InvalidInputAssertions.ReadField(rejected);
         Assert.Equal(snapshot, fixture.Snapshot());
 
         var updated = await fixture.Call("PATCH",

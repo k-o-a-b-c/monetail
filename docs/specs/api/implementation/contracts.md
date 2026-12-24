@@ -32,7 +32,9 @@
 
 ### 入力エラー応答（DEC-450）
 
-正本は[共通エラー応答](../common/errors.md#エラー箇所の指定)・[共通の検証原則](../common/validation.md#共通の検証原則)。業務 `invalid_input` の項目特定は `HttpValidationProblemDetails`／`Results.ValidationProblem` 等の標準 `errors` 形式へ切り替える。項目パスは既存契約を維持し、1件以上のエラーを許容するが全件収集は要求しない。項目を特定しない不備は従来の一般説明を許容する。業務の他の問題種別の `field`・`latest`、HTTP境界・認可・再送・版の順序は維持する。認証の入力エラーもDEC-464に従う。Client／WinUIの項目特定・メッセージ表示・入力保持、単一／複数項目・配列パス・未知キー・不正応答、他種別との優先順位・認可・原子性を照合する。標準機能の設定、全経路の実装照合・実行検証は未実施。
+実装済みの業務APIの通常の400 `invalid_input` は[共通の入力エラー形式](../common/errors.md#problem-detailsの共通構造)に統一した。特定できる項目（配列パス・クエリ・ヘッダーを含む）は標準 `Results.ValidationProblem` の `errors` に、構文・未知／重複キー等で項目不明の場合は `Results.Problem` の `detail` に返す。旧 `code`・`message`・`field` へはフォールバックしない。検証順・認可・成功再送記録・DB更新条件は変更しない。
+
+Windowsは共通の業務応答読取で固定URI・HTTP状態・メディアタイプ・項目構成と文字列を確認し、未知拡張は無視する。確定した入力不正と、書込の結果を確認できない応答を区別する。HTTP境界の本文なし拒否、一覧の `invalid_cursor` と保存済み参照不整合の旧形式、その他の業務エラー、認証APIの移行はこの変更の対象外。各機能の入力検証順と未実装機能は個別台帳に従う。
 
 ### 入力値の検証順序（DEC-449）
 
@@ -62,7 +64,7 @@
 
 ### JSONキー検証の標準機能優先
 
-認証・業務APIの要求側の大小文字区別・未知／重複キー拒否は既存契約を維持する。Clientの応答側はDEC-453に従う。 [.NET 10の厳密なJSON設定](https://learn.microsoft.com/ja-jp/dotnet/core/whats-new/dotnet-10/libraries#strict-json-serialization-options)（`PropertyNameCaseInsensitive=false`、`UnmappedMemberHandling=Disallow`、`AllowDuplicateProperties=false`）を優先し、必要に応じて `JsonDocumentOptions` の標準機能も比較する。`Strict` プリセットはnull許容注釈と必須コンストラクタ引数にも影響するため、camelCase、必須／省略／null、PATCHの項目存在判定、認証固有のWebAuthn標準オブジェクト等を確認して、適合する設定のみ採用する。業務APIはDEC-452に従い全階層の本文検証を段階4に集約し、認証APIは固有の検証順序に従い、既存の入力制約・失敗応答・認可・再送契約を維持し、必要な個別検証以外の重複処理を削除する。業務要求は標準JsonDocumentのAllowDuplicateProperties=falseで全階層の重複を拒否し、既存の各オブジェクトの許可キー確認を残す。未知／重複キーと文字コード・Unicode不正は項目を特定しない400とする（現行の業務エラー本文、家計簿作成のmessage形式は維持）。採用版[JsonDocument.Parse](https://github.com/dotnet/runtime/blob/v11.0.1/src/libraries/System.Text.Json/src/System/Text/Json/Document/JsonDocument.Parse.cs)のメモリ入力で構文を解析し、全文字列のデコードを検査してRootElementをCloneする。個別型と必須項目の検証順序・型付きDTOへの置換、Windows側の全面受信契約は未完。
+認証・業務APIの要求側の大小文字区別・未知／重複キー拒否は既存契約を維持する。Clientの応答側はDEC-453に従う。 [.NET 10の厳密なJSON設定](https://learn.microsoft.com/ja-jp/dotnet/core/whats-new/dotnet-10/libraries#strict-json-serialization-options)（`PropertyNameCaseInsensitive=false`、`UnmappedMemberHandling=Disallow`、`AllowDuplicateProperties=false`）を優先し、必要に応じて `JsonDocumentOptions` の標準機能も比較する。`Strict` プリセットはnull許容注釈と必須コンストラクタ引数にも影響するため、camelCase、必須／省略／null、PATCHの項目存在判定、認証固有のWebAuthn標準オブジェクト等を確認して、適合する設定のみ採用する。業務APIはDEC-452に従い全階層の本文検証を段階4に集約し、認証APIは固有の検証順序に従い、既存の入力制約・失敗応答・認可・再送契約を維持し、必要な個別検証以外の重複処理を削除する。業務要求は標準JsonDocumentのAllowDuplicateProperties=falseで全階層の重複を拒否し、既存の各オブジェクトの許可キー確認を残す。未知／重複キーと文字コード・Unicode不正は項目を特定しない400とする（通常の業務400は[入力エラー応答](#入力エラー応答dec-450)を使用する）。採用版[JsonDocument.Parse](https://github.com/dotnet/runtime/blob/v11.0.1/src/libraries/System.Text.Json/src/System/Text/Json/Document/JsonDocument.Parse.cs)のメモリ入力で構文を解析し、全文字列のデコードを検査してRootElementをCloneする。個別型と必須項目の検証順序・型付きDTOへの置換、Windows側の全面受信契約は未完。
 
 ### 問題種別URI（DEC-451）
 

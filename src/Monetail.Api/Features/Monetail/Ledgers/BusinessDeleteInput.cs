@@ -16,7 +16,7 @@ internal readonly record struct BusinessDeleteInput(Guid Revision, string? Inval
     }
 
     internal Guid RequireRevision() => InvalidField is null ? Revision
-        : throw new BusinessInputError(InvalidField, InvalidField == "revision"
-            ? "更新版を有効なUUIDで1つ指定してください。" : "未定義のクエリ項目です。");
+        : throw LedgerPayload.Bad(InvalidField == "revision"
+            ? "更新版を有効なUUIDで1つ指定してください。" : "未定義のクエリ項目です。", InvalidField);
 
 }

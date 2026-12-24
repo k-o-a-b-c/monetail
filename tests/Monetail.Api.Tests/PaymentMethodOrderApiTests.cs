@@ -104,7 +104,7 @@ public sealed partial class PaymentMethodApiTests
         };
         var before = f.Snapshot();
         object input = kind == "absent" ? new { ownerPersonId = f.Owner, revision } : new { ownerPersonId = f.Owner, revision, paymentMethodIds = ids };
-        var result = await f.Call("PUT", input, 400, "/order"); Assert.Equal("invalid_input", result.GetProperty("code").GetString()); Assert.Equal(before, f.Snapshot());
+        var result = await f.Call("PUT", input, 400, "/order"); InvalidInputAssertions.ReadField(result); Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]
