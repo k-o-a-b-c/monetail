@@ -92,6 +92,13 @@ public partial class App
             var id = Guid.CreateVersion7(); var row = new TransferInfo(id, DateTime.SpecifyKind(DateTime.Today.AddHours(12), DateTimeKind.Unspecified), name, masters.ActiveId, masters.OtherActiveId, amount, null, Guid.NewGuid()); Rows[id] = row; return row;
         }
         private static TransferInfo Read(Guid id, Guid revision, JsonElement row) => new(id, DateTime.SpecifyKind(DateTime.Parse(row.GetProperty("transactionAt").GetString()!, System.Globalization.CultureInfo.InvariantCulture), DateTimeKind.Unspecified), row.GetProperty("name").GetString()!, row.GetProperty("fromPaymentMethodId").GetGuid(), row.GetProperty("toPaymentMethodId").GetGuid(), row.GetProperty("amount").GetInt32(), row.GetProperty("memo").ValueKind == JsonValueKind.Null ? null : row.GetProperty("memo").GetString(), revision);
-        private static HttpResponseMessage Fault(HttpStatusCode status, string code, TransferInfo? latest = null) => PaymentServer.Json(new { code, message = (string?)null, field = (string?)null, latest, permissions = (object?)null }, status);
+        private static HttpResponseMessage Fault(HttpStatusCode status, string code, TransferInfo? latest = null) =>
+            code == "revision_conflict" ? new(status)
+            {
+                Content = System.Net.Http.Json.JsonContent.Create(new {
+                    type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#revision_conflict",
+                    title = "更新されています。", status = 409, detail = "最新の内容を確認してください。", latest
+                }, new System.Net.Http.Headers.MediaTypeHeaderValue("application/problem+json"), BusinessJson)
+            } : PaymentServer.Json(new { code, message = (string?)null, field = (string?)null, latest, permissions = (object?)null }, status);
     }
 }

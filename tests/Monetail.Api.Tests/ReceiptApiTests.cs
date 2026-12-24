@@ -74,7 +74,7 @@ public sealed partial class ReceiptWriteApiTests
         Assert.Equal(BusinessRequest.ConflictType, replayConflict["type"]!.GetValue<string>());
 
         var revisionConflict = (await f.Call("PUT", f.Update(original), 409, "/" + id))!;
-        Assert.Equal("revision_conflict", revisionConflict["code"]!.GetValue<string>());
+        RecordRevisionAssertions.Check(revisionConflict);
         Assert.True(JsonNode.DeepEquals(latest, revisionConflict["latest"]));
         Assert.Equal(snapshot, f.Snapshot());
     }
@@ -288,7 +288,7 @@ public sealed partial class ReceiptWriteApiTests
 
         var error = (await f.Call("PUT", update, 409, "/" + id))!;
 
-        Assert.Equal("revision_conflict", error["code"]!.GetValue<string>());
+        RecordRevisionAssertions.Check(error);
         Assert.Equal(before, f.Snapshot());
     }
 

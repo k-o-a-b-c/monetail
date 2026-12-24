@@ -119,8 +119,8 @@ public sealed partial class ReceiptsClientTests
     public async Task LargeConflictIsStreamedAndValidatedLikeDetailWithoutChangingInputs(ReceiptWriteOperation operation, bool chunked)
     {
         var latest = JsonSerializer.SerializeToNode(Detail())!.AsObject(); latest["memo"] = new string('あ', 70000);
-        var bytes = Encoding.UTF8.GetBytes(LedgerConflictBody("revision_conflict", latest).ToJsonString()); Assert.True(bytes.Length > 65536);
-        using var f = new WriteFixture((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Conflict) { Content = chunked ? new StreamContent(new ChunkStream(bytes)) : new ByteArrayContent(bytes) }));
+        var bytes = Encoding.UTF8.GetBytes(RecordRevisionResponse.Body(latest).ToJsonString()); Assert.True(bytes.Length > 65536);
+        using var f = new WriteFixture((_, _) => Task.FromResult(RecordRevisionResponse.WithContent(chunked ? new StreamContent(new ChunkStream(bytes)) : new ByteArrayContent(bytes))));
         var input = Snapshot(); var request = WriteRequest(operation, input);
         var error = await Assert.ThrowsAsync<ReceiptRequestException>(() => Write(f, request));
         Assert.Equal("revision_conflict", error.Code); Assert.Equal(Receipt, error.LatestReceipt!.ReceiptId); Assert.Equal(70000, error.LatestReceipt.Memo!.Length);
@@ -131,11 +131,11 @@ public sealed partial class ReceiptsClientTests
     [Theory]
     [InlineData("missing-latest")] [InlineData("null-latest")] [InlineData("other-receipt")] [InlineData("missing-null-field")]
     [InlineData("offset-time")] [InlineData("bad-guid")] [InlineData("numeric-decimal")] [InlineData("decimal-precision")]
-    [InlineData("duplicate-detail")] [InlineData("null-people")] [InlineData("extra-property")] [InlineData("unknown-code")]
+    [InlineData("duplicate-detail")] [InlineData("null-people")] [InlineData("null-known-property")] [InlineData("unknown-code")]
     [InlineData("input-type")] [InlineData("problem-media")]
     public async Task MalformedConflictCannotBecomeAdoptableLatest(string invalid)
     {
-        var latest = JsonSerializer.SerializeToNode(Detail())!.AsObject(); var payload = LedgerConflictBody("revision_conflict", latest);
+        var latest = JsonSerializer.SerializeToNode(Detail())!.AsObject(); var payload = RecordRevisionResponse.Body(latest);
         var row = latest["groups"]![0]!["details"]![0]!;
         switch (invalid)
         {
@@ -149,15 +149,15 @@ public sealed partial class ReceiptsClientTests
             case "decimal-precision": row["discountRate"] = "0.123456789012345678901234567891"; break;
             case "duplicate-detail": latest["groups"]![0]!["details"]![1]!["detailId"] = row["detailId"]!.DeepClone(); break;
             case "null-people": row["personIds"] = null; break;
-            case "extra-property": latest["totalAmount"] = 100; break;
-            case "unknown-code": payload["code"] = "unknown"; break;
+            case "null-known-property": latest["shopName"] = null; break;
+            case "unknown-code": payload["type"] = "about:blank"; break;
             case "input-type": payload["type"] = InputProblemResponse.Type; break;
         }
         using var f = new WriteFixture((_, _) =>
         {
-            var response = Json(payload, HttpStatusCode.Conflict);
+            var response = RecordRevisionResponse.Create(payload);
             if (invalid == "problem-media")
-                response.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/problem+json");
+                response.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
             return Task.FromResult(response);
         });
         var error = await Assert.ThrowsAsync<ReceiptWriteUncertainException>(() => Write(f, WriteRequest(ReceiptWriteOperation.Update)));
@@ -170,7 +170,7 @@ public sealed partial class ReceiptsClientTests
     [InlineData(429, "rate_limited")] [InlineData(503, "store_unavailable")]
     public async Task ConfirmedErrorsKeepFieldAndPermissionsWithoutBusinessRetries(int status, string code)
     {
-        using var f = new WriteFixture((_, _) => Task.FromResult(status == 400 ? InputProblemResponse.Create("groups[0].details[1].taxRate") : status == 503 ? StoreProblemResponse.Create() : Json(status == 409 ? LedgerConflictBody(code, null) : (object)new {
+        using var f = new WriteFixture((_, _) => Task.FromResult(status == 400 ? InputProblemResponse.Create("groups[0].details[1].taxRate") : status == 503 ? StoreProblemResponse.Create() : Json(new {
             code, field = "groups[0].details[1].taxRate", message = "非公開SQL", latest = "読んではいけない", permissions = new { currentRole = "Viewer", myPersonId = Owner }
         }, (HttpStatusCode)status)));
         var request = WriteRequest(ReceiptWriteOperation.Update);
@@ -211,7 +211,7 @@ public sealed partial class ReceiptsClientTests
     {
         using var f = new WriteFixture((_, _) => failure switch {
             "timeout" => throw new TaskCanceledException(), "network" => throw new HttpRequestException(),
-            _ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Conflict) { Content = new StreamContent(new ChunkStream(Encoding.UTF8.GetBytes("{\"code\":\"revision_conflict\",\"latest\":" + new string(' ', 10000)), failAfter: 257)) })
+            _ => Task.FromResult(RecordRevisionResponse.WithContent(new StreamContent(new ChunkStream(Encoding.UTF8.GetBytes("{\"type\":\"revision_conflict\",\"latest\":" + new string(' ', 10000)), failAfter: 257))))
         });
         var request = WriteRequest(ReceiptWriteOperation.Update); var error = await Assert.ThrowsAsync<ReceiptWriteUncertainException>(() => Write(f, request));
         Assert.Equal(expected, error.Kind); Assert.Single(f.Requests); Assert.NotNull(f.Store.Current); Assert.Equal(Owner, request.Revision);

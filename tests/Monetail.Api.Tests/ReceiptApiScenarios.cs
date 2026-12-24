@@ -114,8 +114,8 @@ public sealed partial class ReceiptWriteApiTests
             Assert.Equal(field, InvalidInputAssertions.ReadField(error));
         else
         {
-            Assert.Equal(code, error["code"]!.GetValue<string>());
-            Assert.Equal(field, error["field"]?.GetValue<string>());
+            RecordRevisionAssertions.Check(error);
+            Assert.Equal("revision_conflict", code);
         }
         Assert.Equal(before, f.Snapshot());
     }
@@ -344,7 +344,7 @@ public sealed partial class ReceiptWriteApiTests
         var first = f.Update(old); first["memo"] = "最新"; await f.Call("PUT", first, 204, "/" + id); var latest = await f.Get(id); var before = f.Snapshot();
         var stale = method == "PUT" ? f.Update(old) : new JsonObject { ["requestId"] = Guid.NewGuid().ToString("D"), ["revision"] = old["revision"]!.GetValue<string>() };
         var conflict = (await f.Call(method, stale, 409, "/" + id))!;
-        Assert.Equal("revision_conflict", conflict["code"]!.GetValue<string>()); Assert.True(JsonNode.DeepEquals(latest, conflict["latest"]));
+        RecordRevisionAssertions.Check(conflict); Assert.True(JsonNode.DeepEquals(latest, conflict["latest"]));
         Assert.Equal(before, f.Snapshot());
     }
 

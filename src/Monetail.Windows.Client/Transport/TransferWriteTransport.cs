@@ -1,6 +1,5 @@
 using Monetail.Windows.Authentication;
 using System.Net;
-using System.Text.Json.Serialization;
 using Monetail.Windows.Client.Ledgers;
 
 namespace Monetail.Windows.Client.Transport;
@@ -84,24 +83,25 @@ public sealed partial class MonetailApiClient
     private static async Task<Exception> ReadTransferWriteFailureAsync(HttpResponseMessage response, HttpMethod method, Guid? transferId, CancellationToken token)
     {
         var bytes = await ReadBoundedAsync(response.Content, token);
+        if (response.StatusCode == HttpStatusCode.Conflict)
+        {
+            var id = RequireRecordRevision(response, method, transferId);
+            try
+            {
+                var revision = System.Text.Json.JsonSerializer.Deserialize<RecordRevisionProblem<TransferInfo>>(bytes, TransferJson.RevisionOptions) ?? throw new System.Text.Json.JsonException();
+                return new TransferRequestException(response.StatusCode, "revision_conflict", null, latestTransfer: ValidateTransfer(revision.ReadLatest(), id));
+            }
+            catch (Exception error) when (error is InvalidOperationException or System.Text.Json.JsonException)
+            {
+                // JSON文字列の遅延デコードで判明する不正Unicodeも応答異常とする。
+                throw new ApiConnectionException();
+            }
+        }
         if (ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers, method,
             acceptsMasterField: method == HttpMethod.Put ? static field => field is "fromPaymentMethodId" or "toPaymentMethodId" : null) is { } problem)
             return new TransferRequestException(response.StatusCode, problem.Code, problem.Field);
-        if (response.StatusCode == HttpStatusCode.Conflict)
-        {
-            var error = TransferJson.Read<TransferConflictPayload>(bytes);
-            if (error.Code == "revision_conflict" && transferId is Guid id && error.Latest is not null)
-                return new TransferRequestException(response.StatusCode, error.Code, error.Field, latestTransfer: ValidateTransfer(error.Latest, id));
-            throw new ApiConnectionException();
-        }
         if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests)
             return ReadTransferFailure(response.StatusCode, bytes);
         throw new ApiConnectionException();
-    }
-    private sealed record TransferConflictPayload(string Code, TransferInfo? Latest, string? Field = null)
-    {
-        // LedgerApiFault.Bodyの共通項目は受理するが、表示文や権限更新には使わない。
-        [JsonIgnore] public object? Message => null;
-        [JsonIgnore] public object? Permissions => null;
     }
 }

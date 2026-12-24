@@ -149,7 +149,7 @@ public sealed partial class LedgerManagementService
     {
         var latest = await ReceiptInfoAsync(graph, token);
         await ReceiptPaymentAccessAsync(graph.Root.LedgerId, graph.Root.PaymentMethodId, owners, actor, token);
-        return Conflict(latest);
+        return Conflict(latest, recordRevision: true);
     }
 
     private async Task<ReceiptGraph> ReceiptGraphAsync(Guid ledger, Guid id, CancellationToken token)

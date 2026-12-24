@@ -19,7 +19,7 @@ public sealed partial class TransfersClientTests
             "variant" => Guid.Parse("01234567-89ab-4def-0123-456789abcdef"), _ => Guid.Empty
         };
         var latest = Detail() with { Revision = revision };
-        using var f = new TransferWriteFixture((_, _) => Task.FromResult(operation == "detail" ? Json(latest) : Json(TransferConflict("revision_conflict", latest), HttpStatusCode.Conflict)));
+        using var f = new TransferWriteFixture((_, _) => Task.FromResult(operation == "detail" ? Json(latest) : RecordRevisionResponse.Create(TransferConflict(latest))));
         if (operation == "detail")
         {
             if (kind == "v4") Assert.Equal(revision, (await f.Api.GetTransferAsync(Ledger, Transfer)).Revision);

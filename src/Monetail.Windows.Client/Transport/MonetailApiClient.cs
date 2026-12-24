@@ -174,6 +174,10 @@ public sealed partial class MonetailApiClient : IDisposable
             if (status != HttpStatusCode.BadRequest &&
                 (type == prefix + "invalid_input" || !root.TryGetProperty("type", out _) && conflictCode == "invalid_input"))
                 throw new ApiConnectionException();
+            // レシート・振替の正規の409は書込専用の読取経路で処理する。
+            if (type == RecordRevisionType ||
+                status != HttpStatusCode.Conflict && !root.TryGetProperty("type", out _) && conflictCode == "revision_conflict")
+                throw new ApiConnectionException();
             var changedMaster = type == prefix + "master_changed";
             if (changedMaster && (status != HttpStatusCode.BadRequest || method != HttpMethod.Put || acceptsMasterField is null) ||
                 !root.TryGetProperty("type", out _) && conflictCode == "master_changed")
@@ -279,26 +283,27 @@ public sealed partial class MonetailApiClient : IDisposable
             }
         }
 
-        // JsonDocumentは遅延デコードする。未知の拡張も含め、同じ文書の全キーと文字列を検証する。
-        static void ValidateStrings(JsonElement element)
+    }
+
+    // JsonDocumentは遅延デコードする。未知の拡張も含め、同じ文書の全キーと文字列を検証する。
+    private static void ValidateStrings(JsonElement element)
+    {
+        switch (element.ValueKind)
         {
-            switch (element.ValueKind)
-            {
-                case JsonValueKind.Object:
-                    foreach (var property in element.EnumerateObject())
-                    {
-                        _ = property.Name;
-                        ValidateStrings(property.Value);
-                    }
-                    break;
-                case JsonValueKind.Array:
-                    foreach (var item in element.EnumerateArray())
-                        ValidateStrings(item);
-                    break;
-                case JsonValueKind.String:
-                    _ = element.GetString();
-                    break;
-            }
+            case JsonValueKind.Object:
+                foreach (var property in element.EnumerateObject())
+                {
+                    _ = property.Name;
+                    ValidateStrings(property.Value);
+                }
+                break;
+            case JsonValueKind.Array:
+                foreach (var item in element.EnumerateArray())
+                    ValidateStrings(item);
+                break;
+            case JsonValueKind.String:
+                _ = element.GetString();
+                break;
         }
     }
 

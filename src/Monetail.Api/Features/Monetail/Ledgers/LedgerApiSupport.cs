@@ -20,6 +20,8 @@ public sealed class LedgerApiFault(int status, string code, string message, stri
     public int Status { get; } = status;
     internal string Code => code;
     internal string? FieldName => fieldName;
+    internal bool IsRecordRevision { get; init; }
+    internal object? Latest => latest;
     public bool HasLatest => latest is not null;
     public LedgerPermissions? Permissions { get; private set; } = permissions;
     public object Body => new { code, message = Message, field = fieldName, latest, permissions = Permissions };
@@ -48,6 +50,10 @@ public sealed class LedgerApiFilter(ILogger<LedgerApiFilter> logger) : IEndpoint
             return BusinessErrors.FieldProblem(error);
         }
         catch (LedgerApiFault error) when (error.Status == 422 && error.Code == "request_conflict") { return BusinessErrors.RequestConflict(); }
+        catch (LedgerApiFault error) when (error.IsRecordRevision)
+        {
+            return BusinessErrors.RecordRevision(error);
+        }
         catch (LedgerApiFault error) when (error.Status == 409 && error.Code is "duplicate_name" or "created_result_deleted" or "referenced" or "period_conflict" or "category_income_expense_conflict")
         {
             return BusinessErrors.MasterConflict(error);
@@ -84,6 +90,11 @@ internal static class BusinessErrors
     internal static IResult StoreUnavailable() =>
         Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, type: TypePrefix + "store_unavailable",
             title: "保存先を利用できません。", detail: "保存先を利用できません。時間をおいてやり直してください。");
+
+    internal static IResult RecordRevision(LedgerApiFault error) =>
+        Results.Problem(statusCode: StatusCodes.Status409Conflict, type: TypePrefix + error.Code,
+            title: "ほかの操作で更新されています。", detail: error.Message,
+            extensions: new Dictionary<string, object?> { ["latest"] = error.Latest });
 
     internal static IResult MasterConflict(LedgerApiFault error) =>
         Results.Problem(statusCode: StatusCodes.Status409Conflict, type: TypePrefix + error.Code,
@@ -231,7 +242,11 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
     private DateTime Now => time.GetUtcNow().UtcDateTime;
     private static LedgerApiFault Missing() => new(404, "not_found", "対象が見つからないか、この家計簿に参加していません。");
     private static LedgerApiFault Forbidden() => new(403, "forbidden", "この操作を行う権限がありません。");
-    private static LedgerApiFault Conflict(object latest) => new(409, "revision_conflict", "ほかの操作で変更されています。最新の内容を確認してください。", latest: latest);
+    private static LedgerApiFault Conflict(object latest, bool recordRevision = false) =>
+        new(409, "revision_conflict", "ほかの操作で変更されています。最新の内容を確認してください。", latest: latest)
+        {
+            IsRecordRevision = recordRevision
+        };
 
     // 所有者未取得時（成功済みの再送を含む）は基本ロールだけを確認する。
     private static bool CanWriteRecord(LedgerMember member, HashSet<Guid> owners) =>

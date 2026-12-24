@@ -102,9 +102,9 @@ public sealed class RecordEditorLifecycleTests
     }
 
     [Theory]
-    [InlineData("revision_conflict")]
-    [InlineData("request_conflict")]
-    public async Task ConflictDoesNotReplaceInputOrRevision(string code)
+    [InlineData("revision_conflict", false)] [InlineData("revision_conflict", true)]
+    [InlineData("request_conflict", false)] [InlineData("request_conflict", true)]
+    public async Task ConflictDoesNotReplaceInputOrRevision(string code, bool previouslyUnknown)
     {
         using var f = new Fixture();
         var model = f.Transfer();
@@ -115,6 +115,15 @@ public sealed class RecordEditorLifecycleTests
             Name = "最新",
             Revision = Guid.NewGuid()
         };
+        model.PrepareWrite(f.Context.LedgerId, model.PrepareSave(false));
+        var original = model.PendingRequest;
+        if (previouslyUnknown)
+        {
+            f.Write = _ => throw new HttpRequestException("応答なし");
+            Assert.Null((await model.SendPendingAsync()).Completion);
+            Assert.Same(original, model.PendingRequest);
+            Assert.True(model.HasUnknownWrite);
+        }
         f.Write = _ => code == "request_conflict"
             ? new(HttpStatusCode.UnprocessableEntity)
             {
@@ -125,14 +134,10 @@ public sealed class RecordEditorLifecycleTests
             {
                 Content = JsonContent.Create(new
                 {
-                    code,
-                    message = "internal",
-                    field = (string?)null,
-                    latest,
-                    permissions = (object?)null
-                })
+                    type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#revision_conflict",
+                    title = "版競合", status = 409, detail = "最新の内容を確認してください。", latest
+                }, new System.Net.Http.Headers.MediaTypeHeaderValue("application/problem+json"))
             };
-        model.PrepareWrite(f.Context.LedgerId, model.PrepareSave(false));
         var result = await model.SendPendingAsync();
         Assert.Null(result.Completion);
         Assert.Equal(code == "revision_conflict", result.OfferLatest);
@@ -140,6 +145,9 @@ public sealed class RecordEditorLifecycleTests
         Assert.Equal(revision, model.Editor.Revision);
         Assert.Equal(code == "revision_conflict", model.CanAdoptLatest);
         Assert.Equal(code == "request_conflict", model.IsStopped);
+        Assert.Null(model.PendingRequest);
+        Assert.Equal(previouslyUnknown ? 2 : 1, f.Writes.Count);
+        Assert.All(f.Writes, write => Assert.Equal(f.Writes[0], write));
         Assert.Empty(f.Reads);
     }
 
