@@ -123,8 +123,9 @@ public sealed class ReceiptEditorDetailsViewModelTests
         model.ConfirmationRequested += _ => gate.Task;
         var key = model.Editor.SelectedGroupKey;
         var input = model.DetailInput;
-        var changes = new List<string?>();
-        model.PropertyChanged += (_, args) => changes.Add(args.PropertyName);
+        // コマンドの完了通知はawaitの継続と並行する場合がある。
+        var changes = new System.Collections.Concurrent.ConcurrentQueue<string?>();
+        model.PropertyChanged += (_, args) => changes.Enqueue(args.PropertyName);
         var running = model.TransitionCommand.ExecuteAsync(new ReceiptEditTransition(ReceiptTransitionKind.AddGroup, CategoryId: OtherCategory));
         Assert.True(model.IsTransitioning);
         Assert.False(model.TransitionCommand.CanExecute(new ReceiptEditTransition(ReceiptTransitionKind.AddGroup, CategoryId: OtherCategory)));
