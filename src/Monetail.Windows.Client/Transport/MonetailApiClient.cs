@@ -167,6 +167,10 @@ public sealed partial class MonetailApiClient : IDisposable
             if (type is prefix + "self_role_change" or prefix + "self_exclusion" ||
                 type is null && conflictCode is "self_role_change" or "self_exclusion")
                 throw new ApiConnectionException();
+            // 招待の受領はWeb専用。どのWindows操作でもこの404を確定した拒否にできない。
+            if (type == prefix + "invitation_invalid" ||
+                !root.TryGetProperty("type", out _) && conflictCode == "invitation_invalid")
+                throw new ApiConnectionException();
             var invitationCode = type switch
             {
                 prefix + "invitation_used" => "invitation_used",

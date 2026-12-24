@@ -260,8 +260,10 @@ public sealed class ParticipantsClientTests
         Assert.NotNull(fixture.Store.Current);
     }
 
-    [Fact]
-    public async Task KnownTypeTakesPrecedenceOverUnknownCodeExtensionAndBodylessForbiddenRemainsDefinite()
+    [Theory]
+    [InlineData("self_role_change")]
+    [InlineData("invitation_invalid")]
+    public async Task KnownTypeTakesPrecedenceOverUnknownCodeExtensionAndBodylessForbiddenRemainsDefinite(string extensionCode)
     {
         using var fixture = new Fixture(request => request.Method == HttpMethod.Get
             ? new(HttpStatusCode.Forbidden)
@@ -273,7 +275,7 @@ public sealed class ParticipantsClientTests
                     status = 400,
                     title = "入力不正",
                     detail = "入力不正です。",
-                    code = "self_role_change"
+                    code = extensionCode
                 }, mediaType: new("application/problem+json"))
             });
         var refusal = await Assert.ThrowsAsync<ParticipantRequestException>(() => fixture.Api.ListMembersAsync(Ledger));
@@ -357,6 +359,41 @@ public sealed class ParticipantsClientTests
         using var fixture = new Fixture(_ => Problem(code, http: status));
         await Assert.ThrowsAsync<ApiConnectionException>(() =>
             fixture.Api.CreateInvitationAsync(Ledger, new(), default, null, replay: true));
+    }
+
+    [Theory]
+    [InlineData(400, false)]
+    [InlineData(403, false)]
+    [InlineData(404, false)]
+    [InlineData(409, false)]
+    [InlineData(422, false)]
+    [InlineData(429, false)]
+    [InlineData(503, false)]
+    [InlineData(403, true)]
+    [InlineData(404, true)]
+    [InlineData(429, true)]
+    public async Task InvitationInvalidCannotBeDefiniteForWindowsOperations(int status, bool old)
+    {
+        using var fixture = new Fixture(_ => old
+            ? Json(new { code = "invitation_invalid" }, (HttpStatusCode)status)
+            : new((HttpStatusCode)status)
+            {
+                Content = JsonContent.Create(new
+                {
+                    type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invitation_invalid",
+                    title = "招待不明", detail = "招待を確認できません。", status = 404
+                }, mediaType: new("application/problem+json"))
+            });
+        var draft = new LedgerInvitationDraft();
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CreateInvitationAsync(Ledger, draft));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CreateInvitationAsync(Ledger, draft, default, null, replay: true));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.ListInvitationsAsync(Ledger));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CancelLedgerInvitationAsync(Ledger, Invitation.InvitationId));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.UpdateMemberAsync(Ledger, Other, LedgerRole.Editor, null, Me));
+        Assert.Equal(5, fixture.Requests.Count);
+        Assert.All(fixture.Requests.Take(2), request => Assert.Equal($"\"{draft.RequestId:D}\"", request.Key));
+        Assert.Equal(fixture.Requests[0].Body, fixture.Requests[1].Body);
+        Assert.NotNull(fixture.Store.Current);
     }
 
     [Theory]

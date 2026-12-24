@@ -78,6 +78,12 @@ public static class MasterConflictProblemResponse
 
     internal static HttpResponseMessage CreateAtStatus(string code, string variant, int status)
     {
+        // この行列は別操作の正しい業務応答が誤着した場合の境界拒否も検証する。
+        if (code == "invitation_invalid" && variant == "valid")
+            return new((HttpStatusCode)status)
+            {
+                Content = new StringContent($$"""{"type":"{{Prefix}}invitation_invalid","title":"招待不明","status":404,"detail":"招待を確認できません。"}""", Encoding.UTF8, "application/problem+json")
+            };
         var response = Create(code, variant);
         if (status != 0)
             response.StatusCode = (HttpStatusCode)status;
@@ -86,6 +92,7 @@ public static class MasterConflictProblemResponse
 
     public static IEnumerable<object[]> BoundaryMismatchCases()
     {
+        yield return [404, "invitation_invalid", "valid"];
         foreach (var status in new[] { 403, 404, 429 })
         {
             foreach (var code in new[] { "duplicate_name", "created_result_deleted", "referenced", "period_conflict", "category_income_expense_conflict" })

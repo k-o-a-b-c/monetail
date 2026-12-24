@@ -999,6 +999,47 @@ public sealed class ManagementFeatureViewModelTests
         Assert.Equal(HttpMethod.Get, fixture.Requests[3].Method);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden, false)]
+    [InlineData(HttpStatusCode.NotFound, false)]
+    [InlineData(HttpStatusCode.TooManyRequests, false)]
+    [InlineData(HttpStatusCode.Forbidden, true)]
+    [InlineData(HttpStatusCode.NotFound, true)]
+    [InlineData(HttpStatusCode.TooManyRequests, true)]
+    public async Task MisplacedInvitationInvalidKeepsSameRequestUntilValidReplay(HttpStatusCode status, bool old)
+    {
+        var writes = 0;
+        using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
+            ? Json(new LedgerInvitationsInfo([]))
+            : ++writes <= 2 ? (old
+                ? Json(new { code = "invitation_invalid" }, status)
+                : new(status)
+                {
+                    Content = JsonContent.Create(new
+                    {
+                        type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invitation_invalid",
+                        title = "招待不明", detail = "招待を確認できません。", status = 404
+                    }, mediaType: new("application/problem+json"))
+                })
+            : InvitationStateProblem("invitation_used"));
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+
+        await model.IssueCommand.ExecuteAsync(null);
+        var draft = model.InvitationDraft;
+        Assert.NotNull(draft);
+        await model.IssueCommand.ExecuteAsync(null);
+        Assert.Same(draft, model.InvitationDraft);
+        Assert.Equal(2, fixture.Requests.Count);
+        await model.IssueCommand.ExecuteAsync(null);
+        Assert.Null(model.InvitationDraft);
+        Assert.Contains("使用済み", model.InvitationNotice);
+        Assert.Contains("未確認", model.InvitationNotice);
+        Assert.Equal(4, fixture.Requests.Count);
+        Assert.All(fixture.Requests.Take(3), request => Assert.Equal($"\"{draft.RequestId:D}\"", request.Key));
+        Assert.All(fixture.Requests.Take(3), request => Assert.Equal(fixture.Requests[0].Body, request.Body));
+        Assert.Equal(HttpMethod.Get, fixture.Requests[3].Method);
+    }
+
     [Fact]
     public async Task InvitationRecoveryReadCannotApplyAfterLeaving()
     {
