@@ -370,18 +370,42 @@ public sealed class PeopleClientTests
     [InlineData(429, "empty")]
     public async Task BoundaryResponseDoesNotRequireBusinessProblemJson(int status, string variant)
     {
-        using var f = new Fixture(_ => new((HttpStatusCode)status)
+        var ledger = new LedgerInfo(LedgerId, "家計簿", People.CurrentRole, Guid.NewGuid().ToString("N"), People.MyPersonId);
+        using var f = new Fixture(request =>
         {
-            Content = variant switch
+            if (request.RequestUri!.AbsolutePath.EndsWith("/open")) return Json(ledger);
+            if (request.Method == HttpMethod.Get && request.RequestUri.AbsolutePath.EndsWith("/people")) return Json(People);
+            return new((HttpStatusCode)status)
             {
-                "otherType" => new StringContent("""{"type":"about:blank","code":"duplicate_name","title":"拒否","status":403,"detail":"境界応答"}""".Replace("\"status\":403", $"\"status\":{status}"), Encoding.UTF8, "application/problem+json"),
-                "html" => new StringContent("<html>rate limited</html>", Encoding.UTF8, "text/html"),
-                "text" => new StringContent("rate limited", Encoding.UTF8, "text/plain"),
-                _ => new ByteArrayContent([])
-            }
+                Content = variant switch
+                {
+                    "otherType" => new StringContent("""{"type":"about:blank","code":"duplicate_name","title":"拒否","status":403,"detail":"境界応答"}""".Replace("\"status\":403", $"\"status\":{status}"), Encoding.UTF8, "application/problem+json"),
+                    "html" => new StringContent("<html>rate limited</html>", Encoding.UTF8, "text/html"),
+                    "text" => new StringContent("rate limited", Encoding.UTF8, "text/plain"),
+                    _ => new ByteArrayContent([])
+                }
+            };
         });
-        var error = await Assert.ThrowsAsync<PeopleRequestException>(() => Act(f, "create"));
-        Assert.Equal((HttpStatusCode)status, error.StatusCode);
+        if (status == 404)
+        {
+            await f.Api.OpenLedgerAsync(LedgerId);
+            await f.Api.GetPeopleAsync(LedgerId);
+            var cached = f.Api.CachedPeople(LedgerId);
+            Assert.NotNull(cached);
+            var generation = f.Api.Masters.Capture();
+            f.Paths.Clear();
+
+            await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, "create"));
+
+            Assert.Same(cached, f.Api.CachedPeople(LedgerId));
+            Assert.Equal(new PeoplePermissions(People.CurrentRole, People.MyPersonId), f.Api.LedgerPermissions(LedgerId));
+            Assert.True(f.Api.Masters.IsCurrent(generation.Ledger));
+        }
+        else
+        {
+            var error = await Assert.ThrowsAsync<PeopleRequestException>(() => Act(f, "create"));
+            Assert.Equal((HttpStatusCode)status, error.StatusCode);
+        }
         Assert.Equal((HttpMethod.Post, $"/ledgers/{LedgerId:N}/people"), Assert.Single(f.Paths));
         Assert.NotNull(f.Store.Current);
     }

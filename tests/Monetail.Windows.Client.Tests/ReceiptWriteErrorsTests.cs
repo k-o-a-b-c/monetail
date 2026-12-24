@@ -120,13 +120,33 @@ public sealed partial class ReceiptsClientTests
     }
 
     [Theory]
-    [InlineData(403)] [InlineData(404)] [InlineData(429)]
-    public async Task ReceiptWriteBoundaryDenialUsesExpectedResponse(int status)
+    [InlineData(403, false)] [InlineData(404, false)] [InlineData(429, false)]
+    [InlineData(404, true)]
+    public async Task ReceiptWriteBoundaryDenialUsesExpectedResponse(int status, bool validNotFound)
     {
-        using var f = new WriteFixture((_, _) => Task.FromResult(new HttpResponseMessage((HttpStatusCode)status)));
-        var error = await Assert.ThrowsAsync<ReceiptRequestException>(() => Write(f, WriteRequest(ReceiptWriteOperation.Create)));
-        Assert.Equal((HttpStatusCode)status, error.StatusCode);
-        Assert.Single(f.Requests);
+        using var f = new WriteFixture((_, _) => Task.FromResult(validNotFound
+            ? LedgerClientTests.IndividualFailure(HttpStatusCode.NotFound) : new HttpResponseMessage((HttpStatusCode)status)));
+        var request = WriteRequest(ReceiptWriteOperation.Create);
+        if (status == 404 && !validNotFound)
+        {
+            var failure = await Assert.ThrowsAsync<ReceiptWriteUncertainException>(() => Write(f, request));
+            Assert.Equal(ReceiptWriteFailureKind.InvalidResponse, failure.Kind);
+            var first = Assert.Single(f.Requests);
+            await Assert.ThrowsAsync<ReceiptWriteUncertainException>(() => Write(f, request));
+            Assert.Equal(2, f.Requests.Count);
+            Assert.Equal(first, f.Requests[1]);
+        }
+        else
+        {
+            var error = await Assert.ThrowsAsync<ReceiptRequestException>(() => Write(f, request));
+            Assert.Equal((HttpStatusCode)status, error.StatusCode);
+            if (validNotFound)
+            {
+                Assert.Equal("not_found", error.Code);
+                Assert.Null(error.Permissions);
+            }
+            Assert.Single(f.Requests);
+        }
         Assert.NotNull(f.Store.Current);
     }
 

@@ -88,7 +88,7 @@ public sealed class LedgerManagementTests
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var owner = await LoginAsync(app);
-        var ledger = await LedgerAsync(owner);
+        var ledger = Guid.Parse(await LedgerAsync(owner)).ToString("D");
         var guestAccount = await app.AddAccountAsync();
         using var guest = await LoginAsync(app, guestAccount);
         var missingLedger = Guid.NewGuid().ToString("D");

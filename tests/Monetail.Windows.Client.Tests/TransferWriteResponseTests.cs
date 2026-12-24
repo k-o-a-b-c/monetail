@@ -141,13 +141,33 @@ public sealed partial class TransfersClientTests
     }
 
     [Theory]
-    [InlineData(403)] [InlineData(404)] [InlineData(429)]
-    public async Task TransferWriteBoundaryDenialUsesExpectedResponse(int status)
+    [InlineData(403, false)] [InlineData(404, false)] [InlineData(429, false)]
+    [InlineData(404, true)]
+    public async Task TransferWriteBoundaryDenialUsesExpectedResponse(int status, bool validNotFound)
     {
-        using var f = new TransferWriteFixture((_, _) => Task.FromResult(new HttpResponseMessage((HttpStatusCode)status)));
-        var error = await Assert.ThrowsAsync<TransferRequestException>(() => TransferWrite(f, TransferRequest(TransferWriteOperation.Create)));
-        Assert.Equal((HttpStatusCode)status, error.StatusCode);
-        Assert.Single(f.Requests);
+        using var f = new TransferWriteFixture((_, _) => Task.FromResult(validNotFound
+            ? LedgerClientTests.IndividualFailure(HttpStatusCode.NotFound) : new HttpResponseMessage((HttpStatusCode)status)));
+        var request = TransferRequest(TransferWriteOperation.Create);
+        if (status == 404 && !validNotFound)
+        {
+            var failure = await Assert.ThrowsAsync<TransferWriteUncertainException>(() => TransferWrite(f, request));
+            Assert.Equal(TransferWriteFailureKind.InvalidResponse, failure.Kind);
+            var first = Assert.Single(f.Requests);
+            await Assert.ThrowsAsync<TransferWriteUncertainException>(() => TransferWrite(f, request));
+            Assert.Equal(2, f.Requests.Count);
+            Assert.Equal(first, f.Requests[1]);
+        }
+        else
+        {
+            var error = await Assert.ThrowsAsync<TransferRequestException>(() => TransferWrite(f, request));
+            Assert.Equal((HttpStatusCode)status, error.StatusCode);
+            if (validNotFound)
+            {
+                Assert.Equal("not_found", error.Code);
+                Assert.Null(error.Permissions);
+            }
+            Assert.Single(f.Requests);
+        }
         Assert.NotNull(f.Store.Current);
     }
 
