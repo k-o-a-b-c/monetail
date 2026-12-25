@@ -123,6 +123,21 @@ public sealed class DatabaseSchemaTests
     }
 
     [Fact]
+    public async Task LedgerInvitationHashesAreUniqueNonNullBlobsAndNoPlaintextColumnIsCreated()
+    {
+        using var db = new AuthDatabaseFixture();
+        await db.InitializeAsync();
+        Assert.Equal("BLOB:1", db.Scalar("""
+            SELECT type || ':' || "notnull" FROM pragma_table_info('ledger_invitations') WHERE name='token_hash'
+            """));
+        Assert.Equal(0L, db.Scalar("SELECT COUNT(*) FROM pragma_table_info('ledger_invitations') WHERE name='token'"));
+        Assert.Equal(1L, db.Scalar("""
+            SELECT COUNT(*) FROM pragma_index_list('ledger_invitations') AS idx
+            WHERE idx."unique"=1 AND (SELECT group_concat(name) FROM pragma_index_info(idx.name))='token_hash'
+            """));
+    }
+
+    [Fact]
     public async Task ReinitializationRefusesForeignKeyDamageWithoutDeletingOrRepairingRows()
     {
         using var db=new AuthDatabaseFixture(); await db.InitializeAsync();

@@ -89,6 +89,39 @@ public sealed class EnrollmentLinkTests
     }
 
     [Fact]
+    public async Task AccountAndHouseholdInvitationTokensAreNotInterchangeable()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var owner = app.Client();
+        await app.LoginWithCsrfAsync(owner);
+        var accountInvite = await CreateAsync(owner);
+        var accountToken = accountInvite.GetProperty("enrollmentUrl").GetString()!.EnrollmentToken();
+        using var ledger = await owner.PostBusinessAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "招待の用途" });
+        Assert.Equal(HttpStatusCode.Created, ledger.StatusCode);
+        var id = (await ledger.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("ledgerId").GetGuid();
+        using var householdInvite = await owner.PostBusinessAsync($"/ledgers/{id}/invitations", new { requestId = Guid.NewGuid() });
+        Assert.Equal(HttpStatusCode.Created, householdInvite.StatusCode);
+        var householdToken = (await householdInvite.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("url").GetString()!.EnrollmentToken();
+
+        using var enrollee = app.Client();
+        await LoginTestApp.CsrfAsync(enrollee);
+        var before = app.Database.Snapshot();
+        using var wrongPurpose = await enrollee.PostAsJsonAsync("/auth/enrollment/options", new { token = householdToken, displayName = "名前" });
+        Assert.Equal(HttpStatusCode.BadRequest, wrongPurpose.StatusCode);
+        foreach (var operation in new[] { "preview", "accept" })
+        {
+            using var invalid = await owner.PostBusinessAsync("/ledger-invitations/" + operation, new { token = accountToken });
+            Assert.Equal(HttpStatusCode.NotFound, invalid.StatusCode);
+            var problem = await invalid.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.EndsWith("#invitation_invalid", problem.GetProperty("type").GetString());
+            Assert.DoesNotContain(accountToken, problem.GetRawText());
+        }
+        Assert.Equal(before, app.Database.Snapshot());
+        using var valid = await enrollee.PostAsJsonAsync("/auth/enrollment/options", new { token = accountToken, displayName = "名前" });
+        Assert.Equal(HttpStatusCode.OK, valid.StatusCode);
+    }
+
+    [Fact]
     public async Task OpeningLinkDoesNotConsumeItAndOldCodeDtoOrEndpointIsNotAccepted()
     {
         await using var app = await LoginTestApp.CreateAsync();

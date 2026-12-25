@@ -129,7 +129,7 @@ public sealed class LedgerNavigationTests
         var selected = await CreateAsync(owner, "previous-selection");
         using var issued = await owner.PostBusinessAsync($"/ledgers/{target.LedgerId}/invitations", new { requestId = Guid.NewGuid() });
         Assert.Equal(HttpStatusCode.Created, issued.StatusCode);
-        var invitation = (await issued.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("invitation");
+        var invitation = await issued.Content.ReadFromJsonAsync<JsonElement>();
         var token = new Uri(invitation.GetProperty("url").GetString()!).Fragment["#token=".Length..];
         var routes = ScopedReadRoutes(target.LedgerId)
             .Append((HttpMethod.Get, "/ledgers"))
