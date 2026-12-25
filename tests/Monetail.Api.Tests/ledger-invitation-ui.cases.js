@@ -23,7 +23,7 @@ function expectLogin(p) {
  assert.deepEqual([...url.searchParams],[['returnUrl','/ledger-invitation']]);
  assert.equal(url.hash,'');
 }
-async function page({storage=new Map(),hash='#token='+token,pending=false,preview='valid',fail=false,logged=true,broken=false,previewFail=false,previewCode=null,invalidPreviewBody=false,acceptStatus=200,previewReply,acceptReply,checkReplies=[],switchOnCall,failTokenRemoval=false,failRemove=false,failWrite=false,failClearWrite=false,intercept}={}) {
+async function page({storage=new Map(),hash='#token='+token,pending=false,preview='valid',fail=false,logged=true,broken=false,previewFail=false,previewCode=null,invalidPreviewBody=false,acceptStatus=200,previewReply,acceptReply,checkReplies=[],switchOnCall,failTokenRemoval=false,failRemove=false,failWrite=false,failClearWrite=false,intercept,signals=AbortSignal}={}) {
  const elements=new Map(),calls=[],moves=[];let who=account,checkStatus=200,expiry='2030-01-01T00:00:00Z';
  if(pending)storage.set('monetail.ledgerInvitation',JSON.stringify({token,pending:{accountId:account,ledgerId:ledger}}));
  const el=id=>{if(!elements.has(id))elements.set(id,{hidden:false,textContent:'',disabled:false,handlers:{},addEventListener(n,f){this.handlers[n]=f;}});return elements.get(id);};
@@ -36,7 +36,7 @@ async function page({storage=new Map(),hash='#token='+token,pending=false,previe
   removeItem(k){if(broken||failRemove)throw Error();storage.delete(k);}
  };
  const reply=(status,data)=>raw(JSON.stringify(data),status,'application/json');
- const ctx=vm.createContext({window,document:{getElementById:el,querySelectorAll:()=>['preview','accept','check','back'].map(el)},location,history:{replaceState(a,b,url){assert.equal(url,'/ledger-invitation');location.hash='';}},sessionStorage,AbortController,URL,URLSearchParams,Uint8Array,TextDecoder,atob,btoa,
+ const ctx=vm.createContext({window,document:{getElementById:el,querySelectorAll:()=>['preview','accept','check','back'].map(el)},location,history:{replaceState(a,b,url){assert.equal(url,'/ledger-invitation');location.hash='';}},sessionStorage,AbortController,AbortSignal:signals,Response,URL,URLSearchParams,Uint8Array,TextDecoder,atob,btoa,
  async fetch(url,options={}){assert.equal(location.hash,'');assert.ok(!url.includes(token));calls.push({url,options});if(switchOnCall?.(url,calls))who=ledger;
  if(intercept){const result=await intercept(url,options,calls,storage);if(result!==undefined)return result;}
  if(url==='/auth/me')return reply(logged?200:401,{authUserId:who,displayName:'本人',isGlobalAdmin:false,expiresAtUtc:expiry,verifiedAtUtc:'2026-01-01T00:00:00Z'});
@@ -614,4 +614,181 @@ for(const [name,response] of [
   assert.equal(p.el('check').hidden,false);
   assert.equal(p.el('accept').hidden,true);
  }
+});
+
+
+// 通信制限は実際の Response / ReadableStream で確認する。HTTPヘッダーとチャンクは独立に用意する。
+const bodyLimit=16*1024*1024;
+const joinedBody=JSON.stringify({status:'joined',ledger:ledgerResponse});
+function chunkedReply(parts,headers,status=200){
+ let reads=0,cancelled=false;
+ const stream=new ReadableStream({
+  pull(controller){
+   if(reads===parts.length)controller.close();
+   else controller.enqueue(parts[reads++]);
+  },
+  cancel(){cancelled=true;}
+ },{highWaterMark:0});
+ return {response:new Response(stream,{status,headers}),reads:()=>reads,cancelled:()=>cancelled};
+}
+for(const [name,excess,length] of [
+ ['ちょうど16 MiB・Content-Lengthなし',0,null],
+ ['1バイト超過・Content-Lengthなし',1,null],
+ ['1バイト超過・宣言値が実際より小さい',1,'1']
+])test('accept成功JSONの実バイト上限:'+name,async()=>{
+ const first=Buffer.from(joinedBody);
+ const parts=[first,Buffer.alloc(bodyLimit-first.length,32)];
+ if(excess)parts.push(Buffer.from(' '),Buffer.from(' '));
+ const headers={'Content-Type':'application/json'};
+ if(length!==null)headers['Content-Length']=length;
+ const body=chunkedReply(parts,headers);
+ const p=await page({acceptReply:()=>body.response});
+ await p.click('accept');
+ if(excess){
+  assert.deepEqual(saved(p),currentPending);
+  assert.equal(body.cancelled(),true);
+  assert.equal(body.reads(),3); // 上限を超えるチャンク以降は読まない。
+  assert.equal(p.el('check').disabled,false);
+ }else{
+  assert.equal(p.storage.size,0);
+  assert.match(p.el('message').textContent,/Windows版/);
+ }
+});
+for(const [name,status,media,prefix] of [
+ ['業務Problem',503,'application/problem+json',JSON.stringify(problem('store_unavailable',503))],
+ ['非JSON境界',429,'text/html','<p>wait</p>']
+])test('拒否応答も本文上限を超えたら初回の結果不明を保持:'+name,async()=>{
+ const first=Buffer.from(prefix);
+ const body=chunkedReply([first,Buffer.alloc(bodyLimit-first.length+1,32),Buffer.from(' ')],{'Content-Type':media},status);
+ const p=await page({acceptReply:()=>body.response});
+ await p.click('accept');
+ assert.deepEqual(saved(p),currentPending);
+ assert.equal(body.cancelled(),true);
+ assert.equal(body.reads(),2);
+});
+for(const [name,headers] of [
+ ['宣言長が上限超過',{'Content-Length':String(bodyLimit+1)}],
+ ['圧縮指定',{'Content-Encoding':'gzip'}],
+ ['複数の符号化指定',{'Content-Encoding':'gzip, identity'}]
+])test('不正ヘッダーを本文読取前に拒否して取り消す:'+name,async()=>{
+ const body=chunkedReply([Buffer.from(joinedBody)],{'Content-Type':'application/json',...headers});
+ const p=await page({acceptReply:()=>body.response});
+ await p.click('accept');
+ assert.deepEqual(saved(p),currentPending);
+ assert.equal(body.reads(),0);
+ assert.equal(body.cancelled(),true);
+});
+test('本文なしの非圧縮境界429は確定拒否を維持',async()=>{
+ const p=await page({acceptReply:()=>new Response(null,{status:429,headers:{'Content-Encoding':'identity','Content-Length':'0'}})});
+ await p.click('accept');
+ assert.deepEqual(saved(p),{token});
+});
+
+// 実時間を延ばさず、各要求用のタイムアウトだけを発火させる。ページ寿命との合成は標準実装。
+function deadlines(){
+ const armed=[];
+ const signals={
+  any:parts=>AbortSignal.any(parts),
+  timeout(ms){
+   assert.equal(ms,10_000);
+   const limit=new AbortController();
+   armed.push(limit);
+   return limit.signal;
+  }
+ };
+ return {signals,armed};
+}
+for(const [name,target,pending,phase] of [
+ ['preview本文の期限では参加前のトークンだけ保持',previewPath,false,'body'],
+ ['acceptヘッダーの期限では送信済み結果を保持',acceptPath,false,'headers'],
+ ['accept本文の期限では送信済み結果を保持',acceptPath,false,'body'],
+ ['復旧の個別GETで本文の期限を過ぎても再送しない','/ledgers/'+ledger,true,'body'],
+ ['再試行acceptの本文期限で元記録を保持',acceptPath,true,'body']
+])test(name,async()=>{
+ const {signals,armed}=deadlines();
+ let requestSignal,deadline,readStarted=false,cancelled=false;
+ const p=await page({signals,pending,hash:pending?'':'#token='+token,checkReplies:[confirmed404],
+  intercept:(url,{signal})=>{
+   if(url!==target)return;
+   requestSignal=signal;
+   deadline=armed.at(-1);
+   if(phase==='headers')return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}));
+   return new Response(new ReadableStream({
+    pull(){readStarted=true;},
+    cancel(){cancelled=true;}
+   },{highWaterMark:0}),{headers:{'Content-Type':'application/json'}});
+  }});
+ const work=target===previewPath?null:p.click(pending?'check':'accept');
+ await flush();
+ assert.ok(requestSignal&&!requestSignal.aborted);
+ assert.ok(deadline);
+ assert.equal(readStarted,phase==='body');
+ // deadlineはfetch時点で開始し、本文を読み始めても新設しない。
+ assert.equal(armed.at(-1),deadline);
+ deadline.abort(new DOMException('deadline','TimeoutError'));
+ if(work)await work;
+ await flush();
+ assert.equal(requestSignal.aborted,true);
+ assert.equal(cancelled,phase==='body');
+ const action=target===previewPath?'preview':'check';
+ assert.equal(p.el(action).hidden,false);
+ assert.equal(p.el(action).disabled,false);
+ assert.deepEqual(saved(p),target===previewPath?{token}:currentPending);
+ assert.equal(requestUrls(p).filter(x=>x===acceptPath).length,target===acceptPath?1:0);
+});
+test('復旧の個別GETとacceptは独立した期限を持つ',async()=>{
+ const {signals,armed}=deadlines(),timers=[];
+ const p=await page({signals,hash:'',pending:true,checkReplies:[confirmed404],
+  intercept:(url,options)=>{
+   if(url==='/ledgers/'+ledger||url===acceptPath)timers.push({timer:armed.at(-1),signal:options.signal});
+   if(url===acceptPath){
+    assert.equal(timers.length,2);
+    timers[0].timer.abort();
+    assert.equal(timers[1].signal.aborted,false);
+   }
+  }});
+ await p.click('check');
+ assert.equal(timers.length,2);
+ assert.notEqual(timers[0].timer,timers[1].timer);
+ assert.equal(p.storage.size,0);
+});
+for(const pending of [false,true])test('acceptの本文途中で切断したら部分JSONを採用しない:'+pending,async()=>{
+ let start=true;
+ const p=await page({pending,hash:pending?'':'#token='+token,checkReplies:[confirmed404],acceptReply:()=>new Response(new ReadableStream({
+  pull(controller){
+   if(start){start=false;controller.enqueue(Buffer.from(joinedBody));}
+   else controller.error(new TypeError('connection closed'));
+  }
+ },{highWaterMark:0}),{headers:{'Content-Type':'application/json'}})});
+ await p.click(pending?'check':'accept');
+ assert.deepEqual(saved(p),currentPending);
+ assert.equal(p.el('check').hidden,false);
+ assert.equal(requestUrls(p).filter(x=>x===acceptPath).length,1);
+});
+
+test('旧acceptが本文待ちの間に新リンクへ移ると読取を中断し、旧期限でも新しい招待を変更しない',async()=>{
+ const {signals,armed}=deadlines();
+ let oldDeadline,cancelled=false;
+ const p=await page({signals,intercept:url=>{
+  if(url!==acceptPath)return;
+  oldDeadline=armed.at(-1);
+  return new Response(new ReadableStream({
+   start(controller){controller.enqueue(Buffer.from(joinedBody));},
+   cancel(){cancelled=true;}
+  }),{headers:{'Content-Type':'application/json'}});
+ }});
+ const old=p.click('accept');
+ await flush();
+ assert.deepEqual(saved(p),currentPending);
+ await p.link('#token='+nextToken);
+ await old;
+ assert.equal(cancelled,true);
+ const notice=p.el('message').textContent;
+ oldDeadline.abort(new DOMException('late deadline','TimeoutError'));
+ await flush();
+ assert.deepEqual(saved(p),{token:nextToken});
+ assert.equal(p.el('message').textContent,notice);
+ assert.equal(p.el('accept').hidden,false);
+ assert.equal(p.el('accept').disabled,false);
+ assert.equal(requestUrls(p).filter(x=>x===acceptPath).length,1);
 });

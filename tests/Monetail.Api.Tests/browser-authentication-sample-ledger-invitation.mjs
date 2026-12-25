@@ -79,9 +79,11 @@ export async function checkLedgerInvitation({ origin, displayName, command, sock
         await until("returned to account settings", () => evaluate("location.pathname === '/auth/login' && !location.search && !location.hash"));
 
         await preview();
-        const lost = await accept();
-        await lost({});
-        await until("unknown result offers explicit retry", () => evaluate(enabled("check")));
+        // 2回目はaccept応答を返さず、本物のブラウザー・タイマーで操作が復旧することを確認する。
+        await accept();
+        await until("timed-out join offers explicit retry", () => evaluate(enabled("check")), 20_000);
+        assert.ok(await evaluate("!!JSON.parse(" + stored + ")?.pending"));
+        assert.deepEqual(requests.map(r => r.path), expected);
         await evaluate("window.invitationDocument = true; window.addEventListener('pageshow', e => { window.invitationPersisted = e.persisted; }, { once: true })");
         const history = await command("Page.getNavigationHistory");
         const entry = history.entries[history.currentIndex].id;
@@ -96,7 +98,7 @@ export async function checkLedgerInvitation({ origin, displayName, command, sock
         await membership(ledger);
         await completed();
         assert.deepEqual(requests.map(r => r.path), expected);
-        console.log("Household invitation: real controls, 320 CSS px, light/dark, confirmation, explicit join and recovery; history returned " +
+        console.log("Household invitation: real controls, 320 CSS px, light/dark, confirmation, explicit join, request timeout and recovery; history returned " +
             (restored ? "via BFCache (pageshow.persisted = true)." : "as a fresh document (no BFCache)."));
     } finally {
         socket.removeEventListener("message", route);

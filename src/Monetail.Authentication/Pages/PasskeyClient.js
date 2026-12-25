@@ -38,7 +38,7 @@ function normalizeSavedText(value) {
 }
 
 // 匿名・ログイン後の本人に対応するCSRFトークンを、その操作直前に取得する。
-async function sendWithCsrf(path, body, method = "POST", idempotencyKey, { signal, beforeSend, readSuccess } = {}) {
+async function sendWithCsrf(path, body, method = "POST", idempotencyKey, { signal, beforeSend, readSuccess, sendRequest = fetch } = {}) {
     signal?.throwIfAborted();
     const csrfResponse = await fetch("/auth/csrf", { credentials: "same-origin", cache: "no-store", signal });
     const token = csrfResponse.status === 200
@@ -56,7 +56,7 @@ async function sendWithCsrf(path, body, method = "POST", idempotencyKey, { signa
     }
     signal?.throwIfAborted();
     beforeSend?.();
-    try { return await fetch(path, request); }
+    try { return await sendRequest(path, request); }
     catch {
         throw Object.assign(new Error("通信を完了できませんでした。"), { outcomeUnknown: true });
     }

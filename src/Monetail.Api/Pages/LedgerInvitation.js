@@ -17,6 +17,47 @@ const unavailableMessages = {
     invitation_revoked: "無効な招待です。",
     invitation_expired: "招待の期限が切れています。"
 };
+// DEC-398。制限は業務APIの1要求ごとに、応答ヘッダーだけでなく本文の読取完了まで適用する。
+async function fetchBusiness(path, options) {
+    const limit = 16 * 1024 * 1024;
+    const signal = AbortSignal.any([options.signal, AbortSignal.timeout(10_000)]);
+    const response = await fetch(path, { ...options, signal });
+    const reader = response.body?.getReader();
+    const cancel = () => { void reader?.cancel().catch(() => {}); };
+    signal.addEventListener("abort", cancel, { once: true });
+    try {
+        signal.throwIfAborted();
+        // Cookie経路は非圧縮。Fetchが公開しない展開前のバイト数は推定しない。
+        const encoding = response.headers.get("Content-Encoding");
+        const length = response.headers.get("Content-Length");
+        if ((encoding !== null && encoding.trim().toLowerCase() !== "identity") ||
+            (length !== null && /^\d+$/.test(length) && Number(length) > limit)) throw new Error();
+
+        let bytes = new Uint8Array(0), size = 0;
+        while (reader) {
+            const { done, value } = await reader.read();
+            signal.throwIfAborted();
+            if (done) break;
+            if (value.byteLength > limit - size) throw new Error();
+            const end = size + value.byteLength;
+            if (end > bytes.length) {
+                const next = new Uint8Array(Math.min(limit, Math.max(end, bytes.length * 2)));
+                next.set(bytes);
+                bytes = next;
+            }
+            bytes.set(value, size);
+            size = end;
+        }
+        // 後続のJSON・境界エラー識別には、読取が完了した上限内の本文だけを渡す。
+        return new Response(size ? bytes.subarray(0, size) : null, { status: response.status, headers: response.headers });
+    } catch (error) {
+        cancel();
+        throw error;
+    } finally {
+        signal.removeEventListener("abort", cancel);
+        reader?.releaseLock();
+    }
+}
 async function readJson(response, mediaType, problemStatus) {
     const contentType = response.headers?.get("Content-Type")?.trim() ?? "";
     const type = /^(application\/(?:problem\+)?json)(?:\s*;\s*charset\s*=\s*(?:utf-8|"utf-8"))?$/i.exec(contentType);
@@ -154,7 +195,7 @@ async function identify(signal) {
 
 async function previewForViewer(signal) {
     const response = await window.AuthPasskeys.sendWithCsrf("/ledger-invitations/preview",
-        { token: state.token }, "POST", undefined, { signal, readSuccess });
+        { token: state.token }, "POST", undefined, { signal, readSuccess, sendRequest: fetchBusiness });
     signal.throwIfAborted();
     if (response.status === 401) { redirectLogin(); return; }
     const code = await unavailable(response);
@@ -227,7 +268,7 @@ async function acceptRequest(signal, recovering) {
     let response;
     try {
         response = await window.AuthPasskeys.sendWithCsrf("/ledger-invitations/accept", { token: state.token },
-            "POST", undefined, { signal, readSuccess, beforeSend() {
+            "POST", undefined, { signal, readSuccess, sendRequest: fetchBusiness, beforeSend() {
                 signal.throwIfAborted();
                 if (!recovering) {
                     // CSRF取得後、実際のaccept送信直前にだけ記録する。記録不能なら送信しない。
@@ -291,7 +332,7 @@ async function accept(signal) {
 async function membership(signal) {
     if (!await identify(signal)) return;
     signal.throwIfAborted();
-    const response = await fetch("/ledgers/" + encodeURIComponent(canonicalUuid(state.pending.ledgerId)),
+    const response = await fetchBusiness("/ledgers/" + encodeURIComponent(canonicalUuid(state.pending.ledgerId)),
         { credentials: "same-origin", cache: "no-store", signal });
     signal.throwIfAborted();
     if (response.status === 401) { redirectLogin(); return; }
