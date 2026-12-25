@@ -453,7 +453,7 @@ public sealed partial class CategoryApiTests
         if (kind == "origin") client.DefaultRequestHeaders.Add("Sec-Fetch-Site", "cross-site");
         if (kind == "wrongOrigin") { client.DefaultRequestHeaders.Remove("Origin"); client.DefaultRequestHeaders.Add("Origin", "https://other.example.test"); }
         if (kind == "notMember") f.App.Database.Execute("DELETE FROM ledger_members"); var before = f.Snapshot();
-        await Send(client, "POST", f.Root, CreateInput(), status); Assert.Equal(before, f.Snapshot());
+        await Send(client, "POST", f.Root, CreateInput(), status, boundaryForbidden: status == 403); Assert.Equal(before, f.Snapshot());
     }
 
     [Fact]
@@ -511,7 +511,7 @@ public sealed partial class CategoryApiTests
     private static string Path(JsonElement row) => "/" + Id(row);
     private static string? Code(JsonElement response) => response.GetProperty("code").GetString();
     private static void AssertUuid(string value) { Assert.True(Guid.TryParseExact(value, "N", out _)); Assert.Equal('4', value[12]); }
-    private static async Task<JsonElement> Send(HttpClient client, string method, string path, object? input = null, int status = 200)
+    private static async Task<JsonElement> Send(HttpClient client, string method, string path, object? input = null, int status = 200, bool boundaryForbidden = false)
     {
         using var request = BusinessRequest.Create(method, path, input);
         using var response = await client.SendAsync(request); Assert.Equal((HttpStatusCode)status, response.StatusCode);
@@ -519,7 +519,16 @@ public sealed partial class CategoryApiTests
         var result = string.IsNullOrEmpty(body) ? default : JsonSerializer.Deserialize<JsonElement>(body);
         MasterConflictAssertions.AssertMediaIfMasterConflict(response, result);
         if (status == 404) NotFoundAssertions.AssertResponse(response, result);
-        if (status == 403) ForbiddenAssertions.AssertResponse(response, result);
+        if (status == 403)
+        {
+            if (boundaryForbidden)
+            {
+                Assert.Empty(body);
+                Assert.Null(response.Content.Headers.ContentType);
+            }
+            else
+                ForbiddenAssertions.AssertResponse(response, result);
+        }
         return result;
     }
     private sealed class Fixture : IAsyncDisposable
