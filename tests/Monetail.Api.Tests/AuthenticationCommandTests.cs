@@ -119,6 +119,45 @@ public partial class AuthenticationCommandTests
     }
 
     [Fact]
+    public async Task PreviousPlaintextLedgerInvitationSchemaIsRefusedWithoutChangingTheFile()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var client = app.Client();
+        await app.LoginWithCsrfAsync(client);
+        using var ledger = await client.PostBusinessAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "テスト" });
+        Assert.Equal(HttpStatusCode.Created, ledger.StatusCode);
+        var ledgerId = (await ledger.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("ledgerId").GetGuid();
+        var db = app.Database;
+        // 対象列とその一意索引だけが旧形式の、他は正規なDBを合成する。
+        var ddl = Assert.IsType<string>(db.Scalar("SELECT sql FROM sqlite_schema WHERE type='table' AND name='ledger_invitations'"));
+        var indexes = Assert.IsType<string>(db.Scalar("SELECT group_concat(sql,';') FROM sqlite_schema WHERE type='index' AND tbl_name='ledger_invitations'"));
+        Assert.Contains("\"token_hash\" BLOB NOT NULL", ddl);
+        var id = AuthDatabaseFixture.DbUuid(Guid.NewGuid());
+        db.Execute("DROP TABLE ledger_invitations;" + ddl.Replace("\"token_hash\" BLOB", "\"token\" TEXT", StringComparison.Ordinal) + ";" +
+            indexes.Replace("token_hash", "token", StringComparison.Ordinal));
+        db.Execute($"""
+            INSERT INTO ledger_invitations(id,ledger_id,token,created_by_auth_user_id,created_at_utc,expires_at_utc)
+                VALUES('{id}','{AuthDatabaseFixture.DbUuid(ledgerId)}','synthetic-old-invitation','{app.UserId}','2026-12-01','2026-12-08')
+            """);
+        db.Execute("PRAGMA wal_checkpoint(TRUNCATE)");
+        var before = db.Snapshot();
+        var file = await File.ReadAllBytesAsync(db.DatabasePath);
+
+        await using var restarted = app.NewFactory();
+        var error = Assert.Throws<InvalidOperationException>(() => restarted.CreateClient());
+        Assert.Contains("DB構造", error.Message);
+        Assert.Equal(before, db.Snapshot());
+        Assert.Equal(file, await File.ReadAllBytesAsync(db.DatabasePath));
+
+        var rejected = await RunAsync(db.ConnectionString, ["initialize-db"], origin: null);
+        Assert.Equal(1, rejected.ExitCode);
+        Assert.DoesNotContain("synthetic-old-invitation", rejected.Output);
+        Assert.Contains("DB構造", rejected.StandardError);
+        Assert.Equal(before, db.Snapshot());
+        Assert.Equal(file, await File.ReadAllBytesAsync(db.DatabasePath));
+    }
+
+    [Fact]
     public async Task InitializerRejectsWindowsDatabaseWithoutChangingSavedTotalsOrAnyOtherData()
     {
         using var fixture = new AuthDatabaseFixture(initializeWindowsDatabase: true);

@@ -150,26 +150,66 @@ public partial class App
                 "招待は別Windowやダイアログではなく右ペインの専用画面");
             Check(((LedgerInvitationRow)invitations.Items[0]).Invitation.CreatedAtUtc > ((LedgerInvitationRow)invitations.Items[1]).Invitation.CreatedAtUtc, "招待は新しい発行を上に表示");
             var newest = ((LedgerInvitationRow)invitations.Items[0]).Invitation;
-            await InvokeInvitationActionButton(invitations, newest.InvitationId, "コピー");
-            Check(await Clipboard.GetContent().GetTextAsync() == newest.Url, "既存招待URLを明示操作でクリップボードにコピー");
+            var replace = Find<Button>(root, "ReissueInvitationButton");
+            var cancel = Find<Button>(root, "CancelInvitationButton");
+            Check(invitations.SelectionMode == ListViewSelectionMode.Single && !replace.IsEnabled && !cancel.IsEnabled &&
+                !All(invitations).OfType<Button>().Any(button => Equals(button.Content, "コピー")), "未選択の一覧は再発行と取消が無効で、既存リンクをコピーできない");
             var inviteReads = server.InvitationReads;
             server.LoseCreation = true;
-            await InvokeAsync(() => Find<Button>(root, "IssueInvitationButton"));
+            invitations.SelectedIndex = 0;
+            await InvokeAsync(() => replace);
+            await Wait(() => ManagementDialogVisible(root, "InvitationReissueDialog"));
+            Check(server.CreatedCount == 0, "旧リンクの無効化は再発行を明示確定するまで開始しない");
+            await InvokeAsync(() => ParticipantDialogAction(root, "InvitationReissueDialog", true));
             await Wait(() => Find<TextBlock>(root, "InvitationRetryNotice").Visibility == Visibility.Visible);
             Check(invitations.Items.Count == 2 && server.InvitationReads == inviteReads, "招待発行の応答喪失は自動再取得せず再試行を案内");
             await InvokeAsync(() => Find<Button>(root, "IssueInvitationButton"));
-            await Wait(() => invitations.Items.Count == 3);
+            await Wait(() => server.CreateRequests.Count == 2 && Find<TextBlock>(root, "InvitationNotice").Text.Contains("必要に応じて再発行", StringComparison.Ordinal));
+            Check(invitations.Items.Count == 2 && invitations.SelectedItem is null &&
+                invitations.Items.Cast<LedgerInvitationRow>().All(row => row.Invitation.InvitationId != newest.InvitationId) &&
+                !ManagementDialogVisible(root, "InvitationUrlDialog") && server.ReplaceRequests.All(id => id == newest.InvitationId),
+                "同じ再発行の明示再試行は元の対象を保持し、200でURLを表示せず選択を解除");
             Check(server.CreateRequests.Count == 2 && server.CreateRequests[0] == server.CreateRequests[1] && server.CreatedCount == 1 && server.InvitationReads == inviteReads,
                 "応答喪失後の発行は同じ要求IDでリンクを重複作成せず応答一覧を使用");
-            await InvokeAsync(() => Find<Button>(root, "IssueInvitationButton")); await Wait(() => invitations.Items.Count == 4);
+            await InvokeAsync(() => Find<Button>(root, "IssueInvitationButton"));
+            await Wait(() => invitations.Items.Count == 3 && ManagementDialogVisible(root, "InvitationUrlDialog"));
             Check(server.CreateRequests[2] != server.CreateRequests[1], "次の新規招待発行は新しい要求ID");
             newest = ((LedgerInvitationRow)invitations.Items[0]).Invitation;
-            await InvokeInvitationActionButton(invitations, newest.InvitationId, "取消");
+            var urlDialog = Find<ContentDialog>(root, "InvitationUrlDialog");
+            Check(Equals(urlDialog.Content, ParticipantsServer.Url(newest.InvitationId)), "201だけに当該招待URLを表示");
+            await InvokeAsync(() => ParticipantDialogAction(root, "InvitationUrlDialog", true));
+            Check(await Clipboard.GetContent().GetTextAsync() == ParticipantsServer.Url(newest.InvitationId), "表示中の招待リンクだけを明示コピー");
+            await InvokeAsync(() => ParticipantDialogAction(root, "InvitationUrlDialog", false));
+            await Wait(() => ManagementDialogClosed(root, "InvitationUrlDialog") && urlDialog.Content is null);
+            invitations.SelectedIndex = 0;
+            await InvokeAsync(() => cancel);
             await Wait(() => Find<StackPanel>(root, "InvitationCancelContent").Visibility == Visibility.Visible); await Settle();
             Check(server.CancelCount == 0, "招待取消は確認するまでAPIを呼ばない");
             await InvokeAsync(() => ParticipantDialogAction(root, "InvitationCancelDialog", true));
             await Wait(() => !ManagementDialogVisible(root, "InvitationCancelDialog"));
-            Check(invitations.Items.Count == 3 && server.CancelCount == 1 && server.InvitationReads == inviteReads, "招待取消は成功応答の一覧を反映");
+            Check(invitations.Items.Count == 2 && server.CancelCount == 1 && server.InvitationReads == inviteReads, "招待取消は成功応答の一覧を反映");
+            invitations.SelectedIndex = 0;
+            var missingId = ((LedgerInvitationRow)invitations.SelectedItem).Invitation.InvitationId;
+            var remainingId = ((LedgerInvitationRow)invitations.Items[1]).Invitation.InvitationId;
+            await InvokeAsync(() => cancel);
+            await Wait(() => ManagementDialogVisible(root, "InvitationCancelDialog"));
+            // 確認を開いた後、別の管理者が同じ招待を取り消す。
+            server.RemoveInvitation(missingId);
+            var beforeMissingCancel = fixture.Requests.Count;
+            var cancelCount = server.CancelCount;
+            await InvokeAsync(() => ParticipantDialogAction(root, "InvitationCancelDialog", true));
+            await Wait(() => ManagementDialogClosed(root, "InvitationCancelDialog") &&
+                InvokeTargetReady(Find<Button>(root, "IssueInvitationButton")));
+            var invitationPath = fixture.LedgerDetailsPath + "/invitations";
+            Check(fixture.Requests.Skip(beforeMissingCancel).Where(path => path == fixture.LedgerDetailsPath ||
+                    path.StartsWith(invitationPath, StringComparison.Ordinal)).SequenceEqual(
+                    [$"{invitationPath}/{missingId:D}", fixture.LedgerDetailsPath, invitationPath]),
+                "取消404は対象へのDELETE、Adminの権限確認GET、有効な招待の一覧GETの順で処理する");
+            Check(invitations.Items.Count == 1 && ((LedgerInvitationRow)invitations.Items[0]).Invitation.InvitationId == remainingId &&
+                invitations.SelectedItem is null && !cancel.IsEnabled && !replace.IsEnabled &&
+                Find<TextBlock>(root, "InvitationNotice").Text.Contains("取消対象", StringComparison.Ordinal) &&
+                server.CancelCount == cancelCount + 1,
+                "取消対象不在は残る招待の一覧に更新し、選択を解除して対象を取り消し直さない");
             await CheckInvitationRecoveryAndLeave(root, fixture, server, invitations);
         }
         // 権限拒否は再取得せず、閉じた後の参加者管理への入口を隠す。
@@ -273,7 +313,7 @@ public partial class App
             Find<TextBlock>(root, "InvitationNotice").Text.Contains("元の発行結果は未確認", StringComparison.Ordinal),
             "Adminの再確認後は元の招待発行を再送せず、結果未確認のまま終了して一覧を取得する");
         Check(invitations.Items.Count == invitationCount && !issue.IsEnabled && server.InvitationReads == reads + 1 &&
-            All(invitations).OfType<Button>().Any(button => Equals(button.Content, "取消") && !button.IsEnabled),
+            !Find<Button>(root, "CancelInvitationButton").IsEnabled,
             "招待一覧再取得失敗は既存一覧を保持し、発行と取消を停止する");
         server.RejectInvitationReplay = server.FailInvitationRead = false;
         await InvokeAsync(() => retry);
@@ -319,7 +359,9 @@ public partial class App
         await Wait(() => Find<Grid>(root, "InvitationsContent").Visibility == Visibility.Visible);
         var reopenedIssue = Find<Button>(root, "IssueInvitationButton");
         await InvokeAsync(() => reopenedIssue);
-        await Wait(() => server.CreateRequests.Count == writes + 2 && InvokeTargetReady(reopenedIssue));
+        await Wait(() => server.CreateRequests.Count == writes + 2 && ManagementDialogVisible(root, "InvitationUrlDialog"));
+        await InvokeAsync(() => ParticipantDialogAction(root, "InvitationUrlDialog", false));
+        await Wait(() => ManagementDialogClosed(root, "InvitationUrlDialog"));
         Check(server.CreateRequests[^1] != abandoned, "再入場後の発行は破棄した要求IDを使わない");
     }
 
@@ -389,8 +431,8 @@ public partial class App
             var page = (Monetail.WinUI.Views.Management.ParticipantsPage)ManagementFeature(root)!;
             var draft = page.ViewModel.InvitationDraft;
             var invitations = Find<ListView>(root, "InvitationsList");
-            var invitation = ((LedgerInvitationRow)invitations.Items[0]).Invitation;
-            await InvokeInvitationActionButton(invitations, invitation.InvitationId, "取消");
+            invitations.SelectedIndex = 0;
+            await InvokeAsync(() => Find<Button>(root, "CancelInvitationButton"));
             await Wait(() => ManagementDialogVisible(root, "InvitationCancelDialog"));
             fixture.RejectSession = true;
             await InvokeAsync(() => ParticipantDialogAction(root, "InvitationCancelDialog", true));
@@ -405,6 +447,9 @@ public partial class App
                 "未完了発行を保持した取消中の401は、取消確認だけ解放して発行・取消を自動実行しない");
             await InvokeAsync(() => Find<Button>(root, "IssueInvitationButton")); await Wait(() => server.CreatedCount == 1);
             Check(server.CreateRequests.Single() == original, "招待発行の認証復帰でも同じrequestIdを再使用");
+            await Wait(() => ManagementDialogVisible(root, "InvitationUrlDialog"));
+            await InvokeAsync(() => ParticipantDialogAction(root, "InvitationUrlDialog", false));
+            await Wait(() => ManagementDialogClosed(root, "InvitationUrlDialog"));
         }
     }
     private static bool ParticipantEditorClosed(FrameworkElement root) => ManagementDialogClosed(root, "ParticipantDialog");
@@ -425,13 +470,6 @@ public partial class App
     }
     private static Button ParticipantActionButton(ListView list, Guid accountId, string label) =>
         All(list).OfType<Button>().First(button => button.Tag is MemberInfo member && member.AccountId == accountId && Equals(button.Content, label));
-    private static async Task InvokeInvitationActionButton(ListView list, Guid id, string label)
-    {
-        list.ScrollIntoView(list.Items.Cast<LedgerInvitationRow>().First(row => row.Invitation.InvitationId == id));
-        await Wait(() => All(list).OfType<Button>().Any(button => (button.CommandParameter ?? button.Tag) is LedgerInvitationInfo invite && invite.InvitationId == id && Equals(button.Content, label) && InvokeTargetReady(button)));
-        await InvokeAsync(() => All(list).OfType<Button>().First(button => (button.CommandParameter ?? button.Tag) is LedgerInvitationInfo invite && invite.InvitationId == id && Equals(button.Content, label) && InvokeTargetReady(button)));
-    }
-
     private sealed class ParticipantsServer
     {
         internal readonly Guid Account;
@@ -450,6 +488,7 @@ public partial class App
         internal string? ReplayStateProblem;
         internal Guid LastRevision;
         internal readonly List<Guid> CreateRequests = [];
+        internal readonly List<Guid?> ReplaceRequests = [];
         private readonly Dictionary<Guid, LedgerInvitationInfo> results = [];
         private readonly List<LedgerInvitationInfo> invitations = [];
         internal ParticipantsServer(Guid account)
@@ -480,9 +519,12 @@ public partial class App
                     .. (joined?.PersonId is Guid added ? new[] { new PersonInfo(added, "新しい人物", null, null, Guid.NewGuid()) } : [])],
                 OwnPersonId, Deny ? LedgerRole.Viewer : LedgerRole.Admin, Guid.NewGuid())));
         }
+        internal bool RemoveInvitation(Guid id) => invitations.RemoveAll(invite => invite.InvitationId == id) == 1;
         internal Guid? OwnPersonId => Deny ? null : own.PersonId;
         private MembersInfo Members => new(excluded ? [own] : joined is { } extra ? [own, extra, Other] : [own, Other]);
-        private static LedgerInvitationInfo NewInvitation(DateTimeOffset created) => new(Guid.NewGuid(), SyntheticConnection.Endpoint.Value + "ledger-invitation#token=" + new string('S', 43), created, created.AddDays(7));
+        private static LedgerInvitationInfo NewInvitation(DateTimeOffset created) => new(Guid.NewGuid(), created, created.AddDays(7));
+        internal static string Url(Guid id) => SyntheticConnection.Endpoint.Value + "ledger-invitation#token=" +
+            Convert.ToBase64String(id.ToByteArray().Concat(id.ToByteArray()).ToArray()).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         internal async Task<HttpResponseMessage> HandleAsync(HttpRequestMessage request, CancellationToken token)
         {
             var path = request.RequestUri!.AbsolutePath;
@@ -558,7 +600,10 @@ public partial class App
             if (request.Method == HttpMethod.Post)
             {
                 using var body = JsonDocument.Parse(await WriteRequestCapture.ReadReplayBodyAsync(request, token));
-                var id = body.RootElement.GetProperty("requestId").GetGuid(); CreateRequests.Add(id);
+                var id = body.RootElement.GetProperty("requestId").GetGuid();
+                CreateRequests.Add(id);
+                Guid? replaced = body.RootElement.TryGetProperty("replaceInvitationId", out var old) ? old.GetGuid() : null;
+                ReplaceRequests.Add(replaced);
                 if (RejectInvitationReplay && results.ContainsKey(id))
                     return NotFoundProblem();
                 if (ReplayStateProblem is { } state && results.TryGetValue(id, out var inactive))
@@ -573,12 +618,24 @@ public partial class App
                         }, mediaType: new("application/problem+json"))
                     };
                 }
-                if (!results.TryGetValue(id, out var created)) { created = NewInvitation(DateTimeOffset.UtcNow); results.Add(id, created); invitations.Add(created); CreatedCount++; }
+                var replay = results.TryGetValue(id, out var created);
+                if (!replay)
+                {
+                    if (replaced.HasValue && invitations.RemoveAll(invitation => invitation.InvitationId == replaced) != 1)
+                        throw new InvalidOperationException("再発行対象が見つかりません。");
+                    created = NewInvitation(DateTimeOffset.UtcNow);
+                    results.Add(id, created);
+                    invitations.Add(created);
+                    CreatedCount++;
+                }
                 if (LoseCreation) { LoseCreation = false; return new(HttpStatusCode.ServiceUnavailable); }
-                return Json(new { invitation = created, invitations = invitations.ToArray() });
+                var issuedId = created!.InvitationId;
+                return Json(new { invitationId = issuedId, url = replay ? null : Url(issuedId), invitations = invitations.ToArray() },
+                    replay ? HttpStatusCode.OK : HttpStatusCode.Created);
             }
-            var inviteId = Guid.Parse(path.Split('/').Last()); invitations.RemoveAll(invite => invite.InvitationId == inviteId); CancelCount++;
-            return Json(new LedgerInvitationsInfo(invitations.ToArray()));
+            var inviteId = Guid.Parse(path.Split('/').Last());
+            CancelCount++;
+            return RemoveInvitation(inviteId) ? Json(new LedgerInvitationsInfo(invitations.ToArray())) : NotFoundProblem();
         }
         private static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value, options: BusinessJson) };
     }

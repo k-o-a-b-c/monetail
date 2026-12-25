@@ -1,13 +1,11 @@
 using Monetail.Domain.Ledgers;
-using System.Security.Cryptography;
-using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;
 using Monetail.Api.Features.Monetail.Operations;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
-public sealed record InvitationInfo(Guid InvitationId, string Url, DateTime CreatedAtUtc, DateTime ExpiresAtUtc);
+public sealed record InvitationInfo(Guid InvitationId, DateTime CreatedAtUtc, DateTime ExpiresAtUtc);
 public sealed record InvitationsResponse(InvitationInfo[] Invitations);
 public sealed record InvitationPreview(string Status, Guid LedgerId, string LedgerName, DateTime ExpiresAtUtc);
 
@@ -17,48 +15,63 @@ public sealed partial class LedgerManagementService
         InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ =>
         {
             LedgerPayload.RequireEmptyQuery(unexpectedQueryName);
-            return await InvitationsAsync(id, token);
+            return await InvitationsAsync(id, Now, token);
         }, token);
 
-    private InvitationInfo Invitation(LedgerInvitation row) => new(row.Id,
-        settings.Origin.GetLeftPart(UriPartial.Authority) + "/ledger-invitation#token=" + row.Token,
-        row.CreatedAtUtc, row.ExpiresAtUtc);
-
-    private async Task<InvitationsResponse> InvitationsAsync(Guid id, CancellationToken token)
+    private async Task<InvitationsResponse> InvitationsAsync(Guid id, DateTime now, CancellationToken token)
     {
-        var now = Now;
-        var rows = await context.Set<LedgerInvitation>().AsNoTracking().Where(row => row.LedgerId == id &&
+        var invitations = await context.Set<LedgerInvitation>().AsNoTracking().Where(row => row.LedgerId == id &&
             row.UsedAtUtc == null && row.RevokedAtUtc == null && row.ExpiresAtUtc > now)
-            .OrderBy(row => row.CreatedAtUtc).ThenBy(row => row.Id).ToArrayAsync(token);
-        return new(rows.Select(Invitation).ToArray());
+            .OrderBy(row => row.CreatedAtUtc).ThenBy(row => row.Id)
+            .Select(row => new InvitationInfo(row.Id, row.CreatedAtUtc, row.ExpiresAtUtc)).ToArrayAsync(token);
+        return new(invitations);
     }
 
-    internal Task<object> CreateInvitationAsync(Guid id, BusinessRequestId requestKey, CurrentSession actor, CancellationToken token) =>
+    internal Task<object> CreateInvitationAsync(Guid id, Guid? replaceId, BusinessRequestId requestKey, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ =>
         {
             var requestId = requestKey.Require();
-            var hash = OperationRequest.Hash(id.ToString("N"));
+            // 新規発行の既存の同一性を保ち、再発行は元の招待も区別する。
+            var hash = replaceId is Guid originalId ? OperationRequest.Hash(id.ToString("N"), originalId.ToString("N"))
+                : OperationRequest.Hash(id.ToString("N"));
             var previous = await PreviousAsync(requestId, "ledger-invitation.create", hash, actor, token);
-            LedgerInvitation invite;
+            Guid invitationId;
+            DateTime now;
+            string? url = null;
             if (previous is not null)
             {
-                invite = await context.Set<LedgerInvitation>().AsNoTracking().SingleOrDefaultAsync(
+                var result = await context.Set<LedgerInvitation>().AsNoTracking().SingleOrDefaultAsync(
                     row => row.Id == previous.ResultId && row.LedgerId == id, token) ?? throw Missing();
-                InvitationActive(invite);
+                now = Now;
+                InvitationActive(result, now);
+                invitationId = result.Id;
             }
             else
             {
-                var now = Now;
-                invite = new LedgerInvitation
+                var original = replaceId is Guid target
+                    ? await context.Set<LedgerInvitation>().SingleOrDefaultAsync(row => row.Id == target && row.LedgerId == id, token)
+                        ?? throw Missing()
+                    : null;
+                now = Now;
+                if (original is not null)
                 {
-                    Id = Version(), LedgerId = id, Token = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32)),
+                    InvitationActive(original, now);
+                    original.RevokedAtUtc = now;
+                }
+                var rawToken = InvitationToken.Create();
+                invitationId = Version();
+                context.Add(new LedgerInvitation
+                {
+                    Id = invitationId, LedgerId = id, TokenHash = InvitationToken.Hash(rawToken),
                     CreatedByAuthUserId = actor.AuthUserId, CreatedAtUtc = now, ExpiresAtUtc = now.AddDays(7)
-                };
-                context.Add(invite);
-                Record(requestId, "ledger-invitation.create", hash, invite.Id, actor);
+                });
+                Record(requestId, "ledger-invitation.create", hash, invitationId, actor);
                 await context.SaveChangesAsync(token);
+                url = settings.Origin.GetLeftPart(UriPartial.Authority) + "/ledger-invitation#token=" + rawToken;
             }
-            return new LedgerCreatedBody(new { invitation = Invitation(invite), invitations = (await InvitationsAsync(id, token)).Invitations }, previous is not null);
+
+            var list = await InvitationsAsync(id, now, token);
+            return new LedgerCreatedBody(new { list.Invitations, invitationId, url }, previous is not null);
         }, token);
 
     public Task<object> RevokeInvitationAsync(Guid id, Guid invitationId, string? unexpectedQueryName, CurrentSession actor, CancellationToken token) =>
@@ -72,7 +85,7 @@ public sealed partial class LedgerManagementService
                 invite.RevokedAtUtc = Now;
                 await context.SaveChangesAsync(token);
             }
-            return await InvitationsAsync(id, token);
+            return await InvitationsAsync(id, Now, token);
         }, token);
 
     public async Task<object> PreviewInvitationAsync(string value, CurrentSession actor, CancellationToken token)
@@ -80,7 +93,7 @@ public sealed partial class LedgerManagementService
         await using var transaction = await context.Database.BeginTransactionAsync(token);
         await RequireLoginAsync(actor, token);
         var invite = await FindInvitationAsync(value, token);
-        InvitationActive(invite);
+        InvitationActive(invite, Now);
         var member = await context.Set<LedgerMember>().AnyAsync(row => row.LedgerId == invite.LedgerId && row.AuthUserId == actor.AuthUserId, token);
         var ledger = await context.Set<Ledger>().AsNoTracking().SingleAsync(row => row.Id == invite.LedgerId, token);
         await RequireLoginAsync(actor, token);
@@ -93,7 +106,7 @@ public sealed partial class LedgerManagementService
         await using var transaction = await context.Database.BeginTransactionAsync(token);
         await RequireLoginAsync(actor, token);
         var invite = await FindInvitationAsync(value, token);
-        InvitationActive(invite);
+        InvitationActive(invite, Now);
         var accountId = actor.AuthUserId;
         if (await context.Set<LedgerMember>().AnyAsync(row => row.LedgerId == invite.LedgerId && row.AuthUserId == accountId, token))
         {
@@ -125,13 +138,14 @@ public sealed partial class LedgerManagementService
 
     private async Task<LedgerInvitation> FindInvitationAsync(string value, CancellationToken token)
     {
-        var invite = await context.Set<LedgerInvitation>().SingleOrDefaultAsync(row => row.Token == value, token);
+        var hash = InvitationToken.Hash(value);
+        var invite = await context.Set<LedgerInvitation>().SingleOrDefaultAsync(row => row.TokenHash == hash, token);
         return invite ?? throw new LedgerApiFault(404, "invitation_invalid", "無効な招待です。");
     }
-    private void InvitationActive(LedgerInvitation invite)
+    private static void InvitationActive(LedgerInvitation invite, DateTime now)
     {
         if (invite.UsedAtUtc is not null) throw new LedgerApiFault(409, "invitation_used", "この招待リンクは使用済みです。");
         if (invite.RevokedAtUtc is not null) throw new LedgerApiFault(409, "invitation_revoked", "無効な招待です。");
-        if (invite.ExpiresAtUtc <= Now) throw new LedgerApiFault(409, "invitation_expired", "招待の期限が切れています。");
+        if (invite.ExpiresAtUtc <= now) throw new LedgerApiFault(409, "invitation_expired", "招待の期限が切れています。");
     }
 }

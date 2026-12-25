@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Data.Common;
 using Microsoft.Data.Sqlite;
@@ -855,7 +856,7 @@ public sealed class LedgerManagementTests
         using var guest = await LoginAsync(app, await app.AddAccountAsync());
         using var anonymous = app.Client();
         var collection = $"/ledgers/{await LedgerAsync(owner)}/invitations";
-        var issued = (await Call(owner, "POST", collection, new { requestId = Guid.NewGuid() }, HttpStatusCode.Created)).GetProperty("invitation");
+        var issued = await Call(owner, "POST", collection, new { requestId = Guid.NewGuid() }, HttpStatusCode.Created);
         var cancel = $"{collection}/{issued.GetProperty("invitationId").GetGuid()}";
         var token = InviteToken(issued);
         var input = new { token };
@@ -909,8 +910,7 @@ public sealed class LedgerManagementTests
         var guestAccount = await app.AddAccountAsync();
         using var guest = await LoginAsync(app, guestAccount);
         var other = await LedgerAsync(guest);
-        var foreign = (await Call(guest, "POST", $"/ledgers/{other}/invitations", new { requestId = Guid.NewGuid() }, HttpStatusCode.Created))
-            .GetProperty("invitation").GetProperty("invitationId").GetGuid();
+        var foreign = (await Call(guest, "POST", $"/ledgers/{other}/invitations", new { requestId = Guid.NewGuid() }, HttpStatusCode.Created)).GetProperty("invitationId").GetGuid();
         var missing = Guid.NewGuid();
         var before = app.Database.Snapshot();
         foreach (var target in new[] { missing, foreign })
@@ -943,7 +943,8 @@ public sealed class LedgerManagementTests
         await Call(owner, "POST", $"/ledgers/{ledgerId}/invitations", new { requestId = Guid.NewGuid() }, HttpStatusCode.Created);
         // 大小文字・前後空白を変換しないことを固定のテストデータで検証する。
         var activeToken = "Aa" + new string('b', 41);
-        app.Database.Execute($"UPDATE ledger_invitations SET token='{activeToken}'");
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(activeToken));
+        app.Database.Execute($"UPDATE ledger_invitations SET token_hash=X'{Convert.ToHexString(hash)}'");
         using var guest = await LoginAsync(app, await app.AddAccountAsync());
         var before = app.Database.Snapshot(app.Database.Tables());
         var path = "/ledger-invitations/" + operation;
@@ -977,13 +978,20 @@ public sealed class LedgerManagementTests
         var id = await LedgerAsync(owner);
         var requestId = Guid.NewGuid();
         var issued = await Call(owner, "POST", $"/ledgers/{id}/invitations", new { requestId }, HttpStatusCode.Created);
-        var invite = issued.GetProperty("invitation");
-        var value = InviteToken(invite);
-        Assert.Equal(invite.GetProperty("invitationId").GetGuid().ToString("D"), invite.GetProperty("invitationId").GetString());
-        Assert.Equal(invite.GetRawText(), issued.GetProperty("invitations")[0].GetRawText());
+        var value = InviteToken(issued);
+        var newId = issued.GetProperty("invitationId").GetGuid();
+        Assert.Equal(newId.ToString("D"), issued.GetProperty("invitationId").GetString());
+        Assert.Equal(LoginTestApp.Origin + "/ledger-invitation#token=" + value, issued.GetProperty("url").GetString());
+        Assert.Matches("^[A-Za-z0-9_-]{43}$", value);
+        Assert.Equal(32, Microsoft.AspNetCore.WebUtilities.WebEncoders.Base64UrlDecode(value).Length);
+        AssertInvitationRows(issued, newId);
         var replay = await Call(owner, "POST", $"/ledgers/{id}/invitations", new { requestId });
-        Assert.Equal(invite.GetProperty("url").GetString(), replay.GetProperty("invitation").GetProperty("url").GetString());
-        Assert.Equal(value, app.Database.Scalar("SELECT token FROM ledger_invitations"));
+        Assert.Equal(newId, replay.GetProperty("invitationId").GetGuid());
+        Assert.Equal(JsonValueKind.Null, replay.GetProperty("url").ValueKind);
+        AssertInvitationRows(replay, newId);
+        Assert.DoesNotContain(value, replay.GetRawText());
+        Assert.Equal(SHA256.HashData(Encoding.UTF8.GetBytes(value)), Assert.IsType<byte[]>(app.Database.Scalar("SELECT token_hash FROM ledger_invitations")));
+        Assert.DoesNotContain(value, app.Database.Snapshot());
         var before = app.Database.Snapshot(app.Database.Tables());
         var ownPreview = await Call(owner, "POST", "/ledger-invitations/preview", new { token = value });
         Assert.Equal("already_member", ownPreview.GetProperty("status").GetString());
@@ -1004,16 +1012,251 @@ public sealed class LedgerManagementTests
         Assert.Equal(JsonValueKind.Null, joined.GetProperty("ledger").GetProperty("myPersonId").ValueKind);
         Assert.Equal(DbUuid(id), app.Database.Scalar($"SELECT last_opened_ledger_id FROM ledger_navigation WHERE auth_user_id='{account.UserId}'"));
         var afterJoin = app.Database.Snapshot(app.Database.Tables());
-        await AssertInactiveInvitationAsync(owner, guest, id, requestId, value, "invitation_used");
+        await AssertInactiveInvitationAsync(owner, guest, id, requestId, newId, value, "invitation_used");
         Assert.Equal(afterJoin, app.Database.Snapshot(app.Database.Tables()));
         var member = Member(await Call(owner, "GET", $"/ledgers/{id}/members"), account.UserId);
         await Call(owner, "DELETE", $"/ledgers/{id}/members/{account.UserId}", new { revision = Revision(member) });
         await Call(guest, "GET", $"/ledgers/{id}/people", expected: HttpStatusCode.NotFound);
         await Call(guest, "POST", "/ledger-invitations/accept", new { token = value }, HttpStatusCode.Conflict);
         var next = await Call(owner, "POST", $"/ledgers/{id}/invitations", new { requestId = Guid.NewGuid() }, HttpStatusCode.Created);
-        await Call(guest, "POST", "/ledger-invitations/accept", new { token = InviteToken(next.GetProperty("invitation")) });
+        await Call(guest, "POST", "/ledger-invitations/accept", new { token = InviteToken(next) });
         Assert.Equal("Viewer", app.Database.Scalar($"SELECT role FROM ledger_members WHERE auth_user_id='{account.UserId}'"));
         Assert.Null(app.Database.Scalar($"SELECT person_id FROM ledger_members WHERE auth_user_id='{account.UserId}'") as string);
+    }
+
+    [Fact]
+    public async Task InvitationReplacementReturnsOnlyTheNewLinkAndReplaysTheCurrentList()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var owner = await LoginAsync(app);
+        var route = $"/ledgers/{await LedgerAsync(owner)}/invitations";
+        var issueKey = Guid.NewGuid();
+        var original = await Call(owner, "POST", route, new { requestId = issueKey }, HttpStatusCode.Created);
+        var oldId = original.GetProperty("invitationId").GetGuid();
+        var oldToken = InviteToken(original);
+        var other = await Call(owner, "POST", route, new { requestId = Guid.NewGuid() }, HttpStatusCode.Created);
+        var otherId = other.GetProperty("invitationId").GetGuid();
+        var privateTables = app.Database.Tables().Except(new[] { "ledger_invitations", "operation_requests" }).ToArray();
+        var protectedRows = app.Database.Snapshot(privateTables);
+
+        app.Time.Advance(TimeSpan.FromSeconds(1));
+        var requestId = Guid.NewGuid();
+        var replacement = await Call(owner, "POST", route, new { requestId, replaceInvitationId = oldId }, HttpStatusCode.Created);
+        var newId = replacement.GetProperty("invitationId").GetGuid();
+        var newToken = InviteToken(replacement);
+        Assert.NotEqual(oldId, newId);
+        Assert.NotEqual(oldToken, newToken);
+        Assert.DoesNotContain(oldToken, replacement.GetRawText());
+        AssertInvitationRows(replacement, otherId, newId);
+        Assert.Equal(protectedRows, app.Database.Snapshot(privateTables));
+        using var revoked = await owner.PostBusinessAsync("/ledger-invitations/preview", new { token = oldToken });
+        await AssertInvitationStateAsync(revoked, "invitation_revoked", oldToken);
+        Assert.Equal("already_member", (await Call(owner, "POST", "/ledger-invitations/preview", new { token = newToken })).GetProperty("status").GetString());
+        var current = await Call(owner, "DELETE", $"{route}/{otherId}");
+        AssertInvitationRows(current, newId);
+        var listed = await Call(owner, "GET", route);
+        Assert.Equal(current.GetRawText(), listed.GetRawText());
+
+        var before = app.Database.Snapshot();
+        var replay = await Call(owner, "POST", route, new { requestId, replaceInvitationId = oldId.ToString("D").ToUpperInvariant() });
+        Assert.Equal(newId, replay.GetProperty("invitationId").GetGuid());
+        Assert.Equal(JsonValueKind.Null, replay.GetProperty("url").ValueKind);
+        AssertInvitationRows(replay, newId);
+        Assert.DoesNotContain(newToken, replay.GetRawText());
+        Assert.DoesNotContain(oldToken, replay.GetRawText());
+        foreach (var different in new object[]
+        {
+            new { requestId }, new { requestId, replaceInvitationId = otherId }, new { requestId = issueKey, replaceInvitationId = oldId }
+        })
+            Assert.Equal(BusinessRequest.ConflictType, (await Call(owner, "POST", route, different, (HttpStatusCode)422)).GetProperty("type").GetString());
+        Assert.Equal(before, app.Database.Snapshot());
+    }
+
+    [Fact]
+    public async Task InvitationReplayAndItsActiveListUseTheSameExpiryBoundary()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var owner = await LoginAsync(app);
+        var route = $"/ledgers/{await LedgerAsync(owner)}/invitations";
+        var body = new { requestId = Guid.NewGuid() };
+        var issued = await Call(owner, "POST", route, body, HttpStatusCode.Created);
+        var expiry = issued.GetProperty("invitations")[0].GetProperty("expiresAtUtc").GetDateTimeOffset();
+        var clock = new InvitationExpiryClock(expiry);
+        // 業務判定の時計だけを進め、ログインセッションやHTTPの時計とは分離する。
+        await using var factory = app.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.AddScoped(provider => ActivatorUtilities.CreateInstance<LedgerManagementService>(provider, clock))));
+        using var retry = app.Client(factory);
+        await app.LoginWithCsrfAsync(retry);
+        var before = app.Database.Snapshot();
+        var replay = await Call(retry, "POST", route, body);
+        Assert.Equal(JsonValueKind.Null, replay.GetProperty("url").ValueKind);
+        AssertInvitationRows(replay, issued.GetProperty("invitationId").GetGuid());
+        using var expired = await retry.PostBusinessAsync(route, body);
+        await AssertInvitationStateAsync(expired, "invitation_expired", InviteToken(issued));
+        Assert.Equal(before, app.Database.Snapshot());
+    }
+
+    private sealed class InvitationExpiryClock(DateTimeOffset expiry) : TimeProvider
+    {
+        private int reads;
+        public override DateTimeOffset GetUtcNow() => Interlocked.Increment(ref reads) == 1 ? expiry.AddTicks(-1) : expiry;
+    }
+
+    [Theory]
+    [InlineData("ledger_invitations", "INSERT")]
+    [InlineData("ledger_invitations", "UPDATE")]
+    [InlineData("operation_requests", "INSERT")]
+    public async Task ReplacementFailureDoesNotRevokeTheOriginalOrRecordANewSuccess(string table, string operation)
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var owner = await LoginAsync(app);
+        var route = $"/ledgers/{await LedgerAsync(owner)}/invitations";
+        var original = await Call(owner, "POST", route, new { requestId = Guid.NewGuid() }, HttpStatusCode.Created);
+        var body = new { requestId = Guid.NewGuid(), replaceInvitationId = original.GetProperty("invitationId").GetGuid() };
+        app.Database.Execute($"CREATE TRIGGER fail_replace BEFORE {operation} ON {table} BEGIN SELECT RAISE(ABORT,'synthetic-replacement'); END");
+        var before = app.Database.Snapshot();
+        StoreProblemAssertions.AssertBody(await Call(owner, "POST", route, body, HttpStatusCode.ServiceUnavailable));
+        Assert.Equal(before, app.Database.Snapshot());
+        var preview = await Call(owner, "POST", "/ledger-invitations/preview", new { token = InviteToken(original) });
+        Assert.Equal("already_member", preview.GetProperty("status").GetString());
+        app.Database.Execute("DROP TRIGGER fail_replace");
+        var result = await Call(owner, "POST", route, body, HttpStatusCode.Created);
+        AssertInvitationRows(result, result.GetProperty("invitationId").GetGuid());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConcurrentReplacementsCanOnlyInvalidateTheOriginalOnce(bool sameRequest)
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var owner = await LoginAsync(app);
+        var route = $"/ledgers/{await LedgerAsync(owner)}/invitations";
+        var original = await Call(owner, "POST", route, new { requestId = Guid.NewGuid() }, HttpStatusCode.Created);
+        var replaceInvitationId = original.GetProperty("invitationId").GetGuid();
+        var key = Guid.NewGuid();
+        var requests = new[] { key, sameRequest ? key : Guid.NewGuid() };
+        var responses = await Task.WhenAll(requests.Select(requestId => owner.PostBusinessAsync(route, new { requestId, replaceInvitationId })));
+        try
+        {
+            var success = Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Created);
+            var body = await success.Content.ReadFromJsonAsync<JsonElement>();
+            var newId = body.GetProperty("invitationId").GetGuid();
+            Assert.NotEqual(replaceInvitationId, newId);
+            Assert.Matches("^[A-Za-z0-9_-]{43}$", InviteToken(body));
+            AssertInvitationRows(body, newId);
+            if (sameRequest)
+            {
+                var repeated = Assert.Single(responses, r => r.StatusCode == HttpStatusCode.OK);
+                var replay = await repeated.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.Equal(JsonValueKind.Null, replay.GetProperty("url").ValueKind);
+                Assert.Equal(newId, replay.GetProperty("invitationId").GetGuid());
+                AssertInvitationRows(replay, newId);
+                Assert.Equal(DbUuid(newId), app.Database.Scalar($"SELECT result_id FROM operation_requests WHERE request_id='{DbUuid(key)}'"));
+            }
+            else
+            {
+                var conflict = Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Conflict);
+                await AssertInvitationStateAsync(conflict, "invitation_revoked", InviteToken(original));
+            }
+            AssertInvitationRows(await Call(owner, "GET", route), newId);
+            Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM ledger_members"));
+            Assert.Equal(2L, app.Database.Scalar("SELECT COUNT(*) FROM ledger_invitations"));
+            Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM ledger_invitations WHERE revoked_at_utc IS NOT NULL"));
+            Assert.Equal(2L, app.Database.Scalar("SELECT COUNT(*) FROM operation_requests WHERE operation_type='ledger-invitation.create'"));
+        }
+        finally
+        {
+            foreach (var response in responses)
+                response.Dispose();
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ConcurrentReplaceAndUseOrCancelOnlyCommitAConsistentOutcome(bool accept)
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var owner = await LoginAsync(app);
+        var guestAccount = await app.AddAccountAsync();
+        using var guest = await LoginAsync(app, guestAccount);
+        var route = $"/ledgers/{await LedgerAsync(owner)}/invitations";
+        var original = await Call(owner, "POST", route, new { requestId = Guid.NewGuid() }, HttpStatusCode.Created);
+        var replaceInvitationId = original.GetProperty("invitationId").GetGuid();
+        var token = InviteToken(original);
+        var requestId = Guid.NewGuid();
+        var results = await Task.WhenAll(
+            owner.PostBusinessAsync(route, new { requestId, replaceInvitationId }),
+            accept ? guest.PostBusinessAsync("/ledger-invitations/accept", new { token }) : owner.DeleteAsync($"{route}/{replaceInvitationId}"));
+        using var replacement = results[0];
+        using var competing = results[1];
+        var replaced = replacement.StatusCode == HttpStatusCode.Created;
+        var joined = accept && !replaced;
+        Guid[] active;
+        if (replaced)
+        {
+            var issued = await replacement.Content.ReadFromJsonAsync<JsonElement>();
+            var newId = issued.GetProperty("invitationId").GetGuid();
+            Assert.NotEqual(replaceInvitationId, newId);
+            Assert.Matches("^[A-Za-z0-9_-]{43}$", InviteToken(issued));
+            active = [newId];
+            AssertInvitationRows(issued, newId);
+            Assert.Equal(DbUuid(newId), app.Database.Scalar($"SELECT result_id FROM operation_requests WHERE request_id='{DbUuid(requestId)}'"));
+        }
+        else
+        {
+            await AssertInvitationStateAsync(replacement, accept ? "invitation_used" : "invitation_revoked", token);
+            active = [];
+            Assert.Equal(0L, app.Database.Scalar($"SELECT COUNT(*) FROM operation_requests WHERE request_id='{DbUuid(requestId)}'"));
+        }
+
+        if (accept && replaced)
+            await AssertInvitationStateAsync(competing, "invitation_revoked", token);
+        else
+        {
+            Assert.Equal(HttpStatusCode.OK, competing.StatusCode);
+            var body = await competing.Content.ReadFromJsonAsync<JsonElement>();
+            if (joined)
+                Assert.Equal("joined", body.GetProperty("status").GetString());
+            else
+                AssertInvitationRows(body, active);
+        }
+
+        // どちらが先に確定しても、旧リンクの消費/取消は排他。新招待の存在と再発行成功記録は一致する。
+        var old = $"FROM ledger_invitations WHERE id='{DbUuid(replaceInvitationId)}'";
+        Assert.Equal(joined ? 1L : 0L, app.Database.Scalar($"SELECT COUNT(*) {old} AND used_by_auth_user_id='{guestAccount.UserId}' AND used_at_utc IS NOT NULL AND revoked_at_utc IS NULL"));
+        Assert.Equal(joined ? 0L : 1L, app.Database.Scalar($"SELECT COUNT(*) {old} AND used_by_auth_user_id IS NULL AND used_at_utc IS NULL AND revoked_at_utc IS NOT NULL"));
+        Assert.Equal(joined ? 1L : 0L, app.Database.Scalar($"SELECT COUNT(*) FROM ledger_members WHERE auth_user_id='{guestAccount.UserId}' AND role='Viewer'"));
+        Assert.Equal(joined ? 2L : 1L, app.Database.Scalar("SELECT COUNT(*) FROM ledger_members"));
+        Assert.Equal(replaced ? 2L : 1L, app.Database.Scalar("SELECT COUNT(*) FROM ledger_invitations"));
+        Assert.Equal(replaced ? 2L : 1L, app.Database.Scalar("SELECT COUNT(*) FROM operation_requests WHERE operation_type='ledger-invitation.create'"));
+        AssertInvitationRows(await Call(owner, "GET", route), active);
+    }
+
+    [Fact]
+    public async Task ReplacementValidatesItsTargetWithinTheLedgerAndAfterAdminAuthorization()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var owner = await LoginAsync(app);
+        using var other = await LoginAsync(app, await app.AddAccountAsync());
+        var ledger = await LedgerAsync(owner);
+        var route = $"/ledgers/{ledger}/invitations";
+        var foreign = await Call(other, "POST", $"/ledgers/{await LedgerAsync(other)}/invitations", new { requestId = Guid.NewGuid() }, HttpStatusCode.Created);
+        var requestId = Guid.NewGuid();
+        var before = app.Database.Snapshot();
+        foreach (var invalid in new object?[] { null, 123, "wrong", Guid.Empty })
+        {
+            var problem = await Call(owner, "POST", route, new { requestId, replaceInvitationId = invalid }, HttpStatusCode.BadRequest);
+            Assert.Equal("replaceInvitationId", InvalidInputAssertions.ReadField(problem));
+        }
+        foreach (var missing in new[] { Guid.NewGuid(), foreign.GetProperty("invitationId").GetGuid() })
+            NotFoundAssertions.AssertBody(await Call(owner, "POST", route, new { requestId, replaceInvitationId = missing }, HttpStatusCode.NotFound));
+        Assert.Equal(before, app.Database.Snapshot());
+        app.Database.Execute($"UPDATE ledger_members SET role='Viewer' WHERE ledger_id='{DbUuid(ledger)}'");
+        before = app.Database.Snapshot();
+        ForbiddenAssertions.AssertBody(await Call(owner, "POST", route, new { requestId, replaceInvitationId = (string?)null }, HttpStatusCode.Forbidden));
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Fact]
@@ -1023,10 +1266,8 @@ public sealed class LedgerManagementTests
         using var owner = await LoginAsync(app);
         var id = await LedgerAsync(owner);
         var route = $"/ledgers/{id}/invitations";
-        var invitation = (await Call(owner, "POST", route, new { requestId = Guid.NewGuid() }, HttpStatusCode.Created))
-            .GetProperty("invitation");
-        var cancellation = (await Call(owner, "POST", route, new { requestId = Guid.NewGuid() }, HttpStatusCode.Created))
-            .GetProperty("invitation");
+        var invitation = await Call(owner, "POST", route, new { requestId = Guid.NewGuid() }, HttpStatusCode.Created);
+        var cancellation = await Call(owner, "POST", route, new { requestId = Guid.NewGuid() }, HttpStatusCode.Created);
         var account = await app.AddAccountAsync();
         using var guest = await LoginAsync(app, account);
         var acceptInput = new { token = InviteToken(invitation) };
@@ -1070,12 +1311,12 @@ public sealed class LedgerManagementTests
         var operation = table == "ledger_invitations" ? "UPDATE" : "INSERT";
         app.Database.Execute($"CREATE TRIGGER fail_join BEFORE {operation} ON {table} BEGIN SELECT RAISE(ABORT,'synthetic-private-error'); END");
         var before = app.Database.Snapshot(app.Database.Tables());
-        var failure = await Call(guest, "POST", "/ledger-invitations/accept", new { token = InviteToken(issued.GetProperty("invitation")) }, HttpStatusCode.ServiceUnavailable);
+        var failure = await Call(guest, "POST", "/ledger-invitations/accept", new { token = InviteToken(issued) }, HttpStatusCode.ServiceUnavailable);
         StoreProblemAssertions.AssertBody(failure);
         Assert.DoesNotContain("synthetic", failure.ToString());
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
         app.Database.Execute("DROP TRIGGER fail_join");
-        await Call(guest, "POST", "/ledger-invitations/accept", new { token = InviteToken(issued.GetProperty("invitation")) });
+        await Call(guest, "POST", "/ledger-invitations/accept", new { token = InviteToken(issued) });
     }
 
     [Fact]
@@ -1086,18 +1327,18 @@ public sealed class LedgerManagementTests
         var id = await LedgerAsync(owner);
         var firstKey = Guid.NewGuid();
         var secondKey = Guid.NewGuid();
-        var first = (await Call(owner, "POST", $"/ledgers/{id}/invitations", new { requestId = firstKey }, HttpStatusCode.Created)).GetProperty("invitation");
-        var second = (await Call(owner, "POST", $"/ledgers/{id}/invitations", new { requestId = secondKey }, HttpStatusCode.Created)).GetProperty("invitation");
+        var first = await Call(owner, "POST", $"/ledgers/{id}/invitations", new { requestId = firstKey }, HttpStatusCode.Created);
+        var second = await Call(owner, "POST", $"/ledgers/{id}/invitations", new { requestId = secondKey }, HttpStatusCode.Created);
         using var guest = await LoginAsync(app, await app.AddAccountAsync());
         var remaining = await Call(owner, "DELETE", $"/ledgers/{id}/invitations/{first.GetProperty("invitationId").GetString()}");
         Assert.Single(remaining.GetProperty("invitations").EnumerateArray());
         var before = app.Database.Snapshot(app.Database.Tables());
-        await AssertInactiveInvitationAsync(owner, guest, id, firstKey, InviteToken(first), "invitation_revoked");
+        await AssertInactiveInvitationAsync(owner, guest, id, firstKey, first.GetProperty("invitationId").GetGuid(), InviteToken(first), "invitation_revoked");
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
         app.Time.Advance(TimeSpan.FromDays(7));
-        await AssertInactiveInvitationAsync(owner, guest, id, secondKey, InviteToken(second), "invitation_expired");
+        await AssertInactiveInvitationAsync(owner, guest, id, secondKey, second.GetProperty("invitationId").GetGuid(), InviteToken(second), "invitation_expired");
         // 期限も過ぎた取消済み招待は、引き続き取消済みとして応答する。
-        await AssertInactiveInvitationAsync(owner, guest, id, firstKey, InviteToken(first), "invitation_revoked");
+        await AssertInactiveInvitationAsync(owner, guest, id, firstKey, first.GetProperty("invitationId").GetGuid(), InviteToken(first), "invitation_revoked");
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
         Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM ledger_members"));
         Assert.Equal(2L, app.Database.Scalar("SELECT COUNT(*) FROM ledger_invitations"));
@@ -1115,8 +1356,7 @@ public sealed class LedgerManagementTests
         await using var app = await LoginTestApp.CreateAsync();
         using var owner = await LoginAsync(app);
         var id = await LedgerAsync(owner);
-        var invitation = (await Call(owner, "POST", $"/ledgers/{id}/invitations", new { requestId = Guid.NewGuid() }, HttpStatusCode.Created))
-            .GetProperty("invitation");
+        var invitation = await Call(owner, "POST", $"/ledgers/{id}/invitations", new { requestId = Guid.NewGuid() }, HttpStatusCode.Created);
         var value = InviteToken(invitation);
         using var guest = await LoginAsync(app, await app.AddAccountAsync());
         // 新規参加の消費書込後・確定前だけ期限に到達させる。
@@ -1133,7 +1373,7 @@ public sealed class LedgerManagementTests
         await using var app = await LoginTestApp.CreateAsync();
         using var owner = await LoginAsync(app);
         var id = await LedgerAsync(owner);
-        var invitation = (await Call(owner, "POST", $"/ledgers/{id}/invitations", new { requestId = Guid.NewGuid() }, HttpStatusCode.Created)).GetProperty("invitation");
+        var invitation = await Call(owner, "POST", $"/ledgers/{id}/invitations", new { requestId = Guid.NewGuid() }, HttpStatusCode.Created);
         using var first = await LoginAsync(app, await app.AddAccountAsync());
         using var second = await LoginAsync(app, await app.AddAccountAsync());
         var body = new { token = InviteToken(invitation) };
@@ -1221,7 +1461,7 @@ public sealed class LedgerManagementTests
         await using var app = await LoginTestApp.CreateAsync();
         using var owner = await LoginAsync(app);
         var id = await LedgerAsync(owner);
-        var invite = (await Call(owner, "POST", $"/ledgers/{id}/invitations", new { requestId = Guid.NewGuid() }, HttpStatusCode.Created)).GetProperty("invitation");
+        var invite = await Call(owner, "POST", $"/ledgers/{id}/invitations", new { requestId = Guid.NewGuid() }, HttpStatusCode.Created);
         for (var i = 0; i < 120; i++)
         {
             if (i % 4 == 0) await Call(owner, "POST", "/ledger-invitations/preview", new { token = InviteToken(invite) });
@@ -1474,13 +1714,14 @@ public sealed class LedgerManagementTests
         Assert.DoesNotContain("permissions", await response.Content.ReadAsStringAsync());
     }
 
-    private static async Task AssertInactiveInvitationAsync(HttpClient owner, HttpClient guest, string ledgerId, Guid requestId, string token, string code)
+    private static async Task AssertInactiveInvitationAsync(HttpClient owner, HttpClient guest, string ledgerId, Guid requestId, Guid invitationId, string token, string code)
     {
         foreach (var (client, path, body) in new (HttpClient, string, object)[]
         {
             (guest, "/ledger-invitations/preview", new { token }),
             (guest, "/ledger-invitations/accept", new { token }),
-            (owner, $"/ledgers/{ledgerId}/invitations", new { requestId })
+            (owner, $"/ledgers/{ledgerId}/invitations", new { requestId }),
+            (owner, $"/ledgers/{ledgerId}/invitations", new { requestId = Guid.NewGuid(), replaceInvitationId = invitationId })
         })
         {
             using var response = await client.PostBusinessAsync(path, body);
@@ -1509,6 +1750,18 @@ public sealed class LedgerManagementTests
 
     private static string Revision(JsonElement value) => value.GetProperty("revision").GetString()!;
     private static JsonElement Member(JsonElement value, string id) => value.GetProperty("members").EnumerateArray().Single(row => row.GetProperty("accountId").GetString() == id.ToLowerInvariant());
+    private static void AssertInvitationRows(JsonElement response, params Guid[] expected)
+    {
+        var fields = response.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(response.TryGetProperty("invitationId", out _)
+            ? new[] { "invitationId", "invitations", "url" } : new[] { "invitations" }, fields);
+        var rows = response.GetProperty("invitations").EnumerateArray().ToArray();
+        Assert.Equal(expected, rows.Select(row => row.GetProperty("invitationId").GetGuid()).ToArray());
+        foreach (var row in rows)
+            Assert.Equal(new[] { "createdAtUtc", "expiresAtUtc", "invitationId" },
+                row.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal).ToArray());
+    }
+
     private static string InviteToken(JsonElement value) => new Uri(value.GetProperty("url").GetString()!).Fragment["#token=".Length..];
     private static void AddMember(LoginTestApp app, string id, string accountId, string role = "Viewer", string? personId = null) =>
         app.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id,role,joined_at_utc,revision,person_id) VALUES('{DbUuid(id)}','{accountId}','{role}','2026-10-01','{DbUuid(Guid.NewGuid())}',{(personId is null ? "NULL" : "'" + DbUuid(personId) + "'")})");

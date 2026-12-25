@@ -39,10 +39,10 @@ public sealed partial class MonetailApiClient : IDisposable
     private Task<byte[]> SendAsync(HttpMethod method, string path, string bearer,
         CancellationToken cancellationToken, HttpContent? body = null,
         Func<HttpStatusCode, string?, string?, Exception>? requestFailure = null, Guid? idempotencyKey = null,
-        MasterResource? master = null, Func<JsonElement, Exception>? revisionConflict = null, bool invitationReplay = false,
+        MasterResource? master = null, Func<JsonElement, Exception>? revisionConflict = null,
         bool acceptsNotFound = true, bool acceptsForbidden = false) =>
         SendResponseAsync(method, path, bearer, cancellationToken, ReadBoundedAsync, body,
-            requestFailure: requestFailure, idempotencyKey: idempotencyKey, master: master, revisionConflict: revisionConflict, invitationReplay: invitationReplay, acceptsNotFound: acceptsNotFound, acceptsForbidden: acceptsForbidden);
+            requestFailure: requestFailure, idempotencyKey: idempotencyKey, master: master, revisionConflict: revisionConflict, acceptsNotFound: acceptsNotFound, acceptsForbidden: acceptsForbidden);
 
     // 送信/認証/エラー境界は共用し、成功本文の読取方式だけを選ぶ。既存APIは引き続き64KiB以内。
     private async Task<T> SendResponseAsync<T>(HttpMethod method, string path, string bearer,
@@ -51,7 +51,7 @@ public sealed partial class MonetailApiClient : IDisposable
         Func<HttpStatusCode, byte[], Exception>? recordBoundaryFailure = null,
         HttpStatusCode? successStatus = null, Func<HttpResponseMessage, CancellationToken, Task<Exception>>? readFailure = null,
         Func<Exception, Exception>? connectionFailure = null, Action<HttpResponseMessage>? validateSuccess = null, Guid? idempotencyKey = null, Func<HttpStatusCode, string?, string?, Exception>? requestFailure = null,
-        MasterResource? master = null, bool cursorSent = false, Func<JsonElement, Exception>? revisionConflict = null, bool invitationReplay = false, bool acceptsNotFound = true, bool acceptsForbidden = false)
+        MasterResource? master = null, bool cursorSent = false, Func<JsonElement, Exception>? revisionConflict = null, bool acceptsInvitationState = false, bool acceptsNotFound = true, bool acceptsForbidden = false)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(AuthenticationConnection.ConnectionTimeout);
@@ -76,7 +76,7 @@ public sealed partial class MonetailApiClient : IDisposable
             }
             if (readFailure is not null) throw await readFailure(response, timeout.Token);
             var bytes = await ReadBoundedAsync(response.Content, timeout.Token);
-            if (ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers, method, master, cursorSent: cursorSent, revisionConflict: revisionConflict, invitationReplay: invitationReplay, acceptsNotFound: acceptsNotFound, acceptsForbidden: acceptsForbidden) is { } problem)
+            if (ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers, method, master, cursorSent: cursorSent, revisionConflict: revisionConflict, acceptsInvitationState: acceptsInvitationState, acceptsNotFound: acceptsNotFound, acceptsForbidden: acceptsForbidden) is { } problem)
             {
                 if (response.StatusCode == HttpStatusCode.UnprocessableEntity && idempotencyKey is null)
                     throw new ApiConnectionException();
@@ -152,7 +152,7 @@ public sealed partial class MonetailApiClient : IDisposable
     }
 
     private static (string Code, string? Field)? ReadBusinessProblem(HttpStatusCode status, byte[] bytes, HttpContentHeaders headers,
-        HttpMethod method, MasterResource? master = null, bool cursorSent = false, Func<string, bool>? acceptsMasterField = null, Func<JsonElement, Exception>? revisionConflict = null, bool invitationReplay = false, bool acceptsNotFound = true, bool acceptsForbidden = false)
+        HttpMethod method, MasterResource? master = null, bool cursorSent = false, Func<string, bool>? acceptsMasterField = null, Func<JsonElement, Exception>? revisionConflict = null, bool acceptsInvitationState = false, bool acceptsNotFound = true, bool acceptsForbidden = false)
     {
         // 404は操作が許す正規の業務Problemだけを確定拒否として扱う。
         if (!acceptsNotFound && status == HttpStatusCode.NotFound)
@@ -211,7 +211,7 @@ public sealed partial class MonetailApiClient : IDisposable
                 prefix + "invitation_expired" => "invitation_expired",
                 _ => null
             };
-            if (invitationCode is not null && (status != HttpStatusCode.Conflict || method != HttpMethod.Post || !invitationReplay) ||
+            if (invitationCode is not null && (status != HttpStatusCode.Conflict || method != HttpMethod.Post || !acceptsInvitationState) ||
                 type is null && conflictCode is "invitation_used" or "invitation_revoked" or "invitation_expired")
                 throw new ApiConnectionException();
             var masterCode = type switch
@@ -369,9 +369,11 @@ public sealed partial class MonetailApiClient : IDisposable
     private static string? String(JsonElement json, string name) =>
         json.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
-    private static bool Date(JsonElement json, string name, out DateTimeOffset value)
+    private static bool ReadUtcDate(JsonElement json, string name, out DateTimeOffset value)
     {
         value = default;
-        return json.TryGetProperty(name, out var item) && item.ValueKind == JsonValueKind.String && item.TryGetDateTimeOffset(out value);
+        return json.TryGetProperty(name, out var item) && item.ValueKind == JsonValueKind.String &&
+            item.GetString() is string text && (text.EndsWith('Z') || text.EndsWith("+00:00", StringComparison.Ordinal)) &&
+            item.TryGetDateTimeOffset(out value);
     }
 }

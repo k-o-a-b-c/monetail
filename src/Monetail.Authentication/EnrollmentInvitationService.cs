@@ -1,7 +1,4 @@
-using System.Security.Cryptography;
-using System.Text;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 
 namespace Monetail.Authentication;
@@ -44,11 +41,11 @@ internal sealed class EnrollmentInvitationService(AuthDbContext context, UserMan
         };
         await RevokeUnusedAsync(userId, now, token);
 
-        var rawCode = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+        var rawCode = InvitationToken.Create();
         var expires = now.Add(validity);
         context.EnrollmentCodes.Add(new EnrollmentCode
         {
-            CodeHash = Hash(rawCode), AuthUserId = userId,
+            CodeHash = InvitationToken.Hash(rawCode), AuthUserId = userId,
             CreatedAtUtc = now, ExpiresAtUtc = expires, Purpose = purpose
         });
         var path = purpose == EnrollmentCode.RecoveryPurpose ? "/auth/recover" : "/auth/enroll";
@@ -59,6 +56,4 @@ internal sealed class EnrollmentInvitationService(AuthDbContext context, UserMan
         context.EnrollmentCodes.Where(code => (userId == null || code.AuthUserId == userId) &&
                 code.ConsumedAtUtc == null && code.RevokedAtUtc == null)
             .ExecuteUpdateAsync(update => update.SetProperty(code => code.RevokedAtUtc, now), token);
-
-    internal static byte[] Hash(string code) => SHA256.HashData(Encoding.UTF8.GetBytes(code));
 }

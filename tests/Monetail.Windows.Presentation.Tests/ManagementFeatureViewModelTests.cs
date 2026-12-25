@@ -187,27 +187,258 @@ public sealed class ManagementFeatureViewModelTests
     public async Task DelayedInvitationsCannotRestoreUrlsAfterAdminLoss(bool issue, bool recoverAdmin)
     {
         var now = DateTimeOffset.UtcNow;
-        var invitation = new LedgerInvitationInfo(Guid.NewGuid(), "https://synthetic-api.example/ledger-invitation#token=" + new string('a', 43),
-            now, now.AddDays(1));
+        var invitation = new LedgerInvitationInfo(Guid.NewGuid(), now, now.AddDays(1));
         ManagementTestContext fixture = null!;
         using (fixture = new ManagementTestContext(request =>
         {
+            if (issue && request.Method == HttpMethod.Get)
+                return Json(new LedgerInvitationsInfo([]));
             fixture.SetPermissions("Viewer", null);
             if (recoverAdmin)
                 fixture.SetPermissions("Admin", null);
             return request.Method == HttpMethod.Post
-                ? Json(new { Invitation = invitation, Invitations = new[] { invitation } })
+                ? Json(new { invitation.InvitationId, Url = "https://synthetic-api.example/ledger-invitation#token=" + new string('a', 43), Invitations = new[] { invitation } }, HttpStatusCode.Created)
                 : Json(new LedgerInvitationsInfo([invitation]));
         }))
         {
             using var model = new ParticipantsManagementViewModel(fixture.Context);
-            await (issue ? model.IssueCommand.ExecuteAsync(null) : model.OpenInvitationsCommand.ExecuteAsync(null));
+            var shown = false;
+            model.IssuedUrlRequested += (_, _) =>
+            {
+                shown = true;
+                return Task.CompletedTask;
+            };
+            await model.OpenInvitationsCommand.ExecuteAsync(null);
+            if (issue)
+                await model.IssueCommand.ExecuteAsync(null);
 
             Assert.Null(model.Invitations);
             Assert.Empty(model.InvitationRows);
-            Assert.False(model.CanCopy(invitation));
+            Assert.False(shown);
             Assert.Null(model.InvitationDraft);
         }
+    }
+
+    [Theory]
+    [InlineData("permission")]
+    [InlineData("connection")]
+    [InlineData("leave")]
+    [InlineData("suspend")]
+    public async Task IssuedLinkCanOnlyBeCopiedInTheOriginalAdminVisit(string change)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var issued = new LedgerInvitationInfo(Guid.NewGuid(), now, now.AddDays(7));
+        var url = "https://synthetic-api.example/ledger-invitation#token=" + new string('a', 43);
+        using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
+            ? Json(new LedgerInvitationsInfo([]))
+            : Json(new { issued.InvitationId, url, invitations = new[] { issued } }, HttpStatusCode.Created));
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+        var displays = 0;
+        model.IssuedUrlRequested += (link, current) =>
+        {
+            displays++;
+            Assert.True(url == link);
+            Assert.True(current());
+            switch (change)
+            {
+                case "permission":
+                    fixture.SetPermissions("Viewer", null);
+                    fixture.SetPermissions("Admin", null);
+                    break;
+                case "connection":
+                    fixture.RestoreAuthentication();
+                    break;
+                case "leave":
+                    model.Leave();
+                    break;
+                case "suspend":
+                    fixture.Context.IsSuspended = true;
+                    break;
+            }
+            Assert.False(current());
+            return Task.CompletedTask;
+        };
+        await model.OpenInvitationsCommand.ExecuteAsync(null);
+        await model.IssueCommand.ExecuteAsync(null);
+        Assert.Equal(1, displays);
+        Assert.Null(model.InvitationDraft);
+    }
+
+    [Fact]
+    public async Task ReplacementReplayPreservesTargetAndKeyWithoutRetainingOrReopeningUrl()
+    {
+        var issuedAt = DateTimeOffset.UnixEpoch;
+        var old = new LedgerInvitationInfo(Guid.NewGuid(), issuedAt, issuedAt.AddDays(7));
+        var next = new LedgerInvitationInfo(Guid.NewGuid(), issuedAt.AddDays(1), issuedAt.AddDays(8));
+        var writes = 0;
+        using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
+            ? Json(new LedgerInvitationsInfo([old]))
+            : ++writes == 1 ? new(HttpStatusCode.ServiceUnavailable) :
+                Json(new { next.InvitationId, url = (string?)null, invitations = new[] { next } }));
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+        model.IssuedUrlRequested += (_, _) => throw new InvalidOperationException("200再送成功でURLを表示してはいけません。");
+        await model.OpenInvitationsCommand.ExecuteAsync(null);
+        Assert.False(model.CanReissueSelected);
+        // 端末の現在時刻ではなく、APIが有効とした一覧を使う。
+        model.SelectedInvitation = Assert.Single(model.InvitationRows);
+        Assert.True(model.CanReissueSelected);
+        await model.ReissueAsync(old);
+        var draft = Assert.IsType<LedgerInvitationDraft>(model.InvitationDraft);
+        Assert.Equal(old.InvitationId, draft.ReplaceInvitationId);
+        Assert.False(model.CanReissueSelected);
+        Assert.False(model.CancelCommand.CanExecute(old));
+        await model.ReissueAsync(old);
+        Assert.Equal(1, writes);
+
+        await model.IssueCommand.ExecuteAsync(null);
+        Assert.Equal(2, writes);
+        Assert.Equal(fixture.Requests[1].Key, fixture.Requests[2].Key);
+        Assert.Equal(fixture.Requests[1].Body, fixture.Requests[2].Body);
+        using var body = System.Text.Json.JsonDocument.Parse(fixture.Requests[2].Body!);
+        Assert.Equal(old.InvitationId, body.RootElement.GetProperty("replaceInvitationId").GetGuid());
+        Assert.Null(model.InvitationDraft);
+        Assert.Null(model.SelectedInvitation);
+        Assert.Equal(next, Assert.Single(model.InvitationRows).Invitation);
+        Assert.Contains("必要に応じて再発行", model.InvitationNotice);
+    }
+
+    [Theory]
+    [InlineData("Admin", false, false)]
+    [InlineData("Admin", false, true)]
+    [InlineData("Admin", true, false)]
+    [InlineData("Viewer", false, false)]
+    [InlineData(null, false, false)]
+    public async Task CancelNotFoundEndsDeleteAndRefreshesOnlyWithConfirmedAdmin(
+        string? confirmedRole, bool failPermissionRead, bool failList)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var old = new LedgerInvitationInfo(Guid.NewGuid(), now, now.AddDays(7));
+        var reads = 0;
+        using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Delete
+            ? IndividualFailure(HttpStatusCode.NotFound)
+            : ++reads == 1 ? Json(new LedgerInvitationsInfo([old]))
+            : failList && reads == 2 ? new(HttpStatusCode.ServiceUnavailable) : Json(new LedgerInvitationsInfo([])));
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+        fixture.Context.Api.MastersChanged += (_, _, _) => fixture.Context.RefreshPermissions();
+        await model.OpenInvitationsCommand.ExecuteAsync(null);
+        model.SelectedInvitation = Assert.Single(model.InvitationRows);
+        await model.CancelCommand.ExecuteAsync(old);
+        fixture.ConfirmedPermissions = new(confirmedRole is null ? null : Enum.Parse<LedgerRole>(confirmedRole), null);
+        fixture.FailPermissionCheck = failPermissionRead;
+        Assert.True(await model.CancelInvitationAsync());
+        Assert.Null(model.SelectedInvitation);
+        Assert.Null(model.Cancelling);
+        Assert.False(await model.CancelInvitationAsync());
+        Assert.Single(fixture.Requests, req => req.Method == HttpMethod.Delete);
+        Assert.Equal(1, fixture.PermissionReads);
+        Assert.Equal(confirmedRole == "Admin" && !failPermissionRead ? 2 : 1, reads);
+
+        if (failPermissionRead || failList)
+        {
+            if (failList)
+                Assert.Equal(old, Assert.Single(model.InvitationRows).Invitation);
+            Assert.False(model.CancelCommand.CanExecute(old));
+            Assert.False(model.IssueCommand.CanExecute(null));
+            Assert.True(model.RetryInvitationsCommand.CanExecute(null));
+            fixture.FailPermissionCheck = false;
+            await model.RetryInvitationsCommand.ExecuteAsync(null);
+            Assert.Equal(failPermissionRead ? 2 : 1, fixture.PermissionReads);
+            Assert.Equal(failList ? 3 : 2, reads);
+        }
+        Assert.Empty(model.InvitationRows);
+        Assert.False(model.CancelCommand.CanExecute(old));
+        Assert.False(model.RetryInvitationsCommand.CanExecute(null));
+        if (confirmedRole == "Admin")
+            Assert.Contains("取消対象", model.InvitationNotice);
+        Assert.Single(fixture.Requests, req => req.Method == HttpMethod.Delete);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancellationResponseCannotRestoreInvitationsAfterLeaving(bool missing)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var old = new LedgerInvitationInfo(Guid.NewGuid(), now, now.AddDays(7));
+        var other = new LedgerInvitationInfo(Guid.NewGuid(), now.AddHours(-1), now.AddDays(6));
+        var reads = 0;
+        ParticipantsManagementViewModel? active = null;
+        using var fixture = new ManagementTestContext(request =>
+        {
+            if (request.Method == HttpMethod.Get && ++reads == 1)
+                return Json(new LedgerInvitationsInfo([old]));
+            if (request.Method == HttpMethod.Delete && missing)
+                return IndividualFailure(HttpStatusCode.NotFound);
+            active!.Leave();
+            return Json(new LedgerInvitationsInfo([other]));
+        });
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+        active = model;
+        await model.OpenInvitationsCommand.ExecuteAsync(null);
+        model.SelectedInvitation = Assert.Single(model.InvitationRows);
+        await model.CancelCommand.ExecuteAsync(old);
+        await model.CancelInvitationAsync();
+        Assert.False(model.IsInvitations);
+        Assert.Null(model.Invitations);
+        Assert.Null(model.InvitationNotice);
+        Assert.Empty(model.InvitationRows);
+        Assert.Equal(missing ? 2 : 1, reads);
+        Assert.Single(fixture.Requests, req => req.Method == HttpMethod.Delete);
+    }
+
+    [Fact]
+    public async Task CancelNotFoundResumesOnlyListReadAfterPermissionAuthentication()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var old = new LedgerInvitationInfo(Guid.NewGuid(), now, now.AddDays(7));
+        var reads = 0;
+        using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Delete
+            ? IndividualFailure(HttpStatusCode.NotFound)
+            : Json(new LedgerInvitationsInfo(++reads == 1 ? [old] : [])));
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+        await model.OpenInvitationsCommand.ExecuteAsync(null);
+        model.SelectedInvitation = Assert.Single(model.InvitationRows);
+        await model.CancelCommand.ExecuteAsync(old);
+        fixture.RejectPermissionAuthentication = true;
+        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => model.CancelInvitationAsync());
+        Assert.Null(model.Cancelling);
+        Assert.Null(model.SelectedInvitation);
+        Assert.True(model.CanRestoreAuthentication);
+        Assert.Equal(1, reads);
+        fixture.RejectPermissionAuthentication = false;
+        fixture.RestoreAuthentication();
+        await fixture.Context.Api.GetLedgerAsync(fixture.Context.LedgerId);
+        await model.ResumeAsync(default);
+        Assert.Equal(2, reads);
+        Assert.Empty(model.InvitationRows);
+        Assert.Contains("取消対象", model.InvitationNotice);
+        Assert.False(await model.CancelInvitationAsync());
+        Assert.Single(fixture.Requests, req => req.Method == HttpMethod.Delete);
+    }
+
+    [Theory]
+    [InlineData("invitation_expired")]
+    [InlineData("invitation_used")]
+    [InlineData("invitation_revoked")]
+    [InlineData("not_found")]
+    public async Task InitialReplacementOfInactiveOrMissingTargetEndsAndRefreshesOnlyList(string reason)
+    {
+        var issuedAt = DateTimeOffset.UtcNow;
+        var old = new LedgerInvitationInfo(Guid.NewGuid(), issuedAt, issuedAt.AddDays(7));
+        var reads = 0;
+        using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
+            ? Json(new LedgerInvitationsInfo(++reads == 1 ? [old] : []))
+            : reason == "not_found" ? IndividualFailure(HttpStatusCode.NotFound) : InvitationStateProblem(reason));
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+        await model.OpenInvitationsCommand.ExecuteAsync(null);
+        model.SelectedInvitation = Assert.Single(model.InvitationRows);
+        await model.ReissueAsync(old);
+        Assert.Equal(2, reads);
+        Assert.Single(fixture.Requests, req => req.Method == HttpMethod.Post);
+        Assert.Null(model.InvitationDraft);
+        Assert.Null(model.SelectedInvitation);
+        Assert.Empty(model.InvitationRows);
+        Assert.DoesNotContain("元の発行結果は未確認", model.InvitationNotice!);
     }
 
     [Fact]
@@ -1380,8 +1611,7 @@ public sealed class ManagementFeatureViewModelTests
     public async Task InvitationReplayNotFoundWaitsForPermissionRetryBeforeEnding(string? confirmedRole, bool failRefresh)
     {
         var now = DateTimeOffset.UtcNow;
-        var invitation = new LedgerInvitationInfo(Guid.NewGuid(),
-            "https://synthetic-api.example/ledger-invitation#token=" + new string('a', 43), now, now.AddDays(1));
+        var invitation = new LedgerInvitationInfo(Guid.NewGuid(), now, now.AddDays(1));
         var reads = 0;
         var writes = 0;
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
@@ -1436,7 +1666,7 @@ public sealed class ManagementFeatureViewModelTests
         }
 
         Assert.Contains("元の発行結果は未確認", model.InvitationNotice);
-        Assert.Equal(invitation.Url, Assert.Single(model.InvitationRows).Invitation.Url);
+        Assert.Equal(invitation, Assert.Single(model.InvitationRows).Invitation);
         Assert.Equal(failRefresh, model.InvitationsRefreshFailed);
         Assert.Equal(!failRefresh, model.IssueCommand.CanExecute(null));
         if (failRefresh)
@@ -1492,8 +1722,7 @@ public sealed class ManagementFeatureViewModelTests
     public async Task FailedInvitationRefreshKeepsTheListAndDisablesWrites()
     {
         var now = DateTimeOffset.UtcNow;
-        var invitation = new LedgerInvitationInfo(Guid.NewGuid(),
-            "https://synthetic-api.example/ledger-invitation#token=" + new string('a', 43), now, now.AddDays(1));
+        var invitation = new LedgerInvitationInfo(Guid.NewGuid(), now, now.AddDays(1));
         var reads = 0;
         var writes = 0;
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
@@ -1505,7 +1734,7 @@ public sealed class ManagementFeatureViewModelTests
         await model.IssueCommand.ExecuteAsync(null);
         await model.IssueCommand.ExecuteAsync(null);
 
-        Assert.Equal(invitation.Url, model.InvitationRows.Single().Invitation.Url);
+        Assert.Equal(invitation, Assert.Single(model.InvitationRows).Invitation);
         Assert.Null(model.InvitationDraft);
         Assert.False(model.IssueCommand.CanExecute(null));
         Assert.False(model.CancelCommand.CanExecute(model.InvitationRows[0].Invitation));

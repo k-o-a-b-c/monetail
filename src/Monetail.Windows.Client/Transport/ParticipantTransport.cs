@@ -20,12 +20,14 @@ public sealed class ParticipantRequestException(HttpStatusCode status, string? c
     public MemberInfo? Latest { get; } = latest;
 }
 
-/// <summary>コピー時だけURLを使用し、通常の文字列化で秘密を出さない。</summary>
-public sealed record LedgerInvitationInfo(Guid InvitationId, string Url, DateTimeOffset CreatedAtUtc, DateTimeOffset ExpiresAtUtc)
-{
-    public override string ToString() => $"Ledger invitation {InvitationId}";
-}
+public sealed record LedgerInvitationInfo(Guid InvitationId, DateTimeOffset CreatedAtUtc, DateTimeOffset ExpiresAtUtc);
 public sealed record LedgerInvitationsInfo(LedgerInvitationInfo[] Invitations);
+
+/// <summary>初回成功時だけURLを持つ。一覧の行や通常の文字列化には含めない。</summary>
+public sealed record LedgerInvitationIssueResult(LedgerInvitationInfo[] Invitations, Guid InvitationId, string? Url)
+{
+    public override string ToString() => $"Issued ledger invitation {InvitationId}";
+}
 
 public sealed partial class MonetailApiClient
 {
@@ -70,46 +72,66 @@ public sealed partial class MonetailApiClient
     public Task<LedgerInvitationsInfo> ListInvitationsAsync(Guid ledgerId, CancellationToken token = default) =>
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
-            using var json = Parse(await SendParticipantAsync(HttpMethod.Get, InvitationPath(ledgerId), access, null, cancellation));
-            return ReadInvitations(json.RootElement);
+            using var json = ReadInvitationDocument(await SendParticipantAsync(HttpMethod.Get, InvitationPath(ledgerId), access, null, cancellation));
+            return new LedgerInvitationsInfo(ReadInvitations(json.RootElement));
         }, null, token);
-    public Task<LedgerInvitationsInfo> CreateInvitationAsync(Guid ledgerId, LedgerInvitationDraft draft, CancellationToken token = default) =>
+    public Task<LedgerInvitationIssueResult> CreateInvitationAsync(Guid ledgerId, LedgerInvitationDraft draft, CancellationToken token = default) =>
         CreateInvitationAsync(ledgerId, draft, token, null);
 
-    public Task<LedgerInvitationsInfo> CreateInvitationAsync(Guid ledgerId, LedgerInvitationDraft draft, CancellationToken token, Action? onNotFound, bool replay = false) =>
+    public Task<LedgerInvitationIssueResult> CreateInvitationAsync(Guid ledgerId, LedgerInvitationDraft draft, CancellationToken token, Action? onNotFound, bool replay = false) =>
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
-            using var json = Parse(await SendParticipantAsync(HttpMethod.Post, InvitationPath(ledgerId), access, new { }, cancellation, idempotencyKey: draft.RequestId, invitationReplay: replay));
-            if (!json.RootElement.TryGetProperty("invitation", out var created)) throw new ApiConnectionException();
-            var issued = ReadInvitation(created);
-            var result = ReadInvitations(json.RootElement);
-            if (!result.Invitations.Any(row => row == issued)) throw new ApiConnectionException();
-            return result;
-        }, null, token, write: true, onPermissionDenial: error =>
-        {
-            // 後続の権限確認で認証が失効しても、確定済みの404を呼出元に残す。
-            if (error is ParticipantRequestException { StatusCode: HttpStatusCode.NotFound })
-                onNotFound?.Invoke();
-        });
-    public Task<LedgerInvitationsInfo> CancelLedgerInvitationAsync(Guid ledgerId, Guid id, CancellationToken token = default) =>
+            using var body = draft.ReplaceInvitationId is Guid id ? JsonContent.Create(new { replaceInvitationId = id }) : JsonContent.Create(new { });
+            var created = false;
+            var bytes = await SendResponseAsync(HttpMethod.Post, InvitationPath(ledgerId), access, cancellation, ReadBoundedAsync, body,
+                validateSuccess: response =>
+                {
+                    if (response.StatusCode is not (HttpStatusCode.Created or HttpStatusCode.OK))
+                        throw new ApiConnectionException();
+                    RequireJsonContent(response.Content);
+                    created = response.StatusCode == HttpStatusCode.Created;
+                },
+                idempotencyKey: draft.RequestId, acceptsInvitationState: replay || draft.ReplaceInvitationId.HasValue, acceptsForbidden: true,
+                requestFailure: (status, code, field) => new ParticipantRequestException(status, code, field));
+            using var document = ReadInvitationDocument(bytes);
+            var json = document.RootElement;
+            var issued = ReadUuidProperty(json, "invitationId");
+            var rows = ReadInvitations(json);
+            if (!rows.Any(row => row.InvitationId == issued) || rows.Any(row => row.InvitationId == draft.ReplaceInvitationId) ||
+                !json.TryGetProperty("url", out var url) || !created && url.ValueKind != JsonValueKind.Null)
+                throw new ApiConnectionException();
+            return new LedgerInvitationIssueResult(rows, issued, created ? ReadIssuedUrl(url) : null);
+        }, null, token, write: true, onPermissionDenial: error => ReportInvitationNotFound(error, onNotFound));
+
+    public Task<LedgerInvitationsInfo> CancelLedgerInvitationAsync(Guid ledgerId, Guid id, CancellationToken token = default,
+        Action? onNotFound = null) =>
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
-            using var json = Parse(await SendParticipantAsync(HttpMethod.Delete, $"{InvitationPath(ledgerId)}/{id:D}", access, null, cancellation));
-            return ReadInvitations(json.RootElement);
-        }, null, token, write: true);
+            using var json = ReadInvitationDocument(await SendParticipantAsync(HttpMethod.Delete, $"{InvitationPath(ledgerId)}/{id:D}", access, null, cancellation));
+            var rows = ReadInvitations(json.RootElement);
+            if (rows.Any(row => row.InvitationId == id))
+                throw new ApiConnectionException();
+            return new LedgerInvitationsInfo(rows);
+        }, null, token, write: true, onPermissionDenial: error => ReportInvitationNotFound(error, onNotFound));
+
+    // 後続の権限確認で認証が失効しても、確定済みの404を呼出元に残す。
+    private static void ReportInvitationNotFound(DefiniteApiResponseException error, Action? onNotFound)
+    {
+        if (error is ParticipantRequestException { StatusCode: HttpStatusCode.NotFound })
+            onNotFound?.Invoke();
+    }
+
     private static string MemberPath(Guid ledgerId) => $"ledgers/{ledgerId:D}/members";
     private static string InvitationPath(Guid ledgerId) => $"ledgers/{ledgerId:D}/invitations";
     private async Task<byte[]> SendParticipantAsync(HttpMethod method, string path, string access, object? input,
-        CancellationToken token, bool members = false, Guid? idempotencyKey = null, MemberInfo? member = null,
-        bool assignsPerson = false, bool invitationReplay = false)
+        CancellationToken token, bool members = false, MemberInfo? member = null, bool assignsPerson = false)
     {
         using var body = input is null ? null : JsonContent.Create(input);
         return await SendResponseAsync(method, path, access, token, ReadBoundedAsync, body,
-            successStatus: members ? HttpStatusCode.OK : null,
-            validateSuccess: members ? response => RequireJsonContent(response.Content) : null,
+            successStatus: HttpStatusCode.OK, validateSuccess: response => RequireJsonContent(response.Content),
             requestFailure: (status, code, field) => code == "person_already_assigned" && !assignsPerson
                 ? new ApiConnectionException() : new ParticipantRequestException(status, code, field),
-            idempotencyKey: idempotencyKey, invitationReplay: invitationReplay, acceptsForbidden: true,
+            acceptsForbidden: true,
             master: members ? MasterResource.Members : null,
             revisionConflict: member is null ? null : latest =>
             {
@@ -155,22 +177,53 @@ public sealed partial class MonetailApiClient
         }
     }
 
-    private LedgerInvitationsInfo ReadInvitations(JsonElement json)
+    private static JsonDocument ReadInvitationDocument(byte[] bytes)
     {
-        if (!json.TryGetProperty("invitations", out var rows) || rows.ValueKind != JsonValueKind.Array) throw new ApiConnectionException();
-        var invitations = rows.EnumerateArray().Select(ReadInvitation).ToArray();
-        if (invitations.Select(row => row.InvitationId).Distinct().Count() != invitations.Length) throw new ApiConnectionException();
-        return new(invitations);
-    }
-    private LedgerInvitationInfo ReadInvitation(JsonElement json)
-    {
-        if (json.ValueKind != JsonValueKind.Object || !Uri.TryCreate(String(json, "url"), UriKind.Absolute, out var url) ||
-            url.GetLeftPart(UriPartial.Authority) != Endpoint.BaseUri.GetLeftPart(UriPartial.Authority) ||
-            url.AbsolutePath != "/ledger-invitation" || url.Query.Length != 0 || url.UserInfo.Length != 0 ||
-            !url.Fragment.StartsWith("#token=", StringComparison.Ordinal) || url.Fragment.Length != 50 ||
-            url.Fragment[7..].Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_')) ||
-            !Date(json, "createdAtUtc", out var created) || !Date(json, "expiresAtUtc", out var expires) || expires <= created)
+        var document = Parse(bytes, new JsonDocumentOptions { AllowDuplicateProperties = false });
+        try
+        {
+            ValidateStrings(document.RootElement);
+            return document;
+        }
+        catch (InvalidOperationException)
+        {
+            document.Dispose();
             throw new ApiConnectionException();
-        return new(ReadUuidProperty(json, "invitationId"), url.AbsoluteUri, created, expires);
+        }
+    }
+
+    private static LedgerInvitationInfo[] ReadInvitations(JsonElement json)
+    {
+        if (!json.TryGetProperty("invitations", out var rows) || rows.ValueKind != JsonValueKind.Array)
+            throw new ApiConnectionException();
+        var result = new List<LedgerInvitationInfo>();
+        var ids = new HashSet<Guid>();
+        foreach (var row in rows.EnumerateArray())
+        {
+            if (row.ValueKind != JsonValueKind.Object || !ReadUtcDate(row, "createdAtUtc", out var created) ||
+                !ReadUtcDate(row, "expiresAtUtc", out var expires) || expires <= created)
+                throw new ApiConnectionException();
+            var id = ReadUuidProperty(row, "invitationId");
+            if (!ids.Add(id))
+                throw new ApiConnectionException();
+            if (result.Count != 0)
+            {
+                var prior = result[^1];
+                if (created < prior.CreatedAtUtc || created == prior.CreatedAtUtc && id.CompareTo(prior.InvitationId) <= 0)
+                    throw new ApiConnectionException();
+            }
+            result.Add(new(id, created, expires));
+        }
+        return result.ToArray();
+    }
+
+    private string ReadIssuedUrl(JsonElement value)
+    {
+        var prefix = Endpoint.BaseUri.GetLeftPart(UriPartial.Authority) + "/ledger-invitation#token=";
+        if (value.ValueKind != JsonValueKind.String || value.GetString() is not string url ||
+            url.Length != prefix.Length + 43 || !url.StartsWith(prefix, StringComparison.Ordinal) ||
+            url.AsSpan(prefix.Length).ContainsAnyExcept("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"))
+            throw new ApiConnectionException();
+        return url;
     }
 }

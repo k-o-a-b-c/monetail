@@ -19,7 +19,8 @@ public sealed class ParticipantsClientTests
     private static readonly MemberInfo Own = new(Me, "同じ名前", LedgerRole.Admin, null, Guid.NewGuid());
     private static readonly MemberInfo Other = new(Guid.NewGuid(), "同じ名前", LedgerRole.Viewer, null, Guid.NewGuid());
     private static readonly MembersInfo Members = new([Own, Other]);
-    private static readonly LedgerInvitationInfo Invitation = new(Guid.NewGuid(), "https://synthetic-api.example/ledger-invitation#token=" + new string('S', 43), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(7));
+    private static readonly LedgerInvitationInfo Invitation = new(Guid.NewGuid(), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(7));
+    private static readonly string IssuedUrl = "https://synthetic-api.example/ledger-invitation#token=" + new string('S', 43);
 
     [Fact]
     public async Task ListPreservesServerOrderAndDistinguishesSameNamesByAccountId()
@@ -325,7 +326,7 @@ public sealed class ParticipantsClientTests
     [InlineData("invitation_used")]
     [InlineData("invitation_revoked")]
     [InlineData("invitation_expired")]
-    public async Task InvitationStateProblemRequiresReplay(string code)
+    public async Task InvitationStateProblemRequiresReplayOrReplacement(string code)
     {
         using var fixture = new Fixture(_ => Problem(code));
         var draft = new LedgerInvitationDraft();
@@ -337,6 +338,10 @@ public sealed class ParticipantsClientTests
         Assert.Equal(2, fixture.Requests.Count);
         Assert.All(fixture.Requests, request => Assert.Equal($"\"{draft.RequestId:D}\"", request.Key));
         Assert.Equal(fixture.Requests[0].Body, fixture.Requests[1].Body);
+        var replacement = new LedgerInvitationDraft(Invitation.InvitationId);
+        var first = await Assert.ThrowsAsync<ParticipantRequestException>(() => fixture.Api.CreateInvitationAsync(Ledger, replacement));
+        Assert.Equal(code, first.Code);
+        Assert.Equal(HttpStatusCode.Conflict, first.StatusCode);
     }
 
     [Theory]
@@ -458,32 +463,191 @@ public sealed class ParticipantsClientTests
         Assert.Equal(3, fixture.Requests.Count);
     }
 
-    [Fact]
-    public async Task FailedInvitationCreationReusesRequestIdAndSuccessDoesNotFetchListAgain()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task InvitationIssueRetainsRequestContentAndReadsActualSuccessStatus(bool replacement, bool alreadyIssued)
     {
         var count = 0;
-        using var fixture = new Fixture(_ => ++count == 1 ? new(HttpStatusCode.ServiceUnavailable) : Json(new { invitation = Invitation, invitations = new[] { Invitation } }));
-        var draft = new LedgerInvitationDraft();
+        var draft = new LedgerInvitationDraft(replacement ? Guid.NewGuid() : null);
+        using var fixture = new Fixture(_ => ++count == 1 ? new(HttpStatusCode.ServiceUnavailable) :
+            Json(new LedgerInvitationIssueResult([Invitation], Invitation.InvitationId, alreadyIssued ? null : IssuedUrl),
+                alreadyIssued ? HttpStatusCode.OK : HttpStatusCode.Created));
         await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CreateInvitationAsync(Ledger, draft));
-        Assert.Equal(Invitation, Assert.Single((await fixture.Api.CreateInvitationAsync(Ledger, draft)).Invitations));
+        var issued = await fixture.Api.CreateInvitationAsync(Ledger, draft, default, null, replay: true);
+        Assert.Equal(Invitation, Assert.Single(issued.Invitations));
+        Assert.Equal(Invitation.InvitationId, issued.InvitationId);
+        Assert.Equal(alreadyIssued ? null : IssuedUrl, issued.Url);
+        Assert.DoesNotContain(IssuedUrl, issued.ToString());
         Assert.Equal(fixture.Requests[0].Body, fixture.Requests[1].Body);
-        Assert.Equal("{}", fixture.Requests[1].Body);
+        using var body = JsonDocument.Parse(fixture.Requests[1].Body!);
+        if (draft.ReplaceInvitationId is Guid replaced)
+        {
+            Assert.Single(body.RootElement.EnumerateObject());
+            Assert.Equal(replaced.ToString("D"), body.RootElement.GetProperty("replaceInvitationId").GetString());
+        }
+        else
+            Assert.Empty(body.RootElement.EnumerateObject());
         Assert.All(fixture.Requests, request => Assert.Equal($"\"{draft.RequestId:D}\"", request.Key));
         Assert.NotEqual(draft.RequestId, new LedgerInvitationDraft().RequestId);
         Assert.Equal(2, fixture.Requests.Count);
     }
+
     [Fact]
-    public async Task ExistingInvitationCanBeCopiedAndCancellationUsesResponseList()
+    public async Task ExistingInvitationHasNoCopyableUrlAndCancellationUsesResponseList()
     {
-        using var fixture = new Fixture(request => request.Method == HttpMethod.Get ? Json(new LedgerInvitationsInfo([Invitation])) : Json(new LedgerInvitationsInfo([])));
-        Assert.Equal(Invitation.Url, Assert.Single((await fixture.Api.ListInvitationsAsync(Ledger)).Invitations).Url);
+        // 未知拡張は無視し、一覧から後日URLを取得できるDTOは返さない。
+        using var fixture = new Fixture(request => request.Method == HttpMethod.Get
+            ? Json(new { invitations = new[] { new { Invitation.InvitationId, Invitation.CreatedAtUtc, Invitation.ExpiresAtUtc, url = IssuedUrl } } })
+            : Json(new LedgerInvitationsInfo([])));
+        var row = Assert.Single((await fixture.Api.ListInvitationsAsync(Ledger)).Invitations);
+        Assert.Equal(Invitation, row);
+        Assert.DoesNotContain(IssuedUrl, JsonSerializer.Serialize(row));
         Assert.Empty((await fixture.Api.CancelLedgerInvitationAsync(Ledger, Invitation.InvitationId)).Invitations);
-        Assert.DoesNotContain("#token=", Invitation.ToString());
-        Assert.DoesNotContain(Invitation.Url, Invitation.ToString());
         Assert.Equal(2, fixture.Requests.Count);
         Assert.Equal($"/ledgers/{Ledger:D}/invitations", fixture.Requests[0].Path);
         Assert.Equal($"/ledgers/{Ledger:D}/invitations/{Invitation.InvitationId:D}", fixture.Requests[1].Path);
+        Assert.Null(fixture.Requests[1].Body);
     }
+
+    [Theory]
+    [InlineData("missingUrl")]
+    [InlineData("nullUrl201")]
+    [InlineData("url200")]
+    [InlineData("wrongTypeUrl")]
+    [InlineData("missingIssuedId")]
+    [InlineData("emptyIssuedId")]
+    [InlineData("missingIssuedRow")]
+    [InlineData("duplicateRow")]
+    [InlineData("oldRowRetained")]
+    [InlineData("wrongExpiry")]
+    [InlineData("notUtc")]
+    [InlineData("missingOffset")]
+    [InlineData("missingList")]
+    [InlineData("wrongList")]
+    [InlineData("duplicateKey")]
+    [InlineData("invalidUnicodeExtension")]
+    [InlineData("wrongMedia")]
+    [InlineData("wrongCharset")]
+    [InlineData("wrongStatus")]
+    public async Task InvalidIssueResponseIsUncertainAndCanBeRetriedWithTheSameTargetAndKey(string defect)
+    {
+        var draft = new LedgerInvitationDraft(Guid.NewGuid());
+        var data = JsonSerializer.SerializeToNode(new LedgerInvitationIssueResult([Invitation], Invitation.InvitationId, IssuedUrl),
+            BusinessResponseJson.Options)!.AsObject();
+        var list = data["invitations"]!.AsArray();
+        var row = list[0]!.AsObject();
+        var status = HttpStatusCode.Created;
+        switch (defect)
+        {
+            case "missingUrl":
+                data.Remove("url");
+                break;
+            case "nullUrl201":
+                data["url"] = null;
+                break;
+            case "url200":
+                status = HttpStatusCode.OK;
+                break;
+            case "wrongTypeUrl":
+                data["url"] = 1;
+                break;
+            case "missingIssuedId":
+                data.Remove("invitationId");
+                break;
+            case "emptyIssuedId":
+                data["invitationId"] = Guid.Empty.ToString();
+                break;
+            case "missingIssuedRow":
+                list.Clear();
+                break;
+            case "duplicateRow":
+                list.Add(row.DeepClone());
+                break;
+            case "oldRowRetained":
+                data["invitationId"] = draft.ReplaceInvitationId!.Value.ToString();
+                row["invitationId"] = draft.ReplaceInvitationId.Value.ToString();
+                break;
+            case "wrongExpiry":
+                row["expiresAtUtc"] = row["createdAtUtc"]!.DeepClone();
+                break;
+            case "notUtc":
+                row["createdAtUtc"] = "2020-01-01T10:00:00+09:00";
+                break;
+            case "missingOffset":
+                row["createdAtUtc"] = "2020-01-01T10:00:00";
+                break;
+            case "missingList":
+                data.Remove("invitations");
+                break;
+            case "wrongList":
+                data["invitations"] = "bad";
+                break;
+            case "wrongStatus":
+                status = HttpStatusCode.Accepted;
+                break;
+        }
+        var json = data.ToJsonString();
+        if (defect == "duplicateKey")
+            json = "{\"url\":null," + json[1..];
+        if (defect == "invalidUnicodeExtension")
+            json = "{\"extension\":\"\\uD800\"," + json[1..];
+        var writes = 0;
+        using var fixture = new Fixture(_ =>
+        {
+            if (++writes == 2)
+                return Json(new LedgerInvitationIssueResult([Invitation], Invitation.InvitationId, null));
+            var content = new StringContent(json, Encoding.UTF8, defect == "wrongMedia" ? "text/plain" : "application/json");
+            if (defect == "wrongCharset")
+                content.Headers.ContentType!.CharSet = "us-ascii";
+            return new(status) { Content = content };
+        });
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CreateInvitationAsync(Ledger, draft));
+        var result = await fixture.Api.CreateInvitationAsync(Ledger, draft, default, null, replay: true);
+        Assert.Null(result.Url);
+        Assert.Equal(Invitation.InvitationId, result.InvitationId);
+        Assert.Equal(fixture.Requests[0], fixture.Requests[1]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InvitationListRejectsWrongApiOrder(bool tied)
+    {
+        var first = Invitation with { InvitationId = Guid.Parse("10000000-0000-0000-0000-000000000000") };
+        var second = Invitation with { InvitationId = Guid.Parse("20000000-0000-0000-0000-000000000000"),
+            CreatedAtUtc = tied ? first.CreatedAtUtc : first.CreatedAtUtc.AddHours(1) };
+        using var fixture = new Fixture(_ => Json(new LedgerInvitationsInfo([second, first])));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.ListInvitationsAsync(Ledger));
+        using var proper = new Fixture(_ => Json(new LedgerInvitationsInfo([first, second])));
+        Assert.Equal(new[] { first, second }, (await proper.Api.ListInvitationsAsync(Ledger)).Invitations);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task InvitationReadAndCancelRequire200AndJson(bool cancel, bool wrongMedia)
+    {
+        using var fixture = new Fixture(_ => new(wrongMedia ? HttpStatusCode.OK : HttpStatusCode.Created)
+        {
+            Content = new StringContent("""{"invitations":[]}""", Encoding.UTF8, wrongMedia ? "text/plain" : "application/json")
+        });
+        await Assert.ThrowsAsync<ApiConnectionException>(() => cancel
+            ? fixture.Api.CancelLedgerInvitationAsync(Ledger, Invitation.InvitationId)
+            : fixture.Api.ListInvitationsAsync(Ledger));
+    }
+
+    [Fact]
+    public async Task CancelResponseCannotStillContainTheTarget()
+    {
+        using var fixture = new Fixture(_ => Json(new LedgerInvitationsInfo([Invitation])));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CancelLedgerInvitationAsync(Ledger, Invitation.InvitationId));
+    }
+
     [Theory]
     [InlineData("duplicateAccount")]
     [InlineData("duplicatePerson")]
@@ -658,8 +822,9 @@ public sealed class ParticipantsClientTests
     [InlineData("https://user@synthetic-api.example/ledger-invitation#token=")]
     public async Task InvitationCannotCopyForeignOriginOrAccountRegistrationLink(string prefix)
     {
-        using var fixture = new Fixture(_ => Json(new LedgerInvitationsInfo([Invitation with { Url = prefix + new string('S', 43) }])));
-        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.ListInvitationsAsync(Ledger));
+        using var fixture = new Fixture(_ => Json(new LedgerInvitationIssueResult([Invitation], Invitation.InvitationId, prefix + new string('S', 43)),
+            HttpStatusCode.Created));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CreateInvitationAsync(Ledger, new()));
     }
     [Fact]
     public async Task TokenRefreshRetainsMemberWriteAndNeverRequestsAccountEnrollment()
