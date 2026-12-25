@@ -526,7 +526,7 @@ public partial class App
                 return CannotOpenLedger ? LedgerPermissionProblem(HttpStatusCode.NotFound) : Json(FirstLedger);
             }
             if (path == $"/ledgers/{first.LedgerId:N}/open") return CannotOpenLedger ? LedgerPermissionProblem(HttpStatusCode.NotFound) : Json(FirstLedger);
-            if (path.EndsWith("/tax-rates", StringComparison.Ordinal))
+            if (path == "/tax-rates")
             {
                 TaxRatesRequests++;
                 return TaxRatesHandler is null ? Json(new { rates = Array.Empty<object>() }) : await TaxRatesHandler(request, token);

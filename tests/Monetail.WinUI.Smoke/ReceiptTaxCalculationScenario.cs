@@ -180,21 +180,18 @@ public partial class App
             var root = await OpenSyntheticWindow(fixture);
             await StartSyntheticAsync();
             var before = fixture.Requests.Count;
-            fixture.LedgerPermissionFailure = HttpStatusCode.ServiceUnavailable;
             await window!.OpenReceiptEditorAsync(null);
             var attempts = fixture.Requests.Skip(before).Count(path => path == fixture.LedgerDetailsPath);
-            Check(ReceiptEditing is null && fixture.TaxRatesRequests == 1 && attempts == 1 &&
+            Check(ReceiptEditing is null && fixture.TaxRatesRequests == 1 && attempts == 0 &&
                 Find<Button>(root, "ReceiptOpenRetry").Visibility == Visibility.Visible,
-                "税率の拒否後に権限確認が失敗したら開く操作を停止し、自動で再試行しない");
+                "共通税率の拒否では家計簿権限を再確認せず、自動で再試行しない");
 
-            fixture.LedgerPermissionFailure = null;
             await InvokeAsync(() => Find<Button>(root, "ReceiptOpenRetry"));
             await Wait(() => ReceiptEditing is not null);
-            var reads = fixture.Requests.Skip(before).Where(path => path == fixture.LedgerDetailsPath ||
-                path.EndsWith("/tax-rates", StringComparison.Ordinal)).ToArray();
-            Check(fixture.TaxRatesRequests == 2 && reads.Length == 4 && reads[2] == fixture.LedgerDetailsPath &&
-                reads[3].EndsWith("/tax-rates", StringComparison.Ordinal),
-                "画面の再試行で個別GETを成功させてから税率を再取得し、編集を開く");
+            var reads = fixture.Requests.Skip(before).ToArray();
+            Check(fixture.TaxRatesRequests == 2 && reads.Count(path => path == "/tax-rates") == 2 &&
+                !reads.Contains(fixture.LedgerDetailsPath),
+                "画面の明示再試行は家計簿権限を失効させず税率を再取得し、編集を開く");
         }
         using (var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true })
         {

@@ -130,7 +130,7 @@ public sealed class LedgerManagementTests
         var problem = await reference.Content.ReadAsStringAsync();
         foreach (var path in new[]
         {
-            "", "/tax-rates", "/categories", "/payment-methods", "/people", "/members",
+            "", "/categories", "/payment-methods", "/people", "/members",
             $"/members/{app.UserId}/edit", "/invitations", "/receipts?month=all", $"/receipts/{missingTarget}",
             $"/receipts?month=all&focusReceiptId={missingTarget}", "/receipts/suggestions?kind=shopName",
             "/receipts/autofill?shopName=shop", "/transfers?month=all", $"/transfers/{missingTarget}",

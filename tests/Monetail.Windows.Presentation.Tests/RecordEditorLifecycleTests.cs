@@ -389,8 +389,10 @@ public sealed class RecordEditorLifecycleTests
         Assert.Single(f.Writes);
     }
 
-    [Fact]
-    public async Task ReceiptRecoveryFailureAndRetryKeepTheSameUnappliedInputAndOldRevision()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReceiptRecoveryFailureAndRetryKeepTheSameUnappliedInputAndOldRevision(bool commonTaxFailure)
     {
         using var f = new Fixture();
         var model = await ReceiptEditorViewModel.OpenAsync(f.Context, null, default);
@@ -402,12 +404,16 @@ public sealed class RecordEditorLifecycleTests
         Assert.Null(model.ConfirmedDate);
         var reads = f.Reads.Count;
         model.SuspendForAuthentication();
-        f.FailMasters = true;
+        if (commonTaxFailure)
+            f.DelayTax = () => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
+        else
+            f.FailMasters = true;
         await model.LoadRecoveryMastersAsync(default);
         Assert.True(model.IsReadOnly);
         Assert.True(model.ShowRetryMasters);
         Assert.Equal("マスタ情報を取得できませんでした", model.RecoveryMessage);
         Assert.Same(input, model.DetailInput);
+        f.DelayTax = null;
         f.FailMasters = false;
         await model.LoadRecoveryMastersAsync(default);
         Assert.False(model.IsReadOnly);
@@ -565,7 +571,7 @@ public sealed class RecordEditorLifecycleTests
                     return Json(Payments());
                 if (path.EndsWith("/categories"))
                     return Json(new CategoriesInfo([new(Category, "科目", IncomeExpenseKind.Expense, "Exempt", null, null, Guid.NewGuid())], Guid.NewGuid(), Enum.Parse<LedgerRole>(PaymentRole)));
-                if (path.EndsWith("/tax-rates"))
+                if (path == "/tax-rates")
                     return Json(new
                     {
                         rates = Array.Empty<object>()
@@ -597,7 +603,7 @@ public sealed class RecordEditorLifecycleTests
             Func<Func<Task<HttpResponseMessage>>?> delayTax) : HttpMessageHandler
         {
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
-                request.RequestUri!.AbsolutePath.EndsWith("/tax-rates") && delayTax() is { } wait
+                request.RequestUri!.AbsolutePath == "/tax-rates" && delayTax() is { } wait
                     ? wait()
                     : Task.FromResult(send(request));
         }

@@ -14,7 +14,7 @@ namespace Monetail.Api.Tests;
 // 共通の家計簿/認証/隔離SQLite fixtureを再利用する。
 public sealed partial class CategoryApiTests
 {
-    private static string TaxPath(Fixture f) => $"/ledgers/{f.Ledger}/tax-rates";
+    private const string TaxPath = "/tax-rates";
     private static void TaxRow(Fixture f, string code, string start, string? end, string? rate)
     {
         var to = end is null ? "NULL" : $"'{end}'"; var value = rate is null ? "NULL" : $"'{rate}'";
@@ -24,7 +24,7 @@ public sealed partial class CategoryApiTests
     public async Task TaxRatesEmptyDatabaseDoesNotSeedHistory()
     {
         await using var f = await Fixture.Create(); var before = f.Snapshot();
-        var result = await Send(f.Client, "GET", TaxPath(f));
+        var result = await Send(f.Client, "GET", TaxPath);
         Assert.Equal(new[] { "rates" }, result.EnumerateObject().Select(p => p.Name)); Assert.Empty(result.GetProperty("rates").EnumerateArray());
         Assert.Equal(before, f.Snapshot());
     }
@@ -34,12 +34,12 @@ public sealed partial class CategoryApiTests
     {
         await using var f = await Fixture.Create(); f.Role(role);
         TaxRow(f, "Standard", "0001-01-01", "1989-03-31", null);
-        TaxRow(f, "Standard", "1989-04-01", "1997-03-31", "3");
-        TaxRow(f, "Standard", "2099-04-01", null, "0");
+        TaxRow(f, "Standard", "1989-04-01", "1997-03-31", "3.00");
+        TaxRow(f, "Standard", "2099-04-01", null, "0.00");
         TaxRow(f, "ReducedFood", "2019-10-01", null, "0.1250000000000000000000000001");
         TaxRow(f, "ReducedNewspaper", "2019-10-01", null, "0.1250000000000000000000000001");
         TaxRow(f, "Exempt", "0001-01-01", null, null);
-        var before = f.Snapshot(); var result = await Send(f.Client, "GET", TaxPath(f));
+        var before = f.Snapshot(); var result = await Send(f.Client, "GET", TaxPath);
         var rows = result.GetProperty("rates").EnumerateArray().ToArray(); Assert.Equal(6, rows.Length);
         Assert.All(rows, row => Assert.Equal(new[] { "rate", "taxCategoryCode", "validFrom", "validTo" }, row.EnumerateObject().Select(p => p.Name).Order()));
         Assert.Equal(JsonValueKind.Null, rows.Single(r => r.GetProperty("taxCategoryCode").GetString() == "Exempt").GetProperty("rate").ValueKind);
@@ -52,60 +52,113 @@ public sealed partial class CategoryApiTests
         Assert.Equal(before, f.Snapshot());
     }
     [Fact]
-    public async Task TaxRatesSharedAcrossLedgersButMembershipIsRequired()
+    public async Task TaxRatesDoNotRequireMembershipAndTheLedgerRouteIsNotMapped()
     {
-        await using var f = await Fixture.Create(); TaxRow(f, "Standard", "2000-01-01", null, "10");
-        var other = await Send(f.Client, "POST", "/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }, 201);
-        var otherId = other.GetProperty("ledgerId").GetString();
-        var a = await Send(f.Client, "GET", TaxPath(f)); var b = await Send(f.Client, "GET", $"/ledgers/{otherId}/tax-rates");
-        Assert.Equal(a.GetRawText(), b.GetRawText());
+        await using var f = await Fixture.Create();
+        TaxRow(f, "Standard", "2000-01-01", null, "10");
+        var expected = await Send(f.Client, "GET", TaxPath);
         f.App.Database.Execute($"DELETE FROM ledger_members WHERE ledger_id='{DbUuid(f.Ledger)}'");
-        var denied = await Send(f.Client, "GET", TaxPath(f), status: 404); Assert.False(denied.TryGetProperty("rates", out _));
-        await Send(f.Client, "GET", $"/ledgers/{Guid.NewGuid():D}/tax-rates", status: 404);
-        await Send(f.Client, "GET", $"/ledgers/{otherId}/tax-rates");
-        using var anonymous = f.App.Client(); using var response = await anonymous.GetAsync(TaxPath(f)); Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal(expected.GetRawText(), (await Send(f.Client, "GET", TaxPath)).GetRawText());
+
+        using var old = await f.Client.GetAsync($"/ledgers/{f.Ledger}/tax-rates");
+        Assert.Equal(HttpStatusCode.NotFound, old.StatusCode);
+        Assert.Empty(await old.Content.ReadAsByteArrayAsync());
+
+        using var anonymous = f.App.Client();
+        using var response = await anonymous.GetAsync(TaxPath + "?unknown=1");
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
     }
+
+    [Theory]
+    [InlineData("?unused=x")]
+    [InlineData("?unused=x&unused=y")]
+    public async Task TaxRatesRejectsUndefinedQueries(string query)
+    {
+        await using var f = await Fixture.Create();
+        var invalid = await Send(f.Client, "GET", TaxPath + query, status: 400);
+        Assert.Equal("unused", InvalidInputAssertions.ReadField(invalid));
+    }
+
+    [Theory]
+    [InlineData("http://monetail.example.test/tax-rates")]
+    [InlineData("https://other.example.test/tax-rates")]
+    public async Task TaxRatesUsesProtectedOrigin(string uri)
+    {
+        await using var f = await Fixture.Create();
+        using var response = await f.Client.GetAsync(uri);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(await response.Content.ReadAsByteArrayAsync());
+    }
+
     [Fact]
     public async Task TaxRatesKeepsExistingReadAndWriteOriginBoundary()
     {
         await using var f = await Fixture.Create();
         f.Client.DefaultRequestHeaders.Remove("Origin"); f.Client.DefaultRequestHeaders.Add("Origin", "https://other.example.test");
-        await Send(f.Client, "GET", TaxPath(f));
+        await Send(f.Client, "GET", TaxPath);
         await Send(f.Client, "POST", f.Root, CreateInput(), 403, boundaryForbidden: true);
     }
     [Fact]
     public async Task TaxRatesUsesSharedReadLimit()
     {
         await using var f = await Fixture.Create();
-        for (var i = 0; i < 120; i++) await Send(f.Client, "GET", TaxPath(f));
+        for (var i = 0; i < 120; i++) await Send(f.Client, "GET", TaxPath);
         await Send(f.Client, "GET", $"/ledgers/{f.Ledger}/people", status: 429);
     }
-    [Theory]
-    [InlineData("member", 404)] [InlineData("expire", 401)] [InlineData("store", 503)]
-    public async Task TaxRatesRevalidatesAccessAndDoesNotLeakOnReadFailure(string kind, int expected)
+    [Fact]
+    public async Task TaxRatesRejectsAccountDisabledBeforeRequest()
     {
-        await using var f = await Fixture.Create(); TaxRow(f, "Standard", "2000-01-01", null, "10");
-        var mutation = new TaxReadMutation(f.App.Time, kind);
+        await using var f = await Fixture.Create();
+        f.App.Database.Execute($"UPDATE AspNetUsers SET is_enabled=0 WHERE Id='{f.App.UserId}'");
+        using var response = await f.Client.GetAsync(TaxPath);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TaxRatesAuthenticatesAtReceiptAndSafelyReportsReadFailure(bool failStore)
+    {
+        await using var f = await Fixture.Create();
+        TaxRow(f, "Standard", "2000-01-01", null, "10");
+        var mutation = new TaxReadMutation(f.App.Time, failStore);
         await using var factory = f.App.Factory.WithWebHostBuilder(b => b.ConfigureServices(services =>
             services.AddDbContext<ApiDbContext>((_, options) => options.AddInterceptors(mutation))));
-        using var client = f.App.Client(factory); client.DefaultRequestHeaders.Add("Cookie", f.App.SessionCookie);
-        var before = f.Snapshot(); mutation.Armed = true;
-        var result = await Send(client, "GET", TaxPath(f), status: expected);
-        Assert.False(mutation.Armed); Assert.False(result.TryGetProperty("rates", out _)); Assert.Equal(before, f.Snapshot());
+        using var client = f.App.Client(factory);
+        client.DefaultRequestHeaders.Add("Cookie", f.App.SessionCookie);
+        var before = f.Snapshot();
+        mutation.Armed = true;
+        var result = await Send(client, "GET", TaxPath, status: failStore ? 503 : 200);
+        Assert.False(mutation.Armed);
+        if (failStore)
+        {
+            StoreProblemAssertions.AssertBody(result);
+            Assert.False(result.TryGetProperty("rates", out _));
+        }
+        else
+        {
+            // 認証受付後の失効は今回の読取を中断せず、次の要求の受付で拒否する。
+            Assert.Single(result.GetProperty("rates").EnumerateArray());
+            using var next = await client.GetAsync(TaxPath);
+            Assert.Equal(HttpStatusCode.Unauthorized, next.StatusCode);
+        }
+        Assert.Equal(before, f.Snapshot());
     }
-    private sealed class TaxReadMutation(LoginTestApp.LoginTime clock, string kind) : DbCommandInterceptor
+
+    private sealed class TaxReadMutation(LoginTestApp.LoginTime clock, bool failStore) : DbCommandInterceptor
     {
         public bool Armed;
-        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken token = default)
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken token = default)
         {
             if (Armed && command.CommandText.Contains("FROM \"tax_rate_history\"", StringComparison.Ordinal))
             {
                 Armed = false;
-                if (kind == "store") throw new InvalidOperationException("synthetic");
-                if (kind == "expire") clock.Advance(TimeSpan.FromDays(15));
-                else { using var change = command.Connection!.CreateCommand(); change.Transaction = command.Transaction; change.CommandText = "DELETE FROM ledger_members"; await change.ExecuteNonQueryAsync(token); }
+                if (failStore) throw new InvalidOperationException("synthetic");
+                clock.Advance(TimeSpan.FromDays(15));
             }
-            return result;
+            return ValueTask.FromResult(result);
         }
     }
 }

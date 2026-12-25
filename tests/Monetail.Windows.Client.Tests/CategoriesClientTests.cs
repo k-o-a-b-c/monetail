@@ -480,7 +480,7 @@ public sealed class CategoriesClientTests
             }
             if (path.EndsWith("/categories/order", StringComparison.Ordinal))
                 return Task.FromResult(Json(newer));
-            if (path.EndsWith("/tax-rates", StringComparison.Ordinal))
+            if (path == "/tax-rates")
                 return Task.FromResult(Json(new { rates = Array.Empty<object>() }));
             return payments.Task;
         });

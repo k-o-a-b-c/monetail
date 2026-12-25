@@ -792,11 +792,11 @@ public sealed class LedgerClientTests
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.Forbidden, false, false)]
-    [InlineData(HttpStatusCode.NotFound, false, true)]
-    [InlineData(HttpStatusCode.Forbidden, true, true)]
-    [InlineData(HttpStatusCode.NotFound, true, false)]
-    public async Task SharedMasterDenialInvalidatesPermissionWithoutAnEligibleWaiter(HttpStatusCode status, bool tax, bool abandon)
+    [InlineData(HttpStatusCode.Forbidden, false)]
+    [InlineData(HttpStatusCode.NotFound, true)]
+    [InlineData(HttpStatusCode.Forbidden, true)]
+    [InlineData(HttpStatusCode.NotFound, false)]
+    public async Task SharedMasterDenialInvalidatesPermissionWithoutAnEligibleWaiter(HttpStatusCode status, bool abandon)
     {
         var response = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         var observed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -807,8 +807,7 @@ public sealed class LedgerClientTests
         fixture.Api.Masters.Changed += (_, _) => observed.TrySetResult();
 
         using var cancel = new CancellationTokenSource();
-        Task ReadAsync() => tax ? fixture.Api.ListTaxRatesAsync(First.LedgerId, cancel.Token)
-            : fixture.Api.GetPeopleAsync(First.LedgerId, cancel.Token);
+        Task ReadAsync() => fixture.Api.GetPeopleAsync(First.LedgerId, cancel.Token);
         var read = ReadAsync();
         if (abandon)
         {
@@ -820,9 +819,7 @@ public sealed class LedgerClientTests
         response.SetResult(IndividualFailure(status));
         await observed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
-        if (!abandon && tax)
-            Assert.Equal(status, (await Assert.ThrowsAsync<TaxRateRequestException>(() => read)).StatusCode);
-        if (!abandon && !tax)
+        if (!abandon)
             Assert.Equal(status, (await Assert.ThrowsAsync<PeopleRequestException>(() => read)).StatusCode);
         Assert.Null(fixture.Api.LedgerPermissions(First.LedgerId));
         Assert.Single(fixture.Requests, row => row.Method == HttpMethod.Get);
@@ -929,42 +926,43 @@ public sealed class LedgerClientTests
     [Theory]
     [InlineData(HttpStatusCode.Forbidden)]
     [InlineData(HttpStatusCode.NotFound)]
-    public async Task TaxDenialFromAnOlderReadDoesNotExposeAConfirmedRefusalWhilePermissionsAreUnknown(HttpStatusCode denial)
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    public async Task CommonTaxFailureKeepsLedgerPermissionsAndOtherMastersUntilExplicitRetry(HttpStatusCode denial)
     {
-        var taxResponse = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var taxStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempts = 0;
         using var fixture = new Fixture(request =>
         {
             if (request.Method == HttpMethod.Post)
-                return Task.FromResult(Json(First));
+                return Json(First);
             var path = request.RequestUri!.AbsolutePath;
             if (path.EndsWith("/people"))
-                return Task.FromResult(Json(new PeopleInfo([], null, LedgerRole.Viewer, Guid.NewGuid())));
+                return Json(new PeopleInfo([], null, LedgerRole.Viewer, Guid.NewGuid()));
             if (path.EndsWith("/payment-methods"))
-                return Task.FromResult(Json(new PaymentMethodsInfo([], [], null, LedgerRole.Viewer)));
+                return Json(new PaymentMethodsInfo([], [], null, LedgerRole.Viewer));
             if (path.EndsWith("/categories"))
-                return Task.FromResult(Json(new CategoriesInfo([], Guid.NewGuid(), LedgerRole.Viewer)));
-            if (path.EndsWith("/tax-rates"))
-            {
-                taxStarted.TrySetResult();
-                return taxResponse.Task;
-            }
-            throw new InvalidOperationException("Unexpected request");
+                return Json(new CategoriesInfo([], Guid.NewGuid(), LedgerRole.Viewer));
+            Assert.Equal("/tax-rates", path);
+            if (++attempts == 1)
+                return denial == HttpStatusCode.ServiceUnavailable ? StoreProblemResponse.Create() : IndividualFailure(denial);
+            return Json(new { rates = Array.Empty<object>() });
         });
         await fixture.Api.OpenLedgerAsync(First.LedgerId);
-        var receipt = fixture.Api.LoadReceiptMastersAsync(First.LedgerId, default);
-        await await Task.WhenAny(taxStarted.Task, receipt).WaitAsync(TestContext.Current.CancellationToken);
-        Assert.True(taxStarted.Task.IsCompletedSuccessfully);
-        var response = new TaskCompletionSource<HttpStatusCode>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var confirmation = StartPermissionConfirmation(fixture.Api.Masters, response.Task);
-        taxResponse.SetResult(IndividualFailure(denial));
-        var receiptError = await Record.ExceptionAsync(() => receipt);
-
-        response.SetResult(HttpStatusCode.ServiceUnavailable);
-        await Assert.ThrowsAsync<ApiConnectionException>(() => confirmation);
-        Assert.IsType<ApiConnectionException>(receiptError);
-        Assert.Null(fixture.Api.LedgerPermissions(First.LedgerId));
-        Assert.DoesNotContain((HttpMethod.Get, $"/ledgers/{First.LedgerId:N}"), fixture.Requests);
+        var error = await Record.ExceptionAsync(() => fixture.Api.LoadReceiptMastersAsync(First.LedgerId, default));
+        if (denial == HttpStatusCode.NotFound)
+            Assert.IsType<ApiConnectionException>(error);
+        else
+            Assert.Equal(denial, Assert.IsType<TaxRateRequestException>(error).StatusCode);
+        Assert.Equal(1, attempts);
+        Assert.Null(fixture.Api.Masters.CurrentTaxRates);
+        Assert.Equal(new PeoplePermissions(LedgerRole.Viewer, null), fixture.Api.LedgerPermissions(First.LedgerId));
+        Assert.NotNull(fixture.Api.CachedPeople(First.LedgerId));
+        Assert.NotNull(fixture.Api.CachedPayments(First.LedgerId));
+        Assert.NotNull(fixture.Api.CachedCategories(First.LedgerId));
+        var before = fixture.Requests.Count;
+        var history = await fixture.Api.LoadReceiptMastersAsync(First.LedgerId, default);
+        Assert.Empty(history.Rates);
+        Assert.Same(history, fixture.Api.Masters.CurrentTaxRates);
+        Assert.Equal((HttpMethod.Get, "/tax-rates"), Assert.Single(fixture.Requests.Skip(before)));
     }
 
     private static Task<MasterCache.Generation> StartPermissionConfirmation(MasterCache cache, Task<HttpStatusCode> response)

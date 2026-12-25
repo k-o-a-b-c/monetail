@@ -54,7 +54,7 @@ public sealed partial class MonetailApiClient
             var id = RequireRecordRevision(response, method, request.ReceiptId);
             try
             {
-                var revision = await ReadStreamedRevisionAsync<RecordRevisionProblem<ReceiptInfo>>(response.Content, ReceiptJson.RevisionOptions, token);
+                var revision = await ReadStreamedJsonAsync<RecordRevisionProblem<ReceiptInfo>>(response.Content, ReceiptJson.RevisionOptions, token);
                 return new ReceiptRequestException(response.StatusCode, "revision_conflict", null, latestReceipt: ValidateReceipt(revision.ReadLatest(), id));
             }
             catch (Exception error) when (error is InvalidOperationException or System.Text.Json.JsonException)

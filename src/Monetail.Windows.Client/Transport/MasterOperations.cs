@@ -79,7 +79,7 @@ public sealed partial class MonetailApiClient
                 : await Masters.GetCategoriesAsync(ledger,
                     (read, ct) => ReadMasterAsync(read, ledger, (access, ct) => FetchCategoriesAsync(access, ledger, ct), ct),
                     token, generation, ConfirmAsync, confirmDenial: true);
-            taxes = await LoadTaxRatesAsync(generation, ledger, token, refresh, ConfirmAsync);
+            taxes = await LoadTaxRatesAsync(generation, token, refresh);
         }
 
         payments ??= await ReadPaymentsAsync();
@@ -114,7 +114,7 @@ public sealed partial class MonetailApiClient
         Masters.ConfirmReadAsync(mismatch, (read, ct) => ReadLedgerPermissionAsync(read, ledger, ct), token);
 
     private async Task<MasterCache.ReadResult<T>> ReadMasterAsync<T>(MasterCache.Generation read, Guid ledger,
-        Func<string, CancellationToken, Task<T>> operation, CancellationToken token, bool observeSuccess = true) where T : class
+        Func<string, CancellationToken, Task<T>> operation, CancellationToken token) where T : class
     {
         T result;
         try
@@ -125,7 +125,7 @@ public sealed partial class MonetailApiClient
         {
             return new(read, null, Masters.ObserveRead(read, ledger, token, observation: null), (ledger, error));
         }
-        return new(read, result, observeSuccess ? Masters.ObserveRead(read, ledger, token, Observe(result)) : null);
+        return new(read, result, Masters.ObserveRead(read, ledger, token, Observe(result)));
     }
 
     private static bool IsPermissionDenial(DefiniteApiResponseException error) => (error switch
@@ -134,7 +134,6 @@ public sealed partial class MonetailApiClient
         CategoryRequestException category => category.StatusCode,
         PaymentMethodRequestException payment => payment.StatusCode,
         ParticipantRequestException participant => participant.StatusCode,
-        TaxRateRequestException tax => tax.StatusCode,
         TransferRequestException transfer => transfer.StatusCode,
         _ => (HttpStatusCode?)null
     }) is HttpStatusCode.Forbidden or HttpStatusCode.NotFound;
