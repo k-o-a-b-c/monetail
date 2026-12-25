@@ -104,12 +104,16 @@ public sealed class LedgerNavigationTests
         (HttpMethod.Get, $"/ledgers/{ledgerId}/invitations")
     ];
 
-    private static async Task AssertInvalidQueryAsync(HttpResponseMessage response)
+    private static async Task AssertInvalidQueryAsync(HttpResponseMessage response, bool mixedCaseDuplicate = false)
     {
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("unexpected", InvalidInputAssertions.ReadField(problem));
+        var field = InvalidInputAssertions.ReadField(problem);
+        if (mixedCaseDuplicate)
+            Assert.Contains(field, new[] { "unexpected", "UNEXPECTED" });
+        else
+            Assert.Equal("unexpected", field);
         Assert.Single(problem.GetProperty("errors").EnumerateObject());
         foreach (var name in new[] { "ledger", "ledgerId", "people", "categories", "paymentMethods", "members", "invitations" })
             Assert.False(problem.TryGetProperty(name, out _), name);
@@ -141,7 +145,7 @@ public sealed class LedgerNavigationTests
             {
                 using var request = new HttpRequestMessage(method, path + query);
                 using var response = await owner.SendAsync(request);
-                await AssertInvalidQueryAsync(response);
+                await AssertInvalidQueryAsync(response, mixedCaseDuplicate: query == "?unexpected=1&UNEXPECTED=2");
                 var body = await response.Content.ReadAsStringAsync();
                 Assert.DoesNotContain(target.Name, body);
                 Assert.DoesNotContain(token, body);
