@@ -12,12 +12,13 @@ public sealed partial class LedgerManagementService
         InLedgerAsync(id, actor, PaymentWriter, async _ =>
         {
             var owner = input.Uuid("ownerPersonId");
+            var revision = input.Uuid("revision");
+            var ids = input.UuidList("paymentMethodIds", "支払方法の一覧を指定してください。", "支払方法の一覧を確認してください。");
             await PaymentAccessAsync(id, owner, actor, token);
             var person = await context.Set<LedgerPerson>().AsNoTracking()
                 .SingleOrDefaultAsync(row => row.LedgerId == id && row.Id == owner, token) ?? throw Missing();
-            var revision = input.Uuid("revision");
+            LedgerPayload.RequireDistinctIds(ids, "paymentMethodIds");
             if (person.PaymentOrderRevision != revision) throw Conflict(await PaymentOrderAsync(id, owner, actor, token));
-            var ids = input.UuidList("paymentMethodIds", "支払方法の一覧を指定してください。", "支払方法の一覧を確認してください。");
             var rows = await context.Set<LedgerPaymentMethod>().Where(row => row.LedgerId == id && row.OwnerPersonId == owner)
                 .OrderBy(row => row.DisplayOrder).ThenBy(row => row.Id).ToArrayAsync(token);
             var decision = MasterOrder.Evaluate(rows.Select(row => row.Id).ToArray(), ids);

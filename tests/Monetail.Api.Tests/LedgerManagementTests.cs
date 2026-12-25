@@ -59,6 +59,94 @@ public sealed class LedgerManagementTests
     }
 
     [Theory]
+    [InlineData("people", "personIds", "people")]
+    [InlineData("categories", "categoryIds", "categories")]
+    [InlineData("payment-methods", "paymentMethodIds", "paymentMethods")]
+    public async Task MasterOrderChecksInputBeforeVersionAndFullSetAfterVersion(string resource, string field, string collection)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var path = $"/ledgers/{f.Ledger}/{resource}";
+        var state = await Call(f.Client, "GET", path);
+        var payment = resource == "payment-methods";
+        var revision = payment
+            ? state.GetProperty("ownerOrderRevisions").EnumerateArray().Single(r => r.GetProperty("ownerPersonId").GetString() == f.Owner).GetProperty("orderRevision").GetGuid()
+            : state.GetProperty("orderRevision").GetGuid();
+        var rows = state.GetProperty(collection).EnumerateArray()
+            .Where(r => !payment || r.GetProperty("ownerPersonId").GetString() == f.Owner)
+            .ToArray();
+        Assert.NotEmpty(rows);
+        var before = f.Snapshot();
+        var stale = Guid.NewGuid();
+        async Task<JsonElement> Put(Guid version, object ids, HttpStatusCode expected)
+        {
+            var body = new Dictionary<string, object> { ["revision"] = version, [field] = ids };
+            if (payment)
+                body["ownerPersonId"] = f.Owner;
+            var result = await Call(f.Client, "PUT", path + "/order", body, expected);
+            Assert.Equal(before, f.Snapshot());
+            return result;
+        }
+
+        // 表記が違っても同じUUIDなので、現在の集合に含まれない場合も重複が版より先になる。
+        const string duplicate = "abcdef00-abcd-4abc-89ab-abcdefabcdef";
+        foreach (var invalid in new object[]
+        {
+            "not an array", new[] { 1 }, new[] { stale.ToString("N") }, new[] { Guid.Empty },
+            new[] { duplicate, duplicate.ToUpperInvariant() }
+        })
+        {
+            var problem = await Put(stale, invalid, HttpStatusCode.BadRequest);
+            Assert.Equal(field, InvalidInputAssertions.ReadField(problem));
+        }
+
+        // 型・重複は正しいが現在の集合と異なる。不足・余分とも比較は版照合の後。
+        foreach (var different in new[] { Array.Empty<Guid>(), new[] { Guid.NewGuid() } })
+        {
+            var conflict = await Put(stale, different, HttpStatusCode.Conflict);
+            RecordRevisionAssertions.Check(conflict);
+            var latest = conflict.GetProperty("latest");
+            Assert.Equal(revision, latest.GetProperty("orderRevision").GetGuid());
+            if (payment)
+                Assert.Equal(f.Owner, latest.GetProperty("ownerPersonId").GetString());
+            var latestRows = latest.GetProperty(collection);
+            Assert.Equal(rows.Length, latestRows.GetArrayLength());
+            for (var i = 0; i < rows.Length; i++)
+                Assert.True(JsonElement.DeepEquals(rows[i], latestRows[i]));
+
+            var problem = await Put(revision, different, HttpStatusCode.BadRequest);
+            Assert.Equal(field, InvalidInputAssertions.ReadField(problem));
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PaymentOrderChecksFormatBeforeOwnerAndDuplicatesAfterOwner(bool otherOwner)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var owner = otherOwner ? f.Other : Guid.NewGuid().ToString("D");
+        if (otherOwner)
+            f.Role("Editor", f.Owner);
+        var path = $"/ledgers/{f.Ledger}/payment-methods/order";
+        var before = f.Snapshot();
+        async Task<JsonElement> Put(object version, object[] ids, HttpStatusCode status)
+        {
+            var result = await Call(f.Client, "PUT", path, new { ownerPersonId = owner, revision = version, paymentMethodIds = ids }, status);
+            Assert.Equal(before, f.Snapshot());
+            return result;
+        }
+
+        var stale = Guid.NewGuid();
+        object[] duplicates = [f.Payment, f.Payment];
+        var invalidVersion = await Put(0, duplicates, HttpStatusCode.BadRequest);
+        Assert.Equal("revision", InvalidInputAssertions.ReadField(invalidVersion));
+        // 重複の後の不正要素まで読み切ってから個別認可・対象存在を判断する。
+        var invalidItem = await Put(stale, [.. duplicates, 1], HttpStatusCode.BadRequest);
+        Assert.Equal("paymentMethodIds", InvalidInputAssertions.ReadField(invalidItem));
+        await Put(stale, duplicates, otherOwner ? HttpStatusCode.Forbidden : HttpStatusCode.NotFound);
+    }
+
+    [Theory]
     [InlineData(401)]
     [InlineData(403)]
     [InlineData(404)]

@@ -90,9 +90,12 @@ public sealed partial class LedgerManagementService
     public Task<object> SaveOrderAsync(Guid id, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ =>
         {
-            var ledger = await context.Set<Ledger>().SingleAsync(row => row.Id == id, token);
-            if (ledger.PeopleOrderRevision != input.Uuid("revision")) throw Conflict((await PeopleAsync(id, actor, token)).OrderSnapshot());
+            var revision = input.Uuid("revision");
             var ids = input.UuidList("personIds", "人物の一覧を指定してください。", "人物の一覧を確認してください。");
+            LedgerPayload.RequireDistinctIds(ids, "personIds");
+            var ledger = await context.Set<Ledger>().SingleAsync(row => row.Id == id, token);
+            if (ledger.PeopleOrderRevision != revision)
+                throw Conflict((await PeopleAsync(id, actor, token)).OrderSnapshot());
             var people = await context.Set<LedgerPerson>().Where(row => row.LedgerId == id).ToArrayAsync(token);
             var currentOrder = people.OrderBy(person => person.DisplayOrder).ThenBy(person => person.Id).Select(person => person.Id).ToArray();
             var decision = MasterOrder.Evaluate(currentOrder, ids);

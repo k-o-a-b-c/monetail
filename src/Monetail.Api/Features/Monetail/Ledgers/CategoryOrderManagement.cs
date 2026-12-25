@@ -10,10 +10,11 @@ public sealed partial class LedgerManagementService
         InLedgerAsync(id, actor, CategoryAdmin, async _ =>
         {
             var revision = input.Uuid("revision");
+            var ids = input.UuidList("categoryIds", "科目の一覧を指定してください。", "科目の一覧を確認してください。");
+            LedgerPayload.RequireDistinctIds(ids, "categoryIds");
             var current = await context.Set<Ledger>().AsNoTracking().Where(row => row.Id == id)
                 .Select(row => row.CategoryOrderRevision).SingleAsync(token);
             if (current != revision) throw Conflict((await CategoriesAsync(id, actor, token)).OrderSnapshot());
-            var ids = input.UuidList("categoryIds", "科目の一覧を指定してください。", "科目の一覧を確認してください。");
             var rows = await context.Set<LedgerCategory>().Where(row => row.LedgerId == id)
                 .OrderBy(row => row.DisplayOrder).ThenBy(row => row.Id).ToArrayAsync(token);
             var decision = MasterOrder.Evaluate(rows.Select(row => row.Id).ToArray(), ids);
