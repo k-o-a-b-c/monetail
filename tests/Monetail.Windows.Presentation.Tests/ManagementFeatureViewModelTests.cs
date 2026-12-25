@@ -617,6 +617,30 @@ public sealed class ManagementFeatureViewModelTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task ParticipantEditorPreservesCommonPersonOrderAndResolvesAvailabilityByAccount(bool editSelf)
+    {
+        var expired = Person("対象者の人物") with { ValidTo = new DateOnly(2000, 1, 1) };
+        var mine = Person("本人の人物");
+        var available = Person("未対応の人物");
+        using var fixture = new ManagementTestContext(_ => throw new InvalidOperationException("編集開始時の追加取得"), person: mine.PersonId);
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+        var actor = Actor(model) with { PersonId = mine.PersonId };
+        var other = new MemberInfo(Guid.NewGuid(), "対象者", LedgerRole.Editor, expired.PersonId, Guid.NewGuid());
+        ShowParticipants(model, new([actor, other]), expired, mine, available);
+
+        await model.EditCommand.ExecuteAsync(editSelf ? actor : other);
+
+        Assert.Equal(new Guid?[] { null, expired.PersonId, mine.PersonId, available.PersonId },
+            model.PersonChoices.Select(choice => choice.PersonId));
+        Assert.Equal(new[] { true, !editSelf, editSelf, true },
+            model.PersonChoices.Select(choice => choice.IsSelectable));
+        Assert.Equal(editSelf ? mine.PersonId : expired.PersonId, model.SelectedPerson?.PersonId);
+        Assert.Empty(fixture.Requests);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task UnknownAssignedPersonIsRefreshedOnceAndNeverCleared(bool found)
     {
         MembersInfo? members = null;
@@ -958,13 +982,10 @@ public sealed class ManagementFeatureViewModelTests
                 fail = false;
                 return StoreUnavailable();
             }
-            return Json(new PeopleInfo([
-                new(assigned.PersonId, assigned.Name, null, null, Guid.NewGuid()),
-                new(available.PersonId, available.Name, null, null, Guid.NewGuid())
-            ], null, LedgerRole.Admin, Guid.NewGuid()));
-        });
+            return Json(People([available, assigned], assigned.PersonId));
+        }, person: assigned.PersonId);
         using var model = new ParticipantsManagementViewModel(fixture.Context);
-        ShowParticipants(model, new([Actor(model) with { PersonId = assigned.PersonId }, member]), missing, assigned);
+        ShowParticipants(model, new([Actor(model) with { PersonId = assigned.PersonId }, member]), assigned, missing, available);
         await model.EditCommand.ExecuteAsync(member);
         model.Role = "Editor";
         model.SelectedPerson = model.PersonChoices.Single(person => person.PersonId == missing.PersonId);
@@ -987,6 +1008,8 @@ public sealed class ManagementFeatureViewModelTests
         Assert.Equal(member.Revision, model.Editing!.Revision);
         Assert.Equal(missing.PersonId, model.SelectedPerson!.PersonId);
         Assert.False(model.SelectedPerson.IsSelectable);
+        Assert.Equal(new Guid?[] { null, available.PersonId, assigned.PersonId, missing.PersonId },
+            model.PersonChoices.Select(choice => choice.PersonId));
         Assert.False(model.PersonChoices.Single(choice => choice.PersonId == assigned.PersonId).IsSelectable);
         Assert.False(model.CanSave);
         model.SelectedPerson = model.PersonChoices.Single(choice => choice.PersonId == available.PersonId);

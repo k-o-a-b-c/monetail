@@ -212,6 +212,9 @@ public partial class App
         Find<NavigationView>(root, "ManagementNavigation").SelectedItem = Find<NavigationViewItem>(root, "ParticipantsNavigation");
         var list = Find<ListView>(root, "ParticipantsList");
         await Wait(() => list.Items.Count == 2);
+        list.ScrollIntoView(list.Items.Cast<ParticipantRow>().Single(row => row.Member.AccountId == server.Other.AccountId));
+        await Wait(() => All(list).OfType<Button>().Any(button => button.Tag is MemberInfo member &&
+            member.AccountId == server.Other.AccountId && Equals(button.Content, "編集") && InvokeTargetReady(button)));
         await InvokeAsync(() => ParticipantActionButton(list, server.Other.AccountId, "編集"));
         await WaitParticipantDialogReady(root);
         var role = Find<ComboBox>(root, "ParticipantRole");

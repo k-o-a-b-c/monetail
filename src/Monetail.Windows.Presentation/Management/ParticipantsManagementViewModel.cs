@@ -283,7 +283,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         var assigned = Info!.Members.Where(member => member.AccountId != edit.AccountId && member.PersonId.HasValue)
             .Select(member => member.PersonId).ToHashSet();
         var choices = new List<ParticipantPersonChoice> { new(null, "未設定", true) };
-        foreach (var person in shownPeople!.People.OrderByDescending(person => person.PersonId == Context.Permissions?.MyPersonId))
+        foreach (var person in shownPeople!.People)
             choices.Add(new(person.PersonId, person.Name, !assigned.Contains(person.PersonId)));
         if (selected is Guid id && !choices.Any(person => person.PersonId == id))
             choices.Add(new(id, "取得できない人物", false));
