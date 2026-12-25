@@ -22,7 +22,7 @@ public sealed class TransferWriteRequest
     {
         TransferQueries.Id(ledgerId, "ledgerId");
         if (transferId is Guid id) TransferQueries.Id(id, "transferId");
-        if (revision is Guid version) ValidateRevision(version);
+        if (revision is Guid version) TransferQueries.Id(version, "revision");
         var memo = snapshot is null ? null : ValidateSnapshot(snapshot);
         LedgerId = ledgerId;
         TransferId = transferId;
@@ -49,11 +49,6 @@ public sealed class TransferWriteRequest
     internal void CheckTarget(Guid ledgerId, TransferWriteOperation operation)
     {
         if (LedgerId != ledgerId || Operation != operation) throw new TransferInputException("requestId", "元の家計簿・操作の要求を使用してください。");
-    }
-    internal static void ValidateRevision(Guid revision)
-    {
-        if (revision.Version != 4 || (revision.ToByteArray()[8] & 0xc0) != 0x80)
-            throw new TransferInputException("revision", "取得したUUID v4の更新版を指定してください。");
     }
     internal static string? ValidateSnapshot(TransferSnapshot snapshot)
     {

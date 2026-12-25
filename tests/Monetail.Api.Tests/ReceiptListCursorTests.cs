@@ -28,6 +28,49 @@ public sealed partial class ReceiptListApiTests
         AssertInvalidCursor(error);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task V1CursorMatchesFilterUuidValuesRatherThanTheirQuerySpelling(bool transfer)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var ids = transfer ? SeedTransferList(f, 2) : SeedList(f, 2);
+        var ledger = Guid.Parse(f.Ledger);
+        var owner = Guid.Parse(f.Owner);
+        var payment = Guid.Parse(f.Payment);
+
+        // 旧版の位置と条件をその版の形式で組み立てる。現行の Next を使うと同時変更を検出できない。
+        var conditions = new JsonObject();
+        if (transfer)
+            conditions["LedgerId"] = ledger.ToString("N");
+        conditions["Month"] = "all";
+        conditions["OwnerPersonId"] = owner.ToString("N");
+        conditions["PaymentMethodId"] = payment.ToString("N");
+        conditions["Search"] = null;
+        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(conditions.ToJsonString()));
+        var position = new JsonObject
+        {
+            ["LedgerId"] = ledger.ToString("N"),
+            ["Conditions"] = Convert.ToHexString(hash),
+            ["TransactionAt"] = "2026-11-10T12:34:56",
+            [transfer ? "TransferId" : "ReceiptId"] = ids[1]
+        };
+        var purpose = transfer ? "Monetail.TransferList.Cursor.v1" : "Monetail.ReceiptList.Cursor.v1";
+        var protector = f.App.Factory.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector(purpose);
+        var cursor = Uri.EscapeDataString(protector.Protect(position.ToJsonString()));
+        var before = f.Snapshot();
+        var ownerText = owner.ToString("N").ToUpperInvariant();
+        var query = $"month=all&ownerPersonId={ownerText}&paymentMethodId={Uri.EscapeDataString(payment.ToString("B"))}&cursor={cursor}";
+
+        var next = transfer ? await TransferPage(f, query) : await ListPage(f, query);
+        var row = Assert.Single(next[transfer ? "transfers" : "receipts"]!.AsArray());
+        Assert.Equal(D(ids[0]), row![transfer ? "transferId" : "receiptId"]!.GetValue<string>());
+        Assert.Null(next["nextCursor"]);
+        var changed = query.Replace(ownerText, D(f.Other), StringComparison.Ordinal);
+        AssertInvalidCursor(transfer ? await TransferPage(f, changed, 400) : await ListPage(f, changed, 400));
+        Assert.Equal(before, f.Snapshot());
+    }
+
     [Fact]
     public async Task ReceiptListCursorAcceptsEquivalentNormalizedSearch()
     {

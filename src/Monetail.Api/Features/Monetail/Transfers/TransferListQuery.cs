@@ -15,9 +15,7 @@ internal sealed record TransferListQuery(ReceiptListQuery Filter, Guid? FocusTra
         if (!query.TryGetValue("focusTransferId", out var focus)) return new(ReceiptListQuery.Read(query), null);
         if (focus.Count != 1 || query.ContainsKey("cursor"))
             throw LedgerPayload.Bad("フォーカス指定は1件とし、カーソルと同時に指定しないでください。", "focusTransferId");
-        var value = focus.ToString();
-        if (value.Length != 36) throw LedgerPayload.Bad("UUIDをD形式で指定してください。", "focusTransferId");
-        var id = ReceiptPayload.Uuid(value, "focusTransferId");
+        var id = LedgerPayload.QueryUuid(focus.ToString(), "focusTransferId");
         // 振替だけの追加項目を取り除き、レシート共通の5項目検証自体は変更しない。
         var remaining = new QueryCollection(query.Where(item => item.Key != "focusTransferId")
             .ToDictionary(item => item.Key, item => item.Value, StringComparer.Ordinal));

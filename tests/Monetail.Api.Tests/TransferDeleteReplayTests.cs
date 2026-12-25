@@ -36,11 +36,17 @@ public sealed partial class TransferDeleteApiTests
             FROM ledgers WHERE id='{DbUuid(f.Ledger)}';
             """);
         var before = f.Snapshot();
-        var root = kind == "receipt" ? f.Root : TransferRoot(f);
-        using var request = new HttpRequestMessage(HttpMethod.Delete, $"{root}/{id:D}?REVISION={revision:N}");
+        var path = $"/ledgers/{Guid.Parse(f.Ledger):N}/{kind}s/{id:N}";
+        using var request = new HttpRequestMessage(HttpMethod.Delete, $"{path}?REVISION={revision:N}");
         request.Headers.TryAddWithoutValidation("Idempotency-Key", $"\"{key:N}\"");
         using var replay = await f.Client.SendAsync(request);
         Assert.Equal(HttpStatusCode.NoContent, replay.StatusCode);
+        using var mismatch = new HttpRequestMessage(HttpMethod.Delete, $"{path}?revision={Guid.NewGuid():D}");
+        mismatch.Headers.TryAddWithoutValidation("Idempotency-Key", $"\"{key:D}\"");
+        using var conflict = await f.Client.SendAsync(mismatch);
+        Assert.Equal(422, (int)conflict.StatusCode);
+        var problem = await conflict.Content.ReadFromJsonAsync<JsonObject>();
+        Assert.Equal(BusinessRequest.ConflictType, problem!["type"]!.GetValue<string>());
         Assert.Equal(before, f.Snapshot());
     }
 

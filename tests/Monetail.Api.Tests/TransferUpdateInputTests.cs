@@ -27,13 +27,11 @@ public sealed partial class TransferUpdateApiTests
     [Theory]
     [InlineData("revision", "null")] [InlineData("revision", "123")] [InlineData("revision", "\"bad\"")]
     [InlineData("revision", "\"00000000-0000-0000-0000-000000000000\"")]
-    [InlineData("revision", "\"00000000-0000-4000-0000-000000000001\"")]
-    [InlineData("revision", "\"00000000-0000-7000-8000-000000000001\"")]
     [InlineData("revision", "\"00000000000040008000000000000001\"")]
     [InlineData("amount", "0")] [InlineData("amount", "2147483648")] [InlineData("amount", "1.0")] [InlineData("amount", "\"1\"")]
     [InlineData("transactionAt", "\"2026-11-10T12:34:56Z\"")] [InlineData("transactionAt", "\"2026-02-29T00:00:00\"")]
     [InlineData("name", "\"　 \\t\"")] [InlineData("memo", "false")] [InlineData("fromPaymentMethodId", "\"bad\"")]
-    public async Task TransferUpdateUsesPostScalarValidationAndV4Revision(string field, string raw)
+    public async Task TransferUpdateRejectsInvalidScalarsAndMalformedJsonRevisions(string field, string raw)
     {
         await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var input = await TransferUpdateInput(f, path); input[field] = JsonNode.Parse(raw); var before = f.Snapshot();
         var error = await TransferUpdateError(f, path, input, 400);
@@ -43,6 +41,25 @@ public sealed partial class TransferUpdateApiTests
         {
             Assert.Equal(field, InvalidInputAssertions.ReadField(error));
         }
+        Assert.Equal(before, f.Snapshot());
+    }
+
+    [Theory]
+    [InlineData("00000000-0000-4000-0000-000000000001")]
+    [InlineData("00000000-0000-7000-8000-000000000001")]
+    public async Task TransferUpdateComparesNonzeroRevisionRegardlessOfVersionAndVariant(string revision)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var path = await CreateTransfer(f, TransferInput(f));
+        var current = await ReadTransfer(f.Client, path);
+        var input = await TransferUpdateInput(f, path);
+        input["revision"] = revision;
+        var before = f.Snapshot();
+
+        var conflict = await TransferUpdateError(f, path, input, 409);
+        RecordRevisionAssertions.Check(conflict);
+        Assert.True(JsonNode.DeepEquals(current, conflict["latest"]));
+        AssertD(current["revision"]!, '4');
         Assert.Equal(before, f.Snapshot());
     }
 
@@ -110,7 +127,12 @@ public sealed partial class TransferUpdateApiTests
     {
         await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var input = await TransferUpdateInput(f, path); input["toPaymentMethodId"] = input["fromPaymentMethodId"]!.GetValue<string>(); var before = f.Snapshot();
         Assert.Equal("toPaymentMethodId", InvalidInputAssertions.ReadField((await TransferUpdateError(f, path, input, 400))));
-        Assert.Equal("transferId", InvalidInputAssertions.ReadField((await TransferUpdateError(f, TransferRoot(f) + "/bad", input, 400))));
-        Assert.Equal("ledgerId", InvalidInputAssertions.ReadField((await TransferUpdateError(f, "/ledgers/bad/transfers/" + Guid.NewGuid(), input, 400)))); Assert.Equal(before, f.Snapshot());
+        foreach (var invalid in new[] { TransferRoot(f) + "/bad", "/ledgers/bad/transfers/" + Guid.NewGuid() })
+        {
+            using var missing = await f.Client.PutBusinessAsync(invalid, input);
+            Assert.Equal(404, (int)missing.StatusCode);
+            Assert.Empty(await missing.Content.ReadAsStringAsync());
+        }
+        Assert.Equal(before, f.Snapshot());
     }
 }

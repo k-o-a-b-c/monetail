@@ -50,28 +50,40 @@ public sealed partial class TransfersClientTests
         Assert.Equal("application/json", sent.MediaType);
     }
 
-    [Fact]
-    public async Task TransferUpdateAndDeleteUseExactTargetsRevisionAndEmpty204()
+    [Theory]
+    [InlineData("01234567-89AB-4DEF-8123-456789ABCDEF")]
+    [InlineData("01234567-89AB-7DEF-8123-456789ABCDEF")]
+    [InlineData("01234567-89AB-4DEF-0123-456789ABCDEF")]
+    public async Task TransferUpdateAndDeleteUseExactTargetsRevisionAndEmpty204(string inputRevision)
     {
+        var revision = Guid.Parse(inputRevision);
         foreach (var operation in new[] { TransferWriteOperation.Update, TransferWriteOperation.Delete })
         {
-            var request = TransferRequest(operation); using var f = new TransferWriteFixture((_, _) => Task.FromResult(TransferWritten(operation)));
-            await TransferWrite(f, request); var sent = Assert.Single(f.Requests);
+            var request = operation == TransferWriteOperation.Update
+                ? TransferWriteRequest.Update(Ledger, Transfer, revision, TransferSnapshot())
+                : TransferWriteRequest.Delete(Ledger, Transfer, revision);
+            using var f = new TransferWriteFixture((_, _) => Task.FromResult(TransferWritten(operation)));
+            await TransferWrite(f, request);
+            var sent = Assert.Single(f.Requests);
             Assert.Equal(operation == TransferWriteOperation.Update ? HttpMethod.Put : HttpMethod.Delete, sent.Method);
             Assert.Equal($"/ledgers/{Ledger:D}/transfers/{Transfer:D}", new Uri(sent.Uri).AbsolutePath);
             if (operation == TransferWriteOperation.Delete)
             {
-                Assert.Equal($"?revision={Revision:D}", new Uri(sent.Uri).Query);
+                Assert.Equal($"?revision={revision:D}", new Uri(sent.Uri).Query);
                 Assert.Empty(sent.Body);
                 Assert.Null(sent.MediaType);
                 Assert.Equal($"\"{request.RequestId:D}\"", sent.Key);
                 continue;
             }
             Assert.Equal($"\"{request.RequestId:D}\"", sent.Key);
-            using var json = JsonDocument.Parse(sent.Body); var body = json.RootElement;
+            using var json = JsonDocument.Parse(sent.Body);
+            var body = json.RootElement;
             Assert.Equal(7, body.EnumerateObject().Count());
-            Assert.Equal(Revision.ToString("D"), body.GetProperty("revision").GetString()); Assert.False(body.TryGetProperty("requestId", out _));
-            Assert.False(body.TryGetProperty("transferId", out _)); Assert.Equal(Transfer, request.TransferId); Assert.Equal(Revision, request.Revision);
+            Assert.Equal(revision.ToString("D"), body.GetProperty("revision").GetString());
+            Assert.False(body.TryGetProperty("requestId", out _));
+            Assert.False(body.TryGetProperty("transferId", out _));
+            Assert.Equal(Transfer, request.TransferId);
+            Assert.Equal(revision, request.Revision);
         }
     }
 

@@ -28,6 +28,28 @@ public sealed partial class ReceiptWriteApiTests
         Assert.Equal(110L, f.App.Database.Scalar("SELECT total_amount FROM ledger_receipts"));
     }
 
+    [Theory]
+    [InlineData("groupId", "groups[0].groupId")]
+    [InlineData("detailId", "groups[0].details[0].detailId")]
+    [InlineData("personId", "groups[0].details[0].personIds[0]")]
+    public async Task PutRequiresStandardJsonGuidAtNestedId(string key, string field)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var id = await f.CreateReceipt(f.Input());
+        var input = f.Update(await f.Get(id));
+        var before = f.Snapshot();
+        foreach (var invalid in new JsonNode?[] { 42, null, Guid.Empty.ToString("D"), Guid.NewGuid().ToString("N") })
+        {
+            if (key == "personId")
+                Line(input)["personIds"]!.AsArray()[0] = invalid;
+            else
+                (key == "groupId" ? Group(input) : Line(input))[key] = invalid;
+            var problem = await f.Call("PUT", input, 400, "/" + id);
+            Assert.Equal(field, InvalidInputAssertions.ReadField(problem));
+            Assert.Equal(before, f.Snapshot());
+        }
+    }
+
     [Fact]
     public async Task PutMaintainsChildrenAndNoChangeLeavesRevisionAndAuditUntouched()
     {

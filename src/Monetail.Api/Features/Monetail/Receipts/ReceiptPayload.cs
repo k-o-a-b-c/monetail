@@ -89,10 +89,9 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
         Enum.TryParse<T>(name, out var value) && Enum.IsDefined(value) && value.ToString() == name
             ? value : (T)Enum.ToObject(typeof(T), -1);
 
-    internal static Guid Uuid(string value, string field) => Uuid(JsonSerializer.SerializeToElement(value), field);
     private static Guid Uuid(JsonElement value, string field)
     {
-        if (value.ValueKind != JsonValueKind.String || !Guid.TryParseExact(value.GetString(), "D", out var id) || id == Guid.Empty) throw Bad(field);
+        if (value.ValueKind != JsonValueKind.String || !value.TryGetGuid(out var id) || id == Guid.Empty) throw Bad(field);
         return id;
     }
     private static Guid? OptionalId(JsonElement value, string key, string path, bool update)

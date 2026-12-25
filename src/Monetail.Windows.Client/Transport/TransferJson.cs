@@ -14,7 +14,7 @@ internal static class TransferJson
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase, NumberHandling = JsonNumberHandling.Strict,
         RespectRequiredConstructorParameters = true, RespectNullableAnnotations = true,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, AllowDuplicateProperties = false,
-        Converters = { new Identifier(), new LocalTimestamp() }
+        Converters = { new NonEmptyGuidConverter(), new LocalTimestamp() }
     };
     internal static JsonSerializerOptions RevisionOptions { get; } = MonetailApiClient.RecordRevisionOptions(Options);
     internal static async Task<T> ReadAsync<T>(HttpContent content, CancellationToken token) where T : class
@@ -32,12 +32,6 @@ internal static class TransferJson
         catch (JsonException) { throw new ApiConnectionException(); }
     }
     internal static string Serialize<T>(T value) => JsonSerializer.Serialize(value, Options);
-    private sealed class Identifier : JsonConverter<Guid>
-    {
-        public override Guid Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>
-            reader.TokenType == JsonTokenType.String && reader.GetString() is { Length: 36 } text && Guid.TryParseExact(text, "D", out var id) && id != Guid.Empty ? id : throw new JsonException();
-        public override void Write(Utf8JsonWriter writer, Guid value, JsonSerializerOptions options) => writer.WriteStringValue(value.ToString("D"));
-    }
     private sealed class LocalTimestamp : JsonConverter<DateTime>
     {
         public override DateTime Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>

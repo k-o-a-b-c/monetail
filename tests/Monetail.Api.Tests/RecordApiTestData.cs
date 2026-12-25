@@ -21,7 +21,9 @@ internal static class RecordApiTestData
         using var response = await (client ?? f.Client).PostBusinessAsync(TransferRoot(f), input); var body = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.Created, body); Assert.Empty(body);
         Assert.NotNull(response.Headers.Location); var location = response.Headers.Location.OriginalString;
-        Assert.StartsWith($"/ledgers/{D(f.Ledger)}/transfers/", location); Assert.True(Guid.TryParseExact(location.Split('/').Last(), "D", out _)); return location;
+        var id = Guid.Parse(location.Split('/').Last());
+        Assert.Equal($"/ledgers/{D(f.Ledger)}/transfers/{id:D}", location);
+        return location;
     }
 
 

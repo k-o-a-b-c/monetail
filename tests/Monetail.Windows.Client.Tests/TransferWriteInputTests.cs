@@ -54,11 +54,11 @@ public sealed partial class TransfersClientTests
     }
 
     [Theory]
-    [InlineData("ledger")] [InlineData("transfer")] [InlineData("revision-zero")] [InlineData("revision-v7")] [InlineData("revision-variant")]
-    public void TransferWriteIdentifiersAndRevisionV4AreValidated(string invalid)
+    [InlineData("ledger")] [InlineData("transfer")] [InlineData("revision-zero")]
+    public void TransferWriteRejectsEmptyIdentifiersAndRevision(string invalid)
     {
         var ledger = invalid == "ledger" ? Guid.Empty : Ledger; var id = invalid == "transfer" ? Guid.Empty : Transfer;
-        var version = invalid switch { "revision-zero" => Guid.Empty, "revision-v7" => Guid.CreateVersion7(), "revision-variant" => Guid.Parse("01234567-89ab-4def-0123-456789abcdef"), _ => Revision };
+        var version = invalid == "revision-zero" ? Guid.Empty : Revision;
         if (invalid == "ledger") Assert.Equal("ledgerId", Assert.Throws<TransferInputException>(() => TransferWriteRequest.Create(ledger, TransferSnapshot())).Field);
         foreach (var operation in new[] { TransferWriteOperation.Update, TransferWriteOperation.Delete })
         {
