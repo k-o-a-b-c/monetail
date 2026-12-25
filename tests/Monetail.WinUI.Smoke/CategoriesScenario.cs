@@ -260,7 +260,7 @@ public partial class App
                 : await request.Content!.ReadAsStringAsync(token);
             Writes.Add((request.Method, text));
             using var json = JsonDocument.Parse(text); var body = json.RootElement;
-            if (Deny) { Role = "Viewer"; return Json(new { code = "forbidden", permissions = new { currentRole = Role, myPersonId = (Guid?)null } }, HttpStatusCode.Forbidden); }
+            if (Deny) { Role = "Viewer"; return ForbiddenProblem(); }
             if (DuplicateName)
             {
                 DuplicateName = false;

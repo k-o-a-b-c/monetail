@@ -129,7 +129,7 @@ public sealed class PaymentMethodsClientTests
     }
 
     [Theory]
-    [InlineData("duplicate_name")] 
+    [InlineData("duplicate_name")]
     [InlineData("created_result_deleted")] [InlineData("request_conflict")]
     public async Task OtherConflictsPreserveCodesAndDoNotRequireLatest(string code)
     {
@@ -154,14 +154,13 @@ public sealed class PaymentMethodsClientTests
     }
 
     [Theory]
-    [InlineData(403, "Viewer")] [InlineData(403, "Editor")] [InlineData(404, null)] [InlineData(429, null)]
-    public async Task AuthorityLossAndLimitsRetainLoginAndExposePermissionsWithoutGet(int status, string? role)
+    [InlineData(403)] [InlineData(404)] [InlineData(429)]
+    public async Task AuthorityLossAndLimitsRetainLoginWithoutGet(int status)
     {
-        using var f = new Fixture(_ => status is 404 or 429 ? LedgerClientTests.IndividualFailure((HttpStatusCode)status) : Json(new { code = "forbidden", permissions = new { currentRole = role, myPersonId = (Guid?)null } }, (HttpStatusCode)status));
+        using var f = new Fixture(_ => status is 404 or 429 ? LedgerClientTests.IndividualFailure((HttpStatusCode)status) : ForbiddenProblemResponse.Create());
         var error = await Assert.ThrowsAsync<PaymentMethodRequestException>(() => f.Api.UpdatePaymentMethodAsync(Ledger, Row, new("新しい名前")));
         Assert.Equal((HttpStatusCode)status, error.StatusCode);
-        if (status == 403) Assert.Equal(role, error.Permissions!.CurrentRole?.ToString());
-        else Assert.Null(error.Permissions);
+        if (status == 403) Assert.Equal("forbidden", error.Code);
         Assert.NotNull(f.Store.Current); Assert.Single(f.Paths);
     }
 
@@ -322,7 +321,7 @@ public sealed class PaymentMethodsClientTests
         Assert.Equal(HttpStatusCode.Conflict, error.StatusCode);
         Assert.Equal(code, error.Code);
         Assert.Equal(field, error.Field);
-        Assert.Null(error.Permissions);
+
         Assert.DoesNotContain("サーバー本文", error.Message);
         Assert.Single(f.Paths);
         Assert.NotNull(f.Store.Current);

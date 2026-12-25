@@ -179,7 +179,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         catch (PeopleRequestException error)
         {
             token.ThrowIfCancellationRequested();
-            var failure = new PaymentMethodRequestException(error.StatusCode, error.Code, error.Field, permissions: error.Permissions);
+            var failure = new PaymentMethodRequestException(error.StatusCode, error.Code, error.Field);
             ApplyFailure(failure);
             throw failure;
         }

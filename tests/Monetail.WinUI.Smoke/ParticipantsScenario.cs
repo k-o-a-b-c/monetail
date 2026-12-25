@@ -438,7 +438,7 @@ public partial class App
                     ? WriteRequestCapture.Read(request)
                     : await request.Content!.ReadAsStringAsync(token));
                 LastRevision = body.RootElement.GetProperty("revision").GetGuid();
-                if (Deny) return Json(new { code = "forbidden", permissions = new { currentRole = "Viewer", myPersonId = (Guid?)null } }, HttpStatusCode.Forbidden);
+                if (Deny) return ForbiddenProblem();
                 if (FailWrite) return new(HttpStatusCode.ServiceUnavailable);
                 if (Conflict)
                 {

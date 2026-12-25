@@ -19,10 +19,9 @@ public static class TransferEndpoints
             Results.Ok(await service.TransferAutofillAsync(ReceiptPayload.Uuid(ledgerId, "ledgerId"), http.Request.Query,
                 http.GetCurrentSession(), http.RequestAborted)))
             .RequireAuthorization().RequireBusinessBodyProtection().AddEndpointFilter<LedgerApiFilter>()
-            .AddEndpointFilter(WithPublicPermissionIdsAsync).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
+            .RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         var routes = app.MapGroup("/ledgers/{ledgerId}/transfers").RequireAuthorization()
-            .RequireBusinessBodyProtection().AddEndpointFilter<LedgerApiFilter>()
-            .AddEndpointFilter(WithPublicPermissionIdsAsync);
+            .RequireBusinessBodyProtection().AddEndpointFilter<LedgerApiFilter>();
         routes.MapGet("", async (string ledgerId, HttpContext http, LedgerManagementService service, IDataProtectionProvider protection) =>
             Results.Ok(await service.ListTransfersAsync(ReceiptPayload.Uuid(ledgerId, "ledgerId"), http.Request.Query, protection,
                 http.GetCurrentSession(), http.RequestAborted)))
@@ -69,17 +68,5 @@ public static class TransferEndpoints
         LedgerPayload.RequireEmptyQuery(http.Request.Query);
 
         return await LedgerPayload.ReadAsync(http, allowed);
-    }
-
-    private static async ValueTask<object?> WithPublicPermissionIdsAsync(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next)
-    {
-        try { return await next(invocation); }
-        catch (LedgerApiFault error)
-        {
-            // 共通エラーの人物IDも、振替APIではD形式にする。
-            if (error.Permissions is { MyPersonId: not null } permission)
-                error.WithPermissions(permission with { MyPersonId = Guid.Parse(permission.MyPersonId).ToString("D") });
-            throw;
-        }
     }
 }

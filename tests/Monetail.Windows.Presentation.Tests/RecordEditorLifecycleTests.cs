@@ -174,7 +174,11 @@ public sealed class RecordEditorLifecycleTests
         f.PermissionStatus = confirmationStatus;
         f.Write = _ => new(HttpStatusCode.Forbidden)
         {
-            Content = JsonContent.Create(new { code = "forbidden" })
+            Content = JsonContent.Create(new
+            {
+                type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#forbidden",
+                title = "権限不足", detail = "操作できません。", status = 403
+            }, mediaType: new("application/problem+json"))
         };
 
         await model.SendPendingAsync();

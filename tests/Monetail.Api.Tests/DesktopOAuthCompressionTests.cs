@@ -425,17 +425,17 @@ public partial class DesktopOAuthTests
 
         var missing = Guid.NewGuid();
         var before = app.Database.Snapshot(app.Database.Tables());
-        foreach (var (path, status, code) in new[]
+        foreach (var (path, status) in new[]
         {
-            ($"/ledgers/{id}/invitations", HttpStatusCode.Forbidden, "forbidden"),
-            ($"/ledgers/{missing:D}/people", HttpStatusCode.NotFound, "not_found"),
+            ($"/ledgers/{id}/invitations", HttpStatusCode.Forbidden),
+            ($"/ledgers/{missing:D}/people", HttpStatusCode.NotFound),
         })
         {
             using var normal = await SendBodyCodingAsync(native, HttpMethod.Get, path, "identity");
             Assert.Equal(status, normal.StatusCode);
             var body = await normal.Content.ReadFromJsonAsync<JsonElement>();
             if (status == HttpStatusCode.NotFound) NotFoundAssertions.AssertResponse(normal, body);
-            else Assert.Equal(code, body.GetProperty("code").GetString());
+            else ForbiddenAssertions.AssertResponse(normal, body);
             using var plain = await SendBodyCodingAsync(native, HttpMethod.Get, path, "*;q=0");
             Assert.Equal(status, plain.StatusCode);
             Assert.Empty(plain.Content.Headers.ContentEncoding);

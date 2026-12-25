@@ -304,15 +304,15 @@ public sealed class ParticipantsClientTests
         Assert.Single(fixture.Requests);
     }
 
-    [Theory]
-    [InlineData(403, "Editor")]
-    public async Task PermissionFailureCarriesCurrentContextWithoutAnotherRequest(int status, string? role)
+    [Fact]
+    public async Task NormalForbiddenReportsDenialWithoutPrivateContext()
     {
-        using var fixture = new Fixture(_ => Json(new { code = "forbidden", permissions = new { currentRole = role, myPersonId = (Guid?)null } }, (HttpStatusCode)status));
-        var error = await Assert.ThrowsAsync<ParticipantRequestException>(() => fixture.Api.ListMembersAsync(Ledger));
-        Assert.Equal(role, error.Permissions!.CurrentRole?.ToString());
-        Assert.Null(error.Latest);
-        Assert.Single(fixture.Requests);
+        using var f = new Fixture(_ => ForbiddenProblemResponse.Create());
+        var error = await Assert.ThrowsAsync<ParticipantRequestException>(() => f.Api.ListMembersAsync(Ledger));
+        Assert.Equal(HttpStatusCode.Forbidden, error.StatusCode);
+        Assert.Equal("forbidden", error.Code);
+        Assert.Null(error.Field);
+        Assert.Single(f.Requests);
     }
     [Theory]
     [InlineData(400, "invalid_input", "role")]

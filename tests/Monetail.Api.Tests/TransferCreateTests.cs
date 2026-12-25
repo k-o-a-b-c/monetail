@@ -52,7 +52,7 @@ public sealed partial class TransferCreateApiTests
         if (mode == "reverse") { input["fromPaymentMethodId"] = D(f.OtherPayment); input["toPaymentMethodId"] = D(f.Payment); }
         f.Role(role, mode == "unmapped" ? null : f.Owner); var before = f.Snapshot();
         if (status == 201) await CreateTransfer(f, input);
-        else { var error = await TransferCreateError(f, input, status); Assert.Equal("forbidden", error["code"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot()); }
+        else { var error = await TransferCreateError(f, input, status); ForbiddenAssertions.AssertBody(error); Assert.Equal(before, f.Snapshot()); }
     }
 
     [Theory]
@@ -135,6 +135,7 @@ public sealed partial class TransferCreateApiTests
         Assert.Null(response.Headers.Location);
         var result = JsonNode.Parse(body)!.AsObject();
         if (status == 404) NotFoundAssertions.AssertResponse(response, result);
+        if (status == 403) ForbiddenAssertions.AssertResponse(response, result);
         return result;
     }
 }

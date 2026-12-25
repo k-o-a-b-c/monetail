@@ -27,6 +27,7 @@ public sealed partial class TransferAutofillApiTests
         var text = await response.Content.ReadAsStringAsync(); Assert.True((int)response.StatusCode == status, $"Expected {status}, got {(int)response.StatusCode}: {text}");
         var result = JsonNode.Parse(text)!.AsObject();
         if (status == 404) NotFoundAssertions.AssertResponse(response, result);
+        if (status == 403) ForbiddenAssertions.AssertResponse(response, result);
         return result;
     }
     private static string TransferAutofillQuery(string name = "振替", string? date = null, string? from = null) =>

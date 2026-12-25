@@ -266,13 +266,13 @@ public partial class App
                 OrderStarted?.TrySetResult();
                 if (ReleaseOrder is not null) await ReleaseOrder.Task.WaitAsync(token);
             }
-            if (!Joined) return Denied(HttpStatusCode.NotFound, null, null);
+            if (!Joined) return Denied(HttpStatusCode.NotFound);
             if (FailNextSave) { FailNextSave = false; return new(HttpStatusCode.ServiceUnavailable); }
             using var document = JsonDocument.Parse(body);
             var input = document.RootElement;
             if (request.Method == HttpMethod.Post)
             {
-                if (Role != "Admin") return Denied(HttpStatusCode.Forbidden, Role, mine);
+                if (Role != "Admin") return Denied(HttpStatusCode.Forbidden);
                 var id = input.GetProperty("requestId").GetGuid();
                 if (!requests.ContainsKey(id))
                 {
@@ -285,7 +285,7 @@ public partial class App
             }
             if (request.Method == HttpMethod.Put)
             {
-                if (Role != "Admin") return Denied(HttpStatusCode.Forbidden, Role, mine);
+                if (Role != "Admin") return Denied(HttpStatusCode.Forbidden);
                 if (ConflictNextOrder)
                 {
                     ConflictNextOrder = false;
@@ -308,9 +308,9 @@ public partial class App
             }
             var target = Guid.Parse(request.RequestUri!.Segments[^1]);
             if (Role != "Admin" && (request.Method == HttpMethod.Delete || target != mine || input.TryGetProperty("validFrom", out _) || input.TryGetProperty("validTo", out _)))
-                return Denied(HttpStatusCode.Forbidden, Role, mine);
+                return Denied(HttpStatusCode.Forbidden);
             var position = people.FindIndex(row => row.PersonId == target);
-            if (position < 0) return Denied(HttpStatusCode.NotFound, Role, mine);
+            if (position < 0) return Denied(HttpStatusCode.NotFound);
             if (ConflictNextSave)
             {
                 ConflictNextSave = false;
@@ -354,9 +354,9 @@ public partial class App
         private PeopleInfo Result() => new(OrderedPeople(), mine, Enum.Parse<LedgerRole>(Role), orderRevision);
         private static DateOnly? Date(JsonElement input, string name) => input.GetProperty(name).ValueKind == JsonValueKind.Null ? null :
             DateOnly.ParseExact(input.GetProperty(name).GetString()!, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
-        private static HttpResponseMessage Denied(HttpStatusCode status, string? role, Guid? person) =>
+        private static HttpResponseMessage Denied(HttpStatusCode status) =>
             status == HttpStatusCode.NotFound ? NotFoundProblem() :
-                Json(new { code = "forbidden", permissions = new { currentRole = role, myPersonId = person } }, status);
+                ForbiddenProblem();
         private static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value, options: BusinessJson) };
     }
 }

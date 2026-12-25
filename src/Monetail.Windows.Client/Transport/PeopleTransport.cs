@@ -18,7 +18,7 @@ public sealed record PeoplePermissions(LedgerRole? CurrentRole, Guid? MyPersonId
 
 /// <summary>人物管理の業務エラー。最新情報だけを型付きで受け取り、表示文はクライアントで選ぶ。</summary>
 public sealed class PeopleRequestException(HttpStatusCode statusCode, string? code, string? field,
-    PersonInfo? latestPerson = null, PeopleOrderInfo? latestOrder = null, PeoplePermissions? permissions = null)
+    PersonInfo? latestPerson = null, PeopleOrderInfo? latestOrder = null)
     : DefiniteApiResponseException("人物の操作を完了できませんでした。")
 {
     public HttpStatusCode StatusCode { get; } = statusCode;
@@ -26,7 +26,6 @@ public sealed class PeopleRequestException(HttpStatusCode statusCode, string? co
     public string? Field { get; } = field;
     public PersonInfo? LatestPerson { get; } = latestPerson;
     public PeopleOrderInfo? LatestOrder { get; } = latestOrder;
-    public PeoplePermissions? Permissions { get; } = permissions;
 }
 
 public sealed partial class MonetailApiClient
@@ -77,7 +76,7 @@ public sealed partial class MonetailApiClient
         using var body = input is null ? null : JsonContent.Create(input);
         var bytes = await SendAsync(method, path, access, token, body,
             ReadPeopleFailure,
-            problemFailure: (status, code, field) => new PeopleRequestException(status, code, field), idempotencyKey: idempotencyKey,
+            problemFailure: (status, code, field) => new PeopleRequestException(status, code, field), idempotencyKey: idempotencyKey, acceptsForbidden: method != HttpMethod.Get,
             master: MasterResource.People, revisionConflict: method == HttpMethod.Put
                 ? latest => new PeopleRequestException(HttpStatusCode.Conflict, "revision_conflict", null, latestOrder: ReadPeopleOrder(latest))
                 : row is null ? null : latest =>
@@ -94,32 +93,12 @@ public sealed partial class MonetailApiClient
     {
         // 回数制限や共通の権限拒否は、業務エラー本文がなくても区別する。
         if (status == HttpStatusCode.TooManyRequests) return new(status, null, null);
-        if (status is HttpStatusCode.Forbidden)
-        {
-            if (bytes.Length == 0) return new(status, null, null);
-            using var failure = Parse(bytes);
-            var context = failure.RootElement;
-            if (!context.TryGetProperty("permissions", out var permission) || permission.ValueKind == JsonValueKind.Null)
-                return new(status, String(context, "code"), String(context, "field"));
-            if (permission.ValueKind != JsonValueKind.Object || !permission.TryGetProperty("currentRole", out var role) ||
-                !permission.TryGetProperty("myPersonId", out var mine)) throw new ApiConnectionException();
-            var currentRole = ReadPermissionRole(role);
-            Guid? myId = mine.ValueKind == JsonValueKind.Null ? null : ReadUuid(mine);
-            if (currentRole is null && myId is not null) throw new ApiConnectionException();
-            return new(status, String(context, "code"), String(context, "field"), permissions: new(currentRole, myId));
-        }
+        if (status == HttpStatusCode.Forbidden && bytes.Length == 0) return new(status, null, null);
         using var document = Parse(bytes);
         var json = document.RootElement;
         var code = String(json, "code");
         var field = String(json, "field");
         return new(status, code, field);
-    }
-
-    private static LedgerRole? ReadPermissionRole(JsonElement value)
-    {
-        if (value.ValueKind == JsonValueKind.Null) return null;
-        if (value.ValueKind == JsonValueKind.String && TryReadEnum<LedgerRole>(value.GetString(), out var role)) return role;
-        throw new ApiConnectionException();
     }
 
     internal static bool TryReadEnum<T>(string? name, out T value) where T : struct, Enum =>

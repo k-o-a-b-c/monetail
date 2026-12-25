@@ -10,18 +10,7 @@ public static class ReceiptEndpoints
     public static void Map(WebApplication app)
     {
         var routes = app.MapGroup("/ledgers/{ledgerId}/receipts").RequireAuthorization()
-            .RequireBusinessBodyProtection().AddEndpointFilter<LedgerApiFilter>()
-            .AddEndpointFilter(async (invocation, next) =>
-            {
-                try { return await next(invocation); }
-                catch (LedgerApiFault error)
-                {
-                    // 共通の権限情報も、このAPI境界ではD形式で返す。他の家計簿APIは変更しない。
-                    if (error.Permissions is { MyPersonId: not null } permission)
-                        error.WithPermissions(permission with { MyPersonId = Guid.Parse(permission.MyPersonId).ToString("D") });
-                    throw;
-                }
-            });
+            .RequireBusinessBodyProtection().AddEndpointFilter<LedgerApiFilter>();
         routes.MapGet("", async (string ledgerId, HttpContext http, LedgerManagementService service, IDataProtectionProvider protection) =>
             Results.Ok(await service.ListReceiptsAsync(ReceiptPayload.Uuid(ledgerId, "ledgerId"), http.Request.Query, protection, http.GetCurrentSession(), http.RequestAborted)))
             .RequireRateLimiting(LedgerRateLimits.ReadPolicy);

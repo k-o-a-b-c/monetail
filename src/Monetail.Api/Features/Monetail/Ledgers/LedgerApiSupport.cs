@@ -13,8 +13,7 @@ using Monetail.Domain.Text;
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
 /// <summary>利用者へ公開できる業務エラーだけをHTTP境界へ渡す。</summary>
-public sealed class LedgerApiFault(int status, string code, string message, string? fieldName = null, object? latest = null,
-    LedgerPermissions? permissions = null)
+public sealed class LedgerApiFault(int status, string code, string message, string? fieldName = null, object? latest = null)
     : Exception(message)
 {
     public int Status { get; } = status;
@@ -22,17 +21,8 @@ public sealed class LedgerApiFault(int status, string code, string message, stri
     internal string? FieldName => fieldName;
     internal object? Latest => latest;
     public bool HasLatest => latest is not null;
-    public LedgerPermissions? Permissions { get; private set; } = permissions;
-    public object Body => new { code, message = Message, field = fieldName, latest, permissions = Permissions };
-    public LedgerApiFault WithPermissions(LedgerPermissions current)
-    {
-        Permissions = current;
-        return this;
-    }
+    public object Body => new { code, message = Message, field = fieldName, latest, permissions = (object?)null };
 }
-
-/// <summary>操作者自身の現在の参加・役割・人物対応だけを返す。未参加は両方null。</summary>
-public sealed record LedgerPermissions(string? CurrentRole, string? MyPersonId);
 
 /// <summary>業務エラーと保存障害を分け、DBの詳細や招待トークンを公開しない。</summary>
 public sealed class LedgerApiFilter(ILogger<LedgerApiFilter> logger) : IEndpointFilter
@@ -48,9 +38,9 @@ public sealed class LedgerApiFilter(ILogger<LedgerApiFilter> logger) : IEndpoint
         {
             return BusinessErrors.FieldProblem(error);
         }
-        catch (LedgerApiFault error) when (error.Status == 403 && error.Code is "self_role_change" or "self_exclusion")
+        catch (LedgerApiFault error) when (error.Status == 403 && error.Code is "forbidden" or "self_role_change" or "self_exclusion")
         {
-            return BusinessErrors.SelfOperationForbidden(error);
+            return BusinessErrors.Forbidden(error);
         }
         catch (LedgerApiFault error) when (error.Status == 422 && error.Code == "request_conflict") { return BusinessErrors.RequestConflict(); }
         catch (LedgerApiFault error) when (error.Status == 409 && error.Code == "revision_conflict")
@@ -99,9 +89,9 @@ internal static class BusinessErrors
             title: error.Code == "invalid_cursor" ? "続きの取得位置を確認できません。" : "参照しているマスタが変更されています。", detail: error.Message,
             extensions: new Dictionary<string, object?> { ["field"] = error.FieldName });
 
-    internal static IResult SelfOperationForbidden(LedgerApiFault error) =>
+    internal static IResult Forbidden(LedgerApiFault error) =>
         Results.Problem(statusCode: StatusCodes.Status403Forbidden, type: TypePrefix + error.Code,
-            title: "自分に対してこの操作はできません。", detail: error.Message);
+            title: error.Code == "forbidden" ? "権限がありません。" : "自分に対してこの操作はできません。", detail: error.Message);
 
     internal static IResult NotFound() =>
         Results.Problem(statusCode: StatusCodes.Status404NotFound, type: TypePrefix + "not_found",
@@ -294,7 +284,7 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
         var member = await context.Set<LedgerMember>().AsNoTracking().SingleOrDefaultAsync(
             row => row.LedgerId == ledgerId && row.AuthUserId == actor.AuthUserId, token)
             ?? throw Missing();
-        if (!permission(member)) throw Forbidden().WithPermissions(new(member.Role.ToString(), member.PersonId?.ToString("N")));
+        if (!permission(member)) throw Forbidden();
         return member;
     }
 
@@ -310,12 +300,10 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
         var member = await RequireMemberAsync(ledgerId, actor, permission, token);
         object result;
         try { result = await action(member); }
-        catch (LedgerApiFault error)
+        catch (LedgerApiFault error) when (error.HasLatest)
         {
             // 競合による早期応答でも、最新情報を読み込んだ後の本人・権限を確認する。
-            if (error.HasLatest) await RequireMemberAsync(ledgerId, actor, permission, token);
-            if (error.Status == 403 && error.Permissions is null)
-                error.WithPermissions(new(member.Role.ToString(), member.PersonId?.ToString("N")));
+            await RequireMemberAsync(ledgerId, actor, permission, token);
             throw;
         }
         await RequireMemberAsync(ledgerId, actor, permission, token);

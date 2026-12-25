@@ -62,23 +62,22 @@ public sealed partial class TransfersClientTests
     }
 
     [Theory]
-    [InlineData(400, "invalid_cursor")] [InlineData(400, "invalid_input")] [InlineData(403, "forbidden")]
+    [InlineData(400, "invalid_cursor")] [InlineData(400, "invalid_input")]
     [InlineData(404, "not_found")] [InlineData(429, "rate_limited")] [InlineData(503, "store_unavailable")]
     public async Task TransferBusinessErrorsRemainTypedAndNeverRequeryClearTokensOrExposeMessage(int status, string code)
     {
         using var f = new Fixture(_ => code == "invalid_cursor" ? CursorProblemResponse.Create() : code == "invalid_input" ? InputProblemResponse.Create("cursor") : status == 503 ? StoreProblemResponse.Create() : status == 404 ? LedgerClientTests.IndividualFailure(HttpStatusCode.NotFound) : Json(new { code, message = "非公開のSQLや接続情報", field = "cursor", latest = (object?)null, permissions = new { currentRole = "Viewer", myPersonId = Owner } }, (HttpStatusCode)status));
         var query = new TransferListQuery("all", cursor: "unchanged"); var error = await Assert.ThrowsAsync<TransferRequestException>(() => f.Api.ListTransfersAsync(Ledger, query));
         Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal(status is 503 or 404 ? null : "cursor", error.Field); Assert.DoesNotContain("SQL", error.Message); Assert.Equal("unchanged", query.Cursor);
-        if (status == 403) Assert.Equal(new(LedgerRole.Viewer, Owner), error.Permissions); else Assert.Null(error.Permissions);
         Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
     }
 
-    [Theory]
-    [InlineData(403)]
-    public async Task TransferPermissionsMayExplicitlyIndicateNoMembership(int status)
+    [Fact]
+    public async Task ForbiddenProblemOnOrdinaryReadIsInvalid()
     {
-        using var f = new Fixture(_ => Json(new { code = "forbidden", field = (string?)null, message = "非公開", latest = (object?)null, permissions = new { currentRole = (string?)null, myPersonId = (Guid?)null } }, (HttpStatusCode)status));
-        var error = await Assert.ThrowsAsync<TransferRequestException>(() => f.Api.GetTransferAsync(Ledger, Transfer)); Assert.Equal(new(null, null), error.Permissions); Assert.Single(f.Requests);
+        using var f = new Fixture(_ => ForbiddenProblemResponse.Create());
+        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.GetTransferAsync(Ledger, Transfer));
+        Assert.Single(f.Requests);
     }
 
     [Theory]
@@ -96,6 +95,15 @@ public sealed partial class TransfersClientTests
         using var f = new Fixture(_ => Json(payload, HttpStatusCode.Forbidden)); await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ListTransfersAsync(Ledger, new("all"))); Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
     }
 
+    [Fact]
+    public async Task InvalidLegacyPermissionContextOnRateLimitRemainsInvalid()
+    {
+        using var f = new Fixture(_ => Json(new { permissions = new { currentRole = "Owner", myPersonId = (Guid?)null } }, HttpStatusCode.TooManyRequests));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ListTransfersAsync(Ledger, new("all")));
+        Assert.Single(f.Requests);
+        Assert.NotNull(f.Store.Current);
+    }
+
     [Theory]
     [InlineData(400)] [InlineData(403)] [InlineData(404)] [InlineData(429)]
     public async Task TransferErrorBodyStillRetainsKnownHttpStatus(int status)
@@ -108,7 +116,7 @@ public sealed partial class TransfersClientTests
     {
         using var missing = new Fixture(_ => LedgerClientTests.IndividualFailure(HttpStatusCode.NotFound));
         var error = await Assert.ThrowsAsync<TransferRequestException>(() => missing.Api.ListTransfersAsync(Ledger, new("all", focusTransferId: Transfer))); Assert.Equal(HttpStatusCode.NotFound, error.StatusCode); Assert.Single(missing.Requests);
-        using var forbidden = new Fixture(_ => Json(new { code = "forbidden", permissions = new { currentRole = "Viewer", myPersonId = (Guid?)null } }, HttpStatusCode.Forbidden));
+        using var forbidden = new Fixture(_ => ForbiddenProblemResponse.Create());
         var denied = await Assert.ThrowsAsync<TransferRequestException>(() => forbidden.Api.GetTransferAutofillAsync(Ledger, new("振替", From))); Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode); Assert.Single(forbidden.Requests);
     }
 }

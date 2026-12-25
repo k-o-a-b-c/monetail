@@ -71,7 +71,7 @@ public sealed partial class CategoryApiTests
         await using var f = await Fixture.Create();
         f.Client.DefaultRequestHeaders.Remove("Origin"); f.Client.DefaultRequestHeaders.Add("Origin", "https://other.example.test");
         await Send(f.Client, "GET", TaxPath(f));
-        await f.Call("POST", CreateInput(), 403);
+        await Send(f.Client, "POST", f.Root, CreateInput(), 403, boundaryForbidden: true);
     }
     [Fact]
     public async Task TaxRatesUsesSharedReadLimit()

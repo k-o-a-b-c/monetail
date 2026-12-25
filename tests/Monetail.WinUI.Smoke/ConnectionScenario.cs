@@ -293,6 +293,15 @@ public partial class App
         }, new("application/problem+json"), BusinessJson)
     };
 
+    private static HttpResponseMessage ForbiddenProblem() => new(HttpStatusCode.Forbidden)
+    {
+        Content = JsonContent.Create(new
+        {
+            type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#forbidden",
+            title = "権限不足", detail = "操作できません。", status = 403
+        }, mediaType: new("application/problem+json"))
+    };
+
     private static HttpResponseMessage NotFoundProblem(bool malformed = false) => new(HttpStatusCode.NotFound)
     {
         Content = JsonContent.Create(new

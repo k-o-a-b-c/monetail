@@ -61,7 +61,7 @@ public sealed partial class ReceiptsClientTests
     }
 
     [Theory]
-    [InlineData(400, "invalid_cursor")] [InlineData(400, "invalid_input")] [InlineData(403, "forbidden")]
+    [InlineData(400, "invalid_cursor")] [InlineData(400, "invalid_input")]
     [InlineData(404, "not_found")] [InlineData(429, "rate_limited")] [InlineData(503, "store_unavailable")]
     public async Task BusinessErrorsRemainTypedAndDoNotRetryClearTokensOrExposePrivatePayload(int status, string code)
     {
@@ -69,8 +69,6 @@ public sealed partial class ReceiptsClientTests
         var error = await Assert.ThrowsAsync<ReceiptRequestException>(() => f.Api.ListReceiptsAsync(Ledger, new("all", cursor: "unchanged")));
         Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal(status is 503 or 404 ? null : "cursor", error.Field);
         Assert.DoesNotContain("SQL", error.Message); Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
-        if (status == 403) { Assert.Equal(LedgerRole.Viewer, error.Permissions!.CurrentRole); Assert.Equal(Owner, error.Permissions.MyPersonId); }
-        else if (status == 404) Assert.Null(error.Permissions);
     }
 
     [Theory]

@@ -220,21 +220,35 @@ public sealed class PeopleClientTests
     }
 
     [Theory]
-    [InlineData(403, "Viewer", true)]
-    [InlineData(403, "Editor", false)]
-    public async Task PermissionErrorsCarryCurrentRoleAndOwnPersonWithoutAnotherRequest(int status, string? role, bool mine)
+    [InlineData("legacy")] [InlineData("wrongStatus")] [InlineData("wrongType")]
+    [InlineData("missingTitle")] [InlineData("permissions")] [InlineData("field")]
+    [InlineData("latest")] [InlineData("errors")] [InlineData("duplicate")]
+    [InlineData("unicode")] [InlineData("malformed")] [InlineData("wrongMedia")] [InlineData("wrongHttp")]
+    public async Task InvalidForbiddenNeverConfirmsCreationRefusal(string variant)
     {
-        using var fixture = new Fixture(_ => Json(new
-        {
-            code = "forbidden", permissions = new { currentRole = role, myPersonId = mine ? Person.PersonId : (Guid?)null }
-        }, (HttpStatusCode)status));
-        var error = await Assert.ThrowsAsync<PeopleRequestException>(() => fixture.Api.ListPeopleAsync(LedgerId));
-        Assert.Equal(role, error.Permissions!.CurrentRole?.ToString());
-        Assert.Equal(mine ? Person.PersonId : (Guid?)null, error.Permissions.MyPersonId);
-        Assert.Null(error.LatestPerson);
-        Assert.Null(error.LatestOrder);
-        Assert.Single(fixture.Paths);
-        Assert.NotNull(fixture.Store.Current);
+        using var f = new Fixture(_ => ForbiddenProblemResponse.Invalid(variant));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, "create"));
+        Assert.Single(f.Paths);
+        Assert.NotNull(f.Store.Current);
+    }
+
+    [Fact]
+    public async Task NormalForbiddenOnOrdinaryReadIsInvalid()
+    {
+        using var f = new Fixture(_ => ForbiddenProblemResponse.Create());
+        await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, "list"));
+        Assert.Single(f.Paths);
+    }
+
+    [Fact]
+    public async Task NormalForbiddenReportsDenialWithoutPrivateContext()
+    {
+        using var f = new Fixture(_ => ForbiddenProblemResponse.Create());
+        var error = await Assert.ThrowsAsync<PeopleRequestException>(() => Act(f, "create"));
+        Assert.Equal(HttpStatusCode.Forbidden, error.StatusCode);
+        Assert.Equal("forbidden", error.Code);
+        Assert.Null(error.Field);
+        Assert.Single(f.Paths);
     }
 
     [Theory]
@@ -268,7 +282,7 @@ public sealed class PeopleClientTests
         Assert.Equal(HttpStatusCode.Conflict, error.StatusCode);
         Assert.Equal(code, error.Code);
         Assert.Equal(field, error.Field);
-        Assert.Null(error.Permissions);
+
         Assert.DoesNotContain("サーバー本文", error.Message);
         Assert.Single(f.Paths);
         Assert.NotNull(f.Store.Current);
@@ -386,7 +400,7 @@ public sealed class PeopleClientTests
                 }
             };
         });
-        if (status == 404)
+        if (status is 403 or 404)
         {
             await f.Api.OpenLedgerAsync(LedgerId);
             await f.Api.GetPeopleAsync(LedgerId);

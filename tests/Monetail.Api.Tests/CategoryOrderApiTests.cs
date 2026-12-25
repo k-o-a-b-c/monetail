@@ -330,7 +330,7 @@ public sealed partial class CategoryApiTests
         if (kind == "csrf") client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
         if (kind == "origin") client.DefaultRequestHeaders.Add("Sec-Fetch-Site", "cross-site");
         if (kind == "wrongOrigin") { client.DefaultRequestHeaders.Remove("Origin"); client.DefaultRequestHeaders.Add("Origin", "https://other.example.test"); }
-        var before = f.Snapshot(); await Send(client, "PUT", f.Root + "/order", new { revision = f.Order(), categoryIds = Array.Empty<string>() }, status); Assert.Equal(before, f.Snapshot());
+        var before = f.Snapshot(); await Send(client, "PUT", f.Root + "/order", new { revision = f.Order(), categoryIds = Array.Empty<string>() }, status, boundaryForbidden: status == 403); Assert.Equal(before, f.Snapshot());
     }
 
     [Fact]

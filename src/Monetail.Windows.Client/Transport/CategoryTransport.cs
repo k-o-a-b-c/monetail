@@ -18,7 +18,7 @@ public sealed record CategoriesInfo(CategoryInfo[] Categories, Guid OrderRevisio
 public sealed record CategoryCreationInfo(Guid CategoryId, CategoriesInfo State);
 
 public sealed class CategoryRequestException(HttpStatusCode status, string? code, string? field,
-    CategoryInfo? latestCategory = null, CategoriesOrderInfo? latestOrder = null, PeoplePermissions? permissions = null)
+    CategoryInfo? latestCategory = null, CategoriesOrderInfo? latestOrder = null)
     : DefiniteApiResponseException("科目の操作を完了できませんでした。")
 {
     public HttpStatusCode StatusCode { get; } = status;
@@ -26,7 +26,6 @@ public sealed class CategoryRequestException(HttpStatusCode status, string? code
     public string? Field { get; } = field;
     public CategoryInfo? LatestCategory { get; } = latestCategory;
     public CategoriesOrderInfo? LatestOrder { get; } = latestOrder;
-    public PeoplePermissions? Permissions { get; } = permissions;
 }
 
 public sealed partial class MonetailApiClient
@@ -99,7 +98,7 @@ public sealed partial class MonetailApiClient
         using var body = input is null ? null : JsonContent.Create(input);
         return Parse(await SendAsync(method, path, access, token, body,
             ReadCategoryFailure,
-            problemFailure: (status, code, field) => new CategoryRequestException(status, code, field), idempotencyKey: idempotencyKey,
+            problemFailure: (status, code, field) => new CategoryRequestException(status, code, field), idempotencyKey: idempotencyKey, acceptsForbidden: method != HttpMethod.Get,
             master: MasterResource.Categories, revisionConflict: method == HttpMethod.Put
                 ? latest => new CategoryRequestException(HttpStatusCode.Conflict, "revision_conflict", null, latestOrder: ReadCategoriesOrder(latest))
                 : row is null ? null : latest =>
@@ -114,7 +113,7 @@ public sealed partial class MonetailApiClient
         if (status is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
         {
             var error = ReadPeopleFailure(status, bytes);
-            return new(status, error.Code, error.Field, permissions: error.Permissions);
+            return new(status, error.Code, error.Field);
         }
         using var json = Parse(bytes); var root = json.RootElement; var code = String(root, "code"); var field = String(root, "field");
         return new(status, code, field);

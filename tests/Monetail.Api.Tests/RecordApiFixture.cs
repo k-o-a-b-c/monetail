@@ -60,6 +60,7 @@ internal sealed class RecordApiFixture : IAsyncDisposable
         if (expected is 201 or 204) { Assert.Empty(body); return null; }
         var result = JsonNode.Parse(body)!.AsObject();
         if (expected == 404) NotFoundAssertions.AssertResponse(response, result);
+        if (expected == 403) ForbiddenAssertions.AssertResponse(response, result);
         return result;
     }
     public string Snapshot() => App.Database.Snapshot(App.Database.Tables());
