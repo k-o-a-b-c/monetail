@@ -70,7 +70,7 @@ public sealed partial class TransferListApiTests
         foreach (var name in new[] { "別元", "別先" })
         {
             using var payment = await f.Client.PostBusinessAsync($"/ledgers/{otherLedger}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = otherPerson, name }); Assert.Equal(HttpStatusCode.Created, payment.StatusCode);
-            payments.Add((await payment.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonObject>())!["paymentMethodId"]!.GetValue<string>());
+            payments.Add(PaymentIdNamed((await payment.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonObject>())!, name));
         }
         // 支払方法IDも家計簿間で同じ値を許す。EXISTSの家計簿条件が欠けると、この別所有者が漏れる。
         f.App.Database.Execute($"INSERT INTO ledger_payment_methods(ledger_id,id,owner_person_id,name,display_order,revision) VALUES('{DbUuid(otherLedger)}','{DbUuid(f.Payment)}','{DbUuid(otherPerson)}','同一ID別所有',2,'{DbUuid(Guid.NewGuid())}')");

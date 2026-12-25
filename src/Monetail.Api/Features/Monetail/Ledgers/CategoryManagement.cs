@@ -49,8 +49,7 @@ public sealed partial class LedgerManagementService
             {
                 if (!await context.Set<LedgerCategory>().AnyAsync(row => row.LedgerId == id && row.Id == previous.ResultId, token))
                     throw new LedgerApiFault(409, "created_result_deleted", "作成した科目は削除されています。");
-                var replay = await CategoriesAsync(id, actor, token);
-                return new LedgerCreatedBody(new { categoryId = previous.ResultId.ToString("N"), replay.Categories, replay.OrderRevision, replay.CurrentRole }, true);
+                return new LedgerCreatedBody(await CategoriesAsync(id, actor, token), true);
             }
             await UniqueCategoryNameAsync(id, null, name, token);
             var last = await context.Set<LedgerCategory>().Where(row => row.LedgerId == id).MaxAsync(row => (int?)row.DisplayOrder, token);
@@ -63,8 +62,7 @@ public sealed partial class LedgerManagementService
             await RequireMemberAsync(id, actor, CategoryAdmin, token);
             try { await context.SaveChangesAsync(token); }
             catch (DbUpdateException error) when (CategoryNameCollision(error)) { throw DuplicateCategoryName(); }
-            var result = await CategoriesAsync(id, actor, token);
-            return new LedgerCreatedBody(new { categoryId = row.Id.ToString("N"), result.Categories, result.OrderRevision, result.CurrentRole }, false);
+            return new LedgerCreatedBody(await CategoriesAsync(id, actor, token), false);
         }, token);
 
     public Task<object> UpdateCategoryAsync(Guid id, Guid key, LedgerPayload input, CurrentSession actor, CancellationToken token) =>

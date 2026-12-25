@@ -61,7 +61,7 @@ public sealed partial class TransferSuggestionsApiTests
         foreach (var name in new[] { "振替元", "振替先" })
         {
             using var payment = await f.Client.PostBusinessAsync($"/ledgers/{D(other)}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = D(owner), name }); Assert.Equal(HttpStatusCode.Created, payment.StatusCode);
-            payments.Add((await payment.Content.ReadFromJsonAsync<JsonObject>())!["paymentMethodId"]!.GetValue<string>());
+            payments.Add(PaymentIdNamed((await payment.Content.ReadFromJsonAsync<JsonObject>())!, name));
         }
         SeedTransferList(f, 1, payments[0], payments[1], name: "別家計簿の名前", ledger: other); var before = f.Snapshot();
         Assert.Equal(new[] { "公開名" }, Names(await TransferSuggestions(f))); Assert.Equal(new[] { "別家計簿の名前" }, Names(await TransferSuggestions(f, ledger: other)));

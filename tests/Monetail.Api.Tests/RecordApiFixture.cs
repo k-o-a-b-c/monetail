@@ -25,9 +25,9 @@ internal sealed class RecordApiFixture : IAsyncDisposable
         f.Ledger = (await Send("/ledgers", new { requestId = Guid.NewGuid(), name = "家計簿" }))["ledgerId"]!.GetValue<string>();
         async Task<string> Person(string name) => (await Send($"/ledgers/{f.Ledger}/people", new { requestId = Guid.NewGuid(), name }))["people"]!.AsArray().Single(p => p!["name"]!.GetValue<string>() == name)!["personId"]!.GetValue<string>();
         f.Owner = await Person("父"); f.Other = await Person("母");
-        async Task<string> Payment(string owner) => (await Send($"/ledgers/{f.Ledger}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = owner, name = "現金" }))["paymentMethodId"]!.GetValue<string>();
+        async Task<string> Payment(string owner) => (await Send($"/ledgers/{f.Ledger}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = owner, name = "現金" }))["paymentMethods"]!.AsArray().Single(row => row!["ownerPersonId"]!.GetValue<string>() == owner)!["paymentMethodId"]!.GetValue<string>();
         f.Payment = await Payment(f.Owner); f.OtherPayment = await Payment(f.Other);
-        async Task<string> Category(string name) => (await Send($"/ledgers/{f.Ledger}/categories", new { requestId = Guid.NewGuid(), name, incomeExpense = "Expense", taxCategoryCode = "Standard" }))["categoryId"]!.GetValue<string>();
+        async Task<string> Category(string name) => (await Send($"/ledgers/{f.Ledger}/categories", new { requestId = Guid.NewGuid(), name, incomeExpense = "Expense", taxCategoryCode = "Standard" }))["categories"]!.AsArray().Single(row => row!["name"]!.GetValue<string>() == name)!["categoryId"]!.GetValue<string>();
         f.Category = await Category("食費"); f.OtherCategory = await Category("日用品");
         f.App.Database.Execute($"INSERT INTO tax_rate_history(id,tax_category_code,valid_from,rate,revision) VALUES('{DbUuid(Guid.NewGuid())}','Standard','2026-01-01','10','{DbUuid(Guid.NewGuid())}')");
         return f;

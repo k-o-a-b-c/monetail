@@ -122,7 +122,7 @@ public sealed partial class CategoryApiTests
     {
         await using var f = await Fixture.Create(); var a = Id(await f.Category("A")); var b = Id(await f.Category("B"));
         var other = (await Send(f.Client, "POST", "/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }, 201)).GetProperty("ledgerId").GetString();
-        var foreign = (await Send(f.Client, "POST", $"/ledgers/{other}/categories", CreateInput(), 201)).GetProperty("categoryId").GetString();
+        var foreign = Id(Row(await Send(f.Client, "POST", $"/ledgers/{other}/categories", CreateInput(), 201)));
         object? ids = kind switch
         {
             "duplicate" => new[] { a, a }, "normalizedDuplicate" => new[] { a, Guid.Parse(a).ToString("D").ToUpperInvariant() },

@@ -32,10 +32,14 @@ internal static class RecordApiTestData
     };
 
 
+    // このfixtureで名前が一意な支払方法を一覧から取得する。
+    internal static string PaymentIdNamed(JsonObject list, string name) =>
+        list["paymentMethods"]!.AsArray().Single(row => row!["name"]!.GetValue<string>() == name)!["paymentMethodId"]!.GetValue<string>();
+
     internal static async Task<string> OwnTransferPayment(RecordApiFixture f)
     {
         using var response = await f.Client.PostBusinessAsync($"/ledgers/{D(f.Ledger)}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = D(f.Owner), name = "本人の預金" });
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode); return (await response.Content.ReadFromJsonAsync<JsonObject>())!["paymentMethodId"]!.GetValue<string>();
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode); return PaymentIdNamed((await response.Content.ReadFromJsonAsync<JsonObject>())!, "本人の預金");
     }
 
 

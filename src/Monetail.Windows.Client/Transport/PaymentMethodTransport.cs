@@ -12,7 +12,6 @@ public sealed record PaymentMethodInfo(Guid PaymentMethodId, Guid OwnerPersonId,
 public sealed record PaymentOwnerOrderInfo(Guid OwnerPersonId, Guid OrderRevision);
 public sealed record PaymentMethodsInfo(PaymentMethodInfo[] PaymentMethods, PaymentOwnerOrderInfo[] OwnerOrderRevisions,
     Guid? MyPersonId, LedgerRole CurrentRole);
-public sealed record PaymentMethodCreationInfo(Guid PaymentMethodId, PaymentMethodsInfo State);
 public sealed record PaymentMethodOrderInfo(Guid OwnerPersonId, Guid OrderRevision, PaymentMethodInfo[] PaymentMethods)
 {
     public PaymentMethodsInfo ApplyTo(PaymentMethodsInfo current)
@@ -57,16 +56,15 @@ public sealed partial class MonetailApiClient
         return ReadPayments(json.RootElement);
     }
 
-    public Task<PaymentMethodCreationInfo> CreatePaymentMethodAsync(Guid ledgerId, PaymentMethodCreationDraft draft, CancellationToken token = default) =>
+    public Task<PaymentMethodsInfo> CreatePaymentMethodAsync(Guid ledgerId, PaymentMethodCreationDraft draft, CancellationToken token = default) =>
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             using var json = await SendPaymentAsync(HttpMethod.Post, PaymentPath(ledgerId), access,
                 new { draft.OwnerPersonId, draft.Input.Name, draft.Input.ValidFrom, draft.Input.ValidTo }, cancellation, idempotencyKey: draft.RequestId);
             var state = ReadPayments(json.RootElement);
-            var id = ReadUuidProperty(json.RootElement, "paymentMethodId");
-            if (!state.PaymentMethods.Any(row => row.PaymentMethodId == id && row.OwnerPersonId == draft.OwnerPersonId)) throw new ApiConnectionException();
-            return new PaymentMethodCreationInfo(id, state);
-        }, (generation, ledger, created) => Masters.UpdatePayments(generation, ledger, created.State), token, write: true);
+            if (!state.PaymentMethods.Any(row => row.OwnerPersonId == draft.OwnerPersonId)) throw new ApiConnectionException();
+            return state;
+        }, Masters.UpdatePayments, token, write: true);
     public Task<PaymentMethodsInfo> UpdatePaymentMethodAsync(Guid ledgerId, PaymentMethodInfo row,
         PaymentMethodChanges changes, CancellationToken token = default) =>
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>

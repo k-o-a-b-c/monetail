@@ -99,7 +99,7 @@ public sealed partial class TransferUpdateApiTests
         using var personResponse = await f.Client.PostBusinessAsync($"/ledgers/{D(otherLedger)}/people", new { requestId = Guid.NewGuid(), name = "別人物" }); Assert.Equal(HttpStatusCode.Created, personResponse.StatusCode);
         var otherPerson = (await personResponse.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonObject>())!["people"]![0]!["personId"]!.GetValue<string>();
         using var paymentResponse = await f.Client.PostBusinessAsync($"/ledgers/{D(otherLedger)}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = D(otherPerson), name = "別口座" }); Assert.Equal(HttpStatusCode.Created, paymentResponse.StatusCode);
-        var otherPayment = (await paymentResponse.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonObject>())!["paymentMethodId"]!.GetValue<string>();
+        var otherPayment = (await paymentResponse.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonObject>())!["paymentMethods"]!.AsArray().Single()!["paymentMethodId"]!.GetValue<string>();
         var field = side + "PaymentMethodId"; input[field] = D(otherPayment); var before = f.Snapshot();
         var foreign = await TransferUpdateError(f, path, input, 400); Assert.Equal(field, InvalidInputAssertions.ReadField(foreign));
         input[field] = Guid.NewGuid().ToString("D"); var missing = await TransferUpdateError(f, path, input, 400);

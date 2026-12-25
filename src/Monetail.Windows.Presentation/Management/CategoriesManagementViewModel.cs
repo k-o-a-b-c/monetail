@@ -251,7 +251,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
         {
             try
             {
-                var result = IsDeleting ? await Context.Api.DeleteCategoryAsync(Context.LedgerId, Editing!, Context.Token) : Editing is null ? (await Context.Api.CreateCategoryAsync(Context.LedgerId, Creation!, Context.Token)).State : await Context.Api.UpdateCategoryAsync(Context.LedgerId, Editing, new(input!.Name, input.IncomeExpense, input.TaxCategoryCode, new(input.ValidFrom), new(input.ValidTo)), Context.Token);
+                var result = IsDeleting ? await Context.Api.DeleteCategoryAsync(Context.LedgerId, Editing!, Context.Token) : Editing is null ? await Context.Api.CreateCategoryAsync(Context.LedgerId, Creation!, Context.Token) : await Context.Api.UpdateCategoryAsync(Context.LedgerId, Editing, new(input!.Name, input.IncomeExpense, input.TaxCategoryCode, new(input.ValidFrom), new(input.ValidTo)), Context.Token);
                 Apply(result);
                 saved = !Context.IsDisposed;
                 creationUncertain = false;

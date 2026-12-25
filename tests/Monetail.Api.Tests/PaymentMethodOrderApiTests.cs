@@ -88,14 +88,15 @@ public sealed partial class PaymentMethodApiTests
     {
         await using var f = await Fixture.Create(); var first = await f.Payment(); var second = await f.Payment("カード");
         var a = PaymentId(first); var b = PaymentId(second); var revision = f.OwnerVersion();
-        var other = await f.Call("POST", new { requestId = Guid.NewGuid(), ownerPersonId = f.Other, name = "他人" }, 201);
+        var other = await f.Payment("他人", f.Other);
         var foreign = Guid.NewGuid().ToString("N");
         if (kind == "otherLedger")
         {
             var ledger = (await Send(f.Client, "POST", "/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }, 201)).GetProperty("ledgerId").GetString();
             var people = await Send(f.Client, "POST", $"/ledgers/{ledger}/people", new { requestId = Guid.NewGuid(), name = "別人物" }, 201);
             var person = people.GetProperty("people")[0].GetProperty("personId").GetString();
-            foreign = (await Send(f.Client, "POST", $"/ledgers/{ledger}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = person, name = "別方法" }, 201)).GetProperty("paymentMethodId").GetString()!;
+            var created = await Send(f.Client, "POST", $"/ledgers/{ledger}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = person, name = "別方法" }, 201);
+            foreign = PaymentId(created.GetProperty("paymentMethods").EnumerateArray().Single());
         }
         object? ids = kind switch {
             "duplicate" => new[] { a, a }, "normalizedDuplicate" => new[] { a, Guid.Parse(a).ToString("D").ToUpperInvariant() },
@@ -171,7 +172,7 @@ public sealed partial class PaymentMethodApiTests
         var otherVersion = f.OwnerVersion(f.Other);
         var order = f.Client.PutBusinessAsync(f.Root + "/order", new { ownerPersonId = f.Owner, revision, paymentMethodIds = new[] { c, a, b } });
         var composition = add
-            ? f.Call("POST", new { requestId = Guid.NewGuid(), ownerPersonId = f.Owner, name = "銀行" }, 201)
+            ? f.Payment("銀行")
             : f.Call("DELETE", new { revision = Revision(first) }, suffix: Path(first));
         var updated = await composition;
         using var ordered = await order;
@@ -181,7 +182,7 @@ public sealed partial class PaymentMethodApiTests
         var actual = state.GetProperty("paymentMethods").EnumerateArray().Select(PaymentId).ToArray();
         if (add)
         {
-            var added = updated.GetProperty("paymentMethodId").GetString()!;
+            var added = PaymentId(updated);
             Assert.Equal(reordered ? new[] { c, a, b, added } : new[] { a, b, c, added }, actual);
         }
         else
@@ -207,9 +208,8 @@ public sealed partial class PaymentMethodApiTests
         var a = PaymentId(first);
         var b = PaymentId(second);
         var c = PaymentId(third);
-        var createdOther = await f.Call("POST", new { requestId = Guid.NewGuid(), ownerPersonId = f.Other, name = "他の人の口座" }, 201);
-        var otherId = createdOther.GetProperty("paymentMethodId").GetString()!;
-        var other = createdOther.GetProperty("paymentMethods").EnumerateArray().Single(row => PaymentId(row) == otherId);
+        var other = await f.Payment("他の人の口座", f.Other);
+        var otherId = PaymentId(other);
         var revision = f.OwnerVersion();
         var otherVersion = f.OwnerVersion(f.Other);
 
@@ -221,12 +221,12 @@ public sealed partial class PaymentMethodApiTests
 
         var beforeComposition = f.OwnerVersion();
         var composition = add
-            ? await f.Call("POST", new { requestId = Guid.NewGuid(), ownerPersonId = f.Owner, name = "銀行" }, 201)
+            ? await f.Payment("銀行")
             : await f.Call("DELETE", new { revision = Revision(first) }, suffix: Path(first));
         Assert.NotEqual(beforeComposition, f.OwnerVersion());
         var desired = orderFirst ? new[] { c, a, b } : new[] { a, b, c };
         var expected = add
-            ? desired.Append(composition.GetProperty("paymentMethodId").GetString()!).ToArray()
+            ? desired.Append(PaymentId(composition)).ToArray()
             : desired.Where(id => id != a).ToArray();
 
         if (!orderFirst)
@@ -309,7 +309,7 @@ public sealed partial class PaymentMethodApiTests
         await using var f = await Fixture.Create(); var a = PaymentId(await f.Payment()); var b = PaymentId(await f.Payment("カード"));
         var otherIds = new List<string>();
         foreach (var name in new[] { "他の現金", "他のカード" })
-            otherIds.Add((await f.Call("POST", new { requestId = Guid.NewGuid(), ownerPersonId = f.Other, name }, 201)).GetProperty("paymentMethodId").GetString()!);
+            otherIds.Add(PaymentId(await f.Payment(name, f.Other)));
         var ownVersion = f.OwnerVersion(); var otherVersion = f.OwnerVersion(f.Other);
         await Task.WhenAll(Order(f, [b, a], ownVersion), Order(f, otherIds.AsEnumerable().Reverse().ToArray(), otherVersion, owner: f.Other));
         Assert.NotEqual(ownVersion, f.OwnerVersion()); Assert.NotEqual(otherVersion, f.OwnerVersion(f.Other));
