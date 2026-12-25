@@ -136,10 +136,12 @@ internal static class BusinessErrors
 /// <summary>項目省略とnullを区別し、許可したJSON本文だけを受け付ける。</summary>
 public sealed class LedgerPayload(JsonElement root)
 {
-    internal static void RequireEmptyQuery(IQueryCollection query)
+    internal static void RequireEmptyQuery(IQueryCollection query) => RequireEmptyQuery(query.Keys.FirstOrDefault());
+
+    internal static void RequireEmptyQuery(string? unexpectedName)
     {
-        if (query.Count != 0)
-            throw Bad("検索項目を確認してください。", query.Keys.First());
+        if (unexpectedName is not null)
+            throw Bad("検索項目を確認してください。", unexpectedName);
     }
 
     public static async Task<LedgerPayload> ReadAsync(HttpContext http, params string[] allowed)

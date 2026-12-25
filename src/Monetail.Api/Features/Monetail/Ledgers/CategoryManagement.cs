@@ -31,8 +31,12 @@ public sealed partial class LedgerManagementService
         return new(rows.Select(Category).ToArray(), revision, member.Role.ToString());
     }
 
-    public Task<object> GetCategoriesAsync(Guid id, CurrentSession actor, CancellationToken token) =>
-        InLedgerAsync(id, actor, _ => true, async _ => await CategoriesAsync(id, actor, token), token);
+    public Task<object> GetCategoriesAsync(Guid id, string? unexpectedQueryName, CurrentSession actor, CancellationToken token) =>
+        InLedgerAsync(id, actor, _ => true, async _ =>
+        {
+            LedgerPayload.RequireEmptyQuery(unexpectedQueryName);
+            return await CategoriesAsync(id, actor, token);
+        }, token);
 
     internal Task<object> CreateCategoryAsync(Guid id, LedgerPayload input, BusinessRequestId requestKey, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, CategoryAdmin, async _ =>

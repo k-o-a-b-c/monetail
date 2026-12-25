@@ -26,8 +26,12 @@ public sealed partial class LedgerManagementService
             .OrderBy(row => row.OwnerPersonId).ThenBy(row => row.DisplayOrder).ThenBy(row => row.Id).ToArrayAsync(token);
         return new(rows.Select(PaymentInfo).ToArray(), owners, member.PersonId, member.Role.ToString());
     }
-    public Task<object> GetPaymentMethodsAsync(Guid id, CurrentSession actor, CancellationToken token) =>
-        InLedgerAsync(id, actor, _ => true, async _ => await PaymentsAsync(id, actor, token), token);
+    public Task<object> GetPaymentMethodsAsync(Guid id, string? unexpectedQueryName, CurrentSession actor, CancellationToken token) =>
+        InLedgerAsync(id, actor, _ => true, async _ =>
+        {
+            LedgerPayload.RequireEmptyQuery(unexpectedQueryName);
+            return await PaymentsAsync(id, actor, token);
+        }, token);
 
     internal Task<object> CreatePaymentMethodAsync(Guid id, LedgerPayload input, BusinessRequestId requestKey, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, PaymentWriter, async _ =>
