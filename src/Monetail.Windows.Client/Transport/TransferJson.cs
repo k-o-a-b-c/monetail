@@ -67,4 +67,6 @@ internal sealed record TransferSuggestionsPayload(TransferCandidateNames Suggest
 // 共通エラーのmessage/latest等は公開しない。認証境界等の追加項目は読み捨てる。
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Skip)]
 internal sealed record TransferFailurePayload(string? Code = null, string? Field = null, string? Message = null,
-    JsonElement? Latest = null);
+    JsonElement? Latest = null, TransferPermissionsPayload? Permissions = null);
+
+internal sealed record TransferPermissionsPayload(string? CurrentRole, Guid? MyPersonId);

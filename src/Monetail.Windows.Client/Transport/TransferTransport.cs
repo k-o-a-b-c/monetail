@@ -73,6 +73,12 @@ public sealed partial class MonetailApiClient
     {
         if (bytes.Length == 0) return new(status, null, null);
         var failure = TransferJson.Read<TransferFailurePayload>(bytes);
+        // 移行対象外の旧境界応答の解析結果は従来どおり維持する。本文の権限は採用しない。
+        if (failure.Permissions is { } payload &&
+            (payload.CurrentRole is { } name
+                ? !TryReadEnum<LedgerRole>(name, out _)
+                : payload.MyPersonId is not null))
+            throw new ApiConnectionException();
         return new(status, failure.Code, failure.Field);
     }
 }

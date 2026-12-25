@@ -95,6 +95,15 @@ public sealed partial class TransfersClientTests
         using var f = new Fixture(_ => Json(payload, HttpStatusCode.Forbidden)); await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ListTransfersAsync(Ledger, new("all"))); Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
     }
 
+    [Fact]
+    public async Task InvalidLegacyPermissionContextOnRateLimitRemainsInvalid()
+    {
+        using var f = new Fixture(_ => Json(new { permissions = new { currentRole = "Owner", myPersonId = (Guid?)null } }, HttpStatusCode.TooManyRequests));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ListTransfersAsync(Ledger, new("all")));
+        Assert.Single(f.Requests);
+        Assert.NotNull(f.Store.Current);
+    }
+
     [Theory]
     [InlineData(400)] [InlineData(403)] [InlineData(404)] [InlineData(429)]
     public async Task TransferErrorBodyStillRetainsKnownHttpStatus(int status)
