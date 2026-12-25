@@ -64,8 +64,10 @@ public static class LedgerManagementEndpoints
             Reply(await service.GetInvitationsAsync(ledgerId, http.Request.Query.Keys.FirstOrDefault(), http.GetCurrentSession(), http.RequestAborted))).WithMetadata(new BusinessBodyPolicy(BusinessBody.Secret)).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         routes.MapPost("/invitations", async (Guid ledgerId, HttpContext http, LedgerManagementService service) =>
         {
-            await ReadProtectedAsync(http, ledgerId, service.RequireLedgerAdminAsync);
-            return Reply(await service.CreateInvitationAsync(ledgerId, BusinessRequestId.Read(http.Request.Headers), http.GetCurrentSession(), http.RequestAborted));
+            var input = await ReadProtectedAsync(http, ledgerId, service.RequireLedgerAdminAsync, "replaceInvitationId");
+            Guid? replaceId = input.Has("replaceInvitationId") ? input.Uuid("replaceInvitationId") : null;
+            return Reply(await service.CreateInvitationAsync(ledgerId, replaceId, BusinessRequestId.Read(http.Request.Headers),
+                http.GetCurrentSession(), http.RequestAborted));
         })
             .WithMetadata(new BusinessBodyPolicy(BusinessBody.Secret)).RequireRateLimiting(LedgerRateLimits.WritePolicy);
         routes.MapDelete("/invitations/{invitationId:guid}", async (Guid ledgerId, Guid invitationId, HttpContext http, LedgerManagementService service) =>

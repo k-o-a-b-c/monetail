@@ -18,7 +18,7 @@ public sealed class LedgerInvitation
 {
     public Guid Id { get; set; }
     public Guid LedgerId { get; set; }
-    public string Token { get; set; } = null!;
+    public byte[] TokenHash { get; set; } = null!;
     public string CreatedByAuthUserId { get; set; } = null!;
     public DateTime CreatedAtUtc { get; set; }
     public DateTime ExpiresAtUtc { get; set; }

@@ -109,14 +109,14 @@ public static class LedgerModel
             invite.HasKey(row => row.Id);
             invite.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();
             invite.Property(row => row.LedgerId).HasColumnName("ledger_id");
-            invite.Property(row => row.Token).HasColumnName("token").IsRequired();
+            invite.Property(row => row.TokenHash).HasColumnName("token_hash").IsRequired();
             invite.Property(row => row.CreatedByAuthUserId).HasColumnName("created_by_auth_user_id");
             invite.Property(row => row.CreatedAtUtc).HasColumnName("created_at_utc").HasConversion(ApiDbContext.UtcDateTime);
             invite.Property(row => row.ExpiresAtUtc).HasColumnName("expires_at_utc").HasConversion(ApiDbContext.UtcDateTime);
             invite.Property(row => row.UsedByAuthUserId).HasColumnName("used_by_auth_user_id");
             invite.Property(row => row.UsedAtUtc).HasColumnName("used_at_utc").HasConversion(ApiDbContext.UtcDateTime);
             invite.Property(row => row.RevokedAtUtc).HasColumnName("revoked_at_utc").HasConversion(ApiDbContext.UtcDateTime);
-            invite.HasIndex(row => row.Token).IsUnique();
+            invite.HasIndex(row => row.TokenHash).IsUnique();
             invite.HasIndex(row => new { row.LedgerId, row.ExpiresAtUtc });
             invite.HasOne<Ledger>().WithMany().HasForeignKey(row => row.LedgerId).OnDelete(DeleteBehavior.Restrict);
             invite.HasOne<AuthUser>().WithMany().HasForeignKey(row => row.CreatedByAuthUserId).OnDelete(DeleteBehavior.Restrict);

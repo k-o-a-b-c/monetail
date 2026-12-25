@@ -13,7 +13,7 @@ internal sealed class PasskeyEnrollmentService(AuthDbContext context, UserManage
     {
         if (code is null || code.Length != 43 || code.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_'))
             return (new(PasskeyStatus.Invalid), null);
-        var hash = EnrollmentInvitationService.Hash(code);
+        var hash = InvitationToken.Hash(code);
         var stored = await context.EnrollmentCodes.SingleOrDefaultAsync(row => row.CodeHash == hash, token);
         if (!IsUsable(stored)) return (new(PasskeyStatus.Invalid), null);
         var target = await FindTargetAsync(stored!, token);
