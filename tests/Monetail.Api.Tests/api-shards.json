@@ -40,6 +40,7 @@
     "Monetail.Api.Tests.ReceiptListApiTests",
     "Monetail.Api.Tests.ReceiptParityTests",
     "Monetail.Api.Tests.ReceiptSchemaTests",
+    "Monetail.Api.Tests.RecordListQueryNameTests",
     "Monetail.Api.Tests.RegistrationSettingsTests",
     "Monetail.Api.Tests.SharedReceiptCalculationTests",
     "Monetail.Api.Tests.TransferListApiTests",

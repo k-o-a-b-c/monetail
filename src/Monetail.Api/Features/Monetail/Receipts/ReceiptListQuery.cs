@@ -13,10 +13,19 @@ internal sealed record ReceiptListQuery(string Month, Guid? OwnerPersonId, Guid?
 {
     internal string? NormalizedSearch { get; } = Search is null ? null : SearchText.Normalize(Search);
 
-    internal static ReceiptListQuery Read(IQueryCollection query)
+    internal static ReceiptListQuery Read(IQueryCollection query, string focusKey, out Guid? focusId)
     {
+        focusId = null;
+        if (query.TryGetValue(focusKey, out var focus))
+        {
+            if (focus.Count != 1 || query.ContainsKey("cursor"))
+                throw LedgerPayload.Bad("フォーカス指定は1件とし、カーソルと同時に指定しないでください。", focusKey);
+            focusId = LedgerPayload.QueryUuid(focus.ToString(), focusKey);
+        }
+
+        string[] allowed = ["month", "ownerPersonId", "paymentMethodId", "q", "cursor", focusKey];
         foreach (var item in query)
-            if (!new[] { "month", "ownerPersonId", "paymentMethodId", "q", "cursor" }.Contains(item.Key, StringComparer.Ordinal) || item.Value.Count != 1)
+            if (!allowed.Contains(item.Key, StringComparer.OrdinalIgnoreCase) || item.Value.Count != 1)
                 throw LedgerPayload.Bad("検索項目を確認してください。", item.Key);
         var month = query["month"].ToString(); DateTime? from = null, to = null;
         if (month != "all")
@@ -33,15 +42,8 @@ internal sealed record ReceiptListQuery(string Month, Guid? OwnerPersonId, Guid?
 
     internal static ReceiptListQuery ReadReceipts(IQueryCollection query)
     {
-        if (!query.TryGetValue("focusReceiptId", out var focus))
-            return Read(query);
-        if (focus.Count != 1 || query.ContainsKey("cursor"))
-            throw LedgerPayload.Bad("フォーカス指定は1件とし、カーソルと同時に指定しないでください。", "focusReceiptId");
-        var id = LedgerPayload.QueryUuid(focus.ToString(), "focusReceiptId");
-        // 5項目の共通検証を維持し、振替APIでレシート用focusを受理しない。
-        var remaining = new QueryCollection(query.Where(item => item.Key != "focusReceiptId")
-            .ToDictionary(item => item.Key, item => item.Value, StringComparer.Ordinal));
-        return Read(remaining) with { FocusReceiptId = id };
+        var filter = Read(query, "focusReceiptId", out var focusId);
+        return focusId is null ? filter : filter with { FocusReceiptId = focusId };
     }
 
     private string Fingerprint => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { Month, OwnerPersonId = OwnerPersonId?.ToString("N"), PaymentMethodId = PaymentMethodId?.ToString("N"), Search = NormalizedSearch })));
