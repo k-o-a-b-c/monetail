@@ -75,8 +75,7 @@ public sealed partial class MonetailApiClient
     {
         using var body = input is null ? null : JsonContent.Create(input);
         var bytes = await SendAsync(method, path, access, token, body,
-            ReadPeopleFailure,
-            problemFailure: (status, code, field) => new PeopleRequestException(status, code, field), idempotencyKey: idempotencyKey, acceptsForbidden: method != HttpMethod.Get,
+            requestFailure: (status, code, field) => new PeopleRequestException(status, code, field), idempotencyKey: idempotencyKey, acceptsForbidden: method != HttpMethod.Get,
             master: MasterResource.People, revisionConflict: method == HttpMethod.Put
                 ? latest => new PeopleRequestException(HttpStatusCode.Conflict, "revision_conflict", null, latestOrder: ReadPeopleOrder(latest))
                 : row is null ? null : latest =>
@@ -87,18 +86,6 @@ public sealed partial class MonetailApiClient
             });
         using var document = Parse(bytes);
         return ReadPeople(document.RootElement);
-    }
-
-    private static PeopleRequestException ReadPeopleFailure(HttpStatusCode status, byte[] bytes)
-    {
-        // 回数制限や共通の権限拒否は、業務エラー本文がなくても区別する。
-        if (status == HttpStatusCode.TooManyRequests) return new(status, null, null);
-        if (status == HttpStatusCode.Forbidden && bytes.Length == 0) return new(status, null, null);
-        using var document = Parse(bytes);
-        var json = document.RootElement;
-        var code = String(json, "code");
-        var field = String(json, "field");
-        return new(status, code, field);
     }
 
     internal static bool TryReadEnum<T>(string? name, out T value) where T : struct, Enum =>

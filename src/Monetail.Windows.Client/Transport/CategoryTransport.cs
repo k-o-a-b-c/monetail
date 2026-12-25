@@ -97,8 +97,7 @@ public sealed partial class MonetailApiClient
     {
         using var body = input is null ? null : JsonContent.Create(input);
         return Parse(await SendAsync(method, path, access, token, body,
-            ReadCategoryFailure,
-            problemFailure: (status, code, field) => new CategoryRequestException(status, code, field), idempotencyKey: idempotencyKey, acceptsForbidden: method != HttpMethod.Get,
+            requestFailure: (status, code, field) => new CategoryRequestException(status, code, field), idempotencyKey: idempotencyKey, acceptsForbidden: method != HttpMethod.Get,
             master: MasterResource.Categories, revisionConflict: method == HttpMethod.Put
                 ? latest => new CategoryRequestException(HttpStatusCode.Conflict, "revision_conflict", null, latestOrder: ReadCategoriesOrder(latest))
                 : row is null ? null : latest =>
@@ -107,16 +106,6 @@ public sealed partial class MonetailApiClient
                 if (value.CategoryId != row.CategoryId) throw new ApiConnectionException();
                 return new CategoryRequestException(HttpStatusCode.Conflict, "revision_conflict", null, latestCategory: value);
             }));
-    }
-    private static CategoryRequestException ReadCategoryFailure(HttpStatusCode status, byte[] bytes)
-    {
-        if (status is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
-        {
-            var error = ReadPeopleFailure(status, bytes);
-            return new(status, error.Code, error.Field);
-        }
-        using var json = Parse(bytes); var root = json.RootElement; var code = String(root, "code"); var field = String(root, "field");
-        return new(status, code, field);
     }
     private static CategoriesOrderInfo ReadCategoriesOrder(JsonElement json)
     {

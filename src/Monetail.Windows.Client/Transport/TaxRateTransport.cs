@@ -44,11 +44,7 @@ public sealed partial class MonetailApiClient
         ReceiptQueries.Id(ledgerId, "ledgerId");
         // 全履歴に件数制限を作らない。Decimal文字列/NULLの厳密な読取を既存の逐次JSON処理と共用する。
         var result = await SendResponseAsync<TaxRatesPayload>(HttpMethod.Get, $"ledgers/{ledgerId:D}/tax-rates", access,
-            token, ReceiptJson.ReadAsync<TaxRatesPayload>, failure: (status, bytes) =>
-            {
-                var error = ReadPeopleFailure(status, bytes);
-                return new TaxRateRequestException(status, error.Code, error.Field);
-            }, problemFailure: (status, code, field) => new TaxRateRequestException(status, code, field), successStatus: HttpStatusCode.OK);
+            token, ReceiptJson.ReadAsync<TaxRatesPayload>, requestFailure: (status, code, field) => new TaxRateRequestException(status, code, field), successStatus: HttpStatusCode.OK);
         if (result.Rates is null || result.Rates.Any(row => row is null ||
             !ReceiptTaxRates.IsValidHistoryRow(row.TaxCategoryCode, row.ValidFrom, row.ValidTo, row.Rate)))
             throw new ApiConnectionException();

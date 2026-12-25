@@ -8,6 +8,39 @@ namespace Monetail.Windows.Presentation.Tests;
 public sealed class InvitationRequestConflictTests
 {
     [Theory]
+    [InlineData("empty")]
+    [InlineData("old")]
+    [InlineData("unknown")]
+    public async Task UnrecognizedConflictKeepsOriginalInvitationUntilExplicitRetry(string variant)
+    {
+        using var fixture = new ManagementTestContext(_ => variant switch
+        {
+            "empty" => new HttpResponseMessage(HttpStatusCode.Conflict),
+            "old" => ManagementTestContext.Json(new { code = "old_conflict" }, HttpStatusCode.Conflict),
+            _ => new HttpResponseMessage(HttpStatusCode.Conflict)
+            {
+                Content = new StringContent("""{"type":"urn:unknown","title":"競合","detail":"競合","status":409}""",
+                    Encoding.UTF8, "application/problem+json")
+            }
+        });
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+
+        await model.IssueCommand.ExecuteAsync(null);
+        var draft = model.InvitationDraft;
+        Assert.NotNull(draft);
+        Assert.Single(fixture.Requests);
+        Assert.Equal($"\"{draft.RequestId:D}\"", fixture.Requests[0].Key);
+        Assert.Equal("{}", fixture.Requests[0].Body);
+        Assert.Equal("再試行", model.IssueText);
+
+        await model.IssueCommand.ExecuteAsync(null);
+        Assert.Same(draft, model.InvitationDraft);
+        Assert.Equal(2, fixture.Requests.Count);
+        Assert.Equal(fixture.Requests[0], fixture.Requests[1]);
+        Assert.Equal(0, fixture.PermissionReads);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task StoreFailureDistinguishesFirstRefusalFromUnknownPreviousRequest(bool wasUnknown)

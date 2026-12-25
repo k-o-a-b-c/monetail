@@ -20,8 +20,6 @@ public sealed class LedgerApiFault(int status, string code, string message, stri
     internal string Code => code;
     internal string? FieldName => fieldName;
     internal object? Latest => latest;
-    public bool HasLatest => latest is not null;
-    public object Body => new { code, message = Message, field = fieldName, latest, permissions = (object?)null };
 }
 
 /// <summary>業務エラーと保存障害を分け、DBの詳細や招待トークンを公開しない。</summary>
@@ -60,7 +58,12 @@ public sealed class LedgerApiFilter(ILogger<LedgerApiFilter> logger) : IEndpoint
         {
             return BusinessErrors.InvitationState(error);
         }
-        catch (LedgerApiFault error) { return Results.Json(error.Body, statusCode: error.Status); }
+        catch (LedgerApiFault error) when (error.Status == 401 && error.Code == "authentication_changed")
+        {
+            // セッション再照合での401は業務Problemではなく、既存の認証応答を維持する。
+            return Results.Json(new { code = error.Code, message = error.Message, field = (string?)null, latest = (object?)null, permissions = (object?)null },
+                statusCode: StatusCodes.Status401Unauthorized);
+        }
         catch (BadHttpRequestException error) { return Results.StatusCode(error.StatusCode); }
         catch (Exception error) when (error is DbUpdateException or SqliteException or InvalidOperationException)
         {
@@ -300,7 +303,7 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
         var member = await RequireMemberAsync(ledgerId, actor, permission, token);
         object result;
         try { result = await action(member); }
-        catch (LedgerApiFault error) when (error.HasLatest)
+        catch (LedgerApiFault error) when (error.Latest is not null)
         {
             // 競合による早期応答でも、最新情報を読み込んだ後の本人・権限を確認する。
             await RequireMemberAsync(ledgerId, actor, permission, token);

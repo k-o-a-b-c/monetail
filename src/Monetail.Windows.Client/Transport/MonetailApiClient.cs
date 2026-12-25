@@ -38,19 +38,19 @@ public sealed partial class MonetailApiClient : IDisposable
 
     private Task<byte[]> SendAsync(HttpMethod method, string path, string bearer,
         CancellationToken cancellationToken, HttpContent? body = null,
-        Func<HttpStatusCode, byte[], Exception>? failure = null, Func<HttpStatusCode, string, string?, Exception>? problemFailure = null, Guid? idempotencyKey = null,
+        Func<HttpStatusCode, string?, string?, Exception>? requestFailure = null, Guid? idempotencyKey = null,
         MasterResource? master = null, Func<JsonElement, Exception>? revisionConflict = null, bool invitationReplay = false,
         bool acceptsNotFound = true, bool acceptsForbidden = false) =>
-        SendResponseAsync(method, path, bearer, cancellationToken, ReadBoundedAsync, body, failure,
-            problemFailure: problemFailure, idempotencyKey: idempotencyKey, master: master, revisionConflict: revisionConflict, invitationReplay: invitationReplay, acceptsNotFound: acceptsNotFound, acceptsForbidden: acceptsForbidden);
+        SendResponseAsync(method, path, bearer, cancellationToken, ReadBoundedAsync, body,
+            requestFailure: requestFailure, idempotencyKey: idempotencyKey, master: master, revisionConflict: revisionConflict, invitationReplay: invitationReplay, acceptsNotFound: acceptsNotFound, acceptsForbidden: acceptsForbidden);
 
     // 送信/認証/エラー境界は共用し、成功本文の読取方式だけを選ぶ。既存APIは引き続き64KiB以内。
     private async Task<T> SendResponseAsync<T>(HttpMethod method, string path, string bearer,
         CancellationToken cancellationToken,
         Func<HttpContent, CancellationToken, Task<T>> readSuccess, HttpContent? body = null,
-        Func<HttpStatusCode, byte[], Exception>? failure = null,
+        Func<HttpStatusCode, byte[], Exception>? recordBoundaryFailure = null,
         HttpStatusCode? successStatus = null, Func<HttpResponseMessage, CancellationToken, Task<Exception>>? readFailure = null,
-        Func<Exception, Exception>? connectionFailure = null, Action<HttpResponseMessage>? validateSuccess = null, Guid? idempotencyKey = null, Func<HttpStatusCode, string, string?, Exception>? problemFailure = null,
+        Func<Exception, Exception>? connectionFailure = null, Action<HttpResponseMessage>? validateSuccess = null, Guid? idempotencyKey = null, Func<HttpStatusCode, string?, string?, Exception>? requestFailure = null,
         MasterResource? master = null, bool cursorSent = false, Func<JsonElement, Exception>? revisionConflict = null, bool invitationReplay = false, bool acceptsNotFound = true, bool acceptsForbidden = false)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -77,15 +77,24 @@ public sealed partial class MonetailApiClient : IDisposable
             {
                 if (response.StatusCode == HttpStatusCode.UnprocessableEntity && idempotencyKey is null)
                     throw new ApiConnectionException();
-                throw problemFailure?.Invoke(response.StatusCode, problem.Code, problem.Field) ?? new LedgerRequestException(response.StatusCode);
+                throw requestFailure?.Invoke(response.StatusCode, problem.Code, problem.Field) ?? new LedgerRequestException(response.StatusCode);
             }
-            if (failure is not null && response.StatusCode is (HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or
-                HttpStatusCode.Conflict or HttpStatusCode.TooManyRequests))
-                throw failure(response.StatusCode, bytes);
-            if (path.StartsWith("ledgers", StringComparison.Ordinal) && response.StatusCode is
-                HttpStatusCode.BadRequest or HttpStatusCode.Conflict or HttpStatusCode.TooManyRequests)
+            if (response.StatusCode is not (HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests))
+                throw new ApiConnectionException();
+            if (recordBoundaryFailure is not null)
+                throw recordBoundaryFailure(response.StatusCode, bytes);
+            if (requestFailure is null)
+            {
+                // 家計簿操作には業務403の定義がない。
+                if (response.StatusCode == HttpStatusCode.Forbidden)
+                    throw new ApiConnectionException();
                 throw new LedgerRequestException(response.StatusCode);
-            throw new ApiConnectionException();
+            }
+            // 管理・税率のHTTP境界。429と本文なし403以外の本文は、従来どおり検証する。
+            if (response.StatusCode == HttpStatusCode.TooManyRequests || response.StatusCode == HttpStatusCode.Forbidden && bytes.Length == 0)
+                throw requestFailure(response.StatusCode, null, null);
+            using var boundary = Parse(bytes);
+            throw requestFailure(response.StatusCode, String(boundary.RootElement, "code"), String(boundary.RootElement, "field"));
         }
         catch (OperationCanceledException error) when (!cancellationToken.IsCancellationRequested) { throw connectionFailure?.Invoke(error) ?? new ApiConnectionException(); }
         catch (HttpRequestException error) { throw connectionFailure?.Invoke(error) ?? new ApiConnectionException(); }
@@ -147,7 +156,7 @@ public sealed partial class MonetailApiClient : IDisposable
         if (bytes.Length == 0)
         {
             if (notFoundProblem || status == HttpStatusCode.Forbidden && requiresJson ||
-                status == HttpStatusCode.ServiceUnavailable || status == HttpStatusCode.Conflict && master.HasValue ||
+                status is HttpStatusCode.ServiceUnavailable or HttpStatusCode.Conflict ||
                 status == HttpStatusCode.BadRequest && method != HttpMethod.Get)
                 throw new ApiConnectionException();
             return null;
@@ -229,15 +238,6 @@ public sealed partial class MonetailApiClient : IDisposable
             }
             if (status == HttpStatusCode.Conflict && invitationCode is null)
             {
-                if (masterCode is null)
-                {
-                    // 旧409のうち、移行対象外の既知業務エラーだけを従来の処理へ渡す。
-                    if (isProblemMedia || root.TryGetProperty("type", out _) ||
-                        conflictCode is "request_conflict" or "revision_conflict" || IsMasterConflictCode(conflictCode) ||
-                        master.HasValue)
-                        throw new ApiConnectionException();
-                    return null;
-                }
                 var validOperation = masterCode switch
                 {
                     "revision_conflict" => revisionConflict is not null && (method == HttpMethod.Put || method == HttpMethod.Patch || method == HttpMethod.Delete),

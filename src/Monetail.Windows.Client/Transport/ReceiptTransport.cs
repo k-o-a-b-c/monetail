@@ -82,7 +82,7 @@ public sealed partial class MonetailApiClient
     private Task<T> SendReceiptAsync<T>(string path, string access, CancellationToken token, bool stream = false, bool cursorSent = false) where T : class =>
         SendResponseAsync<T>(HttpMethod.Get, path, access, token,
             stream ? ReceiptJson.ReadAsync<T> : async (content, ct) => ReceiptJson.Read<T>(await ReadBoundedAsync(content, ct)),
-            failure: ReadReceiptFailure, problemFailure: (status, code, field) => new ReceiptRequestException(status, code, field), cursorSent: cursorSent);
+            recordBoundaryFailure: ReadReceiptFailure, requestFailure: (status, code, field) => new ReceiptRequestException(status, code, field), cursorSent: cursorSent);
     private static string ReceiptPath(Guid ledgerId) { ReceiptQueries.Id(ledgerId, "ledgerId"); return $"ledgers/{ledgerId:D}"; }
     private static void CheckReceiptText(string name, string? location)
     {
@@ -90,11 +90,6 @@ public sealed partial class MonetailApiClient
     }
     private static ReceiptRequestException ReadReceiptFailure(HttpStatusCode status, byte[] bytes)
     {
-        if (status is HttpStatusCode.Forbidden)
-        {
-            var error = ReadPeopleFailure(status, bytes);
-            return new(status, error.Code, error.Field);
-        }
         if (bytes.Length == 0) return new(status, null, null);
         using var json = Parse(bytes);
         return new(status, String(json.RootElement, "code"), String(json.RootElement, "field"));
