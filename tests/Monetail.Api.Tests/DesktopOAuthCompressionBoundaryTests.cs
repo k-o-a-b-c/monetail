@@ -80,7 +80,8 @@ public partial class DesktopOAuthTests
         {
             var route = new PathString("/" + endpoint.RoutePattern.RawText!.Trim('/'));
             var policy = endpoint.Metadata.LastOrDefault(item => item.GetType().FullName == "Monetail.Api.Http.BusinessBodyPolicy");
-            if (!route.StartsWithSegments("/ledgers") && !route.StartsWithSegments("/ledger-invitations"))
+            if (!route.StartsWithSegments("/ledgers") && !route.StartsWithSegments("/ledger-invitations") &&
+                route != new PathString("/tax-rates"))
             {
                 Assert.Null(policy);
                 continue;
