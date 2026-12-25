@@ -433,8 +433,20 @@ test('初回acceptの送信境界でのみ結果不明記録が確定し、送�
  assert.deepEqual(p.moves,['/auth/login']);
 });
 
-for(const [name,response] of [
- ['401',()=>new Response(null,{status:401})],
+// 受付時のHTTP拒否、認証フィルター、業務APIには異なる確定拒否形式がある。
+const changedIdentity={code:'authentication_changed',message:'ログインを継続できません。',field:null,latest:null,permissions:null};
+const authBoundaryHeaders={
+ 'Cache-Control':'no-store','Referrer-Policy':'no-referrer',
+ 'Permissions-Policy':'publickey-credentials-create=(self), publickey-credentials-get=(self)'
+};
+const authJson=(data,status)=>raw(JSON.stringify(data),status,'application/json; charset=utf-8');
+for(const [name,response,login=false] of [
+ ['401',()=>new Response(null,{status:401}),true],
+ ['401 authentication_changed',()=>authJson(changedIdentity,401),true],
+ ['400 認証フィルター',()=>authJson({message:'入力を確認してください。'},400)],
+ ['503 認証フィルター',()=>authJson({message:'時間をおいてやり直してください。'},503)],
+ ['503 認証境界の本文なし',()=>new Response(null,{status:503,headers:authBoundaryHeaders})],
+ ['429 HTML境界',()=>raw('<p>Too many requests</p>',429,'text/html')],
  ['429',()=>new Response(null,{status:429,headers:{'Retry-After':'12'}})],
  ['503',()=>raw(JSON.stringify(problem('store_unavailable',503)),503)]
 ]){
@@ -443,7 +455,7 @@ for(const [name,response] of [
   await p.click('accept');
   assert.deepEqual(saved(p),{token});
   assert.equal(requestUrls(p).filter(url=>url===acceptPath).length,1);
-  if(name==='401')expectLogin(p);
+  if(login)expectLogin(p);
   else{
    assert.equal(p.el('back').hidden,false);
    assert.equal(p.el('accept').hidden,false);
@@ -455,7 +467,7 @@ for(const [name,response] of [
   await p.click('check');
   assert.deepEqual(requestUrls(p),[mePath,mePath,'/ledgers/'+ledger,mePath,csrfPath,acceptPath]);
   assert.deepEqual(saved(p),currentPending);
-  if(name==='401')expectLogin(p);
+  if(login)expectLogin(p);
   else{
    assert.equal(p.el('check').hidden,false);
    assert.equal(p.el('back').hidden,false);
@@ -571,4 +583,35 @@ test('結果不明復元後の戻るは本人・対象・トークンをすべ�
  assert.deepEqual(requestUrls(p),[mePath]);
  assert.equal(p.storage.size,0);
  assert.deepEqual(p.moves,['/auth/login']);
+});
+for(const [name,response] of [
+ ['401異なるcode',()=>authJson({...changedIdentity,code:'invitation_used'},401)],
+ ['401必須項目なし',()=>authJson({...changedIdentity,permissions:undefined},401)],
+ ['401既知拡張混入',()=>authJson({...changedIdentity,errors:{}},401)],
+ ['401重複キー',()=>raw(JSON.stringify(changedIdentity).slice(0,-1)+',"field":null}',401,'application/json')],
+ ['401認証応答を404で受信',()=>authJson(changedIdentity,404)],
+ ['401認証応答を429で受信',()=>authJson(changedIdentity,429)],
+ ...[null,'text/html'].map(media=>['429に別問題のJSON（媒体'+(media??'なし')+'）',()=>new Response(Buffer.from(canonical),{status:429,headers:media?{'Content-Type':media}:{}})]),
+ ['429認証応答のpermissions混入',()=>authJson({permissions:null},429)],
+ ['400認証応答のmessageが非文字列',()=>authJson({message:42},400)],
+ ['503認証応答のmessageなし',()=>authJson({},503)],
+ ['503認証応答に409問題が混入',()=>authJson({message:'エラー',...problem('invitation_expired')},503)],
+ ...[400,401,429,503].map(status=>['JSON形式の空本文'+status,()=>raw(null,status,'application/json')]),
+ ...Object.keys(authBoundaryHeaders).map(name=>['空503:'+name+'なし',()=>{
+  const headers={...authBoundaryHeaders};
+  delete headers[name];
+  return new Response(null,{status:503,headers});
+ }]),
+ ['認証ヘッダー付き503の本文が空でない',()=>new Response(new Uint8Array([32]),{status:503,headers:authBoundaryHeaders})]
+])test('送信後の不正応答では確定拒否とせず、元の結果不明記録を維持：'+name,async()=>{
+ for(const restoring of [false,true]){
+  const p=await page({pending:restoring,hash:restoring?'':'#token='+token,checkReplies:[confirmed404],acceptReply:response});
+  await p.click(restoring?'check':'accept');
+  assert.deepEqual(requestUrls(p),restoring?[mePath,mePath,'/ledgers/'+ledger,mePath,csrfPath,acceptPath]
+                                           :[mePath,csrfPath,previewPath,mePath,csrfPath,acceptPath]);
+  assert.deepEqual(saved(p),currentPending);
+  assert.deepEqual(p.moves,[]);
+  assert.equal(p.el('check').hidden,false);
+  assert.equal(p.el('accept').hidden,true);
+ }
 });

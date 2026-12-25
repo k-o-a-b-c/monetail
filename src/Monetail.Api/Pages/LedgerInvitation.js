@@ -188,19 +188,38 @@ function waitNotice(response) {
 // 送信後は、操作が許す正規の拒否と、状態だけが一致する応答異常を区別する。
 async function definiteRejection(response) {
     const status = response.status;
+    const media = response.headers?.get("Content-Type")?.split(";")[0].trim().toLowerCase();
     if (status === 400 || status === 503) {
-        const type = await readProblem(response, status);
-        return type === problemBase + (status === 400 ? "invalid_input" : "store_unavailable");
+        if (media === "application/problem+json")
+            return await readProblem(response, status) === problemBase + (status === 400 ? "invalid_input" : "store_unavailable");
+        if (media !== "application/json")
+            return window.AuthPasskeys.isEmptyStoreFailure(response);
+        // ホストの認証・CSRFフィルターの拒否。表示文言ではなく実際の形式で確認する。
+        const value = await readSuccess(response);
+        return typeof value.message === "string" && value.message.trim().length > 0 &&
+            !["type", "status", "title", "detail", "code", "field", "latest", "permissions", "errors"].some(k => Object.hasOwn(value, k));
     }
     if (![401, 403, 413, 415, 429].includes(status)) return false;
-    const media = response.headers?.get("Content-Type")?.split(";")[0].trim().toLowerCase();
     if (media === "application/problem+json") return false;
     // JSONと明示された場合は空・不正JSONや誤った問題応答を境界拒否とみなさない。
     if (media === "application/json" || media?.endsWith("+json")) {
         const value = await readSuccess(response);
-        if (["type", "status", "title", "detail", "code", "errors", "field", "latest"].some(k => Object.hasOwn(value, k))) return false;
+        if (status === 401 && value.code === "authentication_changed") {
+            return typeof value.message === "string" && value.message.trim().length > 0 &&
+                value.field === null && value.latest === null && value.permissions === null &&
+                !["type", "status", "title", "detail", "errors"].some(k => Object.hasOwn(value, k));
+        }
+        return !hasProblemShape(value);
     }
-    return true;
+    // 通常の本文なし・HTMLの境界拒否は許すが、別の業務問題を誤った媒体で返した場合は確定させない。
+    const body = await response.text();
+    try { return !hasProblemShape(JSON.parse(body)); }
+    catch { return true; }
+}
+
+function hasProblemShape(value) {
+    return value && typeof value === "object" &&
+        ["type", "status", "title", "detail", "code", "errors", "field", "latest", "permissions"].some(k => Object.hasOwn(value, k));
 }
 
 async function acceptRequest(signal, recovering) {

@@ -68,8 +68,12 @@ async function confirmedStoreFailure(response) {
         const problem = await response.json().catch(() => null);
         return problem?.type === "about:blank" && problem.status === 503 && typeof problem.title === "string" && !!problem.title;
     }
-    // 本文なしの拒否は共通HTTP境界のヘッダーで識別する。
-    return !mediaType && response.headers?.get("Cache-Control") === "no-store" &&
+    return isEmptyStoreFailure(response);
+}
+
+// 受付前の認証ストア障害は、本文なしだけでなく実際の共通HTTP境界のヘッダーで識別する。
+async function isEmptyStoreFailure(response) {
+    return response.status === 503 && !response.headers?.get("Content-Type") && response.headers?.get("Cache-Control") === "no-store" &&
         response.headers.get("Referrer-Policy") === "no-referrer" &&
         response.headers.get("Permissions-Policy") === "publickey-credentials-create=(self), publickey-credentials-get=(self)" &&
         await response.text().then(body => body === "", () => false);
@@ -203,5 +207,5 @@ async function signIn(signal) {
     await authenticate("/auth/login", { timeZone }, signal);
 }
 
-window.AuthPasskeys = Object.freeze({ pageLifetime, normalizeSavedText, send, sendWithCsrf, createCredential, authenticate, signIn, continueAuthorization, authorizationTarget, readCurrentAccount, needsRecentVerification, explainForbidden, isUtcDateTime, isAuthUserId, isCanonicalBase64Url });
+window.AuthPasskeys = Object.freeze({ pageLifetime, normalizeSavedText, send, sendWithCsrf, isEmptyStoreFailure, createCredential, authenticate, signIn, continueAuthorization, authorizationTarget, readCurrentAccount, needsRecentVerification, explainForbidden, isUtcDateTime, isAuthUserId, isCanonicalBase64Url });
 })();
