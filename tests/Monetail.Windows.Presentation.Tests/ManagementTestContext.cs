@@ -29,14 +29,14 @@ internal sealed class ManagementTestContext : IDisposable
         var endpoint = ApiEndpoint.Parse("https://synthetic-api.example");
         http = new(new Handler(request =>
         {
-            if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == $"/ledgers/{ledger:N}")
+            if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == $"/ledgers/{ledger:D}")
             {
                 PermissionReads++;
                 if (RejectPermissionAuthentication)
                     return new(HttpStatusCode.Unauthorized);
                 return FailPermissionCheck ? new(HttpStatusCode.ServiceUnavailable) :
                     ConfirmedPermissions.CurrentRole is not { } confirmedRole ? IndividualFailure(HttpStatusCode.NotFound) :
-                    Json(new LedgerInfo(ledger, "家計簿", confirmedRole, Guid.NewGuid().ToString(), ConfirmedPermissions.MyPersonId));
+                    Json(new LedgerInfo(ledger, "家計簿", confirmedRole, Guid.NewGuid(), ConfirmedPermissions.MyPersonId));
             }
             if (RejectPermissionAuthentication && request.RequestUri!.AbsolutePath == "/connect/token")
                 return Json(new { error = "invalid_grant" }, HttpStatusCode.BadRequest);

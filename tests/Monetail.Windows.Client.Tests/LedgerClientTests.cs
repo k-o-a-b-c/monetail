@@ -11,8 +11,8 @@ namespace Monetail.Windows.Client.Tests;
 
 public sealed class LedgerClientTests
 {
-    private static readonly LedgerInfo First = new(Guid.NewGuid(), "同じ家計簿名", LedgerRole.Viewer, Guid.NewGuid().ToString("N"), null);
-    private static readonly LedgerInfo Second = new(Guid.NewGuid(), "同じ家計簿名", LedgerRole.Editor, Guid.NewGuid().ToString("N"), null);
+    private static readonly LedgerInfo First = new(Guid.NewGuid(), "同じ家計簿名", LedgerRole.Viewer, Guid.NewGuid(), null);
+    private static readonly LedgerInfo Second = new(Guid.NewGuid(), "同じ家計簿名", LedgerRole.Editor, Guid.NewGuid(), null);
 
     [Theory]
     [InlineData(0)]
@@ -51,7 +51,7 @@ public sealed class LedgerClientTests
         {
             "/ledgers/open-last" => Json(new { ledger = (LedgerInfo?)null }),
             "/ledgers" => Json(new[] { Second }),
-            var path when path == $"/ledgers/{Second.LedgerId:N}/open" => Json(Second),
+            var path when path == $"/ledgers/{Second.LedgerId:D}/open" => Json(Second),
             _ => throw new InvalidOperationException("Unexpected request")
         });
         var destination = await fixture.Api.StartLedgersAsync();
@@ -59,7 +59,7 @@ public sealed class LedgerClientTests
         Assert.Equal(new[] { Second }, destination.Choices);
         Assert.Equal(new[] { (HttpMethod.Post, "/ledgers/open-last"), (HttpMethod.Get, "/ledgers") }, fixture.Requests);
         Assert.Equal(Second, await fixture.Api.OpenLedgerAsync(Second.LedgerId));
-        Assert.Equal((HttpMethod.Post, $"/ledgers/{Second.LedgerId:N}/open"), fixture.Requests[2]);
+        Assert.Equal((HttpMethod.Post, $"/ledgers/{Second.LedgerId:D}/open"), fixture.Requests[2]);
         Assert.Equal(3, fixture.Requests.Count);
     }
 
@@ -172,7 +172,27 @@ public sealed class LedgerClientTests
         using var fixture = new Fixture(_ => Json(expected));
 
         Assert.Equal(expected, await fixture.Api.GetLedgerAsync(expected.LedgerId));
-        Assert.Equal([(HttpMethod.Get, $"/ledgers/{expected.LedgerId:N}")], fixture.Requests);
+        Assert.Equal([(HttpMethod.Get, $"/ledgers/{expected.LedgerId:D}")], fixture.Requests);
+    }
+
+    [Theory]
+    [InlineData("N")]
+    [InlineData("D")]
+    public async Task LedgerIdsAndRevisionAreReadByValueWithoutChangingTheOutgoingPath(string format)
+    {
+        var expected = First with { MyPersonId = Guid.NewGuid() };
+        string Format(Guid id) => id.ToString(format).ToUpperInvariant();
+        using var fixture = new Fixture(_ => Json(new
+        {
+            ledgerId = Format(expected.LedgerId),
+            expected.Name,
+            expected.Role,
+            revision = Format(expected.Revision),
+            myPersonId = Format(expected.MyPersonId!.Value)
+        }));
+
+        Assert.Equal(expected, await fixture.Api.GetLedgerAsync(expected.LedgerId));
+        Assert.Equal((HttpMethod.Get, $"/ledgers/{expected.LedgerId:D}"), Assert.Single(fixture.Requests));
     }
 
     [Theory]
@@ -268,7 +288,7 @@ public sealed class LedgerClientTests
                 sent.Add((request.Headers.GetValues("Idempotency-Key").Single(), request.Content!.ReadAsStringAsync().GetAwaiter().GetResult()));
                 return sent.Count is 1 or 3 ? IndividualFailure(HttpStatusCode.NotFound) : InvalidNotFound(defect);
             }
-            return request.RequestUri.AbsolutePath.Contains(First.LedgerId.ToString("N")) ? Json(First) : InvalidNotFound(defect);
+            return request.RequestUri.AbsolutePath.Contains(First.LedgerId.ToString("D")) ? Json(First) : InvalidNotFound(defect);
         });
         await fixture.Api.OpenLedgerAsync(First.LedgerId);
         var generation = fixture.Api.Masters.Capture();
@@ -423,7 +443,7 @@ public sealed class LedgerClientTests
             Assert.True(fixture.Api.Masters.IsCurrent(generation.Ledger));
         }
         Assert.Equal(4, fixture.Requests.Count);
-        Assert.Equal((HttpMethod.Get, $"/ledgers/{First.LedgerId:N}"), fixture.Requests[^1]);
+        Assert.Equal((HttpMethod.Get, $"/ledgers/{First.LedgerId:D}"), fixture.Requests[^1]);
         Assert.NotNull(fixture.Store.Current);
     }
 
@@ -478,7 +498,7 @@ public sealed class LedgerClientTests
         using var fixture = new Fixture(request =>
         {
             Assert.Equal(HttpMethod.Post, request.Method);
-            Assert.Equal($"/ledgers/{First.LedgerId:N}/open", request.RequestUri!.AbsolutePath);
+            Assert.Equal($"/ledgers/{First.LedgerId:D}/open", request.RequestUri!.AbsolutePath);
             Assert.Null(request.Content);
             return Json(First);
         });
@@ -582,7 +602,7 @@ public sealed class LedgerClientTests
     {
         var response = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var fixture = new Fixture(request => request.Method == HttpMethod.Get
-            ? response.Task : Task.FromResult(Json(request.RequestUri!.AbsolutePath.Contains(Second.LedgerId.ToString("N")) ? Second : First)));
+            ? response.Task : Task.FromResult(Json(request.RequestUri!.AbsolutePath.Contains(Second.LedgerId.ToString("D")) ? Second : First)));
         await fixture.Api.OpenLedgerAsync(First.LedgerId);
         var old = fixture.Api.GetLedgerAsync(First.LedgerId);
 
@@ -651,7 +671,7 @@ public sealed class LedgerClientTests
         await pending;
         await fixture.Api.GetPeopleAsync(First.LedgerId);
 
-        Assert.DoesNotContain(fixture.Requests, request => request == (HttpMethod.Get, $"/ledgers/{First.LedgerId:N}"));
+        Assert.DoesNotContain(fixture.Requests, request => request == (HttpMethod.Get, $"/ledgers/{First.LedgerId:D}"));
         Assert.Equal(new PeoplePermissions(LedgerRole.Viewer, mapping), fixture.Api.LedgerPermissions(First.LedgerId));
     }
 
@@ -788,7 +808,7 @@ public sealed class LedgerClientTests
             Assert.Equal(new PeoplePermissions(null, null), cache.Permissions(First.LedgerId));
         }
         Assert.Null(cache.People(First.LedgerId));
-        Assert.Single(fixture.Requests, row => row == (HttpMethod.Get, $"/ledgers/{First.LedgerId:N}"));
+        Assert.Single(fixture.Requests, row => row == (HttpMethod.Get, $"/ledgers/{First.LedgerId:D}"));
     }
 
     [Theory]
@@ -800,7 +820,7 @@ public sealed class LedgerClientTests
     {
         var response = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         var observed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var path = $"/ledgers/{First.LedgerId:N}";
+        var path = $"/ledgers/{First.LedgerId:D}";
         using var fixture = new Fixture(request => request.Method == HttpMethod.Post
             ? Task.FromResult(Json(First)) : response.Task);
         await fixture.Api.OpenLedgerAsync(First.LedgerId);
@@ -889,7 +909,7 @@ public sealed class LedgerClientTests
         Assert.Null(fixture.Api.CachedPeople(First.LedgerId));
         Assert.True(cache.IsCurrent(generation.Ledger));
         Assert.Single(fixture.Requests, row => row.Path.EndsWith("/people"));
-        Assert.DoesNotContain((HttpMethod.Get, $"/ledgers/{First.LedgerId:N}"), fixture.Requests);
+        Assert.DoesNotContain((HttpMethod.Get, $"/ledgers/{First.LedgerId:D}"), fixture.Requests);
     }
 
     [Theory]
@@ -920,7 +940,7 @@ public sealed class LedgerClientTests
             Assert.Equal(HttpStatusCode.NotFound, Assert.IsType<LedgerRequestException>(error).StatusCode);
         else
             Assert.IsType<ApiConnectionException>(error);
-        Assert.Single(fixture.Requests, row => row == (HttpMethod.Get, $"/ledgers/{First.LedgerId:N}"));
+        Assert.Single(fixture.Requests, row => row == (HttpMethod.Get, $"/ledgers/{First.LedgerId:D}"));
     }
 
     [Theory]
@@ -996,13 +1016,13 @@ public sealed class LedgerClientTests
         await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.RefreshTransferMastersAsync(ledger.LedgerId, default));
         Assert.Null(fixture.Api.LedgerPermissions(ledger.LedgerId));
         Assert.Null(fixture.Api.CachedPeople(ledger.LedgerId));
-        Assert.Single(fixture.Requests, request => request == (HttpMethod.Get, $"/ledgers/{ledger.LedgerId:N}"));
+        Assert.Single(fixture.Requests, request => request == (HttpMethod.Get, $"/ledgers/{ledger.LedgerId:D}"));
 
         paymentRole = "Viewer";
         await fixture.Api.GetLedgerAsync(ledger.LedgerId);
         await fixture.Api.RefreshTransferMastersAsync(ledger.LedgerId, default);
         Assert.Equal(new PeoplePermissions(LedgerRole.Viewer, null), fixture.Api.LedgerPermissions(ledger.LedgerId));
-        Assert.Equal(2, fixture.Requests.Count(request => request == (HttpMethod.Get, $"/ledgers/{ledger.LedgerId:N}")));
+        Assert.Equal(2, fixture.Requests.Count(request => request == (HttpMethod.Get, $"/ledgers/{ledger.LedgerId:D}")));
     }
 
     [Theory]

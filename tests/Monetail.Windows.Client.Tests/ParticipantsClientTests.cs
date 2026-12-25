@@ -29,7 +29,7 @@ public sealed class ParticipantsClientTests
         var list = await fixture.Api.ListMembersAsync(Ledger, Me);
         Assert.Equal(new[] { Me, third.AccountId, Other.AccountId }, list.Members.Select(row => row.AccountId));
         Assert.Equal(3, list.Members.Count(row => row.DisplayName == "同じ名前"));
-        Assert.EndsWith("/members", Assert.Single(fixture.Requests).Path);
+        Assert.Equal($"/ledgers/{Ledger:D}/members", Assert.Single(fixture.Requests).Path);
     }
 
     [Theory]
@@ -43,10 +43,10 @@ public sealed class ParticipantsClientTests
         var request = Assert.Single(fixture.Requests);
         Assert.Equal(HttpMethod.Patch, request.Method);
         using var body = JsonDocument.Parse(request.Body!);
-        Assert.Equal(member.Revision, body.RootElement.GetProperty("revision").GetGuid());
+        Assert.Equal(member.Revision.ToString("D"), body.RootElement.GetProperty("revision").GetString());
         Assert.Equal(JsonValueKind.Null, body.RootElement.GetProperty("personId").ValueKind);
         Assert.Equal(!self, body.RootElement.TryGetProperty("role", out _));
-        Assert.EndsWith(member.AccountId.ToString("D"), request.Path);
+        Assert.Equal($"/ledgers/{Ledger:D}/members/{member.AccountId:D}", request.Path);
     }
     [Fact]
     public async Task SelfRoleChangeAndExclusionNeverSendRequests()
@@ -65,6 +65,7 @@ public sealed class ParticipantsClientTests
         var request = Assert.Single(fixture.Requests);
         Assert.Equal(HttpMethod.Delete, request.Method);
         Assert.Null(request.Body);
+        Assert.Equal($"/ledgers/{Ledger:D}/members/{Other.AccountId:D}", request.Path);
         Assert.Equal($"?revision={Other.Revision:D}", request.Query);
     }
     private static readonly MemberInfo Latest = new(Other.AccountId, "同じ名前", LedgerRole.Editor, Guid.NewGuid(), Guid.NewGuid());
@@ -480,7 +481,8 @@ public sealed class ParticipantsClientTests
         Assert.DoesNotContain("#token=", Invitation.ToString());
         Assert.DoesNotContain(Invitation.Url, Invitation.ToString());
         Assert.Equal(2, fixture.Requests.Count);
-        Assert.All(fixture.Requests, request => Assert.DoesNotContain("token=", request.Path));
+        Assert.Equal($"/ledgers/{Ledger:D}/invitations", fixture.Requests[0].Path);
+        Assert.Equal($"/ledgers/{Ledger:D}/invitations/{Invitation.InvitationId:D}", fixture.Requests[1].Path);
     }
     [Theory]
     [InlineData("duplicateAccount")]
@@ -569,7 +571,7 @@ public sealed class ParticipantsClientTests
     {
         using var fixture = new Fixture(_ => Json(exclude ? Members : new MembersInfo([Own])));
         var personId = Guid.NewGuid();
-        var ledger = new LedgerInfo(Ledger, "家計簿", LedgerRole.Admin, Guid.NewGuid().ToString("D"), personId);
+        var ledger = new LedgerInfo(Ledger, "家計簿", LedgerRole.Admin, Guid.NewGuid(), personId);
         fixture.Api.Masters.Activate(fixture.Api.Masters.Capture(), ledger, default);
         for (var attempt = 0; attempt < 2; attempt++)
         {

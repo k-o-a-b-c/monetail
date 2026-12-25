@@ -151,8 +151,8 @@ public class LedgerApiTests
         var ledger = createdJson.Deserialize<LedgerResponse>(JsonSerializerOptions.Web)!;
         Assert.Equal("同じ名前", ledger.Name);
         Assert.Equal("Admin", ledger.Role);
-        Assert.True(Guid.TryParse(ledger.LedgerId, out _));
-        Assert.True(Guid.TryParse(ledger.Revision, out _));
+        Assert.Equal(ledger.LedgerId.ToString("D"), createdJson.GetProperty("ledgerId").GetString());
+        Assert.Equal(ledger.Revision.ToString("D"), createdJson.GetProperty("revision").GetString());
         Assert.Equal($"/ledgers/{ledger.LedgerId}", first.Headers.Location!.OriginalString);
         using var second = await CreateAsync(client, "同じ名前");
         Assert.Equal(HttpStatusCode.Created, second.StatusCode);
@@ -196,7 +196,7 @@ public class LedgerApiTests
         Assert.Equal(item, await opened.Content.ReadFromJsonAsync<LedgerResponse>());
         using var last = await client.PostAsync("/ledgers/open-last", null);
         var lastJson = await last.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(person, lastJson.GetProperty("ledger").GetProperty("myPersonId").GetGuid());
+        Assert.Equal(person.ToString("D"), lastJson.GetProperty("ledger").GetProperty("myPersonId").GetString());
         using var replay = await CreateAsync(client, "復帰先", request);
         Assert.Equal(item, await replay.Content.ReadFromJsonAsync<LedgerResponse>());
     }
@@ -368,7 +368,7 @@ public class LedgerApiTests
             var body = await replay.Content.ReadAsStringAsync();
             Assert.Equal(await details.Content.ReadAsStringAsync(), body);
             Assert.DoesNotContain(name, body);
-            Assert.DoesNotContain(ledger.LedgerId, body);
+            Assert.DoesNotContain(ledger.LedgerId.ToString("D"), body);
             Assert.DoesNotContain(request.ToString("D"), body);
 
             // 同じ要求IDでも内容が異なる場合、現在の参加状態を公開せず不一致として拒否する。
@@ -394,7 +394,7 @@ public class LedgerApiTests
         using var replay = await CreateAsync(other, "非公開の名前", request);
         Assert.Equal((HttpStatusCode)422, replay.StatusCode);
         var body = await replay.Content.ReadAsStringAsync();
-        Assert.DoesNotContain(ledger.LedgerId, body);
+        Assert.DoesNotContain(ledger.LedgerId.ToString("D"), body);
         Assert.DoesNotContain(ledger.Name, body);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
@@ -490,7 +490,7 @@ public class LedgerApiTests
         foreach (var sql in new[]
         {
             insert,
-            insert.Replace(ledger.LedgerId, "missing"),
+            insert.Replace(DbUuid(ledger.LedgerId), "missing"),
             insert.Replace(app.UserId, "missing"),
             "UPDATE ledger_members SET role='Owner'",
             "UPDATE ledger_members SET role=NULL",

@@ -172,8 +172,8 @@ public sealed class PeopleManagementViewModelTests
         {
             var endpoint = ApiEndpoint.Parse("https://synthetic-api.example");
             var ledger = Guid.NewGuid();
-            http = new(new Handler(request => request.RequestUri!.AbsolutePath == $"/ledgers/{ledger:N}"
-                ? Json(new LedgerInfo(ledger, "家計簿", Enum.Parse<LedgerRole>(ConfirmedRole), Guid.NewGuid().ToString(), ConfirmedPerson))
+            http = new(new Handler(request => request.RequestUri!.AbsolutePath == $"/ledgers/{ledger:D}"
+                ? Json(new LedgerInfo(ledger, "家計簿", Enum.Parse<LedgerRole>(ConfirmedRole), Guid.NewGuid(), ConfirmedPerson))
                 : respond(request)));
             var api = new MonetailApiClient(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, new Store()), http);
             api.Masters.ConfirmPermissions(api.Masters.Capture(), ledger, new(LedgerRole.Admin, Person.PersonId), default);

@@ -222,7 +222,7 @@ public sealed class LedgerPayload(JsonElement root)
         var ids = new List<Guid>();
         foreach (var value in array.EnumerateArray())
         {
-            if (value.ValueKind != JsonValueKind.String || !Guid.TryParse(value.GetString(), out var id) || id == Guid.Empty)
+            if (value.ValueKind != JsonValueKind.String || !value.TryGetGuid(out var id) || id == Guid.Empty)
                 throw Bad(invalidItem, name);
             ids.Add(id);
         }
@@ -231,7 +231,9 @@ public sealed class LedgerPayload(JsonElement root)
 
     public Guid Uuid(string name)
     {
-        if (!Guid.TryParse(Text(name), out var id) || id == Guid.Empty) throw Bad("有効な識別子を指定してください。", name);
+        var value = Value(name);
+        if (value.ValueKind != JsonValueKind.String) throw Bad("文字列を指定してください。", name);
+        if (!value.TryGetGuid(out var id) || id == Guid.Empty) throw Bad("有効な識別子を指定してください。", name);
         return id;
     }
     public DateOnly? Date(string name)
@@ -244,8 +246,8 @@ public sealed class LedgerPayload(JsonElement root)
     public static LedgerApiFault Bad(string message, string? field = null) => new(400, "invalid_input", message, field);
 }
 
-public sealed record PersonInfo(string PersonId, string Name, DateOnly? ValidFrom, DateOnly? ValidTo, string Revision);
-public sealed record PeopleResponse(PersonInfo[] People, string? MyPersonId, string CurrentRole, string OrderRevision)
+public sealed record PersonInfo(Guid PersonId, string Name, DateOnly? ValidFrom, DateOnly? ValidTo, Guid Revision);
+public sealed record PeopleResponse(PersonInfo[] People, Guid? MyPersonId, string CurrentRole, Guid OrderRevision)
 {
     internal object OrderSnapshot() => new { People, OrderRevision };
 }
@@ -327,9 +329,9 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
     {
         var people = await context.Set<LedgerPerson>().AsNoTracking().Where(row => row.LedgerId == ledgerId)
             .OrderBy(row => row.DisplayOrder).ThenBy(row => row.Id)
-            .Select(row => new PersonInfo(row.Id.ToString("N"), row.Name, row.ValidFrom, row.ValidTo, row.Revision.ToString("N"))).ToArrayAsync(token);
+            .Select(row => new PersonInfo(row.Id, row.Name, row.ValidFrom, row.ValidTo, row.Revision)).ToArrayAsync(token);
         var member = await RequireMemberAsync(ledgerId, actor, _ => true, token);
         var revision = await context.Set<Ledger>().AsNoTracking().Where(row => row.Id == ledgerId).Select(row => row.PeopleOrderRevision).SingleAsync(token);
-        return new(people, member.PersonId?.ToString("N"), member.Role.ToString(), revision.ToString("N"));
+        return new(people, member.PersonId, member.Role.ToString(), revision);
     }
 }

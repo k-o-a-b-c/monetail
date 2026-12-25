@@ -106,7 +106,8 @@ public sealed partial class TransferListApiTests
         AssertInvalidCursor(await TransferPage(f, "month=all&cursor=" + Uri.EscapeDataString(receipt), 400));
         AssertInvalidCursor(await ListPage(f, "month=all&cursor=" + Uri.EscapeDataString(transfer), 400));
         var protector = f.App.Factory.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("Monetail.TransferList.Cursor.v1");
-        var payload = JsonNode.Parse(protector.Unprotect(transfer))!.AsObject(); Assert.Equal(f.Ledger, payload["LedgerId"]!.GetValue<string>());
+        var payload = JsonNode.Parse(protector.Unprotect(transfer))!.AsObject();
+        Assert.Equal(Guid.Parse(f.Ledger).ToString("N"), payload["LedgerId"]!.GetValue<string>());
         Assert.Equal(64, payload["Conditions"]!.GetValue<string>().Length); Assert.Equal(before, f.Snapshot());
     }
 

@@ -25,7 +25,7 @@ public sealed class CategoriesClientTests
     {
         using var f = new Fixture(_ => Json(State)); var state = await f.Api.ListCategoriesAsync(Ledger);
         Assert.Equal(State.Categories, state.Categories); Assert.Equal(State.OrderRevision, state.OrderRevision); Assert.Equal(LedgerRole.Admin, state.CurrentRole);
-        Assert.Single(f.Paths); Assert.Equal((HttpMethod.Get, $"/ledgers/{Ledger:N}/categories"), f.Paths[0]);
+        Assert.Single(f.Paths); Assert.Equal((HttpMethod.Get, $"/ledgers/{Ledger:D}/categories"), f.Paths[0]);
     }
 
     [Fact]
@@ -95,7 +95,7 @@ public sealed class CategoriesClientTests
             "clearFrom" => new(validFrom: new(null)), "setTo" => new(validTo:new(new DateOnly(2026,12,31))),
             _ => new("生\u0085活費", IncomeExpenseKind.Income, "Standard", new(null), new(null)) };
         using var f = new Fixture(request => {
-            Assert.Equal(HttpMethod.Patch, request.Method); Assert.EndsWith($"/{Row.CategoryId:N}", request.RequestUri!.AbsolutePath); var body = Body(request);
+            Assert.Equal(HttpMethod.Patch, request.Method); Assert.EndsWith($"/{Row.CategoryId:D}", request.RequestUri!.AbsolutePath); var body = Body(request);
             Assert.Equal(Row.Revision, body.GetProperty("revision").GetGuid());
             Assert.Equal(kind is "name" or "all", body.TryGetProperty("name", out var name)); if (kind is "name" or "all") Assert.Equal("生活費", name.GetString());
             Assert.Equal(kind is "tax" or "all", body.TryGetProperty("taxCategoryCode", out var tax)); if (kind is "tax" or "all") Assert.Equal("Standard", tax.GetString());
@@ -113,7 +113,7 @@ public sealed class CategoriesClientTests
     public async Task DeleteSendsOnlyRowRevisionAndUsesReturnedList()
     {
         using var f = new Fixture(request => {
-            Assert.Equal(HttpMethod.Delete, request.Method); Assert.EndsWith($"/{Row.CategoryId:N}", request.RequestUri!.AbsolutePath);
+            Assert.Equal(HttpMethod.Delete, request.Method); Assert.EndsWith($"/{Row.CategoryId:D}", request.RequestUri!.AbsolutePath);
             Assert.Null(request.Content);
             Assert.Equal($"?revision={Row.Revision:D}", request.RequestUri.Query);
             Assert.False(request.Headers.Contains("Idempotency-Key"));
@@ -558,13 +558,13 @@ public sealed class CategoriesClientTests
     {
         using var f = new Fixture(_ => MasterConflictProblemResponse.CreateAtStatus(code, variant, status));
         await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, operation));
-        var collectionPath = $"/ledgers/{Ledger:N}/categories";
+        var collectionPath = $"/ledgers/{Ledger:D}/categories";
         var expected = operation switch
         {
             "list" => (HttpMethod.Get, collectionPath),
             "create" => (HttpMethod.Post, collectionPath),
-            "patch" => (HttpMethod.Patch, $"{collectionPath}/{Row.CategoryId:N}"),
-            "delete" => (HttpMethod.Delete, $"{collectionPath}/{Row.CategoryId:N}"),
+            "patch" => (HttpMethod.Patch, $"{collectionPath}/{Row.CategoryId:D}"),
+            "delete" => (HttpMethod.Delete, $"{collectionPath}/{Row.CategoryId:D}"),
             "order" => (HttpMethod.Put, $"{collectionPath}/order"),
             _ => throw new ArgumentOutOfRangeException(nameof(operation))
         };

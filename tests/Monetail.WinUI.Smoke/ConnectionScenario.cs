@@ -320,8 +320,8 @@ public partial class App
     {
         internal static readonly ApiEndpoint Endpoint = ApiEndpoint.Parse("https://api.example.test/");
         private readonly string directory = Path.Combine(Path.GetTempPath(), "monetail-winui-" + Guid.NewGuid().ToString("N"));
-        private readonly LedgerInfo first = new(Guid.NewGuid(), "家族の家計簿", LedgerRole.Admin, Guid.NewGuid().ToString(), null);
-        private readonly LedgerInfo second = new(Guid.NewGuid(), "もう一つの家計簿", LedgerRole.Viewer, Guid.NewGuid().ToString(), null);
+        private readonly LedgerInfo first = new(Guid.NewGuid(), "家族の家計簿", LedgerRole.Admin, Guid.NewGuid(), null);
+        private readonly LedgerInfo second = new(Guid.NewGuid(), "もう一つの家計簿", LedgerRole.Viewer, Guid.NewGuid(), null);
         private readonly Guid person = Guid.NewGuid();
         private readonly Guid emptyPaymentOrderRevision = Guid.NewGuid();
         internal readonly ClientSettingsStore Settings;
@@ -348,7 +348,7 @@ public partial class App
         private HttpResponseMessage LedgerPermissionProblem(HttpStatusCode status) => status == HttpStatusCode.NotFound
             ? NotFoundProblem(MalformedLedgerNotFound)
             : new(status);
-        internal string LedgerDetailsPath => $"/ledgers/{first.LedgerId:N}";
+        internal string LedgerDetailsPath => $"/ledgers/{first.LedgerId:D}";
         internal Func<LedgerInfo, LedgerInfo>? LedgerPermissions;
         internal void UsePaymentPermissions(PaymentServer server) =>
             LedgerPermissions = ledger => ledger with { Role = Enum.Parse<LedgerRole>(server.Role), MyPersonId = server.Mapped ? server.Mine : null };
@@ -517,15 +517,15 @@ public partial class App
                 if (CreationFailure == HttpStatusCode.NotFound) return LedgerPermissionProblem(HttpStatusCode.NotFound);
                 return CreationFailure is { } failure ? new(failure) : FailCreation ? new(HttpStatusCode.ServiceUnavailable) : Json(FirstLedger);
             }
-            if (path == $"/ledgers/{second.LedgerId:N}/open") return FailLedgerSwitch ? new(HttpStatusCode.ServiceUnavailable) : Json(second);
-            if (path == $"/ledgers/{second.LedgerId:N}" && request.Method == HttpMethod.Get) return Json(second);
+            if (path == $"/ledgers/{second.LedgerId:D}/open") return FailLedgerSwitch ? new(HttpStatusCode.ServiceUnavailable) : Json(second);
+            if (path == $"/ledgers/{second.LedgerId:D}" && request.Method == HttpMethod.Get) return Json(second);
             if (path == LedgerDetailsPath && request.Method == HttpMethod.Get)
             {
                 if (LedgerPermissionFailure is { } failure)
                     return LedgerPermissionProblem(failure);
                 return CannotOpenLedger ? LedgerPermissionProblem(HttpStatusCode.NotFound) : Json(FirstLedger);
             }
-            if (path == $"/ledgers/{first.LedgerId:N}/open") return CannotOpenLedger ? LedgerPermissionProblem(HttpStatusCode.NotFound) : Json(FirstLedger);
+            if (path == $"/ledgers/{first.LedgerId:D}/open") return CannotOpenLedger ? LedgerPermissionProblem(HttpStatusCode.NotFound) : Json(FirstLedger);
             if (path == "/tax-rates")
             {
                 TaxRatesRequests++;
@@ -535,7 +535,7 @@ public partial class App
                 return ReceiptsHandler is not null ? await ReceiptsHandler(request, token) : Json(new ReceiptListInfo([], null));
             if (path.EndsWith("/transfers", StringComparison.Ordinal) || path.Contains("/transfers/", StringComparison.Ordinal))
                 return TransfersHandler is not null ? await TransfersHandler(request, token) : Json(new TransferListInfo([], null));
-            var ledger = path.StartsWith($"/ledgers/{second.LedgerId:N}/", StringComparison.Ordinal) ? second : FirstLedger;
+            var ledger = path.StartsWith($"/ledgers/{second.LedgerId:D}/", StringComparison.Ordinal) ? second : FirstLedger;
             if (path.EndsWith("/payment-methods", StringComparison.Ordinal) && PaymentsHandler is null)
                 return Json(new PaymentMethodsInfo([], ledger.MyPersonId is Guid owner ? [new(owner, emptyPaymentOrderRevision)] : [],
                     ledger.MyPersonId, ledger.Role));

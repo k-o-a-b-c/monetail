@@ -7,16 +7,16 @@ using Monetail.Api.Features.Monetail.Operations;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
-public sealed record InvitationInfo(string InvitationId, string Url, DateTime CreatedAtUtc, DateTime ExpiresAtUtc);
+public sealed record InvitationInfo(Guid InvitationId, string Url, DateTime CreatedAtUtc, DateTime ExpiresAtUtc);
 public sealed record InvitationsResponse(InvitationInfo[] Invitations);
-public sealed record InvitationPreview(string Status, string LedgerId, string LedgerName, DateTime ExpiresAtUtc);
+public sealed record InvitationPreview(string Status, Guid LedgerId, string LedgerName, DateTime ExpiresAtUtc);
 
 public sealed partial class LedgerManagementService
 {
     public Task<object> GetInvitationsAsync(Guid id, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ => await InvitationsAsync(id, token), token);
 
-    private InvitationInfo Invitation(LedgerInvitation row) => new(row.Id.ToString("N"),
+    private InvitationInfo Invitation(LedgerInvitation row) => new(row.Id,
         settings.Origin.GetLeftPart(UriPartial.Authority) + "/ledger-invitation#token=" + row.Token,
         row.CreatedAtUtc, row.ExpiresAtUtc);
 
@@ -80,7 +80,7 @@ public sealed partial class LedgerManagementService
         var ledger = await context.Set<Ledger>().AsNoTracking().SingleAsync(row => row.Id == invite.LedgerId, token);
         await RequireLoginAsync(actor, token);
         await transaction.CommitAsync(token);
-        return new InvitationPreview(member ? "already_member" : "valid", ledger.Id.ToString("N"), ledger.Name, invite.ExpiresAtUtc);
+        return new InvitationPreview(member ? "already_member" : "valid", ledger.Id, ledger.Name, invite.ExpiresAtUtc);
     }
 
     public async Task<object> AcceptInvitationAsync(string value, CurrentSession actor, CancellationToken token)
@@ -95,7 +95,7 @@ public sealed partial class LedgerManagementService
             var ledgerName = await context.Set<Ledger>().Where(row => row.Id == invite.LedgerId).Select(row => row.Name).SingleAsync(token);
             await RequireLoginAsync(actor, token);
             await transaction.CommitAsync(token);
-            return new InvitationPreview("already_member", invite.LedgerId.ToString("N"), ledgerName, invite.ExpiresAtUtc);
+            return new InvitationPreview("already_member", invite.LedgerId, ledgerName, invite.ExpiresAtUtc);
         }
         context.Add(new LedgerMember
         {

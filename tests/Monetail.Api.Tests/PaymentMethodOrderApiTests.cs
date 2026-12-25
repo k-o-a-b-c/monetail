@@ -74,7 +74,7 @@ public sealed partial class PaymentMethodApiTests
         await Order(f, ids, version);
         Assert.Equal(before, f.Snapshot());
 
-        var stale = await Order(f, ids, Guid.NewGuid().ToString("N"), 409);
+        var stale = await Order(f, ids, Guid.NewGuid().ToString("D"), 409);
         AssertOrderLatest(stale, f.Owner, version, ids);
         Assert.Equal(before, f.Snapshot());
     }
@@ -89,7 +89,7 @@ public sealed partial class PaymentMethodApiTests
         await using var f = await Fixture.Create(); var first = await f.Payment(); var second = await f.Payment("カード");
         var a = PaymentId(first); var b = PaymentId(second); var revision = f.OwnerVersion();
         var other = await f.Payment("他人", f.Other);
-        var foreign = Guid.NewGuid().ToString("N");
+        var foreign = Guid.NewGuid().ToString("D");
         if (kind == "otherLedger")
         {
             var ledger = (await Send(f.Client, "POST", "/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }, 201)).GetProperty("ledgerId").GetString();

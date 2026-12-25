@@ -65,7 +65,7 @@ public sealed partial class MasterPeriodApiTests
             new { revision, validFrom = "2026-11-11" });
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
-        var updated = body["paymentMethods"]!.AsArray().Single(row => row!["paymentMethodId"]!.GetValue<string>() == Guid.Parse(payment).ToString("N"))!.AsObject();
+        var updated = body["paymentMethods"]!.AsArray().Single(row => row!["paymentMethodId"]!.GetValue<string>() == Guid.Parse(payment).ToString("D"))!.AsObject();
         Assert.Equal("2026-11-11", updated["validFrom"]!.GetValue<string>());
     }
 }

@@ -8,7 +8,7 @@ using System.Text.Json;
 namespace Monetail.Windows.Client.Transport;
 
 /// <summary>家計簿の表示に必要な、サーバーで検証された情報を保持する。</summary>
-public sealed record LedgerInfo(Guid LedgerId, string Name, LedgerRole Role, string Revision, Guid? MyPersonId);
+public sealed record LedgerInfo(Guid LedgerId, string Name, LedgerRole Role, Guid Revision, Guid? MyPersonId);
 
 /// <summary>通信自体は成立した家計簿操作の拒否を表す。サーバー本文は表示しない。</summary>
 public sealed class LedgerRequestException(HttpStatusCode statusCode) : DefiniteApiResponseException("家計簿の操作を完了できませんでした。")
@@ -88,7 +88,7 @@ public sealed partial class MonetailApiClient
         LedgerInfo ledger;
         try
         {
-            ledger = await ReadLedgerAsync(HttpMethod.Get, $"ledgers/{ledgerId:N}", ledgerId, token, generation);
+            ledger = await ReadLedgerAsync(HttpMethod.Get, $"ledgers/{ledgerId:D}", ledgerId, token, generation);
         }
         catch (LedgerRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
         {
@@ -100,7 +100,7 @@ public sealed partial class MonetailApiClient
     public async Task<LedgerInfo> OpenLedgerAsync(Guid ledgerId, CancellationToken token = default)
     {
         var generation = Masters.Capture();
-        var ledger = await ReadLedgerAsync(HttpMethod.Post, $"ledgers/{ledgerId:N}/open", ledgerId, token);
+        var ledger = await ReadLedgerAsync(HttpMethod.Post, $"ledgers/{ledgerId:D}/open", ledgerId, token);
         Masters.Activate(generation, ledger, token);
         return ledger;
     }
@@ -123,20 +123,12 @@ public sealed partial class MonetailApiClient
     private static LedgerInfo ReadLedger(JsonElement json)
     {
         if (json.ValueKind != JsonValueKind.Object ||
-            !Guid.TryParse(String(json, "ledgerId"), out var id) || id == Guid.Empty ||
             String(json, "name") is not { Length: > 0 and <= 100 } name || string.IsNullOrWhiteSpace(name) ||
             !TryReadEnum<LedgerRole>(String(json, "role"), out var role) ||
-            String(json, "revision") is not { } revision || !Guid.TryParse(revision, out var version) || version == Guid.Empty ||
             !json.TryGetProperty("myPersonId", out var person))
             throw new ApiConnectionException();
 
-        Guid? myPersonId = null;
-        if (person.ValueKind != JsonValueKind.Null)
-        {
-            if (person.ValueKind != JsonValueKind.String || !Guid.TryParse(person.GetString(), out var mapped) || mapped == Guid.Empty)
-                throw new ApiConnectionException();
-            myPersonId = mapped;
-        }
-        return new LedgerInfo(id, name, role, revision, myPersonId);
+        return new LedgerInfo(ReadUuidProperty(json, "ledgerId"), name, role, ReadUuidProperty(json, "revision"),
+            person.ValueKind == JsonValueKind.Null ? null : ReadUuid(person));
     }
 }

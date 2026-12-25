@@ -4,7 +4,9 @@ const key = "monetail.ledgerInvitation", el = id => document.getElementById(id);
 let state, preview, previewAccount, busy = false;
 const uuid = value => typeof value === "string" && /^(?:[0-9a-f]{32}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i.test(value);
 const validUuid = value => uuid(value) && /[1-9a-f]/i.test(value);
-const same = (a, b) => a?.replaceAll("-", "").toLowerCase() === b?.replaceAll("-", "").toLowerCase();
+// 旧一時保存のN形式も同じIDとして扱い、通信には小文字D形式だけを使用する。
+const canonicalUuid = value => value?.toLowerCase().replace(/^([0-9a-f]{8})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{12})$/, "$1-$2-$3-$4-$5");
+const same = (a, b) => canonicalUuid(a) === canonicalUuid(b);
 function message(text) { el("message").textContent = text; }
 function buttons(...ids) { for (const id of ["preview", "accept", "check", "invitation-login"]) el(id).hidden = !ids.includes(id); el("back").hidden = !!state?.pending; }
 function loginAction() {
@@ -211,7 +213,7 @@ async function sendAccept(recovering) {
 }
 async function checkMembership() {
     if (!await me()) return false;
-    const response = await fetch("/ledgers/" + encodeURIComponent(state.pending.ledgerId), { credentials: "same-origin", cache: "no-store" });
+    const response = await fetch("/ledgers/" + encodeURIComponent(canonicalUuid(state.pending.ledgerId)), { credentials: "same-origin", cache: "no-store" });
     if (response.status === 200) {
         const result = await readJson(response, "application/json");
         if (!validLedger(result) || !same(result.ledgerId, state.pending.ledgerId)) throw new Error();

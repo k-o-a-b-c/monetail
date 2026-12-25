@@ -56,14 +56,14 @@ public sealed partial class MonetailApiClient
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             CheckCategoryRow(row);
-            using var json = await SendCategoryAsync(HttpMethod.Patch, $"{CategoryPath(ledgerId)}/{row.CategoryId:N}", access, changes.Body(row), cancellation, row);
+            using var json = await SendCategoryAsync(HttpMethod.Patch, $"{CategoryPath(ledgerId)}/{row.CategoryId:D}", access, changes.Body(row), cancellation, row);
             return ReadCategories(json.RootElement);
         }, Masters.UpdateCategories, token, write: true);
     public Task<CategoriesInfo> DeleteCategoryAsync(Guid ledgerId, CategoryInfo row, CancellationToken token = default) =>
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             CheckCategoryRow(row);
-            using var json = await SendCategoryAsync(HttpMethod.Delete, $"{CategoryPath(ledgerId)}/{row.CategoryId:N}?revision={row.Revision:D}", access, null, cancellation, row);
+            using var json = await SendCategoryAsync(HttpMethod.Delete, $"{CategoryPath(ledgerId)}/{row.CategoryId:D}?revision={row.Revision:D}", access, null, cancellation, row);
             return ReadCategories(json.RootElement);
         }, Masters.UpdateCategories, token, write: true);
     public Task<CategoriesInfo> SaveCategoryOrderAsync(Guid ledgerId, Guid revision, IReadOnlyList<Guid> categoryIds,
@@ -89,7 +89,8 @@ public sealed partial class MonetailApiClient
     }
     private static string CategoryPath(Guid ledgerId)
     {
-        CategoryInput.CheckId(ledgerId, "ledgerId"); return $"ledgers/{ledgerId:N}/categories";
+        CategoryInput.CheckId(ledgerId, "ledgerId");
+        return $"ledgers/{ledgerId:D}/categories";
     }
     private async Task<JsonDocument> SendCategoryAsync(HttpMethod method, string path, string access, object? input,
         CancellationToken token, CategoryInfo? row = null, Guid? idempotencyKey = null)

@@ -299,7 +299,7 @@ public sealed class RecordHomeOwnershipTests
         Assert.NotNull(home.Receipts.Failure);
         Assert.NotNull(home.Transfers.Failure);
         Assert.DoesNotContain(fixture.Paths, path => path.EndsWith("/receipts") || path.EndsWith("/transfers"));
-        Assert.Single(fixture.Paths, path => path == $"/ledgers/{fixture.Ledger:N}");
+        Assert.Single(fixture.Paths, path => path == $"/ledgers/{fixture.Ledger:D}");
         Assert.Equal(status == HttpStatusCode.NotFound ? new PeoplePermissions(null, null) : null,
             fixture.Api.LedgerPermissions(fixture.Ledger));
     }
@@ -331,7 +331,7 @@ public sealed class RecordHomeOwnershipTests
             {
                 var path = request.RequestUri!.AbsolutePath;
                 Paths.Add(path);
-                if (path == $"/ledgers/{Ledger:N}" && PermissionFailure is { } status)
+                if (path == $"/ledgers/{Ledger:D}" && PermissionFailure is { } status)
                     return ManagementTestContext.IndividualFailure(status);
                 AccessTokens.Add(request.Headers.Authorization?.Parameter);
                 if (path.EndsWith("/people", StringComparison.Ordinal))

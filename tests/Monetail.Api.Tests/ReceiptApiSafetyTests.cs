@@ -276,7 +276,7 @@ public sealed partial class ReceiptWriteApiTests
         var idField = collection switch { "people" => "personId", "categories" => "categoryId", _ => "paymentMethodId" };
         var route = $"/ledgers/{f.Ledger}/{collection}/{target}";
         var revision = (string)f.App.Database.Scalar($"SELECT revision FROM {table} WHERE id='{DbUuid(target)}'")!;
-        var stale = Guid.NewGuid().ToString("N");
+        var stale = Guid.NewGuid().ToString("D");
         var before = f.Snapshot();
 
         var changes = new JsonObject { ["revision"] = stale, ["validTo"] = "2026-11-09" };

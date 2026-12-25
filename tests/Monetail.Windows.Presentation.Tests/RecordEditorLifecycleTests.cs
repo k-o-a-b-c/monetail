@@ -555,11 +555,11 @@ public sealed class RecordEditorLifecycleTests
                         response.Headers.Location = new($"/ledgers/{ledger:D}/transfers/{Saved.TransferId:D}", UriKind.Relative);
                     return response;
                 }
-                if (path == $"/ledgers/{ledger:N}")
+                if (path == $"/ledgers/{ledger:D}")
                 {
                     PermissionReads++;
                     return PermissionStatus == HttpStatusCode.OK
-                        ? Json(new LedgerInfo(ledger, "家計簿", Enum.Parse<LedgerRole>(PaymentRole), Guid.NewGuid().ToString(), PaymentMapped ? Person : null))
+                        ? Json(new LedgerInfo(ledger, "家計簿", Enum.Parse<LedgerRole>(PaymentRole), Guid.NewGuid(), PaymentMapped ? Person : null))
                         : ManagementTestContext.IndividualFailure(PermissionStatus);
                 }
                 Reads.Add(path);
