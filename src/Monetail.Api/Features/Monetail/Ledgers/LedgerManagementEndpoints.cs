@@ -69,7 +69,7 @@ public static class LedgerManagementEndpoints
         })
             .WithMetadata(new BusinessBodyPolicy(BusinessBody.Secret)).RequireRateLimiting(LedgerRateLimits.WritePolicy);
         routes.MapDelete("/invitations/{invitationId:guid}", async (Guid ledgerId, Guid invitationId, HttpContext http, LedgerManagementService service) =>
-            Reply(await service.RevokeInvitationAsync(ledgerId, invitationId, http.GetCurrentSession(), http.RequestAborted)))
+            Reply(await service.RevokeInvitationAsync(ledgerId, invitationId, http.Request.Query.Keys.FirstOrDefault(), http.GetCurrentSession(), http.RequestAborted)))
             .WithMetadata(new BusinessBodyPolicy(BusinessBody.Secret | BusinessBody.NoRequest)).RequireRateLimiting(LedgerRateLimits.WritePolicy);
 
         var receive = app.MapGroup("/ledger-invitations").RequireAuthorization()

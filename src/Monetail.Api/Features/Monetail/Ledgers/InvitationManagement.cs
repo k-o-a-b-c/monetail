@@ -61,9 +61,10 @@ public sealed partial class LedgerManagementService
             return new LedgerCreatedBody(new { invitation = Invitation(invite), invitations = (await InvitationsAsync(id, token)).Invitations }, previous is not null);
         }, token);
 
-    public Task<object> RevokeInvitationAsync(Guid id, Guid invitationId, CurrentSession actor, CancellationToken token) =>
+    public Task<object> RevokeInvitationAsync(Guid id, Guid invitationId, string? unexpectedQueryName, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ =>
         {
+            LedgerPayload.RequireEmptyQuery(unexpectedQueryName);
             var invite = await context.Set<LedgerInvitation>().SingleOrDefaultAsync(row => row.LedgerId == id && row.Id == invitationId, token) ?? throw Missing();
             // 参加確定後は参加を取り消さず、取消済みへの再送も状態を戻さない。
             if (invite.UsedAtUtc is null && invite.RevokedAtUtc is null)
