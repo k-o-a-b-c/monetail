@@ -76,6 +76,30 @@ public partial class DesktopOAuthTests
     }
 
     [Fact]
+    public async Task SharedTaxRatesSupportsBearerWithoutLedgerAndIgnoresUnencodedGetBody()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var browser = app.Client();
+        await app.LoginAsync(browser);
+        using var native = Native(app);
+        await IssueAsync(app, browser, native);
+        Assert.Equal(0L, app.Database.Scalar("SELECT count(*) FROM ledgers"));
+
+        var expected = await browser.GetStringAsync("/tax-rates");
+        using var response = await SendBodyCodingAsync(native, HttpMethod.Get, "/tax-rates", "zstd", new StringContent("unused"));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        Assert.Equal("zstd", Assert.Single(response.Content.Headers.ContentEncoding));
+        await using var decoded = new ZstandardStream(await response.Content.ReadAsStreamAsync(), CompressionMode.Decompress);
+        using var reader = new StreamReader(decoded);
+        Assert.Equal(expected, await reader.ReadToEndAsync());
+
+        using var rejected = await SendBodyCodingAsync(native, HttpMethod.Get, "/tax-rates", null, EncodedContent(Compress("unused"u8.ToArray())));
+        await AssertEmptyStatusAsync(rejected, 415);
+        AssertRequestFormats(rejected, "identity");
+    }
+
+    [Fact]
     public async Task BearerZstdRequestAppliesBoth64KiBLimitsAndRejectsInvalidFrames()
     {
         const int limit = 64 * 1024;

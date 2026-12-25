@@ -22,6 +22,7 @@ internal static class ReceiptJson
         }
     };
     internal static JsonSerializerOptions RevisionOptions { get; } = MonetailApiClient.RecordRevisionOptions(Options);
+    internal static JsonSerializerOptions TaxRateOptions { get; } = MonetailApiClient.WithValidatedExtensions(Options, typeof(TaxRatesPayload), typeof(TaxRateInfo));
     internal static string Serialize<T>(T value) => JsonSerializer.Serialize(value, Options);
     internal static async Task<T> ReadAsync<T>(HttpContent content, CancellationToken token) where T : class
     {

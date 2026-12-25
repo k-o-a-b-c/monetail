@@ -135,7 +135,7 @@ public sealed partial class ReceiptsClientTests
         "list" => f.Api.ListReceiptsAsync(Ledger, new("all"), token), "detail" => f.Api.GetReceiptAsync(Ledger, Receipt, token),
         "suggestions" => f.Api.GetReceiptSuggestionsAsync(Ledger, new(ReceiptSuggestionKind.ShopName), token), _ => f.Api.GetReceiptAutofillAsync(Ledger, new("店舗"), token)
     };
-    private sealed class ChunkStream(byte[] bytes, int failAfter = int.MaxValue) : Stream
+    internal sealed class ChunkStream(byte[] bytes, int failAfter = int.MaxValue) : Stream
     {
         private readonly MemoryStream inner = new(bytes);
         public override bool CanRead => true; public override bool CanSeek => false; public override bool CanWrite => false;

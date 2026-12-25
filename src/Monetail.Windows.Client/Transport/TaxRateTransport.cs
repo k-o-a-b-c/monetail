@@ -2,6 +2,7 @@ using Monetail.Domain.Masters;
 using Monetail.Windows.Authentication;
 using System.Collections.ObjectModel;
 using System.Net;
+using System.Text.Json;
 using Monetail.Domain.Receipts;
 using Monetail.Windows.Client.Ledgers;
 
@@ -30,24 +31,37 @@ public sealed class TaxRateRequestException(HttpStatusCode status, string? code,
 
 public sealed partial class MonetailApiClient
 {
-    public Task<TaxRatesInfo> ListTaxRatesAsync(Guid ledgerId, CancellationToken token = default) =>
-        LoadTaxRatesAsync(null, ledgerId, token, refresh: false, confirm: null);
+    public Task<TaxRatesInfo> ListTaxRatesAsync(CancellationToken token = default) =>
+        LoadTaxRatesAsync(null, token, refresh: false);
 
-    private Task<TaxRatesInfo> LoadTaxRatesAsync(MasterCache.Generation? generation, Guid ledgerId,
-        CancellationToken token, bool refresh, Func<MasterCache.PermissionConfirmation, Task<MasterCache.Generation>>? confirm) =>
-        Masters.GetTaxRatesAsync((read, ct) => ReadMasterAsync(read, ledgerId,
-            (access, cancellation) => FetchTaxRatesAsync(access, ledgerId, cancellation), ct, observeSuccess: false),
-            token, generation, confirm, refresh);
+    private Task<TaxRatesInfo> LoadTaxRatesAsync(MasterCache.Generation? generation, CancellationToken token, bool refresh) =>
+        Masters.GetTaxRatesAsync((read, ct) => FetchMasterAsync(read, FetchTaxRatesAsync, ct), token, generation, refresh);
 
-    private async Task<TaxRatesInfo> FetchTaxRatesAsync(string access, Guid ledgerId, CancellationToken token)
+    private Task<TaxRatesInfo> FetchTaxRatesAsync(string access, CancellationToken token) =>
+        SendResponseAsync(HttpMethod.Get, "tax-rates", access, token, ReadTaxRatesAsync,
+            requestFailure: (status, code, field) => new TaxRateRequestException(status, code, field),
+            successStatus: HttpStatusCode.OK, acceptsNotFound: false);
+
+    private static async Task<TaxRatesInfo> ReadTaxRatesAsync(HttpContent content, CancellationToken token)
     {
-        ReceiptQueries.Id(ledgerId, "ledgerId");
-        // 全履歴に件数制限を作らない。Decimal文字列/NULLの厳密な読取を既存の逐次JSON処理と共用する。
-        var result = await SendResponseAsync<TaxRatesPayload>(HttpMethod.Get, $"ledgers/{ledgerId:D}/tax-rates", access,
-            token, ReceiptJson.ReadAsync<TaxRatesPayload>, requestFailure: (status, code, field) => new TaxRateRequestException(status, code, field), successStatus: HttpStatusCode.OK);
-        if (result.Rates is null || result.Rates.Any(row => row is null ||
-            !ReceiptTaxRates.IsValidHistoryRow(row.TaxCategoryCode, row.ValidFrom, row.ValidTo, row.Rate)))
+        var media = content.Headers.ContentType;
+        if (!string.Equals(media?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase) ||
+            media!.Parameters.Any(p => string.Equals(p.Name, "charset", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(p.Value?.Trim('"'), "utf-8", StringComparison.OrdinalIgnoreCase)))
             throw new ApiConnectionException();
-        return new(result.Rates);
+
+        // 全履歴を一括DOM化しない。未知拡張は検証後に破棄し、履歴だけをキャッシュする。
+        try
+        {
+            var result = await ReadStreamedJsonAsync<TaxRatesPayload>(content, ReceiptJson.TaxRateOptions, token);
+            if (result.Rates is null || result.Rates.Any(row => row is null ||
+                !ReceiptTaxRates.IsValidHistoryRow(row.TaxCategoryCode, row.ValidFrom, row.ValidTo, row.Rate)))
+                throw new ApiConnectionException();
+            return new(result.Rates);
+        }
+        catch (Exception error) when (error is InvalidOperationException or JsonException)
+        {
+            throw new ApiConnectionException();
+        }
     }
 }

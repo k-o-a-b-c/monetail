@@ -445,10 +445,10 @@ internal sealed class MasterCache
         bool confirmDenial = false) =>
         Get(ledger, e => e!.Categories, load, token, expected, confirm, confirmDenial);
 
-    public Task<TaxRatesInfo> GetTaxRatesAsync(Func<Generation, CancellationToken, Task<ReadResult<TaxRatesInfo>>> load,
-        CancellationToken token, Generation? expected = null, Func<PermissionConfirmation, Task<Generation>>? confirm = null,
-        bool refresh = false) =>
-        Get(null, _ => taxRates, load, token, expected, confirm, confirmDenial: confirm is not null, refresh);
+    public Task<TaxRatesInfo> GetTaxRatesAsync(Func<Generation, CancellationToken, Task<TaxRatesInfo>> load,
+        CancellationToken token, Generation? expected = null, bool refresh = false) =>
+        Get<TaxRatesInfo>(null, _ => taxRates, async (read, ct) => new(read, await load(read, ct), null),
+            token, expected, confirm: null, confirmDenial: false, refresh);
 
     private Task<T> Get<T>(Guid? ledger, Func<Entry?, Slot<T>> select,
         Func<Generation, CancellationToken, Task<ReadResult<T>>> load,

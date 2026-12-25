@@ -294,17 +294,17 @@ public partial class AuthenticationCommandTests
         using var client = app.Client(); await app.LoginAsync(client); await LoginTestApp.CsrfAsync(client);
         using var created = await client.PostBusinessAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "同期試験" });
         Assert.Equal(System.Net.HttpStatusCode.Created, created.StatusCode);
-        var ledger = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("ledgerId").GetString();
         var otherTables = app.Database.Tables().Except(["tax_rate_history"]).ToArray();
         var before = app.Database.Snapshot(otherTables);
         var file = SyncFile(app.Database, SyncRow(rate: null), SyncRow("ReducedFood", rate: "0"), SyncRow("Exempt", rate: null));
         Assert.Equal(0, (await Sync(app.Database, file, "--apply")).ExitCode);
         Assert.Equal(before, app.Database.Snapshot(otherTables));
-        using var response = await client.GetAsync($"/ledgers/{ledger}/tax-rates"); response.EnsureSuccessStatusCode();
+        using var response = await client.GetAsync("/tax-rates"); response.EnsureSuccessStatusCode();
         var rows = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("rates").EnumerateArray().ToArray();
         Assert.Equal(3, rows.Length);
         Assert.Equal(JsonValueKind.Null, rows.Single(r => r.GetProperty("taxCategoryCode").GetString() == "Standard").GetProperty("rate").ValueKind);
-        Assert.Equal("0", rows.Single(r => r.GetProperty("taxCategoryCode").GetString() == "ReducedFood").GetProperty("rate").GetString());
+        var zero = rows.Single(r => r.GetProperty("taxCategoryCode").GetString() == "ReducedFood").GetProperty("rate");
+        Assert.Equal(0m, decimal.Parse(zero.GetString()!, System.Globalization.CultureInfo.InvariantCulture));
         Assert.All(rows, r => Assert.Equal(4, r.EnumerateObject().Count()));
         // 通常起動・GET・initialize-dbの再実行はいずれも履歴を自動投入/更新しない。
         var snapshot = app.Database.Snapshot(app.Database.Tables());

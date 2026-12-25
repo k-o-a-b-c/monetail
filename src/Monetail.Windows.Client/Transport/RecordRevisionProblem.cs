@@ -24,13 +24,15 @@ public sealed partial class MonetailApiClient
     }
 
     // 409のlatestだけに拡張用の受け皿を加える。DTO・詳細GET用設定に未知値は残さない。
-    internal static JsonSerializerOptions RecordRevisionOptions(JsonSerializerOptions detailOptions)
+    internal static JsonSerializerOptions RecordRevisionOptions(JsonSerializerOptions detailOptions) =>
+        WithValidatedExtensions(detailOptions, typeof(ReceiptInfo), typeof(ReceiptGroupInfo), typeof(ReceiptDetailInfo), typeof(TransferInfo));
+
+    internal static JsonSerializerOptions WithValidatedExtensions(JsonSerializerOptions detailOptions, params Type[] types)
     {
         var resolver = new DefaultJsonTypeInfoResolver();
         resolver.Modifiers.Add(info =>
         {
-            if (info.Type != typeof(ReceiptInfo) && info.Type != typeof(ReceiptGroupInfo) &&
-                info.Type != typeof(ReceiptDetailInfo) && info.Type != typeof(TransferInfo))
+            if (!types.Contains(info.Type))
                 return;
             var pending = new ConditionalWeakTable<object, Dictionary<string, JsonElement>>();
             var extra = info.CreateJsonPropertyInfo(typeof(Dictionary<string, JsonElement>), "extensionData");
@@ -52,7 +54,7 @@ public sealed partial class MonetailApiClient
     }
 
     // JsonSerializerのStream読取はBOMを許すため、非seekableな本文も先頭を消費せず確認する。
-    private static async Task<T> ReadStreamedRevisionAsync<T>(HttpContent content, JsonSerializerOptions options, CancellationToken token) where T : class
+    private static async Task<T> ReadStreamedJsonAsync<T>(HttpContent content, JsonSerializerOptions options, CancellationToken token) where T : class
     {
         await using var stream = await content.ReadAsStreamAsync(token);
         var reader = PipeReader.Create(stream, new StreamPipeReaderOptions(leaveOpen: true));

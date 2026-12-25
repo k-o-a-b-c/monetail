@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;
 using Monetail.Api.Pages;
 using Monetail.Api.Features.Monetail.Ledgers;
+using Monetail.Api.Features.Monetail.Taxes;
 using Monetail.Api.Http;
 using Monetail.Api.Persistence;
 
@@ -189,6 +190,7 @@ app.MapDefaultPasskeyLoginPage();
 app.UseApiBodyCoding();
 app.MapLedgerInvitationPage();
 app.MapLedgers();
+app.MapTaxRates();
 app.MapLedgerManagement();
 app.MapHealthChecks("/health").AllowAnonymous();
 app.Run();
