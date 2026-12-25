@@ -847,6 +847,91 @@ public sealed class LedgerManagementTests
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 
+    [Fact]
+    public async Task InvitationQueriesAreRejectedWithoutChangingStateOrDisclosingSecrets()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var owner = await LoginAsync(app);
+        using var guest = await LoginAsync(app, await app.AddAccountAsync());
+        using var anonymous = app.Client();
+        var collection = $"/ledgers/{await LedgerAsync(owner)}/invitations";
+        var issued = (await Call(owner, "POST", collection, new { requestId = Guid.NewGuid() }, HttpStatusCode.Created)).GetProperty("invitation");
+        var cancel = $"{collection}/{issued.GetProperty("invitationId").GetGuid()}";
+        var token = InviteToken(issued);
+        var input = new { token };
+        var before = app.Database.Snapshot();
+        foreach (var (client, method, path, body) in new (HttpClient, string, string, object?)[]
+        {
+            (owner, "GET", collection, null),
+            (owner, "POST", collection, new { requestId = Guid.NewGuid() }),
+            (owner, "DELETE", cancel, null),
+            (guest, "POST", "/ledger-invitations/preview", input),
+            (guest, "POST", "/ledger-invitations/accept", input)
+        })
+        {
+            using var anonymousRequest = BusinessRequest.Create(method, path + "?revision=value", body);
+            using var unauthorized = await anonymous.SendAsync(anonymousRequest);
+            Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);
+            foreach (var query in new[] { "?revision=private-value", "?revision", "?revision=", "?revision=private-value&revision=other-value", "?revision=private-value&REVISION=other-value" })
+            {
+                using var request = BusinessRequest.Create(method, path + query, body);
+                using var response = await client.SendAsync(request);
+                Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+                Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+                var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+                var field = InvalidInputAssertions.ReadField(problem);
+                Assert.Single(problem.GetProperty("errors").EnumerateObject());
+                if (query.Contains("REVISION", StringComparison.Ordinal))
+                    Assert.Contains(field, new[] { "revision", "REVISION" });
+                else
+                    Assert.Equal("revision", field);
+                foreach (var name in new[] { "invitation", "invitations", "url", "token" })
+                    Assert.False(problem.TryGetProperty(name, out _), name);
+                foreach (var secret in new[] { "private-value", "other-value", token, issued.GetProperty("url").GetString()! })
+                    Assert.DoesNotContain(secret, problem.GetRawText());
+            }
+        }
+        Assert.Equal("valid", (await Call(guest, "POST", "/ledger-invitations/preview", input)).GetProperty("status").GetString());
+        Assert.Equal(before, app.Database.Snapshot());
+
+        Assert.Empty((await Call(owner, "DELETE", cancel)).GetProperty("invitations").EnumerateArray());
+        var revoked = app.Database.Snapshot();
+        Assert.Empty((await Call(owner, "DELETE", cancel)).GetProperty("invitations").EnumerateArray());
+        Assert.Equal(revoked, app.Database.Snapshot());
+    }
+
+    [Fact]
+    public async Task RevokeInvitationChecksAccessBeforeQueryAndQueryBeforeTarget()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var owner = await LoginAsync(app);
+        var id = await LedgerAsync(owner);
+        var guestAccount = await app.AddAccountAsync();
+        using var guest = await LoginAsync(app, guestAccount);
+        var other = await LedgerAsync(guest);
+        var foreign = (await Call(guest, "POST", $"/ledgers/{other}/invitations", new { requestId = Guid.NewGuid() }, HttpStatusCode.Created))
+            .GetProperty("invitation").GetProperty("invitationId").GetGuid();
+        var missing = Guid.NewGuid();
+        var before = app.Database.Snapshot();
+        foreach (var target in new[] { missing, foreign })
+        {
+            var problem = await Call(owner, "DELETE", $"/ledgers/{id}/invitations/{target}?revision=value", expected: HttpStatusCode.BadRequest);
+            Assert.Equal("revision", InvalidInputAssertions.ReadField(problem));
+        }
+        foreach (var ledger in new[] { id, Guid.NewGuid().ToString("D") })
+            await Call(guest, "DELETE", $"/ledgers/{ledger}/invitations/{missing}?revision=value", expected: HttpStatusCode.NotFound);
+        Assert.Equal(before, app.Database.Snapshot());
+
+        AddMember(app, id, guestAccount.UserId);
+        foreach (var role in new[] { "Viewer", "Editor" })
+        {
+            app.Database.Execute($"UPDATE ledger_members SET role='{role}' WHERE ledger_id='{DbUuid(id)}' AND auth_user_id='{guestAccount.UserId}'");
+            before = app.Database.Snapshot();
+            await Call(guest, "DELETE", $"/ledgers/{id}/invitations/{missing}?revision=value", expected: HttpStatusCode.Forbidden);
+            Assert.Equal(before, app.Database.Snapshot());
+        }
+    }
+
     [Theory]
     [InlineData("preview")]
     [InlineData("accept")]
