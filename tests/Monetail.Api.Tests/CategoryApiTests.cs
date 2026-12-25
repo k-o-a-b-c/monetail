@@ -423,9 +423,15 @@ public sealed partial class CategoryApiTests
         using var client = f.App.Client(host); await f.App.LoginAsync(client, count: 1); await LoginTestApp.CsrfAsync(client); interceptor.Armed = true;
         using var response = await client.SendAsync(BusinessRequest.Create(method, f.Root + Path(row), method == "PATCH" ? (object)new { revision = Guid.NewGuid(), name = "未保存" } : new { revision = Guid.NewGuid() }));
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
-        var body = await response.Content.ReadAsStringAsync(); var error = JsonSerializer.Deserialize<JsonElement>(body);
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+        var body = await response.Content.ReadAsStringAsync();
+        var error = JsonSerializer.Deserialize<JsonElement>(body);
+        Assert.Equal(new[] { "code", "field", "latest", "message", "permissions" },
+            error.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal).ToArray());
         Assert.Equal("authentication_changed", Code(error));
-        Assert.True(!error.TryGetProperty("latest", out var latest) || latest.ValueKind == JsonValueKind.Null);
+        Assert.Equal("ログインを継続できません。ログインし直してください。", error.GetProperty("message").GetString());
+        foreach (var name in new[] { "field", "latest", "permissions" })
+            Assert.Equal(JsonValueKind.Null, error.GetProperty(name).ValueKind);
     }
 
     [Fact]

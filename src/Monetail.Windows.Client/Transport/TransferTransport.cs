@@ -56,7 +56,7 @@ public sealed partial class MonetailApiClient
     private Task<T> SendTransferAsync<T>(string path, string access, CancellationToken token, bool stream = false, bool cursorSent = false, bool acceptsForbidden = false) where T : class =>
         SendResponseAsync<T>(HttpMethod.Get, path, access, token,
             stream ? TransferJson.ReadAsync<T> : async (content, ct) => TransferJson.Read<T>(await ReadBoundedAsync(content, ct)),
-            failure: ReadTransferFailure, problemFailure: (status, code, field) => new TransferRequestException(status, code, field), successStatus: HttpStatusCode.OK, cursorSent: cursorSent, acceptsForbidden: acceptsForbidden);
+            recordBoundaryFailure: ReadTransferFailure, requestFailure: (status, code, field) => new TransferRequestException(status, code, field), successStatus: HttpStatusCode.OK, cursorSent: cursorSent, acceptsForbidden: acceptsForbidden);
     private static string TransferPath(Guid ledgerId) { TransferQueries.Id(ledgerId, "ledgerId"); return $"ledgers/{ledgerId:D}"; }
     private static TransferInfo ValidateTransfer(TransferInfo row, Guid transferId)
     {

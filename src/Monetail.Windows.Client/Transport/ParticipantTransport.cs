@@ -109,8 +109,8 @@ public sealed partial class MonetailApiClient
     private async Task<JsonDocument> SendParticipantAsync(HttpMethod method, string path, string access, object? input, CancellationToken token, Guid? idempotencyKey = null, MemberInfo? member = null, bool assignsPerson = false, bool invitationReplay = false)
     {
         using var body = input is null ? null : JsonContent.Create(input);
-        return Parse(await SendAsync(method, path, access, token, body, ReadParticipantFailure,
-            problemFailure: (status, code, field) => code == "person_already_assigned" && !assignsPerson
+        return Parse(await SendAsync(method, path, access, token, body,
+            requestFailure: (status, code, field) => code == "person_already_assigned" && !assignsPerson
                 ? new ApiConnectionException() : new ParticipantRequestException(status, code, field),
             idempotencyKey: idempotencyKey, invitationReplay: invitationReplay, acceptsForbidden: true,
             master: member is null ? null : MasterResource.Members,
@@ -122,18 +122,6 @@ public sealed partial class MonetailApiClient
                 return new ParticipantRequestException(HttpStatusCode.Conflict, "revision_conflict", null, value);
             }));
     }
-    private static ParticipantRequestException ReadParticipantFailure(HttpStatusCode status, byte[] bytes)
-    {
-        if (status is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
-        {
-            var error = ReadPeopleFailure(status, bytes);
-            return new(status, error.Code, error.Field);
-        }
-        using var json = Parse(bytes);
-        var code = String(json.RootElement, "code");
-        return new(status, code, String(json.RootElement, "field"));
-    }
-
     private static MemberConflictInfo ReadMemberConflict(JsonElement row)
     {
         if (String(row, "displayName") is not { Length: > 0 and <= 100 } name || string.IsNullOrWhiteSpace(name) ||

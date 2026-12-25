@@ -541,7 +541,6 @@ public sealed class LedgerClientTests
     [Theory]
     [InlineData(HttpStatusCode.BadRequest)]
     [InlineData(HttpStatusCode.NotFound)]
-    [InlineData(HttpStatusCode.Conflict)]
     [InlineData(HttpStatusCode.TooManyRequests)]
     public async Task OperationRejectionDoesNotExpireLogin(HttpStatusCode status)
     {
@@ -550,6 +549,30 @@ public sealed class LedgerClientTests
         Assert.Equal(status, error.StatusCode);
         Assert.NotNull(fixture.Store.Current);
         Assert.Single(fixture.Requests);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnrecognizedConflictCannotConfirmLedgerOperation(bool hasOldBody)
+    {
+        var sent = new List<(string Key, string Body)>();
+        using var fixture = new Fixture(request =>
+        {
+            if (request.Headers.TryGetValues("Idempotency-Key", out var keys))
+                sent.Add((keys.Single(), request.Content!.ReadAsStringAsync().GetAwaiter().GetResult()));
+            return hasOldBody ? new HttpResponseMessage(HttpStatusCode.Conflict) { Content = JsonContent.Create(new { code = "old_conflict" }) }
+                : new HttpResponseMessage(HttpStatusCode.Conflict);
+        });
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.OpenLedgerAsync(First.LedgerId));
+        var draft = new LedgerCreationDraft("保持する名前");
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CreateLedgerAsync(draft));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CreateLedgerAsync(draft, replay: true));
+        Assert.Equal(2, sent.Count);
+        Assert.Equal($"\"{draft.RequestId:D}\"", sent[0].Key);
+        Assert.Equal(sent[0], sent[1]);
+        Assert.Equal(3, fixture.Requests.Count);
+        Assert.NotNull(fixture.Store.Current);
     }
 
     [Theory]

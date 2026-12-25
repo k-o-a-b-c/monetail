@@ -117,8 +117,7 @@ public sealed partial class MonetailApiClient
     {
         using var body = input is null ? null : JsonContent.Create(input);
         return Parse(await SendAsync(method, path, access, token, body,
-            ReadPaymentFailure,
-            problemFailure: (status, code, field) => new PaymentMethodRequestException(status, code, field), idempotencyKey: idempotencyKey, acceptsForbidden: method != HttpMethod.Get,
+            requestFailure: (status, code, field) => new PaymentMethodRequestException(status, code, field), idempotencyKey: idempotencyKey, acceptsForbidden: method != HttpMethod.Get,
             master: MasterResource.PaymentMethods, revisionConflict: owner is Guid target ? latest =>
             {
                 var order = ReadPaymentOrder(latest);
@@ -130,16 +129,6 @@ public sealed partial class MonetailApiClient
                 if (value.PaymentMethodId != row.PaymentMethodId || value.OwnerPersonId != row.OwnerPersonId) throw new ApiConnectionException();
                 return new PaymentMethodRequestException(HttpStatusCode.Conflict, "revision_conflict", null, latestPaymentMethod: value);
             }));
-    }
-    private static PaymentMethodRequestException ReadPaymentFailure(HttpStatusCode status, byte[] bytes)
-    {
-        if (status is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
-        {
-            var error = ReadPeopleFailure(status, bytes);
-            return new(status, error.Code, error.Field);
-        }
-        using var json = Parse(bytes); var root = json.RootElement; var code = String(root, "code"); var field = String(root, "field");
-        return new(status, code, field);
     }
     private static PaymentMethodsInfo ReadPayments(JsonElement json)
     {
