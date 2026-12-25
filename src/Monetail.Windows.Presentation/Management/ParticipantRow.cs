@@ -4,12 +4,12 @@ using Monetail.Windows.Client.Transport;
 
 namespace Monetail.Windows.Presentation.Management;
 /// <summary>APIの順序と対象IDを保ち、識別用の内部IDを画面に出さない。</summary>
-public sealed class ParticipantRow(MemberInfo member, bool isMe)
+public sealed class ParticipantRow(MemberInfo member, bool isMe, string person)
 {
     public MemberInfo Member { get; } = member;
     public string Name { get; } = isMe ? $"{member.DisplayName}（本人）" : member.DisplayName;
     public string Role { get; } = RoleName(member.Role);
-    public string Person { get; } = member.PersonName ?? "未設定";
+    public string Person { get; } = person;
     public bool CanExclude { get; } = !isMe;
 
     public static string RoleName(LedgerRole role) => role switch

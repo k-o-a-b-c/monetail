@@ -115,6 +115,15 @@ public sealed partial class MonetailApiClient : IDisposable
         return new Uri(canonical[..^1], new UriCreationOptions { DangerousDisablePathAndQueryCanonicalization = true });
     }
 
+    private static void RequireJsonContent(HttpContent content)
+    {
+        var media = content.Headers.ContentType;
+        if (!string.Equals(media?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase) ||
+            media!.Parameters.Any(p => string.Equals(p.Name, "charset", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(p.Value?.Trim('"'), "utf-8", StringComparison.OrdinalIgnoreCase)))
+            throw new ApiConnectionException();
+    }
+
     private static async Task<byte[]> ReadBoundedAsync(HttpContent content, CancellationToken cancellationToken)
     {
         if (content.Headers.ContentLength > MaximumResponseBytes) throw new ApiConnectionException();

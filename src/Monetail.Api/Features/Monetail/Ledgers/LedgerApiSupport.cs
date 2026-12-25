@@ -249,11 +249,6 @@ public sealed record PeopleResponse(PersonInfo[] People, string? MyPersonId, str
 {
     internal object OrderSnapshot() => new { People, OrderRevision };
 }
-public sealed record MemberInfo(string AccountId, string? DisplayName, string Role, string? PersonId, string? PersonName,
-    int? PersonDisplayOrder, DateTime JoinedAtUtc, string Revision);
-public sealed record MembersResponse(MemberInfo[] Members, string CurrentAccountId, string CurrentRole);
-public sealed record PersonCandidate(string PersonId, string Name, bool IsSelectable);
-public sealed record MemberEditResponse(MemberInfo Member, PersonCandidate[] PersonCandidates);
 
 /// <summary>現在の参加・権限を前後で照合し、要求ごとに保存を原子的に確定する。</summary>
 public sealed partial class LedgerManagementService(ApiDbContext context, LedgerService ledgers, TimeProvider time, PasskeySettings settings,
@@ -336,27 +331,5 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
         var member = await RequireMemberAsync(ledgerId, actor, _ => true, token);
         var revision = await context.Set<Ledger>().AsNoTracking().Where(row => row.Id == ledgerId).Select(row => row.PeopleOrderRevision).SingleAsync(token);
         return new(people, member.PersonId?.ToString("N"), member.Role.ToString(), revision.ToString("N"));
-    }
-
-    private IQueryable<MemberInfo> MemberRows(Guid ledgerId, string? accountId = null) =>
-        from member in context.Set<LedgerMember>().AsNoTracking()
-        join account in context.Users.AsNoTracking() on member.AuthUserId equals account.Id
-        join person in context.Set<LedgerPerson>().AsNoTracking() on new { member.LedgerId, Id = member.PersonId }
-            equals new { person.LedgerId, Id = (Guid?)person.Id } into matches
-        from person in matches.DefaultIfEmpty()
-        where member.LedgerId == ledgerId && (accountId == null || member.AuthUserId == accountId)
-        select new MemberInfo(member.AuthUserId, account.DisplayName, member.Role.ToString(), member.PersonId.HasValue ? member.PersonId.Value.ToString("N") : null,
-            person == null ? null : person.Name, person == null ? null : person.DisplayOrder,
-            member.JoinedAtUtc, member.Revision.ToString("N"));
-
-    private async Task<MembersResponse> MembersAsync(Guid ledgerId, CurrentSession actor, CancellationToken token)
-    {
-        var member = await RequireMemberAsync(ledgerId, actor, row => row.Role == LedgerRole.Admin, token);
-        var rows = await MemberRows(ledgerId).ToArrayAsync(token);
-        return new(rows.OrderByDescending(row => row.AccountId == member.AuthUserId)
-            .ThenByDescending(row => row.PersonId != null).ThenBy(row => row.PersonDisplayOrder)
-            .ThenBy(row => row.JoinedAtUtc).ThenBy(row => row.AccountId, StringComparer.Ordinal)
-            .Select(row => row with { AccountId = AuthAccountId.ForApi(row.AccountId) }).ToArray(),
-            AuthAccountId.ForApi(member.AuthUserId), member.Role.ToString());
     }
 }

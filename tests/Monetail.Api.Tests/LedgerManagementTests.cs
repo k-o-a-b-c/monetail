@@ -97,7 +97,7 @@ public sealed class LedgerManagementTests
         var problem = await reference.Content.ReadAsStringAsync();
         foreach (var path in new[]
         {
-            "/members", $"/members/{Guid.NewGuid():D}/edit", "/transfers/autofill?name=transfer"
+            "/members", "/transfers/autofill?name=transfer"
         })
         {
             using var response = await f.Client.GetAsync(root + path);
@@ -131,7 +131,7 @@ public sealed class LedgerManagementTests
         foreach (var path in new[]
         {
             "", "/categories", "/payment-methods", "/people", "/members",
-            $"/members/{app.UserId}/edit", "/invitations", "/receipts?month=all", $"/receipts/{missingTarget}",
+            "/invitations", "/receipts?month=all", $"/receipts/{missingTarget}",
             $"/receipts?month=all&focusReceiptId={missingTarget}", "/receipts/suggestions?kind=shopName",
             "/receipts/autofill?shopName=shop", "/transfers?month=all", $"/transfers/{missingTarget}",
             $"/transfers?month=all&focusTransferId={missingTarget}", "/transfers/suggestions?q=transfer",
@@ -148,7 +148,7 @@ public sealed class LedgerManagementTests
 
         foreach (var path in new[]
         {
-            $"/members/{guestAccount.UserId}/edit", $"/receipts/{missingTarget}", $"/transfers/{missingTarget}",
+            $"/receipts/{missingTarget}", $"/transfers/{missingTarget}",
             $"/receipts?month=all&focusReceiptId={missingTarget}",
             $"/transfers?month=all&focusTransferId={missingTarget}"
         })
@@ -289,7 +289,7 @@ public sealed class LedgerManagementTests
         using var owner = await LoginAsync(app, await app.AddAccountAsync());
         var id = await LedgerAsync(owner);
         using var outsider = await LoginAsync(app);
-        foreach (var suffix in new[] { "people", "members", "invitations", $"members/{app.UserId}/edit" })
+        foreach (var suffix in new[] { "people", "members", "invitations" })
             await Call(outsider, "GET", $"/ledgers/{id}/{suffix}", expected: HttpStatusCode.NotFound);
     }
 
@@ -467,6 +467,61 @@ public sealed class LedgerManagementTests
     }
 
     [Fact]
+    public async Task MemberReadUpdateAndExclusionReturnTheSameOrderedListContract()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var owner = await LoginAsync(app);
+        var ledger = await LedgerAsync(owner);
+        var path = $"/ledgers/{ledger}/members";
+        foreach (var name in new[] { "甲", "乙", "丙" })
+            await PersonAsync(owner, ledger, name);
+        var people = (await Call(owner, "GET", $"/ledgers/{ledger}/people")).GetProperty("people")
+            .EnumerateArray().Select(row => row.GetProperty("personId").GetString()!).Order(StringComparer.Ordinal).ToArray();
+        app.Database.Execute($"UPDATE ledger_people SET display_order=CASE WHEN id='{DbUuid(people[2])}' THEN 0 ELSE 1 END WHERE ledger_id='{DbUuid(ledger)}'");
+
+        // 対応済みでは人物順が加入日時・アカウント順より優先。未対応は加入日時、その同値はアカウント順。
+        var ids = new List<string>();
+        for (var n = 1; n <= 6; n++)
+        {
+            var account = await app.AddAccountAsync($"00000000-0000-4000-8000-{n:D12}");
+            ids.Add(account.UserId);
+        }
+        AddMember(app, ledger, ids[0], personId: people[1]);
+        AddMember(app, ledger, ids[1], personId: people[0]);
+        AddMember(app, ledger, ids[2], personId: people[2]);
+        foreach (var accountId in ids.Skip(3).Reverse())
+            AddMember(app, ledger, accountId);
+        app.Database.Execute($"UPDATE ledger_members SET joined_at_utc='2026-10-02' WHERE ledger_id='{DbUuid(ledger)}' AND auth_user_id IN ('{ids[1]}','{ids[3]}')");
+
+        var expected = new[] { app.UserId, ids[2], ids[1], ids[0], ids[4], ids[5], ids[3] };
+        var list = await Call(owner, "GET", path);
+        AssertList(list, expected);
+        Assert.Equal(JsonValueKind.Null, Member(list, ids[4]).GetProperty("personId").ValueKind);
+        Assert.Equal(Guid.Parse(people[0]).ToString("D"), Member(list, ids[1]).GetProperty("personId").GetString());
+
+        var target = path + "/" + ids[1];
+        var changed = await Call(owner, "PATCH", target, new { revision = Revision(Member(list, ids[1])), role = "Editor" });
+        AssertList(changed, expected);
+        Assert.Equal("Editor", Member(changed, ids[1]).GetProperty("role").GetString());
+        var excluded = await Call(owner, "DELETE", target, new { revision = Revision(Member(changed, ids[1])) });
+        AssertList(excluded, expected.Where(id => id != ids[1]));
+
+        static void AssertList(JsonElement result, IEnumerable<string> expectedIds)
+        {
+            Assert.Equal("members", Assert.Single(result.EnumerateObject()).Name);
+            var rows = result.GetProperty("members").EnumerateArray().ToArray();
+            Assert.Equal(expectedIds.Select(id => id.ToLowerInvariant()), rows.Select(row => row.GetProperty("accountId").GetString()));
+            foreach (var row in rows)
+            {
+                Assert.Equal(new[] { "accountId", "displayName", "personId", "revision", "role" },
+                    row.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
+                Assert.Equal(JsonValueKind.String, row.GetProperty("displayName").ValueKind);
+                Assert.Equal(Guid.Parse(Revision(row)).ToString("D"), Revision(row));
+            }
+        }
+    }
+
+    [Fact]
     public async Task MemberConflictAndDuplicateAssignmentDoNotPartiallyChangeRole()
     {
         await using var app = await LoginTestApp.CreateAsync();
@@ -500,8 +555,8 @@ public sealed class LedgerManagementTests
         var rejected = await Call(owner, "PATCH", $"/ledgers/{id}/members/{second.UserId}", new { revision = Revision(Member(members, second.UserId)), role = "Admin", personId = person.GetProperty("personId").GetString() }, HttpStatusCode.Conflict);
         MasterConflictAssertions.AssertBody(rejected, "person_already_assigned", "personId");
         Assert.Equal(saved, app.Database.Snapshot(app.Database.Tables()));
-        var edit = await Call(owner, "GET", $"/ledgers/{id}/members/{second.UserId}/edit");
-        Assert.False(edit.GetProperty("personCandidates")[0].GetProperty("isSelectable").GetBoolean());
+        using var oldEdit = await owner.GetAsync($"/ledgers/{id}/members/{second.UserId}/edit");
+        Assert.Equal(HttpStatusCode.NotFound, oldEdit.StatusCode);
     }
 
     [Theory]

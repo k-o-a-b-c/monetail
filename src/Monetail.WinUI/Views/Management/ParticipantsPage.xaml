@@ -16,7 +16,10 @@
                     <TextBlock Text="参加者管理" Style="{ThemeResource TitleTextBlockStyle}"/>
                     <TextBlock Text="家計簿の参加者と対応する人物を管理します。" Style="{StaticResource Description}" TextWrapping="Wrap"/>
                 </StackPanel>
-                <Button x:Name="OpenInvitationsButton" Grid.Row="1" Content="招待" AutomationProperties.AutomationId="OpenInvitationsButton" Command="{x:Bind ViewModel.OpenInvitationsCommand, Mode=OneTime}"/>
+                <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="OpenInvitationsButton" Content="招待" AutomationProperties.AutomationId="OpenInvitationsButton" Command="{x:Bind ViewModel.OpenInvitationsCommand, Mode=OneTime}"/>
+                    <Button x:Name="RetryParticipantsButton" Content="再試行" AutomationProperties.AutomationId="RetryParticipantsButton" Visibility="{x:Bind Show(ViewModel.ShowMembersRetry), Mode=OneWay}" Command="{x:Bind ViewModel.RetryMembersCommand, Mode=OneTime}"/>
+                </StackPanel>
                 <Grid Grid.Row="2">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -33,7 +36,7 @@
                         <TextBlock Grid.Column="1" Text="役割"/>
                         <TextBlock Grid.Column="2" Text="対応する人物"/>
                     </Grid>
-                    <ListView x:Name="ParticipantsList" Grid.Row="1" SelectionMode="None" AutomationProperties.Name="参加者一覧" HorizontalContentAlignment="Stretch" AutomationProperties.AutomationId="ParticipantsList" ItemsSource="{x:Bind ViewModel.Rows, Mode=OneWay}">
+                    <ListView x:Name="ParticipantsList" Visibility="{x:Bind Show(ViewModel.CanViewMembers), Mode=OneWay}" IsEnabled="{x:Bind ViewModel.CanUseMembers, Mode=OneWay}" Grid.Row="1" SelectionMode="None" AutomationProperties.Name="参加者一覧" HorizontalContentAlignment="Stretch" AutomationProperties.AutomationId="ParticipantsList" ItemsSource="{x:Bind ViewModel.Rows, Mode=OneWay}">
                         <ListView.ItemContainerStyle>
                             <Style TargetType="ListViewItem">
                                 <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
