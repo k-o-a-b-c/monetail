@@ -16,10 +16,10 @@ public partial class App
         using var fixture = new SyntheticConnection(saved: true);
         fixture.HasPreviousLedger = true;
         var today = DateOnly.FromDateTime(DateTime.Now); var mine = Guid.NewGuid(); var orderRevision = Guid.NewGuid();
-        PersonInfo[] rows = [new(Guid.NewGuid(), "無期限", null, null, 0, Guid.NewGuid()),
-            new(mine, "本人", today, today, 1, Guid.NewGuid()),
-            new(Guid.NewGuid(), "終了済み", null, today.AddDays(-1), 2, Guid.NewGuid()),
-            new(Guid.NewGuid(), "開始前", today.AddDays(1), null, 3, Guid.NewGuid())];
+        PersonInfo[] rows = [new(Guid.NewGuid(), "無期限", null, null, Guid.NewGuid()),
+            new(mine, "本人", today, today, Guid.NewGuid()),
+            new(Guid.NewGuid(), "終了済み", null, today.AddDays(-1), Guid.NewGuid()),
+            new(Guid.NewGuid(), "開始前", today.AddDays(1), null, Guid.NewGuid())];
         var reads = 0; var writes = new List<string>();
         fixture.LedgerPermissions = ledger => ledger with { MyPersonId = mine };
         fixture.PeopleHandler = async (request, token) =>
@@ -32,7 +32,8 @@ public partial class App
                 Check(body.RootElement.GetProperty("revision").GetGuid() == orderRevision, "人物全件並び替えは元の順序版");
                 var ids = body.RootElement.GetProperty("personIds").EnumerateArray().Select(r => r.GetGuid()).ToArray();
                 Check(ids.Length == rows.Length && ids.ToHashSet().SetEquals(rows.Select(r => r.PersonId)), "人物全件並び替えは期間外も含める");
-                rows = ids.Select((id, i) => rows.Single(r => r.PersonId == id) with { DisplayOrder = i }).ToArray(); orderRevision = Guid.NewGuid();
+                rows = ids.Select(id => rows.Single(r => r.PersonId == id)).ToArray();
+                orderRevision = Guid.NewGuid();
             }
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new PeopleInfo(rows, mine, LedgerRole.Admin, orderRevision), options: BusinessJson) };
         };

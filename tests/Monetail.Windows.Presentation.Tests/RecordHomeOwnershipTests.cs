@@ -315,7 +315,7 @@ public sealed class RecordHomeOwnershipTests
         {
             get;
         }
-        public PeopleInfo People => new([new(Person, "本人", null, null, 0, Guid.NewGuid())], null, LedgerRole.Admin, Guid.NewGuid());
+        public PeopleInfo People => new([new(Person, "本人", null, null, Guid.NewGuid())], null, LedgerRole.Admin, Guid.NewGuid());
         public Func<CancellationToken, Task>? BeforePeople
         {
             get; set;
@@ -341,7 +341,7 @@ public sealed class RecordHomeOwnershipTests
                     return Json(People);
                 }
                 if (path.EndsWith("/payment-methods", StringComparison.Ordinal))
-                    return Json(new PaymentMethodsInfo([new(payment, Person, "現金", 0, null, null, Guid.NewGuid())],
+                    return Json(new PaymentMethodsInfo([new(payment, Person, "現金", null, null, Guid.NewGuid())],
                         [new(Person, Guid.NewGuid())], null, LedgerRole.Admin));
                 if (path.EndsWith("/receipts", StringComparison.Ordinal))
                     return Json(new ReceiptListInfo(ReceiptListViewModelTests.Rows(0, 1), null));

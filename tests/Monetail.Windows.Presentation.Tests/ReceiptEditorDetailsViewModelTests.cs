@@ -11,11 +11,13 @@ namespace Monetail.Windows.Presentation.Tests;
 
 public sealed class ReceiptEditorDetailsViewModelTests
 {
-    private static readonly Guid Category = Guid.NewGuid(), OtherCategory = Guid.NewGuid(), Person = Guid.NewGuid();
+    private static readonly Guid Category = Guid.Parse("00000000-0000-4000-8000-000000000002");
+    private static readonly Guid OtherCategory = Guid.Parse("00000000-0000-4000-8000-000000000001");
+    private static readonly Guid Person = Guid.NewGuid();
     private static readonly DateTime At = new(2026, 11, 19, 12, 0, 0);
     private static readonly CategoriesInfo Categories = new([
-        new(Category, "食費", IncomeExpenseKind.Expense, "Standard", null, null, 0, Guid.NewGuid()),
-        new(OtherCategory, "給料", IncomeExpenseKind.Income, "Exempt", null, null, 1, Guid.NewGuid())], Guid.NewGuid(), LedgerRole.Admin);
+        new(Category, "食費", IncomeExpenseKind.Expense, "Standard", null, null, Guid.NewGuid()),
+        new(OtherCategory, "給料", IncomeExpenseKind.Income, "Exempt", null, null, Guid.NewGuid())], Guid.NewGuid(), LedgerRole.Admin);
     private static ReceiptEditorViewModel Create()
     {
         var editor = ReceiptEditorState.Create(new()
@@ -26,7 +28,7 @@ public sealed class ReceiptEditorDetailsViewModelTests
         },
             (category, _) => new(category == Category ? IncomeExpenseKind.Expense : IncomeExpenseKind.Income, ReceiptTaxSelection.Exempt));
         var model = new ReceiptEditorViewModel(editor, () => new(false, "", false),
-            () => (new PeopleInfo([new(Person, "本人", null, null, 0, Guid.NewGuid())], Person, LedgerRole.Admin, Guid.NewGuid()), null, Categories, Person))
+            () => (new PeopleInfo([new(Person, "本人", null, null, Guid.NewGuid())], Person, LedgerRole.Admin, Guid.NewGuid()), null, Categories, Person))
         {
             TaxHistory = new([])
         };
@@ -42,6 +44,17 @@ public sealed class ReceiptEditorDetailsViewModelTests
         input.UnitPrice = price;
         model.SynchronizeDetail();
     }
+    [Fact]
+    public async Task CategoryChoicesAndGroupsUseMasterArrayOrderInsteadOfIdOrInsertionOrder()
+    {
+        var model = Create();
+        await Add(model, OtherCategory);
+        await Add(model, Category);
+        Assert.Equal(new Guid?[] { Category, OtherCategory }, model.CategoryChoices(null, false).Select(choice => choice.Id));
+        Assert.Equal(new[] { Category, OtherCategory }, model.Groups.Select(row => row.CategoryId));
+        Assert.Equal(Category, model.SelectedGroup!.CategoryId);
+    }
+
     [Fact]
     public async Task SelectionAndProjectionUseOnlyEditorKeysAndExistingInput()
     {

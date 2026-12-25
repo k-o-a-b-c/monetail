@@ -564,7 +564,7 @@ public sealed class RecordEditorLifecycleTests
                 if (path.EndsWith("/payment-methods"))
                     return Json(Payments());
                 if (path.EndsWith("/categories"))
-                    return Json(new CategoriesInfo([new(Category, "科目", IncomeExpenseKind.Expense, "Exempt", null, null, 0, Guid.NewGuid())], Guid.NewGuid(), Enum.Parse<LedgerRole>(PaymentRole)));
+                    return Json(new CategoriesInfo([new(Category, "科目", IncomeExpenseKind.Expense, "Exempt", null, null, Guid.NewGuid())], Guid.NewGuid(), Enum.Parse<LedgerRole>(PaymentRole)));
                 if (path.EndsWith("/tax-rates"))
                     return Json(new
                     {
@@ -579,8 +579,8 @@ public sealed class RecordEditorLifecycleTests
         internal MonetailApiClient NewApi() =>
             new(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, new Tokens()), http);
 
-        private PeopleInfo People() => new([new(Person, "本人", null, null, 0, Guid.NewGuid())], PaymentMapped ? Person : null, Enum.Parse<LedgerRole>(PaymentRole), Guid.NewGuid());
-        private PaymentMethodsInfo Payments() => new([new(From, Person, "現金", 0, null, null, Guid.NewGuid()), new(To, Person, "銀行", 1, null, null, Guid.NewGuid())], [new(Person, Guid.NewGuid())], PaymentMapped ? Person : null, Enum.Parse<LedgerRole>(PaymentRole));
+        private PeopleInfo People() => new([new(Person, "本人", null, null, Guid.NewGuid())], PaymentMapped ? Person : null, Enum.Parse<LedgerRole>(PaymentRole), Guid.NewGuid());
+        private PaymentMethodsInfo Payments() => new([new(From, Person, "現金", null, null, Guid.NewGuid()), new(To, Person, "銀行", null, null, Guid.NewGuid())], [new(Person, Guid.NewGuid())], PaymentMapped ? Person : null, Enum.Parse<LedgerRole>(PaymentRole));
         internal TransferEditorViewModel Transfer()
         {
             var model = new TransferEditorViewModel(TransferEditorState.Edit(Saved), static () => new(false, false, false, false, true),

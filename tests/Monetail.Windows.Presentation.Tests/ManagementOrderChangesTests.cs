@@ -21,14 +21,14 @@ public sealed class ManagementOrderChangesTests
         var second = Guid.NewGuid();
         var owner = first;
         var people = new PeopleInfo([
-            new(first, "人物1", null, null, 0, Guid.NewGuid()),
-            new(second, "人物2", null, null, 1, Guid.NewGuid())], owner, LedgerRole.Admin, Guid.NewGuid());
+            new(first, "人物1", null, null, Guid.NewGuid()),
+            new(second, "人物2", null, null, Guid.NewGuid())], owner, LedgerRole.Admin, Guid.NewGuid());
         var categories = new CategoriesInfo([
-            new(first, "科目1", IncomeExpenseKind.Expense, "Standard", null, null, 0, Guid.NewGuid()),
-            new(second, "科目2", IncomeExpenseKind.Income, "Exempt", null, null, 1, Guid.NewGuid())], Guid.NewGuid(), LedgerRole.Admin);
+            new(first, "科目1", IncomeExpenseKind.Expense, "Standard", null, null, Guid.NewGuid()),
+            new(second, "科目2", IncomeExpenseKind.Income, "Exempt", null, null, Guid.NewGuid())], Guid.NewGuid(), LedgerRole.Admin);
         var payments = new PaymentMethodsInfo([
-            new(first, owner, "現金", 0, null, null, Guid.NewGuid()),
-            new(second, owner, "銀行", 1, null, null, Guid.NewGuid())], [new(owner, Guid.NewGuid())], owner, LedgerRole.Admin);
+            new(first, owner, "現金", null, null, Guid.NewGuid()),
+            new(second, owner, "銀行", null, null, Guid.NewGuid())], [new(owner, Guid.NewGuid())], owner, LedgerRole.Admin);
         using var fixture = new ManagementTestContext(request => request.RequestUri!.AbsolutePath.EndsWith("/people")
             ? Json(people) : request.RequestUri.AbsolutePath.EndsWith("/categories") ? Json(categories) : Json(payments), person: owner);
         using var model = new ManagementViewModel(fixture.Context, () => true, (_, _) => Task.CompletedTask, () => Task.CompletedTask, "本人");
@@ -92,9 +92,9 @@ public sealed class ManagementOrderChangesTests
         Assert.False(model.HasOrderChanges);
         down.Execute(null);
         // 認証復帰で最新マスタが同じ順へ変わっても、元の版に対する編集差分を維持する。
-        people = people with { People = people.People.Select(p => p with { DisplayOrder = 1 - p.DisplayOrder }).ToArray(), OrderRevision = Guid.NewGuid() };
-        categories = categories with { Categories = categories.Categories.Select(p => p with { DisplayOrder = 1 - p.DisplayOrder }).ToArray(), OrderRevision = Guid.NewGuid() };
-        payments = payments with { PaymentMethods = payments.PaymentMethods.Select(p => p with { DisplayOrder = 1 - p.DisplayOrder }).ToArray() };
+        people = people with { People = people.People.AsEnumerable().Reverse().ToArray(), OrderRevision = Guid.NewGuid() };
+        categories = categories with { Categories = categories.Categories.AsEnumerable().Reverse().ToArray(), OrderRevision = Guid.NewGuid() };
+        payments = payments with { PaymentMethods = payments.PaymentMethods.AsEnumerable().Reverse().ToArray() };
         await resume();
         Assert.True(model.HasOrderChanges);
         up.Execute(null);

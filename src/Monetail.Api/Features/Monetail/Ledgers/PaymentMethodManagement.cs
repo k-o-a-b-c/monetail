@@ -7,7 +7,7 @@ using Monetail.Api.Features.Monetail.Operations;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
-public sealed record PaymentMethodInfo(string PaymentMethodId, string OwnerPersonId, string Name, int DisplayOrder, DateOnly? ValidFrom, DateOnly? ValidTo, string Revision);
+public sealed record PaymentMethodInfo(string PaymentMethodId, string OwnerPersonId, string Name, DateOnly? ValidFrom, DateOnly? ValidTo, string Revision);
 public sealed record PaymentOwnerOrder(string OwnerPersonId, string OrderRevision);
 public sealed record PaymentMethodsResponse(PaymentMethodInfo[] PaymentMethods, PaymentOwnerOrder[] OwnerOrderRevisions, string? MyPersonId, string CurrentRole);
 
@@ -16,7 +16,7 @@ public sealed partial class LedgerManagementService
     private static bool PaymentWriter(LedgerMember member) => member.Role is LedgerRole.Admin or LedgerRole.Editor;
     private Task<LedgerMember> PaymentAccessAsync(Guid id, Guid owner, CurrentSession actor, CancellationToken token) =>
         RequireMemberAsync(id, actor, member => LedgerWriteRules.CanWriteForPaymentOwner(member.Role, member.PersonId, owner), token);
-    private static PaymentMethodInfo PaymentInfo(LedgerPaymentMethod row) => new(row.Id.ToString("N"), row.OwnerPersonId.ToString("N"), row.Name, row.DisplayOrder, row.ValidFrom, row.ValidTo, row.Revision.ToString("N"));
+    private static PaymentMethodInfo PaymentInfo(LedgerPaymentMethod row) => new(row.Id.ToString("N"), row.OwnerPersonId.ToString("N"), row.Name, row.ValidFrom, row.ValidTo, row.Revision.ToString("N"));
     private async Task<PaymentMethodsResponse> PaymentsAsync(Guid id, CurrentSession actor, CancellationToken token)
     {
         var member = await RequireMemberAsync(id, actor, _ => true, token);

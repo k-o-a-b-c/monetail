@@ -10,8 +10,8 @@ namespace Monetail.Windows.Client.Tests;
 public sealed class MasterCacheTests
 {
     private static readonly Guid Ledger = Guid.NewGuid(), Mine = Guid.NewGuid(), Other = Guid.NewGuid(), Cash = Guid.NewGuid(), OtherCash = Guid.NewGuid();
-    private static PeopleInfo People(string name = "花子") => new([new(Mine, "本人", null, null, 1, Guid.NewGuid()), new(Other, name, new(2000, 1, 1), new(2000, 1, 2), 0, Guid.NewGuid())], Mine, LedgerRole.Admin, Guid.NewGuid());
-    private static PaymentMethodsInfo Payments() => new([new(Cash, Mine, "現金", 0, null, null, Guid.NewGuid()), new(OtherCash, Other, "現金", 0, new(2000, 1, 1), new(2000, 1, 2), Guid.NewGuid())], [new(Mine, Guid.NewGuid()), new(Other, Guid.NewGuid())], Mine, LedgerRole.Admin);
+    private static PeopleInfo People(string name = "花子") => new([new(Mine, "本人", null, null, Guid.NewGuid()), new(Other, name, new(2000, 1, 1), new(2000, 1, 2), Guid.NewGuid())], Mine, LedgerRole.Admin, Guid.NewGuid());
+    private static PaymentMethodsInfo Payments() => new([new(Cash, Mine, "現金", null, null, Guid.NewGuid()), new(OtherCash, Other, "現金", new(2000, 1, 1), new(2000, 1, 2), Guid.NewGuid())], [new(Mine, Guid.NewGuid()), new(Other, Guid.NewGuid())], Mine, LedgerRole.Admin);
     private static void Confirm(MasterCache cache, Guid? person) =>
         cache.ConfirmPermissions(cache.Capture(), Ledger, new(LedgerRole.Admin, person), default);
 
@@ -124,7 +124,7 @@ public sealed class MasterCacheTests
     [Fact]
     public async Task CacheKeepsAllMastersAndReusesFirstLoadWithoutFilteringOrMutatingNames()
     {
-        var cache = new MasterCache(); var reads = 0; var people = People(); var payments = Payments(); var categories = new CategoriesInfo([new(Guid.NewGuid(), "科目", IncomeExpenseKind.Expense, "Standard", null, new(2000, 1, 1), 0, Guid.NewGuid())], Guid.NewGuid(), LedgerRole.Admin);
+        var cache = new MasterCache(); var reads = 0; var people = People(); var payments = Payments(); var categories = new CategoriesInfo([new(Guid.NewGuid(), "科目", IncomeExpenseKind.Expense, "Standard", null, new(2000, 1, 1), Guid.NewGuid())], Guid.NewGuid(), LedgerRole.Admin);
         Confirm(cache, people.MyPersonId);
         await ReadPeople(cache, (_, _) => { reads++; return Task.FromResult(people); });
         await ReadPayments(cache, (_, _) => { reads++; return Task.FromResult(payments); });

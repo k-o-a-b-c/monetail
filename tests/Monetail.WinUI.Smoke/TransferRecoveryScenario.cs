@@ -304,7 +304,7 @@ public partial class App
             using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
             var masters = new PaymentServer();
             var bank = Guid.NewGuid();
-            masters.Rows.Add(new(bank, masters.Mine, "本人の銀行", 1, null, null, Guid.NewGuid()));
+            masters.Rows.Add(new(bank, masters.Mine, "本人の銀行", null, null, Guid.NewGuid()));
             var server = new TransferInputServer(masters);
             var saved = server.Add();
             fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People()));

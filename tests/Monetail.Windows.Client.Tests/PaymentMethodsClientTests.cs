@@ -14,8 +14,8 @@ namespace Monetail.Windows.Client.Tests;
 public sealed class PaymentMethodsClientTests
 {
     private static readonly Guid Ledger = Guid.NewGuid(), Owner = Guid.NewGuid(), Other = Guid.NewGuid(), EmptyOwner = Guid.NewGuid();
-    private static readonly PaymentMethodInfo Row = new(Guid.NewGuid(), Owner, "現金", 7, new(2026, 1, 1), new(2027, 12, 31), Guid.NewGuid());
-    private static readonly PaymentMethodInfo Expired = new(Guid.NewGuid(), Owner, "終了済み", 7, null, new(2000, 1, 1), Guid.NewGuid());
+    private static readonly PaymentMethodInfo Row = new(Guid.NewGuid(), Owner, "現金", new(2026, 1, 1), new(2027, 12, 31), Guid.NewGuid());
+    private static readonly PaymentMethodInfo Expired = new(Guid.NewGuid(), Owner, "終了済み", null, new(2000, 1, 1), Guid.NewGuid());
     private static readonly PaymentMethodsInfo State = new([Expired, Row], [new(Other, Guid.NewGuid()), new(Owner, Guid.NewGuid()), new(EmptyOwner, Guid.NewGuid())], Owner, LedgerRole.Admin);
     private static object Payload(PaymentMethodsInfo? state = null, Guid? id = null)
     {
@@ -25,7 +25,7 @@ public sealed class PaymentMethodsClientTests
     private static PaymentMethodCreationDraft Draft() => new(Owner, new("  現\u2028金  ", new(2026, 1, 1), null));
 
     [Fact]
-    public async Task ListPreservesAllDatesApiArrayOrderTiesGapsAndZeroPaymentOwners()
+    public async Task ListPreservesAllDatesApiArrayOrderAndZeroPaymentOwners()
     {
         using var f = new Fixture(_ => Json(Payload())); var value = await f.Api.ListPaymentMethodsAsync(Ledger);
         Assert.Equal(State.PaymentMethods, value.PaymentMethods); Assert.Equal(State.OwnerOrderRevisions, value.OwnerOrderRevisions);
@@ -216,7 +216,7 @@ public sealed class PaymentMethodsClientTests
     [InlineData("duplicatePayment")] [InlineData("duplicateOwner")] [InlineData("missingOwner")]
     [InlineData("oldOwnerKey")]
     [InlineData("unknownSelf")] [InlineData("role")] [InlineData("date")] [InlineData("period")]
-    [InlineData("revision")] [InlineData("order")] [InlineData("ownerShape")]
+    [InlineData("revision")] [InlineData("ownerShape")]
     [InlineData("missingPeriod")] [InlineData("emptyName")]
     public async Task MalformedListsNeverBecomeUsableOrEmptyState(string kind)
     {
@@ -236,7 +236,6 @@ public sealed class PaymentMethodsClientTests
             case "date": rows[0]!["validFrom"] = "2026-02-30"; break;
             case "period": rows[0]!["validFrom"] = "2026-01-01"; break;
             case "revision": owners[0]!["orderRevision"] = Guid.Empty.ToString(); break;
-            case "order": rows[0]!["displayOrder"] = -1; break;
             case "ownerShape": owners[0] = null; break;
             case "missingPeriod": rows[0]!.AsObject().Remove("validTo"); break;
             default: rows[0]!["name"] = " "; break;
@@ -378,13 +377,14 @@ public sealed class PaymentMethodsClientTests
     public async Task OrderConflictOnlyChangesSelectedOwnersCachedRowsAndRevision(string kind)
     {
         var outside = Row with { OwnerPersonId = Other, PaymentMethodId = Guid.NewGuid(), Name = "別の所有者" };
-        var current = State with { PaymentMethods = [outside, Expired, Row] };
+        var secondOutside = outside with { PaymentMethodId = Guid.NewGuid(), Name = "同じ所有者の別の方法" };
+        var current = State with { PaymentMethods = [outside, secondOutside, Expired, Row] };
         var revision = Guid.NewGuid();
         PaymentMethodInfo[] replacement = kind switch
         {
             "empty" => [],
             "foreign-id" => [Row with { PaymentMethodId = outside.PaymentMethodId }],
-            _ => [Row with { PaymentMethodId = Guid.NewGuid(), DisplayOrder = 12 }, Row]
+            _ => [Row with { PaymentMethodId = Guid.NewGuid() }, Row]
         };
         using var f = new Fixture(request => request.Method == HttpMethod.Get ? Json(Payload(current))
             : RecordRevisionResponse.Row(new PaymentMethodOrderInfo(Owner, revision, replacement)));
@@ -399,7 +399,7 @@ public sealed class PaymentMethodsClientTests
             await Assert.ThrowsAsync<PaymentMethodRequestException>(() => Act(f, "order"));
             var after = f.Api.CachedPayments(Ledger)!;
             Assert.Equal(replacement, after.PaymentMethods.Where(row => row.OwnerPersonId == Owner));
-            Assert.Equal(outside, Assert.Single(after.PaymentMethods, row => row.OwnerPersonId == Other));
+            Assert.Equal(new[] { outside, secondOutside }, after.PaymentMethods.Where(row => row.OwnerPersonId == Other));
             Assert.Equal(revision, after.OwnerOrderRevisions.Single(row => row.OwnerPersonId == Owner).OrderRevision);
             Assert.Equal(before.OwnerOrderRevisions.Where(row => row.OwnerPersonId != Owner), after.OwnerOrderRevisions.Where(row => row.OwnerPersonId != Owner));
             Assert.Equal((before.CurrentRole, before.MyPersonId), (after.CurrentRole, after.MyPersonId));

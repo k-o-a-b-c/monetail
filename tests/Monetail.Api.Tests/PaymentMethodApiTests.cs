@@ -93,7 +93,7 @@ public sealed partial class PaymentMethodApiTests
         var rows=result.GetProperty("paymentMethods").EnumerateArray().ToArray();
         Assert.Equal(new[]{firstId,myId,lastId,lastId},rows.Select(p=>p.GetProperty("ownerPersonId").GetString()));
         Assert.Equal(new[]{"先","後"},rows.Where(p=>p.GetProperty("ownerPersonId").GetString()==lastId).Select(p=>p.GetProperty("name").GetString()));
-        Assert.Equal(new[]{0,1},rows.Where(p=>p.GetProperty("ownerPersonId").GetString()==lastId).Select(p=>p.GetProperty("displayOrder").GetInt32()));
+        Assert.Equal(new[] { 0, 1 }, rows.Where(p => p.GetProperty("ownerPersonId").GetString() == lastId).Select(f.StoredOrder));
         Assert.Equal(before,f.Snapshot());
     }
     [Theory]
@@ -325,7 +325,9 @@ public sealed partial class PaymentMethodApiTests
         await using var f=await Fixture.Create();var first=await f.Payment();var second=await f.Payment("カード");var before=f.Snapshot();
         var duplicate=await f.Call("PATCH",new {revision=Revision(second),name=" 現金 "},409,Path(second));
         MasterConflictAssertions.AssertBody(duplicate, "duplicate_name");Assert.Equal(before,f.Snapshot());
-        await f.Call("DELETE",new {revision=Revision(first)},suffix:Path(first));var next=await f.Payment("新規");Assert.Equal(2,next.GetProperty("displayOrder").GetInt32());
+        await f.Call("DELETE", new { revision = Revision(first) }, suffix: Path(first));
+        var next = await f.Payment("新規");
+        Assert.Equal(2, f.StoredOrder(next));
     }
     [Theory]
     [InlineData("Viewer")] [InlineData("Editor")]
@@ -354,6 +356,7 @@ public sealed partial class PaymentMethodApiTests
         using var request = BusinessRequest.Create(method, path, input);
         using var response=await client.SendAsync(request);Assert.Equal((HttpStatusCode)status,response.StatusCode);
         var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+        MasterOrderAssertions.AssertWireContract(path, response.IsSuccessStatusCode, result);
         MasterConflictAssertions.AssertMediaIfMasterConflict(response, result);
         if (status == 404) NotFoundAssertions.AssertResponse(response, result);
         if (status == 403) ForbiddenAssertions.AssertResponse(response, result);
@@ -377,6 +380,8 @@ public sealed partial class PaymentMethodApiTests
             var result=await Call("POST",new {requestId=Guid.NewGuid(),ownerPersonId=Owner,name},201);
             return result.GetProperty("paymentMethods").EnumerateArray().Single(row=>row.GetProperty("paymentMethodId").GetString()==result.GetProperty("paymentMethodId").GetString());
         }
+        public int StoredOrder(JsonElement row) => checked((int)Assert.IsType<long>(
+            App.Database.Scalar($"SELECT display_order FROM ledger_payment_methods WHERE ledger_id='{DbUuid(Ledger)}' AND id='{DbUuid(PaymentId(row))}'")));
         public string OwnerVersion(string? owner=null)=>Guid.Parse((string)App.Database.Scalar($"SELECT payment_order_revision FROM ledger_people WHERE id='{DbUuid(owner??Owner)}'")!).ToString("N");
         public string Snapshot()=>App.Database.Snapshot(App.Database.Tables());
         public void Role(string role,bool own)=>App.Database.Execute($"UPDATE ledger_members SET role='{role}',person_id={(own?$"'{DbUuid(Owner)}'":"NULL")} WHERE ledger_id='{DbUuid(Ledger)}' AND auth_user_id='{App.UserId}'");

@@ -49,7 +49,7 @@ public sealed partial class ReceiptEditorViewModel
         var date = Editor.Header.TransactionAt is DateTime at ? DateOnly.FromDateTime(at) : (DateOnly?)null;
         var choices = (Masters.Categories?.Categories ?? []).Where(c => date is DateOnly day &&
             ValidityPeriod.Contains(day, c.ValidFrom, c.ValidTo))
-            .OrderBy(c => c.DisplayOrder).ThenBy(c => c.CategoryId).Select(c => new ReceiptPaymentChoice(c.CategoryId, c.Name)).ToList();
+            .Select(c => new ReceiptPaymentChoice(c.CategoryId, c.Name)).ToList();
         if (preserve && previous is { Id: Guid id } && choices.All(c => c.Id != id))
             choices.Add(previous);
         return choices.ToArray();
@@ -58,9 +58,10 @@ public sealed partial class ReceiptEditorViewModel
         Masters.Categories?.Categories.Any(c => c.CategoryId == key) == true;
     public void RebuildGroups()
     {
-        var names = (Masters.Categories?.Categories ?? []).ToDictionary(c => c.CategoryId);
-        Groups = Editor.Groups.OrderBy(g => names.GetValueOrDefault(g.CategoryId)?.DisplayOrder ?? int.MaxValue).ThenBy(g => g.CategoryId)
-            .Select(g => new ReceiptCategoryRow(g.Key, g.CategoryId, names.GetValueOrDefault(g.CategoryId)?.Name ?? "科目名未取得")).ToArray();
+        var categories = (Masters.Categories?.Categories ?? []).Select((category, index) => (category, index))
+            .ToDictionary(p => p.category.CategoryId);
+        Groups = Editor.Groups.OrderBy(g => categories.TryGetValue(g.CategoryId, out var entry) ? entry.index : int.MaxValue).ThenBy(g => g.CategoryId)
+            .Select(g => new ReceiptCategoryRow(g.Key, g.CategoryId, categories.GetValueOrDefault(g.CategoryId).category?.Name ?? "科目名未取得")).ToArray();
     }
     public void RefreshNames()
     {
@@ -226,7 +227,7 @@ public sealed partial class ReceiptEditorViewModel
     public IEnumerable<(Guid Id, string Name)> PeopleChoices()
     {
         var m = Masters;
-        var choices = (m.People?.People ?? []).OrderByDescending(p => p.PersonId == m.Mine).ThenBy(p => p.DisplayOrder).ThenBy(p => p.PersonId)
+        var choices = (m.People?.People ?? []).OrderByDescending(p => p.PersonId == m.Mine)
             .Select(p => (Id: p.PersonId, p.Name)).ToList();
         foreach (var id in DetailInput?.Values.PersonIds ?? [])
             if (choices.All(p => p.Id != id))

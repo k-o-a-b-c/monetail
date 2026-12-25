@@ -187,7 +187,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
         var id = Selected?.Category.CategoryId;
         Rows.Clear();
         var today = DateOnly.FromDateTime(DateTime.Now);
-        foreach (var person in (Info?.Categories ?? []).Where(p => IncludeInactive || ValidityPeriod.Contains(today, p.ValidFrom, p.ValidTo)).OrderBy(p => p.DisplayOrder))
+        foreach (var person in (Info?.Categories ?? []).Where(p => IncludeInactive || ValidityPeriod.Contains(today, p.ValidFrom, p.ValidTo)))
             Rows.Add(new(person));
         Selected = Rows.FirstOrDefault(p => p.Category.CategoryId == id);
         OnPropertyChanged(nameof(IsEmpty));
@@ -371,7 +371,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     public void ShowError(string? field, string message) => InputError = new(field, message);
 
     [RelayCommand(CanExecute = nameof(CanOrder))]
-    private void Order() => BeginOrder(Info!.Categories.OrderBy(p => p.DisplayOrder), Info.OrderRevision);
+    private void Order() => BeginOrder(Info!.Categories, Info.OrderRevision);
     private void BeginOrder(IEnumerable<CategoryInfo> people, Guid revision)
     {
         OrderRevision = revision;

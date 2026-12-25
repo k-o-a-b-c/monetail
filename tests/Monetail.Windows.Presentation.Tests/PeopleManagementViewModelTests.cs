@@ -12,9 +12,29 @@ namespace Monetail.Windows.Presentation.Tests;
 
 public sealed class PeopleManagementViewModelTests
 {
-    private static readonly PersonInfo Person = new(Guid.NewGuid(), "本人", null, null, 0, Guid.NewGuid());
-    private static readonly PersonInfo Other = new(Guid.NewGuid(), "別の人物", null, null, 1, Guid.NewGuid());
+    private static readonly PersonInfo Person = new(Guid.NewGuid(), "本人", null, null, Guid.NewGuid());
+    private static readonly PersonInfo Other = new(Guid.NewGuid(), "別の人物", null, null, Guid.NewGuid());
     private static readonly PeopleInfo People = new([Person, Other], Person.PersonId, LedgerRole.Admin, Guid.NewGuid());
+
+    [Fact]
+    public void DisplayPromotesOnlyTheCurrentPersonAndOrderEditingKeepsTheFullArray()
+    {
+        var a = new PersonInfo(Guid.Parse("00000000-0000-4000-8000-000000000001"), "A", null, null, Guid.NewGuid());
+        var b = a with { PersonId = Guid.Parse("00000000-0000-4000-8000-000000000002"), Name = "B" };
+        var c = a with { PersonId = Guid.Parse("00000000-0000-4000-8000-000000000003"), Name = "C" };
+        var expired = a with { PersonId = Guid.NewGuid(), Name = "期限外", ValidTo = DateOnly.MinValue };
+        using var fixture = new ManagementTestContext(_ => throw new InvalidOperationException(), person: b.PersonId);
+        using var model = new PeopleManagementViewModel(fixture.Context);
+        model.Apply(new([c, expired, a, b], b.PersonId, LedgerRole.Admin, Guid.NewGuid()));
+
+        Assert.Equal(new[] { b, c, a }, model.Rows.Select(row => row.Person));
+        model.IncludeInactive = true;
+        Assert.Equal(new[] { b, c, expired, a }, model.Rows.Select(row => row.Person));
+        model.IncludeInactive = false;
+        model.OrderCommand.Execute(null);
+        Assert.Equal(new[] { c, expired, a, b }, model.OrderRows.Select(row => row.Person));
+        Assert.Empty(fixture.Requests);
+    }
 
     [Fact]
     public async Task SelectionCommandsAndClientValidationKeepRawInput()

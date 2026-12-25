@@ -9,7 +9,7 @@ using Monetail.Windows.Client.Ledgers;
 namespace Monetail.Windows.Client.Transport;
 
 public sealed record CategoryInfo(Guid CategoryId, string Name, IncomeExpenseKind IncomeExpense, string TaxCategoryCode,
-    DateOnly? ValidFrom, DateOnly? ValidTo, int DisplayOrder, Guid Revision);
+    DateOnly? ValidFrom, DateOnly? ValidTo, Guid Revision);
 public sealed record CategoriesOrderInfo(CategoryInfo[] Categories, Guid OrderRevision)
 {
     public CategoriesInfo ApplyTo(CategoriesInfo current) => current with { Categories = Categories, OrderRevision = OrderRevision };
@@ -127,12 +127,11 @@ public sealed partial class MonetailApiClient
     private static CategoryInfo ReadCategory(JsonElement json)
     {
         if (json.ValueKind != JsonValueKind.Object || String(json, "name") is not { Length: > 0 and <= 100 } name || string.IsNullOrWhiteSpace(name) ||
-            !TryReadEnum<IncomeExpenseKind>(String(json, "incomeExpense"), out var incomeExpense) || !TaxCategoryCodes.IsKnown(String(json, "taxCategoryCode")) ||
-            !json.TryGetProperty("displayOrder", out var order) || order.ValueKind != JsonValueKind.Number || !order.TryGetInt32(out var position) || position < 0)
+            !TryReadEnum<IncomeExpenseKind>(String(json, "incomeExpense"), out var incomeExpense) || !TaxCategoryCodes.IsKnown(String(json, "taxCategoryCode")))
             throw new ApiConnectionException();
         var from = ReadPersonDate(json, "validFrom"); var to = ReadPersonDate(json, "validTo");
         if (from > to) throw new ApiConnectionException();
         return new(ReadUuidProperty(json, "categoryId"), name, incomeExpense, String(json, "taxCategoryCode")!,
-            from, to, position, ReadUuidProperty(json, "revision"));
+            from, to, ReadUuidProperty(json, "revision"));
     }
 }

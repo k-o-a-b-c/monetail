@@ -34,7 +34,7 @@ public sealed partial class CategoryApiTests
         var otherBefore = await Send(f.Client, "GET", $"/ledgers/{other}/categories");
         var result = await Order(f, [Id(c), Id(b), Id(a)]);
         Assert.Equal(new[] { Id(c), Id(b), Id(a) }, result.GetProperty("categories").EnumerateArray().Select(Id));
-        Assert.Equal(new[] { 0, 1, 2 }, result.GetProperty("categories").EnumerateArray().Select(r => r.GetProperty("displayOrder").GetInt32()));
+        Assert.Equal(new[] { 0, 1, 2 }, result.GetProperty("categories").EnumerateArray().Select(f.StoredOrder));
         Assert.Equal("Admin", result.GetProperty("currentRole").GetString());
         Assert.NotEqual(before.GetProperty("orderRevision").GetString(), f.Order()); AssertUuid(f.Order());
         Assert.Equal(f.Order(), result.GetProperty("orderRevision").GetString()); Assert.Equal(header, f.Header());
@@ -82,6 +82,8 @@ public sealed partial class CategoryApiTests
             f.App.Database.Execute("UPDATE ledger_categories SET display_order=7");
         var expected = await f.Call("GET");
         var ids = expected.GetProperty("categories").EnumerateArray().Select(Id).ToArray();
+        if (positions == "ties")
+            Assert.Equal(ids.Order(StringComparer.Ordinal), ids);
         var revision = f.Order();
         // 無変更経路でSQL UPDATE自体を行わないことも確認する。
         f.App.Database.Execute("CREATE TRIGGER must_not_write_category BEFORE UPDATE ON ledger_categories BEGIN SELECT RAISE(ABORT,'unexpected_write'); END; " +
@@ -244,7 +246,7 @@ public sealed partial class CategoryApiTests
         Assert.Equal(add ? new[] { "C", "A", "B", "D" } : new[] { "C", "B" },
             rows.Select(row => row.GetProperty("name").GetString()));
         Assert.Equal(add ? new[] { 0, 1, 2, 3 } : new[] { 0, 2 },
-            rows.Select(row => row.GetProperty("displayOrder").GetInt32()));
+            rows.Select(f.StoredOrder));
         Assert.Equal(Revision(c), Revision(rows[0]));
         Assert.Equal(Revision(b), Revision(rows[add ? 2 : 1]));
     }

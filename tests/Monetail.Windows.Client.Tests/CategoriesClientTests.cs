@@ -15,8 +15,8 @@ namespace Monetail.Windows.Client.Tests;
 public sealed class CategoriesClientTests
 {
     private static readonly Guid Ledger = Guid.NewGuid();
-    private static readonly CategoryInfo Row = new(Guid.NewGuid(), "食費", IncomeExpenseKind.Expense, "ReducedFood", new(2026,4,1), new(2026,9,30), 7, Guid.NewGuid());
-    private static readonly CategoryInfo Expired = new(Guid.NewGuid(), "給与", IncomeExpenseKind.Income, "Exempt", null, new(2000,1,1), 7, Guid.NewGuid());
+    private static readonly CategoryInfo Row = new(Guid.NewGuid(), "食費", IncomeExpenseKind.Expense, "ReducedFood", new(2026,4,1), new(2026,9,30), Guid.NewGuid());
+    private static readonly CategoryInfo Expired = new(Guid.NewGuid(), "給与", IncomeExpenseKind.Income, "Exempt", null, new(2000,1,1), Guid.NewGuid());
     private static readonly CategoriesInfo State = new([Expired, Row], Guid.NewGuid(), LedgerRole.Admin);
     private static object Payload(CategoriesInfo? state = null, Guid? id = null)
     {
@@ -25,7 +25,7 @@ public sealed class CategoriesClientTests
     private static CategoryCreationDraft Draft() => new(new("　食費　", IncomeExpenseKind.Expense, "ReducedFood", new(2026,4,1), new(2026,9,30)));
 
     [Fact]
-    public async Task ListKeepsApiOrderExpiredRowsTiesAndGapsWithoutExtraGet()
+    public async Task ListKeepsApiOrderAndExpiredRowsWithoutExtraGet()
     {
         using var f = new Fixture(_ => Json(Payload())); var state = await f.Api.ListCategoriesAsync(Ledger);
         Assert.Equal(State.Categories, state.Categories); Assert.Equal(State.OrderRevision, state.OrderRevision); Assert.Equal(LedgerRole.Admin, state.CurrentRole);
@@ -256,7 +256,7 @@ public sealed class CategoriesClientTests
     [InlineData("id")] [InlineData("rowRevision")] [InlineData("orderRevision")] [InlineData("missingRevision")] [InlineData("role")] [InlineData("missingRole")]
     [InlineData("name")] [InlineData("longName")] [InlineData("income")] [InlineData("missingIncome")] [InlineData("tax")] [InlineData("missingTax")]
     [InlineData("numericIncome")] [InlineData("spacedIncome")] [InlineData("multipleIncome")] [InlineData("nullIncome")]
-    [InlineData("date")] [InlineData("reversed")] [InlineData("missingDate")] [InlineData("order")] [InlineData("fractionalOrder")] [InlineData("missingOrder")]
+    [InlineData("date")] [InlineData("reversed")] [InlineData("missingDate")]
     [InlineData("json")] [InlineData("array")]
     public async Task MalformedResponseNeverBecomesUsableState(string kind)
     {
@@ -287,9 +287,6 @@ public sealed class CategoriesClientTests
             case "date": rows[0]!["validFrom"] = "2026/04/01"; break;
             case "reversed": rows[0]!["validFrom"] = "2026-04-01"; break;
             case "missingDate": rows[0]!.AsObject().Remove("validTo"); break;
-            case "order": rows[0]!["displayOrder"] = -1; break;
-            case "fractionalOrder": rows[0]!["displayOrder"] = 1.5; break;
-            case "missingOrder": rows[0]!.AsObject().Remove("displayOrder"); break;
         }
         using var f = new Fixture(_ => new(HttpStatusCode.OK) { Content = new StringContent(kind == "json" ? "{" : kind == "array" ? "[]" : payload.ToJsonString(), Encoding.UTF8, "application/json") });
         await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ListCategoriesAsync(Ledger)); Assert.Single(f.Paths); Assert.NotNull(f.Store.Current);

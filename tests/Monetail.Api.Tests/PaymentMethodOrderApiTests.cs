@@ -29,10 +29,10 @@ public sealed partial class PaymentMethodApiTests
         var result = await Order(f, [PaymentId(second), PaymentId(first)]);
         var rows = result.GetProperty("paymentMethods").EnumerateArray().Where(r => r.GetProperty("ownerPersonId").GetString() == f.Owner).ToArray();
         Assert.Equal(new[] { PaymentId(second), PaymentId(first) }, rows.Select(PaymentId));
-        Assert.Equal(new[] { 0, 1 }, rows.Select(r => r.GetProperty("displayOrder").GetInt32()));
+        Assert.Equal(new[] { 0, 1 }, rows.Select(f.StoredOrder));
         Assert.Equal("2000-01-01", rows[1].GetProperty("validTo").GetString());
         Assert.NotEqual(before, f.OwnerVersion()); Assert.Equal(other, f.OwnerVersion(f.Other));
-        Assert.Equal(9, result.GetProperty("paymentMethods").EnumerateArray().Single(r => r.GetProperty("ownerPersonId").GetString() == f.Other).GetProperty("displayOrder").GetInt32());
+        Assert.Equal(9, f.StoredOrder(result.GetProperty("paymentMethods").EnumerateArray().Single(r => r.GetProperty("ownerPersonId").GetString() == f.Other)));
         Assert.Equal(personRevision, f.App.Database.Scalar($"SELECT revision FROM ledger_people WHERE id='{DbUuid(f.Owner)}'"));
         Assert.Equal(peopleOrder, f.App.Database.Scalar($"SELECT people_order_revision FROM ledgers WHERE id='{DbUuid(f.Ledger)}'"));
         Assert.Equal(personData, f.App.Database.Scalar("SELECT group_concat(revision || ':' || payment_order_revision) FROM ledger_people WHERE id='" + DbUuid(f.Other) + "'"));
@@ -66,6 +66,8 @@ public sealed partial class PaymentMethodApiTests
         var state = await f.Call("GET");
         var ids = state.GetProperty("paymentMethods").EnumerateArray().Select(PaymentId).ToArray();
         Assert.Equal(count, ids.Length);
+        if (ties)
+            Assert.Equal(ids.Order(StringComparer.Ordinal), ids);
         var before = f.Snapshot();
         var version = f.OwnerVersion();
 
@@ -239,7 +241,7 @@ public sealed partial class PaymentMethodApiTests
         var own = rows.Where(row => PaymentId(row) != otherId).ToArray();
         Assert.Equal(expected, own.Select(PaymentId));
         var positions = add ? new[] { 0, 1, 2, 3 } : orderFirst ? new[] { 0, 2 } : new[] { 1, 2 };
-        Assert.Equal(positions, own.Select(row => row.GetProperty("displayOrder").GetInt32()));
+        Assert.Equal(positions, own.Select(f.StoredOrder));
         foreach (var prior in new[] { first, second, third }.Where(row => add || PaymentId(row) != a))
             Assert.Equal(Revision(prior), Revision(own.Single(row => PaymentId(row) == PaymentId(prior))));
 
@@ -341,7 +343,7 @@ public sealed partial class PaymentMethodApiTests
         Assert.All(rows, row => { Assert.Equal(owner, row.GetProperty("ownerPersonId").GetString());
             Assert.False(string.IsNullOrWhiteSpace(row.GetProperty("name").GetString()));
             Assert.True(Guid.TryParse(Revision(row), out _));
-            Assert.True(row.GetProperty("displayOrder").GetInt32() >= 0);
+            Assert.False(row.TryGetProperty("displayOrder", out _));
             Assert.True(row.TryGetProperty("validFrom", out _)); Assert.True(row.TryGetProperty("validTo", out _)); });
     }
 }

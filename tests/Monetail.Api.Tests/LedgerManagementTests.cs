@@ -377,9 +377,30 @@ public sealed class LedgerManagementTests
         var expected = add ? new[] { c, a, b, added.GetProperty("personId").GetString()! } : orderFirst ? new[] { c, b } : new[] { b, c };
         Assert.Equal(expected, rows.Select(row => row.GetProperty("personId").GetString()));
         Assert.Equal(add ? new[] { 0, 1, 2, 3 } : orderFirst ? new[] { 0, 2 } : new[] { 1, 2 },
-            rows.Select(row => row.GetProperty("displayOrder").GetInt32()));
+            rows.Select(row => StoredPersonOrder(app, id, row)));
         Assert.Equal(Revision(second), Revision(rows.Single(row => row.GetProperty("personId").GetString() == b)));
         Assert.Equal(Revision(third), Revision(rows.Single(row => row.GetProperty("personId").GetString() == c)));
+    }
+
+    [Fact]
+    public async Task PeopleWithTheSameStoredOrderUseIdOrderWithoutRenumberingOnSave()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var client = await LoginAsync(app);
+        var ledger = await LedgerAsync(client);
+        var path = $"/ledgers/{ledger}/people";
+        await PersonAsync(client, ledger, "乙");
+        await PersonAsync(client, ledger, "甲");
+        app.Database.Execute($"UPDATE ledger_people SET display_order=7 WHERE ledger_id='{DbUuid(ledger)}'");
+        var current = await Call(client, "GET", path);
+        var ids = current.GetProperty("people").EnumerateArray().Select(row => row.GetProperty("personId").GetString()!).ToArray();
+        Assert.Equal(2, ids.Length);
+        Assert.Equal(ids.Order(StringComparer.Ordinal), ids);
+
+        var before = app.Database.Snapshot(app.Database.Tables());
+        var saved = await Call(client, "PUT", path + "/order", new { revision = current.GetProperty("orderRevision").GetString(), personIds = ids });
+        Assert.Equal(current.GetRawText(), saved.GetRawText());
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 
     [Fact]
@@ -404,7 +425,7 @@ public sealed class LedgerManagementTests
         var revision = current.GetProperty("orderRevision").GetString();
         var ids = new[] { first.GetProperty("personId").GetString(), last.GetProperty("personId").GetString() };
         Assert.Equal(2, current.GetProperty("people").GetArrayLength());
-        Assert.Equal(2, current.GetProperty("people")[1].GetProperty("displayOrder").GetInt32());
+        Assert.Equal(2, StoredPersonOrder(app, id, current.GetProperty("people")[1]));
         Assert.NotEqual(beforeDelete.GetProperty("orderRevision").GetString(), revision);
 
         var snapshot = app.Database.Snapshot(app.Database.Tables());
@@ -1179,6 +1200,9 @@ public sealed class LedgerManagementTests
         Assert.DoesNotContain(token, problem.GetRawText());
     }
 
+    private static int StoredPersonOrder(LoginTestApp app, string ledger, JsonElement row) => checked((int)Assert.IsType<long>(
+        app.Database.Scalar($"SELECT display_order FROM ledger_people WHERE ledger_id='{DbUuid(ledger)}' AND id='{DbUuid(row.GetProperty("personId").GetString()!)}'")));
+
     private static string Revision(JsonElement value) => value.GetProperty("revision").GetString()!;
     private static JsonElement Member(JsonElement value, string id) => value.GetProperty("members").EnumerateArray().Single(row => row.GetProperty("accountId").GetString() == id.ToLowerInvariant());
     private static string InviteToken(JsonElement value) => new Uri(value.GetProperty("url").GetString()!).Fragment["#token=".Length..];
@@ -1204,6 +1228,7 @@ public sealed class LedgerManagementTests
         var text = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == expected, $"{method} {path}: expected {expected}, got {response.StatusCode}: {text}");
         using var json = JsonDocument.Parse(text);
+        MasterOrderAssertions.AssertWireContract(path, response.IsSuccessStatusCode, json.RootElement);
         MasterConflictAssertions.AssertMediaIfMasterConflict(response, json.RootElement);
         if (expected == HttpStatusCode.NotFound) NotFoundAssertions.AssertResponse(response, json.RootElement);
         if (expected == HttpStatusCode.Forbidden) ForbiddenAssertions.AssertResponse(response, json.RootElement);

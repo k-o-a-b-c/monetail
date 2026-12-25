@@ -548,7 +548,7 @@ public partial class App
             if (PeopleHandler is not null && path.Contains("/people", StringComparison.Ordinal))
                 return await PeopleHandler(request, token);
             if (path.EndsWith("/people", StringComparison.Ordinal)) return Json(new PeopleInfo(
-                [new(ledger.MyPersonId ?? person, "父", null, null, 0, Guid.NewGuid())], ledger.MyPersonId, ledger.Role, Guid.NewGuid()));
+                [new(ledger.MyPersonId ?? person, "父", null, null, Guid.NewGuid())], ledger.MyPersonId, ledger.Role, Guid.NewGuid()));
             throw new InvalidOperationException("想定しない合成API要求: " + path);
         }
 

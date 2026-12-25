@@ -14,8 +14,23 @@ namespace Monetail.Windows.Client.Tests;
 public sealed class PeopleClientTests
 {
     private static readonly Guid LedgerId = Guid.NewGuid();
-    private static readonly PersonInfo Person = new(Guid.NewGuid(), "本人", new(2026, 4, 1), null, 0, Guid.NewGuid());
+    private static readonly PersonInfo Person = new(Guid.NewGuid(), "本人", new(2026, 4, 1), null, Guid.NewGuid());
     private static readonly PeopleInfo People = new([Person], Person.PersonId, LedgerRole.Admin, Guid.NewGuid());
+
+    [Fact]
+    public async Task ListKeepsReceivedOrderWithoutRankingRowsOrMovingActor()
+    {
+        var a = Person with { PersonId = Guid.Parse("00000000-0000-0000-0000-000000000001"), Name = "A" };
+        var b = Person with { PersonId = Guid.Parse("00000000-0000-0000-0000-000000000002"), Name = "B" };
+        var c = Person with { PersonId = Guid.Parse("00000000-0000-0000-0000-000000000003"), Name = "C" };
+        var response = People with { People = [c, a, b], MyPersonId = b.PersonId };
+        using var fixture = new Fixture(_ => Json(response));
+
+        var result = await fixture.Api.ListPeopleAsync(LedgerId);
+        Assert.Equal(response.People, result.People);
+        Assert.Same(result, fixture.Api.CachedPeople(LedgerId));
+        Assert.Single(fixture.Paths);
+    }
 
     [Fact]
     public async Task CreateRetryKeepsNormalizedInputAndRequestIdWithoutFetchingAgain()
@@ -195,12 +210,11 @@ public sealed class PeopleClientTests
     [InlineData("duplicate")]
     [InlineData("missingSelf")]
     [InlineData("date")]
-    [InlineData("order")]
     [InlineData("revision")]
     public async Task MalformedSuccessDoesNotBecomeAnEmptyOrUsableList(string kind)
     {
         var row = new { personId = Person.PersonId, name = Person.Name, validFrom = kind == "date" ? "2026-02-30" : "2026-04-01",
-            validTo = (string?)null, displayOrder = kind == "order" ? (object)"0" : 0,
+            validTo = (string?)null,
             revision = kind == "revision" ? Guid.Empty : Person.Revision };
         using var fixture = new Fixture(_ => Json(new { people = kind == "duplicate" ? new[] { row, row } : new[] { row },
             myPersonId = kind == "missingSelf" ? Guid.NewGuid() : Person.PersonId, currentRole = "Admin", orderRevision = Guid.NewGuid() }));
@@ -474,7 +488,7 @@ public sealed class PeopleClientTests
     [InlineData(false)] [InlineData(true)]
     public async Task OrderUsesReturnedArrayIncludingAddedAndRemovedRowsWithoutAssumingActor(bool empty)
     {
-        var latest = new PeopleOrderInfo(empty ? [] : [Person with { PersonId = Guid.NewGuid(), DisplayOrder = 8 }, Person with { DisplayOrder = 8 }], Guid.NewGuid());
+        var latest = new PeopleOrderInfo(empty ? [] : [Person with { PersonId = Guid.NewGuid() }, Person], Guid.NewGuid());
         using var f = new Fixture(_ => RecordRevisionResponse.Row(new { latest.People, latest.OrderRevision, extra = new { name = "拡張" } }));
         var error = await Assert.ThrowsAsync<PeopleRequestException>(() => Act(f, "order"));
         Assert.Equal(latest.People, error.LatestOrder!.People);

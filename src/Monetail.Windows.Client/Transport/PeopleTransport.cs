@@ -8,7 +8,7 @@ using System.Text.Json;
 
 namespace Monetail.Windows.Client.Transport;
 
-public sealed record PersonInfo(Guid PersonId, string Name, DateOnly? ValidFrom, DateOnly? ValidTo, int DisplayOrder, Guid Revision);
+public sealed record PersonInfo(Guid PersonId, string Name, DateOnly? ValidFrom, DateOnly? ValidTo, Guid Revision);
 public sealed record PeopleOrderInfo(PersonInfo[] People, Guid OrderRevision)
 {
     public PeopleInfo ApplyTo(PeopleInfo current) => current with { People = People, OrderRevision = OrderRevision };
@@ -107,8 +107,7 @@ public sealed partial class MonetailApiClient
         if (!TryReadEnum<LedgerRole>(String(json, "currentRole"), out var currentRole) || !json.TryGetProperty("myPersonId", out var mine))
             throw new ApiConnectionException();
         Guid? myId = mine.ValueKind == JsonValueKind.Null ? null : ReadUuid(mine);
-        if (order.People.Select(row => row.DisplayOrder).Distinct().Count() != order.People.Length ||
-            myId is not null && !order.People.Any(row => row.PersonId == myId))
+        if (myId is not null && !order.People.Any(row => row.PersonId == myId))
             throw new ApiConnectionException();
         return new(order.People, myId, currentRole, order.OrderRevision);
     }
@@ -116,12 +115,12 @@ public sealed partial class MonetailApiClient
     private static PersonInfo ReadPerson(JsonElement json)
     {
         if (json.ValueKind != JsonValueKind.Object || String(json, "name") is not { Length: > 0 and <= 100 } name ||
-            string.IsNullOrWhiteSpace(name) || !json.TryGetProperty("displayOrder", out var order) ||
-            order.ValueKind != JsonValueKind.Number || !order.TryGetInt32(out var position) || position < 0) throw new ApiConnectionException();
+            string.IsNullOrWhiteSpace(name))
+            throw new ApiConnectionException();
         var from = ReadPersonDate(json, "validFrom");
         var to = ReadPersonDate(json, "validTo");
         if (from > to) throw new ApiConnectionException();
-        return new(ReadUuidProperty(json, "personId"), name, from, to, position, ReadUuidProperty(json, "revision"));
+        return new(ReadUuidProperty(json, "personId"), name, from, to, ReadUuidProperty(json, "revision"));
     }
 
     private static Guid ReadUuidProperty(JsonElement json, string field) =>
