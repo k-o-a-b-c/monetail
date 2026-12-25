@@ -575,10 +575,64 @@ public partial class DesktopOAuthTests
         await wire.WriteAsync(Encoding.ASCII.GetBytes(partial), timeout.Token);
         await wire.WriteAsync(Compress("{}"u8.ToArray()).AsMemory(0, 6), timeout.Token);
         socket.Client.Shutdown(SocketShutdown.Send);
-        using var reader = new StreamReader(wire);
-        var status = await reader.ReadLineAsync(timeout.Token);
-        Assert.True(status is null || status.StartsWith("HTTP/1.1 400 ", StringComparison.Ordinal), status);
+        Assert.True(await ClosedOrBadRequestAsync(wire, timeout.Token), "応答なしの切断または400を期待します。");
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+    }
+
+    private static async Task<bool> ClosedOrBadRequestAsync(Stream wire, CancellationToken token)
+    {
+        // 応答なしの切断はEOFか接続リセット。1バイトでも届いた後の読取失敗は許容しない。
+        var first = new byte[1];
+        try
+        {
+            if (await wire.ReadAsync(first.AsMemory(), token) == 0)
+                return true;
+        }
+        catch (IOException error) when (!token.IsCancellationRequested &&
+            error.InnerException is SocketException { SocketErrorCode: SocketError.ConnectionReset })
+        {
+            return true;
+        }
+        using var reader = new StreamReader(wire, Encoding.ASCII, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+        var status = (char)first[0] + await reader.ReadLineAsync(token);
+        return status.StartsWith("HTTP/1.1 400 ", StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("HTTP/1.1 400 Bad Request\r\n", true)]
+    [InlineData("HTTP/1.1 200 OK\r\n", false)]
+    public async Task PeerCloseAcceptsOnlyNoResponseOrBadRequest(string response, bool expected)
+    {
+        using var stream = new MemoryStream(Encoding.ASCII.GetBytes(response));
+        Assert.Equal(expected, await ClosedOrBadRequestAsync(stream, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task OnlyPeerResetBeforeAnyResponseByteCountsAsClosed()
+    {
+        static IOException Failure(SocketError code) => new("模擬受信障害", new SocketException((int)code));
+        using var empty = new InterruptedResponse([], Failure(SocketError.ConnectionReset));
+        Assert.True(await ClosedOrBadRequestAsync(empty, CancellationToken.None));
+        foreach (byte prefix in new byte[] { (byte)'H', 0xE3 })
+        {
+            using var partial = new InterruptedResponse([prefix], Failure(SocketError.ConnectionReset));
+            await Assert.ThrowsAsync<IOException>(() => ClosedOrBadRequestAsync(partial, CancellationToken.None));
+        }
+        using var other = new InterruptedResponse([], Failure(SocketError.ConnectionAborted));
+        await Assert.ThrowsAsync<IOException>(() => ClosedOrBadRequestAsync(other, CancellationToken.None));
+        using var expired = new CancellationTokenSource();
+        expired.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ClosedOrBadRequestAsync(empty, expired.Token));
+    }
+
+    private sealed class InterruptedResponse(byte[] prefix, Exception error) : MemoryStream(prefix)
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Position == Length ? ValueTask.FromException<int>(error) : base.ReadAsync(buffer, cancellationToken);
+        }
     }
 
     private static async Task<HttpResponseMessage> SendBodyCodingAsync(HttpClient client, HttpMethod method, string path, string? accept,
