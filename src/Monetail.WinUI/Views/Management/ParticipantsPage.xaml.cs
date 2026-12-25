@@ -19,6 +19,7 @@ public sealed partial class ParticipantsPage : Page, IManagementFeature
         base.OnNavigatedTo(args);
         ViewModel = (ParticipantsManagementViewModel)args.Parameter;
         ViewModel.EditorRequested += OpenEditorAsync;
+        ViewModel.IssuedUrlRequested += ShowIssuedUrlAsync;
         reads = CancellationTokenSource.CreateLinkedTokenSource(ViewModel.Context.Token);
         Bindings.Update();
     }
@@ -100,8 +101,11 @@ public sealed partial class ParticipantsPage : Page, IManagementFeature
             participant.Release();
         else if (closing is InvitationCancellationDialog invitation)
             invitation.Release();
-        else
-            closing?.Hide();
+        else if (closing is not null)
+        {
+            closing.Content = null;
+            closing.Hide();
+        }
     }
 
     public void SuspendForAuthentication()
@@ -114,6 +118,8 @@ public sealed partial class ParticipantsPage : Page, IManagementFeature
             ReleaseDialog();
             ViewModel.CloseCancellation();
         }
+        else
+            ReleaseDialog();
     }
 
     public async Task ResumeAsync(CancellationToken token, Action reveal)
@@ -147,20 +153,101 @@ public sealed partial class ParticipantsPage : Page, IManagementFeature
             await ViewModel.ExcludeCommand.ExecuteAsync(member);
     }
 
-    private void CopyInvitation(object sender, RoutedEventArgs args)
+    private async void ConfirmReissue(object sender, RoutedEventArgs args)
     {
-        if (sender is not Button { Tag: LedgerInvitationInfo invitation } || !ViewModel.CanCopy(invitation))
+        if (HasDialog || !ViewModel.CanReissueSelected || ViewModel.SelectedInvitation is not { } row)
             return;
+        var api = ViewModel.Context.Api;
+        var version = api.AdminAccessVersion(ViewModel.Context.LedgerId);
+        var confirmation = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Name = "InvitationReissueDialog",
+            Title = "招待の再発行",
+            Content = $"有効期限が{row.Expires}の招待を再発行しますか。元のリンクは無効になります。",
+            PrimaryButtonText = "再発行する",
+            CloseButtonText = "キャンセル",
+            DefaultButton = ContentDialogButton.Close
+        };
+        dialog = confirmation;
         try
         {
-            var data = new DataPackage();
-            data.SetText(invitation.Url);
-            Clipboard.SetContent(data);
-            ViewModel.Copied(true);
+            using var cancellation = ViewModel.Context.Token.Register(confirmation.Hide);
+            if (await confirmation.ShowAsync() != ContentDialogResult.Primary || !ReferenceEquals(dialog, confirmation))
+                return;
         }
-        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException)
+        finally
         {
-            ViewModel.Copied(false);
+            if (ReferenceEquals(dialog, confirmation))
+                dialog = null;
+        }
+        if (ReferenceEquals(ViewModel.Context.Api, api) && version is not null &&
+            api.AdminAccessVersion(ViewModel.Context.LedgerId) == version)
+            await ViewModel.ReissueAsync(row.Invitation);
+    }
+
+    private async Task ShowIssuedUrlAsync(string url, Func<bool> current)
+    {
+        if (HasDialog || !current())
+            return;
+        var result = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Name = "InvitationUrlDialog",
+            Title = "招待リンク",
+            Content = url,
+            PrimaryButtonText = "コピー",
+            CloseButtonText = "閉じる",
+            DefaultButton = ContentDialogButton.Close
+        };
+        dialog = result;
+        result.PrimaryButtonClick += Copy;
+        ViewModel.Context.PropertyChanged += CheckAccess;
+        try
+        {
+            using var cancellation = ViewModel.Context.Token.Register(Dismiss);
+            await result.ShowAsync();
+        }
+        finally
+        {
+            ViewModel.Context.PropertyChanged -= CheckAccess;
+            result.PrimaryButtonClick -= Copy;
+            result.Content = null;
+            if (ReferenceEquals(dialog, result))
+                dialog = null;
+        }
+
+        void CheckAccess(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+        {
+            if (!current())
+                Dismiss();
+        }
+
+        void Dismiss()
+        {
+            result.Content = null;
+            result.Hide();
+        }
+
+        void Copy(ContentDialog sender, ContentDialogButtonClickEventArgs args)
+        {
+            args.Cancel = true;
+            if (!ReferenceEquals(dialog, result) || !current() || result.Content is not string link)
+            {
+                Dismiss();
+                return;
+            }
+            try
+            {
+                var data = new DataPackage();
+                data.SetText(link);
+                Clipboard.SetContent(data);
+                ViewModel.Copied(true);
+            }
+            catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException)
+            {
+                ViewModel.Copied(false);
+            }
         }
     }
 
@@ -176,6 +263,7 @@ public sealed partial class ParticipantsPage : Page, IManagementFeature
         reads = null;
         ReleaseDialog();
         ViewModel.EditorRequested -= OpenEditorAsync;
+        ViewModel.IssuedUrlRequested -= ShowIssuedUrlAsync;
         ViewModel.Leave();
         ReturnRequested = null;
         Bindings.StopTracking();

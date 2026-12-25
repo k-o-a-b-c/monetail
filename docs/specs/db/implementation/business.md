@@ -6,7 +6,7 @@
 
 - [家計簿DB](../features/ledgers.md)・[参加者DB](../features/members.md)：現行LedgerModelでは `ledger_navigation.last_opened_ledger_id` が必須で、`order_revision` と `ledger_members.display_order` の明示マッピングがない。確定済みのNULL許容、管理行の必要時初期化、参加0件時の保持、順位値、一覧順序版の原子的な更新、家計簿削除時の最終選択NULL化を実装する。既存LedgerNavigationTestsの作成時選択更新等の期待値を確定APIに整合させる。APIの差分と検証条件は[家計簿API実装台帳](../../api/implementation/ledger-management.md#家計簿apiの未対応差分)を参照する。
 - [人物DB](../features/persons.md)：現行LedgerModelの人物表には表示順の非負CHECKがなく、その構成を維持する。C#の採番時に上限を確認し、上限時の書込拒否・ロールバックを検証する。[API実装台帳](../../api/implementation/masters.md)を参照する。人物・参加者の複合FK、一意性、NULL許容、参照中削除制限と版の独立性を維持する。
-- 家計簿招待のハッシュ保存差分は[ハッシュの保存形式](#ハッシュの保存形式)を参照する。上記は現行EFマッピング・既存仕様・API実装台帳の静的照合であり、生成スキーマ・実行テストは未実施。
+- 家計簿・参加者の未対応差分は上記のとおり。家計簿招待は[ハッシュの保存形式](#ハッシュの保存形式)に対応。
 
 ## 科目・支払方法・共通税率
 
@@ -60,8 +60,7 @@
 ## ハッシュの保存形式
 
 - 工程1-B3で、[業務再送記録](../features/operations.md)の `operation_requests.request_hash` をSHA-256の32バイトBLOBに変更した。バイト列の値で照合し、EF経由と無変更時の条件付きINSERTで同じバイナリ値を保存する。[検証](https://github.com/k-o-a-b-c/monetail/blob/9c038730291e5d946b5fe93ad518c5190c7ae143/tests/README.md#db保存形式の標準化工程1-b3)
-- [家計簿招待DB](../features/invitations.md)の `ledger_invitations.token_hash` も同じ形式に従う。現行LedgerModelは平文 `token` の一意索引を使用しているため、BLOBハッシュへの変更、発行時のみURL返却、照合・再送・再発行の整合を確認する。API・Client側の差分は[招待トークンの保存保護](../../api/implementation/ledger-management.md#家計簿招待トークンの保存保護dec-426432)を参照する。関連実装の全経路・実DB検証は未実施。
-- 初期化・構造検証・関連テストを新しい物理仕様に整合させる。正式リリース前のMigrationや既存DBの自動変換は行わない。
+- [家計簿招待DB](../features/invitations.md)は `token_hash BLOB NOT NULL` と一意索引を使用し、平文列を持たない。ログや成功記録から招待URLを復元しない。新規DBにはEFモデルを適用し、旧 `token` スキーマに対するMigration・初期化時の自動変換・削除は行わない。APIとWindows側は[招待トークンの保存保護](../../api/implementation/ledger-management.md#家計簿招待トークンの保存保護dec-426432)を参照。
 
 ## 主キー・外部キーの列名
 
