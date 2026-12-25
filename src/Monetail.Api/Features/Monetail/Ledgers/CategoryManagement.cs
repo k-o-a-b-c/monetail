@@ -68,17 +68,23 @@ public sealed partial class LedgerManagementService
     public Task<object> UpdateCategoryAsync(Guid id, Guid key, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, CategoryAdmin, async _ =>
         {
+            var patch = new MasterPatchInput(input);
+            var requestedName = patch.Name is null ? null : CategoryName(patch.Name);
+            var requestedTax = input.Has("taxCategoryCode") ? CategoryTax(input.Text("taxCategoryCode")) : null;
+            IncomeExpenseKind? requestedIncome = input.Has("incomeExpense") ? CategoryIncome(input.Text("incomeExpense")) : null;
+            Period(patch.ValidFrom, patch.ValidTo);
+
             var row = await CategoryRowAsync(id, key, token);
-            var revision = input.Uuid("revision");
-            if (row.Revision != revision) throw Conflict(Category(row));
-            var name = input.Has("name") ? CategoryName(input.Text("name")) : row.Name;
-            var tax = input.Has("taxCategoryCode") ? CategoryTax(input.Text("taxCategoryCode")) : row.TaxCategoryCode;
-            var income = input.Has("incomeExpense") ? CategoryIncome(input.Text("incomeExpense")) : row.IncomeExpense;
+            if (row.Revision != patch.Revision)
+                throw Conflict(Category(row));
+
+            var name = requestedName ?? row.Name;
+            var tax = requestedTax ?? row.TaxCategoryCode;
+            var income = requestedIncome ?? row.IncomeExpense;
             if (income != row.IncomeExpense && await context.Set<global::Monetail.Api.Features.Monetail.Receipts.LedgerReceiptGroup>()
                 .AnyAsync(group => group.LedgerId == id && group.CategoryId == key, token))
                 throw new LedgerApiFault(409, "category_income_expense_conflict", "使用済み科目の収支区分は変更できません。", "incomeExpense");
-            var from = input.Has("validFrom") ? input.Date("validFrom") : row.ValidFrom;
-            var to = input.Has("validTo") ? input.Date("validTo") : row.ValidTo;
+            var (from, to) = patch.MergePeriod(row.ValidFrom, row.ValidTo);
             Period(from, to);
             var invalidField = await FindCategoryPeriodViolationAsync(id, key, from, to, token);
             if (invalidField is not null)
@@ -89,7 +95,7 @@ public sealed partial class LedgerManagementService
                 await RequireMemberAsync(id, actor, CategoryAdmin, token);
                 try
                 {
-                    var count = await context.Set<LedgerCategory>().Where(p => p.LedgerId == id && p.Id == key && p.Revision == revision)
+                    var count = await context.Set<LedgerCategory>().Where(p => p.LedgerId == id && p.Id == key && p.Revision == patch.Revision)
                         .ExecuteUpdateAsync(set => set.SetProperty(p => p.Name, name).SetProperty(p => p.TaxCategoryCode, tax)
                             .SetProperty(p => p.IncomeExpense, income).SetProperty(p => p.ValidFrom, from)
                             .SetProperty(p => p.ValidTo, to).SetProperty(p => p.Revision, Version()), token);
