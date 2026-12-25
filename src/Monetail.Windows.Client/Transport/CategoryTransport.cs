@@ -111,7 +111,7 @@ public sealed partial class MonetailApiClient
     }
     private static CategoryRequestException ReadCategoryFailure(HttpStatusCode status, byte[] bytes)
     {
-        if (status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests)
+        if (status is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
         {
             var error = ReadPeopleFailure(status, bytes);
             return new(status, error.Code, error.Field, permissions: error.Permissions);

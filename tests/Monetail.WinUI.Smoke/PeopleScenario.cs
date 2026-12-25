@@ -355,7 +355,8 @@ public partial class App
         private static DateOnly? Date(JsonElement input, string name) => input.GetProperty(name).ValueKind == JsonValueKind.Null ? null :
             DateOnly.ParseExact(input.GetProperty(name).GetString()!, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
         private static HttpResponseMessage Denied(HttpStatusCode status, string? role, Guid? person) =>
-            Json(new { code = "forbidden", permissions = new { currentRole = role, myPersonId = person } }, status);
+            status == HttpStatusCode.NotFound ? NotFoundProblem() :
+                Json(new { code = "forbidden", permissions = new { currentRole = role, myPersonId = person } }, status);
         private static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value, options: BusinessJson) };
     }
 }

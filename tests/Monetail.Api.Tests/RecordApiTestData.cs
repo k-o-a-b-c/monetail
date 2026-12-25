@@ -60,14 +60,19 @@ internal static class RecordApiTestData
     internal static async Task<JsonObject> TransferSuggestions(RecordApiFixture f, string? query = null, int status = 200, HttpClient? client = null, string? ledger = null)
     {
         using var response = await (client ?? f.Client).GetAsync($"/ledgers/{D(ledger ?? f.Ledger)}/transfers/suggestions" + (query is null ? "" : "?" + query));
-        var body = await response.Content.ReadAsStringAsync(); Assert.True((int)response.StatusCode == status, $"Expected {status}, got {(int)response.StatusCode}: {body}"); return JsonNode.Parse(body)!.AsObject();
+        var body = await response.Content.ReadAsStringAsync(); Assert.True((int)response.StatusCode == status, $"Expected {status}, got {(int)response.StatusCode}: {body}");
+        var result = JsonNode.Parse(body)!.AsObject();
+        if (status == 404) NotFoundAssertions.AssertResponse(response, result);
+        return result;
     }
 
     internal static async Task<JsonObject> HistoryGet(RecordApiFixture f, string operation, string query, int status = 200, HttpClient? client = null)
     {
         using var response = await (client ?? f.Client).GetAsync($"/ledgers/{D(f.Ledger)}/receipts/{operation}?{query}");
         var text = await response.Content.ReadAsStringAsync(); Assert.True((int)response.StatusCode == status, $"Expected {status}, got {(int)response.StatusCode}: {text}");
-        return JsonNode.Parse(text)!.AsObject();
+        var result = JsonNode.Parse(text)!.AsObject();
+        if (status == 404) NotFoundAssertions.AssertResponse(response, result);
+        return result;
     }
 
     internal static string[] Names(JsonObject result) => result["suggestions"]!.AsArray().Select(p => p!.GetValue<string>()).ToArray();
@@ -129,7 +134,9 @@ internal static class RecordApiTestData
     {
         using var response = await client.GetAsync(path); var body = await response.Content.ReadAsStringAsync();
         Assert.True((int)response.StatusCode == status, $"Expected {status}, got {(int)response.StatusCode}: {body}");
-        return JsonNode.Parse(body)!.AsObject();
+        var result = JsonNode.Parse(body)!.AsObject();
+        if (status == 404) NotFoundAssertions.AssertResponse(response, result);
+        return result;
     }
 
     internal static string[] SeedTransferList(RecordApiFixture f, int count, string? from = null, string? to = null,
@@ -200,7 +207,9 @@ internal static class RecordApiTestData
     {
         using var response = await (client ?? f.Client).GetAsync(f.Root + "?" + query);
         var text = await response.Content.ReadAsStringAsync(); Assert.True((int)response.StatusCode == status, $"Expected {status}, got {(int)response.StatusCode}: {text}");
-        return JsonNode.Parse(text)!.AsObject();
+        var result = JsonNode.Parse(text)!.AsObject();
+        if (status == 404) NotFoundAssertions.AssertResponse(response, result);
+        return result;
     }
 
     internal sealed class TransferListCommandCapture : DbCommandInterceptor

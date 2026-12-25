@@ -29,7 +29,7 @@ public sealed partial class TransferListApiTests
     {
         await using var f = await RecordApiFixture.Create(); SeedTransferList(f, 1); var before = f.Snapshot();
         var error = await TransferPage(f, "month=all&focusTransferId=" + Guid.NewGuid().ToString("D"), 404);
-        Keys(error, "code", "message", "field", "latest", "permissions"); Assert.Equal("not_found", error["code"]!.GetValue<string>());
+        NotFoundAssertions.AssertBody(error);
         Assert.Null(error["latest"]); Assert.Equal(before, f.Snapshot());
     }
     [Theory]
@@ -80,7 +80,7 @@ public sealed partial class TransferListApiTests
         if (kind == "deleted") f.App.Database.Execute($"DELETE FROM ledger_transfers WHERE id='{DbUuid(id)}'");
         var before = f.Snapshot(); var denied = await TransferPage(f, query + "&focusTransferId=" + D(id), 404);
         var missing = await TransferPage(f, query + "&focusTransferId=" + Guid.NewGuid().ToString("D"), 404);
-        Assert.Equal("not_found", denied["code"]!.GetValue<string>()); Assert.Equal(missing.ToJsonString(), denied.ToJsonString());
+        NotFoundAssertions.AssertBody(denied); Assert.Equal(missing.ToJsonString(), denied.ToJsonString());
         Assert.False(denied.ContainsKey("transfers")); Assert.Null(denied["latest"]); Assert.Equal(before, f.Snapshot());
     }
 

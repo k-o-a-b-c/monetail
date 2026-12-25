@@ -38,8 +38,7 @@ public sealed partial class ReceiptListApiTests
         SeedList(f, 1);
         var before = f.Snapshot();
         var error = await ListPage(f, "month=all&focusReceiptId=" + Guid.NewGuid().ToString("D"), 404);
-        Keys(error, "code", "message", "field", "latest", "permissions");
-        Assert.Equal("not_found", error["code"]!.GetValue<string>());
+        NotFoundAssertions.AssertBody(error);
         Assert.Null(error["latest"]);
         Assert.Equal(before, f.Snapshot());
     }
@@ -138,7 +137,7 @@ public sealed partial class ReceiptListApiTests
         var before = f.Snapshot();
         var denied = await ListPage(f, query + "&focusReceiptId=" + D(id), 404);
         var missing = await ListPage(f, query + "&focusReceiptId=" + Guid.NewGuid().ToString("D"), 404);
-        Assert.Equal("not_found", denied["code"]!.GetValue<string>());
+        NotFoundAssertions.AssertBody(denied);
         Assert.Equal(missing.ToJsonString(), denied.ToJsonString());
         Assert.False(denied.ContainsKey("receipts"));
         Assert.Null(denied["latest"]);

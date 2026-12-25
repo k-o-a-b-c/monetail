@@ -30,10 +30,7 @@ public partial class App
                 if (Guid.Parse(focus) == missing)
                 {
                     reads.Add(-1);
-                    return Task.FromResult(PaymentServer.Json(new
-                    {
-                        code = "not_found"
-                    }, HttpStatusCode.NotFound));
+                    return Task.FromResult(NotFoundProblem());
                 }
                 offset = int.Parse(Guid.Parse(focus).ToString("N"), NumberStyles.HexNumber, CultureInfo.InvariantCulture) - 1;
             }

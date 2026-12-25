@@ -28,7 +28,7 @@ public static class LedgerEndpoints
             return opened.Status switch
             {
                 LedgerOpenStatus.Opened => Results.Ok(opened.Response),
-                LedgerOpenStatus.NotFound => BusinessErrors.LedgerNotFound(),
+                LedgerOpenStatus.NotFound => BusinessErrors.NotFound(),
                 _ => Results.Unauthorized()
             };
         }).WithMetadata(new BusinessBodyPolicy(BusinessBody.NoRequest)).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
@@ -46,7 +46,7 @@ public static class LedgerEndpoints
                 LedgerCreationStatus.Created => Results.Created($"/ledgers/{result.Response!.LedgerId}", result.Response),
                 LedgerCreationStatus.Replayed => Results.Ok(result.Response),
                 LedgerCreationStatus.Conflict => BusinessErrors.RequestConflict(),
-                LedgerCreationStatus.NotFound => BusinessErrors.LedgerNotFound(),
+                LedgerCreationStatus.NotFound => BusinessErrors.NotFound(),
                 _ => Results.Unauthorized()
             };
         }).RequireRateLimiting(LedgerRateLimits.WritePolicy);
@@ -64,7 +64,7 @@ public static class LedgerEndpoints
             var key = id;
             var row = await service.VisibleLedgers(current, key).SingleOrDefaultAsync(http.RequestAborted);
             if (!await sessions.IsCurrentAsync(current, http.RequestAborted)) return Results.Unauthorized();
-            return row is null ? BusinessErrors.LedgerNotFound() : Results.Ok(row);
+            return row is null ? BusinessErrors.NotFound() : Results.Ok(row);
         }).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
     }
 

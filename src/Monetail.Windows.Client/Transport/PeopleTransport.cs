@@ -94,7 +94,7 @@ public sealed partial class MonetailApiClient
     {
         // 回数制限や共通の権限拒否は、業務エラー本文がなくても区別する。
         if (status == HttpStatusCode.TooManyRequests) return new(status, null, null);
-        if (status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
+        if (status is HttpStatusCode.Forbidden)
         {
             if (bytes.Length == 0) return new(status, null, null);
             using var failure = Parse(bytes);

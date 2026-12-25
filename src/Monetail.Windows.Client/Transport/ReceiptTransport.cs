@@ -91,7 +91,7 @@ public sealed partial class MonetailApiClient
     }
     private static ReceiptRequestException ReadReceiptFailure(HttpStatusCode status, byte[] bytes)
     {
-        if (status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
+        if (status is HttpStatusCode.Forbidden)
         {
             var error = ReadPeopleFailure(status, bytes);
             return new(status, error.Code, error.Field, error.Permissions);

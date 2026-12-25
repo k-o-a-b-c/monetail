@@ -66,7 +66,7 @@ public sealed partial class MonetailApiClient
         var bytes = await ReadBoundedAsync(response.Content, token);
         if (ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers, method, acceptsMasterField: method == HttpMethod.Put ? request.HasMasterField : null) is { } problem)
             return new ReceiptRequestException(response.StatusCode, problem.Code, problem.Field);
-        if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests)
+        if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
             return ReadReceiptFailure(response.StatusCode, bytes);
         throw new ApiConnectionException();
     }

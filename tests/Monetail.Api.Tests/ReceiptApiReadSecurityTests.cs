@@ -27,6 +27,7 @@ public sealed partial class ReceiptWriteApiTests
         mutation.Armed = true; var before = f.Snapshot();
         using var response = conflict ? await client.PutBusinessAsync(f.Root + "/" + id, input) : await client.GetAsync(f.Root + "/" + id);
         Assert.Equal(expected, (int)response.StatusCode); Assert.False(mutation.Armed);
+        if (expected == 404) await NotFoundAssertions.AssertResponseAsync(response);
         var text = await response.Content.ReadAsStringAsync(); Assert.DoesNotContain("\"receiptId\"", text);
         Assert.Equal(before, f.Snapshot());
     }

@@ -133,6 +133,8 @@ public sealed partial class TransferCreateApiTests
         var body = await response.Content.ReadAsStringAsync();
         Assert.True((int)response.StatusCode == status, body);
         Assert.Null(response.Headers.Location);
-        return JsonNode.Parse(body)!.AsObject();
+        var result = JsonNode.Parse(body)!.AsObject();
+        if (status == 404) NotFoundAssertions.AssertResponse(response, result);
+        return result;
     }
 }

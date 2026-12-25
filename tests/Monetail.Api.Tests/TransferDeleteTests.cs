@@ -46,6 +46,9 @@ public sealed partial class TransferDeleteApiTests
     }
     private static async Task<JsonObject> TransferDeleteError(RecordApiFixture f, string path, JsonObject input, int status, HttpClient? client = null)
     {
-        using var response = await SendTransferDelete(client ?? f.Client, path, input); var body = await response.Content.ReadAsStringAsync(); Assert.True((int)response.StatusCode == status, body); Assert.Null(response.Headers.Location); return JsonNode.Parse(body)!.AsObject();
+        using var response = await SendTransferDelete(client ?? f.Client, path, input); var body = await response.Content.ReadAsStringAsync(); Assert.True((int)response.StatusCode == status, body); Assert.Null(response.Headers.Location);
+        var result = JsonNode.Parse(body)!.AsObject();
+        if (status == 404) NotFoundAssertions.AssertResponse(response, result);
+        return result;
     }
 }

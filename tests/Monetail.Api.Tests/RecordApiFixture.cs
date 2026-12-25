@@ -58,7 +58,9 @@ internal sealed class RecordApiFixture : IAsyncDisposable
         using var response = await Client.SendAsync(request); var body = await response.Content.ReadAsStringAsync();
         Assert.True((int)response.StatusCode == expected, $"Expected {expected}, got {(int)response.StatusCode}: {body}");
         if (expected is 201 or 204) { Assert.Empty(body); return null; }
-        return JsonNode.Parse(body)!.AsObject();
+        var result = JsonNode.Parse(body)!.AsObject();
+        if (expected == 404) NotFoundAssertions.AssertResponse(response, result);
+        return result;
     }
     public string Snapshot() => App.Database.Snapshot(App.Database.Tables());
     public string BusinessSnapshot() => App.Database.Snapshot(new[] { "ledger_receipts", "ledger_receipt_groups", "ledger_receipt_details", "ledger_receipt_detail_people" });

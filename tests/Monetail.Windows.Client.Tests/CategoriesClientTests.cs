@@ -177,7 +177,7 @@ public sealed class CategoriesClientTests
     }
 
     [Theory]
-    [InlineData(403, "Viewer")] [InlineData(403, "Editor")] [InlineData(404, null)]
+    [InlineData(403, "Viewer")] [InlineData(403, "Editor")]
     public async Task PermissionLossRetainsCurrentPermissionAndIgnoresPrivateLatest(int status, string? role)
     {
         Guid? mine = role is null ? null : Guid.NewGuid();
@@ -189,9 +189,9 @@ public sealed class CategoriesClientTests
 
     [Theory]
     [InlineData(403)] [InlineData(404)] [InlineData(429)]
-    public async Task EmptyKnownErrorResponsesRemainTypedWithoutAuthenticationLoss(int status)
+    public async Task KnownErrorResponsesRemainTypedWithoutAuthenticationLoss(int status)
     {
-        using var f = new Fixture(_ => new((HttpStatusCode)status));
+        using var f = new Fixture(_ => LedgerClientTests.IndividualFailure((HttpStatusCode)status));
         var error = await Assert.ThrowsAsync<CategoryRequestException>(() => f.Api.ListCategoriesAsync(Ledger));
         Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Null(error.Permissions); Assert.Single(f.Paths); Assert.NotNull(f.Store.Current);
     }

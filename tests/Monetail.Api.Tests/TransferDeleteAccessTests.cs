@@ -33,7 +33,7 @@ public sealed partial class TransferDeleteApiTests
             var other = (await created.Content.ReadFromJsonAsync<JsonObject>())!["ledgerId"]!.GetValue<string>(); path = $"/ledgers/{D(other)}/transfers/{path.Split('/').Last()}";
         }
         if (mode == "member") f.App.Database.Execute("DELETE FROM ledger_members"); var before = f.Snapshot();
-        var error = await TransferDeleteError(f, path, input, 404); Assert.Equal("not_found", error["code"]!.GetValue<string>()); Assert.Null(error["latest"]); Assert.Equal(before, f.Snapshot());
+        var error = await TransferDeleteError(f, path, input, 404); NotFoundAssertions.AssertBody(error); Assert.Null(error["latest"]); Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]

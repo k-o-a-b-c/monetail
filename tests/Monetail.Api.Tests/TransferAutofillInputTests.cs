@@ -17,6 +17,7 @@ public sealed partial class TransferAutofillApiTests
         {
             using var response = await f.Client.GetAsync($"/ledgers/{D(f.Ledger)}/{route}");
             Assert.Equal(404, (int)response.StatusCode);
+            Assert.Empty(await response.Content.ReadAsStringAsync());
         }
     }
 

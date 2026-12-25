@@ -42,6 +42,7 @@ public sealed partial class ReceiptSuggestionsApiTests
         {
             using var response = await f.Client.GetAsync($"/ledgers/{D(f.Ledger)}/{name}");
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            Assert.Empty(await response.Content.ReadAsStringAsync());
         }
     }
 

@@ -51,6 +51,7 @@ public sealed partial class ReceiptWriteApiTests
             var error = await response.Content.ReadFromJsonAsync<JsonObject>();
 
             Assert.Equal(status, (int)response.StatusCode);
+            if (status == 404) NotFoundAssertions.AssertResponse(response, error);
             if (status == 400)
                 Assert.Equal(field ?? (method == "DELETE" ? "revision" : null), InvalidInputAssertions.ReadField(error));
             else

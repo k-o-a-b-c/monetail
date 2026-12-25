@@ -157,10 +157,11 @@ public sealed class PaymentMethodsClientTests
     [InlineData(403, "Viewer")] [InlineData(403, "Editor")] [InlineData(404, null)] [InlineData(429, null)]
     public async Task AuthorityLossAndLimitsRetainLoginAndExposePermissionsWithoutGet(int status, string? role)
     {
-        using var f = new Fixture(_ => status == 429 ? new((HttpStatusCode)status) : Json(new { code = "forbidden", permissions = new { currentRole = role, myPersonId = (Guid?)null } }, (HttpStatusCode)status));
+        using var f = new Fixture(_ => status is 404 or 429 ? LedgerClientTests.IndividualFailure((HttpStatusCode)status) : Json(new { code = "forbidden", permissions = new { currentRole = role, myPersonId = (Guid?)null } }, (HttpStatusCode)status));
         var error = await Assert.ThrowsAsync<PaymentMethodRequestException>(() => f.Api.UpdatePaymentMethodAsync(Ledger, Row, new("新しい名前")));
         Assert.Equal((HttpStatusCode)status, error.StatusCode);
-        if (status != 429) Assert.Equal(role, error.Permissions!.CurrentRole?.ToString());
+        if (status == 403) Assert.Equal(role, error.Permissions!.CurrentRole?.ToString());
+        else Assert.Null(error.Permissions);
         Assert.NotNull(f.Store.Current); Assert.Single(f.Paths);
     }
 

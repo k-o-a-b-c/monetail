@@ -433,7 +433,9 @@ public partial class DesktopOAuthTests
         {
             using var normal = await SendBodyCodingAsync(native, HttpMethod.Get, path, "identity");
             Assert.Equal(status, normal.StatusCode);
-            Assert.Equal(code, (await normal.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+            var body = await normal.Content.ReadFromJsonAsync<JsonElement>();
+            if (status == HttpStatusCode.NotFound) NotFoundAssertions.AssertResponse(normal, body);
+            else Assert.Equal(code, body.GetProperty("code").GetString());
             using var plain = await SendBodyCodingAsync(native, HttpMethod.Get, path, "*;q=0");
             Assert.Equal(status, plain.StatusCode);
             Assert.Empty(plain.Content.Headers.ContentEncoding);
@@ -458,8 +460,8 @@ public partial class DesktopOAuthTests
         Assert.Equal("application/problem+json", plainDetails.Content.Headers.ContentType?.MediaType);
         Assert.Equal(await details.Content.ReadAsStringAsync(), await plainDetails.Content.ReadAsStringAsync());
         var problem = await plainDetails.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(404, problem.GetProperty("status").GetInt32());
-        Assert.Equal("https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#not_found", problem.GetProperty("type").GetString());
+        NotFoundAssertions.AssertBody(problem);
+        Assert.Equal(await plainError.Content.ReadAsStringAsync(), await plainDetails.Content.ReadAsStringAsync());
 
         using var open = await SendBodyCodingAsync(native, HttpMethod.Post, detailsPath + "/open", "*;q=0");
         Assert.Equal(HttpStatusCode.NotFound, open.StatusCode);

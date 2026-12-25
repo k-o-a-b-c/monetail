@@ -264,7 +264,7 @@ public partial class App
                 fixture.PeopleHandler = (_, _) =>
                 {
                     fixture.CannotOpenLedger = true;
-                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+                    return Task.FromResult(NotFoundProblem());
                 };
             }
 

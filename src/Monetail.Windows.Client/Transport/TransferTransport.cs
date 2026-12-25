@@ -88,6 +88,6 @@ public sealed partial class MonetailApiClient
                 permission = new(null, null);
             }
         }
-        return new(status, failure.Code, failure.Field, status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound ? permission : null);
+        return new(status, failure.Code, failure.Field, status is HttpStatusCode.Forbidden ? permission : null);
     }
 }

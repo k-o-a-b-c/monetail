@@ -55,6 +55,7 @@ public sealed partial class PaymentMethodApiTests
         var before=f.Snapshot();
         var replay=await f.Call("POST",input,status);
         if (role == "Admin") MasterConflictAssertions.AssertBody(replay, code);
+        else if (status == 404) NotFoundAssertions.AssertBody(replay);
         else Assert.Equal(code, replay.GetProperty("code").GetString());
         if(role=="Admin")
         {
@@ -131,7 +132,7 @@ public sealed partial class PaymentMethodApiTests
         var denied = await f.Call(method, input, 403, Path(row));
         Assert.Equal(JsonValueKind.Null, denied.GetProperty("latest").ValueKind);
         var missing = await f.Call(method, input, 404, "/" + Guid.NewGuid().ToString("N"));
-        Assert.Equal(JsonValueKind.Null, missing.GetProperty("latest").ValueKind);
+        NotFoundAssertions.AssertBody(missing);
         Assert.Equal(before,f.Snapshot());
     }
     [Theory]
@@ -353,6 +354,7 @@ public sealed partial class PaymentMethodApiTests
         using var response=await client.SendAsync(request);Assert.Equal((HttpStatusCode)status,response.StatusCode);
         var result = await response.Content.ReadFromJsonAsync<JsonElement>();
         MasterConflictAssertions.AssertMediaIfMasterConflict(response, result);
+        if (status == 404) NotFoundAssertions.AssertResponse(response, result);
         return result;
     }
     private sealed class Fixture : IAsyncDisposable

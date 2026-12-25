@@ -13,7 +13,7 @@ public partial class App
         internal readonly List<(HttpMethod Method, string Body)> Writes = [];
         internal readonly List<Uri> Reads = [];
         internal int Details, Suggestions, Autofills;
-        internal bool LoseResponse, RejectSuggestions;
+        internal bool LoseResponse, RejectSuggestions, MalformedNotFound;
         internal HttpStatusCode? WriteError;
         internal bool RejectAutofill;
         internal string? WriteErrorCode;
@@ -58,6 +58,8 @@ public partial class App
             Writes.Add((request.Method, body));
             if (WriteError is { } status)
             {
+                if (status == HttpStatusCode.NotFound && MalformedNotFound)
+                    return NotFoundProblem(malformed: true);
                 if (status == HttpStatusCode.UnprocessableEntity) return WriteRequestCapture.RequestConflict();
                 if (status == HttpStatusCode.BadRequest && WriteErrorCode == "master_changed")
                     return new(status) { Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#master_changed","title":"マスタ変更","status":400,"detail":"支払方法を確認してください。","field":"toPaymentMethodId"}""", System.Text.Encoding.UTF8, "application/problem+json") };
@@ -93,6 +95,7 @@ public partial class App
         }
         private static TransferInfo Read(Guid id, Guid revision, JsonElement row) => new(id, DateTime.SpecifyKind(DateTime.Parse(row.GetProperty("transactionAt").GetString()!, System.Globalization.CultureInfo.InvariantCulture), DateTimeKind.Unspecified), row.GetProperty("name").GetString()!, row.GetProperty("fromPaymentMethodId").GetGuid(), row.GetProperty("toPaymentMethodId").GetGuid(), row.GetProperty("amount").GetInt32(), row.GetProperty("memo").ValueKind == JsonValueKind.Null ? null : row.GetProperty("memo").GetString(), revision);
         private static HttpResponseMessage Fault(HttpStatusCode status, string code, TransferInfo? latest = null) =>
+            status == HttpStatusCode.NotFound && code == "not_found" ? NotFoundProblem() :
             code == "revision_conflict" ? new(status)
             {
                 Content = System.Net.Http.Json.JsonContent.Create(new {
