@@ -31,6 +31,24 @@ public sealed partial class ReceiptListApiTests
         Assert.Equal(before, f.Snapshot());
     }
 
+    [Theory]
+    [InlineData("N")]
+    [InlineData("B")]
+    [InlineData("P")]
+    [InlineData("spaced")]
+    public async Task ReceiptFocusAcceptsStandardGuidQueryFormats(string format)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var id = Guid.Parse(SeedList(f, 1)[0]);
+        var query = format == "spaced" ? $" {id:D} " : id.ToString(format);
+        var before = f.Snapshot();
+
+        var page = await ListPage(f, "month=all&focusReceiptId=" + Uri.EscapeDataString(query));
+        var row = Assert.Single(page["receipts"]!.AsArray());
+        Assert.Equal(id.ToString("D"), row!["receiptId"]!.GetValue<string>());
+        Assert.Equal(before, f.Snapshot());
+    }
+
     [Fact]
     public async Task ReceiptFocusMissingTargetReturnsCommonNotFoundWithoutChangingData()
     {
@@ -79,9 +97,6 @@ public sealed partial class ReceiptListApiTests
     [InlineData("empty")]
     [InlineData("bad")]
     [InlineData("zero")]
-    [InlineData("N")]
-    [InlineData("braces")]
-    [InlineData("whitespace")]
     [InlineData("duplicate")]
     [InlineData("cursor")]
     [InlineData("empty-cursor")]
@@ -95,9 +110,6 @@ public sealed partial class ReceiptListApiTests
             "empty" => "",
             "bad" => "bad",
             "zero" => Guid.Empty.ToString("D"),
-            "N" => id,
-            "braces" => "{" + normal + "}",
-            "whitespace" => " " + normal + " ",
             _ => normal
         };
         var query = "month=all&focusReceiptId=" + Uri.EscapeDataString(value);

@@ -9,9 +9,10 @@ public sealed partial class TransferAutofillApiTests
     public async Task UnmappedWriterAcceptsValidSourceFormatWithoutCheckingExistence()
     {
         await using var f = await RecordApiFixture.Create();
-        var source = Guid.NewGuid().ToString("D");
+        var source = Guid.NewGuid();
         var before = f.Snapshot();
-        AssertTransferPair(await TransferAutofill(f, TransferAutofillQuery(from: source)), null, null);
+        foreach (var value in new[] { source.ToString("D"), source.ToString("N"), source.ToString("B"), $" {source:D} " })
+            AssertTransferPair(await TransferAutofill(f, TransferAutofillQuery(from: value)), null, null);
         Assert.Equal(before, f.Snapshot());
         foreach (var route in new[] { "transfer-suggestions", "transfer-autofill" })
         {
@@ -57,8 +58,7 @@ public sealed partial class TransferAutofillApiTests
 
     [Theory]
     [InlineData("")] [InlineData("bad")] [InlineData("00000000-0000-0000-0000-000000000000")]
-    [InlineData("00000000000040008000000000000001")] [InlineData(" 00000000-0000-4000-8000-000000000001 ")]
-    public async Task TransferAutofillRequiresNonemptyDUuidForSpecifiedSource(string source)
+    public async Task TransferAutofillRequiresNonzeroGuidForSpecifiedSource(string source)
     {
         await using var f = await RecordApiFixture.Create(); f.Role("Admin", f.Owner); var before = f.Snapshot(); Assert.Equal("fromPaymentMethodId", InvalidInputAssertions.ReadField((await TransferAutofill(f, TransferAutofillQuery(from: source), 400)))); Assert.Equal(before, f.Snapshot());
     }

@@ -62,13 +62,17 @@ public sealed partial class TransferDetailApiTests
     [InlineData("ledgerId", "not-a-uuid")] [InlineData("transferId", "not-a-uuid")]
     [InlineData("ledgerId", "00000000-0000-0000-0000-000000000000")] [InlineData("transferId", "00000000-0000-0000-0000-000000000000")]
     [InlineData("ledgerId", "00112233445566778899aabbccddeeff")] [InlineData("transferId", "00112233445566778899aabbccddeeff")]
-    public async Task TransferDetailInvalidIdsUseCommonInputErrorAndDoNotChangeData(string field, string bad)
+    public async Task TransferDetailSeparatesRoutingNotFoundFromValidButMissingIds(string field, string bad)
     {
         await using var f = await RecordApiFixture.Create(); var row = await SeedTransferDetail(f); var before = f.Snapshot();
         var path = $"/ledgers/{(field == "ledgerId" ? bad : D(f.Ledger))}/transfers/{(field == "transferId" ? bad : D(row.Id))}";
-        var error = await ReadTransfer(f.Client, path, 400);
-        Assert.Equal(field, InvalidInputAssertions.ReadField(error));
-        Assert.Null(error["latest"]); Assert.False(error.ContainsKey("transferId")); Assert.Equal(before, f.Snapshot());
+        using var response = await f.Client.GetAsync(path);
+        Assert.Equal(404, (int)response.StatusCode);
+        if (!Guid.TryParse(bad, out _))
+            Assert.Empty(await response.Content.ReadAsStringAsync());
+        else
+            await NotFoundAssertions.AssertResponseAsync(response);
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]

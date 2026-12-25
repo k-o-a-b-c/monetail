@@ -7,7 +7,7 @@ internal sealed record TransferUpdateInput(TransferCreateInput Values, Guid Revi
     internal static readonly string[] Fields = [.. TransferCreateInput.Fields, "revision"];
     internal static TransferUpdateInput Decode(LedgerPayload input, BusinessRequestId requestKey)
     {
-        var revision = TransferCreateInput.V4Uuid(input, "revision");
+        var revision = input.Uuid("revision");
         return new(TransferCreateInput.Decode(input, requestKey), revision);
     }
 }

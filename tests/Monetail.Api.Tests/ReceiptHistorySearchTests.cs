@@ -75,6 +75,11 @@ public sealed partial class ReceiptSuggestionsApiTests
         }
         var query = "kind=" + kind + "&shopName=ABC" + (kind == "itemName" ? "&categoryId=" + D(f.Category) : "");
         Assert.Equal(new[] { kind == "itemName" ? "品名0" : "所在地0" }, Names(await HistoryGet(f, "suggestions", query)));
+        if (kind == "itemName")
+        {
+            var alternate = query.Replace(D(f.Category), Uri.EscapeDataString(Guid.Parse(f.Category).ToString("B")));
+            Assert.Equal(new[] { "品名0" }, Names(await HistoryGet(f, "suggestions", alternate)));
+        }
     }
 
     private static void HistoryCandidate(RecordApiFixture f, string kind, int number, string candidate, string updated = "2026-11-10 12:00:00")

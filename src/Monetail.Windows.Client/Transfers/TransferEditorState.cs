@@ -141,7 +141,9 @@ public sealed class TransferEditorState
     }
     private static void ValidateSaved(TransferInfo saved)
     {
-        TransferQueries.Id(saved.TransferId, "transferId"); TransferWriteRequest.ValidateRevision(saved.Revision);
+        TransferQueries.Id(saved.TransferId, "transferId");
+        if (saved.Revision.Version != 4 || (saved.Revision.ToByteArray()[8] & 0xc0) != 0x80)
+            throw new TransferInputException("revision", "取得したUUID v4の更新版を指定してください。");
         TransferWriteRequest.ValidateSnapshot(new(saved.TransactionAt, saved.Name, saved.FromPaymentMethodId, saved.ToPaymentMethodId, saved.Amount, saved.Memo));
     }
 }

@@ -229,6 +229,9 @@ public sealed class LedgerPayload(JsonElement root)
         return ids;
     }
 
+    internal static Guid QueryUuid(string value, string field) => Guid.TryParse(value, out var id) && id != Guid.Empty
+        ? id : throw Bad("有効な識別子を指定してください。", field);
+
     public Guid Uuid(string name)
     {
         var value = Value(name);

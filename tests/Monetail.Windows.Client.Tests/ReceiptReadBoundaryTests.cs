@@ -11,6 +11,18 @@ namespace Monetail.Windows.Client.Tests;
 
 public sealed partial class ReceiptsClientTests
 {
+    [Fact]
+    public async Task ReceiptDetailMatchesUppercaseJsonIdsByValue()
+    {
+        var payload = JsonSerializer.SerializeToNode(Detail())!;
+        payload["receiptId"] = Receipt.ToString("D").ToUpperInvariant();
+        payload["groups"]![0]!["details"]![1]!["personIds"]![0] = Owner.ToString("D").ToUpperInvariant();
+        using var fixture = new Fixture(_ => Json(payload));
+        var result = await fixture.Api.GetReceiptAsync(Ledger, Receipt);
+        Assert.Equal(Receipt, result.ReceiptId);
+        Assert.Equal(Owner, Assert.Single(result.Groups[0].Details[1].PersonIds));
+    }
+
     [Theory]
     [InlineData(false)] [InlineData(true)]
     public async Task ValidHundredRowsExceeding64KiBAreReadWithAndWithoutContentLength(bool chunked)
@@ -74,6 +86,7 @@ public sealed partial class ReceiptsClientTests
     [InlineData("list", "missing")] [InlineData("list", "nullRows")] [InlineData("list", "duplicateId")] [InlineData("list", "offset")]
     [InlineData("list", "fractional")] [InlineData("list", "unknown")] [InlineData("list", "uuidN")] [InlineData("list", "duplicateProperty")]
     [InlineData("detail", "missing")] [InlineData("detail", "missingNull")] [InlineData("detail", "nullGroup")] [InlineData("detail", "nullLine")]
+    [InlineData("detail", "paddedUuid")] [InlineData("detail", "uuidNumber")]
     [InlineData("detail", "wrongReceipt")] [InlineData("detail", "duplicatePerson")] [InlineData("detail", "decimalNumber")]
     [InlineData("detail", "decimalPrecision")] [InlineData("detail", "decimalWhitespace")] [InlineData("detail", "fractionalQuantity")]
     [InlineData("detail", "taxMode")] [InlineData("detail", "rounding")] [InlineData("detail", "period")] [InlineData("detail", "occurrence")]
@@ -101,6 +114,8 @@ public sealed partial class ReceiptsClientTests
                 case "missingNull": payload.AsObject().Remove("shopLocation"); break;
                 case "nullGroup": payload["groups"]![0] = null; break;
                 case "nullLine": payload["groups"]![0]!["details"]![0] = null; break;
+                case "paddedUuid": line["detailId"] = $" {Guid.NewGuid():D} "; break;
+                case "uuidNumber": line["detailId"] = 42; break;
                 case "wrongReceipt": payload["receiptId"] = Guid.NewGuid(); break;
                 case "duplicatePerson": line["personIds"] = new JsonArray(Owner.ToString(), Owner.ToString()); break;
                 case "decimalNumber": line["taxRate"] = 0; break;

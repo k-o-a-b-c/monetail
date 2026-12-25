@@ -49,7 +49,11 @@ internal sealed class RecordApiFixture : IAsyncDisposable
     {
         using var response = await Client.PostBusinessAsync(Root, input);
         var body = await response.Content.ReadAsStringAsync(); Assert.True(response.StatusCode == HttpStatusCode.Created, body);
-        Assert.Empty(body); return response.Headers.Location!.OriginalString.Split('/').Last();
+        Assert.Empty(body);
+        var location = response.Headers.Location!.OriginalString;
+        var id = Guid.Parse(location.Split('/').Last());
+        Assert.Equal($"{Root}/{id:D}", location);
+        return id.ToString("D");
     }
     public async Task<JsonObject> Get(string id) => (await Call("GET", null, 200, "/" + id))!;
     public async Task<JsonObject?> Call(string method, JsonObject? input, int expected, string suffix = "")

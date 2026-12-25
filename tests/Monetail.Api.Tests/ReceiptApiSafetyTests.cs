@@ -422,6 +422,9 @@ public sealed partial class ReceiptWriteApiTests
         await using var f = await RecordApiFixture.Create(); var text = f.Input().ToJsonString().Replace("\"shopName\":", "\"shopName\":\"duplicate\",\"shopName\":");
         var before = f.Snapshot(); using var content = new StringContent(text, Encoding.UTF8, "application/json");
         using var response = await f.Client.PostAsync(f.Root, content); Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal(before, f.Snapshot()); await f.Call("GET", null, 400, "/not-a-uuid");
+        using var missing = await f.Client.GetAsync(f.Root + "/not-a-uuid");
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        Assert.Empty(await missing.Content.ReadAsStringAsync());
+        Assert.Equal(before, f.Snapshot());
     }
 }

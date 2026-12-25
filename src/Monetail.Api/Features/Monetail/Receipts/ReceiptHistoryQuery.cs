@@ -19,7 +19,7 @@ internal static class ReceiptHistoryQuery
         var search = Text(query, "q") ?? "";
         var shop = kind == "shopName" ? null : Text(query, "shopName", required: true);
         if (shop == "") throw LedgerPayload.Bad("店名を指定してください。", "shopName");
-        Guid? category = kind == "itemName" ? ReceiptPayload.Uuid(Text(query, "categoryId", required: true)!, "categoryId") : null;
+        Guid? category = kind == "itemName" ? LedgerPayload.QueryUuid(Text(query, "categoryId", required: true)!, "categoryId") : null;
         return (kind!, shop, category, search);
     }
 

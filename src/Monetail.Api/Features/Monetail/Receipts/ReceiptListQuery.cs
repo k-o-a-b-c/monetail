@@ -27,7 +27,7 @@ internal sealed record ReceiptListQuery(string Month, Guid? OwnerPersonId, Guid?
             to = new DateTime(date.Year, date.Month, DateTime.DaysInMonth(date.Year, date.Month), 23, 59, 59);
         }
         string? Optional(string key) => query.TryGetValue(key, out var value) ? value.ToString() : null;
-        Guid? Id(string key) => Optional(key) is string value ? ReceiptPayload.Uuid(value, key) : null;
+        Guid? Id(string key) => Optional(key) is string value ? LedgerPayload.QueryUuid(value, key) : null;
         return new(month, Id("ownerPersonId"), Id("paymentMethodId"), Optional("q"), Optional("cursor"), from, to);
     }
 
@@ -37,10 +37,7 @@ internal sealed record ReceiptListQuery(string Month, Guid? OwnerPersonId, Guid?
             return Read(query);
         if (focus.Count != 1 || query.ContainsKey("cursor"))
             throw LedgerPayload.Bad("フォーカス指定は1件とし、カーソルと同時に指定しないでください。", "focusReceiptId");
-        var value = focus.ToString();
-        if (value.Length != 36)
-            throw LedgerPayload.Bad("UUIDをD形式で指定してください。", "focusReceiptId");
-        var id = ReceiptPayload.Uuid(value, "focusReceiptId");
+        var id = LedgerPayload.QueryUuid(focus.ToString(), "focusReceiptId");
         // 5項目の共通検証を維持し、振替APIでレシート用focusを受理しない。
         var remaining = new QueryCollection(query.Where(item => item.Key != "focusReceiptId")
             .ToDictionary(item => item.Key, item => item.Value, StringComparer.Ordinal));

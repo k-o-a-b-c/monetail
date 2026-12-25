@@ -24,6 +24,24 @@ public sealed partial class TransferListApiTests
         Assert.Equal(ids.Take(150).Reverse().Select(D), found); Assert.Equal(150, found.Distinct().Count()); Assert.Equal(before, f.Snapshot());
     }
 
+    [Theory]
+    [InlineData("N")]
+    [InlineData("B")]
+    [InlineData("P")]
+    [InlineData("spaced")]
+    public async Task TransferFocusAcceptsStandardGuidQueryFormats(string format)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var id = Guid.Parse(SeedTransferList(f, 1)[0]);
+        var query = format == "spaced" ? $" {id:D} " : id.ToString(format);
+        var before = f.Snapshot();
+
+        var page = await TransferPage(f, "month=all&focusTransferId=" + Uri.EscapeDataString(query));
+        var row = Assert.Single(page["transfers"]!.AsArray());
+        Assert.Equal(id.ToString("D"), row!["transferId"]!.GetValue<string>());
+        Assert.Equal(before, f.Snapshot());
+    }
+
     [Fact]
     public async Task TransferFocusMissingTargetReturnsCommonNotFoundWithoutChangingData()
     {
@@ -55,12 +73,12 @@ public sealed partial class TransferListApiTests
     }
 
     [Theory]
-    [InlineData("empty")] [InlineData("bad")] [InlineData("zero")] [InlineData("N")] [InlineData("braces")]
-    [InlineData("whitespace")] [InlineData("duplicate")] [InlineData("cursor")] [InlineData("empty-cursor")]
+    [InlineData("empty")] [InlineData("bad")] [InlineData("zero")]
+    [InlineData("duplicate")] [InlineData("cursor")] [InlineData("empty-cursor")]
     public async Task TransferFocusInvalidIdsDuplicatesAndCursorCombinationAreInputErrors(string kind)
     {
         await using var f = await RecordApiFixture.Create(); var id = SeedTransferList(f, 1)[0]; var normal = D(id);
-        var value = kind switch { "empty" => "", "bad" => "bad", "zero" => Guid.Empty.ToString("D"), "N" => id, "braces" => "{" + normal + "}", "whitespace" => " " + normal + " ", _ => normal };
+        var value = kind switch { "empty" => "", "bad" => "bad", "zero" => Guid.Empty.ToString("D"), _ => normal };
         var query = "month=all&focusTransferId=" + Uri.EscapeDataString(value);
         if (kind == "duplicate") query += "&focusTransferId=" + Guid.NewGuid().ToString("D");
         if (kind == "cursor") query += "&cursor=broken";

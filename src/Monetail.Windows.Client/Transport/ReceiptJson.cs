@@ -17,7 +17,7 @@ internal static class ReceiptJson
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, AllowDuplicateProperties = false,
         Converters =
         {
-            new Identifier(), new LocalTimestamp(), new DecimalString(), new TaxInclusion(), new TaxRounding(),
+            new NonEmptyGuidConverter(), new LocalTimestamp(), new DecimalString(), new TaxInclusion(), new TaxRounding(),
             new NamedEnum<RecurrenceUnit>(), new NamedEnum<ExpenseType>(), new NamedEnum<OccurrenceType>()
         }
     };
@@ -77,12 +77,6 @@ internal static class ReceiptJson
             writer.WriteStringValue(value.ToString());
     }
 
-    private sealed class Identifier : JsonConverter<Guid>
-    {
-        public override Guid Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>
-            reader.TokenType == JsonTokenType.String && Guid.TryParseExact(reader.GetString(), "D", out var id) && id != Guid.Empty ? id : throw new JsonException();
-        public override void Write(Utf8JsonWriter writer, Guid value, JsonSerializerOptions options) => writer.WriteStringValue(value.ToString("D"));
-    }
     private sealed class LocalTimestamp : JsonConverter<DateTime>
     {
         public override DateTime Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>

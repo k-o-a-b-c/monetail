@@ -8,13 +8,13 @@ public static class ReceiptHistoryEndpoints
 {
     public static void Map(WebApplication app)
     {
-        var routes = app.MapGroup("/ledgers/{ledgerId}/receipts").RequireAuthorization()
+        var routes = app.MapGroup("/ledgers/{ledgerId:guid}/receipts").RequireAuthorization()
             .RequireBusinessBodyProtection().AddEndpointFilter<LedgerApiFilter>();
-        routes.MapGet("/suggestions", async (string ledgerId, HttpContext http, LedgerManagementService service) =>
-            Results.Ok(await service.ReceiptSuggestionsAsync(ReceiptPayload.Uuid(ledgerId, "ledgerId"), http.Request.Query, http.GetCurrentSession(), http.RequestAborted)))
+        routes.MapGet("/suggestions", async (Guid ledgerId, HttpContext http, LedgerManagementService service) =>
+            Results.Ok(await service.ReceiptSuggestionsAsync(ledgerId, http.Request.Query, http.GetCurrentSession(), http.RequestAborted)))
             .RequireRateLimiting(LedgerRateLimits.ReadPolicy);
-        routes.MapGet("/autofill", async (string ledgerId, HttpContext http, LedgerManagementService service) =>
-            Results.Ok(await service.ReceiptAutofillAsync(ReceiptPayload.Uuid(ledgerId, "ledgerId"), http.Request.Query, http.GetCurrentSession(), http.RequestAborted)))
+        routes.MapGet("/autofill", async (Guid ledgerId, HttpContext http, LedgerManagementService service) =>
+            Results.Ok(await service.ReceiptAutofillAsync(ledgerId, http.Request.Query, http.GetCurrentSession(), http.RequestAborted)))
             .RequireRateLimiting(LedgerRateLimits.ReadPolicy);
     }
 }
