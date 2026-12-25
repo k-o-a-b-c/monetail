@@ -40,9 +40,9 @@ public sealed partial class MonetailApiClient : IDisposable
         CancellationToken cancellationToken, HttpContent? body = null,
         Func<HttpStatusCode, byte[], Exception>? failure = null, Func<HttpStatusCode, string, string?, Exception>? problemFailure = null, Guid? idempotencyKey = null,
         MasterResource? master = null, Func<JsonElement, Exception>? revisionConflict = null, bool invitationReplay = false,
-        bool acceptsNotFound = true) =>
+        bool acceptsNotFound = true, bool acceptsForbidden = false) =>
         SendResponseAsync(method, path, bearer, cancellationToken, ReadBoundedAsync, body, failure,
-            problemFailure: problemFailure, idempotencyKey: idempotencyKey, master: master, revisionConflict: revisionConflict, invitationReplay: invitationReplay, acceptsNotFound: acceptsNotFound);
+            problemFailure: problemFailure, idempotencyKey: idempotencyKey, master: master, revisionConflict: revisionConflict, invitationReplay: invitationReplay, acceptsNotFound: acceptsNotFound, acceptsForbidden: acceptsForbidden);
 
     // 送信/認証/エラー境界は共用し、成功本文の読取方式だけを選ぶ。既存APIは引き続き64KiB以内。
     private async Task<T> SendResponseAsync<T>(HttpMethod method, string path, string bearer,
@@ -51,7 +51,7 @@ public sealed partial class MonetailApiClient : IDisposable
         Func<HttpStatusCode, byte[], Exception>? failure = null,
         HttpStatusCode? successStatus = null, Func<HttpResponseMessage, CancellationToken, Task<Exception>>? readFailure = null,
         Func<Exception, Exception>? connectionFailure = null, Action<HttpResponseMessage>? validateSuccess = null, Guid? idempotencyKey = null, Func<HttpStatusCode, string, string?, Exception>? problemFailure = null,
-        MasterResource? master = null, bool cursorSent = false, Func<JsonElement, Exception>? revisionConflict = null, bool invitationReplay = false, bool acceptsNotFound = true)
+        MasterResource? master = null, bool cursorSent = false, Func<JsonElement, Exception>? revisionConflict = null, bool invitationReplay = false, bool acceptsNotFound = true, bool acceptsForbidden = false)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(AuthenticationConnection.ConnectionTimeout);
@@ -73,7 +73,7 @@ public sealed partial class MonetailApiClient : IDisposable
             }
             if (readFailure is not null) throw await readFailure(response, timeout.Token);
             var bytes = await ReadBoundedAsync(response.Content, timeout.Token);
-            if (ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers, method, master, cursorSent: cursorSent, revisionConflict: revisionConflict, invitationReplay: invitationReplay, acceptsNotFound: acceptsNotFound) is { } problem)
+            if (ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers, method, master, cursorSent: cursorSent, revisionConflict: revisionConflict, invitationReplay: invitationReplay, acceptsNotFound: acceptsNotFound, acceptsForbidden: acceptsForbidden) is { } problem)
             {
                 if (response.StatusCode == HttpStatusCode.UnprocessableEntity && idempotencyKey is null)
                     throw new ApiConnectionException();
@@ -131,7 +131,7 @@ public sealed partial class MonetailApiClient : IDisposable
     }
 
     private static (string Code, string? Field)? ReadBusinessProblem(HttpStatusCode status, byte[] bytes, HttpContentHeaders headers,
-        HttpMethod method, MasterResource? master = null, bool cursorSent = false, Func<string, bool>? acceptsMasterField = null, Func<JsonElement, Exception>? revisionConflict = null, bool invitationReplay = false, bool acceptsNotFound = true)
+        HttpMethod method, MasterResource? master = null, bool cursorSent = false, Func<string, bool>? acceptsMasterField = null, Func<JsonElement, Exception>? revisionConflict = null, bool invitationReplay = false, bool acceptsNotFound = true, bool acceptsForbidden = false)
     {
         // 404は操作が許す正規の業務Problemだけを確定拒否として扱う。
         if (!acceptsNotFound && status == HttpStatusCode.NotFound)
@@ -164,6 +164,13 @@ public sealed partial class MonetailApiClient : IDisposable
             var root = document.RootElement;
             var conflictCode = String(root, "code");
             var type = String(root, "type");
+            var forbiddenProblem = type == prefix + "forbidden";
+            if (forbiddenProblem && (status != HttpStatusCode.Forbidden || !acceptsForbidden) ||
+                string.IsNullOrWhiteSpace(type) && conflictCode == "forbidden")
+                throw new ApiConnectionException();
+            if (status == HttpStatusCode.Forbidden && !forbiddenProblem &&
+                (requiresJson || root.TryGetProperty("permissions", out _) || root.TryGetProperty("type", out _)))
+                throw new ApiConnectionException();
             if (!notFoundProblem &&
                 (type == prefix + "not_found" || string.IsNullOrWhiteSpace(type) && conflictCode == "not_found"))
                 throw new ApiConnectionException();
@@ -212,7 +219,7 @@ public sealed partial class MonetailApiClient : IDisposable
             if (cursorProblem && (status != HttpStatusCode.BadRequest || !cursorSent) ||
                 !root.TryGetProperty("type", out _) && conflictCode == "invalid_cursor")
                 throw new ApiConnectionException();
-            if (boundary && !notFoundProblem)
+            if (boundary && !notFoundProblem && !forbiddenProblem)
             {
                 // JSONと明示された境界応答では、未知項目のキーと文字列も検証する。
                 if (requiresJson)
@@ -249,6 +256,7 @@ public sealed partial class MonetailApiClient : IDisposable
             {
                 HttpStatusCode.ServiceUnavailable => "store_unavailable",
                 HttpStatusCode.NotFound => "not_found",
+                HttpStatusCode.Forbidden => "forbidden",
                 HttpStatusCode.UnprocessableEntity => "request_conflict",
                 HttpStatusCode.Conflict => invitationCode ?? masterCode!,
                 _ => changedMaster ? "master_changed" : cursorProblem ? "invalid_cursor" : "invalid_input"

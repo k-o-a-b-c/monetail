@@ -13,6 +13,24 @@ namespace Monetail.Windows.Client.Tests;
 public sealed partial class ReceiptsClientTests
 {
     [Theory]
+    [InlineData("legacy")] [InlineData("wrongStatus")] [InlineData("wrongType")]
+    [InlineData("missingTitle")] [InlineData("permissions")] [InlineData("field")]
+    [InlineData("latest")] [InlineData("errors")] [InlineData("duplicate")]
+    [InlineData("unicode")] [InlineData("malformed")] [InlineData("wrongMedia")] [InlineData("wrongHttp")]
+    public async Task InvalidForbiddenPreservesOriginalRequest(string variant)
+    {
+        using var f = new WriteFixture((_, _) => Task.FromResult(ForbiddenProblemResponse.Invalid(variant)));
+        var request = WriteRequest(ReceiptWriteOperation.Update);
+        var failure = await Assert.ThrowsAsync<ReceiptWriteUncertainException>(() => Write(f, request));
+        Assert.Equal(ReceiptWriteFailureKind.InvalidResponse, failure.Kind);
+        var first = Assert.Single(f.Requests);
+        Assert.NotNull(f.Store.Current);
+        await Assert.ThrowsAsync<ReceiptWriteUncertainException>(() => Write(f, request));
+        Assert.Equal(2, f.Requests.Count);
+        Assert.Equal(first, f.Requests[1]);
+    }
+
+    [Theory]
     [InlineData("paymentMethodId")]
     [InlineData("groups[0].categoryId")]
     [InlineData("groups[0].details[1].taxRate")]
@@ -143,7 +161,7 @@ public sealed partial class ReceiptsClientTests
             if (validNotFound)
             {
                 Assert.Equal("not_found", error.Code);
-                Assert.Null(error.Permissions);
+
             }
             Assert.Single(f.Requests);
         }
@@ -205,17 +223,15 @@ public sealed partial class ReceiptsClientTests
     [InlineData(400, "invalid_input")]
     [InlineData(403, "forbidden")] [InlineData(404, "not_found")]
     [InlineData(429, "rate_limited")] [InlineData(503, "store_unavailable")]
-    public async Task ConfirmedErrorsKeepFieldAndPermissionsWithoutBusinessRetries(int status, string code)
+    public async Task ConfirmedErrorsKeepFieldWithoutBusinessRetries(int status, string code)
     {
-        using var f = new WriteFixture((_, _) => Task.FromResult(status == 400 ? InputProblemResponse.Create("groups[0].details[1].taxRate") : status == 503 ? StoreProblemResponse.Create() : status == 404 ? LedgerClientTests.IndividualFailure(HttpStatusCode.NotFound) : Json(new {
+        using var f = new WriteFixture((_, _) => Task.FromResult(status == 403 ? ForbiddenProblemResponse.Create() : status == 400 ? InputProblemResponse.Create("groups[0].details[1].taxRate") : status == 503 ? StoreProblemResponse.Create() : status == 404 ? LedgerClientTests.IndividualFailure(HttpStatusCode.NotFound) : Json(new {
             code, field = "groups[0].details[1].taxRate", message = "非公開SQL", latest = "読んではいけない", permissions = new { currentRole = "Viewer", myPersonId = Owner }
         }, (HttpStatusCode)status)));
         var request = WriteRequest(ReceiptWriteOperation.Update);
         var error = await Assert.ThrowsAsync<ReceiptRequestException>(() => Write(f, request));
         Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Null(error.LatestReceipt);
-        if (status != 409) Assert.Equal(status is 503 or 404 ? null : "groups[0].details[1].taxRate", error.Field);
-        if (status == 403) { Assert.Equal(LedgerRole.Viewer, error.Permissions!.CurrentRole); Assert.Equal(Owner, error.Permissions.MyPersonId); }
-        else if (status == 404) Assert.Null(error.Permissions);
+        if (status != 409) Assert.Equal(status is 503 or 404 or 403 ? null : "groups[0].details[1].taxRate", error.Field);
         Assert.Single(f.Requests); Assert.NotNull(f.Store.Current); Assert.DoesNotContain("SQL", error.Message);
         var corrected = WriteRequest(ReceiptWriteOperation.Update); Assert.NotEqual(request.RequestId, corrected.RequestId);
     }

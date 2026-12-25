@@ -96,6 +96,7 @@ public partial class App
         private static TransferInfo Read(Guid id, Guid revision, JsonElement row) => new(id, DateTime.SpecifyKind(DateTime.Parse(row.GetProperty("transactionAt").GetString()!, System.Globalization.CultureInfo.InvariantCulture), DateTimeKind.Unspecified), row.GetProperty("name").GetString()!, row.GetProperty("fromPaymentMethodId").GetGuid(), row.GetProperty("toPaymentMethodId").GetGuid(), row.GetProperty("amount").GetInt32(), row.GetProperty("memo").ValueKind == JsonValueKind.Null ? null : row.GetProperty("memo").GetString(), revision);
         private static HttpResponseMessage Fault(HttpStatusCode status, string code, TransferInfo? latest = null) =>
             status == HttpStatusCode.NotFound && code == "not_found" ? NotFoundProblem() :
+            status == HttpStatusCode.Forbidden && code == "forbidden" ? ForbiddenProblem() :
             code == "revision_conflict" ? new(status)
             {
                 Content = System.Net.Http.Json.JsonContent.Create(new {

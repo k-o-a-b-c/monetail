@@ -12,6 +12,24 @@ namespace Monetail.Windows.Client.Tests;
 public sealed partial class TransfersClientTests
 {
     [Theory]
+    [InlineData("legacy")] [InlineData("wrongStatus")] [InlineData("wrongType")]
+    [InlineData("missingTitle")] [InlineData("permissions")] [InlineData("field")]
+    [InlineData("latest")] [InlineData("errors")] [InlineData("duplicate")]
+    [InlineData("unicode")] [InlineData("malformed")] [InlineData("wrongMedia")] [InlineData("wrongHttp")]
+    public async Task InvalidForbiddenPreservesOriginalRequest(string variant)
+    {
+        using var f = new TransferWriteFixture((_, _) => Task.FromResult(ForbiddenProblemResponse.Invalid(variant)));
+        var request = TransferRequest(TransferWriteOperation.Update);
+        var failure = await Assert.ThrowsAsync<TransferWriteUncertainException>(() => TransferWrite(f, request));
+        Assert.Equal(TransferWriteFailureKind.InvalidResponse, failure.Kind);
+        var first = Assert.Single(f.Requests);
+        Assert.NotNull(f.Store.Current);
+        await Assert.ThrowsAsync<TransferWriteUncertainException>(() => TransferWrite(f, request));
+        Assert.Equal(2, f.Requests.Count);
+        Assert.Equal(first, f.Requests[1]);
+    }
+
+    [Theory]
     [InlineData("legacy", 409)] [InlineData("missing-title", 409)] [InlineData("null-detail", 409)] [InlineData("status", 409)]
     [InlineData("field", 409)] [InlineData("errors", 409)] [InlineData("permissions", 409)]
     [InlineData("type-duplicate", 409)] [InlineData("unknown-duplicate", 409)] [InlineData("extension-duplicate", 409)]
@@ -164,7 +182,7 @@ public sealed partial class TransfersClientTests
             if (validNotFound)
             {
                 Assert.Equal("not_found", error.Code);
-                Assert.Null(error.Permissions);
+
             }
             Assert.Single(f.Requests);
         }
@@ -239,7 +257,7 @@ public sealed partial class TransfersClientTests
         var request = TransferRequest(operation); var error = await Assert.ThrowsAsync<TransferRequestException>(() => TransferWrite(f, request));
         Assert.Equal(HttpStatusCode.Conflict, error.StatusCode); Assert.Equal("revision_conflict", error.Code); Assert.Null(error.Field);
         Assert.Equal(latest with { Memo = null }, error.LatestTransfer); Assert.Equal(DateTimeKind.Unspecified, error.LatestTransfer!.TransactionAt.Kind);
-        Assert.Equal(Revision, request.Revision); Assert.Null(error.Permissions); Assert.DoesNotContain("SQL", error.Message); Assert.Single(f.Requests);
+        Assert.Equal(Revision, request.Revision); Assert.DoesNotContain("SQL", error.Message); Assert.Single(f.Requests);
     }
 
     [Theory]
@@ -271,7 +289,7 @@ public sealed partial class TransfersClientTests
         using var f = new TransferWriteFixture((_, _) => Task.FromResult(RequestConflictResponse.Create()));
         var request = TransferRequest(operation); var error = await Assert.ThrowsAsync<TransferRequestException>(() => TransferWrite(f, request));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, error.StatusCode);
-        Assert.Equal("request_conflict", error.Code); Assert.Null(error.LatestTransfer); Assert.Null(error.Permissions); Assert.DoesNotContain("SQL", error.Message);
+        Assert.Equal("request_conflict", error.Code); Assert.Null(error.LatestTransfer); Assert.DoesNotContain("SQL", error.Message);
         Assert.Equal(Revision, operation == TransferWriteOperation.Create ? Revision : request.Revision); Assert.Single(f.Requests);
     }
 
@@ -352,12 +370,11 @@ public sealed partial class TransfersClientTests
 
     [Theory]
     [InlineData(400, "invalid_input")] [InlineData(403, "forbidden")] [InlineData(404, "not_found")] [InlineData(429, "rate_limited")] [InlineData(503, "store_unavailable")]
-    public async Task TransferWriteConfirmedErrorsKeepFieldAndPermissionsButNoPrivateLatest(int status, string code)
+    public async Task TransferWriteConfirmedErrorsKeepFieldButNoPrivateLatest(int status, string code)
     {
-        using var f = new TransferWriteFixture((_, _) => Task.FromResult(status == 400 ? InputProblemResponse.Create("amount") : status == 503 ? StoreProblemResponse.Create() : status == 404 ? LedgerClientTests.IndividualFailure(HttpStatusCode.NotFound) : Json(new { code, message = "非公開SQL", field = "amount", latest = "非公開", permissions = new { currentRole = "Viewer", myPersonId = Owner } }, (HttpStatusCode)status)));
+        using var f = new TransferWriteFixture((_, _) => Task.FromResult(status == 403 ? ForbiddenProblemResponse.Create() : status == 400 ? InputProblemResponse.Create("amount") : status == 503 ? StoreProblemResponse.Create() : status == 404 ? LedgerClientTests.IndividualFailure(HttpStatusCode.NotFound) : Json(new { code, message = "非公開SQL", field = "amount", latest = "非公開", permissions = new { currentRole = "Viewer", myPersonId = Owner } }, (HttpStatusCode)status)));
         var error = await Assert.ThrowsAsync<TransferRequestException>(() => f.Api.UpdateTransferAsync(Ledger, TransferRequest(TransferWriteOperation.Update)));
-        Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal(status is 503 or 404 ? null : "amount", error.Field); Assert.Null(error.LatestTransfer); Assert.DoesNotContain("SQL", error.Message);
-        if (status == 403) Assert.Equal(new(LedgerRole.Viewer, Owner), error.Permissions); else Assert.Null(error.Permissions);
+        Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal(status is 503 or 404 or 403 ? null : "amount", error.Field); Assert.Null(error.LatestTransfer); Assert.DoesNotContain("SQL", error.Message);
         Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
     }
 
@@ -368,9 +385,9 @@ public sealed partial class TransfersClientTests
         foreach (var status in new[] { HttpStatusCode.UnprocessableEntity, HttpStatusCode.Forbidden })
         foreach (var length in new[] { 65536, 65537 })
         {
-            var payload = status == HttpStatusCode.UnprocessableEntity ? RequestConflictResponse.Body : JsonSerializer.Serialize(new { code = "forbidden" }, Web);
+            var payload = status == HttpStatusCode.UnprocessableEntity ? RequestConflictResponse.Body : ForbiddenProblemResponse.Body;
             var bytes = Encoding.UTF8.GetBytes(new string(' ', length - Encoding.UTF8.GetByteCount(payload)) + payload);
-            using var f = new TransferWriteFixture((_, _) => Task.FromResult(status == HttpStatusCode.UnprocessableEntity ? RequestConflictResponse.Create(chunked ? new StreamContent(new ChunkStream(bytes)) : new ByteArrayContent(bytes)) : new HttpResponseMessage(status) { Content = chunked ? new StreamContent(new ChunkStream(bytes)) : new ByteArrayContent(bytes) }));
+            using var f = new TransferWriteFixture((_, _) => Task.FromResult(status == HttpStatusCode.UnprocessableEntity ? RequestConflictResponse.Create(chunked ? new StreamContent(new ChunkStream(bytes)) : new ByteArrayContent(bytes)) : ForbiddenProblemResponse.Create(chunked ? new StreamContent(new ChunkStream(bytes)) : new ByteArrayContent(bytes))));
             if (length == 65536) Assert.Equal(status, (await Assert.ThrowsAsync<TransferRequestException>(() => f.Api.DeleteTransferAsync(Ledger, TransferRequest(TransferWriteOperation.Delete)))).StatusCode);
             else Assert.Equal(TransferWriteFailureKind.InvalidResponse, (await Assert.ThrowsAsync<TransferWriteUncertainException>(() => f.Api.DeleteTransferAsync(Ledger, TransferRequest(TransferWriteOperation.Delete)))).Kind);
             Assert.Single(f.Requests);

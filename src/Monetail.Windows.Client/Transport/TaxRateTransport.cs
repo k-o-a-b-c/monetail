@@ -20,13 +20,12 @@ public sealed class TaxRatesInfo
 }
 internal sealed record TaxRatesPayload(TaxRateInfo[] Rates);
 
-public sealed class TaxRateRequestException(HttpStatusCode status, string? code, string? field, PeoplePermissions? permissions)
+public sealed class TaxRateRequestException(HttpStatusCode status, string? code, string? field)
     : DefiniteApiResponseException("税率履歴を取得できませんでした。")
 {
     public HttpStatusCode StatusCode { get; } = status;
     public string? Code { get; } = code;
     public string? Field { get; } = field;
-    public PeoplePermissions? Permissions { get; } = permissions;
 }
 
 public sealed partial class MonetailApiClient
@@ -48,8 +47,8 @@ public sealed partial class MonetailApiClient
             token, ReceiptJson.ReadAsync<TaxRatesPayload>, failure: (status, bytes) =>
             {
                 var error = ReadPeopleFailure(status, bytes);
-                return new TaxRateRequestException(status, error.Code, error.Field, error.Permissions);
-            }, problemFailure: (status, code, field) => new TaxRateRequestException(status, code, field, null), successStatus: HttpStatusCode.OK);
+                return new TaxRateRequestException(status, error.Code, error.Field);
+            }, problemFailure: (status, code, field) => new TaxRateRequestException(status, code, field), successStatus: HttpStatusCode.OK);
         if (result.Rates is null || result.Rates.Any(row => row is null ||
             !ReceiptTaxRates.IsValidHistoryRow(row.TaxCategoryCode, row.ValidFrom, row.ValidTo, row.Rate)))
             throw new ApiConnectionException();

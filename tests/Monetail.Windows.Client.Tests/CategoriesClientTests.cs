@@ -166,7 +166,7 @@ public sealed class CategoriesClientTests
     }
 
     [Theory]
-    [InlineData(400, "invalid_input")] [InlineData(409, "duplicate_name")] 
+    [InlineData(400, "invalid_input")] [InlineData(409, "duplicate_name")]
     [InlineData(422, "request_conflict")] [InlineData(409, "created_result_deleted")] [InlineData(503, "store_unavailable")]
     public async Task BusinessErrorsKeepCodeAndFieldWithoutReadingLatestOrFetching(int status, string code)
     {
@@ -176,15 +176,15 @@ public sealed class CategoriesClientTests
         Assert.Null(error.LatestCategory); Assert.Null(error.LatestOrder); Assert.DoesNotContain("サーバー本文", error.Message); Assert.Single(f.Paths); Assert.NotNull(f.Store.Current);
     }
 
-    [Theory]
-    [InlineData(403, "Viewer")] [InlineData(403, "Editor")]
-    public async Task PermissionLossRetainsCurrentPermissionAndIgnoresPrivateLatest(int status, string? role)
+    [Fact]
+    public async Task NormalForbiddenReportsDenialWithoutPrivateContext()
     {
-        Guid? mine = role is null ? null : Guid.NewGuid();
-        using var f = new Fixture(_ => Json(new { code = "forbidden", permissions = new { currentRole = role, myPersonId = mine }, latest = "公開しない" }, (HttpStatusCode)status));
+        using var f = new Fixture(_ => ForbiddenProblemResponse.Create());
         var error = await Assert.ThrowsAsync<CategoryRequestException>(() => f.Api.UpdateCategoryAsync(Ledger, Row, new("未保存")));
-        Assert.Equal(role, error.Permissions!.CurrentRole?.ToString()); Assert.Equal(mine, error.Permissions.MyPersonId);
-        Assert.Null(error.LatestCategory); Assert.Null(error.LatestOrder); Assert.Single(f.Paths); Assert.NotNull(f.Store.Current);
+        Assert.Equal(HttpStatusCode.Forbidden, error.StatusCode);
+        Assert.Equal("forbidden", error.Code);
+        Assert.Null(error.Field);
+        Assert.Single(f.Paths);
     }
 
     [Theory]
@@ -193,7 +193,7 @@ public sealed class CategoriesClientTests
     {
         using var f = new Fixture(_ => LedgerClientTests.IndividualFailure((HttpStatusCode)status));
         var error = await Assert.ThrowsAsync<CategoryRequestException>(() => f.Api.ListCategoriesAsync(Ledger));
-        Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Null(error.Permissions); Assert.Single(f.Paths); Assert.NotNull(f.Store.Current);
+        Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Single(f.Paths); Assert.NotNull(f.Store.Current);
     }
 
     [Theory]
@@ -520,7 +520,7 @@ public sealed class CategoriesClientTests
         Assert.Equal(HttpStatusCode.Conflict, error.StatusCode);
         Assert.Equal(code, error.Code);
         Assert.Equal(field, error.Field);
-        Assert.Null(error.Permissions);
+
         Assert.DoesNotContain("サーバー本文", error.Message);
         Assert.Single(f.Paths);
         Assert.NotNull(f.Store.Current);

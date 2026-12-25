@@ -51,7 +51,7 @@ public sealed partial class ReceiptsClientTests
         Assert.Equal("revision_conflict", error.Code);
         Assert.Equal(HttpStatusCode.Conflict, error.StatusCode);
         Assert.Null(error.Field);
-        Assert.Null(error.Permissions);
+
         Assert.Equal(Receipt, error.LatestReceipt!.ReceiptId);
         Assert.Equal(2, Assert.Single(error.LatestReceipt.Groups).Details.Length);
         Assert.Null(error.LatestReceipt.Groups[0].Details[0].TaxRate);
@@ -68,7 +68,7 @@ public sealed partial class ReceiptsClientTests
         var request = WriteRequest(operation);
         var error = await Assert.ThrowsAsync<ReceiptRequestException>(() => Write(f, request));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, error.StatusCode); Assert.Equal("request_conflict", error.Code);
-        Assert.Null(error.Field); Assert.Null(error.LatestReceipt); Assert.Null(error.Permissions);
+        Assert.Null(error.Field); Assert.Null(error.LatestReceipt);
         Assert.DoesNotContain("内部接続情報", error.ToString()); Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
     }
 

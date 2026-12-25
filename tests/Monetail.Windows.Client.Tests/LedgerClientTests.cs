@@ -405,7 +405,7 @@ public sealed class LedgerClientTests
         {
             var error = await Assert.ThrowsAsync<PeopleRequestException>(() => fixture.Api.ListPeopleAsync(First.LedgerId));
             Assert.Equal("not_found", error.Code);
-            Assert.Null(error.Permissions);
+
             Assert.Equal(new PeoplePermissions(First.Role, First.MyPersonId), fixture.Api.LedgerPermissions(First.LedgerId));
         }
         else if (confirmation == "removed")

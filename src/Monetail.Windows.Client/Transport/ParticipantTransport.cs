@@ -16,13 +16,12 @@ public sealed record MemberEditInfo(MemberInfo Member, MemberPersonCandidate[] P
 
 /// <summary>参加者・家計簿招待の業務拒否。サーバーの任意の本文や秘密URLを表示しない。</summary>
 public sealed class ParticipantRequestException(HttpStatusCode status, string? code, string? field,
-    MemberConflictInfo? latest = null, PeoplePermissions? permissions = null) : DefiniteApiResponseException("参加者・招待の操作を完了できませんでした。")
+    MemberConflictInfo? latest = null) : DefiniteApiResponseException("参加者・招待の操作を完了できませんでした。")
 {
     public HttpStatusCode StatusCode { get; } = status;
     public string? Code { get; } = code;
     public string? Field { get; } = field;
     public MemberConflictInfo? Latest { get; } = latest;
-    public PeoplePermissions? Permissions { get; } = permissions;
 }
 
 /// <summary>コピー時だけURLを使用し、通常の文字列化で秘密を出さない。</summary>
@@ -113,7 +112,7 @@ public sealed partial class MonetailApiClient
         return Parse(await SendAsync(method, path, access, token, body, ReadParticipantFailure,
             problemFailure: (status, code, field) => code == "person_already_assigned" && !assignsPerson
                 ? new ApiConnectionException() : new ParticipantRequestException(status, code, field),
-            idempotencyKey: idempotencyKey, invitationReplay: invitationReplay,
+            idempotencyKey: idempotencyKey, invitationReplay: invitationReplay, acceptsForbidden: true,
             master: member is null ? null : MasterResource.Members,
             revisionConflict: member is null ? null : latest =>
             {
@@ -128,7 +127,7 @@ public sealed partial class MonetailApiClient
         if (status is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
         {
             var error = ReadPeopleFailure(status, bytes);
-            return new(status, error.Code, error.Field, permissions: error.Permissions);
+            return new(status, error.Code, error.Field);
         }
         using var json = Parse(bytes);
         var code = String(json.RootElement, "code");

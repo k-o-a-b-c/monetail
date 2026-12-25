@@ -11,13 +11,12 @@ public sealed record TransferInfo(Guid TransferId, DateTime TransactionAt, strin
 public sealed record TransferSuggestionsInfo(string[] Suggestions, bool HasMore);
 public sealed record TransferAutofillInfo(Guid? FromPaymentMethodId, Guid? ToPaymentMethodId);
 
-public sealed class TransferRequestException(HttpStatusCode status, string? code, string? field, PeoplePermissions? permissions = null, TransferInfo? latestTransfer = null)
+public sealed class TransferRequestException(HttpStatusCode status, string? code, string? field, TransferInfo? latestTransfer = null)
     : DefiniteApiResponseException("振替の操作を完了できませんでした。")
 {
     public HttpStatusCode StatusCode { get; } = status;
     public string? Code { get; } = code;
     public string? Field { get; } = field;
-    public PeoplePermissions? Permissions { get; } = permissions;
     public TransferInfo? LatestTransfer { get; } = latestTransfer;
 }
 
@@ -49,15 +48,15 @@ public sealed partial class MonetailApiClient
     public Task<TransferAutofillInfo> GetTransferAutofillAsync(Guid ledgerId, TransferAutofillQuery query, CancellationToken token = default) =>
         Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
         {
-            var result = await SendTransferAsync<TransferAutofillInfo>($"{TransferPath(ledgerId)}/transfers/autofill?{query.Query}", access, cancellation);
+            var result = await SendTransferAsync<TransferAutofillInfo>($"{TransferPath(ledgerId)}/transfers/autofill?{query.Query}", access, cancellation, acceptsForbidden: true);
             if (result.FromPaymentMethodId is null != (result.ToPaymentMethodId is null) ||
                 result.FromPaymentMethodId is Guid from && (from == result.ToPaymentMethodId || query.FromPaymentMethodId is Guid requested && from != requested)) throw new ApiConnectionException();
             return result;
         }, token);
-    private Task<T> SendTransferAsync<T>(string path, string access, CancellationToken token, bool stream = false, bool cursorSent = false) where T : class =>
+    private Task<T> SendTransferAsync<T>(string path, string access, CancellationToken token, bool stream = false, bool cursorSent = false, bool acceptsForbidden = false) where T : class =>
         SendResponseAsync<T>(HttpMethod.Get, path, access, token,
             stream ? TransferJson.ReadAsync<T> : async (content, ct) => TransferJson.Read<T>(await ReadBoundedAsync(content, ct)),
-            failure: ReadTransferFailure, problemFailure: (status, code, field) => new TransferRequestException(status, code, field), successStatus: HttpStatusCode.OK, cursorSent: cursorSent);
+            failure: ReadTransferFailure, problemFailure: (status, code, field) => new TransferRequestException(status, code, field), successStatus: HttpStatusCode.OK, cursorSent: cursorSent, acceptsForbidden: acceptsForbidden);
     private static string TransferPath(Guid ledgerId) { TransferQueries.Id(ledgerId, "ledgerId"); return $"ledgers/{ledgerId:D}"; }
     private static TransferInfo ValidateTransfer(TransferInfo row, Guid transferId)
     {
@@ -74,20 +73,6 @@ public sealed partial class MonetailApiClient
     {
         if (bytes.Length == 0) return new(status, null, null);
         var failure = TransferJson.Read<TransferFailurePayload>(bytes);
-        PeoplePermissions? permission = null;
-        if (failure.Permissions is { } payload)
-        {
-            if (payload.CurrentRole is { } name)
-            {
-                if (!TryReadEnum<LedgerRole>(name, out var role)) throw new ApiConnectionException();
-                permission = new(role, payload.MyPersonId);
-            }
-            else
-            {
-                if (payload.MyPersonId is not null) throw new ApiConnectionException();
-                permission = new(null, null);
-            }
-        }
-        return new(status, failure.Code, failure.Field, status is HttpStatusCode.Forbidden ? permission : null);
+        return new(status, failure.Code, failure.Field);
     }
 }

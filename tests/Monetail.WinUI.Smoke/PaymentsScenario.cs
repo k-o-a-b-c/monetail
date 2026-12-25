@@ -287,7 +287,7 @@ public partial class App
                 : await request.Content!.ReadAsStringAsync(token);
             Writes.Add((request.Method, text));
             using var json = JsonDocument.Parse(text); var body = json.RootElement;
-            if (Deny) { Deny = false; Role = "Viewer"; return Json(new { code = "forbidden", permissions = new { currentRole = Role, myPersonId = Mine } }, HttpStatusCode.Forbidden); }
+            if (Deny) { Deny = false; Role = "Viewer"; return ForbiddenProblem(); }
             if (FailSave) { FailSave = false; return new(HttpStatusCode.ServiceUnavailable); }
             if (request.Method == HttpMethod.Post)
             {
