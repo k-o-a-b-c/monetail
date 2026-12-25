@@ -7,7 +7,7 @@ using Monetail.Windows.Client.Ledgers;
 
 namespace Monetail.Windows.Client.Transport;
 
-public sealed record PaymentMethodInfo(Guid PaymentMethodId, Guid OwnerPersonId, string Name, int DisplayOrder,
+public sealed record PaymentMethodInfo(Guid PaymentMethodId, Guid OwnerPersonId, string Name,
     DateOnly? ValidFrom, DateOnly? ValidTo, Guid Revision);
 public sealed record PaymentOwnerOrderInfo(Guid OwnerPersonId, Guid OrderRevision);
 public sealed record PaymentMethodsInfo(PaymentMethodInfo[] PaymentMethods, PaymentOwnerOrderInfo[] OwnerOrderRevisions,
@@ -147,12 +147,11 @@ public sealed partial class MonetailApiClient
     }
     private static PaymentMethodInfo ReadPayment(JsonElement json)
     {
-        if (json.ValueKind != JsonValueKind.Object || String(json, "name") is not { Length: > 0 and <= 100 } name || string.IsNullOrWhiteSpace(name) ||
-            !json.TryGetProperty("displayOrder", out var order) || order.ValueKind != JsonValueKind.Number || !order.TryGetInt32(out var position) || position < 0)
+        if (json.ValueKind != JsonValueKind.Object || String(json, "name") is not { Length: > 0 and <= 100 } name || string.IsNullOrWhiteSpace(name))
             throw new ApiConnectionException();
         var from = ReadPersonDate(json, "validFrom"); var to = ReadPersonDate(json, "validTo");
         if (from > to) throw new ApiConnectionException();
-        return new(ReadUuidProperty(json, "paymentMethodId"), ReadUuidProperty(json, "ownerPersonId"), name, position, from, to, ReadUuidProperty(json, "revision"));
+        return new(ReadUuidProperty(json, "paymentMethodId"), ReadUuidProperty(json, "ownerPersonId"), name, from, to, ReadUuidProperty(json, "revision"));
     }
     private static PaymentMethodOrderInfo ReadPaymentOrder(JsonElement json)
     {

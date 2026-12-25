@@ -233,9 +233,9 @@ public sealed partial class TransferEditorViewModel(
         if (people is null || methods is null)
             return null;
         var order = people.People.OrderByDescending(p => p.PersonId == Permissions?.MyPersonId)
-            .ThenBy(p => p.DisplayOrder).Select((p, i) => (p.PersonId, i)).ToDictionary(p => p.PersonId, p => p.i);
+            .Select((p, i) => (p.PersonId, i)).ToDictionary(p => p.PersonId, p => p.i);
         var choices = methods.PaymentMethods.Where(p => IsPaymentAvailable(p.PaymentMethodId))
-            .OrderBy(p => order.GetValueOrDefault(p.OwnerPersonId, int.MaxValue)).ThenBy(p => p.DisplayOrder)
+            .OrderBy(p => order.GetValueOrDefault(p.OwnerPersonId, int.MaxValue))
             .Select(p => new TransferPaymentChoice(p.PaymentMethodId, paymentName(p.PaymentMethodId))).ToArray();
         TransferPaymentChoice[] IncludeSelection(Guid? selected) => selected is Guid id && choices.All(c => c.Id != id)
             ? [.. choices, new(id, paymentName(id))] : choices;

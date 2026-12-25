@@ -132,10 +132,10 @@ public sealed class ReceiptEditorViewModelTests
     {
         var model = Model();
         Sync(model, payment: Outside);
-        var people = new PeopleInfo([new(Other, "他人", null, null, 0, Guid.NewGuid()),
-            new(Mine, "本人", null, null, 1, Guid.NewGuid())], Mine, LedgerRole.Admin, Guid.NewGuid());
-        var methods = new PaymentMethodsInfo([new(Payment, Mine, "現金", 1, null, null, Guid.NewGuid()),
-            new(Outside, Other, "終了", 0, null, new(2026, 11, 18), Guid.NewGuid())], [], Mine, LedgerRole.Admin);
+        var people = new PeopleInfo([new(Other, "他人", null, null, Guid.NewGuid()),
+            new(Mine, "本人", null, null, Guid.NewGuid())], Mine, LedgerRole.Admin, Guid.NewGuid());
+        var methods = new PaymentMethodsInfo([new(Payment, Mine, "現金", null, null, Guid.NewGuid()),
+            new(Outside, Other, "終了", null, new(2026, 11, 18), Guid.NewGuid())], [], Mine, LedgerRole.Admin);
         var choices = model.PaymentChoices(people, methods, Mine, id => id == Payment ? "現金" : "（他人）終了");
         Assert.Equal(new Guid?[] { Payment, Outside }, choices.Select(c => c.Id));
         Assert.True(model.PaymentInvalid);

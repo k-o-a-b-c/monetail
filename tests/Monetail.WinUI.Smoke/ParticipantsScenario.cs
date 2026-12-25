@@ -414,7 +414,7 @@ public partial class App
         {
             PeopleReads++;
             return Task.FromResult(Json(new PeopleInfo(
-                [new(occupied, "父", null, null, 0, Guid.NewGuid()), new(free, "未使用の人物", null, null, 1, Guid.NewGuid())],
+                [new(occupied, "父", null, null, Guid.NewGuid()), new(free, "未使用の人物", null, null, Guid.NewGuid())],
                 OwnPersonId, Deny ? LedgerRole.Viewer : LedgerRole.Admin, Guid.NewGuid())));
         }
         internal Guid? OwnPersonId => Deny ? null : own.PersonId;

@@ -302,8 +302,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
                 Role = latest.Role,
                 PersonId = latest.PersonId,
                 PersonName = latest.PersonId is null ? null : PersonName(latest.PersonId),
-                PersonDisplayOrder = latest.PersonId is null ? null : Context.Api.CachedPeople(Context.LedgerId)?.People
-                    .FirstOrDefault(person => person.PersonId == latest.PersonId)?.DisplayOrder,
+                PersonDisplayOrder = null,
                 Revision = latest.Revision
             }, []);
             Latest = null;

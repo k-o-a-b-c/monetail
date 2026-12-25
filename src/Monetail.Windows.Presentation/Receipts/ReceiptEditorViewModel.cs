@@ -115,12 +115,11 @@ public sealed partial class ReceiptEditorViewModel : ObservableObject
 
     public ReceiptPaymentChoice[] PaymentChoices(PeopleInfo? people, PaymentMethodsInfo? payments, Guid? mine, Func<Guid, string> name)
     {
-        var owners = (people?.People ?? []).OrderByDescending(p => p.PersonId == mine).ThenBy(p => p.DisplayOrder)
+        var owners = (people?.People ?? []).OrderByDescending(p => p.PersonId == mine)
             .Select((p, i) => (p.PersonId, i)).ToDictionary(p => p.PersonId, p => p.i);
         var date = Editor.Header.TransactionAt is DateTime at ? DateOnly.FromDateTime(at) : (DateOnly?)null;
         bool Valid(DateOnly? from, DateOnly? to) => date is DateOnly day && ValidityPeriod.Contains(day, from, to);
-        var methods = (payments?.PaymentMethods ?? []).OrderBy(p => owners.GetValueOrDefault(p.OwnerPersonId, int.MaxValue))
-            .ThenBy(p => p.DisplayOrder).ThenBy(p => p.PaymentMethodId).ToArray();
+        var methods = (payments?.PaymentMethods ?? []).OrderBy(p => owners.GetValueOrDefault(p.OwnerPersonId, int.MaxValue)).ToArray();
         var selected = Editor.Header.PaymentMethodId;
         var choices = methods.Where(p => p.PaymentMethodId == selected || Valid(p.ValidFrom, p.ValidTo))
             .Select(p => new ReceiptPaymentChoice(p.PaymentMethodId, name(p.PaymentMethodId))).ToList();

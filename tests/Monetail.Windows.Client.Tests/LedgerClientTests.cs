@@ -1012,7 +1012,7 @@ public sealed class LedgerClientTests
     [InlineData(HttpStatusCode.NotFound)]
     public async Task SuccessfulWriteStaysSuccessfulWhenPermissionConfirmationFails(HttpStatusCode status)
     {
-        var created = new PersonInfo(Guid.NewGuid(), "新しい人物", null, null, 0, Guid.NewGuid());
+        var created = new PersonInfo(Guid.NewGuid(), "新しい人物", null, null, Guid.NewGuid());
         var result = new PeopleInfo([created], created.PersonId, LedgerRole.Editor, Guid.NewGuid());
         using var fixture = new Fixture(request => request.RequestUri!.AbsolutePath switch
         {
@@ -1034,7 +1034,7 @@ public sealed class LedgerClientTests
     [Fact]
     public async Task SuccessfulWriteSurvivesCredentialStoreFailureOnTheFollowUpCheck()
     {
-        var created = new PersonInfo(Guid.NewGuid(), "新しい人物", null, null, 0, Guid.NewGuid());
+        var created = new PersonInfo(Guid.NewGuid(), "新しい人物", null, null, Guid.NewGuid());
         using var fixture = new Fixture(request => request.RequestUri!.AbsolutePath.EndsWith("/open")
             ? Json(First with { Role = LedgerRole.Admin })
             : Json(new PeopleInfo([created], created.PersonId, LedgerRole.Editor, Guid.NewGuid())));

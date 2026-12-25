@@ -160,16 +160,16 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
 
     private void RefreshChoices(PeopleInfo? people, PaymentMethodsInfo? methods, Guid? mine)
     {
-        var persons = people?.People ?? [];
+        var persons = (people?.People ?? []).OrderByDescending(p => p.PersonId == mine).ToArray();
         owners = new[]
         {
             new RecordFilterChoice(null, "全員")
-        }.Concat(persons.OrderByDescending(p => p.PersonId == mine).ThenBy(p => p.DisplayOrder).Select(p => new RecordFilterChoice(p.PersonId, p.Name))).ToArray();
-        var order = persons.OrderByDescending(p => p.PersonId == mine).ThenBy(p => p.DisplayOrder).Select((p, i) => (p.PersonId, i)).ToDictionary(p => p.PersonId, p => p.i);
+        }.Concat(persons.Select(p => new RecordFilterChoice(p.PersonId, p.Name))).ToArray();
+        var order = persons.Select((p, i) => (p.PersonId, i)).ToDictionary(p => p.PersonId, p => p.i);
         payments = new[]
         {
             new RecordFilterChoice(null, "全件")
-        }.Concat((methods?.PaymentMethods ?? []).OrderBy(p => order.GetValueOrDefault(p.OwnerPersonId, int.MaxValue)).ThenBy(p => p.DisplayOrder).Select(p => new RecordFilterChoice(p.PaymentMethodId, Receipts.PaymentDisplayName(p.PaymentMethodId)))).ToArray();
+        }.Concat((methods?.PaymentMethods ?? []).OrderBy(p => order.GetValueOrDefault(p.OwnerPersonId, int.MaxValue)).Select(p => new RecordFilterChoice(p.PaymentMethodId, Receipts.PaymentDisplayName(p.PaymentMethodId)))).ToArray();
         OnPropertyChanged(nameof(Owners));
         OnPropertyChanged(nameof(Payments));
         RefreshSearch();

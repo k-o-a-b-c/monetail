@@ -267,14 +267,14 @@ public partial class App
                 Other = Guid.Parse("00000000-0000-4000-8000-000000000002");
             }
             foreach (var owner in new[] { Other, Mine, Empty }) orders.Add(owner, Guid.NewGuid());
-            Rows.Add(new(Guid.NewGuid(), Mine, "本日有効", 0, Today, Today, Guid.NewGuid()));
-            Rows.Add(new(Guid.NewGuid(), Mine, "終了済み", 1, null, Today.AddDays(-1), Guid.NewGuid()));
-            Rows.Add(new(Guid.NewGuid(), Other, "母の現金", 0, null, null, Guid.NewGuid()));
-            Rows.Add(new(Guid.NewGuid(), Other, "開始予定", 1, Tomorrow, null, Guid.NewGuid()));
+            Rows.Add(new(Guid.NewGuid(), Mine, "本日有効", Today, Today, Guid.NewGuid()));
+            Rows.Add(new(Guid.NewGuid(), Mine, "終了済み", null, Today.AddDays(-1), Guid.NewGuid()));
+            Rows.Add(new(Guid.NewGuid(), Other, "母の現金", null, null, Guid.NewGuid()));
+            Rows.Add(new(Guid.NewGuid(), Other, "開始予定", Tomorrow, null, Guid.NewGuid()));
         }
-        internal PeopleInfo People() => new([new(Other, "母", null, null, 0, Guid.NewGuid()), new(Mine, "父", null, null, 1, Guid.NewGuid()), new(Empty, "空人物", null, null, 2, Guid.NewGuid())], Mapped ? Mine : null, Enum.Parse<LedgerRole>(Role), Guid.NewGuid());
+        internal PeopleInfo People() => new([new(Other, "母", null, null, Guid.NewGuid()), new(Mine, "父", null, null, Guid.NewGuid()), new(Empty, "空人物", null, null, Guid.NewGuid())], Mapped ? Mine : null, Enum.Parse<LedgerRole>(Role), Guid.NewGuid());
         private object Result(Guid? created = null) => new {
-            paymentMethods = Rows.OrderBy(r => r.OwnerPersonId.ToString("N"), StringComparer.Ordinal).ThenBy(r => r.DisplayOrder).ThenBy(r => r.PaymentMethodId.ToString("N"), StringComparer.Ordinal).ToArray(),
+            paymentMethods = Rows.OrderBy(r => r.OwnerPersonId.ToString("N"), StringComparer.Ordinal).ToArray(),
             ownerOrderRevisions = new[] { Other, Mine, Empty }.OrderBy(p => p.ToString("N"), StringComparer.Ordinal).Select(p => new PaymentOwnerOrderInfo(p, orders[p])).ToArray(), myPersonId = Mapped ? (Guid?)Mine : null, currentRole = Role, paymentMethodId = created
         };
         internal static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value, options: BusinessJson) };
@@ -294,7 +294,7 @@ public partial class App
                 var owner = body.GetProperty("ownerPersonId").GetGuid(); var requestId = body.GetProperty("requestId").GetGuid();
                 if (creates.TryGetValue(requestId, out var existing)) return Json(Result(existing));
                 var id = Guid.NewGuid(); creates.Add(requestId, id);
-                Rows.Add(new(id, owner, body.GetProperty("name").GetString()!, Rows.Count(r => r.OwnerPersonId == owner), Date(body, "validFrom"), Date(body, "validTo"), Guid.NewGuid()));
+                Rows.Add(new(id, owner, body.GetProperty("name").GetString()!, Date(body, "validFrom"), Date(body, "validTo"), Guid.NewGuid()));
                 orders[owner] = Guid.NewGuid(); return Json(Result(id), HttpStatusCode.Created);
             }
             if (request.Method == HttpMethod.Put)
@@ -303,17 +303,17 @@ public partial class App
                 if (OrderConflict)
                 {
                     OrderConflict = false;
-                    Rows.Add(new(Guid.NewGuid(), owner, "競合時に追加された方法", 0, Today, Today, Guid.NewGuid()));
-                    var i = 1;
-                    foreach (var row in Rows.Where(r => r.OwnerPersonId == owner && r.Name != "競合時に追加された方法").ToArray()) Rows[Rows.IndexOf(row)] = row with { DisplayOrder = i++ };
+                    Rows.Insert(0, new(Guid.NewGuid(), owner, "競合時に追加された方法", Today, Today, Guid.NewGuid()));
                     orders[owner] = Guid.NewGuid();
-                    var latest = Rows.Where(r => r.OwnerPersonId == owner).OrderBy(r => r.DisplayOrder).ToArray();
+                    var latest = Rows.Where(r => r.OwnerPersonId == owner).ToArray();
                     return RevisionProblem(new PaymentMethodOrderInfo(owner, orders[owner], latest));
                 }
                 if (body.GetProperty("revision").GetGuid() != orders[owner]) throw new InvalidOperationException("順序版が復元/更新されていません。");
                 var ids = body.GetProperty("paymentMethodIds").EnumerateArray().Select(p => p.GetGuid()).ToArray();
                 if (!ids.ToHashSet().SetEquals(Rows.Where(r => r.OwnerPersonId == owner).Select(r => r.PaymentMethodId))) throw new InvalidOperationException("全IDが必要です。");
-                for (var i = 0; i < ids.Length; i++) { var index = Rows.FindIndex(r => r.PaymentMethodId == ids[i]); Rows[index] = Rows[index] with { DisplayOrder = i }; }
+                var ordered = ids.Select(id => Rows.Single(row => row.PaymentMethodId == id)).ToArray();
+                Rows.RemoveAll(row => row.OwnerPersonId == owner);
+                Rows.AddRange(ordered);
                 orders[owner] = Guid.NewGuid(); return Json(Result());
             }
             var key = Guid.Parse(request.RequestUri!.Segments.Last()); var indexOf = Rows.FindIndex(r => r.PaymentMethodId == key); var selected = Rows[indexOf];

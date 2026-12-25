@@ -230,8 +230,8 @@ public partial class App
 
         internal PeopleServer() => people =
         [
-            new(Guid.NewGuid(), "母", new(2026, 4, 1), null, 0, Guid.NewGuid()),
-            new(mine, "父", null, null, 1, Guid.NewGuid())
+            new(Guid.NewGuid(), "母", new(2026, 4, 1), null, Guid.NewGuid()),
+            new(mine, "父", null, null, Guid.NewGuid())
         ];
 
         internal void ChangeOwnPerson()
@@ -243,8 +243,7 @@ public partial class App
         internal void ChangePeopleAndOrder()
         {
             people.RemoveAll(person => person.PersonId != mine);
-            people[0] = people[0] with { DisplayOrder = 1 };
-            people.Add(new(Guid.NewGuid(), "子供", null, null, 0, Guid.NewGuid()));
+            people.Insert(0, new(Guid.NewGuid(), "子供", null, null, Guid.NewGuid()));
             orderRevision = Guid.NewGuid();
         }
 
@@ -279,7 +278,7 @@ public partial class App
                     var created = Guid.NewGuid();
                     requests.Add(id, created);
                     orderRevision = Guid.NewGuid();
-                    people.Add(new(created, input.GetProperty("name").GetString()!, Date(input, "validFrom"), Date(input, "validTo"), people.Count, Guid.NewGuid()));
+                    people.Add(new(created, input.GetProperty("name").GetString()!, Date(input, "validFrom"), Date(input, "validTo"), Guid.NewGuid()));
                 }
                 return Json(Result());
             }
@@ -292,7 +291,7 @@ public partial class App
                     ChangePeopleAndOrder();
                 }
                 if (input.GetProperty("revision").GetGuid() != orderRevision)
-                    return RevisionProblem(new { people = OrderedPeople(), orderRevision });
+                    return RevisionProblem(new { people = people.ToArray(), orderRevision });
                 var ids = input.GetProperty("personIds").EnumerateArray().Select(value => value.GetGuid()).ToArray();
                 if (ids.Length != people.Count || ids.Distinct().Count() != ids.Length ||
                     !ids.ToHashSet().SetEquals(people.Select(person => person.PersonId)))
@@ -300,8 +299,9 @@ public partial class App
                 {
                     Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input","title":"入力不正","status":400,"detail":"確認してください。","errors":{"personIds":["不正です。"]}}""", System.Text.Encoding.UTF8, "application/problem+json")
                 };
-                for (var index = 0; index < people.Count; index++)
-                    people[index] = people[index] with { DisplayOrder = Array.IndexOf(ids, people[index].PersonId) };
+                var ordered = ids.Select(id => people.Single(row => row.PersonId == id)).ToArray();
+                people.Clear();
+                people.AddRange(ordered);
                 orderRevision = Guid.NewGuid();
                 if (LoseOrderResponse) { LoseOrderResponse = false; return new(HttpStatusCode.ServiceUnavailable); }
                 return Json(Result());
@@ -349,9 +349,7 @@ public partial class App
             return Json(Result());
         }
 
-        // 実APIと同様に、版競合・成功とも保存順を返す。内部リストの挿入順には依存しない。
-        private PersonInfo[] OrderedPeople() => people.OrderBy(row => row.DisplayOrder).ThenBy(row => row.PersonId).ToArray();
-        private PeopleInfo Result() => new(OrderedPeople(), mine, Enum.Parse<LedgerRole>(Role), orderRevision);
+        private PeopleInfo Result() => new(people.ToArray(), mine, Enum.Parse<LedgerRole>(Role), orderRevision);
         private static DateOnly? Date(JsonElement input, string name) => input.GetProperty(name).ValueKind == JsonValueKind.Null ? null :
             DateOnly.ParseExact(input.GetProperty(name).GetString()!, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
         private static HttpResponseMessage Denied(HttpStatusCode status) =>

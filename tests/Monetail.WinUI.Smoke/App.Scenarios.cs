@@ -71,9 +71,9 @@ public partial class App
         using var fixture = new SyntheticConnection(saved: true);
         fixture.HasPreviousLedger = true;
         var today = DateOnly.FromDateTime(DateTime.Now);
-        var mother = new PersonInfo(Guid.NewGuid(), "母", today, null, 0, Guid.NewGuid());
-        var father = new PersonInfo(Guid.NewGuid(), "父", null, null, 1, Guid.NewGuid());
-        var child = new PersonInfo(Guid.NewGuid(), "子供", null, today.AddDays(-1), 2, Guid.NewGuid());
+        var mother = new PersonInfo(Guid.NewGuid(), "母", today, null, Guid.NewGuid());
+        var father = new PersonInfo(Guid.NewGuid(), "父", null, null, Guid.NewGuid());
+        var child = new PersonInfo(Guid.NewGuid(), "子供", null, today.AddDays(-1), Guid.NewGuid());
         fixture.LedgerPermissions = ledger => ledger with { MyPersonId = father.PersonId };
         fixture.PeopleHandler = (_, _) => Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
         {

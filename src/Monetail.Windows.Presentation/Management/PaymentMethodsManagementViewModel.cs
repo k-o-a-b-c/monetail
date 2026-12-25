@@ -210,14 +210,14 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         Selected = null;
         Groups.Clear();
         var today = DateOnly.FromDateTime(DateTime.Now);
-        var personOrder = (People?.People ?? []).ToDictionary(p => p.PersonId, p => p.DisplayOrder);
+        var personOrder = (People?.People ?? []).Select((person, index) => (person.PersonId, index)).ToDictionary(p => p.PersonId, p => p.index);
         var ownersInDisplayOrder = (Info?.OwnerOrderRevisions ?? [])
             .OrderByDescending(p => p.OwnerPersonId == Context.Permissions?.MyPersonId)
             .ThenBy(p => personOrder.GetValueOrDefault(p.OwnerPersonId, int.MaxValue))
             .ThenBy(p => p.OwnerPersonId.ToString("N"), StringComparer.Ordinal);
         foreach (var owner in ownersInDisplayOrder)
         {
-            var rows = (Info?.PaymentMethods ?? []).Where(p => p.OwnerPersonId == owner.OwnerPersonId && (IncludeInactive || ValidityPeriod.Contains(today, p.ValidFrom, p.ValidTo))).OrderBy(p => p.DisplayOrder).ThenBy(p => p.PaymentMethodId.ToString("N"), StringComparer.Ordinal).Select(p => new PaymentRow(p)).ToArray();
+            var rows = (Info?.PaymentMethods ?? []).Where(p => p.OwnerPersonId == owner.OwnerPersonId && (IncludeInactive || ValidityPeriod.Contains(today, p.ValidFrom, p.ValidTo))).Select(p => new PaymentRow(p)).ToArray();
             if (rows.Length != 0)
                 Groups.Add(new(owner.OwnerPersonId, OwnerLabel(owner.OwnerPersonId), CanManageOwner(owner.OwnerPersonId), rows));
         }
@@ -225,7 +225,6 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         OnPropertyChanged(nameof(IsEmpty));
         var previousOwner = SelectedOwner;
         Owners = (People?.People ?? []).Where(p => Info?.OwnerOrderRevisions.Any(o => o.OwnerPersonId == p.PersonId) == true)
-            .OrderBy(p => p.DisplayOrder).ThenBy(p => p.PersonId)
             .Select(p => new PersonRow(p, p.PersonId == Context.Permissions?.MyPersonId)).ToArray();
         OnPropertyChanged(nameof(Owners));
         SelectedOwner = Owners.FirstOrDefault(row => row.Person.PersonId == previousOwner?.Person.PersonId) ?? (HasEditor ? previousOwner : null);
@@ -402,7 +401,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     public void ShowError(string? field, string message) => InputError = new(field, message);
 
     [RelayCommand(CanExecute = nameof(CanOrder))]
-    private void Order(Guid owner) => BeginOrder(owner, Info!.OwnerOrderRevisions.Single(p => p.OwnerPersonId == owner).OrderRevision, Info.PaymentMethods.Where(p => p.OwnerPersonId == owner).OrderBy(p => p.DisplayOrder).ThenBy(p => p.PaymentMethodId.ToString("N"), StringComparer.Ordinal));
+    private void Order(Guid owner) => BeginOrder(owner, Info!.OwnerOrderRevisions.Single(p => p.OwnerPersonId == owner).OrderRevision, Info.PaymentMethods.Where(p => p.OwnerPersonId == owner));
     private void BeginOrder(Guid owner, Guid revision, IEnumerable<PaymentMethodInfo> people)
     {
         OrderOwner = owner;

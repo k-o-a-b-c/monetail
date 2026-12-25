@@ -25,7 +25,9 @@ public sealed partial class CategoryApiTests
         var requestId = Guid.NewGuid();
         var created = await f.Call("POST", new { requestId, name = "　食\r\n費　", incomeExpense = "Expense", taxCategoryCode = "ReducedFood" }, 201);
         var row = Row(created); Assert.Equal("食費", row.GetProperty("name").GetString());
-        Assert.Equal(JsonValueKind.Null, row.GetProperty("validFrom").ValueKind); Assert.Equal(JsonValueKind.Null,row.GetProperty("validTo").ValueKind); Assert.Equal(0, row.GetProperty("displayOrder").GetInt32());
+        Assert.Equal(JsonValueKind.Null, row.GetProperty("validFrom").ValueKind);
+        Assert.Equal(JsonValueKind.Null, row.GetProperty("validTo").ValueKind);
+        Assert.Equal(0, f.StoredOrder(row));
         AssertUuid(Id(row)); AssertUuid(Revision(row)); Assert.NotEqual(requestId.ToString("N"), Id(row));
         Assert.NotEqual(order, f.Order()); Assert.Equal(header, f.Header()); order = f.Order();
         var record = f.App.Database.Scalar("SELECT operation_type FROM operation_requests WHERE request_id='" + DbUuid(requestId) + "'");
@@ -42,7 +44,8 @@ public sealed partial class CategoryApiTests
         var unchanged = await f.Call("PATCH", new { revision = Revision(updated), name = " 生\u2028活費 ", taxCategoryCode = "Exempt", validTo = "2000-01-01" }, suffix: Path(row));
         Assert.Equal(Revision(updated), Revision(Row(unchanged))); Assert.Equal(before, f.Snapshot());
         var restored = Row(await f.Call("PATCH", new { revision = Revision(updated), validTo = (string?)null }, suffix: Path(row)));
-        Assert.Equal(0, restored.GetProperty("displayOrder").GetInt32()); Assert.Equal(order, f.Order());
+        Assert.Equal(0, f.StoredOrder(restored));
+        Assert.Equal(order, f.Order());
         var currentReplay = await f.Call("POST", new { requestId, name = "食費", incomeExpense = "Expense", taxCategoryCode = "ReducedFood" });
         Assert.Equal("生活費", Row(currentReplay).GetProperty("name").GetString());
         var removed = await f.Call("DELETE", new { revision = Revision(restored) }, suffix: Path(row));
@@ -303,7 +306,8 @@ public sealed partial class CategoryApiTests
             await MasterConflictAssertions.AssertResponseAsync(Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Conflict), "duplicate_name");
         foreach (var response in responses) response.Dispose();
         var result = await f.Call("GET"); var rows = result.GetProperty("categories").EnumerateArray().ToArray();
-        Assert.Equal(kind == "distinct" ? 2 : 1, rows.Length); Assert.Equal(Enumerable.Range(0, rows.Length), rows.Select(row => row.GetProperty("displayOrder").GetInt32()));
+        Assert.Equal(kind == "distinct" ? 2 : 1, rows.Length);
+        Assert.Equal(Enumerable.Range(0, rows.Length), rows.Select(f.StoredOrder));
         Assert.Equal((long)rows.Length, f.App.Database.Scalar("SELECT COUNT(*) FROM operation_requests WHERE operation_type='category.create'"));
     }
 
@@ -319,7 +323,8 @@ public sealed partial class CategoryApiTests
         await f.Call("PATCH", new { revision = Revision(disabled), validTo = "2000-01-01" }, suffix: Path(disabled));
         f.App.Database.Execute($"UPDATE ledger_categories SET display_order=7 WHERE id='{DbUuid(Id(disabled))}'");
         await f.Call("DELETE", new { revision = Revision(first) }, suffix: Path(first));
-        var next = await f.Category("後"); Assert.Equal(8, next.GetProperty("displayOrder").GetInt32());
+        var next = await f.Category("後");
+        Assert.Equal(8, f.StoredOrder(next));
         Assert.Equal(fixedData, f.App.Database.Snapshot(new[] { "ledger_people", "ledger_payment_methods", "tax_categories", "tax_rate_history" }));
         Assert.Equal(otherOrder, f.App.Database.Scalar($"SELECT category_order_revision FROM ledgers WHERE id='{DbUuid(other)}'")); Assert.Equal(header, f.Header());
     }
@@ -523,6 +528,7 @@ public sealed partial class CategoryApiTests
         using var response = await client.SendAsync(request); Assert.Equal((HttpStatusCode)status, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync();
         var result = string.IsNullOrEmpty(body) ? default : JsonSerializer.Deserialize<JsonElement>(body);
+        MasterOrderAssertions.AssertWireContract(path, response.IsSuccessStatusCode, result);
         MasterConflictAssertions.AssertMediaIfMasterConflict(response, result);
         if (status == 404) NotFoundAssertions.AssertResponse(response, result);
         if (status == 403)
@@ -557,6 +563,8 @@ public sealed partial class CategoryApiTests
         }
         public string Snapshot() => App.Database.Snapshot(App.Database.Tables());
         public string Order() => Guid.Parse((string)App.Database.Scalar($"SELECT category_order_revision FROM ledgers WHERE id='{DbUuid(Ledger)}'")!).ToString("N");
+        public int StoredOrder(JsonElement row) => checked((int)Assert.IsType<long>(
+            App.Database.Scalar($"SELECT display_order FROM ledger_categories WHERE ledger_id='{DbUuid(Ledger)}' AND id='{DbUuid(Id(row))}'")));
         public object? Header() => App.Database.Scalar($"SELECT revision || ':' || people_order_revision FROM ledgers WHERE id='{DbUuid(Ledger)}'");
         public void Role(string role) => App.Database.Execute($"UPDATE ledger_members SET role='{role}' WHERE ledger_id='{DbUuid(Ledger)}' AND auth_user_id='{App.UserId}'");
         public async ValueTask DisposeAsync() { Client.Dispose(); await App.DisposeAsync(); }
