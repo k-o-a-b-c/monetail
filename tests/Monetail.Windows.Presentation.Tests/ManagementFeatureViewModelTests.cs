@@ -303,6 +303,120 @@ public sealed class ManagementFeatureViewModelTests
     }
 
     [Theory]
+    [InlineData("Admin", false, false)]
+    [InlineData("Admin", false, true)]
+    [InlineData("Admin", true, false)]
+    [InlineData("Viewer", false, false)]
+    [InlineData(null, false, false)]
+    public async Task CancelNotFoundEndsDeleteAndRefreshesOnlyWithConfirmedAdmin(
+        string? confirmedRole, bool failPermissionRead, bool failList)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var old = new LedgerInvitationInfo(Guid.NewGuid(), now, now.AddDays(7));
+        var reads = 0;
+        using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Delete
+            ? IndividualFailure(HttpStatusCode.NotFound)
+            : ++reads == 1 ? Json(new LedgerInvitationsInfo([old]))
+            : failList && reads == 2 ? new(HttpStatusCode.ServiceUnavailable) : Json(new LedgerInvitationsInfo([])));
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+        fixture.Context.Api.MastersChanged += (_, _, _) => fixture.Context.RefreshPermissions();
+        await model.OpenInvitationsCommand.ExecuteAsync(null);
+        model.SelectedInvitation = Assert.Single(model.InvitationRows);
+        await model.CancelCommand.ExecuteAsync(old);
+        fixture.ConfirmedPermissions = new(confirmedRole is null ? null : Enum.Parse<LedgerRole>(confirmedRole), null);
+        fixture.FailPermissionCheck = failPermissionRead;
+        Assert.True(await model.CancelInvitationAsync());
+        Assert.Null(model.SelectedInvitation);
+        Assert.Null(model.Cancelling);
+        Assert.False(await model.CancelInvitationAsync());
+        Assert.Single(fixture.Requests, req => req.Method == HttpMethod.Delete);
+        Assert.Equal(1, fixture.PermissionReads);
+        Assert.Equal(confirmedRole == "Admin" && !failPermissionRead ? 2 : 1, reads);
+
+        if (failPermissionRead || failList)
+        {
+            if (failList)
+                Assert.Equal(old, Assert.Single(model.InvitationRows).Invitation);
+            Assert.False(model.CancelCommand.CanExecute(old));
+            Assert.False(model.IssueCommand.CanExecute(null));
+            Assert.True(model.RetryInvitationsCommand.CanExecute(null));
+            fixture.FailPermissionCheck = false;
+            await model.RetryInvitationsCommand.ExecuteAsync(null);
+            Assert.Equal(failPermissionRead ? 2 : 1, fixture.PermissionReads);
+            Assert.Equal(failList ? 3 : 2, reads);
+        }
+        Assert.Empty(model.InvitationRows);
+        Assert.False(model.CancelCommand.CanExecute(old));
+        Assert.False(model.RetryInvitationsCommand.CanExecute(null));
+        if (confirmedRole == "Admin")
+            Assert.Contains("取消対象", model.InvitationNotice);
+        Assert.Single(fixture.Requests, req => req.Method == HttpMethod.Delete);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancellationResponseCannotRestoreInvitationsAfterLeaving(bool missing)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var old = new LedgerInvitationInfo(Guid.NewGuid(), now, now.AddDays(7));
+        var other = new LedgerInvitationInfo(Guid.NewGuid(), now.AddHours(-1), now.AddDays(6));
+        var reads = 0;
+        ParticipantsManagementViewModel? active = null;
+        using var fixture = new ManagementTestContext(request =>
+        {
+            if (request.Method == HttpMethod.Get && ++reads == 1)
+                return Json(new LedgerInvitationsInfo([old]));
+            if (request.Method == HttpMethod.Delete && missing)
+                return IndividualFailure(HttpStatusCode.NotFound);
+            active!.Leave();
+            return Json(new LedgerInvitationsInfo([other]));
+        });
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+        active = model;
+        await model.OpenInvitationsCommand.ExecuteAsync(null);
+        model.SelectedInvitation = Assert.Single(model.InvitationRows);
+        await model.CancelCommand.ExecuteAsync(old);
+        await model.CancelInvitationAsync();
+        Assert.False(model.IsInvitations);
+        Assert.Null(model.Invitations);
+        Assert.Null(model.InvitationNotice);
+        Assert.Empty(model.InvitationRows);
+        Assert.Equal(missing ? 2 : 1, reads);
+        Assert.Single(fixture.Requests, req => req.Method == HttpMethod.Delete);
+    }
+
+    [Fact]
+    public async Task CancelNotFoundResumesOnlyListReadAfterPermissionAuthentication()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var old = new LedgerInvitationInfo(Guid.NewGuid(), now, now.AddDays(7));
+        var reads = 0;
+        using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Delete
+            ? IndividualFailure(HttpStatusCode.NotFound)
+            : Json(new LedgerInvitationsInfo(++reads == 1 ? [old] : [])));
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+        await model.OpenInvitationsCommand.ExecuteAsync(null);
+        model.SelectedInvitation = Assert.Single(model.InvitationRows);
+        await model.CancelCommand.ExecuteAsync(old);
+        fixture.RejectPermissionAuthentication = true;
+        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => model.CancelInvitationAsync());
+        Assert.Null(model.Cancelling);
+        Assert.Null(model.SelectedInvitation);
+        Assert.True(model.CanRestoreAuthentication);
+        Assert.Equal(1, reads);
+        fixture.RejectPermissionAuthentication = false;
+        fixture.RestoreAuthentication();
+        await fixture.Context.Api.GetLedgerAsync(fixture.Context.LedgerId);
+        await model.ResumeAsync(default);
+        Assert.Equal(2, reads);
+        Assert.Empty(model.InvitationRows);
+        Assert.Contains("取消対象", model.InvitationNotice);
+        Assert.False(await model.CancelInvitationAsync());
+        Assert.Single(fixture.Requests, req => req.Method == HttpMethod.Delete);
+    }
+
+    [Theory]
     [InlineData("invitation_expired")]
     [InlineData("invitation_used")]
     [InlineData("invitation_revoked")]

@@ -815,22 +815,60 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         var token = Context.Token;
         if (!CanCancelInvitation || Cancelling is not { } invitation || api.AdminAccessVersion(Context.LedgerId) is not long version)
             return false;
-        var saved = false;
+        var visit = invitationVisit;
+        var closeDialog = false;
+        bool CurrentVisit() => visit == invitationVisit && ReferenceEquals(api, Context.Api) &&
+            !Context.IsDisposed && !token.IsCancellationRequested;
+
         await Context.RunAsync(async () =>
         {
             try
             {
-                var result = await api.CancelLedgerInvitationAsync(Context.LedgerId, invitation.InvitationId, token);
-                ApplyInvitations(result, api, version, token);
-                saved = !token.IsCancellationRequested && ReferenceEquals(api, Context.Api);
+                var result = await api.CancelLedgerInvitationAsync(Context.LedgerId, invitation.InvitationId, token, () =>
+                {
+                    // 正常404は権限確認GETより先に確定する。そのGET中に401になっても取消を復元しない。
+                    if (!CurrentVisit() || Cancelling != invitation || !IsCurrentInvitationAccess(api, version, token))
+                        return;
+                    closeDialog = true;
+                    Cancelling = null;
+                    SelectedInvitation = null;
+                    invitationRefreshNotice = "取消対象の招待を確認できませんでした。";
+                    InvitationsRefreshFailed = true;
+                    NotifyState();
+                });
+                if (CurrentVisit() && Cancelling == invitation)
+                    closeDialog = ApplyInvitations(result, api, version, token);
+            }
+            catch (OperationCanceledException) when (closeDialog && CurrentVisit() && Context.Permissions is { CurrentRole: null })
+            {
+                // 権限確認GETで参加解除を確定し、操作前の家計簿世代が無効になった。
+                DropAdminData();
             }
             catch (ParticipantRequestException error)
             {
+                if (!CurrentVisit())
+                    return;
                 ApplyConfirmedPermissionLoss();
-                CancelError = Context.Permissions is null ? ManagementContext.PermissionCheckFailure : Message(error);
+                if (error.StatusCode == HttpStatusCode.NotFound)
+                {
+                    if (closeDialog && invitationRefreshNotice is not null)
+                    {
+                        if (CanManage)
+                            await RefreshInvitationsAsync(token);
+                        else if (Context.Permissions is null)
+                            ReportInvitationRefreshFailure(ManagementContext.PermissionCheckFailure);
+                    }
+                    return;
+                }
+                if (Cancelling == invitation)
+                    CancelError = Context.Permissions is null ? ManagementContext.PermissionCheckFailure : Message(error);
             }
-        }, message => CancelError = message);
-        return saved;
+        }, message =>
+        {
+            if (CurrentVisit() && Cancelling == invitation)
+                CancelError = message;
+        });
+        return closeDialog;
     }
 
     public Task RetryPermissionCheckAsync(bool cancelling = false) => Context.RetryPermissionCheckAsync(message =>

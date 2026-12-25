@@ -101,13 +101,10 @@ public sealed partial class MonetailApiClient
                 !json.TryGetProperty("url", out var url) || !created && url.ValueKind != JsonValueKind.Null)
                 throw new ApiConnectionException();
             return new LedgerInvitationIssueResult(rows, issued, created ? ReadIssuedUrl(url) : null);
-        }, null, token, write: true, onPermissionDenial: error =>
-        {
-            // 後続の権限確認で認証が失効しても、確定済みの404を呼出元に残す。
-            if (error is ParticipantRequestException { StatusCode: HttpStatusCode.NotFound })
-                onNotFound?.Invoke();
-        });
-    public Task<LedgerInvitationsInfo> CancelLedgerInvitationAsync(Guid ledgerId, Guid id, CancellationToken token = default) =>
+        }, null, token, write: true, onPermissionDenial: error => ReportInvitationNotFound(error, onNotFound));
+
+    public Task<LedgerInvitationsInfo> CancelLedgerInvitationAsync(Guid ledgerId, Guid id, CancellationToken token = default,
+        Action? onNotFound = null) =>
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             using var json = ReadInvitationDocument(await SendParticipantAsync(HttpMethod.Delete, $"{InvitationPath(ledgerId)}/{id:D}", access, null, cancellation));
@@ -115,7 +112,15 @@ public sealed partial class MonetailApiClient
             if (rows.Any(row => row.InvitationId == id))
                 throw new ApiConnectionException();
             return new LedgerInvitationsInfo(rows);
-        }, null, token, write: true);
+        }, null, token, write: true, onPermissionDenial: error => ReportInvitationNotFound(error, onNotFound));
+
+    // 後続の権限確認で認証が失効しても、確定済みの404を呼出元に残す。
+    private static void ReportInvitationNotFound(DefiniteApiResponseException error, Action? onNotFound)
+    {
+        if (error is ParticipantRequestException { StatusCode: HttpStatusCode.NotFound })
+            onNotFound?.Invoke();
+    }
+
     private static string MemberPath(Guid ledgerId) => $"ledgers/{ledgerId:D}/members";
     private static string InvitationPath(Guid ledgerId) => $"ledgers/{ledgerId:D}/invitations";
     private async Task<byte[]> SendParticipantAsync(HttpMethod method, string path, string access, object? input,

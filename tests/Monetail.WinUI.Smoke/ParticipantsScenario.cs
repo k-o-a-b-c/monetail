@@ -188,6 +188,28 @@ public partial class App
             await InvokeAsync(() => ParticipantDialogAction(root, "InvitationCancelDialog", true));
             await Wait(() => !ManagementDialogVisible(root, "InvitationCancelDialog"));
             Check(invitations.Items.Count == 2 && server.CancelCount == 1 && server.InvitationReads == inviteReads, "招待取消は成功応答の一覧を反映");
+            invitations.SelectedIndex = 0;
+            var missingId = ((LedgerInvitationRow)invitations.SelectedItem).Invitation.InvitationId;
+            var remainingId = ((LedgerInvitationRow)invitations.Items[1]).Invitation.InvitationId;
+            await InvokeAsync(() => cancel);
+            await Wait(() => ManagementDialogVisible(root, "InvitationCancelDialog"));
+            // 確認を開いた後、別の管理者が同じ招待を取り消す。
+            server.RemoveInvitation(missingId);
+            var beforeMissingCancel = fixture.Requests.Count;
+            var cancelCount = server.CancelCount;
+            await InvokeAsync(() => ParticipantDialogAction(root, "InvitationCancelDialog", true));
+            await Wait(() => ManagementDialogClosed(root, "InvitationCancelDialog") &&
+                InvokeTargetReady(Find<Button>(root, "IssueInvitationButton")));
+            var invitationPath = fixture.LedgerDetailsPath + "/invitations";
+            Check(fixture.Requests.Skip(beforeMissingCancel).Where(path => path == fixture.LedgerDetailsPath ||
+                    path.StartsWith(invitationPath, StringComparison.Ordinal)).SequenceEqual(
+                    [$"{invitationPath}/{missingId:D}", fixture.LedgerDetailsPath, invitationPath]),
+                "取消404は対象へのDELETE、Adminの権限確認GET、有効な招待の一覧GETの順で処理する");
+            Check(invitations.Items.Count == 1 && ((LedgerInvitationRow)invitations.Items[0]).Invitation.InvitationId == remainingId &&
+                invitations.SelectedItem is null && !cancel.IsEnabled && !replace.IsEnabled &&
+                Find<TextBlock>(root, "InvitationNotice").Text.Contains("取消対象", StringComparison.Ordinal) &&
+                server.CancelCount == cancelCount + 1,
+                "取消対象不在は残る招待の一覧に更新し、選択を解除して対象を取り消し直さない");
             await CheckInvitationRecoveryAndLeave(root, fixture, server, invitations);
         }
         // 権限拒否は再取得せず、閉じた後の参加者管理への入口を隠す。
@@ -497,6 +519,7 @@ public partial class App
                     .. (joined?.PersonId is Guid added ? new[] { new PersonInfo(added, "新しい人物", null, null, Guid.NewGuid()) } : [])],
                 OwnPersonId, Deny ? LedgerRole.Viewer : LedgerRole.Admin, Guid.NewGuid())));
         }
+        internal bool RemoveInvitation(Guid id) => invitations.RemoveAll(invite => invite.InvitationId == id) == 1;
         internal Guid? OwnPersonId => Deny ? null : own.PersonId;
         private MembersInfo Members => new(excluded ? [own] : joined is { } extra ? [own, extra, Other] : [own, Other]);
         private static LedgerInvitationInfo NewInvitation(DateTimeOffset created) => new(Guid.NewGuid(), created, created.AddDays(7));
@@ -610,8 +633,9 @@ public partial class App
                 return Json(new { invitationId = issuedId, url = replay ? null : Url(issuedId), invitations = invitations.ToArray() },
                     replay ? HttpStatusCode.OK : HttpStatusCode.Created);
             }
-            var inviteId = Guid.Parse(path.Split('/').Last()); invitations.RemoveAll(invite => invite.InvitationId == inviteId); CancelCount++;
-            return Json(new LedgerInvitationsInfo(invitations.ToArray()));
+            var inviteId = Guid.Parse(path.Split('/').Last());
+            CancelCount++;
+            return RemoveInvitation(inviteId) ? Json(new LedgerInvitationsInfo(invitations.ToArray())) : NotFoundProblem();
         }
         private static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value, options: BusinessJson) };
     }
