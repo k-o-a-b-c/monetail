@@ -1413,21 +1413,25 @@ public sealed class ManagementFeatureViewModelTests
     };
 
     [Theory]
-    [InlineData(HttpStatusCode.TooManyRequests, "duplicate")]
-    [InlineData(HttpStatusCode.Forbidden, "old")]
-    [InlineData(HttpStatusCode.Forbidden, "status")]
-    [InlineData(HttpStatusCode.Forbidden, "permissions")]
-    public async Task MalformedBoundaryJsonKeepsTheInitialCreationRequestAcrossExplicitRetries(HttpStatusCode status, string variant)
+    [InlineData(HttpStatusCode.TooManyRequests, "duplicate", "application/json")]
+    [InlineData(HttpStatusCode.Forbidden, "old", "application/json")]
+    [InlineData(HttpStatusCode.Forbidden, "status", "application/problem+json")]
+    [InlineData(HttpStatusCode.Forbidden, "permissions", "application/problem+json")]
+    [InlineData(HttpStatusCode.Forbidden, "empty", "application/problem+json")]
+    [InlineData(HttpStatusCode.Forbidden, "empty", "application/json")]
+    [InlineData(HttpStatusCode.Forbidden, "empty", "application/vnd.monetail+json")]
+    public async Task MalformedBoundaryJsonKeepsTheInitialCreationRequestAcrossExplicitRetries(HttpStatusCode status, string variant, string mediaType)
     {
         using var fixture = new ManagementTestContext(_ => new(status)
         {
             Content = new StringContent(variant switch
             {
+                "empty" => "",
                 "duplicate" => """{"code":"invalid_input","code":"invalid_input"}""",
                 "old" => """{"code":"forbidden"}""",
                 "status" => """{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#forbidden","title":"拒否","status":409,"detail":"確認してください。"}""",
                 _ => """{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#forbidden","title":"拒否","status":403,"detail":"確認してください。","permissions":null}"""
-            }, System.Text.Encoding.UTF8, variant is "duplicate" or "old" ? "application/json" : "application/problem+json")
+            }, System.Text.Encoding.UTF8, mediaType)
         });
         using var model = new CategoriesManagementViewModel(fixture.Context);
         model.Apply(Categories);

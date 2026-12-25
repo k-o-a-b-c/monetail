@@ -140,18 +140,19 @@ public sealed partial class MonetailApiClient : IDisposable
         var boundary = status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests;
         if (!boundary && status is not (HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity or HttpStatusCode.Conflict or HttpStatusCode.ServiceUnavailable))
             return null;
+        var media = headers.ContentType?.MediaType;
+        var isProblemMedia = string.Equals(media, "application/problem+json", StringComparison.OrdinalIgnoreCase);
+        var requiresJson = notFoundProblem || isProblemMedia || boundary && (string.Equals(media, "application/json", StringComparison.OrdinalIgnoreCase) ||
+            media?.EndsWith("+json", StringComparison.OrdinalIgnoreCase) == true);
         if (bytes.Length == 0)
         {
-            if (notFoundProblem || status == HttpStatusCode.ServiceUnavailable || status == HttpStatusCode.Conflict && master.HasValue ||
+            if (notFoundProblem || status == HttpStatusCode.Forbidden && requiresJson ||
+                status == HttpStatusCode.ServiceUnavailable || status == HttpStatusCode.Conflict && master.HasValue ||
                 status == HttpStatusCode.BadRequest && method != HttpMethod.Get)
                 throw new ApiConnectionException();
             return null;
         }
         const string prefix = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#";
-        var media = headers.ContentType?.MediaType;
-        var isProblemMedia = string.Equals(media, "application/problem+json", StringComparison.OrdinalIgnoreCase);
-        var requiresJson = notFoundProblem || isProblemMedia || boundary && (string.Equals(media, "application/json", StringComparison.OrdinalIgnoreCase) ||
-            media?.EndsWith("+json", StringComparison.OrdinalIgnoreCase) == true);
         try
         {
             using var document = ReadDocument();
