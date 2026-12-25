@@ -25,7 +25,7 @@ public sealed partial class TransferUpdateApiTests
         if (mode == "new-to") input["toPaymentMethodId"] = D(f.OtherPayment);
         f.Role(role, mode == "unmapped" ? null : f.Owner); var before = f.Snapshot();
         if (status == 204) await UpdateTransfer(f, path, input);
-        else { var error = await TransferUpdateError(f, path, input, status); Assert.Equal("forbidden", error["code"]!.GetValue<string>()); Assert.Null(error["latest"]); Assert.Equal(before, f.Snapshot()); }
+        else { var error = await TransferUpdateError(f, path, input, status); ForbiddenAssertions.AssertBody(error); Assert.Null(error["latest"]); Assert.Equal(before, f.Snapshot()); }
     }
 
     [Theory]

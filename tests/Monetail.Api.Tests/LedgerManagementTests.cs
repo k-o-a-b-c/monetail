@@ -53,6 +53,7 @@ public sealed class LedgerManagementTests
             var expected = !member ? 404 : target == $"/people/{f.Other}" ? 400 : 403;
             Assert.Equal(expected, (int)response.StatusCode);
             if (expected == 404) await NotFoundAssertions.AssertResponseAsync(response);
+            if (expected == 403) await ForbiddenAssertions.AssertResponseAsync(response);
             Assert.Equal(before, f.Snapshot());
         }
     }
@@ -79,8 +80,37 @@ public sealed class LedgerManagementTests
             using var response = await client.PostAsync(path, content);
             Assert.Equal(expected, (int)response.StatusCode);
             if (expected == 404) await NotFoundAssertions.AssertResponseAsync(response);
+            if (expected == 403) await ForbiddenAssertions.AssertResponseAsync(response);
             Assert.Equal(before, f.Snapshot());
         }
+    }
+
+    [Fact]
+    public async Task GeneralForbiddenDoesNotDiscloseOperationOrPermissionData()
+    {
+        await using var f = await RecordApiFixture.Create();
+        f.Role("Viewer");
+        var root = $"/ledgers/{Guid.Parse(f.Ledger):D}";
+        var before = f.Snapshot();
+        using var reference = await f.Client.GetAsync(root + "/invitations");
+        await ForbiddenAssertions.AssertResponseAsync(reference);
+        var problem = await reference.Content.ReadAsStringAsync();
+        foreach (var path in new[]
+        {
+            "/members", $"/members/{Guid.NewGuid():D}/edit", "/transfers/autofill?name=transfer"
+        })
+        {
+            using var response = await f.Client.GetAsync(root + path);
+            await ForbiddenAssertions.AssertResponseAsync(response);
+            Assert.Equal(problem, await response.Content.ReadAsStringAsync());
+        }
+        // 一覧・家計簿個別GETはViewerにも許可される。
+        foreach (var path in new[] { "", "/people", "/categories", "/payment-methods" })
+        {
+            using var response = await f.Client.GetAsync(root + path);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Fact]
@@ -749,7 +779,7 @@ public sealed class LedgerManagementTests
 
         app.Database.Execute($"UPDATE ledger_members SET role='Viewer' WHERE ledger_id='{DbUuid(id)}' AND auth_user_id='{app.UserId}'");
         var denied = await Call(owner, "POST", $"/ledgers/{id}/invitations", new { requestId = firstKey }, HttpStatusCode.Forbidden);
-        Assert.Equal("forbidden", Code(denied));
+        ForbiddenAssertions.AssertBody(denied);
         Assert.DoesNotContain(InviteToken(first), denied.GetRawText());
         Assert.DoesNotContain("invitation_revoked", denied.GetRawText());
     }
@@ -1069,7 +1099,7 @@ public sealed class LedgerManagementTests
     [Theory]
     [InlineData("Viewer")]
     [InlineData("Editor")]
-    public async Task PermissionFailureReturnsCurrentMembershipWithoutLatestPrivateData(string role)
+    public async Task PermissionFailureDoesNotDiscloseMembershipOrLatestPrivateData(string role)
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var owner = await LoginAsync(app);
@@ -1085,10 +1115,7 @@ public sealed class LedgerManagementTests
         var refused = await Call(member, "PATCH", $"/ledgers/{id}/people/{personId}",
             new { revision = Revision(person), name = "未保存", validFrom = (string?)null }, HttpStatusCode.Forbidden);
 
-        var permission = refused.GetProperty("permissions");
-        Assert.Equal(role, permission.GetProperty("currentRole").GetString());
-        Assert.Equal(personId, permission.GetProperty("myPersonId").GetString());
-        Assert.Equal(JsonValueKind.Null, refused.GetProperty("latest").ValueKind);
+        ForbiddenAssertions.AssertBody(refused);
         Assert.False(refused.TryGetProperty("people", out _));
         Assert.False(refused.TryGetProperty("members", out _));
         // 降格後も、許可されている本人の名前変更は妨げない。
@@ -1152,7 +1179,6 @@ public sealed class LedgerManagementTests
         Assert.DoesNotContain(token, problem.GetRawText());
     }
 
-    private static string Code(JsonElement value) => value.GetProperty("code").GetString()!;
     private static string Revision(JsonElement value) => value.GetProperty("revision").GetString()!;
     private static JsonElement Member(JsonElement value, string id) => value.GetProperty("members").EnumerateArray().Single(row => row.GetProperty("accountId").GetString() == id.ToLowerInvariant());
     private static string InviteToken(JsonElement value) => new Uri(value.GetProperty("url").GetString()!).Fragment["#token=".Length..];
@@ -1180,6 +1206,7 @@ public sealed class LedgerManagementTests
         using var json = JsonDocument.Parse(text);
         MasterConflictAssertions.AssertMediaIfMasterConflict(response, json.RootElement);
         if (expected == HttpStatusCode.NotFound) NotFoundAssertions.AssertResponse(response, json.RootElement);
+        if (expected == HttpStatusCode.Forbidden) ForbiddenAssertions.AssertResponse(response, json.RootElement);
         return json.RootElement.Clone();
     }
 }

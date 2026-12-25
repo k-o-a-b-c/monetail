@@ -97,6 +97,7 @@ public sealed partial class TransferUpdateApiTests
         using var response = await (client ?? f.Client).PutBusinessAsync(location, input); var body = await response.Content.ReadAsStringAsync(); Assert.True((int)response.StatusCode == status, body); Assert.Null(response.Headers.Location);
         var result = JsonNode.Parse(body)!.AsObject();
         if (status == 404) NotFoundAssertions.AssertResponse(response, result);
+        if (status == 403) ForbiddenAssertions.AssertResponse(response, result);
         return result;
     }
 }

@@ -11,11 +11,11 @@ namespace Monetail.Api.Tests;
 public sealed partial class ReceiptWriteApiTests
 {
     [Fact]
-    public async Task PermissionIdentifiersAlsoUseDFormatAtReceiptBoundary()
+    public async Task ForbiddenReceiptDoesNotDisclosePermissionIdentifiers()
     {
         await using var f = await RecordApiFixture.Create(); f.Role("Editor", f.Other);
         var error = (await f.Call("POST", f.Input(), 403))!;
-        Assert.Equal(D(f.Other), error["permissions"]!["myPersonId"]!.GetValue<string>());
+        ForbiddenAssertions.AssertBody(error);
     }
 
     [Theory]
@@ -52,6 +52,7 @@ public sealed partial class ReceiptWriteApiTests
 
             Assert.Equal(status, (int)response.StatusCode);
             if (status == 404) NotFoundAssertions.AssertResponse(response, error);
+            if (status == 403) ForbiddenAssertions.AssertResponse(response, error);
             if (status == 400)
                 Assert.Equal(field ?? (method == "DELETE" ? "revision" : null), InvalidInputAssertions.ReadField(error));
             else

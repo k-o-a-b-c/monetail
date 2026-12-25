@@ -519,6 +519,7 @@ public sealed partial class CategoryApiTests
         var result = string.IsNullOrEmpty(body) ? default : JsonSerializer.Deserialize<JsonElement>(body);
         MasterConflictAssertions.AssertMediaIfMasterConflict(response, result);
         if (status == 404) NotFoundAssertions.AssertResponse(response, result);
+        if (status == 403) ForbiddenAssertions.AssertResponse(response, result);
         return result;
     }
     private sealed class Fixture : IAsyncDisposable

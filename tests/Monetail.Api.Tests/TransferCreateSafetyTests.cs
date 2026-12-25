@@ -84,6 +84,7 @@ public sealed partial class TransferCreateApiTests
 
             Assert.Equal(status, (int)response.StatusCode);
             if (status == 404) NotFoundAssertions.AssertResponse(response, error);
+            if (status == 403) ForbiddenAssertions.AssertResponse(response, error);
             if (status == 400)
                 Assert.Equal(field ?? (method == "DELETE" ? "revision" : null), InvalidInputAssertions.ReadField(error));
             else

@@ -19,7 +19,7 @@ public sealed partial class LedgerManagementService
         if (personId is not null && filter.FromPaymentMethodId is not null)
         {
             var payment = await context.Set<LedgerPaymentMethod>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == filter.FromPaymentMethodId, token) ?? throw LedgerPayload.Bad("有効な支払方法を指定してください。", "fromPaymentMethodId");
-            if (initial.Role == LedgerRole.Editor && payment.OwnerPersonId != initial.PersonId) throw Forbidden().WithPermissions(new(initial.Role.ToString(), initial.PersonId?.ToString("N")));
+            if (initial.Role == LedgerRole.Editor && payment.OwnerPersonId != initial.PersonId) throw Forbidden();
         }
         TransferAutofillRow? selected = null;
         if (personId is not null)

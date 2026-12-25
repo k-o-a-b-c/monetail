@@ -297,7 +297,8 @@ public sealed partial class PaymentMethodApiTests
         await using var f = await Fixture.Create(); var row = await f.Payment();
         f.Role("Editor", false); f.App.Database.Execute($"UPDATE ledger_members SET person_id='{DbUuid(f.Other)}' WHERE ledger_id='{DbUuid(f.Ledger)}'");
         var before = f.Snapshot(); var result = await Order(f, [PaymentId(row)], status: 403);
-        Assert.Equal(JsonValueKind.Null, result.GetProperty("latest").ValueKind); Assert.Equal(before, f.Snapshot());
+        ForbiddenAssertions.AssertBody(result);
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Fact]

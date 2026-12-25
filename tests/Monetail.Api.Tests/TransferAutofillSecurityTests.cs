@@ -25,16 +25,18 @@ public sealed partial class TransferAutofillApiTests
             Assert.Equal(before, f.Snapshot());
             return;
         }
-         Assert.Equal("forbidden", error["code"]!.GetValue<string>()); Assert.Null(capture.Sql); Assert.False(error.ContainsKey("fromPaymentMethodId"));
-        Assert.Equal(role, error["permissions"]!["currentRole"]!.GetValue<string>()); Assert.Equal(mapped ? D(f.Owner) : null, error["permissions"]!["myPersonId"]?.GetValue<string>()); Assert.Equal(before, f.Snapshot());
+        ForbiddenAssertions.AssertBody(error);
+        Assert.Null(capture.Sql);
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Fact]
     public async Task TransferAutofillSpecifiedSourceRequiresCurrentEditorOwnershipEvenWithoutHistory()
     {
         await using var f = await RecordApiFixture.Create(); f.Role("Editor", f.Owner); var before = f.Snapshot();
-        var error = await TransferAutofill(f, TransferAutofillQuery(from: D(f.OtherPayment)), 403); Assert.Equal("forbidden", error["code"]!.GetValue<string>()); Assert.False(error.ContainsKey("fromPaymentMethodId"));
-        Assert.Equal(D(f.Owner), error["permissions"]!["myPersonId"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());
+        var error = await TransferAutofill(f, TransferAutofillQuery(from: D(f.OtherPayment)), 403);
+        ForbiddenAssertions.AssertBody(error);
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]

@@ -18,7 +18,7 @@ public sealed partial class TransferDeleteApiTests
         if (mode == "to-other" || mode == "cross") create["toPaymentMethodId"] = D(f.OtherPayment);
         var path = await CreateTransfer(f, create); var input = await TransferDeleteInput(f, path); f.Role(role, mode == "unmapped" ? null : f.Owner); var before = f.Snapshot();
         if (status == 204) await DeleteTransfer(f, path, input);
-        else { var error = await TransferDeleteError(f, path, input, status); Assert.Equal("forbidden", error["code"]!.GetValue<string>()); Assert.Null(error["latest"]); Assert.Equal(before, f.Snapshot()); }
+        else { var error = await TransferDeleteError(f, path, input, status); ForbiddenAssertions.AssertBody(error); Assert.Null(error["latest"]); Assert.Equal(before, f.Snapshot()); }
     }
 
     [Theory]
