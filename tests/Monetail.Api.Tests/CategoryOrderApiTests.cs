@@ -89,13 +89,27 @@ public sealed partial class CategoryApiTests
         f.App.Database.Execute("CREATE TRIGGER must_not_write_category BEFORE UPDATE ON ledger_categories BEGIN SELECT RAISE(ABORT,'unexpected_write'); END; " +
             "CREATE TRIGGER must_not_write_order BEFORE UPDATE OF category_order_revision ON ledgers BEGIN SELECT RAISE(ABORT,'unexpected_write'); END");
         var before = f.Snapshot();
-        foreach (var format in new[] { "N", "D", "B", "P", "X" })
-        {
-            var result = await Order(f, ids.Select(id => Guid.Parse(id).ToString(format).ToUpperInvariant()).ToArray(), Guid.Parse(revision).ToString(format));
-            Assert.Equal(expected.GetRawText(), result.GetRawText());
-            Assert.Equal(before, f.Snapshot());
-        }
-        AssertCategoryOrderLatest(await Order(f, ids, Guid.NewGuid().ToString("N"), 409), expected);
+        var result = await Order(f, ids.Select(id => id.ToUpperInvariant()).ToArray(), revision.ToUpperInvariant());
+        Assert.Equal(expected.GetRawText(), result.GetRawText());
+        Assert.Equal(before, f.Snapshot());
+        AssertCategoryOrderLatest(await Order(f, ids, Guid.NewGuid().ToString("D"), 409), expected);
+        Assert.Equal(before, f.Snapshot());
+    }
+
+    [Theory]
+    [InlineData("N")]
+    [InlineData("B")]
+    [InlineData("P")]
+    [InlineData("X")]
+    public async Task OrderRejectsNonJsonGuidFormatsForRevisionAndElements(string format)
+    {
+        await using var f = await Fixture.Create();
+        var id = Id(await f.Category("A"));
+        var before = f.Snapshot();
+        var revisionError = await Order(f, [id], Guid.Parse(f.Order()).ToString(format), 400);
+        Assert.Equal("revision", InvalidInputAssertions.ReadField(revisionError));
+        var elementError = await Order(f, [Guid.Parse(id).ToString(format)], status: 400);
+        Assert.Equal("categoryIds", InvalidInputAssertions.ReadField(elementError));
         Assert.Equal(before, f.Snapshot());
     }
 
@@ -108,7 +122,7 @@ public sealed partial class CategoryApiTests
         if (count == 1)
             await f.Category("科目");
         var before = f.Snapshot();
-        var error = await Order(f, [Guid.NewGuid().ToString("N")], status: 400);
+        var error = await Order(f, [Guid.NewGuid().ToString("D")], status: 400);
         Assert.Equal("categoryIds", InvalidInputAssertions.ReadField(error));
         Assert.Equal(before, f.Snapshot());
     }
@@ -320,7 +334,7 @@ public sealed partial class CategoryApiTests
         if (stage == "beforeCas") f.App.Database.Execute("CREATE TRIGGER must_not_write BEFORE UPDATE OF category_order_revision ON ledgers BEGIN SELECT RAISE(ABORT,'write_before_authorization'); END");
         if (stage == "afterCas") f.App.Database.Execute("CREATE TRIGGER must_not_write BEFORE UPDATE ON ledger_categories BEGIN SELECT RAISE(ABORT,'write_before_authorization'); END");
         var before = f.Snapshot(); interceptor.Armed = stage is "beforeCas" or "conflict";
-        var error = await Send(client, "PUT", f.Root + "/order", new { revision = stage == "conflict" ? Guid.NewGuid().ToString("N") : f.Order(), categoryIds = new[] { Id(b), Id(a) } }, change is "session" or "expiry" ? 401 : change == "membership" ? 404 : 403);
+        var error = await Send(client, "PUT", f.Root + "/order", new { revision = stage == "conflict" ? Guid.NewGuid().ToString("D") : f.Order(), categoryIds = new[] { Id(b), Id(a) } }, change is "session" or "expiry" ? 401 : change == "membership" ? 404 : 403);
         AssertNoLatest(error); Assert.Equal(before, f.Snapshot());
     }
 

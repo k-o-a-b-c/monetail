@@ -28,7 +28,7 @@ public sealed partial class CategoryApiTests
         Assert.Equal(JsonValueKind.Null, row.GetProperty("validFrom").ValueKind);
         Assert.Equal(JsonValueKind.Null, row.GetProperty("validTo").ValueKind);
         Assert.Equal(0, f.StoredOrder(row));
-        AssertUuid(Id(row)); AssertUuid(Revision(row)); Assert.NotEqual(requestId.ToString("N"), Id(row));
+        AssertUuid(Id(row)); AssertUuid(Revision(row)); Assert.NotEqual(requestId.ToString("D"), Id(row));
         Assert.NotEqual(order, f.Order()); Assert.Equal(header, f.Header()); order = f.Order();
         var record = f.App.Database.Scalar("SELECT operation_type FROM operation_requests WHERE request_id='" + DbUuid(requestId) + "'");
         Assert.Equal("category.create", record);
@@ -533,7 +533,12 @@ public sealed partial class CategoryApiTests
     private static string Revision(JsonElement row) => row.GetProperty("revision").GetString()!;
     private static string Path(JsonElement row) => "/" + Id(row);
     private static string? Code(JsonElement response) => response.GetProperty("code").GetString();
-    private static void AssertUuid(string value) { Assert.True(Guid.TryParseExact(value, "N", out _)); Assert.Equal('4', value[12]); }
+    private static void AssertUuid(string value)
+    {
+        var id = Guid.ParseExact(value, "D");
+        Assert.Equal(id.ToString("D"), value);
+        Assert.Equal(4, id.Version);
+    }
     private static async Task<JsonElement> Send(HttpClient client, string method, string path, object? input = null, int status = 200, bool boundaryForbidden = false)
     {
         using var request = BusinessRequest.Create(method, path, input);
@@ -574,7 +579,7 @@ public sealed partial class CategoryApiTests
             return result.GetProperty("categories").EnumerateArray().Single(row => row.GetProperty("name").GetString() == name);
         }
         public string Snapshot() => App.Database.Snapshot(App.Database.Tables());
-        public string Order() => Guid.Parse((string)App.Database.Scalar($"SELECT category_order_revision FROM ledgers WHERE id='{DbUuid(Ledger)}'")!).ToString("N");
+        public string Order() => Guid.Parse((string)App.Database.Scalar($"SELECT category_order_revision FROM ledgers WHERE id='{DbUuid(Ledger)}'")!).ToString("D");
         public int StoredOrder(JsonElement row) => checked((int)Assert.IsType<long>(
             App.Database.Scalar($"SELECT display_order FROM ledger_categories WHERE ledger_id='{DbUuid(Ledger)}' AND id='{DbUuid(Id(row))}'")));
         public object? Header() => App.Database.Scalar($"SELECT revision || ':' || people_order_revision FROM ledgers WHERE id='{DbUuid(Ledger)}'");

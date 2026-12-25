@@ -7,9 +7,6 @@ namespace Monetail.Api.Features.Monetail.Ledgers;
 
 public sealed partial class LedgerManagementService
 {
-    private static string ReadMemberAccountId(string accountId) =>
-        Guid.TryParse(accountId, out var value) ? AuthAccountId.ForStorage(value) : throw Missing();
-
     public Task<object> GetMembersAsync(Guid id, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ => await MembersAsync(id, actor, token), token);
 
@@ -44,10 +41,10 @@ public sealed partial class LedgerManagementService
         return Conflict(MemberInfo.Create(member.AuthUserId, name, member.Role, member.PersonId, member.Revision));
     }
 
-    public Task<object> UpdateMemberAsync(Guid id, string accountId, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
+    public Task<object> UpdateMemberAsync(Guid id, Guid accountId, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ =>
         {
-            accountId = ReadMemberAccountId(accountId);
+            var authUserId = AuthAccountId.ForStorage(accountId);
             var revision = input.Uuid("revision");
             LedgerRole? requestedRole = null;
             if (input.Has("role"))
@@ -62,17 +59,17 @@ public sealed partial class LedgerManagementService
             Guid? requestedPerson = personValue.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null
                 ? null : input.Uuid("personId");
 
-            var member = await context.Set<LedgerMember>().SingleOrDefaultAsync(row => row.LedgerId == id && row.AuthUserId == accountId, token) ?? throw Missing();
+            var member = await context.Set<LedgerMember>().SingleOrDefaultAsync(row => row.LedgerId == id && row.AuthUserId == authUserId, token) ?? throw Missing();
             if (member.Revision != revision) throw await MemberConflictAsync(member, token);
             var role = requestedRole ?? member.Role;
-            if (accountId == actor.AuthUserId && role != member.Role)
+            if (authUserId == actor.AuthUserId && role != member.Role)
                 throw new LedgerApiFault(403, "self_role_change", "自分の役割は変更できません。別の管理者に依頼してください。");
             var personId = personValue.ValueKind == JsonValueKind.Undefined ? member.PersonId : requestedPerson;
             if (personId is not null)
             {
                 if (!await context.Set<LedgerPerson>().AnyAsync(row => row.LedgerId == id && row.Id == personId, token))
                     throw LedgerPayload.Bad("指定した人物を確認できません。", "personId");
-                if (await context.Set<LedgerMember>().AnyAsync(row => row.LedgerId == id && row.AuthUserId != accountId && row.PersonId == personId, token))
+                if (await context.Set<LedgerMember>().AnyAsync(row => row.LedgerId == id && row.AuthUserId != authUserId && row.PersonId == personId, token))
                     throw new LedgerApiFault(409, "person_already_assigned", "この人物は別の参加者に設定されています。", "personId");
             }
             if (member.Role != role || member.PersonId != personId)
@@ -83,14 +80,14 @@ public sealed partial class LedgerManagementService
             return await MembersAsync(id, actor, token);
         }, token);
 
-    internal Task<object> ExcludeMemberAsync(Guid id, string accountId, BusinessDeleteInput input, CurrentSession actor, CancellationToken token) =>
+    internal Task<object> ExcludeMemberAsync(Guid id, Guid accountId, BusinessDeleteInput input, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ =>
         {
-            accountId = ReadMemberAccountId(accountId);
-            if (accountId == actor.AuthUserId)
+            var authUserId = AuthAccountId.ForStorage(accountId);
+            if (authUserId == actor.AuthUserId)
                 throw new LedgerApiFault(403, "self_exclusion", "自分を除外できません。別の管理者に依頼してください。");
             var revision = input.RequireRevision();
-            var member = await context.Set<LedgerMember>().SingleOrDefaultAsync(row => row.LedgerId == id && row.AuthUserId == accountId, token) ?? throw Missing();
+            var member = await context.Set<LedgerMember>().SingleOrDefaultAsync(row => row.LedgerId == id && row.AuthUserId == authUserId, token) ?? throw Missing();
             if (member.Revision != revision) throw await MemberConflictAsync(member, token);
             context.Remove(member);
             await context.SaveChangesAsync(token);

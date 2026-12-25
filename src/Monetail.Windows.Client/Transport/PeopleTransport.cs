@@ -48,12 +48,12 @@ public sealed partial class MonetailApiClient
     /// <summary>本人の名前だけの変更では、管理者専用の期間項目を本文へ含めない。</summary>
     public Task<PeopleInfo> UpdatePersonAsync(Guid ledgerId, PersonInfo person, PersonInput input,
         bool includePeriod, CancellationToken token = default) =>
-        ExecuteMasterAsync(ledgerId, (access, ct) => SendPeopleAsync(HttpMethod.Patch, $"{PeoplePath(ledgerId)}/{person.PersonId:N}", access,
+        ExecuteMasterAsync(ledgerId, (access, ct) => SendPeopleAsync(HttpMethod.Patch, $"{PeoplePath(ledgerId)}/{person.PersonId:D}", access,
             includePeriod ? new { person.Revision, input.Name, input.ValidFrom, input.ValidTo } :
                 (object)new { person.Revision, input.Name }, person, ct), Masters.UpdatePeople, token, write: true);
 
     public Task<PeopleInfo> DeletePersonAsync(Guid ledgerId, PersonInfo person, CancellationToken token = default) =>
-        ExecuteMasterAsync(ledgerId, (access, ct) => SendPeopleAsync(HttpMethod.Delete, $"{PeoplePath(ledgerId)}/{person.PersonId:N}?revision={person.Revision:D}", access,
+        ExecuteMasterAsync(ledgerId, (access, ct) => SendPeopleAsync(HttpMethod.Delete, $"{PeoplePath(ledgerId)}/{person.PersonId:D}?revision={person.Revision:D}", access,
             null, person, ct), Masters.UpdatePeople, token, write: true);
 
     public Task<PeopleInfo> SavePeopleOrderAsync(Guid ledgerId, Guid revision,
@@ -68,7 +68,7 @@ public sealed partial class MonetailApiClient
             }, write: true);
     }
 
-    private static string PeoplePath(Guid ledgerId) => $"ledgers/{ledgerId:N}/people";
+    private static string PeoplePath(Guid ledgerId) => $"ledgers/{ledgerId:D}/people";
 
     private async Task<PeopleInfo> SendPeopleAsync(HttpMethod method, string path, string access, object? input,
         PersonInfo? row, CancellationToken token, Guid? idempotencyKey = null)

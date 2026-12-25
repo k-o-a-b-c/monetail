@@ -54,7 +54,7 @@ public sealed class PeopleClientTests
         Assert.Equal("2026-04-01", document.RootElement.GetProperty("validFrom").GetString());
         Assert.Equal(JsonValueKind.Null, document.RootElement.GetProperty("validTo").ValueKind);
         Assert.Equal(2, fixture.Paths.Count);
-        Assert.All(fixture.Paths, path => Assert.Equal((HttpMethod.Post, $"/ledgers/{LedgerId:N}/people"), path));
+        Assert.All(fixture.Paths, path => Assert.Equal((HttpMethod.Post, $"/ledgers/{LedgerId:D}/people"), path));
     }
 
     [Theory]
@@ -363,7 +363,7 @@ public sealed class PeopleClientTests
         Assert.Equal((HttpStatusCode)status, error.StatusCode);
         Assert.Equal(status switch { 400 => "invalid_input", 422 => "request_conflict", _ => "store_unavailable" }, error.Code);
         Assert.Equal(status == 400 ? "name" : null, error.Field);
-        Assert.Equal((HttpMethod.Post, $"/ledgers/{LedgerId:N}/people"), Assert.Single(f.Paths));
+        Assert.Equal((HttpMethod.Post, $"/ledgers/{LedgerId:D}/people"), Assert.Single(f.Paths));
         Assert.NotNull(f.Store.Current);
     }
 
@@ -385,7 +385,7 @@ public sealed class PeopleClientTests
     {
         using var f = new Fixture(_ => MasterConflictProblemResponse.CreateAtStatus(code, variant, status));
         await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, "create"));
-        Assert.Equal((HttpMethod.Post, $"/ledgers/{LedgerId:N}/people"), Assert.Single(f.Paths));
+        Assert.Equal((HttpMethod.Post, $"/ledgers/{LedgerId:D}/people"), Assert.Single(f.Paths));
         Assert.NotNull(f.Store.Current);
     }
 
@@ -398,7 +398,7 @@ public sealed class PeopleClientTests
     [InlineData(429, "empty")]
     public async Task BoundaryResponseDoesNotRequireBusinessProblemJson(int status, string variant)
     {
-        var ledger = new LedgerInfo(LedgerId, "家計簿", People.CurrentRole, Guid.NewGuid().ToString("N"), People.MyPersonId);
+        var ledger = new LedgerInfo(LedgerId, "家計簿", People.CurrentRole, Guid.NewGuid(), People.MyPersonId);
         using var f = new Fixture(request =>
         {
             if (request.RequestUri!.AbsolutePath.EndsWith("/open")) return Json(ledger);
@@ -434,7 +434,7 @@ public sealed class PeopleClientTests
             var error = await Assert.ThrowsAsync<PeopleRequestException>(() => Act(f, "create"));
             Assert.Equal((HttpStatusCode)status, error.StatusCode);
         }
-        Assert.Equal((HttpMethod.Post, $"/ledgers/{LedgerId:N}/people"), Assert.Single(f.Paths));
+        Assert.Equal((HttpMethod.Post, $"/ledgers/{LedgerId:D}/people"), Assert.Single(f.Paths));
         Assert.NotNull(f.Store.Current);
     }
 
@@ -445,13 +445,13 @@ public sealed class PeopleClientTests
     {
         using var f = new Fixture(_ => MasterConflictProblemResponse.CreateAtStatus(code, variant, status));
         await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, operation));
-        var collectionPath = $"/ledgers/{LedgerId:N}/people";
+        var collectionPath = $"/ledgers/{LedgerId:D}/people";
         var expected = operation switch
         {
             "list" => (HttpMethod.Get, collectionPath),
             "create" => (HttpMethod.Post, collectionPath),
-            "patch" => (HttpMethod.Patch, $"{collectionPath}/{Person.PersonId:N}"),
-            "delete" => (HttpMethod.Delete, $"{collectionPath}/{Person.PersonId:N}"),
+            "patch" => (HttpMethod.Patch, $"{collectionPath}/{Person.PersonId:D}"),
+            "delete" => (HttpMethod.Delete, $"{collectionPath}/{Person.PersonId:D}"),
             "order" => (HttpMethod.Put, $"{collectionPath}/order"),
             _ => throw new ArgumentOutOfRangeException(nameof(operation))
         };

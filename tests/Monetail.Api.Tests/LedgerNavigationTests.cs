@@ -38,7 +38,7 @@ public sealed class LedgerNavigationTests
         Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
         using var second = await LoginAsync(app);
         var response = await OpenLastAsync(second);
-        Assert.Equal(ledger.LedgerId, response.GetProperty("ledger").GetProperty("ledgerId").GetString());
+        Assert.Equal(ledger.LedgerId.ToString("D"), response.GetProperty("ledger").GetProperty("ledgerId").GetString());
         Assert.Equal(role, response.GetProperty("ledger").GetProperty("role").GetString());
         var before = app.Database.Snapshot(app.Database.Tables());
         using var repeated = await second.PostAsync($"/ledgers/{ledger.LedgerId}/open", null);
@@ -79,7 +79,7 @@ public sealed class LedgerNavigationTests
         using var hiddenDetails = await client.GetAsync($"/ledgers/{hidden.LedgerId}");
         Assert.Equal(HttpStatusCode.NotFound, hiddenDetails.StatusCode);
         var expected = await hiddenDetails.Content.ReadAsStringAsync();
-        foreach (var id in new[] { hidden.LedgerId, Guid.NewGuid().ToString("N") })
+        foreach (var id in new[] { hidden.LedgerId.ToString("D"), Guid.NewGuid().ToString("N") })
         {
             using var response = await client.PostAsync($"/ledgers/{id}/open", null);
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
@@ -102,7 +102,7 @@ public sealed class LedgerNavigationTests
         var ignored = new { authUserId = otherAccount.UserId, ledgerId = hidden.LedgerId };
         using var last = await client.PostBusinessAsync("/ledgers/open-last", ignored);
         Assert.Equal(HttpStatusCode.OK, last.StatusCode);
-        Assert.Equal(selected.LedgerId,
+        Assert.Equal(selected.LedgerId.ToString("D"),
             (await last.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("ledger").GetProperty("ledgerId").GetString());
         using var opened = await client.PostBusinessAsync($"/ledgers/{mine.LedgerId}/open", ignored);
         Assert.Equal(HttpStatusCode.OK, opened.StatusCode);
@@ -270,7 +270,7 @@ public sealed class LedgerNavigationTests
         using var failed = await client.PostAsync($"/ledgers/{next.LedgerId}/open", null);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
         var body = await failed.Content.ReadAsStringAsync();
-        Assert.DoesNotContain(next.LedgerId, body);
+        Assert.DoesNotContain(next.LedgerId.ToString("D"), body);
         Assert.DoesNotContain(next.Name, body);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }

@@ -48,6 +48,31 @@ public sealed partial class PaymentMethodApiTests
         var removed=await f.Call("POST",new {requestId=request,ownerPersonId=f.Owner,name="現金",validFrom="2000-01-01",validTo="2001-01-01"},409);
         MasterConflictAssertions.AssertBody(removed, "created_result_deleted");
     }
+    [Fact]
+    public async Task LegacyNHashReplaysAfterWireFormatChangeWithoutWriting()
+    {
+        await using var f = await Fixture.Create();
+        var original = Guid.NewGuid();
+        var legacyKey = Guid.NewGuid();
+        var first = await f.Call("POST", new { requestId = original, ownerPersonId = f.Owner, name = "Cash" }, 201);
+        // 以前の操作記録を、新コードのHash関数を介さず構成する。
+        var oldPayload = JsonSerializer.SerializeToUtf8Bytes(new string?[] {
+            Guid.Parse(f.Ledger).ToString("N"), Guid.Parse(f.Owner).ToString("N"), "Cash", null, null
+        });
+        var oldHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(oldPayload));
+        f.App.Database.Execute($"""
+            INSERT INTO operation_requests(request_id, operation_type, actor_auth_user_id, request_hash, result_id, created_at_utc)
+            SELECT '{DbUuid(legacyKey)}', operation_type, actor_auth_user_id, X'{oldHash}', result_id, created_at_utc
+            FROM operation_requests WHERE request_id='{DbUuid(original)}'
+            """);
+        var before = f.Snapshot();
+        var replay = await f.Call("POST", new { requestId = legacyKey, ownerPersonId = f.Owner.ToUpperInvariant(), name = "Cash" });
+        Assert.Equal(first.GetRawText(), replay.GetRawText());
+        var mismatch = await f.Call("POST", new { requestId = legacyKey, ownerPersonId = f.Other, name = "Cash" }, 422);
+        Assert.Equal(BusinessRequest.ConflictType, mismatch.GetProperty("type").GetString());
+        Assert.Equal(before, f.Snapshot());
+    }
+
     [Theory]
     [InlineData("Admin",409,"created_result_deleted")]
     [InlineData("Viewer",403,"forbidden")]
@@ -87,9 +112,9 @@ public sealed partial class PaymentMethodApiTests
         var people=await Send(f.Client,"POST",$"/ledgers/{f.Ledger}/people",new {requestId=Guid.NewGuid(),name="子"},201);
         var third=people.GetProperty("people")[2].GetProperty("personId").GetString();
         // 人物共通順は3→1→2、本人は2。APIのUUID順1→2→3とすべて異なる。
-        var firstId="00000000000040008000000000000001";
-        var myId="00000000000040008000000000000002";
-        var lastId="00000000000040008000000000000003";
+        var firstId="00000000-0000-4000-8000-000000000001";
+        var myId="00000000-0000-4000-8000-000000000002";
+        var lastId="00000000-0000-4000-8000-000000000003";
         f.App.Database.Execute($"UPDATE ledger_people SET id='{DbUuid(lastId)}' WHERE id='{DbUuid(f.Owner)}'; UPDATE ledger_people SET id='{DbUuid(firstId)}' WHERE id='{DbUuid(f.Other)}'; UPDATE ledger_people SET id='{DbUuid(myId)}' WHERE id='{DbUuid(third)}'");
         f.Owner=lastId; f.Other=firstId;
         await f.Payment("先"); await f.Payment("後");
@@ -397,7 +422,7 @@ public sealed partial class PaymentMethodApiTests
         }
         public int StoredOrder(JsonElement row) => checked((int)Assert.IsType<long>(
             App.Database.Scalar($"SELECT display_order FROM ledger_payment_methods WHERE ledger_id='{DbUuid(Ledger)}' AND id='{DbUuid(PaymentId(row))}'")));
-        public string OwnerVersion(string? owner=null)=>Guid.Parse((string)App.Database.Scalar($"SELECT payment_order_revision FROM ledger_people WHERE id='{DbUuid(owner??Owner)}'")!).ToString("N");
+        public string OwnerVersion(string? owner=null)=>Guid.Parse((string)App.Database.Scalar($"SELECT payment_order_revision FROM ledger_people WHERE id='{DbUuid(owner??Owner)}'")!).ToString("D");
         public string Snapshot()=>App.Database.Snapshot(App.Database.Tables());
         public void Role(string role,bool own)=>App.Database.Execute($"UPDATE ledger_members SET role='{role}',person_id={(own?$"'{DbUuid(Owner)}'":"NULL")} WHERE ledger_id='{DbUuid(Ledger)}' AND auth_user_id='{App.UserId}'");
         public async ValueTask DisposeAsync(){Client.Dispose();await App.DisposeAsync();}

@@ -138,7 +138,7 @@ public partial class DesktopOAuthTests
         using var resumed = await native.PostAsync("/ledgers/open-last", null);
         Assert.Equal(HttpStatusCode.OK, resumed.StatusCode);
         var previous = await resumed.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(ledger.LedgerId, previous.GetProperty("ledger").GetProperty("ledgerId").GetString());
+        Assert.Equal(ledger.LedgerId.ToString("D"), previous.GetProperty("ledger").GetProperty("ledgerId").GetString());
     }
 
     [Fact]

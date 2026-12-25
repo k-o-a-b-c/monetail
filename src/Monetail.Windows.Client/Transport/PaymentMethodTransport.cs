@@ -70,7 +70,7 @@ public sealed partial class MonetailApiClient
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             CheckPaymentRowIds(row);
-            using var json = await SendPaymentAsync(HttpMethod.Patch, $"{PaymentPath(ledgerId)}/{row.PaymentMethodId:N}", access,
+            using var json = await SendPaymentAsync(HttpMethod.Patch, $"{PaymentPath(ledgerId)}/{row.PaymentMethodId:D}", access,
                 changes.Body(row), cancellation, row);
             return ReadPayments(json.RootElement);
         }, Masters.UpdatePayments, token, write: true);
@@ -78,7 +78,7 @@ public sealed partial class MonetailApiClient
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             CheckPaymentRowIds(row);
-            using var json = await SendPaymentAsync(HttpMethod.Delete, $"{PaymentPath(ledgerId)}/{row.PaymentMethodId:N}?revision={row.Revision:D}", access,
+            using var json = await SendPaymentAsync(HttpMethod.Delete, $"{PaymentPath(ledgerId)}/{row.PaymentMethodId:D}?revision={row.Revision:D}", access,
                 null, cancellation, row);
             return ReadPayments(json.RootElement);
         }, Masters.UpdatePayments, token, write: true);
@@ -108,7 +108,8 @@ public sealed partial class MonetailApiClient
     }
     private static string PaymentPath(Guid ledgerId)
     {
-        PaymentMethodInput.CheckId(ledgerId, "ledgerId"); return $"ledgers/{ledgerId:N}/payment-methods";
+        PaymentMethodInput.CheckId(ledgerId, "ledgerId");
+        return $"ledgers/{ledgerId:D}/payment-methods";
     }
     private async Task<JsonDocument> SendPaymentAsync(HttpMethod method, string path, string access, object? input,
         CancellationToken token, PaymentMethodInfo? row = null, Guid? owner = null, Guid? idempotencyKey = null)

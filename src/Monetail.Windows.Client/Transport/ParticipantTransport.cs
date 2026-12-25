@@ -94,11 +94,11 @@ public sealed partial class MonetailApiClient
     public Task<LedgerInvitationsInfo> CancelLedgerInvitationAsync(Guid ledgerId, Guid id, CancellationToken token = default) =>
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
-            using var json = Parse(await SendParticipantAsync(HttpMethod.Delete, $"{InvitationPath(ledgerId)}/{id:N}", access, null, cancellation));
+            using var json = Parse(await SendParticipantAsync(HttpMethod.Delete, $"{InvitationPath(ledgerId)}/{id:D}", access, null, cancellation));
             return ReadInvitations(json.RootElement);
         }, null, token, write: true);
-    private static string MemberPath(Guid ledgerId) => $"ledgers/{ledgerId:N}/members";
-    private static string InvitationPath(Guid ledgerId) => $"ledgers/{ledgerId:N}/invitations";
+    private static string MemberPath(Guid ledgerId) => $"ledgers/{ledgerId:D}/members";
+    private static string InvitationPath(Guid ledgerId) => $"ledgers/{ledgerId:D}/invitations";
     private async Task<byte[]> SendParticipantAsync(HttpMethod method, string path, string access, object? input,
         CancellationToken token, bool members = false, Guid? idempotencyKey = null, MemberInfo? member = null,
         bool assignsPerson = false, bool invitationReplay = false)

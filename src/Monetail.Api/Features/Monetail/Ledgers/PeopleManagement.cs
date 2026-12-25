@@ -116,7 +116,7 @@ public sealed partial class LedgerManagementService
             throw new InvalidOperationException("人物の順序版を保存できませんでした。");
     }
 
-    private static PersonInfo Person(LedgerPerson person) => new(person.Id.ToString("N"), person.Name, person.ValidFrom, person.ValidTo, person.Revision.ToString("N"));
+    private static PersonInfo Person(LedgerPerson person) => new(person.Id, person.Name, person.ValidFrom, person.ValidTo, person.Revision);
     private static string PersonName(string value) =>
         LedgerPayload.SavedName(value, "人物名は100文字以内で入力してください。", emptyError: "人物名を入力してください。");
     private static void Period(DateOnly? from, DateOnly? to)

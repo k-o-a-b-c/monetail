@@ -25,7 +25,7 @@ public sealed class PaymentMethodsClientTests
         using var f = new Fixture(_ => Json(State)); var value = await f.Api.ListPaymentMethodsAsync(Ledger);
         Assert.Equal(State.PaymentMethods, value.PaymentMethods); Assert.Equal(State.OwnerOrderRevisions, value.OwnerOrderRevisions);
         Assert.Equal(Owner, value.MyPersonId); Assert.Equal(LedgerRole.Admin, value.CurrentRole);
-        Assert.Single(f.Paths); Assert.Equal((HttpMethod.Get, $"/ledgers/{Ledger:N}/payment-methods"), f.Paths[0]);
+        Assert.Single(f.Paths); Assert.Equal((HttpMethod.Get, $"/ledgers/{Ledger:D}/payment-methods"), f.Paths[0]);
     }
 
     [Theory]
@@ -66,7 +66,7 @@ public sealed class PaymentMethodsClientTests
             _ => new PaymentMethodChanges("  カード ", new(null), new(null))
         };
         using var f = new Fixture(request => {
-            Assert.Equal(HttpMethod.Patch, request.Method); Assert.EndsWith($"/{Row.PaymentMethodId:N}", request.RequestUri!.AbsolutePath);
+            Assert.Equal(HttpMethod.Patch, request.Method); Assert.EndsWith($"/{Row.PaymentMethodId:D}", request.RequestUri!.AbsolutePath);
             using var json = JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult()); var body = json.RootElement;
             Assert.Equal(Row.Revision, body.GetProperty("revision").GetGuid());
             Assert.Equal(kind is "name" or "all", body.TryGetProperty("name", out var name));
@@ -86,7 +86,7 @@ public sealed class PaymentMethodsClientTests
     public async Task DeleteUsesRowRevisionAndReturnedListWithoutGet()
     {
         using var f = new Fixture(request => {
-            Assert.Equal(HttpMethod.Delete, request.Method); Assert.EndsWith($"/{Row.PaymentMethodId:N}", request.RequestUri!.AbsolutePath);
+            Assert.Equal(HttpMethod.Delete, request.Method); Assert.EndsWith($"/{Row.PaymentMethodId:D}", request.RequestUri!.AbsolutePath);
             Assert.Null(request.Content);
             Assert.Equal($"?revision={Row.Revision:D}", request.RequestUri!.Query);
             Assert.False(request.Headers.Contains("Idempotency-Key"));
@@ -103,8 +103,10 @@ public sealed class PaymentMethodsClientTests
         using var f = new Fixture(request => {
             Assert.Equal(HttpMethod.Put, request.Method); Assert.EndsWith("/payment-methods/order", request.RequestUri!.AbsolutePath);
             using var json = JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
-            Assert.Equal(Owner, json.RootElement.GetProperty("ownerPersonId").GetGuid()); Assert.Equal(revision, json.RootElement.GetProperty("revision").GetGuid());
-            Assert.Equal(ids, json.RootElement.GetProperty("paymentMethodIds").EnumerateArray().Select(p => p.GetGuid())); return Json(State);
+            Assert.Equal(Owner.ToString("D"), json.RootElement.GetProperty("ownerPersonId").GetString());
+            Assert.Equal(revision.ToString("D"), json.RootElement.GetProperty("revision").GetString());
+            Assert.Equal(ids.Select(id => id.ToString("D")), json.RootElement.GetProperty("paymentMethodIds").EnumerateArray().Select(p => p.GetString()));
+            return Json(State);
         });
         await f.Api.SavePaymentMethodOrderAsync(Ledger, Owner, revision, ids); Assert.Single(f.Paths);
     }
@@ -361,13 +363,13 @@ public sealed class PaymentMethodsClientTests
     {
         using var f = new Fixture(_ => MasterConflictProblemResponse.CreateAtStatus(code, variant, status));
         await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, operation));
-        var collectionPath = $"/ledgers/{Ledger:N}/payment-methods";
+        var collectionPath = $"/ledgers/{Ledger:D}/payment-methods";
         var expected = operation switch
         {
             "list" => (HttpMethod.Get, collectionPath),
             "create" => (HttpMethod.Post, collectionPath),
-            "patch" => (HttpMethod.Patch, $"{collectionPath}/{Row.PaymentMethodId:N}"),
-            "delete" => (HttpMethod.Delete, $"{collectionPath}/{Row.PaymentMethodId:N}"),
+            "patch" => (HttpMethod.Patch, $"{collectionPath}/{Row.PaymentMethodId:D}"),
+            "delete" => (HttpMethod.Delete, $"{collectionPath}/{Row.PaymentMethodId:D}"),
             "order" => (HttpMethod.Put, $"{collectionPath}/order"),
             _ => throw new ArgumentOutOfRangeException(nameof(operation))
         };

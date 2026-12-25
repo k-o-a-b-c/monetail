@@ -7,24 +7,24 @@ using Monetail.Api.Features.Monetail.Operations;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
-public sealed record PaymentMethodInfo(string PaymentMethodId, string OwnerPersonId, string Name, DateOnly? ValidFrom, DateOnly? ValidTo, string Revision);
-public sealed record PaymentOwnerOrder(string OwnerPersonId, string OrderRevision);
-public sealed record PaymentMethodsResponse(PaymentMethodInfo[] PaymentMethods, PaymentOwnerOrder[] OwnerOrderRevisions, string? MyPersonId, string CurrentRole);
+public sealed record PaymentMethodInfo(Guid PaymentMethodId, Guid OwnerPersonId, string Name, DateOnly? ValidFrom, DateOnly? ValidTo, Guid Revision);
+public sealed record PaymentOwnerOrder(Guid OwnerPersonId, Guid OrderRevision);
+public sealed record PaymentMethodsResponse(PaymentMethodInfo[] PaymentMethods, PaymentOwnerOrder[] OwnerOrderRevisions, Guid? MyPersonId, string CurrentRole);
 
 public sealed partial class LedgerManagementService
 {
     private static bool PaymentWriter(LedgerMember member) => member.Role is LedgerRole.Admin or LedgerRole.Editor;
     private Task<LedgerMember> PaymentAccessAsync(Guid id, Guid owner, CurrentSession actor, CancellationToken token) =>
         RequireMemberAsync(id, actor, member => LedgerWriteRules.CanWriteForPaymentOwner(member.Role, member.PersonId, owner), token);
-    private static PaymentMethodInfo PaymentInfo(LedgerPaymentMethod row) => new(row.Id.ToString("N"), row.OwnerPersonId.ToString("N"), row.Name, row.ValidFrom, row.ValidTo, row.Revision.ToString("N"));
+    private static PaymentMethodInfo PaymentInfo(LedgerPaymentMethod row) => new(row.Id, row.OwnerPersonId, row.Name, row.ValidFrom, row.ValidTo, row.Revision);
     private async Task<PaymentMethodsResponse> PaymentsAsync(Guid id, CurrentSession actor, CancellationToken token)
     {
         var member = await RequireMemberAsync(id, actor, _ => true, token);
         var owners = await context.Set<LedgerPerson>().AsNoTracking().Where(row => row.LedgerId == id).OrderBy(row => row.Id)
-            .Select(row => new PaymentOwnerOrder(row.Id.ToString("N"), row.PaymentOrderRevision.ToString("N"))).ToArrayAsync(token);
+            .Select(row => new PaymentOwnerOrder(row.Id, row.PaymentOrderRevision)).ToArrayAsync(token);
         var rows = await context.Set<LedgerPaymentMethod>().AsNoTracking().Where(row => row.LedgerId == id)
             .OrderBy(row => row.OwnerPersonId).ThenBy(row => row.DisplayOrder).ThenBy(row => row.Id).ToArrayAsync(token);
-        return new(rows.Select(PaymentInfo).ToArray(), owners, member.PersonId?.ToString("N"), member.Role.ToString());
+        return new(rows.Select(PaymentInfo).ToArray(), owners, member.PersonId, member.Role.ToString());
     }
     public Task<object> GetPaymentMethodsAsync(Guid id, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, _ => true, async _ => await PaymentsAsync(id, actor, token), token);

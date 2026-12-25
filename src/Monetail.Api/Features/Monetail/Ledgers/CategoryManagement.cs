@@ -8,9 +8,9 @@ using Monetail.Domain.Masters;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
-public sealed record CategoryInfo(string CategoryId, string Name, string IncomeExpense, string TaxCategoryCode,
-    DateOnly? ValidFrom, DateOnly? ValidTo, string Revision);
-public sealed record CategoriesResponse(CategoryInfo[] Categories, string OrderRevision, string CurrentRole)
+public sealed record CategoryInfo(Guid CategoryId, string Name, string IncomeExpense, string TaxCategoryCode,
+    DateOnly? ValidFrom, DateOnly? ValidTo, Guid Revision);
+public sealed record CategoriesResponse(CategoryInfo[] Categories, Guid OrderRevision, string CurrentRole)
 {
     internal object OrderSnapshot() => new { Categories, OrderRevision };
 }
@@ -19,8 +19,8 @@ public sealed record CategoriesResponse(CategoryInfo[] Categories, string OrderR
 public sealed partial class LedgerManagementService
 {
     private static bool CategoryAdmin(LedgerMember member) => member.Role == LedgerRole.Admin;
-    private static CategoryInfo Category(LedgerCategory row) => new(row.Id.ToString("N"), row.Name, row.IncomeExpense.ToString(),
-        row.TaxCategoryCode, row.ValidFrom, row.ValidTo, row.Revision.ToString("N"));
+    private static CategoryInfo Category(LedgerCategory row) => new(row.Id, row.Name, row.IncomeExpense.ToString(),
+        row.TaxCategoryCode, row.ValidFrom, row.ValidTo, row.Revision);
 
     private async Task<CategoriesResponse> CategoriesAsync(Guid id, CurrentSession actor, CancellationToken token)
     {
@@ -28,7 +28,7 @@ public sealed partial class LedgerManagementService
         var rows = await context.Set<LedgerCategory>().AsNoTracking().Where(row => row.LedgerId == id)
             .OrderBy(row => row.DisplayOrder).ThenBy(row => row.Id).ToArrayAsync(token);
         var revision = await context.Set<Ledger>().Where(row => row.Id == id).Select(row => row.CategoryOrderRevision).SingleAsync(token);
-        return new(rows.Select(Category).ToArray(), revision.ToString("N"), member.Role.ToString());
+        return new(rows.Select(Category).ToArray(), revision, member.Role.ToString());
     }
 
     public Task<object> GetCategoriesAsync(Guid id, CurrentSession actor, CancellationToken token) =>

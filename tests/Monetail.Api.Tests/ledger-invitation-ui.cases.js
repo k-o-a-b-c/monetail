@@ -47,6 +47,30 @@ test('参加は明示操作だけ、完了は同じ画面に継続表示しト�
 test('参加済みはトークンを削除',async()=>{const p=await page({preview:'already_member'});assert.equal(p.storage.size,0);assert.equal(p.el('accept').hidden,true);});
 for(const status of [400,404,409])test('状態だけでは利用不可と確定しない:'+status,async()=>{const p=await page({preview:status});assert.equal(saved(p).token,token);assert.equal(p.el('preview').hidden,false);assert.equal(p.el('accept').hidden,true);});
 test('未ログインは秘密を持つタブでログインへ誘導し記録を保持',async()=>{const p=await page({logged:false});assert.equal(p.el('invitation-login').hidden,false);assert.equal(p.storage.size,1);assert.equal(p.calls.length,1);});
+for(const form of ['N','D'])test('旧記録からの参加確認はUUIDを小文字Dで送り、結果不明・本人の照合を維持:'+form,async()=>{
+ const id='abcdef21-dcba-4abc-8fed-0123456789ab';
+ const storedId=(form==='N'?id.replaceAll('-',''):id).toUpperCase();
+ const original={token,pending:{accountId:account.replaceAll('-',''),ledgerId:storedId}};
+ const restore=()=>new Map([[storageKey,JSON.stringify(original)]]);
+ const p=await page({storage:restore(),hash:'',checkReplies:[
+  ()=>raw(JSON.stringify({...ledgerResponse,ledgerId:ledger}),200,'application/json'),
+  ()=>raw(JSON.stringify({...ledgerResponse,ledgerId:id.toUpperCase()}),200,'application/json')
+ ]});
+ assert.deepEqual(p.calls,[]);
+ await p.click('check');
+ assert.deepEqual(p.calls.map(c=>c.url),['/auth/me','/ledgers/'+id]);
+ assert.deepEqual(saved(p),original);
+ await p.click('check');
+ assert.deepEqual(p.calls.map(c=>c.url),['/auth/me','/ledgers/'+id,'/auth/me','/ledgers/'+id]);
+ assert.equal(p.storage.size,0);
+ assert.match(p.el('message').textContent,/Windows版/);
+ const other=await page({storage:restore(),hash:''});
+ other.account(ledger);
+ await other.click('check');
+ assert.deepEqual(other.calls.map(c=>c.url),['/auth/me']);
+ assert.equal(other.storage.size,0);
+ assert.match(other.el('message').textContent,/異なるアカウント/);
+});
 test('応答喪失を再読込しても自動preview・acceptせず本人GETで完了確認',async()=>{const p=await page({fail:true});await p.click('accept');const q=await page({storage:p.storage,hash:''});assert.equal(q.calls.length,0);await q.click('check');assert.deepEqual(q.calls.map(c=>c.url),['/auth/me','/ledgers/'+ledger]);assert.match(q.el('message').textContent,/Windows版/);assert.equal(q.storage.size,0);});
 test('正常404は同じトークンでacceptを一度再送し、応答喪失は記録を維持',async()=>{
  const p=await page({pending:true,hash:'',fail:true});p.check(404);await p.click('check');
