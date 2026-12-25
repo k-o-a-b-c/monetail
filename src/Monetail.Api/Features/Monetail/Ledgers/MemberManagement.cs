@@ -13,31 +13,35 @@ public sealed partial class LedgerManagementService
     public Task<object> GetMembersAsync(Guid id, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ => await MembersAsync(id, actor, token), token);
 
-    public Task<object> GetMemberEditAsync(Guid id, string accountId, CurrentSession actor, CancellationToken token) =>
-        InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ => await MemberEditAsync(id, ReadMemberAccountId(accountId), token), token);
-
-    private async Task<MemberEditResponse> MemberEditAsync(Guid id, string accountId, CancellationToken token)
+    private sealed record MemberInfo(string AccountId, string DisplayName, string Role, Guid? PersonId, Guid Revision)
     {
-        var member = await MemberRows(id, accountId).SingleOrDefaultAsync(token) ?? throw Missing();
-        var assigned = await context.Set<LedgerMember>().Where(row => row.LedgerId == id && row.AuthUserId != accountId && row.PersonId != null)
-            .Select(row => row.PersonId!.Value).ToArrayAsync(token);
-        var people = await context.Set<LedgerPerson>().AsNoTracking().Where(row => row.LedgerId == id)
-            .OrderBy(row => row.DisplayOrder).ThenBy(row => row.Id).Select(row => new { row.Id, row.Name }).ToArrayAsync(token);
-        return new(member with { AccountId = AuthAccountId.ForApi(member.AccountId) }, people.Select(row => new PersonCandidate(row.Id.ToString("N"), row.Name, !assigned.Contains(row.Id))).ToArray());
+        public static MemberInfo Create(string accountId, string? displayName, LedgerRole role, Guid? personId, Guid revision) =>
+            new(AuthAccountId.ForApi(accountId), displayName ?? throw new InvalidOperationException("参加者の表示名がありません。"),
+                role.ToString(), personId, revision);
+    }
+
+    private sealed record MembersResponse(MemberInfo[] Members);
+
+    private async Task<MembersResponse> MembersAsync(Guid ledgerId, CurrentSession actor, CancellationToken token)
+    {
+        await RequireLedgerAdminAsync(ledgerId, actor, token);
+        var rows = from member in context.Set<LedgerMember>().AsNoTracking()
+                   join account in context.Users.AsNoTracking() on member.AuthUserId equals account.Id
+                   join person in context.Set<LedgerPerson>().AsNoTracking() on new { member.LedgerId, Id = member.PersonId }
+                       equals new { person.LedgerId, Id = (Guid?)person.Id } into matches
+                   from person in matches.DefaultIfEmpty()
+                   where member.LedgerId == ledgerId
+                   orderby member.AuthUserId == actor.AuthUserId descending, member.PersonId != null descending,
+                       person == null ? (int?)null : person.DisplayOrder, member.PersonId, member.JoinedAtUtc, member.AuthUserId
+                   select MemberInfo.Create(member.AuthUserId, account.DisplayName, member.Role, member.PersonId, member.Revision);
+        return new(await rows.ToArrayAsync(token));
     }
 
     private async Task<LedgerApiFault> MemberConflictAsync(LedgerMember member, CancellationToken token)
     {
         var name = await context.Users.AsNoTracking().Where(account => account.Id == member.AuthUserId)
             .Select(account => account.DisplayName).SingleAsync(token);
-        return Conflict(new
-        {
-            AccountId = AuthAccountId.ForApi(member.AuthUserId),
-            DisplayName = name ?? throw new InvalidOperationException("参加者の表示名がありません。"),
-            Role = member.Role.ToString(),
-            member.PersonId,
-            member.Revision
-        });
+        return Conflict(MemberInfo.Create(member.AuthUserId, name, member.Role, member.PersonId, member.Revision));
     }
 
     public Task<object> UpdateMemberAsync(Guid id, string accountId, LedgerPayload input, CurrentSession actor, CancellationToken token) =>

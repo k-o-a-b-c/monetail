@@ -1,7 +1,9 @@
 using Monetail.Domain.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Monetail.Windows.Client;
@@ -14,32 +16,22 @@ namespace Monetail.Windows.Client.Tests;
 public sealed class ParticipantsClientTests
 {
     private static readonly Guid Ledger = Guid.NewGuid(), Me = Guid.NewGuid();
-    private static readonly MemberInfo Own = new(Me, "同じ名前", LedgerRole.Admin, null, null, null, DateTimeOffset.UtcNow, Guid.NewGuid());
-    private static readonly MemberInfo Other = new(Guid.NewGuid(), "同じ名前", LedgerRole.Viewer, null, null, null, DateTimeOffset.UtcNow.AddDays(-1), Guid.NewGuid());
-    private static readonly MembersInfo Members = new([Own, Other], Me, LedgerRole.Admin);
-    private static readonly MemberEditInfo Edit = new(Other, [new(Guid.NewGuid(), "使用中の人物", false), new(Guid.NewGuid(), "未使用", true)]);
+    private static readonly MemberInfo Own = new(Me, "同じ名前", LedgerRole.Admin, null, Guid.NewGuid());
+    private static readonly MemberInfo Other = new(Guid.NewGuid(), "同じ名前", LedgerRole.Viewer, null, Guid.NewGuid());
+    private static readonly MembersInfo Members = new([Own, Other]);
     private static readonly LedgerInvitationInfo Invitation = new(Guid.NewGuid(), "https://synthetic-api.example/ledger-invitation#token=" + new string('S', 43), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(7));
 
     [Fact]
     public async Task ListPreservesServerOrderAndDistinguishesSameNamesByAccountId()
     {
-        var reversed = Members with { Members = [Other, Own] };
-        using var fixture = new Fixture(_ => Json(reversed));
-        var list = await fixture.Api.ListMembersAsync(Ledger);
-        Assert.Equal(new[] { Other.AccountId, Me }, list.Members.Select(row => row.AccountId));
-        Assert.Equal(2, list.Members.Count(row => row.DisplayName == "同じ名前"));
-        Assert.Single(fixture.Requests);
+        var third = Other with { AccountId = Guid.NewGuid(), PersonId = Guid.NewGuid() };
+        using var fixture = new Fixture(_ => Json(new MembersInfo([Own, third, Other])));
+        var list = await fixture.Api.ListMembersAsync(Ledger, Me);
+        Assert.Equal(new[] { Me, third.AccountId, Other.AccountId }, list.Members.Select(row => row.AccountId));
+        Assert.Equal(3, list.Members.Count(row => row.DisplayName == "同じ名前"));
+        Assert.EndsWith("/members", Assert.Single(fixture.Requests).Path);
     }
-    [Fact]
-    public async Task EditReadsMemberAndDisabledPersonCandidatesInOneRequest()
-    {
-        using var fixture = new Fixture(_ => Json(Edit));
-        var edit = await fixture.Api.GetMemberEditAsync(Ledger, Other.AccountId);
-        Assert.Equal(Other, edit.Member);
-        Assert.False(edit.PersonCandidates[0].IsSelectable);
-        Assert.True(edit.PersonCandidates[1].IsSelectable);
-        Assert.EndsWith($"/members/{Other.AccountId:D}/edit", Assert.Single(fixture.Requests).Path);
-    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -75,7 +67,7 @@ public sealed class ParticipantsClientTests
         Assert.Null(request.Body);
         Assert.Equal($"?revision={Other.Revision:D}", request.Query);
     }
-    private static readonly MemberConflictInfo Latest = new(Other.AccountId, "同じ名前", LedgerRole.Editor, Guid.NewGuid(), Guid.NewGuid());
+    private static readonly MemberInfo Latest = new(Other.AccountId, "同じ名前", LedgerRole.Editor, Guid.NewGuid(), Guid.NewGuid());
 
     private static HttpResponseMessage Problem(string code, object? latest = null, string? field = null, int http = 409)
     {
@@ -129,6 +121,7 @@ public sealed class ParticipantsClientTests
     public async Task InvalidConflictCannotReplaceMemberOrVersion(string change)
     {
         var latest = JsonSerializer.SerializeToNode(Latest, BusinessResponseJson.Options)!.AsObject();
+        var oldEdit = new { member = Other, personCandidates = Array.Empty<object>() };
         switch (change)
         {
             case "another":
@@ -161,8 +154,8 @@ public sealed class ParticipantsClientTests
         }
         using var fixture = new Fixture(_ => change switch
         {
-            "old" => Json(new { code = "revision_conflict", latest = Edit }, HttpStatusCode.Conflict),
-            "oldEdit" => Problem("revision_conflict", Edit),
+            "old" => Json(new { code = "revision_conflict", latest = oldEdit }, HttpStatusCode.Conflict),
+            "oldEdit" => Problem("revision_conflict", oldEdit),
             "wrongType" => Problem("duplicate_name", field: "name"),
             "wrongField" => Problem("revision_conflict", latest, field: "personId"),
             "wrongStatus" => Problem("revision_conflict", latest, http: 429),
@@ -278,7 +271,7 @@ public sealed class ParticipantsClientTests
                     code = extensionCode
                 }, mediaType: new("application/problem+json"))
             });
-        var refusal = await Assert.ThrowsAsync<ParticipantRequestException>(() => fixture.Api.ListMembersAsync(Ledger));
+        var refusal = await Assert.ThrowsAsync<ParticipantRequestException>(() => fixture.Api.ListMembersAsync(Ledger, Me));
         Assert.Equal(HttpStatusCode.Forbidden, refusal.StatusCode);
         var input = await Assert.ThrowsAsync<ParticipantRequestException>(() => fixture.Api.UpdateMemberAsync(Ledger, Other, LedgerRole.Editor, null, Me));
         Assert.Equal("invalid_input", input.Code);
@@ -308,7 +301,7 @@ public sealed class ParticipantsClientTests
     public async Task NormalForbiddenReportsDenialWithoutPrivateContext()
     {
         using var f = new Fixture(_ => ForbiddenProblemResponse.Create());
-        var error = await Assert.ThrowsAsync<ParticipantRequestException>(() => f.Api.ListMembersAsync(Ledger));
+        var error = await Assert.ThrowsAsync<ParticipantRequestException>(() => f.Api.ListMembersAsync(Ledger, Me));
         Assert.Equal(HttpStatusCode.Forbidden, error.StatusCode);
         Assert.Equal("forbidden", error.Code);
         Assert.Null(error.Field);
@@ -490,32 +483,171 @@ public sealed class ParticipantsClientTests
         Assert.All(fixture.Requests, request => Assert.DoesNotContain("token=", request.Path));
     }
     [Theory]
-    [InlineData("duplicate")]
+    [InlineData("duplicateAccount")]
+    [InlineData("duplicatePerson")]
+    [InlineData("empty")]
     [InlineData("missingSelf")]
+    [InlineData("selfNotFirst")]
+    [InlineData("notAdmin")]
+    [InlineData("missingAccount")]
     [InlineData("missingDisplayName")]
-    [InlineData("nullDisplayName")]
+    [InlineData("missingRole")]
+    [InlineData("missingPerson")]
+    [InlineData("missingRevision")]
+    [InlineData("nullMember")]
+    [InlineData("blankName")]
     [InlineData("role")]
     [InlineData("revision")]
     [InlineData("person")]
-    [InlineData("date")]
     public async Task InvalidMemberPayloadIsRejected(string change)
     {
         var json = JsonSerializer.SerializeToNode(Members, BusinessResponseJson.Options)!;
-        var member = json["members"]![0]!;
+        var rows = json["members"]!.AsArray();
+        var member = rows[0]!.AsObject();
         switch (change)
         {
-            case "duplicate": json["members"]!.AsArray().Add(member.DeepClone()); break;
-            case "missingSelf": json["currentAccountId"] = Guid.NewGuid(); break;
-            case "missingDisplayName": member.AsObject().Remove("displayName"); break;
-            case "nullDisplayName": member["displayName"] = null; break;
-            case "role": member["role"] = "Owner"; break;
-            case "revision": member["revision"] = Guid.Empty; break;
-            case "person": member["personId"] = Guid.NewGuid(); break;
-            case "date": member["joinedAtUtc"] = "invalid"; break;
+            case "duplicateAccount":
+                rows.Add(member.DeepClone());
+                break;
+            case "duplicatePerson":
+                member["personId"] = Me;
+                rows[1]!["personId"] = Me;
+                break;
+            case "empty":
+                rows.Clear();
+                break;
+            case "missingSelf":
+                rows.RemoveAt(0);
+                break;
+            case "selfNotFirst":
+                rows.RemoveAt(0);
+                rows.Add(member);
+                break;
+            case "notAdmin":
+                member["role"] = "Viewer";
+                break;
+            case "missingAccount":
+                member.Remove("accountId");
+                break;
+            case "missingDisplayName":
+                member.Remove("displayName");
+                break;
+            case "missingRole":
+                member.Remove("role");
+                break;
+            case "missingPerson":
+                member.Remove("personId");
+                break;
+            case "missingRevision":
+                member.Remove("revision");
+                break;
+            case "nullMember":
+                rows[0] = null;
+                break;
+            case "blankName":
+                member["displayName"] = " ";
+                break;
+            case "role":
+                member["role"] = "Owner";
+                break;
+            case "revision":
+                member["revision"] = Guid.Empty;
+                break;
+            case "person":
+                member["personId"] = "invalid";
+                break;
         }
         using var fixture = new Fixture(_ => Json(json));
-        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.ListMembersAsync(Ledger));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.ListMembersAsync(Ledger, Me));
+        Assert.Single(fixture.Requests);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WrongTargetInSuccessCannotConfirmMemberWriteOrInvalidatePermissions(bool exclude)
+    {
+        using var fixture = new Fixture(_ => Json(exclude ? Members : new MembersInfo([Own])));
+        var personId = Guid.NewGuid();
+        var ledger = new LedgerInfo(Ledger, "家計簿", LedgerRole.Admin, Guid.NewGuid().ToString("D"), personId);
+        fixture.Api.Masters.Activate(fixture.Api.Masters.Capture(), ledger, default);
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            await Assert.ThrowsAsync<ApiConnectionException>(() => exclude
+                ? fixture.Api.ExcludeMemberAsync(Ledger, Other, Me)
+                : fixture.Api.UpdateMemberAsync(Ledger, Other, LedgerRole.Editor, personId, Me));
+            Assert.Equal(new PeoplePermissions(LedgerRole.Admin, personId), fixture.Api.Masters.Permissions(Ledger));
+        }
+        Assert.Equal(2, fixture.Requests.Count);
+        Assert.Equal(fixture.Requests[0], fixture.Requests[1]);
+        Assert.Equal(exclude ? HttpMethod.Delete : HttpMethod.Patch, fixture.Requests[0].Method);
+    }
+
+    [Theory]
+    [InlineData("get")]
+    [InlineData("patch")]
+    [InlineData("delete")]
+    public async Task AllMemberOperationsIgnoreValidUnknownAndOldPermissionFields(string operation)
+    {
+        var json = JsonSerializer.SerializeToNode(new MembersInfo([Own]), BusinessResponseJson.Options)!;
+        json["currentAccountId"] = Other.AccountId;
+        json["currentRole"] = "Viewer";
+        var row = json["members"]![0]!;
+        row["personName"] = 42;
+        row["personDisplayOrder"] = -1;
+        row["joinedAtUtc"] = "unused";
+        row["extra"] = new JsonObject { ["nested"] = true };
+        using var fixture = new Fixture(_ => Json(json));
+        var result = await CallMembersAsync(fixture, operation);
+        Assert.Equal(Own, Assert.Single(result.Members));
+        Assert.Single(fixture.Requests);
+    }
+
+    public static IEnumerable<object[]> InvalidSuccesses() =>
+        from operation in new[] { "get", "patch", "delete" }
+        from defect in new[] { "status", "missingMedia", "wrongMedia", "charset", "bom", "utf8", "duplicate", "keyUnicode", "valueUnicode" }
+        select new object[] { operation, defect };
+
+    [Theory]
+    [MemberData(nameof(InvalidSuccesses))]
+    public async Task AllMemberOperationsRejectMalformedSuccessWithoutRepeatingRequest(string operation, string defect)
+    {
+        var valid = JsonSerializer.Serialize(new MembersInfo([Own]), BusinessResponseJson.Options);
+        var prefix = valid[..^1] + ",\"extra\":[{";
+        byte[] bytes = defect switch
+        {
+            "bom" => [0xef, 0xbb, 0xbf, .. Encoding.UTF8.GetBytes(valid)],
+            "utf8" => [.. Encoding.UTF8.GetBytes(prefix + "\"text\":\""), 0xff, .. "\"}]}"u8.ToArray()],
+            "duplicate" => Encoding.UTF8.GetBytes(prefix + """ "x":1,"x":2}]}"""),
+            "keyUnicode" => Encoding.UTF8.GetBytes(prefix + """ "\ud800":1}]}"""),
+            "valueUnicode" => Encoding.UTF8.GetBytes(prefix + """ "text":"\ud800"}]}"""),
+            _ => Encoding.UTF8.GetBytes(valid)
+        };
+        using var fixture = new Fixture(_ =>
+        {
+            var content = new ByteArrayContent(bytes);
+            content.Headers.ContentType = defect switch
+            {
+                "missingMedia" => null,
+                "wrongMedia" => new("application/problem+json"),
+                "charset" => MediaTypeHeaderValue.Parse("application/json; charset=utf-16"),
+                _ => new("application/json")
+            };
+            return new(defect == "status" ? HttpStatusCode.Accepted : HttpStatusCode.OK) { Content = content };
+        });
+        await Assert.ThrowsAsync<ApiConnectionException>(() => CallMembersAsync(fixture, operation));
+        Assert.Single(fixture.Requests);
+        Assert.NotNull(fixture.Store.Current);
+    }
+
+    private static Task<MembersInfo> CallMembersAsync(Fixture fixture, string operation) => operation switch
+    {
+        "get" => fixture.Api.ListMembersAsync(Ledger, Me),
+        "patch" => fixture.Api.UpdateMemberAsync(Ledger, Own, Own.Role, null, Me),
+        "delete" => fixture.Api.ExcludeMemberAsync(Ledger, Other, Me),
+        _ => throw new ArgumentOutOfRangeException(nameof(operation))
+    };
+
     [Theory]
     [InlineData("https://other.example/ledger-invitation#token=")]
     [InlineData("http://synthetic-api.example/ledger-invitation#token=")]

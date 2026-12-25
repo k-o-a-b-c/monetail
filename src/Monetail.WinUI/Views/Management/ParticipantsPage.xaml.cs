@@ -25,7 +25,7 @@ public sealed partial class ParticipantsPage : Page, IManagementFeature
 
     public Task LoadAsync() => ViewModel.LoadAsync(reads!.Token);
     public event EventHandler? ReturnRequested;
-    public bool CanStay => ViewModel.CanManage;
+    public bool CanStay => ViewModel.CanManage || ViewModel.ShowMembersRetry && ViewModel.Context.Permissions is null;
     public bool HasDialog => dialog is not null;
     public bool CanRestoreAuthentication => ViewModel.CanRestoreAuthentication;
     public bool RequiresLeaveConfirmation => ViewModel.RequiresInvitationLeaveConfirmation;
@@ -126,7 +126,9 @@ public sealed partial class ParticipantsPage : Page, IManagementFeature
         reads?.Dispose();
         reads = CancellationTokenSource.CreateLinkedTokenSource(ViewModel.Context.Token);
         ViewModel.ActivateReads(reads.Token);
-        if (dialog is ParticipantEditorDialog participant)
+        if (dialog is ParticipantEditorDialog && !ViewModel.HasEditor)
+            ReleaseDialog();
+        else if (dialog is ParticipantEditorDialog participant)
         {
             participant.Resuming();
             dialogTask = ShowDialogAsync(participant);

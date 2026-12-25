@@ -49,8 +49,6 @@ public static class LedgerManagementEndpoints
             .RequireRateLimiting(LedgerRateLimits.WritePolicy);
         routes.MapGet("/members", async (Guid ledgerId, HttpContext http, LedgerManagementService service) =>
             Reply(await service.GetMembersAsync(ledgerId, http.GetCurrentSession(), http.RequestAborted))).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
-        routes.MapGet("/members/{accountId}/edit", async (Guid ledgerId, string accountId, HttpContext http, LedgerManagementService service) =>
-            Reply(await service.GetMemberEditAsync(ledgerId, accountId, http.GetCurrentSession(), http.RequestAborted))).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         routes.MapPatch("/members/{accountId}", async (Guid ledgerId, string accountId, HttpContext http, LedgerManagementService service) =>
             Reply(await service.UpdateMemberAsync(ledgerId, accountId, await ReadProtectedAsync(http, ledgerId, service.RequireLedgerAdminAsync, "revision", "role", "personId"), http.GetCurrentSession(), http.RequestAborted)))
             .RequireRateLimiting(LedgerRateLimits.WritePolicy);

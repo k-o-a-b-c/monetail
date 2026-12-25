@@ -1,4 +1,5 @@
 using Monetail.Domain.Ledgers;
+using Monetail.WinUI.Input;
 using Monetail.Windows.Presentation.Management;
 using System.Net;
 using System.Net.Http.Json;
@@ -30,12 +31,12 @@ public partial class App
             navigation.SelectedItem = Find<NavigationViewItem>(root, "ParticipantsNavigation");
             var list = Find<ListView>(root, "ParticipantsList");
             await Wait(() => list.Items.Count == 2);
-            Check(((ParticipantRow)list.Items[0]).Member.AccountId == server.Other.AccountId && ((ParticipantRow)list.Items[1]).Member.AccountId == fixture.AccountId,
-                "WinUIは合成APIの配列順を維持し、本人先頭などの独自ソートをしない");
+            Check(((ParticipantRow)list.Items[0]).Member.AccountId == fixture.AccountId && ((ParticipantRow)list.Items[1]).Member.AccountId == server.Other.AccountId,
+                "参加者はAPIの本人先頭の配列順で表示する");
             await Settle();
             Check(All(list).OfType<TextBlock>().All(text => !text.Text.Contains(fixture.AccountId.ToString(), StringComparison.OrdinalIgnoreCase)), "一覧の同名アカウントに内部IDを表示しない");
-            var own = (ParticipantRow)list.Items[1];
-            Check(own.Name == "同じ名前（本人）" && ((ParticipantRow)list.Items[0]).Name == "同じ名前", "一覧は受信した表示名を使い、本人だけに注記を付ける");
+            var own = (ParticipantRow)list.Items[0];
+            Check(own.Name == "同じ名前（本人）" && own.Person == "父" && ((ParticipantRow)list.Items[1]).Name == "同じ名前", "一覧は受信した表示名を使い、本人だけに注記を付ける");
             Check(!own.CanExclude, "本人の除外ボタンを表示しない");
             await InvokeAsync(() => ParticipantActionButton(list, fixture.AccountId, "編集"));
             await Wait(() => ManagementDialogVisible(root, "ParticipantDialog"));
@@ -48,12 +49,21 @@ public partial class App
             await InvokeAsync(() => ParticipantDialogAction(root, "ParticipantDialog", true));
             await Wait(() => ParticipantEditorClosed(root));
             Check(server.OwnPersonCleared, "本人の人物対応だけは編集・解除でき、役割は送らない");
-            server.SetOwnPerson(true);
-
+            async Task ChangeOwnPerson(int index)
+            {
+                await InvokeAsync(() => ParticipantActionButton(list, fixture.AccountId, "編集"));
+                await Wait(() => !ParticipantEditorClosed(root));
+                await Settle();
+                Find<ComboBox>(root, "ParticipantPerson").SelectedIndex = index;
+                await InvokeAsync(() => ParticipantDialogAction(root, "ParticipantDialog", true));
+                await Wait(() => ParticipantEditorClosed(root));
+            }
+            await ChangeOwnPerson(1);
+            var beforeEdit = fixture.Requests.Count;
             await InvokeAsync(() => ParticipantActionButton(list, server.Other.AccountId, "編集"));
             await Wait(() => !ParticipantEditorClosed(root)); await Settle();
             ComboBox role() => Find<ComboBox>(root, "ParticipantRole"); ComboBox person() => Find<ComboBox>(root, "ParticipantPerson");
-            Check(server.EditReads == 2 && person().Items.OfType<ComboBoxItem>().Any(item => item.Tag is ParticipantPersonChoice { IsSelectable: false }), "編集開始の1要求で人物候補を取得し対応済み候補を無効化");
+            Check(fixture.Requests.Count == beforeEdit && person().Items.OfType<ComboBoxItem>().Any(item => item.Tag is ParticipantPersonChoice { IsSelectable: false }), "編集開始は通信せず、取得済みの全人物のうち他者に対応済みの候補を無効化");
             var unavailable = person().Items.OfType<ComboBoxItem>().First(item => item.Tag is ParticipantPersonChoice { IsSelectable: false });
             person().IsDropDownOpen = true;
             await Wait(() => person().ContainerFromItem(unavailable) is ComboBoxItem { IsLoaded: true });
@@ -80,7 +90,7 @@ public partial class App
             await Wait(() => ParticipantEditorClosed(root));
             Check(server.LastRevision == latestRevision && server.ListReads == reads && list.Items.Count == 2, "保存の成功一覧を使い追加GETなしで戻る");
 
-            server.SetOwnPerson(false);
+            await ChangeOwnPerson(0);
             await InvokeAsync(() => ParticipantActionButton(list, server.Other.AccountId, "編集"));
             await Wait(() => !ParticipantEditorClosed(root)); await Settle();
             role().SelectedIndex = 2; person().SelectedIndex = 1;
@@ -165,7 +175,7 @@ public partial class App
         // 権限拒否は再取得せず、閉じた後の参加者管理への入口を隠す。
         using (var fixture = new SyntheticConnection(saved: true))
         {
-            var server = new ParticipantsServer(fixture.AccountId); fixture.HasPreviousLedger = true; fixture.ParticipantsHandler = server.HandleAsync;
+            var server = new ParticipantsServer(fixture.AccountId); fixture.HasPreviousLedger = true; fixture.ParticipantsHandler = server.HandleAsync; fixture.PeopleHandler = server.PeopleAsync;
             fixture.LedgerPermissions = ledger => ledger with { Role = server.Deny ? LedgerRole.Viewer : LedgerRole.Admin, MyPersonId = server.OwnPersonId };
             var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync(); await InvokeAsync(() => Find<Button>(root, "SettingsButton")); await Settle();
             Find<NavigationView>(root, "ManagementNavigation").SelectedItem = Find<NavigationViewItem>(root, "ParticipantsNavigation");
@@ -184,7 +194,57 @@ public partial class App
             Check(returnedHome && Find<NavigationViewItem>(root, "ParticipantsNavigation").Visibility == Visibility.Collapsed,
                 "権限喪失後は管理画面から閉じて再入場不可");
         }
+        await CheckCommittedParticipantWrite(shortcut: false);
+        await CheckCommittedParticipantWrite(shortcut: true);
     }
+
+    private async Task CheckCommittedParticipantWrite(bool shortcut)
+    {
+        using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
+        var server = new ParticipantsServer(fixture.AccountId);
+        fixture.ParticipantsHandler = server.HandleAsync;
+        fixture.PeopleHandler = server.PeopleAsync;
+        fixture.LedgerPermissions = ledger => ledger with { Role = LedgerRole.Admin, MyPersonId = server.OwnPersonId };
+        var root = await OpenSyntheticWindow(fixture);
+        await StartSyntheticAsync();
+        await InvokeAsync(() => Find<Button>(root, "SettingsButton"));
+        await Settle();
+        Find<NavigationView>(root, "ManagementNavigation").SelectedItem = Find<NavigationViewItem>(root, "ParticipantsNavigation");
+        var list = Find<ListView>(root, "ParticipantsList");
+        await Wait(() => list.Items.Count == 2);
+        list.ScrollIntoView(list.Items.Cast<ParticipantRow>().Single(row => row.Member.AccountId == server.Other.AccountId));
+        await Wait(() => All(list).OfType<Button>().Any(button => button.Tag is MemberInfo member &&
+            member.AccountId == server.Other.AccountId && Equals(button.Content, "編集") && InvokeTargetReady(button)));
+        await InvokeAsync(() => ParticipantActionButton(list, server.Other.AccountId, "編集"));
+        await WaitParticipantDialogReady(root);
+        var role = Find<ComboBox>(root, "ParticipantRole");
+        role.SelectedIndex = 1;
+        var reads = server.ListReads;
+        server.JoinDuringWrite = server.FailPeople = true;
+        if (shortcut)
+        {
+            role.Focus(FocusState.Programmatic);
+            await Settle();
+            var dialog = Find<ContentDialog>(root, "ParticipantDialog");
+            var keyboard = (FormKeyboard)dialog.GetType().GetField("keyboard",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(dialog)!;
+            await (keyboard.HandleEnter(true, false) ?? throw new InvalidOperationException("Ctrl+Enterで保存を開始できません。"));
+        }
+        else
+            await InvokeAsync(() => ParticipantDialogAction(root, "ParticipantDialog", true));
+
+        await Wait(() => ParticipantEditorClosed(root) && InvokeTargetReady(Find<Button>(root, "RetryParticipantsButton")));
+        var personReads = server.PeopleReads;
+        Check(server.Writes == 1 && server.Other.Role == LedgerRole.Editor && server.ListReads == reads,
+            $"{(shortcut ? "Ctrl+Enter" : "保存ボタン")}：保存後の人物取得失敗で確定済みの編集に戻らない");
+        server.FailPeople = false;
+        await InvokeAsync(() => Find<Button>(root, "RetryParticipantsButton"));
+        await Wait(() => list.Items.Count == 3 && Find<Button>(root, "RetryParticipantsButton").Visibility == Visibility.Collapsed);
+        Check(server.Writes == 1 && server.ListReads == reads && server.PeopleReads == personReads + 1 &&
+            list.Items.Cast<ParticipantRow>().Any(row => row.Person == "新しい人物"),
+            "明示再試行は失敗した人物GETだけを行い、保存応答の参加者を反映する");
+    }
+
     private async Task CheckInvitationRecoveryAndLeave(FrameworkElement root, SyntheticConnection fixture, ParticipantsServer server, ListView invitations)
     {
         var issue = Find<Button>(root, "IssueInvitationButton");
@@ -268,7 +328,7 @@ public partial class App
         foreach (var sameAccount in new[] { true, false })
         {
             using var fixture = new SyntheticConnection(saved: true);
-            var server = new ParticipantsServer(fixture.AccountId); fixture.HasPreviousLedger = true; fixture.ParticipantsHandler = server.HandleAsync;
+            var server = new ParticipantsServer(fixture.AccountId); fixture.HasPreviousLedger = true; fixture.ParticipantsHandler = server.HandleAsync; fixture.PeopleHandler = server.PeopleAsync;
             fixture.LedgerPermissions = ledger => ledger with { Role = server.Deny ? LedgerRole.Viewer : LedgerRole.Admin, MyPersonId = server.OwnPersonId };
             var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync(); await InvokeAsync(() => Find<Button>(root, "SettingsButton")); await Settle();
             Find<NavigationView>(root, "ManagementNavigation").SelectedItem = Find<NavigationViewItem>(root, "ParticipantsNavigation");
@@ -305,14 +365,14 @@ public partial class App
             else
             {
                 await Wait(() => Visible(root, "HomePage"));
-                Check(ParticipantEditorClosed(root) && server.EditReads == 1, "別アカウントへ参加者の入力を引き継がない");
+                Check(ParticipantEditorClosed(root) && !fixture.Requests.Any(path => path.EndsWith("/edit", StringComparison.Ordinal)), "別アカウントへ参加者の入力を引き継がない");
             }
             await fixture.CallbackTask!;
         }
         if (!includeInvitation) return;
         using (var fixture = new SyntheticConnection(saved: true))
         {
-            var server = new ParticipantsServer(fixture.AccountId); fixture.HasPreviousLedger = true; fixture.ParticipantsHandler = server.HandleAsync;
+            var server = new ParticipantsServer(fixture.AccountId); fixture.HasPreviousLedger = true; fixture.ParticipantsHandler = server.HandleAsync; fixture.PeopleHandler = server.PeopleAsync;
             fixture.LedgerPermissions = ledger => ledger with { Role = server.Deny ? LedgerRole.Viewer : LedgerRole.Admin, MyPersonId = server.OwnPersonId };
             var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync(); await InvokeAsync(() => Find<Button>(root, "SettingsButton")); await Settle();
             Find<NavigationView>(root, "ManagementNavigation").SelectedItem = Find<NavigationViewItem>(root, "ParticipantsNavigation");
@@ -380,8 +440,11 @@ public partial class App
         internal bool OwnPersonCleared => own.PersonId is null;
         private readonly Guid occupied = Guid.NewGuid(), free = Guid.NewGuid();
         internal readonly Guid VanishingPersonId = Guid.NewGuid();
-        private bool excluded;
-        internal int ListReads, EditReads, PeopleReads, InvitationReads, Exclusions, CreatedCount, CancelCount;
+        private bool excluded, vanished;
+        internal bool JoinDuringWrite, FailPeople;
+        internal int Writes;
+        private MemberInfo? joined;
+        internal int ListReads, PeopleReads, InvitationReads, Exclusions, CreatedCount, CancelCount;
         internal bool Conflict, AssignConflict, MissingPerson, FailWrite, Deny, LoseCreation;
         internal bool RejectInvitationReplay, FailInvitationRead;
         internal string? ReplayStateProblem;
@@ -392,33 +455,33 @@ public partial class App
         internal ParticipantsServer(Guid account)
         {
             Account = account;
-            own = new(account, "同じ名前", LedgerRole.Admin, occupied, "父", 0, DateTimeOffset.UtcNow, Guid.NewGuid());
-            Other = new(Guid.NewGuid(), "同じ名前", LedgerRole.Viewer, null, null, null, DateTimeOffset.UtcNow.AddDays(-1), Guid.NewGuid());
+            own = new(account, "同じ名前", LedgerRole.Admin, occupied, Guid.NewGuid());
+            Other = new(Guid.NewGuid(), "同じ名前", LedgerRole.Viewer, null, Guid.NewGuid());
             invitations.Add(NewInvitation(DateTimeOffset.UtcNow.AddDays(-2)));
             invitations.Add(NewInvitation(DateTimeOffset.UtcNow.AddDays(-1)));
         }
         internal void SetOwnPerson(bool assigned) => own = own with
         {
             PersonId = assigned ? occupied : null,
-            PersonName = assigned ? "父" : null,
-            PersonDisplayOrder = assigned ? 0 : null,
             Revision = Guid.NewGuid()
         };
-        private MemberPersonCandidate[] Candidates(Guid id) =>
-        [
-            new(occupied, "父", !Members.Members.Any(member => member.AccountId != id && member.PersonId == occupied)),
-            new(free, "未使用の人物", !Members.Members.Any(member => member.AccountId != id && member.PersonId == free)),
-            .. (MissingPerson ? new MemberPersonCandidate[] { new(VanishingPersonId, "削除される人物", true) } : [])
-        ];
         internal Task<HttpResponseMessage> PeopleAsync(HttpRequestMessage request, CancellationToken token)
         {
             PeopleReads++;
+            if (FailPeople)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                {
+                    Content = JsonContent.Create(new { type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#store_unavailable",
+                        status = 503, title = "一時停止", detail = "時間をおいてください。" }, mediaType: new("application/problem+json"))
+                });
             return Task.FromResult(Json(new PeopleInfo(
-                [new(occupied, "父", null, null, Guid.NewGuid()), new(free, "未使用の人物", null, null, Guid.NewGuid())],
+                [new(occupied, "父", null, null, Guid.NewGuid()), new(free, "未使用の人物", null, new DateOnly(2000, 1, 1), Guid.NewGuid()),
+                    .. (vanished ? Array.Empty<PersonInfo>() : [new PersonInfo(VanishingPersonId, "削除される人物", null, null, Guid.NewGuid())]),
+                    .. (joined?.PersonId is Guid added ? new[] { new PersonInfo(added, "新しい人物", null, null, Guid.NewGuid()) } : [])],
                 OwnPersonId, Deny ? LedgerRole.Viewer : LedgerRole.Admin, Guid.NewGuid())));
         }
         internal Guid? OwnPersonId => Deny ? null : own.PersonId;
-        private MembersInfo Members => new(excluded ? [own] : [Other, own], Account, LedgerRole.Admin);
+        private MembersInfo Members => new(excluded ? [own] : joined is { } extra ? [own, extra, Other] : [own, Other]);
         private static LedgerInvitationInfo NewInvitation(DateTimeOffset created) => new(Guid.NewGuid(), SyntheticConnection.Endpoint.Value + "ledger-invitation#token=" + new string('S', 43), created, created.AddDays(7));
         internal async Task<HttpResponseMessage> HandleAsync(HttpRequestMessage request, CancellationToken token)
         {
@@ -427,23 +490,22 @@ public partial class App
             {
                 if (request.Method == HttpMethod.Get)
                 {
-                    if (path.EndsWith("/edit", StringComparison.Ordinal))
-                    {
-                        EditReads++; var self = path.EndsWith($"/{Account:D}/edit", StringComparison.Ordinal);
-                        return Json(new MemberEditInfo(self ? own : Other, Candidates(self ? Account : Other.AccountId)));
-                    }
-                    ListReads++; return Json(Members);
+                    if (!path.EndsWith("/members", StringComparison.Ordinal))
+                        throw new InvalidOperationException("参加者編集は個別取得を行いません。");
+                    ListReads++;
+                    return Json(Members);
                 }
                 using var body = JsonDocument.Parse(request.Method == HttpMethod.Delete
                     ? WriteRequestCapture.Read(request)
                     : await request.Content!.ReadAsStringAsync(token));
+                Writes++;
                 LastRevision = body.RootElement.GetProperty("revision").GetGuid();
                 if (Deny) return ForbiddenProblem();
                 if (FailWrite) return new(HttpStatusCode.ServiceUnavailable);
                 if (Conflict)
                 {
-                    Conflict = false; Other = Other with { Role = LedgerRole.Editor, PersonId = free, PersonName = "未使用の人物", PersonDisplayOrder = 1, Revision = Guid.NewGuid() };
-                    return RevisionProblem(new MemberConflictInfo(Other.AccountId, Other.DisplayName, Other.Role, Other.PersonId, Other.Revision));
+                    Conflict = false; Other = Other with { Role = LedgerRole.Editor, PersonId = free, Revision = Guid.NewGuid() };
+                    return RevisionProblem(Other);
                 }
                 if (AssignConflict)
                 {
@@ -461,10 +523,17 @@ public partial class App
                     if (request.Method != HttpMethod.Patch || body.RootElement.GetProperty("personId").GetGuid() != VanishingPersonId)
                         throw new InvalidOperationException("人物不在には削除された人物の指定が必要です。");
                     MissingPerson = false;
+                    vanished = true;
                     return new(HttpStatusCode.BadRequest)
                     {
                         Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input","title":"入力不正","status":400,"detail":"指定人物が存在しません。","errors":{"personId":["指定人物が存在しません。"]}}""", System.Text.Encoding.UTF8, "application/problem+json")
                     };
+                }
+                if (JoinDuringWrite)
+                {
+                    // 参加者一覧と同時に、キャッシュにない人物の参加が確定した状態を返す。
+                    JoinDuringWrite = false;
+                    joined = new(Guid.NewGuid(), "新しい参加者", LedgerRole.Viewer, Guid.NewGuid(), Guid.NewGuid());
                 }
                 if (request.Method == HttpMethod.Delete) { excluded = true; Exclusions++; }
                 else
@@ -473,11 +542,11 @@ public partial class App
                     if (path.EndsWith($"/{Account:D}", StringComparison.Ordinal))
                     {
                         if (body.RootElement.TryGetProperty("role", out _)) throw new InvalidOperationException("本人の役割は送信しません。");
-                        own = own with { PersonId = null, PersonName = null, PersonDisplayOrder = null, Revision = Guid.NewGuid() };
+                        own = own with { PersonId = person.ValueKind == JsonValueKind.Null ? null : person.GetGuid(), Revision = Guid.NewGuid() };
                         return Json(Members);
                     }
                     Other = Other with { Role = Enum.Parse<LedgerRole>(body.RootElement.GetProperty("role").GetString()!), PersonId = person.ValueKind == JsonValueKind.Null ? null : person.GetGuid(),
-                        PersonName = person.ValueKind == JsonValueKind.Null ? null : "未使用の人物", PersonDisplayOrder = person.ValueKind == JsonValueKind.Null ? null : 1, Revision = Guid.NewGuid() };
+                        Revision = Guid.NewGuid() };
                 }
                 return Json(Members);
             }

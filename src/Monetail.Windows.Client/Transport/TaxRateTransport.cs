@@ -44,11 +44,7 @@ public sealed partial class MonetailApiClient
 
     private static async Task<TaxRatesInfo> ReadTaxRatesAsync(HttpContent content, CancellationToken token)
     {
-        var media = content.Headers.ContentType;
-        if (!string.Equals(media?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase) ||
-            media!.Parameters.Any(p => string.Equals(p.Name, "charset", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(p.Value?.Trim('"'), "utf-8", StringComparison.OrdinalIgnoreCase)))
-            throw new ApiConnectionException();
+        RequireJsonContent(content);
 
         // 全履歴を一括DOM化しない。未知拡張は検証後に破棄し、履歴だけをキャッシュする。
         try

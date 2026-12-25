@@ -143,8 +143,6 @@ public sealed partial class MonetailApiClient
         PeopleInfo people => (new(people.CurrentRole, people.MyPersonId), false),
         PaymentMethodsInfo payments => (new(payments.CurrentRole, payments.MyPersonId), false),
         CategoriesInfo categories => (new(categories.CurrentRole, null), true),
-        MembersInfo members => (new(members.CurrentRole,
-            members.Members.Single(row => row.AccountId == members.CurrentAccountId).PersonId), false),
         _ => null
     };
 
