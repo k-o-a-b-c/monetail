@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { checkLedgerInvitation } from "./browser-authentication-sample-ledger-invitation.mjs";
 import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -516,6 +517,8 @@ try {
         "document.getElementById('accounts').rows.length === 3"));
     assert.deepEqual(await evaluate("window.adminReloadRequests"), ["/auth/me", "/admin/accounts", "/admin/accounts"],
         "Retrying an ordinary admin list failure must not repeat the confirmed identity read.");
+
+    await checkLedgerInvitation({ origin, displayName, command, socket, evaluate, until, openPage, click, checkColorSchemes });
 
     let registrationPosts = 0;
     function countRegistrationPosts(event) {

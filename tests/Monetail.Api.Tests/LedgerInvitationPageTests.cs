@@ -4,17 +4,20 @@ namespace Monetail.Api.Tests;
 public sealed class LedgerInvitationPageTests
 {
     [Theory]
-    [InlineData("/ledger-invitation")]
-    [InlineData("/ledger-invitation.js")]
-    public async Task PageIsAnonymousButMaintainsFixedHttpsAndSecurityHeaders(string path)
+    [InlineData("/ledger-invitation", "text/html")]
+    [InlineData("/ledger-invitation.js", "text/javascript")]
+    public async Task PageIsAnonymousButMaintainsFixedHttpsAndSecurityHeaders(string path, string mediaType)
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var client = app.Client();
         using var response = await client.GetAsync(path);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("no-store",response.Headers.CacheControl!.ToString());
-        Assert.Contains("no-referrer",response.Headers.GetValues("Referrer-Policy"));
-        Assert.Contains("frame-ancestors 'none'",string.Join("",response.Headers.GetValues("Content-Security-Policy")));
+        Assert.Equal(mediaType, response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("utf-8", response.Content.Headers.ContentType?.CharSet);
+        Assert.Equal("no-store", response.Headers.CacheControl!.ToString());
+        Assert.Contains("nosniff", response.Headers.GetValues("X-Content-Type-Options"));
+        Assert.Contains("no-referrer", response.Headers.GetValues("Referrer-Policy"));
+        Assert.Contains("frame-ancestors 'none'", string.Join("", response.Headers.GetValues("Content-Security-Policy")));
         using var invalid = await client.GetAsync("http://monetail.example.test"+path);
         Assert.Equal(HttpStatusCode.BadRequest,invalid.StatusCode);
     }
