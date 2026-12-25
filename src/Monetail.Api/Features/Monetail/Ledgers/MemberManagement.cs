@@ -7,8 +7,12 @@ namespace Monetail.Api.Features.Monetail.Ledgers;
 
 public sealed partial class LedgerManagementService
 {
-    public Task<object> GetMembersAsync(Guid id, CurrentSession actor, CancellationToken token) =>
-        InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ => await MembersAsync(id, actor, token), token);
+    public Task<object> GetMembersAsync(Guid id, string? unexpectedQueryName, CurrentSession actor, CancellationToken token) =>
+        InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ =>
+        {
+            LedgerPayload.RequireEmptyQuery(unexpectedQueryName);
+            return await MembersAsync(id, actor, token);
+        }, token);
 
     private sealed record MemberInfo(string AccountId, string DisplayName, string Role, Guid? PersonId, Guid Revision)
     {

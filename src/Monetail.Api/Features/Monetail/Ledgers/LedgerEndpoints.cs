@@ -14,6 +14,7 @@ public static class LedgerEndpoints
         var routes = app.MapGroup("/ledgers").RequireAuthorization().RequireBusinessBodyProtection().AddEndpointFilter<LedgerApiFilter>();
         routes.MapPost("/open-last", async Task<IResult> (HttpContext http, LedgerService service) =>
         {
+            LedgerPayload.RequireEmptyQuery(http.Request.Query);
             var opened = await service.OpenLastAsync(http.GetCurrentSession(), http.RequestAborted);
             return opened.Status switch
             {
@@ -22,8 +23,9 @@ public static class LedgerEndpoints
                 _ => Results.Unauthorized()
             };
         }).WithMetadata(new BusinessBodyPolicy(BusinessBody.NoRequest)).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
-        routes.MapPost("/{id:guid}/open", async Task<IResult> (Guid id, HttpContext http, LedgerService service) =>
+        routes.MapPost("/{id:guid}/open", async Task<IResult> (Guid id, HttpContext http, LedgerService service, LedgerManagementService access) =>
         {
+            await RejectUnexpectedLedgerQueryAsync(id, http, access);
             var opened = await service.OpenAsync(id, http.GetCurrentSession(), http.RequestAborted);
             return opened.Status switch
             {
@@ -54,11 +56,13 @@ public static class LedgerEndpoints
         {
             var current = http.GetCurrentSession();
             if (!await sessions.IsCurrentAsync(current, http.RequestAborted)) return Results.Unauthorized();
+            LedgerPayload.RequireEmptyQuery(http.Request.Query);
             var rows = await service.VisibleLedgers(current).ToArrayAsync(http.RequestAborted);
             return await sessions.IsCurrentAsync(current, http.RequestAborted) ? Results.Ok(rows) : Results.Unauthorized();
         }).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
-        routes.MapGet("/{id:guid}", async Task<IResult> (Guid id, HttpContext http, LedgerService service, SessionService sessions) =>
+        routes.MapGet("/{id:guid}", async Task<IResult> (Guid id, HttpContext http, LedgerService service, SessionService sessions, LedgerManagementService access) =>
         {
+            await RejectUnexpectedLedgerQueryAsync(id, http, access);
             var current = http.GetCurrentSession();
             if (!await sessions.IsCurrentAsync(current, http.RequestAborted)) return Results.Unauthorized();
             var key = id;
@@ -68,4 +72,13 @@ public static class LedgerEndpoints
         }).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
     }
 
+    private static async Task RejectUnexpectedLedgerQueryAsync(Guid ledgerId, HttpContext http, LedgerManagementService access)
+    {
+        if (http.Request.Query.Count == 0)
+            return;
+
+        // 正常な要求は既存の取得処理で参加を確認する。不正な要求では参加の有無だけを確認する。
+        await access.RequireLedgerParticipantAsync(ledgerId, http.GetCurrentSession(), http.RequestAborted);
+        LedgerPayload.RequireEmptyQuery(http.Request.Query);
+    }
 }

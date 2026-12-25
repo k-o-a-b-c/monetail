@@ -18,6 +18,8 @@ public sealed class LedgerNavigationTests
         await CreateAsync(client, "家計簿");
         app.Database.Execute("DELETE FROM ledger_navigation");
         var before = app.Database.Snapshot(app.Database.Tables());
+        using var invalid = await client.PostAsync("/ledgers/open-last?unexpected", null);
+        await AssertInvalidQueryAsync(invalid);
         Assert.Null((await OpenLastAsync(client)).GetProperty("ledger").GetString());
         await client.GetAsync("/ledgers");
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
@@ -58,6 +60,8 @@ public sealed class LedgerNavigationTests
         await client.PostAsync($"/ledgers/{old.LedgerId}/open", null);
         app.Database.Execute($"DELETE FROM ledger_members WHERE ledger_id='{DbUuid(old.LedgerId)}'");
         var before = app.Database.Snapshot(app.Database.Tables());
+        using var invalid = await client.PostAsync("/ledgers/open-last?unexpected", null);
+        await AssertInvalidQueryAsync(invalid);
         var response = await OpenLastAsync(client);
         Assert.Equal(JsonValueKind.Null, response.GetProperty("ledger").ValueKind);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
@@ -87,6 +91,105 @@ public sealed class LedgerNavigationTests
             Assert.Equal(expected, await response.Content.ReadAsStringAsync());
         }
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+    }
+
+    private static (HttpMethod Method, string Path)[] ScopedReadRoutes(Guid ledgerId) =>
+    [
+        (HttpMethod.Get, $"/ledgers/{ledgerId}"),
+        (HttpMethod.Post, $"/ledgers/{ledgerId}/open"),
+        (HttpMethod.Get, $"/ledgers/{ledgerId}/people"),
+        (HttpMethod.Get, $"/ledgers/{ledgerId}/categories"),
+        (HttpMethod.Get, $"/ledgers/{ledgerId}/payment-methods"),
+        (HttpMethod.Get, $"/ledgers/{ledgerId}/members"),
+        (HttpMethod.Get, $"/ledgers/{ledgerId}/invitations")
+    ];
+
+    private static async Task AssertInvalidQueryAsync(HttpResponseMessage response, bool mixedCaseDuplicate = false)
+    {
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var field = InvalidInputAssertions.ReadField(problem);
+        if (mixedCaseDuplicate)
+            Assert.Contains(field, new[] { "unexpected", "UNEXPECTED" });
+        else
+            Assert.Equal("unexpected", field);
+        Assert.Single(problem.GetProperty("errors").EnumerateObject());
+        foreach (var name in new[] { "ledger", "ledgerId", "people", "categories", "paymentMethods", "members", "invitations" })
+            Assert.False(problem.TryGetProperty(name, out _), name);
+    }
+
+    [Fact]
+    public async Task UnknownQueriesOnLedgerReadsAreRejectedWithoutReturningDataOrChangingSelection()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var owner = await LoginAsync(app);
+        using var anonymous = app.Client();
+        var target = await CreateAsync(owner, "private-ledger");
+        var selected = await CreateAsync(owner, "previous-selection");
+        using var issued = await owner.PostBusinessAsync($"/ledgers/{target.LedgerId}/invitations", new { requestId = Guid.NewGuid() });
+        Assert.Equal(HttpStatusCode.Created, issued.StatusCode);
+        var invitation = (await issued.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("invitation");
+        var token = new Uri(invitation.GetProperty("url").GetString()!).Fragment["#token=".Length..];
+        var routes = ScopedReadRoutes(target.LedgerId)
+            .Append((HttpMethod.Get, "/ledgers"))
+            .Append((HttpMethod.Post, "/ledgers/open-last"))
+            .ToArray();
+        var before = app.Database.Snapshot();
+        foreach (var (method, path) in routes)
+        {
+            using var anonymousRequest = new HttpRequestMessage(method, path + "?unexpected=1");
+            using var unauthorized = await anonymous.SendAsync(anonymousRequest);
+            Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);
+            foreach (var query in new[] { "?unexpected", "?unexpected=", "?unexpected=1&unexpected=2", "?unexpected=1&UNEXPECTED=2" })
+            {
+                using var request = new HttpRequestMessage(method, path + query);
+                using var response = await owner.SendAsync(request);
+                await AssertInvalidQueryAsync(response, mixedCaseDuplicate: query == "?unexpected=1&UNEXPECTED=2");
+                var body = await response.Content.ReadAsStringAsync();
+                Assert.DoesNotContain(target.Name, body);
+                Assert.DoesNotContain(token, body);
+            }
+        }
+        Assert.Equal(DbUuid(selected.LedgerId), app.Database.Scalar("SELECT last_opened_ledger_id FROM ledger_navigation"));
+        Assert.Equal(before, app.Database.Snapshot());
+
+        foreach (var (method, path) in routes)
+        {
+            using var request = new HttpRequestMessage(method, path);
+            using var response = await owner.SendAsync(request);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+        Assert.Equal(DbUuid(target.LedgerId), app.Database.Scalar("SELECT last_opened_ledger_id FROM ledger_navigation"));
+    }
+
+    [Fact]
+    public async Task ScopedReadsCheckMembershipAndAdminRoleBeforeUnknownQueries()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var owner = await LoginAsync(app);
+        var target = await CreateAsync(owner, "private-ledger");
+        using var outsider = await LoginAsync(app, await app.AddAccountAsync());
+        var before = app.Database.Snapshot();
+        foreach (var ledgerId in new[] { target.LedgerId, Guid.NewGuid() })
+        {
+            foreach (var (method, path) in ScopedReadRoutes(ledgerId))
+            {
+                using var request = new HttpRequestMessage(method, path + "?unexpected");
+                using var response = await outsider.SendAsync(request);
+                await NotFoundAssertions.AssertResponseAsync(response);
+            }
+        }
+        Assert.Equal(before, app.Database.Snapshot());
+
+        app.Database.Execute($"UPDATE ledger_members SET role='Viewer' WHERE ledger_id='{DbUuid(target.LedgerId)}'");
+        before = app.Database.Snapshot();
+        foreach (var resource in new[] { "members", "invitations" })
+        {
+            using var response = await owner.GetAsync($"/ledgers/{target.LedgerId}/{resource}?unexpected");
+            await ForbiddenAssertions.AssertResponseAsync(response);
+        }
+        Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Fact]
