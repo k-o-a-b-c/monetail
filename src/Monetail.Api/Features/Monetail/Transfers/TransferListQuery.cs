@@ -12,14 +12,8 @@ internal sealed record TransferListQuery(ReceiptListQuery Filter, Guid? FocusTra
 {
     internal static TransferListQuery Read(IQueryCollection query)
     {
-        if (!query.TryGetValue("focusTransferId", out var focus)) return new(ReceiptListQuery.Read(query), null);
-        if (focus.Count != 1 || query.ContainsKey("cursor"))
-            throw LedgerPayload.Bad("フォーカス指定は1件とし、カーソルと同時に指定しないでください。", "focusTransferId");
-        var id = LedgerPayload.QueryUuid(focus.ToString(), "focusTransferId");
-        // 振替だけの追加項目を取り除き、レシート共通の5項目検証自体は変更しない。
-        var remaining = new QueryCollection(query.Where(item => item.Key != "focusTransferId")
-            .ToDictionary(item => item.Key, item => item.Value, StringComparer.Ordinal));
-        return new(ReceiptListQuery.Read(remaining), id);
+        var filter = ReceiptListQuery.Read(query, "focusTransferId", out var focusId);
+        return new(filter, focusId);
     }
 
     private string Fingerprint(Guid ledger) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { LedgerId = ledger.ToString("N"), Filter.Month, OwnerPersonId = Filter.OwnerPersonId?.ToString("N"), PaymentMethodId = Filter.PaymentMethodId?.ToString("N"), Search = Filter.NormalizedSearch })));
