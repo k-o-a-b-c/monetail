@@ -1,5 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Xunit;
 using static Monetail.Api.Tests.RecordApiTestData;
 using static Monetail.Api.Tests.AuthDatabaseFixture;
@@ -8,6 +11,59 @@ namespace Monetail.Api.Tests;
 
 public sealed partial class TransferUpdateApiTests
 {
+    [Theory]
+    [InlineData("POST", "transfer.create", 201)]
+    [InlineData("PUT", "transfer.update", 204)]
+    public async Task TransferReplaysStoredSuccessFromBeforeUuidBoundaryChange(string method, string operation, int status)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var transfer = await SeedTransferDetail(f, name: "Later edit");
+        var ledger = Guid.Parse(f.Ledger);
+        var revision = Guid.NewGuid();
+        var key = Guid.NewGuid();
+
+        // 52955c7f の保存形式: 業務値を固定順のJSONにし、対象識別子(N)と並べた文字列配列の指紋を保存する。
+        // 現行の Canonical / OperationRequest.Hash は呼ばない。
+        var oldValues = $$"""{"TransactionAt":"2026-11-10T12:34:56","Name":"Bank","FromPaymentMethodId":"{{transfer.FromPaymentMethodId:N}}","ToPaymentMethodId":"{{transfer.ToPaymentMethodId:N}}","Amount":1,"Memo":null}""";
+        string[] oldParts = method == "POST" ? [ledger.ToString("N"), oldValues]
+            : [ledger.ToString("N"), transfer.Id.ToString("N"), revision.ToString("N"), oldValues];
+        var hash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(oldParts)));
+        f.App.Database.Execute($"""
+            INSERT INTO operation_requests(request_id, operation_type, actor_auth_user_id, request_hash, result_id, created_at_utc)
+            SELECT '{DbUuid(key)}', '{operation}', created_by_auth_user_id, X'{hash}', '{DbUuid(transfer.Id)}', created_at_utc
+            FROM ledgers WHERE id='{DbUuid(ledger)}';
+            """);
+        var before = f.Snapshot();
+
+        var body = TransferInput(f);
+        body["name"] = "Bank";
+        body["requestId"] = key.ToString("N").ToUpperInvariant();
+        body["fromPaymentMethodId"] = transfer.FromPaymentMethodId.ToString("D").ToUpperInvariant();
+        body["toPaymentMethodId"] = transfer.ToPaymentMethodId.ToString("D").ToUpperInvariant();
+        var path = $"/ledgers/{ledger:N}/transfers";
+        if (method == "PUT")
+        {
+            body["revision"] = revision.ToString("D").ToUpperInvariant();
+            path += "/" + Uri.EscapeDataString(transfer.Id.ToString("B"));
+        }
+        using var request = BusinessRequest.Create(method, path, body);
+        using var replay = await f.Client.SendAsync(request);
+        Assert.Equal(status, (int)replay.StatusCode);
+        Assert.Empty(await replay.Content.ReadAsStringAsync());
+        if (method == "POST")
+            Assert.Equal($"/ledgers/{ledger:D}/transfers/{transfer.Id:D}", replay.Headers.Location?.OriginalString);
+        Assert.Equal(before, f.Snapshot());
+
+        body["amount"] = 2;
+        using var mismatch = BusinessRequest.Create(method, path, body);
+        using var conflict = await f.Client.SendAsync(mismatch);
+        Assert.Equal(422, (int)conflict.StatusCode);
+        Assert.Equal("application/problem+json", conflict.Content.Headers.ContentType?.MediaType);
+        var problem = await conflict.Content.ReadFromJsonAsync<JsonObject>();
+        Assert.Equal(BusinessRequest.ConflictType, problem!["type"]!.GetValue<string>());
+        Assert.Equal(before, f.Snapshot());
+    }
+
     [Theory]
     [InlineData("amount")] [InlineData("name")] [InlineData("revision")] [InlineData("target")] [InlineData("operation")]
     public async Task TransferUpdateRequestIdBindsBusinessValuesRevisionTargetAndOperation(string change)
