@@ -345,8 +345,8 @@ public sealed partial class ReceiptWriteApiTests
         }
         var ledger = (await Post("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }))["ledgerId"]!.GetValue<string>();
         var person = (await Post($"/ledgers/{ledger}/people", new { requestId = Guid.NewGuid(), name = "別人物" }))["people"]![0]!["personId"]!.GetValue<string>();
-        var payment = (await Post($"/ledgers/{ledger}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = person, name = "別口座" }))["paymentMethodId"]!.GetValue<string>();
-        var category = (await Post($"/ledgers/{ledger}/categories", new { requestId = Guid.NewGuid(), name = "別科目", incomeExpense = "Expense", taxCategoryCode = "Standard" }))["categoryId"]!.GetValue<string>();
+        var payment = (await Post($"/ledgers/{ledger}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = person, name = "別口座" }))["paymentMethods"]!.AsArray().Single()!["paymentMethodId"]!.GetValue<string>();
+        var category = (await Post($"/ledgers/{ledger}/categories", new { requestId = Guid.NewGuid(), name = "別科目", incomeExpense = "Expense", taxCategoryCode = "Standard" }))["categories"]!.AsArray().Single()!["categoryId"]!.GetValue<string>();
         foreach (var kind in new[] { "payment", "category", "person" })
         {
             var input = f.Input();

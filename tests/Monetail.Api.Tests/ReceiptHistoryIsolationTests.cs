@@ -16,9 +16,9 @@ public sealed partial class ReceiptSuggestionsApiTests
         using var person = await f.Client.PostBusinessAsync($"/ledgers/{otherLedger}/people", new { requestId = Guid.NewGuid(), name = "別人物" });
         var otherPerson = (await person.Content.ReadFromJsonAsync<JsonObject>())!["people"]![0]!["personId"]!.GetValue<string>();
         using var payment = await f.Client.PostBusinessAsync($"/ledgers/{otherLedger}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = otherPerson, name = "別支払方法" });
-        var otherPayment = (await payment.Content.ReadFromJsonAsync<JsonObject>())!["paymentMethodId"]!.GetValue<string>();
+        var otherPayment = (await payment.Content.ReadFromJsonAsync<JsonObject>())!["paymentMethods"]!.AsArray().Single()!["paymentMethodId"]!.GetValue<string>();
         using var category = await f.Client.PostBusinessAsync($"/ledgers/{otherLedger}/categories", new { requestId = Guid.NewGuid(), name = "別科目", incomeExpense = "Expense", taxCategoryCode = "Standard" });
-        var otherCategory = (await category.Content.ReadFromJsonAsync<JsonObject>())!["categoryId"]!.GetValue<string>();
+        var otherCategory = (await category.Content.ReadFromJsonAsync<JsonObject>())!["categories"]!.AsArray().Single()!["categoryId"]!.GetValue<string>();
         var original = f.Ledger; f.Ledger = otherLedger;
         var otherId = HistoryReceipt(f, 1, "店舗", otherPayment, "非公開所在地", "2026-11-12 00:00:00", 1, "half_up"); HistoryDetail(f, otherId, otherCategory, "非公開品名");
         HistoryReceipt(f, 2, "非公開店名", otherPayment); f.Ledger = original;

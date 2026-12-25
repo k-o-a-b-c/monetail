@@ -46,8 +46,9 @@ public sealed partial class LedgerManagementService
             {
                 if (!await context.Set<LedgerPaymentMethod>().AnyAsync(row => row.LedgerId == id && row.Id == previous.ResultId, token))
                     throw new LedgerApiFault(409, "created_result_deleted", "作成した支払方法は削除されています。");
-                var replay = await PaymentsAsync(id, actor, token); await PaymentAccessAsync(id, owner, actor, token);
-                return new LedgerCreatedBody(new { paymentMethodId = previous.ResultId.ToString("N"), replay.PaymentMethods, replay.OwnerOrderRevisions, replay.MyPersonId, replay.CurrentRole }, true);
+                var replay = await PaymentsAsync(id, actor, token);
+                await PaymentAccessAsync(id, owner, actor, token);
+                return new LedgerCreatedBody(replay, true);
             }
             if (!await context.Set<LedgerPerson>().AnyAsync(row => row.LedgerId == id && row.Id == owner, token))
                 throw LedgerPayload.Bad("同じ家計簿の所有者を指定してください。", "ownerPersonId");
@@ -59,8 +60,9 @@ public sealed partial class LedgerManagementService
             context.Add(row); Record(request, "payment_method.create", hash, row.Id, actor);
             try { await context.SaveChangesAsync(token); }
             catch (DbUpdateException error) when (PaymentNameCollision(error)) { throw DuplicatePaymentName(); }
-            var result = await PaymentsAsync(id, actor, token); await PaymentAccessAsync(id, owner, actor, token);
-            return new LedgerCreatedBody(new { paymentMethodId = row.Id.ToString("N"), result.PaymentMethods, result.OwnerOrderRevisions, result.MyPersonId, result.CurrentRole }, false);
+            var result = await PaymentsAsync(id, actor, token);
+            await PaymentAccessAsync(id, owner, actor, token);
+            return new LedgerCreatedBody(result, false);
         }, token);
 
     public Task<object> UpdatePaymentMethodAsync(Guid id, Guid key, LedgerPayload input, CurrentSession actor, CancellationToken token) =>

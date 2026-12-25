@@ -20,7 +20,7 @@ public sealed partial class TransferAutofillApiTests
         foreach (var name in new[] { "別元", "別先" })
         {
             using var payment = await f.Client.PostBusinessAsync($"/ledgers/{D(other)}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = D(owner), name }); Assert.Equal(HttpStatusCode.Created, payment.StatusCode);
-            payments.Add((await payment.Content.ReadFromJsonAsync<JsonObject>())!["paymentMethodId"]!.GetValue<string>());
+            payments.Add(PaymentIdNamed((await payment.Content.ReadFromJsonAsync<JsonObject>())!, name));
         }
         f.App.Database.Execute($"UPDATE ledger_members SET person_id='{DbUuid(owner)}' WHERE ledger_id='{DbUuid(other)}'");
         SeedTransferList(f, 1, payments[0], payments[1], ledger: other); var before = f.Snapshot();

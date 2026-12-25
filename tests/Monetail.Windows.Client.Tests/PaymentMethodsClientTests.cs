@@ -17,17 +17,12 @@ public sealed class PaymentMethodsClientTests
     private static readonly PaymentMethodInfo Row = new(Guid.NewGuid(), Owner, "現金", new(2026, 1, 1), new(2027, 12, 31), Guid.NewGuid());
     private static readonly PaymentMethodInfo Expired = new(Guid.NewGuid(), Owner, "終了済み", null, new(2000, 1, 1), Guid.NewGuid());
     private static readonly PaymentMethodsInfo State = new([Expired, Row], [new(Other, Guid.NewGuid()), new(Owner, Guid.NewGuid()), new(EmptyOwner, Guid.NewGuid())], Owner, LedgerRole.Admin);
-    private static object Payload(PaymentMethodsInfo? state = null, Guid? id = null)
-    {
-        state ??= State;
-        return new { state.PaymentMethods, state.OwnerOrderRevisions, state.MyPersonId, state.CurrentRole, paymentMethodId = id ?? Row.PaymentMethodId };
-    }
     private static PaymentMethodCreationDraft Draft() => new(Owner, new("  現\u2028金  ", new(2026, 1, 1), null));
 
     [Fact]
     public async Task ListPreservesAllDatesApiArrayOrderAndZeroPaymentOwners()
     {
-        using var f = new Fixture(_ => Json(Payload())); var value = await f.Api.ListPaymentMethodsAsync(Ledger);
+        using var f = new Fixture(_ => Json(State)); var value = await f.Api.ListPaymentMethodsAsync(Ledger);
         Assert.Equal(State.PaymentMethods, value.PaymentMethods); Assert.Equal(State.OwnerOrderRevisions, value.OwnerOrderRevisions);
         Assert.Equal(Owner, value.MyPersonId); Assert.Equal(LedgerRole.Admin, value.CurrentRole);
         Assert.Single(f.Paths); Assert.Equal((HttpMethod.Get, $"/ledgers/{Ledger:N}/payment-methods"), f.Paths[0]);
@@ -44,12 +39,13 @@ public sealed class PaymentMethodsClientTests
             Assert.Equal(HttpMethod.Post, request.Method);
             keys.Add(request.Headers.GetValues("Idempotency-Key").Single());
             bodies.Add(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
-            return bodies.Count == 1 ? new(refresh ? HttpStatusCode.Unauthorized : HttpStatusCode.ServiceUnavailable) : Json(Payload());
+            return bodies.Count == 1 ? new(refresh ? HttpStatusCode.Unauthorized : HttpStatusCode.ServiceUnavailable) : Json(State);
         });
         var draft = Draft();
         if (!refresh) await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.CreatePaymentMethodAsync(Ledger, draft));
         var created = await f.Api.CreatePaymentMethodAsync(Ledger, draft);
-        Assert.Equal(Row.PaymentMethodId, created.PaymentMethodId); Assert.Equal(State.PaymentMethods, created.State.PaymentMethods);
+        Assert.Equal(State.PaymentMethods, created.PaymentMethods);
+        Assert.Equal(State.OwnerOrderRevisions, created.OwnerOrderRevisions);
         Assert.Equal(bodies[0], bodies[1]); using var json = JsonDocument.Parse(bodies[1]);
         Assert.All(keys, key => Assert.Equal($"\"{draft.RequestId:D}\"", key));
         Assert.All(bodies, body => Assert.DoesNotContain("requestId", body));
@@ -81,7 +77,7 @@ public sealed class PaymentMethodsClientTests
             if (kind == "setTo") Assert.Equal("2028-01-01", to.GetString());
             if (kind == "all") Assert.Equal(JsonValueKind.Null, to.ValueKind);
             Assert.False(body.TryGetProperty("ownerPersonId", out _)); Assert.False(body.TryGetProperty("displayOrder", out _));
-            return Json(Payload());
+            return Json(State);
         });
         await f.Api.UpdatePaymentMethodAsync(Ledger, Row, change); Assert.Single(f.Paths);
     }
@@ -94,7 +90,7 @@ public sealed class PaymentMethodsClientTests
             Assert.Null(request.Content);
             Assert.Equal($"?revision={Row.Revision:D}", request.RequestUri!.Query);
             Assert.False(request.Headers.Contains("Idempotency-Key"));
-            return Json(Payload(State with { PaymentMethods = [] }));
+            return Json(State with { PaymentMethods = [] });
         });
         Assert.Empty((await f.Api.DeletePaymentMethodAsync(Ledger, Row)).PaymentMethods); Assert.Single(f.Paths);
     }
@@ -108,7 +104,7 @@ public sealed class PaymentMethodsClientTests
             Assert.Equal(HttpMethod.Put, request.Method); Assert.EndsWith("/payment-methods/order", request.RequestUri!.AbsolutePath);
             using var json = JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
             Assert.Equal(Owner, json.RootElement.GetProperty("ownerPersonId").GetGuid()); Assert.Equal(revision, json.RootElement.GetProperty("revision").GetGuid());
-            Assert.Equal(ids, json.RootElement.GetProperty("paymentMethodIds").EnumerateArray().Select(p => p.GetGuid())); return Json(Payload());
+            Assert.Equal(ids, json.RootElement.GetProperty("paymentMethodIds").EnumerateArray().Select(p => p.GetGuid())); return Json(State);
         });
         await f.Api.SavePaymentMethodOrderAsync(Ledger, Owner, revision, ids); Assert.Single(f.Paths);
     }
@@ -145,7 +141,7 @@ public sealed class PaymentMethodsClientTests
     public async Task ListPreservesTheRoleAndMappingReportedByTheServer(string role, bool mapped)
     {
         var state = State with { CurrentRole = Enum.Parse<LedgerRole>(role), MyPersonId = mapped ? Owner : null };
-        using var f = new Fixture(_ => Json(Payload(state)));
+        using var f = new Fixture(_ => Json(state));
 
         var info = await f.Api.ListPaymentMethodsAsync(Ledger);
 
@@ -175,7 +171,7 @@ public sealed class PaymentMethodsClientTests
     [Fact]
     public async Task ExternalLoginChangeDoesNotCarryDraftIntoAnotherAccount()
     {
-        using var f = new Fixture(_ => Json(Payload())); await f.Api.ListPaymentMethodsAsync(Ledger);
+        using var f = new Fixture(_ => Json(State)); await f.Api.ListPaymentMethodsAsync(Ledger);
         f.Store.Current = new("another", "another-refresh", DateTimeOffset.UtcNow.AddMinutes(10));
         await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => f.Api.CreatePaymentMethodAsync(Ledger, Draft())); Assert.Single(f.Paths);
         Assert.Equal("another", f.Store.Current.AccessToken);
@@ -220,7 +216,7 @@ public sealed class PaymentMethodsClientTests
     [InlineData("missingPeriod")] [InlineData("emptyName")]
     public async Task MalformedListsNeverBecomeUsableOrEmptyState(string kind)
     {
-        var payload = JsonSerializer.SerializeToNode(Payload(), BusinessResponseJson.Options)!;
+        var payload = JsonSerializer.SerializeToNode(State, BusinessResponseJson.Options)!;
         var rows = payload["paymentMethods"]!.AsArray(); var owners = payload["ownerOrderRevisions"]!.AsArray();
         switch (kind)
         {
@@ -266,11 +262,43 @@ public sealed class PaymentMethodsClientTests
         await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, order ? "order" : "patch")); Assert.NotNull(f.Store.Current); Assert.Single(f.Paths);
     }
 
-    [Fact]
-    public async Task CreationMustReturnItsIdAndOwnerInTheReturnedCollection()
+    [Theory]
+    [InlineData("empty")]
+    [InlineData("other-owner-only")]
+    [InlineData("invalid-owner-version")]
+    [InlineData("accepted")]
+    public async Task InvalidCreateResponseDoesNotReplacePaymentCache(string kind)
     {
-        using var f = new Fixture(_ => Json(Payload(id: Guid.NewGuid())));
-        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.CreatePaymentMethodAsync(Ledger, Draft())); Assert.NotNull(f.Store.Current);
+        using var f = new Fixture(request => request.Method == HttpMethod.Get ? Json(State) : kind switch
+        {
+            "empty" => Json(State with { PaymentMethods = [] }),
+            "other-owner-only" => Json(State with { PaymentMethods = [Row with { OwnerPersonId = Other }] }),
+            "invalid-owner-version" => Json(State with { OwnerOrderRevisions = [] }),
+            _ => Json(State, HttpStatusCode.Accepted)
+        });
+        var before = await f.Api.ListPaymentMethodsAsync(Ledger);
+        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.CreatePaymentMethodAsync(Ledger, Draft()));
+        Assert.Same(before, f.Api.CachedPayments(Ledger));
+        Assert.Equal(2, f.Paths.Count);
+    }
+
+    [Fact]
+    public async Task EmptyPaymentMethodsListIsStillValidOnGet()
+    {
+        using var f = new Fixture(_ => Json(State with { PaymentMethods = [] }));
+        Assert.Empty((await f.Api.ListPaymentMethodsAsync(Ledger)).PaymentMethods);
+        Assert.Single(f.Paths);
+    }
+
+    [Fact]
+    public async Task CreationAdoptsCurrentPaymentListIgnoringObsoleteTopLevelId()
+    {
+        var renamed = Row with { Name = "改名後" };
+        using var f = new Fixture(_ => Json(new { paymentMethods = new[] { renamed, Expired }, State.OwnerOrderRevisions, State.CurrentRole, State.MyPersonId, paymentMethodId = false }, HttpStatusCode.Created));
+        var result = await f.Api.CreatePaymentMethodAsync(Ledger, Draft());
+        Assert.Equal(new[] { renamed, Expired }, result.PaymentMethods);
+        Assert.Equal(State.OwnerOrderRevisions, result.OwnerOrderRevisions);
+        Assert.Same(result, f.Api.CachedPayments(Ledger));
     }
 
     [Theory]
@@ -285,7 +313,7 @@ public sealed class PaymentMethodsClientTests
     [Fact]
     public async Task PreCancelledOperationDoesNotSendOrClearAuthentication()
     {
-        using var f = new Fixture(_ => Json(Payload())); using var cancellation = new CancellationTokenSource(); cancellation.Cancel();
+        using var f = new Fixture(_ => Json(State)); using var cancellation = new CancellationTokenSource(); cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => f.Api.ListPaymentMethodsAsync(Ledger, cancellation.Token));
         Assert.Empty(f.Paths); Assert.NotNull(f.Store.Current);
     }
@@ -298,7 +326,7 @@ public sealed class PaymentMethodsClientTests
         using var f = new Fixture(request => {
             if (request.RequestUri!.AbsolutePath == "/connect/token") return Json(new { access_token = "updated", refresh_token = "rotated", token_type = "Bearer", expires_in = 900 });
             bodies.Add(request.Content?.ReadAsStringAsync().GetAwaiter().GetResult());
-            return request.Headers.Authorization!.Parameter == "old" ? new(HttpStatusCode.Unauthorized) : Json(Payload());
+            return request.Headers.Authorization!.Parameter == "old" ? new(HttpStatusCode.Unauthorized) : Json(State);
         });
         if (operation == "get") await f.Api.ListPaymentMethodsAsync(Ledger); else await Act(f, operation);
         Assert.Equal(2, bodies.Count); Assert.Equal(bodies[0], bodies[1]); Assert.Equal("rotated", f.Store.Current!.RefreshToken);
@@ -354,7 +382,7 @@ public sealed class PaymentMethodsClientTests
         using var f = new Fixture(_ => variant switch
         {
             "legacy-row" => Json(new { code = "revision_conflict", latest = Row }, HttpStatusCode.Conflict),
-            "legacy-list" => Json(new { code = "revision_conflict", latest = Payload() }, HttpStatusCode.Conflict),
+            "legacy-list" => Json(new { code = "revision_conflict", latest = State }, HttpStatusCode.Conflict),
             _ => RecordRevisionResponse.Row(Row, status, variant)
         });
         await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, operation));
@@ -386,7 +414,7 @@ public sealed class PaymentMethodsClientTests
             "foreign-id" => [Row with { PaymentMethodId = outside.PaymentMethodId }],
             _ => [Row with { PaymentMethodId = Guid.NewGuid() }, Row]
         };
-        using var f = new Fixture(request => request.Method == HttpMethod.Get ? Json(Payload(current))
+        using var f = new Fixture(request => request.Method == HttpMethod.Get ? Json(current)
             : RecordRevisionResponse.Row(new PaymentMethodOrderInfo(Owner, revision, replacement)));
         var before = await f.Api.ListPaymentMethodsAsync(Ledger);
         if (kind == "foreign-id")
@@ -412,7 +440,7 @@ public sealed class PaymentMethodsClientTests
     {
         var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         var newer = new PaymentMethodOrderInfo(Other, Guid.NewGuid(), [Row with { OwnerPersonId = Other, PaymentMethodId = Guid.NewGuid() }]);
-        using var f = new Fixture((request, token) => request.Method == HttpMethod.Get ? Task.FromResult(Json(Payload())) : pending.Task.WaitAsync(token));
+        using var f = new Fixture((request, token) => request.Method == HttpMethod.Get ? Task.FromResult(Json(State)) : pending.Task.WaitAsync(token));
         await f.Api.ListPaymentMethodsAsync(Ledger);
         var earlier = Act(f, "order");
         // 新しい所有者別応答の公開と古いPUTのcache反映の順を、認証の排他と独立に再現する。
@@ -432,7 +460,7 @@ public sealed class PaymentMethodsClientTests
     public async Task OwnerRevisionNeverFabricatesAMissingSnapshotOrOwner(bool cached)
     {
         var unknownOwner = Guid.NewGuid();
-        using var f = new Fixture(request => request.Method == HttpMethod.Get ? Json(Payload()) :
+        using var f = new Fixture(request => request.Method == HttpMethod.Get ? Json(State) :
             RecordRevisionResponse.Row(new PaymentMethodOrderInfo(unknownOwner, Guid.NewGuid(), [])));
         if (cached) await f.Api.ListPaymentMethodsAsync(Ledger);
         var before = f.Api.CachedPayments(Ledger);

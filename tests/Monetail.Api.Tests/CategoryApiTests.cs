@@ -33,7 +33,11 @@ public sealed partial class CategoryApiTests
         var record = f.App.Database.Scalar("SELECT operation_type FROM operation_requests WHERE request_id='" + DbUuid(requestId) + "'");
         Assert.Equal("category.create", record);
         var replay = await f.Call("POST", new { requestId = requestId.ToString("N"), name = "食費", incomeExpense = "Expense", taxCategoryCode = "ReducedFood" });
-        Assert.Equal(Id(row), replay.GetProperty("categoryId").GetString()); Assert.Equal(order, f.Order());
+        Assert.False(created.TryGetProperty("categoryId", out _));
+        Assert.Equal(DbUuid(Id(row)), f.App.Database.Scalar($"SELECT result_id FROM operation_requests WHERE request_id='{DbUuid(requestId)}'"));
+        Assert.Equal(created.GetRawText(), replay.GetRawText());
+        Assert.Equal(created.GetRawText(), (await f.Call("GET")).GetRawText());
+        Assert.Equal(order, f.Order());
         var duplicate = await f.Call("POST", new { requestId = Guid.NewGuid(), name = "食\u0085費", incomeExpense = "Expense", taxCategoryCode = "ReducedFood" }, 409);
         MasterConflictAssertions.AssertBody(duplicate, "duplicate_name");
         var updated = Row(await f.Call("PATCH", new { revision = Revision(row), name = "生活費", taxCategoryCode = "Exempt", validTo = "2000-01-01" }, suffix: Path(row)));
@@ -46,8 +50,16 @@ public sealed partial class CategoryApiTests
         var restored = Row(await f.Call("PATCH", new { revision = Revision(updated), validTo = (string?)null }, suffix: Path(row)));
         Assert.Equal(0, f.StoredOrder(restored));
         Assert.Equal(order, f.Order());
+        var second = await f.Category("追加");
+        await Order(f, [Id(second), Id(row)]);
+        var current = await f.Call("GET");
+        before = f.Snapshot();
         var currentReplay = await f.Call("POST", new { requestId, name = "食費", incomeExpense = "Expense", taxCategoryCode = "ReducedFood" });
-        Assert.Equal("生活費", Row(currentReplay).GetProperty("name").GetString());
+        Assert.Equal("生活費", currentReplay.GetProperty("categories")[1].GetProperty("name").GetString());
+        Assert.Equal(current.GetRawText(), currentReplay.GetRawText());
+        Assert.Equal(before, f.Snapshot());
+        await f.Call("DELETE", new { revision = Revision(second) }, suffix: Path(second));
+        order = f.Order();
         var removed = await f.Call("DELETE", new { revision = Revision(restored) }, suffix: Path(row));
         Assert.Empty(removed.GetProperty("categories").EnumerateArray()); Assert.NotEqual(order, f.Order()); Assert.Equal(header, f.Header());
         order = f.Order(); before = f.Snapshot();
@@ -559,7 +571,7 @@ public sealed partial class CategoryApiTests
         public async Task<JsonElement> Category(string name = "食費", string income = "Expense", string tax = "Standard")
         {
             var result = await Call("POST", CreateInput(name, income: income, tax: tax), 201);
-            return result.GetProperty("categories").EnumerateArray().Single(row => Id(row) == result.GetProperty("categoryId").GetString());
+            return result.GetProperty("categories").EnumerateArray().Single(row => row.GetProperty("name").GetString() == name);
         }
         public string Snapshot() => App.Database.Snapshot(App.Database.Tables());
         public string Order() => Guid.Parse((string)App.Database.Scalar($"SELECT category_order_revision FROM ledgers WHERE id='{DbUuid(Ledger)}'")!).ToString("N");

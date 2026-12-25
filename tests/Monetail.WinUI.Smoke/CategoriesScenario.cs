@@ -237,7 +237,7 @@ public partial class App
         internal readonly DateOnly Today = DateOnly.FromDateTime(DateTime.Now);
         internal readonly List<CategoryInfo> Rows = [];
         internal readonly List<(HttpMethod Method, string Body)> Writes = [];
-        private readonly Dictionary<Guid, Guid> creates = [];
+        private readonly HashSet<Guid> creates = [];
         private Guid revision = Guid.NewGuid();
         internal int Reads;
         internal string Role = "Admin";
@@ -249,7 +249,7 @@ public partial class App
             Rows.Add(new(Guid.NewGuid(), "終了済み", IncomeExpenseKind.Expense, "ReducedNewspaper", null, Today.AddDays(-1), Guid.NewGuid()));
             Rows.Add(new(Guid.NewGuid(), "開始前", IncomeExpenseKind.Income, "Exempt", Today.AddDays(1), null, Guid.NewGuid()));
         }
-        private object Result(Guid? created = null) => new { categories = Rows.ToArray(), orderRevision = revision, currentRole = Role, categoryId = created };
+        private object Result() => new { categories = Rows.ToArray(), orderRevision = revision, currentRole = Role };
         private static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value, options: BusinessJson) };
         internal async Task<HttpResponseMessage> HandleAsync(HttpRequestMessage request, CancellationToken token)
         {
@@ -272,12 +272,12 @@ public partial class App
             if (request.Method == HttpMethod.Post)
             {
                 var requestId = body.GetProperty("requestId").GetGuid();
-                if (creates.TryGetValue(requestId, out var prior)) return Json(Result(prior));
-                var id = Guid.NewGuid(); creates.Add(requestId, id);
+                if (!creates.Add(requestId)) return Json(Result());
+                var id = Guid.NewGuid();
                 Rows.Add(new(id, body.GetProperty("name").GetString()!, Enum.Parse<IncomeExpenseKind>(body.GetProperty("incomeExpense").GetString()!), body.GetProperty("taxCategoryCode").GetString()!, Date(body, "validFrom"), Date(body, "validTo"), Guid.NewGuid()));
                 revision = Guid.NewGuid();
                 if (LoseCreateResponse) { LoseCreateResponse = false; throw new HttpRequestException("合成応答喪失"); }
-                return Json(Result(id), HttpStatusCode.Created);
+                return Json(Result(), HttpStatusCode.Created);
             }
             if (request.Method == HttpMethod.Put)
             {

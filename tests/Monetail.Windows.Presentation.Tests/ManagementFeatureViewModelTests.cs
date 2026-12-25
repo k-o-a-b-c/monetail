@@ -211,6 +211,33 @@ public sealed class ManagementFeatureViewModelTests
     }
 
     [Fact]
+    public async Task EmptyCategoryCreateListKeepsDraftUntilExplicitReplayReturnsCurrentList()
+    {
+        var calls = 0;
+        var renamed = Category with { CategoryId = Guid.NewGuid(), Name = "改名後" };
+        using var fixture = new ManagementTestContext(_ => ++calls == 1
+            ? Json(Categories with { Categories = [] }, HttpStatusCode.Created)
+            : Json(Categories with { Categories = [renamed, Category] }));
+        using var model = new CategoriesManagementViewModel(fixture.Context);
+        model.Apply(Categories);
+        await model.AddCommand.ExecuteAsync(null);
+        model.Name = "登録時";
+        Assert.False(await model.SaveEditorAsync(null, null));
+        Assert.True(model.RecoveryReadOnly);
+        Assert.Equal("登録時", model.Name);
+        var draft = model.Creation;
+        Assert.NotNull(draft);
+        Assert.Same(Category, Assert.Single(model.Rows).Category);
+        Assert.Single(fixture.Requests);
+
+        Assert.True(await model.SaveEditorAsync(null, null));
+        Assert.Same(draft, model.Creation);
+        Assert.Equal(fixture.Requests[0], fixture.Requests[1]);
+        Assert.Equal(new[] { renamed, Category }, model.Rows.Select(row => row.Category));
+        Assert.Equal(2, calls);
+    }
+
+    [Fact]
     public async Task PermissionCheckFailureDoesNotDiscardUnknownCreationRequest()
     {
         var loseResponse = true;
@@ -381,8 +408,10 @@ public sealed class ManagementFeatureViewModelTests
         Assert.False(model.AddCommand.CanExecute(null));
     }
 
-    [Fact]
-    public async Task PaymentOwnerSelectionCreationRetryAndGroupPermissionsArePreserved()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PaymentOwnerSelectionCreationRetryAndGroupPermissionsArePreserved(bool wrongOwnerOnly)
     {
         var mine = Guid.NewGuid();
         var other = Guid.NewGuid();
@@ -392,7 +421,9 @@ public sealed class ManagementFeatureViewModelTests
         var calls = 0;
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
             ? request.RequestUri!.AbsolutePath.EndsWith("/people") ? Json(new PeopleInfo([person], mine, LedgerRole.Admin, Guid.NewGuid())) : Json(state)
-            : ++calls == 1 ? new(HttpStatusCode.ServiceUnavailable) : Json(new { paymentMethodId = method.PaymentMethodId, state.PaymentMethods, state.OwnerOrderRevisions, state.MyPersonId, state.CurrentRole }), person: mine);
+            : ++calls == 1
+                ? wrongOwnerOnly ? Json(state with { PaymentMethods = [method with { OwnerPersonId = other }] }, HttpStatusCode.Created) : new(HttpStatusCode.ServiceUnavailable)
+                : Json(state with { PaymentMethods = [method with { Name = "改名後" }] }), person: mine);
         using var model = new PaymentMethodsManagementViewModel(fixture.Context);
         await model.LoadAsync(default);
         Assert.Single(model.Groups);
@@ -405,6 +436,9 @@ public sealed class ManagementFeatureViewModelTests
         Assert.False(await model.SaveEditorAsync(null, null));
         var creation = model.Creation;
         Assert.NotNull(creation);
+        Assert.True(model.RecoveryReadOnly);
+        Assert.Equal("新しい現金", model.Name);
+        Assert.Equal(method, model.Groups.Single().Single().Payment);
         model.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(model.Owners))
@@ -414,6 +448,7 @@ public sealed class ManagementFeatureViewModelTests
         Assert.Equal(mine, model.ChosenOwner);
         Assert.Same(creation, model.Creation);
         Assert.True(await model.SaveEditorAsync(null, null));
+        Assert.Equal("改名後", model.Groups.Single().Single().Payment.Name);
         Assert.Same(creation, model.Creation);
         Assert.Equal(fixture.Requests.Where(r => r.Method == HttpMethod.Post).First().Body, fixture.Requests[^1].Body);
         Assert.Equal(fixture.Requests.Where(r => r.Method == HttpMethod.Post).First().Key, fixture.Requests[^1].Key);

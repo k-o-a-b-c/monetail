@@ -15,7 +15,6 @@ public sealed record CategoriesOrderInfo(CategoryInfo[] Categories, Guid OrderRe
     public CategoriesInfo ApplyTo(CategoriesInfo current) => current with { Categories = Categories, OrderRevision = OrderRevision };
 }
 public sealed record CategoriesInfo(CategoryInfo[] Categories, Guid OrderRevision, LedgerRole CurrentRole);
-public sealed record CategoryCreationInfo(Guid CategoryId, CategoriesInfo State);
 
 public sealed class CategoryRequestException(HttpStatusCode status, string? code, string? field,
     CategoryInfo? latestCategory = null, CategoriesOrderInfo? latestOrder = null)
@@ -44,15 +43,15 @@ public sealed partial class MonetailApiClient
         return ReadCategories(json.RootElement);
     }
 
-    public Task<CategoryCreationInfo> CreateCategoryAsync(Guid ledgerId, CategoryCreationDraft draft, CancellationToken token = default) =>
+    public Task<CategoriesInfo> CreateCategoryAsync(Guid ledgerId, CategoryCreationDraft draft, CancellationToken token = default) =>
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             using var json = await SendCategoryAsync(HttpMethod.Post, CategoryPath(ledgerId), access,
                 new { draft.Input.Name, IncomeExpense = draft.Input.IncomeExpense.ToString(), draft.Input.TaxCategoryCode, draft.Input.ValidFrom, draft.Input.ValidTo }, cancellation, idempotencyKey: draft.RequestId);
-            var state = ReadCategories(json.RootElement); var id = ReadUuidProperty(json.RootElement, "categoryId");
-            if (!state.Categories.Any(row => row.CategoryId == id)) throw new ApiConnectionException();
-            return new CategoryCreationInfo(id, state);
-        }, (generation, ledger, created) => Masters.UpdateCategories(generation, ledger, created.State), token, write: true);
+            var state = ReadCategories(json.RootElement);
+            if (state.Categories.Length == 0) throw new ApiConnectionException();
+            return state;
+        }, Masters.UpdateCategories, token, write: true);
     public Task<CategoriesInfo> UpdateCategoryAsync(Guid ledgerId, CategoryInfo row, CategoryChanges changes, CancellationToken token = default) =>
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {

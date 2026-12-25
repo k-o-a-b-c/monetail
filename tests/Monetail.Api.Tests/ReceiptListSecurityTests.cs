@@ -66,7 +66,7 @@ public sealed partial class ReceiptListApiTests
         using var person = await f.Client.PostBusinessAsync($"/ledgers/{otherLedger}/people", new { requestId = Guid.NewGuid(), name = "別の人物" });
         var otherPerson = (await person.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonObject>())!["people"]![0]!["personId"]!.GetValue<string>();
         using var payment = await f.Client.PostBusinessAsync($"/ledgers/{otherLedger}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = otherPerson, name = "別の支払方法" });
-        var otherPayment = (await payment.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonObject>())!["paymentMethodId"]!.GetValue<string>();
+        var otherPayment = (await payment.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonObject>())!["paymentMethods"]!.AsArray().Single()!["paymentMethodId"]!.GetValue<string>();
         var originalLedger = f.Ledger; f.Ledger = otherLedger; SeedList(f, 1, otherPayment, shop: "非公開の店"); f.Ledger = originalLedger;
         var page = await ListPage(f, "month=all"); Assert.Single(page["receipts"]!.AsArray()); Assert.Equal("店舗", page["receipts"]![0]!["shopName"]!.GetValue<string>());
         Assert.Empty((await ListPage(f, "month=all&ownerPersonId=" + D(otherPerson)))["receipts"]!.AsArray());

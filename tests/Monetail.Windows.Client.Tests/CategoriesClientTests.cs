@@ -18,16 +18,12 @@ public sealed class CategoriesClientTests
     private static readonly CategoryInfo Row = new(Guid.NewGuid(), "食費", IncomeExpenseKind.Expense, "ReducedFood", new(2026,4,1), new(2026,9,30), Guid.NewGuid());
     private static readonly CategoryInfo Expired = new(Guid.NewGuid(), "給与", IncomeExpenseKind.Income, "Exempt", null, new(2000,1,1), Guid.NewGuid());
     private static readonly CategoriesInfo State = new([Expired, Row], Guid.NewGuid(), LedgerRole.Admin);
-    private static object Payload(CategoriesInfo? state = null, Guid? id = null)
-    {
-        state ??= State; return new { state.Categories, state.OrderRevision, state.CurrentRole, categoryId = id ?? Row.CategoryId };
-    }
     private static CategoryCreationDraft Draft() => new(new("　食費　", IncomeExpenseKind.Expense, "ReducedFood", new(2026,4,1), new(2026,9,30)));
 
     [Fact]
     public async Task ListKeepsApiOrderAndExpiredRowsWithoutExtraGet()
     {
-        using var f = new Fixture(_ => Json(Payload())); var state = await f.Api.ListCategoriesAsync(Ledger);
+        using var f = new Fixture(_ => Json(State)); var state = await f.Api.ListCategoriesAsync(Ledger);
         Assert.Equal(State.Categories, state.Categories); Assert.Equal(State.OrderRevision, state.OrderRevision); Assert.Equal(LedgerRole.Admin, state.CurrentRole);
         Assert.Single(f.Paths); Assert.Equal((HttpMethod.Get, $"/ledgers/{Ledger:N}/categories"), f.Paths[0]);
     }
@@ -44,17 +40,20 @@ public sealed class CategoriesClientTests
     [Theory]
     [InlineData("Income", "Standard")] [InlineData("Expense", "ReducedFood")]
     [InlineData("Expense", "ReducedNewspaper")] [InlineData("Income", "Exempt")]
-    public async Task CreateSendsOnlyConfirmedCodesAndReturnsIdWithUpdatedList(string income, string tax)
+    public async Task CreateSendsOnlyConfirmedCodesAndReturnsUpdatedList(string income, string tax)
     {
         using var f = new Fixture(request => {
             Assert.Equal(HttpMethod.Post, request.Method); var body = Body(request);
             Assert.Equal(5, body.EnumerateObject().Count());
             Assert.Equal(JsonValueKind.Null,body.GetProperty("validFrom").ValueKind); Assert.Equal(JsonValueKind.Null,body.GetProperty("validTo").ValueKind); Assert.Equal("食費", body.GetProperty("name").GetString());
             Assert.Equal(income, body.GetProperty("incomeExpense").GetString()); Assert.Equal(tax, body.GetProperty("taxCategoryCode").GetString());
-            return Json(Payload(State with { Categories = [Row with { IncomeExpense = Enum.Parse<IncomeExpenseKind>(income), TaxCategoryCode = tax }] }), HttpStatusCode.Created);
+            return Json(State with { Categories = [Row with { IncomeExpense = Enum.Parse<IncomeExpenseKind>(income), TaxCategoryCode = tax }] }, HttpStatusCode.Created);
         });
         var created = await f.Api.CreateCategoryAsync(Ledger, new(new(" 食費 ", Enum.Parse<IncomeExpenseKind>(income), tax)));
-        Assert.Equal(Row.CategoryId, created.CategoryId); Assert.Equal(tax, Assert.Single(created.State.Categories).TaxCategoryCode); Assert.Single(f.Paths);
+        var row = Assert.Single(created.Categories);
+        Assert.Equal(Row.CategoryId, row.CategoryId);
+        Assert.Equal(tax, row.TaxCategoryCode);
+        Assert.Single(f.Paths);
     }
 
     [Theory]
@@ -72,13 +71,14 @@ public sealed class CategoriesClientTests
                 if (failure == "network") throw new HttpRequestException("synthetic");
                 return failure == "refresh" ? new(HttpStatusCode.Unauthorized) : StoreProblemResponse.Create();
             }
-            return Json(Payload());
+            return Json(State);
         });
         var draft = Draft();
         if (failure == "network") await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.CreateCategoryAsync(Ledger, draft));
         if (failure == "store") await Assert.ThrowsAsync<CategoryRequestException>(() => f.Api.CreateCategoryAsync(Ledger, draft));
         var created = await f.Api.CreateCategoryAsync(Ledger, draft);
-        Assert.Equal(Row.CategoryId, created.CategoryId); Assert.Equal(bodies[0], bodies[1]);
+        Assert.Equal(State.Categories, created.Categories);
+        Assert.Equal(bodies[0], bodies[1]);
         using var json = JsonDocument.Parse(bodies[1]); Assert.All(keys, key => Assert.Equal($"\"{draft.RequestId:D}\"", key));
         Assert.All(bodies, body => Assert.DoesNotContain("requestId", body));
         Assert.Equal("2026-04-01",json.RootElement.GetProperty("validFrom").GetString()); Assert.Equal("2026-09-30",json.RootElement.GetProperty("validTo").GetString());
@@ -103,7 +103,7 @@ public sealed class CategoriesClientTests
             Assert.Equal(kind is "clearFrom" or "all",body.TryGetProperty("validFrom",out var from)); if(kind is "clearFrom" or "all") Assert.Equal(JsonValueKind.Null,from.ValueKind);
             Assert.Equal(kind is "setTo" or "all",body.TryGetProperty("validTo",out var to)); if(kind=="setTo") Assert.Equal("2026-12-31",to.GetString()); if(kind=="all") Assert.Equal(JsonValueKind.Null,to.ValueKind);
             Assert.DoesNotContain(body.EnumerateObject(), p => p.Name is "isEnabled" or "displayOrder" or "categoryId" or "orderRevision");
-            return Json(Payload());
+            return Json(State);
         });
         Assert.Equal(State.Categories, (await f.Api.UpdateCategoryAsync(Ledger, Row, change)).Categories); Assert.Single(f.Paths);
         Assert.Equal("食費", Row.Name); Assert.Equal(new DateOnly(2026,4,1),Row.ValidFrom);
@@ -117,7 +117,7 @@ public sealed class CategoriesClientTests
             Assert.Null(request.Content);
             Assert.Equal($"?revision={Row.Revision:D}", request.RequestUri.Query);
             Assert.False(request.Headers.Contains("Idempotency-Key"));
-            return Json(Payload(State with { Categories = [] }));
+            return Json(State with { Categories = [] });
         });
         Assert.Empty((await f.Api.DeleteCategoryAsync(Ledger, Row)).Categories); Assert.Single(f.Paths);
     }
@@ -138,7 +138,7 @@ public sealed class CategoriesClientTests
         using var f = new Fixture(request => {
             Assert.Equal(HttpMethod.Put, request.Method); Assert.EndsWith("/categories/order", request.RequestUri!.AbsolutePath); var body = Body(request);
             Assert.Equal(2, body.EnumerateObject().Count()); Assert.Equal(State.OrderRevision, body.GetProperty("revision").GetGuid());
-            Assert.Equal(ids, body.GetProperty("categoryIds").EnumerateArray().Select(r => r.GetGuid())); return Json(Payload(State with { Categories = State.Categories.Take(count).ToArray() }));
+            Assert.Equal(ids, body.GetProperty("categoryIds").EnumerateArray().Select(r => r.GetGuid())); return Json(State with { Categories = State.Categories.Take(count).ToArray() });
         });
         Assert.Equal(count, (await f.Api.SaveCategoryOrderAsync(Ledger, State.OrderRevision, ids)).Categories.Length); Assert.Single(f.Paths);
     }
@@ -147,7 +147,7 @@ public sealed class CategoriesClientTests
     [InlineData("Admin")] [InlineData("Editor")] [InlineData("Viewer")]
     public async Task ListPreservesTheRoleReportedByTheServer(string role)
     {
-        using var f = new Fixture(_ => Json(Payload(State with { CurrentRole = Enum.Parse<LedgerRole>(role) })));
+        using var f = new Fixture(_ => Json(State with { CurrentRole = Enum.Parse<LedgerRole>(role) }));
         Assert.Equal(role, (await f.Api.ListCategoriesAsync(Ledger)).CurrentRole.ToString());
     }
 
@@ -244,10 +244,10 @@ public sealed class CategoriesClientTests
         var end=to is null?(DateOnly?)null:DateOnly.ParseExact(to,"yyyy-MM-dd");
         using var f=new Fixture(request=>{
             var body=Body(request); Assert.Equal(from,body.GetProperty("validFrom").GetString()); Assert.Equal(to,body.GetProperty("validTo").GetString());
-            return Json(Payload(State with{Categories=[Row with{ValidFrom=start,ValidTo=end}]}));
+            return Json(State with{Categories=[Row with{ValidFrom=start,ValidTo=end}]});
         });
         var result=await f.Api.CreateCategoryAsync(Ledger, new(new("科目",IncomeExpenseKind.Income,"Exempt",start,end)));
-        Assert.Equal(start,Assert.Single(result.State.Categories).ValidFrom); Assert.Equal(end,result.State.Categories[0].ValidTo);
+        Assert.Equal(start,Assert.Single(result.Categories).ValidFrom); Assert.Equal(end,result.Categories[0].ValidTo);
         Assert.Single(f.Paths);
     }
 
@@ -260,7 +260,7 @@ public sealed class CategoriesClientTests
     [InlineData("json")] [InlineData("array")]
     public async Task MalformedResponseNeverBecomesUsableState(string kind)
     {
-        var payload = JsonSerializer.SerializeToNode(Payload(), BusinessResponseJson.Options)!; var rows = payload["categories"]!.AsArray();
+        var payload = JsonSerializer.SerializeToNode(State, BusinessResponseJson.Options)!; var rows = payload["categories"]!.AsArray();
         switch (kind)
         {
             case "missingRows": payload.AsObject().Remove("categories"); break;
@@ -303,11 +303,41 @@ public sealed class CategoriesClientTests
         await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, kind == "rowForOrder" ? "order" : "patch")); Assert.Single(f.Paths); Assert.NotNull(f.Store.Current);
     }
 
-    [Fact]
-    public async Task CreateRejectsResultIdNotInReturnedList()
+    [Theory]
+    [InlineData("empty")]
+    [InlineData("invalid-row")]
+    [InlineData("accepted")]
+    public async Task InvalidCreateResponseDoesNotReplaceCategoryCache(string kind)
     {
-        using var f = new Fixture(_ => Json(Payload(id: Guid.NewGuid())));
-        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.CreateCategoryAsync(Ledger, Draft())); Assert.Single(f.Paths);
+        using var f = new Fixture(request => request.Method == HttpMethod.Get ? Json(State) : kind switch
+        {
+            "empty" => Json(State with { Categories = [] }),
+            "invalid-row" => Json(State with { Categories = [Row, Expired with { Revision = Guid.Empty }] }),
+            _ => Json(State, HttpStatusCode.Accepted)
+        });
+        var before = await f.Api.ListCategoriesAsync(Ledger);
+        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.CreateCategoryAsync(Ledger, Draft()));
+        Assert.Same(before, f.Api.CachedCategories(Ledger));
+        Assert.Equal(2, f.Paths.Count);
+    }
+
+    [Fact]
+    public async Task EmptyCategoriesListIsStillValidOnGet()
+    {
+        using var f = new Fixture(_ => Json(State with { Categories = [] }));
+        Assert.Empty((await f.Api.ListCategoriesAsync(Ledger)).Categories);
+        Assert.Single(f.Paths);
+    }
+
+    [Fact]
+    public async Task CreationAdoptsCurrentCategoryListIgnoringObsoleteTopLevelId()
+    {
+        var renamed = Row with { Name = "改名後" };
+        using var f = new Fixture(_ => Json(new { categories = new[] { renamed, Expired }, State.CurrentRole, State.OrderRevision, categoryId = false }));
+        var result = await f.Api.CreateCategoryAsync(Ledger, Draft());
+        Assert.Equal(new[] { renamed, Expired }, result.Categories);
+        Assert.Equal(State.OrderRevision, result.OrderRevision);
+        Assert.Same(result, f.Api.CachedCategories(Ledger));
     }
 
     [Theory]
@@ -327,7 +357,7 @@ public sealed class CategoriesClientTests
         using var f = new Fixture(request => {
             if (request.RequestUri!.AbsolutePath == "/connect/token") return Refreshed();
             bodies.Add(request.Content?.ReadAsStringAsync().GetAwaiter().GetResult());
-            return request.Headers.Authorization!.Parameter == "old" ? new(HttpStatusCode.Unauthorized) : Json(Payload());
+            return request.Headers.Authorization!.Parameter == "old" ? new(HttpStatusCode.Unauthorized) : Json(State);
         });
         var draft = Draft(); await Act(f, operation, draft);
         Assert.Equal(2, bodies.Count); Assert.Equal(bodies[0], bodies[1]); Assert.Equal(3, f.Paths.Count); Assert.Equal("rotated", f.Store.Current!.RefreshToken);
@@ -339,7 +369,7 @@ public sealed class CategoriesClientTests
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var f = new Fixture(async (request, token) => {
             if (request.RequestUri!.AbsolutePath == "/connect/token") { entered.SetResult(); await release.Task.WaitAsync(token); return Refreshed(); }
-            Assert.Equal(new[] { Expired.CategoryId, Row.CategoryId }, Body(request).GetProperty("categoryIds").EnumerateArray().Select(p => p.GetGuid())); return Json(Payload());
+            Assert.Equal(new[] { Expired.CategoryId, Row.CategoryId }, Body(request).GetProperty("categoryIds").EnumerateArray().Select(p => p.GetGuid())); return Json(State);
         });
         f.Store.Current = new("old", "refresh", DateTimeOffset.UtcNow.AddSeconds(-1));
         var ids = new[] { Expired.CategoryId, Row.CategoryId }; var task = f.Api.SaveCategoryOrderAsync(Ledger, State.OrderRevision, ids);
@@ -357,7 +387,7 @@ public sealed class CategoriesClientTests
             if (request.RequestUri.AbsolutePath == "/auth/me") return Json(new { authUserId = user, displayName = "本人", expiresAtUtc = DateTimeOffset.UtcNow.AddDays(1), verifiedAtUtc = DateTimeOffset.UtcNow });
             keys.Add(request.Headers.GetValues("Idempotency-Key").Single());
             bodies.Add(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
-            return authenticated ? Json(Payload()) : new(HttpStatusCode.Unauthorized) { Content = new StringContent("不正な非公開latest") };
+            return authenticated ? Json(State) : new(HttpStatusCode.Unauthorized) { Content = new StringContent("不正な非公開latest") };
         });
         var draft = Draft(); await Assert.ThrowsAsync<AuthenticationRejectedException>(() => f.Api.CreateCategoryAsync(Ledger, draft)); Assert.Null(f.Store.Current);
         authenticated = true;
@@ -371,7 +401,7 @@ public sealed class CategoriesClientTests
     [Fact]
     public async Task ExternalAccountChangeStopsUnsavedOperationAndKeepsNewLogin()
     {
-        using var f = new Fixture(_ => Json(Payload())); await f.Api.ListCategoriesAsync(Ledger);
+        using var f = new Fixture(_ => Json(State)); await f.Api.ListCategoriesAsync(Ledger);
         f.Store.Current = new("another", "another-refresh", DateTimeOffset.UtcNow.AddMinutes(10));
         await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => f.Api.CreateCategoryAsync(Ledger, Draft())); Assert.Single(f.Paths); Assert.Equal("another", f.Store.Current.AccessToken);
     }
@@ -396,7 +426,7 @@ public sealed class CategoriesClientTests
     [Fact]
     public async Task PreCancelledOperationDoesNotSendOrClearAuthentication()
     {
-        using var f = new Fixture(_ => Json(Payload())); using var cancellation = new CancellationTokenSource(); cancellation.Cancel();
+        using var f = new Fixture(_ => Json(State)); using var cancellation = new CancellationTokenSource(); cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => f.Api.ListCategoriesAsync(Ledger, cancellation.Token)); Assert.Empty(f.Paths); Assert.NotNull(f.Store.Current);
     }
 
@@ -422,8 +452,7 @@ public sealed class CategoriesClientTests
         pending.SetResult(operation switch
         {
             "conflict" => RecordRevisionResponse.Row(new { State.Categories, State.OrderRevision }),
-            "create" => Json(new { categoryId = Row.CategoryId, categories = State.Categories, orderRevision = State.OrderRevision, currentRole = State.CurrentRole }),
-            _ => Json(Payload())
+            _ => Json(State)
         });
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => request);
@@ -481,7 +510,7 @@ public sealed class CategoriesClientTests
     {
         using var f = new Fixture(request => conflict && request.Method == HttpMethod.Put
             ? RecordRevisionResponse.Row(new { State.Categories, State.OrderRevision })
-            : Json(Payload()));
+            : Json(State));
         await f.Api.ListCategoriesAsync(Ledger);
         long? notification = null;
         f.Api.MastersChanged += (_, _, version) =>
@@ -642,7 +671,7 @@ public sealed class CategoriesClientTests
         using var f = new Fixture(_ => variant switch
         {
             "legacy-row" => Json(new { code = "revision_conflict", latest = Row }, HttpStatusCode.Conflict),
-            "legacy-list" => Json(new { code = "revision_conflict", latest = Payload() }, HttpStatusCode.Conflict),
+            "legacy-list" => Json(new { code = "revision_conflict", latest = State }, HttpStatusCode.Conflict),
             _ => RecordRevisionResponse.Row(Row, status, variant)
         });
         await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, operation));

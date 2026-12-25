@@ -250,7 +250,8 @@ public partial class App
         internal readonly DateOnly Today = DateOnly.FromDateTime(DateTime.Now);
         internal DateOnly Tomorrow => Today.AddDays(1);
         internal readonly List<PaymentMethodInfo> Rows = [];
-        private readonly Dictionary<Guid, Guid> orders = [], creates = [];
+        private readonly Dictionary<Guid, Guid> orders = [];
+        private readonly HashSet<Guid> creates = [];
         internal readonly List<(HttpMethod Method, string Body)> Writes = [];
         internal int Reads;
         internal string Role = "Admin";
@@ -273,9 +274,9 @@ public partial class App
             Rows.Add(new(Guid.NewGuid(), Other, "開始予定", Tomorrow, null, Guid.NewGuid()));
         }
         internal PeopleInfo People() => new([new(Other, "母", null, null, Guid.NewGuid()), new(Mine, "父", null, null, Guid.NewGuid()), new(Empty, "空人物", null, null, Guid.NewGuid())], Mapped ? Mine : null, Enum.Parse<LedgerRole>(Role), Guid.NewGuid());
-        private object Result(Guid? created = null) => new {
+        private object Result() => new {
             paymentMethods = Rows.OrderBy(r => r.OwnerPersonId.ToString("N"), StringComparer.Ordinal).ToArray(),
-            ownerOrderRevisions = new[] { Other, Mine, Empty }.OrderBy(p => p.ToString("N"), StringComparer.Ordinal).Select(p => new PaymentOwnerOrderInfo(p, orders[p])).ToArray(), myPersonId = Mapped ? (Guid?)Mine : null, currentRole = Role, paymentMethodId = created
+            ownerOrderRevisions = new[] { Other, Mine, Empty }.OrderBy(p => p.ToString("N"), StringComparer.Ordinal).Select(p => new PaymentOwnerOrderInfo(p, orders[p])).ToArray(), myPersonId = Mapped ? (Guid?)Mine : null, currentRole = Role
         };
         internal static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value, options: BusinessJson) };
         internal async Task<HttpResponseMessage> HandleAsync(HttpRequestMessage request, CancellationToken token)
@@ -292,10 +293,10 @@ public partial class App
             if (request.Method == HttpMethod.Post)
             {
                 var owner = body.GetProperty("ownerPersonId").GetGuid(); var requestId = body.GetProperty("requestId").GetGuid();
-                if (creates.TryGetValue(requestId, out var existing)) return Json(Result(existing));
-                var id = Guid.NewGuid(); creates.Add(requestId, id);
+                if (!creates.Add(requestId)) return Json(Result());
+                var id = Guid.NewGuid();
                 Rows.Add(new(id, owner, body.GetProperty("name").GetString()!, Date(body, "validFrom"), Date(body, "validTo"), Guid.NewGuid()));
-                orders[owner] = Guid.NewGuid(); return Json(Result(id), HttpStatusCode.Created);
+                orders[owner] = Guid.NewGuid(); return Json(Result(), HttpStatusCode.Created);
             }
             if (request.Method == HttpMethod.Put)
             {

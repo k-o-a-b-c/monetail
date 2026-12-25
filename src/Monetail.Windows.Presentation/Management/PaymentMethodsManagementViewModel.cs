@@ -283,7 +283,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         {
             try
             {
-                var result = IsDeleting ? await Context.Api.DeletePaymentMethodAsync(Context.LedgerId, Editing!, Context.Token) : Editing is null ? (await Context.Api.CreatePaymentMethodAsync(Context.LedgerId, Creation!, Context.Token)).State : await Context.Api.UpdatePaymentMethodAsync(Context.LedgerId, Editing, new(input!.Name, new(input.ValidFrom), new(input.ValidTo)), Context.Token);
+                var result = IsDeleting ? await Context.Api.DeletePaymentMethodAsync(Context.LedgerId, Editing!, Context.Token) : Editing is null ? await Context.Api.CreatePaymentMethodAsync(Context.LedgerId, Creation!, Context.Token) : await Context.Api.UpdatePaymentMethodAsync(Context.LedgerId, Editing, new(input!.Name, new(input.ValidFrom), new(input.ValidTo)), Context.Token);
                 Apply(result);
                 saved = !Context.IsDisposed;
                 creationUncertain = false;

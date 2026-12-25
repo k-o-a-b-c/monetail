@@ -17,7 +17,7 @@ public sealed partial class TransferCreateApiTests
         using var person = await f.Client.PostBusinessAsync($"/ledgers/{D(ledger)}/people", new { requestId = Guid.NewGuid(), name = "別人物" });
         var owner = (await person.Content.ReadFromJsonAsync<JsonObject>())!["people"]![0]!["personId"]!.GetValue<string>();
         using var payment = await f.Client.PostBusinessAsync($"/ledgers/{D(ledger)}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = D(owner), name = "別口座" });
-        var foreign = (await payment.Content.ReadFromJsonAsync<JsonObject>())!["paymentMethodId"]!.GetValue<string>();
+        var foreign = (await payment.Content.ReadFromJsonAsync<JsonObject>())!["paymentMethods"]!.AsArray().Single()!["paymentMethodId"]!.GetValue<string>();
         var input = TransferInput(f); input[field] = D(foreign); var before = f.Snapshot(); var denied = await TransferCreateError(f, input, 400);
         input[field] = Guid.NewGuid().ToString("D"); var absent = await TransferCreateError(f, input, 400);
         Assert.Equal(field, InvalidInputAssertions.ReadField(denied)); Assert.Equal(denied.ToJsonString(), absent.ToJsonString()); Assert.Equal(before, f.Snapshot());

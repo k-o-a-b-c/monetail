@@ -20,14 +20,27 @@ public sealed partial class PaymentMethodApiTests
         Assert.NotEqual(version,f.OwnerVersion()); Assert.Equal(otherVersion,f.OwnerVersion(f.Other));
         version=f.OwnerVersion();
         var replay=await f.Call("POST",new {requestId=request,ownerPersonId=f.Owner,name="現金",validFrom="2000-01-01",validTo="2001-01-01"});
-        Assert.Equal(created.GetProperty("paymentMethodId").GetString(),replay.GetProperty("paymentMethodId").GetString()); Assert.Equal(version,f.OwnerVersion());
+        Assert.False(created.TryGetProperty("paymentMethodId", out _));
+        Assert.Equal(DbUuid(PaymentId(row)), f.App.Database.Scalar($"SELECT result_id FROM operation_requests WHERE request_id='{DbUuid(request)}'"));
+        Assert.Equal(created.GetRawText(), replay.GetRawText());
+        Assert.Equal(created.GetRawText(), (await f.Call("GET")).GetRawText());
+        Assert.Equal(version, f.OwnerVersion());
         var path="/"+row.GetProperty("paymentMethodId").GetString(); var revision=row.GetProperty("revision").GetString();
         var unchanged=await f.Call("PATCH",new {revision,name=" 現\f金 "},suffix:path);
         Assert.Equal(revision,unchanged.GetProperty("paymentMethods")[0].GetProperty("revision").GetString());
-        var updated=await f.Call("PATCH",new {revision,validTo=(string?)null},suffix:path);
+        var updated = await f.Call("PATCH", new { revision, name = "改名", validTo = (string?)null }, suffix: path);
         var changed=updated.GetProperty("paymentMethods")[0]; Assert.NotEqual(revision,changed.GetProperty("revision").GetString());
         Assert.Equal("2000-01-01",changed.GetProperty("validFrom").GetString()); Assert.Equal(JsonValueKind.Null,changed.GetProperty("validTo").ValueKind);
         Assert.Equal(version,f.OwnerVersion()); Assert.Equal(personRevision,f.App.Database.Scalar($"SELECT revision FROM ledger_people WHERE id='{DbUuid(f.Owner)}'"));
+        var second = await f.Payment("追加");
+        await Order(f, [PaymentId(second), PaymentId(row)]);
+        var current = await f.Call("GET");
+        var before = f.Snapshot();
+        var currentReplay = await f.Call("POST", new { requestId = request, ownerPersonId = f.Owner, name = "現金", validFrom = "2000-01-01", validTo = "2001-01-01" });
+        Assert.Equal("改名", currentReplay.GetProperty("paymentMethods")[1].GetProperty("name").GetString());
+        Assert.Equal(current.GetRawText(), currentReplay.GetRawText());
+        Assert.Equal(before, f.Snapshot());
+        version = f.OwnerVersion();
         await f.Call("PATCH",new {revision,name="古い版"},409,path);
         await f.Call("DELETE",new {revision},409,path);
         await f.Call("DELETE",new {revision=changed.GetProperty("revision").GetString()},suffix:path);
@@ -375,10 +388,12 @@ public sealed partial class PaymentMethodApiTests
             return f;
         }
         public Task<JsonElement> Call(string method,object? input=null,int status=200,string suffix="")=>Send(Client,method,Root+suffix,input,status);
-        public async Task<JsonElement> Payment(string name="現金")
+        public async Task<JsonElement> Payment(string name = "現金", string? owner = null)
         {
-            var result=await Call("POST",new {requestId=Guid.NewGuid(),ownerPersonId=Owner,name},201);
-            return result.GetProperty("paymentMethods").EnumerateArray().Single(row=>row.GetProperty("paymentMethodId").GetString()==result.GetProperty("paymentMethodId").GetString());
+            var ownerPersonId = owner ?? Owner;
+            var result = await Call("POST", new { requestId = Guid.NewGuid(), ownerPersonId, name }, 201);
+            return result.GetProperty("paymentMethods").EnumerateArray().Single(row =>
+                row.GetProperty("ownerPersonId").GetString() == ownerPersonId && row.GetProperty("name").GetString() == name);
         }
         public int StoredOrder(JsonElement row) => checked((int)Assert.IsType<long>(
             App.Database.Scalar($"SELECT display_order FROM ledger_payment_methods WHERE ledger_id='{DbUuid(Ledger)}' AND id='{DbUuid(PaymentId(row))}'")));

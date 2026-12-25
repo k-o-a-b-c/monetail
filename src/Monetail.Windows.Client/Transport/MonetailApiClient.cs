@@ -68,6 +68,9 @@ public sealed partial class MonetailApiClient : IDisposable
             if (response.IsSuccessStatusCode)
             {
                 if (successStatus is not null && response.StatusCode != successStatus) throw new ApiConnectionException();
+                if (method == HttpMethod.Post && master is (MasterResource.Categories or MasterResource.PaymentMethods) &&
+                    response.StatusCode is not (HttpStatusCode.Created or HttpStatusCode.OK))
+                    throw new ApiConnectionException();
                 validateSuccess?.Invoke(response);
                 return await readSuccess(response.Content, timeout.Token);
             }
