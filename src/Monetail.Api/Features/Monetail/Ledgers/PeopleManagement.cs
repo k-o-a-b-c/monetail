@@ -46,15 +46,19 @@ public sealed partial class LedgerManagementService
             return new LedgerCreatedBody(await PeopleAsync(id, actor, token), false);
         }, token);
 
-    public Task<object> UpdatePersonAsync(Guid id, Guid personId, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
+    internal Task<object> UpdatePersonAsync(Guid id, Guid personId, MasterPatchInput input, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, member => LedgerWriteRules.CanRenamePerson(member.Role, member.PersonId, personId) &&
-            (member.Role == LedgerRole.Admin || !input.Has("validFrom") && !input.Has("validTo")), async _ =>
+            (member.Role == LedgerRole.Admin || !input.HasValidFrom && !input.HasValidTo), async _ =>
         {
+            var requestedName = input.Name is null ? null : PersonName(input.Name);
+            Period(input.ValidFrom, input.ValidTo);
+
             var person = await context.Set<LedgerPerson>().SingleOrDefaultAsync(row => row.LedgerId == id && row.Id == personId, token) ?? throw Missing();
-            if (person.Revision != input.Uuid("revision")) throw Conflict(Person(person));
-            var name = input.Has("name") ? PersonName(input.Text("name")) : person.Name;
-            var from = input.Has("validFrom") ? input.Date("validFrom") : person.ValidFrom;
-            var to = input.Has("validTo") ? input.Date("validTo") : person.ValidTo;
+            if (person.Revision != input.Revision)
+                throw Conflict(Person(person));
+
+            var name = requestedName ?? person.Name;
+            var (from, to) = input.MergePeriod(person.ValidFrom, person.ValidTo);
             Period(from, to);
             await UniqueNameAsync(id, personId, name, token);
             var invalidField = await FindPersonPeriodViolationAsync(id, personId, from, to, token);
@@ -62,7 +66,10 @@ public sealed partial class LedgerManagementService
                 throw ReferencePeriodConflict(invalidField);
             if (person.Name != name || person.ValidFrom != from || person.ValidTo != to)
             {
-                person.Name = name; person.ValidFrom = from; person.ValidTo = to; person.Revision = Version();
+                person.Name = name;
+                person.ValidFrom = from;
+                person.ValidTo = to;
+                person.Revision = Version();
                 await context.SaveChangesAsync(token);
             }
             return await PeopleAsync(id, actor, token);

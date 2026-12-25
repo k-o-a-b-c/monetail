@@ -65,15 +65,19 @@ public sealed partial class LedgerManagementService
             return new LedgerCreatedBody(result, false);
         }, token);
 
-    public Task<object> UpdatePaymentMethodAsync(Guid id, Guid key, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
+    internal Task<object> UpdatePaymentMethodAsync(Guid id, Guid key, MasterPatchInput input, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, PaymentWriter, async _ =>
         {
-            var row = await PaymentRowAsync(id, key, token); await PaymentAccessAsync(id, row.OwnerPersonId, actor, token);
-            var revision = input.Uuid("revision");
-            if (row.Revision != revision) throw Conflict(PaymentInfo(row));
-            var name = input.Has("name") ? PaymentName(input.Text("name")) : row.Name;
-            var from = input.Has("validFrom") ? input.Date("validFrom") : row.ValidFrom;
-            var to = input.Has("validTo") ? input.Date("validTo") : row.ValidTo; Period(from, to);
+            var row = await PaymentRowAsync(id, key, token);
+            await PaymentAccessAsync(id, row.OwnerPersonId, actor, token);
+
+            var name = input.Name is null ? row.Name : PaymentName(input.Name);
+            Period(input.ValidFrom, input.ValidTo);
+            if (row.Revision != input.Revision)
+                throw Conflict(PaymentInfo(row));
+
+            var (from, to) = input.MergePeriod(row.ValidFrom, row.ValidTo);
+            Period(from, to);
             var invalidField = await FindPaymentMethodPeriodViolationAsync(id, key, from, to, token);
             if (invalidField is not null)
                 throw ReferencePeriodConflict(invalidField);
@@ -82,14 +86,16 @@ public sealed partial class LedgerManagementService
                 await UniquePaymentNameAsync(id, row.OwnerPersonId, key, name, token);
                 try
                 {
-                    var count = await context.Set<LedgerPaymentMethod>().Where(p => p.LedgerId == id && p.Id == key && p.Revision == revision)
+                    var count = await context.Set<LedgerPaymentMethod>().Where(p => p.LedgerId == id && p.Id == key && p.Revision == input.Revision)
                         .ExecuteUpdateAsync(set => set.SetProperty(p => p.Name, name).SetProperty(p => p.ValidFrom, from).SetProperty(p => p.ValidTo, to).SetProperty(p => p.Revision, Version()), token);
                     if (count != 1) throw Conflict(PaymentInfo(await PaymentRowAsync(id, key, token)));
                 }
                 catch (SqliteException error) when (PaymentNameCollision(error)) { throw DuplicatePaymentName(); }
             }
             // 実値不変時は書き込まない。InLedgerAsyncのSQLite書込トランザクション内で旧版を照合済み。
-            var result = await PaymentsAsync(id, actor, token); await PaymentAccessAsync(id, row.OwnerPersonId, actor, token); return result;
+            var result = await PaymentsAsync(id, actor, token);
+            await PaymentAccessAsync(id, row.OwnerPersonId, actor, token);
+            return result;
         }, token);
 
     internal Task<object> DeletePaymentMethodAsync(Guid id, Guid key, BusinessDeleteInput input, CurrentSession actor, CancellationToken token) =>
