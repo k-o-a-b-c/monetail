@@ -229,6 +229,12 @@ public sealed class LedgerPayload(JsonElement root)
         return ids;
     }
 
+    internal static void RequireDistinctIds(IReadOnlyCollection<Guid> ids, string field)
+    {
+        if (ids.ToHashSet().Count != ids.Count)
+            throw Bad("同じ識別子を複数指定することはできません。", field);
+    }
+
     internal static Guid QueryUuid(string value, string field) => Guid.TryParse(value, out var id) && id != Guid.Empty
         ? id : throw Bad("有効な識別子を指定してください。", field);
 
