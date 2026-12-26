@@ -157,6 +157,56 @@ public sealed class LedgerOrderViewModelTests
         Assert.Equal(0, fixture.PermissionReads);
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task CapacityFailureStopsTheSameOrderUntilAFreshEdit(bool beforeSend, bool afterUnknown)
+    {
+        var initial = beforeSend
+            ? new LedgerList(Enumerable.Range(0, 1700).Select(i => Row($"家計簿{i}")).ToArray(), originalRevision)
+            : Initial;
+        var model = new LedgerOrderViewModel(initial) { Selected = initial.Ledgers[0] };
+        model.MoveDownCommand.Execute(null);
+        var fresh = new LedgerList([a], Guid.NewGuid());
+        var replies = new Queue<Func<HttpResponseMessage>>();
+        if (afterUnknown)
+            replies.Enqueue(() => Json(new { unexpected = true }));
+        if (!beforeSend)
+            replies.Enqueue(() => new(HttpStatusCode.RequestEntityTooLarge));
+        replies.Enqueue(() => Json(fresh));
+        using var fixture = new ManagementTestContext(_ => replies.Dequeue()(), role: "Viewer");
+
+        if (afterUnknown)
+        {
+            Assert.Null(await model.SaveAsync(fixture.Context.Api));
+            Assert.True(model.CanSave);
+            Assert.True(model.IsResultUnknown);
+        }
+        Assert.Null(await model.SaveAsync(fixture.Context.Api));
+        var notice = model.Notice;
+        Assert.Contains("上限", notice);
+        Assert.Equal(afterUnknown, model.IsResultUnknown);
+        Assert.False(model.CanSave);
+        Assert.False(model.MoveUpCommand.CanExecute(null));
+        Assert.True(model.HasOrderChanges);
+        Assert.Equal(beforeSend ? 0 : afterUnknown ? 2 : 1, fixture.Requests.Count);
+        var requests = fixture.Requests.Count;
+
+        // 最新一覧が小さくなっても、認証復帰では元の版・送信内容が保持される。
+        model.Resume(fresh);
+        Assert.Equal(notice, model.Notice);
+        Assert.Equal(afterUnknown, model.IsResultUnknown);
+        Assert.False(model.CanSave);
+        Assert.Null(await model.SaveAsync(fixture.Context.Api));
+        Assert.Equal(requests, fixture.Requests.Count);
+
+        var newEdit = new LedgerOrderViewModel(model.Baseline);
+        Assert.True(newEdit.CanSave);
+        Assert.NotNull(await newEdit.SaveAsync(fixture.Context.Api));
+        Assert.Equal(requests + 1, fixture.Requests.Count);
+    }
+
     [Fact]
     public async Task FirstDefiniteFailureDoesNotLockEditing()
     {

@@ -353,17 +353,7 @@ public sealed partial class MainWindow
     {
         if (closed || busy || sender is not LedgerChoiceView page || !ReferenceEquals(page, OrderChoices))
             return;
-        var api = connection.Api;
-        await RunAsync(async () =>
-        {
-            var list = await api.ListLedgersAsync(lifetime.Token);
-            if (!closed && ReferenceEquals(page, OrderChoices) && ReferenceEquals(api, connection.Api))
-            {
-                ledgerList = list;
-                page.Ledgers = list.Ledgers;
-                page.CanStartOrder = true;
-            }
-        });
+        await ReadLedgerChoicesAsync(page);
     }
 
     private async void LogoutFromLedgerList(object? sender, EventArgs args)

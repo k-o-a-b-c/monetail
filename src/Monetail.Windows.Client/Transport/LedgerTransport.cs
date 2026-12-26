@@ -48,6 +48,23 @@ public sealed partial class MonetailApiClient
             return ReadLedgerList(bytes);
         }, token);
 
+    public async Task<LedgerList> ReadAccountOrderRecoveryAsync(Guid? openedLedgerId, CancellationToken token = default)
+    {
+        var generation = Masters.Capture();
+        var latest = await ListLedgersAsync(token);
+        if (openedLedgerId is not Guid id)
+            Masters.Accept(generation, token);
+        else if (latest.Ledgers.FirstOrDefault(row => row.LedgerId == id) is { } opened)
+        {
+            // 同じGETで確認できた、復帰前から開いていた家計簿の権限だけを戻す。
+            generation = Masters.ConfirmPermissions(generation, id, new(opened.Role, opened.MyPersonId), token);
+            Masters.AcceptPermissionResult(generation, id, token);
+        }
+        else
+            Masters.AcceptPermissionRead(generation, id, token);
+        return latest;
+    }
+
     public Task<LedgerList> SaveLedgerOrderAsync(Guid revision, IReadOnlyList<Guid> ledgerIds, CancellationToken token = default)
     {
         var ids = ledgerIds.ToArray();

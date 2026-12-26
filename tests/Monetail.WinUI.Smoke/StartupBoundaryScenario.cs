@@ -77,7 +77,15 @@ public partial class App
                     ReferenceEquals(TransferRuntime("ledgerList"), ledgerList) && open.IsEnabled &&
                     fixture.Requests.Count == 4 && fixture.Requests[^1] == "/ledgers",
                     "一覧更新の成功応答が不正な場合は表示中の一覧・選択・順序版を保持する");
+                Check(!Find<Button>(page, "LedgerOrderButton").IsEnabled &&
+                    Equals(Find<Button>(page, "RefreshLedgerListButton").Content, "再試行") && fixture.OrderWrites.Count == 0,
+                    "取得失敗後は既存選択を閲覧できるが最新全件の確認前に並び順を保存できない");
                 fixture.WrongLedgerListMedia = false;
+                await InvokeAsync(() => Find<Button>(page, "RefreshLedgerListButton"));
+                await Wait(() => choices.Items.Count == 2 && Equals(TransferRuntime("busy"), false));
+                Check(Find<Button>(page, "LedgerOrderButton").IsEnabled && choices.SelectedIndex == -1,
+                    "明示的な再取得が成功した後だけ順序編集を再開する");
+                choices.SelectedIndex = 0;
                 await InvokeAsync(() => open);
                 await Wait(() => Visible(root, "HomePage") && Equals(TransferRuntime("busy"), false));
                 Check(fixture.Requests.Count(path => path.EndsWith("/open", StringComparison.Ordinal)) == 1 &&

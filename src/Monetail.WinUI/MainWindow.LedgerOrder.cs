@@ -33,15 +33,31 @@ public sealed partial class MainWindow
     private async Task LoadManagementLedgerListAsync(LedgerChoiceView view)
     {
         BindLedgerChoices(view, managementList: true);
+        await ReadLedgerChoicesAsync(view);
+    }
+
+    private Task ReadLedgerChoicesAsync(LedgerChoiceView view)
+    {
         var api = connection.Api;
-        await RunAsync(async () =>
+        bool Current() => !closed && authentication is null && ReferenceEquals(view, OrderChoices) && ReferenceEquals(api, connection.Api);
+        // 閲覧用の行と選択は維持する。最新の順序版を確認するまで並び順の編集は開始しない。
+        view.CanStartOrder = false;
+        return RunAsync(async () =>
         {
             var latest = await api.ListLedgersAsync(lifetime.Token);
-            if (!closed && ReferenceEquals(view, OrderChoices) && ReferenceEquals(api, connection.Api))
+            if (Current())
             {
                 ledgerList = latest;
                 view.Ledgers = latest.Ledgers;
                 view.CanStartOrder = true;
+                view.ShowRefreshRetry(false);
+            }
+        }, message =>
+        {
+            if (Current())
+            {
+                view.ShowRefreshRetry(true);
+                ShowError(message);
             }
         });
     }
@@ -61,7 +77,7 @@ public sealed partial class MainWindow
     private void BeginLedgerOrder(object? sender, EventArgs args)
     {
         if (!closed && !busy && authentication is null && sender is LedgerChoiceView { Order: null } page &&
-            ReferenceEquals(page, OrderChoices) && ledgerList is { } list)
+            ReferenceEquals(page, OrderChoices) && page.CanStartOrder && ledgerList is { } list)
             page.ShowOrder(new LedgerOrderViewModel(list), currentLedger is null);
     }
 
@@ -122,6 +138,11 @@ public sealed partial class MainWindow
     private void DiscardAccountOrder()
     {
         orderOwner = null;
+        if (OrderChoices is { } view)
+        {
+            view.ReleaseOrder();
+            view.Ledgers = [];
+        }
         ReleaseWorkspace();
         DiscardLedgerContents();
         ClearLedger();
@@ -146,7 +167,7 @@ public sealed partial class MainWindow
             ReferenceEquals(authPage, flow?.Page);
         try
         {
-            var latest = await api.ListLedgersAsync(token);
+            var latest = await api.ReadAccountOrderRecoveryAsync(currentLedger?.LedgerId, token);
             if (!Current())
                 return true;
             account = authenticated;
@@ -167,7 +188,12 @@ public sealed partial class MainWindow
                 if (currentLedger is { } current)
                 {
                     DisplayLedgerHeader(latest.Ledgers.Single(row => row.LedgerId == current.LedgerId));
-                    management?.Context.Rebind(api);
+                    if (management is { } settings)
+                    {
+                        settings.Context.Rebind(api);
+                        settings.AccountName = authenticated.DisplayName;
+                        settings.DropInaccessibleParticipants();
+                    }
                     recordHome?.Rebind(api, lifetime.Token);
                 }
                 WorkspaceHost.Visibility = Visibility.Visible;
@@ -179,7 +205,7 @@ public sealed partial class MainWindow
             if (Current())
                 ShowLogin("ログインを継続できません。並び順を保持しています。");
         }
-        catch (Exception error) when (error is ApiConnectionException or DefiniteApiResponseException)
+        catch (Exception error) when (error is ApiConnectionException or DefiniteApiResponseException or OperationCanceledException)
         {
             if (Current())
                 flow?.ShowRecoveryFailure("参加中の家計簿一覧を確認できませんでした。",

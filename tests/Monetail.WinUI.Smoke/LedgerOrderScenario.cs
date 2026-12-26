@@ -64,21 +64,28 @@ public partial class App
                 !Find<Button>(order, "MoveLedgerUp").IsEnabled && fixture.OrderWrites.Count == 1,
                 "順序保存後の断線を成功とみなさず、編集停止で明示再試行を待つ");
 
-            if (!managed)
             {
                 fixture.RejectSession = true;
                 await InvokeAsync(() => Find<Button>(order, "SaveLedgerOrder"));
                 await Wait(() => Visible(root, "LoginPage"));
                 fixture.RejectSession = false;
                 fixture.CompleteLogin = true;
+                if (managed)
+                    fixture.LedgerPermissions = ledger => ledger with { Role = LedgerRole.Admin };
                 var beforeRecovery = fixture.Requests.Count;
                 await InvokeAsync(() => Find<Button>(root, "LoginButton"));
-                await Wait(() => Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
+                await Wait(() => Visible(root, managed ? "ManagementPage" : "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
                 await fixture.CallbackTask!;
                 Check(ReferenceEquals(choices.Order, order.Model) && order.Model.IsResultUnknown && rows.SelectedIndex == 1 &&
                     fixture.Requests.Skip(beforeRecovery).Where(path => path.StartsWith("/ledgers", StringComparison.Ordinal))
                         .SequenceEqual(new[] { "/ledgers" }),
-                    "同一本人の復帰で所属確認だけ行い、要求・順序・選択を保持してPUTや開くPOSTを送らない");
+                    "同じ本人の復帰では所属確認だけ行い、要求・順序・選択を保持してPUTや開くPOSTを送らない");
+                if (managed)
+                {
+                    var settings = Find<ManagementPage>(root, "ManagementPage").ViewModel;
+                    Check(settings.PeopleEnabled && settings.CategoriesEnabled && settings.ParticipantsVisible,
+                        "管理側の復帰では開いていた家計簿の最新権限を復元し、人物・科目・参加者の入口を有効にする");
+                }
             }
 
             var beforeRetry = fixture.Requests.Count;
@@ -94,6 +101,43 @@ public partial class App
                 Equals(opened, TransferRuntime("currentLedger")) && fixture.Requests.Skip(beforeRetry).SequenceEqual(
                     new[] { "/ledgers/order", "/ledgers/order" }),
                 "保存成功時は所属一覧へ未選択で戻り、開いている家計簿を変えない");
+        }
+
+        foreach (var changeEndpoint in new[] { false, true })
+        {
+            using var fixture = new SyntheticConnection(saved: true) { ChoiceCount = 2 };
+            var root = await OpenSyntheticWindow(fixture);
+            await StartSyntheticAsync();
+            var old = Find<LedgerChoiceView>(root, "LedgerChoicePage");
+            await InvokeAsync(() => Find<Button>(old, "LedgerOrderButton"));
+            var order = (LedgerOrderView)Find<ContentControl>(old, "OrderHost").Content;
+            Find<ListView>(order, "LedgerOrderRows").SelectedIndex = 0;
+            await InvokeAsync(() => Find<Button>(order, "MoveLedgerDown"));
+            fixture.RejectSession = true;
+            await InvokeAsync(() => Find<Button>(order, "SaveLedgerOrder"));
+            await Wait(() => Visible(root, "LoginPage") && Find<Button>(root, "LoginButton").IsEnabled);
+            fixture.RejectSession = false;
+            var before = fixture.Requests.Count;
+            if (changeEndpoint)
+            {
+                fixture.Settings.Save(Monetail.Windows.Authentication.ApiEndpoint.Parse("https://other.example.test/"));
+                fixture.Tokens.Current = new("synthetic-access", "synthetic-refresh", DateTimeOffset.UtcNow.AddMinutes(10));
+                await StartSyntheticAsync(reloadSettings: true);
+            }
+            else
+            {
+                fixture.AccountId = Guid.NewGuid();
+                fixture.CompleteLogin = true;
+                await InvokeAsync(() => Find<Button>(root, "LoginButton"));
+                await Wait(() => Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
+                await fixture.CallbackTask!;
+            }
+            var current = Find<LedgerChoiceView>(root, "LedgerChoicePage");
+            Check(!ReferenceEquals(old, current) && old.Order is null && current.Order is null &&
+                fixture.Requests.Skip(before).Count(path => path == "/ledgers/open-last") == 1 &&
+                !fixture.Requests.Skip(before).Contains("/ledgers/order"),
+                changeEndpoint ? "接続先変更で旧家計簿の編集を破棄して通常の起動先へ進む"
+                    : "別本人のログインでは元の家計簿の編集を破棄して通常の起動先へ進む");
         }
     }
 }

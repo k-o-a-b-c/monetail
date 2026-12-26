@@ -8,7 +8,8 @@
     <Grid Padding="32">
         <StackPanel x:Name="ListPanel" MaxWidth="520" HorizontalAlignment="Stretch" VerticalAlignment="Center" Spacing="24">
             <TextBlock Text="家計簿を選択" Style="{ThemeResource TitleTextBlockStyle}" />
-            <Grid><Button HorizontalAlignment="Left" x:Name="AddLedgerButton" Content="追加" Click="AddLedger" AutomationProperties.AutomationId="AddLedgerButton" />
+            <Grid>
+                <Button HorizontalAlignment="Left" x:Name="AddLedgerButton" Content="追加" Click="AddLedger" AutomationProperties.AutomationId="AddLedgerButton" />
                 <Button x:Name="LedgerOrderButton" HorizontalAlignment="Right" Content="並び順変更" Click="BeginOrder" AutomationProperties.AutomationId="LedgerOrderButton" />
             </Grid>
             <ListView x:Name="LedgerChoices" DisplayMemberPath="Name" SelectionMode="Single" MaxHeight="320"

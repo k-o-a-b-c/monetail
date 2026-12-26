@@ -13,6 +13,7 @@ public sealed partial class LedgerOrderViewModel : ObservableObject
     private const string UnknownMessage = "保存結果を確認できませんでした。同じ並び順で再試行できます。";
     private LedgerList original;
     private Guid[]? pendingIds;
+    private bool capacityExceeded;
 
     public LedgerOrderViewModel(LedgerList initial)
     {
@@ -40,7 +41,7 @@ public sealed partial class LedgerOrderViewModel : ObservableObject
     public partial string? Notice { get; private set; }
 
     public bool HasNotice => Notice is not null;
-    public bool CanSave => !IsSaving;
+    public bool CanSave => !IsSaving && !capacityExceeded;
     public string SaveLabel => IsResultUnknown ? "再試行" : "保存";
     public bool HasOrderChanges => !Rows.Select(row => row.LedgerId).SequenceEqual(original.Ledgers.Select(row => row.LedgerId));
 
@@ -56,7 +57,7 @@ public sealed partial class LedgerOrderViewModel : ObservableObject
 
     private bool CanMove(int delta)
     {
-        if (IsSaving || IsResultUnknown || Selected is null)
+        if (!CanSave || IsResultUnknown || Selected is null)
             return false;
         var index = Rows.IndexOf(Selected);
         return index >= 0 && index + delta >= 0 && index + delta < Rows.Count;
@@ -85,7 +86,7 @@ public sealed partial class LedgerOrderViewModel : ObservableObject
 
     public async Task<LedgerList?> SaveAsync(MonetailApiClient api, CancellationToken token = default)
     {
-        if (IsSaving)
+        if (!CanSave)
             return null;
         token.ThrowIfCancellationRequested();
         IsSaving = true;
@@ -107,11 +108,13 @@ public sealed partial class LedgerOrderViewModel : ObservableObject
         catch (LedgerRequestException error)
         {
             token.ThrowIfCancellationRequested();
+            // 全件のUUIDが必須のため、並べ替えだけでは容量を減らせない。
+            capacityExceeded = error.StatusCode == HttpStatusCode.RequestEntityTooLarge;
             var reason = error.StatusCode switch
             {
                 HttpStatusCode.TooManyRequests => "操作回数の上限に達しました。しばらく待って再試行してください。",
                 HttpStatusCode.ServiceUnavailable => ManagementContext.StoreUnavailable,
-                HttpStatusCode.RequestEntityTooLarge => "送信するデータのサイズが上限を超えています。",
+                HttpStatusCode.RequestEntityTooLarge => "送信データ量が上限を超えています。一覧に戻り、対象件数が減った後で並び順を変更してください。",
                 HttpStatusCode.UnsupportedMediaType => "サーバーが送信形式に対応していません。",
                 _ => "並び順を保存できませんでした。内容を確認してください。"
             };
@@ -163,7 +166,8 @@ public sealed partial class LedgerOrderViewModel : ObservableObject
         var selectedId = Selected?.LedgerId;
         var rows = Rows.Select(row => byId.GetValueOrDefault(row.LedgerId, row)).ToArray();
         ReplaceRows(rows, selectedId);
-        Notice = IsResultUnknown ? UnknownMessage : "未保存の並び順を復元しました。";
+        if (!capacityExceeded)
+            Notice = IsResultUnknown ? UnknownMessage : "未保存の並び順を復元しました。";
     }
 
     private void ReplaceRows(IReadOnlyList<LedgerInfo> rows, Guid? selectedId)

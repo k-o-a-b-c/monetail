@@ -24,7 +24,8 @@ public sealed partial class LedgerChoiceView : Page
 
     public LedgerOrderViewModel? Order => (OrderHost.Content as LedgerOrderView)?.Model;
     public Guid? SelectedId => (LedgerChoices.SelectedItem as LedgerInfo)?.LedgerId;
-    public bool CanStartOrder { set => LedgerOrderButton.IsEnabled = value; }
+    public bool CanStartOrder { get => LedgerOrderButton.IsEnabled; set => LedgerOrderButton.IsEnabled = value; }
+    public void ShowRefreshRetry(bool failed) => RefreshLedgerListButton.Content = failed ? "再試行" : "一覧を更新";
     public event EventHandler? OrderRequested;
     public event EventHandler? SaveOrderRequested;
     public event EventHandler? CancelOrderRequested;
@@ -43,11 +44,16 @@ public sealed partial class LedgerChoiceView : Page
         OrderHost.Visibility = Visibility.Visible;
     }
 
-    public void EndOrder(LedgerList list, Guid? selectedId = null)
+    public void ReleaseOrder()
     {
         OrderHost.Content = null;
         OrderHost.Visibility = Visibility.Collapsed;
         ListPanel.Visibility = Visibility.Visible;
+    }
+
+    public void EndOrder(LedgerList list, Guid? selectedId = null)
+    {
+        ReleaseOrder();
         Ledgers = list.Ledgers;
         LedgerChoices.SelectedItem = list.Ledgers.FirstOrDefault(row => row.LedgerId == selectedId);
     }

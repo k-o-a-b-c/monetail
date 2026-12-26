@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -9,6 +10,70 @@ namespace Monetail.Windows.Client.Tests;
 
 public sealed partial class LedgerClientTests
 {
+    [Theory]
+    [InlineData(LedgerRole.Admin)]
+    [InlineData(LedgerRole.Viewer)]
+    public async Task RecoveryUsesOnlyTheOpenedMembershipFromTheSameList(LedgerRole role)
+    {
+        var opened = First with { Role = role, MyPersonId = Guid.NewGuid() };
+        using var fixture = new Fixture(_ => Json(new LedgerList([Second, opened], OrderRevision)));
+        Assert.Null(fixture.Api.LedgerPermissions(opened.LedgerId));
+
+        var latest = await fixture.Api.ReadAccountOrderRecoveryAsync(opened.LedgerId);
+
+        Assert.Equal([Second, opened], latest.Ledgers);
+        Assert.Equal(new PeoplePermissions(role, opened.MyPersonId), fixture.Api.LedgerPermissions(opened.LedgerId));
+        Assert.Equal(role == LedgerRole.Admin, fixture.Api.AdminAccessVersion(opened.LedgerId).HasValue);
+        Assert.Null(fixture.Api.LedgerPermissions(Second.LedgerId));
+        Assert.Equal((HttpMethod.Get, "/ledgers"), Assert.Single(fixture.Requests));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RecoveryDoesNotActivateAnotherLedgerWhenNoOpenedMembershipIsAvailable(bool previouslyOpened)
+    {
+        using var fixture = new Fixture(_ => Json(new LedgerList([Second], OrderRevision)));
+
+        var latest = await fixture.Api.ReadAccountOrderRecoveryAsync(previouslyOpened ? First.LedgerId : null);
+
+        Assert.Equal(Second, Assert.Single(latest.Ledgers));
+        Assert.Null(fixture.Api.LedgerPermissions(First.LedgerId));
+        Assert.Null(fixture.Api.LedgerPermissions(Second.LedgerId));
+        Assert.Equal((HttpMethod.Get, "/ledgers"), Assert.Single(fixture.Requests));
+    }
+
+    [Theory]
+    [InlineData("login")]
+    [InlineData("switch")]
+    [InlineData("update-permission")]
+    public async Task LateOrderRecoveryCannotRestoreStalePermissions(string change)
+    {
+        var response = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var fixture = new Fixture(_ => response.Task);
+        var stale = First with { Role = LedgerRole.Admin };
+        var cache = fixture.Api.Masters;
+        var pending = fixture.Api.ReadAccountOrderRecoveryAsync(stale.LedgerId);
+        Assert.Equal((HttpMethod.Get, "/ledgers"), Assert.Single(fixture.Requests));
+        if (change == "login")
+            cache.Clear();
+        else
+            cache.Activate(cache.Capture(), change == "switch" ? Second : First, default);
+        response.SetResult(Json(new LedgerList([stale, Second], OrderRevision)));
+
+        if (change == "login")
+            await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => pending);
+        else
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+
+        Assert.Null(fixture.Api.AdminAccessVersion(stale.LedgerId));
+        Assert.Equal(change == "update-permission" ? new PeoplePermissions(First.Role, First.MyPersonId) : null,
+            fixture.Api.LedgerPermissions(First.LedgerId));
+        Assert.Equal(change == "switch" ? new PeoplePermissions(Second.Role, Second.MyPersonId) : null,
+            fixture.Api.LedgerPermissions(Second.LedgerId));
+        Assert.Single(fixture.Requests);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
