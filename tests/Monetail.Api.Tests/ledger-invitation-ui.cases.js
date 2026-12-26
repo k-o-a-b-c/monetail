@@ -792,3 +792,112 @@ test('旧acceptが本文待ちの間に新リンクへ移ると読取を中断�
  assert.equal(p.el('accept').disabled,false);
  assert.equal(requestUrls(p).filter(x=>x===acceptPath).length,1);
 });
+
+for(const target of [mePath,csrfPath])for(const phase of ['headers','body'])for(const pending of [false,true])
+test('参加直前の認証要求の期限は送信前の記録を維持:'+target+'/'+phase+'/復旧='+pending,async()=>{
+ const {signals,armed}=deadlines();
+ let block=false,deadline,requestSignal,reading=false,cancelled=false;
+ const p=await page({signals,pending,hash:pending?'':'#token='+token,checkReplies:[confirmed404],
+  intercept:(url,{signal})=>{
+   if(!block||url!==target)return;
+   block=false;deadline=armed.at(-1);requestSignal=signal;
+   if(phase==='headers')return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}));
+   return new Response(new ReadableStream({
+    pull(){reading=true;},cancel(){cancelled=true;}
+   },{highWaterMark:0}),{headers:{'Content-Type':'application/json'}});
+  }});
+ block=true;
+ const work=p.click(pending?'check':'accept');
+ await flush();
+ assert.ok(deadline&&requestSignal&&!requestSignal.aborted);
+ assert.equal(armed.at(-1),deadline);
+ assert.equal(reading,phase==='body');
+ assert.deepEqual(saved(p),pending?currentPending:{token});
+ const calls=requestUrls(p);
+ assert.equal(calls.includes(acceptPath),false);
+ deadline.abort(new DOMException('deadline','TimeoutError'));
+ await work;
+ assert.equal(requestSignal.aborted,true);
+ assert.equal(cancelled,phase==='body');
+ assert.deepEqual(saved(p),pending?currentPending:{token});
+ assert.deepEqual(requestUrls(p),calls);
+ assert.deepEqual(p.moves,[]);
+ const retry=pending?'check':target===mePath?'preview':'accept';
+ assert.equal(p.el(retry).hidden,false);
+ assert.equal(p.el(retry).disabled,false);
+ await p.click(retry);
+ if(retry==='preview'){
+  assert.equal(requestUrls(p).includes(acceptPath),false);
+  await p.click('accept');
+ }
+ // 本人確認の段階で停止した復旧では、改めて確認した404に対してのみ参加要求を送る。
+ const after=requestUrls(p).slice(calls.length);
+ if(pending)assert.deepEqual(after,target===mePath?[mePath,'/ledgers/'+ledger,mePath,csrfPath,acceptPath]:[mePath,'/ledgers/'+ledger]);
+ else assert.equal(after.filter(url=>url===acceptPath).length,1);
+ assert.equal(p.storage.size,0);
+});
+
+for(const target of [mePath,csrfPath])for(const timeout of [false,true])
+test('認証401は本文終端を待ってログインへ、途中の期限なら元の結果不明を保持:'+target+'/'+timeout,async()=>{
+ const {signals,armed}=deadlines();
+ let block=false,body;
+ const p=await page({signals,pending:true,hash:'',checkReplies:[confirmed404],intercept:url=>{
+  if(!block||url!==target)return;
+  block=false;
+  return new Response(new ReadableStream({start(stream){body=stream;stream.enqueue(Buffer.from('denied'));}}),{status:401});
+ }});
+ block=true;
+ const work=p.click('check');
+ await flush();
+ assert.ok(body);
+ assert.deepEqual(p.moves,[]);
+ if(timeout)armed.at(-1).abort(new DOMException('deadline','TimeoutError'));else body.close();
+ await work;
+ if(timeout){assert.deepEqual(p.moves,[]);assert.equal(p.el('check').hidden,false);}
+ else expectLogin(p);
+ assert.deepEqual(saved(p),currentPending);
+ assert.equal(requestUrls(p).includes(acceptPath),false);
+});
+
+test('本人・CSRF・業務要求の期限は互いに独立し、業務のサイズ・符号化制限は認証に波及しない',async()=>{
+ const {signals,armed}=deadlines(),timers=[];
+ const p=await page({signals,intercept:(url,{signal})=>{
+  const timer=armed.at(-1);
+  assert.ok(timer&&!timers.includes(timer));
+  timers.at(-1)?.abort();
+  assert.equal(signal.aborted,false);
+  timers.push(timer);
+  if(url!==mePath&&url!==csrfPath)return;
+  const json=JSON.stringify(url===mePath?identity:{token:'csrf'});
+  return new Response(json,{headers:{'Content-Type':'application/json','Content-Encoding':'gzip','Content-Length':String(bodyLimit+1)}});
+ }});
+ await p.click('accept');
+ assert.deepEqual(requestUrls(p),[mePath,csrfPath,previewPath,mePath,csrfPath,acceptPath]);
+ assert.equal(timers.length,6);
+ assert.equal(p.storage.size,0);
+});
+
+for(const target of [mePath,csrfPath])test('新リンク後の旧認証要求・旧期限は新しい参加操作を変更しない:'+target,async()=>{
+ const {signals,armed}=deadlines(),late=pause();
+ let block=false,oldDeadline,oldSignal;
+ const p=await page({signals,intercept:(url,{signal})=>{
+  if(block&&url===target){block=false;oldDeadline=armed.at(-1);oldSignal=signal;return late.promise;}
+ }});
+ block=true;
+ const work=p.click('accept');
+ await flush();
+ assert.ok(oldDeadline&&oldSignal&&!oldSignal.aborted);
+ await p.link('#token='+nextToken);
+ assert.equal(oldSignal.aborted,true);
+ const calls=requestUrls(p),message=p.el('message').textContent;
+ oldDeadline.abort();
+ late.resolve(new Response(null,{status:401}));
+ await work;
+ assert.deepEqual(p.moves,[]);
+ assert.deepEqual(requestUrls(p),calls);
+ assert.equal(calls.includes(acceptPath),false);
+ assert.deepEqual(saved(p),{token:nextToken});
+ assert.equal(p.el('message').textContent,message);
+ assert.equal(p.el('accept').hidden,false);
+ assert.equal(p.el('accept').disabled,false);
+});

@@ -17,9 +17,10 @@ const unavailableMessages = {
     invitation_revoked: "無効な招待です。",
     invitation_expired: "招待の期限が切れています。"
 };
-// DEC-398。制限は業務APIの1要求ごとに、応答ヘッダーだけでなく本文の読取完了まで適用する。
-async function fetchBusiness(path, options) {
-    const limit = 16 * 1024 * 1024;
+// DEC-398・555。期限は実際の1要求ごとに設け、本文の読取完了まで維持する。
+async function fetchInvitation(path, options) {
+    const auth = path === "/auth/me" || path === "/auth/csrf";
+    const limit = auth ? Infinity : 16 * 1024 * 1024;
     const signal = AbortSignal.any([options.signal, AbortSignal.timeout(10_000)]);
     const response = await fetch(path, { ...options, signal });
     const reader = response.body?.getReader();
@@ -30,14 +31,16 @@ async function fetchBusiness(path, options) {
         // Cookie経路は非圧縮。Fetchが公開しない展開前のバイト数は推定しない。
         const encoding = response.headers.get("Content-Encoding");
         const length = response.headers.get("Content-Length");
-        if ((encoding !== null && encoding.trim().toLowerCase() !== "identity") ||
-            (length !== null && /^\d+$/.test(length) && Number(length) > limit)) throw new Error();
+        if (!auth && ((encoding !== null && encoding.trim().toLowerCase() !== "identity") ||
+            (length !== null && /^\d+$/.test(length) && Number(length) > limit))) throw new Error();
 
         let bytes = new Uint8Array(0), size = 0;
         while (reader) {
             const { done, value } = await reader.read();
             signal.throwIfAborted();
             if (done) break;
+            // 認証エラーは本文終端を確認してからHTTP状態を渡す。不要な本文は保持しない。
+            if (auth && response.status !== 200) continue;
             if (value.byteLength > limit - size) throw new Error();
             const end = size + value.byteLength;
             if (end > bytes.length) {
@@ -48,7 +51,7 @@ async function fetchBusiness(path, options) {
             bytes.set(value, size);
             size = end;
         }
-        // 後続のJSON・境界エラー識別には、読取が完了した上限内の本文だけを渡す。
+        // 後続のJSON・境界エラー識別には読取が完了した応答だけを渡す。
         return new Response(size ? bytes.subarray(0, size) : null, { status: response.status, headers: response.headers });
     } catch (error) {
         cancel();
@@ -178,7 +181,7 @@ function redirectLogin() {
 
 async function identify(signal) {
     let user;
-    try { user = await window.AuthPasskeys.readCurrentAccount(signal, readSuccess); }
+    try { user = await window.AuthPasskeys.readCurrentAccount(signal, readSuccess, fetchInvitation); }
     catch (error) {
         signal.throwIfAborted();
         viewer = preview = null;
@@ -195,7 +198,7 @@ async function identify(signal) {
 
 async function previewForViewer(signal) {
     const response = await window.AuthPasskeys.sendWithCsrf("/ledger-invitations/preview",
-        { token: state.token }, "POST", undefined, { signal, readSuccess, sendRequest: fetchBusiness });
+        { token: state.token }, "POST", undefined, { signal, readSuccess, sendRequest: fetchInvitation });
     signal.throwIfAborted();
     if (response.status === 401) { redirectLogin(); return; }
     const code = await unavailable(response);
@@ -268,7 +271,7 @@ async function acceptRequest(signal, recovering) {
     let response;
     try {
         response = await window.AuthPasskeys.sendWithCsrf("/ledger-invitations/accept", { token: state.token },
-            "POST", undefined, { signal, readSuccess, sendRequest: fetchBusiness, beforeSend() {
+            "POST", undefined, { signal, readSuccess, sendRequest: fetchInvitation, beforeSend() {
                 signal.throwIfAborted();
                 if (!recovering) {
                     // CSRF取得後、実際のaccept送信直前にだけ記録する。記録不能なら送信しない。
@@ -332,7 +335,7 @@ async function accept(signal) {
 async function membership(signal) {
     if (!await identify(signal)) return;
     signal.throwIfAborted();
-    const response = await fetchBusiness("/ledgers/" + encodeURIComponent(canonicalUuid(state.pending.ledgerId)),
+    const response = await fetchInvitation("/ledgers/" + encodeURIComponent(canonicalUuid(state.pending.ledgerId)),
         { credentials: "same-origin", cache: "no-store", signal });
     signal.throwIfAborted();
     if (response.status === 401) { redirectLogin(); return; }

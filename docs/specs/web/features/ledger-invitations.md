@@ -36,6 +36,8 @@
 
 ## エラー・復旧
 
+この招待画面から行う本人確認（`/auth/me`）とCSRF取得（`/auth/csrf`）には、成功・失敗を問わず各要求の送信から本文受信完了まで10秒の期限を設ける（DEC-555）。業務API固有の受信サイズ・圧縮制限はこの2要求に適用せず、他の認証画面の通信も変更しない。
+
 通信失敗時は[業務APIの共通再送契約](../../api/common/retries.md#clientの再送通信失敗)に従い、参照・書込を自動再試行しない。参加は明示操作でのみ行う。失敗確定・結果不明の判定は[共通エラー](../common/errors.md#書込完了要求の結果不明)に従う。初回の参加操作と、以前の参加結果が不明な状態での復旧を区別する。
 
 招待利用不能の確定には[招待APIの失敗応答](../../api/features/invitations.md#6-競合失敗応答)に適合する `invitation_invalid`・`invitation_used`・`invitation_revoked`・`invitation_expired` を用いる。HTTP状態だけで利用不能と判定しない。

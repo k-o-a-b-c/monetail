@@ -40,7 +40,7 @@ function normalizeSavedText(value) {
 // 匿名・ログイン後の本人に対応するCSRFトークンを、その操作直前に取得する。
 async function sendWithCsrf(path, body, method = "POST", idempotencyKey, { signal, beforeSend, readSuccess, sendRequest = fetch } = {}) {
     signal?.throwIfAborted();
-    const csrfResponse = await fetch("/auth/csrf", { credentials: "same-origin", cache: "no-store", signal });
+    const csrfResponse = await sendRequest("/auth/csrf", { credentials: "same-origin", cache: "no-store", signal });
     const token = csrfResponse.status === 200
         ? (await (readSuccess ? readSuccess(csrfResponse) : csrfResponse.json()).catch(() => null))?.token
         : null;
@@ -142,9 +142,9 @@ function isAuthUserId(value) {
     return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
 }
 
-async function readCurrentAccount(signal, readSuccess) {
+async function readCurrentAccount(signal, readSuccess, sendRequest = fetch) {
     signal?.throwIfAborted();
-    const response = await fetch("/auth/me", { credentials: "same-origin", cache: "no-store", signal });
+    const response = await sendRequest("/auth/me", { credentials: "same-origin", cache: "no-store", signal });
     const failure = new Error("ログイン状態を確認できません。時間をおいてやり直してください。");
     if (response.status !== 200) throw Object.assign(failure, { status: response.status });
 
