@@ -264,8 +264,11 @@ public sealed class ManagementFeatureViewModelTests
         Assert.Null(model.InvitationDraft);
     }
 
-    [Fact]
-    public async Task ReplacementReplayPreservesTargetAndKeyWithoutRetainingOrReopeningUrl()
+    [Theory]
+    [InlineData("empty-503")]
+    [InlineData("empty-500")]
+    [InlineData("problem-500")]
+    public async Task ReplacementReplayPreservesTargetAndKeyWithoutRetainingOrReopeningUrl(string firstFailure)
     {
         var issuedAt = DateTimeOffset.UnixEpoch;
         var old = new LedgerInvitationInfo(Guid.NewGuid(), issuedAt, issuedAt.AddDays(7));
@@ -273,8 +276,18 @@ public sealed class ManagementFeatureViewModelTests
         var writes = 0;
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
             ? Json(new LedgerInvitationsInfo([old]))
-            : ++writes == 1 ? new(HttpStatusCode.ServiceUnavailable) :
-                Json(new { next.InvitationId, url = (string?)null, invitations = new[] { next } }));
+            : ++writes switch
+            {
+                1 when firstFailure == "empty-503" => new(HttpStatusCode.ServiceUnavailable),
+                1 when firstFailure == "problem-500" => new(HttpStatusCode.InternalServerError)
+                {
+                    Content = JsonContent.Create(new { type = "about:blank", title = "Internal Server Error", status = 500 },
+                        mediaType: new("application/problem+json"))
+                },
+                1 => new(HttpStatusCode.InternalServerError),
+                2 => StoreUnavailable(),
+                _ => Json(new { next.InvitationId, url = (string?)null, invitations = new[] { next } })
+            });
         using var model = new ParticipantsManagementViewModel(fixture.Context);
         model.IssuedUrlRequested += (_, _) => throw new InvalidOperationException("200再送成功でURLを表示してはいけません。");
         await model.OpenInvitationsCommand.ExecuteAsync(null);
@@ -292,9 +305,19 @@ public sealed class ManagementFeatureViewModelTests
 
         await model.IssueCommand.ExecuteAsync(null);
         Assert.Equal(2, writes);
-        Assert.Equal(fixture.Requests[1].Key, fixture.Requests[2].Key);
-        Assert.Equal(fixture.Requests[1].Body, fixture.Requests[2].Body);
-        using var body = System.Text.Json.JsonDocument.Parse(fixture.Requests[2].Body!);
+        Assert.Same(draft, model.InvitationDraft);
+        Assert.Contains("元の要求を保持", model.InvitationNotice);
+        Assert.Equal(old, Assert.Single(model.InvitationRows).Invitation);
+        Assert.Equal("再試行", model.IssueText);
+        Assert.Equal(3, fixture.Requests.Count);
+
+        await model.IssueCommand.ExecuteAsync(null);
+        Assert.Equal(3, writes);
+        Assert.Equal(4, fixture.Requests.Count);
+        Assert.All(fixture.Requests.Skip(1), request => Assert.Equal(fixture.Requests[1], request));
+        Assert.Equal($"\"{draft.RequestId:D}\"", fixture.Requests[1].Key);
+        Assert.Equal(0, fixture.PermissionReads);
+        using var body = System.Text.Json.JsonDocument.Parse(fixture.Requests[1].Body!);
         Assert.Equal(old.InvitationId, body.RootElement.GetProperty("replaceInvitationId").GetGuid());
         Assert.Null(model.InvitationDraft);
         Assert.Null(model.SelectedInvitation);

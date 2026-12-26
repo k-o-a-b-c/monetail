@@ -142,7 +142,7 @@ GETは共有参照枠、書込は共有書込枠を使用する。
 | 404 | `not_found` | 家計簿不存在・未参加、対象振替の不在（他家計簿を含む） | 省略 |
 | 409 | `revision_conflict` | 更新版不一致 | 省略 |
 | 422 | `request_conflict` | 要求IDの不一致再使用 | 省略 |
-| 503 | `store_unavailable` | 保存先障害等 | （キーなし） |
+| 503 | `store_unavailable` | [一時的な保存先競合](../common/errors.md#業務エラー本文) | （キーなし） |
 
 内部例外・DBの詳細を応答に公開しない。同一支払方法の指定は `invalid_input`（`errors` のキーは `toPaymentMethodId`）。支払方法または所有人物の期間不整合は該当する `fromPaymentMethodId` または `toPaymentMethodId` を返す。
 

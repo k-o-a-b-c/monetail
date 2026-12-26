@@ -58,7 +58,7 @@ public sealed partial class TransferAutofillApiTests
     [InlineData("history", "member", 404)] [InlineData("source", "member", 404)]
     [InlineData("history", "expire", 401)] [InlineData("source", "expire", 401)]
     [InlineData("history", "session", 401)] [InlineData("source", "session", 401)]
-    [InlineData("history", "store", 503)]
+    [InlineData("history", "store", 500)]
     public async Task TransferAutofillRechecksContextDiscardsOldPairsAndNeverResearches(string phase, string change, int status)
     {
         await using var f = await RecordApiFixture.Create(); var own = await OwnTransferPayment(f); var initialRole = change is "viewer" or "editor" or "member" or "expire" or "session" or "store" ? "Admin" : "Editor";

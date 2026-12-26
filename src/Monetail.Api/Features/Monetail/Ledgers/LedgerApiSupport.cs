@@ -3,6 +3,8 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Unicode;
 using Monetail.Api.Http;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;
@@ -65,10 +67,16 @@ public sealed class LedgerApiFilter(ILogger<LedgerApiFilter> logger) : IEndpoint
                 statusCode: StatusCodes.Status401Unauthorized);
         }
         catch (BadHttpRequestException error) { return Results.StatusCode(error.StatusCode); }
-        catch (Exception error) when (error is DbUpdateException or SqliteException or InvalidOperationException)
+        catch (Exception error) when (error is not (OperationCanceledException or AntiforgeryValidationException) &&
+            !invocation.HttpContext.Response.HasStarted)
         {
-            logger.LogWarning("家計簿の保存処理に失敗しました。エラー種類={ErrorType}", error.GetType().Name);
-            return BusinessErrors.StoreUnavailable();
+            // SQLiteの主結果コードがBUSY・LOCKEDの場合だけ一時的な保存先障害とする。
+            var sqlite = error is DbUpdateException update ? update.InnerException as SqliteException : error as SqliteException;
+            var temporary = sqlite?.SqliteErrorCode is 5 or 6;
+            var status = temporary ? StatusCodes.Status503ServiceUnavailable : StatusCodes.Status500InternalServerError;
+            logger.Log(temporary ? LogLevel.Warning : LogLevel.Error,
+                "業務処理に失敗しました。状態={Status} エラー種類={ErrorType}", status, error.GetType().Name);
+            return temporary ? BusinessErrors.StoreUnavailable() : BusinessErrors.InternalError();
         }
     }
 }
@@ -107,6 +115,10 @@ internal static class BusinessErrors
     internal static IResult StoreUnavailable() =>
         Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, type: TypePrefix + "store_unavailable",
             title: "保存先を利用できません。", detail: "保存先を利用できません。時間をおいてやり直してください。");
+
+    internal static IResult InternalError() =>
+        Results.Problem(statusCode: StatusCodes.Status500InternalServerError, type: "about:blank",
+            title: ReasonPhrases.GetReasonPhrase(StatusCodes.Status500InternalServerError), detail: "処理を完了できませんでした。");
 
     internal static IResult RevisionConflict(LedgerApiFault error) =>
         Results.Problem(statusCode: StatusCodes.Status409Conflict, type: TypePrefix + error.Code,

@@ -64,8 +64,8 @@ public sealed partial class LedgerAccountStateTests
         app.Database.Execute("CREATE TRIGGER fail_order_initialization BEFORE INSERT ON ledger_account_state BEGIN SELECT RAISE(ABORT,'synthetic-order-initialization'); END");
         var before = app.Database.Snapshot();
         using var failed = await SaveLedgerOrderAsync(client, Guid.NewGuid(), []);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
-        StoreProblemAssertions.AssertBody(await failed.Content.ReadFromJsonAsync<JsonElement>());
+        Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
+        StoreProblemAssertions.AssertInternalError(await failed.Content.ReadFromJsonAsync<JsonElement>());
         Assert.Equal(before, app.Database.Snapshot());
         Assert.DoesNotContain("synthetic-order-initialization", await failed.Content.ReadAsStringAsync());
         app.Database.Execute("DROP TRIGGER fail_order_initialization");
@@ -239,8 +239,8 @@ public sealed partial class LedgerAccountStateTests
         app.Database.Execute($"CREATE TRIGGER fail_order BEFORE UPDATE OF {column} ON {table} BEGIN SELECT RAISE(ABORT,'synthetic-order-error'); END");
         var before = app.Database.Snapshot();
         using var failed = await SaveLedgerOrderAsync(client, original.OrderRevision, [second.LedgerId, first.LedgerId]);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
-        StoreProblemAssertions.AssertBody(await failed.Content.ReadFromJsonAsync<JsonElement>());
+        Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
+        StoreProblemAssertions.AssertInternalError(await failed.Content.ReadFromJsonAsync<JsonElement>());
         Assert.DoesNotContain("synthetic-order-error", await failed.Content.ReadAsStringAsync());
         Assert.Equal(before, app.Database.Snapshot());
         app.Database.Execute("DROP TRIGGER fail_order");

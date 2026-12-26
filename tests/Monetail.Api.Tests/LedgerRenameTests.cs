@@ -315,8 +315,8 @@ public sealed partial class LedgerAccountStateTests
         var before = app.Database.Snapshot();
         var input = new { revision = original.Revision, name = "B" };
         using var failed = await RenameLedgerAsync(client, original.LedgerId, input);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
-        StoreProblemAssertions.AssertBody(await failed.Content.ReadFromJsonAsync<JsonElement>());
+        Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
+        StoreProblemAssertions.AssertInternalError(await failed.Content.ReadFromJsonAsync<JsonElement>());
         Assert.DoesNotContain("synthetic-rename-error", await failed.Content.ReadAsStringAsync());
         Assert.Equal(before, app.Database.Snapshot());
         app.Database.Execute("DROP TRIGGER fail_rename");

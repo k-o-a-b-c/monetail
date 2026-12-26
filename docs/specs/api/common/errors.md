@@ -25,7 +25,12 @@
 | `field` | 文字列（条件付き） | `invalid_input` 以外の問題種別で個別契約が特定する対象項目。該当しない場合は省略 |
 | `latest` | オブジェクトまたは`null`（条件付き） | 更新版競合では必須。形・null条件は個別契約に従う。それ以外では省略 |
 
-保存先障害の503 `store_unavailable` も同じ標準形式とし、`field`・`latest` は省略する。ClientはRFC 9457 §3.2および[Clientの応答検証](validation.md#clientの応答検証)に従う。認証独自エラーは[認証共通契約](../auth/security.md#検証順序とエラー応答)に従う。
+業務処理中の保存先・内部障害は次のように区別する。個別契約に該当すると確認した入力不備・競合等は、これらの障害に置き換えない。
+
+- 503 `store_unavailable`：SQLiteが一時的なロック競合（`SQLITE_BUSY`・`SQLITE_LOCKED`）を返した場合に限る。
+- 500：それ以外の保存先障害（例：読取専用・破損・必要なテーブルの欠落）、データ不整合や予期しない内部例外。業務APIが生成する応答は一般的なProblem Details（`type: "about:blank"`・`title: "Internal Server Error"`・`status: 500`）とする。`detail` で内部情報を公開せず、書込の成否も断定しない。独自の問題種別は設けない。HTTP境界・プロキシ等の500には本文を要求しない。
+
+どちらにも `errors`・`field`・`latest` や権限情報を含めず、`Retry-After` は付与しない。ClientはRFC 9457 §3.2および[Clientの応答検証](validation.md#clientの応答検証)に従う。認証独自エラーは[認証共通契約](../auth/security.md#検証順序とエラー応答)に従う。
 
 受付前の認証・認証ストア障害・クロスオリジンCSRF保護・CSRFトークン検証・本文上限・回数制限等の拒否、およびルーティング段階のエラーは[共通HTTP境界](http.md)に従い、上記の業務エラー本文を一律には要求しない。要求Content-Typeの欠落・未対応のメディアタイプによる415も上記の業務エラー本文を一律には要求しない。[JSON・クエリ](validation.md#jsonクエリ)に従う。要求圧縮の拒否は[HTTP本文の圧縮](http.md#http本文の圧縮)に従う。JSON業務エラー応答のContent-Type・文字コードは[JSON・クエリ](validation.md#jsonクエリ)に従う。Clientでの業務エラー本文の識別・不正応答の処理は[共通再送](retries.md#clientの再送通信失敗)に従う。内部例外・DBの詳細を公開しない。
 
@@ -56,7 +61,7 @@
 | 409 | <a name="duplicate_name"></a>`duplicate_name` | 人物・科目・支払方法の個別契約で定める同名登録・更新 |
 | 409 | <a name="referenced"></a>`referenced` | 家計簿・人物・科目・支払方法の削除を妨げる業務記録・参照が残る |
 | 409 | <a name="period_conflict"></a>`period_conflict` | 人物・科目・支払方法の期間変更により、期間検証対象の既存記録が有効期間外となる |
-| 503 | <a name="store_unavailable"></a>`store_unavailable` | 業務処理の保存先障害等 |
+| 503 | <a name="store_unavailable"></a>`store_unavailable` | 上記の一時的な保存先競合 |
 
 共通コードの意味を対象の種類によって分けない。同一のHTTP状態でも異なる意味のコードは統合しない。機能固有のコードは機能別APIで定義する。Clientは呼出先・操作・HTTP状態と、Problem Detailsの `type`・`status`・`errors`・`field`・`latest` の共通／個別契約に従って処理し、`title`・`detail` の文言には依存しない。操作に定義されていないtype、HTTP状態とtype／statusの不一致、必須キーの欠落、既知項目の許容されない型・null・項目構成等は正常な業務エラーとして採用せず、[Clientの再送・通信失敗](retries.md#clientの再送通信失敗)に従う。認証・回数制限・圧縮等のHTTP境界エラーは[共通HTTP境界](http.md)に従い、業務エラーコードを新設しない。
 

@@ -134,7 +134,7 @@ GETと2つの開くPOSTは共有参照枠、作成POST・PATCH・DELETE・並び
 | 422 | `request_conflict` | 成功記録のある要求IDの再利用で第7節の同一性条件を満たさない | 省略 |
 | 409 | `revision_conflict` | 更新版の不一致 | 省略 |
 | 409 | `referenced` | 業務記録が残る家計簿の削除 | 省略 |
-| 503 | `store_unavailable` | 業務処理の保存先障害等 | （キーなし） |
+| 503 | `store_unavailable` | [一時的な保存先競合](../common/errors.md#業務エラー本文) | （キーなし） |
 
 参照制約による削除拒否と保存先障害を区別し、家計簿の不存在と未参加を区別する情報、内部例外・DBの詳細を応答に公開しない。
 

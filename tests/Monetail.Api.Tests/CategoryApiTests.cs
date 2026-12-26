@@ -394,8 +394,8 @@ public sealed partial class CategoryApiTests
             _ => "CREATE TRIGGER fail BEFORE UPDATE OF category_order_revision ON ledgers BEGIN SELECT RAISE(ABORT,'synthetic'); END"
         });
         var before = f.Snapshot();
-        var result = await f.Call("POST", CreateInput(), 503);
-        StoreProblemAssertions.AssertBody(result);
+        var result = await f.Call("POST", CreateInput(), 500);
+        StoreProblemAssertions.AssertInternalError(result);
         Assert.Equal(before, f.Snapshot());
     }
 
@@ -409,9 +409,9 @@ public sealed partial class CategoryApiTests
             $"CREATE TRIGGER fail BEFORE {(method == "PATCH" ? "UPDATE" : "DELETE")} ON ledger_categories BEGIN SELECT RAISE({(kind == "ignore" ? "IGNORE" : "ABORT,'synthetic'")}); END");
         var before = f.Snapshot();
         var storeFailure = kind != "ignore";
-        var error = await f.Call(method, method == "PATCH" ? new { revision = Revision(row), name = "変更" } : new { revision = Revision(row) }, storeFailure ? 503 : 409, Path(row));
+        var error = await f.Call(method, method == "PATCH" ? new { revision = Revision(row), name = "変更" } : new { revision = Revision(row) }, storeFailure ? 500 : 409, Path(row));
         if (storeFailure)
-            StoreProblemAssertions.AssertBody(error);
+            StoreProblemAssertions.AssertInternalError(error);
         else
             RecordRevisionAssertions.Check(error);
         Assert.Equal(before, f.Snapshot());

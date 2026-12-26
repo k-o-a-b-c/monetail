@@ -1115,7 +1115,7 @@ public sealed class LedgerManagementTests
         var body = new { requestId = Guid.NewGuid(), replaceInvitationId = original.GetProperty("invitationId").GetGuid() };
         app.Database.Execute($"CREATE TRIGGER fail_replace BEFORE {operation} ON {table} BEGIN SELECT RAISE(ABORT,'synthetic-replacement'); END");
         var before = app.Database.Snapshot();
-        StoreProblemAssertions.AssertBody(await Call(owner, "POST", route, body, HttpStatusCode.ServiceUnavailable));
+        StoreProblemAssertions.AssertInternalError(await Call(owner, "POST", route, body, HttpStatusCode.InternalServerError));
         Assert.Equal(before, app.Database.Snapshot());
         var preview = await Call(owner, "POST", "/ledger-invitations/preview", new { token = InviteToken(original) });
         Assert.Equal("already_member", preview.GetProperty("status").GetString());
@@ -1311,8 +1311,8 @@ public sealed class LedgerManagementTests
         var operation = table == "ledger_invitations" ? "UPDATE" : "INSERT";
         app.Database.Execute($"CREATE TRIGGER fail_join BEFORE {operation} ON {table} BEGIN SELECT RAISE(ABORT,'synthetic-private-error'); END");
         var before = app.Database.Snapshot(app.Database.Tables());
-        var failure = await Call(guest, "POST", "/ledger-invitations/accept", new { token = InviteToken(issued) }, HttpStatusCode.ServiceUnavailable);
-        StoreProblemAssertions.AssertBody(failure);
+        var failure = await Call(guest, "POST", "/ledger-invitations/accept", new { token = InviteToken(issued) }, HttpStatusCode.InternalServerError);
+        StoreProblemAssertions.AssertInternalError(failure);
         Assert.DoesNotContain("synthetic", failure.ToString());
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
         app.Database.Execute("DROP TRIGGER fail_join");
@@ -1357,7 +1357,7 @@ public sealed class LedgerManagementTests
         var delete = new { revision = Revision(member) };
         app.Database.Execute("CREATE TRIGGER fail_exclusion BEFORE UPDATE OF order_revision ON ledger_account_state BEGIN SELECT RAISE(ABORT,'synthetic-private-error'); END");
         before = app.Database.Snapshot();
-        StoreProblemAssertions.AssertBody(await Call(owner, "DELETE", path, delete, HttpStatusCode.ServiceUnavailable));
+        StoreProblemAssertions.AssertInternalError(await Call(owner, "DELETE", path, delete, HttpStatusCode.InternalServerError));
         Assert.Equal(before, app.Database.Snapshot());
         app.Database.Execute("DROP TRIGGER fail_exclusion");
         await Call(owner, "DELETE", path, delete);
@@ -1612,10 +1612,10 @@ public sealed class LedgerManagementTests
         app.Database.Execute("CREATE TRIGGER ignore_order BEFORE UPDATE OF people_order_revision ON ledgers BEGIN SELECT RAISE(IGNORE); END");
         var before = app.Database.Snapshot(app.Database.Tables());
         var result = method == "POST"
-            ? await Call(owner, method, $"/ledgers/{id}/people", new { requestId = Guid.NewGuid(), name = "母" }, HttpStatusCode.ServiceUnavailable)
+            ? await Call(owner, method, $"/ledgers/{id}/people", new { requestId = Guid.NewGuid(), name = "母" }, HttpStatusCode.InternalServerError)
             : await Call(owner, method, $"/ledgers/{id}/people/{person.GetProperty("personId").GetString()}",
-                new { revision = Revision(person) }, HttpStatusCode.ServiceUnavailable);
-        StoreProblemAssertions.AssertBody(result);
+                new { revision = Revision(person) }, HttpStatusCode.InternalServerError);
+        StoreProblemAssertions.AssertInternalError(result);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 
@@ -1634,11 +1634,11 @@ public sealed class LedgerManagementTests
             app.Database.Execute("CREATE TRIGGER fail_person_delete BEFORE DELETE ON ledger_people BEGIN SELECT RAISE(ABORT,'synthetic-private-error'); END");
         var before = app.Database.Snapshot(app.Database.Tables());
         var failure = await Call(owner, "DELETE", $"/ledgers/{id}/people/{person.GetProperty("personId").GetString()}",
-            new { revision = Revision(person) }, referenced ? HttpStatusCode.Conflict : HttpStatusCode.ServiceUnavailable);
+            new { revision = Revision(person) }, referenced ? HttpStatusCode.Conflict : HttpStatusCode.InternalServerError);
         if (referenced)
             MasterConflictAssertions.AssertBody(failure, "referenced");
         else
-            StoreProblemAssertions.AssertBody(failure);
+            StoreProblemAssertions.AssertInternalError(failure);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 

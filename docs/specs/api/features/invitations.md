@@ -128,7 +128,7 @@ GET・previewは共有参照枠、発行・取消・acceptは共有書込枠を�
 | 409 | `invitation_used` | preview・accept・発行再送の結果または再発行対象が使用済み | 省略 |
 | 409 | `invitation_revoked` | preview・accept・発行再送の結果または再発行対象が取消済み | 省略 |
 | 409 | `invitation_expired` | preview・accept・発行再送の結果または再発行対象が期限切れ | 省略 |
-| 503 | `store_unavailable` | 業務処理の保存先障害等 | （キーなし） |
+| 503 | `store_unavailable` | [一時的な保存先競合](../common/errors.md#業務エラー本文) | （キーなし） |
 
 管理対象の不存在と未参加を区別する情報、内部例外・DBの詳細・失効招待の秘密値をエラー応答に公開しない。
 

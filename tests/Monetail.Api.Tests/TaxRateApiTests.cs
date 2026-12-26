@@ -129,11 +129,11 @@ public sealed partial class CategoryApiTests
         client.DefaultRequestHeaders.Add("Cookie", f.App.SessionCookie);
         var before = f.Snapshot();
         mutation.Armed = true;
-        var result = await Send(client, "GET", TaxPath, status: failStore ? 503 : 200);
+        var result = await Send(client, "GET", TaxPath, status: failStore ? 500 : 200);
         Assert.False(mutation.Armed);
         if (failStore)
         {
-            StoreProblemAssertions.AssertBody(result);
+            StoreProblemAssertions.AssertInternalError(result);
             Assert.False(result.TryGetProperty("rates", out _));
         }
         else

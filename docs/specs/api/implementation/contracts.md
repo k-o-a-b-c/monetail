@@ -92,7 +92,7 @@ Windowsは共通の業務応答読取で固定URI・HTTP状態・メディアタ
 
 権限が必要な実装済み操作の一般業務403は、固定の問題種別 `forbidden` のProblem Detailsに統一した。権限不足の応答に操作者の役割・人物や対象の情報を含めない。Windowsは権限が必要な操作でだけこの問題種別を採用し、権限の確認には既存の家計簿個別GETを使用する。確認できるHTTP境界拒否は従来どおり扱い、業務拒否は合成しない。本人操作禁止の固有403、各操作の認可・競合時照合は変更しない。
 
-実装済みの業務APIで、業務処理中の保存先障害503 `store_unavailable` は標準 `Results.Problem` へ移行した。家計簿の一覧・個別・開く・作成も管理・記録と同じフィルターを使う。Windowsは業務503の固定URI・必須項目・形式を検証し、従来の独自JSONや別形式の503を書込の確定拒否にしない。認証受付時の独自エラー・HTTP境界・他の業務エラーはこの移行に含まない。
+実装済みの業務APIは[共通エラー本文](../common/errors.md#業務エラー本文)に従い、一時的なSQLiteロックだけを503 `store_unavailable`、その他の保存先・内部障害を500 `about:blank` の標準 `Results.Problem` で返す。家計簿の一覧・個別・開く・作成も管理・記録と同じフィルターを使う。Windowsは業務503の固定URI・必須項目・形式を検証し、従来の独自JSONや別形式の503を書込の確定拒否にしない。500は本文形式を問わず書込の結果不明または取得失敗。受付時の認証障害・HTTP境界・その他の業務エラーはこの分類の対象外。
 
 正本は[業務エラー](../common/errors.md#業務エラー本文)・[認証共通](../auth/security.md#検証順序とエラー応答)。`LedgerApiSupport.cs` の業務例外、障害応答、認証独自JSON、Client／Webのエラー解析をRFC 9457へ整合させる。ASP.NET Coreの `Results.Problem`／`IProblemDetailsService` 等を優先し、`type` のURI、HTTP状態とstatusの一致、title/detail、DEC-450・464の入力エラー用errors、業務の他の問題種別で必要なfield、競合時必須latest（個別契約のnull含む）、未知拡張の無視、異常応答、圧縮・401認証ヘッダー・HTTP境界の本文なし応答を検証する。呼出側は[共通の応答検証](../common/validation.md#clientの応答検証)と認証・業務の各契約を使用し、新たな独自検証を追加しない。認証はHTTP状態による分岐と安全な説明を維持し、OAuthには適用しない。DEC-464：認証・全体アカウント管理の項目別入力エラーも標準 `HttpValidationProblemDetails`／`Results.ValidationProblem` 等に統一し、旧契約の `field` を `errors` に置き換える。`type=about:blank`、必須4項目、項目を安全に特定できない場合のerrors省略、HTTP状態・本文なし拒否・WWW-Authenticateを維持する。成功応答はDEC-467を含む個別契約に従う。アカウント列挙、パスキー／招待検証結果などの詳細を開示しない。Web・Client・テストで旧message依存、detail表示、項目単位の説明、複数エラー、未知拡張、標準の既定typeやtitleとの整合、入力保持、OAuth非変更を検証する。個別の成功応答契約・認可・再送・競合解消・データ整合性を維持する。全経路の実装照合・実行検証は未実施。
 

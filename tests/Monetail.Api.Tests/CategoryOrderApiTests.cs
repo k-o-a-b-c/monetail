@@ -282,7 +282,7 @@ public sealed partial class CategoryApiTests
         f.App.Database.Execute(stage == "version" ? "CREATE TRIGGER fail_order BEFORE UPDATE OF category_order_revision ON ledgers BEGIN SELECT RAISE(ABORT,'synthetic'); END" :
             "CREATE TABLE test_category_order_writes(value INTEGER); CREATE TRIGGER fail_order BEFORE UPDATE OF display_order ON ledger_categories BEGIN INSERT INTO test_category_order_writes VALUES(1); SELECT CASE WHEN (SELECT COUNT(*) FROM test_category_order_writes)=2 THEN RAISE(ABORT,'synthetic') END; END");
         var before = f.Snapshot();
-        StoreProblemAssertions.AssertBody(await Order(f, [Id(b), Id(a)], status: 503));
+        StoreProblemAssertions.AssertInternalError(await Order(f, [Id(b), Id(a)], status: 500));
         Assert.Equal(before, f.Snapshot());
     }
 
@@ -330,7 +330,7 @@ public sealed partial class CategoryApiTests
         await LoginTestApp.CsrfAsync(client);
         if (stage is "afterCas" or "afterRow")
             f.App.Database.Execute($"CREATE TRIGGER change_actor AFTER UPDATE OF {(stage == "afterCas" ? "category_order_revision ON ledgers" : "display_order ON ledger_categories")} BEGIN {mutation}; END");
-        // 直前の検証を省略して書き込んだ場合は503になるよう、書込防止トリガーも置く。
+        // 直前の検証を省略して書き込んだ場合は500になるよう、書込防止トリガーも置く。
         if (stage == "beforeCas") f.App.Database.Execute("CREATE TRIGGER must_not_write BEFORE UPDATE OF category_order_revision ON ledgers BEGIN SELECT RAISE(ABORT,'write_before_authorization'); END");
         if (stage == "afterCas") f.App.Database.Execute("CREATE TRIGGER must_not_write BEFORE UPDATE ON ledger_categories BEGIN SELECT RAISE(ABORT,'write_before_authorization'); END");
         var before = f.Snapshot(); interceptor.Armed = stage is "beforeCas" or "conflict";

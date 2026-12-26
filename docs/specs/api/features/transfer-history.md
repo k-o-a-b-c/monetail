@@ -78,7 +78,7 @@ HTTP 200の成功応答はJSONオブジェクトを返す。[成功応答のJSON
 | 400 | `invalid_input` | 本人対応人物があり、同一家計簿に存在しない指定元ID（他家計簿を含む） | `fromPaymentMethodId` |
 | 403 | `forbidden` | Viewerによる自動補完、または本人対応人物があるEditorの指定元の所有者権限不足 | 省略 |
 | 404 | `not_found` | 家計簿不存在・未参加 | 省略 |
-| 503 | `store_unavailable` | 保存先障害等 | （キーなし） |
+| 503 | `store_unavailable` | [一時的な保存先競合](../common/errors.md#業務エラー本文) | （キーなし） |
 
 内部例外・DBの詳細を公開しない。
 

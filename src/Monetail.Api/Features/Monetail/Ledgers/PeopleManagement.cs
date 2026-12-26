@@ -92,7 +92,7 @@ public sealed partial class LedgerManagementService
                 (sqlite.SqliteExtendedErrorCode == 787 || sqlite.SqliteExtendedErrorCode == 1811 &&
                     sqlite.Message.Contains("FOREIGN KEY constraint failed", StringComparison.Ordinal)))
             {
-                // RESTRICTによる拒否だけを参照エラーとし、他の保存障害は503へ渡す。
+                // RESTRICTによる拒否だけを参照エラーとし、他の保存障害は業務共通境界へ渡す。
                 throw new LedgerApiFault(409, "referenced", "この人物は参照されているため削除できません。");
             }
             return await PeopleAsync(id, actor, token);

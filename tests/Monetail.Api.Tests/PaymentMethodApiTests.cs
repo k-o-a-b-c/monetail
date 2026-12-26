@@ -304,7 +304,7 @@ public sealed partial class PaymentMethodApiTests
         "permission"=>"CREATE TRIGGER fail AFTER INSERT ON ledger_payment_methods BEGIN UPDATE ledger_members SET role='Viewer'; END",
         _=>"CREATE TRIGGER fail BEFORE UPDATE OF payment_order_revision ON ledger_people BEGIN SELECT RAISE(IGNORE); END"};
         f.App.Database.Execute(sql);var before=f.Snapshot();
-        await f.Call("POST",new {requestId=Guid.NewGuid(),ownerPersonId=f.Owner,name="カード"},failure == "permission" ? 403 : 503);
+        await f.Call("POST",new {requestId=Guid.NewGuid(),ownerPersonId=f.Owner,name="カード"},failure == "permission" ? 403 : 500);
         Assert.Equal(before,f.Snapshot());
     }
     [Theory]
@@ -347,9 +347,9 @@ public sealed partial class PaymentMethodApiTests
         var before = f.Snapshot();
         var request = new { requestId = Guid.NewGuid(), ownerPersonId = f.Owner, name = "電子マネー" };
         var result = method == "POST"
-            ? await f.Call(method, request, 503)
-            : await f.Call(method, new { revision = Revision(row) }, 503, Path(row));
-        StoreProblemAssertions.AssertBody(result);
+            ? await f.Call(method, request, 500)
+            : await f.Call(method, new { revision = Revision(row) }, 500, Path(row));
+        StoreProblemAssertions.AssertInternalError(result);
         Assert.Equal(before, f.Snapshot());
         if (method == "POST")
         {

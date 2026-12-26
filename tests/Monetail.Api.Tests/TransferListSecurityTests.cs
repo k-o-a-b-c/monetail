@@ -38,7 +38,7 @@ public sealed partial class TransferListApiTests
     }
 
     [Theory]
-    [InlineData("member", 404)] [InlineData("expire", 401)] [InlineData("viewer", 200)] [InlineData("store", 503)]
+    [InlineData("member", 404)] [InlineData("expire", 401)] [InlineData("viewer", 200)] [InlineData("store", 500)]
     public async Task TransferListRechecksCurrentAccessAfterExecutingPageQuery(string kind, int status)
     {
         await using var f = await RecordApiFixture.Create(); SeedTransferList(f, 101);

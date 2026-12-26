@@ -21,7 +21,7 @@ public sealed partial class TransferListApiTests
     }
 
     [Theory]
-    [InlineData("member", 404)] [InlineData("expire", 401)] [InlineData("deleted", 404)] [InlineData("store", 503)]
+    [InlineData("member", 404)] [InlineData("expire", 401)] [InlineData("deleted", 404)] [InlineData("store", 500)]
     public async Task TransferFocusNeverLeaksRowsAfterTargetLookupWhenAccessOrTargetChanges(string kind, int status)
     {
         await using var f = await RecordApiFixture.Create(); var id = SeedTransferList(f, 3)[1]; var mutation = new FocusReadMutation(f.App.Time, kind, id);

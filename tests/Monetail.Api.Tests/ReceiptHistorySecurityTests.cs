@@ -55,8 +55,8 @@ public sealed partial class ReceiptSuggestionsApiTests
         await using var f = await RecordApiFixture.Create(); f.Role("Editor", f.Owner); HistoryReceipt(f, 1, "店舗");
         var interception = new HistoryReadMutation(f.App.Time, "store", operation == "suggestions" ? "suggestions" : "tax", f.Other, f.Owner);
         using var host = HistoryHost(f, interception); using var client = f.App.Client(host); await f.App.LoginAsync(client); interception.Armed = true;
-        var before = f.Snapshot(); var error = await HistoryGet(f, operation, operation == "suggestions" ? "kind=shopName" : AutofillQuery(), 503, client);
-        StoreProblemAssertions.AssertBody(error);
+        var before = f.Snapshot(); var error = await HistoryGet(f, operation, operation == "suggestions" ? "kind=shopName" : AutofillQuery(), 500, client);
+        StoreProblemAssertions.AssertInternalError(error);
         Assert.Equal(before, f.Snapshot());
     }
 
