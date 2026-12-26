@@ -9,6 +9,7 @@ on:
       - 'Directory.Packages.props'
       - 'src/Directory.Build.targets'
       - 'src/Monetail.Authentication/**'
+      - 'src/Monetail.Api/Pages/LedgerInvitation*'
       - 'samples/Authentication.Browser/**'
       - '!samples/Authentication.Browser/README.md'
       - 'tests/Monetail.Api.Tests/browser-authentication-sample-*'
@@ -54,7 +55,7 @@ jobs:
         run: |
           $binary = Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'
           (Get-Item -LiteralPath $binary).VersionInfo.ProductVersion
-      - name: Verify passkey flow
+      - name: Verify passkey and household invitation flows
         shell: bash
         timeout-minutes: 3
         env:

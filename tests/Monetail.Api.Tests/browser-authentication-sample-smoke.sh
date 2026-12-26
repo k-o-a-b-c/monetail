@@ -120,7 +120,7 @@ if [[ $# -eq 1 ]]; then
         --ignore-certificate-errors-spki-list="$spki" about:blank >chromium.log 2>&1 &
     browser_pid=$!
     # 起動待ちを延ばしても、後段の認証フローに割り当てる時間を減らさない。
-    if ! timeout 80s node "$root/tests/Monetail.Api.Tests/browser-authentication-sample-flow.mjs" "$work" "$browser_pid"; then
+    if ! timeout 100s node "$root/tests/Monetail.Api.Tests/browser-authentication-sample-flow.mjs" "$work" "$browser_pid"; then
         if ! kill -0 "$browser_pid" 2>/dev/null; then
             status=0
             wait "$browser_pid" || status=$?

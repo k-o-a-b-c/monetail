@@ -38,12 +38,15 @@ function normalizeSavedText(value) {
 }
 
 // 匿名・ログイン後の本人に対応するCSRFトークンを、その操作直前に取得する。
-async function sendWithCsrf(path, body, method = "POST", idempotencyKey, { signal, beforeSend } = {}) {
+async function sendWithCsrf(path, body, method = "POST", idempotencyKey, { signal, beforeSend, readSuccess, sendRequest = fetch } = {}) {
     signal?.throwIfAborted();
-    const csrfResponse = await fetch("/auth/csrf", { credentials: "same-origin", cache: "no-store", signal });
-    const token = csrfResponse.status === 200 ? (await csrfResponse.json().catch(() => null))?.token : null;
+    const csrfResponse = await sendRequest("/auth/csrf", { credentials: "same-origin", cache: "no-store", signal });
+    const token = csrfResponse.status === 200
+        ? (await (readSuccess ? readSuccess(csrfResponse) : csrfResponse.json()).catch(() => null))?.token
+        : null;
     if (typeof token !== "string" || !token)
-        throw new Error("認証処理を利用できません。時間をおいてやり直してください。");
+        throw Object.assign(new Error("認証処理を利用できません。時間をおいてやり直してください。"),
+            readSuccess && csrfResponse.status === 401 ? { status: 401 } : {});
     const headers = { "X-CSRF-TOKEN": token };
     if (idempotencyKey !== undefined) headers["Idempotency-Key"] = `"${idempotencyKey}"`;
     const request = { method, credentials: "same-origin", cache: "no-store", headers, signal };
@@ -53,7 +56,7 @@ async function sendWithCsrf(path, body, method = "POST", idempotencyKey, { signa
     }
     signal?.throwIfAborted();
     beforeSend?.();
-    try { return await fetch(path, request); }
+    try { return await sendRequest(path, request); }
     catch {
         throw Object.assign(new Error("通信を完了できませんでした。"), { outcomeUnknown: true });
     }
@@ -65,8 +68,12 @@ async function confirmedStoreFailure(response) {
         const problem = await response.json().catch(() => null);
         return problem?.type === "about:blank" && problem.status === 503 && typeof problem.title === "string" && !!problem.title;
     }
-    // 本文なしの拒否は共通HTTP境界のヘッダーで識別する。
-    return !mediaType && response.headers?.get("Cache-Control") === "no-store" &&
+    return isEmptyStoreFailure(response);
+}
+
+// 受付前の認証ストア障害は、本文なしだけでなく実際の共通HTTP境界のヘッダーで識別する。
+async function isEmptyStoreFailure(response) {
+    return response.status === 503 && !response.headers?.get("Content-Type") && response.headers?.get("Cache-Control") === "no-store" &&
         response.headers.get("Referrer-Policy") === "no-referrer" &&
         response.headers.get("Permissions-Policy") === "publickey-credentials-create=(self), publickey-credentials-get=(self)" &&
         await response.text().then(body => body === "", () => false);
@@ -135,13 +142,13 @@ function isAuthUserId(value) {
     return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
 }
 
-async function readCurrentAccount(signal) {
+async function readCurrentAccount(signal, readSuccess, sendRequest = fetch) {
     signal?.throwIfAborted();
-    const response = await fetch("/auth/me", { credentials: "same-origin", cache: "no-store", signal });
+    const response = await sendRequest("/auth/me", { credentials: "same-origin", cache: "no-store", signal });
     const failure = new Error("ログイン状態を確認できません。時間をおいてやり直してください。");
     if (response.status !== 200) throw Object.assign(failure, { status: response.status });
 
-    const account = await response.json().catch(() => { throw failure; });
+    const account = await (readSuccess ? readSuccess(response) : response.json()).catch(() => { throw failure; });
     if (!isAuthUserId(account?.authUserId) ||
         typeof account.displayName !== "string" || !account.displayName.trim() ||
         typeof account.isGlobalAdmin !== "boolean" || !isUtcDateTime(account.expiresAtUtc) || !isUtcDateTime(account.verifiedAtUtc))
@@ -200,5 +207,5 @@ async function signIn(signal) {
     await authenticate("/auth/login", { timeZone }, signal);
 }
 
-window.AuthPasskeys = Object.freeze({ pageLifetime, normalizeSavedText, send, sendWithCsrf, createCredential, authenticate, signIn, continueAuthorization, authorizationTarget, readCurrentAccount, needsRecentVerification, explainForbidden, isUtcDateTime, isAuthUserId, isCanonicalBase64Url });
+window.AuthPasskeys = Object.freeze({ pageLifetime, normalizeSavedText, send, sendWithCsrf, isEmptyStoreFailure, createCredential, authenticate, signIn, continueAuthorization, authorizationTarget, readCurrentAccount, needsRecentVerification, explainForbidden, isUtcDateTime, isAuthUserId, isCanonicalBase64Url });
 })();
