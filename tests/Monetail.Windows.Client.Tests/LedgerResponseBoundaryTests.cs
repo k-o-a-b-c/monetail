@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Net;
+using System.Text;
 using System.Text.Json;
 using Monetail.Windows.Authentication;
 using Monetail.Windows.Client.Ledgers;
@@ -63,6 +64,70 @@ public sealed partial class LedgerClientTests
         Assert.Equal(requests[0], requests[1]);
         Assert.Equal($"\"{draft.RequestId:D}\"", requests[1].Key);
         using var sent = JsonDocument.Parse(requests[1].Body);
+        Assert.Equal(draft.Name, sent.RootElement.GetProperty("name").GetString());
+    }
+
+    [Theory]
+    [InlineData("missing-media")]
+    [InlineData("wrong-media")]
+    [InlineData("wrong-charset")]
+    [InlineData("unknown-string")]
+    [InlineData("unknown-key")]
+    [InlineData("invalid-utf8")]
+    [InlineData("invalid-name")]
+    public async Task MalformedLedgerJsonIsRejectedForGetCreationAndReplay(string defect)
+    {
+        var writes = new List<(string Key, string Body)>();
+        var row = First with { Name = "ledger" };
+        var json = JsonSerializer.Serialize(new { ledgers = new[] { row }, orderRevision = OrderRevision, extra = new { values = new[] { "~" } } },
+            BusinessResponseJson.Options);
+        using var fixture = new Fixture(async request =>
+        {
+            var status = HttpStatusCode.OK;
+            if (request.Method == HttpMethod.Post)
+            {
+                writes.Add((Assert.Single(request.Headers.GetValues("Idempotency-Key")), await request.Content!.ReadAsStringAsync()));
+                if (writes.Count == 1)
+                    status = HttpStatusCode.Created;
+            }
+            var fault = writes.Count < 3 ? defect : "";
+            var payload = fault switch
+            {
+                "unknown-string" => json.Replace("\"~\"", "\"\\uD800\""),
+                "unknown-key" => json.Replace("\"values\"", "\"\\uD800\""),
+                "invalid-name" => json.Replace("\"ledger\"", "\"\\uD800\""),
+                _ => json
+            };
+            var bytes = Encoding.UTF8.GetBytes(payload);
+            if (fault == "invalid-utf8")
+                bytes[Array.IndexOf(bytes, (byte)'~')] = 0xff;
+            var response = LedgerBody(bytes, status, null);
+            response.Content.Headers.ContentType = fault switch
+            {
+                "missing-media" => null,
+                "wrong-media" => new("text/html"),
+                "wrong-charset" => new("application/json") { CharSet = "utf-16" },
+                _ => new("application/json") { CharSet = "UTF-8" }
+            };
+            if (status == HttpStatusCode.Created)
+                response.Headers.Location = new($"/ledgers/{row.LedgerId:D}", UriKind.Relative);
+            return response;
+        });
+
+        var draft = new LedgerCreationDraft("ledger");
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.ListLedgersAsync());
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CreateLedgerAsync(draft));
+        Assert.Single(writes);
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CreateLedgerAsync(draft, replay: true));
+        Assert.Equal(2, writes.Count);
+        var list = await fixture.Api.CreateLedgerAsync(draft, replay: true);
+        Assert.Equal(row, Assert.Single(list.Ledgers));
+        Assert.Equal(OrderRevision, list.OrderRevision);
+        Assert.Equal(3, writes.Count);
+        Assert.Equal(writes[0], writes[1]);
+        Assert.Equal(writes[0], writes[2]);
+        Assert.Equal($"\"{draft.RequestId:D}\"", writes[0].Key);
+        using var sent = JsonDocument.Parse(writes[0].Body);
         Assert.Equal(draft.Name, sent.RootElement.GetProperty("name").GetString());
     }
 
@@ -153,6 +218,7 @@ public sealed partial class LedgerClientTests
                         ? new StreamContent(new MemoryStream(bytes[..^1]))
                         : new StreamContent(new ReceiptsClientTests.ChunkStream(bytes, failAfter: 300))
                 };
+                response.Content.Headers.ContentType = new("application/json");
                 if (knownLength)
                     response.Content.Headers.ContentLength = bytes.Length;
                 return response;
@@ -191,7 +257,12 @@ public sealed partial class LedgerClientTests
     public async Task CreationResponseBodyUsesTheRequestTimeout()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(25));
-        using var fixture = new Fixture(_ => new(HttpStatusCode.OK) { Content = new StreamContent(new StalledLedgerBody()) });
+        using var fixture = new Fixture(_ =>
+        {
+            var content = new StreamContent(new StalledLedgerBody());
+            content.Headers.ContentType = new("application/json");
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+        });
         await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CreateLedgerAsync(new("作成"), replay: true, token: deadline.Token));
         Assert.False(deadline.IsCancellationRequested);
         Assert.Single(fixture.Requests);

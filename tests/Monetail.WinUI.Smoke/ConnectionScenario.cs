@@ -92,11 +92,19 @@ public partial class App
             Check(Visible(root, "LedgerCreatePage") && Find<TextBox>(root, "NewLedgerName").Text == "  家族の家計簿  ",
                 "Locationのない作成201でも結果未確認として名前と作成画面を保持");
             fixture.OmitCreationLocation = false;
+            fixture.WrongLedgerListMedia = true;
+            await InvokeAsync(() => Find<Button>(root, "CreateLedgerButton"));
+            await Wait(() => Find<InfoBar>(root, "ErrorNotice").IsOpen && fixture.Creations.Count == 2 && Equals(TransferRuntime("busy"), false));
+            var pendingName = Find<TextBox>(root, "NewLedgerName");
+            Check(Visible(root, "LedgerCreatePage") && pendingName.IsReadOnly && pendingName.Text == "  家族の家計簿  " &&
+                fixture.Creations[0] == fixture.Creations[1],
+                "Content-Typeが不正な成功再送でも元の入力・要求IDを保持する");
+            fixture.WrongLedgerListMedia = false;
             var beforeReplay = fixture.Requests.Count;
             await InvokeAsync(() => Find<Button>(root, "CreateLedgerButton"));
             await Wait(() => Visible(root, "LedgerChoicePage"));
             var createdChoices = Find<ListView>(root, "LedgerChoices");
-            Check(fixture.Creations[0] == fixture.Creations[1] && createdChoices.Items.Count == 1 &&
+            Check(fixture.Creations.Count == 3 && fixture.Creations[0] == fixture.Creations[2] && createdChoices.Items.Count == 1 &&
                 createdChoices.SelectedItem is null && !Find<Button>(root, "OpenLedgerButton").IsEnabled &&
                 fixture.Requests.Skip(beforeReplay).SequenceEqual(new[] { "/ledgers" }),
                 "作成再送は同じ要求IDを使い、追加GETやオープンなしに応答の未選択一覧を表示");
@@ -369,6 +377,7 @@ public partial class App
         internal bool ConnectionCancelled, RateLimitOpening, RejectSession, CannotOpenLedger, FailLedgerSwitch;
         internal HttpStatusCode? CreationFailure;
         internal bool OmitCreationLocation;
+        internal bool WrongLedgerListMedia;
         internal bool CreationStoreUnavailable;
         internal bool CompleteLogin, FailCreation, FailLogout, FailConnection, FailLedgerRead, HasPreviousLedger, FailBrowser, RejectAuthentication;
         internal int ChoiceCount, BrowserOpens;
@@ -512,7 +521,7 @@ public partial class App
                     RejectAuthentication = true;
                     return new(HttpStatusCode.Unauthorized);
                 }
-                return Json(new LedgerList(new[] { FirstLedger, second }.Take(ChoiceCount).ToArray(), ledgerOrderRevision));
+                return LedgerListResponse();
             }
             if (path == "/ledgers" && request.Method == HttpMethod.Post)
             {
@@ -536,7 +545,7 @@ public partial class App
                     ChoiceCount = Math.Max(ChoiceCount, HasPreviousLedger ? 2 : 1);
                     ledgerOrderRevision = Guid.NewGuid();
                 }
-                var response = Json(new LedgerList(new[] { FirstLedger, second }.Take(ChoiceCount).ToArray(), ledgerOrderRevision));
+                var response = LedgerListResponse();
                 if (created)
                 {
                     response.StatusCode = HttpStatusCode.Created;
@@ -578,6 +587,14 @@ public partial class App
             if (path.EndsWith("/people", StringComparison.Ordinal)) return Json(new PeopleInfo(
                 [new(ledger.MyPersonId ?? person, "父", null, null, Guid.NewGuid())], ledger.MyPersonId, ledger.Role, Guid.NewGuid()));
             throw new InvalidOperationException("想定しない合成API要求: " + path);
+        }
+
+        private HttpResponseMessage LedgerListResponse()
+        {
+            var response = Json(new LedgerList(new[] { FirstLedger, second }.Take(ChoiceCount).ToArray(), ledgerOrderRevision));
+            if (WrongLedgerListMedia)
+                response.Content.Headers.ContentType = new("text/html");
+            return response;
         }
 
         private static HttpResponseMessage Json<T>(T value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value, options: BusinessJson) };
