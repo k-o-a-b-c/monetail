@@ -61,12 +61,17 @@ public sealed class LedgerChoiceState
             List = list with { Ledgers = list.Ledgers.Where(row => row.LedgerId != id).ToArray() };
     }
 
-    public void Clear()
+    public void ClearList()
     {
-        rejectedRows.Clear();
-        rejectedOrders.Clear();
         List = null;
         status = ListStatus.Unverified;
         unverifiedTargets.Clear();
+    }
+
+    public void Clear()
+    {
+        ClearList();
+        rejectedRows.Clear();
+        rejectedOrders.Clear();
     }
 }

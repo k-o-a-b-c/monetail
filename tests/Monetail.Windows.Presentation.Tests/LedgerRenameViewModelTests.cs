@@ -200,6 +200,8 @@ public sealed class LedgerRenameViewModelTests
         Assert.False(new LedgerRenameViewModel(memberships, target).CanSave);
         Assert.Equal(new[] { HttpMethod.Patch, HttpMethod.Get, HttpMethod.Get }, fixture.Requests.Select(r => r.Method));
 
+        memberships.ClearList();
+        Assert.False(new LedgerRenameViewModel(memberships, target).CanSave);
         memberships.Clear();
         Assert.True(new LedgerRenameViewModel(memberships, target).CanSave);
     }

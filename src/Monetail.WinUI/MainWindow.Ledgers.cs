@@ -100,7 +100,8 @@ public sealed partial class MainWindow
     private async Task ShowMembershipAfterRemovalAsync(MonetailApiClient api, CancellationToken token)
     {
         DiscardLedgerContents();
-        ClearLedger();
+        memberships.ClearList();
+        ClearLedger(clearMemberships: false);
         NavigateWorkspace(WorkspaceScreen.LedgerChoicePage);
         var page = CurrentPage;
         bool Current() => !closed && !token.IsCancellationRequested && ReferenceEquals(api, connection.Api) &&

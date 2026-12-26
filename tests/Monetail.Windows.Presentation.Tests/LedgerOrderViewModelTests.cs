@@ -359,6 +359,9 @@ public sealed class LedgerOrderViewModelTests
         Assert.False(new LedgerOrderViewModel(memberships).CanSave);
         Assert.Equal(new[] { HttpMethod.Put, HttpMethod.Get, HttpMethod.Get }, fixture.Requests.Select(r => r.Method));
 
+        memberships.ClearList();
+        memberships.AcceptList(initial);
+        Assert.False(new LedgerOrderViewModel(memberships).CanSave);
         memberships.Clear();
         memberships.AcceptList(initial);
         Assert.True(new LedgerOrderViewModel(memberships).CanSave);
