@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Monetail.Windows.Client.Transport;
@@ -18,13 +19,50 @@ public sealed partial class LedgerChoiceView : Page
         {
             LedgerChoices.ItemsSource = value;
             LedgerChoices.SelectedItem = null;
-            OpenLedgerButton.IsEnabled = false;
+            UpdateSelection();
         }
     }
 
     public LedgerOrderViewModel? Order => (OrderHost.Content as LedgerOrderView)?.Model;
     public Guid? SelectedId => (LedgerChoices.SelectedItem as LedgerInfo)?.LedgerId;
-    public bool CanStartOrder { get => LedgerOrderButton.IsEnabled; set => LedgerOrderButton.IsEnabled = value; }
+    public bool CanStartOrder
+    {
+        get => LedgerOrderButton.IsEnabled;
+        set
+        {
+            LedgerOrderButton.IsEnabled = value;
+            UpdateSelection();
+        }
+    }
+    private readonly HashSet<Guid> unverifiedRenameTargets = [];
+
+    public bool CanRename(LedgerInfo row) => CanStartOrder && row.Role == LedgerRole.Admin && !unverifiedRenameTargets.Contains(row.LedgerId);
+
+    public void SetRenamePermissionChecked(Guid target, bool verified)
+    {
+        if (verified)
+            unverifiedRenameTargets.Remove(target);
+        else
+            unverifiedRenameTargets.Add(target);
+        UpdateSelection();
+    }
+
+    public void AcceptMembershipList()
+    {
+        unverifiedRenameTargets.Clear();
+        CanStartOrder = true;
+        ShowRefreshRetry(false);
+    }
+
+    public event EventHandler<LedgerInfo>? EditRequested;
+    private void EditLedger(object sender, RoutedEventArgs args)
+    {
+        if (LedgerChoices.SelectedItem is LedgerInfo row && CanRename(row))
+            EditRequested?.Invoke(this, row);
+    }
+
+    public void SelectLedger(Guid id) =>
+        LedgerChoices.SelectedItem = Ledgers.FirstOrDefault(row => row.LedgerId == id);
     public void ShowRefreshRetry(bool failed) => RefreshLedgerListButton.Content = failed ? "再試行" : "一覧を更新";
     public event EventHandler? OrderRequested;
     public event EventHandler? SaveOrderRequested;
@@ -86,8 +124,12 @@ public sealed partial class LedgerChoiceView : Page
     private void Logout(object sender, RoutedEventArgs args) => LogoutRequested?.Invoke(this, EventArgs.Empty);
     private void ReturnToLedger(object sender, RoutedEventArgs args) => ReturnRequested?.Invoke(this, EventArgs.Empty);
 
-    private void ChooseLedger(object sender, SelectionChangedEventArgs args) =>
+    private void ChooseLedger(object sender, SelectionChangedEventArgs args) => UpdateSelection();
+    private void UpdateSelection()
+    {
         OpenLedgerButton.IsEnabled = LedgerChoices.SelectedItem is LedgerInfo;
+        EditLedgerButton.IsEnabled = LedgerChoices.SelectedItem is LedgerInfo row && CanRename(row);
+    }
 
     private void OpenSelectedLedger(object sender, RoutedEventArgs args)
     {

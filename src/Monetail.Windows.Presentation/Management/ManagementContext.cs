@@ -21,7 +21,14 @@ public sealed partial class ManagementContext : ObservableObject, IDisposable
     }
 
     public Guid LedgerId { get; }
-    public string LedgerName { get; }
+    [ObservableProperty]
+    public partial string LedgerName { get; private set; }
+
+    public void ObserveLedgerName(LedgerInfo ledger)
+    {
+        if (ledger.LedgerId == LedgerId)
+            LedgerName = ledger.Name;
+    }
     public Guid AccountId { get; }
     public string Origin { get; }
     public MonetailApiClient Api { get; private set; }

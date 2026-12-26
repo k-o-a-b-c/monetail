@@ -91,7 +91,7 @@ public sealed partial class MainWindow
     private async Task AuthenticatedAsync(AuthenticatedAccount authenticated, CancellationToken token, bool fromBrowser)
     {
         token.ThrowIfCancellationRequested();
-        if (await RecoverAccountOrderAsync(authenticated, token))
+        if (await RecoverLedgerRenameAsync(authenticated, token) || await RecoverAccountOrderAsync(authenticated, token))
         {
             if (fromBrowser && !closed)
                 BringToFront();
@@ -175,7 +175,12 @@ public sealed partial class MainWindow
             creationOwner = (creator.AuthUserId, endpoint.Value);
         if (OrderChoices?.Order is not null && account is { } owner && connection.Endpoint is { } origin)
             orderOwner ??= (owner.AuthUserId, origin.Value);
-        var suspended = orderOwner is not null || creationOwner is not null || SuspendWorkspaceForAuthentication();
+        if (ledgerRename is not null && account is { } editor && connection.Endpoint is { } address)
+        {
+            renameOwner ??= (editor.AuthUserId, address.Value);
+            HideRenameDialog();
+        }
+        var suspended = renameOwner is not null || orderOwner is not null || creationOwner is not null || SuspendWorkspaceForAuthentication();
         account = null;
         if (!suspended)
         {
@@ -349,6 +354,7 @@ public sealed partial class MainWindow
         try
         {
             AppWindow.Closing -= ConfirmWindowClosing;
+            EndLedgerRename();
             RecordPage?.Suspend();
             ReleaseAuthentication();
             ReleaseLedgerPage();

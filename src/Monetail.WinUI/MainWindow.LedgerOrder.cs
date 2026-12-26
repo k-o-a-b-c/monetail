@@ -26,6 +26,7 @@ public sealed partial class MainWindow
         view.LogoutRequested += LogoutFromLedgerList;
         view.ReturnRequested += ReturnFromLedgerList;
         view.OrderRequested += BeginLedgerOrder;
+        view.EditRequested += BeginLedgerRename;
         view.SaveOrderRequested += SaveLedgerOrder;
         view.CancelOrderRequested += CancelLedgerOrder;
     }
@@ -49,8 +50,7 @@ public sealed partial class MainWindow
             {
                 ledgerList = latest;
                 view.Ledgers = latest.Ledgers;
-                view.CanStartOrder = true;
-                view.ShowRefreshRetry(false);
+                view.AcceptMembershipList();
             }
         }, message =>
         {

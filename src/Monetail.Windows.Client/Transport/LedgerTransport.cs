@@ -12,9 +12,10 @@ public sealed record LedgerInfo(Guid LedgerId, string Name, LedgerRole Role, Gui
 public sealed record LedgerList(IReadOnlyList<LedgerInfo> Ledgers, Guid OrderRevision);
 
 /// <summary>通信自体は成立した家計簿操作の拒否を表す。サーバー本文は表示しない。</summary>
-public sealed class LedgerRequestException(HttpStatusCode statusCode) : DefiniteApiResponseException("家計簿の操作を完了できませんでした。")
+public sealed class LedgerRequestException(HttpStatusCode statusCode, string? field = null) : DefiniteApiResponseException("家計簿の操作を完了できませんでした。")
 {
     public HttpStatusCode StatusCode { get; } = statusCode;
+    public string? Field { get; } = field;
 }
 
 /// <summary>本人の家計簿順序版が古い場合の最新全件を表す。</summary>
@@ -78,7 +79,11 @@ public sealed partial class MonetailApiClient
             body.Headers.ContentType = new("application/json") { CharSet = "utf-8" };
             var bytes = await SendResponseAsync(HttpMethod.Put, "ledgers/order", access, ct, ReadBusinessResponseAsync, body,
                 successStatus: HttpStatusCode.OK, validateSuccess: response => RequireJsonContent(response.Content),
-                readFailure: (response, cancellation) => ReadLedgerOrderFailureAsync(response, revision, cancellation),
+                readFailure: (response, cancellation) => ReadLedgerFailureAsync(response, HttpMethod.Put, cancellation, latest =>
+                {
+                    var list = ReadLedgerList(latest);
+                    return list.OrderRevision != revision ? new LedgerOrderConflictException(list) : new ApiConnectionException();
+                }),
                 acceptsZstd: true);
             var result = ReadLedgerList(bytes);
             if (!ids.SequenceEqual(result.Ledgers.Select(row => row.LedgerId)))
@@ -87,20 +92,17 @@ public sealed partial class MonetailApiClient
         }, token);
     }
 
-    private static async Task<Exception> ReadLedgerOrderFailureAsync(HttpResponseMessage response, Guid revision, CancellationToken token)
+    private static async Task<Exception> ReadLedgerFailureAsync(HttpResponseMessage response, HttpMethod method, CancellationToken token,
+        Func<JsonElement, Exception>? revisionConflict = null)
     {
         var bytes = await ReadBusinessResponseAsync(response.Content, token);
         var status = response.StatusCode;
-        var problem = ReadBusinessProblem(status, bytes, response.Content.Headers, HttpMethod.Put, acceptsNotFound: false,
-            ledgerOrder: true, revisionConflict: latest =>
-            {
-                var list = ReadLedgerList(latest);
-                return list.OrderRevision != revision ? new LedgerOrderConflictException(list) : new ApiConnectionException();
-            });
-        if (problem?.Code is "invalid_input" or "store_unavailable" ||
+        var problem = ReadBusinessProblem(status, bytes, response.Content.Headers, method, acceptsNotFound: method != HttpMethod.Put,
+            acceptsForbidden: method == HttpMethod.Patch, strictLedger: true, revisionConflict: revisionConflict);
+        if (problem?.Code is "invalid_input" or "store_unavailable" or "forbidden" or "not_found" ||
             problem is null && status is HttpStatusCode.Forbidden or HttpStatusCode.RequestEntityTooLarge or
                 HttpStatusCode.UnsupportedMediaType or HttpStatusCode.TooManyRequests)
-            return new LedgerRequestException(status);
+            return new LedgerRequestException(status, problem?.Field);
         return new ApiConnectionException();
     }
 
@@ -144,14 +146,16 @@ public sealed partial class MonetailApiClient
         return id;
     }
 
-    private static LedgerList ReadLedgerList(byte[] bytes)
+    private static LedgerList ReadLedgerList(byte[] bytes) => ReadLedgerJson(bytes, ReadLedgerList);
+
+    private static T ReadLedgerJson<T>(byte[] bytes, Func<JsonElement, T> read)
     {
         try
         {
             using var document = Parse(bytes, LedgerJson);
             var root = document.RootElement;
             ValidateStrings(root);
-            return ReadLedgerList(root);
+            return read(root);
         }
         catch (InvalidOperationException)
         {

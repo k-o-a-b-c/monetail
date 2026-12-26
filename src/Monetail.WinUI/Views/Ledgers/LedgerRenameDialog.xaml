@@ -1,0 +1,23 @@
+<ContentDialog x:Class="Monetail.WinUI.Views.Ledgers.LedgerRenameDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="家計簿名の編集" DefaultButton="None" HorizontalContentAlignment="Stretch"
+    Opened="DialogOpened" Closing="DialogClosing" PrimaryButtonClick="PrimaryClick"
+    PrimaryButtonText="{x:Bind Model.SaveLabel, Mode=OneWay}" CloseButtonText="{x:Bind Model.CloseLabel, Mode=OneWay}"
+    IsPrimaryButtonEnabled="{x:Bind MaySubmit(Model.CanSave, Model.NeedsPermissionCheck), Mode=OneWay}">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Spacing="12">
+            <InfoBar IsOpen="{x:Bind Model.HasNotice, Mode=OneWay}" Message="{x:Bind Model.Notice, Mode=OneWay}"
+                     IsClosable="False" AutomationProperties.LiveSetting="Polite"/>
+            <TextBox x:Name="RenameText" Header="家計簿名" Text="{x:Bind Model.Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                     IsReadOnly="{x:Bind Model.IsReadOnly, Mode=OneWay}" AutomationProperties.AutomationId="RenameText"/>
+            <TextBlock Text="{x:Bind Model.NameError, Mode=OneWay}" Visibility="{x:Bind Show(Model.HasNameError), Mode=OneWay}"
+                       TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite"/>
+            <StackPanel Spacing="8" Visibility="{x:Bind Show(Model.CanAdoptLatest), Mode=OneWay}">
+                <TextBlock Text="最新の家計簿名" FontWeight="SemiBold"/>
+                <TextBlock x:Name="RenameLatestName" Text="{x:Bind Model.Latest.Name, Mode=OneWay}" TextWrapping="Wrap"/>
+                <TextBlock Text="最新を読み込むと、入力した名前を置き換えます。" TextWrapping="Wrap"/>
+                <Button x:Name="AdoptLedgerName" Content="最新を読み込む" Click="Adopt" AutomationProperties.AutomationId="AdoptLedgerName"/>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</ContentDialog>
