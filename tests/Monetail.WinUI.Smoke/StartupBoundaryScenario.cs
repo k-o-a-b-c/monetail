@@ -15,12 +15,28 @@ public partial class App
             using var fixture = new SyntheticConnection(saved: true) { ChoiceCount = count };
             var root = await OpenSyntheticWindow(fixture);
             await StartSyntheticAsync();
-            var destination = count == 0 ? "LedgerCreatePage" : "LedgerChoicePage";
+            const string destination = "LedgerChoicePage";
             Check(Visible(root, destination) && Startup(root) is null && fixture.Requests.Take(3).SequenceEqual(
                 (string[])["/auth/me", "/ledgers/open-last", "/ledgers"]) &&
                 fixture.Requests.Count(path => path == "/ledgers/open-last") == 1 &&
                 !fixture.Requests.Any(path => path.EndsWith("/open", StringComparison.Ordinal)),
-                $"通常起動の所属{count}件は件数にかかわらず家計簿を自動で開かず、0件は作成・1件以上は選択へ進む");
+                $"通常起動の所属{count}件は件数にかかわらず家計簿を自動で開かず、未選択の所属一覧へ進む");
+            if (count == 0)
+            {
+                await StartLedgerAdditionFromListAsync(root);
+                await InvokeAsync(() => Find<Button>(root, "CancelLedgerCreation"));
+                await Wait(() => Visible(root, "LedgerChoicePage"));
+                Check(Find<ListView>(root, "LedgerChoices").Items.Count == 0 && fixture.Requests.Count == 3,
+                    "空の一覧から開いた作成を取消しても、その一覧へ通信なしで戻る");
+                fixture.ChoiceCount = 1;
+                fixture.HasPreviousLedger = true;
+                var before = fixture.Requests.Count;
+                await InvokeAsync(() => Find<Button>(root, "RefreshLedgerListButton"));
+                await Wait(() => Find<ListView>(root, "LedgerChoices").Items.Count == 1);
+                Check(Find<ListView>(root, "LedgerChoices").SelectedItem is null &&
+                    fixture.Requests.Skip(before).SequenceEqual(new[] { "/ledgers" }),
+                    "一覧を更新するとGETの結果を未選択で表示し、最後の家計簿を開かない");
+            }
             if (count == 1)
             {
                 // 起動中の別Windowで想定外の例外が起きても、このWindowの接続はそのまま使える。

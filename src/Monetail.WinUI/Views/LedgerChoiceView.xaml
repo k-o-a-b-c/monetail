@@ -8,10 +8,17 @@
     <Grid Padding="32">
         <StackPanel MaxWidth="520" HorizontalAlignment="Stretch" VerticalAlignment="Center" Spacing="24">
             <TextBlock Text="家計簿を選択" Style="{ThemeResource TitleTextBlockStyle}" />
+            <Button x:Name="AddLedgerButton" Content="追加" Click="AddLedger" AutomationProperties.AutomationId="AddLedgerButton" />
             <ListView x:Name="LedgerChoices" DisplayMemberPath="Name" SelectionMode="Single" MaxHeight="320"
                       SelectionChanged="ChooseLedger" AutomationProperties.Name="参加している家計簿" AutomationProperties.AutomationId="LedgerChoices"/>
-            <Button x:Name="OpenLedgerButton" Content="開く" IsEnabled="False" Click="OpenSelectedLedger"
-                    Style="{ThemeResource AccentButtonStyle}" AutomationProperties.AutomationId="OpenLedgerButton"/>
+            <TextBlock Text="管理者から招待リンクを受け取り、ブラウザーで参加手続きを完了してください。" TextWrapping="Wrap" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button x:Name="OpenLedgerButton" Content="開く" IsEnabled="False" Click="OpenSelectedLedger"
+                        Style="{ThemeResource AccentButtonStyle}" AutomationProperties.AutomationId="OpenLedgerButton"/>
+                <Button x:Name="RefreshLedgerListButton" Content="一覧を更新" Click="RefreshList" AutomationProperties.AutomationId="RefreshLedgerListButton" />
+                <Button x:Name="LogoutLedgerListButton" Content="ログアウト" Click="Logout" AutomationProperties.AutomationId="LogoutLedgerListButton" />
+                <Button x:Name="ReturnToLedgerButton" Content="戻る" Click="ReturnToLedger" Visibility="Collapsed" />
+            </StackPanel>
         </StackPanel>
     </Grid>
 </Page>

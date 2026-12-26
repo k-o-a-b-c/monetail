@@ -14,6 +14,8 @@ public sealed class LedgerClientTests
     private static readonly LedgerInfo First = new(Guid.NewGuid(), "同じ家計簿名", LedgerRole.Viewer, Guid.NewGuid(), null);
     private static readonly LedgerInfo Second = new(Guid.NewGuid(), "同じ家計簿名", LedgerRole.Editor, Guid.NewGuid(), null);
 
+    private static readonly Guid OrderRevision = Guid.NewGuid();
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
@@ -24,12 +26,13 @@ public sealed class LedgerClientTests
         using var fixture = new Fixture(request => request.RequestUri!.AbsolutePath switch
         {
             "/ledgers/open-last" => Json(new { ledger = (LedgerInfo?)null }),
-            "/ledgers" => Json(rows),
+            "/ledgers" => Json(new LedgerList(rows, OrderRevision)),
             _ => throw new InvalidOperationException("Unexpected request")
         });
         var destination = await fixture.Api.StartLedgersAsync();
         Assert.Null(destination.Opened);
-        Assert.Equal(rows, destination.Choices);
+        Assert.Equal(rows, destination.List!.Ledgers);
+        Assert.Equal(OrderRevision, destination.List.OrderRevision);
         Assert.Equal(new[] { (HttpMethod.Post, "/ledgers/open-last"), (HttpMethod.Get, "/ledgers") }, fixture.Requests);
         Assert.NotNull(fixture.Store.Current);
     }
@@ -44,19 +47,51 @@ public sealed class LedgerClientTests
         Assert.Equal(new[] { "/ledgers/open-last" }, fixture.Requests.Select(row => row.Path));
     }
 
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("""{"ledgers":[]}""")]
+    [InlineData("""{"ledgers":[],"orderRevision":null}""")]
+    [InlineData("""{"ledgers":[],"orderRevision":"00000000-0000-0000-0000-000000000000"}""")]
+    [InlineData("""{"ledgers":null,"orderRevision":"2bdc5e16-a224-4b50-9c4a-47d5ddaf39ca"}""")]
+    public async Task InvalidListEnvelopeIsNotUsableForReadingOrCreation(string json)
+    {
+        using var fixture = new Fixture(_ => new(HttpStatusCode.OK)
+        {
+            Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
+        });
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.ListLedgersAsync());
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CreateLedgerAsync(new("家計簿")));
+        Assert.Equal([(HttpMethod.Get, "/ledgers"), (HttpMethod.Post, "/ledgers")], fixture.Requests);
+    }
+
+    [Fact]
+    public async Task DuplicateLedgerIdsAndUnexpectedCreationSuccessStatusAreRejected()
+    {
+        using var fixture = new Fixture(request =>
+        {
+            var response = Json(new LedgerList(request.Method == HttpMethod.Get ? [First, First] : [First], OrderRevision));
+            if (request.Method == HttpMethod.Post)
+                response.StatusCode = HttpStatusCode.Accepted;
+            return response;
+        });
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.ListLedgersAsync());
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CreateLedgerAsync(new("家計簿")));
+        Assert.NotNull(fixture.Store.Current);
+    }
+
     [Fact]
     public async Task RemovedPreviousSelectionReturnsMembershipAndOnlyExplicitOpeningWritesTheSelection()
     {
         using var fixture = new Fixture(request => request.RequestUri!.AbsolutePath switch
         {
             "/ledgers/open-last" => Json(new { ledger = (LedgerInfo?)null }),
-            "/ledgers" => Json(new[] { Second }),
+            "/ledgers" => Json(new LedgerList([Second], OrderRevision)),
             var path when path == $"/ledgers/{Second.LedgerId:D}/open" => Json(Second),
             _ => throw new InvalidOperationException("Unexpected request")
         });
         var destination = await fixture.Api.StartLedgersAsync();
         Assert.Null(destination.Opened);
-        Assert.Equal(new[] { Second }, destination.Choices);
+        Assert.Equal(new[] { Second }, destination.List!.Ledgers);
         Assert.Equal(new[] { (HttpMethod.Post, "/ledgers/open-last"), (HttpMethod.Get, "/ledgers") }, fixture.Requests);
         Assert.Equal(Second, await fixture.Api.OpenLedgerAsync(Second.LedgerId));
         Assert.Equal((HttpMethod.Post, $"/ledgers/{Second.LedgerId:D}/open"), fixture.Requests[2]);
@@ -146,21 +181,29 @@ public sealed class LedgerClientTests
         var failed = false;
         using var fixture = new Fixture(request =>
         {
-            if (request.RequestUri!.AbsolutePath != "/ledgers") return Json(First);
+            if (request.RequestUri!.AbsolutePath == $"/ledgers/{Second.LedgerId:D}/open")
+                return Json(Second);
+            Assert.Equal("/ledgers", request.RequestUri.AbsolutePath);
             keys.Add(request.Headers.GetValues("Idempotency-Key").Single());
             bodies.Add(JsonSerializer.Deserialize<JsonElement>(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult()));
             if (!failed) { failed = true; return new(HttpStatusCode.ServiceUnavailable); }
-            return Json(First);
+            return Json(new LedgerList([First], OrderRevision));
         });
+        await fixture.Api.OpenLedgerAsync(Second.LedgerId);
+        var generation = fixture.Api.Masters.Capture();
         var draft = new LedgerCreationDraft("  家計\r\n  簿  ");
         await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CreateLedgerAsync(draft));
-        Assert.Equal(First, await fixture.Api.CreateLedgerAsync(draft, replay: true));
+        var list = await fixture.Api.CreateLedgerAsync(draft, replay: true);
+        Assert.Equal(First, Assert.Single(list.Ledgers));
+        Assert.Equal(OrderRevision, list.OrderRevision);
+        Assert.True(fixture.Api.Masters.IsCurrent(generation.Ledger));
+        Assert.Equal(new PeoplePermissions(Second.Role, Second.MyPersonId), fixture.Api.LedgerPermissions(Second.LedgerId));
         Assert.Equal(bodies[0].GetRawText(), bodies[1].GetRawText());
         Assert.Equal("家計  簿", bodies[1].GetProperty("name").GetString());
         Assert.All(keys, key => Assert.Equal($"\"{draft.RequestId:D}\"", key));
         Assert.All(bodies, body => Assert.DoesNotContain("requestId", body.GetRawText()));
-        Assert.All(fixture.Requests, row => Assert.Equal("/ledgers", row.Path));
-        Assert.Equal(2, fixture.Requests.Count);
+        Assert.Equal([(HttpMethod.Post, $"/ledgers/{Second.LedgerId:D}/open"),
+            (HttpMethod.Post, "/ledgers"), (HttpMethod.Post, "/ledgers")], fixture.Requests);
     }
 
     [Theory]

@@ -22,16 +22,17 @@ public sealed partial class LedgerCreatePage : Page
     public event RoutedEventHandler? RefreshRequested;
     public event RoutedEventHandler? LogoutRequested;
     public event RoutedEventHandler? CancelRequested;
+    internal bool ReturnToList { get; private set; }
 
     protected override void OnNavigatedTo(NavigationEventArgs args)
     {
         base.OnNavigatedTo(args);
-        var emptyMembership = (bool)args.Parameter;
+        var (emptyMembership, returnToList) = ((bool, bool))args.Parameter;
+        ReturnToList = returnToList;
         PageTitle.Text = emptyMembership ? "家計簿がありません" : "家計簿の作成";
         foreach (var element in new FrameworkElement[] { NoLedgersNotice, CreateSectionTitle, InvitationDivider,
             InvitationSection, RefreshLedgersButton, LogoutDivider, CreatePageLogoutButton })
             element.Visibility = emptyMembership ? Visibility.Visible : Visibility.Collapsed;
-        CancelLedgerCreation.Visibility = emptyMembership ? Visibility.Collapsed : Visibility.Visible;
     }
 
     public void ShowNameError(string message)
