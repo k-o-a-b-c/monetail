@@ -127,13 +127,7 @@ public partial class App
                     context.Api.CachedPeople(ledgerId) is null && context.Api.LedgerPermissions(ledgerId)?.CurrentRole is null,
                     source + "の最新一覧から開いていた家計簿が消えたら管理・キャッシュ・本人権限を破棄する");
                 var remaining = Find<LedgerChoiceView>(root, "LedgerChoicePage");
-                // 409の編集継続状態には一覧へ戻る操作を使う。
-                if (remaining.Order is not null)
-                {
-                    await InvokeAsync(() => Find<Button>(remaining, "CancelLedgerOrder"));
-                    await Wait(() => remaining.Order is null && Equals(TransferRuntime("busy"), false));
-                }
-                Check(remaining.Ledgers.Select(row => row.LedgerId).SequenceEqual(new[] { other.LedgerId }) &&
+                Check(remaining.Order is null && remaining.Ledgers.Select(row => row.LedgerId).SequenceEqual(new[] { other.LedgerId }) &&
                     Find<ListView>(remaining, "LedgerChoices").SelectedIndex == -1 &&
                     TransferRuntime("currentLedger") is null && fixture.Requests.Skip(before).SequenceEqual(new[] { path }),
                     source + "の参加解除では残った家計簿だけを未選択で表示し再取得・再オープンしない");

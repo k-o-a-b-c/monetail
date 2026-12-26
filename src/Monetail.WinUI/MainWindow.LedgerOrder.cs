@@ -112,6 +112,7 @@ public sealed partial class MainWindow
             {
                 if (!Current())
                     return;
+                memberships.InvalidateOrder();
                 // 競合中の入力・版には採用しない。現在の参加喪失だけは通常どおり編集を破棄する。
                 if (currentLedger is { } opened)
                 {
@@ -124,12 +125,10 @@ public sealed partial class MainWindow
                     if (memberships.List?.Ledgers.FirstOrDefault(row => row.LedgerId == opened.LedgerId) is { } previous)
                     {
                         var verified = previous with { Role = confirmed.Role, MyPersonId = confirmed.MyPersonId };
-                        memberships.AcceptPermission(verified);
+                        memberships.AcceptPermission(verified, verifiedRow: false);
                         SynchronizeOpenedLedger(api, verified);
                     }
                 }
-                // 409の検証済み全一覧で判明した参加解除は、編集中の順序を置換しなくても確定する。
-                transferConflicts.AcceptMembership(conflict.Latest.Ledgers.Select(row => row.LedgerId));
                 page.Render(memberships);
             }
         });

@@ -15,24 +15,17 @@ public sealed partial class LedgerRenameViewModel : ObservableObject
     private const string UnknownNotice = "保存結果を確認できませんでした。同じ内容で再試行できます。";
     private const string ConflictNotice = "ほかの操作で更新されています。入力を保持しています。再読込すると未保存の入力を破棄します。";
     private const string CapacityNotice = "送信データ量が上限を超えています。名前を短くしてください。";
-    private readonly LedgerChoiceState memberships;
     private string name;
     private string? pendingName;
     private int? rejectedNameBytes;
     private bool denied;
     private bool permissionRejected;
 
-    public LedgerRenameViewModel(LedgerChoiceState memberships, LedgerInfo target)
+    public LedgerRenameViewModel(LedgerInfo target)
     {
-        this.memberships = memberships;
         Target = target;
         name = target.Name;
         denied = target.Role != LedgerRole.Admin;
-        if (memberships.IsRejected(target))
-        {
-            IsConflicted = true;
-            Notice = ConflictNotice;
-        }
     }
 
     public LedgerInfo Target { get; private set; }
@@ -92,11 +85,6 @@ public sealed partial class LedgerRenameViewModel : ObservableObject
         ApplyPermission(verified);
         if (denied || NeedsPermissionCheck)
             return;
-        if (memberships.IsRejected(verified))
-        {
-            ReloadFailed();
-            return;
-        }
         Target = verified;
         OnPropertyChanged(nameof(Target));
         IsConflicted = false;
@@ -140,7 +128,6 @@ public sealed partial class LedgerRenameViewModel : ObservableObject
         catch (LedgerRenameConflictException)
         {
             token.ThrowIfCancellationRequested();
-            memberships.RejectRow(Target);
             IsConflicted = true;
             pendingName = null;
             Notice = WithUnknown(ConflictNotice);

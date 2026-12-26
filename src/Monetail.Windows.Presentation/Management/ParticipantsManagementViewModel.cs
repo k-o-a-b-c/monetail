@@ -16,8 +16,6 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     public ManagementContext Context { get; }
     public MembersInfo? Info => CanViewMembers ? shownMembers?.Members : null;
     public MemberInfo? Editing { get; private set; }
-    // 同じ管理コンテキストで競合を確認した対象・行版は、再読込や再表示で採用しない。
-    private readonly HashSet<(Guid AccountId, Guid Revision)> conflicted = [];
     private (LedgerInvitationsInfo Value, MonetailApiClient Api, long Version)? invitations;
     public LedgerInvitationsInfo? Invitations => invitations is { } current &&
         IsCurrentInvitationAccess(current.Api, current.Version, Context.Token) ? current.Value : null;
@@ -96,7 +94,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
 
     public bool CanManage => !Context.IsDisposed && Context.Permissions?.CurrentRole == LedgerRole.Admin;
     public bool HasEditor => Editing is not null;
-    public bool IsConflicted => Editing is { } edit && conflicted.Contains((edit.AccountId, edit.Revision));
+    public bool IsConflicted { get; private set; }
     public bool CanReloadConflict => IsConflicted && !editorDenied && CanManage && Context.CanOperate;
     public bool IsSelf => Editing?.AccountId == Context.AccountId;
     public bool RecoveryReadOnly => Context.Permissions is null || editorDenied || IsConflicted;
@@ -248,13 +246,19 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     {
         if (Context.IsDisposed || Context.Api.AdminAccessVersion(Context.LedgerId) is not long version)
             return;
+        // 人物だけの再取得は参加者行を新しくしない。
+        var previous = ReferenceEquals(shownMembers?.Members, info) ? Rows.ToArray() : null;
         shownMembers = new(info, Context.Api, version, null);
         shownPeople = people;
         Rows.Clear();
         var names = people.People.ToDictionary(person => person.PersonId, person => person.Name);
         foreach (var member in info.Members)
+        {
+            var needsReload = previous?[Rows.Count].NeedsReload == true;
             Rows.Add(new(member, member.AccountId == Context.AccountId,
-                member.PersonId is Guid id ? names.GetValueOrDefault(id, "取得できない人物") : "未設定"));
+                member.PersonId is Guid id ? names.GetValueOrDefault(id, "取得できない人物") : "未設定")
+                { NeedsReload = needsReload });
+        }
         ListError = null;
         ShowMembersRetry = false;
         NotifyState();
@@ -268,14 +272,15 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
 
     private Task OpenEditorAsync(MemberInfo edit, bool excluding)
     {
-        InitializeEditor(edit, excluding);
+        InitializeEditor(edit, excluding, Rows.Any(row => row.Member == edit && row.NeedsReload));
         return EditorRequested?.Invoke() ?? Task.CompletedTask;
     }
 
-    private void InitializeEditor(MemberInfo edit, bool excluding)
+    private void InitializeEditor(MemberInfo edit, bool excluding, bool needsReload = false)
     {
         // 同じ一覧行を閉じて開き直した場合も、旧ダイアログへの遅着を識別する。
         Editing = edit with { };
+        IsConflicted = needsReload;
         IsExcluding = excluding;
         editorDenied = false;
         personRefresh = PersonRefresh.None;
@@ -347,10 +352,14 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
                     EditorError = ManagementContext.PermissionCheckFailure;
                     return;
                 }
-                if (error.Latest is { } latest)
+                if (error.Latest is not null)
                 {
-                    if (IsCurrentEditorAccess(api, version, token, edit) && latest.AccountId == edit.AccountId)
-                        conflicted.Add((edit.AccountId, edit.Revision));
+                    if (IsCurrentEditorAccess(api, version, token, edit))
+                    {
+                        IsConflicted = true;
+                        if (Rows.FirstOrDefault(row => row.Member == edit) is { } shown)
+                            shown.NeedsReload = true;
+                    }
                     else if (CanManage && ReferenceEquals(edit, Editing))
                         EditorError = "応答を確認できませんでした。入力は保持しています。";
                 }
@@ -438,8 +447,6 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
             if (!IsCurrentEditorAccess(api, version, token, edit))
                 return;
             var target = members.Members.SingleOrDefault(row => row.AccountId == edit.AccountId);
-            if (reload && target is not null && conflicted.Contains((target.AccountId, target.Revision)))
-                throw new ApiConnectionException();
             var peopleForChoices = shownPeople!;
             if (reload || MissingAssignedPerson(members, peopleForChoices))
             {
@@ -497,6 +504,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         PersonChoices = [];
         OnPropertyChanged(nameof(PersonChoices));
         Editing = null;
+        IsConflicted = false;
         personRefresh = PersonRefresh.None;
         IsExcluding = false;
         EditorError = PersonError = null;
@@ -904,7 +912,6 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
 
     public void DropAdminData()
     {
-        conflicted.Clear();
         editorDenied = true;
         personRefresh = PersonRefresh.None;
         InvalidateMemberList();

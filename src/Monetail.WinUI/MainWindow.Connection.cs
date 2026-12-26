@@ -91,7 +91,6 @@ public sealed partial class MainWindow
     private async Task AuthenticatedAsync(AuthenticatedAccount authenticated, CancellationToken token, bool fromBrowser)
     {
         token.ThrowIfCancellationRequested();
-        transferConflicts.Bind(authenticated.AuthUserId, connection.Endpoint!.Value);
         if (await RecoverLedgerRenameAsync(authenticated, token) || await RecoverAccountOrderAsync(authenticated, token))
         {
             if (fromBrowser && !closed)
@@ -206,7 +205,6 @@ public sealed partial class MainWindow
         await RunAsync(async () =>
     {
         await connection.Session.LogoutAsync(lifetime.Token);
-        transferConflicts.Clear();
         account = null;
         DiscardLedgerContents();
         ClearLedger();

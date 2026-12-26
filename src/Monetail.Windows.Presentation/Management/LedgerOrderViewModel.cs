@@ -24,11 +24,6 @@ public sealed partial class LedgerOrderViewModel : ObservableObject
         this.memberships = memberships;
         Baseline = original = initial;
         Rows = new(initial.Ledgers);
-        if (memberships.IsOrderRejected(initial.OrderRevision))
-        {
-            IsConflicted = true;
-            Notice = ConflictMessage;
-        }
     }
 
     // 一覧への復帰先。再認証時は最新一覧に更新するが、編集中の元版・比較基準は更新しない。
@@ -123,7 +118,6 @@ public sealed partial class LedgerOrderViewModel : ObservableObject
         {
             token.ThrowIfCancellationRequested();
             pendingIds = null;
-            memberships.RejectOrder(original.OrderRevision);
             IsConflicted = true;
             Notice = IsResultUnknown ? $"前回の保存結果は未確認です。{ConflictMessage}" : ConflictMessage;
             IsResultUnknown = false;
@@ -186,11 +180,6 @@ public sealed partial class LedgerOrderViewModel : ObservableObject
     {
         if (!IsConflicted)
             return;
-        if (memberships.IsOrderRejected(latest.OrderRevision))
-        {
-            ReloadFailed();
-            return;
-        }
         IsConflicted = false;
         Accept(latest);
         Notice = null;

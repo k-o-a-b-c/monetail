@@ -150,146 +150,52 @@ public sealed class RecordEditorLifecycleTests
         Assert.Empty(f.Reads);
         if (code == "revision_conflict")
         {
-            // 409で否定された元の版の200は正常な再読込として採用できない。
-            f.TransferGet = () => Fixture.Json(f.Saved);
-            Assert.Equal(TransferConflictReloadResult.Unchanged, await model.ReloadConflictAsync());
-            Assert.Equal(TransferReadOnlyReason.Conflict, model.Editor.ReadOnlyReason);
-            Assert.Equal("未保存", model.Editor.Draft.Name);
-            Assert.Equal(revision, model.Editor.Revision);
             Assert.False(model.CanSave);
             Assert.False(model.CanDelete);
             Assert.True(model.CanLoadLatest);
-            Assert.Equal(previouslyUnknown ? 2 : 1, f.Writes.Count);
-            var current = latest with { Revision = Guid.NewGuid(), Name = "再読込結果" };
-            f.TransferGet = () => Fixture.Json(current);
+            // 明示GETが返した正規の対象を通常初期化する。過去の版の履歴で再読込を妨げない。
+            f.TransferGet = () => Fixture.Json(f.Saved);
             Assert.Equal(TransferConflictReloadResult.Reloaded, await model.ReloadConflictAsync());
-            Assert.Equal(current.Revision, model.Editor.Revision);
-            Assert.Equal(current.Name, model.Editor.Draft.Name);
+            Assert.Equal(f.Saved.Revision, model.Editor.Revision);
+            Assert.Equal(f.Saved.Name, model.Editor.Draft.Name);
+            Assert.False(model.Editor.HasUnsavedChanges);
             Assert.True(model.CanSave);
+            Assert.True(model.CanDelete);
             Assert.Equal(previouslyUnknown ? 2 : 1, f.Writes.Count);
-            Assert.Equal(2, f.Reads.Count(path => path.EndsWith($"/transfers/{current.TransferId:D}")));
+            Assert.Single(f.Reads.Where(path => path.EndsWith($"/transfers/{f.Saved.TransferId:D}")));
         }
-    }
-
-    [Theory]
-    [InlineData(false)] [InlineData(true)]
-    public async Task RepeatedTransferConflictsRejectPreviouslyRejectedDetailRevision(bool previouslyUnknown)
-    {
-        using var f = new Fixture();
-        var model = f.Transfer();
-        var first = f.Saved;
-        var second = first with { Revision = Guid.NewGuid(), Name = "二版目" };
-        var third = second with { Revision = Guid.NewGuid(), Name = "三版目" };
-        async Task Conflict(TransferInfo latest)
-        {
-            model.PrepareWrite(f.Context.LedgerId, model.PrepareSave(false));
-            var request = model.PendingRequest;
-            if (previouslyUnknown)
-            {
-                f.Write = _ => throw new HttpRequestException("応答なし");
-                Assert.Null((await model.SendPendingAsync()).Completion);
-                Assert.Same(request, model.PendingRequest);
-            }
-            f.Write = _ => new(HttpStatusCode.Conflict)
-            {
-                Content = JsonContent.Create(new
-                {
-                    type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#revision_conflict",
-                    title = "版競合", status = 409, detail = "最新の内容を確認してください。", latest
-                }, new System.Net.Http.Headers.MediaTypeHeaderValue("application/problem+json"))
-            };
-            var reads = f.Reads.Count;
-            Assert.Null((await model.SendPendingAsync()).Completion);
-            Assert.Null(model.PendingRequest);
-            Assert.Equal(reads, f.Reads.Count);
-            Assert.True(model.CanLoadLatest);
-        }
-
-        model.Editor.Draft.Name = "初回入力";
-        await Conflict(second);
-        f.TransferGet = () => Fixture.Json(second);
-        Assert.Equal(TransferConflictReloadResult.Reloaded, await model.ReloadConflictAsync());
-        model.Editor.Draft.Name = "二回目入力";
-        await Conflict(third);
-        var writes = f.Writes.Count;
-
-        f.TransferGet = () => Fixture.Json(first);
-        Assert.Equal(TransferConflictReloadResult.Unchanged, await model.ReloadConflictAsync());
-        Assert.Equal("二回目入力", model.Editor.Draft.Name);
-        Assert.Equal(second.Revision, model.Editor.Revision);
-        Assert.False(model.CanSave);
-        Assert.False(model.CanDelete);
-        Assert.True(model.CanLoadLatest);
-        Assert.Equal(writes, f.Writes.Count);
-
-        f.TransferGet = () => Fixture.Json(third);
-        Assert.Equal(TransferConflictReloadResult.Reloaded, await model.ReloadConflictAsync());
-        Assert.Equal(third.Revision, model.Editor.Revision);
-        Assert.Equal(third.Name, model.Editor.Draft.Name);
-        Assert.True(model.CanSave);
-        Assert.Equal(writes, f.Writes.Count);
     }
 
     [Fact]
-    public async Task TransferReopenDoesNotPermitPreviouslyRejectedRevision()
+    public async Task TransferReopenUsesNormalDetailWithoutConflictHistory()
     {
         using var f = new Fixture();
         var model = Assert.IsType<TransferEditorViewModel>(await TransferEditorViewModel.OpenAsync(f.Context, f.Saved.TransferId, default));
-        var first = f.Saved;
-        var second = first with { Revision = Guid.NewGuid(), Name = "第二版" };
-        var third = second with { Revision = Guid.NewGuid(), Name = "第三版" };
-
-        async Task Conflict(TransferEditorViewModel editor, TransferInfo latest)
+        model.Editor.Draft.Name = "入力中";
+        model.PrepareWrite(f.Context.LedgerId, model.PrepareSave(false));
+        var latest = f.Saved with { Revision = Guid.NewGuid() };
+        f.Write = _ => new(HttpStatusCode.Conflict)
         {
-            editor.Editor.Draft.Name = "入力中";
-            editor.PrepareWrite(f.Context.LedgerId, editor.PrepareSave(false));
-            f.Write = _ => new(HttpStatusCode.Conflict)
+            Content = JsonContent.Create(new
             {
-                Content = JsonContent.Create(new
-                {
-                    type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#revision_conflict",
-                    title = "版競合", status = 409, detail = "最新の内容を確認してください。", latest
-                }, new System.Net.Http.Headers.MediaTypeHeaderValue("application/problem+json"))
-            };
-            var reads = f.Reads.Count;
-            Assert.Null((await editor.SendPendingAsync()).Completion);
-            Assert.Equal(reads, f.Reads.Count);
-            Assert.True(editor.CanLoadLatest);
-        }
-
-        await Conflict(model, second);
+                type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#revision_conflict",
+                title = "版競合", status = 409, detail = "最新の内容を確認してください。", latest
+            }, new System.Net.Http.Headers.MediaTypeHeaderValue("application/problem+json"))
+        };
+        Assert.Null((await model.SendPendingAsync()).Completion);
+        Assert.True(model.CanLoadLatest);
         model.Release();
+
         var reads = f.Reads.Count;
-        f.TransferGet = () => Fixture.Json(first);
-        var reopened = Assert.IsType<TransferEditorViewModel>(await TransferEditorViewModel.OpenAsync(f.Context, first.TransferId, default));
+        var reopened = Assert.IsType<TransferEditorViewModel>(await TransferEditorViewModel.OpenAsync(f.Context, f.Saved.TransferId, default));
         Assert.Equal(reads + 1, f.Reads.Count);
-        Assert.Equal(first.Revision, reopened.Editor.Revision);
-        Assert.Equal(TransferReadOnlyReason.Conflict, reopened.Editor.ReadOnlyReason);
-        Assert.True(reopened.CanLoadLatest);
-        Assert.False(reopened.CanSave);
-        Assert.False(reopened.CanDelete);
-
-        f.TransferGet = () => Fixture.Json(second);
-        Assert.Equal(TransferConflictReloadResult.Reloaded, await reopened.ReloadConflictAsync());
-        await Conflict(reopened, third);
-        reopened.Release();
-
-        // 一つ前だけでなく、過去に否定された版を開き直しても再送しない。
-        f.TransferGet = () => Fixture.Json(first);
-        reopened = Assert.IsType<TransferEditorViewModel>(await TransferEditorViewModel.OpenAsync(f.Context, first.TransferId, default));
-        Assert.False(reopened.CanSave);
-        f.TransferGet = () => Fixture.Json(second);
-        Assert.Equal(TransferConflictReloadResult.Unchanged, await reopened.ReloadConflictAsync());
-        Assert.True(reopened.CanLoadLatest);
-        Assert.False(reopened.CanSave);
-        f.TransferGet = () => new(HttpStatusCode.ServiceUnavailable);
-        Assert.Equal(TransferConflictReloadResult.Unchanged, await reopened.ReloadConflictAsync());
-        Assert.True(reopened.CanLoadLatest);
-        f.TransferGet = () => Fixture.Json(third);
-        Assert.Equal(TransferConflictReloadResult.Reloaded, await reopened.ReloadConflictAsync());
-        Assert.Equal(third.Revision, reopened.Editor.Revision);
+        Assert.Equal(f.Saved.Revision, reopened.Editor.Revision);
+        Assert.Equal(f.Saved.Name, reopened.Editor.Draft.Name);
+        Assert.False(reopened.Editor.HasUnsavedChanges);
+        Assert.False(reopened.CanLoadLatest);
         Assert.True(reopened.CanSave);
-        Assert.Equal(2, f.Writes.Count);
+        Assert.True(reopened.CanDelete);
+        Assert.Single(f.Writes);
     }
 
     [Theory]

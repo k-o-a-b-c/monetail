@@ -55,6 +55,7 @@ public partial class App
         var root = await OpenCategoriesWindow(fixture, server);
         var rows = Find<ListView>(CategoryListRoot(root), "CategoriesList");
         rows.SelectedIndex = 0;
+        var id = ((CategoryRow)rows.SelectedItem).Category.CategoryId;
         await OpenCategoryDialog(root, "EditCategoryButton");
         var name = Find<TextBox>(root, "CategoryName");
         name.Text = "元の科目入力";
@@ -72,6 +73,13 @@ public partial class App
         Check(!((Button)notice.ActionButton).IsEnabled && !CategoryDialogFor(root).IsPrimaryButtonEnabled &&
             name.IsReadOnly && name.Text == "元の科目入力" && server.Writes.Count == 1 && server.Reads == 1,
             "競合後に権限を失った科目編集は、権限が戻っても再読込・保存を再開せず元の入力を保持");
+        await InvokeAsync(() => CategoryFooter(root, false));
+        await Wait(() => CategoryEditorClosed(root));
+        SelectCategoryRow(root, id);
+        await OpenCategoryDialog(root, "EditCategoryButton");
+        Check(Find<TextBox>(root, "CategoryName").Text == "最新名" && CategoryDialogFor(root).IsPrimaryButtonEnabled &&
+            server.Reads == 2 && server.Writes.Count == 1,
+            "競合した編集を閉じ、新しい編集を開くと通常GETの行で開始し、自動保存しない");
         await InvokeAsync(() => CategoryFooter(root, false));
         await Wait(() => CategoryEditorClosed(root));
     }

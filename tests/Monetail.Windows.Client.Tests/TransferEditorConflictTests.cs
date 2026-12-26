@@ -16,7 +16,7 @@ public sealed partial class TransferEditorStateTests
         Assert.True(state.IsReadOnly); var before = Capture(state);
         Assert.Throws<TransferInputException>(() => state.ReloadAfterConflict(latest with { TransferId = Guid.CreateVersion7() }));
         Assert.Equal(before, Capture(state));
-        Assert.Equal("revision", Assert.Throws<TransferInputException>(() => state.ReloadAfterConflict(saved)).Field);
+        Assert.Equal("revision", Assert.Throws<TransferInputException>(() => state.ReloadAfterConflict(latest with { Revision = Guid.CreateVersion7() })).Field);
         Assert.Equal(before, Capture(state));
         latest = latest with { Revision = Guid.NewGuid() };
         state.ReloadAfterConflict(latest); Assert.False(state.IsReadOnly); Assert.False(state.HasUnsavedChanges);
@@ -28,37 +28,21 @@ public sealed partial class TransferEditorStateTests
     }
 
     [Fact]
-    public void TransferEditorRejectsEveryConflictedRevisionDuringTheSameEdit()
+    public void TransferEditorAcceptsTheValidDetailReturnedByExplicitReload()
     {
-        var first = Saved();
-        var second = first with { Revision = Guid.NewGuid(), Name = "二版目" };
-        var third = second with { Revision = Guid.NewGuid(), Name = "三版目" };
-        var state = TransferEditorState.Edit(first);
-        state.Draft.Name = "初回入力";
-        state.RegisterConflict(second);
-        state.ReloadAfterConflict(second);
-        state.Draft.Name = "二回目入力";
-        state.RegisterConflict(third);
-        var before = Capture(state);
+        var saved = Saved();
+        var state = TransferEditorState.Edit(saved);
+        state.Draft.Name = "未保存";
+        state.RegisterConflict(saved with { Revision = Guid.NewGuid() });
+        Assert.Throws<InvalidOperationException>(() => state.PrepareSave(TransferSaveKind.Update));
+        Assert.Throws<InvalidOperationException>(() => state.PrepareDelete());
 
-        foreach (var rejected in new[] { first, second })
-        {
-            Assert.Equal("revision", Assert.Throws<TransferInputException>(() => state.ReloadAfterConflict(rejected)).Field);
-            Assert.Equal(before, Capture(state));
-            Assert.Throws<InvalidOperationException>(() => state.PrepareSave(TransferSaveKind.Update));
-            Assert.Throws<InvalidOperationException>(() => state.PrepareDelete());
-        }
+        state.ReloadAfterConflict(saved);
 
-        state.ReloadAfterConflict(third);
-        Assert.Equal(third.Name, state.Draft.Name);
-        Assert.Equal(third.Revision, state.PrepareSave(TransferSaveKind.Update).Revision);
+        Assert.Equal(saved.Name, state.Draft.Name);
         Assert.False(state.HasUnsavedChanges);
-
-        // 別の編集セッションへ履歴を共有しない。
-        var reopened = TransferEditorState.Edit(second);
-        reopened.RegisterConflict(third);
-        reopened.ReloadAfterConflict(first);
-        Assert.Equal(first.Revision, reopened.PrepareDelete().Revision);
+        Assert.Equal(saved.Revision, state.PrepareSave(TransferSaveKind.Update).Revision);
+        Assert.Equal(saved.Revision, state.PrepareDelete().Revision);
     }
 
     [Theory]

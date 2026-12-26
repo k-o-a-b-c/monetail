@@ -96,21 +96,11 @@ public partial class App
                 "正規409で元入力・版を保持し、明示操作まで個別GETも追加PATCHもしない");
             if (!managed)
             {
-                var beforeClose = fixture.Requests.Count;
-                await InvokeAsync(() => LedgerSwitchFooter(dialog, false));
-                await Wait(() => TransferRuntime("renameDialog") is null);
-                await InvokeAsync(() => edit);
-                dialog = await RenameReadyAsync();
-                input = Find<TextBox>(dialog, "RenameText");
-                reload = Find<Button>(dialog, "ReloadLedgerName");
-                Check(input.IsReadOnly && input.Text == target.Name && !dialog.IsPrimaryButtonEnabled &&
-                    reload.IsEnabled && fixture.Requests.Count == beforeClose,
-                    "競合をキャンセルして同じ旧行を開き直しても追加通信せず再読込だけを許す");
                 fixture.LedgerPermissionFailure = HttpStatusCode.ServiceUnavailable;
                 await InvokeAsync(() => reload);
                 await Wait(() => Equals(TransferRuntime("busy"), false) && dialog.Model.Notice?.Contains("再読込できません") == true);
                 Check(ReferenceEquals(TransferRuntime("renameDialog"), dialog) && input.IsReadOnly &&
-                    input.Text == target.Name && fixture.RenameBodies.Count == 2, "個別GET失敗は同じダイアログと旧入力を保つ");
+                    input.Text == "  改名後  " && fixture.RenameBodies.Count == 2, "個別GET失敗は同じダイアログと旧入力を保つ");
                 fixture.LedgerPermissionFailure = null;
             }
             await InvokeAsync(() => reload);
@@ -139,6 +129,20 @@ public partial class App
                 await Wait(() => TransferRuntime("renameDialog") is null);
                 Check(fixture.Requests.Count == beforeClose && page.Ledgers.First().Name == "確定名",
                     "結果未確認のまま閉じる操作は通信せず、一覧の名前を推測で置き換えない");
+                await InvokeAsync(() => edit);
+                dialog = await RenameReadyAsync();
+                await InvokeAsync(() => LedgerSwitchFooter(dialog, true));
+                await Wait(() => dialog.Model.IsConflicted && Equals(TransferRuntime("busy"), false));
+                await InvokeAsync(() => LedgerSwitchFooter(dialog, false));
+                await Wait(() => TransferRuntime("renameDialog") is null);
+                Check(!edit.IsEnabled && Find<Button>(page, "LedgerOrderButton").IsEnabled &&
+                    fixture.Requests.Skip(beforeClose).SequenceEqual(new[] { targetPath }),
+                    "改名競合の取消後はこの行だけ再編集を停止し、自動取得しない");
+                await InvokeAsync(() => Find<Button>(page, "RefreshLedgerListButton"));
+                await Wait(() => Equals(TransferRuntime("busy"), false) && page.Ledgers[0].Name == "保存未確認");
+                list.SelectedIndex = 0;
+                Check(edit.IsEnabled && fixture.Requests.Skip(beforeClose).SequenceEqual(new[] { targetPath, "/ledgers" }),
+                    "通常の一覧更新で最新行から改名でき、自動PATCHしない");
             }
             if (managed)
             {

@@ -149,12 +149,12 @@ public partial class App
                 var beforeClose = fixture.Requests.Count;
                 await InvokeAsync(() => Find<Button>(order, "CancelLedgerOrder"));
                 await Wait(() => choices.Order is null);
-                await InvokeAsync(() => Find<Button>(choices, "LedgerOrderButton"));
-                order = (LedgerOrderView)Find<ContentControl>(choices, "OrderHost").Content;
-                Find<ListView>(order, "LedgerOrderRows").SelectedIndex = 0;
-                Check(order.Model.IsConflicted && !Find<Button>(order, "SaveLedgerOrder").IsEnabled &&
-                    !Find<Button>(order, "MoveLedgerDown").IsEnabled && Find<Button>(order, "ReloadLedgerOrder").IsEnabled &&
-                    fixture.Requests.Count == beforeClose, "同じ旧順序を開き直しても通信せず再読込だけを許す");
+                Check(!Find<Button>(choices, "LedgerOrderButton").IsEnabled && fixture.Requests.Count == beforeClose,
+                    "競合後のキャンセルでは古い一覧から順序変更を再開せず、通信しない");
+                await InvokeAsync(() => Find<Button>(choices, "RefreshLedgerListButton"));
+                await Wait(() => Equals(TransferRuntime("busy"), false) && Find<Button>(choices, "LedgerOrderButton").IsEnabled);
+                Check(fixture.Requests.Skip(beforeClose).SequenceEqual(new[] { "/ledgers" }),
+                    "通常の一覧更新で順序変更を再開し、PUTは送信しない");
             }
         }
 

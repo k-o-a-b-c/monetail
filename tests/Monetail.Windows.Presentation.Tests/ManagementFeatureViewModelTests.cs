@@ -1062,7 +1062,7 @@ public sealed class ManagementFeatureViewModelTests
     }
 
     [Theory]
-    [InlineData(null)] [InlineData("members")] [InlineData("people")] [InlineData("stale")]
+    [InlineData(null)] [InlineData("members")] [InlineData("people")]
     public async Task ParticipantConflictKeepsRawChoiceAndOnlyExplicitReloadReadsCurrentCandidates(string? failure)
     {
         var member = new MemberInfo(Guid.NewGuid(), "参加者", LedgerRole.Viewer, null, Guid.NewGuid());
@@ -1082,11 +1082,6 @@ public sealed class ManagementFeatureViewModelTests
                 {
                     fail = null;
                     return StoreUnavailable();
-                }
-                if (fail == "stale")
-                {
-                    fail = null;
-                    return Json(new MembersInfo([members!.Members[0], member]));
                 }
                 return Json(members!);
             }
@@ -1163,8 +1158,9 @@ public sealed class ManagementFeatureViewModelTests
         Assert.False(model.CanSave);
         Assert.True(model.IsConflicted);
         Assert.Single(fixture.Requests);
-        // 閉じても同じ古い行で別の書込を許さず、他の参加者の通常編集は妨げない。
+        // 人物表示の更新やダイアログの閉じ直しで、未取得の参加者行を最新扱いしない。
         model.CloseEditor();
+        model.Apply(model.Info!, People([]));
         await model.EditCommand.ExecuteAsync(actor);
         Assert.True(model.CanSave);
         model.CloseEditor();
@@ -1192,54 +1188,6 @@ public sealed class ManagementFeatureViewModelTests
             Assert.Equal(2, deletes);
         }
         Assert.Single(model.Rows);
-    }
-
-    [Theory]
-    [InlineData(false)] [InlineData(true)]
-    public async Task ParticipantReloadRejectsAnyPreviouslyConflictedRevisionOfThatMember(bool exclude)
-    {
-        var first = new MemberInfo(Guid.NewGuid(), "初期", LedgerRole.Viewer, null, Guid.NewGuid());
-        var second = first with { DisplayName = "変更後", Revision = Guid.NewGuid() };
-        var third = second with { DisplayName = "最新", Revision = Guid.NewGuid() };
-        var current = second;
-        MemberInfo actor = null!;
-        var writes = 0;
-        using var fixture = new ManagementTestContext(request =>
-        {
-            if (request.Method == HttpMethod.Get)
-                return request.RequestUri!.AbsolutePath.EndsWith("/members", StringComparison.Ordinal)
-                    ? Json(new MembersInfo([actor, current])) : Json(People([]));
-            Assert.Equal(exclude ? HttpMethod.Delete : HttpMethod.Patch, request.Method);
-            return RevisionProblem(++writes == 1 ? second : third);
-        });
-        using var model = new ParticipantsManagementViewModel(fixture.Context);
-        actor = Actor(model) with { Revision = first.Revision };
-        ShowParticipants(model, new([actor, first]));
-        await (exclude ? model.ExcludeCommand : model.EditCommand).ExecuteAsync(first);
-        Assert.False(await model.SaveEditorAsync());
-        await model.ReloadConflictCommand.ExecuteAsync(null);
-        Assert.Equal(second, model.Editing);
-        model.Role = "Admin";
-        Assert.False(await model.SaveEditorAsync());
-
-        current = first;
-        await model.ReloadConflictCommand.ExecuteAsync(null);
-        Assert.Equal(second, model.Editing);
-        Assert.Equal("Admin", model.Role);
-        Assert.Equal(second, model.Rows.Single(row => row.Member.AccountId == first.AccountId).Member);
-        Assert.True(model.IsConflicted);
-        Assert.True(model.CanReloadConflict);
-        Assert.False(await model.SaveEditorAsync());
-        Assert.Equal(2, writes);
-
-        current = third;
-        await model.ReloadConflictCommand.ExecuteAsync(null);
-        Assert.Equal(third, model.Editing);
-        Assert.True(model.CanSave);
-        Assert.Equal(2, writes);
-        model.CloseEditor();
-        await model.EditCommand.ExecuteAsync(actor);
-        Assert.True(model.CanSave); // 別の参加者の同じ版は拒否しない。
     }
 
     [Theory]

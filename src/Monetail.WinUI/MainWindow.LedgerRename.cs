@@ -20,7 +20,7 @@ public sealed partial class MainWindow
             sender is not LedgerChoiceView page || !ReferenceEquals(page, OrderChoices) ||
             page.SelectedId != row.LedgerId || !page.CanRename(row))
             return;
-        ledgerRename = new(memberships, row);
+        ledgerRename = new(row);
         PresentLedgerRename(page, ledgerRename);
     }
 
@@ -71,10 +71,17 @@ public sealed partial class MainWindow
                 try
                 {
                     var saved = await editor.SaveAsync(api, lifetime.Token);
-                    if (saved is not null && Current())
+                    if (!Current())
+                        return;
+                    if (saved is not null)
                     {
                         EndLedgerRename();
                         AcceptLedgerList(api, saved);
+                    }
+                    else if (editor.IsConflicted)
+                    {
+                        memberships.MarkTargetUnverified(editor.Target.LedgerId);
+                        page.Render(memberships);
                     }
                     return;
                 }
@@ -83,7 +90,7 @@ public sealed partial class MainWindow
                     if (!Current())
                         return;
                     editor.PermissionCheckFailed();
-                    memberships.MarkPermissionUnknown(editor.Target.LedgerId);
+                    memberships.MarkTargetUnverified(editor.Target.LedgerId);
                     page.Render(memberships);
                     if (currentLedger?.LedgerId == editor.Target.LedgerId)
                         SynchronizeOpenedLedger(api);
@@ -123,7 +130,7 @@ public sealed partial class MainWindow
                         editor.ReloadFailed();
                     else
                         editor.PermissionCheckFailed();
-                    memberships.MarkPermissionUnknown(editor.Target.LedgerId);
+                    memberships.MarkTargetUnverified(editor.Target.LedgerId);
                     page.Render(memberships);
                 }
             }
@@ -135,7 +142,6 @@ public sealed partial class MainWindow
         bool Current() => !closed && authentication is null && ReferenceEquals(page, OrderChoices) && ReferenceEquals(api, connection.Api);
         // 参加喪失を確認した行は一覧再取得失敗時にも表示しない。古い順序版で書き込まない。
         memberships.RemoveTarget(lost);
-        transferConflicts.RemoveLedger(lost);
         page.Render(memberships, clearSelection: true);
         try
         {

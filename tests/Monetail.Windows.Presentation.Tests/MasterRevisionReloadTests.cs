@@ -17,7 +17,7 @@ public sealed class MasterRevisionReloadTests
     {
         var old = new CategoryInfo(Guid.NewGuid(), "元の科目", IncomeExpenseKind.Expense, "Standard", null, null, Guid.NewGuid());
         var fresh = old with { Name = "取得した科目", Revision = Guid.NewGuid() };
-        var other = old with { CategoryId = Guid.NewGuid() }; // 同じ版でも別の対象は止めない。
+        var other = old with { CategoryId = Guid.NewGuid() };
         var before = new CategoriesInfo([old, other], Guid.NewGuid(), LedgerRole.Admin);
         var after = before with { Categories = removed ? [other] : [fresh, other] };
         var writes = 0;
@@ -35,13 +35,6 @@ public sealed class MasterRevisionReloadTests
         Assert.False(await vm.SaveEditorAsync(null, null));
         Assert.True(vm.HasRowConflict);
         Assert.Same(old, vm.Editing);
-        vm.CloseEditor();
-        vm.Selected = vm.Rows[1];
-        await vm.EditCommand.ExecuteAsync(null);
-        Assert.True(vm.CanSave);
-        vm.CloseEditor();
-        vm.Selected = vm.Rows[0];
-        await vm.DeleteCommand.ExecuteAsync(null);
         Assert.False(vm.CanSave);
         Assert.False(await vm.SaveEditorAsync(null, null));
         Assert.Single(fixture.Requests);
@@ -69,7 +62,7 @@ public sealed class MasterRevisionReloadTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task AReadOfTheRejectedVersionOrAResponseAfterLeavingCannotReenableTheOldEditor(bool leave)
+    public async Task ExplicitReadInitializesFromTheResponseUnlessTheEditorHasBeenLeft(bool leave)
     {
         var row = new CategoryInfo(Guid.NewGuid(), "元の名前", IncomeExpenseKind.Expense, "Standard", null, null, Guid.NewGuid());
         var old = new CategoriesInfo([row], Guid.NewGuid(), LedgerRole.Admin);
@@ -89,14 +82,14 @@ public sealed class MasterRevisionReloadTests
         Assert.False(await vm.SaveEditorAsync(null, null));
         if (leave) duringRead = vm.Leave;
         await vm.ReloadConflictCommand.ExecuteAsync(null);
-        Assert.False(vm.CanSave);
+        Assert.Equal(!leave, vm.CanSave);
         Assert.Equal(!leave, vm.HasEditor);
         Assert.Equal(row, vm.Rows.Single().Category);
+        Assert.False(vm.HasRowConflict);
         if (!leave)
         {
-            Assert.True(vm.HasRowConflict);
-            Assert.Equal("編集中", vm.Name);
-            Assert.Same(row, vm.Editing);
+            Assert.Equal(row.Name, vm.Name);
+            Assert.Equal(row, vm.Editing);
         }
         Assert.Equal(new[] { HttpMethod.Patch, HttpMethod.Get }, fixture.Requests.Select(request => request.Method));
     }
@@ -129,85 +122,36 @@ public sealed class MasterRevisionReloadTests
         Assert.Single(fixture.Requests);
     }
 
-    [Fact]
-    public async Task SecondRowConflictCannotRestoreAnEarlierRejectedVersion()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OpeningARowAfterCancellingAConflictUsesTheCurrentList(bool anotherRow)
     {
-        var first = new CategoryInfo(Guid.NewGuid(), "R1", IncomeExpenseKind.Expense, "Standard", null, null, Guid.NewGuid());
-        var second = first with { Name = "R2", Revision = Guid.NewGuid() };
-        var third = first with { Name = "R3", Revision = Guid.NewGuid() };
-        var list = new CategoriesInfo([first], Guid.NewGuid(), LedgerRole.Admin);
-        var reads = new Queue<CategoryInfo>([second, first, third]);
-        using var fixture = new ManagementTestContext(req => req.Method == HttpMethod.Get
-            ? Json(list with { Categories = [reads.Dequeue()] }) : RevisionProblem(third));
+        var first = new CategoryInfo(Guid.NewGuid(), "A", IncomeExpenseKind.Expense, "Standard", null, null, Guid.NewGuid());
+        var second = first with { CategoryId = Guid.NewGuid(), Name = "B" };
+        var before = new CategoriesInfo([first, second], Guid.NewGuid(), LedgerRole.Admin);
+        var selected = anotherRow ? second : first;
+        var fresh = selected with { Name = "再取得した科目", Revision = Guid.NewGuid() };
+        var reads = 0;
+        using var fixture = new ManagementTestContext(request => request.Method != HttpMethod.Get
+            ? RevisionProblem(first with { Revision = Guid.NewGuid() }) : ++reads == 1 ? new(HttpStatusCode.BadGateway)
+            : Json(before with { Categories = [fresh] }));
         using var vm = new CategoriesManagementViewModel(fixture.Context);
-        vm.Apply(list);
-        vm.Selected = vm.Rows.Single();
+        vm.Apply(before);
+        vm.Selected = vm.Rows[0];
         await vm.EditCommand.ExecuteAsync(null);
-        vm.Name = "変更1";
         Assert.False(await vm.SaveEditorAsync(null, null));
-        await vm.ReloadConflictCommand.ExecuteAsync(null);
-        Assert.Equal(second, vm.Editing);
-        vm.Name = "変更2";
-        Assert.False(await vm.SaveEditorAsync(null, null));
-
-        var beforeStaleRead = vm.Info;
-        await vm.ReloadConflictCommand.ExecuteAsync(null);
-        Assert.Same(beforeStaleRead, vm.Info);
-        Assert.Equal(second, vm.Editing);
-        Assert.Equal("変更2", vm.Name);
-        Assert.True(vm.HasRowConflict);
-        Assert.True(vm.RecoveryReadOnly);
-        Assert.False(vm.CanSave);
-        Assert.False(await vm.SaveEditorAsync(null, null));
-
-        await vm.ReloadConflictCommand.ExecuteAsync(null);
-        Assert.Equal(third, vm.Editing);
-        Assert.Equal(third.Name, vm.Name);
+        vm.CloseEditor();
+        vm.Selected = vm.Rows.Single(row => row.Category == selected);
+        Assert.True(vm.EditCommand.CanExecute(null));
+        await vm.EditCommand.ExecuteAsync(null);
+        Assert.False(vm.HasEditor);
+        Assert.NotNull(vm.ListError);
+        await vm.EditCommand.ExecuteAsync(null);
+        Assert.Equal(fresh, vm.Editing);
         Assert.True(vm.CanSave);
-        Assert.Equal(new[] { HttpMethod.Patch, HttpMethod.Get, HttpMethod.Patch, HttpMethod.Get, HttpMethod.Get },
-            fixture.Requests.Select(request => request.Method));
-    }
-
-    [Fact]
-    public async Task SecondPersonOrderConflictRejectsAnEarlierVersionWithoutDiscardingMoves()
-    {
-        var a = new PersonInfo(Guid.NewGuid(), "A", null, null, Guid.NewGuid());
-        var b = new PersonInfo(Guid.NewGuid(), "B", null, null, Guid.NewGuid());
-        var c = new PersonInfo(Guid.NewGuid(), "C", null, null, Guid.NewGuid());
-        var first = new PeopleInfo([a, b], null, LedgerRole.Admin, Guid.NewGuid());
-        var second = first with { People = [b, c], OrderRevision = Guid.NewGuid() };
-        var third = first with { People = [c, a], OrderRevision = Guid.NewGuid() };
-        var reads = new Queue<PeopleInfo>([second, first, third]);
-        using var fixture = new ManagementTestContext(req => req.Method == HttpMethod.Get
-            ? Json(reads.Dequeue()) : RevisionProblem(new PeopleOrderInfo(third.People, third.OrderRevision)));
-        using var vm = new PeopleManagementViewModel(fixture.Context);
-        vm.Apply(first);
-        vm.OrderCommand.Execute(null);
-        vm.SelectedOrder = vm.OrderRows[0];
-        vm.MoveDownCommand.Execute(null);
-        await vm.SaveOrderCommand.ExecuteAsync(null);
-        await vm.ReloadConflictCommand.ExecuteAsync(null);
-        Assert.Equal(second.OrderRevision, vm.OrderRevision);
-        vm.SelectedOrder = vm.OrderRows[0];
-        vm.MoveDownCommand.Execute(null);
-        await vm.SaveOrderCommand.ExecuteAsync(null);
-
-        var beforeStaleRead = vm.Info;
-        await vm.ReloadConflictCommand.ExecuteAsync(null);
-        Assert.Same(beforeStaleRead, vm.Info);
-        Assert.Equal(second.OrderRevision, vm.OrderRevision);
-        Assert.Equal(new[] { c, b }, vm.OrderRows.Select(r => r.Person));
-        Assert.True(vm.HasOrderConflict);
-        Assert.False(vm.SaveOrderCommand.CanExecute(null));
-        Assert.False(vm.MoveUpCommand.CanExecute(null));
-        await vm.SaveOrderCommand.ExecuteAsync(null);
-
-        await vm.ReloadConflictCommand.ExecuteAsync(null);
-        Assert.Equal(third.OrderRevision, vm.OrderRevision);
-        Assert.Equal(third.People, vm.OrderRows.Select(r => r.Person));
-        Assert.True(vm.SaveOrderCommand.CanExecute(null));
-        Assert.Equal(new[] { HttpMethod.Put, HttpMethod.Get, HttpMethod.Put, HttpMethod.Get, HttpMethod.Get },
-            fixture.Requests.Select(request => request.Method));
+        Assert.False(vm.HasRowConflict);
+        Assert.Equal(new[] { HttpMethod.Patch, HttpMethod.Get, HttpMethod.Get }, fixture.Requests.Select(row => row.Method));
     }
 
     [Fact]
@@ -268,12 +212,11 @@ public sealed class MasterRevisionReloadTests
         Assert.Equal(version, vm.OrderRevision);
         Assert.True(vm.HasOrderConflict);
         vm.CancelOrderCommand.Execute(null);
-        vm.OrderCommand.Execute(other);
+        await vm.OrderCommand.ExecuteAsync(other);
+        Assert.Equal(other, vm.OrderOwner);
         Assert.True(vm.SaveOrderCommand.CanExecute(null));
         vm.CancelOrderCommand.Execute(null);
-        vm.OrderCommand.Execute(owner);
-        Assert.True(vm.HasOrderConflict);
-        await vm.ReloadConflictCommand.ExecuteAsync(null);
+        await vm.OrderCommand.ExecuteAsync(owner);
         Assert.False(vm.HasOrderConflict);
         Assert.Equal(newest.OwnerOrderRevisions[0].OrderRevision, vm.OrderRevision);
         Assert.Equal(b, Assert.Single(vm.OrderRows).Payment);

@@ -319,55 +319,6 @@ public sealed class LedgerOrderViewModelTests
     }
 
     [Fact]
-    public async Task RejectedOrderVersionSurvivesClosingTheEditorAndCannotBeReinstalledByGet()
-    {
-        var admin = a with { Role = LedgerRole.Admin };
-        var initial = new LedgerList([admin, b], originalRevision);
-        var memberships = Verified(initial);
-        var editor = new LedgerOrderViewModel(memberships) { Selected = admin };
-        editor.MoveDownCommand.Execute(null);
-        var fresh = initial with { OrderRevision = Guid.NewGuid() };
-        var reads = 0;
-        using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Put
-            ? RevisionProblem(fresh) : Json(++reads == 1 ? initial : fresh));
-        var api = fixture.Context.Api;
-        await Assert.ThrowsAsync<LedgerOrderConflictException>(() => editor.SaveAsync(api));
-        var stale = await api.ListLedgersAsync();
-        memberships.AcceptList(stale);
-        editor.ReloadVerified(stale);
-        Assert.True(editor.IsConflicted);
-        Assert.False(editor.CanSave);
-        Assert.Equal(originalRevision, editor.Baseline.OrderRevision);
-        Assert.Same(admin, editor.Selected);
-        Assert.Equal(new[] { b, admin }, editor.Rows.ToArray());
-        Assert.Null(await editor.SaveAsync(api));
-
-        var reopened = new LedgerOrderViewModel(memberships) { Selected = admin };
-        Assert.True(reopened.IsConflicted);
-        Assert.False(reopened.MoveDownCommand.CanExecute(null));
-        Assert.Null(await reopened.SaveAsync(api));
-        Assert.True(new LedgerRenameViewModel(memberships, admin).CanSave);
-
-        var verified = await api.ListLedgersAsync();
-        memberships.AcceptList(verified);
-        reopened.ReloadVerified(verified);
-        Assert.True(reopened.CanSave);
-        Assert.Null(reopened.Selected);
-        Assert.Equal(fresh.OrderRevision, reopened.Baseline.OrderRevision);
-        Assert.True(new LedgerOrderViewModel(memberships).CanSave);
-        memberships.AcceptList(initial);
-        Assert.False(new LedgerOrderViewModel(memberships).CanSave);
-        Assert.Equal(new[] { HttpMethod.Put, HttpMethod.Get, HttpMethod.Get }, fixture.Requests.Select(r => r.Method));
-
-        memberships.ClearList();
-        memberships.AcceptList(initial);
-        Assert.False(new LedgerOrderViewModel(memberships).CanSave);
-        memberships.Clear();
-        memberships.AcceptList(initial);
-        Assert.True(new LedgerOrderViewModel(memberships).CanSave);
-    }
-
-    [Fact]
     public async Task FirstDefiniteFailureDoesNotLockEditing()
     {
         var model = new LedgerOrderViewModel(Verified(Initial)) { Selected = a };

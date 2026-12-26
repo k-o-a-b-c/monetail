@@ -131,22 +131,6 @@ public partial class App
             if (!deleting)
             {
                 await CheckTransferNormalTabOrder(root);
-                await InvokeAsync(() => Find<Button>(root, "TransferBack"));
-                await Wait(() => TransferEditing is null && editorWindow.TransferHomeReady && Visible(root, "HomePage"));
-                server.Rows[saved.TransferId] = saved;
-                reads = server.Reads.Count;
-                await editorWindow.OpenTransferEditorAsync(saved.TransferId);
-                await Wait(() => TransferEditing is not null && Find<Button>(root, "TransferLoadLatest").IsEnabled);
-                editor = TransferEditing!;
-                Check(editor.ReadOnlyReason == TransferReadOnlyReason.Conflict && editor.Revision == saved.Revision &&
-                    Find<Button>(root, "TransferSave").Visibility == Visibility.Collapsed &&
-                    Find<Button>(root, "TransferDelete").Visibility == Visibility.Collapsed &&
-                    server.Reads.Count == reads + 1 && server.Writes.Count == 1,
-                    "振替を閉じて古い版を通常GETで開いても、旧版で更新・削除せず明示再読込可能");
-                server.Rows[saved.TransferId] = latest;
-                await InvokeAsync(() => Find<Button>(root, "TransferLoadLatest"));
-                await Wait(() => !editor.IsReadOnly && editor.Revision == latest.Revision);
-                amount = Find<TextBox>(root, "TransferAmount");
                 await FocusTransferControl(amount);
                 amount.Text = "4000";
                 await Wait(() => editor.Draft.Amount == 4000);

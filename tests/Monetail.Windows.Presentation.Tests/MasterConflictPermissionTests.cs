@@ -107,8 +107,8 @@ public sealed class MasterConflictPermissionTests
         vm.CloseEditor();
         vm.Selected = vm.Rows.Single();
         await vm.EditCommand.ExecuteAsync(null);
-        Assert.True(vm.ReloadConflictCommand.CanExecute(null));
-        await vm.ReloadConflictCommand.ExecuteAsync(null);
+        Assert.Equal(new[] { HttpMethod.Patch, HttpMethod.Get }, fixture.Requests.Select(request => request.Method));
+        Assert.False(vm.HasRowConflict);
         Assert.Equal(updated, vm.Editing);
         Assert.True(vm.CanSave);
     }
