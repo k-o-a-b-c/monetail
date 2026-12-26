@@ -13,15 +13,17 @@ public sealed partial class LedgerAccountStateTests
     private const string OrderRoute = "/ledgers/order";
 
     [Fact]
-    public async Task FirstDirectOrderConflictsWithPersistedEmptyListAndCanRetryUnchanged()
+    public async Task FirstDirectOrderConflictInitializesStateBeforeTheListIsRead()
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var client = await LoginAsync(app);
         using var conflict = await SaveLedgerOrderAsync(client, Guid.NewGuid(), []);
-        var latest = await ReadOrderConflictAsync(conflict);
+        await AssertOrderConflictAsync(conflict);
+        var persisted = Assert.IsType<string>(app.Database.Scalar("SELECT order_revision FROM ledger_account_state"));
+        var latest = await ListAsync(client);
         Assert.Empty(latest.Ledgers);
         Assert.NotEqual(Guid.Empty, latest.OrderRevision);
-        Assert.Equal(DbUuid(latest.OrderRevision), app.Database.Scalar("SELECT order_revision FROM ledger_account_state"));
+        Assert.Equal(persisted, DbUuid(latest.OrderRevision));
         Assert.Equal(DBNull.Value, app.Database.Scalar("SELECT last_opened_ledger_id FROM ledger_account_state"));
         var before = app.Database.Snapshot();
         using var unchanged = await SaveLedgerOrderAsync(client, latest.OrderRevision, []);
@@ -32,7 +34,7 @@ public sealed partial class LedgerAccountStateTests
     }
 
     [Fact]
-    public async Task ExclusionOfLastMembershipReturnsEmptyLatestWithoutChangingLastSelection()
+    public async Task ExclusionOfLastMembershipReturnsConflictAndTheNextListIsEmpty()
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var owner = await LoginAsync(app);
@@ -48,10 +50,10 @@ public sealed partial class LedgerAccountStateTests
         Assert.Equal(HttpStatusCode.OK, excluded.StatusCode);
         var before = app.Database.Snapshot();
         using var conflict = await SaveLedgerOrderAsync(guest, initial.OrderRevision, [ledger.LedgerId]);
-        var latest = await ReadOrderConflictAsync(conflict);
+        await AssertOrderConflictAsync(conflict);
+        var latest = await ListAsync(guest);
         Assert.Empty(latest.Ledgers);
         Assert.NotEqual(initial.OrderRevision, latest.OrderRevision);
-        AssertSameList(latest, await ListAsync(guest));
         Assert.Equal(DbUuid(ledger.LedgerId), app.Database.Scalar($"SELECT last_opened_ledger_id FROM ledger_account_state WHERE auth_user_id='{account.UserId}'"));
         Assert.Equal(before, app.Database.Snapshot());
     }
@@ -70,7 +72,8 @@ public sealed partial class LedgerAccountStateTests
         Assert.DoesNotContain("synthetic-order-initialization", await failed.Content.ReadAsStringAsync());
         app.Database.Execute("DROP TRIGGER fail_order_initialization");
         using var conflict = await SaveLedgerOrderAsync(client, Guid.NewGuid(), []);
-        AssertSameList(await ListAsync(client), await ReadOrderConflictAsync(conflict));
+        await AssertOrderConflictAsync(conflict);
+        Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM ledger_account_state"));
     }
 
     [Theory]
@@ -130,7 +133,8 @@ public sealed partial class LedgerAccountStateTests
         Assert.Equal(HttpStatusCode.OK, same.StatusCode);
         AssertSameList(initial, (await same.Content.ReadFromJsonAsync<LedgerListResponse>())!);
         using var stale = await SaveLedgerOrderAsync(client, Guid.NewGuid(), ids);
-        AssertSameList(initial, await ReadOrderConflictAsync(stale));
+        await AssertOrderConflictAsync(stale);
+        AssertSameList(initial, await ListAsync(client));
         Assert.Equal(before, app.Database.Snapshot());
     }
 
@@ -172,7 +176,7 @@ public sealed partial class LedgerAccountStateTests
         foreach (var ids in new[] { new[] { first.LedgerId }, new[] { first.LedgerId, hidden.LedgerId }, new[] { first.LedgerId, second.LedgerId, Guid.NewGuid() } })
         {
             using var staleRequest = await SaveLedgerOrderAsync(client, stale, ids);
-            AssertSameList(latest, await ReadOrderConflictAsync(staleRequest));
+            await AssertOrderConflictAsync(staleRequest);
             using var currentRequest = await SaveLedgerOrderAsync(client, latest.OrderRevision, ids);
             await AssertOrderInputErrorAsync(currentRequest, "ledgerIds");
             Assert.DoesNotContain(hidden.Name, await currentRequest.Content.ReadAsStringAsync());
@@ -204,7 +208,7 @@ public sealed partial class LedgerAccountStateTests
     }
 
     [Fact]
-    public async Task ConcurrentFirstDirectOrdersSharePersistedConflictRevision()
+    public async Task ConcurrentFirstDirectOrderConflictsInitializeOneAccountState()
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var client = await LoginAsync(app);
@@ -212,12 +216,13 @@ public sealed partial class LedgerAccountStateTests
             SaveLedgerOrderAsync(client, Guid.NewGuid(), []));
         try
         {
-            var first = await ReadOrderConflictAsync(responses[0]);
-            var second = await ReadOrderConflictAsync(responses[1]);
-            Assert.Empty(first.Ledgers);
-            AssertSameList(first, second);
-            AssertSameList(first, await ListAsync(client));
+            foreach (var response in responses)
+                await AssertOrderConflictAsync(response);
             Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM ledger_account_state"));
+            var persisted = app.Database.Scalar("SELECT order_revision FROM ledger_account_state");
+            var current = await ListAsync(client);
+            Assert.Empty(current.Ledgers);
+            Assert.Equal(persisted, DbUuid(current.OrderRevision));
         }
         finally
         {
@@ -267,7 +272,7 @@ public sealed partial class LedgerAccountStateTests
             var conflict = Assert.Single(responses, row => row.StatusCode == HttpStatusCode.Conflict);
             var result = (await saved.Content.ReadFromJsonAsync<LedgerListResponse>())!;
             Assert.NotEqual(initial.OrderRevision, result.OrderRevision);
-            AssertSameList(result, await ReadOrderConflictAsync(conflict));
+            await AssertOrderConflictAsync(conflict);
             AssertSameList(result, await ListAsync(first));
         }
         finally
@@ -308,7 +313,10 @@ public sealed partial class LedgerAccountStateTests
         Assert.Equal(change == "exclusion" ? 1 : 3, updated.Ledgers.Length);
         Assert.NotEqual(initial.OrderRevision, updated.OrderRevision);
         if (saved.StatusCode == HttpStatusCode.Conflict)
-            AssertSameList(updated, await ReadOrderConflictAsync(saved));
+        {
+            await AssertOrderConflictAsync(saved);
+            Assert.Equal(change == "exclusion" ? new[] { "A" } : new[] { "A", "B", "C" }, updated.Ledgers.Select(row => row.Name));
+        }
         else
         {
             Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
@@ -325,16 +333,11 @@ public sealed partial class LedgerAccountStateTests
     private static async Task<LedgerListResponse> ListAsync(HttpClient client) =>
         (await client.GetFromJsonAsync<LedgerListResponse>("/ledgers"))!;
 
-    private static async Task<LedgerListResponse> ReadOrderConflictAsync(HttpResponseMessage response)
+    private static async Task AssertOrderConflictAsync(HttpResponseMessage response)
     {
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.EndsWith("#revision_conflict", body.GetProperty("type").GetString());
-        Assert.Equal(409, body.GetProperty("status").GetInt32());
-        var latest = body.GetProperty("latest");
-        Assert.False(body.TryGetProperty("errors", out _));
-        return latest.Deserialize<LedgerListResponse>(JsonSerializerOptions.Web)!;
+        RecordRevisionAssertions.Check(await response.Content.ReadFromJsonAsync<JsonElement>());
     }
 
     private static void AssertSameList(LedgerListResponse expected, LedgerListResponse actual)

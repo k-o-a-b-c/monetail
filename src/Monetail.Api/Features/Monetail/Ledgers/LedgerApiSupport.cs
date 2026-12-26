@@ -15,13 +15,12 @@ using Monetail.Domain.Text;
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
 /// <summary>利用者へ公開できる業務エラーだけをHTTP境界へ渡す。</summary>
-public sealed class LedgerApiFault(int status, string code, string message, string? fieldName = null, LedgerListResponse? latest = null)
+public sealed class LedgerApiFault(int status, string code, string message, string? fieldName = null)
     : Exception(message)
 {
     public int Status { get; } = status;
     internal string Code => code;
     internal string? FieldName => fieldName;
-    internal LedgerListResponse? Latest => latest;
 }
 
 /// <summary>業務エラーと保存障害を分け、DBの詳細や招待トークンを公開しない。</summary>
@@ -123,7 +122,7 @@ internal static class BusinessErrors
     internal static IResult RevisionConflict(LedgerApiFault error) =>
         Results.Problem(statusCode: StatusCodes.Status409Conflict, type: TypePrefix + error.Code,
             title: "ほかの操作で更新されています。", detail: error.Message,
-            extensions: error.Latest is { } list ? new Dictionary<string, object?> { ["latest"] = list } : null);
+            extensions: error.FieldName is { } field ? new Dictionary<string, object?> { ["field"] = field } : null);
 
     internal static IResult MasterConflict(LedgerApiFault error) =>
         Results.Problem(statusCode: StatusCodes.Status409Conflict, type: TypePrefix + error.Code,
