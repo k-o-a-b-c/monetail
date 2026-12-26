@@ -40,6 +40,50 @@ public sealed class LedgerRenameViewModelTests
         Assert.Equal(0, fixture.PermissionReads);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OnlyTheTargetsActualNameChangeMayAdvanceItsRevision(bool rename)
+    {
+        var requested = rename ? "新名" : target.Name;
+        var model = new LedgerRenameViewModel(target) { Name = $" {requested} " };
+        var updatedRevision = Guid.NewGuid();
+        var changedOther = other with { Name = "同時変更", Revision = Guid.NewGuid() };
+        var attempts = 0;
+        using var fixture = new ManagementTestContext(_ =>
+        {
+            // 初回も明示再送も、送信名は正しいが対象行版だけが矛盾している。
+            var valid = ++attempts == 3;
+            var revision = rename == valid ? updatedRevision : target.Revision;
+            return Json(new LedgerList([changedOther, target with { Name = requested, Revision = revision }], Guid.NewGuid()));
+        });
+
+        for (var i = 1; i <= 2; i++)
+        {
+            Assert.Null(await model.SaveAsync(fixture.Context.Api));
+            Assert.Equal(i, fixture.Requests.Count);
+            Assert.True(model.IsResultUnknown);
+            Assert.True(model.IsReadOnly);
+            Assert.True(model.CanSave);
+            Assert.Null(model.Latest);
+            model.Name = "別の入力";
+            Assert.Equal($" {requested} ", model.Name);
+            Assert.Equal(target, model.Target);
+        }
+
+        var saved = await model.SaveAsync(fixture.Context.Api);
+        Assert.NotNull(saved);
+        Assert.False(model.IsResultUnknown);
+        Assert.Equal(changedOther, saved.Ledgers[0]);
+        Assert.Equal(rename ? updatedRevision : target.Revision, saved.Ledgers[1].Revision);
+        Assert.Equal(3, fixture.Requests.Count);
+        Assert.All(fixture.Requests, request =>
+        {
+            Assert.Equal(HttpMethod.Patch, request.Method);
+            Assert.Equal(fixture.Requests[0].Body, request.Body);
+        });
+    }
+
     [Fact]
     public async Task NonAdminCannotEditOrSaveEvenThoughOtherLedgerIsAdmin()
     {

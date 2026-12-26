@@ -25,11 +25,13 @@ public sealed partial class LedgerChoiceView : Page
 
     public LedgerOrderViewModel? Order => (OrderHost.Content as LedgerOrderView)?.Model;
     public Guid? SelectedId => (LedgerChoices.SelectedItem as LedgerInfo)?.LedgerId;
+    private bool listVerified;
     public bool CanStartOrder
     {
-        get => LedgerOrderButton.IsEnabled;
+        get => listVerified;
         set
         {
+            listVerified = value;
             LedgerOrderButton.IsEnabled = value;
             UpdateSelection();
         }

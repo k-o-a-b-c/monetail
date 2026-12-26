@@ -148,5 +148,45 @@ public partial class App
                     "再取得は所属一覧だけを読み直し、降格した行の改名を再開しない");
             }
         }
+        await CheckRenameIdentityChangeAsync();
+    }
+
+    private async Task CheckRenameIdentityChangeAsync()
+    {
+        foreach (var changeEndpoint in new[] { false, true })
+        {
+            using var fixture = new SyntheticConnection(saved: true) { ChoiceCount = 2 };
+            var root = await OpenSyntheticWindow(fixture);
+            await StartSyntheticAsync();
+            var page = Find<LedgerChoiceView>(root, "LedgerChoicePage");
+            Find<ListView>(page, "LedgerChoices").SelectedIndex = 0;
+            await InvokeAsync(() => Find<Button>(page, "EditLedgerButton"));
+            var dialog = await RenameReadyAsync();
+            Find<TextBox>(dialog, "RenameText").Text = "元の本人の入力";
+            fixture.RejectSession = true;
+            await InvokeAsync(() => LedgerSwitchFooter(dialog, true));
+            await Wait(() => Visible(root, "LoginPage") && Find<Button>(root, "LoginButton").IsEnabled);
+            fixture.RejectSession = false;
+            var before = fixture.Requests.Count;
+            if (changeEndpoint)
+            {
+                fixture.Settings.Save(Monetail.Windows.Authentication.ApiEndpoint.Parse("https://other.example.test/"));
+                fixture.Tokens.Current = new("synthetic-access", "synthetic-refresh", DateTimeOffset.UtcNow.AddMinutes(10));
+                await StartSyntheticAsync(reloadSettings: true);
+            }
+            else
+            {
+                fixture.AccountId = Guid.NewGuid();
+                fixture.CompleteLogin = true;
+                await InvokeAsync(() => Find<Button>(root, "LoginButton"));
+                await Wait(() => Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
+                await fixture.CallbackTask!;
+            }
+            Check(TransferRuntime("renameDialog") is null && TransferRuntime("ledgerRename") is null &&
+                !ReferenceEquals(page, Find<LedgerChoiceView>(root, "LedgerChoicePage")) &&
+                fixture.Requests.Skip(before).Where(path => path.StartsWith("/ledgers")).SequenceEqual(new[] { "/ledgers/open-last", "/ledgers" })
+                && fixture.RenameBodies.Count == 0, changeEndpoint ? "別接続先には家計簿名の編集を引き継がない" :
+                "別本人には家計簿名の編集を引き継がず通常の起動へ戻る");
+        }
     }
 }

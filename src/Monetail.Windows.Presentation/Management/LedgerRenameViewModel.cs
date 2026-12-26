@@ -113,6 +113,15 @@ public sealed partial class LedgerRenameViewModel : ObservableObject
         {
             var saved = await api.RenameLedgerAsync(Target.LedgerId, Target.Revision, normalized, token);
             token.ThrowIfCancellationRequested();
+            // 対象行の存在・名前はClientが照合済み。元の名前から確定できる行版の変化だけを確認する。
+            var returned = saved.Ledgers.First(row => row.LedgerId == Target.LedgerId);
+            var nameChanged = normalized != Target.Name;
+            var revisionChanged = returned.Revision != Target.Revision;
+            if (nameChanged != revisionChanged)
+            {
+                MarkUnknown(normalized);
+                return null;
+            }
             pendingName = null;
             IsResultUnknown = false;
             Notice = null;
