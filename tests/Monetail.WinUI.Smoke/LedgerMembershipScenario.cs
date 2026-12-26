@@ -129,10 +129,12 @@ public partial class App
             {
                 Check(choices.Order is { IsConflicted: true, HasOrderChanges: true } &&
                     !Find<Button>(order!, "SaveLedgerOrder").IsEnabled && order!.Model.Selected is not null &&
-                    context.Permissions is { CurrentRole: LedgerRole.Admin } retained && retained.MyPersonId == originalPersonId &&
-                    model.Participants.Info is not null && context.Api.CachedPeople(ledgerId) is not null &&
                     fixture.Requests.Skip(before).SequenceEqual(new[] { "/ledgers/order" }),
-                    "競合だけでは旧順序・選択・取得済み権限を保持し、再取得や保存を行わない");
+                    "競合だけでは旧順序・選択を保持し、再取得や保存を行わない");
+                // 参加者画面の一覧は離脱時に破棄される。残る管理入口と権限・人物キャッシュを確認する。
+                Check(context.Permissions is { CurrentRole: LedgerRole.Admin } retained && retained.MyPersonId == originalPersonId &&
+                    model.ParticipantsVisible && context.Api.CachedPeople(ledgerId) is not null,
+                    "競合だけでは取得済みの権限・本人対応・人物キャッシュを変えない");
                 await InvokeAsync(() => Find<Button>(order!, "ReloadLedgerOrder"));
                 await Wait(() => Equals(TransferRuntime("busy"), false) &&
                     (removed ? Visible(root, "LedgerChoicePage") : !order!.Model.IsConflicted));
