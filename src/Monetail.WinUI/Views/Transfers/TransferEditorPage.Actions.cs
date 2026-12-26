@@ -87,8 +87,6 @@ public sealed partial class TransferEditorPage
         }
         if (!TransferFrozen && result.Field is not null)
             FocusField(result.Field);
-        if (result.OfferLatest)
-            await OfferTransferConflictAsync(model.Editor);
         if (result.Completion is not { } completion)
             return false;
         return Saved is { } saved && await saved(completion);
@@ -154,41 +152,38 @@ public sealed partial class TransferEditorPage
         if (ViewModel?.CanRetryPendingWrite == true && ViewModel?.IsSending == false)
             await SendPendingTransferAsync();
     }
-    private async Task OfferTransferConflictAsync(TransferEditorState editor)
-    {
-        if (!ReferenceEquals(editor, transferEditor) || ViewModel?.CanAdoptLatest != true || HasDialog)
-            return;
-        var choice = await ConfirmTransferAsync("振替が更新されています", "他の端末で更新されています。現在の入力は保持しています。", "最新を読み込む", close: "編集画面に戻る");
-        if (choice == ContentDialogResult.Primary)
-            await AdoptLatestTransferAsync(editor);
-    }
     private async Task LoadLatestTransferAsync()
     {
-        if (transferEditor is { } editor)
-            await AdoptLatestTransferAsync(editor);
-    }
-    private async Task AdoptLatestTransferAsync(TransferEditorState editor)
-    {
-        if (!ReferenceEquals(editor, transferEditor) || ViewModel?.CanAdoptLatest != true || HasDialog ||
-            ViewModel?.IsSending != false || ViewModel?.Context is null)
+        if (ViewModel is not { CanLoadLatest: true } model)
             return;
-        var ledgerId = ViewModel!.Context!.LedgerId;
-        var accountId = ViewModel?.Context?.AccountId;
-        var choice = await ConfirmTransferAsync("現在の入力を破棄しますか？", "現在の入力内容を破棄して、サーバーの最新情報を読み込みますか？", "最新を読み込む");
-        if (choice != ContentDialogResult.Primary || ViewModel?.Context is null || !ReferenceEquals(editor, transferEditor) || ViewModel?.CanAdoptLatest != true || ViewModel?.Context?.LedgerId != ledgerId || ViewModel?.Context?.AccountId != accountId)
+        CancelRequests();
+        var result = await model.ReloadConflictAsync();
+        if (!ReferenceEquals(ViewModel, model) || model.AwaitingLogin)
             return;
-        // 応答内の検証済みlatestだけを採用し、詳細GETや保存を行わない。
-        editor.AdoptLatest(true);
-        if (ViewModel is { Context: { } context, CurrentMethods: { } methods } && editor.Draft.From.PaymentMethodId is Guid from && editor.Draft.To.PaymentMethodId is Guid to &&
-            (!TransferEditorRules.CanUse(context.Api.LedgerPermissions(context.LedgerId), methods, from) || !TransferEditorRules.CanUse(context.Api.LedgerPermissions(context.LedgerId), methods, to)))
-            editor.EnterReadOnly(TransferReadOnlyReason.Forbidden);
+        if (model.Context is { } context && context.Api.LedgerPermissions(context.LedgerId) is { CurrentRole: null })
+        {
+            await RetryMastersAsync();
+            return;
+        }
+        if (result == TransferConflictReloadResult.Missing)
+        {
+            if (ReturnRequested is { } leave)
+                await leave();
+            return;
+        }
+        if (result != TransferConflictReloadResult.Reloaded)
+            return;
+        position = null;
+        ChangeModel();
         Populate();
+        TransferInputScroller.ChangeView(null, 0, null, true);
+        FocusField("transactionAt");
     }
     public async Task<bool> TryLeaveAsync()
     {
-        if (ViewModel is { IsSending: true } or { IsPreparingSave: true } || HasDialog || transferLeaving)
+        if (ViewModel is { IsSending: true } or { IsPreparingSave: true } or { IsReloadingConflict: true } || HasDialog || transferLeaving)
             return false;
-        if (transferEditor is not { } state)
+        if (transferEditor is not { } state || ViewModel?.ConflictTargetMissing == true)
             return true;
         SynchronizeInput();
         transferLeaving = true;

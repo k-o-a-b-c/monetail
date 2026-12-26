@@ -88,7 +88,7 @@ public sealed partial class TransferEditorStateTests
     }
 
     [Fact]
-    public void TransferEditorSavedPaymentIdsRemainThePermissionBaselineUntilLatestIsAdopted()
+    public void TransferEditorSavedPaymentIdsRemainThePermissionBaselineUntilExplicitReload()
     {
         var fresh = New(); Fill(fresh);
         Assert.Null(fresh.SavedFromPaymentMethodId); Assert.Null(fresh.SavedToPaymentMethodId);
@@ -96,9 +96,9 @@ public sealed partial class TransferEditorStateTests
         state.SelectFrom(To); state.SelectTo(Other);
         Assert.Equal(From, state.SavedFromPaymentMethodId); Assert.Equal(To, state.SavedToPaymentMethodId);
         var latest = saved with { FromPaymentMethodId = Other, ToPaymentMethodId = From, Revision = Guid.NewGuid() };
-        state.RegisterConflict(latest); state.AdoptLatest(false);
+        state.RegisterConflict(latest);
         Assert.Equal(From, state.SavedFromPaymentMethodId); Assert.Equal(To, state.SavedToPaymentMethodId);
-        state.AdoptLatest(true);
+        state.ReloadAfterConflict(latest);
         Assert.Equal(Other, state.SavedFromPaymentMethodId); Assert.Equal(From, state.SavedToPaymentMethodId);
     }
 }

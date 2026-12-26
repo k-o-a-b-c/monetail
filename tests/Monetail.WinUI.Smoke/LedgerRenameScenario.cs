@@ -86,19 +86,33 @@ public partial class App
 
             var retryStart = fixture.Requests.Count;
             await InvokeAsync(() => LedgerSwitchFooter(dialog, true));
-            await Wait(() => dialog.Model.CanAdoptLatest && Equals(TransferRuntime("busy"), false));
+            await Wait(() => dialog.Model.IsConflicted && Equals(TransferRuntime("busy"), false));
+            var reload = Find<Button>(dialog, "ReloadLedgerName");
+            var targetPath = $"/ledgers/{target.LedgerId:D}";
             Check(fixture.RenameBodies.Count == 2 && fixture.RenameBodies[0] == fixture.RenameBodies[1] &&
-                dialog.Model.Target.Revision == target.Revision && input.Text == "  改名後  " &&
-                Find<TextBlock>(dialog, "RenameLatestName").Text == "改名後", "改名の明示再試行409は成功にせず元入力と最新名を並べる");
-            await InvokeAsync(() => Find<Button>(dialog, "AdoptLedgerName"));
-            Check(input.Text == "改名後" && !dialog.Model.CanAdoptLatest && fixture.RenameBodies.Count == 2,
-                "最新の行版・名前の明示採用だけでは書き込まない");
+                dialog.Model.Target.Revision == target.Revision && input.IsReadOnly && input.Text == "  改名後  " &&
+                !dialog.IsPrimaryButtonEnabled && Equals(reload.Content, "入力を破棄して再読込") &&
+                fixture.Requests.Skip(retryStart).SequenceEqual(new[] { targetPath }),
+                "正規409で元入力・版を保持し、明示操作まで個別GETも追加PATCHもしない");
+            if (!managed)
+            {
+                fixture.LedgerPermissionFailure = HttpStatusCode.ServiceUnavailable;
+                await InvokeAsync(() => reload);
+                await Wait(() => Equals(TransferRuntime("busy"), false) && dialog.Model.Notice?.Contains("再読込できません") == true);
+                Check(ReferenceEquals(TransferRuntime("renameDialog"), dialog) && input.IsReadOnly &&
+                    input.Text == "  改名後  " && fixture.RenameBodies.Count == 2, "個別GET失敗は同じダイアログと旧入力を保つ");
+                fixture.LedgerPermissionFailure = null;
+            }
+            await InvokeAsync(() => reload);
+            await Wait(() => !dialog.Model.IsConflicted && Equals(TransferRuntime("busy"), false));
+            Check(input.Text == "改名後" && !input.IsReadOnly && fixture.RenameBodies.Count == 2 &&
+                dialog.Model.Target.Revision != target.Revision, "個別GET成功で初期の入力状態へ戻り、自動保存しない");
             input.Text = "確定名";
             await InvokeAsync(() => LedgerSwitchFooter(dialog, true));
             await Wait(() => TransferRuntime("renameDialog") is null && Equals(TransferRuntime("busy"), false));
             Check(list.SelectedIndex == -1 && page.Ledgers.Single(row => row.LedgerId == target.LedgerId).Name == "確定名" &&
                 Equals(opened, TransferRuntime("currentLedger")) && fixture.Requests.Skip(retryStart).SequenceEqual(
-                    new[] { $"/ledgers/{target.LedgerId:D}", $"/ledgers/{target.LedgerId:D}" }),
+                    Enumerable.Repeat(targetPath, managed ? 3 : 4)),
                 "成功は応答一覧を未選択で反映し、余分なGETや家計簿の開き直しをしない");
 
             if (!managed)
@@ -115,6 +129,20 @@ public partial class App
                 await Wait(() => TransferRuntime("renameDialog") is null);
                 Check(fixture.Requests.Count == beforeClose && page.Ledgers.First().Name == "確定名",
                     "結果未確認のまま閉じる操作は通信せず、一覧の名前を推測で置き換えない");
+                await InvokeAsync(() => edit);
+                dialog = await RenameReadyAsync();
+                await InvokeAsync(() => LedgerSwitchFooter(dialog, true));
+                await Wait(() => dialog.Model.IsConflicted && Equals(TransferRuntime("busy"), false));
+                await InvokeAsync(() => LedgerSwitchFooter(dialog, false));
+                await Wait(() => TransferRuntime("renameDialog") is null);
+                Check(!edit.IsEnabled && Find<Button>(page, "LedgerOrderButton").IsEnabled &&
+                    fixture.Requests.Skip(beforeClose).SequenceEqual(new[] { targetPath }),
+                    "改名競合の取消後はこの行だけ再編集を停止し、自動取得しない");
+                await InvokeAsync(() => Find<Button>(page, "RefreshLedgerListButton"));
+                await Wait(() => Equals(TransferRuntime("busy"), false) && page.Ledgers[0].Name == "保存未確認");
+                list.SelectedIndex = 0;
+                Check(edit.IsEnabled && fixture.Requests.Skip(beforeClose).SequenceEqual(new[] { targetPath, "/ledgers" }),
+                    "通常の一覧更新で最新行から改名でき、自動PATCHしない");
             }
             if (managed)
             {

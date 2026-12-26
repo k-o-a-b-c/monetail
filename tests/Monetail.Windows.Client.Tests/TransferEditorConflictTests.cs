@@ -7,20 +7,42 @@ namespace Monetail.Windows.Client.Tests;
 public sealed partial class TransferEditorStateTests
 {
     [Fact]
-    public void TransferEditorConflictKeepsOldInputAndRevisionUntilConfirmedAdoption()
+    public void TransferEditorConflictKeepsOldInputAndRevisionUntilExplicitReload()
     {
         var saved = Saved(); var state = TransferEditorState.Edit(saved);
         state.Draft.Name = "未保存"; state.Draft.SetDate(null, "2026/"); state.Draft.SetAmount(null, "1a"); state.Draft.Memo = "入力メモ";
         var latest = saved with { TransactionAt = At.AddDays(2), Name = "最新", FromPaymentMethodId = Other, ToPaymentMethodId = From, Amount = 888, Memo = "保存メモ", Revision = Guid.NewGuid() };
         state.RegisterConflict(latest); Assert.Equal("未保存", state.Draft.Name); Assert.Equal("2026/", state.Draft.UnresolvedDateText); Assert.Equal(saved.Revision, state.Revision);
-        Assert.Equal(latest, state.Latest); Assert.True(state.IsReadOnly); var before = Capture(state);
-        Assert.False(state.AdoptLatest(false)); Assert.Equal(before, Capture(state));
-        Assert.True(state.AdoptLatest(true)); Assert.False(state.IsReadOnly); Assert.Null(state.Latest); Assert.False(state.HasUnsavedChanges);
+        Assert.True(state.IsReadOnly); var before = Capture(state);
+        Assert.Throws<TransferInputException>(() => state.ReloadAfterConflict(latest with { TransferId = Guid.CreateVersion7() }));
+        Assert.Equal(before, Capture(state));
+        Assert.Equal("revision", Assert.Throws<TransferInputException>(() => state.ReloadAfterConflict(latest with { Revision = Guid.CreateVersion7() })).Field);
+        Assert.Equal(before, Capture(state));
+        latest = latest with { Revision = Guid.NewGuid() };
+        state.ReloadAfterConflict(latest); Assert.False(state.IsReadOnly); Assert.False(state.HasUnsavedChanges);
         Assert.Equal(latest.Revision, state.Revision); Assert.Equal(latest.TransferId, state.TransferId); Assert.Equal(latest.TransactionAt, state.Draft.TransactionAt);
         Assert.Equal(latest.Name, state.Draft.Name); Assert.Equal(888, state.Draft.Amount); Assert.Equal(latest.Memo, state.Draft.Memo);
         Assert.Equal(Other, state.Draft.From.PaymentMethodId); Assert.Equal(From, state.Draft.To.PaymentMethodId); Assert.Equal(TransferSelectionSource.Saved, state.Draft.From.Source);
         Assert.False(state.HasSavedDateChanged); Assert.Equal(latest.Revision, state.PrepareSave(TransferSaveKind.Update).Revision);
-        Assert.Throws<InvalidOperationException>(() => state.AdoptLatest(true));
+        Assert.Throws<InvalidOperationException>(() => state.ReloadAfterConflict(saved));
+    }
+
+    [Fact]
+    public void TransferEditorAcceptsTheValidDetailReturnedByExplicitReload()
+    {
+        var saved = Saved();
+        var state = TransferEditorState.Edit(saved);
+        state.Draft.Name = "未保存";
+        state.RegisterConflict(saved with { Revision = Guid.NewGuid() });
+        Assert.Throws<InvalidOperationException>(() => state.PrepareSave(TransferSaveKind.Update));
+        Assert.Throws<InvalidOperationException>(() => state.PrepareDelete());
+
+        state.ReloadAfterConflict(saved);
+
+        Assert.Equal(saved.Name, state.Draft.Name);
+        Assert.False(state.HasUnsavedChanges);
+        Assert.Equal(saved.Revision, state.PrepareSave(TransferSaveKind.Update).Revision);
+        Assert.Equal(saved.Revision, state.PrepareDelete().Revision);
     }
 
     [Theory]
@@ -50,7 +72,7 @@ public sealed partial class TransferEditorStateTests
     public void TransferEditorAccessLossDoesNotPermitOldConflictToRestoreWriting(TransferReadOnlyReason reason)
     {
         var saved = Saved(); var state = TransferEditorState.Edit(saved); state.RegisterConflict(saved with { Revision = Guid.NewGuid() }); state.EnterReadOnly(reason); var before = Capture(state);
-        Assert.Throws<InvalidOperationException>(() => state.AdoptLatest(true)); Assert.Throws<InvalidOperationException>(() => state.RegisterConflict(saved));
+        Assert.Throws<InvalidOperationException>(() => state.ReloadAfterConflict(saved)); Assert.Throws<InvalidOperationException>(() => state.RegisterConflict(saved));
         Assert.Throws<InvalidOperationException>(() => state.EnterReadOnly(TransferReadOnlyReason.Conflict)); Assert.Equal(before, Capture(state));
     }
 

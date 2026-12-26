@@ -140,15 +140,298 @@ public sealed class RecordEditorLifecycleTests
             };
         var result = await model.SendPendingAsync();
         Assert.Null(result.Completion);
-        Assert.Equal(code == "revision_conflict", result.OfferLatest);
         Assert.Equal("未保存", model.Editor.Draft.Name);
         Assert.Equal(revision, model.Editor.Revision);
-        Assert.Equal(code == "revision_conflict", model.CanAdoptLatest);
+        Assert.Equal(code == "revision_conflict", model.CanReloadConflict);
         Assert.Equal(code == "request_conflict", model.IsStopped);
         Assert.Null(model.PendingRequest);
         Assert.Equal(previouslyUnknown ? 2 : 1, f.Writes.Count);
         Assert.All(f.Writes, write => Assert.Equal(f.Writes[0], write));
         Assert.Empty(f.Reads);
+        if (code == "revision_conflict")
+        {
+            Assert.False(model.CanSave);
+            Assert.False(model.CanDelete);
+            Assert.True(model.CanLoadLatest);
+            // 明示GETが返した正規の対象を通常初期化する。過去の版の履歴で再読込を妨げない。
+            f.TransferGet = () => Fixture.Json(f.Saved);
+            Assert.Equal(TransferConflictReloadResult.Reloaded, await model.ReloadConflictAsync());
+            Assert.Equal(f.Saved.Revision, model.Editor.Revision);
+            Assert.Equal(f.Saved.Name, model.Editor.Draft.Name);
+            Assert.False(model.Editor.HasUnsavedChanges);
+            Assert.True(model.CanSave);
+            Assert.True(model.CanDelete);
+            Assert.Equal(previouslyUnknown ? 2 : 1, f.Writes.Count);
+            Assert.Single(f.Reads.Where(path => path.EndsWith($"/transfers/{f.Saved.TransferId:D}")));
+        }
+    }
+
+    [Fact]
+    public async Task TransferReopenUsesNormalDetailWithoutConflictHistory()
+    {
+        using var f = new Fixture();
+        var model = Assert.IsType<TransferEditorViewModel>(await TransferEditorViewModel.OpenAsync(f.Context, f.Saved.TransferId, default));
+        model.Editor.Draft.Name = "入力中";
+        model.PrepareWrite(f.Context.LedgerId, model.PrepareSave(false));
+        var latest = f.Saved with { Revision = Guid.NewGuid() };
+        f.Write = _ => new(HttpStatusCode.Conflict)
+        {
+            Content = JsonContent.Create(new
+            {
+                type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#revision_conflict",
+                title = "版競合", status = 409, detail = "最新の内容を確認してください。", latest
+            }, new System.Net.Http.Headers.MediaTypeHeaderValue("application/problem+json"))
+        };
+        Assert.Null((await model.SendPendingAsync()).Completion);
+        Assert.True(model.CanLoadLatest);
+        model.Release();
+
+        var reads = f.Reads.Count;
+        var reopened = Assert.IsType<TransferEditorViewModel>(await TransferEditorViewModel.OpenAsync(f.Context, f.Saved.TransferId, default));
+        Assert.Equal(reads + 1, f.Reads.Count);
+        Assert.Equal(f.Saved.Revision, reopened.Editor.Revision);
+        Assert.Equal(f.Saved.Name, reopened.Editor.Draft.Name);
+        Assert.False(reopened.Editor.HasUnsavedChanges);
+        Assert.False(reopened.CanLoadLatest);
+        Assert.True(reopened.CanSave);
+        Assert.True(reopened.CanDelete);
+        Assert.Single(f.Writes);
+    }
+
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public async Task TransferConflictReloadPreservesInputWhenLatestUsesAnotherPersonsPayment(bool changesFrom)
+    {
+        using var f = new Fixture();
+        f.PaymentRole = "Editor";
+        f.IncludeOtherPayment = true;
+        var api = f.Context.Api;
+        api.Masters.ConfirmPermissions(api.Masters.Capture(), f.Context.LedgerId, new(LedgerRole.Editor, f.Person), default);
+        var model = Assert.IsType<TransferEditorViewModel>(await TransferEditorViewModel.OpenAsync(f.Context, f.Saved.TransferId, default));
+        Assert.True(model.CanSave);
+        model.Editor.Draft.Name = "未保存の入力";
+        var latest = f.Saved with
+        {
+            Revision = Guid.NewGuid(),
+            Name = "他人所有",
+            FromPaymentMethodId = changesFrom ? f.OtherPayment : f.From,
+            ToPaymentMethodId = changesFrom ? f.To : f.OtherPayment
+        };
+        model.PrepareWrite(f.Context.LedgerId, model.PrepareSave(false));
+        f.Write = _ => new(HttpStatusCode.Conflict)
+        {
+            Content = JsonContent.Create(new
+            {
+                type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#revision_conflict",
+                title = "版競合", status = 409, detail = "最新の内容を確認してください。", latest
+            }, new System.Net.Http.Headers.MediaTypeHeaderValue("application/problem+json"))
+        };
+        var before = f.Reads.Count;
+        Assert.Null((await model.SendPendingAsync()).Completion);
+        Assert.Equal(before, f.Reads.Count);
+        Assert.True(model.CanLoadLatest);
+        f.TransferGet = () => Fixture.Json(latest);
+
+        Assert.Equal(TransferConflictReloadResult.Unchanged, await model.ReloadConflictAsync());
+
+        Assert.Equal(TransferReadOnlyReason.Forbidden, model.Editor.ReadOnlyReason);
+        Assert.Equal("未保存の入力", model.Editor.Draft.Name);
+        Assert.Equal(f.Saved.Revision, model.Editor.Revision);
+        Assert.Equal(f.From, model.Editor.Draft.From.PaymentMethodId);
+        Assert.Equal(f.To, model.Editor.Draft.To.PaymentMethodId);
+        Assert.True(model.Editor.HasUnsavedChanges);
+        Assert.False(model.CanSave);
+        Assert.False(model.CanDelete);
+        Assert.False(model.CanLoadLatest);
+        Assert.Null(model.PendingRequest);
+        Assert.Single(f.Writes);
+        Assert.Equal(before + 1, f.Reads.Count);
+        Assert.EndsWith($"/transfers/{f.Saved.TransferId:D}", f.Reads[^1]);
+    }
+
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public async Task TransferConflictReloadRefreshesMissingPaymentBeforeCheckingOwnership(bool changesFrom)
+    {
+        using var f = new Fixture();
+        f.PaymentRole = "Editor";
+        var api = f.Context.Api;
+        api.Masters.ConfirmPermissions(api.Masters.Capture(), f.Context.LedgerId, new(LedgerRole.Editor, f.Person), default);
+        var model = Assert.IsType<TransferEditorViewModel>(await TransferEditorViewModel.OpenAsync(f.Context, f.Saved.TransferId, default));
+        // 実画面と同じマスタ更新通知でも、否定済み元行の支払方法で拒否しない。
+        api.MastersChanged += (_, ledger, _) =>
+            model.UpdateMasters(api.CachedPeople(ledger), api.CachedPayments(ledger));
+        model.Editor.Draft.Name = "未保存の入力";
+        var latest = f.Saved with
+        {
+            Revision = Guid.NewGuid(), Name = "本人の新支払方法",
+            FromPaymentMethodId = changesFrom ? f.NewPayment : f.From,
+            ToPaymentMethodId = changesFrom ? f.To : f.NewPayment
+        };
+        model.PrepareWrite(f.Context.LedgerId, model.PrepareSave(false));
+        f.Write = _ => new(HttpStatusCode.Conflict)
+        {
+            Content = JsonContent.Create(new
+            {
+                type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#revision_conflict",
+                title = "版競合", status = 409, detail = "最新の内容を確認してください。", latest
+            }, new System.Net.Http.Headers.MediaTypeHeaderValue("application/problem+json"))
+        };
+        var ledgerPath = $"/ledgers/{f.Context.LedgerId:D}";
+        var expected = new[] { $"{ledgerPath}/transfers/{f.Saved.TransferId:D}", $"{ledgerPath}/people", $"{ledgerPath}/payment-methods" };
+        var reads = f.Reads.Count;
+        Assert.Null((await model.SendPendingAsync()).Completion);
+        Assert.Equal(reads, f.Reads.Count);
+        f.TransferGet = () => Fixture.Json(latest);
+
+        void AssertPreserved()
+        {
+            Assert.Equal(TransferReadOnlyReason.Conflict, model.Editor.ReadOnlyReason);
+            Assert.Equal("未保存の入力", model.Editor.Draft.Name);
+            Assert.Equal(f.Saved.Revision, model.Editor.Revision);
+            Assert.True(model.CanLoadLatest);
+            Assert.False(model.CanSave);
+            Assert.False(model.CanDelete);
+            Assert.Null(model.PendingRequest);
+            Assert.Single(f.Writes);
+        }
+
+        // 照合GET失敗でも拒否とは確定しない。
+        f.FailPaymentMethods = true;
+        Assert.Equal(TransferConflictReloadResult.Unchanged, await model.ReloadConflictAsync());
+        AssertPreserved();
+        Assert.Equal(expected, f.Reads.Skip(reads));
+        reads = f.Reads.Count;
+        f.FailPaymentMethods = false;
+
+        // 200の最新マスタにも参照先がなければ、引き続き入力を保持する。
+        Assert.Equal(TransferConflictReloadResult.Unchanged, await model.ReloadConflictAsync());
+        AssertPreserved();
+        Assert.Equal(expected, f.Reads.Skip(reads));
+        reads = f.Reads.Count;
+
+        f.IncludeNewPayment = true;
+        f.RemovePayment = changesFrom ? f.From : f.To;
+        Assert.Equal(TransferConflictReloadResult.Reloaded, await model.ReloadConflictAsync());
+        Assert.Equal(expected, f.Reads.Skip(reads));
+        Assert.Equal(latest.Revision, model.Editor.Revision);
+        Assert.Equal(latest.Name, model.Editor.Draft.Name);
+        Assert.Equal(latest.FromPaymentMethodId, model.Editor.Draft.From.PaymentMethodId);
+        Assert.Equal(latest.ToPaymentMethodId, model.Editor.Draft.To.PaymentMethodId);
+        Assert.True(model.CanSave);
+        Assert.True(model.CanDelete);
+        Assert.Single(f.Writes);
+        Assert.Equal(0, f.PermissionReads);
+    }
+
+    [Fact]
+    public async Task TransferOpenWithMissingPaymentRefreshesBeforeAdoptingDetail()
+    {
+        using var f = new Fixture();
+        f.PaymentRole = "Editor";
+        var api = f.Context.Api;
+        api.Masters.ConfirmPermissions(api.Masters.Capture(), f.Context.LedgerId, new(LedgerRole.Editor, f.Person), default);
+        await api.LoadTransferMastersAsync(f.Context.LedgerId, default);
+        var latest = f.Saved with { Revision = Guid.NewGuid(), FromPaymentMethodId = f.NewPayment };
+        f.TransferGet = () => Fixture.Json(latest);
+        var ledgerPath = $"/ledgers/{f.Context.LedgerId:D}";
+        var expected = new[] { $"{ledgerPath}/transfers/{f.Saved.TransferId:D}", $"{ledgerPath}/people", $"{ledgerPath}/payment-methods" };
+        var reads = f.Reads.Count;
+
+        await Assert.ThrowsAsync<ApiConnectionException>(() => TransferEditorViewModel.OpenAsync(f.Context, f.Saved.TransferId, default));
+        Assert.Equal(expected, f.Reads.Skip(reads));
+        reads = f.Reads.Count;
+        f.IncludeNewPayment = true;
+        var model = Assert.IsType<TransferEditorViewModel>(await TransferEditorViewModel.OpenAsync(f.Context, f.Saved.TransferId, default));
+        Assert.Equal(expected, f.Reads.Skip(reads));
+        Assert.Equal(latest.Revision, model.Editor.Revision);
+        Assert.Equal(f.NewPayment, model.Editor.Draft.From.PaymentMethodId);
+        Assert.True(model.CanSave);
+        Assert.Empty(f.Writes);
+        reads = f.Reads.Count;
+        Assert.NotNull(await TransferEditorViewModel.OpenAsync(f.Context, f.Saved.TransferId, default));
+        Assert.Equal(expected.Take(1), f.Reads.Skip(reads));
+    }
+
+    [Fact]
+    public async Task TransferConflictRetainsInputOnReadFailureAndReloadsOnlyNewDetail()
+    {
+        using var f = new Fixture();
+        var model = f.Transfer();
+        var old = model.Editor.Revision;
+        model.Editor.Draft.Name = "入力保持";
+        var conflict = f.Saved with { Name = "競合応答", Revision = Guid.NewGuid() };
+        model.Editor.RegisterConflict(conflict);
+        Assert.Empty(f.Reads);
+        f.TransferGet = () => new(HttpStatusCode.ServiceUnavailable);
+        Assert.Equal(TransferConflictReloadResult.Unchanged, await model.ReloadConflictAsync());
+        Assert.Equal(old, model.Editor.Revision);
+        Assert.Equal("入力保持", model.Editor.Draft.Name);
+        Assert.True(model.CanLoadLatest);
+        Assert.False(model.CanSave);
+        Assert.Empty(f.Writes);
+
+        var current = conflict with { Name = "再読込内容", Revision = Guid.NewGuid() };
+        f.TransferGet = () => Fixture.Json(current);
+        f.FailMasters = true;
+        Assert.Equal(TransferConflictReloadResult.Unchanged, await model.ReloadConflictAsync());
+        Assert.Equal(old, model.Editor.Revision);
+        Assert.Equal("入力保持", model.Editor.Draft.Name);
+        Assert.True(model.CanLoadLatest);
+        f.FailMasters = false;
+        Assert.Equal(TransferConflictReloadResult.Reloaded, await model.ReloadConflictAsync());
+        Assert.Equal(current.Revision, model.Editor.Revision);
+        Assert.Equal(current.Name, model.Editor.Draft.Name);
+        Assert.False(model.Editor.HasUnsavedChanges);
+        Assert.True(model.CanSave);
+        Assert.Equal(3, f.Reads.Count(path => path.EndsWith($"/transfers/{current.TransferId:D}")));
+        Assert.Empty(f.Writes);
+    }
+
+    [Fact]
+    public async Task SupersededTransferConflictReloadCannotApplyOldDetailAfterAuthentication()
+    {
+        using var f = new Fixture();
+        var model = f.Transfer();
+        model.Editor.Draft.Name = "入力保持";
+        model.Editor.RegisterConflict(f.Saved with { Revision = Guid.NewGuid() });
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var response = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.DelayTransfer = () =>
+        {
+            entered.TrySetResult();
+            return response.Task;
+        };
+        var old = model.ReloadConflictAsync();
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(model.IsReloadingConflict);
+        Assert.False(model.CanLoadLatest);
+        Assert.Equal(TransferConflictReloadResult.Unchanged, await model.ReloadConflictAsync());
+        model.SuspendForAuthentication();
+        response.SetResult(Fixture.Json(f.Saved with { Name = "遅着", Revision = Guid.NewGuid() }));
+        Assert.Equal(TransferConflictReloadResult.Unchanged, await old.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal("入力保持", model.Editor.Draft.Name);
+        Assert.Equal(f.Saved.Revision, model.Editor.Revision);
+        Assert.True(model.AwaitingLogin);
+        Assert.Empty(f.Writes);
+    }
+
+    [Fact]
+    public async Task TransferConflictMissingConfirmsMembershipAndCannotBecomeNewDraft()
+    {
+        using var f = new Fixture();
+        var model = f.Transfer();
+        model.Editor.Draft.Name = "入力保持";
+        model.Editor.RegisterConflict(f.Saved with { Revision = Guid.NewGuid() });
+        f.TransferGet = () => ManagementTestContext.IndividualFailure(HttpStatusCode.NotFound);
+        Assert.Equal(TransferConflictReloadResult.Missing, await model.ReloadConflictAsync());
+        Assert.Equal(1, f.PermissionReads);
+        Assert.True(model.ConflictTargetMissing);
+        Assert.True(model.Editor.IsExisting);
+        Assert.Equal(f.Saved.Revision, model.Editor.Revision);
+        Assert.False(model.CanSave);
+        Assert.False(model.CanLoadLatest);
+        Assert.Empty(f.Writes);
     }
 
     [Theory]
@@ -524,12 +807,17 @@ public sealed class RecordEditorLifecycleTests
         internal List<string> Reads { get; } = [];
         internal List<string> Writes { get; } = [];
         internal Func<HttpRequestMessage, HttpResponseMessage>? Write;
+        internal Func<HttpResponseMessage>? TransferGet;
         internal int PermissionReads;
         internal HttpStatusCode PermissionStatus = HttpStatusCode.OK;
         internal bool FailMasters;
-        internal Func<Task<HttpResponseMessage>>? DelayTax;
+        internal Func<Task<HttpResponseMessage>>? DelayTax, DelayTransfer;
         internal string PaymentRole = "Admin";
         internal bool PaymentMapped = true;
+        internal bool IncludeOtherPayment, IncludeNewPayment, FailPaymentMethods;
+        internal Guid NewPayment = Guid.NewGuid();
+        internal Guid? RemovePayment;
+        internal Guid OtherPerson = Guid.NewGuid(), OtherPayment = Guid.NewGuid();
         internal Fixture()
         {
             var ledger = Guid.NewGuid();
@@ -563,12 +851,14 @@ public sealed class RecordEditorLifecycleTests
                         : ManagementTestContext.IndividualFailure(PermissionStatus);
                 }
                 Reads.Add(path);
+                if (path.EndsWith($"/transfers/{Saved.TransferId:D}"))
+                    return TransferGet?.Invoke() ?? Json(Saved);
                 if (FailMasters)
                     return new(HttpStatusCode.ServiceUnavailable);
                 if (path.EndsWith("/people"))
                     return Json(People());
                 if (path.EndsWith("/payment-methods"))
-                    return Json(Payments());
+                    return FailPaymentMethods ? new(HttpStatusCode.ServiceUnavailable) : Json(Payments());
                 if (path.EndsWith("/categories"))
                     return Json(new CategoriesInfo([new(Category, "科目", IncomeExpenseKind.Expense, "Exempt", null, null, Guid.NewGuid())], Guid.NewGuid(), Enum.Parse<LedgerRole>(PaymentRole)));
                 if (path == "/tax-rates")
@@ -577,7 +867,7 @@ public sealed class RecordEditorLifecycleTests
                         rates = Array.Empty<object>()
                     });
                 throw new InvalidOperationException(path);
-            }, () => DelayTax));
+            }, () => DelayTax, () => DelayTransfer));
             var api = NewApi();
             api.Masters.ConfirmPermissions(api.Masters.Capture(), ledger, new(LedgerRole.Admin, Person), default);
             Context = new(api, ledger, Guid.NewGuid(), endpoint.Value, default);
@@ -585,8 +875,24 @@ public sealed class RecordEditorLifecycleTests
         internal MonetailApiClient NewApi() =>
             new(new(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, new Tokens()), http);
 
-        private PeopleInfo People() => new([new(Person, "本人", null, null, Guid.NewGuid())], PaymentMapped ? Person : null, Enum.Parse<LedgerRole>(PaymentRole), Guid.NewGuid());
-        private PaymentMethodsInfo Payments() => new([new(From, Person, "現金", null, null, Guid.NewGuid()), new(To, Person, "銀行", null, null, Guid.NewGuid())], [new(Person, Guid.NewGuid())], PaymentMapped ? Person : null, Enum.Parse<LedgerRole>(PaymentRole));
+        private PeopleInfo People() => new(IncludeOtherPayment
+            ? [new(Person, "本人", null, null, Guid.NewGuid()), new(OtherPerson, "他人", null, null, Guid.NewGuid())]
+            : [new(Person, "本人", null, null, Guid.NewGuid())], PaymentMapped ? Person : null, Enum.Parse<LedgerRole>(PaymentRole), Guid.NewGuid());
+        private PaymentMethodsInfo Payments()
+        {
+            List<PaymentMethodInfo> payments = [new(From, Person, "現金", null, null, Guid.NewGuid()), new(To, Person, "銀行", null, null, Guid.NewGuid())];
+            List<PaymentOwnerOrderInfo> orders = [new(Person, Guid.NewGuid())];
+            if (RemovePayment is Guid removed)
+                payments.RemoveAll(payment => payment.PaymentMethodId == removed);
+            if (IncludeNewPayment)
+                payments.Add(new(NewPayment, Person, "新しい現金", null, null, Guid.NewGuid()));
+            if (IncludeOtherPayment)
+            {
+                payments.Add(new(OtherPayment, OtherPerson, "他人の現金", null, null, Guid.NewGuid()));
+                orders.Add(new(OtherPerson, Guid.NewGuid()));
+            }
+            return new(payments.ToArray(), orders.ToArray(), PaymentMapped ? Person : null, Enum.Parse<LedgerRole>(PaymentRole));
+        }
         internal TransferEditorViewModel Transfer()
         {
             var model = new TransferEditorViewModel(TransferEditorState.Edit(Saved), static () => new(false, false, false, false, true),
@@ -597,15 +903,20 @@ public sealed class RecordEditorLifecycleTests
             model.UpdateMasters(People(), Payments());
             return model;
         }
-        private static HttpResponseMessage Json(object value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value, options: ManagementTestContext.BusinessJson) };
+        internal static HttpResponseMessage Json(object value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value, options: ManagementTestContext.BusinessJson) };
         public void Dispose() => http.Dispose();
         private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> send,
-            Func<Func<Task<HttpResponseMessage>>?> delayTax) : HttpMessageHandler
+            Func<Func<Task<HttpResponseMessage>>?> delayTax, Func<Func<Task<HttpResponseMessage>>?> delayTransfer) : HttpMessageHandler
         {
-            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
-                request.RequestUri!.AbsolutePath == "/tax-rates" && delayTax() is { } wait
-                    ? wait()
-                    : Task.FromResult(send(request));
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+            {
+                var path = request.RequestUri!.AbsolutePath;
+                if (path == "/tax-rates" && delayTax() is { } wait)
+                    return wait();
+                if (request.Method == HttpMethod.Get && path.Contains("/transfers/", StringComparison.Ordinal) && delayTransfer() is { } transfer)
+                    return transfer();
+                return Task.FromResult(send(request));
+            }
         }
         private sealed class Tokens : ITokenStore
         {

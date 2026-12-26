@@ -38,6 +38,7 @@ public sealed partial class TransferEditorViewModel
     }
     public void SuspendForAuthentication()
     {
+        CancelConflictReload();
         recovery.Cancel(RecordEditorRecovery.Phase.Login);
         dialogOpen = false;
         IsPreparingSave = false;
@@ -78,7 +79,7 @@ public sealed partial class TransferEditorViewModel
             if (!StopIfPermissionLost(currentMethods) && !IsStopped)
             {
                 if (Editor.ReadOnlyReason == TransferReadOnlyReason.Conflict)
-                    ShowNotice("他の端末で更新されています。入力を保持して読み取り専用にしました。編集を再開するには最新情報を読み込んでください。", TransferNoticeLevel.Warning);
+                    ShowConflictNotice(false);
                 else if (NeedsAutofillPermissionRecovery)
                     ShowNotice("振替の補完は拒否されました。入力を確認してください。", TransferNoticeLevel.Warning);
                 else if (NeedsChangedMasterRecovery && !Editor.IsReadOnly)
@@ -129,13 +130,21 @@ public sealed partial class TransferEditorViewModel
             FinishMissingTransfer();
             return true;
         }
+        // 競合後の元行は既に否定された版。支払方法の対象権限は最新の詳細で判定する。
+        if (Editor.ReadOnlyReason == TransferReadOnlyReason.Conflict)
+            return !TransferEditorRules.CanCreate(permissions) && StopForPermissionLoss();
         if (currentMethods is null)
             return false;
         if (TransferEditorRules.CanCreate(permissions) && (!Editor.IsExisting ||
             Editor.SavedFromPaymentMethodId is Guid from && Editor.SavedToPaymentMethodId is Guid to &&
-            TransferEditorRules.CanUse(permissions, currentMethods, from) && TransferEditorRules.CanUse(permissions, currentMethods, to)))
+            TransferEditorRules.CanEdit(permissions, currentMethods, from, to)))
             return false;
 
+        return StopForPermissionLoss();
+    }
+
+    private bool StopForPermissionLoss()
+    {
         var lostReplay = HasUnknownWrite && !CanReplayUnknown;
         var stopPending = PendingRequest is not null && (!IsUnknown || lostReplay);
         if (Editor.ReadOnlyReason == TransferReadOnlyReason.Forbidden && !stopPending)
@@ -152,6 +161,7 @@ public sealed partial class TransferEditorViewModel
 
     public void Release()
     {
+        CancelConflictReload();
         recovery.Cancel(RecordEditorRecovery.Phase.Ready);
         Context = null;
         ActionRequested = null;

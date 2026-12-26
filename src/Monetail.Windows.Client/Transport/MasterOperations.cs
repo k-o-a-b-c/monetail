@@ -180,7 +180,7 @@ public sealed partial class MonetailApiClient
 
     private async Task<T> ExecuteMasterAsync<T>(Guid ledger, Func<string, CancellationToken, Task<T>> operation,
         Action<MasterCache.Generation, Guid, T>? update, CancellationToken token,
-        Action<MasterCache.Generation, Guid, DefiniteApiResponseException>? conflict = null,
+        Action<MasterCache.Generation, Guid, DefiniteApiResponseException>? validateConflict = null,
         bool write = false, bool confirmPermissions = false, Action<DefiniteApiResponseException>? onPermissionDenial = null)
     {
         var generation = Masters.Capture();
@@ -197,7 +197,7 @@ public sealed partial class MonetailApiClient
                 onPermissionDenial?.Invoke(error);
                 await VerifyPermissionsAsync(generation, ledger, token, write);
             }
-            conflict?.Invoke(generation, ledger, error);
+            validateConflict?.Invoke(generation, ledger, error);
             Masters.Accept(generation, token);
             throw;
         }

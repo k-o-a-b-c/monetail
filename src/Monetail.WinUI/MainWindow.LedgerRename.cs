@@ -26,7 +26,7 @@ public sealed partial class MainWindow
 
     private void PresentLedgerRename(LedgerChoiceView page, LedgerRenameViewModel editor)
     {
-        var dialog = new LedgerRenameDialog(editor, () => SubmitLedgerRenameAsync(page, editor)) { XamlRoot = page.XamlRoot };
+        var dialog = new LedgerRenameDialog(editor, reload => SubmitLedgerRenameAsync(page, editor, reload)) { XamlRoot = page.XamlRoot };
         renameDialog = dialog;
         renameClosing = ShowAsync();
         async Task ShowAsync()
@@ -57,24 +57,31 @@ public sealed partial class MainWindow
         HideRenameDialog();
     }
 
-    private Task SubmitLedgerRenameAsync(LedgerChoiceView page, LedgerRenameViewModel editor)
+    private Task SubmitLedgerRenameAsync(LedgerChoiceView page, LedgerRenameViewModel editor, bool reload)
     {
         var api = connection.Api;
         bool Current() => !closed && authentication is null && ReferenceEquals(ledgerRename, editor) &&
             ReferenceEquals(page, OrderChoices) && ReferenceEquals(api, connection.Api);
-        if (!Current())
+        if (!Current() || reload && !editor.CanReload)
             return Task.CompletedTask;
         return RunAsync(async () =>
         {
-            if (!editor.NeedsPermissionCheck)
+            if (!reload && !editor.NeedsPermissionCheck)
             {
                 try
                 {
                     var saved = await editor.SaveAsync(api, lifetime.Token);
-                    if (saved is not null && Current())
+                    if (!Current())
+                        return;
+                    if (saved is not null)
                     {
                         EndLedgerRename();
                         AcceptLedgerList(api, saved);
+                    }
+                    else if (editor.IsConflicted)
+                    {
+                        memberships.MarkTargetUnverified(editor.Target.LedgerId);
+                        page.Render(memberships);
                     }
                     return;
                 }
@@ -83,7 +90,7 @@ public sealed partial class MainWindow
                     if (!Current())
                         return;
                     editor.PermissionCheckFailed();
-                    memberships.MarkPermissionUnknown(editor.Target.LedgerId);
+                    memberships.MarkTargetUnverified(editor.Target.LedgerId);
                     page.Render(memberships);
                     if (currentLedger?.LedgerId == editor.Target.LedgerId)
                         SynchronizeOpenedLedger(api);
@@ -95,7 +102,10 @@ public sealed partial class MainWindow
                 var verified = await api.ReadLedgerRenameTargetAsync(editor.Target.LedgerId, currentLedger?.LedgerId, lifetime.Token);
                 if (!Current())
                     return;
-                editor.ApplyPermission(verified);
+                if (reload)
+                    editor.ReloadVerified(verified);
+                else
+                    editor.ApplyPermission(verified);
                 memberships.AcceptPermission(verified);
                 page.Render(memberships);
                 page.SelectLedger(verified.LedgerId);
@@ -116,8 +126,11 @@ public sealed partial class MainWindow
             {
                 if (Current())
                 {
-                    editor.PermissionCheckFailed();
-                    memberships.MarkPermissionUnknown(editor.Target.LedgerId);
+                    if (reload)
+                        editor.ReloadFailed();
+                    else
+                        editor.PermissionCheckFailed();
+                    memberships.MarkTargetUnverified(editor.Target.LedgerId);
                     page.Render(memberships);
                 }
             }

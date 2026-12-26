@@ -33,7 +33,7 @@ public sealed class ManagementFeatureViewModelTests
         Assert.False(await model.SaveEditorAsync(null, null));
         Assert.Same(Category, model.Selected?.Category);
         Assert.Same(Category, model.Editing);
-        Assert.Null(model.Latest);
+        Assert.False(model.HasRowConflict);
         Assert.Equal(("未保存", "Income", "Standard"), (model.Name, model.Income, model.Tax));
         Assert.Contains("使用済み", model.IncomeError);
         Assert.Null(model.TaxError);
@@ -80,7 +80,7 @@ public sealed class ManagementFeatureViewModelTests
             Assert.False(await model.SaveEditorAsync(from, to));
             Assert.Same(person, model.Editing);
             Assert.Same(person, model.Rows.Single().Person);
-            Assert.Null(model.Latest);
+            Assert.False(model.HasRowConflict);
             Assert.Equal(field is null ? initial : (name, fromText, toText), (model.Name, model.FromText, model.ToText));
             Verify(model.InputError, model.SaveError, model.PeriodError, model.CanSave);
         }
@@ -100,7 +100,7 @@ public sealed class ManagementFeatureViewModelTests
             Assert.False(await model.SaveEditorAsync(from, to));
             Assert.Same(Category, model.Editing);
             Assert.Same(Category, model.Rows.Single().Category);
-            Assert.Null(model.Latest);
+            Assert.False(model.HasRowConflict);
             Assert.Equal(field is null ? initial : (name, fromText, toText), (model.Name, model.FromText, model.ToText));
             Verify(model.InputError, model.SaveError, model.PeriodError, model.CanSave);
         }
@@ -120,7 +120,7 @@ public sealed class ManagementFeatureViewModelTests
             Assert.False(await model.SaveEditorAsync(from, to));
             Assert.Same(payment, model.Editing);
             Assert.Same(payment, model.Groups.Single().Single().Payment);
-            Assert.Null(model.Latest);
+            Assert.False(model.HasRowConflict);
             Assert.Equal(field is null ? initial : (name, fromText, toText), (model.Name, model.FromText, model.ToText));
             Verify(model.InputError, model.SaveError, model.PeriodError, model.CanSave);
         }
@@ -551,13 +551,13 @@ public sealed class ManagementFeatureViewModelTests
 
     [Theory]
     [InlineData("valid")] [InlineData("invalid")] [InlineData("legacy")]
-    public async Task OrderRevisionReplacesOnlyAValidServerOrderWithoutCheckingActorOrSavingAgain(string variant)
+    public async Task OrderRevisionLocksOnlyAValidConflictUntilExplicitReload(string variant)
     {
         var other = Category with { CategoryId = Guid.NewGuid() };
         var added = Category with { CategoryId = Guid.NewGuid() };
         var original = Categories with { Categories = [Category, other] };
         var latest = new CategoriesOrderInfo([added, Category], Guid.NewGuid());
-        using var fixture = new ManagementTestContext(_ => variant switch
+        using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get ? Json(original with { Categories = [added, Category], OrderRevision = latest.OrderRevision }) : variant switch
         {
             "legacy" => Json(new { code = "revision_conflict", latest = original }, HttpStatusCode.Conflict),
             "invalid" => RevisionProblem(latest with { OrderRevision = Guid.Empty }),
@@ -569,12 +569,25 @@ public sealed class ManagementFeatureViewModelTests
         model.SelectedOrder = model.OrderRows[1];
         model.MoveUpCommand.Execute(null);
         await model.SaveOrderCommand.ExecuteAsync(null);
-        Assert.Equal(variant == "valid" ? new[] { added.CategoryId, Category.CategoryId } : new[] { other.CategoryId, Category.CategoryId },
+        Assert.Equal(new[] { other.CategoryId, Category.CategoryId },
             model.OrderRows.Select(row => row.Category.CategoryId));
-        Assert.Equal(variant == "valid" ? latest.OrderRevision : original.OrderRevision, model.OrderRevision);
+        Assert.Equal(original.OrderRevision, model.OrderRevision);
+        Assert.Equal(variant == "valid", model.HasOrderConflict);
         Assert.Equal(0, fixture.PermissionReads);
         Assert.Equal(HttpMethod.Put, Assert.Single(fixture.Requests).Method);
         Assert.Equal(LedgerRole.Admin, fixture.Context.Permissions!.CurrentRole);
+        if (variant == "valid")
+        {
+            Assert.False(model.SaveOrderCommand.CanExecute(null));
+            Assert.False(model.MoveDownCommand.CanExecute(null));
+            await model.SaveOrderCommand.ExecuteAsync(null);
+            Assert.Single(fixture.Requests);
+            await model.ReloadConflictCommand.ExecuteAsync(null);
+            Assert.Equal(new[] { added.CategoryId, Category.CategoryId }, model.OrderRows.Select(row => row.Category.CategoryId));
+            Assert.Equal(latest.OrderRevision, model.OrderRevision);
+            Assert.False(model.HasOrderConflict);
+            Assert.Equal(HttpMethod.Get, fixture.Requests[1].Method);
+        }
     }
 
     [Fact]
@@ -599,7 +612,8 @@ public sealed class ManagementFeatureViewModelTests
     public async Task CategoryDefaultsValidationConflictAndExplicitLatestKeepClientContracts()
     {
         var latest = Category with { Name = "最新科目", IncomeExpense = IncomeExpenseKind.Income, TaxCategoryCode = "Exempt", Revision = Guid.NewGuid() };
-        using var fixture = new ManagementTestContext(_ => RevisionProblem(latest));
+        using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
+            ? Json(Categories with { Categories = [latest] }) : RevisionProblem(latest with { Name = "競合本文" }));
         using var model = new CategoriesManagementViewModel(fixture.Context);
         model.Apply(Categories);
         await model.AddCommand.ExecuteAsync(null);
@@ -617,13 +631,15 @@ public sealed class ManagementFeatureViewModelTests
         Assert.False(await model.SaveEditorAsync(null, null));
         Assert.Equal("未保存", model.Name);
         Assert.Same(Category, model.Editing);
-        Assert.Equal(latest, model.Latest);
+        Assert.True(model.HasRowConflict);
+        Assert.True(model.RecoveryReadOnly);
         Assert.False(model.CanSave);
-        model.AdoptLatestCommand.Execute(null);
+        Assert.Single(fixture.Requests);
+        await model.ReloadConflictCommand.ExecuteAsync(null);
         Assert.Equal(latest, model.Editing);
         Assert.Equal("Income", model.Income);
         Assert.Equal("Exempt", model.Tax);
-        Assert.Single(fixture.Requests);
+        Assert.Equal(HttpMethod.Get, fixture.Requests[1].Method);
     }
 
     [Fact]
@@ -1046,15 +1062,15 @@ public sealed class ManagementFeatureViewModelTests
     }
 
     [Theory]
-    [InlineData(false)] [InlineData(true)]
-    public async Task ParticipantConflictKeepsRawChoiceAndOnlyExplicitAdoptionReadsCurrentCandidates(bool failFirstRead)
+    [InlineData(null)] [InlineData("members")] [InlineData("people")]
+    public async Task ParticipantConflictKeepsRawChoiceAndOnlyExplicitReloadReadsCurrentCandidates(string? failure)
     {
         var member = new MemberInfo(Guid.NewGuid(), "参加者", LedgerRole.Viewer, null, Guid.NewGuid());
         var choice = Person("人物");
         var latest = new MemberInfo(member.AccountId, member.DisplayName, LedgerRole.Editor, null, Guid.NewGuid());
         var refreshed = member with { Role = LedgerRole.Admin, Revision = Guid.NewGuid() };
         MembersInfo? members = null;
-        var fail = failFirstRead;
+        var fail = failure;
         using var fixture = new ManagementTestContext(request =>
         {
             if (request.Method == HttpMethod.Patch)
@@ -1062,14 +1078,19 @@ public sealed class ManagementFeatureViewModelTests
             var path = request.RequestUri!.AbsolutePath;
             if (path.EndsWith("/members", StringComparison.Ordinal))
             {
-                if (fail)
+                if (fail == "members")
                 {
-                    fail = false;
+                    fail = null;
                     return StoreUnavailable();
                 }
                 return Json(members!);
             }
             Assert.EndsWith("/people", path);
+            if (fail == "people")
+            {
+                fail = null;
+                return StoreUnavailable();
+            }
             return Json(new PeopleInfo([new(choice.PersonId, "人物", null, null, Guid.NewGuid())], choice.PersonId, LedgerRole.Admin, Guid.NewGuid()));
         }, person: choice.PersonId);
         var actor = member with { AccountId = fixture.Context.AccountId, Role = LedgerRole.Admin, PersonId = choice.PersonId };
@@ -1083,62 +1104,89 @@ public sealed class ManagementFeatureViewModelTests
         Assert.Equal("Editor", model.Role);
         Assert.Equal(choice.PersonId, model.SelectedPerson!.PersonId);
         Assert.Equal(member.Revision, model.Editing!.Revision);
-        Assert.Equal(latest, model.Latest);
+        Assert.True(model.IsConflicted);
+        Assert.True(model.RecoveryReadOnly);
         Assert.False(model.CanSave);
         Assert.Single(fixture.Requests);
 
-        await model.AdoptLatestCommand.ExecuteAsync(null);
-        if (failFirstRead)
+        await model.ReloadConflictCommand.ExecuteAsync(null);
+        if (failure is not null)
         {
-            Assert.Equal(latest, model.Latest);
+            Assert.True(model.IsConflicted);
             Assert.Equal(member.Revision, model.Editing!.Revision);
             Assert.Equal(choice.PersonId, model.SelectedPerson!.PersonId);
-            Assert.Equal("再試行", model.LatestActionText);
+            Assert.True(model.CanReloadConflict);
             Assert.False(model.CanSave);
-            await model.AdoptLatestCommand.ExecuteAsync(null);
+            await model.ReloadConflictCommand.ExecuteAsync(null);
         }
-        Assert.Null(model.Latest);
+        Assert.False(model.IsConflicted);
         Assert.Equal(refreshed, model.Editing!);
         Assert.Equal("Admin", model.Role);
         Assert.Null(model.SelectedPerson!.PersonId);
         Assert.False(model.PersonChoices.Single(person => person.PersonId == choice.PersonId).IsSelectable);
         Assert.True(model.CanSave);
-        Assert.Equal(failFirstRead ? 4 : 3, fixture.Requests.Count);
+        Assert.Equal(failure switch { null => 3, "people" => 5, _ => 4 }, fixture.Requests.Count);
         Assert.Single(fixture.Requests.Where(row => row.Method == HttpMethod.Patch));
     }
 
-    [Fact]
-    public async Task ParticipantExcludeLatestAdoptionDoesNotReadAndRequiresSecondConfirmation()
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public async Task ParticipantExcludeConflictReloadsAndConfirmsCurrentTargetOrReturnsToList(bool removed)
     {
-        var person = Guid.NewGuid();
-        var member = new MemberInfo(Guid.NewGuid(), "参加者", LedgerRole.Viewer, person, Guid.NewGuid());
-        var latest = new MemberInfo(member.AccountId, "最新名", LedgerRole.Editor, Guid.NewGuid(), Guid.NewGuid());
-        MembersInfo? result = null;
+        var member = new MemberInfo(Guid.NewGuid(), "参加者", LedgerRole.Viewer, null, Guid.NewGuid());
+        var conflict = member with { DisplayName = "競合時", Role = LedgerRole.Editor, Revision = Guid.NewGuid() };
+        var fresh = conflict with { DisplayName = "再読込時", Revision = Guid.NewGuid() };
+        MembersInfo? members = null;
         var deletes = 0;
         using var fixture = new ManagementTestContext(request =>
         {
+            if (request.Method == HttpMethod.Get)
+                return request.RequestUri!.AbsolutePath.EndsWith("/members", StringComparison.Ordinal)
+                    ? Json(members!) : Json(People([]));
             Assert.Equal(HttpMethod.Delete, request.Method);
             Assert.Equal(member.AccountId, Guid.Parse(request.RequestUri!.Segments.Last()));
-            Assert.Equal(deletes == 0 ? member.Revision : latest.Revision, Guid.Parse(request.RequestUri.Query.Split('=').Last()));
-            return ++deletes == 1 ? RevisionProblem(latest) : Json(result!);
+            Assert.Equal(deletes == 0 ? member.Revision : fresh.Revision, Guid.Parse(request.RequestUri.Query.Split('=').Last()));
+            return ++deletes == 1 ? RevisionProblem(conflict) : Json(new MembersInfo([members!.Members[0]]));
         });
-        var actor = member with { AccountId = fixture.Context.AccountId, Role = LedgerRole.Admin, PersonId = null };
-        result = new([actor]);
         using var model = new ParticipantsManagementViewModel(fixture.Context);
-        ShowParticipants(model, new([actor, member]), Person("人物") with { PersonId = person });
+        var actor = Actor(model);
+        members = new(removed ? [actor] : [actor, fresh]);
+        ShowParticipants(model, new([actor, member]));
         await model.ExcludeCommand.ExecuteAsync(member);
         Assert.False(await model.SaveEditorAsync());
         Assert.Equal(member.Revision, model.Editing!.Revision);
         Assert.False(model.CanSave);
-        Assert.Contains("最新名", model.LatestText);
-        await model.AdoptLatestCommand.ExecuteAsync(null);
-        Assert.Equal(latest.Revision, model.Editing!.Revision);
-        Assert.Equal(latest.PersonId, model.Editing.PersonId);
-        Assert.Contains("最新名", model.ExcludeNotice);
-        Assert.True(model.CanSave);
+        Assert.True(model.IsConflicted);
         Assert.Single(fixture.Requests);
-        Assert.True(await model.SaveEditorAsync());
-        Assert.Equal(2, fixture.Requests.Count);
+        // 人物表示の更新やダイアログの閉じ直しで、未取得の参加者行を最新扱いしない。
+        model.CloseEditor();
+        model.Apply(model.Info!, People([]));
+        await model.EditCommand.ExecuteAsync(actor);
+        Assert.True(model.CanSave);
+        model.CloseEditor();
+        await model.EditCommand.ExecuteAsync(member);
+        Assert.False(model.CanSave);
+        Assert.False(await model.SaveEditorAsync());
+        model.CloseEditor();
+        await model.ExcludeCommand.ExecuteAsync(member);
+        await model.ReloadConflictCommand.ExecuteAsync(null);
+        Assert.False(model.IsConflicted);
+        Assert.Equal(3, fixture.Requests.Count);
+        Assert.Equal(1, deletes);
+        if (removed)
+        {
+            Assert.False(model.HasEditor);
+            Assert.False(model.CanSave);
+            Assert.NotNull(model.ListError);
+        }
+        else
+        {
+            Assert.Equal(fresh, model.Editing);
+            Assert.Contains("再読込時", model.ExcludeNotice);
+            Assert.True(model.CanSave);
+            Assert.True(await model.SaveEditorAsync());
+            Assert.Equal(2, deletes);
+        }
         Assert.Single(model.Rows);
     }
 
@@ -1326,7 +1374,7 @@ public sealed class ManagementFeatureViewModelTests
             Assert.Equal(member.Revision, model.Editing!.Revision);
             Assert.Equal("Editor", model.Role);
             Assert.Equal(exclude, model.IsExcluding);
-            Assert.Null(model.Latest);
+            Assert.False(model.IsConflicted);
             Assert.NotNull(model.EditorError);
             Assert.True(model.CanSave);
         }
@@ -1347,7 +1395,8 @@ public sealed class ManagementFeatureViewModelTests
     };
 
     [Theory]
-    [InlineData("adopt", false)] [InlineData("adopt", true)]
+    [InlineData("reload", false)] [InlineData("reload", true)]
+    [InlineData("reopenSame", false)] [InlineData("reopenSame", true)]
     [InlineData("assignment", false)] [InlineData("assignment", true)]
     [InlineData("retry", false)] [InlineData("retry", true)]
     [InlineData("missing", false)] [InlineData("missing", true)]
@@ -1361,12 +1410,14 @@ public sealed class ManagementFeatureViewModelTests
         MembersInfo? members = null;
         ParticipantsManagementViewModel? model = null;
         var reads = 0;
+        var reopenSame = operation == "reopenSame";
+        var reload = operation == "reload" || reopenSame;
         var missing = operation is "missing" or "missingRetry";
         var retry = operation is "retry" or "missingRetry";
         using var fixture = new ManagementTestContext(request =>
         {
             if (request.Method == HttpMethod.Patch)
-                return operation == "adopt" ? RevisionProblem(latest) : missing ? MemberInputProblem("personId") : new(HttpStatusCode.Conflict)
+                return reload ? RevisionProblem(latest) : missing ? MemberInputProblem("personId") : new(HttpStatusCode.Conflict)
                 {
                     Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#person_already_assigned","title":"競合","status":409,"detail":"内部の文言","field":"personId"}""", System.Text.Encoding.UTF8, "application/problem+json")
                 };
@@ -1376,7 +1427,7 @@ public sealed class ManagementFeatureViewModelTests
 
             // 応答受信前に旧画面を破棄。ネットワークへ再入しない除外ダイアログを開く。
             model!.CloseEditor();
-            Assert.True(model.ExcludeCommand.ExecuteAsync(replacement).IsCompletedSuccessfully);
+            Assert.True(model.ExcludeCommand.ExecuteAsync(reopenSame ? member : replacement).IsCompletedSuccessfully);
             return failed ? StoreUnavailable() : missing
                 ? Json(new PeopleInfo([], null, LedgerRole.Admin, Guid.NewGuid()))
                 : Json(members!);
@@ -1390,8 +1441,8 @@ public sealed class ManagementFeatureViewModelTests
         model.Role = "Admin";
         model.SelectedPerson = model.PersonChoices[1];
         Assert.False(await model.SaveEditorAsync());
-        if (operation == "adopt")
-            await model.AdoptLatestCommand.ExecuteAsync(null);
+        if (reload)
+            await model.ReloadConflictCommand.ExecuteAsync(null);
         else if (retry)
         {
             Assert.True(model.CanRetryPersonChoices);
@@ -1399,12 +1450,12 @@ public sealed class ManagementFeatureViewModelTests
         }
 
         Assert.True(model.IsExcluding);
-        Assert.Equal(replacement, model.Editing!);
-        Assert.Null(model.Latest);
+        Assert.Equal(reopenSame ? member : replacement, model.Editing!);
+        Assert.Equal(reopenSame, model.IsConflicted);
         Assert.Null(model.EditorError);
         Assert.Null(model.PersonError);
         Assert.False(model.CanRetryPersonChoices);
-        Assert.True(model.CanSave);
+        Assert.Equal(!reopenSame, model.CanSave);
         Assert.Single(fixture.Requests.Where(row => row.Method == HttpMethod.Patch));
         Assert.Equal(retry ? 2 : 1, reads);
     }

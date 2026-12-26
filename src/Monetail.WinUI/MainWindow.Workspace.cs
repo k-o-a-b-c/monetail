@@ -113,6 +113,7 @@ public sealed partial class MainWindow
             choices.OrderRequested -= BeginLedgerOrder;
             choices.EditRequested -= BeginLedgerRename;
             choices.SaveOrderRequested -= SaveLedgerOrder;
+            choices.ReloadOrderRequested -= ReloadLedgerOrder;
             choices.CancelOrderRequested -= CancelLedgerOrder;
         }
         ReceiptPage?.Release();

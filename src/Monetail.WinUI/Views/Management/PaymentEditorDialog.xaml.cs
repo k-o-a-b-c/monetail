@@ -79,9 +79,12 @@ public sealed partial class PaymentEditorDialog : ContentDialog
         return saved;
     }
 
-    private void UseLatestPayment(object sender, RoutedEventArgs args)
+    private async void UseLatestPayment(object sender, RoutedEventArgs args)
     {
-        ViewModel.AdoptLatestCommand.Execute(null);
+        await ViewModel.ReloadConflictCommand.ExecuteAsync(null);
+        if (suspended || ViewModel.Context.IsDisposed) return;
+        if (!ViewModel.HasEditor) Hide();
+        else if (!ViewModel.HasRowConflict && !ViewModel.IsDeleting) PaymentName.Focus(FocusState.Programmatic);
     }
 
     // 401のPrimaryButton deferral中にShowAsyncの完了を待たない。

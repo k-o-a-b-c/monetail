@@ -30,7 +30,6 @@ public sealed class TransferEditorState
     public TransferDraft Draft { get; }
     public TransferReadOnlyReason ReadOnlyReason { get; private set; }
     public bool IsReadOnly => ReadOnlyReason != TransferReadOnlyReason.None;
-    public TransferInfo? Latest { get; private set; }
     private TransferAutofillContext? autofill;
     private (string Name, Guid? From)? lastAutofillScope;
     private sealed record Baseline(DateTime At, string Name, Guid? From, Guid? To, int? Amount, string? Memo);
@@ -122,15 +121,21 @@ public sealed class TransferEditorState
     {
         if (ReadOnlyReason is TransferReadOnlyReason.Forbidden or TransferReadOnlyReason.NotFound) throw new InvalidOperationException("アクセスできない振替の競合情報は採用できません。");
         if (latest.TransferId != TransferId) throw new TransferInputException("transferId", "同じ振替の最新情報を指定してください。");
-        ValidateSaved(latest); Latest = latest with { }; EnterReadOnly(TransferReadOnlyReason.Conflict);
+        ValidateSaved(latest); EnterReadOnly(TransferReadOnlyReason.Conflict);
     }
-    public bool AdoptLatest(bool confirmed)
+    // 競合応答のlatestではなく、明示的な詳細GETと通常の編集初期化が完了した内容を採用する。
+    public void ReloadAfterConflict(TransferInfo saved)
     {
-        if (!confirmed) return false;
-        if (ReadOnlyReason != TransferReadOnlyReason.Conflict || Latest is not TransferInfo latest) throw new InvalidOperationException("採用できる競合情報がありません。");
-        ValidateSaved(latest);
-        Draft.Load(latest.TransactionAt, latest.Name, latest.FromPaymentMethodId, latest.ToPaymentMethodId, latest.Amount, latest.Memo, TransferSelectionSource.Saved);
-        TransferId = latest.TransferId; Revision = latest.Revision; baseline = CaptureBaseline(); Latest = null; autofill = null; ReadOnlyReason = TransferReadOnlyReason.None; return true;
+        if (ReadOnlyReason != TransferReadOnlyReason.Conflict)
+            throw new InvalidOperationException("再読込できる競合状態ではありません。");
+        if (saved.TransferId != TransferId) throw new TransferInputException("transferId", "同じ振替を再読込してください。");
+        ValidateSaved(saved);
+        Draft.Load(saved.TransactionAt, saved.Name, saved.FromPaymentMethodId, saved.ToPaymentMethodId, saved.Amount, saved.Memo, TransferSelectionSource.Saved);
+        Revision = saved.Revision;
+        baseline = CaptureBaseline();
+        autofill = null;
+        lastAutofillScope = null;
+        ReadOnlyReason = TransferReadOnlyReason.None;
     }
     public void EnterReadOnly(TransferReadOnlyReason reason)
     {

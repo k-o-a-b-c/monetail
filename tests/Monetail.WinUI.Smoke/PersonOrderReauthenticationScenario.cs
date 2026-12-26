@@ -56,10 +56,12 @@ public partial class App
                 "認証待ちに人物が増減しても未保存のID順を黙って補正しない");
             await InvokeAsync(() => Find<Button>(root, "SavePersonOrderButton"));
             await Wait(() => Find<InfoBar>(root, "PersonOrderNotice").IsOpen);
-            Check(Find<InfoBar>(root, "PersonOrderNotice").Severity == InfoBarSeverity.Informational &&
-                ((PersonRow)list.Items[0]).Name == "子供" &&
+            Check(list.Items.Cast<PersonRow>().Any(row => row.Name == "母") && !Find<Button>(root, "SavePersonOrderButton").IsEnabled &&
                 server.Writes.Single().Body == fixture.RejectedPeopleBodies.Single() && server.Reads == 3,
-                "復元した古い全体版は保存時に競合し、追加GETなしで最新順へ置き換える");
+                "復元した旧版が競合しても未保存順の自動置換はしない");
+            await InvokeAsync(() => Find<Button>(root, "ReloadPersonOrderButton"));
+            await Wait(() => ((PersonRow)list.Items[0]).Name == "子供" && Find<Button>(root, "SavePersonOrderButton").IsEnabled);
+            Check(server.Reads == 4 && server.Writes.Count == 1, "同じ本人・接続先で明示したGETのみが編集を再開する");
         }
 
         foreach (var removed in new[] { false, true })

@@ -58,7 +58,7 @@ public partial class App
             await LoginAgain(fixture, root);
             await WaitPersonEditorReady(root);
             await InvokeAsync(() => Find<Button>(root, "SavePersonButton"));
-            await Wait(() => Find<Border>(root, "PersonConflict").Visibility == Visibility.Visible);
+            await Wait(() => Find<InfoBar>(root, "PersonConflict").IsOpen);
             Check(Find<TextBox>(root, "PersonName").Text == "編集を継続する入力" && !Find<Button>(root, "SavePersonButton").IsEnabled,
                 "編集復帰でも元の更新版を維持し、他人の変更を上書きしない");
         }

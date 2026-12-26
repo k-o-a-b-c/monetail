@@ -263,8 +263,15 @@ public sealed partial class MainWindow
     }
     private async Task BackTransferAsync()
     {
-        if (await LeaveTransferEditorAsync())
-            NavigateWorkspace(WorkspaceScreen.HomePage);
+        var missing = TransferPage?.ViewModel?.ConflictTargetMissing == true;
+        if (!await LeaveTransferEditorAsync())
+            return;
+        NavigateWorkspace(WorkspaceScreen.HomePage);
+        if (missing && recordHome is not null && recordSearch is not null && TransferListModel is { } list)
+        {
+            recordHome.TransferOpening = new("振替が削除されたか、アクセスできなくなりました。", false, false);
+            await list.StartAsync(recordSearch.TransferQuery(), lifetime.Token);
+        }
     }
     private async Task<bool> LeaveTransferEditorAsync()
     {

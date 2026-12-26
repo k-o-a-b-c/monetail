@@ -92,11 +92,12 @@ public partial class App
             Check(Find<ComboBox>(root, "PaymentOwnerChoice").Visibility == Visibility.Collapsed && Find<TextBlock>(root, "PaymentOwnerName").Text == "父",
                 "編集の所有者は読み取り専用の人物名");
             Find<TextBox>(root, "PaymentName").Text = "未保存の名前"; server.RowConflict = true; await InvokeAsync(() => PaymentFooter(root, true));
-            await Wait(() => Find<Border>(root, "PaymentConflict").Visibility == Visibility.Visible);
-            Check(Find<TextBox>(root, "PaymentName").Text == "未保存の名前" && Find<TextBlock>(root, "LatestPaymentName").Text == "最新名",
-                "編集競合は未保存入力を保持し、全最新項目を明示切替まで別表示");
-            await InvokeAsync(() => All(PaymentDialogFor(root)).OfType<Button>().Single(b => Equals(b.Content, "最新内容に切り替える")));
-            Check(Find<TextBox>(root, "PaymentName").Text == "最新名", "編集競合の最新内容へ明示操作で切替");
+            await Wait(() => Find<InfoBar>(root, "PaymentConflict").IsOpen);
+            Check(Find<TextBox>(root, "PaymentName").Text == "未保存の名前" && !PaymentDialogFor(root).IsPrimaryButtonEnabled && server.Reads == 2,
+                "編集競合は保存を止め、明示操作までは未保存入力を保持");
+            await InvokeAsync(() => (Button)Find<InfoBar>(root, "PaymentConflict").ActionButton);
+            await Wait(() => Find<TextBox>(root, "PaymentName").Text == "最新名" && PaymentDialogFor(root).IsPrimaryButtonEnabled);
+            Check(server.Reads == 3, "通常の対象GETから編集を開き直す");
             await InvokeAsync(() => PaymentFooter(root, true)); await Wait(() => PaymentEditorClosed(root));
             SelectPaymentRow(root, server.ActiveId); await OpenPaymentDialog(root, "DeletePaymentButton");
             Check(PaymentDialogFor(root).DefaultButton == ContentDialogButton.Close && Find<TextBlock>(root, "PaymentDeleteNotice").Text.Contains("父") && Find<TextBlock>(root, "PaymentDeleteNotice").Text.Contains("最新名"),
@@ -108,7 +109,7 @@ public partial class App
             var createdId = server.Rows.Single(r => r.Name == "登録").PaymentMethodId;
             SelectPaymentRow(root, createdId); await OpenPaymentDialog(root, "DeletePaymentButton");
             await InvokeAsync(() => PaymentFooter(root, true)); await Wait(() => PaymentEditorClosed(root));
-            Check(!list.Items.Cast<PaymentRow>().Any(r => r.Payment.PaymentMethodId == createdId) && server.Reads == 2,
+            Check(!list.Items.Cast<PaymentRow>().Any(r => r.Payment.PaymentMethodId == createdId) && server.Reads == 3,
                 "未使用の削除成功は応答だけで一覧へ反映");
             var reads = server.Reads;
             await OpenOrderFor(root, server.Mine);
@@ -118,8 +119,12 @@ public partial class App
             order.SelectedIndex = 0; Check(!Find<Button>(root, "MovePaymentUpButton").IsEnabled, "先頭は上へ移動不可");
             await InvokeAsync(() => Find<Button>(root, "MovePaymentDownButton")); server.OrderConflict = true; await InvokeAsync(() => Find<Button>(root, "SavePaymentOrderButton"));
             await Wait(() => Find<InfoBar>(root, "PaymentOrderNotice").IsOpen);
-            Check(order.Items.Cast<PaymentRow>().First().Name == "競合時に追加された方法" && server.Reads == reads,
-                "並び順競合は未知の追加行も応答の全情報で表示し、未保存順を破棄、追加GETなし");
+            Check(order.Items.Cast<PaymentRow>().All(r => r.Name != "競合時に追加された方法") &&
+                !Find<Button>(root, "SavePaymentOrderButton").IsEnabled && server.Reads == reads, "対象所有者の未保存順は競合時に置換しない");
+            await InvokeAsync(() => Find<Button>(root, "ReloadPaymentOrderButton"));
+            await Wait(() => order.Items.Cast<PaymentRow>().First().Name == "競合時に追加された方法" && Find<Button>(root, "SavePaymentOrderButton").IsEnabled);
+            reads++;
+            Check(server.Reads == reads, "明示GETの後だけ最新順を採用する");
             var currentIds = order.Items.Cast<PaymentRow>().Select(r => r.Payment.PaymentMethodId).ToArray();
             await InvokeAsync(() => Find<Button>(root, "SavePaymentOrderButton")); await Wait(() => !ManagementVisible(root, "PaymentOrderContent"));
             using var savedOrder = JsonDocument.Parse(server.Writes.Last().Body);

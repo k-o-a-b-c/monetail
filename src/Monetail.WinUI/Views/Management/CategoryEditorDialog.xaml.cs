@@ -81,9 +81,12 @@ public sealed partial class CategoryEditorDialog : ContentDialog
         return saved;
     }
 
-    private void UseLatestCategory(object sender, RoutedEventArgs args)
+    private async void UseLatestCategory(object sender, RoutedEventArgs args)
     {
-        ViewModel.AdoptLatestCommand.Execute(null);
+        await ViewModel.ReloadConflictCommand.ExecuteAsync(null);
+        if (suspended || ViewModel.Context.IsDisposed) return;
+        if (!ViewModel.HasEditor) Hide();
+        else if (!ViewModel.HasRowConflict && !ViewModel.IsDeleting) CategoryName.Focus(FocusState.Programmatic);
     }
 
     // 401のPrimaryButton deferral中にShowAsyncの完了を待たない。

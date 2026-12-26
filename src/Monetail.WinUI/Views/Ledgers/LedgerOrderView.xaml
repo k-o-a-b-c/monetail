@@ -7,7 +7,12 @@
             <RowDefinition Height="*"/><RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <TextBlock Text="家計簿の並び順変更" Style="{ThemeResource TitleTextBlockStyle}"/>
-        <InfoBar x:Name="OrderNotice" Grid.Row="1" IsOpen="{Binding HasNotice}" Message="{Binding Notice}" IsClosable="False" AutomationProperties.LiveSetting="Polite"/>
+        <InfoBar x:Name="OrderNotice" Grid.Row="1" IsOpen="{Binding HasNotice}" Message="{Binding Notice}" IsClosable="False" AutomationProperties.LiveSetting="Polite">
+            <InfoBar.ActionButton>
+                <Button x:Name="ReloadLedgerOrder" Content="入力を破棄して再読込" Click="Reload"
+                        Visibility="{x:Bind Show(Model.IsConflicted), Mode=OneWay}" AutomationProperties.AutomationId="ReloadLedgerOrder"/>
+            </InfoBar.ActionButton>
+        </InfoBar>
         <ListView Grid.Row="2" x:Name="LedgerOrderRows" ItemsSource="{Binding Rows}" DisplayMemberPath="Name"
             SelectedItem="{Binding Selected, Mode=TwoWay}" SelectionMode="Single" AutomationProperties.Name="家計簿の保存順" AutomationProperties.AutomationId="LedgerOrderRows"/>
         <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="8">

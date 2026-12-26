@@ -6,6 +6,7 @@ namespace Monetail.Windows.Presentation.Management;
 public sealed class ParticipantRow(MemberInfo member, bool isMe, string person)
 {
     public MemberInfo Member { get; } = member;
+    internal bool NeedsReload { get; set; }
     public string Name { get; } = isMe ? $"{member.DisplayName}（本人）" : member.DisplayName;
     public string Role { get; } = RoleName(member.Role);
     public string Person { get; } = person;

@@ -65,7 +65,7 @@ public sealed class LedgerRenameViewModelTests
             Assert.True(model.IsResultUnknown);
             Assert.True(model.IsReadOnly);
             Assert.True(model.CanSave);
-            Assert.Null(model.Latest);
+            Assert.False(model.IsConflicted);
             model.Name = "別の入力";
             Assert.Equal($" {requested} ", model.Name);
             Assert.Equal(target, model.Target);
@@ -100,41 +100,65 @@ public sealed class LedgerRenameViewModelTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ConflictKeepsOriginalUntilLatestIsExplicitlyAdopted(bool afterUnknown)
+    public async Task ConflictLocksTheOriginalUntilExplicitIndividualGetSucceeds(bool afterUnknown)
     {
-        var latest = target with { Name = "ほかの変更", Revision = Guid.NewGuid() };
+        var conflict = target with { Name = "409の名前", Revision = Guid.NewGuid() };
+        var fresh = target with { Name = "再読込した名前", Revision = Guid.NewGuid() };
         var model = new LedgerRenameViewModel(target) { Name = " 未保存 " };
-        var count = 0;
-        using var fixture = new ManagementTestContext(_ =>
+        var reads = 0;
+        var writes = 0;
+        using var fixture = new ManagementTestContext(request =>
         {
-            if (afterUnknown && count++ == 0)
+            if (request.Method == HttpMethod.Get)
+                return ++reads == 1 ? StoreUnavailable() : Json(fresh);
+            if (afterUnknown && writes++ == 0)
                 return Json(new { invalid = true });
-            return model.Target.Revision == target.Revision ? RevisionProblem(latest) : Json(Saved("次"));
+            return model.Target == target ? RevisionProblem(conflict) : Json(Saved("次"));
         });
+        var api = fixture.Context.Api;
         if (afterUnknown)
         {
-            Assert.Null(await model.SaveAsync(fixture.Context.Api));
+            Assert.Null(await model.SaveAsync(api));
             Assert.True(model.IsResultUnknown);
         }
-        Assert.Null(await model.SaveAsync(fixture.Context.Api));
-        Assert.Equal(latest, model.Latest);
-        Assert.Equal(target, model.Target);
-        Assert.Equal(" 未保存 ", model.Name);
-        Assert.False(model.CanSave);
-        Assert.True(model.CanAdoptLatest);
-        Assert.False(model.IsResultUnknown);
+        Assert.Null(await model.SaveAsync(api));
         var requests = fixture.Requests.Count;
-        Assert.Null(await model.SaveAsync(fixture.Context.Api));
-        model.AdoptLatest();
+        Assert.Equal(afterUnknown, model.Notice!.Contains("前回の保存結果は未確認"));
+        Assert.False(model.IsResultUnknown);
+        Assert.True(model.IsConflicted);
+        Assert.True(model.IsReadOnly);
+        Assert.False(model.CanSave);
+        Assert.True(model.CanReload);
+        model.Name = "別の入力";
+        Assert.Equal(" 未保存 ", model.Name);
+        Assert.Equal(target, model.Target);
+        Assert.Null(await model.SaveAsync(api));
         Assert.Equal(requests, fixture.Requests.Count);
-        Assert.Equal(latest.Name, model.Name);
-        Assert.Equal(latest, model.Target);
-        Assert.Null(model.Latest);
+        Assert.Equal(0, reads);
+
+        await Assert.ThrowsAsync<LedgerRequestException>(() =>
+            api.ReadLedgerRenameTargetAsync(target.LedgerId, fixture.Context.LedgerId));
+        model.ReloadFailed();
+        // 別経路で権限確認が成功しても、入力破棄への同意の代用にしない。
+        model.ApplyPermission(fresh);
+        Assert.True(model.IsReadOnly);
+        Assert.True(model.CanReload);
+        Assert.Equal(" 未保存 ", model.Name);
+        Assert.Equal(target, model.Target);
+        Assert.Equal(requests + 1, fixture.Requests.Count);
+        model.ReloadVerified(await api.ReadLedgerRenameTargetAsync(target.LedgerId, fixture.Context.LedgerId));
+        Assert.Equal(fresh, model.Target);
+        Assert.Equal(fresh.Name, model.Name);
+        Assert.False(model.IsConflicted);
+        Assert.False(model.IsReadOnly);
+        Assert.False(model.HasNotice);
+        Assert.Equal(2, reads);
+        Assert.Equal(requests + 2, fixture.Requests.Count);
         model.Name = "次";
-        Assert.NotNull(await model.SaveAsync(fixture.Context.Api));
+        Assert.NotNull(await model.SaveAsync(api));
         using var body = JsonDocument.Parse(fixture.Requests[^1].Body!);
-        Assert.Equal(latest.Revision, body.RootElement.GetProperty("revision").GetGuid());
-        Assert.All(fixture.Requests, request => Assert.Equal(HttpMethod.Patch, request.Method));
+        Assert.Equal(fresh.Revision, body.RootElement.GetProperty("revision").GetGuid());
+        Assert.All(fixture.Requests, request => Assert.Equal($"/ledgers/{target.LedgerId:D}", request.Path));
         Assert.Equal(0, fixture.PermissionReads);
     }
 

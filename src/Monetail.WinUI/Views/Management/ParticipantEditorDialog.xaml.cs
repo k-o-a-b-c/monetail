@@ -77,7 +77,13 @@ public sealed partial class ParticipantEditorDialog : ContentDialog
             Hide();
     }
 
-    private async void UseLatestParticipant(object sender, RoutedEventArgs args) => await ViewModel.AdoptLatestCommand.ExecuteAsync(null);
+    private async void ReloadParticipantClick(object sender, RoutedEventArgs args)
+    {
+        await ViewModel.ReloadConflictCommand.ExecuteAsync(null);
+        if (!ViewModel.HasEditor && !suspended)
+            Hide();
+    }
+
     public void Suspend()
     {
         suspended = true;

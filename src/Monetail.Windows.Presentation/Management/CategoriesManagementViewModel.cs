@@ -20,7 +20,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
 
     private readonly HashSet<Guid> missing = [];
     public CategoryInfo? Editing { get; private set; }
-    public CategoryInfo? Latest { get; private set; }
+    private readonly MasterRevisionConflicts conflicts = new();
     public CategoryCreationDraft? Creation { get; private set; }
     public Guid OrderRevision { get; private set; }
     private Guid[] originalOrder = [];
@@ -90,7 +90,12 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
 
     public bool HasEditor => Operation != ManagementEditorOperation.None;
     public bool IsDeleting => Operation == ManagementEditorOperation.Delete;
-    public bool HasLatest => Latest is not null;
+    public bool HasRowConflict => Editing is not null && conflicts.Active;
+    public bool HasOrderConflict => IsOrdering && conflicts.Active;
+    public bool CanCloseOrderNotice => !HasOrderConflict;
+    private bool CanWriteConflictTarget => IsAdmin;
+    private bool HasActiveConflict => HasRowConflict && !editorDenied || HasOrderConflict && !orderDenied;
+    public bool CanReloadConflict => HasActiveConflict && (Context.CanOperate && CanWriteConflictTarget || Context.CanRetryPermissionCheck);
     public bool CanRestoreAuthentication => IsOrdering || HasEditor && !IsDeleting;
     public bool IsEmpty => Rows.Count == 0;
 
@@ -99,16 +104,11 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     public string PrimaryText => editorDenied ? "" : Context.Permissions is null || creationUncertain ? "再試行" : IsDeleting ? "削除" : Editing is null ? "登録" : "保存";
     public string DeleteNotice => $"「{Editing?.Name}」を削除しますか。参照がある科目は削除できません。";
 
-    public string LatestName => Latest?.Name ?? "";
-    public string LatestIncome => CategoryRow.IncomeLabel(Latest?.IncomeExpense);
-    public string LatestTax => CategoryRow.TaxLabel(Latest?.TaxCategoryCode ?? "");
-    public string LatestFrom => DateTimeInput.FormatDate(Latest?.ValidFrom);
-    public string LatestTo => DateTimeInput.FormatDate(Latest?.ValidTo);
     private bool creationUncertain;
     private bool CanReplayCreation => Creation is not null && ManagementContext.CanReplayCreation(Context.Permissions);
-    public bool RecoveryReadOnly => Context.Permissions is null || creationUncertain || editorDenied;
+    public bool RecoveryReadOnly => Context.Permissions is null || creationUncertain || editorDenied || HasRowConflict;
     public bool CanSubmit => CanSave || Context.CanRetryPermissionCheck;
-    public bool CanSave => Context.CanOperate && HasEditor && !editorDenied && Latest is null && (creationUncertain ? CanReplayCreation : IsDeleting ? Editing is not null && CanDelete(Editing) : Editing is null ? IsAdmin : CanEdit(Editing));
+    public bool CanSave => Context.CanOperate && HasEditor && !editorDenied && !HasRowConflict && (creationUncertain ? CanReplayCreation : IsDeleting ? Editing is not null && CanDelete(Editing) : Editing is null ? IsAdmin : CanEdit(Editing));
 
     private bool CanEdit(CategoryInfo row) => IsAdmin && !missing.Contains(row.CategoryId);
     private bool CanDelete(CategoryInfo row) => IsAdmin && CanEdit(row);
@@ -116,7 +116,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     private bool CanEditSelected() => Context.CanOperate && !HasEditor && !IsOrdering && Selected is { } row && CanEdit(row.Category);
     private bool CanDeleteSelected() => Context.CanOperate && !HasEditor && !IsOrdering && Selected is { } row && CanDelete(row.Category);
     private bool CanOrder() => CanAdd() && Info is not null;
-    private bool CanSaveOrder() => Context.CanOperate && IsOrdering && !orderDenied && IsAdmin;
+    private bool CanSaveOrder() => Context.CanOperate && IsOrdering && !orderDenied && !HasOrderConflict && IsAdmin;
     private bool CanMoveUp() => CanSaveOrder() && SelectedOrder is not null && OrderRows.IndexOf(SelectedOrder) > 0;
     private bool CanMoveDown() => CanSaveOrder() && SelectedOrder is not null && OrderRows.IndexOf(SelectedOrder) < OrderRows.Count - 1;
     partial void OnIncludeInactiveChanged(bool value) => RenderRows();
@@ -157,25 +157,48 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
         ShowError(null, ManagementContext.LostCreationReplayPermission);
     }
 
-    public Task LoadAsync(CancellationToken token) => Context.ReadAsync(async () =>
+    public Task LoadAsync(CancellationToken token) => LoadListAsync(token, () => true);
+
+    private Task LoadListAsync(CancellationToken token, Func<bool> current) =>
+        ReadListAsync(token, current, null, message => ListError = message);
+
+    private Task ReadListAsync(CancellationToken token, Func<bool> current, Action? loaded, Action<string> failed) => Context.ReadAsync(async () =>
     {
+        bool HasAccess()
+        {
+            if (loaded is null || HasActiveConflict && CanWriteConflictTarget)
+                return true;
+            ReevaluatePermissions();
+            failed(Context.Permissions is null ? ManagementContext.PermissionCheckFailure : MasterRevisionConflicts.AccessLost);
+            return false;
+        }
+        if (!current() || !HasAccess()) return;
         try
         {
             var result = await Context.Api.ListCategoriesAsync(Context.LedgerId, token);
-            if (!token.IsCancellationRequested && !Context.IsDisposed)
+            if (!token.IsCancellationRequested && !Context.IsDisposed && current() && HasAccess())
+            {
                 Apply(result);
+                loaded?.Invoke();
+            }
         }
         catch (CategoryRequestException error)
         {
             token.ThrowIfCancellationRequested();
-            ApplyFailure(error);
+            if (current() && loaded is null)
+                ApplyFailure(error);
             throw;
         }
-    }, token, message => ListError = message);
+    }, token, message =>
+    {
+        if (current()) failed(message);
+    });
+
     public void Apply(CategoriesInfo info)
     {
         if (Context.IsDisposed)
             return;
+        conflicts.AcceptList();
         Info = info;
         missing.Clear();
         ListError = null;
@@ -202,8 +225,38 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     private Task DeleteAsync() => OpenAsync(Selected!.Category, true);
     private async Task OpenAsync(CategoryInfo? person, bool deletion)
     {
+        if (person is not null && conflicts.NeedsFreshRow(person.CategoryId))
+        {
+            if (!await conflicts.RefreshListAsync(Context, LoadListAsync) || !InitializeFromList(person, deletion))
+                return;
+        }
+        else
+            InitializeEditor(person, deletion);
+        await (EditorRequested?.Invoke() ?? Task.CompletedTask);
+    }
+
+    private bool InitializeFromList(CategoryInfo previous, bool deletion)
+    {
+        var row = Info!.Categories.SingleOrDefault(row => row.CategoryId == previous.CategoryId);
+        if (row is null)
+        {
+            CloseEditor();
+            ListError = "対象の科目は一覧にありません。";
+            return false;
+        }
+        if (!(deletion ? CanDelete(row) : CanEdit(row)))
+        {
+            ListError = "現在の権限ではこの操作を行えません。";
+            return false;
+        }
+        InitializeEditor(row, deletion);
+        return true;
+    }
+
+    private void InitializeEditor(CategoryInfo? person, bool deletion)
+    {
         Editing = person;
-        Latest = null;
+        conflicts.ChangeTarget();
         Creation = null;
         creationUncertain = false;
         editorDenied = false;
@@ -216,7 +269,6 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
         Restored = false;
         ClearErrors();
         NotifyState();
-        await (EditorRequested?.Invoke() ?? Task.CompletedTask);
     }
 
     public async Task<bool> SaveEditorAsync(DateOnly? from, DateOnly? to)
@@ -247,17 +299,20 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
         }
 
         var saved = false;
+        var current = conflicts.CaptureTarget(Context);
         await Context.RunEditorSaveAsync(async () =>
         {
             try
             {
                 var result = IsDeleting ? await Context.Api.DeleteCategoryAsync(Context.LedgerId, Editing!, Context.Token) : Editing is null ? await Context.Api.CreateCategoryAsync(Context.LedgerId, Creation!, Context.Token) : await Context.Api.UpdateCategoryAsync(Context.LedgerId, Editing, new(input!.Name, input.IncomeExpense, input.TaxCategoryCode, new(input.ValidFrom), new(input.ValidTo)), Context.Token);
+                if (!current()) return;
                 Apply(result);
                 saved = !Context.IsDisposed;
                 creationUncertain = false;
             }
             catch (CategoryRequestException error)
             {
+                if (!current()) return;
                 if (!creationUncertain)
                     Creation = null;
                 if (Context.Permissions is null)
@@ -305,9 +360,8 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
 
     private void HandleFailure(CategoryRequestException error)
     {
-        var row = error.LatestCategory;
-        if (error.Code == "revision_conflict" && row is { } latest)
-            Latest = latest;
+        if (error.Code == "revision_conflict" && error.LatestCategory is not null && Editing is not null)
+            conflicts.RejectRow(Editing.CategoryId);
         else
         {
             ApplyFailure(error);
@@ -337,26 +391,41 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
         NotifyState();
     }
 
-    [RelayCommand]
-    private void AdoptLatest()
+    [RelayCommand(CanExecute = nameof(CanReloadConflict))]
+    private Task ReloadConflictAsync()
     {
-        if (!Context.CanOperate || Latest is not { } latest)
-            return;
-        Editing = latest;
-        Name = latest.Name;
-        Income = latest.IncomeExpense.ToString();
-        Tax = latest.TaxCategoryCode;
-        FromText = DateTimeInput.FormatDate(latest.ValidFrom);
-        ToText = DateTimeInput.FormatDate(latest.ValidTo);
-        Latest = null;
-        ClearErrors();
-        NotifyState();
+        if (!CanReloadConflict) return Task.CompletedTask;
+        var token = Context.Token;
+        var current = conflicts.CaptureTarget(Context);
+        var rejected = Editing;
+        var deletion = IsDeleting;
+        void Failed(string message)
+        {
+            if (rejected is not null) ShowError(null, message);
+            else
+            {
+                OrderNoticeInformational = false;
+                OrderNotice = message;
+            }
+        }
+        return ReadListAsync(token, current, () =>
+        {
+            if (rejected is not null)
+                InitializeFromList(rejected, deletion);
+            else
+            {
+                StartOrder();
+                ReevaluatePermissions();
+                NotifyState();
+            }
+        }, Failed);
     }
 
     public void CloseEditor()
     {
         Name = FromText = ToText = "";
-        Editing = Latest = null;
+        conflicts.ChangeTarget();
+        Editing = null;
         Creation = null;
         creationUncertain = false;
         Operation = ManagementEditorOperation.None;
@@ -367,13 +436,24 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
 
     public void ClearErrors() => InputError = null;
     public void ClearListError() => ListError = null;
-    public void ClearOrderNotice() => OrderNotice = null;
+    public void ClearOrderNotice()
+    {
+        if (!HasOrderConflict) OrderNotice = null;
+    }
     public void ShowError(string? field, string message) => InputError = new(field, message);
 
     [RelayCommand(CanExecute = nameof(CanOrder))]
-    private void Order() => BeginOrder(Info!.Categories, Info.OrderRevision);
+    private async Task OrderAsync()
+    {
+        if (conflicts.NeedsFreshOrder() && (!await conflicts.RefreshListAsync(Context, LoadListAsync) || !CanOrder()))
+            return;
+        StartOrder();
+    }
+
+    private void StartOrder() => BeginOrder(Info!.Categories, Info.OrderRevision);
     private void BeginOrder(IEnumerable<CategoryInfo> people, Guid revision)
     {
+        conflicts.ChangeTarget();
         OrderRevision = revision;
         orderDenied = false;
         OrderNotice = null;
@@ -412,28 +492,31 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
             return;
         var ids = OrderRows.Select(p => p.Category.CategoryId).ToArray();
         var revision = OrderRevision;
+        var current = conflicts.CaptureTarget(Context);
         OrderNotice = null;
         await Context.RunAsync(async () =>
         {
             try
             {
-                Apply(await Context.Api.SaveCategoryOrderAsync(Context.LedgerId, revision, ids, Context.Token));
+                var result = await Context.Api.SaveCategoryOrderAsync(Context.LedgerId, revision, ids, Context.Token);
+                if (!current()) return;
+                Apply(result);
                 FinishOrder();
             }
             catch (CategoryRequestException error)
             {
+                if (!current()) return;
                 if (Context.Permissions is null)
                 {
                     OrderNoticeInformational = false;
                     OrderNotice = ManagementContext.PermissionCheckFailure;
                     return;
                 }
-                if (error.Code == "revision_conflict" && error.LatestOrder is { } latest && Info is not null)
+                if (error.Code == "revision_conflict" && error.LatestOrder is not null)
                 {
-                    Apply(latest.ApplyTo(Info));
-                    BeginOrder(latest.Categories, latest.OrderRevision);
+                    conflicts.RejectOrder();
                     OrderNoticeInformational = true;
-                    OrderNotice = "ほかの操作で変更されています。未保存の並び順を破棄し、最新の内容に切り替えました。";
+                    OrderNotice = MasterRevisionConflicts.Notice;
                 }
                 else
                 {
@@ -452,6 +535,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
             }
         }, message =>
         {
+            if (!current()) return;
             OrderNoticeInformational = false;
             OrderNotice = message;
         });
@@ -468,6 +552,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
 
     private void FinishOrder()
     {
+        conflicts.ChangeTarget();
         OrderRevision = Guid.Empty;
         originalOrder = [];
         OrderRows.Clear();
@@ -493,19 +578,22 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
         Restored = true;
         if (IsOrdering)
         {
-            var selectedId = SelectedOrder?.Category.CategoryId;
-            var latest = (Info?.Categories ?? []).ToDictionary(p => p.CategoryId);
-            for (var i = 0; i < OrderRows.Count; i++)
+            if (!HasOrderConflict)
             {
-                var previous = OrderRows[i].Category;
-                OrderRows[i] = new(latest.GetValueOrDefault(previous.CategoryId) ?? previous);
-            }
+                var selectedId = SelectedOrder?.Category.CategoryId;
+                var latest = (Info?.Categories ?? []).ToDictionary(p => p.CategoryId);
+                for (var i = 0; i < OrderRows.Count; i++)
+                {
+                    var previous = OrderRows[i].Category;
+                    OrderRows[i] = new(latest.GetValueOrDefault(previous.CategoryId) ?? previous);
+                }
 
-            SelectedOrder = OrderRows.FirstOrDefault(row => row.Category.CategoryId == selectedId);
+                SelectedOrder = OrderRows.FirstOrDefault(row => row.Category.CategoryId == selectedId);
+            }
             ReevaluatePermissions();
             OrderNoticeInformational = true;
             OrderNotice = orderDenied ? "現在の権限では保存できません。未保存の並び順は残しています。"
-                : "未保存の並び順を復元しました。内容を確認してください。";
+                : HasOrderConflict ? MasterRevisionConflicts.Notice : "未保存の並び順を復元しました。内容を確認してください。";
         }
         else if (HasEditor)
         {
@@ -526,18 +614,13 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
             nameof(CanView),
             nameof(HasEditor),
             nameof(IsDeleting),
-            nameof(HasLatest),
+            nameof(HasRowConflict), nameof(HasOrderConflict), nameof(CanCloseOrderNotice), nameof(CanReloadConflict),
             nameof(CanSave),
             nameof(CanSubmit),
             nameof(RecoveryReadOnly),
             nameof(Title),
             nameof(PrimaryText), nameof(CloseText),
             nameof(DeleteNotice),
-            nameof(LatestName),
-            nameof(LatestIncome),
-            nameof(LatestTax),
-            nameof(LatestFrom),
-            nameof(LatestTo),
             nameof(CanRestoreAuthentication)
         }
 
@@ -550,6 +633,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
         MoveUpCommand.NotifyCanExecuteChanged();
         MoveDownCommand.NotifyCanExecuteChanged();
         SaveOrderCommand.NotifyCanExecuteChanged();
+        ReloadConflictCommand.NotifyCanExecuteChanged();
     }
 
     public void Dispose()

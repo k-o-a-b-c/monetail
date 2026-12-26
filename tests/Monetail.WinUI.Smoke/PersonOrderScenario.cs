@@ -58,9 +58,12 @@ public partial class App
             server.ConflictNextOrder = true;
             await InvokeAsync(() => Find<Button>(root, "SavePersonOrderButton"));
             await Wait(() => Find<InfoBar>(root, "PersonOrderNotice").IsOpen);
-            Check(OrderVisible(root) && ((PersonRow)list().Items[0]).Name == "子供" && ((PersonRow)list().Items[1]).Name == "父（本人）" &&
-                Find<InfoBar>(root, "PersonOrderNotice").Severity == InfoBarSeverity.Informational && server.Reads == 2,
-                "共通順の競合は説明して最新一覧へ直接置換し、人物の追加・削除も追加GETなしで反映");
+            Check(OrderVisible(root) && ((PersonRow)list().Items[0]).Name == "父（本人）" &&
+                !Find<Button>(root, "SavePersonOrderButton").IsEnabled && !Find<Button>(root, "MovePersonDownButton").IsEnabled && server.Reads == 2,
+                "競合直後は未保存順で停止し、最新一覧の自動採用もGETもしない");
+            await InvokeAsync(() => Find<Button>(root, "ReloadPersonOrderButton"));
+            await Wait(() => ((PersonRow)list().Items[0]).Name == "子供" && Find<Button>(root, "SavePersonOrderButton").IsEnabled);
+            Check(server.Reads == 3 && server.Writes.Count == 1, "再読込だけで追加・削除を含む最新順・版へ戻る");
             var stale = server.Writes.Single().Body;
             list().SelectedIndex = 1;
             await InvokeAsync(() => Find<Button>(root, "MovePersonUpButton"));
@@ -69,7 +72,7 @@ public partial class App
             using var previous = JsonDocument.Parse(stale);
             using var current = JsonDocument.Parse(server.Writes[^1].Body);
             Check(previous.RootElement.GetProperty("revision").GetGuid() != current.RootElement.GetProperty("revision").GetGuid() &&
-                server.Writes.Count == 2 && server.Reads == 2, "競合後の明示保存は新しい全体更新版を使う");
+                server.Writes.Count == 2 && server.Reads == 3, "競合後の明示保存は新しい全体更新版を使う");
         }
 
         using (var fixture = new SyntheticConnection(saved: true))
@@ -90,9 +93,12 @@ public partial class App
             await Wait(() => server.Writes.Count == 2 && Find<InfoBar>(root, "PersonOrderNotice").IsOpen);
             Check(failed == server.Writes[^1].Body, "並び順の再試行は同じ全IDと全体更新版を使う");
             await InvokeAsync(() => Find<Button>(root, "SavePersonOrderButton"));
-            await Wait(() => Find<InfoBar>(root, "PersonOrderNotice").Severity == InfoBarSeverity.Informational);
-            Check(((PersonRow)list().Items[0]).Name == "父（本人）" && server.Reads == 2,
-                "応答喪失後の再送も更新版競合で確認済みのサーバー順に収束する");
+            await Wait(() => Find<Button>(root, "ReloadPersonOrderButton").Visibility == Visibility.Visible &&
+                !Find<Button>(root, "SavePersonOrderButton").IsEnabled);
+            Check(server.Writes.Count == 3 && server.Reads == 2, "結果不明後の正規競合は元の成否を推定せず、明示GETを待つ");
+            await InvokeAsync(() => Find<Button>(root, "ReloadPersonOrderButton"));
+            await Wait(() => server.Reads == 3 && Find<Button>(root, "SavePersonOrderButton").IsEnabled);
+            Check(((PersonRow)list().Items[0]).Name == "父（本人）" && server.Writes.Count == 3, "再読込の際はPUTを送らない");
             await InvokeAsync(() => Find<Button>(root, "CancelPersonOrderButton"));
         }
 

@@ -48,9 +48,53 @@ public partial class App
         await InvokeAsync(() => Find<Button>(CategoryListRoot(root), "CategoryOrderButton"));
         await Wait(() => Find<Grid>(root, "CategoryOrderContent").Visibility == Visibility.Visible && Find<Button>(root, "SaveCategoryOrderButton").IsLoaded);
     }
+    private async Task CheckCategoryConflictPermissionLifetime()
+    {
+        using var fixture = new SyntheticConnection(saved: true);
+        var server = new CategoryServer();
+        var root = await OpenCategoriesWindow(fixture, server);
+        var rows = Find<ListView>(CategoryListRoot(root), "CategoriesList");
+        rows.SelectedIndex = 0;
+        var id = ((CategoryRow)rows.SelectedItem).Category.CategoryId;
+        await OpenCategoryDialog(root, "EditCategoryButton");
+        var name = Find<TextBox>(root, "CategoryName");
+        name.Text = "元の科目入力";
+        server.RowConflict = true;
+        await InvokeAsync(() => CategoryFooter(root, true));
+        var notice = Find<InfoBar>(root, "CategoryConflict");
+        await Wait(() => notice.IsOpen && ((Button)notice.ActionButton).IsEnabled);
+        var context = CategoryListRoot(root).ViewModel.Context;
+        server.Role = "Viewer";
+        await context.Api.GetLedgerAsync(context.LedgerId);
+        await Wait(() => context.Permissions?.CurrentRole == LedgerRole.Viewer && !((Button)notice.ActionButton).IsEnabled);
+        server.Role = "Admin";
+        await context.Api.GetLedgerAsync(context.LedgerId);
+        await Wait(() => context.Permissions?.CurrentRole == LedgerRole.Admin);
+        Check(!((Button)notice.ActionButton).IsEnabled && !CategoryDialogFor(root).IsPrimaryButtonEnabled &&
+            name.IsReadOnly && name.Text == "元の科目入力" && server.Writes.Count == 1 && server.Reads == 1,
+            "競合後に権限を失った科目編集は、権限が戻っても再読込・保存を再開せず元の入力を保持");
+        await InvokeAsync(() => CategoryFooter(root, false));
+        await Wait(() => CategoryEditorClosed(root));
+        var other = server.Rows[1];
+        SelectCategoryRow(root, other.CategoryId);
+        await OpenCategoryDialog(root, "EditCategoryButton");
+        Check(Find<TextBox>(root, "CategoryName").Text == other.Name && CategoryDialogFor(root).IsPrimaryButtonEnabled &&
+            server.Reads == 1, "別の科目の編集は競合した行の再取得を待たずに開始できる");
+        await InvokeAsync(() => CategoryFooter(root, false));
+        await Wait(() => CategoryEditorClosed(root));
+        SelectCategoryRow(root, id);
+        await OpenCategoryDialog(root, "EditCategoryButton");
+        Check(Find<TextBox>(root, "CategoryName").Text == "最新名" && CategoryDialogFor(root).IsPrimaryButtonEnabled &&
+            server.Reads == 2 && server.Writes.Count == 1,
+            "競合した編集を閉じ、新しい編集を開くと通常GETの行で開始し、自動保存しない");
+        await InvokeAsync(() => CategoryFooter(root, false));
+        await Wait(() => CategoryEditorClosed(root));
+    }
+
     private async Task CheckCategories()
     {
         await CheckCategoryListBoundary();
+        await CheckCategoryConflictPermissionLifetime();
         // 最小成立ケースを先に確認し、その後に制約・競合・認証復帰へ広げる。
         using (var fixture = new SyntheticConnection(saved: true))
         {
@@ -98,16 +142,18 @@ public partial class App
             created = server.Rows.Single(r => r.Name == "再試行"); SelectCategoryRow(root, created.CategoryId); await OpenCategoryDialog(root, "EditCategoryButton");
             Check(Equals(((ComboBoxItem)Find<ComboBox>(root, "CategoryIncome").SelectedItem).Tag, "Income") && Equals(((ComboBoxItem)Find<ComboBox>(root, "CategoryTax").SelectedItem).Tag, "Exempt"), "編集は追加時の初期値でなく保存済みの収支税区分を表示");
             name().Text = "未保存入力"; ChooseCategory(root, "CategoryIncome", "Expense"); ChooseCategory(root, "CategoryTax", "ReducedNewspaper");
-            server.RowConflict = true; await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => Find<Border>(root, "CategoryConflict").Visibility == Visibility.Visible);
-            Check(name().Text == "未保存入力" && !CategoryDialogFor(root).IsPrimaryButtonEnabled &&
-                Find<TextBlock>(root, "LatestCategoryName").Text == "最新名" && Find<TextBlock>(root, "LatestCategoryIncome").Text == "収入" && Find<TextBlock>(root, "LatestCategoryTax").Text == "食品軽減" &&
-                Find<TextBlock>(root, "LatestCategoryFrom").Text == server.Today.ToString("yyyy/MM/dd") && Find<TextBlock>(root, "LatestCategoryTo").Text == server.Today.ToString("yyyy/MM/dd"), "編集競合は入力保持・保存停止し最新全5項目を提示");
-            await InvokeAsync(() => All(CategoryDialogFor(root)).OfType<Button>().Single(b => Equals(b.Content, "最新内容に切り替える")));
-            Check(name().Text == "最新名" && CategoryDialogFor(root).IsPrimaryButtonEnabled, "明示操作のみで入力と更新版を最新に切替");
+            server.RowConflict = true;
+            await InvokeAsync(() => CategoryFooter(root, true));
+            await Wait(() => Find<InfoBar>(root, "CategoryConflict").IsOpen);
+            Check(name().Text == "未保存入力" && !CategoryDialogFor(root).IsPrimaryButtonEnabled && server.Reads == 1,
+                "科目の競合では入力・元版を保持して保存を止める");
+            await InvokeAsync(() => (Button)Find<InfoBar>(root, "CategoryConflict").ActionButton);
+            await Wait(() => name().Text == "最新名" && CategoryDialogFor(root).IsPrimaryButtonEnabled);
+            Check(server.Reads == 2, "明示した一覧GETが成功したときだけ科目編集を初期化");
             ChooseCategory(root, "CategoryIncome", "Expense"); ChooseCategory(root, "CategoryTax", "ReducedNewspaper");
             Find<DateInputBox>(root, "CategoryFrom").Text = ""; Find<DateInputBox>(root, "CategoryTo").Text = "";
             await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => CategoryEditorClosed(root));
-            Check(server.Rows.Single(r => r.CategoryId == created.CategoryId) is { IncomeExpense: IncomeExpenseKind.Expense, TaxCategoryCode: "ReducedNewspaper", ValidFrom: null, ValidTo: null } && server.Reads == 1, "編集は収支税区分と期間の明示nullを保存し追加GETなし");
+            Check(server.Rows.Single(r => r.CategoryId == created.CategoryId) is { IncomeExpense: IncomeExpenseKind.Expense, TaxCategoryCode: "ReducedNewspaper", ValidFrom: null, ValidTo: null } && server.Reads == 2, "編集は収支税区分と期間の明示nullを保存し追加GETなし");
             SelectCategoryRow(root, created.CategoryId); await OpenCategoryDialog(root, "EditCategoryButton");
             name().Text = "保存前の科目名";
             ChooseCategory(root, "CategoryIncome", "Income");
@@ -120,7 +166,7 @@ public partial class App
                 Equals(((ComboBoxItem)Find<ComboBox>(root, "CategoryIncome").SelectedItem).Tag, "Income") &&
                 ((CategoryRow)list.SelectedItem).Category.CategoryId == created.CategoryId &&
                 server.Rows.Single(r => r.CategoryId == created.CategoryId).IncomeExpense == IncomeExpenseKind.Expense &&
-                CategoryDialogFor(root).IsPrimaryButtonEnabled && server.Writes.Count == incomeWrites + 1 && server.Reads == 1,
+                CategoryDialogFor(root).IsPrimaryButtonEnabled && server.Writes.Count == incomeWrites + 1 && server.Reads == 2,
                 "収支区分の競合は収支欄に表示し、選択・入力を保持して自動再送しない");
             ChooseCategory(root, "CategoryIncome", "Expense");
             name().Text = "期間変更の入力を保持";
@@ -131,7 +177,7 @@ public partial class App
             await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => Find<TextBlock>(root, "CategoryPeriodError").Visibility == Visibility.Visible);
             Check(Find<TextBlock>(root, "CategoryPeriodError").Text.Contains("期間外") && name().Text == "期間変更の入力を保持" &&
                 Find<DateInputBox>(root, "CategoryFrom").Text == periodText && server.Rows.Single(r => r.CategoryId == created.CategoryId).ValidFrom is null &&
-                server.Writes.Count == periodWrites + 1 && server.Reads == 1 && CategoryDialogFor(root).IsPrimaryButtonEnabled,
+                server.Writes.Count == periodWrites + 1 && server.Reads == 2 && CategoryDialogFor(root).IsPrimaryButtonEnabled,
                 "期間競合は入力欄の通知、元データと入力保持、追加GETや自動保存なし");
             await InvokeAsync(() => CategoryFooter(root, false)); await Wait(() => CategoryEditorClosed(root));
             SelectCategoryRow(root, created.CategoryId); await OpenCategoryDialog(root, "DeleteCategoryButton"); server.ReferenceDelete = true;
@@ -147,12 +193,15 @@ public partial class App
             Check(order().Items.Count == server.Rows.Count && order().Items.Cast<CategoryRow>().Select(r => r.Category.CategoryId).SequenceEqual(server.Rows.Select(r => r.CategoryId)), "科目並び替えは全期間・収支混在の共通順");
             order().SelectedIndex = 0; await InvokeAsync(() => Find<Button>(root, "MoveCategoryDownButton")); server.OrderConflict = true; await InvokeAsync(() => Find<Button>(root, "SaveCategoryOrderButton"));
             await Wait(() => Find<InfoBar>(root, "CategoryOrderNotice").IsOpen);
-            Check(((CategoryRow)order().Items[0]).Name == "競合追加" && server.Reads == 1, "科目順序競合は未保存順を破棄し未知の追加行も応答から反映");
+            Check(!order().Items.Cast<CategoryRow>().Any(r => r.Name == "競合追加") && !Find<Button>(root, "SaveCategoryOrderButton").IsEnabled && server.Reads == 2,
+                "科目順序の競合は元順を保持し、再取得を待つ");
+            await InvokeAsync(() => Find<Button>(root, "ReloadCategoryOrderButton"));
+            await Wait(() => ((CategoryRow)order().Items[0]).Name == "競合追加" && Find<Button>(root, "SaveCategoryOrderButton").IsEnabled);
             var ids = order().Items.Cast<CategoryRow>().Select(r => r.Category.CategoryId).ToArray();
             await InvokeAsync(() => Find<Button>(root, "SaveCategoryOrderButton")); await Wait(() => !ManagementVisible(root, "CategoryOrderContent"));
-            using (var body = JsonDocument.Parse(server.Writes[^1].Body)) Check(body.RootElement.GetProperty("categoryIds").EnumerateArray().Select(r => r.GetGuid()).SequenceEqual(ids) && server.Reads == 1, "順序保存は最新全ID・新版を送信し応答一覧へ復帰");
+            using (var body = JsonDocument.Parse(server.Writes[^1].Body)) Check(body.RootElement.GetProperty("categoryIds").EnumerateArray().Select(r => r.GetGuid()).SequenceEqual(ids) && server.Reads == 3, "順序保存は最新全ID・新版を送信し応答一覧へ復帰");
             before = server.Writes.Count; await OpenCategoryOrderScreen(root); order().SelectedIndex = 0; await InvokeAsync(() => Find<Button>(root, "MoveCategoryDownButton")); await InvokeAsync(() => Find<Button>(root, "CancelCategoryOrderButton"));
-            Check(server.Writes.Count == before && server.Reads == 1, "並び替えキャンセルは通信なし");
+            Check(server.Writes.Count == before && server.Reads == 3, "並び替えキャンセルは通信なし");
             await OpenCategoryOrderScreen(root); Find<NavigationView>(root, "ManagementNavigation").SelectedItem = Find<NavigationViewItem>(root, "AccountNavigation"); await Settle();
             Check(!ManagementVisible(root, "CategoryOrderContent"), "左メニュー移動で未保存科目順を破棄");
         }

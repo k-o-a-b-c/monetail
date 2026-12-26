@@ -13,14 +13,13 @@
                 <ComboBox x:Name="ParticipantPerson" IsEnabled="{x:Bind Not(ViewModel.RecoveryReadOnly), Mode=OneWay}" Header="対応する人物" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="ParticipantPerson" SelectionChanged="SelectPerson"/>
                 <TextBlock x:Name="ParticipantPersonError" Visibility="{x:Bind Error(ViewModel.PersonError), Mode=OneWay, FallbackValue=Collapsed}" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite" Text="{x:Bind ViewModel.PersonError, Mode=OneWay}"/>
             </StackPanel>
-            <Border x:Name="ParticipantConflict" Visibility="{x:Bind Show(ViewModel.HasLatest), Mode=OneWay}" Padding="16" CornerRadius="8" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1">
-                <StackPanel Spacing="12">
-                    <TextBlock Text="ほかの操作で変更されています。最新の保存内容" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                    <TextBlock x:Name="LatestParticipant" TextWrapping="Wrap" Text="{x:Bind ViewModel.LatestText, Mode=OneWay}"/>
-                    <TextBlock Text="読み込むと、未保存の入力・更新版を最新の内容に置き換えます。" TextWrapping="Wrap"/>
-                    <Button x:Name="UseLatestParticipantButton" Content="{x:Bind ViewModel.LatestActionText, Mode=OneWay}" Click="UseLatestParticipant" AutomationProperties.AutomationId="UseLatestParticipantButton"/>
-                </StackPanel>
-            </Border>
+            <InfoBar x:Name="ParticipantConflict" Severity="Warning" IsClosable="False" IsOpen="{x:Bind ViewModel.IsConflicted, Mode=OneWay}"
+                     Message="ほかの操作で更新されています。再読込すると未保存の入力を破棄します。" AutomationProperties.LiveSetting="Polite">
+                <InfoBar.ActionButton>
+                    <Button x:Name="ReloadParticipant" Content="入力を破棄して再読込" Click="ReloadParticipantClick"
+                            IsEnabled="{x:Bind ViewModel.CanReloadConflict, Mode=OneWay}" AutomationProperties.AutomationId="ReloadParticipant"/>
+                </InfoBar.ActionButton>
+            </InfoBar>
             <TextBlock x:Name="ParticipantError" Visibility="{x:Bind Error(ViewModel.EditorError), Mode=OneWay, FallbackValue=Collapsed}" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite" Text="{x:Bind ViewModel.EditorError, Mode=OneWay}"/>
         </StackPanel>
     </ScrollViewer>

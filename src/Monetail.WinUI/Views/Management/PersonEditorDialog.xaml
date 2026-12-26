@@ -12,20 +12,11 @@
                 <TextBlock Text="空欄は期間の制限なし" Style="{StaticResource Description}"/>
                 <TextBlock x:Name="PersonPeriodPermission" Visibility="{x:Bind Hide(ViewModel.IncludesPeriod), Mode=OneWay}" Text="有効期間は管理者のみ変更できます。" Style="{StaticResource Description}"/>
             </StackPanel>
-            <Border x:Name="PersonConflict" Visibility="{x:Bind Show(ViewModel.HasLatest), Mode=OneWay}" Padding="16" CornerRadius="8" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1">
-                <StackPanel Spacing="12">
-                    <TextBlock Text="ほかの操作で変更されています。" TextWrapping="Wrap" FontWeight="SemiBold"/>
-                    <TextBlock Text="最新の保存内容" TextWrapping="Wrap"/>
-                    <TextBlock Text="人物名" Style="{StaticResource Description}"/>
-                    <TextBlock x:Name="LatestPersonName" TextWrapping="Wrap" Text="{x:Bind ViewModel.LatestName, Mode=OneWay}"/>
-                    <TextBlock Text="有効開始日" Style="{StaticResource Description}"/>
-                    <TextBlock x:Name="LatestPersonFrom" Text="{x:Bind ViewModel.LatestFrom, Mode=OneWay}"/>
-                    <TextBlock Text="有効終了日" Style="{StaticResource Description}"/>
-                    <TextBlock x:Name="LatestPersonTo" Text="{x:Bind ViewModel.LatestTo, Mode=OneWay}"/>
-                    <TextBlock x:Name="PersonConflictExplanation" Text="{x:Bind ViewModel.ConflictExplanation, Mode=OneWay}" TextWrapping="Wrap"/>
-                    <Button x:Name="UseLatestPersonButton" Content="最新内容に切り替える" Click="UseLatestPerson" AutomationProperties.AutomationId="UseLatestPersonButton"/>
-                </StackPanel>
-            </Border>
+            <InfoBar x:Name="PersonConflict" IsOpen="{x:Bind ViewModel.HasRowConflict, Mode=OneWay}" IsClosable="False" Severity="Warning" Message="ほかの操作で変更されています。再読込すると、編集中の入力や削除の確認内容を最新の内容に置き換えます。">
+                <InfoBar.ActionButton>
+                    <Button x:Name="UseLatestPersonButton" Content="入力を破棄して再読込" IsEnabled="{x:Bind ViewModel.CanReloadConflict, Mode=OneWay}" Click="UseLatestPerson" AutomationProperties.AutomationId="UseLatestPersonButton"/>
+                </InfoBar.ActionButton>
+            </InfoBar>
             <TextBlock x:Name="PersonSaveError" Visibility="{x:Bind Error(ViewModel.SaveError), Mode=OneWay, FallbackValue=Collapsed}" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite" Text="{x:Bind ViewModel.SaveError, Mode=OneWay}"/>
         </StackPanel>
     </ScrollViewer>

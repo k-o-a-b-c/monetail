@@ -99,16 +99,22 @@ public partial class App
             name().Text = "父・編集中";
             server.ConflictNextSave = true;
             await InvokeAsync(() => Save());
-            await Wait(() => Find<Border>(root, "PersonConflict").Visibility == Visibility.Visible);
-            Check(name().Text == "父・編集中" && !Save().IsEnabled &&
-                Find<TextBlock>(root, "LatestPersonName").Text == "父・最新" &&
-                Find<TextBlock>(root, "LatestPersonFrom").Text == "2020/01/01" &&
-                Find<TextBlock>(root, "LatestPersonTo").Text == "2030/12/31" && server.Reads == reads,
-                "競合は入力と古い版を残し、全最新項目を追加GETなしで表示");
+            await Wait(() => Find<InfoBar>(root, "PersonConflict").IsOpen);
+            Check(name().Text == "父・編集中" && !Save().IsEnabled && server.Reads == reads, "競合は入力を保持し、再取得も保存もしない");
             if (capture) { await Settle(); await Capture(Find<ContentDialog>(root, "PersonDialog"), output, "10-person-conflict"); }
-            await InvokeAsync(() => Find<Button>(root, "UseLatestPersonButton"));
-            await Settle();
-            Check(name().Text == "父・最新" && from().Text == "2020/01/01" && Save().IsEnabled, "明示的な切り替えだけが入力と版を置き換える");
+            Button reload() => (Button)Find<InfoBar>(root, "PersonConflict").ActionButton;
+            var writesAtConflict = server.Writes.Count;
+            server.FailNextRead = true;
+            await InvokeAsync(reload);
+            await Wait(() => server.Reads == reads + 1 && reload().IsEnabled);
+            reads++;
+            Check(name().Text == "父・編集中" && !Save().IsEnabled && server.Writes.Count == writesAtConflict, "再読込失敗後も元の入力を保持し、古い版の書込を禁止");
+            server.ChangeOwnPerson("父・再読込時");
+            await InvokeAsync(reload);
+            await Wait(() => name().Text == "父・再読込時" && Save().IsEnabled);
+            reads++;
+            Check(server.Reads == reads && server.Writes.Count == writesAtConflict && from().Text == "2020/01/01",
+                "確認を重ねず通常GETで開き直し、409受信後の変更を含む値・版へ更新");
             name().Text = "父・保存後";
             await InvokeAsync(() => Save());
             await Wait(() => EditorClosed(root));
@@ -122,7 +128,7 @@ public partial class App
             server.DuplicateNextSave = true;
             await InvokeAsync(() => Save());
             await Wait(() => Find<TextBlock>(root, "PersonNameError").Visibility == Visibility.Visible);
-            Check(name().Text == "重複する名前" && Find<Border>(root, "PersonConflict").Visibility == Visibility.Collapsed && server.Reads == reads,
+            Check(name().Text == "重複する名前" && !Find<InfoBar>(root, "PersonConflict").IsOpen && server.Reads == reads,
                 "同名エラーは競合と分けて表示し、入力と通信回数を維持");
 
             server.Role = "Viewer";
@@ -223,7 +229,7 @@ public partial class App
         internal int Reads;
         internal string Role = "Admin";
         internal Guid MyPersonId => mine;
-        internal bool Joined = true, FailNextSave, ConflictNextSave, DuplicateNextSave;
+        internal bool Joined = true, FailNextRead, FailNextSave, ConflictNextSave, DuplicateNextSave;
         internal bool LoseDeleteResponse, ConflictNextOrder, LoseOrderResponse;
         internal TaskCompletionSource? OrderStarted, ReleaseOrder;
         internal TaskCompletionSource? DeleteStarted, ReleaseDelete;
@@ -234,10 +240,10 @@ public partial class App
             new(mine, "父", null, null, Guid.NewGuid())
         ];
 
-        internal void ChangeOwnPerson()
+        internal void ChangeOwnPerson(string name = "父・認証待ち中の変更")
         {
             var position = people.FindIndex(person => person.PersonId == mine);
-            people[position] = people[position] with { Name = "父・認証待ち中の変更", Revision = Guid.NewGuid() };
+            people[position] = people[position] with { Name = name, Revision = Guid.NewGuid() };
         }
 
         internal void ChangePeopleAndOrder()
@@ -249,7 +255,16 @@ public partial class App
 
         internal async Task<HttpResponseMessage> HandleAsync(HttpRequestMessage request, CancellationToken token)
         {
-            if (request.Method == HttpMethod.Get) { Reads++; return Json(Result()); }
+            if (request.Method == HttpMethod.Get)
+            {
+                Reads++;
+                if (FailNextRead)
+                {
+                    FailNextRead = false;
+                    return new(HttpStatusCode.InternalServerError);
+                }
+                return Json(Result());
+            }
             var body = request.Method == HttpMethod.Delete
                 ? WriteRequestCapture.Read(request)
                 : request.Method == HttpMethod.Post ? await WriteRequestCapture.ReadReplayBodyAsync(request, token)

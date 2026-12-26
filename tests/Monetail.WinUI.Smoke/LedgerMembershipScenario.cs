@@ -127,13 +127,7 @@ public partial class App
                     context.Api.CachedPeople(ledgerId) is null && context.Api.LedgerPermissions(ledgerId)?.CurrentRole is null,
                     source + "の最新一覧から開いていた家計簿が消えたら管理・キャッシュ・本人権限を破棄する");
                 var remaining = Find<LedgerChoiceView>(root, "LedgerChoicePage");
-                // 409の編集継続状態には一覧へ戻る操作を使う。
-                if (remaining.Order is not null)
-                {
-                    await InvokeAsync(() => Find<Button>(remaining, "CancelLedgerOrder"));
-                    await Wait(() => remaining.Order is null && Equals(TransferRuntime("busy"), false));
-                }
-                Check(remaining.Ledgers.Select(row => row.LedgerId).SequenceEqual(new[] { other.LedgerId }) &&
+                Check(remaining.Order is null && remaining.Ledgers.Select(row => row.LedgerId).SequenceEqual(new[] { other.LedgerId }) &&
                     Find<ListView>(remaining, "LedgerChoices").SelectedIndex == -1 &&
                     TransferRuntime("currentLedger") is null && fixture.Requests.Skip(before).SequenceEqual(new[] { path }),
                     source + "の参加解除では残った家計簿だけを未選択で表示し再取得・再オープンしない");
@@ -148,8 +142,8 @@ public partial class App
                     context.LedgerId == ledgerId && !context.IsDisposed,
                     source + "の降格だけでは同じ家計簿の表示を維持する");
                 if (source == "409")
-                    Check(choices.Order is { HasOrderChanges: false } && Find<ListView>(order!, "LedgerOrderRows").SelectedIndex == -1,
-                        "順序版競合では最新の順序を未選択で反映する");
+                    Check(choices.Order is { IsConflicted: true, HasOrderChanges: true } && !Find<Button>(order!, "SaveLedgerOrder").IsEnabled,
+                        "正規409の現在権限は直ちに反映するが、順序編集中は元の順・版で停止する");
             }
         }
     }

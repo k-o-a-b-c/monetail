@@ -97,16 +97,29 @@ public partial class App
 
             var beforeRetry = fixture.Requests.Count;
             await InvokeAsync(() => Find<Button>(order, "SaveLedgerOrder"));
-            await Wait(() => !order.Model.IsResultUnknown && !order.Model.HasOrderChanges && Equals(TransferRuntime("busy"), false));
+            await Wait(() => order.Model.IsConflicted && Equals(TransferRuntime("busy"), false));
+            var reload = Find<Button>(order, "ReloadLedgerOrder");
             Check(fixture.OrderWrites.Count == 2 && fixture.OrderWrites[0] == fixture.OrderWrites[1] &&
-                rows.SelectedIndex == -1 && ((LedgerInfo)rows.Items[1]).LedgerId == selected.LedgerId &&
-                fixture.Requests.Skip(beforeRetry).SequenceEqual(new[] { "/ledgers/order" }),
-                "既に確定した同じ順序の再試行は409を採用し、追加GETなしで未選択の編集画面に留まる");
+                rows.SelectedIndex == 1 && ((LedgerInfo)rows.Items[1]).LedgerId == selected.LedgerId &&
+                !Find<Button>(order, "SaveLedgerOrder").IsEnabled && !Find<Button>(order, "MoveLedgerUp").IsEnabled &&
+                Equals(reload.Content, "入力を破棄して再読込") && fixture.Requests.Skip(beforeRetry).SequenceEqual(new[] { "/ledgers/order" }),
+                "正規409でも旧順序・選択を保持し、明示操作までGETもPUTもしない");
+            fixture.FailLedgerRead = true;
+            await InvokeAsync(() => reload);
+            await Wait(() => Equals(TransferRuntime("busy"), false) && order.Model.Notice?.Contains("再読込できません") == true);
+            Check(!Find<Button>(order, "SaveLedgerOrder").IsEnabled && rows.SelectedIndex == 1 &&
+                fixture.OrderWrites.Count == 2, "失敗した再読込は元の編集状態を維持する");
+            fixture.FailLedgerRead = false;
+            await InvokeAsync(() => reload);
+            await Wait(() => !order.Model.IsConflicted && Equals(TransferRuntime("busy"), false));
+            Check(rows.SelectedIndex == -1 && !order.Model.HasOrderChanges && fixture.OrderWrites.Count == 2 &&
+                ((LedgerInfo)rows.Items[1]).LedgerId == selected.LedgerId,
+                "一覧GETの成功だけで再読込を確定し、最新の保存順を未選択で表示する");
             await InvokeAsync(() => Find<Button>(order, "SaveLedgerOrder"));
             await Wait(() => choices.Order is null && Equals(TransferRuntime("busy"), false));
             Check(choiceList.SelectedIndex == -1 && ((LedgerInfo)choiceList.Items[1]).LedgerId == selected.LedgerId &&
                 Equals(opened, TransferRuntime("currentLedger")) && fixture.Requests.Skip(beforeRetry).SequenceEqual(
-                    new[] { "/ledgers/order", "/ledgers/order" }),
+                    new[] { "/ledgers/order", "/ledgers", "/ledgers", "/ledgers/order" }),
                 "保存成功時は所属一覧へ未選択で戻り、開いている家計簿を変えない");
 
             if (managed)
@@ -125,6 +138,23 @@ public partial class App
                     Equals(Find<Button>(choices, "RefreshLedgerListButton").Content, "再試行") &&
                     choiceList.Items.Count == 2 && fixture.Requests.Skip(beforeCancel).SequenceEqual(new[] { "/ledgers" }) &&
                     fixture.OrderWrites.Count == 3, "取得失敗中の順序編集キャンセルは旧一覧の閲覧だけに戻り、未確認を維持して追加通信しない");
+            }
+            else
+            {
+                await InvokeAsync(() => Find<Button>(choices, "LedgerOrderButton"));
+                order = (LedgerOrderView)Find<ContentControl>(choices, "OrderHost").Content;
+                fixture.ChangeAccountOrder();
+                await InvokeAsync(() => Find<Button>(order, "SaveLedgerOrder"));
+                await Wait(() => order.Model.IsConflicted && Equals(TransferRuntime("busy"), false));
+                var beforeClose = fixture.Requests.Count;
+                await InvokeAsync(() => Find<Button>(order, "CancelLedgerOrder"));
+                await Wait(() => choices.Order is null);
+                Check(!Find<Button>(choices, "LedgerOrderButton").IsEnabled && fixture.Requests.Count == beforeClose,
+                    "競合後のキャンセルでは古い一覧から順序変更を再開せず、通信しない");
+                await InvokeAsync(() => Find<Button>(choices, "RefreshLedgerListButton"));
+                await Wait(() => Equals(TransferRuntime("busy"), false) && Find<Button>(choices, "LedgerOrderButton").IsEnabled);
+                Check(fixture.Requests.Skip(beforeClose).SequenceEqual(new[] { "/ledgers" }),
+                    "通常の一覧更新で順序変更を再開し、PUTは送信しない");
             }
         }
 
