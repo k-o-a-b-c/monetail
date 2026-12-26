@@ -18,7 +18,7 @@
 
 家計簿IDはサーバー生成UUID。各版は独立したUUIDとし、新規作成時に初期化する。生成版は[共通UUID契約](../../api/common/validation.md#uuid)に従う。人物・科目が0件でもそれぞれの順序版を保持する。版の照合・更新条件は[共通DB](../common.md#更新版順序版の生成と照合)と各APIに従う。
 
-## ledger_navigation
+## ledger_account_state
 
 | 列 | SQLite型 | NULL | 用途 |
 | --- | --- | --- | --- |

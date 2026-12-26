@@ -14,7 +14,7 @@ public sealed partial class TransferAutofillApiTests
     {
         await using var f = await RecordApiFixture.Create(); f.Role("Admin", f.Owner); TransferCandidate(f, 1, "振替");
         using var ledger = await f.Client.PostBusinessAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }); Assert.Equal(HttpStatusCode.Created, ledger.StatusCode);
-        var other = (await ledger.Content.ReadFromJsonAsync<JsonObject>())!["ledgerId"]!.GetValue<string>();
+        var other = (await ledger.ReadCreatedLedgerAsync()).LedgerId.ToString("D");
         using var person = await f.Client.PostBusinessAsync($"/ledgers/{D(other)}/people", new { requestId = Guid.NewGuid(), name = "別人物" }); Assert.Equal(HttpStatusCode.Created, person.StatusCode);
         var owner = (await person.Content.ReadFromJsonAsync<JsonObject>())!["people"]![0]!["personId"]!.GetValue<string>(); var payments = new List<string>();
         foreach (var name in new[] { "別元", "別先" })

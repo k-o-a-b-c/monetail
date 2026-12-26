@@ -11,14 +11,15 @@ public static class LedgerModel
     /// <summary>家計簿のモデルをAPI全体の保存構成へ追加する。</summary>
     public static void Configure(ModelBuilder builder)
     {
-        builder.Entity<LedgerNavigation>(navigation =>
+        builder.Entity<LedgerAccountState>(state =>
         {
-            navigation.ToTable("ledger_navigation");
-            navigation.HasKey(row => row.AuthUserId);
-            navigation.Property(row => row.AuthUserId).HasColumnName("auth_user_id").ValueGeneratedNever();
-            navigation.Property(row => row.LastOpenedLedgerId).HasColumnName("last_opened_ledger_id").IsRequired();
-            navigation.HasOne<AuthUser>().WithMany().HasForeignKey(row => row.AuthUserId).OnDelete(DeleteBehavior.Restrict);
-            navigation.HasOne<Ledger>().WithMany().HasForeignKey(row => row.LastOpenedLedgerId).OnDelete(DeleteBehavior.Restrict);
+            state.ToTable("ledger_account_state");
+            state.HasKey(row => row.AuthUserId);
+            state.Property(row => row.AuthUserId).HasColumnName("auth_user_id").ValueGeneratedNever();
+            state.Property(row => row.LastOpenedLedgerId).HasColumnName("last_opened_ledger_id");
+            state.Property(row => row.OrderRevision).HasColumnName("order_revision").IsRequired();
+            state.HasOne<AuthUser>().WithMany().HasForeignKey(row => row.AuthUserId).OnDelete(DeleteBehavior.Restrict);
+            state.HasOne<Ledger>().WithMany().HasForeignKey(row => row.LastOpenedLedgerId).OnDelete(DeleteBehavior.Restrict);
         });
         builder.Entity<Ledger>(ledger =>
         {
@@ -39,6 +40,7 @@ public static class LedgerModel
             member.HasKey(row => new { row.LedgerId, row.AuthUserId });
             member.Property(row => row.LedgerId).HasColumnName("ledger_id");
             member.Property(row => row.AuthUserId).HasColumnName("auth_user_id");
+            member.Property(row => row.DisplayOrder).HasColumnName("display_order").IsRequired();
             member.Property(row => row.Role).HasColumnName("role").HasConversion<string>().IsRequired();
             member.Property(row => row.JoinedAtUtc).HasColumnName("joined_at_utc").HasConversion(ApiDbContext.UtcDateTime);
             member.Property(row => row.Revision).HasColumnName("revision").IsRequired().IsConcurrencyToken();

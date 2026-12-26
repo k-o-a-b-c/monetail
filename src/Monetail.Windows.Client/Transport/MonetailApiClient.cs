@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -10,6 +11,7 @@ namespace Monetail.Windows.Client.Transport;
 public sealed partial class MonetailApiClient : IDisposable
 {
     private const int MaximumResponseBytes = 65_536;
+    private const int MaximumBusinessResponseBytes = 16 * 1024 * 1024;
 
     private readonly HttpClient http;
     private ApiEndpoint Endpoint => Session.Endpoint;
@@ -40,18 +42,23 @@ public sealed partial class MonetailApiClient : IDisposable
         CancellationToken cancellationToken, HttpContent? body = null,
         Func<HttpStatusCode, string?, string?, Exception>? requestFailure = null, Guid? idempotencyKey = null,
         MasterResource? master = null, Func<JsonElement, Exception>? revisionConflict = null,
-        bool acceptsNotFound = true, bool acceptsForbidden = false) =>
-        SendResponseAsync(method, path, bearer, cancellationToken, ReadBoundedAsync, body,
-            requestFailure: requestFailure, idempotencyKey: idempotencyKey, master: master, revisionConflict: revisionConflict, acceptsNotFound: acceptsNotFound, acceptsForbidden: acceptsForbidden);
+        bool acceptsNotFound = true, bool acceptsForbidden = false, bool acceptsZstd = false,
+        HttpStatusCode? successStatus = null, Action<HttpResponseMessage>? validateSuccess = null) =>
+        SendResponseAsync<byte[]>(method, path, bearer, cancellationToken,
+            acceptsZstd ? ReadBusinessResponseAsync : ReadBoundedAsync, body,
+            requestFailure: requestFailure, idempotencyKey: idempotencyKey, master: master, revisionConflict: revisionConflict,
+            acceptsNotFound: acceptsNotFound, acceptsForbidden: acceptsForbidden, acceptsZstd: acceptsZstd,
+            successStatus: successStatus, validateSuccess: validateSuccess);
 
-    // 送信/認証/エラー境界は共用し、成功本文の読取方式だけを選ぶ。既存APIは引き続き64KiB以内。
+    // 送信・認証・エラー境界を共用し、対応した操作だけで業務応答の圧縮と上限を有効にする。
     private async Task<T> SendResponseAsync<T>(HttpMethod method, string path, string bearer,
         CancellationToken cancellationToken,
         Func<HttpContent, CancellationToken, Task<T>> readSuccess, HttpContent? body = null,
         Func<HttpStatusCode, byte[], Exception>? recordBoundaryFailure = null,
         HttpStatusCode? successStatus = null, Func<HttpResponseMessage, CancellationToken, Task<Exception>>? readFailure = null,
         Func<Exception, Exception>? connectionFailure = null, Action<HttpResponseMessage>? validateSuccess = null, Guid? idempotencyKey = null, Func<HttpStatusCode, string?, string?, Exception>? requestFailure = null,
-        MasterResource? master = null, bool cursorSent = false, Func<JsonElement, Exception>? revisionConflict = null, bool acceptsInvitationState = false, bool acceptsNotFound = true, bool acceptsForbidden = false)
+        MasterResource? master = null, bool cursorSent = false, Func<JsonElement, Exception>? revisionConflict = null,
+        bool acceptsInvitationState = false, bool acceptsNotFound = true, bool acceptsForbidden = false, bool acceptsZstd = false)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(AuthenticationConnection.ConnectionTimeout);
@@ -59,6 +66,8 @@ public sealed partial class MonetailApiClient : IDisposable
         {
             using var request = new HttpRequestMessage(method, ResolveRequestUri(path));
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+            if (acceptsZstd)
+                request.Headers.AcceptEncoding.ParseAdd("zstd, identity");
             if (idempotencyKey is Guid key) request.Headers.Add("Idempotency-Key", $"\"{key:D}\"");
             if (body is not null) request.Content = body;
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
@@ -75,7 +84,9 @@ public sealed partial class MonetailApiClient : IDisposable
                 return await readSuccess(response.Content, timeout.Token);
             }
             if (readFailure is not null) throw await readFailure(response, timeout.Token);
-            var bytes = await ReadBoundedAsync(response.Content, timeout.Token);
+            var bytes = acceptsZstd
+                ? await ReadBusinessResponseAsync(response.Content, timeout.Token)
+                : await ReadBoundedAsync(response.Content, timeout.Token);
             if (ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers, method, master, cursorSent: cursorSent, revisionConflict: revisionConflict, acceptsInvitationState: acceptsInvitationState, acceptsNotFound: acceptsNotFound, acceptsForbidden: acceptsForbidden) is { } problem)
             {
                 if (response.StatusCode == HttpStatusCode.UnprocessableEntity && idempotencyKey is null)
@@ -115,6 +126,26 @@ public sealed partial class MonetailApiClient : IDisposable
         return new Uri(canonical[..^1], new UriCreationOptions { DangerousDisablePathAndQueryCanonicalization = true });
     }
 
+    private string ReadCreatedResourcePath(HttpResponseMessage response)
+    {
+        // 通常のヘッダー読取でUriの正規化が走る前に、受信したパス自体を検証する。
+        if (!response.Headers.NonValidated.TryGetValues("Location", out var locations))
+            throw new ApiConnectionException();
+        var values = locations.ToArray();
+        if (values.Length != 1)
+            throw new ApiConnectionException();
+        var path = values[0];
+        if (!path.StartsWith('/'))
+        {
+            if (!Uri.TryCreate(path, UriKind.Absolute, out var uri) || !uri.IsWellFormedOriginalString() || uri.Scheme != Endpoint.BaseUri.Scheme ||
+                uri.Authority != Endpoint.BaseUri.Authority || uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0)
+                throw new ApiConnectionException();
+            var start = path.IndexOf('/', path.IndexOf("://", StringComparison.Ordinal) + 3);
+            path = start < 0 ? "" : path[start..];
+        }
+        return path;
+    }
+
     private static void RequireJsonContent(HttpContent content)
     {
         var media = content.Headers.ContentType;
@@ -129,14 +160,62 @@ public sealed partial class MonetailApiClient : IDisposable
         if (content.Headers.ContentLength > MaximumResponseBytes) throw new ApiConnectionException();
         await using var source = await content.ReadAsStreamAsync(cancellationToken);
         using var destination = new MemoryStream();
-        var buffer = new byte[4096];
-        int count;
-        while ((count = await source.ReadAsync(buffer, cancellationToken)) != 0)
+        await CopyBoundedAsync(source, destination, MaximumResponseBytes, cancellationToken);
+        return destination.ToArray();
+    }
+
+    private static async Task<byte[]> ReadBusinessResponseAsync(HttpContent content, CancellationToken token)
+    {
+        var codings = content.Headers.ContentEncoding;
+        var coding = codings.Count == 1 ? codings.Single() : null;
+        var compressed = string.Equals(coding, "zstd", StringComparison.OrdinalIgnoreCase);
+        if (codings.Count != 0 && !compressed && !string.Equals(coding, "identity", StringComparison.OrdinalIgnoreCase))
+            throw new ApiConnectionException();
+
+        var length = content.Headers.ContentLength;
+        if (length > MaximumBusinessResponseBytes)
+            throw new ApiConnectionException();
+        await using var source = await content.ReadAsStreamAsync(token);
+        using var received = new MemoryStream();
+        await CopyBoundedAsync(source, received, MaximumBusinessResponseBytes, token);
+        if (length is not null && received.Length != length.Value)
+            throw new ApiConnectionException();
+        if (!compressed)
+            return received.ToArray();
+        if (received.Length == 0)
+            throw new ApiConnectionException();
+
+        received.Position = 0;
+        using var decoded = new MemoryStream();
+        await using var decoder = new ZstandardStream(received, new ZstandardDecompressionOptions { MaxWindowLog2 = 23 }, leaveOpen: true);
+        try
         {
-            if (destination.Length + count > MaximumResponseBytes) throw new ApiConnectionException();
+            await CopyBoundedAsync(decoder, decoded, MaximumBusinessResponseBytes, token);
+            // Seek可能な入力では標準展開がフレーム終端へ戻すため、余分なバイトを検出できる。
+            if (received.Position != received.Length)
+                throw new ApiConnectionException();
+            return decoded.ToArray();
+        }
+        catch (InvalidDataException)
+        {
+            throw new ApiConnectionException();
+        }
+    }
+
+    private static async Task CopyBoundedAsync(Stream source, MemoryStream destination, int limit, CancellationToken token)
+    {
+        var buffer = new byte[4096];
+        while (true)
+        {
+            var remaining = limit - (int)destination.Length;
+            var count = await source.ReadAsync(buffer.AsMemory(0, Math.Min(remaining + 1, buffer.Length)), token);
+            token.ThrowIfCancellationRequested();
+            if (count == 0)
+                return;
+            if (count > remaining)
+                throw new ApiConnectionException();
             destination.Write(buffer, 0, count);
         }
-        return destination.ToArray();
     }
 
     private static JsonDocument Parse(byte[] bytes, JsonDocumentOptions options = default)

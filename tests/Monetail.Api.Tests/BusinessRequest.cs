@@ -1,6 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Net.Http.Json;
+using System.Net;
+using Monetail.Api.Features.Monetail.Ledgers;
+using Xunit;
 
 namespace Monetail.Api.Tests;
 
@@ -8,6 +11,23 @@ namespace Monetail.Api.Tests;
 internal static class BusinessRequest
 {
     internal const string ConflictType = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#request_conflict";
+
+    internal static async Task<LedgerResponse> ReadCreatedLedgerAsync(this HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var location = Assert.IsType<Uri>(response.Headers.Location);
+        var id = Guid.ParseExact(location.OriginalString["/ledgers/".Length..], "D");
+        Assert.Equal($"/ledgers/{id:D}", location.OriginalString);
+        var list = (await response.Content.ReadFromJsonAsync<LedgerListResponse>())!;
+        Assert.NotEqual(Guid.Empty, list.OrderRevision);
+        return Assert.Single(list.Ledgers, row => row.LedgerId == id);
+    }
+
+    internal static async Task<string> CreateLedgerIdAsync(this HttpClient client, string name)
+    {
+        using var response = await client.PostBusinessAsync("/ledgers", new { name, requestId = Guid.NewGuid() });
+        return (await response.ReadCreatedLedgerAsync()).LedgerId.ToString("D");
+    }
 
     internal static async Task<HttpResponseMessage> PostBusinessAsync(this HttpClient client, string path, object? input)
     {

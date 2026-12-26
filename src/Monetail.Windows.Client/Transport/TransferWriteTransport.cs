@@ -62,19 +62,7 @@ public sealed partial class MonetailApiClient
     }
     private Guid ReadCreatedTransferId(HttpResponseMessage response, Guid ledgerId)
     {
-        // 通常のヘッダー読取でUriの正規化が走る前に、受信したパス自体を検証する。
-        if (!response.Headers.NonValidated.TryGetValues("Location", out var locations)) throw new ApiConnectionException();
-        var values = locations.ToArray();
-        if (values.Length != 1) throw new ApiConnectionException();
-        var path = values[0];
-        if (!path.StartsWith('/'))
-        {
-            if (!Uri.TryCreate(path, UriKind.Absolute, out var uri) || !uri.IsWellFormedOriginalString() || uri.Scheme != Endpoint.BaseUri.Scheme ||
-                uri.Authority != Endpoint.BaseUri.Authority || uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0) throw new ApiConnectionException();
-            var start = path.IndexOf('/', path.IndexOf("://", StringComparison.Ordinal) + 3);
-            path = start < 0 ? "" : path[start..];
-        }
-        var parts = path.Split('/');
+        var parts = ReadCreatedResourcePath(response).Split('/');
         if (parts.Length != 5 || parts[0] != "" || parts[1] != "ledgers" || parts[3] != "transfers" ||
             parts[2].Length != 36 || !Guid.TryParseExact(parts[2], "D", out var ledger) || ledger != ledgerId ||
             parts[4].Length != 36 || !Guid.TryParseExact(parts[4], "D", out var transfer) || transfer == Guid.Empty) throw new ApiConnectionException();

@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Controls;
 using Monetail.Windows.Client;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
+using Monetail.WinUI.Views;
 using Monetail.WinUI.Views.Ledgers;
 
 namespace Monetail.WinUI;
@@ -14,7 +15,7 @@ namespace Monetail.WinUI;
 public sealed partial class MainWindow
 {
     private (Guid LedgerId, string Name)? currentLedger;
-    private IReadOnlyList<LedgerInfo> ledgerChoices = [];
+    private LedgerList? ledgerList;
     private LedgerCreationDraft? creationDraft;
     private (Guid AccountId, string Origin)? creationOwner;
     private MenuFlyout? ledgerMenu;
@@ -28,14 +29,11 @@ public sealed partial class MainWindow
         token.ThrowIfCancellationRequested();
         if (closed || !ReferenceEquals(CurrentPage, page))
             return;
-        ledgerChoices = destination.Choices;
-        if (destination.Opened is not null) DisplayLedger(destination.Opened);
-        else if (ledgerChoices.Count == 0) ShowCreation();
+        ledgerList = destination.List;
+        if (destination.Opened is not null)
+            DisplayLedger(destination.Opened);
         else
-        {
-            if (WorkspaceHost.Content is Monetail.WinUI.Views.LedgerChoiceView choices) choices.Ledgers = ledgerChoices;
             NavigateWorkspace(WorkspaceScreen.LedgerChoicePage);
-        }
     }
 
     private async Task ShowMembershipAfterRemovalAsync(MonetailApiClient api, CancellationToken token)
@@ -52,10 +50,10 @@ public sealed partial class MainWindow
         {
             var choices = await api.ListLedgersAsync(token);
             token.ThrowIfCancellationRequested();
-            if (Current() && page is Monetail.WinUI.Views.LedgerChoiceView view)
+            if (Current() && page is LedgerChoiceView view)
             {
-                ledgerChoices = choices;
-                view.Ledgers = choices;
+                ledgerList = choices;
+                view.Ledgers = choices.Ledgers;
             }
         }
         catch (Exception error) when (error is AuthenticationRejectedException or AuthenticationContextChangedException)
@@ -85,9 +83,10 @@ public sealed partial class MainWindow
         if (account is not null && currentLedger is not null)
             connection.Api.ClearLedgerMasters();
         currentLedger = null;
-        ledgerChoices = [];
+        ledgerList = null;
         creationDraft = null;
-        if (WorkspaceHost.Content is Monetail.WinUI.Views.LedgerChoiceView choices) choices.Ledgers = ledgerChoices;
+        if (WorkspaceHost.Content is LedgerChoiceView choices)
+            choices.Ledgers = [];
         ledgerMenu = null;
         LedgerSelector.IsEnabled = false;
         LedgerName.Text = "家計簿を選択";
@@ -95,7 +94,7 @@ public sealed partial class MainWindow
 
     private LedgerCreatePage? CreationView => (LedgerPageHost.Content as Frame)?.Content as LedgerCreatePage;
 
-    private void ShowCreation()
+    private void ShowCreation(bool returnToList = false)
     {
         // 所属0件の再確認では、入力と同名の作成再送要求をそのまま保持する。
         if (CreationView is not null)
@@ -107,7 +106,7 @@ public sealed partial class MainWindow
         var frame = new Frame { IsNavigationStackEnabled = false };
         LedgerPageHost.Content = frame;
         LedgerPageHost.Visibility = Visibility.Visible;
-        frame.Navigate(typeof(LedgerCreatePage), currentLedger is null && ledgerChoices.Count == 0);
+        frame.Navigate(typeof(LedgerCreatePage), (currentLedger is null && ledgerList?.Ledgers.Count is null or 0, returnToList));
         if (CreationView is { } creation)
         {
             creation.IsEnabled = !busy;
@@ -166,9 +165,12 @@ public sealed partial class MainWindow
         {
             try
             {
-                var opened = await api.CreateLedgerAsync(draft, replay: page.CreationUnknown, token: lifetime.Token);
+                var list = await api.CreateLedgerAsync(draft, replay: page.CreationUnknown, token: lifetime.Token);
                 if (Current())
-                    DisplayLedger(opened);
+                {
+                    ledgerList = list;
+                    NavigateWorkspace(WorkspaceScreen.LedgerChoicePage);
+                }
             }
             catch (LedgerRequestException error) when (Current())
             {
@@ -176,7 +178,7 @@ public sealed partial class MainWindow
                 {
                     var wasUnknown = page.CreationUnknown;
                     creationDraft = null;
-                    page.ShowCreationConflict(currentLedger is null && ledgerChoices.Count == 0);
+                    page.ShowCreationConflict(currentLedger is null && ledgerList?.Ledgers.Count is null or 0);
                     ShowError(wasUnknown
                         ? "作成結果を確認できませんでした。この要求の再試行を終了しました。"
                         : "作成要求の内容が一致しません。この要求は終了しました。新しい作成操作を開始してください。");
@@ -235,7 +237,7 @@ public sealed partial class MainWindow
             var choices = await api.ListLedgersAsync(lifetime.Token);
             if (CanRefreshCreationMembership(page, api))
             {
-                ledgerChoices = choices;
+                ledgerList = choices;
                 page.ShowCreationRecovery(ended: true);
                 ErrorNotice.ActionButton = null;
                 ShowError(CreationMembershipNotice);
@@ -266,23 +268,16 @@ public sealed partial class MainWindow
             {
                 try
                 {
-                    if (page.CreationUnknown)
+                    var list = await connection.Api.ListLedgersAsync(cancellation.Token);
+                    if (ReferenceEquals(CreationView, page) && !cancellation.IsCancellationRequested)
                     {
-                        var choices = await connection.Api.ListLedgersAsync(cancellation.Token);
-                        if (ReferenceEquals(CreationView, page) && !cancellation.IsCancellationRequested)
-                        {
-                            ledgerChoices = choices;
-                            if (choices.Length == 0)
-                                page.ShowEmptyMembership();
-                            else
-                                ShowError("参加中の家計簿があります。作成結果を確認するか、現在の作成を閉じて一覧へ戻ってください。");
-                        }
-                    }
-                    else
-                    {
-                        await OpenInitialLedgerAsync(cancellation.Token);
-                        if (ReferenceEquals(CreationView, page))
+                        ledgerList = list;
+                        if (list.Ledgers.Count == 0)
                             page.ShowEmptyMembership();
+                        else if (page.CreationUnknown)
+                            ShowError("参加中の家計簿があります。作成結果を確認するか、現在の作成を閉じて一覧へ戻ってください。");
+                        else
+                            NavigateWorkspace(WorkspaceScreen.LedgerChoicePage);
                     }
                 }
                 catch (Exception error) when ((cancellation.IsCancellationRequested || !ReferenceEquals(CreationView, page)) &&
@@ -328,19 +323,54 @@ public sealed partial class MainWindow
         {
             if (currentLedger is not null)
                 NavigateWorkspace(WorkspaceScreen.HomePage);
-            else if (ledgerChoices.Count == 0)
+            else if (ledgerList?.Ledgers.Count is null or 0)
             {
                 ReleaseLedgerPage();
-                ShowCreation();
+                ShowCreation(page.ReturnToList);
             }
             else
                 NavigateWorkspace(WorkspaceScreen.LedgerChoicePage);
             return;
         }
-        NavigateWorkspace(page.CreationEnded || page.CreationUnknown || currentLedger is null ? WorkspaceScreen.LedgerChoicePage : WorkspaceScreen.HomePage);
+        NavigateWorkspace(page.ReturnToList || page.CreationEnded || page.CreationUnknown || currentLedger is null
+            ? WorkspaceScreen.LedgerChoicePage : WorkspaceScreen.HomePage);
     }
 
     private async void OpenSelectedLedger(object? sender, Guid ledgerId) => await OpenLedgerAsync(ledgerId);
+
+    private void AddFromLedgerList(object? sender, EventArgs args)
+    {
+        if (!closed && !busy && ReferenceEquals(sender, CurrentPage))
+            ShowCreation(returnToList: true);
+    }
+
+    private async void RefreshLedgerList(object? sender, EventArgs args)
+    {
+        if (closed || busy || sender is not LedgerChoiceView page || !ReferenceEquals(page, CurrentPage))
+            return;
+        var api = connection.Api;
+        await RunAsync(async () =>
+        {
+            var list = await api.ListLedgersAsync(lifetime.Token);
+            if (!closed && ReferenceEquals(page, CurrentPage) && ReferenceEquals(api, connection.Api))
+            {
+                ledgerList = list;
+                page.Ledgers = list.Ledgers;
+            }
+        });
+    }
+
+    private async void LogoutFromLedgerList(object? sender, EventArgs args)
+    {
+        if (!closed && !busy && ReferenceEquals(sender, CurrentPage))
+            await LogoutAsync();
+    }
+
+    private void ReturnFromLedgerList(object? sender, EventArgs args)
+    {
+        if (!closed && !busy && currentLedger is not null && ReferenceEquals(sender, CurrentPage))
+            NavigateWorkspace(WorkspaceScreen.HomePage);
+    }
 
     private async Task OpenLedgerAsync(Guid ledgerId)
     {
@@ -407,7 +437,7 @@ public sealed partial class MainWindow
         {
             var choices = await connection.Api.ListLedgersAsync(lifetime.Token);
             var menu = new MenuFlyout();
-            foreach (var ledger in choices)
+            foreach (var ledger in choices.Ledgers)
             {
                 var item = new MenuFlyoutItem { Text = ledger.Name };
                 item.Click += async (_, _) =>

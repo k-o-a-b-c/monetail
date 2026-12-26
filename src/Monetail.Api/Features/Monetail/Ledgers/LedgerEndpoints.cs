@@ -45,7 +45,7 @@ public static class LedgerEndpoints
             var result = await service.CreateAsync(name!, key, http.GetCurrentSession(), http.RequestAborted);
             return result.Status switch
             {
-                LedgerCreationStatus.Created => Results.Created($"/ledgers/{result.Response!.LedgerId}", result.Response),
+                LedgerCreationStatus.Created => Results.Created($"/ledgers/{result.CreatedId:D}", result.Response),
                 LedgerCreationStatus.Replayed => Results.Ok(result.Response),
                 LedgerCreationStatus.Conflict => BusinessErrors.RequestConflict(),
                 LedgerCreationStatus.NotFound => BusinessErrors.NotFound(),
@@ -57,8 +57,8 @@ public static class LedgerEndpoints
             var current = http.GetCurrentSession();
             if (!await sessions.IsCurrentAsync(current, http.RequestAborted)) return Results.Unauthorized();
             LedgerPayload.RequireEmptyQuery(http.Request.Query);
-            var rows = await service.VisibleLedgers(current).ToArrayAsync(http.RequestAborted);
-            return await sessions.IsCurrentAsync(current, http.RequestAborted) ? Results.Ok(rows) : Results.Unauthorized();
+            var response = await service.ListAsync(current, http.RequestAborted);
+            return response is null ? Results.Unauthorized() : Results.Ok(response);
         }).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         routes.MapGet("/{id:guid}", async Task<IResult> (Guid id, HttpContext http, LedgerService service, SessionService sessions, LedgerManagementService access) =>
         {

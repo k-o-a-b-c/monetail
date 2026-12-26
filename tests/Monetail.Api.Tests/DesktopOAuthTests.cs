@@ -108,8 +108,7 @@ public partial class DesktopOAuthTests
         using var native = Native(app);
         await IssueAsync(app, browser, native);
         using var created = await native.PostBusinessAsync("/ledgers", new { name = "Windowsの家計簿", requestId = Guid.NewGuid() });
-        var ledger = await created.Content.ReadFromJsonAsync<JsonElement>();
-        var id = ledger.GetProperty("ledgerId").GetString();
+        var id = (await created.ReadCreatedLedgerAsync()).LedgerId.ToString("D");
         using var added = await native.PostBusinessAsync($"/ledgers/{id}/people", new { name = "本人", requestId = Guid.NewGuid() });
         Assert.Equal(HttpStatusCode.Created, added.StatusCode);
         var person = (await added.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("people")[0];
@@ -130,11 +129,11 @@ public partial class DesktopOAuthTests
         await IssueAsync(app, browser, native);
         using var created = await native.PostBusinessAsync("/ledgers", new { name = "Windowsの家計簿", requestId = Guid.NewGuid() });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-        var ledger = (await created.Content.ReadFromJsonAsync<Monetail.Api.Features.Monetail.Ledgers.LedgerResponse>())!;
+        var ledger = await created.ReadCreatedLedgerAsync();
         using var opened = await native.PostAsync($"/ledgers/{ledger.LedgerId}/open", null);
         Assert.Equal(HttpStatusCode.OK, opened.StatusCode);
         Assert.Equal(ledger, await opened.Content.ReadFromJsonAsync<Monetail.Api.Features.Monetail.Ledgers.LedgerResponse>());
-        Assert.Equal(DbUuid(ledger.LedgerId), app.Database.Scalar("SELECT last_opened_ledger_id FROM ledger_navigation"));
+        Assert.Equal(DbUuid(ledger.LedgerId), app.Database.Scalar("SELECT last_opened_ledger_id FROM ledger_account_state"));
         using var resumed = await native.PostAsync("/ledgers/open-last", null);
         Assert.Equal(HttpStatusCode.OK, resumed.StatusCode);
         var previous = await resumed.Content.ReadFromJsonAsync<JsonElement>();
@@ -179,8 +178,8 @@ public partial class DesktopOAuthTests
         using var create = await native.PostBusinessAsync("/ledgers", new { name = "Windowsからの家計簿", requestId = Guid.NewGuid() });
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         var list = await native.GetFromJsonAsync<JsonElement>("/ledgers");
-        Assert.Single(list.EnumerateArray());
-        Assert.Equal("Windowsからの家計簿", list[0].GetProperty("name").GetString());
+        var row = Assert.Single(list.GetProperty("ledgers").EnumerateArray());
+        Assert.Equal("Windowsからの家計簿", row.GetProperty("name").GetString());
     }
 
     [Theory]

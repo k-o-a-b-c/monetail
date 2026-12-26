@@ -63,7 +63,7 @@ public sealed partial class TransferListApiTests
     {
         await using var f = await RecordApiFixture.Create(); SeedTransferList(f, 1);
         using var create = await f.Client.PostBusinessAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }); Assert.Equal(HttpStatusCode.Created, create.StatusCode);
-        var otherLedger = (await create.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonObject>())!["ledgerId"]!.GetValue<string>();
+        var otherLedger = (await create.ReadCreatedLedgerAsync()).LedgerId.ToString("D");
         using var person = await f.Client.PostBusinessAsync($"/ledgers/{otherLedger}/people", new { requestId = Guid.NewGuid(), name = "別人物" }); Assert.Equal(HttpStatusCode.Created, person.StatusCode);
         var otherPerson = (await person.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonObject>())!["people"]![0]!["personId"]!.GetValue<string>();
         var payments = new List<string>();

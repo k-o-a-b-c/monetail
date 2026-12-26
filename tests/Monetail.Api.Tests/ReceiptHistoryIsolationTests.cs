@@ -12,7 +12,7 @@ public sealed partial class ReceiptSuggestionsApiTests
     {
         await using var f = await RecordApiFixture.Create(); f.Role("Admin", f.Owner); var id = HistoryReceipt(f, 1, "店舗", location: "公開所在地"); HistoryDetail(f, id, f.Category, "公開品名");
         using var ledger = await f.Client.PostBusinessAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" });
-        var otherLedger = (await ledger.Content.ReadFromJsonAsync<JsonObject>())!["ledgerId"]!.GetValue<string>();
+        var otherLedger = (await ledger.ReadCreatedLedgerAsync()).LedgerId.ToString("D");
         using var person = await f.Client.PostBusinessAsync($"/ledgers/{otherLedger}/people", new { requestId = Guid.NewGuid(), name = "別人物" });
         var otherPerson = (await person.Content.ReadFromJsonAsync<JsonObject>())!["people"]![0]!["personId"]!.GetValue<string>();
         using var payment = await f.Client.PostBusinessAsync($"/ledgers/{otherLedger}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = otherPerson, name = "別支払方法" });

@@ -19,6 +19,12 @@ public partial class App
             .All(name => (typeof(LedgerCreatePage).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)
                 ?? throw new InvalidOperationException("作成Pageの操作通知がありません。")).GetValue(page) is null);
 
+    private async Task StartLedgerAdditionFromListAsync(FrameworkElement root)
+    {
+        await InvokeAsync(() => Find<Button>(root, "AddLedgerButton"));
+        await Wait(() => CreationScreen(root) is { IsLoaded: true });
+    }
+
     private async Task OpenLedgerAdditionAsync(FrameworkElement root)
     {
         await InvokeAsync(() => Find<Button>(root, "LedgerSelector"));
@@ -45,14 +51,15 @@ public partial class App
         {
             var root = await OpenSyntheticWindow(fixture);
             await StartSyntheticAsync();
+            await StartLedgerAdditionFromListAsync(root);
             var page = CreationScreen(root) ?? throw new InvalidOperationException("作成Pageがありません。");
             var name = Find<TextBox>(root, "NewLedgerName");
             var create = Find<Button>(root, "CreateLedgerButton");
             var refresh = Find<Button>(root, "RefreshLedgersButton");
             var logout = Find<Button>(root, "CreatePageLogoutButton");
             Check(!CreationDetached(page) && VisibleAncestors(Find<TextBlock>(root, "NoLedgersNotice")) &&
-                VisibleAncestors(refresh) && VisibleAncestors(logout) && Find<Button>(root, "CancelLedgerCreation").Visibility == Visibility.Collapsed,
-                "所属0件の同じPageは招待案内・更新・ログアウトを表示しキャンセルを出さない");
+                VisibleAncestors(refresh) && VisibleAncestors(logout) && Find<Button>(root, "CancelLedgerCreation").Visibility == Visibility.Visible,
+                "所属0件の追加Pageは案内・更新・ログアウトを表示し、空の一覧へ戻れる");
             await CheckCreationPresentation(root, page, name, create, refresh);
             await PasteSavedInput(name, "  保持する\r\n家計簿  ", "  保持する家計簿  ");
             await ActivateReceiptInputWindowAsync();
@@ -65,10 +72,12 @@ public partial class App
             await PressReceiptKey(0x09);
             await Wait(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), create));
             await PressReceiptKey(0x09);
+            await Wait(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), Find<Button>(root, "CancelLedgerCreation")));
+            await PressReceiptKey(0x09);
             await Wait(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), refresh));
             await PressReceiptKey(0x09);
             await Wait(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), logout));
-            Check(fixture.Requests.Count == 3, "所属0件のTab順は名前・作成・更新・ログアウトで、移動だけでは通信しない");
+            Check(fixture.Requests.Count == 3, "所属0件のTab順は名前・作成・キャンセル・更新・ログアウトで、移動だけでは通信しない");
             fixture.FailCreation = true;
             await InvokeAsync(() => create);
             await Wait(() => fixture.Creations.Count == 1 && Equals(TransferRuntime("busy"), false));
@@ -115,15 +124,17 @@ public partial class App
             fixture.FailCreation = false;
             var before = fixture.Requests.Count;
             await InvokeAsync(() => create);
-            await Wait(() => Visible(root, "HomePage") && Equals(TransferRuntime("busy"), false));
+            await Wait(() => Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
             Check(fixture.Creations.Count == 2 && fixture.Creations[0] == fixture.Creations[1] && CreationDetached(page) && CreationScreen(root) is null &&
-                !fixture.Requests.Skip(before).Any(path => path == "/ledgers/open-last" || path.EndsWith("/open", StringComparison.Ordinal)),
-                "更新と失敗を挟んだ同名作成再試行もrequestIdを保持し、成功応答から直接ホームへ進みPageを解放する");
+                fixture.Requests.Skip(before).SequenceEqual(new[] { "/ledgers" }) &&
+                Find<ListView>(root, "LedgerChoices").SelectedItem is null && TransferRuntime("currentLedger") is null,
+                "作成再試行はrequestIdを保持し、成功応答から未選択の一覧へ戻りPageを解放する");
         }
         using (var fixture = new SyntheticConnection(saved: true))
         {
             var root = await OpenSyntheticWindow(fixture);
             await StartSyntheticAsync();
+            await StartLedgerAdditionFromListAsync(root);
             var name = Find<TextBox>(root, "NewLedgerName");
             name.Text = "結果未確認の家計簿";
             fixture.CreationStoreUnavailable = true;
@@ -164,6 +175,7 @@ public partial class App
         {
             var root = await OpenSyntheticWindow(fixture);
             await StartSyntheticAsync();
+            await StartLedgerAdditionFromListAsync(root);
             var page = CreationScreen(root);
             var name = Find<TextBox>(root, "NewLedgerName");
             name.Text = "送信前の家計簿名";
@@ -183,6 +195,7 @@ public partial class App
         {
             var root = await OpenSyntheticWindow(fixture);
             await StartSyntheticAsync();
+            await StartLedgerAdditionFromListAsync(root);
             var name = Find<TextBox>(root, "NewLedgerName");
             name.Text = "未確認の作成要求";
             var before = fixture.Requests.Count;
@@ -213,6 +226,7 @@ public partial class App
             using var fixture = new SyntheticConnection(saved: true);
             var root = await OpenSyntheticWindow(fixture);
             await StartSyntheticAsync();
+            await StartLedgerAdditionFromListAsync(root);
             var page = CreationScreen(root);
             var name = Find<TextBox>(root, "NewLedgerName");
             name.Text = "終了済みの作成要求";
@@ -256,7 +270,7 @@ public partial class App
                     fixture.CreationFailure = null;
                     next.Text = "終了済みの作成要求";
                     await InvokeAsync(() => Find<Button>(root, "CreateLedgerButton"));
-                    await Wait(() => Visible(root, "HomePage") && Equals(TransferRuntime("busy"), false));
+                    await Wait(() => Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
                     using var sent = JsonDocument.Parse(fixture.Creations.Last());
                     Check(fixture.Creations.Count == attempts + 1 && sent.RootElement.GetProperty("requestId").GetGuid() != oldId,
                         "明示的な新規作成の送信時だけ新しい要求IDを生成する");
@@ -288,22 +302,24 @@ public partial class App
             using var fixture = new SyntheticConnection(saved: true);
             var root = await OpenSyntheticWindow(fixture);
             await StartSyntheticAsync();
+            await StartLedgerAdditionFromListAsync(root);
             var page = CreationScreen(root) ?? throw new InvalidOperationException("作成Pageがありません。");
             Find<TextBox>(root, "NewLedgerName").Text = "更新前の入力";
             fixture.ChoiceCount = count;
             fixture.HasPreviousLedger = previous;
             var reads = fixture.Requests.Count;
             await InvokeAsync(() => Find<Button>(root, "RefreshLedgersButton"));
-            await Wait(() => Visible(root, previous ? "HomePage" : "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
+            await Wait(() => Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
             Check(CreationScreen(root) is null && CreationDetached(page) &&
-                !fixture.Requests.Skip(reads).Any(path => path.EndsWith("/open", StringComparison.Ordinal)) &&
-                fixture.Requests.Skip(reads).Count(path => path == "/ledgers") == (previous ? 0 : 1),
-                $"更新後の所属{count}件・有効な最終家計簿{previous}は既存Workspaceで遷移し、不要な開く要求を追加しない");
+                Find<ListView>(root, "LedgerChoices").Items.Count == count &&
+                fixture.Requests.Skip(reads).SequenceEqual(new[] { "/ledgers" }),
+                $"更新後の所属{count}件・最終家計簿{previous}でも一覧GETだけで未選択の一覧へ戻る");
         }
         using (var fixture = new SyntheticConnection(saved: true))
         {
             var root = await OpenSyntheticWindow(fixture);
             await StartSyntheticAsync();
+            await StartLedgerAdditionFromListAsync(root);
             var page = CreationScreen(root) ?? throw new InvalidOperationException("作成Pageがありません。");
             await InvokeAsync(() => Find<Button>(root, "CreatePageLogoutButton"));
             await Wait(() => Visible(root, "LoginPage") && Equals(TransferRuntime("busy"), false));
@@ -353,19 +369,24 @@ public partial class App
             name.Text = "追加の家計簿";
             await ActivateReceiptInputWindowAsync();
             await FocusTransferControl(name);
+            var before = fixture.Requests.Count;
             await PressReceiptKey(0x0D, 0x11);
-            await Wait(() => Visible(root, "HomePage") && Equals(TransferRuntime("busy"), false));
+            await Wait(() => Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
             using var oldRequest = JsonDocument.Parse(fixture.Creations[0]);
             using var newRequest = JsonDocument.Parse(fixture.Creations[1]);
             Check(fixture.Creations.Count == 2 && CreationDetached(fresh) &&
+                Equals(TransferRuntime("currentLedger"), ledger) && Find<ListView>(root, "LedgerChoices").Items.Count == 2 &&
+                Find<ListView>(root, "LedgerChoices").SelectedItem is null &&
+                fixture.Requests.Skip(before).SequenceEqual(new[] { "/ledgers" }) &&
                 oldRequest.RootElement.GetProperty("requestId").GetGuid() != newRequest.RootElement.GetProperty("requestId").GetGuid(),
-                "追加Pageでも既存Ctrl+Enterは新しい要求IDで作成を1回だけ通知する");
+                "Ctrl+Enterは新しい要求IDで作成し、開いている家計簿を維持して一覧だけを置き換える");
         }
         foreach (var closing in new[] { false, true })
         {
             using var fixture = new SyntheticConnection(saved: true) { IgnoreConnectionCancellation = true };
             var root = await OpenSyntheticWindow(fixture);
             await StartSyntheticAsync();
+            await StartLedgerAdditionFromListAsync(root);
             var current = window ?? throw new InvalidOperationException("Windowがありません。");
             var page = CreationScreen(root) ?? throw new InvalidOperationException("作成Pageがありません。");
             var host = Find<ContentControl>(root, "LedgerPageHost");
@@ -373,6 +394,7 @@ public partial class App
             var reads = fixture.Requests.Count;
             await InvokeAsync(() => Find<Button>(root, "RefreshLedgersButton"));
             await Wait(() => fixture.Requests.Count == reads + 1);
+            Check(Equals(TransferRuntime("busy"), true), "遅延した一覧GETの応答前に画面を離れる");
             using var next = new SyntheticConnection();
             if (closing)
                 await OpenSyntheticWindow(next);

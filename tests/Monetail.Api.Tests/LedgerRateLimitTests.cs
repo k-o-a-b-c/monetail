@@ -27,9 +27,12 @@ public class LedgerRateLimitTests
         Assert.Equal(HttpStatusCode.TooManyRequests, blocked.StatusCode);
         Assert.InRange(blocked.Headers.RetryAfter!.Delta!.Value.TotalSeconds, 0, 60);
         Assert.Empty(await blocked.Content.ReadAsByteArrayAsync());
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
         using var readable = await client.GetAsync("/ledgers");
         Assert.Equal(HttpStatusCode.OK, readable.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+        var membership = (await readable.Content.ReadFromJsonAsync<LedgerListResponse>())!;
+        Assert.Empty(membership.Ledgers);
+        Assert.NotEqual(Guid.Empty, membership.OrderRevision);
 
         // 同じ送信元IPでも、別のアカウントの作成枠は消費されない。
         using var other = await LoginAsync(app, account: await app.AddAccountAsync());
@@ -48,8 +51,7 @@ public class LedgerRateLimitTests
         Assert.Equal(2L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions"));
         using var created = await CreateAsync(first, "家計簿");
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-        var ledger = (await created.Content.ReadFromJsonAsync<LedgerResponse>())!;
-        var before = app.Database.Snapshot(app.Database.Tables());
+        var ledger = await created.ReadCreatedLedgerAsync();
         for (var index = 0; index < 120; index++)
         {
             var client = index % 2 == 0 ? first : second;
@@ -61,6 +63,7 @@ public class LedgerRateLimitTests
             using var read = index % 4 < 2 ? await client.GetAsync(path) : await client.PostAsync(path, null);
             Assert.Equal(HttpStatusCode.OK, read.StatusCode);
         }
+        var before = app.Database.Snapshot(app.Database.Tables());
         using var blockedList = await first.GetAsync("/ledgers");
         using var blockedDetail = await second.GetAsync($"/ledgers/{ledger.LedgerId}");
         Assert.Equal(HttpStatusCode.TooManyRequests, blockedList.StatusCode);

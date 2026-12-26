@@ -3,7 +3,7 @@
     "Monetail.Api.Tests.AuthenticationCommandTests",
     "Monetail.Api.Tests.CategoryApiTests",
     "Monetail.Api.Tests.CategoryTaxSchemaTests",
-    "Monetail.Api.Tests.LedgerNavigationTests",
+    "Monetail.Api.Tests.LedgerAccountStateTests",
     "Monetail.Api.Tests.PasskeyNamingFlowTests",
     "Monetail.Api.Tests.PasskeyNamingTests",
     "Monetail.Api.Tests.PasskeyReauthenticationTests",

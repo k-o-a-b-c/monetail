@@ -3,8 +3,8 @@ using Monetail.Windows.Client.Transport;
 
 namespace Monetail.Windows.Client.Ledgers;
 
-/// <summary>起動時の家計簿または一覧・作成画面への行き先を保持する。</summary>
-public sealed record LedgerDestination(LedgerInfo? Opened, IReadOnlyList<LedgerInfo> Choices);
+/// <summary>起動時に開いた家計簿、または取得した所属一覧を保持する。</summary>
+public sealed record LedgerDestination(LedgerInfo? Opened, LedgerList? List);
 
 /// <summary>通信失敗時の再送でも同じ要求IDと名前を使う作成操作。</summary>
 public sealed record LedgerCreationDraft

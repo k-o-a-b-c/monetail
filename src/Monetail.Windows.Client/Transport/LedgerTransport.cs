@@ -9,6 +9,7 @@ namespace Monetail.Windows.Client.Transport;
 
 /// <summary>家計簿の表示に必要な、サーバーで検証された情報を保持する。</summary>
 public sealed record LedgerInfo(Guid LedgerId, string Name, LedgerRole Role, Guid Revision, Guid? MyPersonId);
+public sealed record LedgerList(IReadOnlyList<LedgerInfo> Ledgers, Guid OrderRevision);
 
 /// <summary>通信自体は成立した家計簿操作の拒否を表す。サーバー本文は表示しない。</summary>
 public sealed class LedgerRequestException(HttpStatusCode statusCode) : DefiniteApiResponseException("家計簿の操作を完了できませんでした。")
@@ -27,25 +28,18 @@ public sealed partial class MonetailApiClient
         if (previous is not null)
         {
             Masters.Activate(generation, previous, token);
-            return new(previous, []);
+            return new(previous, null);
         }
 
         return new(null, await ListLedgersAsync(token));
     }
 
-    public Task<LedgerInfo[]> ListLedgersAsync(CancellationToken token = default) =>
+    public Task<LedgerList> ListLedgersAsync(CancellationToken token = default) =>
         Session.ExecuteAuthenticatedAsync(async (accessToken, cancellation) =>
         {
-            var bytes = await SendAsync(HttpMethod.Get, "ledgers", accessToken, cancellation, acceptsNotFound: false);
-            try
-            {
-                using var document = JsonDocument.Parse(bytes, LedgerJson);
-                if (document.RootElement.ValueKind != JsonValueKind.Array) throw new ApiConnectionException();
-                var ledgers = document.RootElement.EnumerateArray().Select(ReadLedger).ToArray();
-                if (ledgers.Select(row => row.LedgerId).Distinct().Count() != ledgers.Length) throw new ApiConnectionException();
-                return ledgers;
-            }
-            catch (JsonException) { throw new ApiConnectionException(); }
+            var bytes = await SendAsync(HttpMethod.Get, "ledgers", accessToken, cancellation, acceptsNotFound: false, acceptsZstd: true,
+                successStatus: HttpStatusCode.OK);
+            return ReadLedgerList(bytes);
         }, token);
 
     private async Task<LedgerInfo?> OpenLastLedgerAsync(string accessToken, CancellationToken token)
@@ -55,19 +49,50 @@ public sealed partial class MonetailApiClient
         return ledger.ValueKind == JsonValueKind.Null ? null : ReadLedger(ledger);
     }
 
-    public async Task<LedgerInfo> CreateLedgerAsync(LedgerCreationDraft draft, bool replay = false, CancellationToken token = default)
-    {
-        var generation = Masters.Capture();
-        var ledger = await Session.ExecuteAuthenticatedAsync(async (accessToken, cancellation) =>
+    public Task<LedgerList> CreateLedgerAsync(LedgerCreationDraft draft, bool replay = false, CancellationToken token = default) =>
+        Session.ExecuteAuthenticatedAsync(async (accessToken, cancellation) =>
         {
-            using var document = Parse(await SendAsync(HttpMethod.Post, "ledgers", accessToken, cancellation,
+            Guid? createdId = null;
+            var bytes = await SendAsync(HttpMethod.Post, "ledgers", accessToken, cancellation,
                 JsonContent.Create(new { name = draft.Name }),
+                validateSuccess: response =>
+                {
+                    if (response.StatusCode == HttpStatusCode.Created)
+                        createdId = ReadCreatedLedgerId(response);
+                    else if (response.StatusCode != HttpStatusCode.OK)
+                        throw new ApiConnectionException();
+                },
                 idempotencyKey: draft.RequestId,
-                acceptsNotFound: replay), LedgerJson);
-            return ReadLedger(document.RootElement);
+                acceptsNotFound: replay,
+                acceptsZstd: true);
+            var list = ReadLedgerList(bytes);
+            if (list.Ledgers.Count == 0 || createdId is Guid id && !list.Ledgers.Any(row => row.LedgerId == id))
+                throw new ApiConnectionException();
+            return list;
         }, token);
-        Masters.Activate(generation, ledger, token);
-        return ledger;
+
+    private Guid ReadCreatedLedgerId(HttpResponseMessage response)
+    {
+        const string prefix = "/ledgers/";
+        var path = ReadCreatedResourcePath(response);
+        if (!path.StartsWith(prefix, StringComparison.Ordinal) || path.Length != prefix.Length + 36 ||
+            !Guid.TryParseExact(path.AsSpan(prefix.Length), "D", out var id) || id == Guid.Empty)
+            throw new ApiConnectionException();
+        return id;
+    }
+
+    private static LedgerList ReadLedgerList(byte[] bytes)
+    {
+        using var document = Parse(bytes, LedgerJson);
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("ledgers", out var items) ||
+            items.ValueKind != JsonValueKind.Array)
+            throw new ApiConnectionException();
+        var revision = ReadUuidProperty(root, "orderRevision");
+        var ledgers = items.EnumerateArray().Select(ReadLedger).ToArray();
+        if (ledgers.Select(row => row.LedgerId).Distinct().Count() != ledgers.Length)
+            throw new ApiConnectionException();
+        return new(ledgers, revision);
     }
 
     public Task<LedgerInfo> GetLedgerAsync(Guid ledgerId, CancellationToken token = default) =>

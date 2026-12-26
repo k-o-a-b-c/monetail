@@ -103,10 +103,14 @@ public partial class App
         {
             var root = await OpenSyntheticWindow(fixture);
             await StartSyntheticAsync();
+            Check(Visible(root, "LedgerChoicePage") && CreationScreen(root) is null && CurrentAuthentication is null &&
+                Find<ContentControl>(root, "AuthenticationHost").Content is null,
+                "所属0件でも認証後は未選択の一覧へ進み、認証フローと作成Pageを保持しない");
+            await StartLedgerAdditionFromListAsync(root);
             Check(CreationScreen(root) is not null && CurrentAuthentication is null &&
                 Find<ContentControl>(root, "AuthenticationHost").Content is null &&
                 Find<ContentControl>(root, "LedgerPageHost").Content is Frame,
-                "所属0件の家計簿作成は認証後の専用ホストへ引き渡し、認証フローを保持しない");
+                "明示した家計簿作成は専用ホストへ引き渡し、認証フローを保持しない");
         }
     }
 

@@ -80,8 +80,13 @@ public sealed partial class MainWindow
             case WorkspaceScreen.LedgerChoicePage:
                 WorkspaceHost.Navigate(typeof(LedgerChoiceView));
                 var choices = (LedgerChoiceView)WorkspaceHost.Content;
-                choices.Ledgers = ledgerChoices;
+                choices.Ledgers = ledgerList?.Ledgers ?? [];
+                choices.HasOpenLedger = currentLedger is not null;
                 choices.OpenRequested += OpenSelectedLedger;
+                choices.AddRequested += AddFromLedgerList;
+                choices.RefreshRequested += RefreshLedgerList;
+                choices.LogoutRequested += LogoutFromLedgerList;
+                choices.ReturnRequested += ReturnFromLedgerList;
                 break;
         }
     }
@@ -102,7 +107,13 @@ public sealed partial class MainWindow
             settings.Release();
         }
         if (WorkspaceHost.Content is LedgerChoiceView choices)
+        {
             choices.OpenRequested -= OpenSelectedLedger;
+            choices.AddRequested -= AddFromLedgerList;
+            choices.RefreshRequested -= RefreshLedgerList;
+            choices.LogoutRequested -= LogoutFromLedgerList;
+            choices.ReturnRequested -= ReturnFromLedgerList;
+        }
         ReceiptPage?.Release();
         TransferPage?.Release();
         WorkspaceHost.Content = null;

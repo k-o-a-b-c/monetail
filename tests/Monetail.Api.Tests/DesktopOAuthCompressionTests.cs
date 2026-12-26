@@ -173,7 +173,7 @@ public partial class DesktopOAuthTests
         using var native = Native(fixture.App);
         await IssueAsync(fixture.App, fixture.Client, native);
         const string noEncoding = "*;q=0";
-        fixture.App.Database.Execute("DELETE FROM ledger_navigation");
+        fixture.App.Database.Execute("DELETE FROM ledger_account_state");
         var input = new { name = "同じ要求" };
         var key = Guid.NewGuid();
         var people = $"/ledgers/{fixture.Ledger}/people";
@@ -183,14 +183,14 @@ public partial class DesktopOAuthTests
         using var newLedger = await SendBodyCodingAsync(native, HttpMethod.Post, "/ledgers", noEncoding,
             JsonContent.Create(new { name = "追加" }), Guid.NewGuid());
         Assert.Equal(HttpStatusCode.Created, newLedger.StatusCode);
-        var createdId = (await newLedger.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("ledgerId").GetString();
+        var createdId = (await newLedger.ReadCreatedLedgerAsync()).LedgerId.ToString("D");
         using var open = await SendBodyCodingAsync(native, HttpMethod.Post, $"/ledgers/{fixture.Ledger}/open", noEncoding);
         Assert.Equal(HttpStatusCode.OK, open.StatusCode);
         Assert.Equal(DbUuid(fixture.Ledger), fixture.App.Database.Scalar(
-            $"SELECT last_opened_ledger_id FROM ledger_navigation WHERE auth_user_id='{fixture.App.UserId}'"));
+            $"SELECT last_opened_ledger_id FROM ledger_account_state WHERE auth_user_id='{fixture.App.UserId}'"));
         using var list = await SendBodyCodingAsync(native, HttpMethod.Get, "/ledgers", noEncoding);
         Assert.Equal(HttpStatusCode.OK, list.StatusCode);
-        Assert.Contains((await list.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray(),
+        Assert.Contains((await list.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("ledgers").EnumerateArray(),
             row => row.GetProperty("ledgerId").GetString() == createdId);
 
         var after = fixture.Snapshot();
@@ -345,7 +345,9 @@ public partial class DesktopOAuthTests
         Assert.Equal(JsonValueKind.Null, (await bodyless.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("ledger").ValueKind);
         using var bodylessGet = await SendBodyCodingAsync(native, HttpMethod.Get, "/ledgers", "identity", JsonContent.Create(new { }));
         Assert.Equal(HttpStatusCode.OK, bodylessGet.StatusCode);
-        Assert.Empty((await bodylessGet.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray());
+        var bodylessList = await bodylessGet.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Empty(bodylessList.GetProperty("ledgers").EnumerateArray());
+        Assert.NotEqual(Guid.Empty, bodylessList.GetProperty("orderRevision").GetGuid());
         using var encodedGet = await SendBodyCodingAsync(native, HttpMethod.Get, "/ledgers", "*;q=0", EncodedContent(content));
         await AssertEmptyStatusAsync(encodedGet, 415);
         AssertRequestFormats(encodedGet, "identity");
@@ -385,7 +387,7 @@ public partial class DesktopOAuthTests
         AssertRequestFormats(token, "identity");
 
         using var created = await native.PostBusinessAsync("/ledgers", new { name = "招待", requestId = Guid.NewGuid() });
-        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("ledgerId").GetString();
+        var id = (await created.ReadCreatedLedgerAsync()).LedgerId.ToString("D");
         var inviteRoute = $"/ledgers/{id}/invitations";
         var invite = new { };
         var inviteKey = Guid.NewGuid();
@@ -443,8 +445,7 @@ public partial class DesktopOAuthTests
         await IssueAsync(app, browser, native);
         using var created = await native.PostBusinessAsync("/ledgers", new { name = "権限確認", requestId = Guid.NewGuid() });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-        var ledger = await created.Content.ReadFromJsonAsync<JsonElement>();
-        var id = ledger.GetProperty("ledgerId").GetString();
+        var id = (await created.ReadCreatedLedgerAsync()).LedgerId.ToString("D");
         app.Database.Execute($"UPDATE ledger_members SET role='Viewer' WHERE ledger_id='{DbUuid(id)}'");
 
         var missing = Guid.NewGuid();

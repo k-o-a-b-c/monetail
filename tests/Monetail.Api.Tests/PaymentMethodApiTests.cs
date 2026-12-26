@@ -199,7 +199,7 @@ public sealed partial class PaymentMethodApiTests
         MasterConflictAssertions.AssertBody(duplicate, "duplicate_name");
         Assert.Equal(before, f.Snapshot());
         await f.Call("POST",new {requestId=Guid.NewGuid(),ownerPersonId=f.Other,name="A"},201);
-        var otherLedger=(await Send(f.Client,"POST","/ledgers",new {requestId=Guid.NewGuid(),name="別"},201)).GetProperty("ledgerId").GetString();
+        var otherLedger=await f.Client.CreateLedgerIdAsync("別");
         var outsider=(await Send(f.Client,"POST",$"/ledgers/{otherLedger}/people",new {requestId=Guid.NewGuid(),name="他人"},201)).GetProperty("people")[0].GetProperty("personId").GetString();
         await f.Call("POST",new {requestId=Guid.NewGuid(),ownerPersonId=outsider,name="不可"},400);
     }
@@ -407,7 +407,7 @@ public sealed partial class PaymentMethodApiTests
         public static async Task<Fixture> Create()
         {
             var f=new Fixture{App=await LoginTestApp.CreateAsync()};f.Client=f.App.Client();await f.App.LoginAsync(f.Client);await LoginTestApp.CsrfAsync(f.Client);
-            f.Ledger=(await Send(f.Client,"POST","/ledgers",new {requestId=Guid.NewGuid(),name="家計簿"},201)).GetProperty("ledgerId").GetString()!;
+            f.Ledger=await f.Client.CreateLedgerIdAsync("家計簿");
             f.Owner=(await Send(f.Client,"POST",$"/ledgers/{f.Ledger}/people",new {requestId=Guid.NewGuid(),name="父"},201)).GetProperty("people")[0].GetProperty("personId").GetString()!;
             f.Other=(await Send(f.Client,"POST",$"/ledgers/{f.Ledger}/people",new {requestId=Guid.NewGuid(),name="母"},201)).GetProperty("people")[1].GetProperty("personId").GetString()!;
             return f;

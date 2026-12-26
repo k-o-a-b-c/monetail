@@ -117,7 +117,7 @@ public sealed partial class TransferCreateApiTests
         else if (kind == "ledger")
         {
             using var created = await f.Client.PostBusinessAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }); Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-            var other = (await created.Content.ReadFromJsonAsync<JsonObject>())!["ledgerId"]!.GetValue<string>(); before = f.Snapshot();
+            var other = (await created.ReadCreatedLedgerAsync()).LedgerId.ToString("D"); before = f.Snapshot();
             using var response = await f.Client.PostBusinessAsync($"/ledgers/{D(other)}/transfers", input); Assert.Equal((HttpStatusCode)422, response.StatusCode);
             Assert.Equal(BusinessRequest.ConflictType, (await response.Content.ReadFromJsonAsync<JsonObject>())!["type"]!.GetValue<string>());
         }
@@ -133,7 +133,7 @@ public sealed partial class TransferCreateApiTests
     public async Task TransferCreateDifferentActorCannotReuseSuccessRecord()
     {
         await using var f = await RecordApiFixture.Create(); var input = TransferInput(f); await CreateTransfer(f, input); var account = await f.App.AddAccountAsync();
-        f.App.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id,role,joined_at_utc,revision) VALUES('{DbUuid(f.Ledger)}','{account.UserId}','Admin','2026-11-10','{DbUuid(Guid.NewGuid())}')");
+        f.App.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id, display_order,role,joined_at_utc,revision) VALUES('{DbUuid(f.Ledger)}','{account.UserId}', 0,'Admin','2026-11-10','{DbUuid(Guid.NewGuid())}')");
         using var client = f.App.Client(); var options = await f.App.BeginAsync(client); using var login = await f.App.VerifyAsync(client, f.App.AssertionFor(options, account.UserId, account.CredentialId)); Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
         await LoginTestApp.CsrfAsync(client); var before = f.Snapshot();
         Assert.Equal(BusinessRequest.ConflictType, (await TransferCreateError(f, input, 422, client))["type"]!.GetValue<string>()); Assert.Equal(before, f.Snapshot());

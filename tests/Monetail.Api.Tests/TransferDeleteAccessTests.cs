@@ -30,7 +30,7 @@ public sealed partial class TransferDeleteApiTests
         if (mode == "ledger")
         {
             using var created = await f.Client.PostBusinessAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }); Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-            var other = (await created.Content.ReadFromJsonAsync<JsonObject>())!["ledgerId"]!.GetValue<string>(); path = $"/ledgers/{D(other)}/transfers/{path.Split('/').Last()}";
+            var other = (await created.ReadCreatedLedgerAsync()).LedgerId.ToString("D"); path = $"/ledgers/{D(other)}/transfers/{path.Split('/').Last()}";
         }
         if (mode == "member") f.App.Database.Execute("DELETE FROM ledger_members"); var before = f.Snapshot();
         var error = await TransferDeleteError(f, path, input, 404); NotFoundAssertions.AssertBody(error); Assert.Null(error["latest"]); Assert.Equal(before, f.Snapshot());

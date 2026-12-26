@@ -35,7 +35,7 @@ attestationのCBORは命名処理で再解析しない。
 
 ## HTTP圧縮の実現方針
 
-外部契約は[HTTP本文の圧縮](../specs/api/common/http.md#http本文の圧縮)を正本とする。DEC-394のHTTP圧縮は共通HTTP境界で扱う。.NET 11のASP.NET Core標準の[要求圧縮解除](https://learn.microsoft.com/ja-jp/aspnet/core/fundamentals/middleware/request-decompression?view=aspnetcore-11.0)・[応答圧縮](https://learn.microsoft.com/ja-jp/aspnet/core/performance/response-compression?view=aspnetcore-11.0)を使用し、zstdのみを有効にする。圧縮形式の制限・適用範囲・展開上限・必要なエラー変換を通信境界で扱う。Clientは.NET標準のZstandard圧縮・HTTP展開機能を利用し、圧縮レベルはAPI・Clientともに`CompressionLevel.Fastest`とする。追加の外部ライブラリ・機能別圧縮処理・独自圧縮プロトコルは設けない。HTTPS圧縮の安全性は対象を限定して確保する。圧縮は有効なBearerで秘密の招待情報を含まない業務APIに限定する。要求の受信・展開はそれぞれサイズを制限し、応答はストリーム出力する。応答圧縮の形式選択は標準ミドルウェアに委ね、Accept-Encodingに起因する独自の応答可否チェックを業務トランザクションに組み込まない（確定方針・未対応差分は[HTTP実装台帳](../specs/api/implementation/http.md)）。業務サービスはヘッダーを参照しない。Windows Clientの圧縮対応は後続工程とする。
+外部契約は[HTTP本文の圧縮](../specs/api/common/http.md#http本文の圧縮)を正本とする。DEC-394のHTTP圧縮は共通HTTP境界で扱う。.NET 11のASP.NET Core標準の[要求圧縮解除](https://learn.microsoft.com/ja-jp/aspnet/core/fundamentals/middleware/request-decompression?view=aspnetcore-11.0)・[応答圧縮](https://learn.microsoft.com/ja-jp/aspnet/core/performance/response-compression?view=aspnetcore-11.0)を使用し、zstdのみを有効にする。圧縮形式の制限・適用範囲・展開上限・必要なエラー変換を通信境界で扱う。Clientは.NET標準のZstandard圧縮・HTTP展開機能を利用し、圧縮レベルはAPI・Clientともに`CompressionLevel.Fastest`とする。追加の外部ライブラリ・機能別圧縮処理・独自圧縮プロトコルは設けない。HTTPS圧縮の安全性は対象を限定して確保する。圧縮は有効なBearerで秘密の招待情報を含まない業務APIに限定する。要求の受信・展開はそれぞれサイズを制限し、応答はストリーム出力する。応答圧縮の形式選択は標準ミドルウェアに委ね、Accept-Encodingに起因する独自の応答可否チェックを業務トランザクションに組み込まない（確定方針・未対応差分は[HTTP実装台帳](../specs/api/implementation/http.md)）。業務サービスはヘッダーを参照しない。Windows Clientは家計簿一覧GET・作成POSTで応答圧縮に対応済み。他の対象APIと要求圧縮は[HTTP実装台帳](../specs/api/implementation/http.md#clientの通信制限dec-398)を参照。
 
 ## APIの責務と依存
 

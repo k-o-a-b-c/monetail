@@ -13,7 +13,7 @@ public sealed partial class TransferCreateApiTests
     public async Task TransferCreateRejectsOtherLedgerPaymentsWithoutLeakingExistence(string field)
     {
         await using var f = await RecordApiFixture.Create(); using var created = await f.Client.PostBusinessAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" });
-        var ledger = (await created.Content.ReadFromJsonAsync<JsonObject>())!["ledgerId"]!.GetValue<string>();
+        var ledger = (await created.ReadCreatedLedgerAsync()).LedgerId.ToString("D");
         using var person = await f.Client.PostBusinessAsync($"/ledgers/{D(ledger)}/people", new { requestId = Guid.NewGuid(), name = "別人物" });
         var owner = (await person.Content.ReadFromJsonAsync<JsonObject>())!["people"]![0]!["personId"]!.GetValue<string>();
         using var payment = await f.Client.PostBusinessAsync($"/ledgers/{D(ledger)}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = D(owner), name = "別口座" });

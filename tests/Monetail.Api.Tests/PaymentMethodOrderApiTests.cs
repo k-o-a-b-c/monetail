@@ -92,7 +92,7 @@ public sealed partial class PaymentMethodApiTests
         var foreign = Guid.NewGuid().ToString("D");
         if (kind == "otherLedger")
         {
-            var ledger = (await Send(f.Client, "POST", "/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }, 201)).GetProperty("ledgerId").GetString();
+            var ledger = await f.Client.CreateLedgerIdAsync("別家計簿");
             var people = await Send(f.Client, "POST", $"/ledgers/{ledger}/people", new { requestId = Guid.NewGuid(), name = "別人物" }, 201);
             var person = people.GetProperty("people")[0].GetProperty("personId").GetString();
             var created = await Send(f.Client, "POST", $"/ledgers/{ledger}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = person, name = "別方法" }, 201);
@@ -117,7 +117,7 @@ public sealed partial class PaymentMethodApiTests
         await using var f = await Fixture.Create(); var owner = Guid.NewGuid().ToString();
         if (foreign)
         {
-            var ledger = (await Send(f.Client, "POST", "/ledgers", new { requestId = Guid.NewGuid(), name = "別" }, 201)).GetProperty("ledgerId").GetString();
+            var ledger = await f.Client.CreateLedgerIdAsync("別");
             owner = (await Send(f.Client, "POST", $"/ledgers/{ledger}/people", new { requestId = Guid.NewGuid(), name = "別人" }, 201)).GetProperty("people")[0].GetProperty("personId").GetString()!;
         }
         var before = f.Snapshot(); await Order(f, [], Guid.NewGuid().ToString(), 404, owner); Assert.Equal(before, f.Snapshot());
