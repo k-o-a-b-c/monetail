@@ -4,7 +4,7 @@
 
 ## 家計簿・人物・参加者・招待
 
-- [家計簿DB](../features/ledgers.md)・[参加者DB](../features/members.md)：現行LedgerModelでは `ledger_navigation.last_opened_ledger_id` が必須で、`order_revision` と `ledger_members.display_order` の明示マッピングがない。確定済みのNULL許容、管理行の必要時初期化、参加0件時の保持、順位値、一覧順序版の原子的な更新、家計簿削除時の最終選択NULL化を実装する。既存LedgerNavigationTestsの作成時選択更新等の期待値を確定APIに整合させる。APIの差分と検証条件は[家計簿API実装台帳](../../api/implementation/ledger-management.md#家計簿apiの未対応差分)を参照する。
+- [家計簿DB](../features/ledgers.md)・[参加者DB](../features/members.md)：`ledger_account_state` の最終選択NULL許容、順序版の必要時初期化と保持、`ledger_members.display_order`、参加の追加・除外に伴う順序版の原子的更新を実装済み。並び順変更と家計簿削除時の最終選択NULL化は[API実装台帳](../../api/implementation/ledger-management.md#家計簿apiの未対応差分)に従い後続で実装する。
 - [人物DB](../features/persons.md)：現行LedgerModelの人物表には表示順の非負CHECKがなく、その構成を維持する。C#の採番時に上限を確認し、上限時の書込拒否・ロールバックを検証する。[API実装台帳](../../api/implementation/masters.md)を参照する。人物・参加者の複合FK、一意性、NULL許容、参照中削除制限と版の独立性を維持する。
 - 家計簿・参加者の未対応差分は上記のとおり。家計簿招待は[ハッシュの保存形式](#ハッシュの保存形式)に対応。
 
