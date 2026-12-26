@@ -10,10 +10,7 @@ namespace Monetail.Windows.Client.Transport;
 
 public sealed record CategoryInfo(Guid CategoryId, string Name, IncomeExpenseKind IncomeExpense, string TaxCategoryCode,
     DateOnly? ValidFrom, DateOnly? ValidTo, Guid Revision);
-public sealed record CategoriesOrderInfo(CategoryInfo[] Categories, Guid OrderRevision)
-{
-    public CategoriesInfo ApplyTo(CategoriesInfo current) => current with { Categories = Categories, OrderRevision = OrderRevision };
-}
+public sealed record CategoriesOrderInfo(CategoryInfo[] Categories, Guid OrderRevision);
 public sealed record CategoriesInfo(CategoryInfo[] Categories, Guid OrderRevision, LedgerRole CurrentRole);
 
 public sealed class CategoryRequestException(HttpStatusCode status, string? code, string? field,
@@ -77,11 +74,7 @@ public sealed partial class MonetailApiClient
                 throw new CategoryInputException("categoryIds", "科目のIDを重複なく指定してください。");
             using var json = await SendCategoryAsync(HttpMethod.Put, $"{CategoryPath(ledgerId)}/order", access, new { revision, categoryIds = ids }, cancellation);
             return ReadCategories(json.RootElement);
-        }, Masters.UpdateCategories, token, (generation, ledger, error) =>
-        {
-            if (error is CategoryRequestException { Code: "revision_conflict", LatestOrder: { } latest })
-                Masters.UpdateCategoriesOrder(generation, ledger, latest);
-        }, write: true);
+        }, Masters.UpdateCategories, token, write: true);
     }
     private static void CheckCategoryRow(CategoryInfo row)
     {

@@ -44,15 +44,11 @@ public partial class App
             await WaitPersonEditorReady(root);
             server.ConflictNextSave = true;
             await InvokeAsync(() => Find<Button>(root, "SavePersonButton"));
-            await Wait(() => Find<Border>(root, "PersonConflict").Visibility == Visibility.Visible);
-            Check(!Find<Button>(root, "SavePersonButton").IsEnabled &&
-                Find<TextBlock>(root, "LatestPersonName").Text == "母・最新" &&
-                Find<TextBlock>(root, "LatestPersonFrom").Text == "2020/01/01" &&
-                Find<TextBlock>(root, "LatestPersonTo").Text == "2030/12/31" && server.Reads == 2,
-                "削除の競合も全最新項目を追加GETなしで表示し、古い版では再削除しない");
+            await Wait(() => Find<InfoBar>(root, "PersonConflict").IsOpen);
+            Check(!Find<Button>(root, "SavePersonButton").IsEnabled && server.Reads == 2, "削除競合は再取得せず、古い版での削除を禁止");
             var oldBody = server.Writes[^1].Body;
-            await InvokeAsync(() => Find<Button>(root, "UseLatestPersonButton"));
-            await Settle();
+            await InvokeAsync(() => All(Find<ContentDialog>(root, "PersonDialog")).OfType<Button>().Single(b => Equals(b.Content, "入力を破棄して再読込")));
+            await Wait(() => server.Reads == 3 && Find<Button>(root, "SavePersonButton").IsEnabled);
             Check(Find<TextBlock>(root, "PersonDeleteNotice").Text.Contains("母・最新") &&
                 Find<Button>(root, "SavePersonButton").IsEnabled && server.Writes.Count == 2,
                 "明示的な切り替えで削除確認を最新の人物名へ更新し、自動削除しない");
@@ -70,7 +66,7 @@ public partial class App
             using var sent = JsonDocument.Parse(server.Writes[^1].Body);
             Check(server.Writes[^1].Method == HttpMethod.Delete &&
                 sent.RootElement.GetProperty("revision").GetGuid() != previous.RootElement.GetProperty("revision").GetGuid() &&
-                list.Items.Count == 1 && server.Reads == 2,
+                list.Items.Count == 1 && server.Reads == 3,
                 "確認した新しい版で削除し、成功応答だけから一覧を更新");
         }
 

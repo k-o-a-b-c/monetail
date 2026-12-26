@@ -79,11 +79,12 @@ public sealed partial class PersonEditorDialog : ContentDialog
         return saved;
     }
 
-    private void UseLatestPerson(object sender, RoutedEventArgs args)
+    private async void UseLatestPerson(object sender, RoutedEventArgs args)
     {
-        ViewModel.AdoptLatestCommand.Execute(null);
-        if (!ViewModel.IsDeleting)
-            PersonName.Focus(FocusState.Programmatic);
+        await ViewModel.ReloadConflictCommand.ExecuteAsync(null);
+        if (suspended || ViewModel.Context.IsDisposed) return;
+        if (!ViewModel.HasEditor) Hide();
+        else if (!ViewModel.HasRowConflict && !ViewModel.IsDeleting) PersonName.Focus(FocusState.Programmatic);
     }
 
     // 401のPrimaryButton deferral中にShowAsyncの完了を待たない。

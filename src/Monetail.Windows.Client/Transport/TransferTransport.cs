@@ -31,12 +31,19 @@ public sealed partial class MonetailApiClient
             return new TransferListInfo(page.Transfers.Select(row => row with { Memo = CheckTransfer(row.Name, row.FromPaymentMethodId, row.ToPaymentMethodId, row.Amount, row.Memo) }).ToArray(), page.NextCursor);
         }, token);
     public Task<TransferInfo> GetTransferAsync(Guid ledgerId, Guid transferId, CancellationToken token = default) =>
-        Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
-        {
-            TransferQueries.Id(transferId, "transferId");
-            var row = await SendTransferAsync<TransferInfo>($"{TransferPath(ledgerId)}/transfers/{transferId:D}", access, cancellation, stream: true);
-            return ValidateTransfer(row, transferId);
-        }, token);
+        Session.ExecuteAuthenticatedAsync((access, cancellation) => ReadTransferDetailAsync(ledgerId, transferId, access, cancellation), token);
+
+    // 競合後の明示再読込では、対象不在・拒否に対する既存の権限確認も適用する。
+    public Task<TransferInfo> ReloadTransferAsync(Guid ledgerId, Guid transferId, CancellationToken token = default) =>
+        ExecuteMasterAsync(ledgerId, (access, cancellation) => ReadTransferDetailAsync(ledgerId, transferId, access, cancellation), null, token);
+
+    private async Task<TransferInfo> ReadTransferDetailAsync(Guid ledgerId, Guid transferId, string access, CancellationToken cancellation)
+    {
+        TransferQueries.Id(transferId, "transferId");
+        var row = await SendTransferAsync<TransferInfo>($"{TransferPath(ledgerId)}/transfers/{transferId:D}", access, cancellation, stream: true);
+        return ValidateTransfer(row, transferId);
+    }
+
     public Task<TransferSuggestionsInfo> GetTransferSuggestionsAsync(Guid ledgerId, TransferSuggestionQuery query, CancellationToken token = default) =>
         Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
         {

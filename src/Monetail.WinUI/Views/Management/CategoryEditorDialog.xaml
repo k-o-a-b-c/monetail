@@ -23,23 +23,11 @@
                 <TextBlock x:Name="CategoryPeriodError" Visibility="{x:Bind Error(ViewModel.PeriodError), Mode=OneWay, FallbackValue=Collapsed}" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite" Text="{x:Bind ViewModel.PeriodError, Mode=OneWay}"/>
                 <TextBlock Text="空欄は期間の制限なし" Style="{StaticResource Description}"/>
             </StackPanel>
-            <Border x:Name="CategoryConflict" Visibility="{x:Bind Show(ViewModel.HasLatest), Mode=OneWay}" Padding="16" CornerRadius="8" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1">
-                <StackPanel Spacing="8">
-                    <TextBlock Text="ほかの操作で変更されています。最新の保存内容" TextWrapping="Wrap" FontWeight="SemiBold"/>
-                    <TextBlock Text="科目名" Style="{StaticResource Description}"/>
-                    <TextBlock x:Name="LatestCategoryName" TextWrapping="Wrap" Text="{x:Bind ViewModel.LatestName, Mode=OneWay}"/>
-                    <TextBlock Text="収支区分" Style="{StaticResource Description}"/>
-                    <TextBlock x:Name="LatestCategoryIncome" Text="{x:Bind ViewModel.LatestIncome, Mode=OneWay}"/>
-                    <TextBlock Text="初期税区分" Style="{StaticResource Description}"/>
-                    <TextBlock x:Name="LatestCategoryTax" Text="{x:Bind ViewModel.LatestTax, Mode=OneWay}"/>
-                    <TextBlock Text="有効開始日" Style="{StaticResource Description}"/>
-                    <TextBlock x:Name="LatestCategoryFrom" Text="{x:Bind ViewModel.LatestFrom, Mode=OneWay}"/>
-                    <TextBlock Text="有効終了日" Style="{StaticResource Description}"/>
-                    <TextBlock x:Name="LatestCategoryTo" Text="{x:Bind ViewModel.LatestTo, Mode=OneWay}"/>
-                    <TextBlock Text="切り替えると、未保存の入力や削除対象の確認内容を最新内容に置き換えます。" TextWrapping="Wrap"/>
-                    <Button Content="最新内容に切り替える" Click="UseLatestCategory" AutomationProperties.AutomationId="UseLatestCategoryButton"/>
-                </StackPanel>
-            </Border>
+            <InfoBar x:Name="CategoryConflict" IsOpen="{x:Bind ViewModel.HasRowConflict, Mode=OneWay}" IsClosable="False" Severity="Warning" Message="ほかの操作で変更されています。再読込すると、編集中の入力や削除の確認内容を最新の内容に置き換えます。">
+                <InfoBar.ActionButton>
+                    <Button x:Name="UseLatestCategoryButton" Content="入力を破棄して再読込" Click="UseLatestCategory" AutomationProperties.AutomationId="UseLatestCategoryButton"/>
+                </InfoBar.ActionButton>
+            </InfoBar>
             <TextBlock x:Name="CategorySaveError" Visibility="{x:Bind Error(ViewModel.SaveError), Mode=OneWay, FallbackValue=Collapsed}" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite" Text="{x:Bind ViewModel.SaveError, Mode=OneWay}"/>
         </StackPanel>
     </ScrollViewer>

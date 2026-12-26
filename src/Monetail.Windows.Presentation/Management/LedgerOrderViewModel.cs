@@ -12,6 +12,7 @@ public sealed partial class LedgerOrderViewModel : ObservableObject
 {
     private const string UnknownMessage = "保存結果を確認できませんでした。同じ並び順で再試行できます。";
     private readonly LedgerChoiceState memberships;
+    private const string ConflictMessage = "ほかの操作で変更されています。未保存の並び順を保持しています。再読込すると入力を破棄します。";
     private LedgerList original;
     private Guid[]? pendingIds;
     private bool capacityExceeded;
@@ -23,6 +24,11 @@ public sealed partial class LedgerOrderViewModel : ObservableObject
         this.memberships = memberships;
         Baseline = original = initial;
         Rows = new(initial.Ledgers);
+        if (memberships.IsOrderRejected(initial.OrderRevision))
+        {
+            IsConflicted = true;
+            Notice = ConflictMessage;
+        }
     }
 
     // 一覧への復帰先。再認証時は最新一覧に更新するが、編集中の元版・比較基準は更新しない。
@@ -44,8 +50,11 @@ public sealed partial class LedgerOrderViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasNotice))]
     public partial string? Notice { get; private set; }
 
+    [ObservableProperty]
+    public partial bool IsConflicted { get; private set; }
+
     public bool HasNotice => Notice is not null;
-    public bool CanSave => memberships.CanStartOrder && !IsSaving && !capacityExceeded;
+    public bool CanSave => memberships.CanStartOrder && !IsSaving && !capacityExceeded && !IsConflicted;
     public string SaveLabel => IsResultUnknown ? "再試行" : "保存";
     public bool HasOrderChanges => !Rows.Select(row => row.LedgerId).SequenceEqual(original.Ledgers.Select(row => row.LedgerId));
 
@@ -110,11 +119,15 @@ public sealed partial class LedgerOrderViewModel : ObservableObject
             Notice = null;
             return saved;
         }
-        catch (LedgerOrderConflictException error)
+        catch (LedgerOrderConflictException)
         {
             token.ThrowIfCancellationRequested();
-            Accept(error.Latest);
-            Notice = "ほかの操作で変更されています。最新の並び順を読み込みました。";
+            pendingIds = null;
+            memberships.RejectOrder(original.OrderRevision);
+            IsConflicted = true;
+            Notice = IsResultUnknown ? $"前回の保存結果は未確認です。{ConflictMessage}" : ConflictMessage;
+            IsResultUnknown = false;
+            throw; // 所属喪失を確定した場合だけShellが編集を終了し、通常一覧へ戻す。
         }
         catch (LedgerRequestException error)
         {
@@ -169,9 +182,28 @@ public sealed partial class LedgerOrderViewModel : ObservableObject
         ReplaceRows(latest.Ledgers, null);
     }
 
+    public void ReloadVerified(LedgerList latest)
+    {
+        if (!IsConflicted)
+            return;
+        if (memberships.IsOrderRejected(latest.OrderRevision))
+        {
+            ReloadFailed();
+            return;
+        }
+        IsConflicted = false;
+        Accept(latest);
+        Notice = null;
+        RefreshAvailability();
+    }
+
+    public void ReloadFailed() => Notice = "再読込できませんでした。元の並び順を保持しています。";
+
     // 呼出側で同じ本人・接続先と所属一覧を確認した場合だけ呼ぶ。
     public void Resume(LedgerList latest)
     {
+        if (IsConflicted)
+            return;
         Baseline = latest;
         var byId = latest.Ledgers.ToDictionary(row => row.LedgerId);
         var selectedId = Selected?.LedgerId;

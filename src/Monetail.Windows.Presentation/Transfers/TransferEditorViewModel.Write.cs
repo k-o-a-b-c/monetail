@@ -8,7 +8,7 @@ using Monetail.Windows.Client.Transport;
 namespace Monetail.Windows.Presentation.Transfers;
 
 public sealed record TransferWriteCompletion(TransferWriteRequest Request, TransferSnapshot? Snapshot, Guid? SavedId);
-public readonly record struct TransferWriteResult(TransferWriteCompletion? Completion = null, string? Field = null, bool OfferLatest = false, bool RefreshMasters = false);
+public readonly record struct TransferWriteResult(TransferWriteCompletion? Completion = null, string? Field = null, bool RefreshMasters = false);
 
 public sealed partial class TransferEditorViewModel
 {
@@ -110,11 +110,8 @@ public sealed partial class TransferEditorViewModel
                 error.Code == "revision_conflict" && error.LatestTransfer is { } latest)
             {
                 Editor.RegisterConflict(latest);
-                ShowNotice(wasUnknown
-                    ? "保存結果を確認できませんでした。入力を保持しました。編集を再開するには最新情報を読み込んでください。"
-                    : "他の端末で更新されています。入力を保持して読み取り専用にしました。編集を再開するには最新情報を読み込んでください。",
-                    TransferNoticeLevel.Warning);
-                return new(OfferLatest: true);
+                ShowConflictNotice(wasUnknown);
+                return default;
             }
             StopWriting();
             ShowNotice("要求を確認できません。入力を保持して書込を停止しました。");

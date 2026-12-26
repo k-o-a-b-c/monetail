@@ -11,6 +11,15 @@ public sealed class LedgerChoiceState
     private ListStatus status;
     private readonly HashSet<Guid> unverifiedTargets = [];
 
+    // 画面から離れても、同じ本人・接続先で否定済みの版を新しい編集に使わない。
+    private readonly HashSet<(Guid LedgerId, Guid Revision)> rejectedRows = [];
+    private readonly HashSet<Guid> rejectedOrders = [];
+
+    internal void RejectRow(LedgerInfo target) => rejectedRows.Add((target.LedgerId, target.Revision));
+    internal bool IsRejected(LedgerInfo target) => rejectedRows.Contains((target.LedgerId, target.Revision));
+    internal void RejectOrder(Guid revision) => rejectedOrders.Add(revision);
+    internal bool IsOrderRejected(Guid revision) => rejectedOrders.Contains(revision);
+
     public LedgerList? List { get; private set; }
     public bool CanStartOrder => status == ListStatus.Verified;
     public bool NeedsListRetry => status == ListStatus.Failed;
@@ -54,6 +63,8 @@ public sealed class LedgerChoiceState
 
     public void Clear()
     {
+        rejectedRows.Clear();
+        rejectedOrders.Clear();
         List = null;
         status = ListStatus.Unverified;
         unverifiedTargets.Clear();

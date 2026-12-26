@@ -86,7 +86,11 @@
                 <TextBlock Text="人物の並び順" Style="{ThemeResource TitleTextBlockStyle}"/>
                 <TextBlock Grid.Row="1" Text="全員で使う並び順を設定します。この画面では本人を先頭に移しません。" Style="{StaticResource Description}"/>
                 <TextBlock x:Name="PersonOrderRestoredNotice" Grid.Row="2" Visibility="{x:Bind Show(ViewModel.Restored), Mode=OneWay}" Text="未保存の並び順を復元しました。内容を確認してください。" Style="{StaticResource Description}"/>
-                <InfoBar x:Name="PersonOrderNotice" Grid.Row="3" Visibility="{x:Bind Error(ViewModel.OrderNotice), Mode=OneWay, FallbackValue=Collapsed}" IsOpen="{x:Bind HasError(ViewModel.OrderNotice), Mode=OneWay, FallbackValue=False}" IsClosable="True" Closed="CloseError" Message="{x:Bind ViewModel.OrderNotice, Mode=OneWay}" Severity="{x:Bind Severity(ViewModel.OrderNoticeInformational), Mode=OneWay}"/>
+                <InfoBar x:Name="PersonOrderNotice" Grid.Row="3" Visibility="{x:Bind Error(ViewModel.OrderNotice), Mode=OneWay, FallbackValue=Collapsed}" IsOpen="{x:Bind HasError(ViewModel.OrderNotice), Mode=OneWay, FallbackValue=False}" Closed="CloseError" Message="{x:Bind ViewModel.OrderNotice, Mode=OneWay}" Severity="{x:Bind Severity(ViewModel.OrderNoticeInformational), Mode=OneWay}" IsClosable="{x:Bind ViewModel.CanCloseOrderNotice, Mode=OneWay}">
+                    <InfoBar.ActionButton>
+                        <Button x:Name="ReloadPersonOrderButton" Content="入力を破棄して再読込" Visibility="{x:Bind Show(ViewModel.HasOrderConflict), Mode=OneWay}" Command="{x:Bind ViewModel.ReloadConflictCommand}" AutomationProperties.AutomationId="ReloadPersonOrderButton"/>
+                    </InfoBar.ActionButton>
+                </InfoBar>
                 <StackPanel Grid.Row="4" Orientation="Horizontal" Spacing="12">
                     <Button x:Name="MovePersonUpButton" Content="上へ" AutomationProperties.AutomationId="MovePersonUpButton" Command="{x:Bind ViewModel.MoveUpCommand, Mode=OneTime}"/>
                     <Button x:Name="MovePersonDownButton" Content="下へ" AutomationProperties.AutomationId="MovePersonDownButton" Command="{x:Bind ViewModel.MoveDownCommand, Mode=OneTime}"/>

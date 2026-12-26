@@ -62,21 +62,11 @@ public partial class App
             await InvokeAsync(() => Find<Button>(root, deleting ? "TransferDelete" : "TransferSave"));
             await WaitTransferDialog(root, deleting ? "振替の削除" : "更新の確認");
             await InvokeAsync(() => TransferDialogFooter(root, ContentDialogResult.Primary));
-            await WaitTransferDialog(root, "振替が更新されています");
-            var dialog = Find<ContentDialog>(root, "TransferConfirmationDialog");
-            Check(dialog.PrimaryButtonText == "最新を読み込む" && dialog.CloseButtonText == "編集画面に戻る" && dialog.SecondaryButtonText == "" && dialog.DefaultButton == ContentDialogButton.Close,
-                $"振替{(deleting ? "DELETE" : "PUT")}競合は指定の2択だけを表示し既定で編集へ戻る");
-            Check(editor.Revision == saved.Revision && editor.Draft.Amount == 2000 && editor.Draft.Memo == "未保存のメモ" && editor.Latest == latest && server.Reads.Count == reads,
-                "競合通知前に入力・旧版を保持し、応答latestを取得するためのGETを追加しない");
-            if (deleting)
-            {
-                await InvokeAsync(() => TransferDialogFooter(root, ContentDialogResult.Primary));
-                await WaitTransferDialog(root, "現在の入力を破棄しますか？");
-                Check(editor.Revision == saved.Revision && editor.Draft.Amount == 2000, "最新を選んだだけでは破棄・版更新せず確認を待つ");
-                await ConfirmTransfer(root, ContentDialogResult.None);
-            }
-            else await ConfirmTransfer(root, ContentDialogResult.None);
             await Wait(() => editor.IsReadOnly && Find<Button>(root, "TransferLoadLatest").IsEnabled);
+            Check(EditorDialog(root, "TransferConfirmationDialog") is null &&
+                Equals(Find<Button>(root, "TransferLoadLatest").Content, "入力を破棄して再読込") &&
+                editor.Revision == saved.Revision && editor.Draft.Amount == 2000 && editor.Draft.Memo == "未保存のメモ" && server.Reads.Count == reads,
+                $"振替{(deleting ? "DELETE" : "PUT")}競合は追加ダイアログ・GETなしで旧入力のまま再読込を提示する");
             Check(amount.IsReadOnly && amount.IsEnabled && memo.IsReadOnly && Find<TextBox>(root, "TransferNameReadOnly").IsReadOnly &&
                 Find<Button>(root, "TransferSave").Visibility == Visibility.Collapsed && Find<Button>(root, "TransferDelete").Visibility == Visibility.Collapsed && Find<Button>(root, "TransferReuse").Visibility == Visibility.Collapsed,
                 "競合解消前はコピー可能な読み取り専用とし、更新・削除・流用登録を非表示にする");
@@ -117,16 +107,23 @@ public partial class App
                 }
                 await PressReceiptKey(0x0D, 0x11); await Settle();
                 Check(server.Writes.Count == 1 && editor.Revision == saved.Revision, "競合中のCtrl+Enterは古い版で再保存しない");
-                await InvokeAsync(() => Find<Button>(root, "TransferLoadLatest")); await WaitTransferDialog(root, "現在の入力を破棄しますか？");
-                await ConfirmTransfer(root, ContentDialogResult.None);
-                Check(editor.IsReadOnly && editor.Draft.Amount == 2000 && editor.Latest == latest && server.Reads.Count == reads, "警告からの最新採用も取消時は未保存入力と取得済みlatestを保持");
+                server.DetailFailure = true;
+                await InvokeAsync(() => Find<Button>(root, "TransferLoadLatest"));
+                await Wait(() => server.Reads.Count == reads + 1 && Find<Button>(root, "TransferLoadLatest").IsEnabled);
+                Check(editor.IsReadOnly && editor.Draft.Amount == 2000 && editor.Revision == saved.Revision &&
+                    server.Writes.Count == 1 && EditorDialog(root, "TransferConfirmationDialog") is null,
+                    "明示GET失敗では旧入力と版を保持し再読込を再試行できる");
+                server.DetailFailure = false;
+                reads++;
             }
-            await InvokeAsync(() => Find<Button>(root, "TransferLoadLatest")); await WaitTransferDialog(root, "現在の入力を破棄しますか？");
-            await ConfirmTransfer(root, ContentDialogResult.Primary);
+            // 競合応答後に別の更新を受けた内容だけを通常GETで取得する。
+            latest = latest with { Revision = Guid.NewGuid(), Name = "再読込時の最新振替" };
+            server.Rows[saved.TransferId] = latest;
+            await InvokeAsync(() => Find<Button>(root, "TransferLoadLatest"));
             await Wait(() => !editor.IsReadOnly && editor.Revision == latest.Revision);
             var snapshot = new TransferSnapshot(latest.TransactionAt, latest.Name, latest.FromPaymentMethodId, latest.ToPaymentMethodId, latest.Amount, latest.Memo);
-            Check(editor.PrepareSave(TransferSaveKind.Update).Snapshot == snapshot && !editor.HasUnsavedChanges && editor.Latest is null && server.Reads.Count == reads && server.Writes.Count == 1,
-                "確認後だけAdoptLatestで最新8項目を編集基準へ採用し、GET・保存・未保存変更を発生させない");
+            Check(editor.PrepareSave(TransferSaveKind.Update).Snapshot == snapshot && !editor.HasUnsavedChanges && server.Reads.Count == reads + 1 && server.Writes.Count == 1 && EditorDialog(root, "TransferConfirmationDialog") is null,
+                "明示GETだけで最新8項目を編集基準へ採用し、保存・未保存変更を発生させない");
             Check(Find<AutoSuggestBox>(root, "TransferName").Text == latest.Name && amount.Text == "3210" && memo.Text == latest.Memo &&
                 Find<DateInputBox>(root, "TransferDate").Text == latest.TransactionAt.ToString("yyyy/MM/dd", System.Globalization.CultureInfo.InvariantCulture) &&
                 !Find<InfoBar>(root, "TransferEditorNotice").IsOpen && Find<Button>(root, "TransferLoadLatest").Visibility == Visibility.Collapsed && Find<Button>(root, "TransferSave").IsEnabled,
@@ -144,6 +141,33 @@ public partial class App
         }
         using (var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true })
         {
+            var masters = new PaymentServer();
+            var server = new TransferInputServer(masters);
+            var saved = server.Add();
+            fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People()));
+            fixture.UsePaymentPermissions(masters);
+            fixture.PaymentsHandler = masters.HandleAsync;
+            fixture.TransfersHandler = server.HandleAsync;
+            var root = await OpenSyntheticWindow(fixture);
+            await StartSyntheticAsync();
+            await window!.OpenTransferEditorAsync(saved.TransferId);
+            Find<TextBox>(root, "TransferAmount").Text = "2000";
+            await Wait(() => TransferEditing?.Draft.Amount == 2000);
+            server.Rows[saved.TransferId] = saved with { Revision = Guid.NewGuid() };
+            await InvokeAsync(() => Find<Button>(root, "TransferDelete"));
+            await ConfirmTransfer(root, ContentDialogResult.Primary);
+            await Wait(() => Find<Button>(root, "TransferLoadLatest").IsEnabled);
+            server.Rows.Remove(saved.TransferId);
+            var reads = server.Reads.Count;
+            await InvokeAsync(() => Find<Button>(root, "TransferLoadLatest"));
+            await Wait(() => TransferEditing is null && server.Reads.Count >= reads + 2);
+            Check(server.Writes.Count == 1 && server.Reads.Skip(reads).First().AbsolutePath.EndsWith($"/transfers/{saved.TransferId:D}") &&
+                server.Reads.Skip(reads).Last().AbsolutePath.EndsWith("/transfers") &&
+                Visible(root, "TransferRegisterPlaceholder") && EditorDialog(root, "TransferConfirmationDialog") is null,
+                "再読込時に対象の不在が確定した場合は追加同意・再削除や新規化なしで正規一覧に戻る");
+        }
+        using (var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true })
+        {
             var masters = new PaymentServer(); var server = new TransferInputServer(masters) { WriteError = HttpStatusCode.UnprocessableEntity, WriteErrorCode = "request_conflict" }; var saved = server.Add();
             fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People())); fixture.UsePaymentPermissions(masters); fixture.PaymentsHandler = masters.HandleAsync; fixture.TransfersHandler = server.HandleAsync;
             var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync();
@@ -151,7 +175,7 @@ public partial class App
             await FocusTransferControl(Find<TextBox>(root, "TransferAmount")); Find<TextBox>(root, "TransferAmount").Text = "2000";
             await Wait(() => TransferEditing?.Draft.Amount == 2000);
             await InvokeAsync(() => Find<Button>(root, "TransferSave")); await ConfirmTransfer(root, ContentDialogResult.Primary);
-            Check(TransferEditing is { Latest: null } && Find<TextBox>(root, "TransferAmount").IsReadOnly && Find<TextBox>(root, "TransferAmount").Text == "2000" &&
+            Check(TransferEditing is { ReadOnlyReason: TransferReadOnlyReason.None } && Find<TextBox>(root, "TransferAmount").IsReadOnly && Find<TextBox>(root, "TransferAmount").Text == "2000" &&
                 Find<Button>(root, "TransferLoadLatest").Visibility == Visibility.Collapsed && Find<Button>(root, "TransferWriteRetry").Visibility == Visibility.Collapsed,
                 "request_conflictは版競合や結果不明と混同せず最新採用・同一要求再送を提示しない");
             await InvokeAsync(() => Find<Button>(root, "TransferBack")); await ConfirmTransfer(root, ContentDialogResult.Primary); await Wait(() => TransferEditing is null);

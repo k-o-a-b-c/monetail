@@ -19,7 +19,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
 
     private readonly HashSet<Guid> missing = [];
     public PaymentMethodInfo? Editing { get; private set; }
-    public PaymentMethodInfo? Latest { get; private set; }
+    private readonly MasterRevisionConflicts conflicts = new();
     public PaymentMethodCreationDraft? Creation { get; private set; }
     public Guid OrderRevision { get; private set; }
     private Guid[] originalOrder = [];
@@ -85,7 +85,6 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     public Guid? ChosenOwner => Editing?.OwnerPersonId ?? (creationUncertain ? Creation?.OwnerPersonId : SelectedOwner?.Person.PersonId);
     public bool ChooseOwner => Editing is null && IsAdmin && !RecoveryReadOnly;
     public string OwnerName => OwnerLabel(ChosenOwner ?? Guid.Empty);
-    public string LatestOwner => OwnerLabel(Latest?.OwnerPersonId ?? Guid.Empty);
     public string OrderOwnerName => OwnerLabel(OrderOwner);
     public Guid OrderOwner { get; private set; }
 
@@ -97,7 +96,12 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
 
     public bool HasEditor => Operation != ManagementEditorOperation.None;
     public bool IsDeleting => Operation == ManagementEditorOperation.Delete;
-    public bool HasLatest => Latest is not null;
+    public bool HasRowConflict => Editing is { } row && conflicts.RowBlocked(row.PaymentMethodId, row.Revision);
+    public bool HasOrderConflict => IsOrdering && conflicts.OrderBlocked(OrderOwner, OrderRevision);
+    public bool CanCloseOrderNotice => !HasOrderConflict;
+    private bool CanWriteConflictTarget => LedgerWriteRules.CanWriteForPaymentOwner(
+        Context.Permissions?.CurrentRole, Context.Permissions?.MyPersonId, Editing?.OwnerPersonId ?? OrderOwner);
+    private bool CanReloadConflict() => (HasRowConflict || HasOrderConflict) && (Context.CanOperate || Context.CanRetryPermissionCheck);
     public bool CanRestoreAuthentication => IsOrdering || HasEditor && !IsDeleting;
     public bool IsEmpty => Groups.Count == 0;
 
@@ -106,14 +110,11 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     public string PrimaryText => editorDenied ? "" : Context.Permissions is null || creationUncertain ? "再試行" : IsDeleting ? "削除" : Editing is null ? "登録" : "保存";
     public string DeleteNotice => $"「{OwnerLabel(Editing?.OwnerPersonId ?? Guid.Empty)}」の「{Editing?.Name}」を削除しますか。参照がある支払方法は削除できません。";
 
-    public string LatestName => Latest?.Name ?? "";
-    public string LatestFrom => DateTimeInput.FormatDate(Latest?.ValidFrom);
-    public string LatestTo => DateTimeInput.FormatDate(Latest?.ValidTo);
     private bool creationUncertain;
     private bool CanReplayCreation => Creation is not null && ManagementContext.CanReplayCreation(Context.Permissions, Creation.OwnerPersonId);
-    public bool RecoveryReadOnly => Context.Permissions is null || creationUncertain || editorDenied;
+    public bool RecoveryReadOnly => Context.Permissions is null || creationUncertain || editorDenied || HasRowConflict;
     public bool CanSubmit => CanSave || Context.CanRetryPermissionCheck;
-    public bool CanSave => Context.CanOperate && HasEditor && !editorDenied && Latest is null && (creationUncertain ? CanReplayCreation : CanWriteEditor);
+    public bool CanSave => Context.CanOperate && HasEditor && !editorDenied && !HasRowConflict && (creationUncertain ? CanReplayCreation : CanWriteEditor);
 
     private bool CanWriteEditor => Editing is { } row
         ? IsDeleting ? CanDelete(row) : CanEdit(row)
@@ -124,7 +125,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     private bool CanEditSelected() => Context.CanOperate && !HasEditor && !IsOrdering && Selected is { } row && CanEdit(row.Payment);
     private bool CanDeleteSelected() => Context.CanOperate && !HasEditor && !IsOrdering && Selected is { } row && CanDelete(row.Payment);
     private bool CanOrder(Guid owner) => Context.CanOperate && !HasEditor && !IsOrdering && CanManageOwner(owner);
-    private bool CanSaveOrder() => Context.CanOperate && IsOrdering && !orderDenied && CanManageOwner(OrderOwner);
+    private bool CanSaveOrder() => Context.CanOperate && IsOrdering && !orderDenied && !HasOrderConflict && CanManageOwner(OrderOwner);
     private bool CanMoveUp() => CanSaveOrder() && SelectedOrder is not null && OrderRows.IndexOf(SelectedOrder) > 0;
     private bool CanMoveDown() => CanSaveOrder() && SelectedOrder is not null && OrderRows.IndexOf(SelectedOrder) < OrderRows.Count - 1;
     partial void OnIncludeInactiveChanged(bool value) => RenderRows();
@@ -165,35 +166,41 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         ShowError(null, ManagementContext.LostCreationReplayPermission);
     }
 
-    public Task LoadAsync(CancellationToken token) => Context.ReadAsync(async () =>
+    public Task LoadAsync(CancellationToken token) => ReadListAsync(token, () => true, null, message => ListError = message);
+
+    private Task ReadListAsync(CancellationToken token, Func<bool> current, Action? loaded, Action<string> failed) => Context.ReadAsync(async () =>
     {
+        if (!current()) return;
         try
         {
             var (people, result) = await Context.Api.RefreshTransferMastersAsync(Context.LedgerId, token);
-            if (!token.IsCancellationRequested && !Context.IsDisposed)
+            if (!token.IsCancellationRequested && !Context.IsDisposed && current())
             {
                 People = people;
                 Apply(result);
+                loaded?.Invoke();
             }
         }
         catch (PeopleRequestException error)
         {
             token.ThrowIfCancellationRequested();
             var failure = new PaymentMethodRequestException(error.StatusCode, error.Code, error.Field);
-            ApplyFailure(failure);
+            if (current() && loaded is null)
+                ApplyFailure(failure);
             throw failure;
         }
         catch (PaymentMethodRequestException error)
         {
             token.ThrowIfCancellationRequested();
-            ApplyFailure(error);
+            if (current() && loaded is null)
+                ApplyFailure(error);
             throw;
         }
     }, token, message =>
     {
-        if (!token.IsCancellationRequested)
-            ListError = message;
+        if (current()) failed(message);
     });
+
     public void Apply(PaymentMethodsInfo info)
     {
         if (Context.IsDisposed)
@@ -239,8 +246,14 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     private Task DeleteAsync() => OpenAsync(Selected!.Payment, true);
     private async Task OpenAsync(PaymentMethodInfo? person, bool deletion)
     {
+        InitializeEditor(person, deletion);
+        await (EditorRequested?.Invoke() ?? Task.CompletedTask);
+    }
+
+    private void InitializeEditor(PaymentMethodInfo? person, bool deletion)
+    {
         Editing = person;
-        Latest = null;
+        conflicts.ChangeTarget();
         Creation = null;
         creationUncertain = false;
         editorDenied = false;
@@ -253,7 +266,6 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         Restored = false;
         ClearErrors();
         NotifyState();
-        await (EditorRequested?.Invoke() ?? Task.CompletedTask);
     }
 
     public async Task<bool> SaveEditorAsync(DateOnly? from, DateOnly? to)
@@ -279,17 +291,20 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         }
 
         var saved = false;
+        var current = conflicts.CaptureTarget(Context);
         await Context.RunEditorSaveAsync(async () =>
         {
             try
             {
                 var result = IsDeleting ? await Context.Api.DeletePaymentMethodAsync(Context.LedgerId, Editing!, Context.Token) : Editing is null ? await Context.Api.CreatePaymentMethodAsync(Context.LedgerId, Creation!, Context.Token) : await Context.Api.UpdatePaymentMethodAsync(Context.LedgerId, Editing, new(input!.Name, new(input.ValidFrom), new(input.ValidTo)), Context.Token);
+                if (!current()) return;
                 Apply(result);
                 saved = !Context.IsDisposed;
                 creationUncertain = false;
             }
             catch (PaymentMethodRequestException error)
             {
+                if (!current()) return;
                 if (!creationUncertain)
                     Creation = null;
                 if (Context.Permissions is null)
@@ -337,9 +352,8 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
 
     private void HandleFailure(PaymentMethodRequestException error)
     {
-        var row = error.LatestPaymentMethod;
-        if (error.Code == "revision_conflict" && row is { } latest)
-            Latest = latest;
+        if (error.Code == "revision_conflict" && error.LatestPaymentMethod is not null && Editing is { } rejected)
+            conflicts.RejectRow(rejected.PaymentMethodId, rejected.Revision);
         else
         {
             ApplyFailure(error);
@@ -368,25 +382,71 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         NotifyState();
     }
 
-    [RelayCommand]
-    private void AdoptLatest()
+    [RelayCommand(CanExecute = nameof(CanReloadConflict))]
+    private Task ReloadConflictAsync()
     {
-        if (!Context.CanOperate || Latest is not { } latest)
-            return;
-        Editing = latest;
-        Name = latest.Name;
-        FromText = DateTimeInput.FormatDate(latest.ValidFrom);
-        ToText = DateTimeInput.FormatDate(latest.ValidTo);
-        Latest = null;
-        ClearErrors();
-        NotifyState();
+        if (!CanReloadConflict()) return Task.CompletedTask;
+        var token = Context.Token;
+        var current = conflicts.CaptureTarget(Context);
+        var rejected = Editing;
+        var deletion = IsDeleting;
+        void Failed(string message)
+        {
+            if (rejected is not null) ShowError(null, message);
+            else
+            {
+                OrderNoticeInformational = false;
+                OrderNotice = message;
+            }
+        }
+        return ReadListAsync(token, current, () =>
+        {
+            if (!CanWriteConflictTarget)
+            {
+                Failed("現在の権限ではこの操作を続けられません。入力を保持しています。");
+                return;
+            }
+            if (rejected is not null)
+            {
+                var row = Info!.PaymentMethods.SingleOrDefault(item => item.PaymentMethodId == rejected.PaymentMethodId);
+                if (row is null)
+                {
+                    CloseEditor();
+                    ListError = "対象の支払方法は一覧にありません。";
+                }
+                else if (row.OwnerPersonId != rejected.OwnerPersonId || row.Revision == rejected.Revision)
+                    Failed(MasterRevisionConflicts.Stale);
+                else
+                {
+                    InitializeEditor(row, deletion);
+                    ReevaluatePermissions();
+                    NotifyState();
+                }
+            }
+            else
+            {
+                var group = Info!.OwnerOrderRevisions.SingleOrDefault(row => row.OwnerPersonId == OrderOwner);
+                if (group is null)
+                {
+                    FinishOrder();
+                    ListError = "並び順の対象の所有者は一覧にありません。";
+                }
+                else if (group.OrderRevision == OrderRevision)
+                    Failed(MasterRevisionConflicts.Stale);
+                else
+                    Order(OrderOwner);
+                ReevaluatePermissions();
+                NotifyState();
+            }
+        }, Failed);
     }
 
     public void CloseEditor()
     {
         Name = FromText = ToText = "";
         SelectedOwner = null;
-        Editing = Latest = null;
+        conflicts.ChangeTarget();
+        Editing = null;
         Creation = null;
         creationUncertain = false;
         Operation = ManagementEditorOperation.None;
@@ -397,7 +457,10 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
 
     public void ClearErrors() => InputError = null;
     public void ClearListError() => ListError = null;
-    public void ClearOrderNotice() => OrderNotice = null;
+    public void ClearOrderNotice()
+    {
+        if (!HasOrderConflict) OrderNotice = null;
+    }
     public void ShowError(string? field, string message) => InputError = new(field, message);
 
     [RelayCommand(CanExecute = nameof(CanOrder))]
@@ -405,9 +468,11 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     private void BeginOrder(Guid owner, Guid revision, IEnumerable<PaymentMethodInfo> people)
     {
         OrderOwner = owner;
+        conflicts.ChangeTarget();
         OrderRevision = revision;
         orderDenied = false;
-        OrderNotice = null;
+        OrderNoticeInformational = HasOrderConflict;
+        OrderNotice = HasOrderConflict ? MasterRevisionConflicts.Notice : null;
         Restored = false;
         OrderRows.Clear();
         foreach (var row in people)
@@ -443,29 +508,31 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
             return;
         var ids = OrderRows.Select(p => p.Payment.PaymentMethodId).ToArray();
         var revision = OrderRevision;
+        var current = conflicts.CaptureTarget(Context);
         OrderNotice = null;
         await Context.RunAsync(async () =>
         {
             try
             {
-                Apply(await Context.Api.SavePaymentMethodOrderAsync(Context.LedgerId, OrderOwner, revision, ids, Context.Token));
+                var result = await Context.Api.SavePaymentMethodOrderAsync(Context.LedgerId, OrderOwner, revision, ids, Context.Token);
+                if (!current()) return;
+                Apply(result);
                 FinishOrder();
             }
             catch (PaymentMethodRequestException error)
             {
+                if (!current()) return;
                 if (Context.Permissions is null)
                 {
                     OrderNoticeInformational = false;
                     OrderNotice = ManagementContext.PermissionCheckFailure;
                     return;
                 }
-                if (error.Code == "revision_conflict" && error.LatestOrder is { } latest && Info is not null)
+                if (error.Code == "revision_conflict" && error.LatestOrder is not null)
                 {
-                    Info = latest.ApplyTo(Info);
-                    RenderRows();
-                    BeginOrder(OrderOwner, latest.OrderRevision, latest.PaymentMethods);
+                    conflicts.RejectOrder(OrderOwner, revision);
                     OrderNoticeInformational = true;
-                    OrderNotice = "ほかの操作で変更されています。未保存の並び順を破棄し、最新の内容に切り替えました。";
+                    OrderNotice = MasterRevisionConflicts.Notice;
                 }
                 else
                 {
@@ -484,6 +551,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
             }
         }, message =>
         {
+            if (!current()) return;
             OrderNoticeInformational = false;
             OrderNotice = message;
         });
@@ -500,6 +568,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
 
     private void FinishOrder()
     {
+        conflicts.ChangeTarget();
         OrderRevision = Guid.Empty;
         originalOrder = [];
         OrderRows.Clear();
@@ -526,19 +595,22 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         Restored = true;
         if (IsOrdering)
         {
-            var selectedId = SelectedOrder?.Payment.PaymentMethodId;
-            var latest = (Info?.PaymentMethods ?? []).ToDictionary(p => p.PaymentMethodId);
-            for (var i = 0; i < OrderRows.Count; i++)
+            if (!HasOrderConflict)
             {
-                var previous = OrderRows[i].Payment;
-                OrderRows[i] = new(latest.GetValueOrDefault(previous.PaymentMethodId) ?? previous);
-            }
+                var selectedId = SelectedOrder?.Payment.PaymentMethodId;
+                var latest = (Info?.PaymentMethods ?? []).ToDictionary(p => p.PaymentMethodId);
+                for (var i = 0; i < OrderRows.Count; i++)
+                {
+                    var previous = OrderRows[i].Payment;
+                    OrderRows[i] = new(latest.GetValueOrDefault(previous.PaymentMethodId) ?? previous);
+                }
 
-            SelectedOrder = OrderRows.FirstOrDefault(row => row.Payment.PaymentMethodId == selectedId);
+                SelectedOrder = OrderRows.FirstOrDefault(row => row.Payment.PaymentMethodId == selectedId);
+            }
             ReevaluatePermissions();
             OrderNoticeInformational = true;
             OrderNotice = orderDenied ? "現在の権限では保存できません。未保存の並び順は残しています。"
-                : "未保存の並び順を復元しました。内容を確認してください。";
+                : HasOrderConflict ? MasterRevisionConflicts.Notice : "未保存の並び順を復元しました。内容を確認してください。";
         }
         else if (HasEditor)
         {
@@ -559,20 +631,16 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
             nameof(CanView),
             nameof(HasEditor),
             nameof(IsDeleting),
-            nameof(HasLatest),
+            nameof(HasRowConflict), nameof(HasOrderConflict), nameof(CanCloseOrderNotice),
             nameof(CanSave),
             nameof(CanSubmit),
             nameof(RecoveryReadOnly),
             nameof(Title),
             nameof(PrimaryText), nameof(CloseText),
             nameof(DeleteNotice),
-            nameof(LatestName),
             nameof(ChooseOwner),
             nameof(OwnerName),
-            nameof(LatestOwner),
             nameof(OrderOwnerName),
-            nameof(LatestFrom),
-            nameof(LatestTo),
             nameof(CanRestoreAuthentication)
         }
 
@@ -585,6 +653,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         MoveUpCommand.NotifyCanExecuteChanged();
         MoveDownCommand.NotifyCanExecuteChanged();
         SaveOrderCommand.NotifyCanExecuteChanged();
+        ReloadConflictCommand.NotifyCanExecuteChanged();
     }
 
     public void Dispose()

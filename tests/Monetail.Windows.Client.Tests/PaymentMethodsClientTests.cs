@@ -404,7 +404,7 @@ public sealed class PaymentMethodsClientTests
 
     [Theory]
     [InlineData("empty")] [InlineData("replacement")] [InlineData("foreign-id")]
-    public async Task OrderConflictOnlyChangesSelectedOwnersCachedRowsAndRevision(string kind)
+    public async Task OrderConflictValidatesOwnerIdsWithoutChangingTheCachedSnapshot(string kind)
     {
         var outside = Row with { OwnerPersonId = Other, PaymentMethodId = Guid.NewGuid(), Name = "別の所有者" };
         var secondOutside = outside with { PaymentMethodId = Guid.NewGuid(), Name = "同じ所有者の別の方法" };
@@ -427,12 +427,7 @@ public sealed class PaymentMethodsClientTests
         else
         {
             await Assert.ThrowsAsync<PaymentMethodRequestException>(() => Act(f, "order"));
-            var after = f.Api.CachedPayments(Ledger)!;
-            Assert.Equal(replacement, after.PaymentMethods.Where(row => row.OwnerPersonId == Owner));
-            Assert.Equal(new[] { outside, secondOutside }, after.PaymentMethods.Where(row => row.OwnerPersonId == Other));
-            Assert.Equal(revision, after.OwnerOrderRevisions.Single(row => row.OwnerPersonId == Owner).OrderRevision);
-            Assert.Equal(before.OwnerOrderRevisions.Where(row => row.OwnerPersonId != Owner), after.OwnerOrderRevisions.Where(row => row.OwnerPersonId != Owner));
-            Assert.Equal((before.CurrentRole, before.MyPersonId), (after.CurrentRole, after.MyPersonId));
+            Assert.Same(before, f.Api.CachedPayments(Ledger));
         }
         Assert.Equal(2, f.Paths.Count);
     }
@@ -446,7 +441,11 @@ public sealed class PaymentMethodsClientTests
         await f.Api.ListPaymentMethodsAsync(Ledger);
         var earlier = Act(f, "order");
         // 新しい所有者別応答の公開と古いPUTのcache反映の順を、認証の排他と独立に再現する。
-        f.Api.Masters.UpdatePaymentsOrder(f.Api.Masters.Capture(), Ledger, newer);
+        f.Api.Masters.UpdatePayments(f.Api.Masters.Capture(), Ledger, State with
+        {
+            PaymentMethods = newer.PaymentMethods,
+            OwnerOrderRevisions = [new(newer.OwnerPersonId, newer.OrderRevision)]
+        });
         var before = f.Api.CachedPayments(Ledger);
         pending.SetResult(RecordRevisionResponse.Row(new PaymentMethodOrderInfo(Owner, Guid.NewGuid(), [])));
         await Assert.ThrowsAsync<PaymentMethodRequestException>(() => earlier);

@@ -101,9 +101,9 @@
 | 機能 | View | Presentationの所有者 | 維持するClient契約 |
 | --- | --- | --- | --- |
 | 人物・共通順 | `PeoplePage`・`PersonEditorDialog` | `PeopleManagementViewModel` | 本人の名前とAdminの期間/削除/順序、行版と全体順序版、`PersonCreationDraft` |
-| 科目・共通順 | `CategoriesPage`・`CategoryEditorDialog` | `CategoriesManagementViewModel` | 収支/税区分/全期間、Admin操作、行競合の明示採用と順序409の最新切替、`CategoryCreationDraft` |
+| 科目・共通順 | `CategoriesPage`・`CategoryEditorDialog` | `CategoriesManagementViewModel` | 収支/税区分/全期間、Admin操作、行・順序競合時の入力保持と明示再読込、`CategoryCreationDraft` |
 | 支払方法・所有者別順 | `PaymentMethodsPage`・`PaymentEditorDialog` | `PaymentMethodsManagementViewModel` | 所有者固定、Admin/本人Editor、所有者別の全件順序と版、`PaymentMethodCreationDraft` |
-| 参加者・招待 | `ParticipantsPage`・`ParticipantEditorDialog`・`InvitationCancellationDialog` | `ParticipantsManagementViewModel` | 本人役割の固定、人物候補、明示的な最新採用、`LedgerInvitationDraft`と同じrequestIdによる再送 |
+| 参加者・招待 | `ParticipantsPage`・`ParticipantEditorDialog`・`InvitationCancellationDialog` | `ParticipantsManagementViewModel` | 本人役割の固定、人物候補、競合後の明示再読込と候補再生成、`LedgerInvitationDraft`と同じrequestIdによる再送 |
 
 一覧行・選択・フィルター・操作可否・通知/検証結果・Commandは各VM、フォーカス/IME・ダイアログの生成/deferral/表示/解放はViewに置く。対応人物の候補可否はVMの値を正本とし、Viewで標準ComboBoxItemのIsEnabledへ反映する。候補の作り直し中は選択イベントを外し、UI再生成で選択値を消さない。保存値・旧revision・作成要求は既存Client DTO/Draftの**同じ参照**を用い、業務編集モデルやHTTPエラー分類を複製しない。名前/期間/選択値の生入力はUI用の値として保持し、正規化・検証は既存Clientへ委ねる。検証のfield/メッセージは一組から各近傍表示へ投影し、元の入力欄へフォーカスを戻す。
 

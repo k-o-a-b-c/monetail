@@ -148,8 +148,8 @@ public partial class App
                     context.LedgerId == ledgerId && !context.IsDisposed,
                     source + "の降格だけでは同じ家計簿の表示を維持する");
                 if (source == "409")
-                    Check(choices.Order is { HasOrderChanges: false } && Find<ListView>(order!, "LedgerOrderRows").SelectedIndex == -1,
-                        "順序版競合では最新の順序を未選択で反映する");
+                    Check(choices.Order is { IsConflicted: true, HasOrderChanges: true } && !Find<Button>(order!, "SaveLedgerOrder").IsEnabled,
+                        "正規409の現在権限は直ちに反映するが、順序編集中は元の順・版で停止する");
             }
         }
     }

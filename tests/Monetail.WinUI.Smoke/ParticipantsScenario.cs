@@ -75,13 +75,13 @@ public partial class App
             var reads = server.ListReads;
             var peopleReads = server.PeopleReads;
             await InvokeAsync(() => ParticipantDialogAction(root, "ParticipantDialog", true));
-            await Wait(() => Find<Border>(root, "ParticipantConflict").Visibility == Visibility.Visible);
+            await Wait(() => Find<InfoBar>(root, "ParticipantConflict").IsOpen);
             Check(role().SelectedIndex == 2 && person().SelectedIndex == 0 && !ParticipantDialogAction(root, "ParticipantDialog", true).IsEnabled && server.ListReads == reads,
                 "更新版競合は未保存入力と元の版を保持し、追加GETや自動上書きをしない");
-            var latestText = Find<TextBlock>(root, "LatestParticipant").Text;
-            Check(latestText.Contains("アカウント：同じ名前") && latestText.Contains("編集者") && latestText.Contains("未使用の人物") && !latestText.Contains("人物候補："), "競合の最新表示名・役割・人物を読み取り専用表示し、候補は含めない");
-            await InvokeAsync(() => Find<Button>(root, "UseLatestParticipantButton"));
-            await Wait(() => Find<Border>(root, "ParticipantConflict").Visibility == Visibility.Collapsed &&
+            Check(!role().IsEnabled && !person().IsEnabled && Find<InfoBar>(root, "ParticipantConflict").Message.Contains("未保存の入力を破棄"),
+                "競合した行だけ読取専用とし、InfoBarで再読込時の入力破棄を説明する");
+            await InvokeAsync(() => Find<Button>(root, "ReloadParticipant"));
+            await Wait(() => !Find<InfoBar>(root, "ParticipantConflict").IsOpen &&
                 ParticipantDialogAction(root, "ParticipantDialog", true).IsEnabled);
             Check(role().SelectedIndex == 1 && person().SelectedIndex == 2 && server.ListReads == reads + 1 && server.PeopleReads == peopleReads + 1, "明示的な最新読込で参加者一覧・人物マスタを再取得し入力と更新版を切替");
             reads = server.ListReads;
@@ -139,8 +139,19 @@ public partial class App
             await Wait(() => !ParticipantEditorClosed(root)); await Settle();
             Check(Find<ContentDialog>(root, "ParticipantDialog").DefaultButton == ContentDialogButton.Close && server.Exclusions == 0, "除外は対象名を確認しキャンセルを既定にする");
             reads = server.ListReads;
-            await InvokeAsync(() => ParticipantDialogAction(root, "ParticipantDialog", true)); await Wait(() => ParticipantEditorClosed(root));
-            Check(list.Items.Count == 1 && server.Exclusions == 1 && server.ListReads == reads, "除外後は応答の一覧を反映し追加GETしない");
+            server.Conflict = true;
+            await InvokeAsync(() => ParticipantDialogAction(root, "ParticipantDialog", true));
+            await Wait(() => Find<InfoBar>(root, "ParticipantConflict").IsOpen);
+            Check(server.Exclusions == 0 && server.ListReads == reads && !ParticipantDialogAction(root, "ParticipantDialog", true).IsEnabled,
+                "除外競合だけでは追加GETせず、古い版での除外を停止する");
+            await InvokeAsync(() => Find<Button>(root, "ReloadParticipant"));
+            await WaitParticipantDialogReady(root);
+            Check(server.Exclusions == 0 && server.ListReads == reads + 1 && !Find<InfoBar>(root, "ParticipantConflict").IsOpen,
+                "InfoBarの明示操作で一覧を再取得して最新の確認に戻り、自動除外しない");
+            await InvokeAsync(() => ParticipantDialogAction(root, "ParticipantDialog", true));
+            await Wait(() => ParticipantEditorClosed(root));
+            Check(list.Items.Count == 1 && server.Exclusions == 1 && server.ListReads == reads + 1,
+                "最新の確認で除外を選んだときだけ実行し、成功一覧で戻る");
 
             await InvokeAsync(() => Find<Button>(root, "OpenInvitationsButton"));
             var invitations = Find<ListView>(root, "InvitationsList");
@@ -399,7 +410,7 @@ public partial class App
                 server.Conflict = true;
                 await WaitParticipantDialogReady(root);
                 await InvokeAsync(() => ParticipantDialogAction(root, "ParticipantDialog", true));
-                await Wait(() => Find<Border>(root, "ParticipantConflict").Visibility == Visibility.Visible);
+                await Wait(() => Find<InfoBar>(root, "ParticipantConflict").IsOpen);
                 Check(server.LastRevision == revision && Find<ComboBox>(root, "ParticipantRole").SelectedIndex == 2,
                     "参加者編集の認証復帰でも元の更新版を維持して他者の変更を上書きしない");
                 await InvokeAsync(() => ParticipantDialogAction(root, "ParticipantDialog", false)); await Wait(() => ParticipantEditorClosed(root));

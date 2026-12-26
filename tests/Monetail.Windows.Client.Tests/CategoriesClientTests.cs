@@ -506,18 +506,27 @@ public sealed class CategoriesClientTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ManagementResultIsRejectedWhenNotificationInvalidatesItsGeneration(bool conflict)
+    public async Task ValidatedConflictIsNotPublishedAndOnlyAChangedGenerationInvalidatesASuccess(bool conflict)
     {
         using var f = new Fixture(request => conflict && request.Method == HttpMethod.Put
             ? RecordRevisionResponse.Row(new { State.Categories, State.OrderRevision })
             : Json(State));
-        await f.Api.ListCategoriesAsync(Ledger);
+        var before = await f.Api.ListCategoriesAsync(Ledger);
         long? notification = null;
         f.Api.MastersChanged += (_, _, version) =>
         {
             notification = version;
             f.Api.ClearLedgerMasters();
         };
+
+        if (conflict)
+        {
+            await Assert.ThrowsAsync<CategoryRequestException>(() =>
+                f.Api.SaveCategoryOrderAsync(Ledger, State.OrderRevision, [Row.CategoryId]));
+            Assert.Null(notification);
+            Assert.Same(before, f.Api.CachedCategories(Ledger));
+            return;
+        }
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             f.Api.SaveCategoryOrderAsync(Ledger, State.OrderRevision, [Row.CategoryId]));

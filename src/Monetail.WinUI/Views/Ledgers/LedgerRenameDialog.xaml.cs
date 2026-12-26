@@ -8,12 +8,12 @@ namespace Monetail.WinUI.Views.Ledgers;
 public sealed partial class LedgerRenameDialog : ContentDialog
 {
     public LedgerRenameViewModel Model { get; }
-    private readonly Func<Task> submit;
+    private readonly Func<bool, Task> submit;
     private readonly FormKeyboard keyboard;
     private bool working;
     private bool released;
 
-    internal LedgerRenameDialog(LedgerRenameViewModel model, Func<Task> submit)
+    internal LedgerRenameDialog(LedgerRenameViewModel model, Func<bool, Task> submit)
     {
         Model = model;
         this.submit = submit;
@@ -41,30 +41,26 @@ public sealed partial class LedgerRenameDialog : ContentDialog
         }
     }
 
-    private async Task SubmitAsync()
+    private Task SubmitAsync() => SubmitAsync(reload: false);
+    private async void Reload(object sender, RoutedEventArgs args) => await SubmitAsync(reload: true);
+
+    private async Task SubmitAsync(bool reload)
     {
-        if (working || released || keyboard.IsComposing || !MaySubmit(Model.CanSave, Model.NeedsPermissionCheck))
+        if (working || released || keyboard.IsComposing || !(reload ? Model.CanReload : MaySubmit(Model.CanSave, Model.NeedsPermissionCheck)))
             return;
         working = true;
         IsEnabled = false;
         try
         {
-            await submit();
+            await submit(reload);
         }
         finally
         {
             working = false;
             IsEnabled = true;
-            if (!released && Model.HasNameError)
+            if (!released && (Model.HasNameError || reload && !Model.IsReadOnly))
                 RenameText.Focus(FocusState.Programmatic);
         }
-    }
-
-    private void Adopt(object sender, RoutedEventArgs args)
-    {
-        if (!working)
-            Model.AdoptLatest();
-        RenameText.Focus(FocusState.Programmatic);
     }
 
     public void Release()

@@ -12,21 +12,7 @@ public sealed record PaymentMethodInfo(Guid PaymentMethodId, Guid OwnerPersonId,
 public sealed record PaymentOwnerOrderInfo(Guid OwnerPersonId, Guid OrderRevision);
 public sealed record PaymentMethodsInfo(PaymentMethodInfo[] PaymentMethods, PaymentOwnerOrderInfo[] OwnerOrderRevisions,
     Guid? MyPersonId, LedgerRole CurrentRole);
-public sealed record PaymentMethodOrderInfo(Guid OwnerPersonId, Guid OrderRevision, PaymentMethodInfo[] PaymentMethods)
-{
-    public PaymentMethodsInfo ApplyTo(PaymentMethodsInfo current)
-    {
-        var others = current.PaymentMethods.Where(row => row.OwnerPersonId != OwnerPersonId).ToArray();
-        if (others.Select(row => row.PaymentMethodId).Intersect(PaymentMethods.Select(row => row.PaymentMethodId)).Any())
-            throw new ApiConnectionException();
-        return current with
-        {
-            PaymentMethods = others.Concat(PaymentMethods).OrderBy(row => row.OwnerPersonId.ToString("N"), StringComparer.Ordinal).ToArray(),
-            OwnerOrderRevisions = current.OwnerOrderRevisions.Select(row => row.OwnerPersonId == OwnerPersonId
-                ? row with { OrderRevision = OrderRevision } : row).ToArray()
-        };
-    }
-}
+public sealed record PaymentMethodOrderInfo(Guid OwnerPersonId, Guid OrderRevision, PaymentMethodInfo[] PaymentMethods);
 
 public sealed class PaymentMethodRequestException(HttpStatusCode status, string? code, string? field,
     PaymentMethodInfo? latestPaymentMethod = null,
@@ -98,7 +84,7 @@ public sealed partial class MonetailApiClient
         }, Masters.UpdatePayments, token, (generation, ledger, error) =>
         {
             if (error is PaymentMethodRequestException { LatestOrder: { } latest })
-                Masters.UpdatePaymentsOrder(generation, ledger, latest);
+                Masters.ValidatePaymentOrderConflict(generation, ledger, latest);
         }, write: true);
     }
     private static void CheckPaymentRowIds(PaymentMethodInfo row)

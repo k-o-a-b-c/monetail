@@ -62,15 +62,7 @@ public partial class App
             if (error == HttpStatusCode.Unauthorized)
                 fixture.RejectSession = true;
             await InvokeAsync(() => Find<Button>(root, "TransferSave"));
-            if (error == HttpStatusCode.Conflict)
-            {
-                await Wait(() => EditorDialog(root, "TransferConfirmationDialog") is { IsLoaded: true });
-                await InvokeAsync(() => TransferDialogFooter(root, ContentDialogResult.Primary));
-                await Wait(() => Equals(Find<ContentDialog>(root, "TransferConfirmationDialog").Title, "振替が更新されています"));
-                await ConfirmTransfer(root, ContentDialogResult.None);
-            }
-            else
-                await ConfirmTransfer(root, ContentDialogResult.Primary);
+            await ConfirmTransfer(root, ContentDialogResult.Primary);
             if (error == HttpStatusCode.Unauthorized)
             {
                 await Wait(() => Visible(root, "LoginPage"));

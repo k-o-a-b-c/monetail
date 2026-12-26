@@ -82,14 +82,16 @@ public sealed class PeopleManagementViewModelTests
     }
 
     [Fact]
-    public async Task ConflictNeverOverwritesUntilExplicitAdoptionAndDoesNotGetAgain()
+    public async Task ConflictKeepsReadOnlyDraftUntilExplicitReloadSucceeds()
     {
         var latest = Person with { Name = "最新", Revision = Guid.NewGuid() };
         var calls = 0;
-        using var fixture = new Fixture(_ =>
+        using var fixture = new Fixture(request =>
         {
             calls++;
-            return ManagementTestContext.RevisionProblem(latest);
+            if (request.Method != HttpMethod.Get)
+                return ManagementTestContext.RevisionProblem(latest with { Name = "競合本文" });
+            return calls == 2 ? new(HttpStatusCode.BadGateway) : Json(People with { People = [latest, Other] });
         });
         var model = fixture.Model;
         model.Apply(People);
@@ -99,13 +101,20 @@ public sealed class PeopleManagementViewModelTests
         Assert.False(await model.SaveEditorAsync(null, null));
         Assert.Equal("保存されていない入力", model.Name);
         Assert.Equal(Person.Revision, model.Editing!.Revision);
-        Assert.Equal(latest, model.Latest);
+        Assert.True(model.HasRowConflict);
+        Assert.True(model.RecoveryReadOnly);
         Assert.False(model.CanSave);
-        model.AdoptLatestCommand.Execute(null);
+        Assert.False(await model.SaveEditorAsync(null, null));
+        Assert.Equal(1, calls);
+        await model.ReloadConflictCommand.ExecuteAsync(null);
+        Assert.True(model.HasRowConflict);
+        Assert.False(model.CanSave);
+        Assert.Equal("保存されていない入力", model.Name);
+        await model.ReloadConflictCommand.ExecuteAsync(null);
         Assert.Equal(latest, model.Editing);
         Assert.Equal("最新", model.Name);
         Assert.True(model.CanSave);
-        Assert.Equal(1, calls);
+        Assert.Equal(3, calls);
     }
 
     [Fact]

@@ -85,7 +85,11 @@
                 </Grid.RowDefinitions>
                 <TextBlock Text="科目の並び順" Style="{ThemeResource TitleTextBlockStyle}"/>
                 <TextBlock Grid.Row="1" Text="有効期間外を含むすべての科目を並べ替えます。" Style="{StaticResource Description}" TextWrapping="Wrap"/>
-                <InfoBar x:Name="CategoryOrderNotice" Grid.Row="2" Visibility="{x:Bind Error(ViewModel.OrderNotice), Mode=OneWay, FallbackValue=Collapsed}" IsOpen="{x:Bind HasError(ViewModel.OrderNotice), Mode=OneWay, FallbackValue=False}" Closed="CloseError" Message="{x:Bind ViewModel.OrderNotice, Mode=OneWay}" Severity="{x:Bind Severity(ViewModel.OrderNoticeInformational), Mode=OneWay}"/>
+                <InfoBar x:Name="CategoryOrderNotice" Grid.Row="2" Visibility="{x:Bind Error(ViewModel.OrderNotice), Mode=OneWay, FallbackValue=Collapsed}" IsOpen="{x:Bind HasError(ViewModel.OrderNotice), Mode=OneWay, FallbackValue=False}" Closed="CloseError" Message="{x:Bind ViewModel.OrderNotice, Mode=OneWay}" Severity="{x:Bind Severity(ViewModel.OrderNoticeInformational), Mode=OneWay}" IsClosable="{x:Bind ViewModel.CanCloseOrderNotice, Mode=OneWay}">
+                    <InfoBar.ActionButton>
+                        <Button x:Name="ReloadCategoryOrderButton" Content="入力を破棄して再読込" Visibility="{x:Bind Show(ViewModel.HasOrderConflict), Mode=OneWay}" Command="{x:Bind ViewModel.ReloadConflictCommand}" AutomationProperties.AutomationId="ReloadCategoryOrderButton"/>
+                    </InfoBar.ActionButton>
+                </InfoBar>
                 <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="12">
                     <Button x:Name="MoveCategoryUpButton" Content="上へ" AutomationProperties.AutomationId="MoveCategoryUpButton" Command="{x:Bind ViewModel.MoveUpCommand, Mode=OneTime}"/>
                     <Button x:Name="MoveCategoryDownButton" Content="下へ" AutomationProperties.AutomationId="MoveCategoryDownButton" Command="{x:Bind ViewModel.MoveDownCommand, Mode=OneTime}"/>

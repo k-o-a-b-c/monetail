@@ -38,6 +38,7 @@ public sealed partial class TransferEditorViewModel
     }
     public void SuspendForAuthentication()
     {
+        CancelConflictReload();
         recovery.Cancel(RecordEditorRecovery.Phase.Login);
         dialogOpen = false;
         IsPreparingSave = false;
@@ -78,7 +79,7 @@ public sealed partial class TransferEditorViewModel
             if (!StopIfPermissionLost(currentMethods) && !IsStopped)
             {
                 if (Editor.ReadOnlyReason == TransferReadOnlyReason.Conflict)
-                    ShowNotice("他の端末で更新されています。入力を保持して読み取り専用にしました。編集を再開するには最新情報を読み込んでください。", TransferNoticeLevel.Warning);
+                    ShowConflictNotice(false);
                 else if (NeedsAutofillPermissionRecovery)
                     ShowNotice("振替の補完は拒否されました。入力を確認してください。", TransferNoticeLevel.Warning);
                 else if (NeedsChangedMasterRecovery && !Editor.IsReadOnly)
@@ -152,6 +153,7 @@ public sealed partial class TransferEditorViewModel
 
     public void Release()
     {
+        CancelConflictReload();
         recovery.Cancel(RecordEditorRecovery.Phase.Ready);
         Context = null;
         ActionRequested = null;

@@ -13,19 +13,26 @@ namespace Monetail.Windows.Presentation.Management;
 public sealed partial class LedgerRenameViewModel : ObservableObject
 {
     private const string UnknownNotice = "保存結果を確認できませんでした。同じ内容で再試行できます。";
-    private const string ConflictNotice = "ほかの操作で更新されています。［最新を読み込む］を選ぶと、未保存の入力を最新の名前に置き換えます。";
+    private const string ConflictNotice = "ほかの操作で更新されています。入力を保持しています。再読込すると未保存の入力を破棄します。";
     private const string CapacityNotice = "送信データ量が上限を超えています。名前を短くしてください。";
+    private readonly LedgerChoiceState memberships;
     private string name;
     private string? pendingName;
     private int? rejectedNameBytes;
     private bool denied;
     private bool permissionRejected;
 
-    public LedgerRenameViewModel(LedgerInfo target)
+    public LedgerRenameViewModel(LedgerChoiceState memberships, LedgerInfo target)
     {
+        this.memberships = memberships;
         Target = target;
         name = target.Name;
         denied = target.Role != LedgerRole.Admin;
+        if (memberships.IsRejected(target))
+        {
+            IsConflicted = true;
+            Notice = ConflictNotice;
+        }
     }
 
     public LedgerInfo Target { get; private set; }
@@ -45,7 +52,7 @@ public sealed partial class LedgerRenameViewModel : ObservableObject
     }
 
     [ObservableProperty]
-    public partial LedgerInfo? Latest { get; private set; }
+    public partial bool IsConflicted { get; private set; }
 
     [ObservableProperty]
     public partial bool IsSaving { get; private set; }
@@ -66,9 +73,9 @@ public sealed partial class LedgerRenameViewModel : ObservableObject
 
     public bool HasNotice => Notice is not null;
     public bool HasNameError => NameError is not null;
-    public bool IsReadOnly => IsSaving || denied || NeedsPermissionCheck || IsResultUnknown;
-    public bool CanSave => !IsSaving && !denied && !NeedsPermissionCheck && Latest is null && !IsCapacityBlocked;
-    public bool CanAdoptLatest => !IsSaving && !denied && !NeedsPermissionCheck && Latest is not null;
+    public bool IsReadOnly => IsSaving || denied || NeedsPermissionCheck || IsResultUnknown || IsConflicted;
+    public bool CanSave => !IsSaving && !denied && !NeedsPermissionCheck && !IsConflicted && !IsCapacityBlocked;
+    public bool CanReload => !IsSaving && !denied && IsConflicted;
     public string SaveLabel => IsResultUnknown || NeedsPermissionCheck ? "再試行" : "保存";
     public string CloseLabel => IsResultUnknown ? "結果未確認のまま閉じる" : denied ? "閉じる" : "キャンセル";
 
@@ -77,18 +84,30 @@ public sealed partial class LedgerRenameViewModel : ObservableObject
         (!SavedText.TryNormalize(Name, required: true, out var normalized) || NameBytes(normalized!) >= limit);
     private static int NameBytes(string normalized) => JsonEncodedText.Encode(normalized).EncodedUtf8Bytes.Length;
 
-    public void AdoptLatest()
+    // 明示操作の個別GETだけで編集を開き直す。401復帰の権限照合は入力・元版を置き換えない。
+    public void ReloadVerified(LedgerInfo verified)
     {
-        if (!CanAdoptLatest || Latest is not { } latest)
+        if (!CanReload)
             return;
-        Target = latest;
+        ApplyPermission(verified);
+        if (denied || NeedsPermissionCheck)
+            return;
+        if (memberships.IsRejected(verified))
+        {
+            ReloadFailed();
+            return;
+        }
+        Target = verified;
         OnPropertyChanged(nameof(Target));
-        Latest = null;
-        Name = latest.Name;
+        IsConflicted = false;
+        rejectedNameBytes = null;
+        Name = verified.Name;
         NameError = null;
         Notice = null;
         NotifyEditor();
     }
+
+    public void ReloadFailed() => Notice = "再読込できませんでした。元の入力を保持しています。";
 
     public async Task<LedgerList?> SaveAsync(MonetailApiClient api, CancellationToken token = default)
     {
@@ -118,13 +137,14 @@ public sealed partial class LedgerRenameViewModel : ObservableObject
             Notice = null;
             return saved;
         }
-        catch (LedgerRenameConflictException error)
+        catch (LedgerRenameConflictException)
         {
             token.ThrowIfCancellationRequested();
-            Latest = error.Latest;
+            memberships.RejectRow(Target);
+            IsConflicted = true;
             pendingName = null;
+            Notice = WithUnknown(ConflictNotice);
             IsResultUnknown = false;
-            Notice = ConflictNotice;
         }
         catch (LedgerRequestException error) when (error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
         {
@@ -211,7 +231,7 @@ public sealed partial class LedgerRenameViewModel : ObservableObject
         if (denied)
         {
             pendingName = null;
-            Latest = null;
+            IsConflicted = false;
             Notice = WithUnknown("この家計簿を編集する権限がありません。");
         }
         else if (IsCapacityBlocked)
@@ -222,7 +242,7 @@ public sealed partial class LedgerRenameViewModel : ObservableObject
         {
             Notice = rejected ? "前回の保存結果は未確認です。再試行は拒否されましたが、現在の編集権限を確認しました。同じ内容で再試行できます。" : UnknownNotice;
         }
-        else if (Latest is not null)
+        else if (IsConflicted)
         {
             Notice = ConflictNotice;
         }
@@ -236,7 +256,7 @@ public sealed partial class LedgerRenameViewModel : ObservableObject
     private void NotifyEditor()
     {
         OnPropertyChanged(nameof(CanSave));
-        OnPropertyChanged(nameof(CanAdoptLatest));
+        OnPropertyChanged(nameof(CanReload));
         OnPropertyChanged(nameof(IsReadOnly));
         OnPropertyChanged(nameof(SaveLabel));
         OnPropertyChanged(nameof(CloseLabel));

@@ -86,19 +86,43 @@ public partial class App
 
             var retryStart = fixture.Requests.Count;
             await InvokeAsync(() => LedgerSwitchFooter(dialog, true));
-            await Wait(() => dialog.Model.CanAdoptLatest && Equals(TransferRuntime("busy"), false));
+            await Wait(() => dialog.Model.IsConflicted && Equals(TransferRuntime("busy"), false));
+            var reload = Find<Button>(dialog, "ReloadLedgerName");
+            var targetPath = $"/ledgers/{target.LedgerId:D}";
             Check(fixture.RenameBodies.Count == 2 && fixture.RenameBodies[0] == fixture.RenameBodies[1] &&
-                dialog.Model.Target.Revision == target.Revision && input.Text == "  改名後  " &&
-                Find<TextBlock>(dialog, "RenameLatestName").Text == "改名後", "改名の明示再試行409は成功にせず元入力と最新名を並べる");
-            await InvokeAsync(() => Find<Button>(dialog, "AdoptLedgerName"));
-            Check(input.Text == "改名後" && !dialog.Model.CanAdoptLatest && fixture.RenameBodies.Count == 2,
-                "最新の行版・名前の明示採用だけでは書き込まない");
+                dialog.Model.Target.Revision == target.Revision && input.IsReadOnly && input.Text == "  改名後  " &&
+                !dialog.IsPrimaryButtonEnabled && Equals(reload.Content, "入力を破棄して再読込") &&
+                fixture.Requests.Skip(retryStart).SequenceEqual(new[] { targetPath }),
+                "正規409で元入力・版を保持し、明示操作まで個別GETも追加PATCHもしない");
+            if (!managed)
+            {
+                var beforeClose = fixture.Requests.Count;
+                await InvokeAsync(() => LedgerSwitchFooter(dialog, false));
+                await Wait(() => TransferRuntime("renameDialog") is null);
+                await InvokeAsync(() => edit);
+                dialog = await RenameReadyAsync();
+                input = Find<TextBox>(dialog, "RenameText");
+                reload = Find<Button>(dialog, "ReloadLedgerName");
+                Check(input.IsReadOnly && input.Text == target.Name && !dialog.IsPrimaryButtonEnabled &&
+                    reload.IsEnabled && fixture.Requests.Count == beforeClose,
+                    "競合をキャンセルして同じ旧行を開き直しても追加通信せず再読込だけを許す");
+                fixture.LedgerPermissionFailure = HttpStatusCode.ServiceUnavailable;
+                await InvokeAsync(() => reload);
+                await Wait(() => Equals(TransferRuntime("busy"), false) && dialog.Model.Notice?.Contains("再読込できません") == true);
+                Check(ReferenceEquals(TransferRuntime("renameDialog"), dialog) && input.IsReadOnly &&
+                    input.Text == target.Name && fixture.RenameBodies.Count == 2, "個別GET失敗は同じダイアログと旧入力を保つ");
+                fixture.LedgerPermissionFailure = null;
+            }
+            await InvokeAsync(() => reload);
+            await Wait(() => !dialog.Model.IsConflicted && Equals(TransferRuntime("busy"), false));
+            Check(input.Text == "改名後" && !input.IsReadOnly && fixture.RenameBodies.Count == 2 &&
+                dialog.Model.Target.Revision != target.Revision, "個別GET成功で初期の入力状態へ戻り、自動保存しない");
             input.Text = "確定名";
             await InvokeAsync(() => LedgerSwitchFooter(dialog, true));
             await Wait(() => TransferRuntime("renameDialog") is null && Equals(TransferRuntime("busy"), false));
             Check(list.SelectedIndex == -1 && page.Ledgers.Single(row => row.LedgerId == target.LedgerId).Name == "確定名" &&
                 Equals(opened, TransferRuntime("currentLedger")) && fixture.Requests.Skip(retryStart).SequenceEqual(
-                    new[] { $"/ledgers/{target.LedgerId:D}", $"/ledgers/{target.LedgerId:D}" }),
+                    Enumerable.Repeat(targetPath, managed ? 3 : 4)),
                 "成功は応答一覧を未選択で反映し、余分なGETや家計簿の開き直しをしない");
 
             if (!managed)

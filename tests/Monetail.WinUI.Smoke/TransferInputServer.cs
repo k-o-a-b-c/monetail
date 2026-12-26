@@ -13,7 +13,7 @@ public partial class App
         internal readonly List<(HttpMethod Method, string Body)> Writes = [];
         internal readonly List<Uri> Reads = [];
         internal int Details, Suggestions, Autofills;
-        internal bool LoseResponse, RejectSuggestions, MalformedNotFound;
+        internal bool LoseResponse, RejectSuggestions, MalformedNotFound, DetailFailure;
         internal HttpStatusCode? WriteError;
         internal bool RejectAutofill;
         internal string? WriteErrorCode;
@@ -44,6 +44,8 @@ public partial class App
                 if (detail)
                 {
                     Details++; if (DetailGate is { } gate) await gate.Task.WaitAsync(token);
+                    if (DetailFailure)
+                        return new(HttpStatusCode.ServiceUnavailable);
                     return Rows.TryGetValue(id!.Value, out var row) ? PaymentServer.Json(row) : Fault(HttpStatusCode.NotFound, "not_found");
                 }
                 var all = Rows.Values.OrderByDescending(r => r.TransactionAt).ThenByDescending(r => r.TransferId.ToString("N"), StringComparer.Ordinal).ToArray();

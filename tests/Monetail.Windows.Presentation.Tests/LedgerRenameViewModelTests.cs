@@ -12,6 +12,7 @@ namespace Monetail.Windows.Presentation.Tests;
 
 public sealed class LedgerRenameViewModelTests
 {
+    private readonly LedgerChoiceState memberships = new();
     private readonly LedgerInfo target = new(Guid.NewGuid(), "家庭", LedgerRole.Admin, Guid.NewGuid(), null);
     private readonly LedgerInfo other = new(Guid.NewGuid(), "仕事", LedgerRole.Admin, Guid.NewGuid(), null);
 
@@ -20,7 +21,7 @@ public sealed class LedgerRenameViewModelTests
     [Fact]
     public async Task SaveNormalizesNameAndTargetsOnlySelectedLedgerWithoutOpeningIt()
     {
-        var model = new LedgerRenameViewModel(target) { Name = "   " };
+        var model = new LedgerRenameViewModel(memberships, target) { Name = "   " };
         using var fixture = new ManagementTestContext(_ => Json(Saved(other.Name)));
         Assert.Null(await model.SaveAsync(fixture.Context.Api));
         Assert.True(model.HasNameError);
@@ -46,7 +47,7 @@ public sealed class LedgerRenameViewModelTests
     public async Task OnlyTheTargetsActualNameChangeMayAdvanceItsRevision(bool rename)
     {
         var requested = rename ? "新名" : target.Name;
-        var model = new LedgerRenameViewModel(target) { Name = $" {requested} " };
+        var model = new LedgerRenameViewModel(memberships, target) { Name = $" {requested} " };
         var updatedRevision = Guid.NewGuid();
         var changedOther = other with { Name = "同時変更", Revision = Guid.NewGuid() };
         var attempts = 0;
@@ -65,7 +66,7 @@ public sealed class LedgerRenameViewModelTests
             Assert.True(model.IsResultUnknown);
             Assert.True(model.IsReadOnly);
             Assert.True(model.CanSave);
-            Assert.Null(model.Latest);
+            Assert.False(model.IsConflicted);
             model.Name = "別の入力";
             Assert.Equal($" {requested} ", model.Name);
             Assert.Equal(target, model.Target);
@@ -87,7 +88,7 @@ public sealed class LedgerRenameViewModelTests
     [Fact]
     public async Task NonAdminCannotEditOrSaveEvenThoughOtherLedgerIsAdmin()
     {
-        var model = new LedgerRenameViewModel(target with { Role = LedgerRole.Viewer });
+        var model = new LedgerRenameViewModel(memberships, target with { Role = LedgerRole.Viewer });
         using var fixture = new ManagementTestContext(_ => throw new InvalidOperationException());
         model.Name = "書き換え";
         Assert.Equal(target.Name, model.Name);
@@ -100,48 +101,113 @@ public sealed class LedgerRenameViewModelTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ConflictKeepsOriginalUntilLatestIsExplicitlyAdopted(bool afterUnknown)
+    public async Task ConflictLocksTheOriginalUntilExplicitIndividualGetSucceeds(bool afterUnknown)
     {
-        var latest = target with { Name = "ほかの変更", Revision = Guid.NewGuid() };
-        var model = new LedgerRenameViewModel(target) { Name = " 未保存 " };
-        var count = 0;
-        using var fixture = new ManagementTestContext(_ =>
+        var conflict = target with { Name = "409の名前", Revision = Guid.NewGuid() };
+        var fresh = target with { Name = "再読込した名前", Revision = Guid.NewGuid() };
+        var model = new LedgerRenameViewModel(memberships, target) { Name = " 未保存 " };
+        var reads = 0;
+        var writes = 0;
+        using var fixture = new ManagementTestContext(request =>
         {
-            if (afterUnknown && count++ == 0)
+            if (request.Method == HttpMethod.Get)
+                return ++reads == 1 ? StoreUnavailable() : Json(fresh);
+            if (afterUnknown && writes++ == 0)
                 return Json(new { invalid = true });
-            return model.Target.Revision == target.Revision ? RevisionProblem(latest) : Json(Saved("次"));
+            return model.Target == target ? RevisionProblem(conflict) : Json(Saved("次"));
         });
+        var api = fixture.Context.Api;
         if (afterUnknown)
         {
-            Assert.Null(await model.SaveAsync(fixture.Context.Api));
+            Assert.Null(await model.SaveAsync(api));
             Assert.True(model.IsResultUnknown);
         }
-        Assert.Null(await model.SaveAsync(fixture.Context.Api));
-        Assert.Equal(latest, model.Latest);
-        Assert.Equal(target, model.Target);
-        Assert.Equal(" 未保存 ", model.Name);
-        Assert.False(model.CanSave);
-        Assert.True(model.CanAdoptLatest);
-        Assert.False(model.IsResultUnknown);
+        Assert.Null(await model.SaveAsync(api));
         var requests = fixture.Requests.Count;
-        Assert.Null(await model.SaveAsync(fixture.Context.Api));
-        model.AdoptLatest();
+        Assert.Equal(afterUnknown, model.Notice!.Contains("前回の保存結果は未確認"));
+        Assert.False(model.IsResultUnknown);
+        Assert.True(model.IsConflicted);
+        Assert.True(model.IsReadOnly);
+        Assert.False(model.CanSave);
+        Assert.True(model.CanReload);
+        model.Name = "別の入力";
+        Assert.Equal(" 未保存 ", model.Name);
+        Assert.Equal(target, model.Target);
+        Assert.Null(await model.SaveAsync(api));
         Assert.Equal(requests, fixture.Requests.Count);
-        Assert.Equal(latest.Name, model.Name);
-        Assert.Equal(latest, model.Target);
-        Assert.Null(model.Latest);
+        Assert.Equal(0, reads);
+
+        await Assert.ThrowsAsync<LedgerRequestException>(() =>
+            api.ReadLedgerRenameTargetAsync(target.LedgerId, fixture.Context.LedgerId));
+        model.ReloadFailed();
+        // 別経路で権限確認が成功しても、入力破棄への同意の代用にしない。
+        model.ApplyPermission(fresh);
+        Assert.True(model.IsReadOnly);
+        Assert.True(model.CanReload);
+        Assert.Equal(" 未保存 ", model.Name);
+        Assert.Equal(target, model.Target);
+        Assert.Equal(requests + 1, fixture.Requests.Count);
+        model.ReloadVerified(await api.ReadLedgerRenameTargetAsync(target.LedgerId, fixture.Context.LedgerId));
+        Assert.Equal(fresh, model.Target);
+        Assert.Equal(fresh.Name, model.Name);
+        Assert.False(model.IsConflicted);
+        Assert.False(model.IsReadOnly);
+        Assert.False(model.HasNotice);
+        Assert.Equal(2, reads);
+        Assert.Equal(requests + 2, fixture.Requests.Count);
         model.Name = "次";
-        Assert.NotNull(await model.SaveAsync(fixture.Context.Api));
+        Assert.NotNull(await model.SaveAsync(api));
         using var body = JsonDocument.Parse(fixture.Requests[^1].Body!);
-        Assert.Equal(latest.Revision, body.RootElement.GetProperty("revision").GetGuid());
-        Assert.All(fixture.Requests, request => Assert.Equal(HttpMethod.Patch, request.Method));
+        Assert.Equal(fresh.Revision, body.RootElement.GetProperty("revision").GetGuid());
+        Assert.All(fixture.Requests, request => Assert.Equal($"/ledgers/{target.LedgerId:D}", request.Path));
         Assert.Equal(0, fixture.PermissionReads);
+    }
+
+    [Fact]
+    public async Task RejectedRowVersionSurvivesClosingTheEditorAndCannotBeReinstalledByGet()
+    {
+        var unaffected = other with { Revision = target.Revision };
+        var current = target with { Name = "取得した名前", Revision = Guid.NewGuid() };
+        memberships.AcceptList(new([target, unaffected], Guid.NewGuid()));
+        var editor = new LedgerRenameViewModel(memberships, target) { Name = "元の入力" };
+        var reads = 0;
+        using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Patch
+            ? RevisionProblem(current) : Json(++reads == 1 ? target : current));
+        var api = fixture.Context.Api;
+        Assert.Null(await editor.SaveAsync(api));
+        var stale = await api.ReadLedgerRenameTargetAsync(target.LedgerId, null);
+        editor.ReloadVerified(stale);
+        memberships.AcceptPermission(stale);
+        Assert.Equal("元の入力", editor.Name);
+        Assert.Equal(target, editor.Target);
+        Assert.True(editor.CanReload);
+        Assert.False(editor.CanSave);
+        Assert.Null(await editor.SaveAsync(api));
+
+        var reopened = new LedgerRenameViewModel(memberships, memberships.List!.Ledgers[0]);
+        Assert.True(reopened.IsReadOnly);
+        Assert.True(reopened.CanReload);
+        Assert.Null(await reopened.SaveAsync(api));
+        Assert.True(new LedgerRenameViewModel(memberships, unaffected).CanSave);
+        Assert.True(new LedgerOrderViewModel(memberships).CanSave);
+
+        var verified = await api.ReadLedgerRenameTargetAsync(target.LedgerId, null);
+        memberships.AcceptPermission(verified);
+        reopened.ReloadVerified(verified);
+        Assert.Equal(current.Name, reopened.Name);
+        Assert.True(reopened.CanSave);
+        Assert.True(new LedgerRenameViewModel(memberships, memberships.List!.Ledgers[0]).CanSave);
+        Assert.False(new LedgerRenameViewModel(memberships, target).CanSave);
+        Assert.Equal(new[] { HttpMethod.Patch, HttpMethod.Get, HttpMethod.Get }, fixture.Requests.Select(r => r.Method));
+
+        memberships.Clear();
+        Assert.True(new LedgerRenameViewModel(memberships, target).CanSave);
     }
 
     [Fact]
     public async Task UnknownRetainsInputAndExactRequestAcrossBoundariesAndConfirmedAuthenticationFailure()
     {
-        var model = new LedgerRenameViewModel(target) { Name = " 新\n名 " };
+        var model = new LedgerRenameViewModel(memberships, target) { Name = " 新\n名 " };
         var replies = new Queue<Func<HttpResponseMessage>>([
             () => Json(new { invalid = true }),
             () => new(HttpStatusCode.TooManyRequests),
@@ -180,7 +246,7 @@ public sealed class LedgerRenameViewModelTests
     [InlineData(true)]
     public async Task PermissionMustBeVerifiedForTheTargetBeforeAnotherSave(bool afterUnknown)
     {
-        var model = new LedgerRenameViewModel(target) { Name = "入力" };
+        var model = new LedgerRenameViewModel(memberships, target) { Name = "入力" };
         var count = 0;
         using var fixture = new ManagementTestContext(_ => afterUnknown && count++ == 0
             ? Json(new { invalid = true }) : IndividualFailure(HttpStatusCode.NotFound));
@@ -217,7 +283,7 @@ public sealed class LedgerRenameViewModelTests
     [InlineData(true)]
     public async Task CapacityBlocksRejectedOrLargerPayloadAndNeverUnlocksUnknownEdit(bool afterUnknown)
     {
-        var model = new LedgerRenameViewModel(target) { Name = "abc" };
+        var model = new LedgerRenameViewModel(memberships, target) { Name = "abc" };
         var replies = new Queue<Func<HttpResponseMessage>>();
         if (afterUnknown)
             replies.Enqueue(() => Json(new { invalid = true }));
@@ -255,7 +321,7 @@ public sealed class LedgerRenameViewModelTests
     [Fact]
     public async Task ServerNameErrorIsFieldLocalAndClearsOnCorrection()
     {
-        var model = new LedgerRenameViewModel(target) { Name = "変更" };
+        var model = new LedgerRenameViewModel(memberships, target) { Name = "変更" };
         using var fixture = new ManagementTestContext(_ => new(HttpStatusCode.BadRequest)
         {
             Content = JsonContent.Create(new

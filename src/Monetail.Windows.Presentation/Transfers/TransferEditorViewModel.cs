@@ -71,8 +71,8 @@ public sealed partial class TransferEditorViewModel(
     }
     public bool IsFrozen => Editor.IsReadOnly || Availability.RecoveryBlocked || Availability.DialogOpen ||
         IsSending || PendingRequest is not null || IsStopped;
-    public bool CanAdoptLatest => !Availability.RecoveryBlocked && !IsStopped && !IsUnknown && PendingRequest is null &&
-        Editor is { ReadOnlyReason: TransferReadOnlyReason.Conflict, Latest: not null };
+    public bool CanReloadConflict => !Availability.RecoveryBlocked && !IsStopped && !IsUnknown && PendingRequest is null &&
+        Editor.ReadOnlyReason == TransferReadOnlyReason.Conflict;
     public bool HasUnknownWrite => PendingRequest is not null && IsUnknown;
     public bool CanRetryPendingWrite => !Availability.RecoveryBlocked && !IsStopped && Availability.HasAccount &&
         PendingRequest is not null && (IsUnknown ? CanReplayUnknown && Editor.ReadOnlyReason != TransferReadOnlyReason.NotFound : !Editor.IsReadOnly && RetryAfterLogin);
@@ -82,11 +82,11 @@ public sealed partial class TransferEditorViewModel(
     public bool ShowExistingActions => Editor.IsExisting && !Editor.IsReadOnly && !IsStopped;
     public bool ShowRetryWrite => CanRetryPendingWrite;
     public bool ShowRetryMasters => Availability.MastersFailed || !AwaitingLogin && Context is not null && Permissions is null;
-    public bool ShowLoadLatest => CanAdoptLatest;
+    public bool ShowLoadLatest => CanReloadConflict;
     public bool CanDelete => Editor.IsExisting && !IsFrozen;
     public bool CanRetryWrite => ShowRetryWrite && !IsSending && !Availability.DialogOpen;
-    public bool CanRetryMasters => ShowRetryMasters && !Availability.MastersLoading && !Availability.DialogOpen && !IsSending;
-    public bool CanLoadLatest => ShowLoadLatest && !IsSending && !Availability.DialogOpen;
+    public bool CanRetryMasters => ShowRetryMasters && !Availability.MastersLoading && !Availability.DialogOpen && !IsSending && !IsReloadingConflict;
+    public bool CanLoadLatest => ShowLoadLatest && !IsSending && !IsReloadingConflict && !Availability.DialogOpen;
     public bool CanSave
     {
         get
@@ -276,7 +276,7 @@ public sealed partial class TransferEditorViewModel(
         foreach (var name in new[] { nameof(Name), nameof(Title), nameof(SaveText), nameof(BackText), nameof(IsFrozen), nameof(IsSending), nameof(ShowSave),
             nameof(ShowExistingActions), nameof(ShowRetryWrite), nameof(ShowRetryMasters), nameof(ShowLoadLatest), nameof(ToError),
             nameof(PendingRequest), nameof(PendingSnapshot), nameof(IsUnknown), nameof(IsStopped), nameof(RetryAfterLogin),
-            nameof(IsPreparingSave), nameof(CanAdoptLatest), nameof(HasUnknownWrite), nameof(CanRetryPendingWrite) })
+            nameof(IsPreparingSave), nameof(IsReloadingConflict), nameof(CanReloadConflict), nameof(HasUnknownWrite), nameof(CanRetryPendingWrite) })
             OnPropertyChanged(name);
         SaveCommand.NotifyCanExecuteChanged();
         ReuseCommand.NotifyCanExecuteChanged();

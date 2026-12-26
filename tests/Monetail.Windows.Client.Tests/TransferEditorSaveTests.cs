@@ -6,7 +6,7 @@ namespace Monetail.Windows.Client.Tests;
 
 public sealed partial class TransferEditorStateTests
 {
-    private static object Capture(TransferEditorState s) => new { s.TransferId, s.Revision, s.ReadOnlyReason, s.Latest, s.HasUnsavedChanges,
+    private static object Capture(TransferEditorState s) => new { s.TransferId, s.Revision, s.ReadOnlyReason, s.HasUnsavedChanges,
         s.Draft.TransactionDate, s.Draft.TransactionTime, s.Draft.Name, s.Draft.Amount, s.Draft.Memo, s.Draft.From, s.Draft.To,
         s.Draft.UnresolvedDateText, s.Draft.UnresolvedTimeText, s.Draft.UnresolvedAmountText };
 

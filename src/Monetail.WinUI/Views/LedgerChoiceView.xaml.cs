@@ -48,6 +48,7 @@ public sealed partial class LedgerChoiceView : Page
         LedgerChoices.SelectedItem = Ledgers.FirstOrDefault(row => row.LedgerId == id);
     public event EventHandler? OrderRequested;
     public event EventHandler? SaveOrderRequested;
+    public event EventHandler? ReloadOrderRequested;
     public event EventHandler? CancelOrderRequested;
     public event EventHandler<Guid>? OpenRequested;
 
@@ -56,6 +57,7 @@ public sealed partial class LedgerChoiceView : Page
     public void ShowOrder(LedgerOrderViewModel model, bool allowLogout)
     {
         var view = new LedgerOrderView(model, allowLogout);
+        view.ReloadRequested += (_, _) => ReloadOrderRequested?.Invoke(this, EventArgs.Empty);
         view.SaveRequested += (_, _) => SaveOrderRequested?.Invoke(this, EventArgs.Empty);
         view.RefreshRequested += (_, _) => RefreshRequested?.Invoke(this, EventArgs.Empty);
         view.CancelRequested += (_, _) => CancelOrderRequested?.Invoke(this, EventArgs.Empty);

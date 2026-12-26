@@ -7,17 +7,16 @@
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Spacing="12">
             <InfoBar IsOpen="{x:Bind Model.HasNotice, Mode=OneWay}" Message="{x:Bind Model.Notice, Mode=OneWay}"
-                     IsClosable="False" AutomationProperties.LiveSetting="Polite"/>
+                     IsClosable="False" AutomationProperties.LiveSetting="Polite">
+                <InfoBar.ActionButton>
+                    <Button x:Name="ReloadLedgerName" Content="入力を破棄して再読込" Click="Reload"
+                            Visibility="{x:Bind Show(Model.CanReload), Mode=OneWay}" AutomationProperties.AutomationId="ReloadLedgerName"/>
+                </InfoBar.ActionButton>
+            </InfoBar>
             <TextBox x:Name="RenameText" Header="家計簿名" Text="{x:Bind Model.Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                      IsReadOnly="{x:Bind Model.IsReadOnly, Mode=OneWay}" AutomationProperties.AutomationId="RenameText"/>
             <TextBlock Text="{x:Bind Model.NameError, Mode=OneWay}" Visibility="{x:Bind Show(Model.HasNameError), Mode=OneWay}"
                        TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite"/>
-            <StackPanel Spacing="8" Visibility="{x:Bind Show(Model.CanAdoptLatest), Mode=OneWay}">
-                <TextBlock Text="最新の家計簿名" FontWeight="SemiBold"/>
-                <TextBlock x:Name="RenameLatestName" Text="{x:Bind Model.Latest.Name, Mode=OneWay}" TextWrapping="Wrap"/>
-                <TextBlock Text="最新を読み込むと、入力した名前を置き換えます。" TextWrapping="Wrap"/>
-                <Button x:Name="AdoptLedgerName" Content="最新を読み込む" Click="Adopt" AutomationProperties.AutomationId="AdoptLedgerName"/>
-            </StackPanel>
         </StackPanel>
     </ScrollViewer>
 </ContentDialog>

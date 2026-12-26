@@ -140,15 +140,19 @@ public sealed class LedgerOrderViewModelTests
             Assert.True(model.HasOrderChanges);
         }
 
-        var result = await model.SaveAsync(fixture.Context.Api);
-        Assert.Equal(conflict, result is null);
-        Assert.Equal(conflict ? latest.OrderRevision : saved.OrderRevision, model.Baseline.OrderRevision);
+        if (conflict)
+            await Assert.ThrowsAsync<LedgerOrderConflictException>(() => model.SaveAsync(fixture.Context.Api));
+        else
+            Assert.NotNull(await model.SaveAsync(fixture.Context.Api));
+        Assert.Equal(conflict ? originalRevision : saved.OrderRevision, model.Baseline.OrderRevision);
         Assert.Equal(conflict, model.HasNotice);
         Assert.False(model.IsResultUnknown);
-        Assert.False(model.HasOrderChanges);
-        Assert.Null(model.Selected);
+        Assert.Equal(conflict, model.HasOrderChanges);
+        Assert.Equal(conflict ? a : null, model.Selected);
+        Assert.Equal(conflict, model.IsConflicted);
+        Assert.Equal(!conflict, model.CanSave);
         Assert.Equal("保存", model.SaveLabel);
-        Assert.Equal(conflict ? 0 : 2, model.Rows.Count);
+        Assert.Equal(2, model.Rows.Count);
         Assert.Equal(4, fixture.Requests.Count);
         using var document = JsonDocument.Parse(fixture.Requests[0].Body!);
         Assert.Equal(originalRevision, document.RootElement.GetProperty("revision").GetGuid());
@@ -258,7 +262,7 @@ public sealed class LedgerOrderViewModelTests
         Assert.True(model.CanSave);
         Assert.Equal(!unknown, model.MoveUpCommand.CanExecute(null));
         Assert.Equal(initialRequests, fixture.Requests.Count);
-        Assert.Null(await model.SaveAsync(fixture.Context.Api)); // 元の版と順序で送るため正規409。
+        await Assert.ThrowsAsync<LedgerOrderConflictException>(() => model.SaveAsync(fixture.Context.Api)); // 元の版と順序で送る。
         Assert.Equal(initialRequests + 1, fixture.Requests.Count);
         using var body = JsonDocument.Parse(fixture.Requests[^1].Body!);
         Assert.Equal(originalRevision, body.RootElement.GetProperty("revision").GetGuid());
@@ -266,8 +270,98 @@ public sealed class LedgerOrderViewModelTests
             .EnumerateArray().Select(id => id.GetGuid()).ToArray());
         if (unknown)
             Assert.Equal(fixture.Requests[0].Body, fixture.Requests[^1].Body);
-        Assert.Equal(latest.OrderRevision, model.Baseline.OrderRevision);
+        Assert.Equal(originalRevision, model.Baseline.OrderRevision);
+        Assert.True(model.IsConflicted);
         Assert.False(model.IsResultUnknown);
+    }
+
+    [Fact]
+    public async Task ConflictReloadKeepsTheDraftThroughFailureAndOnlyUsesTheSubsequentList()
+    {
+        var memberships = Verified(Initial);
+        var model = new LedgerOrderViewModel(memberships) { Selected = a };
+        model.MoveDownCommand.Execute(null);
+        var reported = new LedgerList([a], Guid.NewGuid());
+        var fresh = new LedgerList([], Guid.NewGuid());
+        var reads = 0;
+        using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Put
+            ? RevisionProblem(reported) : ++reads == 1 ? StoreUnavailable() : Json(fresh));
+        var api = fixture.Context.Api;
+        await Assert.ThrowsAsync<LedgerOrderConflictException>(() => model.SaveAsync(api));
+        Assert.True(model.IsConflicted);
+        Assert.False(model.CanSave);
+        Assert.False(model.MoveUpCommand.CanExecute(null));
+        model.MoveUpCommand.Execute(null);
+        model.Resume(reported);
+        Assert.Equal(originalRevision, model.Baseline.OrderRevision);
+        Assert.Equal(new[] { b, a }, model.Rows.ToArray());
+        Assert.Same(a, model.Selected);
+        Assert.Null(await model.SaveAsync(api));
+        Assert.Single(fixture.Requests);
+
+        await Assert.ThrowsAsync<LedgerRequestException>(() => api.ListLedgersAsync());
+        model.ReloadFailed();
+        Assert.Same(a, model.Selected);
+        Assert.True(model.HasOrderChanges);
+        Assert.False(model.CanSave);
+        Assert.Contains("再読込", model.Notice);
+        var latest = await api.ListLedgersAsync();
+        memberships.AcceptList(latest);
+        model.ReloadVerified(latest);
+        Assert.Equal(fresh.OrderRevision, model.Baseline.OrderRevision);
+        Assert.Empty(model.Rows);
+        Assert.Null(model.Selected);
+        Assert.False(model.HasOrderChanges);
+        Assert.False(model.HasNotice);
+        Assert.False(model.IsConflicted);
+        Assert.True(model.CanSave);
+        Assert.Equal(new[] { HttpMethod.Put, HttpMethod.Get, HttpMethod.Get }, fixture.Requests.Select(r => r.Method));
+    }
+
+    [Fact]
+    public async Task RejectedOrderVersionSurvivesClosingTheEditorAndCannotBeReinstalledByGet()
+    {
+        var admin = a with { Role = LedgerRole.Admin };
+        var initial = new LedgerList([admin, b], originalRevision);
+        var memberships = Verified(initial);
+        var editor = new LedgerOrderViewModel(memberships) { Selected = admin };
+        editor.MoveDownCommand.Execute(null);
+        var fresh = initial with { OrderRevision = Guid.NewGuid() };
+        var reads = 0;
+        using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Put
+            ? RevisionProblem(fresh) : Json(++reads == 1 ? initial : fresh));
+        var api = fixture.Context.Api;
+        await Assert.ThrowsAsync<LedgerOrderConflictException>(() => editor.SaveAsync(api));
+        var stale = await api.ListLedgersAsync();
+        memberships.AcceptList(stale);
+        editor.ReloadVerified(stale);
+        Assert.True(editor.IsConflicted);
+        Assert.False(editor.CanSave);
+        Assert.Equal(originalRevision, editor.Baseline.OrderRevision);
+        Assert.Same(admin, editor.Selected);
+        Assert.Equal(new[] { b, admin }, editor.Rows.ToArray());
+        Assert.Null(await editor.SaveAsync(api));
+
+        var reopened = new LedgerOrderViewModel(memberships) { Selected = admin };
+        Assert.True(reopened.IsConflicted);
+        Assert.False(reopened.MoveDownCommand.CanExecute(null));
+        Assert.Null(await reopened.SaveAsync(api));
+        Assert.True(new LedgerRenameViewModel(memberships, admin).CanSave);
+
+        var verified = await api.ListLedgersAsync();
+        memberships.AcceptList(verified);
+        reopened.ReloadVerified(verified);
+        Assert.True(reopened.CanSave);
+        Assert.Null(reopened.Selected);
+        Assert.Equal(fresh.OrderRevision, reopened.Baseline.OrderRevision);
+        Assert.True(new LedgerOrderViewModel(memberships).CanSave);
+        memberships.AcceptList(initial);
+        Assert.False(new LedgerOrderViewModel(memberships).CanSave);
+        Assert.Equal(new[] { HttpMethod.Put, HttpMethod.Get, HttpMethod.Get }, fixture.Requests.Select(r => r.Method));
+
+        memberships.Clear();
+        memberships.AcceptList(initial);
+        Assert.True(new LedgerOrderViewModel(memberships).CanSave);
     }
 
     [Fact]
@@ -318,12 +412,13 @@ public sealed class LedgerOrderViewModelTests
         Assert.True(model.HasOrderChanges);
         Assert.Equal(unknown, model.IsResultUnknown);
         Assert.Contains(unknown ? "保存結果" : "復元", model.Notice);
-        Assert.Null(await model.SaveAsync(fixture.Context.Api));
+        await Assert.ThrowsAsync<LedgerOrderConflictException>(() => model.SaveAsync(fixture.Context.Api));
         Assert.Equal(fixture.Requests[0].Body, fixture.Requests[^1].Body);
         Assert.Equal(requestCount + 1, fixture.Requests.Count);
-        Assert.Equal(latest.Ledgers, model.Rows.ToArray());
-        Assert.Null(model.Selected);
-        Assert.False(model.HasOrderChanges);
+        Assert.Equal(new[] { b, latestA }, model.Rows.ToArray());
+        Assert.Same(latestA, model.Selected);
+        Assert.True(model.HasOrderChanges);
+        Assert.True(model.IsConflicted);
         Assert.False(model.IsResultUnknown);
     }
 }

@@ -157,7 +157,7 @@ public sealed class TransferEditorWriteStateTests
         model.FinishSending();
         Assert.True(model.HasUnknownWrite);
         Assert.True(model.CanRetryWrite);
-        Assert.False(model.CanAdoptLatest);
+        Assert.False(model.CanReloadConflict);
         Assert.False(model.CanSave);
         Assert.False(model.CanReuse);
         Assert.False(model.CanDelete);
@@ -197,7 +197,7 @@ public sealed class TransferEditorWriteStateTests
         Assert.False(model.CanSave);
         Assert.False(model.CanReuse);
         Assert.False(model.CanDelete);
-        Assert.Equal(reason == TransferReadOnlyReason.Conflict, model.CanAdoptLatest);
+        Assert.Equal(reason == TransferReadOnlyReason.Conflict, model.CanReloadConflict);
         Assert.Equal(reason == TransferReadOnlyReason.Conflict, model.LoadLatestCommand.CanExecute(null));
         Assert.Equal("未保存", editor.Draft.Name);
         Assert.Equal(revision, editor.Revision);
@@ -217,7 +217,7 @@ public sealed class TransferEditorWriteStateTests
         Assert.False(model.ShowSave);
         Assert.False(model.ShowExistingActions);
         Assert.False(model.CanRetryWrite);
-        Assert.False(model.CanAdoptLatest);
+        Assert.False(model.CanReloadConflict);
     }
 
     [Fact]

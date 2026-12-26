@@ -9,10 +9,7 @@ using System.Text.Json;
 namespace Monetail.Windows.Client.Transport;
 
 public sealed record PersonInfo(Guid PersonId, string Name, DateOnly? ValidFrom, DateOnly? ValidTo, Guid Revision);
-public sealed record PeopleOrderInfo(PersonInfo[] People, Guid OrderRevision)
-{
-    public PeopleInfo ApplyTo(PeopleInfo current) => current with { People = People, OrderRevision = OrderRevision };
-}
+public sealed record PeopleOrderInfo(PersonInfo[] People, Guid OrderRevision);
 public sealed record PeopleInfo(PersonInfo[] People, Guid? MyPersonId, LedgerRole CurrentRole, Guid OrderRevision);
 public sealed record PeoplePermissions(LedgerRole? CurrentRole, Guid? MyPersonId);
 
@@ -61,11 +58,7 @@ public sealed partial class MonetailApiClient
     {
         var ids = personIds.ToArray();
         return ExecuteMasterAsync(ledgerId, (access, ct) => SendPeopleAsync(HttpMethod.Put, $"{PeoplePath(ledgerId)}/order", access,
-            new { revision, personIds = ids }, null, ct), Masters.UpdatePeople, token, (generation, ledger, error) =>
-            {
-                if (error is PeopleRequestException { Code: "revision_conflict", LatestOrder: { } latest })
-                    Masters.UpdatePeopleOrder(generation, ledger, latest);
-            }, write: true);
+            new { revision, personIds = ids }, null, ct), Masters.UpdatePeople, token, write: true);
     }
 
     private static string PeoplePath(Guid ledgerId) => $"ledgers/{ledgerId:D}/people";

@@ -27,6 +27,7 @@ public sealed partial class MainWindow
         view.OrderRequested += BeginLedgerOrder;
         view.EditRequested += BeginLedgerRename;
         view.SaveOrderRequested += SaveLedgerOrder;
+        view.ReloadOrderRequested += ReloadLedgerOrder;
         view.CancelOrderRequested += CancelLedgerOrder;
     }
 
@@ -36,10 +37,18 @@ public sealed partial class MainWindow
         await ReadLedgerChoicesAsync(view);
     }
 
-    private Task ReadLedgerChoicesAsync(LedgerChoiceView view)
+    private async void ReloadLedgerOrder(object? sender, EventArgs args)
+    {
+        if (!closed && !busy && authentication is null && sender is LedgerChoiceView { Order: { IsConflicted: true } order } view &&
+            ReferenceEquals(view, OrderChoices))
+            await ReadLedgerChoicesAsync(view, order);
+    }
+
+    private Task ReadLedgerChoicesAsync(LedgerChoiceView view, LedgerOrderViewModel? conflict = null)
     {
         var api = connection.Api;
-        bool Current() => !closed && authentication is null && ReferenceEquals(view, OrderChoices) && ReferenceEquals(api, connection.Api);
+        bool Current() => !closed && authentication is null && ReferenceEquals(view, OrderChoices) && ReferenceEquals(api, connection.Api) &&
+            (conflict is null || ReferenceEquals(conflict, view.Order));
         // 閲覧用の行と選択は維持する。最新の順序版を確認するまで並び順の編集は開始しない。
         memberships.BeginRefresh();
         view.Render(memberships);
@@ -48,14 +57,18 @@ public sealed partial class MainWindow
             var latest = await api.ListLedgersAsync(lifetime.Token);
             if (Current())
             {
-                AcceptLedgerList(api, latest);
+                if (!AcceptLedgerList(api, latest))
+                    conflict?.ReloadVerified(latest);
             }
         }, message =>
         {
             if (Current())
             {
                 FailMembershipRead();
-                ShowError(message);
+                if (conflict is null)
+                    ShowError(message);
+                else
+                    conflict.ReloadFailed();
             }
         });
     }
@@ -82,21 +95,41 @@ public sealed partial class MainWindow
     private async void SaveLedgerOrder(object? sender, EventArgs args)
     {
         if (closed || busy || authentication is not null || sender is not LedgerChoiceView { Order: { } order } page ||
-            !ReferenceEquals(page, OrderChoices))
+            !ReferenceEquals(page, OrderChoices) || !order.CanSave)
             return;
         var api = connection.Api;
+        bool Current() => !closed && authentication is null && ReferenceEquals(api, connection.Api) &&
+            ReferenceEquals(page, OrderChoices) && ReferenceEquals(order, page.Order);
         await RunAsync(async () =>
         {
-            var before = order.Baseline;
-            var result = await order.SaveAsync(api, lifetime.Token);
-            if (closed || !ReferenceEquals(page, OrderChoices) || !ReferenceEquals(order, page.Order) ||
-                !ReferenceEquals(api, connection.Api) || authentication is not null)
-                return;
-            // 200か検証済みの順序版409だけが新規の全一覧。拒否や通信失敗時の元一覧を再採用しない。
-            if (result is null && ReferenceEquals(before, order.Baseline))
-                return;
-            if (!AcceptLedgerList(api, order.Baseline, clearSelection: result is not null) && result is not null)
-                page.ReleaseOrder();
+            try
+            {
+                var result = await order.SaveAsync(api, lifetime.Token);
+                if (Current() && result is not null && !AcceptLedgerList(api, result))
+                    page.ReleaseOrder();
+            }
+            catch (LedgerOrderConflictException conflict)
+            {
+                if (!Current())
+                    return;
+                // 競合中の入力・版には採用しない。現在の参加喪失だけは通常どおり編集を破棄する。
+                if (currentLedger is { } opened)
+                {
+                    var confirmed = conflict.Latest.Ledgers.FirstOrDefault(row => row.LedgerId == opened.LedgerId);
+                    if (confirmed is null)
+                    {
+                        AcceptLedgerList(api, conflict.Latest);
+                        return;
+                    }
+                    if (memberships.List?.Ledgers.FirstOrDefault(row => row.LedgerId == opened.LedgerId) is { } previous)
+                    {
+                        var verified = previous with { Role = confirmed.Role, MyPersonId = confirmed.MyPersonId };
+                        memberships.AcceptPermission(verified);
+                        SynchronizeOpenedLedger(api, verified);
+                    }
+                }
+                page.Render(memberships);
+            }
         });
     }
 
@@ -177,7 +210,10 @@ public sealed partial class MainWindow
             order.Resume(latest);
             ReleaseAuthentication();
             if (AcceptLedgerList(api, latest))
-                OrderChoices!.ShowOrder(order, allowLogout: true);
+            {
+                if (!order.IsConflicted)
+                    OrderChoices!.ShowOrder(order, allowLogout: true);
+            }
             else
                 RevealMembershipWorkspace();
         }
