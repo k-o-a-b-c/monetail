@@ -15,7 +15,7 @@ public sealed partial class TransferEditorViewModel
         if (saved is null && !TransferEditorRules.CanCreate(permissions))
             return null;
         var editor = saved is null ? TransferEditorState.Create(DateOnly.FromDateTime(DateTime.Now)) : TransferEditorState.Edit(saved);
-        if (saved is not null && (!TransferEditorRules.CanUse(permissions, methods, saved.FromPaymentMethodId) || !TransferEditorRules.CanUse(permissions, methods, saved.ToPaymentMethodId)))
+        if (saved is not null && !TransferEditorRules.CanEdit(permissions, methods, saved.FromPaymentMethodId, saved.ToPaymentMethodId))
             editor.EnterReadOnly(TransferReadOnlyReason.Forbidden);
         var model = new TransferEditorViewModel(editor, static () => new(false, false, false, false, true),
             paymentId => context.Api.PaymentName(ledger, paymentId),

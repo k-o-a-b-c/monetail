@@ -30,6 +30,7 @@ public sealed class TransferEditorState
     public TransferDraft Draft { get; }
     public TransferReadOnlyReason ReadOnlyReason { get; private set; }
     public bool IsReadOnly => ReadOnlyReason != TransferReadOnlyReason.None;
+    private readonly HashSet<Guid> rejectedRevisions = [];
     private TransferAutofillContext? autofill;
     private (string Name, Guid? From)? lastAutofillScope;
     private sealed record Baseline(DateTime At, string Name, Guid? From, Guid? To, int? Amount, string? Memo);
@@ -130,7 +131,7 @@ public sealed class TransferEditorState
             throw new InvalidOperationException("再読込できる競合状態ではありません。");
         if (saved.TransferId != TransferId) throw new TransferInputException("transferId", "同じ振替を再読込してください。");
         ValidateSaved(saved);
-        if (saved.Revision == Revision) throw new TransferInputException("revision", "競合した更新版は再読込できません。");
+        if (rejectedRevisions.Contains(saved.Revision)) throw new TransferInputException("revision", "競合した更新版は再読込できません。");
         Draft.Load(saved.TransactionAt, saved.Name, saved.FromPaymentMethodId, saved.ToPaymentMethodId, saved.Amount, saved.Memo, TransferSelectionSource.Saved);
         Revision = saved.Revision;
         baseline = CaptureBaseline();
@@ -143,6 +144,8 @@ public sealed class TransferEditorState
         if (!Enum.IsDefined(reason) || reason == TransferReadOnlyReason.None) throw new ArgumentOutOfRangeException(nameof(reason));
         if (ReadOnlyReason is TransferReadOnlyReason.Forbidden or TransferReadOnlyReason.NotFound && reason == TransferReadOnlyReason.Conflict)
             throw new InvalidOperationException("アクセスできない振替の競合情報は採用できません。");
+        if (reason == TransferReadOnlyReason.Conflict && Revision is Guid revision)
+            rejectedRevisions.Add(revision);
         ReadOnlyReason = reason; autofill = null;
     }
     private static void ValidateSaved(TransferInfo saved)

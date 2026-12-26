@@ -134,9 +134,14 @@ public sealed partial class TransferEditorViewModel
             return false;
         if (TransferEditorRules.CanCreate(permissions) && (!Editor.IsExisting ||
             Editor.SavedFromPaymentMethodId is Guid from && Editor.SavedToPaymentMethodId is Guid to &&
-            TransferEditorRules.CanUse(permissions, currentMethods, from) && TransferEditorRules.CanUse(permissions, currentMethods, to)))
+            TransferEditorRules.CanEdit(permissions, currentMethods, from, to)))
             return false;
 
+        return StopForPermissionLoss();
+    }
+
+    private bool StopForPermissionLoss()
+    {
         var lostReplay = HasUnknownWrite && !CanReplayUnknown;
         var stopPending = PendingRequest is not null && (!IsUnknown || lostReplay);
         if (Editor.ReadOnlyReason == TransferReadOnlyReason.Forbidden && !stopPending)

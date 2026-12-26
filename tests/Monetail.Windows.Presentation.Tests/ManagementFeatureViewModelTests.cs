@@ -1130,7 +1130,7 @@ public sealed class ManagementFeatureViewModelTests
         Assert.Null(model.SelectedPerson!.PersonId);
         Assert.False(model.PersonChoices.Single(person => person.PersonId == choice.PersonId).IsSelectable);
         Assert.True(model.CanSave);
-        Assert.Equal(failure switch { null => 3, "members" => 4, _ => 5 }, fixture.Requests.Count);
+        Assert.Equal(failure switch { null => 3, "people" => 5, _ => 4 }, fixture.Requests.Count);
         Assert.Single(fixture.Requests.Where(row => row.Method == HttpMethod.Patch));
     }
 
@@ -1192,6 +1192,54 @@ public sealed class ManagementFeatureViewModelTests
             Assert.Equal(2, deletes);
         }
         Assert.Single(model.Rows);
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public async Task ParticipantReloadRejectsAnyPreviouslyConflictedRevisionOfThatMember(bool exclude)
+    {
+        var first = new MemberInfo(Guid.NewGuid(), "初期", LedgerRole.Viewer, null, Guid.NewGuid());
+        var second = first with { DisplayName = "変更後", Revision = Guid.NewGuid() };
+        var third = second with { DisplayName = "最新", Revision = Guid.NewGuid() };
+        var current = second;
+        MemberInfo actor = null!;
+        var writes = 0;
+        using var fixture = new ManagementTestContext(request =>
+        {
+            if (request.Method == HttpMethod.Get)
+                return request.RequestUri!.AbsolutePath.EndsWith("/members", StringComparison.Ordinal)
+                    ? Json(new MembersInfo([actor, current])) : Json(People([]));
+            Assert.Equal(exclude ? HttpMethod.Delete : HttpMethod.Patch, request.Method);
+            return RevisionProblem(++writes == 1 ? second : third);
+        });
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+        actor = Actor(model) with { Revision = first.Revision };
+        ShowParticipants(model, new([actor, first]));
+        await (exclude ? model.ExcludeCommand : model.EditCommand).ExecuteAsync(first);
+        Assert.False(await model.SaveEditorAsync());
+        await model.ReloadConflictCommand.ExecuteAsync(null);
+        Assert.Equal(second, model.Editing);
+        model.Role = "Admin";
+        Assert.False(await model.SaveEditorAsync());
+
+        current = first;
+        await model.ReloadConflictCommand.ExecuteAsync(null);
+        Assert.Equal(second, model.Editing);
+        Assert.Equal("Admin", model.Role);
+        Assert.Equal(second, model.Rows.Single(row => row.Member.AccountId == first.AccountId).Member);
+        Assert.True(model.IsConflicted);
+        Assert.True(model.CanReloadConflict);
+        Assert.False(await model.SaveEditorAsync());
+        Assert.Equal(2, writes);
+
+        current = third;
+        await model.ReloadConflictCommand.ExecuteAsync(null);
+        Assert.Equal(third, model.Editing);
+        Assert.True(model.CanSave);
+        Assert.Equal(2, writes);
+        model.CloseEditor();
+        await model.EditCommand.ExecuteAsync(actor);
+        Assert.True(model.CanSave); // 別の参加者の同じ版は拒否しない。
     }
 
     [Theory]

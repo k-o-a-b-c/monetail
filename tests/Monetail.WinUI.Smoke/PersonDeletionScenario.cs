@@ -45,9 +45,10 @@ public partial class App
             server.ConflictNextSave = true;
             await InvokeAsync(() => Find<Button>(root, "SavePersonButton"));
             await Wait(() => Find<InfoBar>(root, "PersonConflict").IsOpen);
-            Check(!Find<Button>(root, "SavePersonButton").IsEnabled && server.Reads == 2, "削除競合は再取得せず、古い版での削除を禁止");
+            Check(Equals(((Button)Find<InfoBar>(root, "PersonConflict").ActionButton).Content, "入力を破棄して再読込") &&
+                !Find<Button>(root, "SavePersonButton").IsEnabled && server.Reads == 2, "削除競合は再取得せず、古い版での削除を禁止");
             var oldBody = server.Writes[^1].Body;
-            await InvokeAsync(() => All(Find<ContentDialog>(root, "PersonDialog")).OfType<Button>().Single(b => Equals(b.Content, "入力を破棄して再読込")));
+            await InvokeAsync(() => (Button)Find<InfoBar>(root, "PersonConflict").ActionButton);
             await Wait(() => server.Reads == 3 && Find<Button>(root, "SavePersonButton").IsEnabled);
             Check(Find<TextBlock>(root, "PersonDeleteNotice").Text.Contains("母・最新") &&
                 Find<Button>(root, "SavePersonButton").IsEnabled && server.Writes.Count == 2,

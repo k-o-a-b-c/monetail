@@ -95,7 +95,7 @@ public partial class App
             await Wait(() => Find<InfoBar>(root, "PaymentConflict").IsOpen);
             Check(Find<TextBox>(root, "PaymentName").Text == "未保存の名前" && !PaymentDialogFor(root).IsPrimaryButtonEnabled && server.Reads == 2,
                 "編集競合は保存を止め、明示操作までは未保存入力を保持");
-            await InvokeAsync(() => All(PaymentDialogFor(root)).OfType<Button>().Single(b => Equals(b.Content, "入力を破棄して再読込")));
+            await InvokeAsync(() => (Button)Find<InfoBar>(root, "PaymentConflict").ActionButton);
             await Wait(() => Find<TextBox>(root, "PaymentName").Text == "最新名" && PaymentDialogFor(root).IsPrimaryButtonEnabled);
             Check(server.Reads == 3, "通常の対象GETから編集を開き直す");
             await InvokeAsync(() => PaymentFooter(root, true)); await Wait(() => PaymentEditorClosed(root));

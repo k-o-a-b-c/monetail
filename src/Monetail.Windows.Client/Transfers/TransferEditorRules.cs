@@ -12,6 +12,8 @@ public static class TransferEditorRules
         LedgerWriteRules.CanStartPaymentRecord(permissions?.CurrentRole, permissions?.MyPersonId);
     public static bool CanUse(PeoplePermissions? permissions, PaymentMethodsInfo methods, Guid paymentId) => methods.PaymentMethods.FirstOrDefault(p => p.PaymentMethodId == paymentId) is { } payment &&
         LedgerWriteRules.CanWriteForPaymentOwner(permissions?.CurrentRole, permissions?.MyPersonId, payment.OwnerPersonId);
+    public static bool CanEdit(PeoplePermissions? permissions, PaymentMethodsInfo methods, Guid from, Guid to) =>
+        CanUse(permissions, methods, from) && CanUse(permissions, methods, to);
     public static void Validate(TransferSnapshot snapshot, PeopleInfo people, PaymentMethodsInfo methods, PeoplePermissions? permissions)
     {
         var day = DateOnly.FromDateTime(snapshot.TransactionAt);

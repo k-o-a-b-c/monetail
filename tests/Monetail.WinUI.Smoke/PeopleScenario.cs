@@ -102,7 +102,7 @@ public partial class App
             await Wait(() => Find<InfoBar>(root, "PersonConflict").IsOpen);
             Check(name().Text == "父・編集中" && !Save().IsEnabled && server.Reads == reads, "競合は入力を保持し、再取得も保存もしない");
             if (capture) { await Settle(); await Capture(Find<ContentDialog>(root, "PersonDialog"), output, "10-person-conflict"); }
-            Button reload() => All(Find<ContentDialog>(root, "PersonDialog")).OfType<Button>().Single(b => Equals(b.Content, "入力を破棄して再読込"));
+            Button reload() => (Button)Find<InfoBar>(root, "PersonConflict").ActionButton;
             var writesAtConflict = server.Writes.Count;
             server.FailNextRead = true;
             await InvokeAsync(reload);

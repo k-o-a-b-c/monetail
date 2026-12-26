@@ -4,9 +4,10 @@ namespace Monetail.Windows.Presentation.Management;
 internal sealed class MasterRevisionConflicts
 {
     internal const string Notice = "ほかの操作で変更されています。再読込すると、編集中の並び順を破棄して最新の順序に戻します。";
+    internal const string AccessLost = "現在の権限ではこの操作を続けられません。入力を保持しています。";
     internal const string Stale = "最新の版を確認できませんでした。入力を保持しています。もう一度再読込してください。";
-    private readonly Dictionary<Guid, Guid> rows = [];
-    private readonly Dictionary<Guid, Guid> orders = [];
+    private readonly HashSet<(Guid Id, Guid Revision)> rows = [];
+    private readonly HashSet<(Guid Scope, Guid Revision)> orders = [];
 
     private long targetGeneration;
     public void ChangeTarget() => targetGeneration++;
@@ -20,8 +21,8 @@ internal sealed class MasterRevisionConflicts
             !token.IsCancellationRequested && !context.IsDisposed && !context.IsSuspended;
     }
 
-    public void RejectRow(Guid id, Guid revision) => rows[id] = revision;
-    public void RejectOrder(Guid owner, Guid revision) => orders[owner] = revision;
-    public bool RowBlocked(Guid id, Guid revision) => rows.TryGetValue(id, out var rejected) && revision == rejected;
-    public bool OrderBlocked(Guid owner, Guid revision) => orders.TryGetValue(owner, out var rejected) && revision == rejected;
+    public void RejectRow(Guid id, Guid revision) => rows.Add((id, revision));
+    public void RejectOrder(Guid owner, Guid revision) => orders.Add((owner, revision));
+    public bool RowBlocked(Guid id, Guid revision) => rows.Contains((id, revision));
+    public bool OrderBlocked(Guid owner, Guid revision) => orders.Contains((owner, revision));
 }

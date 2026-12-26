@@ -164,6 +164,14 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
 
     public Task LoadAsync(CancellationToken token) => ReadListAsync(token, () => true, null, message => ListError = message);
 
+    private bool IsRejectedConflictSnapshot(PeopleInfo snapshot)
+    {
+        if (Editing is { } edit)
+            return snapshot.People.SingleOrDefault(item => item.PersonId == edit.PersonId) is { } row &&
+                conflicts.RowBlocked(row.PersonId, row.Revision);
+        return conflicts.OrderBlocked(Context.LedgerId, snapshot.OrderRevision);
+    }
+
     private Task ReadListAsync(CancellationToken token, Func<bool> current, Action? loaded, Action<string> failed) => Context.ReadAsync(async () =>
     {
         if (!current()) return;
@@ -172,6 +180,16 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
             var result = await Context.Api.ListPeopleAsync(Context.LedgerId, token);
             if (!token.IsCancellationRequested && !Context.IsDisposed && current())
             {
+                if (loaded is not null && !CanWriteConflictTarget)
+                {
+                    failed(MasterRevisionConflicts.AccessLost);
+                    return;
+                }
+                if (loaded is not null && IsRejectedConflictSnapshot(result))
+                {
+                    failed(MasterRevisionConflicts.Stale);
+                    return;
+                }
                 Apply(result);
                 loaded?.Invoke();
             }
@@ -374,11 +392,6 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
         }
         return ReadListAsync(token, current, () =>
         {
-            if (!CanWriteConflictTarget)
-            {
-                Failed("現在の権限ではこの操作を続けられません。入力を保持しています。");
-                return;
-            }
             if (rejected is not null)
             {
                 var row = Info!.People.SingleOrDefault(item => item.PersonId == rejected.PersonId);
@@ -387,8 +400,6 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
                     CloseEditor();
                     ListError = "対象の人物は一覧にありません。";
                 }
-                else if (row.Revision == rejected.Revision)
-                    Failed(MasterRevisionConflicts.Stale);
                 else
                 {
                     InitializeEditor(row, deletion);
@@ -398,10 +409,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
             }
             else
             {
-                if (Info!.OrderRevision == OrderRevision)
-                    Failed(MasterRevisionConflicts.Stale);
-                else
-                    Order();
+                Order();
                 ReevaluatePermissions();
                 NotifyState();
             }

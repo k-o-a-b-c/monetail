@@ -44,6 +44,12 @@ public sealed partial class TransferEditorViewModel
                 ShowNotice("家計簿への参加状態と権限を確認できませんでした。");
                 return TransferConflictReloadResult.Unchanged;
             }
+            if (!TransferEditorRules.CanEdit(Permissions, currentMethods, saved.FromPaymentMethodId, saved.ToPaymentMethodId))
+            {
+                StopForPermissionLoss();
+                UpdateMasters(currentPeople, currentMethods);
+                return TransferConflictReloadResult.Unchanged;
+            }
             Editor.ReloadAfterConflict(saved);
             UpdateMasters(currentPeople, currentMethods);
             NoticeOpen = Editor.IsReadOnly;

@@ -103,7 +103,7 @@ public partial class App
             await Wait(() => Find<InfoBar>(root, "CategoryConflict").IsOpen);
             Check(name().Text == "未保存入力" && !CategoryDialogFor(root).IsPrimaryButtonEnabled && server.Reads == 1,
                 "科目の競合では入力・元版を保持して保存を止める");
-            await InvokeAsync(() => All(CategoryDialogFor(root)).OfType<Button>().Single(b => Equals(b.Content, "入力を破棄して再読込")));
+            await InvokeAsync(() => (Button)Find<InfoBar>(root, "CategoryConflict").ActionButton);
             await Wait(() => name().Text == "最新名" && CategoryDialogFor(root).IsPrimaryButtonEnabled);
             Check(server.Reads == 2, "明示した一覧GETが成功したときだけ科目編集を初期化");
             ChooseCategory(root, "CategoryIncome", "Expense"); ChooseCategory(root, "CategoryTax", "ReducedNewspaper");

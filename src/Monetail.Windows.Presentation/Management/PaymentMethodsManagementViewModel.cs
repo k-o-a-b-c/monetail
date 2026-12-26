@@ -168,6 +168,15 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
 
     public Task LoadAsync(CancellationToken token) => ReadListAsync(token, () => true, null, message => ListError = message);
 
+    private bool IsRejectedConflictSnapshot(PaymentMethodsInfo snapshot)
+    {
+        if (Editing is { } edit)
+            return snapshot.PaymentMethods.SingleOrDefault(item => item.PaymentMethodId == edit.PaymentMethodId) is { } row &&
+                (row.OwnerPersonId != edit.OwnerPersonId || conflicts.RowBlocked(row.PaymentMethodId, row.Revision));
+        return snapshot.OwnerOrderRevisions.SingleOrDefault(group => group.OwnerPersonId == OrderOwner) is { } order &&
+            conflicts.OrderBlocked(OrderOwner, order.OrderRevision);
+    }
+
     private Task ReadListAsync(CancellationToken token, Func<bool> current, Action? loaded, Action<string> failed) => Context.ReadAsync(async () =>
     {
         if (!current()) return;
@@ -176,6 +185,16 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
             var (people, result) = await Context.Api.RefreshTransferMastersAsync(Context.LedgerId, token);
             if (!token.IsCancellationRequested && !Context.IsDisposed && current())
             {
+                if (loaded is not null && !CanWriteConflictTarget)
+                {
+                    failed(MasterRevisionConflicts.AccessLost);
+                    return;
+                }
+                if (loaded is not null && IsRejectedConflictSnapshot(result))
+                {
+                    failed(MasterRevisionConflicts.Stale);
+                    return;
+                }
                 People = people;
                 Apply(result);
                 loaded?.Invoke();
@@ -401,11 +420,6 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         }
         return ReadListAsync(token, current, () =>
         {
-            if (!CanWriteConflictTarget)
-            {
-                Failed("現在の権限ではこの操作を続けられません。入力を保持しています。");
-                return;
-            }
             if (rejected is not null)
             {
                 var row = Info!.PaymentMethods.SingleOrDefault(item => item.PaymentMethodId == rejected.PaymentMethodId);
@@ -414,8 +428,6 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
                     CloseEditor();
                     ListError = "対象の支払方法は一覧にありません。";
                 }
-                else if (row.OwnerPersonId != rejected.OwnerPersonId || row.Revision == rejected.Revision)
-                    Failed(MasterRevisionConflicts.Stale);
                 else
                 {
                     InitializeEditor(row, deletion);
@@ -431,8 +443,6 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
                     FinishOrder();
                     ListError = "並び順の対象の所有者は一覧にありません。";
                 }
-                else if (group.OrderRevision == OrderRevision)
-                    Failed(MasterRevisionConflicts.Stale);
                 else
                     Order(OrderOwner);
                 ReevaluatePermissions();

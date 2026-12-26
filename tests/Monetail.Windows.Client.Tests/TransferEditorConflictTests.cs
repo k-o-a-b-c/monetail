@@ -27,6 +27,40 @@ public sealed partial class TransferEditorStateTests
         Assert.Throws<InvalidOperationException>(() => state.ReloadAfterConflict(saved));
     }
 
+    [Fact]
+    public void TransferEditorRejectsEveryConflictedRevisionDuringTheSameEdit()
+    {
+        var first = Saved();
+        var second = first with { Revision = Guid.NewGuid(), Name = "二版目" };
+        var third = second with { Revision = Guid.NewGuid(), Name = "三版目" };
+        var state = TransferEditorState.Edit(first);
+        state.Draft.Name = "初回入力";
+        state.RegisterConflict(second);
+        state.ReloadAfterConflict(second);
+        state.Draft.Name = "二回目入力";
+        state.RegisterConflict(third);
+        var before = Capture(state);
+
+        foreach (var rejected in new[] { first, second })
+        {
+            Assert.Equal("revision", Assert.Throws<TransferInputException>(() => state.ReloadAfterConflict(rejected)).Field);
+            Assert.Equal(before, Capture(state));
+            Assert.Throws<InvalidOperationException>(() => state.PrepareSave(TransferSaveKind.Update));
+            Assert.Throws<InvalidOperationException>(() => state.PrepareDelete());
+        }
+
+        state.ReloadAfterConflict(third);
+        Assert.Equal(third.Name, state.Draft.Name);
+        Assert.Equal(third.Revision, state.PrepareSave(TransferSaveKind.Update).Revision);
+        Assert.False(state.HasUnsavedChanges);
+
+        // 別の編集セッションへ履歴を共有しない。
+        var reopened = TransferEditorState.Edit(second);
+        reopened.RegisterConflict(third);
+        reopened.ReloadAfterConflict(first);
+        Assert.Equal(first.Revision, reopened.PrepareDelete().Revision);
+    }
+
     [Theory]
     [InlineData(TransferReadOnlyReason.Conflict)] [InlineData(TransferReadOnlyReason.Forbidden)] [InlineData(TransferReadOnlyReason.NotFound)]
     public void TransferEditorReadOnlyKeepsReadableValuesAndBlocksEveryMutationAndPreparation(TransferReadOnlyReason reason)

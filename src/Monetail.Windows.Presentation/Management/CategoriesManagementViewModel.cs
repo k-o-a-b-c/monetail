@@ -158,6 +158,14 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
 
     public Task LoadAsync(CancellationToken token) => ReadListAsync(token, () => true, null, message => ListError = message);
 
+    private bool IsRejectedConflictSnapshot(CategoriesInfo snapshot)
+    {
+        if (Editing is { } edit)
+            return snapshot.Categories.SingleOrDefault(item => item.CategoryId == edit.CategoryId) is { } row &&
+                conflicts.RowBlocked(row.CategoryId, row.Revision);
+        return conflicts.OrderBlocked(Context.LedgerId, snapshot.OrderRevision);
+    }
+
     private Task ReadListAsync(CancellationToken token, Func<bool> current, Action? loaded, Action<string> failed) => Context.ReadAsync(async () =>
     {
         if (!current()) return;
@@ -166,6 +174,16 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
             var result = await Context.Api.ListCategoriesAsync(Context.LedgerId, token);
             if (!token.IsCancellationRequested && !Context.IsDisposed && current())
             {
+                if (loaded is not null && !CanWriteConflictTarget)
+                {
+                    failed(MasterRevisionConflicts.AccessLost);
+                    return;
+                }
+                if (loaded is not null && IsRejectedConflictSnapshot(result))
+                {
+                    failed(MasterRevisionConflicts.Stale);
+                    return;
+                }
                 Apply(result);
                 loaded?.Invoke();
             }
@@ -373,11 +391,6 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
         }
         return ReadListAsync(token, current, () =>
         {
-            if (!CanWriteConflictTarget)
-            {
-                Failed("現在の権限ではこの操作を続けられません。入力を保持しています。");
-                return;
-            }
             if (rejected is not null)
             {
                 var row = Info!.Categories.SingleOrDefault(item => item.CategoryId == rejected.CategoryId);
@@ -386,8 +399,6 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
                     CloseEditor();
                     ListError = "対象の科目は一覧にありません。";
                 }
-                else if (row.Revision == rejected.Revision)
-                    Failed(MasterRevisionConflicts.Stale);
                 else
                 {
                     InitializeEditor(row, deletion);
@@ -397,10 +408,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
             }
             else
             {
-                if (Info!.OrderRevision == OrderRevision)
-                    Failed(MasterRevisionConflicts.Stale);
-                else
-                    Order();
+                Order();
                 ReevaluatePermissions();
                 NotifyState();
             }

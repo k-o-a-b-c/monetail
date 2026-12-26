@@ -16,7 +16,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     public ManagementContext Context { get; }
     public MembersInfo? Info => CanViewMembers ? shownMembers?.Members : null;
     public MemberInfo? Editing { get; private set; }
-    // 同じ一覧から編集／除外を開き直しても、一度競合した古い行版では書き込まない。
+    // 同じ管理コンテキストで競合を確認した対象・行版は、再読込や再表示で採用しない。
     private readonly HashSet<(Guid AccountId, Guid Revision)> conflicted = [];
     private (LedgerInvitationsInfo Value, MonetailApiClient Api, long Version)? invitations;
     public LedgerInvitationsInfo? Invitations => invitations is { } current &&
@@ -248,9 +248,6 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     {
         if (Context.IsDisposed || Context.Api.AdminAccessVersion(Context.LedgerId) is not long version)
             return;
-        conflicted.RemoveWhere(stale =>
-            !(Editing is { } edit && (edit.AccountId, edit.Revision) == stale) &&
-            !info.Members.Any(member => (member.AccountId, member.Revision) == stale));
         shownMembers = new(info, Context.Api, version, null);
         shownPeople = people;
         Rows.Clear();
@@ -441,6 +438,8 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
             if (!IsCurrentEditorAccess(api, version, token, edit))
                 return;
             var target = members.Members.SingleOrDefault(row => row.AccountId == edit.AccountId);
+            if (reload && target is not null && conflicted.Contains((target.AccountId, target.Revision)))
+                throw new ApiConnectionException();
             var peopleForChoices = shownPeople!;
             if (reload || MissingAssignedPerson(members, peopleForChoices))
             {
@@ -450,12 +449,9 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
                 if (peopleForChoices.CurrentRole != LedgerRole.Admin)
                     throw new ApiConnectionException();
             }
-            if (reload && target?.Revision == edit.Revision)
-                throw new ApiConnectionException();
             Apply(members, peopleForChoices);
             if (reload)
             {
-                conflicted.Remove((edit.AccountId, edit.Revision));
                 if (target is null)
                 {
                     CloseEditor();
@@ -891,7 +887,6 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     private void InvalidateMemberList()
     {
         memberVisit++;
-        conflicted.Clear();
         pendingMembers = null;
         shownMembers = null;
         shownPeople = null;
@@ -909,6 +904,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
 
     public void DropAdminData()
     {
+        conflicted.Clear();
         editorDenied = true;
         personRefresh = PersonRefresh.None;
         InvalidateMemberList();
