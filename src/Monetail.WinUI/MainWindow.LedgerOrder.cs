@@ -128,6 +128,8 @@ public sealed partial class MainWindow
                         SynchronizeOpenedLedger(api, verified);
                     }
                 }
+                // 409の検証済み全一覧で判明した参加解除は、編集中の順序を置換しなくても確定する。
+                transferConflicts.AcceptMembership(conflict.Latest.Ledgers.Select(row => row.LedgerId));
                 page.Render(memberships);
             }
         });
