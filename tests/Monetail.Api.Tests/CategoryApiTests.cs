@@ -250,7 +250,7 @@ public sealed partial class CategoryApiTests
     public async Task LedgerPartitionAndRequestScopeDoNotLeakOrChangeOtherLedger()
     {
         await using var f = await Fixture.Create();
-        var other = (await Send(f.Client, "POST", "/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }, 201)).GetProperty("ledgerId").GetString()!;
+        var other = await f.Client.CreateLedgerIdAsync("別家計簿");
         var foreign = Row(await Send(f.Client, "POST", $"/ledgers/{other}/categories", CreateInput("同名"), 201));
         var ownRequest = Guid.NewGuid(); var own = Row(await f.Call("POST", CreateInput("同名", ownRequest), 201)); var before = f.Snapshot();
         await f.Call("PATCH", new { revision = Revision(foreign), name = "不可" }, 404, Path(foreign));
@@ -272,7 +272,7 @@ public sealed partial class CategoryApiTests
             Assert.Equal(BusinessRequest.ConflictType, (await f.Call("POST", input, 422)).GetProperty("type").GetString());
         Assert.Equal(BusinessRequest.ConflictType, (await Send(f.Client, "POST", $"/ledgers/{f.Ledger}/people", new { requestId = request, name = "A" }, 422)).GetProperty("type").GetString());
         var account = await f.App.AddAccountAsync();
-        f.App.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id,role,joined_at_utc,revision) VALUES('{DbUuid(f.Ledger)}','{account.UserId}','Admin','2026-01-01','{DbUuid(Guid.NewGuid())}')");
+        f.App.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id, display_order,role,joined_at_utc,revision) VALUES('{DbUuid(f.Ledger)}','{account.UserId}', 0,'Admin','2026-01-01','{DbUuid(Guid.NewGuid())}')");
         using var other = f.App.Client(); var options = await f.App.BeginAsync(other);
         using var login = await f.App.VerifyAsync(other, f.App.AssertionFor(options, account.UserId, account.CredentialId));
         Assert.Equal(HttpStatusCode.NoContent, login.StatusCode); await LoginTestApp.CsrfAsync(other);
@@ -326,7 +326,7 @@ public sealed partial class CategoryApiTests
     [Fact]
     public async Task AppendIncludesDisabledGapsAndDoesNotChangeUnrelatedVersionsOrTaxHistory()
     {
-        await using var f = await Fixture.Create(); var other = (await Send(f.Client, "POST", "/ledgers", new { requestId = Guid.NewGuid(), name = "別" }, 201)).GetProperty("ledgerId").GetString()!;
+        await using var f = await Fixture.Create(); var other = await f.Client.CreateLedgerIdAsync("別");
         var person = (await Send(f.Client, "POST", $"/ledgers/{f.Ledger}/people", new { requestId = Guid.NewGuid(), name = "本人" }, 201)).GetProperty("people")[0];
         await Send(f.Client, "POST", $"/ledgers/{f.Ledger}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = person.GetProperty("personId").GetString(), name = "現金" }, 201);
         var fixedData = f.App.Database.Snapshot(new[] { "ledger_people", "ledger_payment_methods", "tax_categories", "tax_rate_history" });
@@ -569,7 +569,7 @@ public sealed partial class CategoryApiTests
         public static async Task<Fixture> Create()
         {
             var f = new Fixture { App = await LoginTestApp.CreateAsync() }; f.Client = f.App.Client(); await f.App.LoginAsync(f.Client); await LoginTestApp.CsrfAsync(f.Client);
-            f.Ledger = (await Send(f.Client, "POST", "/ledgers", new { requestId = Guid.NewGuid(), name = "家計簿" }, 201)).GetProperty("ledgerId").GetString()!;
+            f.Ledger = await f.Client.CreateLedgerIdAsync("家計簿");
             return f;
         }
         public Task<JsonElement> Call(string method, object? input = null, int status = 200, string suffix = "") => Send(Client, method, Root + suffix, input, status);

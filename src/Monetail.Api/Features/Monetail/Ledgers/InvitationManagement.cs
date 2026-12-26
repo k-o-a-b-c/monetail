@@ -115,14 +115,13 @@ public sealed partial class LedgerManagementService
             await transaction.CommitAsync(token);
             return new InvitationPreview("already_member", invite.LedgerId, ledgerName, invite.ExpiresAtUtc);
         }
-        context.Add(new LedgerMember
+        await ledgers.AppendMembershipAsync(new LedgerMember
         {
             LedgerId = invite.LedgerId, AuthUserId = accountId, Role = LedgerRole.Viewer, JoinedAtUtc = Now, Revision = Version()
-        });
+        }, token);
         invite.UsedByAuthUserId = accountId;
         invite.UsedAtUtc = Now;
         await context.SaveChangesAsync(token);
-        await ledgers.RememberOpenedAsync(invite.LedgerId, actor, token);
         await RequireLoginAsync(actor, token);
         if (!await context.Set<LedgerMember>().AsNoTracking().AnyAsync(row => row.LedgerId == invite.LedgerId &&
             row.AuthUserId == accountId && row.Role == LedgerRole.Viewer && row.PersonId == null, token))

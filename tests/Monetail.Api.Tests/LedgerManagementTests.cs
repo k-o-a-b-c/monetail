@@ -1010,7 +1010,7 @@ public sealed class LedgerManagementTests
         Assert.Equal(revision.GetGuid().ToString("D"), revision.GetString());
         Assert.Equal("Viewer", joined.GetProperty("ledger").GetProperty("role").GetString());
         Assert.Equal(JsonValueKind.Null, joined.GetProperty("ledger").GetProperty("myPersonId").ValueKind);
-        Assert.Equal(DbUuid(id), app.Database.Scalar($"SELECT last_opened_ledger_id FROM ledger_navigation WHERE auth_user_id='{account.UserId}'"));
+        Assert.Equal(DBNull.Value, app.Database.Scalar($"SELECT last_opened_ledger_id FROM ledger_account_state WHERE auth_user_id='{account.UserId}'"));
         var afterJoin = app.Database.Snapshot(app.Database.Tables());
         await AssertInactiveInvitationAsync(owner, guest, id, requestId, newId, value, "invitation_used");
         Assert.Equal(afterJoin, app.Database.Snapshot(app.Database.Tables()));
@@ -1288,7 +1288,7 @@ public sealed class LedgerManagementTests
         Assert.Empty(joinedResponse.Content.Headers.ContentEncoding);
         var joined = await joinedResponse.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("joined", joined.GetProperty("status").GetString());
-        Assert.Equal(DbUuid(id), app.Database.Scalar($"SELECT last_opened_ledger_id FROM ledger_navigation WHERE auth_user_id='{account.UserId}'"));
+        Assert.Equal(DBNull.Value, app.Database.Scalar($"SELECT last_opened_ledger_id FROM ledger_account_state WHERE auth_user_id='{account.UserId}'"));
 
         using var revokedResponse = await owner.SendAsync(revoke);
         Assert.Equal(HttpStatusCode.OK, revokedResponse.StatusCode);
@@ -1300,8 +1300,8 @@ public sealed class LedgerManagementTests
     [Theory]
     [InlineData("ledger_members")]
     [InlineData("ledger_invitations")]
-    [InlineData("ledger_navigation")]
-    public async Task JoinFailureRollsBackMembershipInvitationAndNavigation(string table)
+    [InlineData("ledger_account_state")]
+    public async Task JoinFailureRollsBackMembershipInvitationAndOrderRevision(string table)
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var owner = await LoginAsync(app);
@@ -1317,6 +1317,57 @@ public sealed class LedgerManagementTests
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
         app.Database.Execute("DROP TRIGGER fail_join");
         await Call(guest, "POST", "/ledger-invitations/accept", new { token = InviteToken(issued) });
+    }
+
+    [Fact]
+    public async Task JoiningAndExclusionChangeOnlyTheAffectedAccountsOrderAndKeepItsSelection()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var owner = await LoginAsync(app);
+        var target = await LedgerAsync(owner);
+        var invite = await Call(owner, "POST", $"/ledgers/{target}/invitations", new { requestId = Guid.NewGuid() }, HttpStatusCode.Created);
+        var token = InviteToken(invite);
+        var guestAccount = await app.AddAccountAsync();
+        using var guest = await LoginAsync(app, guestAccount);
+        var original = await guest.CreateLedgerIdAsync("既存");
+        using var openOriginal = await guest.PostAsync($"/ledgers/{original}/open", null);
+        Assert.Equal(HttpStatusCode.OK, openOriginal.StatusCode);
+        var scope = $" WHERE auth_user_id='{guestAccount.UserId}'";
+        app.Database.Execute($"UPDATE ledger_members SET display_order={int.MaxValue}" + scope);
+        var before = app.Database.Snapshot();
+        var overflow = await Call(guest, "POST", "/ledger-invitations/accept", new { token }, HttpStatusCode.BadRequest);
+        Assert.EndsWith("#invalid_input", overflow.GetProperty("type").GetString());
+        Assert.False(overflow.TryGetProperty("errors", out _));
+        Assert.Equal(before, app.Database.Snapshot());
+
+        app.Database.Execute("UPDATE ledger_members SET display_order=5" + scope);
+        var ownerOrder = (await owner.GetFromJsonAsync<LedgerListResponse>("/ledgers"))!.OrderRevision;
+        var initial = (await guest.GetFromJsonAsync<LedgerListResponse>("/ledgers"))!;
+        await Call(guest, "POST", "/ledger-invitations/accept", new { token });
+        var joined = (await guest.GetFromJsonAsync<LedgerListResponse>("/ledgers"))!;
+        Assert.Equal([Guid.Parse(original), Guid.Parse(target)], joined.Ledgers.Select(ledger => ledger.LedgerId));
+        Assert.NotEqual(initial.OrderRevision, joined.OrderRevision);
+        Assert.Equal(6L, app.Database.Scalar("SELECT display_order FROM ledger_members" + scope + $" AND ledger_id='{DbUuid(target)}'"));
+        Assert.Equal(DbUuid(original), app.Database.Scalar("SELECT last_opened_ledger_id FROM ledger_account_state" + scope));
+
+        using var openJoined = await guest.PostAsync($"/ledgers/{target}/open", null);
+        Assert.Equal(HttpStatusCode.OK, openJoined.StatusCode);
+        var member = Member(await Call(owner, "GET", $"/ledgers/{target}/members"), guestAccount.UserId);
+        var path = $"/ledgers/{target}/members/{guestAccount.UserId}";
+        var delete = new { revision = Revision(member) };
+        app.Database.Execute("CREATE TRIGGER fail_exclusion BEFORE UPDATE OF order_revision ON ledger_account_state BEGIN SELECT RAISE(ABORT,'synthetic-private-error'); END");
+        before = app.Database.Snapshot();
+        StoreProblemAssertions.AssertBody(await Call(owner, "DELETE", path, delete, HttpStatusCode.ServiceUnavailable));
+        Assert.Equal(before, app.Database.Snapshot());
+        app.Database.Execute("DROP TRIGGER fail_exclusion");
+        await Call(owner, "DELETE", path, delete);
+
+        var remaining = (await guest.GetFromJsonAsync<LedgerListResponse>("/ledgers"))!;
+        Assert.Equal(Guid.Parse(original), Assert.Single(remaining.Ledgers).LedgerId);
+        Assert.NotEqual(joined.OrderRevision, remaining.OrderRevision);
+        Assert.Equal(5L, app.Database.Scalar("SELECT display_order FROM ledger_members" + scope));
+        Assert.Equal(DbUuid(target), app.Database.Scalar("SELECT last_opened_ledger_id FROM ledger_account_state" + scope));
+        Assert.Equal(ownerOrder, (await owner.GetFromJsonAsync<LedgerListResponse>("/ledgers"))!.OrderRevision);
     }
 
     [Fact]
@@ -1764,9 +1815,9 @@ public sealed class LedgerManagementTests
 
     private static string InviteToken(JsonElement value) => new Uri(value.GetProperty("url").GetString()!).Fragment["#token=".Length..];
     private static void AddMember(LoginTestApp app, string id, string accountId, string role = "Viewer", string? personId = null) =>
-        app.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id,role,joined_at_utc,revision,person_id) VALUES('{DbUuid(id)}','{accountId}','{role}','2026-10-01','{DbUuid(Guid.NewGuid())}',{(personId is null ? "NULL" : "'" + DbUuid(personId) + "'")})");
+        app.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id, display_order,role,joined_at_utc,revision,person_id) VALUES('{DbUuid(id)}','{accountId}', 0,'{role}','2026-10-01','{DbUuid(Guid.NewGuid())}',{(personId is null ? "NULL" : "'" + DbUuid(personId) + "'")})");
     private static async Task<string> LedgerAsync(HttpClient client) =>
-        (await Call(client, "POST", "/ledgers", new { requestId = Guid.NewGuid(), name = "家計簿" }, HttpStatusCode.Created)).GetProperty("ledgerId").GetString()!;
+        await client.CreateLedgerIdAsync("家計簿");
     private static async Task<JsonElement> PersonAsync(HttpClient client, string id, string name) =>
         (await Call(client, "POST", $"/ledgers/{id}/people", new { requestId = Guid.NewGuid(), name }, HttpStatusCode.Created)).GetProperty("people").EnumerateArray().Single(row => row.GetProperty("name").GetString() == name);
     private static async Task<HttpClient> LoginAsync(LoginTestApp app, (string UserId, byte[] CredentialId)? account = null)

@@ -29,6 +29,8 @@ public sealed class LedgerMember
     public Guid LedgerId { get; set; }
     /// <summary>参加するアカウントの識別子を保持する。</summary>
     public string AuthUserId { get; set; } = null!;
+    /// <summary>アカウントの家計簿一覧における順位値を保持する。</summary>
+    public int DisplayOrder { get; set; }
     /// <summary>Viewer・Editor・Adminの役割を保持する。</summary>
     public LedgerRole Role { get; set; }
     /// <summary>参加日時をUTCで保持する。</summary>

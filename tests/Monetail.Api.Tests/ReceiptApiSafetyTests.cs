@@ -343,7 +343,7 @@ public sealed partial class ReceiptWriteApiTests
             using var response = await f.Client.PostBusinessAsync(path, body); Assert.Equal(HttpStatusCode.Created, response.StatusCode);
             return (await response.Content.ReadFromJsonAsync<JsonObject>())!;
         }
-        var ledger = (await Post("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }))["ledgerId"]!.GetValue<string>();
+        var ledger = await f.Client.CreateLedgerIdAsync("別家計簿");
         var person = (await Post($"/ledgers/{ledger}/people", new { requestId = Guid.NewGuid(), name = "別人物" }))["people"]![0]!["personId"]!.GetValue<string>();
         var payment = (await Post($"/ledgers/{ledger}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = person, name = "別口座" }))["paymentMethods"]!.AsArray().Single()!["paymentMethodId"]!.GetValue<string>();
         var category = (await Post($"/ledgers/{ledger}/categories", new { requestId = Guid.NewGuid(), name = "別科目", incomeExpense = "Expense", taxCategoryCode = "Standard" }))["categories"]!.AsArray().Single()!["categoryId"]!.GetValue<string>();
@@ -366,7 +366,7 @@ public sealed partial class ReceiptWriteApiTests
     {
         await using var f = await RecordApiFixture.Create(); var input = f.Input(); await f.CreateReceipt(input);
         var account = await f.App.AddAccountAsync();
-        f.App.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id,role,joined_at_utc,revision,person_id) VALUES('{DbUuid(f.Ledger)}','{account.UserId}','Admin','2026-11-10','{DbUuid(Guid.NewGuid())}',NULL)");
+        f.App.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id, display_order,role,joined_at_utc,revision,person_id) VALUES('{DbUuid(f.Ledger)}','{account.UserId}', 0,'Admin','2026-11-10','{DbUuid(Guid.NewGuid())}',NULL)");
         using var other = f.App.Client(); var options = await f.App.BeginAsync(other);
         using var login = await f.App.VerifyAsync(other, f.App.AssertionFor(options, account.UserId, account.CredentialId)); Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
         await LoginTestApp.CsrfAsync(other); var before = f.Snapshot(); using var response = await other.PostBusinessAsync(f.Root, input);

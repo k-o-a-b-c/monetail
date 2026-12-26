@@ -94,6 +94,7 @@ public sealed partial class LedgerManagementService
             var member = await context.Set<LedgerMember>().SingleOrDefaultAsync(row => row.LedgerId == id && row.AuthUserId == authUserId, token) ?? throw Missing();
             if (member.Revision != revision) throw await MemberConflictAsync(member, token);
             context.Remove(member);
+            await ledgers.AdvanceOrderAsync(authUserId, token);
             await context.SaveChangesAsync(token);
             return await MembersAsync(id, actor, token);
         }, token);

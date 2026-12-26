@@ -167,7 +167,7 @@ public sealed partial class ReceiptListApiTests
             name = "別家計簿"
         });
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
-        var other = (await create.Content.ReadFromJsonAsync<JsonObject>())!["ledgerId"]!.GetValue<string>();
+        var other = (await create.ReadCreatedLedgerAsync()).LedgerId.ToString("D");
         f.App.Database.Execute($"INSERT INTO ledger_people(ledger_id,id,name,display_order,revision,payment_order_revision) SELECT '{DbUuid(other)}',id,name,display_order,revision,payment_order_revision FROM ledger_people WHERE ledger_id='{DbUuid(f.Ledger)}'");
         f.App.Database.Execute($"INSERT INTO ledger_payment_methods(ledger_id,id,owner_person_id,name,display_order,revision) SELECT '{DbUuid(other)}',id,owner_person_id,name,display_order,revision FROM ledger_payment_methods WHERE ledger_id='{DbUuid(f.Ledger)}'");
         var original = f.Ledger;

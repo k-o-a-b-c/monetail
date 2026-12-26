@@ -126,7 +126,7 @@ public partial class AuthenticationCommandTests
         await app.LoginWithCsrfAsync(client);
         using var ledger = await client.PostBusinessAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "テスト" });
         Assert.Equal(HttpStatusCode.Created, ledger.StatusCode);
-        var ledgerId = (await ledger.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("ledgerId").GetGuid();
+        var ledgerId = (await ledger.ReadCreatedLedgerAsync()).LedgerId;
         var db = app.Database;
         // 対象列とその一意索引だけが旧形式の、他は正規なDBを合成する。
         var ddl = Assert.IsType<string>(db.Scalar("SELECT sql FROM sqlite_schema WHERE type='table' AND name='ledger_invitations'"));

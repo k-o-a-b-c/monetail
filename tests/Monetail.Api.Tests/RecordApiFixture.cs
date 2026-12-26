@@ -22,7 +22,7 @@ internal sealed class RecordApiFixture : IAsyncDisposable
             using var response = await f.Client.PostBusinessAsync(path, input); Assert.Equal(201, (int)response.StatusCode);
             return (await response.Content.ReadFromJsonAsync<JsonObject>())!;
         }
-        f.Ledger = (await Send("/ledgers", new { requestId = Guid.NewGuid(), name = "家計簿" }))["ledgerId"]!.GetValue<string>();
+        f.Ledger = await f.Client.CreateLedgerIdAsync("家計簿");
         async Task<string> Person(string name) => (await Send($"/ledgers/{f.Ledger}/people", new { requestId = Guid.NewGuid(), name }))["people"]!.AsArray().Single(p => p!["name"]!.GetValue<string>() == name)!["personId"]!.GetValue<string>();
         f.Owner = await Person("父"); f.Other = await Person("母");
         async Task<string> Payment(string owner) => (await Send($"/ledgers/{f.Ledger}/payment-methods", new { requestId = Guid.NewGuid(), ownerPersonId = owner, name = "現金" }))["paymentMethods"]!.AsArray().Single(row => row!["ownerPersonId"]!.GetValue<string>() == owner)!["paymentMethodId"]!.GetValue<string>();

@@ -98,7 +98,7 @@ public sealed class EnrollmentLinkTests
         var accountToken = accountInvite.GetProperty("enrollmentUrl").GetString()!.EnrollmentToken();
         using var ledger = await owner.PostBusinessAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "招待の用途" });
         Assert.Equal(HttpStatusCode.Created, ledger.StatusCode);
-        var id = (await ledger.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("ledgerId").GetGuid();
+        var id = (await ledger.ReadCreatedLedgerAsync()).LedgerId;
         using var householdInvite = await owner.PostBusinessAsync($"/ledgers/{id}/invitations", new { requestId = Guid.NewGuid() });
         Assert.Equal(HttpStatusCode.Created, householdInvite.StatusCode);
         var householdToken = (await householdInvite.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("url").GetString()!.EnrollmentToken();

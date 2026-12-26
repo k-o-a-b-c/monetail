@@ -94,7 +94,7 @@ public sealed partial class TransferDetailApiTests
     {
         await using var f = await RecordApiFixture.Create(); var row = await SeedTransferDetail(f);
         using var create = await f.Client.PostBusinessAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }); Assert.Equal(HttpStatusCode.Created, create.StatusCode);
-        var other = (await create.Content.ReadFromJsonAsync<JsonObject>())!["ledgerId"]!.GetValue<string>(); var otherN = Guid.Parse(other).ToString("N");
+        var other = (await create.ReadCreatedLedgerAsync()).LedgerId.ToString("D"); var otherN = Guid.Parse(other).ToString("N");
         f.App.Database.Execute($"INSERT INTO ledger_people(ledger_id,id,name,display_order,revision,payment_order_revision) SELECT '{DbUuid(otherN)}',id,name,display_order,revision,payment_order_revision FROM ledger_people WHERE ledger_id='{DbUuid(f.Ledger)}'");
         f.App.Database.Execute($"INSERT INTO ledger_payment_methods(ledger_id,id,owner_person_id,name,display_order,revision) SELECT '{DbUuid(otherN)}',id,owner_person_id,name,display_order,revision FROM ledger_payment_methods WHERE ledger_id='{DbUuid(f.Ledger)}'");
         await SeedTransferDetail(f, otherN, D(row.Id), "別家計簿だけの名称");

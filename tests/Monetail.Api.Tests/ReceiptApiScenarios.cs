@@ -267,8 +267,8 @@ public sealed partial class ReceiptWriteApiTests
             INSERT INTO ledgers(id, name, created_by_auth_user_id, created_at_utc, revision, people_order_revision, category_order_revision)
             SELECT '{DbUuid(ledger)}', name, created_by_auth_user_id, created_at_utc, revision, people_order_revision, category_order_revision
             FROM ledgers WHERE id='{DbUuid(f.Ledger)}';
-            INSERT INTO ledger_members(ledger_id, auth_user_id, role, joined_at_utc, revision)
-            SELECT '{DbUuid(ledger)}', auth_user_id, role, joined_at_utc, revision
+            INSERT INTO ledger_members(ledger_id, auth_user_id, display_order, role, joined_at_utc, revision)
+            SELECT '{DbUuid(ledger)}', auth_user_id, display_order, role, joined_at_utc, revision
             FROM ledger_members WHERE ledger_id='{DbUuid(f.Ledger)}';
             INSERT INTO operation_requests(request_id, operation_type, actor_auth_user_id, request_hash, result_id, created_at_utc)
             SELECT '{DbUuid(request)}', '{operation}', created_by_auth_user_id, X'{hash}', '{DbUuid(receipt)}', created_at_utc
