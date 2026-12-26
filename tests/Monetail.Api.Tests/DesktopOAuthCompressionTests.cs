@@ -284,7 +284,6 @@ public partial class DesktopOAuthTests
             await using var decoded = new ZstandardStream(await stale.Content.ReadAsStreamAsync(), CompressionMode.Decompress);
             var conflict = (await System.Text.Json.Nodes.JsonNode.ParseAsync(decoded))!.AsObject();
             RecordRevisionAssertions.Check(conflict);
-            Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(System.Text.Json.Nodes.JsonNode.Parse(detail.GetRawText()), conflict["latest"]));
             Assert.Equal(savedSnapshot, fixture.Snapshot());
         }
         var deletion = new { requestId = Guid.NewGuid(), revision = detail.GetProperty("revision").GetString() };

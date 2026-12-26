@@ -183,10 +183,7 @@ public sealed class TransferEditorWriteStateTests
         model.StartSending();
         model.ClearPendingWrite();
         if (reason == TransferReadOnlyReason.Conflict)
-            editor.RegisterConflict(Saved() with
-            {
-                TransferId = editor.TransferId!.Value
-            });
+            editor.RegisterConflict();
         else
             editor.EnterReadOnly(reason);
         model.FinishSending();

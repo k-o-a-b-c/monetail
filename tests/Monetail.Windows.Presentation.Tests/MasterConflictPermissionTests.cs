@@ -27,7 +27,7 @@ public sealed class MasterConflictPermissionTests
         using var fixture = new ManagementTestContext(request =>
         {
             if (request.Method != HttpMethod.Get)
-                return operation == "order" ? RevisionProblem(new CategoriesOrderInfo(fresh.Categories, fresh.OrderRevision)) : RevisionProblem(updated);
+                return RevisionProblem();
             duringRead?.Invoke();
             return Json(fresh);
         });
@@ -88,7 +88,7 @@ public sealed class MasterConflictPermissionTests
         var updated = person with { Name = "取得結果", Revision = Guid.NewGuid() };
         var people = new PeopleInfo([person], person.PersonId, LedgerRole.Editor, Guid.NewGuid());
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
-            ? Json(people with { People = [updated] }) : RevisionProblem(updated), "Editor", person.PersonId);
+            ? Json(people with { People = [updated] }) : RevisionProblem(), "Editor", person.PersonId);
         using var vm = new PeopleManagementViewModel(fixture.Context);
         vm.Apply(people);
         vm.Selected = vm.Rows.Single();
@@ -123,7 +123,7 @@ public sealed class MasterConflictPermissionTests
         var fresh = initial with { OwnerOrderRevisions = [new(owner, Guid.NewGuid())] };
         var people = new PeopleInfo([new(owner, "本人", null, null, Guid.NewGuid())], owner, LedgerRole.Editor, Guid.NewGuid());
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Put
-            ? RevisionProblem(new PaymentMethodOrderInfo(owner, fresh.OwnerOrderRevisions[0].OrderRevision, [a, b]))
+            ? RevisionProblem()
             : request.RequestUri!.AbsolutePath.EndsWith("/people", StringComparison.Ordinal) ? Json(people) : Json(fresh), "Editor", owner);
         using var vm = new PaymentMethodsManagementViewModel(fixture.Context);
         vm.Apply(initial);
@@ -150,7 +150,7 @@ public sealed class MasterConflictPermissionTests
         var latest = row with { Name = "確認後", Revision = Guid.NewGuid() };
         var original = new CategoriesInfo([row], Guid.NewGuid(), LedgerRole.Admin);
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
-            ? Json(original with { Categories = [latest] }) : RevisionProblem(latest));
+            ? Json(original with { Categories = [latest] }) : RevisionProblem());
         using var vm = new CategoriesManagementViewModel(fixture.Context);
         vm.Apply(original);
         vm.Selected = vm.Rows[0];

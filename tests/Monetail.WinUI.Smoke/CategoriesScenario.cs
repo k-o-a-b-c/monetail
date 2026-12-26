@@ -333,7 +333,7 @@ public partial class App
                 if (OrderConflict)
                 {
                     OrderConflict = false; Rows.Insert(0, new(Guid.NewGuid(), "競合追加", IncomeExpenseKind.Income, "Standard", null, null, Guid.NewGuid())); revision = Guid.NewGuid();
-                    return RevisionProblem(new { categories = Rows.ToArray(), orderRevision = revision });
+                    return RevisionProblem();
                 }
                 if (body.GetProperty("revision").GetGuid() != revision) throw new InvalidOperationException("科目順序版が維持/更新されていません。");
                 var ids = body.GetProperty("categoryIds").EnumerateArray().Select(r => r.GetGuid()).ToArray();
@@ -348,7 +348,7 @@ public partial class App
             if (RowConflict)
             {
                 RowConflict = false; selected = selected with { Name = "最新名", IncomeExpense = IncomeExpenseKind.Income, TaxCategoryCode = "ReducedFood", ValidFrom = Today, ValidTo = Today, Revision = Guid.NewGuid() }; Rows[index] = selected;
-                return RevisionProblem(selected);
+                return RevisionProblem();
             }
             if (body.GetProperty("revision").GetGuid() != selected.Revision) throw new InvalidOperationException("科目行版が維持/更新されていません。");
             if (request.Method == HttpMethod.Delete)

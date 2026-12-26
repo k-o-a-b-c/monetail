@@ -10,51 +10,31 @@ internal static class RecordRevisionResponse
 {
     internal const string Type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#revision_conflict";
 
-    internal static JsonObject Body(JsonNode? latest) => new()
+    internal static JsonObject Body() => new()
     {
         ["type"] = Type, ["status"] = 409, ["title"] = "更新されています。", ["detail"] = "非公開SQL",
-        ["latest"] = latest, ["extension"] = new JsonObject { ["nested"] = "ok" }
+        ["extension"] = new JsonObject { ["nested"] = "ok" }
     };
 
     internal static HttpResponseMessage Row(object? latest, int status = 409, string variant = "")
     {
-        var problem = Body(JsonSerializer.SerializeToNode(latest, BusinessResponseJson.Options));
-        if (variant == "missing-latest") problem.Remove("latest");
+        var problem = Body();
+        if (variant != "missing-latest") problem["latest"] = JsonSerializer.SerializeToNode(latest, BusinessResponseJson.Options);
         return Create(problem, status, variant);
     }
 
-    public static IEnumerable<object[]> InvalidMasterRows()
-    {
-        // 行と順序は異なるlatest。GET/POSTに版競合はなく、旧形式は3マスタの全操作で拒否する。
-        foreach (var operation in new[] { "list", "create", "order" }) yield return [operation, "", 409];
-        foreach (var operation in new[] { "list", "create", "patch", "delete", "order" }) yield return [operation, "legacy-row", 409];
-        foreach (var operation in new[] { "list", "create", "patch", "delete", "order" }) yield return [operation, "legacy-list", 409];
-        foreach (var status in new[] { 400, 403, 404, 422, 429, 503 }) yield return ["patch", "", status];
-        foreach (var variant in new[] { "missing-latest", "missing-title", "null-detail", "field", "errors", "permissions",
-            "status", "media", "charset", "extension-duplicate", "key-unicode", "unicode", "bom", "trailing" })
-            yield return ["delete", variant, 409];
-    }
+    internal static HttpResponseMessage Create(int status = 409, string variant = "") => Create(Body(), status, variant);
 
-    public static IEnumerable<object[]> InvalidMasterOrders()
+    public static IEnumerable<object[]> InvalidMasterCases()
     {
-        foreach (var operation in new[] { "list", "create", "patch", "delete" }) yield return [operation, "", 409];
-        foreach (var status in new[] { 400, 403, 404, 422, 429, 503 }) yield return ["order", "", status];
-        foreach (var variant in new[] { "legacy", "empty-revision", "missing-rows", "duplicate-id", "row-revision",
-            "missing-latest", "status", "media", "charset", "field", "permissions", "errors", "extension-duplicate", "unicode" })
-            yield return ["order", variant, 409];
-    }
-
-    internal static HttpResponseMessage MasterOrder(string field, object row, Guid? owner, string variant, int status)
-    {
-        var value = JsonSerializer.SerializeToNode(row, BusinessResponseJson.Options)!;
-        if (variant == "row-revision") value["revision"] = Guid.Empty;
-        var rows = new JsonArray(value);
-        if (variant == "duplicate-id") rows.Add(value.DeepClone());
-        var latest = new JsonObject { ["orderRevision"] = variant == "empty-revision" ? Guid.Empty : Guid.NewGuid() };
-        if (variant != "missing-rows") latest[field] = rows;
-        if (owner is Guid id) latest["ownerPersonId"] = id;
-        if (variant == "legacy") return new(HttpStatusCode.Conflict) { Content = System.Net.Http.Json.JsonContent.Create(new { code = "revision_conflict", latest }) };
-        return Row(latest, status, variant);
+        foreach (var op in new[] { "list", "create" }) yield return [op, "", 409];
+        foreach (var op in new[] { "patch", "delete", "order" })
+        {
+            foreach (var status in new[] { 400, 403, 404, 422, 429, 503 }) yield return [op, "", status];
+            foreach (var variant in new[] { "legacy", "latest", "null-latest", "missing-title", "null-detail", "field",
+                "errors", "permissions", "status", "media", "charset", "extension-duplicate", "key-unicode", "unicode", "bom", "trailing" })
+                yield return [op, variant, 409];
+        }
     }
 
     internal static HttpResponseMessage WithContent(HttpContent content, int status = 409)
@@ -69,6 +49,9 @@ internal static class RecordRevisionResponse
         var bytes = Encoding.UTF8.GetBytes(variant switch
         {
             "legacy" => """{"code":"revision_conflict","latest":{}}""",
+            "latest" => text[..^1] + ",\"latest\":{}}",
+            "null-latest" => text[..^1] + ",\"latest\":null}",
+            "wrong-type" => text.Replace("#revision_conflict", "#unknown"),
             "missing-title" => text.Replace("\"title\":", "\"ignored-title\":"),
             "null-detail" => text.Replace("\"detail\":", "\"detail\":null,\"ignored-detail\":"),
             "status" => text.Replace("\"status\":409", "\"status\":400"),

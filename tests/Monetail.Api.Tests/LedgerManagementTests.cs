@@ -105,14 +105,7 @@ public sealed class LedgerManagementTests
         {
             var conflict = await Put(stale, different, HttpStatusCode.Conflict);
             RecordRevisionAssertions.Check(conflict);
-            var latest = conflict.GetProperty("latest");
-            Assert.Equal(revision, latest.GetProperty("orderRevision").GetGuid());
-            if (payment)
-                Assert.Equal(f.Owner, latest.GetProperty("ownerPersonId").GetString());
-            var latestRows = latest.GetProperty(collection);
-            Assert.Equal(rows.Length, latestRows.GetArrayLength());
-            for (var i = 0; i < rows.Length; i++)
-                Assert.True(JsonElement.DeepEquals(rows[i], latestRows[i]));
+            Assert.True(JsonElement.DeepEquals(state, await Call(f.Client, "GET", path)));
 
             var problem = await Put(revision, different, HttpStatusCode.BadRequest);
             Assert.Equal(field, InvalidInputAssertions.ReadField(problem));
@@ -412,9 +405,9 @@ public sealed class LedgerManagementTests
         var second = await PersonAsync(owner, id, "母");
         var stale = await Call(owner, "PUT", $"/ledgers/{id}/people/order", new { revision = initial.GetProperty("orderRevision").GetString(), personIds = new[] { first.GetProperty("personId").GetString() } }, HttpStatusCode.Conflict);
         RecordRevisionAssertions.Check(stale);
-        Assert.Equal(new[] { "orderRevision", "people" }, stale.GetProperty("latest").EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
-        Assert.Equal(2, stale.GetProperty("latest").GetProperty("people").GetArrayLength());
-        var revision = stale.GetProperty("latest").GetProperty("orderRevision").GetString();
+        var current = await Call(owner, "GET", $"/ledgers/{id}/people");
+        Assert.Equal(2, current.GetProperty("people").GetArrayLength());
+        var revision = current.GetProperty("orderRevision").GetString();
         await Call(owner, "PUT", $"/ledgers/{id}/people/order", new { revision, personIds = new[] { first.GetProperty("personId").GetString(), first.GetProperty("personId").GetString() } }, HttpStatusCode.BadRequest);
         var renamed = await Call(owner, "PATCH", $"/ledgers/{id}/people/{first.GetProperty("personId").GetString()}", new { revision = Revision(first), name = "父親" });
         Assert.Equal(revision, renamed.GetProperty("orderRevision").GetString());
@@ -455,7 +448,8 @@ public sealed class LedgerManagementTests
         {
             var before = app.Database.Snapshot(app.Database.Tables());
             var conflict = await Call(owner, "PUT", root + "/order", requested, HttpStatusCode.Conflict);
-            Assert.Equal(new[] { b, c }, conflict.GetProperty("latest").GetProperty("people").EnumerateArray()
+            RecordRevisionAssertions.Check(conflict);
+            Assert.Equal(new[] { b, c }, (await Call(owner, "GET", root)).GetProperty("people").EnumerateArray()
                 .Select(row => row.GetProperty("personId").GetString()));
             Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
         }
@@ -533,11 +527,11 @@ public sealed class LedgerManagementTests
 
         var stale = await Call(owner, "PUT", path, new { revision, personIds = reversed }, HttpStatusCode.Conflict);
         RecordRevisionAssertions.Check(stale);
-        Assert.Equal(changedRevision, stale.GetProperty("latest").GetProperty("orderRevision").GetString());
+        Assert.Equal(changedRevision, (await Call(owner, "GET", path[..^"/order".Length])).GetProperty("orderRevision").GetString());
     }
 
     [Fact]
-    public async Task PersonConflictReturnsAllLatestFieldsAndNullClearsOnlyTheSpecifiedDate()
+    public async Task PersonConflictOmitsLatestAndNullClearsOnlyTheSpecifiedDate()
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var owner = await LoginAsync(app);
@@ -547,9 +541,11 @@ public sealed class LedgerManagementTests
         var path = $"/ledgers/{id}/people/{person.GetProperty("personId").GetString()}";
         var updated = await Call(owner, "PATCH", path, new { revision = Revision(person), name = "父親" });
         var conflict = await Call(owner, "PATCH", path, new { revision = Revision(person), validFrom = (string?)null }, HttpStatusCode.Conflict);
-        Assert.Equal("父親", conflict.GetProperty("latest").GetProperty("name").GetString());
-        Assert.Equal("2026-04-01", conflict.GetProperty("latest").GetProperty("validFrom").GetString());
-        Assert.Equal("2026-09-30", conflict.GetProperty("latest").GetProperty("validTo").GetString());
+        RecordRevisionAssertions.Check(conflict);
+        var latest = (await Call(owner, "GET", $"/ledgers/{id}/people")).GetProperty("people")[0];
+        Assert.Equal("父親", latest.GetProperty("name").GetString());
+        Assert.Equal("2026-04-01", latest.GetProperty("validFrom").GetString());
+        Assert.Equal("2026-09-30", latest.GetProperty("validTo").GetString());
         var cleared = await Call(owner, "PATCH", path, new { revision = Revision(updated.GetProperty("people")[0]), validFrom = (string?)null });
         Assert.Equal(JsonValueKind.Null, cleared.GetProperty("people")[0].GetProperty("validFrom").ValueKind);
         Assert.Equal("2026-09-30", cleared.GetProperty("people")[0].GetProperty("validTo").GetString());
@@ -625,14 +621,14 @@ public sealed class LedgerManagementTests
         var firstPath = $"/ledgers/{id}/members/{first.UserId}";
         var unassigned = await Call(owner, "PATCH", firstPath, new { revision = Guid.NewGuid() }, HttpStatusCode.Conflict);
         RecordRevisionAssertions.Check(unassigned);
-        Assert.Equal(JsonValueKind.Null, unassigned.GetProperty("latest").GetProperty("personId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, Member(await Call(owner, "GET", $"/ledgers/{id}/members"), first.UserId).GetProperty("personId").ValueKind);
         var changed = Member(await Call(owner, "PATCH", firstPath, new { revision = Revision(firstMember), role = "eDiToR", personId = person.GetProperty("personId").GetString() }), first.UserId);
         var saved = app.Database.Snapshot(app.Database.Tables());
         foreach (var method in new[] { "PATCH", "DELETE" })
         {
             var conflict = await Call(owner, method, firstPath, new { revision = Revision(firstMember) }, HttpStatusCode.Conflict);
             RecordRevisionAssertions.Check(conflict);
-            var latest = conflict.GetProperty("latest");
+            var latest = Member(await Call(owner, "GET", $"/ledgers/{id}/members"), first.UserId);
             var keys = latest.EnumerateObject().Select(property => property.Name).Order().ToArray();
             Assert.Equal(new[] { "accountId", "displayName", "personId", "revision", "role" }, keys);
             Assert.Equal(first.UserId.ToLowerInvariant(), latest.GetProperty("accountId").GetString());
@@ -1688,19 +1684,20 @@ public sealed class LedgerManagementTests
         Assert.Equal("最新内容を公開しない人物", app.Database.Scalar("SELECT name FROM ledger_people"));
     }
 
-    /// <summary>競合用データの読込中にだけ時計を進め、応答直前の期限切れを再現する。</summary>
+    /// <summary>対象・版の読込中にだけ時計を進め、応答直前の期限切れを再現する。</summary>
     private sealed class ExpireDuringConflictRead(LoginTestApp.LoginTime time, string kind) : DbCommandInterceptor
     {
         public bool Armed { get; set; }
+        private int transactionalMemberReads;
         public override ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData,
             DbDataReader result, CancellationToken cancellationToken = default)
         {
             var target = kind switch
             {
-                // 参加者の競合は候補を結合せず、対象アカウントの表示名だけを読み込む。
-                "member" => command.CommandText.Split('\n', 2)[0].EndsWith(".\"display_name\"", StringComparison.Ordinal) &&
-                    command.CommandText.Contains("FROM \"AspNetUsers\"", StringComparison.Ordinal),
-                "order" => command.CommandText.Split('\n', 2)[0].EndsWith(".\"people_order_revision\"", StringComparison.Ordinal),
+                "member" => Armed && command.Transaction is not null &&
+                    command.CommandText.Contains("FROM \"ledger_members\"", StringComparison.Ordinal) && ++transactionalMemberReads == 2,
+                "order" => command.CommandText.Contains("FROM \"ledgers\"", StringComparison.Ordinal) &&
+                    command.CommandText.Split('\n', 2)[0].Contains(".\"people_order_revision\"", StringComparison.Ordinal),
                 _ => command.CommandText.Contains("FROM \"ledger_people\"", StringComparison.Ordinal)
             };
             if (Armed && target)

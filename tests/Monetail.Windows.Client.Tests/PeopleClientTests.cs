@@ -92,34 +92,16 @@ public sealed class PeopleClientTests
     }
 
     [Theory]
-    [InlineData("order")] [InlineData("patch")] [InlineData("delete")]
-    public async Task ConflictsCarryTypedLatestWithoutAnotherRequest(string operation)
+    [InlineData("patch")] [InlineData("delete")] [InlineData("order")]
+    public async Task RevisionConflictIsConfirmedWithoutFetchingOrApplyingAList(string operation)
     {
-        var order = operation == "order";
-        using var fixture = new Fixture(_ => order
-            ? RecordRevisionResponse.Row(new { People.People, People.OrderRevision })
-            : RecordRevisionResponse.Row(Person));
-        var error = await Assert.ThrowsAsync<PeopleRequestException>(() => Act(fixture, operation));
+        using var f = new Fixture(_ => RecordRevisionResponse.Create());
+        var error = await Assert.ThrowsAsync<PeopleRequestException>(() => Act(f, operation));
         Assert.Equal("revision_conflict", error.Code);
-        if (order)
-        {
-            Assert.Equal(People.OrderRevision, error.LatestOrder!.OrderRevision);
-            Assert.Equal(Person, Assert.Single(error.LatestOrder.People));
-            Assert.Null(error.LatestPerson);
-        }
-        else { Assert.Equal(Person, error.LatestPerson); Assert.Null(error.LatestOrder); }
-        Assert.Single(fixture.Paths);
-        Assert.NotNull(fixture.Store.Current);
-    }
-
-    [Theory]
-    [InlineData(true)] [InlineData(false)]
-    public async Task RowRevisionBindsToTargetAndRequiresAValidRevision(bool wrongTarget)
-    {
-        var latest = wrongTarget ? Person with { PersonId = Guid.NewGuid() } : Person with { Revision = Guid.Empty };
-        using var f = new Fixture(_ => RecordRevisionResponse.Row(latest));
-        await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, "patch"));
+        Assert.Equal(HttpStatusCode.Conflict, error.StatusCode);
+        Assert.Null(error.Field);
         Assert.Single(f.Paths);
+        Assert.NotNull(f.Store.Current);
     }
 
     [Fact]
@@ -173,7 +155,7 @@ public sealed class PeopleClientTests
         using var fixture = new Fixture(_ => LedgerClientTests.IndividualFailure(status));
         var error = await Assert.ThrowsAsync<PeopleRequestException>(() => fixture.Api.ListPeopleAsync(LedgerId));
         Assert.Equal(status, error.StatusCode);
-        Assert.Null(error.LatestOrder);
+
         Assert.NotNull(fixture.Store.Current);
         Assert.Single(fixture.Paths);
     }
@@ -184,8 +166,7 @@ public sealed class PeopleClientTests
         using var fixture = new Fixture(_ => MasterConflictProblemResponse.Create("duplicate_name"));
         var error = await Assert.ThrowsAsync<PeopleRequestException>(() => fixture.Api.CreatePersonAsync(LedgerId, new(new("本人", null, null))));
         Assert.Equal("name", error.Field);
-        Assert.Null(error.LatestPerson);
-        Assert.Null(error.LatestOrder);
+
     }
 
     [Fact]
@@ -460,41 +441,13 @@ public sealed class PeopleClientTests
     }
 
     [Theory]
-    [MemberData(nameof(RecordRevisionResponse.InvalidMasterRows), MemberType = typeof(RecordRevisionResponse))]
-    public async Task InvalidRowRevisionIsNotADefiniteRejection(string operation, string variant, int status)
+    [MemberData(nameof(RecordRevisionResponse.InvalidMasterCases), MemberType = typeof(RecordRevisionResponse))]
+    public async Task InvalidRevisionConflictIsNotADefiniteRejection(string operation, string variant, int status)
     {
-        using var f = new Fixture(_ => variant switch
-        {
-            "legacy-row" => Json(new { code = "revision_conflict", latest = Person }, HttpStatusCode.Conflict),
-            "legacy-list" => Json(new { code = "revision_conflict", latest = People }, HttpStatusCode.Conflict),
-            _ => RecordRevisionResponse.Row(Person, status, variant)
-        });
+        using var f = new Fixture(_ => RecordRevisionResponse.Create(status, variant));
         await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, operation));
         Assert.Single(f.Paths);
         Assert.NotNull(f.Store.Current);
-    }
-
-    [Theory]
-    [MemberData(nameof(RecordRevisionResponse.InvalidMasterOrders), MemberType = typeof(RecordRevisionResponse))]
-    public async Task InvalidOrderRevisionDoesNotReplaceTheOrder(string operation, string variant, int status)
-    {
-        using var f = new Fixture(_ => RecordRevisionResponse.MasterOrder("people", Person, null, variant, status));
-        await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, operation));
-        Assert.Single(f.Paths);
-        Assert.NotNull(f.Store.Current);
-    }
-
-    [Theory]
-    [InlineData(false)] [InlineData(true)]
-    public async Task OrderUsesReturnedArrayIncludingAddedAndRemovedRowsWithoutAssumingActor(bool empty)
-    {
-        var latest = new PeopleOrderInfo(empty ? [] : [Person with { PersonId = Guid.NewGuid() }, Person], Guid.NewGuid());
-        using var f = new Fixture(_ => RecordRevisionResponse.Row(new { latest.People, latest.OrderRevision, extra = new { name = "拡張" } }));
-        var error = await Assert.ThrowsAsync<PeopleRequestException>(() => Act(f, "order"));
-        Assert.Equal(latest.People, error.LatestOrder!.People);
-        Assert.Equal(latest.OrderRevision, error.LatestOrder.OrderRevision);
-        Assert.Null(f.Api.CachedPeople(LedgerId));
-        Assert.Single(f.Paths);
     }
 
     private static Task Act(Fixture f, string operation) => operation switch

@@ -96,7 +96,7 @@ public sealed partial class TransferEditorStateTests
         state.SelectFrom(To); state.SelectTo(Other);
         Assert.Equal(From, state.SavedFromPaymentMethodId); Assert.Equal(To, state.SavedToPaymentMethodId);
         var latest = saved with { FromPaymentMethodId = Other, ToPaymentMethodId = From, Revision = Guid.NewGuid() };
-        state.RegisterConflict(latest);
+        state.RegisterConflict();
         Assert.Equal(From, state.SavedFromPaymentMethodId); Assert.Equal(To, state.SavedToPaymentMethodId);
         state.ReloadAfterConflict(latest);
         Assert.Equal(Other, state.SavedFromPaymentMethodId); Assert.Equal(From, state.SavedToPaymentMethodId);

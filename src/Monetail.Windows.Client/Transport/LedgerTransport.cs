@@ -120,12 +120,13 @@ public sealed partial class MonetailApiClient
     }
 
     private static async Task<Exception> ReadLedgerFailureAsync(HttpResponseMessage response, HttpMethod method, CancellationToken token,
-        Func<JsonElement, Exception>? revisionConflict = null)
+        Func<JsonElement, Exception>? ledgerOrderConflict = null)
     {
         var bytes = await ReadBusinessResponseAsync(response.Content, token);
         var status = response.StatusCode;
         var problem = ReadBusinessProblem(status, bytes, response.Content.Headers, method, acceptsNotFound: method != HttpMethod.Put,
-            acceptsForbidden: method == HttpMethod.Patch, strictLedger: true, revisionConflict: revisionConflict);
+            acceptsForbidden: method == HttpMethod.Patch, strictLedger: true, acceptsRevisionConflict: method == HttpMethod.Patch, ledgerOrderConflict: ledgerOrderConflict);
+        if (problem?.Code == "revision_conflict") return new LedgerRenameConflictException();
         if (problem?.Code is "invalid_input" or "store_unavailable" or "forbidden" or "not_found" ||
             problem is null && status is HttpStatusCode.Forbidden or HttpStatusCode.RequestEntityTooLarge or
                 HttpStatusCode.UnsupportedMediaType or HttpStatusCode.TooManyRequests)

@@ -4,8 +4,6 @@ using Monetail.Domain.Masters;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
-public sealed record PaymentMethodOrderInfo(Guid OwnerPersonId, Guid OrderRevision, PaymentMethodInfo[] PaymentMethods);
-
 public sealed partial class LedgerManagementService
 {
     public Task<object> SavePaymentOrderAsync(Guid id, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
@@ -18,7 +16,7 @@ public sealed partial class LedgerManagementService
             var person = await context.Set<LedgerPerson>().AsNoTracking()
                 .SingleOrDefaultAsync(row => row.LedgerId == id && row.Id == owner, token) ?? throw Missing();
             LedgerPayload.RequireDistinctIds(ids, "paymentMethodIds");
-            if (person.PaymentOrderRevision != revision) throw Conflict(await PaymentOrderAsync(id, owner, actor, token));
+            if (person.PaymentOrderRevision != revision) throw await PaymentOrderConflictAsync(id, owner, actor, token);
             var rows = await context.Set<LedgerPaymentMethod>().Where(row => row.LedgerId == id && row.OwnerPersonId == owner)
                 .OrderBy(row => row.DisplayOrder).ThenBy(row => row.Id).ToArrayAsync(token);
             var decision = MasterOrder.Evaluate(rows.Select(row => row.Id).ToArray(), ids);
@@ -29,7 +27,7 @@ public sealed partial class LedgerManagementService
                 var count = await context.Set<LedgerPerson>()
                     .Where(row => row.LedgerId == id && row.Id == owner && row.PaymentOrderRevision == revision)
                     .ExecuteUpdateAsync(set => set.SetProperty(row => row.PaymentOrderRevision, Version()), token);
-                if (count != 1) throw Conflict(await PaymentOrderAsync(id, owner, actor, token));
+                if (count != 1) throw await PaymentOrderConflictAsync(id, owner, actor, token);
                 var positions = ids.Select((key, index) => (key, index)).ToDictionary(value => value.key, value => value.index);
                 foreach (var row in rows)
                     row.DisplayOrder = positions[row.Id];
@@ -40,14 +38,12 @@ public sealed partial class LedgerManagementService
             return result;
         }, token);
 
-    private async Task<PaymentMethodOrderInfo> PaymentOrderAsync(Guid id, Guid owner, CurrentSession actor, CancellationToken token)
+    private async Task<LedgerApiFault> PaymentOrderConflictAsync(Guid id, Guid owner, CurrentSession actor, CancellationToken token)
     {
         await PaymentAccessAsync(id, owner, actor, token);
-        var revision = await context.Set<LedgerPerson>().AsNoTracking().Where(row => row.LedgerId == id && row.Id == owner)
-            .Select(row => (Guid?)row.PaymentOrderRevision).SingleOrDefaultAsync(token) ?? throw Missing();
-        var rows = await context.Set<LedgerPaymentMethod>().AsNoTracking().Where(row => row.LedgerId == id && row.OwnerPersonId == owner)
-            .OrderBy(row => row.DisplayOrder).ThenBy(row => row.Id).ToArrayAsync(token);
+        if (!await context.Set<LedgerPerson>().AnyAsync(row => row.LedgerId == id && row.Id == owner, token))
+            throw Missing();
         await PaymentAccessAsync(id, owner, actor, token);
-        return new(owner, revision, rows.Select(PaymentInfo).ToArray());
+        return Conflict();
     }
 }

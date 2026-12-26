@@ -95,12 +95,13 @@ public sealed partial class LedgerAccountStateTests
         Assert.Equal(HttpStatusCode.OK, unchanged.StatusCode);
         AssertSameList(initial, (await unchanged.Content.ReadFromJsonAsync<LedgerListResponse>())!);
         using var stale = await RenameLedgerAsync(client, ledger.LedgerId, Input(Guid.NewGuid()));
-        Assert.Equal(ledger, await ReadRenameConflictAsync(stale));
+        await ReadRenameConflictAsync(stale);
+        Assert.Equal(ledger, Assert.Single((await ListAsync(client)).Ledgers));
         Assert.Equal(before, app.Database.Snapshot());
     }
 
     [Fact]
-    public async Task RenameStaleRevisionReturnsOnlyTheAuthorizedTargetRowEvenAfterSuccessfulNameChange()
+    public async Task RenameStaleRevisionOmitsLatestEvenAfterSuccessfulNameChange()
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var client = await LoginAsync(app);
@@ -111,7 +112,8 @@ public sealed partial class LedgerAccountStateTests
         var current = (await changed.Content.ReadFromJsonAsync<LedgerListResponse>())!.Ledgers.Single(row => row.LedgerId == ledger.LedgerId);
         var before = app.Database.Snapshot();
         using var replay = await RenameLedgerAsync(client, ledger.LedgerId, new { revision = ledger.Revision, name = "B" });
-        Assert.Equal(current, await ReadRenameConflictAsync(replay));
+        await ReadRenameConflictAsync(replay);
+        Assert.Equal(current, (await ListAsync(client)).Ledgers.Single(row => row.LedgerId == ledger.LedgerId));
         Assert.DoesNotContain(other.LedgerId.ToString("D"), await replay.Content.ReadAsStringAsync());
         Assert.DoesNotContain("orderRevision", await replay.Content.ReadAsStringAsync());
         Assert.Equal(before, app.Database.Snapshot());
@@ -255,7 +257,7 @@ public sealed partial class LedgerAccountStateTests
             var conflict = Assert.Single(responses, row => row.StatusCode == HttpStatusCode.Conflict);
             var result = (await saved.Content.ReadFromJsonAsync<LedgerListResponse>())!;
             Assert.Equal(initial.OrderRevision, result.OrderRevision);
-            Assert.Equal(Assert.Single(result.Ledgers), await ReadRenameConflictAsync(conflict));
+            await ReadRenameConflictAsync(conflict);
             AssertSameList(result, await ListAsync(first));
         }
         finally
@@ -328,14 +330,11 @@ public sealed partial class LedgerAccountStateTests
     private static Task<HttpResponseMessage> RenameLedgerAsync(HttpClient client, Guid ledgerId, object input) =>
         client.PatchAsJsonAsync(RenameRoute(ledgerId), input);
 
-    private static async Task<LedgerResponse> ReadRenameConflictAsync(HttpResponseMessage response)
+    private static async Task ReadRenameConflictAsync(HttpResponseMessage response)
     {
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.EndsWith("#revision_conflict", body.GetProperty("type").GetString());
-        Assert.Equal(409, body.GetProperty("status").GetInt32());
-        Assert.False(body.TryGetProperty("errors", out _));
-        return body.GetProperty("latest").Deserialize<LedgerResponse>(JsonSerializerOptions.Web)!;
+        RecordRevisionAssertions.Check(body);
     }
 }

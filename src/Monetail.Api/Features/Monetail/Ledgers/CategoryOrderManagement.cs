@@ -14,7 +14,7 @@ public sealed partial class LedgerManagementService
             LedgerPayload.RequireDistinctIds(ids, "categoryIds");
             var current = await context.Set<Ledger>().AsNoTracking().Where(row => row.Id == id)
                 .Select(row => row.CategoryOrderRevision).SingleAsync(token);
-            if (current != revision) throw Conflict((await CategoriesAsync(id, actor, token)).OrderSnapshot());
+            if (current != revision) throw Conflict();
             var rows = await context.Set<LedgerCategory>().Where(row => row.LedgerId == id)
                 .OrderBy(row => row.DisplayOrder).ThenBy(row => row.Id).ToArrayAsync(token);
             var decision = MasterOrder.Evaluate(rows.Select(row => row.Id).ToArray(), ids);
@@ -25,7 +25,7 @@ public sealed partial class LedgerManagementService
                 return await CategoriesAsync(id, actor, token);
             var count = await context.Set<Ledger>().Where(row => row.Id == id && row.CategoryOrderRevision == revision)
                 .ExecuteUpdateAsync(set => set.SetProperty(row => row.CategoryOrderRevision, Version()), token);
-            if (count != 1) throw Conflict((await CategoriesAsync(id, actor, token)).OrderSnapshot());
+            if (count != 1) throw Conflict();
             var positions = ids.Select((key, index) => (key, index)).ToDictionary(value => value.key, value => value.index);
             foreach (var row in rows) row.DisplayOrder = positions[row.Id];
             await RequireMemberAsync(id, actor, CategoryAdmin, token);

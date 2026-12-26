@@ -149,7 +149,7 @@ public sealed class LedgerService(ApiDbContext context, TimeProvider time, ILogg
         await using var transaction = await context.Database.BeginTransactionAsync(token);
         var latest = await RequireAdminAsync(ledgerId, current, token);
         if (latest.Revision != revision)
-            throw new LedgerApiFault(409, "revision_conflict", "ほかの操作で家計簿が変更されています。", latest: latest);
+            throw new LedgerApiFault(409, "revision_conflict", "ほかの操作で家計簿が変更されています。");
 
         if (name is not null && name != latest.Name)
         {

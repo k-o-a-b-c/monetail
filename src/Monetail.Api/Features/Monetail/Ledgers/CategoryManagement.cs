@@ -10,10 +10,7 @@ namespace Monetail.Api.Features.Monetail.Ledgers;
 
 public sealed record CategoryInfo(Guid CategoryId, string Name, string IncomeExpense, string TaxCategoryCode,
     DateOnly? ValidFrom, DateOnly? ValidTo, Guid Revision);
-public sealed record CategoriesResponse(CategoryInfo[] Categories, Guid OrderRevision, string CurrentRole)
-{
-    internal object OrderSnapshot() => new { Categories, OrderRevision };
-}
+public sealed record CategoriesResponse(CategoryInfo[] Categories, Guid OrderRevision, string CurrentRole);
 
 /// <summary>科目のCRUDを、共通の参加・認証再検証とSQLite書込トランザクション内で実行する。</summary>
 public sealed partial class LedgerManagementService
@@ -80,7 +77,7 @@ public sealed partial class LedgerManagementService
 
             var row = await CategoryRowAsync(id, key, token);
             if (row.Revision != patch.Revision)
-                throw Conflict(Category(row));
+                throw Conflict();
 
             var name = requestedName ?? row.Name;
             var tax = requestedTax ?? row.TaxCategoryCode;
@@ -103,7 +100,7 @@ public sealed partial class LedgerManagementService
                         .ExecuteUpdateAsync(set => set.SetProperty(p => p.Name, name).SetProperty(p => p.TaxCategoryCode, tax)
                             .SetProperty(p => p.IncomeExpense, income).SetProperty(p => p.ValidFrom, from)
                             .SetProperty(p => p.ValidTo, to).SetProperty(p => p.Revision, Version()), token);
-                    if (count != 1) throw Conflict(Category(await CategoryRowAsync(id, key, token)));
+                    if (count != 1) throw await CategoryConflictAsync(id, key, token);
                 }
                 catch (SqliteException error) when (CategoryNameCollision(error)) { throw DuplicateCategoryName(); }
             }
@@ -116,19 +113,26 @@ public sealed partial class LedgerManagementService
         {
             var revision = input.RequireRevision();
             var row = await CategoryRowAsync(id, key, token);
-            if (row.Revision != revision) throw Conflict(Category(row));
+            if (row.Revision != revision) throw Conflict();
             await AdvanceCategoryOrderAsync(id, actor, token);
             await RequireMemberAsync(id, actor, CategoryAdmin, token);
             try
             {
                 var count = await context.Set<LedgerCategory>().Where(p => p.LedgerId == id && p.Id == key && p.Revision == revision).ExecuteDeleteAsync(token);
-                if (count != 1) throw Conflict(Category(await CategoryRowAsync(id, key, token)));
+                if (count != 1) throw await CategoryConflictAsync(id, key, token);
             }
             catch (SqliteException error) when (error.SqliteExtendedErrorCode == 787 || error.SqliteExtendedErrorCode == 1811 &&
                 error.Message.Contains("FOREIGN KEY constraint failed", StringComparison.Ordinal))
             { throw new LedgerApiFault(409, "referenced", "この科目は参照されているため削除できません。"); }
             return await CategoriesAsync(id, actor, token);
         }, token);
+
+    private async Task<LedgerApiFault> CategoryConflictAsync(Guid id, Guid key, CancellationToken token)
+    {
+        if (!await context.Set<LedgerCategory>().AnyAsync(row => row.LedgerId == id && row.Id == key, token))
+            throw Missing();
+        return Conflict();
+    }
 
     private async Task<LedgerCategory> CategoryRowAsync(Guid id, Guid key, CancellationToken token) =>
         await context.Set<LedgerCategory>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == id && row.Id == key, token) ?? throw Missing();

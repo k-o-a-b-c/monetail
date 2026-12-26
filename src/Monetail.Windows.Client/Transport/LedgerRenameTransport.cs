@@ -6,11 +6,8 @@ using Monetail.Windows.Client.Ledgers;
 
 namespace Monetail.Windows.Client.Transport;
 
-/// <summary>家計簿名の行版競合で返された、編集対象自身の最新情報。</summary>
-public sealed class LedgerRenameConflictException(LedgerInfo latest) : DefiniteApiResponseException("家計簿が更新されています。")
-{
-    public LedgerInfo Latest { get; } = latest;
-}
+/// <summary>家計簿名を更新した対象の行版競合。</summary>
+public sealed class LedgerRenameConflictException() : DefiniteApiResponseException("家計簿が更新されています。");
 
 public sealed partial class MonetailApiClient
 {
@@ -24,12 +21,7 @@ public sealed partial class MonetailApiClient
             using var body = JsonContent.Create(new { revision, name = normalized });
             var bytes = await SendResponseAsync(HttpMethod.Patch, $"ledgers/{ledgerId:D}", access, ct, ReadBusinessResponseAsync, body,
                 successStatus: HttpStatusCode.OK, validateSuccess: response => RequireJsonContent(response.Content),
-                readFailure: (response, cancel) => ReadLedgerFailureAsync(response, HttpMethod.Patch, cancel, latest =>
-                {
-                    var row = ReadLedger(latest);
-                    return row.LedgerId == ledgerId && row.Revision != revision && row.Role == LedgerRole.Admin
-                        ? new LedgerRenameConflictException(row) : new ApiConnectionException();
-                }), acceptsZstd: true);
+                readFailure: (response, cancel) => ReadLedgerFailureAsync(response, HttpMethod.Patch, cancel), acceptsZstd: true);
             var list = ReadLedgerList(bytes);
             var renamed = list.Ledgers.FirstOrDefault(row => row.LedgerId == ledgerId);
             if (renamed is not { Role: LedgerRole.Admin } || renamed.Name != normalized ||

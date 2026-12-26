@@ -550,18 +550,18 @@ public sealed class ManagementFeatureViewModelTests
     }
 
     [Theory]
-    [InlineData("valid")] [InlineData("invalid")] [InlineData("legacy")]
+    [InlineData("valid")] [InlineData("unexpectedLatest")] [InlineData("legacy")]
     public async Task OrderRevisionLocksOnlyAValidConflictUntilExplicitReload(string variant)
     {
         var other = Category with { CategoryId = Guid.NewGuid() };
         var added = Category with { CategoryId = Guid.NewGuid() };
         var original = Categories with { Categories = [Category, other] };
-        var latest = new CategoriesOrderInfo([added, Category], Guid.NewGuid());
-        using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get ? Json(original with { Categories = [added, Category], OrderRevision = latest.OrderRevision }) : variant switch
+        var latest = original with { Categories = [added, Category], OrderRevision = Guid.NewGuid() };
+        using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get ? Json(latest) : variant switch
         {
             "legacy" => Json(new { code = "revision_conflict", latest = original }, HttpStatusCode.Conflict),
-            "invalid" => RevisionProblem(latest with { OrderRevision = Guid.Empty }),
-            _ => RevisionProblem(latest)
+            "unexpectedLatest" => RevisionProblem(new LedgerList([], Guid.NewGuid())),
+            _ => RevisionProblem()
         });
         using var model = new CategoriesManagementViewModel(fixture.Context);
         model.Apply(original);
@@ -613,7 +613,7 @@ public sealed class ManagementFeatureViewModelTests
     {
         var latest = Category with { Name = "最新科目", IncomeExpense = IncomeExpenseKind.Income, TaxCategoryCode = "Exempt", Revision = Guid.NewGuid() };
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
-            ? Json(Categories with { Categories = [latest] }) : RevisionProblem(latest with { Name = "競合本文" }));
+            ? Json(Categories with { Categories = [latest] }) : RevisionProblem());
         using var model = new CategoriesManagementViewModel(fixture.Context);
         model.Apply(Categories);
         await model.AddCommand.ExecuteAsync(null);
@@ -1067,14 +1067,13 @@ public sealed class ManagementFeatureViewModelTests
     {
         var member = new MemberInfo(Guid.NewGuid(), "参加者", LedgerRole.Viewer, null, Guid.NewGuid());
         var choice = Person("人物");
-        var latest = new MemberInfo(member.AccountId, member.DisplayName, LedgerRole.Editor, null, Guid.NewGuid());
         var refreshed = member with { Role = LedgerRole.Admin, Revision = Guid.NewGuid() };
         MembersInfo? members = null;
         var fail = failure;
         using var fixture = new ManagementTestContext(request =>
         {
             if (request.Method == HttpMethod.Patch)
-                return RevisionProblem(latest);
+                return RevisionProblem();
             var path = request.RequestUri!.AbsolutePath;
             if (path.EndsWith("/members", StringComparison.Ordinal))
             {
@@ -1134,8 +1133,7 @@ public sealed class ManagementFeatureViewModelTests
     public async Task ParticipantExcludeConflictReloadsAndConfirmsCurrentTargetOrReturnsToList(bool removed)
     {
         var member = new MemberInfo(Guid.NewGuid(), "参加者", LedgerRole.Viewer, null, Guid.NewGuid());
-        var conflict = member with { DisplayName = "競合時", Role = LedgerRole.Editor, Revision = Guid.NewGuid() };
-        var fresh = conflict with { DisplayName = "再読込時", Revision = Guid.NewGuid() };
+        var fresh = member with { DisplayName = "再読込時", Role = LedgerRole.Editor, Revision = Guid.NewGuid() };
         MembersInfo? members = null;
         var deletes = 0;
         using var fixture = new ManagementTestContext(request =>
@@ -1146,7 +1144,7 @@ public sealed class ManagementFeatureViewModelTests
             Assert.Equal(HttpMethod.Delete, request.Method);
             Assert.Equal(member.AccountId, Guid.Parse(request.RequestUri!.Segments.Last()));
             Assert.Equal(deletes == 0 ? member.Revision : fresh.Revision, Guid.Parse(request.RequestUri.Query.Split('=').Last()));
-            return ++deletes == 1 ? RevisionProblem(conflict) : Json(new MembersInfo([members!.Members[0]]));
+            return ++deletes == 1 ? RevisionProblem() : Json(new MembersInfo([members!.Members[0]]));
         });
         using var model = new ParticipantsManagementViewModel(fixture.Context);
         var actor = Actor(model);
@@ -1406,7 +1404,6 @@ public sealed class ManagementFeatureViewModelTests
         var member = new MemberInfo(Guid.NewGuid(), "元参加者", LedgerRole.Viewer, null, Guid.NewGuid());
         var replacement = member with { AccountId = Guid.NewGuid(), DisplayName = "別参加者", Revision = Guid.NewGuid() };
         var choice = Person("人物");
-        var latest = new MemberInfo(member.AccountId, member.DisplayName, LedgerRole.Editor, null, Guid.NewGuid());
         MembersInfo? members = null;
         ParticipantsManagementViewModel? model = null;
         var reads = 0;
@@ -1417,7 +1414,7 @@ public sealed class ManagementFeatureViewModelTests
         using var fixture = new ManagementTestContext(request =>
         {
             if (request.Method == HttpMethod.Patch)
-                return reload ? RevisionProblem(latest) : missing ? MemberInputProblem("personId") : new(HttpStatusCode.Conflict)
+                return reload ? RevisionProblem() : missing ? MemberInputProblem("personId") : new(HttpStatusCode.Conflict)
                 {
                     Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#person_already_assigned","title":"競合","status":409,"detail":"内部の文言","field":"personId"}""", System.Text.Encoding.UTF8, "application/problem+json")
                 };
@@ -1864,12 +1861,7 @@ public sealed class ManagementFeatureViewModelTests
             {
                 // 行版競合はPATCH/DELETE専用。初回POSTなら同じ要求ID・本文でのみ再送する。
                 if (wrongStatus == 409)
-                    return RevisionProblem(kind switch
-                    {
-                        "person" => (object)people.People[0],
-                        "category" => Category,
-                        _ => new PaymentMethodInfo(Guid.NewGuid(), owner, "現金", null, null, Guid.NewGuid())
-                    });
+                    return RevisionProblem();
                 if (wrongStatus is { } status)
                     return definiteStatus == 400 ? InputProblem((HttpStatusCode)status) : DuplicateName((HttpStatusCode)status);
                 throw new HttpRequestException("応答を取得できません");

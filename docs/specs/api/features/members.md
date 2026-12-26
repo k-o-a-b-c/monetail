@@ -92,8 +92,6 @@ Clientは認証済みアカウントIDで本人を識別し、操作者の権限
 
 本文形式・エラー箇所・HTTP境界での拒否は[共通エラー応答](../common/errors.md#業務エラー本文)に従う。
 
-版競合時の `latest`：更新版競合時の最新情報。形式は後述。
-
 GETは共有参照枠、PATCH・DELETEは共有書込枠を使用する。
 
 ### HTTP状態・エラーコード
@@ -135,7 +133,7 @@ DELETEの本人除外禁止は認可条件であり、Admin権限確認後、ク
 - PATCH・DELETEの `revision` は対象参加者の `revision` と原子的に照合する。
 - 参加者単位の `revision` は役割・人物対応の実値変更時だけ更新する。
 - PATCHの無変更判定・版の維持は[行属性のPATCHと無変更](../common/concurrency.md#行属性のpatchと無変更)に従う。
-- 409 `revision_conflict` の `latest` は最新の対象参加者1件（第5節の `members[]` と同じ項目）を返す。
+- 更新版の競合は409 `revision_conflict` とし、`latest` を返さない。
 
 [更新版競合時の認可](../common/concurrency.md#原子性認可)に従う。
 

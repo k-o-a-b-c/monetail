@@ -12,18 +12,13 @@ public sealed record PaymentMethodInfo(Guid PaymentMethodId, Guid OwnerPersonId,
 public sealed record PaymentOwnerOrderInfo(Guid OwnerPersonId, Guid OrderRevision);
 public sealed record PaymentMethodsInfo(PaymentMethodInfo[] PaymentMethods, PaymentOwnerOrderInfo[] OwnerOrderRevisions,
     Guid? MyPersonId, LedgerRole CurrentRole);
-public sealed record PaymentMethodOrderInfo(Guid OwnerPersonId, Guid OrderRevision, PaymentMethodInfo[] PaymentMethods);
 
-public sealed class PaymentMethodRequestException(HttpStatusCode status, string? code, string? field,
-    PaymentMethodInfo? latestPaymentMethod = null,
-    PaymentMethodOrderInfo? latestOrder = null)
+public sealed class PaymentMethodRequestException(HttpStatusCode status, string? code, string? field)
     : DefiniteApiResponseException("支払方法の操作を完了できませんでした。")
 {
     public HttpStatusCode StatusCode { get; } = status;
     public string? Code { get; } = code;
     public string? Field { get; } = field;
-    public PaymentMethodInfo? LatestPaymentMethod { get; } = latestPaymentMethod;
-    public PaymentMethodOrderInfo? LatestOrder { get; } = latestOrder;
 }
 
 public sealed partial class MonetailApiClient
@@ -57,7 +52,7 @@ public sealed partial class MonetailApiClient
         {
             CheckPaymentRowIds(row);
             using var json = await SendPaymentAsync(HttpMethod.Patch, $"{PaymentPath(ledgerId)}/{row.PaymentMethodId:D}", access,
-                changes.Body(row), cancellation, row);
+                changes.Body(row), cancellation);
             return ReadPayments(json.RootElement);
         }, Masters.UpdatePayments, token, write: true);
     public Task<PaymentMethodsInfo> DeletePaymentMethodAsync(Guid ledgerId, PaymentMethodInfo row, CancellationToken token = default) =>
@@ -65,7 +60,7 @@ public sealed partial class MonetailApiClient
         {
             CheckPaymentRowIds(row);
             using var json = await SendPaymentAsync(HttpMethod.Delete, $"{PaymentPath(ledgerId)}/{row.PaymentMethodId:D}?revision={row.Revision:D}", access,
-                null, cancellation, row);
+                null, cancellation);
             return ReadPayments(json.RootElement);
         }, Masters.UpdatePayments, token, write: true);
     public Task<PaymentMethodsInfo> SavePaymentMethodOrderAsync(Guid ledgerId, Guid ownerPersonId, Guid revision,
@@ -79,13 +74,9 @@ public sealed partial class MonetailApiClient
             if (ids.Any(id => id == Guid.Empty) || ids.Distinct().Count() != ids.Length)
                 throw new PaymentMethodInputException("paymentMethodIds", "支払方法のIDを重複なく指定してください。");
             using var json = await SendPaymentAsync(HttpMethod.Put, $"{PaymentPath(ledgerId)}/order", access,
-                new { ownerPersonId, revision, paymentMethodIds = ids }, cancellation, owner: ownerPersonId);
+                new { ownerPersonId, revision, paymentMethodIds = ids }, cancellation);
             return ReadPayments(json.RootElement);
-        }, Masters.UpdatePayments, token, (generation, ledger, error) =>
-        {
-            if (error is PaymentMethodRequestException { LatestOrder: { } latest })
-                Masters.ValidatePaymentOrderConflict(generation, ledger, latest);
-        }, write: true);
+        }, Masters.UpdatePayments, token, write: true);
     }
     private static void CheckPaymentRowIds(PaymentMethodInfo row)
     {
@@ -98,22 +89,12 @@ public sealed partial class MonetailApiClient
         return $"ledgers/{ledgerId:D}/payment-methods";
     }
     private async Task<JsonDocument> SendPaymentAsync(HttpMethod method, string path, string access, object? input,
-        CancellationToken token, PaymentMethodInfo? row = null, Guid? owner = null, Guid? idempotencyKey = null)
+        CancellationToken token, Guid? idempotencyKey = null)
     {
         using var body = input is null ? null : JsonContent.Create(input);
         return Parse(await SendAsync(method, path, access, token, body,
             requestFailure: (status, code, field) => new PaymentMethodRequestException(status, code, field), idempotencyKey: idempotencyKey, acceptsForbidden: method != HttpMethod.Get,
-            master: MasterResource.PaymentMethods, revisionConflict: owner is Guid target ? latest =>
-            {
-                var order = ReadPaymentOrder(latest);
-                if (order.OwnerPersonId != target) throw new ApiConnectionException();
-                return new PaymentMethodRequestException(HttpStatusCode.Conflict, "revision_conflict", null, latestOrder: order);
-            } : row is null ? null : latest =>
-            {
-                var value = ReadPayment(latest);
-                if (value.PaymentMethodId != row.PaymentMethodId || value.OwnerPersonId != row.OwnerPersonId) throw new ApiConnectionException();
-                return new PaymentMethodRequestException(HttpStatusCode.Conflict, "revision_conflict", null, latestPaymentMethod: value);
-            }));
+            master: MasterResource.PaymentMethods));
     }
     private static PaymentMethodsInfo ReadPayments(JsonElement json)
     {
@@ -137,16 +118,5 @@ public sealed partial class MonetailApiClient
         var from = ReadPersonDate(json, "validFrom"); var to = ReadPersonDate(json, "validTo");
         if (from > to) throw new ApiConnectionException();
         return new(ReadUuidProperty(json, "paymentMethodId"), ReadUuidProperty(json, "ownerPersonId"), name, from, to, ReadUuidProperty(json, "revision"));
-    }
-    private static PaymentMethodOrderInfo ReadPaymentOrder(JsonElement json)
-    {
-        if (json.ValueKind != JsonValueKind.Object ||
-            !json.TryGetProperty("paymentMethods", out var values) || values.ValueKind != JsonValueKind.Array)
-            throw new ApiConnectionException();
-        var owner = ReadUuidProperty(json, "ownerPersonId");
-        var payments = values.EnumerateArray().Select(ReadPayment).ToArray();
-        if (payments.Any(row => row.OwnerPersonId != owner) || payments.Select(row => row.PaymentMethodId).Distinct().Count() != payments.Length)
-            throw new ApiConnectionException();
-        return new(owner, ReadUuidProperty(json, "orderRevision"), payments);
     }
 }

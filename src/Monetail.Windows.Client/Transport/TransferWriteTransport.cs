@@ -53,7 +53,7 @@ public sealed partial class MonetailApiClient
                 return true;
             }, request.Content(), idempotencyKey: request.RequestId,
                 successStatus: request.Operation == TransferWriteOperation.Create ? HttpStatusCode.Created : HttpStatusCode.NoContent,
-                readFailure: (response, ct) => ReadTransferWriteFailureAsync(response, method, request.TransferId, ct),
+                readFailure: (response, ct) => ReadTransferWriteFailureAsync(response, method, ct),
                 connectionFailure: error => new TransferWriteUncertainException(error is OperationCanceledException ? TransferWriteFailureKind.Timeout : TransferWriteFailureKind.Connection),
                 validateSuccess: response => { if (request.Operation == TransferWriteOperation.Create) createdId = ReadCreatedTransferId(response, request.LedgerId); });
             return createdId;
@@ -68,25 +68,12 @@ public sealed partial class MonetailApiClient
             parts[4].Length != 36 || !Guid.TryParseExact(parts[4], "D", out var transfer) || transfer == Guid.Empty) throw new ApiConnectionException();
         return transfer;
     }
-    private static async Task<Exception> ReadTransferWriteFailureAsync(HttpResponseMessage response, HttpMethod method, Guid? transferId, CancellationToken token)
+    private static async Task<Exception> ReadTransferWriteFailureAsync(HttpResponseMessage response, HttpMethod method, CancellationToken token)
     {
         var bytes = await ReadBoundedAsync(response.Content, token);
-        if (response.StatusCode == HttpStatusCode.Conflict)
-        {
-            var id = RequireRecordRevision(response, method, transferId);
-            try
-            {
-                var revision = System.Text.Json.JsonSerializer.Deserialize<RecordRevisionProblem<TransferInfo>>(bytes, TransferJson.RevisionOptions) ?? throw new System.Text.Json.JsonException();
-                return new TransferRequestException(response.StatusCode, "revision_conflict", null, latestTransfer: ValidateTransfer(revision.ReadLatest(), id));
-            }
-            catch (Exception error) when (error is InvalidOperationException or System.Text.Json.JsonException)
-            {
-                // JSON文字列の遅延デコードで判明する不正Unicodeも応答異常とする。
-                throw new ApiConnectionException();
-            }
-        }
         if (ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers, method,
-            acceptsForbidden: true, acceptsMasterField: method == HttpMethod.Put ? static field => field is "fromPaymentMethodId" or "toPaymentMethodId" : null) is { } problem)
+            acceptsForbidden: true, acceptsRevisionConflict: method == HttpMethod.Put || method == HttpMethod.Delete,
+            acceptsMasterField: method == HttpMethod.Put ? static field => field is "fromPaymentMethodId" or "toPaymentMethodId" : null) is { } problem)
             return new TransferRequestException(response.StatusCode, problem.Code, problem.Field);
         if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
             return ReadTransferFailure(response.StatusCode, bytes);

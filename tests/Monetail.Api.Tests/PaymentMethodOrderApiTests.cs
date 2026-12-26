@@ -75,7 +75,7 @@ public sealed partial class PaymentMethodApiTests
         Assert.Equal(before, f.Snapshot());
 
         var stale = await Order(f, ids, Guid.NewGuid().ToString("D"), 409);
-        AssertOrderLatest(stale, f.Owner, version, ids);
+        RecordRevisionAssertions.Check(stale);
         Assert.Equal(before, f.Snapshot());
     }
 
@@ -124,15 +124,15 @@ public sealed partial class PaymentMethodApiTests
     }
 
     [Fact]
-    public async Task OrderStaleVersionReturnsOnlyTargetLatestIncludingExpiredAndAddedRows()
+    public async Task OrderStaleVersionOmitsLatestAndPreservesExpiredAndAddedRows()
     {
         await using var f = await Fixture.Create(); var first = await f.Payment(); var old = f.OwnerVersion(); var second = await f.Payment("追加");
         await f.Call("POST", new { requestId = Guid.NewGuid(), ownerPersonId = f.Other, name = "応答に含めない他人物" }, 201);
         var current = await f.Call("PATCH", new { revision = Revision(first), validTo = "2000-01-01" }, suffix: Path(first));
         var expected = current.GetProperty("paymentMethods").EnumerateArray().Where(r => r.GetProperty("ownerPersonId").GetString() == f.Owner).Select(r => r.GetRawText()).ToArray();
         var before = f.Snapshot(); var conflict = await Order(f, [PaymentId(first)], old, 409);
-        AssertOrderLatest(conflict, f.Owner, f.OwnerVersion(), [PaymentId(first), PaymentId(second)]);
-        Assert.Equal(expected, conflict.GetProperty("latest").GetProperty("paymentMethods").EnumerateArray().Select(r => r.GetRawText()));
+        RecordRevisionAssertions.Check(conflict);
+        Assert.Equal(expected, (await f.Call("GET")).GetProperty("paymentMethods").EnumerateArray().Where(r => r.GetProperty("ownerPersonId").GetString() == f.Owner).Select(r => r.GetRawText()));
         Assert.Equal(before, f.Snapshot());
     }
 
@@ -151,7 +151,7 @@ public sealed partial class PaymentMethodApiTests
             Assert.Single(responses, r => r.StatusCode == HttpStatusCode.OK); Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Conflict);
             var winner = Array.FindIndex(responses, r => r.StatusCode == HttpStatusCode.OK);
             var conflict = await responses[1 - winner].Content.ReadFromJsonAsync<JsonElement>();
-            AssertOrderLatest(conflict, f.Owner, f.OwnerVersion(), inputs[winner]);
+            RecordRevisionAssertions.Check(conflict);
             var rows = (await f.Call("GET")).GetProperty("paymentMethods").EnumerateArray().ToArray();
             Assert.Equal(inputs[winner], rows.Select(PaymentId));
         }
@@ -233,7 +233,7 @@ public sealed partial class PaymentMethodApiTests
         {
             var beforeRejectedOrder = f.Snapshot();
             var conflict = await Order(f, [c, a, b], revision, 409);
-            AssertOrderLatest(conflict, f.Owner, f.OwnerVersion(), expected);
+            RecordRevisionAssertions.Check(conflict);
             Assert.Equal(beforeRejectedOrder, f.Snapshot());
         }
 
@@ -258,7 +258,7 @@ public sealed partial class PaymentMethodApiTests
         f.App.Database.Execute("CREATE TRIGGER stop_order BEFORE UPDATE OF payment_order_revision ON ledger_people BEGIN SELECT RAISE(IGNORE); END");
         var before = f.Snapshot();
         var result = await Order(f, [b, a], status: 409);
-        AssertOrderLatest(result, f.Owner, f.OwnerVersion(), [a, b]);
+        RecordRevisionAssertions.Check(result);
         Assert.Equal(before, f.Snapshot());
     }
 
@@ -331,19 +331,4 @@ public sealed partial class PaymentMethodApiTests
         await f.Call("PUT", input, 400, "/order"); Assert.Equal(before, f.Snapshot());
     }
 
-    private static void AssertOrderLatest(JsonElement result, string owner, string revision, string[] ids)
-    {
-        RecordRevisionAssertions.Check(result);
-        var latest = result.GetProperty("latest");
-        Assert.Equal(owner, latest.GetProperty("ownerPersonId").GetString()); Assert.Equal(revision, latest.GetProperty("orderRevision").GetString());
-        Assert.Equal(new[] { "orderRevision", "ownerPersonId", "paymentMethods" },
-            latest.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
-        var rows = latest.GetProperty("paymentMethods").EnumerateArray().ToArray();
-        Assert.Equal(ids, rows.Select(PaymentId));
-        Assert.All(rows, row => { Assert.Equal(owner, row.GetProperty("ownerPersonId").GetString());
-            Assert.False(string.IsNullOrWhiteSpace(row.GetProperty("name").GetString()));
-            Assert.True(Guid.TryParse(Revision(row), out _));
-            Assert.False(row.TryGetProperty("displayOrder", out _));
-            Assert.True(row.TryGetProperty("validFrom", out _)); Assert.True(row.TryGetProperty("validTo", out _)); });
-    }
 }

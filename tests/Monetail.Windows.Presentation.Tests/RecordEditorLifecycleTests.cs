@@ -110,11 +110,6 @@ public sealed class RecordEditorLifecycleTests
         var model = f.Transfer();
         var revision = model.Editor.Revision;
         model.Editor.Draft.Name = "未保存";
-        var latest = f.Saved with
-        {
-            Name = "最新",
-            Revision = Guid.NewGuid()
-        };
         model.PrepareWrite(f.Context.LedgerId, model.PrepareSave(false));
         var original = model.PendingRequest;
         if (previouslyUnknown)
@@ -130,14 +125,7 @@ public sealed class RecordEditorLifecycleTests
                 Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#request_conflict","title":"要求の競合","status":422,"detail":"要求を確認してください。"}""",
                     System.Text.Encoding.UTF8, "application/problem+json")
             }
-            : new(HttpStatusCode.Conflict)
-            {
-                Content = JsonContent.Create(new
-                {
-                    type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#revision_conflict",
-                    title = "版競合", status = 409, detail = "最新の内容を確認してください。", latest
-                }, new System.Net.Http.Headers.MediaTypeHeaderValue("application/problem+json"))
-            };
+            : ManagementTestContext.RevisionProblem();
         var result = await model.SendPendingAsync();
         Assert.Null(result.Completion);
         Assert.Equal("未保存", model.Editor.Draft.Name);
@@ -173,15 +161,7 @@ public sealed class RecordEditorLifecycleTests
         var model = Assert.IsType<TransferEditorViewModel>(await TransferEditorViewModel.OpenAsync(f.Context, f.Saved.TransferId, default));
         model.Editor.Draft.Name = "入力中";
         model.PrepareWrite(f.Context.LedgerId, model.PrepareSave(false));
-        var latest = f.Saved with { Revision = Guid.NewGuid() };
-        f.Write = _ => new(HttpStatusCode.Conflict)
-        {
-            Content = JsonContent.Create(new
-            {
-                type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#revision_conflict",
-                title = "版競合", status = 409, detail = "最新の内容を確認してください。", latest
-            }, new System.Net.Http.Headers.MediaTypeHeaderValue("application/problem+json"))
-        };
+        f.Write = _ => ManagementTestContext.RevisionProblem();
         Assert.Null((await model.SendPendingAsync()).Completion);
         Assert.True(model.CanLoadLatest);
         model.Release();
@@ -218,14 +198,7 @@ public sealed class RecordEditorLifecycleTests
             ToPaymentMethodId = changesFrom ? f.To : f.OtherPayment
         };
         model.PrepareWrite(f.Context.LedgerId, model.PrepareSave(false));
-        f.Write = _ => new(HttpStatusCode.Conflict)
-        {
-            Content = JsonContent.Create(new
-            {
-                type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#revision_conflict",
-                title = "版競合", status = 409, detail = "最新の内容を確認してください。", latest
-            }, new System.Net.Http.Headers.MediaTypeHeaderValue("application/problem+json"))
-        };
+        f.Write = _ => ManagementTestContext.RevisionProblem();
         var before = f.Reads.Count;
         Assert.Null((await model.SendPendingAsync()).Completion);
         Assert.Equal(before, f.Reads.Count);
@@ -269,14 +242,7 @@ public sealed class RecordEditorLifecycleTests
             ToPaymentMethodId = changesFrom ? f.To : f.NewPayment
         };
         model.PrepareWrite(f.Context.LedgerId, model.PrepareSave(false));
-        f.Write = _ => new(HttpStatusCode.Conflict)
-        {
-            Content = JsonContent.Create(new
-            {
-                type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#revision_conflict",
-                title = "版競合", status = 409, detail = "最新の内容を確認してください。", latest
-            }, new System.Net.Http.Headers.MediaTypeHeaderValue("application/problem+json"))
-        };
+        f.Write = _ => ManagementTestContext.RevisionProblem();
         var ledgerPath = $"/ledgers/{f.Context.LedgerId:D}";
         var expected = new[] { $"{ledgerPath}/transfers/{f.Saved.TransferId:D}", $"{ledgerPath}/people", $"{ledgerPath}/payment-methods" };
         var reads = f.Reads.Count;
@@ -360,8 +326,7 @@ public sealed class RecordEditorLifecycleTests
         var model = f.Transfer();
         var old = model.Editor.Revision;
         model.Editor.Draft.Name = "入力保持";
-        var conflict = f.Saved with { Name = "競合応答", Revision = Guid.NewGuid() };
-        model.Editor.RegisterConflict(conflict);
+        model.Editor.RegisterConflict();
         Assert.Empty(f.Reads);
         f.TransferGet = () => new(HttpStatusCode.ServiceUnavailable);
         Assert.Equal(TransferConflictReloadResult.Unchanged, await model.ReloadConflictAsync());
@@ -371,7 +336,7 @@ public sealed class RecordEditorLifecycleTests
         Assert.False(model.CanSave);
         Assert.Empty(f.Writes);
 
-        var current = conflict with { Name = "再読込内容", Revision = Guid.NewGuid() };
+        var current = f.Saved with { Name = "再読込内容", Revision = Guid.NewGuid() };
         f.TransferGet = () => Fixture.Json(current);
         f.FailMasters = true;
         Assert.Equal(TransferConflictReloadResult.Unchanged, await model.ReloadConflictAsync());
@@ -394,7 +359,7 @@ public sealed class RecordEditorLifecycleTests
         using var f = new Fixture();
         var model = f.Transfer();
         model.Editor.Draft.Name = "入力保持";
-        model.Editor.RegisterConflict(f.Saved with { Revision = Guid.NewGuid() });
+        model.Editor.RegisterConflict();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var response = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         f.DelayTransfer = () =>
@@ -422,7 +387,7 @@ public sealed class RecordEditorLifecycleTests
         using var f = new Fixture();
         var model = f.Transfer();
         model.Editor.Draft.Name = "入力保持";
-        model.Editor.RegisterConflict(f.Saved with { Revision = Guid.NewGuid() });
+        model.Editor.RegisterConflict();
         f.TransferGet = () => ManagementTestContext.IndividualFailure(HttpStatusCode.NotFound);
         Assert.Equal(TransferConflictReloadResult.Missing, await model.ReloadConflictAsync());
         Assert.Equal(1, f.PermissionReads);

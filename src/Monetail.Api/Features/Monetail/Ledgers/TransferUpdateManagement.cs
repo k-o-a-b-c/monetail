@@ -65,9 +65,10 @@ public sealed partial class LedgerManagementService
 
     private async Task<LedgerApiFault> TransferConflictAsync(Guid ledger, Guid id, HashSet<Guid> owners, CurrentSession actor, CancellationToken token)
     {
-        var latest = await context.Set<LedgerTransfer>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == id, token) ?? throw Missing();
+        var latest = await context.Set<LedgerTransfer>().AsNoTracking().Where(row => row.LedgerId == ledger && row.Id == id)
+            .Select(row => new { row.FromPaymentMethodId, row.ToPaymentMethodId }).SingleOrDefaultAsync(token) ?? throw Missing();
         await ReceiptPaymentAccessAsync(ledger, latest.FromPaymentMethodId, owners, actor, token);
         await ReceiptPaymentAccessAsync(ledger, latest.ToPaymentMethodId, owners, actor, token);
-        return Conflict(TransferInfo.From(latest));
+        return Conflict();
     }
 }

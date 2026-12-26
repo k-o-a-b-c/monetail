@@ -1,7 +1,13 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using Monetail.Api.Persistence;
 using Xunit;
 using static Monetail.Api.Tests.RecordApiTestData;
 using static Monetail.Api.Tests.AuthDatabaseFixture;
@@ -10,6 +16,53 @@ namespace Monetail.Api.Tests;
 
 public sealed partial class ReceiptWriteApiTests
 {
+    [Theory]
+    [InlineData("PUT")]
+    [InlineData("DELETE")]
+    public async Task StaleRevisionDoesNotReadReceiptChildrenOrResponseMasters(string method)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var id = await f.CreateReceipt(f.Input());
+        var row = await f.Get(id);
+        var input = method == "PUT" ? f.Update(row) : new JsonObject { ["requestId"] = Guid.NewGuid().ToString("D") };
+        input["revision"] = Guid.NewGuid().ToString("D");
+        var reads = new ConflictReceiptReads();
+        using var host = f.App.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.AddDbContext<ApiDbContext>(options => options.AddInterceptors(reads))));
+        using var client = f.App.Client(host);
+        await f.App.LoginAsync(client);
+        await LoginTestApp.CsrfAsync(client);
+        var before = f.Snapshot();
+        reads.Armed = true;
+        using var response = await client.SendAsync(BusinessRequest.Create(method, $"/ledgers/{f.Ledger}/receipts/{id}", input));
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        RecordRevisionAssertions.Check((await response.Content.ReadFromJsonAsync<JsonObject>())!);
+        Assert.True(reads.RootRead);
+        Assert.Empty(reads.Unnecessary);
+        Assert.Equal(before, f.Snapshot());
+    }
+
+    private sealed class ConflictReceiptReads : DbCommandInterceptor
+    {
+        public bool Armed { get; set; }
+        public bool RootRead { get; private set; }
+        public List<string> Unnecessary { get; } = [];
+        public override ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData,
+            DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            if (Armed)
+            {
+                if (command.CommandText.Contains("FROM \"ledger_receipts\"", StringComparison.Ordinal))
+                    RootRead = true;
+                foreach (var table in new[] { "ledger_receipt_groups", "ledger_receipt_details", "ledger_receipt_detail_people", "ledger_categories", "ledger_people" })
+                    if (command.CommandText.Contains($"FROM \"{table}\"", StringComparison.Ordinal))
+                        Unnecessary.Add(table);
+            }
+            return ValueTask.FromResult(result);
+        }
+    }
+
     [Theory]
     [InlineData("tax", "POST")] [InlineData("category", "POST")] [InlineData("payment", "POST")] [InlineData("owner", "POST")] [InlineData("person", "POST")] [InlineData("expense", "POST")]
     [InlineData("tax", "same")] [InlineData("category", "same")] [InlineData("payment", "same")] [InlineData("owner", "same")] [InlineData("person", "same")] [InlineData("expense", "same")]
@@ -155,7 +208,7 @@ public sealed partial class ReceiptWriteApiTests
         var table = kind == "record" ? "operation_requests" : kind == "ignore" ? "ledger_receipts" : "ledger_receipt_details";
         f.App.Database.Execute($"CREATE TRIGGER fail_write BEFORE {action} ON {table} BEGIN SELECT RAISE({(kind == "ignore" ? "IGNORE" : "ABORT,'synthetic_failure'")}); END");
         var before = f.Snapshot(); var error = (await f.Call(method, input, kind == "ignore" ? 409 : 500, "/" + id))!;
-        if (kind == "ignore") Assert.True(JsonNode.DeepEquals(row, error["latest"]));
+        if (kind == "ignore") { RecordRevisionAssertions.Check(error); Assert.True(JsonNode.DeepEquals(row, await f.Get(id))); }
         Assert.Equal(before, f.Snapshot());
     }
 
@@ -273,7 +326,6 @@ public sealed partial class ReceiptWriteApiTests
             "categories" => f.Category,
             _ => f.Payment
         };
-        var idField = collection switch { "people" => "personId", "categories" => "categoryId", _ => "paymentMethodId" };
         var route = $"/ledgers/{f.Ledger}/{collection}/{target}";
         var revision = (string)f.App.Database.Scalar($"SELECT revision FROM {table} WHERE id='{DbUuid(target)}'")!;
         var stale = Guid.NewGuid().ToString("D");
@@ -286,8 +338,6 @@ public sealed partial class ReceiptWriteApiTests
         var patchError = (await stalePatch.Content.ReadFromJsonAsync<JsonObject>())!;
         Assert.Equal("application/problem+json", stalePatch.Content.Headers.ContentType?.MediaType);
         RecordRevisionAssertions.Check(patchError);
-        Assert.Equal(Guid.Parse(target), Guid.Parse(patchError["latest"]![idField]!.GetValue<string>()));
-        Assert.Equal(Guid.Parse(revision), Guid.Parse(patchError["latest"]!["revision"]!.GetValue<string>()));
         Assert.Equal(before, f.Snapshot());
 
         using var staleRequest = BusinessRequest.Create("DELETE", route, new { revision = stale });
@@ -296,8 +346,6 @@ public sealed partial class ReceiptWriteApiTests
         var deleteError = (await staleDelete.Content.ReadFromJsonAsync<JsonObject>())!;
         Assert.Equal("application/problem+json", staleDelete.Content.Headers.ContentType?.MediaType);
         RecordRevisionAssertions.Check(deleteError);
-        Assert.Equal(Guid.Parse(target), Guid.Parse(deleteError["latest"]![idField]!.GetValue<string>()));
-        Assert.Equal(Guid.Parse(revision), Guid.Parse(deleteError["latest"]!["revision"]!.GetValue<string>()));
         Assert.Equal(before, f.Snapshot());
 
         using var request = BusinessRequest.Create("DELETE", route, new { revision });

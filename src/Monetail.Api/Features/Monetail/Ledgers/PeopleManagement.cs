@@ -59,7 +59,7 @@ public sealed partial class LedgerManagementService
 
             var person = await context.Set<LedgerPerson>().SingleOrDefaultAsync(row => row.LedgerId == id && row.Id == personId, token) ?? throw Missing();
             if (person.Revision != input.Revision)
-                throw Conflict(Person(person));
+                throw Conflict();
 
             var name = requestedName ?? person.Name;
             var (from, to) = input.MergePeriod(person.ValidFrom, person.ValidTo);
@@ -84,7 +84,7 @@ public sealed partial class LedgerManagementService
         {
             var revision = input.RequireRevision();
             var person = await context.Set<LedgerPerson>().SingleOrDefaultAsync(row => row.LedgerId == id && row.Id == personId, token) ?? throw Missing();
-            if (person.Revision != revision) throw Conflict(Person(person));
+            if (person.Revision != revision) throw Conflict();
             context.Remove(person);
             await ChangeOrderVersionAsync(id, token);
             try { await context.SaveChangesAsync(token); }
@@ -106,7 +106,7 @@ public sealed partial class LedgerManagementService
             LedgerPayload.RequireDistinctIds(ids, "personIds");
             var ledger = await context.Set<Ledger>().SingleAsync(row => row.Id == id, token);
             if (ledger.PeopleOrderRevision != revision)
-                throw Conflict((await PeopleAsync(id, actor, token)).OrderSnapshot());
+                throw Conflict();
             var people = await context.Set<LedgerPerson>().Where(row => row.LedgerId == id).ToArrayAsync(token);
             var currentOrder = people.OrderBy(person => person.DisplayOrder).ThenBy(person => person.Id).Select(person => person.Id).ToArray();
             var decision = MasterOrder.Evaluate(currentOrder, ids);
@@ -130,7 +130,6 @@ public sealed partial class LedgerManagementService
             throw new InvalidOperationException("人物の順序版を保存できませんでした。");
     }
 
-    private static PersonInfo Person(LedgerPerson person) => new(person.Id, person.Name, person.ValidFrom, person.ValidTo, person.Revision);
     private static string PersonName(string value) =>
         LedgerPayload.SavedName(value, "人物名は100文字以内で入力してください。", emptyError: "人物名を入力してください。");
     private static void Period(DateOnly? from, DateOnly? to)

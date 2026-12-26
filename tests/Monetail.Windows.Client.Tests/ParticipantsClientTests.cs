@@ -69,7 +69,6 @@ public sealed class ParticipantsClientTests
         Assert.Equal($"/ledgers/{Ledger:D}/members/{Other.AccountId:D}", request.Path);
         Assert.Equal($"?revision={Other.Revision:D}", request.Query);
     }
-    private static readonly MemberInfo Latest = new(Other.AccountId, "同じ名前", LedgerRole.Editor, Guid.NewGuid(), Guid.NewGuid());
 
     private static HttpResponseMessage Problem(string code, object? latest = null, string? field = null, int http = 409)
     {
@@ -90,79 +89,23 @@ public sealed class ParticipantsClientTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task RevisionConflictCarriesOnlyTargetMemberWithoutFetchingOrRetrying(bool delete, bool assigned)
+    [InlineData(false)] [InlineData(true)]
+    public async Task RevisionConflictIsConfirmedWithoutFetchingOrRetrying(bool delete)
     {
-        var latest = Latest with { PersonId = assigned ? Latest.PersonId : null };
-        using var fixture = new Fixture(_ => Problem("revision_conflict", latest));
+        using var fixture = new Fixture(_ => Problem("revision_conflict"));
         var error = await Assert.ThrowsAsync<ParticipantRequestException>(() => delete
             ? fixture.Api.ExcludeMemberAsync(Ledger, Other, Me)
             : fixture.Api.UpdateMemberAsync(Ledger, Other, LedgerRole.Editor, null, Me));
-        Assert.Equal(latest, error.Latest);
+        Assert.Equal("revision_conflict", error.Code);
         Assert.Single(fixture.Requests);
     }
 
     [Theory]
-    [InlineData("old")]
-    [InlineData("oldEdit")]
-    [InlineData("another")]
-    [InlineData("invalidName")]
-    [InlineData("blankName")]
-    [InlineData("longName")]
-    [InlineData("invalidRole")]
-    [InlineData("missingPerson")]
-    [InlineData("emptyPerson")]
-    [InlineData("emptyVersion")]
-    [InlineData("sameVersion")]
-    [InlineData("wrongType")]
-    [InlineData("wrongField")]
-    [InlineData("wrongStatus")]
-    public async Task InvalidConflictCannotReplaceMemberOrVersion(string change)
+    [InlineData("legacy")] [InlineData("latest")] [InlineData("null-latest")] [InlineData("wrong-type")]
+    [InlineData("field")] [InlineData("status")] [InlineData("extension-duplicate")] [InlineData("unicode")]
+    public async Task InvalidConflictCannotReplaceMemberOrVersion(string variant)
     {
-        var latest = JsonSerializer.SerializeToNode(Latest, BusinessResponseJson.Options)!.AsObject();
-        var oldEdit = new { member = Other, personCandidates = Array.Empty<object>() };
-        switch (change)
-        {
-            case "another":
-                latest["accountId"] = Me;
-                break;
-            case "invalidName":
-                latest["displayName"] = null;
-                break;
-            case "blankName":
-                latest["displayName"] = " ";
-                break;
-            case "longName":
-                latest["displayName"] = new string('x', 101);
-                break;
-            case "invalidRole":
-                latest["role"] = "Owner";
-                break;
-            case "missingPerson":
-                latest.Remove("personId");
-                break;
-            case "emptyPerson":
-                latest["personId"] = Guid.Empty;
-                break;
-            case "emptyVersion":
-                latest["revision"] = Guid.Empty;
-                break;
-            case "sameVersion":
-                latest["revision"] = Other.Revision;
-                break;
-        }
-        using var fixture = new Fixture(_ => change switch
-        {
-            "old" => Json(new { code = "revision_conflict", latest = oldEdit }, HttpStatusCode.Conflict),
-            "oldEdit" => Problem("revision_conflict", oldEdit),
-            "wrongType" => Problem("duplicate_name", field: "name"),
-            "wrongField" => Problem("revision_conflict", latest, field: "personId"),
-            "wrongStatus" => Problem("revision_conflict", latest, http: 429),
-            _ => Problem("revision_conflict", latest)
-        });
+        using var fixture = new Fixture(_ => RecordRevisionResponse.Create(variant: variant));
         await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.UpdateMemberAsync(Ledger, Other, LedgerRole.Editor, null, Me));
         Assert.Single(fixture.Requests);
     }
@@ -181,7 +124,7 @@ public sealed class ParticipantsClientTests
         using var fixture = new Fixture(_ => change switch
         {
             "old" => Json(new { code, field = "personId" }, HttpStatusCode.Conflict),
-            "latest" => Problem(code, Latest, "personId"),
+            "latest" => Problem(code, Other, "personId"),
             "missingField" => Problem(code),
             "wrongField" => Problem(code, field: "role"),
             "wrongStatus" => Problem(code, field: "personId", http: 403),
@@ -199,7 +142,7 @@ public sealed class ParticipantsClientTests
     [InlineData("person_already_assigned", 429)]
     public async Task WrongParticipantProblemCannotEndInvitationIssuance(string code, int status)
     {
-        using var fixture = new Fixture(_ => code == "revision_conflict" ? Problem(code, Latest) : Problem(code, field: "personId", http: status));
+        using var fixture = new Fixture(_ => code == "revision_conflict" ? Problem(code) : Problem(code, field: "personId", http: status));
         var draft = new LedgerInvitationDraft();
         for (var attempt = 0; attempt < 2; attempt++)
             await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CreateInvitationAsync(Ledger, draft));

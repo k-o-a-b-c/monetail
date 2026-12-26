@@ -41,12 +41,12 @@ public sealed partial class MonetailApiClient : IDisposable
     private Task<byte[]> SendAsync(HttpMethod method, string path, string bearer,
         CancellationToken cancellationToken, HttpContent? body = null,
         Func<HttpStatusCode, string?, string?, Exception>? requestFailure = null, Guid? idempotencyKey = null,
-        MasterResource? master = null, Func<JsonElement, Exception>? revisionConflict = null,
+        MasterResource? master = null,
         bool acceptsNotFound = true, bool acceptsForbidden = false, bool acceptsZstd = false,
         HttpStatusCode? successStatus = null, Action<HttpResponseMessage>? validateSuccess = null) =>
         SendResponseAsync<byte[]>(method, path, bearer, cancellationToken,
             acceptsZstd ? ReadBusinessResponseAsync : ReadBoundedAsync, body,
-            requestFailure: requestFailure, idempotencyKey: idempotencyKey, master: master, revisionConflict: revisionConflict,
+            requestFailure: requestFailure, idempotencyKey: idempotencyKey, master: master,
             acceptsNotFound: acceptsNotFound, acceptsForbidden: acceptsForbidden, acceptsZstd: acceptsZstd,
             successStatus: successStatus, validateSuccess: validateSuccess);
 
@@ -57,7 +57,7 @@ public sealed partial class MonetailApiClient : IDisposable
         Func<HttpStatusCode, byte[], Exception>? recordBoundaryFailure = null,
         HttpStatusCode? successStatus = null, Func<HttpResponseMessage, CancellationToken, Task<Exception>>? readFailure = null,
         Func<Exception, Exception>? connectionFailure = null, Action<HttpResponseMessage>? validateSuccess = null, Guid? idempotencyKey = null, Func<HttpStatusCode, string?, string?, Exception>? requestFailure = null,
-        MasterResource? master = null, bool cursorSent = false, Func<JsonElement, Exception>? revisionConflict = null,
+        MasterResource? master = null, bool cursorSent = false,
         bool acceptsInvitationState = false, bool acceptsNotFound = true, bool acceptsForbidden = false, bool acceptsZstd = false)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -87,7 +87,7 @@ public sealed partial class MonetailApiClient : IDisposable
             var bytes = acceptsZstd
                 ? await ReadBusinessResponseAsync(response.Content, timeout.Token)
                 : await ReadBoundedAsync(response.Content, timeout.Token);
-            if (ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers, method, master, cursorSent: cursorSent, revisionConflict: revisionConflict, acceptsInvitationState: acceptsInvitationState, acceptsNotFound: acceptsNotFound, acceptsForbidden: acceptsForbidden) is { } problem)
+            if (ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers, method, master, cursorSent: cursorSent, acceptsInvitationState: acceptsInvitationState, acceptsNotFound: acceptsNotFound, acceptsForbidden: acceptsForbidden) is { } problem)
             {
                 if (response.StatusCode == HttpStatusCode.UnprocessableEntity && idempotencyKey is null)
                     throw new ApiConnectionException();
@@ -231,7 +231,7 @@ public sealed partial class MonetailApiClient : IDisposable
     }
 
     private static (string Code, string? Field)? ReadBusinessProblem(HttpStatusCode status, byte[] bytes, HttpContentHeaders headers,
-        HttpMethod method, MasterResource? master = null, bool cursorSent = false, Func<string, bool>? acceptsMasterField = null, Func<JsonElement, Exception>? revisionConflict = null, bool acceptsInvitationState = false, bool acceptsNotFound = true, bool acceptsForbidden = false, bool strictLedger = false)
+        HttpMethod method, MasterResource? master = null, bool cursorSent = false, Func<string, bool>? acceptsMasterField = null, bool acceptsRevisionConflict = false, Func<JsonElement, Exception>? ledgerOrderConflict = null, bool acceptsInvitationState = false, bool acceptsNotFound = true, bool acceptsForbidden = false, bool strictLedger = false)
     {
         // 404は操作が許す正規の業務Problemだけを確定拒否として扱う。
         if (!acceptsNotFound && status == HttpStatusCode.NotFound)
@@ -296,7 +296,7 @@ public sealed partial class MonetailApiClient : IDisposable
                 throw new ApiConnectionException();
             var masterCode = type switch
             {
-                RecordRevisionType => "revision_conflict",
+                prefix + "revision_conflict" => "revision_conflict",
                 prefix + "person_already_assigned" => "person_already_assigned",
                 prefix + "duplicate_name" => "duplicate_name",
                 prefix + "created_result_deleted" => "created_result_deleted",
@@ -336,7 +336,9 @@ public sealed partial class MonetailApiClient : IDisposable
             {
                 var validOperation = masterCode switch
                 {
-                    "revision_conflict" => revisionConflict is not null && (method == HttpMethod.Put || method == HttpMethod.Patch || method == HttpMethod.Delete),
+                    "revision_conflict" => acceptsRevisionConflict || ledgerOrderConflict is not null ||
+                        master is not null && (method == HttpMethod.Patch || method == HttpMethod.Delete ||
+                            method == HttpMethod.Put && master != MasterResource.Members),
                     "person_already_assigned" => master == MasterResource.Members && method == HttpMethod.Patch,
                     _ when master == MasterResource.Members => false,
                     "duplicate_name" => method == HttpMethod.Post || method == HttpMethod.Patch,
@@ -346,7 +348,7 @@ public sealed partial class MonetailApiClient : IDisposable
                     "period_conflict" => method == HttpMethod.Patch,
                     _ => false
                 };
-                if (!validOperation || master is null && !(strictLedger && masterCode == "revision_conflict"))
+                if (!validOperation || master is null && masterCode != "revision_conflict")
                     throw new ApiConnectionException();
             }
             var code = status switch
@@ -374,7 +376,7 @@ public sealed partial class MonetailApiClient : IDisposable
             var hasLatest = root.TryGetProperty("latest", out var latest);
             if (!isProblemMedia ||
                 String(root, "title") is null || String(root, "detail") is null || !validField ||
-                hasLatest != (code == "revision_conflict") || hasLatest && latest.ValueKind != JsonValueKind.Object || root.TryGetProperty("permissions", out _) ||
+                hasLatest != (code == "revision_conflict" && ledgerOrderConflict is not null) || hasLatest && latest.ValueKind != JsonValueKind.Object || root.TryGetProperty("permissions", out _) ||
                 !root.TryGetProperty("status", out var value) || value.ValueKind != JsonValueKind.Number ||
                 !value.TryGetInt32(out var number) || number != (int)status)
                 throw new ApiConnectionException();
@@ -382,7 +384,7 @@ public sealed partial class MonetailApiClient : IDisposable
             if (code != "invalid_input")
             {
                 if (root.TryGetProperty("errors", out _)) throw new ApiConnectionException();
-                if (code == "revision_conflict") throw revisionConflict!(latest);
+                if (hasLatest) throw ledgerOrderConflict!(latest);
                 return (code, problemField);
             }
             if (!root.TryGetProperty("errors", out var errors))

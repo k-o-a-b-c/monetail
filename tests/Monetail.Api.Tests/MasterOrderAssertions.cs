@@ -5,7 +5,7 @@ namespace Monetail.Api.Tests;
 
 internal static class MasterOrderAssertions
 {
-    // CRUD・成功再送・順序保存の一覧と、競合時の行／一覧にも同じ公開契約を適用する。
+    // CRUD・成功再送・順序保存の一覧と競合時に latest を返さないことを確認する。
     internal static void AssertWireContract(string path, bool success, JsonElement body)
     {
         var collection = path.Split('/').ElementAtOrDefault(3) switch
@@ -22,17 +22,11 @@ internal static class MasterOrderAssertions
             AssertManagementUuids(body);
             AssertRows(body.GetProperty(collection));
         }
-        else if (body.TryGetProperty("latest", out var latest) && latest.ValueKind == JsonValueKind.Object)
-        {
-            AssertManagementUuids(latest);
-            if (latest.TryGetProperty(collection, out var rows))
-                AssertRows(rows);
-            else
-                Assert.False(latest.TryGetProperty("displayOrder", out _));
-        }
+        else if (body.TryGetProperty("type", out var type) && type.GetString() == RecordRevisionAssertions.Type)
+            RecordRevisionAssertions.Check(body);
     }
 
-    // 共通応答と競合時の入れ子に含まれるUUIDも、生のJSON表記で確認する。
+    // 共通成功応答の入れ子に含まれるUUIDも、生のJSON表記で確認する。
     private static void AssertManagementUuids(JsonElement value)
     {
         if (value.ValueKind == JsonValueKind.Array)

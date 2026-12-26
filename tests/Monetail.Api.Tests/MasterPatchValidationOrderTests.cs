@@ -51,9 +51,8 @@ public sealed partial class MasterPeriodApiTests
         var staleBody = new { revision = stale, validFrom = "2026-02-07" };
         await RejectPatch(f, missing, staleBody, HttpStatusCode.NotFound);
         var conflict = await RejectPatch(f, target, staleBody, HttpStatusCode.Conflict);
-        var latest = conflict.GetProperty("latest");
-        Assert.Equal(Guid.Parse(id), latest.GetProperty(idField).GetGuid());
-        Assert.Equal(Guid.Parse(revision), latest.GetProperty("revision").GetGuid());
+        RecordRevisionAssertions.Check(conflict);
+        Assert.Equal(revision, f.App.Database.Scalar($"SELECT revision FROM {table} WHERE id='{DbUuid(id)}'"));
         await RejectPatch(f, target, new { revision, validFrom = "2026-02-07" }, HttpStatusCode.BadRequest, "validTo");
 
         // 省略された終了日は現在値を引き継ぐが、明示した null は終了日を解除する。

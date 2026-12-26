@@ -117,13 +117,12 @@ public sealed class TransferEditorState
         EnsureEditable(); if (TransferId is not Guid id || Revision is not Guid version) throw new TransferInputException("transferId", "保存済みの振替を指定してください。");
         return new(id, version);
     }
-    public void RegisterConflict(TransferInfo latest)
+    public void RegisterConflict()
     {
-        if (ReadOnlyReason is TransferReadOnlyReason.Forbidden or TransferReadOnlyReason.NotFound) throw new InvalidOperationException("アクセスできない振替の競合情報は採用できません。");
-        if (latest.TransferId != TransferId) throw new TransferInputException("transferId", "同じ振替の最新情報を指定してください。");
-        ValidateSaved(latest); EnterReadOnly(TransferReadOnlyReason.Conflict);
+        if (!IsExisting) throw new TransferInputException("transferId", "保存済みの振替を指定してください。");
+        EnterReadOnly(TransferReadOnlyReason.Conflict);
     }
-    // 競合応答のlatestではなく、明示的な詳細GETと通常の編集初期化が完了した内容を採用する。
+
     public void ReloadAfterConflict(TransferInfo saved)
     {
         if (ReadOnlyReason != TransferReadOnlyReason.Conflict)

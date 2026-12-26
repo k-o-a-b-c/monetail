@@ -58,7 +58,7 @@ public sealed partial class TransferUpdateApiTests
 
         var conflict = await TransferUpdateError(f, path, input, 409);
         RecordRevisionAssertions.Check(conflict);
-        Assert.True(JsonNode.DeepEquals(current, conflict["latest"]));
+        Assert.True(JsonNode.DeepEquals(current, await ReadTransfer(f.Client, path)));
         AssertD(current["revision"]!, '4');
         Assert.Equal(before, f.Snapshot());
     }

@@ -558,7 +558,7 @@ public partial class App
                 if (Conflict)
                 {
                     Conflict = false; Other = Other with { Role = LedgerRole.Editor, PersonId = free, Revision = Guid.NewGuid() };
-                    return RevisionProblem(Other);
+                    return RevisionProblem();
                 }
                 if (AssignConflict)
                 {

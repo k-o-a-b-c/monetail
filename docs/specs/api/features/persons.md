@@ -94,8 +94,6 @@ UUIDの応答形式は[共通形式](../common/validation.md#uuid)に従う。�
 
 本文形式・エラー箇所・HTTP境界での拒否は[共通エラー応答](../common/errors.md#業務エラー本文)に従う。
 
-版競合時の `latest`：更新版競合時の最新情報。形式は後述。
-
 GETは共有参照枠、POST・PATCH・DELETE・PUTは共有書込枠を使用する。
 
 ### HTTP状態・エラーコード
@@ -145,12 +143,7 @@ PATCHの本人対応・日付項目の送信可否は、全階層のJSON共通�
 - PATCHの無変更判定・版の維持は[行属性のPATCHと無変更](../common/concurrency.md#行属性のpatchと無変更)に従う。
 - `orderRevision` は人物の追加・削除・共通順の変更時に更新する。並び替えは人物の行版や属性を変えない。
 - 共通順PUTの無変更判定・版の維持は[マスタと家計簿一覧の変更・並び順](../common/concurrency.md#マスタと家計簿一覧の変更並び順)に従う。
-- 409 `revision_conflict` の `latest` は行版競合なら最新の人物1件（第5節の `people[]` と同じ項目）、共通順PUTの版競合なら以下の2項目を返す。
-
-| 共通順PUTの `latest` の項目 | 型 | 内容 |
-| --- | --- | --- |
-| `people` | オブジェクト配列 | 最新の全人物（第5節の `people[]` と同じ項目）。第5節の並び順に従う。0件なら空配列 |
-| `orderRevision` | UUID文字列 | 共通順全体の最新順序版 |
+- 行版・順序版の競合は409 `revision_conflict` とし、`latest` を返さない。
 
 [更新版競合時の認可](../common/concurrency.md#原子性認可)に従う。
 

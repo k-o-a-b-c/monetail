@@ -306,7 +306,7 @@ public partial class App
                     ChangePeopleAndOrder();
                 }
                 if (input.GetProperty("revision").GetGuid() != orderRevision)
-                    return RevisionProblem(new { people = people.ToArray(), orderRevision });
+                    return RevisionProblem();
                 var ids = input.GetProperty("personIds").EnumerateArray().Select(value => value.GetGuid()).ToArray();
                 if (ids.Length != people.Count || ids.Distinct().Count() != ids.Length ||
                     !ids.ToHashSet().SetEquals(people.Select(person => person.PersonId)))
@@ -332,7 +332,7 @@ public partial class App
                 people[position] = people[position] with { Name = people[position].Name + "・最新", ValidFrom = new(2020, 1, 1), ValidTo = new(2030, 12, 31), Revision = Guid.NewGuid() };
             }
             if (people[position].Revision != input.GetProperty("revision").GetGuid())
-                return RevisionProblem(people[position]);
+                return RevisionProblem();
             if (request.Method == HttpMethod.Delete)
             {
                 if (target == mine)

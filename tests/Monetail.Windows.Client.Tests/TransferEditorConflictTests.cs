@@ -12,7 +12,7 @@ public sealed partial class TransferEditorStateTests
         var saved = Saved(); var state = TransferEditorState.Edit(saved);
         state.Draft.Name = "未保存"; state.Draft.SetDate(null, "2026/"); state.Draft.SetAmount(null, "1a"); state.Draft.Memo = "入力メモ";
         var latest = saved with { TransactionAt = At.AddDays(2), Name = "最新", FromPaymentMethodId = Other, ToPaymentMethodId = From, Amount = 888, Memo = "保存メモ", Revision = Guid.NewGuid() };
-        state.RegisterConflict(latest); Assert.Equal("未保存", state.Draft.Name); Assert.Equal("2026/", state.Draft.UnresolvedDateText); Assert.Equal(saved.Revision, state.Revision);
+        state.RegisterConflict(); Assert.Equal("未保存", state.Draft.Name); Assert.Equal("2026/", state.Draft.UnresolvedDateText); Assert.Equal(saved.Revision, state.Revision);
         Assert.True(state.IsReadOnly); var before = Capture(state);
         Assert.Throws<TransferInputException>(() => state.ReloadAfterConflict(latest with { TransferId = Guid.CreateVersion7() }));
         Assert.Equal(before, Capture(state));
@@ -33,7 +33,7 @@ public sealed partial class TransferEditorStateTests
         var saved = Saved();
         var state = TransferEditorState.Edit(saved);
         state.Draft.Name = "未保存";
-        state.RegisterConflict(saved with { Revision = Guid.NewGuid() });
+        state.RegisterConflict();
         Assert.Throws<InvalidOperationException>(() => state.PrepareSave(TransferSaveKind.Update));
         Assert.Throws<InvalidOperationException>(() => state.PrepareDelete());
 
@@ -59,20 +59,20 @@ public sealed partial class TransferEditorStateTests
 
     [Theory]
     [InlineData("other-id")] [InlineData("v7-revision")] [InlineData("variant")] [InlineData("same-payments")] [InlineData("invalid-amount")]
-    public void TransferEditorInvalidLatestCannotDestroyUnsavedInputOrChangeBaseline(string invalid)
+    public void TransferEditorInvalidReloadCannotDestroyUnsavedInputOrChangeBaseline(string invalid)
     {
         var saved = Saved(); var state = TransferEditorState.Edit(saved); state.Draft.Name = "入力保持";
         var latest = invalid switch { "other-id" => saved with { TransferId = Guid.CreateVersion7() }, "v7-revision" => saved with { Revision = Guid.CreateVersion7() },
             "variant" => saved with { Revision = Guid.Parse("01234567-89ab-4def-0123-456789abcdef") }, "same-payments" => saved with { ToPaymentMethodId = From }, _ => saved with { Amount = 0 } };
-        var before = Capture(state); Assert.Throws<TransferInputException>(() => state.RegisterConflict(latest)); Assert.Equal(before, Capture(state));
+        state.RegisterConflict(); var before = Capture(state); Assert.Throws<TransferInputException>(() => state.ReloadAfterConflict(latest)); Assert.Equal(before, Capture(state));
     }
 
     [Theory]
     [InlineData(TransferReadOnlyReason.Forbidden)] [InlineData(TransferReadOnlyReason.NotFound)]
     public void TransferEditorAccessLossDoesNotPermitOldConflictToRestoreWriting(TransferReadOnlyReason reason)
     {
-        var saved = Saved(); var state = TransferEditorState.Edit(saved); state.RegisterConflict(saved with { Revision = Guid.NewGuid() }); state.EnterReadOnly(reason); var before = Capture(state);
-        Assert.Throws<InvalidOperationException>(() => state.ReloadAfterConflict(saved)); Assert.Throws<InvalidOperationException>(() => state.RegisterConflict(saved));
+        var saved = Saved(); var state = TransferEditorState.Edit(saved); state.RegisterConflict(); state.EnterReadOnly(reason); var before = Capture(state);
+        Assert.Throws<InvalidOperationException>(() => state.ReloadAfterConflict(saved)); Assert.Throws<InvalidOperationException>(() => state.RegisterConflict());
         Assert.Throws<InvalidOperationException>(() => state.EnterReadOnly(TransferReadOnlyReason.Conflict)); Assert.Equal(before, Capture(state));
     }
 
@@ -84,6 +84,6 @@ public sealed partial class TransferEditorStateTests
         Assert.Throws<ArgumentOutOfRangeException>(() => state.EnterReadOnly(TransferReadOnlyReason.None)); Assert.Throws<ArgumentOutOfRangeException>(() => state.EnterReadOnly((TransferReadOnlyReason)99)); Assert.Equal(before, Capture(state));
         var context = state.BeginAutofill()!; state.EnterReadOnly(TransferReadOnlyReason.Forbidden); before = Capture(state);
         Assert.False(state.TryApplyAutofill(context, new(From, To))); Assert.Equal(before, Capture(state));
-        Assert.Throws<TransferInputException>(() => New().RegisterConflict(Saved()));
+        Assert.Throws<TransferInputException>(() => New().RegisterConflict());
     }
 }

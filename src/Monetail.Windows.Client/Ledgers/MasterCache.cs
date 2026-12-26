@@ -405,20 +405,6 @@ internal sealed class MasterCache
     public void UpdateCategories(Generation generation, Guid ledger, CategoriesInfo value) =>
         Put(generation, ledger, e => e.Categories, value);
 
-    // 競合本文をキャッシュに適用しない。同一世代で既知の別所有者に属すIDだけを検証する。
-    public void ValidatePaymentOrderConflict(Generation generation, Guid ledger, PaymentMethodOrderInfo latest)
-    {
-        lock (gate)
-        {
-            Check(generation);
-            if (!entries.TryGetValue(ledger, out var entry) || entry.Payments.Version > generation.Order ||
-                entry.Payments.Value is not { } current) return;
-            var others = current.PaymentMethods.Where(row => row.OwnerPersonId != latest.OwnerPersonId);
-            if (others.Select(row => row.PaymentMethodId).Intersect(latest.PaymentMethods.Select(row => row.PaymentMethodId)).Any())
-                throw new ApiConnectionException();
-        }
-    }
-
     public (PeopleInfo People, PaymentMethodsInfo Payments, TaxRatesInfo? Taxes) UpdateRecovery(
         Generation generation, Guid ledger, PeopleInfo people, PaymentMethodsInfo payments,
         CategoriesInfo? categories, CancellationToken token)

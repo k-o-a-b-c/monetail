@@ -110,27 +110,23 @@ public sealed partial class LedgerClientTests
     }
 
     [Fact]
-    public async Task RenameConflictReturnsOnlyTheValidatedCurrentRowWithoutReadingOrApplyingIt()
+    public async Task RenameConflictDoesNotLoadOrUpdatePermissions()
     {
         var target = Second with { Role = LedgerRole.Admin, MyPersonId = Guid.NewGuid() };
-        using var f = new Fixture(_ => RecordRevisionResponse.Row(target));
+        using var f = new Fixture(_ => RecordRevisionResponse.Create());
         var cache = f.Api.Masters;
         cache.Activate(cache.Capture(), First, default);
 
-        var error = await Assert.ThrowsAsync<LedgerRenameConflictException>(() => f.Api.RenameLedgerAsync(target with { Revision = Guid.NewGuid() }, "修正"));
+        await Assert.ThrowsAsync<LedgerRenameConflictException>(() => f.Api.RenameLedgerAsync(target with { Revision = Guid.NewGuid() }, "修正"));
 
-        Assert.Equal(target, error.Latest);
         Assert.Null(f.Api.LedgerPermissions(target.LedgerId));
         Assert.Equal(new PeoplePermissions(First.Role, First.MyPersonId), f.Api.LedgerPermissions(First.LedgerId));
         Assert.Equal((HttpMethod.Patch, $"/ledgers/{target.LedgerId:D}"), Assert.Single(f.Requests));
     }
 
     [Theory]
-    [InlineData("other-target")]
-    [InlineData("same-revision")]
-    [InlineData("order-latest")]
-    [InlineData("wrong-role")]
-    [InlineData("missing-latest")]
+    [InlineData("latest")]
+    [InlineData("null-latest")]
     [InlineData("status")]
     [InlineData("charset")]
     [InlineData("extension-duplicate")]
@@ -139,16 +135,7 @@ public sealed partial class LedgerClientTests
     public async Task InvalidRenameConflictIsNotConfirmed(string defect)
     {
         var target = First with { Role = LedgerRole.Admin };
-        var latest = target with { Revision = Guid.NewGuid() };
-        object row = defect switch
-        {
-            "other-target" => latest with { LedgerId = Second.LedgerId },
-            "same-revision" => target,
-            "order-latest" => new LedgerList([latest], OrderRevision),
-            "wrong-role" => latest with { Role = LedgerRole.Viewer },
-            _ => latest
-        };
-        using var f = new Fixture(_ => RecordRevisionResponse.Row(row, variant: defect));
+        using var f = new Fixture(_ => RecordRevisionResponse.Create(variant: defect));
 
         await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.RenameLedgerAsync(target, "修正"));
         Assert.Single(f.Requests);
@@ -236,7 +223,7 @@ public sealed partial class LedgerClientTests
             "wrong-403" => ForbiddenProblemResponse.Invalid("wrongStatus"),
             "empty-json-403" => LedgerBody([], HttpStatusCode.Forbidden, null),
             "wrong-404" => InvalidNotFound("wrongStatus"),
-            "wrong-429" => RecordRevisionResponse.Row(First, status: 429),
+            "wrong-429" => RecordRevisionResponse.Create(status: 429),
             "duplicate-name" => MasterConflictProblemResponse.Create("duplicate_name"),
             _ => RequestConflictResponse.Create()
         });
@@ -325,7 +312,7 @@ public sealed partial class LedgerClientTests
         delayed.SetResult(reply switch
         {
             "removed" => IndividualFailure(HttpStatusCode.NotFound),
-            "conflict" => RecordRevisionResponse.Row(opened),
+            "conflict" => RecordRevisionResponse.Create(),
             _ => Json(new LedgerList([opened], OrderRevision))
         });
 

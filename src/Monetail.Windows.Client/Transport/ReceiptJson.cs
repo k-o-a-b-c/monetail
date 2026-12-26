@@ -7,7 +7,7 @@ using System.Text.Json.Serialization;
 
 namespace Monetail.Windows.Client.Transport;
 
-/// <summary>レシート階層と専用409を逐次読み込む。他APIと他エラーの64KiB上限は維持する。</summary>
+/// <summary>レシート階層を逐次読み込む。他APIと他エラーの64KiB上限は維持する。</summary>
 internal static class ReceiptJson
 {
     private static readonly JsonSerializerOptions Options = new()
@@ -21,7 +21,6 @@ internal static class ReceiptJson
             new NamedEnum<RecurrenceUnit>(), new NamedEnum<ExpenseType>(), new NamedEnum<OccurrenceType>()
         }
     };
-    internal static JsonSerializerOptions RevisionOptions { get; } = MonetailApiClient.RecordRevisionOptions(Options);
     internal static JsonSerializerOptions TaxRateOptions { get; } = MonetailApiClient.WithValidatedExtensions(Options, typeof(TaxRatesPayload), typeof(TaxRateInfo));
     internal static string Serialize<T>(T value) => JsonSerializer.Serialize(value, Options);
     internal static async Task<T> ReadAsync<T>(HttpContent content, CancellationToken token) where T : class

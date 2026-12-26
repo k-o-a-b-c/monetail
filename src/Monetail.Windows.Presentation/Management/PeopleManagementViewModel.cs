@@ -361,7 +361,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
 
     private void HandleFailure(PeopleRequestException error)
     {
-        if (error.Code == "revision_conflict" && error.LatestPerson is not null && Editing is not null)
+        if (error.Code == "revision_conflict" && Editing is not null)
             conflicts.RejectRow(Editing.PersonId);
         else
         {
@@ -513,7 +513,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
                     OrderNotice = ManagementContext.PermissionCheckFailure;
                     return;
                 }
-                if (error.Code == "revision_conflict" && error.LatestOrder is not null)
+                if (error.Code == "revision_conflict")
                 {
                     conflicts.RejectOrder();
                     OrderNoticeInformational = true;

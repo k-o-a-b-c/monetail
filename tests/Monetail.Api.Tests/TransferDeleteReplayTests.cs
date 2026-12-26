@@ -126,7 +126,9 @@ public sealed partial class TransferDeleteApiTests
             if (conflict is not null)
             {
                 Assert.Equal("application/problem+json", conflict.Content.Headers.ContentType?.MediaType);
-                Assert.Equal(sameRequest ? BusinessRequest.ConflictType : RecordRevisionAssertions.Type, (await conflict.Content.ReadFromJsonAsync<JsonObject>())!["type"]!.GetValue<string>());
+                var problem = (await conflict.Content.ReadFromJsonAsync<JsonObject>())!;
+                if (sameRequest) Assert.Equal(BusinessRequest.ConflictType, problem["type"]!.GetValue<string>());
+                else RecordRevisionAssertions.Check(problem);
             }
             Assert.Equal(removed ? 0L : 1L, f.App.Database.Scalar("SELECT count(*) FROM ledger_transfers"));
         }

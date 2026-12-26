@@ -340,13 +340,13 @@ public sealed partial class ReceiptWriteApiTests
 
     [Theory]
     [InlineData("PUT")] [InlineData("DELETE")]
-    public async Task StaleRevisionReturnsExactFullLatestWithoutChangingData(string method)
+    public async Task StaleRevisionOmitsLatestWithoutChangingData(string method)
     {
         await using var f = await RecordApiFixture.Create(); var id = await f.CreateReceipt(f.Input()); var old = await f.Get(id);
         var first = f.Update(old); first["memo"] = "最新"; await f.Call("PUT", first, 204, "/" + id); var latest = await f.Get(id); var before = f.Snapshot();
         var stale = method == "PUT" ? f.Update(old) : new JsonObject { ["requestId"] = Guid.NewGuid().ToString("D"), ["revision"] = old["revision"]!.GetValue<string>() };
         var conflict = (await f.Call(method, stale, 409, "/" + id))!;
-        RecordRevisionAssertions.Check(conflict); Assert.True(JsonNode.DeepEquals(latest, conflict["latest"]));
+        RecordRevisionAssertions.Check(conflict); Assert.True(JsonNode.DeepEquals(latest, await f.Get(id)));
         Assert.Equal(before, f.Snapshot());
     }
 

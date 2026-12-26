@@ -102,7 +102,6 @@ public sealed class LedgerRenameViewModelTests
     [InlineData(true)]
     public async Task ConflictLocksTheOriginalUntilExplicitIndividualGetSucceeds(bool afterUnknown)
     {
-        var conflict = target with { Name = "409の名前", Revision = Guid.NewGuid() };
         var fresh = target with { Name = "再読込した名前", Revision = Guid.NewGuid() };
         var model = new LedgerRenameViewModel(target) { Name = " 未保存 " };
         var reads = 0;
@@ -113,7 +112,7 @@ public sealed class LedgerRenameViewModelTests
                 return ++reads == 1 ? StoreUnavailable() : Json(fresh);
             if (afterUnknown && writes++ == 0)
                 return Json(new { invalid = true });
-            return model.Target == target ? RevisionProblem(conflict) : Json(Saved("次"));
+            return model.Target == target ? RevisionProblem() : Json(Saved("次"));
         });
         var api = fixture.Context.Api;
         if (afterUnknown)

@@ -16,12 +16,11 @@ public sealed partial class TransferUpdateApiTests
 {
     [Theory]
     [InlineData(false)] [InlineData(true)]
-    public async Task TransferUpdateStaleRevisionReturnsExactlyDetailLatestWithoutChangingData(bool unchanged)
+    public async Task TransferUpdateStaleRevisionOmitsLatestWithoutChangingData(bool unchanged)
     {
         await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var latest = await ReadTransfer(f.Client, path); var input = await TransferUpdateInput(f, path); input["revision"] = Guid.NewGuid().ToString("D"); if (!unchanged) input["amount"] = 9;
         var before = f.Snapshot(); var error = await TransferUpdateError(f, path, input, 409); RecordRevisionAssertions.Check(error);
-        Keys(error["latest"]!.AsObject(), "transferId", "transactionAt", "name", "fromPaymentMethodId", "toPaymentMethodId", "amount", "memo", "revision");
-        Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(latest, error["latest"])); Assert.Equal(before, f.Snapshot());
+        Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(latest, await ReadTransfer(f.Client, path))); Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]
@@ -81,7 +80,7 @@ public sealed partial class TransferUpdateApiTests
 
     [Theory]
     [InlineData("role", 403)] [InlineData("mapping", 403)] [InlineData("member", 404)] [InlineData("session", 401)] [InlineData("owner", 403)]
-    public async Task TransferUpdateRechecksAccessBeforeExposingConflictLatest(string change, int status)
+    public async Task TransferUpdateRechecksAccessBeforeReturningConflict(string change, int status)
     {
         await using var f = await RecordApiFixture.Create(); var own = await OwnTransferPayment(f); var create = TransferInput(f); create["toPaymentMethodId"] = D(own); var path = await CreateTransfer(f, create); var input = await TransferUpdateInput(f, path); input["revision"] = Guid.NewGuid().ToString("D"); f.Role("Editor", f.Owner);
         var sql = change switch

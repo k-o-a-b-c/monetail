@@ -97,7 +97,7 @@ public sealed partial class ReceiptWriteApiTests
 
         var revisionConflict = (await f.Call("PUT", f.Update(original), 409, "/" + id))!;
         RecordRevisionAssertions.Check(revisionConflict);
-        Assert.True(JsonNode.DeepEquals(latest, revisionConflict["latest"]));
+        Assert.True(JsonNode.DeepEquals(latest, await f.Get(id)));
         Assert.Equal(snapshot, f.Snapshot());
     }
 

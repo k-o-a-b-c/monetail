@@ -11,13 +11,12 @@ public sealed record TransferInfo(Guid TransferId, DateTime TransactionAt, strin
 public sealed record TransferSuggestionsInfo(string[] Suggestions, bool HasMore);
 public sealed record TransferAutofillInfo(Guid? FromPaymentMethodId, Guid? ToPaymentMethodId);
 
-public sealed class TransferRequestException(HttpStatusCode status, string? code, string? field, TransferInfo? latestTransfer = null)
+public sealed class TransferRequestException(HttpStatusCode status, string? code, string? field)
     : DefiniteApiResponseException("振替の操作を完了できませんでした。")
 {
     public HttpStatusCode StatusCode { get; } = status;
     public string? Code { get; } = code;
     public string? Field { get; } = field;
-    public TransferInfo? LatestTransfer { get; } = latestTransfer;
 }
 
 public sealed partial class MonetailApiClient

@@ -302,14 +302,17 @@ public partial class App
         public void Clear() => Current = null;
     }
 
-    private static HttpResponseMessage RevisionProblem(object latest) => new(HttpStatusCode.Conflict)
+    private static HttpResponseMessage RevisionProblem(LedgerList? latest = null)
     {
-        Content = JsonContent.Create(new
+        var body = new Dictionary<string, object>
         {
-            type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#revision_conflict",
-            status = 409, title = "更新されています。", detail = "最新の内容を確認してください。", latest
-        }, new("application/problem+json"), BusinessJson)
-    };
+            ["type"] = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#revision_conflict",
+            ["status"] = 409, ["title"] = "更新されています。", ["detail"] = "最新の内容を確認してください。"
+        };
+        if (latest is not null)
+            body["latest"] = latest;
+        return new(HttpStatusCode.Conflict) { Content = JsonContent.Create(body, new("application/problem+json"), BusinessJson) };
+    }
 
     private static HttpResponseMessage ForbiddenProblem() => new(HttpStatusCode.Forbidden)
     {
@@ -555,7 +558,7 @@ public partial class App
                 using var json = JsonDocument.Parse(body);
                 var input = json.RootElement;
                 if (input.GetProperty("revision").GetGuid() != target.Revision)
-                    return RevisionProblem(target);
+                    return RevisionProblem();
                 var name = input.GetProperty("name").GetString()!;
                 if (name != target.Name)
                 {

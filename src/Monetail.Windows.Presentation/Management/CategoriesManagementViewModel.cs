@@ -360,7 +360,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
 
     private void HandleFailure(CategoryRequestException error)
     {
-        if (error.Code == "revision_conflict" && error.LatestCategory is not null && Editing is not null)
+        if (error.Code == "revision_conflict" && Editing is not null)
             conflicts.RejectRow(Editing.CategoryId);
         else
         {
@@ -512,7 +512,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
                     OrderNotice = ManagementContext.PermissionCheckFailure;
                     return;
                 }
-                if (error.Code == "revision_conflict" && error.LatestOrder is not null)
+                if (error.Code == "revision_conflict")
                 {
                     conflicts.RejectOrder();
                     OrderNoticeInformational = true;

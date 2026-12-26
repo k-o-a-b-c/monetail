@@ -15,13 +15,12 @@ public sealed record ReceiptDetailInfo(Guid DetailId, int DisplayOrder, string N
 public sealed record ReceiptSuggestionsInfo(string[] Suggestions, bool HasMore);
 public sealed record ReceiptAutofillInfo(Guid? PaymentMethodId, TaxInclusionMode? TaxInclusionMode, TaxRoundingMode? TaxRoundingMode, string? ShopLocation);
 
-public sealed class ReceiptRequestException(HttpStatusCode status, string? code, string? field, ReceiptInfo? latestReceipt = null)
+public sealed class ReceiptRequestException(HttpStatusCode status, string? code, string? field)
     : DefiniteApiResponseException("レシートの操作を完了できませんでした。")
 {
     public HttpStatusCode StatusCode { get; } = status;
     public string? Code { get; } = code;
     public string? Field { get; } = field;
-    public ReceiptInfo? LatestReceipt { get; } = latestReceipt;
 }
 
 public sealed partial class MonetailApiClient

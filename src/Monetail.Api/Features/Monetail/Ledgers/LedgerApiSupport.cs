@@ -15,13 +15,13 @@ using Monetail.Domain.Text;
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
 /// <summary>利用者へ公開できる業務エラーだけをHTTP境界へ渡す。</summary>
-public sealed class LedgerApiFault(int status, string code, string message, string? fieldName = null, object? latest = null)
+public sealed class LedgerApiFault(int status, string code, string message, string? fieldName = null, LedgerListResponse? latest = null)
     : Exception(message)
 {
     public int Status { get; } = status;
     internal string Code => code;
     internal string? FieldName => fieldName;
-    internal object? Latest => latest;
+    internal LedgerListResponse? Latest => latest;
 }
 
 /// <summary>業務エラーと保存障害を分け、DBの詳細や招待トークンを公開しない。</summary>
@@ -123,7 +123,7 @@ internal static class BusinessErrors
     internal static IResult RevisionConflict(LedgerApiFault error) =>
         Results.Problem(statusCode: StatusCodes.Status409Conflict, type: TypePrefix + error.Code,
             title: "ほかの操作で更新されています。", detail: error.Message,
-            extensions: new Dictionary<string, object?> { ["latest"] = error.Latest });
+            extensions: error.Latest is { } list ? new Dictionary<string, object?> { ["latest"] = list } : null);
 
     internal static IResult MasterConflict(LedgerApiFault error) =>
         Results.Problem(statusCode: StatusCodes.Status409Conflict, type: TypePrefix + error.Code,
@@ -270,10 +270,7 @@ public sealed class LedgerPayload(JsonElement root)
 }
 
 public sealed record PersonInfo(Guid PersonId, string Name, DateOnly? ValidFrom, DateOnly? ValidTo, Guid Revision);
-public sealed record PeopleResponse(PersonInfo[] People, Guid? MyPersonId, string CurrentRole, Guid OrderRevision)
-{
-    internal object OrderSnapshot() => new { People, OrderRevision };
-}
+public sealed record PeopleResponse(PersonInfo[] People, Guid? MyPersonId, string CurrentRole, Guid OrderRevision);
 
 /// <summary>現在の参加・権限を前後で照合し、要求ごとに保存を原子的に確定する。</summary>
 public sealed partial class LedgerManagementService(ApiDbContext context, LedgerService ledgers, TimeProvider time, PasskeySettings settings,
@@ -283,8 +280,8 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
     private DateTime Now => time.GetUtcNow().UtcDateTime;
     private static LedgerApiFault Missing() => new(404, "not_found", "対象が見つからないか、この家計簿に参加していません。");
     private static LedgerApiFault Forbidden() => new(403, "forbidden", "この操作を行う権限がありません。");
-    private static LedgerApiFault Conflict(object latest) =>
-        new(409, "revision_conflict", "ほかの操作で変更されています。最新の内容を確認してください。", latest: latest);
+    private static LedgerApiFault Conflict() =>
+        new(409, "revision_conflict", "ほかの操作で変更されています。最新の内容を確認してください。");
 
     // 所有者未取得時（成功済みの再送を含む）は基本ロールだけを確認する。
     private static bool CanWriteRecord(LedgerMember member, HashSet<Guid> owners) =>
@@ -323,9 +320,9 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
         var member = await RequireMemberAsync(ledgerId, actor, permission, token);
         object result;
         try { result = await action(member); }
-        catch (LedgerApiFault error) when (error.Latest is not null)
+        catch (LedgerApiFault error) when (error.Status == 409 && error.Code == "revision_conflict")
         {
-            // 競合による早期応答でも、最新情報を読み込んだ後の本人・権限を確認する。
+            // 競合による早期応答でも、現在の本人・権限を確認する。
             await RequireMemberAsync(ledgerId, actor, permission, token);
             throw;
         }

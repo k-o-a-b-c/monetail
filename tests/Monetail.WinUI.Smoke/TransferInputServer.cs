@@ -70,11 +70,11 @@ public partial class App
                     Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#invalid_input","title":"入力不正","status":400,"detail":"確認してください。"}""", System.Text.Encoding.UTF8, "application/problem+json")
                 };
                 var code = WriteErrorCode ?? (status == HttpStatusCode.Conflict ? "revision_conflict" : status == HttpStatusCode.Forbidden ? "forbidden" : status == HttpStatusCode.NotFound ? "not_found" : "invalid_input");
-                return Fault(status, code, code == "revision_conflict" && id is Guid target && Rows.TryGetValue(target, out var current) ? current with { Name = "最新", Revision = Guid.NewGuid() } : null);
+                return Fault(status, code);
             }
             using var json = JsonDocument.Parse(body); var value = json.RootElement;
             if (id is Guid existing && Rows.TryGetValue(existing, out var stored) && value.GetProperty("revision").GetGuid() != stored.Revision)
-                return Fault(HttpStatusCode.Conflict, "revision_conflict", stored);
+                return Fault(HttpStatusCode.Conflict, "revision_conflict");
             if (request.Method == HttpMethod.Delete) { Rows.Remove(id!.Value); return new(HttpStatusCode.NoContent); }
             if (request.Method == HttpMethod.Post)
             {
@@ -96,15 +96,10 @@ public partial class App
             var id = Guid.CreateVersion7(); var row = new TransferInfo(id, DateTime.SpecifyKind(DateTime.Today.AddHours(12), DateTimeKind.Unspecified), name, masters.ActiveId, masters.OtherActiveId, amount, null, Guid.NewGuid()); Rows[id] = row; return row;
         }
         private static TransferInfo Read(Guid id, Guid revision, JsonElement row) => new(id, DateTime.SpecifyKind(DateTime.Parse(row.GetProperty("transactionAt").GetString()!, System.Globalization.CultureInfo.InvariantCulture), DateTimeKind.Unspecified), row.GetProperty("name").GetString()!, row.GetProperty("fromPaymentMethodId").GetGuid(), row.GetProperty("toPaymentMethodId").GetGuid(), row.GetProperty("amount").GetInt32(), row.GetProperty("memo").ValueKind == JsonValueKind.Null ? null : row.GetProperty("memo").GetString(), revision);
-        private static HttpResponseMessage Fault(HttpStatusCode status, string code, TransferInfo? latest = null) =>
+        private static HttpResponseMessage Fault(HttpStatusCode status, string code) =>
             status == HttpStatusCode.NotFound && code == "not_found" ? NotFoundProblem() :
             status == HttpStatusCode.Forbidden && code == "forbidden" ? ForbiddenProblem() :
-            code == "revision_conflict" ? new(status)
-            {
-                Content = System.Net.Http.Json.JsonContent.Create(new {
-                    type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#revision_conflict",
-                    title = "更新されています。", status = 409, detail = "最新の内容を確認してください。", latest
-                }, new System.Net.Http.Headers.MediaTypeHeaderValue("application/problem+json"), BusinessJson)
-            } : PaymentServer.Json(new { code, message = (string?)null, field = (string?)null, latest, permissions = (object?)null }, status);
+            status == HttpStatusCode.Conflict && code == "revision_conflict" ? RevisionProblem() :
+            PaymentServer.Json(new { code, message = (string?)null, field = (string?)null, latest = (object?)null, permissions = (object?)null }, status);
     }
 }
