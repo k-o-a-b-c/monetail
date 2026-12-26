@@ -63,7 +63,7 @@ Webの家計簿招待における業務3経路の対応は[Web台帳](../../web/
 
 ### 作成成功のLocation（DEC-418）
 
-正本は[共通HTTP契約](../common/http.md#作成成功のlocation)・[家計簿API第5節](../features/ledgers.md#5-成功応答識別と並び順)。家計簿の作成201は個別URLを返し、Windows ClientはLocationの家計簿IDが応答一覧に含まれることを検証する。成功再送200は空でない一覧を検証する。異常応答は結果不明として入力・要求IDを保持し、個別GETは追加しない。一覧GETは空一覧を受理する。レシート・振替のLocation契約は各APIを参照。
+正本は[共通HTTP契約](../common/http.md#作成成功のlocation)・[家計簿API第5節](../features/ledgers.md#5-成功応答識別と並び順)。家計簿の作成201は個別URLを返し、Windows ClientはLocationの家計簿IDが応答一覧に含まれることを検証する。成功再送200は空でない一覧を検証する。異常応答は結果不明として入力・要求IDを保持し、個別GETは追加しない。一覧GETは空一覧を受理する。一覧GET・作成POSTの成功応答では[共通JSON契約](../common/validation.md#clientの応答検証)に従ってContent-Type・charsetと全階層の文字列を検証し、妥当な未知項目は無視する。レシート・振替のLocation契約は各APIを参照。
 
 ### 要求Content-Type（DEC-419・437・468・473）
 

@@ -38,7 +38,7 @@ public sealed partial class MonetailApiClient
         Session.ExecuteAuthenticatedAsync(async (accessToken, cancellation) =>
         {
             var bytes = await SendAsync(HttpMethod.Get, "ledgers", accessToken, cancellation, acceptsNotFound: false, acceptsZstd: true,
-                successStatus: HttpStatusCode.OK);
+                successStatus: HttpStatusCode.OK, validateSuccess: response => RequireJsonContent(response.Content));
             return ReadLedgerList(bytes);
         }, token);
 
@@ -57,6 +57,7 @@ public sealed partial class MonetailApiClient
                 JsonContent.Create(new { name = draft.Name }),
                 validateSuccess: response =>
                 {
+                    RequireJsonContent(response.Content);
                     if (response.StatusCode == HttpStatusCode.Created)
                         createdId = ReadCreatedLedgerId(response);
                     else if (response.StatusCode != HttpStatusCode.OK)
@@ -83,16 +84,24 @@ public sealed partial class MonetailApiClient
 
     private static LedgerList ReadLedgerList(byte[] bytes)
     {
-        using var document = Parse(bytes, LedgerJson);
-        var root = document.RootElement;
-        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("ledgers", out var items) ||
-            items.ValueKind != JsonValueKind.Array)
+        try
+        {
+            using var document = Parse(bytes, LedgerJson);
+            var root = document.RootElement;
+            ValidateStrings(root);
+            if (!root.TryGetProperty("ledgers", out var items) || items.ValueKind != JsonValueKind.Array)
+                throw new ApiConnectionException();
+            var revision = ReadUuidProperty(root, "orderRevision");
+            var ledgers = items.EnumerateArray().Select(ReadLedger).ToArray();
+            if (ledgers.Select(row => row.LedgerId).Distinct().Count() != ledgers.Length)
+                throw new ApiConnectionException();
+            return new(ledgers, revision);
+        }
+        catch (InvalidOperationException)
+        {
+            // 遅延デコードで判明する不正なUTF-8・サロゲートも応答異常として扱う。
             throw new ApiConnectionException();
-        var revision = ReadUuidProperty(root, "orderRevision");
-        var ledgers = items.EnumerateArray().Select(ReadLedger).ToArray();
-        if (ledgers.Select(row => row.LedgerId).Distinct().Count() != ledgers.Length)
-            throw new ApiConnectionException();
-        return new(ledgers, revision);
+        }
     }
 
     public Task<LedgerInfo> GetLedgerAsync(Guid ledgerId, CancellationToken token = default) =>

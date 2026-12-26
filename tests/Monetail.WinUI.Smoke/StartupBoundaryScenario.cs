@@ -66,6 +66,18 @@ public partial class App
                 choices.SelectedIndex = 0;
                 Check(open.IsEnabled && fixture.Requests.Count == 3,
                     "1件の家計簿を選択しても開くを押すまでは通信しない");
+                var displayed = choices.ItemsSource;
+                var selected = choices.SelectedItem;
+                var ledgerList = TransferRuntime("ledgerList");
+                fixture.ChoiceCount = 2;
+                fixture.WrongLedgerListMedia = true;
+                await InvokeAsync(() => Find<Button>(root, "RefreshLedgerListButton"));
+                await Wait(() => Find<InfoBar>(root, "ErrorNotice").IsOpen && Equals(TransferRuntime("busy"), false));
+                Check(ReferenceEquals(choices.ItemsSource, displayed) && ReferenceEquals(choices.SelectedItem, selected) &&
+                    ReferenceEquals(TransferRuntime("ledgerList"), ledgerList) && open.IsEnabled &&
+                    fixture.Requests.Count == 4 && fixture.Requests[^1] == "/ledgers",
+                    "一覧更新の成功応答が不正な場合は表示中の一覧・選択・順序版を保持する");
+                fixture.WrongLedgerListMedia = false;
                 await InvokeAsync(() => open);
                 await Wait(() => Visible(root, "HomePage") && Equals(TransferRuntime("busy"), false));
                 Check(fixture.Requests.Count(path => path.EndsWith("/open", StringComparison.Ordinal)) == 1 &&
