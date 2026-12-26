@@ -42,7 +42,7 @@ public sealed partial class TransferUpdateApiTests
         await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var input = await TransferUpdateInput(f, path); if (where != "noop-record") input["amount"] = 2;
         f.App.Database.Execute(where == "row" ? "CREATE TRIGGER fail_transfer BEFORE UPDATE ON ledger_transfers BEGIN SELECT RAISE(ABORT,'synthetic_failure'); END" : "CREATE TRIGGER fail_transfer BEFORE INSERT ON operation_requests BEGIN SELECT RAISE(ABORT,'synthetic_failure'); END");
         var before = f.Snapshot();
-        StoreProblemAssertions.AssertBody(await TransferUpdateError(f, path, input, 503));
+        StoreProblemAssertions.AssertInternalError(await TransferUpdateError(f, path, input, 500));
         Assert.Equal(before, f.Snapshot());
     }
 

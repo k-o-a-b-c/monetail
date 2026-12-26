@@ -438,7 +438,7 @@ public class LedgerApiTests
         var before = app.Database.Snapshot(app.Database.Tables());
         var request = Guid.NewGuid();
         using var failed = await CreateAsync(client, "家計簿", request);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
+        Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
         Assert.DoesNotContain("synthetic-private-error", await failed.Content.ReadAsStringAsync());
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
         app.Database.Execute("DROP TRIGGER fail_ledger");
@@ -469,7 +469,7 @@ public class LedgerApiTests
         app.Database.Execute("CREATE TRIGGER change_creator AFTER INSERT ON ledger_members BEGIN UPDATE ledger_members SET role='Viewer' WHERE ledger_id=NEW.ledger_id AND auth_user_id=NEW.auth_user_id; END");
         var before = app.Database.Snapshot(app.Database.Tables());
         using var result = await CreateAsync(client, "家計簿");
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, result.StatusCode);
+        Assert.Equal(HttpStatusCode.InternalServerError, result.StatusCode);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 
@@ -481,7 +481,7 @@ public class LedgerApiTests
         app.Database.Execute("DROP TABLE ledger_members");
         var before = app.Database.Snapshot(app.Database.Tables());
         using var result = await client.GetAsync("/ledgers");
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, result.StatusCode);
+        Assert.Equal(HttpStatusCode.InternalServerError, result.StatusCode);
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 

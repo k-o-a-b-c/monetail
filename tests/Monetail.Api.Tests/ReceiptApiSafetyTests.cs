@@ -138,8 +138,8 @@ public sealed partial class ReceiptWriteApiTests
     {
         await using var f = await RecordApiFixture.Create();
         f.App.Database.Execute($"CREATE TRIGGER fail_write BEFORE INSERT ON {table} BEGIN SELECT RAISE(ABORT,'synthetic_failure'); END");
-        var before = f.Snapshot(); var error = (await f.Call("POST", f.Input(), 503))!;
-        StoreProblemAssertions.AssertBody(error);
+        var before = f.Snapshot(); var error = (await f.Call("POST", f.Input(), 500))!;
+        StoreProblemAssertions.AssertInternalError(error);
         Assert.Equal(before, f.Snapshot());
     }
 
@@ -154,7 +154,7 @@ public sealed partial class ReceiptWriteApiTests
         var action = kind == "record" ? "INSERT" : method == "PUT" ? "UPDATE" : "DELETE";
         var table = kind == "record" ? "operation_requests" : kind == "ignore" ? "ledger_receipts" : "ledger_receipt_details";
         f.App.Database.Execute($"CREATE TRIGGER fail_write BEFORE {action} ON {table} BEGIN SELECT RAISE({(kind == "ignore" ? "IGNORE" : "ABORT,'synthetic_failure'")}); END");
-        var before = f.Snapshot(); var error = (await f.Call(method, input, kind == "ignore" ? 409 : 503, "/" + id))!;
+        var before = f.Snapshot(); var error = (await f.Call(method, input, kind == "ignore" ? 409 : 500, "/" + id))!;
         if (kind == "ignore") Assert.True(JsonNode.DeepEquals(row, error["latest"]));
         Assert.Equal(before, f.Snapshot());
     }

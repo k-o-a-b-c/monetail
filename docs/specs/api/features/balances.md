@@ -152,7 +152,7 @@ GETは共有参照枠、PATCHは共有書込枠を使用する。
 | 409 | `revision_conflict` | 現行版不一致 | `balances[i].revision` |
 | 409 | `duplicate_balance` | 追加・更新時点で日付と支払方法が重複 | `balances[i]` |
 | 422 | `request_conflict` | 要求IDの不一致再使用 | 省略 |
-| 503 | `store_unavailable` | 保存先障害等 | （キーなし） |
+| 503 | `store_unavailable` | [一時的な保存先競合](../common/errors.md#業務エラー本文) | （キーなし） |
 
 内部例外・DBの詳細を応答に公開しない。登録・更新時の支払方法・所有人物の有効期間不整合は400 `invalid_input`（`errors` のキーは `balances[i].paymentMethodId`）、評価額の登録不可は400 `invalid_input`（`errors` のキーは `balances[i].valuationAmount`）とする。
 

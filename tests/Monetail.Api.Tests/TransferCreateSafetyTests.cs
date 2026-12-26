@@ -214,7 +214,7 @@ public sealed partial class TransferCreateApiTests
     public async Task TransferCreateFailureAtEitherInsertRollsBackBothRecords(string table)
     {
         await using var f = await RecordApiFixture.Create(); var input = TransferInput(f); f.App.Database.Execute($"CREATE TRIGGER transfer_fail BEFORE INSERT ON {table} BEGIN SELECT RAISE(ABORT,'synthetic_failure'); END"); var before = f.Snapshot();
-        StoreProblemAssertions.AssertBody(await TransferCreateError(f, input, 503));
+        StoreProblemAssertions.AssertInternalError(await TransferCreateError(f, input, 500));
         Assert.Equal(before, f.Snapshot());
     }
 

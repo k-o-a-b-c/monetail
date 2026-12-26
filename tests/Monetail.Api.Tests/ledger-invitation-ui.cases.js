@@ -474,6 +474,42 @@ for(const [name,response,login=false] of [
   }
  });
 }
+for(const [shape,serverError] of [
+ ['about:blank',()=>raw(JSON.stringify({type:'about:blank',title:'Internal Server Error',status:500}),500)],
+ ['本文なし',()=>new Response(null,{status:500})]
+])test('参加の500と後続の確定503を区別し、明示確認だけで復旧:'+shape,async()=>{
+ const memberPath='/ledgers/'+ledger;
+ const unavailable=()=>raw(JSON.stringify(problem('store_unavailable',503)),503);
+ const writes=[serverError,unavailable];
+ const p=await page({acceptReply:()=>writes.shift()(),checkReplies:[serverError,confirmed404,()=>validJson(ledgerResponse)]});
+ await p.click('accept');
+ const first=[mePath,csrfPath,previewPath,mePath,csrfPath,acceptPath];
+ assert.deepEqual(requestUrls(p),first);
+ assert.deepEqual(saved(p),currentPending);
+ assert.equal(p.el('accept').hidden,true);
+ assert.equal(p.el('check').hidden,false);
+
+ // 個別GETの失敗だけでは参加の成否を判断せず、同じtokenのacceptも自動送信しない。
+ await p.click('check');
+ const failedRead=[...first,mePath,memberPath];
+ assert.deepEqual(requestUrls(p),failedRead);
+ assert.deepEqual(saved(p),currentPending);
+
+ await p.click('check');
+ const refusedRetry=[...failedRead,mePath,memberPath,mePath,csrfPath,acceptPath];
+ assert.deepEqual(requestUrls(p),refusedRetry);
+ const accepts=p.calls.filter(c=>c.url===acceptPath);
+ assert.equal(accepts[1].options.body,accepts[0].options.body);
+ assert.deepEqual(JSON.parse(accepts[1].options.body),{token});
+ assert.deepEqual(saved(p),currentPending);
+ assert.equal(p.el('accept').hidden,true);
+ assert.equal(p.el('check').hidden,false);
+
+ await p.click('check');
+ assert.deepEqual(requestUrls(p),[...refusedRetry,mePath,memberPath]);
+ assert.equal(p.storage.size,0);
+ assert.match(p.el('message').textContent,/Windows版/);
+});
 test('新しい招待を開いたら旧本人・家計簿・トークンを破棄し、新トークンでだけ確認',async()=>{
  const p=await page({pending:true,hash:'#token='+nextToken});
  assert.deepEqual(requestUrls(p),[mePath,csrfPath,previewPath]);

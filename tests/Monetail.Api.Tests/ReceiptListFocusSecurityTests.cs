@@ -30,7 +30,7 @@ public sealed partial class ReceiptListApiTests
     [InlineData("member", 404)]
     [InlineData("expire", 401)]
     [InlineData("deleted", 404)]
-    [InlineData("store", 503)]
+    [InlineData("store", 500)]
     public async Task ReceiptFocusNeverLeaksRowsAfterTargetLookupWhenAccessOrTargetChanges(string kind, int status)
     {
         await using var f = await RecordApiFixture.Create();

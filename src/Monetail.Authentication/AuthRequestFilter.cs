@@ -65,12 +65,6 @@ internal sealed class AuthRequestFilter(IAntiforgery csrf, ILogger<AuthRequestFi
             if (context.HttpContext.Response.HasStarted) throw;
             return Format(ReportFailure(exception, AuthStoreFailure.StatusCode(exception)));
         }
-        catch (Exception exception) when (formatBusiness is not null &&
-            (AuthStoreFailure.IsDatabaseFailure(exception) || exception is InvalidOperationException))
-        {
-            // ホストの業務処理は従来の保存先障害の契約を維持する。
-            return Format(ReportFailure(exception, StatusCodes.Status503ServiceUnavailable));
-        }
 
         IResult Format(int value) => formatBusiness is null
             ? Response(value, authResponse: true) : formatBusiness(context.HttpContext, Response(value, authResponse: false));

@@ -105,7 +105,7 @@ GETは共有参照枠、PATCHは共有書込枠を使用する。
 | 404 | `not_found` | 家計簿不存在・非参加・対象支払方法不存在（他家計簿含む） | 省略 |
 | 409 | `revision_conflict` | 第4節の版競合 | `paymentMemos[i].revision` |
 | 422 | `request_conflict` | 要求IDの不一致再使用 | 省略 |
-| 503 | `store_unavailable` | 保存先障害等 | （キーなし） |
+| 503 | `store_unavailable` | [一時的な保存先競合](../common/errors.md#業務エラー本文) | （キーなし） |
 
 支払方法IDは支払メモの操作対象を識別するIDであり、対象支払方法と未登録のメモ行は区別する。[対象・参照先・検索条件の不存在](../common/errors.md#対象参照先検索条件の不存在)に従う。内部例外・DB詳細は公開しない。[更新版競合時の認可](../common/concurrency.md#原子性認可)に従う。
 

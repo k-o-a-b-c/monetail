@@ -123,7 +123,7 @@ GETは共有参照枠、POST・PATCH・DELETE・PUTは共有書込枠を使用�
 | 409 | `revision_conflict` | 更新版の不一致 | 省略 |
 | 422 | `request_conflict` | 成功記録のある要求IDの再利用で、第7節の同一性条件を満たさない | 省略 |
 | 409 | `created_result_deleted` | 第7節の同一作成要求の再送で、作成結果の科目が削除済み | 省略 |
-| 503 | `store_unavailable` | 業務処理の保存先障害等 | （キーなし） |
+| 503 | `store_unavailable` | [一時的な保存先競合](../common/errors.md#業務エラー本文) | （キーなし） |
 
 期間競合時の `field` は[マスタの共通業務制約](../common/validation.md#マスタの共通業務制約)に従う。参照制約による削除拒否と保存先障害を区別し、内部例外・DBの詳細を応答に公開しない。
 

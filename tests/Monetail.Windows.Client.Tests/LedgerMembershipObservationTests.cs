@@ -77,6 +77,59 @@ public sealed partial class LedgerClientTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedMembershipReadsDoNotChangeOpenedLedgerOrRetryTheRequest(bool problem)
+    {
+        var opened = First with { Role = LedgerRole.Admin };
+        var downgraded = opened with { Role = LedgerRole.Viewer };
+        var reads = 0;
+        using var fixture = new Fixture(request => request.RequestUri!.AbsolutePath switch
+        {
+            var path when path.EndsWith("/open", StringComparison.Ordinal) => Json(opened),
+            var path when path.EndsWith("/people", StringComparison.Ordinal) =>
+                Json(new PeopleInfo([], null, LedgerRole.Admin, Guid.NewGuid())),
+            "/ledgers" => ++reads switch
+            {
+                1 when problem => new(HttpStatusCode.InternalServerError)
+                {
+                    Content = new StringContent("""{"type":"about:blank","status":500,"title":"Internal Server Error"}""",
+                        System.Text.Encoding.UTF8, "application/problem+json")
+                },
+                1 => new(HttpStatusCode.InternalServerError),
+                2 => StoreProblemResponse.Create(),
+                _ => Json(new LedgerList([downgraded], OrderRevision))
+            },
+            _ => throw new InvalidOperationException("予期しない要求")
+        });
+        await fixture.Api.OpenLedgerAsync(opened.LedgerId);
+        var people = await fixture.Api.GetPeopleAsync(opened.LedgerId);
+        var adminVersion = fixture.Api.AdminAccessVersion(opened.LedgerId);
+        Assert.NotNull(adminVersion);
+        var session = fixture.Store.Current;
+
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            var error = await Record.ExceptionAsync(() => fixture.Api.ListLedgersAsync());
+            if (attempt == 1)
+                Assert.IsType<ApiConnectionException>(error);
+            else
+                Assert.Equal(HttpStatusCode.ServiceUnavailable, Assert.IsType<LedgerRequestException>(error).StatusCode);
+            Assert.Equal(attempt, reads);
+            Assert.Same(session, fixture.Store.Current);
+            Assert.Same(people, fixture.Api.CachedPeople(opened.LedgerId));
+            Assert.Equal(adminVersion, fixture.Api.AdminAccessVersion(opened.LedgerId));
+            Assert.Equal(opened.Role, fixture.Api.LedgerPermissions(opened.LedgerId)?.CurrentRole);
+        }
+
+        var latest = await fixture.Api.ListLedgersAsync();
+        Assert.Equal(downgraded, Assert.Single(latest.Ledgers));
+        Assert.Null(fixture.Api.AdminAccessVersion(opened.LedgerId));
+        Assert.Equal(3, reads);
+        Assert.Equal(5, fixture.Requests.Count);
+    }
+
+    [Theory]
     [InlineData("row-revision")]
     [InlineData("unchanged-revision")]
     [InlineData("order-sequence")]

@@ -276,7 +276,7 @@ public sealed partial class LedgerAccountStateTests
     [InlineData("UPDATE auth_sessions SET revoked_at_utc=created_at_utc WHERE auth_user_id=NEW.auth_user_id", HttpStatusCode.Unauthorized)]
     [InlineData("UPDATE AspNetUsers SET is_enabled=0 WHERE Id=NEW.auth_user_id", HttpStatusCode.Unauthorized)]
     [InlineData("DELETE FROM ledger_members WHERE ledger_id=NEW.last_opened_ledger_id AND auth_user_id=NEW.auth_user_id", HttpStatusCode.NotFound)]
-    [InlineData("SELECT RAISE(ABORT,'synthetic-private-error')", HttpStatusCode.ServiceUnavailable)]
+    [InlineData("SELECT RAISE(ABORT,'synthetic-private-error')", HttpStatusCode.InternalServerError)]
     public async Task SaveFailuresAndLostAuthorizationRollBackTheWholeTransaction(string mutation, HttpStatusCode expected)
     {
         await using var app = await LoginTestApp.CreateAsync();
@@ -353,11 +353,11 @@ public sealed partial class LedgerAccountStateTests
         app.Database.Execute("CREATE TRIGGER fail_creation_order BEFORE UPDATE OF order_revision ON ledger_account_state BEGIN SELECT RAISE(ABORT,'synthetic-private-error'); END");
         var before = app.Database.Snapshot();
         using var result = await client.PostBusinessAsync("/ledgers", new { name = "対象", requestId });
-        Assert.Equal(replay ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable, result.StatusCode);
+        Assert.Equal(replay ? HttpStatusCode.OK : HttpStatusCode.InternalServerError, result.StatusCode);
         Assert.Equal(before, app.Database.Snapshot());
         if (!replay)
         {
-            StoreProblemAssertions.AssertBody(await result.Content.ReadFromJsonAsync<JsonElement>());
+            StoreProblemAssertions.AssertInternalError(await result.Content.ReadFromJsonAsync<JsonElement>());
             Assert.DoesNotContain("synthetic-private-error", await result.Content.ReadAsStringAsync());
             app.Database.Execute("DROP TRIGGER fail_creation_order");
             using var retry = await client.PostBusinessAsync("/ledgers", new { name = "対象", requestId });
@@ -375,8 +375,8 @@ public sealed partial class LedgerAccountStateTests
         app.Database.Execute("CREATE TRIGGER fail_initialization BEFORE INSERT ON ledger_account_state BEGIN SELECT RAISE(ABORT,'synthetic-private-error'); END");
         var before = app.Database.Snapshot();
         using var response = await client.GetAsync("/ledgers");
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
-        StoreProblemAssertions.AssertBody(await response.Content.ReadFromJsonAsync<JsonElement>());
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        StoreProblemAssertions.AssertInternalError(await response.Content.ReadFromJsonAsync<JsonElement>());
         Assert.Equal(before, app.Database.Snapshot());
         app.Database.Execute("DROP TRIGGER fail_initialization");
         var list = (await client.GetFromJsonAsync<LedgerListResponse>("/ledgers"))!;
@@ -406,7 +406,7 @@ public sealed partial class LedgerAccountStateTests
         app.Database.Execute("CREATE TRIGGER fail_switch BEFORE UPDATE ON ledger_account_state BEGIN SELECT RAISE(ABORT,'synthetic-private-error'); END");
         var before = app.Database.Snapshot(app.Database.Tables());
         using var failed = await client.PostAsync($"/ledgers/{next.LedgerId}/open", null);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
+        Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
         var body = await failed.Content.ReadAsStringAsync();
         Assert.DoesNotContain(next.LedgerId.ToString("D"), body);
         Assert.DoesNotContain(next.Name, body);

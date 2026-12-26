@@ -119,7 +119,7 @@ public sealed partial class TransferDetailApiTests
     }
 
     [Theory]
-    [InlineData("member", 404)] [InlineData("expire", 401)] [InlineData("store", 503)]
+    [InlineData("member", 404)] [InlineData("expire", 401)] [InlineData("store", 500)]
     public async Task TransferDetailRechecksAccessAfterReadAndDoesNotLeakOnFailure(string kind, int status)
     {
         await using var f = await RecordApiFixture.Create(); var row = await SeedTransferDetail(f); var mutation = new TransferReadMutation(f.App.Time, kind);

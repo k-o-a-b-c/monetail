@@ -31,7 +31,7 @@ public sealed partial class TransferSuggestionsApiTests
 
     [Theory]
     [InlineData("member", 404)] [InlineData("expire", 401)] [InlineData("session", 401)]
-    [InlineData("role", 200)] [InlineData("mapping", 200)] [InlineData("store", 503)]
+    [InlineData("role", 200)] [InlineData("mapping", 200)] [InlineData("store", 500)]
     public async Task TransferSuggestionsRecheckCurrentAccessAfterReadingCandidates(string change, int status)
     {
         await using var f = await RecordApiFixture.Create(); TransferCandidate(f, 1, "候補"); f.Role("Admin", f.Owner); var mutation = new TransferSuggestionsReadMutation(f.App.Time, change, f.Other);

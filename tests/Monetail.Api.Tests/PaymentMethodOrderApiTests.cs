@@ -267,7 +267,7 @@ public sealed partial class PaymentMethodApiTests
     {
         await using var f = await Fixture.Create(); var a = PaymentId(await f.Payment()); var b = PaymentId(await f.Payment("カード"));
         f.App.Database.Execute("CREATE TABLE test_order_writes(value INTEGER); CREATE TRIGGER fail_order BEFORE UPDATE OF display_order ON ledger_payment_methods BEGIN INSERT INTO test_order_writes VALUES(1); SELECT CASE WHEN (SELECT COUNT(*) FROM test_order_writes)=2 THEN RAISE(ABORT,'synthetic') END; END");
-        var before = f.Snapshot(); await Order(f, [b, a], status: 503); Assert.Equal(before, f.Snapshot());
+        var before = f.Snapshot(); await Order(f, [b, a], status: 500); Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]

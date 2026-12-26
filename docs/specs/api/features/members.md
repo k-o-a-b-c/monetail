@@ -112,7 +112,7 @@ GETは共有参照枠、PATCH・DELETEは共有書込枠を使用する。
 | 404 | `not_found` | 家計簿不在・未参加、または権限確認後の対象参加者不在 | 省略 |
 | 409 | `person_already_assigned` | 別の参加者に対応済みの人物を指定 | `personId` |
 | 409 | `revision_conflict` | 更新版の不一致 | 省略 |
-| 503 | `store_unavailable` | 業務処理の保存先障害等 | （キーなし） |
+| 503 | `store_unavailable` | [一時的な保存先競合](../common/errors.md#業務エラー本文) | （キーなし） |
 
 対象参加者と対応人物の不存在の区別は[対象・参照先・検索条件の不存在](../common/errors.md#対象参照先検索条件の不存在)に従う。家計簿の不存在と未参加を区別する情報、内部例外・DBの詳細を応答に公開しない。
 
