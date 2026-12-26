@@ -11,13 +11,17 @@ public sealed partial class TransferEditorViewModel
     {
         var ledger = context.LedgerId;
         var saved = id is Guid value ? await context.Api.GetTransferAsync(ledger, value, token) : null;
-        var (people, methods) = await LoadEditorMastersAsync(context.Api, ledger, saved, token);
+        var rejected = saved is not null && context.TransferConflicts.IsRejected(saved);
+        // 否定済み元行の参照先では編集権限を決めない。明示再読込で最新行の権限を確認する。
+        var (people, methods) = await LoadEditorMastersAsync(context.Api, ledger, rejected ? null : saved, token);
         token.ThrowIfCancellationRequested();
         var permissions = context.Api.LedgerPermissions(ledger);
         if (saved is null && !TransferEditorRules.CanCreate(permissions))
             return null;
-        var editor = saved is null ? TransferEditorState.Create(DateOnly.FromDateTime(DateTime.Now)) : TransferEditorState.Edit(saved);
-        if (saved is not null && !TransferEditorRules.CanEdit(permissions, methods, saved.FromPaymentMethodId, saved.ToPaymentMethodId))
+        var editor = saved is null ? TransferEditorState.Create(DateOnly.FromDateTime(DateTime.Now)) : TransferEditorState.Edit(saved, context.TransferConflicts);
+        if (saved is not null && (editor.ReadOnlyReason == TransferReadOnlyReason.Conflict
+            ? !TransferEditorRules.CanCreate(permissions)
+            : !TransferEditorRules.CanEdit(permissions, methods, saved.FromPaymentMethodId, saved.ToPaymentMethodId)))
             editor.EnterReadOnly(TransferReadOnlyReason.Forbidden);
         var model = new TransferEditorViewModel(editor, static () => new(false, false, false, false, true),
             paymentId => context.Api.PaymentName(ledger, paymentId),
@@ -27,6 +31,8 @@ public sealed partial class TransferEditorViewModel
             Context = context
         };
         model.UpdateMasters(people, methods);
+        if (editor.ReadOnlyReason == TransferReadOnlyReason.Conflict)
+            model.ShowConflictNotice(wasUnknown: false);
         return model;
     }
 

@@ -28,6 +28,7 @@ public sealed partial class MainWindow
     private bool AcceptLedgerList(MonetailApiClient api, LedgerList list, bool clearSelection = true)
     {
         memberships.AcceptList(list);
+        transferConflicts.AcceptMembership(list.Ledgers.Select(row => row.LedgerId));
         if (currentLedger is { } current)
         {
             var opened = list.Ledgers.FirstOrDefault(row => row.LedgerId == current.LedgerId);
@@ -99,6 +100,8 @@ public sealed partial class MainWindow
 
     private async Task ShowMembershipAfterRemovalAsync(MonetailApiClient api, CancellationToken token)
     {
+        if (currentLedger is { } lost)
+            transferConflicts.RemoveLedger(lost.LedgerId);
         DiscardLedgerContents();
         memberships.ClearList();
         ClearLedger(clearMemberships: false);

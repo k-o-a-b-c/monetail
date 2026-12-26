@@ -42,6 +42,7 @@ public sealed partial class MainWindow
 
     private void DiscardAfterEndpointChange()
     {
+        transferConflicts.ChangeOrigin(connection.Endpoint?.Value);
         if (renameOwner is { } rename && rename.Origin != connection.Endpoint?.Value)
         {
             EndLedgerRename();

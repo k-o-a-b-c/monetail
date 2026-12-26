@@ -128,8 +128,29 @@ public partial class App
                 Find<DateInputBox>(root, "TransferDate").Text == latest.TransactionAt.ToString("yyyy/MM/dd", System.Globalization.CultureInfo.InvariantCulture) &&
                 !Find<InfoBar>(root, "TransferEditorNotice").IsOpen && Find<Button>(root, "TransferLoadLatest").Visibility == Visibility.Collapsed && Find<Button>(root, "TransferSave").IsEnabled,
                 "最新採用は表示も同期し警告を解除、通常編集と保存操作を復元する");
-            if (!deleting) await CheckTransferNormalTabOrder(root);
-            if (!deleting) { amount.Text = "4000"; await Wait(() => editor.Draft.Amount == 4000); }
+            if (!deleting)
+            {
+                await CheckTransferNormalTabOrder(root);
+                await InvokeAsync(() => Find<Button>(root, "TransferBack"));
+                await Wait(() => TransferEditing is null && editorWindow.TransferHomeReady && Visible(root, "HomePage"));
+                server.Rows[saved.TransferId] = saved;
+                reads = server.Reads.Count;
+                await editorWindow.OpenTransferEditorAsync(saved.TransferId);
+                await Wait(() => TransferEditing is not null && Find<Button>(root, "TransferLoadLatest").IsEnabled);
+                editor = TransferEditing!;
+                Check(editor.ReadOnlyReason == TransferReadOnlyReason.Conflict && editor.Revision == saved.Revision &&
+                    Find<Button>(root, "TransferSave").Visibility == Visibility.Collapsed &&
+                    Find<Button>(root, "TransferDelete").Visibility == Visibility.Collapsed &&
+                    server.Reads.Count == reads + 1 && server.Writes.Count == 1,
+                    "振替を閉じて古い版を通常GETで開いても、旧版で更新・削除せず明示再読込可能");
+                server.Rows[saved.TransferId] = latest;
+                await InvokeAsync(() => Find<Button>(root, "TransferLoadLatest"));
+                await Wait(() => !editor.IsReadOnly && editor.Revision == latest.Revision);
+                amount = Find<TextBox>(root, "TransferAmount");
+                await FocusTransferControl(amount);
+                amount.Text = "4000";
+                await Wait(() => editor.Draft.Amount == 4000);
+            }
             await InvokeAsync(() => Find<Button>(root, deleting ? "TransferDelete" : "TransferSave"));
             await ConfirmTransfer(root, ContentDialogResult.Primary); await Wait(() => TransferEditing is null);
             using var originalRequest = JsonDocument.Parse(server.Writes[0].Body);

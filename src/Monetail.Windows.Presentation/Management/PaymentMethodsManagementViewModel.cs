@@ -101,7 +101,8 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     public bool CanCloseOrderNotice => !HasOrderConflict;
     private bool CanWriteConflictTarget => LedgerWriteRules.CanWriteForPaymentOwner(
         Context.Permissions?.CurrentRole, Context.Permissions?.MyPersonId, Editing?.OwnerPersonId ?? OrderOwner);
-    private bool CanReloadConflict() => (HasRowConflict || HasOrderConflict) && (Context.CanOperate || Context.CanRetryPermissionCheck);
+    private bool HasActiveConflict => HasRowConflict && !editorDenied || HasOrderConflict && !orderDenied;
+    public bool CanReloadConflict => HasActiveConflict && (Context.CanOperate && CanWriteConflictTarget || Context.CanRetryPermissionCheck);
     public bool CanRestoreAuthentication => IsOrdering || HasEditor && !IsDeleting;
     public bool IsEmpty => Groups.Count == 0;
 
@@ -179,17 +180,20 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
 
     private Task ReadListAsync(CancellationToken token, Func<bool> current, Action? loaded, Action<string> failed) => Context.ReadAsync(async () =>
     {
-        if (!current()) return;
+        bool HasAccess()
+        {
+            if (loaded is null || HasActiveConflict && CanWriteConflictTarget)
+                return true;
+            ReevaluatePermissions();
+            failed(Context.Permissions is null ? ManagementContext.PermissionCheckFailure : MasterRevisionConflicts.AccessLost);
+            return false;
+        }
+        if (!current() || !HasAccess()) return;
         try
         {
             var (people, result) = await Context.Api.RefreshTransferMastersAsync(Context.LedgerId, token);
-            if (!token.IsCancellationRequested && !Context.IsDisposed && current())
+            if (!token.IsCancellationRequested && !Context.IsDisposed && current() && HasAccess())
             {
-                if (loaded is not null && !CanWriteConflictTarget)
-                {
-                    failed(MasterRevisionConflicts.AccessLost);
-                    return;
-                }
                 if (loaded is not null && IsRejectedConflictSnapshot(result))
                 {
                     failed(MasterRevisionConflicts.Stale);
@@ -404,7 +408,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanReloadConflict))]
     private Task ReloadConflictAsync()
     {
-        if (!CanReloadConflict()) return Task.CompletedTask;
+        if (!CanReloadConflict) return Task.CompletedTask;
         var token = Context.Token;
         var current = conflicts.CaptureTarget(Context);
         var rejected = Editing;
@@ -641,7 +645,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
             nameof(CanView),
             nameof(HasEditor),
             nameof(IsDeleting),
-            nameof(HasRowConflict), nameof(HasOrderConflict), nameof(CanCloseOrderNotice),
+            nameof(HasRowConflict), nameof(HasOrderConflict), nameof(CanCloseOrderNotice), nameof(CanReloadConflict),
             nameof(CanSave),
             nameof(CanSubmit),
             nameof(RecoveryReadOnly),

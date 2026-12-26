@@ -48,9 +48,38 @@ public partial class App
         await InvokeAsync(() => Find<Button>(CategoryListRoot(root), "CategoryOrderButton"));
         await Wait(() => Find<Grid>(root, "CategoryOrderContent").Visibility == Visibility.Visible && Find<Button>(root, "SaveCategoryOrderButton").IsLoaded);
     }
+    private async Task CheckCategoryConflictPermissionLifetime()
+    {
+        using var fixture = new SyntheticConnection(saved: true);
+        var server = new CategoryServer();
+        var root = await OpenCategoriesWindow(fixture, server);
+        var rows = Find<ListView>(CategoryListRoot(root), "CategoriesList");
+        rows.SelectedIndex = 0;
+        await OpenCategoryDialog(root, "EditCategoryButton");
+        var name = Find<TextBox>(root, "CategoryName");
+        name.Text = "元の科目入力";
+        server.RowConflict = true;
+        await InvokeAsync(() => CategoryFooter(root, true));
+        var notice = Find<InfoBar>(root, "CategoryConflict");
+        await Wait(() => notice.IsOpen && ((Button)notice.ActionButton).IsEnabled);
+        var context = CategoryListRoot(root).ViewModel.Context;
+        server.Role = "Viewer";
+        await context.Api.GetLedgerAsync(context.LedgerId);
+        await Wait(() => context.Permissions?.CurrentRole == LedgerRole.Viewer && !((Button)notice.ActionButton).IsEnabled);
+        server.Role = "Admin";
+        await context.Api.GetLedgerAsync(context.LedgerId);
+        await Wait(() => context.Permissions?.CurrentRole == LedgerRole.Admin);
+        Check(!((Button)notice.ActionButton).IsEnabled && !CategoryDialogFor(root).IsPrimaryButtonEnabled &&
+            name.IsReadOnly && name.Text == "元の科目入力" && server.Writes.Count == 1 && server.Reads == 1,
+            "競合後に権限を失った科目編集は、権限が戻っても再読込・保存を再開せず元の入力を保持");
+        await InvokeAsync(() => CategoryFooter(root, false));
+        await Wait(() => CategoryEditorClosed(root));
+    }
+
     private async Task CheckCategories()
     {
         await CheckCategoryListBoundary();
+        await CheckCategoryConflictPermissionLifetime();
         // 最小成立ケースを先に確認し、その後に制約・競合・認証復帰へ広げる。
         using (var fixture = new SyntheticConnection(saved: true))
         {

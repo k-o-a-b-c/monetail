@@ -230,6 +230,68 @@ public sealed class RecordEditorLifecycleTests
         Assert.Equal(writes, f.Writes.Count);
     }
 
+    [Fact]
+    public async Task TransferReopenDoesNotPermitPreviouslyRejectedRevision()
+    {
+        using var f = new Fixture();
+        var model = Assert.IsType<TransferEditorViewModel>(await TransferEditorViewModel.OpenAsync(f.Context, f.Saved.TransferId, default));
+        var first = f.Saved;
+        var second = first with { Revision = Guid.NewGuid(), Name = "第二版" };
+        var third = second with { Revision = Guid.NewGuid(), Name = "第三版" };
+
+        async Task Conflict(TransferEditorViewModel editor, TransferInfo latest)
+        {
+            editor.Editor.Draft.Name = "入力中";
+            editor.PrepareWrite(f.Context.LedgerId, editor.PrepareSave(false));
+            f.Write = _ => new(HttpStatusCode.Conflict)
+            {
+                Content = JsonContent.Create(new
+                {
+                    type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#revision_conflict",
+                    title = "版競合", status = 409, detail = "最新の内容を確認してください。", latest
+                }, new System.Net.Http.Headers.MediaTypeHeaderValue("application/problem+json"))
+            };
+            var reads = f.Reads.Count;
+            Assert.Null((await editor.SendPendingAsync()).Completion);
+            Assert.Equal(reads, f.Reads.Count);
+            Assert.True(editor.CanLoadLatest);
+        }
+
+        await Conflict(model, second);
+        model.Release();
+        var reads = f.Reads.Count;
+        f.TransferGet = () => Fixture.Json(first);
+        var reopened = Assert.IsType<TransferEditorViewModel>(await TransferEditorViewModel.OpenAsync(f.Context, first.TransferId, default));
+        Assert.Equal(reads + 1, f.Reads.Count);
+        Assert.Equal(first.Revision, reopened.Editor.Revision);
+        Assert.Equal(TransferReadOnlyReason.Conflict, reopened.Editor.ReadOnlyReason);
+        Assert.True(reopened.CanLoadLatest);
+        Assert.False(reopened.CanSave);
+        Assert.False(reopened.CanDelete);
+
+        f.TransferGet = () => Fixture.Json(second);
+        Assert.Equal(TransferConflictReloadResult.Reloaded, await reopened.ReloadConflictAsync());
+        await Conflict(reopened, third);
+        reopened.Release();
+
+        // 一つ前だけでなく、過去に否定された版を開き直しても再送しない。
+        f.TransferGet = () => Fixture.Json(first);
+        reopened = Assert.IsType<TransferEditorViewModel>(await TransferEditorViewModel.OpenAsync(f.Context, first.TransferId, default));
+        Assert.False(reopened.CanSave);
+        f.TransferGet = () => Fixture.Json(second);
+        Assert.Equal(TransferConflictReloadResult.Unchanged, await reopened.ReloadConflictAsync());
+        Assert.True(reopened.CanLoadLatest);
+        Assert.False(reopened.CanSave);
+        f.TransferGet = () => new(HttpStatusCode.ServiceUnavailable);
+        Assert.Equal(TransferConflictReloadResult.Unchanged, await reopened.ReloadConflictAsync());
+        Assert.True(reopened.CanLoadLatest);
+        f.TransferGet = () => Fixture.Json(third);
+        Assert.Equal(TransferConflictReloadResult.Reloaded, await reopened.ReloadConflictAsync());
+        Assert.Equal(third.Revision, reopened.Editor.Revision);
+        Assert.True(reopened.CanSave);
+        Assert.Equal(2, f.Writes.Count);
+    }
+
     [Theory]
     [InlineData(true)] [InlineData(false)]
     public async Task TransferConflictReloadPreservesInputWhenLatestUsesAnotherPersonsPayment(bool changesFrom)

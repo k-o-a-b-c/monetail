@@ -96,7 +96,8 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     public bool CanCloseOrderNotice => !HasOrderConflict;
     private bool CanWriteConflictTarget => IsAdmin || Editing is { } person && !IsDeleting && !IncludesPeriod &&
         LedgerWriteRules.CanRenamePerson(Context.Permissions?.CurrentRole, Context.Permissions?.MyPersonId, person.PersonId);
-    private bool CanReloadConflict() => (HasRowConflict || HasOrderConflict) && (Context.CanOperate || Context.CanRetryPermissionCheck);
+    private bool HasActiveConflict => HasRowConflict && !editorDenied || HasOrderConflict && !orderDenied;
+    public bool CanReloadConflict => HasActiveConflict && (Context.CanOperate && CanWriteConflictTarget || Context.CanRetryPermissionCheck);
     public bool CanRestoreAuthentication => IsOrdering || HasEditor && !IsDeleting;
     public bool IsEmpty => Rows.Count == 0;
     public string EmptyText => Info is null ? "人物一覧を読み込んでいます。" : "表示対象の人物はありません。";
@@ -174,17 +175,20 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
 
     private Task ReadListAsync(CancellationToken token, Func<bool> current, Action? loaded, Action<string> failed) => Context.ReadAsync(async () =>
     {
-        if (!current()) return;
+        bool HasAccess()
+        {
+            if (loaded is null || HasActiveConflict && CanWriteConflictTarget)
+                return true;
+            ReevaluatePermissions();
+            failed(Context.Permissions is null ? ManagementContext.PermissionCheckFailure : MasterRevisionConflicts.AccessLost);
+            return false;
+        }
+        if (!current() || !HasAccess()) return;
         try
         {
             var result = await Context.Api.ListPeopleAsync(Context.LedgerId, token);
-            if (!token.IsCancellationRequested && !Context.IsDisposed && current())
+            if (!token.IsCancellationRequested && !Context.IsDisposed && current() && HasAccess())
             {
-                if (loaded is not null && !CanWriteConflictTarget)
-                {
-                    failed(MasterRevisionConflicts.AccessLost);
-                    return;
-                }
                 if (loaded is not null && IsRejectedConflictSnapshot(result))
                 {
                     failed(MasterRevisionConflicts.Stale);
@@ -376,7 +380,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     [RelayCommand(CanExecute = nameof(CanReloadConflict))]
     private Task ReloadConflictAsync()
     {
-        if (!CanReloadConflict()) return Task.CompletedTask;
+        if (!CanReloadConflict) return Task.CompletedTask;
         var token = Context.Token;
         var current = conflicts.CaptureTarget(Context);
         var rejected = Editing;
@@ -602,7 +606,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
             nameof(CanView),
             nameof(HasEditor),
             nameof(IsDeleting),
-            nameof(HasRowConflict), nameof(HasOrderConflict), nameof(CanCloseOrderNotice),
+            nameof(HasRowConflict), nameof(HasOrderConflict), nameof(CanCloseOrderNotice), nameof(CanReloadConflict),
             nameof(CanSave),
             nameof(CanSubmit),
             nameof(RecoveryReadOnly),

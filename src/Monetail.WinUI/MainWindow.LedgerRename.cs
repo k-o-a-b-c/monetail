@@ -135,6 +135,7 @@ public sealed partial class MainWindow
         bool Current() => !closed && authentication is null && ReferenceEquals(page, OrderChoices) && ReferenceEquals(api, connection.Api);
         // 参加喪失を確認した行は一覧再取得失敗時にも表示しない。古い順序版で書き込まない。
         memberships.RemoveTarget(lost);
+        transferConflicts.RemoveLedger(lost);
         page.Render(memberships, clearSelection: true);
         try
         {

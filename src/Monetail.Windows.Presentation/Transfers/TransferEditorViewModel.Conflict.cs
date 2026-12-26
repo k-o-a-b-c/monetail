@@ -17,7 +17,7 @@ public sealed partial class TransferEditorViewModel
     private void ShowConflictNotice(bool wasUnknown) =>
         ShowNotice(wasUnknown
             ? "前回の保存結果を確認できませんでした。対象はすでに更新されています。編集を再開するには入力を破棄して再読込してください。"
-            : "他の端末で更新されています。入力を保持しています。編集を再開するには入力を破棄して再読込してください。",
+            : "他の操作で更新されています。この版では保存できません。編集を再開するには入力を破棄して再読込してください。",
             TransferNoticeLevel.Warning);
 
     // ボタンの明示操作だけで詳細GETを行い、通常編集の準備完了まで元入力を保持する。

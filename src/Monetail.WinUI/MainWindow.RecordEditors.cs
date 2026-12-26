@@ -17,6 +17,7 @@ namespace Monetail.WinUI;
 public sealed partial class MainWindow
 {
     private bool closeApproved;
+    private readonly TransferConflictScope transferConflicts = new();
     private async void ConfirmWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
         var management = ManagementPage;
@@ -32,7 +33,8 @@ public sealed partial class MainWindow
     private bool IsEditorLeaveTarget(DependencyObject? element) => ReferenceEquals(element, SettingsButton) ||
         ReferenceEquals(element, RecordButton) || ReferenceEquals(element, LedgerSelector);
     private RecordEditorContext CreateRecordEditorContext() => new(connection.Api,
-        currentLedger!.Value.LedgerId, account!.AuthUserId, connection.Endpoint!.Value, lifetime.Token);
+        currentLedger!.Value.LedgerId, account!.AuthUserId, connection.Endpoint!.Value, lifetime.Token,
+        transferConflicts.ForLedger(account.AuthUserId, connection.Endpoint.Value, currentLedger.Value.LedgerId));
     private bool EditorContextMatches(RecordEditorContext context) =>
         MatchesWorkspace(context.AccountId, context.Origin, context.LedgerId, account);
     private void NavigateReceiptEditor(ReceiptEditorViewModel model)

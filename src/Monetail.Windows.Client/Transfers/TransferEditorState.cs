@@ -30,7 +30,7 @@ public sealed class TransferEditorState
     public TransferDraft Draft { get; }
     public TransferReadOnlyReason ReadOnlyReason { get; private set; }
     public bool IsReadOnly => ReadOnlyReason != TransferReadOnlyReason.None;
-    private readonly HashSet<Guid> rejectedRevisions = [];
+    private readonly TransferRevisionConflicts conflicts;
     private TransferAutofillContext? autofill;
     private (string Name, Guid? From)? lastAutofillScope;
     private sealed record Baseline(DateTime At, string Name, Guid? From, Guid? To, int? Amount, string? Memo);
@@ -43,15 +43,18 @@ public sealed class TransferEditorState
     public bool? IsMidnight => Draft.TransactionAt is DateTime at ? at.TimeOfDay == TimeSpan.Zero : null;
     public bool? HasSavedDateChanged => !IsExisting ? false : Draft.UnresolvedDateText is null && Draft.TransactionDate is DateOnly date ? date != DateOnly.FromDateTime(baseline.At) : null;
 
-    private TransferEditorState(DateTime at, TransferInfo? saved)
+    private TransferEditorState(DateTime at, TransferInfo? saved, TransferRevisionConflicts? conflicts = null)
     {
+        this.conflicts = conflicts ?? new();
         if (saved is not null) ValidateSaved(saved);
         Draft = new(EnsureEditable, () => autofill = null);
         Draft.Load(at, saved?.Name ?? "", saved?.FromPaymentMethodId, saved?.ToPaymentMethodId, saved?.Amount, saved?.Memo, TransferSelectionSource.Saved);
         TransferId = saved?.TransferId; Revision = saved?.Revision; baseline = CaptureBaseline();
+        if (saved is not null && this.conflicts.IsRejected(saved))
+            EnterReadOnly(TransferReadOnlyReason.Conflict);
     }
     public static TransferEditorState Create(DateOnly initialDate) => new(initialDate.ToDateTime(TimeOnly.MinValue), null);
-    public static TransferEditorState Edit(TransferInfo saved) => new(saved.TransactionAt, saved);
+    public static TransferEditorState Edit(TransferInfo saved, TransferRevisionConflicts? conflicts = null) => new(saved.TransactionAt, saved, conflicts);
     private Baseline CaptureBaseline() => new(Draft.TransactionAt!.Value, Draft.Name, Draft.From.PaymentMethodId, Draft.To.PaymentMethodId, Draft.Amount, Draft.Memo);
     private static string? NormalizeMemo(string? value) => value is "" ? null : value;
     private void EnsureEditable() { if (IsReadOnly) throw new InvalidOperationException("読み取り専用の振替は変更・保存できません。"); }
@@ -131,7 +134,7 @@ public sealed class TransferEditorState
             throw new InvalidOperationException("再読込できる競合状態ではありません。");
         if (saved.TransferId != TransferId) throw new TransferInputException("transferId", "同じ振替を再読込してください。");
         ValidateSaved(saved);
-        if (rejectedRevisions.Contains(saved.Revision)) throw new TransferInputException("revision", "競合した更新版は再読込できません。");
+        if (conflicts.IsRejected(saved)) throw new TransferInputException("revision", "競合した更新版は再読込できません。");
         Draft.Load(saved.TransactionAt, saved.Name, saved.FromPaymentMethodId, saved.ToPaymentMethodId, saved.Amount, saved.Memo, TransferSelectionSource.Saved);
         Revision = saved.Revision;
         baseline = CaptureBaseline();
@@ -144,8 +147,8 @@ public sealed class TransferEditorState
         if (!Enum.IsDefined(reason) || reason == TransferReadOnlyReason.None) throw new ArgumentOutOfRangeException(nameof(reason));
         if (ReadOnlyReason is TransferReadOnlyReason.Forbidden or TransferReadOnlyReason.NotFound && reason == TransferReadOnlyReason.Conflict)
             throw new InvalidOperationException("アクセスできない振替の競合情報は採用できません。");
-        if (reason == TransferReadOnlyReason.Conflict && Revision is Guid revision)
-            rejectedRevisions.Add(revision);
+        if (reason == TransferReadOnlyReason.Conflict && TransferId is Guid id && Revision is Guid revision)
+            conflicts.Reject(id, revision);
         ReadOnlyReason = reason; autofill = null;
     }
     private static void ValidateSaved(TransferInfo saved)
