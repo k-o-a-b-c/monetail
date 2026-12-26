@@ -560,7 +560,7 @@ public sealed class ManagementFeatureViewModelTests
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get ? Json(latest) : variant switch
         {
             "legacy" => Json(new { code = "revision_conflict", latest = original }, HttpStatusCode.Conflict),
-            "unexpectedLatest" => RevisionProblem(new LedgerList([], Guid.NewGuid())),
+            "unexpectedLatest" => RevisionProblem(unexpectedLatest: true),
             _ => RevisionProblem()
         });
         using var model = new CategoriesManagementViewModel(fixture.Context);

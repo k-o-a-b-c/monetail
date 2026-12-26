@@ -302,15 +302,13 @@ public partial class App
         public void Clear() => Current = null;
     }
 
-    private static HttpResponseMessage RevisionProblem(LedgerList? latest = null)
+    private static HttpResponseMessage RevisionProblem()
     {
         var body = new Dictionary<string, object>
         {
             ["type"] = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#revision_conflict",
             ["status"] = 409, ["title"] = "更新されています。", ["detail"] = "最新の内容を確認してください。"
         };
-        if (latest is not null)
-            body["latest"] = latest;
         return new(HttpStatusCode.Conflict) { Content = JsonContent.Create(body, new("application/problem+json"), BusinessJson) };
     }
 
@@ -583,7 +581,7 @@ public partial class App
                 OrderWrites.Add(body);
                 using var json = JsonDocument.Parse(body);
                 if (json.RootElement.GetProperty("revision").GetGuid() != ledgerOrderRevision)
-                    return RevisionProblem(CurrentLedgerList());
+                    return RevisionProblem();
                 var ids = json.RootElement.GetProperty("ledgerIds").EnumerateArray().Select(id => id.GetGuid()).ToArray();
                 if (!ids.SequenceEqual(CurrentLedgerList().Ledgers.Select(row => row.LedgerId)))
                 {

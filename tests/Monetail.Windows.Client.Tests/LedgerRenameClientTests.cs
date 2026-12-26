@@ -117,7 +117,7 @@ public sealed partial class LedgerClientTests
         var cache = f.Api.Masters;
         cache.Activate(cache.Capture(), First, default);
 
-        await Assert.ThrowsAsync<LedgerRenameConflictException>(() => f.Api.RenameLedgerAsync(target with { Revision = Guid.NewGuid() }, "修正"));
+        await Assert.ThrowsAsync<LedgerRevisionConflictException>(() => f.Api.RenameLedgerAsync(target with { Revision = Guid.NewGuid() }, "修正"));
 
         Assert.Null(f.Api.LedgerPermissions(target.LedgerId));
         Assert.Equal(new PeoplePermissions(First.Role, First.MyPersonId), f.Api.LedgerPermissions(First.LedgerId));

@@ -125,7 +125,7 @@ public sealed partial class LedgerRenameViewModel : ObservableObject
             Notice = null;
             return saved;
         }
-        catch (LedgerRenameConflictException)
+        catch (LedgerRevisionConflictException)
         {
             token.ThrowIfCancellationRequested();
             IsConflicted = true;

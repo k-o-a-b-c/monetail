@@ -114,14 +114,14 @@ public sealed partial class LedgerOrderViewModel : ObservableObject
             Notice = null;
             return saved;
         }
-        catch (LedgerOrderConflictException)
+        catch (LedgerRevisionConflictException)
         {
             token.ThrowIfCancellationRequested();
             pendingIds = null;
             IsConflicted = true;
             Notice = IsResultUnknown ? $"前回の保存結果は未確認です。{ConflictMessage}" : ConflictMessage;
             IsResultUnknown = false;
-            throw; // 所属喪失を確定した場合だけShellが編集を終了し、通常一覧へ戻す。
+            throw; // Shell側の共有一覧では順序版だけを未確認にする。
         }
         catch (LedgerRequestException error)
         {

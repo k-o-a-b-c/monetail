@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Monetail.Windows.Client.Tests;
@@ -15,13 +14,6 @@ internal static class RecordRevisionResponse
         ["type"] = Type, ["status"] = 409, ["title"] = "更新されています。", ["detail"] = "非公開SQL",
         ["extension"] = new JsonObject { ["nested"] = "ok" }
     };
-
-    internal static HttpResponseMessage Row(object? latest, int status = 409, string variant = "")
-    {
-        var problem = Body();
-        if (variant != "missing-latest") problem["latest"] = JsonSerializer.SerializeToNode(latest, BusinessResponseJson.Options);
-        return Create(problem, status, variant);
-    }
 
     internal static HttpResponseMessage Create(int status = 409, string variant = "") => Create(Body(), status, variant);
 

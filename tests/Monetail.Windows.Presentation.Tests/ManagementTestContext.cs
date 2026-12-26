@@ -94,15 +94,15 @@ internal sealed class ManagementTestContext : IDisposable
         }
         finally { Context.IsBusy = false; }
     }
-    internal static HttpResponseMessage RevisionProblem(LedgerList? latest = null)
+    internal static HttpResponseMessage RevisionProblem(bool unexpectedLatest = false)
     {
         var body = new Dictionary<string, object>
         {
             ["type"] = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#revision_conflict",
             ["status"] = 409, ["title"] = "更新されています。", ["detail"] = "最新の内容を確認してください。"
         };
-        if (latest is not null)
-            body["latest"] = latest;
+        if (unexpectedLatest)
+            body["latest"] = new { };
         return new(HttpStatusCode.Conflict) { Content = JsonContent.Create(body, new("application/problem+json"), BusinessJson) };
     }
 

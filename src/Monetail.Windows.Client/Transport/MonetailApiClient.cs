@@ -231,7 +231,7 @@ public sealed partial class MonetailApiClient : IDisposable
     }
 
     private static (string Code, string? Field)? ReadBusinessProblem(HttpStatusCode status, byte[] bytes, HttpContentHeaders headers,
-        HttpMethod method, MasterResource? master = null, bool cursorSent = false, Func<string, bool>? acceptsMasterField = null, bool acceptsRevisionConflict = false, Func<JsonElement, Exception>? ledgerOrderConflict = null, bool acceptsInvitationState = false, bool acceptsNotFound = true, bool acceptsForbidden = false, bool strictLedger = false)
+        HttpMethod method, MasterResource? master = null, bool cursorSent = false, Func<string, bool>? acceptsMasterField = null, bool acceptsRevisionConflict = false, bool acceptsInvitationState = false, bool acceptsNotFound = true, bool acceptsForbidden = false, bool strictLedger = false)
     {
         // 404は操作が許す正規の業務Problemだけを確定拒否として扱う。
         if (!acceptsNotFound && status == HttpStatusCode.NotFound)
@@ -336,7 +336,7 @@ public sealed partial class MonetailApiClient : IDisposable
             {
                 var validOperation = masterCode switch
                 {
-                    "revision_conflict" => acceptsRevisionConflict || ledgerOrderConflict is not null ||
+                    "revision_conflict" => acceptsRevisionConflict ||
                         master is not null && (method == HttpMethod.Patch || method == HttpMethod.Delete ||
                             method == HttpMethod.Put && master != MasterResource.Members),
                     "person_already_assigned" => master == MasterResource.Members && method == HttpMethod.Patch,
@@ -373,10 +373,9 @@ public sealed partial class MonetailApiClient : IDisposable
                 "period_conflict" => problemField is "validFrom" or "validTo",
                 _ => !root.TryGetProperty("field", out _)
             };
-            var hasLatest = root.TryGetProperty("latest", out var latest);
             if (!isProblemMedia ||
                 String(root, "title") is null || String(root, "detail") is null || !validField ||
-                hasLatest != (code == "revision_conflict" && ledgerOrderConflict is not null) || hasLatest && latest.ValueKind != JsonValueKind.Object || root.TryGetProperty("permissions", out _) ||
+                root.TryGetProperty("latest", out _) || root.TryGetProperty("permissions", out _) ||
                 !root.TryGetProperty("status", out var value) || value.ValueKind != JsonValueKind.Number ||
                 !value.TryGetInt32(out var number) || number != (int)status)
                 throw new ApiConnectionException();
@@ -384,7 +383,6 @@ public sealed partial class MonetailApiClient : IDisposable
             if (code != "invalid_input")
             {
                 if (root.TryGetProperty("errors", out _)) throw new ApiConnectionException();
-                if (hasLatest) throw ledgerOrderConflict!(latest);
                 return (code, problemField);
             }
             if (!root.TryGetProperty("errors", out var errors))

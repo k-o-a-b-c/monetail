@@ -108,27 +108,11 @@ public sealed partial class MainWindow
                 if (Current() && result is not null && !AcceptLedgerList(api, result))
                     page.ReleaseOrder();
             }
-            catch (LedgerOrderConflictException conflict)
+            catch (LedgerRevisionConflictException)
             {
                 if (!Current())
                     return;
                 memberships.InvalidateOrder();
-                // 競合中の入力・版には採用しない。現在の参加喪失だけは通常どおり編集を破棄する。
-                if (currentLedger is { } opened)
-                {
-                    var confirmed = conflict.Latest.Ledgers.FirstOrDefault(row => row.LedgerId == opened.LedgerId);
-                    if (confirmed is null)
-                    {
-                        AcceptLedgerList(api, conflict.Latest);
-                        return;
-                    }
-                    if (memberships.List?.Ledgers.FirstOrDefault(row => row.LedgerId == opened.LedgerId) is { } previous)
-                    {
-                        var verified = previous with { Role = confirmed.Role, MyPersonId = confirmed.MyPersonId };
-                        memberships.AcceptPermission(verified, verifiedRow: false);
-                        SynchronizeOpenedLedger(api, verified);
-                    }
-                }
                 page.Render(memberships);
             }
         });

@@ -114,13 +114,12 @@ public sealed class LedgerOrderViewModelTests
     {
         var model = new LedgerOrderViewModel(Verified(Initial)) { Selected = a };
         model.MoveDownCommand.Execute(null);
-        var latest = new LedgerList([], Guid.NewGuid());
         var saved = new LedgerList([b, a], Guid.NewGuid());
         var replies = new Queue<Func<HttpResponseMessage>>([
             () => Json(new { unexpected = true }),
             () => new(HttpStatusCode.TooManyRequests),
             StoreUnavailable,
-            () => conflict ? RevisionProblem(latest) : Json(saved)]);
+            () => conflict ? RevisionProblem() : Json(saved)]);
         using var fixture = new ManagementTestContext(_ => replies.Dequeue()(), role: "Viewer");
 
         Assert.Null(await model.SaveAsync(fixture.Context.Api));
@@ -141,7 +140,7 @@ public sealed class LedgerOrderViewModelTests
         }
 
         if (conflict)
-            await Assert.ThrowsAsync<LedgerOrderConflictException>(() => model.SaveAsync(fixture.Context.Api));
+            await Assert.ThrowsAsync<LedgerRevisionConflictException>(() => model.SaveAsync(fixture.Context.Api));
         else
             Assert.NotNull(await model.SaveAsync(fixture.Context.Api));
         Assert.Equal(conflict ? originalRevision : saved.OrderRevision, model.Baseline.OrderRevision);
@@ -233,7 +232,7 @@ public sealed class LedgerOrderViewModelTests
         var replies = new Queue<Func<HttpResponseMessage>>();
         if (unknown)
             replies.Enqueue(() => Json(new { unexpected = true }));
-        replies.Enqueue(() => RevisionProblem(latest));
+        replies.Enqueue(() => RevisionProblem());
         using var fixture = new ManagementTestContext(_ => replies.Dequeue()(), role: "Viewer");
         if (unknown)
             Assert.Null(await model.SaveAsync(fixture.Context.Api));
@@ -262,7 +261,7 @@ public sealed class LedgerOrderViewModelTests
         Assert.True(model.CanSave);
         Assert.Equal(!unknown, model.MoveUpCommand.CanExecute(null));
         Assert.Equal(initialRequests, fixture.Requests.Count);
-        await Assert.ThrowsAsync<LedgerOrderConflictException>(() => model.SaveAsync(fixture.Context.Api)); // 元の版と順序で送る。
+        await Assert.ThrowsAsync<LedgerRevisionConflictException>(() => model.SaveAsync(fixture.Context.Api)); // 元の版と順序で送る。
         Assert.Equal(initialRequests + 1, fixture.Requests.Count);
         using var body = JsonDocument.Parse(fixture.Requests[^1].Body!);
         Assert.Equal(originalRevision, body.RootElement.GetProperty("revision").GetGuid());
@@ -285,9 +284,9 @@ public sealed class LedgerOrderViewModelTests
         var fresh = new LedgerList([], Guid.NewGuid());
         var reads = 0;
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Put
-            ? RevisionProblem(reported) : ++reads == 1 ? StoreUnavailable() : Json(fresh));
+            ? RevisionProblem() : ++reads == 1 ? StoreUnavailable() : Json(fresh));
         var api = fixture.Context.Api;
-        await Assert.ThrowsAsync<LedgerOrderConflictException>(() => model.SaveAsync(api));
+        await Assert.ThrowsAsync<LedgerRevisionConflictException>(() => model.SaveAsync(api));
         Assert.True(model.IsConflicted);
         Assert.False(model.CanSave);
         Assert.False(model.MoveUpCommand.CanExecute(null));
@@ -346,7 +345,7 @@ public sealed class LedgerOrderViewModelTests
         if (unknown)
             replies.Enqueue(() => Json(new { unexpected = true }));
         replies.Enqueue(() => new(HttpStatusCode.Unauthorized));
-        replies.Enqueue(() => RevisionProblem(latest));
+        replies.Enqueue(() => RevisionProblem());
         using var fixture = new ManagementTestContext(_ => replies.Dequeue()(), role: "Viewer")
         {
             RejectPermissionAuthentication = true
@@ -366,7 +365,7 @@ public sealed class LedgerOrderViewModelTests
         Assert.True(model.HasOrderChanges);
         Assert.Equal(unknown, model.IsResultUnknown);
         Assert.Contains(unknown ? "保存結果" : "復元", model.Notice);
-        await Assert.ThrowsAsync<LedgerOrderConflictException>(() => model.SaveAsync(fixture.Context.Api));
+        await Assert.ThrowsAsync<LedgerRevisionConflictException>(() => model.SaveAsync(fixture.Context.Api));
         Assert.Equal(fixture.Requests[0].Body, fixture.Requests[^1].Body);
         Assert.Equal(requestCount + 1, fixture.Requests.Count);
         Assert.Equal(new[] { b, latestA }, model.Rows.ToArray());

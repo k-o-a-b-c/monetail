@@ -6,9 +6,6 @@ using Monetail.Windows.Client.Ledgers;
 
 namespace Monetail.Windows.Client.Transport;
 
-/// <summary>家計簿名を更新した対象の行版競合。</summary>
-public sealed class LedgerRenameConflictException() : DefiniteApiResponseException("家計簿が更新されています。");
-
 public sealed partial class MonetailApiClient
 {
     public Task<LedgerList> RenameLedgerAsync(LedgerInfo target, string name, CancellationToken token = default)

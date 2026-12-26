@@ -43,12 +43,11 @@ public sealed class LedgerChoiceState
             unverifiedTargets.Add(id);
     }
 
-    public void AcceptPermission(LedgerInfo verified, bool verifiedRow = true)
+    public void AcceptPermission(LedgerInfo verified)
     {
         if (List is not { } list || !list.Ledgers.Any(row => row.LedgerId == verified.LedgerId))
             return;
-        if (verifiedRow)
-            unverifiedTargets.Remove(verified.LedgerId);
+        unverifiedTargets.Remove(verified.LedgerId);
         List = list with { Ledgers = list.Ledgers.Select(row => row.LedgerId == verified.LedgerId ? verified : row).ToArray() };
     }
 
