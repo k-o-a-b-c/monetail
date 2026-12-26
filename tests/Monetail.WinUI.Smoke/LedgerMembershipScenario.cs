@@ -23,6 +23,7 @@ public partial class App
             using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true, ChoiceCount = 2 };
             fixture.AllowOtherRename();
             var server = new ParticipantsServer(fixture.AccountId);
+            var originalPersonId = server.OwnPersonId;
             fixture.PeopleHandler = server.PeopleAsync;
             fixture.ParticipantsHandler = server.HandleAsync;
             fixture.LedgerPermissions = row => row with { Role = server.Deny ? LedgerRole.Viewer : LedgerRole.Admin, MyPersonId = server.OwnPersonId };
@@ -39,7 +40,7 @@ public partial class App
             await Wait(() => ManagementFeature(root) is ParticipantsPage participants &&
                 participants.FindName("ParticipantsList") is ListView { Items.Count: 2 } && Equals(TransferRuntime("busy"), false));
             Check(model.Participants.Info is not null && context.Permissions is { CurrentRole: LedgerRole.Admin } permission &&
-                permission.MyPersonId == server.OwnPersonId && context.Api.CachedPeople(ledgerId) is not null,
+                permission.MyPersonId == originalPersonId && context.Api.CachedPeople(ledgerId) is not null,
                 source + "の検証前に管理者の参加者データ、本人対応、人物キャッシュを取得する");
             navigation.SelectedItem = Find<NavigationViewItem>(root, "LedgersNavigation");
             await Wait(() => settings.LedgerChoices?.Ledgers.Count == 2 && Equals(TransferRuntime("busy"), false));
@@ -128,7 +129,7 @@ public partial class App
             {
                 Check(choices.Order is { IsConflicted: true, HasOrderChanges: true } &&
                     !Find<Button>(order!, "SaveLedgerOrder").IsEnabled && order!.Model.Selected is not null &&
-                    context.Permissions is { CurrentRole: LedgerRole.Admin } retained && retained.MyPersonId == server.OwnPersonId &&
+                    context.Permissions is { CurrentRole: LedgerRole.Admin } retained && retained.MyPersonId == originalPersonId &&
                     model.Participants.Info is not null && context.Api.CachedPeople(ledgerId) is not null &&
                     fixture.Requests.Skip(before).SequenceEqual(new[] { "/ledgers/order" }),
                     "競合だけでは旧順序・選択・取得済み権限を保持し、再取得や保存を行わない");
