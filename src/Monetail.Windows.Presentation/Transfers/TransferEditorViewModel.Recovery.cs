@@ -130,6 +130,9 @@ public sealed partial class TransferEditorViewModel
             FinishMissingTransfer();
             return true;
         }
+        // 競合後の元行は既に否定された版。支払方法の対象権限は最新の詳細で判定する。
+        if (Editor.ReadOnlyReason == TransferReadOnlyReason.Conflict)
+            return !TransferEditorRules.CanCreate(permissions) && StopForPermissionLoss();
         if (currentMethods is null)
             return false;
         if (TransferEditorRules.CanCreate(permissions) && (!Editor.IsExisting ||

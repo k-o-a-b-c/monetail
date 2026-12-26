@@ -36,7 +36,7 @@ public sealed partial class TransferEditorViewModel
             var saved = await api.ReloadTransferAsync(context.LedgerId, id, pending.Token);
             if (!Current())
                 return TransferConflictReloadResult.Unchanged;
-            var (currentPeople, currentMethods) = await api.LoadTransferMastersAsync(context.LedgerId, pending.Token);
+            var (currentPeople, currentMethods) = await LoadEditorMastersAsync(api, context.LedgerId, saved, pending.Token);
             if (!Current() || Editor.ReadOnlyReason != TransferReadOnlyReason.Conflict)
                 return TransferConflictReloadResult.Unchanged;
             if (Permissions?.CurrentRole is null)
