@@ -86,12 +86,12 @@ public partial class App
             Check(fixture.Creations.Count == 0 && Find<TextBlock>(root, "LedgerNameError").Visibility == Visibility.Visible &&
                 !Find<InfoBar>(root, "ErrorNotice").IsOpen, "家計簿名の上限超過を入力欄直下へ表示しInfoBarを使わない");
             Find<TextBox>(root, "NewLedgerName").Text = "  家族の家計簿  ";
-            fixture.FailCreation = true;
+            fixture.OmitCreationLocation = true;
             await InvokeAsync(() => Find<Button>(root, "CreateLedgerButton"));
             await Wait(() => Find<InfoBar>(root, "ErrorNotice").IsOpen && fixture.Creations.Count == 1);
             Check(Visible(root, "LedgerCreatePage") && Find<TextBox>(root, "NewLedgerName").Text == "  家族の家計簿  ",
-                "作成の通信失敗でも名前と作成画面を保持");
-            fixture.FailCreation = false;
+                "Locationのない作成201でも結果未確認として名前と作成画面を保持");
+            fixture.OmitCreationLocation = false;
             var beforeReplay = fixture.Requests.Count;
             await InvokeAsync(() => Find<Button>(root, "CreateLedgerButton"));
             await Wait(() => Visible(root, "LedgerChoicePage"));
@@ -368,10 +368,12 @@ public partial class App
         internal bool RejectMembershipAfterRemoval;
         internal bool ConnectionCancelled, RateLimitOpening, RejectSession, CannotOpenLedger, FailLedgerSwitch;
         internal HttpStatusCode? CreationFailure;
+        internal bool OmitCreationLocation;
         internal bool CreationStoreUnavailable;
         internal bool CompleteLogin, FailCreation, FailLogout, FailConnection, FailLedgerRead, HasPreviousLedger, FailBrowser, RejectAuthentication;
         internal int ChoiceCount, BrowserOpens;
         private Guid ledgerOrderRevision = Guid.NewGuid();
+        private readonly HashSet<string> completedCreations = [];
         internal bool OtherServerAuthenticated;
         internal bool IgnoreConnectionCancellation;
 
@@ -514,7 +516,8 @@ public partial class App
             }
             if (path == "/ledgers" && request.Method == HttpMethod.Post)
             {
-                Creations.Add(await WriteRequestCapture.ReadReplayBodyAsync(request, token));
+                var creation = await WriteRequestCapture.ReadReplayBodyAsync(request, token);
+                Creations.Add(creation);
                 if (CreationStoreUnavailable)
                     return new(HttpStatusCode.ServiceUnavailable)
                     {
@@ -527,9 +530,20 @@ public partial class App
                     return new(failure);
                 if (FailCreation)
                     return new(HttpStatusCode.ServiceUnavailable);
-                ChoiceCount = Math.Max(ChoiceCount, HasPreviousLedger ? 2 : 1);
-                ledgerOrderRevision = Guid.NewGuid();
-                return Json(new LedgerList(new[] { FirstLedger, second }.Take(ChoiceCount).ToArray(), ledgerOrderRevision));
+                var created = completedCreations.Add(creation);
+                if (created)
+                {
+                    ChoiceCount = Math.Max(ChoiceCount, HasPreviousLedger ? 2 : 1);
+                    ledgerOrderRevision = Guid.NewGuid();
+                }
+                var response = Json(new LedgerList(new[] { FirstLedger, second }.Take(ChoiceCount).ToArray(), ledgerOrderRevision));
+                if (created)
+                {
+                    response.StatusCode = HttpStatusCode.Created;
+                    if (!OmitCreationLocation)
+                        response.Headers.Location = new($"/ledgers/{(HasPreviousLedger ? second : FirstLedger).LedgerId:D}", UriKind.Relative);
+                }
+                return response;
             }
             if (path == $"/ledgers/{second.LedgerId:D}/open") return FailLedgerSwitch ? new(HttpStatusCode.ServiceUnavailable) : Json(second);
             if (path == $"/ledgers/{second.LedgerId:D}" && request.Method == HttpMethod.Get) return Json(second);

@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Monetail.Windows.Client.Tests;
 
-public sealed class LedgerClientTests
+public sealed partial class LedgerClientTests
 {
     private static readonly LedgerInfo First = new(Guid.NewGuid(), "同じ家計簿名", LedgerRole.Viewer, Guid.NewGuid(), null);
     private static readonly LedgerInfo Second = new(Guid.NewGuid(), "同じ家計簿名", LedgerRole.Editor, Guid.NewGuid(), null);

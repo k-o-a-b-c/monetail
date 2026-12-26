@@ -37,7 +37,7 @@ public sealed partial class MonetailApiClient
     public Task<LedgerList> ListLedgersAsync(CancellationToken token = default) =>
         Session.ExecuteAuthenticatedAsync(async (accessToken, cancellation) =>
         {
-            var bytes = await SendResponseAsync(HttpMethod.Get, "ledgers", accessToken, cancellation, ReadBoundedAsync, acceptsNotFound: false,
+            var bytes = await SendAsync(HttpMethod.Get, "ledgers", accessToken, cancellation, acceptsNotFound: false, acceptsZstd: true,
                 successStatus: HttpStatusCode.OK);
             return ReadLedgerList(bytes);
         }, token);
@@ -52,17 +52,34 @@ public sealed partial class MonetailApiClient
     public Task<LedgerList> CreateLedgerAsync(LedgerCreationDraft draft, bool replay = false, CancellationToken token = default) =>
         Session.ExecuteAuthenticatedAsync(async (accessToken, cancellation) =>
         {
-            var bytes = await SendResponseAsync(HttpMethod.Post, "ledgers", accessToken, cancellation, ReadBoundedAsync,
+            Guid? createdId = null;
+            var bytes = await SendAsync(HttpMethod.Post, "ledgers", accessToken, cancellation,
                 JsonContent.Create(new { name = draft.Name }),
                 validateSuccess: response =>
                 {
-                    if (response.StatusCode is not (HttpStatusCode.Created or HttpStatusCode.OK))
+                    if (response.StatusCode == HttpStatusCode.Created)
+                        createdId = ReadCreatedLedgerId(response);
+                    else if (response.StatusCode != HttpStatusCode.OK)
                         throw new ApiConnectionException();
                 },
                 idempotencyKey: draft.RequestId,
-                acceptsNotFound: replay);
-            return ReadLedgerList(bytes);
+                acceptsNotFound: replay,
+                acceptsZstd: true);
+            var list = ReadLedgerList(bytes);
+            if (list.Ledgers.Count == 0 || createdId is Guid id && !list.Ledgers.Any(row => row.LedgerId == id))
+                throw new ApiConnectionException();
+            return list;
         }, token);
+
+    private Guid ReadCreatedLedgerId(HttpResponseMessage response)
+    {
+        const string prefix = "/ledgers/";
+        var path = ReadCreatedResourcePath(response);
+        if (!path.StartsWith(prefix, StringComparison.Ordinal) || path.Length != prefix.Length + 36 ||
+            !Guid.TryParseExact(path.AsSpan(prefix.Length), "D", out var id) || id == Guid.Empty)
+            throw new ApiConnectionException();
+        return id;
+    }
 
     private static LedgerList ReadLedgerList(byte[] bytes)
     {
