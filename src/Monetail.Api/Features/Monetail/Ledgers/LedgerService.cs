@@ -133,6 +133,37 @@ public sealed class LedgerService(ApiDbContext context, TimeProvider time, ILogg
         return response;
     }
 
+    // 入力解析前の基本認可と書込トランザクション内の認可に共用する。
+    internal async Task<LedgerResponse> RequireAdminAsync(Guid ledgerId, CurrentSession current, CancellationToken token)
+    {
+        var row = await VisibleLedgers(current, ledgerId).SingleOrDefaultAsync(token)
+            ?? throw new LedgerApiFault(404, "not_found", "対象が見つからないか、この家計簿に参加していません。");
+        if (row.Role != nameof(LedgerRole.Admin))
+            throw new LedgerApiFault(403, "forbidden", "この操作を行う権限がありません。");
+        return row;
+    }
+
+    /// <summary>現在の管理権限・対象行版を確認し、家計簿名だけを原子的に更新する。</summary>
+    public async Task<LedgerListResponse> RenameAsync(Guid ledgerId, Guid revision, string? name, CurrentSession current, CancellationToken token)
+    {
+        await using var transaction = await context.Database.BeginTransactionAsync(token);
+        var latest = await RequireAdminAsync(ledgerId, current, token);
+        if (latest.Revision != revision)
+            throw new LedgerApiFault(409, "revision_conflict", "ほかの操作で家計簿が変更されています。", latest: latest);
+
+        if (name is not null && name != latest.Name)
+        {
+            var ledger = await context.Set<Ledger>().SingleAsync(row => row.Id == ledgerId, token);
+            ledger.Name = name;
+            ledger.Revision = Guid.NewGuid();
+            await context.SaveChangesAsync(token);
+        }
+
+        var response = await RequireListAsync(current.AuthUserId, token);
+        await transaction.CommitAsync(token);
+        return response;
+    }
+
     private async Task<LedgerListResponse> RequireListAsync(string accountId, CancellationToken token) =>
         await ReadListAsync(accountId, token)
         ?? throw new InvalidOperationException("家計簿一覧の順序版が保存されていません。");

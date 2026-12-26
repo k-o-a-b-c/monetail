@@ -69,6 +69,37 @@ public class LedgerRateLimitTests
     }
 
     [Fact]
+    public async Task RenameUsesSharedWriteLimitWithoutConsumingReadsOrAnotherAccount()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var client = await LoginAsync(app);
+        using var created = await CreateAsync(client, "A");
+        var ledger = await created.ReadCreatedLedgerAsync();
+        var path = $"/ledgers/{ledger.LedgerId:D}";
+        using var rename = await client.PatchAsJsonAsync(path, new { revision = ledger.Revision, name = "B" });
+        Assert.Equal(HttpStatusCode.OK, rename.StatusCode);
+        var updated = Assert.Single((await rename.Content.ReadFromJsonAsync<LedgerListResponse>())!.Ledgers);
+        var before = app.Database.Snapshot();
+        for (var index = 0; index < 18; index++)
+        {
+            using var invalid = await CreateAsync(client, " ");
+            Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        }
+        using var blocked = await client.PatchAsJsonAsync(path, new { revision = updated.Revision, name = "C" });
+        Assert.Equal(HttpStatusCode.TooManyRequests, blocked.StatusCode);
+        Assert.InRange(blocked.Headers.RetryAfter!.Delta!.Value.TotalSeconds, 0, 60);
+        Assert.Empty(await blocked.Content.ReadAsByteArrayAsync());
+        Assert.Equal(before, app.Database.Snapshot());
+        using var read = await client.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+        using var other = await LoginAsync(app, account: await app.AddAccountAsync());
+        using var otherCreated = await CreateAsync(other, "別");
+        var otherLedger = await otherCreated.ReadCreatedLedgerAsync();
+        using var allowed = await other.PatchAsJsonAsync($"/ledgers/{otherLedger.LedgerId:D}", new { revision = otherLedger.Revision, name = "別名" });
+        Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
+    }
+
+    [Fact]
     public async Task ReadsAndOpensShare120AcrossRoutesSessionsAndIpsAndRejectRevokedSessions()
     {
         await using var app = await LoginTestApp.CreateAsync();
