@@ -232,7 +232,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     private Task DeleteAsync() => OpenAsync(Selected!.Person, true);
     private async Task OpenAsync(PersonInfo? person, bool deletion)
     {
-        if (person is not null && conflicts.NeedsFreshList)
+        if (person is not null && conflicts.NeedsFreshRow(person.PersonId))
         {
             if (!await conflicts.RefreshListAsync(Context, LoadListAsync) || !InitializeFromList(person, deletion))
                 return;
@@ -362,7 +362,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     private void HandleFailure(PeopleRequestException error)
     {
         if (error.Code == "revision_conflict" && error.LatestPerson is not null && Editing is not null)
-            conflicts.Reject();
+            conflicts.RejectRow(Editing.PersonId);
         else
         {
             ApplyFailure(error);
@@ -446,7 +446,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     [RelayCommand(CanExecute = nameof(CanOrder))]
     private async Task OrderAsync()
     {
-        if (conflicts.NeedsFreshList && (!await conflicts.RefreshListAsync(Context, LoadListAsync) || !CanOrder()))
+        if (conflicts.NeedsFreshOrder() && (!await conflicts.RefreshListAsync(Context, LoadListAsync) || !CanOrder()))
             return;
         StartOrder();
     }
@@ -515,7 +515,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
                 }
                 if (error.Code == "revision_conflict" && error.LatestOrder is not null)
                 {
-                    conflicts.Reject();
+                    conflicts.RejectOrder();
                     OrderNoticeInformational = true;
                     OrderNotice = MasterRevisionConflicts.Notice;
                 }

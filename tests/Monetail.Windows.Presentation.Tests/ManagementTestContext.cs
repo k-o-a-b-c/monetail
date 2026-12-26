@@ -88,6 +88,10 @@ internal sealed class ManagementTestContext : IDisposable
         Context.IsBusy = true;
         try { await action(); }
         catch (ApiConnectionException) { failed?.Invoke("接続できませんでした。"); }
+        catch (CategoryRequestException error) when (error.StatusCode == HttpStatusCode.ServiceUnavailable)
+        {
+            failed?.Invoke("サーバーが一時的に利用できません。");
+        }
         finally { Context.IsBusy = false; }
     }
     internal static HttpResponseMessage RevisionProblem(object latest) => new(HttpStatusCode.Conflict)

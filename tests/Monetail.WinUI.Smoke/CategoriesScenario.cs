@@ -75,6 +75,13 @@ public partial class App
             "競合後に権限を失った科目編集は、権限が戻っても再読込・保存を再開せず元の入力を保持");
         await InvokeAsync(() => CategoryFooter(root, false));
         await Wait(() => CategoryEditorClosed(root));
+        var other = server.Rows[1];
+        SelectCategoryRow(root, other.CategoryId);
+        await OpenCategoryDialog(root, "EditCategoryButton");
+        Check(Find<TextBox>(root, "CategoryName").Text == other.Name && CategoryDialogFor(root).IsPrimaryButtonEnabled &&
+            server.Reads == 1, "別の科目の編集は競合した行の再取得を待たずに開始できる");
+        await InvokeAsync(() => CategoryFooter(root, false));
+        await Wait(() => CategoryEditorClosed(root));
         SelectCategoryRow(root, id);
         await OpenCategoryDialog(root, "EditCategoryButton");
         Check(Find<TextBox>(root, "CategoryName").Text == "最新名" && CategoryDialogFor(root).IsPrimaryButtonEnabled &&

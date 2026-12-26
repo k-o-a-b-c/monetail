@@ -265,7 +265,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     private Task DeleteAsync() => OpenAsync(Selected!.Payment, true);
     private async Task OpenAsync(PaymentMethodInfo? person, bool deletion)
     {
-        if (person is not null && conflicts.NeedsFreshList)
+        if (person is not null && conflicts.NeedsFreshRow(person.PaymentMethodId))
         {
             if (!await conflicts.RefreshListAsync(Context, LoadListAsync) || !InitializeFromList(person, deletion))
                 return;
@@ -396,7 +396,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     private void HandleFailure(PaymentMethodRequestException error)
     {
         if (error.Code == "revision_conflict" && error.LatestPaymentMethod is not null && Editing is not null)
-            conflicts.Reject();
+            conflicts.RejectRow(Editing.PaymentMethodId);
         else
         {
             ApplyFailure(error);
@@ -487,7 +487,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanOrder))]
     private async Task OrderAsync(Guid owner)
     {
-        if (conflicts.NeedsFreshList && (!await conflicts.RefreshListAsync(Context, LoadListAsync) || !CanOrder(owner)))
+        if (conflicts.NeedsFreshOrder(owner) && (!await conflicts.RefreshListAsync(Context, LoadListAsync) || !CanOrder(owner)))
             return;
         StartOrder(owner);
     }
@@ -557,7 +557,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
                 }
                 if (error.Code == "revision_conflict" && error.LatestOrder is not null)
                 {
-                    conflicts.Reject();
+                    conflicts.RejectOrder(OrderOwner);
                     OrderNoticeInformational = true;
                     OrderNotice = MasterRevisionConflicts.Notice;
                 }

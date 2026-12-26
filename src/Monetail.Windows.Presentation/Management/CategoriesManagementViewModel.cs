@@ -225,7 +225,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     private Task DeleteAsync() => OpenAsync(Selected!.Category, true);
     private async Task OpenAsync(CategoryInfo? person, bool deletion)
     {
-        if (person is not null && conflicts.NeedsFreshList)
+        if (person is not null && conflicts.NeedsFreshRow(person.CategoryId))
         {
             if (!await conflicts.RefreshListAsync(Context, LoadListAsync) || !InitializeFromList(person, deletion))
                 return;
@@ -361,7 +361,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     private void HandleFailure(CategoryRequestException error)
     {
         if (error.Code == "revision_conflict" && error.LatestCategory is not null && Editing is not null)
-            conflicts.Reject();
+            conflicts.RejectRow(Editing.CategoryId);
         else
         {
             ApplyFailure(error);
@@ -445,7 +445,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     [RelayCommand(CanExecute = nameof(CanOrder))]
     private async Task OrderAsync()
     {
-        if (conflicts.NeedsFreshList && (!await conflicts.RefreshListAsync(Context, LoadListAsync) || !CanOrder()))
+        if (conflicts.NeedsFreshOrder() && (!await conflicts.RefreshListAsync(Context, LoadListAsync) || !CanOrder()))
             return;
         StartOrder();
     }
@@ -514,7 +514,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
                 }
                 if (error.Code == "revision_conflict" && error.LatestOrder is not null)
                 {
-                    conflicts.Reject();
+                    conflicts.RejectOrder();
                     OrderNoticeInformational = true;
                     OrderNotice = MasterRevisionConflicts.Notice;
                 }
