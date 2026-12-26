@@ -148,7 +148,50 @@ public partial class App
                     "再取得は所属一覧だけを読み直し、降格した行の改名を再開しない");
             }
         }
+        await CheckRenamePermissionAfterAdditionCancelAsync();
         await CheckRenameIdentityChangeAsync();
+    }
+
+    private async Task CheckRenamePermissionAfterAdditionCancelAsync()
+    {
+        using var fixture = new SyntheticConnection(saved: true) { ChoiceCount = 2 };
+        fixture.AllowOtherRename();
+        var root = await OpenSyntheticWindow(fixture);
+        await StartSyntheticAsync();
+        var page = Find<LedgerChoiceView>(root, "LedgerChoicePage");
+        var list = Find<ListView>(page, "LedgerChoices");
+        list.SelectedIndex = 0;
+        await InvokeAsync(() => Find<Button>(page, "EditLedgerButton"));
+        var dialog = await RenameReadyAsync();
+        fixture.LedgerPermissions = row => row with { Role = LedgerRole.Viewer };
+        fixture.LedgerPermissionFailure = HttpStatusCode.ServiceUnavailable;
+        Find<TextBox>(dialog, "RenameText").Text = "権限未確認";
+        await InvokeAsync(() => LedgerSwitchFooter(dialog, true));
+        await Wait(() => dialog.Model.NeedsPermissionCheck && Equals(TransferRuntime("busy"), false));
+        await InvokeAsync(() => LedgerSwitchFooter(dialog, false));
+        await Wait(() => TransferRuntime("renameDialog") is null);
+        var beforeCancel = fixture.Requests.Count;
+        await StartLedgerAdditionFromListAsync(root);
+        await InvokeAsync(() => Find<Button>(root, "CancelLedgerCreation"));
+        await Wait(() => Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
+        page = Find<LedgerChoiceView>(root, "LedgerChoicePage");
+        list = Find<ListView>(page, "LedgerChoices");
+        Check(list.Items.Count == 2 && fixture.Requests.Count == beforeCancel,
+            "改名権限確認失敗後の追加・キャンセルは旧一覧を保持し通信しない");
+        list.SelectedIndex = 0;
+        Check(!Find<Button>(page, "EditLedgerButton").IsEnabled,
+            "一覧を再生成しても未確認の対象家計簿を改名できない");
+        list.SelectedIndex = 1;
+        Check(Find<Button>(page, "EditLedgerButton").IsEnabled,
+            "確認済みの別家計簿の改名まで停止しない");
+        fixture.LedgerPermissionFailure = null;
+        fixture.LedgerPermissions = row => row with { Role = LedgerRole.Admin };
+        await InvokeAsync(() => Find<Button>(page, "RefreshLedgerListButton"));
+        await Wait(() => list.SelectedIndex == -1 && Equals(TransferRuntime("busy"), false));
+        list.SelectedIndex = 0;
+        Check(Find<Button>(page, "EditLedgerButton").IsEnabled &&
+            fixture.Requests.Skip(beforeCancel).SequenceEqual(new[] { "/ledgers" }),
+            "明示再取得でAdmin権限を確認した後だけ対象家計簿の改名を再開する");
     }
 
     private async Task CheckRenameIdentityChangeAsync()
