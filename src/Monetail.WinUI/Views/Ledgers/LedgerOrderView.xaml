@@ -14,6 +14,7 @@
             <Button x:Name="MoveLedgerUp" Content="上へ" Command="{Binding MoveUpCommand}" AutomationProperties.AutomationId="MoveLedgerUp"/>
             <Button x:Name="MoveLedgerDown" Content="下へ" Command="{Binding MoveDownCommand}" AutomationProperties.AutomationId="MoveLedgerDown"/>
             <Button x:Name="SaveLedgerOrder" Content="{Binding SaveLabel}" IsEnabled="{Binding CanSave}" Click="Save" AutomationProperties.AutomationId="SaveLedgerOrder"/>
+            <Button x:Name="RetryLedgerOrderMembership" Visibility="Collapsed" Content="一覧取得を再試行" Click="Refresh" AutomationProperties.AutomationId="RetryLedgerOrderMembership"/>
             <Button x:Name="CancelLedgerOrder" Content="キャンセル" Click="Cancel" AutomationProperties.AutomationId="CancelLedgerOrder"/>
             <Button x:Name="LogoutFromOrder" Content="ログアウト" Click="Logout" AutomationProperties.AutomationId="LogoutFromOrder"/>
         </StackPanel>

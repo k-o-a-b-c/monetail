@@ -21,6 +21,7 @@ public sealed class LedgerChoiceStateTests
         Assert.False(state.CanRename(first));
         Assert.False(state.ShowRetry);
         state.FailRefresh();
+        Assert.True(state.NeedsListRetry);
         Assert.Same(old, state.List);
         Assert.True(state.ShowRetry);
 
@@ -47,6 +48,8 @@ public sealed class LedgerChoiceStateTests
         var list = new LedgerList([first, second], Guid.NewGuid());
         state.AcceptList(list);
         state.MarkPermissionUnknown(first.LedgerId);
+        Assert.False(state.NeedsListRetry);
+        Assert.True(state.ShowRetry);
         Assert.False(state.CanRename(first));
         Assert.True(state.CanRename(second));
         Assert.True(state.CanStartOrder);

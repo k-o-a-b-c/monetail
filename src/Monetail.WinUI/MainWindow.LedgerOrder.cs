@@ -75,8 +75,8 @@ public sealed partial class MainWindow
     private void BeginLedgerOrder(object? sender, EventArgs args)
     {
         if (!closed && !busy && authentication is null && sender is LedgerChoiceView { Order: null } page &&
-            ReferenceEquals(page, OrderChoices) && memberships.CanStartOrder && memberships.List is { } list)
-            page.ShowOrder(new LedgerOrderViewModel(list), currentLedger is null);
+            ReferenceEquals(page, OrderChoices) && memberships.CanStartOrder)
+            page.ShowOrder(new LedgerOrderViewModel(memberships), currentLedger is null);
     }
 
     private async void SaveLedgerOrder(object? sender, EventArgs args)

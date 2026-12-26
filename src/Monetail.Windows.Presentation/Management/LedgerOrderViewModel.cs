@@ -11,12 +11,16 @@ namespace Monetail.Windows.Presentation.Management;
 public sealed partial class LedgerOrderViewModel : ObservableObject
 {
     private const string UnknownMessage = "保存結果を確認できませんでした。同じ並び順で再試行できます。";
+    private readonly LedgerChoiceState memberships;
     private LedgerList original;
     private Guid[]? pendingIds;
     private bool capacityExceeded;
 
-    public LedgerOrderViewModel(LedgerList initial)
+    public LedgerOrderViewModel(LedgerChoiceState memberships)
     {
+        if (!memberships.CanStartOrder || memberships.List is not { } initial)
+            throw new InvalidOperationException("並び順を変更するには所属一覧を確認してください。");
+        this.memberships = memberships;
         Baseline = original = initial;
         Rows = new(initial.Ledgers);
     }
@@ -41,13 +45,20 @@ public sealed partial class LedgerOrderViewModel : ObservableObject
     public partial string? Notice { get; private set; }
 
     public bool HasNotice => Notice is not null;
-    public bool CanSave => !IsSaving && !capacityExceeded;
+    public bool CanSave => memberships.CanStartOrder && !IsSaving && !capacityExceeded;
     public string SaveLabel => IsResultUnknown ? "再試行" : "保存";
     public bool HasOrderChanges => !Rows.Select(row => row.LedgerId).SequenceEqual(original.Ledgers.Select(row => row.LedgerId));
 
     partial void OnSelectedChanged(LedgerInfo? value) => NotifyMove();
     partial void OnIsSavingChanged(bool value) => NotifyMove();
     partial void OnIsResultUnknownChanged(bool value) => NotifyMove();
+
+    // ヘッダー等で取得状態が変化した時、未保存順や結果不明の要求を変えず操作可否だけを再表示する。
+    public void RefreshAvailability()
+    {
+        OnPropertyChanged(nameof(CanSave));
+        NotifyMove();
+    }
 
     private void NotifyMove()
     {

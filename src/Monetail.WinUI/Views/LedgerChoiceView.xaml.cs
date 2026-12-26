@@ -30,6 +30,8 @@ public sealed partial class LedgerChoiceView : Page
         }
         else if (clearSelection)
             LedgerChoices.SelectedItem = null;
+        if (OrderHost.Content is LedgerOrderView editor)
+            editor.RefreshAvailability(showRetry: choices.NeedsListRetry);
         LedgerOrderButton.IsEnabled = choices.CanStartOrder;
         RefreshLedgerListButton.Content = choices.ShowRetry ? "再試行" : "一覧を更新";
         UpdateSelection();
@@ -55,6 +57,7 @@ public sealed partial class LedgerChoiceView : Page
     {
         var view = new LedgerOrderView(model, allowLogout);
         view.SaveRequested += (_, _) => SaveOrderRequested?.Invoke(this, EventArgs.Empty);
+        view.RefreshRequested += (_, _) => RefreshRequested?.Invoke(this, EventArgs.Empty);
         view.CancelRequested += (_, _) => CancelOrderRequested?.Invoke(this, EventArgs.Empty);
         view.LogoutRequested += (_, _) => LogoutRequested?.Invoke(this, EventArgs.Empty);
         OrderHost.Content = view;

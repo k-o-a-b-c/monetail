@@ -13,7 +13,8 @@ public sealed class LedgerChoiceState
 
     public LedgerList? List { get; private set; }
     public bool CanStartOrder => status == ListStatus.Verified;
-    public bool ShowRetry => status == ListStatus.Failed || unverifiedTargets.Count != 0;
+    public bool NeedsListRetry => status == ListStatus.Failed;
+    public bool ShowRetry => NeedsListRetry || unverifiedTargets.Count != 0;
 
     public bool CanRename(LedgerInfo row) => CanStartOrder && row.Role == LedgerRole.Admin &&
         !unverifiedTargets.Contains(row.LedgerId) && List!.Ledgers.Contains(row);

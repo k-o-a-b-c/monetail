@@ -505,6 +505,8 @@ public sealed partial class MainWindow
         var page = CurrentPage;
         var api = connection.Api;
         bool Current() => !closed && authentication is null && ReferenceEquals(page, CurrentPage) && ReferenceEquals(api, connection.Api);
+        memberships.BeginRefresh();
+        OrderChoices?.Render(memberships);
         await RunAsync(async () =>
         {
             var choices = await api.ListLedgersAsync(lifetime.Token);
