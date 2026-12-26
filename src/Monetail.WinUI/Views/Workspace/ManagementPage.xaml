@@ -15,6 +15,7 @@
                 <NavigationViewItem x:Name="CategoriesNavigation" IsEnabled="{x:Bind ViewModel.CategoriesEnabled, Mode=OneWay}" Tag="Categories" Content="科目管理" AutomationProperties.AutomationId="CategoriesNavigation"/>
                 <NavigationViewItem x:Name="PaymentsNavigation" Tag="Payments" Content="支払方法管理" AutomationProperties.AutomationId="PaymentsNavigation"/>
                 <NavigationViewItemHeader Content="家計簿管理"/>
+                <NavigationViewItem x:Name="LedgersNavigation" Tag="Ledgers" Content="家計簿一覧" Icon="Library" AutomationProperties.AutomationId="LedgersNavigation"/>
                 <NavigationViewItem x:Name="ParticipantsNavigation" Visibility="{x:Bind Show(ViewModel.ParticipantsVisible), Mode=OneWay}" Tag="Participants" Content="参加者管理" Icon="People" AutomationProperties.AutomationId="ParticipantsNavigation"/>
                 <NavigationViewItemHeader Content="アプリ設定"/>
                 <NavigationViewItem x:Name="ConnectionNavigation" Tag="Connection" Content="接続先の設定" AutomationProperties.AutomationId="ConnectionNavigation"/>

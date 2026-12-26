@@ -75,18 +75,15 @@ public sealed partial class MainWindow
             case WorkspaceScreen.ManagementPage:
                 EnsureManagement();
                 WorkspaceHost.Navigate(typeof(ManagementPage), management);
-                ((ManagementPage)WorkspaceHost.Content).ReturnRequested += ReturnFromManagement;
+                var settings = (ManagementPage)WorkspaceHost.Content;
+                settings.ReturnRequested += ReturnFromManagement;
+                settings.LoadLedgerChoices = LoadManagementLedgerListAsync;
+                settings.ConfirmLedgerOrderLeave = () => ConfirmOrderLeaveAsync();
                 break;
             case WorkspaceScreen.LedgerChoicePage:
                 WorkspaceHost.Navigate(typeof(LedgerChoiceView));
                 var choices = (LedgerChoiceView)WorkspaceHost.Content;
-                choices.Ledgers = ledgerList?.Ledgers ?? [];
-                choices.HasOpenLedger = currentLedger is not null;
-                choices.OpenRequested += OpenSelectedLedger;
-                choices.AddRequested += AddFromLedgerList;
-                choices.RefreshRequested += RefreshLedgerList;
-                choices.LogoutRequested += LogoutFromLedgerList;
-                choices.ReturnRequested += ReturnFromLedgerList;
+                BindLedgerChoices(choices, managementList: false);
                 break;
         }
     }
@@ -113,6 +110,9 @@ public sealed partial class MainWindow
             choices.RefreshRequested -= RefreshLedgerList;
             choices.LogoutRequested -= LogoutFromLedgerList;
             choices.ReturnRequested -= ReturnFromLedgerList;
+            choices.OrderRequested -= BeginLedgerOrder;
+            choices.SaveOrderRequested -= SaveLedgerOrder;
+            choices.CancelOrderRequested -= CancelLedgerOrder;
         }
         ReceiptPage?.Release();
         TransferPage?.Release();
@@ -122,7 +122,7 @@ public sealed partial class MainWindow
     private void HideWorkspace()
     {
         SuspendRecordReads();
-        if ((!RecordEditorActive || !EditorAwaitingLogin) && management?.Context.IsSuspended != true)
+        if ((!RecordEditorActive || !EditorAwaitingLogin) && management?.Context.IsSuspended != true && orderOwner is null)
             ReleaseWorkspace();
         WorkspaceHost.Visibility = WorkspaceHeader.Visibility = Visibility.Collapsed;
     }

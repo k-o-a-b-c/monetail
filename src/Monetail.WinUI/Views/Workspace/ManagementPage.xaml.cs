@@ -11,10 +11,17 @@ public sealed partial class ManagementPage : Page
     public ManagementViewModel ViewModel { get; private set; } = null!;
     public bool HasDialog => Feature?.HasDialog == true;
     public bool CanRestoreAuthentication => Feature?.CanRestoreAuthentication == true;
-    public bool RequiresLeaveConfirmation => Feature is ParticipantsPage { RequiresLeaveConfirmation: true };
+    public LedgerChoiceView? LedgerChoices => DetailsHost.Content as LedgerChoiceView;
+    public Func<LedgerChoiceView, Task>? LoadLedgerChoices { get; set; }
+    public Func<Task<bool>>? ConfirmLedgerOrderLeave { get; set; }
+    public bool RequiresLeaveConfirmation => LedgerChoices?.Order is { HasOrderChanges: true } or { IsResultUnknown: true } || Feature is ParticipantsPage { RequiresLeaveConfirmation: true };
 
-    public Task<bool> ConfirmLeaveAsync() => Feature is ParticipantsPage participants
-        ? participants.ConfirmLeaveAsync() : Task.FromResult(true);
+    public Task<bool> ConfirmLeaveAsync()
+    {
+        if (LedgerChoices?.Order is not null && ConfirmLedgerOrderLeave is not null)
+            return ConfirmLedgerOrderLeave();
+        return Feature is ParticipantsPage participants ? participants.ConfirmLeaveAsync() : Task.FromResult(true);
+    }
 
     public event EventHandler? ReturnRequested;
     public bool ShouldReturnAfterRecovery => Feature is ParticipantsPage { CanStay: false, HasDialog: false };
@@ -53,6 +60,11 @@ public sealed partial class ManagementPage : Page
         RenderSelection();
         switch (section)
         {
+            case ManagementSection.Ledgers:
+                DetailsHost.Navigate(typeof(LedgerChoiceView));
+                if (LedgerChoices is { } choices && LoadLedgerChoices is not null)
+                    await LoadLedgerChoices(choices);
+                break;
             case ManagementSection.People:
                 DetailsHost.Navigate(typeof(PeoplePage), ViewModel.People);
                 break;
@@ -80,6 +92,15 @@ public sealed partial class ManagementPage : Page
             feature.ReturnRequested += ReturnFromFeature;
             await feature.LoadAsync();
         }
+    }
+
+    public LedgerChoiceView ShowLedgerChoices()
+    {
+        ReleaseDetails();
+        ViewModel.SelectedSection = ManagementSection.Ledgers;
+        RenderSelection();
+        DetailsHost.Navigate(typeof(LedgerChoiceView));
+        return LedgerChoices!;
     }
 
     private void ModelChanged(object? sender, PropertyChangedEventArgs args)
@@ -184,6 +205,8 @@ public sealed partial class ManagementPage : Page
 
         ReleaseDetails();
         ReturnRequested = null;
+        LoadLedgerChoices = null;
+        ConfirmLedgerOrderLeave = null;
         Bindings.StopTracking();
     }
 

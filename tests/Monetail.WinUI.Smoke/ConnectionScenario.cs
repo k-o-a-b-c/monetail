@@ -27,6 +27,7 @@ public partial class App
         await CheckStartupSelection();
         await CheckFailurePageLifecycle();
         await CheckStartupBoundaries();
+        await CheckAccountLedgerOrder();
         using (var fixture = new SyntheticConnection())
         {
             var root = await OpenSyntheticWindow(fixture, (_, initial) =>
@@ -378,6 +379,9 @@ public partial class App
         internal HttpStatusCode? CreationFailure;
         internal bool OmitCreationLocation;
         internal bool WrongLedgerListMedia;
+        internal List<string> OrderWrites { get; } = [];
+        internal bool LoseOrderReply;
+        private Guid[]? savedOrder;
         internal bool CreationStoreUnavailable;
         internal bool CompleteLogin, FailCreation, FailLogout, FailConnection, FailLedgerRead, HasPreviousLedger, FailBrowser, RejectAuthentication;
         internal int ChoiceCount, BrowserOpens;
@@ -523,6 +527,28 @@ public partial class App
                 }
                 return LedgerListResponse();
             }
+            if (path == "/ledgers/order" && request.Method == HttpMethod.Put)
+            {
+                if (request.Headers.Contains("Idempotency-Key"))
+                    throw new InvalidOperationException("順序保存に要求IDを付けないこと");
+                var body = await request.Content!.ReadAsStringAsync(token);
+                OrderWrites.Add(body);
+                using var json = JsonDocument.Parse(body);
+                if (json.RootElement.GetProperty("revision").GetGuid() != ledgerOrderRevision)
+                    return RevisionProblem(CurrentLedgerList());
+                var ids = json.RootElement.GetProperty("ledgerIds").EnumerateArray().Select(id => id.GetGuid()).ToArray();
+                if (!ids.SequenceEqual(CurrentLedgerList().Ledgers.Select(row => row.LedgerId)))
+                {
+                    savedOrder = ids;
+                    ledgerOrderRevision = Guid.NewGuid();
+                }
+                if (LoseOrderReply)
+                {
+                    LoseOrderReply = false;
+                    throw new HttpRequestException("結果未確認");
+                }
+                return LedgerListResponse();
+            }
             if (path == "/ledgers" && request.Method == HttpMethod.Post)
             {
                 var creation = await WriteRequestCapture.ReadReplayBodyAsync(request, token);
@@ -589,9 +615,17 @@ public partial class App
             throw new InvalidOperationException("想定しない合成API要求: " + path);
         }
 
+        private LedgerList CurrentLedgerList()
+        {
+            var rows = new[] { FirstLedger, second }.Take(ChoiceCount).ToArray();
+            if (savedOrder is not null)
+                rows = rows.OrderBy(row => Array.IndexOf(savedOrder, row.LedgerId)).ToArray();
+            return new(rows, ledgerOrderRevision);
+        }
+
         private HttpResponseMessage LedgerListResponse()
         {
-            var response = Json(new LedgerList(new[] { FirstLedger, second }.Take(ChoiceCount).ToArray(), ledgerOrderRevision));
+            var response = Json(CurrentLedgerList());
             if (WrongLedgerListMedia)
                 response.Content.Headers.ContentType = new("text/html");
             return response;

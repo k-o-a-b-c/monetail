@@ -17,6 +17,12 @@ public sealed class LedgerRequestException(HttpStatusCode statusCode) : Definite
     public HttpStatusCode StatusCode { get; } = statusCode;
 }
 
+/// <summary>本人の家計簿順序版が古い場合の最新全件を表す。</summary>
+public sealed class LedgerOrderConflictException(LedgerList latest) : DefiniteApiResponseException("家計簿の並び順が更新されています。")
+{
+    public LedgerList Latest { get; } = latest;
+}
+
 public sealed partial class MonetailApiClient
 {
     private static readonly JsonDocumentOptions LedgerJson = new() { AllowDuplicateProperties = false };
@@ -41,6 +47,45 @@ public sealed partial class MonetailApiClient
                 successStatus: HttpStatusCode.OK, validateSuccess: response => RequireJsonContent(response.Content));
             return ReadLedgerList(bytes);
         }, token);
+
+    public Task<LedgerList> SaveLedgerOrderAsync(Guid revision, IReadOnlyList<Guid> ledgerIds, CancellationToken token = default)
+    {
+        var ids = ledgerIds.ToArray();
+        var payload = JsonSerializer.SerializeToUtf8Bytes(new { revision, ledgerIds = ids });
+        if (payload.Length > 65_536)
+            throw new LedgerRequestException(HttpStatusCode.RequestEntityTooLarge);
+
+        return Session.ExecuteAuthenticatedAsync(async (access, ct) =>
+        {
+            using var body = new ByteArrayContent(payload);
+            body.Headers.ContentType = new("application/json") { CharSet = "utf-8" };
+            var bytes = await SendResponseAsync(HttpMethod.Put, "ledgers/order", access, ct, ReadBusinessResponseAsync, body,
+                successStatus: HttpStatusCode.OK, validateSuccess: response => RequireJsonContent(response.Content),
+                readFailure: (response, cancellation) => ReadLedgerOrderFailureAsync(response, revision, cancellation),
+                acceptsZstd: true);
+            var result = ReadLedgerList(bytes);
+            if (!ids.SequenceEqual(result.Ledgers.Select(row => row.LedgerId)))
+                throw new ApiConnectionException();
+            return result;
+        }, token);
+    }
+
+    private static async Task<Exception> ReadLedgerOrderFailureAsync(HttpResponseMessage response, Guid revision, CancellationToken token)
+    {
+        var bytes = await ReadBusinessResponseAsync(response.Content, token);
+        var status = response.StatusCode;
+        var problem = ReadBusinessProblem(status, bytes, response.Content.Headers, HttpMethod.Put, acceptsNotFound: false,
+            ledgerOrder: true, revisionConflict: latest =>
+            {
+                var list = ReadLedgerList(latest);
+                return list.OrderRevision != revision ? new LedgerOrderConflictException(list) : new ApiConnectionException();
+            });
+        if (problem?.Code is "invalid_input" or "store_unavailable" ||
+            problem is null && status is HttpStatusCode.Forbidden or HttpStatusCode.RequestEntityTooLarge or
+                HttpStatusCode.UnsupportedMediaType or HttpStatusCode.TooManyRequests)
+            return new LedgerRequestException(status);
+        return new ApiConnectionException();
+    }
 
     private async Task<LedgerInfo?> OpenLastLedgerAsync(string accessToken, CancellationToken token)
     {
@@ -89,19 +134,24 @@ public sealed partial class MonetailApiClient
             using var document = Parse(bytes, LedgerJson);
             var root = document.RootElement;
             ValidateStrings(root);
-            if (!root.TryGetProperty("ledgers", out var items) || items.ValueKind != JsonValueKind.Array)
-                throw new ApiConnectionException();
-            var revision = ReadUuidProperty(root, "orderRevision");
-            var ledgers = items.EnumerateArray().Select(ReadLedger).ToArray();
-            if (ledgers.Select(row => row.LedgerId).Distinct().Count() != ledgers.Length)
-                throw new ApiConnectionException();
-            return new(ledgers, revision);
+            return ReadLedgerList(root);
         }
         catch (InvalidOperationException)
         {
             // 遅延デコードで判明する不正なUTF-8・サロゲートも応答異常として扱う。
             throw new ApiConnectionException();
         }
+    }
+
+    private static LedgerList ReadLedgerList(JsonElement root)
+    {
+        if (!root.TryGetProperty("ledgers", out var items) || items.ValueKind != JsonValueKind.Array)
+            throw new ApiConnectionException();
+        var revision = ReadUuidProperty(root, "orderRevision");
+        var ledgers = items.EnumerateArray().Select(ReadLedger).ToArray();
+        if (ledgers.Select(row => row.LedgerId).Distinct().Count() != ledgers.Length)
+            throw new ApiConnectionException();
+        return new(ledgers, revision);
     }
 
     public Task<LedgerInfo> GetLedgerAsync(Guid ledgerId, CancellationToken token = default) =>

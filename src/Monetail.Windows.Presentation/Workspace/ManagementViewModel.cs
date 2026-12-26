@@ -13,6 +13,7 @@ public enum ManagementSection
     Categories,
     Payments,
     Participants,
+    Ledgers,
     Connection,
     Account,
     Logout

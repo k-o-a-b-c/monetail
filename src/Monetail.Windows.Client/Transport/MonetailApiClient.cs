@@ -231,13 +231,14 @@ public sealed partial class MonetailApiClient : IDisposable
     }
 
     private static (string Code, string? Field)? ReadBusinessProblem(HttpStatusCode status, byte[] bytes, HttpContentHeaders headers,
-        HttpMethod method, MasterResource? master = null, bool cursorSent = false, Func<string, bool>? acceptsMasterField = null, Func<JsonElement, Exception>? revisionConflict = null, bool acceptsInvitationState = false, bool acceptsNotFound = true, bool acceptsForbidden = false)
+        HttpMethod method, MasterResource? master = null, bool cursorSent = false, Func<string, bool>? acceptsMasterField = null, Func<JsonElement, Exception>? revisionConflict = null, bool acceptsInvitationState = false, bool acceptsNotFound = true, bool acceptsForbidden = false, bool ledgerOrder = false)
     {
         // 404は操作が許す正規の業務Problemだけを確定拒否として扱う。
         if (!acceptsNotFound && status == HttpStatusCode.NotFound)
             throw new ApiConnectionException();
         var notFoundProblem = status == HttpStatusCode.NotFound;
-        var boundary = status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests;
+        var boundary = status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests ||
+            ledgerOrder && status is HttpStatusCode.RequestEntityTooLarge or HttpStatusCode.UnsupportedMediaType;
         if (!boundary && status is not (HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity or HttpStatusCode.Conflict or HttpStatusCode.ServiceUnavailable))
             return null;
         var media = headers.ContentType?.MediaType;
@@ -246,7 +247,7 @@ public sealed partial class MonetailApiClient : IDisposable
             media?.EndsWith("+json", StringComparison.OrdinalIgnoreCase) == true);
         if (bytes.Length == 0)
         {
-            if (notFoundProblem || status == HttpStatusCode.Forbidden && requiresJson ||
+            if (notFoundProblem || (ledgerOrder || status == HttpStatusCode.Forbidden) && requiresJson ||
                 status is HttpStatusCode.ServiceUnavailable or HttpStatusCode.Conflict ||
                 status == HttpStatusCode.BadRequest && method != HttpMethod.Get)
                 throw new ApiConnectionException();
@@ -322,6 +323,10 @@ public sealed partial class MonetailApiClient : IDisposable
                 throw new ApiConnectionException();
             if (boundary && !notFoundProblem && !forbiddenProblem)
             {
+                // 並び順PUTの境界拒否には業務問題がない。別のProblemを確定した拒否にしない。
+                if (ledgerOrder && (isProblemMedia || root.TryGetProperty("type", out _) || root.TryGetProperty("status", out _) ||
+                    root.TryGetProperty("code", out _) || root.TryGetProperty("latest", out _) || root.TryGetProperty("errors", out _)))
+                    throw new ApiConnectionException();
                 // JSONと明示された境界応答では、未知項目のキーと文字列も検証する。
                 if (requiresJson)
                     ValidateStrings(root);
@@ -341,7 +346,7 @@ public sealed partial class MonetailApiClient : IDisposable
                     "period_conflict" => method == HttpMethod.Patch,
                     _ => false
                 };
-                if (master is null || !validOperation)
+                if (!validOperation || master is null && !(ledgerOrder && masterCode == "revision_conflict"))
                     throw new ApiConnectionException();
             }
             var code = status switch

@@ -1,6 +1,8 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Monetail.Windows.Client.Transport;
+using Monetail.Windows.Presentation.Management;
+using Monetail.WinUI.Views.Ledgers;
 
 namespace Monetail.WinUI.Views;
 
@@ -20,11 +22,49 @@ public sealed partial class LedgerChoiceView : Page
         }
     }
 
+    public LedgerOrderViewModel? Order => (OrderHost.Content as LedgerOrderView)?.Model;
+    public Guid? SelectedId => (LedgerChoices.SelectedItem as LedgerInfo)?.LedgerId;
+    public bool CanStartOrder { set => LedgerOrderButton.IsEnabled = value; }
+    public event EventHandler? OrderRequested;
+    public event EventHandler? SaveOrderRequested;
+    public event EventHandler? CancelOrderRequested;
     public event EventHandler<Guid>? OpenRequested;
+
+    private void BeginOrder(object sender, RoutedEventArgs args) => OrderRequested?.Invoke(this, EventArgs.Empty);
+
+    public void ShowOrder(LedgerOrderViewModel model, bool allowLogout)
+    {
+        var view = new LedgerOrderView(model, allowLogout);
+        view.SaveRequested += (_, _) => SaveOrderRequested?.Invoke(this, EventArgs.Empty);
+        view.CancelRequested += (_, _) => CancelOrderRequested?.Invoke(this, EventArgs.Empty);
+        view.LogoutRequested += (_, _) => LogoutRequested?.Invoke(this, EventArgs.Empty);
+        OrderHost.Content = view;
+        ListPanel.Visibility = Visibility.Collapsed;
+        OrderHost.Visibility = Visibility.Visible;
+    }
+
+    public void EndOrder(LedgerList list, Guid? selectedId = null)
+    {
+        OrderHost.Content = null;
+        OrderHost.Visibility = Visibility.Collapsed;
+        ListPanel.Visibility = Visibility.Visible;
+        Ledgers = list.Ledgers;
+        LedgerChoices.SelectedItem = list.Ledgers.FirstOrDefault(row => row.LedgerId == selectedId);
+    }
     public event EventHandler? AddRequested;
     public event EventHandler? RefreshRequested;
     public event EventHandler? LogoutRequested;
     public event EventHandler? ReturnRequested;
+
+    public bool IsManagementList
+    {
+        set
+        {
+            OpenLedgerButton.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+            if (value)
+                ReturnToLedgerButton.Visibility = Visibility.Collapsed;
+        }
+    }
 
     public bool HasOpenLedger
     {
