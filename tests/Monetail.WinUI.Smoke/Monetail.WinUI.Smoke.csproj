@@ -15,13 +15,14 @@
     <Page Include="../../src/Monetail.WinUI/Styles/*.xaml" Link="Styles/%(Filename)%(Extension)" />
     <Compile Include="../../src/Monetail.WinUI/MainWindow.Connection.cs" Link="MainWindow.Connection.cs" />
     <Compile Include="../../src/Monetail.WinUI/MainWindow.Ledgers.cs" Link="MainWindow.Ledgers.cs" />
+    <Compile Include="../../src/Monetail.WinUI/MainWindow.LedgerOrder.cs" Link="MainWindow.LedgerOrder.cs" />
     <Compile Include="../../src/Monetail.WinUI/MainWindow.Activation.cs" Link="MainWindow.Activation.cs" />
     <Compile Include="../../src/Monetail.WinUI/Authentication/*.cs" Link="Authentication/%(Filename)%(Extension)" />
     <Compile Include="../../src/Monetail.WinUI/Input/*.cs" Link="Input/%(Filename)%(Extension)" />
     <Page Include="../../src/Monetail.WinUI/Views/Authentication/LoginPage.xaml" Link="Views/Authentication/LoginPage.xaml" />
     <Compile Include="../../src/Monetail.WinUI/Views/Authentication/LoginPage.xaml.cs" Link="Views/Authentication/LoginPage.xaml.cs" />
-    <Page Include="../../src/Monetail.WinUI/Views/Ledgers/LedgerCreatePage.xaml" Link="Views/Ledgers/LedgerCreatePage.xaml" />
-    <Compile Include="../../src/Monetail.WinUI/Views/Ledgers/LedgerCreatePage.xaml.cs" Link="Views/Ledgers/LedgerCreatePage.xaml.cs" />
+    <Page Include="../../src/Monetail.WinUI/Views/Ledgers/*.xaml" Link="Views/Ledgers/%(Filename)%(Extension)" />
+    <Compile Include="../../src/Monetail.WinUI/Views/Ledgers/*.cs" Link="Views/Ledgers/%(Filename)%(Extension)" />
     <Page Include="../../src/Monetail.WinUI/Views/Connection/FailurePage.xaml" Link="Views/Connection/FailurePage.xaml" />
     <Compile Include="../../src/Monetail.WinUI/Views/Connection/FailurePage.xaml.cs" Link="Views/Connection/FailurePage.xaml.cs" />
     <Page Include="../../src/Monetail.WinUI/Views/Connection/ConnectionSettingsView.xaml" Link="Views/Connection/ConnectionSettingsView.xaml" />

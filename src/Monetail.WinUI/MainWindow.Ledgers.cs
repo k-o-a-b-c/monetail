@@ -54,6 +54,7 @@ public sealed partial class MainWindow
             {
                 ledgerList = choices;
                 view.Ledgers = choices.Ledgers;
+                view.CanStartOrder = true;
             }
         }
         catch (Exception error) when (error is AuthenticationRejectedException or AuthenticationContextChangedException)
@@ -85,6 +86,7 @@ public sealed partial class MainWindow
         currentLedger = null;
         ledgerList = null;
         creationDraft = null;
+        creationFromManagement = false;
         if (WorkspaceHost.Content is LedgerChoiceView choices)
             choices.Ledgers = [];
         ledgerMenu = null;
@@ -94,12 +96,13 @@ public sealed partial class MainWindow
 
     private LedgerCreatePage? CreationView => (LedgerPageHost.Content as Frame)?.Content as LedgerCreatePage;
 
-    private void ShowCreation(bool returnToList = false)
+    private void ShowCreation(bool returnToList = false, bool fromManagement = false)
     {
         // 所属0件の再確認では、入力と同名の作成再送要求をそのまま保持する。
         if (CreationView is not null)
             return;
         creationDraft = null;
+        creationFromManagement = fromManagement;
         ReleaseAuthentication();
         HideWorkspace();
         AuthenticationNotice(null);
@@ -169,7 +172,7 @@ public sealed partial class MainWindow
                 if (Current())
                 {
                     ledgerList = list;
-                    NavigateWorkspace(WorkspaceScreen.LedgerChoicePage);
+                    ShowListAfterCreation();
                 }
             }
             catch (LedgerRequestException error) when (Current())
@@ -277,7 +280,7 @@ public sealed partial class MainWindow
                         else if (page.CreationUnknown)
                             ShowError("参加中の家計簿があります。作成結果を確認するか、現在の作成を閉じて一覧へ戻ってください。");
                         else
-                            NavigateWorkspace(WorkspaceScreen.LedgerChoicePage);
+                            ShowListAfterCreation();
                     }
                 }
                 catch (Exception error) when ((cancellation.IsCancellationRequested || !ReferenceEquals(CreationView, page)) &&
@@ -332,37 +335,30 @@ public sealed partial class MainWindow
                 NavigateWorkspace(WorkspaceScreen.LedgerChoicePage);
             return;
         }
-        NavigateWorkspace(page.ReturnToList || page.CreationEnded || page.CreationUnknown || currentLedger is null
-            ? WorkspaceScreen.LedgerChoicePage : WorkspaceScreen.HomePage);
+        if (page.ReturnToList || page.CreationEnded || page.CreationUnknown || currentLedger is null)
+            ShowListAfterCreation();
+        else
+            NavigateWorkspace(WorkspaceScreen.HomePage);
     }
 
     private async void OpenSelectedLedger(object? sender, Guid ledgerId) => await OpenLedgerAsync(ledgerId);
 
     private void AddFromLedgerList(object? sender, EventArgs args)
     {
-        if (!closed && !busy && ReferenceEquals(sender, CurrentPage))
-            ShowCreation(returnToList: true);
+        if (!closed && !busy && ReferenceEquals(sender, OrderChoices))
+            ShowCreation(returnToList: true, fromManagement: ManagementPage is not null);
     }
 
     private async void RefreshLedgerList(object? sender, EventArgs args)
     {
-        if (closed || busy || sender is not LedgerChoiceView page || !ReferenceEquals(page, CurrentPage))
+        if (closed || busy || sender is not LedgerChoiceView page || !ReferenceEquals(page, OrderChoices))
             return;
-        var api = connection.Api;
-        await RunAsync(async () =>
-        {
-            var list = await api.ListLedgersAsync(lifetime.Token);
-            if (!closed && ReferenceEquals(page, CurrentPage) && ReferenceEquals(api, connection.Api))
-            {
-                ledgerList = list;
-                page.Ledgers = list.Ledgers;
-            }
-        });
+        await ReadLedgerChoicesAsync(page);
     }
 
     private async void LogoutFromLedgerList(object? sender, EventArgs args)
     {
-        if (!closed && !busy && ReferenceEquals(sender, CurrentPage))
+        if (!closed && !busy && ReferenceEquals(sender, OrderChoices))
             await LogoutAsync();
     }
 
@@ -394,6 +390,8 @@ public sealed partial class MainWindow
             return false;
         if (ManagementPage is not { } page)
             return true;
+        if (page.LedgerChoices?.Order is not null)
+            return await ConfirmOrderLeaveAsync(switchLedger: true);
         if (!await page.ConfirmLeaveAsync() || closed || !ReferenceEquals(page, CurrentPage))
             return false;
         if (!page.ViewModel.HasOrderChanges)

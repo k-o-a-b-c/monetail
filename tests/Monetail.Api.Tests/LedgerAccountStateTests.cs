@@ -8,7 +8,7 @@ using static Monetail.Api.Tests.AuthDatabaseFixture;
 
 namespace Monetail.Api.Tests;
 
-public sealed class LedgerAccountStateTests
+public sealed partial class LedgerAccountStateTests
 {
     [Fact]
     public async Task AccountStateSchemaKeepsSelectionNullableAndMembershipOrderRequired()

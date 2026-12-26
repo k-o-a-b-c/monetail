@@ -6,9 +6,12 @@
     HorizontalContentAlignment="Stretch"
     VerticalContentAlignment="Stretch">
     <Grid Padding="32">
-        <StackPanel MaxWidth="520" HorizontalAlignment="Stretch" VerticalAlignment="Center" Spacing="24">
+        <StackPanel x:Name="ListPanel" MaxWidth="520" HorizontalAlignment="Stretch" VerticalAlignment="Center" Spacing="24">
             <TextBlock Text="家計簿を選択" Style="{ThemeResource TitleTextBlockStyle}" />
-            <Button x:Name="AddLedgerButton" Content="追加" Click="AddLedger" AutomationProperties.AutomationId="AddLedgerButton" />
+            <Grid>
+                <Button HorizontalAlignment="Left" x:Name="AddLedgerButton" Content="追加" Click="AddLedger" AutomationProperties.AutomationId="AddLedgerButton" />
+                <Button x:Name="LedgerOrderButton" HorizontalAlignment="Right" Content="並び順変更" Click="BeginOrder" AutomationProperties.AutomationId="LedgerOrderButton" />
+            </Grid>
             <ListView x:Name="LedgerChoices" DisplayMemberPath="Name" SelectionMode="Single" MaxHeight="320"
                       SelectionChanged="ChooseLedger" AutomationProperties.Name="参加している家計簿" AutomationProperties.AutomationId="LedgerChoices"/>
             <TextBlock Text="管理者から招待リンクを受け取り、ブラウザーで参加手続きを完了してください。" TextWrapping="Wrap" />
@@ -20,5 +23,6 @@
                 <Button x:Name="ReturnToLedgerButton" Content="戻る" Click="ReturnToLedger" Visibility="Collapsed" />
             </StackPanel>
         </StackPanel>
+        <ContentControl x:Name="OrderHost" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
     </Grid>
 </Page>

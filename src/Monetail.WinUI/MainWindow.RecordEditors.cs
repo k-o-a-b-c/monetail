@@ -20,10 +20,10 @@ public sealed partial class MainWindow
     private async void ConfirmWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
         var management = ManagementPage;
-        if (closeApproved || EditorAwaitingLogin || !RecordEditorActive && management?.RequiresLeaveConfirmation != true)
+        if (closeApproved || EditorAwaitingLogin || orderOwner is not null || !RecordEditorActive && management?.RequiresLeaveConfirmation != true && !NeedsOrderLeaveConfirmation)
             return;
         args.Cancel = true;
-        if (await LeaveRecordEditorAsync() && (management is null || await management.ConfirmLeaveAsync()))
+        if ((!busy || OrderChoices?.Order is null) && await LeaveRecordEditorAsync() && (management is null ? await ConfirmOrderLeaveAsync() : await management.ConfirmLeaveAsync()))
         {
             closeApproved = true;
             Close();

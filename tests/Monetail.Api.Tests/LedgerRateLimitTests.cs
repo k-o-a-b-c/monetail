@@ -41,6 +41,34 @@ public class LedgerRateLimitTests
     }
 
     [Fact]
+    public async Task OrderUsesTheSharedWriteLimitWithoutConsumingReadsOrAnotherAccount()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var client = await LoginAsync(app);
+        var list = (await client.GetFromJsonAsync<LedgerListResponse>("/ledgers"))!;
+        var body = new { revision = list.OrderRevision, ledgerIds = Array.Empty<Guid>() };
+        using var first = await client.PutBusinessAsync("/ledgers/order", body);
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        var before = app.Database.Snapshot();
+        for (var i = 0; i < 19; i++)
+        {
+            using var invalid = await CreateAsync(client, " ");
+            Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        }
+        using var blocked = await client.PutBusinessAsync("/ledgers/order", body);
+        Assert.Equal(HttpStatusCode.TooManyRequests, blocked.StatusCode);
+        Assert.InRange(blocked.Headers.RetryAfter!.Delta!.Value.TotalSeconds, 0, 60);
+        Assert.Empty(await blocked.Content.ReadAsByteArrayAsync());
+        Assert.Equal(before, app.Database.Snapshot());
+        using var readable = await client.GetAsync("/ledgers");
+        Assert.Equal(HttpStatusCode.OK, readable.StatusCode);
+        using var other = await LoginAsync(app, account: await app.AddAccountAsync());
+        var otherList = (await other.GetFromJsonAsync<LedgerListResponse>("/ledgers"))!;
+        using var allowed = await other.PutBusinessAsync("/ledgers/order", new { revision = otherList.OrderRevision, ledgerIds = Array.Empty<Guid>() });
+        Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
+    }
+
+    [Fact]
     public async Task ReadsAndOpensShare120AcrossRoutesSessionsAndIpsAndRejectRevokedSessions()
     {
         await using var app = await LoginTestApp.CreateAsync();

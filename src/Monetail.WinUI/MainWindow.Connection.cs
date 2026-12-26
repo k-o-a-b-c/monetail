@@ -91,6 +91,12 @@ public sealed partial class MainWindow
     private async Task AuthenticatedAsync(AuthenticatedAccount authenticated, CancellationToken token, bool fromBrowser)
     {
         token.ThrowIfCancellationRequested();
+        if (await RecoverAccountOrderAsync(authenticated, token))
+        {
+            if (fromBrowser && !closed)
+                BringToFront();
+            return;
+        }
         if (creationOwner is { } owner)
         {
             creationOwner = null;
@@ -167,7 +173,9 @@ public sealed partial class MainWindow
             return;
         if (CreationView is not null && account is { } creator && connection.Endpoint is { } endpoint)
             creationOwner = (creator.AuthUserId, endpoint.Value);
-        var suspended = creationOwner is not null || SuspendWorkspaceForAuthentication();
+        if (OrderChoices?.Order is not null && account is { } owner && connection.Endpoint is { } origin)
+            orderOwner ??= (owner.AuthUserId, origin.Value);
+        var suspended = orderOwner is not null || creationOwner is not null || SuspendWorkspaceForAuthentication();
         account = null;
         if (!suspended)
         {
@@ -186,7 +194,7 @@ public sealed partial class MainWindow
 
     private async Task LogoutAsync()
     {
-        if (!await LeaveRecordEditorAsync())
+        if (!await LeaveRecordEditorAsync() || !await ConfirmOrderLeaveAsync())
             return;
         ReturnFromReleasedEditor();
         await RunAsync(async () =>
@@ -272,7 +280,7 @@ public sealed partial class MainWindow
             if (!closed)
             {
                 SetOperationsEnabled(true);
-                if (CreationView is null && account is not null && currentLedger is { } ledger)
+                if (CreationView is null && OrderChoices is null && account is not null && currentLedger is { } ledger)
                 {
                     var api = connection.Api;
                     var permissions = api.LedgerPermissions(ledger.LedgerId);

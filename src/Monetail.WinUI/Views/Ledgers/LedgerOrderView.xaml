@@ -1,0 +1,21 @@
+<UserControl x:Class="Monetail.WinUI.Views.Ledgers.LedgerOrderView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid MaxWidth="560" RowSpacing="12" HorizontalAlignment="Stretch">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <TextBlock Text="家計簿の並び順変更" Style="{ThemeResource TitleTextBlockStyle}"/>
+        <InfoBar x:Name="OrderNotice" Grid.Row="1" IsOpen="{Binding HasNotice}" Message="{Binding Notice}" IsClosable="False" AutomationProperties.LiveSetting="Polite"/>
+        <ListView Grid.Row="2" x:Name="LedgerOrderRows" ItemsSource="{Binding Rows}" DisplayMemberPath="Name"
+            SelectedItem="{Binding Selected, Mode=TwoWay}" SelectionMode="Single" AutomationProperties.Name="家計簿の保存順" AutomationProperties.AutomationId="LedgerOrderRows"/>
+        <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="8">
+            <Button x:Name="MoveLedgerUp" Content="上へ" Command="{Binding MoveUpCommand}" AutomationProperties.AutomationId="MoveLedgerUp"/>
+            <Button x:Name="MoveLedgerDown" Content="下へ" Command="{Binding MoveDownCommand}" AutomationProperties.AutomationId="MoveLedgerDown"/>
+            <Button x:Name="SaveLedgerOrder" Content="{Binding SaveLabel}" IsEnabled="{Binding CanSave}" Click="Save" AutomationProperties.AutomationId="SaveLedgerOrder"/>
+            <Button x:Name="CancelLedgerOrder" Content="キャンセル" Click="Cancel" AutomationProperties.AutomationId="CancelLedgerOrder"/>
+            <Button x:Name="LogoutFromOrder" Content="ログアウト" Click="Logout" AutomationProperties.AutomationId="LogoutFromOrder"/>
+        </StackPanel>
+    </Grid>
+</UserControl>
