@@ -186,6 +186,26 @@ public sealed partial class LedgerClientTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LateIndividualReadOrOpenCannotActivateAnIdAfterANewerMembershipSnapshot(bool open)
+    {
+        var reply = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var f = new Fixture(_ => reply.Task);
+        var stale = First with { Role = LedgerRole.Admin };
+        var pending = open ? f.Api.OpenLedgerAsync(stale.LedgerId) : f.Api.GetLedgerAsync(stale.LedgerId);
+        Assert.Single(f.Requests);
+        var cache = f.Api.Masters;
+        var newer = cache.CaptureMembershipList(out var opened);
+        cache.ApplyMembershipList(newer, opened, new LedgerList([], OrderRevision), default);
+        reply.SetResult(Json(stale));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+        Assert.Null(f.Api.LedgerPermissions(stale.LedgerId));
+        Assert.Single(f.Requests);
+    }
+
+    [Theory]
     [InlineData("session", false)]
     [InlineData("session", true)]
     [InlineData("close", false)]
