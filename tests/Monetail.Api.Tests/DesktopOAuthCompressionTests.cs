@@ -76,6 +76,37 @@ public partial class DesktopOAuthTests
     }
 
     [Fact]
+    public async Task BearerCanRenameLedgerWithCompressedRequestAndResponseWithoutCookieOriginOrCsrf()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var browser = app.Client();
+        await app.LoginAsync(browser);
+        using var native = Native(app);
+        await IssueAsync(app, browser, native);
+        using var created = await native.PostBusinessAsync("/ledgers", new { name = "Windowsの家計簿", requestId = Guid.NewGuid() });
+        var ledger = await created.ReadCreatedLedgerAsync();
+        var path = $"/ledgers/{ledger.LedgerId:D}";
+        var before = await native.GetStringAsync("/ledgers");
+        var input = JsonSerializer.SerializeToUtf8Bytes(new { revision = ledger.Revision, name = "改名した家計簿" });
+        using var response = await SendBodyCodingAsync(native, HttpMethod.Patch, path, "zstd", EncodedContent(Compress(input)));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        Assert.Equal("zstd", Assert.Single(response.Content.Headers.ContentEncoding));
+        await using var decoded = new ZstandardStream(await response.Content.ReadAsStreamAsync(), CompressionMode.Decompress);
+        using var reader = new StreamReader(decoded);
+        var body = await reader.ReadToEndAsync();
+        Assert.Equal(await native.GetStringAsync("/ledgers"), body);
+        using var original = JsonDocument.Parse(before);
+        using var saved = JsonDocument.Parse(body);
+        Assert.Equal(original.RootElement.GetProperty("orderRevision").GetGuid(), saved.RootElement.GetProperty("orderRevision").GetGuid());
+        var updated = saved.RootElement.GetProperty("ledgers")[0];
+        Assert.Equal(ledger.LedgerId, updated.GetProperty("ledgerId").GetGuid());
+        Assert.Equal("改名した家計簿", updated.GetProperty("name").GetString());
+        Assert.NotEqual(ledger.Revision, updated.GetProperty("revision").GetGuid());
+    }
+
+    [Fact]
     public async Task SharedTaxRatesSupportsBearerWithoutLedgerAndIgnoresUnencodedGetBody()
     {
         await using var app = await LoginTestApp.CreateAsync();

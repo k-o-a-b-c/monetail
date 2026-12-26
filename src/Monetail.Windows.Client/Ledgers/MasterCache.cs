@@ -13,6 +13,7 @@ internal sealed class MasterCache
     private long authenticationGeneration;
     private long ledgerGeneration;
     private long operationOrder;
+    private long membershipListOrder;
     private bool ended;
     private Guid? activeLedger;
 
@@ -63,6 +64,46 @@ internal sealed class MasterCache
     {
         lock (gate)
             return CaptureLocked();
+    }
+
+    public Generation CaptureMembershipList(out Guid? openedLedger)
+    {
+        lock (gate)
+        {
+            openedLedger = activeLedger;
+            return CaptureLocked();
+        }
+    }
+
+    public void CheckMembershipRead(Generation read, Guid? opened, CancellationToken token)
+    {
+        lock (gate)
+        {
+            Check(read, token);
+            if (membershipListOrder > read.Order || activeLedger is { } active && active != opened ||
+                opened is Guid id && entries.GetValueOrDefault(id)?.PermissionOrder > read.Order)
+                throw new OperationCanceledException();
+        }
+    }
+
+    public void ApplyMembershipList(Generation read, Guid? opened, LedgerList list, CancellationToken token)
+    {
+        var row = opened is Guid id ? list.Ledgers.FirstOrDefault(item => item.LedgerId == id) : null;
+        bool changed = false;
+        lock (gate)
+        {
+            CheckMembershipRead(read, opened, token);
+            // 完全な参加一覧にない場合だけ不在確定。権限未確認（null）とは区別する。
+            if (opened.HasValue)
+                read = ConfirmLocked(read, opened.Value, new(row?.Role, row?.MyPersonId), token, out changed);
+            membershipListOrder = read.Order;
+        }
+        if (opened.HasValue)
+        {
+            if (changed)
+                Notify(read, opened.Value);
+            AcceptPermissionResult(read, opened.Value, token);
+        }
     }
 
     public Generation Capture(Generation expected, CancellationToken token)
@@ -164,6 +205,8 @@ internal sealed class MasterCache
         lock (gate)
         {
             Check(generation, token);
+            if (membershipListOrder > generation.Order)
+                throw new OperationCanceledException();
             if (activeLedger is { } previous && previous != ledger.LedgerId)
                 Clear(all: false, confirmedRemoval: CancellationToken.None);
             var entry = For(ledger.LedgerId);
@@ -179,7 +222,7 @@ internal sealed class MasterCache
         lock (gate)
         {
             Check(generation, token);
-            if (entries.GetValueOrDefault(ledger)?.PermissionOrder > generation.Order)
+            if (membershipListOrder > generation.Order || entries.GetValueOrDefault(ledger)?.PermissionOrder > generation.Order)
                 throw new OperationCanceledException();
         }
     }
@@ -188,25 +231,30 @@ internal sealed class MasterCache
     {
         bool changed;
         lock (gate)
-        {
-            Check(generation, token);
-            if (activeLedger is { } active && active != ledger)
-                throw new OperationCanceledException();
-            var entry = For(ledger);
-            if (entry.PermissionOrder > generation.Order)
-                throw new OperationCanceledException();
-            if (permissions.CurrentRole is null)
-            {
-                Clear(all: false, confirmedRemoval: token);
-                generation = CaptureLocked();
-                entry = For(ledger);
-            }
-            changed = entry.Permissions != permissions;
-            activeLedger = ledger;
-            SetPermissions(entry, generation, permissions);
-        }
+            generation = ConfirmLocked(generation, ledger, permissions, token, out changed);
         if (changed)
             Notify(generation, ledger);
+        return generation;
+    }
+
+    private Generation ConfirmLocked(Generation generation, Guid ledger, PeoplePermissions permissions,
+        CancellationToken token, out bool changed)
+    {
+        Check(generation, token);
+        if (membershipListOrder > generation.Order || activeLedger is { } active && active != ledger)
+            throw new OperationCanceledException();
+        var entry = For(ledger);
+        if (entry.PermissionOrder > generation.Order)
+            throw new OperationCanceledException();
+        if (permissions.CurrentRole is null && entry.Permissions is not { CurrentRole: null })
+        {
+            Clear(all: false, confirmedRemoval: token);
+            generation = CaptureLocked();
+            entry = For(ledger);
+        }
+        changed = entry.Permissions != permissions;
+        activeLedger = ledger;
+        SetPermissions(entry, generation, permissions);
         return generation;
     }
 
@@ -231,18 +279,18 @@ internal sealed class MasterCache
     }
 
     public bool InvalidateOnMismatch(Generation generation, Guid ledger, CancellationToken token,
-        (PeoplePermissions Permissions, bool RoleOnly)? observation = null) =>
-        InvalidateOnMismatch(generation, ledger, token, observation, share: false, out _);
+        (PeoplePermissions Permissions, bool RoleOnly)? observation = null, bool invalidateAdminAccess = false) =>
+        InvalidateOnMismatch(generation, ledger, token, observation, share: false, invalidateAdminAccess, out _);
 
     public PermissionConfirmation? ObserveRead(Generation generation, Guid ledger, CancellationToken token,
         (PeoplePermissions Permissions, bool RoleOnly)? observation)
     {
-        InvalidateOnMismatch(generation, ledger, token, observation, share: true, out var confirmation);
+        InvalidateOnMismatch(generation, ledger, token, observation, share: true, invalidateAdminAccess: false, out var confirmation);
         return confirmation;
     }
 
     private bool InvalidateOnMismatch(Generation generation, Guid ledger, CancellationToken token,
-        (PeoplePermissions Permissions, bool RoleOnly)? observation, bool share, out PermissionConfirmation? confirmation)
+        (PeoplePermissions Permissions, bool RoleOnly)? observation, bool share, bool invalidateAdminAccess, out PermissionConfirmation? confirmation)
     {
         confirmation = null;
         lock (gate)
@@ -253,6 +301,8 @@ internal sealed class MasterCache
             var entry = For(ledger);
             if (entry.PermissionOrder > generation.Order || entry.Permissions is { CurrentRole: null })
                 return false;
+            if (invalidateAdminAccess)
+                entry.AdminAccessVersion = generation.Order;
             if (entry.Permissions is not { } permissions)
             {
                 // 未確認中の新しい拒否・不一致も、それより前の確認応答を無効にする。

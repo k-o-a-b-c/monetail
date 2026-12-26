@@ -196,8 +196,10 @@ public sealed partial class LedgerClientTests
         var list = await fixture.Api.CreateLedgerAsync(draft, replay: true);
         Assert.Equal(First, Assert.Single(list.Ledgers));
         Assert.Equal(OrderRevision, list.OrderRevision);
-        Assert.True(fixture.Api.Masters.IsCurrent(generation.Ledger));
-        Assert.Equal(new PeoplePermissions(Second.Role, Second.MyPersonId), fixture.Api.LedgerPermissions(Second.LedgerId));
+        // 再送成功の全件に以前開いていた家計簿がない。作成要求の同一性を保ったまま参加喪失を反映する。
+        Assert.False(fixture.Api.Masters.IsCurrent(generation.Ledger));
+        Assert.Equal(new PeoplePermissions(null, null), fixture.Api.LedgerPermissions(Second.LedgerId));
+        Assert.Null(fixture.Api.LedgerPermissions(First.LedgerId));
         Assert.Equal(bodies[0].GetRawText(), bodies[1].GetRawText());
         Assert.Equal("家計  簿", bodies[1].GetProperty("name").GetString());
         Assert.All(keys, key => Assert.Equal($"\"{draft.RequestId:D}\"", key));

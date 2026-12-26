@@ -28,6 +28,8 @@ public partial class App
         await CheckFailurePageLifecycle();
         await CheckStartupBoundaries();
         await CheckAccountLedgerOrder();
+        await CheckLedgerRenameAsync();
+        await CheckMembershipListReconcilesActiveLedgerAsync();
         using (var fixture = new SyntheticConnection())
         {
             var root = await OpenSyntheticWindow(fixture, (_, initial) =>
@@ -336,8 +338,8 @@ public partial class App
     {
         internal static readonly ApiEndpoint Endpoint = ApiEndpoint.Parse("https://api.example.test/");
         private readonly string directory = Path.Combine(Path.GetTempPath(), "monetail-winui-" + Guid.NewGuid().ToString("N"));
-        private readonly LedgerInfo first = new(Guid.NewGuid(), "家族の家計簿", LedgerRole.Admin, Guid.NewGuid(), null);
-        private readonly LedgerInfo second = new(Guid.NewGuid(), "もう一つの家計簿", LedgerRole.Viewer, Guid.NewGuid(), null);
+        private LedgerInfo first = new(Guid.NewGuid(), "家族の家計簿", LedgerRole.Admin, Guid.NewGuid(), null);
+        private LedgerInfo second = new(Guid.NewGuid(), "もう一つの家計簿", LedgerRole.Viewer, Guid.NewGuid(), null);
         private readonly Guid person = Guid.NewGuid();
         private readonly Guid emptyPaymentOrderRevision = Guid.NewGuid();
         internal readonly ClientSettingsStore Settings;
@@ -381,7 +383,21 @@ public partial class App
         internal bool WrongLedgerListMedia;
         internal List<string> OrderWrites { get; } = [];
         internal bool LoseOrderReply;
+        internal bool LoseRenameReply;
+        internal readonly List<string> RenameBodies = [];
+        internal void AllowOtherRename() => second = second with { Role = LedgerRole.Admin };
         private Guid[]? savedOrder;
+        private bool omitFirstMembership;
+        internal void RemoveFirstMembership()
+        {
+            omitFirstMembership = true;
+            ledgerOrderRevision = Guid.NewGuid();
+        }
+        internal void ChangeAccountOrder()
+        {
+            savedOrder = [second.LedgerId, first.LedgerId];
+            ledgerOrderRevision = Guid.NewGuid();
+        }
         internal bool CreationStoreUnavailable;
         internal bool CompleteLogin, FailCreation, FailLogout, FailConnection, FailLedgerRead, HasPreviousLedger, FailBrowser, RejectAuthentication;
         internal int ChoiceCount, BrowserOpens;
@@ -527,6 +543,35 @@ public partial class App
                 }
                 return LedgerListResponse();
             }
+            if (request.Method == HttpMethod.Patch && (path == LedgerDetailsPath || path == $"/ledgers/{second.LedgerId:D}"))
+            {
+                var target = path == LedgerDetailsPath ? FirstLedger : second;
+                if (target.Role != LedgerRole.Admin)
+                    return ForbiddenProblem();
+                if (request.Headers.Contains("Idempotency-Key"))
+                    throw new InvalidOperationException("改名に要求IDは不要");
+                var body = await request.Content!.ReadAsStringAsync(token);
+                RenameBodies.Add(body);
+                using var json = JsonDocument.Parse(body);
+                var input = json.RootElement;
+                if (input.GetProperty("revision").GetGuid() != target.Revision)
+                    return RevisionProblem(target);
+                var name = input.GetProperty("name").GetString()!;
+                if (name != target.Name)
+                {
+                    var updated = target with { Name = name, Revision = Guid.NewGuid() };
+                    if (path == LedgerDetailsPath)
+                        first = updated;
+                    else
+                        second = updated;
+                }
+                if (LoseRenameReply)
+                {
+                    LoseRenameReply = false;
+                    throw new HttpRequestException("改名確定後の応答喪失");
+                }
+                return LedgerListResponse();
+            }
             if (path == "/ledgers/order" && request.Method == HttpMethod.Put)
             {
                 if (request.Headers.Contains("Idempotency-Key"))
@@ -586,9 +631,9 @@ public partial class App
             {
                 if (LedgerPermissionFailure is { } failure)
                     return LedgerPermissionProblem(failure);
-                return CannotOpenLedger ? LedgerPermissionProblem(HttpStatusCode.NotFound) : Json(FirstLedger);
+                return CannotOpenLedger || omitFirstMembership ? LedgerPermissionProblem(HttpStatusCode.NotFound) : Json(FirstLedger);
             }
-            if (path == $"/ledgers/{first.LedgerId:D}/open") return CannotOpenLedger ? LedgerPermissionProblem(HttpStatusCode.NotFound) : Json(FirstLedger);
+            if (path == $"/ledgers/{first.LedgerId:D}/open") return CannotOpenLedger || omitFirstMembership ? LedgerPermissionProblem(HttpStatusCode.NotFound) : Json(FirstLedger);
             if (path == "/tax-rates")
             {
                 TaxRatesRequests++;
@@ -617,7 +662,8 @@ public partial class App
 
         private LedgerList CurrentLedgerList()
         {
-            var rows = new[] { FirstLedger, second }.Take(ChoiceCount).ToArray();
+            var rows = new[] { FirstLedger, second }.Take(ChoiceCount)
+                .Where(row => !omitFirstMembership || row.LedgerId != first.LedgerId).ToArray();
             if (savedOrder is not null)
                 rows = rows.OrderBy(row => Array.IndexOf(savedOrder, row.LedgerId)).ToArray();
             return new(rows, ledgerOrderRevision);

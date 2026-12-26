@@ -18,10 +18,17 @@ public sealed class LedgerOrderViewModelTests
     private static LedgerInfo Row(string name) => new(Guid.NewGuid(), name, LedgerRole.Viewer, Guid.NewGuid(), null);
     private LedgerList Initial => new([a, b], originalRevision);
 
+    private static LedgerChoiceState Verified(LedgerList list)
+    {
+        var state = new LedgerChoiceState();
+        state.AcceptList(list);
+        return state;
+    }
+
     [Fact]
     public void MoveUsesAllRowsAndKeepsSelectionAndDirtyBaseline()
     {
-        var model = new LedgerOrderViewModel(Initial);
+        var model = new LedgerOrderViewModel(Verified(Initial));
         Assert.Null(model.Selected);
         Assert.True(model.CanSave);
         Assert.False(model.MoveUpCommand.CanExecute(null));
@@ -40,7 +47,7 @@ public sealed class LedgerOrderViewModelTests
         Assert.Same(a, model.Selected);
         Assert.False(model.HasOrderChanges);
 
-        var single = new LedgerOrderViewModel(new([a], originalRevision)) { Selected = a };
+        var single = new LedgerOrderViewModel(Verified(new([a], originalRevision))) { Selected = a };
         Assert.False(single.MoveUpCommand.CanExecute(null));
         Assert.False(single.MoveDownCommand.CanExecute(null));
     }
@@ -50,7 +57,7 @@ public sealed class LedgerOrderViewModelTests
     [InlineData(true)]
     public async Task NormalSuccessReturnsReceivedListUnselectedWithoutOtherRequests(bool empty)
     {
-        var model = new LedgerOrderViewModel(empty ? new([], originalRevision) : Initial);
+        var model = new LedgerOrderViewModel(Verified(empty ? new([], originalRevision) : Initial));
         var saved = new LedgerList(empty ? [] : [b, a], Guid.NewGuid());
         using var fixture = new ManagementTestContext(_ => Json(saved), role: "Viewer");
         if (!empty)
@@ -78,7 +85,7 @@ public sealed class LedgerOrderViewModelTests
     [Fact]
     public async Task BusyNotificationCannotStartAnotherSaveOrMove()
     {
-        var model = new LedgerOrderViewModel(Initial) { Selected = a };
+        var model = new LedgerOrderViewModel(Verified(Initial)) { Selected = a };
         using var fixture = new ManagementTestContext(_ => Json(Initial));
         Task<LedgerList?>? duplicate = null;
         model.PropertyChanged += (_, args) =>
@@ -105,7 +112,7 @@ public sealed class LedgerOrderViewModelTests
     [InlineData(true)]
     public async Task UncertainSaveFreezesEditingAndExactReplaySurvivesLaterRejections(bool conflict)
     {
-        var model = new LedgerOrderViewModel(Initial) { Selected = a };
+        var model = new LedgerOrderViewModel(Verified(Initial)) { Selected = a };
         model.MoveDownCommand.Execute(null);
         var latest = new LedgerList([], Guid.NewGuid());
         var saved = new LedgerList([b, a], Guid.NewGuid());
@@ -166,7 +173,8 @@ public sealed class LedgerOrderViewModelTests
         var initial = beforeSend
             ? new LedgerList(Enumerable.Range(0, 1700).Select(i => Row($"家計簿{i}")).ToArray(), originalRevision)
             : Initial;
-        var model = new LedgerOrderViewModel(initial) { Selected = initial.Ledgers[0] };
+        var memberships = Verified(initial);
+        var model = new LedgerOrderViewModel(memberships) { Selected = initial.Ledgers[0] };
         model.MoveDownCommand.Execute(null);
         var fresh = new LedgerList([a], Guid.NewGuid());
         var replies = new Queue<Func<HttpResponseMessage>>();
@@ -194,6 +202,8 @@ public sealed class LedgerOrderViewModelTests
         var requests = fixture.Requests.Count;
 
         // 最新一覧が小さくなっても、認証復帰では元の版・送信内容が保持される。
+        memberships.AcceptList(fresh);
+        model.RefreshAvailability();
         model.Resume(fresh);
         Assert.Equal(notice, model.Notice);
         Assert.Equal(afterUnknown, model.IsResultUnknown);
@@ -201,16 +211,69 @@ public sealed class LedgerOrderViewModelTests
         Assert.Null(await model.SaveAsync(fixture.Context.Api));
         Assert.Equal(requests, fixture.Requests.Count);
 
-        var newEdit = new LedgerOrderViewModel(model.Baseline);
+        var newEdit = new LedgerOrderViewModel(memberships);
         Assert.True(newEdit.CanSave);
         Assert.NotNull(await newEdit.SaveAsync(fixture.Context.Api));
         Assert.Equal(requests + 1, fixture.Requests.Count);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ActiveOrderPausesDuringMembershipFailureWithoutLosingDraftOrRetry(bool unknown)
+    {
+        var memberships = Verified(Initial);
+        var model = new LedgerOrderViewModel(memberships) { Selected = a };
+        model.MoveDownCommand.Execute(null);
+        var latest = new LedgerList([a, b, Row("ほかで参加")], Guid.NewGuid());
+        var replies = new Queue<Func<HttpResponseMessage>>();
+        if (unknown)
+            replies.Enqueue(() => Json(new { unexpected = true }));
+        replies.Enqueue(() => RevisionProblem(latest));
+        using var fixture = new ManagementTestContext(_ => replies.Dequeue()(), role: "Viewer");
+        if (unknown)
+            Assert.Null(await model.SaveAsync(fixture.Context.Api));
+        var initialRequests = fixture.Requests.Count;
+
+        memberships.BeginRefresh();
+        var moveNotified = false;
+        model.MoveUpCommand.CanExecuteChanged += (_, _) => moveNotified = true;
+        Assert.PropertyChanged(model, nameof(model.CanSave), model.RefreshAvailability);
+        Assert.True(moveNotified);
+        Assert.False(model.CanSave);
+        memberships.FailRefresh();
+        model.RefreshAvailability();
+        Assert.False(model.MoveUpCommand.CanExecute(null));
+        model.MoveUpCommand.Execute(null);
+        Assert.Null(await model.SaveAsync(fixture.Context.Api));
+        Assert.Equal(new[] { b, a }, model.Rows.ToArray());
+        Assert.Same(a, model.Selected);
+        Assert.True(model.HasOrderChanges);
+        Assert.Equal(unknown, model.IsResultUnknown);
+        Assert.Equal(originalRevision, model.Baseline.OrderRevision);
+        Assert.Equal(initialRequests, fixture.Requests.Count);
+
+        memberships.AcceptList(latest);
+        model.RefreshAvailability();
+        Assert.True(model.CanSave);
+        Assert.Equal(!unknown, model.MoveUpCommand.CanExecute(null));
+        Assert.Equal(initialRequests, fixture.Requests.Count);
+        Assert.Null(await model.SaveAsync(fixture.Context.Api)); // 元の版と順序で送るため正規409。
+        Assert.Equal(initialRequests + 1, fixture.Requests.Count);
+        using var body = JsonDocument.Parse(fixture.Requests[^1].Body!);
+        Assert.Equal(originalRevision, body.RootElement.GetProperty("revision").GetGuid());
+        Assert.Equal(new[] { b.LedgerId, a.LedgerId }, body.RootElement.GetProperty("ledgerIds")
+            .EnumerateArray().Select(id => id.GetGuid()).ToArray());
+        if (unknown)
+            Assert.Equal(fixture.Requests[0].Body, fixture.Requests[^1].Body);
+        Assert.Equal(latest.OrderRevision, model.Baseline.OrderRevision);
+        Assert.False(model.IsResultUnknown);
+    }
+
     [Fact]
     public async Task FirstDefiniteFailureDoesNotLockEditing()
     {
-        var model = new LedgerOrderViewModel(Initial) { Selected = a };
+        var model = new LedgerOrderViewModel(Verified(Initial)) { Selected = a };
         model.MoveDownCommand.Execute(null);
         using var fixture = new ManagementTestContext(_ => StoreUnavailable());
         Assert.Null(await model.SaveAsync(fixture.Context.Api));
@@ -227,7 +290,7 @@ public sealed class LedgerOrderViewModelTests
     [InlineData(true)]
     public async Task SameAccountResumeRetainsOriginalRevisionIdsSelectionAndUnknownState(bool unknown)
     {
-        var model = new LedgerOrderViewModel(Initial) { Selected = a };
+        var model = new LedgerOrderViewModel(Verified(Initial)) { Selected = a };
         model.MoveDownCommand.Execute(null);
         var latestA = a with { Name = "新しい名称", Revision = Guid.NewGuid() };
         var latest = new LedgerList([latestA, Row("追加された家計簿")], Guid.NewGuid());

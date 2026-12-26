@@ -52,6 +52,18 @@ public static class LedgerEndpoints
                 _ => Results.Unauthorized()
             };
         }).RequireRateLimiting(LedgerRateLimits.WritePolicy);
+        routes.MapPatch("/{id:guid}", async Task<IResult> (Guid id, HttpContext http, LedgerService service) =>
+        {
+            var current = http.GetCurrentSession();
+            await service.RequireAdminAsync(id, current, http.RequestAborted);
+            LedgerPayload.RequireEmptyQuery(http.Request.Query);
+            var input = await LedgerPayload.ReadAsync(http, "revision", "name");
+            var revision = input.Uuid("revision");
+            var name = input.Has("name")
+                ? LedgerPayload.SavedName(input.Text("name"), "家計簿名は1〜100文字で入力してください。")
+                : null;
+            return Results.Ok(await service.RenameAsync(id, revision, name, current, http.RequestAborted));
+        }).RequireRateLimiting(LedgerRateLimits.WritePolicy);
         routes.MapPut("/order", async Task<IResult> (HttpContext http, LedgerService service) =>
         {
             LedgerPayload.RequireEmptyQuery(http.Request.Query);

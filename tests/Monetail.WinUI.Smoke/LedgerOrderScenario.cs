@@ -57,12 +57,19 @@ public partial class App
                     "管理からの離脱取消で家計簿の編集順と選択を保つ");
             }
 
+            // ヘッダーからの一覧取得失敗でも、編集中の順序は有効な最新版として扱わない。
+            if (managed)
+                await CheckOrderMembershipFailureAndRetryAsync(root, fixture, choices, order, useHeaderRetry: true);
+
             fixture.LoseOrderReply = true;
             await InvokeAsync(() => Find<Button>(order, "SaveLedgerOrder"));
             await Wait(() => order.Model.IsResultUnknown && Equals(TransferRuntime("busy"), false));
             Check(Equals(Find<Button>(order, "SaveLedgerOrder").Content, "再試行") &&
                 !Find<Button>(order, "MoveLedgerUp").IsEnabled && fixture.OrderWrites.Count == 1,
                 "順序保存後の断線を成功とみなさず、編集停止で明示再試行を待つ");
+
+            if (managed)
+                await CheckOrderMembershipFailureAndRetryAsync(root, fixture, choices, order, useHeaderRetry: false);
 
             {
                 fixture.RejectSession = true;
@@ -101,6 +108,24 @@ public partial class App
                 Equals(opened, TransferRuntime("currentLedger")) && fixture.Requests.Skip(beforeRetry).SequenceEqual(
                     new[] { "/ledgers/order", "/ledgers/order" }),
                 "保存成功時は所属一覧へ未選択で戻り、開いている家計簿を変えない");
+
+            if (managed)
+            {
+                await InvokeAsync(() => Find<Button>(choices, "LedgerOrderButton"));
+                order = (LedgerOrderView)Find<ContentControl>(choices, "OrderHost").Content;
+                Find<ListView>(order, "LedgerOrderRows").SelectedIndex = 0;
+                await InvokeAsync(() => Find<Button>(order, "MoveLedgerDown"));
+                var beforeCancel = fixture.Requests.Count;
+                fixture.FailLedgerRead = true;
+                await InvokeAsync(() => Find<Button>(root, "LedgerSelector"));
+                await Wait(() => Find<InfoBar>(root, "ErrorNotice").IsOpen && Equals(TransferRuntime("busy"), false));
+                await InvokeAsync(() => Find<Button>(order, "CancelLedgerOrder"));
+                await Wait(() => choices.Order is null && Equals(TransferRuntime("busy"), false));
+                Check(!Find<Button>(choices, "LedgerOrderButton").IsEnabled &&
+                    Equals(Find<Button>(choices, "RefreshLedgerListButton").Content, "再試行") &&
+                    choiceList.Items.Count == 2 && fixture.Requests.Skip(beforeCancel).SequenceEqual(new[] { "/ledgers" }) &&
+                    fixture.OrderWrites.Count == 3, "取得失敗中の順序編集キャンセルは旧一覧の閲覧だけに戻り、未確認を維持して追加通信しない");
+            }
         }
 
         foreach (var changeEndpoint in new[] { false, true })
@@ -139,5 +164,53 @@ public partial class App
                 changeEndpoint ? "接続先変更で旧家計簿の編集を破棄して通常の起動先へ進む"
                     : "別本人のログインでは元の家計簿の編集を破棄して通常の起動先へ進む");
         }
+    }
+    private async Task CheckOrderMembershipFailureAndRetryAsync(FrameworkElement root, SyntheticConnection fixture,
+        LedgerChoiceView choices, LedgerOrderView order, bool useHeaderRetry)
+    {
+        var rows = Find<ListView>(order, "LedgerOrderRows");
+        var model = order.Model;
+        var ids = model.Rows.Select(row => row.LedgerId).ToArray();
+        var selected = rows.SelectedItem;
+        var revision = model.Baseline.OrderRevision;
+        var unknown = model.IsResultUnknown;
+        var writes = fixture.OrderWrites.ToArray();
+        var before = fixture.Requests.Count;
+        fixture.FailLedgerRead = true;
+        await InvokeAsync(() => Find<Button>(root, "LedgerSelector"));
+        await Wait(() => Find<InfoBar>(root, "ErrorNotice").IsOpen && Equals(TransferRuntime("busy"), false));
+        Check(ReferenceEquals(choices.Order, model) &&
+            model.Rows.Select(row => row.LedgerId).SequenceEqual(ids) && ReferenceEquals(rows.SelectedItem, selected) &&
+            model.Baseline.OrderRevision == revision && model.IsResultUnknown == unknown &&
+            !Find<Button>(order, "MoveLedgerUp").IsEnabled && !Find<Button>(order, "MoveLedgerDown").IsEnabled &&
+            !Find<Button>(order, "SaveLedgerOrder").IsEnabled && Find<Button>(order, "CancelLedgerOrder").IsEnabled &&
+            fixture.Requests.Skip(before).SequenceEqual(new[] { "/ledgers" }) && fixture.OrderWrites.SequenceEqual(writes),
+            unknown ? "結果未確認の順序保存もヘッダー取得失敗後は元入力・版を保持し再試行送信を停止する" :
+                "順序編集中のヘッダー取得503は入力・選択・版を保持し移動と保存を停止する");
+        Check(TransferRuntime("ledgerMenu") is null && Find<Button>(order, "RetryLedgerOrderMembership") is { IsEnabled: true, Visibility: Visibility.Visible },
+            "順序編集内に一覧取得の明示再試行を表示し、保存の再試行とは区別する");
+        fixture.FailLedgerRead = false;
+        if (useHeaderRetry)
+        {
+            await InvokeAsync(() => Find<Button>(root, "LedgerSelector"));
+            await Wait(() => TransferRuntime("ledgerMenu") is MenuFlyout { IsOpen: true } && Equals(TransferRuntime("busy"), false));
+            var menu = (MenuFlyout)TransferRuntime("ledgerMenu")!;
+            await ActivateReceiptInputWindowAsync();
+            await PressReceiptKey(0x1B);
+            await Wait(() => !menu.IsOpen && TransferRuntime("ledgerMenu") is null);
+        }
+        else
+        {
+            await InvokeAsync(() => Find<Button>(order, "RetryLedgerOrderMembership"));
+            await Wait(() => Find<Button>(order, "SaveLedgerOrder").IsEnabled && Equals(TransferRuntime("busy"), false));
+        }
+        Check(ReferenceEquals(choices.Order, model) && model.Rows.Select(row => row.LedgerId).SequenceEqual(ids) &&
+            ReferenceEquals(rows.SelectedItem, selected) && model.IsResultUnknown == unknown &&
+            Find<Button>(order, "SaveLedgerOrder").IsEnabled &&
+            Find<Button>(order, "MoveLedgerUp").IsEnabled == !unknown &&
+            Find<Button>(order, "RetryLedgerOrderMembership").Visibility == Visibility.Collapsed &&
+            fixture.Requests.Skip(before).SequenceEqual(new[] { "/ledgers", "/ledgers" }) && fixture.OrderWrites.SequenceEqual(writes),
+            unknown ? "一覧取得の明示再試行成功後も結果未確認の要求は自動送信せず、保存の明示再試行だけを再開する" :
+                "ヘッダーから明示再取得しメニューを閉じると元の順序編集を復帰し、自動PUTしない");
     }
 }

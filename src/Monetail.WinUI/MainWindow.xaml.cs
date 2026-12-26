@@ -51,6 +51,7 @@ public sealed partial class MainWindow : Window
     private void DisplayLedgerHeader(LedgerInfo ledger)
     {
         currentLedger = (ledger.LedgerId, ledger.Name);
+        management?.Context.ObserveLedgerName(ledger);
         LedgerName.Text = ledger.Name;
         LedgerSelector.SetValue(Microsoft.UI.Xaml.Automation.AutomationProperties.NameProperty, ledger.Name);
         Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(LedgerSelector, ledger.Name);

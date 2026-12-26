@@ -15,6 +15,7 @@
     <Page Include="../../src/Monetail.WinUI/Styles/*.xaml" Link="Styles/%(Filename)%(Extension)" />
     <Compile Include="../../src/Monetail.WinUI/MainWindow.Connection.cs" Link="MainWindow.Connection.cs" />
     <Compile Include="../../src/Monetail.WinUI/MainWindow.Ledgers.cs" Link="MainWindow.Ledgers.cs" />
+    <Compile Include="../../src/Monetail.WinUI/MainWindow.LedgerRename.cs" Link="MainWindow.LedgerRename.cs" />
     <Compile Include="../../src/Monetail.WinUI/MainWindow.LedgerOrder.cs" Link="MainWindow.LedgerOrder.cs" />
     <Compile Include="../../src/Monetail.WinUI/MainWindow.Activation.cs" Link="MainWindow.Activation.cs" />
     <Compile Include="../../src/Monetail.WinUI/Authentication/*.cs" Link="Authentication/%(Filename)%(Extension)" />

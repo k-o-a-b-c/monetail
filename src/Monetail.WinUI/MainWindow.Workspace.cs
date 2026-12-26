@@ -111,6 +111,7 @@ public sealed partial class MainWindow
             choices.LogoutRequested -= LogoutFromLedgerList;
             choices.ReturnRequested -= ReturnFromLedgerList;
             choices.OrderRequested -= BeginLedgerOrder;
+            choices.EditRequested -= BeginLedgerRename;
             choices.SaveOrderRequested -= SaveLedgerOrder;
             choices.CancelOrderRequested -= CancelLedgerOrder;
         }
@@ -122,7 +123,7 @@ public sealed partial class MainWindow
     private void HideWorkspace()
     {
         SuspendRecordReads();
-        if ((!RecordEditorActive || !EditorAwaitingLogin) && management?.Context.IsSuspended != true && orderOwner is null)
+        if ((!RecordEditorActive || !EditorAwaitingLogin) && management?.Context.IsSuspended != true && orderOwner is null && renameOwner is null)
             ReleaseWorkspace();
         WorkspaceHost.Visibility = WorkspaceHeader.Visibility = Visibility.Collapsed;
     }

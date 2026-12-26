@@ -68,18 +68,28 @@ public partial class App
                     "1件の家計簿を選択しても開くを押すまでは通信しない");
                 var displayed = choices.ItemsSource;
                 var selected = choices.SelectedItem;
-                var ledgerList = TransferRuntime("ledgerList");
                 fixture.ChoiceCount = 2;
                 fixture.WrongLedgerListMedia = true;
                 await InvokeAsync(() => Find<Button>(root, "RefreshLedgerListButton"));
                 await Wait(() => Find<InfoBar>(root, "ErrorNotice").IsOpen && Equals(TransferRuntime("busy"), false));
                 Check(ReferenceEquals(choices.ItemsSource, displayed) && ReferenceEquals(choices.SelectedItem, selected) &&
-                    ReferenceEquals(TransferRuntime("ledgerList"), ledgerList) && open.IsEnabled &&
+                    open.IsEnabled &&
                     fixture.Requests.Count == 4 && fixture.Requests[^1] == "/ledgers",
                     "一覧更新の成功応答が不正な場合は表示中の一覧・選択・順序版を保持する");
                 Check(!Find<Button>(page, "LedgerOrderButton").IsEnabled &&
                     Equals(Find<Button>(page, "RefreshLedgerListButton").Content, "再試行") && fixture.OrderWrites.Count == 0,
                     "取得失敗後は既存選択を閲覧できるが最新全件の確認前に並び順を保存できない");
+                var beforeCancel = fixture.Requests.Count;
+                await StartLedgerAdditionFromListAsync(root);
+                await InvokeAsync(() => Find<Button>(root, "CancelLedgerCreation"));
+                await Wait(() => Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
+                page = Find<Monetail.WinUI.Views.LedgerChoiceView>(root, "LedgerChoicePage");
+                choices = Find<ListView>(page, "LedgerChoices");
+                open = Find<Button>(page, "OpenLedgerButton");
+                Check(choices.Items.Count == 1 && !Find<Button>(page, "LedgerOrderButton").IsEnabled &&
+                    Equals(Find<Button>(page, "RefreshLedgerListButton").Content, "再試行") &&
+                    fixture.Requests.Count == beforeCancel,
+                    "一覧取得失敗後の追加・キャンセルでも古い行は閲覧可能、並び順編集と再取得待ちは維持する");
                 fixture.WrongLedgerListMedia = false;
                 await InvokeAsync(() => Find<Button>(page, "RefreshLedgerListButton"));
                 await Wait(() => choices.Items.Count == 2 && Equals(TransferRuntime("busy"), false));
