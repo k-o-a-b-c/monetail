@@ -17,7 +17,7 @@ public sealed partial class MainWindow
     private void BeginLedgerRename(object? sender, LedgerInfo row)
     {
         if (closed || busy || authentication is not null || ledgerRename is not null ||
-            sender is not LedgerChoiceView page || !ReferenceEquals(page, OrderChoices) || !page.CanStartOrder ||
+            sender is not LedgerChoiceView page || !ReferenceEquals(page, OrderChoices) ||
             page.SelectedId != row.LedgerId || !page.CanRename(row))
             return;
         ledgerRename = new(row);
@@ -73,12 +73,8 @@ public sealed partial class MainWindow
                     var saved = await editor.SaveAsync(api, lifetime.Token);
                     if (saved is not null && Current())
                     {
-                        ledgerList = saved;
-                        page.Ledgers = saved.Ledgers;
-                        page.AcceptMembershipList();
-                        if (currentLedger?.LedgerId == editor.Target.LedgerId)
-                            DisplayLedgerHeader(saved.Ledgers.Single(row => row.LedgerId == editor.Target.LedgerId));
                         EndLedgerRename();
+                        AcceptLedgerList(api, saved);
                     }
                     return;
                 }
@@ -87,6 +83,10 @@ public sealed partial class MainWindow
                     if (!Current())
                         return;
                     editor.PermissionCheckFailed();
+                    memberships.MarkPermissionUnknown(editor.Target.LedgerId);
+                    page.Render(memberships);
+                    if (currentLedger?.LedgerId == editor.Target.LedgerId)
+                        SynchronizeOpenedLedger(api);
                 }
             }
 
@@ -96,15 +96,11 @@ public sealed partial class MainWindow
                 if (!Current())
                     return;
                 editor.ApplyPermission(verified);
-                page.SetRenamePermissionChecked(verified.LedgerId, true);
-                if (ledgerList is { } previous)
-                {
-                    ledgerList = WithVerifiedRow(previous, verified);
-                    page.Ledgers = ledgerList.Ledgers;
-                    page.SelectLedger(verified.LedgerId);
-                }
+                memberships.AcceptPermission(verified);
+                page.Render(memberships);
+                page.SelectLedger(verified.LedgerId);
                 if (currentLedger?.LedgerId == verified.LedgerId)
-                    RebindLedgerAfterRenameCheck(api, verified);
+                    SynchronizeOpenedLedger(api, verified);
             }
             catch (LedgerRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
             {
@@ -121,51 +117,33 @@ public sealed partial class MainWindow
                 if (Current())
                 {
                     editor.PermissionCheckFailed();
-                    page.SetRenamePermissionChecked(editor.Target.LedgerId, false);
-                    page.ShowRefreshRetry(true);
+                    memberships.MarkPermissionUnknown(editor.Target.LedgerId);
+                    page.Render(memberships);
                 }
             }
         });
     }
 
-    // 名前・権限の照合では本人の保存順と順序版を更新しない。
-    private static LedgerList WithVerifiedRow(LedgerList list, LedgerInfo target) =>
-        list with { Ledgers = list.Ledgers.Select(row => row.LedgerId == target.LedgerId ? target : row).ToArray() };
-
-    private void RebindLedgerAfterRenameCheck(MonetailApiClient api, LedgerInfo opened)
-    {
-        DisplayLedgerHeader(opened);
-        if (management is { } settings)
-        {
-            settings.Context.Rebind(api);
-            settings.DropInaccessibleParticipants();
-        }
-    }
-
     private async Task RefreshAfterRenameTargetLossAsync(LedgerChoiceView page, MonetailApiClient api, Guid lost)
     {
-        const string removed = "この家計簿には参加していないか、家計簿が存在しません。";
         bool Current() => !closed && authentication is null && ReferenceEquals(page, OrderChoices) && ReferenceEquals(api, connection.Api);
         // 参加喪失を確認した行は一覧再取得失敗時にも表示しない。古い順序版で書き込まない。
-        page.CanStartOrder = false;
-        page.Ledgers = page.Ledgers.Where(row => row.LedgerId != lost).ToArray();
-        ledgerList = null;
+        memberships.RemoveTarget(lost);
+        page.Render(memberships, clearSelection: true);
         try
         {
             var latest = await api.ListLedgersAsync(lifetime.Token);
             if (!Current())
                 return;
-            ledgerList = latest;
-            page.Ledgers = latest.Ledgers;
-            page.AcceptMembershipList();
-            ShowError(removed);
+            AcceptLedgerList(api, latest);
+            ShowError(MembershipLost);
         }
         catch (Exception error) when (error is ApiConnectionException or LedgerRequestException)
         {
             if (!Current())
                 return;
-            page.ShowRefreshRetry(true);
-            ShowError(removed + " 所属一覧を再取得できませんでした。");
+            FailMembershipRead();
+            ShowError(MembershipLost + " 所属一覧を再取得できませんでした。");
         }
     }
 
@@ -212,48 +190,31 @@ public sealed partial class MainWindow
             }
             account = authenticated;
             renameOwner = null;
+            ReleaseAuthentication();
+            // 個別GETは一覧より新しい。確認済みのアクセス喪失を古い一覧行で復活させない。
+            var missingFromNewerRead = verified is null && list.Ledgers.Any(row => row.LedgerId == editor.Target.LedgerId);
+            if (missingFromNewerRead)
+                list = list with { Ledgers = list.Ledgers.Where(row => row.LedgerId != editor.Target.LedgerId).ToArray() };
+            else if (verified is not null)
+                list = list with { Ledgers = list.Ledgers.Select(row => row.LedgerId == verified.LedgerId ? verified : row).ToArray() };
+
+            if (!AcceptLedgerList(api, list))
+                RevealMembershipWorkspace();
+            var page = OrderChoices!;
             if (verified is not null)
             {
                 editor.ApplyPermission(verified);
-                list = WithVerifiedRow(list, verified);
-            }
-            else
-                EndLedgerRename();
-
-            var opened = list.Ledgers.FirstOrDefault(row => row.LedgerId == currentLedger?.LedgerId);
-            if (currentLedger is not null && (opened is null || verified is null && opened.LedgerId == editor.Target.LedgerId))
-            {
-                DiscardLedgerContents();
-                ClearLedger();
-                ledgerList = list;
-                NavigateWorkspace(WorkspaceScreen.LedgerChoicePage);
-            }
-            else
-            {
-                ReleaseAuthentication();
-                WorkspaceHost.Visibility = Microsoft.UI.Xaml.Visibility.Visible;
-                WorkspaceHeader.Visibility = currentLedger is null ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
-                if (opened is not null)
-                {
-                    RebindLedgerAfterRenameCheck(api, opened);
-                    if (management is not null)
-                        management.AccountName = authenticated.DisplayName;
-                    recordHome?.Rebind(api, lifetime.Token);
-                }
-            }
-            var page = OrderChoices!;
-            ledgerList = list;
-            page.Ledgers = list.Ledgers;
-            page.AcceptMembershipList();
-            if (verified is not null)
-            {
                 page.SelectLedger(verified.LedgerId);
                 PresentLedgerRename(page, editor);
             }
-            else if (list.Ledgers.Any(row => row.LedgerId == editor.Target.LedgerId))
-                await RefreshAfterRenameTargetLossAsync(page, api, editor.Target.LedgerId);
             else
-                ShowError("この家計簿には参加していないか、家計簿が存在しません。");
+            {
+                EndLedgerRename();
+                if (missingFromNewerRead)
+                    await RefreshAfterRenameTargetLossAsync(page, api, editor.Target.LedgerId);
+                else
+                    ShowError(MembershipLost);
+            }
         }
         catch (Exception error) when (error is AuthenticationRejectedException or AuthenticationContextChangedException)
         {

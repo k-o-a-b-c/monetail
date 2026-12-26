@@ -137,6 +137,11 @@ public partial class App
                 await InvokeAsync(() => LedgerSwitchFooter(dialog, false));
                 await Wait(() => TransferRuntime("renameDialog") is null);
                 Check(!edit.IsEnabled && list.SelectedIndex == 0, "権限確認失敗後は閉じても同じ行の編集を再開できない");
+                var deniedSettings = Find<ManagementPage>(root, "ManagementPage").ViewModel;
+                Check(deniedSettings.Context.Permissions is null && !deniedSettings.Context.CanOperate &&
+                    !deniedSettings.ParticipantsVisible &&
+                    Find<NavigationViewItem>(root, "ParticipantsNavigation").Visibility == Visibility.Collapsed,
+                    "開いている家計簿の改名拒否後に権限確認できないときは旧Admin権限と参加者入口を無効にする");
                 list.SelectedIndex = 1;
                 Check(edit.IsEnabled, "権限未確認の別家計簿があっても確認済みの行まで停止しない");
                 fixture.LedgerPermissionFailure = null;

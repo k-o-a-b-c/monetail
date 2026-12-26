@@ -18,8 +18,7 @@ public sealed partial class MainWindow
     {
         view.HasOpenLedger = currentLedger is not null;
         view.IsManagementList = managementList;
-        view.CanStartOrder = ledgerList is not null;
-        view.Ledgers = ledgerList?.Ledgers ?? [];
+        view.Render(memberships, clearSelection: true);
         view.OpenRequested += OpenSelectedLedger;
         view.AddRequested += AddFromLedgerList;
         view.RefreshRequested += RefreshLedgerList;
@@ -42,21 +41,20 @@ public sealed partial class MainWindow
         var api = connection.Api;
         bool Current() => !closed && authentication is null && ReferenceEquals(view, OrderChoices) && ReferenceEquals(api, connection.Api);
         // 閲覧用の行と選択は維持する。最新の順序版を確認するまで並び順の編集は開始しない。
-        view.CanStartOrder = false;
+        memberships.BeginRefresh();
+        view.Render(memberships);
         return RunAsync(async () =>
         {
             var latest = await api.ListLedgersAsync(lifetime.Token);
             if (Current())
             {
-                ledgerList = latest;
-                view.Ledgers = latest.Ledgers;
-                view.AcceptMembershipList();
+                AcceptLedgerList(api, latest);
             }
         }, message =>
         {
             if (Current())
             {
-                view.ShowRefreshRetry(true);
+                FailMembershipRead();
                 ShowError(message);
             }
         });
@@ -77,7 +75,7 @@ public sealed partial class MainWindow
     private void BeginLedgerOrder(object? sender, EventArgs args)
     {
         if (!closed && !busy && authentication is null && sender is LedgerChoiceView { Order: null } page &&
-            ReferenceEquals(page, OrderChoices) && page.CanStartOrder && ledgerList is { } list)
+            ReferenceEquals(page, OrderChoices) && memberships.CanStartOrder && memberships.List is { } list)
             page.ShowOrder(new LedgerOrderViewModel(list), currentLedger is null);
     }
 
@@ -89,22 +87,25 @@ public sealed partial class MainWindow
         var api = connection.Api;
         await RunAsync(async () =>
         {
+            var before = order.Baseline;
             var result = await order.SaveAsync(api, lifetime.Token);
             if (closed || !ReferenceEquals(page, OrderChoices) || !ReferenceEquals(order, page.Order) ||
                 !ReferenceEquals(api, connection.Api) || authentication is not null)
                 return;
-            ledgerList = result ?? order.Baseline;
-            if (result is not null)
-                page.EndOrder(result);
+            // 200か検証済みの順序版409だけが新規の全一覧。拒否や通信失敗時の元一覧を再採用しない。
+            if (result is null && ReferenceEquals(before, order.Baseline))
+                return;
+            if (!AcceptLedgerList(api, order.Baseline, clearSelection: result is not null) && result is not null)
+                page.ReleaseOrder();
         });
     }
 
     private void CancelLedgerOrder(object? sender, EventArgs args)
     {
-        if (closed || busy || sender is not LedgerChoiceView { Order: { } order } view || !ReferenceEquals(view, OrderChoices))
+        if (closed || busy || sender is not LedgerChoiceView { Order: not null } view || !ReferenceEquals(view, OrderChoices))
             return;
-        ledgerList = order.Baseline;
-        view.EndOrder(order.Baseline, view.SelectedId);
+        view.ReleaseOrder();
+        view.Render(memberships);
     }
 
     private async Task<bool> ConfirmOrderLeaveAsync(bool switchLedger = false)
@@ -141,7 +142,8 @@ public sealed partial class MainWindow
         if (OrderChoices is { } view)
         {
             view.ReleaseOrder();
-            view.Ledgers = [];
+            memberships.Clear();
+            view.Render(memberships, clearSelection: true);
         }
         ReleaseWorkspace();
         DiscardLedgerContents();
@@ -173,32 +175,11 @@ public sealed partial class MainWindow
             account = authenticated;
             orderOwner = null;
             order.Resume(latest);
-            if (currentLedger is { } opened && !latest.Ledgers.Any(row => row.LedgerId == opened.LedgerId))
-            {
-                DiscardLedgerContents();
-                ClearLedger();
-                ledgerList = latest;
-                NavigateWorkspace(WorkspaceScreen.LedgerChoicePage);
+            ReleaseAuthentication();
+            if (AcceptLedgerList(api, latest))
                 OrderChoices!.ShowOrder(order, allowLogout: true);
-            }
             else
-            {
-                ledgerList = latest;
-                ReleaseAuthentication();
-                if (currentLedger is { } current)
-                {
-                    DisplayLedgerHeader(latest.Ledgers.Single(row => row.LedgerId == current.LedgerId));
-                    if (management is { } settings)
-                    {
-                        settings.Context.Rebind(api);
-                        settings.AccountName = authenticated.DisplayName;
-                        settings.DropInaccessibleParticipants();
-                    }
-                    recordHome?.Rebind(api, lifetime.Token);
-                }
-                WorkspaceHost.Visibility = Visibility.Visible;
-                WorkspaceHeader.Visibility = ManagementPage is null ? Visibility.Collapsed : Visibility.Visible;
-            }
+                RevealMembershipWorkspace();
         }
         catch (Exception error) when (error is AuthenticationRejectedException or AuthenticationContextChangedException)
         {

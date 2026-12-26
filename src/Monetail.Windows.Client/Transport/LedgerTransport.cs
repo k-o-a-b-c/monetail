@@ -42,27 +42,54 @@ public sealed partial class MonetailApiClient
     }
 
     public Task<LedgerList> ListLedgersAsync(CancellationToken token = default) =>
-        Session.ExecuteAuthenticatedAsync(async (accessToken, cancellation) =>
+        ReadMembershipListAsync(null, token);
+
+    public Task<LedgerList> ReadAccountOrderRecoveryAsync(Guid? openedLedgerId, CancellationToken token = default) =>
+        ReadMembershipListAsync(openedLedgerId, token);
+
+    private Task<LedgerList> ReadMembershipListAsync(Guid? recoveringLedger, CancellationToken token) =>
+        ExecuteMembershipListAsync(async (access, ct) =>
         {
-            var bytes = await SendAsync(HttpMethod.Get, "ledgers", accessToken, cancellation, acceptsNotFound: false, acceptsZstd: true,
+            var bytes = await SendAsync(HttpMethod.Get, "ledgers", access, ct, acceptsNotFound: false, acceptsZstd: true,
                 successStatus: HttpStatusCode.OK, validateSuccess: response => RequireJsonContent(response.Content));
             return ReadLedgerList(bytes);
-        }, token);
+        }, token, recoveringLedger: recoveringLedger);
 
-    public async Task<LedgerList> ReadAccountOrderRecoveryAsync(Guid? openedLedgerId, CancellationToken token = default)
+    // 全件を伴う操作だけで共用する。操作固有の応答検証と認証の再照合が終わるまで権限に触れない。
+    private async Task<LedgerList> ExecuteMembershipListAsync(Func<string, CancellationToken, Task<LedgerList>> operation,
+        CancellationToken token, Guid? recoveringLedger = null, Guid? renameTarget = null)
     {
-        var generation = Masters.Capture();
-        var latest = await ListLedgersAsync(token);
-        if (openedLedgerId is not Guid id)
-            Masters.Accept(generation, token);
-        else if (latest.Ledgers.FirstOrDefault(row => row.LedgerId == id) is { } opened)
+        var read = Masters.CaptureMembershipList(out var active);
+        var opened = recoveringLedger ?? active;
+        LedgerList latest;
+        try
         {
-            // 同じGETで確認できた、復帰前から開いていた家計簿の権限だけを戻す。
-            generation = Masters.ConfirmPermissions(generation, id, new(opened.Role, opened.MyPersonId), token);
-            Masters.AcceptPermissionResult(generation, id, token);
+            latest = await Session.ExecuteAuthenticatedAsync((access, ct) =>
+            {
+                Masters.CheckMembershipRead(read, opened, ct);
+                return operation(access, ct);
+            }, token);
         }
-        else
-            Masters.AcceptPermissionRead(generation, id, token);
+        catch (LedgerOrderConflictException conflict)
+        {
+            Masters.ApplyMembershipList(read, opened, conflict.Latest, token);
+            throw;
+        }
+        catch (LedgerRequestException error) when (renameTarget is Guid target &&
+            error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
+        {
+            Masters.CheckMembershipRead(read, opened, token);
+            // 対象が開いている家計簿に一致するときだけ未確認に戻す。不在の確定は個別GETに任せる。
+            Masters.InvalidateOnMismatch(read, target, token, invalidateAdminAccess: true);
+            Masters.CheckMembershipRead(read, opened, token);
+            throw;
+        }
+        catch (LedgerRenameConflictException)
+        {
+            Masters.CheckMembershipRead(read, opened, token);
+            throw;
+        }
+        Masters.ApplyMembershipList(read, opened, latest, token);
         return latest;
     }
 
@@ -73,7 +100,7 @@ public sealed partial class MonetailApiClient
         if (payload.Length > 65_536)
             throw new LedgerRequestException(HttpStatusCode.RequestEntityTooLarge);
 
-        return Session.ExecuteAuthenticatedAsync(async (access, ct) =>
+        return ExecuteMembershipListAsync(async (access, ct) =>
         {
             using var body = new ByteArrayContent(payload);
             body.Headers.ContentType = new("application/json") { CharSet = "utf-8" };
@@ -114,7 +141,7 @@ public sealed partial class MonetailApiClient
     }
 
     public Task<LedgerList> CreateLedgerAsync(LedgerCreationDraft draft, bool replay = false, CancellationToken token = default) =>
-        Session.ExecuteAuthenticatedAsync(async (accessToken, cancellation) =>
+        ExecuteMembershipListAsync(async (accessToken, cancellation) =>
         {
             Guid? createdId = null;
             var bytes = await SendAsync(HttpMethod.Post, "ledgers", accessToken, cancellation,
@@ -193,7 +220,7 @@ public sealed partial class MonetailApiClient
         LedgerInfo ledger;
         try
         {
-            ledger = await ReadLedgerAsync(HttpMethod.Get, $"ledgers/{ledgerId:D}", ledgerId, token, generation);
+            ledger = await ReadLedgerTargetAsync(generation, ledgerId, token);
         }
         catch (LedgerRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
         {
@@ -205,25 +232,41 @@ public sealed partial class MonetailApiClient
     public async Task<LedgerInfo> OpenLedgerAsync(Guid ledgerId, CancellationToken token = default)
     {
         var generation = Masters.Capture();
-        var ledger = await ReadLedgerAsync(HttpMethod.Post, $"ledgers/{ledgerId:D}/open", ledgerId, token);
+        var ledger = await Session.ExecuteAuthenticatedAsync(async (access, ct) =>
+        {
+            var bytes = await SendResponseAsync(HttpMethod.Post, $"ledgers/{ledgerId:D}/open", access, ct, ReadBoundedAsync,
+                successStatus: HttpStatusCode.OK);
+            using var document = Parse(bytes, LedgerJson);
+            var row = ReadLedger(document.RootElement);
+            return row.LedgerId == ledgerId ? row : throw new ApiConnectionException();
+        }, token);
         Masters.Activate(generation, ledger, token);
         return ledger;
     }
 
-    private Task<LedgerInfo> ReadLedgerAsync(HttpMethod method, string path, Guid ledgerId, CancellationToken token,
-        MasterCache.Generation? generation = null) =>
-        Session.ExecuteAuthenticatedAsync(async (accessToken, cancellation) =>
+    // 操作対象の確認は開くPOSTと異なり、選択を保存せず、厳密に検証した同じGET結果だけを使う。
+    private async Task<LedgerInfo> ReadLedgerTargetAsync(MasterCache.Generation generation, Guid ledgerId, CancellationToken token)
+    {
+        try
         {
-            if (generation is { } read)
-                Masters.AcceptPermissionRead(read, ledgerId, cancellation);
-            var bytes = await SendResponseAsync(method, path, accessToken, cancellation, ReadBoundedAsync,
-                successStatus: HttpStatusCode.OK);
-            using var document = Parse(bytes, LedgerJson);
-            var ledger = ReadLedger(document.RootElement);
-            if (ledger.LedgerId != ledgerId)
-                throw new ApiConnectionException();
+            var ledger = await Session.ExecuteAuthenticatedAsync(async (access, ct) =>
+            {
+                Masters.AcceptPermissionRead(generation, ledgerId, ct);
+                var bytes = await SendResponseAsync(HttpMethod.Get, $"ledgers/{ledgerId:D}", access, ct, ReadBusinessResponseAsync,
+                    successStatus: HttpStatusCode.OK, validateSuccess: response => RequireJsonContent(response.Content),
+                    readFailure: (response, cancel) => ReadLedgerFailureAsync(response, HttpMethod.Get, cancel), acceptsZstd: true);
+                var row = ReadLedgerJson(bytes, ReadLedger);
+                return row.LedgerId == ledgerId ? row : throw new ApiConnectionException();
+            }, token);
+            Masters.AcceptPermissionRead(generation, ledgerId, token);
             return ledger;
-        }, token);
+        }
+        catch (LedgerRequestException)
+        {
+            Masters.AcceptPermissionRead(generation, ledgerId, token);
+            throw;
+        }
+    }
 
     private static LedgerInfo ReadLedger(JsonElement json)
     {

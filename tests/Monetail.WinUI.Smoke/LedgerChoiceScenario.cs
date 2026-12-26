@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Monetail.WinUI.Views;
+using Monetail.Windows.Presentation.Management;
 
 namespace Monetail.WinUI.Smoke;
 
@@ -26,10 +27,12 @@ public partial class App
             choices.SelectedIndex = 1;
             Check(open.IsEnabled && notifications.Count == 0 && fixture.Requests.All(p => !p.EndsWith("/open", StringComparison.Ordinal)),
                 "選択状態と開くボタンの有効化はUserControl内で扱い、選択だけでは通知・通信しない");
-            page.Ledgers = [];
+            var state = new LedgerChoiceState();
+            page.Render(state);
             Check(choices.Items.Count == 0 && choices.SelectedItem is null && !open.IsEnabled && notifications.Count == 0,
                 "一覧クリアは選択とボタンを解除し開く要求を発行しない");
-            page.Ledgers = data;
+            state.AcceptList(new(data, Guid.NewGuid()));
+            page.Render(state);
             Check(choices.SelectedItem is null && !open.IsEnabled, "一覧を再表示しても元の選択を自動採用しない");
             choices.SelectedIndex = 0; choices.ScrollIntoView(choices.Items[0]);
             await Wait(() => choices.ContainerFromIndex(0) is ListViewItem { IsLoaded: true, ActualWidth: > 0 });

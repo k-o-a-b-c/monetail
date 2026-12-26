@@ -33,7 +33,7 @@ public sealed partial class LedgerClientTests
         var cache = f.Api.Masters;
         cache.Activate(cache.Capture(), opened, default);
 
-        var result = await f.Api.RenameLedgerAsync(row.LedgerId, revision, " 共\r\n通 名　");
+        var result = await f.Api.RenameLedgerAsync(row with { Revision = revision, Name = unchanged ? row.Name : "旧名" }, " 共\r\n通 名　");
 
         Assert.Equal([opened, row], result.Ledgers);
         Assert.Equal(OrderRevision, result.OrderRevision);
@@ -46,8 +46,8 @@ public sealed partial class LedgerClientTests
     public async Task InvalidRenameIsRejectedBeforeSending()
     {
         using var f = new Fixture(_ => Json(First));
-        await Assert.ThrowsAsync<FormatException>(() => f.Api.RenameLedgerAsync(First.LedgerId, First.Revision, " \r\n "));
-        await Assert.ThrowsAsync<FormatException>(() => f.Api.RenameLedgerAsync(First.LedgerId, First.Revision, new string('a', 101)));
+        await Assert.ThrowsAsync<FormatException>(() => f.Api.RenameLedgerAsync(First, " \r\n "));
+        await Assert.ThrowsAsync<FormatException>(() => f.Api.RenameLedgerAsync(First, new string('a', 101)));
         Assert.Empty(f.Requests);
     }
 
@@ -101,9 +101,9 @@ public sealed partial class LedgerClientTests
             return response;
         });
 
-        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.RenameLedgerAsync(target.LedgerId, revision, target.Name));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.RenameLedgerAsync(target with { Revision = revision, Name = "旧名" }, target.Name));
         Assert.Single(writes);
-        var retried = await f.Api.RenameLedgerAsync(target.LedgerId, revision, target.Name);
+        var retried = await f.Api.RenameLedgerAsync(target with { Revision = revision, Name = "旧名" }, target.Name);
         Assert.Equal([Second, target], retried.Ledgers);
         Assert.Equal(2, writes.Count);
         Assert.Equal(writes[0], writes[1]);
@@ -117,7 +117,7 @@ public sealed partial class LedgerClientTests
         var cache = f.Api.Masters;
         cache.Activate(cache.Capture(), First, default);
 
-        var error = await Assert.ThrowsAsync<LedgerRenameConflictException>(() => f.Api.RenameLedgerAsync(target.LedgerId, Guid.NewGuid(), "修正"));
+        var error = await Assert.ThrowsAsync<LedgerRenameConflictException>(() => f.Api.RenameLedgerAsync(target with { Revision = Guid.NewGuid() }, "修正"));
 
         Assert.Equal(target, error.Latest);
         Assert.Null(f.Api.LedgerPermissions(target.LedgerId));
@@ -150,7 +150,7 @@ public sealed partial class LedgerClientTests
         };
         using var f = new Fixture(_ => RecordRevisionResponse.Row(row, variant: defect));
 
-        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.RenameLedgerAsync(target.LedgerId, target.Revision, "修正"));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.RenameLedgerAsync(target, "修正"));
         Assert.Single(f.Requests);
     }
 
@@ -174,7 +174,7 @@ public sealed partial class LedgerClientTests
             _ => new((HttpStatusCode)status)
         });
 
-        var error = await Assert.ThrowsAsync<LedgerRequestException>(() => f.Api.RenameLedgerAsync(First.LedgerId, First.Revision, "修正"));
+        var error = await Assert.ThrowsAsync<LedgerRequestException>(() => f.Api.RenameLedgerAsync(First, "修正"));
 
         Assert.Equal((HttpStatusCode)status, error.StatusCode);
         Assert.Equal(field, error.Field);
@@ -193,10 +193,10 @@ public sealed partial class LedgerClientTests
         var opened = First with { Role = LedgerRole.Admin };
         f.Api.Masters.Activate(f.Api.Masters.Capture(), opened, default);
 
-        var error = await Assert.ThrowsAsync<LedgerRequestException>(() => f.Api.RenameLedgerAsync(opened.LedgerId, opened.Revision, "修正"));
+        var error = await Assert.ThrowsAsync<LedgerRequestException>(() => f.Api.RenameLedgerAsync(opened, "修正"));
 
         Assert.Equal(HttpStatusCode.Forbidden, error.StatusCode);
-        Assert.NotNull(f.Api.AdminAccessVersion(opened.LedgerId));
+        Assert.Null(f.Api.LedgerPermissions(opened.LedgerId));
         Assert.Single(f.Requests);
     }
 
@@ -213,9 +213,9 @@ public sealed partial class LedgerClientTests
         using var f = new Fixture(_ => CompressedRenameResponse(payload));
 
         if (extra == 0)
-            Assert.Equal(row, Assert.Single((await f.Api.RenameLedgerAsync(row.LedgerId, First.Revision, row.Name)).Ledgers));
+            Assert.Equal(row, Assert.Single((await f.Api.RenameLedgerAsync(row, row.Name)).Ledgers));
         else
-            await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.RenameLedgerAsync(row.LedgerId, First.Revision, row.Name));
+            await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.RenameLedgerAsync(row, row.Name));
         Assert.Single(f.Requests);
     }
 
@@ -241,7 +241,7 @@ public sealed partial class LedgerClientTests
             _ => RequestConflictResponse.Create()
         });
 
-        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.RenameLedgerAsync(First.LedgerId, First.Revision, "修正"));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.RenameLedgerAsync(First, "修正"));
         Assert.Single(f.Requests);
     }
 
@@ -319,7 +319,7 @@ public sealed partial class LedgerClientTests
         var cache = f.Api.Masters;
         cache.Activate(cache.Capture(), opened, default);
         Task pending = reply == "removed" ? f.Api.ReadLedgerRenameTargetAsync(opened.LedgerId, opened.LedgerId) :
-            f.Api.RenameLedgerAsync(opened.LedgerId, Guid.NewGuid(), opened.Name);
+            f.Api.RenameLedgerAsync(opened with { Revision = Guid.NewGuid(), Name = "旧名" }, opened.Name);
         Assert.Single(f.Requests);
         cache.Activate(cache.Capture(), Second, default);
         delayed.SetResult(reply switch

@@ -1,4 +1,3 @@
-using Monetail.Domain.Ledgers;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Monetail.Windows.Client.Transport;
@@ -12,48 +11,28 @@ public sealed partial class LedgerChoiceView : Page
 {
     public LedgerChoiceView() => InitializeComponent();
 
-    public IReadOnlyList<LedgerInfo> Ledgers
-    {
-        get => LedgerChoices.ItemsSource as IReadOnlyList<LedgerInfo> ?? [];
-        set
-        {
-            LedgerChoices.ItemsSource = value;
-            LedgerChoices.SelectedItem = null;
-            UpdateSelection();
-        }
-    }
-
+    private LedgerChoiceState? state;
+    public IReadOnlyList<LedgerInfo> Ledgers => LedgerChoices.ItemsSource as IReadOnlyList<LedgerInfo> ?? [];
     public LedgerOrderViewModel? Order => (OrderHost.Content as LedgerOrderView)?.Model;
     public Guid? SelectedId => (LedgerChoices.SelectedItem as LedgerInfo)?.LedgerId;
-    private bool listVerified;
-    public bool CanStartOrder
+    public bool CanRename(LedgerInfo row) => state?.CanRename(row) == true;
+
+    // 表示の再生成を所属一覧や権限の再取得と混同しない。選択はこのViewの寿命に限る。
+    internal void Render(LedgerChoiceState choices, bool clearSelection = false)
     {
-        get => listVerified;
-        set
+        state = choices;
+        var rows = choices.List?.Ledgers ?? Array.Empty<LedgerInfo>();
+        if (!ReferenceEquals(LedgerChoices.ItemsSource, rows))
         {
-            listVerified = value;
-            LedgerOrderButton.IsEnabled = value;
-            UpdateSelection();
+            var selected = clearSelection ? null : SelectedId;
+            LedgerChoices.ItemsSource = rows;
+            LedgerChoices.SelectedItem = selected is Guid id ? rows.FirstOrDefault(row => row.LedgerId == id) : null;
         }
-    }
-    private readonly HashSet<Guid> unverifiedRenameTargets = [];
-
-    public bool CanRename(LedgerInfo row) => CanStartOrder && row.Role == LedgerRole.Admin && !unverifiedRenameTargets.Contains(row.LedgerId);
-
-    public void SetRenamePermissionChecked(Guid target, bool verified)
-    {
-        if (verified)
-            unverifiedRenameTargets.Remove(target);
-        else
-            unverifiedRenameTargets.Add(target);
+        else if (clearSelection)
+            LedgerChoices.SelectedItem = null;
+        LedgerOrderButton.IsEnabled = choices.CanStartOrder;
+        RefreshLedgerListButton.Content = choices.ShowRetry ? "再試行" : "一覧を更新";
         UpdateSelection();
-    }
-
-    public void AcceptMembershipList()
-    {
-        unverifiedRenameTargets.Clear();
-        CanStartOrder = true;
-        ShowRefreshRetry(false);
     }
 
     public event EventHandler<LedgerInfo>? EditRequested;
@@ -65,7 +44,6 @@ public sealed partial class LedgerChoiceView : Page
 
     public void SelectLedger(Guid id) =>
         LedgerChoices.SelectedItem = Ledgers.FirstOrDefault(row => row.LedgerId == id);
-    public void ShowRefreshRetry(bool failed) => RefreshLedgerListButton.Content = failed ? "再試行" : "一覧を更新";
     public event EventHandler? OrderRequested;
     public event EventHandler? SaveOrderRequested;
     public event EventHandler? CancelOrderRequested;
@@ -91,12 +69,6 @@ public sealed partial class LedgerChoiceView : Page
         ListPanel.Visibility = Visibility.Visible;
     }
 
-    public void EndOrder(LedgerList list, Guid? selectedId = null)
-    {
-        ReleaseOrder();
-        Ledgers = list.Ledgers;
-        LedgerChoices.SelectedItem = list.Ledgers.FirstOrDefault(row => row.LedgerId == selectedId);
-    }
     public event EventHandler? AddRequested;
     public event EventHandler? RefreshRequested;
     public event EventHandler? LogoutRequested;

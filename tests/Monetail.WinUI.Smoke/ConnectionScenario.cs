@@ -29,6 +29,7 @@ public partial class App
         await CheckStartupBoundaries();
         await CheckAccountLedgerOrder();
         await CheckLedgerRenameAsync();
+        await CheckMembershipListReconcilesActiveLedgerAsync();
         using (var fixture = new SyntheticConnection())
         {
             var root = await OpenSyntheticWindow(fixture, (_, initial) =>
@@ -386,6 +387,17 @@ public partial class App
         internal readonly List<string> RenameBodies = [];
         internal void AllowOtherRename() => second = second with { Role = LedgerRole.Admin };
         private Guid[]? savedOrder;
+        private bool omitFirstMembership;
+        internal void RemoveFirstMembership()
+        {
+            omitFirstMembership = true;
+            ledgerOrderRevision = Guid.NewGuid();
+        }
+        internal void ChangeAccountOrder()
+        {
+            savedOrder = [second.LedgerId, first.LedgerId];
+            ledgerOrderRevision = Guid.NewGuid();
+        }
         internal bool CreationStoreUnavailable;
         internal bool CompleteLogin, FailCreation, FailLogout, FailConnection, FailLedgerRead, HasPreviousLedger, FailBrowser, RejectAuthentication;
         internal int ChoiceCount, BrowserOpens;
@@ -619,9 +631,9 @@ public partial class App
             {
                 if (LedgerPermissionFailure is { } failure)
                     return LedgerPermissionProblem(failure);
-                return CannotOpenLedger ? LedgerPermissionProblem(HttpStatusCode.NotFound) : Json(FirstLedger);
+                return CannotOpenLedger || omitFirstMembership ? LedgerPermissionProblem(HttpStatusCode.NotFound) : Json(FirstLedger);
             }
-            if (path == $"/ledgers/{first.LedgerId:D}/open") return CannotOpenLedger ? LedgerPermissionProblem(HttpStatusCode.NotFound) : Json(FirstLedger);
+            if (path == $"/ledgers/{first.LedgerId:D}/open") return CannotOpenLedger || omitFirstMembership ? LedgerPermissionProblem(HttpStatusCode.NotFound) : Json(FirstLedger);
             if (path == "/tax-rates")
             {
                 TaxRatesRequests++;
@@ -650,7 +662,8 @@ public partial class App
 
         private LedgerList CurrentLedgerList()
         {
-            var rows = new[] { FirstLedger, second }.Take(ChoiceCount).ToArray();
+            var rows = new[] { FirstLedger, second }.Take(ChoiceCount)
+                .Where(row => !omitFirstMembership || row.LedgerId != first.LedgerId).ToArray();
             if (savedOrder is not null)
                 rows = rows.OrderBy(row => Array.IndexOf(savedOrder, row.LedgerId)).ToArray();
             return new(rows, ledgerOrderRevision);

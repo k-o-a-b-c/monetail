@@ -38,7 +38,7 @@ public sealed partial class LedgerClientTests
         var latest = await fixture.Api.ReadAccountOrderRecoveryAsync(previouslyOpened ? First.LedgerId : null);
 
         Assert.Equal(Second, Assert.Single(latest.Ledgers));
-        Assert.Null(fixture.Api.LedgerPermissions(First.LedgerId));
+        Assert.Equal(previouslyOpened ? new PeoplePermissions(null, null) : null, fixture.Api.LedgerPermissions(First.LedgerId));
         Assert.Null(fixture.Api.LedgerPermissions(Second.LedgerId));
         Assert.Equal((HttpMethod.Get, "/ledgers"), Assert.Single(fixture.Requests));
     }
