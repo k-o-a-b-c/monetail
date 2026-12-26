@@ -1,4 +1,5 @@
 using Monetail.Domain.Ledgers;
+using Monetail.Domain.Masters;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;
 using Monetail.Api.Persistence;
@@ -90,13 +91,51 @@ public sealed class LedgerService(ApiDbContext context, TimeProvider time, ILogg
         await using var transaction = await context.Database.BeginTransactionAsync(token);
         await AccountStateAsync(current.AuthUserId, token);
         await context.SaveChangesAsync(token);
-        var list = await ReadListAsync(current.AuthUserId, token)
-            ?? throw new InvalidOperationException("家計簿一覧の順序版が保存されていません。");
+        var list = await RequireListAsync(current.AuthUserId, token);
         if (!await sessions.IsCurrentAsync(current, token))
             return null;
         await transaction.CommitAsync(token);
         return list;
     }
+
+    /// <summary>本人の全参加家計簿の並び順だけを原子的に保存する。</summary>
+    public async Task<LedgerListResponse> SaveOrderAsync(Guid revision, IReadOnlyList<Guid> ids, CurrentSession current, CancellationToken token)
+    {
+        var accountId = current.AuthUserId;
+        await using var transaction = await context.Database.BeginTransactionAsync(token);
+        var state = await AccountStateAsync(accountId, token);
+        if (state.OrderRevision != revision)
+        {
+            // 初めて必要になった管理行はここで確定し、競合応答の版を次回も利用できるようにする。
+            await context.SaveChangesAsync(token);
+            var latest = await RequireListAsync(accountId, token);
+            await transaction.CommitAsync(token);
+            throw new LedgerApiFault(409, "revision_conflict", "家計簿の並び順が変更されています。", latest: latest);
+        }
+
+        var rows = await context.Set<LedgerMember>().Where(row => row.AuthUserId == accountId)
+            .OrderBy(row => row.DisplayOrder).ThenBy(row => row.LedgerId).ToArrayAsync(token);
+        var decision = MasterOrder.Evaluate(rows.Select(row => row.LedgerId).ToArray(), ids);
+        if (decision == MasterOrderDecision.Invalid)
+            throw LedgerPayload.Bad("現在の全家計簿を重複なく指定してください。", "ledgerIds");
+
+        if (decision == MasterOrderDecision.Changed)
+        {
+            var positions = ids.Select((id, index) => (id, index)).ToDictionary(value => value.id, value => value.index);
+            foreach (var row in rows)
+                row.DisplayOrder = positions[row.LedgerId];
+            state.OrderRevision = Guid.NewGuid();
+        }
+
+        await context.SaveChangesAsync(token);
+        var response = await RequireListAsync(accountId, token);
+        await transaction.CommitAsync(token);
+        return response;
+    }
+
+    private async Task<LedgerListResponse> RequireListAsync(string accountId, CancellationToken token) =>
+        await ReadListAsync(accountId, token)
+        ?? throw new InvalidOperationException("家計簿一覧の順序版が保存されていません。");
 
     // 一つのSELECTで一覧と順序版を取得する。
     private Task<LedgerListResponse?> ReadListAsync(string accountId, CancellationToken token) =>
@@ -147,8 +186,7 @@ public sealed class LedgerService(ApiDbContext context, TimeProvider time, ILogg
             OperationType = "ledger.create", RequestHash = hash, CreatedAtUtc = now
         });
         await context.SaveChangesAsync(token);
-        var response = await ReadListAsync(current.AuthUserId, token)
-            ?? throw new InvalidOperationException("家計簿一覧の順序版が保存されていません。");
+        var response = await RequireListAsync(current.AuthUserId, token);
         // 作成者が有効な管理者の家計簿だけを確定する。
         if (!await context.Set<LedgerMember>().AsNoTracking().AnyAsync(row => row.LedgerId == ledger.Id &&
             row.AuthUserId == current.AuthUserId && row.Role == LedgerRole.Admin, token))

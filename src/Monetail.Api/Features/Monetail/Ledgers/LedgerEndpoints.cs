@@ -52,6 +52,15 @@ public static class LedgerEndpoints
                 _ => Results.Unauthorized()
             };
         }).RequireRateLimiting(LedgerRateLimits.WritePolicy);
+        routes.MapPut("/order", async Task<IResult> (HttpContext http, LedgerService service) =>
+        {
+            LedgerPayload.RequireEmptyQuery(http.Request.Query);
+            var input = await LedgerPayload.ReadAsync(http, "revision", "ledgerIds");
+            var revision = input.Uuid("revision");
+            var ids = input.UuidList("ledgerIds", "家計簿の一覧を指定してください。", "家計簿の一覧を確認してください。");
+            LedgerPayload.RequireDistinctIds(ids, "ledgerIds");
+            return Results.Ok(await service.SaveOrderAsync(revision, ids, http.GetCurrentSession(), http.RequestAborted));
+        }).RequireRateLimiting(LedgerRateLimits.WritePolicy);
         routes.MapGet("", async Task<IResult> (HttpContext http, LedgerService service, SessionService sessions) =>
         {
             var current = http.GetCurrentSession();
