@@ -146,6 +146,8 @@ public sealed class LedgerAccountStateTests
         using var anonymous = app.Client();
         var target = await CreateAsync(owner, "private-ledger");
         var selected = await CreateAsync(owner, "previous-selection");
+        using var openSelected = await owner.PostAsync($"/ledgers/{selected.LedgerId:D}/open", null);
+        Assert.Equal(HttpStatusCode.OK, openSelected.StatusCode);
         using var issued = await owner.PostBusinessAsync($"/ledgers/{target.LedgerId}/invitations", new { requestId = Guid.NewGuid() });
         Assert.Equal(HttpStatusCode.Created, issued.StatusCode);
         var invitation = await issued.Content.ReadFromJsonAsync<JsonElement>();
