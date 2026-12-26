@@ -49,7 +49,7 @@ public partial class App
                 ReferenceEquals(editor, TransferEditing) && ReferenceEquals(draft, TransferEditing?.Draft) &&
                 ReferenceEquals(amount, Find<TextBox>(root, "TransferAmount")) && amount.Text == "12x" && date.Text == "2026/" && editor.Revision == saved.Revision,
                 "記録一覧のリセットは取得を終了しても振替のモデル・コントロール・未確定入力・旧版を破棄しない");
-            Call("ClearLedger");
+            Call("ClearLedger", true);
             Check(TransferRuntime("currentLedger") is null && ReferenceEquals(editor, TransferEditing) && amount.Text == "12x",
                 "家計簿コンテキストの解除だけでは振替編集を破棄しない");
             Call("DiscardLedgerContents");
@@ -73,7 +73,7 @@ public partial class App
             Check(ReferenceEquals(editor, ReceiptEditing) && ReferenceEquals(input, ReceiptView.ViewModel?.ParentInput) &&
                 ReferenceEquals(memo, Find<TextBox>(root, "ReceiptMemo")) && memo.Text == "保持するメモ",
                 "記録一覧のリセットはレシート編集モデル・入力状態・コントロールも破棄しない");
-            Call("ClearLedger");
+            Call("ClearLedger", true);
             Check(ReferenceEquals(editor, ReceiptEditing) && memo.Text == "保持するメモ", "家計簿の解除とレシート編集破棄も独立する");
             Call("DiscardLedgerContents");
             Check(ReceiptEditing is null && retainedReceipt.ViewModel is null && !Visible(root, "ReceiptEditorPage"),
