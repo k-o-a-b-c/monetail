@@ -151,8 +151,7 @@ public partial class App
             var root = await OpenSyntheticWindow(fixture);
             await StartSyntheticAsync();
             await window!.OpenTransferEditorAsync(saved.TransferId);
-            Find<TextBox>(root, "TransferAmount").Text = "2000";
-            await Wait(() => TransferEditing?.Draft.Amount == 2000);
+            await Wait(() => TransferEditing?.TransferId == saved.TransferId && Find<Button>(root, "TransferDelete").IsEnabled);
             server.Rows[saved.TransferId] = saved with { Revision = Guid.NewGuid() };
             await InvokeAsync(() => Find<Button>(root, "TransferDelete"));
             await ConfirmTransfer(root, ContentDialogResult.Primary);
@@ -160,10 +159,12 @@ public partial class App
             server.Rows.Remove(saved.TransferId);
             var reads = server.Reads.Count;
             await InvokeAsync(() => Find<Button>(root, "TransferLoadLatest"));
-            await Wait(() => TransferEditing is null && server.Reads.Count >= reads + 2);
-            Check(server.Writes.Count == 1 && server.Reads.Skip(reads).First().AbsolutePath.EndsWith($"/transfers/{saved.TransferId:D}") &&
+            await Wait(() => TransferEditing is null && server.Reads.Count >= reads + 2 && window!.TransferHomeReady &&
+                Visible(root, "HomePage") && Find<ListView>(root, "TransferList").Items.Count == 0);
+            Check(server.Writes.Count == 1 && server.Writes[0].Method == HttpMethod.Delete &&
+                server.Reads.Skip(reads).First().AbsolutePath.EndsWith($"/transfers/{saved.TransferId:D}") &&
                 server.Reads.Skip(reads).Last().AbsolutePath.EndsWith("/transfers") &&
-                Visible(root, "TransferRegisterPlaceholder") && EditorDialog(root, "TransferConfirmationDialog") is null,
+                Visible(root, "HomePage") && EditorDialog(root, "TransferConfirmationDialog") is null,
                 "再読込時に対象の不在が確定した場合は追加同意・再削除や新規化なしで正規一覧に戻る");
         }
         using (var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true })
