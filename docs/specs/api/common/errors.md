@@ -23,7 +23,6 @@
 | --- | --- | --- |
 | `errors` | 共通構造のオブジェクト（条件付き） | `invalid_input` の項目別エラー。詳細は[エラー箇所の指定](#エラー箇所の指定)。それ以外の問題種別では省略 |
 | `field` | 文字列（条件付き） | `invalid_input` 以外の問題種別で個別契約が特定する対象項目。該当しない場合は省略 |
-| `latest` | オブジェクト（条件付き） | [家計簿の並び順PUT](../features/ledgers.md)の `revision_conflict` だけで必須。ほかの操作では省略し、`null` も返さない |
 
 業務処理中の保存先・内部障害は次のように区別する。個別契約に該当すると確認した入力不備・競合等は、これらの障害に置き換えない。
 
@@ -42,7 +41,7 @@
 
 - 項目を特定する場合は項目名・クエリ名とし、複数階層は0始まりの配列添字を含む項目パスを用いる（例：`balances[2].valuationAmount`）。未知・重複JSONキーでは階層を問わず項目の特定を要求しない（[入力・検証](validation.md#jsonクエリ)）。
 - 並び順PUTのID配列・要素・全ID集合の不備は、機能別契約に定める配列名（`ledgerIds`・`personIds`・`categoryIds`・`paymentMethodIds`）を返す。一括PATCH等の行・項目を特定する不備は機能別契約に定める具体的な項目パスを返す。空配列など配列全体の不備は配列名を返す。個別エラー表で定めた値を維持する。
-- `revision_conflict` の `field` は家計簿・人物・科目・支払方法・参加者・レシート・振替の単一操作（並び順PUTを含む）では省略。残高・支払メモの一括PATCHでは競合した要素の `balances[i].revision`・`paymentMemos[i].revision` とする。所属順の競合だけは、現在開いている家計簿の参加状態・役割を確認できるよう、本人の全所属と順序版を `latest` に返す。[原子性・認可](concurrency.md#原子性認可)は全操作で維持する。
+- `revision_conflict` の `field` は家計簿・人物・科目・支払方法・参加者・レシート・振替の単一操作（並び順PUTを含む）では省略。残高・支払メモの一括PATCHでは競合した要素の `balances[i].revision`・`paymentMemos[i].revision` とする。全操作の版競合で `latest` は返さない。[原子性・認可](concurrency.md#原子性認可)は全操作で維持する。
 
 ## 共通エラーコード
 

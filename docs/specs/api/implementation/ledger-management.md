@@ -47,7 +47,7 @@
 家計簿の個別GET・指定して開くPOSTで現在未参加または不存在の場合と、成功済み作成の同一要求を現在未参加（結果削除済みを含む）の状態で再送した場合は、同一の標準404 `not_found` を返す。最後を開くPOSTに有効な選択先がない場合は従来どおり200・`ledger:null`。
 
 - 通常操作で参照するClient共通状態の切替と、人物・科目・支払方法APIからの操作者情報の除去が必要。
-- 工程A-3-1で一覧と順序版の一体取得、空の一覧での必要時初期化、作成・招待参加・参加除外と順序版の原子的な更新を実装した。[家計簿DB](../../db/features/ledgers.md#ledger_account_state)・[表示順管理](../../db/common.md#表示順管理)に従う。A-3-2で本人の並び順PUTを追加し、順序版・全IDの照合、同順での順位値／版の保持、順序変更時の連番に対応。競合時は空を含む本人の最新一覧を返す。[HTTP・SQLite回帰](../../../../tests/Monetail.Api.Tests/LedgerAccountOrderTests.cs)。
+- 工程A-3-1で一覧と順序版の一体取得、空の一覧での必要時初期化、作成・招待参加・参加除外と順序版の原子的な更新を実装した。[家計簿DB](../../db/features/ledgers.md#ledger_account_state)・[表示順管理](../../db/common.md#表示順管理)に従う。A-3-2で本人の並び順PUTを追加し、順序版・全IDの照合、同順での順位値／版の保持、順序変更時の連番に対応。版競合は共通の409を返す。Windowsは明示再読込の一覧GETで新しい順序版と所属を採用する。[HTTP・SQLite回帰](../../../../tests/Monetail.Api.Tests/LedgerAccountOrderTests.cs)。
 - 作成POSTのJSON共通検証、要求IDのIdempotency-Keyヘッダー移行・不備の400、標準Guid処理・不一致再使用の422は[共通業務契約](contracts.md#要求idのヘッダー化dec-446)で対応。再送時に家計簿を参照できない場合の404は上記に対応。
 - 作成と開く操作を分離した。初回201のLocationを維持し、再送200とともに現在の一覧と順序版を返す。Windows Clientは[作成応答と受信上限](http.md#作成成功のlocation)を検証し、異常応答では元の入力と要求IDを保持する。作成・再送・招待参加・参加除外では最終選択を変更しない。Windowsの残る画面差分は[画面台帳](../../winui/screen-inventory.md)を参照。
 - 名前変更PATCHは対象のAdminだけに許可し、同名・業務記録がある家計簿も変更できる。`revision`のみ・正規化後の無変更では行版を維持し、実値変更でも順序版・最終選択を変更しない。成功は操作者の全一覧・順序版を返し、行版競合は対象行を添付しない。実HTTP・SQLiteの[名前変更回帰](../../../../tests/Monetail.Api.Tests/LedgerRenameTests.cs)で確認する。

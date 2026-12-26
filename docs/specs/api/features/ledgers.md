@@ -162,7 +162,7 @@ GETと2つの開くPOSTは共有参照枠、作成POST・PATCH・DELETE・並び
 - PATCHの無変更判定・版の維持は[行属性のPATCHと無変更](../common/concurrency.md#行属性のpatchと無変更)に従う。
 - `orderRevision` は参加家計簿の追加・除外・順序の変更時に更新する。追加・除外では旧順序版を条件とせず、現在の順序に対して操作する。並び替えは家計簿自身の更新版・他アカウントの順序・最終選択を変更しない。
 - 並び順PUTの無変更判定・版の維持は[マスタと家計簿一覧の変更・並び順](../common/concurrency.md#マスタと家計簿一覧の変更並び順)に従う。
-- 家計簿の行版競合（PATCH・DELETE）は `latest` を返さない。並び順PUTの409 `revision_conflict` だけは、本人の全所属と順序版（第5節の家計簿一覧JSONオブジェクト）を `latest` に返す。所属がなくなった場合も空配列を含む同じ形式にする。
+- 家計簿の行版競合（PATCH・DELETE）と並び順PUTの順序版競合は[共通の業務エラー本文](../common/errors.md#業務エラー本文)に従う。並び順の明示再読込では通常の `GET /ledgers` で本人の全所属と順序版を取得する。
 
 [更新版競合時の認可](../common/concurrency.md#原子性認可)に従う。
 
