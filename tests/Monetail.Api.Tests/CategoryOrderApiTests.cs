@@ -30,7 +30,6 @@ public sealed partial class CategoryApiTests
         var result = await Order(f, [Id(c), Id(b), Id(a)]);
         Assert.Equal(new[] { Id(c), Id(b), Id(a) }, result.GetProperty("categories").EnumerateArray().Select(Id));
         Assert.Equal(new[] { 0, 1, 2 }, result.GetProperty("categories").EnumerateArray().Select(f.StoredOrder));
-        Assert.Equal("Admin", result.GetProperty("currentRole").GetString());
         Assert.NotEqual(before.GetProperty("orderRevision").GetString(), f.Order()); AssertUuid(f.Order());
         Assert.Equal(f.Order(), result.GetProperty("orderRevision").GetString()); Assert.Equal(header, f.Header());
         foreach (var row in result.GetProperty("categories").EnumerateArray())

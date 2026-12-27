@@ -17,6 +17,8 @@ internal static class MasterOrderAssertions
         };
         if (!success || collection is null || body.ValueKind != JsonValueKind.Object)
             return;
+        Assert.False(body.TryGetProperty("currentRole", out _));
+        Assert.False(body.TryGetProperty("myPersonId", out _));
         AssertManagementUuids(body);
         AssertRows(body.GetProperty(collection));
     }
@@ -34,10 +36,8 @@ internal static class MasterOrderAssertions
             foreach (var property in value.EnumerateObject())
             {
                 if (property.Name is "personId" or "ownerPersonId" or "categoryId" or "paymentMethodId" or
-                    "revision" or "orderRevision" or "myPersonId")
+                    "revision" or "orderRevision")
                 {
-                    if (property.Name == "myPersonId" && property.Value.ValueKind == JsonValueKind.Null)
-                        continue;
                     Assert.Equal(property.Value.GetGuid().ToString("D"), property.Value.GetString());
                 }
                 else

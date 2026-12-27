@@ -33,7 +33,7 @@ public sealed partial class LedgerManagementService
                     row.DisplayOrder = positions[row.Id];
                 await context.SaveChangesAsync(token);
             }
-            return await PaymentsAsync(id, member, token);
+            return await PaymentsAsync(id, token);
         }, token);
 
     private async Task<LedgerApiFault> PaymentOrderConflictAsync(Guid id, Guid owner, CancellationToken token)

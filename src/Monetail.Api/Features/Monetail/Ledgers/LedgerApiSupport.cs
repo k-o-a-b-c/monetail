@@ -263,7 +263,7 @@ public sealed class LedgerPayload(JsonElement root)
 }
 
 public sealed record PersonInfo(Guid PersonId, string Name, DateOnly? ValidFrom, DateOnly? ValidTo, Guid Revision);
-public sealed record PeopleResponse(PersonInfo[] People, Guid? MyPersonId, string CurrentRole, Guid OrderRevision);
+public sealed record PeopleResponse(PersonInfo[] People, Guid OrderRevision);
 
 /// <summary>受付済みの本人を使い、参加・権限と業務データを同じトランザクションで扱う。</summary>
 public sealed partial class LedgerManagementService(ApiDbContext context, LedgerService ledgers, TimeProvider time, PasskeySettings settings)
@@ -340,12 +340,12 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
         ActorAuthUserId = actor.AuthUserId, CreatedAtUtc = Now
     });
 
-    private async Task<PeopleResponse> PeopleAsync(Guid ledgerId, LedgerMember member, CancellationToken token)
+    private async Task<PeopleResponse> PeopleAsync(Guid ledgerId, CancellationToken token)
     {
         var people = await context.Set<LedgerPerson>().AsNoTracking().Where(row => row.LedgerId == ledgerId)
             .OrderBy(row => row.DisplayOrder).ThenBy(row => row.Id)
             .Select(row => new PersonInfo(row.Id, row.Name, row.ValidFrom, row.ValidTo, row.Revision)).ToArrayAsync(token);
         var revision = await context.Set<Ledger>().AsNoTracking().Where(row => row.Id == ledgerId).Select(row => row.PeopleOrderRevision).SingleAsync(token);
-        return new(people, member.PersonId, member.Role.ToString(), revision);
+        return new(people, revision);
     }
 }
