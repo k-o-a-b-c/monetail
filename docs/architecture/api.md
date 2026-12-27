@@ -25,7 +25,7 @@ flowchart LR
 
 支払方法の所有人物に基づく書込可否と人物名変更の可否は、取得済みのロール・本人対応を渡して `LedgerWriteRules` で判定する。[支払方法](../specs/business/features/payment-methods.md#3-権限)・[人物](../specs/business/features/persons.md#3-権限)のルールをWindowsの操作可否とも共有する。参加・所有者・現在の権限の照合、再送の許可とトランザクションはAPI、一覧・画面の操作状態はWindowsが扱う。
 
-入力だけで検証できる項目を `ReceiptValidation.Parse` が解析する。保存時はAPIが版を照合し、同じトランザクション内で科目区分・税率履歴を取得する。`ReceiptMasterData.Validate` はその情報と解析済みレシートを照合する。検証と計算は同じ解析済み明細を使用し、確定前は最新マスタを再取得して照合するが金額を再計算しない。APIがDB上の実在・所属・期間・認可・版・エラー応答を扱い、Windowsの編集中の金額はマスタ照合を追加せず共通の `ReceiptCalculator` で計算する。
+入力だけで検証できる項目を `ReceiptValidation.Parse` が解析する。APIは書込トランザクション内で科目区分・税率履歴を取得する。更新時はその取得前に版を照合する。`ReceiptMasterData.Validate` はその情報と解析済みレシートを照合する。検証と金額計算には同じ解析済み明細を使い、確定直前にマスタを再取得しない。APIがDB上の実在・所属・期間・認可・版・エラー応答を扱い、Windowsの編集中の金額はマスタ照合を追加せず共通の `ReceiptCalculator` で計算する。
 
 ## パスキー表示名の保守
 
@@ -74,7 +74,7 @@ flowchart LR
 - 認証API・Web画面・全体アカウント管理・認証固有ルールはライブラリが提供し、アプリ名・画面名称、Cookie名、RP ID・Origin、Data Protectionのアプリ識別子、DB接続・業務モデル等、アプリによって異なる必要がある値はホスト側から指定する。将来用途のためだけの設定項目は増やさない。認証鍵・アカウント・セッション・DBはアプリごとに独立させる。
 - 認証ライブラリに認証用DbContext基底 `AuthDbContext` を置き、各アプリの業務DbContextが継承する。Monetailは単一SQLite DBと単一Scoped DbContext実体を共有し、認証・業務の外部キー制約と、各操作に必要なDB整合性・原子性を維持する。DbContextの共有を理由に業務処理中の認証再検証を追加しない。認可の確認時点は[共通HTTP境界・認可](../specs/api/common/http.md#共通http境界認可)、認証固有の確定前照合は[認証共通契約](../specs/api/auth/security.md#検証順序とエラー応答)に従う。
 - 認証側のEFモデル設定とホスト側の業務モデル設定を合成し、ホストの実体をIdentity・OpenIddict・認証サービス・業務サービスが使用する。初期化と構造検証はアプリ全体のモデルに対して行う。DB初期化・Migrationの準備と運用境界は[起動・DB準備](../deployment/api-operations.md#db初期化登録復旧コマンド)に従う。
-- ホストは `AddDbContext<AuthDbContext, ApiDbContext>` で単一Scoped実体を登録する。IdentityとOpenIddictは基底型で同じ実体を解決する。`ApiDbContext` が同じEFモデルに業務テーブルと公開OAuthクライアントの初期データを加える。`DatabaseInitializer` が待受け前に読取専用接続で構造と初期マスタを確認し、管理CLIは対象DBを操作前に検証する。稼働中のDB障害への応答と、確定前の認証・認可の責務は各操作に残す。
+- ホストは `AddDbContext<AuthDbContext, ApiDbContext>` で単一Scoped実体を登録する。IdentityとOpenIddictは基底型で同じ実体を解決する。`ApiDbContext` が同じEFモデルに業務テーブルと公開OAuthクライアントの初期データを加える。`DatabaseInitializer` が待受け前に読取専用接続で構造と初期マスタを確認し、管理CLIは対象DBを操作前に検証する。稼働中のDB障害への応答は各操作で扱う。
 - `AuthApplication` はアプリ名、Cookie・認証スキームの識別子、Data Protection識別子、セッションクレーム、OAuthスコープとホスト固有の固定戻り先を受け取る。認証画面・JSは認証アセンブリの埋め込みリソースから配信し、家計簿招待のHTML・JSはAPI側から配信する。ホスト側で業務の保護経路を加え、業務HTTP境界が既存の応答整形を担当する。家計簿招待画面は認証JSのCSRF付き送信を使い、返された業務応答は招待画面で解釈する。
 
 ### 認証機能内の責務
@@ -88,7 +88,7 @@ flowchart LR
 - 認証・管理・OAuth経路の本文上限は認証ライブラリが持つ。Monetailの業務HTTP境界は自身の上限を `MapAuthenticationWeb()` に渡し、非圧縮の書込要求には従来と同じ箇所で適用する。業務の圧縮要求では受信・展開後とも同じ業務上限を適用する。数値と拒否順は[共通HTTP契約](../specs/api/common/http.md)のままとする。
 - 直近のパスキー本人確認が必要なルートは `RequireAuthorization(PasskeyWeb.RecentPasskeyPolicyName)` を指定する。認証ライブラリはポリシー名だけを公開し、判定と判定用の型は内部で管理する。
 - 認証APIと標準ログイン画面は別々に登録する。Monetailは共通認証の `MapAuthenticationWeb` に加え、`MapDefaultPasskeyLoginPage` で `GET /auth/login` と `GET /auth/login.js` を登録する。独自画面を使うホストは後者を省き、既存画面からのリンクとOAuthの戻り先を受けられるよう、同じ `GET /auth/login` に画面を登録し、既存の `returnUrl` の検証を維持する。標準の招待・自己登録画面は既定で登録する。ホストは `MapAuthenticationWeb(mapDefaultEnrollmentPages: false, ...)` で画面だけを省略し、必要な固定URLに自分の画面を登録できる。`mapDefaultAccountManagementPage: false` を指定すると標準の管理画面と画面専用JSを省き、標準ログイン画面にも管理リンクを出さない。登録API、登録モード、管理API・CLIとその権限、管理・招待画面も使う `/auth/passkey-client.js` は画面の有無に依存しない。
-- `SessionValidator` は有効なアカウント・表示名・セッションを照合し、操作に応じて直近本人確認と全体管理者権限を確認する。確定前照合は現在のDB値を追跡なしで取得する。`SessionService` はセッション識別子の生成・ハッシュ化とセッションの作成・失効を担当し、固定期限の計算は `SessionLifetime` が担う。家計簿APIに既にあるセッションの有効性再確認は `SessionService.IsCurrentAsync` を呼び、同じScoped DbContextで追跡なしに照合する。再確認する時点と業務権限の判定は呼出元が持つ。
+- `SessionValidator` は有効なアカウント・表示名・セッションを照合し、操作に応じて直近本人確認と全体管理者権限を確認する。認証・全体アカウント管理の操作で確定前照合が必要な場合は、現在のDB値を追跡なしで取得する。`SessionService` はセッション識別子の生成・ハッシュ化とセッションの作成・失効を担当し、固定期限の計算は `SessionLifetime` が担う。
 - `EnrollmentInvitationService` はCLIとWebに共通する登録招待の対象・用途・期限・失効・発行を担当する内部サービス。ホストは `AddAuthenticationStores()` で登録された `AdminProvisioningService` と `AuthenticationRevocationService` をDIから取得する。保存用の `EnrollmentCode` と `AuthDbContext.EnrollmentCodes` は認証ライブラリの内部に置き、初期管理者作成などを行うホストには発行結果の `IssuedEnrollmentInvitation` を返す。操作単位の認可、再送、トランザクション、確定は機能Serviceに置く。
 - 認証Endpointは入力、認証ポリシー、検証済み本人の受け渡し、チャレンジ／セッションCookie、応答を担当する。パスキーの署名・証明検証はIdentityへ委譲し、そこで必要なHTTPコンテキストを渡す。保存先障害の分類を共用し、OAuth・認証API・業務APIは各HTTP境界で既存形式へ変換する。
 
