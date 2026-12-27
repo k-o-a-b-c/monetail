@@ -41,6 +41,8 @@ public sealed partial class LedgerManagementService
     private static bool ReceiptUnchanged(ReceiptPayload input, ParsedReceipt parsed, ReceiptGraph old, TaxInclusionMode inclusion, TaxRoundingMode rounding, RecurrenceUnit? recurrence)
     {
         var r = old.Root;
+        if (r.IsProvisional != input.IsProvisional)
+            return false;
         if (r.TransactionAt != parsed.TransactionAt || r.ShopName != input.ShopName || (r.ShopLocation is "" ? null : r.ShopLocation) != input.ShopLocation || r.PaymentMethodId != input.PaymentMethodId ||
             r.TaxInclusionMode != inclusion || r.TaxRoundingMode != rounding || r.RecurrenceInterval != input.RecurrenceInterval ||
             r.RecurrenceUnit != recurrence || ReceiptPayload.NormalizeMemo(r.Memo) != input.Memo || old.Groups.Length != input.Groups.Length || old.Details.Length != input.Groups.Sum(g => g.Details.Length)) return false;

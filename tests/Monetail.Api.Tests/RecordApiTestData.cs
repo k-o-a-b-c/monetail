@@ -178,7 +178,7 @@ internal static class RecordApiTestData
             WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM numbers WHERE n < @count)
             INSERT INTO ledger_transfers(ledger_id,id,transaction_at,name,from_payment_method_id,to_payment_method_id,amount,memo,revision,
                 created_by_auth_user_id,created_at_utc,updated_by_auth_user_id,updated_at_utc)
-            SELECT @ledger,printf('00000000-0000-0000-0000-%012X',n+@start),@at,@name,@from,@to,n,NULL,@revision,@user,'2026-11-10 00:00:00',@user,'2026-11-10 00:00:00' FROM numbers
+            SELECT @ledger,printf('00000000-0000-0000-0000-%012X',n+@start),0,@at,@name,@from,@to,n,NULL,@revision,@user,'2026-11-10 00:00:00',@user,'2026-11-10 00:00:00' FROM numbers
             """;
         foreach (var (key, value) in new (string, object)[] { ("@count", count), ("@start", start), ("@ledger", Guid.Parse(ledger ?? f.Ledger)), ("@at", DateTime.ParseExact(at, "yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture)),
             ("@name", name), ("@from", Guid.Parse(from ?? f.Payment)), ("@to", Guid.Parse(to ?? f.OtherPayment)), ("@revision", Guid.NewGuid()), ("@user", f.App.UserId) }) command.Parameters.AddWithValue(key, value);
@@ -207,9 +207,9 @@ internal static class RecordApiTestData
         using var connection = f.App.Database.OpenForeignKeyConnection(); using var command = connection.CreateCommand();
         command.CommandText = """
             WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM numbers WHERE n < @count)
-            INSERT INTO ledger_receipts(ledger_id,id,transaction_at,shop_name,shop_location,payment_method_id,tax_inclusion_mode,tax_rounding_mode,
+            INSERT INTO ledger_receipts(ledger_id,id,is_provisional,transaction_at,shop_name,shop_location,payment_method_id,tax_inclusion_mode,tax_rounding_mode,
               recurrence_interval,recurrence_unit,total_amount,memo,revision,created_by_auth_user_id,created_at_utc,updated_by_auth_user_id,updated_at_utc)
-            SELECT @ledger,printf('00000000-0000-0000-0000-%012X',n+@start),@at,@shop,NULL,@payment,'Inclusive','Floor',NULL,NULL,n-101,NULL,@revision,@user,'2026-11-10 00:00:00',@user,'2026-11-10 00:00:00'
+            SELECT @ledger,printf('00000000-0000-0000-0000-%012X',n+@start),0,@at,@shop,NULL,@payment,'Inclusive','Floor',NULL,NULL,n-101,NULL,@revision,@user,'2026-11-10 00:00:00',@user,'2026-11-10 00:00:00'
             FROM numbers
             """;
         foreach (var (key, value) in new (string, object)[] { ("@count", count), ("@start", start), ("@ledger", Guid.Parse(f.Ledger)), ("@at", DateTime.ParseExact(at, "yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture)),

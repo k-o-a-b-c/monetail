@@ -9,12 +9,12 @@ namespace Monetail.Api.Features.Monetail.Receipts;
 /// <summary>HTTPの型・省略・重複項目とD形式IDを検証する。業務値の検証は工程2へ渡す。</summary>
 internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid PaymentMethodId, string? Memo,
     string TransactionAt, DateTime LocalTransactionAt, string ShopName, string? ShopLocation,
-    int TaxInclusionMode, string TaxRoundingMode, long? RecurrenceInterval, string? RecurrenceUnit, ReceiptPayloadGroup[] Groups)
+    int TaxInclusionMode, string TaxRoundingMode, long? RecurrenceInterval, string? RecurrenceUnit, bool IsProvisional, ReceiptPayloadGroup[] Groups)
 {
     internal static ReceiptPayload Decode(JsonElement root, bool update, BusinessRequestId requestKey)
     {
         var allowed = new[] { "transactionAt", "shopName", "shopLocation", "paymentMethodId", "taxInclusionMode",
-            "taxRoundingMode", "recurrenceInterval", "recurrenceUnit", "memo", "groups" }.Concat(update ? ["revision"] : System.Array.Empty<string>()).ToArray();
+            "taxRoundingMode", "recurrenceInterval", "recurrenceUnit", "memo", "isProvisional", "groups" }.Concat(update ? ["revision"] : System.Array.Empty<string>()).ToArray();
         Object(root, "", allowed);
         Guid? revision = update ? Uuid(Value(root, "revision"), "revision") : null;
         var at = Text(root, "transactionAt")!;
@@ -28,6 +28,12 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
         var interval = intervalValue.ValueKind == JsonValueKind.Null ? (long?)null : Integer(intervalValue, "recurrenceInterval");
         var unit = Text(root, "recurrenceUnit", nullable: true);
         var memo = OptionalSavedText(root, "memo");
+        var provisional = Value(root, "isProvisional").ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            _ => throw Bad("isProvisional")
+        };
         var groups = new List<ReceiptPayloadGroup>(); var index = 0;
         foreach (var value in Array(Value(root, "groups"), "groups"))
         {
@@ -69,7 +75,7 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
             }
             groups.Add(new(groupId, category, groupMemo, details.ToArray()));
         }
-        return new(requestKey.Require(), revision, payment, memo, at, transactionAt, shop!, location, (int)inclusion, rounding!, interval, unit, groups.ToArray());
+        return new(requestKey.Require(), revision, payment, memo, at, transactionAt, shop!, location, (int)inclusion, rounding!, interval, unit, provisional, groups.ToArray());
     }
 
     internal ReceiptCalculationInput ToCalculationInput() => new(LocalTransactionAt, ShopName, ShopLocation,

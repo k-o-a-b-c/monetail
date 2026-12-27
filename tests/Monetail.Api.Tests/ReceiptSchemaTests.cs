@@ -28,7 +28,10 @@ public sealed partial class ReceiptSchemaTests
         await db.InitializeAsync();
         foreach (var table in ReceiptTables) Assert.Equal(0L, db.Scalar($"SELECT COUNT(*) FROM {table}"));
         Assert.DoesNotContain(db.Tables(), name => name.Contains("Migration", StringComparison.Ordinal));
-        Assert.Equal(17L, db.Scalar("SELECT COUNT(*) FROM pragma_table_info('ledger_receipts')"));
+        Assert.Equal(18L, db.Scalar("SELECT COUNT(*) FROM pragma_table_info('ledger_receipts')"));
+        Assert.Equal("INTEGER", db.Scalar("SELECT type FROM pragma_table_info('ledger_receipts') WHERE name='is_provisional'"));
+        Assert.Equal(1L, db.Scalar("SELECT [notnull] FROM pragma_table_info('ledger_receipts') WHERE name='is_provisional'"));
+        Assert.Equal(1L, db.Scalar("SELECT COUNT(*) FROM pragma_table_info('ledger_receipts') WHERE name='is_provisional' AND dflt_value IS NULL"));
         Assert.Equal(5L, db.Scalar("SELECT COUNT(*) FROM pragma_table_info('ledger_receipt_groups')"));
         Assert.Equal(13L, db.Scalar("SELECT COUNT(*) FROM pragma_table_info('ledger_receipt_details')"));
         Assert.Equal(3L, db.Scalar("SELECT COUNT(*) FROM pragma_table_info('ledger_receipt_detail_people')"));
@@ -61,6 +64,8 @@ public sealed partial class ReceiptSchemaTests
         foreach (var ledger in new[] { seed.Ledger, seed.OtherLedger })
         {
             InsertReceipt(connection, seed, ledger, receipt);
+            Constraint(() => Execute(connection, "UPDATE ledger_receipts SET is_provisional=2 WHERE ledger_id=$ledger AND id=$id",
+                ("$ledger", ledger), ("$id", receipt)));
             InsertGroup(connection, ledger, group, receipt, seed.Category);
             InsertDetail(connection, ledger, detail, group);
             InsertPerson(connection, ledger, detail, seed.Person);
@@ -362,8 +367,8 @@ public sealed partial class ReceiptSchemaTests
         {
             using var command = connection.CreateCommand(); command.Transaction = transaction;
             command.CommandText = """
-                INSERT INTO ledger_receipts(ledger_id,id,transaction_at,shop_name,payment_method_id,tax_inclusion_mode,tax_rounding_mode,total_amount,revision,created_by_auth_user_id,created_at_utc,updated_by_auth_user_id,updated_at_utc)
-                VALUES($ledger,$receipt,'2026-11-10 12:34:56','店舗',$payment,'Inclusive','Floor',100,$revision,$user,'2026-11-10 03:34:56',$user,'2026-11-10 03:34:56');
+                INSERT INTO ledger_receipts(ledger_id,id,is_provisional,transaction_at,shop_name,payment_method_id,tax_inclusion_mode,tax_rounding_mode,total_amount,revision,created_by_auth_user_id,created_at_utc,updated_by_auth_user_id,updated_at_utc)
+                VALUES($ledger,$receipt,0,'2026-11-10 12:34:56','店舗',$payment,'Inclusive','Floor',100,$revision,$user,'2026-11-10 03:34:56',$user,'2026-11-10 03:34:56');
                 INSERT INTO ledger_receipt_groups(ledger_id,id,receipt_id,category_id) VALUES($ledger,$group,$receipt,$category);
                 INSERT INTO ledger_receipt_details(ledger_id,id,group_id,display_order,name,unit_price,quantity,discount_amount,discount_rate,expense_type,occurrence_type)
                 VALUES($ledger,$detail,$group,0,'明細',100,1,0,'0','Variable','Irregular');
@@ -434,8 +439,8 @@ public sealed partial class ReceiptSchemaTests
     }
 
     private static void InsertReceipt(SqliteConnection connection, Seed seed, string ledger, string id, string? payment = null) => Execute(connection, """
-        INSERT INTO ledger_receipts(ledger_id,id,transaction_at,shop_name,payment_method_id,tax_inclusion_mode,tax_rounding_mode,total_amount,revision,created_by_auth_user_id,created_at_utc,updated_by_auth_user_id,updated_at_utc)
-        VALUES($ledger,$id,'2026-11-10 12:34:56','店舗',$payment,'Inclusive','Floor',100,$revision,$user,'2026-11-10 03:34:56',$editor,'2026-11-10 03:34:56')
+        INSERT INTO ledger_receipts(ledger_id,id,is_provisional,transaction_at,shop_name,payment_method_id,tax_inclusion_mode,tax_rounding_mode,total_amount,revision,created_by_auth_user_id,created_at_utc,updated_by_auth_user_id,updated_at_utc)
+        VALUES($ledger,$id,0,'2026-11-10 12:34:56','店舗',$payment,'Inclusive','Floor',100,$revision,$user,'2026-11-10 03:34:56',$editor,'2026-11-10 03:34:56')
         """, ("$ledger", ledger), ("$id", id), ("$payment", payment ?? seed.Payment), ("$revision", Guid.NewGuid()), ("$user", seed.User), ("$editor", seed.Editor));
     private static void InsertGroup(SqliteConnection connection, string ledger, string id, string receipt, string category) => Execute(connection,
         "INSERT INTO ledger_receipt_groups(ledger_id,id,receipt_id,category_id) VALUES($ledger,$id,$receipt,$category)",
