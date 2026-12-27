@@ -37,7 +37,7 @@ public sealed partial class MonetailApiClient
         }, null, token);
 
     public Task<MembersInfo> UpdateMemberAsync(Guid ledgerId, MemberInfo member, LedgerRole role,
-        Guid? personId, Guid currentAccountId, CancellationToken token = default) =>
+        Guid? personId, Guid currentAccountId, CancellationToken token = default, Action? onNotFound = null) =>
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             var isSelf = member.AccountId == currentAccountId;
@@ -49,10 +49,10 @@ public sealed partial class MonetailApiClient
             if (!result.Members.Any(row => row.AccountId == member.AccountId))
                 throw new ApiConnectionException();
             return result;
-        }, null, token, write: true, confirmPermissions: true);
+        }, null, token, write: true, confirmPermissions: true, onPermissionDenial: error => ReportNotFound(error, onNotFound));
 
     public Task<MembersInfo> ExcludeMemberAsync(Guid ledgerId, MemberInfo member, Guid currentAccountId,
-        CancellationToken token = default)
+        CancellationToken token = default, Action? onNotFound = null)
     {
         if (member.AccountId == currentAccountId)
             throw new InvalidOperationException("自分は除外できません。");
@@ -64,7 +64,7 @@ public sealed partial class MonetailApiClient
             if (result.Members.Any(row => row.AccountId == member.AccountId))
                 throw new ApiConnectionException();
             return result;
-        }, null, token, write: true);
+        }, null, token, write: true, onPermissionDenial: error => ReportNotFound(error, onNotFound));
     }
 
     public Task<LedgerInvitationsInfo> ListInvitationsAsync(Guid ledgerId, CancellationToken token = default) =>
@@ -99,7 +99,7 @@ public sealed partial class MonetailApiClient
                 !json.TryGetProperty("url", out var url) || !created && url.ValueKind != JsonValueKind.Null)
                 throw new ApiConnectionException();
             return new LedgerInvitationIssueResult(rows, issued, created ? ReadIssuedUrl(url) : null);
-        }, null, token, write: true, onPermissionDenial: error => ReportInvitationNotFound(error, onNotFound));
+        }, null, token, write: true, onPermissionDenial: error => ReportNotFound(error, onNotFound));
 
     public Task<LedgerInvitationsInfo> CancelLedgerInvitationAsync(Guid ledgerId, Guid id, CancellationToken token = default,
         Action? onNotFound = null) =>
@@ -110,10 +110,10 @@ public sealed partial class MonetailApiClient
             if (rows.Any(row => row.InvitationId == id))
                 throw new ApiConnectionException();
             return new LedgerInvitationsInfo(rows);
-        }, null, token, write: true, onPermissionDenial: error => ReportInvitationNotFound(error, onNotFound));
+        }, null, token, write: true, onPermissionDenial: error => ReportNotFound(error, onNotFound));
 
     // 後続の権限確認で認証が失効しても、確定済みの404を呼出元に残す。
-    private static void ReportInvitationNotFound(DefiniteApiResponseException error, Action? onNotFound)
+    private static void ReportNotFound(DefiniteApiResponseException error, Action? onNotFound)
     {
         if (error is ParticipantRequestException { StatusCode: HttpStatusCode.NotFound })
             onNotFound?.Invoke();

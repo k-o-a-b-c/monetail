@@ -1,7 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
-using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Presentation.Management;
 using Windows.ApplicationModel.DataTransfer;
 
@@ -139,18 +138,6 @@ public sealed partial class ParticipantsPage : Page, IManagementFeature
             participant.Resuming();
             dialogTask = ShowDialogAsync(participant);
         }
-    }
-
-    private async void EditParticipant(object sender, RoutedEventArgs args)
-    {
-        if (sender is Button { Tag: MemberInfo member } && ViewModel.EditCommand.CanExecute(member))
-            await ViewModel.EditCommand.ExecuteAsync(member);
-    }
-
-    private async void ExcludeParticipant(object sender, RoutedEventArgs args)
-    {
-        if (sender is Button { Tag: MemberInfo member } && ViewModel.ExcludeCommand.CanExecute(member))
-            await ViewModel.ExcludeCommand.ExecuteAsync(member);
     }
 
     private async void ConfirmReissue(object sender, RoutedEventArgs args)

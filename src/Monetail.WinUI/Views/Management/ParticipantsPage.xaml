@@ -18,6 +18,8 @@
                 </StackPanel>
                 <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8">
                     <Button x:Name="OpenInvitationsButton" Content="招待" AutomationProperties.AutomationId="OpenInvitationsButton" Command="{x:Bind ViewModel.OpenInvitationsCommand, Mode=OneTime}"/>
+                    <Button x:Name="EditParticipantButton" Content="編集" AutomationProperties.AutomationId="EditParticipantButton" Command="{x:Bind ViewModel.EditCommand, Mode=OneTime}" CommandParameter="{x:Bind ViewModel.SelectedMember, Mode=OneWay}"/>
+                    <Button x:Name="ExcludeParticipantButton" Content="除外" AutomationProperties.AutomationId="ExcludeParticipantButton" Command="{x:Bind ViewModel.ExcludeCommand, Mode=OneTime}" CommandParameter="{x:Bind ViewModel.SelectedMember, Mode=OneWay}"/>
                     <Button x:Name="RetryParticipantsButton" Content="再試行" AutomationProperties.AutomationId="RetryParticipantsButton" Visibility="{x:Bind Show(ViewModel.ShowMembersRetry), Mode=OneWay}" Command="{x:Bind ViewModel.RetryMembersCommand, Mode=OneTime}"/>
                 </StackPanel>
                 <Grid Grid.Row="2">
@@ -30,13 +32,12 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="100"/>
                             <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="160"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="アカウント"/>
                         <TextBlock Grid.Column="1" Text="役割"/>
                         <TextBlock Grid.Column="2" Text="対応する人物"/>
                     </Grid>
-                    <ListView x:Name="ParticipantsList" Visibility="{x:Bind Show(ViewModel.CanViewMembers), Mode=OneWay}" IsEnabled="{x:Bind ViewModel.CanUseMembers, Mode=OneWay}" Grid.Row="1" SelectionMode="None" AutomationProperties.Name="参加者一覧" HorizontalContentAlignment="Stretch" AutomationProperties.AutomationId="ParticipantsList" ItemsSource="{x:Bind ViewModel.Rows, Mode=OneWay}">
+                    <ListView x:Name="ParticipantsList" Visibility="{x:Bind Show(ViewModel.CanViewMembers), Mode=OneWay}" IsEnabled="{x:Bind ViewModel.CanUseMembers, Mode=OneWay}" Grid.Row="1" SelectionMode="Single" SelectedItem="{x:Bind ViewModel.SelectedParticipant, Mode=TwoWay}" AutomationProperties.Name="参加者一覧" HorizontalContentAlignment="Stretch" AutomationProperties.AutomationId="ParticipantsList" ItemsSource="{x:Bind ViewModel.Rows, Mode=OneWay}">
                         <ListView.ItemContainerStyle>
                             <Style TargetType="ListViewItem">
                                 <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
@@ -49,15 +50,10 @@
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="100"/>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="160"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="{x:Bind Name, Mode=OneTime}" TextWrapping="Wrap" VerticalAlignment="Center"/>
                                     <TextBlock Grid.Column="1" Text="{x:Bind Role, Mode=OneTime}" VerticalAlignment="Center"/>
                                     <TextBlock Grid.Column="2" Text="{x:Bind Person, Mode=OneTime}" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                                    <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8">
-                                        <Button Content="編集" Tag="{x:Bind Member, Mode=OneTime}" Click="EditParticipant" AutomationProperties.Name="参加者を編集"/>
-                                        <Button Content="除外" Tag="{x:Bind Member, Mode=OneTime}" Click="ExcludeParticipant" Visibility="{x:Bind CanExclude, Mode=OneTime}" AutomationProperties.Name="参加者を除外"/>
-                                    </StackPanel>
                                 </Grid>
                             </DataTemplate>
                         </ListView.ItemTemplate>

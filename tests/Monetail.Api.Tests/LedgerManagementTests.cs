@@ -757,6 +757,34 @@ public sealed class LedgerManagementTests
     }
 
     [Theory]
+    [InlineData("PATCH")]
+    [InlineData("DELETE")]
+    public async Task UnknownMemberWriteQueryFollowsPermissionButPrecedesMissingTarget(string method)
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var owner = await LoginAsync(app);
+        var ledger = await LedgerAsync(owner);
+        var account = await app.AddAccountAsync();
+        using var other = await LoginAsync(app, account);
+        var path = $"/ledgers/{ledger}/members/{Guid.NewGuid():D}?extra=1";
+        var revision = Guid.NewGuid();
+        object? input = method == "PATCH" ? new { revision } : null;
+        if (method == "DELETE")
+            path += $"&revision={revision:D}";
+
+        var before = app.Database.Snapshot();
+        var invalid = await Call(owner, method, path, input, HttpStatusCode.BadRequest);
+        Assert.Equal("extra", InvalidInputAssertions.ReadField(invalid));
+        await Call(other, method, path, input, HttpStatusCode.NotFound);
+        Assert.Equal(before, app.Database.Snapshot());
+
+        AddMember(app, ledger, account.UserId, "Editor");
+        before = app.Database.Snapshot();
+        await Call(other, method, path, input, HttpStatusCode.Forbidden);
+        Assert.Equal(before, app.Database.Snapshot());
+    }
+
+    [Theory]
     [InlineData("revision", null)]
     [InlineData("revision", "00000000-0000-0000-0000-000000000000")]
     [InlineData("role", "2")]
@@ -1335,13 +1363,34 @@ public sealed class LedgerManagementTests
         Assert.Equal(HttpStatusCode.OK, openJoined.StatusCode);
         var member = Member(await Call(owner, "GET", $"/ledgers/{target}/members"), guestAccount.UserId);
         var path = $"/ledgers/{target}/members/{guestAccount.UserId}";
-        var delete = new { revision = Revision(member) };
+        var person = await PersonAsync(owner, target, "参加者");
+        string[] unaffectedTables = ["ledger_account_state", "ledgers", "ledger_people"];
+        var unaffected = app.Database.Snapshot(unaffectedTables);
+        var updated = Member(await Call(owner, "PATCH", path, new
+        {
+            revision = Revision(member),
+            role = "Editor",
+            personId = person.GetProperty("personId").GetGuid()
+        }), guestAccount.UserId);
+        Assert.Equal("Editor", updated.GetProperty("role").GetString());
+        Assert.Equal(person.GetProperty("personId").GetGuid(), updated.GetProperty("personId").GetGuid());
+        Assert.NotEqual(Revision(member), Revision(updated));
+        Assert.Equal(unaffected, app.Database.Snapshot(unaffectedTables));
+
+        var delete = new { revision = Revision(updated) };
         app.Database.Execute("CREATE TRIGGER fail_exclusion BEFORE UPDATE OF order_revision ON ledger_account_state BEGIN SELECT RAISE(ABORT,'synthetic-private-error'); END");
         before = app.Database.Snapshot();
         StoreProblemAssertions.AssertInternalError(await Call(owner, "DELETE", path, delete, HttpStatusCode.InternalServerError));
         Assert.Equal(before, app.Database.Snapshot());
         app.Database.Execute("DROP TRIGGER fail_exclusion");
         await Call(owner, "DELETE", path, delete);
+
+        before = app.Database.Snapshot();
+        await Call(owner, "PATCH", path, new { revision = Revision(updated), role = "Admin" }, HttpStatusCode.NotFound);
+        await Call(owner, "DELETE", path, delete, HttpStatusCode.NotFound);
+        var current = await Call(owner, "GET", $"/ledgers/{target}/members");
+        Assert.Equal(app.UserId.ToLowerInvariant(), Assert.Single(current.GetProperty("members").EnumerateArray()).GetProperty("accountId").GetString());
+        Assert.Equal(before, app.Database.Snapshot());
 
         var remaining = (await guest.GetFromJsonAsync<LedgerListResponse>("/ledgers"))!;
         Assert.Equal(Guid.Parse(original), Assert.Single(remaining.Ledgers).LedgerId);
@@ -1440,8 +1489,11 @@ public sealed class LedgerManagementTests
         finally { foreach (var response in responses) response.Dispose(); }
     }
 
-    [Fact]
-    public async Task AdminsExcludingEachOtherLeaveOneCurrentAdmin()
+    [Theory]
+    [InlineData("DELETE", "DELETE")]
+    [InlineData("PATCH", "PATCH")]
+    [InlineData("PATCH", "DELETE")]
+    public async Task ConcurrentAdminChangesRequireTheLosingActorsCurrentMembershipAndRole(string ownerMethod, string otherMethod)
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var owner = await LoginAsync(app);
@@ -1450,19 +1502,24 @@ public sealed class LedgerManagementTests
         AddMember(app, id, account.UserId, "Admin");
         using var other = await LoginAsync(app, account);
         var members = await Call(owner, "GET", $"/ledgers/{id}/members");
-        async Task<HttpResponseMessage> Exclude(HttpClient client, string accountId)
+        async Task<HttpResponseMessage> Change(HttpClient client, string method, string targetId)
         {
-            using var request = BusinessRequest.Create("DELETE", $"/ledgers/{id}/members/{accountId}", new { revision = Revision(Member(members, accountId)) });
+            var revision = Revision(Member(members, targetId));
+            object input = method == "DELETE" ? new { revision } : new { revision, role = "Editor" };
+            using var request = BusinessRequest.Create(method, $"/ledgers/{id}/members/{targetId}", input);
             return await client.SendAsync(request);
         }
-        var responses = await Task.WhenAll(Exclude(owner, account.UserId), Exclude(other, app.UserId));
-        try
-        {
-            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
-            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.NotFound);
-            Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM ledger_members WHERE role='Admin'"));
-        }
-        finally { foreach (var response in responses) response.Dispose(); }
+        var responses = await Task.WhenAll(Change(owner, ownerMethod, account.UserId), Change(other, otherMethod, app.UserId));
+        using var ownerResponse = responses[0];
+        using var otherResponse = responses[1];
+        var success = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
+        var ownerWon = success == ownerResponse;
+        var rejection = ownerWon ? otherResponse : ownerResponse;
+        if ((ownerWon ? ownerMethod : otherMethod) == "DELETE")
+            await NotFoundAssertions.AssertResponseAsync(rejection);
+        else
+            await ForbiddenAssertions.AssertResponseAsync(rejection);
+        Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM ledger_members WHERE role='Admin'"));
     }
 
     [Fact]
