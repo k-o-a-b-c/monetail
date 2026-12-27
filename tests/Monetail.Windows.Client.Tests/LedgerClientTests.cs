@@ -1033,6 +1033,27 @@ public sealed partial class LedgerClientTests
         Assert.Equal(3, fixture.Requests.Count);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SuccessfulMasterReadCannotRestoreUnconfirmedPermissions(bool refresh)
+    {
+        using var fixture = new Fixture(request => request.Method == HttpMethod.Post ? Json(First)
+            : Json(new { people = Array.Empty<object>(), orderRevision = Guid.NewGuid(), currentRole = "Admin", myPersonId = Guid.NewGuid() }));
+        await fixture.Api.OpenLedgerAsync(First.LedgerId);
+        var cache = fixture.Api.Masters;
+        Assert.True(cache.InvalidatePermissions(cache.Capture(), First.LedgerId, default));
+
+        if (refresh)
+            await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.RefreshTransferMastersAsync(First.LedgerId, default));
+        else
+            await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.GetPeopleAsync(First.LedgerId));
+
+        Assert.Null(cache.Permissions(First.LedgerId));
+        Assert.Null(cache.People(First.LedgerId));
+        Assert.Equal($"/ledgers/{First.LedgerId:D}/people", Assert.Single(fixture.Requests, row => row.Method == HttpMethod.Get).Path);
+    }
+
     [Fact]
     public async Task SuccessfulMasterWriteDoesNotReadLedgerOrReplacePermissions()
     {
