@@ -95,7 +95,7 @@
                 <TextBlock x:Name="PaymentOrderOwner" Grid.Row="1" TextWrapping="Wrap" FontWeight="SemiBold" Text="{x:Bind ViewModel.OrderOwnerName, Mode=OneWay}"/>
                 <InfoBar x:Name="PaymentOrderNotice" Grid.Row="2" Visibility="{x:Bind Error(ViewModel.OrderNotice), Mode=OneWay, FallbackValue=Collapsed}" IsOpen="{x:Bind HasError(ViewModel.OrderNotice), Mode=OneWay, FallbackValue=False}" Closed="CloseError" Message="{x:Bind ViewModel.OrderNotice, Mode=OneWay}" Severity="{x:Bind Severity(ViewModel.OrderNoticeInformational), Mode=OneWay}" IsClosable="{x:Bind ViewModel.CanCloseOrderNotice, Mode=OneWay}">
                     <InfoBar.Content>
-                        <Button x:Name="RetryPaymentOrderRead" Content="再試行" AutomationProperties.AutomationId="RetryPaymentOrderRead" Visibility="{x:Bind Show(ViewModel.CanRetryOrderRead), Mode=OneWay}" Command="{x:Bind ViewModel.RetryOrderReadCommand}"/>
+                        <Button x:Name="RetryPaymentOrderRead" Content="再試行" AutomationProperties.AutomationId="RetryPaymentOrderRead" Visibility="{x:Bind Show(ViewModel.CanRetryOrderRead), Mode=OneWay}" Command="{x:Bind ViewModel.RetryOrderReadCommand, Mode=OneTime}"/>
                     </InfoBar.Content>
                     <InfoBar.ActionButton>
                         <Button x:Name="ReloadPaymentOrderButton" Content="入力を破棄して再読込" Visibility="{x:Bind Show(ViewModel.HasOrderConflict), Mode=OneWay}" Command="{x:Bind ViewModel.ReloadConflictCommand}" AutomationProperties.AutomationId="ReloadPaymentOrderButton"/>
