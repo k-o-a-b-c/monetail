@@ -68,7 +68,7 @@ public partial class App
                 {
                     var call = await Load(token);
                     return new ReceiptListInfo([new(Guid.NewGuid(), new(2026, 11, 10), "復帰" + call,
-                        null, payment, call, null)], null);
+                        null, payment, call, null, false)], null);
                 }, search, _ => "支払方法");
                 receiptModel = model;
                 initial = model.StartAsync(search.Receipts.Query());

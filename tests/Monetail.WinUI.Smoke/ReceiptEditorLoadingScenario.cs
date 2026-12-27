@@ -57,6 +57,8 @@ public partial class App
         Check(reads.Count == 0, "一覧の単一選択では詳細GETを行わない");
         list.ScrollIntoView(selected, ScrollIntoViewAlignment.Leading); await Wait(() => scroll.VerticalOffset > 0); await Settle(); var offset = scroll.VerticalOffset;
         Check(offset > 0, "編集前に標準ListViewの非先頭スクロール位置が確定していることを確認");
+        Check(All(list).OfType<TextBlock>().Any(text => text.Text == "［仮登録］保存店80"),
+            "実際の店名列に仮登録の接頭辞を表示する");
         // ダブルクリックのイベントと同じ共通入口を使用（物理ポインター操作とは区別）。
         await window!.OpenReceiptEditorAsync(summaries[79].ReceiptId);
         Check(ReceiptEditing is not null, "詳細APIのDecimal文字列・NULL・全階層を受信して編集モデルを作成する");
