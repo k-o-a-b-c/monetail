@@ -25,7 +25,7 @@ public sealed partial class MainWindow
 
     // Clientが応答全体と世代を検証してから渡す一覧だけを採用する。追加の所属確認GETは送らない。
     // trueは開いていた家計簿の参加喪失で起動一覧へ遷移したことを示す。
-    private bool AcceptLedgerList(MonetailApiClient api, LedgerList list, bool clearSelection = true)
+    private bool AcceptLedgerList(MonetailApiClient api, LedgerList list, bool clearSelection = true, Guid? deletedLedger = null)
     {
         memberships.AcceptList(list);
         if (currentLedger is { } current)
@@ -36,7 +36,8 @@ public sealed partial class MainWindow
                 DiscardLedgerContents();
                 ClearLedger(clearMemberships: false);
                 NavigateWorkspace(WorkspaceScreen.LedgerChoicePage);
-                ShowError(MembershipLost);
+                if (deletedLedger != current.LedgerId)
+                    ShowError(MembershipLost);
                 return true;
             }
             SynchronizeOpenedLedger(api, opened);

@@ -136,7 +136,7 @@ public sealed class LedgerRenameViewModelTests
         Assert.Equal(0, reads);
 
         await Assert.ThrowsAsync<LedgerRequestException>(() =>
-            api.ReadLedgerRenameTargetAsync(target.LedgerId, fixture.Context.LedgerId));
+            api.ReadLedgerManagementTargetAsync(target.LedgerId, fixture.Context.LedgerId));
         model.ReloadFailed();
         // 別経路で権限確認が成功しても、入力破棄への同意の代用にしない。
         model.ApplyPermission(fresh);
@@ -145,7 +145,7 @@ public sealed class LedgerRenameViewModelTests
         Assert.Equal(" 未保存 ", model.Name);
         Assert.Equal(target, model.Target);
         Assert.Equal(requests + 1, fixture.Requests.Count);
-        model.ReloadVerified(await api.ReadLedgerRenameTargetAsync(target.LedgerId, fixture.Context.LedgerId));
+        model.ReloadVerified(await api.ReadLedgerManagementTargetAsync(target.LedgerId, fixture.Context.LedgerId));
         Assert.Equal(fresh, model.Target);
         Assert.Equal(fresh.Name, model.Name);
         Assert.False(model.IsConflicted);

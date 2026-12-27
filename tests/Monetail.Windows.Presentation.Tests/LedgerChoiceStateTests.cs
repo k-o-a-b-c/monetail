@@ -18,7 +18,7 @@ public sealed class LedgerChoiceStateTests
         state.AcceptList(old);
         state.BeginRefresh();
         Assert.False(state.CanStartOrder);
-        Assert.False(state.CanRename(first));
+        Assert.False(state.CanManageRow(first));
         Assert.False(state.ShowRetry);
         state.FailRefresh();
         Assert.True(state.NeedsListRetry);
@@ -28,7 +28,7 @@ public sealed class LedgerChoiceStateTests
         // 画面を作り直しても、表示用の一覧や個別GETだけでは並び順と編集を再開しない。
         state.AcceptPermission(first);
         Assert.False(state.CanStartOrder);
-        Assert.False(state.CanRename(first));
+        Assert.False(state.CanManageRow(first));
         Assert.True(state.ShowRetry);
         Assert.Equal(old.OrderRevision, state.List!.OrderRevision);
         state.BeginRefresh();
@@ -38,7 +38,7 @@ public sealed class LedgerChoiceStateTests
         Assert.Same(empty, state.List);
         Assert.True(state.CanStartOrder);
         Assert.False(state.ShowRetry);
-        Assert.False(state.CanRename(first));
+        Assert.False(state.CanManageRow(first));
     }
 
     [Fact]
@@ -50,28 +50,28 @@ public sealed class LedgerChoiceStateTests
         state.MarkTargetUnverified(first.LedgerId);
         Assert.False(state.NeedsListRetry);
         Assert.True(state.ShowRetry);
-        Assert.False(state.CanRename(first));
-        Assert.True(state.CanRename(second));
+        Assert.False(state.CanManageRow(first));
+        Assert.True(state.CanManageRow(second));
         Assert.True(state.CanStartOrder);
         state.MarkTargetUnverified(second.LedgerId);
 
         var viewer = first with { Role = LedgerRole.Viewer, Name = "別の端末の名", Revision = Guid.NewGuid() };
         state.AcceptPermission(viewer);
         Assert.True(state.ShowRetry);
-        Assert.False(state.CanRename(first));
-        Assert.False(state.CanRename(viewer));
-        Assert.False(state.CanRename(second));
+        Assert.False(state.CanManageRow(first));
+        Assert.False(state.CanManageRow(viewer));
+        Assert.False(state.CanManageRow(second));
         Assert.Equal(list.OrderRevision, state.List!.OrderRevision);
         Assert.Equal([viewer, second], state.List.Ledgers);
 
         state.AcceptPermission(second);
         Assert.False(state.ShowRetry);
-        Assert.True(state.CanRename(second));
+        Assert.True(state.CanManageRow(second));
         state.MarkTargetUnverified(second.LedgerId);
         state.AcceptList(new LedgerList([second, viewer], Guid.NewGuid()));
         Assert.False(state.ShowRetry);
-        Assert.True(state.CanRename(second));
-        Assert.False(state.CanRename(first));
+        Assert.True(state.CanManageRow(second));
+        Assert.False(state.CanManageRow(first));
     }
 
     [Fact]
@@ -83,18 +83,18 @@ public sealed class LedgerChoiceStateTests
         state.MarkTargetUnverified(first.LedgerId);
         state.InvalidateOrder();
         Assert.False(state.CanStartOrder);
-        Assert.False(state.CanRename(first));
-        Assert.True(state.CanRename(second));
+        Assert.False(state.CanManageRow(first));
+        Assert.True(state.CanManageRow(second));
 
         state.AcceptPermission(first);
         Assert.False(state.CanStartOrder);
-        Assert.True(state.CanRename(first));
+        Assert.True(state.CanManageRow(first));
         state.FailRefresh();
         state.InvalidateOrder();
-        Assert.False(state.CanRename(second));
+        Assert.False(state.CanManageRow(second));
         state.AcceptList(list);
         Assert.True(state.CanStartOrder);
-        Assert.True(state.CanRename(second));
+        Assert.True(state.CanManageRow(second));
     }
 
     [Fact]
@@ -111,12 +111,12 @@ public sealed class LedgerChoiceStateTests
         Assert.Equal([second], state.List!.Ledgers);
         Assert.Equal(list.OrderRevision, state.List.OrderRevision);
         Assert.False(state.CanStartOrder);
-        Assert.False(state.CanRename(first));
-        Assert.False(state.CanRename(second));
+        Assert.False(state.CanManageRow(first));
+        Assert.False(state.CanManageRow(second));
         Assert.True(state.ShowRetry);
         state.AcceptList(new LedgerList([second], Guid.NewGuid()));
-        Assert.True(state.CanRename(second));
-        Assert.False(state.CanRename(first));
+        Assert.True(state.CanManageRow(second));
+        Assert.False(state.CanManageRow(first));
         Assert.False(state.ShowRetry);
     }
 
@@ -130,13 +130,13 @@ public sealed class LedgerChoiceStateTests
         state.Clear();
         Assert.Null(state.List);
         Assert.False(state.CanStartOrder);
-        Assert.False(state.CanRename(first));
+        Assert.False(state.CanManageRow(first));
         Assert.False(state.ShowRetry);
         state.AcceptPermission(first);
         Assert.Null(state.List);
         state.AcceptList(new LedgerList([second], Guid.NewGuid()));
-        Assert.False(state.CanRename(first));
-        Assert.True(state.CanRename(second));
+        Assert.False(state.CanManageRow(first));
+        Assert.True(state.CanManageRow(second));
         Assert.False(state.ShowRetry);
     }
 }

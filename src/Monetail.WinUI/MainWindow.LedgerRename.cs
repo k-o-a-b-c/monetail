@@ -16,9 +16,9 @@ public sealed partial class MainWindow
 
     private void BeginLedgerRename(object? sender, LedgerInfo row)
     {
-        if (closed || busy || authentication is not null || ledgerRename is not null ||
+        if (closed || busy || authentication is not null || ManagementDialogOpen ||
             sender is not LedgerChoiceView page || !ReferenceEquals(page, OrderChoices) ||
-            page.SelectedId != row.LedgerId || !page.CanRename(row))
+            page.SelectedId != row.LedgerId || !page.CanManageRow(row))
             return;
         ledgerRename = new(row);
         PresentLedgerRename(page, ledgerRename);
@@ -97,47 +97,59 @@ public sealed partial class MainWindow
                 }
             }
 
-            try
+            await ReadLedgerActionTargetAsync(page, api, editor.Target.LedgerId, Current, verified =>
             {
-                var verified = await api.ReadLedgerRenameTargetAsync(editor.Target.LedgerId, currentLedger?.LedgerId, lifetime.Token);
-                if (!Current())
-                    return;
                 if (reload)
                     editor.ReloadVerified(verified);
                 else
                     editor.ApplyPermission(verified);
-                memberships.AcceptPermission(verified);
-                page.Render(memberships);
-                page.SelectLedger(verified.LedgerId);
-                if (currentLedger?.LedgerId == verified.LedgerId)
-                    SynchronizeOpenedLedger(api, verified);
-            }
-            catch (LedgerRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
+            }, EndLedgerRename, () =>
             {
-                if (!Current())
-                    return;
-                EndLedgerRename();
-                if (currentLedger?.LedgerId == editor.Target.LedgerId)
-                    await ShowMembershipAfterRemovalAsync(api, lifetime.Token);
+                if (reload)
+                    editor.ReloadFailed();
                 else
-                    await RefreshAfterRenameTargetLossAsync(page, api, editor.Target.LedgerId);
-            }
-            catch (Exception error) when (error is ApiConnectionException or LedgerRequestException)
-            {
-                if (Current())
-                {
-                    if (reload)
-                        editor.ReloadFailed();
-                    else
-                        editor.PermissionCheckFailed();
-                    memberships.MarkTargetUnverified(editor.Target.LedgerId);
-                    page.Render(memberships);
-                }
-            }
+                    editor.PermissionCheckFailed();
+            });
         });
     }
 
-    private async Task RefreshAfterRenameTargetLossAsync(LedgerChoiceView page, MonetailApiClient api, Guid lost)
+    // 競合の明示再読込と403・404後の権限確認。選択対象と開いている家計簿を区別する。
+    private async Task ReadLedgerActionTargetAsync(LedgerChoiceView page, MonetailApiClient api, Guid targetId,
+        Func<bool> current, Action<LedgerInfo> accept, Action close, Action failed)
+    {
+        try
+        {
+            var verified = await api.ReadLedgerManagementTargetAsync(targetId, currentLedger?.LedgerId, lifetime.Token);
+            if (!current())
+                return;
+            memberships.AcceptPermission(verified);
+            page.Render(memberships);
+            page.SelectLedger(verified.LedgerId);
+            if (currentLedger?.LedgerId == verified.LedgerId)
+                SynchronizeOpenedLedger(api, verified);
+            accept(verified);
+        }
+        catch (LedgerRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
+        {
+            if (!current())
+                return;
+            close();
+            if (currentLedger?.LedgerId == targetId)
+                await ShowMembershipAfterRemovalAsync(api, lifetime.Token);
+            else
+                await RefreshAfterTargetLossAsync(page, api, targetId);
+        }
+        catch (Exception error) when (error is ApiConnectionException or LedgerRequestException or OperationCanceledException)
+        {
+            if (!current())
+                return;
+            memberships.MarkTargetUnverified(targetId);
+            page.Render(memberships);
+            failed();
+        }
+    }
+
+    private async Task RefreshAfterTargetLossAsync(LedgerChoiceView page, MonetailApiClient api, Guid lost)
     {
         bool Current() => !closed && authentication is null && ReferenceEquals(page, OrderChoices) && ReferenceEquals(api, connection.Api);
         // 参加喪失を確認した行は一覧再取得失敗時にも表示しない。古い順序版で書き込まない。
@@ -186,7 +198,7 @@ public sealed partial class MainWindow
             LedgerInfo? verified;
             try
             {
-                verified = await api.ReadLedgerRenameTargetAsync(editor.Target.LedgerId, currentLedger?.LedgerId, token);
+                verified = await api.ReadLedgerManagementTargetAsync(editor.Target.LedgerId, currentLedger?.LedgerId, token);
             }
             catch (LedgerRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
             {
@@ -224,7 +236,7 @@ public sealed partial class MainWindow
             {
                 EndLedgerRename();
                 if (missingFromNewerRead)
-                    await RefreshAfterRenameTargetLossAsync(page, api, editor.Target.LedgerId);
+                    await RefreshAfterTargetLossAsync(page, api, editor.Target.LedgerId);
                 else
                     ShowError(MembershipLost);
             }

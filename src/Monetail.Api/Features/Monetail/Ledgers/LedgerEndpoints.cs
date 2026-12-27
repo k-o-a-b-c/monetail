@@ -54,6 +54,9 @@ public static class LedgerEndpoints
                 : null;
             return Results.Ok(await service.RenameAsync(id, revision, name, current, http.RequestAborted));
         }).RequireRateLimiting(LedgerRateLimits.WritePolicy);
+        routes.MapDelete("/{id:guid}", async (Guid id, HttpContext http, LedgerService service) =>
+            Results.Ok(await service.DeleteAsync(id, BusinessDeleteInput.Read(http.Request.Query), http.GetCurrentSession(), http.RequestAborted)))
+            .RequireRateLimiting(LedgerRateLimits.WritePolicy);
         routes.MapPut("/order", async Task<IResult> (HttpContext http, LedgerService service) =>
         {
             LedgerPayload.RequireEmptyQuery(http.Request.Query);

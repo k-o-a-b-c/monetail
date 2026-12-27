@@ -25,11 +25,24 @@ public sealed partial class MonetailApiClient
                 (renamed.Revision != revision) != (normalized != target.Name))
                 throw new ApiConnectionException();
             return list;
-        }, token, renameTarget: ledgerId);
+        }, token, managementTarget: ledgerId);
     }
 
+    public Task<LedgerList> DeleteLedgerAsync(LedgerInfo target, CancellationToken token = default) =>
+        ExecuteMembershipListAsync(async (access, ct) =>
+        {
+            var bytes = await SendResponseAsync(HttpMethod.Delete, $"ledgers/{target.LedgerId:D}?revision={target.Revision:D}",
+                access, ct, ReadBusinessResponseAsync, successStatus: HttpStatusCode.OK,
+                validateSuccess: response => RequireJsonContent(response.Content),
+                readFailure: (response, cancel) => ReadLedgerFailureAsync(response, HttpMethod.Delete, cancel), acceptsZstd: true);
+            var list = ReadLedgerList(bytes);
+            if (list.Ledgers.Any(row => row.LedgerId == target.LedgerId))
+                throw new ApiConnectionException();
+            return list;
+        }, token, managementTarget: target.LedgerId);
+
     // 開いている家計簿だけは通常の権限確認を使う。別の対象の個別GETで選択や権限を入れ替えない。
-    public Task<LedgerInfo> ReadLedgerRenameTargetAsync(Guid targetLedgerId, Guid? openedLedgerId, CancellationToken token = default) =>
+    public Task<LedgerInfo> ReadLedgerManagementTargetAsync(Guid targetLedgerId, Guid? openedLedgerId, CancellationToken token = default) =>
         targetLedgerId == openedLedgerId
             ? GetLedgerAsync(targetLedgerId, token)
             : ReadLedgerTargetAsync(Masters.Capture(), targetLedgerId, token);

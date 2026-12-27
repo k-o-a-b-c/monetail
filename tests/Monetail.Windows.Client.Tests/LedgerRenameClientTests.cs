@@ -249,11 +249,11 @@ public sealed partial class LedgerClientTests
 
         if (removed)
         {
-            var error = await Assert.ThrowsAsync<LedgerRequestException>(() => f.Api.ReadLedgerRenameTargetAsync(target.LedgerId, opened.LedgerId));
+            var error = await Assert.ThrowsAsync<LedgerRequestException>(() => f.Api.ReadLedgerManagementTargetAsync(target.LedgerId, opened.LedgerId));
             Assert.Equal(HttpStatusCode.NotFound, error.StatusCode);
         }
         else
-            Assert.Equal(target, await f.Api.ReadLedgerRenameTargetAsync(target.LedgerId, opened.LedgerId));
+            Assert.Equal(target, await f.Api.ReadLedgerManagementTargetAsync(target.LedgerId, opened.LedgerId));
 
         if (sameLedger)
         {
@@ -288,7 +288,7 @@ public sealed partial class LedgerClientTests
         });
         f.Api.Masters.Activate(f.Api.Masters.Capture(), opened, default);
 
-        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ReadLedgerRenameTargetAsync(opened.LedgerId, opened.LedgerId));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ReadLedgerManagementTargetAsync(opened.LedgerId, opened.LedgerId));
 
         Assert.NotNull(f.Api.AdminAccessVersion(opened.LedgerId));
         Assert.Single(f.Requests);
@@ -305,7 +305,7 @@ public sealed partial class LedgerClientTests
         var opened = First with { Role = LedgerRole.Admin };
         var cache = f.Api.Masters;
         cache.Activate(cache.Capture(), opened, default);
-        Task pending = reply == "removed" ? f.Api.ReadLedgerRenameTargetAsync(opened.LedgerId, opened.LedgerId) :
+        Task pending = reply == "removed" ? f.Api.ReadLedgerManagementTargetAsync(opened.LedgerId, opened.LedgerId) :
             f.Api.RenameLedgerAsync(opened with { Revision = Guid.NewGuid(), Name = "旧名" }, opened.Name);
         Assert.Single(f.Requests);
         cache.Activate(cache.Capture(), Second, default);

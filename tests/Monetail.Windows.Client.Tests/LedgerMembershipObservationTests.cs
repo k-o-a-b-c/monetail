@@ -218,7 +218,7 @@ public sealed partial class LedgerClientTests
 
         var error = await Assert.ThrowsAsync<LedgerRequestException>(() => f.Api.RenameLedgerAsync(target, "新名"));
         Assert.Equal(status, (int)error.StatusCode);
-        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ReadLedgerRenameTargetAsync(target.LedgerId, opened.LedgerId));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ReadLedgerManagementTargetAsync(target.LedgerId, opened.LedgerId));
         if (same)
         {
             Assert.Null(f.Api.LedgerPermissions(opened.LedgerId));
@@ -228,7 +228,7 @@ public sealed partial class LedgerClientTests
             Assert.Equal(initial, f.Api.AdminAccessVersion(opened.LedgerId));
 
         recovered = true;
-        Assert.Equal(target, await f.Api.ReadLedgerRenameTargetAsync(target.LedgerId, opened.LedgerId));
+        Assert.Equal(target, await f.Api.ReadLedgerManagementTargetAsync(target.LedgerId, opened.LedgerId));
         Assert.NotNull(f.Api.AdminAccessVersion(opened.LedgerId));
         Assert.Equal(same, initial != f.Api.AdminAccessVersion(opened.LedgerId));
         Assert.Equal(4, f.Requests.Count);

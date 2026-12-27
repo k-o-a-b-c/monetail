@@ -91,7 +91,7 @@ public sealed partial class MainWindow
     private async Task AuthenticatedAsync(AuthenticatedAccount authenticated, CancellationToken token, bool fromBrowser)
     {
         token.ThrowIfCancellationRequested();
-        if (await RecoverLedgerRenameAsync(authenticated, token) || await RecoverAccountOrderAsync(authenticated, token))
+        if (await RecoverLedgerRenameAsync(authenticated, token) || await RecoverMembershipListAsync(authenticated, token))
         {
             if (fromBrowser && !closed)
                 BringToFront();
@@ -173,14 +173,15 @@ public sealed partial class MainWindow
             return;
         if (CreationView is not null && account is { } creator && connection.Endpoint is { } endpoint)
             creationOwner = (creator.AuthUserId, endpoint.Value);
-        if (OrderChoices?.Order is not null && account is { } owner && connection.Endpoint is { } origin)
-            orderOwner ??= (owner.AuthUserId, origin.Value);
+        if ((OrderChoices?.Order is not null || deleteDialog is not null) && account is { } owner && connection.Endpoint is { } origin)
+            listRecoveryOwner ??= (owner.AuthUserId, origin.Value, null);
         if (ledgerRename is not null && account is { } editor && connection.Endpoint is { } address)
         {
             renameOwner ??= (editor.AuthUserId, address.Value);
             HideRenameDialog();
         }
-        var suspended = renameOwner is not null || orderOwner is not null || creationOwner is not null || SuspendWorkspaceForAuthentication();
+        deleteDialog?.Release();
+        var suspended = renameOwner is not null || listRecoveryOwner is not null || creationOwner is not null || SuspendWorkspaceForAuthentication();
         account = null;
         if (!suspended)
         {
@@ -354,6 +355,7 @@ public sealed partial class MainWindow
         try
         {
             AppWindow.Closing -= ConfirmWindowClosing;
+            deleteDialog?.Release();
             EndLedgerRename();
             RecordPage?.Suspend();
             ReleaseAuthentication();

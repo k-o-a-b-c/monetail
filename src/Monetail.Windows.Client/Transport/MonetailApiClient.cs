@@ -339,6 +339,7 @@ public sealed partial class MonetailApiClient : IDisposable
                     "revision_conflict" => acceptsRevisionConflict ||
                         master is not null && (method == HttpMethod.Patch || method == HttpMethod.Delete ||
                             method == HttpMethod.Put && master != MasterResource.Members),
+                    _ when master is null => strictLedger && masterCode == "referenced" && method == HttpMethod.Delete,
                     "person_already_assigned" => master == MasterResource.Members && method == HttpMethod.Patch,
                     _ when master == MasterResource.Members => false,
                     "duplicate_name" => method == HttpMethod.Post || method == HttpMethod.Patch,
@@ -348,7 +349,7 @@ public sealed partial class MonetailApiClient : IDisposable
                     "period_conflict" => method == HttpMethod.Patch,
                     _ => false
                 };
-                if (!validOperation || master is null && masterCode != "revision_conflict")
+                if (!validOperation)
                     throw new ApiConnectionException();
             }
             var code = status switch

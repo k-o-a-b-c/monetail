@@ -29,6 +29,7 @@ public partial class App
         await CheckStartupBoundaries();
         await CheckAccountLedgerOrder();
         await CheckLedgerRenameAsync();
+        await CheckLedgerDeleteAsync();
         await CheckMembershipListReconcilesActiveLedgerAsync();
         using (var fixture = new SyntheticConnection())
         {
@@ -385,6 +386,11 @@ public partial class App
         internal List<string> OrderWrites { get; } = [];
         internal bool LoseOrderReply;
         internal bool LoseRenameReply;
+        internal bool DeleteReferenced;
+        internal bool LoseDeleteReply;
+        internal readonly List<Guid> DeleteRevisions = [];
+        private bool omitSecondMembership;
+        internal void RenameFirstLedger() => first = first with { Name = "変更後の家計簿", Revision = Guid.NewGuid() };
         internal readonly List<string> RenameBodies = [];
         internal void AllowOtherRename() => second = second with { Role = LedgerRole.Admin };
         private Guid[]? savedOrder;
@@ -544,6 +550,37 @@ public partial class App
                 }
                 return LedgerListResponse();
             }
+            if (request.Method == HttpMethod.Delete && (path == LedgerDetailsPath || path == $"/ledgers/{second.LedgerId:D}"))
+            {
+                var target = path == LedgerDetailsPath ? FirstLedger : second;
+                if (request.Headers.Contains("Idempotency-Key") || request.Content is not null)
+                    throw new InvalidOperationException("家計簿の削除に本文・要求IDは不要");
+                var prefix = "?revision=";
+                var revision = Guid.ParseExact(request.RequestUri.Query[prefix.Length..], "D");
+                DeleteRevisions.Add(revision);
+                if (path == LedgerDetailsPath && omitFirstMembership || path != LedgerDetailsPath && omitSecondMembership)
+                    return NotFoundProblem(false);
+                if (target.Role != LedgerRole.Admin)
+                    return ForbiddenProblem();
+                if (target.Revision != revision)
+                    return RevisionProblem();
+                if (DeleteReferenced)
+                    return new(HttpStatusCode.Conflict)
+                    {
+                        Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#referenced","status":409,"title":"使用中","detail":"業務記録あり"}""",
+                            System.Text.Encoding.UTF8, "application/problem+json")
+                    };
+                if (path == LedgerDetailsPath)
+                    RemoveFirstMembership();
+                else
+                {
+                    omitSecondMembership = true;
+                    ledgerOrderRevision = Guid.NewGuid();
+                }
+                if (LoseDeleteReply)
+                    throw new HttpRequestException("削除確定後の応答喪失");
+                return LedgerListResponse();
+            }
             if (request.Method == HttpMethod.Patch && (path == LedgerDetailsPath || path == $"/ledgers/{second.LedgerId:D}"))
             {
                 var target = path == LedgerDetailsPath ? FirstLedger : second;
@@ -664,7 +701,7 @@ public partial class App
         private LedgerList CurrentLedgerList()
         {
             var rows = new[] { FirstLedger, second }.Take(ChoiceCount)
-                .Where(row => !omitFirstMembership || row.LedgerId != first.LedgerId).ToArray();
+                .Where(row => !(omitFirstMembership && row.LedgerId == first.LedgerId || omitSecondMembership && row.LedgerId == second.LedgerId)).ToArray();
             if (savedOrder is not null)
                 rows = rows.OrderBy(row => Array.IndexOf(savedOrder, row.LedgerId)).ToArray();
             return new(rows, ledgerOrderRevision);

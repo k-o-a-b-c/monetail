@@ -15,7 +15,7 @@ public sealed partial class LedgerChoiceView : Page
     public IReadOnlyList<LedgerInfo> Ledgers => LedgerChoices.ItemsSource as IReadOnlyList<LedgerInfo> ?? [];
     public LedgerOrderViewModel? Order => (OrderHost.Content as LedgerOrderView)?.Model;
     public Guid? SelectedId => (LedgerChoices.SelectedItem as LedgerInfo)?.LedgerId;
-    public bool CanRename(LedgerInfo row) => state?.CanRename(row) == true;
+    public bool CanManageRow(LedgerInfo row) => state?.CanManageRow(row) == true;
 
     // 表示の再生成を所属一覧や権限の再取得と混同しない。選択はこのViewの寿命に限る。
     internal void Render(LedgerChoiceState choices, bool clearSelection = false)
@@ -40,8 +40,15 @@ public sealed partial class LedgerChoiceView : Page
     public event EventHandler<LedgerInfo>? EditRequested;
     private void EditLedger(object sender, RoutedEventArgs args)
     {
-        if (LedgerChoices.SelectedItem is LedgerInfo row && CanRename(row))
+        if (LedgerChoices.SelectedItem is LedgerInfo row && CanManageRow(row))
             EditRequested?.Invoke(this, row);
+    }
+
+    public event EventHandler<LedgerInfo>? DeleteRequested;
+    private void DeleteLedger(object sender, RoutedEventArgs args)
+    {
+        if (LedgerChoices.SelectedItem is LedgerInfo row && CanManageRow(row))
+            DeleteRequested?.Invoke(this, row);
     }
 
     public void SelectLedger(Guid id) =>
@@ -107,7 +114,7 @@ public sealed partial class LedgerChoiceView : Page
     private void UpdateSelection()
     {
         OpenLedgerButton.IsEnabled = LedgerChoices.SelectedItem is LedgerInfo;
-        EditLedgerButton.IsEnabled = LedgerChoices.SelectedItem is LedgerInfo row && CanRename(row);
+        DeleteLedgerButton.IsEnabled = EditLedgerButton.IsEnabled = LedgerChoices.SelectedItem is LedgerInfo row && CanManageRow(row);
     }
 
     private void OpenSelectedLedger(object sender, RoutedEventArgs args)

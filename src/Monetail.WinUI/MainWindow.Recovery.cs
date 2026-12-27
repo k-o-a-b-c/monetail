@@ -47,7 +47,7 @@ public sealed partial class MainWindow
             EndLedgerRename();
             DiscardAccountOrder();
         }
-        if (orderOwner is { } saved && saved.Origin != connection.Endpoint?.Value)
+        if (listRecoveryOwner is { } saved && saved.Origin != connection.Endpoint?.Value)
             DiscardAccountOrder();
         if (creationOwner is { } creation && creation.Origin != connection.Endpoint?.Value)
         {

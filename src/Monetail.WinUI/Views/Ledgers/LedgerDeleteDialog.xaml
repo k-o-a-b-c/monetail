@@ -1,0 +1,13 @@
+<ContentDialog x:Class="Monetail.WinUI.Views.Ledgers.LedgerDeleteDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="家計簿の削除" DefaultButton="Close" PrimaryButtonText="削除" CloseButtonText="キャンセル"
+    PrimaryButtonClick="DeleteClick" Closing="OnClosing">
+    <StackPanel Spacing="12">
+        <TextBlock x:Name="DeleteLedgerDescription" TextWrapping="Wrap" AutomationProperties.AutomationId="DeleteLedgerDescription"/>
+        <InfoBar x:Name="Notice" IsClosable="False" Severity="Warning" AutomationProperties.LiveSetting="Polite">
+            <InfoBar.ActionButton>
+                <Button x:Name="ReadTargetButton" Click="ReadTarget" Visibility="Collapsed" AutomationProperties.AutomationId="ReadDeleteTarget"/>
+            </InfoBar.ActionButton>
+        </InfoBar>
+    </StackPanel>
+</ContentDialog>
