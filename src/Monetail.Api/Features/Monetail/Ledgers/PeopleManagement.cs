@@ -14,10 +14,10 @@ public sealed record LedgerCreatedBody(object Body, bool Replayed);
 public sealed partial class LedgerManagementService
 {
     public Task<object> GetPeopleAsync(Guid id, string? unexpectedQueryName, CurrentSession actor, CancellationToken token) =>
-        InLedgerAsync(id, actor, _ => true, async _ =>
+        ReadInLedgerAsync(id, actor, _ => true, async member =>
         {
             LedgerPayload.RequireEmptyQuery(unexpectedQueryName);
-            return await PeopleAsync(id, actor, token);
+            return await PeopleAsync(id, actor, token, member);
         }, token);
 
     internal Task<object> CreatePersonAsync(Guid id, LedgerPayload input, BusinessRequestId requestKey, CurrentSession actor, CancellationToken token) =>

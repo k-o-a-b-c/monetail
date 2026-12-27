@@ -1,51 +1,56 @@
-using System.Data.Common;
 using System.Net;
-using System.Net.Http.Json;
-using System.Text.Json.Nodes;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.Extensions.DependencyInjection;
-using Monetail.Api.Persistence;
 using Xunit;
-using static Monetail.Api.Tests.RecordApiTestData;
 using static Monetail.Api.Tests.AuthDatabaseFixture;
+using static Monetail.Api.Tests.RecordApiTestData;
 
 namespace Monetail.Api.Tests;
 
 public sealed partial class ReceiptSuggestionsApiTests
 {
     [Theory]
-    [InlineData("Admin", "person", "payment", 200)] [InlineData("Editor", "unmap", "payment", 200)]
-    [InlineData("Admin", "Editor", "payment", 200)] [InlineData("Editor", "Admin", "payment", 200)] [InlineData("Editor", "Viewer", "payment", 200)]
-    [InlineData("Viewer", "Editor", "tax", 200)] [InlineData("unmapped", "map", "tax", 200)]
-    [InlineData("Editor", "person", "tax", 200)] [InlineData("Editor", "Viewer", "tax", 200)]
-    [InlineData("Editor", "member", "payment", 404)] [InlineData("Editor", "expire", "payment", 401)] [InlineData("Editor", "revoke", "tax", 401)]
-    public async Task HistoryAutofillClearsPaymentAfterMappingOrRoleChangeAndPreservesTax(string role, string change, string phase, int status)
+    [InlineData("person")]
+    [InlineData("role")]
+    [InlineData("payment")]
+    public async Task HistoryAutofillUsesOneSnapshotAcrossConcurrentChanges(string change)
     {
-        await using var f = await RecordApiFixture.Create(); f.Role(role == "unmapped" ? "Editor" : role, role == "unmapped" ? null : f.Owner);
-        HistoryReceipt(f, 1, "店舗"); HistoryReceipt(f, 2, "店舗", f.OtherPayment, inclusion: 1, rounding: "half_up");
-        var interception = new HistoryReadMutation(f.App.Time, change, phase, f.Other, f.Owner);
-        using var host = HistoryHost(f, interception); using var client = f.App.Client(host); await f.App.LoginAsync(client); interception.Armed = true;
-        var before = f.Snapshot(); var result = await HistoryGet(f, "autofill", AutofillQuery(), status, client); Assert.False(interception.Armed);
-        Assert.Equal(role == "unmapped" ? 0 : 1, interception.PaymentQueries);
-        if (status == 200)
-        {
-            Keys(result, "shopLocation", "paymentMethodId", "taxInclusionMode", "taxRoundingMode"); Assert.Null(result["paymentMethodId"]);
-            Assert.Equal(1, result["taxInclusionMode"]!.GetValue<int>()); Assert.Equal("half_up", result["taxRoundingMode"]!.GetValue<string>());
-        }
-        else { Assert.False(result.ContainsKey("paymentMethodId")); Assert.False(result.ContainsKey("taxInclusionMode")); Assert.Equal(before, f.Snapshot()); }
-    }
+        await using var f = await RecordApiFixture.Create();
+        await AddOtherLedgerAdmin(f);
+        f.Role("Editor", f.Owner);
+        var receipt = HistoryReceipt(f, 1, "店舗", location: "本人の支店", updated: "2026-11-10 12:00:00");
+        HistoryReceipt(f, 2, "店舗", f.OtherPayment, location: "別人の支店", updated: "2026-11-09 12:00:00");
 
-    [Theory]
-    [InlineData("member", 404)] [InlineData("expire", 401)] [InlineData("Viewer", 200)]
-    public async Task HistorySuggestionsRecheckAccessAfterQuery(string change, int status)
-    {
-        await using var f = await RecordApiFixture.Create(); HistoryReceipt(f, 1, "店舗");
-        var interception = new HistoryReadMutation(f.App.Time, change, "suggestions", f.Other, f.Owner);
-        using var host = HistoryHost(f, interception); using var client = f.App.Client(host); await f.App.LoginAsync(client); interception.Armed = true;
-        var result = await HistoryGet(f, "suggestions", "kind=shopName", status, client); Assert.False(interception.Armed);
-        if (status == 200) Assert.Equal(new[] { "店舗" }, Names(result)); else Assert.False(result.ContainsKey("suggestions"));
+        var ledger = DbUuid(f.Ledger);
+        var member = $"ledger_id='{ledger}' AND auth_user_id='{f.App.UserId}'";
+        var target = $"ledger_id='{ledger}' AND id='{DbUuid(receipt)}'";
+        var revision = DbUuid(Guid.NewGuid());
+        var mutation = change switch
+        {
+            "person" => $"UPDATE ledger_members SET person_id='{DbUuid(f.Other)}',revision='{revision}' WHERE {member}",
+            "role" => $"UPDATE ledger_members SET role='Viewer',revision='{revision}' WHERE {member}",
+            // 支払方法の所有者は不変。レシートを他人所有の支払方法に付け替えて所有範囲を変える。
+            "payment" => $"UPDATE ledger_receipts SET payment_method_id='{DbUuid(f.OtherPayment)}' WHERE {target}",
+            _ => throw new ArgumentOutOfRangeException(nameof(change))
+        };
+        // 所属・税設定の取得後、本人所有の履歴を読む直前に、別接続の変更をまとめて確定する。
+        var probe = new CommitBeforeRecordRead("AS ShopLocation,r.payment_method_id AS PaymentMethodId",
+            f.App.Database, $"""
+                BEGIN;
+                {mutation};
+                UPDATE ledger_receipts SET shop_location='変更後の支店', tax_inclusion_mode='Exclusive',revision='{revision}' WHERE {target};
+                COMMIT;
+                """);
+        using var host = HistoryHost(f, probe); using var client = f.App.Client(host); await f.App.LoginAsync(client);
+        var current = await HistoryGet(f, "autofill", AutofillQuery(), client: client);
+        Assert.True(probe.Committed);
+        Assert.Equal(D(f.Payment), current["paymentMethodId"]?.GetValue<string>());
+        Assert.Equal("本人の支店", current["shopLocation"]?.GetValue<string>());
+        Assert.Equal(0, current["taxInclusionMode"]!.GetValue<int>());
+
+        var next = await HistoryGet(f, "autofill", AutofillQuery(), client: client);
+        Assert.Equal(change == "person" ? D(f.OtherPayment) : null, next["paymentMethodId"]?.GetValue<string>());
+        Assert.Equal(change switch { "person" => "別人の支店", "role" => "変更後の支店", _ => null },
+            next["shopLocation"]?.GetValue<string>());
+        Assert.Equal(1, next["taxInclusionMode"]!.GetValue<int>());
     }
 
     [Theory]
@@ -53,10 +58,10 @@ public sealed partial class ReceiptSuggestionsApiTests
     public async Task HistoryUsesCommonStoreFailureAndDoesNotWrite(string operation)
     {
         await using var f = await RecordApiFixture.Create(); f.Role("Editor", f.Owner); HistoryReceipt(f, 1, "店舗");
-        var interception = new HistoryReadMutation(f.App.Time, "store", operation == "suggestions" ? "suggestions" : "tax", f.Other, f.Owner);
-        using var host = HistoryHost(f, interception); using var client = f.App.Client(host); await f.App.LoginAsync(client); interception.Armed = true;
+        var failure = new FailRecordQuery(operation == "suggestions" ? "AS Value FROM ledger_receipts r" : "AS TaxInclusionMode");
+        using var host = HistoryHost(f, failure); using var client = f.App.Client(host); await f.App.LoginAsync(client);
         var before = f.Snapshot(); var error = await HistoryGet(f, operation, operation == "suggestions" ? "kind=shopName" : AutofillQuery(), 500, client);
-        StoreProblemAssertions.AssertInternalError(error);
+        Assert.True(failure.Triggered); StoreProblemAssertions.AssertInternalError(error);
         Assert.Equal(before, f.Snapshot());
     }
 
@@ -86,41 +91,5 @@ public sealed partial class ReceiptSuggestionsApiTests
         await using var f = await RecordApiFixture.Create();
         for (var i = 0; i < 60; i++) { await HistoryGet(f, "suggestions", "kind=shopName"); await HistoryGet(f, "autofill", AutofillQuery()); }
         using var response = await f.Client.GetAsync(f.Root + "?month=all"); Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
-    }
-
-    private sealed class HistoryReadMutation(LoginTestApp.LoginTime clock, string change, string phase, string other, string owner) : DbCommandInterceptor
-    {
-        public bool Armed { get; set; }
-        public int PaymentQueries { get; private set; }
-        public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
-        {
-            var payment = command.CommandText.Contains("AS PaymentMethodId FROM ledger_receipts r", StringComparison.Ordinal);
-            if (payment) PaymentQueries++;
-            var matches = phase switch
-            {
-                "payment" => payment,
-                "tax" => command.CommandText.Contains("AS TaxInclusionMode", StringComparison.Ordinal),
-                _ => command.CommandText.Contains("AS Value FROM ledger_receipts r", StringComparison.Ordinal)
-            };
-            if (!Armed || !matches) return result;
-            Armed = false;
-            if (change == "store") throw new InvalidOperationException("synthetic-history-read-failure");
-            if (change == "expire") clock.Advance(TimeSpan.FromDays(15));
-            else
-            {
-                using var mutation = command.Connection!.CreateCommand(); mutation.Transaction = command.Transaction;
-                mutation.CommandText = change switch
-                {
-                    "member" => "DELETE FROM ledger_members",
-                    "revoke" => "UPDATE auth_sessions SET revoked_at_utc='2026-11-10 12:00:00'",
-                    "person" => $"UPDATE ledger_members SET person_id='{DbUuid(other)}'",
-                    "unmap" => "UPDATE ledger_members SET person_id=NULL",
-                    "map" => $"UPDATE ledger_members SET person_id='{DbUuid(owner)}'",
-                    _ => $"UPDATE ledger_members SET role='{change}'"
-                };
-                await mutation.ExecuteNonQueryAsync(cancellationToken);
-            }
-            return result;
-        }
     }
 }

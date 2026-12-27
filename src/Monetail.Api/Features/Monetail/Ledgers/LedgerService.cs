@@ -81,19 +81,17 @@ public sealed class LedgerService(ApiDbContext context, TimeProvider time, ILogg
         state.OrderRevision = Guid.NewGuid();
     }
 
-    public async Task<LedgerListResponse?> ListAsync(CurrentSession current, CancellationToken token)
+    public async Task<LedgerListResponse> ListAsync(CurrentSession current, CancellationToken token)
     {
         var existing = await ReadListAsync(current.AuthUserId, token);
         if (existing is not null)
-            return await sessions.IsCurrentAsync(current, token) ? existing : null;
+            return existing;
 
         // 初期化だけをSQLiteの書込トランザクションで直列化する。
         await using var transaction = await context.Database.BeginTransactionAsync(token);
         await AccountStateAsync(current.AuthUserId, token);
         await context.SaveChangesAsync(token);
         var list = await RequireListAsync(current.AuthUserId, token);
-        if (!await sessions.IsCurrentAsync(current, token))
-            return null;
         await transaction.CommitAsync(token);
         return list;
     }

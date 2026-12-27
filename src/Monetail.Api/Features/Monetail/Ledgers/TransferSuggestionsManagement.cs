@@ -9,7 +9,7 @@ namespace Monetail.Api.Features.Monetail.Ledgers;
 public sealed partial class LedgerManagementService
 {
     public Task<object> TransferSuggestionsAsync(Guid ledger, IQueryCollection query, CurrentSession actor, CancellationToken token) =>
-        InLedgerAsync(ledger, actor, _ => true, async _ =>
+        ReadInLedgerAsync(ledger, actor, _ => true, async _ =>
         {
             var search = TransferSuggestionsQuery.Read(query);
             ((SqliteConnection)context.Database.GetDbConnection()).CreateFunction<string?, bool>(

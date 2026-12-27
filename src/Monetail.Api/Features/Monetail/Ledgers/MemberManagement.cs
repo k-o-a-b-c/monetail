@@ -8,10 +8,10 @@ namespace Monetail.Api.Features.Monetail.Ledgers;
 public sealed partial class LedgerManagementService
 {
     public Task<object> GetMembersAsync(Guid id, string? unexpectedQueryName, CurrentSession actor, CancellationToken token) =>
-        InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ =>
+        ReadInLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async member =>
         {
             LedgerPayload.RequireEmptyQuery(unexpectedQueryName);
-            return await MembersAsync(id, actor, token);
+            return await MembersAsync(id, member.AuthUserId, token);
         }, token);
 
     private sealed record MemberInfo(string AccountId, string DisplayName, string Role, Guid? PersonId, Guid Revision)
@@ -26,13 +26,18 @@ public sealed partial class LedgerManagementService
     private async Task<MembersResponse> MembersAsync(Guid ledgerId, CurrentSession actor, CancellationToken token)
     {
         await RequireLedgerAdminAsync(ledgerId, actor, token);
+        return await MembersAsync(ledgerId, actor.AuthUserId, token);
+    }
+
+    private async Task<MembersResponse> MembersAsync(Guid ledgerId, string actorId, CancellationToken token)
+    {
         var rows = from member in context.Set<LedgerMember>().AsNoTracking()
                    join account in context.Users.AsNoTracking() on member.AuthUserId equals account.Id
                    join person in context.Set<LedgerPerson>().AsNoTracking() on new { member.LedgerId, Id = member.PersonId }
                        equals new { person.LedgerId, Id = (Guid?)person.Id } into matches
                    from person in matches.DefaultIfEmpty()
                    where member.LedgerId == ledgerId
-                   orderby member.AuthUserId == actor.AuthUserId descending, member.PersonId != null descending,
+                   orderby member.AuthUserId == actorId descending, member.PersonId != null descending,
                        person == null ? (int?)null : person.DisplayOrder, member.PersonId, member.JoinedAtUtc, member.AuthUserId
                    select MemberInfo.Create(member.AuthUserId, account.DisplayName, member.Role, member.PersonId, member.Revision);
         return new(await rows.ToArrayAsync(token));

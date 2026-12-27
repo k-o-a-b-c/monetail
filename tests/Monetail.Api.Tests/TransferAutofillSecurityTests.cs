@@ -1,11 +1,7 @@
-using System.Data.Common;
 using System.Net;
-using System.Net.Http.Json;
-using System.Text.Json.Nodes;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Xunit;
-using static Monetail.Api.Tests.RecordApiTestData;
 using static Monetail.Api.Tests.AuthDatabaseFixture;
+using static Monetail.Api.Tests.RecordApiTestData;
 
 namespace Monetail.Api.Tests;
 
@@ -50,44 +46,58 @@ public sealed partial class TransferAutofillApiTests
     }
 
     [Theory]
-    [InlineData("history", "viewer", 403)] [InlineData("source", "viewer", 403)]
-    [InlineData("history", "unmap", 200)] [InlineData("source", "unmap", 200)]
-    [InlineData("history", "person", 200)] [InlineData("source", "person", 200)]
-    [InlineData("history", "admin", 200)] [InlineData("source", "admin", 200)]
-    [InlineData("history", "editor", 200)] [InlineData("source", "editor", 200)]
-    [InlineData("history", "member", 404)] [InlineData("source", "member", 404)]
-    [InlineData("history", "expire", 401)] [InlineData("source", "expire", 401)]
-    [InlineData("history", "session", 401)] [InlineData("source", "session", 401)]
-    [InlineData("history", "store", 500)]
-    public async Task TransferAutofillRechecksContextDiscardsOldPairsAndNeverResearches(string phase, string change, int status)
+    [InlineData("person")]
+    [InlineData("viewer")]
+    [InlineData("editor")]
+    [InlineData("unmapped")]
+    [InlineData("from-owner")]
+    [InlineData("to-owner")]
+    public async Task TransferAutofillKeepsOneSnapshotWhenScopeChangesBeforeReadingHistory(string change)
     {
-        await using var f = await RecordApiFixture.Create(); var own = await OwnTransferPayment(f); var initialRole = change is "viewer" or "editor" or "member" or "expire" or "session" or "store" ? "Admin" : "Editor";
-        var to = change == "editor" ? f.OtherPayment : own; AutofillTransfer(f, 1, f.Payment, to); f.Role(initialRole, f.Owner);
-        var mutation = new TransferAutofillReadMutation(f.App.Time, phase, change, f.Other); using var host = HistoryHost(f, mutation); using var client = f.App.Client(host); await f.App.LoginAsync(client);
-        var before = f.Snapshot(); var others = f.App.Database.Tables().Except(["ledger_members"]); var otherBefore = f.App.Database.Snapshot(others); mutation.Armed = true;
-        var result = await TransferAutofill(f, TransferAutofillQuery(from: phase == "source" ? D(f.Payment) : null), status, client); Assert.False(mutation.Armed); Assert.Equal(1, mutation.HistoryQueries);
-        if (status == 200) { AssertTransferPair(result, null, null); Assert.Equal(otherBefore, f.App.Database.Snapshot(others)); }
-        else { Assert.False(result.ContainsKey("fromPaymentMethodId")); Assert.Null(result["latest"]); Assert.DoesNotContain("synthetic-autofill-secret", result.ToJsonString()); Assert.Equal(before, f.Snapshot()); }
+        await using var f = await RecordApiFixture.Create();
+        var own = await OwnTransferPayment(f);
+        // Adminだけが選べる一組の履歴も含め、Editorへの降格をViewerと区別する。
+        var to = change == "editor" ? f.OtherPayment : own;
+        var transfer = AutofillTransfer(f, 1, f.Payment, to);
+        await AddOtherLedgerAdmin(f);
+        f.Role(change is "editor" or "unmapped" ? "Admin" : "Editor", f.Owner);
+
+        var member = $"WHERE ledger_id='{DbUuid(f.Ledger)}' AND auth_user_id='{f.App.UserId}'";
+        var row = $"WHERE ledger_id='{DbUuid(f.Ledger)}' AND id='{DbUuid(transfer)}'";
+        var revision = DbUuid(Guid.NewGuid());
+        // 支払方法の所有者は不変。履歴の振替元または振替先を別人物の支払方法に更新する。
+        var sql = change switch
+        {
+            "person" => $"UPDATE ledger_members SET person_id='{DbUuid(f.Other)}',revision='{revision}' {member}",
+            "editor" => $"UPDATE ledger_members SET role='Editor',revision='{revision}' {member}",
+            "unmapped" => $"UPDATE ledger_members SET person_id=NULL,revision='{revision}' {member}",
+            "viewer" => $"UPDATE ledger_members SET role='Viewer',revision='{revision}' {member}",
+            "from-owner" => $"UPDATE ledger_transfers SET from_payment_method_id='{DbUuid(f.OtherPayment)}',revision='{revision}' {row}",
+            "to-owner" => $"UPDATE ledger_transfers SET to_payment_method_id='{DbUuid(f.OtherPayment)}',revision='{revision}' {row}",
+            _ => throw new ArgumentOutOfRangeException(nameof(change))
+        };
+        var probe = new CommitBeforeRecordRead("FROM ledger_transfers t", f.App.Database, sql);
+        using var host = HistoryHost(f, probe); using var client = f.App.Client(host);
+        client.DefaultRequestHeaders.Add("Cookie", f.App.SessionCookie);
+
+        AssertTransferPair(await TransferAutofill(f, client: client), f.Payment, to);
+        Assert.True(probe.Committed);
+        if (change == "viewer")
+            ForbiddenAssertions.AssertBody(await TransferAutofill(f, status: 403, client: client));
+        else
+            AssertTransferPair(await TransferAutofill(f, client: client), null, null);
     }
 
     [Fact]
-    public async Task TransferAutofillDiscardsPairAfterAdminPersonMappingChangesEvenThoughAllPaymentsRemainAllowed()
+    public async Task TransferAutofillReadFailureDoesNotDiscloseCandidateOrWrite()
     {
-        await using var f = await RecordApiFixture.Create(); TransferCandidate(f, 1, "振替"); f.Role("Admin", f.Owner); var mutation = new TransferAutofillReadMutation(f.App.Time, "history", "person", f.Other);
-        using var host = HistoryHost(f, mutation); using var client = f.App.Client(host); await f.App.LoginAsync(client); mutation.Armed = true;
-        AssertTransferPair(await TransferAutofill(f, client: client), null, null); Assert.False(mutation.Armed); Assert.Equal(1, mutation.HistoryQueries);
-    }
-
-    [Theory]
-    [InlineData(false)] [InlineData(true)]
-    public async Task TransferAutofillStillRechecksRoleWhenHistoryIsEmptyOrSpecifiedSourceIsExpired(bool invalidSource)
-    {
-        await using var f = await RecordApiFixture.Create();
-        f.Role("Admin", f.Owner);
-        if (invalidSource) f.App.Database.Execute($"UPDATE ledger_payment_methods SET valid_to='2026-11-09' WHERE id='{DbUuid(f.Payment)}'");
-        var mutation = new TransferAutofillReadMutation(f.App.Time, invalidSource ? "source" : "history", "viewer", f.Other);
-        using var host = HistoryHost(f, mutation); using var client = f.App.Client(host); await f.App.LoginAsync(client); var before = f.Snapshot(); mutation.Armed = true;
-        await TransferAutofill(f, TransferAutofillQuery(from: invalidSource ? D(f.Payment) : null), 403, client); Assert.False(mutation.Armed); Assert.Equal(1, mutation.HistoryQueries); Assert.Equal(before, f.Snapshot());
+        await using var f = await RecordApiFixture.Create(); f.Role("Admin", f.Owner);
+        var failure = new FailRecordQuery("FROM ledger_transfers t");
+        using var host = HistoryHost(f, failure); using var client = f.App.Client(host); await f.App.LoginAsync(client);
+        var before = f.Snapshot();
+        var error = await TransferAutofill(f, status: 500, client: client);
+        Assert.True(failure.Triggered); StoreProblemAssertions.AssertInternalError(error);
+        Assert.False(error.ContainsKey("fromPaymentMethodId")); Assert.Equal(before, f.Snapshot());
     }
 
     [Fact]
@@ -97,26 +107,5 @@ public sealed partial class TransferAutofillApiTests
         for (var i = 0; i < 60; i++) { await TransferAutofill(f); await TransferSuggestions(f); }
         using var fill = await f.Client.GetAsync($"/ledgers/{D(f.Ledger)}/transfers/autofill?" + TransferAutofillQuery()); Assert.Equal(HttpStatusCode.TooManyRequests, fill.StatusCode);
         using var list = await f.Client.GetAsync(TransferRoot(f) + "?month=all"); Assert.Equal(HttpStatusCode.TooManyRequests, list.StatusCode); Assert.Equal(before, f.Snapshot());
-    }
-
-    private sealed class TransferAutofillReadMutation(LoginTestApp.LoginTime clock, string phase, string change, string other) : DbCommandInterceptor
-    {
-        public bool Armed { get; set; }
-        public int HistoryQueries { get; private set; }
-        public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken token = default)
-        {
-            var history = command.CommandText.Contains("FROM ledger_transfers t", StringComparison.Ordinal); if (history) HistoryQueries++;
-            if (Armed && (phase == "history" ? history : command.CommandText.Contains("FROM \"ledger_payment_methods\"", StringComparison.Ordinal)))
-            {
-                Armed = false; if (change == "store") throw new InvalidOperationException("synthetic-autofill-secret");
-                if (change == "expire") clock.Advance(TimeSpan.FromDays(15));
-                else
-                {
-                    using var mutate = command.Connection!.CreateCommand(); mutate.Transaction = command.Transaction;
-                    mutate.CommandText = change switch { "viewer" => "UPDATE ledger_members SET role='Viewer'", "editor" => "UPDATE ledger_members SET role='Editor'", "admin" => "UPDATE ledger_members SET role='Admin'", "unmap" => "UPDATE ledger_members SET person_id=NULL", "person" => $"UPDATE ledger_members SET person_id='{DbUuid(other)}'", "member" => "DELETE FROM ledger_members", _ => "UPDATE auth_sessions SET revoked_at_utc=created_at_utc" }; await mutate.ExecuteNonQueryAsync(token);
-                }
-            }
-            return result;
-        }
     }
 }

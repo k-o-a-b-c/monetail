@@ -17,9 +17,9 @@ public sealed partial class LedgerManagementService
     private Task<LedgerMember> PaymentAccessAsync(Guid id, Guid owner, CurrentSession actor, CancellationToken token) =>
         RequireMemberAsync(id, actor, member => LedgerWriteRules.CanWriteForPaymentOwner(member.Role, member.PersonId, owner), token);
     private static PaymentMethodInfo PaymentInfo(LedgerPaymentMethod row) => new(row.Id, row.OwnerPersonId, row.Name, row.ValidFrom, row.ValidTo, row.Revision);
-    private async Task<PaymentMethodsResponse> PaymentsAsync(Guid id, CurrentSession actor, CancellationToken token)
+    private async Task<PaymentMethodsResponse> PaymentsAsync(Guid id, CurrentSession actor, CancellationToken token, LedgerMember? member = null)
     {
-        var member = await RequireMemberAsync(id, actor, _ => true, token);
+        member ??= await RequireMemberAsync(id, actor, _ => true, token);
         var owners = await context.Set<LedgerPerson>().AsNoTracking().Where(row => row.LedgerId == id).OrderBy(row => row.Id)
             .Select(row => new PaymentOwnerOrder(row.Id, row.PaymentOrderRevision)).ToArrayAsync(token);
         var rows = await context.Set<LedgerPaymentMethod>().AsNoTracking().Where(row => row.LedgerId == id)
@@ -27,10 +27,10 @@ public sealed partial class LedgerManagementService
         return new(rows.Select(PaymentInfo).ToArray(), owners, member.PersonId, member.Role.ToString());
     }
     public Task<object> GetPaymentMethodsAsync(Guid id, string? unexpectedQueryName, CurrentSession actor, CancellationToken token) =>
-        InLedgerAsync(id, actor, _ => true, async _ =>
+        ReadInLedgerAsync(id, actor, _ => true, async member =>
         {
             LedgerPayload.RequireEmptyQuery(unexpectedQueryName);
-            return await PaymentsAsync(id, actor, token);
+            return await PaymentsAsync(id, actor, token, member);
         }, token);
 
     internal Task<object> CreatePaymentMethodAsync(Guid id, LedgerPayload input, BusinessRequestId requestKey, CurrentSession actor, CancellationToken token) =>

@@ -1,8 +1,6 @@
-using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Xunit;
 using static Monetail.Api.Tests.RecordApiTestData;
 using static Monetail.Api.Tests.AuthDatabaseFixture;
@@ -29,16 +27,15 @@ public sealed partial class TransferSuggestionsApiTests
         Assert.Equal(status, (int)response.StatusCode); var text = await response.Content.ReadAsStringAsync(); Assert.DoesNotContain("非公開の候補", text); Assert.DoesNotContain("\"suggestions\"", text); Assert.Equal(before, f.Snapshot());
     }
 
-    [Theory]
-    [InlineData("member", 404)] [InlineData("expire", 401)] [InlineData("session", 401)]
-    [InlineData("role", 200)] [InlineData("mapping", 200)] [InlineData("store", 500)]
-    public async Task TransferSuggestionsRecheckCurrentAccessAfterReadingCandidates(string change, int status)
+    [Fact]
+    public async Task TransferSuggestionsDoesNotExposeDataOnReadFailure()
     {
-        await using var f = await RecordApiFixture.Create(); TransferCandidate(f, 1, "候補"); f.Role("Admin", f.Owner); var mutation = new TransferSuggestionsReadMutation(f.App.Time, change, f.Other);
-        using var host = HistoryHost(f, mutation); using var client = f.App.Client(host); await f.App.LoginAsync(client); var before = f.Snapshot(); mutation.Armed = true;
-        var result = await TransferSuggestions(f, status: status, client: client); Assert.False(mutation.Armed);
-        if (status == 200) Assert.Equal(new[] { "候補" }, Names(result));
-        else { Assert.False(result.ContainsKey("suggestions")); Assert.Null(result["latest"]); Assert.DoesNotContain("synthetic-store-secret", result.ToJsonString()); Assert.Equal(before, f.Snapshot()); }
+        await using var f = await RecordApiFixture.Create(); TransferCandidate(f, 1, "候補");
+        var failure = new FailRecordQuery("AS Value FROM ledger_transfers t");
+        using var host = HistoryHost(f, failure); using var client = f.App.Client(host); await f.App.LoginAsync(client);
+        var before = f.Snapshot(); var error = await TransferSuggestions(f, status: 500, client: client);
+        Assert.True(failure.Triggered); StoreProblemAssertions.AssertInternalError(error);
+        Assert.False(error.ContainsKey("suggestions")); Assert.Equal(before, f.Snapshot());
     }
 
     [Fact]
@@ -75,25 +72,5 @@ public sealed partial class TransferSuggestionsApiTests
     {
         await using var f = await RecordApiFixture.Create(); for (var i = 1; i <= 8; i++) TransferCandidate(f, i, "候補" + i); var before = f.Snapshot();
         await Task.WhenAll(Enumerable.Range(1, 8).Select(async i => Assert.Equal(new[] { "候補" + i }, Names(await TransferSuggestions(f, "q=" + i))))); Assert.Equal(before, f.Snapshot());
-    }
-
-    private sealed class TransferSuggestionsReadMutation(LoginTestApp.LoginTime clock, string change, string person) : DbCommandInterceptor
-    {
-        public bool Armed { get; set; }
-        public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken token = default)
-        {
-            if (Armed && command.CommandText.Contains("AS Value FROM ledger_transfers t", StringComparison.Ordinal))
-            {
-                Armed = false;
-                if (change == "store") throw new InvalidOperationException("synthetic-store-secret");
-                if (change == "expire") clock.Advance(TimeSpan.FromDays(15));
-                else
-                {
-                    using var mutate = command.Connection!.CreateCommand(); mutate.Transaction = command.Transaction;
-                    mutate.CommandText = change switch { "member" => "DELETE FROM ledger_members", "session" => "UPDATE auth_sessions SET revoked_at_utc=created_at_utc", "role" => "UPDATE ledger_members SET role='Viewer'", _ => $"UPDATE ledger_members SET person_id='{DbUuid(person)}'" }; await mutate.ExecuteNonQueryAsync(token);
-                }
-            }
-            return result;
-        }
     }
 }

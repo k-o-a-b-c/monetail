@@ -11,7 +11,7 @@ namespace Monetail.Api.Features.Monetail.Ledgers;
 public sealed partial class LedgerManagementService
 {
     public Task<object> ReceiptSuggestionsAsync(Guid ledger, IQueryCollection query, CurrentSession actor, CancellationToken token) =>
-        InLedgerAsync(ledger, actor, _ => true, async _ =>
+        ReadInLedgerAsync(ledger, actor, _ => true, async _ =>
         {
             var (kind, shop, category, search) = ReceiptHistoryQuery.Suggestions(query);
             var name = kind switch { "shopName" => "r.shop_name", "shopLocation" => "r.shop_location", _ => "d.name" };
@@ -38,43 +38,36 @@ public sealed partial class LedgerManagementService
             return new { suggestions = rows.Take(100).Select(row => row.Value).ToArray(), hasMore = rows.Length > 100 };
         }, token);
 
-    public async Task<object> ReceiptAutofillAsync(Guid ledger, IQueryCollection query, CurrentSession actor, CancellationToken token)
-    {
-        // 最後の参加照合の結果で支払方法だけを破棄するため、ここで応答を確定する。共通APIの契約は変えない。
-        await using var transaction = await context.Database.BeginTransactionAsync(token);
-        var initial = await RequireMemberAsync(ledger, actor, _ => true, token);
-        var shop = ReceiptHistoryQuery.Autofill(query);
-        var tax = await context.Database.SqlQueryRaw<ReceiptAutofillTaxRow>("""
-            SELECT r.tax_inclusion_mode AS TaxInclusionMode,r.tax_rounding_mode AS TaxRoundingMode
-            FROM ledger_receipts r WHERE r.ledger_id=@ledger AND r.shop_name COLLATE BINARY=@shop
-            ORDER BY r.updated_at_utc DESC,r.id COLLATE BINARY DESC LIMIT 1
-            """, new SqliteParameter("@ledger", ledger), new SqliteParameter("@shop", shop)).ToArrayAsync(token);
-        ReceiptAutofillOwnedRow? owned = null;
-        if (initial.PersonId is not null)
+    public Task<object> ReceiptAutofillAsync(Guid ledger, IQueryCollection query, CurrentSession actor, CancellationToken token) =>
+        ReadInLedgerAsync(ledger, actor, _ => true, async member =>
         {
-            var rows = await context.Database.SqlQueryRaw<ReceiptAutofillOwnedRow>("""
-                SELECT r.shop_location AS ShopLocation,r.payment_method_id AS PaymentMethodId FROM ledger_receipts r
-                JOIN ledger_payment_methods p ON p.ledger_id=r.ledger_id AND p.id=r.payment_method_id
-                WHERE r.ledger_id=@ledger AND r.shop_name COLLATE BINARY=@shop AND p.owner_person_id=@person
+            var shop = ReceiptHistoryQuery.Autofill(query);
+            var tax = await context.Database.SqlQueryRaw<ReceiptAutofillTaxRow>("""
+                SELECT r.tax_inclusion_mode AS TaxInclusionMode,r.tax_rounding_mode AS TaxRoundingMode
+                FROM ledger_receipts r WHERE r.ledger_id=@ledger AND r.shop_name COLLATE BINARY=@shop
                 ORDER BY r.updated_at_utc DESC,r.id COLLATE BINARY DESC LIMIT 1
-                """, new SqliteParameter("@ledger", ledger), new SqliteParameter("@shop", shop),
-                new SqliteParameter("@person", initial.PersonId)).ToArrayAsync(token);
-            owned = rows.SingleOrDefault();
-        }
-        var current = await RequireMemberAsync(ledger, actor, _ => true, token);
-        if (current.PersonId != initial.PersonId)
-            owned = null;
-        var previousTax = tax.SingleOrDefault();
-        var result = new
-        {
-            shopLocation = owned?.ShopLocation is { Length: > 0 } location ? location : null,
-            paymentMethodId = owned is not null && current.Role == initial.Role && (current.Role is LedgerRole.Admin or LedgerRole.Editor) ? D(owned.PaymentMethodId) : null,
-            taxInclusionMode = previousTax is null ? (int?)null : PublicTaxInclusion(Enum.Parse<TaxInclusionMode>(previousTax.TaxInclusionMode)),
-            taxRoundingMode = previousTax is null ? null : PublicTaxRounding(Enum.Parse<TaxRoundingMode>(previousTax.TaxRoundingMode))
-        };
-        await transaction.CommitAsync(token);
-        return result;
-    }
+                """, new SqliteParameter("@ledger", ledger), new SqliteParameter("@shop", shop)).ToArrayAsync(token);
+            ReceiptAutofillOwnedRow? owned = null;
+            if (member.PersonId is not null)
+            {
+                var rows = await context.Database.SqlQueryRaw<ReceiptAutofillOwnedRow>("""
+                    SELECT r.shop_location AS ShopLocation,r.payment_method_id AS PaymentMethodId FROM ledger_receipts r
+                    JOIN ledger_payment_methods p ON p.ledger_id=r.ledger_id AND p.id=r.payment_method_id
+                    WHERE r.ledger_id=@ledger AND r.shop_name COLLATE BINARY=@shop AND p.owner_person_id=@person
+                    ORDER BY r.updated_at_utc DESC,r.id COLLATE BINARY DESC LIMIT 1
+                    """, new SqliteParameter("@ledger", ledger), new SqliteParameter("@shop", shop),
+                    new SqliteParameter("@person", member.PersonId)).ToArrayAsync(token);
+                owned = rows.SingleOrDefault();
+            }
+            var previousTax = tax.SingleOrDefault();
+            return new
+            {
+                shopLocation = owned?.ShopLocation is { Length: > 0 } location ? location : null,
+                paymentMethodId = owned is not null && (member.Role is LedgerRole.Admin or LedgerRole.Editor) ? D(owned.PaymentMethodId) : null,
+                taxInclusionMode = previousTax is null ? (int?)null : PublicTaxInclusion(Enum.Parse<TaxInclusionMode>(previousTax.TaxInclusionMode)),
+                taxRoundingMode = previousTax is null ? null : PublicTaxRounding(Enum.Parse<TaxRoundingMode>(previousTax.TaxRoundingMode))
+            };
+        }, token);
 }
 
 internal sealed class ReceiptSuggestionRow { public required string Value { get; init; } }

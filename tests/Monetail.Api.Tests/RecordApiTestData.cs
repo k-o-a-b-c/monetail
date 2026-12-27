@@ -105,6 +105,42 @@ internal static class RecordApiTestData
         }
     }
 
+    internal static async Task AddOtherLedgerAdmin(RecordApiFixture f)
+    {
+        var otherAdmin = await f.App.AddAccountAsync();
+        f.App.Database.Execute($"INSERT INTO ledger_members(ledger_id,auth_user_id,display_order,role,joined_at_utc,revision) VALUES('{DbUuid(f.Ledger)}','{otherAdmin.UserId}',0,'Admin','2026-01-01','{DbUuid(Guid.NewGuid())}')");
+    }
+
+    // 所属読取後、業務データを読む直前で独立した書込を確定。待機時間に依存しない。
+    internal sealed class CommitBeforeRecordRead(string marker, AuthDatabaseFixture db, string sql) : DbCommandInterceptor
+    {
+        public bool Committed { get; private set; }
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData,
+            InterceptionResult<DbDataReader> result, CancellationToken token = default)
+        {
+            if (!Committed && command.CommandText.Contains(marker, StringComparison.Ordinal))
+            {
+                using var writer = db.OpenForeignKeyConnection();
+                AuthDatabaseFixture.Execute(writer, sql);
+                Committed = true;
+            }
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    internal sealed class FailRecordQuery(string marker) : DbCommandInterceptor
+    {
+        public bool Triggered { get; private set; }
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData,
+            InterceptionResult<DbDataReader> result, CancellationToken token = default)
+        {
+            if (!command.CommandText.Contains(marker, StringComparison.Ordinal))
+                return ValueTask.FromResult(result);
+            Triggered = true;
+            throw new InvalidOperationException("synthetic-store-secret");
+        }
+    }
+
     internal static Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> HistoryHost(RecordApiFixture f, DbCommandInterceptor interceptor) =>
         f.App.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddDbContext<ApiDbContext>(options => options.AddInterceptors(interceptor))));
 

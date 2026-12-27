@@ -300,6 +300,11 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
     private async Task<LedgerMember> RequireMemberAsync(Guid ledgerId, CurrentSession actor, Func<LedgerMember, bool> permission, CancellationToken token)
     {
         await RequireLoginAsync(actor, token);
+        return await ReadMemberAsync(ledgerId, actor, permission, token);
+    }
+
+    private async Task<LedgerMember> ReadMemberAsync(Guid ledgerId, CurrentSession actor, Func<LedgerMember, bool> permission, CancellationToken token)
+    {
         var member = await context.Set<LedgerMember>().AsNoTracking().SingleOrDefaultAsync(
             row => row.LedgerId == ledgerId && row.AuthUserId == actor.AuthUserId, token)
             ?? throw Missing();
@@ -310,6 +315,27 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
     private async Task RequireLoginAsync(CurrentSession actor, CancellationToken token)
     {
         if (!await sessions.IsCurrentAsync(actor, token)) throw new LedgerApiFault(401, "authentication_changed", "ログインを継続できません。ログインし直してください。");
+    }
+
+    // 受付で認証済み。所属・個別認可と応答データには同じ読取スナップショットを使う。
+    private async Task<object> ReadInLedgerAsync(Guid ledgerId, CurrentSession actor, Func<LedgerMember, bool> permission,
+        Func<LedgerMember, Task<object>> action, CancellationToken token)
+    {
+        await context.Database.OpenConnectionAsync(token);
+        try
+        {
+            var connection = (SqliteConnection)context.Database.GetDbConnection();
+            await using var transaction = connection.BeginTransaction(deferred: true);
+            await using var enlistment = await context.Database.UseTransactionAsync(transaction, token);
+            var member = await ReadMemberAsync(ledgerId, actor, permission, token);
+            var result = await action(member);
+            await transaction.CommitAsync(token);
+            return result;
+        }
+        finally
+        {
+            await context.Database.CloseConnectionAsync();
+        }
     }
 
     private async Task<object> InLedgerAsync(Guid ledgerId, CurrentSession actor, Func<LedgerMember, bool> permission,
@@ -344,12 +370,12 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
         ActorAuthUserId = actor.AuthUserId, CreatedAtUtc = Now
     });
 
-    private async Task<PeopleResponse> PeopleAsync(Guid ledgerId, CurrentSession actor, CancellationToken token)
+    private async Task<PeopleResponse> PeopleAsync(Guid ledgerId, CurrentSession actor, CancellationToken token, LedgerMember? member = null)
     {
         var people = await context.Set<LedgerPerson>().AsNoTracking().Where(row => row.LedgerId == ledgerId)
             .OrderBy(row => row.DisplayOrder).ThenBy(row => row.Id)
             .Select(row => new PersonInfo(row.Id, row.Name, row.ValidFrom, row.ValidTo, row.Revision)).ToArrayAsync(token);
-        var member = await RequireMemberAsync(ledgerId, actor, _ => true, token);
+        member ??= await RequireMemberAsync(ledgerId, actor, _ => true, token);
         var revision = await context.Set<Ledger>().AsNoTracking().Where(row => row.Id == ledgerId).Select(row => row.PeopleOrderRevision).SingleAsync(token);
         return new(people, member.PersonId, member.Role.ToString(), revision);
     }

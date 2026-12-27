@@ -1,11 +1,5 @@
 using System.Net.Http.Json;
-using System.Data.Common;
 using System.Net;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.Extensions.DependencyInjection;
-using Monetail.Api.Persistence;
 using Xunit;
 using static Monetail.Api.Tests.RecordApiTestData;
 using static Monetail.Api.Tests.AuthDatabaseFixture;
@@ -37,17 +31,15 @@ public sealed partial class TransferListApiTests
         using var expired = await f.Client.GetAsync(TransferRoot(f) + "?month=all"); Assert.Equal(HttpStatusCode.Unauthorized, expired.StatusCode);
     }
 
-    [Theory]
-    [InlineData("member", 404)] [InlineData("expire", 401)] [InlineData("viewer", 200)] [InlineData("store", 500)]
-    public async Task TransferListRechecksCurrentAccessAfterExecutingPageQuery(string kind, int status)
+    [Fact]
+    public async Task TransferListDoesNotExposeDataOnReadFailure()
     {
-        await using var f = await RecordApiFixture.Create(); SeedTransferList(f, 101);
-        var mutation = new TransferListReadMutation(f.App.Time, kind);
-        using var host = f.App.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddDbContext<ApiDbContext>(options => options.AddInterceptors(mutation))));
-        using var client = f.App.Client(host); await f.App.LoginAsync(client); mutation.Armed = true; var before = f.Snapshot();
-        var page = await TransferPage(f, "month=all", status, client); Assert.False(mutation.Armed);
-        if (status != 200) { Assert.DoesNotContain("synthetic-store-secret", page.ToJsonString()); Assert.False(page.ContainsKey("transfers")); Assert.Null(page["latest"]); Assert.Equal(before, f.Snapshot()); }
-        else Assert.Equal(100, page["transfers"]!.AsArray().Count);
+        await using var f = await RecordApiFixture.Create(); SeedTransferList(f, 1);
+        var failure = new FailRecordQuery("FROM ledger_transfers t");
+        using var host = HistoryHost(f, failure); using var client = f.App.Client(host); await f.App.LoginAsync(client);
+        var before = f.Snapshot(); var error = await TransferPage(f, "month=all", 500, client);
+        Assert.True(failure.Triggered); StoreProblemAssertions.AssertInternalError(error);
+        Assert.False(error.ContainsKey("transfers")); Assert.Equal(before, f.Snapshot());
     }
 
     [Fact]
@@ -79,26 +71,5 @@ public sealed partial class TransferListApiTests
         Assert.Empty((await TransferPage(f, "month=all&ownerPersonId=" + D(otherPerson)))["transfers"]!.AsArray());
         Assert.Empty((await TransferPage(f, "month=all&paymentMethodId=" + D(payments[0])))["transfers"]!.AsArray());
         Assert.Equal(before, f.Snapshot());
-    }
-
-    private sealed class TransferListReadMutation(LoginTestApp.LoginTime clock, string kind) : DbCommandInterceptor
-    {
-        public bool Armed { get; set; }
-        public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
-        {
-            if (Armed && command.CommandText.Contains("FROM ledger_transfers t", StringComparison.Ordinal))
-            {
-                Armed = false;
-                if (kind == "store") throw new InvalidOperationException("synthetic-store-secret");
-                if (kind == "expire") clock.Advance(TimeSpan.FromDays(15));
-                else
-                {
-                    using var mutation = command.Connection!.CreateCommand(); mutation.Transaction = command.Transaction;
-                    mutation.CommandText = kind == "member" ? "DELETE FROM ledger_members" : "UPDATE ledger_members SET role='Viewer'";
-                    await mutation.ExecuteNonQueryAsync(cancellationToken);
-                }
-            }
-            return result;
-        }
     }
 }

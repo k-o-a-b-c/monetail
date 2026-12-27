@@ -1,13 +1,7 @@
-using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.Extensions.DependencyInjection;
 using Monetail.Api.Features.Monetail.Transfers;
-using Monetail.Api.Persistence;
 using Xunit;
 using static Monetail.Api.Tests.RecordApiTestData;
 using static Monetail.Api.Tests.AuthDatabaseFixture;
@@ -118,15 +112,15 @@ public sealed partial class TransferDetailApiTests
         Assert.DoesNotContain("transferId", body); Assert.DoesNotContain(row.Name, body); Assert.Equal(before, f.Snapshot());
     }
 
-    [Theory]
-    [InlineData("member", 404)] [InlineData("expire", 401)] [InlineData("store", 500)]
-    public async Task TransferDetailRechecksAccessAfterReadAndDoesNotLeakOnFailure(string kind, int status)
+    [Fact]
+    public async Task TransferDetailDoesNotExposeDataOnReadFailure()
     {
-        await using var f = await RecordApiFixture.Create(); var row = await SeedTransferDetail(f); var mutation = new TransferReadMutation(f.App.Time, kind);
-        using var host = f.App.NewFactory().WithWebHostBuilder(b => b.ConfigureServices(services => services.AddDbContext<ApiDbContext>(options => options.AddInterceptors(mutation))));
-        using var client = f.App.Client(host); await f.App.LoginAsync(client); await LoginTestApp.CsrfAsync(client);
-        var before = f.Snapshot(); mutation.Armed = true; var error = await ReadTransfer(client, TransferPath(f, row.Id), status);
-        Assert.False(mutation.Armed); Assert.False(error.ContainsKey("transferId")); Assert.DoesNotContain("synthetic-store-secret", error.ToJsonString()); Assert.Equal(before, f.Snapshot());
+        await using var f = await RecordApiFixture.Create(); var row = await SeedTransferDetail(f);
+        var failure = new FailRecordQuery("FROM \"ledger_transfers\"");
+        using var host = HistoryHost(f, failure); using var client = f.App.Client(host); await f.App.LoginAsync(client);
+        var before = f.Snapshot(); var error = await ReadTransfer(client, TransferPath(f, row.Id), 500);
+        Assert.True(failure.Triggered); StoreProblemAssertions.AssertInternalError(error);
+        Assert.False(error.ContainsKey("transferId")); Assert.Equal(before, f.Snapshot());
     }
 
     [Fact]
@@ -150,22 +144,6 @@ public sealed partial class TransferDetailApiTests
             using var request = new HttpRequestMessage(method, TransferPath(f, row.Id)); using var response = await f.Client.SendAsync(request); Assert.Equal(HttpStatusCode.MethodNotAllowed, response.StatusCode);
         }
         Assert.Equal(before, f.Snapshot());
-    }
-
-    private sealed class TransferReadMutation(LoginTestApp.LoginTime clock, string kind) : DbCommandInterceptor
-    {
-        public bool Armed { get; set; }
-        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken token = default)
-        {
-            if (Armed && command.CommandText.Contains("FROM \"ledger_transfers\"", StringComparison.Ordinal))
-            {
-                Armed = false;
-                if (kind == "store") throw new InvalidOperationException("synthetic-store-secret");
-                if (kind == "expire") clock.Advance(TimeSpan.FromDays(15));
-                else { using var change = command.Connection!.CreateCommand(); change.Transaction = command.Transaction; change.CommandText = "DELETE FROM ledger_members"; await change.ExecuteNonQueryAsync(token); }
-            }
-            return result;
-        }
     }
 
     private static string TransferPath(RecordApiFixture f, Guid id) => $"/ledgers/{D(f.Ledger)}/transfers/{D(id)}";
