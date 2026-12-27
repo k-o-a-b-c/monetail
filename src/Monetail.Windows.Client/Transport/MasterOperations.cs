@@ -111,14 +111,14 @@ public sealed partial class MonetailApiClient
         {
             result = await FetchMasterAsync(read, operation, token);
         }
-        catch (DefiniteApiResponseException error) when (IsPermissionDenial(error))
+        catch (DefiniteApiResponseException error) when (MasterStatus(error) is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
         {
             return new(read, null, Masters.ObserveReadDenial(read, ledger, token), (ledger, error));
         }
         return new(read, result, null);
     }
 
-    private static bool IsPermissionDenial(DefiniteApiResponseException error) => (error switch
+    private static HttpStatusCode? MasterStatus(DefiniteApiResponseException error) => error switch
     {
         PeopleRequestException people => people.StatusCode,
         CategoryRequestException category => category.StatusCode,
@@ -126,7 +126,7 @@ public sealed partial class MonetailApiClient
         ParticipantRequestException participant => participant.StatusCode,
         TransferRequestException transfer => transfer.StatusCode,
         _ => (HttpStatusCode?)null
-    }) is HttpStatusCode.Forbidden or HttpStatusCode.NotFound;
+    };
 
     private async Task ConfirmMasterPermissionsAsync(MasterCache.Generation generation, Guid ledger, CancellationToken token, bool write)
     {
@@ -152,7 +152,7 @@ public sealed partial class MonetailApiClient
 
     private async Task<T> ExecuteMasterAsync<T>(Guid ledger, Func<string, CancellationToken, Task<T>> operation,
         Action<MasterCache.Generation, Guid, T>? update, CancellationToken token,
-        bool write = false, bool confirmPermissions = false, Action<DefiniteApiResponseException>? onPermissionDenial = null)
+        bool write = false, bool confirmPermissions = false, Action? onNotFound = null)
     {
         var generation = Masters.Capture();
         T result;
@@ -163,9 +163,11 @@ public sealed partial class MonetailApiClient
         catch (DefiniteApiResponseException error) when (error is not AuthenticationRejectedException)
         {
             Masters.Accept(generation, token);
-            if (IsPermissionDenial(error))
+            var status = MasterStatus(error);
+            if (status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
             {
-                onPermissionDenial?.Invoke(error);
+                if (status == HttpStatusCode.NotFound)
+                    onNotFound?.Invoke();
                 if (Masters.InvalidatePermissions(generation, ledger, token))
                     await ConfirmMasterPermissionsAsync(generation, ledger, token, write);
                 if (!write)

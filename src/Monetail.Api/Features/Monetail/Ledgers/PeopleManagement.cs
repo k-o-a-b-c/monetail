@@ -38,10 +38,12 @@ public sealed partial class LedgerManagementService
             }
             await UniqueNameAsync(id, null, name, token);
             var last = await context.Set<LedgerPerson>().Where(row => row.LedgerId == id).MaxAsync(row => (int?)row.DisplayOrder, token);
+            if (last == int.MaxValue)
+                throw LedgerPayload.Bad("表示順の上限に達しています。");
             var person = new LedgerPerson
             {
                 LedgerId = id, Id = Version(), Name = name, ValidFrom = from, ValidTo = to,
-                DisplayOrder = checked((last ?? -1) + 1), Revision = Version(), PaymentOrderRevision = Version()
+                DisplayOrder = (last ?? -1) + 1, Revision = Version(), PaymentOrderRevision = Version()
             };
             context.Add(person);
             await ChangeOrderVersionAsync(id, token);

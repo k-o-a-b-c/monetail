@@ -33,9 +33,13 @@ public partial class App
         await FocusTransferControl(Find<CheckBox>(view, "IncludeInactiveCategories"));
         await PressReceiptKey(0x20);
         await Wait(() => view.ViewModel.IncludeInactive && Find<ListView>(view, "CategoriesList").Items.Count == server.Rows.Count);
+        Check(view.ViewModel.Selected is null && Find<ListView>(view, "CategoriesList").SelectedItem is null,
+            "期間内の科目でも全件表示へ切り替えた時点で選択を解除する");
+        SelectCategoryRow(root, server.Rows[0].CategoryId);
+        await FocusTransferControl(Find<CheckBox>(view, "IncludeInactiveCategories"));
         await PressReceiptKey(0x20);
         await Wait(() => !view.ViewModel.IncludeInactive && Find<ListView>(view, "CategoriesList").Items.Count == 2);
-        Check(view.ViewModel.Selected?.Category.CategoryId == server.Rows[0].CategoryId && server.Reads == 1 && server.Writes.Count == 0,
-            "ViewのSpace操作による期間フィルターも選択を保持し追加GETや書込を行わない");
+        Check(view.ViewModel.Selected is null && Find<ListView>(view, "CategoriesList").SelectedItem is null && server.Reads == 1 && server.Writes.Count == 0,
+            "Spaceで通常表示へ戻すときも選択を解除し追加GETや書込を行わない");
     }
 }

@@ -49,7 +49,7 @@ public sealed partial class MonetailApiClient
             if (!result.Members.Any(row => row.AccountId == member.AccountId))
                 throw new ApiConnectionException();
             return result;
-        }, null, token, write: true, confirmPermissions: true, onPermissionDenial: error => ReportNotFound(error, onNotFound));
+        }, null, token, write: true, confirmPermissions: true, onNotFound: onNotFound);
 
     public Task<MembersInfo> ExcludeMemberAsync(Guid ledgerId, MemberInfo member, Guid currentAccountId,
         CancellationToken token = default, Action? onNotFound = null)
@@ -64,7 +64,7 @@ public sealed partial class MonetailApiClient
             if (result.Members.Any(row => row.AccountId == member.AccountId))
                 throw new ApiConnectionException();
             return result;
-        }, null, token, write: true, onPermissionDenial: error => ReportNotFound(error, onNotFound));
+        }, null, token, write: true, onNotFound: onNotFound);
     }
 
     public Task<LedgerInvitationsInfo> ListInvitationsAsync(Guid ledgerId, CancellationToken token = default) =>
@@ -99,7 +99,7 @@ public sealed partial class MonetailApiClient
                 !json.TryGetProperty("url", out var url) || !created && url.ValueKind != JsonValueKind.Null)
                 throw new ApiConnectionException();
             return new LedgerInvitationIssueResult(rows, issued, created ? ReadIssuedUrl(url) : null);
-        }, null, token, write: true, onPermissionDenial: error => ReportNotFound(error, onNotFound));
+        }, null, token, write: true, onNotFound: onNotFound);
 
     public Task<LedgerInvitationsInfo> CancelLedgerInvitationAsync(Guid ledgerId, Guid id, CancellationToken token = default,
         Action? onNotFound = null) =>
@@ -110,14 +110,7 @@ public sealed partial class MonetailApiClient
             if (rows.Any(row => row.InvitationId == id))
                 throw new ApiConnectionException();
             return new LedgerInvitationsInfo(rows);
-        }, null, token, write: true, onPermissionDenial: error => ReportNotFound(error, onNotFound));
-
-    // 後続の権限確認で認証が失効しても、確定済みの404を呼出元に残す。
-    private static void ReportNotFound(DefiniteApiResponseException error, Action? onNotFound)
-    {
-        if (error is ParticipantRequestException { StatusCode: HttpStatusCode.NotFound })
-            onNotFound?.Invoke();
-    }
+        }, null, token, write: true, onNotFound: onNotFound);
 
     private static string MemberPath(Guid ledgerId) => $"ledgers/{ledgerId:D}/members";
     private static string InvitationPath(Guid ledgerId) => $"ledgers/{ledgerId:D}/invitations";

@@ -94,6 +94,8 @@ public partial class App
     private async Task CheckCategories()
     {
         await CheckCategoryListBoundary();
+        await CheckCategoryNotFoundDuringAuthentication();
+        await CheckCategoryListRetryAfterDismissal();
         await CheckCategoryConflictPermissionLifetime();
         // 最小成立ケースを先に確認し、その後に制約・競合・認証復帰へ広げる。
         using (var fixture = new SyntheticConnection(saved: true))
@@ -107,6 +109,7 @@ public partial class App
             Check(list.Items.Count == 4 && list.Items.Cast<CategoryRow>().Select(r => r.TaxCategory).SequenceEqual(new[] { "標準", "食品軽減", "新聞軽減", "非課税" }) && server.Reads == 1, "税区分4種類を日本語表示し、期間外切替に追加GETなし");
             SelectCategoryRow(root, server.Rows[2].CategoryId); Find<CheckBox>(CategoryListRoot(root), "IncludeInactiveCategories").IsChecked = false;
             Check(list.Items.Count == 2 && list.SelectedItem is null && !Find<Button>(CategoryListRoot(root), "EditCategoryButton").IsEnabled && server.Writes.Count == 0, "フィルターで隠れた選択を解除し、科目を更新削除しない");
+            SelectCategoryRow(root, server.Rows[0].CategoryId);
             await OpenCategoryDialog(root, "AddCategoryButton");
             Check(Equals(((ComboBoxItem)Find<ComboBox>(root, "CategoryIncome").SelectedItem).Tag, "Expense") && Equals(((ComboBoxItem)Find<ComboBox>(root, "CategoryTax").SelectedItem).Tag, "Standard") && Find<DateInputBox>(root, "CategoryFrom").Text == "" && Find<DateInputBox>(root, "CategoryTo").Text == "", "科目追加の初期値は支出・標準・期間空欄");
             var keyboard = (FormKeyboard)CategoryDialogFor(root).GetType().GetField("keyboard", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(CategoryDialogFor(root))!;
@@ -118,12 +121,12 @@ public partial class App
             await Wait(() => FitsHorizontally(Find<DateInputBox>(root, "CategoryTo"), Find<ScrollViewer>(root, "CategoryEditorContent")));
             Check(FitsHorizontally(Find<ComboBox>(root, "CategoryTax"), Find<ScrollViewer>(root, "CategoryEditorContent")), "科目の選択欄と日付欄は標準ダイアログ幅に収まる");
             Find<TextBox>(root, "CategoryName").Text = "  登録  "; await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => CategoryEditorClosed(root));
-            Check(server.Rows.Count == 5 && list.Items.Count == 3 && server.Reads == 1, "科目作成は成功一覧を反映し追加GETなし");
+            Check(server.Rows.Count == 5 && list.Items.Count == 3 && list.SelectedItem is null && server.Reads == 1, "科目作成は成功一覧を反映し追加GETなし");
             var created = server.Rows.Single(r => r.Name == "登録"); SelectCategoryRow(root, created.CategoryId);
             await OpenCategoryDialog(root, "DeleteCategoryButton");
             Check(CategoryDialogFor(root).DefaultButton == ContentDialogButton.Close && Find<TextBlock>(root, "CategoryDeleteNotice").Text.Contains("登録"), "科目削除確認は名称表示・キャンセル既定");
             await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => CategoryEditorClosed(root));
-            Check(server.Rows.Count == 4 && server.Reads == 1, "科目削除は応答一覧のみ反映");
+            Check(server.Rows.Count == 4 && list.SelectedItem is null && server.Reads == 1, "科目削除は応答一覧のみ反映");
 
             await OpenCategoryDialog(root, "AddCategoryButton");
             TextBox name() => Find<TextBox>(root, "CategoryName");
@@ -153,7 +156,7 @@ public partial class App
             ChooseCategory(root, "CategoryIncome", "Expense"); ChooseCategory(root, "CategoryTax", "ReducedNewspaper");
             Find<DateInputBox>(root, "CategoryFrom").Text = ""; Find<DateInputBox>(root, "CategoryTo").Text = "";
             await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => CategoryEditorClosed(root));
-            Check(server.Rows.Single(r => r.CategoryId == created.CategoryId) is { IncomeExpense: IncomeExpenseKind.Expense, TaxCategoryCode: "ReducedNewspaper", ValidFrom: null, ValidTo: null } && server.Reads == 2, "編集は収支税区分と期間の明示nullを保存し追加GETなし");
+            Check(server.Rows.Single(r => r.CategoryId == created.CategoryId) is { IncomeExpense: IncomeExpenseKind.Expense, TaxCategoryCode: "ReducedNewspaper", ValidFrom: null, ValidTo: null } && list.SelectedItem is null && server.Reads == 2, "編集は収支税区分と期間の明示nullを保存し追加GETなし");
             SelectCategoryRow(root, created.CategoryId); await OpenCategoryDialog(root, "EditCategoryButton");
             name().Text = "保存前の科目名";
             ChooseCategory(root, "CategoryIncome", "Income");
@@ -189,6 +192,7 @@ public partial class App
             Check(name().Text == "重複" && Find<TextBlock>(root, "CategoryNameError").Text.Contains("同じ名前"), "重複名は近傍エラーと入力保持");
             await InvokeAsync(() => CategoryFooter(root, false)); await Wait(() => CategoryEditorClosed(root));
 
+            SelectCategoryRow(root, server.Rows[0].CategoryId);
             await OpenCategoryOrderScreen(root); ListView order() => Find<ListView>(root, "CategoryOrderList");
             Check(order().Items.Count == server.Rows.Count && order().Items.Cast<CategoryRow>().Select(r => r.Category.CategoryId).SequenceEqual(server.Rows.Select(r => r.CategoryId)), "科目並び替えは全期間・収支混在の共通順");
             order().SelectedIndex = 0; await InvokeAsync(() => Find<Button>(root, "MoveCategoryDownButton")); server.OrderConflict = true; await InvokeAsync(() => Find<Button>(root, "SaveCategoryOrderButton"));
@@ -199,7 +203,7 @@ public partial class App
             await Wait(() => ((CategoryRow)order().Items[0]).Name == "競合追加" && Find<Button>(root, "SaveCategoryOrderButton").IsEnabled);
             var ids = order().Items.Cast<CategoryRow>().Select(r => r.Category.CategoryId).ToArray();
             await InvokeAsync(() => Find<Button>(root, "SaveCategoryOrderButton")); await Wait(() => !ManagementVisible(root, "CategoryOrderContent"));
-            using (var body = JsonDocument.Parse(server.Writes[^1].Body)) Check(body.RootElement.GetProperty("categoryIds").EnumerateArray().Select(r => r.GetGuid()).SequenceEqual(ids) && server.Reads == 3, "順序保存は最新全ID・新版を送信し応答一覧へ復帰");
+            using (var body = JsonDocument.Parse(server.Writes[^1].Body)) Check(body.RootElement.GetProperty("categoryIds").EnumerateArray().Select(r => r.GetGuid()).SequenceEqual(ids) && list.SelectedItem is null && server.Reads == 3, "順序保存は最新全ID・新版を送信し応答一覧へ復帰");
             before = server.Writes.Count; await OpenCategoryOrderScreen(root); order().SelectedIndex = 0; await InvokeAsync(() => Find<Button>(root, "MoveCategoryDownButton")); await InvokeAsync(() => Find<Button>(root, "CancelCategoryOrderButton"));
             Check(server.Writes.Count == before && server.Reads == 3, "並び替えキャンセルは通信なし");
             await OpenCategoryOrderScreen(root); Find<NavigationView>(root, "ManagementNavigation").SelectedItem = Find<NavigationViewItem>(root, "AccountNavigation"); await Settle();
@@ -241,6 +245,91 @@ public partial class App
         }
         await CheckCategoryRecovery();
     }
+    private async Task CheckCategoryListRetryAfterDismissal()
+    {
+        using var fixture = new SyntheticConnection(saved: true);
+        var server = new CategoryServer();
+        var root = await OpenCategoriesWindow(fixture, server);
+        var page = CategoryListRoot(root);
+        var list = Find<ListView>(page, "CategoriesList");
+        var order = Find<Button>(page, "CategoryOrderButton");
+        var target = server.Rows[0];
+        SelectCategoryRow(root, target.CategoryId);
+        await OpenCategoryDialog(root, "DeleteCategoryButton");
+        server.RemoveInOtherSession(target);
+        server.FailNextRead = true;
+        await InvokeAsync(() => CategoryFooter(root, true));
+        await Wait(() => server.Reads == 2 && Find<TextBlock>(root, "CategorySaveError").Visibility == Visibility.Visible);
+        await InvokeAsync(() => CategoryFooter(root, false));
+        await Wait(() => CategoryEditorClosed(root));
+        var notice = Find<InfoBar>(page, "ErrorNotice");
+        var retry = (Button)notice.ActionButton;
+        await Wait(() => notice.IsOpen && retry.IsLoaded && retry.IsEnabled);
+        SelectCategoryRow(root, target.CategoryId);
+        Check(!order.IsEnabled && !Find<Button>(page, "EditCategoryButton").IsEnabled &&
+            !Find<Button>(page, "DeleteCategoryButton").IsEnabled && !string.IsNullOrWhiteSpace(notice.Message),
+            "404後の一覧取得失敗は削除確認を閉じても一覧に残り、古い科目の編集・削除と並び順変更を停止");
+        var filter = Find<CheckBox>(page, "IncludeInactiveCategories");
+        filter.IsChecked = true;
+        await OpenCategoryDialog(root, "AddCategoryButton");
+        await InvokeAsync(() => CategoryFooter(root, false));
+        await Wait(() => CategoryEditorClosed(root));
+        Check(notice.IsOpen && retry.IsEnabled && !order.IsEnabled && server.Reads == 2 && server.Writes.Count == 1,
+            "期間切替と追加取消は一覧の再試行・並び順制限を解除せず、通信を増やさない");
+        await InvokeAsync(() => retry);
+        await Wait(() => server.Reads == 3 && order.IsEnabled && list.Items.Cast<CategoryRow>().All(row => row.Category.CategoryId != target.CategoryId));
+        Check(!page.ViewModel.HasListRetry && server.Writes.Count == 1 && list.Items.Count == server.Rows.Count,
+            "一覧の再試行成功で最新の科目と並び順を利用でき、削除は再送しない");
+        await OpenCategoryOrderScreen(root);
+        Check(Find<ListView>(root, "CategoryOrderList").Items.Cast<CategoryRow>().Select(row => row.Category.CategoryId)
+            .SequenceEqual(server.Rows.Select(row => row.CategoryId)) && server.Reads == 3 && server.Writes.Count == 1,
+            "再取得後の並び順変更には削除済み行がなく、開始時の追加GET・書込もない");
+        await InvokeAsync(() => Find<Button>(root, "CancelCategoryOrderButton"));
+    }
+
+    private async Task CheckCategoryNotFoundDuringAuthentication()
+    {
+        foreach (var sameAccount in new[] { true, false })
+        {
+            using var fixture = new SyntheticConnection(saved: true);
+            var server = new CategoryServer();
+            var root = await OpenCategoriesWindow(fixture, server);
+            var target = server.Rows[0];
+            SelectCategoryRow(root, target.CategoryId);
+            await OpenCategoryDialog(root, "EditCategoryButton");
+            Find<TextBox>(root, "CategoryName").Text = "消えた科目の未保存入力";
+            server.RemoveInOtherSession(target);
+            fixture.LedgerPermissionFailure = HttpStatusCode.Unauthorized;
+            fixture.RejectAuthentication = true;
+            await InvokeAsync(() => CategoryFooter(root, true));
+            await Wait(() => Visible(root, "LoginPage") && Find<Button>(root, "LoginButton").IsEnabled);
+            Check(server.Writes.Count == 1 && server.Reads == 1, "科目の正規404後、権限確認で401なら一覧を取得せずログインへ戻る");
+
+            fixture.LedgerPermissionFailure = null;
+            fixture.RejectAuthentication = false;
+            fixture.CompleteLogin = true;
+            if (!sameAccount)
+                fixture.AccountId = Guid.NewGuid();
+            await InvokeAsync(() => Find<Button>(root, "LoginButton"));
+            if (sameAccount)
+            {
+                await CategoryDialogReady(root);
+                await fixture.CallbackTask!;
+                Check(Find<TextBox>(root, "CategoryName").Text == "消えた科目の未保存入力" &&
+                    !CategoryDialogFor(root).IsPrimaryButtonEnabled && CategoryListRoot(root).ViewModel.Selected is null &&
+                    Find<TextBlock>(root, "CategorySaveError").Visibility == Visibility.Visible && server.Reads == 2 && server.Writes.Count == 1,
+                    "同じ本人なら科目一覧だけを取り直して元入力を保持し、不在対象へ再送しない");
+            }
+            else
+            {
+                await Wait(() => Visible(root, "HomePage"));
+                await fixture.CallbackTask!;
+                Check(CategoryEditorClosed(root) && server.Reads == 1 && server.Writes.Count == 1,
+                    "別の本人には科目の対象確認待ち・入力を渡さず、元の一覧取得や保存を行わない");
+            }
+        }
+    }
+
     private async Task CheckCategoryRecovery()
     {
         foreach (var mode in new[] { "create", "edit", "order", "other", "demoted" })
@@ -289,6 +378,7 @@ public partial class App
         private readonly HashSet<Guid> creates = [];
         private Guid revision = Guid.NewGuid();
         internal int Reads;
+        internal bool FailNextRead;
         internal string Role = "Admin";
         internal bool LoseCreateResponse, RowConflict, OrderConflict, ReferenceDelete, DuplicateName, Deny, PeriodConflict, IncomeConflict;
         internal CategoryServer()
@@ -298,11 +388,25 @@ public partial class App
             Rows.Add(new(Guid.NewGuid(), "終了済み", IncomeExpenseKind.Expense, "ReducedNewspaper", null, Today.AddDays(-1), Guid.NewGuid()));
             Rows.Add(new(Guid.NewGuid(), "開始前", IncomeExpenseKind.Income, "Exempt", Today.AddDays(1), null, Guid.NewGuid()));
         }
+        internal void RemoveInOtherSession(CategoryInfo target)
+        {
+            Rows.Remove(target);
+            revision = Guid.NewGuid();
+        }
         private object Result() => new { categories = Rows.ToArray(), orderRevision = revision };
         private static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value, options: BusinessJson) };
         internal async Task<HttpResponseMessage> HandleAsync(HttpRequestMessage request, CancellationToken token)
         {
-            if (request.Method == HttpMethod.Get) { Reads++; return Json(Result()); }
+            if (request.Method == HttpMethod.Get)
+            {
+                Reads++;
+                if (FailNextRead)
+                {
+                    FailNextRead = false;
+                    return new(HttpStatusCode.BadGateway);
+                }
+                return Json(Result());
+            }
             var text = request.Method == HttpMethod.Delete
                 ? WriteRequestCapture.Read(request)
                 : request.Method == HttpMethod.Post ? await WriteRequestCapture.ReadReplayBodyAsync(request, token)
@@ -344,7 +448,11 @@ public partial class App
                 revision = Guid.NewGuid();
                 return Json(Result());
             }
-            var key = Guid.Parse(request.RequestUri!.Segments.Last()); var index = Rows.FindIndex(r => r.CategoryId == key); var selected = Rows[index];
+            var key = Guid.Parse(request.RequestUri!.Segments.Last());
+            var index = Rows.FindIndex(r => r.CategoryId == key);
+            if (index < 0)
+                return NotFoundProblem();
+            var selected = Rows[index];
             if (RowConflict)
             {
                 RowConflict = false; selected = selected with { Name = "最新名", IncomeExpense = IncomeExpenseKind.Income, TaxCategoryCode = "ReducedFood", ValidFrom = Today, ValidTo = Today, Revision = Guid.NewGuid() }; Rows[index] = selected;

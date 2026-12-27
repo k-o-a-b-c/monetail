@@ -45,22 +45,22 @@ public sealed partial class MonetailApiClient
             return state;
         }, Masters.UpdatePayments, token, write: true);
     public Task<PaymentMethodsInfo> UpdatePaymentMethodAsync(Guid ledgerId, PaymentMethodInfo row,
-        PaymentMethodChanges changes, CancellationToken token = default) =>
+        PaymentMethodChanges changes, CancellationToken token = default, Action? onNotFound = null) =>
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             CheckPaymentRowIds(row);
             using var json = await SendPaymentAsync(HttpMethod.Patch, $"{PaymentPath(ledgerId)}/{row.PaymentMethodId:D}", access,
                 changes.Body(row), cancellation);
             return ReadPayments(json.RootElement);
-        }, Masters.UpdatePayments, token, write: true);
-    public Task<PaymentMethodsInfo> DeletePaymentMethodAsync(Guid ledgerId, PaymentMethodInfo row, CancellationToken token = default) =>
+        }, Masters.UpdatePayments, token, write: true, onNotFound: onNotFound);
+    public Task<PaymentMethodsInfo> DeletePaymentMethodAsync(Guid ledgerId, PaymentMethodInfo row, CancellationToken token = default, Action? onNotFound = null) =>
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             CheckPaymentRowIds(row);
             using var json = await SendPaymentAsync(HttpMethod.Delete, $"{PaymentPath(ledgerId)}/{row.PaymentMethodId:D}?revision={row.Revision:D}", access,
                 null, cancellation);
             return ReadPayments(json.RootElement);
-        }, Masters.UpdatePayments, token, write: true);
+        }, Masters.UpdatePayments, token, write: true, onNotFound: onNotFound);
     public Task<PaymentMethodsInfo> SavePaymentMethodOrderAsync(Guid ledgerId, Guid ownerPersonId, Guid revision,
         IReadOnlyList<Guid> paymentMethodIds, CancellationToken token = default)
     {

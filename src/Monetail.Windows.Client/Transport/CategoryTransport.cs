@@ -44,20 +44,20 @@ public sealed partial class MonetailApiClient
             if (state.Categories.Length == 0) throw new ApiConnectionException();
             return state;
         }, Masters.UpdateCategories, token, write: true);
-    public Task<CategoriesInfo> UpdateCategoryAsync(Guid ledgerId, CategoryInfo row, CategoryChanges changes, CancellationToken token = default) =>
+    public Task<CategoriesInfo> UpdateCategoryAsync(Guid ledgerId, CategoryInfo row, CategoryChanges changes, CancellationToken token = default, Action? onNotFound = null) =>
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             CheckCategoryRow(row);
             using var json = await SendCategoryAsync(HttpMethod.Patch, $"{CategoryPath(ledgerId)}/{row.CategoryId:D}", access, changes.Body(row), cancellation);
             return ReadCategories(json.RootElement);
-        }, Masters.UpdateCategories, token, write: true);
-    public Task<CategoriesInfo> DeleteCategoryAsync(Guid ledgerId, CategoryInfo row, CancellationToken token = default) =>
+        }, Masters.UpdateCategories, token, write: true, onNotFound: onNotFound);
+    public Task<CategoriesInfo> DeleteCategoryAsync(Guid ledgerId, CategoryInfo row, CancellationToken token = default, Action? onNotFound = null) =>
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             CheckCategoryRow(row);
             using var json = await SendCategoryAsync(HttpMethod.Delete, $"{CategoryPath(ledgerId)}/{row.CategoryId:D}?revision={row.Revision:D}", access, null, cancellation);
             return ReadCategories(json.RootElement);
-        }, Masters.UpdateCategories, token, write: true);
+        }, Masters.UpdateCategories, token, write: true, onNotFound: onNotFound);
     public Task<CategoriesInfo> SaveCategoryOrderAsync(Guid ledgerId, Guid revision, IReadOnlyList<Guid> categoryIds,
         CancellationToken token = default)
     {

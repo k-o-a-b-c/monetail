@@ -11,9 +11,10 @@ public sealed class PaymentRow(PaymentMethodInfo payment)
 }
 
 /// <summary>CollectionViewSourceの標準グループ。空のグループは画面側で除く。</summary>
-public sealed class PaymentGroup(Guid ownerId, string name, bool canOrder, IEnumerable<PaymentRow> rows) : List<PaymentRow>(rows)
+public sealed class PaymentGroup(Guid ownerId, string name, bool canOrder, System.Windows.Input.ICommand orderCommand, IEnumerable<PaymentRow> rows) : List<PaymentRow>(rows)
 {
     public Guid OwnerId { get; } = ownerId;
     public string Name { get; } = name;
     public bool CanOrder { get; } = canOrder;
+    public System.Windows.Input.ICommand OrderCommand { get; } = orderCommand;
 }
