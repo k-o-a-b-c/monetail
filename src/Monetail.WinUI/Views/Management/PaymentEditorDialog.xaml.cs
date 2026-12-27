@@ -76,6 +76,7 @@ public sealed partial class PaymentEditorDialog : ContentDialog
             Control target = field switch
             {
                 "name" => PaymentName,
+                "hasValuation" => PaymentHasValuation,
                 "validFrom" => PaymentFrom,
                 _ => PaymentTo
             };

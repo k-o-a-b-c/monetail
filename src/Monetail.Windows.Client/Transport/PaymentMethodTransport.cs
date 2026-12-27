@@ -7,7 +7,7 @@ using Monetail.Windows.Client.Ledgers;
 namespace Monetail.Windows.Client.Transport;
 
 public sealed record PaymentMethodInfo(Guid PaymentMethodId, Guid OwnerPersonId, string Name,
-    DateOnly? ValidFrom, DateOnly? ValidTo, Guid Revision);
+    DateOnly? ValidFrom, DateOnly? ValidTo, Guid Revision, bool HasValuation = false);
 public sealed record PaymentOwnerOrderInfo(Guid OwnerPersonId, Guid OrderRevision);
 public sealed record PaymentMethodsInfo(PaymentMethodInfo[] PaymentMethods, PaymentOwnerOrderInfo[] OwnerOrderRevisions);
 
@@ -39,7 +39,7 @@ public sealed partial class MonetailApiClient
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             using var json = await SendPaymentAsync(HttpMethod.Post, PaymentPath(ledgerId), access,
-                new { draft.OwnerPersonId, draft.Input.Name, draft.Input.ValidFrom, draft.Input.ValidTo }, cancellation, idempotencyKey: draft.RequestId);
+                new { draft.OwnerPersonId, draft.Input.Name, draft.Input.ValidFrom, draft.Input.ValidTo, draft.Input.HasValuation }, cancellation, idempotencyKey: draft.RequestId);
             var state = ReadPayments(json.RootElement);
             if (!state.PaymentMethods.Any(row => row.OwnerPersonId == draft.OwnerPersonId)) throw new ApiConnectionException();
             return state;
@@ -50,7 +50,7 @@ public sealed partial class MonetailApiClient
         {
             CheckPaymentRowIds(row);
             using var json = await SendPaymentAsync(HttpMethod.Patch, $"{PaymentPath(ledgerId)}/{row.PaymentMethodId:D}", access,
-                changes.Body(row), cancellation);
+                changes.Body(row), cancellation, acceptsValuationConflict: row.HasValuation && changes.HasValuation == false);
             return ReadPayments(json.RootElement);
         }, Masters.UpdatePayments, token, write: true, onNotFound: onNotFound);
     public Task<PaymentMethodsInfo> DeletePaymentMethodAsync(Guid ledgerId, PaymentMethodInfo row, CancellationToken token = default, Action? onNotFound = null) =>
@@ -62,7 +62,7 @@ public sealed partial class MonetailApiClient
             return ReadPayments(json.RootElement);
         }, Masters.UpdatePayments, token, write: true, onNotFound: onNotFound);
     public Task<PaymentMethodsInfo> SavePaymentMethodOrderAsync(Guid ledgerId, Guid ownerPersonId, Guid revision,
-        IReadOnlyList<Guid> paymentMethodIds, CancellationToken token = default)
+        IReadOnlyList<Guid> paymentMethodIds, CancellationToken token = default, Action? onNotFound = null)
     {
         var ids = paymentMethodIds.ToArray();
         return ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
@@ -74,7 +74,7 @@ public sealed partial class MonetailApiClient
             using var json = await SendPaymentAsync(HttpMethod.Put, $"{PaymentPath(ledgerId)}/order", access,
                 new { ownerPersonId, revision, paymentMethodIds = ids }, cancellation);
             return ReadPayments(json.RootElement);
-        }, Masters.UpdatePayments, token, write: true);
+        }, Masters.UpdatePayments, token, write: true, onNotFound: onNotFound);
     }
     private static void CheckPaymentRowIds(PaymentMethodInfo row)
     {
@@ -87,11 +87,13 @@ public sealed partial class MonetailApiClient
         return $"ledgers/{ledgerId:D}/payment-methods";
     }
     private async Task<JsonDocument> SendPaymentAsync(HttpMethod method, string path, string access, object? input,
-        CancellationToken token, Guid? idempotencyKey = null)
+        CancellationToken token, Guid? idempotencyKey = null, bool acceptsValuationConflict = false)
     {
         using var body = input is null ? null : JsonContent.Create(input);
         return Parse(await SendAsync(method, path, access, token, body,
-            requestFailure: (status, code, field) => new PaymentMethodRequestException(status, code, field), idempotencyKey: idempotencyKey, acceptsForbidden: method != HttpMethod.Get,
+            requestFailure: (status, code, field) => code == "payment_method_valuation_conflict" && !acceptsValuationConflict
+                ? throw new ApiConnectionException() : new PaymentMethodRequestException(status, code, field),
+            idempotencyKey: idempotencyKey, acceptsForbidden: method != HttpMethod.Get,
             master: MasterResource.PaymentMethods));
     }
     private static PaymentMethodsInfo ReadPayments(JsonElement json)
@@ -113,7 +115,9 @@ public sealed partial class MonetailApiClient
         if (json.ValueKind != JsonValueKind.Object || String(json, "name") is not { Length: > 0 and <= 100 } name || string.IsNullOrWhiteSpace(name))
             throw new ApiConnectionException();
         var from = ReadPersonDate(json, "validFrom"); var to = ReadPersonDate(json, "validTo");
-        if (from > to) throw new ApiConnectionException();
-        return new(ReadUuidProperty(json, "paymentMethodId"), ReadUuidProperty(json, "ownerPersonId"), name, from, to, ReadUuidProperty(json, "revision"));
+        if (from > to || !json.TryGetProperty("hasValuation", out var valuation) ||
+            valuation.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            throw new ApiConnectionException();
+        return new(ReadUuidProperty(json, "paymentMethodId"), ReadUuidProperty(json, "ownerPersonId"), name, from, to, ReadUuidProperty(json, "revision"), valuation.GetBoolean());
     }
 }

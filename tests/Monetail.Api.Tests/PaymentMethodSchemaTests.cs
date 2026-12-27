@@ -31,9 +31,17 @@ public sealed class PaymentMethodSchemaTests
         SeedPerson(connection, ledger, second, "母");
         SeedPerson(connection, otherLedger, outsider, "別家計簿の人");
 
-        InsertPayment(connection, ledger, first, NewId(), "現金");
+        var method = NewId();
+        InsertPayment(connection, ledger, first, method, "現金");
         InsertPayment(connection, ledger, second, NewId(), "現金"); // Different owners may use the same name.
         InsertPayment(connection, otherLedger, outsider, NewId(), "現金");
+
+        // NOT NULLと0/1制約はHTTPを経由しない書込にも適用される。
+        Execute(connection, "UPDATE ledger_payment_methods SET has_valuation=1 WHERE id=@id", ("@id", method));
+        foreach (var invalid in new object?[] { 2, -1, "true", null })
+            AssertConstraint(() => Execute(connection, "UPDATE ledger_payment_methods SET has_valuation=@value WHERE id=@id",
+                ("@value", invalid), ("@id", method)));
+        Assert.Equal(1L, Scalar(connection, "SELECT has_valuation FROM ledger_payment_methods WHERE id=@id", ("@id", method)));
 
         AssertConstraint(() => InsertPayment(connection, ledger, first, NewId(), "現金"));
         AssertConstraint(() => InsertPayment(connection, ledger, outsider, NewId(), "別家計簿の支払方法"));
@@ -144,8 +152,8 @@ public sealed class PaymentMethodSchemaTests
         string name, int order = 0, string? from = null, string? to = null) =>
         Execute(connection, """
             INSERT INTO ledger_payment_methods
-                (ledger_id,id,owner_person_id,name,display_order,valid_from,valid_to,revision)
-            VALUES(@ledger,@id,@owner,@name,@order,@from,@to,@revision)
+                (ledger_id,id,owner_person_id,name,display_order,valid_from,valid_to,has_valuation,revision)
+            VALUES(@ledger,@id,@owner,@name,@order,@from,@to,0,@revision)
             """,
             ("@ledger", ledger), ("@id", id), ("@owner", owner), ("@name", name),
             ("@order", order), ("@from", from), ("@to", to), ("@revision", NewId()));

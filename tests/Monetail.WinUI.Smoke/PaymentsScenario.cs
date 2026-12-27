@@ -71,6 +71,9 @@ public partial class App
             Check(FitsHorizontally(Find<DateInputBox>(root, "PaymentTo"), Find<ScrollViewer>(root, "PaymentEditorContent")), "支払方法の名称と日付入力はダイアログ幅に収まる");
             Check(Find<ComboBox>(root, "PaymentOwnerChoice").SelectedIndex == -1 && !PaymentDialogFor(root).IsPrimaryButtonEnabled,
                 "管理者の追加所有者は未選択から始まり、選択前は登録不可");
+            var valuation = Find<CheckBox>(root, "PaymentHasValuation");
+            Check(valuation.IsChecked == false, "追加時の評価額属性はオフで始まる");
+            valuation.IsChecked = true;
             ChoosePaymentOwner(root, server.Mine);
             await CheckPaymentNameMultilinePaste(root);
             var keyboard = (FormKeyboard)PaymentDialogFor(root).GetType().GetField("keyboard", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(PaymentDialogFor(root))!;
@@ -88,6 +91,11 @@ public partial class App
             await InvokeAsync(() => PaymentFooter(root, true)); await Wait(() => PaymentEditorClosed(root));
             Check(server.Writes.Count == 2 && server.Writes[0].Body == server.Writes[1].Body && server.Reads == 2,
                 "作成の通信再試行は同じrequestIdと本文を維持し、成功応答だけで一覧を更新");
+            var valued = server.Rows.Single(r => r.Name == "登録");
+            SelectPaymentRow(root, valued.PaymentMethodId); await OpenPaymentDialog(root, "EditPaymentButton");
+            Check(valued.HasValuation && Find<CheckBox>(root, "PaymentHasValuation").IsChecked == true && server.Reads == 2,
+                "登録した評価額属性を事前照会なしで編集欄に表示");
+            await InvokeAsync(() => PaymentFooter(root, false)); await Wait(() => PaymentEditorClosed(root));
             SelectPaymentRow(root, server.ActiveId); await OpenPaymentDialog(root, "EditPaymentButton");
             Check(Find<ComboBox>(root, "PaymentOwnerChoice").Visibility == Visibility.Collapsed && Find<TextBlock>(root, "PaymentOwnerName").Text == "父",
                 "編集の所有者は読み取り専用の人物名");
@@ -165,6 +173,8 @@ public partial class App
             Check(!Find<Button>(root, "AddPaymentButton").IsEnabled && ((PaymentRow)Find<ListView>(root, "PaymentsList").Items[0]).Payment.OwnerPersonId == server.Other,
                 "人物未対応Editorは追加不可、本人優先なしで人物共通順を表示");
         }
+        foreach (var returnToList in new[] { false, true })
+            await CheckMissingPaymentOrderOwner(returnToList);
         await CheckPaymentRecovery();
     }
     private async Task CheckPaymentNameMultilinePaste(FrameworkElement root)
@@ -208,6 +218,7 @@ public partial class App
             {
                 await OpenPaymentDialog(root, "AddPaymentButton"); ChoosePaymentOwner(root, server.Mine);
                 Find<TextBox>(root, "PaymentName").Text = "再ログインで復元";
+                Find<CheckBox>(root, "PaymentHasValuation").IsChecked = true;
             }
             fixture.RejectSession = true;
             await InvokeAsync(() => order ? Find<Button>(root, "SavePaymentOrderButton") : PaymentFooter(root, true));
@@ -218,7 +229,11 @@ public partial class App
                 !PaymentEditorClosed(root) && PaymentDialogFor(root).IsPrimaryButtonEnabled);
             await fixture.CallbackTask!;
             Check(server.Writes.Count == 0, "支払方法の同一アカウント再ログインは入力/未保存順を復元し、自動保存しない");
-            if (!order) await PaymentDialogReady(root);
+            if (!order)
+            {
+                await PaymentDialogReady(root);
+                Check(Find<CheckBox>(root, "PaymentHasValuation").IsChecked == true, "同一本人の認証復帰で未保存の評価額属性を保持");
+            }
             await InvokeAsync(() => order ? Find<Button>(root, "SavePaymentOrderButton") : PaymentFooter(root, true));
             await Wait(() => order ? !ManagementVisible(root, "PaymentOrderContent") : PaymentEditorClosed(root));
             Check(server.Writes.Single().Body == rejected, "再ログイン後も作成requestIdまたは旧順序版と全IDを維持");
@@ -300,7 +315,8 @@ public partial class App
                 var owner = body.GetProperty("ownerPersonId").GetGuid(); var requestId = body.GetProperty("requestId").GetGuid();
                 if (!creates.Add(requestId)) return Json(Result());
                 var id = Guid.NewGuid();
-                Rows.Add(new(id, owner, body.GetProperty("name").GetString()!, Date(body, "validFrom"), Date(body, "validTo"), Guid.NewGuid()));
+                Rows.Add(new(id, owner, body.GetProperty("name").GetString()!, Date(body, "validFrom"), Date(body, "validTo"), Guid.NewGuid(),
+                    body.TryGetProperty("hasValuation", out var valuation) && valuation.GetBoolean()));
                 orders[owner] = Guid.NewGuid(); return Json(Result(), HttpStatusCode.Created);
             }
             if (request.Method == HttpMethod.Put)
@@ -339,7 +355,8 @@ public partial class App
                 }
                 Rows.RemoveAt(indexOf); orders[selected.OwnerPersonId] = Guid.NewGuid(); return Json(Result());
             }
-            Rows[indexOf] = selected with { Name = body.GetProperty("name").GetString()!, ValidFrom = Date(body, "validFrom"), ValidTo = Date(body, "validTo"), Revision = Guid.NewGuid() };
+            Rows[indexOf] = selected with { Name = body.GetProperty("name").GetString()!, ValidFrom = Date(body, "validFrom"), ValidTo = Date(body, "validTo"),
+                HasValuation = body.TryGetProperty("hasValuation", out var flag) ? flag.GetBoolean() : selected.HasValuation, Revision = Guid.NewGuid() };
             return Json(Result());
         }
         private static DateOnly? Date(JsonElement body, string key) => body.GetProperty(key).ValueKind == JsonValueKind.Null ? null : DateOnly.Parse(body.GetProperty(key).GetString()!);

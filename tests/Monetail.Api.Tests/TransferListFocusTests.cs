@@ -109,7 +109,7 @@ public sealed partial class TransferListApiTests
         using var create = await f.Client.PostBusinessAsync("/ledgers", new { requestId = Guid.NewGuid(), name = "別家計簿" }); Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         var other = (await create.ReadCreatedLedgerAsync()).LedgerId.ToString("D");
         f.App.Database.Execute($"INSERT INTO ledger_people(ledger_id,id,name,display_order,revision,payment_order_revision) SELECT '{DbUuid(other)}',id,name,display_order,revision,payment_order_revision FROM ledger_people WHERE ledger_id='{DbUuid(f.Ledger)}'");
-        f.App.Database.Execute($"INSERT INTO ledger_payment_methods(ledger_id,id,owner_person_id,name,display_order,revision) SELECT '{DbUuid(other)}',id,owner_person_id,name,display_order,revision FROM ledger_payment_methods WHERE ledger_id='{DbUuid(f.Ledger)}'");
+        f.App.Database.Execute($"INSERT INTO ledger_payment_methods(ledger_id,id,owner_person_id,name,display_order,has_valuation,revision) SELECT '{DbUuid(other)}',id,owner_person_id,name,display_order,has_valuation,revision FROM ledger_payment_methods WHERE ledger_id='{DbUuid(f.Ledger)}'");
         var foreign = SeedTransferList(f, 1, ledger: other, start: 1000, name: "他家計簿の非公開名")[0]; var before = f.Snapshot();
         var denied = await TransferPage(f, "month=all&focusTransferId=" + D(foreign), 404);
         var missing = await TransferPage(f, "month=all&focusTransferId=" + Guid.NewGuid().ToString("D"), 404);

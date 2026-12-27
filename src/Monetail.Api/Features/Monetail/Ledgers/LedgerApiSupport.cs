@@ -220,6 +220,14 @@ public sealed class LedgerPayload(JsonElement root)
         if (value.ValueKind != JsonValueKind.String) throw Bad("文字列を指定してください。", name);
         return value.GetString()!;
     }
+    internal bool? OptionalBoolean(string name) => Value(name).ValueKind switch
+    {
+        JsonValueKind.Undefined => null,
+        JsonValueKind.False => false,
+        JsonValueKind.True => true,
+        _ => throw Bad("真偽値を指定してください。", name)
+    };
+
     internal List<Guid> UuidList(string name, string notArray, string invalidItem)
     {
         var array = Value(name);

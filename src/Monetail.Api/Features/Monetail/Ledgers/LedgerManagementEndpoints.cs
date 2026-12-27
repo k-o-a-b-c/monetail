@@ -26,13 +26,13 @@ public static class LedgerManagementEndpoints
         routes.MapGet("/payment-methods", async (Guid ledgerId, HttpContext http, LedgerManagementService service) =>
             Reply(await service.GetPaymentMethodsAsync(ledgerId, http.Request.Query.Keys.FirstOrDefault(), http.GetCurrentSession(), http.RequestAborted))).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         routes.MapPost("/payment-methods", async (Guid ledgerId, HttpContext http, LedgerManagementService service) =>
-            Reply(await service.CreatePaymentMethodAsync(ledgerId, await ReadProtectedAsync(http, ledgerId, service.RequireLedgerWriterAsync, "ownerPersonId", "name", "validFrom", "validTo"), BusinessRequestId.Read(http.Request.Headers), http.GetCurrentSession(), http.RequestAborted))).RequireRateLimiting(LedgerRateLimits.WritePolicy);
+            Reply(await service.CreatePaymentMethodAsync(ledgerId, await ReadProtectedAsync(http, ledgerId, service.RequireLedgerWriterAsync, "ownerPersonId", "name", "validFrom", "validTo", "hasValuation"), BusinessRequestId.Read(http.Request.Headers), http.GetCurrentSession(), http.RequestAborted))).RequireRateLimiting(LedgerRateLimits.WritePolicy);
         routes.MapPut("/payment-methods/order", async (Guid ledgerId, HttpContext http, LedgerManagementService service) =>
             Reply(await service.SavePaymentOrderAsync(ledgerId, await ReadProtectedAsync(http, ledgerId, service.RequireLedgerWriterAsync, "ownerPersonId", "revision", "paymentMethodIds"), http.GetCurrentSession(), http.RequestAborted))).RequireRateLimiting(LedgerRateLimits.WritePolicy);
         routes.MapPatch("/payment-methods/{paymentMethodId:guid}", async (Guid ledgerId, Guid paymentMethodId, HttpContext http, LedgerManagementService service) =>
         {
-            var input = await ReadProtectedAsync(http, ledgerId, service.RequireLedgerWriterAsync, "revision", "name", "validFrom", "validTo");
-            return Reply(await service.UpdatePaymentMethodAsync(ledgerId, paymentMethodId, new MasterPatchInput(input), http.GetCurrentSession(), http.RequestAborted));
+            var input = await ReadProtectedAsync(http, ledgerId, service.RequireLedgerWriterAsync, "revision", "name", "validFrom", "validTo", "hasValuation");
+            return Reply(await service.UpdatePaymentMethodAsync(ledgerId, paymentMethodId, new MasterPatchInput(input), input.OptionalBoolean("hasValuation"), http.GetCurrentSession(), http.RequestAborted));
         }).RequireRateLimiting(LedgerRateLimits.WritePolicy);
         routes.MapDelete("/payment-methods/{paymentMethodId:guid}", async (Guid ledgerId, Guid paymentMethodId, HttpContext http, LedgerManagementService service) =>
             Reply(await service.DeletePaymentMethodAsync(ledgerId, paymentMethodId, BusinessDeleteInput.Read(http.Request.Query), http.GetCurrentSession(), http.RequestAborted))).RequireRateLimiting(LedgerRateLimits.WritePolicy);
