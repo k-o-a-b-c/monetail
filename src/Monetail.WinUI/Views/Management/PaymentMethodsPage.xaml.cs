@@ -85,12 +85,6 @@ public sealed partial class PaymentMethodsPage : Page, IManagementFeature
             ReturnRequested?.Invoke(this, EventArgs.Empty);
     }
 
-    private void OpenPaymentOrder(object sender, RoutedEventArgs args)
-    {
-        if (sender is Button { Tag: Guid owner } && ViewModel.OrderCommand.CanExecute(owner))
-            ViewModel.OrderCommand.Execute(owner);
-    }
-
     private void OrderLoaded(object sender, RoutedEventArgs args) => _ = new FormKeyboard(PaymentOrderContent, SavePaymentOrderButton, () => ViewModel.SaveOrderCommand.ExecuteAsync(null));
     private void CloseNotice(InfoBar sender, InfoBarClosedEventArgs args) => ViewModel.ClearListError();
     private void CloseError(InfoBar sender, InfoBarClosedEventArgs args) => ViewModel.ClearOrderNotice();

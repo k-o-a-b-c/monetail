@@ -36,6 +36,17 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     public partial CategoryRow? SelectedOrder { get; set; }
 
     public bool IsOrdering => OrderRevision != Guid.Empty;
+    public bool HasListRetry => recovery.HasListRetry;
+    public bool CanCloseListNotice => !HasListRetry;
+    private bool CanRetryList() => HasListRetry && !HasEditor && !IsOrdering &&
+        (Context.CanRetryPermissionCheck || Context.CanOperate && recovery.CanReadPendingList);
+
+    [RelayCommand(CanExecute = nameof(CanRetryList))]
+    private Task RetryListAsync() => CanRetryList()
+        ? recovery.RetryListAsync(Context, token => Context.Api.ListCategoriesAsync(Context.LedgerId, token),
+            Apply, message => ListError = message)
+        : Task.CompletedTask;
+
     public bool HasOrderChanges => IsOrdering && !OrderRows.Select(row => row.Category.CategoryId).SequenceEqual(originalOrder);
 
     [ObservableProperty]
@@ -115,9 +126,9 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     private bool CanEdit(CategoryInfo row) => IsAdmin && !missing.Contains(row.CategoryId);
     private bool CanDelete(CategoryInfo row) => IsAdmin && CanEdit(row);
     private bool CanAdd() => Context.CanOperate && IsAdmin && !HasEditor && !IsOrdering;
-    private bool CanEditSelected() => Context.CanOperate && !HasEditor && !IsOrdering && Selected is { } row && CanEdit(row.Category);
-    private bool CanDeleteSelected() => Context.CanOperate && !HasEditor && !IsOrdering && Selected is { } row && CanDelete(row.Category);
-    private bool CanOrder() => CanAdd() && Info is not null;
+    private bool CanEditSelected() => Context.CanOperate && !HasEditor && !IsOrdering && Selected is { } row && !recovery.BlocksRow(row.Category.CategoryId) && CanEdit(row.Category);
+    private bool CanDeleteSelected() => Context.CanOperate && !HasEditor && !IsOrdering && Selected is { } row && !recovery.BlocksRow(row.Category.CategoryId) && CanDelete(row.Category);
+    private bool CanOrder() => CanAdd() && Info is not null && !recovery.BlocksOrder();
     private bool CanSaveOrder() => Context.CanOperate && IsOrdering && !orderDenied && !HasOrderConflict && IsAdmin;
     private bool CanMoveUp() => CanSaveOrder() && SelectedOrder is not null && OrderRows.IndexOf(SelectedOrder) > 0;
     private bool CanMoveDown() => CanSaveOrder() && SelectedOrder is not null && OrderRows.IndexOf(SelectedOrder) < OrderRows.Count - 1;
@@ -200,14 +211,16 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
         if (current()) failed(message);
     });
 
-    public void Apply(CategoriesInfo info)
+    public void Apply(CategoriesInfo info) => Apply(info, fromRead: true);
+
+    private void Apply(CategoriesInfo info, bool fromRead)
     {
         if (Context.IsDisposed)
             return;
-        recovery.AcceptList();
+        recovery.AcceptList(fromRead);
         Info = info;
         missing.Clear();
-        ListError = null;
+        if (!HasListRetry) ListError = null;
         RenderRows();
     }
 
@@ -231,6 +244,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     private Task DeleteAsync() => OpenAsync(Selected!.Category, true);
     private async Task OpenAsync(CategoryInfo? person, bool deletion)
     {
+        if (person is not null && recovery.BlocksRow(person.CategoryId)) return;
         if (person is not null && recovery.NeedsFreshRow(person.CategoryId))
         {
             if (!await recovery.RefreshListAsync(Context, LoadListAsync) || !InitializeFromList(person, deletion))
@@ -316,7 +330,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
                     : await Context.Api.UpdateCategoryAsync(Context.LedgerId, Editing, new(input!.Name, input.IncomeExpense, input.TaxCategoryCode, new(input.ValidFrom), new(input.ValidTo)), Context.Token, OnNotFound);
                 if (!current()) return;
                 Selected = null;
-                Apply(result);
+                Apply(result, fromRead: false);
                 saved = !Context.IsDisposed;
                 creationUncertain = false;
             }
@@ -372,7 +386,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
         {
             if (current() && Editing is { } edit)
             {
-                recovery.RequireTargetCheck(edit.CategoryId);
+                recovery.RequireTargetCheck(edit.CategoryId, Guid.Empty, () => IsAdmin);
                 NotifyState();
             }
         }
@@ -488,6 +502,8 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
 
     public void CloseEditor()
     {
+        if (recovery.CheckingTarget && HasListRetry)
+            ListError = SaveError ?? MasterListRecovery.PendingListNotice;
         Name = FromText = ToText = "";
         recovery.ChangeTarget();
         Editing = null;
@@ -500,7 +516,10 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     }
 
     public void ClearErrors() => InputError = null;
-    public void ClearListError() => ListError = null;
+    public void ClearListError()
+    {
+        if (!HasListRetry) ListError = null;
+    }
     public void ClearOrderNotice()
     {
         if (!HasOrderConflict) OrderNotice = null;
@@ -510,6 +529,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     [RelayCommand(CanExecute = nameof(CanOrder))]
     private async Task OrderAsync()
     {
+        if (!CanOrder()) return;
         if (recovery.NeedsFreshOrder() && (!await recovery.RefreshListAsync(Context, LoadListAsync) || !CanOrder()))
             return;
         StartOrder();
@@ -566,7 +586,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
                 var result = await Context.Api.SaveCategoryOrderAsync(Context.LedgerId, revision, ids, Context.Token);
                 if (!current()) return;
                 Selected = null;
-                Apply(result);
+                Apply(result, fromRead: false);
                 FinishOrder();
             }
             catch (CategoryRequestException error)
@@ -682,7 +702,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     {
         foreach (var name in new[]
         {
-            nameof(HasOrderChanges),
+            nameof(HasListRetry), nameof(CanCloseListNotice), nameof(HasOrderChanges),
             nameof(IsAdmin),
             nameof(CanView),
             nameof(HasEditor),
@@ -699,6 +719,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
 
         )
             OnPropertyChanged(name);
+        RetryListCommand.NotifyCanExecuteChanged();
         AddCommand.NotifyCanExecuteChanged();
         EditCommand.NotifyCanExecuteChanged();
         DeleteCommand.NotifyCanExecuteChanged();

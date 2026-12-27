@@ -8,7 +8,11 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
-            <InfoBar x:Name="ErrorNotice" AutomationProperties.LiveSetting="Polite" IsOpen="{x:Bind HasError(ViewModel.ListError), Mode=OneWay, FallbackValue=False}" Visibility="{x:Bind Error(ViewModel.ListError), Mode=OneWay, FallbackValue=Collapsed}" Message="{x:Bind ViewModel.ListError, Mode=OneWay}" Severity="Error" IsClosable="True" Closed="CloseNotice"/>
+            <InfoBar x:Name="ErrorNotice" AutomationProperties.LiveSetting="Polite" IsOpen="{x:Bind HasError(ViewModel.ListError), Mode=OneWay, FallbackValue=False}" Visibility="{x:Bind Error(ViewModel.ListError), Mode=OneWay, FallbackValue=Collapsed}" Message="{x:Bind ViewModel.ListError, Mode=OneWay}" Severity="Error" IsClosable="{x:Bind ViewModel.CanCloseListNotice, Mode=OneWay}" Closed="CloseNotice">
+                <InfoBar.ActionButton>
+                    <Button x:Name="RetryMasterListButton" Content="再試行" AutomationProperties.AutomationId="RetryMasterListButton" Visibility="{x:Bind Show(ViewModel.HasListRetry), Mode=OneWay}" Command="{x:Bind ViewModel.RetryListCommand}"/>
+                </InfoBar.ActionButton>
+            </InfoBar>
             <Grid x:Name="PaymentsContent" Visibility="{x:Bind Hide(ViewModel.IsOrdering), Mode=OneWay}" RowSpacing="16" Grid.Row="1">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
@@ -54,7 +58,7 @@
                                                 <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
                                             <TextBlock Text="{x:Bind Name, Mode=OneTime}" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                                            <Button Grid.Column="1" Content="並び順変更" Tag="{x:Bind OwnerId, Mode=OneTime}" Visibility="{x:Bind CanOrder, Mode=OneTime}" Click="OpenPaymentOrder"/>
+                                            <Button Grid.Column="1" Content="並び順変更" Tag="{x:Bind OwnerId, Mode=OneTime}" Visibility="{x:Bind CanOrder, Mode=OneTime}" Command="{x:Bind OrderCommand}" CommandParameter="{x:Bind OwnerId}"/>
                                         </Grid>
                                     </DataTemplate>
                                 </GroupStyle.HeaderTemplate>

@@ -95,6 +95,7 @@ public partial class App
     {
         await CheckCategoryListBoundary();
         await CheckCategoryNotFoundDuringAuthentication();
+        await CheckCategoryListRetryAfterDismissal();
         await CheckCategoryConflictPermissionLifetime();
         // 最小成立ケースを先に確認し、その後に制約・競合・認証復帰へ広げる。
         using (var fixture = new SyntheticConnection(saved: true))
@@ -244,6 +245,48 @@ public partial class App
         }
         await CheckCategoryRecovery();
     }
+    private async Task CheckCategoryListRetryAfterDismissal()
+    {
+        using var fixture = new SyntheticConnection(saved: true);
+        var server = new CategoryServer();
+        var root = await OpenCategoriesWindow(fixture, server);
+        var page = CategoryListRoot(root);
+        var list = Find<ListView>(page, "CategoriesList");
+        var order = Find<Button>(page, "CategoryOrderButton");
+        var target = server.Rows[0];
+        SelectCategoryRow(root, target.CategoryId);
+        await OpenCategoryDialog(root, "DeleteCategoryButton");
+        server.RemoveInOtherSession(target);
+        server.FailNextRead = true;
+        await InvokeAsync(() => CategoryFooter(root, true));
+        await Wait(() => server.Reads == 2 && Find<TextBlock>(root, "CategorySaveError").Visibility == Visibility.Visible);
+        await InvokeAsync(() => CategoryFooter(root, false));
+        await Wait(() => CategoryEditorClosed(root));
+        var notice = Find<InfoBar>(page, "ErrorNotice");
+        var retry = (Button)notice.ActionButton;
+        await Wait(() => notice.IsOpen && retry.IsLoaded && retry.IsEnabled);
+        SelectCategoryRow(root, target.CategoryId);
+        Check(!order.IsEnabled && !Find<Button>(page, "EditCategoryButton").IsEnabled &&
+            !Find<Button>(page, "DeleteCategoryButton").IsEnabled && !string.IsNullOrWhiteSpace(notice.Message),
+            "404後の一覧取得失敗は削除確認を閉じても一覧に残り、古い科目の編集・削除と並び順変更を停止");
+        var filter = Find<CheckBox>(page, "IncludeInactiveCategories");
+        filter.IsChecked = true;
+        await OpenCategoryDialog(root, "AddCategoryButton");
+        await InvokeAsync(() => CategoryFooter(root, false));
+        await Wait(() => CategoryEditorClosed(root));
+        Check(notice.IsOpen && retry.IsEnabled && !order.IsEnabled && server.Reads == 2 && server.Writes.Count == 1,
+            "期間切替と追加取消は一覧の再試行・並び順制限を解除せず、通信を増やさない");
+        await InvokeAsync(() => retry);
+        await Wait(() => server.Reads == 3 && order.IsEnabled && list.Items.Cast<CategoryRow>().All(row => row.Category.CategoryId != target.CategoryId));
+        Check(!page.ViewModel.HasListRetry && server.Writes.Count == 1 && list.Items.Count == server.Rows.Count,
+            "一覧の再試行成功で最新の科目と並び順を利用でき、削除は再送しない");
+        await OpenCategoryOrderScreen(root);
+        Check(Find<ListView>(root, "CategoryOrderList").Items.Cast<CategoryRow>().Select(row => row.Category.CategoryId)
+            .SequenceEqual(server.Rows.Select(row => row.CategoryId)) && server.Reads == 3 && server.Writes.Count == 1,
+            "再取得後の並び順変更には削除済み行がなく、開始時の追加GET・書込もない");
+        await InvokeAsync(() => Find<Button>(root, "CancelCategoryOrderButton"));
+    }
+
     private async Task CheckCategoryNotFoundDuringAuthentication()
     {
         foreach (var sameAccount in new[] { true, false })
@@ -335,6 +378,7 @@ public partial class App
         private readonly HashSet<Guid> creates = [];
         private Guid revision = Guid.NewGuid();
         internal int Reads;
+        internal bool FailNextRead;
         internal string Role = "Admin";
         internal bool LoseCreateResponse, RowConflict, OrderConflict, ReferenceDelete, DuplicateName, Deny, PeriodConflict, IncomeConflict;
         internal CategoryServer()
@@ -353,7 +397,16 @@ public partial class App
         private static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value, options: BusinessJson) };
         internal async Task<HttpResponseMessage> HandleAsync(HttpRequestMessage request, CancellationToken token)
         {
-            if (request.Method == HttpMethod.Get) { Reads++; return Json(Result()); }
+            if (request.Method == HttpMethod.Get)
+            {
+                Reads++;
+                if (FailNextRead)
+                {
+                    FailNextRead = false;
+                    return new(HttpStatusCode.BadGateway);
+                }
+                return Json(Result());
+            }
             var text = request.Method == HttpMethod.Delete
                 ? WriteRequestCapture.Read(request)
                 : request.Method == HttpMethod.Post ? await WriteRequestCapture.ReadReplayBodyAsync(request, token)

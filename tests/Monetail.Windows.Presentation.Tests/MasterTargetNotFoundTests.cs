@@ -85,7 +85,9 @@ public sealed class MasterTargetNotFoundTests
         Assert.Equal(1, fixture.PermissionReads);
         Assert.False(model.HasEditor);
         Assert.Same(original, model.Info);
-        Assert.Null(model.ListError);
+        Assert.False(string.IsNullOrWhiteSpace(model.ListError));
+        Assert.True(model.HasListRetry);
+        Assert.False(model.OrderCommand.CanExecute(null));
         Assert.False(model.CanRetryEditorRead);
         Assert.Collection(fixture.Requests, r => Assert.Equal(HttpMethod.Patch, r.Method),
             r => Assert.EndsWith("/categories", r.Path));
@@ -169,5 +171,155 @@ public sealed class MasterTargetNotFoundTests
                 Assert.Equal(HttpMethod.Get, r.Method);
                 Assert.EndsWith("/payment-methods", r.Path);
             });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PeopleKeepFailedListCheckAfterClosingEditor(bool delete)
+    {
+        var target = new PersonInfo(Guid.NewGuid(), "対象", null, null, Guid.NewGuid());
+        var other = target with { PersonId = Guid.NewGuid(), Name = "別人" };
+        var original = new PeopleInfo([target, other], Guid.NewGuid());
+        var fresh = new PeopleInfo([other], Guid.NewGuid());
+        var reads = 0;
+        using var fixture = new ManagementTestContext(request => request.Method != HttpMethod.Get
+            ? IndividualFailure(HttpStatusCode.NotFound)
+            : ++reads <= 2 ? new(HttpStatusCode.BadGateway) : Json(fresh));
+        using var model = new PeopleManagementViewModel(fixture.Context);
+        model.Apply(original);
+        model.Selected = model.Rows[0];
+        await (delete ? model.DeleteCommand : model.EditCommand).ExecuteAsync(null);
+        Assert.False(await model.SaveEditorAsync(null, null));
+        model.CloseEditor();
+        model.IncludeInactive = true;
+        await model.AddCommand.ExecuteAsync(null);
+        model.CloseEditor();
+
+        Assert.True(model.HasListRetry);
+        Assert.False(string.IsNullOrWhiteSpace(model.ListError));
+        Assert.True(model.RetryListCommand.CanExecute(null));
+        Assert.Same(original, model.Info);
+        model.Selected = model.Rows[0];
+        Assert.False(model.EditCommand.CanExecute(null));
+        Assert.False(model.DeleteCommand.CanExecute(null));
+        Assert.False(model.OrderCommand.CanExecute(null));
+        model.Selected = model.Rows[1];
+        Assert.True(model.EditCommand.CanExecute(null));
+        Assert.Equal(1, reads);
+        await model.RetryListCommand.ExecuteAsync(null);
+        Assert.True(model.HasListRetry);
+        Assert.False(string.IsNullOrWhiteSpace(model.ListError));
+        Assert.False(model.OrderCommand.CanExecute(null));
+        await model.RetryListCommand.ExecuteAsync(null);
+        Assert.False(model.HasListRetry);
+        Assert.True(model.OrderCommand.CanExecute(null));
+        Assert.Equal(fresh.OrderRevision, model.Info!.OrderRevision);
+        Assert.Equal(other.PersonId, Assert.Single(model.Rows).Person.PersonId);
+        Assert.Equal(1, fixture.PermissionReads);
+        AssertSingleWriteThenList(fixture, delete, "people", 3);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CategoriesRetryOnlyNecessaryReadsFromListAfterClosingEditor(bool delete)
+    {
+        var target = new CategoryInfo(Guid.NewGuid(), "対象", IncomeExpenseKind.Expense, "Standard", null, null, Guid.NewGuid());
+        var other = target with { CategoryId = Guid.NewGuid(), Name = "別科目" };
+        var fresh = new CategoriesInfo([other], Guid.NewGuid());
+        var reads = 0;
+        using var fixture = new ManagementTestContext(request => request.Method != HttpMethod.Get
+            ? IndividualFailure(HttpStatusCode.NotFound)
+            : ++reads == 1 ? new(HttpStatusCode.BadGateway) : Json(fresh));
+        using var model = new CategoriesManagementViewModel(fixture.Context);
+        model.Apply(new([target, other], Guid.NewGuid()));
+        model.Selected = model.Rows[0];
+        await (delete ? model.DeleteCommand : model.EditCommand).ExecuteAsync(null);
+        fixture.FailPermissionCheck = true;
+        Assert.False(await model.SaveEditorAsync(null, null));
+        model.CloseEditor();
+        Assert.Equal(1, fixture.PermissionReads);
+        Assert.Equal(0, reads);
+
+        Assert.True(model.HasListRetry);
+        Assert.False(string.IsNullOrWhiteSpace(model.ListError));
+        Assert.True(model.RetryListCommand.CanExecute(null));
+        Assert.False(model.OrderCommand.CanExecute(null));
+        fixture.FailPermissionCheck = false;
+        await model.RetryListCommand.ExecuteAsync(null); // 権限は確認できたが一覧は取得失敗。
+        Assert.Equal(2, fixture.PermissionReads);
+        Assert.True(model.HasListRetry);
+        Assert.False(string.IsNullOrWhiteSpace(model.ListError));
+        Assert.False(model.OrderCommand.CanExecute(null));
+        model.Selected = model.Rows[0];
+        Assert.False(model.EditCommand.CanExecute(null));
+        Assert.False(model.DeleteCommand.CanExecute(null));
+        model.Selected = model.Rows[1];
+        Assert.True(model.EditCommand.CanExecute(null));
+        await model.RetryListCommand.ExecuteAsync(null);
+        Assert.Equal(2, fixture.PermissionReads);
+        Assert.False(model.HasListRetry);
+        Assert.True(model.OrderCommand.CanExecute(null));
+        Assert.Equal(other.CategoryId, Assert.Single(model.Rows).Category.CategoryId);
+        Assert.Equal(fresh.OrderRevision, model.Info!.OrderRevision);
+        AssertSingleWriteThenList(fixture, delete, "categories", 2);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PaymentListFailureKeepsOnlyAffectedOwnersOrderDisabled(bool delete)
+    {
+        var owner = Guid.NewGuid();
+        var otherOwner = Guid.NewGuid();
+        var target = new PaymentMethodInfo(Guid.NewGuid(), owner, "現金", null, null, Guid.NewGuid());
+        var sibling = target with { PaymentMethodId = Guid.NewGuid(), Name = "口座" };
+        var other = target with { PaymentMethodId = Guid.NewGuid(), OwnerPersonId = otherOwner };
+        var otherRevision = Guid.NewGuid();
+        var fresh = new PaymentMethodsInfo([sibling, other], [new(owner, Guid.NewGuid()), new(otherOwner, otherRevision)]);
+        var reads = 0;
+        using var fixture = new ManagementTestContext(request => request.Method != HttpMethod.Get
+            ? IndividualFailure(HttpStatusCode.NotFound)
+            : ++reads == 1 ? new(HttpStatusCode.BadGateway) : Json(fresh));
+        using var model = new PaymentMethodsManagementViewModel(fixture.Context);
+        model.Apply(new([target, sibling, other], [new(owner, Guid.NewGuid()), new(otherOwner, otherRevision)]));
+        model.Selected = model.Groups.SelectMany(g => g).Single(r => r.Payment.PaymentMethodId == target.PaymentMethodId);
+        await (delete ? model.DeleteCommand : model.EditCommand).ExecuteAsync(null);
+        Assert.False(await model.SaveEditorAsync(null, null));
+        model.CloseEditor();
+
+        Assert.True(model.HasListRetry);
+        Assert.False(string.IsNullOrWhiteSpace(model.ListError));
+        model.Selected = model.Groups.SelectMany(g => g).Single(r => r.Payment.PaymentMethodId == target.PaymentMethodId);
+        Assert.False(model.EditCommand.CanExecute(null));
+        Assert.False(model.DeleteCommand.CanExecute(null));
+        model.Selected = model.Groups.SelectMany(g => g).Single(r => r.Payment.PaymentMethodId == sibling.PaymentMethodId);
+        Assert.True(model.EditCommand.CanExecute(null));
+        Assert.False(model.OrderCommand.CanExecute(owner));
+        Assert.True(model.OrderCommand.CanExecute(otherOwner));
+        await model.OrderCommand.ExecuteAsync(otherOwner);
+        Assert.True(model.IsOrdering);
+        model.CancelOrderCommand.Execute(null);
+        Assert.True(model.HasListRetry);
+        Assert.False(model.OrderCommand.CanExecute(owner));
+        await model.RetryListCommand.ExecuteAsync(null);
+        Assert.False(model.HasListRetry);
+        Assert.True(model.OrderCommand.CanExecute(owner));
+        Assert.Equal(new[] { sibling.PaymentMethodId, other.PaymentMethodId }, model.Info!.PaymentMethods.Select(row => row.PaymentMethodId));
+        Assert.Equal(fresh.OwnerOrderRevisions[0].OrderRevision, model.Info.OwnerOrderRevisions[0].OrderRevision);
+        Assert.Equal(1, fixture.PermissionReads);
+        AssertSingleWriteThenList(fixture, delete, "payment-methods", 2);
+    }
+
+    private static void AssertSingleWriteThenList(ManagementTestContext fixture, bool delete, string resource, int reads)
+    {
+        Assert.Equal(reads + 1, fixture.Requests.Count);
+        Assert.Equal(delete ? HttpMethod.Delete : HttpMethod.Patch, fixture.Requests[0].Method);
+        Assert.All(fixture.Requests.Skip(1), request =>
+        {
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.EndsWith("/" + resource, request.Path);
+        });
     }
 }

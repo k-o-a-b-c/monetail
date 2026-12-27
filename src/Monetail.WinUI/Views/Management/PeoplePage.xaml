@@ -5,7 +5,11 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
-            <InfoBar x:Name="ErrorNotice" AutomationProperties.LiveSetting="Polite" IsOpen="{x:Bind HasError(ViewModel.ListError), Mode=OneWay, FallbackValue=False}" Visibility="{x:Bind Error(ViewModel.ListError), Mode=OneWay, FallbackValue=Collapsed}" Message="{x:Bind ViewModel.ListError, Mode=OneWay}" Severity="Error" IsClosable="True" Closed="CloseNotice"/>
+            <InfoBar x:Name="ErrorNotice" AutomationProperties.LiveSetting="Polite" IsOpen="{x:Bind HasError(ViewModel.ListError), Mode=OneWay, FallbackValue=False}" Visibility="{x:Bind Error(ViewModel.ListError), Mode=OneWay, FallbackValue=Collapsed}" Message="{x:Bind ViewModel.ListError, Mode=OneWay}" Severity="Error" IsClosable="{x:Bind ViewModel.CanCloseListNotice, Mode=OneWay}" Closed="CloseNotice">
+                <InfoBar.ActionButton>
+                    <Button x:Name="RetryMasterListButton" Content="再試行" AutomationProperties.AutomationId="RetryMasterListButton" Visibility="{x:Bind Show(ViewModel.HasListRetry), Mode=OneWay}" Command="{x:Bind ViewModel.RetryListCommand}"/>
+                </InfoBar.ActionButton>
+            </InfoBar>
             <Grid x:Name="PeopleContent" RowSpacing="20" Grid.Row="1" Visibility="{x:Bind Hide(ViewModel.IsOrdering), Mode=OneWay}">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>

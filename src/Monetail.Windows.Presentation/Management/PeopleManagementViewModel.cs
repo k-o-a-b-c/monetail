@@ -47,6 +47,17 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     public partial PersonRow? SelectedOrder { get; set; }
 
     public bool IsOrdering => OrderRevision != Guid.Empty;
+    public bool HasListRetry => recovery.HasListRetry;
+    public bool CanCloseListNotice => !HasListRetry;
+    private bool CanRetryList() => HasListRetry && !HasEditor && !IsOrdering &&
+        (Context.CanRetryPermissionCheck || Context.CanOperate && recovery.CanReadPendingList);
+
+    [RelayCommand(CanExecute = nameof(CanRetryList))]
+    private Task RetryListAsync() => CanRetryList()
+        ? recovery.RetryListAsync(Context, token => Context.Api.ListPeopleAsync(Context.LedgerId, token),
+            Apply, message => ListError = message)
+        : Task.CompletedTask;
+
     public bool HasOrderChanges => IsOrdering && !OrderRows.Select(row => row.Person.PersonId).SequenceEqual(originalOrder);
 
     [ObservableProperty]
@@ -121,9 +132,9 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
         LedgerWriteRules.CanRenamePerson(Context.Permissions?.CurrentRole, Context.Permissions?.MyPersonId, row.PersonId);
     private bool CanDelete(PersonInfo row) => IsAdmin && CanEdit(row);
     private bool CanAdd() => Context.CanOperate && IsAdmin && !HasEditor && !IsOrdering;
-    private bool CanEditSelected() => Context.CanOperate && !HasEditor && !IsOrdering && Selected is { } row && CanEdit(row.Person);
-    private bool CanDeleteSelected() => Context.CanOperate && !HasEditor && !IsOrdering && Selected is { } row && CanDelete(row.Person);
-    private bool CanOrder() => CanAdd() && Info is not null;
+    private bool CanEditSelected() => Context.CanOperate && !HasEditor && !IsOrdering && Selected is { } row && !recovery.BlocksRow(row.Person.PersonId) && CanEdit(row.Person);
+    private bool CanDeleteSelected() => Context.CanOperate && !HasEditor && !IsOrdering && Selected is { } row && !recovery.BlocksRow(row.Person.PersonId) && CanDelete(row.Person);
+    private bool CanOrder() => CanAdd() && Info is not null && !recovery.BlocksOrder();
     private bool CanSaveOrder() => Context.CanOperate && IsOrdering && !orderDenied && !HasOrderConflict && IsAdmin;
     private bool CanMoveUp() => CanSaveOrder() && SelectedOrder is not null && OrderRows.IndexOf(SelectedOrder) > 0;
     private bool CanMoveDown() => CanSaveOrder() && SelectedOrder is not null && OrderRows.IndexOf(SelectedOrder) < OrderRows.Count - 1;
@@ -206,14 +217,16 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
         if (current()) failed(message);
     });
 
-    public void Apply(PeopleInfo info)
+    public void Apply(PeopleInfo info) => Apply(info, fromRead: true);
+
+    private void Apply(PeopleInfo info, bool fromRead)
     {
         if (Context.IsDisposed)
             return;
-        recovery.AcceptList();
+        recovery.AcceptList(fromRead);
         Info = info;
         missing.Clear();
-        ListError = null;
+        if (!HasListRetry) ListError = null;
         RenderRows();
     }
 
@@ -238,6 +251,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     private Task DeleteAsync() => OpenAsync(Selected!.Person, true);
     private async Task OpenAsync(PersonInfo? person, bool deletion)
     {
+        if (person is not null && recovery.BlocksRow(person.PersonId)) return;
         if (person is not null && recovery.NeedsFreshRow(person.PersonId))
         {
             if (!await recovery.RefreshListAsync(Context, LoadListAsync) || !InitializeFromList(person, deletion))
@@ -317,7 +331,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
                     : await Context.Api.UpdatePersonAsync(Context.LedgerId, Editing, input!, IncludesPeriod, Context.Token, OnNotFound);
                 if (!current()) return;
                 Selected = null;
-                Apply(result);
+                Apply(result, fromRead: false);
                 saved = !Context.IsDisposed;
                 creationUncertain = false;
             }
@@ -373,7 +387,9 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
         {
             if (current() && Editing is { } edit)
             {
-                recovery.RequireTargetCheck(edit.PersonId);
+                var adminOnly = IsDeleting || IncludesPeriod;
+                recovery.RequireTargetCheck(edit.PersonId, Guid.Empty, () => IsAdmin || !adminOnly &&
+                    LedgerWriteRules.CanRenamePerson(Context.Permissions?.CurrentRole, Context.Permissions?.MyPersonId, edit.PersonId));
                 NotifyState();
             }
         }
@@ -489,6 +505,8 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
 
     public void CloseEditor()
     {
+        if (recovery.CheckingTarget && HasListRetry)
+            ListError = SaveError ?? MasterListRecovery.PendingListNotice;
         Name = FromText = ToText = "";
         recovery.ChangeTarget();
         Editing = null;
@@ -501,7 +519,10 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     }
 
     public void ClearErrors() => InputError = null;
-    public void ClearListError() => ListError = null;
+    public void ClearListError()
+    {
+        if (!HasListRetry) ListError = null;
+    }
     public void ClearOrderNotice()
     {
         if (!HasOrderConflict) OrderNotice = null;
@@ -511,6 +532,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     [RelayCommand(CanExecute = nameof(CanOrder))]
     private async Task OrderAsync()
     {
+        if (!CanOrder()) return;
         if (recovery.NeedsFreshOrder() && (!await recovery.RefreshListAsync(Context, LoadListAsync) || !CanOrder()))
             return;
         StartOrder();
@@ -567,7 +589,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
                 var result = await Context.Api.SavePeopleOrderAsync(Context.LedgerId, revision, ids, Context.Token);
                 if (!current()) return;
                 Selected = null;
-                Apply(result);
+                Apply(result, fromRead: false);
                 FinishOrder();
             }
             catch (PeopleRequestException error)
@@ -682,7 +704,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     {
         foreach (var name in new[]
         {
-            nameof(HasOrderChanges),
+            nameof(HasListRetry), nameof(CanCloseListNotice), nameof(HasOrderChanges),
             nameof(IsAdmin),
             nameof(CanView),
             nameof(HasEditor),
@@ -701,6 +723,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
 
         )
             OnPropertyChanged(name);
+        RetryListCommand.NotifyCanExecuteChanged();
         AddCommand.NotifyCanExecuteChanged();
         EditCommand.NotifyCanExecuteChanged();
         DeleteCommand.NotifyCanExecuteChanged();
