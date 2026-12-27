@@ -4,6 +4,8 @@ using Microsoft.EntityFrameworkCore;
 using Monetail.Authentication;
 using Monetail.Api.Persistence;
 using Monetail.Api.Features.Monetail.Operations;
+using Monetail.Api.Features.Monetail.Receipts;
+using Monetail.Api.Features.Monetail.Transfers;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
@@ -146,6 +148,44 @@ public sealed class LedgerService(ApiDbContext context, TimeProvider time, ILogg
             ledger.Revision = Guid.NewGuid();
             await context.SaveChangesAsync(token);
         }
+
+        var response = await RequireListAsync(current.AuthUserId, token);
+        await transaction.CommitAsync(token);
+        return response;
+    }
+
+    /// <summary>管理権限・行版・業務記録の有無を照合し、家計簿とその管理データだけを削除する。</summary>
+    internal async Task<LedgerListResponse> DeleteAsync(Guid ledgerId, BusinessDeleteInput input, CurrentSession current, CancellationToken token)
+    {
+        await using var transaction = await context.Database.BeginTransactionAsync(token);
+        var ledger = await RequireAdminAsync(ledgerId, current, token);
+        var revision = input.RequireRevision();
+        if (ledger.Revision != revision)
+            throw new LedgerApiFault(409, "revision_conflict", "ほかの操作で家計簿が変更されています。");
+
+        if (await context.Set<LedgerReceipt>().AnyAsync(row => row.LedgerId == ledgerId, token) ||
+            await context.Set<LedgerTransfer>().AnyAsync(row => row.LedgerId == ledgerId, token))
+            throw new LedgerApiFault(409, "referenced", "業務記録がある家計簿は削除できません。");
+
+        var members = context.Set<LedgerMember>().Where(row => row.LedgerId == ledgerId);
+        var states = context.Set<LedgerAccountState>();
+        // 参加行の追加時に生成した管理行は、最後の家計簿がなくなっても残す。
+        var affected = await states.Where(state => members.Any(member => member.AuthUserId == state.AuthUserId)).ToArrayAsync(token);
+        foreach (var state in affected)
+            state.OrderRevision = Guid.NewGuid();
+        await context.SaveChangesAsync(token);
+
+        // すでに参加していないアカウントの最終選択にも、対象IDが残る場合がある。
+        await states.Where(state => state.LastOpenedLedgerId == ledgerId)
+            .ExecuteUpdateAsync(set => set.SetProperty(state => state.LastOpenedLedgerId, (Guid?)null), token);
+        await context.Set<LedgerInvitation>().Where(row => row.LedgerId == ledgerId).ExecuteDeleteAsync(token);
+        await members.ExecuteDeleteAsync(token);
+        await context.Set<LedgerPaymentMethod>().Where(row => row.LedgerId == ledgerId).ExecuteDeleteAsync(token);
+        await context.Set<LedgerPerson>().Where(row => row.LedgerId == ledgerId).ExecuteDeleteAsync(token);
+        await context.Set<LedgerCategory>().Where(row => row.LedgerId == ledgerId).ExecuteDeleteAsync(token);
+        var deleted = await context.Set<Ledger>().Where(row => row.Id == ledgerId && row.Revision == revision).ExecuteDeleteAsync(token);
+        if (deleted != 1)
+            throw new InvalidOperationException("家計簿を削除できませんでした。");
 
         var response = await RequireListAsync(current.AuthUserId, token);
         await transaction.CommitAsync(token);
