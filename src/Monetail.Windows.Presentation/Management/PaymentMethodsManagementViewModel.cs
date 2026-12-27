@@ -395,7 +395,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
 
     private void HandleFailure(PaymentMethodRequestException error)
     {
-        if (error.Code == "revision_conflict" && error.LatestPaymentMethod is not null && Editing is not null)
+        if (error.Code == "revision_conflict" && Editing is not null)
             conflicts.RejectRow(Editing.PaymentMethodId);
         else
         {
@@ -555,7 +555,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
                     OrderNotice = ManagementContext.PermissionCheckFailure;
                     return;
                 }
-                if (error.Code == "revision_conflict" && error.LatestOrder is not null)
+                if (error.Code == "revision_conflict")
                 {
                     conflicts.RejectOrder(OrderOwner);
                     OrderNoticeInformational = true;

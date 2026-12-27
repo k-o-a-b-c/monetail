@@ -122,8 +122,6 @@ POSTは201 Created、本文なし。必須の `Location: /ledgers/{ledgerId}/tra
 
 本文形式・エラー箇所・HTTP境界での拒否は[共通エラー応答](../common/errors.md#業務エラー本文)に従う。
 
-版競合時の `latest`：更新版競合時の最新振替。
-
 GETは共有参照枠、書込は共有書込枠を使用する。
 
 ### HTTP状態・エラーコード
@@ -166,7 +164,7 @@ GETは共有参照枠、書込は共有書込枠を使用する。
 
 ### 更新版競合
 
-PUT・DELETEの `revision` は対象振替の現行版と原子的に照合する。一致のみで判定する。409 `revision_conflict` の `latest` は詳細GETと同じ8項目。[更新版競合時の認可](../common/concurrency.md#原子性認可)に従う。画面での権限再取得・入力保持・競合処理は[振替画面](../../winui/features/transfers.md)に従う。
+PUT・DELETEの `revision` は対象振替の現行版と原子的に照合する。一致のみで判定する。競合は409 `revision_conflict` とし、`latest` を返さない。[更新版競合時の認可](../common/concurrency.md#原子性認可)に従う。画面での権限再取得・入力保持・競合処理は[振替画面](../../winui/features/transfers.md)に従う。
 
 ## 7. 整合性・再送
 

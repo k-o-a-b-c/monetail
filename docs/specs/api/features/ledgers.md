@@ -114,8 +114,6 @@ UUIDの応答形式は[共通形式](../common/validation.md#uuid)に従う。�
 
 本文形式・エラー箇所・HTTP境界での拒否は[共通エラー応答](../common/errors.md#業務エラー本文)に従う。
 
-版競合時の `latest`：更新版競合時の最新情報。形式は後述。
-
 GETと2つの開くPOSTは共有参照枠、作成POST・PATCH・DELETE・並び順PUTは共有書込枠を使用する。
 
 ### HTTP状態・エラーコード
@@ -164,7 +162,7 @@ GETと2つの開くPOSTは共有参照枠、作成POST・PATCH・DELETE・並び
 - PATCHの無変更判定・版の維持は[行属性のPATCHと無変更](../common/concurrency.md#行属性のpatchと無変更)に従う。
 - `orderRevision` は参加家計簿の追加・除外・順序の変更時に更新する。追加・除外では旧順序版を条件とせず、現在の順序に対して操作する。並び替えは家計簿自身の更新版・他アカウントの順序・最終選択を変更しない。
 - 並び順PUTの無変更判定・版の維持は[マスタと家計簿一覧の変更・並び順](../common/concurrency.md#マスタと家計簿一覧の変更並び順)に従う。
-- 409 `revision_conflict` の `latest` は行版競合（PATCH・DELETE）なら対象家計簿の最新情報（第5節の家計簿オブジェクト）、並び順PUTの版競合なら最新の一覧と順序版（第5節の家計簿一覧JSONオブジェクト）を返す。
+- 家計簿の行版競合（PATCH・DELETE）と並び順PUTの順序版競合は[共通の業務エラー本文](../common/errors.md#業務エラー本文)に従う。並び順の明示再読込では通常の `GET /ledgers` で本人の全所属と順序版を取得する。
 
 [更新版競合時の認可](../common/concurrency.md#原子性認可)に従う。
 

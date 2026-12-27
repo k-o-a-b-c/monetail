@@ -9,20 +9,16 @@ using System.Text.Json;
 namespace Monetail.Windows.Client.Transport;
 
 public sealed record PersonInfo(Guid PersonId, string Name, DateOnly? ValidFrom, DateOnly? ValidTo, Guid Revision);
-public sealed record PeopleOrderInfo(PersonInfo[] People, Guid OrderRevision);
 public sealed record PeopleInfo(PersonInfo[] People, Guid? MyPersonId, LedgerRole CurrentRole, Guid OrderRevision);
 public sealed record PeoplePermissions(LedgerRole? CurrentRole, Guid? MyPersonId);
 
-/// <summary>人物管理の業務エラー。最新情報だけを型付きで受け取り、表示文はクライアントで選ぶ。</summary>
-public sealed class PeopleRequestException(HttpStatusCode statusCode, string? code, string? field,
-    PersonInfo? latestPerson = null, PeopleOrderInfo? latestOrder = null)
+/// <summary>人物管理の業務エラー。表示文はクライアントで選ぶ。</summary>
+public sealed class PeopleRequestException(HttpStatusCode statusCode, string? code, string? field)
     : DefiniteApiResponseException("人物の操作を完了できませんでした。")
 {
     public HttpStatusCode StatusCode { get; } = statusCode;
     public string? Code { get; } = code;
     public string? Field { get; } = field;
-    public PersonInfo? LatestPerson { get; } = latestPerson;
-    public PeopleOrderInfo? LatestOrder { get; } = latestOrder;
 }
 
 public sealed partial class MonetailApiClient
@@ -36,47 +32,40 @@ public sealed partial class MonetailApiClient
             token, confirm: mismatch => ConfirmMasterReadAsync(ledgerId, mismatch, token));
 
     private Task<PeopleInfo> FetchPeopleAsync(string access, Guid ledgerId, CancellationToken token) =>
-        SendPeopleAsync(HttpMethod.Get, PeoplePath(ledgerId), access, null, null, token);
+        SendPeopleAsync(HttpMethod.Get, PeoplePath(ledgerId), access, null, token);
 
     public Task<PeopleInfo> CreatePersonAsync(Guid ledgerId, PersonCreationDraft draft, CancellationToken token = default) =>
         ExecuteMasterAsync(ledgerId, (access, ct) => SendPeopleAsync(HttpMethod.Post, PeoplePath(ledgerId), access,
-            new { draft.Input.Name, draft.Input.ValidFrom, draft.Input.ValidTo }, null, ct, idempotencyKey: draft.RequestId), Masters.UpdatePeople, token, write: true);
+            new { draft.Input.Name, draft.Input.ValidFrom, draft.Input.ValidTo }, ct, idempotencyKey: draft.RequestId), Masters.UpdatePeople, token, write: true);
 
     /// <summary>本人の名前だけの変更では、管理者専用の期間項目を本文へ含めない。</summary>
     public Task<PeopleInfo> UpdatePersonAsync(Guid ledgerId, PersonInfo person, PersonInput input,
         bool includePeriod, CancellationToken token = default) =>
         ExecuteMasterAsync(ledgerId, (access, ct) => SendPeopleAsync(HttpMethod.Patch, $"{PeoplePath(ledgerId)}/{person.PersonId:D}", access,
             includePeriod ? new { person.Revision, input.Name, input.ValidFrom, input.ValidTo } :
-                (object)new { person.Revision, input.Name }, person, ct), Masters.UpdatePeople, token, write: true);
+                (object)new { person.Revision, input.Name }, ct), Masters.UpdatePeople, token, write: true);
 
     public Task<PeopleInfo> DeletePersonAsync(Guid ledgerId, PersonInfo person, CancellationToken token = default) =>
         ExecuteMasterAsync(ledgerId, (access, ct) => SendPeopleAsync(HttpMethod.Delete, $"{PeoplePath(ledgerId)}/{person.PersonId:D}?revision={person.Revision:D}", access,
-            null, person, ct), Masters.UpdatePeople, token, write: true);
+            null, ct), Masters.UpdatePeople, token, write: true);
 
     public Task<PeopleInfo> SavePeopleOrderAsync(Guid ledgerId, Guid revision,
         IReadOnlyList<Guid> personIds, CancellationToken token = default)
     {
         var ids = personIds.ToArray();
         return ExecuteMasterAsync(ledgerId, (access, ct) => SendPeopleAsync(HttpMethod.Put, $"{PeoplePath(ledgerId)}/order", access,
-            new { revision, personIds = ids }, null, ct), Masters.UpdatePeople, token, write: true);
+            new { revision, personIds = ids }, ct), Masters.UpdatePeople, token, write: true);
     }
 
     private static string PeoplePath(Guid ledgerId) => $"ledgers/{ledgerId:D}/people";
 
     private async Task<PeopleInfo> SendPeopleAsync(HttpMethod method, string path, string access, object? input,
-        PersonInfo? row, CancellationToken token, Guid? idempotencyKey = null)
+        CancellationToken token, Guid? idempotencyKey = null)
     {
         using var body = input is null ? null : JsonContent.Create(input);
         var bytes = await SendAsync(method, path, access, token, body,
             requestFailure: (status, code, field) => new PeopleRequestException(status, code, field), idempotencyKey: idempotencyKey, acceptsForbidden: method != HttpMethod.Get,
-            master: MasterResource.People, revisionConflict: method == HttpMethod.Put
-                ? latest => new PeopleRequestException(HttpStatusCode.Conflict, "revision_conflict", null, latestOrder: ReadPeopleOrder(latest))
-                : row is null ? null : latest =>
-            {
-                var value = ReadPerson(latest);
-                if (value.PersonId != row.PersonId) throw new ApiConnectionException();
-                return new PeopleRequestException(HttpStatusCode.Conflict, "revision_conflict", null, latestPerson: value);
-            });
+            master: MasterResource.People);
         using var document = Parse(bytes);
         return ReadPeople(document.RootElement);
     }
@@ -84,25 +73,20 @@ public sealed partial class MonetailApiClient
     internal static bool TryReadEnum<T>(string? name, out T value) where T : struct, Enum =>
         Enum.TryParse(name, out value) && Enum.IsDefined(value) && value.ToString() == name;
 
-    private static PeopleOrderInfo ReadPeopleOrder(JsonElement json)
+    private static PeopleInfo ReadPeople(JsonElement json)
     {
         if (json.ValueKind != JsonValueKind.Object || !json.TryGetProperty("people", out var rows) || rows.ValueKind != JsonValueKind.Array)
             throw new ApiConnectionException();
         var values = rows.EnumerateArray().Select(ReadPerson).ToArray();
         if (values.Select(item => item.PersonId).Distinct().Count() != values.Length)
             throw new ApiConnectionException();
-        return new(values, ReadUuidProperty(json, "orderRevision"));
-    }
-
-    private static PeopleInfo ReadPeople(JsonElement json)
-    {
-        var order = ReadPeopleOrder(json);
+        var revision = ReadUuidProperty(json, "orderRevision");
         if (!TryReadEnum<LedgerRole>(String(json, "currentRole"), out var currentRole) || !json.TryGetProperty("myPersonId", out var mine))
             throw new ApiConnectionException();
         Guid? myId = mine.ValueKind == JsonValueKind.Null ? null : ReadUuid(mine);
-        if (myId is not null && !order.People.Any(row => row.PersonId == myId))
+        if (myId is not null && !values.Any(row => row.PersonId == myId))
             throw new ApiConnectionException();
-        return new(order.People, myId, currentRole, order.OrderRevision);
+        return new(values, myId, currentRole, revision);
     }
 
     private static PersonInfo ReadPerson(JsonElement json)

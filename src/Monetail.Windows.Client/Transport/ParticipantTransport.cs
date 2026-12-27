@@ -11,13 +11,11 @@ public sealed record MemberInfo(Guid AccountId, string DisplayName, LedgerRole R
 public sealed record MembersInfo(MemberInfo[] Members);
 
 /// <summary>参加者・家計簿招待の業務拒否。サーバーの任意の本文や秘密URLを表示しない。</summary>
-public sealed class ParticipantRequestException(HttpStatusCode status, string? code, string? field,
-    MemberInfo? latest = null) : DefiniteApiResponseException("参加者・招待の操作を完了できませんでした。")
+public sealed class ParticipantRequestException(HttpStatusCode status, string? code, string? field) : DefiniteApiResponseException("参加者・招待の操作を完了できませんでした。")
 {
     public HttpStatusCode StatusCode { get; } = status;
     public string? Code { get; } = code;
     public string? Field { get; } = field;
-    public MemberInfo? Latest { get; } = latest;
 }
 
 public sealed record LedgerInvitationInfo(Guid InvitationId, DateTimeOffset CreatedAtUtc, DateTimeOffset ExpiresAtUtc);
@@ -46,7 +44,7 @@ public sealed partial class MonetailApiClient
             if (!Enum.IsDefined(role) || isSelf && role != member.Role) throw new ArgumentException("自分の役割は変更できません。");
             // 本人の人物対応変更には役割を含めない。
             var bytes = await SendParticipantAsync(HttpMethod.Patch, $"{MemberPath(ledgerId)}/{member.AccountId:D}", access,
-                isSelf ? new { member.Revision, personId } : (object)new { member.Revision, role = role.ToString(), personId }, cancellation, members: true, member: member, assignsPerson: personId.HasValue);
+                isSelf ? new { member.Revision, personId } : (object)new { member.Revision, role = role.ToString(), personId }, cancellation, members: true, assignsPerson: personId.HasValue);
             var result = ReadMembers(bytes, currentAccountId);
             if (!result.Members.Any(row => row.AccountId == member.AccountId))
                 throw new ApiConnectionException();
@@ -61,7 +59,7 @@ public sealed partial class MonetailApiClient
 
         return ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
-            var bytes = await SendParticipantAsync(HttpMethod.Delete, $"{MemberPath(ledgerId)}/{member.AccountId:D}?revision={member.Revision:D}", access, null, cancellation, members: true, member: member);
+            var bytes = await SendParticipantAsync(HttpMethod.Delete, $"{MemberPath(ledgerId)}/{member.AccountId:D}?revision={member.Revision:D}", access, null, cancellation, members: true);
             var result = ReadMembers(bytes, currentAccountId);
             if (result.Members.Any(row => row.AccountId == member.AccountId))
                 throw new ApiConnectionException();
@@ -124,7 +122,7 @@ public sealed partial class MonetailApiClient
     private static string MemberPath(Guid ledgerId) => $"ledgers/{ledgerId:D}/members";
     private static string InvitationPath(Guid ledgerId) => $"ledgers/{ledgerId:D}/invitations";
     private async Task<byte[]> SendParticipantAsync(HttpMethod method, string path, string access, object? input,
-        CancellationToken token, bool members = false, MemberInfo? member = null, bool assignsPerson = false)
+        CancellationToken token, bool members = false, bool assignsPerson = false)
     {
         using var body = input is null ? null : JsonContent.Create(input);
         return await SendResponseAsync(method, path, access, token, ReadBoundedAsync, body,
@@ -132,14 +130,7 @@ public sealed partial class MonetailApiClient
             requestFailure: (status, code, field) => code == "person_already_assigned" && !assignsPerson
                 ? new ApiConnectionException() : new ParticipantRequestException(status, code, field),
             acceptsForbidden: true,
-            master: members ? MasterResource.Members : null,
-            revisionConflict: member is null ? null : latest =>
-            {
-                var value = ReadMember(latest);
-                if (value.AccountId != member.AccountId || value.Revision == member.Revision)
-                    throw new ApiConnectionException();
-                return new ParticipantRequestException(HttpStatusCode.Conflict, "revision_conflict", null, value);
-            });
+            master: members ? MasterResource.Members : null);
     }
 
     private static MemberInfo ReadMember(JsonElement row)

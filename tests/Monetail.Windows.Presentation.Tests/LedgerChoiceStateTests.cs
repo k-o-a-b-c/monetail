@@ -82,7 +82,6 @@ public sealed class LedgerChoiceStateTests
         state.AcceptList(list);
         state.MarkTargetUnverified(first.LedgerId);
         state.InvalidateOrder();
-        state.AcceptPermission(first, verifiedRow: false);
         Assert.False(state.CanStartOrder);
         Assert.False(state.CanRename(first));
         Assert.True(state.CanRename(second));

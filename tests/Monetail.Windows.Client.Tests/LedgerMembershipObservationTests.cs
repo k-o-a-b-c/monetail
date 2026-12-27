@@ -11,7 +11,7 @@ public sealed partial class LedgerClientTests
     public static TheoryData<string, bool> MembershipSnapshots()
     {
         var cases = new TheoryData<string, bool>();
-        foreach (var operation in new[] { "get", "order", "order-conflict", "rename-other", "create-201", "create-replay" })
+        foreach (var operation in new[] { "get", "order", "rename-other", "create-201", "create-replay" })
         {
             cases.Add(operation, false);
             cases.Add(operation, true);
@@ -34,8 +34,6 @@ public sealed partial class LedgerClientTests
                 return Json(opened);
             if (request.RequestUri.AbsolutePath.EndsWith("/people"))
                 return Json(new PeopleInfo([], null, LedgerRole.Admin, Guid.NewGuid()));
-            if (operation == "order-conflict")
-                return RecordRevisionResponse.Row(latest);
             var response = Json(latest);
             if (operation == "create-201")
             {
@@ -47,23 +45,13 @@ public sealed partial class LedgerClientTests
         await f.Api.OpenLedgerAsync(opened.LedgerId);
         var people = await f.Api.GetPeopleAsync(opened.LedgerId);
         Assert.NotNull(f.Api.AdminAccessVersion(opened.LedgerId));
-        LedgerList received;
-        if (operation == "order-conflict")
+        var received = operation switch
         {
-            var conflict = await Assert.ThrowsAsync<LedgerOrderConflictException>(() =>
-                f.Api.SaveLedgerOrderAsync(Guid.NewGuid(), [opened.LedgerId]));
-            received = conflict.Latest;
-        }
-        else
-        {
-            received = operation switch
-            {
-                "order" => await f.Api.SaveLedgerOrderAsync(Guid.NewGuid(), latest.Ledgers.Select(row => row.LedgerId).ToArray()),
-                "rename-other" => await f.Api.RenameLedgerAsync(other with { Name = "元の名前", Revision = Guid.NewGuid() }, other.Name),
-                "get" => await f.Api.ListLedgersAsync(),
-                _ => await f.Api.CreateLedgerAsync(new(other.Name), replay: operation == "create-replay")
-            };
-        }
+            "order" => await f.Api.SaveLedgerOrderAsync(Guid.NewGuid(), latest.Ledgers.Select(row => row.LedgerId).ToArray()),
+            "rename-other" => await f.Api.RenameLedgerAsync(other with { Name = "元の名前", Revision = Guid.NewGuid() }, other.Name),
+            "get" => await f.Api.ListLedgersAsync(),
+            _ => await f.Api.CreateLedgerAsync(new(other.Name), replay: operation == "create-replay")
+        };
 
         Assert.Equal(latest.Ledgers, received.Ledgers);
         Assert.Equal(removed ? denied : new(downgraded.Role, downgraded.MyPersonId), f.Api.LedgerPermissions(opened.LedgerId));
@@ -74,6 +62,41 @@ public sealed partial class LedgerClientTests
         else
             Assert.Same(people, f.Api.CachedPeople(opened.LedgerId));
         Assert.Equal(3, f.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OrderConflictLeavesMembershipUntouchedUntilTheExplicitListRead(bool removed)
+    {
+        var opened = First with { Role = LedgerRole.Admin };
+        var downgraded = opened with { Role = LedgerRole.Editor, MyPersonId = Guid.NewGuid() };
+        var latest = new LedgerList(removed ? [Second] : [Second, downgraded], OrderRevision);
+        using var fixture = new Fixture(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/ledgers/order" => RecordRevisionResponse.Create(),
+            "/ledgers" => Json(latest),
+            _ => Json(opened)
+        });
+        await fixture.Api.OpenLedgerAsync(opened.LedgerId);
+        var adminAccess = fixture.Api.AdminAccessVersion(opened.LedgerId);
+        Assert.NotNull(adminAccess);
+
+        await Assert.ThrowsAsync<LedgerRevisionConflictException>(() =>
+            fixture.Api.SaveLedgerOrderAsync(Guid.NewGuid(), [opened.LedgerId]));
+
+        Assert.Equal(new PeoplePermissions(opened.Role, opened.MyPersonId), fixture.Api.LedgerPermissions(opened.LedgerId));
+        Assert.Equal(adminAccess, fixture.Api.AdminAccessVersion(opened.LedgerId));
+        Assert.Equal(2, fixture.Requests.Count);
+
+        var fresh = await fixture.Api.ListLedgersAsync();
+
+        Assert.Equal(latest.Ledgers, fresh.Ledgers);
+        Assert.Equal(removed ? new PeoplePermissions(null, null) : new(downgraded.Role, downgraded.MyPersonId),
+            fixture.Api.LedgerPermissions(opened.LedgerId));
+        Assert.Null(fixture.Api.AdminAccessVersion(opened.LedgerId));
+        Assert.Equal((HttpMethod.Get, "/ledgers"), fixture.Requests[^1]);
+        Assert.Equal(3, fixture.Requests.Count);
     }
 
     [Theory]
@@ -133,7 +156,7 @@ public sealed partial class LedgerClientTests
     [InlineData("row-revision")]
     [InlineData("unchanged-revision")]
     [InlineData("order-sequence")]
-    [InlineData("order-conflict-revision")]
+    [InlineData("legacy-order-conflict")]
     [InlineData("creation-location")]
     public async Task UnverifiedListCannotClearPermissionsEvenWhenOpenedIdIsMissing(string defect)
     {
@@ -144,8 +167,8 @@ public sealed partial class LedgerClientTests
         {
             if (request.RequestUri!.AbsolutePath.EndsWith("/open"))
                 return Json(opened);
-            if (defect == "order-conflict-revision")
-                return RecordRevisionResponse.Row(latest);
+            if (defect == "legacy-order-conflict")
+                return RecordRevisionResponse.Create(variant: "latest");
             var response = Json(latest);
             if (defect == "creation-location")
             {
@@ -280,7 +303,7 @@ public sealed partial class LedgerClientTests
         else
             f.Api.Masters.ConfirmPermissions(f.Api.Masters.Capture(), opened.LedgerId, new(LedgerRole.Viewer, null), default);
         var stale = new LedgerList([opened], OrderRevision);
-        reply.SetResult(conflict ? RecordRevisionResponse.Row(stale) : Json(stale));
+        reply.SetResult(conflict ? RecordRevisionResponse.Create() : Json(stale));
 
         if (change == "session")
             await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => pending);

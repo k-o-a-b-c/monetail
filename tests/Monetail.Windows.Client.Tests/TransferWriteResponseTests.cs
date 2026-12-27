@@ -1,7 +1,6 @@
 using Monetail.Domain.Ledgers;
 using System.Net;
 using System.Text;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
@@ -31,6 +30,7 @@ public sealed partial class TransfersClientTests
 
     [Theory]
     [InlineData("legacy", 409)] [InlineData("missing-title", 409)] [InlineData("null-detail", 409)] [InlineData("status", 409)]
+    [InlineData("latest", 409)] [InlineData("null-latest", 409)] [InlineData("wrong-type", 409)]
     [InlineData("field", 409)] [InlineData("errors", 409)] [InlineData("permissions", 409)]
     [InlineData("type-duplicate", 409)] [InlineData("unknown-duplicate", 409)] [InlineData("extension-duplicate", 409)]
     [InlineData("unicode", 409)] [InlineData("key-unicode", 409)] [InlineData("utf8", 409)] [InlineData("bom", 409)]
@@ -38,7 +38,7 @@ public sealed partial class TransfersClientTests
     [InlineData("", 400)] [InlineData("", 403)] [InlineData("", 404)] [InlineData("", 422)] [InlineData("", 429)] [InlineData("", 503)]
     public async Task InvalidRevisionEnvelopeKeepsOriginalRequest(string variant, int status)
     {
-        var payload = TransferConflict(Detail());
+        var payload = RecordRevisionResponse.Body();
         using var f = new TransferWriteFixture((_, _) => Task.FromResult(RecordRevisionResponse.Create(payload, status, variant)));
         var request = TransferRequest(TransferWriteOperation.Update);
         var error = await Assert.ThrowsAsync<TransferWriteUncertainException>(() => TransferWrite(f, request));
@@ -51,7 +51,7 @@ public sealed partial class TransfersClientTests
     [Fact]
     public async Task RevisionProblemIsNotDefinedOnCreateOrDetail()
     {
-        var payload = TransferConflict(Detail());
+        var payload = RecordRevisionResponse.Body();
         using var f = new TransferWriteFixture((_, _) => Task.FromResult(RecordRevisionResponse.Create(payload)));
         var request = TransferRequest(TransferWriteOperation.Create);
         await Assert.ThrowsAsync<TransferWriteUncertainException>(() => TransferWrite(f, request));
@@ -250,36 +250,12 @@ public sealed partial class TransfersClientTests
 
     [Theory]
     [InlineData(TransferWriteOperation.Update)] [InlineData(TransferWriteOperation.Delete)]
-    public async Task TransferWriteRevisionConflictKeepsStrictDetailWithoutChangingRequest(TransferWriteOperation operation)
+    public async Task TransferWriteRevisionConflictDoesNotChangeTheRequest(TransferWriteOperation operation)
     {
-        var latest = Detail() with { Revision = Guid.NewGuid(), Memo = "" };
-        using var f = new TransferWriteFixture((_, _) => Task.FromResult(RecordRevisionResponse.Create(TransferConflict(latest))));
+        using var f = new TransferWriteFixture((_, _) => Task.FromResult(RecordRevisionResponse.Create(RecordRevisionResponse.Body())));
         var request = TransferRequest(operation); var error = await Assert.ThrowsAsync<TransferRequestException>(() => TransferWrite(f, request));
         Assert.Equal(HttpStatusCode.Conflict, error.StatusCode); Assert.Equal("revision_conflict", error.Code); Assert.Null(error.Field);
-        Assert.Equal(latest with { Memo = null }, error.LatestTransfer); Assert.Equal(DateTimeKind.Unspecified, error.LatestTransfer!.TransactionAt.Kind);
         Assert.Equal(Revision, request.Revision); Assert.DoesNotContain("SQL", error.Message); Assert.Single(f.Requests);
-    }
-
-    [Theory]
-    [InlineData("missing-latest")] [InlineData("null-latest")] [InlineData("other-id")] [InlineData("missing-memo")] [InlineData("bad-revision")]
-    [InlineData("bad-time")] [InlineData("bad-amount")] [InlineData("null-name")] [InlineData("unknown-code")] [InlineData("wrong-field-type")]
-    [InlineData("empty-guid")] [InlineData("same-payments")] [InlineData("memo-newline")] [InlineData("name-blank")] [InlineData("request-latest")]
-    public async Task TransferWriteRejectsMalformedConflictInsteadOfAdoptingLatest(string invalid)
-    {
-        var payload = TransferConflict(Detail()); var latest = payload["latest"]!;
-        switch (invalid) {
-            case "missing-latest": payload.Remove("latest"); break; case "null-latest": payload["latest"] = null; break;
-            case "other-id": latest["transferId"] = Guid.NewGuid().ToString("D"); break; case "missing-memo": latest.AsObject().Remove("memo"); break;
-            case "bad-revision": latest["revision"] = Revision.ToString("N"); break; case "bad-time": latest["transactionAt"] = "2026-11-10T23:59:59Z"; break;
-            case "bad-amount": latest["amount"] = "123"; break; case "null-name": latest["name"] = null; break;
-            case "unknown-code": payload["type"] = "about:blank"; break; case "wrong-field-type": payload["field"] = 1; break;
-            case "empty-guid": latest["fromPaymentMethodId"] = Guid.Empty.ToString("D"); break; case "same-payments": latest["toPaymentMethodId"] = From.ToString("D"); break;
-            case "memo-newline": latest["memo"] = "a\nb"; break; case "name-blank": latest["name"] = "\u3000"; break;
-            default: payload["type"] = RecordRevisionResponse.Type.Replace("#revision_conflict", "#request_conflict"); break;
-        }
-        using var f = new TransferWriteFixture((_, _) => Task.FromResult(RecordRevisionResponse.Create(payload)));
-        var error = await Assert.ThrowsAsync<TransferWriteUncertainException>(() => f.Api.UpdateTransferAsync(Ledger, TransferRequest(TransferWriteOperation.Update)));
-        Assert.Equal(TransferWriteFailureKind.InvalidResponse, error.Kind); Assert.Single(f.Requests);
     }
 
     [Theory]
@@ -289,7 +265,7 @@ public sealed partial class TransfersClientTests
         using var f = new TransferWriteFixture((_, _) => Task.FromResult(RequestConflictResponse.Create()));
         var request = TransferRequest(operation); var error = await Assert.ThrowsAsync<TransferRequestException>(() => TransferWrite(f, request));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, error.StatusCode);
-        Assert.Equal("request_conflict", error.Code); Assert.Null(error.LatestTransfer); Assert.DoesNotContain("SQL", error.Message);
+        Assert.Equal("request_conflict", error.Code); Assert.DoesNotContain("SQL", error.Message);
         Assert.Equal(Revision, operation == TransferWriteOperation.Create ? Revision : request.Revision); Assert.Single(f.Requests);
     }
 
@@ -374,7 +350,7 @@ public sealed partial class TransfersClientTests
     {
         using var f = new TransferWriteFixture((_, _) => Task.FromResult(status == 403 ? ForbiddenProblemResponse.Create() : status == 400 ? InputProblemResponse.Create("amount") : status == 503 ? StoreProblemResponse.Create() : status == 404 ? LedgerClientTests.IndividualFailure(HttpStatusCode.NotFound) : Json(new { code, message = "非公開SQL", field = "amount", latest = "非公開", permissions = new { currentRole = "Viewer", myPersonId = Owner } }, (HttpStatusCode)status)));
         var error = await Assert.ThrowsAsync<TransferRequestException>(() => f.Api.UpdateTransferAsync(Ledger, TransferRequest(TransferWriteOperation.Update)));
-        Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal(status is 503 or 404 or 403 ? null : "amount", error.Field); Assert.Null(error.LatestTransfer); Assert.DoesNotContain("SQL", error.Message);
+        Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Equal(status is 503 or 404 or 403 ? null : "amount", error.Field); Assert.DoesNotContain("SQL", error.Message);
         Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
     }
 
@@ -399,8 +375,8 @@ public sealed partial class TransfersClientTests
     [InlineData(65537, false)] [InlineData(65537, true)]
     public async Task RevisionProblemStillUsesTransferErrorLimit(int length, bool chunked)
     {
-        var payload = TransferConflict(Detail());
-        payload["latest"]!["future"] = new JsonArray("𠮷", 1);
+        var payload = RecordRevisionResponse.Body();
+        payload["future"] = new JsonArray("𠮷", 1);
         var text = payload.ToJsonString();
         var bytes = Encoding.UTF8.GetBytes(new string(' ', length - Encoding.UTF8.GetByteCount(text)) + text);
         using var f = new TransferWriteFixture((_, _) => Task.FromResult(RecordRevisionResponse.WithContent(chunked
@@ -409,7 +385,7 @@ public sealed partial class TransfersClientTests
         if (length == 65536)
         {
             var conflict = await Assert.ThrowsAsync<TransferRequestException>(() => TransferWrite(f, request));
-            Assert.Equal(Transfer, conflict.LatestTransfer!.TransferId);
+            Assert.Equal("revision_conflict", conflict.Code);
         }
         else
             await Assert.ThrowsAsync<TransferWriteUncertainException>(() => TransferWrite(f, request));
@@ -419,7 +395,7 @@ public sealed partial class TransfersClientTests
     [Fact]
     public async Task TransferWritePostCannotExposeRevisionConflictAndMalformedJsonIsUncertain()
     {
-        foreach (var text in new[] { TransferConflict(Detail()).ToJsonString(), "{", "[]", "null", "{\"code\":\"request_conflict\",\"code\":\"request_conflict\",\"latest\":null}" })
+        foreach (var text in new[] { RecordRevisionResponse.Body().ToJsonString(), "{", "[]", "null", "{\"code\":\"request_conflict\",\"code\":\"request_conflict\",\"latest\":null}" })
         {
             using var f = new TransferWriteFixture((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Conflict) { Content = new StringContent(text) }));
             Assert.Equal(TransferWriteFailureKind.InvalidResponse, (await Assert.ThrowsAsync<TransferWriteUncertainException>(() => f.Api.CreateTransferAsync(Ledger, TransferRequest(TransferWriteOperation.Create)))).Kind);
@@ -487,5 +463,4 @@ public sealed partial class TransfersClientTests
         Assert.Equal(f.Requests[0], f.Requests[1]);
     }
 
-    private static JsonObject TransferConflict(TransferInfo? latest) => RecordRevisionResponse.Body(JsonSerializer.SerializeToNode(latest, Web));
 }

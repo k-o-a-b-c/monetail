@@ -352,7 +352,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
                     EditorError = ManagementContext.PermissionCheckFailure;
                     return;
                 }
-                if (error.Latest is not null)
+                if (error.Code == "revision_conflict")
                 {
                     if (IsCurrentEditorAccess(api, version, token, edit))
                     {

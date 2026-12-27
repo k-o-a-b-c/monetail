@@ -38,13 +38,6 @@ public sealed partial class LedgerManagementService
         return new(await rows.ToArrayAsync(token));
     }
 
-    private async Task<LedgerApiFault> MemberConflictAsync(LedgerMember member, CancellationToken token)
-    {
-        var name = await context.Users.AsNoTracking().Where(account => account.Id == member.AuthUserId)
-            .Select(account => account.DisplayName).SingleAsync(token);
-        return Conflict(MemberInfo.Create(member.AuthUserId, name, member.Role, member.PersonId, member.Revision));
-    }
-
     public Task<object> UpdateMemberAsync(Guid id, Guid accountId, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ =>
         {
@@ -64,7 +57,7 @@ public sealed partial class LedgerManagementService
                 ? null : input.Uuid("personId");
 
             var member = await context.Set<LedgerMember>().SingleOrDefaultAsync(row => row.LedgerId == id && row.AuthUserId == authUserId, token) ?? throw Missing();
-            if (member.Revision != revision) throw await MemberConflictAsync(member, token);
+            if (member.Revision != revision) throw Conflict();
             var role = requestedRole ?? member.Role;
             if (authUserId == actor.AuthUserId && role != member.Role)
                 throw new LedgerApiFault(403, "self_role_change", "自分の役割は変更できません。別の管理者に依頼してください。");
@@ -92,7 +85,7 @@ public sealed partial class LedgerManagementService
                 throw new LedgerApiFault(403, "self_exclusion", "自分を除外できません。別の管理者に依頼してください。");
             var revision = input.RequireRevision();
             var member = await context.Set<LedgerMember>().SingleOrDefaultAsync(row => row.LedgerId == id && row.AuthUserId == authUserId, token) ?? throw Missing();
-            if (member.Revision != revision) throw await MemberConflictAsync(member, token);
+            if (member.Revision != revision) throw Conflict();
             context.Remove(member);
             await ledgers.AdvanceOrderAsync(authUserId, token);
             await context.SaveChangesAsync(token);

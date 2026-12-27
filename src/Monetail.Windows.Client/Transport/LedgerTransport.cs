@@ -18,11 +18,8 @@ public sealed class LedgerRequestException(HttpStatusCode statusCode, string? fi
     public string? Field { get; } = field;
 }
 
-/// <summary>本人の家計簿順序版が古い場合の最新全件を表す。</summary>
-public sealed class LedgerOrderConflictException(LedgerList latest) : DefiniteApiResponseException("家計簿の並び順が更新されています。")
-{
-    public LedgerList Latest { get; } = latest;
-}
+/// <summary>家計簿編集の行版または本人の順序版の競合。</summary>
+public sealed class LedgerRevisionConflictException() : DefiniteApiResponseException("家計簿が更新されています。");
 
 public sealed partial class MonetailApiClient
 {
@@ -70,11 +67,6 @@ public sealed partial class MonetailApiClient
                 return operation(access, ct);
             }, token);
         }
-        catch (LedgerOrderConflictException conflict)
-        {
-            Masters.ApplyMembershipList(read, opened, conflict.Latest, token);
-            throw;
-        }
         catch (LedgerRequestException error) when (renameTarget is Guid target &&
             error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
         {
@@ -84,7 +76,7 @@ public sealed partial class MonetailApiClient
             Masters.CheckMembershipRead(read, opened, token);
             throw;
         }
-        catch (LedgerRenameConflictException)
+        catch (LedgerRevisionConflictException)
         {
             Masters.CheckMembershipRead(read, opened, token);
             throw;
@@ -106,11 +98,7 @@ public sealed partial class MonetailApiClient
             body.Headers.ContentType = new("application/json") { CharSet = "utf-8" };
             var bytes = await SendResponseAsync(HttpMethod.Put, "ledgers/order", access, ct, ReadBusinessResponseAsync, body,
                 successStatus: HttpStatusCode.OK, validateSuccess: response => RequireJsonContent(response.Content),
-                readFailure: (response, cancellation) => ReadLedgerFailureAsync(response, HttpMethod.Put, cancellation, latest =>
-                {
-                    var list = ReadLedgerList(latest);
-                    return list.OrderRevision != revision ? new LedgerOrderConflictException(list) : new ApiConnectionException();
-                }),
+                readFailure: (response, cancellation) => ReadLedgerFailureAsync(response, HttpMethod.Put, cancellation),
                 acceptsZstd: true);
             var result = ReadLedgerList(bytes);
             if (!ids.SequenceEqual(result.Ledgers.Select(row => row.LedgerId)))
@@ -119,13 +107,15 @@ public sealed partial class MonetailApiClient
         }, token);
     }
 
-    private static async Task<Exception> ReadLedgerFailureAsync(HttpResponseMessage response, HttpMethod method, CancellationToken token,
-        Func<JsonElement, Exception>? revisionConflict = null)
+    private static async Task<Exception> ReadLedgerFailureAsync(HttpResponseMessage response, HttpMethod method, CancellationToken token)
     {
         var bytes = await ReadBusinessResponseAsync(response.Content, token);
         var status = response.StatusCode;
         var problem = ReadBusinessProblem(status, bytes, response.Content.Headers, method, acceptsNotFound: method != HttpMethod.Put,
-            acceptsForbidden: method == HttpMethod.Patch, strictLedger: true, revisionConflict: revisionConflict);
+            acceptsForbidden: method == HttpMethod.Patch, strictLedger: true,
+            acceptsRevisionConflict: method == HttpMethod.Patch || method == HttpMethod.Put);
+        if (problem?.Code == "revision_conflict")
+            return new LedgerRevisionConflictException();
         if (problem?.Code is "invalid_input" or "store_unavailable" or "forbidden" or "not_found" ||
             problem is null && status is HttpStatusCode.Forbidden or HttpStatusCode.RequestEntityTooLarge or
                 HttpStatusCode.UnsupportedMediaType or HttpStatusCode.TooManyRequests)

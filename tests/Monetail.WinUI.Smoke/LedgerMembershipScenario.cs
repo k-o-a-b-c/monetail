@@ -11,7 +11,7 @@ namespace Monetail.WinUI.Smoke;
 
 public partial class App
 {
-    // 取得、他家計簿の改名、順序保存の成功・競合をそれぞれ実際の管理入口から実行する。
+    // 取得、他家計簿の改名、順序保存の成功・競合後の明示再読込をそれぞれ実際の管理入口から実行する。
     private async Task CheckMembershipListReconcilesActiveLedgerAsync()
     {
         foreach (var (source, removed) in new[]
@@ -23,6 +23,7 @@ public partial class App
             using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true, ChoiceCount = 2 };
             fixture.AllowOtherRename();
             var server = new ParticipantsServer(fixture.AccountId);
+            var originalPersonId = server.OwnPersonId;
             fixture.PeopleHandler = server.PeopleAsync;
             fixture.ParticipantsHandler = server.HandleAsync;
             fixture.LedgerPermissions = row => row with { Role = server.Deny ? LedgerRole.Viewer : LedgerRole.Admin, MyPersonId = server.OwnPersonId };
@@ -39,7 +40,7 @@ public partial class App
             await Wait(() => ManagementFeature(root) is ParticipantsPage participants &&
                 participants.FindName("ParticipantsList") is ListView { Items.Count: 2 } && Equals(TransferRuntime("busy"), false));
             Check(model.Participants.Info is not null && context.Permissions is { CurrentRole: LedgerRole.Admin } permission &&
-                permission.MyPersonId == server.OwnPersonId && context.Api.CachedPeople(ledgerId) is not null,
+                permission.MyPersonId == originalPersonId && context.Api.CachedPeople(ledgerId) is not null,
                 source + "の検証前に管理者の参加者データ、本人対応、人物キャッシュを取得する");
             navigation.SelectedItem = Find<NavigationViewItem>(root, "LedgersNavigation");
             await Wait(() => settings.LedgerChoices?.Ledgers.Count == 2 && Equals(TransferRuntime("busy"), false));
@@ -117,8 +118,28 @@ public partial class App
             }
 
             await Wait(() => Equals(TransferRuntime("busy"), false) && TransferRuntime("renameDialog") is null);
-            var path = source switch { "GET" => "/ledgers", "PATCH" => $"/ledgers/{other.LedgerId:D}", _ => "/ledgers/order" };
-            Check(fixture.Requests.Skip(before).SequenceEqual(new[] { path }),
+            string[] expectedRequests = source switch
+            {
+                "GET" => ["/ledgers"],
+                "PATCH" => [$"/ledgers/{other.LedgerId:D}"],
+                "409" => ["/ledgers/order", "/ledgers"],
+                _ => ["/ledgers/order"]
+            };
+            if (source == "409")
+            {
+                Check(choices.Order is { IsConflicted: true, HasOrderChanges: true } &&
+                    !Find<Button>(order!, "SaveLedgerOrder").IsEnabled && order!.Model.Selected is not null &&
+                    fixture.Requests.Skip(before).SequenceEqual(new[] { "/ledgers/order" }),
+                    "競合だけでは旧順序・選択を保持し、再取得や保存を行わない");
+                // 参加者画面の一覧は離脱時に破棄される。残る管理入口と権限・人物キャッシュを確認する。
+                Check(context.Permissions is { CurrentRole: LedgerRole.Admin } retained && retained.MyPersonId == originalPersonId &&
+                    model.ParticipantsVisible && context.Api.CachedPeople(ledgerId) is not null,
+                    "競合だけでは取得済みの権限・本人対応・人物キャッシュを変えない");
+                await InvokeAsync(() => Find<Button>(order!, "ReloadLedgerOrder"));
+                await Wait(() => Equals(TransferRuntime("busy"), false) &&
+                    (removed ? Visible(root, "LedgerChoicePage") : !order!.Model.IsConflicted));
+            }
+            Check(fixture.Requests.Skip(before).SequenceEqual(expectedRequests),
                 source + "の最新一覧は追加GET・開くPOSTなしで反映する");
 
             if (removed)
@@ -129,7 +150,7 @@ public partial class App
                 var remaining = Find<LedgerChoiceView>(root, "LedgerChoicePage");
                 Check(remaining.Order is null && remaining.Ledgers.Select(row => row.LedgerId).SequenceEqual(new[] { other.LedgerId }) &&
                     Find<ListView>(remaining, "LedgerChoices").SelectedIndex == -1 &&
-                    TransferRuntime("currentLedger") is null && fixture.Requests.Skip(before).SequenceEqual(new[] { path }),
+                    TransferRuntime("currentLedger") is null && fixture.Requests.Skip(before).SequenceEqual(expectedRequests),
                     source + "の参加解除では残った家計簿だけを未選択で表示し再取得・再オープンしない");
             }
             else
@@ -142,8 +163,9 @@ public partial class App
                     context.LedgerId == ledgerId && !context.IsDisposed,
                     source + "の降格だけでは同じ家計簿の表示を維持する");
                 if (source == "409")
-                    Check(choices.Order is { IsConflicted: true, HasOrderChanges: true } && !Find<Button>(order!, "SaveLedgerOrder").IsEnabled,
-                        "正規409の現在権限は直ちに反映するが、順序編集中は元の順・版で停止する");
+                    Check(choices.Order is { IsConflicted: false, HasOrderChanges: false, Selected: null } &&
+                        Find<Button>(order!, "SaveLedgerOrder").IsEnabled,
+                        "明示したGETの成功後にだけ、検証済みの順序版で並び順の編集を再開する");
             }
         }
     }

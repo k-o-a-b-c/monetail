@@ -6,7 +6,7 @@
 
 ### 共通応答責務
 
-**応答責務は段階移行中。** 操作者の`role`・`myPersonId`を[家計簿API](../features/ledgers.md)に集約し、人物・科目・支払方法の成功応答・版競合の`latest`から`currentRole`・`myPersonId`を除く。家計簿・人物・科目・支払方法・共通税区分／税率履歴・参加者・招待／参加受諾・レシート・レシート履歴・振替・振替履歴・残高・推算残高・支払メモAPIの業務エラー本文は[Problem Details](../common/errors.md#業務エラー本文)とし、操作者の`permissions`を返さない。Clientは人物・科目・支払方法・参加者・招待管理・レシート・振替・残高・支払メモ書込APIの403/404検知時に家計簿APIで状態を再取得する。共通税区分・税率履歴APIは有効な認証を要求する独立した共通マスタAPIとし、家計簿参加確認を行わない。その他のHTTP成功コード、業務制約、サーバー側の認可、再送・更新版・保存の原子性は維持する。実装とAPIテスト・Windows Clientの切替が完了するまでは、新しいJSON契約と現行実装を混同しない。
+**応答責務は段階移行中。** 操作者の`role`・`myPersonId`を[家計簿API](../features/ledgers.md)に集約し、人物・科目・支払方法の成功応答から`currentRole`・`myPersonId`を除く。家計簿・人物・科目・支払方法・共通税区分／税率履歴・参加者・招待／参加受諾・レシート・レシート履歴・振替・振替履歴・残高・推算残高・支払メモAPIの業務エラー本文は[Problem Details](../common/errors.md#業務エラー本文)とし、操作者の`permissions`を返さない。Clientは人物・科目・支払方法・参加者・招待管理・レシート・振替・残高・支払メモ書込APIの403/404検知時に家計簿APIで状態を再取得する。共通税区分・税率履歴APIは有効な認証を要求する独立した共通マスタAPIとし、家計簿参加確認を行わない。その他のHTTP成功コード、業務制約、サーバー側の認可、再送・更新版・保存の原子性は維持する。実装とAPIテスト・Windows Clientの切替が完了するまでは、新しいJSON契約と現行実装を混同しない。
 
 ### クエリ名・値の個数の検証（DEC-372・441・471）
 
@@ -48,7 +48,7 @@ Windowsは共通の業務応答読取で固定URI・HTTP状態・メディアタ
 
 ### UUID通信形式（DEC-438・一部未対応）
 
-正本は[UUID](../common/validation.md#uuid)。家計簿・参加者・招待・人物／科目／支払方法の管理APIは、成功応答と版競合の `latest` に含むUUIDを小文字D形式で返す。家計簿作成の `Location` とWindowsの対象パス・本文・クエリも同形式とする。Webの招待復帰では以前の表記で保存された本人・家計簿も値で照合し、参加確認のGETには小文字D形式を使用する。
+正本は[UUID](../common/validation.md#uuid)。家計簿・参加者・招待・人物／科目／支払方法の管理APIは、成功応答に含むUUIDを小文字D形式で返す。家計簿作成の `Location` とWindowsの対象パス・本文・クエリも同形式とする。Webの招待復帰では以前の表記で保存された本人・家計簿も値で照合し、参加確認のGETには小文字D形式を使用する。
 
 対象のJSON本文のUUIDとUUID配列要素にはSystem.Text.Jsonの標準Guid解析を使い、文字列以外・形式不正・空UUIDは項目別400とする。参加者を含む管理パスは標準ルート制約を使用し、クエリのUUIDは従来どおり標準Guid解析と非ゼロ検証を用いる。DBの保存形式、再送の同一性に用いる内部表記・既存の成功記録は変更しない。[認証ID](auth.md)・[参加者の本人照合](ledger-management.md#参加者apiの未対応差分)は各台帳を参照する。
 
@@ -80,9 +80,9 @@ Windowsは共通の業務応答読取で固定URI・HTTP状態・メディアタ
 
 ### Problem Details（DEC-444）
 
-レシート・振替のPUT／DELETEで返す409 `revision_conflict` は標準のProblem Detailsへ移行済み。APIは当該操作の認可後に対象の詳細と同じ `latest` のみを拡張として返す。Windowsは対象ID・版・必須項目を検証し、未知拡張を無視する。
+版競合は409 `revision_conflict` の標準Problem Detailsで通知する。実装済みの全操作（家計簿の並び順PUTを含む）は共通仕様どおり `latest` を返さない。Windowsは書込の操作・HTTP状態・問題種別・既知の項目構成を照合し、`latest` があればnullでも正常な競合にしない。競合直後のGETは行わず、[明示再読込](../../winui/common/errors.md#更新競合と認証復帰)で通常のGETを使う。旧形式を並行受理しないため、API・Windows Clientは組にして更新する。残高・支払メモの版競合は正本のみで、書込の画面接続は後続。
 
-人物・科目・支払方法の個別PATCH／DELETEでも同じ409を使い、認可済みの対象行だけを `latest` に返す。Windowsは対象ID（支払方法は所有者IDも）を照合し、明示採用前の編集内容・版を変更しない。3マスタの順序PUTも同じ標準409に統一。人物・科目は最新の全行と順序版だけ、支払方法は対象所有者IDとその全行・順序版だけを返す。Windowsは行版と順序版の形を区別し、3マスタの旧409は受け付けない。参加者PATCH／DELETEの版競合は対象参加者の5項目のみ、PATCHの人物対応重複は `field=personId` の標準409に移行した。参加者の本人役割変更・本人除外の403も標準形式。Windowsはこれらの自己操作を送らず、別の要求への誤着や旧形式を確定拒否として採用しない。3マスタの成功・競合応答は[表示順値を含まない行形式](masters.md#マスタapiの配列順と表示順値の責務)に対応。家計簿の版競合、支払方法の `hasValuation` 追加は別工程。
+参加者PATCHの人物対応重複は `field=personId` の標準409。自己操作の403や他の業務エラー、成功応答、版照合・認可の順序は変えない。
 
 家計簿招待の状態409（`invitation_used`・`invitation_revoked`・`invitation_expired`）は標準Problem Detailsに移行した。実装済みの発行再送・受領preview／acceptに限定し、状態や認可情報の拡張は返さない。受領画面の結果不明を解決する家計簿個別GETの未参加・不存在も同一の標準404 `not_found`。Web・Windowsとも、個別GETの404はHTTP状態だけで現在の未参加を確定しない。Windowsは正本の問題種別・本文・メディアタイプを検証した場合だけ参加解除を確定し、不正応答で取得済みキャッシュを未参加として破棄しない。招待トークン不在の404 `invitation_invalid` はpreview／acceptだけの標準Problem Details。Windowsには受領操作がなく、この応答の誤着を参加解除や発行の確定拒否とみなさない。家計簿を指定して開くPOSTの未参加・不存在と、作成済みの同じ要求を現在未参加の状態で再送した場合も、個別GETと同じ標準404 `not_found` を返す。Windowsは指定して開く操作・作成の明示再送を区別し、初回作成への404や異常な再送応答を理由に元の要求を破棄しない。
 
@@ -94,7 +94,7 @@ Windowsは共通の業務応答読取で固定URI・HTTP状態・メディアタ
 
 実装済みの業務APIは[共通エラー本文](../common/errors.md#業務エラー本文)に従い、一時的なSQLiteロックだけを503 `store_unavailable`、その他の保存先・内部障害を500 `about:blank` の標準 `Results.Problem` で返す。家計簿の一覧・個別・開く・作成も管理・記録と同じフィルターを使う。Windowsは業務503の固定URI・必須項目・形式を検証し、従来の独自JSONや別形式の503を書込の確定拒否にしない。500は本文形式を問わず書込の結果不明または取得失敗。受付時の認証障害・HTTP境界・その他の業務エラーはこの分類の対象外。
 
-正本は[業務エラー](../common/errors.md#業務エラー本文)・[認証共通](../auth/security.md#検証順序とエラー応答)。`LedgerApiSupport.cs` の業務例外、障害応答、認証独自JSON、Client／Webのエラー解析をRFC 9457へ整合させる。ASP.NET Coreの `Results.Problem`／`IProblemDetailsService` 等を優先し、`type` のURI、HTTP状態とstatusの一致、title/detail、DEC-450・464の入力エラー用errors、業務の他の問題種別で必要なfield、競合時必須latest（個別契約のnull含む）、未知拡張の無視、異常応答、圧縮・401認証ヘッダー・HTTP境界の本文なし応答を検証する。呼出側は[共通の応答検証](../common/validation.md#clientの応答検証)と認証・業務の各契約を使用し、新たな独自検証を追加しない。認証はHTTP状態による分岐と安全な説明を維持し、OAuthには適用しない。DEC-464：認証・全体アカウント管理の項目別入力エラーも標準 `HttpValidationProblemDetails`／`Results.ValidationProblem` 等に統一し、旧契約の `field` を `errors` に置き換える。`type=about:blank`、必須4項目、項目を安全に特定できない場合のerrors省略、HTTP状態・本文なし拒否・WWW-Authenticateを維持する。成功応答はDEC-467を含む個別契約に従う。アカウント列挙、パスキー／招待検証結果などの詳細を開示しない。Web・Client・テストで旧message依存、detail表示、項目単位の説明、複数エラー、未知拡張、標準の既定typeやtitleとの整合、入力保持、OAuth非変更を検証する。個別の成功応答契約・認可・再送・競合解消・データ整合性を維持する。全経路の実装照合・実行検証は未実施。
+正本は[業務エラー](../common/errors.md#業務エラー本文)・[認証共通](../auth/security.md#検証順序とエラー応答)。`LedgerApiSupport.cs` の業務例外、障害応答、認証独自JSON、Client／Webのエラー解析をRFC 9457へ整合させる。ASP.NET Coreの `Results.Problem`／`IProblemDetailsService` 等を優先し、`type` のURI、HTTP状態とstatusの一致、title/detail、DEC-450・464の入力エラー用errors、業務の他の問題種別で必要なfield、版競合でのlatest省略、未知拡張の無視、異常応答、圧縮・401認証ヘッダー・HTTP境界の本文なし応答を検証する。呼出側は[共通の応答検証](../common/validation.md#clientの応答検証)と認証・業務の各契約を使用し、新たな独自検証を追加しない。認証はHTTP状態による分岐と安全な説明を維持し、OAuthには適用しない。DEC-464：認証・全体アカウント管理の項目別入力エラーも標準 `HttpValidationProblemDetails`／`Results.ValidationProblem` 等に統一し、旧契約の `field` を `errors` に置き換える。`type=about:blank`、必須4項目、項目を安全に特定できない場合のerrors省略、HTTP状態・本文なし拒否・WWW-Authenticateを維持する。成功応答はDEC-467を含む個別契約に従う。アカウント列挙、パスキー／招待検証結果などの詳細を開示しない。Web・Client・テストで旧message依存、detail表示、項目単位の説明、複数エラー、未知拡張、標準の既定typeやtitleとの整合、入力保持、OAuth非変更を検証する。個別の成功応答契約・認可・再送・競合解消・データ整合性を維持する。全経路の実装照合・実行検証は未実施。
 
 ### JSON列挙値（DEC-443）
 
@@ -124,7 +124,7 @@ Windowsは共通の業務応答読取で固定URI・HTTP状態・メディアタ
 
 ### 更新版の方式の見直し（既存契約維持）
 
-[RFC 9110 §§8.8.3、13.1.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.1)のETag・If-Matchと比較し、行ごとの更新版・独立した順序版・一括更新の全対象版照合・圧縮形式からの独立性を優先して、[更新版](../common/concurrency.md#更新版)の既存契約を維持する。If-Matchの複数タグは代替条件であり、複数行の全版一致とは異なる。ETag／If-Matchへの置換や併用は行わない。UUID v4のrevision／orderRevision、JSON・クエリによる指定、409 revision_conflictとlatest、認可・再送・版の原子的照合・無変更時の版保持を維持し、必要なDBトランザクションと版照合処理を共通化できる範囲で簡素化する。全経路の実装照合・実行検証は未実施。
+[RFC 9110 §§8.8.3、13.1.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.1)のETag・If-Matchと比較し、行ごとの更新版・独立した順序版・一括更新の全対象版照合・圧縮形式からの独立性を優先して、[更新版](../common/concurrency.md#更新版)の既存契約を維持する。If-Matchの複数タグは代替条件であり、複数行の全版一致とは異なる。ETag／If-Matchへの置換や併用は行わない。UUID v4のrevision／orderRevision、JSON・クエリによる指定、409 revision_conflict、認可・再送・版の原子的照合・無変更時の版保持を維持し、必要なDBトランザクションと版照合処理を共通化できる範囲で簡素化する。全経路の実装照合・実行検証は未実施。
 
 ### PATCH形式の見直し（既存契約維持）
 

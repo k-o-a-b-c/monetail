@@ -107,9 +107,9 @@ public sealed partial class TransferEditorViewModel
         {
             ClearPendingWrite();
             if (request.Operation is TransferWriteOperation.Update or TransferWriteOperation.Delete &&
-                error.Code == "revision_conflict" && error.LatestTransfer is { } latest)
+                error.Code == "revision_conflict")
             {
-                Editor.RegisterConflict(latest);
+                Editor.RegisterConflict();
                 ShowConflictNotice(wasUnknown);
                 return default;
             }

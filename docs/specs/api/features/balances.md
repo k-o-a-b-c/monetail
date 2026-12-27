@@ -126,8 +126,6 @@ PATCHは204 No Content、本文なし。成功済み同一要求の再送も同�
 
 本文形式・エラー箇所・HTTP境界での拒否は[共通エラー応答](../common/errors.md#業務エラー本文)に従う。
 
-版競合時の `latest`：更新版競合時の最新残高レコード（第5節と同じ7項目）。
-
 GETは共有参照枠、PATCHは共有書込枠を使用する。
 
 ### HTTP状態・エラーコード
@@ -153,6 +151,8 @@ GETは共有参照枠、PATCHは共有書込枠を使用する。
 | 409 | `duplicate_balance` | 追加・更新時点で日付と支払方法が重複 | `balances[i]` |
 | 422 | `request_conflict` | 要求IDの不一致再使用 | 省略 |
 | 503 | `store_unavailable` | [一時的な保存先競合](../common/errors.md#業務エラー本文) | （キーなし） |
+
+版競合は該当要素を `field` で示し、`latest` を返さない。
 
 内部例外・DBの詳細を応答に公開しない。登録・更新時の支払方法・所有人物の有効期間不整合は400 `invalid_input`（`errors` のキーは `balances[i].paymentMethodId`）、評価額の登録不可は400 `invalid_input`（`errors` のキーは `balances[i].valuationAmount`）とする。
 

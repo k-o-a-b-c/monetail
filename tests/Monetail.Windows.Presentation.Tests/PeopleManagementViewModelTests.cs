@@ -90,7 +90,7 @@ public sealed class PeopleManagementViewModelTests
         {
             calls++;
             if (request.Method != HttpMethod.Get)
-                return ManagementTestContext.RevisionProblem(latest with { Name = "競合本文" });
+                return ManagementTestContext.RevisionProblem();
             return calls == 2 ? new(HttpStatusCode.BadGateway) : Json(People with { People = [latest, Other] });
         });
         var model = fixture.Model;

@@ -15,8 +15,7 @@ internal static class RecordRevisionAssertions
         Assert.Equal(409, problem["status"]!.GetValue<int>());
         Assert.False(string.IsNullOrEmpty(problem["title"]!.GetValue<string>()));
         Assert.False(string.IsNullOrEmpty(problem["detail"]!.GetValue<string>()));
-        Assert.IsType<JsonObject>(problem["latest"]);
-        foreach (var field in new[] { "code", "message", "field", "errors", "permissions" })
+        foreach (var field in new[] { "code", "message", "field", "errors", "permissions", "latest" })
             Assert.False(problem.ContainsKey(field), field);
     }
 }

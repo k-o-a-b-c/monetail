@@ -26,7 +26,7 @@ public sealed class MasterRevisionReloadTests
         {
             if (request.Method == HttpMethod.Get) return Json(after);
             deleteQueries.Add(request.RequestUri!.Query);
-            return ++writes == 1 ? RevisionProblem(fresh with { Name = "競合本文" }) : Json(before with { Categories = [other] });
+            return ++writes == 1 ? RevisionProblem() : Json(before with { Categories = [other] });
         });
         using var vm = new CategoriesManagementViewModel(fixture.Context);
         vm.Apply(before);
@@ -70,7 +70,7 @@ public sealed class MasterRevisionReloadTests
         Action? duringRead = null;
         using var fixture = new ManagementTestContext(request =>
         {
-            if (request.Method != HttpMethod.Get) return RevisionProblem(fresh);
+            if (request.Method != HttpMethod.Get) return RevisionProblem();
             duringRead?.Invoke();
             return Json(leave ? old with { Categories = [fresh] } : old);
         });
@@ -103,7 +103,7 @@ public sealed class MasterRevisionReloadTests
         using var fixture = new ManagementTestContext(_ =>
         {
             changeEditor!();
-            return RevisionProblem(first with { Revision = Guid.NewGuid() });
+            return RevisionProblem();
         });
         using var vm = new CategoriesManagementViewModel(fixture.Context);
         vm.Apply(new([first, second], Guid.NewGuid(), LedgerRole.Admin));
@@ -138,7 +138,7 @@ public sealed class MasterRevisionReloadTests
             if (request.Method == HttpMethod.Get)
                 return ++reads == 1 || !retrySameRow ? StoreUnavailable() : Json(before with { Categories = [freshA, b] });
             return request.RequestUri!.AbsolutePath.EndsWith($"/{a.CategoryId:D}", StringComparison.Ordinal)
-                ? RevisionProblem(freshA) : Json(before with { Categories = [freshA, freshB] });
+                ? RevisionProblem() : Json(before with { Categories = [freshA, freshB] });
         });
         using var vm = new CategoriesManagementViewModel(fixture.Context);
         vm.Apply(before);
@@ -190,7 +190,7 @@ public sealed class MasterRevisionReloadTests
         var freshB = b with { Revision = Guid.NewGuid(), Name = "最新のB" };
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
             ? Json(old with { People = [freshA, freshB] })
-            : RevisionProblem(request.RequestUri!.AbsolutePath.EndsWith($"/{a.PersonId:D}", StringComparison.Ordinal) ? freshA : freshB));
+            : RevisionProblem());
         using var vm = new PeopleManagementViewModel(fixture.Context);
         vm.Apply(old);
         foreach (var person in old.People)
@@ -222,7 +222,7 @@ public sealed class MasterRevisionReloadTests
         var original = new CategoriesInfo([row], Guid.NewGuid(), LedgerRole.Admin);
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
             ? Json(original with { CurrentRole = LedgerRole.Viewer, Categories = [] })
-            : RevisionProblem(row with { Revision = Guid.NewGuid() }));
+            : RevisionProblem());
         using var vm = new CategoriesManagementViewModel(fixture.Context);
         vm.Apply(original);
         vm.Selected = vm.Rows[0];
@@ -252,11 +252,10 @@ public sealed class MasterRevisionReloadTests
         var version = Guid.NewGuid();
         var c = a with { PaymentMethodId = Guid.NewGuid(), OwnerPersonId = other, Name = "別人の現金" };
         var before = new PaymentMethodsInfo([a, b, c], [new(owner, version), new(other, version)], owner, LedgerRole.Admin);
-        var latest = new PaymentMethodOrderInfo(owner, Guid.NewGuid(), []);
         var newest = before with { PaymentMethods = [b, c], OwnerOrderRevisions = [new(owner, Guid.NewGuid()), new(other, version)] };
         var reads = 0;
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Put
-            ? RevisionProblem(latest) : request.RequestUri!.AbsolutePath.EndsWith("/people", StringComparison.Ordinal)
+            ? RevisionProblem() : request.RequestUri!.AbsolutePath.EndsWith("/people", StringComparison.Ordinal)
                 ? Json(people) : ++reads == 1 ? new(HttpStatusCode.BadGateway) : Json(newest), person: owner);
         using var vm = new PaymentMethodsManagementViewModel(fixture.Context);
         vm.Apply(before);

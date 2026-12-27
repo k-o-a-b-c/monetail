@@ -2,8 +2,6 @@ using Monetail.Domain.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Net;
 using System.Text;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
 using Xunit;
@@ -169,54 +167,28 @@ public sealed partial class ReceiptsClientTests
     }
 
     [Theory]
-    [InlineData(ReceiptWriteOperation.Update, false)] [InlineData(ReceiptWriteOperation.Update, true)]
-    [InlineData(ReceiptWriteOperation.Delete, false)] [InlineData(ReceiptWriteOperation.Delete, true)]
-    public async Task LargeConflictIsStreamedAndValidatedLikeDetailWithoutChangingInputs(ReceiptWriteOperation operation, bool chunked)
+    [InlineData(65536, false)] [InlineData(65536, true)]
+    [InlineData(65537, false)] [InlineData(65537, true)]
+    public async Task RevisionProblemUsesTheOrdinaryErrorLimit(int length, bool chunked)
     {
-        var latest = JsonSerializer.SerializeToNode(Detail())!.AsObject(); latest["memo"] = new string('あ', 70000);
-        var bytes = Encoding.UTF8.GetBytes(RecordRevisionResponse.Body(latest).ToJsonString()); Assert.True(bytes.Length > 65536);
-        using var f = new WriteFixture((_, _) => Task.FromResult(RecordRevisionResponse.WithContent(chunked ? new StreamContent(new ChunkStream(bytes)) : new ByteArrayContent(bytes))));
-        var input = Snapshot(); var request = WriteRequest(operation, input);
-        var error = await Assert.ThrowsAsync<ReceiptRequestException>(() => Write(f, request));
-        Assert.Equal("revision_conflict", error.Code); Assert.Equal(Receipt, error.LatestReceipt!.ReceiptId); Assert.Equal(70000, error.LatestReceipt.Memo!.Length);
-        Assert.Equal(12.50m, error.LatestReceipt.Groups[0].Details[0].DiscountRate); Assert.Null(error.LatestReceipt.Groups[0].Details[0].TaxRate); Assert.Equal(0m, error.LatestReceipt.Groups[0].Details[1].TaxRate);
-        Assert.Null(input.Memo); Assert.Null(input.Groups[0].GroupId); Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
-    }
-
-    [Theory]
-    [InlineData("missing-latest")] [InlineData("null-latest")] [InlineData("other-receipt")] [InlineData("missing-null-field")]
-    [InlineData("offset-time")] [InlineData("bad-guid")] [InlineData("numeric-decimal")] [InlineData("decimal-precision")]
-    [InlineData("duplicate-detail")] [InlineData("null-people")] [InlineData("null-known-property")] [InlineData("unknown-code")]
-    [InlineData("input-type")] [InlineData("problem-media")]
-    public async Task MalformedConflictCannotBecomeAdoptableLatest(string invalid)
-    {
-        var latest = JsonSerializer.SerializeToNode(Detail())!.AsObject(); var payload = RecordRevisionResponse.Body(latest);
-        var row = latest["groups"]![0]!["details"]![0]!;
-        switch (invalid)
+        var text = RecordRevisionResponse.Body().ToJsonString();
+        var bytes = Encoding.UTF8.GetBytes(new string(' ', length - Encoding.UTF8.GetByteCount(text)) + text);
+        using var f = new WriteFixture((_, _) => Task.FromResult(RecordRevisionResponse.WithContent(chunked
+            ? new StreamContent(new ChunkStream(bytes)) : new ByteArrayContent(bytes))));
+        var request = WriteRequest(ReceiptWriteOperation.Update);
+        if (length == 65536)
         {
-            case "missing-latest": payload.Remove("latest"); break;
-            case "null-latest": payload["latest"] = null; break;
-            case "other-receipt": latest["receiptId"] = Guid.NewGuid().ToString("D"); break;
-            case "missing-null-field": latest.Remove("shopLocation"); break;
-            case "offset-time": latest["transactionAt"] = "2026-11-10T23:59:59Z"; break;
-            case "bad-guid": latest["revision"] = Guid.NewGuid().ToString("N"); break;
-            case "numeric-decimal": row["discountRate"] = 12.5; break;
-            case "decimal-precision": row["discountRate"] = "0.123456789012345678901234567891"; break;
-            case "duplicate-detail": latest["groups"]![0]!["details"]![1]!["detailId"] = row["detailId"]!.DeepClone(); break;
-            case "null-people": row["personIds"] = null; break;
-            case "null-known-property": latest["shopName"] = null; break;
-            case "unknown-code": payload["type"] = "about:blank"; break;
-            case "input-type": payload["type"] = InputProblemResponse.Type; break;
+            var error = await Assert.ThrowsAsync<ReceiptRequestException>(() => Write(f, request));
+            Assert.Equal("revision_conflict", error.Code);
         }
-        using var f = new WriteFixture((_, _) =>
+        else
         {
-            var response = RecordRevisionResponse.Create(payload);
-            if (invalid == "problem-media")
-                response.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
-            return Task.FromResult(response);
-        });
-        var error = await Assert.ThrowsAsync<ReceiptWriteUncertainException>(() => Write(f, WriteRequest(ReceiptWriteOperation.Update)));
-        Assert.Equal(ReceiptWriteFailureKind.InvalidResponse, error.Kind); Assert.Single(f.Requests); Assert.DoesNotContain("latest", error.Message);
+            var error = await Assert.ThrowsAsync<ReceiptWriteUncertainException>(() => Write(f, request));
+            Assert.Equal(ReceiptWriteFailureKind.InvalidResponse, error.Kind);
+            var original = Assert.Single(f.Requests);
+            await Assert.ThrowsAsync<ReceiptWriteUncertainException>(() => Write(f, request));
+            Assert.Equal(original, f.Requests[1]);
+        }
     }
 
     [Theory]
@@ -230,7 +202,7 @@ public sealed partial class ReceiptsClientTests
         }, (HttpStatusCode)status)));
         var request = WriteRequest(ReceiptWriteOperation.Update);
         var error = await Assert.ThrowsAsync<ReceiptRequestException>(() => Write(f, request));
-        Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code); Assert.Null(error.LatestReceipt);
+        Assert.Equal((HttpStatusCode)status, error.StatusCode); Assert.Equal(code, error.Code);
         if (status != 409) Assert.Equal(status is 503 or 404 or 403 ? null : "groups[0].details[1].taxRate", error.Field);
         Assert.Single(f.Requests); Assert.NotNull(f.Store.Current); Assert.DoesNotContain("SQL", error.Message);
         var corrected = WriteRequest(ReceiptWriteOperation.Update); Assert.NotEqual(request.RequestId, corrected.RequestId);

@@ -113,17 +113,15 @@ public sealed class PaymentMethodsClientTests
 
     [Theory]
     [InlineData("patch")] [InlineData("delete")] [InlineData("order")]
-    public async Task RevisionConflictsHaveOperationSpecificTypedLatestAndNoAutomaticFetch(string operation)
+    public async Task RevisionConflictIsConfirmedWithoutFetchingOrApplyingAList(string operation)
     {
-        var order = new PaymentMethodOrderInfo(Owner, Guid.NewGuid(), [Expired, Row]);
-        using var f = new Fixture(_ => operation == "order"
-            ? RecordRevisionResponse.Row(order)
-            : RecordRevisionResponse.Row(Row));
+        using var f = new Fixture(_ => RecordRevisionResponse.Create());
         var error = await Assert.ThrowsAsync<PaymentMethodRequestException>(() => Act(f, operation));
         Assert.Equal("revision_conflict", error.Code);
-        if (operation == "order") { Assert.Equal(order.OrderRevision, error.LatestOrder!.OrderRevision); Assert.Equal(order.PaymentMethods, error.LatestOrder.PaymentMethods); }
-        else Assert.Equal(Row, error.LatestPaymentMethod);
-        Assert.Single(f.Paths); Assert.NotNull(f.Store.Current);
+        Assert.Equal(HttpStatusCode.Conflict, error.StatusCode);
+        Assert.Null(error.Field);
+        Assert.Single(f.Paths);
+        Assert.NotNull(f.Store.Current);
     }
 
     [Theory]
@@ -133,7 +131,7 @@ public sealed class PaymentMethodsClientTests
     {
         using var f = new Fixture(_ => code == "request_conflict" ? RequestConflictResponse.Create() : code is "duplicate_name" or "created_result_deleted" ? MasterConflictProblemResponse.Create(code) : Json(new { code, field = "name", message = "表示しないサーバー本文" }, HttpStatusCode.Conflict));
         var error = await Assert.ThrowsAsync<PaymentMethodRequestException>(() => f.Api.CreatePaymentMethodAsync(Ledger, Draft()));
-        Assert.Equal(code, error.Code); Assert.Equal(code is "request_conflict" or "created_result_deleted" ? null : "name", error.Field); Assert.Null(error.LatestPaymentMethod); Assert.Null(error.LatestOrder);
+        Assert.Equal(code, error.Code); Assert.Equal(code is "request_conflict" or "created_result_deleted" ? null : "name", error.Field);
         Assert.DoesNotContain("サーバー本文", error.Message); Assert.Single(f.Paths);
     }
 
@@ -240,28 +238,6 @@ public sealed class PaymentMethodsClientTests
         }
         using var f = new Fixture(_ => new(HttpStatusCode.OK) { Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json") });
         await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ListPaymentMethodsAsync(Ledger)); Assert.NotNull(f.Store.Current); Assert.Single(f.Paths);
-    }
-
-    [Theory]
-    [InlineData("missing")] [InlineData("wrongRow")] [InlineData("wrongOwner")] [InlineData("duplicateIds")]
-    [InlineData("badOrderRevision")] [InlineData("badOrderId")]
-    [InlineData("wrongRowOwner")] [InlineData("missingRows")] [InlineData("rowOwner")] [InlineData("emptyRevision")]
-    public async Task MalformedOrMisdirectedConflictsDoNotReplaceInput(string kind)
-    {
-        var order = kind is "wrongOwner" or "duplicateIds" or "badOrderRevision" or "badOrderId" or "wrongRowOwner" or "missingRows";
-        object? latest = kind switch {
-            "wrongRowOwner" => new PaymentMethodOrderInfo(Owner, Guid.NewGuid(), [Row with { OwnerPersonId = Other }]),
-            "missingRows" => new { ownerPersonId = Owner, orderRevision = Guid.NewGuid() },
-            "rowOwner" => Row with { OwnerPersonId = Other },
-            "emptyRevision" => Row with { Revision = Guid.Empty },
-            "wrongRow" => Row with { PaymentMethodId = Guid.NewGuid() },
-            "wrongOwner" => new PaymentMethodOrderInfo(Other, Guid.NewGuid(), [Row]),
-            "duplicateIds" => new PaymentMethodOrderInfo(Owner, Guid.NewGuid(), [Row, Row]),
-            "badOrderRevision" => new PaymentMethodOrderInfo(Owner, Guid.Empty, []),
-            "badOrderId" => new PaymentMethodOrderInfo(Owner, Guid.NewGuid(), [Row with { PaymentMethodId = Guid.Empty }]), _ => null
-        };
-        using var f = new Fixture(_ => RecordRevisionResponse.Row(latest));
-        await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, order ? "order" : "patch")); Assert.NotNull(f.Store.Current); Assert.Single(f.Paths);
     }
 
     [Theory]
@@ -378,65 +354,20 @@ public sealed class PaymentMethodsClientTests
     }
 
     [Theory]
-    [MemberData(nameof(RecordRevisionResponse.InvalidMasterRows), MemberType = typeof(RecordRevisionResponse))]
-    public async Task InvalidRowRevisionIsNotADefiniteRejection(string operation, string variant, int status)
+    [MemberData(nameof(RecordRevisionResponse.InvalidMasterCases), MemberType = typeof(RecordRevisionResponse))]
+    public async Task InvalidRevisionConflictIsNotADefiniteRejection(string operation, string variant, int status)
     {
-        using var f = new Fixture(_ => variant switch
-        {
-            "legacy-row" => Json(new { code = "revision_conflict", latest = Row }, HttpStatusCode.Conflict),
-            "legacy-list" => Json(new { code = "revision_conflict", latest = State }, HttpStatusCode.Conflict),
-            _ => RecordRevisionResponse.Row(Row, status, variant)
-        });
+        using var f = new Fixture(_ => RecordRevisionResponse.Create(status, variant));
         await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, operation));
         Assert.Single(f.Paths);
         Assert.NotNull(f.Store.Current);
-    }
-
-    [Theory]
-    [MemberData(nameof(RecordRevisionResponse.InvalidMasterOrders), MemberType = typeof(RecordRevisionResponse))]
-    public async Task InvalidOrderRevisionDoesNotReplaceTheOrder(string operation, string variant, int status)
-    {
-        using var f = new Fixture(_ => RecordRevisionResponse.MasterOrder("paymentMethods", Row, Owner, variant, status));
-        await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, operation));
-        Assert.Single(f.Paths);
-        Assert.NotNull(f.Store.Current);
-    }
-
-    [Theory]
-    [InlineData("empty")] [InlineData("replacement")] [InlineData("foreign-id")]
-    public async Task OrderConflictValidatesOwnerIdsWithoutChangingTheCachedSnapshot(string kind)
-    {
-        var outside = Row with { OwnerPersonId = Other, PaymentMethodId = Guid.NewGuid(), Name = "別の所有者" };
-        var secondOutside = outside with { PaymentMethodId = Guid.NewGuid(), Name = "同じ所有者の別の方法" };
-        var current = State with { PaymentMethods = [outside, secondOutside, Expired, Row] };
-        var revision = Guid.NewGuid();
-        PaymentMethodInfo[] replacement = kind switch
-        {
-            "empty" => [],
-            "foreign-id" => [Row with { PaymentMethodId = outside.PaymentMethodId }],
-            _ => [Row with { PaymentMethodId = Guid.NewGuid() }, Row]
-        };
-        using var f = new Fixture(request => request.Method == HttpMethod.Get ? Json(current)
-            : RecordRevisionResponse.Row(new PaymentMethodOrderInfo(Owner, revision, replacement)));
-        var before = await f.Api.ListPaymentMethodsAsync(Ledger);
-        if (kind == "foreign-id")
-        {
-            await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, "order"));
-            Assert.Same(before, f.Api.CachedPayments(Ledger));
-        }
-        else
-        {
-            await Assert.ThrowsAsync<PaymentMethodRequestException>(() => Act(f, "order"));
-            Assert.Same(before, f.Api.CachedPayments(Ledger));
-        }
-        Assert.Equal(2, f.Paths.Count);
     }
 
     [Fact]
     public async Task DelayedConflictForAnotherOwnerCannotRollBackNewerCachedOrder()
     {
         var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var newer = new PaymentMethodOrderInfo(Other, Guid.NewGuid(), [Row with { OwnerPersonId = Other, PaymentMethodId = Guid.NewGuid() }]);
+        var newer = new { OwnerPersonId = Other, OrderRevision = Guid.NewGuid(), PaymentMethods = new[] { Row with { OwnerPersonId = Other, PaymentMethodId = Guid.NewGuid() } } };
         using var f = new Fixture((request, token) => request.Method == HttpMethod.Get ? Task.FromResult(Json(State)) : pending.Task.WaitAsync(token));
         await f.Api.ListPaymentMethodsAsync(Ledger);
         var earlier = Act(f, "order");
@@ -447,7 +378,7 @@ public sealed class PaymentMethodsClientTests
             OwnerOrderRevisions = [new(newer.OwnerPersonId, newer.OrderRevision)]
         });
         var before = f.Api.CachedPayments(Ledger);
-        pending.SetResult(RecordRevisionResponse.Row(new PaymentMethodOrderInfo(Owner, Guid.NewGuid(), [])));
+        pending.SetResult(RecordRevisionResponse.Create());
         await Assert.ThrowsAsync<PaymentMethodRequestException>(() => earlier);
         var latest = f.Api.CachedPayments(Ledger)!;
         Assert.Same(before, latest);
@@ -462,7 +393,7 @@ public sealed class PaymentMethodsClientTests
     {
         var unknownOwner = Guid.NewGuid();
         using var f = new Fixture(request => request.Method == HttpMethod.Get ? Json(State) :
-            RecordRevisionResponse.Row(new PaymentMethodOrderInfo(unknownOwner, Guid.NewGuid(), [])));
+            RecordRevisionResponse.Create());
         if (cached) await f.Api.ListPaymentMethodsAsync(Ledger);
         var before = f.Api.CachedPayments(Ledger);
         await Assert.ThrowsAsync<PaymentMethodRequestException>(() => f.Api.SavePaymentMethodOrderAsync(Ledger, unknownOwner, Guid.NewGuid(), []));

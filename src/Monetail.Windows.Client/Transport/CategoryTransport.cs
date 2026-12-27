@@ -10,18 +10,14 @@ namespace Monetail.Windows.Client.Transport;
 
 public sealed record CategoryInfo(Guid CategoryId, string Name, IncomeExpenseKind IncomeExpense, string TaxCategoryCode,
     DateOnly? ValidFrom, DateOnly? ValidTo, Guid Revision);
-public sealed record CategoriesOrderInfo(CategoryInfo[] Categories, Guid OrderRevision);
 public sealed record CategoriesInfo(CategoryInfo[] Categories, Guid OrderRevision, LedgerRole CurrentRole);
 
-public sealed class CategoryRequestException(HttpStatusCode status, string? code, string? field,
-    CategoryInfo? latestCategory = null, CategoriesOrderInfo? latestOrder = null)
+public sealed class CategoryRequestException(HttpStatusCode status, string? code, string? field)
     : DefiniteApiResponseException("科目の操作を完了できませんでした。")
 {
     public HttpStatusCode StatusCode { get; } = status;
     public string? Code { get; } = code;
     public string? Field { get; } = field;
-    public CategoryInfo? LatestCategory { get; } = latestCategory;
-    public CategoriesOrderInfo? LatestOrder { get; } = latestOrder;
 }
 
 public sealed partial class MonetailApiClient
@@ -53,14 +49,14 @@ public sealed partial class MonetailApiClient
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             CheckCategoryRow(row);
-            using var json = await SendCategoryAsync(HttpMethod.Patch, $"{CategoryPath(ledgerId)}/{row.CategoryId:D}", access, changes.Body(row), cancellation, row);
+            using var json = await SendCategoryAsync(HttpMethod.Patch, $"{CategoryPath(ledgerId)}/{row.CategoryId:D}", access, changes.Body(row), cancellation);
             return ReadCategories(json.RootElement);
         }, Masters.UpdateCategories, token, write: true);
     public Task<CategoriesInfo> DeleteCategoryAsync(Guid ledgerId, CategoryInfo row, CancellationToken token = default) =>
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             CheckCategoryRow(row);
-            using var json = await SendCategoryAsync(HttpMethod.Delete, $"{CategoryPath(ledgerId)}/{row.CategoryId:D}?revision={row.Revision:D}", access, null, cancellation, row);
+            using var json = await SendCategoryAsync(HttpMethod.Delete, $"{CategoryPath(ledgerId)}/{row.CategoryId:D}?revision={row.Revision:D}", access, null, cancellation);
             return ReadCategories(json.RootElement);
         }, Masters.UpdateCategories, token, write: true);
     public Task<CategoriesInfo> SaveCategoryOrderAsync(Guid ledgerId, Guid revision, IReadOnlyList<Guid> categoryIds,
@@ -86,35 +82,23 @@ public sealed partial class MonetailApiClient
         return $"ledgers/{ledgerId:D}/categories";
     }
     private async Task<JsonDocument> SendCategoryAsync(HttpMethod method, string path, string access, object? input,
-        CancellationToken token, CategoryInfo? row = null, Guid? idempotencyKey = null)
+        CancellationToken token, Guid? idempotencyKey = null)
     {
         using var body = input is null ? null : JsonContent.Create(input);
         return Parse(await SendAsync(method, path, access, token, body,
             requestFailure: (status, code, field) => new CategoryRequestException(status, code, field), idempotencyKey: idempotencyKey, acceptsForbidden: method != HttpMethod.Get,
-            master: MasterResource.Categories, revisionConflict: method == HttpMethod.Put
-                ? latest => new CategoryRequestException(HttpStatusCode.Conflict, "revision_conflict", null, latestOrder: ReadCategoriesOrder(latest))
-                : row is null ? null : latest =>
-            {
-                var value = ReadCategory(latest);
-                if (value.CategoryId != row.CategoryId) throw new ApiConnectionException();
-                return new CategoryRequestException(HttpStatusCode.Conflict, "revision_conflict", null, latestCategory: value);
-            }));
+            master: MasterResource.Categories));
     }
-    private static CategoriesOrderInfo ReadCategoriesOrder(JsonElement json)
+    private static CategoriesInfo ReadCategories(JsonElement json)
     {
         if (json.ValueKind != JsonValueKind.Object || !json.TryGetProperty("categories", out var rows) || rows.ValueKind != JsonValueKind.Array)
             throw new ApiConnectionException();
         var values = rows.EnumerateArray().Select(ReadCategory).ToArray();
         if (values.Select(item => item.CategoryId).Distinct().Count() != values.Length)
             throw new ApiConnectionException();
-        return new(values, ReadUuidProperty(json, "orderRevision"));
-    }
-
-    private static CategoriesInfo ReadCategories(JsonElement json)
-    {
-        var order = ReadCategoriesOrder(json);
+        var revision = ReadUuidProperty(json, "orderRevision");
         if (!TryReadEnum<LedgerRole>(String(json, "currentRole"), out var currentRole)) throw new ApiConnectionException();
-        return new(order.Categories, order.OrderRevision, currentRole);
+        return new(values, revision, currentRole);
     }
 
     private static CategoryInfo ReadCategory(JsonElement json)

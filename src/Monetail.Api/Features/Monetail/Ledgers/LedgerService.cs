@@ -106,11 +106,10 @@ public sealed class LedgerService(ApiDbContext context, TimeProvider time, ILogg
         var state = await AccountStateAsync(accountId, token);
         if (state.OrderRevision != revision)
         {
-            // 初めて必要になった管理行はここで確定し、競合応答の版を次回も利用できるようにする。
+            // 初めて必要になった管理行はここで確定し、次の一覧GETで同じ順序版を返せるようにする。
             await context.SaveChangesAsync(token);
-            var latest = await RequireListAsync(accountId, token);
             await transaction.CommitAsync(token);
-            throw new LedgerApiFault(409, "revision_conflict", "家計簿の並び順が変更されています。", latest: latest);
+            throw new LedgerApiFault(409, "revision_conflict", "家計簿の並び順が変更されています。");
         }
 
         var rows = await context.Set<LedgerMember>().Where(row => row.AuthUserId == accountId)
@@ -149,7 +148,7 @@ public sealed class LedgerService(ApiDbContext context, TimeProvider time, ILogg
         await using var transaction = await context.Database.BeginTransactionAsync(token);
         var latest = await RequireAdminAsync(ledgerId, current, token);
         if (latest.Revision != revision)
-            throw new LedgerApiFault(409, "revision_conflict", "ほかの操作で家計簿が変更されています。", latest: latest);
+            throw new LedgerApiFault(409, "revision_conflict", "ほかの操作で家計簿が変更されています。");
 
         if (name is not null && name != latest.Name)
         {

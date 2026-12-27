@@ -87,8 +87,6 @@ GET・PATCHとも200 OKで共通の一覧JSONオブジェクトを返す。PATCH
 
 本文形式・エラー箇所・HTTP境界での拒否は[共通エラー応答](../common/errors.md#業務エラー本文)に従う。
 
-版競合時の `latest`：版競合の最新行（第5節の4項目）、対象行がなければnull。
-
 GETは共有参照枠、PATCHは共有書込枠を使用する。
 
 ### HTTP状態・エラーコード
@@ -106,6 +104,8 @@ GETは共有参照枠、PATCHは共有書込枠を使用する。
 | 409 | `revision_conflict` | 第4節の版競合 | `paymentMemos[i].revision` |
 | 422 | `request_conflict` | 要求IDの不一致再使用 | 省略 |
 | 503 | `store_unavailable` | [一時的な保存先競合](../common/errors.md#業務エラー本文) | （キーなし） |
+
+版競合は該当要素を `field` で示し、`latest` を返さない。
 
 支払方法IDは支払メモの操作対象を識別するIDであり、対象支払方法と未登録のメモ行は区別する。[対象・参照先・検索条件の不存在](../common/errors.md#対象参照先検索条件の不存在)に従う。内部例外・DB詳細は公開しない。[更新版競合時の認可](../common/concurrency.md#原子性認可)に従う。
 

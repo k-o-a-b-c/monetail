@@ -20,7 +20,7 @@ public sealed partial class LedgerManagementService
         InLedgerAsync(ledger, actor, _ => true, async _ =>
         {
             LedgerPayload.RequireEmptyQuery(query);
-            return await ReceiptInfoAsync(await ReceiptGraphAsync(ledger, id, token), token);
+            return await ReceiptInfoAsync(await ReceiptGraphAsync(await ReceiptRootAsync(ledger, id, token), token), token);
         }, token);
 
     internal Task<object> WriteReceiptAsync(Guid ledger, Guid? id, JsonElement json, BusinessRequestId requestKey, CurrentSession actor, CancellationToken token)
@@ -35,8 +35,8 @@ public sealed partial class LedgerManagementService
             var replay = await PreviousAsync(input.RequestId, operation, hash, actor, token);
             // 成功の再送は現在の認証・参加・書込ロールを確認し、業務処理/版照合を繰り返さない。
             if (replay is not null) return new ReceiptWriteResult(id is null ? 201 : 204, replay.ResultId);
-            var old = id is null ? null : await ReceiptGraphAsync(ledger, id.Value, token);
-            if (old is not null) await ReceiptPaymentAccessAsync(ledger, old.Root.PaymentMethodId, owners, actor, token);
+            var root = id is null ? null : await ReceiptRootAsync(ledger, id.Value, token);
+            if (root is not null) await ReceiptPaymentAccessAsync(ledger, root.PaymentMethodId, owners, actor, token);
             await ReceiptPaymentAccessAsync(ledger, input.PaymentMethodId, owners, actor, token, "paymentMethodId");
             input.ValidateSavedText();
             var calculation = input.ToCalculationInput();
@@ -49,8 +49,9 @@ public sealed partial class LedgerManagementService
             {
                 throw LedgerPayload.Bad(error.Message, error.Field);
             }
-            if (old is not null && old.Root.Revision != input.Revision)
-                throw await ReceiptConflictAsync(old, owners, actor, token);
+            if (root is not null && root.Revision != input.Revision)
+                throw await ReceiptConflictAsync(root, owners, actor, token);
+            var old = root is null ? null : await ReceiptGraphAsync(root, token);
             var amounts = (await ValidateReceiptMastersAsync(ledger, input, old, parsed, calculate: true, token))!;
             ValidateReceiptIds(input, old);
             var inclusion = parsed.TaxInclusionMode;
@@ -86,7 +87,7 @@ public sealed partial class LedgerManagementService
                         .SetProperty(row => row.RecurrenceUnit, recurrence).SetProperty(row => row.Memo, input.Memo)
                         .SetProperty(row => row.TotalAmount, amounts.TotalAmount).SetProperty(row => row.Revision, revision)
                         .SetProperty(row => row.UpdatedByAuthUserId, actor.AuthUserId).SetProperty(row => row.UpdatedAtUtc, now), token);
-                if (count != 1) throw await ReceiptConflictAsync(await ReceiptGraphAsync(ledger, key, token), owners, actor, token);
+                if (count != 1) throw await ReceiptConflictAsync(await ReceiptRootAsync(ledger, key, token), owners, actor, token);
             }
             if (changed) await SaveReceiptChildrenAsync(ledger, key, input, parsed, old, token);
             if (!changed)
@@ -97,7 +98,7 @@ public sealed partial class LedgerManagementService
                     SELECT {input.RequestId},{operation},{actor.AuthUserId},{hash},{key},{Now}
                     WHERE EXISTS(SELECT 1 FROM ledger_receipts WHERE ledger_id={ledger} AND id={key} AND revision={input.Revision})
                     """, token);
-                if (count != 1) throw await ReceiptConflictAsync(await ReceiptGraphAsync(ledger, key, token), owners, actor, token);
+                if (count != 1) throw await ReceiptConflictAsync(await ReceiptRootAsync(ledger, key, token), owners, actor, token);
             }
             else
             {
@@ -119,15 +120,16 @@ public sealed partial class LedgerManagementService
         {
             var hash = OperationRequest.Hash(ledger.ToString("N"), id.ToString("N"), revision.ToString("N"));
             if (await PreviousAsync(request, "receipt.delete", hash, actor, token) is not null) return new ReceiptWriteResult(204, id);
-            var graph = await ReceiptGraphAsync(ledger, id, token);
-            await ReceiptPaymentAccessAsync(ledger, graph.Root.PaymentMethodId, owners, actor, token);
-            if (graph.Root.Revision != revision) throw await ReceiptConflictAsync(graph, owners, actor, token);
+            var root = await ReceiptRootAsync(ledger, id, token);
+            await ReceiptPaymentAccessAsync(ledger, root.PaymentMethodId, owners, actor, token);
+            if (root.Revision != revision) throw await ReceiptConflictAsync(root, owners, actor, token);
+            var graph = await ReceiptGraphAsync(root, token);
             var details = graph.Details.Select(row => row.Id).ToArray(); var groups = graph.Groups.Select(row => row.Id).ToArray();
             await context.Set<LedgerReceiptDetailPerson>().Where(row => row.LedgerId == ledger && details.Contains(row.DetailId)).ExecuteDeleteAsync(token);
             await context.Set<LedgerReceiptDetail>().Where(row => row.LedgerId == ledger && groups.Contains(row.GroupId)).ExecuteDeleteAsync(token);
             await context.Set<LedgerReceiptGroup>().Where(row => row.LedgerId == ledger && row.ReceiptId == id).ExecuteDeleteAsync(token);
             var count = await context.Set<LedgerReceipt>().Where(row => row.LedgerId == ledger && row.Id == id && row.Revision == revision).ExecuteDeleteAsync(token);
-            if (count != 1) throw await ReceiptConflictAsync(graph, owners, actor, token);
+            if (count != 1) throw await ReceiptConflictAsync(graph.Root, owners, actor, token);
             Record(request, "receipt.delete", hash, id, actor);
             await context.SaveChangesAsync(token);
             await RequireMemberAsync(ledger, actor, Permission, token);
@@ -145,16 +147,19 @@ public sealed partial class LedgerManagementService
         await RequireMemberAsync(ledger, actor, member => CanWriteRecord(member, owners), token);
     }
 
-    private async Task<LedgerApiFault> ReceiptConflictAsync(ReceiptGraph graph, HashSet<Guid> owners, CurrentSession actor, CancellationToken token)
+    private async Task<LedgerApiFault> ReceiptConflictAsync(LedgerReceipt root, HashSet<Guid> owners, CurrentSession actor, CancellationToken token)
     {
-        var latest = await ReceiptInfoAsync(graph, token);
-        await ReceiptPaymentAccessAsync(graph.Root.LedgerId, graph.Root.PaymentMethodId, owners, actor, token);
-        return Conflict(latest);
+        await ReceiptPaymentAccessAsync(root.LedgerId, root.PaymentMethodId, owners, actor, token);
+        return Conflict();
     }
 
-    private async Task<ReceiptGraph> ReceiptGraphAsync(Guid ledger, Guid id, CancellationToken token)
+    private async Task<LedgerReceipt> ReceiptRootAsync(Guid ledger, Guid id, CancellationToken token) =>
+        await context.Set<LedgerReceipt>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == id, token) ?? throw Missing();
+
+    private async Task<ReceiptGraph> ReceiptGraphAsync(LedgerReceipt root, CancellationToken token)
     {
-        var root = await context.Set<LedgerReceipt>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == id, token) ?? throw Missing();
+        var ledger = root.LedgerId;
+        var id = root.Id;
         var groups = await context.Set<LedgerReceiptGroup>().AsNoTracking().Where(row => row.LedgerId == ledger && row.ReceiptId == id).ToArrayAsync(token);
         var groupIds = groups.Select(row => row.Id).ToArray();
         var details = await context.Set<LedgerReceiptDetail>().AsNoTracking().Where(row => row.LedgerId == ledger && groupIds.Contains(row.GroupId)).ToArrayAsync(token);

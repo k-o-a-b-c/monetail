@@ -92,7 +92,8 @@ public sealed partial class CategoryApiTests
         var result = await Order(f, ids.Select(id => id.ToUpperInvariant()).ToArray(), revision.ToUpperInvariant());
         Assert.Equal(expected.GetRawText(), result.GetRawText());
         Assert.Equal(before, f.Snapshot());
-        AssertCategoryOrderLatest(await Order(f, ids, Guid.NewGuid().ToString("D"), 409), expected);
+        RecordRevisionAssertions.Check(await Order(f, ids, Guid.NewGuid().ToString("D"), 409));
+        Assert.Equal(expected.GetRawText(), (await f.Call("GET")).GetRawText());
         Assert.Equal(before, f.Snapshot());
     }
 
@@ -179,7 +180,7 @@ public sealed partial class CategoryApiTests
 
     [Theory]
     [InlineData("add")] [InlineData("delete")]
-    public async Task OrderStaleAfterCompositionChangeReturnsCompleteCurrentList(string change)
+    public async Task OrderStaleAfterCompositionChangeOmitsLatest(string change)
     {
         await using var f = await Fixture.Create(); var a = await f.Category("収入", "Income", "Exempt"); var b = await f.Category("支出"); var revision = f.Order();
         await f.Call("PATCH", new { revision = Revision(a), name = "最新の収入", validTo = "2000-01-01", taxCategoryCode = "ReducedNewspaper" }, suffix: Path(a));
@@ -187,7 +188,7 @@ public sealed partial class CategoryApiTests
         else await f.Call("DELETE", new { revision = Revision(b) }, suffix: Path(b));
         var expected = await f.Call("GET"); var before = f.Snapshot();
         var conflict = await Order(f, [Id(b), Id(a)], revision, 409);
-        AssertCategoryOrderLatest(conflict, expected); Assert.Equal(before, f.Snapshot());
+        RecordRevisionAssertions.Check(conflict); Assert.Equal(expected.GetRawText(), (await f.Call("GET")).GetRawText()); Assert.Equal(before, f.Snapshot());
     }
 
     [Fact]
@@ -204,7 +205,7 @@ public sealed partial class CategoryApiTests
             var changed = await responses[1].Content.ReadFromJsonAsync<JsonElement>();
             Assert.NotEqual(revision, changed.GetProperty("orderRevision").GetString());
             if (responses[0].StatusCode == HttpStatusCode.Conflict)
-                AssertCategoryOrderLatest(await responses[0].Content.ReadFromJsonAsync<JsonElement>(), changed);
+                RecordRevisionAssertions.Check(await responses[0].Content.ReadFromJsonAsync<JsonElement>());
             else
             {
                 var unchanged = await responses[0].Content.ReadFromJsonAsync<JsonElement>();
@@ -232,7 +233,7 @@ public sealed partial class CategoryApiTests
             Assert.Equal(change == "add" ? 3 : 1, rows.Length); Assert.Equal(rows.Length, rows.Select(Id).Distinct().Count());
             Assert.NotEqual(revision, f.Order());
             if (responses[0].StatusCode == HttpStatusCode.Conflict)
-                AssertCategoryOrderLatest(await responses[0].Content.ReadFromJsonAsync<JsonElement>(), result);
+                RecordRevisionAssertions.Check(await responses[0].Content.ReadFromJsonAsync<JsonElement>());
             else Assert.Equal(change == "add" ? new[] { "B", "A", "C" } : new[] { "B" }, rows.Select(r => r.GetProperty("name").GetString()));
         }
         finally { foreach (var response in responses) response.Dispose(); }
@@ -271,7 +272,7 @@ public sealed partial class CategoryApiTests
         await using var f = await Fixture.Create(); var a = await f.Category("A"); var b = await f.Category("B");
         f.App.Database.Execute("CREATE TRIGGER ignore_order BEFORE UPDATE OF category_order_revision ON ledgers BEGIN SELECT RAISE(IGNORE); END");
         var expected = await f.Call("GET"); var before = f.Snapshot();
-        AssertCategoryOrderLatest(await Order(f, [Id(b), Id(a)], status: 409), expected); Assert.Equal(before, f.Snapshot());
+        RecordRevisionAssertions.Check(await Order(f, [Id(b), Id(a)], status: 409)); Assert.Equal(expected.GetRawText(), (await f.Call("GET")).GetRawText()); Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]
@@ -323,7 +324,7 @@ public sealed partial class CategoryApiTests
     {
         await using var f = await Fixture.Create(); var a = await f.Category("最新の非公開科目A"); var b = await f.Category("B");
         var mutation = change switch { "role" => "UPDATE ledger_members SET role='Viewer'", "membership" => "DELETE FROM ledger_members", _ => "UPDATE auth_sessions SET revoked_at_utc=created_at_utc" };
-        var interceptor = new OrderReadMutation(f.App.Time, mutation, change == "expiry");
+        var interceptor = new OrderReadMutation(f.App.Time, mutation, change == "expiry", conflict: stage == "conflict");
         using var host = f.App.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddDbContext<ApiDbContext>(options => options.AddInterceptors(interceptor))));
         using var client = f.App.Client(host);
         await f.App.LoginAsync(client, count: 1);
@@ -358,24 +359,16 @@ public sealed partial class CategoryApiTests
         Assert.Equal(HttpStatusCode.TooManyRequests, denied.StatusCode); await f.Call("GET");
     }
 
-    private static void AssertCategoryOrderLatest(JsonElement error, JsonElement expected)
-    {
-        RecordRevisionAssertions.Check(error);
-        var latest = error.GetProperty("latest");
-        Assert.Equal(new[] { "categories", "orderRevision" }, latest.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
-        Assert.Equal(expected.GetProperty("orderRevision").GetString(), latest.GetProperty("orderRevision").GetString());
-        Assert.Equal(expected.GetProperty("categories").GetRawText(), latest.GetProperty("categories").GetRawText());
-    }
     private static void AssertNoLatest(JsonElement error) => Assert.True(!error.TryGetProperty("latest", out var latest) || latest.ValueKind == JsonValueKind.Null);
 
-    private sealed class OrderReadMutation(LoginTestApp.LoginTime time, string mutation, bool expire, int readNumber = 1) : DbCommandInterceptor
+    private sealed class OrderReadMutation(LoginTestApp.LoginTime time, string mutation, bool expire, int readNumber = 1, bool conflict = false) : DbCommandInterceptor
     {
         public bool Armed { get; set; }
         private int reads;
         public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData,
             DbDataReader result, CancellationToken cancellationToken = default)
         {
-            if (Armed && command.CommandText.Contains("FROM \"ledger_categories\"", StringComparison.Ordinal) && ++reads == readNumber)
+            if (Armed && (conflict ? command.CommandText.Split('\n', 2)[0].EndsWith(".\"category_order_revision\"", StringComparison.Ordinal) : command.CommandText.Contains("FROM \"ledger_categories\"", StringComparison.Ordinal)) && ++reads == readNumber)
             {
                 Armed = false;
                 if (expire) time.Advance(TimeSpan.FromDays(15));

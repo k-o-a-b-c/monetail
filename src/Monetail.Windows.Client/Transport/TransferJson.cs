@@ -16,7 +16,6 @@ internal static class TransferJson
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, AllowDuplicateProperties = false,
         Converters = { new NonEmptyGuidConverter(), new LocalTimestamp() }
     };
-    internal static JsonSerializerOptions RevisionOptions { get; } = MonetailApiClient.RecordRevisionOptions(Options);
     internal static async Task<T> ReadAsync<T>(HttpContent content, CancellationToken token) where T : class
     {
         try

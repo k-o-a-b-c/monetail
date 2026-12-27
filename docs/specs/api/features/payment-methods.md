@@ -109,8 +109,6 @@ UUIDの応答形式は[共通形式](../common/validation.md#uuid)に従う。�
 
 本文形式・エラー箇所・HTTP境界での拒否は[共通エラー応答](../common/errors.md#業務エラー本文)に従う。
 
-版競合時の `latest`：更新版競合時の最新情報。形式は後述。
-
 GETは共有参照枠、POST・PATCH・DELETE・PUTは共有書込枠を使用する。
 
 ### HTTP状態・エラーコード
@@ -162,13 +160,7 @@ GETは共有参照枠、POST・PATCH・DELETE・PUTは共有書込枠を使用�
 - PATCHの無変更判定・版の維持は[行属性のPATCHと無変更](../common/concurrency.md#行属性のpatchと無変更)に従う。
 - `orderRevision` は対象所有者の支払方法の追加・削除・共通順の変更時に更新する。並び替えは支払方法の行版や属性を変えない。
 - 所有者別順PUTの無変更判定・版の維持は[マスタと家計簿一覧の変更・並び順](../common/concurrency.md#マスタと家計簿一覧の変更並び順)に従う。
-- 409 `revision_conflict` の `latest` は行版競合なら最新の支払方法1件（第5節の `paymentMethods[]` と同じ項目）、所有者別順PUTの版競合なら以下の3項目を返す。
-
-| 所有者別順PUTの `latest` の項目 | 型 | 内容 |
-| --- | --- | --- |
-| `ownerPersonId` | UUID文字列 | 対象人物ID |
-| `orderRevision` | UUID文字列 | 対象人物の支払方法の最新順序版 |
-| `paymentMethods` | オブジェクト配列 | 対象人物の最新の全支払方法（第5節の `paymentMethods[]` と同じ項目）。第5節の並び順に従う。0件なら空配列。他所有者分は含めない |
+- 行版・順序版の競合は409 `revision_conflict` とし、`latest` を返さない。
 
 [更新版競合時の認可](../common/concurrency.md#原子性認可)に従う。
 

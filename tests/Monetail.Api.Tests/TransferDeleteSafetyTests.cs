@@ -13,11 +13,11 @@ namespace Monetail.Api.Tests;
 public sealed partial class TransferDeleteApiTests
 {
     [Fact]
-    public async Task TransferDeleteStaleRevisionReturnsSameEightFieldsAsDetailAndLeavesDatabaseUntouched()
+    public async Task TransferDeleteStaleRevisionOmitsLatestAndLeavesDatabaseUntouched()
     {
         await using var f = await RecordApiFixture.Create(); var path = await CreateTransfer(f, TransferInput(f)); var latest = await ReadTransfer(f.Client, path); var input = await TransferDeleteInput(f, path); input["revision"] = Guid.NewGuid().ToString("D"); var before = f.Snapshot();
-        var error = await TransferDeleteError(f, path, input, 409); RecordRevisionAssertions.Check(error); Assert.True(JsonNode.DeepEquals(latest, error["latest"]));
-        Keys(error["latest"]!.AsObject(), "transferId", "transactionAt", "name", "fromPaymentMethodId", "toPaymentMethodId", "amount", "memo", "revision"); Assert.Equal(before, f.Snapshot());
+        var error = await TransferDeleteError(f, path, input, 409); RecordRevisionAssertions.Check(error); Assert.True(JsonNode.DeepEquals(latest, await ReadTransfer(f.Client, path)));
+         Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]
@@ -73,7 +73,7 @@ public sealed partial class TransferDeleteApiTests
 
     [Theory]
     [InlineData("role", 403)] [InlineData("mapping", 403)] [InlineData("member", 404)] [InlineData("session", 401)] [InlineData("owner", 403)]
-    public async Task TransferDeleteRechecksAccessBeforeExposingConflictLatest(string change, int status)
+    public async Task TransferDeleteRechecksAccessBeforeReturningConflict(string change, int status)
     {
         await using var f = await RecordApiFixture.Create(); var own = await OwnTransferPayment(f); var create = TransferInput(f); create["toPaymentMethodId"] = D(own); var path = await CreateTransfer(f, create); var input = await TransferDeleteInput(f, path); input["revision"] = Guid.NewGuid().ToString("D"); f.Role("Editor", f.Owner);
         var sql = change switch

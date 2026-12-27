@@ -154,11 +154,7 @@ public sealed class TransferEditorViewModelTests
         var state = TransferEditorState.Edit(Saved());
         state.Draft.Name = "未保存";
         if (reason == TransferReadOnlyReason.Conflict)
-            state.RegisterConflict(Saved() with
-            {
-                TransferId = state.TransferId!.Value,
-                Name = "最新"
-            });
+            state.RegisterConflict();
         else
             state.EnterReadOnly(reason);
         var model = Create(state);

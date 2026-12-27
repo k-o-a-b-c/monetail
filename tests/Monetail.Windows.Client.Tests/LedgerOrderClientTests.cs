@@ -104,20 +104,15 @@ public sealed partial class LedgerClientTests
         Assert.Equal((HttpMethod.Put, "/ledgers/order"), Assert.Single(fixture.Requests));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task OrderConflictAcceptsTheCurrentMembershipEvenWhenItIsEmpty(bool empty)
+    [Fact]
+    public async Task OrderConflictConfirmsRejectionWithoutReadingTheMembershipList()
     {
-        LedgerInfo[] latest = empty ? [] : [Second];
-        using var fixture = new Fixture(_ => RecordRevisionResponse.Row(new LedgerList(latest, OrderRevision)));
+        using var fixture = new Fixture(_ => RecordRevisionResponse.Create());
 
-        var error = await Assert.ThrowsAsync<LedgerOrderConflictException>(() =>
+        await Assert.ThrowsAsync<LedgerRevisionConflictException>(() =>
             fixture.Api.SaveLedgerOrderAsync(Guid.NewGuid(), [First.LedgerId]));
 
-        Assert.Equal(latest, error.Latest.Ledgers);
-        Assert.Equal(OrderRevision, error.Latest.OrderRevision);
-        Assert.Single(fixture.Requests);
+        Assert.Equal((HttpMethod.Put, "/ledgers/order"), Assert.Single(fixture.Requests));
     }
 
     [Theory]
@@ -156,10 +151,11 @@ public sealed partial class LedgerClientTests
     }
 
     [Theory]
-    [InlineData("missing-latest")]
-    [InlineData("same-revision")]
-    [InlineData("missing-list")]
-    [InlineData("duplicate-id")]
+    [InlineData("legacy")]
+    [InlineData("latest")]
+    [InlineData("null-latest")]
+    [InlineData("missing-title")]
+    [InlineData("null-detail")]
     [InlineData("status")]
     [InlineData("media")]
     [InlineData("charset")]
@@ -167,11 +163,9 @@ public sealed partial class LedgerClientTests
     [InlineData("extension-duplicate")]
     [InlineData("key-unicode")]
     [InlineData("unicode")]
-    public async Task InvalidOrderConflictDoesNotSupplyLatestOrConfirmTheWrite(string defect)
+    public async Task InvalidOrderConflictCannotConfirmTheWrite(string defect)
     {
-        using var fixture = new Fixture(_ => RecordRevisionResponse.Row(defect == "missing-list" ? (object)First :
-            new LedgerList(defect == "duplicate-id" ? [Second, Second] : [Second],
-                defect == "same-revision" ? OrderRevision : Guid.NewGuid()), variant: defect));
+        using var fixture = new Fixture(_ => RecordRevisionResponse.Create(variant: defect));
 
         await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.SaveLedgerOrderAsync(OrderRevision, [First.LedgerId]));
         Assert.Single(fixture.Requests);
@@ -209,7 +203,7 @@ public sealed partial class LedgerClientTests
     [InlineData(503)]
     public async Task MislabelledOrderConflictCannotConfirmRejection(int status)
     {
-        using var fixture = new Fixture(_ => RecordRevisionResponse.Row(new LedgerList([], Guid.NewGuid()), status));
+        using var fixture = new Fixture(_ => RecordRevisionResponse.Create(status));
         await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.SaveLedgerOrderAsync(OrderRevision, [First.LedgerId]));
         Assert.Single(fixture.Requests);
     }
@@ -240,7 +234,7 @@ public sealed partial class LedgerClientTests
     [Fact]
     public async Task AValidOrderProblemIsNotAcceptedForListingOrCreatingLedgers()
     {
-        using var fixture = new Fixture(_ => RecordRevisionResponse.Row(new LedgerList([First], Guid.NewGuid())));
+        using var fixture = new Fixture(_ => RecordRevisionResponse.Create());
 
         await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.ListLedgersAsync());
         await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CreateLedgerAsync(new("家計簿")));
@@ -276,7 +270,7 @@ public sealed partial class LedgerClientTests
         bytes.AsSpan().Fill((byte)' ');
         if (conflict)
         {
-            using var source = RecordRevisionResponse.Row(new LedgerList([], Guid.NewGuid()));
+            using var source = RecordRevisionResponse.Create();
             (await source.Content.ReadAsByteArrayAsync()).CopyTo(bytes, 0);
         }
         else

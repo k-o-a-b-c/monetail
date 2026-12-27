@@ -311,8 +311,7 @@ public partial class App
                     OrderConflict = false;
                     Rows.Insert(0, new(Guid.NewGuid(), owner, "競合時に追加された方法", Today, Today, Guid.NewGuid()));
                     orders[owner] = Guid.NewGuid();
-                    var latest = Rows.Where(r => r.OwnerPersonId == owner).ToArray();
-                    return RevisionProblem(new PaymentMethodOrderInfo(owner, orders[owner], latest));
+                    return RevisionProblem();
                 }
                 if (body.GetProperty("revision").GetGuid() != orders[owner]) throw new InvalidOperationException("順序版が復元/更新されていません。");
                 var ids = body.GetProperty("paymentMethodIds").EnumerateArray().Select(p => p.GetGuid()).ToArray();
@@ -326,7 +325,7 @@ public partial class App
             if (RowConflict)
             {
                 RowConflict = false; selected = selected with { Name = "最新名", Revision = Guid.NewGuid() }; Rows[indexOf] = selected;
-                return RevisionProblem(selected);
+                return RevisionProblem();
             }
             if (body.GetProperty("revision").GetGuid() != selected.Revision) throw new InvalidOperationException("行更新版が最新に切り替わっていません。");
             if (request.Method == HttpMethod.Delete)

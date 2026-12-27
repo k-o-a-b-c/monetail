@@ -16,7 +16,7 @@
 
 利用者確認済み（2026-11-26）の確定契約は[参加者API](../features/members.md)を参照する。
 
-- GET・PATCH・DELETEの成功は共通の参加者一覧。各行とPATCH・DELETEの版競合409の `latest` は、アカウントID・非nullの表示名・役割・対応人物ID・更新版の5項目とする。編集用の個別GET、人物候補DTO、操作者用のトップレベル項目は廃止した。PATCHの人物対応重複は標準409（`field=personId`）。
+- GET・PATCH・DELETEの成功は共通の参加者一覧。成功一覧の各行は、アカウントID・非nullの表示名・役割・対応人物ID・更新版の5項目とする。PATCH・DELETEの版競合は対象行を返さず、明示再読込で通常の一覧を使用する。編集用の個別GET、人物候補DTO、操作者用のトップレベル項目は廃止した。PATCHの人物対応重複は標準409（`field=personId`）。
 - APIが本人を先頭にし、残りの人物対応済み参加者は人物の共通順（同順位は人物ID順）、未対応者は参加日時・アカウントID順で返す。並び替えに使う順位値・加入日時や、人物の表示名は応答項目にしない。一般403と一般404は[共通の標準形式](contracts.md#problem-detailsdec-444)に対応済み。
 - 参加者の `accountId` は標準 `:guid` 制約で受け、形式不正はルーティング404とする。全桁ゼロもパスではUUIDとして扱い、通常の認可・存在確認を適用する。本人・対象のDB照合には既存の認証ID保存形式を使用し、HTTPでは[管理API共通のUUID形式](contracts.md#uuid通信形式dec-438一部未対応)に従う。
 - 参加者PATCHは参加・Admin権限の後で必須版・役割名・人物IDの入力を先に検証する。対象参加者不在と版競合は参照人物の実在確認に優先し、同一家計簿に存在しない人物（他家計簿を含む）は400 `invalid_input`（`errors.personId`）。本人役割の実値変更と本人除外は、[参加者API](../features/members.md#検証の優先順位)どおりそれぞれ403 `self_role_change`／`self_exclusion` のProblem Detailsを返す。対象不在の404も標準形式に対応済み。一般の権限不足403は標準の `forbidden` を返す。JSON内のUUID入力はSystem.Text.Jsonの標準形式を受け付け、空UUIDを許容しない。
@@ -47,10 +47,10 @@
 家計簿の個別GET・指定して開くPOSTで現在未参加または不存在の場合と、成功済み作成の同一要求を現在未参加（結果削除済みを含む）の状態で再送した場合は、同一の標準404 `not_found` を返す。最後を開くPOSTに有効な選択先がない場合は従来どおり200・`ledger:null`。
 
 - 通常操作で参照するClient共通状態の切替と、人物・科目・支払方法APIからの操作者情報の除去が必要。
-- 工程A-3-1で一覧と順序版の一体取得、空の一覧での必要時初期化、作成・招待参加・参加除外と順序版の原子的な更新を実装した。[家計簿DB](../../db/features/ledgers.md#ledger_account_state)・[表示順管理](../../db/common.md#表示順管理)に従う。A-3-2で本人の並び順PUTを追加し、順序版・全IDの照合、同順での順位値／版の保持、順序変更時の連番に対応。競合時は空を含む本人の最新一覧を返す。[HTTP・SQLite回帰](../../../../tests/Monetail.Api.Tests/LedgerAccountOrderTests.cs)。
+- 工程A-3-1で一覧と順序版の一体取得、空の一覧での必要時初期化、作成・招待参加・参加除外と順序版の原子的な更新を実装した。[家計簿DB](../../db/features/ledgers.md#ledger_account_state)・[表示順管理](../../db/common.md#表示順管理)に従う。A-3-2で本人の並び順PUTを追加し、順序版・全IDの照合、同順での順位値／版の保持、順序変更時の連番に対応。版競合は共通の409を返す。Windowsは明示再読込の一覧GETで新しい順序版と所属を採用する。[HTTP・SQLite回帰](../../../../tests/Monetail.Api.Tests/LedgerAccountOrderTests.cs)。
 - 作成POSTのJSON共通検証、要求IDのIdempotency-Keyヘッダー移行・不備の400、標準Guid処理・不一致再使用の422は[共通業務契約](contracts.md#要求idのヘッダー化dec-446)で対応。再送時に家計簿を参照できない場合の404は上記に対応。
 - 作成と開く操作を分離した。初回201のLocationを維持し、再送200とともに現在の一覧と順序版を返す。Windows Clientは[作成応答と受信上限](http.md#作成成功のlocation)を検証し、異常応答では元の入力と要求IDを保持する。作成・再送・招待参加・参加除外では最終選択を変更しない。Windowsの残る画面差分は[画面台帳](../../winui/screen-inventory.md)を参照。
-- 名前変更PATCHは対象のAdminだけに許可し、同名・業務記録がある家計簿も変更できる。`revision`のみ・正規化後の無変更では行版を維持し、実値変更でも順序版・最終選択を変更しない。成功は操作者の全一覧・順序版、行版競合は対象家計簿の最新行。実HTTP・SQLiteの[名前変更回帰](../../../../tests/Monetail.Api.Tests/LedgerRenameTests.cs)で確認する。
+- 名前変更PATCHは対象のAdminだけに許可し、同名・業務記録がある家計簿も変更できる。`revision`のみ・正規化後の無変更では行版を維持し、実値変更でも順序版・最終選択を変更しない。成功は操作者の全一覧・順序版を返し、行版競合は対象行を添付しない。実HTTP・SQLiteの[名前変更回帰](../../../../tests/Monetail.Api.Tests/LedgerRenameTests.cs)で確認する。
 - DELETE未実装。成功時は200で削除後の操作者の家計簿一覧・順序版を返す。4業務記録による削除制限（業務記録登録との競合を含む）と参照制約409と[保存先障害](../common/errors.md#業務エラー本文)の区別、関連するマスタ・参加・招待・順序・最終選択の原子的削除、認証アカウント・共通税率・要求成功記録の保持が必要。残高・支払メモの参照保護は各業務データの実装と整合させる。画面の具体的な遷移は別途設計する。
 - 一覧の同時初期化、作成・再送・順序版・最終選択は[家計簿状態テスト](../../../../tests/Monetail.Api.Tests/LedgerAccountStateTests.cs)、招待参加・参加除外・ロールバックは[家計簿管理テスト](../../../../tests/Monetail.Api.Tests/LedgerManagementTests.cs)で検証する。
 - 新規契約の物理DB構成は[家計簿DB](../../db/features/ledgers.md)、Windowsの名前変更・並び順・削除は[家計簿の画面仕様](../../winui/features/ledger-onboarding.md)に従う。削除は独自の成功再送保証を設けず、`Idempotency-Key`不要、削除済みの家計簿への再送は404とする。削除後の再送で他の家計簿が変更されないことと、成功記録を追加しないことを検証する。削除には直近のパスキー本人確認を要求せず、有効な認証・対象家計簿のAdmin権限を検証する。[削除確認の画面要件](../../winui/features/ledger-onboarding.md#家計簿の削除確認)を適用する。実装前に必要性を確認し、未承認の追加契約を実装しない。

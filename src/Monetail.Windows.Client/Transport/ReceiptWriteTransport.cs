@@ -49,22 +49,10 @@ public sealed partial class MonetailApiClient
     }
     private static async Task<Exception> ReadReceiptWriteFailureAsync(HttpResponseMessage response, HttpMethod method, ReceiptWriteRequest request, CancellationToken token)
     {
-        if (response.StatusCode == HttpStatusCode.Conflict)
-        {
-            var id = RequireRecordRevision(response, method, request.ReceiptId);
-            try
-            {
-                var revision = await ReadStreamedJsonAsync<RecordRevisionProblem<ReceiptInfo>>(response.Content, ReceiptJson.RevisionOptions, token);
-                return new ReceiptRequestException(response.StatusCode, "revision_conflict", null, latestReceipt: ValidateReceipt(revision.ReadLatest(), id));
-            }
-            catch (Exception error) when (error is InvalidOperationException or System.Text.Json.JsonException)
-            {
-                // JSON文字列の遅延デコードで判明する不正Unicodeも応答異常とする。
-                throw new ApiConnectionException();
-            }
-        }
         var bytes = await ReadBoundedAsync(response.Content, token);
-        if (ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers, method, acceptsForbidden: true, acceptsMasterField: method == HttpMethod.Put ? request.HasMasterField : null) is { } problem)
+        if (ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers, method,
+            acceptsForbidden: true, acceptsRevisionConflict: method == HttpMethod.Put || method == HttpMethod.Delete,
+            acceptsMasterField: method == HttpMethod.Put ? request.HasMasterField : null) is { } problem)
             return new ReceiptRequestException(response.StatusCode, problem.Code, problem.Field);
         if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
             return ReadReceiptFailure(response.StatusCode, bytes);
