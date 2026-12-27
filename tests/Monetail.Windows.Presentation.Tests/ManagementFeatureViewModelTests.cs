@@ -14,7 +14,7 @@ namespace Monetail.Windows.Presentation.Tests;
 public sealed class ManagementFeatureViewModelTests
 {
     private static readonly CategoryInfo Category = new(Guid.NewGuid(), "食品", IncomeExpenseKind.Expense, "ReducedFood", null, null, Guid.NewGuid());
-    private static readonly CategoriesInfo Categories = new([Category], Guid.NewGuid(), LedgerRole.Admin);
+    private static readonly CategoriesInfo Categories = new([Category], Guid.NewGuid());
 
     [Fact]
     public async Task UsedCategoryRetainsSelectionAndUnsavedValuesAndShowsReasonAtIncomeField()
@@ -67,7 +67,7 @@ public sealed class ManagementFeatureViewModelTests
         if (kind == "person")
         {
             using var model = new PeopleManagementViewModel(fixture.Context);
-            model.Apply(new([person], owner, LedgerRole.Admin, Guid.NewGuid()));
+            model.Apply(new([person], Guid.NewGuid()));
             model.Selected = model.Rows.Single();
             await (field is null ? model.DeleteCommand.ExecuteAsync(null) : model.EditCommand.ExecuteAsync(null));
             var initial = (model.Name, model.FromText, model.ToText);
@@ -107,7 +107,7 @@ public sealed class ManagementFeatureViewModelTests
         else
         {
             using var model = new PaymentMethodsManagementViewModel(fixture.Context);
-            model.Apply(new([payment], [new(owner, Guid.NewGuid())], owner, LedgerRole.Admin));
+            model.Apply(new([payment], [new(owner, Guid.NewGuid())]));
             model.Selected = model.Groups.Single().Single();
             await (field is null ? model.DeleteCommand.ExecuteAsync(null) : model.EditCommand.ExecuteAsync(null));
             var initial = (model.Name, model.FromText, model.ToText);
@@ -669,7 +669,7 @@ public sealed class ManagementFeatureViewModelTests
     {
         using var fixture = new ManagementTestContext(_ => throw new InvalidOperationException(), role);
         using var model = new CategoriesManagementViewModel(fixture.Context);
-        model.Apply(Categories with { CurrentRole = Enum.Parse<LedgerRole>(role) });
+        model.Apply(Categories);
         Assert.Equal(writable, model.AddCommand.CanExecute(null));
         model.Selected = model.Rows[0];
         Assert.Equal(writable, model.EditCommand.CanExecute(null));
@@ -687,10 +687,10 @@ public sealed class ManagementFeatureViewModelTests
         var other = Guid.NewGuid();
         var person = new PersonInfo(mine, "本人", null, null, Guid.NewGuid());
         var method = new PaymentMethodInfo(Guid.NewGuid(), mine, "現金", null, null, Guid.NewGuid());
-        var state = new PaymentMethodsInfo([method], [new(mine, Guid.NewGuid()), new(other, Guid.NewGuid())], mine, LedgerRole.Admin);
+        var state = new PaymentMethodsInfo([method], [new(mine, Guid.NewGuid()), new(other, Guid.NewGuid())]);
         var calls = 0;
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
-            ? request.RequestUri!.AbsolutePath.EndsWith("/people") ? Json(new PeopleInfo([person], mine, LedgerRole.Admin, Guid.NewGuid())) : Json(state)
+            ? request.RequestUri!.AbsolutePath.EndsWith("/people") ? Json(new PeopleInfo([person], Guid.NewGuid())) : Json(state)
             : ++calls == 1
                 ? wrongOwnerOnly ? Json(state with { PaymentMethods = [method with { OwnerPersonId = other }] }, HttpStatusCode.Created) : new(HttpStatusCode.ServiceUnavailable)
                 : Json(state with { PaymentMethods = [method with { Name = "改名後" }] }), person: mine);
@@ -742,10 +742,10 @@ public sealed class ManagementFeatureViewModelTests
             new PersonInfo(mine, "本人", null, null, Guid.NewGuid()),
             new PersonInfo(other, "別の人物", null, null, Guid.NewGuid())
         };
-        var state = new PaymentMethodsInfo([], [new(mine, Guid.NewGuid()), new(other, Guid.NewGuid())], mine, Enum.Parse<LedgerRole>(initialRole));
+        var state = new PaymentMethodsInfo([], [new(mine, Guid.NewGuid()), new(other, Guid.NewGuid())]);
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
             ? request.RequestUri!.AbsolutePath.EndsWith("/people")
-                ? Json(new PeopleInfo(people, state.MyPersonId, state.CurrentRole, Guid.NewGuid())) : Json(state)
+                ? Json(new PeopleInfo(people, Guid.NewGuid())) : Json(state)
             : new(HttpStatusCode.ServiceUnavailable), initialRole, mine);
         using var model = new PaymentMethodsManagementViewModel(fixture.Context);
         await model.LoadAsync(default);
@@ -759,8 +759,7 @@ public sealed class ManagementFeatureViewModelTests
         var creation = model.Creation;
         var writes = fixture.Requests.Where(request => request.Method == HttpMethod.Post).ToArray();
         Assert.Single(writes);
-        state = state with { CurrentRole = LedgerRole.Editor, MyPersonId = remapped ? other : mine };
-        fixture.SetPermissions(state.CurrentRole.ToString(), state.MyPersonId);
+        fixture.SetPermissions("Editor", remapped ? other : mine);
         await model.ResumeAsync(default);
         Assert.Equal(chosen, model.ChosenOwner);
         Assert.Equal(people.Single(person => person.PersonId == chosen).Name, model.OwnerName);
@@ -777,11 +776,11 @@ public sealed class ManagementFeatureViewModelTests
     }
 
     [Fact]
-    public async Task PaymentRecoveryEndsReplayWhenTheLaterReadLosesTheMapping()
+    public async Task PaymentRecoveryEndsReplayWhenTheLedgerReadLosesTheMapping()
     {
         var owner = Guid.NewGuid();
-        var payment = new PaymentMethodsInfo([], [new(owner, Guid.NewGuid())], owner, LedgerRole.Editor);
-        var people = new PeopleInfo([new(owner, "本人", null, null, Guid.NewGuid())], owner, LedgerRole.Editor, Guid.NewGuid());
+        var payment = new PaymentMethodsInfo([], [new(owner, Guid.NewGuid())]);
+        var people = new PeopleInfo([new(owner, "本人", null, null, Guid.NewGuid())], Guid.NewGuid());
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Post
             ? throw new HttpRequestException("応答を取得できません")
             : request.RequestUri!.AbsolutePath.EndsWith("/people", StringComparison.Ordinal) ? Json(people) : Json(payment), "Editor", owner);
@@ -792,7 +791,8 @@ public sealed class ManagementFeatureViewModelTests
         Assert.False(await model.SaveEditorAsync(null, null));
         var request = model.Creation;
         fixture.ConfirmedPermissions = new(LedgerRole.Editor, null);
-        payment = payment with { MyPersonId = null, OwnerOrderRevisions = [] };
+        payment = payment with { OwnerOrderRevisions = [] };
+        await fixture.Context.Api.GetLedgerAsync(fixture.Context.LedgerId);
 
         await model.ResumeAsync(default);
 
@@ -808,14 +808,15 @@ public sealed class ManagementFeatureViewModelTests
     }
 
     [Fact]
-    public async Task CategoryRecoveryDisablesSaveWhenTheLaterReadShowsDemotion()
+    public async Task CategoryRecoveryDisablesSaveWhenTheLedgerReadShowsDemotion()
     {
-        using var fixture = new ManagementTestContext(_ => Json(Categories with { CurrentRole = LedgerRole.Viewer }));
+        using var fixture = new ManagementTestContext(_ => Json(Categories));
         using var model = new CategoriesManagementViewModel(fixture.Context);
         model.Apply(Categories);
         await model.AddCommand.ExecuteAsync(null);
         model.Name = "保持";
         fixture.ConfirmedPermissions = new(LedgerRole.Viewer, null);
+        await fixture.Context.Api.GetLedgerAsync(fixture.Context.LedgerId);
 
         await model.ResumeAsync(default);
 
@@ -833,11 +834,11 @@ public sealed class ManagementFeatureViewModelTests
 
     private static PersonInfo Person(string name) => new(Guid.NewGuid(), name, null, null, Guid.NewGuid());
 
-    private static PeopleInfo People(PersonInfo[] rows, Guid? mine = null) => new(rows, mine, LedgerRole.Admin, Guid.NewGuid());
+    private static PeopleInfo People(PersonInfo[] rows) => new(rows, Guid.NewGuid());
 
     private static void ShowParticipants(ParticipantsManagementViewModel model, MembersInfo members, params PersonInfo[] rows)
     {
-        var people = People(rows, model.Context.Permissions?.MyPersonId);
+        var people = People(rows);
         var cache = model.Context.Api.Masters;
         cache.UpdatePeople(cache.Capture(), model.Context.LedgerId, people);
         model.Apply(members, people);
@@ -1277,7 +1278,7 @@ public sealed class ManagementFeatureViewModelTests
                 fail = null;
                 return StoreUnavailable();
             }
-            return Json(new PeopleInfo([new(choice.PersonId, "人物", null, null, Guid.NewGuid())], choice.PersonId, LedgerRole.Admin, Guid.NewGuid()));
+            return Json(new PeopleInfo([new(choice.PersonId, "人物", null, null, Guid.NewGuid())], Guid.NewGuid()));
         }, person: choice.PersonId);
         var actor = member with { AccountId = fixture.Context.AccountId, Role = LedgerRole.Admin, PersonId = choice.PersonId };
         members = new([actor, refreshed]);
@@ -1469,7 +1470,7 @@ public sealed class ManagementFeatureViewModelTests
                 fail = false;
                 return StoreUnavailable();
             }
-            return Json(People([available, assigned], assigned.PersonId));
+            return Json(People([available, assigned]));
         }, person: assigned.PersonId);
         using var model = new ParticipantsManagementViewModel(fixture.Context);
         ShowParticipants(model, new([Actor(model) with { PersonId = assigned.PersonId }, member]), assigned, missing, available);
@@ -1613,7 +1614,7 @@ public sealed class ManagementFeatureViewModelTests
             model!.CloseEditor();
             Assert.True(model.ExcludeCommand.ExecuteAsync(reopenSame ? member : replacement).IsCompletedSuccessfully);
             return failed ? StoreUnavailable() : missing
-                ? Json(new PeopleInfo([], null, LedgerRole.Admin, Guid.NewGuid()))
+                ? Json(new PeopleInfo([], Guid.NewGuid()))
                 : Json(members!);
         });
         var actor = member with { AccountId = fixture.Context.AccountId, Role = LedgerRole.Admin };
@@ -2028,8 +2029,8 @@ public sealed class ManagementFeatureViewModelTests
     public async Task CreationSeparatesDefiniteRejectionFromUnknownAndEndedReplay(string kind, int definiteStatus, int? wrongStatus)
     {
         var owner = Guid.NewGuid();
-        var people = new PeopleInfo([new(owner, "本人", null, null, Guid.NewGuid())], owner, LedgerRole.Admin, Guid.NewGuid());
-        var payments = new PaymentMethodsInfo([], [new(owner, Guid.NewGuid())], owner, LedgerRole.Admin);
+        var people = new PeopleInfo([new(owner, "本人", null, null, Guid.NewGuid())], Guid.NewGuid());
+        var payments = new PaymentMethodsInfo([], [new(owner, Guid.NewGuid())]);
         var writes = 0;
         using var fixture = new ManagementTestContext(request =>
         {
@@ -2187,19 +2188,18 @@ public sealed class ManagementFeatureViewModelTests
     {
         var unknown = reason == "replay";
         var expectedWrites = reason == "demotion" ? 0 : unknown ? 2 : 1;
-        var role = LedgerRole.Admin;
         var owner = Guid.NewGuid();
-        var people = new PeopleInfo([new(owner, "本人", null, null, Guid.NewGuid())], owner, LedgerRole.Admin, Guid.NewGuid());
-        var payments = new PaymentMethodsInfo([], [new(owner, Guid.NewGuid())], owner, LedgerRole.Admin);
+        var people = new PeopleInfo([new(owner, "本人", null, null, Guid.NewGuid())], Guid.NewGuid());
+        var payments = new PaymentMethodsInfo([], [new(owner, Guid.NewGuid())]);
         var writes = 0;
         using var fixture = new ManagementTestContext(request =>
         {
             if (request.Method == HttpMethod.Get)
             {
                 var path = request.RequestUri!.AbsolutePath;
-                return path.EndsWith("/people", StringComparison.Ordinal) ? Json(people with { CurrentRole = role })
-                    : path.EndsWith("/categories", StringComparison.Ordinal) ? Json(Categories with { CurrentRole = role })
-                    : Json(payments with { CurrentRole = role });
+                return path.EndsWith("/people", StringComparison.Ordinal) ? Json(people)
+                    : path.EndsWith("/categories", StringComparison.Ordinal) ? Json(Categories)
+                    : Json(payments);
             }
             writes++;
             if (unknown && writes == 1)
@@ -2257,7 +2257,6 @@ public sealed class ManagementFeatureViewModelTests
             {
                 // 復帰先APIの権限通知が一覧の再取得より先になる経路。
                 fixture.RestoreAuthentication();
-                role = LedgerRole.Viewer;
                 fixture.SetPermissions("Viewer", owner);
             }
             else
@@ -2285,12 +2284,10 @@ public sealed class ManagementFeatureViewModelTests
             if (reason != "demotion")
             {
                 fixture.RestoreAuthentication();
-                role = LedgerRole.Viewer;
                 fixture.SetPermissions("Viewer", owner);
             }
             await resume();
             Assert.Equal(message, state().Error);
-            role = LedgerRole.Admin;
             fixture.SetPermissions("Admin", owner);
             await resume();
             Assert.Equal(("", "閉じる", input, false), (state().Primary, state().Close, state().Name, state().CanSave));

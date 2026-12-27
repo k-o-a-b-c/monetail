@@ -18,7 +18,7 @@ public sealed class MasterRevisionReloadTests
         var old = new CategoryInfo(Guid.NewGuid(), "元の科目", IncomeExpenseKind.Expense, "Standard", null, null, Guid.NewGuid());
         var fresh = old with { Name = "取得した科目", Revision = Guid.NewGuid() };
         var other = old with { CategoryId = Guid.NewGuid() };
-        var before = new CategoriesInfo([old, other], Guid.NewGuid(), LedgerRole.Admin);
+        var before = new CategoriesInfo([old, other], Guid.NewGuid());
         var after = before with { Categories = removed ? [other] : [fresh, other] };
         var writes = 0;
         var deleteQueries = new List<string>();
@@ -65,7 +65,7 @@ public sealed class MasterRevisionReloadTests
     public async Task ExplicitReadInitializesFromTheResponseUnlessTheEditorHasBeenLeft(bool leave)
     {
         var row = new CategoryInfo(Guid.NewGuid(), "元の名前", IncomeExpenseKind.Expense, "Standard", null, null, Guid.NewGuid());
-        var old = new CategoriesInfo([row], Guid.NewGuid(), LedgerRole.Admin);
+        var old = new CategoriesInfo([row], Guid.NewGuid());
         var fresh = row with { Revision = Guid.NewGuid(), Name = "新しい名前" };
         Action? duringRead = null;
         using var fixture = new ManagementTestContext(request =>
@@ -106,7 +106,7 @@ public sealed class MasterRevisionReloadTests
             return RevisionProblem();
         });
         using var vm = new CategoriesManagementViewModel(fixture.Context);
-        vm.Apply(new([first, second], Guid.NewGuid(), LedgerRole.Admin));
+        vm.Apply(new([first, second], Guid.NewGuid()));
         vm.Selected = vm.Rows[0];
         await vm.EditCommand.ExecuteAsync(null);
         changeEditor = () =>
@@ -129,7 +129,7 @@ public sealed class MasterRevisionReloadTests
     {
         var a = new CategoryInfo(Guid.NewGuid(), "A", IncomeExpenseKind.Expense, "Standard", null, null, Guid.NewGuid());
         var b = a with { CategoryId = Guid.NewGuid(), Name = "B" };
-        var before = new CategoriesInfo([a, b], Guid.NewGuid(), LedgerRole.Admin);
+        var before = new CategoriesInfo([a, b], Guid.NewGuid());
         var freshA = a with { Name = "最新のA", Revision = Guid.NewGuid() };
         var freshB = b with { Name = "編集後のB", Revision = Guid.NewGuid() };
         var reads = 0;
@@ -185,7 +185,7 @@ public sealed class MasterRevisionReloadTests
     {
         var a = new PersonInfo(Guid.NewGuid(), "A", null, null, Guid.NewGuid());
         var b = a with { PersonId = Guid.NewGuid(), Name = "B" };
-        var old = new PeopleInfo([a, b], null, LedgerRole.Admin, Guid.NewGuid());
+        var old = new PeopleInfo([a, b], Guid.NewGuid());
         var freshA = a with { Revision = Guid.NewGuid(), Name = "最新のA" };
         var freshB = b with { Revision = Guid.NewGuid(), Name = "最新のB" };
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
@@ -219,19 +219,24 @@ public sealed class MasterRevisionReloadTests
     public async Task LosingWriteAccessDuringReloadDoesNotInferRemovalOrDiscardTheDraft()
     {
         var row = new CategoryInfo(Guid.NewGuid(), "科目", IncomeExpenseKind.Expense, "Standard", null, null, Guid.NewGuid());
-        var original = new CategoriesInfo([row], Guid.NewGuid(), LedgerRole.Admin);
-        using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
-            ? Json(original with { CurrentRole = LedgerRole.Viewer, Categories = [] })
-            : RevisionProblem());
+        var original = new CategoriesInfo([row], Guid.NewGuid());
+        Action? confirmDemotion = null;
+        using var fixture = new ManagementTestContext(request =>
+        {
+            if (request.Method != HttpMethod.Get)
+                return RevisionProblem();
+            confirmDemotion!();
+            return Json(original with { Categories = [] });
+        });
         using var vm = new CategoriesManagementViewModel(fixture.Context);
         vm.Apply(original);
         vm.Selected = vm.Rows[0];
         await vm.EditCommand.ExecuteAsync(null);
         vm.Name = "未保存";
         Assert.False(await vm.SaveEditorAsync(null, null));
-        fixture.ConfirmedPermissions = new(LedgerRole.Viewer, null);
+        confirmDemotion = () => fixture.SetPermissions("Viewer", null);
         await vm.ReloadConflictCommand.ExecuteAsync(null);
-        Assert.Equal(1, fixture.PermissionReads);
+        Assert.Equal(0, fixture.PermissionReads);
         Assert.True(vm.HasEditor);
         Assert.True(vm.HasRowConflict);
         Assert.False(vm.CanSave);
@@ -245,13 +250,12 @@ public sealed class MasterRevisionReloadTests
     {
         var owner = Guid.NewGuid();
         var other = Guid.NewGuid();
-        var people = new PeopleInfo([new(owner, "本人", null, null, Guid.NewGuid()), new(other, "別人", null, null, Guid.NewGuid())],
-            owner, LedgerRole.Admin, Guid.NewGuid());
+        var people = new PeopleInfo([new(owner, "本人", null, null, Guid.NewGuid()), new(other, "別人", null, null, Guid.NewGuid())], Guid.NewGuid());
         var a = new PaymentMethodInfo(Guid.NewGuid(), owner, "現金", null, null, Guid.NewGuid());
         var b = a with { PaymentMethodId = Guid.NewGuid(), Name = "銀行" };
         var version = Guid.NewGuid();
         var c = a with { PaymentMethodId = Guid.NewGuid(), OwnerPersonId = other, Name = "別人の現金" };
-        var before = new PaymentMethodsInfo([a, b, c], [new(owner, version), new(other, version)], owner, LedgerRole.Admin);
+        var before = new PaymentMethodsInfo([a, b, c], [new(owner, version), new(other, version)]);
         var newest = before with { PaymentMethods = [b, c], OwnerOrderRevisions = [new(owner, Guid.NewGuid()), new(other, version)] };
         var reads = 0;
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Put

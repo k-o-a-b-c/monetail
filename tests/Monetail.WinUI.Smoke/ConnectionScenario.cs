@@ -683,8 +683,7 @@ public partial class App
                 return TransfersHandler is not null ? await TransfersHandler(request, token) : Json(new TransferListInfo([], null));
             var ledger = path.StartsWith($"/ledgers/{second.LedgerId:D}/", StringComparison.Ordinal) ? second : FirstLedger;
             if (path.EndsWith("/payment-methods", StringComparison.Ordinal) && PaymentsHandler is null)
-                return Json(new PaymentMethodsInfo([], ledger.MyPersonId is Guid owner ? [new(owner, emptyPaymentOrderRevision)] : [],
-                    ledger.MyPersonId, ledger.Role));
+                return Json(new PaymentMethodsInfo([], ledger.MyPersonId is Guid owner ? [new(owner, emptyPaymentOrderRevision)] : []));
             if (ParticipantsHandler is not null && (path.Contains("/members", StringComparison.Ordinal) || path.Contains("/invitations", StringComparison.Ordinal)))
                 return await ParticipantsHandler(request, token);
             if (CategoriesHandler is not null && path.Contains("/categories", StringComparison.Ordinal))
@@ -694,7 +693,7 @@ public partial class App
             if (PeopleHandler is not null && path.Contains("/people", StringComparison.Ordinal))
                 return await PeopleHandler(request, token);
             if (path.EndsWith("/people", StringComparison.Ordinal)) return Json(new PeopleInfo(
-                [new(ledger.MyPersonId ?? person, "父", null, null, Guid.NewGuid())], ledger.MyPersonId, ledger.Role, Guid.NewGuid()));
+                [new(ledger.MyPersonId ?? person, "父", null, null, Guid.NewGuid())], Guid.NewGuid()));
             throw new InvalidOperationException("想定しない合成API要求: " + path);
         }
 

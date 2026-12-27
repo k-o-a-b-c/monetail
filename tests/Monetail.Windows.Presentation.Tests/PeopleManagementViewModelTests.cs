@@ -14,7 +14,7 @@ public sealed class PeopleManagementViewModelTests
 {
     private static readonly PersonInfo Person = new(Guid.NewGuid(), "本人", null, null, Guid.NewGuid());
     private static readonly PersonInfo Other = new(Guid.NewGuid(), "別の人物", null, null, Guid.NewGuid());
-    private static readonly PeopleInfo People = new([Person, Other], Person.PersonId, LedgerRole.Admin, Guid.NewGuid());
+    private static readonly PeopleInfo People = new([Person, Other], Guid.NewGuid());
 
     [Fact]
     public void DisplayPromotesOnlyTheCurrentPersonAndOrderEditingKeepsTheFullArray()
@@ -25,7 +25,7 @@ public sealed class PeopleManagementViewModelTests
         var expired = a with { PersonId = Guid.NewGuid(), Name = "期限外", ValidTo = DateOnly.MinValue };
         using var fixture = new ManagementTestContext(_ => throw new InvalidOperationException(), person: b.PersonId);
         using var model = new PeopleManagementViewModel(fixture.Context);
-        model.Apply(new([c, expired, a, b], b.PersonId, LedgerRole.Admin, Guid.NewGuid()));
+        model.Apply(new([c, expired, a, b], Guid.NewGuid()));
 
         Assert.Equal(new[] { b, c, a }, model.Rows.Select(row => row.Person));
         model.IncludeInactive = true;
@@ -138,7 +138,7 @@ public sealed class PeopleManagementViewModelTests
     [Fact]
     public async Task ResumePermissionLossPreservesEditorAndPreventsSaving()
     {
-        using var fixture = new Fixture(_ => Json(People with { CurrentRole = LedgerRole.Viewer, MyPersonId = null }));
+        using var fixture = new Fixture(_ => Json(People));
         var model = fixture.Model;
         model.Apply(People);
         model.Selected = model.Rows[0];
@@ -146,6 +146,7 @@ public sealed class PeopleManagementViewModelTests
         model.Name = "入力を残す";
         fixture.ConfirmedRole = "Viewer";
         fixture.ConfirmedPerson = null;
+        await fixture.Context.Api.GetLedgerAsync(fixture.Context.LedgerId);
         await model.ResumeAsync(default);
         Assert.Same(Person, model.Editing);
         Assert.Equal("入力を残す", model.Name);

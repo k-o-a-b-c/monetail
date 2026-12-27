@@ -737,7 +737,7 @@ public sealed class RecordEditorLifecycleTests
     [Theory]
     [InlineData("Viewer", true)]
     [InlineData("Editor", false)]
-    public async Task RecoveryConfirmsMismatchingPaymentPermissionsThroughLedgerGet(string role, bool mapped)
+    public async Task RecoveryUsesConfirmedLedgerPermissionsWithoutAnExtraGetForMasters(string role, bool mapped)
     {
         using var f = new Fixture();
         var receipt = await ReceiptEditorViewModel.OpenAsync(f.Context, null, default);
@@ -746,6 +746,7 @@ public sealed class RecordEditorLifecycleTests
         transfer.SuspendForAuthentication();
         f.PaymentRole = role;
         f.PaymentMapped = mapped;
+        await f.Context.Api.GetLedgerAsync(f.Context.LedgerId);
 
         await receipt.LoadRecoveryMastersAsync(default);
         await transfer.LoadRecoveryMastersAsync(default);
@@ -754,6 +755,7 @@ public sealed class RecordEditorLifecycleTests
         Assert.True(transfer.Editor.IsReadOnly);
         Assert.Equal(role, f.Context.Api.LedgerPermissions(f.Context.LedgerId)?.CurrentRole?.ToString());
         Assert.Equal(mapped ? f.Person : (Guid?)null, f.Context.Api.LedgerPermissions(f.Context.LedgerId)?.MyPersonId);
+        Assert.Equal(1, f.PermissionReads);
     }
 
     private sealed class Fixture : IDisposable
@@ -825,7 +827,7 @@ public sealed class RecordEditorLifecycleTests
                 if (path.EndsWith("/payment-methods"))
                     return FailPaymentMethods ? new(HttpStatusCode.ServiceUnavailable) : Json(Payments());
                 if (path.EndsWith("/categories"))
-                    return Json(new CategoriesInfo([new(Category, "科目", IncomeExpenseKind.Expense, "Exempt", null, null, Guid.NewGuid())], Guid.NewGuid(), Enum.Parse<LedgerRole>(PaymentRole)));
+                    return Json(new CategoriesInfo([new(Category, "科目", IncomeExpenseKind.Expense, "Exempt", null, null, Guid.NewGuid())], Guid.NewGuid()));
                 if (path == "/tax-rates")
                     return Json(new
                     {
@@ -842,7 +844,7 @@ public sealed class RecordEditorLifecycleTests
 
         private PeopleInfo People() => new(IncludeOtherPayment
             ? [new(Person, "本人", null, null, Guid.NewGuid()), new(OtherPerson, "他人", null, null, Guid.NewGuid())]
-            : [new(Person, "本人", null, null, Guid.NewGuid())], PaymentMapped ? Person : null, Enum.Parse<LedgerRole>(PaymentRole), Guid.NewGuid());
+            : [new(Person, "本人", null, null, Guid.NewGuid())], Guid.NewGuid());
         private PaymentMethodsInfo Payments()
         {
             List<PaymentMethodInfo> payments = [new(From, Person, "現金", null, null, Guid.NewGuid()), new(To, Person, "銀行", null, null, Guid.NewGuid())];
@@ -856,7 +858,7 @@ public sealed class RecordEditorLifecycleTests
                 payments.Add(new(OtherPayment, OtherPerson, "他人の現金", null, null, Guid.NewGuid()));
                 orders.Add(new(OtherPerson, Guid.NewGuid()));
             }
-            return new(payments.ToArray(), orders.ToArray(), PaymentMapped ? Person : null, Enum.Parse<LedgerRole>(PaymentRole));
+            return new(payments.ToArray(), orders.ToArray());
         }
         internal TransferEditorViewModel Transfer()
         {

@@ -35,7 +35,7 @@ public partial class App
                 rows = ids.Select(id => rows.Single(r => r.PersonId == id)).ToArray();
                 orderRevision = Guid.NewGuid();
             }
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new PeopleInfo(rows, mine, LedgerRole.Admin, orderRevision), options: BusinessJson) };
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new PeopleInfo(rows, orderRevision), options: BusinessJson) };
         };
         var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync(); await InvokeAsync(() => Find<Button>(root, "SettingsButton"));
         ListView list() => Find<ListView>(root, "PeopleList"); await Wait(() => list().Items.Count == 2);

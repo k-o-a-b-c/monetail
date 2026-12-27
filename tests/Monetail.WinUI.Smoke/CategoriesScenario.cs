@@ -298,7 +298,7 @@ public partial class App
             Rows.Add(new(Guid.NewGuid(), "終了済み", IncomeExpenseKind.Expense, "ReducedNewspaper", null, Today.AddDays(-1), Guid.NewGuid()));
             Rows.Add(new(Guid.NewGuid(), "開始前", IncomeExpenseKind.Income, "Exempt", Today.AddDays(1), null, Guid.NewGuid()));
         }
-        private object Result() => new { categories = Rows.ToArray(), orderRevision = revision, currentRole = Role };
+        private object Result() => new { categories = Rows.ToArray(), orderRevision = revision };
         private static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = JsonContent.Create(value, options: BusinessJson) };
         internal async Task<HttpResponseMessage> HandleAsync(HttpRequestMessage request, CancellationToken token)
         {

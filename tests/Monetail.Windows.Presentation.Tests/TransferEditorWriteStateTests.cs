@@ -24,9 +24,9 @@ public sealed class TransferEditorWriteStateTests
         {
             Context = TransferPermissionFixture.Create(Owner)
         };
-        model.UpdateMasters(new([new(Owner, "本人", null, null, Guid.NewGuid())], Owner, LedgerRole.Admin, Guid.NewGuid()),
+        model.UpdateMasters(new([new(Owner, "本人", null, null, Guid.NewGuid())], Guid.NewGuid()),
             new([new(From, Owner, "現金", null, null, Guid.NewGuid()),
-                new(To, Owner, "銀行", null, null, Guid.NewGuid())], [], Owner, LedgerRole.Admin));
+                new(To, Owner, "銀行", null, null, Guid.NewGuid())], []));
         return model;
     }
 

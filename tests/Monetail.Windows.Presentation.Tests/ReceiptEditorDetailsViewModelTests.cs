@@ -17,7 +17,7 @@ public sealed class ReceiptEditorDetailsViewModelTests
     private static readonly DateTime At = new(2026, 11, 19, 12, 0, 0);
     private static readonly CategoriesInfo Categories = new([
         new(Category, "食費", IncomeExpenseKind.Expense, "Standard", null, null, Guid.NewGuid()),
-        new(OtherCategory, "給料", IncomeExpenseKind.Income, "Exempt", null, null, Guid.NewGuid())], Guid.NewGuid(), LedgerRole.Admin);
+        new(OtherCategory, "給料", IncomeExpenseKind.Income, "Exempt", null, null, Guid.NewGuid())], Guid.NewGuid());
     private static ReceiptEditorViewModel Create()
     {
         var editor = ReceiptEditorState.Create(new()
@@ -28,7 +28,7 @@ public sealed class ReceiptEditorDetailsViewModelTests
         },
             (category, _) => new(category == Category ? IncomeExpenseKind.Expense : IncomeExpenseKind.Income, ReceiptTaxSelection.Exempt));
         var model = new ReceiptEditorViewModel(editor, () => new(false, "", false),
-            () => (new PeopleInfo([new(Person, "本人", null, null, Guid.NewGuid())], Person, LedgerRole.Admin, Guid.NewGuid()), null, Categories, Person))
+            () => (new PeopleInfo([new(Person, "本人", null, null, Guid.NewGuid())], Guid.NewGuid()), null, Categories, Person))
         {
             TaxHistory = new([])
         };

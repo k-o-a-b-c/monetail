@@ -79,7 +79,7 @@ public sealed class RecordHomeOwnershipTests
             shared = token;
             await gate.Task.WaitAsync(token);
         };
-        var categories = new CategoriesInfo([], Guid.NewGuid(), LedgerRole.Admin);
+        var categories = new CategoriesInfo([], Guid.NewGuid());
         fixture.Cache.UpdateCategories(fixture.Cache.Capture(), fixture.Ledger, categories);
         using var home = fixture.Create(window.Token);
         var read = home.StartAsync();
@@ -116,6 +116,7 @@ public sealed class RecordHomeOwnershipTests
         var read = old.StartAsync();
         old.Dispose();
         fixture.Cache.Clear();
+        fixture.Cache.ConfirmPermissions(fixture.Cache.Capture(), fixture.Ledger, new(LedgerRole.Admin, null), default);
         fixture.BeforePeople = null;
         using var current = fixture.Create();
         var reload = current.StartAsync();
@@ -294,7 +295,11 @@ public sealed class RecordHomeOwnershipTests
         fixture.Cache.ConfirmPermissions(fixture.Cache.Capture(), fixture.Ledger, new(LedgerRole.Viewer, null), default);
         using var home = fixture.Create();
 
-        await home.ResumeAsync();
+        var readGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.BeforePeople = _ => readGate.Task;
+        var read = home.ResumeAsync();
+        readGate.SetResult();
+        await read;
 
         Assert.NotNull(home.Receipts.Failure);
         Assert.NotNull(home.Transfers.Failure);
@@ -315,7 +320,7 @@ public sealed class RecordHomeOwnershipTests
         {
             get;
         }
-        public PeopleInfo People => new([new(Person, "本人", null, null, Guid.NewGuid())], null, LedgerRole.Admin, Guid.NewGuid());
+        public PeopleInfo People => new([new(Person, "本人", null, null, Guid.NewGuid())], Guid.NewGuid());
         public Func<CancellationToken, Task>? BeforePeople
         {
             get; set;
@@ -338,11 +343,11 @@ public sealed class RecordHomeOwnershipTests
                 {
                     if (BeforePeople is { } before)
                         await before(token);
-                    return Json(People);
+                    return PermissionFailure is not null ? ManagementTestContext.IndividualFailure(HttpStatusCode.NotFound) : Json(People);
                 }
                 if (path.EndsWith("/payment-methods", StringComparison.Ordinal))
                     return Json(new PaymentMethodsInfo([new(payment, Person, "現金", null, null, Guid.NewGuid())],
-                        [new(Person, Guid.NewGuid())], null, LedgerRole.Admin));
+                        [new(Person, Guid.NewGuid())]));
                 if (path.EndsWith("/receipts", StringComparison.Ordinal))
                     return Json(new ReceiptListInfo(ReceiptListViewModelTests.Rows(0, 1), null));
                 if (path.EndsWith("/transfers", StringComparison.Ordinal))
@@ -351,6 +356,7 @@ public sealed class RecordHomeOwnershipTests
             }));
             var session = new ClientSession(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, new Store(access));
             Api = new(session, http);
+            Cache.ConfirmPermissions(Cache.Capture(), Ledger, new(LedgerRole.Admin, null), default);
         }
         public RecordHomeViewModel Create(CancellationToken token = default) => new(Ledger, new(2026, 11, 10), Api, token);
         public void Dispose() { Api.Dispose(); http.Dispose(); }
