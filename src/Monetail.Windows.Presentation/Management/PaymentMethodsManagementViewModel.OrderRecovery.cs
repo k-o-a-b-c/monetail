@@ -31,6 +31,8 @@ public sealed partial class PaymentMethodsManagementViewModel
         checkedOrderPeople = null;
         recovery.AcceptOrderLists();
         People = people;
+        if (IsOrdering && people.People.FirstOrDefault(p => p.PersonId == OrderOwner) is { } owner)
+            OrderOwnerName = owner.Name;
         Apply(payments);
     }
 

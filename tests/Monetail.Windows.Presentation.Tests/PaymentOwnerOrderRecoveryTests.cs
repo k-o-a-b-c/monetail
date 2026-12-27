@@ -153,6 +153,38 @@ public sealed class PaymentOwnerOrderRecoveryTests
             get => Assert.EndsWith("/people", get.Path), get => Assert.EndsWith("/payment-methods", get.Path));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task NormalOrderResumeUsesCurrentOwnerNameOrKeepsTheLastKnownName(bool ownerStillExists)
+    {
+        var original = Original();
+        var person = new PersonInfo(owner, "元の名前", null, null, Guid.NewGuid());
+        var people = new PeopleInfo([person], Guid.NewGuid());
+        var payments = original;
+        using var fixture = new ManagementTestContext(request => request.RequestUri!.AbsolutePath.EndsWith("/people")
+            ? Json(people) : Json(payments));
+        using var model = new PaymentMethodsManagementViewModel(fixture.Context);
+        await model.LoadAsync(default);
+        await model.OrderCommand.ExecuteAsync(owner);
+        Assert.Equal(person.Name, model.OrderOwnerName);
+        model.SelectedOrder = model.OrderRows[0];
+        model.MoveDownCommand.Execute(null);
+        var draft = model.OrderRows.Select(r => r.Payment.PaymentMethodId).ToArray();
+
+        people = ownerStillExists ? new([person with { Name = "復帰時の名前" }], Guid.NewGuid()) : Nobody;
+        payments = ownerStillExists ? original : NoMethods;
+        fixture.RestoreAuthentication();
+        await fixture.Context.Api.GetLedgerAsync(fixture.Context.LedgerId);
+        await model.ResumeAsync(default);
+
+        Assert.Equal(ownerStillExists ? "復帰時の名前" : person.Name, model.OrderOwnerName);
+        Assert.Equal(owner, model.OrderOwner);
+        Assert.Equal(draft, model.OrderRows.Select(r => r.Payment.PaymentMethodId));
+        Assert.Equal(ownerStillExists, model.SaveOrderCommand.CanExecute(null));
+        Assert.All(fixture.Requests, request => Assert.Equal(HttpMethod.Get, request.Method));
+    }
+
     [Fact]
     public async Task ValuationConflictKeepsTargetAndDraftAndShowsTheReasonBesideTheFlag()
     {
