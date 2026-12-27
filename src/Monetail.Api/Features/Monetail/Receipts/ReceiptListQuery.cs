@@ -9,23 +9,16 @@ namespace Monetail.Api.Features.Monetail.Receipts;
 
 /// <summary>一覧の条件と、永続Data Protectionキーで保護した継続位置を扱う。</summary>
 internal sealed record ReceiptListQuery(string Month, Guid? OwnerPersonId, Guid? PaymentMethodId, string? Search,
-    string? Cursor, DateTime? From, DateTime? To, Guid? FocusReceiptId = null)
+    string? Cursor, DateTime? From, DateTime? To)
 {
     internal string? NormalizedSearch { get; } = Search is null ? null : SearchText.Normalize(Search);
 
-    internal static ReceiptListQuery Read(IQueryCollection query, string focusKey, out Guid? focusId)
+    internal static ReceiptListQuery Read(IQueryCollection query, string? additionalKey = null)
     {
-        focusId = null;
-        if (query.TryGetValue(focusKey, out var focus))
-        {
-            if (focus.Count != 1 || query.ContainsKey("cursor"))
-                throw LedgerPayload.Bad("フォーカス指定は1件とし、カーソルと同時に指定しないでください。", focusKey);
-            focusId = LedgerPayload.QueryUuid(focus.ToString(), focusKey);
-        }
-
-        string[] allowed = ["month", "ownerPersonId", "paymentMethodId", "q", "cursor", focusKey];
+        string[] allowed = ["month", "ownerPersonId", "paymentMethodId", "q", "cursor"];
         foreach (var item in query)
-            if (!allowed.Contains(item.Key, StringComparer.OrdinalIgnoreCase) || item.Value.Count != 1)
+            if (item.Value.Count != 1 || (!allowed.Contains(item.Key, StringComparer.OrdinalIgnoreCase) &&
+                !string.Equals(item.Key, additionalKey, StringComparison.OrdinalIgnoreCase)))
                 throw LedgerPayload.Bad("検索項目を確認してください。", item.Key);
         var month = query["month"].ToString(); DateTime? from = null, to = null;
         if (month != "all")
@@ -42,8 +35,10 @@ internal sealed record ReceiptListQuery(string Month, Guid? OwnerPersonId, Guid?
 
     internal static ReceiptListQuery ReadReceipts(IQueryCollection query)
     {
-        var filter = Read(query, "focusReceiptId", out var focusId);
-        return focusId is null ? filter : filter with { FocusReceiptId = focusId };
+        var filter = Read(query);
+        if (filter.Month != "all" && filter.Cursor is not null)
+            throw LedgerPayload.Bad("月指定ではカーソルを指定できません。", "cursor");
+        return filter;
     }
 
     private string Fingerprint => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { Month, OwnerPersonId = OwnerPersonId?.ToString("N"), PaymentMethodId = PaymentMethodId?.ToString("N"), Search = NormalizedSearch })));

@@ -25,7 +25,10 @@ public sealed partial class ReceiptListApiTests
             _ => initial.Replace("q=ABC", "q=other")
         };
         var error = await ListPage(f, next + "&cursor=" + Uri.EscapeDataString(cursor), 400);
-        AssertInvalidCursor(error);
+        if (change == "month")
+            Assert.Equal("cursor", InvalidInputAssertions.ReadField(error));
+        else
+            AssertInvalidCursor(error);
     }
 
     [Theory]

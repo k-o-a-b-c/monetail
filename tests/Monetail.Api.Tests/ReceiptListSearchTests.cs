@@ -48,15 +48,17 @@ public sealed partial class ReceiptListApiTests
     }
 
     [Fact]
-    public async Task ListPayerPaymentAndShopConditionsAreAndedBeforePaging()
+    public async Task ListMonthReturnsAllRowsMatchingPayerPaymentAndShopInOrder()
     {
         await using var f = await RecordApiFixture.Create();
         var ids = SeedList(f, 201, shop: "スーパー"); SeedList(f, 3, f.OtherPayment, shop: "スーパー", start: 1000);
         SeedList(f, 4, shop: "薬局", start: 2000); SeedList(f, 5, at: "2026-12-01T00:00:00", shop: "スーパー", start: 3000);
         var owner = "&ownerPersonId=" + D(f.Owner); var payment = "&paymentMethodId=" + D(f.Payment);
         var conditions = "month=2026-11" + owner + payment + "&q=" + Uri.EscapeDataString("すーぱー");
-        var first = await ListPage(f, conditions); var second = await ListPage(f, conditions + "&cursor=" + Uri.EscapeDataString(first["nextCursor"]!.GetValue<string>()));
-        Assert.Equal(ids.Reverse().Take(200).Select(D), first["receipts"]!.AsArray().Concat(second["receipts"]!.AsArray()).Select(r => r!["receiptId"]!.GetValue<string>()));
+        var page = await ListPage(f, conditions);
+        Keys(page, "receipts", "nextCursor");
+        Assert.Null(page["nextCursor"]);
+        Assert.Equal(ids.Reverse().Select(D), page["receipts"]!.AsArray().Select(r => r!["receiptId"]!.GetValue<string>()));
         Assert.Equal(3, (await ListPage(f, "month=2026-11&ownerPersonId=" + D(f.Other)))["receipts"]!.AsArray().Count);
         Assert.Equal(3, (await ListPage(f, "month=2026-11&paymentMethodId=" + D(f.OtherPayment)))["receipts"]!.AsArray().Count);
         Assert.Empty((await ListPage(f, "month=all" + owner + "&paymentMethodId=" + D(f.OtherPayment)))["receipts"]!.AsArray());

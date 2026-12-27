@@ -33,6 +33,24 @@ public sealed partial class ReceiptListApiTests
     }
 
     [Fact]
+    public async Task MonthlyListDoesNotReturnPartialRowsOnReadFailure()
+    {
+        await using var f = await RecordApiFixture.Create();
+        SeedList(f, 1);
+        var failure = new FailRecordQuery("FROM ledger_receipts r");
+        using var host = HistoryHost(f, failure);
+        using var client = f.App.Client(host);
+        await f.App.LoginAsync(client);
+        var before = f.Snapshot();
+
+        var error = await ListPage(f, "month=2026-11", 500, client);
+        Assert.True(failure.Triggered);
+        StoreProblemAssertions.AssertInternalError(error);
+        Assert.False(error.ContainsKey("receipts"));
+        Assert.Equal(before, f.Snapshot());
+    }
+
+    [Fact]
     public async Task ListUsesTheAcceptedSessionUntilTheNextRequest()
     {
         await using var f = await RecordApiFixture.Create(); SeedList(f, 101);

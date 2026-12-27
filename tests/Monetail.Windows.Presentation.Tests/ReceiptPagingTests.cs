@@ -26,12 +26,12 @@ public sealed class ReceiptPagingTests
             var offset = q.Cursor is null ? 0 : int.Parse(q.Cursor);
             return Task.FromResult(new ReceiptListInfo(ReceiptListViewModelTests.Rows(offset, Math.Min(100, count - offset)), offset + 100 < count ? (offset + 100).ToString() : null));
         });
-        await state.StartAsync(new("2026-11", owner, payment, "店舗"));
+        await state.StartAsync(new("all", owner, payment, "店舗"));
         while (state.NextCursor is not null)
             await state.ObserveViewportAsync(state.Rows.Count - 1, true, true);
         Assert.Equal(count, state.Rows.Count);
         Assert.Equal(ReceiptListViewModelTests.Rows(0, count), state.Rows.Select(item => item.Receipt));
-        Assert.All(queries, q => { Assert.Equal("2026-11", q.Month); Assert.Equal(owner, q.OwnerPersonId); Assert.Equal(payment, q.PaymentMethodId); Assert.Equal("店舗", q.Q); });
+        Assert.All(queries, q => { Assert.Equal("all", q.Month); Assert.Equal(owner, q.OwnerPersonId); Assert.Equal(payment, q.PaymentMethodId); Assert.Equal("店舗", q.Q); });
         Assert.Equal(Enumerable.Range(1, Math.Max(1, (count + 99) / 100)).Select(i => i == 1 ? null : ((i - 1) * 100).ToString()), queries.Select(q => q.Cursor));
     }
 

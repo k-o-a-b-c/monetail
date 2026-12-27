@@ -87,7 +87,7 @@ docs/specs/api/
 | 科目 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [科目API](features/categories.md)、[DB](../db/features/categories.md)、[管理画面](../winui/features/categories.md) |
 | 支払方法 | CRUD・所有者別順序・評価額属性を実装。残高記録との整合検証は後続 | [人物・科目・支払方法・共通税率](implementation/masters.md) | [支払方法API](features/payment-methods.md)、[DB](../db/features/payment-methods.md)、[管理画面](../winui/features/payment-methods.md)、[共通再送](common/retries.md) |
 | 共通税区分・税率履歴 | 全履歴GET実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [共通税区分・税率履歴API](features/tax-rates.md)、[DB](../db/features/tax-rates.md)、[同期CLI](../../deployment/api-operations.md#税率履歴の全履歴同期cli)、[Clientキャッシュ](../../architecture/winui.md#共通税率履歴キャッシュ) |
-| レシート | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [レシートAPI](features/receipts.md)、[DB](../db/features/receipts.md)、[画面](../winui/features/receipts.md) |
+| レシート | 月指定全件・全期間100件単位で一覧を取得。詳細・書込は一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [レシートAPI](features/receipts.md)、[DB](../db/features/receipts.md)、[画面](../winui/features/receipts.md) |
 | レシート履歴候補・自動補完 | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [履歴API](features/receipt-history.md)、[候補画面](../winui/features/receipt-history.md) |
 | 振替 | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [振替API](features/transfers.md)、[DB](../db/features/transfers.md) |
 | 振替履歴 | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [振替履歴API](features/transfer-history.md) |

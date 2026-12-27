@@ -19,6 +19,14 @@ public sealed class RecordSearchState(DateOnly today)
         TransferText = AppliedTransferName = text;
         return true;
     }
+    public void ApplySavedReceipt(ReceiptSnapshot saved, PaymentMethodsInfo methods)
+    {
+        Receipts.SelectMonth(DateOnly.FromDateTime(saved.TransactionAt));
+        var owner = methods.PaymentMethods.FirstOrDefault(method => method.PaymentMethodId == saved.PaymentMethodId)?.OwnerPersonId;
+        if (Receipts.OwnerPersonId != owner) Receipts.OwnerPersonId = null;
+        if (Receipts.PaymentMethodId != saved.PaymentMethodId) Receipts.PaymentMethodId = null;
+        ApplySharedText(SearchText.Contains(saved.ShopName, Receipts.AppliedShop) ? Receipts.AppliedShop : "");
+    }
     public void ApplySavedTransfer(TransferSnapshot saved, PaymentMethodsInfo methods)
     {
         Receipts.SelectMonth(DateOnly.FromDateTime(saved.TransactionAt));

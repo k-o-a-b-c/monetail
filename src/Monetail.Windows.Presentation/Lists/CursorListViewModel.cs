@@ -29,14 +29,12 @@ public abstract partial class CursorListViewModel<TItem> : ObservableObject, IRe
     {
         get;
     }
-    protected abstract bool HasFocus
-    {
-        get;
-    }
+    protected virtual bool HasFocus => false;
     protected abstract TItem? FindSavedItem(Guid id);
-    protected abstract Task FocusSavedAsync(Guid id, CancellationToken token);
+    protected virtual Func<Guid, CancellationToken, Task>? FocusMissingSaved => null;
     protected abstract Task RetrySavedAsync(Guid id, CancellationToken token);
     private Guid? savedTarget;
+    protected Guid? FailedSavedTarget => Failure is null ? null : savedTarget;
     public bool IsFindingSaved
     {
         get; private set;
@@ -180,7 +178,7 @@ public abstract partial class CursorListViewModel<TItem> : ObservableObject, IRe
         try
         {
             await read;
-            if (!focused)
+            if (!focused && FocusMissingSaved is { } focusMissing)
             {
                 while (epoch == generation && !token.IsCancellationRequested && Failure is null && FindSavedItem(id) is null &&
                     NextCursor is not null && AutomaticFillCount < 2)
@@ -189,7 +187,7 @@ public abstract partial class CursorListViewModel<TItem> : ObservableObject, IRe
                     return;
                 if (FindSavedItem(id) is null)
                 {
-                    var focus = FocusSavedAsync(id, token);
+                    var focus = focusMissing(id, token);
                     epoch = generation;
                     await focus;
                 }

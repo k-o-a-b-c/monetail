@@ -13,11 +13,11 @@ public sealed class RecordListQueryNameTests
     public async Task NamesIgnoreCaseForFilteringFocusAndContinuation(bool transfer)
     {
         await using var f = await RecordApiFixture.Create();
-        var ids = transfer ? SeedTransferList(f, 102, name: "ABC") : SeedList(f, 102, shop: "ABC");
+        var ids = transfer ? SeedTransferList(f, 102, name: "ABC") : SeedList(f, 101, shop: "ABC");
         var records = transfer ? "transfers" : "receipts";
         var idName = transfer ? "transferId" : "receiptId";
-        var focus = transfer ? "focusTransferId" : "focusReceiptId";
         var target = D(ids[100]);
+        var focusQuery = transfer ? $"&focusTransferId={target}" : "";
         var common = $"month=all&ownerPersonId={D(f.Owner)}&paymentMethodId={D(f.Payment)}&q=abc";
         var mixed = $"MoNtH=all&OwNeRpErSoNiD={D(f.Owner)}&PAYMENTMETHODID={D(f.Payment)}&Q=abc";
         Task<JsonObject> Page(string query, int status = 200) =>
@@ -25,10 +25,10 @@ public sealed class RecordListQueryNameTests
         f.Role("Viewer");
         var before = f.Snapshot();
 
-        var original = await Page($"{common}&{focus}={target}");
-        var refocused = await Page($"{mixed}&{focus.ToUpperInvariant()}={target}");
-        Assert.True(JsonNode.DeepEquals(original[records], refocused[records]));
-        Assert.Equal(target, refocused[records]![0]![idName]!.GetValue<string>());
+        var original = await Page(common + focusQuery);
+        var same = await Page(mixed + focusQuery.ToUpperInvariant());
+        Assert.True(JsonNode.DeepEquals(original[records], same[records]));
+        Assert.Equal(target, same[records]![0]![idName]!.GetValue<string>());
         var cursor = Uri.EscapeDataString(original["nextCursor"]!.GetValue<string>());
         var next = await Page($"{mixed}&CuRsOr={cursor}");
         Assert.Equal(D(ids[0]), Assert.Single(next[records]!.AsArray())![idName]!.GetValue<string>());
@@ -36,7 +36,12 @@ public sealed class RecordListQueryNameTests
 
         foreach (var exclusion in new[] { "MONTH=2027-01", $"MONTH=all&OWNERPERSONID={Guid.NewGuid():D}",
             $"MONTH=all&PAYMENTMETHODID={Guid.NewGuid():D}", "MONTH=all&Q=xyz" })
-            await Page($"{exclusion}&{focus.ToUpperInvariant()}={target}", 404);
+        {
+            if (transfer)
+                await Page($"{exclusion}{focusQuery.ToUpperInvariant()}", 404);
+            else
+                Assert.Empty((await Page(exclusion))[records]!.AsArray());
+        }
 
         Assert.Equal(before, f.Snapshot());
     }

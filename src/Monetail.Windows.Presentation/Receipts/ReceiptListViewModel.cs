@@ -48,51 +48,39 @@ public sealed partial class ReceiptListViewModel(
         PeopleRequestException or PaymentMethodRequestException => "マスタ情報を取得できませんでした。参加状態と権限を確認してください。",
         _ => "レシートを取得できませんでした"
     };
-    public Guid? FocusReceiptId => conditions?.FocusReceiptId;
     private ReceiptListQuery? conditions;
     protected override bool HasQuery => conditions is not null;
-    public Task StartAsync(ReceiptListQuery query, CancellationToken token = default)
-    {
-        return StartReadAsync(query, token);
-    }
+    public Task StartAsync(ReceiptListQuery query, CancellationToken token = default) =>
+        FailedSavedTarget is Guid id && query == conditions
+            ? ReadSavedMonthAsync(query, id, token)
+            : StartReadAsync(query, token);
+
     private Task StartReadAsync(ReceiptListQuery query, CancellationToken token, bool findingSaved = false)
     {
         ResetPages(findingSaved);
-        conditions = new(query.Month, query.OwnerPersonId, query.PaymentMethodId, query.Q, focusReceiptId: query.FocusReceiptId);
+        conditions = new(query.Month, query.OwnerPersonId, query.PaymentMethodId, query.Q);
         return ReadAsync(false, token);
     }
-    public Task ShowSavedAsync(ReceiptListQuery query, Guid receiptId, CancellationToken token = default) =>
-        base.ShowSavedAsync(receiptId, () => StartReadAsync(query, token, findingSaved: true), query.FocusReceiptId is not null, token);
-    protected override bool HasFocus => conditions?.FocusReceiptId is not null;
+
+    public Task ShowSavedAsync(Guid receiptId, CancellationToken token = default) =>
+        ReadSavedMonthAsync(search.Receipts.Query(), receiptId, token);
+
+    private Task ReadSavedMonthAsync(ReceiptListQuery query, Guid id, CancellationToken token)
+    {
+        if (query.Month == "all") throw new ArgumentException("保存したレシートの取引月が必要です。", nameof(query));
+        return base.ShowSavedAsync(id, () => StartReadAsync(query, token, findingSaved: true), false, token);
+    }
+
     protected override ReceiptListItem? FindSavedItem(Guid id) => Rows.FirstOrDefault(row => row.ReceiptId == id);
-    protected override Task FocusSavedAsync(Guid id, CancellationToken token)
-    {
-        var query = conditions!;
-        return StartReadAsync(new(query.Month, query.OwnerPersonId, query.PaymentMethodId, query.Q, focusReceiptId: id), token, findingSaved: true);
-    }
-    protected override Task RetrySavedAsync(Guid id, CancellationToken token) => ShowSavedAsync(search.Receipts.Query(), id, token);
-    [RelayCommand]
-    public Task ReturnToStartAsync(CancellationToken token = default) => conditions is { } query
-        ? StartAsync(new(query.Month, query.OwnerPersonId, query.PaymentMethodId, query.Q), token) : Task.CompletedTask;
-    protected override void ResetReadOrigin()
-    {
-        var query = conditions!;
-        conditions = new(query.Month, query.OwnerPersonId, query.PaymentMethodId, query.Q);
-    }
-    protected override void NotifyState()
-    {
-        base.NotifyState();
-        OnPropertyChanged(nameof(FocusReceiptId));
-    }
+    protected override Task RetrySavedAsync(Guid id, CancellationToken token) => ReadSavedMonthAsync(conditions!, id, token);
     protected override async Task<CursorPage<ReceiptListItem>> LoadPageAsync(string? cursor, CancellationToken token)
     {
         var query = conditions!;
-        var page = await load(new(query.Month, query.OwnerPersonId, query.PaymentMethodId, query.Q, cursor, cursor is null ? query.FocusReceiptId : null), token);
+        var page = await load(new(query.Month, query.OwnerPersonId, query.PaymentMethodId, query.Q, cursor), token);
         return new(page.Receipts.Select(row => new ReceiptListItem(row, paymentName)), page.NextCursor);
     }
     protected override ReadFailure ClassifyFailure(Exception error, string? cursor) => error switch
     {
-        ReceiptRequestException { StatusCode: HttpStatusCode.NotFound } when cursor is null && conditions?.FocusReceiptId is not null => ReadFailure.Restart,
         ReceiptRequestException { StatusCode: HttpStatusCode.BadRequest, Code: "invalid_cursor" } => ReadFailure.InvalidCursor,
         ApiConnectionException or LedgerRequestException or ReceiptRequestException or AuthenticationRejectedException or AuthenticationContextChangedException
             or PeopleRequestException or PaymentMethodRequestException or CategoryRequestException or IOException or HttpRequestException

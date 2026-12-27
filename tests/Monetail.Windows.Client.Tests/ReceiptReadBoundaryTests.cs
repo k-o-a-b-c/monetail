@@ -55,12 +55,12 @@ public sealed partial class ReceiptsClientTests
     }
 
     [Theory]
-    [InlineData("categories")] [InlineData("receipt-error")]
+    [InlineData("categories")] [InlineData("receipt-detail-error")]
     public async Task ExistingAndErrorResponsesRetain64KiBBound(string operation)
     {
-        using var f = new Fixture(_ => new(operation == "receipt-error" ? HttpStatusCode.BadRequest : HttpStatusCode.OK) { Content = new StreamContent(new ChunkStream(new byte[65537])) });
+        using var f = new Fixture(_ => new(operation == "receipt-detail-error" ? HttpStatusCode.BadRequest : HttpStatusCode.OK) { Content = new StreamContent(new ChunkStream(new byte[65537])) });
         await Assert.ThrowsAsync<ApiConnectionException>(() => operation switch {
-            "categories" => f.Api.ListCategoriesAsync(Ledger), _ => f.Api.ListReceiptsAsync(Ledger, new("all"))
+            "categories" => f.Api.ListCategoriesAsync(Ledger), _ => f.Api.GetReceiptAsync(Ledger, Receipt)
         });
         Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
     }

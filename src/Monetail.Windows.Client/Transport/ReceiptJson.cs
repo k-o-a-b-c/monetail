@@ -105,14 +105,6 @@ internal static class ReceiptJson
     }
 }
 
-// 100件上限のある配列はストリームの構築時にも検証し、後から101件を黙って切り捨てない。
-internal sealed class ReceiptRows : Collection<ReceiptSummaryInfo>
-{
-    protected override void InsertItem(int index, ReceiptSummaryInfo item)
-    {
-        if (Count >= 100 || item is null) throw new JsonException(); base.InsertItem(index, item);
-    }
-}
 internal sealed class ReceiptCandidateNames : Collection<string>
 {
     protected override void InsertItem(int index, string item)
@@ -120,5 +112,5 @@ internal sealed class ReceiptCandidateNames : Collection<string>
         if (Count >= 100 || item is null || item.Length > 100) throw new JsonException(); base.InsertItem(index, item);
     }
 }
-internal sealed record ReceiptPagePayload(ReceiptRows Receipts, string? NextCursor);
+internal sealed record ReceiptPagePayload(ReceiptSummaryInfo[] Receipts, string? NextCursor);
 internal sealed record ReceiptSuggestionsPayload(ReceiptCandidateNames Suggestions, bool HasMore);

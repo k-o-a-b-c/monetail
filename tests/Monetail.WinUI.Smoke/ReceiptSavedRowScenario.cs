@@ -1,10 +1,10 @@
-using System.Globalization;
-using System.Net;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
-using Monetail.WinUI.Views.Receipts;
+using Monetail.Domain.Receipts;
+using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
+using Monetail.Windows.Presentation.Workspace;
+using Monetail.WinUI.Views.Workspace;
 using Windows.Foundation;
 
 namespace Monetail.WinUI.Smoke;
@@ -15,61 +15,62 @@ public partial class App
     {
         using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
         var masters = new PaymentServer();
-        var reads = new List<int>();
-        var missing = Guid.NewGuid();
+        var methods = new PaymentMethodsInfo(masters.Rows.ToArray(),
+            masters.People().People.Select(p => new PaymentOwnerOrderInfo(p.PersonId, Guid.NewGuid())).ToArray());
+        var saved = new ReceiptSnapshot(new(2026, 11, 10), "店舗", null, masters.ActiveId,
+            TaxInclusionMode.Inclusive, TaxRoundingMode.Floor, null, null, null,
+            [new(null, Guid.NewGuid(), null, [new(null, 0, "品名", 1, 1, 0, 0, null, ExpenseType.Variable, OccurrenceType.Regular, null, [masters.Mine])])]);
+        var rows = Enumerable.Range(1, 450).Select(i => new ReceiptSummaryInfo(Guid.Parse(i.ToString("x32")),
+            saved.TransactionAt.AddSeconds(450 - i), saved.ShopName, null, saved.PaymentMethodId, 1, null)).ToArray();
+        var reads = new List<Dictionary<string, string>>();
+        var committed = false;
         fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People()));
-        fixture.UsePaymentPermissions(masters); fixture.PaymentsHandler = masters.HandleAsync;
+        fixture.UsePaymentPermissions(masters);
+        fixture.PaymentsHandler = masters.HandleAsync;
         fixture.ReceiptsHandler = (request, _) =>
         {
-            if (request.Method != HttpMethod.Get)
-                throw new InvalidOperationException("保存行探索から書込を実行してはいけません。");
             var query = TransferQueryValues(request.RequestUri!);
-            var offset = query.TryGetValue("cursor", out var cursor) ? int.Parse(cursor) : 0;
-            if (query.TryGetValue("focusReceiptId", out var focus))
-            {
-                if (Guid.Parse(focus) == missing)
-                {
-                    reads.Add(-1);
-                    return Task.FromResult(NotFoundProblem());
-                }
-                offset = int.Parse(Guid.Parse(focus).ToString("N"), NumberStyles.HexNumber, CultureInfo.InvariantCulture) - 1;
-            }
-            reads.Add(offset);
-            return Task.FromResult(PaymentServer.Json(new ReceiptListInfo(Enumerable.Range(offset + 1, 100).Select(i => new ReceiptSummaryInfo(
-                Guid.Parse(i.ToString("x32")), new(2026, 11, 10), "店舗" + i, null, masters.ActiveId, i, null)).ToArray(), (offset + 100).ToString())));
+            if (request.Method != HttpMethod.Get || !request.RequestUri!.AbsolutePath.EndsWith("/receipts") ||
+                query.ContainsKey("cursor") || query.ContainsKey("focusReceiptId"))
+                throw new InvalidOperationException("この復帰に必要なのは通常の一覧GETだけです。");
+            reads.Add(query);
+            return Task.FromResult(PaymentServer.Json(new ReceiptListInfo(committed && query["month"] == "2026-11" ? rows : [], null)));
         };
         var root = await OpenSyntheticWindow(fixture);
         await StartSyntheticAsync();
-        var view = Find<ReceiptListView>(root, "ReceiptsView");
-        var model = view.ViewModel ?? throw new InvalidOperationException("一覧VMがありません。");
+        var home = Find<RecordHomePage>(root, "HomePage").ViewModel ?? throw new InvalidOperationException("ホームVMがありません。");
         var list = Find<ListView>(root, "ReceiptList");
-        await Wait(() => list.IsLoaded && All(list).OfType<ScrollViewer>().Any());
+        Find<RadioButton>(root, "ReceiptAllPeriods").IsChecked = true;
+        await Wait(() => reads.Count == 2 && window!.ReceiptHomeReady);
+        var owner = Find<ComboBox>(root, "ReceiptOwner");
+        owner.SelectedItem = owner.Items.Cast<RecordFilterChoice>().Single(choice => choice.Id == masters.Mine);
+        await Wait(() => reads.Count == 3 && window!.ReceiptHomeReady);
+        var keyword = Find<TextBox>(root, "RecordKeyword");
+        keyword.Text = "別の店名";
+        await InvokeAsync(() => Find<Button>(root, "RecordKeywordSearch"));
+        await Wait(() => reads.Count == 4 && window!.ReceiptHomeReady);
+        Check(reads[^1]["month"] == "all" && reads[^1]["q"] == keyword.Text, "保存前は全期間と入力した店名が確定済み");
+
+        // レシート編集の送信は未接続。保存済みIDを受け取るホームの入口から、実際のGET・ListViewを確認する。
+        committed = true;
+        var id = rows[^1].ReceiptId;
+        var before = reads.Count;
+        await home.ShowSavedReceiptAsync(id, saved, methods);
         var scroll = All(list).OfType<ScrollViewer>().First();
-        var first = Find<Button>(root, "ReceiptReturnToStart");
-        Check(first.Visibility == Visibility.Collapsed, "通常のレシート一覧では先頭復帰ボタンを表示しない");
-        foreach (var target in new[] { 250, 450 })
-        {
-            var before = reads.Count;
-            var id = Guid.Parse(target.ToString("x32"));
-            await model.ShowSavedAsync(new("all"), id);
-            await Wait(() => list.SelectedItem is not null && list.ContainerFromItem(list.SelectedItem) is FrameworkElement { IsLoaded: true, ActualHeight: > 0 } item &&
-                item.TransformToVisual(scroll).TransformPoint(new Point()).Y >= 0 &&
-                item.TransformToVisual(scroll).TransformPoint(new Point()).Y < scroll.ViewportHeight);
-            await Settle();
-            Check(model.SelectedReceiptId == id && ReferenceEquals(list.SelectedItem, model.SelectedItem) &&
-                reads.Skip(before).SequenceEqual(target == 250 ? new[] { 0, 100, 200 } : new[] { 0, 100, 200, 449 }),
-                "レシート保存行を300件以内なら通常探索、それ以外ならfocus取得で選択/表示し、余分に読まない: " + target);
-            Check((first.Visibility == Visibility.Visible) == (target == 450), "レシートの先頭復帰はfocus表示中だけ利用できる: " + target);
-        }
-        var count = reads.Count;
-        await InvokeAsync(() => first);
-        await Wait(() => model.HasLoaded && !model.IsLoading && !model.IsFocused && model.Rows[0].ReceiptId == Guid.Parse(1.ToString("x32")));
-        Check(reads.Skip(count).SequenceEqual(new[] { 0 }) && model.SelectedItem is null && first.Visibility == Visibility.Collapsed,
-            "先頭に戻るは同じ条件の最初の100件を一度だけ取得し、focusと選択を解除する");
-        count = reads.Count;
-        await model.ShowSavedAsync(new("all", focusReceiptId: missing), missing);
+        await Wait(() => home.Receipts.SelectedReceiptId == id && list.SelectedItem is not null &&
+            list.ContainerFromItem(list.SelectedItem) is FrameworkElement { IsLoaded: true, ActualHeight: > 0 } item &&
+            item.TransformToVisual(scroll).TransformPoint(new Point()).Y >= 0 &&
+            item.TransformToVisual(scroll).TransformPoint(new Point()).Y < scroll.ViewportHeight);
+        Check(reads.Count == before + 1 && reads[^1]["month"] == "2026-11" &&
+            reads[^1]["ownerPersonId"] == masters.Mine.ToString("D") && string.IsNullOrEmpty(reads[^1].GetValueOrDefault("q")) &&
+            Find<TextBox>(root, "ReceiptMonth").Text == "2026-11" && keyword.Text == "" && list.Items.Count == rows.Length &&
+            ReferenceEquals(list.SelectedItem, home.Receipts.SelectedItem),
+            "全期間から取引月へ戻り、一致する人物だけを残す。月全件GETの450行目を選択して画面内に表示");
+
+        before = reads.Count;
+        await home.ShowSavedReceiptAsync(Guid.NewGuid(), saved, methods);
         await Settle();
-        Check(reads.Skip(count).SequenceEqual(new[] { -1, 0 }) && model.Failure is null && model.SelectedItem is null && !model.IsFocused,
-            "レシートfocusの404は一度だけ通常の先頭へ復旧し、存在理由を断定しない");
+        Check(reads.Count == before + 1 && home.Receipts.Failure is null && list.SelectedItem is null && list.Items.Count == rows.Length,
+            "同じ月でも保存IDが見つからなければ追加GETせず、別の行を選ばない");
     }
 }

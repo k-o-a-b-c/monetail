@@ -9,12 +9,30 @@ namespace Monetail.Api.Tests;
 
 public sealed partial class ReceiptListApiTests
 {
-    [Fact]
-    public async Task ListEmptyHasExactTopLevelAndDoesNotWrite()
+    [Theory]
+    [InlineData("all")]
+    [InlineData("2026-11")]
+    public async Task ListEmptyHasExactTopLevelAndDoesNotWrite(string month)
     {
         await using var f = await RecordApiFixture.Create(); var before = f.Snapshot();
-        var page = await ListPage(f, "month=all"); Keys(page, "receipts", "nextCursor");
+        var page = await ListPage(f, "month=" + month); Keys(page, "receipts", "nextCursor");
         Assert.Empty(page["receipts"]!.AsArray()); Assert.Null(page["nextCursor"]); Assert.Equal(before, f.Snapshot());
+    }
+
+    [Theory]
+    [InlineData("month=2026-11&cursor=", "cursor")]
+    [InlineData("month=2026-11&cursor=invalid", "cursor")]
+    [InlineData("month=2026-11&focusReceiptId=00000000-0000-0000-0000-000000000001", "focusReceiptId")]
+    [InlineData("month=all&focusReceiptId=00000000-0000-0000-0000-000000000001", "focusReceiptId")]
+    public async Task ListRejectsRetiredParametersBeforeLookingUpTheRowOrCursor(string query, string field)
+    {
+        await using var f = await RecordApiFixture.Create();
+        SeedList(f, 1);
+        var before = f.Snapshot();
+        var error = await ListPage(f, query, 400);
+        Assert.Equal(field, InvalidInputAssertions.ReadField(error));
+        Assert.False(error.ContainsKey("receipts"));
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Fact]

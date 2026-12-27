@@ -24,7 +24,7 @@ public sealed partial class ReceiptsClientTests
 
     [Theory]
     [InlineData("first")]
-    [InlineData("focus")]
+    [InlineData("month")]
     [InlineData("detail")]
     [InlineData("suggestions")]
     [InlineData("autofill")]
@@ -34,7 +34,7 @@ public sealed partial class ReceiptsClientTests
         await Assert.ThrowsAsync<ApiConnectionException>(() => operation switch
         {
             "first" => f.Api.ListReceiptsAsync(Ledger, new("all")),
-            "focus" => f.Api.ListReceiptsAsync(Ledger, new("all", focusReceiptId: Receipt)),
+            "month" => f.Api.ListReceiptsAsync(Ledger, new("2026-11")),
             _ => Read(f, operation)
         });
         Assert.Single(f.Requests);
@@ -92,7 +92,7 @@ public sealed partial class ReceiptsClientTests
     [Fact]
     public async Task RefreshPreservesEveryOpaqueListConditionAndProactiveRefreshDoesNotIssueAnExtraGet()
     {
-        var query = new ReceiptListQuery("2026-11", Owner, Payment, " ＡＢＣ+& ", "old/opaque+cursor");
+        var query = new ReceiptListQuery("all", Owner, Payment, " ＡＢＣ+& ", "old/opaque+cursor");
         using var f = new Fixture(request => request.RequestUri!.AbsolutePath == "/connect/token" ? RefreshedTokens() : Json(Page()));
         f.Store.Current = new("old", "refresh", DateTimeOffset.UtcNow.AddSeconds(-1)); await f.Api.ListReceiptsAsync(Ledger, query);
         Assert.Equal(2, f.Requests.Count); Assert.EndsWith("/connect/token", f.Requests[0].Uri);

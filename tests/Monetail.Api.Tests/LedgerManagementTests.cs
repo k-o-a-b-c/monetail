@@ -231,7 +231,6 @@ public sealed class LedgerManagementTests
         foreach (var path in new[]
         {
             $"/receipts/{missingTarget}", $"/transfers/{missingTarget}",
-            $"/receipts?month=all&focusReceiptId={missingTarget}",
             $"/transfers?month=all&focusTransferId={missingTarget}"
         })
         {
