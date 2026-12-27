@@ -173,7 +173,8 @@ public partial class App
             Check(!Find<Button>(root, "AddPaymentButton").IsEnabled && ((PaymentRow)Find<ListView>(root, "PaymentsList").Items[0]).Payment.OwnerPersonId == server.Other,
                 "人物未対応Editorは追加不可、本人優先なしで人物共通順を表示");
         }
-        await CheckMissingPaymentOrderOwner();
+        foreach (var returnToList in new[] { false, true })
+            await CheckMissingPaymentOrderOwner(returnToList);
         await CheckPaymentRecovery();
     }
     private async Task CheckPaymentNameMultilinePaste(FrameworkElement root)

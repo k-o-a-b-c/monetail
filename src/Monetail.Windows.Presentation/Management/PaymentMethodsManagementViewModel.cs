@@ -132,16 +132,19 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     public bool CanRetryEditorRead => recovery.CheckingTarget && !editorDenied && HasEditor &&
         (Context.CanRetryPermissionCheck || Context.CanOperate && CanWriteTarget);
     public bool CanSubmit => CanSave || CanRetryEditorRead || Context.CanRetryPermissionCheck;
-    public bool CanSave => Context.CanOperate && HasEditor && !editorDenied && !HasRowConflict && !recovery.CheckingTarget && (creationUncertain ? CanReplayCreation : CanWriteEditor);
+    public bool CanSave => Context.CanOperate && HasEditor && !editorDenied && !HasRowConflict && !recovery.CheckingTarget &&
+        (creationUncertain ? CanReplayCreation : ChosenOwner is { } owner && !recovery.CheckingOrder(owner) && CanWriteEditor);
 
     private bool CanWriteEditor => Editing is { } row
         ? IsDeleting ? CanDelete(row) : CanEdit(row)
         : ChosenOwner is { } owner && CanManageOwner(owner);
     private bool CanEdit(PaymentMethodInfo row) => CanManageOwner(row.OwnerPersonId) && !missing.Contains(row.PaymentMethodId);
     private bool CanDelete(PaymentMethodInfo row) => CanEdit(row);
-    private bool CanAdd() => Context.CanOperate && Info?.OwnerOrderRevisions.Any(p => CanManageOwner(p.OwnerPersonId)) == true && !HasEditor && !IsOrdering;
-    private bool CanEditSelected() => Context.CanOperate && !HasEditor && !IsOrdering && Selected is { } row && !recovery.BlocksRow(row.Payment.PaymentMethodId) && CanEdit(row.Payment);
-    private bool CanDeleteSelected() => Context.CanOperate && !HasEditor && !IsOrdering && Selected is { } row && !recovery.BlocksRow(row.Payment.PaymentMethodId) && CanDelete(row.Payment);
+    private bool CanAdd() => Context.CanOperate && !HasEditor && !IsOrdering &&
+        Info?.OwnerOrderRevisions.Any(p => !recovery.CheckingOrder(p.OwnerPersonId) && CanManageOwner(p.OwnerPersonId)) == true;
+    private bool RowReady(PaymentMethodInfo row) => !recovery.CheckingOrder(row.OwnerPersonId) && !recovery.BlocksRow(row.PaymentMethodId);
+    private bool CanEditSelected() => Context.CanOperate && !HasEditor && !IsOrdering && Selected is { } row && RowReady(row.Payment) && CanEdit(row.Payment);
+    private bool CanDeleteSelected() => Context.CanOperate && !HasEditor && !IsOrdering && Selected is { } row && RowReady(row.Payment) && CanDelete(row.Payment);
     private bool CanOrder(Guid owner) => Context.CanOperate && !HasEditor && !IsOrdering && CanManageOwner(owner) && !recovery.BlocksOrder(owner);
     private bool CanSaveOrder() => Context.CanOperate && IsOrdering && !orderDenied && !HasOrderConflict && !CheckingOrder && CanManageOwner(OrderOwner);
     private bool CanMoveUp() => CanSaveOrder() && SelectedOrder is not null && OrderRows.IndexOf(SelectedOrder) > 0;
@@ -268,7 +271,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
 
         OnPropertyChanged(nameof(IsEmpty));
         var previousOwner = SelectedOwner;
-        Owners = (People?.People ?? []).Where(p => Info?.OwnerOrderRevisions.Any(o => o.OwnerPersonId == p.PersonId) == true)
+        Owners = (People?.People ?? []).Where(p => !recovery.CheckingOrder(p.PersonId) && Info?.OwnerOrderRevisions.Any(o => o.OwnerPersonId == p.PersonId) == true)
             .Select(p => new PersonRow(p, p.PersonId == Context.Permissions?.MyPersonId)).ToArray();
         OnPropertyChanged(nameof(Owners));
         SelectedOwner = Owners.FirstOrDefault(row => row.Person.PersonId == previousOwner?.Person.PersonId) ?? (HasEditor ? previousOwner : null);
@@ -276,14 +279,13 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     }
 
     [RelayCommand(CanExecute = nameof(CanAdd))]
-    private Task AddAsync() => OpenAsync(null, false);
+    private Task AddAsync() => CanAdd() ? OpenAsync(null, false) : Task.CompletedTask;
     [RelayCommand(CanExecute = nameof(CanEditSelected))]
-    private Task EditAsync() => OpenAsync(Selected!.Payment, false);
+    private Task EditAsync() => CanEditSelected() ? OpenAsync(Selected!.Payment, false) : Task.CompletedTask;
     [RelayCommand(CanExecute = nameof(CanDeleteSelected))]
-    private Task DeleteAsync() => OpenAsync(Selected!.Payment, true);
+    private Task DeleteAsync() => CanDeleteSelected() ? OpenAsync(Selected!.Payment, true) : Task.CompletedTask;
     private async Task OpenAsync(PaymentMethodInfo? person, bool deletion)
     {
-        if (person is not null && recovery.BlocksRow(person.PaymentMethodId)) return;
         if (person is not null && recovery.NeedsFreshRow(person.PaymentMethodId))
         {
             if (!await recovery.RefreshListAsync(Context, LoadListAsync) || !InitializeFromList(person, deletion))
@@ -638,7 +640,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
                     if (!current()) return;
                     recovery.RequireOrderCheck(owner);
                     checkedOrderPeople = null;
-                    NotifyState();
+                    RenderRows();
                 });
                 if (!current()) return;
                 Apply(result, fromRead: false);

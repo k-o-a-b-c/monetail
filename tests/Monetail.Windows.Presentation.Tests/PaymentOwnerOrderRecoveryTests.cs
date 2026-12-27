@@ -68,6 +68,9 @@ public sealed class PaymentOwnerOrderRecoveryTests
             Assert.True(model.HasListRetry);
             Assert.False(string.IsNullOrWhiteSpace(model.ListError));
             Assert.False(model.OrderCommand.CanExecute(owner));
+            Assert.False(model.AddCommand.CanExecute(null));
+            await model.AddCommand.ExecuteAsync(null);
+            Assert.False(model.HasEditor);
             await model.RetryListCommand.ExecuteAsync(null);
         }
         else
@@ -87,6 +90,92 @@ public sealed class PaymentOwnerOrderRecoveryTests
         Assert.False(model.HasListRetry);
         Assert.False(model.OrderCommand.CanExecute(owner));
         Assert.Single(fixture.Requests.Where(r => r.Method == HttpMethod.Put));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ClosedOwnerCheckBlocksOnlyThatOwnersWritesUntilBothListsAreConfirmed(bool failPeopleRead)
+    {
+        var other = Guid.NewGuid();
+        var original = Original();
+        var otherPayment = original.PaymentMethods[0] with { PaymentMethodId = Guid.NewGuid(), OwnerPersonId = other };
+        var payments = new PaymentMethodsInfo([.. original.PaymentMethods, otherPayment],
+            [.. original.OwnerOrderRevisions, new(other, Guid.NewGuid())]);
+        var people = new PeopleInfo([new(owner, "自分", null, null, Guid.NewGuid()),
+            new(other, "家族", null, null, Guid.NewGuid())], Guid.NewGuid());
+        var peopleReads = 0;
+        var paymentReads = 0;
+        using var fixture = new ManagementTestContext(request =>
+        {
+            if (request.Method == HttpMethod.Put) return IndividualFailure(HttpStatusCode.NotFound);
+            if (request.Method == HttpMethod.Post)
+            {
+                using var body = JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+                Assert.Equal(other, body.RootElement.GetProperty("ownerPersonId").GetGuid());
+                var created = otherPayment with { PaymentMethodId = Guid.NewGuid(), Name = "新規" };
+                payments = payments with { PaymentMethods = [.. payments.PaymentMethods, created] };
+                return Json(payments, HttpStatusCode.Created);
+            }
+            Assert.Equal(HttpMethod.Get, request.Method);
+            if (request.RequestUri!.AbsolutePath.EndsWith("/people"))
+                return ++peopleReads == 2 && failPeopleRead ? new(HttpStatusCode.BadGateway) : Json(people);
+            Assert.EndsWith("/payment-methods", request.RequestUri.AbsolutePath);
+            return ++paymentReads == 2 && !failPeopleRead ? new(HttpStatusCode.BadGateway) : Json(payments);
+        });
+        using var model = new PaymentMethodsManagementViewModel(fixture.Context);
+        await model.LoadAsync(default);
+        var previousOwner = model.Owners.Single(row => row.Person.PersonId == owner);
+        await model.OrderCommand.ExecuteAsync(owner);
+        await model.SaveOrderCommand.ExecuteAsync(null);
+        model.CancelOrderCommand.Execute(null);
+
+        Assert.True(model.HasListRetry);
+        Assert.False(string.IsNullOrWhiteSpace(model.ListError));
+        model.Selected = model.Groups.Single(group => group.OwnerId == owner).First();
+        Assert.False(model.OrderCommand.CanExecute(owner));
+        Assert.False(model.EditCommand.CanExecute(null));
+        Assert.False(model.DeleteCommand.CanExecute(null));
+        await model.EditCommand.ExecuteAsync(null);
+        await model.DeleteCommand.ExecuteAsync(null);
+        Assert.False(model.HasEditor);
+        Assert.False(await model.SaveEditorAsync(null, null));
+
+        model.Selected = model.Groups.Single(group => group.OwnerId == other).Single();
+        Assert.True(model.OrderCommand.CanExecute(other));
+        Assert.True(model.EditCommand.CanExecute(null));
+        Assert.True(model.DeleteCommand.CanExecute(null));
+        Assert.True(model.AddCommand.CanExecute(null));
+        await model.AddCommand.ExecuteAsync(null);
+        var allowed = Assert.Single(model.Owners);
+        Assert.Equal(other, allowed.Person.PersonId);
+        model.Name = "新規";
+        model.SelectedOwner = previousOwner;
+        Assert.False(model.CanSave);
+        Assert.False(await model.SaveEditorAsync(null, null));
+        model.SelectedOwner = allowed;
+        Assert.True(await model.SaveEditorAsync(null, null));
+        model.CloseEditor();
+        Assert.True(model.HasListRetry);
+        Assert.False(string.IsNullOrWhiteSpace(model.ListError));
+        model.Selected = model.Groups.Single(group => group.OwnerId == owner).First();
+        Assert.False(model.EditCommand.CanExecute(null));
+
+        Assert.Equal(failPeopleRead ? 5 : 6, fixture.Requests.Count);
+        await model.RetryListCommand.ExecuteAsync(null);
+        Assert.False(model.HasListRetry);
+        model.Selected = model.Groups.Single(group => group.OwnerId == owner).First();
+        Assert.True(model.EditCommand.CanExecute(null));
+        Assert.True(model.DeleteCommand.CanExecute(null));
+        Assert.True(model.OrderCommand.CanExecute(owner));
+        await model.AddCommand.ExecuteAsync(null);
+        model.SelectedOwner = model.Owners.Single(row => row.Person.PersonId == owner);
+        Assert.True(model.CanSave);
+        Assert.Equal(failPeopleRead ? (3, 2) : (2, 3), (peopleReads, paymentReads));
+        Assert.Equal(7, fixture.Requests.Count);
+        Assert.Equal(1, fixture.PermissionReads);
+        Assert.Equal(new[] { HttpMethod.Put, HttpMethod.Post },
+            fixture.Requests.Where(request => request.Method != HttpMethod.Get).Select(request => request.Method));
     }
 
     [Fact]
