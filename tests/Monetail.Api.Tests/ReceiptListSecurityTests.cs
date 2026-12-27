@@ -1,11 +1,7 @@
 using System.Net.Http.Json;
 using System.Data.Common;
 using System.Net;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.Extensions.DependencyInjection;
-using Monetail.Api.Persistence;
 using Xunit;
 using static Monetail.Api.Tests.RecordApiTestData;
 
@@ -36,17 +32,20 @@ public sealed partial class ReceiptListApiTests
         using var expired = await f.Client.GetAsync(f.Root + "?month=all"); Assert.Equal(HttpStatusCode.Unauthorized, expired.StatusCode);
     }
 
-    [Theory]
-    [InlineData("member", 404)] [InlineData("expire", 401)] [InlineData("viewer", 200)]
-    public async Task ListRechecksCurrentAccessAfterExecutingPageQuery(string kind, int status)
+    [Fact]
+    public async Task ListUsesTheAcceptedSessionUntilTheNextRequest()
     {
         await using var f = await RecordApiFixture.Create(); SeedList(f, 101);
-        var mutation = new ListReadMutation(f.App.Time, kind);
-        using var host = f.App.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddDbContext<ApiDbContext>(options => options.AddInterceptors(mutation))));
-        using var client = f.App.Client(host); await f.App.LoginAsync(client); mutation.Armed = true; var before = f.Snapshot();
-        var page = await ListPage(f, "month=all", status, client); Assert.False(mutation.Armed);
-        if (status != 200) { Assert.False(page.ContainsKey("receipts")); Assert.Null(page["latest"]); Assert.Equal(before, f.Snapshot()); }
-        else Assert.Equal(100, page["receipts"]!.AsArray().Count);
+        var expiry = new ExpireAfterPageRead(f.App.Time);
+        using var host = HistoryHost(f, expiry); using var client = f.App.Client(host); await f.App.LoginAsync(client);
+
+        expiry.Armed = true;
+        var page = await ListPage(f, "month=all", client: client);
+        Assert.False(expiry.Armed); Assert.Equal(100, page["receipts"]!.AsArray().Count);
+
+        using var next = await client.GetAsync(f.Root + "?month=all");
+        Assert.Equal(HttpStatusCode.Unauthorized, next.StatusCode);
+        Assert.DoesNotContain("receiptId", await next.Content.ReadAsStringAsync());
     }
 
     [Fact]
@@ -73,23 +72,18 @@ public sealed partial class ReceiptListApiTests
         Assert.Empty((await ListPage(f, "month=all&paymentMethodId=" + D(otherPayment)))["receipts"]!.AsArray());
     }
 
-    private sealed class ListReadMutation(LoginTestApp.LoginTime clock, string kind) : DbCommandInterceptor
+    private sealed class ExpireAfterPageRead(LoginTestApp.LoginTime clock) : DbCommandInterceptor
     {
         public bool Armed { get; set; }
-        public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
+        public override ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData,
+            DbDataReader result, CancellationToken cancellationToken = default)
         {
             if (Armed && command.CommandText.Contains("FROM ledger_receipts r", StringComparison.Ordinal))
             {
                 Armed = false;
-                if (kind == "expire") clock.Advance(TimeSpan.FromDays(15));
-                else
-                {
-                    using var mutation = command.Connection!.CreateCommand(); mutation.Transaction = command.Transaction;
-                    mutation.CommandText = kind == "member" ? "DELETE FROM ledger_members" : "UPDATE ledger_members SET role='Viewer'";
-                    await mutation.ExecuteNonQueryAsync(cancellationToken);
-                }
+                clock.Advance(TimeSpan.FromDays(15));
             }
-            return result;
+            return ValueTask.FromResult(result);
         }
     }
 }

@@ -105,6 +105,19 @@ internal static class RecordApiTestData
         }
     }
 
+    internal sealed class FailRecordQuery(string marker) : DbCommandInterceptor
+    {
+        public bool Triggered { get; private set; }
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData,
+            InterceptionResult<DbDataReader> result, CancellationToken token = default)
+        {
+            if (!command.CommandText.Contains(marker, StringComparison.Ordinal))
+                return ValueTask.FromResult(result);
+            Triggered = true;
+            throw new InvalidOperationException("synthetic-store-secret");
+        }
+    }
+
     internal static Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> HistoryHost(RecordApiFixture f, DbCommandInterceptor interceptor) =>
         f.App.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddDbContext<ApiDbContext>(options => options.AddInterceptors(interceptor))));
 

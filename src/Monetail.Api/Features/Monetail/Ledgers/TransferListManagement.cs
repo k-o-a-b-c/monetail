@@ -10,7 +10,7 @@ namespace Monetail.Api.Features.Monetail.Ledgers;
 public sealed partial class LedgerManagementService
 {
     public Task<object> ListTransfersAsync(Guid ledger, IQueryCollection query, IDataProtectionProvider protection,
-        CurrentSession actor, CancellationToken token) => InLedgerAsync(ledger, actor, _ => true, async _ =>
+        CurrentSession actor, CancellationToken token) => ReadInLedgerAsync(ledger, actor, _ => true, async _ =>
     {
         var filter = TransferListQuery.Read(query); var position = filter.Position(ledger, protection); var search = filter.Filter;
         var connection = (SqliteConnection)context.Database.GetDbConnection();

@@ -73,23 +73,18 @@ public static class LedgerEndpoints
             LedgerPayload.RequireDistinctIds(ids, "ledgerIds");
             return Results.Ok(await service.SaveOrderAsync(revision, ids, http.GetCurrentSession(), http.RequestAborted));
         }).RequireRateLimiting(LedgerRateLimits.WritePolicy);
-        routes.MapGet("", async Task<IResult> (HttpContext http, LedgerService service, SessionService sessions) =>
+        routes.MapGet("", async (HttpContext http, LedgerService service) =>
         {
-            var current = http.GetCurrentSession();
-            if (!await sessions.IsCurrentAsync(current, http.RequestAborted)) return Results.Unauthorized();
             LedgerPayload.RequireEmptyQuery(http.Request.Query);
-            var response = await service.ListAsync(current, http.RequestAborted);
-            return response is null ? Results.Unauthorized() : Results.Ok(response);
+            return Results.Ok(await service.ListAsync(http.GetCurrentSession(), http.RequestAborted));
         }).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
-        routes.MapGet("/{id:guid}", async Task<IResult> (Guid id, HttpContext http, LedgerService service, SessionService sessions, LedgerManagementService access) =>
+        routes.MapGet("/{id:guid}", async Task<IResult> (Guid id, HttpContext http, LedgerService service) =>
         {
-            await RejectUnexpectedLedgerQueryAsync(id, http, access);
-            var current = http.GetCurrentSession();
-            if (!await sessions.IsCurrentAsync(current, http.RequestAborted)) return Results.Unauthorized();
-            var key = id;
-            var row = await service.VisibleLedgers(current, key).SingleOrDefaultAsync(http.RequestAborted);
-            if (!await sessions.IsCurrentAsync(current, http.RequestAborted)) return Results.Unauthorized();
-            return row is null ? BusinessErrors.NotFound() : Results.Ok(row);
+            var row = await service.VisibleLedgers(http.GetCurrentSession(), id).SingleOrDefaultAsync(http.RequestAborted);
+            if (row is null)
+                return BusinessErrors.NotFound();
+            LedgerPayload.RequireEmptyQuery(http.Request.Query);
+            return Results.Ok(row);
         }).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
     }
 

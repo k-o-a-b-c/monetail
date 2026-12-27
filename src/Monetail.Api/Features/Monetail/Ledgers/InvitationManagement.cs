@@ -12,7 +12,7 @@ public sealed record InvitationPreview(string Status, Guid LedgerId, string Ledg
 public sealed partial class LedgerManagementService
 {
     public Task<object> GetInvitationsAsync(Guid id, string? unexpectedQueryName, CurrentSession actor, CancellationToken token) =>
-        InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ =>
+        ReadInLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ =>
         {
             LedgerPayload.RequireEmptyQuery(unexpectedQueryName);
             return await InvitationsAsync(id, Now, token);

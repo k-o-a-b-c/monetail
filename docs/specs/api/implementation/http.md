@@ -6,7 +6,10 @@
 
 ### 業務APIの認証・認可の単純化（DEC-362・363・利用者確認済み）
 
-正本は[共通HTTP境界・認可](../common/http.md#共通http境界認可)。全業務API（振替・後続の残高等を含む）に適用する。現行の業務処理内・確定前のセッション／アカウント再検証、参照・自動補完の応答前の参加・権限再検証、書込・競合応答の認可の重複照会を廃止する。参加・ロール・本人対応を一度取得して要求内で利用し、対象の個別権限と書込の整合性は同一書込トランザクションで保証する。`authentication_changed` の業務応答は不要になる。招待の期限・使用済み・取消状態、最後の有効なAdminの保護、認証・全体アカウント管理等の個別の安全性要件は維持する。既存の業務APIと関連テストは未対応。受付時失効は401、受付後の失効・停止のみで通常の成功要求を拒否せず次の要求を401とすること、認証済みアカウントによる参加・権限確認、他家計簿情報の非公開、書込の競合・ロールバックを検証する。現行 `LedgerApiSupport.cs` の `InLedgerAsync`・`RequireMemberAsync`、レシート／振替の書込・競合処理、補完処理、支払方法等の重複照会を整理する。自動補完は取得時点の認可に基づく候補を返し、途中のロール・人物対応変更による専用のnull化／拒否は廃止する。次の要求・保存では最新の権限を確認する。既存の途中変更テストは新契約に整合させ、認可の成立時点と書込の並行更新安全性を検証する。認証APIの個別契約とClientの認証復帰は変更しない。
+正本は[共通HTTP境界・認可](../common/http.md#共通http境界認可)・[読取整合性](../common/concurrency.md#読取整合性)。
+
+- **読取GET**：家計簿の一覧と個別、人物・科目・支払方法・参加者・招待の一覧、レシート・振替の一覧・詳細・候補・自動補完は受付時の認証結果を使用する。所属・権限は必要な範囲で一度確認し、返却直前には再照会しない。複数SQLの参照と認可は同じ読取スナップショット、単一SQLで完結する家計簿個別・通常一覧はその文で整合させる。家計簿一覧の管理行の初期化だけは従来どおり原子的に行う。共通税率GETは従来どおり家計簿参加を要求しない。API/Windowsの成功DTOやエラー形式は変更しない。
+- **残り**：本文の前に必要な拒否とトランザクション内の書込権限・原子性を保つ形で、書込・競合応答、開く操作、招待preview/accept等の再検証を整理する。処理中の旧401（`authentication_changed` 等）はこれらの経路に残る。招待の期限・使用済み・取消、最後の有効なAdminの保護、認証・全体アカウント管理の固有の本人確認は対象外。残高等の未実装経路での検証も後続。
 
 ### 応答圧縮の標準化（DEC-448）
 正本は[形式と選択](../common/http.md#形式と選択)・[応答形式](../common/http.md#応答形式が受理されない場合)。API側は認証済みBearerの非秘密業務ルートだけでASP.NET Core標準の応答圧縮を適用する。対象のMIMEはJSONとProblem Details。API独自のq値パーサー・400/406・書込確定前チェックは廃止した。採用版[11.0.1](https://github.com/dotnet/aspnetcore/blob/v11.0.1/src/Middleware/ResponseCompression/src/ResponseCompressionProvider.cs#L97-L124)がワイルドカードで明示拒否したzstdも選び得る組み合わせだけ、標準型付きヘッダーで除外する（[RFC 9110 §12.5.3](https://www.rfc-editor.org/rfc/rfc9110.html#section-12.5.3)）。[実HTTP・境界テスト](../../../../tests/README.md#apiのhttp圧縮)で業務本文・再送、認証方式と招待の除外、要求の上限と拒否を確認する。業務エラー全体のProblem Details形式への移行やWindows Clientの受信処理は別工程。
@@ -55,7 +58,7 @@ Webの家計簿招待における業務3経路の対応は[Web台帳](../../web/
 正本は[認証共通契約](../auth/security.md#401応答の認証ヘッダー)。
 
 - **工程2-Aで対応済み**。認証の受付時に、Cookie・Bearer両対応の保護APIは `WWW-Authenticate` に `Bearer` または `Bearer error="invalid_token"` を返す。業務APIの受付時認証も同じチャレンジを使う。空のAuthorizationや未対応方式からCookieに切り替えず、通常の権限不足403・認証障害500／503と区別する。Cookie専用経路とOAuthにはそれぞれの契約を適用する。[認証実装台帳](auth.md#auth-implementation) · [工程2-Aの検証](https://github.com/k-o-a-b-c/monetail/blob/9c038730291e5d946b5fe93ad518c5190c7ae143/tests/README.md#認証apiの共通http境界工程2-a)
-- **業務処理中の未対応差分**。`LedgerApiSupport.RequireLoginAsync` の `authentication_changed` や、`LedgerEndpoints` の処理中の `Results.Unauthorized()` は、受付時の認証チャレンジを経由しない。これらは[業務APIの認証・認可の単純化](#業務apiの認証認可の単純化dec-362363利用者確認済み)で、セッション・アカウントの再検証を受付時に集約する際に整理する。その工程で残る401を棚卸しし、本文の有無にかかわらず所定のヘッダーが付くこととClientの認証復帰を検証する。
+- **業務処理中の残りの401**：[読取GET](#業務apiの認証認可の単純化dec-362363利用者確認済み)は受付時の認証チャレンジを使用する。書込・招待preview等の `authentication_changed` と開く・作成等の `Results.Unauthorized()` は各操作の境界を整理する工程で扱う。
 
 ### 405のAllowヘッダー（DEC-417）
 

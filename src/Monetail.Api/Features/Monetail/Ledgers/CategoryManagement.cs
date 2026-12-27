@@ -19,9 +19,9 @@ public sealed partial class LedgerManagementService
     private static CategoryInfo Category(LedgerCategory row) => new(row.Id, row.Name, row.IncomeExpense.ToString(),
         row.TaxCategoryCode, row.ValidFrom, row.ValidTo, row.Revision);
 
-    private async Task<CategoriesResponse> CategoriesAsync(Guid id, CurrentSession actor, CancellationToken token)
+    private async Task<CategoriesResponse> CategoriesAsync(Guid id, CurrentSession actor, CancellationToken token, LedgerMember? member = null)
     {
-        var member = await RequireMemberAsync(id, actor, _ => true, token);
+        member ??= await RequireMemberAsync(id, actor, _ => true, token);
         var rows = await context.Set<LedgerCategory>().AsNoTracking().Where(row => row.LedgerId == id)
             .OrderBy(row => row.DisplayOrder).ThenBy(row => row.Id).ToArrayAsync(token);
         var revision = await context.Set<Ledger>().Where(row => row.Id == id).Select(row => row.CategoryOrderRevision).SingleAsync(token);
@@ -29,10 +29,10 @@ public sealed partial class LedgerManagementService
     }
 
     public Task<object> GetCategoriesAsync(Guid id, string? unexpectedQueryName, CurrentSession actor, CancellationToken token) =>
-        InLedgerAsync(id, actor, _ => true, async _ =>
+        ReadInLedgerAsync(id, actor, _ => true, async member =>
         {
             LedgerPayload.RequireEmptyQuery(unexpectedQueryName);
-            return await CategoriesAsync(id, actor, token);
+            return await CategoriesAsync(id, actor, token, member);
         }, token);
 
     internal Task<object> CreateCategoryAsync(Guid id, LedgerPayload input, BusinessRequestId requestKey, CurrentSession actor, CancellationToken token) =>
