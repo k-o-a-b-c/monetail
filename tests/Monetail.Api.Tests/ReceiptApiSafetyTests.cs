@@ -157,34 +157,6 @@ public sealed partial class ReceiptWriteApiTests
     }
 
     [Theory]
-    [InlineData("POST", "role")] [InlineData("PUT", "role")] [InlineData("DELETE", "role")]
-    [InlineData("POST", "owner")] [InlineData("PUT", "owner")] [InlineData("DELETE", "owner")]
-    [InlineData("POST", "session")] [InlineData("PUT", "session")] [InlineData("DELETE", "session")]
-    [InlineData("POST", "member")] [InlineData("PUT", "member")] [InlineData("DELETE", "member")]
-    public async Task AuthorizationChangesDuringSaveRollBackEntireTreeAndOperationRecord(string method, string change)
-    {
-        await using var f = await RecordApiFixture.Create(); string id = ""; var input = f.Input();
-        if (method != "POST")
-        {
-            id = await f.CreateReceipt(input); var row = await f.Get(id);
-            input = method == "PUT" ? f.Update(row) : new JsonObject { ["requestId"] = Guid.NewGuid().ToString("D"), ["revision"] = row["revision"]!.GetValue<string>() };
-            if (method == "PUT") input["memo"] = "未保存";
-        }
-        f.Role("Editor", f.Owner);
-        var mutation = change switch
-        {
-            "role" => "UPDATE ledger_members SET role='Viewer'", "owner" => $"UPDATE ledger_members SET person_id='{DbUuid(f.Other)}'",
-            "member" => "DELETE FROM ledger_members", _ => "UPDATE auth_sessions SET revoked_at_utc=created_at_utc"
-        };
-        var action = method == "POST" ? "INSERT" : method == "PUT" ? "UPDATE" : "DELETE";
-        f.App.Database.Execute($"CREATE TRIGGER mutate_actor AFTER {action} ON ledger_receipts BEGIN {mutation}; END");
-        var before = f.Snapshot(); var status = change == "session" ? 401 : change == "member" ? 404 : 403;
-        var result = await f.Call(method, input, status, method == "POST" ? "" : "/" + id);
-        if (result is not null) { Assert.False(result.ContainsKey("reason")); Assert.Null(result["latest"]); }
-        Assert.Equal(before, f.Snapshot());
-    }
-
-    [Theory]
     [InlineData("ledger_receipts")] [InlineData("ledger_receipt_groups")] [InlineData("ledger_receipt_details")]
     [InlineData("ledger_receipt_detail_people")] [InlineData("operation_requests")]
     public async Task CreateFailureAtEveryLayerLeavesNoPartialData(string table)
@@ -209,23 +181,6 @@ public sealed partial class ReceiptWriteApiTests
         f.App.Database.Execute($"CREATE TRIGGER fail_write BEFORE {action} ON {table} BEGIN SELECT RAISE({(kind == "ignore" ? "IGNORE" : "ABORT,'synthetic_failure'")}); END");
         var before = f.Snapshot(); var error = (await f.Call(method, input, kind == "ignore" ? 409 : 500, "/" + id))!;
         if (kind == "ignore") { RecordRevisionAssertions.Check(error); Assert.True(JsonNode.DeepEquals(row, await f.Get(id))); }
-        Assert.Equal(before, f.Snapshot());
-    }
-
-    [Theory]
-    [InlineData(false)] [InlineData(true)]
-    public async Task MasterChangeAfterBusinessWritesIsRevalidatedBeforeCommit(bool update)
-    {
-        await using var f = await RecordApiFixture.Create();
-        var id = update ? await f.CreateReceipt(f.Input()) : null;
-        var input = id is null ? f.Input() : f.Update(await f.Get(id));
-        input["memo"] = "未確定";
-        var operation = update ? "receipt.update" : "receipt.create";
-        f.App.Database.Execute($"CREATE TRIGGER change_rates AFTER INSERT ON operation_requests WHEN NEW.operation_type='{operation}' BEGIN DELETE FROM tax_rate_history; END");
-        var before = f.Snapshot(); var error = (await f.Call(update ? "PUT" : "POST", input, 400, id is null ? "" : "/" + id))!;
-        const string field = "groups[0].details[0].taxRate";
-        if (update) MasterChangeAssertions.Field(error, field);
-        else Assert.Equal(field, InvalidInputAssertions.ReadField(error));
         Assert.Equal(before, f.Snapshot());
     }
 

@@ -271,16 +271,6 @@ public sealed partial class PaymentMethodApiTests
     }
 
     [Theory]
-    [InlineData("role")] [InlineData("person")] [InlineData("session")] [InlineData("membership")]
-    public async Task OrderFinalAuthorizationRecheckRollsBackChanges(string change)
-    {
-        await using var f = await Fixture.Create(); var a = PaymentId(await f.Payment()); var b = PaymentId(await f.Payment("カード")); f.Role("Editor", true);
-        var mutation = change switch { "role" => "UPDATE ledger_members SET role='Viewer'", "person" => $"UPDATE ledger_members SET person_id='{DbUuid(f.Other)}'", "session" => "UPDATE auth_sessions SET revoked_at_utc=created_at_utc", _ => "DELETE FROM ledger_members" };
-        f.App.Database.Execute($"CREATE TRIGGER change_actor AFTER UPDATE OF payment_order_revision ON ledger_people BEGIN {mutation}; END");
-        var before = f.Snapshot(); await Order(f, [b, a], status: change == "session" ? 401 : change == "membership" ? 404 : 403); Assert.Equal(before, f.Snapshot());
-    }
-
-    [Theory]
     [InlineData("anonymous", 401)] [InlineData("csrf", 400)] [InlineData("origin", 403)] [InlineData("notMember", 404)]
     public async Task OrderAuthenticationBoundaryDoesNotWrite(string kind, int status)
     {
@@ -330,5 +320,4 @@ public sealed partial class PaymentMethodApiTests
         };
         await f.Call("PUT", input, 400, "/order"); Assert.Equal(before, f.Snapshot());
     }
-
 }

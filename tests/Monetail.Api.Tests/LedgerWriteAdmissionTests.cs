@@ -19,6 +19,7 @@ public sealed partial class CategoryApiTests
     [InlineData("category-order", "demote", 403)]
     [InlineData("category-order", "logout", 200)]
     [InlineData("own-person", "unmap", 403)]
+    [InlineData("own-person-date", "demote", 403)]
     [InlineData("payment", "unmap", 403)]
     [InlineData("ledger-create", "logout", 201)]
     [InlineData("invite", "demote", 403)]
@@ -42,13 +43,15 @@ public sealed partial class CategoryApiTests
             var order = f.App.Database.Scalar($"SELECT category_order_revision FROM ledgers WHERE id='{ledger}'");
             body = new { revision = Guid.Parse((string)order!), categoryIds = new[] { f.OtherCategory, f.Category } };
         }
-        else if (operation == "own-person")
+        else if (operation is "own-person" or "own-person-date")
         {
             path = root + "/people/" + f.Owner;
             method = "PATCH";
-            f.Role("Editor", f.Owner);
+            var editingDate = operation == "own-person-date";
+            f.Role(editingDate ? "Admin" : "Editor", f.Owner);
             // 古い版でも、本文受信中に失った個別権限の拒否が先。
-            body = new { revision = Guid.NewGuid(), name = "変更" };
+            body = editingDate ? new { revision = Guid.NewGuid(), validTo = (string?)null }
+                : (object)new { revision = Guid.NewGuid(), name = "変更" };
         }
         else if (operation == "payment")
         {
@@ -104,7 +107,7 @@ public sealed partial class CategoryApiTests
             else if (change == "remove")
                 f.App.Database.Execute($"DELETE FROM ledger_members WHERE ledger_id='{ledger}' AND auth_user_id='{f.App.UserId}'");
             else if (change == "demote")
-                f.Role("Viewer");
+                f.Role(operation == "own-person-date" ? "Editor" : "Viewer", f.Owner);
             else
                 f.Role("Editor", f.Other);
         };

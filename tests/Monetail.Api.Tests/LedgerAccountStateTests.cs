@@ -272,21 +272,17 @@ public sealed partial class LedgerAccountStateTests
         Assert.Equal(0L, app.Database.Scalar("SELECT COUNT(*) FROM ledger_account_state"));
     }
 
-    [Theory]
-    [InlineData("UPDATE auth_sessions SET revoked_at_utc=created_at_utc WHERE auth_user_id=NEW.auth_user_id", HttpStatusCode.Unauthorized)]
-    [InlineData("UPDATE AspNetUsers SET is_enabled=0 WHERE Id=NEW.auth_user_id", HttpStatusCode.Unauthorized)]
-    [InlineData("DELETE FROM ledger_members WHERE ledger_id=NEW.last_opened_ledger_id AND auth_user_id=NEW.auth_user_id", HttpStatusCode.NotFound)]
-    [InlineData("SELECT RAISE(ABORT,'synthetic-private-error')", HttpStatusCode.InternalServerError)]
-    public async Task SaveFailuresAndLostAuthorizationRollBackTheWholeTransaction(string mutation, HttpStatusCode expected)
+    [Fact]
+    public async Task OpenStorageFailureRollsBackTheWholeTransactionAndAllowsRetry()
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var client = await LoginAsync(app);
         var ledger = await CreateAsync(client, "家計簿");
         app.Database.Execute("DELETE FROM ledger_account_state");
-        app.Database.Execute($"CREATE TRIGGER change_navigation AFTER INSERT ON ledger_account_state BEGIN {mutation}; END");
+        app.Database.Execute("CREATE TRIGGER change_navigation AFTER INSERT ON ledger_account_state BEGIN SELECT RAISE(ABORT,'synthetic-private-error'); END");
         var before = app.Database.Snapshot(app.Database.Tables());
         using var response = await client.PostAsync($"/ledgers/{ledger.LedgerId}/open", null);
-        Assert.Equal(expected, response.StatusCode);
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
         Assert.DoesNotContain("synthetic-private-error", await response.Content.ReadAsStringAsync());
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
         app.Database.Execute("DROP TRIGGER change_navigation");

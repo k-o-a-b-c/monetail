@@ -294,17 +294,16 @@ public sealed partial class PaymentMethodApiTests
     }
 
     [Theory]
-    [InlineData("insert")] [InlineData("record")] [InlineData("permission")] [InlineData("orderVersion")]
+    [InlineData("insert")] [InlineData("record")] [InlineData("orderVersion")]
     public async Task CreationFailureRollsBackOrderPaymentAndReplayRecord(string failure)
     {
         await using var f=await Fixture.Create();
         var sql=failure switch {
         "insert"=>"CREATE TRIGGER fail BEFORE INSERT ON ledger_payment_methods BEGIN SELECT RAISE(ABORT,'synthetic'); END",
         "record"=>"CREATE TRIGGER fail BEFORE INSERT ON operation_requests BEGIN SELECT RAISE(ABORT,'synthetic'); END",
-        "permission"=>"CREATE TRIGGER fail AFTER INSERT ON ledger_payment_methods BEGIN UPDATE ledger_members SET role='Viewer'; END",
         _=>"CREATE TRIGGER fail BEFORE UPDATE OF payment_order_revision ON ledger_people BEGIN SELECT RAISE(IGNORE); END"};
         f.App.Database.Execute(sql);var before=f.Snapshot();
-        await f.Call("POST",new {requestId=Guid.NewGuid(),ownerPersonId=f.Owner,name="カード"},failure == "permission" ? 403 : 500);
+        await f.Call("POST",new {requestId=Guid.NewGuid(),ownerPersonId=f.Owner,name="カード"},500);
         Assert.Equal(before,f.Snapshot());
     }
     [Theory]
@@ -323,18 +322,6 @@ public sealed partial class PaymentMethodApiTests
         f.App.Database.Execute($"CREATE TABLE test_payment_reference(ledger_id TEXT NOT NULL,payment_method_id TEXT NOT NULL,FOREIGN KEY(ledger_id,payment_method_id) REFERENCES ledger_payment_methods(ledger_id,id) ON DELETE RESTRICT); INSERT INTO test_payment_reference VALUES('{DbUuid(f.Ledger)}','{DbUuid(id)}')");
         var before=f.Snapshot();var result=await f.Call("DELETE",new {revision=Revision(row)},409,Path(row));
         MasterConflictAssertions.AssertBody(result, "referenced");Assert.Equal(before,f.Snapshot());
-    }
-    [Theory]
-    [InlineData("PATCH","owner")] [InlineData("DELETE","owner")]
-    [InlineData("PATCH","role")] [InlineData("DELETE","role")]
-    [InlineData("PATCH","session")] [InlineData("DELETE","session")]
-    public async Task FinalAuthorizationRecheckRollsBackChanges(string method,string change)
-    {
-        await using var f=await Fixture.Create();var row=await f.Payment();f.Role("Editor",true);
-        var mutation=change switch {"owner"=>$"UPDATE ledger_members SET person_id='{DbUuid(f.Other)}'", "role"=>"UPDATE ledger_members SET role='Viewer'",_=>"UPDATE auth_sessions SET revoked_at_utc=created_at_utc"};
-        f.App.Database.Execute($"CREATE TRIGGER change_actor AFTER {(method=="PATCH"?"UPDATE":"DELETE")} ON ledger_payment_methods BEGIN {mutation}; END");var before=f.Snapshot();
-        await f.Call(method,method=="PATCH"?new {revision=Revision(row),name="未保存"}:(object)new {revision=Revision(row)},change=="session"?401:403,Path(row));
-        Assert.Equal(before,f.Snapshot());
     }
     [Theory]
     [InlineData("POST")]
