@@ -10,7 +10,7 @@ namespace Monetail.WinUI;
 public sealed partial class MainWindow
 {
     private LedgerChoiceView? OrderChoices => WorkspaceHost.Content as LedgerChoiceView ?? ManagementPage?.LedgerChoices;
-    private (Guid AccountId, string Origin)? orderOwner;
+    private (Guid AccountId, string Origin)? listRecoveryOwner;
     private bool creationFromManagement;
     private bool NeedsOrderLeaveConfirmation => OrderChoices?.Order is { HasOrderChanges: true } or { IsResultUnknown: true } or { IsSaving: true };
 
@@ -26,6 +26,7 @@ public sealed partial class MainWindow
         view.ReturnRequested += ReturnFromLedgerList;
         view.OrderRequested += BeginLedgerOrder;
         view.EditRequested += BeginLedgerRename;
+        view.DeleteRequested += BeginLedgerDelete;
         view.SaveOrderRequested += SaveLedgerOrder;
         view.ReloadOrderRequested += ReloadLedgerOrder;
         view.CancelOrderRequested += CancelLedgerOrder;
@@ -156,7 +157,7 @@ public sealed partial class MainWindow
 
     private void DiscardAccountOrder()
     {
-        orderOwner = null;
+        listRecoveryOwner = null;
         if (OrderChoices is { } view)
         {
             view.ReleaseOrder();
@@ -169,20 +170,21 @@ public sealed partial class MainWindow
     }
 
     // この編集は開いている家計簿ではなく本人と接続先に属する。復帰で開くPOSTや個別GETは送らない。
-    private async Task<bool> RecoverAccountOrderAsync(AuthenticatedAccount authenticated, CancellationToken token)
+    private async Task<bool> RecoverMembershipListAsync(AuthenticatedAccount authenticated, CancellationToken token)
     {
-        if (orderOwner is not { } owner)
+        if (listRecoveryOwner is not { } owner)
             return false;
         if (owner.AccountId != authenticated.AuthUserId || owner.Origin != connection.Endpoint?.Value ||
-            OrderChoices is not { Order: { } order } page)
+            OrderChoices is not { } page)
         {
             DiscardAccountOrder();
             return false;
         }
         var api = connection.Api;
+        var order = page.Order;
         var flow = authentication;
         var authPage = flow?.Page;
-        bool Current() => !closed && !token.IsCancellationRequested && orderOwner == owner &&
+        bool Current() => !closed && !token.IsCancellationRequested && listRecoveryOwner == owner &&
             ReferenceEquals(api, connection.Api) && ReferenceEquals(page, OrderChoices) && ReferenceEquals(flow, authentication) &&
             ReferenceEquals(authPage, flow?.Page);
         try
@@ -191,12 +193,12 @@ public sealed partial class MainWindow
             if (!Current())
                 return true;
             account = authenticated;
-            orderOwner = null;
-            order.Resume(latest);
+            listRecoveryOwner = null;
+            order?.Resume(latest);
             ReleaseAuthentication();
             if (AcceptLedgerList(api, latest))
             {
-                if (!order.IsConflicted)
+                if (order is { IsConflicted: false })
                     OrderChoices!.ShowOrder(order, allowLogout: true);
             }
             else
@@ -205,13 +207,13 @@ public sealed partial class MainWindow
         catch (Exception error) when (error is AuthenticationRejectedException or AuthenticationContextChangedException)
         {
             if (Current())
-                ShowLogin("ログインを継続できません。並び順を保持しています。");
+                ShowLogin(order is null ? "ログインを継続できません。" : "ログインを継続できません。並び順を保持しています。");
         }
         catch (Exception error) when (error is ApiConnectionException or DefiniteApiResponseException or OperationCanceledException)
         {
             if (Current())
                 flow?.ShowRecoveryFailure("参加中の家計簿一覧を確認できませんでした。",
-                    next => RecoverAccountOrderAsync(authenticated, next));
+                    next => RecoverMembershipListAsync(authenticated, next));
         }
         return true;
     }

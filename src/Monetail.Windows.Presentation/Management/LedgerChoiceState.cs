@@ -16,7 +16,7 @@ public sealed class LedgerChoiceState
     public bool NeedsListRetry => status == ListStatus.Failed;
     public bool ShowRetry => NeedsListRetry || unverifiedTargets.Count != 0;
 
-    public bool CanRename(LedgerInfo row) => (status is ListStatus.Verified or ListStatus.OrderStale) && row.Role == LedgerRole.Admin &&
+    public bool CanManageRow(LedgerInfo row) => (status is ListStatus.Verified or ListStatus.OrderStale) && row.Role == LedgerRole.Admin &&
         !unverifiedTargets.Contains(row.LedgerId) && List!.Ledgers.Contains(row);
 
     // 失敗前の行・順序版は閲覧に残す。残っていることを最新の確認済み状態の代用にしない。

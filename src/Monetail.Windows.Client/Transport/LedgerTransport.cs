@@ -54,7 +54,7 @@ public sealed partial class MonetailApiClient
 
     // 全件を伴う操作だけで共用する。操作固有の応答検証と認証の再照合が終わるまで権限に触れない。
     private async Task<LedgerList> ExecuteMembershipListAsync(Func<string, CancellationToken, Task<LedgerList>> operation,
-        CancellationToken token, Guid? recoveringLedger = null, Guid? renameTarget = null)
+        CancellationToken token, Guid? recoveringLedger = null, Guid? managementTarget = null)
     {
         var read = Masters.CaptureMembershipList(out var active);
         var opened = recoveringLedger ?? active;
@@ -67,7 +67,7 @@ public sealed partial class MonetailApiClient
                 return operation(access, ct);
             }, token);
         }
-        catch (LedgerRequestException error) when (renameTarget is Guid target &&
+        catch (LedgerRequestException error) when (managementTarget is Guid target &&
             error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
         {
             Masters.CheckMembershipRead(read, opened, token);
@@ -111,12 +111,12 @@ public sealed partial class MonetailApiClient
     {
         var bytes = await ReadBusinessResponseAsync(response.Content, token);
         var status = response.StatusCode;
+        var rowMutation = method == HttpMethod.Patch || method == HttpMethod.Delete;
         var problem = ReadBusinessProblem(status, bytes, response.Content.Headers, method, acceptsNotFound: method != HttpMethod.Put,
-            acceptsForbidden: method == HttpMethod.Patch, strictLedger: true,
-            acceptsRevisionConflict: method == HttpMethod.Patch || method == HttpMethod.Put);
+            acceptsForbidden: rowMutation, strictLedger: true, acceptsRevisionConflict: rowMutation || method == HttpMethod.Put);
         if (problem?.Code == "revision_conflict")
             return new LedgerRevisionConflictException();
-        if (problem?.Code is "invalid_input" or "store_unavailable" or "forbidden" or "not_found" ||
+        if (problem?.Code is "referenced" or "invalid_input" or "store_unavailable" or "forbidden" or "not_found" ||
             problem is null && status is HttpStatusCode.Forbidden or HttpStatusCode.RequestEntityTooLarge or
                 HttpStatusCode.UnsupportedMediaType or HttpStatusCode.TooManyRequests)
             return new LedgerRequestException(status, problem?.Field);
