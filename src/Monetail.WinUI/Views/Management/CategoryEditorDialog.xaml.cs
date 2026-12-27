@@ -58,6 +58,11 @@ public sealed partial class CategoryEditorDialog : ContentDialog
     {
         if (keyboard.IsComposing)
             return false;
+        if (ViewModel.CanRetryEditorRead)
+        {
+            await ViewModel.RetryEditorReadAsync();
+            return false;
+        }
         if (ViewModel.Context.CanRetryPermissionCheck)
         {
             await ViewModel.Context.RetryPermissionCheckAsync(message => ViewModel.ShowError(null, message));

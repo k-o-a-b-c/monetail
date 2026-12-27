@@ -31,11 +31,7 @@ public sealed partial class MonetailApiClient
     {
         request.CheckTarget(ledgerId, operation);
         return ExecuteMasterAsync(ledgerId, (access, cancellation) => SendTransferWriteAsync(access, request, cancellation),
-            null, token, write: true, onPermissionDenial: error =>
-            {
-                if (error is TransferRequestException { StatusCode: HttpStatusCode.NotFound })
-                    onNotFound?.Invoke();
-            });
+            null, token, write: true, onNotFound: onNotFound);
     }
 
     private async Task<Guid?> SendTransferWriteAsync(string access, TransferWriteRequest request, CancellationToken token)

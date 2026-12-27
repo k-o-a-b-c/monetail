@@ -30,7 +30,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
 
     private readonly HashSet<Guid> missing = [];
     public PersonInfo? Editing { get; private set; }
-    private readonly MasterRevisionConflicts conflicts = new();
+    private readonly MasterListRecovery recovery = new();
     public PersonCreationDraft? Creation { get; private set; }
     public Guid OrderRevision { get; private set; }
     private Guid[] originalOrder = [];
@@ -91,26 +91,28 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     public bool CanView => Context.Permissions?.CurrentRole is not null;
     public bool HasEditor => Operation != ManagementEditorOperation.None;
     public bool IsDeleting => Operation == ManagementEditorOperation.Delete;
-    public bool HasRowConflict => Editing is not null && conflicts.Active;
-    public bool HasOrderConflict => IsOrdering && conflicts.Active;
+    public bool HasRowConflict => Editing is not null && recovery.HasConflict;
+    public bool HasOrderConflict => IsOrdering && recovery.HasConflict;
     public bool CanCloseOrderNotice => !HasOrderConflict;
-    private bool CanWriteConflictTarget => IsAdmin || Editing is { } person && !IsDeleting && !IncludesPeriod &&
+    private bool CanWriteTarget => IsAdmin || Editing is { } person && !IsDeleting && !IncludesPeriod &&
         LedgerWriteRules.CanRenamePerson(Context.Permissions?.CurrentRole, Context.Permissions?.MyPersonId, person.PersonId);
     private bool HasActiveConflict => HasRowConflict && !editorDenied || HasOrderConflict && !orderDenied;
-    public bool CanReloadConflict => HasActiveConflict && (Context.CanOperate && CanWriteConflictTarget || Context.CanRetryPermissionCheck);
+    public bool CanReloadConflict => HasActiveConflict && (Context.CanOperate && CanWriteTarget || Context.CanRetryPermissionCheck);
     public bool CanRestoreAuthentication => IsOrdering || HasEditor && !IsDeleting;
     public bool IsEmpty => Rows.Count == 0;
     public string EmptyText => Info is null ? "人物一覧を読み込んでいます。" : "表示対象の人物はありません。";
     public string Title => IsDeleting ? "人物の削除" : Editing is null ? "人物の追加" : "人物の編集";
     public string CloseText => editorDenied ? "閉じる" : creationUncertain ? "結果未確認のまま閉じる" : "キャンセル";
-    public string PrimaryText => editorDenied ? "" : Context.Permissions is null || creationUncertain ? "再試行" : IsDeleting ? "削除" : Editing is null ? "登録" : "保存";
+    public string PrimaryText => editorDenied ? "" : Context.Permissions is null || creationUncertain || recovery.CheckingTarget ? "再試行" : IsDeleting ? "削除" : Editing is null ? "登録" : "保存";
     public string DeleteNotice => $"「{Editing?.Name}」を削除しますか。参照が残っている人物は削除できません。";
     private bool creationUncertain;
     private bool CanReplayCreation => Creation is not null && ManagementContext.CanReplayCreation(Context.Permissions);
     public bool PeriodReadOnly => !IncludesPeriod || RecoveryReadOnly;
-    public bool RecoveryReadOnly => Context.Permissions is null || creationUncertain || editorDenied || HasRowConflict;
-    public bool CanSubmit => CanSave || Context.CanRetryPermissionCheck;
-    public bool CanSave => Context.CanOperate && HasEditor && !editorDenied && !HasRowConflict && (creationUncertain ? CanReplayCreation : CanWriteEditor);
+    public bool RecoveryReadOnly => Context.Permissions is null || creationUncertain || editorDenied || HasRowConflict || recovery.CheckingTarget;
+    public bool CanRetryEditorRead => recovery.CheckingTarget && !editorDenied && HasEditor &&
+        (Context.CanRetryPermissionCheck || Context.CanOperate && CanWriteTarget);
+    public bool CanSubmit => CanSave || CanRetryEditorRead || Context.CanRetryPermissionCheck;
+    public bool CanSave => Context.CanOperate && HasEditor && !editorDenied && !HasRowConflict && !recovery.CheckingTarget && (creationUncertain ? CanReplayCreation : CanWriteEditor);
 
     private bool CanWriteEditor => Editing is { } row
         ? IsDeleting ? CanDelete(row) : CanEdit(row) && (!IncludesPeriod || IsAdmin)
@@ -125,7 +127,11 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     private bool CanSaveOrder() => Context.CanOperate && IsOrdering && !orderDenied && !HasOrderConflict && IsAdmin;
     private bool CanMoveUp() => CanSaveOrder() && SelectedOrder is not null && OrderRows.IndexOf(SelectedOrder) > 0;
     private bool CanMoveDown() => CanSaveOrder() && SelectedOrder is not null && OrderRows.IndexOf(SelectedOrder) < OrderRows.Count - 1;
-    partial void OnIncludeInactiveChanged(bool value) => RenderRows();
+    partial void OnIncludeInactiveChanged(bool value)
+    {
+        Selected = null;
+        RenderRows();
+    }
     partial void OnSelectedChanged(PersonRow? value) => NotifyState();
     partial void OnSelectedOrderChanged(PersonRow? value) => NotifyState();
     private void ContextChanged(object? sender, PropertyChangedEventArgs args)
@@ -172,10 +178,10 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     {
         bool HasAccess()
         {
-            if (loaded is null || HasActiveConflict && CanWriteConflictTarget)
+            if (loaded is null || HasActiveConflict && CanWriteTarget)
                 return true;
             ReevaluatePermissions();
-            failed(Context.Permissions is null ? ManagementContext.PermissionCheckFailure : MasterRevisionConflicts.AccessLost);
+            failed(Context.Permissions is null ? ManagementContext.PermissionCheckFailure : MasterListRecovery.AccessLost);
             return false;
         }
         if (!current() || !HasAccess()) return;
@@ -204,7 +210,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     {
         if (Context.IsDisposed)
             return;
-        conflicts.AcceptList();
+        recovery.AcceptList();
         Info = info;
         missing.Clear();
         ListError = null;
@@ -232,9 +238,9 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     private Task DeleteAsync() => OpenAsync(Selected!.Person, true);
     private async Task OpenAsync(PersonInfo? person, bool deletion)
     {
-        if (person is not null && conflicts.NeedsFreshRow(person.PersonId))
+        if (person is not null && recovery.NeedsFreshRow(person.PersonId))
         {
-            if (!await conflicts.RefreshListAsync(Context, LoadListAsync) || !InitializeFromList(person, deletion))
+            if (!await recovery.RefreshListAsync(Context, LoadListAsync) || !InitializeFromList(person, deletion))
                 return;
         }
         else
@@ -263,7 +269,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     private void InitializeEditor(PersonInfo? person, bool deletion)
     {
         Editing = person;
-        conflicts.ChangeTarget();
+        recovery.ChangeTarget();
         Creation = null;
         creationUncertain = false;
         editorDenied = false;
@@ -300,13 +306,17 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
         }
 
         var saved = false;
-        var current = conflicts.CaptureTarget(Context);
+        var current = recovery.CaptureTarget(Context);
         await Context.RunEditorSaveAsync(async () =>
         {
             try
             {
-                var result = IsDeleting ? await Context.Api.DeletePersonAsync(Context.LedgerId, Editing!, Context.Token) : Editing is null ? await Context.Api.CreatePersonAsync(Context.LedgerId, Creation!, Context.Token) : await Context.Api.UpdatePersonAsync(Context.LedgerId, Editing, input!, IncludesPeriod, Context.Token);
+                var result = IsDeleting
+                    ? await Context.Api.DeletePersonAsync(Context.LedgerId, Editing!, Context.Token, OnNotFound)
+                    : Editing is null ? await Context.Api.CreatePersonAsync(Context.LedgerId, Creation!, Context.Token)
+                    : await Context.Api.UpdatePersonAsync(Context.LedgerId, Editing, input!, IncludesPeriod, Context.Token, OnNotFound);
                 if (!current()) return;
+                Selected = null;
                 Apply(result);
                 saved = !Context.IsDisposed;
                 creationUncertain = false;
@@ -342,14 +352,69 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
                     NotifyState();
                     return;
                 }
+                if (recovery.CheckingTarget && error.StatusCode == HttpStatusCode.NotFound)
+                {
+                    await ReadEditorTargetAsync(Context.Token);
+                    return;
+                }
                 HandleFailure(error);
             }
-        }, message => ShowError(null, message), Creation is null ? null : () =>
+        }, message =>
+        {
+            if (current()) ShowError(null, message);
+        }, Creation is null ? null : () =>
         {
             creationUncertain = true;
             NotifyState();
         });
         return saved;
+
+        void OnNotFound()
+        {
+            if (current() && Editing is { } edit)
+            {
+                recovery.RequireTargetCheck(edit.PersonId);
+                NotifyState();
+            }
+        }
+    }
+
+    public Task RetryEditorReadAsync() => CanRetryEditorRead
+        ? recovery.RetryTargetAsync(Context, token => ReadEditorTargetAsync(token), message => ShowError(null, message))
+        : Task.CompletedTask;
+
+    private async Task ReadEditorTargetAsync(CancellationToken token, bool resuming = false)
+    {
+        if (Editing is not { } edit) return;
+        await recovery.ReadTargetAsync(recovery.CaptureTarget(Context, resuming), CanRead,
+            () => Context.Api.ListPeopleAsync(Context.LedgerId, token),
+            list =>
+            {
+                Apply(list);
+                if (!list.People.Any(row => row.PersonId == edit.PersonId))
+                {
+                    Selected = null;
+                    editorDenied = true;
+                    ListError = "対象の人物は一覧にありません。";
+                    ShowError(null, ListError);
+                }
+                else
+                {
+                    ClearErrors();
+                }
+            }, message => ShowError(null, message), token);
+        NotifyState();
+
+        bool CanRead()
+        {
+            if (Context.Permissions is null)
+            {
+                ShowError(null, ManagementContext.PermissionCheckFailure);
+                return false;
+            }
+            ReevaluatePermissions();
+            return !editorDenied && CanWriteTarget;
+        }
     }
 
     public void ApplyFailure(PeopleRequestException error)
@@ -362,7 +427,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     private void HandleFailure(PeopleRequestException error)
     {
         if (error.Code == "revision_conflict" && Editing is not null)
-            conflicts.RejectRow(Editing.PersonId);
+            recovery.RejectRow(Editing.PersonId);
         else
         {
             ApplyFailure(error);
@@ -397,7 +462,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     {
         if (!CanReloadConflict) return Task.CompletedTask;
         var token = Context.Token;
-        var current = conflicts.CaptureTarget(Context);
+        var current = recovery.CaptureTarget(Context);
         var rejected = Editing;
         var deletion = IsDeleting;
         void Failed(string message)
@@ -425,7 +490,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     public void CloseEditor()
     {
         Name = FromText = ToText = "";
-        conflicts.ChangeTarget();
+        recovery.ChangeTarget();
         Editing = null;
         Creation = null;
         creationUncertain = false;
@@ -446,7 +511,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     [RelayCommand(CanExecute = nameof(CanOrder))]
     private async Task OrderAsync()
     {
-        if (conflicts.NeedsFreshOrder() && (!await conflicts.RefreshListAsync(Context, LoadListAsync) || !CanOrder()))
+        if (recovery.NeedsFreshOrder() && (!await recovery.RefreshListAsync(Context, LoadListAsync) || !CanOrder()))
             return;
         StartOrder();
     }
@@ -454,7 +519,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     private void StartOrder() => BeginOrder(Info!.People, Info.OrderRevision);
     private void BeginOrder(IEnumerable<PersonInfo> people, Guid revision)
     {
-        conflicts.ChangeTarget();
+        recovery.ChangeTarget();
         OrderRevision = revision;
         orderDenied = false;
         OrderNotice = null;
@@ -493,7 +558,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
             return;
         var ids = OrderRows.Select(p => p.Person.PersonId).ToArray();
         var revision = OrderRevision;
-        var current = conflicts.CaptureTarget(Context);
+        var current = recovery.CaptureTarget(Context);
         OrderNotice = null;
         await Context.RunAsync(async () =>
         {
@@ -501,6 +566,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
             {
                 var result = await Context.Api.SavePeopleOrderAsync(Context.LedgerId, revision, ids, Context.Token);
                 if (!current()) return;
+                Selected = null;
                 Apply(result);
                 FinishOrder();
             }
@@ -515,9 +581,9 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
                 }
                 if (error.Code == "revision_conflict")
                 {
-                    conflicts.RejectOrder();
+                    recovery.RejectOrder();
                     OrderNoticeInformational = true;
-                    OrderNotice = MasterRevisionConflicts.Notice;
+                    OrderNotice = MasterListRecovery.Notice;
                 }
                 else
                 {
@@ -553,7 +619,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
 
     private void FinishOrder()
     {
-        conflicts.ChangeTarget();
+        recovery.ChangeTarget();
         OrderRevision = Guid.Empty;
         originalOrder = [];
         OrderRows.Clear();
@@ -572,6 +638,13 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
 
     public async Task ResumeAsync(CancellationToken token)
     {
+        if (recovery.CheckingTarget)
+        {
+            Restored = true;
+            await ReadEditorTargetAsync(token, resuming: Context.IsSuspended);
+            return;
+        }
+
         var people = await Context.Api.ListPeopleAsync(Context.LedgerId, token);
         token.ThrowIfCancellationRequested();
         Apply(people);
@@ -593,7 +666,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
             }
             ReevaluatePermissions();
             OrderNoticeInformational = false;
-            OrderNotice = orderDenied ? "現在の権限では並び順を保存できません。未保存の並び順は残しています。" : HasOrderConflict ? MasterRevisionConflicts.Notice : null;
+            OrderNotice = orderDenied ? "現在の権限では並び順を保存できません。未保存の並び順は残しています。" : HasOrderConflict ? MasterListRecovery.Notice : null;
         }
         else if (HasEditor)
         {
@@ -616,7 +689,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
             nameof(IsDeleting),
             nameof(HasRowConflict), nameof(HasOrderConflict), nameof(CanCloseOrderNotice), nameof(CanReloadConflict),
             nameof(CanSave),
-            nameof(CanSubmit),
+            nameof(CanSubmit), nameof(CanRetryEditorRead),
             nameof(RecoveryReadOnly),
             nameof(PeriodReadOnly),
             nameof(IncludesPeriod),
