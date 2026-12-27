@@ -13,13 +13,15 @@ public sealed record PaymentMethodsResponse(PaymentMethodInfo[] PaymentMethods, 
 
 public sealed partial class LedgerManagementService
 {
-    private static bool PaymentWriter(LedgerMember member) => member.Role is LedgerRole.Admin or LedgerRole.Editor;
-    private Task<LedgerMember> PaymentAccessAsync(Guid id, Guid owner, CurrentSession actor, CancellationToken token) =>
-        RequireMemberAsync(id, actor, member => LedgerWriteRules.CanWriteForPaymentOwner(member.Role, member.PersonId, owner), token);
-    private static PaymentMethodInfo PaymentInfo(LedgerPaymentMethod row) => new(row.Id, row.OwnerPersonId, row.Name, row.ValidFrom, row.ValidTo, row.Revision);
-    private async Task<PaymentMethodsResponse> PaymentsAsync(Guid id, CurrentSession actor, CancellationToken token, LedgerMember? member = null)
+    private static void RequirePaymentOwner(LedgerMember member, Guid owner)
     {
-        member ??= await RequireMemberAsync(id, actor, _ => true, token);
+        if (!LedgerWriteRules.CanWriteForPaymentOwner(member.Role, member.PersonId, owner))
+            throw Forbidden();
+    }
+
+    private static PaymentMethodInfo PaymentInfo(LedgerPaymentMethod row) => new(row.Id, row.OwnerPersonId, row.Name, row.ValidFrom, row.ValidTo, row.Revision);
+    private async Task<PaymentMethodsResponse> PaymentsAsync(Guid id, LedgerMember member, CancellationToken token)
+    {
         var owners = await context.Set<LedgerPerson>().AsNoTracking().Where(row => row.LedgerId == id).OrderBy(row => row.Id)
             .Select(row => new PaymentOwnerOrder(row.Id, row.PaymentOrderRevision)).ToArrayAsync(token);
         var rows = await context.Set<LedgerPaymentMethod>().AsNoTracking().Where(row => row.LedgerId == id)
@@ -30,17 +32,17 @@ public sealed partial class LedgerManagementService
         ReadInLedgerAsync(id, actor, _ => true, async member =>
         {
             LedgerPayload.RequireEmptyQuery(unexpectedQueryName);
-            return await PaymentsAsync(id, actor, token, member);
+            return await PaymentsAsync(id, member, token);
         }, token);
 
     internal Task<object> CreatePaymentMethodAsync(Guid id, LedgerPayload input, BusinessRequestId requestKey, CurrentSession actor, CancellationToken token) =>
-        InLedgerAsync(id, actor, PaymentWriter, async _ =>
+        InLedgerAsync(id, actor, CanWriteRecords, async member =>
         {
             var owner = input.Uuid("ownerPersonId");
             var rawName = input.Text("name");
             var from = input.Date("validFrom");
             var to = input.Date("validTo");
-            await PaymentAccessAsync(id, owner, actor, token);
+            RequirePaymentOwner(member, owner);
             var request = requestKey.Require();
             var name = PaymentName(rawName);
             Period(from, to);
@@ -50,9 +52,7 @@ public sealed partial class LedgerManagementService
             {
                 if (!await context.Set<LedgerPaymentMethod>().AnyAsync(row => row.LedgerId == id && row.Id == previous.ResultId, token))
                     throw new LedgerApiFault(409, "created_result_deleted", "作成した支払方法は削除されています。");
-                var replay = await PaymentsAsync(id, actor, token);
-                await PaymentAccessAsync(id, owner, actor, token);
-                return new LedgerCreatedBody(replay, true);
+                return new LedgerCreatedBody(await PaymentsAsync(id, member, token), true);
             }
             if (!await context.Set<LedgerPerson>().AnyAsync(row => row.LedgerId == id && row.Id == owner, token))
                 throw LedgerPayload.Bad("同じ家計簿の所有者を指定してください。", "ownerPersonId");
@@ -64,16 +64,14 @@ public sealed partial class LedgerManagementService
             context.Add(row); Record(request, "payment_method.create", hash, row.Id, actor);
             try { await context.SaveChangesAsync(token); }
             catch (DbUpdateException error) when (PaymentNameCollision(error)) { throw DuplicatePaymentName(); }
-            var result = await PaymentsAsync(id, actor, token);
-            await PaymentAccessAsync(id, owner, actor, token);
-            return new LedgerCreatedBody(result, false);
+            return new LedgerCreatedBody(await PaymentsAsync(id, member, token), false);
         }, token);
 
     internal Task<object> UpdatePaymentMethodAsync(Guid id, Guid key, MasterPatchInput input, CurrentSession actor, CancellationToken token) =>
-        InLedgerAsync(id, actor, PaymentWriter, async _ =>
+        InLedgerAsync(id, actor, CanWriteRecords, async member =>
         {
             var row = await PaymentRowAsync(id, key, token);
-            await PaymentAccessAsync(id, row.OwnerPersonId, actor, token);
+            RequirePaymentOwner(member, row.OwnerPersonId);
 
             var name = input.Name is null ? row.Name : PaymentName(input.Name);
             Period(input.ValidFrom, input.ValidTo);
@@ -97,17 +95,15 @@ public sealed partial class LedgerManagementService
                 catch (SqliteException error) when (PaymentNameCollision(error)) { throw DuplicatePaymentName(); }
             }
             // 実値不変時は書き込まない。InLedgerAsyncのSQLite書込トランザクション内で旧版を照合済み。
-            var result = await PaymentsAsync(id, actor, token);
-            await PaymentAccessAsync(id, row.OwnerPersonId, actor, token);
-            return result;
+            return await PaymentsAsync(id, member, token);
         }, token);
 
     internal Task<object> DeletePaymentMethodAsync(Guid id, Guid key, BusinessDeleteInput input, CurrentSession actor, CancellationToken token) =>
-        InLedgerAsync(id, actor, PaymentWriter, async _ =>
+        InLedgerAsync(id, actor, CanWriteRecords, async member =>
         {
             var revision = input.RequireRevision();
             var row = await PaymentRowAsync(id, key, token);
-            await PaymentAccessAsync(id, row.OwnerPersonId, actor, token);
+            RequirePaymentOwner(member, row.OwnerPersonId);
             if (row.Revision != revision) throw Conflict();
             await AdvancePaymentOrderAsync(id, row.OwnerPersonId, token);
             // 将来の業務表は作らない。参照表追加後も実際のRESTRICT違反をここで変換する。
@@ -118,9 +114,7 @@ public sealed partial class LedgerManagementService
             }
             catch (SqliteException error) when (error.SqliteExtendedErrorCode == 787 || error.SqliteExtendedErrorCode == 1811 && error.Message.Contains("FOREIGN KEY constraint failed", StringComparison.Ordinal))
             { throw new LedgerApiFault(409, "referenced", "この支払方法は参照されているため削除できません。"); }
-            var result = await PaymentsAsync(id, actor, token);
-            await PaymentAccessAsync(id, row.OwnerPersonId, actor, token);
-            return result;
+            return await PaymentsAsync(id, member, token);
         }, token);
     private async Task<LedgerApiFault> PaymentConflictAsync(Guid id, Guid key, CancellationToken token)
     {

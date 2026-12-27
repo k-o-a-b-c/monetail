@@ -15,24 +15,14 @@ public static class LedgerEndpoints
         routes.MapPost("/open-last", async Task<IResult> (HttpContext http, LedgerService service) =>
         {
             LedgerPayload.RequireEmptyQuery(http.Request.Query);
-            var opened = await service.OpenLastAsync(http.GetCurrentSession(), http.RequestAborted);
-            return opened.Status switch
-            {
-                LedgerOpenStatus.Opened => Results.Ok(new { ledger = opened.Response }),
-                LedgerOpenStatus.NotFound => Results.Ok(new { ledger = (LedgerResponse?)null }),
-                _ => Results.Unauthorized()
-            };
+            var ledger = await service.OpenLastAsync(http.GetCurrentSession(), http.RequestAborted);
+            return Results.Ok(new { ledger });
         }).WithMetadata(new BusinessBodyPolicy(BusinessBody.NoRequest)).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         routes.MapPost("/{id:guid}/open", async Task<IResult> (Guid id, HttpContext http, LedgerService service, LedgerManagementService access) =>
         {
             await RejectUnexpectedLedgerQueryAsync(id, http, access);
-            var opened = await service.OpenAsync(id, http.GetCurrentSession(), http.RequestAborted);
-            return opened.Status switch
-            {
-                LedgerOpenStatus.Opened => Results.Ok(opened.Response),
-                LedgerOpenStatus.NotFound => BusinessErrors.NotFound(),
-                _ => Results.Unauthorized()
-            };
+            var ledger = await service.OpenAsync(id, http.GetCurrentSession(), http.RequestAborted);
+            return ledger is null ? BusinessErrors.NotFound() : Results.Ok(ledger);
         }).WithMetadata(new BusinessBodyPolicy(BusinessBody.NoRequest)).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         routes.MapPost("", async Task<IResult> (HttpContext http, LedgerService service) =>
         {
@@ -49,7 +39,7 @@ public static class LedgerEndpoints
                 LedgerCreationStatus.Replayed => Results.Ok(result.Response),
                 LedgerCreationStatus.Conflict => BusinessErrors.RequestConflict(),
                 LedgerCreationStatus.NotFound => BusinessErrors.NotFound(),
-                _ => Results.Unauthorized()
+                _ => throw new InvalidOperationException("家計簿の作成結果を確認できません。")
             };
         }).RequireRateLimiting(LedgerRateLimits.WritePolicy);
         routes.MapPatch("/{id:guid}", async Task<IResult> (Guid id, HttpContext http, LedgerService service) =>

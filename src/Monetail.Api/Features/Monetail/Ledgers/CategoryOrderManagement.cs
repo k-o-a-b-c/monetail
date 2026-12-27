@@ -7,7 +7,7 @@ namespace Monetail.Api.Features.Monetail.Ledgers;
 public sealed partial class LedgerManagementService
 {
     public Task<object> SaveCategoryOrderAsync(Guid id, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
-        InLedgerAsync(id, actor, CategoryAdmin, async _ =>
+        InLedgerAsync(id, actor, CategoryAdmin, async member =>
         {
             var revision = input.Uuid("revision");
             var ids = input.UuidList("categoryIds", "科目の一覧を指定してください。", "科目の一覧を確認してください。");
@@ -20,16 +20,14 @@ public sealed partial class LedgerManagementService
             var decision = MasterOrder.Evaluate(rows.Select(row => row.Id).ToArray(), ids);
             if (decision == MasterOrderDecision.Invalid)
                 throw LedgerPayload.Bad("現在の全科目を重複なく指定してください。", "categoryIds");
-            await RequireMemberAsync(id, actor, CategoryAdmin, token);
             if (decision == MasterOrderDecision.Unchanged)
-                return await CategoriesAsync(id, actor, token);
+                return await CategoriesAsync(id, member, token);
             var count = await context.Set<Ledger>().Where(row => row.Id == id && row.CategoryOrderRevision == revision)
                 .ExecuteUpdateAsync(set => set.SetProperty(row => row.CategoryOrderRevision, Version()), token);
             if (count != 1) throw Conflict();
             var positions = ids.Select((key, index) => (key, index)).ToDictionary(value => value.key, value => value.index);
             foreach (var row in rows) row.DisplayOrder = positions[row.Id];
-            await RequireMemberAsync(id, actor, CategoryAdmin, token);
             await context.SaveChangesAsync(token);
-            return await CategoriesAsync(id, actor, token);
+            return await CategoriesAsync(id, member, token);
         }, token);
 }

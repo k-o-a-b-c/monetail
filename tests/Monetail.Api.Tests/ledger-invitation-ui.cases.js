@@ -442,7 +442,6 @@ const authBoundaryHeaders={
 const authJson=(data,status)=>raw(JSON.stringify(data),status,'application/json; charset=utf-8');
 for(const [name,response,login=false] of [
  ['401',()=>new Response(null,{status:401}),true],
- ['401 authentication_changed',()=>authJson(changedIdentity,401),true],
  ['400 認証フィルター',()=>authJson({message:'入力を確認してください。'},400)],
  ['503 認証フィルター',()=>authJson({message:'時間をおいてやり直してください。'},503)],
  ['503 認証境界の本文なし',()=>new Response(null,{status:503,headers:authBoundaryHeaders})],
@@ -621,9 +620,7 @@ test('結果不明復元後の戻るは本人・対象・トークンをすべ�
  assert.deepEqual(p.moves,['/auth/login']);
 });
 for(const [name,response] of [
- ['401異なるcode',()=>authJson({...changedIdentity,code:'invitation_used'},401)],
- ['401必須項目なし',()=>authJson({...changedIdentity,permissions:undefined},401)],
- ['401既知拡張混入',()=>authJson({...changedIdentity,errors:{}},401)],
+ ['401 廃止済みの業務エラー',()=>authJson(changedIdentity,401)],
  ['401重複キー',()=>raw(JSON.stringify(changedIdentity).slice(0,-1)+',"field":null}',401,'application/json')],
  ['401認証応答を404で受信',()=>authJson(changedIdentity,404)],
  ['401認証応答を429で受信',()=>authJson(changedIdentity,429)],

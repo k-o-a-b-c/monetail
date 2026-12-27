@@ -247,13 +247,7 @@ async function definiteRejection(response) {
     if (media === "application/problem+json") return false;
     // JSONと明示された場合は空・不正JSONや誤った問題応答を境界拒否とみなさない。
     if (media === "application/json" || media?.endsWith("+json")) {
-        const value = await readSuccess(response);
-        if (status === 401 && value.code === "authentication_changed") {
-            return typeof value.message === "string" && value.message.trim().length > 0 &&
-                value.field === null && value.latest === null && value.permissions === null &&
-                !["type", "status", "title", "detail", "errors"].some(k => Object.hasOwn(value, k));
-        }
-        return !hasProblemShape(value);
+        return !hasProblemShape(await readSuccess(response));
     }
     // 通常の本文なし・HTMLの境界拒否は許すが、別の業務問題を誤った媒体で返した場合は確定させない。
     const body = await response.text();
