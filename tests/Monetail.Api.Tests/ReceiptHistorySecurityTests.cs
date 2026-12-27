@@ -1,26 +1,55 @@
 using System.Net;
 using Xunit;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 using static Monetail.Api.Tests.RecordApiTestData;
 
 namespace Monetail.Api.Tests;
 
 public sealed partial class ReceiptSuggestionsApiTests
 {
-    [Fact]
-    public async Task HistoryAutofillUsesTheCurrentPersonAndRoleForEachRequest()
+    [Theory]
+    [InlineData("person")]
+    [InlineData("role")]
+    [InlineData("payment")]
+    public async Task HistoryAutofillUsesOneSnapshotAcrossConcurrentChanges(string change)
     {
         await using var f = await RecordApiFixture.Create();
-        HistoryReceipt(f, 1, "店舗", location: "本人");
-        HistoryReceipt(f, 2, "店舗", f.OtherPayment, location: "別人", inclusion: 1, rounding: "half_up");
+        await AddOtherLedgerAdmin(f);
         f.Role("Editor", f.Owner);
-        var first = await HistoryGet(f, "autofill", AutofillQuery());
-        Assert.Equal(D(f.Payment), first["paymentMethodId"]?.GetValue<string>());
-        Assert.Equal("本人", first["shopLocation"]?.GetValue<string>());
+        var receipt = HistoryReceipt(f, 1, "店舗", location: "本人の支店", updated: "2026-11-10 12:00:00");
+        HistoryReceipt(f, 2, "店舗", f.OtherPayment, location: "別人の支店", updated: "2026-11-09 12:00:00");
 
-        f.Role("Viewer", f.Other);
-        var next = await HistoryGet(f, "autofill", AutofillQuery());
-        Assert.Null(next["paymentMethodId"]);
-        Assert.Equal("別人", next["shopLocation"]?.GetValue<string>());
+        var ledger = DbUuid(f.Ledger);
+        var member = $"ledger_id='{ledger}' AND auth_user_id='{f.App.UserId}'";
+        var target = $"ledger_id='{ledger}' AND id='{DbUuid(receipt)}'";
+        var revision = DbUuid(Guid.NewGuid());
+        var mutation = change switch
+        {
+            "person" => $"UPDATE ledger_members SET person_id='{DbUuid(f.Other)}',revision='{revision}' WHERE {member}",
+            "role" => $"UPDATE ledger_members SET role='Viewer',revision='{revision}' WHERE {member}",
+            // 支払方法の所有者は不変。レシートを他人所有の支払方法に付け替えて所有範囲を変える。
+            "payment" => $"UPDATE ledger_receipts SET payment_method_id='{DbUuid(f.OtherPayment)}' WHERE {target}",
+            _ => throw new ArgumentOutOfRangeException(nameof(change))
+        };
+        // 所属・税設定の取得後、本人所有の履歴を読む直前に、別接続の変更をまとめて確定する。
+        var probe = new CommitBeforeRecordRead("AS ShopLocation,r.payment_method_id AS PaymentMethodId",
+            f.App.Database, $"""
+                BEGIN;
+                {mutation};
+                UPDATE ledger_receipts SET shop_location='変更後の支店', tax_inclusion_mode='Exclusive',revision='{revision}' WHERE {target};
+                COMMIT;
+                """);
+        using var host = HistoryHost(f, probe); using var client = f.App.Client(host); await f.App.LoginAsync(client);
+        var current = await HistoryGet(f, "autofill", AutofillQuery(), client: client);
+        Assert.True(probe.Committed);
+        Assert.Equal(D(f.Payment), current["paymentMethodId"]?.GetValue<string>());
+        Assert.Equal("本人の支店", current["shopLocation"]?.GetValue<string>());
+        Assert.Equal(0, current["taxInclusionMode"]!.GetValue<int>());
+
+        var next = await HistoryGet(f, "autofill", AutofillQuery(), client: client);
+        Assert.Equal(change == "person" ? D(f.OtherPayment) : null, next["paymentMethodId"]?.GetValue<string>());
+        Assert.Equal(change switch { "person" => "別人の支店", "role" => "変更後の支店", _ => null },
+            next["shopLocation"]?.GetValue<string>());
         Assert.Equal(1, next["taxInclusionMode"]!.GetValue<int>());
     }
 

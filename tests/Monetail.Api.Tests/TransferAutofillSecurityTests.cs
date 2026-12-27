@@ -1,5 +1,6 @@
 using System.Net;
 using Xunit;
+using static Monetail.Api.Tests.AuthDatabaseFixture;
 using static Monetail.Api.Tests.RecordApiTestData;
 
 namespace Monetail.Api.Tests;
@@ -45,18 +46,46 @@ public sealed partial class TransferAutofillApiTests
     }
 
     [Theory]
-    [InlineData("Editor")] [InlineData("Viewer")] [InlineData("unmapped")]
-    public async Task TransferAutofillDoesNotReuseThePreviousRequestsRoleOrPerson(string change)
+    [InlineData("person")]
+    [InlineData("viewer")]
+    [InlineData("editor")]
+    [InlineData("unmapped")]
+    [InlineData("from-owner")]
+    [InlineData("to-owner")]
+    public async Task TransferAutofillKeepsOneSnapshotWhenScopeChangesBeforeReadingHistory(string change)
     {
         await using var f = await RecordApiFixture.Create();
-        f.Role("Admin", f.Owner); TransferCandidate(f, 1, "振替");
-        AssertTransferPair(await TransferAutofill(f), f.Payment, f.OtherPayment);
+        var own = await OwnTransferPayment(f);
+        // Adminだけが選べる一組の履歴も含め、Editorへの降格をViewerと区別する。
+        var to = change == "editor" ? f.OtherPayment : own;
+        var transfer = AutofillTransfer(f, 1, f.Payment, to);
+        await AddOtherLedgerAdmin(f);
+        f.Role(change is "editor" or "unmapped" ? "Admin" : "Editor", f.Owner);
 
-        f.Role(change == "unmapped" ? "Admin" : change, change == "unmapped" ? null : f.Owner);
-        if (change == "Viewer")
-            ForbiddenAssertions.AssertBody(await TransferAutofill(f, status: 403));
+        var member = $"WHERE ledger_id='{DbUuid(f.Ledger)}' AND auth_user_id='{f.App.UserId}'";
+        var row = $"WHERE ledger_id='{DbUuid(f.Ledger)}' AND id='{DbUuid(transfer)}'";
+        var revision = DbUuid(Guid.NewGuid());
+        // 支払方法の所有者は不変。履歴の振替元または振替先を別人物の支払方法に更新する。
+        var sql = change switch
+        {
+            "person" => $"UPDATE ledger_members SET person_id='{DbUuid(f.Other)}',revision='{revision}' {member}",
+            "editor" => $"UPDATE ledger_members SET role='Editor',revision='{revision}' {member}",
+            "unmapped" => $"UPDATE ledger_members SET person_id=NULL,revision='{revision}' {member}",
+            "viewer" => $"UPDATE ledger_members SET role='Viewer',revision='{revision}' {member}",
+            "from-owner" => $"UPDATE ledger_transfers SET from_payment_method_id='{DbUuid(f.OtherPayment)}',revision='{revision}' {row}",
+            "to-owner" => $"UPDATE ledger_transfers SET to_payment_method_id='{DbUuid(f.OtherPayment)}',revision='{revision}' {row}",
+            _ => throw new ArgumentOutOfRangeException(nameof(change))
+        };
+        var probe = new CommitBeforeRecordRead("FROM ledger_transfers t", f.App.Database, sql);
+        using var host = HistoryHost(f, probe); using var client = f.App.Client(host);
+        client.DefaultRequestHeaders.Add("Cookie", f.App.SessionCookie);
+
+        AssertTransferPair(await TransferAutofill(f, client: client), f.Payment, to);
+        Assert.True(probe.Committed);
+        if (change == "viewer")
+            ForbiddenAssertions.AssertBody(await TransferAutofill(f, status: 403, client: client));
         else
-            AssertTransferPair(await TransferAutofill(f), null, null);
+            AssertTransferPair(await TransferAutofill(f, client: client), null, null);
     }
 
     [Fact]
