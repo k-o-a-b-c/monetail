@@ -446,21 +446,6 @@ public class LedgerApiTests
         Assert.Equal(HttpStatusCode.Created, retry.StatusCode);
     }
 
-    [Theory]
-    [InlineData("UPDATE AspNetUsers SET is_enabled=0 WHERE Id=NEW.actor_auth_user_id")]
-    [InlineData("UPDATE auth_sessions SET revoked_at_utc=created_at_utc WHERE auth_user_id=NEW.actor_auth_user_id")]
-    [InlineData("UPDATE auth_sessions SET expires_at_utc=created_at_utc WHERE auth_user_id=NEW.actor_auth_user_id")]
-    public async Task AuthenticationChangesDuringSavingRollBackAllWrites(string mutation)
-    {
-        await using var app = await LoginTestApp.CreateAsync();
-        using var client = await LoginAsync(app);
-        app.Database.Execute($"CREATE TRIGGER change_ledger_actor AFTER INSERT ON operation_requests BEGIN {mutation}; END");
-        var before = app.Database.Snapshot(app.Database.Tables());
-        using var result = await CreateAsync(client, "家計簿");
-        Assert.Equal(HttpStatusCode.Unauthorized, result.StatusCode);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
-    }
-
     [Fact]
     public async Task LosingCreatorAdminDuringSavingDoesNotLeaveAnUnmanagedLedger()
     {

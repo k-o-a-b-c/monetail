@@ -23,12 +23,6 @@ public sealed partial class LedgerManagementService
 
     private sealed record MembersResponse(MemberInfo[] Members);
 
-    private async Task<MembersResponse> MembersAsync(Guid ledgerId, CurrentSession actor, CancellationToken token)
-    {
-        await RequireLedgerAdminAsync(ledgerId, actor, token);
-        return await MembersAsync(ledgerId, actor.AuthUserId, token);
-    }
-
     private async Task<MembersResponse> MembersAsync(Guid ledgerId, string actorId, CancellationToken token)
     {
         var rows = from member in context.Set<LedgerMember>().AsNoTracking()
@@ -79,7 +73,7 @@ public sealed partial class LedgerManagementService
                 member.Role = role; member.PersonId = personId; member.Revision = Version();
                 await context.SaveChangesAsync(token);
             }
-            return await MembersAsync(id, actor, token);
+            return await MembersAsync(id, actor.AuthUserId, token);
         }, token);
 
     internal Task<object> ExcludeMemberAsync(Guid id, Guid accountId, BusinessDeleteInput input, CurrentSession actor, CancellationToken token) =>
@@ -94,6 +88,6 @@ public sealed partial class LedgerManagementService
             context.Remove(member);
             await ledgers.AdvanceOrderAsync(authUserId, token);
             await context.SaveChangesAsync(token);
-            return await MembersAsync(id, actor, token);
+            return await MembersAsync(id, actor.AuthUserId, token);
         }, token);
 }

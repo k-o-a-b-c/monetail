@@ -90,28 +90,30 @@ public sealed partial class LedgerManagementService
 
     public async Task<object> PreviewInvitationAsync(string value, CurrentSession actor, CancellationToken token)
     {
-        await using var transaction = await context.Database.BeginTransactionAsync(token);
-        await RequireLoginAsync(actor, token);
-        var invite = await FindInvitationAsync(value, token);
-        InvitationActive(invite, Now);
-        var member = await context.Set<LedgerMember>().AnyAsync(row => row.LedgerId == invite.LedgerId && row.AuthUserId == actor.AuthUserId, token);
-        var ledger = await context.Set<Ledger>().AsNoTracking().SingleAsync(row => row.Id == invite.LedgerId, token);
-        await RequireLoginAsync(actor, token);
-        await transaction.CommitAsync(token);
-        return new InvitationPreview(member ? "already_member" : "valid", ledger.Id, ledger.Name, invite.ExpiresAtUtc);
+        var hash = InvitationToken.Hash(value);
+        var row = await (from invitation in context.Set<LedgerInvitation>().AsNoTracking()
+                         join ledger in context.Set<Ledger>() on invitation.LedgerId equals ledger.Id
+                         where invitation.TokenHash == hash
+                         select new
+                         {
+                             Invitation = invitation,
+                             ledger.Name,
+                             IsMember = context.Set<LedgerMember>().Any(member =>
+                                 member.LedgerId == ledger.Id && member.AuthUserId == actor.AuthUserId)
+                         }).SingleOrDefaultAsync(token) ?? throw InvalidInvitation();
+        InvitationActive(row.Invitation, Now);
+        return new InvitationPreview(row.IsMember ? "already_member" : "valid", row.Invitation.LedgerId, row.Name, row.Invitation.ExpiresAtUtc);
     }
 
     public async Task<object> AcceptInvitationAsync(string value, CurrentSession actor, CancellationToken token)
     {
         await using var transaction = await context.Database.BeginTransactionAsync(token);
-        await RequireLoginAsync(actor, token);
         var invite = await FindInvitationAsync(value, token);
         InvitationActive(invite, Now);
         var accountId = actor.AuthUserId;
         if (await context.Set<LedgerMember>().AnyAsync(row => row.LedgerId == invite.LedgerId && row.AuthUserId == accountId, token))
         {
             var ledgerName = await context.Set<Ledger>().Where(row => row.Id == invite.LedgerId).Select(row => row.Name).SingleAsync(token);
-            await RequireLoginAsync(actor, token);
             await transaction.CommitAsync(token);
             return new InvitationPreview("already_member", invite.LedgerId, ledgerName, invite.ExpiresAtUtc);
         }
@@ -122,15 +124,13 @@ public sealed partial class LedgerManagementService
         invite.UsedByAuthUserId = accountId;
         invite.UsedAtUtc = Now;
         await context.SaveChangesAsync(token);
-        await RequireLoginAsync(actor, token);
-        if (!await context.Set<LedgerMember>().AsNoTracking().AnyAsync(row => row.LedgerId == invite.LedgerId &&
-            row.AuthUserId == accountId && row.Role == LedgerRole.Viewer && row.PersonId == null, token))
-            throw new InvalidOperationException("新しい参加者の状態を確認できません。");
         var saved = await context.Set<LedgerInvitation>().AsNoTracking().SingleAsync(row => row.Id == invite.Id, token);
         if (saved.ExpiresAtUtc <= Now) throw new LedgerApiFault(409, "invitation_expired", "招待の期限が切れています。");
         if (saved.UsedByAuthUserId != accountId || saved.UsedAtUtc is null || saved.RevokedAtUtc is not null)
             throw new InvalidOperationException("招待の使用状態を確認できません。");
         var ledger = await ledgers.VisibleLedgers(actor, invite.LedgerId).SingleAsync(token);
+        if (ledger.Role != nameof(LedgerRole.Viewer) || ledger.MyPersonId is not null)
+            throw new InvalidOperationException("新しい参加者の状態を確認できません。");
         await transaction.CommitAsync(token);
         return new { status = "joined", ledger };
     }
@@ -139,8 +139,10 @@ public sealed partial class LedgerManagementService
     {
         var hash = InvitationToken.Hash(value);
         var invite = await context.Set<LedgerInvitation>().SingleOrDefaultAsync(row => row.TokenHash == hash, token);
-        return invite ?? throw new LedgerApiFault(404, "invitation_invalid", "無効な招待です。");
+        return invite ?? throw InvalidInvitation();
     }
+    private static LedgerApiFault InvalidInvitation() => new(404, "invitation_invalid", "無効な招待です。");
+
     private static void InvitationActive(LedgerInvitation invite, DateTime now)
     {
         if (invite.UsedAtUtc is not null) throw new LedgerApiFault(409, "invitation_used", "この招待リンクは使用済みです。");

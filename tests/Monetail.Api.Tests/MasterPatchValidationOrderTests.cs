@@ -1,11 +1,6 @@
-using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.Extensions.DependencyInjection;
 using Monetail.Api.Persistence;
 using Xunit;
 using static Monetail.Api.Tests.AuthDatabaseFixture;
@@ -102,48 +97,6 @@ public sealed partial class MasterPeriodApiTests
             using var conflict = await f.Client.PatchAsJsonAsync(target, body);
             await MasterConflictAssertions.AssertResponseAsync(conflict, "period_conflict", "validTo");
             Assert.Equal(before, f.Snapshot());
-        }
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task PersonConflictRechecksDateOrSelfPermissionBeforeReturningLatest(bool editingDate)
-    {
-        await using var f = await RecordApiFixture.Create();
-        f.Role(editingDate ? "Admin" : "Editor", f.Owner);
-        var accessChange = new ChangePersonPermissionOnRead(editingDate);
-        await using var host = f.App.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services =>
-            services.AddDbContext<ApiDbContext>(options => options.AddInterceptors(accessChange))));
-        using var client = f.App.Client(host);
-        await f.App.LoginAsync(client, count: 1);
-        await LoginTestApp.CsrfAsync(client);
-        var before = f.Snapshot();
-        accessChange.Armed = true;
-        object body = editingDate ? new { revision = Guid.NewGuid(), validTo = (string?)null }
-            : new { revision = Guid.NewGuid(), name = "本人のみ" };
-        using var rejected = await client.PatchAsJsonAsync($"/ledgers/{f.Ledger}/people/{f.Owner}", body);
-        Assert.False(accessChange.Armed);
-        await ForbiddenAssertions.AssertResponseAsync(rejected);
-        Assert.Equal(before, f.Snapshot());
-    }
-
-    // 初回の権限確認後、競合用の人物行を読むときに同じトランザクション内で権限を変える。
-    private sealed class ChangePersonPermissionOnRead(bool editingDate) : DbCommandInterceptor
-    {
-        internal bool Armed { get; set; }
-        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
-            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
-        {
-            if (Armed && command.Transaction is not null && command.CommandText.Contains("FROM \"ledger_people\"", StringComparison.Ordinal))
-            {
-                Armed = false;
-                using var mutation = command.Connection!.CreateCommand();
-                mutation.Transaction = command.Transaction;
-                mutation.CommandText = editingDate ? "UPDATE ledger_members SET role='Editor'" : "UPDATE ledger_members SET person_id=NULL";
-                await mutation.ExecuteNonQueryAsync(cancellationToken);
-            }
-            return result;
         }
     }
 

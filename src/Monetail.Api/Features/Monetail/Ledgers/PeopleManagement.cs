@@ -17,11 +17,11 @@ public sealed partial class LedgerManagementService
         ReadInLedgerAsync(id, actor, _ => true, async member =>
         {
             LedgerPayload.RequireEmptyQuery(unexpectedQueryName);
-            return await PeopleAsync(id, actor, token, member);
+            return await PeopleAsync(id, member, token);
         }, token);
 
     internal Task<object> CreatePersonAsync(Guid id, LedgerPayload input, BusinessRequestId requestKey, CurrentSession actor, CancellationToken token) =>
-        InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ =>
+        InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async member =>
         {
             var name = PersonName(input.Text("name"));
             var from = input.Date("validFrom");
@@ -34,7 +34,7 @@ public sealed partial class LedgerManagementService
             {
                 if (!await context.Set<LedgerPerson>().AnyAsync(row => row.LedgerId == id && row.Id == previous.ResultId, token))
                     throw new LedgerApiFault(409, "created_result_deleted", "作成した人物は削除されています。");
-                return new LedgerCreatedBody(await PeopleAsync(id, actor, token), true);
+                return new LedgerCreatedBody(await PeopleAsync(id, member, token), true);
             }
             await UniqueNameAsync(id, null, name, token);
             var last = await context.Set<LedgerPerson>().Where(row => row.LedgerId == id).MaxAsync(row => (int?)row.DisplayOrder, token);
@@ -47,12 +47,12 @@ public sealed partial class LedgerManagementService
             await ChangeOrderVersionAsync(id, token);
             Record(requestId, "person.create", hash, person.Id, actor);
             await context.SaveChangesAsync(token);
-            return new LedgerCreatedBody(await PeopleAsync(id, actor, token), false);
+            return new LedgerCreatedBody(await PeopleAsync(id, member, token), false);
         }, token);
 
     internal Task<object> UpdatePersonAsync(Guid id, Guid personId, MasterPatchInput input, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, member => LedgerWriteRules.CanRenamePerson(member.Role, member.PersonId, personId) &&
-            (member.Role == LedgerRole.Admin || !input.HasValidFrom && !input.HasValidTo), async _ =>
+            (member.Role == LedgerRole.Admin || !input.HasValidFrom && !input.HasValidTo), async member =>
         {
             var requestedName = input.Name is null ? null : PersonName(input.Name);
             Period(input.ValidFrom, input.ValidTo);
@@ -76,11 +76,11 @@ public sealed partial class LedgerManagementService
                 person.Revision = Version();
                 await context.SaveChangesAsync(token);
             }
-            return await PeopleAsync(id, actor, token);
+            return await PeopleAsync(id, member, token);
         }, token);
 
     internal Task<object> DeletePersonAsync(Guid id, Guid personId, BusinessDeleteInput input, CurrentSession actor, CancellationToken token) =>
-        InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ =>
+        InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async member =>
         {
             var revision = input.RequireRevision();
             var person = await context.Set<LedgerPerson>().SingleOrDefaultAsync(row => row.LedgerId == id && row.Id == personId, token) ?? throw Missing();
@@ -95,11 +95,11 @@ public sealed partial class LedgerManagementService
                 // RESTRICTによる拒否だけを参照エラーとし、他の保存障害は業務共通境界へ渡す。
                 throw new LedgerApiFault(409, "referenced", "この人物は参照されているため削除できません。");
             }
-            return await PeopleAsync(id, actor, token);
+            return await PeopleAsync(id, member, token);
         }, token);
 
     public Task<object> SaveOrderAsync(Guid id, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
-        InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async _ =>
+        InLedgerAsync(id, actor, member => member.Role == LedgerRole.Admin, async member =>
         {
             var revision = input.Uuid("revision");
             var ids = input.UuidList("personIds", "人物の一覧を指定してください。", "人物の一覧を確認してください。");
@@ -113,13 +113,13 @@ public sealed partial class LedgerManagementService
             if (decision == MasterOrderDecision.Invalid)
                 throw LedgerPayload.Bad("現在の全人物を重複なく指定してください。", "personIds");
             if (decision == MasterOrderDecision.Unchanged)
-                return await PeopleAsync(id, actor, token);
+                return await PeopleAsync(id, member, token);
 
             var positions = ids.Select((key, index) => (key, index)).ToDictionary(value => value.key, value => value.index);
             foreach (var person in people) person.DisplayOrder = positions[person.Id];
             ledger.PeopleOrderRevision = Version();
             await context.SaveChangesAsync(token);
-            return await PeopleAsync(id, actor, token);
+            return await PeopleAsync(id, member, token);
         }, token);
 
     private async Task ChangeOrderVersionAsync(Guid ledgerId, CancellationToken token)

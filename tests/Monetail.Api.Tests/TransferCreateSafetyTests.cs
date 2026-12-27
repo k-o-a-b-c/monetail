@@ -1,12 +1,7 @@
-using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json.Nodes;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.Extensions.DependencyInjection;
 using Monetail.Api.Persistence;
 using Xunit;
 using static Monetail.Api.Tests.RecordApiTestData;
@@ -217,37 +212,4 @@ public sealed partial class TransferCreateApiTests
         StoreProblemAssertions.AssertInternalError(await TransferCreateError(f, input, 500));
         Assert.Equal(before, f.Snapshot());
     }
-
-    [Theory]
-    [InlineData("ledger_transfers", "role", 403)] [InlineData("operation_requests", "role", 403)]
-    [InlineData("ledger_transfers", "mapping", 403)] [InlineData("operation_requests", "mapping", 403)]
-    [InlineData("ledger_transfers", "member", 404)] [InlineData("operation_requests", "member", 404)]
-    [InlineData("ledger_transfers", "session", 401)] [InlineData("operation_requests", "session", 401)]
-    [InlineData("ledger_transfers", "payment-from", 400)] [InlineData("operation_requests", "payment-to", 400)]
-    [InlineData("ledger_transfers", "person-from", 400)] [InlineData("operation_requests", "person-to", 400)]
-    public async Task TransferCreateRechecksCurrentRightsAndBothMastersBeforeCommit(string table, string change, int status)
-    {
-        await using var f = await RecordApiFixture.Create(); var input = TransferInput(f); input["toPaymentMethodId"] = D(await OwnTransferPayment(f)); f.Role("Editor", f.Owner);
-        var mutation = change switch
-        {
-            "role" => "UPDATE ledger_members SET role='Viewer'", "mapping" => $"UPDATE ledger_members SET person_id='{DbUuid(f.Other)}'", "member" => "DELETE FROM ledger_members",
-            "session" => "UPDATE auth_sessions SET revoked_at_utc=created_at_utc",
-            "payment-from" => $"UPDATE ledger_payment_methods SET valid_to='2026-11-09' WHERE id='{DbUuid(f.Payment)}'",
-            "payment-to" => $"UPDATE ledger_payment_methods SET valid_to='2026-11-09' WHERE id='{DbUuid(input["toPaymentMethodId"]!.GetValue<string>())}'",
-            _ => $"UPDATE ledger_people SET valid_to='2026-11-09' WHERE id='{DbUuid(f.Owner)}'"
-        };
-        f.App.Database.Execute($"CREATE TRIGGER transfer_mutate AFTER INSERT ON {table} BEGIN {mutation}; END"); var before = f.Snapshot();
-        var error = await TransferCreateError(f, input, status); Assert.Null(error["latest"]); Assert.False(error.ContainsKey("reason")); Assert.Equal(before, f.Snapshot());
-    }
-
-    [Fact]
-    public async Task TransferCreateRechecksOwnerAfterOperationRecordInsert()
-    {
-        await using var f = await RecordApiFixture.Create(); var input = TransferInput(f); input["toPaymentMethodId"] = D(await OwnTransferPayment(f)); f.Role("Editor", f.Owner);
-        var mutation = new TransferOwnerMutation(f.Other, f.Payment);
-        using var host = f.App.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddDbContext<ApiDbContext>(options => options.AddInterceptors(mutation))));
-        using var client = f.App.Client(host); await f.App.LoginAsync(client); await LoginTestApp.CsrfAsync(client); var before = f.Snapshot(); mutation.Armed = true;
-        await TransferCreateError(f, input, 403, client); Assert.False(mutation.Armed); Assert.Equal(before, f.Snapshot());
-    }
-
 }

@@ -10,14 +10,7 @@ public sealed partial class LedgerManagementService
 {
     internal Task<object> UpdateTransferAsync(Guid ledger, Guid id, LedgerPayload payload, BusinessRequestId requestKey, CurrentSession actor, CancellationToken token)
     {
-        var owners = new HashSet<Guid>();
-        bool Permission(LedgerMember member) => CanWriteRecord(member, owners);
-        async Task Access(Guid from, Guid to, bool inputReference = false)
-        {
-            await ReceiptPaymentAccessAsync(ledger, from, owners, actor, token, inputReference ? "fromPaymentMethodId" : null);
-            await ReceiptPaymentAccessAsync(ledger, to, owners, actor, token, inputReference ? "toPaymentMethodId" : null);
-        }
-        return InLedgerAsync(ledger, actor, Permission, async _ =>
+        return InLedgerAsync(ledger, actor, CanWriteRecords, async member =>
         {
             var update = TransferUpdateInput.Decode(payload, requestKey);
             var input = update.Values;
@@ -26,12 +19,15 @@ public sealed partial class LedgerManagementService
                 return new object();
             var old = await context.Set<LedgerTransfer>().AsNoTracking()
                 .SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == id, token) ?? throw Missing();
-            await Access(old.FromPaymentMethodId, old.ToPaymentMethodId);
-            await Access(input.FromPaymentMethodId, input.ToPaymentMethodId, inputReference: true);
+            var payments = await RecordPaymentsAsync(ledger, token, old.FromPaymentMethodId, old.ToPaymentMethodId,
+                input.FromPaymentMethodId, input.ToPaymentMethodId);
+            RequireRecordPayment(payments, old.FromPaymentMethodId, member);
+            RequireRecordPayment(payments, old.ToPaymentMethodId, member);
+            var from = RequireRecordPayment(payments, input.FromPaymentMethodId, member, "fromPaymentMethodId");
+            var to = RequireRecordPayment(payments, input.ToPaymentMethodId, member, "toPaymentMethodId");
             var amount = input.ValidateValues();
-            if (old.Revision != update.Revision) throw await TransferConflictAsync(ledger, id, owners, actor, token);
-            await ValidateTransferPeriodsAsync(ledger, input, token, old);
-            await RequireMemberAsync(ledger, actor, Permission, token);
+            if (old.Revision != update.Revision) throw Conflict();
+            await ValidateTransferPeriodsAsync(ledger, input, from, to, token, old);
             var changed = old.TransactionAt != input.TransactionAt || old.Name != input.Name ||
                 old.FromPaymentMethodId != input.FromPaymentMethodId || old.ToPaymentMethodId != input.ToPaymentMethodId ||
                 old.Amount != amount || ReceiptPayload.NormalizeMemo(old.Memo) != input.Memo;
@@ -43,7 +39,7 @@ public sealed partial class LedgerManagementService
                         .SetProperty(row => row.FromPaymentMethodId, input.FromPaymentMethodId).SetProperty(row => row.ToPaymentMethodId, input.ToPaymentMethodId)
                         .SetProperty(row => row.Amount, amount).SetProperty(row => row.Memo, input.Memo).SetProperty(row => row.Revision, revision)
                         .SetProperty(row => row.UpdatedByAuthUserId, actor.AuthUserId).SetProperty(row => row.UpdatedAtUtc, now), token);
-                if (count != 1) throw await TransferConflictAsync(ledger, id, owners, actor, token);
+                if (count != 1) throw await TransferWriteMissAsync(ledger, id, token);
                 Record(input.RequestId, "transfer.update", hash, id, actor); await context.SaveChangesAsync(token);
             }
             else
@@ -54,21 +50,12 @@ public sealed partial class LedgerManagementService
                     SELECT {input.RequestId},{"transfer.update"},{actor.AuthUserId},{hash},{id},{Now}
                     WHERE EXISTS(SELECT 1 FROM ledger_transfers WHERE ledger_id={ledger} AND id={id} AND revision={update.Revision})
                     """, token);
-                if (count != 1) throw await TransferConflictAsync(ledger, id, owners, actor, token);
+                if (count != 1) throw await TransferWriteMissAsync(ledger, id, token);
             }
-            await Access(old.FromPaymentMethodId, old.ToPaymentMethodId);
-            await Access(input.FromPaymentMethodId, input.ToPaymentMethodId, inputReference: true);
-            await ValidateTransferPeriodsAsync(ledger, input, token, old);
             return new object();
         }, token);
     }
 
-    private async Task<LedgerApiFault> TransferConflictAsync(Guid ledger, Guid id, HashSet<Guid> owners, CurrentSession actor, CancellationToken token)
-    {
-        var latest = await context.Set<LedgerTransfer>().AsNoTracking().Where(row => row.LedgerId == ledger && row.Id == id)
-            .Select(row => new { row.FromPaymentMethodId, row.ToPaymentMethodId }).SingleOrDefaultAsync(token) ?? throw Missing();
-        await ReceiptPaymentAccessAsync(ledger, latest.FromPaymentMethodId, owners, actor, token);
-        await ReceiptPaymentAccessAsync(ledger, latest.ToPaymentMethodId, owners, actor, token);
-        return Conflict();
-    }
+    private async Task<LedgerApiFault> TransferWriteMissAsync(Guid ledger, Guid id, CancellationToken token) =>
+        await context.Set<LedgerTransfer>().AnyAsync(row => row.LedgerId == ledger && row.Id == id, token) ? Conflict() : Missing();
 }

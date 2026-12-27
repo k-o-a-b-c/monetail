@@ -83,18 +83,6 @@ internal static class RecordApiTestData
 
     internal static string[] Names(JsonObject result) => result["suggestions"]!.AsArray().Select(p => p!.GetValue<string>()).ToArray();
 
-    internal sealed class TransferUpdateReadMutation(string sql) : DbCommandInterceptor
-    {
-        public bool Armed { get; set; }
-        private int reads;
-        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken token = default)
-        {
-            if (Armed && command.CommandText.Contains("FROM \"ledger_transfers\"", StringComparison.Ordinal) && ++reads == 2)
-            { Armed = false; using var mutate = command.Connection!.CreateCommand(); mutate.Transaction = command.Transaction; mutate.CommandText = sql; await mutate.ExecuteNonQueryAsync(token); }
-            return result;
-        }
-    }
-
     internal sealed class TransferUpdateWriteMutation(string needle, string sql) : DbCommandInterceptor
     {
         public bool Armed { get; set; }
@@ -212,22 +200,6 @@ internal static class RecordApiTestData
         ReadTransfer(client ?? f.Client, $"/ledgers/{D(f.Ledger)}/transfers?{query}", status);
 
     internal static string TransferRoot(RecordApiFixture f) => $"/ledgers/{D(f.Ledger)}/transfers";
-
-    internal sealed class TransferOwnerMutation(string owner, string payment) : DbCommandInterceptor
-    {
-        public bool Armed { get; set; }
-        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken token = default)
-        {
-            if (Armed && command.CommandText.Contains("INSERT INTO \"operation_requests\"", StringComparison.Ordinal))
-            {
-                Armed = false; using var mutate = command.Connection!.CreateCommand(); mutate.Transaction = command.Transaction;
-                // 本番は所有者変更禁止トリガーでも保護する。検証中の同一Txだけで外し、サービスの再照合も確認する。
-                mutate.CommandText = $"UPDATE ledger_payment_methods SET owner_person_id='{DbUuid(owner)}',name='所有者変更検証用' WHERE id='{DbUuid(payment)}'";
-                await mutate.ExecuteNonQueryAsync(token);
-            }
-            return result;
-        }
-    }
 
     internal static string[] SeedList(RecordApiFixture f, int count, string? payment = null, string at = "2026-11-10T12:34:56", string shop = "店舗", int start = 0)
     {

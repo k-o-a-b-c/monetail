@@ -11,15 +11,14 @@ namespace Monetail.Api.Features.Monetail.Ledgers;
 
 public sealed partial class LedgerManagementService
 {
-    private async Task<ReceiptAmounts?> ValidateReceiptMastersAsync(Guid ledger, ReceiptPayload input, ReceiptGraph? old,
-        ParsedReceipt parsed, bool calculate, CancellationToken token)
+    private async Task<ReceiptAmounts> ValidateReceiptMastersAsync(Guid ledger, ReceiptPayload input, ReceiptGraph? old,
+        ParsedReceipt parsed, LedgerPaymentMethod payment, CancellationToken token)
     {
         var at = parsed.TransactionAt;
         var day = DateOnly.FromDateTime(at);
         var prior = old?.Root.TransactionAt.Date == at.Date ? old : null;
         var categories = await context.Set<LedgerCategory>().AsNoTracking().Where(row => row.LedgerId == ledger).ToDictionaryAsync(row => row.Id, token);
         var people = await context.Set<LedgerPerson>().AsNoTracking().Where(row => row.LedgerId == ledger).ToDictionaryAsync(row => row.Id, token);
-        var payment = await context.Set<LedgerPaymentMethod>().AsNoTracking().SingleOrDefaultAsync(row => row.LedgerId == ledger && row.Id == input.PaymentMethodId, token) ?? throw MissingInputReference("paymentMethodId");
         if (!people.TryGetValue(payment.OwnerPersonId, out var owner)) throw MissingInputReference("paymentMethodId");
         if (!PaymentMethodAvailability.IsActiveOn(day, (payment.ValidFrom, payment.ValidTo), (owner.ValidFrom, owner.ValidTo)))
             throw MasterValueError("paymentMethodId", prior?.Root.PaymentMethodId == input.PaymentMethodId);
@@ -31,8 +30,7 @@ public sealed partial class LedgerManagementService
         try
         {
             master.Validate(parsed);
-            if (calculate)
-                result = ReceiptCalculator.CalculateParsed(parsed);
+            result = ReceiptCalculator.CalculateParsed(parsed);
         }
         catch (ReceiptValidationException error)
         {
@@ -77,7 +75,7 @@ public sealed partial class LedgerManagementService
             }
         }
         if (common is not null) throw LedgerPayload.Bad(common.Message, common.Field);
-        return result;
+        return result!;
     }
 
 

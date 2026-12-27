@@ -829,21 +829,6 @@ public sealed class LedgerManagementTests
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 
-    [Theory]
-    [InlineData("role")]
-    [InlineData("session")]
-    public async Task AuthorizationLossDuringSaveRollsBackAllBusinessChanges(string mutation)
-    {
-        await using var app = await LoginTestApp.CreateAsync();
-        using var owner = await LoginAsync(app);
-        var id = await LedgerAsync(owner);
-        var sql = mutation == "role" ? $"UPDATE ledger_members SET role='Viewer' WHERE auth_user_id='{app.UserId}'" : "UPDATE auth_sessions SET revoked_at_utc='2020-01-01'";
-        app.Database.Execute($"CREATE TRIGGER change_actor AFTER INSERT ON ledger_people BEGIN {sql}; END");
-        var before = app.Database.Snapshot(app.Database.Tables());
-        await Call(owner, "POST", $"/ledgers/{id}/people", new { requestId = Guid.NewGuid(), name = "父" }, mutation == "role" ? HttpStatusCode.Forbidden : HttpStatusCode.Unauthorized);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
-    }
-
     [Fact]
     public async Task InvitationQueriesAreRejectedWithoutChangingStateOrDisclosingSecrets()
     {
@@ -1638,28 +1623,11 @@ public sealed class LedgerManagementTests
         Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
     }
 
-    [Fact]
-    public async Task AdminLosingRoleWhileEditingOwnValidityCannotSaveThePeriod()
-    {
-        await using var app = await LoginTestApp.CreateAsync();
-        using var owner = await LoginAsync(app);
-        var id = await LedgerAsync(owner);
-        var person = await PersonAsync(owner, id, "本人");
-        var self = Member(await Call(owner, "GET", $"/ledgers/{id}/members"), app.UserId);
-        await Call(owner, "PATCH", $"/ledgers/{id}/members/{app.UserId}",
-            new { revision = Revision(self), personId = person.GetProperty("personId").GetString() });
-        app.Database.Execute($"CREATE TRIGGER change_role_during_period AFTER UPDATE ON ledger_people BEGIN UPDATE ledger_members SET role='Viewer' WHERE ledger_id='{DbUuid(id)}' AND auth_user_id='{app.UserId}'; END");
-        var before = app.Database.Snapshot(app.Database.Tables());
-        await Call(owner, "PATCH", $"/ledgers/{id}/people/{person.GetProperty("personId").GetString()}",
-            new { revision = Revision(person), name = "保存不可", validFrom = "2026-04-01" }, HttpStatusCode.Forbidden);
-        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
-    }
-
     [Theory]
     [InlineData("person")]
     [InlineData("member")]
     [InlineData("order")]
-    public async Task SessionExpiringDuringConflictReadDoesNotDiscloseLatestData(string kind)
+    public async Task AdmittedManagementConflictOmitsLatestAndNextRequestSeesExpiry(string kind)
     {
         await using var app = await LoginTestApp.CreateAsync();
         using var owner = await LoginAsync(app);
@@ -1677,11 +1645,12 @@ public sealed class LedgerManagementTests
         object body = kind == "person" ? new { revision = Guid.NewGuid(), name = "未保存の入力" } :
             kind == "member" ? new { revision = Guid.NewGuid(), personId = (string?)null } :
             new { revision = Guid.NewGuid(), personIds = new[] { person.GetProperty("personId").GetString() } };
-        var rejected = await Call(client, kind == "order" ? "PUT" : "PATCH", path, body, HttpStatusCode.Unauthorized);
+        var conflict = await Call(client, kind == "order" ? "PUT" : "PATCH", path, body, HttpStatusCode.Conflict);
         Assert.False(interceptor.Armed);
-        Assert.DoesNotContain("最新内容を公開しない人物", rejected.ToString());
-        Assert.Equal(JsonValueKind.Null, rejected.GetProperty("latest").ValueKind);
+        RecordRevisionAssertions.Check(conflict);
         Assert.Equal("最新内容を公開しない人物", app.Database.Scalar("SELECT name FROM ledger_people"));
+        using var next = await client.GetAsync($"/ledgers/{id}");
+        Assert.Equal(HttpStatusCode.Unauthorized, next.StatusCode);
     }
 
     /// <summary>対象・版の読込中にだけ時計を進め、応答直前の期限切れを再現する。</summary>

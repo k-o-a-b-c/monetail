@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Domain.Receipts;
 using SharedReceiptValidation = Monetail.Domain.Receipts.ReceiptValidation;
 using ParsedReceipt = Monetail.Domain.Receipts.ParsedReceipt;
@@ -25,9 +26,7 @@ public sealed partial class LedgerManagementService
 
     internal Task<object> WriteReceiptAsync(Guid ledger, Guid? id, JsonElement json, BusinessRequestId requestKey, CurrentSession actor, CancellationToken token)
     {
-        var owners = new HashSet<Guid>();
-        bool Permission(LedgerMember member) => CanWriteRecord(member, owners);
-        return InLedgerAsync(ledger, actor, Permission, async _ =>
+        return InLedgerAsync(ledger, actor, CanWriteRecords, async member =>
         {
             var input = ReceiptPayload.Decode(json, id is not null, requestKey);
             var operation = id is null ? "receipt.create" : "receipt.update";
@@ -36,8 +35,10 @@ public sealed partial class LedgerManagementService
             // 成功の再送は現在の認証・参加・書込ロールを確認し、業務処理/版照合を繰り返さない。
             if (replay is not null) return new ReceiptWriteResult(id is null ? 201 : 204, replay.ResultId);
             var root = id is null ? null : await ReceiptRootAsync(ledger, id.Value, token);
-            if (root is not null) await ReceiptPaymentAccessAsync(ledger, root.PaymentMethodId, owners, actor, token);
-            await ReceiptPaymentAccessAsync(ledger, input.PaymentMethodId, owners, actor, token, "paymentMethodId");
+            var payments = await RecordPaymentsAsync(ledger, token, root?.PaymentMethodId ?? input.PaymentMethodId, input.PaymentMethodId);
+            if (root is not null)
+                RequireRecordPayment(payments, root.PaymentMethodId, member);
+            var payment = RequireRecordPayment(payments, input.PaymentMethodId, member, "paymentMethodId");
             input.ValidateSavedText();
             var calculation = input.ToCalculationInput();
             ParsedReceipt parsed;
@@ -50,16 +51,15 @@ public sealed partial class LedgerManagementService
                 throw LedgerPayload.Bad(error.Message, error.Field);
             }
             if (root is not null && root.Revision != input.Revision)
-                throw await ReceiptConflictAsync(root, owners, actor, token);
+                throw Conflict();
             var old = root is null ? null : await ReceiptGraphAsync(root, token);
-            var amounts = (await ValidateReceiptMastersAsync(ledger, input, old, parsed, calculate: true, token))!;
+            var amounts = await ValidateReceiptMastersAsync(ledger, input, old, parsed, payment, token);
             ValidateReceiptIds(input, old);
             var inclusion = parsed.TaxInclusionMode;
             var rounding = parsed.TaxRoundingMode;
             var recurrence = calculation.RecurrenceUnit;
             var key = id ?? ReceiptId();
             var changed = old is null || !ReceiptUnchanged(input, parsed, old, inclusion, rounding, recurrence);
-            await RequireMemberAsync(ledger, actor, Permission, token);
             if (old is null)
             {
                 var createdAt = Now;
@@ -87,7 +87,8 @@ public sealed partial class LedgerManagementService
                         .SetProperty(row => row.RecurrenceUnit, recurrence).SetProperty(row => row.Memo, input.Memo)
                         .SetProperty(row => row.TotalAmount, amounts.TotalAmount).SetProperty(row => row.Revision, revision)
                         .SetProperty(row => row.UpdatedByAuthUserId, actor.AuthUserId).SetProperty(row => row.UpdatedAtUtc, now), token);
-                if (count != 1) throw await ReceiptConflictAsync(await ReceiptRootAsync(ledger, key, token), owners, actor, token);
+                if (count != 1)
+                    throw await context.Set<LedgerReceipt>().AnyAsync(row => row.LedgerId == ledger && row.Id == key, token) ? Conflict() : Missing();
             }
             if (changed) await SaveReceiptChildrenAsync(ledger, key, input, parsed, old, token);
             if (!changed)
@@ -98,59 +99,55 @@ public sealed partial class LedgerManagementService
                     SELECT {input.RequestId},{operation},{actor.AuthUserId},{hash},{key},{Now}
                     WHERE EXISTS(SELECT 1 FROM ledger_receipts WHERE ledger_id={ledger} AND id={key} AND revision={input.Revision})
                     """, token);
-                if (count != 1) throw await ReceiptConflictAsync(await ReceiptRootAsync(ledger, key, token), owners, actor, token);
+                if (count != 1)
+                    throw await context.Set<LedgerReceipt>().AnyAsync(row => row.LedgerId == ledger && row.Id == key, token) ? Conflict() : Missing();
             }
             else
             {
                 Record(input.RequestId, operation, hash, key, actor);
                 await context.SaveChangesAsync(token);
             }
-            // 記録INSERTのトリガー等を含め、確定前にも最新マスタ・本人対応を照合する。
-            await ReceiptPaymentAccessAsync(ledger, input.PaymentMethodId, owners, actor, token, "paymentMethodId");
-            await ValidateReceiptMastersAsync(ledger, input, old, parsed, calculate: false, token);
             return new ReceiptWriteResult(id is null ? 201 : 204, key);
         }, token);
     }
 
     public Task<object> DeleteReceiptAsync(Guid ledger, Guid id, Guid request, Guid revision, CurrentSession actor, CancellationToken token)
     {
-        var owners = new HashSet<Guid>();
-        bool Permission(LedgerMember member) => CanWriteRecord(member, owners);
-        return InLedgerAsync(ledger, actor, Permission, async _ =>
+        return InLedgerAsync(ledger, actor, CanWriteRecords, async member =>
         {
             var hash = OperationRequest.Hash(ledger.ToString("N"), id.ToString("N"), revision.ToString("N"));
             if (await PreviousAsync(request, "receipt.delete", hash, actor, token) is not null) return new ReceiptWriteResult(204, id);
             var root = await ReceiptRootAsync(ledger, id, token);
-            await ReceiptPaymentAccessAsync(ledger, root.PaymentMethodId, owners, actor, token);
-            if (root.Revision != revision) throw await ReceiptConflictAsync(root, owners, actor, token);
+            var payments = await RecordPaymentsAsync(ledger, token, root.PaymentMethodId);
+            RequireRecordPayment(payments, root.PaymentMethodId, member);
+            if (root.Revision != revision) throw Conflict();
             var graph = await ReceiptGraphAsync(root, token);
             var details = graph.Details.Select(row => row.Id).ToArray(); var groups = graph.Groups.Select(row => row.Id).ToArray();
             await context.Set<LedgerReceiptDetailPerson>().Where(row => row.LedgerId == ledger && details.Contains(row.DetailId)).ExecuteDeleteAsync(token);
             await context.Set<LedgerReceiptDetail>().Where(row => row.LedgerId == ledger && groups.Contains(row.GroupId)).ExecuteDeleteAsync(token);
             await context.Set<LedgerReceiptGroup>().Where(row => row.LedgerId == ledger && row.ReceiptId == id).ExecuteDeleteAsync(token);
             var count = await context.Set<LedgerReceipt>().Where(row => row.LedgerId == ledger && row.Id == id && row.Revision == revision).ExecuteDeleteAsync(token);
-            if (count != 1) throw await ReceiptConflictAsync(graph.Root, owners, actor, token);
+            if (count != 1) throw Conflict();
             Record(request, "receipt.delete", hash, id, actor);
             await context.SaveChangesAsync(token);
-            await RequireMemberAsync(ledger, actor, Permission, token);
             return new ReceiptWriteResult(204, id);
         }, token);
     }
 
     private static LedgerApiFault MissingInputReference(string field) => LedgerPayload.Bad("この家計簿のマスタを指定してください。", field);
 
-    private async Task ReceiptPaymentAccessAsync(Guid ledger, Guid payment, HashSet<Guid> owners, CurrentSession actor, CancellationToken token, string? inputField = null)
-    {
-        var row = await context.Set<LedgerPaymentMethod>().AsNoTracking().SingleOrDefaultAsync(p => p.LedgerId == ledger && p.Id == payment, token)
-            ?? throw (inputField is null ? Missing() : MissingInputReference(inputField));
-        owners.Add(row.OwnerPersonId);
-        await RequireMemberAsync(ledger, actor, member => CanWriteRecord(member, owners), token);
-    }
+    private Task<Dictionary<Guid, LedgerPaymentMethod>> RecordPaymentsAsync(Guid ledger, CancellationToken token, params Guid[] ids) =>
+        context.Set<LedgerPaymentMethod>().AsNoTracking().Where(row => row.LedgerId == ledger && ids.Contains(row.Id))
+            .ToDictionaryAsync(row => row.Id, token);
 
-    private async Task<LedgerApiFault> ReceiptConflictAsync(LedgerReceipt root, HashSet<Guid> owners, CurrentSession actor, CancellationToken token)
+    private static LedgerPaymentMethod RequireRecordPayment(Dictionary<Guid, LedgerPaymentMethod> payments, Guid id, LedgerMember member,
+        string? inputField = null)
     {
-        await ReceiptPaymentAccessAsync(root.LedgerId, root.PaymentMethodId, owners, actor, token);
-        return Conflict();
+        if (!payments.TryGetValue(id, out var payment))
+            throw inputField is null ? Missing() : MissingInputReference(inputField);
+        if (!LedgerWriteRules.CanWriteForPaymentOwner(member.Role, member.PersonId, payment.OwnerPersonId))
+            throw Forbidden();
+        return payment;
     }
 
     private async Task<LedgerReceipt> ReceiptRootAsync(Guid ledger, Guid id, CancellationToken token) =>

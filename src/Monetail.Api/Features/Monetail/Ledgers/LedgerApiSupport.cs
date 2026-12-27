@@ -59,12 +59,6 @@ public sealed class LedgerApiFilter(ILogger<LedgerApiFilter> logger) : IEndpoint
         {
             return BusinessErrors.InvitationState(error);
         }
-        catch (LedgerApiFault error) when (error.Status == 401 && error.Code == "authentication_changed")
-        {
-            // セッション再照合での401は業務Problemではなく、既存の認証応答を維持する。
-            return Results.Json(new { code = error.Code, message = error.Message, field = (string?)null, latest = (object?)null, permissions = (object?)null },
-                statusCode: StatusCodes.Status401Unauthorized);
-        }
         catch (BadHttpRequestException error) { return Results.StatusCode(error.StatusCode); }
         catch (Exception error) when (error is not (OperationCanceledException or AntiforgeryValidationException) &&
             !invocation.HttpContext.Response.HasStarted)
@@ -271,9 +265,8 @@ public sealed class LedgerPayload(JsonElement root)
 public sealed record PersonInfo(Guid PersonId, string Name, DateOnly? ValidFrom, DateOnly? ValidTo, Guid Revision);
 public sealed record PeopleResponse(PersonInfo[] People, Guid? MyPersonId, string CurrentRole, Guid OrderRevision);
 
-/// <summary>現在の参加・権限を前後で照合し、要求ごとに保存を原子的に確定する。</summary>
-public sealed partial class LedgerManagementService(ApiDbContext context, LedgerService ledgers, TimeProvider time, PasskeySettings settings,
-    SessionService sessions)
+/// <summary>受付済みの本人を使い、参加・権限と業務データを同じトランザクションで扱う。</summary>
+public sealed partial class LedgerManagementService(ApiDbContext context, LedgerService ledgers, TimeProvider time, PasskeySettings settings)
 {
     private static Guid Version() => Guid.NewGuid();
     private DateTime Now => time.GetUtcNow().UtcDateTime;
@@ -282,14 +275,10 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
     private static LedgerApiFault Conflict() =>
         new(409, "revision_conflict", "ほかの操作で変更されています。最新の内容を確認してください。");
 
-    // 所有者未取得時（成功済みの再送を含む）は基本ロールだけを確認する。
-    private static bool CanWriteRecord(LedgerMember member, HashSet<Guid> owners) =>
-        owners.Count == 0
-            ? member.Role is LedgerRole.Admin or LedgerRole.Editor
-            : owners.All(owner => LedgerWriteRules.CanWriteForPaymentOwner(member.Role, member.PersonId, owner));
+    private static bool CanWriteRecords(LedgerMember member) => member.Role is LedgerRole.Admin or LedgerRole.Editor;
 
     internal async Task RequireLedgerWriterAsync(Guid ledger, CurrentSession actor, CancellationToken token) =>
-        await RequireMemberAsync(ledger, actor, member => member.Role is LedgerRole.Admin or LedgerRole.Editor, token);
+        await RequireMemberAsync(ledger, actor, CanWriteRecords, token);
 
     internal async Task RequireLedgerAdminAsync(Guid ledger, CurrentSession actor, CancellationToken token) =>
         await RequireMemberAsync(ledger, actor, member => member.Role == LedgerRole.Admin, token);
@@ -299,22 +288,11 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
 
     private async Task<LedgerMember> RequireMemberAsync(Guid ledgerId, CurrentSession actor, Func<LedgerMember, bool> permission, CancellationToken token)
     {
-        await RequireLoginAsync(actor, token);
-        return await ReadMemberAsync(ledgerId, actor, permission, token);
-    }
-
-    private async Task<LedgerMember> ReadMemberAsync(Guid ledgerId, CurrentSession actor, Func<LedgerMember, bool> permission, CancellationToken token)
-    {
         var member = await context.Set<LedgerMember>().AsNoTracking().SingleOrDefaultAsync(
             row => row.LedgerId == ledgerId && row.AuthUserId == actor.AuthUserId, token)
             ?? throw Missing();
         if (!permission(member)) throw Forbidden();
         return member;
-    }
-
-    private async Task RequireLoginAsync(CurrentSession actor, CancellationToken token)
-    {
-        if (!await sessions.IsCurrentAsync(actor, token)) throw new LedgerApiFault(401, "authentication_changed", "ログインを継続できません。ログインし直してください。");
     }
 
     // 受付で認証済み。所属・個別認可と応答データには同じ読取スナップショットを使う。
@@ -327,7 +305,7 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
             var connection = (SqliteConnection)context.Database.GetDbConnection();
             await using var transaction = connection.BeginTransaction(deferred: true);
             await using var enlistment = await context.Database.UseTransactionAsync(transaction, token);
-            var member = await ReadMemberAsync(ledgerId, actor, permission, token);
+            var member = await RequireMemberAsync(ledgerId, actor, permission, token);
             var result = await action(member);
             await transaction.CommitAsync(token);
             return result;
@@ -343,15 +321,7 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
     {
         await using var transaction = await context.Database.BeginTransactionAsync(token);
         var member = await RequireMemberAsync(ledgerId, actor, permission, token);
-        object result;
-        try { result = await action(member); }
-        catch (LedgerApiFault error) when (error.Status == 409 && error.Code == "revision_conflict")
-        {
-            // 競合による早期応答でも、現在の本人・権限を確認する。
-            await RequireMemberAsync(ledgerId, actor, permission, token);
-            throw;
-        }
-        await RequireMemberAsync(ledgerId, actor, permission, token);
+        var result = await action(member);
         await transaction.CommitAsync(token);
         return result;
     }
@@ -370,12 +340,11 @@ public sealed partial class LedgerManagementService(ApiDbContext context, Ledger
         ActorAuthUserId = actor.AuthUserId, CreatedAtUtc = Now
     });
 
-    private async Task<PeopleResponse> PeopleAsync(Guid ledgerId, CurrentSession actor, CancellationToken token, LedgerMember? member = null)
+    private async Task<PeopleResponse> PeopleAsync(Guid ledgerId, LedgerMember member, CancellationToken token)
     {
         var people = await context.Set<LedgerPerson>().AsNoTracking().Where(row => row.LedgerId == ledgerId)
             .OrderBy(row => row.DisplayOrder).ThenBy(row => row.Id)
             .Select(row => new PersonInfo(row.Id, row.Name, row.ValidFrom, row.ValidTo, row.Revision)).ToArrayAsync(token);
-        member ??= await RequireMemberAsync(ledgerId, actor, _ => true, token);
         var revision = await context.Set<Ledger>().AsNoTracking().Where(row => row.Id == ledgerId).Select(row => row.PeopleOrderRevision).SingleAsync(token);
         return new(people, member.PersonId, member.Role.ToString(), revision);
     }

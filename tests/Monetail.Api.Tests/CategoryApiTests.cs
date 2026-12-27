@@ -1,12 +1,7 @@
-using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.Extensions.DependencyInjection;
 using Monetail.Api.Persistence;
 using Xunit;
 using static Monetail.Api.Tests.AuthDatabaseFixture;
@@ -356,32 +351,6 @@ public sealed partial class CategoryApiTests
     }
 
     [Theory]
-    [InlineData("POST", "role")] [InlineData("POST", "exclude")] [InlineData("POST", "session")]
-    [InlineData("PATCH", "role")] [InlineData("PATCH", "exclude")] [InlineData("PATCH", "session")]
-    [InlineData("DELETE", "role")] [InlineData("DELETE", "exclude")] [InlineData("DELETE", "session")]
-    public async Task FinalPermissionAndSessionRecheckRollsBackTheEntireWrite(string method, string mutation)
-    {
-        await using var f = await Fixture.Create(); var row = await f.Category();
-        var sql = mutation switch { "role" => "UPDATE ledger_members SET role='Viewer'", "exclude" => "DELETE FROM ledger_members", _ => "UPDATE auth_sessions SET revoked_at_utc=created_at_utc" };
-        var operation = method == "POST" ? "INSERT" : method == "PATCH" ? "UPDATE" : "DELETE";
-        f.App.Database.Execute($"CREATE TRIGGER change_actor AFTER {operation} ON ledger_categories BEGIN {sql}; END"); var before = f.Snapshot();
-        var status = mutation == "session" ? 401 : mutation == "exclude" ? 404 : 403;
-        await f.Call(method, method == "POST" ? CreateInput("新規") : method == "PATCH" ? new { revision = Revision(row), name = "変更" } : new { revision = Revision(row) }, status, method == "POST" ? "" : Path(row));
-        Assert.Equal(before, f.Snapshot());
-    }
-
-    [Theory]
-    [InlineData("POST")] [InlineData("DELETE")]
-    public async Task PermissionIsRecheckedBeforeCategoryWriteAfterOrderCas(string method)
-    {
-        await using var f = await Fixture.Create(); var row = await f.Category();
-        f.App.Database.Execute("CREATE TRIGGER lose_admin AFTER UPDATE OF category_order_revision ON ledgers BEGIN UPDATE ledger_members SET role='Viewer'; END;" +
-            $"CREATE TRIGGER must_not_write BEFORE {(method == "POST" ? "INSERT" : "DELETE")} ON ledger_categories BEGIN SELECT RAISE(ABORT,'write_before_authorization'); END");
-        var before = f.Snapshot(); await f.Call(method, method == "POST" ? CreateInput("新規") : new { revision = Revision(row) }, 403, method == "POST" ? "" : Path(row));
-        Assert.Equal(before, f.Snapshot());
-    }
-
-    [Theory]
     [InlineData("insert")] [InlineData("record")] [InlineData("orderIgnored")] [InlineData("orderFailure")]
     public async Task CreateFailureRollsBackCategoryOrderAndOperationRecord(string kind)
     {
@@ -432,39 +401,30 @@ public sealed partial class CategoryApiTests
 
     [Theory]
     [InlineData("PATCH")] [InlineData("DELETE")]
-    public async Task ExpiryDuringConflictReadNeverExposesLatest(string method)
+    public async Task AdmittedCategoryConflictOmitsLatestAndNextRequestSeesExpiry(string method)
     {
-        await using var f = await Fixture.Create(); var row = await f.Category("公開しない最新名称");
-        var interceptor = new ReadMutation(f.App.Time, "expire");
-        using var host = f.App.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddDbContext<ApiDbContext>(options => options.AddInterceptors(interceptor))));
-        using var client = f.App.Client(host); await f.App.LoginAsync(client, count: 1); await LoginTestApp.CsrfAsync(client); interceptor.Armed = true;
-        using var response = await client.SendAsync(BusinessRequest.Create(method, f.Root + Path(row), method == "PATCH" ? (object)new { revision = Guid.NewGuid(), name = "未保存" } : new { revision = Guid.NewGuid() }));
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
-        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
-        var body = await response.Content.ReadAsStringAsync();
-        var error = JsonSerializer.Deserialize<JsonElement>(body);
-        Assert.Equal(new[] { "code", "field", "latest", "message", "permissions" },
-            error.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal).ToArray());
-        Assert.Equal("authentication_changed", Code(error));
-        Assert.Equal("ログインを継続できません。ログインし直してください。", error.GetProperty("message").GetString());
-        foreach (var name in new[] { "field", "latest", "permissions" })
-            Assert.Equal(JsonValueKind.Null, error.GetProperty(name).ValueKind);
-    }
-
-    [Fact]
-    public async Task PatchRechecksAdminImmediatelyBeforeConditionalWrite()
-    {
-        await using var f = await Fixture.Create(); var row = await f.Category();
-        var interceptor = new ReadMutation(f.App.Time, "demote");
-        using var host = f.App.NewFactory().WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddDbContext<ApiDbContext>(options => options.AddInterceptors(interceptor))));
-        using var client = f.App.Client(host);
-        await f.App.LoginAsync(client, count: 1);
+        await using var f = await Fixture.Create();
+        var row = await f.Category("公開しない最新名称");
+        var probe = new LedgerReadProbe();
+        await using var factory = probe.Observe(f.App);
+        using var client = probe.Reader(f.App, factory);
         await LoginTestApp.CsrfAsync(client);
-        f.App.Database.Execute("CREATE TRIGGER must_not_write BEFORE UPDATE ON ledger_categories BEGIN SELECT RAISE(ABORT,'write_before_authorization'); END");
-        var before = f.Snapshot();
-        interceptor.Armed = true;
-        await Send(client, "PATCH", f.Root + Path(row), new { revision = Revision(row), name = "変更" }, 403);
-        Assert.Equal(before, f.Snapshot());
+        probe.BeforeRead = sql =>
+        {
+            if (sql.Contains("FROM \"ledger_categories\"", StringComparison.Ordinal))
+            {
+                probe.BeforeRead = null;
+                f.App.Time.Advance(TimeSpan.FromDays(15));
+            }
+            return Task.CompletedTask;
+        };
+        object input = method == "PATCH" ? new { revision = Guid.NewGuid(), name = "未保存" } : new { revision = Guid.NewGuid() };
+        var conflict = await Send(client, method, f.Root + Path(row), input, 409);
+        Assert.Null(probe.BeforeRead);
+        RecordRevisionAssertions.Check(conflict);
+        Assert.Equal("公開しない最新名称", f.App.Database.Scalar("SELECT name FROM ledger_categories"));
+        using var next = await client.GetAsync(f.Root);
+        Assert.Equal(HttpStatusCode.Unauthorized, next.StatusCode);
     }
 
     [Theory]
@@ -504,35 +464,12 @@ public sealed partial class CategoryApiTests
         await f.Category();
     }
 
-    private sealed class ReadMutation(LoginTestApp.LoginTime time, string kind) : DbCommandInterceptor
-    {
-        public bool Armed { get; set; }
-        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData,
-            InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
-        {
-            if (Armed && kind == "demote" && command.CommandText.StartsWith("SELECT EXISTS", StringComparison.Ordinal) && command.CommandText.Contains("FROM \"ledger_categories\"", StringComparison.Ordinal))
-            {
-                Armed = false; using var mutation = command.Connection!.CreateCommand(); mutation.Transaction = command.Transaction;
-                mutation.CommandText = "UPDATE ledger_members SET role='Viewer'"; await mutation.ExecuteNonQueryAsync(cancellationToken);
-            }
-            return result;
-        }
-        public override ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData,
-            DbDataReader result, CancellationToken cancellationToken = default)
-        {
-            if (Armed && kind == "expire" && command.CommandText.Contains("FROM \"ledger_categories\"", StringComparison.Ordinal))
-            { Armed = false; time.Advance(TimeSpan.FromDays(15)); }
-            return ValueTask.FromResult(result);
-        }
-    }
-
     private static object CreateInput(string name = "食費", Guid? requestId = null, string income = "Expense", string tax = "Standard") =>
         new { requestId = requestId ?? Guid.NewGuid(), name, incomeExpense = income, taxCategoryCode = tax };
     private static JsonElement Row(JsonElement response) => response.GetProperty("categories").EnumerateArray().Single();
     private static string Id(JsonElement row) => row.GetProperty("categoryId").GetString()!;
     private static string Revision(JsonElement row) => row.GetProperty("revision").GetString()!;
     private static string Path(JsonElement row) => "/" + Id(row);
-    private static string? Code(JsonElement response) => response.GetProperty("code").GetString();
     private static void AssertUuid(string value)
     {
         var id = Guid.ParseExact(value, "D");

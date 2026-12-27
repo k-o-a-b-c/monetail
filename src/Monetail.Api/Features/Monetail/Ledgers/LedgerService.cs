@@ -11,46 +11,37 @@ namespace Monetail.Api.Features.Monetail.Ledgers;
 public sealed record LedgerResponse(Guid LedgerId, string Name, string Role, Guid Revision, Guid? MyPersonId);
 public sealed record LedgerListResponse(LedgerResponse[] Ledgers, Guid OrderRevision);
 
-/// <summary>家計簿を開く操作の結果と、公開できるデータを保持する。</summary>
-public enum LedgerOpenStatus { Opened, NotFound, AuthenticationChanged }
-public sealed record LedgerOpenResult(LedgerOpenStatus Status, LedgerResponse? Response = null);
-
-/// <summary>家計簿作成の成功・再送・競合・認証失効を区別する。</summary>
-public enum LedgerCreationStatus { Created, Replayed, Conflict, NotFound, AuthenticationChanged }
+/// <summary>家計簿作成の成功・再送・競合を区別する。</summary>
+public enum LedgerCreationStatus { Created, Replayed, Conflict, NotFound }
 
 /// <summary>作成結果と、公開できる場合だけ家計簿情報を保持する。</summary>
 public sealed record LedgerCreationResult(LedgerCreationStatus Status, LedgerListResponse? Response = null, Guid? CreatedId = null);
 
 /// <summary>家計簿を原子的に作成し、現在の参加範囲だけを参照する。</summary>
-public sealed class LedgerService(ApiDbContext context, TimeProvider time, ILogger<LedgerService> logger,
-    SessionService sessions)
+public sealed class LedgerService(ApiDbContext context, TimeProvider time, ILogger<LedgerService> logger)
 {
     /// <summary>指定された家計簿を開く。</summary>
-    public Task<LedgerOpenResult> OpenAsync(Guid ledgerId, CurrentSession current, CancellationToken token) =>
+    public Task<LedgerResponse?> OpenAsync(Guid ledgerId, CurrentSession current, CancellationToken token) =>
         OpenCoreAsync(ledgerId, current, token);
 
     /// <summary>記録されたIDの取得と開く処理を、同じ要求・トランザクションで行う。</summary>
-    public Task<LedgerOpenResult> OpenLastAsync(CurrentSession current, CancellationToken token) =>
+    public Task<LedgerResponse?> OpenLastAsync(CurrentSession current, CancellationToken token) =>
         OpenCoreAsync(null, current, token);
 
-    private async Task<LedgerOpenResult> OpenCoreAsync(Guid? ledgerId, CurrentSession current, CancellationToken token)
+    private async Task<LedgerResponse?> OpenCoreAsync(Guid? ledgerId, CurrentSession current, CancellationToken token)
     {
         await using var transaction = await context.Database.BeginTransactionAsync(token);
-        if (!await sessions.IsCurrentAsync(current, token)) return new(LedgerOpenStatus.AuthenticationChanged);
         ledgerId ??= await context.Set<LedgerAccountState>().AsNoTracking()
             .Where(row => row.AuthUserId == current.AuthUserId)
             .Select(row => row.LastOpenedLedgerId).SingleOrDefaultAsync(token);
-        if (ledgerId is null) return new(LedgerOpenStatus.NotFound);
+        if (ledgerId is null) return null;
         var ledger = await VisibleLedgers(current, ledgerId).SingleOrDefaultAsync(token);
-        if (ledger is null) return new(LedgerOpenStatus.NotFound);
+        if (ledger is null) return null;
         var state = await AccountStateAsync(current.AuthUserId, token);
         state.LastOpenedLedgerId = ledgerId.Value;
         await context.SaveChangesAsync(token);
-        if (!await sessions.IsCurrentAsync(current, token)) return new(LedgerOpenStatus.AuthenticationChanged);
-        ledger = await VisibleLedgers(current, ledgerId).SingleOrDefaultAsync(token);
-        if (ledger is null) return new(LedgerOpenStatus.NotFound);
         await transaction.CommitAsync(token);
-        return new(LedgerOpenStatus.Opened, ledger);
+        return ledger;
     }
 
     private async Task<LedgerAccountState> AccountStateAsync(string accountId, CancellationToken token)
@@ -181,7 +172,6 @@ public sealed class LedgerService(ApiDbContext context, TimeProvider time, ILogg
     public async Task<LedgerCreationResult> CreateAsync(string name, Guid requestId, CurrentSession current, CancellationToken token)
     {
         await using var transaction = await context.Database.BeginTransactionAsync(token);
-        if (!await sessions.IsCurrentAsync(current, token)) return new(LedgerCreationStatus.AuthenticationChanged);
         var key = requestId;
         var hash = OperationRequest.Hash(name);
         var previous = await context.Set<OperationRequest>().AsNoTracking()
@@ -191,7 +181,6 @@ public sealed class LedgerService(ApiDbContext context, TimeProvider time, ILogg
             if (!previous.Matches("ledger.create", current.AuthUserId, hash))
                 return new(LedgerCreationStatus.Conflict);
             var list = await ReadListAsync(current.AuthUserId, token);
-            if (!await sessions.IsCurrentAsync(current, token)) return new(LedgerCreationStatus.AuthenticationChanged);
             if (list is null || !list.Ledgers.Any(row => row.LedgerId == previous.ResultId)) return new(LedgerCreationStatus.NotFound);
             await transaction.CommitAsync(token);
             return new(LedgerCreationStatus.Replayed, list);
@@ -216,10 +205,8 @@ public sealed class LedgerService(ApiDbContext context, TimeProvider time, ILogg
         await context.SaveChangesAsync(token);
         var response = await RequireListAsync(current.AuthUserId, token);
         // 作成者が有効な管理者の家計簿だけを確定する。
-        if (!await context.Set<LedgerMember>().AsNoTracking().AnyAsync(row => row.LedgerId == ledger.Id &&
-            row.AuthUserId == current.AuthUserId && row.Role == LedgerRole.Admin, token))
+        if (!response.Ledgers.Any(row => row.LedgerId == ledger.Id && row.Role == nameof(LedgerRole.Admin)))
             throw new InvalidOperationException("家計簿の作成者の参加状態を確認できません。");
-        if (!await sessions.IsCurrentAsync(current, token)) return new(LedgerCreationStatus.AuthenticationChanged);
         await transaction.CommitAsync(token);
         logger.LogInformation("家計簿を作成しました。実行者={ActorId} 家計簿ID={LedgerId} 日時={OccurredAtUtc}",
             current.AuthUserId, ledger.Id, now);
