@@ -648,7 +648,7 @@ public sealed class RecordEditorLifecycleTests
         model.LoadDetailInput();
         var input = model.DetailInput;
         var draft = model.Editor.Draft;
-        model.UpdateHeader("2026/", "9:", "店", "", "保持", f.From, 0, TaxRoundingMode.Floor, "", "Month");
+        model.UpdateHeader("2026/", "9:", "店", "", "保持", f.From, 0, TaxRoundingMode.Floor, "", "Month", false);
         Assert.Null(model.ConfirmedDate);
         var reads = f.Reads.Count;
         model.SuspendForAuthentication();

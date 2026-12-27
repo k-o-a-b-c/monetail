@@ -370,10 +370,17 @@ public partial class App
         memo.Text = "入力と文字選択を保持する";
         var input = Find<TextBox>(root, receipt ? "ReceiptShopName" : "TransferAmount");
         input.Text = receipt ? "入力する店名" : "123456";
-        if (receipt)
+        var provisional = receipt ? Find<CheckBox>(root, "ReceiptProvisional") : null;
+        if (provisional is not null)
         {
+            Check(provisional.IsChecked == false, "新規レシートの仮登録は未チェック");
+            provisional.IsChecked = true;
+            await Wait(() => ReceiptEditing?.Header.IsProvisional == true);
             currentWindow.AppWindow.Resize(new SizeInt32(700, 560));
-            await Wait(() => scroll.ScrollableHeight > 20);
+            await Wait(() => scroll.ScrollableHeight > 20 && Grid.GetRow(provisional) == 2);
+            Check(Grid.GetRow(Find<FrameworkElement>(root, "ReceiptTime")) == 1 &&
+                ((Grid)provisional.Parent).RowDefinitions.Count == 3,
+                "狭幅では時刻と仮登録を別の行に表示する");
         }
         await ActivateReceiptInputWindowAsync();
         await Settle();
@@ -390,6 +397,8 @@ public partial class App
         var offset = scroll.VerticalOffset;
 
         await ExpireReceiptLogin(fixture);
+        if (provisional is not null)
+            Check(!provisional.IsEnabled && provisional.IsChecked == true, "認証退避中は仮登録を保持して操作を停止する");
         var original = SavedPosition() ?? throw new InvalidOperationException("初回の位置が保持されていません。");
         object? Captured(string property) => original.GetType().GetProperty(property)?.GetValue(original);
         Check(ReferenceEquals(Captured("Focus"), input) && Equals(Captured("SelectionStart"), 2) && Equals(Captured("SelectionLength"), 3),
@@ -443,6 +452,9 @@ public partial class App
             "二度目の401後に旧Dispatcher処理が動いても、表示を変更せず初回位置を保持する");
 
         await CheckSettledEditorPositionAsync(root, input, scroll, receipt, offset, SavedPosition, LoginAsync);
+        if (provisional is not null)
+            Check(provisional.IsEnabled && provisional.IsChecked == true && ReceiptEditing?.Header.IsProvisional == true,
+                "再認証後も未保存の仮登録を復元する");
         Check(memo.Text == "入力と文字選択を保持する" && server.Writes == 0,
             "現在の試行が最初の位置を復元してから保持を終了し、入力や保存状態を変えない");
     }
@@ -545,7 +557,7 @@ public partial class App
                 if (request.RequestUri!.AbsolutePath.EndsWith("/receipts")) return Task.FromResult(PaymentServer.Json(new { receipts = Array.Empty<object>(), nextCursor = (string?)null }));
                 Details++;
                 return Task.FromResult(PaymentServer.Json(new {
-                    receiptId = Id, revision = Revision, transactionAt = DateTime.Today.ToString("yyyy-MM-dd") + "T00:00:00", shopName = "既存", shopLocation = (string?)null,
+                    receiptId = Id, revision = Revision, transactionAt = DateTime.Today.ToString("yyyy-MM-dd") + "T00:00:00", shopName = "既存", isProvisional = false, shopLocation = (string?)null,
                     paymentMethodId = Payments.ActiveId, taxInclusionMode = 0, taxRoundingMode = "floor", recurrenceInterval = (int?)null, recurrenceUnit = (string?)null, memo = (string?)null,
                     groups = new[] { new { groupId = Guid.NewGuid(), categoryId = Categories.Rows[0].CategoryId, memo = (string?)null, details = new[] {
                         new { detailId = Guid.NewGuid(), displayOrder = 0, name = "保存済み明細", unitPrice = 100, quantity = 1, discountAmount = 0, discountRate = "0", taxRate = "10",

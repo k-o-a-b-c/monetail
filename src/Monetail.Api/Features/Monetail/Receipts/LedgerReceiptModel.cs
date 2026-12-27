@@ -16,6 +16,7 @@ public static class LedgerReceiptModel
         {
             receipt.ToTable("ledger_receipts", table =>
             {
+                table.HasCheckConstraint("ck_ledger_receipts_is_provisional", "is_provisional IN (0, 1)");
                 table.HasCheckConstraint("ck_ledger_receipts_tax_inclusion", "tax_inclusion_mode IN ('Inclusive','Exclusive')");
                 table.HasCheckConstraint("ck_ledger_receipts_tax_rounding", "tax_rounding_mode IN ('Floor','HalfUp')");
                 table.HasCheckConstraint("ck_ledger_receipts_total", Int32("total_amount"));
@@ -28,6 +29,7 @@ public static class LedgerReceiptModel
             receipt.Property(row => row.LedgerId).HasColumnName("ledger_id");
             receipt.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();
             receipt.Property(row => row.TransactionAt).HasColumnName("transaction_at");
+            receipt.Property(row => row.IsProvisional).HasColumnName("is_provisional");
             receipt.Property(row => row.ShopName).HasColumnName("shop_name").HasMaxLength(100).IsRequired();
             receipt.Property(row => row.ShopLocation).HasColumnName("shop_location").HasMaxLength(100);
             receipt.Property(row => row.PaymentMethodId).HasColumnName("payment_method_id").IsRequired();

@@ -45,7 +45,7 @@ public partial class App
                 {
                     receiptId = id,
                     transactionAt = DateTime.Today.ToString("yyyy-MM-dd") + "T00:00:00",
-                    shopName = "メモの確認",
+                    shopName = "メモの確認", isProvisional = false,
                     shopLocation = (string?)null,
                     paymentMethodId = payments.ActiveId,
                     taxInclusionMode = 0,

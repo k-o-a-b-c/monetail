@@ -178,6 +178,7 @@ public sealed partial class ReceiptWriteApiTests
                   "requestId": "035b5805-e36e-4ae2-ad3b-78cbef8b8586",
                   "transactionAt": "2026-11-10T12:34:56",
                   "shopName": "店舗",
+                  "isProvisional": false,
                   "shopLocation": null,
                   "paymentMethodId": "f05f0ba4-9ce8-4e16-b468-1641317b7c55",
                   "taxInclusionMode": 1,
@@ -216,6 +217,7 @@ public sealed partial class ReceiptWriteApiTests
                 "Body": {
                   "transactionAt": "2026-11-10T12:34:56",
                   "shopName": "店舗",
+                  "isProvisional": false,
                   "shopLocation": null,
                   "paymentMethodId": "f05f0ba4-9ce8-4e16-b468-1641317b7c55",
                   "taxInclusionMode": 0,

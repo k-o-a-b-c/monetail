@@ -21,11 +21,11 @@ public sealed class ReceiptEditorViewModelTests
         TaxRoundingMode = TaxRoundingMode.Floor
     }, (_, _) => new(IncomeExpenseKind.Expense, ReceiptTaxSelection.Unselected));
     private static ReceiptInfo Saved(string? location = null) => new(Guid.NewGuid(), At.AddHours(13), "保存店", location,
-        Payment, TaxInclusionMode.Exclusive, TaxRoundingMode.HalfUp, 2, RecurrenceUnit.Month, "メモ", Guid.NewGuid(), []);
+        Payment, false, TaxInclusionMode.Exclusive, TaxRoundingMode.HalfUp, 2, RecurrenceUnit.Month, "メモ", Guid.NewGuid(), []);
     private static ReceiptEditorViewModel Model(ReceiptEditorState? state = null) => new(state ?? New(), () => new(false, "", false));
     private static bool Sync(ReceiptEditorViewModel model, string date = "2026/11/19", string time = "00:00:00",
         string name = "", string location = "", string memo = "", Guid? payment = null, string interval = "", string? unit = "Month") =>
-        model.UpdateHeader(date, time, name, location, memo, payment, 0, TaxRoundingMode.Floor, interval, unit);
+        model.UpdateHeader(date, time, name, location, memo, payment, 0, TaxRoundingMode.Floor, interval, unit, false);
 
     [Fact]
     public void NewModelUsesTheSameHeaderAndDoesNotDirtyInitialInputOrUiOnlyChoices()
@@ -102,7 +102,7 @@ public sealed class ReceiptEditorViewModelTests
         var source = Saved(location);
         var editor = ReceiptEditorState.Edit(source, (_, _) => new(IncomeExpenseKind.Expense, ReceiptTaxSelection.Unselected));
         var model = Model(editor);
-        model.UpdateHeader("2026/11/19", "13:00:00", "保存店", "", "メモ", Payment, TaxInclusionMode.Exclusive, TaxRoundingMode.HalfUp, "2", "Month");
+        model.UpdateHeader("2026/11/19", "13:00:00", "保存店", "", "メモ", Payment, TaxInclusionMode.Exclusive, TaxRoundingMode.HalfUp, "2", "Month", false);
         Assert.Equal(location, editor.Header.ShopLocation);
         Assert.False(editor.NeedsLeaveConfirmation);
     }

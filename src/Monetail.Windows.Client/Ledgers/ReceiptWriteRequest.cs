@@ -8,7 +8,7 @@ namespace Monetail.Windows.Client.Ledgers;
 
 public sealed record ReceiptSnapshot(DateTime TransactionAt, string ShopName, string? ShopLocation, Guid PaymentMethodId,
     TaxInclusionMode TaxInclusionMode, TaxRoundingMode TaxRoundingMode, int? RecurrenceInterval, RecurrenceUnit? RecurrenceUnit, string? Memo,
-    IReadOnlyList<ReceiptGroupSnapshot> Groups);
+    IReadOnlyList<ReceiptGroupSnapshot> Groups, bool IsProvisional);
 public sealed record ReceiptGroupSnapshot(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? GroupId,
     Guid CategoryId, string? Memo, IReadOnlyList<ReceiptDetailSnapshot> Details);
@@ -44,6 +44,7 @@ public sealed class ReceiptWriteRequest
             body["shopLocation"] = NormalizeText(snapshot.ShopLocation, "shopLocation");
             body["paymentMethodId"] = snapshot.PaymentMethodId; body["taxInclusionMode"] = snapshot.TaxInclusionMode; body["taxRoundingMode"] = snapshot.TaxRoundingMode;
             body["recurrenceInterval"] = snapshot.RecurrenceInterval; body["recurrenceUnit"] = snapshot.RecurrenceUnit;
+            body["isProvisional"] = snapshot.IsProvisional;
             body["memo"] = NormalizeText(snapshot.Memo, "memo");
             body["groups"] = snapshot.Groups.Select((group, i) => group with {
                 Memo = NormalizeText(group.Memo, $"groups[{i}].memo"),

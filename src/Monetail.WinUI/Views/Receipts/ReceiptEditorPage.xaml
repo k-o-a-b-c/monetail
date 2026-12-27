@@ -14,10 +14,13 @@
             <Button x:Name="ReceiptMasterRetry" Content="再試行" Command="{x:Bind ViewModel.RetryMastersCommand, Mode=OneWay}" Visibility="{x:Bind Show(ViewModel.ShowRetryMasters), Mode=OneWay, FallbackValue=Collapsed}"/>
             <TextBlock x:Name="ReceiptEditorTitle" Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{ThemeResource SubtitleTextBlockStyle}"/>
             <Grid x:Name="ReceiptHeaderRow1" ColumnSpacing="12" RowSpacing="12">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                 <input:DateInputBox x:Name="ReceiptDate" Header="取引日" AllowEmpty="False" TextChanged="ReceiptParentTextChanged" AutomationProperties.AutomationId="ReceiptDate"/>
                 <input:TimeInputBox x:Name="ReceiptTime" Grid.Column="1" Header="時刻" AllowEmpty="False" TextChanged="ReceiptParentTextChanged" AutomationProperties.AutomationId="ReceiptTime"/>
+                <CheckBox x:Name="ReceiptProvisional" Grid.Column="2" Content="仮登録" VerticalAlignment="Bottom"
+                          Checked="ReceiptProvisionalChanged" Unchecked="ReceiptProvisionalChanged"
+                          AutomationProperties.AutomationId="ReceiptProvisional"/>
             </Grid>
             <Grid x:Name="ReceiptHeaderRow2" ColumnSpacing="12" RowSpacing="12">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>

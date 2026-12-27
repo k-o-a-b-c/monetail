@@ -20,7 +20,7 @@ public partial class App
         var requests = new List<string>(); var initialCancelled = false; var continuationCancelled = false;
         var payment = Guid.NewGuid();
         ReceiptListInfo Page(bool append) => new(Enumerable.Range(append ? 101 : 1, append ? 1 : 100).Select(i => new ReceiptSummaryInfo(
-            Guid.Parse(i.ToString("x32")), new(2026, 11, 10), "画面復帰" + i, null, payment, i, null)).ToArray(), append ? null : "next");
+            Guid.Parse(i.ToString("x32")), new(2026, 11, 10), "画面復帰" + i, null, payment, i, null, false)).ToArray(), append ? null : "next");
         fixture.ReceiptsHandler = async (request, token) =>
         {
             requests.Add(request.RequestUri!.Query); var call = requests.Count;

@@ -34,7 +34,7 @@ internal sealed class RecordApiFixture : IAsyncDisposable
     }
     public JsonObject Input() => JsonSerializer.SerializeToNode(new
     {
-        requestId = Guid.NewGuid().ToString("D"), transactionAt = "2026-11-10T12:34:56", shopName = "店舗", shopLocation = (string?)null,
+        requestId = Guid.NewGuid().ToString("D"), transactionAt = "2026-11-10T12:34:56", shopName = "店舗", isProvisional = false, shopLocation = (string?)null,
         paymentMethodId = D(Payment), taxInclusionMode = 1, taxRoundingMode = "floor", recurrenceInterval = (int?)null, recurrenceUnit = (string?)null, memo = (string?)null,
         groups = new[] { new { categoryId = D(Category), memo = (string?)null, details = new[] { new {
             displayOrder = 0, name = "明細", unitPrice = 100, quantity = 1, discountAmount = 0, discountRate = "0", taxRate = "10",

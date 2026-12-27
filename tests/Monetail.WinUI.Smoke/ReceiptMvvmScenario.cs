@@ -54,7 +54,7 @@ public partial class App
             reads++;
             searchedText = TransferQueryValues(request.RequestUri!)["q"];
             return Task.FromResult(PaymentServer.Json(new ReceiptListInfo(Enumerable.Range(1, 2).Select(i => new ReceiptSummaryInfo(
-                Guid.Parse(i.ToString("x32")), new(2026, 11, 10), "店舗" + i, null, masters.ActiveId, i, null)).ToArray(), null)));
+                Guid.Parse(i.ToString("x32")), new(2026, 11, 10), "店舗" + i, null, masters.ActiveId, i, null, false)).ToArray(), null)));
         };
         var root = await OpenSyntheticWindow(fixture);
         await StartSyntheticAsync();

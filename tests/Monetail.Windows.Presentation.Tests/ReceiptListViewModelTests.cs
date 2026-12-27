@@ -82,5 +82,5 @@ public sealed class ReceiptListViewModelTests
     }
 
     internal static ReceiptSummaryInfo[] Rows(int start, int count) => Enumerable.Range(start + 1, count).Select(i => new ReceiptSummaryInfo(
-        Guid.Parse(i.ToString("x32")), new(2026, 11, 10), "店舗" + i, null, Guid.Parse("10000000-0000-0000-0000-000000000000"), i, null)).ToArray();
+        Guid.Parse(i.ToString("x32")), new(2026, 11, 10), "店舗" + i, null, Guid.Parse("10000000-0000-0000-0000-000000000000"), i, null, false)).ToArray();
 }

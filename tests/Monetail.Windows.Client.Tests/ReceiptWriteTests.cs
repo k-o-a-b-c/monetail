@@ -16,7 +16,7 @@ public sealed partial class ReceiptsClientTests
 {
     private static ReceiptSnapshot Snapshot() => new(At, " 店舗 ", null, Payment, TaxInclusionMode.Exclusive, TaxRoundingMode.HalfUp, null, null, null,
         [new(null, Guid.NewGuid(), null, [new(null, 7, "非課税", int.MinValue, 1, -3, 12.50m, null, ExpenseType.Excluded, OccurrenceType.Irregular, null, []),
-            new(null, 2, "課税0%", int.MaxValue, 1, 0, 0m, 0m, ExpenseType.Variable, OccurrenceType.Temporary, "メモ", [Owner])])]);
+            new(null, 2, "課税0%", int.MaxValue, 1, 0, 0m, 0m, ExpenseType.Variable, OccurrenceType.Temporary, "メモ", [Owner])])], false);
     private static ReceiptWriteRequest WriteRequest(ReceiptWriteOperation operation, ReceiptSnapshot? snapshot = null) => operation switch {
         ReceiptWriteOperation.Create => ReceiptWriteRequest.Create(Ledger, snapshot ?? Snapshot()),
         ReceiptWriteOperation.Update => ReceiptWriteRequest.Update(Ledger, Receipt, Owner, snapshot ?? Snapshot()),
@@ -51,7 +51,8 @@ public sealed partial class ReceiptsClientTests
         Assert.False(body.TryGetProperty("requestId", out _)); Assert.Equal("old", sent.Bearer);
         Assert.Equal($"/ledgers/{Ledger:D}/receipts" + (operation == ReceiptWriteOperation.Create ? "" : $"/{Receipt:D}"), new Uri(sent.Uri).AbsolutePath);
         Assert.Equal(operation switch { ReceiptWriteOperation.Create => HttpMethod.Post, ReceiptWriteOperation.Update => HttpMethod.Put, _ => HttpMethod.Delete }, sent.Method);
-        Assert.Equal(operation == ReceiptWriteOperation.Create ? 10 : 11, body.EnumerateObject().Count());
+        Assert.Equal(operation == ReceiptWriteOperation.Create ? 11 : 12, body.EnumerateObject().Count());
+        Assert.False(body.GetProperty("isProvisional").GetBoolean());
         Assert.Equal(operation != ReceiptWriteOperation.Create, body.TryGetProperty("revision", out var revision)); if (operation != ReceiptWriteOperation.Create) Assert.Equal(Owner, revision.GetGuid());
         Assert.False(body.TryGetProperty("receiptId", out _)); Assert.False(body.TryGetProperty("totalAmount", out _));
         if (operation == ReceiptWriteOperation.Delete) return;

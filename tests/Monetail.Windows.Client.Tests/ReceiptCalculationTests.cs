@@ -13,7 +13,7 @@ public sealed class ReceiptCalculationTests
     private static readonly Guid Category = Guid.Parse("11111111-1111-4111-8111-111111111111");
     private static readonly DateTime At = new(2026, 11, 10, 12, 34, 56);
     private static ReceiptDetailSnapshot Detail(int price, decimal? rate = 10m) => new(Guid.NewGuid(), 0, "明細", price, 1, 0, 0, rate, ExpenseType.Variable, OccurrenceType.Irregular, null, []);
-    private static ReceiptSnapshot Snapshot(params ReceiptDetailSnapshot[] rows) => new(At, " 店舗 ", null, Guid.NewGuid(), TaxInclusionMode.Exclusive, TaxRoundingMode.Floor, null, null, null, [new(Guid.NewGuid(), Category, null, rows)]);
+    private static ReceiptSnapshot Snapshot(params ReceiptDetailSnapshot[] rows) => new(At, " 店舗 ", null, Guid.NewGuid(), TaxInclusionMode.Exclusive, TaxRoundingMode.Floor, null, null, null, [new(Guid.NewGuid(), Category, null, rows)], false);
 
     [Fact]
     public void ClientUsesTheSameCalculationAssemblyForEveryLegacyParityInput()

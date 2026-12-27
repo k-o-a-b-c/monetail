@@ -16,7 +16,7 @@ public sealed partial class ReceiptWriteApiTests
         await using var f = await RecordApiFixture.Create();
         var input = f.Input(); var id = await f.CreateReceipt(input); var before = f.Snapshot();
         var detail = await f.Get(id);
-        Keys(detail, "receiptId", "transactionAt", "shopName", "shopLocation", "paymentMethodId", "taxInclusionMode", "taxRoundingMode", "recurrenceInterval", "recurrenceUnit", "memo", "revision", "groups");
+        Keys(detail, "receiptId", "transactionAt", "shopName", "isProvisional", "shopLocation", "paymentMethodId", "taxInclusionMode", "taxRoundingMode", "recurrenceInterval", "recurrenceUnit", "memo", "revision", "groups");
         Assert.Equal("2026-11-10T12:34:56", detail["transactionAt"]!.GetValue<string>());
         foreach (var name in new[] { "shopLocation", "recurrenceInterval", "recurrenceUnit", "memo" }) Assert.Null(detail[name]);
         AssertD(detail["receiptId"]!, '7'); AssertD(detail["revision"]!, '4'); AssertD(detail["paymentMethodId"]!);
@@ -26,6 +26,105 @@ public sealed partial class ReceiptWriteApiTests
         Assert.Equal(new[] { D(f.Owner), D(f.Other) }, line["personIds"]!.AsArray().Select(p => p!.GetValue<string>()));
         Assert.Equal(before, f.Snapshot());
         Assert.Equal(110L, f.App.Database.Scalar("SELECT total_amount FROM ledger_receipts"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ProvisionalIsRequiredForBothReceiptWrites(bool update)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var id = update ? await f.CreateReceipt(f.Input()) : null;
+        var input = id is null ? f.Input() : f.Update(await f.Get(id));
+        var before = f.Snapshot();
+        input.Remove("isProvisional");
+        foreach (var value in new JsonNode?[] { "false", 0, new JsonObject(), null })
+        {
+            var problem = await f.Call(update ? "PUT" : "POST", input, 400, id is null ? "" : "/" + id);
+            Assert.Equal("isProvisional", InvalidInputAssertions.ReadField(problem));
+            input["isProvisional"] = value;
+        }
+        var nullProblem = await f.Call(update ? "PUT" : "POST", input, 400, id is null ? "" : "/" + id);
+        Assert.Equal("isProvisional", InvalidInputAssertions.ReadField(nullProblem));
+        Assert.Equal(before, f.Snapshot());
+    }
+
+    [Fact]
+    public async Task ProvisionalRoundTripsAndOnlyAChangedFlagAdvancesTheRevision()
+    {
+        await using var f = await RecordApiFixture.Create();
+        var input = f.Input();
+        input["isProvisional"] = true;
+        var id = await f.CreateReceipt(input);
+        Assert.Equal(id, await f.CreateReceipt(input));
+        input["isProvisional"] = false;
+        var conflict = (await f.Call("POST", input, 422))!;
+        Assert.Equal(BusinessRequest.ConflictType, conflict["type"]!.GetValue<string>());
+
+        var original = await f.Get(id);
+        Assert.True(original["isProvisional"]!.GetValue<bool>());
+        Assert.True(Assert.Single((await ListPage(f, "month=2026-11"))["receipts"]!.AsArray())!["isProvisional"]!.GetValue<bool>());
+        var unchanged = f.Update(original);
+        var before = f.BusinessSnapshot();
+        await f.Call("PUT", unchanged, 204, "/" + id);
+        await f.Call("PUT", unchanged, 204, "/" + id);
+        Assert.Equal(before, f.BusinessSnapshot());
+        unchanged["isProvisional"] = false;
+        await f.Call("PUT", unchanged, 422, "/" + id);
+
+        var change = f.Update(original);
+        change["isProvisional"] = false;
+        await f.Call("PUT", change, 204, "/" + id);
+        var detail = await f.Get(id);
+        Assert.False(detail["isProvisional"]!.GetValue<bool>());
+        Assert.False(Assert.Single((await ListPage(f, "month=all"))["receipts"]!.AsArray())!["isProvisional"]!.GetValue<bool>());
+        Assert.NotEqual(original["revision"]!.GetValue<string>(), detail["revision"]!.GetValue<string>());
+        Assert.True(JsonNode.DeepEquals(original["groups"], detail["groups"]));
+        Assert.Equal(110L, f.App.Database.Scalar("SELECT total_amount FROM ledger_receipts"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExplicitFalseReplaysThePreProvisionalSuccessRecord(bool update)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var create = f.Input();
+        var id = await f.CreateReceipt(create);
+        var input = update ? f.Update(await f.Get(id)) : create;
+        var key = Guid.NewGuid();
+        // #536 時点の標準入力の正規形。実装側の ReceiptPayload.Canonical は使用しない。
+        static string N(string value) => Guid.Parse(value).ToString("N");
+        static string? Id(JsonNode? value) => value is null ? null : N(value.GetValue<string>());
+        var line = Line(input);
+        var detail = JsonSerializer.Serialize(new
+        {
+            Id = Id(line["detailId"]), Name = "明細", DisplayOrder = 0, UnitPrice = 100, Quantity = 1, DiscountAmount = 0,
+            DiscountRate = "0", TaxRate = "10", ExpenseType = "Variable", OccurrenceType = "Irregular", Memo = (string?)null,
+            PersonIds = new[] { Guid.Parse(f.Owner), Guid.Parse(f.Other) }.Order().Select(person => person.ToString("N"))
+        });
+        var canonical = JsonSerializer.Serialize(new
+        {
+            TransactionAt = "2026-11-10T12:34:56", ShopName = "店舗", ShopLocation = (string?)null, PaymentMethodId = N(f.Payment),
+            TaxInclusionMode = 1, TaxRoundingMode = "floor", RecurrenceInterval = (long?)null, RecurrenceUnit = (string?)null,
+            Memo = (string?)null, Groups = new[] { new { Id = Id(Group(input)["groupId"]), CategoryId = N(f.Category), Memo = (string?)null, Details = new[] { detail } } }
+        });
+        var legacyHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+            new string?[] { N(f.Ledger), update ? N(id) : null, Id(input["revision"]), canonical })));
+        var operation = update ? "receipt.update" : "receipt.create";
+        f.App.Database.Execute($"""
+            INSERT INTO operation_requests(request_id,operation_type,actor_auth_user_id,request_hash,result_id,created_at_utc)
+            VALUES('{AuthDatabaseFixture.DbUuid(key)}','{operation}','{f.App.UserId}',X'{legacyHash}','{AuthDatabaseFixture.DbUuid(id)}','2026-11-10 00:00:00')
+            """);
+        input["requestId"] = key.ToString("D");
+        var before = f.Snapshot();
+        if (update)
+            await f.Call("PUT", input, 204, "/" + id);
+        else
+            Assert.Equal(id, await f.CreateReceipt(input));
+        input["isProvisional"] = true;
+        await f.Call(update ? "PUT" : "POST", input, 422, update ? "/" + id : "");
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]

@@ -79,7 +79,7 @@ public sealed partial class ReceiptEditorViewModel : ObservableObject
     private Task RetryMastersAsync() => ActionRequested?.Invoke(ReceiptEditorAction.RetryMasters) ?? Task.CompletedTask;
 
     public bool UpdateHeader(string dateText, string timeText, string shopName, string location, string memo,
-        Guid? paymentId, TaxInclusionMode? inclusion, TaxRoundingMode? rounding, string intervalText, string? unit)
+        Guid? paymentId, TaxInclusionMode? inclusion, TaxRoundingMode? rounding, string intervalText, string? unit, bool isProvisional)
     {
         if (IsReadOnly)
             return false;
@@ -90,6 +90,7 @@ public sealed partial class ReceiptEditorViewModel : ObservableObject
         if (DateOnly.TryParseExact(dateText, "yyyy/MM/dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) &&
             TimeOnly.TryParseExact(timeText, "HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time))
             header.TransactionAt = date.ToDateTime(time);
+        header.IsProvisional = isProvisional;
         header.ShopName = shopName;
         header.ShopLocation = location == (initialLocation ?? "") ? initialLocation : location;
         header.Memo = ReceiptMemoValue.Normalize(memo);

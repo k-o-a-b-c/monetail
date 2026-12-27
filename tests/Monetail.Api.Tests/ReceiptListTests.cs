@@ -40,7 +40,7 @@ public sealed partial class ReceiptListApiTests
     {
         await using var f = await RecordApiFixture.Create(); SeedList(f, 1); var before = f.Snapshot();
         var page = await ListPage(f, "month=2026-11"); var row = page["receipts"]![0]!.AsObject();
-        Keys(row, "receiptId", "transactionAt", "shopName", "shopLocation", "paymentMethodId", "totalAmount", "memo");
+        Keys(row, "receiptId", "transactionAt", "shopName", "isProvisional", "shopLocation", "paymentMethodId", "totalAmount", "memo");
         AssertD(row["receiptId"]!); AssertD(row["paymentMethodId"]!); Assert.Equal(D(f.Payment), row["paymentMethodId"]!.GetValue<string>());
         Assert.Equal("2026-11-10T12:34:56", row["transactionAt"]!.GetValue<string>()); Assert.Equal(-100, row["totalAmount"]!.GetValue<int>());
         Assert.Null(row["shopLocation"]); Assert.Null(row["memo"]); Assert.Null(page["nextCursor"]); Assert.Equal(before, f.Snapshot());

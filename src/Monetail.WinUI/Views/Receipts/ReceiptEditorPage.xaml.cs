@@ -98,6 +98,7 @@ public sealed partial class ReceiptEditorPage : Page
             var header = model.Editor.Header;
             ReceiptDate.Text = DateTimeInput.FormatDate(header.TransactionAt is DateTime at ? DateOnly.FromDateTime(at) : null);
             ReceiptTime.Text = DateTimeInput.FormatTime(header.TransactionAt is DateTime time ? TimeOnly.FromDateTime(time) : null);
+            ReceiptProvisional.IsChecked = header.IsProvisional;
             ReceiptShopName.Text = header.ShopName;
             ReceiptShopLocation.Text = header.ShopLocation ?? "";
             ReceiptMemo.Text = header.Memo ?? "";
@@ -137,7 +138,7 @@ public sealed partial class ReceiptEditorPage : Page
             (ReceiptEditorPayment.SelectedItem as ReceiptPaymentChoice)?.Id,
             ReceiptTaxIncluded.IsChecked == true ? TaxInclusionMode.Inclusive : ReceiptTaxExcluded.IsChecked == true ? TaxInclusionMode.Exclusive : null,
             ReceiptTaxFloor.IsChecked == true ? TaxRoundingMode.Floor : ReceiptTaxHalfUp.IsChecked == true ? TaxRoundingMode.HalfUp : null,
-            ReceiptInterval.Text, Choice(ReceiptUnit));
+            ReceiptInterval.Text, Choice(ReceiptUnit), ReceiptProvisional.IsChecked == true);
         if (changed)
             RefreshMasters(false);
         RefreshReceiptTaxChoices();
@@ -160,7 +161,7 @@ public sealed partial class ReceiptEditorPage : Page
         var readOnly = ViewModel?.IsReadOnly == true;
         foreach (var text in TextInputs)
             text.IsReadOnly = readOnly;
-        foreach (var choice in new Control[] { ReceiptEditorPayment, ReceiptUnit, ReceiptTaxIncluded, ReceiptTaxExcluded, ReceiptTaxFloor, ReceiptTaxHalfUp, ReceiptCategoryChoice, ReceiptItemTax, ReceiptItemExpense, ReceiptItemOccurrence })
+        foreach (var choice in new Control[] { ReceiptProvisional, ReceiptEditorPayment, ReceiptUnit, ReceiptTaxIncluded, ReceiptTaxExcluded, ReceiptTaxFloor, ReceiptTaxHalfUp, ReceiptCategoryChoice, ReceiptItemTax, ReceiptItemExpense, ReceiptItemOccurrence })
             choice.IsEnabled = !readOnly;
         foreach (var box in ReceiptDetailPeople.Children.OfType<CheckBox>())
             box.IsEnabled = !readOnly;
@@ -186,6 +187,7 @@ public sealed partial class ReceiptEditorPage : Page
     private Visibility Show(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
     private void ReceiptParentTextChanged(object sender, TextChangedEventArgs args) => SynchronizeParent();
     private void ReceiptParentChoiceChanged(object sender, SelectionChangedEventArgs args) => SynchronizeParent();
+    private void ReceiptProvisionalChanged(object sender, RoutedEventArgs args) => SynchronizeParent();
     private void ReceiptTaxChecked(object sender, RoutedEventArgs args) => SynchronizeParent();
     private void ReceiptTaxSelected(object sender, RoutedEventArgs args)
     {

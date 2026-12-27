@@ -30,7 +30,9 @@ public sealed partial class LedgerManagementService
         {
             var input = ReceiptPayload.Decode(json, id is not null, requestKey);
             var operation = id is null ? "receipt.create" : "receipt.update";
-            var hash = OperationRequest.Hash(ledger.ToString("N"), id?.ToString("N"), input.Revision?.ToString("N"), input.Canonical());
+            string?[] hashParts = [ledger.ToString("N"), id?.ToString("N"), input.Revision?.ToString("N"), input.Canonical()];
+            // 通常登録は既存の成功記録と同じ入力で照合する。
+            var hash = OperationRequest.Hash(input.IsProvisional ? [.. hashParts, "isProvisional:true"] : hashParts);
             var replay = await PreviousAsync(input.RequestId, operation, hash, actor, token);
             // 成功の再送は現在の認証・参加・書込ロールを確認し、業務処理/版照合を繰り返さない。
             if (replay is not null) return new ReceiptWriteResult(id is null ? 201 : 204, replay.ResultId);
@@ -69,7 +71,7 @@ public sealed partial class LedgerManagementService
                     ShopLocation = input.ShopLocation, PaymentMethodId = input.PaymentMethodId,
                     TaxInclusionMode = inclusion, TaxRoundingMode = rounding,
                     RecurrenceInterval = (int?)input.RecurrenceInterval, RecurrenceUnit = recurrence,
-                    TotalAmount = amounts.TotalAmount, Memo = input.Memo, Revision = Version(),
+                    TotalAmount = amounts.TotalAmount, IsProvisional = input.IsProvisional, Memo = input.Memo, Revision = Version(),
                     CreatedByAuthUserId = actor.AuthUserId, UpdatedByAuthUserId = actor.AuthUserId,
                     CreatedAtUtc = createdAt, UpdatedAtUtc = createdAt
                 });
@@ -85,6 +87,7 @@ public sealed partial class LedgerManagementService
                         .SetProperty(row => row.PaymentMethodId, input.PaymentMethodId).SetProperty(row => row.TaxInclusionMode, inclusion)
                         .SetProperty(row => row.TaxRoundingMode, rounding).SetProperty(row => row.RecurrenceInterval, (int?)input.RecurrenceInterval)
                         .SetProperty(row => row.RecurrenceUnit, recurrence).SetProperty(row => row.Memo, input.Memo)
+                        .SetProperty(row => row.IsProvisional, input.IsProvisional)
                         .SetProperty(row => row.TotalAmount, amounts.TotalAmount).SetProperty(row => row.Revision, revision)
                         .SetProperty(row => row.UpdatedByAuthUserId, actor.AuthUserId).SetProperty(row => row.UpdatedAtUtc, now), token);
                 if (count != 1)
@@ -176,7 +179,7 @@ public sealed partial class LedgerManagementService
             receiptId = D(r.Id), transactionAt = r.TransactionAt.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture),
             shopName = r.ShopName, shopLocation = r.ShopLocation, paymentMethodId = D(r.PaymentMethodId), taxInclusionMode = PublicTaxInclusion(r.TaxInclusionMode),
             taxRoundingMode = PublicTaxRounding(r.TaxRoundingMode), recurrenceInterval = r.RecurrenceInterval, recurrenceUnit = r.RecurrenceUnit?.ToString(),
-            memo = ReceiptPayload.NormalizeMemo(r.Memo), revision = D(r.Revision), groups = graph.Groups.OrderBy(g => categories[g.CategoryId].DisplayOrder).ThenBy(g => g.CategoryId).Select(g => new
+            isProvisional = r.IsProvisional, memo = ReceiptPayload.NormalizeMemo(r.Memo), revision = D(r.Revision), groups = graph.Groups.OrderBy(g => categories[g.CategoryId].DisplayOrder).ThenBy(g => g.CategoryId).Select(g => new
             {
                 groupId = D(g.Id), categoryId = D(g.CategoryId), memo = ReceiptPayload.NormalizeMemo(g.Memo),
                 details = graph.Details.Where(d => d.GroupId == g.Id).OrderBy(d => d.DisplayOrder).ThenBy(d => d.Id).Select(d => new

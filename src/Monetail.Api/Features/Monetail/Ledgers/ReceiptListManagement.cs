@@ -31,7 +31,7 @@ public sealed partial class LedgerManagementService
         if (filter.NormalizedSearch is { } normalized) Add("monetail_shop_contains(r.shop_name, @search) = 1", "@search", normalized);
         var select = """
             SELECT r.id AS ReceiptId, r.transaction_at AS TransactionAt, r.shop_name AS ShopName,
-                   r.shop_location AS ShopLocation, r.payment_method_id AS PaymentMethodId, r.total_amount AS TotalAmount, r.memo AS Memo
+                   r.shop_location AS ShopLocation, r.payment_method_id AS PaymentMethodId, r.total_amount AS TotalAmount, r.memo AS Memo, r.is_provisional AS IsProvisional
             FROM ledger_receipts r
             """;
         if (position is not null)
@@ -50,7 +50,7 @@ public sealed partial class LedgerManagementService
         var page = (hasMore ? rows.Take(100) : rows).Select(row => new
         {
             receiptId = D(row.ReceiptId), transactionAt = row.TransactionAt.ToString("yyyy-MM-dd'T'HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture), shopName = row.ShopName, shopLocation = row.ShopLocation,
-            paymentMethodId = D(row.PaymentMethodId), totalAmount = row.TotalAmount, memo = ReceiptPayload.NormalizeMemo(row.Memo)
+            paymentMethodId = D(row.PaymentMethodId), totalAmount = row.TotalAmount, memo = ReceiptPayload.NormalizeMemo(row.Memo), isProvisional = row.IsProvisional
         }).ToArray();
         return new { receipts = page, nextCursor = hasMore ? filter.Next(ledger, rows[99].TransactionAt, rows[99].ReceiptId, protection) : null };
     }, token);
@@ -58,6 +58,7 @@ public sealed partial class LedgerManagementService
 
 internal sealed class ReceiptListRow
 {
+    public bool IsProvisional { get; set; }
     public required Guid ReceiptId
     {
         get; init;

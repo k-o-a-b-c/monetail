@@ -52,7 +52,7 @@ public partial class App
             if (nextPage is { } gate)
                 await gate.Task.WaitAsync(token);
             return PaymentServer.Json(new ReceiptListInfo(Enumerable.Range(offset + 1, 100).Select(i => new ReceiptSummaryInfo(
-                Guid.Parse(i.ToString("x32")), new(2026, 11, 10), "店舗" + i, null, masters.ActiveId, i, null)).ToArray(), (offset + 100).ToString()));
+                Guid.Parse(i.ToString("x32")), new(2026, 11, 10), "店舗" + i, null, masters.ActiveId, i, null, false)).ToArray(), (offset + 100).ToString()));
         };
         var root = await OpenSyntheticWindow(fixture);
         await StartSyntheticAsync();

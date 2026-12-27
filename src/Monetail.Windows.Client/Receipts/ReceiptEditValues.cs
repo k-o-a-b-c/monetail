@@ -22,6 +22,7 @@ public sealed record ReceiptCategoryDefaults(IncomeExpenseKind? IncomeExpense, R
 
 public sealed class ReceiptHeaderDraft
 {
+    public bool IsProvisional { get; set; }
     public DateTime? TransactionAt { get; set; }
     public string ShopName { get; set; } = "";
     public string? ShopLocation { get; set; }
@@ -32,7 +33,7 @@ public sealed class ReceiptHeaderDraft
     public RecurrenceUnit? RecurrenceUnit { get; set; }
     public string? Memo { get; set; }
     internal ReceiptHeaderDraft Copy() => (ReceiptHeaderDraft)MemberwiseClone();
-    internal bool Same(ReceiptHeaderDraft other) => TransactionAt == other.TransactionAt && ShopName == other.ShopName && ShopLocation == other.ShopLocation &&
+    internal bool Same(ReceiptHeaderDraft other) => IsProvisional == other.IsProvisional && TransactionAt == other.TransactionAt && ShopName == other.ShopName && ShopLocation == other.ShopLocation &&
         PaymentMethodId == other.PaymentMethodId && TaxInclusionMode == other.TaxInclusionMode && TaxRoundingMode == other.TaxRoundingMode &&
         RecurrenceInterval == other.RecurrenceInterval && RecurrenceUnit == other.RecurrenceUnit && ReceiptMemoValue.Normalize(Memo) == ReceiptMemoValue.Normalize(other.Memo);
 }

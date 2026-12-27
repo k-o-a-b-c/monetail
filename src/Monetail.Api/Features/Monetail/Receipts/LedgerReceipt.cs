@@ -8,6 +8,7 @@ public sealed class LedgerReceipt
     public Guid LedgerId { get; set; }
     public Guid Id { get; set; }
     public DateTime TransactionAt { get; set; }
+    public bool IsProvisional { get; set; }
     public string ShopName { get; set; } = null!;
     public string? ShopLocation { get; set; }
     public Guid PaymentMethodId { get; set; }

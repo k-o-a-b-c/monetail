@@ -25,7 +25,7 @@
                             <Grid MinWidth="1000" Padding="12,8" ColumnSpacing="12">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="164"/><ColumnDefinition Width="170"/><ColumnDefinition Width="150"/><ColumnDefinition Width="170"/><ColumnDefinition Width="110"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                 <TextBlock Text="{x:Bind TransactionAt, Mode=OneWay}"/>
-                                <TextBlock Grid.Column="1" Text="{x:Bind ShopName, Mode=OneWay}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind ShopName, Mode=OneWay}"/>
+                                <TextBlock Grid.Column="1" Text="{x:Bind DisplayShopName, Mode=OneWay}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind ShopName, Mode=OneWay}"/>
                                 <TextBlock Grid.Column="2" Text="{x:Bind ShopLocation, Mode=OneWay}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind ShopLocation, Mode=OneWay}"/>
                                 <TextBlock Grid.Column="3" Text="{x:Bind PaymentName, Mode=OneWay}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind PaymentName, Mode=OneWay}"/>
                                 <TextBlock Grid.Column="4" Text="{x:Bind TotalAmount, Mode=OneWay}" HorizontalAlignment="Right"/>
