@@ -45,6 +45,8 @@ public partial class App
         fixture.ReceiptsHandler = async (request, token) =>
         {
             var query = TransferQueryValues(request.RequestUri!);
+            if (query["month"] != "all")
+                return PaymentServer.Json(new ReceiptListInfo([], null));
             var offset = query.TryGetValue("cursor", out var cursor) ? int.Parse(cursor) : 0;
             reads.Add(offset);
             if (nextPage is { } gate)
@@ -54,6 +56,8 @@ public partial class App
         };
         var root = await OpenSyntheticWindow(fixture);
         await StartSyntheticAsync();
+        Find<RadioButton>(root, "ReceiptAllPeriods").IsChecked = true;
+        await Wait(() => window!.ReceiptHomeReady && reads.Count == 1);
         var active = window ?? throw new InvalidOperationException("Windowがありません。");
         var area = DisplayArea.GetFromWindowId(active.AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
         active.AppWindow.Move(new(area.X, area.Y));
@@ -64,7 +68,7 @@ public partial class App
         await Wait(() => list.IsLoaded && All(list).OfType<ScrollViewer>().Any());
         var scroll = All(list).OfType<ScrollViewer>().First();
         await Settle();
-        Check(reads.SequenceEqual(new[] { 0 }) && model.Rows.Count == 100, "通常のレシート一覧は初回100件だけを取得する");
+        Check(reads.SequenceEqual(new[] { 0 }) && model.Rows.Count == 100, "全期間のレシート一覧は初回100件だけを取得する");
         // 物理画面より大きい合成領域で、100件では埋まらない状態を作る。
         view.Height = 40000;
         await Wait(() => model.Rows.Count == 300 && !model.IsLoading && model.CanContinue);

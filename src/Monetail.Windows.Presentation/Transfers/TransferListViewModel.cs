@@ -64,7 +64,8 @@ public sealed partial class TransferListViewModel(
         base.ShowSavedAsync(transferId, () => StartReadAsync(query, token, findingSaved: true), query.FocusTransferId is not null, token);
     protected override bool HasFocus => conditions?.FocusTransferId is not null;
     protected override TransferListItem? FindSavedItem(Guid id) => Rows.FirstOrDefault(row => row.TransferId == id);
-    protected override Task FocusSavedAsync(Guid id, CancellationToken token)
+    protected override Func<Guid, CancellationToken, Task>? FocusMissingSaved => FocusSavedAsync;
+    private Task FocusSavedAsync(Guid id, CancellationToken token)
     {
         var query = conditions!;
         return StartReadAsync(new(query.Month, query.OwnerPersonId, query.PaymentMethodId, query.Q, focusTransferId: id), token, findingSaved: true);

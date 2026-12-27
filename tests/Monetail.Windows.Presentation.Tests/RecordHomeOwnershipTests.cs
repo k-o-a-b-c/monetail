@@ -309,6 +309,24 @@ public sealed class RecordHomeOwnershipTests
             fixture.Api.LedgerPermissions(fixture.Ledger));
     }
 
+    [Theory]
+    [InlineData("people", HttpStatusCode.OK, false)]
+    [InlineData("payment-methods", HttpStatusCode.OK, false)]
+    [InlineData("receipts", HttpStatusCode.ServiceUnavailable, false)]
+    [InlineData("receipts", HttpStatusCode.OK, true)]
+    public async Task ReceiptSearchCanBeNarrowedOnlyWhenItsOwnRowsAreOversized(string endpoint, HttpStatusCode status, bool canNarrow)
+    {
+        using var fixture = new Fixture { OversizedEndpoint = endpoint, OversizedStatus = status };
+        using var home = fixture.Create();
+        await home.StartAsync();
+
+        Assert.True(home.Receipts.IsInitialFailure);
+        Assert.Empty(home.Receipts.Rows);
+        Assert.Equal(canNarrow ? "取得データ量が上限を超えています。検索条件を絞り込んでください。" : "取得データ量が上限を超えています。",
+            home.Receipts.ErrorText);
+        Assert.Equal(endpoint == "receipts" ? 1 : 0, fixture.Count("receipts"));
+    }
+
     private sealed class Fixture : IDisposable
     {
         private readonly HttpClient http;
@@ -325,6 +343,8 @@ public sealed class RecordHomeOwnershipTests
         {
             get; set;
         }
+        public string? OversizedEndpoint { get; init; }
+        public HttpStatusCode OversizedStatus { get; init; }
         public HttpStatusCode? PermissionFailure { get; init; }
         public List<string> Paths { get; } = [];
         public List<string?> AccessTokens { get; } = [];
@@ -336,6 +356,12 @@ public sealed class RecordHomeOwnershipTests
             {
                 var path = request.RequestUri!.AbsolutePath;
                 Paths.Add(path);
+                if (OversizedEndpoint is { } segment && path.EndsWith('/' + segment, StringComparison.Ordinal))
+                {
+                    var body = new ByteArrayContent([]);
+                    body.Headers.ContentLength = 16 * 1024 * 1024 + 1;
+                    return new HttpResponseMessage(OversizedStatus) { Content = body };
+                }
                 if (path == $"/ledgers/{Ledger:D}" && PermissionFailure is { } status)
                     return ManagementTestContext.IndividualFailure(status);
                 AccessTokens.Add(request.Headers.Authorization?.Parameter);

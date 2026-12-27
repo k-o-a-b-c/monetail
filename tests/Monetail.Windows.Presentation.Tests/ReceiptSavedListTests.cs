@@ -1,204 +1,170 @@
-using Monetail.Windows.Authentication;
 using System.Net;
+using Monetail.Domain.Receipts;
+using Monetail.Windows.Authentication;
 using Monetail.Windows.Client.Ledgers;
-using Monetail.Windows.Client.Receipts;
 using Monetail.Windows.Client.Transport;
-using Xunit;
+using Monetail.Windows.Presentation.Lists;
 using Monetail.Windows.Presentation.Receipts;
+using Monetail.Windows.Presentation.Transfers;
+using Monetail.Windows.Presentation.Workspace;
+using Xunit;
 using static Monetail.Windows.Presentation.Tests.ReceiptListViewModelTests;
 
 namespace Monetail.Windows.Presentation.Tests;
 
 public sealed class ReceiptSavedListTests
 {
-    [Fact]
-    public async Task SavedOutside300UsesFocusAndItsCursorThenCanReturnToStart()
-    {
-        var calls = new List<ReceiptListQuery>();
-        var saved = ReceiptListViewModelTests.Rows(500, 1)[0];
-        using var state = Create((q, _) =>
-        {
-            calls.Add(q);
-            return Task.FromResult(q.FocusReceiptId is not null ? new ReceiptListInfo([saved], "focused") : new ReceiptListInfo(ReceiptListViewModelTests.Rows(calls.Count * 100, 100), "next"));
-        });
-        await state.ShowSavedAsync(new("2026-11", q: "銀行"), saved.ReceiptId);
-        Assert.Equal(4, calls.Count);
-        Assert.Equal(saved.ReceiptId, calls[^1].FocusReceiptId);
-        Assert.Equal(saved.ReceiptId, state.SelectedReceiptId);
-        await state.ObserveViewportAsync(0, true, true);
-        Assert.Equal("focused", calls[^1].Cursor);
-        Assert.Null(calls[^1].FocusReceiptId);
-        await state.ReturnToStartAsync();
-        Assert.Null(state.FocusReceiptId);
-        Assert.Null(calls[^1].Cursor);
-        Assert.Equal("銀行", calls[^1].Q);
-    }
     [Theory]
-    [InlineData(1, 1)]
-    [InlineData(99, 1)]
-    [InlineData(100, 1)]
-    [InlineData(101, 2)]
-    [InlineData(201, 3)]
-    [InlineData(300, 3)]
-    public async Task SavedWithinFirst300SelectsItWithoutFocus(int savedRow, int pages)
+    [InlineData(0, false)] [InlineData(351, false)] [InlineData(351, true)]
+    public async Task SelectionUsesOnlyTheSingleMonthResult(int count, bool found)
     {
         var queries = new List<ReceiptListQuery>();
-        using var state = Create((q, _) => { queries.Add(q); var offset = q.Cursor is null ? 0 : int.Parse(q.Cursor); return Task.FromResult(new ReceiptListInfo(ReceiptListViewModelTests.Rows(offset, 100), (offset + 100).ToString())); });
-        var id = ReceiptListViewModelTests.Rows(savedRow - 1, 1)[0].ReceiptId;
-        await state.ShowSavedAsync(new("all"), id);
-        Assert.Equal(pages, queries.Count);
-        Assert.All(queries, q => Assert.Null(q.FocusReceiptId));
-        Assert.Equal(id, state.SelectedReceiptId);
-    }
-    [Fact]
-    public async Task Focus404RecoversOnceAndNeverTreatsNormal404AsAnotherFocusFailure()
-    {
-        var queries = new List<ReceiptListQuery>();
-        var owner = Guid.NewGuid();
-        var payment = Guid.NewGuid();
-        using var state = Create((q, _) => { queries.Add(q); throw new ReceiptRequestException(HttpStatusCode.NotFound, "not_found", null); });
-        await state.StartAsync(new("2026-11", owner, payment, "保持", focusReceiptId: Guid.NewGuid()));
-        Assert.Equal(2, queries.Count);
-        Assert.NotNull(queries[0].FocusReceiptId);
-        Assert.Null(queries[1].FocusReceiptId);
-        Assert.Null(state.FocusReceiptId);
-        Assert.Equal(owner, queries[1].OwnerPersonId);
-        Assert.Equal(payment, queries[1].PaymentMethodId);
-        Assert.Equal("保持", queries[1].Q);
-        Assert.True(state.IsInitialFailure);
-        await state.ObserveViewportAsync(0, false, true);
-        Assert.Equal(2, queries.Count);
-    }
-    [Fact]
-    public async Task FocusInvalidCursorReturnsToRealStartAndResetsSelection()
-    {
-        var id = Guid.NewGuid();
-        var calls = new List<ReceiptListQuery>();
-        using var state = Create((q, _) =>
+        var rows = Rows(0, count);
+        var id = found ? rows[^1].ReceiptId : Guid.NewGuid();
+        using var state = Create((query, _) =>
         {
-            calls.Add(q);
-            if (q.Cursor is not null)
-                throw new ReceiptRequestException(HttpStatusCode.BadRequest, "invalid_cursor", "cursor");
-            return Task.FromResult(new ReceiptListInfo(ReceiptListViewModelTests.Rows(0, 100), "next"));
+            queries.Add(query);
+            return Task.FromResult(new ReceiptListInfo(rows, null));
         });
-        await state.StartAsync(new("all", focusReceiptId: id));
-        state.SelectedItem = state.Rows[0];
-        Assert.NotNull(state.SelectedReceiptId);
-        await state.ObserveViewportAsync(99, true, true);
-        Assert.Equal(3, calls.Count);
-        Assert.Null(calls[^1].FocusReceiptId);
-        Assert.Null(state.FocusReceiptId);
-        Assert.Null(state.SelectedReceiptId);
-    }
-    [Fact]
-    public async Task NewSearchDiscardsDelayedFocusResultAndSelection()
-    {
-        var pending = new TaskCompletionSource<ReceiptListInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var id = Guid.NewGuid();
-        using var state = Create((q, _) => q.FocusReceiptId is not null ? pending.Task : Task.FromResult(new ReceiptListInfo([], null)));
-        var previous = state.ShowSavedAsync(new("all"), id);
-        await state.StartAsync(new("2026-12"));
-        pending.SetResult(new([ReceiptListViewModelTests.Rows(0, 1)[0] with { ReceiptId = id }], null));
-        await previous;
-        Assert.Empty(state.Rows);
-        Assert.Null(state.SelectedReceiptId);
-        Assert.Null(state.FocusReceiptId);
-    }
 
-    [Fact]
-    public async Task FailedSavedDiscoveryCanBeExplicitlyRetriedWithoutAnOutsideSavedSelectionField()
-    {
-        var calls = 0;
-        var saved = Rows(100, 1)[0];
-        using var model = Create((q, _) => ++calls == 2 ? Task.FromException<ReceiptListInfo>(new HttpRequestException())
-            : Task.FromResult(q.Cursor is null ? new ReceiptListInfo(Rows(0, 100), "next") : new ReceiptListInfo([saved], null)));
-        await model.ShowSavedAsync(new("all"), saved.ReceiptId);
-        Assert.True(model.IsContinuationFailure);
-        Assert.False(model.IsFindingSaved);
-        await model.RetryCommand.ExecuteAsync(null);
-        Assert.Equal(saved.ReceiptId, model.SelectedItem?.ReceiptId);
-        Assert.False(model.IsFindingSaved);
-        Assert.Equal(4, calls);
-    }
-    [Fact]
-    public async Task SavedDiscoveryResumesTheInterruptedCursorAndKeepsTheThreePageBudget()
-    {
-        var queries = new List<ReceiptListQuery>();
-        var pending = new TaskCompletionSource<ReceiptListInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var model = Create((q, _) =>
-        {
-            queries.Add(q);
-            return queries.Count == 2 ? pending.Task
-                : Task.FromResult(new ReceiptListInfo(Rows(q.Cursor is null ? 0 : 100, 100), "next"));
-        });
-        var id = Rows(100, 1)[0].ReceiptId;
-        var showing = model.ShowSavedAsync(new("all"), id);
-        model.Suspend();
-        pending.SetResult(new(Rows(100, 100), "stale"));
-        await showing;
-        Assert.Equal(100, model.Rows.Count);
-        await model.ResumeAsync();
-        Assert.Equal("next", queries[^1].Cursor);
-        Assert.Equal(id, model.SelectedReceiptId);
-        Assert.False(model.IsFindingSaved);
-        Assert.Equal(1, model.AutomaticFillCount);
-        Assert.Equal(3, queries.Count);
-    }
-    [Fact]
-    public async Task ResumedFocus404FallsBackOnceEvenWhenTheReplacementRequestCompletesSynchronously()
-    {
-        var queries = new List<ReceiptListQuery>();
-        var pending = new TaskCompletionSource<ReceiptListInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var target = Rows(500, 1)[0].ReceiptId;
-        using var model = Create((q, _) =>
-        {
-            queries.Add(q);
-            if (queries.Count == 4)
-                return pending.Task;
-            if (q.FocusReceiptId is not null)
-                throw new ReceiptRequestException(HttpStatusCode.NotFound, "not_found", null);
-            return Task.FromResult(queries.Count > 4 ? new ReceiptListInfo([], null)
-                : new ReceiptListInfo(Rows((queries.Count - 1) * 100, 100), "next"));
-        });
-        var showing = model.ShowSavedAsync(new("all"), target);
-        model.Suspend();
-        pending.SetException(new ReceiptRequestException(HttpStatusCode.NotFound, "not_found", null));
-        await showing;
-        await model.ResumeAsync();
-        Assert.Equal(6, queries.Count);
-        Assert.Equal(2, queries.Count(q => q.FocusReceiptId == target));
-        Assert.Null(model.FocusReceiptId);
-        Assert.Null(model.Failure);
-        Assert.Null(model.SelectedItem);
-        Assert.False(model.IsFindingSaved);
-        Assert.Empty(model.Rows);
+        await state.ShowSavedAsync(id);
+        await state.ObserveViewportAsync(count - 1, false, true);
+        Assert.Equal(found ? id : (Guid?)null, state.SelectedReceiptId);
+        Assert.Equal(rows, state.Rows.Select(item => item.Receipt));
+        Assert.False(state.IsFindingSaved);
+        Assert.False(state.IsFocused);
+        Assert.False(state.CanContinue);
+        Assert.Equal(0, state.AutomaticFillCount);
+        Assert.Null(state.NextCursor);
+        var query = Assert.Single(queries);
+        Assert.Equal("2026-11", query.Month);
+        Assert.Null(query.Cursor);
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task AuthenticationFailureDuringSavedReadStopsAndRequiresExplicitRetry(bool focus)
+    [InlineData(false)] [InlineData(true)]
+    public async Task FailedSavedMonthRetriesOnlyAfterAnExplicitRequestAndRestoresSelection(bool sameSearch)
     {
-        var calls = 0;
-        var failure = new AuthenticationRejectedException();
-        var saved = ReceiptListViewModelTests.Rows(500, 1)[0];
+        var saved = Rows(0, 1)[0];
+        var queries = new List<ReceiptListQuery>();
         using var model = Create((q, _) =>
         {
-            calls++;
-            if (calls == (focus ? 4 : 2))
-                throw failure;
-            return Task.FromResult(q.FocusReceiptId is not null || calls > 4
-                ? new ReceiptListInfo([saved], null) : new ReceiptListInfo(ReceiptListViewModelTests.Rows((calls - 1) * 100, 100), "next"));
+            queries.Add(q);
+            return queries.Count == 1 ? Task.FromException<ReceiptListInfo>(new AuthenticationRejectedException())
+                : Task.FromResult(new ReceiptListInfo([saved], null));
         });
-        await model.ShowSavedAsync(new("all"), saved.ReceiptId);
-        Assert.Same(failure, model.Failure);
-        Assert.False(model.IsFindingSaved);
-        var failedCalls = calls;
+        await model.ShowSavedAsync(saved.ReceiptId);
+        Assert.True(model.IsInitialFailure);
+        Assert.False(model.IsEmpty);
+        Assert.Null(model.SelectedReceiptId);
         model.Suspend();
         await model.ResumeAsync();
-        Assert.Equal(failedCalls, calls);
-        await model.RetryAsync();
-        Assert.Null(model.Failure);
+        Assert.Single(queries);
+        if (sameSearch) await model.StartAsync(queries[0]);
+        else await model.RetryAsync();
+        Assert.Equal(2, queries.Count);
+        Assert.Equal(queries[0], queries[1]);
         Assert.Equal(saved.ReceiptId, model.SelectedReceiptId);
+        Assert.Null(model.Failure);
+    }
+
+    [Fact]
+    public async Task Month404DoesNotTreatLedgerInaccessibilityAsAMissingSavedReceipt()
+    {
+        var reads = 0;
+        using var model = Create((_, _) =>
+        {
+            reads++;
+            throw new ReceiptRequestException(HttpStatusCode.NotFound, "not_found", null);
+        });
+        await model.ShowSavedAsync(Guid.NewGuid());
+        Assert.True(model.IsInitialFailure);
+        Assert.False(model.IsEmpty);
+        Assert.Equal(1, reads);
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public async Task LateSavedReadCannotReplaceANewSearchOrAResumedMonth(bool resume)
+    {
+        var pending = new TaskCompletionSource<ReceiptListInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var queries = new List<ReceiptListQuery>();
+        var saved = Rows(0, 1)[0];
+        using var model = Create((q, _) =>
+        {
+            queries.Add(q);
+            return queries.Count == 1 ? pending.Task
+                : Task.FromResult(new ReceiptListInfo(resume ? [saved] : [], null));
+        });
+        var old = model.ShowSavedAsync(saved.ReceiptId);
+        model.Suspend();
+        if (resume) await model.ResumeAsync();
+        else await model.StartAsync(new("2026-12"));
+        pending.SetResult(new(Rows(0, 400), null));
+        await old;
+        Assert.Equal(2, queries.Count);
+        Assert.Equal(resume ? queries[0].Month : "2026-12", queries[1].Month);
+        Assert.Equal(resume ? 1 : 0, model.Rows.Count);
+        Assert.Equal(resume ? saved.ReceiptId : (Guid?)null, model.SelectedReceiptId);
+        Assert.False(model.IsFindingSaved);
+    }
+
+    [Theory]
+    [InlineData("none")] [InlineData("owner")] [InlineData("payment")] [InlineData("keyword")]
+    [InlineData("all")] [InlineData("month")]
+    public async Task HomeUsesTheSavedMonthAndOnlyRefreshesTransfersWhenTheirConditionsChange(string change)
+    {
+        var search = new RecordSearchState(new(2026, change == "month" ? 10 : 11, 10));
+        var saved = Rows(0, 1)[0];
+        var owner = Guid.NewGuid();
+        var methods = new PaymentMethodsInfo([new(saved.PaymentMethodId, owner, "現金", null, null, Guid.NewGuid())], []);
+        var keyword = change == "keyword" ? "一致しない" : "店舗";
+        Assert.True(search.ApplySharedText(keyword));
+        search.Receipts.AllPeriods = change == "all";
+        search.Receipts.OwnerPersonId = change == "owner" ? Guid.NewGuid() : owner;
+        search.Receipts.PaymentMethodId = change == "payment" ? Guid.NewGuid() : saved.PaymentMethodId;
+        var reads = new List<ReceiptListQuery>();
+        var transfers = new List<TransferListQuery>();
+        var transferRows = TransferListViewModelTests.Rows(0, 1);
+        using var home = new RecordHomeViewModel(search,
+            new ReceiptListViewModel((q, _) =>
+            {
+                reads.Add(q);
+                return Task.FromResult(new ReceiptListInfo([saved], null));
+            }, search, _ => "現金"),
+            new TransferListViewModel((q, _) =>
+            {
+                transfers.Add(q);
+                return Task.FromResult(new TransferListInfo(transferRows, null));
+            }, search, _ => "現金"));
+        await home.StartAsync();
+        home.Transfers.SelectedItem = home.Transfers.Rows[0];
+        home.Transfers.ViewPosition = new(7, 31);
+        reads.Clear();
+        transfers.Clear();
+        search.Receipts.ShopText = home.Keyword = "未確定の下書き";
+        home.MonthText = "9999-01";
+
+        await home.ShowSavedReceiptAsync(saved.ReceiptId, new(saved.TransactionAt, saved.ShopName, saved.ShopLocation, saved.PaymentMethodId,
+            TaxInclusionMode.Inclusive, TaxRoundingMode.Floor, null, null, null, []), methods);
+
+        var receipt = Assert.Single(reads);
+        Assert.Equal("2026-11", receipt.Month);
+        Assert.Equal(receipt.Month, home.MonthText);
+        Assert.False(home.AllPeriods);
+        Assert.Equal(change == "owner" ? (Guid?)null : owner, receipt.OwnerPersonId);
+        Assert.Equal(change == "payment" ? (Guid?)null : saved.PaymentMethodId, receipt.PaymentMethodId);
+        Assert.Equal(change == "keyword" ? "" : keyword, receipt.Q);
+        Assert.Equal(receipt.Q, home.Keyword);
+        Assert.Equal(receipt.Q, search.Receipts.ShopText);
+        Assert.Equal(receipt.Q, search.TransferQuery().Q);
+        Assert.Equal(saved.ReceiptId, home.Receipts.SelectedReceiptId);
+        if (change == "none")
+        {
+            Assert.Empty(transfers);
+            Assert.Equal(transferRows[0].TransferId, home.Transfers.SelectedTransferId);
+            Assert.Equal(new ListViewportPosition(7, 31), home.Transfers.ViewPosition);
+        }
+        else Assert.Equal(search.TransferQuery(), Assert.Single(transfers));
     }
 }

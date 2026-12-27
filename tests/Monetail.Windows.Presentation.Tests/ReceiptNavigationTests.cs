@@ -29,7 +29,7 @@ public sealed class ReceiptNavigationTests
             }
             return resumed.Task;
         });
-        var query = new ReceiptListQuery("2026-11", Guid.NewGuid(), Guid.NewGuid(), "確定店名");
+        var query = new ReceiptListQuery(append ? "all" : "2026-11", Guid.NewGuid(), Guid.NewGuid(), "確定店名");
         var firstRead = state.StartAsync(query);
         if (append)
             await firstRead;

@@ -24,10 +24,16 @@ public partial class App
         fixture.ReceiptsHandler = async (request, token) =>
         {
             requests.Add(request.RequestUri!.Query); var call = requests.Count;
-            var gate = call switch { 1 => initial, 2 => initialResume, 3 => continuation, 4 => continuationResume, _ => throw new InvalidOperationException("余分なレシート取得") };
+            if (call == 3)
+            {
+                if (TransferQueryValues(request.RequestUri)["month"] != "all")
+                    throw new InvalidOperationException("追加取得の試験は全期間へ切り替えてから行います。");
+                return PaymentServer.Json(Page(false));
+            }
+            var gate = call switch { 1 => initial, 2 => initialResume, 4 => continuation, 5 => continuationResume, _ => throw new InvalidOperationException("余分なレシート取得") };
             try { await gate.Task.WaitAsync(token); }
-            catch (OperationCanceledException) { if (call == 1) initialCancelled = true; if (call == 3) continuationCancelled = true; throw; }
-            return PaymentServer.Json(Page(call >= 3));
+            catch (OperationCanceledException) { if (call == 1) initialCancelled = true; if (call == 4) continuationCancelled = true; throw; }
+            return PaymentServer.Json(call <= 2 ? new ReceiptListInfo([], null) : Page(true));
         };
         var root = await OpenSyntheticWindow(fixture); var activeWindow = window!;
         // 初回要求を保留するため、取得完了を待つStartSyntheticAsyncはここでは使わない。
@@ -45,17 +51,19 @@ public partial class App
         await Wait(() => requests.Count == 2 && Find<ProgressRing>(root, "ReceiptInitialProgress").IsActive);
         Check(requests[0] == requests[1] && list.Items.Count == 0, "初回読込の復帰は同じ確定条件・cursorなしで一度だけ再開");
         initialResume.SetResult(true);
+        await Wait(() => window!.ReceiptHomeReady && Find<TextBlock>(root, "ReceiptEmpty").Visibility == Visibility.Visible);
+        Find<RadioButton>(root, "ReceiptAllPeriods").IsChecked = true;
         await Wait(() => list.Items.Count == 100 && !Find<ProgressRing>(root, "ReceiptInitialProgress").IsActive);
         var first = list.Items[0]; var selected = list.Items[4]; list.SelectedItem = selected;
         list.ScrollIntoView(list.Items[79]); await Settle();
         var scroll = All(list).OfType<ScrollViewer>().First();
         var state = Find<ReceiptListView>(root, "ReceiptsView").ViewModel!;
         var pending = state.ObserveViewportAsync(79, true, true);
-        await Wait(() => requests.Count == 3 && Find<ProgressRing>(root, "ReceiptNextProgress").IsActive); await Settle();
+        await Wait(() => requests.Count == 4 && Find<ProgressRing>(root, "ReceiptNextProgress").IsActive); await Settle();
         var offset = scroll.VerticalOffset; Check(offset > 0, "追加読込中のスクロール保持を先頭以外の表示位置で検証");
         await InvokeAsync(() => Find<Button>(root, "RecordButton"));
         await Settle();
-        Check(Math.Abs(scroll.VerticalOffset - offset) < 0.1 && ReferenceEquals(list.SelectedItem, selected) && requests.Count == 3,
+        Check(Math.Abs(scroll.VerticalOffset - offset) < 0.1 && ReferenceEquals(list.SelectedItem, selected) && requests.Count == 4,
             "同じ記録画面の再表示は現在の選択・表示位置を戻さず、読込要求も増やさない");
         var nextProgress = Find<ProgressRing>(root, "ReceiptNextProgress");
         var nextNotice = Find<StackPanel>(root, "ReceiptNextNotice");
@@ -67,16 +75,16 @@ public partial class App
         Check(state.Rows.Count == 100 && ReferenceEquals(state.Rows[0], first) && ReferenceEquals(state.SelectedItem, selected), "追加読込の中断では取得済み行と選択を保持");
         await InvokeAsync(() => Find<Button>(root, "RecordButton"));
         list = Find<ListView>(root, "ReceiptList");
-        await Wait(() => requests.Count == 4 && state.IsContinuationLoading && Find<ProgressRing>(root, "ReceiptNextProgress").IsActive); await Settle();
+        await Wait(() => requests.Count == 5 && state.IsContinuationLoading && Find<ProgressRing>(root, "ReceiptNextProgress").IsActive); await Settle();
         scroll = All(list).OfType<ScrollViewer>().First();
-        Check(requests[2] == requests[3] && requests[3].Contains("cursor=next", StringComparison.Ordinal), "記録画面への復帰で中断した追加ページの同じ条件・カーソルだけを再開");
+        Check(requests[3] == requests[4] && requests[4].Contains("month=all", StringComparison.Ordinal) && requests[4].Contains("cursor=next", StringComparison.Ordinal), "記録画面への復帰で中断した追加ページの同じ条件・カーソルだけを再開");
         Check(ReferenceEquals(list.SelectedItem, selected) && Math.Abs(scroll.VerticalOffset - offset) < 0.1, "追加読込の再開中も選択とスクロール位置を保持");
         continuationResume.SetResult(true);
         await Wait(() => list.Items.Count == 101 && !state.IsLoading && !Find<ProgressRing>(root, "ReceiptNextProgress").IsActive); await Settle();
         Check(ReferenceEquals(list.Items[0], first) && ReferenceEquals(list.SelectedItem, selected) && Math.Abs(scroll.VerticalOffset - offset) < 0.1,
             "再開成功は末尾追記だけで取得済み行・選択・表示位置を維持");
         initial.SetResult(true); continuation.SetResult(true); await Settle();
-        Check(requests.Count == 4 && list.Items.Count == 101 && list.Items.Cast<ReceiptListItem>().Select(r => r.Receipt.ReceiptId).Distinct().Count() == 101,
+        Check(requests.Count == 5 && list.Items.Count == 101 && list.Items.Cast<ReceiptListItem>().Select(r => r.Receipt.ReceiptId).Distinct().Count() == 101,
             "中断した旧要求の遅延完了で行を重複反映せず再開を繰り返さない");
     }
 }

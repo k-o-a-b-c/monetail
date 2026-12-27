@@ -71,7 +71,7 @@ SQLite移行・旧DB照合テストは[旧版の元DDLと更新SQL](../docs/lega
 ## DB保存形式の標準化（工程1-B3）
 
 - [実SQLiteの保存・再送](Monetail.Api.Tests/DatabaseSchemaTests.cs)で、業務IDと参照列の大文字D表記、標準の取引日時と公開APIの日時、enum/TEXT、数値と真偽値の型、SHA-256の32バイトBLOBを検証する。無変更PUTの条件付きINSERTと再送でも元の業務行・監査・成功記録を維持し、整合性・外部キーを確認する。
-- [レシート一覧](Monetail.Api.Tests/ReceiptListFocusSecurityTests.cs)と[振替一覧](Monetail.Api.Tests/TransferListQueryPlanTests.cs)で、実SQLのGuid・ローカルDateTimeパラメーターと `EXPLAIN QUERY PLAN` の索引利用を確認する。月境界・同日時・フォーカス・継続カーソルは既存APIテストで検証する。
+- [レシート一覧](Monetail.Api.Tests/ReceiptListPerformanceTests.cs)と[振替一覧](Monetail.Api.Tests/TransferListQueryPlanTests.cs)で、実SQLのGuid・ローカルDateTimeパラメーターと `EXPLAIN QUERY PLAN` の索引利用を確認する。レシートは合成10万件に対する月全件の件数・非圧縮JSONバイト数を出力する。月境界・同日時・全期間の継続カーソル、振替のフォーカス指定もAPIテストで検証する。
 - UTC列は[認証セッション・登録コード](Monetail.Api.Tests/AuthDatabaseTests.cs)と[業務監査・再送記録](Monetail.Api.Tests/DatabaseSchemaTests.cs)、[振替](Monetail.Api.Tests/TransferSchemaTests.cs)を実SQLiteから再読込し、UTCのKind、小数秒、NULLを確認する。取引日時のKindはUnspecified。
 - [明細・振替のDB制約](Monetail.Api.Tests/ReceiptSchemaTests.cs)、[科目と税率のDB制約](Monetail.Api.Tests/CategoryTaxSchemaTests.cs)、[税率同期CLI](Monetail.Api.Tests/TaxRateSyncCommandTests.cs)で、確定済みの値域・期間・FK・列挙値とDecimal精度・NULLと0の区別を確認する。形式検証は各API・CLIの異常系で確認する。工程1-B2の構造のDBは非変更で拒否する。実運用DBでの操作は検証範囲外。
 過去のスキーマ・全件列挙照合は[工程1-B3の検証記録](https://github.com/k-o-a-b-c/monetail/blob/9c038730291e5d946b5fe93ad518c5190c7ae143/tests/README.md#db保存形式の標準化工程1-b3)を参照する。

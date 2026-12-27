@@ -28,9 +28,14 @@ public sealed partial class MonetailApiClient
     public Task<ReceiptListInfo> ListReceiptsAsync(Guid ledgerId, ReceiptListQuery query, CancellationToken token = default) =>
         Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
         {
-            var page = await SendReceiptAsync<ReceiptPagePayload>($"{ReceiptPath(ledgerId)}/receipts?{query.Query}", access, cancellation, stream: true, cursorSent: query.Cursor is not null);
-            if (page.Receipts is null || page.Receipts.Select(row => row.ReceiptId).Distinct().Count() != page.Receipts.Count ||
-                query.FocusReceiptId is Guid focus && (page.Receipts.Count == 0 || page.Receipts[0].ReceiptId != focus))
+            var bytes = await SendResponseAsync(HttpMethod.Get, $"{ReceiptPath(ledgerId)}/receipts?{query.Query}", access, cancellation,
+                (content, ct) => ReadBusinessResponseAsync(content, ct, ResponseSizeFailure.SearchResult), recordBoundaryFailure: ReadReceiptFailure, successStatus: HttpStatusCode.OK,
+                requestFailure: (status, code, field) => new ReceiptRequestException(status, code, field),
+                cursorSent: query.Cursor is not null, acceptsZstd: true);
+            var page = ReceiptJson.Read<ReceiptPagePayload>(bytes);
+            if (page.Receipts is null || page.Receipts.Any(row => row is null) ||
+                page.Receipts.Select(row => row.ReceiptId).Distinct().Count() != page.Receipts.Length ||
+                (query.Month == "all" ? page.Receipts.Length > 100 : page.NextCursor is not null))
                 throw new ApiConnectionException();
             foreach (var row in page.Receipts) CheckReceiptText(row.ShopName, row.ShopLocation);
             return new ReceiptListInfo(page.Receipts.Select(row => row with { Memo = ReceiptMemoValue.Normalize(row.Memo) }).ToArray(), page.NextCursor);
@@ -78,10 +83,10 @@ public sealed partial class MonetailApiClient
             if (result.TaxInclusionMode is null != (result.TaxRoundingMode is null)) throw new ApiConnectionException();
             return result;
         }, token);
-    private Task<T> SendReceiptAsync<T>(string path, string access, CancellationToken token, bool stream = false, bool cursorSent = false) where T : class =>
+    private Task<T> SendReceiptAsync<T>(string path, string access, CancellationToken token, bool stream = false) where T : class =>
         SendResponseAsync<T>(HttpMethod.Get, path, access, token,
             stream ? ReceiptJson.ReadAsync<T> : async (content, ct) => ReceiptJson.Read<T>(await ReadBoundedAsync(content, ct)),
-            recordBoundaryFailure: ReadReceiptFailure, requestFailure: (status, code, field) => new ReceiptRequestException(status, code, field), cursorSent: cursorSent);
+            recordBoundaryFailure: ReadReceiptFailure, requestFailure: (status, code, field) => new ReceiptRequestException(status, code, field));
     private static string ReceiptPath(Guid ledgerId) { ReceiptQueries.Id(ledgerId, "ledgerId"); return $"ledgers/{ledgerId:D}"; }
     private static void CheckReceiptText(string name, string? location)
     {

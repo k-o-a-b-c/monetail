@@ -30,11 +30,7 @@ public sealed record ReceiptListQuery
     {
         get;
     }
-    public Guid? FocusReceiptId
-    {
-        get;
-    }
-    public ReceiptListQuery(string month, Guid? ownerPersonId = null, Guid? paymentMethodId = null, string? q = null, string? cursor = null, Guid? focusReceiptId = null)
+    public ReceiptListQuery(string month, Guid? ownerPersonId = null, Guid? paymentMethodId = null, string? q = null, string? cursor = null)
     {
         if (month != "all" && (month is not { Length: 7 } || !DateOnly.TryParseExact(month + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)))
             throw new ReceiptInputException("month", "年月をYYYY-MMまたはallで指定してください。");
@@ -42,19 +38,16 @@ public sealed record ReceiptListQuery
             ReceiptQueries.Id(owner, "ownerPersonId");
         if (paymentMethodId is Guid payment)
             ReceiptQueries.Id(payment, "paymentMethodId");
-        if (focusReceiptId is Guid focus)
-            ReceiptQueries.Id(focus, "focusReceiptId");
-        if (focusReceiptId is not null && cursor is not null)
-            throw new ReceiptInputException("focusReceiptId", "カーソルと同時に指定できません。");
+        if (month != "all" && cursor is not null)
+            throw new ReceiptInputException("cursor", "月指定の一覧にはカーソルを指定できません。");
         Month = month;
         OwnerPersonId = ownerPersonId;
         PaymentMethodId = paymentMethodId;
         Q = q;
         Cursor = cursor;
-        FocusReceiptId = focusReceiptId;
     }
     internal string Query => ReceiptQueries.Encode(("month", Month), ("ownerPersonId", OwnerPersonId?.ToString("D")),
-        ("paymentMethodId", PaymentMethodId?.ToString("D")), ("q", Q), ("cursor", Cursor), ("focusReceiptId", FocusReceiptId?.ToString("D")));
+        ("paymentMethodId", PaymentMethodId?.ToString("D")), ("q", Q), ("cursor", Cursor));
 }
 
 public enum ReceiptSuggestionKind { ShopName, ShopLocation, ItemName }
