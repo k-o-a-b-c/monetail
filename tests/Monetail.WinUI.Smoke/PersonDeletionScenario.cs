@@ -67,7 +67,7 @@ public partial class App
             using var sent = JsonDocument.Parse(server.Writes[^1].Body);
             Check(server.Writes[^1].Method == HttpMethod.Delete &&
                 sent.RootElement.GetProperty("revision").GetGuid() != previous.RootElement.GetProperty("revision").GetGuid() &&
-                list.Items.Count == 1 && server.Reads == 3,
+                list.Items.Count == 1 && list.SelectedItem is null && server.Reads == 3,
                 "確認した新しい版で削除し、成功応答だけから一覧を更新");
         }
 
@@ -97,15 +97,19 @@ public partial class App
                 "削除の応答喪失では一覧から勝手に消さず確認対象を保持");
             await InvokeAsync(() => Find<Button>(root, "SavePersonButton"));
             await Wait(() => !Find<Button>(root, "SavePersonButton").IsEnabled);
-            await Wait(() => Find<TextBlock>(root, "PersonSaveError").Text.Contains("削除されている"));
+            var list = Find<ListView>(root, "PeopleList");
+            await Wait(() => list.Items.Count == 1 && Find<TextBlock>(root, "PersonSaveError").Visibility == Visibility.Visible);
+            Check(list.SelectedItem is null && Find<TextBlock>(root, "PersonDeleteNotice").Text.Contains("母") &&
+                fixture.Requests.Count(path => path == fixture.LedgerDetailsPath) == 1 && server.Reads == 3 && server.Writes.Count == 2,
+                "再送の404では家計簿権限と一覧を確認し、消えた人物の選択を解除。削除確認対象は保持し自動DELETEなし");
             await InvokeAsync(() => Find<Button>(root, "CancelPersonButton"));
             await Wait(() => EditorClosed(root));
-            Check(!Find<Button>(root, "DeletePersonButton").IsEnabled && server.Reads == 2,
-                "削除済みの404は再取得せず説明し、閉じた後は同じ対象へ再入場させない");
+            Check(!Find<Button>(root, "DeletePersonButton").IsEnabled && server.Reads == 3,
+                "確認を閉じても一覧を重複取得せず、旧対象への削除を再開しない");
             await InvokeAsync(() => Find<Button>(root, "RecordButton"));
             await InvokeAsync(() => Find<Button>(root, "SettingsButton"));
-            await Wait(() => Find<ListView>(root, "PeopleList").Items.Count == 1);
-            Check(server.Reads == 3, "明示的に人物一覧を開き直すとサーバーの削除結果を確認できる");
+            await Wait(() => server.Reads == 4 && Find<ListView>(root, "PeopleList").Items.Count == 1);
+            Check(server.Writes.Count == 2, "明示的な再入場でも追加の削除は送らない");
         }
 
         using (var fixture = new SyntheticConnection(saved: true))

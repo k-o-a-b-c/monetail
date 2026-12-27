@@ -40,16 +40,19 @@ public partial class App
         var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync(); await InvokeAsync(() => Find<Button>(root, "SettingsButton"));
         ListView list() => Find<ListView>(root, "PeopleList"); await Wait(() => list().Items.Count == 2);
         Check(((PersonRow)list().Items[0]).Person.PersonId == mine && ((PersonRow)list().Items[1]).Name == "無期限", "人物初期表示は両端含む本日有効とNULL、本人を先頭");
-        CheckBox include() => Find<CheckBox>(root, "IncludeInactivePeople"); include().IsChecked = true;
-        Check(list().Items.Count == 4 && reads == 2, "人物全件表示は取得済み情報だけで切替");
+        list().SelectedIndex = 0; // 切替後も表示される本人。
+        CheckBox include() => Find<CheckBox>(root, "IncludeInactivePeople");
+        include().IsChecked = true;
+        Check(list().SelectedItem is null && list().Items.Count == 4 && reads == 2, "人物全件表示への切替は、本人が表示されたままでも選択解除し追加GETなし");
         list().SelectedItem = list().Items.Cast<PersonRow>().Single(r => r.Name == "終了済み"); include().IsChecked = false;
         Check(list().SelectedItem is null && !Find<Button>(root, "EditPersonButton").IsEnabled && writes.Count == 0, "隠れた人物の選択を解除し書込みなし");
+        list().SelectedIndex = 0;
         await InvokeAsync(() => Find<Button>(root, "PersonOrderButton")); var order = Find<ListView>(root, "PersonOrderList");
         await Wait(() => order.IsLoaded && order.Items.Count == 4);
         Check(((PersonRow)order.Items[0]).Name == "無期限" && ((PersonRow)order.Items[1]).Person.PersonId == mine, "人物並び替えはフィルターと本人先頭を適用せず全員共通順");
         order.SelectedIndex = 3; await InvokeAsync(() => Find<Button>(root, "MovePersonUpButton")); await InvokeAsync(() => Find<Button>(root, "SavePersonOrderButton"));
         await Wait(() => !ManagementVisible(root, "PersonOrderContent"));
-        Check(list().Items.Count == 2 && ((PersonRow)list().Items[0]).Person.PersonId == mine && writes.Count == 1 && reads == 2, "人物保存応答も表示フィルター・本人先頭を維持、追加GETなし");
+        Check(list().SelectedItem is null && list().Items.Count == 2 && ((PersonRow)list().Items[0]).Person.PersonId == mine && writes.Count == 1 && reads == 2, "人物保存応答も表示フィルター・本人先頭を維持、追加GETなし");
         // 本人自体が期間外でも、人物対応と本人編集権限は全件情報へ保持する。
         rows = rows.Select(r => r.PersonId == mine ? r with { ValidTo = today.AddDays(-1), ValidFrom = null } : r).ToArray();
         Find<NavigationView>(root, "ManagementNavigation").SelectedItem = Find<NavigationViewItem>(root, "AccountNavigation"); await Settle();

@@ -55,6 +55,7 @@ public partial class App
             await Wait(() => EditorClosed(root));
             Check(cancelledFrom.Text == "not-a-date" && server.Writes.Count == 0, "キャンセル時に日付補完・保存を行わない");
 
+            list.SelectedIndex = 0;
             await InvokeAsync(() => add);
             await Settle();
             name().Text = new string('あ', 101);
@@ -76,7 +77,7 @@ public partial class App
             {
                 Check(body.RootElement.GetProperty("name").GetString() == "新しい人物" &&
                     body.RootElement.GetProperty("validFrom").GetString() == "2026-04-01" &&
-                    body.RootElement.GetProperty("validTo").ValueKind == JsonValueKind.Null && server.Reads == reads,
+                    body.RootElement.GetProperty("validTo").ValueKind == JsonValueKind.Null && list.SelectedItem is null && server.Reads == reads,
                     "追加は前後空白除去と日付補完を行い、1応答から一覧へ戻る");
             }
 
@@ -122,7 +123,7 @@ public partial class App
             name().Text = "父・保存後";
             await InvokeAsync(() => Save());
             await Wait(() => EditorClosed(root));
-            Check(((PersonRow)list.Items[0]).Name == "父・保存後（本人）" && server.Reads == reads,
+            Check(list.SelectedItem is null && ((PersonRow)list.Items[0]).Name == "父・保存後（本人）" && server.Reads == reads,
                 "人物編集は新しい版で保存し、成功応答の一覧を表示");
 
             list.SelectedIndex = 0;
