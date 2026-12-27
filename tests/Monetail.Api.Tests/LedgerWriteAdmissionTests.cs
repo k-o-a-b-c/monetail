@@ -171,6 +171,32 @@ public sealed partial class CategoryApiTests
         Assert.Equal(HttpStatusCode.Unauthorized, next.StatusCode);
     }
 
+    [Theory]
+    [InlineData("POST", 201, 2)]
+    [InlineData("PATCH", 409, 2)]
+    [InlineData("DELETE", 200, 1)]
+    public async Task CategoryWriteChecksOnlyTheBodyGateAndTransactionMembership(string method, int status, int memberReads)
+    {
+        await using var f = await Fixture.Create();
+        var row = await f.Category();
+        var probe = new LedgerReadProbe();
+        await using var factory = probe.Observe(f.App);
+        using var client = probe.Reader(f.App, factory);
+        await LoginTestApp.CsrfAsync(client);
+        probe.Commands.Clear();
+        var path = method == "POST" ? f.Root : f.Root + Path(row);
+        var body = method switch
+        {
+            "POST" => CreateInput("野菜"),
+            "PATCH" => new { revision = Guid.NewGuid(), name = "未保存" },
+            _ => (object)new { revision = Revision(row) }
+        };
+        var response = await Send(client, method, path, body, status);
+        if (status == 409)
+            RecordRevisionAssertions.Check(response);
+        probe.AssertReads(memberReads);
+    }
+
     // 最初の本文チャンクを取得したとき、別の要求またはSQLite接続で変更を確定する。
     private sealed class DuringBusinessBodyRead(string path) : IStartupFilter
     {
