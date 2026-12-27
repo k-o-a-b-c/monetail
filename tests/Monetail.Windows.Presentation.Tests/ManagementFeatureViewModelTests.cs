@@ -1040,6 +1040,193 @@ public sealed class ManagementFeatureViewModelTests
         Assert.False(model.CanRestoreAuthentication);
     }
 
+    [Theory]
+    [InlineData(false, false, false, false)]
+    [InlineData(true, false, false, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(true, false, true, false)]
+    [InlineData(false, false, true, true)]
+    [InlineData(true, false, false, true)]
+    public async Task ParticipantNotFoundChecksPermissionsThenRefreshesWithoutRepeatingWrite(
+        bool exclude, bool failPermission, bool failList, bool targetReturns)
+    {
+        var member = new MemberInfo(Guid.NewGuid(), "同名", LedgerRole.Viewer, null, Guid.NewGuid());
+        MembersInfo? latest = null;
+        var listReads = 0;
+        using var fixture = new ManagementTestContext(request =>
+        {
+            if (request.Method == HttpMethod.Get)
+            {
+                Assert.EndsWith("/members", request.RequestUri!.AbsolutePath);
+                listReads++;
+                return failList && listReads == 1 ? StoreUnavailable() : Json(latest!);
+            }
+            Assert.Equal(exclude ? HttpMethod.Delete : HttpMethod.Patch, request.Method);
+            return IndividualFailure(HttpStatusCode.NotFound);
+        });
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+        var actor = Actor(model) with { DisplayName = member.DisplayName };
+        latest = new(targetReturns ? [actor, member with { Revision = Guid.NewGuid() }] : [actor]);
+        ShowParticipants(model, new([actor, member]));
+        model.SelectedParticipant = model.Rows.Last();
+        var command = exclude ? model.ExcludeCommand : model.EditCommand;
+        await command.ExecuteAsync(model.SelectedMember);
+        model.Role = "Editor";
+        fixture.FailPermissionCheck = failPermission;
+
+        Assert.False(await model.SaveEditorAsync());
+        Assert.Equal(1, fixture.PermissionReads);
+        if (failPermission)
+        {
+            Assert.Equal(0, listReads);
+            Assert.False(model.CanSave);
+            fixture.FailPermissionCheck = false;
+            await model.RetryPermissionCheckAsync();
+            Assert.Equal(2, fixture.PermissionReads);
+        }
+        if (failList)
+        {
+            Assert.Equal(2, model.Rows.Count);
+            Assert.False(model.CanSave);
+            Assert.True(model.ShowMembersRetry);
+            Assert.True(model.CanRetryEditorRead);
+            await model.RetryEditorReadAsync();
+        }
+        Assert.Equal(failList ? 2 : 1, listReads);
+        Assert.Equal(LedgerRole.Admin, fixture.Context.Permissions?.CurrentRole);
+        Assert.Equal(member, model.Editing);
+        Assert.Equal("Editor", model.Role);
+        Assert.Equal(targetReturns, model.CanSave);
+        Assert.Equal(targetReturns ? member.AccountId : (Guid?)null, model.SelectedMember?.AccountId);
+        Assert.False(model.ShowMembersRetry);
+        if (!targetReturns)
+            Assert.Contains("除外されています", model.EditorError);
+        Assert.Single(fixture.Requests.Where(r => r.Method != HttpMethod.Get));
+    }
+
+    [Fact]
+    public async Task ParticipantNotFoundClosingFailedRefreshAllowsOnlyListRetry()
+    {
+        var member = new MemberInfo(Guid.NewGuid(), "対象", LedgerRole.Viewer, null, Guid.NewGuid());
+        MembersInfo? latest = null;
+        var listReads = 0;
+        using var fixture = new ManagementTestContext(request => request.Method != HttpMethod.Get
+            ? IndividualFailure(HttpStatusCode.NotFound)
+            : ++listReads == 1 ? StoreUnavailable() : Json(latest!));
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+        var actor = Actor(model);
+        latest = new([actor]);
+        ShowParticipants(model, new([actor, member]));
+        model.SelectedParticipant = model.Rows.Last();
+        await model.ExcludeCommand.ExecuteAsync(model.SelectedMember);
+        Assert.False(await model.SaveEditorAsync());
+        model.CloseEditor();
+        Assert.False(model.ExcludeCommand.CanExecute(member));
+        Assert.True(model.RetryMembersCommand.CanExecute(null));
+        await model.RetryMembersCommand.ExecuteAsync(null);
+        Assert.Null(model.SelectedMember);
+        Assert.True(model.EditCommand.CanExecute(actor));
+        Assert.False(model.ExcludeCommand.CanExecute(member));
+        Assert.Equal(2, listReads);
+        Assert.Single(fixture.Requests.Where(r => r.Method != HttpMethod.Get));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ParticipantNotFoundNeverReadsParticipantsAfterConfirmedDemotion(bool exclude)
+    {
+        var member = new MemberInfo(Guid.NewGuid(), "対象", LedgerRole.Viewer, null, Guid.NewGuid());
+        using var fixture = new ManagementTestContext(request =>
+        {
+            Assert.NotEqual(HttpMethod.Get, request.Method);
+            return IndividualFailure(HttpStatusCode.NotFound);
+        });
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+        ShowParticipants(model, new([Actor(model), member]));
+        fixture.ConfirmedPermissions = new(LedgerRole.Viewer, null);
+        await (exclude ? model.ExcludeCommand : model.EditCommand).ExecuteAsync(member);
+        Assert.False(await model.SaveEditorAsync());
+        Assert.Equal(1, fixture.PermissionReads);
+        Assert.Equal(LedgerRole.Viewer, fixture.Context.Permissions?.CurrentRole);
+        Assert.False(model.CanSave);
+        Assert.False(model.CanViewMembers);
+        Assert.Empty(model.Rows);
+        Assert.Single(fixture.Requests);
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public async Task ParticipantNotFoundWhenPersonReadFailsRetriesPeopleOnly(bool close)
+    {
+        var person = Person("未取得の人物");
+        var member = new MemberInfo(Guid.NewGuid(), "除外対象", LedgerRole.Viewer, null, Guid.NewGuid());
+        var another = member with { AccountId = Guid.NewGuid(), PersonId = person.PersonId };
+        MembersInfo? latest = null;
+        var peopleReads = 0;
+        using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Delete
+            ? IndividualFailure(HttpStatusCode.NotFound)
+            : request.RequestUri!.AbsolutePath.EndsWith("/members", StringComparison.Ordinal) ? Json(latest!)
+            : ++peopleReads == 1 ? StoreUnavailable() : Json(People([person])));
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+        var actor = Actor(model);
+        latest = new([actor, another]);
+        ShowParticipants(model, new([actor, member]));
+        await model.ExcludeCommand.ExecuteAsync(member);
+        Assert.False(await model.SaveEditorAsync());
+        Assert.True(model.ShowMembersRetry);
+        Assert.False(model.CanSave);
+        if (close)
+        {
+            model.CloseEditor();
+            await model.RetryMembersCommand.ExecuteAsync(null);
+        }
+        else
+            await model.RetryEditorReadAsync();
+        Assert.Equal(2, peopleReads);
+        Assert.Single(fixture.Requests.Where(r => r.Path.EndsWith("/members", StringComparison.Ordinal)));
+        Assert.Single(fixture.Requests.Where(r => r.Method == HttpMethod.Delete));
+        Assert.Equal(another.AccountId, model.Rows.Last().Member.AccountId);
+        Assert.Equal(person.Name, model.Rows.Last().Person);
+        Assert.False(model.ShowMembersRetry);
+        Assert.False(model.CanSave);
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public async Task ParticipantNotFoundThenPermission401RestoresEditOnlyWithoutRepeatingWrite(bool exclude)
+    {
+        var member = new MemberInfo(Guid.NewGuid(), "対象", LedgerRole.Viewer, null, Guid.NewGuid());
+        MembersInfo? latest = null;
+        using var fixture = new ManagementTestContext(request => request.Method != HttpMethod.Get
+            ? IndividualFailure(HttpStatusCode.NotFound)
+            : request.RequestUri!.AbsolutePath.EndsWith("/members", StringComparison.Ordinal)
+                ? Json(latest!) : Json(People([])));
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+        var actor = Actor(model);
+        latest = new([actor]);
+        ShowParticipants(model, new([actor, member]));
+        await (exclude ? model.ExcludeCommand : model.EditCommand).ExecuteAsync(member);
+        model.Role = "Editor";
+        fixture.RejectPermissionAuthentication = true;
+        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => model.SaveEditorAsync());
+        Assert.Equal(!exclude, model.CanRestoreAuthentication);
+
+        if (!exclude)
+        {
+            fixture.RejectPermissionAuthentication = false;
+            fixture.RestoreAuthentication();
+            await fixture.Context.Api.GetLedgerAsync(fixture.Context.LedgerId);
+            await model.ResumeAsync(default);
+            Assert.Equal(member, model.Editing);
+            Assert.Equal("Editor", model.Role);
+            Assert.False(model.CanSave);
+            Assert.Single(model.Rows);
+            Assert.Contains("除外されています", model.EditorError);
+        }
+        Assert.Single(fixture.Requests.Where(r => r.Method != HttpMethod.Get));
+    }
+
     [Fact]
     public async Task ParticipantRecoveryRetainsInputAndDisablesSaveWhenTargetIsMissing()
     {
@@ -1247,11 +1434,11 @@ public sealed class ManagementFeatureViewModelTests
         Assert.False(model.CanSave);
         if (failFirstRead)
         {
-            Assert.True(model.CanRetryPersonChoices);
+            Assert.True(model.CanRetryEditorRead);
             Assert.Equal("再試行", model.PrimaryText);
-            await model.RetryPersonChoicesAsync();
+            await model.RetryEditorReadAsync();
         }
-        Assert.False(model.CanRetryPersonChoices);
+        Assert.False(model.CanRetryEditorRead);
         Assert.False(model.SelectedPerson!.IsSelectable);
         Assert.False(model.CanSave);
         Assert.Equal(choice.PersonId, model.SelectedPerson.PersonId);
@@ -1297,12 +1484,12 @@ public sealed class ManagementFeatureViewModelTests
         Assert.False(model.CanSave);
         if (failFirstRead)
         {
-            Assert.True(model.CanRetryPersonChoices);
+            Assert.True(model.CanRetryEditorRead);
             Assert.Equal("再試行", model.PrimaryText);
             Assert.NotNull(model.EditorError);
-            await model.RetryPersonChoicesAsync();
+            await model.RetryEditorReadAsync();
         }
-        Assert.False(model.CanRetryPersonChoices);
+        Assert.False(model.CanRetryEditorRead);
         Assert.Null(model.EditorError);
         Assert.Equal("Editor", model.Role);
         Assert.Equal(member.Revision, model.Editing!.Revision);
@@ -1341,7 +1528,7 @@ public sealed class ManagementFeatureViewModelTests
         Assert.Equal(assign ? candidate.PersonId : (Guid?)null, model.SelectedPerson!.PersonId);
         Assert.Null(model.PersonError);
         Assert.NotNull(model.EditorError);
-        Assert.False(model.CanRetryPersonChoices);
+        Assert.False(model.CanRetryEditorRead);
         Assert.True(model.CanSave);
         Assert.Single(fixture.Requests);
     }
@@ -1442,8 +1629,8 @@ public sealed class ManagementFeatureViewModelTests
             await model.ReloadConflictCommand.ExecuteAsync(null);
         else if (retry)
         {
-            Assert.True(model.CanRetryPersonChoices);
-            await model.RetryPersonChoicesAsync();
+            Assert.True(model.CanRetryEditorRead);
+            await model.RetryEditorReadAsync();
         }
 
         Assert.True(model.IsExcluding);
@@ -1451,7 +1638,7 @@ public sealed class ManagementFeatureViewModelTests
         Assert.Equal(reopenSame, model.IsConflicted);
         Assert.Null(model.EditorError);
         Assert.Null(model.PersonError);
-        Assert.False(model.CanRetryPersonChoices);
+        Assert.False(model.CanRetryEditorRead);
         Assert.Equal(!reopenSame, model.CanSave);
         Assert.Single(fixture.Requests.Where(row => row.Method == HttpMethod.Patch));
         Assert.Equal(retry ? 2 : 1, reads);

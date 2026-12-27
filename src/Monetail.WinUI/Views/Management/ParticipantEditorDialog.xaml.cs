@@ -60,8 +60,8 @@ public sealed partial class ParticipantEditorDialog : ContentDialog
         {
             if (ViewModel.Context.CanRetryPermissionCheck)
                 await ViewModel.RetryPermissionCheckAsync();
-            else if (ViewModel.CanRetryPersonChoices)
-                await ViewModel.RetryPersonChoicesAsync();
+            else if (ViewModel.CanRetryEditorRead)
+                await ViewModel.RetryEditorReadAsync();
             else
                 args.Cancel = keyboard.IsComposing || !await ViewModel.SaveEditorAsync();
         }

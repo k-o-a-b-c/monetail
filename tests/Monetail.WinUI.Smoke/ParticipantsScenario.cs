@@ -37,8 +37,15 @@ public partial class App
             Check(All(list).OfType<TextBlock>().All(text => !text.Text.Contains(fixture.AccountId.ToString(), StringComparison.OrdinalIgnoreCase)), "一覧の同名アカウントに内部IDを表示しない");
             var own = (ParticipantRow)list.Items[0];
             Check(own.Name == "同じ名前（本人）" && own.Person == "父" && ((ParticipantRow)list.Items[1]).Name == "同じ名前", "一覧は受信した表示名を使い、本人だけに注記を付ける");
-            Check(!own.CanExclude, "本人の除外ボタンを表示しない");
-            await InvokeAsync(() => ParticipantActionButton(list, fixture.AccountId, "編集"));
+            var editButton = Find<Button>(root, "EditParticipantButton");
+            var excludeButton = Find<Button>(root, "ExcludeParticipantButton");
+            Check(list.SelectionMode == ListViewSelectionMode.Single && list.SelectedItem is null &&
+                !editButton.IsEnabled && !excludeButton.IsEnabled && Find<Button>(root, "OpenInvitationsButton").IsEnabled &&
+                !All(list).OfType<Button>().Any(), "参加者一覧は単一選択。未選択時は上部の招待だけ有効、行ボタンなし");
+            list.SelectedItem = own;
+            await Wait(() => editButton.IsEnabled && !excludeButton.IsEnabled);
+            Check(list.SelectedItem == own && !excludeButton.IsEnabled, "本人は選択して編集できるが除外はできない");
+            await OpenParticipantAsync(root, list, fixture.AccountId);
             await Wait(() => ManagementDialogVisible(root, "ParticipantDialog"));
             await Settle();
             Check(Find<TextBlock>(root, "ParticipantName").Text == "同じ名前", "編集ダイアログは受信した表示名を表示");
@@ -48,10 +55,10 @@ public partial class App
             Find<ComboBox>(root, "ParticipantPerson").SelectedIndex = 0;
             await InvokeAsync(() => ParticipantDialogAction(root, "ParticipantDialog", true));
             await Wait(() => ParticipantEditorClosed(root));
-            Check(server.OwnPersonCleared, "本人の人物対応だけは編集・解除でき、役割は送らない");
+            Check(server.OwnPersonCleared && list.SelectedItem is null, "未選択に戻り、本人の人物対応だけは編集・解除でき、役割は送らない");
             async Task ChangeOwnPerson(int index)
             {
-                await InvokeAsync(() => ParticipantActionButton(list, fixture.AccountId, "編集"));
+                await OpenParticipantAsync(root, list, fixture.AccountId);
                 await Wait(() => !ParticipantEditorClosed(root));
                 await Settle();
                 Find<ComboBox>(root, "ParticipantPerson").SelectedIndex = index;
@@ -60,7 +67,7 @@ public partial class App
             }
             await ChangeOwnPerson(1);
             var beforeEdit = fixture.Requests.Count;
-            await InvokeAsync(() => ParticipantActionButton(list, server.Other.AccountId, "編集"));
+            await OpenParticipantAsync(root, list, server.Other.AccountId);
             await Wait(() => !ParticipantEditorClosed(root)); await Settle();
             ComboBox role() => Find<ComboBox>(root, "ParticipantRole"); ComboBox person() => Find<ComboBox>(root, "ParticipantPerson");
             Check(fixture.Requests.Count == beforeEdit && person().Items.OfType<ComboBoxItem>().Any(item => item.Tag is ParticipantPersonChoice { IsSelectable: false }), "編集開始は通信せず、取得済みの全人物のうち他者に対応済みの候補を無効化");
@@ -91,7 +98,7 @@ public partial class App
             Check(server.LastRevision == latestRevision && server.ListReads == reads && list.Items.Count == 2, "保存の成功一覧を使い追加GETなしで戻る");
 
             await ChangeOwnPerson(0);
-            await InvokeAsync(() => ParticipantActionButton(list, server.Other.AccountId, "編集"));
+            await OpenParticipantAsync(root, list, server.Other.AccountId);
             await Wait(() => !ParticipantEditorClosed(root)); await Settle();
             role().SelectedIndex = 2; person().SelectedIndex = 1;
             server.AssignConflict = true;
@@ -111,7 +118,7 @@ public partial class App
 
             // 選択後に別の操作で削除された未使用人物を、人物不在400として返す。
             server.MissingPerson = true;
-            await InvokeAsync(() => ParticipantActionButton(list, server.Other.AccountId, "編集"));
+            await OpenParticipantAsync(root, list, server.Other.AccountId);
             await Wait(() => !ParticipantEditorClosed(root)); await Settle();
             role().SelectedIndex = 2;
             person().SelectedItem = person().Items.OfType<ComboBoxItem>().Single(item =>
@@ -135,7 +142,7 @@ public partial class App
                 server.Other.PersonId is null && server.ListReads == reads && server.PeopleReads == peopleReads + 1,
                 "人物不在後の明示選び直しは元の更新版と役割を送信し、成功一覧を反映する");
 
-            await InvokeAsync(() => ParticipantActionButton(list, server.Other.AccountId, "除外"));
+            await OpenParticipantAsync(root, list, server.Other.AccountId, exclude: true);
             await Wait(() => !ParticipantEditorClosed(root)); await Settle();
             Check(Find<ContentDialog>(root, "ParticipantDialog").DefaultButton == ContentDialogButton.Close && server.Exclusions == 0, "除外は対象名を確認しキャンセルを既定にする");
             reads = server.ListReads;
@@ -150,7 +157,7 @@ public partial class App
                 "InfoBarの明示操作で一覧を再取得して最新の確認に戻り、自動除外しない");
             await InvokeAsync(() => ParticipantDialogAction(root, "ParticipantDialog", true));
             await Wait(() => ParticipantEditorClosed(root));
-            Check(list.Items.Count == 1 && server.Exclusions == 1 && server.ListReads == reads + 1,
+            Check(list.Items.Count == 1 && list.SelectedItem is null && server.Exclusions == 1 && server.ListReads == reads + 1,
                 "最新の確認で除外を選んだときだけ実行し、成功一覧で戻る");
 
             await InvokeAsync(() => Find<Button>(root, "OpenInvitationsButton"));
@@ -231,7 +238,7 @@ public partial class App
             var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync(); await InvokeAsync(() => Find<Button>(root, "SettingsButton")); await Settle();
             Find<NavigationView>(root, "ManagementNavigation").SelectedItem = Find<NavigationViewItem>(root, "ParticipantsNavigation");
             var list = Find<ListView>(root, "ParticipantsList"); await Wait(() => list.Items.Count == 2); await Settle();
-            await InvokeAsync(() => ParticipantActionButton(list, server.Other.AccountId, "編集")); await Wait(() => !ParticipantEditorClosed(root)); await Settle();
+            await OpenParticipantAsync(root, list, server.Other.AccountId); await Wait(() => !ParticipantEditorClosed(root)); await Settle();
             Find<ComboBox>(root, "ParticipantRole").SelectedIndex = 1; server.Deny = true; var reads = server.ListReads;
             await InvokeAsync(() => ParticipantDialogAction(root, "ParticipantDialog", true));
             await Wait(() => Find<TextBlock>(root, "ParticipantError").Visibility == Visibility.Visible);
@@ -247,6 +254,43 @@ public partial class App
         }
         await CheckCommittedParticipantWrite(shortcut: false);
         await CheckCommittedParticipantWrite(shortcut: true);
+        await CheckMissingParticipantAsync(exclude: false);
+        await CheckMissingParticipantAsync(exclude: true);
+    }
+
+    private async Task CheckMissingParticipantAsync(bool exclude)
+    {
+        using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
+        var server = new ParticipantsServer(fixture.AccountId);
+        fixture.ParticipantsHandler = server.HandleAsync;
+        fixture.PeopleHandler = server.PeopleAsync;
+        fixture.LedgerPermissions = ledger => ledger with { Role = LedgerRole.Admin, MyPersonId = server.OwnPersonId };
+        var root = await OpenSyntheticWindow(fixture);
+        await StartSyntheticAsync();
+        await InvokeAsync(() => Find<Button>(root, "SettingsButton"));
+        await Settle();
+        Find<NavigationView>(root, "ManagementNavigation").SelectedItem = Find<NavigationViewItem>(root, "ParticipantsNavigation");
+        var list = Find<ListView>(root, "ParticipantsList");
+        await Wait(() => list.Items.Count == 2);
+        await OpenParticipantAsync(root, list, server.Other.AccountId, exclude);
+        await WaitParticipantDialogReady(root);
+        if (!exclude)
+            Find<ComboBox>(root, "ParticipantRole").SelectedIndex = 1;
+        server.TargetGone = true;
+        var before = fixture.Requests.Count;
+        var listReads = server.ListReads;
+        await InvokeAsync(() => ParticipantDialogAction(root, "ParticipantDialog", true));
+        await Wait(() => list.Items.Count == 1 && Find<TextBlock>(root, "ParticipantError").Text.Contains("除外されています"));
+        Check(list.SelectedItem is null && !ParticipantDialogAction(root, "ParticipantDialog", true).IsEnabled &&
+            (exclude || Find<ComboBox>(root, "ParticipantRole").SelectedIndex == 1) &&
+            fixture.Requests.Skip(before).Count(path => path == fixture.LedgerDetailsPath) == 1 &&
+            server.ListReads == listReads + 1 && server.Writes == 1,
+            "対象404は家計簿権限を確認して参加者を再取得し、入力・確認対象を保って再送を停止する");
+        await InvokeAsync(() => ParticipantDialogAction(root, "ParticipantDialog", false));
+        await Wait(() => ParticipantEditorClosed(root));
+        Check(list.SelectedItem is null && !Find<Button>(root, "EditParticipantButton").IsEnabled &&
+            Find<Button>(root, "OpenInvitationsButton").IsEnabled && server.Writes == 1,
+            "参加解除と誤認せず、対象が消えた一覧を未選択で表示する");
     }
 
     private async Task CheckCommittedParticipantWrite(bool shortcut)
@@ -263,10 +307,7 @@ public partial class App
         Find<NavigationView>(root, "ManagementNavigation").SelectedItem = Find<NavigationViewItem>(root, "ParticipantsNavigation");
         var list = Find<ListView>(root, "ParticipantsList");
         await Wait(() => list.Items.Count == 2);
-        list.ScrollIntoView(list.Items.Cast<ParticipantRow>().Single(row => row.Member.AccountId == server.Other.AccountId));
-        await Wait(() => All(list).OfType<Button>().Any(button => button.Tag is MemberInfo member &&
-            member.AccountId == server.Other.AccountId && Equals(button.Content, "編集") && InvokeTargetReady(button)));
-        await InvokeAsync(() => ParticipantActionButton(list, server.Other.AccountId, "編集"));
+        await OpenParticipantAsync(root, list, server.Other.AccountId);
         await WaitParticipantDialogReady(root);
         var role = Find<ComboBox>(root, "ParticipantRole");
         role.SelectedIndex = 1;
@@ -386,7 +427,7 @@ public partial class App
             var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync(); await InvokeAsync(() => Find<Button>(root, "SettingsButton")); await Settle();
             Find<NavigationView>(root, "ManagementNavigation").SelectedItem = Find<NavigationViewItem>(root, "ParticipantsNavigation");
             var list = Find<ListView>(root, "ParticipantsList"); await Wait(() => list.Items.Count == 2); await Settle();
-            await InvokeAsync(() => ParticipantActionButton(list, server.Other.AccountId, "編集")); await Wait(() => !ParticipantEditorClosed(root)); await Settle();
+            await OpenParticipantAsync(root, list, server.Other.AccountId); await Wait(() => !ParticipantEditorClosed(root)); await Settle();
             Find<ComboBox>(root, "ParticipantRole").SelectedIndex = 2;
             var revision = server.Other.Revision;
             fixture.RejectSession = true;
@@ -479,8 +520,12 @@ public partial class App
         TraceInvocation($"participantButtonCandidates={candidates.Length}; first={TargetState(candidates[0])}; selected={TargetState(selected)}");
         return selected;
     }
-    private static Button ParticipantActionButton(ListView list, Guid accountId, string label) =>
-        All(list).OfType<Button>().First(button => button.Tag is MemberInfo member && member.AccountId == accountId && Equals(button.Content, label));
+    private static Task OpenParticipantAsync(FrameworkElement root, ListView list, Guid accountId, bool exclude = false)
+    {
+        list.SelectedItem = list.Items.Cast<ParticipantRow>().Single(row => row.Member.AccountId == accountId);
+        return InvokeAsync(() => Find<Button>(root, exclude ? "ExcludeParticipantButton" : "EditParticipantButton"));
+    }
+
     private sealed class ParticipantsServer
     {
         internal readonly Guid Account;
@@ -490,7 +535,7 @@ public partial class App
         private readonly Guid occupied = Guid.NewGuid(), free = Guid.NewGuid();
         internal readonly Guid VanishingPersonId = Guid.NewGuid();
         private bool excluded, vanished;
-        internal bool JoinDuringWrite, FailPeople;
+        internal bool JoinDuringWrite, FailPeople, TargetGone;
         internal int Writes;
         private MemberInfo? joined;
         internal int ListReads, PeopleReads, InvitationReads, Exclusions, CreatedCount, CancelCount;
@@ -553,6 +598,11 @@ public partial class App
                     : await request.Content!.ReadAsStringAsync(token));
                 Writes++;
                 LastRevision = body.RootElement.GetProperty("revision").GetGuid();
+                if (TargetGone)
+                {
+                    excluded = true;
+                    return NotFoundProblem();
+                }
                 if (Deny) return ForbiddenProblem();
                 if (FailWrite) return new(HttpStatusCode.ServiceUnavailable);
                 if (Conflict)
