@@ -267,6 +267,32 @@ public sealed class LedgerManagementTests
         Assert.Equal(2L, app.Database.Scalar("SELECT COUNT(*) FROM operation_requests"));
     }
 
+    [Fact]
+    public async Task PersonAppendAllowsLastPositionAndReplayButRejectsNewCreationAtCapacity()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var client = await LoginAsync(app);
+        var ledger = await LedgerAsync(client);
+        var path = $"/ledgers/{ledger}/people";
+        await PersonAsync(client, ledger, "最初");
+        app.Database.Execute($"UPDATE ledger_people SET display_order={int.MaxValue - 1} WHERE ledger_id='{DbUuid(ledger)}'");
+
+        var input = new { requestId = Guid.NewGuid(), name = "末尾" };
+        var created = await Call(client, "POST", path, input, HttpStatusCode.Created);
+        Assert.Equal(int.MaxValue, StoredPersonOrder(app, ledger, created.GetProperty("people")[1]));
+        var before = app.Database.Snapshot(app.Database.Tables());
+
+        using var refused = await client.PostBusinessAsync(path, new { requestId = Guid.NewGuid(), name = "上限超過" });
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Equal("application/problem+json", refused.Content.Headers.ContentType?.MediaType);
+        Assert.Null(InvalidInputAssertions.ReadField(await refused.Content.ReadFromJsonAsync<JsonElement>()));
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+
+        var replay = await Call(client, "POST", path, input);
+        Assert.True(JsonElement.DeepEquals(created, replay));
+        Assert.Equal(before, app.Database.Snapshot(app.Database.Tables()));
+    }
+
     [Theory]
     [InlineData("empty")]
     [InlineData("long")]
