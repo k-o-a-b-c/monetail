@@ -12,6 +12,7 @@ public static class MasterConflictProblemResponse
         {
             "duplicate_name" => "name",
             "period_conflict" => "validFrom",
+            "payment_method_valuation_conflict" => "hasValuation",
             "category_income_expense_conflict" => "incomeExpense",
             _ => null
         };
@@ -53,8 +54,8 @@ public static class MasterConflictProblemResponse
             case "missingTitle": body = body.Replace("\"title\":\"競合\",", ""); break;
             case "nullDetail": body = body.Replace("\"サーバー本文を表示しない\"", "null"); break;
             case "extraField": body = body.Insert(body.Length - 1, ",\"field\":null"); break;
-            case "wrongField": body = body.Replace("\"field\":\"name\"", "\"field\":\"revision\"").Replace("\"field\":\"validFrom\"", "\"field\":\"revision\"").Replace("\"field\":\"incomeExpense\"", "\"field\":\"revision\""); break;
-            case "missingField": body = body.Replace(",\"field\":\"name\"", "").Replace(",\"field\":\"validFrom\"", "").Replace(",\"field\":\"incomeExpense\"", ""); break;
+            case "wrongField": body = body.Replace("\"field\":\"name\"", "\"field\":\"revision\"").Replace("\"field\":\"validFrom\"", "\"field\":\"revision\"").Replace("\"field\":\"incomeExpense\"", "\"field\":\"revision\"").Replace("\"field\":\"hasValuation\"", "\"field\":\"revision\""); break;
+            case "missingField": body = body.Replace(",\"field\":\"name\"", "").Replace(",\"field\":\"validFrom\"", "").Replace(",\"field\":\"incomeExpense\"", "").Replace(",\"field\":\"hasValuation\"", ""); break;
             case "latest": body = body.Insert(body.Length - 1, ",\"latest\":null"); break;
             case "errors": body = body.Insert(body.Length - 1, ",\"errors\":{\"name\":[\"不正\"]}"); break;
             case "permissions": body = body.Insert(body.Length - 1, ",\"permissions\":null"); break;

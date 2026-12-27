@@ -10,5 +10,6 @@ public sealed class LedgerPaymentMethod
     public int DisplayOrder { get; set; }
     public DateOnly? ValidFrom { get; set; }
     public DateOnly? ValidTo { get; set; }
+    public bool HasValuation { get; set; }
     public Guid Revision { get; set; }
 }

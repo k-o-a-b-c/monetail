@@ -1,0 +1,185 @@
+using System.Net;
+using System.Text.Json;
+using Monetail.Domain.Ledgers;
+using Monetail.Windows.Authentication;
+using Monetail.Windows.Client.Transport;
+using Monetail.Windows.Presentation.Management;
+using Xunit;
+using static Monetail.Windows.Presentation.Tests.ManagementTestContext;
+
+namespace Monetail.Windows.Presentation.Tests;
+
+public sealed class PaymentOwnerOrderRecoveryTests
+{
+    private readonly Guid owner = Guid.NewGuid(), revision = Guid.NewGuid();
+    private PaymentMethodsInfo Original() => new([
+        new(Guid.NewGuid(), owner, "現金", null, null, Guid.NewGuid()),
+        new(Guid.NewGuid(), owner, "口座", null, null, Guid.NewGuid())
+    ], [new(owner, revision)]);
+    private static readonly PeopleInfo Nobody = new([], Guid.NewGuid());
+    private static readonly PaymentMethodsInfo NoMethods = new([], []);
+
+    private async Task<Guid[]> EditOrder(PaymentMethodsManagementViewModel model)
+    {
+        model.Apply(Original());
+        await model.OrderCommand.ExecuteAsync(owner);
+        model.SelectedOrder = model.OrderRows[0];
+        model.MoveDownCommand.Execute(null);
+        Assert.True(model.HasOrderChanges);
+        return model.OrderRows.Select(r => r.Payment.PaymentMethodId).ToArray();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MissingOwnerRetriesOnlyOutstandingReadsAndNeverRepeatsPut(bool closeBeforeRetry)
+    {
+        var peopleReads = 0;
+        var methodReads = 0;
+        using var fixture = new ManagementTestContext(request =>
+        {
+            if (request.Method == HttpMethod.Put) return IndividualFailure(HttpStatusCode.NotFound);
+            Assert.Equal(HttpMethod.Get, request.Method);
+            if (request.RequestUri!.AbsolutePath.EndsWith("/people"))
+            {
+                peopleReads++;
+                return Json(Nobody);
+            }
+            Assert.EndsWith("/payment-methods", request.RequestUri.AbsolutePath);
+            return ++methodReads == 1 ? new(HttpStatusCode.BadGateway) : Json(NoMethods);
+        });
+        using var model = new PaymentMethodsManagementViewModel(fixture.Context);
+        var unsaved = await EditOrder(model);
+        fixture.FailPermissionCheck = true;
+        await model.SaveOrderCommand.ExecuteAsync(null);
+
+        Assert.Equal((1, 0, 0), (fixture.PermissionReads, peopleReads, methodReads));
+        Assert.True(model.CanRetryOrderRead);
+        Assert.False(model.SaveOrderCommand.CanExecute(null));
+        fixture.FailPermissionCheck = false;
+        await model.RetryOrderReadCommand.ExecuteAsync(null);
+        Assert.Equal((2, 1, 1), (fixture.PermissionReads, peopleReads, methodReads));
+        Assert.True(model.CanRetryOrderRead);
+        Assert.Equal(unsaved, model.OrderRows.Select(r => r.Payment.PaymentMethodId));
+        Assert.Equal(revision, model.OrderRevision);
+        if (closeBeforeRetry)
+        {
+            model.CancelOrderCommand.Execute(null);
+            Assert.True(model.HasListRetry);
+            Assert.False(string.IsNullOrWhiteSpace(model.ListError));
+            Assert.False(model.OrderCommand.CanExecute(owner));
+            await model.RetryListCommand.ExecuteAsync(null);
+        }
+        else
+        {
+            await model.RetryOrderReadCommand.ExecuteAsync(null);
+            Assert.False(model.CanRetryOrderRead);
+            Assert.Equal(owner, model.OrderOwner);
+            Assert.Equal(revision, model.OrderRevision);
+            Assert.Equal(unsaved, model.OrderRows.Select(r => r.Payment.PaymentMethodId));
+            Assert.False(model.SaveOrderCommand.CanExecute(null));
+            Assert.False(model.MoveUpCommand.CanExecute(null));
+            await model.SaveOrderCommand.ExecuteAsync(null);
+            model.CancelOrderCommand.Execute(null);
+        }
+        Assert.Equal((2, 1, 2), (fixture.PermissionReads, peopleReads, methodReads));
+        Assert.Empty(model.Info!.OwnerOrderRevisions);
+        Assert.False(model.HasListRetry);
+        Assert.False(model.OrderCommand.CanExecute(owner));
+        Assert.Single(fixture.Requests.Where(r => r.Method == HttpMethod.Put));
+    }
+
+    [Fact]
+    public async Task LatePeopleReadAfterLeavingOrderCannotStartPaymentReadOrReplaceTheList()
+    {
+        Action? leave = null;
+        using var fixture = new ManagementTestContext(request =>
+        {
+            if (request.Method == HttpMethod.Put) return IndividualFailure(HttpStatusCode.NotFound);
+            Assert.EndsWith("/people", request.RequestUri!.AbsolutePath);
+            leave!();
+            return Json(Nobody);
+        });
+        using var model = new PaymentMethodsManagementViewModel(fixture.Context);
+        await EditOrder(model);
+        var original = model.Info;
+        leave = model.Leave;
+        await model.SaveOrderCommand.ExecuteAsync(null);
+        Assert.False(model.IsOrdering);
+        Assert.Same(original, model.Info);
+        Assert.True(model.HasListRetry);
+        Assert.False(model.OrderCommand.CanExecute(owner));
+        Assert.Collection(fixture.Requests, put => Assert.Equal(HttpMethod.Put, put.Method),
+            get => Assert.Equal(HttpMethod.Get, get.Method));
+    }
+
+    [Fact]
+    public async Task DemotedEditorCannotContinueAnAdminOrderRecoveryEvenForOwnMethods()
+    {
+        using var fixture = new ManagementTestContext(_ => IndividualFailure(HttpStatusCode.NotFound));
+        using var model = new PaymentMethodsManagementViewModel(fixture.Context);
+        var unsaved = await EditOrder(model);
+        fixture.ConfirmedPermissions = new(LedgerRole.Editor, owner);
+        await model.SaveOrderCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, fixture.PermissionReads);
+        Assert.Equal(HttpMethod.Put, Assert.Single(fixture.Requests).Method);
+        Assert.Equal(unsaved, model.OrderRows.Select(r => r.Payment.PaymentMethodId));
+        Assert.False(model.SaveOrderCommand.CanExecute(null));
+        Assert.False(model.CanRetryOrderRead);
+    }
+
+    [Fact]
+    public async Task ReauthenticationDuringPermissionReadRecoversWithoutReplayingTheOrder()
+    {
+        using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Put
+            ? IndividualFailure(HttpStatusCode.NotFound) : request.RequestUri!.AbsolutePath.EndsWith("/people")
+                ? Json(Nobody) : Json(NoMethods));
+        using var model = new PaymentMethodsManagementViewModel(fixture.Context);
+        var unsaved = await EditOrder(model);
+        fixture.RejectPermissionAuthentication = true;
+        await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => model.SaveOrderCommand.ExecuteAsync(null));
+        fixture.RejectPermissionAuthentication = false;
+        fixture.RestoreAuthentication();
+        await fixture.Context.Api.GetLedgerAsync(fixture.Context.LedgerId);
+        await model.ResumeAsync(default);
+
+        Assert.Equal(owner, model.OrderOwner);
+        Assert.Equal(revision, model.OrderRevision);
+        Assert.Equal(unsaved, model.OrderRows.Select(r => r.Payment.PaymentMethodId));
+        Assert.False(model.SaveOrderCommand.CanExecute(null));
+        Assert.Empty(model.Info!.OwnerOrderRevisions);
+        Assert.Collection(fixture.Requests, put => Assert.Equal(HttpMethod.Put, put.Method),
+            get => Assert.EndsWith("/people", get.Path), get => Assert.EndsWith("/payment-methods", get.Path));
+    }
+
+    [Fact]
+    public async Task ValuationConflictKeepsTargetAndDraftAndShowsTheReasonBesideTheFlag()
+    {
+        var target = Original().PaymentMethods[0] with { HasValuation = true };
+        using var fixture = new ManagementTestContext(_ => new(HttpStatusCode.Conflict)
+        {
+            Content = new StringContent("""{"type":"https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#payment_method_valuation_conflict","title":"競合","status":409,"detail":"内部の文言","field":"hasValuation"}""",
+                System.Text.Encoding.UTF8, "application/problem+json")
+        });
+        using var model = new PaymentMethodsManagementViewModel(fixture.Context);
+        model.Apply(new([target], [new(owner, revision)]));
+        model.Selected = model.Groups.Single().Single();
+        await model.EditCommand.ExecuteAsync(null);
+        Assert.True(model.HasValuation);
+        model.HasValuation = false;
+        model.Name = "編集中";
+        Assert.False(await model.SaveEditorAsync(null, null));
+        Assert.Same(target, model.Editing);
+        Assert.Equal("編集中", model.Name);
+        Assert.False(model.HasValuation);
+        Assert.False(model.HasRowConflict);
+        Assert.False(string.IsNullOrWhiteSpace(model.ValuationError));
+        Assert.Null(model.SaveError);
+        Assert.Equal(0, fixture.PermissionReads);
+        var patch = Assert.Single(fixture.Requests);
+        Assert.Equal(HttpMethod.Patch, patch.Method);
+        using var body = JsonDocument.Parse(patch.Body!);
+        Assert.False(body.RootElement.GetProperty("hasValuation").GetBoolean());
+    }
+}

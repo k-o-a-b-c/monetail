@@ -13,7 +13,7 @@ namespace Monetail.Windows.Client.Tests;
 public sealed class PaymentMethodsClientTests
 {
     private static readonly Guid Ledger = Guid.NewGuid(), Owner = Guid.NewGuid(), Other = Guid.NewGuid(), EmptyOwner = Guid.NewGuid();
-    private static readonly PaymentMethodInfo Row = new(Guid.NewGuid(), Owner, "現金", new(2026, 1, 1), new(2027, 12, 31), Guid.NewGuid());
+    private static readonly PaymentMethodInfo Row = new(Guid.NewGuid(), Owner, "現金", new(2026, 1, 1), new(2027, 12, 31), Guid.NewGuid(), true);
     private static readonly PaymentMethodInfo Expired = new(Guid.NewGuid(), Owner, "終了済み", null, new(2000, 1, 1), Guid.NewGuid());
     private static readonly PaymentMethodsInfo State = new([Expired, Row], [new(Other, Guid.NewGuid()), new(Owner, Guid.NewGuid()), new(EmptyOwner, Guid.NewGuid())]);
     private static PaymentMethodCreationDraft Draft() => new(Owner, new("  現\u2028金  ", new(2026, 1, 1), null));
@@ -27,8 +27,8 @@ public sealed class PaymentMethodsClientTests
     }
 
     [Theory]
-    [InlineData(false)] [InlineData(true)]
-    public async Task CreationRetryAndAuthenticationRefreshKeepDraftIdAndExactBody(bool refresh)
+    [InlineData(false, false)] [InlineData(false, true)] [InlineData(true, false)] [InlineData(true, true)]
+    public async Task CreationRetryAndAuthenticationRefreshKeepDraftIdAndExactBody(bool refresh, bool withValuation)
     {
         var keys = new List<string>();
         var bodies = new List<string>();
@@ -39,7 +39,7 @@ public sealed class PaymentMethodsClientTests
             bodies.Add(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
             return bodies.Count == 1 ? new(refresh ? HttpStatusCode.Unauthorized : HttpStatusCode.ServiceUnavailable) : Json(State);
         });
-        var draft = Draft();
+        var draft = withValuation ? new PaymentMethodCreationDraft(Owner, new("現金", new(2026, 1, 1), hasValuation: true)) : Draft();
         if (!refresh) await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.CreatePaymentMethodAsync(Ledger, draft));
         var created = await f.Api.CreatePaymentMethodAsync(Ledger, draft);
         Assert.Equal(State.PaymentMethods, created.PaymentMethods);
@@ -47,6 +47,7 @@ public sealed class PaymentMethodsClientTests
         Assert.Equal(bodies[0], bodies[1]); using var json = JsonDocument.Parse(bodies[1]);
         Assert.All(keys, key => Assert.Equal($"\"{draft.RequestId:D}\"", key));
         Assert.All(bodies, body => Assert.DoesNotContain("requestId", body));
+        Assert.Equal(withValuation, json.RootElement.GetProperty("hasValuation").GetBoolean());
         Assert.Equal(Owner, json.RootElement.GetProperty("ownerPersonId").GetGuid()); Assert.Equal("現金", json.RootElement.GetProperty("name").GetString());
         Assert.Equal("2026-01-01", json.RootElement.GetProperty("validFrom").GetString()); Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("validTo").ValueKind);
         Assert.Equal(refresh ? 3 : 2, f.Paths.Count);
@@ -54,12 +55,13 @@ public sealed class PaymentMethodsClientTests
     }
 
     [Theory]
-    [InlineData("name")] [InlineData("clearFrom")] [InlineData("setTo")] [InlineData("all")]
+    [InlineData("name")] [InlineData("clearFrom")] [InlineData("setTo")] [InlineData("valuation")] [InlineData("all")]
     public async Task PatchDistinguishesOmittedNameAndDatesFromExplicitNull(string kind)
     {
         var change = kind switch {
             "name" => new PaymentMethodChanges("  カード  "),
             "clearFrom" => new PaymentMethodChanges(validFrom: new(null)),
+            "valuation" => new PaymentMethodChanges(hasValuation: false),
             "setTo" => new PaymentMethodChanges(validTo: new(new DateOnly(2028, 1, 1))),
             _ => new PaymentMethodChanges("  カード ", new(null), new(null))
         };
@@ -74,6 +76,8 @@ public sealed class PaymentMethodsClientTests
             Assert.Equal(kind is "setTo" or "all", body.TryGetProperty("validTo", out var to));
             if (kind == "setTo") Assert.Equal("2028-01-01", to.GetString());
             if (kind == "all") Assert.Equal(JsonValueKind.Null, to.ValueKind);
+            Assert.Equal(kind == "valuation", body.TryGetProperty("hasValuation", out var valuation));
+            if (kind == "valuation") Assert.False(valuation.GetBoolean());
             Assert.False(body.TryGetProperty("ownerPersonId", out _)); Assert.False(body.TryGetProperty("displayOrder", out _));
             return Json(State);
         });
@@ -209,6 +213,7 @@ public sealed class PaymentMethodsClientTests
     [InlineData("date")] [InlineData("period")]
     [InlineData("revision")] [InlineData("ownerShape")]
     [InlineData("missingPeriod")] [InlineData("emptyName")]
+    [InlineData("missingValuation")] [InlineData("nullValuation")] [InlineData("stringValuation")] [InlineData("numberValuation")]
     public async Task MalformedListsNeverBecomeUsableOrEmptyState(string kind)
     {
         var payload = JsonSerializer.SerializeToNode(State, BusinessResponseJson.Options)!;
@@ -226,6 +231,10 @@ public sealed class PaymentMethodsClientTests
             case "period": rows[0]!["validFrom"] = "2026-01-01"; break;
             case "revision": owners[0]!["orderRevision"] = Guid.Empty.ToString(); break;
             case "ownerShape": owners[0] = null; break;
+            case "missingValuation": rows[0]!.AsObject().Remove("hasValuation"); break;
+            case "nullValuation": rows[0]!["hasValuation"] = null; break;
+            case "stringValuation": rows[0]!["hasValuation"] = "false"; break;
+            case "numberValuation": rows[0]!["hasValuation"] = 0; break;
             case "missingPeriod": rows[0]!.AsObject().Remove("validTo"); break;
             default: rows[0]!["name"] = " "; break;
         }
@@ -326,6 +335,34 @@ public sealed class PaymentMethodsClientTests
     }
 
     [Theory]
+    [InlineData(true, false, "valid", 409, true)]
+    [InlineData(false, false, "valid", 409, false)]
+    [InlineData(true, true, "valid", 409, false)]
+    [InlineData(true, null, "valid", 409, false)]
+    [InlineData(true, false, "wrongField", 409, false)]
+    [InlineData(true, false, "missingField", 409, false)]
+    [InlineData(true, false, "media", 409, false)]
+    [InlineData(true, false, "valid", 429, false)]
+    public async Task ValuationConflictRequiresAnActualOffChangeAndAValidField(bool before, bool? after, string variant, int status, bool definite)
+    {
+        const string code = "payment_method_valuation_conflict";
+        using var f = new Fixture(_ => MasterConflictProblemResponse.CreateAtStatus(code, variant, status));
+        Task Patch() => f.Api.UpdatePaymentMethodAsync(Ledger, Row with { HasValuation = before }, new("現金", hasValuation: after));
+        if (definite)
+        {
+            var error = await Assert.ThrowsAsync<PaymentMethodRequestException>(Patch);
+            Assert.Equal(code, error.Code);
+            Assert.Equal("hasValuation", error.Field);
+        }
+        else await Assert.ThrowsAsync<ApiConnectionException>(Patch);
+        Assert.Single(f.Paths);
+    }
+
+    [Theory]
+    [InlineData("list", "payment_method_valuation_conflict", "valid", 0)]
+    [InlineData("create", "payment_method_valuation_conflict", "valid", 0)]
+    [InlineData("delete", "payment_method_valuation_conflict", "valid", 0)]
+    [InlineData("order", "payment_method_valuation_conflict", "valid", 0)]
     [InlineData("patch", "category_income_expense_conflict", "valid", 0)]
     [MemberData(nameof(MasterConflictProblemResponse.InvalidCases), MemberType = typeof(MasterConflictProblemResponse))]
     public async Task InvalidMasterConflictProblemIsNotADefiniteRejection(string operation, string code, string variant, int status)

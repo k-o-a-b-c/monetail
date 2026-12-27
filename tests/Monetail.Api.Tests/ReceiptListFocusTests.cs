@@ -169,7 +169,7 @@ public sealed partial class ReceiptListApiTests
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         var other = (await create.ReadCreatedLedgerAsync()).LedgerId.ToString("D");
         f.App.Database.Execute($"INSERT INTO ledger_people(ledger_id,id,name,display_order,revision,payment_order_revision) SELECT '{DbUuid(other)}',id,name,display_order,revision,payment_order_revision FROM ledger_people WHERE ledger_id='{DbUuid(f.Ledger)}'");
-        f.App.Database.Execute($"INSERT INTO ledger_payment_methods(ledger_id,id,owner_person_id,name,display_order,revision) SELECT '{DbUuid(other)}',id,owner_person_id,name,display_order,revision FROM ledger_payment_methods WHERE ledger_id='{DbUuid(f.Ledger)}'");
+        f.App.Database.Execute($"INSERT INTO ledger_payment_methods(ledger_id,id,owner_person_id,name,display_order,has_valuation,revision) SELECT '{DbUuid(other)}',id,owner_person_id,name,display_order,has_valuation,revision FROM ledger_payment_methods WHERE ledger_id='{DbUuid(f.Ledger)}'");
         var original = f.Ledger;
         f.Ledger = other;
         var foreign = SeedList(f, 1, start: 1000, shop: "他家計簿の非公開名")[0];

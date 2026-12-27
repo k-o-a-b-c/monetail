@@ -303,6 +303,7 @@ public sealed partial class MonetailApiClient : IDisposable
                 prefix + "category_income_expense_conflict" => "category_income_expense_conflict",
                 prefix + "referenced" => "referenced",
                 prefix + "period_conflict" => "period_conflict",
+                prefix + "payment_method_valuation_conflict" => "payment_method_valuation_conflict",
                 _ => null
             };
             if (status != HttpStatusCode.Conflict &&
@@ -347,6 +348,7 @@ public sealed partial class MonetailApiClient : IDisposable
                     "category_income_expense_conflict" => master == MasterResource.Categories && method == HttpMethod.Patch,
                     "referenced" => method == HttpMethod.Delete,
                     "period_conflict" => method == HttpMethod.Patch,
+                    "payment_method_valuation_conflict" => master == MasterResource.PaymentMethods && method == HttpMethod.Patch,
                     _ => false
                 };
                 if (!validOperation)
@@ -372,6 +374,7 @@ public sealed partial class MonetailApiClient : IDisposable
                 "duplicate_name" => problemField == "name",
                 "category_income_expense_conflict" => problemField == "incomeExpense",
                 "period_conflict" => problemField is "validFrom" or "validTo",
+                "payment_method_valuation_conflict" => problemField == "hasValuation",
                 _ => !root.TryGetProperty("field", out _)
             };
             if (!isProblemMedia ||
@@ -412,7 +415,7 @@ public sealed partial class MonetailApiClient : IDisposable
         }
 
         static bool IsMasterConflictCode(string? code) =>
-            code is "person_already_assigned" or "category_income_expense_conflict" or "duplicate_name" or "created_result_deleted" or "referenced" or "period_conflict" or
+            code is "payment_method_valuation_conflict" or "person_already_assigned" or "category_income_expense_conflict" or "duplicate_name" or "created_result_deleted" or "referenced" or "period_conflict" or
                 "duplicate_person_name" or "duplicate_category_name" or "duplicate_payment_method_name" or
                 "person_referenced" or "category_referenced" or "payment_method_referenced" or
                 "person_period_conflict" or "category_period_conflict" or "payment_method_period_conflict";

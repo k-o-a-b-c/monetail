@@ -13,10 +13,13 @@ public sealed record PaymentMethodInput
     public string Name { get; }
     public DateOnly? ValidFrom { get; }
     public DateOnly? ValidTo { get; }
-    public PaymentMethodInput(string name, DateOnly? validFrom = null, DateOnly? validTo = null)
+    public bool HasValuation { get; }
+    public PaymentMethodInput(string name, DateOnly? validFrom = null, DateOnly? validTo = null, bool hasValuation = false)
     {
         Name = NormalizeName(name); CheckPeriod(validFrom, validTo);
-        ValidFrom = validFrom; ValidTo = validTo;
+        ValidFrom = validFrom;
+        ValidTo = validTo;
+        HasValuation = hasValuation;
     }
     internal static string NormalizeName(string name)
     {
@@ -48,12 +51,15 @@ public sealed record PaymentMethodChanges
     public string? Name { get; }
     public PaymentDateChange ValidFrom { get; }
     public PaymentDateChange ValidTo { get; }
-    public PaymentMethodChanges(string? name = null, PaymentDateChange validFrom = default, PaymentDateChange validTo = default)
+    public bool? HasValuation { get; }
+    public PaymentMethodChanges(string? name = null, PaymentDateChange validFrom = default, PaymentDateChange validTo = default, bool? hasValuation = null)
     {
-        if (name is null && !validFrom.IsSpecified && !validTo.IsSpecified)
+        if (name is null && !validFrom.IsSpecified && !validTo.IsSpecified && hasValuation is null)
             throw new PaymentMethodInputException("name", "変更項目を指定してください。");
         Name = name is null ? null : PaymentMethodInput.NormalizeName(name);
-        ValidFrom = validFrom; ValidTo = validTo;
+        ValidFrom = validFrom;
+        ValidTo = validTo;
+        HasValuation = hasValuation;
     }
     internal Dictionary<string, object?> Body(PaymentMethodInfo row)
     {
@@ -63,6 +69,7 @@ public sealed record PaymentMethodChanges
         if (Name is not null) body["name"] = Name;
         if (ValidFrom.IsSpecified) body["validFrom"] = ValidFrom.Value;
         if (ValidTo.IsSpecified) body["validTo"] = ValidTo.Value;
+        if (HasValuation is bool valuation) body["hasValuation"] = valuation;
         return body;
     }
 }

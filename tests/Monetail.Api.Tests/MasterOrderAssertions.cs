@@ -20,7 +20,11 @@ internal static class MasterOrderAssertions
         Assert.False(body.TryGetProperty("currentRole", out _));
         Assert.False(body.TryGetProperty("myPersonId", out _));
         AssertManagementUuids(body);
-        AssertRows(body.GetProperty(collection));
+        var rows = body.GetProperty(collection);
+        AssertRows(rows);
+        if (collection == "paymentMethods")
+            Assert.All(rows.EnumerateArray(), row => Assert.True(row.GetProperty("hasValuation").ValueKind
+                is JsonValueKind.True or JsonValueKind.False));
     }
 
     // 共通成功応答の入れ子に含まれるUUIDも、生のJSON表記で確認する。

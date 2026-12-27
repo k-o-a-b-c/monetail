@@ -72,8 +72,12 @@ public static class LedgerModel
         });
         builder.Entity<LedgerPaymentMethod>(payment =>
         {
-            payment.ToTable("ledger_payment_methods", table => table.HasCheckConstraint("ck_ledger_payment_methods_period",
-                "valid_from IS NULL OR valid_to IS NULL OR valid_from <= valid_to"));
+            payment.ToTable("ledger_payment_methods", table =>
+            {
+                table.HasCheckConstraint("ck_ledger_payment_methods_period",
+                    "valid_from IS NULL OR valid_to IS NULL OR valid_from <= valid_to");
+                table.HasCheckConstraint("ck_ledger_payment_methods_has_valuation", "has_valuation IN (0, 1)");
+            });
             payment.HasKey(row => new { row.LedgerId, row.Id });
             payment.Property(row => row.LedgerId).HasColumnName("ledger_id");
             payment.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();
@@ -82,6 +86,7 @@ public static class LedgerModel
             payment.Property(row => row.DisplayOrder).HasColumnName("display_order");
             payment.Property(row => row.ValidFrom).HasColumnName("valid_from");
             payment.Property(row => row.ValidTo).HasColumnName("valid_to");
+            payment.Property(row => row.HasValuation).HasColumnName("has_valuation").IsRequired();
             payment.Property(row => row.Revision).HasColumnName("revision").IsRequired().IsConcurrencyToken();
             payment.HasIndex(row => new { row.LedgerId, row.OwnerPersonId, row.Name })
                 .IsUnique().HasDatabaseName("ux_ledger_payment_methods_owner_name");

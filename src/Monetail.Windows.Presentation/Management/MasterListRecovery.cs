@@ -17,9 +17,14 @@ internal sealed class MasterListRecovery
 
     // 対象404は削除による順序変更もあり得る。編集の寿命とは分け、対象の一覧を読み直すまで保持する。
     private readonly Dictionary<Guid, (Guid OrderScope, Func<bool> Permitted)> uncheckedTargets = [];
-    public bool HasListRetry => uncheckedTargets.Count != 0;
+    private readonly HashSet<Guid> uncheckedOrders = [];
+    public bool HasOrderCheck => uncheckedOrders.Count != 0;
+    public bool CheckingOrder(Guid scope) => uncheckedOrders.Contains(scope);
+    public void RequireOrderCheck(Guid scope) => uncheckedOrders.Add(scope);
+    public void AcceptOrderLists() => uncheckedOrders.Clear();
+    public bool HasListRetry => uncheckedTargets.Count != 0 || HasOrderCheck;
     public bool BlocksRow(Guid id) => uncheckedTargets.ContainsKey(id);
-    public bool BlocksOrder(Guid scope = default) => uncheckedTargets.Values.Any(target => target.OrderScope == scope);
+    public bool BlocksOrder(Guid scope = default) => CheckingOrder(scope) || uncheckedTargets.Values.Any(target => target.OrderScope == scope);
     public bool CanReadPendingList => uncheckedTargets.Values.Any(target => target.Permitted());
     public const string PendingListNotice = "対象の一覧を確認できていません。再試行してください。";
 

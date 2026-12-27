@@ -7,7 +7,7 @@ using Monetail.Api.Features.Monetail.Operations;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
-public sealed record PaymentMethodInfo(Guid PaymentMethodId, Guid OwnerPersonId, string Name, DateOnly? ValidFrom, DateOnly? ValidTo, Guid Revision);
+public sealed record PaymentMethodInfo(Guid PaymentMethodId, Guid OwnerPersonId, string Name, DateOnly? ValidFrom, DateOnly? ValidTo, bool HasValuation, Guid Revision);
 public sealed record PaymentOwnerOrder(Guid OwnerPersonId, Guid OrderRevision);
 public sealed record PaymentMethodsResponse(PaymentMethodInfo[] PaymentMethods, PaymentOwnerOrder[] OwnerOrderRevisions);
 
@@ -19,7 +19,7 @@ public sealed partial class LedgerManagementService
             throw Forbidden();
     }
 
-    private static PaymentMethodInfo PaymentInfo(LedgerPaymentMethod row) => new(row.Id, row.OwnerPersonId, row.Name, row.ValidFrom, row.ValidTo, row.Revision);
+    private static PaymentMethodInfo PaymentInfo(LedgerPaymentMethod row) => new(row.Id, row.OwnerPersonId, row.Name, row.ValidFrom, row.ValidTo, row.HasValuation, row.Revision);
     private async Task<PaymentMethodsResponse> PaymentsAsync(Guid id, CancellationToken token)
     {
         var owners = await context.Set<LedgerPerson>().AsNoTracking().Where(row => row.LedgerId == id).OrderBy(row => row.Id)
@@ -42,11 +42,15 @@ public sealed partial class LedgerManagementService
             var rawName = input.Text("name");
             var from = input.Date("validFrom");
             var to = input.Date("validTo");
+            var hasValuation = input.OptionalBoolean("hasValuation") ?? false;
             RequirePaymentOwner(member, owner);
             var request = requestKey.Require();
             var name = PaymentName(rawName);
             Period(from, to);
-            var hash = OperationRequest.Hash(id.ToString("N"), owner.ToString("N"), name, from?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), to?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            // 省略・falseは従来の成功記録と同一。trueの場合だけ正規化済み入力に識別値を加える。
+            string?[] values = [id.ToString("N"), owner.ToString("N"), name,
+                from?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), to?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)];
+            var hash = OperationRequest.Hash(hasValuation ? [.. values, "true"] : values);
             var previous = await PreviousAsync(request, "payment_method.create", hash, actor, token);
             if (previous is not null)
             {
@@ -60,14 +64,14 @@ public sealed partial class LedgerManagementService
             await AdvancePaymentOrderAsync(id, owner, token);
             var last = await context.Set<LedgerPaymentMethod>().Where(row => row.LedgerId == id && row.OwnerPersonId == owner).MaxAsync(row => (int?)row.DisplayOrder, token);
             if (last == int.MaxValue) throw LedgerPayload.Bad("表示順の上限に達しています。");
-            var row = new LedgerPaymentMethod { LedgerId = id, Id = Version(), OwnerPersonId = owner, Name = name, ValidFrom = from, ValidTo = to, DisplayOrder = (last ?? -1) + 1, Revision = Version() };
+            var row = new LedgerPaymentMethod { LedgerId = id, Id = Version(), OwnerPersonId = owner, Name = name, ValidFrom = from, ValidTo = to, HasValuation = hasValuation, DisplayOrder = (last ?? -1) + 1, Revision = Version() };
             context.Add(row); Record(request, "payment_method.create", hash, row.Id, actor);
             try { await context.SaveChangesAsync(token); }
             catch (DbUpdateException error) when (PaymentNameCollision(error)) { throw DuplicatePaymentName(); }
             return new LedgerCreatedBody(await PaymentsAsync(id, token), false);
         }, token);
 
-    internal Task<object> UpdatePaymentMethodAsync(Guid id, Guid key, MasterPatchInput input, CurrentSession actor, CancellationToken token) =>
+    internal Task<object> UpdatePaymentMethodAsync(Guid id, Guid key, MasterPatchInput input, bool? hasValuation, CurrentSession actor, CancellationToken token) =>
         InLedgerAsync(id, actor, CanWriteRecords, async member =>
         {
             var row = await PaymentRowAsync(id, key, token);
@@ -83,13 +87,15 @@ public sealed partial class LedgerManagementService
             var invalidField = await FindPaymentMethodPeriodViolationAsync(id, key, from, to, token);
             if (invalidField is not null)
                 throw ReferencePeriodConflict(invalidField);
-            if (name != row.Name || from != row.ValidFrom || to != row.ValidTo)
+            var valuation = hasValuation ?? row.HasValuation;
+            if (name != row.Name || from != row.ValidFrom || to != row.ValidTo || valuation != row.HasValuation)
             {
                 await UniquePaymentNameAsync(id, row.OwnerPersonId, key, name, token);
                 try
                 {
                     var count = await context.Set<LedgerPaymentMethod>().Where(p => p.LedgerId == id && p.Id == key && p.Revision == input.Revision)
-                        .ExecuteUpdateAsync(set => set.SetProperty(p => p.Name, name).SetProperty(p => p.ValidFrom, from).SetProperty(p => p.ValidTo, to).SetProperty(p => p.Revision, Version()), token);
+                        .ExecuteUpdateAsync(set => set.SetProperty(p => p.Name, name).SetProperty(p => p.ValidFrom, from).SetProperty(p => p.ValidTo, to)
+                            .SetProperty(p => p.HasValuation, valuation).SetProperty(p => p.Revision, Version()), token);
                     if (count != 1) throw await PaymentConflictAsync(id, key, token);
                 }
                 catch (SqliteException error) when (PaymentNameCollision(error)) { throw DuplicatePaymentName(); }
