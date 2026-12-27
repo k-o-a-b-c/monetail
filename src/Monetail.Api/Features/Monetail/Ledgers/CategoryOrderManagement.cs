@@ -7,7 +7,7 @@ namespace Monetail.Api.Features.Monetail.Ledgers;
 public sealed partial class LedgerManagementService
 {
     public Task<object> SaveCategoryOrderAsync(Guid id, LedgerPayload input, CurrentSession actor, CancellationToken token) =>
-        InLedgerAsync(id, actor, CategoryAdmin, async member =>
+        InLedgerAsync(id, actor, CategoryAdmin, async _ =>
         {
             var revision = input.Uuid("revision");
             var ids = input.UuidList("categoryIds", "科目の一覧を指定してください。", "科目の一覧を確認してください。");
@@ -21,13 +21,13 @@ public sealed partial class LedgerManagementService
             if (decision == MasterOrderDecision.Invalid)
                 throw LedgerPayload.Bad("現在の全科目を重複なく指定してください。", "categoryIds");
             if (decision == MasterOrderDecision.Unchanged)
-                return await CategoriesAsync(id, member, token);
+                return await CategoriesAsync(id, token);
             var count = await context.Set<Ledger>().Where(row => row.Id == id && row.CategoryOrderRevision == revision)
                 .ExecuteUpdateAsync(set => set.SetProperty(row => row.CategoryOrderRevision, Version()), token);
             if (count != 1) throw Conflict();
             var positions = ids.Select((key, index) => (key, index)).ToDictionary(value => value.key, value => value.index);
             foreach (var row in rows) row.DisplayOrder = positions[row.Id];
             await context.SaveChangesAsync(token);
-            return await CategoriesAsync(id, member, token);
+            return await CategoriesAsync(id, token);
         }, token);
 }

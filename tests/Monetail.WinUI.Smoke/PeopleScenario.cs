@@ -34,6 +34,7 @@ public partial class App
             Button Cancel() => Find<Button>(root, "CancelPersonButton");
             Check(add.IsEnabled && !edit.IsEnabled, "管理者は人物追加可能、未選択なら編集不可");
             var reads = server.Reads;
+            var permissionReads = fixture.Requests.Count(path => path == fixture.LedgerDetailsPath);
             await InvokeAsync(() => add);
             await Wait(() => Find<ContentDialog>(root, "PersonDialog").IsLoaded && !EditorClosed(root));
             await Wait(() => FitsHorizontally(name(), Find<ScrollViewer>(root, "PersonEditorContent")));
@@ -78,6 +79,9 @@ public partial class App
                     body.RootElement.GetProperty("validTo").ValueKind == JsonValueKind.Null && server.Reads == reads,
                     "追加は前後空白除去と日付補完を行い、1応答から一覧へ戻る");
             }
+
+            Check(fixture.Requests.Count(path => path == fixture.LedgerDetailsPath) == permissionReads && add.IsEnabled,
+                "人物の追加成功は確認済みの管理権限を維持し、家計簿の再取得を追加しない");
 
             await InvokeAsync(() => add);
             await Settle();
@@ -364,7 +368,7 @@ public partial class App
             return Json(Result());
         }
 
-        private PeopleInfo Result() => new(people.ToArray(), mine, Enum.Parse<LedgerRole>(Role), orderRevision);
+        private PeopleInfo Result() => new(people.ToArray(), orderRevision);
         private static DateOnly? Date(JsonElement input, string name) => input.GetProperty(name).ValueKind == JsonValueKind.Null ? null :
             DateOnly.ParseExact(input.GetProperty(name).GetString()!, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
         private static HttpResponseMessage Denied(HttpStatusCode status) =>

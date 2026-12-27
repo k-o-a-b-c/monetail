@@ -463,8 +463,6 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
                 var people = await api.ListPeopleAsync(Context.LedgerId, token);
                 if (!IsCurrentEditorAccess(api, version, token, edit))
                     return;
-                if (people.CurrentRole != LedgerRole.Admin)
-                    throw new ApiConnectionException();
 
                 Apply(Info!, people);
                 FillPersonChoices(edit, SelectedPerson?.PersonId);
@@ -491,8 +489,6 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
                 peopleForChoices = await api.ListPeopleAsync(Context.LedgerId, token);
                 if (!IsCurrentEditorAccess(api, version, token, edit))
                     return;
-                if (peopleForChoices.CurrentRole != LedgerRole.Admin)
-                    throw new ApiConnectionException();
             }
             if (checkingTarget)
                 pendingMembers = null;

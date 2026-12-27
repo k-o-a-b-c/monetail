@@ -572,8 +572,7 @@ public partial class App
             return Task.FromResult(Json(new PeopleInfo(
                 [new(occupied, "父", null, null, Guid.NewGuid()), new(free, "未使用の人物", null, new DateOnly(2000, 1, 1), Guid.NewGuid()),
                     .. (vanished ? Array.Empty<PersonInfo>() : [new PersonInfo(VanishingPersonId, "削除される人物", null, null, Guid.NewGuid())]),
-                    .. (joined?.PersonId is Guid added ? new[] { new PersonInfo(added, "新しい人物", null, null, Guid.NewGuid()) } : [])],
-                OwnPersonId, Deny ? LedgerRole.Viewer : LedgerRole.Admin, Guid.NewGuid())));
+                    .. (joined?.PersonId is Guid added ? new[] { new PersonInfo(added, "新しい人物", null, null, Guid.NewGuid()) } : [])], Guid.NewGuid())));
         }
         internal bool RemoveInvitation(Guid id) => invitations.RemoveAll(invite => invite.InvitationId == id) == 1;
         internal Guid? OwnPersonId => Deny ? null : own.PersonId;

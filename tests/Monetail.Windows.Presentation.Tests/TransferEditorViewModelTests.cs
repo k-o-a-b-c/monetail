@@ -14,11 +14,11 @@ public sealed class TransferEditorViewModelTests
     private static readonly DateOnly Day = new(2026, 11, 19);
     private static PeopleInfo People() => new([
         new(OtherOwner, "他人", null, null, Guid.NewGuid()),
-        new(Owner, "本人", null, null, Guid.NewGuid())], Owner, LedgerRole.Admin, Guid.NewGuid());
-    private static PaymentMethodsInfo Methods(string role = "Admin") => new([
+        new(Owner, "本人", null, null, Guid.NewGuid())], Guid.NewGuid());
+    private static PaymentMethodsInfo Methods() => new([
         new(From, Owner, "現金", null, null, Guid.NewGuid()),
         new(To, Owner, "銀行", null, null, Guid.NewGuid()),
-        new(Outside, OtherOwner, "期限外", null, Day.AddDays(-1), Guid.NewGuid())], [], Owner, Enum.Parse<LedgerRole>(role));
+        new(Outside, OtherOwner, "期限外", null, Day.AddDays(-1), Guid.NewGuid())], []);
     private static TransferInfo Saved() => new(Guid.CreateVersion7(), Day.ToDateTime(new(12, 34, 56)), "振替", From, To, 1000, null, Guid.NewGuid());
     private static TransferEditorViewModel Create(TransferEditorState state, Func<TransferEditorAvailability>? availability = null) =>
         new(state, availability ?? (() => new(false, false, false, false, true)), id => id == From ? "現金" : id == To ? "銀行" : "期限外",
@@ -119,7 +119,7 @@ public sealed class TransferEditorViewModelTests
         Assert.Equal(Outside, state.Draft.To.PaymentMethodId);
         var context = model.Context!;
         context.Api.Masters.ConfirmPermissions(context.Api.Masters.Capture(), context.LedgerId, new(LedgerRole.Editor, Owner), default);
-        model.UpdateMasters(People(), Methods("Editor"));
+        model.UpdateMasters(People(), Methods());
         Assert.Equal(new[] { From, To }, model.PaymentChoices()!.Value.From.Select(p => p.Id));
         model.UpdateInput("未確定", "00:00:00", "", "");
         Assert.Empty(model.PaymentChoices()!.Value.From);

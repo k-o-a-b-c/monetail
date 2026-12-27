@@ -1,4 +1,3 @@
-using Monetail.Domain.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Http.Json;
@@ -10,7 +9,7 @@ namespace Monetail.Windows.Client.Transport;
 
 public sealed record CategoryInfo(Guid CategoryId, string Name, IncomeExpenseKind IncomeExpense, string TaxCategoryCode,
     DateOnly? ValidFrom, DateOnly? ValidTo, Guid Revision);
-public sealed record CategoriesInfo(CategoryInfo[] Categories, Guid OrderRevision, LedgerRole CurrentRole);
+public sealed record CategoriesInfo(CategoryInfo[] Categories, Guid OrderRevision);
 
 public sealed class CategoryRequestException(HttpStatusCode status, string? code, string? field)
     : DefiniteApiResponseException("科目の操作を完了できませんでした。")
@@ -28,7 +27,7 @@ public sealed partial class MonetailApiClient
     public Task<CategoriesInfo> GetCategoriesAsync(Guid ledgerId, CancellationToken token = default) =>
         Masters.GetCategoriesAsync(ledgerId,
             (read, ct) => ReadMasterAsync(read, ledgerId, (access, cancellation) => FetchCategoriesAsync(access, ledgerId, cancellation), ct),
-            token, confirm: mismatch => ConfirmMasterReadAsync(ledgerId, mismatch, token));
+            token);
 
     private async Task<CategoriesInfo> FetchCategoriesAsync(string access, Guid ledgerId, CancellationToken cancellation)
     {
@@ -97,8 +96,7 @@ public sealed partial class MonetailApiClient
         if (values.Select(item => item.CategoryId).Distinct().Count() != values.Length)
             throw new ApiConnectionException();
         var revision = ReadUuidProperty(json, "orderRevision");
-        if (!TryReadEnum<LedgerRole>(String(json, "currentRole"), out var currentRole)) throw new ApiConnectionException();
-        return new(values, revision, currentRole);
+        return new(values, revision);
     }
 
     private static CategoryInfo ReadCategory(JsonElement json)

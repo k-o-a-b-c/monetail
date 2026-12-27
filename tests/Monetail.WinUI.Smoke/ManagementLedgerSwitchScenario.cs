@@ -170,7 +170,7 @@ public partial class App
         if (kind == "Payment")
         {
             var page = (PaymentMethodsPage)ManagementFeature(root)!;
-            var owner = page.ViewModel.Info?.MyPersonId ?? throw new InvalidOperationException("本人対応がありません。");
+            var owner = page.ViewModel.Context.Permissions?.MyPersonId ?? throw new InvalidOperationException("本人対応がありません。");
             await OpenOrderFor(root, owner);
         }
         else if (kind == "Category")

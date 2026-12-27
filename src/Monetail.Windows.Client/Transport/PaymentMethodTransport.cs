@@ -1,4 +1,3 @@
-using Monetail.Domain.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Http.Json;
@@ -10,8 +9,7 @@ namespace Monetail.Windows.Client.Transport;
 public sealed record PaymentMethodInfo(Guid PaymentMethodId, Guid OwnerPersonId, string Name,
     DateOnly? ValidFrom, DateOnly? ValidTo, Guid Revision);
 public sealed record PaymentOwnerOrderInfo(Guid OwnerPersonId, Guid OrderRevision);
-public sealed record PaymentMethodsInfo(PaymentMethodInfo[] PaymentMethods, PaymentOwnerOrderInfo[] OwnerOrderRevisions,
-    Guid? MyPersonId, LedgerRole CurrentRole);
+public sealed record PaymentMethodsInfo(PaymentMethodInfo[] PaymentMethods, PaymentOwnerOrderInfo[] OwnerOrderRevisions);
 
 public sealed class PaymentMethodRequestException(HttpStatusCode status, string? code, string? field)
     : DefiniteApiResponseException("支払方法の操作を完了できませんでした。")
@@ -29,7 +27,7 @@ public sealed partial class MonetailApiClient
     public Task<PaymentMethodsInfo> GetPaymentsAsync(Guid ledgerId, CancellationToken token = default) =>
         Masters.GetPaymentsAsync(ledgerId,
             (read, ct) => ReadMasterAsync(read, ledgerId, (access, cancellation) => FetchPaymentsAsync(access, ledgerId, cancellation), ct),
-            token, confirm: mismatch => ConfirmMasterReadAsync(ledgerId, mismatch, token));
+            token);
 
     private async Task<PaymentMethodsInfo> FetchPaymentsAsync(string access, Guid ledgerId, CancellationToken cancellation)
     {
@@ -99,17 +97,16 @@ public sealed partial class MonetailApiClient
     private static PaymentMethodsInfo ReadPayments(JsonElement json)
     {
         if (json.ValueKind != JsonValueKind.Object || !json.TryGetProperty("paymentMethods", out var rows) || rows.ValueKind != JsonValueKind.Array ||
-            !json.TryGetProperty("ownerOrderRevisions", out var owners) || owners.ValueKind != JsonValueKind.Array ||
-            !TryReadEnum<LedgerRole>(String(json, "currentRole"), out var currentRole) || !json.TryGetProperty("myPersonId", out var mine)) throw new ApiConnectionException();
+            !json.TryGetProperty("ownerOrderRevisions", out var owners) || owners.ValueKind != JsonValueKind.Array)
+            throw new ApiConnectionException();
         var payments = rows.EnumerateArray().Select(ReadPayment).ToArray();
         var versions = owners.EnumerateArray().Select(p => p.ValueKind == JsonValueKind.Object
             ? new PaymentOwnerOrderInfo(ReadUuidProperty(p, "ownerPersonId"), ReadUuidProperty(p, "orderRevision")) : throw new ApiConnectionException()).ToArray();
-        Guid? myId = mine.ValueKind == JsonValueKind.Null ? null : ReadUuid(mine);
         var ownerIds = versions.Select(p => p.OwnerPersonId).ToHashSet();
         if (ownerIds.Count != versions.Length || payments.Select(p => p.PaymentMethodId).Distinct().Count() != payments.Length ||
-            payments.Any(p => !ownerIds.Contains(p.OwnerPersonId)) || myId is not null && !ownerIds.Contains(myId.Value)) throw new ApiConnectionException();
+            payments.Any(p => !ownerIds.Contains(p.OwnerPersonId))) throw new ApiConnectionException();
         // API配列順と有効期間外の行・0件人物の版をそのまま保持し、表示時の絞り込みは行わない。
-        return new(payments, versions, myId, currentRole);
+        return new(payments, versions);
     }
     private static PaymentMethodInfo ReadPayment(JsonElement json)
     {

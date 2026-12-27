@@ -15,15 +15,15 @@ public sealed class PeopleClientTests
 {
     private static readonly Guid LedgerId = Guid.NewGuid();
     private static readonly PersonInfo Person = new(Guid.NewGuid(), "本人", new(2026, 4, 1), null, Guid.NewGuid());
-    private static readonly PeopleInfo People = new([Person], Person.PersonId, LedgerRole.Admin, Guid.NewGuid());
+    private static readonly PeopleInfo People = new([Person], Guid.NewGuid());
 
     [Fact]
-    public async Task ListKeepsReceivedOrderWithoutRankingRowsOrMovingActor()
+    public async Task ListKeepsReceivedOrderWithoutRankingRows()
     {
         var a = Person with { PersonId = Guid.Parse("00000000-0000-0000-0000-000000000001"), Name = "A" };
         var b = Person with { PersonId = Guid.Parse("00000000-0000-0000-0000-000000000002"), Name = "B" };
         var c = Person with { PersonId = Guid.Parse("00000000-0000-0000-0000-000000000003"), Name = "C" };
-        var response = People with { People = [c, a, b], MyPersonId = b.PersonId };
+        var response = People with { People = [c, a, b] };
         using var fixture = new Fixture(_ => Json(response));
 
         var result = await fixture.Api.ListPeopleAsync(LedgerId);
@@ -85,7 +85,7 @@ public sealed class PeopleClientTests
             Assert.Null(request.Content);
             Assert.Equal($"?revision={Person.Revision:D}", request.RequestUri!.Query);
             Assert.False(request.Headers.Contains("Idempotency-Key"));
-            return Json(new PeopleInfo([], null, LedgerRole.Admin, Guid.NewGuid()));
+            return Json(new PeopleInfo([], Guid.NewGuid()));
         });
         Assert.Empty((await fixture.Api.DeletePersonAsync(LedgerId, Person)).People);
         Assert.Single(fixture.Paths);
@@ -189,7 +189,6 @@ public sealed class PeopleClientTests
 
     [Theory]
     [InlineData("duplicate")]
-    [InlineData("missingSelf")]
     [InlineData("date")]
     [InlineData("revision")]
     public async Task MalformedSuccessDoesNotBecomeAnEmptyOrUsableList(string kind)
@@ -198,7 +197,7 @@ public sealed class PeopleClientTests
             validTo = (string?)null,
             revision = kind == "revision" ? Guid.Empty : Person.Revision };
         using var fixture = new Fixture(_ => Json(new { people = kind == "duplicate" ? new[] { row, row } : new[] { row },
-            myPersonId = kind == "missingSelf" ? Guid.NewGuid() : Person.PersonId, currentRole = "Admin", orderRevision = Guid.NewGuid() }));
+            orderRevision = Guid.NewGuid() }));
         await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.ListPeopleAsync(LedgerId));
         Assert.NotNull(fixture.Store.Current);
     }
@@ -379,7 +378,7 @@ public sealed class PeopleClientTests
     [InlineData(429, "empty")]
     public async Task BoundaryResponseDoesNotRequireBusinessProblemJson(int status, string variant)
     {
-        var ledger = new LedgerInfo(LedgerId, "家計簿", People.CurrentRole, Guid.NewGuid(), People.MyPersonId);
+        var ledger = new LedgerInfo(LedgerId, "家計簿", LedgerRole.Admin, Guid.NewGuid(), Person.PersonId);
         using var f = new Fixture(request =>
         {
             if (request.RequestUri!.AbsolutePath.EndsWith("/open")) return Json(ledger);
@@ -407,7 +406,7 @@ public sealed class PeopleClientTests
             await Assert.ThrowsAsync<ApiConnectionException>(() => Act(f, "create"));
 
             Assert.Same(cached, f.Api.CachedPeople(LedgerId));
-            Assert.Equal(new PeoplePermissions(People.CurrentRole, People.MyPersonId), f.Api.LedgerPermissions(LedgerId));
+            Assert.Equal(new PeoplePermissions(LedgerRole.Admin, Person.PersonId), f.Api.LedgerPermissions(LedgerId));
             Assert.True(f.Api.Masters.IsCurrent(generation.Ledger));
         }
         else

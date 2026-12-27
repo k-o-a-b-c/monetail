@@ -124,7 +124,8 @@ public sealed partial class PaymentMethodApiTests
         if(mapped) f.App.Database.Execute($"UPDATE ledger_members SET person_id='{DbUuid(myId)}' WHERE ledger_id='{DbUuid(f.Ledger)}'");
         var before=f.Snapshot();
         var result=await f.Call("GET");
-        Assert.Equal(mapped?myId:null,result.GetProperty("myPersonId").GetString());
+        var ledger = await Send(f.Client, "GET", $"/ledgers/{f.Ledger}");
+        Assert.Equal(mapped ? myId : null, ledger.GetProperty("myPersonId").GetString());
         var ownerVersions = result.GetProperty("ownerOrderRevisions").EnumerateArray().ToArray();
         Assert.Equal(new[] { firstId, myId, lastId }, ownerVersions.Select(p => p.GetProperty("ownerPersonId").GetString()));
         Assert.All(ownerVersions, row => Assert.False(row.TryGetProperty("personId", out _)));
@@ -359,7 +360,10 @@ public sealed partial class PaymentMethodApiTests
     public async Task ReadsIncludeAllOwnersEvenWithoutOwnPerson(string role)
     {
         await using var f=await Fixture.Create();await f.Payment();f.Role(role,false);
-        var result=await f.Call("GET");Assert.Equal(role,result.GetProperty("currentRole").GetString());Assert.Equal(JsonValueKind.Null,result.GetProperty("myPersonId").ValueKind);
+        var result = await f.Call("GET");
+        var ledger = await Send(f.Client, "GET", $"/ledgers/{f.Ledger}");
+        Assert.Equal(role, ledger.GetProperty("role").GetString());
+        Assert.Equal(JsonValueKind.Null, ledger.GetProperty("myPersonId").ValueKind);
         Assert.Equal(2,result.GetProperty("ownerOrderRevisions").GetArrayLength());Assert.Single(result.GetProperty("paymentMethods").EnumerateArray());
     }
     [Theory]

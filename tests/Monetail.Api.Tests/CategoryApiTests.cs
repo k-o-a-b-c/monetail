@@ -103,7 +103,7 @@ public sealed partial class CategoryApiTests
             $"UPDATE ledger_categories SET id='00000000-0000-4000-8000-000000000001',display_order=0 WHERE id='{DbUuid(Id(b))}';" +
             $"UPDATE ledger_categories SET id='00000000-0000-4000-8000-000000000002',display_order=7 WHERE id='{DbUuid(Id(c))}'");
         f.Role(role); var before = f.Snapshot(); var result = await f.Call("GET");
-        Assert.Equal(role, result.GetProperty("currentRole").GetString()); Assert.Equal(f.Order(), result.GetProperty("orderRevision").GetString());
+        Assert.Equal(f.Order(), result.GetProperty("orderRevision").GetString());
         Assert.Equal(new[] { "B", "A", "C" }, result.GetProperty("categories").EnumerateArray().Select(row => row.GetProperty("name").GetString()));
         Assert.Equal("2000-01-01",result.GetProperty("categories")[1].GetProperty("validTo").GetString()); Assert.Equal(before, f.Snapshot());
     }

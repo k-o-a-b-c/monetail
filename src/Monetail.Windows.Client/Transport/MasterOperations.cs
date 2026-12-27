@@ -56,18 +56,17 @@ public sealed partial class MonetailApiClient
         Guid ledger, bool includeReceiptMasters, bool refresh, CancellationToken token)
     {
         var generation = Masters.Capture();
-        var confirmed = false;
         var people = refresh
             ? await RefreshAsync((access, ct) => FetchPeopleAsync(access, ledger, ct))
             : await Masters.GetPeopleAsync(ledger,
                 (read, ct) => ReadMasterAsync(read, ledger, (access, ct) => FetchPeopleAsync(access, ledger, ct), ct),
-                token, generation, ConfirmAsync, confirmDenial: true);
+                token, generation, ConfirmAsync);
 
         Task<PaymentMethodsInfo> ReadPaymentsAsync() => refresh
             ? RefreshAsync((access, ct) => FetchPaymentsAsync(access, ledger, ct))
             : Masters.GetPaymentsAsync(ledger,
                 (read, ct) => ReadMasterAsync(read, ledger, (access, ct) => FetchPaymentsAsync(access, ledger, ct), ct),
-                token, generation, ConfirmAsync, confirmDenial: true);
+                token, generation, ConfirmAsync);
 
         PaymentMethodsInfo? payments = refresh ? null : await ReadPaymentsAsync();
         CategoriesInfo? categories = null;
@@ -78,7 +77,7 @@ public sealed partial class MonetailApiClient
                 ? await RefreshAsync((access, ct) => FetchCategoriesAsync(access, ledger, ct))
                 : await Masters.GetCategoriesAsync(ledger,
                     (read, ct) => ReadMasterAsync(read, ledger, (access, ct) => FetchCategoriesAsync(access, ledger, ct), ct),
-                    token, generation, ConfirmAsync, confirmDenial: true);
+                    token, generation, ConfirmAsync);
             taxes = await LoadTaxRatesAsync(generation, token, refresh);
         }
 
@@ -89,29 +88,20 @@ public sealed partial class MonetailApiClient
         Masters.RequirePermissions(generation, ledger, token);
         return current;
 
-        Task<MasterCache.Generation> ConfirmAsync(MasterCache.PermissionConfirmation mismatch)
-        {
-            if (confirmed)
-                throw new ApiConnectionException();
-            confirmed = true;
-            return ConfirmMasterReadAsync(ledger, mismatch, token);
-        }
+        Task<MasterCache.Generation> ConfirmAsync(MasterCache.PermissionConfirmation denial) =>
+            Masters.ConfirmReadAsync(denial, (read, ct) => ReadLedgerPermissionAsync(read, ledger, ct), token);
 
         async Task<T> RefreshAsync<T>(Func<string, CancellationToken, Task<T>> operation) where T : class
         {
             var result = await ReadMasterAsync(Masters.Capture(generation, token), ledger, operation, token);
-            if (result.Confirmation is { } mismatch)
-                await ConfirmAsync(mismatch);
+            if (result.Confirmation is { } confirmation)
+                await ConfirmAsync(confirmation);
             Masters.RequirePermissions(generation, ledger, token);
             if (result.Denial is { } denial)
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(denial.Error);
             return result.Value!;
         }
     }
-
-    private Task<MasterCache.Generation> ConfirmMasterReadAsync(Guid ledger, MasterCache.PermissionConfirmation mismatch,
-        CancellationToken token) =>
-        Masters.ConfirmReadAsync(mismatch, (read, ct) => ReadLedgerPermissionAsync(read, ledger, ct), token);
 
     private async Task<MasterCache.ReadResult<T>> ReadMasterAsync<T>(MasterCache.Generation read, Guid ledger,
         Func<string, CancellationToken, Task<T>> operation, CancellationToken token) where T : class
@@ -123,9 +113,9 @@ public sealed partial class MonetailApiClient
         }
         catch (DefiniteApiResponseException error) when (IsPermissionDenial(error))
         {
-            return new(read, null, Masters.ObserveRead(read, ledger, token, observation: null), (ledger, error));
+            return new(read, null, Masters.ObserveReadDenial(read, ledger, token), (ledger, error));
         }
-        return new(read, result, Masters.ObserveRead(read, ledger, token, Observe(result)));
+        return new(read, result, null);
     }
 
     private static bool IsPermissionDenial(DefiniteApiResponseException error) => (error switch
@@ -137,24 +127,6 @@ public sealed partial class MonetailApiClient
         TransferRequestException transfer => transfer.StatusCode,
         _ => (HttpStatusCode?)null
     }) is HttpStatusCode.Forbidden or HttpStatusCode.NotFound;
-
-    private static (PeoplePermissions Permissions, bool RoleOnly)? Observe(object? result) => result switch
-    {
-        PeopleInfo people => (new(people.CurrentRole, people.MyPersonId), false),
-        PaymentMethodsInfo payments => (new(payments.CurrentRole, payments.MyPersonId), false),
-        CategoriesInfo categories => (new(categories.CurrentRole, null), true),
-        _ => null
-    };
-
-    private async Task VerifyPermissionsAsync(MasterCache.Generation generation, Guid ledger, CancellationToken token,
-        bool write, (PeoplePermissions Permissions, bool RoleOnly)? observation = null)
-    {
-        var mismatched = Masters.InvalidateOnMismatch(generation, ledger, token, observation);
-        if (mismatched)
-            await ConfirmMasterPermissionsAsync(generation, ledger, token, write);
-        if (!write)
-            Masters.RequirePermissions(generation, ledger, token);
-    }
 
     private async Task ConfirmMasterPermissionsAsync(MasterCache.Generation generation, Guid ledger, CancellationToken token, bool write)
     {
@@ -194,16 +166,17 @@ public sealed partial class MonetailApiClient
             if (IsPermissionDenial(error))
             {
                 onPermissionDenial?.Invoke(error);
-                await VerifyPermissionsAsync(generation, ledger, token, write);
+                if (Masters.InvalidatePermissions(generation, ledger, token))
+                    await ConfirmMasterPermissionsAsync(generation, ledger, token, write);
+                if (!write)
+                    Masters.RequirePermissions(generation, ledger, token);
             }
             Masters.Accept(generation, token);
             throw;
         }
 
         Masters.Accept(generation, token);
-        var observedResult = Observe(result);
-        var needsConfirmation = (confirmPermissions || observedResult is not null) &&
-            Masters.InvalidateOnMismatch(generation, ledger, token, confirmPermissions ? null : observedResult);
+        var needsConfirmation = confirmPermissions && Masters.InvalidatePermissions(generation, ledger, token);
         update?.Invoke(generation, ledger, result);
         Masters.Accept(generation, token);
         if (needsConfirmation)

@@ -22,13 +22,13 @@ public sealed class ManagementOrderChangesTests
         var owner = first;
         var people = new PeopleInfo([
             new(first, "人物1", null, null, Guid.NewGuid()),
-            new(second, "人物2", null, null, Guid.NewGuid())], owner, LedgerRole.Admin, Guid.NewGuid());
+            new(second, "人物2", null, null, Guid.NewGuid())], Guid.NewGuid());
         var categories = new CategoriesInfo([
             new(first, "科目1", IncomeExpenseKind.Expense, "Standard", null, null, Guid.NewGuid()),
-            new(second, "科目2", IncomeExpenseKind.Income, "Exempt", null, null, Guid.NewGuid())], Guid.NewGuid(), LedgerRole.Admin);
+            new(second, "科目2", IncomeExpenseKind.Income, "Exempt", null, null, Guid.NewGuid())], Guid.NewGuid());
         var payments = new PaymentMethodsInfo([
             new(first, owner, "現金", null, null, Guid.NewGuid()),
-            new(second, owner, "銀行", null, null, Guid.NewGuid())], [new(owner, Guid.NewGuid())], owner, LedgerRole.Admin);
+            new(second, owner, "銀行", null, null, Guid.NewGuid())], [new(owner, Guid.NewGuid())]);
         using var fixture = new ManagementTestContext(request => request.RequestUri!.AbsolutePath.EndsWith("/people")
             ? Json(people) : request.RequestUri.AbsolutePath.EndsWith("/categories") ? Json(categories) : Json(payments), person: owner);
         using var model = new ManagementViewModel(fixture.Context, () => true, (_, _) => Task.CompletedTask, () => Task.CompletedTask, "本人");

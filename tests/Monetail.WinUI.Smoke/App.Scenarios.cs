@@ -77,7 +77,7 @@ public partial class App
         fixture.LedgerPermissions = ledger => ledger with { MyPersonId = father.PersonId };
         fixture.PeopleHandler = (_, _) => Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
         {
-            Content = System.Net.Http.Json.JsonContent.Create(new PeopleInfo([mother, father, child], father.PersonId, LedgerRole.Admin, Guid.NewGuid()), options: BusinessJson)
+            Content = System.Net.Http.Json.JsonContent.Create(new PeopleInfo([mother, father, child], Guid.NewGuid()), options: BusinessJson)
         });
         var root = await OpenSyntheticWindow(fixture);
         await StartSyntheticAsync();

@@ -20,7 +20,7 @@ public sealed class MasterConflictPermissionTests
     {
         var a = new CategoryInfo(Guid.NewGuid(), "A", IncomeExpenseKind.Expense, "Standard", null, null, Guid.NewGuid());
         var b = a with { CategoryId = Guid.NewGuid(), Name = "B" };
-        var initial = new CategoriesInfo([a, b], Guid.NewGuid(), LedgerRole.Admin);
+        var initial = new CategoriesInfo([a, b], Guid.NewGuid());
         var updated = a with { Name = "取得結果", Revision = Guid.NewGuid() };
         var fresh = initial with { Categories = [updated, b], OrderRevision = Guid.NewGuid() };
         Action? duringRead = null;
@@ -86,7 +86,7 @@ public sealed class MasterConflictPermissionTests
     {
         var person = new PersonInfo(Guid.NewGuid(), "本人", null, null, Guid.NewGuid());
         var updated = person with { Name = "取得結果", Revision = Guid.NewGuid() };
-        var people = new PeopleInfo([person], person.PersonId, LedgerRole.Editor, Guid.NewGuid());
+        var people = new PeopleInfo([person], Guid.NewGuid());
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
             ? Json(people with { People = [updated] }) : RevisionProblem(), "Editor", person.PersonId);
         using var vm = new PeopleManagementViewModel(fixture.Context);
@@ -119,9 +119,9 @@ public sealed class MasterConflictPermissionTests
         var owner = Guid.NewGuid();
         var a = new PaymentMethodInfo(Guid.NewGuid(), owner, "A", null, null, Guid.NewGuid());
         var b = a with { PaymentMethodId = Guid.NewGuid(), Name = "B" };
-        var initial = new PaymentMethodsInfo([a, b], [new(owner, Guid.NewGuid())], owner, LedgerRole.Editor);
+        var initial = new PaymentMethodsInfo([a, b], [new(owner, Guid.NewGuid())]);
         var fresh = initial with { OwnerOrderRevisions = [new(owner, Guid.NewGuid())] };
-        var people = new PeopleInfo([new(owner, "本人", null, null, Guid.NewGuid())], owner, LedgerRole.Editor, Guid.NewGuid());
+        var people = new PeopleInfo([new(owner, "本人", null, null, Guid.NewGuid())], Guid.NewGuid());
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Put
             ? RevisionProblem()
             : request.RequestUri!.AbsolutePath.EndsWith("/people", StringComparison.Ordinal) ? Json(people) : Json(fresh), "Editor", owner);
@@ -148,7 +148,7 @@ public sealed class MasterConflictPermissionTests
     {
         var row = new CategoryInfo(Guid.NewGuid(), "A", IncomeExpenseKind.Expense, "Standard", null, null, Guid.NewGuid());
         var latest = row with { Name = "確認後", Revision = Guid.NewGuid() };
-        var original = new CategoriesInfo([row], Guid.NewGuid(), LedgerRole.Admin);
+        var original = new CategoriesInfo([row], Guid.NewGuid());
         using var fixture = new ManagementTestContext(request => request.Method == HttpMethod.Get
             ? Json(original with { Categories = [latest] }) : RevisionProblem());
         using var vm = new CategoriesManagementViewModel(fixture.Context);
@@ -159,7 +159,7 @@ public sealed class MasterConflictPermissionTests
         Assert.False(await vm.SaveEditorAsync(null, null));
         var context = fixture.Context;
         var cache = context.Api.Masters;
-        cache.InvalidateOnMismatch(cache.Capture(), context.LedgerId, default);
+        cache.InvalidatePermissions(cache.Capture(), context.LedgerId, default);
         context.RefreshPermissions();
         Assert.Null(context.Permissions);
         Assert.True(vm.HasRowConflict);

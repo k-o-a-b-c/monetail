@@ -1,4 +1,3 @@
-using Monetail.Domain.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Http.Json;
@@ -16,7 +15,7 @@ public sealed class PaymentMethodsClientTests
     private static readonly Guid Ledger = Guid.NewGuid(), Owner = Guid.NewGuid(), Other = Guid.NewGuid(), EmptyOwner = Guid.NewGuid();
     private static readonly PaymentMethodInfo Row = new(Guid.NewGuid(), Owner, "現金", new(2026, 1, 1), new(2027, 12, 31), Guid.NewGuid());
     private static readonly PaymentMethodInfo Expired = new(Guid.NewGuid(), Owner, "終了済み", null, new(2000, 1, 1), Guid.NewGuid());
-    private static readonly PaymentMethodsInfo State = new([Expired, Row], [new(Other, Guid.NewGuid()), new(Owner, Guid.NewGuid()), new(EmptyOwner, Guid.NewGuid())], Owner, LedgerRole.Admin);
+    private static readonly PaymentMethodsInfo State = new([Expired, Row], [new(Other, Guid.NewGuid()), new(Owner, Guid.NewGuid()), new(EmptyOwner, Guid.NewGuid())]);
     private static PaymentMethodCreationDraft Draft() => new(Owner, new("  現\u2028金  ", new(2026, 1, 1), null));
 
     [Fact]
@@ -24,7 +23,6 @@ public sealed class PaymentMethodsClientTests
     {
         using var f = new Fixture(_ => Json(State)); var value = await f.Api.ListPaymentMethodsAsync(Ledger);
         Assert.Equal(State.PaymentMethods, value.PaymentMethods); Assert.Equal(State.OwnerOrderRevisions, value.OwnerOrderRevisions);
-        Assert.Equal(Owner, value.MyPersonId); Assert.Equal(LedgerRole.Admin, value.CurrentRole);
         Assert.Single(f.Paths); Assert.Equal((HttpMethod.Get, $"/ledgers/{Ledger:D}/payment-methods"), f.Paths[0]);
     }
 
@@ -138,15 +136,12 @@ public sealed class PaymentMethodsClientTests
     [Theory]
     [InlineData("Admin", false)] [InlineData("Editor", true)] [InlineData("Editor", false)]
     [InlineData("Viewer", true)] [InlineData("Admin", true)]
-    public async Task ListPreservesTheRoleAndMappingReportedByTheServer(string role, bool mapped)
+    public async Task ListNeverUsesLegacyRoleOrMappingToEstablishPermissions(string role, bool mapped)
     {
-        var state = State with { CurrentRole = Enum.Parse<LedgerRole>(role), MyPersonId = mapped ? Owner : null };
-        using var f = new Fixture(_ => Json(state));
-
-        var info = await f.Api.ListPaymentMethodsAsync(Ledger);
-
-        Assert.Equal(role, info.CurrentRole.ToString());
-        Assert.Equal(state.MyPersonId, info.MyPersonId);
+        using var f = new Fixture(_ => Json(new { State.PaymentMethods, State.OwnerOrderRevisions, currentRole = role, myPersonId = mapped ? Owner : (Guid?)null }));
+        await f.Api.ListPaymentMethodsAsync(Ledger);
+        Assert.Null(f.Api.LedgerPermissions(Ledger));
+        Assert.Single(f.Paths);
     }
 
     [Theory]
@@ -211,7 +206,7 @@ public sealed class PaymentMethodsClientTests
     [Theory]
     [InlineData("duplicatePayment")] [InlineData("duplicateOwner")] [InlineData("missingOwner")]
     [InlineData("oldOwnerKey")]
-    [InlineData("unknownSelf")] [InlineData("role")] [InlineData("date")] [InlineData("period")]
+    [InlineData("date")] [InlineData("period")]
     [InlineData("revision")] [InlineData("ownerShape")]
     [InlineData("missingPeriod")] [InlineData("emptyName")]
     public async Task MalformedListsNeverBecomeUsableOrEmptyState(string kind)
@@ -227,8 +222,6 @@ public sealed class PaymentMethodsClientTests
                 owners[0]!["personId"] = owners[0]!["ownerPersonId"]!.DeepClone();
                 owners[0]!.AsObject().Remove("ownerPersonId");
                 break;
-            case "unknownSelf": payload["myPersonId"] = Guid.NewGuid().ToString(); break;
-            case "role": payload["currentRole"] = "Owner"; break;
             case "date": rows[0]!["validFrom"] = "2026-02-30"; break;
             case "period": rows[0]!["validFrom"] = "2026-01-01"; break;
             case "revision": owners[0]!["orderRevision"] = Guid.Empty.ToString(); break;
@@ -272,7 +265,7 @@ public sealed class PaymentMethodsClientTests
     public async Task CreationAdoptsCurrentPaymentListIgnoringObsoleteTopLevelId()
     {
         var renamed = Row with { Name = "改名後" };
-        using var f = new Fixture(_ => Json(new { paymentMethods = new[] { renamed, Expired }, State.OwnerOrderRevisions, State.CurrentRole, State.MyPersonId, paymentMethodId = false }, HttpStatusCode.Created));
+        using var f = new Fixture(_ => Json(new { paymentMethods = new[] { renamed, Expired }, State.OwnerOrderRevisions, paymentMethodId = false }, HttpStatusCode.Created));
         var result = await f.Api.CreatePaymentMethodAsync(Ledger, Draft());
         Assert.Equal(new[] { renamed, Expired }, result.PaymentMethods);
         Assert.Equal(State.OwnerOrderRevisions, result.OwnerOrderRevisions);

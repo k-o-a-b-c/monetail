@@ -353,7 +353,9 @@ public sealed class LedgerManagementTests
         using var member = await LoginAsync(app, account);
         var people = await Call(member, "GET", $"/ledgers/{id}/people");
         Assert.Equal(2, people.GetProperty("people").GetArrayLength());
-        Assert.Equal(me.GetProperty("personId").GetString(), people.GetProperty("myPersonId").GetString());
+        var ledger = await Call(member, "GET", $"/ledgers/{id}");
+        Assert.Equal(role, ledger.GetProperty("role").GetString());
+        Assert.Equal(me.GetProperty("personId").GetString(), ledger.GetProperty("myPersonId").GetString());
         var ownPath = $"/ledgers/{id}/people/{me.GetProperty("personId").GetString()}";
         var renamed = await Call(member, "PATCH", ownPath, new { revision = Revision(me), name = "本人の新しい名前" });
         var latest = renamed.GetProperty("people").EnumerateArray().Single(row => row.GetProperty("personId").GetString() == me.GetProperty("personId").GetString());

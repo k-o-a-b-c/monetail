@@ -1,5 +1,4 @@
 using Monetail.Domain.Masters;
-using Monetail.Domain.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Http.Json;
@@ -17,14 +16,14 @@ public sealed class CategoriesClientTests
     private static readonly Guid Ledger = Guid.NewGuid();
     private static readonly CategoryInfo Row = new(Guid.NewGuid(), "食費", IncomeExpenseKind.Expense, "ReducedFood", new(2026,4,1), new(2026,9,30), Guid.NewGuid());
     private static readonly CategoryInfo Expired = new(Guid.NewGuid(), "給与", IncomeExpenseKind.Income, "Exempt", null, new(2000,1,1), Guid.NewGuid());
-    private static readonly CategoriesInfo State = new([Expired, Row], Guid.NewGuid(), LedgerRole.Admin);
+    private static readonly CategoriesInfo State = new([Expired, Row], Guid.NewGuid());
     private static CategoryCreationDraft Draft() => new(new("　食費　", IncomeExpenseKind.Expense, "ReducedFood", new(2026,4,1), new(2026,9,30)));
 
     [Fact]
     public async Task ListKeepsApiOrderAndExpiredRowsWithoutExtraGet()
     {
         using var f = new Fixture(_ => Json(State)); var state = await f.Api.ListCategoriesAsync(Ledger);
-        Assert.Equal(State.Categories, state.Categories); Assert.Equal(State.OrderRevision, state.OrderRevision); Assert.Equal(LedgerRole.Admin, state.CurrentRole);
+        Assert.Equal(State.Categories, state.Categories); Assert.Equal(State.OrderRevision, state.OrderRevision);
         Assert.Single(f.Paths); Assert.Equal((HttpMethod.Get, $"/ledgers/{Ledger:D}/categories"), f.Paths[0]);
     }
 
@@ -145,10 +144,12 @@ public sealed class CategoriesClientTests
 
     [Theory]
     [InlineData("Admin")] [InlineData("Editor")] [InlineData("Viewer")]
-    public async Task ListPreservesTheRoleReportedByTheServer(string role)
+    public async Task ListNeverUsesLegacyRoleToEstablishPermissions(string role)
     {
-        using var f = new Fixture(_ => Json(State with { CurrentRole = Enum.Parse<LedgerRole>(role) }));
-        Assert.Equal(role, (await f.Api.ListCategoriesAsync(Ledger)).CurrentRole.ToString());
+        using var f = new Fixture(_ => Json(new { State.Categories, State.OrderRevision, currentRole = role }));
+        await f.Api.ListCategoriesAsync(Ledger);
+        Assert.Null(f.Api.LedgerPermissions(Ledger));
+        Assert.Single(f.Paths);
     }
 
     [Theory]
@@ -252,7 +253,7 @@ public sealed class CategoriesClientTests
 
     [Theory]
     [InlineData("missingRows")] [InlineData("nullRows")] [InlineData("rowsObject")] [InlineData("duplicateId")] [InlineData("nullRow")]
-    [InlineData("id")] [InlineData("rowRevision")] [InlineData("orderRevision")] [InlineData("missingRevision")] [InlineData("role")] [InlineData("missingRole")]
+    [InlineData("id")] [InlineData("rowRevision")] [InlineData("orderRevision")] [InlineData("missingRevision")]
     [InlineData("name")] [InlineData("longName")] [InlineData("income")] [InlineData("missingIncome")] [InlineData("tax")] [InlineData("missingTax")]
     [InlineData("numericIncome")] [InlineData("spacedIncome")] [InlineData("multipleIncome")] [InlineData("nullIncome")]
     [InlineData("date")] [InlineData("reversed")] [InlineData("missingDate")]
@@ -271,8 +272,6 @@ public sealed class CategoriesClientTests
             case "rowRevision": rows[0]!["revision"] = Guid.Empty.ToString(); break;
             case "orderRevision": payload["orderRevision"] = Guid.Empty.ToString(); break;
             case "missingRevision": payload.AsObject().Remove("orderRevision"); break;
-            case "role": payload["currentRole"] = "Owner"; break;
-            case "missingRole": payload.AsObject().Remove("currentRole"); break;
             case "name": rows[0]!["name"] = " "; break;
             case "longName": rows[0]!["name"] = new string('あ', 101); break;
             case "income": rows[0]!["incomeExpense"] = "income"; break;
@@ -321,7 +320,7 @@ public sealed class CategoriesClientTests
     public async Task CreationAdoptsCurrentCategoryListIgnoringObsoleteTopLevelId()
     {
         var renamed = Row with { Name = "改名後" };
-        using var f = new Fixture(_ => Json(new { categories = new[] { renamed, Expired }, State.CurrentRole, State.OrderRevision, categoryId = false }));
+        using var f = new Fixture(_ => Json(new { categories = new[] { renamed, Expired }, State.OrderRevision, categoryId = false }));
         var result = await f.Api.CreateCategoryAsync(Ledger, Draft());
         Assert.Equal(new[] { renamed, Expired }, result.Categories);
         Assert.Equal(State.OrderRevision, result.OrderRevision);
@@ -460,7 +459,7 @@ public sealed class CategoriesClientTests
         {
             var path = request.RequestUri!.AbsolutePath;
             if (path.EndsWith("/people", StringComparison.Ordinal))
-                return Task.FromResult(Json(new PeopleInfo([], null, LedgerRole.Admin, Guid.NewGuid())));
+                return Task.FromResult(Json(new PeopleInfo([], Guid.NewGuid())));
             if (path.EndsWith("/categories", StringComparison.Ordinal))
             {
                 categoriesStarted.SetResult();
@@ -484,7 +483,7 @@ public sealed class CategoriesClientTests
         }
         finally
         {
-            payments.SetResult(Json(new PaymentMethodsInfo([], [], null, LedgerRole.Admin)));
+            payments.SetResult(Json(new PaymentMethodsInfo([], [])));
         }
 
         await recovery;
