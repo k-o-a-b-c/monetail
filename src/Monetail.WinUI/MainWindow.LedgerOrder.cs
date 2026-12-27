@@ -10,7 +10,7 @@ namespace Monetail.WinUI;
 public sealed partial class MainWindow
 {
     private LedgerChoiceView? OrderChoices => WorkspaceHost.Content as LedgerChoiceView ?? ManagementPage?.LedgerChoices;
-    private (Guid AccountId, string Origin)? listRecoveryOwner;
+    private (Guid AccountId, string Origin, string? Notice)? listRecoveryOwner;
     private bool creationFromManagement;
     private bool NeedsOrderLeaveConfirmation => OrderChoices?.Order is { HasOrderChanges: true } or { IsResultUnknown: true } or { IsSaving: true };
 
@@ -203,6 +203,8 @@ public sealed partial class MainWindow
             }
             else
                 RevealMembershipWorkspace();
+            if (owner.Notice is { } notice)
+                ShowError(notice);
         }
         catch (Exception error) when (error is AuthenticationRejectedException or AuthenticationContextChangedException)
         {

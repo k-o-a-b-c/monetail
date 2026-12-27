@@ -21,9 +21,10 @@ public partial class App
 
     private async Task CheckLedgerDeleteAsync()
     {
-        foreach (var mode in new[] { "conflict", "current", "other", "unknown", "unknown-list-failed", "permission", "removed", "401" })
+        foreach (var mode in new[] { "conflict", "current", "other", "unknown", "unknown-list-failed", "permission", "removed", "401",
+            "unknown-401", "unknown-401-account", "unknown-401-endpoint" })
         {
-            var managed = mode is "current" or "other" or "401";
+            var managed = mode is "current" or "other" or "401" or "unknown-401";
             using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = managed, ChoiceCount = 2 };
             if (managed)
                 fixture.AllowOtherRename();
@@ -138,8 +139,53 @@ public partial class App
                 await fixture.CallbackTask!;
                 Check(ReferenceEquals(page, Find<ManagementPage>(root, "ManagementPage").LedgerChoices) &&
                     page.SelectedId is null && TransferRuntime("deleteDialog") is null && Equals(opened, TransferRuntime("currentLedger")) &&
+                    !(Find<InfoBar>(root, "ErrorNotice") is { IsOpen: true } open && open.Message.Contains("削除結果を確認できませんでした")) &&
                     fixture.Requests.Skip(before).Where(path => path.StartsWith("/ledgers")).SequenceEqual(new[] { "/ledgers" }),
                     "削除401からは未選択の管理一覧のみ復元し、確認再表示・DELETE・開くPOSTをしない");
+                continue;
+            }
+            if (mode.StartsWith("unknown-401"))
+            {
+                fixture.LoseDeleteReply = fixture.RejectMembershipAfterRemoval = true;
+                await InvokeAsync(() => LedgerSwitchFooter(dialog, true));
+                await Wait(() => Visible(root, "LoginPage") && Find<Button>(root, "LoginButton").IsEnabled);
+                Check(fixture.Requests.Skip(before).Where(path => path.StartsWith("/ledgers")).SequenceEqual(new[] { targetPath, "/ledgers" }),
+                    "削除の応答喪失後に所属一覧の401でログインへ進む");
+                fixture.RejectMembershipAfterRemoval = fixture.RejectAuthentication = false;
+                before = fixture.Requests.Count;
+                if (mode == "unknown-401-endpoint")
+                {
+                    fixture.Settings.Save(Monetail.Windows.Authentication.ApiEndpoint.Parse("https://other.example.test/"));
+                    fixture.Tokens.Current = new("synthetic-access", "synthetic-refresh", DateTimeOffset.UtcNow.AddMinutes(10));
+                    await StartSyntheticAsync(reloadSettings: true);
+                }
+                else
+                {
+                    if (mode == "unknown-401-account")
+                        fixture.AccountId = Guid.NewGuid();
+                    else
+                        fixture.FailLedgerRead = true;
+                    fixture.CompleteLogin = true;
+                    await InvokeAsync(() => Find<Button>(root, "LoginButton"));
+                    if (fixture.FailLedgerRead)
+                    {
+                        await Wait(() => Visible(root, "FailurePage") && Equals(TransferRuntime("busy"), false));
+                        fixture.FailLedgerRead = false;
+                        await InvokeAsync(() => Find<Button>(root, "RetryButton"));
+                    }
+                    await Wait(() => Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
+                    await fixture.CallbackTask!;
+                }
+                var listAfterLogin = Find<LedgerChoiceView>(root, "LedgerChoicePage");
+                var notice = Find<InfoBar>(root, "ErrorNotice");
+                var sameOwner = mode == "unknown-401";
+                Check((notice.IsOpen && notice.Message == "削除結果を確認できませんでした。") == sameOwner &&
+                    listAfterLogin.SelectedId is null && listAfterLogin.Ledgers.Count == 1 && listAfterLogin.Ledgers.All(row => row.LedgerId != target.LedgerId) &&
+                    TransferRuntime("deleteDialog") is null && fixture.DeleteRevisions.SequenceEqual(new[] { target.Revision }) &&
+                    fixture.Requests.Skip(before).Where(path => path.StartsWith("/ledgers")).SequenceEqual(
+                        sameOwner ? new[] { "/ledgers", "/ledgers" } : new[] { "/ledgers/open-last", "/ledgers" }),
+                    sameOwner ? "同一本人・接続先なら所属再取得の再試行後も未選択一覧で削除結果不明を通知し、再削除しない" :
+                        "別本人・別接続先の通常起動に旧削除の通知・確認・再送を引き継がない");
                 continue;
             }
             fixture.LoseDeleteReply = mode.StartsWith("unknown");

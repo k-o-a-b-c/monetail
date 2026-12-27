@@ -131,6 +131,14 @@ public sealed partial class MainWindow
                 AcceptLedgerList(api, latest);
                 ShowError(unknown);
             }
+            catch (Exception error) when (error is AuthenticationRejectedException or AuthenticationContextChangedException)
+            {
+                if (!Current())
+                    return;
+                if (account is { } owner && connection.Endpoint is { } origin)
+                    listRecoveryOwner = (owner.AuthUserId, origin.Value, unknown);
+                throw;
+            }
             catch (Exception error) when (error is LedgerRequestException or ApiConnectionException or OperationCanceledException)
             {
                 if (!Current())

@@ -174,7 +174,7 @@ public sealed partial class MainWindow
         if (CreationView is not null && account is { } creator && connection.Endpoint is { } endpoint)
             creationOwner = (creator.AuthUserId, endpoint.Value);
         if ((OrderChoices?.Order is not null || deleteDialog is not null) && account is { } owner && connection.Endpoint is { } origin)
-            listRecoveryOwner ??= (owner.AuthUserId, origin.Value);
+            listRecoveryOwner ??= (owner.AuthUserId, origin.Value, null);
         if (ledgerRename is not null && account is { } editor && connection.Endpoint is { } address)
         {
             renameOwner ??= (editor.AuthUserId, address.Value);
