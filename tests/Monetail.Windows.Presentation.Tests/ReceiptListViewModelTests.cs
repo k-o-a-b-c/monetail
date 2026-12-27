@@ -1,4 +1,5 @@
 using System.Net;
+using Monetail.Windows.Authentication;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Receipts;
 using Monetail.Windows.Client.Transport;
@@ -39,6 +40,31 @@ public sealed class ReceiptListViewModelTests
         await state.ObserveViewportAsync(399, true, true);
         Assert.Equal(500, state.Rows.Count);
         Assert.Equal(selected, state.SelectedReceiptId);
+    }
+
+    [Theory]
+    [InlineData(ResponseSizeFailure.None, "レシートを取得できませんでした")]
+    [InlineData(ResponseSizeFailure.SearchResult, "取得データ量が上限を超えています。検索条件を絞り込んでください。")]
+    public async Task OnlyAnOversizedSearchResultSuggestsNarrowingTheSearch(ResponseSizeFailure sizeFailure, string expected)
+    {
+        var queries = new List<ReceiptListQuery>();
+        using var state = Create((query, _) =>
+        {
+            queries.Add(query);
+            if (query.Q is null)
+                throw new ApiConnectionException { SizeFailure = sizeFailure };
+            return Task.FromResult(new ReceiptListInfo(Rows(0, 1), null));
+        });
+
+        await state.StartAsync(new("2026-11"));
+        Assert.True(state.IsInitialFailure);
+        Assert.False(state.IsEmpty);
+        Assert.Equal(expected, state.ErrorText);
+        Assert.Single(queries);
+        await state.StartAsync(new("2026-11", q: "店舗1"));
+        Assert.False(state.IsInitialFailure);
+        Assert.Single(state.Rows);
+        Assert.Equal(2, queries.Count);
     }
 
     [Fact]

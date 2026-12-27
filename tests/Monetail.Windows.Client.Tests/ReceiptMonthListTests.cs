@@ -50,12 +50,12 @@ public sealed partial class ReceiptsClientTests
 
     [Theory]
     [InlineData("exact")] [InlineData("declared-over")] [InlineData("chunked-over")]
-    [InlineData("expanded-over")] [InlineData("interrupted")] [InlineData("length-mismatch")]
+    [InlineData("expanded-over")] [InlineData("interrupted")] [InlineData("length-mismatch")] [InlineData("broken-zstd")]
     public async Task MonthChecksTheWholeResponseBeforeReturningRows(string mode)
     {
         const int limit = 16 * 1024 * 1024;
         var json = JsonSerializer.SerializeToUtf8Bytes(Page(), BusinessResponseJson.Options);
-        var bytes = new byte[mode switch { "exact" => limit, "interrupted" or "length-mismatch" => 1024, _ => limit + 1 }];
+        var bytes = new byte[mode switch { "exact" => limit, "interrupted" or "length-mismatch" or "broken-zstd" => 1024, _ => limit + 1 }];
         Array.Fill(bytes, (byte)' ');
         json.CopyTo(bytes, 0);
         using var f = new Fixture(request =>
@@ -72,6 +72,7 @@ public sealed partial class ReceiptsClientTests
                 content = new StreamContent(new ChunkStream(bytes, mode == "interrupted" ? 257 : int.MaxValue));
             else
                 content = new ByteArrayContent(bytes);
+            if (mode == "broken-zstd") content.Headers.ContentEncoding.Add("zstd");
             if (mode == "length-mismatch") content.Headers.ContentLength = bytes.Length + 1;
             return new(HttpStatusCode.OK) { Content = content };
         });
@@ -79,7 +80,11 @@ public sealed partial class ReceiptsClientTests
         if (mode == "exact")
             Assert.Equal(Receipt, Assert.Single((await f.Api.ListReceiptsAsync(Ledger, new("2026-11"))).Receipts).ReceiptId);
         else
-            await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ListReceiptsAsync(Ledger, new("2026-11")));
+        {
+            var error = await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ListReceiptsAsync(Ledger, new("2026-11")));
+            var expected = mode is "declared-over" or "chunked-over" or "expanded-over" ? ResponseSizeFailure.SearchResult : ResponseSizeFailure.None;
+            Assert.Equal(expected, error.SizeFailure);
+        }
         Assert.Single(f.Requests);
     }
 

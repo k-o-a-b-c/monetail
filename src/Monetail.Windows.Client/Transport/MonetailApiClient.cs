@@ -157,14 +157,18 @@ public sealed partial class MonetailApiClient : IDisposable
 
     private static async Task<byte[]> ReadBoundedAsync(HttpContent content, CancellationToken cancellationToken)
     {
-        if (content.Headers.ContentLength > MaximumResponseBytes) throw new ApiConnectionException();
+        if (content.Headers.ContentLength > MaximumResponseBytes)
+            throw new ApiConnectionException { SizeFailure = ResponseSizeFailure.FixedResponse };
         await using var source = await content.ReadAsStreamAsync(cancellationToken);
         using var destination = new MemoryStream();
         await CopyBoundedAsync(source, destination, MaximumResponseBytes, cancellationToken);
         return destination.ToArray();
     }
 
-    private static async Task<byte[]> ReadBusinessResponseAsync(HttpContent content, CancellationToken token)
+    private static Task<byte[]> ReadBusinessResponseAsync(HttpContent content, CancellationToken token) =>
+        ReadBusinessResponseAsync(content, token, ResponseSizeFailure.FixedResponse);
+
+    private static async Task<byte[]> ReadBusinessResponseAsync(HttpContent content, CancellationToken token, ResponseSizeFailure sizeFailure)
     {
         var codings = content.Headers.ContentEncoding;
         var coding = codings.Count == 1 ? codings.Single() : null;
@@ -174,10 +178,10 @@ public sealed partial class MonetailApiClient : IDisposable
 
         var length = content.Headers.ContentLength;
         if (length > MaximumBusinessResponseBytes)
-            throw new ApiConnectionException();
+            throw new ApiConnectionException { SizeFailure = sizeFailure };
         await using var source = await content.ReadAsStreamAsync(token);
         using var received = new MemoryStream();
-        await CopyBoundedAsync(source, received, MaximumBusinessResponseBytes, token);
+        await CopyBoundedAsync(source, received, MaximumBusinessResponseBytes, token, sizeFailure);
         if (length is not null && received.Length != length.Value)
             throw new ApiConnectionException();
         if (!compressed)
@@ -190,7 +194,7 @@ public sealed partial class MonetailApiClient : IDisposable
         await using var decoder = new ZstandardStream(received, new ZstandardDecompressionOptions { MaxWindowLog2 = 23 }, leaveOpen: true);
         try
         {
-            await CopyBoundedAsync(decoder, decoded, MaximumBusinessResponseBytes, token);
+            await CopyBoundedAsync(decoder, decoded, MaximumBusinessResponseBytes, token, sizeFailure);
             // Seek可能な入力では標準展開がフレーム終端へ戻すため、余分なバイトを検出できる。
             if (received.Position != received.Length)
                 throw new ApiConnectionException();
@@ -202,7 +206,8 @@ public sealed partial class MonetailApiClient : IDisposable
         }
     }
 
-    private static async Task CopyBoundedAsync(Stream source, MemoryStream destination, int limit, CancellationToken token)
+    private static async Task CopyBoundedAsync(Stream source, MemoryStream destination, int limit, CancellationToken token,
+        ResponseSizeFailure sizeFailure = ResponseSizeFailure.FixedResponse)
     {
         var buffer = new byte[4096];
         while (true)
@@ -213,7 +218,7 @@ public sealed partial class MonetailApiClient : IDisposable
             if (count == 0)
                 return;
             if (count > remaining)
-                throw new ApiConnectionException();
+                throw new ApiConnectionException { SizeFailure = sizeFailure };
             destination.Write(buffer, 0, count);
         }
     }

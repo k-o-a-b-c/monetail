@@ -29,7 +29,7 @@ public sealed partial class MonetailApiClient
         Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
         {
             var bytes = await SendResponseAsync(HttpMethod.Get, $"{ReceiptPath(ledgerId)}/receipts?{query.Query}", access, cancellation,
-                ReadBusinessResponseAsync, recordBoundaryFailure: ReadReceiptFailure, successStatus: HttpStatusCode.OK,
+                (content, ct) => ReadBusinessResponseAsync(content, ct, ResponseSizeFailure.SearchResult), recordBoundaryFailure: ReadReceiptFailure, successStatus: HttpStatusCode.OK,
                 requestFailure: (status, code, field) => new ReceiptRequestException(status, code, field),
                 cursorSent: query.Cursor is not null, acceptsZstd: true);
             var page = ReceiptJson.Read<ReceiptPagePayload>(bytes);
