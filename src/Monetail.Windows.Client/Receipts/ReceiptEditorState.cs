@@ -49,6 +49,7 @@ public sealed class ReceiptEditorState
         Action<ReceiptDetailSnapshot>? validateDetail = null, Action<ReceiptSnapshot>? validateSnapshot = null) => new(initial, null, defaults, validateDetail, validateSnapshot);
     public static ReceiptEditorState Edit(ReceiptInfo receipt, Func<Guid, DateTime?, ReceiptCategoryDefaults> defaults,
         Action<ReceiptDetailSnapshot>? validateDetail = null, Action<ReceiptSnapshot>? validateSnapshot = null) => new(new ReceiptHeaderDraft {
+        IsProvisional = receipt.IsProvisional,
             TransactionAt = receipt.TransactionAt, ShopName = receipt.ShopName, ShopLocation = receipt.ShopLocation, PaymentMethodId = receipt.PaymentMethodId,
             TaxInclusionMode = receipt.TaxInclusionMode, TaxRoundingMode = receipt.TaxRoundingMode, RecurrenceInterval = receipt.RecurrenceInterval, RecurrenceUnit = receipt.RecurrenceUnit, Memo = receipt.Memo
         }, receipt, defaults, validateDetail, validateSnapshot);
@@ -181,7 +182,7 @@ public sealed class ReceiptEditorState
         var keepIds = kind == ReceiptSaveKind.Update;
         var snapshot = new ReceiptSnapshot(Required(Header.TransactionAt, "transactionAt"), Header.ShopName, Header.ShopLocation, Required(Header.PaymentMethodId, "paymentMethodId"),
             Required(Header.TaxInclusionMode, "taxInclusionMode"), Header.TaxRoundingMode ?? (TaxRoundingMode)(-1), Header.RecurrenceInterval, Header.RecurrenceUnit, ReceiptMemoValue.Normalize(Header.Memo),
-            groups.Select((g, i) => CaptureGroup(g, i, keepIds)).ToArray());
+            groups.Select((g, i) => CaptureGroup(g, i, keepIds)).ToArray(), Header.IsProvisional);
         ReceiptWriteRequest.ValidateSnapshot(snapshot); validateSnapshot?.Invoke(snapshot);
         return new(kind, keepIds ? ReceiptId : null, keepIds ? Revision : null, snapshot);
     }

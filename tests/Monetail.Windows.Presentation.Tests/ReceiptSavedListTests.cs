@@ -146,7 +146,7 @@ public sealed class ReceiptSavedListTests
         home.MonthText = "9999-01";
 
         await home.ShowSavedReceiptAsync(saved.ReceiptId, new(saved.TransactionAt, saved.ShopName, saved.ShopLocation, saved.PaymentMethodId,
-            TaxInclusionMode.Inclusive, TaxRoundingMode.Floor, null, null, null, []), methods);
+            TaxInclusionMode.Inclusive, TaxRoundingMode.Floor, null, null, null, [], false), methods);
 
         var receipt = Assert.Single(reads);
         Assert.Equal("2026-11", receipt.Month);

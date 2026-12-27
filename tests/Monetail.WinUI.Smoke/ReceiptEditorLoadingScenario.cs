@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Controls;
 using Monetail.WinUI.Input;
 using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Client.Receipts;
+using Monetail.Windows.Presentation.Receipts;
 
 namespace Monetail.WinUI.Smoke;
 
@@ -18,9 +19,9 @@ public partial class App
         var categories = new CategoryServer(); fixture.CategoriesHandler = categories.HandleAsync;
         var payments = new PaymentServer(); fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(payments.People())); fixture.UsePaymentPermissions(payments); fixture.PaymentsHandler = payments.HandleAsync;
         var date = DateTime.SpecifyKind(DateTime.Today.AddDays(-1).AddHours(13).AddMinutes(24).AddSeconds(35), DateTimeKind.Unspecified);
-        var summaries = Enumerable.Range(1, 100).Select(i => new ReceiptSummaryInfo(Guid.Parse(i.ToString("x32")), date, "保存店" + i, null, payments.ExpiredId, i, null)).ToArray();
+        var summaries = Enumerable.Range(1, 100).Select(i => new ReceiptSummaryInfo(Guid.Parse(i.ToString("x32")), date, "保存店" + i, null, payments.ExpiredId, i, null, i == 80)).ToArray();
         var noRecurrence = false;
-        ReceiptInfo Detail(Guid id) => new(id, date, "保存店", "保存所在地", payments.ExpiredId, TaxInclusionMode.Exclusive, TaxRoundingMode.Floor, noRecurrence ? null : 2, noRecurrence ? null : RecurrenceUnit.Month, null, Guid.NewGuid(), [
+        ReceiptInfo Detail(Guid id) => new(id, date, "保存店", "保存所在地", payments.ExpiredId, true, TaxInclusionMode.Exclusive, TaxRoundingMode.Floor, noRecurrence ? null : 2, noRecurrence ? null : RecurrenceUnit.Month, null, Guid.NewGuid(), [
             new(Guid.NewGuid(), categories.Rows[1].CategoryId, null, [new(Guid.NewGuid(), 0, "保存明細", 100, 1, 0, 0, null, ExpenseType.Excluded, noRecurrence ? OccurrenceType.Irregular : OccurrenceType.Regular, null, [])]),
             new(Guid.NewGuid(), categories.Rows[0].CategoryId, "保存科目メモ", [new(Guid.NewGuid(), 0, "別明細", -20, 2, 0, 0, 0, ExpenseType.Variable, OccurrenceType.Irregular, null, [])])]);
         var reads = new List<Guid>(); var listReads = 0; var fail = false;
@@ -36,7 +37,7 @@ public partial class App
             // 実APIと同じくDecimalは文字列、日時はオフセットなし、NULLは省略しない。
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new {
                 info.ReceiptId, transactionAt = info.TransactionAt.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture),
-                info.ShopName, info.ShopLocation, info.PaymentMethodId, TaxInclusionMode = (int)info.TaxInclusionMode,
+                info.ShopName, info.ShopLocation, info.PaymentMethodId, info.IsProvisional, TaxInclusionMode = (int)info.TaxInclusionMode,
                 TaxRoundingMode = info.TaxRoundingMode == TaxRoundingMode.Floor ? "floor" : "half_up",
                 info.RecurrenceInterval, RecurrenceUnit = info.RecurrenceUnit?.ToString(), info.Memo, info.Revision,
                 groups = info.Groups.Select(g => new { g.GroupId, g.CategoryId, g.Memo, details = g.Details.Select(d => new {
@@ -51,6 +52,8 @@ public partial class App
         await Wait(() => list.Items.Count == 100);
         await Wait(() => list.ActualHeight > 0 && All(list).OfType<ScrollViewer>().Any(s => s.ScrollableHeight > 0));
         var scroll = All(list).OfType<ScrollViewer>().First(); var selected = list.Items[79]; list.SelectedItem = selected;
+        Check(selected is ReceiptListItem { DisplayShopName: "［仮登録］保存店80", ShopName: "保存店80" },
+            "仮登録の店名接頭辞は一覧表示だけに付く");
         Check(reads.Count == 0, "一覧の単一選択では詳細GETを行わない");
         list.ScrollIntoView(selected, ScrollIntoViewAlignment.Leading); await Wait(() => scroll.VerticalOffset > 0); await Settle(); var offset = scroll.VerticalOffset;
         Check(offset > 0, "編集前に標準ListViewの非先頭スクロール位置が確定していることを確認");
@@ -74,6 +77,15 @@ public partial class App
         ReceiptView.ActivateReceiptCategory(originalGroup.Key);
         Check(!editor.NeedsLeaveConfirmation && originalGroup.Details[0].Key == originalDetail.Key && originalGroup.Details[0].DetailId == originalDetail.DetailId &&
             originalDetail.Values.Tax.IsSelected && originalDetail.Values.Tax.Rate is null, "科目選択でも保存済み明細ID・実税率とNULLメモを変更しない");
+        var provisional = Find<CheckBox>(root, "ReceiptProvisional");
+        Check(provisional.IsChecked == true && editor.Header.IsProvisional && !editor.NeedsLeaveConfirmation,
+            "保存済み仮登録を表示し、初期表示で未保存変更にしない");
+        provisional.IsChecked = false;
+        await Wait(() => !editor.Header.IsProvisional);
+        Check(editor.NeedsLeaveConfirmation, "チェック解除を未保存変更として扱う");
+        provisional.IsChecked = true;
+        await Wait(() => editor.Header.IsProvisional);
+        Check(!editor.NeedsLeaveConfirmation, "チェックを元に戻すと未保存変更が解消される");
         Find<TextBox>(root, "ReceiptMemo").Text = "一時編集"; await Wait(() => editor.Header.Memo == "一時編集");
         Find<TextBox>(root, "ReceiptMemo").Text = ""; await Wait(() => editor.Header.Memo is null);
         Find<TextBox>(root, "ReceiptCategoryMemo").Text = "一時科目メモ"; await Wait(() => originalGroup.Memo == "一時科目メモ");

@@ -15,11 +15,11 @@ public sealed partial class ReceiptsClientTests
 {
     private static readonly Guid Ledger = Guid.NewGuid(), Receipt = Guid.NewGuid(), Payment = Guid.NewGuid(), Owner = Guid.NewGuid();
     private static readonly DateTime At = new(2026, 11, 10, 23, 59, 59, DateTimeKind.Unspecified);
-    private static ReceiptSummaryInfo Summary(Guid? id = null) => new(id ?? Receipt, At, "店舗", null, Payment, -123, null);
+    private static ReceiptSummaryInfo Summary(Guid? id = null) => new(id ?? Receipt, At, "店舗", null, Payment, -123, null, false);
     private static object Page(ReceiptSummaryInfo[]? rows = null, string? cursor = null) => new { receipts = rows ?? [Summary()], nextCursor = cursor };
     private static object Detail() => new
     {
-        receiptId = Receipt, transactionAt = "2026-11-10T23:59:59", shopName = "店舗", shopLocation = (string?)null, paymentMethodId = Payment,
+        receiptId = Receipt, transactionAt = "2026-11-10T23:59:59", shopName = "店舗", isProvisional = false, shopLocation = (string?)null, paymentMethodId = Payment,
         taxInclusionMode = 1, taxRoundingMode = "half_up", recurrenceInterval = (int?)null, recurrenceUnit = (string?)null, memo = (string?)null, revision = Guid.NewGuid(),
         groups = new[] { new { groupId = Guid.NewGuid(), categoryId = Guid.NewGuid(), memo = (string?)null, details = new[] {
             new { detailId = Guid.NewGuid(), displayOrder = 7, name = "非課税", unitPrice = -100, quantity = 2, discountAmount = -3, discountRate = "12.50", taxRate = (string?)null,

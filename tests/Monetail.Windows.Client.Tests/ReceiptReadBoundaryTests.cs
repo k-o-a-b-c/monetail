@@ -11,6 +11,24 @@ namespace Monetail.Windows.Client.Tests;
 
 public sealed partial class ReceiptsClientTests
 {
+    [Theory]
+    [InlineData("list", null)] [InlineData("list", "null")] [InlineData("list", "\"false\"")] [InlineData("list", "0")]
+    [InlineData("detail", null)] [InlineData("detail", "null")] [InlineData("detail", "\"false\"")] [InlineData("detail", "0")]
+    public async Task ReceiptResponseRequiresAProvisionalBoolean(string operation, string? json)
+    {
+        var payload = JsonSerializer.SerializeToNode(operation == "list" ? Page() : Detail(),
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        var receipt = operation == "list" ? payload["receipts"]![0]!.AsObject() : payload.AsObject();
+        if (json is null)
+            receipt.Remove("isProvisional");
+        else
+            receipt["isProvisional"] = JsonNode.Parse(json);
+        using var f = new Fixture(_ => Json(payload));
+
+        await Assert.ThrowsAsync<ApiConnectionException>(() => Read(f, operation));
+        Assert.Single(f.Requests);
+    }
+
     [Fact]
     public async Task ReceiptDetailMatchesUppercaseJsonIdsByValue()
     {

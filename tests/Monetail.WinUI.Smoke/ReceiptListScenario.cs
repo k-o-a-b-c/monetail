@@ -28,7 +28,7 @@ public partial class App
                 throw new InvalidOperationException("月指定の一覧要求にはcursorもfocusも不要です。");
             var rows = Enumerable.Range(0, count).Select(i => new ReceiptSummaryInfo(
                 Guid.Parse((i + 1).ToString("x32")), new(2026, 12, 10, 12, 34, 56), "店" + i, i == 0 ? null : "所在地",
-                i % 3 == 0 ? ownPayment : i % 3 == 1 ? expiredPayment : otherPayment, -12345, null)).ToArray();
+                i % 3 == 0 ? ownPayment : i % 3 == 1 ? expiredPayment : otherPayment, -12345, null, false)).ToArray();
             return Task.FromResult(PaymentServer.Json(new ReceiptListInfo(rows, null)));
         };
         var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync(); await Wait(() => window!.ReceiptHomeReady);

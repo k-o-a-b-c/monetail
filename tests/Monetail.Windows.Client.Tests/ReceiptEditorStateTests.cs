@@ -17,13 +17,34 @@ public sealed partial class ReceiptEditorStateTests
     private static ReceiptInfo Saved()
     {
         var header = Header();
-        return new(Guid.NewGuid(), At, header.ShopName, null, header.PaymentMethodId!.Value, TaxInclusionMode.Exclusive, TaxRoundingMode.HalfUp, null, null, null, Guid.NewGuid(), [
+        return new(Guid.NewGuid(), At, header.ShopName, null, header.PaymentMethodId!.Value, false, TaxInclusionMode.Exclusive, TaxRoundingMode.HalfUp, null, null, null, Guid.NewGuid(), [
             new(Guid.NewGuid(), Category, "科目メモ", [new(Guid.NewGuid(), 4, "明細A", 100, 2, 3, 12.5m, null, ExpenseType.Variable, OccurrenceType.Irregular, "Aメモ", [Person]),
                 new(Guid.NewGuid(), 9, "明細B", -20, 1, -1, 0m, 0m, ExpenseType.Fixed, OccurrenceType.Temporary, null, [])]),
             new(Guid.NewGuid(), OtherCategory, null, [new(Guid.NewGuid(), 0, "収入", 50, 1, 0, 0m, 8m, ExpenseType.Excluded, OccurrenceType.Irregular, null, [])])
         ]);
     }
     private static void Fill(ReceiptEditorState state, string name = "追加", int price = 100) { state.Draft!.Name = name; state.Draft.UnitPrice = price; }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ProvisionalIsComparedWithSavedValueAndCopiedFromCurrentInput(bool saved)
+    {
+        var state = ReceiptEditorState.Edit(Saved() with { IsProvisional = saved }, Defaults);
+        Assert.Equal(saved, state.Header.IsProvisional);
+        Assert.False(state.HasUnsavedChanges);
+        state.Header.IsProvisional = !saved;
+        Assert.True(state.HasUnsavedChanges);
+
+        var update = state.PrepareSave(ReceiptSaveKind.Update);
+        var reuse = state.PrepareSave(ReceiptSaveKind.ReuseRegistration);
+        Assert.Null(reuse.ReceiptId);
+        Assert.Null(reuse.Revision);
+        state.Header.IsProvisional = saved;
+        Assert.False(state.HasUnsavedChanges);
+        Assert.Equal(!saved, update.Snapshot.IsProvisional);
+        Assert.Equal(!saved, reuse.Snapshot.IsProvisional);
+    }
 
     [Fact]
     public void SavedPaymentForRecoveryIsIndependentOfCurrentInput()

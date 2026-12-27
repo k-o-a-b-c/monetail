@@ -14,7 +14,7 @@ public sealed class ReceiptViewModelTests
     public async Task OneCollectionSelectionAndSharedSearchHaveOneOwner()
     {
         var search = new RecordSearchState(new(2026, 11, 18));
-        var info = new ReceiptSummaryInfo(Guid.NewGuid(), new(2026, 11, 18, 12, 34, 56), " 店舗 ", null, Guid.NewGuid(), -1234, null);
+        var info = new ReceiptSummaryInfo(Guid.NewGuid(), new(2026, 11, 18, 12, 34, 56), " 店舗 ", null, Guid.NewGuid(), -1234, null, false);
         using var model = new ReceiptListViewModel((_, _) => Task.FromResult(new ReceiptListInfo([info], null)), search, _ => "現金");
         var rows = model.Rows;
         var actions = new List<NotifyCollectionChangedAction>();

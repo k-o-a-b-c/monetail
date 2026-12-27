@@ -19,9 +19,9 @@ public partial class App
             masters.People().People.Select(p => new PaymentOwnerOrderInfo(p.PersonId, Guid.NewGuid())).ToArray());
         var saved = new ReceiptSnapshot(new(2026, 11, 10), "店舗", null, masters.ActiveId,
             TaxInclusionMode.Inclusive, TaxRoundingMode.Floor, null, null, null,
-            [new(null, Guid.NewGuid(), null, [new(null, 0, "品名", 1, 1, 0, 0, null, ExpenseType.Variable, OccurrenceType.Regular, null, [masters.Mine])])]);
+            [new(null, Guid.NewGuid(), null, [new(null, 0, "品名", 1, 1, 0, 0, null, ExpenseType.Variable, OccurrenceType.Regular, null, [masters.Mine])])], false);
         var rows = Enumerable.Range(1, 450).Select(i => new ReceiptSummaryInfo(Guid.Parse(i.ToString("x32")),
-            saved.TransactionAt.AddSeconds(450 - i), saved.ShopName, null, saved.PaymentMethodId, 1, null)).ToArray();
+            saved.TransactionAt.AddSeconds(450 - i), saved.ShopName, null, saved.PaymentMethodId, 1, null, false)).ToArray();
         var reads = new List<Dictionary<string, string>>();
         var committed = false;
         fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People()));
