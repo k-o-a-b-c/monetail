@@ -1,4 +1,3 @@
-using Monetail.Domain.Ledgers;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Globalization;
@@ -9,8 +8,7 @@ using System.Text.Json;
 namespace Monetail.Windows.Client.Transport;
 
 public sealed record PersonInfo(Guid PersonId, string Name, DateOnly? ValidFrom, DateOnly? ValidTo, Guid Revision);
-public sealed record PeopleInfo(PersonInfo[] People, Guid? MyPersonId, LedgerRole CurrentRole, Guid OrderRevision);
-public sealed record PeoplePermissions(LedgerRole? CurrentRole, Guid? MyPersonId);
+public sealed record PeopleInfo(PersonInfo[] People, Guid OrderRevision);
 
 /// <summary>人物管理の業務エラー。表示文はクライアントで選ぶ。</summary>
 public sealed class PeopleRequestException(HttpStatusCode statusCode, string? code, string? field)
@@ -29,7 +27,7 @@ public sealed partial class MonetailApiClient
     public Task<PeopleInfo> GetPeopleAsync(Guid ledgerId, CancellationToken token = default) =>
         Masters.GetPeopleAsync(ledgerId,
             (read, ct) => ReadMasterAsync(read, ledgerId, (access, cancellation) => FetchPeopleAsync(access, ledgerId, cancellation), ct),
-            token, confirm: mismatch => ConfirmMasterReadAsync(ledgerId, mismatch, token));
+            token);
 
     private Task<PeopleInfo> FetchPeopleAsync(string access, Guid ledgerId, CancellationToken token) =>
         SendPeopleAsync(HttpMethod.Get, PeoplePath(ledgerId), access, null, token);
@@ -81,12 +79,7 @@ public sealed partial class MonetailApiClient
         if (values.Select(item => item.PersonId).Distinct().Count() != values.Length)
             throw new ApiConnectionException();
         var revision = ReadUuidProperty(json, "orderRevision");
-        if (!TryReadEnum<LedgerRole>(String(json, "currentRole"), out var currentRole) || !json.TryGetProperty("myPersonId", out var mine))
-            throw new ApiConnectionException();
-        Guid? myId = mine.ValueKind == JsonValueKind.Null ? null : ReadUuid(mine);
-        if (myId is not null && !values.Any(row => row.PersonId == myId))
-            throw new ApiConnectionException();
-        return new(values, myId, currentRole, revision);
+        return new(values, revision);
     }
 
     private static PersonInfo ReadPerson(JsonElement json)

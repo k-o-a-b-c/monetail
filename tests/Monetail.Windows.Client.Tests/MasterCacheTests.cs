@@ -10,8 +10,8 @@ namespace Monetail.Windows.Client.Tests;
 public sealed class MasterCacheTests
 {
     private static readonly Guid Ledger = Guid.NewGuid(), Mine = Guid.NewGuid(), Other = Guid.NewGuid(), Cash = Guid.NewGuid(), OtherCash = Guid.NewGuid();
-    private static PeopleInfo People(string name = "花子") => new([new(Mine, "本人", null, null, Guid.NewGuid()), new(Other, name, new(2000, 1, 1), new(2000, 1, 2), Guid.NewGuid())], Mine, LedgerRole.Admin, Guid.NewGuid());
-    private static PaymentMethodsInfo Payments() => new([new(Cash, Mine, "現金", null, null, Guid.NewGuid()), new(OtherCash, Other, "現金", new(2000, 1, 1), new(2000, 1, 2), Guid.NewGuid())], [new(Mine, Guid.NewGuid()), new(Other, Guid.NewGuid())], Mine, LedgerRole.Admin);
+    private static PeopleInfo People(string name = "花子") => new([new(Mine, "本人", null, null, Guid.NewGuid()), new(Other, name, new(2000, 1, 1), new(2000, 1, 2), Guid.NewGuid())], Guid.NewGuid());
+    private static PaymentMethodsInfo Payments() => new([new(Cash, Mine, "現金", null, null, Guid.NewGuid()), new(OtherCash, Other, "現金", new(2000, 1, 1), new(2000, 1, 2), Guid.NewGuid())], [new(Mine, Guid.NewGuid()), new(Other, Guid.NewGuid())]);
     private static void Confirm(MasterCache cache, Guid? person) =>
         cache.ConfirmPermissions(cache.Capture(), Ledger, new(LedgerRole.Admin, person), default);
 
@@ -34,7 +34,7 @@ public sealed class MasterCacheTests
     {
         var cache = new MasterCache();
         Confirm(cache, Mine);
-        var mismatch = cache.ObserveRead(cache.Capture(), Ledger, default, observation: null)!;
+        var mismatch = cache.ObserveReadDenial(cache.Capture(), Ledger, default)!;
         var response = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var removal = new LedgerRequestException(System.Net.HttpStatusCode.NotFound);
         var first = cache.ConfirmReadAsync(mismatch, async (read, ct) =>
@@ -124,8 +124,8 @@ public sealed class MasterCacheTests
     [Fact]
     public async Task CacheKeepsAllMastersAndReusesFirstLoadWithoutFilteringOrMutatingNames()
     {
-        var cache = new MasterCache(); var reads = 0; var people = People(); var payments = Payments(); var categories = new CategoriesInfo([new(Guid.NewGuid(), "科目", IncomeExpenseKind.Expense, "Standard", null, new(2000, 1, 1), Guid.NewGuid())], Guid.NewGuid(), LedgerRole.Admin);
-        Confirm(cache, people.MyPersonId);
+        var cache = new MasterCache(); var reads = 0; var people = People(); var payments = Payments(); var categories = new CategoriesInfo([new(Guid.NewGuid(), "科目", IncomeExpenseKind.Expense, "Standard", null, new(2000, 1, 1), Guid.NewGuid())], Guid.NewGuid());
+        Confirm(cache, Mine);
         await ReadPeople(cache, (_, _) => { reads++; return Task.FromResult(people); });
         await ReadPayments(cache, (_, _) => { reads++; return Task.FromResult(payments); });
         await ReadCategories(cache, (_, _) => { reads++; return Task.FromResult(categories); });
@@ -148,7 +148,7 @@ public sealed class MasterCacheTests
     public async Task ContextClearDiscardsAllMastersAndIgnoredCancellationCannotRestoreThem()
     {
         var cache = new MasterCache(); var pending = new TaskCompletionSource<PeopleInfo>();
-        var read = ReadPeople(cache, (_, _) => pending.Task); cache.UpdatePayments(cache.Capture(), Ledger, Payments()); cache.UpdateCategories(cache.Capture(), Ledger, new([], Guid.NewGuid(), LedgerRole.Admin));
+        var read = ReadPeople(cache, (_, _) => pending.Task); cache.UpdatePayments(cache.Capture(), Ledger, Payments()); cache.UpdateCategories(cache.Capture(), Ledger, new([], Guid.NewGuid()));
         cache.Clear(); pending.SetResult(People());
         await Assert.ThrowsAsync<AuthenticationContextChangedException>(() => read);
         Assert.Null(cache.People(Ledger)); Assert.Null(cache.Payments(Ledger)); Assert.Null(cache.Categories(Ledger)); Assert.Null(cache.Permissions(Ledger)?.MyPersonId);
@@ -177,7 +177,7 @@ public sealed class MasterCacheTests
         var recovery = cache.Capture();
         var people = People("新しい人物名");
         var payments = Payments();
-        var categories = new CategoriesInfo([], Guid.NewGuid(), LedgerRole.Admin);
+        var categories = new CategoriesInfo([], Guid.NewGuid());
         cache.UpdatePeople(cache.Capture(), Ledger, people);
         cache.UpdatePayments(cache.Capture(), Ledger, payments);
         cache.UpdateCategories(cache.Capture(), Ledger, categories);
@@ -193,7 +193,6 @@ public sealed class MasterCacheTests
         Assert.Same(categories, cache.Categories(Ledger));
         Assert.Equal(people.People, current.People.People);
         Assert.Equal(payments.PaymentMethods, current.Payments.PaymentMethods);
-        Assert.Equal(payments.MyPersonId, current.Payments.MyPersonId);
         Assert.Equal(Other, cache.Permissions(Ledger)?.MyPersonId);
         Assert.Equal(0, notifications);
     }

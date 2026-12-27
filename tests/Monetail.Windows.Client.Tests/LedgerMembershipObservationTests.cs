@@ -33,7 +33,7 @@ public sealed partial class LedgerClientTests
             if (request.RequestUri!.AbsolutePath.EndsWith("/open"))
                 return Json(opened);
             if (request.RequestUri.AbsolutePath.EndsWith("/people"))
-                return Json(new PeopleInfo([], null, LedgerRole.Admin, Guid.NewGuid()));
+                return Json(new PeopleInfo([], Guid.NewGuid()));
             var response = Json(latest);
             if (operation == "create-201")
             {
@@ -111,7 +111,7 @@ public sealed partial class LedgerClientTests
         {
             var path when path.EndsWith("/open", StringComparison.Ordinal) => Json(opened),
             var path when path.EndsWith("/people", StringComparison.Ordinal) =>
-                Json(new PeopleInfo([], null, LedgerRole.Admin, Guid.NewGuid())),
+                Json(new PeopleInfo([], Guid.NewGuid())),
             "/ledgers" => ++reads switch
             {
                 1 when problem => new(HttpStatusCode.InternalServerError)

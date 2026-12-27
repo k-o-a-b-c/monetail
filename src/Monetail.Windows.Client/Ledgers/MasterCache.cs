@@ -278,19 +278,17 @@ internal sealed class MasterCache
             entry.Confirmation = null;
     }
 
-    public bool InvalidateOnMismatch(Generation generation, Guid ledger, CancellationToken token,
-        (PeoplePermissions Permissions, bool RoleOnly)? observation = null, bool invalidateAdminAccess = false) =>
-        InvalidateOnMismatch(generation, ledger, token, observation, share: false, invalidateAdminAccess, out _);
+    public bool InvalidatePermissions(Generation generation, Guid ledger, CancellationToken token, bool invalidateAdminAccess = false) =>
+        InvalidatePermissions(generation, ledger, token, share: false, invalidateAdminAccess, out _);
 
-    public PermissionConfirmation? ObserveRead(Generation generation, Guid ledger, CancellationToken token,
-        (PeoplePermissions Permissions, bool RoleOnly)? observation)
+    public PermissionConfirmation? ObserveReadDenial(Generation generation, Guid ledger, CancellationToken token)
     {
-        InvalidateOnMismatch(generation, ledger, token, observation, share: true, invalidateAdminAccess: false, out var confirmation);
+        InvalidatePermissions(generation, ledger, token, share: true, invalidateAdminAccess: false, out var confirmation);
         return confirmation;
     }
 
-    private bool InvalidateOnMismatch(Generation generation, Guid ledger, CancellationToken token,
-        (PeoplePermissions Permissions, bool RoleOnly)? observation, bool share, bool invalidateAdminAccess, out PermissionConfirmation? confirmation)
+    private bool InvalidatePermissions(Generation generation, Guid ledger, CancellationToken token,
+        bool share, bool invalidateAdminAccess, out PermissionConfirmation? confirmation)
     {
         confirmation = null;
         lock (gate)
@@ -303,18 +301,15 @@ internal sealed class MasterCache
                 return false;
             if (invalidateAdminAccess)
                 entry.AdminAccessVersion = generation.Order;
-            if (entry.Permissions is not { } permissions)
+            if (entry.Permissions is null)
             {
-                // 未確認中の新しい拒否・不一致も、それより前の確認応答を無効にする。
+                // 未確認中の新しい拒否も、それより前の確認応答を無効にする。
                 entry.PermissionOrder = entry.Confirmation?.Request is { } pending && pending.Generation.Order >= generation.Order
                     ? CaptureLocked().Order
                     : generation.Order;
                 entry.Confirmation = null;
                 return false;
             }
-            if (observation is { } hint && hint.Permissions.CurrentRole == permissions.CurrentRole &&
-                (hint.RoleOnly || hint.Permissions.MyPersonId == permissions.MyPersonId))
-                return false;
             entry.Permissions = null;
             entry.PermissionOrder = generation.Order;
             entry.Confirmation = confirmation = share ? new(ledger, generation) : null;
@@ -461,27 +456,23 @@ internal sealed class MasterCache
     }
 
     public Task<PeopleInfo> GetPeopleAsync(Guid ledger, Func<Generation, CancellationToken, Task<ReadResult<PeopleInfo>>> load,
-        CancellationToken token, Generation? expected = null, Func<PermissionConfirmation, Task<Generation>>? confirm = null,
-        bool confirmDenial = false) =>
-        Get(ledger, e => e!.People, load, token, expected, confirm, confirmDenial);
+        CancellationToken token, Generation? expected = null, Func<PermissionConfirmation, Task<Generation>>? confirm = null) =>
+        Get(ledger, e => e!.People, load, token, expected, confirm);
     public Task<PaymentMethodsInfo> GetPaymentsAsync(Guid ledger, Func<Generation, CancellationToken, Task<ReadResult<PaymentMethodsInfo>>> load,
-        CancellationToken token, Generation? expected = null, Func<PermissionConfirmation, Task<Generation>>? confirm = null,
-        bool confirmDenial = false) =>
-        Get(ledger, e => e!.Payments, load, token, expected, confirm, confirmDenial);
+        CancellationToken token, Generation? expected = null, Func<PermissionConfirmation, Task<Generation>>? confirm = null) =>
+        Get(ledger, e => e!.Payments, load, token, expected, confirm);
     public Task<CategoriesInfo> GetCategoriesAsync(Guid ledger, Func<Generation, CancellationToken, Task<ReadResult<CategoriesInfo>>> load,
-        CancellationToken token, Generation? expected = null, Func<PermissionConfirmation, Task<Generation>>? confirm = null,
-        bool confirmDenial = false) =>
-        Get(ledger, e => e!.Categories, load, token, expected, confirm, confirmDenial);
+        CancellationToken token, Generation? expected = null, Func<PermissionConfirmation, Task<Generation>>? confirm = null) =>
+        Get(ledger, e => e!.Categories, load, token, expected, confirm);
 
     public Task<TaxRatesInfo> GetTaxRatesAsync(Func<Generation, CancellationToken, Task<TaxRatesInfo>> load,
         CancellationToken token, Generation? expected = null, bool refresh = false) =>
         Get<TaxRatesInfo>(null, _ => taxRates, async (read, ct) => new(read, await load(read, ct), null),
-            token, expected, confirm: null, confirmDenial: false, refresh);
+            token, expected, confirm: null, refresh);
 
     private Task<T> Get<T>(Guid? ledger, Func<Entry?, Slot<T>> select,
         Func<Generation, CancellationToken, Task<ReadResult<T>>> load,
-        CancellationToken token, Generation? expected, Func<PermissionConfirmation, Task<Generation>>? confirm,
-        bool confirmDenial, bool refresh = false) where T : class
+        CancellationToken token, Generation? expected, Func<PermissionConfirmation, Task<Generation>>? confirm, bool refresh = false) where T : class
     {
         token.ThrowIfCancellationRequested();
         Slot<T> slot;
@@ -502,7 +493,7 @@ internal sealed class MasterCache
 
             if (!refresh && slot.Value is { } cached && (entry?.Permissions is not null || slot.Pending is null || ledger is null))
             {
-                if (ledger is Guid id && confirm is not null)
+                if (ledger is Guid id)
                     RequirePermissions(generation, id, token);
                 return Task.FromResult(cached);
             }
@@ -516,58 +507,42 @@ internal sealed class MasterCache
         }
 
         if (completion is not null)
-            _ = LoadAsync(completion, pending!, ledger, slot, generation, load, checkPermissions: ledger.HasValue && confirm is not null);
-        return ReadCurrentAsync(task, ledger, slot, generation, confirm, confirmDenial, token);
+            _ = LoadAsync(completion, pending!, ledger, slot, generation, load);
+        return ReadCurrentAsync(task, ledger, slot, generation, confirm, token);
     }
 
     private async Task<T> ReadCurrentAsync<T>(Task<ReadResult<T>> task, Guid? ledger, Slot<T> slot,
         Generation generation, Func<PermissionConfirmation, Task<Generation>>? confirm,
-        bool confirmDenial, CancellationToken token) where T : class
+        CancellationToken token) where T : class
     {
         var result = await task.WaitAsync(token);
-        Generation? confirmed = null;
-        if (result.Confirmation is { } mismatch && confirm is not null && (result.Denial is null || confirmDenial))
-        {
-            confirmed = await confirm(mismatch);
-            CompleteConfirmedRead(mismatch.Ledger, slot, task, result, confirmed.Value, token);
-        }
-
+        var confirmed = result.Confirmation is { } observed && confirm is not null
+            ? (Generation?)await confirm(observed) : null;
         lock (gate)
         {
             Check(generation, token);
             if (confirmed is { } confirmation)
+            {
                 AcceptPermissionResult(confirmation, result.Confirmation!.Ledger, token);
+                if (ReferenceEquals(slot.Pending, task))
+                    slot.Pending = null;
+            }
             if (result.Denial is { } denial)
             {
                 // 一連の取得では権限を確認できた場合に限り業務上の拒否を返す。
-                if (confirmDenial)
+                if (confirm is not null)
                     RequirePermissions(result.Generation, denial.Ledger, token);
                 ExceptionDispatchInfo.Throw(denial.Error);
             }
-            if (ledger is Guid id && confirm is not null)
+            if (ledger is Guid id)
                 RequirePermissions(generation, id, token);
             return slot.Value ?? result.Value!;
         }
     }
 
-    private void CompleteConfirmedRead<T>(Guid ledger, Slot<T> slot, Task<ReadResult<T>> task, ReadResult<T> result,
-        Generation confirmed, CancellationToken token) where T : class
-    {
-        lock (gate)
-        {
-            AcceptPermissionResult(confirmed, ledger, token);
-            if (ReferenceEquals(slot.Pending, task))
-                slot.Pending = null;
-            if (result.Value is not { } value || slot.Version >= result.Generation.Order)
-                return;
-            Set(slot, value, result.Generation.Order);
-        }
-        Notify(result.Generation, ledger);
-    }
-
     private async Task LoadAsync<T>(TaskCompletionSource<ReadResult<T>> result, PendingLoad owner,
         Guid? ledger, Slot<T> slot, Generation generation,
-        Func<Generation, CancellationToken, Task<ReadResult<T>>> load, bool checkPermissions) where T : class
+        Func<Generation, CancellationToken, Task<ReadResult<T>>> load) where T : class
     {
         try
         {
@@ -578,10 +553,10 @@ internal sealed class MasterCache
             lock (gate)
             {
                 Check(generation, ownerToken);
-                if (value.Confirmation is null && value.Denial is null)
+                if (value.Denial is null)
                 {
-                    if (checkPermissions)
-                        RequirePermissions(generation, ledger!.Value, ownerToken);
+                    if (ledger is Guid id)
+                        RequirePermissions(generation, id, ownerToken);
                     changed = Set(slot, value.Value!, generation.Order) && ledger.HasValue;
                 }
             }
@@ -590,7 +565,7 @@ internal sealed class MasterCache
             lock (gate)
             {
                 Check(generation, ownerToken);
-                // 不一致が有効な間は後から来た待機者も同じ応答・確認結果に参加する。
+                // 拒否の確認中は後から来た待機者も同じ応答・確認結果に参加する。
                 if (value.Confirmation is null && ReferenceEquals(slot.Pending, result.Task))
                     slot.Pending = null;
                 result.SetResult(value);

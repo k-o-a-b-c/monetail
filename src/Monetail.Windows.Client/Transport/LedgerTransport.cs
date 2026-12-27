@@ -9,6 +9,7 @@ namespace Monetail.Windows.Client.Transport;
 
 /// <summary>家計簿の表示に必要な、サーバーで検証された情報を保持する。</summary>
 public sealed record LedgerInfo(Guid LedgerId, string Name, LedgerRole Role, Guid Revision, Guid? MyPersonId);
+public sealed record PeoplePermissions(LedgerRole? CurrentRole, Guid? MyPersonId);
 public sealed record LedgerList(IReadOnlyList<LedgerInfo> Ledgers, Guid OrderRevision);
 
 /// <summary>通信自体は成立した家計簿操作の拒否を表す。サーバー本文は表示しない。</summary>
@@ -72,7 +73,7 @@ public sealed partial class MonetailApiClient
         {
             Masters.CheckMembershipRead(read, opened, token);
             // 対象が開いている家計簿に一致するときだけ未確認に戻す。不在の確定は個別GETに任せる。
-            Masters.InvalidateOnMismatch(read, target, token, invalidateAdminAccess: true);
+            Masters.InvalidatePermissions(read, target, token, invalidateAdminAccess: true);
             Masters.CheckMembershipRead(read, opened, token);
             throw;
         }
