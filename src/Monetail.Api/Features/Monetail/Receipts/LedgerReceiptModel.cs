@@ -59,7 +59,7 @@ public static class LedgerReceiptModel
             group.Property(row => row.ReceiptId).HasColumnName("receipt_id").IsRequired();
             group.Property(row => row.CategoryId).HasColumnName("category_id").IsRequired();
             group.Property(row => row.Memo).HasColumnName("memo");
-            group.HasOne<LedgerReceipt>().WithMany().HasForeignKey(row => new { row.LedgerId, row.ReceiptId }).OnDelete(DeleteBehavior.Restrict);
+            group.HasOne<LedgerReceipt>().WithMany().HasForeignKey(row => new { row.LedgerId, row.ReceiptId }).OnDelete(DeleteBehavior.Cascade);
             group.HasOne<LedgerCategory>().WithMany().HasForeignKey(row => new { row.LedgerId, row.CategoryId }).OnDelete(DeleteBehavior.Restrict);
             group.HasIndex(row => new { row.LedgerId, row.ReceiptId, row.CategoryId }).IsUnique().HasDatabaseName("ux_ledger_receipt_groups_category");
         });
@@ -87,7 +87,7 @@ public static class LedgerReceiptModel
             detail.Property(row => row.ExpenseType).HasColumnName("expense_type").HasConversion<string>().IsRequired();
             detail.Property(row => row.OccurrenceType).HasColumnName("occurrence_type").HasConversion<string>().IsRequired();
             detail.Property(row => row.Memo).HasColumnName("memo");
-            detail.HasOne<LedgerReceiptGroup>().WithMany().HasForeignKey(row => new { row.LedgerId, row.GroupId }).OnDelete(DeleteBehavior.Restrict);
+            detail.HasOne<LedgerReceiptGroup>().WithMany().HasForeignKey(row => new { row.LedgerId, row.GroupId }).OnDelete(DeleteBehavior.Cascade);
             detail.HasIndex(row => new { row.LedgerId, row.GroupId, row.DisplayOrder, row.Id }).HasDatabaseName("ix_ledger_receipt_details_order");
         });
         builder.Entity<LedgerReceiptDetailPerson>(person =>
@@ -97,7 +97,7 @@ public static class LedgerReceiptModel
             person.Property(row => row.LedgerId).HasColumnName("ledger_id");
             person.Property(row => row.DetailId).HasColumnName("detail_id");
             person.Property(row => row.PersonId).HasColumnName("person_id");
-            person.HasOne<LedgerReceiptDetail>().WithMany().HasForeignKey(row => new { row.LedgerId, row.DetailId }).OnDelete(DeleteBehavior.Restrict);
+            person.HasOne<LedgerReceiptDetail>().WithMany().HasForeignKey(row => new { row.LedgerId, row.DetailId }).OnDelete(DeleteBehavior.Cascade);
             person.HasOne<LedgerPerson>().WithMany().HasForeignKey(row => new { row.LedgerId, row.PersonId }).OnDelete(DeleteBehavior.Restrict);
         });
     }

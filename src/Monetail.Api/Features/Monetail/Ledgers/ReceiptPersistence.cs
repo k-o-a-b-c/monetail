@@ -68,7 +68,6 @@ public sealed partial class LedgerManagementService
         var removed = old?.Details.Where(d => !keep.Contains(d.Id)).Select(d => d.Id).ToArray() ?? [];
         if (removed.Length > 0)
         {
-            await context.Set<LedgerReceiptDetailPerson>().Where(p => p.LedgerId == ledger && removed.Contains(p.DetailId)).ExecuteDeleteAsync(token);
             await context.Set<LedgerReceiptDetail>().Where(d => d.LedgerId == ledger && removed.Contains(d.Id)).ExecuteDeleteAsync(token);
         }
         var trackedGroups = await context.Set<LedgerReceiptGroup>().Where(g => g.LedgerId == ledger && g.ReceiptId == receipt).ToDictionaryAsync(g => g.Id, token);

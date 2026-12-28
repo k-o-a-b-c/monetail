@@ -122,19 +122,30 @@ public sealed partial class ReceiptWriteApiTests
         Assert.Equal(before, f.Snapshot());
     }
 
-    [Fact]
-    public async Task SnapshotUpdateAddsDeletesMovesAndPreservesExistingChildIds()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SnapshotUpdateMovesDetailsBeforeDeletingTheOldGroupAndKeepsTheirPeople(bool newDestination)
     {
         await using var f = await RecordApiFixture.Create(); var input = f.Input();
-        var second = Group(input).DeepClone().AsObject(); second["categoryId"] = D(f.OtherCategory);
-        second["details"]![0]!["unitPrice"] = 200; input["groups"]!.AsArray().Add(second);
-        var id = await f.CreateReceipt(input); var old = await f.Get(id);
-        var update = f.Update(old); var moving = Line(update).DeepClone(); var groupB = Group(update, 1).DeepClone().AsObject();
+        var second = Group(input).DeepClone().AsObject();
+        second["categoryId"] = D(f.OtherCategory);
+        if (!newDestination)
+            input["groups"]!.AsArray().Add(second);
+        var id = await f.CreateReceipt(input);
+        var old = await f.Get(id);
+        var update = f.Update(old);
+        var moving = Line(update).DeepClone();
+        var groupB = newDestination ? second : Group(update, 1).DeepClone().AsObject();
         groupB["details"] = new JsonArray(moving); update["groups"] = new JsonArray(groupB);
         var masters = f.App.Database.Snapshot(["ledgers", "ledger_people", "ledger_payment_methods", "ledger_categories"]);
         await f.Call("PUT", update, 204, "/" + id); var result = await f.Get(id);
         Assert.Single(result["groups"]!.AsArray()); Assert.Equal(Line(old)["detailId"]!.GetValue<string>(), Line(result)["detailId"]!.GetValue<string>());
-        Assert.Equal(Group(old, 1)["groupId"]!.GetValue<string>(), Group(result)["groupId"]!.GetValue<string>());
+        Assert.NotEmpty(Line(old)["personIds"]!.AsArray());
+        Assert.True(JsonNode.DeepEquals(Line(old)["personIds"], Line(result)["personIds"]));
+        Assert.Equal(D(f.OtherCategory), Group(result)["categoryId"]!.GetValue<string>());
+        if (!newDestination)
+            Assert.Equal(Group(old, 1)["groupId"]!.GetValue<string>(), Group(result)["groupId"]!.GetValue<string>());
         Assert.Equal(masters, f.App.Database.Snapshot(["ledgers", "ledger_people", "ledger_payment_methods", "ledger_categories"]));
         update = f.Update(result); var extra = Line(update).DeepClone().AsObject(); extra.Remove("detailId"); extra["name"] = "追加明細";
         Group(update)["details"]!.AsArray().Add(extra); await f.Call("PUT", update, 204, "/" + id); result = await f.Get(id);
