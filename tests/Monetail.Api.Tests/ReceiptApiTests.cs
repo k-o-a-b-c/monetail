@@ -306,22 +306,50 @@ public sealed partial class ReceiptWriteApiTests
     }
 
     [Fact]
-    public async Task LegacyBlankMemosReadAsNullAndDoNotCauseAnUpdate()
+    public async Task LegacyEmptyOptionalTextReadsAsNullAndDoesNotCauseAnUpdate()
     {
         await using var f = await RecordApiFixture.Create();
         var id = await f.CreateReceipt(f.Input());
-        f.App.Database.Execute("UPDATE ledger_receipts SET memo=''");
+        f.App.Database.Execute("UPDATE ledger_receipts SET shop_location='', memo=''");
         f.App.Database.Execute("UPDATE ledger_receipt_groups SET memo=''");
         f.App.Database.Execute("UPDATE ledger_receipt_details SET memo=''");
+        var beforeRead = f.Snapshot();
         var detail = await f.Get(id);
+        Assert.True(detail.ContainsKey("shopLocation"));
+        Assert.Null(detail["shopLocation"]);
         Assert.Null(detail["memo"]); Assert.Null(Group(detail)["memo"]); Assert.Null(Line(detail)["memo"]);
         var listing = (await f.Call("GET", null, 200, "?month=2026-11"))!;
         Assert.Null(listing["receipts"]![0]!["memo"]);
+        var row = listing["receipts"]![0]!.AsObject();
+        Assert.True(row.ContainsKey("shopLocation"));
+        Assert.Null(row["shopLocation"]);
+        Assert.Equal(beforeRead, f.Snapshot());
         f.App.Database.Execute("CREATE TRIGGER no_parent_update BEFORE UPDATE ON ledger_receipts BEGIN SELECT RAISE(ABORT,'unchanged_parent_update'); END");
         var before = f.BusinessSnapshot();
         var update = f.Update(detail); update["memo"] = ""; Group(update)["memo"] = ""; Line(update)["memo"] = "";
         await f.Call("PUT", update, 204, "/" + id);
         Assert.Equal(before, f.BusinessSnapshot());
+    }
+
+    [Fact]
+    public async Task LegacyNonemptyLocationIsOnlyNormalizedByAnExplicitWrite()
+    {
+        await using var f = await RecordApiFixture.Create();
+        var id = await f.CreateReceipt(f.Input());
+        const string legacy = "  東\n 京  ";
+        f.App.Database.Execute("UPDATE ledger_receipts SET shop_location='  東' || char(10) || ' 京  '");
+        var before = f.Snapshot();
+        var detail = await f.Get(id);
+        var listing = await f.Call("GET", null, 200, "?month=2026-11");
+        Assert.Equal(legacy, detail["shopLocation"]!.GetValue<string>());
+        Assert.Equal(legacy, listing!["receipts"]![0]!["shopLocation"]!.GetValue<string>());
+        Assert.Equal(before, f.Snapshot());
+
+        var update = f.Update(detail);
+        await f.Call("PUT", update, 204, "/" + id);
+        var refreshed = await f.Get(id);
+        Assert.Equal("東 京", refreshed["shopLocation"]!.GetValue<string>());
+        Assert.NotEqual(detail["revision"]!.GetValue<string>(), refreshed["revision"]!.GetValue<string>());
     }
 
     [Theory]
@@ -333,7 +361,7 @@ public sealed partial class ReceiptWriteApiTests
     {
         await using var f = await RecordApiFixture.Create();
         var memo = emoji ? string.Concat(Enumerable.Repeat("😀", count)) : new string('a', count);
-        var input = f.Input(); input["memo"] = memo;
+        var input = f.Input(); input["memo"] = " " + memo + "\r\n";
         if (valid)
         {
             var id = await f.CreateReceipt(input);

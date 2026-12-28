@@ -177,16 +177,16 @@ public sealed partial class LedgerManagementService
         return new
         {
             receiptId = D(r.Id), transactionAt = r.TransactionAt.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture),
-            shopName = r.ShopName, shopLocation = r.ShopLocation, paymentMethodId = D(r.PaymentMethodId), taxInclusionMode = r.TaxInclusionMode.ToString(),
+            shopName = r.ShopName, shopLocation = ReceiptPayload.EmptyAsNull(r.ShopLocation), paymentMethodId = D(r.PaymentMethodId), taxInclusionMode = r.TaxInclusionMode.ToString(),
             taxRoundingMode = r.TaxRoundingMode.ToString(), recurrenceInterval = r.RecurrenceInterval, recurrenceUnit = r.RecurrenceUnit?.ToString(),
-            isProvisional = r.IsProvisional, memo = ReceiptPayload.NormalizeMemo(r.Memo), revision = D(r.Revision), groups = graph.Groups.OrderBy(g => categories[g.CategoryId].DisplayOrder).ThenBy(g => g.CategoryId).Select(g => new
+            isProvisional = r.IsProvisional, memo = ReceiptPayload.EmptyAsNull(r.Memo), revision = D(r.Revision), groups = graph.Groups.OrderBy(g => categories[g.CategoryId].DisplayOrder).ThenBy(g => g.CategoryId).Select(g => new
             {
-                groupId = D(g.Id), categoryId = D(g.CategoryId), memo = ReceiptPayload.NormalizeMemo(g.Memo),
+                groupId = D(g.Id), categoryId = D(g.CategoryId), memo = ReceiptPayload.EmptyAsNull(g.Memo),
                 details = graph.Details.Where(d => d.GroupId == g.Id).OrderBy(d => d.DisplayOrder).ThenBy(d => d.Id).Select(d => new
                 {
                     detailId = D(d.Id), displayOrder = d.DisplayOrder, name = d.Name, unitPrice = d.UnitPrice, quantity = d.Quantity, discountAmount = d.DiscountAmount,
                     discountRate = Number(d.DiscountRate), taxRate = d.TaxRate is decimal rate ? Number(rate) : null,
-                    expenseType = d.ExpenseType.ToString(), occurrenceType = d.OccurrenceType.ToString(), memo = ReceiptPayload.NormalizeMemo(d.Memo),
+                    expenseType = d.ExpenseType.ToString(), occurrenceType = d.OccurrenceType.ToString(), memo = ReceiptPayload.EmptyAsNull(d.Memo),
                     personIds = graph.People.Where(p => p.DetailId == d.Id).OrderBy(p => people[p.PersonId].DisplayOrder).ThenBy(p => p.PersonId).Select(p => D(p.PersonId)).ToArray()
                 }).ToArray()
             }).ToArray()

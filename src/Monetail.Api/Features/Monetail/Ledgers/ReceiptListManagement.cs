@@ -49,8 +49,8 @@ public sealed partial class LedgerManagementService
         var hasMore = allMonths && rows.Length > 100;
         var page = (hasMore ? rows.Take(100) : rows).Select(row => new
         {
-            receiptId = D(row.ReceiptId), transactionAt = row.TransactionAt.ToString("yyyy-MM-dd'T'HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture), shopName = row.ShopName, shopLocation = row.ShopLocation,
-            paymentMethodId = D(row.PaymentMethodId), totalAmount = row.TotalAmount, memo = ReceiptPayload.NormalizeMemo(row.Memo), isProvisional = row.IsProvisional
+            receiptId = D(row.ReceiptId), transactionAt = row.TransactionAt.ToString("yyyy-MM-dd'T'HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture), shopName = row.ShopName, shopLocation = ReceiptPayload.EmptyAsNull(row.ShopLocation),
+            paymentMethodId = D(row.PaymentMethodId), totalAmount = row.TotalAmount, memo = ReceiptPayload.EmptyAsNull(row.Memo), isProvisional = row.IsProvisional
         }).ToArray();
         return new { receipts = page, nextCursor = hasMore ? filter.Next(ledger, rows[99].TransactionAt, rows[99].ReceiptId, protection) : null };
     }, token);

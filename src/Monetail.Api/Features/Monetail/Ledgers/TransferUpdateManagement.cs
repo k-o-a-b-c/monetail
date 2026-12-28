@@ -30,7 +30,7 @@ public sealed partial class LedgerManagementService
             await ValidateTransferPeriodsAsync(ledger, input, from, to, token, old);
             var changed = old.TransactionAt != input.TransactionAt || old.Name != input.Name ||
                 old.FromPaymentMethodId != input.FromPaymentMethodId || old.ToPaymentMethodId != input.ToPaymentMethodId ||
-                old.Amount != amount || ReceiptPayload.NormalizeMemo(old.Memo) != input.Memo;
+                old.Amount != amount || ReceiptPayload.EmptyAsNull(old.Memo) != input.Memo;
             if (changed)
             {
                 var revision = Version(); var now = Now;
