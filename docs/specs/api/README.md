@@ -90,7 +90,7 @@ docs/specs/api/
 | レシート | 月指定全件・全期間100件単位で一覧を取得。詳細・書込は一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [レシートAPI](features/receipts.md)、[DB](../db/features/receipts.md)、[画面](../winui/features/receipts.md) |
 | レシート履歴候補・自動補完 | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [履歴API](features/receipt-history.md)、[候補画面](../winui/features/receipt-history.md) |
 | 振替 | 一覧・詳細・書込の5操作を実装。Windowsの応答受信・展開上限を適用 | [レシート・振替・履歴候補](implementation/transactions.md) | [振替API](features/transfers.md)、[DB](../db/features/transfers.md) |
-| 振替履歴 | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [振替履歴API](features/transfer-history.md) |
+| 振替履歴 | 候補・自動補完の2 GETとWindowsの共通受信を実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [振替履歴API](features/transfer-history.md) |
 | 残高 | 未実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [残高API](features/balances.md)、[残高DB](../db/features/balances.md)、[残高画面](../winui/features/balances.md) |
 | 推算残高 | 未実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [推算残高API](features/balance-estimates.md)、[残高DB](../db/features/balances.md)、[残高画面](../winui/features/balances.md) |
 | 支払メモ | 未実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [支払メモAPI](features/payment-memos.md)、[支払メモDB](../db/features/payment-memos.md)、[支払メモ画面](../winui/features/payment-memos.md) |
