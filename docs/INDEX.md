@@ -100,7 +100,7 @@ Windows版の操作とデータ保全を尊重し、Webでの業務入力より�
 | A-5 | 人物・科目。[A-5-1](https://github.com/k-o-a-b-c/monetail/pull/533)で、支払方法を含む3マスタの成功応答から操作者情報を除き、Windowsは家計簿APIから取得した権限を使う。[A-5-2](https://github.com/k-o-a-b-c/monetail/pull/534)で人物追加の表示順上限、人物・科目の保存後の選択解除、3マスタの編集・削除対象不在時の復旧に対応。残る機能別の差分は[マスタ実装台帳](specs/api/implementation/masters.md)を参照 |
 | A-6 | [A-6](https://github.com/k-o-a-b-c/monetail/pull/535)で支払方法の評価額属性と所有者別並び順の対象不在時の復旧に対応。共通税率の全履歴GETは実装済み。評価額記録に依存する制約は残高の工程で追加する（[マスタ実装台帳](specs/api/implementation/masters.md)） |
 | A-7 | レシート本体・計算・子データ整合性・一覧。A-7-1で月指定全件取得と保存行の選択を簡素化。A-7-2〜5で仮登録・税設定・保存文字列・作成時の保存IDを整備。A-7-6でレシート内部の親子削除をDBのCASCADEに統一。書込画面の接続はW-6（[実装台帳](specs/api/implementation/transactions.md)） |
-| A-8 | レシート履歴・自動補完 |
+| A-8 | レシート履歴・自動補完。既存の2 GETと検索・補完の選定を維持し、Windows Clientの応答受信を共通HTTP・JSON契約に適合。画面での候補表示・手動入力の保護はW-6 |
 | A-9 | 振替本体・一覧 |
 | A-10 | 振替履歴・自動補完 |
 | A-11 | 残高登録・一覧 |

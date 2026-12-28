@@ -135,12 +135,22 @@ public sealed partial class ReceiptsClientTests
         await Assert.ThrowsAsync<ApiConnectionException>(() => Read(f, operation)); Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
     }
 
-    [Fact]
-    public async Task CallerCancellationDuringBodyReadIsPropagatedAndPreservesTokens()
+    [Theory]
+    [InlineData("list")]
+    [InlineData("suggestions")]
+    [InlineData("autofill")]
+    public async Task CallerCancellationDuringBodyReadIsPropagatedAndPreservesTokens(string operation)
     {
         using var cancellation = new CancellationTokenSource();
-        using var f = new Fixture(_ => new(HttpStatusCode.OK) { Content = new StreamContent(new CancelledStream(cancellation)) });
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => f.Api.ListReceiptsAsync(Ledger, new("all"), cancellation.Token)); Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
+        using var f = new Fixture(_ =>
+        {
+            var content = new StreamContent(new CancelledStream(cancellation));
+            content.Headers.ContentType = new("application/json");
+            return new(HttpStatusCode.OK) { Content = content };
+        });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Read(f, operation, cancellation.Token));
+        Assert.Single(f.Requests);
+        Assert.NotNull(f.Store.Current);
     }
 
     [Fact]

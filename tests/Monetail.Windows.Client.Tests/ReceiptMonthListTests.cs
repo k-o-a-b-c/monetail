@@ -49,22 +49,28 @@ public sealed partial class ReceiptsClientTests
     }
 
     [Theory]
-    [InlineData("exact")] [InlineData("declared-over")] [InlineData("chunked-over")]
-    [InlineData("expanded-over")] [InlineData("interrupted")] [InlineData("length-mismatch")] [InlineData("broken-zstd")]
-    public async Task MonthChecksTheWholeResponseBeforeReturningRows(string mode)
+    [InlineData("month", "exact")] [InlineData("month", "declared-over")] [InlineData("month", "chunked-over")]
+    [InlineData("month", "expanded-over")] [InlineData("month", "interrupted")] [InlineData("month", "length-mismatch")] [InlineData("month", "broken-zstd")]
+    [InlineData("suggestions", "exact")] [InlineData("suggestions", "chunked-over")] [InlineData("suggestions", "expanded-over")]
+    [InlineData("suggestions", "interrupted")] [InlineData("autofill", "expanded-exact")] [InlineData("autofill", "declared-over")]
+    [InlineData("autofill", "broken-zstd")] [InlineData("autofill", "length-mismatch")]
+    public async Task MonthAndHistoryCheckTheWholeResponseBeforeReturningValues(string operation, string mode)
     {
         const int limit = 16 * 1024 * 1024;
-        var json = JsonSerializer.SerializeToUtf8Bytes(Page(), BusinessResponseJson.Options);
-        var bytes = new byte[mode switch { "exact" => limit, "interrupted" or "length-mismatch" or "broken-zstd" => 1024, _ => limit + 1 }];
+        var json = operation == "month" ? JsonSerializer.SerializeToUtf8Bytes(Page(), BusinessResponseJson.Options)
+            : Encoding.UTF8.GetBytes(HistoryResponseBody(operation));
+        var bytes = new byte[mode switch { "exact" or "expanded-exact" => limit, "interrupted" or "length-mismatch" or "broken-zstd" => 1024, _ => limit + 1 }];
         Array.Fill(bytes, (byte)' ');
         json.CopyTo(bytes, 0);
         using var f = new Fixture(request =>
         {
+            Assert.Equal(new[] { "zstd", "identity" }, request.Headers.AcceptEncoding.Select(item => item.Value));
             HttpContent content;
-            if (mode == "expanded-over")
+            if (mode is "expanded-over" or "expanded-exact")
             {
                 using var output = new MemoryStream();
-                using (var zstd = new ZstandardStream(output, CompressionLevel.Fastest, leaveOpen: true)) zstd.Write(bytes);
+                using (var zstd = new ZstandardStream(output, CompressionLevel.Fastest, leaveOpen: true))
+                    zstd.Write(bytes);
                 content = new ByteArrayContent(output.ToArray());
                 content.Headers.ContentEncoding.Add("zstd");
             }
@@ -72,17 +78,30 @@ public sealed partial class ReceiptsClientTests
                 content = new StreamContent(new ChunkStream(bytes, mode == "interrupted" ? 257 : int.MaxValue));
             else
                 content = new ByteArrayContent(bytes);
-            if (mode == "broken-zstd") content.Headers.ContentEncoding.Add("zstd");
-            if (mode == "length-mismatch") content.Headers.ContentLength = bytes.Length + 1;
+            content.Headers.ContentType = new("application/json");
+            if (mode == "broken-zstd")
+                content.Headers.ContentEncoding.Add("zstd");
+            if (mode == "length-mismatch")
+                content.Headers.ContentLength = bytes.Length + 1;
             return new(HttpStatusCode.OK) { Content = content };
         });
 
-        if (mode == "exact")
-            Assert.Equal(Receipt, Assert.Single((await f.Api.ListReceiptsAsync(Ledger, new("2026-11"))).Receipts).ReceiptId);
+        if (mode is "exact" or "expanded-exact")
+        {
+            if (operation == "month")
+                Assert.Equal(Receipt, Assert.Single((await f.Api.ListReceiptsAsync(Ledger, new("2026-11"))).Receipts).ReceiptId);
+            else if (operation == "suggestions")
+                Assert.Equal(" 店舗 ", Assert.Single((await f.Api.GetReceiptSuggestionsAsync(Ledger, new(ReceiptSuggestionKind.ShopName))).Suggestions));
+            else
+                Assert.Equal(new(null, null, null, null), await f.Api.GetReceiptAutofillAsync(Ledger, new("店舗")));
+        }
         else
         {
-            var error = await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ListReceiptsAsync(Ledger, new("2026-11")));
-            var expected = mode is "declared-over" or "chunked-over" or "expanded-over" ? ResponseSizeFailure.SearchResult : ResponseSizeFailure.None;
+            var error = await Assert.ThrowsAsync<ApiConnectionException>(() => operation == "month"
+                ? f.Api.ListReceiptsAsync(Ledger, new("2026-11")) : Read(f, operation));
+            var expected = mode is "declared-over" or "chunked-over" or "expanded-over"
+                ? operation == "autofill" ? ResponseSizeFailure.FixedResponse : ResponseSizeFailure.SearchResult
+                : ResponseSizeFailure.None;
             Assert.Equal(expected, error.SizeFailure);
         }
         Assert.Single(f.Requests);

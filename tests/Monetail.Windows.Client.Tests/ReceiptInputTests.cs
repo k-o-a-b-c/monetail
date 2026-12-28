@@ -70,7 +70,7 @@ public sealed partial class ReceiptsClientTests
     }
 
     [Fact]
-    public async Task HundredLongestUtf16SuggestionsFitExistingBoundAndKeepOrder()
+    public async Task HundredLongestUtf16SuggestionsKeepTheirOrderAndHasMore()
     {
         var values = Enumerable.Range(0, 100).Select(i => i.ToString("000") + new string('店', 97)).Reverse().ToArray();
         using var f = new Fixture(_ => Json(new { suggestions = values, hasMore = true }));

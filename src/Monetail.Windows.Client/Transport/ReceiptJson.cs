@@ -22,6 +22,20 @@ internal static class ReceiptJson
         }
     };
     internal static JsonSerializerOptions TaxRateOptions { get; } = MonetailApiClient.WithValidatedExtensions(Options, typeof(TaxRatesPayload), typeof(TaxRateInfo));
+    private static readonly JsonSerializerOptions HistoryOptions = MonetailApiClient.WithValidatedExtensions(Options, typeof(ReceiptSuggestionsPayload), typeof(ReceiptAutofillInfo));
+
+    internal static T ReadHistory<T>(byte[] bytes) where T : class
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<T>(bytes, HistoryOptions) ?? throw new JsonException();
+        }
+        catch (Exception error) when (error is JsonException or InvalidOperationException)
+        {
+            throw new ApiConnectionException();
+        }
+    }
+
     internal static string Serialize<T>(T value) => JsonSerializer.Serialize(value, Options);
     internal static async Task<T> ReadAsync<T>(HttpContent content, CancellationToken token) where T : class
     {
@@ -80,7 +94,9 @@ internal sealed class ReceiptCandidateNames : Collection<string>
 {
     protected override void InsertItem(int index, string item)
     {
-        if (Count >= 100 || item is null || item.Length > 100) throw new JsonException(); base.InsertItem(index, item);
+        if (Count >= 100 || string.IsNullOrWhiteSpace(item) || item.Length > 100)
+            throw new JsonException();
+        base.InsertItem(index, item);
     }
 }
 internal sealed record ReceiptPagePayload(ReceiptSummaryInfo[] Receipts, string? NextCursor);
