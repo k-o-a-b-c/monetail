@@ -256,15 +256,17 @@ public sealed partial class MonetailApiClient : IDisposable
 
     private static JsonDocument ReadBusinessJson(byte[] bytes)
     {
-        var document = Parse(bytes, new JsonDocumentOptions { AllowDuplicateProperties = false });
+        JsonDocument? document = null;
         try
         {
+            document = Parse(bytes, new JsonDocumentOptions { AllowDuplicateProperties = false });
             ValidateStrings(document.RootElement);
             return document;
         }
         catch (InvalidOperationException)
         {
-            document.Dispose();
+            // キーは重複検証中、値は文字列の読取時に遅延デコードされる。
+            document?.Dispose();
             throw new ApiConnectionException();
         }
     }

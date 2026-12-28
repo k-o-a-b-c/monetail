@@ -611,6 +611,7 @@ public sealed class CategoriesClientTests
     [InlineData(403, "{", "application/json")]
     [InlineData(404, "{", "application/vnd.monetail+json")]
     [InlineData(429, "{", "Application/JSON")]
+    [InlineData(429, "", "application/json")]
     [InlineData(403, """{"extension":{"name":"\uD800"}}""", "application/json")]
     [InlineData(404, """{"extension":{"\uD800":1}}""", "application/json")]
     [InlineData(429, """{"extension":["\uD800"]}""", "application/vnd.monetail+json")]
@@ -643,7 +644,7 @@ public sealed class CategoriesClientTests
 
     [Theory]
     [InlineData("<html>Too many requests</html>", "text/html")]
-    [InlineData("", "application/json")]
+    [InlineData("", "text/plain")]
     [InlineData("""{"extension":["𠮷"]}""", "application/json")]
     public async Task RateLimitStillAcceptsOrdinaryBoundaryResponses(string body, string media)
     {
