@@ -12,7 +12,7 @@ A-5-1で、人物・科目・支払方法の一覧取得と書込（作成の成
 
 ### クエリ名・値の個数の検証（DEC-372・441・471）
 
-[共通のクエリ契約](../common/validation.md#jsonクエリ)に合わせ、レシート・振替の一覧GETは標準 `IQueryCollection` のまま名前を大小文字を区別せず照合する。各項目は1値だけとし、未知・重複（大小違いを含む）は該当名の400 `invalid_input`。継続位置の照合は従来どおり解析後の条件値を使う。[月全件取得・focus廃止](transactions.md)に合わせ、レシートの旧 `focusReceiptId` は未知クエリとして拒否する。振替の `focusTransferId` とcursorとの併用拒否はA-9までは従来どおり。
+[共通のクエリ契約](../common/validation.md#jsonクエリ)に合わせ、レシート・振替の一覧GETは標準 `IQueryCollection` のまま名前を大小文字を区別せず照合する。各項目は1値だけとし、未知・重複（大小違いを含む）は該当名の400 `invalid_input`。継続位置の照合は従来どおり解析後の条件値を使う。[月全件取得・focus廃止](transactions.md)に合わせ、旧 `focusReceiptId` と `focusTransferId` は未知クエリとして拒否する。両一覧とも月指定のcursorは空文字を含め400、全期間の検索語の省略と空は同じ条件とする。
 
 [家計簿](../features/ledgers.md#検証の優先順位)の一覧・個別GET・指定open・open-last、人物／科目／支払方法／参加者／招待の一覧GETにはクエリ項目がない。名前だけ・空値・同名の繰返しも未定義クエリとして、該当名付きの400で拒否する。家計簿一覧とopen-lastは受付時認証後、指定家計簿と3マスタは参加確認後、参加者・招待一覧はAdmin確認後に検証する。不正なopenで最終選択を更新しない。
 

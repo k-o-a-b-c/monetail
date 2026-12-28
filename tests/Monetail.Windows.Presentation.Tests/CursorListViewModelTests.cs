@@ -12,7 +12,6 @@ public sealed class CursorListViewModelTests
         private bool started;
         protected override bool HasQuery => started;
         protected override string? FindSavedItem(Guid id) => Rows.FirstOrDefault(row => row == id.ToString());
-        protected override Task RetrySavedAsync(Guid id, CancellationToken token) => StartAsync();
         public override string ErrorText => "取得失敗";
         public Task StartAsync()
         {
@@ -21,7 +20,7 @@ public sealed class CursorListViewModelTests
             return ReadAsync(false, default);
         }
         protected override Task<CursorPage<string>> LoadPageAsync(string? cursor, CancellationToken token) => load(cursor, token);
-        protected override ReadFailure ClassifyFailure(Exception error, string? cursor) => error switch
+        protected override ReadFailure ClassifyFailure(Exception error) => error switch
         {
             InvalidCursor => ReadFailure.InvalidCursor,
             IOException => ReadFailure.Failure,

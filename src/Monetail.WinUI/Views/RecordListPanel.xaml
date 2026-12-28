@@ -6,12 +6,9 @@
     <Grid RowSpacing="12">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="1"/><RowDefinition Height="*"/></Grid.RowDefinitions>
         <Grid ColumnSpacing="8">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <TextBlock Text="{x:Bind Heading, Mode=OneWay}" Style="{ThemeResource SubtitleTextBlockStyle}" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2"/>
-            <Button x:Name="ReturnToStart" Grid.Column="1" Content="先頭に戻る" HorizontalAlignment="Left" VerticalAlignment="Center"
-                    Command="{x:Bind ReturnToStartCommand, Mode=OneWay}" Visibility="{x:Bind Show(State.IsFocused), Mode=OneWay, FallbackValue=Collapsed}"
-                    AutomationProperties.AutomationId="{x:Bind Id(AutomationPrefix, 'ReturnToStart'), Mode=OneWay}"/>
-            <Button x:Name="Register" Grid.Column="2" Content="＋ 登録" Command="{x:Bind RegisterCommand, Mode=OneWay}"
+            <Button x:Name="Register" Grid.Column="1" Content="＋ 登録" Command="{x:Bind RegisterCommand, Mode=OneWay}"
                     AutomationProperties.Name="{x:Bind RegistrationName(Heading), Mode=OneWay}" AutomationProperties.AutomationId="{x:Bind RegisterAutomationId, Mode=OneWay}"/>
         </Grid>
         <Border Grid.Row="1" Background="{ThemeResource ControlStrokeColorDefaultBrush}"/>

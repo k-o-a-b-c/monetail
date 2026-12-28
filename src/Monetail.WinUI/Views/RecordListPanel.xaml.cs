@@ -41,14 +41,6 @@ public sealed partial class RecordListPanel : UserControl
         set => SetValue(RegisterCommandProperty, value);
     }
 
-    public static readonly DependencyProperty ReturnToStartCommandProperty = DependencyProperty.Register(
-        nameof(ReturnToStartCommand), typeof(ICommand), typeof(RecordListPanel), new PropertyMetadata(null, Refresh));
-    public ICommand? ReturnToStartCommand
-    {
-        get => (ICommand?)GetValue(ReturnToStartCommandProperty);
-        set => SetValue(ReturnToStartCommandProperty, value);
-    }
-
     public static readonly DependencyProperty AutomationPrefixProperty = DependencyProperty.Register(
         nameof(AutomationPrefix), typeof(string), typeof(RecordListPanel), new PropertyMetadata("", Refresh));
     public string AutomationPrefix

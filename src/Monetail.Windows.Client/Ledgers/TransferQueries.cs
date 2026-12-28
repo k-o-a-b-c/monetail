@@ -15,19 +15,18 @@ public sealed record TransferListQuery
     public Guid? PaymentMethodId { get; }
     public string? Q { get; }
     public string? Cursor { get; }
-    public Guid? FocusTransferId { get; }
-    public TransferListQuery(string month, Guid? ownerPersonId = null, Guid? paymentMethodId = null, string? q = null, string? cursor = null, Guid? focusTransferId = null)
+    public TransferListQuery(string month, Guid? ownerPersonId = null, Guid? paymentMethodId = null, string? q = null, string? cursor = null)
     {
         if (month != "all" && (month is not { Length: 7 } || !DateOnly.TryParseExact(month + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)))
             throw new TransferInputException("month", "年月をYYYY-MMまたはallで指定してください。");
         if (ownerPersonId is Guid owner) TransferQueries.Id(owner, "ownerPersonId");
         if (paymentMethodId is Guid payment) TransferQueries.Id(payment, "paymentMethodId");
-        if (focusTransferId is Guid focus) TransferQueries.Id(focus, "focusTransferId");
-        if (focusTransferId is not null && cursor is not null) throw new TransferInputException("focusTransferId", "カーソルと同時に指定できません。");
-        Month = month; OwnerPersonId = ownerPersonId; PaymentMethodId = paymentMethodId; Q = q; Cursor = cursor; FocusTransferId = focusTransferId;
+        if (month != "all" && cursor is not null)
+            throw new TransferInputException("cursor", "カーソルは全期間の場合だけ指定できます。");
+        Month = month; OwnerPersonId = ownerPersonId; PaymentMethodId = paymentMethodId; Q = q; Cursor = cursor;
     }
     internal string Query => TransferQueries.Encode(("month", Month), ("ownerPersonId", OwnerPersonId?.ToString("D")),
-        ("paymentMethodId", PaymentMethodId?.ToString("D")), ("q", Q), ("cursor", Cursor), ("focusTransferId", FocusTransferId?.ToString("D")));
+        ("paymentMethodId", PaymentMethodId?.ToString("D")), ("q", Q), ("cursor", Cursor));
 }
 
 public sealed record TransferSuggestionQuery

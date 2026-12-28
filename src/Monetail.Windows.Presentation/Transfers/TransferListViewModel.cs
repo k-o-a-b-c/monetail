@@ -38,9 +38,10 @@ public sealed partial class TransferListViewModel(
         foreach (var row in Rows)
             row.RefreshName();
     }
-    public Guid? FocusTransferId => conditions?.FocusTransferId;
     public override string ErrorText => Failure switch
     {
+        ApiConnectionException { SizeFailure: ResponseSizeFailure.FixedResponse } => "取得データ量が上限を超えています。",
+        ApiConnectionException { SizeFailure: ResponseSizeFailure.SearchResult } => "取得データ量が上限を超えています。検索条件を絞り込んでください。",
         TransferRequestException { StatusCode: HttpStatusCode.NotFound } => "この家計簿は開けません。参加状態を確認してください。",
         TransferRequestException { StatusCode: HttpStatusCode.Forbidden } => "この操作を行う権限がありません。",
         TransferRequestException { StatusCode: HttpStatusCode.ServiceUnavailable } => "サーバーが一時的に利用できません。",
@@ -50,49 +51,38 @@ public sealed partial class TransferListViewModel(
     };
     private TransferListQuery? conditions;
     protected override bool HasQuery => conditions is not null;
-    public Task StartAsync(TransferListQuery query, CancellationToken token = default)
+    public Task StartAsync(TransferListQuery query, CancellationToken token = default) =>
+        FailedSavedTarget is Guid id && query == conditions
+            ? ReadSavedMonthAsync(query, id, token)
+            : StartReadAsync(query, token);
+
+    private Task StartReadAsync(TransferListQuery query, CancellationToken token, Guid? selectAfterLoad = null)
     {
-        return StartReadAsync(query, token);
-    }
-    private Task StartReadAsync(TransferListQuery query, CancellationToken token, bool findingSaved = false)
-    {
-        ResetPages(findingSaved);
-        conditions = new(query.Month, query.OwnerPersonId, query.PaymentMethodId, query.Q, focusTransferId: query.FocusTransferId);
+        ResetPages(selectAfterLoad);
+        conditions = new(query.Month, query.OwnerPersonId, query.PaymentMethodId, query.Q);
         return ReadAsync(false, token);
     }
-    public Task ShowSavedAsync(TransferListQuery query, Guid transferId, CancellationToken token = default) =>
-        base.ShowSavedAsync(transferId, () => StartReadAsync(query, token, findingSaved: true), query.FocusTransferId is not null, token);
-    protected override bool HasFocus => conditions?.FocusTransferId is not null;
+
+    public Task ShowDeletedAsync(CancellationToken token = default) => StartReadAsync(search.TransferQuery(), token);
+
+    public Task ShowSavedAsync(Guid transferId, CancellationToken token = default) =>
+        ReadSavedMonthAsync(search.TransferQuery(), transferId, token);
+
+    private Task ReadSavedMonthAsync(TransferListQuery query, Guid id, CancellationToken token)
+    {
+        if (query.Month == "all") throw new ArgumentException("保存した振替の取引月が必要です。", nameof(query));
+        return StartReadAsync(query, token, id);
+    }
+
     protected override TransferListItem? FindSavedItem(Guid id) => Rows.FirstOrDefault(row => row.TransferId == id);
-    protected override Func<Guid, CancellationToken, Task>? FocusMissingSaved => FocusSavedAsync;
-    private Task FocusSavedAsync(Guid id, CancellationToken token)
-    {
-        var query = conditions!;
-        return StartReadAsync(new(query.Month, query.OwnerPersonId, query.PaymentMethodId, query.Q, focusTransferId: id), token, findingSaved: true);
-    }
-    protected override Task RetrySavedAsync(Guid id, CancellationToken token) => ShowSavedAsync(search.TransferQuery(), id, token);
-    [RelayCommand]
-    public Task ReturnToStartAsync(CancellationToken token = default) => conditions is { } query
-        ? StartAsync(new(query.Month, query.OwnerPersonId, query.PaymentMethodId, query.Q), token) : Task.CompletedTask;
-    protected override void ResetReadOrigin()
-    {
-        var query = conditions!;
-        conditions = new(query.Month, query.OwnerPersonId, query.PaymentMethodId, query.Q);
-    }
-    protected override void NotifyState()
-    {
-        base.NotifyState();
-        OnPropertyChanged(nameof(FocusTransferId));
-    }
     protected override async Task<CursorPage<TransferListItem>> LoadPageAsync(string? cursor, CancellationToken token)
     {
         var query = conditions!;
-        var page = await load(new(query.Month, query.OwnerPersonId, query.PaymentMethodId, query.Q, cursor, cursor is null ? query.FocusTransferId : null), token);
+        var page = await load(new(query.Month, query.OwnerPersonId, query.PaymentMethodId, query.Q, cursor), token);
         return new(page.Transfers.Select(row => new TransferListItem(row, paymentName)), page.NextCursor);
     }
-    protected override ReadFailure ClassifyFailure(Exception error, string? cursor) => error switch
+    protected override ReadFailure ClassifyFailure(Exception error) => error switch
     {
-        TransferRequestException { StatusCode: HttpStatusCode.NotFound } when cursor is null && conditions?.FocusTransferId is not null => ReadFailure.Restart,
         TransferRequestException { StatusCode: HttpStatusCode.BadRequest, Code: "invalid_cursor" } => ReadFailure.InvalidCursor,
         ApiConnectionException or LedgerRequestException or TransferRequestException or AuthenticationRejectedException or AuthenticationContextChangedException
             or PeopleRequestException or PaymentMethodRequestException or CategoryRequestException or IOException or HttpRequestException

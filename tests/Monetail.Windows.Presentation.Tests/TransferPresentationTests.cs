@@ -168,7 +168,7 @@ public sealed class TransferPresentationTests
         Assert.Contains(nameof(model.CanRetry), names);
     }
     [Fact]
-    public async Task ContinueAndReturnCommandsPreserveThePagingAndFocusContracts()
+    public async Task ContinueCommandPreservesAllPeriodPaging()
     {
         var calls = new List<TransferListQuery>();
         using var model = Create((q, _) =>
@@ -176,18 +176,13 @@ public sealed class TransferPresentationTests
             calls.Add(q);
             return Task.FromResult(new TransferListInfo(Rows((calls.Count - 1) * 100, 100), "next"));
         });
-        await model.StartAsync(new("all", focusTransferId: Guid.NewGuid()));
-        Assert.True(model.IsFocused);
+        await model.StartAsync(new("all"));
         await model.ObserveViewportAsync(99, false, false);
         await model.ObserveViewportAsync(199, false, false);
         Assert.True(model.ContinueCommand.CanExecute(null));
         await model.ContinueCommand.ExecuteAsync(null);
         Assert.Equal(400, model.Rows.Count);
-        await model.ReturnToStartCommand.ExecuteAsync(null);
-        Assert.False(model.IsFocused);
-        Assert.Null(calls[^1].FocusTransferId);
-        Assert.Null(calls[^1].Cursor);
-        Assert.Equal(100, model.Rows.Count);
+        Assert.Equal("next", calls[^1].Cursor);
     }
     [Fact]
     public async Task MasterNameRefreshChangesOnlyNamesAndRetainsRowsSelectionAmountsAndNoAdditionalGet()
@@ -230,75 +225,6 @@ public sealed class TransferPresentationTests
         Assert.Equal(1, calls);
         Assert.True(model.IsInitialFailure);
     }
-    [Fact]
-    public async Task FailedSavedDiscoveryCanBeExplicitlyRetriedWithoutAnOutsideSavedSelectionField()
-    {
-        var calls = 0;
-        var saved = Rows(100, 1)[0];
-        using var model = Create((q, _) => ++calls == 2 ? Task.FromException<TransferListInfo>(new HttpRequestException())
-            : Task.FromResult(q.Cursor is null ? new TransferListInfo(Rows(0, 100), "next") : new TransferListInfo([saved], null)));
-        await model.ShowSavedAsync(new("all"), saved.TransferId);
-        Assert.True(model.IsContinuationFailure);
-        Assert.False(model.IsFindingSaved);
-        await model.RetryCommand.ExecuteAsync(null);
-        Assert.Equal(saved.TransferId, model.SelectedItem?.TransferId);
-        Assert.False(model.IsFindingSaved);
-        Assert.Equal(4, calls);
-    }
-    [Fact]
-    public async Task SavedDiscoveryResumesTheInterruptedCursorAndKeepsTheThreePageBudget()
-    {
-        var queries = new List<TransferListQuery>();
-        var pending = new TaskCompletionSource<TransferListInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var model = Create((q, _) =>
-        {
-            queries.Add(q);
-            return queries.Count == 2 ? pending.Task
-                : Task.FromResult(new TransferListInfo(Rows(q.Cursor is null ? 0 : 100, 100), "next"));
-        });
-        var id = Rows(100, 1)[0].TransferId;
-        var showing = model.ShowSavedAsync(new("all"), id);
-        model.Suspend();
-        pending.SetResult(new(Rows(100, 100), "stale"));
-        await showing;
-        Assert.Equal(100, model.Rows.Count);
-        await model.ResumeAsync();
-        Assert.Equal("next", queries[^1].Cursor);
-        Assert.Equal(id, model.SelectedTransferId);
-        Assert.False(model.IsFindingSaved);
-        Assert.Equal(1, model.AutomaticFillCount);
-        Assert.Equal(3, queries.Count);
-    }
-    [Fact]
-    public async Task ResumedFocus404FallsBackOnceEvenWhenTheReplacementRequestCompletesSynchronously()
-    {
-        var queries = new List<TransferListQuery>();
-        var pending = new TaskCompletionSource<TransferListInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var target = Rows(500, 1)[0].TransferId;
-        using var model = Create((q, _) =>
-        {
-            queries.Add(q);
-            if (queries.Count == 4)
-                return pending.Task;
-            if (q.FocusTransferId is not null)
-                throw new TransferRequestException(HttpStatusCode.NotFound, "not_found", null);
-            return Task.FromResult(queries.Count > 4 ? new TransferListInfo([], null)
-                : new TransferListInfo(Rows((queries.Count - 1) * 100, 100), "next"));
-        });
-        var showing = model.ShowSavedAsync(new("all"), target);
-        model.Suspend();
-        pending.SetException(new TransferRequestException(HttpStatusCode.NotFound, "not_found", null));
-        await showing;
-        await model.ResumeAsync();
-        Assert.Equal(6, queries.Count);
-        Assert.Equal(2, queries.Count(q => q.FocusTransferId == target));
-        Assert.Null(model.FocusTransferId);
-        Assert.Null(model.Failure);
-        Assert.Null(model.SelectedItem);
-        Assert.False(model.IsFindingSaved);
-        Assert.Empty(model.Rows);
-    }
-
     [Fact]
     public async Task SharedSearchCanReplaceAPendingReadAndRejectTheOldReply()
     {

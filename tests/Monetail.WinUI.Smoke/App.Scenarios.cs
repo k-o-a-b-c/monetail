@@ -19,7 +19,7 @@ public partial class App
         new("transfer-editor", "transfer-editor", CheckTransferEditor),
         new("transfer-safety", "transfer-editor", CheckTransferSafety),
         new("transfer-suggestions", "transfer-editor", CheckTransferSuggestions),
-        new("transfer-focus", "transfer-editor", CheckTransferFocus),
+        new("transfer-saved-month", "transfer-editor", CheckTransferSavedMonth),
         new("transfer-opening", "transfer-editor", CheckTransferOpening),
         // 起動/接続の独立試験は先行プロセスへ配分し、全件と各120秒上限を維持する。
         new("connection-flow", "transfer-editor", () => CheckConnectionFlow(output, capture)),

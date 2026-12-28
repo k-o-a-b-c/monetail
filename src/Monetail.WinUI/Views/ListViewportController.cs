@@ -103,8 +103,12 @@ internal sealed class ListViewportController
             if (!ReferenceEquals(current(), model) || !ReferenceEquals(model.SelectedItem, selected))
                 return;
 
+            var index = list.Items.IndexOf(selected);
+            if (list.ItemsPanelRoot is ItemsStackPanel panel && index >= 0 && index >= panel.FirstVisibleIndex && index <= panel.LastVisibleIndex)
+                return;
+
             IgnoreUserScroll();
-            list.ScrollIntoView(selected, ScrollIntoViewAlignment.Leading);
+            list.ScrollIntoView(selected);
         });
     }
 

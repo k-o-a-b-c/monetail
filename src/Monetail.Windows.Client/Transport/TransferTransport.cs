@@ -24,9 +24,16 @@ public sealed partial class MonetailApiClient
     public Task<TransferListInfo> ListTransfersAsync(Guid ledgerId, TransferListQuery query, CancellationToken token = default) =>
         Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
         {
-            var page = await SendTransferAsync<TransferPagePayload>($"{TransferPath(ledgerId)}/transfers?{query.Query}", access, cancellation, stream: true, cursorSent: query.Cursor is not null);
-            if (page.Transfers is null || page.Transfers.Select(row => row.TransferId).Distinct().Count() != page.Transfers.Count ||
-                query.FocusTransferId is Guid focus && (page.Transfers.Count == 0 || page.Transfers[0].TransferId != focus)) throw new ApiConnectionException();
+            var bytes = await SendResponseAsync(HttpMethod.Get, $"{TransferPath(ledgerId)}/transfers?{query.Query}", access, cancellation,
+                (content, ct) => ReadBusinessResponseAsync(content, ct, ResponseSizeFailure.SearchResult),
+                recordBoundaryFailure: ReadTransferFailure, requestFailure: (status, code, field) => new TransferRequestException(status, code, field),
+                successStatus: HttpStatusCode.OK, validateSuccess: response => RequireJsonContent(response.Content),
+                cursorSent: query.Cursor is not null, acceptsZstd: true);
+            var page = TransferJson.ReadList(bytes);
+            if (page.Transfers is null || page.Transfers.Any(row => row is null) ||
+                page.Transfers.Select(row => row.TransferId).Distinct().Count() != page.Transfers.Length ||
+                (query.Month == "all" ? page.Transfers.Length > 100 : page.NextCursor is not null))
+                throw new ApiConnectionException();
             return new TransferListInfo(page.Transfers.Select(row => row with { Memo = CheckTransfer(row.Name, row.FromPaymentMethodId, row.ToPaymentMethodId, row.Amount, row.Memo) }).ToArray(), page.NextCursor);
         }, token);
     public Task<TransferInfo> GetTransferAsync(Guid ledgerId, Guid transferId, CancellationToken token = default) =>
@@ -59,10 +66,10 @@ public sealed partial class MonetailApiClient
                 result.FromPaymentMethodId is Guid from && (from == result.ToPaymentMethodId || query.FromPaymentMethodId is Guid requested && from != requested)) throw new ApiConnectionException();
             return result;
         }, token);
-    private Task<T> SendTransferAsync<T>(string path, string access, CancellationToken token, bool stream = false, bool cursorSent = false, bool acceptsForbidden = false) where T : class =>
+    private Task<T> SendTransferAsync<T>(string path, string access, CancellationToken token, bool stream = false, bool acceptsForbidden = false) where T : class =>
         SendResponseAsync<T>(HttpMethod.Get, path, access, token,
             stream ? TransferJson.ReadAsync<T> : async (content, ct) => TransferJson.Read<T>(await ReadBoundedAsync(content, ct)),
-            recordBoundaryFailure: ReadTransferFailure, requestFailure: (status, code, field) => new TransferRequestException(status, code, field), successStatus: HttpStatusCode.OK, cursorSent: cursorSent, acceptsForbidden: acceptsForbidden);
+            recordBoundaryFailure: ReadTransferFailure, requestFailure: (status, code, field) => new TransferRequestException(status, code, field), successStatus: HttpStatusCode.OK, acceptsForbidden: acceptsForbidden);
     private static string TransferPath(Guid ledgerId) { TransferQueries.Id(ledgerId, "ledgerId"); return $"ledgers/{ledgerId:D}"; }
     private static TransferInfo ValidateTransfer(TransferInfo row, Guid transferId)
     {

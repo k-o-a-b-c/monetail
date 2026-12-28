@@ -25,7 +25,10 @@ public sealed partial class TransferListApiTests
             _ => initial.Replace("q=ABC", "q=other")
         };
         var error = await TransferPage(f, next + "&cursor=" + Uri.EscapeDataString(cursor), 400);
-        AssertInvalidCursor(error);
+        if (change == "month")
+            Assert.Equal("cursor", InvalidInputAssertions.ReadField(error));
+        else
+            AssertInvalidCursor(error);
     }
 
     [Fact]
@@ -97,12 +100,11 @@ public sealed partial class TransferListApiTests
         Assert.Empty((await plain.Content.ReadFromJsonAsync<JsonObject>())!["transfers"]!.AsArray());
     }
     [Fact]
-    public async Task TransferListCursorDistinguishesOmittedAndEmptySearchAndReceiptPurpose()
+    public async Task TransferListCursorCannotBeUsedForReceiptsAndViceVersa()
     {
         await using var f = await RecordApiFixture.Create(); SeedTransferList(f, 101); SeedList(f, 101);
         var transfer = (await TransferPage(f, "month=all"))["nextCursor"]!.GetValue<string>();
         var receipt = (await ListPage(f, "month=all"))["nextCursor"]!.GetValue<string>(); var before = f.Snapshot();
-        AssertInvalidCursor(await TransferPage(f, "month=all&q=&cursor=" + Uri.EscapeDataString(transfer), 400));
         AssertInvalidCursor(await TransferPage(f, "month=all&cursor=" + Uri.EscapeDataString(receipt), 400));
         AssertInvalidCursor(await ListPage(f, "month=all&cursor=" + Uri.EscapeDataString(transfer), 400));
         var protector = f.App.Factory.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("Monetail.TransferList.Cursor.v1");

@@ -7,21 +7,10 @@ using Monetail.Api.Features.Monetail.Receipts;
 
 namespace Monetail.Api.Features.Monetail.Transfers;
 
-/// <summary>共通の5項目検証にフォーカス指定を加え、振替専用purposeで継続位置を保護する。</summary>
-internal sealed record TransferListQuery(ReceiptListQuery Filter, Guid? FocusTransferId)
+/// <summary>一覧の条件はレシートと共通とし、全期間の継続位置は振替専用のpurposeで保護する。</summary>
+internal sealed record TransferListQuery(ReceiptListQuery Filter)
 {
-    internal static TransferListQuery Read(IQueryCollection query)
-    {
-        const string focusKey = "focusTransferId";
-        Guid? focusId = null;
-        if (query.TryGetValue(focusKey, out var focus))
-        {
-            if (focus.Count != 1 || query.ContainsKey("cursor"))
-                throw LedgerPayload.Bad("フォーカス指定は1件とし、カーソルと同時に指定しないでください。", focusKey);
-            focusId = LedgerPayload.QueryUuid(focus.ToString(), focusKey);
-        }
-        return new(ReceiptListQuery.Read(query, focusKey), focusId);
-    }
+    internal static TransferListQuery Read(IQueryCollection query) => new(ReceiptListQuery.Read(query));
 
     private string Fingerprint(Guid ledger) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { LedgerId = ledger.ToString("N"), Filter.Month, OwnerPersonId = Filter.OwnerPersonId?.ToString("N"), PaymentMethodId = Filter.PaymentMethodId?.ToString("N"), Search = Filter.NormalizedSearch })));
     private static IDataProtector Protector(IDataProtectionProvider provider) => provider.CreateProtector("Monetail.TransferList.Cursor.v1");
