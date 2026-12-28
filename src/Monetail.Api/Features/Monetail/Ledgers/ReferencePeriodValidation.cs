@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Monetail.Api.Features.Monetail.Balances;
 using Monetail.Api.Features.Monetail.Receipts;
 using Monetail.Api.Features.Monetail.Transfers;
 
@@ -6,11 +7,14 @@ namespace Monetail.Api.Features.Monetail.Ledgers;
 
 public sealed partial class LedgerManagementService
 {
-    private async Task<string?> FindPeriodViolationAsync(IQueryable<DateTime> dates, DateOnly? from, DateOnly? to, CancellationToken token)
+    private async Task<string?> FindPeriodViolationAsync(IQueryable<DateTime> dates, DateOnly? from, DateOnly? to, CancellationToken token,
+        IQueryable<DateOnly>? balanceDates = null)
     {
-        if (from is DateOnly first && await dates.AnyAsync(day => day < first.ToDateTime(TimeOnly.MinValue), token))
+        if (from is DateOnly first && (await dates.AnyAsync(day => day < first.ToDateTime(TimeOnly.MinValue), token) ||
+            balanceDates is not null && await balanceDates.AnyAsync(day => day < first, token)))
             return "validFrom";
-        if (to is DateOnly last && await dates.AnyAsync(day => day > last.ToDateTime(new TimeOnly(23, 59, 59)), token))
+        if (to is DateOnly last && (await dates.AnyAsync(day => day > last.ToDateTime(new TimeOnly(23, 59, 59)), token) ||
+            balanceDates is not null && await balanceDates.AnyAsync(day => day > last, token)))
             return "validTo";
         return null;
     }
@@ -36,7 +40,10 @@ public sealed partial class LedgerManagementService
         var transfers = context.Set<LedgerTransfer>()
             .Where(row => row.LedgerId == ledger && (row.FromPaymentMethodId == paymentMethod || row.ToPaymentMethodId == paymentMethod))
             .Select(row => row.TransactionAt);
-        return FindPeriodViolationAsync(receipts.Union(transfers), from, to, token);
+        var balanceDates = context.Set<LedgerBalance>()
+            .Where(row => row.LedgerId == ledger && row.PaymentMethodId == paymentMethod)
+            .Select(row => row.Date);
+        return FindPeriodViolationAsync(receipts.Union(transfers), from, to, token, balanceDates);
     }
 
     private Task<string?> FindPersonPeriodViolationAsync(Guid ledger, Guid person, DateOnly? from, DateOnly? to, CancellationToken token)
@@ -56,7 +63,11 @@ public sealed partial class LedgerManagementService
                           join destination in context.Set<LedgerPaymentMethod>() on new { transfer.LedgerId, Id = transfer.ToPaymentMethodId } equals new { destination.LedgerId, destination.Id }
                           where transfer.LedgerId == ledger && (source.OwnerPersonId == person || destination.OwnerPersonId == person)
                           select transfer.TransactionAt;
+        var balanceDates = from balance in context.Set<LedgerBalance>()
+                           join payment in context.Set<LedgerPaymentMethod>() on new { balance.LedgerId, Id = balance.PaymentMethodId } equals new { payment.LedgerId, payment.Id }
+                           where balance.LedgerId == ledger && payment.OwnerPersonId == person
+                           select balance.Date;
         return FindPeriodViolationAsync(paying.Select(row => row.TransactionAt)
-            .Union(targeted.Select(row => row.TransactionAt)).Union(transferred), from, to, token);
+            .Union(targeted.Select(row => row.TransactionAt)).Union(transferred), from, to, token, balanceDates);
     }
 }

@@ -1,6 +1,7 @@
 using Monetail.Domain.Ledgers;
 using Monetail.Domain.Masters;
 using Microsoft.EntityFrameworkCore;
+using Monetail.Api.Features.Monetail.Balances;
 using Monetail.Authentication;
 using Monetail.Api.Persistence;
 using Monetail.Api.Features.Monetail.Operations;
@@ -164,7 +165,8 @@ public sealed class LedgerService(ApiDbContext context, TimeProvider time, ILogg
             throw new LedgerApiFault(409, "revision_conflict", "ほかの操作で家計簿が変更されています。");
 
         if (await context.Set<LedgerReceipt>().AnyAsync(row => row.LedgerId == ledgerId, token) ||
-            await context.Set<LedgerTransfer>().AnyAsync(row => row.LedgerId == ledgerId, token))
+            await context.Set<LedgerTransfer>().AnyAsync(row => row.LedgerId == ledgerId, token) ||
+            await context.Set<LedgerBalance>().AnyAsync(row => row.LedgerId == ledgerId, token))
             throw new LedgerApiFault(409, "referenced", "業務記録がある家計簿は削除できません。");
 
         var members = context.Set<LedgerMember>().Where(row => row.LedgerId == ledgerId);

@@ -58,7 +58,7 @@ Windows版の操作とデータ保全を尊重し、Webでの業務入力より�
 
 | 段階 | 範囲・順序 | 現在地 |
 | --- | --- | --- |
-| D | Domainの業務型・共通ルールの整備 | D-1〜D-5の共通処理を実装・接続。D-6・D-7はDomainのみ。[D-8の横断点検と保存文字列の整合修正を完了](https://github.com/k-o-a-b-c/monetail/pull/485)。残高・支払メモ・集計のAPI／画面への接続は後続 |
+| D | Domainの業務型・共通ルールの整備 | D-1〜D-5の共通処理を実装・接続。D-6の残高登録・評価額判定はA-11でAPIへ接続。推算とD-7はDomainのみ。[D-8の横断点検と保存文字列の整合修正を完了](https://github.com/k-o-a-b-c/monetail/pull/485)。残高の画面、推算・支払メモ・集計のAPI／画面は後続 |
 | DI | API・Windowsの依存関係と寿命の整理 | DI-1は既存APIの標準登録・同一Scoped DbContextと実HTTPホスト／テスト構成を点検。DI-2・DI-3は[WindowsのWindow単位の合成・解放](architecture/winui.md#接続と認証)を実装 |
 | A | 業務API・DBの確定仕様への適合と内部構造整理 | A-1の業務応答圧縮・要求メディアタイプ・本文不要操作・429通知・実装済みDELETEのAPI／Windows接続・業務JSONの厳密読取と読取前の基本ロール確認を整備し、A-2の実装済み業務要求IDのヘッダー化・不一致再使用の422・業務保存先障害503・3マスタの同名・作成結果削除済み・参照・期間競合409のProblem Detailsを実装。[共通HTTPの残る差分](specs/api/implementation/http.md)は別途対応。[A-3-1](https://github.com/k-o-a-b-c/monetail/pull/522)で家計簿一覧・順序版と作成／開く操作を分離 |
 | W | Windows Client・Presentation・WinUIの確定仕様への適合 | 後続（同時変更が必要なAPI契約はAで同期） |
@@ -98,12 +98,12 @@ Windows版の操作とデータ保全を尊重し、Webでの業務入力より�
 | A-3 | 家計簿。[A-3-1](https://github.com/k-o-a-b-c/monetail/pull/522)で一覧・順序版・作成と開く操作を整備。A-3-2で本人の並び順PUTとWindowsの順序変更を実装。A-3-3で名前変更PATCHとWindowsの編集ダイアログを実装。[A-3-4](https://github.com/k-o-a-b-c/monetail/pull/531)で家計簿削除とWindowsの確認・一覧復帰を実装 |
 | A-4 | 参加者・家計簿招待。[A-4](https://github.com/k-o-a-b-c/monetail/pull/532)で参加者管理の単一選択・対象不在時の一覧復帰に対応し、更新・除外の原子性を検証。招待の管理と受領は[実装台帳](specs/api/implementation/ledger-management.md)を参照 |
 | A-5 | 人物・科目。[A-5-1](https://github.com/k-o-a-b-c/monetail/pull/533)で、支払方法を含む3マスタの成功応答から操作者情報を除き、Windowsは家計簿APIから取得した権限を使う。[A-5-2](https://github.com/k-o-a-b-c/monetail/pull/534)で人物追加の表示順上限、人物・科目の保存後の選択解除、3マスタの編集・削除対象不在時の復旧に対応。残る機能別の差分は[マスタ実装台帳](specs/api/implementation/masters.md)を参照 |
-| A-6 | [A-6](https://github.com/k-o-a-b-c/monetail/pull/535)で支払方法の評価額属性と所有者別並び順の対象不在時の復旧に対応。共通税率の全履歴GETは実装済み。評価額記録に依存する制約は残高の工程で追加する（[マスタ実装台帳](specs/api/implementation/masters.md)） |
+| A-6 | [A-6](https://github.com/k-o-a-b-c/monetail/pull/535)で支払方法の評価額属性と所有者別並び順の対象不在時の復旧に対応。共通税率の全履歴GETは実装済み。評価額記録に依存する制約はA-11で実装（[マスタ実装台帳](specs/api/implementation/masters.md)） |
 | A-7 | レシート本体・計算・子データ整合性・一覧。A-7-1で月指定全件取得と保存行の選択を簡素化。A-7-2〜5で仮登録・税設定・保存文字列・作成時の保存IDを整備。A-7-6でレシート内部の親子削除をDBのCASCADEに統一。書込画面の接続はW-6（[実装台帳](specs/api/implementation/transactions.md)） |
 | A-8 | レシート履歴・自動補完。既存の2 GETと検索・補完の選定を維持し、Windows Clientの応答受信を共通HTTP・JSON契約に適合。画面での候補表示・手動入力の保護はW-6 |
 | A-9 | 振替本体・一覧 |
 | A-10 | 振替履歴候補・自動補完の2 GETとWindowsの共通応答受信。画面操作・復旧の全面照合はW-7 |
-| A-11 | 残高登録・一覧 |
+| A-11 | 登録残高の月／日付／全期間GET、変更行の一括PATCH、マスタ・家計簿の参照保護を実装。Windows画面・Client接続はW-8（[実装台帳](specs/api/implementation/balances.md)） |
 | A-12 | 推算残高（レシート・振替・登録残高・同一時点の取得） |
 | A-13 | 支払メモ |
 | A-14 | API/DB全体の責務・契約・参照制限・性能・検証の横断レビュー |

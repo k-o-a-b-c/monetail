@@ -46,7 +46,7 @@ public sealed class LedgerApiFilter(ILogger<LedgerApiFilter> logger) : IEndpoint
         {
             return BusinessErrors.RevisionConflict(error);
         }
-        catch (LedgerApiFault error) when (error.Status == 409 && error.Code is "duplicate_name" or "created_result_deleted" or "referenced" or "period_conflict" or "category_income_expense_conflict" or "person_already_assigned")
+        catch (LedgerApiFault error) when (error.Status == 409 && error.Code is "duplicate_name" or "created_result_deleted" or "referenced" or "period_conflict" or "category_income_expense_conflict" or "payment_method_valuation_conflict" or "person_already_assigned" or "duplicate_balance")
         {
             return BusinessErrors.MasterConflict(error);
         }
@@ -123,9 +123,11 @@ internal static class BusinessErrors
             title: error.Code switch
             {
                 "duplicate_name" => "同じ名前が登録されています。",
+                "duplicate_balance" => "同じ日付・支払方法の残高が既にあります。",
                 "created_result_deleted" => "作成結果は削除されています。",
                 "person_already_assigned" => "この人物は別の参加者に設定されています。",
                 "referenced" => "参照されているため削除できません。",
+                "payment_method_valuation_conflict" => "記録済みの評価額があります。",
                 "category_income_expense_conflict" => "使用済み科目の収支区分は変更できません。",
                 _ => "既存の記録が期間外になります。"
             },
