@@ -350,8 +350,6 @@ public sealed partial class TransferEditorPage : Page
         var epoch = transferSuggestionGeneration;
         var text = editor.Draft.Name;
         SuggestionError = "";
-        if (text.Length > 100)
-            return;
         var model = ViewModel!;
         using var cancellation = new CancellationTokenSource();
         transferSuggestionCancellation = cancellation;
@@ -383,7 +381,12 @@ public sealed partial class TransferEditorPage : Page
             {
                 TransferName.ItemsSource = null;
                 TransferName.IsSuggestionListOpen = false;
-                SuggestionError = "候補を取得できませんでした";
+                SuggestionError = error switch
+                {
+                    ApiConnectionException { SizeFailure: ResponseSizeFailure.SearchResult } => "取得データ量が上限を超えています。検索条件を絞り込んでください。",
+                    ApiConnectionException { SizeFailure: ResponseSizeFailure.FixedResponse } => "取得データ量が上限を超えています。",
+                    _ => "候補を取得できませんでした"
+                };
             }
         }
         catch (Exception error) when (error is AuthenticationRejectedException or AuthenticationContextChangedException)
@@ -547,7 +550,9 @@ public sealed partial class TransferEditorPage : Page
             if (ReferenceEquals(editor, transferEditor) && !cancellation.IsCancellationRequested)
             {
                 transferAutofillFailed = true;
-                SuggestionError = "支払方法を補完できませんでした。手動で選択できます。";
+                SuggestionError = error is ApiConnectionException { SizeFailure: ResponseSizeFailure.FixedResponse }
+                    ? "取得データ量が上限を超えています。"
+                    : "支払方法を補完できませんでした。手動で選択できます。";
             }
         }
         catch (Exception error) when (error is AuthenticationRejectedException or AuthenticationContextChangedException)

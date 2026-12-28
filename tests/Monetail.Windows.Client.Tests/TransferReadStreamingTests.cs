@@ -43,17 +43,22 @@ public sealed partial class TransfersClientTests
 
     [Theory]
     [InlineData("suggestions", false)] [InlineData("suggestions", true)] [InlineData("autofill", false)] [InlineData("autofill", true)]
-    public async Task TransferOtherBodiesKeepExisting64KiBLimit(string operation, bool chunked)
+    public async Task TransferHistoryReadsLargeValidExtensionsWithAndWithoutLength(string operation, bool chunked)
     {
-        var bytes = Encoding.UTF8.GetBytes(new string(' ', 70000) + Payload(operation).ToJsonString());
+        var payload = Payload(operation);
+        payload["extra"] = new string('名', 24000);
+        var bytes = Encoding.UTF8.GetBytes(payload.ToJsonString());
+        Assert.True(bytes.Length > 65536);
         using var f = new Fixture(request =>
         {
-            Assert.Empty(request.Headers.AcceptEncoding);
+            Assert.Equal(new[] { "zstd", "identity" }, request.Headers.AcceptEncoding.Select(value => value.Value));
             HttpContent content = chunked ? new StreamContent(new ChunkStream(bytes)) : new ByteArrayContent(bytes);
             content.Headers.ContentType = new("application/json");
             return new(HttpStatusCode.OK) { Content = content };
         });
-        await Assert.ThrowsAsync<ApiConnectionException>(() => Read(f, operation)); Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
+        await Read(f, operation);
+        Assert.Single(f.Requests);
+        Assert.NotNull(f.Store.Current);
     }
 
     [Theory]
@@ -83,12 +88,18 @@ public sealed partial class TransfersClientTests
     [InlineData("reload", false, true, false)]
     [InlineData("detail", true, true, false)]
     [InlineData("detail", false, true, true)]
+    [InlineData("suggestions", false, false, false)]
+    [InlineData("suggestions", true, true, false)]
+    [InlineData("suggestions", false, true, true)]
+    [InlineData("autofill", true, false, false)]
+    [InlineData("autofill", false, true, false)]
+    [InlineData("autofill", true, true, true)]
     public async Task TransferRecordBoundsReceivedAndDecodedSuccessAndError(string operation, bool zstd, bool over, bool problem)
     {
         const int limit = 16 * 1024 * 1024;
         var bytes = new byte[limit + (over ? 1 : 0)];
         Array.Fill(bytes, (byte)' ');
-        JsonSerializer.SerializeToUtf8Bytes(operation == "list" ? Page() : Detail(), Web).CopyTo(bytes, 0);
+        Encoding.UTF8.GetBytes(Payload(operation == "reload" ? "detail" : operation).ToJsonString()).CopyTo(bytes, 0);
         if (zstd)
         {
             using var output = new MemoryStream();
@@ -109,6 +120,8 @@ public sealed partial class TransfersClientTests
         {
             if (operation == "list")
                 Assert.Equal(Summary(), Assert.Single((await f.Api.ListTransfersAsync(Ledger, new("2026-11"))).Transfers));
+            else if (operation is "suggestions" or "autofill")
+                await Read(f, operation);
             else
             {
                 var row = operation == "reload" ? await f.Api.ReloadTransferAsync(Ledger, Transfer) : await f.Api.GetTransferAsync(Ledger, Transfer);
@@ -119,7 +132,7 @@ public sealed partial class TransfersClientTests
         if (over)
         {
             var error = await Assert.ThrowsAsync<ApiConnectionException>(ReadRecord);
-            Assert.Equal(operation == "list" && !problem ? ResponseSizeFailure.SearchResult : ResponseSizeFailure.FixedResponse, error.SizeFailure);
+            Assert.Equal(!problem && (operation is "list" or "suggestions") ? ResponseSizeFailure.SearchResult : ResponseSizeFailure.FixedResponse, error.SizeFailure);
         }
         else
             await ReadRecord();
@@ -133,7 +146,7 @@ public sealed partial class TransfersClientTests
     [InlineData("application/json", "\"\\ud800\"")]
     public async Task TransferRecordsRejectNonJsonMediaAndMalformedExtensions(string media, string? extension)
     {
-        foreach (var operation in new[] { "list", "detail" })
+        foreach (var operation in new[] { "list", "detail", "suggestions", "autofill" })
         {
             var body = Payload(operation).ToJsonString();
             if (extension is not null)
@@ -147,6 +160,32 @@ public sealed partial class TransfersClientTests
             await Assert.ThrowsAsync<ApiConnectionException>(() => Read(f, operation));
             Assert.Single(f.Requests);
         }
+    }
+
+    [Theory]
+    [InlineData("autofill", false)]
+    [InlineData("suggestions", false)]
+    [InlineData("autofill", true)]
+    public async Task OnlyAutofillAcceptsAValidCompressedBusinessForbidden(string operation, bool corrupt)
+    {
+        using var output = new MemoryStream();
+        using (var compressor = new ZstandardStream(output, CompressionLevel.Fastest, leaveOpen: true))
+            compressor.Write(Encoding.UTF8.GetBytes(ForbiddenProblemResponse.Body + new string(' ', 70000)));
+        using var f = new Fixture(_ =>
+        {
+            var content = new ByteArrayContent(corrupt ? [0x01, 0x02] : output.ToArray());
+            content.Headers.ContentEncoding.Add("zstd");
+            return ForbiddenProblemResponse.Create(content);
+        });
+        if (operation == "autofill" && !corrupt)
+        {
+            var error = await Assert.ThrowsAsync<TransferRequestException>(() => Read(f, operation));
+            Assert.Equal(HttpStatusCode.Forbidden, error.StatusCode);
+            Assert.Equal("forbidden", error.Code);
+        }
+        else
+            await Assert.ThrowsAsync<ApiConnectionException>(() => Read(f, operation));
+        Assert.Single(f.Requests);
     }
 
     private sealed class ChunkStream(byte[] bytes, int? failAfter = null, int chunkSize = 127) : Stream

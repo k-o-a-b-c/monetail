@@ -35,8 +35,10 @@ public sealed partial class TransfersClientTests
         }
         else if (operation == "detail")
             Assert.Equal(Detail() with { Memo = null }, await extra.Api.GetTransferAsync(Ledger, Transfer));
+        else if (operation == "suggestions")
+            Assert.Equal("振替", Assert.Single((await extra.Api.GetTransferSuggestionsAsync(Ledger, new())).Suggestions));
         else
-            await Assert.ThrowsAsync<ApiConnectionException>(() => Read(extra, operation));
+            Assert.Equal(new(From, To), await extra.Api.GetTransferAutofillAsync(Ledger, new("振替")));
         Assert.Single(extra.Requests);
     }
 
@@ -44,6 +46,7 @@ public sealed partial class TransfersClientTests
     [InlineData("list", "nullRows")] [InlineData("list", "nullRow")] [InlineData("list", "duplicateId")] [InlineData("list", "nextType")] [InlineData("list", "count")]
     [InlineData("detail", "wrongId")] [InlineData("detail", "revisionType")] [InlineData("detail", "revisionEmpty")]
     [InlineData("suggestions", "nullName")] [InlineData("suggestions", "emptyName")] [InlineData("suggestions", "duplicateName")] [InlineData("suggestions", "hasMoreType")] [InlineData("suggestions", "count")] [InlineData("suggestions", "longName")]
+    [InlineData("suggestions", "shortWithMore")] [InlineData("suggestions", "blankName")]
     [InlineData("autofill", "partialNull")] [InlineData("autofill", "sameId")] [InlineData("autofill", "emptyId")] [InlineData("autofill", "idType")]
     public async Task TransferMalformedShapesDoNotBecomeUsableModels(string operation, string error)
     {
@@ -64,6 +67,8 @@ public sealed partial class TransfersClientTests
             case "nullName": payload["suggestions"]![0] = null; break;
             case "emptyName": payload["suggestions"]![0] = ""; break;
             case "duplicateName": payload["suggestions"]!.AsArray().Add("振替"); break;
+            case "shortWithMore": payload["hasMore"] = true; break;
+            case "blankName": payload["suggestions"]![0] = "　 "; break;
             case "hasMoreType": payload["hasMore"] = "false"; break;
             case "longName": payload["suggestions"]![0] = new string('名', 101); break;
             default: payload["suggestions"] = new JsonArray(Enumerable.Range(0, 101).Select(i => (JsonNode?)JsonValue.Create(i.ToString())).ToArray()); break;

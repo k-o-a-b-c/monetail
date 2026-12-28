@@ -7,6 +7,14 @@ namespace Monetail.WinUI.Smoke;
 
 public partial class App
 {
+    private static HttpResponseMessage OversizedTransferResponse(HttpStatusCode status)
+    {
+        var content = new ByteArrayContent([]);
+        content.Headers.ContentType = new(status == HttpStatusCode.OK ? "application/json" : "application/problem+json");
+        content.Headers.ContentLength = 16 * 1024 * 1024 + 1;
+        return new(status) { Content = content };
+    }
+
     private sealed class TransferInputServer(PaymentServer masters)
     {
         internal readonly Dictionary<Guid, TransferInfo> Rows = [];
@@ -46,12 +54,7 @@ public partial class App
                 {
                     Details++; if (DetailGate is { } gate) await gate.Task.WaitAsync(token);
                     if (OversizedDetail)
-                    {
-                        var content = new ByteArrayContent([]);
-                        content.Headers.ContentType = new("application/json");
-                        content.Headers.ContentLength = 16 * 1024 * 1024 + 1;
-                        return new(HttpStatusCode.OK) { Content = content };
-                    }
+                        return OversizedTransferResponse(HttpStatusCode.OK);
                     if (DetailFailure)
                         return new(HttpStatusCode.ServiceUnavailable);
                     return Rows.TryGetValue(id!.Value, out var row) ? PaymentServer.Json(row) : Fault(HttpStatusCode.NotFound, "not_found");

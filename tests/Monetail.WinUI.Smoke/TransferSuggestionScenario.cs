@@ -1,3 +1,4 @@
+using System.Net;
 using System.Reflection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -17,7 +18,23 @@ public partial class App
         var server = new TransferInputServer(masters);
         fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People()));
         fixture.UsePaymentPermissions(masters); fixture.PaymentsHandler = masters.HandleAsync;
-        fixture.TransfersHandler = server.HandleAsync;
+        var longQuery = new string('x', 101);
+        const string oversizedErrorQuery = "応答エラー";
+        var oversizedAutofill = false;
+        fixture.TransfersHandler = (request, token) =>
+        {
+            var uri = request.RequestUri!;
+            if (uri.AbsolutePath.EndsWith("/transfers/suggestions") && TransferQueryValues(uri).TryGetValue("q", out var query))
+            {
+                if (query == longQuery)
+                    return Task.FromResult(OversizedTransferResponse(HttpStatusCode.OK));
+                if (query == oversizedErrorQuery)
+                    return Task.FromResult(OversizedTransferResponse(HttpStatusCode.ServiceUnavailable));
+            }
+            if (oversizedAutofill && uri.AbsolutePath.EndsWith("/transfers/autofill"))
+                return Task.FromResult(OversizedTransferResponse(HttpStatusCode.OK));
+            return server.HandleAsync(request, token);
+        };
         var root = await OpenSyntheticWindow(fixture);
         await StartSyntheticAsync();
         await window!.OpenTransferEditorAsync(null);
@@ -60,7 +77,19 @@ public partial class App
 
         await WaitForNameState("初回候補", () => server.Suggestions > 0 && name.IsSuggestionListOpen);
         Check(TransferEditing!.Draft.Name == "" && !TransferEditing.HasUnsavedChanges && server.Autofills == 0, "空欄フォーカスで最近の振替名を取得し、表示だけで確定・補完しない");
-        await TypeTransferName(root, typedName);
+        const string sizeReason = "取得データ量が上限を超えています。";
+        var notice = Find<TextBlock>(root, "TransferSuggestionError");
+        var nameInput = All(name).OfType<TextBox>().First(t => t.IsLoaded);
+        await PasteSavedInput(nameInput, longQuery, longQuery);
+        await WaitForNameState("100字超の候補検索は実行・成功本文の超過は絞り込み案内", () =>
+            notice.Text == sizeReason + "検索条件を絞り込んでください。");
+        Check(!name.IsSuggestionListOpen && TransferEditing.Draft.Name == longQuery && HasNameFocus() && server.Autofills == 0,
+            "候補超過では一覧を表示せず入力とフォーカスを保ち、補完しない");
+        await PasteSavedInput(nameInput, oversizedErrorQuery, oversizedErrorQuery);
+        await WaitForNameState("候補のエラー本文超過は絞り込みを案内しない", () => notice.Text == sizeReason);
+        Check(!name.IsSuggestionListOpen && TransferEditing.Draft.Name == oversizedErrorQuery && HasNameFocus(),
+            "候補エラー本文の超過でも入力とフォーカスを維持");
+        await TypeTransferName(root, typedName, replaceExisting: true);
         await WaitForNameState("入力後の候補", () => name.IsSuggestionListOpen && server.Suggestions >= 2 && name.Text == typedName);
         var before = server.Autofills;
         await PreviewCandidate("Esc前の矢印プレビュー");
@@ -101,8 +130,13 @@ public partial class App
         await WaitForNameState("同じ名前を明示確定すると補完を再試行", () =>
             server.Autofills == retryCount + 1 && TransferEditing.Draft.To.PaymentMethodId is not null);
         var from = Find<ComboBox>(root, "TransferFrom");
+        oversizedAutofill = true;
         from.SelectedItem = from.Items.Cast<Monetail.Windows.Presentation.Transfers.TransferPaymentChoice>().Single(c => c.Id == masters.OtherActiveId);
-        Check(TransferEditing.Draft.From.Source == TransferSelectionSource.Manual, "振替元の明示選択は手動由来として保護");
+        await WaitForNameState("補完の容量超過は絞り込みを案内しない", () => notice.Text == sizeReason);
+        Check(TransferEditing.Draft.From.Source == TransferSelectionSource.Manual && TransferEditing.Draft.From.PaymentMethodId == masters.OtherActiveId &&
+            TransferEditing.Draft.To.PaymentMethodId is null && server.Writes.Count == 0,
+            "補完失敗でも振替元の手動選択を保ち、旧自動値を復活させず保存しない");
+        oversizedAutofill = false;
         // 旧応答はモデルの文脈と画面世代でも拒否する。
         server.AutofillGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
         await TypeTransferName(root, "New", replaceExisting: true);
