@@ -80,7 +80,7 @@ public partial class App
             await StartLedgerAdditionFromListAsync(root);
             Check(fixture.AuthorizationUri != previous && fixture.Tokens.Current is not null,
                 "再試行は新しい認証要求で開始し、成功後に家計簿へ進む");
-            if (capture) await Capture(root, output, "08-ledger-create");
+            if (capture) await Capture(CreationDialog(), output, "08-ledger-create");
 
             Find<TextBox>(CreationDialog(), "NewLedgerName").Text = new string('a', 101);
             await InvokeAsync(CreateButton);
