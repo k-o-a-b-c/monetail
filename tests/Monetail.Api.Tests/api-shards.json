@@ -34,6 +34,7 @@
   "3": [
     "Monetail.Api.Tests.AccountIdentityTests",
     "Monetail.Api.Tests.AdminAccountCreationTests",
+    "Monetail.Api.Tests.BalanceEstimateApiTests",
     "Monetail.Api.Tests.BusinessStoreFailureTests",
     "Monetail.Api.Tests.EnrollmentLinkTests",
     "Monetail.Api.Tests.LedgerInvitationPageTests",
