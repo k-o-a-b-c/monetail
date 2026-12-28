@@ -87,9 +87,37 @@ public partial class App
         await InvokeAsync(() => Find<Button>(root, "SettingsButton"));
         await ConfirmReceipt(root, false);
         Check(ReferenceEquals(editor, ReceiptEditing) && date.Text == "途中" && Visible(root, "ReceiptEditorPage"), "管理画面への離脱取消は未確定日付と編集内容を保持");
-        await InvokeAsync(() => Find<Button>(root, "LedgerSelector"));
+        var beforeMenu = fixture.Requests.Count;
+        var menu = await OpenManagementLedgerMenuAsync(root);
+        await ChooseManagementLedgerMenuItemAsync(menu, "家族の家計簿");
+        await Wait(() => !menu.IsOpen);
+        Check(ReferenceEquals(editor, ReceiptEditing) && date.Text == "途中" && fixture.Requests.Skip(beforeMenu).SequenceEqual(new[] { "/ledgers" }),
+            "編集中のメニュー表示・現在行の選択では所属一覧のGETだけを行い未確定入力を保持する");
+        menu = await OpenManagementLedgerMenuAsync(root);
+        await ChooseManagementLedgerMenuItemAsync(menu, "もう一つの家計簿");
         await ConfirmReceipt(root, false);
-        Check(ReferenceEquals(editor, ReceiptEditing) && Visible(root, "ReceiptEditorPage"), "家計簿切替入口でも明示破棄前には移動しない");
+        Check(ReferenceEquals(editor, ReceiptEditing) && date.Text == "途中" && fixture.Requests.Skip(beforeMenu).SequenceEqual(new[] { "/ledgers", "/ledgers" }),
+            "別家計簿の確認取消では開く要求を送らず元の入力を保持する");
+        fixture.FailLedgerSwitch = true;
+        menu = await OpenManagementLedgerMenuAsync(root);
+        var beforeOpen = fixture.Requests.Count;
+        await ChooseManagementLedgerMenuItemAsync(menu, "もう一つの家計簿");
+        await ConfirmReceipt(root, true);
+        await Wait(() => Find<InfoBar>(root, "ErrorNotice").IsOpen && Equals(TransferRuntime("busy"), false));
+        Check(ReferenceEquals(editor, ReceiptEditing) && date.Text == "途中" && Visible(root, "ReceiptEditorPage") &&
+            fixture.Requests.Skip(beforeOpen).Single().EndsWith("/open", StringComparison.Ordinal),
+            "明示破棄を承認しても切替先を開けなければ、元のレシート・未確定入力を破棄しない");
+        fixture.FailLedgerSwitch = false;
+        menu = await OpenManagementLedgerMenuAsync(root);
+        await ChooseManagementLedgerMenuItemAsync(menu, "もう一つの家計簿");
+        fixture.RejectSession = fixture.RejectAuthentication = true;
+        await ConfirmReceipt(root, true);
+        await Wait(() => Visible(root, "LoginPage"));
+        var sent = fixture.Requests.Count(path => path.EndsWith("/open", StringComparison.Ordinal));
+        await CompleteReceiptLogin(fixture, root);
+        Check(ReferenceEquals(editor, ReceiptEditing) && Find<DateInputBox>(root, "ReceiptDate").Text == "途中" &&
+            fixture.Requests.Count(path => path.EndsWith("/open", StringComparison.Ordinal)) == sent,
+            "切替先openが401でも同一本人の再ログインで元レシートを復帰し、切替を再送しない");
         await InvokeAsync(() => Find<Button>(root, "SettingsButton"));
         await ConfirmReceipt(root, true);
         await Wait(() => Visible(root, "ManagementPage") && Find<ContentControl>(root, "Operations").IsEnabled);

@@ -357,6 +357,7 @@ public partial class App
         internal TaskCompletionSource<bool>? ConnectionGate;
         internal TaskCompletionSource<bool>? LedgerReadGate;
         internal TaskCompletionSource<bool>? LedgerListGate;
+        internal TaskCompletionSource<bool>? LedgerSwitchGate;
         internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? ReceiptsHandler;
         internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? TransfersHandler;
         internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? TaxRatesHandler;
@@ -663,7 +664,12 @@ public partial class App
                 }
                 return response;
             }
-            if (path == $"/ledgers/{second.LedgerId:D}/open") return FailLedgerSwitch ? new(HttpStatusCode.ServiceUnavailable) : Json(second);
+            if (path == $"/ledgers/{second.LedgerId:D}/open")
+            {
+                if (LedgerSwitchGate is { } gate)
+                    await gate.Task.WaitAsync(token);
+                return FailLedgerSwitch ? new(HttpStatusCode.ServiceUnavailable) : Json(second);
+            }
             if (path == $"/ledgers/{second.LedgerId:D}" && request.Method == HttpMethod.Get) return Json(second);
             if (path == LedgerDetailsPath && request.Method == HttpMethod.Get)
             {
