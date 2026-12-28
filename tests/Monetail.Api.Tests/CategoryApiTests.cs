@@ -18,7 +18,7 @@ public sealed partial class CategoryApiTests
         var original = await f.Call("GET"); Assert.Empty(original.GetProperty("categories").EnumerateArray());
         var header = f.Header(); var order = f.Order();
         var requestId = Guid.NewGuid();
-        var created = await f.Call("POST", new { requestId, name = "　食\r\n費　", incomeExpense = "Expense", taxCategoryCode = "ReducedFood" }, 201);
+        var created = await f.Call("POST", new { requestId, name = "　食\r\n費　", incomeExpense = "eXpEnSe", taxCategoryCode = "ReducedFood" }, 201);
         var row = Row(created); Assert.Equal("食費", row.GetProperty("name").GetString());
         Assert.Equal(JsonValueKind.Null, row.GetProperty("validFrom").ValueKind);
         Assert.Equal(JsonValueKind.Null, row.GetProperty("validTo").ValueKind);
@@ -40,7 +40,7 @@ public sealed partial class CategoryApiTests
         Assert.Equal("Exempt", updated.GetProperty("taxCategoryCode").GetString()); Assert.Equal("2000-01-01",updated.GetProperty("validTo").GetString());
         Assert.NotEqual(Revision(row), Revision(updated)); Assert.Equal(order, f.Order()); Assert.Equal(header, f.Header());
         var before = f.Snapshot();
-        var unchanged = await f.Call("PATCH", new { revision = Revision(updated), name = " 生\u2028活費 ", taxCategoryCode = "Exempt", validTo = "2000-01-01" }, suffix: Path(row));
+        var unchanged = await f.Call("PATCH", new { revision = Revision(updated), name = " 生\u2028活費 ", incomeExpense = "EXPENSE", taxCategoryCode = "Exempt", validTo = "2000-01-01" }, suffix: Path(row));
         Assert.Equal(Revision(updated), Revision(Row(unchanged))); Assert.Equal(before, f.Snapshot());
         var restored = Row(await f.Call("PATCH", new { revision = Revision(updated), validTo = (string?)null }, suffix: Path(row)));
         Assert.Equal(0, f.StoredOrder(restored));
@@ -125,7 +125,7 @@ public sealed partial class CategoryApiTests
     [InlineData("missingRequest")] [InlineData("missingName")] [InlineData("missingIncome")] [InlineData("missingTax")]
     [InlineData("badRequest")] [InlineData("emptyRequest")] [InlineData("nullName")] [InlineData("numberName")]
     [InlineData("blank")] [InlineData("long")] [InlineData("emoji")] [InlineData("badIncome")]
-    [InlineData("nullIncome")] [InlineData("numberIncome")] [InlineData("caseIncome")]
+    [InlineData("nullIncome")] [InlineData("numberIncome")] [InlineData("spacedIncome")] [InlineData("numericIncome")] [InlineData("combinedIncome")]
     [InlineData("badTax")] [InlineData("nullTax")] [InlineData("numberTax")] [InlineData("caseTax")]
     [InlineData("isEnabled")] [InlineData("displayOrder")] [InlineData("cost")]
     public async Task InvalidCreateDoesNotChangeDataOrReplayRecord(string kind)
@@ -148,7 +148,9 @@ public sealed partial class CategoryApiTests
             case "badIncome": input["incomeExpense"] = "Unknown"; break;
             case "nullIncome": input["incomeExpense"] = null; break;
             case "numberIncome": input["incomeExpense"] = 0; break;
-            case "caseIncome": input["incomeExpense"] = "expense"; break;
+            case "spacedIncome": input["incomeExpense"] = " Expense"; break;
+            case "numericIncome": input["incomeExpense"] = "1"; break;
+            case "combinedIncome": input["incomeExpense"] = "Income,Expense"; break;
             case "badTax": input["taxCategoryCode"] = "Unknown"; break;
             case "nullTax": input["taxCategoryCode"] = null; break;
             case "numberTax": input["taxCategoryCode"] = 1; break;

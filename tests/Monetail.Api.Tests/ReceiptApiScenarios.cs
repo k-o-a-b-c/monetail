@@ -288,6 +288,8 @@ public sealed partial class ReceiptWriteApiTests
             FROM ledgers WHERE id='{DbUuid(ledger)}';
             """);
         f.Ledger = ledger;
+        // 保存済みの「Month」と大小文字だけ異なる要求も当時の成功結果を返す。
+        body["recurrenceUnit"] = "mOnTh";
         var before = f.Snapshot();
         var suffix = method == "PUT" ? "/" + receipt : "";
         using var message = BusinessRequest.Create(method, f.Root + suffix, body);

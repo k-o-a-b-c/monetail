@@ -9,7 +9,7 @@ namespace Monetail.Api.Features.Monetail.Receipts;
 /// <summary>HTTPの型・省略・重複項目とD形式IDを検証する。業務値の検証は工程2へ渡す。</summary>
 internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid PaymentMethodId, string? Memo,
     string TransactionAt, DateTime LocalTransactionAt, string ShopName, string? ShopLocation,
-    TaxInclusionMode TaxInclusionMode, TaxRoundingMode TaxRoundingMode, long? RecurrenceInterval, string? RecurrenceUnit, bool IsProvisional, ReceiptPayloadGroup[] Groups)
+    TaxInclusionMode TaxInclusionMode, TaxRoundingMode TaxRoundingMode, long? RecurrenceInterval, RecurrenceUnit? RecurrenceUnit, bool IsProvisional, ReceiptPayloadGroup[] Groups)
 {
     internal static ReceiptPayload Decode(JsonElement root, bool update, BusinessRequestId requestKey)
     {
@@ -26,7 +26,8 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
         var rounding = NamedValue<TaxRoundingMode>(Text(root, "taxRoundingMode")!, ignoreCase: true);
         var intervalValue = Value(root, "recurrenceInterval");
         var interval = intervalValue.ValueKind == JsonValueKind.Null ? (long?)null : Integer(intervalValue, "recurrenceInterval");
-        var unit = Text(root, "recurrenceUnit", nullable: true);
+        var unitName = Text(root, "recurrenceUnit", nullable: true);
+        RecurrenceUnit? unit = unitName is null ? null : NamedValue<RecurrenceUnit>(unitName, ignoreCase: true);
         var memo = OptionalSavedText(root, "memo");
         var provisional = Value(root, "isProvisional").ValueKind switch
         {
@@ -79,7 +80,7 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
     }
 
     internal ReceiptCalculationInput ToCalculationInput() => new(LocalTransactionAt, ShopName, ShopLocation,
-        TaxInclusionMode, TaxRoundingMode, RecurrenceInterval, RecurrenceUnit is null ? null : NamedValue<RecurrenceUnit>(RecurrenceUnit),
+        TaxInclusionMode, TaxRoundingMode, RecurrenceInterval, RecurrenceUnit,
         Groups.Select(group => new ReceiptCalculationGroup(group.CategoryId,
             group.Details.Select(detail => new ReceiptCalculationDetail(detail.Name, detail.UnitPrice, detail.Quantity,
                 detail.DiscountAmount, detail.DiscountRate, detail.TaxRate, NamedValue<ExpenseType>(detail.ExpenseType),
@@ -163,7 +164,7 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
             global::Monetail.Domain.Receipts.TaxRoundingMode.HalfUp => "half_up",
             _ => null
         },
-        RecurrenceInterval, RecurrenceUnit, Memo,
+        RecurrenceInterval, RecurrenceUnit = RecurrenceUnit?.ToString(), Memo,
         Groups = Groups.OrderBy(g => g.CategoryId).Select(g => new
         {
             Id = g.Id?.ToString("N"), CategoryId = g.CategoryId.ToString("N"), g.Memo,

@@ -141,11 +141,10 @@ public sealed partial class LedgerManagementService
     }
     private static string CategoryName(string value) =>
         LedgerPayload.SavedName(value, "科目名は1〜100文字で入力してください。");
-    private static IncomeExpenseKind CategoryIncome(string value) => value switch
-    {
-        "Income" => IncomeExpenseKind.Income, "Expense" => IncomeExpenseKind.Expense,
-        _ => throw LedgerPayload.Bad("収支区分を選択してください。", "incomeExpense")
-    };
+    private static IncomeExpenseKind CategoryIncome(string value) =>
+        Enum.TryParse<IncomeExpenseKind>(value, ignoreCase: true, out var kind) &&
+        string.Equals(Enum.GetName(kind), value, StringComparison.OrdinalIgnoreCase)
+            ? kind : throw LedgerPayload.Bad("収支区分を選択してください。", "incomeExpense");
     private static string CategoryTax(string value) => TaxCategoryCodes.IsKnown(value)
         ? value : throw LedgerPayload.Bad("税区分を選択してください。", "taxCategoryCode");
     private static LedgerApiFault DuplicateCategoryName() => new(409, "duplicate_name", "この家計簿には同名の科目があります。", "name");
