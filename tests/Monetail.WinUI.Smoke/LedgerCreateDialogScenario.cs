@@ -74,6 +74,7 @@ public partial class App
                 (ReferenceEquals(focused, CreateButton()) || ReferenceEquals(focused, CloseCreationButton())));
             Check(fixture.Creations.Count == 0, "名前のEnterはダイアログ内でフォーカスを移動するだけで送信しない");
             await FocusTransferControl(name);
+            Check(name.Text == "  保持する家計簿  ", "Enter移動と入力欄の再フォーカスで貼り付けた名前を保持する");
             fixture.FailCreation = true;
             await PressReceiptKey(0x0D, 0x11);
             await Wait(() => name.IsReadOnly && Equals(TransferRuntime("busy"), false));

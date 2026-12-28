@@ -21,7 +21,7 @@ public sealed partial class LedgerCreateDialog : ContentDialog
         InitializeComponent();
         NewLedgerName.Text = name;
         SingleLineTextPaste.Attach(NewLedgerName);
-        keyboard = FormKeyboard.ForDialog(this, SubmitPrimaryAsync, NewLedgerName);
+        keyboard = FormKeyboard.ForDialog(this, SubmitShortcutAsync, NewLedgerName);
     }
 
     internal (int Start, int Length, double Offset) Position
@@ -87,7 +87,8 @@ public sealed partial class LedgerCreateDialog : ContentDialog
         var deferral = args.GetDeferral();
         try
         {
-            await SubmitPrimaryAsync();
+            await SubmitAsync(retryList: false);
+            args.Cancel = !released;
         }
         finally
         {
@@ -95,8 +96,19 @@ public sealed partial class LedgerCreateDialog : ContentDialog
         }
     }
 
-    private Task SubmitPrimaryAsync() => SubmitAsync(retryList: false);
-    private async void RetryList(object sender, RoutedEventArgs args) => await SubmitAsync(retryList: true);
+    private async Task SubmitShortcutAsync()
+    {
+        await SubmitAsync(retryList: false);
+        if (released)
+            Hide();
+    }
+
+    private async void RetryList(object sender, RoutedEventArgs args)
+    {
+        await SubmitAsync(retryList: true);
+        if (released)
+            Hide();
+    }
 
     private async Task SubmitAsync(bool retryList)
     {
@@ -106,9 +118,11 @@ public sealed partial class LedgerCreateDialog : ContentDialog
         if (!retryList && CloseButtonText.Length == 0)
         {
             StartNew = true;
-            Release();
+            released = true;
             return;
         }
+        // 貼り付け直後も、送信時点のコントロールから現在の入力を取得する。
+        changeName(this, NewLedgerName.Text);
         working = true;
         IsEnabled = false;
         Progress.Visibility = Visibility.Visible;
@@ -120,12 +134,7 @@ public sealed partial class LedgerCreateDialog : ContentDialog
         finally
         {
             working = false;
-            if (released)
-            {
-                // PrimaryButtonClick の deferral を解放してから閉じる。
-                DispatcherQueue.TryEnqueue(Hide);
-            }
-            else
+            if (!released)
             {
                 Progress.IsActive = false;
                 Progress.Visibility = Visibility.Collapsed;
