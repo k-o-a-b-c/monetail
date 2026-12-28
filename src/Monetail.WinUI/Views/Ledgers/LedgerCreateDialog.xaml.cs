@@ -71,7 +71,9 @@ public sealed partial class LedgerCreateDialog : ContentDialog
         }
     }
 
-    private void DialogOpened(ContentDialog sender, ContentDialogOpenedEventArgs args)
+    private void DialogOpened(ContentDialog sender, ContentDialogOpenedEventArgs args) => FocusEditor();
+
+    private void FocusEditor()
     {
         if (RetryMembership.Visibility == Visibility.Visible)
             RetryMembership.Focus(FocusState.Programmatic);
@@ -142,8 +144,8 @@ public sealed partial class LedgerCreateDialog : ContentDialog
                 Progress.IsActive = false;
                 Progress.Visibility = Visibility.Collapsed;
                 IsEnabled = true;
-                if (LedgerNameError.Visibility == Visibility.Visible)
-                    NewLedgerName.Focus(FocusState.Programmatic);
+                // 無効化で失ったフォーカスをモーダル内へ戻し、Escと標準Tab順を維持する。
+                FocusEditor();
             }
         }
     }

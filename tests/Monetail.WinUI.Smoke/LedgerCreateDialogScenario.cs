@@ -355,11 +355,13 @@ public partial class App
             var root = await OpenSyntheticWindow(fixture);
             await StartSyntheticAsync();
             await StartLedgerAdditionFromListAsync(root);
-            Find<TextBox>(CreationDialog(), "NewLedgerName").Text = "破棄する保留要求";
+            var name = Find<TextBox>(CreationDialog(), "NewLedgerName");
+            name.Text = "破棄する保留要求";
             fixture.FailCreation = true;
             await InvokeAsync(CreateButton);
             await Wait(() => CreationDialog().CloseButtonText == "結果未確認のまま閉じる" && Equals(TransferRuntime("busy"), false));
-            await ActivateReceiptInputWindowAsync();
+            Check(ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), name),
+                "結果不明の通知後もフォーカスをダイアログ内に戻す");
             await PressReceiptKey(0x1B);
             await Wait(CreationClosed);
             Check(CreationDraft() is null && fixture.Creations.Count == 1, "Escで保留要求を破棄し、確認や通信を追加しない");
