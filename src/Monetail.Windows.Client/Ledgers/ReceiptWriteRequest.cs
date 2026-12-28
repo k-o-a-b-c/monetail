@@ -32,7 +32,7 @@ public sealed class ReceiptWriteRequest
         ReceiptQueries.Id(ledgerId, "ledgerId");
         if (receiptId is Guid id) ReceiptQueries.Id(id, "receiptId");
         if (revision is Guid version) ReceiptQueries.Id(version, "revision");
-        if (snapshot is not null) ValidateSnapshot(snapshot);
+        if (snapshot is not null) snapshot = ValidateSnapshot(snapshot, prepareForWrite: true);
         LedgerId = ledgerId; ReceiptId = receiptId; Revision = revision; Operation = operation;
         if (operation == ReceiptWriteOperation.Delete) return;
         var body = new Dictionary<string, object?>();
@@ -40,17 +40,16 @@ public sealed class ReceiptWriteRequest
         if (snapshot is not null)
         {
             body["transactionAt"] = snapshot.TransactionAt;
-            body["shopName"] = NormalizeText(snapshot.ShopName, "shopName", required: true);
-            body["shopLocation"] = NormalizeText(snapshot.ShopLocation, "shopLocation");
+            body["shopName"] = snapshot.ShopName;
+            body["shopLocation"] = snapshot.ShopLocation;
             body["paymentMethodId"] = snapshot.PaymentMethodId; body["taxInclusionMode"] = snapshot.TaxInclusionMode; body["taxRoundingMode"] = snapshot.TaxRoundingMode;
             body["recurrenceInterval"] = snapshot.RecurrenceInterval; body["recurrenceUnit"] = snapshot.RecurrenceUnit;
             body["isProvisional"] = snapshot.IsProvisional;
-            body["memo"] = NormalizeText(snapshot.Memo, "memo");
+            body["memo"] = snapshot.Memo;
             body["groups"] = snapshot.Groups.Select((group, i) => group with {
                 Memo = NormalizeText(group.Memo, $"groups[{i}].memo"),
                 Details = group.Details.Select((row, j) => row with
                 {
-                    Name = NormalizeText(row.Name, $"groups[{i}].details[{j}].name", required: true)!,
                     Memo = NormalizeText(row.Memo, $"groups[{i}].details[{j}].memo")
                 }).ToArray()
             }).ToArray();
@@ -97,18 +96,19 @@ public sealed class ReceiptWriteRequest
     {
         if (LedgerId != ledger || Operation != operation) throw new ReceiptInputException("requestId", "元の家計簿・操作の要求を使用してください。");
     }
-    internal static void ValidateSnapshot(ReceiptSnapshot snapshot)
+    internal static ReceiptSnapshot ValidateSnapshot(ReceiptSnapshot snapshot, bool prepareForWrite = false)
     {
         static void Check(bool valid, string field) { if (!valid) throw new ReceiptInputException(field, "入力内容を確認してください。"); }
         Check(snapshot.TransactionAt.Ticks % TimeSpan.TicksPerSecond == 0, "transactionAt");
-        _ = NormalizeText(snapshot.ShopName, "shopName", required: true);
-        _ = NormalizeText(snapshot.ShopLocation, "shopLocation");
-        _ = NormalizeText(snapshot.Memo, "memo");
+        var shopName = NormalizeText(snapshot.ShopName, "shopName", required: true)!;
+        var shopLocation = NormalizeText(snapshot.ShopLocation, "shopLocation");
+        var memo = NormalizeText(snapshot.Memo, "memo");
         ReceiptQueries.Id(snapshot.PaymentMethodId, "paymentMethodId");
         Check(Enum.IsDefined(snapshot.TaxInclusionMode), "taxInclusionMode"); Check(Enum.IsDefined(snapshot.TaxRoundingMode), "taxRoundingMode");
         Check(snapshot.RecurrenceInterval is null or > 0, "recurrenceInterval");
         Check((snapshot.RecurrenceInterval is null) == (snapshot.RecurrenceUnit is null) && (snapshot.RecurrenceUnit is null || Enum.IsDefined(snapshot.RecurrenceUnit.Value)), "recurrenceUnit");
         Check(snapshot.Groups is { Count: > 0 }, "groups");
+        var normalizedGroups = prepareForWrite ? new ReceiptGroupSnapshot[snapshot.Groups!.Count] : null;
         var categories = new HashSet<Guid>(); var groups = new HashSet<Guid>(); var details = new HashSet<Guid>(); var regular = false;
         for (var i = 0; i < snapshot.Groups!.Count; i++)
         {
@@ -116,15 +116,21 @@ public sealed class ReceiptWriteRequest
             ReceiptQueries.Id(group!.CategoryId, path + ".categoryId"); Check(categories.Add(group.CategoryId), path + ".categoryId");
             if (group.GroupId is Guid groupId) { ReceiptQueries.Id(groupId, path + ".groupId"); Check(groups.Add(groupId), path + ".groupId"); }
             Check(group.Details is { Count: > 0 }, path + ".details");
+            var normalizedDetails = prepareForWrite ? new ReceiptDetailSnapshot[group.Details!.Count] : null;
             for (var j = 0; j < group.Details!.Count; j++)
             {
                 var row = group.Details[j]; var field = $"{path}.details[{j}]"; Check(row is not null, field);
                 if (row!.DetailId is Guid detailId) { ReceiptQueries.Id(detailId, field + ".detailId"); Check(details.Add(detailId), field + ".detailId"); }
-                ValidateDetail(row, field);
+                var name = ValidateDetail(row, field);
+                if (normalizedDetails is not null)
+                    normalizedDetails[j] = row with { Name = name };
                 regular |= row.OccurrenceType == OccurrenceType.Regular;
             }
+            if (normalizedGroups is not null)
+                normalizedGroups[i] = group with { Details = normalizedDetails! };
         }
         Check(snapshot.RecurrenceInterval is null || regular, "groups");
+        return normalizedGroups is null ? snapshot : snapshot with { ShopName = shopName, ShopLocation = shopLocation, Memo = memo, Groups = normalizedGroups };
     }
     internal static string? NormalizeText(string? value, string field, bool required = false, string? label = null)
     {
@@ -140,16 +146,17 @@ public sealed class ReceiptWriteRequest
         throw new ReceiptInputException(field, message);
     }
 
-    internal static void ValidateDetail(ReceiptDetailSnapshot row, string field, string? nameLabel = null)
+    internal static string ValidateDetail(ReceiptDetailSnapshot row, string field, string? nameLabel = null)
     {
         static void Check(bool valid, string field) { if (!valid) throw new ReceiptInputException(field, "入力内容を確認してください。"); }
         Check(row.DisplayOrder >= 0, field + ".displayOrder");
-        _ = NormalizeText(row.Name, field + ".name", required: true, label: nameLabel);
+        var name = NormalizeText(row.Name, field + ".name", required: true, label: nameLabel)!;
         Check(row.Quantity > 0, field + ".quantity"); Check(row.DiscountRate is >= 0 and <= 100, field + ".discountRate");
         Check(Enum.IsDefined(row.ExpenseType), field + ".expenseType");
         Check(Enum.IsDefined(row.OccurrenceType), field + ".occurrenceType");
         Check(row.PersonIds is not null, field + ".personIds"); var people = new HashSet<Guid>();
         for (var k = 0; k < row.PersonIds!.Count; k++) { var person = row.PersonIds[k]; ReceiptQueries.Id(person, field + $".personIds[{k}]"); Check(people.Add(person), field + $".personIds[{k}]"); }
+        return name;
     }
 
 }
