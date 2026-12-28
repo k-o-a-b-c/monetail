@@ -142,9 +142,10 @@ public partial class App
             var old = CreationDialog();
             var name = Find<TextBox>(old, "NewLedgerName");
             name.Text = "401で保持する家計簿名";
+            await FocusTransferControl(name);
             name.Select(3, 4);
             fixture.RejectSession = true;
-            await InvokeAsync(CreateButton);
+            await PressReceiptKey(0x0D, 0x11);
             await Wait(() => Visible(root, "LoginPage") && CreationClosed() && Equals(TransferRuntime("busy"), false));
             Check(fixture.Creations.Count == 0, "確定401で送信を止め、ログインへ移動する");
             fixture.RejectSession = false;
@@ -172,10 +173,12 @@ public partial class App
             }
             await WaitForCreationAsync();
             var restored = Find<TextBox>(CreationDialog(), "NewLedgerName");
-            Check(!ReferenceEquals(CreationDialog(), old) && restored.Text == "401で保持する家計簿名" &&
-                restored.SelectionStart == 3 && restored.SelectionLength == 4 &&
-                fixture.Creations.Count == 0 && !fixture.Requests.Skip(before).Contains("/ledgers"),
-                "認証復帰で新しいダイアログへ入力を戻し、作成も所属確認も自動実行しない");
+            Check(!ReferenceEquals(CreationDialog(), old) && restored.Text == "401で保持する家計簿名",
+                "認証復帰で新しいダイアログへ入力を戻す");
+            Check(restored.SelectionStart == 3 && restored.SelectionLength == 4,
+                $"認証復帰で入力の選択範囲を復元する（開始={restored.SelectionStart}、長さ={restored.SelectionLength}）");
+            Check(fixture.Creations.Count == 0 && !fixture.Requests.Skip(before).Contains("/ledgers"),
+                "認証復帰で作成も所属確認も自動実行しない");
         }
         using (var fixture = new SyntheticConnection(saved: true) { CreationFailure = HttpStatusCode.RequestEntityTooLarge })
         {

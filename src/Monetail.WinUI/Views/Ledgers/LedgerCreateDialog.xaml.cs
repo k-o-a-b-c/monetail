@@ -13,6 +13,7 @@ public sealed partial class LedgerCreateDialog : ContentDialog
     private readonly Action<LedgerCreateDialog, string> changeName;
     private bool working;
     private bool released;
+    private (int Start, int Length, double Offset)? submittedPosition;
 
     internal LedgerCreateDialog(string name, Action<LedgerCreateDialog, string> changeName, Func<LedgerCreateDialog, bool, Task> submit)
     {
@@ -26,7 +27,7 @@ public sealed partial class LedgerCreateDialog : ContentDialog
 
     internal (int Start, int Length, double Offset) Position
     {
-        get => (NewLedgerName.SelectionStart, NewLedgerName.SelectionLength, EditorScroll.VerticalOffset);
+        get => submittedPosition ?? (NewLedgerName.SelectionStart, NewLedgerName.SelectionLength, EditorScroll.VerticalOffset);
         set
         {
             NewLedgerName.Select(value.Start, value.Length);
@@ -123,6 +124,7 @@ public sealed partial class LedgerCreateDialog : ContentDialog
         }
         // 貼り付け直後も、送信時点のコントロールから現在の入力を取得する。
         changeName(this, NewLedgerName.Text);
+        submittedPosition = Position;
         working = true;
         IsEnabled = false;
         Progress.Visibility = Visibility.Visible;
@@ -134,6 +136,7 @@ public sealed partial class LedgerCreateDialog : ContentDialog
         finally
         {
             working = false;
+            submittedPosition = null;
             if (!released)
             {
                 Progress.IsActive = false;

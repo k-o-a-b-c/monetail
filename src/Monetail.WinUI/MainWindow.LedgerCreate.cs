@@ -50,11 +50,11 @@ public sealed partial class MainWindow
         LedgerCreateDialog dialog = new(editor.Name, NameChanged, Submit) { XamlRoot = page.XamlRoot };
         creationDialog = dialog;
         RenderLedgerCreation(dialog, editor);
-        dialog.Opened += (_, _) =>
+        dialog.Opened += (_, _) => dialog.DispatcherQueue.TryEnqueue(() =>
         {
             if (ReferenceEquals(creationDialog, dialog))
                 dialog.Position = editor.Position;
-        };
+        });
         creationClosing = ShowAsync();
 
         void NameChanged(LedgerCreateDialog source, string name)
