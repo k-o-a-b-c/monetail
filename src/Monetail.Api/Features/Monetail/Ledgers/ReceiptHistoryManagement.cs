@@ -1,4 +1,3 @@
-using Monetail.Domain.Receipts;
 using Monetail.Domain.Ledgers;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -64,8 +63,8 @@ public sealed partial class LedgerManagementService
             {
                 shopLocation = owned?.ShopLocation is { Length: > 0 } location ? location : null,
                 paymentMethodId = owned is not null && (member.Role is LedgerRole.Admin or LedgerRole.Editor) ? D(owned.PaymentMethodId) : null,
-                taxInclusionMode = previousTax is null ? (int?)null : PublicTaxInclusion(Enum.Parse<TaxInclusionMode>(previousTax.TaxInclusionMode)),
-                taxRoundingMode = previousTax is null ? null : PublicTaxRounding(Enum.Parse<TaxRoundingMode>(previousTax.TaxRoundingMode))
+                taxInclusionMode = previousTax?.TaxInclusionMode,
+                taxRoundingMode = previousTax?.TaxRoundingMode
             };
         }, token);
 }

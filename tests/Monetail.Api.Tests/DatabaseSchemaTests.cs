@@ -24,8 +24,8 @@ public sealed class DatabaseSchemaTests
         var id = await fixture.CreateReceipt(input);
         var detail = await fixture.Get(id);
         Assert.Equal("2026-11-10T12:34:56", detail["transactionAt"]!.GetValue<string>());
-        Assert.Equal(1, detail["taxInclusionMode"]!.GetValue<int>());
-        Assert.Equal("floor", detail["taxRoundingMode"]!.GetValue<string>());
+        Assert.Equal("Exclusive", detail["taxInclusionMode"]!.GetValue<string>());
+        Assert.Equal("Floor", detail["taxRoundingMode"]!.GetValue<string>());
         Assert.Equal(DbUuid(id), db.Scalar("SELECT id FROM ledger_receipts"));
         Assert.Equal(DbUuid(fixture.Ledger), db.Scalar("SELECT ledger_id FROM ledger_receipts"));
         Assert.Equal(DbUuid(fixture.Payment), db.Scalar("SELECT payment_method_id FROM ledger_receipts"));

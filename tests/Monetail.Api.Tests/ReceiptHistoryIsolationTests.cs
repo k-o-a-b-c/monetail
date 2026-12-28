@@ -26,7 +26,7 @@ public sealed partial class ReceiptSuggestionsApiTests
         Assert.Equal(new[] { "公開所在地" }, Names(await HistoryGet(f, "suggestions", HistoryScope(f, "shopLocation"))));
         Assert.Equal(new[] { "公開品名" }, Names(await HistoryGet(f, "suggestions", HistoryScope(f, "itemName"))));
         Assert.Empty(Names(await HistoryGet(f, "suggestions", "kind=itemName&shopName=" + Uri.EscapeDataString("店舗") + "&categoryId=" + D(otherCategory))));
-        var fill = await HistoryGet(f, "autofill", AutofillQuery()); Assert.Equal(0, fill["taxInclusionMode"]!.GetValue<int>()); Assert.Equal(D(f.Payment), fill["paymentMethodId"]!.GetValue<string>());
+        var fill = await HistoryGet(f, "autofill", AutofillQuery()); Assert.Equal("Inclusive", fill["taxInclusionMode"]!.GetValue<string>()); Assert.Equal(D(f.Payment), fill["paymentMethodId"]!.GetValue<string>());
     }
 
     [Fact]
