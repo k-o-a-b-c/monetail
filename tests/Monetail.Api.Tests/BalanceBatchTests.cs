@@ -132,8 +132,8 @@ public sealed partial class BalanceBatchTests
 
         f.App.Database.Execute("CREATE TRIGGER fail_balance_replay BEFORE INSERT ON operation_requests BEGIN SELECT RAISE(ABORT,'test failure'); END");
         await Send(f, Guid.NewGuid(), 500, delete, input);
-        Assert.Equal(snapshot, f.App.Database.Snapshot(["ledger_balances", "operation_requests"]));
         f.App.Database.Execute("DROP TRIGGER fail_balance_replay");
+        Assert.Equal(snapshot, f.App.Database.Snapshot(["ledger_balances", "operation_requests"]));
 
         var key = Guid.NewGuid();
         await Send(f, key, 204, delete, input);
