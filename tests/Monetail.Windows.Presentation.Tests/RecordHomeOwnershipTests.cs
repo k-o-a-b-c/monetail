@@ -359,6 +359,7 @@ public sealed class RecordHomeOwnershipTests
                 if (OversizedEndpoint is { } segment && path.EndsWith('/' + segment, StringComparison.Ordinal))
                 {
                     var body = new ByteArrayContent([]);
+                    body.Headers.ContentType = new(OversizedStatus == HttpStatusCode.OK ? "application/json" : "application/problem+json");
                     body.Headers.ContentLength = 16 * 1024 * 1024 + 1;
                     return new HttpResponseMessage(OversizedStatus) { Content = body };
                 }
