@@ -11,7 +11,6 @@ public sealed partial class MainWindow
 {
     private LedgerChoiceView? OrderChoices => WorkspaceHost.Content as LedgerChoiceView ?? ManagementPage?.LedgerChoices;
     private (Guid AccountId, string Origin, string? Notice)? listRecoveryOwner;
-    private bool creationFromManagement;
     private bool NeedsOrderLeaveConfirmation => OrderChoices?.Order is { HasOrderChanges: true } or { IsResultUnknown: true } or { IsSaving: true };
 
     private void BindLedgerChoices(LedgerChoiceView view, bool managementList)
@@ -72,18 +71,6 @@ public sealed partial class MainWindow
                     conflict.ReloadFailed();
             }
         });
-    }
-
-    private void ShowListAfterCreation()
-    {
-        if (creationFromManagement && currentLedger is not null)
-        {
-            NavigateWorkspace(WorkspaceScreen.ManagementPage);
-            if (ManagementPage is { } settings)
-                BindLedgerChoices(settings.ShowLedgerChoices(), managementList: true);
-        }
-        else
-            NavigateWorkspace(WorkspaceScreen.LedgerChoicePage);
     }
 
     private void BeginLedgerOrder(object? sender, EventArgs args)

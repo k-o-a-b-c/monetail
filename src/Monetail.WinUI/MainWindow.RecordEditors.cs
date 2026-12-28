@@ -55,7 +55,7 @@ public sealed partial class MainWindow
     private void ShowRetainedEditor()
     {
         ReleaseAuthentication();
-        ReleaseLedgerPage();
+        EndLedgerCreation();
         WorkspaceHost.Visibility = WorkspaceHeader.Visibility = Visibility.Visible;
     }
     private Guid? receiptOpenRetryId;

@@ -24,8 +24,8 @@ public partial class App
             if (count == 0)
             {
                 await StartLedgerAdditionFromListAsync(root);
-                await InvokeAsync(() => Find<Button>(root, "CancelLedgerCreation"));
-                await Wait(() => Visible(root, "LedgerChoicePage"));
+                await InvokeAsync(CloseCreationButton);
+                await Wait(() => CreationScreen() is null && Visible(root, "LedgerChoicePage"));
                 Check(Find<ListView>(root, "LedgerChoices").Items.Count == 0 && fixture.Requests.Count == 3,
                     "空の一覧から開いた作成を取消しても、その一覧へ通信なしで戻る");
                 fixture.ChoiceCount = 1;
@@ -81,8 +81,8 @@ public partial class App
                     "取得失敗後は既存選択を閲覧できるが最新全件の確認前に並び順を保存できない");
                 var beforeCancel = fixture.Requests.Count;
                 await StartLedgerAdditionFromListAsync(root);
-                await InvokeAsync(() => Find<Button>(root, "CancelLedgerCreation"));
-                await Wait(() => Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
+                await InvokeAsync(CloseCreationButton);
+                await Wait(() => CreationScreen() is null && Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
                 page = Find<Monetail.WinUI.Views.LedgerChoiceView>(root, "LedgerChoicePage");
                 choices = Find<ListView>(page, "LedgerChoices");
                 open = Find<Button>(page, "OpenLedgerButton");

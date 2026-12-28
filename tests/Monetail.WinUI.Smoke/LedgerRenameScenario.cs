@@ -205,8 +205,8 @@ public partial class App
         await Wait(() => TransferRuntime("renameDialog") is null);
         var beforeCancel = fixture.Requests.Count;
         await StartLedgerAdditionFromListAsync(root);
-        await InvokeAsync(() => Find<Button>(root, "CancelLedgerCreation"));
-        await Wait(() => Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
+        await InvokeAsync(CloseCreationButton);
+        await Wait(() => CreationScreen() is null && Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
         page = Find<LedgerChoiceView>(root, "LedgerChoicePage");
         list = Find<ListView>(page, "LedgerChoices");
         Check(list.Items.Count == 2 && fixture.Requests.Count == beforeCancel,

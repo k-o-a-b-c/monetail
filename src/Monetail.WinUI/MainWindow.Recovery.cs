@@ -51,7 +51,7 @@ public sealed partial class MainWindow
             DiscardAccountOrder();
         if (creationOwner is { } creation && creation.Origin != connection.Endpoint?.Value)
         {
-            ReleaseLedgerPage();
+            EndLedgerCreation();
             ClearLedger();
         }
         if (EditorAwaitingLogin && RetainedWorkspace is { } retained && retained.Origin != connection.Endpoint?.Value)
