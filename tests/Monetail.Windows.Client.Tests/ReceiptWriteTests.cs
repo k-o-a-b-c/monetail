@@ -53,6 +53,8 @@ public sealed partial class ReceiptsClientTests
         Assert.Equal(operation switch { ReceiptWriteOperation.Create => HttpMethod.Post, ReceiptWriteOperation.Update => HttpMethod.Put, _ => HttpMethod.Delete }, sent.Method);
         Assert.Equal(operation == ReceiptWriteOperation.Create ? 11 : 12, body.EnumerateObject().Count());
         Assert.False(body.GetProperty("isProvisional").GetBoolean());
+        Assert.Equal("Exclusive", body.GetProperty("taxInclusionMode").GetString());
+        Assert.Equal("HalfUp", body.GetProperty("taxRoundingMode").GetString());
         Assert.Equal(operation != ReceiptWriteOperation.Create, body.TryGetProperty("revision", out var revision)); if (operation != ReceiptWriteOperation.Create) Assert.Equal(Owner, revision.GetGuid());
         Assert.False(body.TryGetProperty("receiptId", out _)); Assert.False(body.TryGetProperty("totalAmount", out _));
         if (operation == ReceiptWriteOperation.Delete) return;
