@@ -111,7 +111,9 @@ public sealed partial class ReceiptsClientTests
     [InlineData("detail", "expense")]
     [InlineData("suggestions", "missing")] [InlineData("suggestions", "nullName")] [InlineData("suggestions", "duplicateName")] [InlineData("suggestions", "hasMoreString")]
     [InlineData("autofill", "missing")] [InlineData("autofill", "emptyId")] [InlineData("autofill", "taxMode")] [InlineData("autofill", "legacyTaxMode")]
+    [InlineData("suggestions", "empty")] [InlineData("suggestions", "blank")] [InlineData("suggestions", "inconsistentMore")]
     [InlineData("autofill", "period")] [InlineData("autofill", "missingTax")]
+    [InlineData("autofill", "emptyLocation")] [InlineData("autofill", "longLocation")]
     public async Task InvalidJsonOrWireTypesDoNotBecomeUsableData(string operation, string error)
     {
         JsonNode payload = JsonSerializer.SerializeToNode(operation switch {
@@ -152,11 +154,16 @@ public sealed partial class ReceiptsClientTests
             }
         }
         else if (operation == "suggestions") switch (error) {
+            case "empty": payload["suggestions"]![0] = ""; break;
+            case "blank": payload["suggestions"]![0] = "　\t"; break;
+            case "inconsistentMore": payload["hasMore"] = true; break;
             case "nullName": payload["suggestions"]![0] = null; break;
             case "duplicateName": payload["suggestions"]!.AsArray().Add("候補"); break;
             case "hasMoreString": payload["hasMore"] = "false"; break;
         }
         else switch (error) {
+            case "emptyLocation": payload["shopLocation"] = ""; break;
+            case "longLocation": payload["shopLocation"] = new string('地', 101); break;
             case "emptyId": payload["paymentMethodId"] = Guid.Empty; break;
             case "taxMode": payload["taxInclusionMode"] = "0"; break;
             case "legacyTaxMode": payload["taxInclusionMode"] = 0; break;
