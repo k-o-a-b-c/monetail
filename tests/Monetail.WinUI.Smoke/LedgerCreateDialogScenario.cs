@@ -29,7 +29,7 @@ public partial class App
         ObserveDialog(CreationDialog());
     }
 
-    private Button CreateButton() => LedgerSwitchFooter(CreationDialog(), true);
+    private Button CreateButton() => All(CreationDialog()).OfType<Button>().First(button => button.Name == "PrimaryButton");
     private Button CloseCreationButton() => LedgerSwitchFooter(CreationDialog(), false);
 
     private async Task OpenLedgerAdditionAsync(FrameworkElement root)
@@ -70,7 +70,8 @@ public partial class App
             await ActivateReceiptInputWindowAsync();
             await FocusTransferControl(name);
             await PressReceiptKey(0x0D);
-            await Wait(() => !ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), name));
+            await Wait(() => FocusManager.GetFocusedElement(root.XamlRoot) is Button focused &&
+                (ReferenceEquals(focused, CreateButton()) || ReferenceEquals(focused, CloseCreationButton())));
             Check(fixture.Creations.Count == 0, "名前のEnterはダイアログ内でフォーカスを移動するだけで送信しない");
             await FocusTransferControl(name);
             fixture.FailCreation = true;
