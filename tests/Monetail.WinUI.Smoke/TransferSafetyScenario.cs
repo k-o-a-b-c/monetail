@@ -1,5 +1,6 @@
 using System.Net;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Monetail.Windows.Client.Transfers;
@@ -157,6 +158,9 @@ public partial class App
         Check(server.Writes.Count == 1 && server.Reads.Count == reads && people == beforePeople + 2 && masters.Reads == beforePayments + 1,
             "マスタ再試行は人物・支払方法のみを取得し、詳細GET・自動PUTをしない");
     }
+    [DllImport("user32.dll", EntryPoint = "SendMessageW", ExactSpelling = true)]
+    private static extern IntPtr SendEditorWindowMessage(IntPtr hwnd, uint message, IntPtr wparam, IntPtr lparam);
+
     private async Task CheckTransferSavedLedgerSwitchAsync()
     {
         foreach (var (save, fail) in new[] { (true, true), (true, false), (false, false) })
@@ -189,22 +193,17 @@ public partial class App
                 await ConfirmTransfer(root, ContentDialogResult.Secondary);
                 await Wait(() => fixture.Requests.Any(path => path.EndsWith("/open", StringComparison.Ordinal)));
                 var editor = CurrentTransferPage!;
-                var closing = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-                var appWindow = window!.AppWindow;
-                void ObserveClose(Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowClosingEventArgs args) =>
-                    closing.TrySetResult(args.Cancel);
-                appWindow.Closing += ObserveClose;
                 try
                 {
-                    RequestEditorWindowClose();
-                    await Wait(() => closing.Task.IsCompleted);
-                    Check(await closing.Task && ReferenceEquals(editor, CurrentTransferPage) && !editor.HasDialog &&
+                    // 取消済みのClosingは後続購読者へ届かない。実WindowのWM_CLOSE処理完了後の状態を直接確かめる。
+                    SendEditorWindowMessage(WinRT.Interop.WindowNative.GetWindowHandle(window!), 0x0010, IntPtr.Zero, IntPtr.Zero);
+                    await Settle();
+                    Check(Equals(TransferRuntime("closed"), false) && ReferenceEquals(editor, CurrentTransferPage) && !editor.HasDialog &&
                         Find<TextBox>(root, "TransferAmount").Text == "2000" && server.Writes.Count == 0,
                         "切替先openの待機中はWindow終了を取り消し、再確認・振替保存・元編集の解放をしない");
                 }
                 finally
                 {
-                    appWindow.Closing -= ObserveClose;
                     fixture.LedgerSwitchGate!.TrySetResult(true);
                 }
             }
