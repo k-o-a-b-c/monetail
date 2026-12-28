@@ -10,14 +10,13 @@ public sealed class RecordListQueryNameTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task NamesIgnoreCaseForFilteringFocusAndContinuation(bool transfer)
+    public async Task NamesIgnoreCaseForFilteringAndContinuation(bool transfer)
     {
         await using var f = await RecordApiFixture.Create();
-        var ids = transfer ? SeedTransferList(f, 102, name: "ABC") : SeedList(f, 101, shop: "ABC");
+        var ids = transfer ? SeedTransferList(f, 101, name: "ABC") : SeedList(f, 101, shop: "ABC");
         var records = transfer ? "transfers" : "receipts";
         var idName = transfer ? "transferId" : "receiptId";
         var target = D(ids[100]);
-        var focusQuery = transfer ? $"&focusTransferId={target}" : "";
         var common = $"month=all&ownerPersonId={D(f.Owner)}&paymentMethodId={D(f.Payment)}&q=abc";
         var mixed = $"MoNtH=all&OwNeRpErSoNiD={D(f.Owner)}&PAYMENTMETHODID={D(f.Payment)}&Q=abc";
         Task<JsonObject> Page(string query, int status = 200) =>
@@ -25,8 +24,8 @@ public sealed class RecordListQueryNameTests
         f.Role("Viewer");
         var before = f.Snapshot();
 
-        var original = await Page(common + focusQuery);
-        var same = await Page(mixed + focusQuery.ToUpperInvariant());
+        var original = await Page(common);
+        var same = await Page(mixed);
         Assert.True(JsonNode.DeepEquals(original[records], same[records]));
         Assert.Equal(target, same[records]![0]![idName]!.GetValue<string>());
         var cursor = Uri.EscapeDataString(original["nextCursor"]!.GetValue<string>());
@@ -36,14 +35,33 @@ public sealed class RecordListQueryNameTests
 
         foreach (var exclusion in new[] { "MONTH=2027-01", $"MONTH=all&OWNERPERSONID={Guid.NewGuid():D}",
             $"MONTH=all&PAYMENTMETHODID={Guid.NewGuid():D}", "MONTH=all&Q=xyz" })
-        {
-            if (transfer)
-                await Page($"{exclusion}{focusQuery.ToUpperInvariant()}", 404);
-            else
-                Assert.Empty((await Page(exclusion))[records]!.AsArray());
-        }
+            Assert.Empty((await Page(exclusion))[records]!.AsArray());
 
         Assert.Equal(before, f.Snapshot());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CursorTreatsMissingAndEmptySearchAsTheSameButKeepsSpaces(bool transfer)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var ids = transfer ? SeedTransferList(f, 101) : SeedList(f, 101);
+        var records = transfer ? "transfers" : "receipts";
+        var idName = transfer ? "transferId" : "receiptId";
+        Task<JsonObject> Page(string query, int status = 200) =>
+            transfer ? TransferPage(f, query, status) : ListPage(f, query, status);
+
+        foreach (var (initial, continuation) in new[] { ("", "&q="), ("&q=", "") })
+        {
+            var first = await Page("month=all" + initial);
+            var cursor = Uri.EscapeDataString(first["nextCursor"]!.GetValue<string>());
+            var next = await Page($"month=all{continuation}&cursor={cursor}");
+            var row = Assert.Single(next[records]!.AsArray());
+            Assert.Equal(D(ids[0]), row![idName]!.GetValue<string>());
+            Assert.Null(next["nextCursor"]);
+            AssertInvalidCursor(await Page($"month=all&q=%20&cursor={cursor}", 400));
+        }
     }
 
     [Theory]
@@ -64,6 +82,9 @@ public sealed class RecordListQueryNameTests
             ("month=all&MoNtH=all", "month"),
             ("MONTH=all&q=old&Q=new", "q"),
             ("MONTH=all&cursor=same&CURSOR=same", "cursor"),
+            ($"MONTH=2026-11&{focus}={id}", focus),
+            ($"MONTH=all&{focus}={id}", focus),
+            ("MONTH=2026-11&cursor=", "cursor"),
             ($"MONTH=all&{focus}={id}&{focus.ToUpperInvariant()}={id}", focus),
             ($"MONTH=all&{focus.ToUpperInvariant()}={id}&CuRsOr=", focus),
             ($"MONTH=all&{foreignFocus}={id}", foreignFocus),

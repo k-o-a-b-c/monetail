@@ -25,7 +25,7 @@ public sealed partial class TransfersClientTests
 
     [Theory]
     [InlineData("first")]
-    [InlineData("focus")]
+    [InlineData("month")]
     [InlineData("detail")]
     [InlineData("suggestions")]
     [InlineData("autofill")]
@@ -35,7 +35,7 @@ public sealed partial class TransfersClientTests
         await Assert.ThrowsAsync<ApiConnectionException>(() => operation switch
         {
             "first" => f.Api.ListTransfersAsync(Ledger, new("all")),
-            "focus" => f.Api.ListTransfersAsync(Ledger, new("all", focusTransferId: Transfer)),
+            "month" => f.Api.ListTransfersAsync(Ledger, new("2026-11")),
             _ => Read(f, operation)
         });
         Assert.Single(f.Requests);
@@ -112,10 +112,10 @@ public sealed partial class TransfersClientTests
     }
 
     [Fact]
-    public async Task TransferFocusNotFoundAndAutofillForbiddenDoNotFallbackOrEchoSpecifiedSource()
+    public async Task TransferMonthNotFoundAndAutofillForbiddenDoNotFallbackOrEchoSpecifiedSource()
     {
         using var missing = new Fixture(_ => LedgerClientTests.IndividualFailure(HttpStatusCode.NotFound));
-        var error = await Assert.ThrowsAsync<TransferRequestException>(() => missing.Api.ListTransfersAsync(Ledger, new("all", focusTransferId: Transfer))); Assert.Equal(HttpStatusCode.NotFound, error.StatusCode); Assert.Single(missing.Requests);
+        var error = await Assert.ThrowsAsync<TransferRequestException>(() => missing.Api.ListTransfersAsync(Ledger, new("2026-11"))); Assert.Equal(HttpStatusCode.NotFound, error.StatusCode); Assert.Single(missing.Requests);
         using var forbidden = new Fixture(_ => ForbiddenProblemResponse.Create());
         var denied = await Assert.ThrowsAsync<TransferRequestException>(() => forbidden.Api.GetTransferAutofillAsync(Ledger, new("振替", From))); Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode); Assert.Single(forbidden.Requests);
     }

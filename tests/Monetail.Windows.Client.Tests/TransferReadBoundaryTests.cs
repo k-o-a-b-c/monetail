@@ -21,12 +21,21 @@ public sealed partial class TransfersClientTests
 
     [Theory]
     [InlineData("list")] [InlineData("detail")] [InlineData("suggestions")] [InlineData("autofill")]
-    public async Task TransferMissingAndUnknownPropertiesAreRejectedForEveryRead(string operation)
+    public async Task TransferMissingPropertiesAreRejectedAndListAcceptsValidExtensions(string operation)
     {
         var payload = Payload(operation).AsObject(); var property = operation switch { "list" => "nextCursor", "detail" => "revision", "suggestions" => "hasMore", _ => "fromPaymentMethodId" };
         var missing = payload.DeepClone().AsObject(); missing.Remove(property);
         using var absent = new Fixture(_ => Json(missing)); await Assert.ThrowsAsync<ApiConnectionException>(() => Read(absent, operation)); Assert.Single(absent.Requests);
-        payload["unknown"] = true; using var extra = new Fixture(_ => Json(payload)); await Assert.ThrowsAsync<ApiConnectionException>(() => Read(extra, operation)); Assert.Single(extra.Requests);
+        payload["unknown"] = true;
+        using var extra = new Fixture(_ => Json(payload));
+        if (operation == "list")
+        {
+            payload["transfers"]![0]!["unknown"] = new JsonArray(1, 2);
+            await Read(extra, operation);
+        }
+        else
+            await Assert.ThrowsAsync<ApiConnectionException>(() => Read(extra, operation));
+        Assert.Single(extra.Requests);
     }
 
     [Theory]
@@ -109,13 +118,22 @@ public sealed partial class TransfersClientTests
         }
     }
 
-    [Theory]
-    [InlineData(false)] [InlineData(true)]
-    public async Task TransferFocusAndAutofillResponsesMustMatchRequestedTarget(bool focus)
+    [Fact]
+    public async Task TransferAutofillMustMatchRequestedSource()
     {
-        using var f = new Fixture(_ => focus ? Json(Page([])) : Json(new { fromPaymentMethodId = To, toPaymentMethodId = From }));
-        await Assert.ThrowsAsync<ApiConnectionException>(() => focus ? (Task)f.Api.ListTransfersAsync(Ledger, new("all", focusTransferId: Transfer)) : f.Api.GetTransferAutofillAsync(Ledger, new("振替", From))); Assert.Single(f.Requests);
-        if (focus) { using var wrong = new Fixture(_ => Json(Page([Summary(Guid.NewGuid())]))); await Assert.ThrowsAsync<ApiConnectionException>(() => wrong.Api.ListTransfersAsync(Ledger, new("all", focusTransferId: Transfer))); }
+        using var f = new Fixture(_ => Json(new { fromPaymentMethodId = To, toPaymentMethodId = From }));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.GetTransferAutofillAsync(Ledger, new("振替", From)));
+        Assert.Single(f.Requests);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("opaque")]
+    public async Task MonthRejectsContinuationInSuccessResponse(string cursor)
+    {
+        using var f = new Fixture(_ => Json(Page(cursor: cursor)));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ListTransfersAsync(Ledger, new("2026-11")));
+        Assert.Single(f.Requests);
     }
 
     [Theory]

@@ -11,14 +11,13 @@ namespace Monetail.Api.Features.Monetail.Receipts;
 internal sealed record ReceiptListQuery(string Month, Guid? OwnerPersonId, Guid? PaymentMethodId, string? Search,
     string? Cursor, DateTime? From, DateTime? To)
 {
-    internal string? NormalizedSearch { get; } = Search is null ? null : SearchText.Normalize(Search);
+    internal string? NormalizedSearch { get; } = string.IsNullOrEmpty(Search) ? null : SearchText.Normalize(Search);
 
-    internal static ReceiptListQuery Read(IQueryCollection query, string? additionalKey = null)
+    internal static ReceiptListQuery Read(IQueryCollection query)
     {
         string[] allowed = ["month", "ownerPersonId", "paymentMethodId", "q", "cursor"];
         foreach (var item in query)
-            if (item.Value.Count != 1 || (!allowed.Contains(item.Key, StringComparer.OrdinalIgnoreCase) &&
-                !string.Equals(item.Key, additionalKey, StringComparison.OrdinalIgnoreCase)))
+            if (item.Value.Count != 1 || !allowed.Contains(item.Key, StringComparer.OrdinalIgnoreCase))
                 throw LedgerPayload.Bad("検索項目を確認してください。", item.Key);
         var month = query["month"].ToString(); DateTime? from = null, to = null;
         if (month != "all")
@@ -30,15 +29,12 @@ internal sealed record ReceiptListQuery(string Month, Guid? OwnerPersonId, Guid?
         }
         string? Optional(string key) => query.TryGetValue(key, out var value) ? value.ToString() : null;
         Guid? Id(string key) => Optional(key) is string value ? LedgerPayload.QueryUuid(value, key) : null;
-        return new(month, Id("ownerPersonId"), Id("paymentMethodId"), Optional("q"), Optional("cursor"), from, to);
-    }
-
-    internal static ReceiptListQuery ReadReceipts(IQueryCollection query)
-    {
-        var filter = Read(query);
-        if (filter.Month != "all" && filter.Cursor is not null)
+        var owner = Id("ownerPersonId");
+        var payment = Id("paymentMethodId");
+        var cursor = Optional("cursor");
+        if (month != "all" && cursor is not null)
             throw LedgerPayload.Bad("月指定ではカーソルを指定できません。", "cursor");
-        return filter;
+        return new(month, owner, payment, Optional("q"), cursor, from, to);
     }
 
     private string Fingerprint => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { Month, OwnerPersonId = OwnerPersonId?.ToString("N"), PaymentMethodId = PaymentMethodId?.ToString("N"), Search = NormalizedSearch })));

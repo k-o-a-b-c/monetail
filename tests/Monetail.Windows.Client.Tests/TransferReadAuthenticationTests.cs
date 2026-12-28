@@ -17,12 +17,12 @@ public sealed partial class TransfersClientTests
     }
 
     [Fact]
-    public async Task TransferProactiveRefreshPreservesFocusAndEveryFilterWithoutExtraGet()
+    public async Task TransferProactiveRefreshPreservesMonthAndEveryFilterWithoutExtraGet()
     {
-        var query = new TransferListQuery("2026-11", Owner, From, " ＡＴＭ&+ ", focusTransferId: Transfer);
+        var query = new TransferListQuery("2026-11", Owner, From, " ＡＴＭ&+ ");
         using var f = new Fixture(request => request.RequestUri!.AbsolutePath == "/connect/token" ? RefreshedTokens() : Json(Page())); f.Store.Current = new("old", "refresh", DateTimeOffset.UtcNow.AddSeconds(-1));
         await f.Api.ListTransfersAsync(Ledger, query); Assert.Equal(2, f.Requests.Count); Assert.EndsWith("/connect/token", f.Requests[0].Uri);
-        Assert.Contains("focusTransferId=" + Transfer.ToString("D"), f.Requests[1].Uri); Assert.Contains("q=" + Uri.EscapeDataString(query.Q!), f.Requests[1].Uri);
+        Assert.Contains("month=2026-11", f.Requests[1].Uri); Assert.Contains("q=" + Uri.EscapeDataString(query.Q!), f.Requests[1].Uri);
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public sealed partial class TransfersClientTests
     public async Task TransferActualSharedTenSecondTimeoutCancelsBlockedBodyRead()
     {
         Assert.Equal(TimeSpan.FromSeconds(10), AuthenticationConnection.ConnectionTimeout);
-        using var f = new Fixture(_ => new(HttpStatusCode.OK) { Content = new StreamContent(new BlockedStream()) });
+        using var f = new Fixture(_ => new(HttpStatusCode.OK) { Content = new StreamContent(new BlockedStream()) { Headers = { ContentType = new("application/json") } } });
         await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ListTransfersAsync(Ledger, new("all"))); Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
     }
 
@@ -85,7 +85,7 @@ public sealed partial class TransfersClientTests
     [InlineData("list")] [InlineData("detail")] [InlineData("suggestions")] [InlineData("autofill")]
     public async Task TransferExplicitCancellationDuringBodyReadIsPropagated(string operation)
     {
-        using var caller = new CancellationTokenSource(); using var f = new Fixture(_ => new(HttpStatusCode.OK) { Content = new StreamContent(new BlockedStream(caller)) });
+        using var caller = new CancellationTokenSource(); using var f = new Fixture(_ => new(HttpStatusCode.OK) { Content = new StreamContent(new BlockedStream(caller)) { Headers = { ContentType = new("application/json") } } });
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Read(f, operation, caller.Token)); Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
     }
 

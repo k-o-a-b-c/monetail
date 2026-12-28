@@ -13,15 +13,28 @@ namespace Monetail.Windows.Client.Tests;
 
 public sealed partial class TransfersClientTests
 {
-    [Fact]
-    public async Task TransferFocusPreservesOtherFiltersAndDoesNotAutomaticallyFetchNextPage()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(100)]
+    [InlineData(301)]
+    public async Task TransferMonthPreservesFiltersAndReadsAllRowsOnce(int count)
     {
-        using var f = new Fixture(request => {
-            var query = Query(request); Assert.Equal(5, query.Count); Assert.Equal("2026-11", query["month"]); Assert.Equal(Owner.ToString("D"), query["ownerPersonId"]);
-            Assert.Equal(From.ToString("D"), query["paymentMethodId"]); Assert.Equal("", query["q"]); Assert.Equal(Transfer.ToString("D"), query["focusTransferId"]); Assert.False(query.ContainsKey("cursor"));
-            return Json(Page(cursor: "opaque-next"));
+        var rows = Enumerable.Range(0, count).Select(_ => Summary(Guid.NewGuid())).ToArray();
+        using var f = new Fixture(request =>
+        {
+            var query = Query(request);
+            Assert.Equal(4, query.Count);
+            Assert.Equal("2026-11", query["month"]);
+            Assert.Equal(Owner.ToString("D"), query["ownerPersonId"]);
+            Assert.Equal(From.ToString("D"), query["paymentMethodId"]);
+            Assert.Equal(" ＡＴＭ&+ ", query["q"]);
+            Assert.Equal(new[] { "zstd", "identity" }, request.Headers.AcceptEncoding.Select(value => value.Value));
+            return Json(Page(rows));
         });
-        var result = await f.Api.ListTransfersAsync(Ledger, new("2026-11", Owner, From, "", focusTransferId: Transfer)); Assert.Equal("opaque-next", result.NextCursor); Assert.Single(f.Requests);
+        var result = await f.Api.ListTransfersAsync(Ledger, new("2026-11", Owner, From, " ＡＴＭ&+ "));
+        Assert.Equal(rows, result.Transfers);
+        Assert.Null(result.NextCursor);
+        Assert.Single(f.Requests);
     }
 
     [Fact]
@@ -131,7 +144,7 @@ public sealed partial class TransfersClientTests
 
     [Theory]
     [InlineData("month")] [InlineData("monthRange")] [InlineData("monthCase")] [InlineData("monthMissing")]
-    [InlineData("owner")] [InlineData("payment")] [InlineData("focus")] [InlineData("focusCursor")] [InlineData("focusEmptyCursor")]
+    [InlineData("owner")] [InlineData("payment")] [InlineData("monthCursor")] [InlineData("monthEmptyCursor")]
     [InlineData("ledger")] [InlineData("transfer")] [InlineData("nameMissing")] [InlineData("nameEmpty")] [InlineData("from")]
     public async Task TransferInvalidInputsAreTypedAndNeverSendHttp(string kind)
     {
@@ -144,9 +157,8 @@ public sealed partial class TransfersClientTests
                 case "monthMissing": await f.Api.ListTransfersAsync(Ledger, new(null!)); break;
                 case "owner": await f.Api.ListTransfersAsync(Ledger, new("all", ownerPersonId: Guid.Empty)); break;
                 case "payment": await f.Api.ListTransfersAsync(Ledger, new("all", paymentMethodId: Guid.Empty)); break;
-                case "focus": await f.Api.ListTransfersAsync(Ledger, new("all", focusTransferId: Guid.Empty)); break;
-                case "focusCursor": await f.Api.ListTransfersAsync(Ledger, new("all", cursor: "opaque", focusTransferId: Transfer)); break;
-                case "focusEmptyCursor": await f.Api.ListTransfersAsync(Ledger, new("all", cursor: "", focusTransferId: Transfer)); break;
+                case "monthCursor": await f.Api.ListTransfersAsync(Ledger, new("2026-11", cursor: "opaque")); break;
+                case "monthEmptyCursor": await f.Api.ListTransfersAsync(Ledger, new("2026-11", cursor: "")); break;
                 case "ledger": await f.Api.ListTransfersAsync(Guid.Empty, new("all")); break;
                 case "transfer": await f.Api.GetTransferAsync(Ledger, Guid.Empty); break;
                 case "nameMissing": await f.Api.GetTransferAutofillAsync(Ledger, new(null!)); break;

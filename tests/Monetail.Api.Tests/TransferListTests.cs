@@ -52,8 +52,9 @@ public sealed partial class TransferListApiTests
         var third = await TransferPage(f, "month=all&cursor=" + Uri.EscapeDataString(second["nextCursor"]!.GetValue<string>()));
         var ids = first["transfers"]!.AsArray().Concat(second["transfers"]!.AsArray()).Concat(third["transfers"]!.AsArray()).Select(row => row!["transferId"]!.GetValue<string>()).ToArray();
         Assert.Equal(newer.Reverse().Concat(end).Concat(older.Reverse()).Append(3001.ToString("x32")).Select(D), ids); Assert.Null(third["nextCursor"]);
-        var november = await TransferPage(f, "month=2026-11"); var last = await TransferPage(f, "month=2026-11&cursor=" + Uri.EscapeDataString(november["nextCursor"]!.GetValue<string>()));
-        Assert.Equal(103, november["transfers"]!.AsArray().Count + last["transfers"]!.AsArray().Count);
+        var november = await TransferPage(f, "month=2026-11");
+        Assert.Equal(end.Concat(older.Reverse()).Select(D), november["transfers"]!.AsArray().Select(r => r!["transferId"]!.GetValue<string>()));
+        Assert.Null(november["nextCursor"]);
         Assert.Equal(98, (await TransferPage(f, "month=2027-01"))["transfers"]!.AsArray().Count);
         Assert.Single((await TransferPage(f, "month=2024-02"))["transfers"]!.AsArray()); Assert.Empty((await TransferPage(f, "month=2026-12"))["transfers"]!.AsArray());
     }
@@ -86,9 +87,10 @@ public sealed partial class TransferListApiTests
         SeedTransferList(f, 3, name: "別名", start: 2000); SeedTransferList(f, 4, at: "2026-12-01T00:00:00", name: "ABC振替", start: 3000);
         // 所有人物は元、指定支払方法は先でも一致。逆の組合せも同じ結果となる。
         var query = "month=2026-11&ownerPersonId=" + D(f.Owner) + "&paymentMethodId=" + D(f.OtherPayment) + "&q=abc";
-        var first = await TransferPage(f, query); var next = await TransferPage(f, query + "&cursor=" + Uri.EscapeDataString(first["nextCursor"]!.GetValue<string>()));
+        var first = await TransferPage(f, query);
         var expected = new[] { 1002, 1001 }.Select(n => D(n.ToString("x32"))).Concat(ids.Reverse().Select(D)).ToArray();
-        Assert.Equal(expected, first["transfers"]!.AsArray().Concat(next["transfers"]!.AsArray()).Select(r => r!["transferId"]!.GetValue<string>()));
+        Assert.Equal(expected, first["transfers"]!.AsArray().Select(r => r!["transferId"]!.GetValue<string>()));
+        Assert.Null(first["nextCursor"]);
         var reverse = await TransferPage(f, "month=2026-11&ownerPersonId=" + D(f.Other) + "&paymentMethodId=" + D(f.Payment) + "&q=abc");
         Assert.Equal(first["transfers"]!.ToJsonString(), reverse["transfers"]!.ToJsonString());
         Assert.Empty((await TransferPage(f, "month=all&ownerPersonId=" + Guid.NewGuid().ToString("D")))["transfers"]!.AsArray());

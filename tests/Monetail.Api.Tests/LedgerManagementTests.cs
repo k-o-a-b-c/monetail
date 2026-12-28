@@ -230,8 +230,7 @@ public sealed class LedgerManagementTests
 
         foreach (var path in new[]
         {
-            $"/receipts/{missingTarget}", $"/transfers/{missingTarget}",
-            $"/transfers?month=all&focusTransferId={missingTarget}"
+            $"/receipts/{missingTarget}", $"/transfers/{missingTarget}"
         })
         {
             using var response = await owner.GetAsync($"/ledgers/{ledger}{path}");

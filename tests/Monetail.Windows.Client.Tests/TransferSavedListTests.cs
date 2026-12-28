@@ -7,7 +7,7 @@ namespace Monetail.Windows.Client.Tests;
 public sealed class TransferSavedListTests
 {
     [Fact]
-    public void SavingAdjustsOnlyMismatchedConditionsAndPreservesShopDraft()
+    public void SavingAdjustsOnlyMismatchedConditionsAndDiscardsUnconfirmedSearchText()
     {
         var state = new RecordSearchState(new(2026, 11, 1)); var from = Guid.NewGuid(); var to = Guid.NewGuid(); var owner = Guid.NewGuid();
         Assert.True(state.ApplySharedText("がす1"));
@@ -17,7 +17,7 @@ public sealed class TransferSavedListTests
         state.ApplySavedTransfer(new(new(2027, 1, 1), "ｶﾞｽ①入金", from, to, 10, null), methods);
         Assert.Equal("2027-01", state.TransferQuery().Month); Assert.Equal(owner, state.TransferQuery().OwnerPersonId); Assert.Equal(to, state.TransferQuery().PaymentMethodId);
         Assert.Equal("がす1", state.TransferQuery().Q);
-        Assert.Equal("未確定店", state.Receipts.ShopText);
+        Assert.Equal("がす1", state.Receipts.ShopText);
         Assert.Equal("がす1", state.Receipts.Query().Q);
     }
     [Theory]
@@ -34,10 +34,10 @@ public sealed class TransferSavedListTests
         state.ApplySavedTransfer(new(new(2027, 2, 1), name, Guid.NewGuid(), Guid.NewGuid(), 100, null), methods);
 
         Assert.Equal(expected ? query : "", state.TransferQuery().Q);
-        Assert.Equal(query, state.Receipts.Query().Q);
+        Assert.Equal(expected ? query : "", state.Receipts.Query().Q);
     }
     [Fact]
-    public void SavingClearsOnlyTheMismatchedOwnerPaymentAndNameButNeverShop()
+    public void SavingClearsMismatchedOwnerPaymentAndSharedKeyword()
     {
         var state = new RecordSearchState(new(2026, 11, 1));
         Assert.True(state.ApplySharedText("ATM"));
@@ -49,6 +49,6 @@ public sealed class TransferSavedListTests
         var from = Guid.NewGuid(); var to = Guid.NewGuid(); var owner = Guid.NewGuid(); var methods = new PaymentMethodsInfo([new(from, owner, "現金", null, null, Guid.NewGuid()), new(to, owner, "銀行", null, null, Guid.NewGuid())], []);
         state.ApplySavedTransfer(new(new(2027, 2, 1), "振替", from, to, 100, null), methods);
         Assert.Null(state.TransferQuery().OwnerPersonId); Assert.Null(state.TransferQuery().PaymentMethodId); Assert.Equal("", state.TransferQuery().Q); Assert.Equal("", state.TransferText);
-        Assert.Equal("確定店", state.Receipts.Query().Q); Assert.Equal("店の下書き", state.Receipts.ShopText); Assert.Equal("2027-02", state.Receipts.Query().Month);
+        Assert.Equal("", state.Receipts.Query().Q); Assert.Equal("", state.Receipts.ShopText); Assert.Equal("2027-02", state.Receipts.Query().Month);
     }
 }

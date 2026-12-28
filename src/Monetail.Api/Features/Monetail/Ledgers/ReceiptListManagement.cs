@@ -12,7 +12,7 @@ public sealed partial class LedgerManagementService
     public Task<object> ListReceiptsAsync(Guid ledger, IQueryCollection query, IDataProtectionProvider protection,
         CurrentSession actor, CancellationToken token) => ReadInLedgerAsync(ledger, actor, _ => true, async _ =>
     {
-        var filter = ReceiptListQuery.ReadReceipts(query);
+        var filter = ReceiptListQuery.Read(query);
         var position = filter.Position(ledger, protection);
         var connection = (SqliteConnection)context.Database.GetDbConnection();
         connection.CreateFunction<string, string, bool>("monetail_shop_contains", (name, search) =>

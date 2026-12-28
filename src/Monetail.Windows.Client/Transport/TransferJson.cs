@@ -16,6 +16,8 @@ internal static class TransferJson
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, AllowDuplicateProperties = false,
         Converters = { new NonEmptyGuidConverter(), new LocalTimestamp() }
     };
+    private static readonly JsonSerializerOptions ListOptions = MonetailApiClient.WithValidatedExtensions(Options, typeof(TransferPagePayload), typeof(TransferSummaryInfo));
+
     internal static async Task<T> ReadAsync<T>(HttpContent content, CancellationToken token) where T : class
     {
         try
@@ -25,11 +27,12 @@ internal static class TransferJson
         }
         catch (JsonException) { throw new ApiConnectionException(); }
     }
-    internal static T Read<T>(byte[] bytes) where T : class
+    internal static T Read<T>(byte[] bytes, JsonSerializerOptions? options = null) where T : class
     {
-        try { return JsonSerializer.Deserialize<T>(bytes, Options) ?? throw new JsonException(); }
-        catch (JsonException) { throw new ApiConnectionException(); }
+        try { return JsonSerializer.Deserialize<T>(bytes, options ?? Options) ?? throw new JsonException(); }
+        catch (Exception error) when (error is JsonException or InvalidOperationException) { throw new ApiConnectionException(); }
     }
+    internal static TransferPagePayload ReadList(byte[] bytes) => Read<TransferPagePayload>(bytes, ListOptions);
     internal static string Serialize<T>(T value) => JsonSerializer.Serialize(value, Options);
     private sealed class LocalTimestamp : JsonConverter<DateTime>
     {
@@ -40,13 +43,6 @@ internal static class TransferJson
     }
 }
 
-internal sealed class TransferRows : Collection<TransferSummaryInfo>
-{
-    protected override void InsertItem(int index, TransferSummaryInfo item)
-    {
-        if (Count >= 100 || item is null) throw new JsonException(); base.InsertItem(index, item);
-    }
-}
 internal sealed class TransferCandidateNames : Collection<string>
 {
     protected override void InsertItem(int index, string item)
@@ -54,7 +50,7 @@ internal sealed class TransferCandidateNames : Collection<string>
         if (Count >= 100 || string.IsNullOrWhiteSpace(item) || item.Length > 100) throw new JsonException(); base.InsertItem(index, item);
     }
 }
-internal sealed record TransferPagePayload(TransferRows Transfers, string? NextCursor);
+internal sealed record TransferPagePayload(TransferSummaryInfo[] Transfers, string? NextCursor);
 internal sealed record TransferSuggestionsPayload(TransferCandidateNames Suggestions, bool HasMore);
 
 // 共通エラーのmessage/latest等は公開しない。認証境界等の追加項目は読み捨てる。
