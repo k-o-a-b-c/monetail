@@ -45,7 +45,7 @@ public sealed class PagingAdapterTests
     }
 
     [Fact]
-    public async Task NormalCursor404InAFocusedTransferListDoesNotRestartTheSearch()
+    public async Task Cursor404InAnAllPeriodTransferListDoesNotRestartTheSearch()
     {
         var calls = new List<TransferListQuery>();
         using var model = TransferListViewModelTests.Create((query, _) =>
@@ -54,12 +54,10 @@ public sealed class PagingAdapterTests
             return query.Cursor is null ? Task.FromResult(new TransferListInfo(TransferListViewModelTests.Rows(0, 100), "next"))
                 : throw new TransferRequestException(HttpStatusCode.NotFound, "not_found", null);
         });
-        var focus = Guid.NewGuid();
-        await model.StartAsync(new("all", focusTransferId: focus));
+        await model.StartAsync(new("all"));
         await model.ObserveViewportAsync(99, true, true);
         Assert.Equal(2, calls.Count);
-        Assert.Null(calls[^1].FocusTransferId);
-        Assert.Equal(focus, model.FocusTransferId);
+        Assert.Equal("next", calls[^1].Cursor);
         Assert.IsType<TransferRequestException>(model.Failure);
         Assert.Equal(100, model.Rows.Count);
         Assert.True(model.IsContinuationFailure);
@@ -75,17 +73,14 @@ public sealed class PagingAdapterTests
         {
             using var model = TransferListViewModelTests.Create((_, token) =>
             {
-                if (++calls == 2)
-                {
-                    cancellation.Cancel();
-                    return Task.FromCanceled<TransferListInfo>(token);
-                }
-                return Task.FromResult(new TransferListInfo(TransferListViewModelTests.Rows(0, 100), "next"));
+                calls++;
+                cancellation.Cancel();
+                return Task.FromCanceled<TransferListInfo>(token);
             });
-            await model.ShowSavedAsync(new("all"), Guid.NewGuid(), cancellation.Token);
+            await model.ShowSavedAsync(Guid.NewGuid(), cancellation.Token);
             Assert.False(model.IsFindingSaved);
             Assert.Null(model.Failure);
-            Assert.Equal(100, model.Rows.Count);
+            Assert.Empty(model.Rows);
         }
         else
         {
@@ -100,6 +95,6 @@ public sealed class PagingAdapterTests
             Assert.Null(model.Failure);
             Assert.Empty(model.Rows);
         }
-        Assert.Equal(transfers ? 2 : 1, calls);
+        Assert.Equal(1, calls);
     }
 }

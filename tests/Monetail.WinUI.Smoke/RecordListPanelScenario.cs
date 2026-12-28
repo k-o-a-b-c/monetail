@@ -41,10 +41,6 @@ public partial class App
         {
             get; set;
         }
-        public bool IsFocused
-        {
-            get; set;
-        }
         public string ErrorText { get; set; } = "組込確認の取得失敗";
         public IAsyncRelayCommand RetryCommand { get; set; } = new AsyncRelayCommand(() => Task.CompletedTask);
         public IAsyncRelayCommand ContinueCommand { get; set; } = new AsyncRelayCommand(() => Task.CompletedTask);
@@ -93,9 +89,9 @@ public partial class App
             var progress = Element<ProgressRing>(panel, "InitialProgress");
             var registerButton = Element<Button>(panel, "Register");
             Check(progress.IsActive && Element<StackPanel>(panel, "InitialNotice").Visibility == Visibility.Visible &&
-                !panel.IsTabStop && !footer.IsTabStop && !registerButton.IsEnabled && Element<Button>(panel, "ReturnToStart").Visibility == Visibility.Collapsed &&
+                !panel.IsTabStop && !footer.IsTabStop && !registerButton.IsEnabled &&
                 Element<Border>(panel, "OpeningNotice").Visibility == Visibility.Collapsed,
-                "共通Panelは残高用の表示状態だけで初期読込・外部登録権限・focusなしを表示できる");
+                "共通Panelは残高用の表示状態だけで初期読込・外部登録権限を表示できる");
             canRegister = true;
             register.NotifyCanExecuteChanged();
             await Wait(() => registerButton.IsEnabled);

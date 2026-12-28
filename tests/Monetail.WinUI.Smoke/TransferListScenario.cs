@@ -45,9 +45,9 @@ public partial class App
                 });
             }
             var offset = q.ContainsKey("cursor") ? 100 : 0;
-            var rows = Enumerable.Range(offset, Math.Min(100, Math.Max(0, count - offset))).Select(i => new TransferSummaryInfo(
+            var rows = Enumerable.Range(offset, q["month"] == "all" ? Math.Min(100, Math.Max(0, count - offset)) : count).Select(i => new TransferSummaryInfo(
                 Guid.Parse((i + 1).ToString("x32")), new(2026, 11, 10, 12, 34, 56), "振替" + i, masters.ActiveId, masters.OtherActiveId, 12345, null)).ToArray();
-            return Task.FromResult(PaymentServer.Json(new TransferListInfo(rows, count > offset + 100 ? "next" : null)));
+            return Task.FromResult(PaymentServer.Json(new TransferListInfo(rows, q["month"] == "all" && count > offset + 100 ? "next" : null)));
         };
         var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync(); await Wait(() => window!.TransferHomeReady);
         var list = Find<ListView>(root, "TransferList"); var filter = Find<ScrollViewer>(root, "RecordFilterScroller");
@@ -97,7 +97,12 @@ public partial class App
         Check(TransferQueryValues(transfers[^1])["month"] == "all" && !month.IsEnabled, "全期間は両一覧へ共通適用し年月操作を無効化");
         Find<RadioButton>(root, "RecordMonthPeriod").IsChecked = true; await Wait(() => window.ReceiptHomeReady && transfers.Count == 7 && receipts.Count == 7);
         Check(TransferQueryValues(transfers[^1])["month"] == "2027-01" && ((Monetail.Windows.Presentation.Workspace.RecordFilterChoice)owner.SelectedItem).Id == masters.Other, "月指定復帰は保持年月・人物・支払方法を維持");
-        count = 101; await InvokeAsync(() => Find<Button>(root, "RecordKeywordSearch")); await Wait(() => list.Items.Count == 100 && window.TransferHomeReady);
+        count = 101;
+        await InvokeAsync(() => Find<Button>(root, "RecordKeywordSearch"));
+        await Wait(() => list.Items.Count == 101 && window.TransferHomeReady);
+        Check(transfers.Count == 8 && !TransferQueryValues(transfers[^1]).ContainsKey("cursor"), "月指定は101件を一回で表示する");
+        Find<RadioButton>(root, "ReceiptAllPeriods").IsChecked = true;
+        await Wait(() => list.Items.Count == 100 && window.TransferHomeReady);
         var first = (Monetail.Windows.Presentation.Transfers.TransferListItem)list.Items[0]; list.SelectedItem = first;
         await Wait(() => All(list).OfType<TextBlock>().Any(t => t.Text == "振替0"));
         Check(first.FromName == "本日有効" && first.ToName == "（母）母の現金" && first.TransactionAt == "2026/11/10 12:34:56" && first.Amount == 12345.ToString("N0", CultureInfo.CurrentCulture) && first.Memo == "", "振替6列は元表記・保存額・本人/他人物の支払方法名を表示");
@@ -120,7 +125,7 @@ public partial class App
         var beforeRecovery = transfers.Count;
         await state.ObserveViewportAsync(79, true, true);
         await Wait(() => !state.IsLoading && transfers.Count == beforeRecovery + 2);
-        Check(list.Items.Count == 100 && state.Failure is null && TransferQueryValues(transfers[^1])["month"] == "2027-01" && !TransferQueryValues(transfers[^1]).ContainsKey("cursor"), "invalid_cursorは同じ条件で先頭を1回だけ自動再取得");
+        Check(list.Items.Count == 100 && state.Failure is null && TransferQueryValues(transfers[^1])["month"] == "all" && !TransferQueryValues(transfers[^1]).ContainsKey("cursor"), "invalid_cursorは同じ条件で先頭を1回だけ自動再取得");
         fail = true; await InvokeAsync(() => Find<Button>(root, "RecordKeywordSearch")); await Wait(() => state.IsInitialFailure);
         Check(Find<StackPanel>(root, "TransferInitialFailure").Visibility == Visibility.Visible && Find<Button>(root, "SettingsButton").IsEnabled, "振替初回失敗は中央で再試行でき他操作を塞がない");
         count = 1; await InvokeAsync(() => Find<Button>(root, "TransferInitialRetry")); await Wait(() => list.Items.Count == 1 && !state.IsLoading);

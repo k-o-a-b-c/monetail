@@ -29,22 +29,12 @@ public abstract partial class CursorListViewModel<TItem> : ObservableObject, IRe
     {
         get;
     }
-    protected virtual bool HasFocus => false;
     protected abstract TItem? FindSavedItem(Guid id);
-    protected virtual Func<Guid, CancellationToken, Task>? FocusMissingSaved => null;
-    protected abstract Task RetrySavedAsync(Guid id, CancellationToken token);
     private Guid? savedTarget;
     protected Guid? FailedSavedTarget => Failure is null ? null : savedTarget;
-    public bool IsFindingSaved
-    {
-        get; private set;
-    }
-    public bool IsFocused => HasFocus && HasLoaded;
+    public bool IsFindingSaved => savedTarget is not null && IsLoading;
     protected abstract Task<CursorPage<TItem>> LoadPageAsync(string? cursor, CancellationToken token);
-    protected abstract ReadFailure ClassifyFailure(Exception error, string? cursor);
-    protected virtual void ResetReadOrigin()
-    {
-    }
+    protected abstract ReadFailure ClassifyFailure(Exception error);
     public abstract string ErrorText
     {
         get;
@@ -86,7 +76,7 @@ public abstract partial class CursorListViewModel<TItem> : ObservableObject, IRe
     private sealed record PendingRead(bool Append, bool AutomaticFill);
     private PendingRead? activeRead, interruptedRead;
 
-    protected void ResetPages(bool findingSaved = false)
+    protected void ResetPages(Guid? selectAfterLoad = null)
     {
         Stop(false, false);
         suspended = false;
@@ -98,9 +88,7 @@ public abstract partial class CursorListViewModel<TItem> : ObservableObject, IRe
         AutomaticFillCount = 0;
         ViewportFilled = false;
         recoveredCursor = false;
-        IsFindingSaved = findingSaved;
-        if (!findingSaved)
-            savedTarget = null;
+        savedTarget = selectAfterLoad;
     }
     protected void ClearRows()
     {
@@ -110,7 +98,6 @@ public abstract partial class CursorListViewModel<TItem> : ObservableObject, IRe
     public void Suspend() => Stop(true, true);
     private void Stop(bool remember, bool notify)
     {
-        IsFindingSaved = false;
         var wasLoading = IsLoading;
         if (!remember)
             interruptedRead = null;
@@ -135,7 +122,7 @@ public abstract partial class CursorListViewModel<TItem> : ObservableObject, IRe
             OnPropertyChanged(nameof(CanContinue));
             ContinueCommand.NotifyCanExecuteChanged();
         }
-        if (IsFindingSaved || suspended || !HasLoaded || IsLoading || Failure is not null || NextCursor is null)
+        if (suspended || !HasLoaded || IsLoading || Failure is not null || NextCursor is null)
             return;
         if (userScrolled)
         {
@@ -149,7 +136,7 @@ public abstract partial class CursorListViewModel<TItem> : ObservableObject, IRe
     public Task ContinueAsync(CancellationToken token = default) => CanContinue ? ReadAsync(true, token) : Task.CompletedTask;
     [RelayCommand(CanExecute = nameof(CanRetry))]
     public Task RetryAsync(CancellationToken token = default) => Failure is null ? Task.CompletedTask
-        : savedTarget is Guid id ? RetrySavedAsync(id, token) : ReadAsync(HasLoaded, token);
+        : ReadAsync(HasLoaded, token);
     public Task ResumeAsync(CancellationToken token = default)
     {
         if (IsLoading)
@@ -160,53 +147,9 @@ public abstract partial class CursorListViewModel<TItem> : ObservableObject, IRe
         if (interruptedRead is { } pending)
         {
             interruptedRead = null;
-            IsFindingSaved = savedTarget is not null;
-            var focused = HasFocus;
-            var read = ReadAsync(pending.Append, token, pending.AutomaticFill);
-            return savedTarget is Guid id ? FindSavedAsync(read, focused, id, token, generation) : read;
+            return ReadAsync(pending.Append, token, pending.AutomaticFill);
         }
         return !HasLoaded ? ReadAsync(false, token) : Task.CompletedTask;
-    }
-    protected Task ShowSavedAsync(Guid id, Func<Task> start, bool focused, CancellationToken token)
-    {
-        savedTarget = id;
-        var read = start();
-        return FindSavedAsync(read, focused, id, token, generation);
-    }
-    private async Task FindSavedAsync(Task read, bool focused, Guid id, CancellationToken token, long epoch)
-    {
-        try
-        {
-            await read;
-            if (!focused && FocusMissingSaved is { } focusMissing)
-            {
-                while (epoch == generation && !token.IsCancellationRequested && Failure is null && FindSavedItem(id) is null &&
-                    NextCursor is not null && AutomaticFillCount < 2)
-                    await ReadAsync(true, token, automaticFill: true);
-                if (epoch != generation || Failure is not null || token.IsCancellationRequested)
-                    return;
-                if (FindSavedItem(id) is null)
-                {
-                    var focus = focusMissing(id, token);
-                    epoch = generation;
-                    await focus;
-                }
-            }
-            if (epoch == generation && Failure is null && !token.IsCancellationRequested)
-            {
-                SelectedItem = FindSavedItem(id);
-                savedTarget = null;
-            }
-        }
-        finally
-        {
-            // 新検索/中断後の旧探索は、新しい一覧状態を変更しない。
-            if (epoch == generation)
-            {
-                IsFindingSaved = false;
-                NotifyState();
-            }
-        }
     }
     protected async Task ReadAsync(bool append, CancellationToken token, bool automaticFill = false)
     {
@@ -238,32 +181,33 @@ public abstract partial class CursorListViewModel<TItem> : ObservableObject, IRe
                         rows.Add(row);
                     NextCursor = page.NextCursor;
                     HasLoaded = true;
+                    if (savedTarget is Guid id)
+                    {
+                        SelectedItem = FindSavedItem(id);
+                        savedTarget = null;
+                    }
                     return;
                 }
-                catch (Exception error) when (ClassifyFailure(error, cursor) != ReadFailure.Unhandled)
+                catch (Exception error) when (ClassifyFailure(error) != ReadFailure.Unhandled)
                 {
                     if (epoch != generation || ct.IsCancellationRequested)
                         return;
-                    var failure = ClassifyFailure(error, cursor);
+                    var failure = ClassifyFailure(error);
                     if (failure == ReadFailure.Failure)
                     {
                         Failure = error;
                         return;
                     }
-                    ResetReadOrigin();
-                    if (failure == ReadFailure.InvalidCursor)
+                    ClearRows();
+                    HasLoaded = false;
+                    NextCursor = null;
+                    AutomaticFillCount = 0;
+                    if (recoveredCursor || cursor is null)
                     {
-                        ClearRows();
-                        HasLoaded = false;
-                        NextCursor = null;
-                        AutomaticFillCount = 0;
-                        if (recoveredCursor || cursor is null)
-                        {
-                            Failure = error;
-                            return;
-                        }
-                        recoveredCursor = true;
+                        Failure = error;
+                        return;
                     }
+                    recoveredCursor = true;
                     append = false;
                     activeRead = new(false, false);
                     NotifyState();
@@ -287,7 +231,7 @@ public abstract partial class CursorListViewModel<TItem> : ObservableObject, IRe
     {
         foreach (var name in new[] { nameof(IsLoading), nameof(HasLoaded), nameof(IsInitialLoading), nameof(IsContinuationLoading),
             nameof(Failure), nameof(IsInitialFailure), nameof(IsContinuationFailure), nameof(NextCursor), nameof(AutomaticFillCount),
-            nameof(ViewportFilled), nameof(CanContinue), nameof(CanRetry), nameof(IsEmpty), nameof(ErrorText), nameof(IsFindingSaved), nameof(IsFocused) })
+            nameof(ViewportFilled), nameof(CanContinue), nameof(CanRetry), nameof(IsEmpty), nameof(ErrorText), nameof(IsFindingSaved) })
             OnPropertyChanged(name);
         RetryCommand.NotifyCanExecuteChanged();
         ContinueCommand.NotifyCanExecuteChanged();
@@ -305,5 +249,5 @@ public sealed record CursorPage<TItem>(IEnumerable<TItem> Rows, string? NextCurs
 
 public enum ReadFailure
 {
-    Unhandled, Failure, InvalidCursor, Restart
+    Unhandled, Failure, InvalidCursor
 }

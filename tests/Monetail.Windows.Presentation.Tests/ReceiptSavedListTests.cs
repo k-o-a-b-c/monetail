@@ -32,7 +32,6 @@ public sealed class ReceiptSavedListTests
         Assert.Equal(found ? id : (Guid?)null, state.SelectedReceiptId);
         Assert.Equal(rows, state.Rows.Select(item => item.Receipt));
         Assert.False(state.IsFindingSaved);
-        Assert.False(state.IsFocused);
         Assert.False(state.CanContinue);
         Assert.Equal(0, state.AutomaticFillCount);
         Assert.Null(state.NextCursor);

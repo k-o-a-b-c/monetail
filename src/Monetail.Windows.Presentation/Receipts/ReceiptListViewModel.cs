@@ -57,9 +57,9 @@ public sealed partial class ReceiptListViewModel(
             ? ReadSavedMonthAsync(query, id, token)
             : StartReadAsync(query, token);
 
-    private Task StartReadAsync(ReceiptListQuery query, CancellationToken token, bool findingSaved = false)
+    private Task StartReadAsync(ReceiptListQuery query, CancellationToken token, Guid? selectAfterLoad = null)
     {
-        ResetPages(findingSaved);
+        ResetPages(selectAfterLoad);
         conditions = new(query.Month, query.OwnerPersonId, query.PaymentMethodId, query.Q);
         return ReadAsync(false, token);
     }
@@ -70,18 +70,17 @@ public sealed partial class ReceiptListViewModel(
     private Task ReadSavedMonthAsync(ReceiptListQuery query, Guid id, CancellationToken token)
     {
         if (query.Month == "all") throw new ArgumentException("保存したレシートの取引月が必要です。", nameof(query));
-        return base.ShowSavedAsync(id, () => StartReadAsync(query, token, findingSaved: true), false, token);
+        return StartReadAsync(query, token, id);
     }
 
     protected override ReceiptListItem? FindSavedItem(Guid id) => Rows.FirstOrDefault(row => row.ReceiptId == id);
-    protected override Task RetrySavedAsync(Guid id, CancellationToken token) => ReadSavedMonthAsync(conditions!, id, token);
     protected override async Task<CursorPage<ReceiptListItem>> LoadPageAsync(string? cursor, CancellationToken token)
     {
         var query = conditions!;
         var page = await load(new(query.Month, query.OwnerPersonId, query.PaymentMethodId, query.Q, cursor), token);
         return new(page.Receipts.Select(row => new ReceiptListItem(row, paymentName)), page.NextCursor);
     }
-    protected override ReadFailure ClassifyFailure(Exception error, string? cursor) => error switch
+    protected override ReadFailure ClassifyFailure(Exception error) => error switch
     {
         ReceiptRequestException { StatusCode: HttpStatusCode.BadRequest, Code: "invalid_cursor" } => ReadFailure.InvalidCursor,
         ApiConnectionException or LedgerRequestException or ReceiptRequestException or AuthenticationRejectedException or AuthenticationContextChangedException

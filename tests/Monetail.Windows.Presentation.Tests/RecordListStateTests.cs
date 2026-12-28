@@ -29,7 +29,7 @@ public sealed class RecordListStateTests
     }
 
     [Fact]
-    public async Task TransferStateKeepsDomainErrorAndFocusedStateWithoutAProjectionCopy()
+    public async Task TransferStateKeepsDomainErrorAndSelectionWithoutAProjectionCopy()
     {
         var failure = true;
         var id = TransferListViewModelTests.Rows(0, 1)[0].TransferId;
@@ -41,10 +41,8 @@ public sealed class RecordListStateTests
         Assert.Equal(model.ErrorText, state.ErrorText);
         Assert.False(state.IsContinuationFailure);
         failure = false;
-        await model.ShowSavedAsync(new("all", focusTransferId: id), id);
+        await model.ShowSavedAsync(id);
         Assert.False(state.IsInitialFailure);
-        Assert.True(state.IsFocused);
-        await model.ReturnToStartAsync();
-        Assert.False(state.IsFocused);
+        Assert.Equal(id, model.SelectedTransferId);
     }
 }

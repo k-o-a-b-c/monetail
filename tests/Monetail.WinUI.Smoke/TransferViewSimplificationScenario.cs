@@ -19,6 +19,7 @@ public partial class App
         using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
         var masters = new PaymentServer();
         var reads = new List<int>();
+        var monthRows = 0;
         TaskCompletionSource<bool>? pageGate = null;
         fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People()));
         fixture.UsePaymentPermissions(masters); fixture.PaymentsHandler = masters.HandleAsync;
@@ -26,16 +27,18 @@ public partial class App
         {
             var query = TransferQueryValues(request.RequestUri!);
             var offset = query.TryGetValue("cursor", out var cursor) ? int.Parse(cursor) : 0;
-            if (query.TryGetValue("focusTransferId", out var focus))
-                offset = int.Parse(Guid.Parse(focus).ToString("N"), System.Globalization.NumberStyles.HexNumber) - 1;
+            bool all = query["month"] == "all";
             reads.Add(offset);
             if (pageGate is { } gate)
                 await gate.Task.WaitAsync(token);
-            return PaymentServer.Json(new TransferListInfo(Enumerable.Range(offset + 1, 100).Select(i => new TransferSummaryInfo(
-                Guid.Parse(i.ToString("x32")), new(2026, 11, 10), "行" + i, masters.ActiveId, masters.OtherActiveId, i, null)).ToArray(), (offset + 100).ToString()));
+            return PaymentServer.Json(new TransferListInfo(Enumerable.Range(offset + 1, all ? 100 : monthRows).Select(i => new TransferSummaryInfo(
+                Guid.Parse(i.ToString("x32")), new(2026, 11, 10), "行" + i, masters.ActiveId, masters.OtherActiveId, i, null)).ToArray(), all ? (offset + 100).ToString() : null));
         };
         var root = await OpenSyntheticWindow(fixture);
         await StartSyntheticAsync();
+        reads.Clear();
+        Find<RadioButton>(root, "ReceiptAllPeriods").IsChecked = true;
+        await Wait(() => reads.Count == 1 && window!.TransferHomeReady);
         var active = window ?? throw new InvalidOperationException("Windowがありません。");
         var area = DisplayArea.GetFromWindowId(active.AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
         active.AppWindow.Move(new PointInt32(area.X, area.Y));
@@ -162,11 +165,14 @@ public partial class App
         await PressReceiptKey(0x23);
         await FinishPage(8);
         Check(reads.SequenceEqual(Enumerable.Range(0, 8).Select(i => i * 100)), "ホイール・スクロールバー・合成タッチ開始・実Endキーは既存の順序で100件ずつ取得する");
-        foreach (var target in new[] { 250, 450 })
+        monthRows = 501;
+        Find<RadioButton>(root, "RecordMonthPeriod").IsChecked = true;
+        await Wait(() => model.Rows.Count == monthRows && !model.IsLoading);
+        foreach (var target in new[] { 2, 250, 450 })
         {
             var before = reads.Count;
             var id = Guid.Parse(target.ToString("x32"));
-            await model.ShowSavedAsync(new("all"), id);
+            await model.ShowSavedAsync(id);
             try
             {
                 await Wait(() => model.SelectedTransferId == id && list.SelectedItem is { } selected &&
@@ -182,7 +188,9 @@ public partial class App
                 throw new InvalidOperationException($"保存行表示待機: target={target}; selectedMatches={model.SelectedTransferId == id}; selectedInList={ReferenceEquals(model.SelectedItem, list.SelectedItem)}; rows={model.Rows.Count}; loading={model.IsLoading}; finding={model.IsFindingSaved}; offset={scroll.VerticalOffset}/{scroll.ScrollableHeight}; viewport={scroll.ViewportHeight}; itemLoaded={item?.IsLoaded}; height={item?.ActualHeight}; y={y}; reads={reads.Count}", error);
             }
             await Settle();
-            Check(model.SelectedTransferId == id && reads.Skip(before).SequenceEqual(target == 250 ? new[] { 0, 100, 200 } : new[] { 0, 100, 200, 449 }),
+            if (target == 2)
+                Check(scroll.VerticalOffset == 0, "既に見えている保存行は先頭へスクロールしない");
+            Check(model.SelectedTransferId == id && reads.Skip(before).SequenceEqual(new[] { 0 }),
                 "保存行の選択通知だけで行を可視範囲へ表示し、余分なページを取得しない: " + target);
         }
         view.Height = double.NaN;

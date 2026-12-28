@@ -319,25 +319,15 @@ public sealed partial class MainWindow
         var deleted = request.Operation == TransferWriteOperation.Delete;
         if (closed || TransferPage?.ViewModel?.Context is not { } context || !EditorContextMatches(context))
             return false;
-        // 一覧条件の調整と保存行探索だけをShellで調停する。残高連動は未実装。
-        if (!deleted && snapshot is not null && recordSearch is not null && TransferMethods is { } methods)
-        {
-            recordSearch.ApplySavedTransfer(snapshot, methods);
-            recordSearch.ApplySharedText(recordSearch.TransferText);
-            recordHome?.RefreshSearch();
-        }
+        var methods = TransferMethods;
         ResetTransferEditor();
-        // 従来の入力領域解除と同様に一覧を表示してから再取得し、401の通常処理へ接続する。
         ReturnFromReleasedEditor();
-        if (TransferListModel is { } list && recordSearch is not null)
+        if (recordHome is { } home)
         {
-            var query = recordSearch.TransferQuery();
-            var receipt = ReceiptListModel?.StartAsync(receiptSearch!.Query(), lifetime.Token) ?? Task.CompletedTask;
             if (deleted)
-                await list.StartAsync(query, lifetime.Token);
-            else if (completion.SavedId is Guid id)
-                await list.ShowSavedAsync(query, id, lifetime.Token);
-            await receipt;
+                await home.ShowDeletedTransferAsync(lifetime.Token);
+            else if (completion.SavedId is Guid id && snapshot is not null && methods is not null)
+                await home.ShowSavedTransferAsync(id, snapshot, methods, lifetime.Token);
         }
         // 一覧再取得中の認証喪失・終了後は、保存して移動の後続遷移を許可しない。
         return !closed && EditorContextMatches(context);

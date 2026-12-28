@@ -34,10 +34,6 @@ public interface IRecordListState : INotifyPropertyChanged
     {
         get;
     }
-    bool IsFocused
-    {
-        get;
-    }
     string ErrorText
     {
         get;

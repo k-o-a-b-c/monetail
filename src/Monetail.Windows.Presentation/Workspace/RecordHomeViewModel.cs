@@ -164,6 +164,26 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
             : receipt;
     }
 
+    public Task ShowSavedTransferAsync(Guid savedId, TransferSnapshot saved, PaymentMethodsInfo methods, CancellationToken token = default)
+    {
+        if (disposed || token.IsCancellationRequested) return Task.CompletedTask;
+        var previousReceipt = Search.Receipts.Query();
+        Search.ApplySavedTransfer(saved, methods);
+        RefreshSearch();
+        var nextReceipt = Search.Receipts.Query();
+        var transfer = Transfers.ShowSavedAsync(savedId, token);
+        if (disposed) return transfer;
+        var receipt = previousReceipt != nextReceipt ? Receipts.StartAsync(nextReceipt, token) : Receipts.ResumeAsync(token);
+        return Task.WhenAll(transfer, receipt);
+    }
+
+    public Task ShowDeletedTransferAsync(CancellationToken token = default)
+    {
+        if (disposed || token.IsCancellationRequested) return Task.CompletedTask;
+        var transfer = Transfers.ShowDeletedAsync(token);
+        return disposed ? transfer : Task.WhenAll(transfer, Receipts.ResumeAsync(token));
+    }
+
     public Task ResumeAsync(CancellationToken token = default) => disposed ? Task.CompletedTask : !Receipts.HasStarted ? StartAsync(token) : Task.WhenAll(Receipts.ResumeAsync(token), Transfers.ResumeAsync(token));
     public void Suspend()
     {

@@ -6,7 +6,7 @@ namespace Monetail.WinUI.Smoke;
 
 public partial class App
 {
-    private async Task CheckTransferFocus()
+    private async Task CheckTransferSavedMonth()
     {
         using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
         var masters = new PaymentServer();
@@ -24,6 +24,8 @@ public partial class App
         fixture.TransfersHandler = server.HandleAsync;
         var root = await OpenSyntheticWindow(fixture);
         await StartSyntheticAsync();
+        Find<RadioButton>(root, "ReceiptAllPeriods").IsChecked = true;
+        await Wait(() => Find<ListView>(root, "TransferList").Items.Count == 100 && window!.TransferHomeReady);
         await window!.OpenTransferEditorAsync(null);
         await FillTransfer(root, masters);
         Find<TimeInputBox>(root, "TransferTime").Text = "00:00:00";
@@ -33,16 +35,17 @@ public partial class App
         await ConfirmTransfer(root, ContentDialogResult.None);
         Check(TransferEditing is not null && server.Writes.Count == 0, "0時警告の取消は入力を保持");
         await InvokeAsync(() => Find<Button>(root, "TransferSave"));
+        var before = server.Reads.Count;
         await ConfirmTransfer(root, ContentDialogResult.Primary);
-        await Wait(() => TransferEditing is null && Find<Button>(root, "TransferReturnToStart").Visibility == Visibility.Visible);
-        // Visibilityの切替とレイアウト確定は別ターン。配置後の実寸で操作可能性を検証する。
-        await Wait(() => Find<Button>(root, "TransferReturnToStart") is { IsLoaded: true, ActualWidth: > 0, ActualHeight: > 0 });
+        await Wait(() => TransferEditing is null && Find<ListView>(root, "TransferList").SelectedItem is Monetail.Windows.Presentation.Transfers.TransferListItem);
         var list = Find<ListView>(root, "TransferList");
-        Check(list.Items.Count == 1 && ((Monetail.Windows.Presentation.Transfers.TransferListItem)list.SelectedItem).Transfer.Name == "ATM" && server.Reads.Any(u => u.Query.Contains("focusTransferId=")), "初回300件にない保存行はfocusTransferIdで先頭表示して選択");
-        Check(Find<Button>(root, "TransferReturnToStart").ActualWidth > 0, "途中開始の先頭に戻るは一覧を末尾までスクロールせず使用できる");
-        await InvokeAsync(() => Find<Button>(root, "TransferReturnToStart"));
-        await Wait(() => list.Items.Count == 100 && Find<Button>(root, "TransferReturnToStart").Visibility == Visibility.Collapsed);
-        Check(!server.Reads[^1].Query.Contains("focusTransferId=") && list.SelectedItem is null, "先頭に戻るはフォーカス指定と選択を解除し通常の先頭を取得");
+        var saved = (Monetail.Windows.Presentation.Transfers.TransferListItem)list.SelectedItem;
+        var reads = server.Reads.Skip(before).ToArray();
+        Check(server.Writes.Count == 1 && list.Items.Count == 302 && list.SelectedIndex == 301 && saved.Transfer.Name == "ATM",
+            "保存ボタンから登録した月の302番目の行をそのIDで直接選択");
+        Check(reads.Length == 1 && TransferQueryValues(reads[0])["month"] == saved.Transfer.TransactionAt.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture) &&
+            !TransferQueryValues(reads[0]).ContainsKey("cursor") && !TransferQueryValues(reads[0]).ContainsKey("focusTransferId"),
+            "保存月の通常GET一回で一覧を更新し、追加探索しない");
     }
     private async Task CheckTransferOpening()
     {

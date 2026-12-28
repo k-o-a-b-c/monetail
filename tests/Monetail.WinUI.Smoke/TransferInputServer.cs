@@ -50,9 +50,11 @@ public partial class App
                 }
                 var all = Rows.Values.OrderByDescending(r => r.TransactionAt).ThenByDescending(r => r.TransferId.ToString("N"), StringComparer.Ordinal).ToArray();
                 var start = query.TryGetValue("cursor", out var cursor) ? int.Parse(cursor) : 0;
-                if (query.TryGetValue("focusTransferId", out var focus))
-                { start = Array.FindIndex(all, r => r.TransferId == Guid.Parse(focus)); if (start < 0) return Fault(HttpStatusCode.NotFound, "not_found"); }
-                return PaymentServer.Json(new TransferListInfo(all.Skip(start).Take(100).Select(r => new TransferSummaryInfo(r.TransferId, r.TransactionAt, r.Name, r.FromPaymentMethodId, r.ToPaymentMethodId, r.Amount, r.Memo)).ToArray(), all.Length > start + 100 ? (start + 100).ToString() : null));
+                var month = query["month"];
+                var filtered = month == "all" ? all : all.Where(r => r.TransactionAt.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture) == month).ToArray();
+                var items = month == "all" ? filtered.Skip(start).Take(100) : filtered;
+                return PaymentServer.Json(new TransferListInfo(items.Select(r => new TransferSummaryInfo(r.TransferId, r.TransactionAt, r.Name,
+                    r.FromPaymentMethodId, r.ToPaymentMethodId, r.Amount, r.Memo)).ToArray(), month == "all" && filtered.Length > start + 100 ? (start + 100).ToString() : null));
             }
             var body = request.Method == HttpMethod.Delete
                 ? WriteRequestCapture.Read(request, replay: true)
