@@ -401,6 +401,16 @@ public partial class App
             omitFirstMembership = true;
             ledgerOrderRevision = Guid.NewGuid();
         }
+        internal void RemoveSecondMembership()
+        {
+            omitSecondMembership = true;
+            ledgerOrderRevision = Guid.NewGuid();
+        }
+        internal void RejoinSecondMembership()
+        {
+            omitSecondMembership = false;
+            ledgerOrderRevision = Guid.NewGuid();
+        }
         internal void ChangeAccountOrder()
         {
             savedOrder = [second.LedgerId, first.LedgerId];
@@ -664,10 +674,14 @@ public partial class App
                 }
                 return response;
             }
+            if (RateLimitOpening && path.EndsWith("/open", StringComparison.Ordinal))
+                return new(HttpStatusCode.TooManyRequests);
             if (path == $"/ledgers/{second.LedgerId:D}/open")
             {
                 if (LedgerSwitchGate is { } gate)
                     await gate.Task.WaitAsync(token);
+                if (omitSecondMembership)
+                    return LedgerPermissionProblem(HttpStatusCode.NotFound);
                 return FailLedgerSwitch ? new(HttpStatusCode.ServiceUnavailable) : Json(second);
             }
             if (path == $"/ledgers/{second.LedgerId:D}" && request.Method == HttpMethod.Get) return Json(second);

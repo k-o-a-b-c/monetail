@@ -118,6 +118,22 @@ public partial class App
         Check(ReferenceEquals(editor, ReceiptEditing) && Find<DateInputBox>(root, "ReceiptDate").Text == "途中" &&
             fixture.Requests.Count(path => path.EndsWith("/open", StringComparison.Ordinal)) == sent,
             "切替先openが401でも同一本人の再ログインで元レシートを復帰し、切替を再送しない");
+        menu = await OpenManagementLedgerMenuAsync(root);
+        fixture.RemoveSecondMembership();
+        fixture.RejectMembershipAfterRemoval = true;
+        beforeOpen = fixture.Requests.Count;
+        await ChooseManagementLedgerMenuItemAsync(menu, "もう一つの家計簿");
+        await ConfirmReceipt(root, true);
+        await Wait(() => Visible(root, "LoginPage") && Find<Button>(root, "LoginButton").IsEnabled);
+        var after404 = fixture.Requests.Skip(beforeOpen).Where(path => path.StartsWith("/ledgers")).ToArray();
+        Check(after404.Length == 2 && after404[0].EndsWith("/open") && after404[1] == "/ledgers",
+            "切替先の404で所属GETだけを追加し、その401は通常の編集認証復帰に渡す");
+        fixture.RejectMembershipAfterRemoval = false;
+        sent = fixture.Requests.Count(path => path.EndsWith("/open"));
+        await CompleteReceiptLogin(fixture, root);
+        Check(ReferenceEquals(editor, ReceiptEditing) && Find<DateInputBox>(root, "ReceiptDate").Text == "途中" &&
+            fixture.Requests.Count(path => path.EndsWith("/open")) == sent,
+            "切替404後GETの401でも元の未確定日付へ戻り、自動openしない");
         await InvokeAsync(() => Find<Button>(root, "SettingsButton"));
         await ConfirmReceipt(root, true);
         await Wait(() => Visible(root, "ManagementPage") && Find<ContentControl>(root, "Operations").IsEnabled);
