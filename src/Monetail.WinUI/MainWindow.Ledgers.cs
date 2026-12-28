@@ -248,6 +248,16 @@ public sealed partial class MainWindow
                         ? "作成結果を確認できませんでした。この要求の再試行を終了しました。"
                         : "作成要求の内容が一致しません。この要求は終了しました。新しい作成操作を開始してください。");
                 }
+                else if (error.StatusCode is HttpStatusCode.RequestEntityTooLarge or HttpStatusCode.UnsupportedMediaType)
+                {
+                    if (!page.CreationUnknown)
+                        creationDraft = null;
+                    if (error.StatusCode == HttpStatusCode.RequestEntityTooLarge)
+                        page.RejectCapacity(draft.Name);
+                    var message = error.StatusCode == HttpStatusCode.UnsupportedMediaType ? "通信形式に問題があります。" :
+                        page.CreationUnknown ? "送信データ量が上限を超えています。" : "送信データ量が上限を超えています。名前を短くしてください。";
+                    ShowError(page.CreationUnknown ? message + " 作成結果は未確認です。元の要求を保持しています。" : message);
+                }
                 else if (!page.CreationUnknown)
                 {
                     creationDraft = null;

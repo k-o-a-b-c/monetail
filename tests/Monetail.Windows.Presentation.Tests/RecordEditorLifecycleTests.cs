@@ -69,6 +69,63 @@ public sealed class RecordEditorLifecycleTests
         Assert.Empty(f.Reads);
     }
 
+    [Theory]
+    [InlineData(413, false)]
+    [InlineData(415, false)]
+    [InlineData(413, true)]
+    [InlineData(415, true)]
+    public async Task TransferBoundaryRefusalPreservesDraftAndNeverReplacesAnUnknownWrite(int status, bool previouslyUnknown)
+    {
+        using var f = new Fixture();
+        var model = f.Transfer();
+        model.Editor.Draft.Name = "長い振替名";
+        model.PrepareWrite(f.Context.LedgerId, model.PrepareSave(false));
+        var request = Assert.IsType<TransferWriteRequest>(model.PendingRequest);
+        var snapshot = model.PendingSnapshot;
+        if (previouslyUnknown)
+        {
+            f.Write = _ => throw new HttpRequestException("cut");
+            Assert.Null((await model.SendPendingAsync()).Completion);
+        }
+        f.Write = _ => new((HttpStatusCode)status);
+        Assert.Null((await model.SendPendingAsync()).Completion);
+        Assert.Equal("長い振替名", model.Editor.Draft.Name);
+        Assert.Equal(request.Revision, model.Editor.Revision);
+        Assert.Contains(status == 413 ? "上限" : "形式", model.NoticeMessage);
+        if (previouslyUnknown)
+        {
+            Assert.True(model.IsFrozen);
+            Assert.Same(request, model.PendingRequest);
+            Assert.Same(snapshot, model.PendingSnapshot);
+            Assert.Contains("未確認", model.NoticeMessage);
+            Assert.Equal(status != 413, model.RetryWriteCommand.CanExecute(null));
+            if (status == 413)
+                Assert.Null((await model.SendPendingAsync()).Completion);
+            Assert.Equal(2, f.Writes.Count);
+            Assert.Equal(f.Writes[0], f.Writes[1]);
+        }
+        else
+        {
+            Assert.False(model.IsFrozen);
+            Assert.Null(model.PendingRequest);
+            Assert.Equal(status != 413, model.SaveCommand.CanExecute(null));
+            if (status == 413)
+            {
+                Assert.Throws<TransferInputException>(() => model.PrepareSave(false));
+                model.Editor.Draft.Name = "A";
+                model.Refresh();
+                Assert.True(model.SaveCommand.CanExecute(null));
+            }
+            Assert.Single(f.Writes);
+            f.Write = null;
+            model.PrepareWrite(f.Context.LedgerId, model.PrepareSave(false));
+            Assert.NotEqual(request.RequestId, model.PendingRequest!.RequestId);
+            Assert.NotNull((await model.SendPendingAsync()).Completion);
+            Assert.Equal(2, f.Writes.Count);
+        }
+        Assert.Empty(f.Reads);
+    }
+
     [Fact]
     public async Task MalformedDeleteExtensionKeepsRevisionAndRequestIdUntilExplicitRetry()
     {

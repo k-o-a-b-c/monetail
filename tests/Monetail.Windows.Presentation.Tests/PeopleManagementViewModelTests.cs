@@ -81,6 +81,96 @@ public sealed class PeopleManagementViewModelTests
         Assert.Equal("  新しい人  ", fixture.Model.Name);
     }
 
+    [Theory]
+    [InlineData(413)]
+    [InlineData(415)]
+    public async Task InitialBoundaryRefusalPreservesTheFormAndOnlyCapacityBlocksEquivalentPayloads(int status)
+    {
+        var ids = new List<string>();
+        using var fixture = new Fixture(request =>
+        {
+            ids.Add(request.Headers.GetValues("Idempotency-Key").Single());
+            return ids.Count == 1 ? new((HttpStatusCode)status) : Json(People);
+        });
+        var model = fixture.Model;
+        model.Apply(People);
+        await model.AddCommand.ExecuteAsync(null);
+        model.Name = "  ああ  ";
+        Assert.False(await model.SaveEditorAsync(null, null));
+        Assert.Null(model.Creation);
+        Assert.Equal("  ああ  ", model.Name);
+        Assert.Contains(status == 413 ? "容量" : "形式", model.SaveError);
+        Assert.Single(ids);
+        if (status == 413)
+        {
+            model.Name = "いい"; // 異なる名前でもJSON上のバイト数は同じ。
+            Assert.False(model.CanSubmit);
+            Assert.False(await model.SaveEditorAsync(null, null));
+            Assert.Single(ids);
+            model.Name = "aa";
+        }
+        Assert.True(model.CanSubmit);
+        Assert.True(await model.SaveEditorAsync(null, null));
+        Assert.Equal(2, ids.Distinct().Count());
+    }
+
+    [Theory]
+    [InlineData(413)]
+    [InlineData(415)]
+    public async Task UnknownCreationKeepsItsFrozenIdentityAfterBoundaryRefusal(int status)
+    {
+        var bodies = new List<string>();
+        using var fixture = new Fixture(request =>
+        {
+            bodies.Add(request.Headers.GetValues("Idempotency-Key").Single() + "\n" +
+                request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+            return new(bodies.Count == 1 ? HttpStatusCode.BadGateway : (HttpStatusCode)status);
+        });
+        var model = fixture.Model;
+        model.Apply(People);
+        await model.AddCommand.ExecuteAsync(null);
+        model.Name = "作成";
+        Assert.False(await model.SaveEditorAsync(null, null));
+        var original = model.Creation;
+        Assert.NotNull(original);
+        Assert.False(await model.SaveEditorAsync(null, null));
+        Assert.Same(original, model.Creation);
+        Assert.True(model.RecoveryReadOnly);
+        Assert.Contains("未確認", model.SaveError);
+        Assert.Equal(status != 413, model.CanSubmit);
+        if (status == 413)
+            Assert.False(await model.SaveEditorAsync(null, null));
+        Assert.Equal(2, bodies.Count);
+        Assert.Equal(bodies[0], bodies[1]);
+    }
+
+    [Theory]
+    [InlineData(2, 1)]
+    [InlineData(1700, 0)]
+    public async Task FullOrderRefusalPreservesOrderAndStopsFurtherSaves(int count, int writes)
+    {
+        var requests = 0;
+        using var fixture = new Fixture(_ =>
+        {
+            requests++;
+            return new(HttpStatusCode.RequestEntityTooLarge);
+        });
+        var rows = Enumerable.Range(0, count).Select(i => Person with { PersonId = Guid.NewGuid() }).ToArray();
+        var model = fixture.Model;
+        model.Apply(new(rows, Guid.NewGuid()));
+        await model.OrderCommand.ExecuteAsync(null);
+        model.SelectedOrder = model.OrderRows[0];
+        model.MoveDownCommand.Execute(null);
+        await model.SaveOrderCommand.ExecuteAsync(null);
+        Assert.Equal(writes, requests);
+        Assert.Equal(count, model.OrderRows.Count);
+        Assert.Equal(rows[0].PersonId, model.OrderRows[1].Person.PersonId);
+        Assert.Contains("対象件数が減った後", model.OrderNotice);
+        Assert.False(model.SaveOrderCommand.CanExecute(null));
+        await model.SaveOrderCommand.ExecuteAsync(null);
+        Assert.Equal(writes, requests);
+    }
+
     [Fact]
     public async Task ConflictKeepsReadOnlyDraftUntilExplicitReloadSucceeds()
     {

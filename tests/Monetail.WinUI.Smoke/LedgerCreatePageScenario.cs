@@ -191,6 +191,44 @@ public partial class App
             Check(ReferenceEquals(CreationScreen(root), page) && name.Text == "送信前の家計簿名" && fixture.Creations.Count == 0,
                 "同じ本人への再認証で未送信の作成入力を復元し、自動作成しない");
         }
+        using (var fixture = new SyntheticConnection(saved: true) { CreationFailure = HttpStatusCode.RequestEntityTooLarge })
+        {
+            var root = await OpenSyntheticWindow(fixture);
+            await StartSyntheticAsync();
+            await StartLedgerAdditionFromListAsync(root);
+            var name = Find<TextBox>(root, "NewLedgerName");
+            var create = Find<Button>(root, "CreateLedgerButton");
+            name.Text = "  ああ  ";
+            await InvokeAsync(() => create);
+            await Wait(() => fixture.Creations.Count == 1 && Equals(TransferRuntime("busy"), false));
+            Check(!create.IsEnabled && !name.IsReadOnly && name.Text == "  ああ  " &&
+                Find<InfoBar>(root, "ErrorNotice").Message.Contains("短く", StringComparison.Ordinal),
+                "初回413は名前を保持し、作成ボタンを止める");
+            name.Text = "いい";
+            await ActivateReceiptInputWindowAsync();
+            await FocusTransferControl(name);
+            await PressReceiptKey(0x0D, 0x11);
+            Check(!create.IsEnabled && fixture.Creations.Count == 1, "同じバイト数への変更とCtrl+Enterでは再送しない");
+            name.Text = "A";
+            await Wait(() => create.IsEnabled);
+            fixture.CreationFailure = HttpStatusCode.UnsupportedMediaType;
+            await PressReceiptKey(0x0D, 0x11);
+            await Wait(() => fixture.Creations.Count == 2 && Equals(TransferRuntime("busy"), false));
+            Check(!name.IsReadOnly && create.IsEnabled && TransferRuntime("creationDraft") is null &&
+                Find<InfoBar>(root, "ErrorNotice").Message.Contains("形式", StringComparison.Ordinal),
+                "容量を減らした明示操作で送信し、415では形式通知のみを表示する");
+            fixture.CreationFailure = HttpStatusCode.BadGateway;
+            await InvokeAsync(() => create);
+            await Wait(() => fixture.Creations.Count == 3 && name.IsReadOnly && Equals(TransferRuntime("busy"), false));
+            var draft = TransferRuntime("creationDraft");
+            fixture.CreationFailure = HttpStatusCode.RequestEntityTooLarge;
+            await InvokeAsync(() => create);
+            await Wait(() => fixture.Creations.Count == 4 && Equals(TransferRuntime("busy"), false));
+            Check(draft is not null && ReferenceEquals(draft, TransferRuntime("creationDraft")) &&
+                fixture.Creations[2] == fixture.Creations[3] && name.IsReadOnly && !create.IsEnabled &&
+                Find<InfoBar>(root, "ErrorNotice").Message.Contains("未確認", StringComparison.Ordinal),
+                "作成結果不明後の413では元の要求を保持したまま同じ本文の再送を止める");
+        }
         using (var fixture = new SyntheticConnection(saved: true) { CreationFailure = HttpStatusCode.NotFound })
         {
             var root = await OpenSyntheticWindow(fixture);

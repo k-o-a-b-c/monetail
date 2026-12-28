@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Navigation;
 using Monetail.WinUI.Input;
 using Monetail.Windows.Client.Ledgers;
+using System.Text.Json;
 
 namespace Monetail.WinUI.Views.Ledgers;
 
@@ -43,8 +44,22 @@ public sealed partial class LedgerCreatePage : Page
         NewLedgerName.Focus(FocusState.Programmatic);
     }
 
+    private int? rejectedNameBytes;
+
+    internal void RejectCapacity(string normalized)
+    {
+        rejectedNameBytes = JsonEncodedText.Encode(normalized).EncodedUtf8Bytes.Length;
+        CreateLedgerButton.IsEnabled = false;
+    }
+
     private void NameChanged(object sender, TextChangedEventArgs args)
     {
+        if (rejectedNameBytes is int size)
+        {
+            CreateLedgerButton.IsEnabled = !CreationUnknown &&
+                Monetail.Domain.Text.SavedText.TryNormalize(NewLedgerName.Text, required: true, out var name) &&
+                JsonEncodedText.Encode(name!).EncodedUtf8Bytes.Length < size;
+        }
         if (LedgerNameError is null || LedgerNameError.Visibility != Visibility.Visible)
             return;
         try
@@ -97,7 +112,7 @@ public sealed partial class LedgerCreatePage : Page
 
     private Task NotifyCreateAsync()
     {
-        if (!CreationEnded)
+        if (!CreationEnded && CreateLedgerButton.IsEnabled)
             CreateRequested?.Invoke(this, NewLedgerName.Text);
         return Task.CompletedTask;
     }

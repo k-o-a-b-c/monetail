@@ -41,6 +41,39 @@ public sealed class InvitationRequestConflictTests
     }
 
     [Theory]
+    [InlineData(413, false)]
+    [InlineData(415, false)]
+    [InlineData(413, true)]
+    [InlineData(415, true)]
+    public async Task InvitationBoundaryRefusalBlocksUnshrinkableRequestsWithoutLosingPreviousUncertainty(int status, bool unknown)
+    {
+        var writes = 0;
+        using var fixture = new ManagementTestContext(_ => new HttpResponseMessage(
+            ++writes == 1 && unknown ? HttpStatusCode.BadGateway : (HttpStatusCode)status));
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+        await model.IssueCommand.ExecuteAsync(null);
+        if (unknown)
+        {
+            var draft = model.InvitationDraft;
+            Assert.NotNull(draft);
+            await model.IssueCommand.ExecuteAsync(null);
+            Assert.Same(draft, model.InvitationDraft);
+            Assert.Equal(fixture.Requests[0], fixture.Requests[1]);
+            Assert.Contains("元の要求を保持", model.InvitationNotice);
+        }
+        else
+        {
+            Assert.Null(model.InvitationDraft);
+        }
+        Assert.Contains(status == 413 ? "上限" : "形式", model.InvitationNotice);
+        Assert.Equal(status != 413, model.IssueCommand.CanExecute(null));
+        if (status == 413)
+            await model.IssueCommand.ExecuteAsync(null);
+        Assert.Equal(unknown ? 2 : 1, fixture.Requests.Count);
+        Assert.Equal(0, fixture.PermissionReads);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task StoreFailureDistinguishesFirstRefusalFromUnknownPreviousRequest(bool wasUnknown)
