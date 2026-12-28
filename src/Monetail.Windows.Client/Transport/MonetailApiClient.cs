@@ -126,6 +126,16 @@ public sealed partial class MonetailApiClient : IDisposable
         return new Uri(canonical[..^1], new UriCreationOptions { DangerousDisablePathAndQueryCanonicalization = true });
     }
 
+    private Guid ReadCreatedRecordId(HttpResponseMessage response, Guid ledgerId, string collection)
+    {
+        var parts = ReadCreatedResourcePath(response).Split('/');
+        if (parts.Length != 5 || parts[0] != "" || parts[1] != "ledgers" || parts[3] != collection ||
+            parts[2].Length != 36 || !Guid.TryParseExact(parts[2], "D", out var ledger) || ledger != ledgerId ||
+            parts[4].Length != 36 || !Guid.TryParseExact(parts[4], "D", out var id) || id == Guid.Empty)
+            throw new ApiConnectionException();
+        return id;
+    }
+
     private string ReadCreatedResourcePath(HttpResponseMessage response)
     {
         // 通常のヘッダー読取でUriの正規化が走る前に、受信したパス自体を検証する。

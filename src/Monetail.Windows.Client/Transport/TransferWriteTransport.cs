@@ -51,18 +51,10 @@ public sealed partial class MonetailApiClient
                 successStatus: request.Operation == TransferWriteOperation.Create ? HttpStatusCode.Created : HttpStatusCode.NoContent,
                 readFailure: (response, ct) => ReadTransferWriteFailureAsync(response, method, ct),
                 connectionFailure: error => new TransferWriteUncertainException(error is OperationCanceledException ? TransferWriteFailureKind.Timeout : TransferWriteFailureKind.Connection),
-                validateSuccess: response => { if (request.Operation == TransferWriteOperation.Create) createdId = ReadCreatedTransferId(response, request.LedgerId); });
+                validateSuccess: response => { if (request.Operation == TransferWriteOperation.Create) createdId = ReadCreatedRecordId(response, request.LedgerId, "transfers"); });
             return createdId;
         }
         catch (ApiConnectionException) { throw new TransferWriteUncertainException(TransferWriteFailureKind.InvalidResponse); }
-    }
-    private Guid ReadCreatedTransferId(HttpResponseMessage response, Guid ledgerId)
-    {
-        var parts = ReadCreatedResourcePath(response).Split('/');
-        if (parts.Length != 5 || parts[0] != "" || parts[1] != "ledgers" || parts[3] != "transfers" ||
-            parts[2].Length != 36 || !Guid.TryParseExact(parts[2], "D", out var ledger) || ledger != ledgerId ||
-            parts[4].Length != 36 || !Guid.TryParseExact(parts[4], "D", out var transfer) || transfer == Guid.Empty) throw new ApiConnectionException();
-        return transfer;
     }
     private static async Task<Exception> ReadTransferWriteFailureAsync(HttpResponseMessage response, HttpMethod method, CancellationToken token)
     {
