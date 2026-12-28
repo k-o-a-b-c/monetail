@@ -14,6 +14,31 @@ public sealed partial class LedgerClientTests
     private const int MaximumLedgerResponse = 16 * 1024 * 1024;
 
     [Theory]
+    [InlineData("application/problem+json")]
+    [InlineData("application/json")]
+    public async Task EmptyDeclaredJson429DoesNotConfirmCreationRejection(string media)
+    {
+        var keys = new List<string>();
+        using var fixture = new Fixture(request =>
+        {
+            keys.Add(Assert.Single(request.Headers.GetValues("Idempotency-Key")));
+            if (keys.Count > 1)
+                return Json(new LedgerList([First], OrderRevision));
+
+            var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = new ByteArrayContent([]) };
+            response.Content.Headers.ContentType = new(media);
+            return response;
+        });
+
+        var draft = new LedgerCreationDraft("再確認する家計簿");
+        await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CreateLedgerAsync(draft));
+        Assert.Single(keys);
+        Assert.Equal(First, Assert.Single((await fixture.Api.CreateLedgerAsync(draft, replay: true)).Ledgers));
+        Assert.Equal(2, keys.Count);
+        Assert.Equal(keys[0], keys[1]);
+    }
+
+    [Theory]
     [InlineData("missing")]
     [InlineData("duplicate")]
     [InlineData("wrong-origin")]

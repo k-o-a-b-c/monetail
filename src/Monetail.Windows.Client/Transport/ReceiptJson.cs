@@ -6,7 +6,7 @@ using System.Text.Json.Serialization;
 
 namespace Monetail.Windows.Client.Transport;
 
-/// <summary>レシート階層を逐次読み込む。他APIと他エラーの64KiB上限は維持する。</summary>
+/// <summary>レシート・候補・税率の型と必須項目を検証し、妥当な未知の応答項目は無視する。</summary>
 internal static class ReceiptJson
 {
     private static readonly JsonSerializerOptions Options = new()
@@ -20,14 +20,15 @@ internal static class ReceiptJson
             new NamedEnum<RecurrenceUnit>(), new NamedEnum<ExpenseType>(), new NamedEnum<OccurrenceType>()
         }
     };
-    internal static JsonSerializerOptions TaxRateOptions { get; } = MonetailApiClient.WithValidatedExtensions(Options, typeof(TaxRatesPayload), typeof(TaxRateInfo));
-    private static readonly JsonSerializerOptions HistoryOptions = MonetailApiClient.WithValidatedExtensions(Options, typeof(HistorySuggestionsPayload), typeof(ReceiptAutofillInfo));
+    private static readonly JsonSerializerOptions ResponseOptions = MonetailApiClient.WithValidatedExtensions(Options,
+        typeof(ReceiptPagePayload), typeof(ReceiptSummaryInfo), typeof(ReceiptInfo), typeof(ReceiptGroupInfo), typeof(ReceiptDetailInfo),
+        typeof(HistorySuggestionsPayload), typeof(ReceiptAutofillInfo), typeof(TaxRatesPayload), typeof(TaxRateInfo));
 
-    internal static T ReadHistory<T>(byte[] bytes) where T : class
+    internal static T Read<T>(byte[] bytes) where T : class
     {
         try
         {
-            return JsonSerializer.Deserialize<T>(bytes, HistoryOptions) ?? throw new JsonException();
+            return JsonSerializer.Deserialize<T>(bytes, ResponseOptions) ?? throw new JsonException();
         }
         catch (Exception error) when (error is JsonException or InvalidOperationException)
         {
@@ -36,20 +37,7 @@ internal static class ReceiptJson
     }
 
     internal static string Serialize<T>(T value) => JsonSerializer.Serialize(value, Options);
-    internal static async Task<T> ReadAsync<T>(HttpContent content, CancellationToken token) where T : class
-    {
-        try
-        {
-            await using var stream = await content.ReadAsStreamAsync(token);
-            return await JsonSerializer.DeserializeAsync<T>(stream, Options, token) ?? throw new JsonException();
-        }
-        catch (JsonException) { throw new ApiConnectionException(); }
-    }
-    internal static T Read<T>(byte[] bytes) where T : class
-    {
-        try { return JsonSerializer.Deserialize<T>(bytes, Options) ?? throw new JsonException(); }
-        catch (JsonException) { throw new ApiConnectionException(); }
-    }
+
     private sealed class NamedEnum<T> : JsonConverter<T> where T : struct, Enum
     {
         public override T Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>

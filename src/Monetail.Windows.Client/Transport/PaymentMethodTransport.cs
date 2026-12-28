@@ -90,7 +90,7 @@ public sealed partial class MonetailApiClient
         CancellationToken token, Guid? idempotencyKey = null, bool acceptsValuationConflict = false)
     {
         using var body = input is null ? null : JsonContent.Create(input);
-        return Parse(await SendAsync(method, path, access, token, body,
+        return ReadBusinessJson(await SendAsync(method, path, access, token, body,
             requestFailure: (status, code, field) => code == "payment_method_valuation_conflict" && !acceptsValuationConflict
                 ? throw new ApiConnectionException() : new PaymentMethodRequestException(status, code, field),
             idempotencyKey: idempotencyKey, acceptsForbidden: method != HttpMethod.Get,

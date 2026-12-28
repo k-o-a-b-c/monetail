@@ -70,7 +70,7 @@ public sealed partial class MonetailApiClient
     public Task<LedgerInvitationsInfo> ListInvitationsAsync(Guid ledgerId, CancellationToken token = default) =>
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
-            using var json = ReadInvitationDocument(await SendParticipantAsync(HttpMethod.Get, InvitationPath(ledgerId), access, null, cancellation));
+            using var json = ReadBusinessJson(await SendParticipantAsync(HttpMethod.Get, InvitationPath(ledgerId), access, null, cancellation));
             return new LedgerInvitationsInfo(ReadInvitations(json.RootElement));
         }, null, token);
     public Task<LedgerInvitationIssueResult> CreateInvitationAsync(Guid ledgerId, LedgerInvitationDraft draft, CancellationToken token = default) =>
@@ -81,7 +81,7 @@ public sealed partial class MonetailApiClient
         {
             using var body = draft.ReplaceInvitationId is Guid id ? JsonContent.Create(new { replaceInvitationId = id }) : JsonContent.Create(new { });
             var created = false;
-            var bytes = await SendResponseAsync(HttpMethod.Post, InvitationPath(ledgerId), access, cancellation, ReadBoundedAsync, body,
+            var bytes = await SendResponseAsync(HttpMethod.Post, InvitationPath(ledgerId), access, cancellation, ReadBusinessResponseAsync, body,
                 validateSuccess: response =>
                 {
                     if (response.StatusCode is not (HttpStatusCode.Created or HttpStatusCode.OK))
@@ -89,9 +89,9 @@ public sealed partial class MonetailApiClient
                     RequireJsonContent(response.Content);
                     created = response.StatusCode == HttpStatusCode.Created;
                 },
-                idempotencyKey: draft.RequestId, acceptsInvitationState: replay || draft.ReplaceInvitationId.HasValue, acceptsForbidden: true,
+                idempotencyKey: draft.RequestId, acceptsZstd: false, acceptsInvitationState: replay || draft.ReplaceInvitationId.HasValue, acceptsForbidden: true,
                 requestFailure: (status, code, field) => new ParticipantRequestException(status, code, field));
-            using var document = ReadInvitationDocument(bytes);
+            using var document = ReadBusinessJson(bytes);
             var json = document.RootElement;
             var issued = ReadUuidProperty(json, "invitationId");
             var rows = ReadInvitations(json);
@@ -105,7 +105,7 @@ public sealed partial class MonetailApiClient
         Action? onNotFound = null) =>
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
-            using var json = ReadInvitationDocument(await SendParticipantAsync(HttpMethod.Delete, $"{InvitationPath(ledgerId)}/{id:D}", access, null, cancellation));
+            using var json = ReadBusinessJson(await SendParticipantAsync(HttpMethod.Delete, $"{InvitationPath(ledgerId)}/{id:D}", access, null, cancellation));
             var rows = ReadInvitations(json.RootElement);
             if (rows.Any(row => row.InvitationId == id))
                 throw new ApiConnectionException();
@@ -118,12 +118,12 @@ public sealed partial class MonetailApiClient
         CancellationToken token, bool members = false, bool assignsPerson = false)
     {
         using var body = input is null ? null : JsonContent.Create(input);
-        return await SendResponseAsync(method, path, access, token, ReadBoundedAsync, body,
+        return await SendResponseAsync(method, path, access, token, ReadBusinessResponseAsync, body,
             successStatus: HttpStatusCode.OK, validateSuccess: response => RequireJsonContent(response.Content),
             requestFailure: (status, code, field) => code == "person_already_assigned" && !assignsPerson
                 ? new ApiConnectionException() : new ParticipantRequestException(status, code, field),
             acceptsForbidden: true,
-            master: members ? MasterResource.Members : null);
+            master: members ? MasterResource.Members : null, acceptsZstd: members);
     }
 
     private static MemberInfo ReadMember(JsonElement row)
@@ -137,43 +137,19 @@ public sealed partial class MonetailApiClient
 
     private static MembersInfo ReadMembers(byte[] bytes, Guid currentAccountId)
     {
-        try
-        {
-            using var document = Parse(bytes, new JsonDocumentOptions { AllowDuplicateProperties = false });
-            var json = document.RootElement;
-            ValidateStrings(json);
-            if (!json.TryGetProperty("members", out var rows) || rows.ValueKind != JsonValueKind.Array)
-                throw new ApiConnectionException();
-
-            // APIの配列順を保つ。本人行は整合性の確認だけに使い、家計簿の権限を更新しない。
-            var accounts = new HashSet<Guid>();
-            var people = new HashSet<Guid>();
-            var members = rows.EnumerateArray().Select(ReadMember).ToArray();
-            if (members.Length == 0 || members[0].AccountId != currentAccountId || members[0].Role != LedgerRole.Admin ||
-                members.Any(row => !accounts.Add(row.AccountId) || row.PersonId is Guid id && !people.Add(id)))
-                throw new ApiConnectionException();
-            return new(members);
-        }
-        catch (InvalidOperationException)
-        {
-            // JsonDocumentの遅延デコード時に判明した不正なUnicodeも応答異常とする。
+        using var document = ReadBusinessJson(bytes);
+        var json = document.RootElement;
+        if (!json.TryGetProperty("members", out var rows) || rows.ValueKind != JsonValueKind.Array)
             throw new ApiConnectionException();
-        }
-    }
 
-    private static JsonDocument ReadInvitationDocument(byte[] bytes)
-    {
-        var document = Parse(bytes, new JsonDocumentOptions { AllowDuplicateProperties = false });
-        try
-        {
-            ValidateStrings(document.RootElement);
-            return document;
-        }
-        catch (InvalidOperationException)
-        {
-            document.Dispose();
+        // APIの配列順を保つ。本人行は整合性の確認だけに使い、家計簿の権限を更新しない。
+        var accounts = new HashSet<Guid>();
+        var people = new HashSet<Guid>();
+        var members = rows.EnumerateArray().Select(ReadMember).ToArray();
+        if (members.Length == 0 || members[0].AccountId != currentAccountId || members[0].Role != LedgerRole.Admin ||
+            members.Any(row => !accounts.Add(row.AccountId) || row.PersonId is Guid id && !people.Add(id)))
             throw new ApiConnectionException();
-        }
+        return new(members);
     }
 
     private static LedgerInvitationInfo[] ReadInvitations(JsonElement json)

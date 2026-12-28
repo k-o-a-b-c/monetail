@@ -19,15 +19,15 @@
 
 ### HTTP圧縮（DEC-394・API側実装済み）
 
-正本は[HTTP本文の圧縮](../common/http.md#http本文の圧縮)。APIは有効なBearerの対象JSONにzstdを適用し、応答形式の選択、認証などの境界拒否の優先順位、受信・展開後各64 KiB、RFC 9659の最大8 MiBウィンドウを共通HTTP境界で扱う。応答形式の選択は上記DEC-448に対応し、DB確定から分離した。レシート・振替の本文なし成功は従来どおり返す。家計簿一覧GETは管理行を必要時に初期化する。業務DELETEの要求圧縮は拒否し、本文を操作に使用しない（下記DEC-422）。Windows Clientの圧縮済み応答の展開と受信上限は家計簿一覧GET・作成POSTなどに加えてレシート一覧・履歴候補・基本情報自動補完GET、振替一覧・詳細・履歴候補・支払方法自動補完GETおよび振替書込のエラー応答へ適用済み。残る対象APIは後続。検証は[テスト記録](../../../../tests/README.md#apiのhttp圧縮)を参照。
+正本は[HTTP本文の圧縮](../common/http.md#http本文の圧縮)。APIは有効なBearerの対象JSONにzstdを適用し、応答形式の選択、認証などの境界拒否の優先順位、受信・展開後各64 KiB、RFC 9659の最大8 MiBウィンドウを共通HTTP境界で扱う。応答形式の選択は上記DEC-448に対応し、DB確定から分離した。レシート・振替の本文なし成功は従来どおり返す。家計簿一覧GETは管理行を必要時に初期化する。業務DELETEの要求圧縮は拒否し、本文を操作に使用しない（下記DEC-422）。Windows Clientの業務応答は下記DEC-398に対応。検証は[テスト記録](../../../../tests/README.md#apiのhttp圧縮)を参照。
 
 ### Clientの通信制限（DEC-398）
 
 Webの家計簿招待における業務3経路の対応は[Web台帳](../../web/screen-inventory.md#家計簿招待参加確認)を参照する。
 
-正本は[Clientの通信制限](../common/http.md#clientの通信制限)。Windowsの家計簿一覧GET・作成POSTとレシート一覧・履歴候補・基本情報自動補完GET、振替一覧・詳細・履歴候補・自動補完GETでは `Accept-Encoding: zstd, identity` を送り、成功・エラーの受信本文と展開後本文をそれぞれ16 MiBに制限する。振替POST・PUT・DELETEも同じ形式を指定して業務エラーを読み、本文なし成功は別に確認する。上限ちょうどを許容し、10秒の共通タイムアウトを受信・展開に適用する。超過・途中切断・圧縮破損は通信異常として扱い、作成では入力と元の要求IDを保持する。
+正本は[Clientの通信制限](../common/http.md#clientの通信制限)。Windows Clientに接続済みの業務44操作で、成功・エラーの受信本文・展開後本文の上限を各16 MiB、要求の送信から本文受信・展開までを10秒とした。家計簿、人物・科目・支払方法、参加者、レシート・振替および税率は `Accept-Encoding: zstd, identity` を指定し、招待の一覧・発行・取消は非圧縮に限る。認証は固有契約のまま。上限ちょうどは受理し、超過・切断・形式不正は応答異常とする。正しい応答でない限り、作成済み・権限変更と判断しない。
 
-残る対象は他の業務APIの受信・展開上限とDEC-531の送信前検証。未移行の通常読取には旧64 KiBの経路があり、レシート詳細はストリーム読取で明示上限なし。JSON実バイト数・圧縮後本文の境界、超過時の未送信とAPI側413、書込結果不明時の要求保持を照合する。全件取得・ページングと認証固有の制限は各契約に従う。
+送信側の残件はDEC-531の全操作への適用。送信するJSON実バイト数・圧縮後本文の境界、超過時の未送信とAPI側413、書込結果不明時の要求保持を照合する。残高・支払メモはWindowsからの接続時に検証する。
 
 ### リソース消費対策の実装時検証（DEC-478）
 
@@ -47,11 +47,11 @@ Webの家計簿招待における業務3経路の対応は[Web台帳](../../web/
 
 ### ClientのHTTP境界エラー・JSON文字コード（DEC-406・DEC-408）
 
-正本は[共通再送](../common/retries.md#clientの再送通信失敗)・[JSON・クエリ](../common/validation.md#jsonクエリ)。圧縮データ不正400・413・415の通知、自動再送／非圧縮への自動切替なし、認証状態・入力保持、業務JSON本文のない拒否、過去の結果不明要求との区別を検証する。BOMなしUTF-8の要求・応答、charset省略／UTF-8／他の文字コード、BOM・不正UTF-8・置換なし、展開後の検証、段階4の400（項目特定不要・latest省略）、応答異常時の結果不明処理をAPI／Clientで照合する。認証・業務APIとも[RFC 8259 §§8.1–8.2](https://www.rfc-editor.org/rfc/rfc8259.html#section-8)のUTF-8・送信BOM禁止と既存の受信BOM拒否を維持する。`System.Text.Json` と厳密な `UTF8Encoding` 等の標準機能を優先し、標準処理で保証できない箇所のみ追加検証する。キー・値・入れ子・未使用項目も含む不正UTF-8／不正Unicodeの拒否、置換なし、認証固有の応答・検証順序を確認する。業務APIの本文あり全実装経路の要求読取は、既存64 KiB読取上限と標準の型付きContent-Type、Utf8.IsValid、JsonDocument（重複キー拒否・全階層の文字列展開）に対応。BOM・不正UTF-8・非UTF-8のcharset指定・不正サロゲートを拒否し、HTTP境界の413・415、圧縮展開、認証固有処理は維持する。Windowsの全成功・エラー応答の文字コード検証とエラー形式の全面移行は後続。旧保存空文字、成功応答形式、候補検索、競合認可、ID生成の共通化は既存契約の移記であり、新規実装要件は追加しない。
+正本は[共通再送](../common/retries.md#clientの再送通信失敗)・[JSON・クエリ](../common/validation.md#jsonクエリ)。圧縮データ不正400・413・415の通知、自動再送／非圧縮への自動切替なし、認証状態・入力保持、業務JSON本文のない拒否、過去の結果不明要求との区別を検証する。BOMなしUTF-8の要求・応答、charset省略／UTF-8／他の文字コード、BOM・不正UTF-8・置換なし、展開後の検証、段階4の400（項目特定不要・latest省略）、応答異常時の結果不明処理をAPI／Clientで照合する。認証・業務APIとも[RFC 8259 §§8.1–8.2](https://www.rfc-editor.org/rfc/rfc8259.html#section-8)のUTF-8・送信BOM禁止と既存の受信BOM拒否を維持する。`System.Text.Json` と厳密な `UTF8Encoding` 等の標準機能を優先し、標準処理で保証できない箇所のみ追加検証する。キー・値・入れ子・未使用項目も含む不正UTF-8／不正Unicodeの拒否、置換なし、認証固有の応答・検証順序を確認する。業務APIの本文あり全実装経路の要求読取は、既存64 KiB読取上限と標準の型付きContent-Type、Utf8.IsValid、JsonDocument（重複キー拒否・全階層の文字列展開）に対応。BOM・不正UTF-8・非UTF-8のcharset指定・不正サロゲートを拒否し、HTTP境界の413・415、圧縮展開、認証固有処理は維持する。Windowsは実装済み業務操作のJSON成功応答・Problem Detailsでメディア型とUTF-8を確認し、未知項目を含む重複キー・不正なUnicodeを拒否する。通常の本文なしHTTP境界拒否はJSONを要求しない。旧保存空文字、成功応答形式、候補検索、競合認可、ID生成の共通化は既存契約の移記であり、新規実装要件は追加しない。
 
 ### HTTP境界・応答処理の補足（DEC-409〜415）
 
-正本は[HTTP圧縮](../common/http.md#http本文の圧縮)・[JSON・クエリ](../common/validation.md#jsonクエリ)・[共通エラー本文](../common/errors.md#業務エラー本文)・[Clientの再送・通信失敗](../common/retries.md#clientの再送通信失敗)。圧縮データ不正の本文なし400と正常な業務400・不正な400応答の識別、認証／回数制限／要求圧縮／本文上限等の境界拒否、業務エラー、本文なし成功、Accept-Encodingの標準動作（DEC-448）、Clientのzstd/identity指定、想定外HTTPエラー・未定義の成功状態・不正JSON／展開失敗時の入力保持と結果不明・同一再送を検証する。本文不要操作で既知／不明長の本文を操作に使用しないこと（DEC-442）、既存HTTP境界の維持、JSON成功のapplication/json・Problem Detailsのapplication/problem+json、charset、圧縮時のContent-Type保持、正しいUnicodeエスケープ・絵文字・単独／不正サロゲート（キー・値、入れ子を含む）の段階4拒否と置換なし、応答異常を検証する。独自JSONパーサー・独自ヘッダー・新規エラーコード・GET専用本文上限は追加しない。現行の64 KiB制限は `PasskeyWeb.cs` のPOST・PATCH・PUT・DELETEおよび対象圧縮要求に適用されており、GETは標準サーバー制限に委ねる。`LedgerRateLimits.cs` は `CurrentSession` がないCookie・Bearer要求をアカウント枠に計上しない。既存条件の回帰を確認する。機能別の業務契約は維持する。APIの圧縮・形式選択の検証は上記の実装記録を参照。実装済みの本文不要操作は上記のとおり。エラーの全体移行や文字エンコーディングの全経路照合は別途対応する。
+正本は[HTTP圧縮](../common/http.md#http本文の圧縮)・[JSON・クエリ](../common/validation.md#jsonクエリ)・[共通エラー本文](../common/errors.md#業務エラー本文)・[Clientの再送・通信失敗](../common/retries.md#clientの再送通信失敗)。圧縮データ不正の本文なし400と正常な業務400・不正な400応答の識別、認証／回数制限／要求圧縮／本文上限等の境界拒否、業務エラー、本文なし成功、Accept-Encodingの標準動作（DEC-448）、Clientのzstd/identity指定、想定外HTTPエラー・未定義の成功状態・不正JSON／展開失敗時の入力保持と結果不明・同一再送を検証する。本文不要操作で既知／不明長の本文を操作に使用しないこと（DEC-442）、既存HTTP境界の維持、JSON成功のapplication/json・Problem Detailsのapplication/problem+json、charset、圧縮時のContent-Type保持、正しいUnicodeエスケープ・絵文字・単独／不正サロゲート（キー・値、入れ子を含む）の段階4拒否と置換なし、応答異常を検証する。独自JSONパーサー・独自ヘッダー・新規エラーコード・GET専用本文上限は追加しない。現行の64 KiB制限は `PasskeyWeb.cs` のPOST・PATCH・PUT・DELETEおよび対象圧縮要求に適用されており、GETは標準サーバー制限に委ねる。`LedgerRateLimits.cs` は `CurrentSession` がないCookie・Bearer要求をアカウント枠に計上しない。既存条件の回帰を確認する。機能別の業務契約は維持する。APIの圧縮・形式選択の検証は上記の実装記録を参照。実装済みの本文不要操作は上記のとおり。Windows受信側は上記DEC-398・406を参照。送信側のHTTP境界拒否の通知と復旧は別途対応する。
 
 ### 401の認証ヘッダー（DEC-416）
 

@@ -137,6 +137,7 @@ public sealed partial class ReceiptsClientTests
 
     [Theory]
     [InlineData("list")]
+    [InlineData("detail")]
     [InlineData("suggestions")]
     [InlineData("autofill")]
     public async Task CallerCancellationDuringBodyReadIsPropagatedAndPreservesTokens(string operation)

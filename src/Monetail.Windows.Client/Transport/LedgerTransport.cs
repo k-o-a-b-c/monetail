@@ -24,8 +24,6 @@ public sealed class LedgerRevisionConflictException() : DefiniteApiResponseExcep
 
 public sealed partial class MonetailApiClient
 {
-    private static readonly JsonDocumentOptions LedgerJson = new() { AllowDuplicateProperties = false };
-
     public async Task<LedgerDestination> StartLedgersAsync(CancellationToken token = default)
     {
         var generation = Masters.Capture();
@@ -48,8 +46,7 @@ public sealed partial class MonetailApiClient
     private Task<LedgerList> ReadMembershipListAsync(Guid? recoveringLedger, CancellationToken token) =>
         ExecuteMembershipListAsync(async (access, ct) =>
         {
-            var bytes = await SendAsync(HttpMethod.Get, "ledgers", access, ct, acceptsNotFound: false, acceptsZstd: true,
-                successStatus: HttpStatusCode.OK, validateSuccess: response => RequireJsonContent(response.Content));
+            var bytes = await SendAsync(HttpMethod.Get, "ledgers", access, ct, acceptsNotFound: false);
             return ReadLedgerList(bytes);
         }, token, recoveringLedger: recoveringLedger);
 
@@ -99,8 +96,7 @@ public sealed partial class MonetailApiClient
             body.Headers.ContentType = new("application/json") { CharSet = "utf-8" };
             var bytes = await SendResponseAsync(HttpMethod.Put, "ledgers/order", access, ct, ReadBusinessResponseAsync, body,
                 successStatus: HttpStatusCode.OK, validateSuccess: response => RequireJsonContent(response.Content),
-                readFailure: (response, cancellation) => ReadLedgerFailureAsync(response, HttpMethod.Put, cancellation),
-                acceptsZstd: true);
+                readFailure: (response, cancellation) => ReadLedgerFailureAsync(response, HttpMethod.Put, cancellation));
             var result = ReadLedgerList(bytes);
             if (!ids.SequenceEqual(result.Ledgers.Select(row => row.LedgerId)))
                 throw new ApiConnectionException();
@@ -126,7 +122,7 @@ public sealed partial class MonetailApiClient
 
     private async Task<LedgerInfo?> OpenLastLedgerAsync(string accessToken, CancellationToken token)
     {
-        using var document = Parse(await SendAsync(HttpMethod.Post, "ledgers/open-last", accessToken, token, acceptsNotFound: false), LedgerJson);
+        using var document = ReadBusinessJson(await SendAsync(HttpMethod.Post, "ledgers/open-last", accessToken, token, acceptsNotFound: false));
         if (!document.RootElement.TryGetProperty("ledger", out var ledger)) throw new ApiConnectionException();
         return ledger.ValueKind == JsonValueKind.Null ? null : ReadLedger(ledger);
     }
@@ -139,15 +135,11 @@ public sealed partial class MonetailApiClient
                 JsonContent.Create(new { name = draft.Name }),
                 validateSuccess: response =>
                 {
-                    RequireJsonContent(response.Content);
                     if (response.StatusCode == HttpStatusCode.Created)
                         createdId = ReadCreatedLedgerId(response);
-                    else if (response.StatusCode != HttpStatusCode.OK)
-                        throw new ApiConnectionException();
                 },
                 idempotencyKey: draft.RequestId,
-                acceptsNotFound: replay,
-                acceptsZstd: true);
+                acceptsNotFound: replay);
             var list = ReadLedgerList(bytes);
             if (list.Ledgers.Count == 0 || createdId is Guid id && !list.Ledgers.Any(row => row.LedgerId == id))
                 throw new ApiConnectionException();
@@ -164,22 +156,10 @@ public sealed partial class MonetailApiClient
         return id;
     }
 
-    private static LedgerList ReadLedgerList(byte[] bytes) => ReadLedgerJson(bytes, ReadLedgerList);
-
-    private static T ReadLedgerJson<T>(byte[] bytes, Func<JsonElement, T> read)
+    private static LedgerList ReadLedgerList(byte[] bytes)
     {
-        try
-        {
-            using var document = Parse(bytes, LedgerJson);
-            var root = document.RootElement;
-            ValidateStrings(root);
-            return read(root);
-        }
-        catch (InvalidOperationException)
-        {
-            // 遅延デコードで判明する不正なUTF-8・サロゲートも応答異常として扱う。
-            throw new ApiConnectionException();
-        }
+        using var document = ReadBusinessJson(bytes);
+        return ReadLedgerList(document.RootElement);
     }
 
     private static LedgerList ReadLedgerList(JsonElement root)
@@ -225,9 +205,8 @@ public sealed partial class MonetailApiClient
         var generation = Masters.Capture();
         var ledger = await Session.ExecuteAuthenticatedAsync(async (access, ct) =>
         {
-            var bytes = await SendResponseAsync(HttpMethod.Post, $"ledgers/{ledgerId:D}/open", access, ct, ReadBoundedAsync,
-                successStatus: HttpStatusCode.OK);
-            using var document = Parse(bytes, LedgerJson);
+            var bytes = await SendAsync(HttpMethod.Post, $"ledgers/{ledgerId:D}/open", access, ct);
+            using var document = ReadBusinessJson(bytes);
             var row = ReadLedger(document.RootElement);
             return row.LedgerId == ledgerId ? row : throw new ApiConnectionException();
         }, token);
@@ -245,8 +224,9 @@ public sealed partial class MonetailApiClient
                 Masters.AcceptPermissionRead(generation, ledgerId, ct);
                 var bytes = await SendResponseAsync(HttpMethod.Get, $"ledgers/{ledgerId:D}", access, ct, ReadBusinessResponseAsync,
                     successStatus: HttpStatusCode.OK, validateSuccess: response => RequireJsonContent(response.Content),
-                    readFailure: (response, cancel) => ReadLedgerFailureAsync(response, HttpMethod.Get, cancel), acceptsZstd: true);
-                var row = ReadLedgerJson(bytes, ReadLedger);
+                    readFailure: (response, cancel) => ReadLedgerFailureAsync(response, HttpMethod.Get, cancel));
+                using var document = ReadBusinessJson(bytes);
+                var row = ReadLedger(document.RootElement);
                 return row.LedgerId == ledgerId ? row : throw new ApiConnectionException();
             }, token);
             Masters.AcceptPermissionRead(generation, ledgerId, token);

@@ -2,7 +2,6 @@ using Monetail.Domain.Masters;
 using Monetail.Windows.Authentication;
 using System.Collections.ObjectModel;
 using System.Net;
-using System.Text.Json;
 using Monetail.Domain.Receipts;
 using Monetail.Windows.Client.Ledgers;
 
@@ -46,18 +45,11 @@ public sealed partial class MonetailApiClient
     {
         RequireJsonContent(content);
 
-        // 全履歴を一括DOM化しない。未知拡張は検証後に破棄し、履歴だけをキャッシュする。
-        try
-        {
-            var result = await ReadStreamedJsonAsync<TaxRatesPayload>(content, ReceiptJson.TaxRateOptions, token);
-            if (result.Rates is null || result.Rates.Any(row => row is null ||
-                !ReceiptTaxRates.IsValidHistoryRow(row.TaxCategoryCode, row.ValidFrom, row.ValidTo, row.Rate)))
-                throw new ApiConnectionException();
-            return new(result.Rates);
-        }
-        catch (Exception error) when (error is InvalidOperationException or JsonException)
-        {
+        var bytes = await ReadBusinessResponseAsync(content, token);
+        var result = ReceiptJson.Read<TaxRatesPayload>(bytes);
+        if (result.Rates is null || result.Rates.Any(row => row is null ||
+            !ReceiptTaxRates.IsValidHistoryRow(row.TaxCategoryCode, row.ValidFrom, row.ValidTo, row.Rate)))
             throw new ApiConnectionException();
-        }
+        return new(result.Rates);
     }
 }
