@@ -46,7 +46,12 @@ public sealed partial class ReceiptSchemaTests
             var entity = model.FindEntityType(type)!;
             Assert.Equal("LedgerId", entity.FindPrimaryKey()!.Properties[0].Name);
             Assert.DoesNotContain(entity.GetProperties(), property => property.IsShadowProperty());
-            Assert.All(entity.GetForeignKeys(), fk => Assert.Equal(DeleteBehavior.Restrict, fk.DeleteBehavior));
+            foreach (var fk in entity.GetForeignKeys())
+            {
+                var parent = fk.PrincipalEntityType.ClrType;
+                var internalParent = parent == typeof(LedgerReceipt) || parent == typeof(LedgerReceiptGroup) || parent == typeof(LedgerReceiptDetail);
+                Assert.Equal(internalParent ? DeleteBehavior.Cascade : DeleteBehavior.Restrict, fk.DeleteBehavior);
+            }
             Assert.DoesNotContain(entity.GetIndexes(), index => index.IsUnique && index.Properties.Count == 1);
         }
         Assert.True(model.FindEntityType(typeof(LedgerReceipt))!.FindProperty("Revision")!.IsConcurrencyToken);
@@ -241,19 +246,27 @@ public sealed partial class ReceiptSchemaTests
     }
 
     [Fact]
-    public async Task MastersAuditUsersAndParentsAreRestrictedAndExplicitChildFirstDeletionSucceeds()
+    public async Task OnlyTheSelectedReceiptTreeCascadesWhileMastersAndAuditUsersRemainRestricted()
     {
         using var db = new AuthDatabaseFixture(); var seed = await SeedAsync(db);
-        using var connection = db.OpenForeignKeyConnection(); InsertTree(connection, seed);
+        using var connection = db.OpenForeignKeyConnection();
+        var tree = InsertTree(connection, seed);
+        InsertReceipt(connection, seed, seed.OtherLedger, tree.Receipt);
+        InsertGroup(connection, seed.OtherLedger, tree.Group, tree.Receipt, seed.Category);
+        InsertDetail(connection, seed.OtherLedger, tree.Detail, tree.Group);
+        InsertPerson(connection, seed.OtherLedger, tree.Detail, seed.Person);
         foreach (var sql in new[] {
-            "DELETE FROM ledger_receipts", "DELETE FROM ledger_receipt_groups", "DELETE FROM ledger_receipt_details",
             "DELETE FROM ledger_categories", "DELETE FROM ledger_payment_methods", "DELETE FROM ledger_people", "DELETE FROM ledgers",
             $"DELETE FROM AspNetUsers WHERE Id='{seed.User}'", $"DELETE FROM AspNetUsers WHERE Id='{seed.Editor}'" })
             Constraint(() => Execute(connection, sql));
         Constraint(() => Execute(connection, "UPDATE ledger_receipts SET created_by_auth_user_id='missing'"), 787);
         Constraint(() => Execute(connection, "UPDATE ledger_receipts SET updated_by_auth_user_id='missing'"), 787);
-        Execute(connection, "DELETE FROM ledger_receipt_detail_people; DELETE FROM ledger_receipt_details; DELETE FROM ledger_receipt_groups; DELETE FROM ledger_receipts;");
-        foreach (var table in ReceiptTables) Assert.Equal(0L, db.Scalar($"SELECT COUNT(*) FROM {table}"));
+        Execute(connection, "DELETE FROM ledger_receipts WHERE ledger_id=$ledger AND id=$receipt", ("$ledger", seed.Ledger), ("$receipt", tree.Receipt));
+        foreach (var table in ReceiptTables)
+        {
+            Assert.Equal(0L, db.Scalar($"SELECT COUNT(*) FROM {table} WHERE ledger_id='{seed.Ledger}'"));
+            Assert.Equal(1L, db.Scalar($"SELECT COUNT(*) FROM {table} WHERE ledger_id='{seed.OtherLedger}'"));
+        }
         Assert.Equal(2L, db.Scalar("SELECT COUNT(*) FROM AspNetUsers"));
         Assert.Equal(3L, db.Scalar("SELECT COUNT(*) FROM ledger_categories"));
     }
@@ -300,6 +313,7 @@ public sealed partial class ReceiptSchemaTests
     [InlineData("DROP INDEX ux_ledger_receipt_groups_category")]
     [InlineData("DROP INDEX ix_ledger_receipt_details_order")]
     [InlineData("DROP TABLE ledger_receipt_detail_people")]
+    [InlineData("PRAGMA writable_schema=ON; UPDATE sqlite_master SET sql=replace(sql, 'ON DELETE CASCADE', 'ON DELETE RESTRICT') WHERE name IN ('ledger_receipt_groups','ledger_receipt_details','ledger_receipt_detail_people'); PRAGMA writable_schema=OFF;")]
     [InlineData("PRAGMA writable_schema=ON; UPDATE sqlite_master SET sql=replace(sql, 'ON DELETE RESTRICT', 'ON DELETE CASCADE') WHERE name='ledger_receipts'; PRAGMA writable_schema=OFF;")]
     [InlineData("PRAGMA writable_schema=ON; UPDATE sqlite_master SET sql=replace(sql, 'quantity BETWEEN 1 AND 2147483647', 'quantity BETWEEN 0 AND 2147483647') WHERE name='ledger_receipt_details'; PRAGMA writable_schema=OFF;")]
     [InlineData("PRAGMA writable_schema=ON; UPDATE sqlite_master SET sql=replace(sql, 'typeof(quantity) = ''integer'' AND quantity BETWEEN 1 AND 2147483647', 'quantity >= 1') WHERE name='ledger_receipt_details'; PRAGMA writable_schema=OFF;")]

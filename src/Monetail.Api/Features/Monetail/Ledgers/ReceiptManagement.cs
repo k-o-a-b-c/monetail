@@ -124,11 +124,6 @@ public sealed partial class LedgerManagementService
             var payments = await RecordPaymentsAsync(ledger, token, root.PaymentMethodId);
             RequireRecordPayment(payments, root.PaymentMethodId, member);
             if (root.Revision != revision) throw Conflict();
-            var graph = await ReceiptGraphAsync(root, token);
-            var details = graph.Details.Select(row => row.Id).ToArray(); var groups = graph.Groups.Select(row => row.Id).ToArray();
-            await context.Set<LedgerReceiptDetailPerson>().Where(row => row.LedgerId == ledger && details.Contains(row.DetailId)).ExecuteDeleteAsync(token);
-            await context.Set<LedgerReceiptDetail>().Where(row => row.LedgerId == ledger && groups.Contains(row.GroupId)).ExecuteDeleteAsync(token);
-            await context.Set<LedgerReceiptGroup>().Where(row => row.LedgerId == ledger && row.ReceiptId == id).ExecuteDeleteAsync(token);
             var count = await context.Set<LedgerReceipt>().Where(row => row.LedgerId == ledger && row.Id == id && row.Revision == revision).ExecuteDeleteAsync(token);
             if (count != 1) throw Conflict();
             Record(request, "receipt.delete", hash, id, actor);

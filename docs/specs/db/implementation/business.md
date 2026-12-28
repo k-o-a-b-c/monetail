@@ -19,10 +19,10 @@
 
 - DEC-512対応済み：[明細の `discount_amount`](../features/receipts.md#ledger_receipt_details)を新規DBに作成する。旧Windows版のデータは[移行時に別途扱う](../../../migration/data-calculation-audit.md#金額値引への変更に伴う移行境界dec-512)。
 
-[レシートDB](../features/receipts.md)に従い、現行LedgerReceiptModelの4表、複合PK/FK、グループの一意性、整数・周期制約、日時・明細順索引を維持する。仮登録列と0/1 CHECKはA-7-2で対応した。親子FKの削除動作の変更は後続。列挙値・日時・入力形式CHECKは工程1-B3で対応した。[レシートAPI実装台帳](../../api/implementation/transactions.md)の確定契約との差分も確認する。
+[レシートDB](../features/receipts.md)に従い、現行LedgerReceiptModelの4表、複合PK/FK、グループの一意性、整数・周期制約、日時・明細順索引を維持する。仮登録列と0/1 CHECKはA-7-2で対応した。A-7-6でレシート内部の親子FK3本をCASCADEに変更した。家計簿・マスタ・監査アカウントへの参照はRESTRICTを維持する。列挙値・日時・入力形式CHECKは工程1-B3で対応した。[レシートAPI実装台帳](../../api/implementation/transactions.md)の確定契約との差分も確認する。
 
 - 追加索引候補 (ledger_id, payment_method_id, transaction_at, id) は未採用。現行ReceiptSchemaTestsの日時・ID降順の実行計画確認を維持し、月指定全件取得と全期間ページング、支払方法等の絞り込みで必要性を計測後に判断する。追加を確定扱いしない。
-- ReceiptSchemaTestsの4表・列一覧、家計簿間FK拒否、一意性、NULL・金額・列挙・周期、子の削除制約、Decimal精度、版競合、原子性、初期化・構造検証を確定契約に合わせる。CASCADE化後は明細移動時のID・対象人物保持とマスタ削除制限も検証する。
+- 旧RESTRICT構造のDBは初期化・通常起動時の構造検査で拒否し、自動変更しない。レシートの全体削除は親1行から子へ伝播し、PUTで元グループを削除する場合は保持明細を移動先に反映してから削除する。
 - 旧版からの業務データ引継ぎ、旧totalのNULLの個別対応、保存済み空文字の物理的な是正は別途確認する。既存DBを読取・起動時に自動変換しない。保存形式の検証結果は[テスト台帳](https://github.com/k-o-a-b-c/monetail/blob/9c038730291e5d946b5fe93ad518c5190c7ae143/tests/README.md#db保存形式の標準化工程1-b3)を参照する。
 
 ## 振替
@@ -112,7 +112,7 @@ Migrationの先行整備と検証は、認証・業務で共有する[設計時�
 
 ## 外部キーの削除動作
 
-[共通DB仕様](../common.md#外部キーの削除動作)と[レシートDB](../features/receipts.md#保存削除時の整合性)に従い、現行LedgerReceiptModelのグループ→レシート、明細→グループ、明細対象人物→明細の3本のRESTRICTをCASCADEへ変更する。他のFKは維持する。DELETEの手動子削除を整理し、PUTの既存明細移動では新規・既存移動先へのFK更新を不要な元グループ削除より先にDBへ反映する。EF Coreの追跡・連鎖削除による誤削除を防ぎ、移動時の明細ID・維持対象人物の保持、不要な子の削除、他家計簿・マスタ・認証アカウントの保護、原子的な更新版・成功再送記録・ロールバック、初期化・構造検証を実SQLiteで確認する。現行実装との差分であり実DB検証は未実施。
+A-7-6で[共通DB仕様](../common.md#外部キーの削除動作)に合わせ、レシート内部の親子FK3本をCASCADEに変更した。その他のFKの削除動作は変更しない。明細移動と全体削除の扱いは[レシートDB](../features/receipts.md#保存削除時の整合性)、旧構造の扱いは[この台帳のレシート節](#レシート)を参照。
 
 ## CHECK制約と入力検証
 
