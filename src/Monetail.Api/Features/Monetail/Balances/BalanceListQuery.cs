@@ -9,17 +9,16 @@ internal sealed record BalanceListQuery(DateOnly? From, DateOnly? To, Guid? Owne
 {
     internal static BalanceListQuery Read(IQueryCollection query)
     {
-        var singleDay = query.ContainsKey("date");
-        string[] allowed = singleDay ? ["date"] : ["month", "ownerPersonId", "paymentMethodId", "cursor"];
+        if (query.ContainsKey("date"))
+        {
+            var day = RequiredDay(query);
+            return new(day, day, null, null, null);
+        }
+
+        string[] allowed = ["month", "ownerPersonId", "paymentMethodId", "cursor"];
         foreach (var pair in query)
             if (pair.Value.Count != 1 || !allowed.Contains(pair.Key, StringComparer.OrdinalIgnoreCase))
                 throw LedgerPayload.Bad("検索項目を確認してください。", pair.Key);
-
-        if (singleDay)
-        {
-            var day = ParseDate(query["date"].ToString(), "date");
-            return new(day, day, null, null, null);
-        }
 
         DateOnly? from = null;
         DateOnly? to = null;
@@ -36,6 +35,14 @@ internal sealed record BalanceListQuery(DateOnly? From, DateOnly? To, Guid? Owne
             throw LedgerPayload.Bad("月指定ではカーソルを指定できません。", "cursor");
         Guid? Id(string name) => query.TryGetValue(name, out var value) ? LedgerPayload.QueryUuid(value.ToString(), name) : null;
         return new(from, to, Id("ownerPersonId"), Id("paymentMethodId"), cursor);
+    }
+
+    internal static DateOnly RequiredDay(IQueryCollection query)
+    {
+        foreach (var pair in query)
+            if (!pair.Key.Equals("date", StringComparison.OrdinalIgnoreCase) || pair.Value.Count != 1)
+                throw LedgerPayload.Bad("検索項目を確認してください。", pair.Key);
+        return ParseDate(query["date"].ToString(), "date");
     }
 
     private static DateOnly ParseDate(string value, string field) =>
