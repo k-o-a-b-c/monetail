@@ -44,10 +44,15 @@ public sealed partial class MonetailApiClient
         {
             await SendResponseAsync(method, path, access, token, async (content, ct) =>
             {
+                // 201/204は展開して空になる本文ではなく、本文自体がないことを確認する。
+                var codings = content.Headers.ContentEncoding;
+                if (content.Headers.ContentLength is > 0 || codings.Count != 0 &&
+                    !(codings.Count == 1 && string.Equals(codings.Single(), "identity", StringComparison.OrdinalIgnoreCase)))
+                    throw new ApiConnectionException();
                 await using var stream = await content.ReadAsStreamAsync(ct);
                 if (await stream.ReadAsync(new byte[1], ct) != 0) throw new ApiConnectionException();
                 return true;
-            }, request.Content(), idempotencyKey: request.RequestId,
+            }, request.Content(), idempotencyKey: request.RequestId, acceptsZstd: true,
                 successStatus: request.Operation == TransferWriteOperation.Create ? HttpStatusCode.Created : HttpStatusCode.NoContent,
                 readFailure: (response, ct) => ReadTransferWriteFailureAsync(response, method, ct),
                 connectionFailure: error => new TransferWriteUncertainException(error is OperationCanceledException ? TransferWriteFailureKind.Timeout : TransferWriteFailureKind.Connection),
@@ -58,7 +63,7 @@ public sealed partial class MonetailApiClient
     }
     private static async Task<Exception> ReadTransferWriteFailureAsync(HttpResponseMessage response, HttpMethod method, CancellationToken token)
     {
-        var bytes = await ReadBoundedAsync(response.Content, token);
+        var bytes = await ReadBusinessResponseAsync(response.Content, token);
         if (ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers, method,
             acceptsForbidden: true, acceptsRevisionConflict: method == HttpMethod.Put || method == HttpMethod.Delete,
             acceptsMasterField: method == HttpMethod.Put ? static field => field is "fromPaymentMethodId" or "toPaymentMethodId" : null) is { } problem)
