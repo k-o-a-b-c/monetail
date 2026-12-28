@@ -51,7 +51,7 @@
 - 作成POSTのJSON共通検証、要求IDのIdempotency-Keyヘッダー移行・不備の400、標準Guid処理・不一致再使用の422は[共通業務契約](contracts.md#要求idのヘッダー化dec-446)で対応。再送時に家計簿を参照できない場合の404は上記に対応。
 - 作成と開く操作を分離した。初回201のLocationを維持し、再送200とともに現在の一覧と順序版を返す。Windows Clientは[作成応答と受信上限](http.md#作成成功のlocation)を検証し、異常応答では元の入力と要求IDを保持する。作成・再送・招待参加・参加除外では最終選択を変更しない。Windowsの残る画面差分は[画面台帳](../../winui/screen-inventory.md)を参照。
 - 名前変更PATCHは対象のAdminだけに許可し、同名・業務記録がある家計簿も変更できる。`revision`のみ・正規化後の無変更では行版を維持し、実値変更でも順序版・最終選択を変更しない。成功は操作者の全一覧・順序版を返し、行版競合は対象行を添付しない。実HTTP・SQLiteの[名前変更回帰](../../../../tests/Monetail.Api.Tests/LedgerRenameTests.cs)で確認する。
-- A-3-4で家計簿DELETEを実装。対象の参加・Admin権限、クエリ、行版の順に確認し、レシート・振替・登録残高のいずれかが残る場合は409 `referenced` で拒否する。それ以外のDB障害は[共通エラー契約](../common/errors.md#業務エラー本文)に従う。対象のマスタ・参加・招待の削除、順序版と最終選択の更新、200で返す操作者の一覧と順序版を同じ書込トランザクションで扱う。[実HTTP・SQLite回帰](../../../../tests/Monetail.Api.Tests/LedgerDeleteTests.cs)を参照。支払メモの参照保護はA-13で追加する。
+- A-3-4で家計簿DELETEを実装。対象の参加・Admin権限、クエリ、行版の順に確認し、レシート・振替・登録残高・支払メモのいずれかが残る場合は409 `referenced` で拒否する。それ以外のDB障害は[共通エラー契約](../common/errors.md#業務エラー本文)に従う。対象のマスタ・参加・招待の削除、順序版と最終選択の更新、200で返す操作者の一覧と順序版を同じ書込トランザクションで扱う。[実HTTP・SQLite回帰](../../../../tests/Monetail.Api.Tests/LedgerDeleteTests.cs)を参照。
 - 一覧の同時初期化、作成・再送・順序版・最終選択は[家計簿状態テスト](../../../../tests/Monetail.Api.Tests/LedgerAccountStateTests.cs)、招待参加・参加除外・ロールバックは[家計簿管理テスト](../../../../tests/Monetail.Api.Tests/LedgerManagementTests.cs)で検証する。
 - 物理DB構成は[家計簿DB](../../db/features/ledgers.md)、Windowsの名前変更・並び順・削除は[家計簿の画面仕様](../../winui/features/ledger-onboarding.md)に従う。削除は独自の成功再送保証を設けず、`Idempotency-Key`不要、削除済みの家計簿への再送は404とする。削除成功時も、他の家計簿・認証アカウント・共通税率・既存の成功記録を保持する。
 

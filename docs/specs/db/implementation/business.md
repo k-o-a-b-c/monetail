@@ -44,18 +44,18 @@
 
 ## 支払メモ
 
-[支払メモDB](../features/payment-memos.md)のledger_payment_memosは未実装。現行ApiDbContextには対応モデル登録がない。9列・複合PK・4本のRESTRICT FK・確認日とメモの両NULLを拒否するCHECK・版・監査・初期化を実装する。
+[支払メモDB](../features/payment-memos.md)の `ledger_payment_memos` を初期モデルに追加。9列・複合PK・4本のRESTRICT FK、確認日とメモの両NULLを拒否するCHECK、更新版・監査4列を持つ。[実SQLiteのスキーマ回帰](../../../../tests/Monetail.Api.Tests/PaymentMemoSchemaTests.cs)を参照。
 
 - 同一家計簿内の参照、参照中削除の拒否、未来日・有効期間外の保存と期間変更時の保持、両NULLによる削除、削除後の再登録、実変更・無変更の版と監査、複数行の原子性、同一要求再送と現在一覧、他の保存データ・版・順序の非変更を実SQLiteで確認する。
 - PK・FKに必要な索引を基本とし、追加索引は代表データと実行計画で必要性を確認する。API側の検証詳細は[支払メモAPI実装台帳](../../api/implementation/balances.md#支払メモの実装工程と検証)を参照する。
-- 現行モデル登録の静的確認のみで、生成スキーマ・実行検証は未実施。
+- 新規DBの初期化・構造検査に含める。既存DBの自動変更・Migration追加は行わない。
 
 ## 業務成功再送記録
 
 [業務成功再送記録DB](../features/operations.md)に従い、現行OperationRequest・LedgerModelの6列、要求IDの単独PK、操作者の認証FK（RESTRICT）、結果IDの非FKを維持する。要求ハッシュのBLOB化は[実装済み](#ハッシュの保存形式)。
 
 - 操作者・操作種別・対象範囲・正規化済み入力の照合、同一要求の並行再送、不一致再使用、無変更成功、対象削除後の再送、認可、業務変更との原子的確定・ロールバックを関連APIテストで検証する。対象操作と再送応答は[共通再送契約](../../api/common/retries.md)および個別APIに従う。
-- 残高一括PATCHも共通表を使用し、家計簿IDを結果IDに保持する。支払メモはA-13で接続する。認証側の再送表は統合しない。
+- 残高・支払メモの一括PATCHも共通表を使用し、家計簿IDを結果IDに保持する。認証側の再送表は統合しない。
 - 実装済み操作の保存・再送検証は[テスト台帳](https://github.com/k-o-a-b-c/monetail/blob/9c038730291e5d946b5fe93ad518c5190c7ae143/tests/README.md#db保存形式の標準化工程1-b3)を参照する。
 
 ## ハッシュの保存形式
@@ -97,7 +97,7 @@ Migrationの先行整備と検証は、認証・業務で共有する[設計時�
 
 ## 索引の構成
 
-[共通DB仕様](../common.md#索引の構成)に従い、現行LedgerModel・LedgerCategoryModel・LedgerReceiptModel・LedgerTransferModel・TaxModelの明示索引とEF規約・PK/UNIQUEによる生成索引を実SQLiteで照合する。家計簿単位・所有者単位・子FK・明細の表示順・日時順・税率期間・参照中削除の検索、残高と未実装の支払メモのテーブルを含め、実際のクエリに対する重複・不足を評価する。確定済み一意性と一覧順・カーソルの契約を維持する。個別の追加・削減は実行計画と代表データでの測定後に決定する。生成スキーマ・性能測定は未実施。
+[共通DB仕様](../common.md#索引の構成)に従い、現行LedgerModel・LedgerCategoryModel・LedgerReceiptModel・LedgerTransferModel・TaxModelの明示索引とEF規約・PK/UNIQUEによる生成索引を実SQLiteで照合する。家計簿単位・所有者単位・子FK・明細の表示順・日時順・税率期間・参照中削除の検索、残高と支払メモのテーブルを含め、実際のクエリに対する重複・不足を評価する。確定済み一意性と一覧順・カーソルの契約を維持する。個別の追加・削減は実行計画と代表データでの測定後に決定する。生成スキーマ・性能測定は未実施。
 
 ## UUIDの保存形式
 

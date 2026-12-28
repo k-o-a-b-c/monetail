@@ -56,7 +56,7 @@ with sqlite3.connect(":memory:") as design, sqlite3.connect(runtime_uri, uri=Tru
     schema = runtime.execute(schema_query).fetchall()
     assert schema == design.execute(schema_query).fetchall(), "設計時と実行時のDB構造が一致しません。"
     names = {row[1] for row in schema}
-    assert {"AspNetUserPasskeys", "OpenIddictApplications", "OpenIddictTokens", "ledger_receipts"} <= names
+    assert {"AspNetUserPasskeys", "OpenIddictApplications", "OpenIddictTokens", "ledger_receipts", "ledger_payment_memos"} <= names
     assert "__EFMigrationsHistory" not in names
     for query in ("SELECT * FROM tax_categories ORDER BY code", "SELECT * FROM OpenIddictApplications ORDER BY Id"):
         rows = runtime.execute(query).fetchall()
