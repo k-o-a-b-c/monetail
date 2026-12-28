@@ -28,8 +28,8 @@ public partial class App
         new("editor-page-lifetime", "transfer-editor", CheckEditorPageLifetime),
         new("person-deletion", "transfer-editor", CheckPersonDeletion),
         new("person-order", "transfer-editor", CheckPersonOrder),
-        new("person-order-reauthentication", "transfer-editor", CheckPersonOrderReauthentication),
         new("shell", "existing", () => CheckShell(output, capture)),
+        new("person-order-reauthentication", "existing", CheckPersonOrderReauthentication),
         new("participant-authentication-recovery", "existing", async () =>
         {
             var attempts = repeatParticipantRecovery ? 5 : 1;
