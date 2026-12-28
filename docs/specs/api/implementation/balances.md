@@ -5,7 +5,7 @@
 ## 現行実装の概要
 
 - **残高**：一覧・日付指定GET・変更行一括PATCHを実装。同じ登録日でも別の支払方法の版は独立する。12列の個別レコードDBと共通再送表を使い、版・所有者・有効期間・評価額属性を保存と同一トランザクションで検証。HTTP・SQLiteの回帰は[一覧](../../../../tests/Monetail.Api.Tests/BalanceListTests.cs)・[書込](../../../../tests/Monetail.Api.Tests/BalanceBatchTests.cs)・[マスタとの整合](../../../../tests/Monetail.Api.Tests/BalanceMasterReferenceTests.cs)を参照。Windows接続はW-8。
-- **推算残高**：一括GET・非NULL基準選択・時系列Int64加減算・同一読取スナップショット・共通エラー・Client/WinUI接続が未対応
+- **推算残高**：指定日の一括GETを実装。参加確認と同じSQLite読取スナップショットで対象マスタ・直前の非NULL基準・対象期間の取引を取得し、基準と日時順の取引を逐次Domainへ渡す。取引全件をアプリの配列に保持せず、支払方法ごとにSQLを発行しない。Client/WinUI接続はW-8。
 - **支払メモ**：GET全件・変更分一括PATCH・200最新一覧・行版・再送・権限・共通入力・DB参照保護・Client/WinUI接続が未対応
 
 [Domain](../../../architecture/api.md#業務型共通計算の参照関係)には残高の保存意図・評価額可否・推算と、支払メモの保存・削除・無変更判定がある。支払方法の評価額属性を変更する際は、評価額0円も含む保存済みの評価額がないことを、可から不可に変更する場合に同一トランザクションで確認する。Domain単体試験はこのDB照会や競合の検証を代替しない。

@@ -15,6 +15,10 @@ public static class BalanceEndpoints
             Results.Ok(await service.ListBalancesAsync(ledgerId, http.Request.Query, protection,
                 http.GetCurrentSession(), http.RequestAborted)))
             .RequireRateLimiting(LedgerRateLimits.ReadPolicy);
+        routes.MapGet("/estimates", async (Guid ledgerId, HttpContext http, LedgerManagementService service) =>
+            Results.Ok(await service.EstimateBalancesAsync(ledgerId, http.Request.Query,
+                http.GetCurrentSession(), http.RequestAborted)))
+            .RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         routes.MapPatch("", async (Guid ledgerId, HttpContext http, LedgerManagementService service) =>
         {
             var actor = http.GetCurrentSession();
