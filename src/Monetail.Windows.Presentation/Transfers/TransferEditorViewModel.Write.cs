@@ -118,6 +118,8 @@ public sealed partial class TransferEditorViewModel
             return default;
         }
 
+        if (request.Operation != TransferWriteOperation.Delete && error.StatusCode == HttpStatusCode.RequestEntityTooLarge)
+            capacity.Reject(request.BodyByteCount);
         if (!wasUnknown)
             ClearPendingWrite();
         if (error.Code == "master_changed")
@@ -129,6 +131,8 @@ public sealed partial class TransferEditorViewModel
         }
         var message = error.StatusCode switch
         {
+            HttpStatusCode.RequestEntityTooLarge => wasUnknown ? "送信データ量が上限を超えています。" : WriteCapacity.Reduce,
+            HttpStatusCode.UnsupportedMediaType => WriteCapacity.Format,
             HttpStatusCode.TooManyRequests => "操作回数の上限に達しました。",
             HttpStatusCode.ServiceUnavailable => "保存先を利用できません。",
             _ => "入力内容を確認してください。"

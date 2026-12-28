@@ -24,7 +24,8 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     public Guid OrderRevision { get; private set; }
     private Guid[] originalOrder = [];
 
-    private bool editorDenied, orderDenied;
+    private bool editorDenied, orderDenied, orderTooLarge;
+    private readonly WriteCapacity capacity = new();
     [ObservableProperty]
     public partial bool IncludeInactive { get; set; }
 
@@ -53,12 +54,15 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     public partial ManagementEditorOperation Operation { get; private set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSave), nameof(CanSubmit))]
     public partial string Name { get; set; } = "";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSave), nameof(CanSubmit))]
     public partial string FromText { get; set; } = "";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSave), nameof(CanSubmit))]
     public partial string ToText { get; set; } = "";
 
     [ObservableProperty]
@@ -67,6 +71,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     public string? NameError => InputError?.Field == "name" ? InputError.Message : null;
     public string? PeriodError => InputError?.Field is "validFrom" or "validTo" ? InputError.Message : null;
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSave), nameof(CanSubmit))]
     public partial bool HasValuation { get; set; }
     public string? ValuationError => InputError?.Field == "hasValuation" ? InputError.Message : null;
     public string? SaveError => InputError is not null && NameError is null && PeriodError is null && ValuationError is null ? InputError.Message : null;
@@ -132,7 +137,10 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     public bool CanRetryEditorRead => recovery.CheckingTarget && !editorDenied && HasEditor &&
         (Context.CanRetryPermissionCheck || Context.CanOperate && CanWriteTarget);
     public bool CanSubmit => CanSave || CanRetryEditorRead || Context.CanRetryPermissionCheck;
-    public bool CanSave => Context.CanOperate && HasEditor && !editorDenied && !HasRowConflict && !recovery.CheckingTarget &&
+    public bool CanSave => Context.CanOperate && HasEditor &&
+        (!capacity.HasRejection || !creationUncertain && capacity.AllowsMaster(() =>
+            Measure(EditorInput(WriteCapacity.Date(FromText), WriteCapacity.Date(ToText))))) &&
+        !editorDenied && !HasRowConflict && !recovery.CheckingTarget &&
         (creationUncertain ? CanReplayCreation : ChosenOwner is { } owner && !recovery.CheckingOrder(owner) && CanWriteEditor);
 
     private bool CanWriteEditor => Editing is { } row
@@ -146,7 +154,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     private bool CanEditSelected() => Context.CanOperate && !HasEditor && !IsOrdering && Selected is { } row && RowReady(row.Payment) && CanEdit(row.Payment);
     private bool CanDeleteSelected() => Context.CanOperate && !HasEditor && !IsOrdering && Selected is { } row && RowReady(row.Payment) && CanDelete(row.Payment);
     private bool CanOrder(Guid owner) => Context.CanOperate && !HasEditor && !IsOrdering && CanManageOwner(owner) && !recovery.BlocksOrder(owner);
-    private bool CanSaveOrder() => Context.CanOperate && IsOrdering && !orderDenied && !HasOrderConflict && !CheckingOrder && CanManageOwner(OrderOwner);
+    private bool CanSaveOrder() => Context.CanOperate && IsOrdering && !orderDenied && !orderTooLarge && !HasOrderConflict && !CheckingOrder && CanManageOwner(OrderOwner);
     private bool CanMoveUp() => CanSaveOrder() && SelectedOrder is not null && OrderRows.IndexOf(SelectedOrder) > 0;
     private bool CanMoveDown() => CanSaveOrder() && SelectedOrder is not null && OrderRows.IndexOf(SelectedOrder) < OrderRows.Count - 1;
     partial void OnIncludeInactiveChanged(bool value) => RenderRows();
@@ -321,6 +329,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         Creation = null;
         creationUncertain = false;
         editorDenied = false;
+        capacity.Reset();
         SelectedOwner = person is null && Context.Permissions?.CurrentRole == LedgerRole.Editor
             ? Owners.FirstOrDefault(row => row.Person.PersonId == Context.Permissions?.MyPersonId) : null;
         Operation = deletion ? ManagementEditorOperation.Delete : person is null ? ManagementEditorOperation.Create : ManagementEditorOperation.Edit;
@@ -333,6 +342,15 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         NotifyState();
     }
 
+    private PaymentMethodInput EditorInput(DateOnly? from, DateOnly? to) =>
+        new(Name, from, to, HasValuation);
+
+    private int Measure(PaymentMethodInput input) => Editing is { } row
+        ? BusinessWriteSize.PaymentMethod(Changes(input), row) : BusinessWriteSize.PaymentMethod(input, ChosenOwner.GetValueOrDefault());
+
+    private static PaymentMethodChanges Changes(PaymentMethodInput input) =>
+        new(input.Name, new(input.ValidFrom), new(input.ValidTo), input.HasValuation);
+
     public async Task<bool> SaveEditorAsync(DateOnly? from, DateOnly? to)
     {
         if (!CanSave)
@@ -343,7 +361,12 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         {
             try
             {
-                input = new(Name, from, to, HasValuation);
+                input = EditorInput(from, to);
+                if (capacity.HasRejection && !capacity.Allows(Measure(input)))
+                {
+                    ShowError(null, WriteCapacity.Reduce);
+                    return false;
+                }
             }
             catch (PaymentMethodInputException error)
             {
@@ -364,7 +387,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
                 var result = IsDeleting
                     ? await Context.Api.DeletePaymentMethodAsync(Context.LedgerId, Editing!, Context.Token, OnNotFound)
                     : Editing is null ? await Context.Api.CreatePaymentMethodAsync(Context.LedgerId, Creation!, Context.Token)
-                    : await Context.Api.UpdatePaymentMethodAsync(Context.LedgerId, Editing, new(input!.Name, new(input.ValidFrom), new(input.ValidTo), input.HasValuation), Context.Token, OnNotFound);
+                    : await Context.Api.UpdatePaymentMethodAsync(Context.LedgerId, Editing, Changes(input!), Context.Token, OnNotFound);
                 if (!current()) return;
                 Apply(result, fromRead: false);
                 saved = !Context.IsDisposed;
@@ -373,6 +396,8 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
             catch (PaymentMethodRequestException error)
             {
                 if (!current()) return;
+                if (error.StatusCode == HttpStatusCode.RequestEntityTooLarge && !IsDeleting)
+                    capacity.Reject(Measure(input ?? Creation!.Input));
                 if (!creationUncertain)
                     Creation = null;
                 if (Context.Permissions is null)
@@ -489,6 +514,8 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
                 editorDenied = true;
             ShowError(error.Field, error.StatusCode switch
             {
+                HttpStatusCode.RequestEntityTooLarge => creationUncertain ? WriteCapacity.Unknown + " 送信データ量が上限を超えているため再試行できません。" : WriteCapacity.Reduce,
+                HttpStatusCode.UnsupportedMediaType => creationUncertain ? WriteCapacity.Unknown + " " + WriteCapacity.Format : WriteCapacity.Format,
                 HttpStatusCode.Forbidden => "この操作を行う権限がありません。入力内容は保存されていません。",
                 HttpStatusCode.NotFound => "対象は削除されているか、この家計簿を操作できません。",
                 HttpStatusCode.ServiceUnavailable => creationUncertain
@@ -560,6 +587,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         creationUncertain = false;
         Operation = ManagementEditorOperation.None;
         editorDenied = false;
+        capacity.Reset();
         ClearErrors();
         NotifyState();
     }
@@ -591,7 +619,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         OrderOwnerName = OwnerLabel(owner);
         recovery.ChangeTarget();
         OrderRevision = revision;
-        orderDenied = false;
+        orderDenied = orderTooLarge = false;
         OrderNotice = null;
         Restored = false;
         OrderRows.Clear();
@@ -670,9 +698,12 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
                 {
                     ApplyFailure(error);
                     orderDenied |= error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound;
+                    orderTooLarge |= error.StatusCode == HttpStatusCode.RequestEntityTooLarge;
                     OrderNoticeInformational = false;
                     OrderNotice = error.StatusCode switch
                     {
+                        HttpStatusCode.RequestEntityTooLarge => WriteCapacity.FixedOrder,
+                        HttpStatusCode.UnsupportedMediaType => WriteCapacity.Format,
                         HttpStatusCode.Forbidden => "並び順を変更する権限がありません。変更内容は保存されていません。",
                         HttpStatusCode.NotFound => "この家計簿を操作できません。変更内容は保存されていません。",
                         HttpStatusCode.ServiceUnavailable => ManagementContext.StoreUnavailable,
@@ -708,7 +739,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         OrderRows.Clear();
         SelectedOrder = null;
         OrderNotice = null;
-        orderDenied = false;
+        orderDenied = orderTooLarge = false;
         NotifyState();
         OnPropertyChanged(nameof(IsOrdering));
     }
@@ -756,7 +787,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
             ReevaluatePermissions();
             OrderNoticeInformational = true;
             OrderNotice = orderDenied ? "現在の権限では保存できません。未保存の並び順は残しています。"
-                : HasOrderConflict ? MasterListRecovery.Notice : "未保存の並び順を復元しました。内容を確認してください。";
+                : orderTooLarge ? WriteCapacity.FixedOrder : HasOrderConflict ? MasterListRecovery.Notice : "未保存の並び順を復元しました。内容を確認してください。";
         }
         else if (HasEditor)
         {

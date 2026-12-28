@@ -25,6 +25,8 @@ public sealed partial class MonetailApiClient
     private Task<Guid?> WriteReceiptAsync(Guid ledgerId, ReceiptWriteRequest request, ReceiptWriteOperation operation, CancellationToken token)
     {
         request.CheckTarget(ledgerId, operation);
+        if (request.Body is { } body)
+            CheckRequestSize(body, static () => new ReceiptRequestException(HttpStatusCode.RequestEntityTooLarge, null, null));
         return Session.ExecuteAuthenticatedAsync((access, cancellation) => SendReceiptWriteAsync(access, request, cancellation), token);
     }
 
@@ -37,7 +39,7 @@ public sealed partial class MonetailApiClient
         {
             Guid? createdId = null;
             await SendResponseAsync(method, path, access, token, ReadEmptyBusinessResponseAsync,
-                request.Content(), idempotencyKey: request.RequestId,
+                request.Body, idempotencyKey: request.RequestId,
                 successStatus: request.Operation == ReceiptWriteOperation.Create ? HttpStatusCode.Created : HttpStatusCode.NoContent,
                 readFailure: (response, ct) => ReadReceiptWriteFailureAsync(response, method, request, ct),
                 connectionFailure: error => new ReceiptWriteUncertainException(error is OperationCanceledException ? ReceiptWriteFailureKind.Timeout : ReceiptWriteFailureKind.Connection),
@@ -57,6 +59,8 @@ public sealed partial class MonetailApiClient
             acceptsForbidden: true, acceptsRevisionConflict: method == HttpMethod.Put || method == HttpMethod.Delete,
             acceptsMasterField: method == HttpMethod.Put ? request.HasMasterField : null) is { } problem)
             return new ReceiptRequestException(response.StatusCode, problem.Code, problem.Field);
+        if (method != HttpMethod.Delete && IsRequestBoundary(response.StatusCode))
+            return new ReceiptRequestException(response.StatusCode, null, null);
         if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
             return ReadReceiptFailure(response.StatusCode, bytes);
         throw new ApiConnectionException();

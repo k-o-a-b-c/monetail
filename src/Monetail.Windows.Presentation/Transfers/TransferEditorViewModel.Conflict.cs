@@ -50,6 +50,7 @@ public sealed partial class TransferEditorViewModel
                 UpdateMasters(currentPeople, currentMethods);
                 return TransferConflictReloadResult.Unchanged;
             }
+            capacity.Reset();
             Editor.ReloadAfterConflict(saved);
             UpdateMasters(currentPeople, currentMethods);
             NoticeOpen = Editor.IsReadOnly;

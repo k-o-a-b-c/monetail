@@ -36,7 +36,8 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     private Guid[] originalOrder = [];
     public bool IncludesPeriod { get; private set; }
 
-    private bool editorDenied, orderDenied;
+    private bool editorDenied, orderDenied, orderTooLarge;
+    private readonly WriteCapacity capacity = new();
     [ObservableProperty]
     public partial bool IncludeInactive { get; set; }
 
@@ -64,12 +65,15 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     public partial ManagementEditorOperation Operation { get; private set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSave), nameof(CanSubmit))]
     public partial string Name { get; set; } = "";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSave), nameof(CanSubmit))]
     public partial string FromText { get; set; } = "";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSave), nameof(CanSubmit))]
     public partial string ToText { get; set; } = "";
 
     [ObservableProperty]
@@ -123,7 +127,10 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     public bool CanRetryEditorRead => recovery.CheckingTarget && !editorDenied && HasEditor &&
         (Context.CanRetryPermissionCheck || Context.CanOperate && CanWriteTarget);
     public bool CanSubmit => CanSave || CanRetryEditorRead || Context.CanRetryPermissionCheck;
-    public bool CanSave => Context.CanOperate && HasEditor && !editorDenied && !HasRowConflict && !recovery.CheckingTarget && (creationUncertain ? CanReplayCreation : CanWriteEditor);
+    public bool CanSave => Context.CanOperate && HasEditor &&
+        (!capacity.HasRejection || !creationUncertain && capacity.AllowsMaster(() =>
+            Measure(EditorInput(WriteCapacity.Date(FromText), WriteCapacity.Date(ToText))))) &&
+        !editorDenied && !HasRowConflict && !recovery.CheckingTarget && (creationUncertain ? CanReplayCreation : CanWriteEditor);
 
     private bool CanWriteEditor => Editing is { } row
         ? IsDeleting ? CanDelete(row) : CanEdit(row) && (!IncludesPeriod || IsAdmin)
@@ -135,7 +142,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     private bool CanEditSelected() => Context.CanOperate && !HasEditor && !IsOrdering && Selected is { } row && !recovery.BlocksRow(row.Person.PersonId) && CanEdit(row.Person);
     private bool CanDeleteSelected() => Context.CanOperate && !HasEditor && !IsOrdering && Selected is { } row && !recovery.BlocksRow(row.Person.PersonId) && CanDelete(row.Person);
     private bool CanOrder() => CanAdd() && Info is not null && !recovery.BlocksOrder();
-    private bool CanSaveOrder() => Context.CanOperate && IsOrdering && !orderDenied && !HasOrderConflict && IsAdmin;
+    private bool CanSaveOrder() => Context.CanOperate && IsOrdering && !orderDenied && !orderTooLarge && !HasOrderConflict && IsAdmin;
     private bool CanMoveUp() => CanSaveOrder() && SelectedOrder is not null && OrderRows.IndexOf(SelectedOrder) > 0;
     private bool CanMoveDown() => CanSaveOrder() && SelectedOrder is not null && OrderRows.IndexOf(SelectedOrder) < OrderRows.Count - 1;
     partial void OnIncludeInactiveChanged(bool value)
@@ -287,6 +294,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
         Creation = null;
         creationUncertain = false;
         editorDenied = false;
+        capacity.Reset();
         IncludesPeriod = !deletion && IsAdmin;
         Operation = deletion ? ManagementEditorOperation.Delete : person is null ? ManagementEditorOperation.Create : ManagementEditorOperation.Edit;
         Name = person?.Name ?? "";
@@ -296,6 +304,11 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
         ClearErrors();
         NotifyState();
     }
+
+    private PersonInput EditorInput(DateOnly? from, DateOnly? to) =>
+        new(Name, IncludesPeriod ? from : Editing?.ValidFrom, IncludesPeriod ? to : Editing?.ValidTo);
+
+    private int Measure(PersonInput input) => BusinessWriteSize.Person(input, Editing, IncludesPeriod);
 
     public async Task<bool> SaveEditorAsync(DateOnly? from, DateOnly? to)
     {
@@ -307,7 +320,12 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
         {
             try
             {
-                input = new(Name, IncludesPeriod ? from : Editing?.ValidFrom, IncludesPeriod ? to : Editing?.ValidTo);
+                input = EditorInput(from, to);
+                if (capacity.HasRejection && !capacity.Allows(Measure(input)))
+                {
+                    ShowError(null, WriteCapacity.Reduce);
+                    return false;
+                }
             }
             catch (PersonInputException error)
             {
@@ -338,6 +356,8 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
             catch (PeopleRequestException error)
             {
                 if (!current()) return;
+                if (error.StatusCode == HttpStatusCode.RequestEntityTooLarge && !IsDeleting)
+                    capacity.Reject(Measure(input ?? Creation!.Input));
                 if (!creationUncertain)
                     Creation = null;
                 if (Context.Permissions is null)
@@ -451,6 +471,8 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
                 editorDenied = true;
             ShowError(error.Field, error.StatusCode switch
             {
+                HttpStatusCode.RequestEntityTooLarge => creationUncertain ? WriteCapacity.Unknown + " 送信データ量が上限を超えているため再試行できません。" : WriteCapacity.Reduce,
+                HttpStatusCode.UnsupportedMediaType => creationUncertain ? WriteCapacity.Unknown + " " + WriteCapacity.Format : WriteCapacity.Format,
                 HttpStatusCode.Forbidden => IsDeleting ? "この人物を削除する権限がありません。" : "この操作を行う権限がありません。入力内容は保存されていません。",
                 HttpStatusCode.NotFound => IsDeleting ? "この人物は削除されているか、この家計簿に参加していません。" : "この人物を編集できないか、この家計簿に参加していません。入力内容は保存されていません。",
                 HttpStatusCode.ServiceUnavailable => creationUncertain
@@ -514,6 +536,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
         creationUncertain = false;
         Operation = ManagementEditorOperation.None;
         editorDenied = false;
+        capacity.Reset();
         ClearErrors();
         NotifyState();
     }
@@ -543,7 +566,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     {
         recovery.ChangeTarget();
         OrderRevision = revision;
-        orderDenied = false;
+        orderDenied = orderTooLarge = false;
         OrderNotice = null;
         Restored = false;
         OrderRows.Clear();
@@ -611,9 +634,12 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
                 {
                     ApplyFailure(error);
                     orderDenied |= error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound;
+                    orderTooLarge |= error.StatusCode == HttpStatusCode.RequestEntityTooLarge;
                     OrderNoticeInformational = false;
                     OrderNotice = error.StatusCode switch
                     {
+                        HttpStatusCode.RequestEntityTooLarge => WriteCapacity.FixedOrder,
+                        HttpStatusCode.UnsupportedMediaType => WriteCapacity.Format,
                         HttpStatusCode.Forbidden => "並び順を変更する権限がありません。変更内容は保存されていません。",
                         HttpStatusCode.NotFound => "この家計簿を操作できません。変更内容は保存されていません。",
                         HttpStatusCode.ServiceUnavailable => ManagementContext.StoreUnavailable,
@@ -647,7 +673,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
         OrderRows.Clear();
         SelectedOrder = null;
         OrderNotice = null;
-        orderDenied = false;
+        orderDenied = orderTooLarge = false;
         NotifyState();
         OnPropertyChanged(nameof(IsOrdering));
     }
@@ -688,7 +714,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
             }
             ReevaluatePermissions();
             OrderNoticeInformational = false;
-            OrderNotice = orderDenied ? "現在の権限では並び順を保存できません。未保存の並び順は残しています。" : HasOrderConflict ? MasterListRecovery.Notice : null;
+            OrderNotice = orderDenied ? "現在の権限では並び順を保存できません。未保存の並び順は残しています。" : orderTooLarge ? WriteCapacity.FixedOrder : HasOrderConflict ? MasterListRecovery.Notice : null;
         }
         else if (HasEditor)
         {

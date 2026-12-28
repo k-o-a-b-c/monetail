@@ -33,6 +33,7 @@ public sealed partial class TransferEditorViewModel(
     {
         get;
     } = editor;
+    private readonly WriteCapacity capacity = new();
     private PeopleInfo? people;
     private PaymentMethodsInfo? methods;
     public event Func<TransferEditorAction, Task>? ActionRequested;
@@ -75,7 +76,7 @@ public sealed partial class TransferEditorViewModel(
         Editor.ReadOnlyReason == TransferReadOnlyReason.Conflict;
     public bool HasUnknownWrite => PendingRequest is not null && IsUnknown;
     public bool CanRetryPendingWrite => !Availability.RecoveryBlocked && !IsStopped && Availability.HasAccount &&
-        PendingRequest is not null && (IsUnknown ? CanReplayUnknown && Editor.ReadOnlyReason != TransferReadOnlyReason.NotFound : !Editor.IsReadOnly && RetryAfterLogin);
+        PendingRequest is { } request && (!capacity.HasRejection || capacity.Allows(request.BodyByteCount)) && (IsUnknown ? CanReplayUnknown && Editor.ReadOnlyReason != TransferReadOnlyReason.NotFound : !Editor.IsReadOnly && RetryAfterLogin);
     private bool CanReplayUnknown => Permissions?.CurrentRole is LedgerRole.Admin or LedgerRole.Editor;
     private PeoplePermissions? Permissions => Context is { } context ? context.Api.LedgerPermissions(context.LedgerId) : null;
     public bool ShowSave => !(Editor.IsReadOnly || IsStopped) || IsUnknown;
@@ -87,24 +88,21 @@ public sealed partial class TransferEditorViewModel(
     public bool CanRetryWrite => ShowRetryWrite && !IsSending && !Availability.DialogOpen;
     public bool CanRetryMasters => ShowRetryMasters && !Availability.MastersLoading && !Availability.DialogOpen && !IsSending && !IsReloadingConflict;
     public bool CanLoadLatest => ShowLoadLatest && !IsSending && !IsReloadingConflict && !Availability.DialogOpen;
-    public bool CanSave
+    public bool CanSave => CanPrepare(false);
+    public bool CanReuse => Editor.IsExisting && CanPrepare(true);
+    private bool CanPrepare(bool reuse)
     {
-        get
+        if (IsFrozen) return false;
+        try
         {
-            if (IsFrozen)
-                return false;
-            try
-            {
-                PrepareSave(false);
-                return true;
-            }
-            catch (TransferInputException)
-            {
-                return false;
-            }
+            PrepareSave(reuse);
+            return true;
+        }
+        catch (TransferInputException)
+        {
+            return false;
         }
     }
-    public bool CanReuse => Editor.IsExisting && CanSave;
     [ObservableProperty] private string fromName = "";
     [ObservableProperty] private string toName = "";
     [ObservableProperty] private string suggestionError = "";
@@ -200,6 +198,7 @@ public sealed partial class TransferEditorViewModel(
     }
     public void DiscardWrite()
     {
+        capacity.Reset();
         PendingRequest = null;
         PendingSnapshot = null;
         IsSending = IsUnknown = IsStopped = RetryAfterLogin = IsPreparingSave = false;
@@ -255,6 +254,8 @@ public sealed partial class TransferEditorViewModel(
             throw new TransferInputException("master", "マスタ情報を取得してください。");
         var prepared = Editor.PrepareSave(reuse ? TransferSaveKind.ReuseRegistration : Editor.IsExisting ? TransferSaveKind.Update : TransferSaveKind.Register);
         TransferEditorRules.Validate(prepared.Snapshot, people, methods, Permissions);
+        if (capacity.HasRejection && !capacity.Allows(TransferWriteRequest.MeasureBody(prepared.Revision, prepared.Snapshot)))
+            throw new TransferInputException("memo", WriteCapacity.Reduce);
         return prepared;
     }
     public void ShowNotice(string message, TransferNoticeLevel level = TransferNoticeLevel.Error)

@@ -35,10 +35,20 @@ public sealed partial class MonetailApiClient : IDisposable
         Masters.Changed -= NotifyMastersChanged;
     }
 
+    private static byte[] CheckRequestSize(byte[] bytes, Func<Exception> tooLarge)
+    {
+        if (bytes.Length > BusinessWriteSize.MaximumBytes)
+            throw tooLarge();
+        return bytes;
+    }
+
+    private static bool IsRequestBoundary(HttpStatusCode status) =>
+        status is HttpStatusCode.RequestEntityTooLarge or HttpStatusCode.UnsupportedMediaType;
+
     private enum MasterResource { People, Categories, PaymentMethods, Members }
 
     private Task<byte[]> SendAsync(HttpMethod method, string path, string bearer,
-        CancellationToken cancellationToken, HttpContent? body = null,
+        CancellationToken cancellationToken, byte[]? body = null,
         Func<HttpStatusCode, string?, string?, Exception>? requestFailure = null, Guid? idempotencyKey = null,
         MasterResource? master = null,
         bool acceptsNotFound = true, bool acceptsForbidden = false,
@@ -59,7 +69,7 @@ public sealed partial class MonetailApiClient : IDisposable
     // 成功・エラーの受信境界を共用する。秘密を扱う招待だけは非圧縮に限る。
     private async Task<T> SendResponseAsync<T>(HttpMethod method, string path, string bearer,
         CancellationToken cancellationToken,
-        Func<HttpContent, CancellationToken, Task<T>> readSuccess, HttpContent? body = null,
+        Func<HttpContent, CancellationToken, Task<T>> readSuccess, byte[]? body = null,
         Func<HttpStatusCode, byte[], Exception>? recordBoundaryFailure = null,
         HttpStatusCode? successStatus = null, Func<HttpResponseMessage, CancellationToken, Task<Exception>>? readFailure = null,
         Func<Exception, Exception>? connectionFailure = null, Action<HttpResponseMessage>? validateSuccess = null, Guid? idempotencyKey = null, Func<HttpStatusCode, string?, string?, Exception>? requestFailure = null,
@@ -75,7 +85,11 @@ public sealed partial class MonetailApiClient : IDisposable
             if (acceptsZstd)
                 request.Headers.AcceptEncoding.ParseAdd("zstd, identity");
             if (idempotencyKey is Guid key) request.Headers.Add("Idempotency-Key", $"\"{key:D}\"");
-            if (body is not null) request.Content = body;
+            if (body is not null)
+            {
+                request.Content = new ByteArrayContent(body);
+                request.Content.Headers.ContentType = new("application/json") { CharSet = "utf-8" };
+            }
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             if (response.StatusCode == HttpStatusCode.Unauthorized) throw new AuthenticationRejectedException();
             // 方向転換先へ認証情報を持ち出さない。生成用HttpClientでは自動転送も無効にする。
@@ -96,6 +110,8 @@ public sealed partial class MonetailApiClient : IDisposable
                     throw new ApiConnectionException();
                 throw requestFailure?.Invoke(response.StatusCode, problem.Code, problem.Field) ?? new LedgerRequestException(response.StatusCode);
             }
+            if (body is not null && IsRequestBoundary(response.StatusCode))
+                throw requestFailure?.Invoke(response.StatusCode, null, null) ?? new LedgerRequestException(response.StatusCode);
             if (response.StatusCode is not (HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests))
                 throw new ApiConnectionException();
             if (recordBoundaryFailure is not null)
@@ -279,7 +295,7 @@ public sealed partial class MonetailApiClient : IDisposable
             throw new ApiConnectionException();
         var notFoundProblem = status == HttpStatusCode.NotFound;
         var boundary = status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests ||
-            strictLedger && status is HttpStatusCode.RequestEntityTooLarge or HttpStatusCode.UnsupportedMediaType;
+            IsRequestBoundary(status);
         if (!boundary && status is not (HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity or HttpStatusCode.Conflict or HttpStatusCode.ServiceUnavailable))
             return null;
         var media = headers.ContentType?.MediaType;
@@ -366,7 +382,7 @@ public sealed partial class MonetailApiClient : IDisposable
             if (boundary && !notFoundProblem && !forbiddenProblem)
             {
                 // 家計簿操作のHTTP境界拒否と別種の業務Problemを混同しない。
-                if (strictLedger && (isProblemMedia || root.TryGetProperty("type", out _) || root.TryGetProperty("status", out _) ||
+                if ((strictLedger || IsRequestBoundary(status)) && (isProblemMedia || root.TryGetProperty("type", out _) || root.TryGetProperty("status", out _) ||
                     root.TryGetProperty("code", out _) || root.TryGetProperty("latest", out _) || root.TryGetProperty("errors", out _)))
                     throw new ApiConnectionException();
                 // JSONと明示された境界応答では、未知項目のキーと文字列も検証する。

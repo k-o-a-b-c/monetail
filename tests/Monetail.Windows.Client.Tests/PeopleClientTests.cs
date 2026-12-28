@@ -183,17 +183,24 @@ public sealed class PeopleClientTests
     [Fact]
     public async Task UnauthorizedRefreshUsesSameCreationRequestAndRotatedToken()
     {
-        var bodies = new List<string>();
+        var sent = new List<(HttpContent Content, byte[] Bytes, string Key)>();
+        var draft = new PersonCreationDraft(new(" 本\r\n人😀 ", null, null));
         using var fixture = new Fixture(request =>
         {
             if (request.RequestUri!.AbsolutePath == "/connect/token")
                 return Json(new { access_token = "updated", refresh_token = "rotated", token_type = "Bearer", expires_in = 900 });
-            bodies.Add(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+            var content = request.Content!;
+            sent.Add((content, content.ReadAsByteArrayAsync().GetAwaiter().GetResult(), request.Headers.GetValues("Idempotency-Key").Single()));
             return request.Headers.Authorization!.Parameter == "old" ? new(HttpStatusCode.Unauthorized) : Json(People);
         });
-        await fixture.Api.CreatePersonAsync(LedgerId, new(new("本人", null, null)));
-        Assert.Equal(2, bodies.Count);
-        Assert.Equal(bodies[0], bodies[1]);
+        await fixture.Api.CreatePersonAsync(LedgerId, draft);
+        Assert.Equal(2, sent.Count);
+        Assert.NotSame(sent[0].Content, sent[1].Content);
+        Assert.Equal(sent[0].Bytes, sent[1].Bytes);
+        Assert.Equal($"\"{draft.RequestId:D}\"", sent[0].Key);
+        Assert.Equal(sent[0].Key, sent[1].Key);
+        using var json = JsonDocument.Parse(sent[0].Bytes);
+        Assert.Equal("本人😀", json.RootElement.GetProperty("name").GetString());
         Assert.Equal("rotated", fixture.Store.Current!.RefreshToken);
         Assert.Equal(3, fixture.Paths.Count);
     }

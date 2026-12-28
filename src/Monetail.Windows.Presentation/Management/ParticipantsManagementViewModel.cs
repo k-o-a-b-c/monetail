@@ -37,6 +37,9 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     public bool CanUseMembers => CanViewMembers && !ShowMembersRetry && Context.CanOperate;
 
     private bool editorDenied;
+    private readonly WriteCapacity memberCapacity = new();
+    // 通常発行の本文は空オブジェクト、再発行は固定長の対象ID一つ。
+    private bool? rejectedInvitationWithTarget;
     private enum EditorRefresh { None, Assignment, MissingPerson, MissingParticipant }
     private EditorRefresh editorRefresh;
     private enum InvitationReplay { None, Unknown, NotFound, ReplacementNotFound }
@@ -52,6 +55,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     public partial bool IsExcluding { get; private set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSave), nameof(CanSubmit))]
     public partial string Role { get; set; } = nameof(LedgerRole.Viewer);
 
     [ObservableProperty]
@@ -88,7 +92,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     public partial LedgerInvitationRow? SelectedInvitation { get; set; }
 
     public LedgerInvitationInfo? SelectedInvitationInfo => SelectedInvitation?.Invitation;
-    public bool CanReissueSelected => !HasInvitationDraft && CanCancel(SelectedInvitation?.Invitation);
+    public bool CanReissueSelected => !HasInvitationDraft && CanSendInvitation(replacement: true) && CanCancel(SelectedInvitation?.Invitation);
     public event Func<string, Func<bool>, Task>? IssuedUrlRequested;
     public event Func<Task>? EditorRequested;
     public ParticipantsManagementViewModel(ManagementContext context)
@@ -107,14 +111,17 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     public bool CanRetryEditorRead => editorRefresh != EditorRefresh.None && HasEditor && !editorDenied && CanManage && Context.CanOperate;
     public bool CanSubmitCancellation => CanCancelInvitation || Context.CanRetryPermissionCheck;
     public bool CanSave => Context.CanOperate && CanManage && !editorDenied && !IsConflicted && editorRefresh == EditorRefresh.None && HasEditor &&
-        (IsExcluding || SelectedPerson is { IsSelectable: true });
+        (IsExcluding || SelectedPerson is { IsSelectable: true } && (!memberCapacity.HasRejection ||
+            Editing is { } edit && Enum.TryParse<LedgerRole>(Role, out var role) &&
+            memberCapacity.Allows(BusinessWriteSize.Member(edit, role, SelectedPerson.PersonId, Context.AccountId))));
     public bool CanCancelInvitation => Context.CanOperate && CanManage && !InvitationsRefreshFailed && Cancelling is not null;
     public bool CanRestoreAuthentication => memberAuthentication || HasEditor && !IsExcluding || IsInvitations && (InvitationDraft is not null || invitationRefreshNotice is not null);
     public bool HasInvitationDraft => InvitationDraft is not null;
     private bool InvitationResultUnknown => invitationReplay is InvitationReplay.Unknown or InvitationReplay.NotFound;
     public bool RequiresInvitationLeaveConfirmation => IsInvitations && InvitationResultUnknown;
     public bool InvitationReplayNotFound => IsInvitations && invitationReplay is (InvitationReplay.NotFound or InvitationReplay.ReplacementNotFound);
-    public bool ShowInvitationDraftNotice => HasInvitationDraft && !InvitationReplayNotFound;
+    public bool ShowInvitationDraftNotice => InvitationDraft is { } draft && !InvitationReplayNotFound &&
+        CanSendInvitation(draft.ReplaceInvitationId.HasValue);
     public bool InvitationsRefreshFailed { get; private set; }
     public bool ShowInvitationsRetry => InvitationsRefreshFailed || InvitationReplayNotFound;
     private bool CanRetryInvitations => ShowInvitationsRetry && (CanOperate() || Context.CanRetryPermissionCheck);
@@ -286,6 +293,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     private void InitializeEditor(MemberInfo edit, bool excluding, bool needsReload = false)
     {
         // 同じ一覧行を閉じて開き直した場合も、旧ダイアログへの遅着を識別する。
+        memberCapacity.Reset();
         Editing = edit with { };
         IsConflicted = needsReload;
         IsExcluding = excluding;
@@ -327,6 +335,8 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         var token = Context.Token;
         if (api.AdminAccessVersion(Context.LedgerId) is not long version)
             return false;
+        var role = IsExcluding || IsSelf ? edit.Role : Enum.Parse<LedgerRole>(Role);
+        var personIdToSave = SelectedPerson?.PersonId;
         var saved = false;
         EditorError = PersonError = null;
         await Context.RunAsync(async () =>
@@ -335,8 +345,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
             {
                 var result = IsExcluding
                     ? await api.ExcludeMemberAsync(Context.LedgerId, edit, Context.AccountId, token, OnNotFound)
-                    : await api.UpdateMemberAsync(Context.LedgerId, edit, IsSelf ? edit.Role : Enum.Parse<LedgerRole>(Role),
-                        SelectedPerson?.PersonId, Context.AccountId, token, OnNotFound);
+                    : await api.UpdateMemberAsync(Context.LedgerId, edit, role, personIdToSave, Context.AccountId, token, OnNotFound);
                 saved = IsCurrentEditor(api, token, edit);
                 if (!saved)
                     return;
@@ -398,6 +407,8 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
                     else
                     {
                         editorDenied |= error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound;
+                        if (!IsExcluding && error.StatusCode == HttpStatusCode.RequestEntityTooLarge)
+                            memberCapacity.Reject(BusinessWriteSize.Member(edit, role, personIdToSave, Context.AccountId));
                         EditorError = Message(error);
                     }
                 }
@@ -562,6 +573,8 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
 
     private static string Message(ParticipantRequestException error) => error.StatusCode switch
     {
+        HttpStatusCode.RequestEntityTooLarge => WriteCapacity.Reduce,
+        HttpStatusCode.UnsupportedMediaType => WriteCapacity.Format,
         HttpStatusCode.Forbidden => "この操作を行う権限がありません。入力内容は保存されていません。",
         HttpStatusCode.NotFound => "対象が存在しないか、この家計簿に参加していません。入力内容は保存されていません。",
         HttpStatusCode.ServiceUnavailable => ManagementContext.StoreUnavailable,
@@ -593,6 +606,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     private void LeaveInvitations()
     {
         invitationVisit++;
+        rejectedInvitationWithTarget = null;
         SelectedInvitation = null;
         invitations = null;
         InvitationRows.Clear();
@@ -725,7 +739,11 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         NotifyState();
     }
 
-    private bool CanIssue() => !ShowInvitationsRetry && CanOperate();
+    private bool CanSendInvitation(bool replacement) => rejectedInvitationWithTarget is null ||
+        rejectedInvitationWithTarget == true && !replacement;
+
+    private bool CanIssue() => !ShowInvitationsRetry && CanOperate() &&
+        CanSendInvitation(InvitationDraft?.ReplaceInvitationId.HasValue == true);
 
     [RelayCommand(CanExecute = nameof(CanIssue))]
     private Task IssueAsync() => SubmitInvitationAsync(null);
@@ -738,7 +756,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     {
         var api = Context.Api;
         var token = Context.Token;
-        if (!CanIssue() || api.AdminAccessVersion(Context.LedgerId) is not long version)
+        if (!CanIssue() || !CanSendInvitation((InvitationDraft?.ReplaceInvitationId ?? replacement).HasValue) || api.AdminAccessVersion(Context.LedgerId) is not long version)
             return;
         var draft = InvitationDraft ??= new(replacement);
         var replay = InvitationResultUnknown;
@@ -795,6 +813,15 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
                         InvitationNotice = ManagementContext.PermissionCheckFailure;
                     else
                         await EndInvitationReplayAsync(MissingInvitation, refresh: true, token);
+                    return;
+                }
+                if (error.StatusCode == HttpStatusCode.RequestEntityTooLarge)
+                {
+                    rejectedInvitationWithTarget = draft.ReplaceInvitationId.HasValue;
+                    if (!InvitationResultUnknown)
+                        ClearInvitationDraft();
+                    InvitationNotice = "送信データ量が上限を超えています。この招待要求は再送できません。" +
+                        (InvitationResultUnknown ? " " + WriteCapacity.Unknown : "");
                     return;
                 }
                 if (!InvitationResultUnknown)

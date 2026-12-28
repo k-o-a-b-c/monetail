@@ -2,7 +2,6 @@ using Monetail.Domain.Ledgers;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Net;
-using System.Net.Http.Json;
 using System.Text.Json;
 
 namespace Monetail.Windows.Client.Transport;
@@ -37,19 +36,21 @@ public sealed partial class MonetailApiClient
         }, null, token);
 
     public Task<MembersInfo> UpdateMemberAsync(Guid ledgerId, MemberInfo member, LedgerRole role,
-        Guid? personId, Guid currentAccountId, CancellationToken token = default, Action? onNotFound = null) =>
-        ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
+        Guid? personId, Guid currentAccountId, CancellationToken token = default, Action? onNotFound = null)
+    {
+        if (!Enum.IsDefined(role) || member.AccountId == currentAccountId && role != member.Role)
+            throw new ArgumentException("自分の役割は変更できません。");
+        var body = ParticipantBody(BusinessWriteSize.MemberBody(member, role, personId, currentAccountId));
+        return ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
-            var isSelf = member.AccountId == currentAccountId;
-            if (!Enum.IsDefined(role) || isSelf && role != member.Role) throw new ArgumentException("自分の役割は変更できません。");
-            // 本人の人物対応変更には役割を含めない。
             var bytes = await SendParticipantAsync(HttpMethod.Patch, $"{MemberPath(ledgerId)}/{member.AccountId:D}", access,
-                isSelf ? new { member.Revision, personId } : (object)new { member.Revision, role = role.ToString(), personId }, cancellation, members: true, assignsPerson: personId.HasValue);
+                body, cancellation, members: true, assignsPerson: personId.HasValue);
             var result = ReadMembers(bytes, currentAccountId);
             if (!result.Members.Any(row => row.AccountId == member.AccountId))
                 throw new ApiConnectionException();
             return result;
         }, null, token, write: true, confirmPermissions: true, onNotFound: onNotFound);
+    }
 
     public Task<MembersInfo> ExcludeMemberAsync(Guid ledgerId, MemberInfo member, Guid currentAccountId,
         CancellationToken token = default, Action? onNotFound = null)
@@ -76,10 +77,13 @@ public sealed partial class MonetailApiClient
     public Task<LedgerInvitationIssueResult> CreateInvitationAsync(Guid ledgerId, LedgerInvitationDraft draft, CancellationToken token = default) =>
         CreateInvitationAsync(ledgerId, draft, token, null);
 
-    public Task<LedgerInvitationIssueResult> CreateInvitationAsync(Guid ledgerId, LedgerInvitationDraft draft, CancellationToken token, Action? onNotFound, bool replay = false) =>
-        ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
+    public Task<LedgerInvitationIssueResult> CreateInvitationAsync(Guid ledgerId, LedgerInvitationDraft draft, CancellationToken token, Action? onNotFound, bool replay = false)
+    {
+        var body = ParticipantBody(draft.ReplaceInvitationId is Guid id
+            ? BusinessWriteSize.Serialize(new { replaceInvitationId = id })
+            : BusinessWriteSize.Serialize(new { }));
+        return ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
-            using var body = draft.ReplaceInvitationId is Guid id ? JsonContent.Create(new { replaceInvitationId = id }) : JsonContent.Create(new { });
             var created = false;
             var bytes = await SendResponseAsync(HttpMethod.Post, InvitationPath(ledgerId), access, cancellation, ReadBusinessResponseAsync, body,
                 validateSuccess: response =>
@@ -100,6 +104,7 @@ public sealed partial class MonetailApiClient
                 throw new ApiConnectionException();
             return new LedgerInvitationIssueResult(rows, issued, created ? ReadIssuedUrl(url) : null);
         }, null, token, write: true, onNotFound: onNotFound);
+    }
 
     public Task<LedgerInvitationsInfo> CancelLedgerInvitationAsync(Guid ledgerId, Guid id, CancellationToken token = default,
         Action? onNotFound = null) =>
@@ -112,12 +117,14 @@ public sealed partial class MonetailApiClient
             return new LedgerInvitationsInfo(rows);
         }, null, token, write: true, onNotFound: onNotFound);
 
+    private static byte[] ParticipantBody(byte[] bytes) =>
+        CheckRequestSize(bytes, static () => new ParticipantRequestException(HttpStatusCode.RequestEntityTooLarge, null, null));
+
     private static string MemberPath(Guid ledgerId) => $"ledgers/{ledgerId:D}/members";
     private static string InvitationPath(Guid ledgerId) => $"ledgers/{ledgerId:D}/invitations";
-    private async Task<byte[]> SendParticipantAsync(HttpMethod method, string path, string access, object? input,
+    private async Task<byte[]> SendParticipantAsync(HttpMethod method, string path, string access, byte[]? body,
         CancellationToken token, bool members = false, bool assignsPerson = false)
     {
-        using var body = input is null ? null : JsonContent.Create(input);
         return await SendResponseAsync(method, path, access, token, ReadBusinessResponseAsync, body,
             successStatus: HttpStatusCode.OK, validateSuccess: response => RequireJsonContent(response.Content),
             requestFailure: (status, code, field) => code == "person_already_assigned" && !assignsPerson

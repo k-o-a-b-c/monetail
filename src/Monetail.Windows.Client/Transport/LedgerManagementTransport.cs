@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using Monetail.Domain.Ledgers;
 using Monetail.Windows.Authentication;
 using Monetail.Windows.Client.Ledgers;
@@ -13,9 +12,9 @@ public sealed partial class MonetailApiClient
         var normalized = LedgerCreationDraft.ValidateName(name);
         var revision = target.Revision;
         var ledgerId = target.LedgerId;
+        var body = LedgerBody(new { revision, name = normalized });
         return ExecuteMembershipListAsync(async (access, ct) =>
         {
-            using var body = JsonContent.Create(new { revision, name = normalized });
             var bytes = await SendResponseAsync(HttpMethod.Patch, $"ledgers/{ledgerId:D}", access, ct, ReadBusinessResponseAsync, body,
                 successStatus: HttpStatusCode.OK, validateSuccess: response => RequireJsonContent(response.Content),
                 readFailure: (response, cancel) => ReadLedgerFailureAsync(response, HttpMethod.Patch, cancel));

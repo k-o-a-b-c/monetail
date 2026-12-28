@@ -1,6 +1,5 @@
 using Monetail.Windows.Authentication;
 using System.Net;
-using System.Net.Http.Json;
 using System.Text.Json;
 using Monetail.Domain.Masters;
 using Monetail.Windows.Client.Ledgers;
@@ -35,22 +34,30 @@ public sealed partial class MonetailApiClient
         return ReadCategories(json.RootElement);
     }
 
-    public Task<CategoriesInfo> CreateCategoryAsync(Guid ledgerId, CategoryCreationDraft draft, CancellationToken token = default) =>
-        ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
+    public Task<CategoriesInfo> CreateCategoryAsync(Guid ledgerId, CategoryCreationDraft draft, CancellationToken token = default)
+    {
+        var body = CheckedCategoryBody(BusinessWriteSize.CategoryBody(draft.Input));
+        return ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             using var json = await SendCategoryAsync(HttpMethod.Post, CategoryPath(ledgerId), access,
-                new { draft.Input.Name, IncomeExpense = draft.Input.IncomeExpense.ToString(), draft.Input.TaxCategoryCode, draft.Input.ValidFrom, draft.Input.ValidTo }, cancellation, idempotencyKey: draft.RequestId);
+                body, cancellation, idempotencyKey: draft.RequestId);
             var state = ReadCategories(json.RootElement);
             if (state.Categories.Length == 0) throw new ApiConnectionException();
             return state;
         }, Masters.UpdateCategories, token, write: true);
-    public Task<CategoriesInfo> UpdateCategoryAsync(Guid ledgerId, CategoryInfo row, CategoryChanges changes, CancellationToken token = default, Action? onNotFound = null) =>
-        ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
+    }
+
+    public Task<CategoriesInfo> UpdateCategoryAsync(Guid ledgerId, CategoryInfo row, CategoryChanges changes, CancellationToken token = default, Action? onNotFound = null)
+    {
+        CheckCategoryRow(row);
+        var body = CheckedCategoryBody(BusinessWriteSize.Serialize(changes.Body(row)));
+        return ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
-            CheckCategoryRow(row);
-            using var json = await SendCategoryAsync(HttpMethod.Patch, $"{CategoryPath(ledgerId)}/{row.CategoryId:D}", access, changes.Body(row), cancellation);
+            using var json = await SendCategoryAsync(HttpMethod.Patch, $"{CategoryPath(ledgerId)}/{row.CategoryId:D}", access, body, cancellation);
             return ReadCategories(json.RootElement);
         }, Masters.UpdateCategories, token, write: true, onNotFound: onNotFound);
+    }
+
     public Task<CategoriesInfo> DeleteCategoryAsync(Guid ledgerId, CategoryInfo row, CancellationToken token = default, Action? onNotFound = null) =>
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
@@ -62,15 +69,19 @@ public sealed partial class MonetailApiClient
         CancellationToken token = default)
     {
         var ids = categoryIds.ToArray();
+        CategoryInput.CheckId(revision, "revision");
+        if (ids.Any(id => id == Guid.Empty) || ids.Distinct().Count() != ids.Length)
+            throw new CategoryInputException("categoryIds", "科目のIDを重複なく指定してください。");
+        var body = CheckedCategoryBody(BusinessWriteSize.Serialize(new { revision, categoryIds = ids }));
         return ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
-            CategoryInput.CheckId(revision, "revision");
-            if (ids.Any(id => id == Guid.Empty) || ids.Distinct().Count() != ids.Length)
-                throw new CategoryInputException("categoryIds", "科目のIDを重複なく指定してください。");
-            using var json = await SendCategoryAsync(HttpMethod.Put, $"{CategoryPath(ledgerId)}/order", access, new { revision, categoryIds = ids }, cancellation);
+            using var json = await SendCategoryAsync(HttpMethod.Put, $"{CategoryPath(ledgerId)}/order", access, body, cancellation);
             return ReadCategories(json.RootElement);
         }, Masters.UpdateCategories, token, write: true);
     }
+    private static byte[] CheckedCategoryBody(byte[] bytes) =>
+        CheckRequestSize(bytes, static () => new CategoryRequestException(HttpStatusCode.RequestEntityTooLarge, null, null));
+
     private static void CheckCategoryRow(CategoryInfo row)
     {
         CategoryInput.CheckId(row.CategoryId, "categoryId"); CategoryInput.CheckId(row.Revision, "revision");
@@ -80,10 +91,9 @@ public sealed partial class MonetailApiClient
         CategoryInput.CheckId(ledgerId, "ledgerId");
         return $"ledgers/{ledgerId:D}/categories";
     }
-    private async Task<JsonDocument> SendCategoryAsync(HttpMethod method, string path, string access, object? input,
+    private async Task<JsonDocument> SendCategoryAsync(HttpMethod method, string path, string access, byte[]? body,
         CancellationToken token, Guid? idempotencyKey = null)
     {
-        using var body = input is null ? null : JsonContent.Create(input);
         return ReadBusinessJson(await SendAsync(method, path, access, token, body,
             requestFailure: (status, code, field) => new CategoryRequestException(status, code, field), idempotencyKey: idempotencyKey, acceptsForbidden: method != HttpMethod.Get,
             master: MasterResource.Categories));

@@ -2,7 +2,6 @@ using Monetail.Domain.Ledgers;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Net;
-using System.Net.Http.Json;
 using System.Text.Json;
 
 namespace Monetail.Windows.Client.Transport;
@@ -86,15 +85,11 @@ public sealed partial class MonetailApiClient
     public Task<LedgerList> SaveLedgerOrderAsync(Guid revision, IReadOnlyList<Guid> ledgerIds, CancellationToken token = default)
     {
         var ids = ledgerIds.ToArray();
-        var payload = JsonSerializer.SerializeToUtf8Bytes(new { revision, ledgerIds = ids });
-        if (payload.Length > 65_536)
-            throw new LedgerRequestException(HttpStatusCode.RequestEntityTooLarge);
+        var payload = LedgerBody(new { revision, ledgerIds = ids });
 
         return ExecuteMembershipListAsync(async (access, ct) =>
         {
-            using var body = new ByteArrayContent(payload);
-            body.Headers.ContentType = new("application/json") { CharSet = "utf-8" };
-            var bytes = await SendResponseAsync(HttpMethod.Put, "ledgers/order", access, ct, ReadBusinessResponseAsync, body,
+            var bytes = await SendResponseAsync(HttpMethod.Put, "ledgers/order", access, ct, ReadBusinessResponseAsync, payload,
                 successStatus: HttpStatusCode.OK, validateSuccess: response => RequireJsonContent(response.Content),
                 readFailure: (response, cancellation) => ReadLedgerFailureAsync(response, HttpMethod.Put, cancellation));
             var result = ReadLedgerList(bytes);
@@ -127,12 +122,14 @@ public sealed partial class MonetailApiClient
         return ledger.ValueKind == JsonValueKind.Null ? null : ReadLedger(ledger);
     }
 
-    public Task<LedgerList> CreateLedgerAsync(LedgerCreationDraft draft, bool replay = false, CancellationToken token = default) =>
-        ExecuteMembershipListAsync(async (accessToken, cancellation) =>
+    public Task<LedgerList> CreateLedgerAsync(LedgerCreationDraft draft, bool replay = false, CancellationToken token = default)
+    {
+        var payload = LedgerBody(new { name = draft.Name });
+        return ExecuteMembershipListAsync(async (accessToken, cancellation) =>
         {
             Guid? createdId = null;
             var bytes = await SendAsync(HttpMethod.Post, "ledgers", accessToken, cancellation,
-                JsonContent.Create(new { name = draft.Name }),
+                payload,
                 validateSuccess: response =>
                 {
                     if (response.StatusCode == HttpStatusCode.Created)
@@ -145,6 +142,10 @@ public sealed partial class MonetailApiClient
                 throw new ApiConnectionException();
             return list;
         }, token);
+    }
+
+    private static byte[] LedgerBody(object input) =>
+        CheckRequestSize(BusinessWriteSize.Serialize(input), static () => new LedgerRequestException(HttpStatusCode.RequestEntityTooLarge));
 
     private Guid ReadCreatedLedgerId(HttpResponseMessage response)
     {

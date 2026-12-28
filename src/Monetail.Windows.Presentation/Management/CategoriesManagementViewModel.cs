@@ -25,7 +25,8 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     public Guid OrderRevision { get; private set; }
     private Guid[] originalOrder = [];
 
-    private bool editorDenied, orderDenied;
+    private bool editorDenied, orderDenied, orderTooLarge;
+    private readonly WriteCapacity capacity = new();
     [ObservableProperty]
     public partial bool IncludeInactive { get; set; }
 
@@ -53,19 +54,24 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     public partial ManagementEditorOperation Operation { get; private set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSave), nameof(CanSubmit))]
     public partial string Name { get; set; } = "";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSave), nameof(CanSubmit))]
     public partial string Income { get; set; } = "Expense";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSave), nameof(CanSubmit))]
     public partial string Tax { get; set; } = "Standard";
 
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSave), nameof(CanSubmit))]
     public partial string FromText { get; set; } = "";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSave), nameof(CanSubmit))]
     public partial string ToText { get; set; } = "";
 
     [ObservableProperty]
@@ -121,7 +127,10 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     public bool CanRetryEditorRead => recovery.CheckingTarget && !editorDenied && HasEditor &&
         (Context.CanRetryPermissionCheck || Context.CanOperate && CanWriteTarget);
     public bool CanSubmit => CanSave || CanRetryEditorRead || Context.CanRetryPermissionCheck;
-    public bool CanSave => Context.CanOperate && HasEditor && !editorDenied && !HasRowConflict && !recovery.CheckingTarget && (creationUncertain ? CanReplayCreation : IsDeleting ? Editing is not null && CanDelete(Editing) : Editing is null ? IsAdmin : CanEdit(Editing));
+    public bool CanSave => Context.CanOperate && HasEditor &&
+        (!capacity.HasRejection || !creationUncertain && capacity.AllowsMaster(() =>
+            Measure(EditorInput(WriteCapacity.Date(FromText), WriteCapacity.Date(ToText))))) &&
+        !editorDenied && !HasRowConflict && !recovery.CheckingTarget && (creationUncertain ? CanReplayCreation : IsDeleting ? Editing is not null && CanDelete(Editing) : Editing is null ? IsAdmin : CanEdit(Editing));
 
     private bool CanEdit(CategoryInfo row) => IsAdmin && !missing.Contains(row.CategoryId);
     private bool CanDelete(CategoryInfo row) => IsAdmin && CanEdit(row);
@@ -129,7 +138,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     private bool CanEditSelected() => Context.CanOperate && !HasEditor && !IsOrdering && Selected is { } row && !recovery.BlocksRow(row.Category.CategoryId) && CanEdit(row.Category);
     private bool CanDeleteSelected() => Context.CanOperate && !HasEditor && !IsOrdering && Selected is { } row && !recovery.BlocksRow(row.Category.CategoryId) && CanDelete(row.Category);
     private bool CanOrder() => CanAdd() && Info is not null && !recovery.BlocksOrder();
-    private bool CanSaveOrder() => Context.CanOperate && IsOrdering && !orderDenied && !HasOrderConflict && IsAdmin;
+    private bool CanSaveOrder() => Context.CanOperate && IsOrdering && !orderDenied && !orderTooLarge && !HasOrderConflict && IsAdmin;
     private bool CanMoveUp() => CanSaveOrder() && SelectedOrder is not null && OrderRows.IndexOf(SelectedOrder) > 0;
     private bool CanMoveDown() => CanSaveOrder() && SelectedOrder is not null && OrderRows.IndexOf(SelectedOrder) < OrderRows.Count - 1;
     partial void OnIncludeInactiveChanged(bool value)
@@ -280,6 +289,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
         Creation = null;
         creationUncertain = false;
         editorDenied = false;
+        capacity.Reset();
         Income = person?.IncomeExpense.ToString() ?? nameof(IncomeExpenseKind.Expense);
         Tax = person?.TaxCategoryCode ?? "Standard";
         Operation = deletion ? ManagementEditorOperation.Delete : person is null ? ManagementEditorOperation.Create : ManagementEditorOperation.Edit;
@@ -291,6 +301,20 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
         NotifyState();
     }
 
+    private CategoryInput EditorInput(DateOnly? from, DateOnly? to) =>
+        new(Name, Income switch
+        {
+            nameof(IncomeExpenseKind.Income) => IncomeExpenseKind.Income,
+            nameof(IncomeExpenseKind.Expense) => IncomeExpenseKind.Expense,
+            _ => (IncomeExpenseKind)(-1)
+        }, Tax, from, to);
+
+    private int Measure(CategoryInput input) => Editing is { } row
+        ? BusinessWriteSize.Category(Changes(input), row) : BusinessWriteSize.Category(input);
+
+    private static CategoryChanges Changes(CategoryInput input) =>
+        new(input.Name, input.IncomeExpense, input.TaxCategoryCode, new(input.ValidFrom), new(input.ValidTo));
+
     public async Task<bool> SaveEditorAsync(DateOnly? from, DateOnly? to)
     {
         if (!CanSave)
@@ -301,12 +325,12 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
         {
             try
             {
-                input = new(Name, Income switch
+                input = EditorInput(from, to);
+                if (capacity.HasRejection && !capacity.Allows(Measure(input)))
                 {
-                    nameof(IncomeExpenseKind.Income) => IncomeExpenseKind.Income,
-                    nameof(IncomeExpenseKind.Expense) => IncomeExpenseKind.Expense,
-                    _ => (IncomeExpenseKind)(-1)
-                }, Tax, from, to);
+                    ShowError(null, WriteCapacity.Reduce);
+                    return false;
+                }
             }
             catch (CategoryInputException error)
             {
@@ -327,7 +351,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
                 var result = IsDeleting
                     ? await Context.Api.DeleteCategoryAsync(Context.LedgerId, Editing!, Context.Token, OnNotFound)
                     : Editing is null ? await Context.Api.CreateCategoryAsync(Context.LedgerId, Creation!, Context.Token)
-                    : await Context.Api.UpdateCategoryAsync(Context.LedgerId, Editing, new(input!.Name, input.IncomeExpense, input.TaxCategoryCode, new(input.ValidFrom), new(input.ValidTo)), Context.Token, OnNotFound);
+                    : await Context.Api.UpdateCategoryAsync(Context.LedgerId, Editing, Changes(input!), Context.Token, OnNotFound);
                 if (!current()) return;
                 Selected = null;
                 Apply(result, fromRead: false);
@@ -337,6 +361,8 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
             catch (CategoryRequestException error)
             {
                 if (!current()) return;
+                if (error.StatusCode == HttpStatusCode.RequestEntityTooLarge && !IsDeleting)
+                    capacity.Reject(Measure(input ?? Creation!.Input));
                 if (!creationUncertain)
                     Creation = null;
                 if (Context.Permissions is null)
@@ -448,6 +474,8 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
                 editorDenied = true;
             ShowError(error.Field, error.StatusCode switch
             {
+                HttpStatusCode.RequestEntityTooLarge => creationUncertain ? WriteCapacity.Unknown + " 送信データ量が上限を超えているため再試行できません。" : WriteCapacity.Reduce,
+                HttpStatusCode.UnsupportedMediaType => creationUncertain ? WriteCapacity.Unknown + " " + WriteCapacity.Format : WriteCapacity.Format,
                 HttpStatusCode.Forbidden => "この操作を行う権限がありません。入力内容は保存されていません。",
                 HttpStatusCode.NotFound => "対象は削除されているか、この家計簿を操作できません。",
                 HttpStatusCode.ServiceUnavailable => creationUncertain
@@ -511,6 +539,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
         creationUncertain = false;
         Operation = ManagementEditorOperation.None;
         editorDenied = false;
+        capacity.Reset();
         ClearErrors();
         NotifyState();
     }
@@ -540,7 +569,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     {
         recovery.ChangeTarget();
         OrderRevision = revision;
-        orderDenied = false;
+        orderDenied = orderTooLarge = false;
         OrderNotice = null;
         Restored = false;
         OrderRows.Clear();
@@ -608,9 +637,12 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
                 {
                     ApplyFailure(error);
                     orderDenied |= error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound;
+                    orderTooLarge |= error.StatusCode == HttpStatusCode.RequestEntityTooLarge;
                     OrderNoticeInformational = false;
                     OrderNotice = error.StatusCode switch
                     {
+                        HttpStatusCode.RequestEntityTooLarge => WriteCapacity.FixedOrder,
+                        HttpStatusCode.UnsupportedMediaType => WriteCapacity.Format,
                         HttpStatusCode.Forbidden => "並び順を変更する権限がありません。変更内容は保存されていません。",
                         HttpStatusCode.NotFound => "この家計簿を操作できません。変更内容は保存されていません。",
                         HttpStatusCode.ServiceUnavailable => ManagementContext.StoreUnavailable,
@@ -644,7 +676,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
         OrderRows.Clear();
         SelectedOrder = null;
         OrderNotice = null;
-        orderDenied = false;
+        orderDenied = orderTooLarge = false;
         NotifyState();
         OnPropertyChanged(nameof(IsOrdering));
     }
@@ -686,7 +718,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
             ReevaluatePermissions();
             OrderNoticeInformational = true;
             OrderNotice = orderDenied ? "現在の権限では保存できません。未保存の並び順は残しています。"
-                : HasOrderConflict ? MasterListRecovery.Notice : "未保存の並び順を復元しました。内容を確認してください。";
+                : orderTooLarge ? WriteCapacity.FixedOrder : HasOrderConflict ? MasterListRecovery.Notice : "未保存の並び順を復元しました。内容を確認してください。";
         }
         else if (HasEditor)
         {
