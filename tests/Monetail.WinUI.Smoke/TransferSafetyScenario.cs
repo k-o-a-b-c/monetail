@@ -42,13 +42,16 @@ public partial class App
             await InvokeAsync(() => Find<Button>(root, "TransferBack"));
             await ConfirmTransfer(root, ContentDialogResult.None);
             Check(ReferenceEquals(pending, TransferView.ViewModel?.PendingRequest), "結果未確認の離脱取消は元のrequestId付き要求を保持");
-            fixture.FailLedgerSwitch = true;
             var menu = await OpenManagementLedgerMenuAsync(root);
+            fixture.RemoveSecondMembership();
+            var beforeOpen = fixture.Requests.Count;
             await ChooseManagementLedgerMenuItemAsync(menu, "もう一つの家計簿");
             await ConfirmTransfer(root, ContentDialogResult.Primary);
             await Wait(() => Find<InfoBar>(root, "ErrorNotice").IsOpen && Equals(TransferRuntime("busy"), false));
-            Check(ReferenceEquals(pending, TransferView.ViewModel?.PendingRequest) && server.Writes.Count == 1,
-                "結果不明のまま切替を承認しても、切替先の失敗では同じ要求を保持し自動再送しない");
+            var requests = fixture.Requests.Skip(beforeOpen).ToArray();
+            Check(ReferenceEquals(pending, TransferView.ViewModel?.PendingRequest) && server.Writes.Count == 1 &&
+                requests.Length == 2 && requests[0].EndsWith("/open") && requests[1] == "/ledgers",
+                "結果不明のまま切替が404でも、所属一覧の再取得後は同じ要求を保持し自動再送しない");
             await InvokeAsync(() => Find<Button>(root, "TransferWriteRetry"));
             await Wait(() => TransferEditing is null);
             Check(server.Rows.Count == 1 && server.Writes.Count == 2 && server.Writes[0].Body == server.Writes[1].Body, "結果不明の明示再試行は同じJSONで二重登録せず成功行へ戻る");
@@ -165,7 +168,7 @@ public partial class App
     {
         foreach (var (save, fail) in new[] { (true, true), (true, false), (false, false) })
         {
-            using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true, ChoiceCount = 2, FailLedgerSwitch = fail };
+            using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true, ChoiceCount = 2 };
             var masters = new PaymentServer();
             var server = new TransferInputServer(masters);
             var saved = server.Add();
@@ -180,6 +183,9 @@ public partial class App
             if (!save)
                 fixture.LedgerSwitchGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
             var menu = await OpenManagementLedgerMenuAsync(root);
+            var reads = fixture.Requests.Count(path => path == "/ledgers");
+            if (fail)
+                fixture.RemoveSecondMembership();
             await ChooseManagementLedgerMenuItemAsync(menu, "もう一つの家計簿");
             await WaitTransferDialog(root, "未保存の内容があります");
             if (save)
@@ -211,6 +217,7 @@ public partial class App
                 (fail ? Find<InfoBar>(root, "ErrorNotice").IsOpen : Find<TextBlock>(root, "LedgerName").Text == "もう一つの家計簿"));
             Check(server.Writes.Count == (save ? 1 : 0) && server.Rows[saved.TransferId].Amount == (save ? 2000 : saved.Amount) && CurrentTransferPage is null &&
                 fixture.Requests.Count(path => path.EndsWith("/open", StringComparison.Ordinal)) == 1 &&
+                fixture.Requests.Count(path => path == "/ledgers") == reads + (fail ? 1 : 0) &&
                 Find<TextBlock>(root, "LedgerName").Text == (fail ? "家族の家計簿" : "もう一つの家計簿"),
                 $"切替完了まで二重操作せず保存後の切替失敗では元家計簿の一覧に留まる：保存={save}、失敗={fail}");
         }

@@ -1,6 +1,7 @@
 using System.Reflection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Monetail.WinUI.Views;
 using Monetail.WinUI.Views.Management;
 using Monetail.WinUI.Views.Workspace;
 
@@ -116,6 +117,69 @@ public partial class App
                 kind + "は実順序が未変更なら確認せず切り替え、自動保存しない");
         }
         await CheckManagementLedgerMenuLifetime();
+        await CheckSwitchNotFoundWithDirtyOrderAsync();
+    }
+
+    private async Task CheckSwitchNotFoundWithDirtyOrderAsync()
+    {
+        foreach (var result in new[] { "invalid-list", "active", "removed", "removed-empty" })
+        {
+            using var fixture = new SyntheticConnection(saved: true) { ChoiceCount = 2 };
+            var (root, writes) = await OpenSwitchManagementAsync(fixture, "Person");
+            await OpenSwitchOrderAsync(root, "Person");
+            var management = Find<ManagementPage>(root, "ManagementPage");
+            var context = management.ViewModel.Context;
+            var list = Find<ListView>(root, "PersonOrderList");
+            list.SelectedIndex = 0;
+            await InvokeAsync(() => Find<Button>(root, "MovePersonDownButton"));
+            var order = list.Items.Cast<object>().ToArray();
+            var selected = list.SelectedItem;
+            var menu = await OpenManagementLedgerMenuAsync(root);
+            fixture.RemoveSecondMembership();
+            if (result.StartsWith("removed"))
+                fixture.RemoveFirstMembership();
+            if (result == "removed")
+            {
+                // 切替先の不在確認後に再参加した場合でも、他の1件を自動で開いてはいけない。
+                fixture.LedgerListGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+            fixture.WrongLedgerListMedia = result == "invalid-list";
+            var before = fixture.Requests.Count;
+            await ChooseManagementLedgerMenuItemAsync(menu, "もう一つの家計簿");
+            var dialog = await LedgerSwitchConfirmationAsync();
+            await InvokeAsync(() => LedgerSwitchFooter(dialog, true));
+            if (fixture.LedgerListGate is { } gate)
+            {
+                try
+                {
+                    await Wait(() => fixture.Requests.Skip(before).Contains("/ledgers"));
+                    fixture.RejoinSecondMembership();
+                }
+                finally
+                {
+                    gate.TrySetResult(true);
+                }
+            }
+            await Wait(() => Equals(TransferRuntime("busy"), false) && Find<InfoBar>(root, "ErrorNotice").IsOpen);
+            var requests = fixture.Requests.Skip(before).ToArray();
+            Check(requests.Length == 2 && requests[0].EndsWith("/open") && requests[1] == "/ledgers" && writes() == 0,
+                result + ": 実切替404では所属GETを一度だけ行い、open・保存・個別GETを重ねない");
+            if (result.StartsWith("removed"))
+            {
+                var choices = Find<LedgerChoiceView>(root, "LedgerChoicePage");
+                Check(context.IsDisposed && TransferRuntime("currentLedger") is null && choices.SelectedId is null &&
+                    choices.Ledgers.Count == (result == "removed" ? 1 : 0) && Find<InfoBar>(root, "ErrorNotice").Message.Contains("この家計簿"),
+                    result + ": 元の参加喪失が全一覧で確定したら旧編集を解放し、取得済みの未選択一覧へ戻る");
+            }
+            else
+            {
+                var state = (Monetail.Windows.Presentation.Management.LedgerChoiceState)TransferRuntime("memberships")!;
+                Check(!context.IsDisposed && management.ViewModel.HasOrderChanges && ReferenceEquals(selected, list.SelectedItem) &&
+                    list.Items.Cast<object>().SequenceEqual(order) && state.NeedsListRetry == (result == "invalid-list") &&
+                    Find<TextBlock>(root, "LedgerName").Text == "家族の家計簿",
+                    result + ": 元の編集・未保存順・行選択を維持し、一覧取得失敗は参加喪失とみなさない");
+            }
+        }
     }
 
     private async Task CheckManagementLedgerMenuLifetime()

@@ -482,8 +482,7 @@ public sealed partial class MainWindow
                 currentLedger?.LedgerId != source || !ReferenceEquals(api, connection.Api) ||
                 !ReferenceEquals(page, CurrentPage) && !(transfer is not null && IsRecordPageVisible))
                 return;
-            await RunLedgerPageRequestAsync(api, token => api.OpenLedgerAsync(ledgerId, token),
-                DisplayLedger);
+            await OpenOrRefreshLedgerAsync(api, ledgerId);
         }
         finally
         {
@@ -491,9 +490,47 @@ public sealed partial class MainWindow
         }
     }
 
+    private Task OpenOrRefreshLedgerAsync(MonetailApiClient api, Guid ledgerId)
+    {
+        const string unavailable = "選択した家計簿には参加していないか、家計簿が存在しません。";
+        var refreshing = false;
+        return RunLedgerPageRequestAsync(api, async (token, current) =>
+        {
+            LedgerInfo opened;
+            try
+            {
+                opened = await api.OpenLedgerAsync(ledgerId, token);
+            }
+            catch (LedgerRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
+            {
+                if (!current())
+                    return;
+                refreshing = true;
+                ShowError(unavailable);
+                memberships.BeginRefresh();
+                OrderChoices?.Render(memberships);
+                var latest = await api.ListLedgersAsync(token);
+                if (current())
+                    AcceptLedgerList(api, latest);
+                return;
+            }
+            if (current())
+                DisplayLedger(opened);
+        }, message =>
+        {
+            if (refreshing)
+            {
+                FailMembershipRead();
+                ShowError(unavailable + " 所属一覧を更新できませんでした。" + message);
+            }
+            else
+                ShowError(message);
+        });
+    }
+
     // 読み込み元Pageを離れた場合はClientへの適用も中止し、古い401で新しい画面を退避しない。
-    private async Task RunLedgerPageRequestAsync<T>(MonetailApiClient api, Func<CancellationToken, Task<T>> read,
-        Action<T> apply, Action<string>? failed = null)
+    private async Task RunLedgerPageRequestAsync(MonetailApiClient api,
+        Func<CancellationToken, Func<bool>, Task> request, Action<string> failed)
     {
         if (CurrentPage is not FrameworkElement page || account is null)
             return;
@@ -511,9 +548,7 @@ public sealed partial class MainWindow
             {
                 try
                 {
-                    var result = await read(pending.Token);
-                    if (Current())
-                        apply(result);
+                    await request(pending.Token, Current);
                 }
                 catch (Exception error) when (!Current() && error is AuthenticationRejectedException or AuthenticationContextChangedException)
                 {
@@ -522,7 +557,7 @@ public sealed partial class MainWindow
             }, message =>
             {
                 if (Current())
-                    (failed ?? ShowError)(message);
+                    failed(message);
             });
         }
         finally
@@ -582,9 +617,10 @@ public sealed partial class MainWindow
             account?.AuthUserId == owner && ReferenceEquals(page, CurrentPage) && ReferenceEquals(api, connection.Api);
         memberships.BeginRefresh();
         OrderChoices?.Render(memberships);
-        await RunLedgerPageRequestAsync(api, token => api.ListLedgersAsync(token), choices =>
+        await RunLedgerPageRequestAsync(api, async (token, current) =>
         {
-            if (AcceptLedgerList(api, choices, clearSelection: false))
+            var choices = await api.ListLedgersAsync(token);
+            if (!current() || AcceptLedgerList(api, choices, clearSelection: false))
                 return;
             var menu = new MenuFlyout();
             foreach (var ledger in choices.Ledgers)

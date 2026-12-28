@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Controls;
 using Monetail.Windows.Client;
 using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Presentation.Connection;
+using Monetail.WinUI.Views;
 using Monetail.WinUI.Views.Connection;
 using Monetail.WinUI.Authentication;
 
@@ -173,8 +174,18 @@ public sealed partial class MainWindow
             return;
         if (CreationView is not null && account is { } creator && connection.Endpoint is { } endpoint)
             creationOwner = (creator.AuthUserId, endpoint.Value);
-        if ((OrderChoices?.Order is not null || deleteDialog is not null) && account is { } owner && connection.Endpoint is { } origin)
+        var openingFromList = selectingLedger && currentLedger is null && CurrentPage is LedgerChoiceView;
+        if ((openingFromList || OrderChoices?.Order is not null || deleteDialog is not null) &&
+            account is { } owner && connection.Endpoint is { } origin)
+        {
             listRecoveryOwner ??= (owner.AuthUserId, origin.Value, null);
+            if (openingFromList)
+            {
+                // 起動時一覧に復帰する。古い所属・選択は退避せず、open-lastによる自動選択もしない。
+                memberships.Clear();
+                OrderChoices?.Render(memberships, clearSelection: true);
+            }
+        }
         if (ledgerRename is not null && account is { } editor && connection.Endpoint is { } address)
         {
             renameOwner ??= (editor.AuthUserId, address.Value);
