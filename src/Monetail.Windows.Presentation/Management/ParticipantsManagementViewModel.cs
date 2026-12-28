@@ -343,8 +343,8 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         {
             try
             {
-                var result = IsExcluding
-                    ? await api.ExcludeMemberAsync(Context.LedgerId, edit, Context.AccountId, token, OnNotFound)
+                var (result, authentication) = IsExcluding
+                    ? (await api.ExcludeMemberAsync(Context.LedgerId, edit, Context.AccountId, token, OnNotFound), (Exception?)null)
                     : await api.UpdateMemberAsync(Context.LedgerId, edit, role, personIdToSave, Context.AccountId, token, OnNotFound);
                 saved = IsCurrentEditor(api, token, edit);
                 if (!saved)
@@ -360,6 +360,12 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
                 else if (Context.Permissions is null)
                 {
                     BeginMembers(result, api, version, success);
+                    if (authentication is not null && !editorDenied)
+                    {
+                        memberAuthentication = true;
+                        FailMembers("権限を確認するには再ログインしてください。");
+                        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(authentication);
+                    }
                     FailMembers(ManagementContext.PermissionCheckFailure);
                 }
             }

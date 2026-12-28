@@ -1089,7 +1089,8 @@ public sealed partial class LedgerClientTests
             fixture.Api.MastersChanged += (_, _, _) => fixture.Store.FailLoad = true;
 
         var result = await fixture.Api.UpdateMemberAsync(opened.LedgerId, self, self.Role, mapped.PersonId, self.AccountId);
-        Assert.Equal(mapped, Assert.Single(result.Members));
+        Assert.Null(result.AuthenticationFailure);
+        Assert.Equal(mapped, Assert.Single(result.Saved.Members));
         Assert.Equal(failure == "removed" ? new PeoplePermissions(null, null) : null,
             fixture.Api.LedgerPermissions(opened.LedgerId));
         Assert.Equal(failure == "store" ? 0 : 1, fixture.Requests.Count(request => request.Method == HttpMethod.Get));

@@ -749,11 +749,11 @@ public sealed class ParticipantsClientTests
         Assert.NotNull(fixture.Store.Current);
     }
 
-    private static Task<MembersInfo> CallMembersAsync(Fixture fixture, string operation) => operation switch
+    private static async Task<MembersInfo> CallMembersAsync(Fixture fixture, string operation) => operation switch
     {
-        "get" => fixture.Api.ListMembersAsync(Ledger, Me),
-        "patch" => fixture.Api.UpdateMemberAsync(Ledger, Own, Own.Role, null, Me),
-        "delete" => fixture.Api.ExcludeMemberAsync(Ledger, Other, Me),
+        "get" => await fixture.Api.ListMembersAsync(Ledger, Me),
+        "patch" => (await fixture.Api.UpdateMemberAsync(Ledger, Own, Own.Role, null, Me)).Saved,
+        "delete" => await fixture.Api.ExcludeMemberAsync(Ledger, Other, Me),
         _ => throw new ArgumentOutOfRangeException(nameof(operation))
     };
 
@@ -769,6 +769,46 @@ public sealed class ParticipantsClientTests
             HttpStatusCode.Created));
         await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CreateInvitationAsync(Ledger, new()));
     }
+    [Theory]
+    [InlineData("refreshed", 2)]
+    [InlineData("invalid_grant", 1)]
+    [InlineData("second401", 2)]
+    public async Task ConfirmedPatchReturnsItsListAndOnlyTheConfirmationRequiresLogin(string outcome, int expectedReads)
+    {
+        var ledger = new LedgerInfo(Ledger, "家計簿", LedgerRole.Admin, Guid.NewGuid(), null);
+        var updated = Other with { Role = LedgerRole.Editor, Revision = Guid.NewGuid() };
+        var reads = 0;
+        using var fixture = new Fixture(request =>
+        {
+            if (request.Method == HttpMethod.Patch)
+                return Json(new MembersInfo([Own, updated]));
+            if (request.RequestUri!.AbsolutePath == "/connect/token")
+                return outcome == "invalid_grant"
+                    ? Json(new { error = "invalid_grant" }, HttpStatusCode.BadRequest)
+                    : Json(new { access_token = "new", refresh_token = "new-refresh", token_type = "Bearer", expires_in = 900 });
+            Assert.Equal($"/ledgers/{Ledger:D}", request.RequestUri.AbsolutePath);
+            return ++reads == 1 || outcome == "second401" ? new(HttpStatusCode.Unauthorized) : Json(ledger);
+        });
+        fixture.Api.Masters.Activate(fixture.Api.Masters.Capture(), ledger, default);
+
+        var (saved, authentication) = await fixture.Api.UpdateMemberAsync(Ledger, Other, updated.Role, null, Me);
+
+        Assert.Equal(updated, saved.Members[1]);
+        Assert.Single(fixture.Requests, row => row.Method == HttpMethod.Patch);
+        Assert.Single(fixture.Requests, row => row.Path == "/connect/token");
+        Assert.Equal(expectedReads, reads);
+        if (outcome == "refreshed")
+        {
+            Assert.Null(authentication);
+            Assert.Equal(LedgerRole.Admin, fixture.Api.LedgerPermissions(Ledger)?.CurrentRole);
+        }
+        else
+        {
+            Assert.IsType<AuthenticationRejectedException>(authentication);
+            Assert.Null(fixture.Api.LedgerPermissions(Ledger));
+        }
+    }
+
     [Fact]
     public async Task TokenRefreshRetainsMemberWriteAndNeverRequestsAccountEnrollment()
     {

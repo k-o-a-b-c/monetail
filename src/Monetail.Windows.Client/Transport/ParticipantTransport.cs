@@ -35,13 +35,14 @@ public sealed partial class MonetailApiClient
             return ReadMembers(bytes, currentAccountId);
         }, null, token);
 
-    public Task<MembersInfo> UpdateMemberAsync(Guid ledgerId, MemberInfo member, LedgerRole role,
+    public async Task<(MembersInfo Saved, Exception? AuthenticationFailure)> UpdateMemberAsync(Guid ledgerId, MemberInfo member, LedgerRole role,
         Guid? personId, Guid currentAccountId, CancellationToken token = default, Action? onNotFound = null)
     {
         if (!Enum.IsDefined(role) || member.AccountId == currentAccountId && role != member.Role)
             throw new ArgumentException("自分の役割は変更できません。");
         var body = ParticipantBody(BusinessWriteSize.MemberBody(member, role, personId, currentAccountId));
-        return ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
+        MasterCache.Generation? confirmation = null;
+        var saved = await ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             var bytes = await SendParticipantAsync(HttpMethod.Patch, $"{MemberPath(ledgerId)}/{member.AccountId:D}", access,
                 body, cancellation, members: true, assignsPerson: personId.HasValue);
@@ -49,7 +50,15 @@ public sealed partial class MonetailApiClient
             if (!result.Members.Any(row => row.AccountId == member.AccountId))
                 throw new ApiConnectionException();
             return result;
-        }, null, token, write: true, confirmPermissions: true, onNotFound: onNotFound);
+        }, (generation, ledger, _) =>
+        {
+            if (Masters.InvalidatePermissions(generation, ledger, token))
+                confirmation = generation;
+        }, token, write: true, onNotFound: onNotFound);
+        var authentication = confirmation is { } read
+            ? await ConfirmMasterPermissionsAsync(read, ledgerId, token, write: true)
+            : null;
+        return (saved, authentication);
     }
 
     public Task<MembersInfo> ExcludeMemberAsync(Guid ledgerId, MemberInfo member, Guid currentAccountId,
