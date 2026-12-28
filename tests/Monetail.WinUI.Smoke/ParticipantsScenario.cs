@@ -417,6 +417,46 @@ public partial class App
         Check(server.CreateRequests[^1] != abandoned, "再入場後の発行は破棄した要求IDを使わない");
     }
 
+    private async Task CheckSavedParticipantPermissionLoginAsync()
+    {
+        using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
+        var server = new ParticipantsServer(fixture.AccountId);
+        fixture.PeopleHandler = server.PeopleAsync;
+        fixture.ParticipantsHandler = async (request, token) =>
+        {
+            var response = await server.HandleAsync(request, token);
+            if (request.Method == HttpMethod.Patch && response.IsSuccessStatusCode)
+                fixture.RejectSession = true;
+            return response;
+        };
+        fixture.LedgerPermissions = ledger => ledger with { Role = LedgerRole.Admin, MyPersonId = server.OwnPersonId };
+        var root = await OpenSyntheticWindow(fixture);
+        await StartSyntheticAsync();
+        await InvokeAsync(() => Find<Button>(root, "SettingsButton"));
+        await Settle();
+        Find<NavigationView>(root, "ManagementNavigation").SelectedItem = Find<NavigationViewItem>(root, "ParticipantsNavigation");
+        var list = Find<ListView>(root, "ParticipantsList");
+        await Wait(() => list.Items.Count == 2);
+        await OpenParticipantAsync(root, list, server.Other.AccountId);
+        await WaitParticipantDialogReady(root);
+        Find<ComboBox>(root, "ParticipantRole").SelectedIndex = 1;
+        var reads = server.ListReads;
+        await InvokeAsync(() => ParticipantDialogAction(root, "ParticipantDialog", true));
+        await Wait(() => Visible(root, "LoginPage") && ParticipantEditorClosed(root));
+        Check(server.Writes == 1 && server.Other.Role == LedgerRole.Editor,
+            "参加者の保存ボタンからPATCHが成功し、直後の権限確認で認証が切れたときは再ログインへ進む");
+        fixture.RejectSession = false;
+        fixture.CompleteLogin = true;
+        await InvokeAsync(() => Find<Button>(root, "LoginButton"));
+        await Wait(() => Visible(root, "ManagementPage") && !Equals(TransferRuntime("busy"), true));
+        var restored = Find<ListView>(root, "ParticipantsList");
+        Check(ParticipantEditorClosed(root) && restored.SelectedItem is null &&
+            restored.Items.OfType<ParticipantRow>().Any(row => row.Member == server.Other) &&
+            server.Writes == 1 && server.ListReads == reads,
+            "同じ管理者の復帰では保存した参加者一覧を表示し、編集再開・自動保存・余分な参加者GETをしない");
+        await fixture.CallbackTask!;
+    }
+
     private async Task CheckParticipantAuthenticationRecovery(bool includeInvitation = true)
     {
         foreach (var sameAccount in new[] { true, false })
@@ -464,6 +504,7 @@ public partial class App
             await fixture.CallbackTask!;
         }
         if (!includeInvitation) return;
+        await CheckSavedParticipantPermissionLoginAsync();
         using (var fixture = new SyntheticConnection(saved: true))
         {
             var server = new ParticipantsServer(fixture.AccountId); fixture.HasPreviousLedger = true; fixture.ParticipantsHandler = server.HandleAsync; fixture.PeopleHandler = server.PeopleAsync;

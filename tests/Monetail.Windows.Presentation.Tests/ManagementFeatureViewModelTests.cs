@@ -1007,6 +1007,60 @@ public sealed class ManagementFeatureViewModelTests
     }
 
     [Theory]
+    [InlineData("Admin")]
+    [InlineData("Viewer")]
+    [InlineData("leave")]
+    public async Task ConfirmedMemberEditClosesBeforePermissionLoginAndNeverResends(string recovery)
+    {
+        MembersInfo? written = null;
+        using var fixture = new ManagementTestContext(request =>
+        {
+            if (request.Method == HttpMethod.Patch)
+                return Json(written!);
+            Assert.EndsWith("/people", request.RequestUri!.AbsolutePath);
+            return Json(People([]));
+        });
+        using var model = new ParticipantsManagementViewModel(fixture.Context);
+        var actor = Actor(model);
+        var other = actor with { AccountId = Guid.NewGuid(), Role = LedgerRole.Viewer };
+        written = new([actor, other with { Role = LedgerRole.Editor, Revision = Guid.NewGuid() }]);
+        ShowParticipants(model, new([actor, other]));
+        await model.EditCommand.ExecuteAsync(other);
+        model.Role = nameof(LedgerRole.Editor);
+        fixture.RejectPermissionAuthentication = true;
+
+        await Assert.ThrowsAsync<AuthenticationRejectedException>(() => model.SaveEditorAsync());
+
+        Assert.True(model.CanRestoreAuthentication);
+        Assert.False(model.HasEditor);
+        Assert.False(model.CanSave);
+        Assert.Null(model.Info);
+        Assert.Contains("保存しました", model.ListError);
+        Assert.False(await model.SaveEditorAsync());
+        if (recovery == "leave")
+            model.Leave();
+        else
+        {
+            fixture.RejectPermissionAuthentication = false;
+            fixture.RestoreAuthentication();
+            fixture.ConfirmedPermissions = new(Enum.Parse<LedgerRole>(recovery), null);
+            await fixture.Context.Api.GetLedgerAsync(fixture.Context.LedgerId);
+            await model.ResumeAsync(default);
+        }
+
+        Assert.False(model.HasEditor);
+        Assert.False(model.CanRestoreAuthentication);
+        Assert.Single(fixture.Requests, row => row.Method == HttpMethod.Patch);
+        if (recovery == "Admin")
+            Assert.Equal(written.Members, model.Info!.Members);
+        else
+        {
+            Assert.Null(model.Info);
+            Assert.Empty(model.Rows);
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task MemberPeopleReadCannotApplyAfterApiChangeOrAdminLoss(bool replaceApi)

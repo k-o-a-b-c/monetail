@@ -128,7 +128,7 @@ public sealed partial class MonetailApiClient
         _ => (HttpStatusCode?)null
     };
 
-    private async Task ConfirmMasterPermissionsAsync(MasterCache.Generation generation, Guid ledger, CancellationToken token, bool write)
+    private async Task<Exception?> ConfirmMasterPermissionsAsync(MasterCache.Generation generation, Guid ledger, CancellationToken token, bool write)
     {
         try
         {
@@ -138,8 +138,10 @@ public sealed partial class MonetailApiClient
             AuthenticationContextChangedException or OperationCanceledException or IOException or UnauthorizedAccessException or
             System.Security.Cryptography.CryptographicException)
         {
-            // 書込は確定済み。権限確認の失敗で書込の結果を変更しない。
+            // 確定した書込結果は変えず、再ログインが必要な場合だけ呼出元に返す。
+            return error is AuthenticationRejectedException or AuthenticationContextChangedException ? error : null;
         }
+        return null;
     }
 
     private Task<T> FetchMasterAsync<T>(MasterCache.Generation generation,
@@ -152,7 +154,7 @@ public sealed partial class MonetailApiClient
 
     private async Task<T> ExecuteMasterAsync<T>(Guid ledger, Func<string, CancellationToken, Task<T>> operation,
         Action<MasterCache.Generation, Guid, T>? update, CancellationToken token,
-        bool write = false, bool confirmPermissions = false, Action? onNotFound = null)
+        bool write = false, Action? onNotFound = null)
     {
         var generation = Masters.Capture();
         T result;
@@ -178,11 +180,8 @@ public sealed partial class MonetailApiClient
         }
 
         Masters.Accept(generation, token);
-        var needsConfirmation = confirmPermissions && Masters.InvalidatePermissions(generation, ledger, token);
         update?.Invoke(generation, ledger, result);
         Masters.Accept(generation, token);
-        if (needsConfirmation)
-            await ConfirmMasterPermissionsAsync(generation, ledger, token, write);
         if (!write)
             Masters.RequirePermissions(generation, ledger, token);
         return result;
