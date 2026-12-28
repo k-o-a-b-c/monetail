@@ -47,7 +47,12 @@ public sealed partial class ReceiptsClientTests
     {
         var rows = Enumerable.Range(0, 100).Select(_ => Summary(Guid.NewGuid()) with { ShopName = new string('店', 100), ShopLocation = new string('地', 100), Memo = new string('記', 1000) }).ToArray();
         var bytes = JsonSerializer.SerializeToUtf8Bytes(Page(rows), new JsonSerializerOptions(JsonSerializerDefaults.Web)); Assert.True(bytes.Length > 65536);
-        using var f = new Fixture(_ => new(HttpStatusCode.OK) { Content = chunked ? new StreamContent(new ChunkStream(bytes)) : new ByteArrayContent(bytes) });
+        using var f = new Fixture(_ =>
+        {
+            HttpContent content = chunked ? new StreamContent(new ChunkStream(bytes)) : new ByteArrayContent(bytes);
+            content.Headers.ContentType = new("application/json");
+            return new(HttpStatusCode.OK) { Content = content };
+        });
         var result = await f.Api.ListReceiptsAsync(Ledger, new("all")); Assert.Equal(100, result.Receipts.Length);
         Assert.Equal(rows.Select(r => r.ReceiptId), result.Receipts.Select(r => r.ReceiptId)); Assert.Equal(rows[99].Memo, result.Receipts[99].Memo); Assert.Single(f.Requests);
     }
@@ -73,17 +78,6 @@ public sealed partial class ReceiptsClientTests
     }
 
     [Theory]
-    [InlineData("categories")] [InlineData("receipt-detail-error")]
-    public async Task ExistingAndErrorResponsesRetain64KiBBound(string operation)
-    {
-        using var f = new Fixture(_ => new(operation == "receipt-detail-error" ? HttpStatusCode.BadRequest : HttpStatusCode.OK) { Content = new StreamContent(new ChunkStream(new byte[65537])) });
-        await Assert.ThrowsAsync<ApiConnectionException>(() => operation switch {
-            "categories" => f.Api.ListCategoriesAsync(Ledger), _ => f.Api.GetReceiptAsync(Ledger, Receipt)
-        });
-        Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
-    }
-
-    [Theory]
     [InlineData("list")] [InlineData("detail")] [InlineData("suggestions")] [InlineData("autofill")]
     public async Task EmptyResultsAndNullableCompletionRemainTyped(string operation)
     {
@@ -102,7 +96,7 @@ public sealed partial class ReceiptsClientTests
 
     [Theory]
     [InlineData("list", "missing")] [InlineData("list", "nullRows")] [InlineData("list", "duplicateId")] [InlineData("list", "offset")]
-    [InlineData("list", "fractional")] [InlineData("list", "unknown")] [InlineData("list", "uuidN")] [InlineData("list", "duplicateProperty")]
+    [InlineData("list", "fractional")] [InlineData("list", "uuidN")] [InlineData("list", "duplicateProperty")]
     [InlineData("detail", "missing")] [InlineData("detail", "missingNull")] [InlineData("detail", "nullGroup")] [InlineData("detail", "nullLine")]
     [InlineData("detail", "paddedUuid")] [InlineData("detail", "uuidNumber")]
     [InlineData("detail", "wrongReceipt")] [InlineData("detail", "duplicatePerson")] [InlineData("detail", "decimalNumber")]
@@ -126,7 +120,6 @@ public sealed partial class ReceiptsClientTests
             case "duplicateId": payload["receipts"]!.AsArray().Add(payload["receipts"]![0]!.DeepClone()); break;
             case "offset": payload["receipts"]![0]!["transactionAt"] = "2026-11-10T23:59:59Z"; break;
             case "fractional": payload["receipts"]![0]!["totalAmount"] = 1.5; break;
-            case "unknown": payload["totalCount"] = 1; break;
             case "uuidN": payload["receipts"]![0]!["receiptId"] = Receipt.ToString("N"); break;
         }
         else if (operation == "detail") {
@@ -173,6 +166,52 @@ public sealed partial class ReceiptsClientTests
         var text = payload.ToJsonString(); if (error == "duplicateProperty") text = text.Insert(1, "\"nextCursor\":null,");
         using var f = new Fixture(_ => new(HttpStatusCode.OK) { Content = new StringContent(text, Encoding.UTF8, "application/json") });
         await Assert.ThrowsAsync<ApiConnectionException>(() => Read(f, operation)); Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
+    }
+
+    [Theory]
+    [InlineData("list", false)]
+    [InlineData("detail", true)]
+    public async Task RecordExtensionsAreIgnoredAtEveryLevel(string operation, bool compressed)
+    {
+        var node = JsonSerializer.SerializeToNode(operation == "list" ? Page() : Detail(), BusinessResponseJson.Options)!;
+        node["extra"] = "新項目";
+        if (operation == "list")
+            node["receipts"]![0]!["extra"] = "新項目";
+        else
+        {
+            node["groups"]![0]!["extra"] = "新項目";
+            node["groups"]![0]!["details"]![0]!["extra"] = new JsonArray("値");
+        }
+        using var f = new Fixture(request =>
+        {
+            Assert.Equal(new[] { "zstd", "identity" }, request.Headers.AcceptEncoding.Select(item => item.Value));
+            return HistoryResponse(HttpStatusCode.OK, Encoding.UTF8.GetBytes(node.ToJsonString()), "application/json", compressed);
+        });
+        await Read(f, operation);
+        Assert.Single(f.Requests);
+    }
+
+    [Theory]
+    [InlineData("list", "duplicate")]
+    [InlineData("detail", "surrogate")]
+    [InlineData("detail", "bom")]
+    [InlineData("detail", "status")]
+    [InlineData("list", "media")]
+    [InlineData("detail", "media")]
+    public async Task BadRecordEnvelopeIsNotAdopted(string operation, string defect)
+    {
+        var json = JsonSerializer.Serialize(operation == "list" ? Page() : Detail(), BusinessResponseJson.Options);
+        if (defect == "duplicate")
+            json = json.Insert(1, "\"extra\":[{\"k\":0,\"k\":0}],");
+        if (defect == "surrogate")
+            json = json.Replace("\"detailId\":", "\"extra\":[\"\\uD800\"],\"detailId\":", StringComparison.Ordinal);
+        byte[] bytes = Encoding.UTF8.GetBytes(json);
+        if (defect == "bom")
+            bytes = [0xef, 0xbb, 0xbf, .. bytes];
+        using var f = new Fixture(_ => HistoryResponse(defect == "status" ? HttpStatusCode.Accepted : HttpStatusCode.OK,
+            bytes, defect == "media" ? "text/plain" : "application/json"));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => Read(f, operation));
+        Assert.Single(f.Requests);
     }
 
     private static Task Read(Fixture f, string operation, CancellationToken token = default) => operation switch {

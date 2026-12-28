@@ -84,7 +84,7 @@ public sealed partial class MonetailApiClient
         CancellationToken token, Guid? idempotencyKey = null)
     {
         using var body = input is null ? null : JsonContent.Create(input);
-        return Parse(await SendAsync(method, path, access, token, body,
+        return ReadBusinessJson(await SendAsync(method, path, access, token, body,
             requestFailure: (status, code, field) => new CategoryRequestException(status, code, field), idempotencyKey: idempotencyKey, acceptsForbidden: method != HttpMethod.Get,
             master: MasterResource.Categories));
     }

@@ -122,7 +122,7 @@ public sealed class TaxRatesClientTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task AllHistoryLargerThan64KiBUsesStreamingAndRemainsExact(bool chunked)
+    public async Task AllHistoryLargerThan64KiBRetainsDecimalPrecision(bool chunked)
     {
         var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
         {
@@ -139,6 +139,37 @@ public sealed class TaxRatesClientTests
         Assert.Equal(1500, result.Rates.Count);
         Assert.Equal(0.1234567890123456789012345678m, result.Rates[0].Rate);
     }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExpandedBusinessSizeLimitAppliesBeforeCaching(bool oversized)
+    {
+        const int limit = 16 * 1024 * 1024;
+        var bytes = new byte[oversized ? limit + 1 : limit];
+        Array.Fill(bytes, (byte)' ');
+        """{"rates":[]}"""u8.CopyTo(bytes);
+        using var f = new Fixture(request =>
+        {
+            Assert.Equal(new[] { "zstd", "identity" }, request.Headers.AcceptEncoding.Select(item => item.Value));
+            using var output = new MemoryStream();
+            using (var zstd = new System.IO.Compression.ZstandardStream(output, System.IO.Compression.CompressionLevel.Fastest, leaveOpen: true))
+                zstd.Write(bytes);
+            var content = new ByteArrayContent(output.ToArray());
+            content.Headers.ContentType = new("application/json");
+            content.Headers.ContentEncoding.Add("zstd");
+            return new(HttpStatusCode.OK) { Content = content };
+        });
+        if (oversized)
+        {
+            var error = await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ListTaxRatesAsync());
+            Assert.Equal(ResponseSizeFailure.FixedResponse, error.SizeFailure);
+            Assert.Null(f.Api.Masters.CurrentTaxRates);
+        }
+        else
+            Assert.Empty((await f.Api.ListTaxRatesAsync()).Rates);
+        Assert.Single(f.Requests);
+    }
+
     [Theory]
     [InlineData(400)] [InlineData(403)] [InlineData(429)] [InlineData(503)]
     public async Task BusinessErrorIsTypedAndNotRetriedOrCached(int status)

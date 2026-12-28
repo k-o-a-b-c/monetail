@@ -51,7 +51,7 @@ public sealed partial class MonetailApiClient
         SendResponseAsync(HttpMethod.Get, path, access, token, (content, ct) => ReadBusinessResponseAsync(content, ct, sizeFailure),
             recordBoundaryFailure: ReadTransferFailure, requestFailure: (status, code, field) => new TransferRequestException(status, code, field),
             successStatus: HttpStatusCode.OK, validateSuccess: response => RequireJsonContent(response.Content),
-            cursorSent: cursorSent, acceptsForbidden: acceptsForbidden, acceptsZstd: true);
+            cursorSent: cursorSent, acceptsForbidden: acceptsForbidden);
 
     public Task<TransferSuggestionsInfo> GetTransferSuggestionsAsync(Guid ledgerId, TransferSuggestionQuery query, CancellationToken token = default) =>
         Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>

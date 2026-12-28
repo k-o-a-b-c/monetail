@@ -54,10 +54,12 @@ public sealed partial class ReceiptsClientTests
     [InlineData("suggestions", "exact")] [InlineData("suggestions", "chunked-over")] [InlineData("suggestions", "expanded-over")]
     [InlineData("suggestions", "interrupted")] [InlineData("autofill", "expanded-exact")] [InlineData("autofill", "declared-over")]
     [InlineData("autofill", "broken-zstd")] [InlineData("autofill", "length-mismatch")]
-    public async Task MonthAndHistoryCheckTheWholeResponseBeforeReturningValues(string operation, string mode)
+    [InlineData("detail", "expanded-exact")] [InlineData("detail", "expanded-over")]
+    public async Task ReceiptReadsCheckTheWholeResponseBeforeReturningValues(string operation, string mode)
     {
         const int limit = 16 * 1024 * 1024;
         var json = operation == "month" ? JsonSerializer.SerializeToUtf8Bytes(Page(), BusinessResponseJson.Options)
+            : operation == "detail" ? JsonSerializer.SerializeToUtf8Bytes(Detail(), BusinessResponseJson.Options)
             : Encoding.UTF8.GetBytes(HistoryResponseBody(operation));
         var bytes = new byte[mode switch { "exact" or "expanded-exact" => limit, "interrupted" or "length-mismatch" or "broken-zstd" => 1024, _ => limit + 1 }];
         Array.Fill(bytes, (byte)' ');
@@ -90,6 +92,8 @@ public sealed partial class ReceiptsClientTests
         {
             if (operation == "month")
                 Assert.Equal(Receipt, Assert.Single((await f.Api.ListReceiptsAsync(Ledger, new("2026-11"))).Receipts).ReceiptId);
+            else if (operation == "detail")
+                Assert.Equal(Receipt, (await f.Api.GetReceiptAsync(Ledger, Receipt)).ReceiptId);
             else if (operation == "suggestions")
                 Assert.Equal(" 店舗 ", Assert.Single((await f.Api.GetReceiptSuggestionsAsync(Ledger, new(ReceiptSuggestionKind.ShopName))).Suggestions));
             else
@@ -100,7 +104,7 @@ public sealed partial class ReceiptsClientTests
             var error = await Assert.ThrowsAsync<ApiConnectionException>(() => operation == "month"
                 ? f.Api.ListReceiptsAsync(Ledger, new("2026-11")) : Read(f, operation));
             var expected = mode is "declared-over" or "chunked-over" or "expanded-over"
-                ? operation == "autofill" ? ResponseSizeFailure.FixedResponse : ResponseSizeFailure.SearchResult
+                ? operation is "autofill" or "detail" ? ResponseSizeFailure.FixedResponse : ResponseSizeFailure.SearchResult
                 : ResponseSizeFailure.None;
             Assert.Equal(expected, error.SizeFailure);
         }

@@ -32,8 +32,12 @@ public sealed class PeopleClientTests
         Assert.Single(fixture.Paths);
     }
 
-    [Fact]
-    public async Task CreateRetryKeepsNormalizedInputAndRequestIdWithoutFetchingAgain()
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    [InlineData(HttpStatusCode.Accepted)]
+    [InlineData(HttpStatusCode.Created)]
+    [InlineData(HttpStatusCode.OK)]
+    public async Task CreateRetryKeepsNormalizedInputAndRequestIdWithoutFetchingAgain(HttpStatusCode firstStatus)
     {
         var keys = new List<string>();
         var bodies = new List<string>();
@@ -41,10 +45,17 @@ public sealed class PeopleClientTests
         {
             keys.Add(request.Headers.GetValues("Idempotency-Key").Single());
             bodies.Add(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
-            return bodies.Count == 1 ? new(HttpStatusCode.ServiceUnavailable) : Json(People);
+            if (bodies.Count != 1) return Json(People, HttpStatusCode.Created);
+            return firstStatus switch
+            {
+                HttpStatusCode.ServiceUnavailable => new(firstStatus),
+                HttpStatusCode.Accepted => Json(People, firstStatus),
+                _ => Json(People with { People = [] }, firstStatus)
+            };
         });
         var draft = new PersonCreationDraft(new("  本\r\n人  ", new(2026, 4, 1), null));
         await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.CreatePersonAsync(LedgerId, draft));
+        Assert.Null(fixture.Api.CachedPeople(LedgerId));
         Assert.Equal(Person, Assert.Single((await fixture.Api.CreatePersonAsync(LedgerId, draft)).People));
         Assert.Equal(bodies[0], bodies[1]);
         using var document = JsonDocument.Parse(bodies[1]);

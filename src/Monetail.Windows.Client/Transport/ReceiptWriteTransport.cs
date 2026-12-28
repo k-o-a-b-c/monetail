@@ -36,12 +36,8 @@ public sealed partial class MonetailApiClient
         try
         {
             Guid? createdId = null;
-            await SendResponseAsync(method, path, access, token, async (content, ct) =>
-            {
-                await using var stream = await content.ReadAsStreamAsync(ct);
-                if (await stream.ReadAsync(new byte[1], ct) != 0) throw new ApiConnectionException();
-                return true;
-            }, request.Content(), idempotencyKey: request.RequestId,
+            await SendResponseAsync(method, path, access, token, ReadEmptyBusinessResponseAsync,
+                request.Content(), idempotencyKey: request.RequestId,
                 successStatus: request.Operation == ReceiptWriteOperation.Create ? HttpStatusCode.Created : HttpStatusCode.NoContent,
                 readFailure: (response, ct) => ReadReceiptWriteFailureAsync(response, method, request, ct),
                 connectionFailure: error => new ReceiptWriteUncertainException(error is OperationCanceledException ? ReceiptWriteFailureKind.Timeout : ReceiptWriteFailureKind.Connection),
@@ -56,7 +52,7 @@ public sealed partial class MonetailApiClient
     }
     private static async Task<Exception> ReadReceiptWriteFailureAsync(HttpResponseMessage response, HttpMethod method, ReceiptWriteRequest request, CancellationToken token)
     {
-        var bytes = await ReadBoundedAsync(response.Content, token);
+        var bytes = await ReadBusinessResponseAsync(response.Content, token);
         if (ReadBusinessProblem(response.StatusCode, bytes, response.Content.Headers, method,
             acceptsForbidden: true, acceptsRevisionConflict: method == HttpMethod.Put || method == HttpMethod.Delete,
             acceptsMasterField: method == HttpMethod.Put ? request.HasMasterField : null) is { } problem)

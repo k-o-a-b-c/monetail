@@ -18,7 +18,7 @@ public sealed partial class MonetailApiClient
             using var body = JsonContent.Create(new { revision, name = normalized });
             var bytes = await SendResponseAsync(HttpMethod.Patch, $"ledgers/{ledgerId:D}", access, ct, ReadBusinessResponseAsync, body,
                 successStatus: HttpStatusCode.OK, validateSuccess: response => RequireJsonContent(response.Content),
-                readFailure: (response, cancel) => ReadLedgerFailureAsync(response, HttpMethod.Patch, cancel), acceptsZstd: true);
+                readFailure: (response, cancel) => ReadLedgerFailureAsync(response, HttpMethod.Patch, cancel));
             var list = ReadLedgerList(bytes);
             var renamed = list.Ledgers.FirstOrDefault(row => row.LedgerId == ledgerId);
             if (renamed is not { Role: LedgerRole.Admin } || renamed.Name != normalized ||
@@ -34,7 +34,7 @@ public sealed partial class MonetailApiClient
             var bytes = await SendResponseAsync(HttpMethod.Delete, $"ledgers/{target.LedgerId:D}?revision={target.Revision:D}",
                 access, ct, ReadBusinessResponseAsync, successStatus: HttpStatusCode.OK,
                 validateSuccess: response => RequireJsonContent(response.Content),
-                readFailure: (response, cancel) => ReadLedgerFailureAsync(response, HttpMethod.Delete, cancel), acceptsZstd: true);
+                readFailure: (response, cancel) => ReadLedgerFailureAsync(response, HttpMethod.Delete, cancel));
             var list = ReadLedgerList(bytes);
             if (list.Ledgers.Any(row => row.LedgerId == target.LedgerId))
                 throw new ApiConnectionException();

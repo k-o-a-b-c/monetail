@@ -64,8 +64,10 @@ public sealed partial class MonetailApiClient
         var bytes = await SendAsync(method, path, access, token, body,
             requestFailure: (status, code, field) => new PeopleRequestException(status, code, field), idempotencyKey: idempotencyKey, acceptsForbidden: method != HttpMethod.Get,
             master: MasterResource.People);
-        using var document = Parse(bytes);
-        return ReadPeople(document.RootElement);
+        using var document = ReadBusinessJson(bytes);
+        var result = ReadPeople(document.RootElement);
+        if (method == HttpMethod.Post && result.People.Length == 0) throw new ApiConnectionException();
+        return result;
     }
 
     internal static bool TryReadEnum<T>(string? name, out T value) where T : struct, Enum =>

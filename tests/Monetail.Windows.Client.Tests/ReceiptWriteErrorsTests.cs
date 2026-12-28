@@ -167,8 +167,8 @@ public sealed partial class ReceiptsClientTests
     }
 
     [Theory]
-    [InlineData(65536, false)] [InlineData(65536, true)]
-    [InlineData(65537, false)] [InlineData(65537, true)]
+    [InlineData(65537, false)] [InlineData(16 * 1024 * 1024, true)]
+    [InlineData(16 * 1024 * 1024 + 1, false)] [InlineData(16 * 1024 * 1024 + 1, true)]
     public async Task RevisionProblemUsesTheOrdinaryErrorLimit(int length, bool chunked)
     {
         var text = RecordRevisionResponse.Body().ToJsonString();
@@ -176,7 +176,7 @@ public sealed partial class ReceiptsClientTests
         using var f = new WriteFixture((_, _) => Task.FromResult(RecordRevisionResponse.WithContent(chunked
             ? new StreamContent(new ChunkStream(bytes)) : new ByteArrayContent(bytes))));
         var request = WriteRequest(ReceiptWriteOperation.Update);
-        if (length == 65536)
+        if (length <= 16 * 1024 * 1024)
         {
             var error = await Assert.ThrowsAsync<ReceiptRequestException>(() => Write(f, request));
             Assert.Equal("revision_conflict", error.Code);
@@ -230,10 +230,33 @@ public sealed partial class ReceiptsClientTests
     }
     [Theory]
     [InlineData(400)] [InlineData(403)] [InlineData(503)]
-    public async Task OtherWriteErrorsKeepTheExistingResponseLimit(int status)
+    public async Task MalformedWriteErrorsNeverConfirmTheResult(int status)
     {
         using var f = new WriteFixture((_, _) => Task.FromResult(new HttpResponseMessage((HttpStatusCode)status) { Content = new StreamContent(new ChunkStream(new byte[65537])) }));
         var error = await Assert.ThrowsAsync<ReceiptWriteUncertainException>(() => Write(f, WriteRequest(ReceiptWriteOperation.Update))); Assert.Equal(ReceiptWriteFailureKind.InvalidResponse, error.Kind); Assert.Single(f.Requests);
+    }
+
+    [Theory]
+    [InlineData(ReceiptWriteOperation.Create, "zstd")]
+    [InlineData(ReceiptWriteOperation.Update, "length")]
+    [InlineData(ReceiptWriteOperation.Delete, "gzip")]
+    public async Task BodylessReceiptSuccessCannotCarryCodingOrPositiveLength(ReceiptWriteOperation operation, string defect)
+    {
+        using var f = new WriteFixture((request, _) =>
+        {
+            Assert.Equal(new[] { "zstd", "identity" }, request.Headers.AcceptEncoding.Select(item => item.Value));
+            var response = Written(operation);
+            response.Content = new ByteArrayContent([]);
+            if (defect == "length")
+                response.Content.Headers.ContentLength = 1;
+            else
+                response.Content.Headers.ContentEncoding.Add(defect);
+            return Task.FromResult(response);
+        });
+        var request = WriteRequest(operation);
+        var error = await Assert.ThrowsAsync<ReceiptWriteUncertainException>(() => Write(f, request));
+        Assert.Equal(ReceiptWriteFailureKind.InvalidResponse, error.Kind);
+        Assert.Single(f.Requests);
     }
 
     [Theory]

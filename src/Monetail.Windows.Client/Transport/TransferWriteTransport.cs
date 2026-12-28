@@ -42,17 +42,8 @@ public sealed partial class MonetailApiClient
         if (request.Operation == TransferWriteOperation.Delete) path += $"?revision={request.Revision:D}";
         try
         {
-            await SendResponseAsync(method, path, access, token, async (content, ct) =>
-            {
-                // 201/204は展開して空になる本文ではなく、本文自体がないことを確認する。
-                var codings = content.Headers.ContentEncoding;
-                if (content.Headers.ContentLength is > 0 || codings.Count != 0 &&
-                    !(codings.Count == 1 && string.Equals(codings.Single(), "identity", StringComparison.OrdinalIgnoreCase)))
-                    throw new ApiConnectionException();
-                await using var stream = await content.ReadAsStreamAsync(ct);
-                if (await stream.ReadAsync(new byte[1], ct) != 0) throw new ApiConnectionException();
-                return true;
-            }, request.Content(), idempotencyKey: request.RequestId, acceptsZstd: true,
+            await SendResponseAsync(method, path, access, token, ReadEmptyBusinessResponseAsync,
+                request.Content(), idempotencyKey: request.RequestId,
                 successStatus: request.Operation == TransferWriteOperation.Create ? HttpStatusCode.Created : HttpStatusCode.NoContent,
                 readFailure: (response, ct) => ReadTransferWriteFailureAsync(response, method, ct),
                 connectionFailure: error => new TransferWriteUncertainException(error is OperationCanceledException ? TransferWriteFailureKind.Timeout : TransferWriteFailureKind.Connection),
@@ -61,6 +52,7 @@ public sealed partial class MonetailApiClient
         }
         catch (ApiConnectionException) { throw new TransferWriteUncertainException(TransferWriteFailureKind.InvalidResponse); }
     }
+
     private static async Task<Exception> ReadTransferWriteFailureAsync(HttpResponseMessage response, HttpMethod method, CancellationToken token)
     {
         var bytes = await ReadBusinessResponseAsync(response.Content, token);
