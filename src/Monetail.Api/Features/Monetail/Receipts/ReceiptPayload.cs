@@ -117,12 +117,12 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
         if (item.ValueKind != JsonValueKind.String) throw Bad(path.Length == 0 ? key : path + "." + key);
         return item.GetString();
     }
-    // メモの未入力と空文字は同義。空白のみの文字列は保持する。
-    internal static string? NormalizeMemo(string? memo) => memo is "" ? null : memo;
+    // 旧保存値も含め、厳密な空文字だけを値なしとして扱う。
+    internal static string? EmptyAsNull(string? value) => value is "" ? null : value;
     private static string? OptionalSavedText(JsonElement value, string key, string path = "")
     {
         var memo = Text(value, key, path, nullable: true);
-        return memo is null ? null : NormalizeMemo(SavedText.Normalize(memo));
+        return memo is null ? null : EmptyAsNull(SavedText.Normalize(memo));
     }
     internal void ValidateSavedText()
     {
@@ -143,7 +143,7 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
 
         static void Check(string? value, string field, bool required = false)
         {
-            if (value is { Length: > SavedText.MaxLength } || (required && string.IsNullOrEmpty(value)))
+            if (!SavedText.IsValidNormalized(value, required))
                 throw Bad(field);
         }
     }

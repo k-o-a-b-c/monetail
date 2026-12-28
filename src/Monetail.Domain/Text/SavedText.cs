@@ -19,12 +19,16 @@ public static class SavedText
             return !required;
 
         var text = Normalize(value);
-        if (text.Length == 0)
-            return !required;
-        if (text.Length > MaxLength)
+        if (!IsValidNormalized(text, required))
             return false;
+        if (text.Length == 0)
+            return true;
 
         normalized = text;
         return true;
     }
+
+    // 呼出側が正規化と制約判定を別の段階で行うときに使う。
+    public static bool IsValidNormalized(string? value, bool required) =>
+        string.IsNullOrEmpty(value) ? !required : value.Length <= MaxLength;
 }

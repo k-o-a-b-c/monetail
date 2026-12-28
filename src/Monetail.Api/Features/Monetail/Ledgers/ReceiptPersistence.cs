@@ -43,19 +43,19 @@ public sealed partial class LedgerManagementService
         var r = old.Root;
         if (r.IsProvisional != input.IsProvisional)
             return false;
-        if (r.TransactionAt != parsed.TransactionAt || r.ShopName != input.ShopName || (r.ShopLocation is "" ? null : r.ShopLocation) != input.ShopLocation || r.PaymentMethodId != input.PaymentMethodId ||
+        if (r.TransactionAt != parsed.TransactionAt || r.ShopName != input.ShopName || ReceiptPayload.EmptyAsNull(r.ShopLocation) != input.ShopLocation || r.PaymentMethodId != input.PaymentMethodId ||
             r.TaxInclusionMode != inclusion || r.TaxRoundingMode != rounding || r.RecurrenceInterval != input.RecurrenceInterval ||
-            r.RecurrenceUnit != recurrence || ReceiptPayload.NormalizeMemo(r.Memo) != input.Memo || old.Groups.Length != input.Groups.Length || old.Details.Length != input.Groups.Sum(g => g.Details.Length)) return false;
+            r.RecurrenceUnit != recurrence || ReceiptPayload.EmptyAsNull(r.Memo) != input.Memo || old.Groups.Length != input.Groups.Length || old.Details.Length != input.Groups.Sum(g => g.Details.Length)) return false;
         for (var i = 0; i < input.Groups.Length; i++)
         {
             var group = input.Groups[i]; var stored = old.Groups.SingleOrDefault(g => g.Id == group.Id);
-            if (stored is null || stored.CategoryId != group.CategoryId || ReceiptPayload.NormalizeMemo(stored.Memo) != group.Memo) return false;
+            if (stored is null || stored.CategoryId != group.CategoryId || ReceiptPayload.EmptyAsNull(stored.Memo) != group.Memo) return false;
             for (var j = 0; j < group.Details.Length; j++)
             {
                 var d = group.Details[j]; var row = old.Details.SingleOrDefault(line => line.Id == d.Id); var p = parsed.Groups[i].Details[j];
                 if (row is null || row.GroupId != group.Id || row.DisplayOrder != d.DisplayOrder || row.Name != d.Name ||
                     row.UnitPrice != p.UnitPrice || row.Quantity != p.Quantity || row.DiscountAmount != p.DiscountAmount || row.DiscountRate != p.DiscountRate ||
-                    row.TaxRate != p.TaxRate || row.ExpenseType != p.ExpenseType || row.OccurrenceType != p.OccurrenceType || ReceiptPayload.NormalizeMemo(row.Memo) != d.Memo ||
+                    row.TaxRate != p.TaxRate || row.ExpenseType != p.ExpenseType || row.OccurrenceType != p.OccurrenceType || ReceiptPayload.EmptyAsNull(row.Memo) != d.Memo ||
                     !old.People.Where(person => person.DetailId == row.Id).Select(person => person.PersonId).ToHashSet().SetEquals(d.PersonIds)) return false;
             }
         }
