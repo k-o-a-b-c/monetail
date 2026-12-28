@@ -105,17 +105,17 @@ public sealed class LedgerService(ApiDbContext context, TimeProvider time, ILogg
             throw new LedgerApiFault(409, "revision_conflict", "家計簿の並び順が変更されています。");
         }
 
-        var rows = await context.Set<LedgerMember>().Where(row => row.AuthUserId == accountId)
-            .OrderBy(row => row.DisplayOrder).ThenBy(row => row.LedgerId).ToArrayAsync(token);
-        var decision = MasterOrder.Evaluate(rows.Select(row => row.LedgerId).ToArray(), ids);
+        var memberships = context.Set<LedgerMember>().Where(row => row.AuthUserId == accountId);
+        var rows = await memberships.OrderBy(row => row.DisplayOrder).ThenBy(row => row.LedgerId)
+            .Select(row => new StoredPosition(row.LedgerId, row.DisplayOrder)).ToArrayAsync(token);
+        var decision = MasterOrder.Evaluate(rows.Select(row => row.Id).ToArray(), ids);
         if (decision == MasterOrderDecision.Invalid)
             throw LedgerPayload.Bad("現在の全家計簿を重複なく指定してください。", "ledgerIds");
 
         if (decision == MasterOrderDecision.Changed)
         {
-            var positions = ids.Select((id, index) => (id, index)).ToDictionary(value => value.id, value => value.index);
-            foreach (var row in rows)
-                row.DisplayOrder = positions[row.LedgerId];
+            await StoredPosition.UpdateChangedAsync(rows, ids, (key, position) => memberships.Where(row => row.LedgerId == key)
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.DisplayOrder, position), token));
             state.OrderRevision = Guid.NewGuid();
         }
 

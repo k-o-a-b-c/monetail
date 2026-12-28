@@ -17,8 +17,9 @@ public sealed partial class LedgerManagementService
                 .SingleOrDefaultAsync(row => row.LedgerId == id && row.Id == owner, token) ?? throw Missing();
             LedgerPayload.RequireDistinctIds(ids, "paymentMethodIds");
             if (person.PaymentOrderRevision != revision) throw Conflict();
-            var rows = await context.Set<LedgerPaymentMethod>().Where(row => row.LedgerId == id && row.OwnerPersonId == owner)
-                .OrderBy(row => row.DisplayOrder).ThenBy(row => row.Id).ToArrayAsync(token);
+            var payments = context.Set<LedgerPaymentMethod>().Where(row => row.LedgerId == id && row.OwnerPersonId == owner);
+            var rows = await payments.OrderBy(row => row.DisplayOrder).ThenBy(row => row.Id)
+                .Select(row => new StoredPosition(row.Id, row.DisplayOrder)).ToArrayAsync(token);
             var decision = MasterOrder.Evaluate(rows.Select(row => row.Id).ToArray(), ids);
             if (decision == MasterOrderDecision.Invalid)
                 throw LedgerPayload.Bad("対象人物の全支払方法を重複なく指定してください。", "paymentMethodIds");
@@ -28,10 +29,8 @@ public sealed partial class LedgerManagementService
                     .Where(row => row.LedgerId == id && row.Id == owner && row.PaymentOrderRevision == revision)
                     .ExecuteUpdateAsync(set => set.SetProperty(row => row.PaymentOrderRevision, Version()), token);
                 if (count != 1) throw await PaymentOrderConflictAsync(id, owner, token);
-                var positions = ids.Select((key, index) => (key, index)).ToDictionary(value => value.key, value => value.index);
-                foreach (var row in rows)
-                    row.DisplayOrder = positions[row.Id];
-                await context.SaveChangesAsync(token);
+                await StoredPosition.UpdateChangedAsync(rows, ids, (key, position) => payments.Where(row => row.Id == key)
+                    .ExecuteUpdateAsync(set => set.SetProperty(row => row.DisplayOrder, position), token));
             }
             return await PaymentsAsync(id, token);
         }, token);
